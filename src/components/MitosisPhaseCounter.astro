@@ -351,11 +351,11 @@
       }
     }
 
-    // Whole minutes that add up exactly to the cycle total: round all rows but the last, which takes the remainder.
+    // Whole minutes that add up exactly to the cycle total: round down, then give the spare minutes to the largest fractions.
     function wholeMins(fr: number[], M: number): number[] {
-      const out = fr.map((f) => Math.round(f * M));
-      const head = out.slice(0, 4).reduce((a, b) => a + b, 0);
-      out[4] = Math.round(M) - head;
+      const out = fr.map((f) => Math.floor(f * M + 1e-9));
+      const order = fr.map((f, i) => [f * M - out[i], i]).sort((a, b) => b[0] - a[0]);
+      for (let k = 0, left = Math.round(M) - out.reduce((a, b) => a + b, 0); k < left; k++) out[order[k % 5][1]]++;
       return out;
     }
     function renderTable() {
@@ -421,7 +421,7 @@
       let top = 0;
       for (let i = 1; i < 5; i++) if (c[i] > c[top]) top = i;
       const mins = obsM[top];
-      why2.textContent = `${PH[top]} holds the most cells: ${c[top]} of ${N}. If cells are caught at random moments, a longer phase holds more cells, so about ${fmt(mins)} of the ${fmt(M)} minutes in this sketch are ${PH[top].toLowerCase()}. ` +
+      why2.textContent = `${PH[top]} holds the most cells: ${c[top]} of ${N}. If cells are caught at random moments, a longer phase holds more cells, so this field’s estimate for ${PH[top].toLowerCase()} is about ${fmt(mins)} of the ${fmt(M)} minutes. ` +
         'Counts scatter around the expected values because each field is a chance sample. The estimate is only as good as the sample and the total time used.';
     }
 

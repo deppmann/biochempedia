@@ -54,7 +54,7 @@
   <p class="rf-status" data-status role="status"></p>
   <div class="rf-result" data-result hidden></div>
 
-  <p class="rf-assume"><strong>In this sketch:</strong> 6 base pairs stand in for the roughly 6 billion a cell copies. Flat blocks stand for the twisted double helix. Real DNA strands run in opposite directions and one new strand is built in short pieces; here both are filled in left to right to keep the sketch simple. Proofread always removes a wrong base.</p>
+  <p class="rf-assume"><strong>In this sketch:</strong> 6 base pairs stand in for the roughly 6 billion a human cell copies. Flat blocks stand for the twisted double helix. Real DNA strands run in opposite directions and one new strand is built in short pieces; here both are filled in left to right to keep the sketch simple. Proofread always removes a wrong base.</p>
   <p class="rf-foot">Rule to keep: A pairs with T and C pairs with G, so each old strand sets the order of its new partner. The copy is two identical molecules, each with one old strand and one new strand. In a cell, proofreading removes most wrong bases, and a textbook estimate is about one uncorrected mistake for every billion bases copied.</p>
 </figure>
 
@@ -237,7 +237,7 @@
     function say(s: string) { msg = s; render(); }
 
     function unzip() {
-      if (u >= N) { say(`All ${N} pairs are already open. Pick a strand and add nucleotides.`); return; }
+      if (u >= N) { say(`All ${N} pairs are already open.${complete() ? '' : ' Pick a strand and add nucleotides.'}`); return; }
       u++;
       say(u < N
         ? `An enzyme unzips the helix and breaks the hydrogen bonds between base pairs. The backbones stay whole. Open pairs: ${u} of ${N}.`
@@ -248,7 +248,7 @@
       if (u === 0) { say('Unzip the helix first. There is no open strand to build on yet.'); return; }
       const i = nextOpen(s);
       if (i < 0) {
-        say(`Every open base on the ${sideName(s)} already has a partner. Unzip another step or pick the other strand.`);
+        say(`Every open base on the ${sideName(s)} already has a partner.${complete() ? '' : u < N ? ' Unzip another step or pick the other strand.' : ' Pick the other strand.'}`);
         return;
       }
       const t = tmpl(s)[i];
@@ -285,6 +285,7 @@
       say('No mismatch to proofread right now.');
     }
     function rest() {
+      if (placed() === 2 * N) { say('Every base already has a partner. Nothing is left to copy.'); return; }
       u = N;
       for (let i = 0; i < N; i++) {
         if (!nb[i]) nb[i] = { base: PAIR[TOP[i]], wrong: false };

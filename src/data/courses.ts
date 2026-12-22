@@ -85,7 +85,7 @@ const COURSE_DEFINITIONS: Course[] = [
     tagline: 'Hands-on biology activities for ages 5–10, written for parents and K–5 teachers.',
     searchHint: 'Try “seeds”, “camouflage”, “earthworms”…',
     blurb:
-      'Thirty short activities a parent or teacher can run with children aged 5 to 10, using cheap things from around the house. The page is for the grown-up; the child does the activity away from the screen. Each one gives the big idea in plain words, the steps, questions that get a child to predict before they look, what children often think and how to answer, safety notes, an easier and a harder version, and an observation sheet to print. They follow the life science strand of Virginia’s kindergarten to grade 4 science standards, and each links one step up to the matching grade 7 Life Science lesson where there is one.',
+      'Thirty-one short activities a parent or teacher can run with children aged 5 to 10, using cheap things from around the house. The page is for the grown-up; the child does the activity away from the screen. Each one gives the big idea in plain words, the steps, questions that get a child to predict before they look, what children often think and how to answer, safety notes, an easier and a harder version, and an observation sheet to print. They follow the life science strand of Virginia’s kindergarten to grade 4 science standards, and each links one step up to the matching grade 7 Life Science lesson where there is one.',
     units: [
       { name: 'Alive and growing', slugs: ['alive-or-not', 'wake-up-a-seed', 'like-parent-not-the-same'] },
       { name: 'Our senses', slugs: ['mystery-feely-bag', 'smell-detectives', 'listening-walk'] },
@@ -94,7 +94,7 @@ const COURSE_DEFINITIONS: Course[] = [
       { name: 'Animal bodies, homes and adaptations', slugs: ['fur-feathers-scales', 'beak-buffet', 'blubber-glove', 'camouflage-hunt', 'backyard-habitat-hunt', 'fossil-prints'] },
       { name: 'Food chains, soil and decomposers', slugs: ['food-chain-web', 'rot-detectives', 'soil-shake', 'earthworm-choices'] },
       { name: 'Seasons and living things', slugs: ['adopt-a-tree', 'sleep-or-travel', 'hidden-leaf-colors'] },
-      { name: 'Virginia and Chesapeake nature', slugs: ['watershed-in-a-pan', 'roots-hold-the-soil', 'creek-critters'] },
+      { name: 'Virginia and Chesapeake nature', slugs: ['watershed-in-a-pan', 'roots-hold-the-soil', 'creek-critters', 'leaf-blanket'] },
     ],
   },
   {
@@ -110,9 +110,9 @@ const COURSE_DEFINITIONS: Course[] = [
     tagline: 'Hands-on psychology activities for ages 5–10, written for parents and K–5 teachers.',
     searchHint: 'Try “attention”, “memory”, “habits”…',
     blurb:
-      'Thirty short activities a parent or teacher can run with children aged 5 to 10 using ordinary household materials. Children investigate perception, attention, memory, practice, habits, body clues, problem solving and fair tests away from the screen. Each guide gives the adult clear steps, questions for two age ranges, safety notes and a printable observation sheet.',
+      'Thirty-one short activities a parent or teacher can run with children aged 5 to 10 using ordinary household materials. Children investigate perception, attention, memory, practice, habits, body clues, problem solving and fair tests away from the screen. Each guide gives the adult clear steps, questions for two age ranges, safety notes and a printable observation sheet.',
     units: [
-      { name: 'Eyes, Ears and What the Brain Adds', slugs: ['blind-spot-hunt', 'same-size-different-look', 'two-eyes-one-aim', 'warm-cold-getting-used-to-it', 'catch-a-ruler'] },
+      { name: 'Eyes, Ears and What the Brain Adds', slugs: ['be-the-brain', 'blind-spot-hunt', 'same-size-different-look', 'two-eyes-one-aim', 'warm-cold-getting-used-to-it', 'catch-a-ruler'] },
       { name: 'Paying Attention', slugs: ['counting-trap', 'color-words-gone-wrong', 'one-job-or-two', 'find-the-odd-one-out', 'noise-and-focus'] },
       { name: 'Remembering and Forgetting', slugs: ['memory-span-game', 'group-it-to-keep-it', 'first-last-middle', 'practice-now-or-spread-it-out', 'pass-the-story-along'] },
       { name: 'Learning, Practice and Habits', slugs: ['try-check-change', 'practice-makes-a-curve', 'watch-and-copy', 'breaking-a-tiny-habit', 'same-signal-new-meaning'] },
@@ -451,7 +451,7 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       {
         name: 'Seeing and testing cells',
-        slugs: ['measured-eukaryotic-cell', 'microscopy-and-images', 'experiments-that-distinguish'],
+        slugs: ['cell-map', 'measured-eukaryotic-cell', 'microscopy-and-images', 'experiments-that-distinguish'],
       },
       {
         name: 'Membranes and compartments',
@@ -459,7 +459,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Traffic and movement',
-        slugs: ['vesicle-traffic', 'secretory-pathway', 'endocytosis', 'cytoskeleton-dynamics', 'molecular-motors', 'migration-and-cilia'],
+        slugs: ['vesicle-traffic', 'secretory-pathway', 'endocytosis', 'cell-communication', 'cytoskeleton-dynamics', 'molecular-motors', 'migration-and-cilia'],
       },
       {
         name: 'Division and cell loss',
@@ -500,7 +500,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Tools and genomes',
-        slugs: ['recombinant-dna-and-pcr', 'sequencing-and-genomes', 'crispr-and-functional-genomics'],
+        slugs: ['recombinant-dna-and-pcr', 'sequencing-and-genomes', 'crispr-and-functional-genomics', 'genetic-testing-and-ethics'],
       },
       {
         name: 'Populations and complex traits',
@@ -551,7 +551,7 @@ const COURSE_DEFINITIONS: Course[] = [
     mcat: true,
     tagline: 'The one-semester sequence: molecules, enzymes, membranes, metabolism.',
     blurb:
-      'Thirty-one lessons that follow a one-semester biochemistry course, from water and weak bonds to the integration of metabolism.',
+      'Thirty-two lessons that follow a one-semester biochemistry course, from water and weak bonds to the integration of metabolism.',
     /* Course units (approved 2026-08-13). */
     units: [
       { name: 'Foundations', slugs: ['vitalism', 'intro-biochemistry-cell-biology', 'water-weak-bonds'] },
@@ -561,7 +561,7 @@ const COURSE_DEFINITIONS: Course[] = [
       { name: 'Signaling & Digestion', slugs: ['signal-transduction', 'digestion'] },
       { name: 'Central Metabolism', slugs: ['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'pentose-phosphate-pathway', 'glycogen-metabolism', 'pyruvate-dehydrogenase', 'citric-acid-cycle', 'oxidative-phosphorylation', 'proton-motive-force'] },
       { name: 'Photosynthesis', slugs: ['light-reactions', 'calvin-cycle'] },
-      { name: 'Fuels, Fat & Nitrogen', slugs: ['fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism'] },
+      { name: 'Fuels, Fat & Nitrogen', slugs: ['fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism', 'amino-acid-biosynthesis'] },
       { name: 'Supplements', slugs: ['nucleotide-metabolism', 'integration-of-metabolism'] },
     ],
   },
@@ -579,7 +579,7 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       {
         name: 'Neurons and their signals',
-        slugs: ['nervous-system-map', 'neurons-and-glia-at-work', 'resting-membrane-passive', 'action-potential'],
+        slugs: ['nervous-system-map', 'neurons-and-glia-at-work', 'ion-channels-and-gradients', 'resting-membrane-passive', 'action-potential'],
       },
       {
         name: 'Synapses and plasticity',
@@ -747,7 +747,7 @@ const COURSE_DEFINITIONS: Course[] = [
       },
       {
         name: 'Experience refines the wiring',
-        slugs: ['spontaneous-activity', 'ocular-dominance', 'critical-period-control', 'microglia-complement-pruning', 'sensitive-periods-behavior'],
+        slugs: ['spontaneous-activity', 'ocular-dominance', 'critical-period-control', 'microglia-complement-pruning', 'sensitive-periods-behavior', 'behavioral-development'],
       },
       {
         name: 'Glia',

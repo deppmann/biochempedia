@@ -265,7 +265,7 @@ class S07PhageSetup(FilmScene):
                        fill_color=TEAL, fill_opacity=0.12).move_to([3.2, -0.25, 0])
         self.at("One system was not enough")
         self.play(FadeIn(bact), run_time=0.7)
-        p1, p2 = phage_cartoon(1.0).move_to([-4.2, 1.3, 0]), phage_cartoon(1.0).move_to([-4.2, -1.25, 0])
+        p1, p2 = phage_cartoon(0.82).move_to([-4.2, 1.38, 0]), phage_cartoon(0.82).move_to([-4.2, -1.38, 0])   # two separate phages
         self.at("Hershey and Chase")
         self.play(FadeIn(p1), FadeIn(p2), run_time=0.9)
         coat_lab = chip("protein coat", GOLD, size=28).move_to([-1.3, 2.55, 0])
@@ -282,7 +282,7 @@ class S07PhageSetup(FilmScene):
         self.play(FadeOut(VGroup(coat_lab, dna_lab, sulfur, phosph)),
                   p1.animate.shift(RIGHT * 2.3), p2.animate.shift(RIGHT * 2.3), run_time=1.4)
         self.at("Where each color travelled")
-        self.play(p1.animate.shift(RIGHT * 1.9), p2.animate.shift(RIGHT * 1.9), run_time=1.2)
+        self.play(p1.animate.shift(RIGHT * 1.6), p2.animate.shift(RIGHT * 1.6), run_time=1.2)
         self.at("independent physical test")
         self.play(Indicate(VGroup(p1, p2, bact), color=TEAL), run_time=1.0)
         self.add(scope_tag("schematic"))
@@ -291,17 +291,27 @@ class S07PhageSetup(FilmScene):
 
 class S08Blend(FilmScene):
     def construct(self):
+        y0, xs = -0.85, (-1.6, 0.0, 1.6)
         bact = Ellipse(width=5.2, height=2.3, color=TEAL, stroke_width=6,
-                       fill_color=TEAL, fill_opacity=0.12)
-        coats = VGroup(*[phage_cartoon(0.6).move_to([-2.0 + i * 2.0, 1.65, 0]) for i in range(3)])
+                       fill_color=TEAL, fill_opacity=0.12).move_to([0, y0, 0])
+        coats, dnas = VGroup(), VGroup()
+        for x in xs:                                   # each phage stands on the cell surface by its tail
+            top = y0 + 1.15 * np.sqrt(1 - (x / 2.6) ** 2)
+            p = phage_cartoon(0.6)
+            p.shift([x - p.get_center()[0], top + 0.03 - p.get_bottom()[1], 0])
+            coats.add(p.coat)
+            dnas.add(p.dna)
         self.at("Both phage batches")
-        self.play(FadeIn(bact), FadeIn(coats), run_time=0.9)
-        blue_in = VGroup(*[RoundedRectangle(corner_radius=0.1, width=0.8, height=0.42,
-                                           color=BLUE, stroke_width=4, fill_color=BLUE, fill_opacity=0.35).move_to([-1.6 + i * 1.6, 0, 0]) for i in range(3)])
-        self.play(FadeIn(blue_in, shift=DOWN * 0.5), run_time=0.8)
-        vortex = Arc(radius=2.1, start_angle=0, angle=TAU * 0.85, color=TEAL, stroke_width=7)
+        self.play(FadeIn(bact), FadeIn(coats), FadeIn(dnas), run_time=0.9)
+        blue_in = VGroup(*[RoundedRectangle(corner_radius=0.1, width=0.8, height=0.42, color=BLUE, stroke_width=4,
+                                            fill_color=BLUE, fill_opacity=0.35).move_to([x, y0, 0]) for x in xs])
+        # the DNA goes down the tail into the cell; the coat stays outside, empty
+        self.play(*[Succession(d.animate.stretch(0.3, 0).stretch(1.3, 1).move_to([x, (d.get_y() + y0) / 2, 0]),
+                               ReplacementTransform(d, b)) for d, b, x in zip(dnas, blue_in, xs)], run_time=1.3)
+        vortex = Arc(radius=2.1, start_angle=0, angle=TAU * 0.85, color=TEAL, stroke_width=7).move_to([0, y0 + 0.35, 0])
         self.at("Blending removed")
-        self.play(Create(vortex), coats.animate.shift(RIGHT * 0.6).rotate(0.5), run_time=1.2)
+        self.play(Create(vortex), *[c.animate.shift([dx, 0.75, 0]).rotate(a)
+                                    for c, dx, a in zip(coats, (-1.0, 0.25, 1.1), (0.4, -0.25, -0.5))], run_time=1.2)
         tube = tube_world()
         self.at("centrifugation separated")
         self.play(FadeOut(VGroup(bact, vortex, coats, blue_in)), FadeIn(tube), run_time=1.0)

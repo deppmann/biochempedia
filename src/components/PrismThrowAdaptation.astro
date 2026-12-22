@@ -1,6 +1,6 @@
 ---
 /**
- * PrismThrowAdaptation — the lesson's worked problem as a sketch. A made-up thrower
+ * PrismThrowAdaptation — the lesson's error-correction rule applied to prism throws. A made-up thrower
  * (the task follows Martin and colleagues, 1996) wears prisms that shift the view to
  * the right, so the first throw lands E0 cm right of the target. Each correction removes a
  * fixed fraction k of the remaining error: error after n corrections = E0 x (1 - k)^n.
@@ -16,8 +16,8 @@
   <svg class="pta-svg" viewBox="0 0 340 332" role="img" aria-label="Top: a target seen from above with the landing points of throws, right of target positive. Bottom: the error after each correction, then the first throw after the prisms come off." data-plot></svg>
 
   <div class="pta-presets">
-    <button type="button" class="pta-btn" data-preset="worked">Worked thrower (k = 0.30)</button>
-    <button type="button" class="pta-btn" data-preset="patient">Illustrative patient (k = 0.05)</button>
+    <button type="button" class="pta-btn" data-preset="fast">Faster learner (k = 0.30)</button>
+    <button type="button" class="pta-btn" data-preset="slow">Slower learner (k = 0.05)</button>
   </div>
 
   <div class="pta-controls">
@@ -42,7 +42,7 @@
   <p class="pta-why" data-why role="status"></p>
 
   <p class="pta-assume">In this sketch: a made-up thrower, a fixed fraction k of the remaining error corrected per throw, nothing else changing. Right of the target is positive (the thrower’s right).</p>
-  <p class="pta-foot">Rule to keep: the miss shrinks by the same fraction each correction, so slow learning shows twice, in a large error that remains and in a small after-effect; the after-effect shows that the motor command itself was recalibrated. This is a made-up thrower in the design of Martin and colleagues (1996), not a model of any synapse.</p>
+  <p class="pta-foot">Rule to keep: the miss shrinks by the same fraction each correction, so slow learning shows twice, in a large error that remains and in a small after-effect; the after-effect shows that the mapping between seeing and moving was recalibrated. This is a made-up thrower in the design of Martin and colleagues (1996), not a model of any synapse.</p>
 </figure>
 
 <script>
@@ -83,6 +83,7 @@
     function render() {
       const k = parseFloat(kIn.value), n = parseInt(nIn.value, 10), E0 = parseFloat(e0In.value);
       kOut.textContent = f2(k); nOut.textContent = String(n); e0Out.textContent = String(E0);
+      kIn.setAttribute('aria-valuetext', f2(k)); nIn.setAttribute('aria-valuetext', `${n} correction${n === 1 ? '' : 's'}`); e0In.setAttribute('aria-valuetext', `${E0} centimeters`);
       const err = (j: number) => E0 * Math.pow(1 - k, j);
       const En = err(n);
       const learned = E0 - En;          // leftward
@@ -156,7 +157,7 @@
         rNeed.textContent = 'never (k = 0)';
       } else {
         const qv = Math.log(2 / E0) / Math.log(1 - k);
-        rNeed.textContent = `n > ln ${f2(2 / E0)} / ln ${f2(1 - k)} = ${f2(qv)}, so ${nstar}`;
+        rNeed.textContent = `n > ln(2 / ${E0}) / ln(${f2(1 - k)}) = ${f2(qv)}, so ${nstar}`;
       }
       rLearned.textContent = f2(learned) + ' cm leftward';
       rAfter.textContent = learned < 0.05 ? '0.0 cm (none)' : `about ${f1(learned)} cm to the left`;
@@ -169,20 +170,20 @@
       }
 
       // ---- status ----
-      const isPatient = Math.abs(k - 0.05) < 1e-9 && n === 7 && E0 === 20;
+      const isSlow = Math.abs(k - 0.05) < 1e-9 && n === 7 && E0 === 20;
       let s: string;
       if (n === 0) {
         s = `No correction has been made, so the first throw lands ${E0} cm right of the target. Nothing has been learned, so taking the prisms off gives no after-effect: the first throw lands on target.`;
       } else if (k === 0) {
         s = `In this sketch k = 0, so no part of the error is corrected: the throws keep landing ${E0} cm right, nothing is learned, and with the prisms off the first throw lands on target (no after-effect).`;
       } else {
-        s = `In this sketch ${n} correction${n === 1 ? '' : 's'} at k = ${f2(k)} leave ${e3(En)} cm of error to the right (${E0} × ${f2(1 - k)}^${n}). The learned correction of ${f2(learned)} cm leftward is still applied when the prisms come off, so the first throw lands about ${f1(learned)} cm to the left: the after-effect, which shows the motor command itself was recalibrated.`;
+        s = `In this sketch ${n} correction${n === 1 ? '' : 's'} at k = ${f2(k)} leave ${e3(En)} cm of error to the right (${E0} × ${f2(1 - k)}^${n}). The learned correction of ${f2(learned)} cm leftward is still applied when the prisms come off, so the first throw lands about ${f1(learned)} cm to the left: the after-effect, which shows that the mapping between seeing and moving was recalibrated.`;
         if (En >= 2) {
-          s += ` Learning is incomplete here, and it shows twice: ${e3(En)} cm of error remains (still above 2 cm; ${nstar} corrections would be needed) and the after-effect is only ${f1(learned)} cm, against ${E0} cm if the whole error had been corrected.`;
+          s += ` Learning is incomplete here, and it shows twice: ${e3(En)} cm of error remains (not yet below 2 cm; ${nstar} corrections would be needed) and the after-effect is only ${f1(learned)} cm, against ${E0} cm if the whole error had been corrected.`;
         } else {
           s += ` The error is below 2 cm (${nstar} corrections were needed).`;
         }
-        if (isPatient) s = 'The lesson’s illustrative patient: ' + s;
+        if (isSlow) s = 'A slower learner, with the k = 0.05 the lesson uses, here on a 20 cm prism shift. ' + s;
       }
       why.textContent = s;
     }
@@ -190,7 +191,7 @@
     [kIn, nIn, e0In].forEach((s) => s.addEventListener('input', render));
     root.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) => {
       b.addEventListener('click', () => {
-        kIn.value = b.dataset.preset === 'patient' ? '0.05' : '0.3';
+        kIn.value = b.dataset.preset === 'slow' ? '0.05' : '0.3';
         nIn.value = '7';
         e0In.value = '20';
         render();

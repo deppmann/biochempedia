@@ -74,7 +74,7 @@
     return t;
   }
   const thousands = (n: number) => Math.round(n).toLocaleString('en-US');
-  const fmtC = (c: number) => (c === 0 ? '0' : c >= 100 ? thousands(c) : c.toFixed(1));
+  const fmtC = (c: number) => (c === 0 ? '0' : c >= 100 ? c.toLocaleString('en-US', { maximumFractionDigits: 1 }) : c.toFixed(1));
   const fmtL = (l: number) => (l === 0 ? '0' : l >= 10 ? thousands(l) : l.toFixed(1));
 
   document.querySelectorAll<HTMLElement>('[data-cvg]').forEach((root) => {
@@ -287,6 +287,10 @@
       }
       if (sub === 'inulin' && !equal && !glu) {
         msg = `Inulin’s clearance equals the GFR, 120 mL per min, so these values no longer describe inulin. Read as a freely filtered substance: ` + msg;
+      }
+      const named = sub === 'x300' ? 300 : sub === 'x1' ? 1 : null;
+      if (named !== null && Math.abs(C - named) >= 0.05) {
+        msg = `These values no longer give the clearance of ${named} mL per min that this choice names. Read as a freely filtered substance: ` + msg;
       }
       why.textContent = msg;
 

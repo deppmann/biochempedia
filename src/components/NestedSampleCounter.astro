@@ -1,6 +1,6 @@
 ---
 /**
- * NestedSampleCounter — the lesson's invented nested dataset (animals, sessions, units, trials)
+ * NestedSampleCounter — an invented nested dataset, separate from the lesson's worked problem (animals, sessions, units, trials)
  * with a mean firing rate and an n computed at the level of analysis the learner chooses, and a
  * hypothetical "copy mouse A's units" slider that shows how unequal sampling moves the pooled mean.
  * Original. Self-contained vanilla-TS Astro island.
@@ -123,6 +123,7 @@
       const lv = currentLevel();
       const c = compute(k);
       copiesOut!.textContent = String(k);
+      copiesIn!.setAttribute('aria-valuetext', `${k} extra ${k === 1 ? 'copy' : 'copies'}`);
       const means: Record<Level, number> = { trials: c.pooled, pres: c.presMean, units: c.pooled, sessions: c.sessionMean, animals: c.animalMean };
       const ns: Record<Level, number> = { trials: c.nTrials, pres: c.nPres, units: c.nUnits, sessions: c.nSessions, animals: c.nAnimals };
 
@@ -173,7 +174,7 @@
       // --- status ---
       let msg = '';
       if (lv === 'trials') msg = `Counting every unit-trial gives n = ${c.nTrials}, but the ${c.nTrials} counts come from ${c.nUnits} units, ${c.nSessions} sessions and ${c.nAnimals} animals and are not independent; treating them as independent is pseudoreplication (Lazic, 2010). Mean ${fmt(c.pooled)} spikes/s.`;
-      else if (lv === 'pres') msg = `The ${c.nPres} presentations are shared by the units recorded in the same session, so they are not ${c.nPres} independent samples either. In this sketch, taking each presentation’s rate as the mean over the units recorded in it gives ${fmt(c.presMean)} spikes/s (the lesson gives only the count, ${c.nPres}).`;
+      else if (lv === 'pres') msg = `The ${c.nPres} presentations come from only ${c.nSessions} sessions in ${c.nAnimals} animals, so they are not ${c.nPres} independent samples either. In this sketch, taking each presentation’s rate as the mean over the units recorded in it gives ${fmt(c.presMean)} spikes/s.`;
       else if (lv === 'units') msg = `Counting units gives n = ${c.nUnits} and a pooled mean of ${fmt(c.pooled)} spikes/s${k === 0 ? ' (26 spikes over 6 unit-seconds)' : ''}. Units in one animal share its conditions, so this n is not the number of mice.`;
       else if (lv === 'sessions') msg = `In this sketch, averaging within each session gives n = ${c.nSessions}: session means ${c.sessionMeans.map(fmt).join(', ')} spikes/s. Sessions in one animal still share that animal, so this is not n for a claim about mice.`;
       else msg = `Averaging within each animal and then across animals gives ${fmt(c.animalMean)} spikes/s with n = ${c.nAnimals}: mouse A ${fmt(c.mouseMeans[0])}, mouse B ${fmt(c.mouseMeans[1])}. For a claim about mice, n = 2, not the number of units or trials.`;

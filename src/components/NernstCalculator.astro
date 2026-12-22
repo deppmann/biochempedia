@@ -67,8 +67,8 @@ const { kOut, naIn, showDeltaG = false } = Astro.props;
   // Concentrations in mM. Sliders are logarithmic between lo and hi, because the
   // Nernst equation cares about the ratio, and Ca²⁺ spans 100 nM to 2 mM.
   const IONS: Record<string, Ion> = {
-    K: { z: 1, out: 5, in: 140, label: 'K⁺', sub: 'K', lo: 1, hi: 300, note: 'Potassium is high inside and low outside, so it tends to leak out, leaving the inside negative, which is why the resting cell sits near E<sub>K</sub>.' },
-    Na: { z: 1, out: 145, in: 15, label: 'Na⁺', sub: 'Na', lo: 1, hi: 300, note: 'Sodium is high outside and low inside, so it is driven strongly inward; opening Na⁺ channels swings the membrane toward its large positive E<sub>Na</sub>, the upstroke of an action potential.' },
+    K: { z: 1, out: 5, in: 140, label: 'K⁺', sub: 'K', lo: 1, hi: 300, note: 'Potassium is high inside and low outside, so at rest it tends to leak out, leaving the inside negative, which is why the resting cell sits near E<sub>K</sub>.' },
+    Na: { z: 1, out: 145, in: 15, label: 'Na⁺', sub: 'Na', lo: 1, hi: 300, note: 'Sodium is high outside and low inside, so at rest it is driven strongly inward; opening Na⁺ channels swings the membrane toward its large positive E<sub>Na</sub>, the upstroke of an action potential.' },
     Cl: { z: -1, out: 110, in: 10, label: 'Cl⁻', sub: 'Cl', lo: 1, hi: 300, note: 'Chloride’s negative charge flips the sign. It is high outside, so its gradient pushes it in, and every anion that enters makes the inside more negative. So E<sub>Cl</sub> is negative and close to rest, and opening Cl⁻ channels holds the cell near rest, which is how many inhibitory synapses work.' },
     Ca: { z: 2, out: 2, in: 0.0001, label: 'Ca²⁺', sub: 'Ca', lo: 0.00001, hi: 10, note: 'Calcium is kept more than 10,000-fold lower inside than out, so its equilibrium potential is huge and positive. A brief channel opening meets a steep inward driving force, which is why Ca²⁺ is such a potent signal.' },
   };
@@ -104,6 +104,7 @@ const { kOut, naIn, showDeltaG = false } = Astro.props;
     const ions: Record<string, Ion> = structuredClone(IONS);
     if (root.dataset.kOut) ions.K.out = +root.dataset.kOut;
     if (root.dataset.naIn) ions.Na.in = +root.dataset.naIn;
+    if (!root.hasAttribute('data-show-dg')) ions.Cl.in = 5.5;
     const showDg = root.hasAttribute('data-show-dg');
     const vmIn = root.querySelector<HTMLInputElement>('[data-in="vm"]');
     const vmOut = root.querySelector<HTMLElement>('[data-out="vm"]');
@@ -182,12 +183,12 @@ const { kOut, naIn, showDeltaG = false } = Astro.props;
       const fold = o >= i ? o / i : i / o;
       const foldStr = fold >= 1000 ? fmtRatio(fold) : (+fold.toPrecision(2)).toString();
       let gradient: string;
-      if (Math.abs(Math.log10(o / i)) < 0.01) gradient = `Same ${d.label} concentration on both sides: no gradient, so E = 0 mV.`;
+      if (Math.abs(Math.log10(o / i)) < 0.0015) gradient = `Same ${d.label} concentration on both sides: no gradient, so E = 0 mV.`;
       else {
         const moreOut = o > i;
         const dir = moreOut ? 'in' : 'out';
         const sign = (moreOut ? 1 : -1) * Math.sign(d.z) > 0 ? 'positive' : 'negative';
-        gradient = `${d.label} is ${foldStr}× more concentrated ${moreOut ? 'outside' : 'inside'}, so it tends to flow ${dir}. It is at equilibrium only when the inside is ${mv(e)}, ${sign} enough to balance that push.`;
+        gradient = `${d.label} is ${foldStr}× more concentrated ${moreOut ? 'outside' : 'inside'}, so the concentration difference pushes it ${dir}. It is at equilibrium only when the inside is ${mv(e)}, ${sign} enough to balance that push.`;
       }
       if (custom) why.textContent = gradient;
       else why.innerHTML = d.note;
@@ -196,7 +197,7 @@ const { kOut, naIn, showDeltaG = false } = Astro.props;
       if (Math.abs(df) < 3) flow.textContent = `${at} ${d.label} is already close to equilibrium, so opening its channels would barely change the membrane potential.`;
       else {
         const out = d.z > 0 ? df > 0 : df < 0;
-        flow.textContent = `${at}, opening ${d.label} channels lets ${d.label} flow ${out ? 'out' : 'in'}, pulling the membrane ${e > vm ? 'up' : 'down'} toward ${mv(e)} (orange arrow).`;
+        flow.textContent = `${at}, opening ${d.label} channels lets ${d.label} flow ${out ? 'out' : 'in'}, pulling the membrane ${e > vm ? 'up' : 'down'} toward ${mv(e)}${Math.abs(Math.max(EMIN, Math.min(EMAX, e)) - vm) > 4 ? ' (orange arrow)' : ''}.`;
       }
     }
 

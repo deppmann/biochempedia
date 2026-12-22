@@ -13,7 +13,7 @@
 
   <svg class="psr-svg" viewBox="0 0 360 400" role="img" aria-label="A model beta cell. An insulin shipment passes six stops: nucleus, ribosome on the rough ER, vesicle, Golgi apparatus, storage vesicle and cell membrane. Mitochondria and a lysosome sit at the bottom." data-stage></svg>
 
-  <p class="psr-key"><span class="psr-dot" aria-hidden="true"></span> The orange dot is the insulin shipment. Dashed lines show ATP from the mitochondria.</p>
+  <p class="psr-key"><span class="psr-dot" aria-hidden="true"></span> The orange dot is the insulin shipment: a messenger RNA copy at the nucleus, the protein from the rough ER on. Dashed lines show ATP from the mitochondria.</p>
 
   <fieldset class="psr-off">
     <legend>Switch off one cell part</legend>
@@ -41,7 +41,7 @@
 
   <p class="psr-verdict" data-verdict role="status"></p>
 
-  <p class="psr-foot">In this sketch the shipment moves one stop at a time, only one part is off at once, and a part on the route that is off stops the shipment before its step, and with the mitochondria off it stops at the rough ER. Rule to keep: a secreted protein goes from the nucleus to a ribosome on the rough ER, by vesicle to the Golgi, and out through the membrane, with mitochondria supplying ATP. This is a sketch of the logic, not a measurement.</p>
+  <p class="psr-foot">In this sketch the shipment moves one stop at a time, only one part is off at once, and a part on the route that is off stops the shipment before its step, and with the mitochondria off it stops at the rough ER. Rule to keep: a messenger RNA copy of the gene leaves the nucleus; the protein is built at a ribosome on the rough ER, goes by vesicle to the Golgi, and leaves through the membrane, with mitochondria supplying much of the ATP. This is a sketch of the logic, not a measurement.</p>
 </figure>
 
 <script>
@@ -65,7 +65,7 @@
     nucleus: 'The nucleus is switched off.',
     ribo: 'The ribosomes and rough ER are switched off.',
     golgi: 'The Golgi apparatus is switched off.',
-    mito: 'The mitochondria are switched off, so the ATP supply is zero.',
+    mito: 'The mitochondria are switched off, so they supply no ATP.',
     lyso: 'The lysosomes are switched off. They are not a stop on this route.',
   };
   const BLOCKED: Record<Off, string> = {
@@ -116,7 +116,7 @@
       const dash = { 'stroke-dasharray': '4 3', 'stroke-width': 2, stroke: atpCol, fill: 'none' };
       stage.appendChild(el('path', { d: 'M87 322 V268', ...dash }));
       stage.appendChild(el('path', { d: 'M87 296 H273 V268', ...dash }));
-      stage.appendChild(el('text', { x: 180, y: 288, 'font-size': 11, 'text-anchor': 'middle', fill: mitoOff ? FAINT : INK }, mitoOff ? 'no ATP' : 'ATP for the work along the route'));
+      stage.appendChild(el('text', { x: 180, y: 288, 'font-size': 11, 'text-anchor': 'middle', fill: mitoOff ? FAINT : INK }, mitoOff ? 'no ATP from mitochondria' : 'ATP for the work along the route'));
       // route arrows
       const arrows: [number, number, number, number][] = [
         [87, 100, 87, 130], [87, 184, 87, 214], [162, 242, 196, 242], [273, 216, 273, 186], [273, 132, 273, 102], [273, 48, 273, 28],
@@ -187,7 +187,7 @@
       else if (pos === 0) v = `${intro || 'The shipment is waiting at the start.'} Predict how far it gets, then press Next step.`;
       else v = STOPS[pos - 1].say;
       verdict.textContent = v;
-      next.disabled = finished;
+      next.disabled = finished || stuck;
       next.textContent = pos === 0 ? 'Start: next step' : 'Next step';
     }
 

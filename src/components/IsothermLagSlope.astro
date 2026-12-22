@@ -45,7 +45,7 @@
 
   <p class="ilg-why" data-why role="status"></p>
   <p class="ilg-assume">In this sketch: constant warming and lapse rate, the species’ range is set by temperature alone, and nothing such as a road, a farm or a cliff blocks it. The mountain is not to scale and its starting elevation is not given. The default species rate, 11.0 m per decade, is the median of Chen and colleagues’ 2011 meta-analysis; the other numbers are invented round figures, and a particular species could be far ahead of or far behind the median.</p>
-  <p class="ilg-foot">Rule to keep: the isotherm moves (warming / lapse rate) meters per decade; a species that moves slower than that falls behind by the difference in rates each decade, and a real lag could reflect slow dispersal, cues other than temperature, competitors or predators already upslope, or loss of forest.</p>
+  <p class="ilg-foot">Rule to keep: the isotherm moves (warming / lapse rate) × 100 meters per decade, because the lapse rate is per 100 m; a species that moves slower than that falls behind by the difference in rates each decade, and a real lag could reflect slow dispersal, cues other than temperature, competitors or predators already upslope, or loss of forest.</p>
 </figure>
 
 <script>
@@ -91,7 +91,7 @@
       const isoD = iso * dec, spD = s * dec;
       const lag = Math.max(0, isoD - spD);
       const frac = s / iso;               // share of isotherm shift matched
-      const ahead = Math.max(0, spD - isoD);
+      const gap = spD - isoD, ahead = gap < 1e-6 ? 0 : gap; // smaller is rounding error
 
       const isoR = Math.round(iso * 10) / 10;       // displayed isotherm speed
       const ab = (shown: number, fromDisplayed: number) => (Math.abs(shown - fromDisplayed) > 1e-6 ? 'about ' : '');
@@ -101,7 +101,7 @@
       rd('frac').textContent = `${s.toFixed(1)} / ${pct(iso)} = ${ab(fracS, Math.round((s / isoR) * 1000) / 10)}${pct(fracS)}%`;
       rd('isod').textContent = `${pct(iso)} x ${pct(dec)} decades = ${ab(isoDs, Math.round(isoR * dec * 10) / 10)}${pct(isoDs)} m`;
       rd('spd').textContent = `${s.toFixed(1)} x ${pct(dec)} decades = ${ab(spDs, Math.round(s * dec * 10) / 10)}${pct(spDs)} m`;
-      rd('lag').textContent = spD >= isoD
+      rd('lag').textContent = yrs === 0 ? '0 m (no time has passed yet)' : spD >= isoD
         ? `0 m (keeps pace${ahead > 0 ? `, ${pct(ahead)} m ahead` : ''})`
         : `${pct(isoDs)} - ${pct(spDs)} = ${ab(lagS, Math.round((isoDs - spDs) * 10) / 10)}${pct(lagS)} m`;
 
@@ -172,7 +172,7 @@
       } else if (spD >= isoD) {
         msg = ahead === 0
           ? `The species moves ${s.toFixed(1)} m per decade, as fast as the isotherm (${pct(iso)} m per decade), so in this sketch there is no lag.`
-          : `The species moves ${s.toFixed(1)} m per decade, faster than the isotherm (${pct(iso)} m per decade). In this sketch there is no lag; its edge is ${pct(ahead)} m ahead of the isotherm after ${yrs} years.`;
+          : `The species moves ${s.toFixed(1)} m per decade, faster than the isotherm (${pct(iso)} m per decade). In this sketch there is no lag; its edge is ${ahead < 0.05 ? 'less than 0.1' : pct(ahead)} m ahead of the isotherm after ${yrs} years.`;
       } else {
         msg = `The isotherm moves ${pct(iso)} m per decade and the species ${s.toFixed(1)} m per decade, so it matches ${pct(frac * 100)}% of the isotherm’s shift. After ${yrs} years the isotherm has moved ${pct(isoD)} m and the species ${pct(spD)} m: a lag of ${pct(lag)} m in this sketch.`;
       }

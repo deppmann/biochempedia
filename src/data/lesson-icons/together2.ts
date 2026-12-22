@@ -133,10 +133,16 @@ export const ICONS: Record<string, IconArt> = {
     gold: gp('M3 53 C10 53 17 51 23 46', 'stroke-dasharray="1 4.5"'),
   },
   'hidden-leaf-colors': {
-    label: 'A strip of coffee filter standing in a jar of green leaf juice, with a green band and a gold band of colour climbing it',
-    ink: p('M12 30 V48 Q12 52 16 52 H40 Q44 52 44 48 V30') + p('M12 41 q4 -2 8 0 t8 0 t8 0 t8 0', 'opacity="0.55"')
-      + `<rect x="24" y="4" width="10" height="44" rx="1" />` + p('M24 27 H34 M24 30 H34'),
-    gold: gw('M25 16 H33 M25 21 H33', 3),
+    label: 'A leaf beside an open fold of paper that carries its gold print, with a spoon lying below',
+    ink: p('M10 30 C2 22 4 10 16 4 C24 12 24 24 10 30 Z') + p('M16 4 L8 36') + p('M13 15 L8 14 M12 21 L17 18')
+      + p('M26 8 L52 8 L52 38 L26 38 Z') + p('M26 8 L21 11 V41 L26 38') + p('M14 48 H42') + `<ellipse cx="47" cy="48" rx="5.5" ry="3.6" />`,
+    gold: gp('M36 32 C29 25 31 17 41 13 C47 19 46 28 36 32 Z') + gp('M41 13 L35 35'),
+  },
+  'leaf-blanket': {
+    label: 'A patch of ground, half bare and half tucked in under gold fallen leaves, with a small beetle walking toward the leaves',
+    ink: p('M3 40 H53') + p('M3 40 V50 H53 V40') + p('M10 45 h3 M20 46 h3 M32 45 h3 M44 46 h3')
+      + `<ellipse cx="15" cy="35" rx="5" ry="3.4" />` + p('M20 35 l3 -2 M12 38 l-1 2 M15 38.4 v1.6 M18 38 l1 2') + p('M15 31.6 V38.4'),
+    gold: gf('M28 39 C27 32 33 28 38 29 C38 35 34 39 28 39 Z') + gf('M39 39 C36 33 40 27 46 26 C49 32 46 38 39 39 Z') + gp('M31 27 C31 21 36 17 41 18 C41 23 37 27 31 27 Z') + gp('M47 39 C47 35 50 32 54 32'),
   },
   'watershed-in-a-pan': {
     label: 'A tilted tray of crumpled paper hills with gold streams running down the valleys into one gold pool in the low corner',

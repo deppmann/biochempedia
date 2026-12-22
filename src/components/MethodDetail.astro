@@ -5,6 +5,7 @@ import FilmTranscript from './FilmTranscript.astro';
 import { transcriptText } from '../lib/film-transcript';
 import { filmUploadDate } from '../lib/film-dates';
 import { filmIsoDuration } from '../lib/films';
+import { filmLevels } from '../lib/film-levels';
 import { SITE_ORIGIN } from '../lib/site-host.mjs';
 import { COURSES, courseHref } from '../data/courses';
 import { stageOf } from '../data/stages';
@@ -22,6 +23,9 @@ interface Props {
 
 const { m } = Astro.props;
 const film = m.film;
+/* Where grade 7, high school, college and graduate start in the film; empty for a film that does not climb the ladder. */
+const jumps = film ? filmLevels(film) : [];
+const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t) % 60).padStart(2, '0')}`;
 const lessons = await getCollection('lessons', ({ data }) => (import.meta.env.DEV || !data.draft) && m.lessons.includes(data.slug));
 const bySlug = new Map(lessons.map((l) => [l.data.slug, l]));
 const byCourse = COURSES.map((c) => ({
@@ -92,6 +96,13 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
         </video>
         <figcaption>
           <h2 class="mfilm-h" id="film-h"><span class="kicker">Watch</span> {film.title} <span class="len">· {filmLength(film.durationSec)}</span></h2>
+          {jumps.length > 0 && (
+            /* Plain links to that second of the film; with scripts on, the player above goes there instead. */
+            <nav class="jumps" aria-labelledby="jumps-h">
+              <span id="jumps-h">Jump to your level</span>
+              <ul>{jumps.map((j) => <li><a href={`${film.src}#t=${j.start}`} data-jump={j.start}>{j.level} <span class="len">{clock(j.start)}</span></a></li>)}</ul>
+            </nav>
+          )}
           <p class="note">
             A schematic drawn in code, narrated by {film.narration}.
             {origin && <> First made for the lesson <a href={`/lessons/${origin.data.slug}/`}>{origin.data.title}</a>.</>}
@@ -104,7 +115,7 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
           <ul>{film.notes.map((n) => <li>{n.text} <a href={n.href}>{n.label}</a>.</li>)}</ul>
         </div>
       )}
-      <FilmTranscript captions={film.captions} title={film.title} id="method" />
+      <FilmTranscript captions={film.captions} title={film.title} id="method" levels={jumps} />
       {exampleLessons.length > 0 && (
         <p class="film-src">
           The examples in this film come from {exampleLessons.length === 1 ? 'the lesson' : 'the lessons'}{' '}
@@ -182,6 +193,18 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
     )}
   </div>
 
+  <script>
+    const video = document.querySelector<HTMLVideoElement>('.mfilm video');
+    document.querySelectorAll<HTMLAnchorElement>('.jumps a').forEach((a) => a.addEventListener('click', (e) => {
+      if (!video || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      const go = () => { video.currentTime = Number(a.dataset.jump); void video.play().catch(() => {}); };
+      if (video.readyState >= 1) go();
+      else { video.addEventListener('loadedmetadata', go, { once: true }); video.preload = 'metadata'; video.load(); }
+      video.scrollIntoView({ block: 'nearest' });
+    }));
+  </script>
+
   <style>
     .method-hero { padding-block: var(--ddp-space-8) var(--ddp-space-4); display: flex; flex-direction: column; gap: var(--ddp-space-2); }
     .eyebrow { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ddp-color-caution-ink); margin: 0; }
@@ -195,6 +218,10 @@ const related = listedMethods().filter((o) => o.slug !== m.slug && o.category ==
     .mfilm-h { margin: 0; font-family: var(--ddp-font-serif); font-weight: 400; font-size: var(--ddp-text-lg); color: var(--ddp-color-primary); }
     .kicker { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ddp-color-accent); margin-right: 0.4rem; }
     .len { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
+    .jumps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ddp-space-1) var(--ddp-space-3); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+    .jumps ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--ddp-space-2); }
+    .jumps a { display: inline-flex; align-items: center; gap: 0.4em; min-height: 44px; padding: 0 0.8rem; border: 1px solid var(--ddp-color-border, #d6d3cc); border-radius: 999px; text-decoration: none; color: var(--ddp-color-ink); }
+    .jumps a:hover { border-color: var(--ddp-color-accent); }
     .soon { margin: var(--ddp-space-4) 0 var(--ddp-space-8); max-width: 62ch; padding: var(--ddp-space-4) var(--ddp-space-5); border: 1px dashed var(--ddp-color-border, #d6d3cc); border-radius: 10px; color: var(--ddp-color-muted); }
     .film-src { margin: calc(-1 * var(--ddp-space-2)) 0 var(--ddp-space-5); max-width: 72ch; font-size: var(--ddp-text-sm); line-height: 1.55; color: var(--ddp-color-ink-soft); }
     .film-src a { color: var(--ddp-color-accent); text-underline-offset: 3px; }

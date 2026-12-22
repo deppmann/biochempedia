@@ -18,7 +18,7 @@
     <label class="plr-slabel"><span>Predator delay <em data-out="delay">7.5</em> days</span>
       <input type="range" data-in="delay" min="0" max="22.5" step="0.5" value="7.5" />
     </label>
-    <div class="plr-presets" role="group" aria-label="Invented data sets from the lesson">
+    <div class="plr-presets" role="group" aria-label="Invented data sets">
       <button type="button" class="plr-btn" data-set="A" aria-pressed="true">Run A (delay 7.5 d)</button>
       <button type="button" class="plr-btn" data-set="B" aria-pressed="false">Run B (delay 15 d)</button>
       <button type="button" class="plr-btn" data-set="C" aria-pressed="false">Practice case (24-day cycle, delay 12 d)</button>
@@ -42,7 +42,7 @@
 
   <p class="plr-why" data-why role="status"></p>
 
-  <p class="plr-assume"><strong>In this sketch:</strong> regular cycles, a fixed period within each run, abundance in relative units (not to scale), and curves drawn from the lag alone. Runs A and B and the practice case are invented numbers, not Yoshida’s data; in the real experiment the two treatments did not share a period. The two cases are named in words only, because the lesson gives no numeric ranges.</p>
+  <p class="plr-assume"><strong>In this sketch:</strong> regular cycles, a fixed period within each run, abundance in relative units (not to scale), and curves drawn from the lag alone. Runs A and B and the practice case are invented numbers, not Yoshida’s data; in the real experiment the two treatments did not share a period. The sketch compares the model lag with the lesson’s measured ranges: 0.26 to 0.36 cycle in the real single-clone runs and 0.41 to 0.68 in the long multiclonal cycles.</p>
 
   <p class="plr-foot">Rule to keep: phase lag (cycles) = delay between peaks (days) / period (days), with each predator peak matched to the prey peak just before it. The lag alone does not prove that the prey evolved.</p>
 </figure>
@@ -114,7 +114,7 @@
     function drawStatic() {
       cyc.replaceChildren();
       const txt = (x: number, y: number, s: string, extra: Record<string, string | number> = {}) => {
-        const t = el("text", { x, y, "font-size": 9, fill: INK, ...extra });
+        const t = el("text", { x, y, "font-size": 10, fill: INK, ...extra });
         t.textContent = s;
         cyc.appendChild(t);
       };
@@ -139,7 +139,7 @@
         const g = el("g", { class: "plr-mark", "data-mark": key, tabindex: 0, role: "slider", "aria-label": LABEL[key] + " (day)", "aria-valuemin": 0, "aria-valuemax": TMAX });
         g.appendChild(el("line", { class: "plr-mline", y1: ROW[key] + 7, y2: YAX, stroke: key === "R" ? ORANGE_D : TEAL_D, "stroke-width": 1.2, "stroke-dasharray": "3 2" }));
         g.appendChild(el("circle", { class: "plr-mdot", r: 7, cy: ROW[key], fill: key === "R" ? ORANGE_D : TEAL_D }));
-        const lt = el("text", { class: "plr-mtext", "text-anchor": "middle", y: ROW[key] + 3, "font-size": 9, "font-weight": 700, fill: "#fff" });
+        const lt = el("text", { class: "plr-mtext", "text-anchor": "middle", y: ROW[key] + 3, "font-size": 10, "font-weight": 700, fill: "#fff" });
         lt.textContent = key;
         g.appendChild(lt);
         g.appendChild(el("circle", { class: "plr-mhit", r: 11, cy: ROW[key], fill: "transparent" }));
@@ -202,7 +202,7 @@
       const BY = 38, BH = 12;
       scl.appendChild(el("rect", { x: SX0, y: BY, width: SX1 - SX0, height: BH, fill: "#eceff1", stroke: FAINT, "stroke-width": 1 }));
       const t = (x: number, y: number, s: string, a = "middle", extra: Record<string, string | number> = {}) => {
-        const e = el("text", { x, y, "text-anchor": a, "font-size": 9, fill: INK, ...extra });
+        const e = el("text", { x, y, "text-anchor": a, "font-size": 10, fill: INK, ...extra });
         e.textContent = s;
         scl.appendChild(e);
       };
@@ -226,6 +226,7 @@
       const P = cur.period, d = cur.delay;
       const lag = d / P;
       delayOut.textContent = fmt(d);
+      delayIn.setAttribute("aria-valuetext", `${fmt(d)} days`);
       rModel.textContent = `${fmt(d)} / ${fmt(P)} = ${lag.toFixed(2)} cycle`;
 
       const p1 = mk.P1, p2 = mk.P2, r = mk.R;
@@ -249,14 +250,21 @@
 
       // what the model shows
       let model: string;
+      // measured ranges from the lesson, compared at the two decimals shown
+      const L2 = Math.round(lag * 100) / 100;
+      const place = L2 < 0.26 ? "That is shorter than in the real single-clone runs (0.26 to 0.36)."
+        : L2 <= 0.36 ? "That is inside the range of the real single-clone runs (0.26 to 0.36, mean 0.32)."
+        : L2 < 0.41 ? "That falls between the single-clone runs (0.26 to 0.36) and the long multiclonal cycles (0.41 to 0.68)."
+        : L2 <= 0.68 ? "That is inside the range of the long multiclonal cycles (0.41 to 0.68, mean 0.56). The lag alone does not prove that the prey evolved."
+        : "That is longer than in the long multiclonal cycles (0.41 to 0.68).";
       if (Math.abs(lag - 0.25) < 1e-9) {
-        model = `The predator peaks ${fmt(d)} days after the prey in a ${fmt(P)}-day cycle: ${lag.toFixed(2)} cycle, the classical quarter lag, as in the single-clone runs.`;
+        model = `The predator peaks ${fmt(d)} days after the prey in a ${fmt(P)}-day cycle: ${lag.toFixed(2)} cycle, the classical quarter lag. The real single-clone runs came close, with a mean of 0.32 cycle.`;
       } else if (Math.abs(lag - 0.5) < 1e-9) {
-        model = `The predator peaks ${fmt(d)} days after the prey in a ${fmt(P)}-day cycle: ${lag.toFixed(2)} cycle, antiphase, with predator peaks at prey troughs, resembling the multiclonal runs. The lag alone does not prove that the prey evolved.`;
+        model = `The predator peaks ${fmt(d)} days after the prey in a ${fmt(P)}-day cycle: ${lag.toFixed(2)} cycle, antiphase, with predator peaks at prey troughs, near the long multiclonal cycles, whose mean was 0.56 cycle. The lag alone does not prove that the prey evolved.`;
       } else if (d === 0) {
-        model = `With no delay the two cycles peak together (lag 0 cycle). The lesson names only the quarter lag and antiphase, so this sketch does not classify it.`;
+        model = `With no delay the two cycles peak together (lag 0 cycle). That is below the range of either kind of real run.`;
       } else {
-        model = `The predator peaks ${fmt(d)} days after the prey in a ${fmt(P)}-day cycle: ${lag.toFixed(2)} cycle. That is neither the quarter lag nor antiphase, and the lesson gives no ranges, so this sketch does not classify it.`;
+        model = `The predator peaks ${fmt(d)} days after the prey in a ${fmt(P)}-day cycle: ${lag.toFixed(2)} cycle. ${place}`;
       }
 
       // what the markers show
@@ -264,7 +272,7 @@
       const onP1 = near(p1, peaks(0)), onP2 = near(p2, peaks(0)), onR = near(r, peaks(d));
       if (!valid) {
         marks = mPeriod > 0 && mDelay >= 0
-          ? " Your R is more than one period after P1; the lesson matches each predator peak with the prey peak just before it."
+          ? " Your delay is longer than your period; check that P1 and P2 are on successive prey peaks and R is on the predator peak just after P1."
           : " " + obsText;
       } else if (!(onP1 && onP2 && onR)) {
         const off = [!onP1 ? "P1" : "", !onP2 ? "P2" : "", !onR ? "R" : ""].filter(Boolean).join(", ");
@@ -272,7 +280,9 @@
       } else if (Math.abs(mPeriod - P) > 1.5) {
         marks = " P1 and P2 are on peaks but are not successive prey peaks; the period is the gap between successive peaks.";
       } else {
-        marks = ` Your markers sit on the peaks and give ${obsLag!.toFixed(2)} cycle, the same as the model.`;
+        marks = obsLag!.toFixed(2) === lag.toFixed(2)
+          ? ` Your markers sit on the peaks and give ${obsLag!.toFixed(2)} cycle, the same as the model.`
+          : ` Your markers are within a day of the peaks and give ${obsLag!.toFixed(2)} cycle, against the model’s ${lag.toFixed(2)}.`;
       }
       why.textContent = model + marks;
     }

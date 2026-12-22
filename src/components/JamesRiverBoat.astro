@@ -31,8 +31,8 @@
   <p class="jrb-status" id="jrb-status" role="status" data-status></p>
   <ul class="jrb-list" data-list></ul>
 
-  <p class="jrb-assume">Made up for this sketch: the river positions are not to scale; the spring setting moves the salty water one station down the river; wild celery fits under 1, widgeon grass from 1 to under 5 and eelgrass above 20 (the guide gives the oyster range). The summer numbers are the lesson’s means (Chesapeake Bay Program, June to August 2023, 1 meter below the surface). No tides, no depth layers.</p>
-  <p class="jrb-foot">The rule to keep: salinity, an abiotic factor, changes along the river, and each organism fits only where the salinity suits it. The organisms come from guides. Nobody counted them at these stations.</p>
+  <p class="jrb-assume">Made up for this sketch: the river positions are not to scale; the spring setting moves the salty water one station down the river; wild celery fits under 1 and eelgrass above 20 (the guide gives the oyster range). Widgeon grass can live at every station here. The summer numbers are the lesson’s means (Chesapeake Bay Program, June to August 2023, 1 meter below the surface). No tides, no depth layers.</p>
+  <p class="jrb-foot">The rule to keep: salinity, an abiotic factor, changes along the river, and each organism fits only where the salinity suits it. Some, like widgeon grass, suit a wide range. The organisms come from guides. Nobody counted them at these stations.</p>
 </figure>
 
 <script>
@@ -66,7 +66,7 @@
   }
   function stateOf(id: string, s: number): State {
     if (id === 'celery') return s < 1 ? 'fits' : 'no';
-    if (id === 'widgeon') return s >= 1 && s < 5 ? 'fits' : 'no';
+    if (id === 'widgeon') return 'fits'; // lives in water from 0 to 70 parts per thousand (Virginia Institute of Marine Science)
     if (id === 'eelgrass') return s > 20 ? 'fits' : 'no';
     if (s >= 10 && s <= 28) return 'fits';
     if (s < 5) return 'dies';
@@ -165,6 +165,7 @@
       const st = ST[i];
       const s = salinity(i, season);
       nameEl.textContent = st.code;
+      boatIn.setAttribute('aria-valuetext', st.code + ', ' + st.place);
       placeEl.textContent = st.place;
       segs.forEach((seg, j) => seg.setAttribute('fill', shade(salinity(j, season))));
       boat.setAttribute('transform', 'translate(' + st.x + ' 0)');

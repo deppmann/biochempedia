@@ -85,7 +85,7 @@ def radius(text='R = radius of curvature'):
     return r
 
 def pressure():
-    return Arrow([-2.6,3.0,0],[-2.6,1.95,0],buff=0,color=YELLOW,stroke_width=6)
+    return Arrow([-2.6,1.98,0],[-2.6,3.03,0],buff=0,color=YELLOW,stroke_width=6)  # suction: the dome is pulled up into the pipette
 
 def cell_view():
     cell=Ellipse(width=7.4,height=5.45,color=GREY,stroke_width=7).move_to([-1,-.35,0])

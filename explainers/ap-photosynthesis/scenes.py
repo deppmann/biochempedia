@@ -283,9 +283,9 @@ class S03LightStage(SpokenScene):
         self.at("and NADPH")
         self.play(FadeIn(w.nadph,shift=UP*.2),run_time=.5)
         self.at("Oxygen gas")
-        b=bubble(x=-5.25,y=.8)
+        b=bubble(x=-4.2,y=-1.35)   # water is split on the lumen side
         self.play(FadeIn(b),run_time=.4)
-        self.play(b.animate.shift(UP*.6),run_time=.9)
+        self.play(Indicate(b,color=BLUE,scale_factor=1.06),run_time=.9)
         self.finish()
 
 
@@ -314,9 +314,9 @@ class S04Ps2Water(SpokenScene):
         self.play(e.animate.move_to([-2.25,.85,0]),run_time=.85)
         self.at("Split water")
         water=badge("H₂O",-4.2,-1.4,BLUE);self.play(FadeIn(water),run_time=.3)
-        refill=Dot(.14,color=TEAL).move_to([-4.2,-1.0,0]);b=bubble(x=-5.6,y=1.05);h=label("H⁺",-3.3,-1.5,28,RED)
+        refill=Dot(.14,color=TEAL).move_to([-4.2,-1.0,0]);b=bubble(x=-5.35,y=-1.3);h=label("H⁺",-3.3,-1.5,28,RED)
         self.play(ReplacementTransform(water,refill),FadeIn(b),FadeIn(h),run_time=.45)
-        self.play(refill.animate.move_to([-4.2,-.68,0]),b.animate.shift(UP*.45),run_time=.7)
+        self.play(refill.animate.move_to([-4.2,-.68,0]),b.animate.shift(LEFT*.05),run_time=.7)
         self.play(FadeOut(refill),run_time=.25)
         self.finish()
 
@@ -330,7 +330,7 @@ class S05OxygenTag(SpokenScene):
         self.at("Tag the oxygen")
         self.play(Create(ring),FadeIn(tag),run_time=.55)
         self.at("and released O2")
-        b=bubble(x=-4.2,y=1.5);newring=Circle(.66,color=BLUE,stroke_width=5).move_to(b)
+        b=bubble(x=-4.2,y=-1.45);newring=Circle(.66,color=BLUE,stroke_width=5).move_to(b)
         self.play(ReplacementTransform(water,b),Transform(ring,newring),run_time=.7)
         self.at("Oxygen gas comes")
         self.play(Circumscribe(b,color=BLUE),run_time=.55)
@@ -514,10 +514,19 @@ class S13GuidingIdea(SpokenScene):
         self.at("Light drives electrons")
         rays=VGroup(photons((-4.3,),1.85),arrow((1.0,2.3),(1.95,1.2),YELLOW))
         self.play(FadeIn(rays),run_time=.3)
-        path=VGroup(Line([-4.2,-1.0,0],[-4.2,-.7,0],color=TEAL,stroke_width=5),
-            VMobject(color=TEAL,stroke_width=5).set_points_as_corners([
-            [-4.2,.8,0],[-2.25,.8,0],[-.65,.8,0],[.95,.8,0],[2.55,.8,0],[2.55,1.55,0]]))
-        self.play(Create(path),run_time=1.3)
+        # water -> PSII -> each carrier in turn -> PSI -> NADPH; the stations stay in front of the line.
+        path=VGroup(Line([-4.2,-1.0,0],[-4.2,-.68,0],color=TEAL,stroke_width=8),
+            *[Line([a,0,0],[b,0,0],color=TEAL,stroke_width=8) for a,b in
+              ((-3.45,-2.54),(-1.96,-.94),(-.36,.66),(1.24,1.80))],
+            Line([2.55,.68,0],[2.55,1.6,0],color=TEAL,stroke_width=8))
+        self.play(LaggedStart(*[Create(q) for q in path],lag_ratio=.8),run_time=1.6)
+        e=Dot(.14,color=TEXT).move_to([-4.2,-.95,0]);self.add(e)
+        self.play(e.animate.move_to([-4.2,-.45,0]),run_time=.25)
+        self.play(e.animate.move_to([-3.6,0,0]),run_time=.2)
+        self.play(e.animate.move_to([1.95,0,0]),run_time=1.0,rate_func=linear)
+        self.play(e.animate.move_to([2.55,.5,0]),run_time=.2)
+        self.play(e.animate.move_to([2.55,1.5,0]),run_time=.25)
+        self.play(FadeOut(e),run_time=.15)
         self.at("Protons packed")
         h=Dot(.14,color=RED).move_to([4.8,-2.0,0]);self.add(h)
         self.play(h.animate.move_to([4.8,1.25,0]),Rotate(w.rotor,PI,about_point=[4.8,.92,0]),run_time=1.2)
@@ -528,7 +537,7 @@ class S13GuidingIdea(SpokenScene):
 class S14Disruptions(SpokenScene):
     def construct(self):
         w=World(synthase=True,products=True,packed=True);self.add(w.all)
-        b=bubble(x=-5.35,y=1.15);self.add(b)
+        b=bubble(x=-4.55,y=-1.3);self.add(b)
         e=electron(-2.25,.8);self.add(e)
         block=Rectangle(width=.4,height=1.6,color=RED,fill_opacity=1).move_to([-.65,0,0])
         status=stamp("ETC blocked",-.6,2.1,RED,32)
@@ -555,7 +564,7 @@ class S14Disruptions(SpokenScene):
         first=label("continue at first",-.6,1.25,30,TEAL)
         self.play(b.animate.set_opacity(1),w.nadph.animate.set_opacity(1),FadeIn(first),run_time=.5)
         moving=Dot(.14,color=TEAL).move_to([-3.1,.8,0]);self.add(moving);hop(self,moving,total=1.0)
-        self.at("but a TP stops")
+        self.at("but ATP stops")
         stopped=label("ATP stops",4.7,2.8,28,RED)
         self.play(FadeIn(stopped),run_time=.4)
         self.at("Then the next stage stalls")
@@ -570,8 +579,8 @@ class S15Idea(SpokenScene):
         w=World(synthase=True,products=True,packed=True);self.add(w.all);drift_protons(w.h);shimmer(self)
         water=badge("H₂O",-4.2,-1.3,BLUE);self.add(water)
         self.at("In a leaf")
-        b=bubble(x=-5.6,y=1.0);self.play(FadeIn(b),run_time=.4)
-        self.play(b.animate.shift(UP*.8),run_time=1.0)
+        b=bubble(x=-5.33,y=-1.3);self.play(FadeIn(b),run_time=.5)
+        self.play(Indicate(b,color=BLUE,scale_factor=1.04),run_time=.9)
         self.at("Split water refilled")
         e=Dot(.14,color=TEAL).move_to([-4.2,-.8,0]);self.add(e)
         self.play(e.animate.move_to([-4.2,.85,0]),run_time=.5)

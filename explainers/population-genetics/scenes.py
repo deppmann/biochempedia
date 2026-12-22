@@ -23,7 +23,7 @@ def person(genotype, height=1.65, phenotype=True):
     """Pale person outline with a carried genotype; dominance affects only its rim."""
     dominant = "A" in genotype
     rim = BLUE if phenotype and dominant else (GOLD if phenotype else GREY)
-    head = Circle(radius=0.24, stroke_color=GREY, stroke_width=3).shift(UP * 0.53)
+    head = Circle(radius=0.24, stroke_color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0).shift(UP * 0.53)
     body = RoundedRectangle(corner_radius=0.22, width=1.12, height=1.08,
                             stroke_color=rim, stroke_width=5 if phenotype else 3,
                             fill_color=rim, fill_opacity=0.07).shift(DOWN * 0.25)
@@ -37,12 +37,16 @@ def person(genotype, height=1.65, phenotype=True):
     return g
 
 
-GENOTYPES = ["AA", "AA", "Aa", "Aa", "Aa", "aa"]
+# ten people carry the pool's twenty copies: 4 x 2 + 4 = 12 A and 4 + 2 x 2 = 8 a, so p = 0.60
+GENOTYPES = ["AA"] * 4 + ["Aa"] * 4 + ["aa"] * 2
 
 
 def people_row(center=(0, 0.3, 0), height=1.72, phenotype=True):
     row = VGroup(*[person(g, height=height, phenotype=phenotype) for g in GENOTYPES])
-    row.arrange(RIGHT, buff=0.38).move_to(center)
+    row.arrange(RIGHT, buff=0.15)
+    if row.width > 12.6:
+        row.scale(12.6 / row.width)
+    row.move_to(center)
     return row
 
 
@@ -145,7 +149,7 @@ def lane_question_world():
 
 def eye_icon(center=(-4.85, 2.4, 0), width=1.9):
     eye = Ellipse(width=width, height=0.95, stroke_color=TEXT, stroke_width=4).move_to(center)
-    iris = Circle(radius=0.24, color=BLUE, fill_color=BLUE, fill_opacity=0.55).move_to(center)
+    iris = Circle(radius=0.24, color=GREY, fill_color=GREY, fill_opacity=0.55).move_to(center)
     return VGroup(eye, iris)
 
 
@@ -157,7 +161,7 @@ class S00Hook(SpokenScene):
         self.play(LaggedStart(*[FadeIn(p, shift=UP * 0.12) for p in row], lag_ratio=0.08), run_time=1.7)
         for p in row:
             bob(p.pair, amp=0.035, speed=1.8, seed=len(p.genotype))
-        hw = boxed_label("already at Hardy-Weinberg proportions", GREY, size=25).move_to([0, -1.22, 0])
+        hw = boxed_label("close to Hardy-Weinberg proportions", GREY, size=25).move_to([0, -1.22, 0])
         self.play(FadeIn(hw), run_time=0.55)
         self.at("Why does it not spread")
         self.play(FadeIn(question, shift=DOWN * 0.1), run_time=0.65)
@@ -195,7 +199,7 @@ class S02Copies(SpokenScene):
         row = people_row(center=(0, 1.6, 0), height=1.28, phenotype=False)
         self.at("Each person holds")
         self.play(FadeIn(row), run_time=0.9)
-        brace = Brace(row[2].pair, DOWN, color=TEXT)
+        brace = Brace(row[4].pair, DOWN, color=TEXT)
         glab = T("one genotype", 28, TEXT).next_to(brace, DOWN, buff=0.12)
         self.play(GrowFromCenter(brace), FadeIn(glab), run_time=0.65)
         self.at("Population genetics")
@@ -528,8 +532,8 @@ class S09Dominance(SpokenScene):
         self.play(LaggedStart(*[FadeIn(p) for p in row], lag_ratio=0.08), run_time=1.0)
         self.at("Both blue homozygotes")
         eye = eye_icon(center=(-4.9, 2.65, 0))
-        count = M("5 visible", 30, BLUE).next_to(eye, RIGHT, buff=0.25)
-        self.play(FadeIn(eye), FadeIn(count), Indicate(VGroup(*row[:5]), color=BLUE, scale_factor=1.025), run_time=0.9)
+        count = M("8 visible", 30, BLUE).next_to(eye, RIGHT, buff=0.25)
+        self.play(FadeIn(eye), FadeIn(count), Indicate(VGroup(*row[:8]), color=BLUE, scale_factor=1.025), run_time=0.9)
         self.at("Yet visibility")
         bar = split_bar(center=(0, -1.55, 0), width=10.4, height=0.72, labels=True)
         self.play(FadeIn(bar), run_time=0.7)
@@ -609,7 +613,7 @@ class S10NullModel(SpokenScene):
 
 class S11Rule(SpokenScene):
     def construct(self):
-        row = people_row(center=(0, 2.15, 0), height=1.30, phenotype=False)
+        row = people_row(center=(0, 2.15, 0), height=1.12, phenotype=False)
         po = pool(center=(0, 0.25, 0), width=9.6, height=1.55, labels=False)
         po.blocks.move_to(po.frame)
         pulse(po.frame, base=3.0, amp=1.5, speed=1.5)

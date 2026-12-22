@@ -48,42 +48,63 @@ def cross_mark(at, width=0.62, color=VIOLET):
                   Line(c + [-d, d, 0], c + [d, -d, 0], color=color, stroke_width=7))
 
 
-def pedigree(shift=ORIGIN, opacity=1.0):
-    """The carried three-generation family, always rebuilt at one scale."""
-    stage = RoundedRectangle(corner_radius=0.28, width=12.1, height=6.35, stroke_width=0,
+def pedigree(center=0.0, k=1.0, opacity=1.0, fam="test"):
+    """The carried three-generation family, always rebuilt from one layout. Both parents of every child are drawn.
+
+    fam="test": affected founding mother; affected daughter and son; an unaffected daughter and her unaffected husband have an
+    unaffected daughter and an affected son. Recessive fits (mother aa, father Aa, middle couple Aa x Aa). Dominant, both
+    X-linked models and the simple mitochondrial model are each contradicted.
+    fam="mito": all three children of the affected mother are affected; the affected son's children are not.
+    """
+    mito = fam == "mito"
+    stage = RoundedRectangle(corner_radius=0.28, width=10.0, height=6.35, stroke_width=0,
                              fill_color="#273247", fill_opacity=0.72).set_z_index(-6)
     breathe_stage(stage)
     p = {}
     p["f0"] = person("male").move_to([-1.45, 2.38, 0])
     p["m0"] = person("female", affected=True).move_to([1.45, 2.38, 0])
     p["d1"] = person("female", affected=True).move_to([-3.85, 0.35, 0])
-    p["s1"] = person("male").move_to([-2.55, 0.35, 0])
-    p["s2"] = person("male", affected=True).move_to([0.0, 0.35, 0])
-    p["d2"] = person("female").move_to([3.45, 0.35, 0])
-    p["s3"] = person("male", affected=True).move_to([4.75, 0.35, 0])
+    p["c1"] = person("male" if mito else "female", affected=mito).move_to([-0.95, 0.35, 0])
+    p["c2"] = person("female" if mito else "male").move_to([0.95, 0.35, 0])
+    p["s2"] = person("female" if mito else "male", affected=True).move_to([3.85, 0.35, 0])
     p["g1"] = person("female").move_to([-0.95, -2.05, 0])
-    p["g2"] = person("male", affected=True).move_to([0.95, -2.05, 0])
+    p["g2"] = person("male", affected=not mito).move_to([0.95, -2.05, 0])
 
     lines = VGroup(
         Line([-1.09, 2.38, 0], [1.09, 2.38, 0]),
         Line([0, 2.38, 0], [0, 1.55, 0]),
-        Line([-3.85, 1.55, 0], [3.45, 1.55, 0]),
+        Line([-3.85, 1.55, 0], [3.85, 1.55, 0]),
         Line([-3.85, 1.55, 0], [-3.85, 0.71, 0]),
-        Line([0, 1.55, 0], [0, 0.71, 0]),
-        Line([3.45, 1.55, 0], [3.45, 0.71, 0]),
-        Line([-3.49, 0.35, 0], [-2.91, 0.35, 0]),
-        Line([3.81, 0.35, 0], [4.39, 0.35, 0]),
-        Line([0, -0.01, 0], [0, -0.92, 0]),
+        Line([-0.95, 1.55, 0], [-0.95, 0.71, 0]),
+        Line([3.85, 1.55, 0], [3.85, 0.71, 0]),
+        Line([-0.59, 0.35, 0], [0.59, 0.35, 0]),
+        Line([0, 0.35, 0], [0, -0.92, 0]),
         Line([-0.95, -0.92, 0], [0.95, -0.92, 0]),
         Line([-0.95, -0.92, 0], [-0.95, -1.69, 0]),
         Line([0.95, -0.92, 0], [0.95, -1.69, 0]),
     ).set_stroke(WHITE, 4)
     pulse(lines, base=4.0, amp=1.35, speed=3.2)
+    if fam == "small":
+        lines.remove(*lines[6:])
+        for q in ("c2", "g1", "g2"):
+            del p[q]
     people = VGroup(*p.values())
     world = VGroup(stage, lines, people)
     world.stage, world.lines, world.people, world.p = stage, lines, people, p
-    world.shift(shift).set_opacity(opacity)
+    world.scale(k, about_point=ORIGIN).shift(RIGHT * center).set_opacity(opacity)
     return world
+
+
+def fam_route(points, center=0.0, k=1.0, **kw):
+    """A gold path given in the pedigree's own coordinates."""
+    return route([[center + k * x, k * y, 0] for x, y in points], **kw)
+
+
+FROM_F0 = [(-1.45, 2.38), (0, 2.38), (0, 1.55)]
+FROM_M0 = [(1.45, 2.38), (0, 2.38), (0, 1.55)]
+TO_D1 = [(-3.85, 1.55), (-3.85, 0.71)]
+TO_C1 = [(-0.95, 1.55), (-0.95, 0.71)]
+TO_S2 = [(3.85, 1.55), (3.85, 0.71)]
 
 
 def model_card(text, color=GOLD, at=(0, 0, 0), width=11.8, height=5.55):
@@ -104,8 +125,8 @@ def pedigree_key():
     male = person("male", side=0.42)
     female = person("female", side=0.42)
     affected = person("male", True, side=0.42)
-    rows = VGroup(VGroup(male, T("person", 28)).arrange(RIGHT, buff=0.18),
-                  VGroup(female, T("person", 28)).arrange(RIGHT, buff=0.18),
+    rows = VGroup(VGroup(male, T("male", 28)).arrange(RIGHT, buff=0.18),
+                  VGroup(female, T("female", 28)).arrange(RIGHT, buff=0.18),
                   VGroup(affected, T("affected", 28, RED)).arrange(RIGHT, buff=0.18))
     rows.arrange(DOWN, aligned_edge=LEFT, buff=0.18)
     box = RoundedRectangle(corner_radius=0.16, width=2.6, height=2.0,
@@ -114,15 +135,15 @@ def pedigree_key():
     return VGroup(box, rows).move_to([-5.25, -2.15, 0])
 
 
-def x_focus(show_question=False):
+def x_focus(show_question=False, affected=True):
     """Fixed father/mother/daughter/son crop used unchanged in s06--s09."""
     stage = RoundedRectangle(corner_radius=0.28, width=11.5, height=5.65, stroke_width=0,
                              fill_color="#273247", fill_opacity=0.72).set_z_index(-6)
     breathe_stage(stage)
-    father = person("male", True, side=1.12).move_to([-2.25, 1.45, 0])
+    father = person("male", affected, side=1.12).move_to([-2.25, 1.45, 0])
     mother = person("female", False, side=1.12).move_to([2.25, 1.45, 0])
     daughter = person("female", False, side=1.12).move_to([-2.25, -1.55, 0])
-    son = person("male", True, side=1.12).move_to([2.25, -1.55, 0])
+    son = person("male", affected, side=1.12).move_to([2.25, -1.55, 0])
     lines = VGroup(Line([-1.69, 1.45, 0], [1.69, 1.45, 0]),
                    Line([0, 1.45, 0], [0, 0.25, 0]),
                    Line([-2.25, 0.25, 0], [2.25, 0.25, 0]),
@@ -153,7 +174,7 @@ class S00Hook(SpokenScene):
         self.play(LaggedStart(Create(world.lines), FadeIn(world.people), lag_ratio=0.28), run_time=2.7)
         self.play(FadeIn(question, shift=LEFT * 0.2), run_time=0.55)
         self.at("Watch this pedigree")
-        trace = route([[-1.45, 2.38, 0], [0, 2.38, 0], [0, 1.55, 0], [0, 0.71, 0], [0, 0.35, 0]], width=8)
+        trace = fam_route(FROM_M0 + TO_S2, width=8)      # from the affected parent
         self.play(Create(trace), question.animate.move_to([5.5, 0.2, 0]), run_time=1.5)
         self.at("The answer depends")
         card = model_card("what does the model allow?", at=[0, 0, 0])
@@ -176,12 +197,12 @@ class S02Code(SpokenScene):
         self.play(FadeIn(world), run_time=0.8)
         self.at("Shapes identify")
         samples = VGroup(world.p["f0"].copy(), world.p["m0"].copy(), world.p["s2"].copy())
-        samples.arrange(RIGHT, buff=0.48).scale(1.45).move_to([4.8, 2.45, 0])
+        samples.arrange(RIGHT, buff=0.48).scale(1.3).move_to([4.6, 2.45, 0])
         self.play(TransformFromCopy(VGroup(world.p["f0"], world.p["m0"], world.p["s2"]), samples), run_time=1.0)
         self.at("connecting lines")
         self.play(ShowPassingFlash(world.lines.copy().set_stroke(GOLD, 9), time_width=0.45), run_time=1.5)
         self.at("fill marks")
-        self.play(Indicate(VGroup(world.p["m0"], world.p["s2"], world.p["s3"], world.p["g2"]),
+        self.play(Indicate(VGroup(world.p["m0"], world.p["d1"], world.p["s2"], world.p["g2"]),
                            color=RED, scale_factor=1.08), run_time=0.9)
         self.at("Always read its key")
         key = pedigree_key()
@@ -200,11 +221,11 @@ class S03Models(SpokenScene):
         self.add(world)
         self.play(FadeIn(card, shift=RIGHT * 0.25), run_time=0.9)
         self.at("Each inheritance model")
-        r1 = route([[-1.45, 2.38, 0], [0, 2.38, 0], [0, 1.55, 0], [0, 0.35, 0]])
-        r2 = route([[1.45, 2.38, 0], [0, 2.38, 0], [0, 1.55, 0], [3.45, 1.55, 0], [3.45, 0.35, 0]])
+        r1 = fam_route(FROM_F0 + TO_S2)
+        r2 = fam_route(FROM_M0 + TO_C1)
         self.play(Create(r1), Create(r2), run_time=2.2)
         self.at("which relatives")
-        marks = VGroup(check([0.55, 0.35, 0]), check([4.0, 0.35, 0]))
+        marks = VGroup(check([4.55, 0.35, 0]), check([-1.72, 0.35, 0]))
         self.play(LaggedStart(*[FadeIn(m, scale=0.6) for m in marks], lag_ratio=0.5), run_time=1.1)
         self.at("The chart becomes evidence")
         pulse(VGroup(r1, r2), base=7, amp=1.5, speed=2.0)
@@ -219,16 +240,20 @@ class S04Autosomal(SpokenScene):
         card[0].set_z_index(-2)
         self.add(card, world)
         self.at("either parent")
-        left = route([[-1.45, 2.38, 0], [0, 2.38, 0], [0, 1.55, 0], [-3.85, 1.55, 0], [-3.85, 0.35, 0]])
-        right = route([[1.45, 2.38, 0], [0, 2.38, 0], [0, 1.55, 0], [3.45, 1.55, 0], [3.45, 0.35, 0]])
+        left = fam_route(FROM_F0 + TO_D1)
+        right = fam_route(FROM_M0 + TO_S2)
         self.play(Create(left), Create(right), run_time=1.4)
         self.at("A dominant model")
-        pulse(right, base=7, amp=2, speed=2.4)
-        self.play(Indicate(world.p["m0"], color=RED, scale_factor=1.12), run_time=0.8)
+        affected = fam_route(FROM_M0 + TO_D1)          # from the affected parent only, to a daughter and a son
+        self.play(FadeOut(left), FadeIn(affected), Indicate(world.p["m0"], color=RED, scale_factor=1.12), run_time=0.8)
+        pulse(VGroup(affected, right), base=7, amp=2, speed=2.4)
         self.at("children of either sex")
         self.play(Indicate(VGroup(world.p["d1"], world.p["s2"]), color=GOLD, scale_factor=1.1), run_time=1.0)
         self.at("An affected child")
-        contradiction = cross_mark(world.p["g2"].get_center(), width=0.95)
+        contradiction = VGroup(cross_mark([1.85, -2.05, 0], width=0.6),
+                               fam_route([(-0.59, 0.35), (0, 0.35), (0, -0.92), (0.95, -0.92), (0.95, -1.69)], color=VIOLET),
+                               Line([0, 0.35, 0], [0.59, 0.35, 0], color=VIOLET, stroke_width=7),
+                               *[Circle(radius=0.56, color=VIOLET, stroke_width=4).move_to(world.p[q]) for q in ("c1", "c2")])
         note = caption("unaffected parents → affected child", color=VIOLET)
         self.play(Create(contradiction), FadeIn(note), run_time=1.0)
         self.finish()
@@ -240,36 +265,39 @@ class S05Recessive(SpokenScene):
         card = model_card("autosomal recessive — schematic")
         card[0].set_z_index(-2)
         self.add(card, world)
-        carrier_l = Arc(radius=0.25, start_angle=PI / 2, angle=PI, color=GOLD, stroke_width=8).next_to(world.p["s2"], LEFT, buff=0.18)
-        carrier_r = Arc(radius=0.25, start_angle=-PI / 2, angle=PI, color=GOLD, stroke_width=8).next_to(world.p["d2"], RIGHT, buff=0.18)
+        def half(at, side):                    # the gold carrier mark, beside each unaffected parent
+            a = Arc(radius=0.25, start_angle=PI / 2 * side, angle=PI, color=GOLD, stroke_width=8)
+            return a.next_to(at, LEFT if side > 0 else RIGHT, buff=0.14)
+        carriers = VGroup(half(world.p["f0"], 1), half(world.p["c1"], 1), half(world.p["c2"], -1))
         self.at("hide in unaffected carriers")
-        lab = T("carrier", 30, GOLD).move_to([4.95, 2.35, 0])
-        self.play(Create(carrier_l), Create(carrier_r), FadeIn(lab), run_time=1.0)
+        lab = VGroup(Arc(radius=0.2, start_angle=PI / 2, angle=PI, color=GOLD, stroke_width=7), T("carrier", 30, GOLD))
+        lab.arrange(RIGHT, buff=0.16).move_to([3.95, 2.35, 0])
+        self.play(LaggedStart(*[Create(c) for c in carriers], lag_ratio=0.2), FadeIn(lab), run_time=1.0)
         self.at("when each parent contributes")
-        lroute = route([[0, 0.35, 0], [0, -0.92, 0], [0.95, -0.92, 0], [0.95, -1.69, 0]])
-        rroute = route([[3.45, 0.35, 0], [2.7, -0.35, 0], [0.95, -0.92, 0], [0.95, -1.69, 0]])
+        lroute = fam_route([(-0.59, 0.35), (0, 0.35), (0, -0.92), (0.95, -0.92), (0.95, -1.69)])
+        rroute = fam_route([(0.59, 0.35), (0, 0.35), (0, -0.92), (0.95, -0.92), (0.95, -1.69)])
         self.play(Create(lroute), Create(rroute), run_time=1.8)
         self.at("Here unaffected parents")
-        pulse(VGroup(carrier_l, carrier_r), base=7, amp=2, speed=2.0)
-        self.play(Indicate(VGroup(world.p["s2"], world.p["d2"]), color=GOLD, scale_factor=1.08), run_time=0.9)
+        pulse(carriers, base=7, amp=2, speed=2.0)
+        self.play(Indicate(VGroup(world.p["c1"], world.p["c2"]), color=GOLD, scale_factor=1.08), run_time=0.9)
         self.finish()
 
 
 class S06Xroute(SpokenScene):
     def construct(self):
         dim = pedigree(opacity=0.16)
-        focus = x_focus()
+        focus = x_focus(affected=False)      # the route of X and Y in any family; the trait enters in the next scene
         self.add(dim)
         self.play(FadeIn(focus), run_time=0.8)
         self.at("A father gives")
-        xb = chromosome("X", GOLD, [-4.0, 2.35, 0])
-        yb = chromosome("Y", GREY, [-3.15, 2.35, 0])
+        xb = chromosome("X", GOLD, [-4.0, 1.45, 0])
+        yb = chromosome("Y", GREY, [-3.3, 1.45, 0])
         self.play(FadeIn(xb), FadeIn(yb), run_time=0.6)
         self.at("to daughters")
-        xpath = route([[-4.0, 1.75, 0], [-4.0, 0.25, 0], [-2.25, 0.25, 0], [-2.25, -0.99, 0]])
+        xpath = route([[-2.25, 0.89, 0], [-2.25, -0.99, 0]])
         self.play(Create(xpath), xb.animate.move_to([-3.15, -1.55, 0]), run_time=1.3)
         self.at("Y chromosome")
-        ypath = route([[-3.15, 1.75, 0], [-3.15, 0.25, 0], [2.25, 0.25, 0], [2.25, -0.99, 0]], color=GREY)
+        ypath = route([[-1.95, 0.89, 0], [-1.95, 0.02, 0], [2.25, 0.02, 0], [2.25, -0.99, 0]], color=GREY)
         self.play(Create(ypath), yb.animate.move_to([3.15, -1.55, 0]), run_time=1.3)
         self.at("sex and parental origin")
         pulse(VGroup(xpath, ypath), base=7, amp=1.5, speed=2.0)
@@ -330,7 +358,7 @@ class S09Reveal(SpokenScene):
 
 class S10Mito(SpokenScene):
     def construct(self):
-        world = pedigree()
+        world = pedigree(fam="mito")
         card = model_card("mitochondrial — simple model")
         card[0].set_z_index(-2)
         self.add(card, world)
@@ -338,13 +366,12 @@ class S10Mito(SpokenScene):
                         for dx, dy in [(-.16, .12), (.14, .13), (-.02, -.15)]])
         self.play(FadeIn(dots), run_time=0.6)
         self.at("Mothers can transmit")
-        routes = [route([[1.45, 2.38, 0], [0, 2.38, 0], [0, 1.55, 0], [x, 1.55, 0], [x, 0.71, 0]])
-                  for x in (-3.85, 0, 3.45)]
+        routes = [fam_route(FROM_M0 + q) for q in (TO_D1, TO_C1, TO_S2)]
         self.play(LaggedStart(*[Create(r) for r in routes], lag_ratio=0.3), run_time=2.1)
         self.at("while fathers")
-        father_dots = dots.copy().move_to(world.p["s3"])
-        halo = Circle(radius=0.5, color=GOLD, stroke_width=4).move_to(world.p["s3"])
-        self.play(FadeIn(father_dots), Rotate(father_dots, angle=TAU, about_point=world.p["s3"].get_center()),
+        father_dots = dots.copy().move_to(world.p["c1"])
+        halo = Circle(radius=0.5, color=GOLD, stroke_width=4).move_to(world.p["c1"])
+        self.play(FadeIn(father_dots), Rotate(father_dots, angle=TAU, about_point=world.p["c1"].get_center()),
                   Create(halo), run_time=1.2)
         self.at("This maternal route differs")
         pulse(VGroup(*routes), base=7, amp=1.6, speed=2.0)
@@ -355,23 +382,26 @@ class S10Mito(SpokenScene):
 
 class S11Compare(SpokenScene):
     def construct(self):
-        world = pedigree(shift=LEFT * 2.2)
-        world.scale(0.78, about_point=LEFT * 2.2)
+        C, K = -2.75, 0.8
+        world = pedigree(center=C, k=K)
         self.add(world)
         cards = VGroup(*[chip(t, c, 26) for t, c in [("dominant", GOLD), ("recessive", GOLD),
                                                        ("X-linked", GOLD), ("mitochondrial", GOLD)]])
         cards.arrange(DOWN, aligned_edge=LEFT, buff=0.28).move_to([4.55, 0.55, 0])
         self.play(LaggedStart(*[FadeIn(c, shift=LEFT * 0.1) for c in cards], lag_ratio=0.2), run_time=1.1)
         self.at("One contradiction")
-        marks = VGroup(check([3.05, 1.62, 0]), cross_mark([3.05, 0.55, 0], width=0.42),
-                       check([3.05, -0.52, 0]), check([3.05, -1.58, 0]))
+        # only the recessive model allows every person in this family
+        marks = VGroup(*[(check if q == 1 else lambda at: cross_mark(at, width=0.42))([2.45, c.get_y(), 0])
+                         for q, c in enumerate(cards)])
         self.play(LaggedStart(*[FadeIn(m, scale=0.7) for m in marks], lag_ratio=0.25), run_time=1.3)
         self.at("Compatibility adds support")
         glass = VGroup(Circle(radius=0.48, color=TEAL, stroke_width=5),
-                       Line([0.34, -0.34, 0], [0.92, -0.92, 0], color=TEAL, stroke_width=6)).move_to([-3.8, 1.8, 0])
-        self.play(FadeIn(glass), glass.animate.move_to([2.35, 1.7, 0]), run_time=2.0)
+                       Line([0.34, -0.34, 0], [0.92, -0.92, 0], color=TEAL, stroke_width=6)).move_to([C + K * 1.45 + 0.22, K * 2.38 - 0.22, 0])
+        gson = [C + K * 0.95 + 0.22, -K * 2.05 - 0.22, 0]    # the affected grandson of two unaffected parents
+        self.play(FadeIn(glass), run_time=0.5)
+        self.play(glass.animate.move_to(gson), run_time=1.6)
         self.at("The model earns confidence")
-        self.play(glass.animate.move_to([2.35, -1.45, 0]), run_time=1.6)
+        self.play(glass.animate.rotate(-PI / 2).move_to([2.45 - 0.22, cards[1].get_y() - 0.22, 0]), run_time=1.6)
         self.at("guiding rule")
         rule = caption("Fitting predictions support; contradictions can rule out.", color=GOLD)
         self.play(FadeIn(rule), run_time=0.7)
@@ -380,11 +410,10 @@ class S11Compare(SpokenScene):
 
 class S12Scope(SpokenScene):
     def construct(self):
-        world = pedigree(shift=LEFT * 2.25)
-        world.scale(0.76, about_point=LEFT * 2.25)
+        world = pedigree(center=-2.8, k=0.76)
         frame = RoundedRectangle(corner_radius=0.22, width=5.0, height=5.2, stroke_color=GOLD,
                                  stroke_width=3, fill_color=GOLD, fill_opacity=0.05).move_to([3.65, 0.15, 0])
-        route_line = route([[-2.0, 2.0, 0], [-2.0, 0.2, 0], [-1.4, -1.3, 0]])
+        route_line = fam_route(FROM_M0 + TO_C1, center=-2.8, k=0.76)
         pulse(route_line, base=7, amp=1.5, speed=2.0)
         self.add(world, route_line, frame)
         self.at("It assumes")
@@ -405,8 +434,7 @@ class S12Scope(SpokenScene):
 
 class S13Support(SpokenScene):
     def construct(self):
-        world = pedigree(shift=LEFT * 3.0)
-        world.scale(0.67, about_point=LEFT * 3.0)
+        world = pedigree(center=-3.0, k=0.72, fam="small")
         self.add(world)
         c1 = model_card("model A", at=[3.6, 1.55, 0], width=5.0, height=2.1)
         c2 = model_card("model B", at=[3.6, -1.2, 0], width=5.0, height=2.1)
@@ -422,7 +450,7 @@ class S13Support(SpokenScene):
         self.at("Small families")
         pulse(VGroup(r1, r2), base=6, amp=1.4, speed=2.0)
         missing = VGroup(person("female", side=0.58, color=GREY), T("?", 30, GREY)).arrange(RIGHT, buff=0.2)
-        missing.move_to([0.4, -3.0, 0])
+        missing.move_to([-2.5, -1.35, 0])
         self.play(FadeIn(missing), run_time=0.8)
         self.finish()
 

@@ -139,16 +139,16 @@
       const a0 = th[0];
       const [ax, ay] = pt(cx, cy, 70, a0);
       const [bx, by] = pt(cx, cy, 52, a0);
-      fol!.appendChild(el('line', { x1: cx, y1: cy, x2: bx, y2: by, stroke: TEAL, 'stroke-width': 3 }));
+      if (P !== O) fol!.appendChild(el('line', { x1: cx, y1: cy, x2: bx, y2: by, stroke: TEAL, 'stroke-width': 3 }));
       const hd = 8, ca = Math.cos(a0), sa = Math.sin(a0);
       // arrow head: tip at (ax, ay), base back along the shaft
       const base = pt(cx, cy, 70 - 12, a0);
-      fol!.appendChild(el('polygon', { points: `${ax},${ay} ${base[0] + hd * ca * 0.6},${base[1] + hd * sa * 0.6} ${base[0] - hd * ca * 0.6},${base[1] - hd * sa * 0.6}`, fill: TEAL }));
+      if (P !== O) fol!.appendChild(el('polygon', { points: `${ax},${ay} ${base[0] + hd * ca * 0.6},${base[1] + hd * sa * 0.6} ${base[0] - hd * ca * 0.6},${base[1] - hd * sa * 0.6}`, fill: TEAL }));
       // legend (two different variables)
       fol!.appendChild(el('line', { x1: 14, y1: 224, x2: 28, y2: 224, stroke: ORANGE, 'stroke-width': 5, 'stroke-linecap': 'round' }));
       fol!.appendChild(txt(36, 227, mutant ? 'endings: scattered around the follicle' : 'endings: enriched on the caudal side'));
       fol!.appendChild(el('line', { x1: 14, y1: 245, x2: 28, y2: 245, stroke: TEAL, 'stroke-width': 3 }));
-      fol!.appendChild(txt(36, 248, mutant ? 'preferred deflection: random angle (neuron 1)' : 'preferred deflection: hair tip toward the head'));
+      fol!.appendChild(txt(36, 248, P === O ? 'no preferred deflection (P = O)' : mutant ? 'preferred deflection: random angle (neuron 1)' : 'preferred deflection: hair tip toward the head'));
 
       // twelve dials
       dials!.replaceChildren();
@@ -157,7 +157,7 @@
         const dcx = 45 + (i % 4) * 90, dcy = 40 + Math.floor(i / 4) * 76;
         dials!.appendChild(el('circle', { cx: dcx, cy: dcy, r: R, fill: '#fff', stroke: i === 0 ? INK : FAINT, 'stroke-width': i === 0 ? 2.5 : 1 }));
         const [fx, fy] = pt(dcx, dcy, R, th[i]);
-        dials!.appendChild(el('line', { x1: dcx, y1: dcy, x2: fx, y2: fy, stroke: FAINT, 'stroke-width': 1 }));
+        if (P !== O) dials!.appendChild(el('line', { x1: dcx, y1: dcy, x2: fx, y2: fy, stroke: FAINT, 'stroke-width': 1 }));
         const len = R * DI;
         if (len > 0.5) {
           const [tx, ty] = pt(dcx, dcy, len, th[i]);
@@ -170,7 +170,7 @@
       // status
       let s: string;
       if (!mutant) {
-        s = 'Control, in this sketch: every one of the twelve is drawn preferring caudal-to-rostral deflection (hair tip toward the head; the paper reports an average), and their endings are enriched on the caudal side (drawn here as a cluster). These are two different variables: where the ending sits is not the direction it prefers. ';
+        s = 'Control, in this sketch: ' + (P === O ? 'with equal spike counts none of the twelve prefers a direction' : 'every one of the twelve is drawn preferring caudal-to-rostral deflection (hair tip toward the head; the paper reports an average)') + ', and their endings are enriched on the caudal side (drawn here as a cluster). These are two different variables: where the ending sits is not the direction it prefers. ';
         s += 'Every body-axis index equals the DI (cos 0 = 1), so the mean is ' + sgn(exp) + ' both expected and observed; nothing is random in the control sketch, so Resample changes nothing here. ';
       } else {
         s = 'With epithelial Bdnf deleted (K5Cre;Bdnf), the endings are scattered and each neuron’s preferred angle is random relative to the body axis. Body-axis index = DI × cos θ, and each neuron keeps the DI set by the sliders, an assumption of this sketch. ';
@@ -180,8 +180,8 @@
       if (O === 0) s += 'O = 0, so DI = 1, no response to the opposite direction.';
       else if (P === O) s += 'P = O, so DI = 0, no preference.';
       else if (P === 3 * O) s += 'a 3:1 pair gives DI 0.50, the index a ratio of exactly 3 gives; the paper’s average ratio for adult mouse Aδ-LTMRs was over 3 (an average over tested spots, not a per-neuron floor).';
-      else if (P > 3 * O) s += 'ratio ' + trim(P / O) + ' is above 3:1, so DI ' + DI.toFixed(2) + ' is above 0.50' + (P === 12 && O === 3 ? ' (the lesson’s worked example, illustrative).' : '.');
-      else s += 'ratio ' + trim(P / O) + ' is below 3:1, so DI ' + DI.toFixed(2) + ' is below the 0.50 that 3:1 gives' + (P === 8 && O === 7 && mutant ? ' (the lesson’s illustrative mutant pair, 8 and 7).' : '; the paper’s figure is an average, so single neurons can sit on either side.');
+      else if (P > 3 * O) s += 'ratio ' + trim(P / O) + ' is above 3:1, so DI ' + DI.toFixed(2) + ' is above 0.50.';
+      else s += 'ratio ' + trim(P / O) + ' is below 3:1, so DI ' + DI.toFixed(2) + ' is below the 0.50 that 3:1 gives' + '; the paper’s figure is an average, so single neurons can sit on either side.';
       why!.textContent = s;
     }
 

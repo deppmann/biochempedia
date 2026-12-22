@@ -35,7 +35,7 @@
   <p class="mr-note" data-note hidden></p>
   <p class="mr-data" data-data hidden></p>
 
-  <p class="mr-assume">In this sketch: every bar starts at 100 (relative units, not a measurement) and one group is off at a time. Steps are not days or years. Only the soybean 47 comes from the lesson; every other direction and size is a display assumption, not to scale.</p>
+  <p class="mr-assume">In this sketch: every bar starts at 100 (relative units, not a measurement) and one group is off at a time. Steps are not days or years. Only the soybean 47 is worked out from the lesson’s field trial; the sizes of the other changes are display assumptions, not to scale.</p>
   <p class="mr-foot">Rule to keep: microbes keep matter moving and shape populations, and whether a microbe helps or harms depends on which microbe it is and where it lives.</p>
 </figure>
 
@@ -73,14 +73,16 @@
     },
     pathogens: {
       disease: { end: 0, delay: 0, dur: 1 },
+      deer: { end: 130, delay: 0, dur: 2 },
     },
     phages: {
       bact: { end: 160, delay: 0, dur: 4 },
+      ocean: { end: 60, delay: 0, dur: 1 },
     },
   };
   const OFF_TILES: Record<Group, string[]> = {
     none: [],
-    decomposers: ['stream', 'ocean'],
+    decomposers: ['field', 'stream', 'ocean'],
     fixers: ['field'],
     gut: ['person'],
     pathogens: ['field', 'deer', 'person'],
@@ -181,9 +183,9 @@
       case 'gut':
         return 'Without gut bacteria, fiber is not fermented, so the small acids your body can absorb are not made from it.';
       case 'pathogens':
-        return 'Disease from pathogens stops.';
+        return 'Disease from pathogens stops. In this sketch, deer numbers rise and then level off.';
       case 'phages':
-        return 'Viruses cut back bacteria, so bacteria may rise in this sketch.';
+        return 'Viruses cut back bacteria, so without them bacteria may rise in this sketch. Fewer cells burst, so fewer nutrients are released into the water.';
     }
   }
   function noteFor(g: Group, t: number): string {
@@ -215,6 +217,7 @@
       const g = group();
       const t = Number(slider!.value);
       out!.textContent = String(t);
+      slider!.setAttribute('aria-valuetext', `step ${t} of 4`);
       draw(svg!, g, t);
       status!.textContent = statusFor(g, t);
       const n = noteFor(g, t);

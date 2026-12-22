@@ -177,6 +177,10 @@
       out('iv').textContent = iv ? `${iv} ms` : 'off';
       out('ttx').textContent = String(Math.round(fna * 100));
       out('tea').textContent = String(Math.round(fk * 100));
+      ampIn.setAttribute('aria-valuetext', `${amp.toFixed(1)} microamperes per square centimeter`);
+      ivIn.setAttribute('aria-valuetext', iv ? `${iv} milliseconds` : 'off');
+      ttxIn.setAttribute('aria-valuetext', `${Math.round(fna * 100)}%`);
+      teaIn.setAttribute('aria-valuetext', `${Math.round(fk * 100)}%`);
 
       const r = run(fna, fk, amp, iv, amp);
       const ctrl = drug ? run(1, 1, amp, iv, amp) : r;
@@ -245,7 +249,7 @@
       rd('thr').textContent = thrVal === null ? 'none up to 30 µA/cm²' : `${thrVal.toFixed(1)} µA/cm²`;
       rd('thr2').textContent = !iv ? 'second pulse off' : !firstSpiked ? 'first pulse fires no spike' : !thr2Done ? 'second pulse arrives before the first spike' : thr2 === null ? 'none up to 30 µA/cm²' : `${thr2.toFixed(1)} µA/cm²`;
       const w = spiked ? widthAbove0(r) : null, wc = ctrl.spikes.length ? widthAbove0(ctrl) : null;
-      rd('width').textContent = w === null ? '—' : drug ? `${w.toFixed(2)} ms · ${wc === null ? 'no spike without blocker' : wc.toFixed(2) + ' ms'}` : `${w.toFixed(2)} ms`;
+      rd('width').textContent = drug ? `${w === null ? 'no spike' : w.toFixed(2) + ' ms'} · ${wc === null ? 'no spike without blocker' : wc.toFixed(2) + ' ms'}` : w === null ? '—' : `${w.toFixed(2)} ms`;
 
       // ---- status sentence ----
       const parts: string[] = [];
@@ -255,8 +259,8 @@
         if (fna === 0) {
           parts.push("In this sketch, with g_Na at zero there is no spike, and rest stays at −65 mV by construction (the leak reversal is re-set). Separately, tetrodotoxin blocked the action potential of lobster giant axons while sparing the resting potential (Narahashi, Moore and Scott, 1964); this sketch uses squid values.");
         } else {
-          parts.push("Below threshold a few sodium channels open, but outward potassium and leak current win, so V_m returns to rest.");
-          if (fna < 1) parts.push("With less g_Na remaining, a larger pulse is needed in this sketch (see the smallest pulse that fires).");
+          parts.push("Below threshold a few sodium channels open, but the opposing changes in potassium and leak current outweigh the extra sodium current, so V_m returns to rest.");
+          if (fna < 1) parts.push(thrVal === null ? "With this little g_Na, no pulse up to 30 µA/cm² fires a spike in this sketch." : "With less g_Na remaining, a larger pulse is needed in this sketch (see the smallest pulse that fires).");
           if (iv) parts.push("Neither pulse fires a spike.");
         }
       } else {
@@ -282,9 +286,11 @@
           parts.push(`The second pulse fires a second spike: enough sodium channels have recovered from inactivation (h has recovered). ${
             thr2 !== null && thrVal !== null && thr2 > thrVal * 1.1
               ? `At this interval the smallest pulse that fires is ${thr2.toFixed(1)} µA/cm², more than the ${thrVal.toFixed(1)} from rest: the relative refractory period, when a spike needs a stronger stimulus because some channels are still inactivated and g_K is still raised.`
-              : "At this interval it needs no more current than from rest."}`);
+              : thr2 !== null && thrVal !== null && thr2 > thrVal
+                ? `At this interval it needs only slightly more current than from rest: ${thr2.toFixed(1)} against ${thrVal.toFixed(1)} µA/cm².`
+                : "At this interval it needs no more current than from rest."}`);
         } else if (thr2 === null) {
-          parts.push("The second pulse fails: in this sketch it comes during what is the absolute refractory period (too few sodium channels are available): no pulse up to the slider’s maximum of 30 µA/cm² fires a second spike.");
+          parts.push("The second pulse fails: in this sketch no pulse up to the slider’s maximum of 30 µA/cm² fires a second spike. That is evidence of refractoriness within the tested range, not proof that no stronger pulse could fire one.");
         } else {
           parts.push(`The second pulse is too weak: in the relative refractory period a spike needs a stronger stimulus than at rest (${thr2.toFixed(1)} µA/cm² here against ${thrVal === null ? 'more than 30' : thrVal.toFixed(1)} from rest) because some sodium channels are still inactivated and g_K is still raised. Raise the stimulus to see it fire.`);
         }

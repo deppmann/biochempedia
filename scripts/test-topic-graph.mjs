@@ -51,6 +51,11 @@ const C = (g) => g.concepts[ID];
 assert.ok(good.concepts[ID] && good.concepts.diffusion, 'the tests lean on the osmosis and diffusion concepts');
 
 console.log('the committed graph');
+check('an idea taught in biology and in psychology may not name one of them in its blurb', () => {
+  const g = clone(real);
+  g.concepts['claim-evidence-reasoning'].blurb = 'A written argument states a claim, cites the data, and explains the biology that links the two.';
+  assert.ok(errs(g).some((e) => /^claim-evidence-reasoning: blurb names biology/.test(e)));
+});
 check('passes every rule', () => assert.deepEqual(errs(real), []));
 check('is in the one fixed order the tools write', () => assert.equal(serializeGraph(normalizeGraph(real, site)), serializeGraph(real)));
 check('every hash is the hash of a lesson\'s teaching text', () => { for (const [s, r] of Object.entries(real.lessons)) assert.match(r.hash, /^[0-9a-f]{16}$/, s); });

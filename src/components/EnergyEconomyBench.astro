@@ -77,13 +77,13 @@
       <label class="eeb-slabel"><span>[ADP] <em data-out="adp">9.0</em></span><input type="range" data-in="adp" min="0" max="100" step="0.1" value="9" /></label>
       <label class="eeb-slabel"><span>[AMP] <em data-out="amp">1.0</em></span><input type="range" data-in="amp" min="0" max="100" step="0.1" value="1" /></label>
       <p class="eeb-akrow" data-out="akrow" aria-live="polite"></p>
-      <p class="eeb-tip">Drag ATP down and watch AMP. Adenylate kinase (2 ADP ⇌ ATP + AMP) stays near equilibrium, so as ATP is spent the leftover ADP is partly converted to AMP: AMP rises far faster, in relative terms, than ATP falls. That makes AMP the cell's sensitive alarm (it is what AMPK reads). Concentrations are relative, total adenylate = 100.</p>
+      <p class="eeb-tip">Drag ATP down and watch AMP. Adenylate kinase (2 ADP ⇌ ATP + AMP) stays near equilibrium, so as ATP is spent the leftover ADP is partly converted to AMP: AMP rises far faster, in relative terms, than ATP falls. That makes AMP the cell's sensitive alarm (it is what AMPK reads). Concentrations are relative. The [ATP] slider keeps the total at 100; the [ADP] and [AMP] sliders each move alone, so the total changes.</p>
       <p class="eeb-tip">Try the lesson's case: drag ATP from 90 to 81.</p>
       </div>
     </section>
   </div>
 
-  <p class="eeb-foot">Run the first bench and the whole chapter collapses into one sentence: alone, glucose + Pi → glucose-6-P (+13.8 kJ/mol) has a K'eq near 0.0047 at 37 °C, about one product for every 200 glucose; join it to ATP hydrolysis in hexokinase and the summed ΔG°' goes to −16.7 — K'eq jumps to about 650, and the reaction runs. (At 25 °C, as in the text above, the same numbers are 0.0038 and 840.) The arithmetic holds only because one enzyme joins the two reactions; hydrolyze ATP somewhere else and its free energy is just heat. The third bench tells you when the cell is willing to pay. It does not spend its last dollar; it holds energy charge near 0.85–0.90, throttling fuel-burning and fuel-building against the same gauge, the way you'd manage a checking account you can never let hit zero.</p>
+  <p class="eeb-foot">Run the first bench and the whole chapter collapses into one sentence: alone, glucose + Pi → glucose-6-P (+13.8 kJ/mol) has a K'eq near 0.0047 at 37 °C, about one product for every 200 glucose if phosphate were held at 1 M; join it to ATP hydrolysis in hexokinase and the summed ΔG°' goes to −16.7 — K'eq jumps to about 650, and the reaction runs. (At 25 °C, as in the text above, the same numbers are 0.0038 and 840.) The arithmetic holds only because one enzyme joins the two reactions; hydrolyze ATP somewhere else and its free energy is just heat. The third bench tells you when the cell is willing to pay. It does not spend its last dollar; it holds energy charge near 0.85–0.90, throttling fuel-burning and fuel-building against the same gauge, the way you'd manage a checking account you can never let hit zero.</p>
 </figure>
 
 <script>
@@ -216,7 +216,8 @@
     const a = ecAngle(ec);
     return { x: 100 + Math.cos(a) * rad, y: 110 - Math.sin(a) * rad };
   }
-  function drawGauge(svg: SVGSVGElement, ec: number): void {
+  // ec is null when the pool is empty (0 ÷ 0): no needle, and a dash for the value
+  function drawGauge(svg: SVGSVGElement, ec: number | null): void {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     const Rr = 78;
     // base arc
@@ -228,10 +229,13 @@
     // tick labels
     [0, 0.5, 1].forEach((v) => { const p = gaugePt(v, Rr + 14); const tt = el('text', { x: p.x, y: p.y + 3, 'text-anchor': 'middle', fill: INK, 'font-size': 8 }); tt.textContent = v.toFixed(1); svg.appendChild(tt); });
     // needle
-    const np = gaugePt(ec, Rr - 6);
-    svg.appendChild(el('line', { x1: 100, y1: 110, x2: np.x.toFixed(1), y2: np.y.toFixed(1), stroke: ec < 0.70 ? ORANGE : NAVY, 'stroke-width': 3, 'stroke-linecap': 'round' }));
+    const ink = ec !== null && Number(fmtEC(ec)) < 0.70 ? ORANGE : NAVY;
+    if (ec !== null) {
+      const np = gaugePt(ec, Rr - 6);
+      svg.appendChild(el('line', { x1: 100, y1: 110, x2: np.x.toFixed(1), y2: np.y.toFixed(1), stroke: ink, 'stroke-width': 3, 'stroke-linecap': 'round' }));
+    }
     svg.appendChild(el('circle', { cx: 100, cy: 110, r: 5, fill: NAVY }));
-    const ecl = el('text', { x: 100, y: 126, 'text-anchor': 'middle', fill: ec < 0.70 ? ORANGE : NAVY, 'font-size': 13, 'font-weight': 700, 'font-family': 'monospace' }); ecl.textContent = fmtEC(ec); svg.appendChild(ecl);
+    const ecl = el('text', { x: 100, y: 126, 'text-anchor': 'middle', fill: ink, 'font-size': 13, 'font-weight': 700, 'font-family': 'monospace' }); ecl.textContent = ec === null ? '–' : fmtEC(ec); svg.appendChild(ecl);
   }
 
   // ---------- init ----------
@@ -259,6 +263,7 @@
       const sumShown = mode === 'alone' ? targetDG : targetDG + ATP_DG;
       const effective = mode === 'joined' ? sumShown : targetDG;
       const keq = Math.exp(-effective / (R * T));
+      dgIn.setAttribute('aria-valuetext', `+${targetDG.toFixed(1)} kilojoules per mole`);
       dgOut.textContent = `+${targetDG.toFixed(1)}`;
       dgTargetOut.textContent = `+${targetDG.toFixed(1)} kJ/mol`;
       dgSumOut.textContent = `${sumShown >= 0 ? '+' : ''}${sumShown.toFixed(1)} kJ/mol`;
@@ -269,7 +274,7 @@
         ? `The numbers still add to ${sumShown.toFixed(1)} kJ/mol, but nothing joins the chemistry: ATP's −30.5 kJ/mol leaves as heat and A → B still has K'eq ≈ ${sci(keq)}. Free energies add only when the chemistry is joined.`
         : effective > 0
         ? `Won't go: K'eq < 1, so at equilibrium there is only about 1 B for every ${Math.round(1 / keq).toLocaleString('en-US')} A. Join it to ATP in one enzyme to couple it.`
-        : `Runs: K'eq ≫ 1, so at equilibrium B outnumbers A about ${Math.round(keq).toLocaleString('en-US')} to 1. Coupling multiplied K'eq by ${sci(Math.exp(-ATP_DG / (R * T)))}.`;
+        : `Runs: K'eq ≫ 1, so with ATP equal to ADP, at equilibrium B outnumbers A about ${Math.round(keq).toLocaleString('en-US')} to 1. Coupling multiplied K'eq by ${sci(Math.exp(-ATP_DG / (R * T)))}.`;
       drawHill(hillSvg, targetDG, mode);
     }
     dgIn.addEventListener('input', renderCouple);
@@ -396,18 +401,30 @@
       const adp = Number.parseFloat(adpIn.value);
       const amp = Number.parseFloat(ampIn.value);
       const total = atp + adp + amp;
-      const ec = total > 0 ? (atp + 0.5 * adp) / total : 0;
+      const ec = total > 0 ? (atp + 0.5 * adp) / total : null;
       atpOut.textContent = String(Math.round(atp));
       adpOut.textContent = adp.toFixed(1);
       ampOut.textContent = amp.toFixed(1);
-      ecOut.textContent = fmtEC(ec);
+      atpIn.setAttribute('aria-valuetext', `${Math.round(atp)} relative units`);
+      adpIn.setAttribute('aria-valuetext', `${adp.toFixed(1)} relative units`);
+      ampIn.setAttribute('aria-valuetext', `${amp.toFixed(1)} relative units`);
       drawGauge(gaugeSvg, ec);
-      const low = ec < 0.70;
+      if (ec === null) {
+        ecOut.textContent = 'not defined';
+        ampkOut.textContent = 'No ATP, ADP or AMP: 0 ÷ 0, so there is no energy charge to read';
+        ampkOut.dataset.state = 'warn';
+        cataEl.dataset.on = '0';
+        anaEl.dataset.on = '0';
+        return;
+      }
+      ecOut.textContent = fmtEC(ec);
+      const shown = Number(fmtEC(ec));
+      const low = shown < 0.70;
       ampkOut.textContent = low
         ? 'Low charge: AMPK on → burn fuel, stop building'
-        : ec < 0.85 ? 'Charge slipping below the healthy band'
+        : shown < 0.85 ? 'Charge slipping below the healthy band'
         : 'High charge: spend on building (anabolic)';
-      ampkOut.dataset.state = low ? 'burn' : ec < 0.85 ? 'warn' : 'store';
+      ampkOut.dataset.state = low ? 'burn' : shown < 0.85 ? 'warn' : 'store';
       // low charge: catabolic ON, anabolic dim; high charge: reverse
       cataEl.dataset.on = low ? '1' : '0';
       anaEl.dataset.on = low ? '0' : '1';

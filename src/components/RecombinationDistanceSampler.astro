@@ -106,9 +106,9 @@
         { key: 'aB', label: 'a B', parental: false, exp: (n * rf) / 2 },
       ];
       const X0 = 52, X1 = 260, top = 24, step = 36;
-      const scale = (X1 - X0) / (0.5 * n); // full width = 50% of progeny
+      const scale = (X1 - X0) / (0.65 * n); // full width = 65% of progeny
       bars.appendChild(el('text', { x: 8, y: 12, 'font-size': 10, fill: INK }, 'Class (A B / a b female)'));
-      bars.appendChild(el('text', { x: X1, y: 12, 'font-size': 9, 'text-anchor': 'end', fill: INK }, '0 to 50% of progeny'));
+      bars.appendChild(el('text', { x: X1, y: 12, 'font-size': 9, 'text-anchor': 'end', fill: INK }, '0 to 65% of progeny'));
       rows.forEach((r, i) => {
         const y = top + i * step;
         const obs = cnt[r.key];
@@ -174,9 +174,9 @@
       } else if (dcM <= 5) {
         s = `Over a short interval, 1 cM is 1% recombinant progeny, so ${dcM} cM expects about ${exp}% recombinants. You counted ${(obsRf * 100).toFixed(1)}%, and the two recombinant classes are about equal (with few progeny they can differ by chance), as a reciprocal exchange predicts.`;
       } else if (dcM < 60) {
-        s = `At ${dcM} cM the expected recombination frequency is ${exp}%, already less than ${dcM}%, because double crossovers between the loci put the parental combination back. You counted ${(obsRf * 100).toFixed(1)}%; the parental classes are still the larger ones.`;
+        s = `At ${dcM} cM the expected recombination frequency is ${exp}%, already less than ${dcM}%, because double crossovers between the loci put the parental combination back. You counted ${(obsRf * 100).toFixed(1)}%; the parental classes are still expected to be the larger ones.`;
       } else if (dcM < 120) {
-        s = `At ${dcM} cM the expected frequency is only ${exp}%, close under the 50% ceiling. Reading your counted ${(obsRf * 100).toFixed(1)}% as distance gives ${(obsRf * 100).toFixed(1)} cM, well short of the true ${dcM} cM: a long interval is underestimated.`;
+        s = `At ${dcM} cM the expected frequency is only ${exp}%, because double crossovers hide some exchanges; it can never pass 50%. Reading your counted ${(obsRf * 100).toFixed(1)}% as distance gives ${(obsRf * 100).toFixed(1)} cM, well short of the true ${dcM} cM: a long interval is underestimated.`;
       } else {
         s = `At ${dcM} cM the expected frequency is ${exp}%, approaching the 50% seen for unlinked loci, so a two-point cross struggles to tell loci this far apart on one chromosome from loci on different chromosomes; map them with short intervals and add them.`;
       }

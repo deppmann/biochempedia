@@ -381,6 +381,7 @@
       const out: string[] = [];
       const same = startKind === 'same';
       const used = seeds[T - 1] ?? seed;
+      if (used !== seed && T > 0) return T < MAXT ? 'You changed the seed supply. Run a generation to see what the new seeds do.' : 'You changed the seed supply, but this sketch stops at 30 generations. Press Reset to start again.';
       if (T === 0) {
         if (same) out.push(`In this sketch, all 200 birds have the same beak depth, about 9.2 mm.`);
         else out.push(`In this sketch, 200 birds have a spread of beak depths with a mean of about 9.2 mm.`);
@@ -390,7 +391,7 @@
       const g = runLen === 1 ? 'the last generation' : `the last ${runLen} generations`;
       if (resampled) out.push('You resampled: same parents, new random draws. Expected values stayed the same; observed values changed.');
       if (same && sd(pop) < 0.2) {
-        out.push('In this sketch, the birds are almost all the same, so beak depth cannot sort who survives.');
+        out.push('In this sketch, the birds are almost all the same, so beak depth can hardly sort who survives.');
         out.push(`The mean stays near ${f2(m)} mm. Selection sorts variation that is already there; mutation makes new variation.`);
       } else if (used === 'hard') {
         out.push(`In this sketch, only large hard seeds are left. Birds with deeper beaks survive more often, and their young inherit deeper beaks.`);
@@ -399,7 +400,7 @@
       } else {
         out.push('In this sketch, small soft seeds give every bird the same chance, so beak depth does not change who survives.');
         out.push(`In ${g} the mean went from ${f2(runFrom)} to ${f2(m)} mm; only chance moved it.`);
-        if (m - M0 > 0.3) out.push('Nothing here pushes it back. A change lasts unless the environment later favors something else.');
+        if (m - M0 > 0.3) out.push('Nothing in this sketch pushes it back. Still, chance can move it, and a new environment can favor something else.');
       }
       if (T >= MAXT) out.push('This sketch stops at 30 generations. Press Reset to start again.');
       return out.join(' ');
@@ -594,8 +595,8 @@
         }
         return out.join(' ');
       }
-      if (steps[G - 1].diff) out.push('In this sketch, different traits are favored on each side, and different mutations arise, so the groups change in different ways.');
-      else out.push('In this sketch, conditions are the same on both sides, so only chance changes each group.');
+      if (steps[G - 1].diff) out.push('In this sketch’s last run, different traits were favored on each side, and different mutations arose, so the groups changed in different ways.');
+      else out.push('In this sketch’s last run, conditions were the same on both sides, so only chance changed each group.');
       out.push(`The gap is ${f1(gap)} units; the conditions alone are expected to make it ${f1(t.expGap)}.`);
       if (c <= 0) out.push('The groups can no longer interbreed and have fertile young: speciation has happened in this sketch.');
       else if (c < 1) out.push(`A cross between the sides still gives fertile young ${Math.round(c * 100)}% of the time.`);

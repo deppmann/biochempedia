@@ -286,20 +286,28 @@ class S07Mglur(TimedSpeech):
     def construct(self):
         syn,rb,br,fm=close_synapse()
         self.add(syn,rb,br,fm)
+        # Open the gap between the two cells, so the receptor can stand in the spine's membrane and glutamate stay outside it.
+        head,pre,labs=syn[2],syn[3],syn[4]
+        self.play(head.animate.stretch_to_fit_height(1.5).move_to([0,.95,0]),VGroup(pre,labs[0]).animate.shift(UP*.38),run_time=.6)
         self.at("releases the")
         self.play(Indicate(br,scale_factor=1.04),run_time=.4)
         self.at("glutamate")
-        gd=VGroup(*[Dot([x,2.4,0],radius=.13,color=PINK) for x in (-.4,0,.4)])
-        gl=label("glutamate",4.1,2.15,PINK)
-        line=Line([2.8,2.15,0],[.7,2.4,0],color=PINK)
+        gd=VGroup(*[Dot([x,2.74,0],radius=.115,color=PINK) for x in (-.28,0,.28)])
+        gl=label("glutamate",4.1,2.3,PINK)
+        line=Line([2.85,2.3,0],[.72,2.34,0],color=PINK)
         self.play(FadeIn(gd),FadeIn(gl),Create(line),run_time=.25)
         self.at("receptor")
-        rc=receptor(1.65).move_to([0,1.35,0])
-        self.play(FadeIn(rc),gd.animate.shift(DOWN*.25),run_time=.4)
+        # outside: the glutamate-binding arms; the block crosses the membrane line; a short tail lies inside the spine
+        rc=VGroup(RoundedRectangle(width=.8,height=.46,corner_radius=.08,stroke_width=0,fill_color=PINK,fill_opacity=.95).move_to([0,1.68,0]),
+                  Line([-.24,1.9,0],[-.56,2.55,0],color=PINK,stroke_width=11),Line([.24,1.9,0],[.56,2.55,0],color=PINK,stroke_width=11),
+                  Line([0,1.46,0],[0,1.05,0],color=PINK,stroke_width=8))
+        self.play(FadeIn(rc),gd.animate.shift(DOWN*.42),run_time=.4)
         self.at("glue")
-        self.play(FadeIn(label("mGluR5",-3.6,.6,PINK,34)),br.animate.set_opacity(0),fm.animate.set_opacity(.25),run_time=.4)
+        self.play(FadeIn(label("mGluR5",-2.6,2.2,PINK,34)),Create(Line([-1.75,2.2,0],[-.56,2.2,0],color=PINK)),
+                  br.animate.set_opacity(0),fm.animate.set_opacity(.25),run_time=.4)
         protein_burst(self)
         self.finish()
+
 
 class S08Ltd(TimedSpeech):
     def construct(self):

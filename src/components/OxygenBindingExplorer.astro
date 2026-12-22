@@ -58,6 +58,7 @@ const { title = 'Try it: the cooperativity sandbox' } = Astro.props;
   function hill(p: number, n: number, p50: number): number {
     return Math.pow(p, n) / (Math.pow(p50, n) + Math.pow(p, n));
   }
+  const satPct = (p: number, n: number, p50: number) => Math.round(hill(p, n, p50) * 100);
   function el(name: string, attrs: Record<string, string | number>): SVGElement {
     const e = document.createElementNS(NS, name);
     for (const k in attrs) e.setAttribute(k, String(attrs[k]));
@@ -72,8 +73,10 @@ const { title = 'Try it: the cooperativity sandbox' } = Astro.props;
     bohr: { n: 2.8, p50: 38, ymax: 1, cap: 'The Bohr effect: low pH stabilizes the T state, right-shifting the curve and boosting unloading where CO₂ is high.' },
     exercise: { n: 2.8, p50: 36, ymax: 1, cap: 'Working muscle: falling pH and rising CO₂ both favor T and slide the curve right, while falling pO₂ moves the tissue point down the steep part. More O₂ unloads exactly where it is needed. (2,3-BPG is the slower dial, changing over hours to days.)' },
     fetal: { n: 2.8, p50: 19, ymax: 1, cap: 'Fetal Hb binds BPG weakly, so it is left-shifted — it pulls O₂ across the placenta from the mother.' },
-    goose: { n: 2.8, p50: 14, ymax: 1, cap: 'The bar-headed goose: a left-shifted curve grabs O₂ from the thin air over the Himalayas.' },
-    co: { n: 2.2, p50: 8, ymax: 0.82, cap: 'Carbon monoxide takes some hemes (here the curve tops out near 82%) and, like O₂, favors R. The curve shifts left, so the O₂ still aboard is released far less readily: double damage, fewer seats and a tighter grip.' },
+    // whole blood at 41 °C, pH about 7.4 (Meir and Milsom 2013): P50 31.2, n 2.8
+    goose: { n: 2.8, p50: 31, ymax: 1, cap: 'Bar-headed goose blood, measured at the bird’s 41 °C: P50 about 31 torr. That is not lower than the human 26 (measured at 37 °C). The curve is left-shifted against other waterfowl: at the same pH, its P50 is about a third lower than that of Canada geese, so it loads O₂ better than theirs from the thin air over the Himalayas.' },
+    // Hlastala and colleagues 1976: P50 18.0 torr with 25% of hemes holding CO; n is a sketch value
+    co: { n: 2.2, p50: 18, ymax: 0.75, cap: 'Carbon monoxide takes some hemes (here a quarter, so the curve tops out near 75%) and, like O₂, favors R. The curve shifts left, so the O₂ still aboard is released far less readily: double damage, fewer seats and a tighter grip.' },
   };
 
   document.querySelectorAll<HTMLElement>('[data-obc]').forEach((root) => {
@@ -169,6 +172,8 @@ const { title = 'Try it: the cooperativity sandbox' } = Astro.props;
       set('delivered', pct + '%');
       nOut.textContent = state.n.toFixed(1);
       pOut.textContent = String(state.p50);
+      nIn.setAttribute('aria-valuetext', `Hill coefficient ${state.n.toFixed(1)}`);
+      pIn.setAttribute('aria-valuetext', `${state.p50} torr`);
       svg.setAttribute('aria-label', `Oxygen saturation curve: Hill coefficient ${state.n.toFixed(1)}, P50 ${state.p50} torr; ${pct} percent of O2 delivered between lungs and tissue.`);
       return pct;
     }
@@ -182,11 +187,11 @@ const { title = 'Try it: the cooperativity sandbox' } = Astro.props;
       const base = 65;
       const cmp = pct > base + 2 ? 'more than' : pct < base - 2 ? 'less than' : 'about the same as';
       const why = state.n < 1.5
-        ? ' With so little cooperativity the curve is nearly a hyperbola: it loads less fully at the lungs and still holds much of its O₂ at tissue pressures.'
+        ? ` With so little cooperativity the curve is nearly a hyperbola. It is ${satPct(LUNGS, state.n, state.p50)}% full at the lungs and still ${satPct(TISSUE, state.n, state.p50)}% full at working muscle, against ${satPct(LUNGS, 2.8, 26)}% and ${satPct(TISSUE, 2.8, 26)}% for normal HbA.`
         : state.p50 < 15
           ? ' A low P50 means a tight grip: the carrier loads easily but holds on at tissue pressures.'
           : state.p50 > 40
-            ? ' A high P50 unloads generously, but watch the lungs point: push it further and hemoglobin stops filling up.'
+            ? ' A high P50 leaves less O₂ aboard at tissue pressures, but watch the lungs point: the higher P50 goes, the less hemoglobin fills there.'
             : '';
       caption.textContent = `Your curve: nH ${state.n.toFixed(1)}, P50 ${state.p50} torr, delivers ${pct}% of its O₂ between lungs and working muscle, ${cmp} normal HbA (≈${base}%).${why}`;
     }

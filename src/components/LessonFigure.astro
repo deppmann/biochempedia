@@ -3,8 +3,8 @@
    LessonFigure: one AI-generated illustration placed beside the paragraph it
    serves (IMAGE_POLICY.md rule 8). Drawn by an image model from a written
    spec, then checked by a separate model judge against the spec and the
-   lesson text. Disclosed in the alt text ("AI-generated illustration: ..."),
-   in a visible tag under the figure, and in the lesson's Sources & Integrity panel. Never a chemical structure,
+   lesson text. The author writes the disclosure at the start of the alt text ("AI-generated illustration: ...");
+   the page prints it as a tag in the caption, not in the alt, and in the lesson's Sources & Integrity panel. Never a chemical structure,
    never a data graph.
 
    The exception is a figure drawn by code from the lesson's own numbers or a checked layout: its alt text
@@ -13,7 +13,7 @@
    code and then painted by an image model starts "AI-painted illustration over a layout drawn by code:".
    ============================================================================ */
 import FigureZoom from './FigureZoom.astro';
-import { figureLabel } from '../lib/figure-kind.mjs';
+import { figureLabel, figureAltText } from '../lib/figure-kind.mjs';
 
 interface Props {
   /** /figures/<lesson slug>/<id>.webp */
@@ -30,7 +30,7 @@ interface Props {
 const { src, alt, caption, keyItems = [], width = 1200, height = 800 } = Astro.props;
 ---
 <figure class="lesson-figure">
-  <FigureZoom src={src} alt={alt} width={width} height={height} />
+  <FigureZoom src={src} alt={figureAltText(alt)} width={width} height={height} />
   <figcaption>
     {keyItems.length > 0 && (
       <ol class="figure-key">{keyItems.map((k) => <li>{k}</li>)}</ol>
@@ -51,7 +51,7 @@ const { src, alt, caption, keyItems = [], width = 1200, height = 800 } = Astro.p
     line-height: 1.45;
     color: var(--ddp-color-ink-soft);
   }
-  /* Visible disclosure, so a sighted reader sees what the alt text already says. */
+  /* Visible disclosure, for every reader: the alt text itself is printed without it. */
   .fig-ai {
     display: inline-block;
     margin-left: 0.5rem;

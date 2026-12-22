@@ -111,8 +111,9 @@ def cell_base(euk=False):
 
 
 def er(x=-.6,y=-.9):
-    sheets=VGroup(*[Line([x-.65,y+i*.32,0],[x+.65,y+i*.32,0],color=WHITE,stroke_width=4) for i in range(3)])
-    return VGroup(sheets,ribosome(x-.35,y+.75),ribosome(x+.4,y+.42))
+    sacs=VGroup(*[RoundedRectangle(width=1.7,height=ht,corner_radius=.1,color=WHITE,stroke_width=4,fill_color=WHITE,fill_opacity=.06)
+                  .move_to([x+.05,y+h,0]) for h,ht in ((-.12,.2),(.33,.48))])
+    return VGroup(sacs,*[ribosome(x+dx,y+.95).rotate(PI,about_point=[x+dx,y+.95,0]) for dx in (-.4,.38)])
 
 
 def species():
@@ -153,14 +154,14 @@ def comparison():
 
 def coupled():
     base=cell_base()
-    dna=Line([-5.5,1.25,0],[1.35,1.25,0],color=BLUE,stroke_width=7)
+    dna=Line([-5.5,1.25,0],[1.7,1.25,0],color=BLUE,stroke_width=7)
     pol=Circle(radius=.38,color=WHITE,fill_color=BG,fill_opacity=1).move_to([.7,1.25,0])
     rna=ribbon(-2,.1,5.4)
-    conn=Line([.7,1.1,0],[.7,.1,0],color=TEAL,stroke_width=6)
-    ribs=VGroup(*[ribosome(x,.1) for x in [-4.2,-2.85,-1.5,-.15]])
-    chains=VGroup(*[protein(x,-.3,n,True) for x,n in zip([-4.2,-2.85,-1.5,-.15],[6,5,4,2])])
-    labels=VGroup(label('DNA',-4.8,1.85,26,BLUE),label('RNA polymerase',-1.3,2.0,26),
-                  label("5'",-5.15,.1,28,TEAL),label("3'",1.45,-.35,28,TEAL))
+    conn=Line([.7,1.1,0],[.7,-.02,0],color=TEAL,stroke_width=6)
+    ribs=VGroup(*[ribosome(x,.1).rotate(PI,about_point=[x,.1,0]) for x in [-4.2,-2.85,-1.5,-.15]])
+    chains=VGroup(*[protein(x,-.3,n,True) for x,n in zip([-4.2,-2.85,-1.5,-.15],[2,4,5,6])])
+    labels=VGroup(label('DNA',-4.8,1.85,26,BLUE),label('RNA polymerase',-.35,1.93,26),
+                  label("5'",-5.15,.1,28,TEAL),label("3'",1.42,.62,28,TEAL))
     return base,dna,pol,VGroup(rna,conn),ribs,chains,labels
 
 
@@ -240,7 +241,7 @@ class S01Question(SpokenScene):
         self.at('into bacteria')
         self.play(FadeOut(tag),run_time=.25)
         rnas=VGroup(ribbon(-2.9,.65,2.9),ribbon(-2.9,-.8,2.9))
-        ribs=VGroup(ribosome(-2,.65),ribosome(-2,-.8))
+        ribs=VGroup(ribosome(-2,.65).rotate(PI,about_point=[-2,.65,0]),ribosome(-2,-.8).rotate(PI,about_point=[-2,-.8,0]))   # large side down: the chain leaves from it
         self.play(Create(rnas),FadeIn(ribs),run_time=.7)
         self.at('and bacterial ribosomes')
         blocks=VGroup(stamp('bacterial\nprotein',-.1,.65,WHITE,22),stamp('bacterial\nprotein',-.1,-.8,WHITE,22))
@@ -342,9 +343,9 @@ class S05RibosomeSites(SpokenScene):
         self.at('Others sit on the rough ER')
         self.play(FadeIn(rough),run_time=.6)
         self.at('routing proteins')
-        chain=protein(1.1,-.5,4,True)
+        chain=protein(.45,-.72,4)   # inside the sac
         self.play(FadeIn(chain),run_time=.5)
-        self.play(chain.animate.shift(RIGHT*.4),FadeIn(label('rough ER:\nmembranes or export',4.55,-1.3,26)),run_time=.7)
+        self.play(chain.animate.shift(RIGHT*.3),FadeIn(label('rough ER:\nmembranes or export',4.55,-1.3,26)),run_time=.7)
         self.finish()
 
 
@@ -358,12 +359,14 @@ class S06Coupled(SpokenScene):
         self.at('Without a nuclear envelope')
         self.play(FadeIn(pol),FadeIn(labs[0]),run_time=.5)
         self.at('share the cytoplasm')
-        self.play(Create(rna),run_time=.8)
+        rna[0].reverse_points()
+        self.play(Create(rna[1]),run_time=.2)
+        self.play(Create(rna[0]),run_time=.6)
         self.at('Ribosomes translate the emerging')
         self.play(FadeIn(chains),FadeIn(labs[2]),run_time=.7)
         self.at('while RNA polymerase')
         self.play(pol.animate.shift(RIGHT*.35),rna[1].animate.shift(RIGHT*.35),
-                  Transform(rna[0],ribbon(-1.825,.1,5.75)),
+                  Transform(rna[0],ribbon(-1.825,.1,5.75).reverse_points()),
                   FadeIn(labs[1]),FadeIn(labs[3]),run_time=1.1)
         self.at('Transcription and translation are coupled')
         self.play(FadeIn(label('prokaryotes: coupled\ntranscription and translation',-2,-3.13,26)),run_time=.5)
@@ -449,22 +452,22 @@ class S10HostMachinery(SpokenScene):
         host=host_world(True); self.add(host,sidebar())
         self.at('Once integrated')
         self.play(Indicate(host[1][1],color=PURPLE,scale_factor=1.1),run_time=.65)
-        pol=Circle(radius=.31,color=WHITE,fill_color=BG,fill_opacity=1).move_to([-4.25,.65,0])
+        pol=Circle(radius=.31,color=WHITE,fill_color=BG,fill_opacity=1).move_to([-4.05,.65,0])
         self.at("cell's own machinery takes over")
         self.play(FadeIn(pol),run_time=.5)
         self.at('Host RN a polymerase')
         self.play(FadeIn(label('host RNA polymerase',-2,2.1,27)),run_time=.5)
-        rna=VGroup(ribbon(-3.8,-.1,1.35),ribbon(-3.8,-.1,.4,PURPLE))
+        rna=VGroup(ribbon(-3.8,-.1,1.35,PURPLE))   # copied from the viral stretch only
         self.at('transcribes the integrated viral DNA')
-        self.play(pol.animate.shift(RIGHT*.7),Create(rna),run_time=.95)
+        self.play(pol.animate.shift(RIGHT*.5),Create(rna),run_time=.95)
         self.at('into viral RNA')
-        self.play(rna.animate.move_to([-1.2,-.5,0]),FadeIn(label('viral RNA',-1.2,-1.15,26)),run_time=.8)
-        rib=ribosome(-.9,-.5)
+        self.play(rna.animate.move_to([-1.2,-.5,0]),FadeIn(label('viral RNA',-2.05,-1.05,26)),run_time=.8)
+        rib=ribosome(-.9,-.5).rotate(PI,about_point=[-.9,-.5,0])
         steps=retro_steps(True)
         self.at('Host ribosomes then translate')
         self.play(FadeIn(rib),FadeIn(label('host ribosomes',-.45,.35,26)),FadeIn(steps),run_time=.6)
         self.at('into viral proteins')
-        chain=protein(-.9,-1.65,5)
+        chain=protein(-.9,-.95,4,True)
         vp=label('viral proteins',-1.5,-2.3,26,ORANGE)
         self.play(FadeIn(chain),FadeIn(vp),run_time=.6)
         self.at('to make new virus')
@@ -515,11 +518,11 @@ class S13Reveal(SpokenScene):
         self.play(Indicate(p[1][1],color=PURPLE,scale_factor=1.08),run_time=.6)
         self.at('can still make viral RNA')
         rna=ribbon(.7,-1.15,1.0,PURPLE)
-        rib=ribosome(.8,-1.15)
+        rib=ribosome(.8,-1.15).rotate(PI,about_point=[.8,-1.15,0])
         pol=Circle(radius=.2,color=WHITE).move_to([-4.85,-1.4,0])
         self.play(FadeIn(pol),Create(rna),FadeIn(rib),run_time=.6)
         self.at('and proteins')
-        self.play(FadeIn(protein(.45,-1.8,4)),run_time=.5)
+        self.play(FadeIn(protein(.8,-1.62,4)),run_time=.5)
         self.finish()
 
 

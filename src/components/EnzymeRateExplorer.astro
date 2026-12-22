@@ -110,16 +110,18 @@
       if (t > tMax) tMax = t;
       const foldNow = fold(Math.max(t, tMax));
       const rate = (warm(t) * foldNow * phMatch(ph) * busy(s) / top) * 100;
-      const halfRate = (warm(t) * foldNow * phMatch(ph) * busy(s / 2) / top) * 100;
       const damaged = foldNow < 0.97 && tMax > t;
 
       tOut!.textContent = String(t);
       phOut!.textContent = ph.toFixed(1);
       sOut!.textContent = String(s);
+      tIn!.setAttribute('aria-valuetext', `${t} degrees Celsius`);
+      phIn!.setAttribute('aria-valuetext', `pH ${ph.toFixed(1)}`);
+      sIn!.setAttribute('aria-valuetext', `${s} relative units of substrate`);
       rRate!.textContent = rate.toFixed(0);
       rFold!.textContent = foldNow < 0.01 ? 'under 1%' : Math.round(foldNow * 100) + '%';
       rBusy!.textContent = Math.round(busy(s) * 100) + '%';
-      rDbl!.textContent = rate < 1 ? '—' : '×' + (rate / halfRate).toFixed(2);
+      rDbl!.textContent = rate < 1 ? '—' : '×' + (busy(2 * s) / busy(s)).toFixed(2);
       bar!.style.width = Math.round(busy(s) * 100) + '%';
       keyDmg!.hidden = !(foldNow < 0.97);
 
@@ -159,9 +161,13 @@
         parts.push('Warmer molecules move faster and bump into each other more often, so the rate rises toward the optimum.');
       }
       if (Math.abs(ph - 7) >= 2) {
-        parts.push('Away from this sketch enzyme’s best pH (7), the charges on the active site and substrate change, so they may no longer attract each other.');
+        parts.push('Away from this sketch enzyme’s best pH (7), the charges on the active site and substrate change, so they may grip each other less well.');
       }
-      if (busy(s) >= 0.85) {
+      // the rate with the most substrate the slider allows, at this heat history and pH
+      const ceiling = (warm(t) * foldNow * phMatch(ph) * busy(128) / top) * 100;
+      if (ceiling < 1) {
+        parts.push('The rate here is close to zero, so adding substrate makes almost no difference.');
+      } else if (busy(s) >= 0.85) {
         parts.push('Nearly every active site is busy, so more substrate barely raises the rate. This is saturation.');
       } else if (sIdx <= 3) {
         parts.push('Substrate meets active sites more often as you add it, so the rate rises.');

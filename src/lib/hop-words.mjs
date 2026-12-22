@@ -344,6 +344,11 @@ export function lessonSentence(hops, lesson) {
   let lines = build(0), tight = 0;
   // (only if all that is not enough are two lessons with one main title both cut to it)
   while (tight < 7 && length(lines) > SENTENCE_MAX) lines = build(++tight);
+  // The lesson's other ideas, named in the same line when there is room (their ladders are in the fold below).
+  if (ideas.length > 1 && lesson.rank > 0 && tight < 4) {
+    const others = { t: ` It also teaches ${andList(ideas.slice(1).map((h) => inSentence(h.id, h.label ?? h.name)))}.` };
+    if (length(lines) + others.t.length <= SENTENCE_MAX) lines.teaches = [...lines.teaches, others];
+  }
   return { lines, more, quickDown, ideas, also, length: length(lines), tight };
 }
 

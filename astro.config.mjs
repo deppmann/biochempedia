@@ -7,6 +7,7 @@ import rehypeDesignAnswer from './src/lib/rehype-design-answer.mjs';
 import rehypeTableCards from './src/lib/rehype-table-cards.mjs';
 import rehypeSubSup from './src/lib/rehype-sub-sup.mjs';
 import rehypeListen from './src/lib/rehype-listen.mjs';
+import rehypeWords from './src/lib/rehype-words.mjs';
 import rehypeAbbr from './src/lib/rehype-abbr.mjs';
 import rehypeFilmLinks from './src/lib/rehype-film-links.mjs';
 import { METHODS } from './src/data/methods.ts';
@@ -80,7 +81,8 @@ export default defineConfig({
   site: SITE_ORIGIN,
   // Method names in lesson prose link to the methods library (first mention per section).
   // Abbreviations are spelled out at first use per section and labelled after (rehype-abbr, src/data/abbreviations.json).
-  integrations: [mdx({ rehypePlugins: [[rehypeMethodLinks, { methods: METHODS }], rehypeDesignAnswer, rehypeTableCards, rehypeSubSup, rehypeListen, rehypeAbbr, rehypeFilmLinks] }), pagefindIndex()],
+  // Bold terms that are defined where they stand get an address and go into "Words on this page" (rehype-words).
+  integrations: [mdx({ rehypePlugins: [[rehypeMethodLinks, { methods: METHODS }], rehypeDesignAnswer, rehypeTableCards, rehypeSubSup, rehypeListen, rehypeWords, rehypeAbbr, rehypeFilmLinks] }), pagefindIndex()],
   vite: {
     plugins: [tailwindcss(), devPagefind()],
     // The site's address for code that runs in the browser, put in as plain text at build time

@@ -30,13 +30,15 @@ def membrane():
 
 def receptor(on=True):
     color = TEAL if on else SLATE
-    stalk = Line([-4.35, 2.5, 0], [-4.35, 1.3, 0], color=color, stroke_width=9)
-    cup = Arc(radius=0.62, start_angle=PI, angle=PI, arc_center=[-4.35, 1.25, 0],
-              color=color, stroke_width=9)
-    ligand = Dot([-4.35 if on else -5.35, 3.15, 0], radius=0.22, color=TEAL)
+    col = color
+    # seven passes through the membrane: cup on the OUTER face for the hormone, inner side in the cytosol, where it meets the G protein
+    cup = Arc(radius=0.36, start_angle=PI, angle=PI, arc_center=[-4.35, 3.24, 0], color=col, stroke_width=9)
+    stalk = VGroup(*[Line([-4.35 + 0.175 * k, 2.88 + 0.012 * k * k, 0], [-4.35 + 0.175 * k, 1.66, 0], color=col, stroke_width=6) for k in range(-3, 4)])
+    inner = RoundedRectangle(width=1.60, height=1.34, corner_radius=0.2, color=col, stroke_width=5, fill_color=col, fill_opacity=0.35).move_to([-4.05, 0.97, 0])
+    ligand = Dot([-4.35, 3.20, 0] if on else [-5.5, 3.35, 0], radius=0.22, color=TEAL)
     if not on:
         ligand.set_opacity(0.34)
-    return VGroup(stalk, cup, ligand)
+    return VGroup(stalk, inner, cup, ligand)
 
 
 def protein_body(on, at=SWITCH_AT, width=None):
@@ -71,9 +73,9 @@ def switch(name="GTPase", on=True, kind=None, at=SWITCH_AT, width=None, ras=Fals
     token = nucleotide(kind or ("GTP" if on else "GDP"), position + DOWN * 0.33)
     group = VGroup(body, nameplate, token)
     group.body, group.nameplate, group.token = body, nameplate, token
-    if ras:
+    if True:      # every one of these switches is anchored to the membrane
         # Leave the activity plot unobstructed. The tether bends out to the membrane.
-        edge = body.get_top() + LEFT * (body.width / 2 - 0.35)
+        edge = body.get_top() + LEFT * 1.60
         tether = Line(edge + UP * 0.02, [edge[0], 2.32, 0], color=BLUE, stroke_width=5)
         group.add_to_back(tether)
     return group
@@ -123,7 +125,7 @@ def trace(front=0.35, cut=LONG_CUT, box=TRACE_BOX, tagged=True):
 
 
 def loading_arrow(color=TEAL):
-    return Arrow([-4.28, 0.49, 0], [-3.45, -0.18, 0], buff=0.11,
+    return Arrow([-4.45, 0.27, 0], [-3.40, -0.42, 0], buff=0.05,
                  color=color, stroke_width=6, tip_length=0.21)
 
 
@@ -312,9 +314,10 @@ class S04Toxin(SpokenScene):
     def construct(self):
         front = ValueTracker(1.3)
         gs = switch("Gs alpha")
-        cyclase = target(label="adenylyl cyclase")
+        cyclase = target(label="adenylyl cyclase", center=(4.45, 0.82, 0))
         self.at("cholera toxin")
-        self.add(membrane(), receptor(False), gs, trace(front), cyclase)
+        span = RoundedRectangle(width=2.5, height=1.0, corner_radius=0.2, color=GOLD, stroke_width=4, fill_color=interpolate_color(ManimColor(BG), ManimColor(GOLD), .35), fill_opacity=1).move_to([4.45, 2.52, 0])
+        self.add(membrane(), span, receptor(False), gs, trace(front, box=(-2.65, 2.55, 0.88, 2.08), tagged=False), schematic([1.9, 3.18, 0]), cyclase)
         toxin = boxed_label("cholera toxin", CLAY, size=34, fill_opacity=0.40
                             ).move_to([-4.65, -2.72, 0])
         toxin.label.set_color(TEXT)
@@ -337,14 +340,14 @@ class S04Toxin(SpokenScene):
         on_panel = RoundedRectangle(
             width=3.04, height=2.12, corner_radius=0.22, fill_color=GOLD,
             fill_opacity=0.24, stroke_width=0,
-        ).move_to([4.35, -0.46, 0]).set_z_index(-1)
-        activation = Arrow([1.18, -0.62, 0], [2.82, -0.62, 0], buff=0,
+        ).move_to([4.45, 1.0, 0]).set_z_index(-1)
+        activation = Arrow([1.08, 0.10, 0], [2.88, 0.62, 0], buff=0,
                            color=GOLD, stroke_width=6, tip_length=0.2)
         self.play(FadeIn(on_panel), GrowArrow(activation),
                   front.animate.set_value(6.9), run_time=1.55, rate_func=linear)
         self.at("cyclic amp stays")
-        dots = messenger_dots()
-        camp = T("cyclic AMP", 30, MESSENGER).move_to([4.35, -3.34, 0])
+        dots = messenger_dots((4.45, -1.35, 0))
+        camp = T("cyclic AMP", 30, MESSENGER).move_to([4.45, -2.10, 0])
         self.play(LaggedStart(*[FadeIn(d, shift=UP * 0.32) for d in dots], lag_ratio=0.23),
                   front.animate.set_value(8.1), run_time=1.65, rate_func=linear)
         self.play(FadeIn(camp), run_time=0.65)
@@ -443,7 +446,7 @@ class S07Reveal(SpokenScene):
         path = cutting_arrow().shift(DOWN * 0.88)
         chevrons = VGroup(chevron([1.62, -1.98, 0], size=0.2),
                           chevron([1.89, -1.98, 0], size=0.2))
-        self.play(GrowArrow(path), rgs.animate.move_to([2.3, -1.1, 0]), run_time=0.75)
+        self.play(GrowArrow(path), rgs.animate.move_to([1.96, -1.1, 0]), run_time=0.75)
         self.play(FadeIn(chevrons), run_time=0.32)
         self.play(chevrons.animate.shift(RIGHT * 1.3), front.animate.set_value(3.56),
                   rgs.box.animate.set_fill(CLAY, opacity=0.57),
@@ -568,7 +571,7 @@ class S10S17n(SpokenScene):
         front = ValueTracker(0.75)
         normal_body = g12v_world().body
         previous_trace = trace(10, tagged=False)
-        self.add(membrane(), receptor(False), normal_body, previous_trace)
+        self.add(membrane(), normal_body, previous_trace)
         self.play(ReplacementTransform(normal_body, protein.body), FadeOut(previous_trace),
                   FadeIn(protein.nameplate), FadeIn(protein.token), FadeIn(protein[0]),
                   FadeIn(trace(front, cut=LOAD_AT)), run_time=1.6)
@@ -599,13 +602,13 @@ class S10S17n(SpokenScene):
         self.play(FadeOut(off), FadeOut(label), FadeIn(sos), Create(path), FadeIn(may),
                   run_time=0.55)
         self.play(FadeOut(path), FadeOut(may), run_time=0.27)
-        self.play(sos.animate.move_to([-1.87, -2.66, 0]), run_time=0.88)
+        self.play(sos.animate.move_to([-1.87, -2.25, 0]), run_time=0.88)
         self.at("away from normal")
         normal = boxed_label("normal Ras", SLATE, size=31, box=(2.31, 0.83)
                              ).move_to([4.06, -2.66, 0])
-        no_sos = DashedLine([-0.98, -2.66, 0], [2.64, -2.66, 0], color=SLATE, stroke_width=4)
-        may.move_to([0.83, -2.22, 0])
-        barrier = stop_mark(no_sos.get_end(), color=TEAL)
+        no_sos = DashedLine([-1.15, -2.32, 0], [2.86, -2.62, 0], color=SLATE, stroke_width=4)
+        may.move_to([1.75, -2.08, 0])
+        barrier = VGroup(*[Line(-0.2 * d, 0.2 * d, color=CLAY, stroke_width=7) for d in (UL, UR)]).move_to(no_sos.get_center())
         self.play(FadeIn(normal), FadeIn(may), Create(no_sos), GrowFromCenter(barrier),
                   front.animate.set_value(10), run_time=1.3)
         self.finish()

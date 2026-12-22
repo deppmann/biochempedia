@@ -517,7 +517,7 @@ class S02Glut4As160(SpokenScene):
             run_time=1.45,
         )
         doors = VGroup(*[membrane_glut4_door(x, y=1.98) for x in door_xs])
-        door_lab = T("GLUT4 channels at surface", size=24, color=GLUT_EMERALD).move_to([-0.5, 3.25, 0])
+        door_lab = T("GLUT4 transporters at surface", size=24, color=GLUT_EMERALD).move_to([-0.5, 3.25, 0])
         self.play(
             *[FadeOut(v) for v in gliding],
             *[FadeIn(d) for d in doors],
@@ -531,7 +531,9 @@ class S02Glut4As160(SpokenScene):
         self.at("letting glucose")
         rng = np.random.default_rng(7)
         ext_lab = T("glucose", size=26, color=GLUT_EMERALD).move_to([4.4, 3.25, 0])
-        self.play(FadeIn(ext_lab), run_time=0.35)
+        pool = VGroup(*[Dot([x, y, 0], radius=0.11, color=GLUT_EMERALD) for x, y in      # glucose stays plentiful OUTSIDE; it only enters through GLUT4
+                        zip((-2.1, -1.2, -.3, .6, 1.5, 3.2, 4.0, 4.9, 5.6), (2.62, 2.82, 2.58, 2.80, 2.62, 2.84, 2.62, 2.86, 2.6))])
+        self.play(FadeIn(ext_lab), FadeIn(pool), run_time=0.35)
 
         n_dots = 22
         stream_prog = ValueTracker(0.0)

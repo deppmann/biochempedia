@@ -35,7 +35,7 @@
   <p class="mwc-avg"><span class="mwc-m-name">fraction R × how full R is + fraction T × how full T is</span><span data-avg></span></p>
   <p class="mwc-why" data-why role="status"></p>
 
-  <p class="mwc-foot">Cooperativity needs no new physics, just a population. Each O₂ bound multiplies the odds of R by the same factor, how much more tightly R holds O₂ than T does (100 in this simulator, about 300 in the lesson's hemoglobin fit), so the more O₂, the more R, the more easily the next O₂ binds. An inhibitor like 2,3-BPG stabilizes T and shifts the whole curve right (releasing more O₂ to hungry tissue); an activator stabilizes R and shifts it left. The single-subunit reference, myoglobin, has no T⇌R conversation at all, so its curve is a plain hyperbola.</p>
+  <p class="mwc-foot">Cooperativity needs no new physics, just a population. Each O₂ bound multiplies the odds of R by the same factor, how much more tightly R holds O₂ than T does (100 in this simulator, about 300 in the lesson's hemoglobin fit), so the more O₂, the more R, the more easily the next O₂ binds. (With c = 1 that factor is 1: O₂ shifts nothing, and no effector moves the curve.) An inhibitor like 2,3-BPG stabilizes T and shifts the whole curve right (releasing more O₂ to hungry tissue); an activator stabilizes R and shifts it left. The single-subunit reference, myoglobin, has no T⇌R conversation at all, so its curve is a plain hyperbola.</p>
 </figure>
 
 <script>
@@ -153,10 +153,10 @@
       whyEl.textContent = c === 1
         ? 'With equal grips, oxygen favors neither shape, the mix never shifts, and the curve is a plain hyperbola (Hill coefficient 1).'
         : Rbar > 0.6
-        ? 'Ligand has pulled most of the population into the R (relaxed, high-affinity) state. Once flipped, R grabs O₂ readily — the upper, easy-loading shoulder of the sigmoid.'
+        ? 'Ligand has pulled most of the population into the R (relaxed, high-affinity) state. Once flipped, R grabs O₂ readily, so binding climbs toward the upper shoulder of the sigmoid.'
         : Rbar > 0.15
-          ? 'Right in the switch: T and R are close to balanced, so a small rise in O₂ flips many molecules to R at once. This steep middle is the cooperative transition — the sigmoid’s rise.'
-          : 'Almost all molecules sit in T (tense, low-affinity), reluctant to bind. This is the flat foot of the sigmoid — and exactly where an inhibitor like BPG keeps hemoglobin so it dumps O₂ in the tissues.';
+          ? 'Right in the switch: T and R are both well represented, so a small rise in O₂ flips many molecules to R at once. This steep middle is the cooperative transition — the sigmoid’s rise.'
+          : 'Almost all molecules sit in T (tense, low-affinity), reluctant to bind. This is the low end of the sigmoid. An inhibitor like BPG favors T and pushes the whole curve to the right; on its steep part, that makes hemoglobin let go of more O₂ in the tissues.';
     }
     let k = 1;
     const fit = () => { const w = (svg as unknown as Element).getBoundingClientRect().width || 460; const nk = Math.min(1.6, Math.max(1, 520 / w)); if (Math.abs(nk - k) > 0.02) { k = nk; render(); } };

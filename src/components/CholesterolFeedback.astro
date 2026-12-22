@@ -27,11 +27,11 @@
   <div class="chf-states">
     <div class="chf-state is-off" data-s-gauge><span class="chf-s-name">ER cholesterol (the gauge)</span><span class="chf-s-v" data-gauge>high</span></div>
     <div class="chf-state is-off" data-s-srebp><span class="chf-s-name">SCAP / SREBP-2 (reads the gauge)</span><span class="chf-s-v" data-srebp>SCAP held by Insig in ER</span></div>
-    <div class="chf-state is-off" data-s-enz><span class="chf-s-name">HMG-CoA reductase (make)</span><span class="chf-s-v" data-enz>low (synthesis off)</span></div>
+    <div class="chf-state is-off" data-s-enz><span class="chf-s-name">HMG-CoA reductase (make)</span><span class="chf-s-v" data-enz>low (synthesis turned down)</span></div>
     <div class="chf-state is-off" data-s-ldlr><span class="chf-s-name">LDL receptors on surface (import)</span><span class="chf-s-v" data-ldlr>low</span></div>
     <div class="chf-state is-off" data-s-blood><span class="chf-s-name">Blood LDL</span><span class="chf-s-v" data-blood>rising ↑</span></div>
   </div>
-  <p class="chf-why" data-why role="status">ER cholesterol is above the set point: SCAP is held by Insig in the ER, so SREBP-2 is never cut free, the reductase is shut down and degraded, and LDL receptors are sparse. With few receptors clearing it, blood LDL drifts up — the state a high-cholesterol diet pushes you toward. Tick the statin box to see what the drug changes.</p>
+  <p class="chf-why" data-why role="status">ER cholesterol is above the set point: SCAP is held by Insig in the ER, so less SREBP-2 is cut free, the reductase is turned down and degraded, and LDL receptors are sparse. With few receptors clearing it, blood LDL drifts up — the state a high-cholesterol diet pushes you toward. Tick the statin box to see what the drug changes.</p>
 
   <p class="chf-foot">One ER gauge (SCAP reading ER cholesterol) sets both supply lines: the reductase that makes cholesterol and the LDL receptor that imports it. HMG-CoA reductase is the committed, rate-limiting step, so the cell guards it four ways — SREBP-2-driven transcription, translational control, AMPK phosphorylation, and sterol-triggered degradation — and a statin adds a fifth, a competitive block. The clinical twist lives in the loop: when a statin starves the cell of cholesterol, the gauge reads low and the cell floods its surface with LDL receptors. Those receptors pull LDL out of the blood — which is how a synthesis inhibitor ends up lowering the number on your lab report. Tick the FH box and that second step disappears.</p>
 </figure>
@@ -76,8 +76,8 @@
       enz.textContent = statin
         ? (srebpActive ? 'more made, but BLOCKED by statin' : 'low, and blocked by statin')
         : fh
-          ? 'high (synthesis keeps running)'
-          : (srebpActive ? 'high (synthesis ON)' : 'low (synthesis off)');
+          ? 'on (as in the skin cells in a dish)'
+          : (srebpActive ? 'high (synthesis ON)' : 'low (synthesis turned down)');
       // PCSK9 antibody: fewer receptors destroyed, so more reach the surface (only if they work)
       const pcskHelps = pcsk9 && !fh;
       ldlr.textContent = fh
@@ -106,7 +106,7 @@
       if (fh) {
         text = statin
           ? 'The statin still blocks synthesis, but its main LDL-lowering step, more working receptors, is missing, so blood LDL barely falls.'
-          : 'No LDL gets in, so ER cholesterol reads low however much LDL is in the blood: SREBP-2 stays on and synthesis keeps running, as in Brown and Goldstein’s skin cells. The gauge calls for receptors that cannot work, so blood LDL stays high.';
+          : 'In a dish, Brown and Goldstein’s skin cells could not take in enough LDL to slow synthesis, so SREBP-2 stayed on. In the body the liver also gets cholesterol by other routes; blood LDL stays high mainly because it is cleared slowly.';
       } else if (statin) {
         text = 'Statin on: synthesis is blocked, so ER cholesterol falls even with supply coming in. SCAP escapes Insig, SREBP-2 is cut free, the cell carpets its surface with LDL receptors, and they vacuum LDL out of the blood — blood LDL falls. The receptor surge, not the blocked enzyme alone, is the real cholesterol-lowering mechanism.';
       } else if (srebpActive) {
@@ -114,7 +114,7 @@
       } else {
         text = pcsk9
           ? 'ER cholesterol is above the set point, so SCAP is held by Insig and the reductase stays low. But with PCSK9 blocked, fewer receptors are destroyed, more of them return to the surface, and blood LDL falls.'
-          : 'ER cholesterol is above the set point: SCAP is held by Insig in the ER, so SREBP-2 is never cut free, the reductase is shut down and degraded, and LDL receptors are sparse. With few receptors clearing it, blood LDL drifts up — the state a high-cholesterol diet pushes you toward. Tick the statin box to see what the drug changes.';
+          : 'ER cholesterol is above the set point: SCAP is held by Insig in the ER, so less SREBP-2 is cut free, the reductase is turned down and degraded, and LDL receptors are sparse. With few receptors clearing it, blood LDL drifts up — the state a high-cholesterol diet pushes you toward. Tick the statin box to see what the drug changes.';
       }
       why.textContent = text + pcskNote;
     }

@@ -5,8 +5,8 @@
  * bands that model predicts in a CsCl density gradient beside the pattern Meselson and
  * Stahl observed. Every rule here is a statement of the dna-replication lesson's worked
  * problem (all DNA starts fully heavy, rounds complete and synchronous, new strands fully
- * light, no recycling, even dispersive mixing). The lesson reports observations only for
- * generations 1 and 2, so none is shown for 3. Labelled bands only. Original.
+ * light, no recycling, even dispersive mixing). Generation 0 is the all-heavy starting
+ * culture. The lesson reports no observation for generation 3, so none is shown. Labelled bands only. Original.
  */
 ---
 
@@ -30,7 +30,7 @@
 
   <p class="dbp-verdict" data-verdict role="status"></p>
 
-  <p class="dbp-foot">Only the distribution of label among molecules tells the models apart: the average heavy content is 1/2, 1/4, 1/8 in all three. This is a sketch of the logic under the lesson’s assumptions (even mixing, synchronous rounds), not a trace of the gradient.</p>
+  <p class="dbp-foot">Only the distribution of label among molecules tells the models apart: the average heavy content is 1/2, 1/4, 1/8 in all three. This is a sketch of the logic under simple assumptions (complete synchronous rounds, fully light new strands, no recycled 15N, and even mixing in the dispersive model), not a trace of the gradient.</p>
 </figure>
 
 <script>
@@ -60,7 +60,7 @@
     if (m === 'con') return [{ pos: 1, frac: 1 / n, name: 'heavy' }, { pos: 0, frac: 1 - 1 / n, name: 'light' }];
     return [{ pos: 1 / n, frac: 1, name: 'one band at 1/' + n + ' of the way to heavy' }];
   }
-  // What Meselson and Stahl saw, as the lesson reports it: generation 1 and 2 only.
+  // What Meselson and Stahl saw, as the lesson reports it: the heavy start, then generations 1 and 2.
   function observed(g: number): Band[] | null {
     if (g === 0) return [{ pos: 1, frac: 1, name: 'heavy' }];
     if (g === 1) return [{ pos: 0.5, frac: 1, name: 'hybrid' }];
@@ -103,7 +103,7 @@
       stage.appendChild(el('rect', { x: 0, y: 0, width: 360, height: 214, fill: '#fff' }));
       lane(22, `Predicted: ${NAMES[m]}, generation ${g}`, pred, m);
       lane(104, g === 0 ? 'Starting condition' : `Observed by Meselson and Stahl, generation ${g}`, obs, 'obs', 'the lesson reports no observation here');
-      if (g === 0) stage.appendChild(el('text', { x: 180, y: 173, 'font-size': 9, 'text-anchor': 'middle', fill: INK }, 'all DNA heavy (the starting culture, not an observation reported in the lesson)'));
+      if (g === 0) stage.appendChild(el('text', { x: 180, y: 173, 'font-size': 9, 'text-anchor': 'middle', fill: INK }, 'all DNA heavy (the starting culture, before the switch to 14N)'));
       // density axis
       stage.appendChild(el('line', { x1: X0, y1: 186, x2: X1, y2: 186, stroke: FAINT, 'stroke-width': 1 }));
       ([[0, 'light (14N)', 'start'], [0.5, 'hybrid', 'middle'], [1, 'heavy (15N)', 'end']] as [number, string, string][]).forEach(([p, t, a]) => {
@@ -141,6 +141,7 @@
     function render() {
       const m = model(), g = Number(gen.value);
       genOut.textContent = String(g);
+      gen.setAttribute('aria-valuetext', `generation ${g}`);
       const pred = predict(m, g), obs = observed(g);
       draw(m, g, pred, obs);
       verdict.textContent = say(m, g, pred, obs);

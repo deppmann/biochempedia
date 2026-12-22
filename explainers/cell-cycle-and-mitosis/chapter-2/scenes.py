@@ -19,6 +19,21 @@ def chromosome(color=BLUE, height=0.48, x=0, y=0):
     return g
 
 
+def chromatid(color=BLUE, height=0.2, pole=-1):
+    """One single chromatid after its X has split, bent at the point that leads it toward its pole (-1 left, 1 right)."""
+    return VMobject(color=color, stroke_width=6).set_points_as_corners(
+        [[-pole * height * 0.55, height / 2, 0], [0, 0, 0], [-pole * height * 0.55, -height / 2, 0]]
+    ).set_cap_style(CapStyleType.ROUND)
+
+
+def rod(color=BLUE, height=0.2):
+    """One chromosome after division: a single rod, no longer an X."""
+    return Line([0, height / 2, 0], [0, -height / 2, 0], color=color, stroke_width=6).set_cap_style(CapStyleType.ROUND)
+
+
+PAIRS = (BLUE, ORANGE, LIGHT_BLUE, LIGHT_ORANGE)      # two pairs: four chromosomes
+
+
 def cell_icon(stage="interphase", width=1.35, height=1.0):
     """One reusable onion-cell drawing at a fixed scale."""
     wall = RoundedRectangle(corner_radius=0.09, width=width, height=height,
@@ -36,40 +51,28 @@ def cell_icon(stage="interphase", width=1.35, height=1.0):
         contents.add(nucleus, loose)
     elif stage == "prophase":
         nucleus = Circle(radius=0.31 * height, color=YELLOW, stroke_width=3)
-        xs = VGroup(chromosome(BLUE, 0.26), chromosome(ORANGE, 0.26),
-                    chromosome(LIGHT_BLUE, 0.23), chromosome(LIGHT_ORANGE, 0.23))
-        xs.arrange_in_grid(2, 2, buff=0.09).move_to(nucleus)
+        xs = VGroup(*[chromosome(c, 0.17 * height).set_stroke(width=5) for c in PAIRS])       # inside the nucleus
+        xs.arrange_in_grid(2, 2, buff=0.06 * height).move_to(nucleus)
         contents.add(nucleus, xs)
-    elif stage == "metaphase":
-        fibres = VGroup(*[
-            Line([-width * 0.42, yy, 0], [0, yy * 0.25, 0], color=GREEN, stroke_width=2)
-            for yy in (-0.25, 0, 0.25)
-        ], *[
-            Line([width * 0.42, yy, 0], [0, yy * 0.25, 0], color=GREEN, stroke_width=2)
-            for yy in (-0.25, 0, 0.25)
-        ])
-        xs = VGroup(chromosome(BLUE, 0.27), chromosome(ORANGE, 0.27),
-                    chromosome(LIGHT_BLUE, 0.24)).arrange(DOWN, buff=0.05)
-        contents.add(fibres, xs)
-    elif stage == "anaphase":
-        fibres = VGroup(*[
-            Line([-width * 0.43, yy, 0], [-0.25, yy * 0.6, 0], color=GREEN, stroke_width=2)
-            for yy in (-0.24, 0, 0.24)
-        ], *[
-            Line([width * 0.43, yy, 0], [0.25, yy * 0.6, 0], color=GREEN, stroke_width=2)
-            for yy in (-0.24, 0, 0.24)
-        ])
-        left = VGroup(chromosome(BLUE, 0.21), chromosome(ORANGE, 0.21)).arrange(DOWN, buff=0.06).shift(LEFT * 0.28)
-        right = left.copy().shift(RIGHT * 0.56)
-        contents.add(fibres, left, right)
-    else:  # telophase
-        nuclei = VGroup(
-            Circle(radius=0.23 * height, color=YELLOW, stroke_width=3).shift(LEFT * width * 0.23),
-            Circle(radius=0.23 * height, color=YELLOW, stroke_width=3).shift(RIGHT * width * 0.23),
-        )
-        xs = VGroup(chromosome(BLUE, 0.18).shift(LEFT * width * 0.23),
-                    chromosome(ORANGE, 0.18).shift(RIGHT * width * 0.23))
-        contents.add(nuclei, xs)
+    elif stage in ("metaphase", "anaphase", "telophase"):
+        w = width / height                             # drawn one unit high, then scaled to the cell
+        ys = (0.33, 0.11, -0.11, -0.33)
+        if stage == "metaphase":                       # four X's in one row; fibers run in from the two poles
+            fibres = VGroup(*[Line([side * w * 0.44, 0, 0], [side * 0.05, y, 0], color=GREEN, stroke_width=2)
+                              for side in (-1, 1) for y in ys])
+            contents.add(fibres, VGroup(*[chromosome(c, 0.17, 0, y) for c, y in zip(PAIRS, ys)]))
+        elif stage == "anaphase":                      # every X has split: one chromatid of each goes to each pole
+            fibres = VGroup(*[Line([side * w * 0.46, 0, 0], [side * 0.27, y, 0], color=GREEN, stroke_width=2)
+                              for side in (-1, 1) for y in ys])
+            contents.add(fibres, *[VGroup(*[chromatid(c, 0.13, side).set_stroke(width=5).move_to([side * 0.22, y, 0]) for c, y in zip(PAIRS, ys)])
+                                   for side in (-1, 1)])
+        else:                                          # telophase: the same full set in both nuclei
+            for side in (-1, 1):
+                at = np.array([side * w * 0.23, 0, 0])
+                contents.add(Circle(radius=0.25, color=YELLOW, stroke_width=3).move_to(at))
+                contents.add(VGroup(*[rod(c, 0.24).set_stroke(width=5).move_to(at + np.array([dx, dy, 0]))
+                                      for c, (dx, dy) in zip(PAIRS, ((-0.12, 0), (-0.04, 0), (0.04, 0), (0.12, 0)))]))
+        contents.scale(height, about_point=ORIGIN)
     return VGroup(wall, contents)
 
 
@@ -416,9 +419,11 @@ class S10TwoProcesses(SpokenScene):
         top_label = T("MITOSIS", 32, YELLOW, weight=BOLD).move_to([-4.8, 2.1, 0])
         before = VGroup(chromosome(BLUE, 0.55), chromosome(ORANGE, 0.55)).arrange(RIGHT, buff=0.35).move_to([-1.8, 1.2, 0])
         nuclei = VGroup(Circle(0.58, color=YELLOW, stroke_width=4), Circle(0.58, color=YELLOW, stroke_width=4)).arrange(RIGHT, buff=2.2).move_to([2.4, 1.2, 0])
-        copies = VGroup(chromosome(BLUE, 0.35).move_to(nuclei[0]), chromosome(ORANGE, 0.35).move_to(nuclei[1]))
+        # each X splits; one chromatid of each color goes to each nucleus
+        copies = VGroup(*[rod(c, 0.52).set_stroke(width=9).move_to(n.get_center() + np.array([dx, 0, 0]))
+                          for c, dx in ((BLUE, -0.2), (ORANGE, 0.2)) for side, n in zip((-1, 1), nuclei)])
         self.play(FadeIn(top_label), FadeIn(before), run_time=0.8)
-        self.play(ReplacementTransform(before, copies), Create(nuclei), run_time=1.2)
+        self.play(*[ReplacementTransform(before[i // 2][i % 2], copies[i]) for i in range(4)], Create(nuclei), run_time=1.2)
         self.at("cytokinesis separates")
         bottom_label = T("CYTOKINESIS", 32, TEAL, weight=BOLD).move_to([-4.15, -0.58, 0])
         cell = RoundedRectangle(corner_radius=0.15, width=5.3, height=1.35, color=TEAL, stroke_width=4).move_to([1.5, -1.35, 0])
@@ -439,8 +444,8 @@ class S10TwoProcesses(SpokenScene):
         self.play(ShowPassingFlash(dim.copy().set_color(TEAL), time_width=0.7), run_time=2.4)
         self.at("two processes overlap")
         time_line = Line([-5.0, -3.05, 0], [5.0, -3.05, 0], color=GREY, stroke_width=5)
-        mit = Line([-3.8, -3.05, 0], [2.0, -3.05, 0], color=YELLOW, stroke_width=12)
-        cyt = Line([0.0, -3.05, 0], [4.2, -3.05, 0], color=TEAL, stroke_width=12)
+        mit = Line([-3.8, -2.93, 0], [2.0, -2.93, 0], color=YELLOW, stroke_width=12)
+        cyt = Line([0.0, -3.17, 0], [4.2, -3.17, 0], color=TEAL, stroke_width=12)
         self.play(Create(time_line), Create(mit), Create(cyt), run_time=1.2)
         self.finish()
 

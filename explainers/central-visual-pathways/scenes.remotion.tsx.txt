@@ -1,0 +1,4481 @@
+// ===== pathwayWorld.tsx =====
+import React from "react";
+import { staticFile } from "remotion";
+import rawPathway from "./pathway_geo.json";
+import rawLgn from "./lgn_geo.json";
+import { clamp, lerp } from "../../engine/src/motion";
+import {
+  COLORS_PF,
+  STAGE_H,
+  STAGE_W,
+  buildPolyline,
+  pointAtFrac,
+  type CamTransform,
+  type PolylineData,
+  type Pt,
+} from "./world";
+
+// ------------------------------------------------------------------ Constants
+export const PW_SCALE = 1.2; // 1600x900 -> 1920x1080
+export const PW_MIDLINE_Y = (rawPathway.midline_y as number) * PW_SCALE; // 540
+export const RIGHT_EYE_COLOR = COLORS_PF.rightEye; // #5f86b4
+export const LEFT_EYE_COLOR = COLORS_PF.leftEye; // #c56f4e
+export const PAPER_BG = "#f7f3e8";
+
+export type BundleKey = "RT" | "RN" | "LN" | "LT";
+export const BUNDLE_EYE: Record<BundleKey, "right" | "left"> = {
+  RT: "right",
+  RN: "right",
+  LN: "left",
+  LT: "left",
+};
+export const BUNDLE_COLOR: Record<BundleKey, string> = {
+  RT: RIGHT_EYE_COLOR,
+  RN: RIGHT_EYE_COLOR,
+  LN: LEFT_EYE_COLOR,
+  LT: LEFT_EYE_COLOR,
+};
+export const BUNDLE_RIM: Record<BundleKey, string> = {
+  RT: COLORS_PF.rightEyeRim,
+  RN: COLORS_PF.rightEyeRim,
+  LN: COLORS_PF.leftEyeRim,
+  LT: COLORS_PF.leftEyeRim,
+};
+
+// ------------------------------------------------------------------ Geometry Helpers
+function scalePt(p: number[]): Pt {
+  return [p[0] * PW_SCALE, p[1] * PW_SCALE];
+}
+
+function polyPathD(rawPts: number[][], scale = PW_SCALE): string {
+  return (
+    rawPts
+      .map(([x, y], i) => `${i === 0 ? "M" : "L"}${(x * scale).toFixed(1)},${(y * scale).toFixed(1)}`)
+      .join(" ") + " Z"
+  );
+}
+
+function pointInPoly(pt: Pt, poly: Pt[]): boolean {
+  const [x, y] = pt;
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function segIntersect(a: Pt, b: Pt, c: Pt, d: Pt): Pt | null {
+  const [ax, ay] = a;
+  const [bx, by] = b;
+  const [cx, cy] = c;
+  const [dx, dy] = d;
+  const den = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / den;
+  const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / den;
+  if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+    return [ax + t * (bx - ax), ay + t * (by - ay)];
+  }
+  return null;
+}
+
+function subPolylineAround(poly: PolylineData, target: Pt, halfLen: number): string {
+  // Find nearest vertex index to target
+  let bestIdx = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < poly.pts.length; i++) {
+    const d = Math.hypot(poly.pts[i][0] - target[0], poly.pts[i][1] - target[1]);
+    if (d < bestD) {
+      bestD = d;
+      bestIdx = i;
+    }
+  }
+  const centerDist = poly.cum[bestIdx];
+  const d0 = clamp(centerDist - halfLen, 0, poly.total);
+  const d1 = clamp(centerDist + halfLen, 0, poly.total);
+  const steps = 6;
+  const pts: Pt[] = [];
+  for (let k = 0; k <= steps; k++) {
+    const dist = lerp(d0, d1, k / steps);
+    let idx = 0;
+    while (idx < poly.cum.length - 2 && poly.cum[idx + 1] < dist) idx++;
+    const seg = Math.max(1e-6, poly.cum[idx + 1] - poly.cum[idx]);
+    const t = clamp((dist - poly.cum[idx]) / seg);
+    const p0 = poly.pts[idx];
+    const p1 = poly.pts[idx + 1];
+    pts.push([lerp(p0[0], p1[0], t), lerp(p0[1], p1[1], t)]);
+  }
+  return pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+}
+
+// ------------------------------------------------------------------ Parse pathway_geo.json
+const rawPwPolys = rawPathway.polygons as Record<string, number[][]>;
+const rawPwPts = rawPathway.points as Record<string, number[]>;
+const rawToLgn = rawPathway.paths_to_lgn as Record<BundleKey, number[][][]>;
+const rawToV1 = rawPathway.paths_to_v1 as Record<BundleKey, number[][][]>;
+
+export const PW_PTS = {
+  eyeR: scalePt(rawPwPts.eye_R_center),
+  eyeL: scalePt(rawPwPts.eye_L_center),
+  foveaR: scalePt(rawPwPts.fovea_R),
+  foveaL: scalePt(rawPwPts.fovea_L),
+  chiasm: scalePt(rawPwPts.chiasm_center),
+  midbrain: scalePt(rawPwPts.midbrain_center),
+  lgnR: scalePt(rawPwPts.LGN_R_center),
+  lgnL: scalePt(rawPwPts.LGN_L_center),
+  v1R: scalePt(rawPwPts.V1_R_center),
+  v1L: scalePt(rawPwPts.V1_L_center),
+  cutRTop: scalePt(rawPwPts.coronal_cut_R_top),
+  cutRBot: scalePt(rawPwPts.coronal_cut_R_bottom),
+};
+
+export const PW_POLYS_PTS: Record<string, Pt[]> = Object.fromEntries(
+  Object.entries(rawPwPolys).map(([k, v]) => [k, v.map(scalePt)])
+);
+
+export const PW_POLYS_D: Record<string, string> = Object.fromEntries(
+  Object.entries(rawPwPolys).map(([k, v]) => [k, polyPathD(v)])
+);
+
+export const PW_TO_LGN: Record<BundleKey, PolylineData[]> = {
+  RT: rawToLgn.RT.map((s) => buildPolyline(s, PW_SCALE)),
+  RN: rawToLgn.RN.map((s) => buildPolyline(s, PW_SCALE)),
+  LN: rawToLgn.LN.map((s) => buildPolyline(s, PW_SCALE)),
+  LT: rawToLgn.LT.map((s) => buildPolyline(s, PW_SCALE)),
+};
+
+export const PW_TO_V1: Record<BundleKey, PolylineData[]> = {
+  RT: rawToV1.RT.map((s) => buildPolyline(s, PW_SCALE)),
+  RN: rawToV1.RN.map((s) => buildPolyline(s, PW_SCALE)),
+  LN: rawToV1.LN.map((s) => buildPolyline(s, PW_SCALE)),
+  LT: rawToV1.LT.map((s) => buildPolyline(s, PW_SCALE)),
+};
+
+// Precompute woven over/under bridges for all RN x LN crossings in the chiasm
+export interface ChiasmCrossing {
+  rnIdx: number;
+  lnIdx: number;
+  pt: Pt;
+  over: "RN" | "LN";
+  bridgeD: string;
+}
+
+export const CHIASM_CROSSINGS: ChiasmCrossing[] = (() => {
+  const out: ChiasmCrossing[] = [];
+  for (let i = 0; i < PW_TO_LGN.RN.length; i++) {
+    const sRN = PW_TO_LGN.RN[i];
+    for (let j = 0; j < PW_TO_LGN.LN.length; j++) {
+      const sLN = PW_TO_LGN.LN[j];
+      let found: Pt | null = null;
+      for (let a = 0; a < sRN.pts.length - 1 && !found; a++) {
+        for (let b = 0; b < sLN.pts.length - 1 && !found; b++) {
+          const hit = segIntersect(sRN.pts[a], sRN.pts[a + 1], sLN.pts[b], sLN.pts[b + 1]);
+          if (hit) found = hit;
+        }
+      }
+      if (found) {
+        const over: "RN" | "LN" = (i + j) % 2 === 0 ? "RN" : "LN";
+        const overPoly = over === "RN" ? sRN : sLN;
+        out.push({
+          rnIdx: i,
+          lnIdx: j,
+          pt: found,
+          over,
+          bridgeD: subPolylineAround(overPoly, found, 3.6),
+        });
+      }
+    }
+  }
+  return out;
+})();
+
+// Precomputed map of crossing points where a given strand runs UNDERNEATH
+const UNDER_POINTS_BY_STRAND: Record<string, Pt[]> = {};
+for (const cr of CHIASM_CROSSINGS) {
+  const underKey = cr.over === "RN" ? `LN:${cr.lnIdx}` : `RN:${cr.rnIdx}`;
+  if (!UNDER_POINTS_BY_STRAND[underKey]) UNDER_POINTS_BY_STRAND[underKey] = [];
+  UNDER_POINTS_BY_STRAND[underKey].push(cr.pt);
+}
+
+export function chiasmUnderAlpha(bundle: BundleKey, strandIdx: number, pt: Pt): number {
+  const key = `${bundle}:${strandIdx}`;
+  const list = UNDER_POINTS_BY_STRAND[key];
+  if (!list || list.length === 0) return 1;
+  // Fast reject outside chiasm bounding box
+  if (pt[0] < 535 || pt[0] > 628 || pt[1] < 512 || pt[1] > 568) return 1;
+  let minD = Infinity;
+  for (const c of list) {
+    const d = Math.hypot(pt[0] - c[0], pt[1] - c[1]);
+    if (d < minD) minD = d;
+  }
+  if (minD <= 3.5) return 0;
+  if (minD >= 9.0) return 1;
+  return (minD - 3.5) / 5.5;
+}
+
+// Alternating ocular-dominance stripes derived directly from V1_R and V1_L strand endpoints
+export interface V1Stripe {
+  side: "R" | "L";
+  x: number;
+  y0: number;
+  y1: number;
+  w: number;
+  eye: "right" | "left";
+  bundle: BundleKey;
+  strandIdx: number;
+  orderIdx: number;
+}
+
+export const V1_STRIPES: V1Stripe[] = (() => {
+  const buildSide = (side: "R" | "L", bundles: [BundleKey, BundleKey], y0: number, y1: number): V1Stripe[] => {
+    const items: Omit<V1Stripe, "orderIdx">[] = [];
+    for (const b of bundles) {
+      PW_TO_V1[b].forEach((s, idx) => {
+        const end = s.pts[s.pts.length - 1];
+        items.push({
+          side,
+          x: end[0],
+          y0,
+          y1,
+          w: 17,
+          eye: BUNDLE_EYE[b],
+          bundle: b,
+          strandIdx: idx,
+        });
+      });
+    }
+    items.sort((a, b) => a.x - b.x);
+    return items.map((it, orderIdx) => ({ ...it, orderIdx }));
+  };
+  return [
+    ...buildSide("R", ["LN", "RT"], 510, 532),
+    ...buildSide("L", ["RN", "LT"], 548, 570),
+  ];
+})();
+
+// ------------------------------------------------------------------ Parse lgn_geo.json
+const rawLgnRegions = rawLgn.regions as Record<string, number[][]>;
+const rawLgnPts = rawLgn.points as Record<string, number[]>;
+const rawLgnStrands = rawLgn.paths.strands as Array<{
+  id: string;
+  eye: "right_eye" | "left_eye";
+  color: string;
+  target_layer: string;
+  points: number[][];
+}>;
+const rawLgnCrossings = rawLgn.crossings as Array<{
+  lower_strand: string;
+  upper_strand: string;
+  point: number[];
+}>;
+
+export const LGN_REGIONS_PTS: Record<string, Pt[]> = Object.fromEntries(
+  Object.entries(rawLgnRegions).map(([k, v]) => [k, v.map(scalePt)])
+);
+
+export const LGN_REGIONS_D: Record<string, string> = Object.fromEntries(
+  Object.entries(rawLgnRegions).map(([k, v]) => [k, polyPathD(v)])
+);
+
+export const LGN_PTS = {
+  relayCellL4: scalePt(rawLgnPts.relay_cell_L4),
+  relayAxonExit: scalePt(rawLgnPts.relay_axon_bundle_exit),
+  L1_num: scalePt(rawLgnPts.L1_num),
+  L2_num: scalePt(rawLgnPts.L2_num),
+  L3_num: scalePt(rawLgnPts.L3_num),
+  L4_num: scalePt(rawLgnPts.L4_num),
+  L5_num: scalePt(rawLgnPts.L5_num),
+  L6_num: scalePt(rawLgnPts.L6_num),
+};
+
+export interface LgnStrand {
+  id: string;
+  eye: "right" | "left";
+  color: string;
+  rim: string;
+  targetLayer: number; // 1..6
+  poly: PolylineData;
+}
+
+export const LGN_STRANDS: LgnStrand[] = rawLgnStrands.map((s) => ({
+  id: s.id,
+  eye: s.eye === "right_eye" ? "right" : "left",
+  color: s.eye === "right_eye" ? RIGHT_EYE_COLOR : LEFT_EYE_COLOR,
+  rim: s.eye === "right_eye" ? COLORS_PF.rightEyeRim : COLORS_PF.leftEyeRim,
+  targetLayer: Number(s.target_layer.replace("L", "")),
+  poly: buildPolyline(s.points, PW_SCALE),
+}));
+
+export const LGN_LAYER_EYE: Record<number, "right" | "left"> = {
+  1: "left",
+  2: "right",
+  3: "right",
+  4: "left",
+  5: "right",
+  6: "left",
+};
+
+const LGN_UNDER_POINTS: Record<string, Pt[]> = {};
+for (const c of rawLgnCrossings) {
+  if (!LGN_UNDER_POINTS[c.lower_strand]) LGN_UNDER_POINTS[c.lower_strand] = [];
+  LGN_UNDER_POINTS[c.lower_strand].push(scalePt(c.point));
+}
+
+export function lgnUnderAlpha(strandId: string, pt: Pt): number {
+  const list = LGN_UNDER_POINTS[strandId];
+  if (!list || list.length === 0) return 1;
+  let minD = Infinity;
+  for (const c of list) {
+    const d = Math.hypot(pt[0] - c[0], pt[1] - c[1]);
+    if (d < minD) minD = d;
+  }
+  if (minD <= 6) return 0;
+  if (minD >= 15) return 1;
+  return (minD - 6) / 9;
+}
+
+// ------------------------------------------------------------------ Runtime Geometry Assertions
+// Runs once at module load; throws loudly if any fiber ends in the wrong target.
+(function assertGeometryIntegrity() {
+  const targets: Record<BundleKey, { lgn: string; v1: string; crosses: boolean }> = {
+    RT: { lgn: "LGN_R", v1: "V1_R", crosses: false },
+    RN: { lgn: "LGN_L", v1: "V1_L", crosses: true },
+    LN: { lgn: "LGN_R", v1: "V1_R", crosses: true },
+    LT: { lgn: "LGN_L", v1: "V1_L", crosses: false },
+  };
+  for (const b of ["RT", "RN", "LN", "LT"] as BundleKey[]) {
+    const spec = targets[b];
+    PW_TO_LGN[b].forEach((s, idx) => {
+      const end = s.pts[s.pts.length - 1];
+      if (!pointInPoly(end, PW_POLYS_PTS[spec.lgn])) {
+        throw new Error(`pathway assertion failed: ${b}[${idx}] does not end inside ${spec.lgn}`);
+      }
+      const ys = s.pts.map((p) => p[1]);
+      const crossed = Math.min(...ys) < PW_MIDLINE_Y && Math.max(...ys) > PW_MIDLINE_Y;
+      if (crossed !== spec.crosses) {
+        throw new Error(`pathway assertion failed: ${b}[${idx}] crossing=${crossed}, expected=${spec.crosses}`);
+      }
+    });
+    PW_TO_V1[b].forEach((s, idx) => {
+      const end = s.pts[s.pts.length - 1];
+      if (!pointInPoly(end, PW_POLYS_PTS[spec.v1])) {
+        throw new Error(`pathway assertion failed: ${b}[${idx}] radiation does not end inside ${spec.v1}`);
+      }
+    });
+  }
+  LGN_STRANDS.forEach((s) => {
+    const end = s.poly.pts[s.poly.pts.length - 1];
+    const layerKey = `L${s.targetLayer}`;
+    if (!pointInPoly(end, LGN_REGIONS_PTS[layerKey])) {
+      throw new Error(`lgn assertion failed: ${s.id} does not end inside ${layerKey}`);
+    }
+    const expectedEye = LGN_LAYER_EYE[s.targetLayer];
+    if (s.eye !== expectedEye) {
+      throw new Error(`lgn assertion failed: ${s.id} eye=${s.eye}, expected=${expectedEye}`);
+    }
+  });
+})();
+
+// ------------------------------------------------------------------ Shared Bead Types & Renderer
+export interface PathwayBead {
+  poly: PolylineData;
+  frac: number;
+  color: string;
+  rim: string;
+  radius?: number; // 5..7 -> 10..14 px diameter
+  tailLen?: number;
+  opacity?: number;
+  alphaFn?: (pt: Pt) => number;
+}
+
+const PathwayBeadLayer: React.FC<{ beads: PathwayBead[] }> = ({ beads }) => {
+  const tailStops = [0.22, 0.48, 0.74];
+  return (
+    <g>
+      {beads.map((b, i) => {
+        const op = b.opacity ?? 1;
+        if (op <= 0.01 || b.frac < 0 || b.frac > 1.04) return null;
+        const r = b.radius ?? 6.2; // 12.4 px diameter
+        const tail = b.tailLen ?? 0.065;
+        const head = pointAtFrac(b.poly, clamp(b.frac));
+        const edgeFade = Math.min(1, b.frac / 0.04, (1.03 - b.frac) / 0.05);
+        const base = op * clamp(edgeFade);
+        const hOcc = b.alphaFn ? b.alphaFn([head.x, head.y]) : 1;
+        return (
+          <g key={i}>
+            {tailStops.map((s, k) => {
+              const tf = b.frac - tail * s;
+              if (tf <= 0) return null;
+              const tp = pointAtFrac(b.poly, clamp(tf));
+              const tOcc = b.alphaFn ? b.alphaFn([tp.x, tp.y]) : 1;
+              const to = base * 0.45 * (1 - s) * tOcc;
+              if (to <= 0.01) return null;
+              return <circle key={k} cx={tp.x} cy={tp.y} r={r * (1 - s * 0.55)} fill={b.color} opacity={to} />;
+            })}
+            {base * hOcc > 0.01 ? (
+              <g opacity={base * hOcc}>
+                <circle cx={head.x} cy={head.y} r={r + 2.2} fill={b.rim} opacity={0.94} />
+                <circle cx={head.x} cy={head.y} r={r} fill={b.color} />
+                <circle cx={head.x - r * 0.28} cy={head.y - r * 0.28} r={r * 0.28} fill="#ffffff" opacity={0.7} />
+              </g>
+            ) : null}
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ Shared PathwayWorld
+export interface PathwayWorldProps {
+  cam: CamTransform;
+  lowerDim?: number; // 0 = normal, 0.67 = lower half faded evenly (no waterline)
+  noseOp?: number; // soft profile nose from above between the eyes (s02)
+  retinaGlow?: Partial<Record<BundleKey, number>>;
+  bundleOp?: Partial<Record<BundleKey, number>>;
+  bundleDraw?: Partial<Record<BundleKey, number>>; // 0..1 progressive draw-on
+  bundleWidth?: Partial<Record<BundleKey, number>>;
+  quietVeilOp?: Partial<Record<BundleKey, number>>; // paper-color veil dimming underlying painted fibers
+  chiasmWeaveOp?: number; // crisp alternating over/under bridges
+  radOp?: Partial<Record<BundleKey, number>>;
+  radDraw?: Partial<Record<BundleKey, number>>;
+  lgnRGlow?: number;
+  lgnLGlow?: number;
+  lgnRingOp?: number;
+  hemiWashR?: number; // soft translucent highlight wash on right hemisphere (s02, s03b)
+  hemiWashL?: number; // soft translucent highlight wash on left hemisphere (s02)
+  v1WashOp?: number; // soft highlight wash on V1_R and V1_L strips (s08)
+  v1StripesOp?: number;
+  v1StripesProg?: number; // 0..1 sequential lighting along V1
+  v1CombineOp?: number;
+  v1CombineProg?: number; // 0..1 arcs reaching combining cells
+  cutPlaneOp?: number;
+  cutPlaneProgress?: number; // 0..1 slide/turn perspective glass pane across LGN_R
+  beads?: PathwayBead[];
+}
+
+export const PathwayWorld: React.FC<PathwayWorldProps> = ({
+  cam,
+  lowerDim = 0,
+  noseOp = 0,
+  retinaGlow = {},
+  bundleOp = {},
+  bundleDraw = {},
+  bundleWidth = {},
+  quietVeilOp = {},
+  chiasmWeaveOp = 0,
+  radOp = {},
+  radDraw = {},
+  lgnRGlow = 0,
+  lgnLGlow = 0,
+  lgnRingOp = 0,
+  hemiWashR = 0,
+  hemiWashL = 0,
+  v1WashOp = 0,
+  v1StripesOp = 0,
+  v1StripesProg = 1,
+  v1CombineOp = 0,
+  v1CombineProg = 1,
+  cutPlaneOp = 0,
+  cutPlaneProgress = 0,
+  beads = [],
+}) => {
+  const bKeys: BundleKey[] = ["RT", "RN", "LN", "LT"];
+  // Combining cell positions just beyond the alternating V1 stripes on both sides
+  const combineCellsR: Pt[] = [1510, 1590, 1670].map((x) => [x, 482]);
+  const combineCellsL: Pt[] = [1510, 1590, 1670].map((x) => [x, 598]);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: STAGE_W,
+        height: STAGE_H,
+        overflow: "hidden",
+        backgroundColor: PAPER_BG,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          width: STAGE_W,
+          height: STAGE_H,
+          transformOrigin: "0 0",
+          transform: `translate(${cam.tx.toFixed(2)}px, ${cam.ty.toFixed(2)}px) scale(${cam.scale.toFixed(4)})`,
+        }}
+      >
+        <img
+          src={staticFile("pathway.jpg")}
+          alt=""
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: STAGE_W,
+            height: STAGE_H,
+            objectFit: "cover",
+            display: "block",
+          }}
+        />
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Optional soft hemisphere highlight washes (strictly anatomically clipped to hemi_R / hemi_L) */}
+          {hemiWashR > 0.01 ? (
+            <path d={PW_POLYS_D.hemi_R} fill={COLORS_PF.gold} fillOpacity={0.14 * hemiWashR} />
+          ) : null}
+          {hemiWashL > 0.01 ? (
+            <path d={PW_POLYS_D.hemi_L} fill={COLORS_PF.gold} fillOpacity={0.14 * hemiWashL} />
+          ) : null}
+
+          {/* Soft nose in profile from above, between the two eyes at the left edge (s02) */}
+          {noseOp > 0.01 ? (
+            <g opacity={noseOp}>
+              {/* Subtle soft nose bridge fill fading naturally into the cream paper on the right */}
+              <defs>
+                <linearGradient id="pw-nose-fill" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="#efe5d5" stopOpacity="0.9" />
+                  <stop offset="55%" stopColor="#f2eadc" stopOpacity="0.65" />
+                  <stop offset="100%" stopColor={PAPER_BG} stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M 196,474 C 154,480 106,496 66,518 C 46,529 46,551 66,562 C 106,584 154,600 196,606 L 236,606 L 236,474 Z"
+                fill="url(#pw-nose-fill)"
+              />
+              {/* Soft outer contour in the painting's exact outline color (#887564) */}
+              <path
+                d="M 196,474 C 154,480 106,496 66,518 C 46,529 46,551 66,562 C 106,584 154,600 196,606"
+                fill="none"
+                stroke="#887564"
+                strokeWidth={3.2}
+                strokeLinecap="round"
+                strokeOpacity={0.86}
+              />
+              {/* Subtle rounded tip / bridge highlight stroke */}
+              <path
+                d="M 148,504 C 118,512 92,524 79,534 C 72,539 72,541 79,546 C 92,556 118,568 148,576"
+                fill="none"
+                stroke="#a89786"
+                strokeWidth={1.8}
+                strokeLinecap="round"
+                strokeOpacity={0.5}
+              />
+            </g>
+          ) : null}
+
+          {/* Quiet paper-color veil strokes over non-highlighted painted fibers (s02 inner/outer isolation) */}
+          {bKeys.map((b) => {
+            const q = quietVeilOp[b] ?? 0;
+            if (q <= 0.01) return null;
+            return (
+              <g key={`qv-${b}`} opacity={q}>
+                {PW_TO_LGN[b].map((s, idx) => (
+                  <path
+                    key={idx}
+                    d={s.d}
+                    fill="none"
+                    stroke={PAPER_BG}
+                    strokeWidth={8.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                ))}
+              </g>
+            );
+          })}
+
+          {/* Retina arc highlights */}
+          {bKeys.map((b) => {
+            const g = retinaGlow[b] ?? 0;
+            if (g <= 0.01) return null;
+            const polyKey = `retina_${b}`;
+            return (
+              <path
+                key={polyKey}
+                d={PW_POLYS_D[polyKey]}
+                fill={BUNDLE_COLOR[b]}
+                fillOpacity={0.62 * g}
+                stroke={BUNDLE_RIM[b]}
+                strokeWidth={2.8}
+                strokeOpacity={0.9 * g}
+              />
+            );
+          })}
+
+          {/* Crisp strand overlays for RT, RN, LN, LT -> LGN */}
+          {bKeys.map((b) => {
+            const op = bundleOp[b] ?? 0.55;
+            const draw = clamp(bundleDraw[b] ?? 1);
+            if (op <= 0.01 || draw <= 0.005) return null;
+            const sw = bundleWidth[b] ?? 1.85;
+            const col = BUNDLE_COLOR[b];
+            return (
+              <g key={`lgn-${b}`} opacity={op}>
+                {PW_TO_LGN[b].map((s, idx) => (
+                  <path
+                    key={idx}
+                    d={s.d}
+                    fill="none"
+                    stroke={col}
+                    strokeWidth={sw}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeDasharray={draw < 0.999 ? `${s.total}` : undefined}
+                    strokeDashoffset={draw < 0.999 ? `${s.total * (1 - draw)}` : undefined}
+                  />
+                ))}
+              </g>
+            );
+          })}
+
+          {/* Unbroken full-color crossing bridges (no white halo gaps that pale the chiasm) */}
+          {chiasmWeaveOp > 0.01 ? (
+            <g opacity={chiasmWeaveOp}>
+              {CHIASM_CROSSINGS.map((cr, idx) => {
+                const overCol = BUNDLE_COLOR[cr.over];
+                const overOp = bundleOp[cr.over] ?? 0.96;
+                const overW = bundleWidth[cr.over] ?? 2.25;
+                return (
+                  <path
+                    key={idx}
+                    d={cr.bridgeD}
+                    fill="none"
+                    stroke={overCol}
+                    strokeWidth={overW}
+                    strokeLinecap="round"
+                    strokeOpacity={Math.max(0.95, overOp)}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Optic radiation strand overlays -> V1 */}
+          {bKeys.map((b) => {
+            const op = radOp[b] ?? 0.42;
+            const draw = clamp(radDraw[b] ?? 1);
+            if (op <= 0.01 || draw <= 0.005) return null;
+            const col = BUNDLE_COLOR[b];
+            return (
+              <g key={`rad-${b}`} opacity={op}>
+                {PW_TO_V1[b].map((s, idx) => (
+                  <path
+                    key={idx}
+                    d={s.d}
+                    fill="none"
+                    stroke={col}
+                    strokeWidth={2.7}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeDasharray={draw < 0.999 ? `${s.total}` : undefined}
+                    strokeDashoffset={draw < 0.999 ? `${s.total * (1 - draw)}` : undefined}
+                  />
+                ))}
+              </g>
+            );
+          })}
+
+          {/* LGN polygon highlights */}
+          {lgnRGlow > 0.01 ? (
+            <path
+              d={PW_POLYS_D.LGN_R}
+              fill="#f7e4b4"
+              fillOpacity={0.48 * lgnRGlow}
+              stroke={COLORS_PF.gold}
+              strokeWidth={4.2}
+              strokeOpacity={0.92 * lgnRGlow}
+            />
+          ) : null}
+          {lgnLGlow > 0.01 ? (
+            <path
+              d={PW_POLYS_D.LGN_L}
+              fill="#f7e4b4"
+              fillOpacity={0.48 * lgnLGlow}
+              stroke={COLORS_PF.gold}
+              strokeWidth={4.2}
+              strokeOpacity={0.92 * lgnLGlow}
+            />
+          ) : null}
+          {lgnRingOp > 0.01 ? (
+            <g opacity={lgnRingOp}>
+              <ellipse cx={PW_PTS.lgnR[0]} cy={PW_PTS.lgnR[1]} rx={42} ry={32} fill="none" stroke={COLORS_PF.gold} strokeWidth={4} />
+              <ellipse cx={PW_PTS.lgnL[0]} cy={PW_PTS.lgnL[1]} rx={42} ry={32} fill="none" stroke={COLORS_PF.gold} strokeWidth={4} />
+            </g>
+          ) : null}
+
+          {/* Optional broad V1 strip wash (s08) */}
+          {v1WashOp > 0.01 ? (
+            <g opacity={v1WashOp}>
+              <path d={PW_POLYS_D.V1_R} fill={COLORS_PF.gold} fillOpacity={0.34} stroke={COLORS_PF.gold} strokeWidth={3.5} />
+              <path d={PW_POLYS_D.V1_L} fill={COLORS_PF.gold} fillOpacity={0.34} stroke={COLORS_PF.gold} strokeWidth={3.5} />
+            </g>
+          ) : null}
+
+          {/* V1 alternating ocular-dominance stripes */}
+          {v1StripesOp > 0.01 ? (
+            <g opacity={v1StripesOp}>
+              {V1_STRIPES.map((st) => {
+                const local = clamp((v1StripesProg * 10 - st.orderIdx) / 1.4);
+                if (local <= 0.01) return null;
+                const col = st.eye === "right" ? RIGHT_EYE_COLOR : LEFT_EYE_COLOR;
+                const rim = st.eye === "right" ? COLORS_PF.rightEyeRim : COLORS_PF.leftEyeRim;
+                return (
+                  <rect
+                    key={`${st.side}-${st.orderIdx}`}
+                    x={st.x - st.w / 2}
+                    y={st.y0}
+                    width={st.w}
+                    height={st.y1 - st.y0}
+                    rx={3}
+                    fill={col}
+                    fillOpacity={0.86 * local}
+                    stroke={rim}
+                    strokeWidth={1.6}
+                    strokeOpacity={0.9 * local}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* V1 combining cells beyond alternating stripes */}
+          {v1CombineOp > 0.01 ? (
+            <g opacity={v1CombineOp}>
+              {combineCellsR.map((c, i) => {
+                const xB = 1497.4 + i * 52.8;
+                const xC = 1471.0 + i * 52.8;
+                const p = clamp(v1CombineProg * 1.15 - i * 0.12);
+                if (p <= 0.01) return null;
+                return (
+                  <g key={`cR-${i}`} opacity={p}>
+                    <path d={`M${xB},510 Q${lerp(xB, c[0], 0.5)},498 ${c[0]},${c[1]}`} fill="none" stroke={RIGHT_EYE_COLOR} strokeWidth={3.0} strokeLinecap="round" />
+                    <path d={`M${xC},510 Q${lerp(xC, c[0], 0.5)},498 ${c[0]},${c[1]}`} fill="none" stroke={LEFT_EYE_COLOR} strokeWidth={3.0} strokeLinecap="round" />
+                    <circle cx={c[0]} cy={c[1]} r={15 + 4 * p} fill={COLORS_PF.ochre} fillOpacity={0.28} />
+                    <circle cx={c[0]} cy={c[1]} r={10} fill={COLORS_PF.ochre} stroke="#fff8e8" strokeWidth={2.5} />
+                  </g>
+                );
+              })}
+              {combineCellsL.map((c, i) => {
+                const xC = 1471.0 + i * 52.8;
+                const xB = 1497.4 + i * 52.8;
+                const p = clamp(v1CombineProg * 1.15 - i * 0.12);
+                if (p <= 0.01) return null;
+                return (
+                  <g key={`cL-${i}`} opacity={p}>
+                    <path d={`M${xB},570 Q${lerp(xB, c[0], 0.5)},582 ${c[0]},${c[1]}`} fill="none" stroke={LEFT_EYE_COLOR} strokeWidth={3.0} strokeLinecap="round" />
+                    <path d={`M${xC},570 Q${lerp(xC, c[0], 0.5)},582 ${c[0]},${c[1]}`} fill="none" stroke={RIGHT_EYE_COLOR} strokeWidth={3.0} strokeLinecap="round" />
+                    <circle cx={c[0]} cy={c[1]} r={15 + 4 * p} fill={COLORS_PF.ochre} fillOpacity={0.28} />
+                    <circle cx={c[0]} cy={c[1]} r={10} fill={COLORS_PF.ochre} stroke="#fff8e8" strokeWidth={2.5} />
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Moving beads */}
+          <PathwayBeadLayer beads={beads} />
+
+          {/* Lower-half even fade strictly on lower hemisphere/eye/nerve (never a horizontal waterline) */}
+          {lowerDim > 0.01 ? (
+            <g opacity={clamp(lowerDim, 0, 0.72)}>
+              <path d={PW_POLYS_D.hemi_L} fill={PAPER_BG} />
+              <path d={PW_POLYS_D.eye_L} fill={PAPER_BG} stroke={PAPER_BG} strokeWidth={10} />
+              <path d={PW_POLYS_D.LGN_L} fill={PAPER_BG} stroke={PAPER_BG} strokeWidth={8} />
+              <path d={PW_POLYS_D.V1_L} fill={PAPER_BG} stroke={PAPER_BG} strokeWidth={8} />
+              {/* Evenly veil the lower optic nerve + lower tract fibers without slicing horizontally across midbrain */}
+              {[...PW_TO_LGN.LT, ...PW_TO_LGN.LN].map((s, i) => (
+                <path key={`ld-n-${i}`} d={s.d} fill="none" stroke={PAPER_BG} strokeWidth={10} strokeLinecap="round" />
+              ))}
+              {PW_TO_LGN.RN.map((s, i) => {
+                // Only veil the segment of RN after it exits the chiasm toward LGN_L
+                const sub = s.pts.filter((p) => p[0] > 602 && p[1] > 556);
+                if (sub.length < 2) return null;
+                const d = sub.map((p, k) => `${k === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+                return <path key={`ld-rn-${i}`} d={d} fill="none" stroke={PAPER_BG} strokeWidth={10} strokeLinecap="round" />;
+              })}
+              {[...PW_TO_V1.LT, ...PW_TO_V1.RN].map((s, i) => (
+                <path key={`ld-r-${i}`} d={s.d} fill="none" stroke={PAPER_BG} strokeWidth={8} strokeLinecap="round" />
+              ))}
+              {/* Softly veil the lower rim of the eye & lower nerve paint gaps */}
+              <path d="M 244,728 Q 372,704 562,566" fill="none" stroke={PAPER_BG} strokeWidth={46} strokeLinecap="round" />
+              <path d="M 622,568 Q 748,660 906,668" fill="none" stroke={PAPER_BG} strokeWidth={42} strokeLinecap="round" />
+            </g>
+          ) : null}
+
+          {/* Thin, see-through rectangular glass cutting pane seen in perspective across LGN_R (s03) */}
+          {cutPlaneOp > 0.01 ? (
+            <g opacity={cutPlaneOp}>
+              {(() => {
+                const cx = PW_PTS.lgnR[0];
+                const cy = PW_PTS.lgnR[1];
+                // Perspective skew: tall vertical glass sheet angled in depth across LGN_R,
+                // gradually flattening wider as cutPlaneProgress advances toward the viewer.
+                const t = clamp(cutPlaneProgress);
+                const halfW = lerp(11, 18, t);
+                const halfH = lerp(42, 48, t);
+                const skewY = lerp(13, 6, t); // top/bottom perspective slant
+                const xL = cx - halfW;
+                const xR = cx + halfW;
+                const yTL = cy - halfH - skewY * 0.4;
+                const yTR = cy - halfH + skewY;
+                const yBR = cy + halfH + skewY;
+                const yBL = cy + halfH - skewY * 0.4;
+                const thick = 3.2;
+                return (
+                  <g>
+                    {/* Delicate intersection cut line directly through LGN_R */}
+                    <line
+                      x1={cx}
+                      y1={cy - 34}
+                      x2={cx}
+                      y2={cy + 34}
+                      stroke={COLORS_PF.gold}
+                      strokeWidth={4.5}
+                      strokeOpacity={0.55}
+                      strokeLinecap="round"
+                    />
+                    {/* Subtle glass body (clearly see-through!) */}
+                    <polygon
+                      points={`${xL},${yTL} ${xR},${yTR} ${xR},${yBR} ${xL},${yBL}`}
+                      fill="rgba(255, 253, 248, 0.24)"
+                      stroke="rgba(54, 72, 96, 0.72)"
+                      strokeWidth={1.6}
+                      strokeLinejoin="round"
+                    />
+                    {/* Diagonal glass sheen reflection */}
+                    <polygon
+                      points={`${xL + halfW * 0.4},${yTL + 8} ${xR - halfW * 0.22},${yTR + 12} ${xR - halfW * 0.55},${yBR - 16} ${xL + halfW * 0.15},${yBL - 22}`}
+                      fill="rgba(255, 255, 255, 0.34)"
+                    />
+                    {/* Thin perspective front thickness rim */}
+                    <path
+                      d={`M ${xL},${yTL} L ${xL - thick},${yTL - 0.8} L ${xL - thick},${yBL - 0.8} L ${xL},${yBL}`}
+                      fill="rgba(232, 240, 248, 0.45)"
+                      stroke="rgba(54, 72, 96, 0.62)"
+                      strokeWidth={1.1}
+                      strokeLinejoin="round"
+                    />
+                    {/* Crisp leading bright edge highlight */}
+                    <line
+                      x1={xR}
+                      y1={yTR}
+                      x2={xR}
+                      y2={yBR}
+                      stroke="rgba(255, 255, 255, 0.82)"
+                      strokeWidth={1.4}
+                    />
+                  </g>
+                );
+              })()}
+            </g>
+          ) : null}
+        </svg>
+      </div>
+    </div>
+  );
+};
+
+// Helper to stream beads along a pathway bundle
+export function streamBundleBeads(
+  bundle: BundleKey,
+  target: "lgn" | "v1",
+  tSec: number,
+  opts: {
+    strands?: number[];
+    countPerStrand?: number;
+    speed?: number;
+    radius?: number;
+    opacity?: number;
+    tailLen?: number;
+    phaseOffset?: number;
+    occludeChiasm?: boolean;
+  } = {}
+): PathwayBead[] {
+  const opacity = opts.opacity ?? 1;
+  if (opacity <= 0.01) return [];
+  const polys = target === "lgn" ? PW_TO_LGN[bundle] : PW_TO_V1[bundle];
+  const indices = opts.strands ?? polys.map((_, i) => i);
+  const count = opts.countPerStrand ?? 1;
+  const speed = opts.speed ?? 0.24;
+  const radius = opts.radius ?? 5.6; // ~11.2 px diameter
+  const phaseOffset = opts.phaseOffset ?? 0;
+  const out: PathwayBead[] = [];
+  indices.forEach((sIdx) => {
+    const poly = polys[sIdx];
+    for (let k = 0; k < count; k++) {
+      const ph = phaseOffset + sIdx * 0.19 + k / count;
+      const frac = (((tSec * speed + ph) % 1) + 1) % 1;
+      out.push({
+        poly,
+        frac,
+        color: BUNDLE_COLOR[bundle],
+        rim: BUNDLE_RIM[bundle],
+        radius,
+        tailLen: opts.tailLen ?? 0.055,
+        opacity,
+        alphaFn:
+          target === "lgn" && (opts.occludeChiasm ?? true)
+            ? (pt) => chiasmUnderAlpha(bundle, sIdx, pt)
+            : undefined,
+      });
+    }
+  });
+  return out;
+}
+
+// ------------------------------------------------------------------ Shared LgnSliceWorld
+export interface LgnSliceWorldProps {
+  cam?: CamTransform;
+  layerLight?: Partial<Record<number, number>>; // 0..1 eye color light wash on L1..L6
+  strandOp?: { right?: number; left?: number };
+  strandDraw?: Partial<Record<number, number>>; // per target layer 1..6
+  strandWidth?: number;
+  swapColors?: boolean; // false = Right LGN (2,3,5 blue; 1,4,6 clay), true = Left LGN (2,3,5 clay; 1,4,6 blue)
+  outputFibersFade?: number; // 0..1 paper-color wash over competing upper-left output fibers (~0.80 => ~1/5 left)
+  relayRingOp?: number;
+  relayRingPulse?: number;
+  beads?: PathwayBead[];
+}
+
+export const LgnSliceWorld: React.FC<LgnSliceWorldProps> = ({
+  cam = { scale: 1, tx: 0, ty: 0 },
+  layerLight = {},
+  strandOp = { right: 0.72, left: 0.72 },
+  strandDraw = {},
+  strandWidth = 3.8,
+  swapColors = false,
+  outputFibersFade = 0,
+  relayRingOp = 0,
+  relayRingPulse = 0,
+  beads = [],
+}) => {
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: STAGE_W,
+        height: STAGE_H,
+        overflow: "hidden",
+        backgroundColor: "#f8f4e8",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          width: STAGE_W,
+          height: STAGE_H,
+          transformOrigin: "0 0",
+          transform: `translate(${cam.tx.toFixed(2)}px, ${cam.ty.toFixed(2)}px) scale(${cam.scale.toFixed(4)})`,
+        }}
+      >
+        <img
+          src={staticFile("lgn.jpg")}
+          alt=""
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: STAGE_W,
+            height: STAGE_H,
+            objectFit: "cover",
+            display: "block",
+          }}
+        />
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Soft paper-color wash over competing dark output fibers exiting upper-left */}
+          {outputFibersFade > 0.01 ? (
+            <g>
+              <defs>
+                <filter id="lgn-out-blur" x="-10%" y="-10%" width="120%" height="120%">
+                  <feGaussianBlur stdDeviation="8" />
+                </filter>
+                <mask id="lgn-out-mask">
+                  <rect x={0} y={0} width={STAGE_W} height={STAGE_H} fill="white" />
+                  {/* Keep the six layers and inner cap full strength */}
+                  <path d={LGN_REGIONS_D.L6} fill="black" />
+                  <path d={LGN_REGIONS_D.L5} fill="black" />
+                  <path d={LGN_REGIONS_D.L4} fill="black" />
+                  <path d={LGN_REGIONS_D.L3} fill="black" />
+                  <path d={LGN_REGIONS_D.L2} fill="black" />
+                  <path d={LGN_REGIONS_D.L1} fill="black" />
+                  <path d={LGN_REGIONS_D.hilum_recess} fill="black" />
+                </mask>
+              </defs>
+              <path
+                d="M 0,68 L 560,115 C 680,145 780,190 830,240 L 820,460 L 340,460 C 210,330 120,250 0,210 Z"
+                fill="#f8f4e8"
+                fillOpacity={clamp(outputFibersFade, 0, 0.94)}
+                filter="url(#lgn-out-blur)"
+                mask="url(#lgn-out-mask)"
+              />
+            </g>
+          ) : null}
+
+          {/* Layer polygons take eye color only as light when narrated */}
+          {[1, 2, 3, 4, 5, 6].map((layer) => {
+            const g = layerLight[layer] ?? 0;
+            if (g <= 0.01) return null;
+            const isRight = swapColors ? LGN_LAYER_EYE[layer] !== "right" : LGN_LAYER_EYE[layer] === "right";
+            const col = isRight ? RIGHT_EYE_COLOR : LEFT_EYE_COLOR;
+            return (
+              <path
+                key={layer}
+                d={LGN_REGIONS_D[`L${layer}`]}
+                fill={col}
+                fillOpacity={(swapColors ? 0.56 : 0.38) * g}
+                stroke={col}
+                strokeWidth={3.2}
+                strokeOpacity={0.86 * g}
+              />
+            );
+          })}
+
+          {/* Crisp strand overlays drawn from exact lgn_geo.json points */}
+          {LGN_STRANDS.map((s) => {
+            const op = s.eye === "right" ? (strandOp.right ?? 0.65) : (strandOp.left ?? 0.65);
+            const draw = clamp(strandDraw[s.targetLayer] ?? 1);
+            if (op <= 0.01 || draw <= 0.005) return null;
+            const col = swapColors
+              ? s.eye === "right"
+                ? LEFT_EYE_COLOR
+                : RIGHT_EYE_COLOR
+              : s.color;
+            return (
+              <path
+                key={s.id}
+                d={s.poly.d}
+                fill="none"
+                stroke={col}
+                strokeWidth={swapColors ? Math.max(strandWidth, 5.4) : strandWidth}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeOpacity={swapColors ? Math.max(op, 0.96) : op}
+                strokeDasharray={draw < 0.999 ? `${s.poly.total}` : undefined}
+                strokeDashoffset={draw < 0.999 ? `${s.poly.total * (1 - draw)}` : undefined}
+              />
+            );
+          })}
+
+          {/* Optional ring on the featured relay cell in L4 */}
+          {relayRingOp > 0.01 ? (
+            <g opacity={relayRingOp}>
+              <circle
+                cx={LGN_PTS.relayCellL4[0]}
+                cy={LGN_PTS.relayCellL4[1]}
+                r={26 + 8 * relayRingPulse}
+                fill="#fff6dc"
+                fillOpacity={0.28 + 0.25 * relayRingPulse}
+              />
+              <circle
+                cx={LGN_PTS.relayCellL4[0]}
+                cy={LGN_PTS.relayCellL4[1]}
+                r={22}
+                fill="none"
+                stroke="#fffaf0"
+                strokeWidth={7}
+              />
+              <circle
+                cx={LGN_PTS.relayCellL4[0]}
+                cy={LGN_PTS.relayCellL4[1]}
+                r={22}
+                fill="none"
+                stroke="#df9624"
+                strokeWidth={4.2}
+              />
+            </g>
+          ) : null}
+
+          {/* Moving beads respecting exact crossing order */}
+          <PathwayBeadLayer beads={beads} />
+        </svg>
+      </div>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Mini LGN Cap (s03 left-LGN swap & s09 inset)
+export const MiniLgnCap: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  mirrored?: boolean;
+  swapColors?: number; // 0 = right LGN (2,3,5 blue), 1 = left LGN (1,4,6 blue)
+  opacity?: number;
+  highlightLayer?: number;
+  highlightPulse?: number;
+  cardChrome?: boolean;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  mirrored = false,
+  swapColors = 0,
+  opacity = 1,
+  highlightLayer,
+  highlightPulse = 0,
+  cardChrome = true,
+}) => {
+  if (opacity <= 0.01) return null;
+  // Tight viewBox around the cap layers (tissue_outer: x=265..1233, y=162..890)
+  const vb = "240 150 1020 760";
+  const swap = swapColors >= 0.5;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        borderRadius: cardChrome ? 18 : 0,
+        backgroundColor: cardChrome ? "rgba(251, 248, 241, 0.96)" : "transparent",
+        border: cardChrome ? "2.5px solid rgba(30, 36, 48, 0.22)" : "none",
+        boxShadow: cardChrome ? "0 8px 24px rgba(30, 36, 48, 0.12)" : "none",
+        overflow: "hidden",
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={width}
+        height={height}
+        viewBox={vb}
+        style={{
+          display: "block",
+          transform: mirrored ? "scaleX(-1)" : undefined,
+        }}
+      >
+        <path
+          d={LGN_REGIONS_D.tissue_outer}
+          fill="#eee8dd"
+          stroke="#9e9588"
+          strokeWidth={10}
+        />
+        <path d={LGN_REGIONS_D.hilum_recess} fill={PAPER_BG} stroke="#b8afa2" strokeWidth={5} />
+        {[1, 2, 3, 4, 5, 6].map((layer) => {
+          const isRightNormal = LGN_LAYER_EYE[layer] === "right";
+          const col = (swap ? !isRightNormal : isRightNormal) ? RIGHT_EYE_COLOR : LEFT_EYE_COLOR;
+          const isHi = highlightLayer === layer;
+          return (
+            <path
+              key={layer}
+              d={LGN_REGIONS_D[`L${layer}`]}
+              fill={col}
+              fillOpacity={isHi ? 0.72 + 0.2 * highlightPulse : 0.86}
+              stroke={isHi ? COLORS_PF.gold : "#fffaf0"}
+              strokeWidth={isHi ? 14 : 5}
+            />
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Mini Pathway Overview (s03 lower-right inset)
+export const MiniPathwayOverview: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  litLgn?: "L" | "R" | "both";
+  opacity?: number;
+}> = ({ x, y, width, height, litLgn = "L", opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        borderRadius: 16,
+        backgroundColor: PAPER_BG,
+        border: "2.5px solid rgba(30, 36, 48, 0.22)",
+        boxShadow: "0 8px 24px rgba(30, 36, 48, 0.12)",
+        overflow: "hidden",
+        pointerEvents: "none",
+      }}
+    >
+      <img
+        src={staticFile("pathway.jpg")}
+        alt=""
+        style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+      />
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        style={{ position: "absolute", inset: 0 }}
+      >
+        {(litLgn === "R" || litLgn === "both") ? (
+          <g>
+            <ellipse cx={PW_PTS.lgnR[0]} cy={PW_PTS.lgnR[1]} rx={62} ry={48} fill={COLORS_PF.gold} fillOpacity={0.32} stroke={COLORS_PF.gold} strokeWidth={12} />
+          </g>
+        ) : null}
+        {(litLgn === "L" || litLgn === "both") ? (
+          <g>
+            <ellipse cx={PW_PTS.lgnL[0]} cy={PW_PTS.lgnL[1]} rx={62} ry={48} fill={COLORS_PF.gold} fillOpacity={0.32} stroke={COLORS_PF.gold} strokeWidth={12} />
+          </g>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+// ===== world.tsx =====
+import React from "react";
+import { clamp, easeInOutCubic, lerp } from "../../engine/src/motion";
+import { FONT } from "../../engine/src/theme";
+
+// ------------------------------------------------------------------ Palette
+// One color, one meaning, for the whole film.
+export const COLORS_PF = {
+  rightEye: "#5f86b4", // slate blue — right eye (all the way, retina to cortex)
+  rightEyeRim: "#e4eef8",
+  rightEyeGlow: "#86abd3",
+  leftEye: "#c56f4e", // clay — left eye (all the way, retina to cortex)
+  leftEyeRim: "#f8e4dc",
+  leftEyeGlow: "#df9172",
+  ink: "#1e2430", // crisp dark ink on painted parchment
+  inkMuted: "#475061",
+  navy: "#1c2d48", // spike ticks
+  violetGray: "#6f6782", // equal neutral candidate routes in s07
+  ochre: "#cc9332", // shared V1 neuron (s08)
+  gold: "#d4a843", // subtle emphasis rule
+  paper: "#f5eedc", // warm parchment backing
+  paperHalo: "rgba(248, 242, 228, 0.92)",
+  scrimLight: "rgba(248, 242, 228, 0.78)",
+} as const;
+
+export const STAGE_W = 1920;
+export const STAGE_H = 1080;
+export const GEO_SCALE = 1.6;
+
+// ------------------------------------------------------------------ Seeded RNG
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ------------------------------------------------------------------ Geometry
+export type Pt = [number, number];
+
+export interface PolylineData {
+  pts: Pt[];
+  cum: number[];
+  total: number;
+  d: string;
+}
+
+export function buildPolyline(rawPts: number[][], scale = GEO_SCALE): PolylineData {
+  const pts: Pt[] = rawPts.map(([x, y]) => [x * scale, y * scale]);
+  const cum: number[] = [0];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const dx = pts[i][0] - pts[i - 1][0];
+    const dy = pts[i][1] - pts[i - 1][1];
+    total += Math.hypot(dx, dy);
+    cum.push(total);
+  }
+  const d = pts
+    .map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`)
+    .join(" ");
+  return { pts, cum, total, d };
+}
+
+export function buildPolygonD(rawPts: number[][], scale = GEO_SCALE): string {
+  return (
+    rawPts
+      .map(([x, y], i) => `${i === 0 ? "M" : "L"}${(x * scale).toFixed(1)},${(y * scale).toFixed(1)}`)
+      .join(" ") + " Z"
+  );
+}
+
+export function pointAtLength(poly: PolylineData, dist: number): { x: number; y: number; dx: number; dy: number } {
+  const d = clamp(dist, 0, poly.total);
+  let i = 0;
+  while (i < poly.cum.length - 2 && poly.cum[i + 1] < d) i++;
+  const segLen = Math.max(1e-6, poly.cum[i + 1] - poly.cum[i]);
+  const t = clamp((d - poly.cum[i]) / segLen);
+  const p0 = poly.pts[i];
+  const p1 = poly.pts[i + 1];
+  const vx = (p1[0] - p0[0]) / segLen;
+  const vy = (p1[1] - p0[1]) / segLen;
+  return { x: lerp(p0[0], p1[0], t), y: lerp(p0[1], p1[1], t), dx: vx, dy: vy };
+}
+
+export function pointAtFrac(poly: PolylineData, f: number): { x: number; y: number; dx: number; dy: number } {
+  return pointAtLength(poly, clamp(f) * poly.total);
+}
+
+export function concatPolylines(a: PolylineData, b: PolylineData): PolylineData {
+  // Drop first point of b if identical to last of a
+  const last = a.pts[a.pts.length - 1];
+  const firstB = b.pts[0];
+  const skip = Math.hypot(last[0] - firstB[0], last[1] - firstB[1]) < 2;
+  const merged = [...a.pts, ...(skip ? b.pts.slice(1) : b.pts)].map(([x, y]) => [x, y]);
+  return buildPolyline(merged, 1);
+}
+
+// ------------------------------------------------------------------ Camera
+export interface CamState {
+  cx: number; // world x to place at screen (sx, sy)
+  cy: number;
+  scale: number;
+  sx?: number; // default STAGE_W / 2
+  sy?: number; // default STAGE_H / 2
+}
+
+export interface CamTransform {
+  scale: number;
+  tx: number;
+  ty: number;
+}
+
+export function resolveCamera(cam: CamState): CamTransform {
+  const scale = Math.max(1, cam.scale);
+  const sx = cam.sx ?? STAGE_W / 2;
+  const sy = cam.sy ?? STAGE_H / 2;
+  const minTx = STAGE_W * (1 - scale);
+  const minTy = STAGE_H * (1 - scale);
+  const tx = clamp(sx - cam.cx * scale, minTx, 0);
+  const ty = clamp(sy - cam.cy * scale, minTy, 0);
+  return { scale, tx, ty };
+}
+
+export function lerpCamera(a: CamState, b: CamState, t: number): CamState {
+  const e = easeInOutCubic(clamp(t));
+  return {
+    cx: lerp(a.cx, b.cx, e),
+    cy: lerp(a.cy, b.cy, e),
+    scale: lerp(a.scale, b.scale, e),
+    sx: lerp(a.sx ?? STAGE_W / 2, b.sx ?? STAGE_W / 2, e),
+    sy: lerp(a.sy ?? STAGE_H / 2, b.sy ?? STAGE_H / 2, e),
+  };
+}
+
+export function worldToScreen(wx: number, wy: number, cam: CamTransform): Pt {
+  return [wx * cam.scale + cam.tx, wy * cam.scale + cam.ty];
+}
+
+// ------------------------------------------------------------------ Beads
+export interface Bead {
+  poly: PolylineData;
+  frac: number; // 0..1 head position
+  color: string;
+  rim: string;
+  radius?: number;
+  tailLen?: number; // in fraction of path
+  opacity?: number;
+}
+
+export const BeadLayer: React.FC<{ beads: Bead[] }> = ({ beads }) => {
+  const tailStops = [0.18, 0.36, 0.54, 0.72, 0.88];
+  return (
+    <g>
+      {beads.map((b, i) => {
+        const op = b.opacity ?? 1;
+        if (op <= 0.01 || b.frac < 0 || b.frac > 1.05) return null;
+        const r = b.radius ?? 7; // 14 px diameter default on map
+        const tail = b.tailLen ?? 0.08;
+        const head = pointAtFrac(b.poly, clamp(b.frac));
+        // Fade gently at very start and end of path
+        const edgeFade = Math.min(1, b.frac / 0.05, (1.03 - b.frac) / 0.06);
+        const baseAlpha = op * clamp(edgeFade);
+        return (
+          <g key={i}>
+            {tailStops.map((s, k) => {
+              const tf = b.frac - tail * s;
+              if (tf <= 0) return null;
+              const tp = pointAtFrac(b.poly, clamp(tf));
+              const to = baseAlpha * 0.5 * (1 - s);
+              if (to <= 0.01) return null;
+              const tr = r * (1 - s * 0.62);
+              return <circle key={k} cx={tp.x} cy={tp.y} r={tr} fill={b.color} opacity={to} />;
+            })}
+            {baseAlpha > 0.01 ? (
+              <g opacity={baseAlpha}>
+                <circle cx={head.x} cy={head.y} r={r + 2.5} fill={b.rim} opacity={0.92} />
+                <circle cx={head.x} cy={head.y} r={r} fill={b.color} />
+                <circle cx={head.x - r * 0.28} cy={head.y - r * 0.28} r={r * 0.28} fill="#ffffff" opacity={0.65} />
+              </g>
+            ) : null}
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ Shared CellWorld
+// Exact pixel coordinates measured from cell.jpg (1920x1080)
+// Keep scale = 1.0 and shift slightly up (ty = -22) so top margin holds TRN shell (s07)
+// and bottom margin holds heading + both trace rows + source cleanly below the tissue edge.
+export const CELL_BASE_SCALE = 1.0;
+export const CELL_TARGET_SOMA: Pt = [695, 412];
+
+export const CELL_GEO = {
+  soma: [695, 434] as Pt,
+  inMain: buildPolyline(
+    [
+      [0, 446],
+      [90, 442],
+      [205, 456],
+      [325, 464],
+      [395, 450],
+    ],
+    1
+  ),
+  inKnobs: [
+    buildPolyline(
+      [
+        [395, 450],
+        [455, 396],
+        [528, 366],
+      ],
+      1
+    ),
+    buildPolyline(
+      [
+        [395, 450],
+        [462, 424],
+        [526, 414],
+      ],
+      1
+    ),
+    buildPolyline(
+      [
+        [395, 450],
+        [458, 474],
+        [532, 486],
+      ],
+      1
+    ),
+  ],
+  outAxon: buildPolyline(
+    [
+      [835, 448],
+      [940, 458],
+      [1120, 462],
+      [1265, 444],
+      [1425, 454],
+    ],
+    1
+  ),
+  neighborCell: [1106, 294] as Pt,
+  neighborCell2: [258, 336] as Pt,
+};
+
+export function cellTransform(zoom = 1): { scale: number; tx: number; ty: number } {
+  const scale = CELL_BASE_SCALE * zoom;
+  const tx = CELL_TARGET_SOMA[0] - CELL_GEO.soma[0] * scale;
+  const ty = CELL_TARGET_SOMA[1] - CELL_GEO.soma[1] * scale;
+  return { scale, tx, ty };
+}
+
+export function cellWorldToScreen(wx: number, wy: number, zoom = 1): Pt {
+  const { scale, tx, ty } = cellTransform(zoom);
+  return [tx + wx * scale, ty + wy * scale];
+}
+
+// ------------------------------------------------------------------ Grating Patch
+export interface GratingPatchProps {
+  x: number; // center x on screen
+  y: number; // center y on screen
+  size?: number; // diameter, default 150
+  contrast: number; // 0..1 (0.15 faint, 0.92 strong)
+  phase: number; // cycles (shifts stripes cleanly in time)
+  rimColor: string;
+  opacity?: number;
+  breathe?: number; // subtle scale factor e.g. 1.0..1.03
+  uid: string;
+}
+
+/**
+ * Circular drifting sine-wave grating patch with eye-colored rim.
+ * Uses pure inline SVG pattern/stripes on a uniform mid-gray mean luminance.
+ */
+export const GratingPatch: React.FC<GratingPatchProps> = ({
+  x,
+  y,
+  size = 150,
+  contrast,
+  phase,
+  rimColor,
+  opacity = 1,
+  breathe = 1,
+  uid,
+}) => {
+  if (opacity <= 0.01) return null;
+  const r = size / 2;
+  const period = 32; // px per cycle — crisp & matched across patches
+  const shift = (((phase % 1) + 1) % 1) * period;
+  const c = clamp(contrast, 0, 1);
+  // 20 thin vertical bands per period approximating a smooth cosine grating with mean gray 148
+  const bands = 16;
+  const bandW = period / bands;
+  const mean = 148;
+  const amp = 104 * c;
+  const clipId = `grating-clip-${uid}`;
+  const patId = `grating-pat-${uid}`;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - r,
+        top: y - r,
+        width: size,
+        height: size,
+        opacity,
+        transform: `scale(${breathe.toFixed(4)})`,
+        transformOrigin: "center",
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ overflow: "visible" }}>
+        <defs>
+          <clipPath id={clipId}>
+            <circle cx={r} cy={r} r={r - 5} />
+          </clipPath>
+          <pattern
+            id={patId}
+            width={period}
+            height={size}
+            patternUnits="userSpaceOnUse"
+            patternTransform={`translate(${shift.toFixed(2)} 0) rotate(-14 ${r} ${r})`}
+          >
+            {Array.from({ length: bands }, (_, i) => {
+              const v = Math.round(mean + amp * Math.cos((2 * Math.PI * i) / bands));
+              return (
+                <rect
+                  key={i}
+                  x={i * bandW}
+                  y={-20}
+                  width={bandW + 0.6}
+                  height={size + 40}
+                  fill={`rgb(${v},${v},${v})`}
+                />
+              );
+            })}
+          </pattern>
+        </defs>
+        <circle cx={r} cy={r} r={r + 4} fill={COLORS_PF.paperHalo} />
+        <circle cx={r} cy={r} r={r - 5} fill={`url(#${patId})`} clipPath={`url(#${clipId})`} />
+        <circle cx={r} cy={r} r={r - 2.5} fill="none" stroke={rimColor} strokeWidth={8} />
+      </svg>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Spike Timing Generator
+export interface SpikeEvent {
+  t: number; // seconds relative to trial start
+}
+
+/**
+ * Deterministic burst generator synced to GRATING_PERIOD_SEC.
+ * Strong rhythm (main eye alone): dense bursts (7 ticks) with clean EMPTY gaps.
+ * Weaker rhythm (both eyes): visibly thinner bursts (4 ticks) at the EXACT same
+ * burst centers, all ticks one height, gaps completely EMPTY.
+ */
+export const GRATING_PERIOD_SEC = 1.25;
+
+export function generateTrialSpikes(
+  mode: "strong" | "weak",
+  maxSec: number,
+  seed: number
+): SpikeEvent[] {
+  const rng = mulberry32(seed);
+  const events: SpikeEvent[] = [];
+  const offsets =
+    mode === "strong"
+      ? [-0.21, -0.14, -0.07, 0.0, 0.07, 0.14, 0.21]
+      : [-0.15, -0.05, 0.05, 0.15];
+  for (let center = 0.55; center < maxSec + 0.3; center += GRATING_PERIOD_SEC) {
+    for (const off of offsets) {
+      const t = center + off + (rng() - 0.5) * 0.008;
+      if (t > 0.05 && t < maxSec) {
+        events.push({ t });
+      }
+    }
+  }
+  events.sort((a, b) => a.t - b.t);
+  return events;
+}
+
+// ------------------------------------------------------------------ Clean Label Pin
+export interface LabelPinProps {
+  text: string;
+  x: number;
+  y: number;
+  align?: "left" | "center" | "right";
+  color?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  opacity?: number;
+  dotColor?: string;
+  target?: Pt; // optional anchor point for leader line
+  leaderStart?: Pt; // optional explicit leader start clear of letters
+  leaderColor?: string;
+  fixedNumberReason?: string;
+  maxWidth?: number;
+  lineHeight?: number;
+}
+
+export const LabelPin: React.FC<LabelPinProps> = ({
+  text,
+  x,
+  y,
+  align = "left",
+  color = COLORS_PF.ink,
+  fontSize = 46,
+  fontWeight = 600,
+  opacity = 1,
+  dotColor,
+  target,
+  leaderStart,
+  leaderColor = COLORS_PF.ink,
+  fixedNumberReason,
+  maxWidth,
+  lineHeight = 1.12,
+}) => {
+  if (opacity <= 0.01) return null;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const fixedAttr = fixedNumberReason ? { "data-fixed-number": fixedNumberReason } : {};
+  const lines = text.split("\n");
+  const blockH = lines.length * fontSize * lineHeight;
+
+  // Smart default leader anchor that stays clear of the letters
+  let lineX = align === "left" ? x - 16 : align === "right" ? x + 16 : x;
+  let lineY = y + blockH * 0.55;
+  if (target) {
+    if (align === "center") {
+      if (target[1] < y) {
+        lineY = y - 10;
+      } else if (target[1] > y + blockH) {
+        lineY = y + blockH + 8;
+      }
+    } else if (target[1] > y + blockH + 8) {
+      lineX = x + (align === "left" ? 36 : -36);
+      lineY = y + blockH + 8;
+    } else if (target[1] < y - 8) {
+      lineX = x + (align === "left" ? 36 : -36);
+      lineY = y - 10;
+    }
+  }
+  if (leaderStart) {
+    lineX = leaderStart[0];
+    lineY = leaderStart[1];
+  }
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {target ? (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <line
+            x1={lineX}
+            y1={lineY}
+            x2={target[0]}
+            y2={target[1]}
+            stroke={leaderColor}
+            strokeWidth={2.8}
+            strokeOpacity={0.82}
+            strokeLinecap="round"
+          />
+          <circle cx={target[0]} cy={target[1]} r={8.5} fill={COLORS_PF.paperHalo} />
+          <circle cx={target[0]} cy={target[1]} r={5.5} fill={dotColor ?? leaderColor} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        {...fixedAttr}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translate(${translateX}, 0)`,
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+          fontFamily: FONT.family,
+          fontSize,
+          fontWeight,
+          lineHeight,
+          color,
+          maxWidth,
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+          textAlign: align,
+          textShadow: `0 0 9px ${COLORS_PF.paperHalo}, 0 0 18px ${COLORS_PF.paperHalo}, 0 1px 2px ${COLORS_PF.paperHalo}`,
+        }}
+      >
+        {dotColor && !target ? (
+          <span
+            style={{
+              width: 20,
+              height: 20,
+              borderRadius: "50%",
+              backgroundColor: dotColor,
+              border: `2.5px solid ${COLORS_PF.paperHalo}`,
+              flexShrink: 0,
+              boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
+            }}
+          />
+        ) : null}
+        {lines.length > 1 ? (
+          <span style={{ display: "flex", flexDirection: "column", alignItems: align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start" }}>
+            {lines.map((ln, idx) => (
+              <span key={idx}>{ln}</span>
+            ))}
+          </span>
+        ) : (
+          <span>{text}</span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Small Painted Cell Icon (s06 minority row)
+export const MiniCell: React.FC<{
+  cx: number;
+  cy: number;
+  dimAmount?: number;
+  highlightAmount?: number;
+  opacity: number;
+  seed: number;
+  scale?: number;
+  ringColor?: string;
+}> = ({
+  cx,
+  cy,
+  highlightAmount = 0,
+  opacity,
+  seed,
+  scale = 1.4,
+  ringColor = "#df9624",
+}) => {
+  if (opacity <= 0.01) return null;
+  const rng = mulberry32(seed);
+  const h = clamp(highlightAmount);
+  const r = 22 * scale;
+  const dend = 8.5 * scale;
+  // Quiet gray-beige baseline -> warm full clay/peach when highlighted (NO fading out!)
+  const fillCol = `rgb(${Math.round(lerp(217, 232, h))}, ${Math.round(lerp(209, 170, h))}, ${Math.round(lerp(195, 130, h))})`;
+  const strokeCol = `rgb(${Math.round(lerp(142, 146, h))}, ${Math.round(lerp(133, 82, h))}, ${Math.round(lerp(119, 52, h))})`;
+  const nucCol = `rgb(${Math.round(lerp(234, 246, h))}, ${Math.round(lerp(228, 224, h))}, ${Math.round(lerp(218, 210, h))})`;
+  const angles = [0.2, 1.3, 2.5, 3.8, 5.1].map((a) => a + (rng() - 0.5) * 0.4);
+  return (
+    <g opacity={opacity}>
+      {h > 0.02 ? (
+        <g opacity={h}>
+          <circle cx={cx} cy={cy} r={r + 8} fill="#fff7e6" fillOpacity={0.55} />
+          <circle cx={cx} cy={cy} r={r + 8} fill="none" stroke="#fff8ea" strokeWidth={9} />
+          <circle cx={cx} cy={cy} r={r + 8} fill="none" stroke={ringColor} strokeWidth={5.2} />
+        </g>
+      ) : null}
+      {angles.map((a, i) => (
+        <line
+          key={i}
+          x1={cx + Math.cos(a) * (r * 0.72)}
+          y1={cy + Math.sin(a) * (r * 0.72)}
+          x2={cx + Math.cos(a) * (r + dend)}
+          y2={cy + Math.sin(a) * (r + dend)}
+          stroke={strokeCol}
+          strokeWidth={lerp(2.6, 3.2, h)}
+          strokeLinecap="round"
+        />
+      ))}
+      <circle cx={cx} cy={cy} r={r} fill={fillCol} stroke={strokeCol} strokeWidth={lerp(2.8, 3.4, h)} />
+      <circle cx={cx} cy={cy} r={r * 0.38} fill={nucCol} stroke={strokeCol} strokeWidth={2.0} />
+    </g>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, staticFile } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BeadLayer,
+  CELL_GEO,
+  COLORS_PF,
+  GRATING_PERIOD_SEC,
+  GratingPatch,
+  LabelPin,
+  MiniCell,
+  STAGE_H,
+  STAGE_W,
+  cellTransform,
+  generateTrialSpikes,
+  lerpCamera,
+  resolveCamera,
+  worldToScreen,
+  type Bead,
+  type CamState,
+  type Pt,
+  type SpikeEvent,
+} from "./world";
+import {
+  BUNDLE_COLOR,
+  BUNDLE_RIM,
+  LEFT_EYE_COLOR,
+  LGN_LAYER_EYE,
+  LGN_PTS,
+  LGN_STRANDS,
+  LgnSliceWorld,
+  MiniLgnCap,
+  PAPER_BG,
+  PW_PTS,
+  PW_TO_LGN,
+  PathwayWorld,
+  RIGHT_EYE_COLOR,
+  chiasmUnderAlpha,
+  lgnUnderAlpha,
+  streamBundleBeads,
+  type BundleKey,
+  type PathwayBead,
+} from "./pathwayWorld";
+
+// ------------------------------------------------------------------ Shared Camera Keyframes
+const CAM_FULL: CamState = { cx: 960, cy: 540, scale: 1.0 };
+const CAM_S01_END: CamState = { cx: 931, cy: 540, scale: 1.65 };
+
+// Precomputed deterministic spike trains (shared between s04, s05_hold, s06, s07, s09)
+// Cover full film duration (160 s) so continuous globalSec clocks never run dry.
+const SPIKES_STRONG: SpikeEvent[] = generateTrialSpikes("strong", 160, 4041);
+const SPIKES_WEAK: SpikeEvent[] = generateTrialSpikes("weak", 160, 6067);
+
+// Shared s04/s05_hold/s06 three-column experiment layout:
+// Left: eye patches | Middle: painted cell + nerve | Right: firing record + choices/tally
+const CELL_EXP_TRANSFORM = { scale: 0.54, tx: 346, ty: 186 };
+// Shift tissue slightly down in s07 so the reticular sheet sits clearly OUTSIDE the top LGN tissue rim
+const CELL_S07_TRANSFORM = { scale: 0.96, tx: 16, ty: 84 };
+const PATCH_SIZE = 180;
+const PATCH_MAIN_POS: Pt = [258, 430]; // right rim (348) meets start of painted nerve (346, 430)
+const PATCH_OTHER_POS: Pt = [258, 772]; // well clear below tissue bottom (~579)
+const MAIN_LABEL_Y = 148;
+const OTHER_LABEL_Y = 886;
+
+const ICON_CX = 1192;
+const STRIP_X = 1254;
+const STRIP_W = 560;
+const STRIP_H = 100;
+const HEADING_Y = 196;
+const ROW1_Y = 276;
+const ROW2_Y = 418;
+const STRIP_WINDOW_SEC = 5.0; // exact same time scale everywhere
+const INITIAL_TRACE_SEC = 4.85; // used by s09 mini traces (unchanged)
+const OUT_BEAD_DUR_SEC = 1.05; // time for a bead to travel down outgoing axon
+
+// Choices evenly spaced under the firing record rows (54 px, large & clear)
+const CHOICE_CENTER_X = 1534;
+const CHOICE_Y_STRONGER = 594;
+const CHOICE_Y_SAME = 698;
+const CHOICE_Y_WEAKER = 802;
+const CHOICE_FONT_SIZE = 54;
+
+// 12-cell tally replaces the choices in the exact same region on "Only a minority of cells"
+const TALLY_COL_X0 = 1284;
+const TALLY_COL_STEP = 100;
+const TALLY_ROW_Y0 = 670;
+const TALLY_ROW_STEP = 126;
+
+// Source line (38 px per TASK.md) sitting on clear parchment below the right column
+const SOURCE_X = 1814;
+const SOURCE_Y = 950;
+
+// s07 resting position for the "Other eye" patch beneath the painted cell (never alone in a corner)
+const S07_OTHER_PATCH_POS: Pt = [620, 904];
+const S07_OTHER_PATCH_SIZE = 132;
+
+// Shared schematic open/closed eye sign used in BOTH s01 and s03b (one-frame swap, never cross-faded!)
+const EyeLidSign: React.FC<{
+  cx: number;
+  cy: number;
+  color: string;
+  closed: boolean;
+  sending?: boolean;
+  blockedAmt?: number;
+  radius?: number;
+  sec?: number;
+}> = ({ cx, cy, color, closed, sending = false, blockedAmt = 0, radius = 54, sec = 0 }) => {
+  const s = radius / 54;
+  const rimCol = blockedAmt > 0.5 ? "#8d9299" : color;
+  return (
+    <g>
+      <circle
+        cx={cx}
+        cy={cy}
+        r={radius}
+        fill={blockedAmt > 0.5 ? "rgba(232, 234, 237, 0.96)" : "rgba(251, 248, 241, 0.96)"}
+        stroke={rimCol}
+        strokeWidth={4.5 * s}
+      />
+      {closed ? (
+        <path
+          d={`M ${cx - 32 * s},${cy} Q ${cx},${cy + 20 * s} ${cx + 32 * s},${cy}`}
+          fill="none"
+          stroke={blockedAmt > 0.5 ? "#6e737a" : COLORS_PF.ink}
+          strokeWidth={5 * s}
+          strokeLinecap="round"
+        />
+      ) : (
+        <g>
+          <path
+            d={`M ${cx - 34 * s},${cy} Q ${cx},${cy - 28 * s} ${cx + 34 * s},${cy} Q ${cx},${cy + 28 * s} ${cx - 34 * s},${cy} Z`}
+            fill="#ffffff"
+            stroke={COLORS_PF.ink}
+            strokeWidth={4 * s}
+          />
+          <circle cx={cx} cy={cy} r={12 * s} fill={color} />
+          <circle cx={cx} cy={cy} r={5 * s} fill={COLORS_PF.ink} />
+        </g>
+      )}
+      {blockedAmt > 0.01 ? (
+        <line
+          x1={cx - 42 * s}
+          y1={cy + 42 * s}
+          x2={cx - 42 * s + 84 * s * blockedAmt}
+          y2={cy + 42 * s - 84 * s * blockedAmt}
+          stroke="#6e737a"
+          strokeWidth={4.5 * s}
+          strokeLinecap="round"
+        />
+      ) : null}
+      {sending
+        ? [0, 1].map((k) => {
+            const p = (sec * 1.15 + k * 0.5) % 1;
+            const by = cy - 66 * s - p * 82 * s;
+            return (
+              <circle
+                key={k}
+                cx={cx}
+                cy={by}
+                r={8.5 * s}
+                fill={color}
+                stroke="#fff8f0"
+                strokeWidth={2.5 * s}
+                opacity={Math.sin(p * Math.PI)}
+              />
+            );
+          })
+        : null}
+    </g>
+  );
+};
+
+// Helper to lerp a CellPlate transform smoothly between scenes
+function lerpCellTransform(
+  a: { scale: number; tx: number; ty: number },
+  b: { scale: number; tx: number; ty: number },
+  t: number
+): { scale: number; tx: number; ty: number } {
+  const e = easeInOutCubic(clamp(t));
+  return {
+    scale: lerp(a.scale, b.scale, e),
+    tx: lerp(a.tx, b.tx, e),
+    ty: lerp(a.ty, b.ty, e),
+  };
+}
+
+function cellPtToScreen(wx: number, wy: number, tr: { scale: number; tx: number; ty: number }): Pt {
+  return [tr.tx + wx * tr.scale, tr.ty + wy * tr.scale];
+}
+
+// Helper: streaming beads along a polyline
+function streamBeads(
+  poly: Bead["poly"],
+  tSec: number,
+  color: string,
+  rim: string,
+  opts: { count?: number; speed?: number; phase?: number; radius?: number; opacity?: number; tailLen?: number } = {}
+): Bead[] {
+  const count = opts.count ?? 2;
+  const speed = opts.speed ?? 0.34;
+  const phase = opts.phase ?? 0;
+  const opacity = opts.opacity ?? 1;
+  if (opacity <= 0.01) return [];
+  const out: Bead[] = [];
+  for (let i = 0; i < count; i++) {
+    const frac = (((tSec * speed + phase + i / count) % 1) + 1) % 1;
+    out.push({
+      poly,
+      frac,
+      color,
+      rim,
+      radius: opts.radius ?? 7,
+      tailLen: opts.tailLen ?? 0.09,
+      opacity,
+    });
+  }
+  return out;
+}
+
+// Helper: scrolling spike strip (ticks scroll right-to-left; newest tick at right edge)
+const SpikeBaseline: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  spikes: SpikeEvent[];
+  trialSec: number;
+  windowSec: number;
+  opacity: number;
+  dotColors?: string[];
+  questionMark?: number; // 0..1 opacity
+  tickWidth?: number;
+}> = ({ x, y, width, height, spikes, trialSec, windowSec, opacity, dotColors, questionMark = 0, tickWidth = 4.4 }) => {
+  if (opacity <= 0.01) return null;
+  const baseY = y + height - 6;
+  const maxTickH = height - 12;
+  const visible =
+    questionMark > 0.98
+      ? []
+      : spikes.filter((s) => s.t <= trialSec && s.t >= trialSec - windowSec);
+  return (
+    <g opacity={opacity}>
+      {/* Subtle backing tint for crispness on paper */}
+      <rect
+        x={x - 10}
+        y={y - 4}
+        width={width + 20}
+        height={height + 8}
+        rx={8}
+        fill={COLORS_PF.paperHalo}
+        fillOpacity={0.78}
+      />
+      {/* Eye-color cue dots at left edge of baseline (optional fallback) */}
+      {dotColors?.map((c, idx) => (
+        <circle
+          key={idx}
+          cx={x - 32 - idx * 26}
+          cy={baseY - maxTickH * 0.45}
+          r={8.5}
+          fill={c}
+          stroke={COLORS_PF.paperHalo}
+          strokeWidth={2}
+        />
+      ))}
+      <line x1={x} y1={baseY} x2={x + width} y2={baseY} stroke={COLORS_PF.navy} strokeWidth={tickWidth < 3 ? 2.4 : 3.2} strokeLinecap="round" />
+      {/* Scrolling ticks (newest on right, scrolling left) */}
+      {visible.map((s, i) => {
+        const age = trialSec - s.t;
+        const fx = 1 - age / windowSec;
+        const tx = x + fx * width;
+        const tickOp = clamp(1 - questionMark) * clamp(Math.min(fx / 0.06, 1));
+        return (
+          <line
+            key={i}
+            x1={tx}
+            y1={baseY}
+            x2={tx}
+            y2={baseY - maxTickH}
+            stroke={COLORS_PF.navy}
+            strokeWidth={tickWidth}
+            strokeLinecap="round"
+            opacity={tickOp}
+          />
+        );
+      })}
+      {/* Question mark when trial 2 is masked */}
+      {questionMark > 0.01 ? (
+        <text
+          x={x + width / 2}
+          y={y + height * 0.72}
+          textAnchor="middle"
+          fontSize={Math.round(height * 0.62)}
+          fontWeight={700}
+          fill={COLORS_PF.navy}
+          opacity={questionMark}
+        >
+          ?
+        </text>
+      ) : null}
+    </g>
+  );
+};
+
+// Soft feathered pale veil that covers the outgoing axon during Trial 2 & hold (zero answer hint)
+const OutgoingVeil: React.FC<{
+  opacity: number;
+  uid: string;
+  transform: { scale: number; tx: number; ty: number };
+}> = ({ opacity, uid, transform }) => {
+  if (opacity <= 0.01) return null;
+  const gradId = `out-veil-grad-${uid}`;
+  const blurId = `out-veil-blur-${uid}`;
+  const qPos = cellPtToScreen(1140, 452, transform);
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <div
+        style={{
+          position: "absolute",
+          width: STAGE_W,
+          height: STAGE_H,
+          transformOrigin: "0 0",
+          transform: `translate(${transform.tx.toFixed(2)}px, ${transform.ty.toFixed(2)}px) scale(${transform.scale.toFixed(4)})`,
+        }}
+      >
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <defs>
+            <filter id={blurId} x="-30%" y="-50%" width="160%" height="200%">
+              <feGaussianBlur stdDeviation="28" />
+            </filter>
+            <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#f9f5ea" stopOpacity="0" />
+              <stop offset="14%" stopColor="#f9f5ea" stopOpacity="0.98" />
+              <stop offset="86%" stopColor="#f9f5ea" stopOpacity="0.98" />
+              <stop offset="100%" stopColor="#f9f5ea" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <ellipse
+            cx={1145}
+            cy={452}
+            rx={330}
+            ry={108}
+            fill={`url(#${gradId})`}
+            filter={`url(#${blurId})`}
+          />
+          <ellipse
+            cx={1140}
+            cy={452}
+            rx={270}
+            ry={78}
+            fill="#f9f5ea"
+            fillOpacity={0.94}
+            filter={`url(#${blurId})`}
+          />
+        </svg>
+      </div>
+      {/* Crisp screen-space "?" centered over the veiled outgoing axon */}
+      <svg
+        width={STAGE_W}
+        height={STAGE_H}
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <text
+          x={qPos[0]}
+          y={qPos[1] + 22}
+          textAnchor="middle"
+          fontSize={64}
+          fontWeight={700}
+          fill={COLORS_PF.navy}
+          opacity={0.92}
+        >
+          ?
+        </text>
+      </svg>
+    </div>
+  );
+};
+
+// Helper: shared cell plate renderer with incoming waves, soma glow, outgoing spike-linked beads
+const CellPlate: React.FC<{
+  scale?: number;
+  transform?: { scale: number; tx: number; ty: number };
+  somaGlow: number; // 0..1
+  inWavePhase: number; // continuous time driving incoming clay waves
+  inWaveOpacity: number;
+  outSpikes?: SpikeEvent[];
+  outTrialSec?: number;
+  outOpacity?: number;
+  outRadius?: number;
+  outTailLen?: number;
+  inRadius?: number;
+  featherOuterEdges?: boolean;
+  children?: React.ReactNode;
+}> = ({
+  scale = 1,
+  transform,
+  somaGlow,
+  inWavePhase,
+  inWaveOpacity,
+  outSpikes = [],
+  outTrialSec = 0,
+  outOpacity = 0,
+  outRadius = 7.5,
+  outTailLen = 0.1,
+  inRadius = 9,
+  featherOuterEdges = false,
+  children,
+}) => {
+  // Incoming clay waves: 2 waves of beads per grating cycle along main axon + 3 terminal knobs
+  const inBeads: Bead[] = [];
+  if (inWaveOpacity > 0.01) {
+    const waveCycle = inWavePhase / GRATING_PERIOD_SEC;
+    for (let k = 0; k < 2; k++) {
+      const f = (((waveCycle + k * 0.5) % 1) + 1) % 1;
+      const waveAmp = 0.5 + 0.5 * Math.cos(2 * Math.PI * (inWavePhase / GRATING_PERIOD_SEC - 0.1));
+      const bOp = inWaveOpacity * (0.45 + 0.55 * waveAmp);
+      if (f < 0.62) {
+        inBeads.push({
+          poly: CELL_GEO.inMain,
+          frac: f / 0.62,
+          color: COLORS_PF.leftEye,
+          rim: COLORS_PF.leftEyeRim,
+          radius: inRadius,
+          tailLen: 0.15,
+          opacity: bOp,
+        });
+      } else {
+        const bf = (f - 0.62) / 0.38;
+        CELL_GEO.inKnobs.forEach((knob) => {
+          inBeads.push({
+            poly: knob,
+            frac: bf,
+            color: COLORS_PF.leftEye,
+            rim: COLORS_PF.leftEyeRim,
+            radius: Math.max(5.5, inRadius * 0.78),
+            tailLen: 0.22,
+            opacity: bOp,
+          });
+        });
+      }
+    }
+  }
+
+  // Outgoing beads strictly synced to emitted spikes (each tick launches 1 bead!)
+  const outBeads: Bead[] = [];
+  if (outOpacity > 0.01) {
+    for (const ev of outSpikes) {
+      const age = outTrialSec - ev.t;
+      if (age >= 0 && age <= OUT_BEAD_DUR_SEC) {
+        outBeads.push({
+          poly: CELL_GEO.outAxon,
+          frac: age / OUT_BEAD_DUR_SEC,
+          color: COLORS_PF.leftEye,
+          rim: COLORS_PF.leftEyeRim,
+          radius: outRadius,
+          tailLen: outTailLen,
+          opacity: outOpacity,
+        });
+      }
+    }
+  }
+
+  const { scale: effScale, tx, ty } = transform ?? cellTransform(scale);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: STAGE_W,
+        height: STAGE_H,
+        overflow: "hidden",
+        backgroundColor: "#f9f5ea",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          width: STAGE_W,
+          height: STAGE_H,
+          transformOrigin: "0 0",
+          transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${effScale.toFixed(4)})`,
+        }}
+      >
+        <img
+          src={staticFile("cell.jpg")}
+          alt=""
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: STAGE_W,
+            height: STAGE_H,
+            objectFit: "cover",
+          }}
+        />
+        <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0 }}>
+          {/* Seamless parchment edge feathering when scaled down inside the three-column layout */}
+          {featherOuterEdges ? (
+            <g>
+              <defs>
+                <linearGradient id="cell-feather-top" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#f9f5ea" stopOpacity="1" />
+                  <stop offset="100%" stopColor="#f9f5ea" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id="cell-feather-bot" x1="0" y1="1" x2="0" y2="0">
+                  <stop offset="0%" stopColor="#f9f5ea" stopOpacity="1" />
+                  <stop offset="100%" stopColor="#f9f5ea" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id="cell-feather-right" x1="1" y1="0" x2="0" y2="0">
+                  <stop offset="0%" stopColor="#f9f5ea" stopOpacity="1" />
+                  <stop offset="100%" stopColor="#f9f5ea" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id="cell-feather-left-top" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="#f9f5ea" stopOpacity="0.92" />
+                  <stop offset="100%" stopColor="#f9f5ea" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <rect x={0} y={0} width={STAGE_W} height={116} fill="url(#cell-feather-top)" />
+              <rect x={0} y={744} width={STAGE_W} height={336} fill="url(#cell-feather-bot)" />
+              <rect x={1460} y={0} width={460} height={STAGE_H} fill="url(#cell-feather-right)" />
+              {/* Subtle feather only above/below the entering nerve so the nerve itself stays razor crisp */}
+              <rect x={0} y={0} width={52} height={416} fill="url(#cell-feather-left-top)" />
+              <rect x={0} y={488} width={52} height={592} fill="url(#cell-feather-left-top)" />
+            </g>
+          ) : null}
+          {/* Soft warm soma glow driven by firing wave */}
+          {somaGlow > 0.01 ? (
+            <g>
+              <circle
+                cx={CELL_GEO.soma[0]}
+                cy={CELL_GEO.soma[1]}
+                r={125 + 24 * somaGlow}
+                fill={COLORS_PF.leftEyeGlow}
+                opacity={0.14 + 0.24 * somaGlow}
+              />
+              <circle
+                cx={CELL_GEO.soma[0]}
+                cy={CELL_GEO.soma[1]}
+                r={76 + 10 * somaGlow}
+                fill="#fff2de"
+                opacity={0.12 + 0.28 * somaGlow}
+              />
+            </g>
+          ) : null}
+          <BeadLayer beads={inBeads} />
+          <BeadLayer beads={outBeads} />
+          {children}
+        </svg>
+      </div>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ s01: Hook (no text)
+const s01: React.FC = () => {
+  const { frame, fps, at } = useScene();
+  const sec = frame / fps;
+
+  const tBlink1 = at("Close one eye");
+  const tBlink2 = at("then the other");
+  const tBlink3 = at("It seems to jump");
+  const tBlink4 = tBlink3 + Math.round(0.85 * fps);
+  const tMap = at("visual");
+  const tAsk = at("Can the other eye");
+
+  // One-frame eye state swaps synced directly to the finger jump; room stays CONSTANT brightness!
+  // Matches s03b: left eye closed -> view shifts to right eye -> finger jumps left (640).
+  const rightClosed =
+    (frame >= tBlink2 + 3 && frame < tBlink3 + 3) || frame >= tBlink4 + 3;
+  const leftClosed =
+    (frame >= tBlink1 + 3 && frame < tBlink2 + 3) ||
+    (frame >= tBlink3 + 3 && frame < tBlink4 + 3);
+
+  // Finger X position jumps 170 px across window mullion (x=725) on each eye swap
+  const fingerTipX =
+    frame < tBlink1 + 3
+      ? 725
+      : leftClosed
+        ? 640
+        : 810;
+  // Index finger center sits at ~34% across finger.png (426x927)
+  const fingerH = 920;
+  const fingerW = Math.round((426 / 927) * fingerH);
+  const fingerLeft = fingerTipX - fingerW * 0.34;
+  // Very subtle hand breathing
+  const fingerSwayY = Math.sin(sec * 1.4) * 4;
+
+  // Cross-fade wall -> new pathway.jpg starting at "visual", gliding to the two small LGNs
+  const mapMix = easeInOutCubic(progress(frame, tMap, 22));
+  const wallZoom = lerp(1.0, 1.03, progress(frame, 0, tMap + 22));
+  const cam = resolveCamera(lerpCamera(CAM_FULL, CAM_S01_END, progress(frame, tMap, Math.max(30, 11.4 * fps - tMap))));
+
+  // Soft neutral gold highlight on the two small LGNs (no eye color wash, no numbers, no labels)
+  const lgnRGlow = fadeIn(frame, tMap + 18, 18) * 0.68;
+  const lgnLGlow = fadeIn(frame, tMap + 36, 18) * 0.68;
+
+  // On "Can the other eye", beads from both eyes run cleanly toward the two LGNs
+  const askProg = progress(frame, tAsk, Math.round(1.5 * fps));
+  const beads: PathwayBead[] = [];
+  if (frame >= tAsk && askProg < 1.02) {
+    const f = easeInOutCubic(clamp(askProg));
+    (["RT", "RN", "LN", "LT"] as BundleKey[]).forEach((b) => {
+      [1, 3].forEach((sIdx) => {
+        beads.push({
+          poly: PW_TO_LGN[b][sIdx],
+          frac: f,
+          color: BUNDLE_COLOR[b],
+          rim: BUNDLE_RIM[b],
+          radius: 5.8,
+          tailLen: 0.09,
+          opacity: 0.96,
+          alphaFn: (pt) => chiasmUnderAlpha(b, sIdx, pt),
+        });
+      });
+    });
+  }
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAPER_BG, overflow: "hidden" }}>
+      {/* Wall + finger plate (constant brightness — closing an eye hardly dims the room!) */}
+      {mapMix < 0.999 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: 1 - mapMix,
+            overflow: "hidden",
+          }}
+        >
+          <div style={{ position: "absolute", inset: 0, transform: `scale(${wallZoom.toFixed(4)})` }}>
+            <img
+              src={staticFile("wall.jpg")}
+              alt=""
+              style={{ position: "absolute", inset: 0, width: STAGE_W, height: STAGE_H, objectFit: "cover" }}
+            />
+            <img
+              src={staticFile("finger.png")}
+              alt=""
+              style={{
+                position: "absolute",
+                left: fingerLeft,
+                top: 195 + fingerSwayY,
+                width: fingerW,
+                height: fingerH,
+                filter: "blur(1.1px) drop-shadow(0 12px 24px rgba(45,35,20,0.22))",
+              }}
+            />
+          </div>
+          {/* The two small eye signs from s03b at the bottom, one closed at a time */}
+          <svg
+            width={STAGE_W}
+            height={STAGE_H}
+            viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <EyeLidSign cx={1392} cy={924} color={RIGHT_EYE_COLOR} closed={rightClosed} radius={46} />
+            <EyeLidSign cx={1260} cy={924} color={LEFT_EYE_COLOR} closed={leftClosed} radius={46} />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* New pathway.jpg cross-fade, gliding toward the two small LGNs */}
+      {mapMix > 0.001 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: mapMix }}>
+          <PathwayWorld
+            cam={cam}
+            bundleOp={{ RT: 0.22, RN: 0.22, LN: 0.22, LT: 0.22 }}
+            radOp={{ RT: 0.14, RN: 0.14, LN: 0.14, LT: 0.14 }}
+            lgnRGlow={lgnRGlow}
+            lgnLGlow={lgnLGlow}
+            beads={beads}
+          />
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ title_card
+const title_card: React.FC = () => <BrandTitle />;
+
+// ------------------------------------------------------------------ s02: Pathway & Crossing (rebuilt on pathway.jpg)
+const s02: React.FC = () => {
+  const { frame, fps, at } = useScene();
+  const sec = frame / fps;
+
+  const tNerves = at("optic nerves");
+  const tMeet = at("which meet");
+  const tChiasm = at("optic chiasm");
+  const tInner = at("inner half");
+  const tNose = at("near the nose");
+  const tCross = at("cross over");
+  const tOuter = at("outer half");
+  const tStay = at("stay on their own side");
+  const tEachSide = at("each side of the brain");
+
+  // Keep BOTH eyes, the nose between them, AND the chiasm clearly in frame throughout inner/outer halves!
+  const cam1 = lerpCamera(CAM_FULL, { cx: 480, cy: 540, scale: 1.14 }, progress(frame, tMeet, 30));
+  const cam2 = lerpCamera(cam1, CAM_FULL, progress(frame, tInner - 18, 28));
+  const camState = lerpCamera(cam2, CAM_FULL, progress(frame, tEachSide - 6, 30));
+  const cam = resolveCamera(camState);
+
+  // Progressive nerve fill on frame 0..tNerves+24 (both eyes alive from very first frame!)
+  const drawBase = clamp(0.18 + 0.82 * easeInOutCubic(progress(frame, 0, Math.max(24, tNerves + 20))));
+
+  // Highlight modes: inner crossing (RN/LN), outer same-side (RT/LT), then top tract (RT+LN) then bottom tract (RN+LT)
+  const inInnerMode = frame >= tInner - 6 && frame < tOuter - 6;
+  const inOuterMode = frame >= tOuter - 6 && frame < tEachSide - 6;
+  const topTractOn = fadeIn(frame, tEachSide, 18);
+  const botTractOn = fadeIn(frame, tEachSide + Math.round(1.35 * fps), 18);
+
+  const innerFocus = fadeIn(frame, tInner - 4, 12) * fadeOut(frame, tOuter - 8, 12);
+  const outerFocus = fadeIn(frame, tOuter - 4, 12) * fadeOut(frame, tEachSide - 8, 12);
+
+  // Progressive trace from inner/outer half through chiasm / along own side
+  const innerTrace = easeInOutCubic(progress(frame, tInner, Math.max(24, tCross - tInner + 30)));
+  const outerTrace = easeInOutCubic(progress(frame, tOuter, Math.max(24, tStay - tOuter + 26)));
+
+  const bundleDraw: Record<BundleKey, number> = {
+    RT: inOuterMode ? clamp(0.08 + 0.92 * outerTrace) : drawBase,
+    RN: inInnerMode ? clamp(0.08 + 0.92 * innerTrace) : drawBase,
+    LN: inInnerMode ? clamp(0.08 + 0.92 * innerTrace) : drawBase,
+    LT: inOuterMode ? clamp(0.08 + 0.92 * outerTrace) : drawBase,
+  };
+
+  // Isolate strongly: ONLY the spoken half's fibers are bright; all others go very quiet (veiled in paper color)
+  const bundleOp: Record<BundleKey, number> = {
+    RT: inInnerMode ? 0.08 : inOuterMode ? 1.0 : lerp(0.68, 0.98, topTractOn),
+    RN: inOuterMode ? 0.08 : inInnerMode ? 1.0 : lerp(0.68, 0.98, botTractOn),
+    LN: inOuterMode ? 0.08 : inInnerMode ? 1.0 : lerp(0.68, 0.98, topTractOn),
+    LT: inInnerMode ? 0.08 : inOuterMode ? 1.0 : lerp(0.68, 0.98, botTractOn),
+  };
+
+  const quietVeilOp: Partial<Record<BundleKey, number>> = {
+    RT: innerFocus * 0.8,
+    LT: innerFocus * 0.8,
+    RN: outerFocus * 0.8,
+    LN: outerFocus * 0.8,
+  };
+
+  const bundleWidth: Record<BundleKey, number> = {
+    RT: inOuterMode ? 2.8 : topTractOn > 0.2 ? 2.25 : 1.9,
+    RN: inInnerMode ? 2.8 : botTractOn > 0.2 ? 2.25 : 1.9,
+    LN: inInnerMode ? 2.8 : topTractOn > 0.2 ? 2.25 : 1.9,
+    LT: inOuterMode ? 2.8 : botTractOn > 0.2 ? 2.25 : 1.9,
+  };
+
+  // Retina highlight: ONLY inner half lights strongly on "inner half", ONLY outer half on "outer half"
+  const retinaGlow: Record<BundleKey, number> = {
+    RT: Math.max(fadeIn(frame, 0, 14) * 0.42 * fadeOut(frame, tMeet, 14), outerFocus),
+    RN: Math.max(fadeIn(frame, 0, 14) * 0.42 * fadeOut(frame, tMeet, 14), innerFocus),
+    LN: Math.max(fadeIn(frame, 0, 14) * 0.42 * fadeOut(frame, tMeet, 14), innerFocus),
+    LT: Math.max(fadeIn(frame, 0, 14) * 0.42 * fadeOut(frame, tMeet, 14), outerFocus),
+  };
+
+  // Soft nose in profile from above between the eyes (drawn while "the side near the nose" is spoken)
+  const noseOp = fadeIn(frame, tNose - 14, 14) * fadeOut(frame, tOuter + 4, 14);
+  const noseLabelOp = fadeIn(frame, tNose - 10, 12) * fadeOut(frame, tCross + 16, 12);
+
+  // Chiasm weave bridges active only when crossing fibers are visible
+  const chiasmWeaveOp = inOuterMode ? 0 : inInnerMode ? 1 : clamp(0.65 + (camState.scale - 1.0) * 1.4);
+
+  // Beads along exact strands: isolate inner (RN/LN) during inner mode, outer (RT/LT) during outer mode!
+  const beads: PathwayBead[] = [
+    ...streamBundleBeads("RT", "lgn", sec, {
+      strands: [0, 2, 4],
+      countPerStrand: 1,
+      speed: inOuterMode || frame >= tStay ? 0.3 : 0.22,
+      radius: inOuterMode ? 6.8 : 5.4,
+      opacity: inInnerMode ? 0 : 0.98,
+    }),
+    ...streamBundleBeads("RN", "lgn", sec + 0.11, {
+      strands: [0, 2, 4],
+      countPerStrand: 1,
+      speed: frame >= tCross && inInnerMode ? 0.3 : 0.22,
+      radius: inInnerMode ? 6.8 : 5.4,
+      opacity: inOuterMode ? 0 : 0.98,
+    }),
+    ...streamBundleBeads("LN", "lgn", sec + 0.23, {
+      strands: [0, 2, 4],
+      countPerStrand: 1,
+      speed: frame >= tCross && inInnerMode ? 0.3 : 0.22,
+      radius: inInnerMode ? 6.8 : 5.4,
+      opacity: inOuterMode ? 0 : 0.98,
+    }),
+    ...streamBundleBeads("LT", "lgn", sec + 0.37, {
+      strands: [0, 2, 4],
+      countPerStrand: 1,
+      speed: inOuterMode || frame >= tStay ? 0.3 : 0.22,
+      radius: inOuterMode ? 6.8 : 5.4,
+      opacity: inInnerMode ? 0 : 0.98,
+    }),
+  ];
+
+  // Quiet-paper label placement (strictly outside brain tissue & fibers!)
+  const introLabelOp = fadeOut(frame, tMeet, 14);
+  const eyeKeyOp = fadeIn(frame, 8, 12) * fadeOut(frame, tMeet + 10, 12);
+  // Show "Optic chiasm" in the spotless open left cleft while optic chiasm is introduced, before "Nose"
+  const chiasmLabelOp = fadeIn(frame, tChiasm - 6, 12) * fadeOut(frame, tInner - 8, 10);
+  const chiasmTarget = worldToScreen(PW_PTS.chiasm[0], PW_PTS.chiasm[1], cam);
+  const chiasmLabelX = 96;
+  const chiasmLabelY = 514;
+  const chiasmLeaderStart: [number, number] = [398, 540];
+
+  // "Nose" sits neatly on pure cream paper just right of the nose profile, inside the open left cleft
+  const noseTipScreen = worldToScreen(190, 540, cam);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAPER_BG, overflow: "hidden" }}>
+      <PathwayWorld
+        cam={cam}
+        noseOp={noseOp}
+        retinaGlow={retinaGlow}
+        bundleOp={bundleOp}
+        bundleDraw={bundleDraw}
+        bundleWidth={bundleWidth}
+        quietVeilOp={quietVeilOp}
+        chiasmWeaveOp={chiasmWeaveOp}
+        radOp={{
+          RT: inInnerMode || inOuterMode ? 0.14 : 0.28,
+          RN: inInnerMode || inOuterMode ? 0.14 : 0.28,
+          LN: inInnerMode || inOuterMode ? 0.14 : 0.28,
+          LT: inInnerMode || inOuterMode ? 0.14 : 0.28,
+        }}
+        hemiWashR={topTractOn * (1 - 0.35 * botTractOn)}
+        hemiWashL={botTractOn}
+        lgnRGlow={topTractOn * 0.72}
+        lgnLGlow={botTractOn * 0.72}
+        beads={beads}
+      />
+
+      <LabelPin
+        text="Seen from above, as if through glass"
+        x={96}
+        y={60}
+        align="left"
+        color={COLORS_PF.ink}
+        fontSize={46}
+        opacity={introLabelOp}
+      />
+      <LabelPin
+        text="Right eye"
+        x={96}
+        y={178}
+        align="left"
+        color={RIGHT_EYE_COLOR}
+        dotColor={RIGHT_EYE_COLOR}
+        fontSize={46}
+        opacity={eyeKeyOp}
+      />
+      <LabelPin
+        text="Left eye"
+        x={96}
+        y={852}
+        align="left"
+        color={LEFT_EYE_COLOR}
+        dotColor={LEFT_EYE_COLOR}
+        fontSize={46}
+        opacity={eyeKeyOp}
+      />
+      <LabelPin
+        text="Optic chiasm"
+        x={chiasmLabelX}
+        y={chiasmLabelY}
+        align="left"
+        color={COLORS_PF.ink}
+        fontSize={46}
+        leaderColor={COLORS_PF.ink}
+        leaderStart={chiasmLeaderStart}
+        target={chiasmTarget}
+        opacity={chiasmLabelOp}
+      />
+      <LabelPin
+        text="Nose"
+        x={236}
+        y={514}
+        align="left"
+        color={COLORS_PF.ink}
+        fontSize={46}
+        leaderColor="#887564"
+        leaderStart={[224, 540]}
+        target={noseTipScreen}
+        opacity={noseLabelOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s03: Both LGNs, Slice Plane, Six Layers, Left Swap
+const s03: React.FC = () => {
+  const { frame, fps, at } = useScene();
+  const sec = frame / fps;
+
+  const tLgnName = at("lateral geniculate nucleus");
+  const tRightLgn = at("Here is the right");
+  const tSliced = at("sliced");
+  const tSix = at("six main layers");
+  const tL2 = at("2");
+  const tL3 = at("3");
+  const tL5 = at("5");
+  const tRightEye = at("right eye");
+  const tL1 = at("1");
+  const tL4 = at("4");
+  const tL6 = at("6");
+  const tLeftEye = at("from the left");
+  const tLeftLgn = at("In the left");
+  const tTrade = at("trade places");
+
+  // Phase 1: Pathway overview -> LGN_R & LGN_L light sequentially -> lower half dims to 1/3 -> slice plane appears & turns into lgn.jpg
+  const lgnRLit = fadeIn(frame, Math.round(0.7 * fps), 16);
+  const lgnLLit = fadeIn(frame, Math.round(1.6 * fps), 16);
+  const lowerDim = 0.67 * easeInOutCubic(progress(frame, Math.round(3.6 * fps), 28));
+  const cutPlaneOp = fadeIn(frame, tRightLgn, 14) * fadeOut(frame, tSliced + 24, 10);
+  const cutPlaneProg = easeInOutCubic(progress(frame, tRightLgn, 28));
+
+  // Turn + expand transition from thin vertical plane at LGN_R into full lgn.jpg
+  const sliceOpen = easeInOutCubic(progress(frame, tSliced - 6, 30));
+  const cam = resolveCamera(lerpCamera(CAM_FULL, { cx: PW_PTS.lgnR[0], cy: PW_PTS.lgnR[1], scale: 1.55 }, progress(frame, tRightLgn, 44)));
+
+  // Pathway beads run around midbrain into both LGNs
+  const pwBeads: PathwayBead[] = [
+    ...streamBundleBeads("RT", "lgn", sec, { strands: [1, 3], countPerStrand: 1, speed: 0.25, radius: 5.5 }),
+    ...streamBundleBeads("LN", "lgn", sec + 0.16, { strands: [1, 3], countPerStrand: 1, speed: 0.25, radius: 5.5 }),
+    ...streamBundleBeads("RN", "lgn", sec + 0.31, { strands: [1, 3], countPerStrand: 1, speed: 0.25, radius: 5.5, opacity: 1 - lowerDim * 0.55 }),
+    ...streamBundleBeads("LT", "lgn", sec + 0.44, { strands: [1, 3], countPerStrand: 1, speed: 0.25, radius: 5.5, opacity: 1 - lowerDim * 0.55 }),
+  ];
+
+  // Subtle hilum entry arrow glow during 12.2..13.8 s so there is zero >4 s static gap in s03
+  const rightHilumDrawBoost = fadeIn(frame, Math.round(12.4 * fps), 24);
+  const hilumWashOp = Math.sin(clamp(progress(frame, Math.round(11.6 * fps), Math.round(2.4 * fps))) * Math.PI);
+
+  // Phase 2: LGN slice layer lights (1..6) arriving on each exact spoken number
+  const arrivals: Record<number, number> = { 2: tL2, 3: tL3, 5: tL5, 1: tL1, 4: tL4, 6: tL6 };
+  const layerLight: Partial<Record<number, number>> = {};
+  const strandDraw: Partial<Record<number, number>> = {};
+  const lgnBeads: PathwayBead[] = [];
+  const leadF = Math.round(0.7 * fps);
+
+  for (const l of [1, 2, 3, 4, 5, 6]) {
+    const arr = arrivals[l];
+    layerLight[l] = fadeIn(frame, arr, 12);
+    const startDraw = Math.max(tSliced + 18, arr - leadF);
+    const earlyBoost = LGN_LAYER_EYE[l] === "right" ? rightHilumDrawBoost * 0.45 : 0;
+    strandDraw[l] = clamp(0.18 + earlyBoost + 0.82 * easeOutCubic(progress(frame, startDraw, leadF)));
+
+    if (frame >= startDraw) {
+      LGN_STRANDS.filter((s) => s.targetLayer === l).forEach((s, idx) => {
+        const elapsed = (frame - startDraw) / fps;
+        const firstF = elapsed / (leadF / fps);
+        if (firstF <= 1.02) {
+          lgnBeads.push({
+            poly: s.poly,
+            frac: clamp(firstF),
+            color: s.color,
+            rim: s.rim,
+            radius: 6.2,
+            tailLen: 0.08,
+            opacity: 1,
+            alphaFn: (pt) => lgnUnderAlpha(s.id, pt),
+          });
+        }
+        if (frame >= arr) {
+          const streamF = (((frame - arr) / fps) * 0.42 + idx * 0.48) % 1;
+          lgnBeads.push({
+            poly: s.poly,
+            frac: streamF,
+            color: s.color,
+            rim: s.rim,
+            radius: 5.8,
+            tailLen: 0.07,
+            opacity: 0.9,
+            alphaFn: (pt) => lgnUnderAlpha(s.id, pt),
+          });
+        }
+      });
+    }
+  }
+
+  // Labels & insets: flip the LARGE slice itself on "In the left LGN, the two eyes trade places" (no small cards!)
+  const lgnOverviewLabelOp = fadeIn(frame, tLgnName, 14) * fadeOut(frame, tRightLgn + 12, 12);
+  const flipT = easeInOutCubic(progress(frame, tLeftLgn + 6, Math.max(24, tTrade - tLeftLgn + 4)));
+  const isFlipped = flipT >= 0.5;
+  const flipScaleX = Math.cos(flipT * Math.PI);
+  const rightSliceLabelOp = fadeIn(frame, tSliced + 12, 14) * fadeOut(frame, tLeftLgn + 6, 12);
+  const leftSliceLabelOp = fadeIn(frame, tLeftLgn + 18, 14);
+  const rightKeyOp = fadeIn(frame, Math.min(tRightEye - 18, Math.round(12.2 * fps)), 12);
+  const leftKeyOp = fadeIn(frame, tLeftEye - 18, 12);
+
+  // Flip bead & strand colors at the midpoint so Left LGN shows 2,3,5 orange and 1,4,6 blue
+  const displayBeads: PathwayBead[] = isFlipped
+    ? lgnBeads.map((b) => ({
+        ...b,
+        color: b.color === RIGHT_EYE_COLOR ? LEFT_EYE_COLOR : RIGHT_EYE_COLOR,
+        rim: b.rim === COLORS_PF.rightEyeRim ? COLORS_PF.leftEyeRim : COLORS_PF.rightEyeRim,
+      }))
+    : lgnBeads;
+
+  // Layer numbers 1..6 sit on quiet cream paint to the right of the LGN cap, with horizontal leader lines to each layer
+  const NUM_COL_X = 1272;
+  const NUM_LEADER_START_X = 1248;
+  const numBadges = [1, 2, 3, 4, 5, 6].map((layer, idx) => {
+    const pos = LGN_PTS[`L${layer}_num` as keyof typeof LGN_PTS];
+    const enter = fadeIn(frame, tSix + idx * 5, 10);
+    const lit = fadeIn(frame, arrivals[layer], 10);
+    const isRight = isFlipped ? LGN_LAYER_EYE[layer] !== "right" : LGN_LAYER_EYE[layer] === "right";
+    const eyeCol = isRight ? RIGHT_EYE_COLOR : LEFT_EYE_COLOR;
+    const textCol = lit > 0.2 ? eyeCol : COLORS_PF.ink;
+    const lineCol = lit > 0.2 ? eyeCol : "rgba(30,36,48,0.62)";
+    // Mirror target X around the flip axis (750) when flipped so the dot stays inside its layer
+    const dotX = isFlipped ? 1500 - pos[0] : pos[0];
+    return { layer, pos: [dotX, pos[1]] as Pt, enter, textCol, lineCol, isLit: lit > 0.2 };
+  });
+
+  const lgnRScreen = worldToScreen(PW_PTS.lgnR[0], PW_PTS.lgnR[1] - 24, cam);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAPER_BG, overflow: "hidden" }}>
+      {/* Pathway layer behind / morphing into the slice */}
+      {sliceOpen < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - sliceOpen * 0.95 }}>
+          <PathwayWorld
+            cam={cam}
+            lowerDim={lowerDim}
+            bundleOp={{ RT: 0.68, RN: 0.68, LN: 0.68, LT: 0.68 }}
+            lgnRGlow={lgnRLit}
+            lgnLGlow={lgnLLit}
+            cutPlaneOp={cutPlaneOp}
+            cutPlaneProgress={cutPlaneProg}
+            beads={pwBeads}
+          />
+        </div>
+      ) : null}
+
+      {/* Expanding coronal slice turning from perspective pane to face the viewer, then flipping to Left LGN */}
+      {sliceOpen > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transformOrigin: "750px 540px",
+            transform: `perspective(1800px) rotateY(${((1 - sliceOpen) * 74).toFixed(2)}deg) scale(${(lerp(0.18, 1.0, sliceOpen) * (flipT > 0 && flipT < 1 ? flipScaleX : isFlipped ? -1 : 1)).toFixed(4)}, ${lerp(0.18, 1.0, sliceOpen).toFixed(4)})`,
+            opacity: clamp(sliceOpen * 1.4),
+          }}
+        >
+          <LgnSliceWorld
+            layerLight={layerLight}
+            strandOp={{ right: 0.72, left: 0.72 }}
+            strandDraw={strandDraw}
+            swapColors={isFlipped}
+            outputFibersFade={0.82}
+            beads={displayBeads}
+          />
+          {hilumWashOp > 0.02 ? (
+            <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+              <path
+                d="M 700,1080 Q 765,780 860,640 L 960,640 Q 860,820 825,1080 Z"
+                fill={RIGHT_EYE_COLOR}
+                opacity={0.22 * hilumWashOp}
+              />
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Layer numbers 1..6 on quiet cream paper right of the LGN cap, with horizontal leader lines + dots inside each layer */}
+      {sliceOpen > 0.85 ? (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {numBadges.map((b) =>
+            b.enter > 0.01 ? (
+              <g key={b.layer} opacity={b.enter * (flipT > 0.35 && flipT < 0.65 ? 0 : 1)}>
+                <line
+                  x1={NUM_LEADER_START_X}
+                  y1={b.pos[1]}
+                  x2={b.pos[0]}
+                  y2={b.pos[1]}
+                  stroke={COLORS_PF.paperHalo}
+                  strokeWidth={5.4}
+                  strokeOpacity={0.62}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={NUM_LEADER_START_X}
+                  y1={b.pos[1]}
+                  x2={b.pos[0]}
+                  y2={b.pos[1]}
+                  stroke={b.lineCol}
+                  strokeWidth={2.4}
+                  strokeOpacity={0.88}
+                  strokeLinecap="round"
+                />
+                <circle cx={b.pos[0]} cy={b.pos[1]} r={8.5} fill={COLORS_PF.paperHalo} />
+                <circle cx={b.pos[0]} cy={b.pos[1]} r={b.isLit ? 6 : 5.2} fill={b.textCol} />
+              </g>
+            ) : null
+          )}
+        </svg>
+      ) : null}
+      {sliceOpen > 0.85
+        ? numBadges.map((b) => (
+            <LabelPin
+              key={b.layer}
+              text={String(b.layer)}
+              x={NUM_COL_X}
+              y={b.pos[1] - 21}
+              align="center"
+              color={b.textCol}
+              fontSize={42}
+              fontWeight={700}
+              lineHeight={1.0}
+              fixedNumberReason="layer name"
+              opacity={b.enter}
+            />
+          ))
+        : null}
+
+      {/* Pathway overview label on cream paper above brain */}
+      <LabelPin
+        text="Lateral geniculate nucleus (LGN)"
+        x={920}
+        y={60}
+        align="center"
+        color={COLORS_PF.ink}
+        fontSize={46}
+        leaderColor={COLORS_PF.ink}
+        leaderStart={[920, 122]}
+        target={lgnRScreen}
+        opacity={lgnOverviewLabelOp}
+      />
+
+      {/* Quiet right column on lgn.jpg (x=1356..1824): title swaps cleanly from Right LGN to Left LGN */}
+      <LabelPin
+        text={"Right LGN, sliced,\nfrom the front"}
+        x={1356}
+        y={184}
+        align="left"
+        color={COLORS_PF.ink}
+        fontSize={46}
+        lineHeight={1.1}
+        opacity={rightSliceLabelOp}
+      />
+      <LabelPin
+        text="Left LGN"
+        x={1356}
+        y={214}
+        align="left"
+        color={COLORS_PF.ink}
+        fontSize={46}
+        fontWeight={700}
+        opacity={leftSliceLabelOp}
+      />
+      <LabelPin
+        text="Right eye"
+        x={1356}
+        y={356}
+        align="left"
+        color={RIGHT_EYE_COLOR}
+        dotColor={RIGHT_EYE_COLOR}
+        fontSize={46}
+        opacity={rightKeyOp}
+      />
+      <LabelPin
+        text="Left eye"
+        x={1356}
+        y={428}
+        align="left"
+        color={LEFT_EYE_COLOR}
+        dotColor={LEFT_EYE_COLOR}
+        fontSize={46}
+        opacity={leftKeyOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s03b: Wall + Finger Clue, Plain Adding Comparison, Pathway ?
+const s03b: React.FC = () => {
+  const { frame, fps, at } = useScene();
+  const sec = frame / fps;
+
+  const tClose = at("Close one eye");
+  const tGone = at("Half the signals");
+  const tDimmer = at("hardly looks dimmer");
+  const tNotAdd = at("does not simply add");
+  const tOtherCounts = at("how much the other counts");
+  const tCouldStart = at("Could that start");
+
+  // Phase 1: Wall + finger scene (forearm exits bottom of panel cleanly, just like s01)
+  const fingerRiseY = (1 - easeOutCubic(progress(frame, 0, 20))) * 65;
+  const fingerSwayY = Math.sin(sec * 1.4) * 3;
+  // One-frame crisp open/closed eye lid swap on "Close one eye" (NEVER cross-fade two poses!)
+  const leftLidClosed = frame >= tClose + 4;
+  // Physically exact parallax shift when closing the left eye (view shifts to right eye -> finger jumps left)
+  const fingerFracX = leftLidClosed ? 0.305 : 0.378;
+  const leftBeadsActive = frame < tGone + 2;
+  // On "Half the signals are gone", gray out the closed eye with a thin slash & empty its signal bar
+  const leftGoneAmt = easeInOutCubic(progress(frame, tGone - 4, 22));
+
+  // Slide live panel left & bring in half-bright dashed comparison side-by-side starting on "yet the world"
+  const compareIn = easeInOutCubic(progress(frame, tDimmer - 24, 24));
+  const compareOut = easeInOutCubic(progress(frame, tNotAdd + 4, 22));
+  const compareAmt = clamp(compareIn - compareOut);
+
+  // Phase 2: cross-fade back to full pathway a bit earlier ("Each eye seems to affect") so no >4 s static gap
+  const pathwayMix = easeInOutCubic(progress(frame, tOtherCounts - 38, 24));
+  const lgnQOp = fadeIn(frame, tCouldStart - 10, 14);
+  const lgnRScreen: [number, number] = [PW_PTS.lgnR[0], PW_PTS.lgnR[1] - 24];
+
+  // Pathway beads: BOTH eyes full strength (never weaker here — that would give the answer away!)
+  const pwBeads: PathwayBead[] = [
+    ...streamBundleBeads("RT", "lgn", sec, { strands: [0, 2, 4], countPerStrand: 1, speed: 0.28, radius: 5.8 }),
+    ...streamBundleBeads("LN", "lgn", sec + 0.12, { strands: [0, 2, 4], countPerStrand: 1, speed: 0.28, radius: 5.8 }),
+    ...streamBundleBeads("RN", "lgn", sec + 0.26, { strands: [0, 2, 4], countPerStrand: 1, speed: 0.28, radius: 5.8 }),
+    ...streamBundleBeads("LT", "lgn", sec + 0.38, { strands: [0, 2, 4], countPerStrand: 1, speed: 0.28, radius: 5.8 }),
+  ];
+
+  // Simple wall+finger panel (reusable for live & exact half-linear-light dashed comparison)
+  const renderWallPanel = (opts: { left: number; top: number; width: number; height: number; halfLinear?: boolean; dashed?: boolean; opacity?: number }) => {
+    const fH = opts.height * 0.86;
+    const fW = (426 / 927) * fH;
+    const fTop = opts.height * 0.18 + (fingerRiseY + fingerSwayY) * (opts.height / 1080);
+    const fLeft = opts.width * fingerFracX - fW * 0.34;
+    return (
+      <div
+        style={{
+          position: "absolute",
+          left: opts.left,
+          top: opts.top,
+          width: opts.width,
+          height: opts.height,
+          borderRadius: 16,
+          overflow: "hidden",
+          opacity: opts.opacity ?? 1,
+          border: opts.dashed ? "5px dashed rgba(30, 36, 48, 0.72)" : "2px solid rgba(30, 36, 48, 0.12)",
+          boxShadow: "0 10px 26px rgba(30, 36, 48, 0.14)",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            filter: opts.halfLinear ? "url(#s03b-half-linear)" : undefined,
+          }}
+        >
+          <img src={staticFile("wall.jpg")} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <img
+            src={staticFile("finger.png")}
+            alt=""
+            style={{
+              position: "absolute",
+              left: fLeft,
+              top: fTop,
+              width: fW,
+              height: fH,
+              filter: "drop-shadow(0 8px 16px rgba(45,35,20,0.22))",
+            }}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  // Geometry: live panel beside the two eye signs -> side-by-side comparison with eye signs below on clear paper
+  const liveLeft = 96;
+  const liveTop = lerp(116, 200, compareAmt);
+  const liveW = lerp(1480, 824, compareAmt);
+  const liveH = lerp(848, 520, compareAmt);
+
+  const cmpLeft = lerp(1980, 1000, compareAmt);
+  const cmpTop = 200;
+  const cmpW = 824;
+  const cmpH = 520;
+
+  const rightLidX = lerp(1710, 1100, compareAmt);
+  const rightLidY = lerp(400, 892, compareAmt);
+  const leftLidX = lerp(1710, 820, compareAmt);
+  const leftLidY = lerp(680, 892, compareAmt);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAPER_BG, overflow: "hidden" }}>
+      {/* Exact IEC 61966-2-1 linear-light 0.5x filter for "Plain adding would look like this" */}
+      <svg width={0} height={0} style={{ position: "absolute" }} aria-hidden="true">
+        <defs>
+          <filter id="s03b-half-linear" colorInterpolationFilters="linearRGB">
+            <feComponentTransfer>
+              <feFuncR type="linear" slope={0.5} />
+              <feFuncG type="linear" slope={0.5} />
+              <feFuncB type="linear" slope={0.5} />
+            </feComponentTransfer>
+          </filter>
+        </defs>
+      </svg>
+
+      {/* Wall + finger phase */}
+      {pathwayMix < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - pathwayMix }}>
+          {renderWallPanel({ left: liveLeft, top: liveTop, width: liveW, height: liveH })}
+          {compareAmt > 0.01
+            ? renderWallPanel({
+                left: cmpLeft,
+                top: cmpTop,
+                width: cmpW,
+                height: cmpH,
+                halfLinear: true,
+                dashed: true,
+                opacity: clamp(compareAmt * 1.3),
+              })
+            : null}
+
+          {/* Two schematic eye signs beside the picture (and below both panels during comparison) */}
+          <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+            <EyeLidSign cx={rightLidX} cy={rightLidY} color={RIGHT_EYE_COLOR} closed={false} sending sec={sec} />
+            <EyeLidSign cx={leftLidX} cy={leftLidY} color={LEFT_EYE_COLOR} closed={leftLidClosed} sending={leftBeadsActive} blockedAmt={leftGoneAmt} sec={sec} />
+          </svg>
+
+          <LabelPin
+            text="Plain adding would look like this"
+            x={1412}
+            y={120}
+            align="center"
+            color={COLORS_PF.ink}
+            fontSize={46}
+            opacity={clamp((compareAmt - 0.65) / 0.35)}
+          />
+        </div>
+      ) : null}
+
+      {/* Pathway phase: both eyes full strength meeting under "?" at LGN_R */}
+      {pathwayMix > 0.001 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: pathwayMix }}>
+          <PathwayWorld
+            cam={resolveCamera(CAM_FULL)}
+            bundleOp={{ RT: 0.85, RN: 0.85, LN: 0.85, LT: 0.85 }}
+            radOp={{ RT: 0.35, RN: 0.35, LN: 0.35, LT: 0.35 }}
+            hemiWashR={lgnQOp * 0.85}
+            lgnRGlow={lgnQOp * 0.92}
+            lgnLGlow={lgnQOp * 0.45}
+            beads={pwBeads}
+          />
+          <LabelPin
+            text="LGN: ?"
+            x={931}
+            y={58}
+            align="center"
+            color={COLORS_PF.ink}
+            fontSize={48}
+            fontWeight={700}
+            leaderColor={COLORS_PF.ink}
+            leaderStart={[931, 120]}
+            target={lgnRScreen}
+            opacity={lgnQOp}
+          />
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s04: Example LGN Cell & Question
+const s04: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+
+  const tMainPatch = at("eye");
+  const tRhythm = at("Its firing rises and falls");
+  const tTrial2 = at("second trial");
+  const tOther = at("the other sees");
+  const tStronger = at("get stronger");
+  const tSame = at("stay the same");
+  const tWeaker = at("get weaker");
+
+  // Ring the painted relay cell in layer 4 of lgn.jpg and zoom directly toward it before cross-fading to the three-column stage
+  const tCrossStart = Math.round(1.55 * fps);
+  const ringOp = fadeIn(frame, 4, 10);
+  const ringPulse = 0.5 + 0.5 * Math.sin((frame / fps) * 6.5);
+  const lgnZoomCam = resolveCamera(
+    lerpCamera(
+      { cx: 780, cy: 480, scale: 1.0 },
+      { cx: LGN_PTS.relayCellL4[0], cy: LGN_PTS.relayCellL4[1], scale: 2.35 },
+      progress(frame, 4, tCrossStart + 8)
+    )
+  );
+  const cellMix = easeInOutCubic(progress(frame, tCrossStart, 24));
+
+  // Continuous global clock drives stripes, incoming pulses, outgoing pulses, and Row 1 live scrolling
+  const globalSec = globalFrame / fps;
+  const gratingPhase = globalSec / GRATING_PERIOD_SEC;
+
+  // Soma glow follows main eye wave during Trial 1; settles gently under veil so nothing hints at the answer
+  const wave = 0.5 + 0.5 * Math.cos(2 * Math.PI * (globalSec / GRATING_PERIOD_SEC - 0.44));
+  const veilOp = fadeIn(frame, tTrial2, 12);
+  const somaGlow = frame >= tMainPatch ? lerp(wave * 0.85, 0.14, veilOp) : 0;
+
+  // Subtle patch breathing during question
+  const breathe = frame >= tOther ? 1 + 0.018 * Math.sin(((frame - tOther) / fps) * 2.2) : 1;
+
+  // Row 1 (1-eye icon + heading + live strong trace) appears on "Its firing rises and falls" and KEEPS writing
+  // Row 2 (2-eye icon + "?") appears beneath on "second trial"
+  const row1Op = fadeIn(frame, tRhythm, 12);
+  const row2Op = fadeIn(frame, tTrial2, 12);
+
+  // Labels (46 px)
+  const cellLabelOp = fadeIn(frame, tCrossStart + 16, 12) * fadeOut(frame, tTrial2, 12);
+  const mainPatchOp = fadeIn(frame, tMainPatch, 14);
+  const otherPatchOp = fadeIn(frame, tTrial2, 14); // arrives cleanly on "In a second trial"
+
+  const choiceStrongerOp = fadeIn(frame, tStronger, 10);
+  const choiceSameOp = fadeIn(frame, tSame, 10);
+  const choiceWeakerOp = fadeIn(frame, tWeaker, 10);
+
+  // Leader target on top of scaled soma (in register with three-column CellPlate transform)
+  const somaTopScreen = cellPtToScreen(695, 300, CELL_EXP_TRANSFORM);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f9f5ea", overflow: "hidden" }}>
+      {/* Outgoing LGN slice zoom with highlighted painted relay cell in layer 4 */}
+      {cellMix < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - cellMix }}>
+          <LgnSliceWorld
+            cam={lgnZoomCam}
+            layerLight={{ 1: 0.45, 2: 0.45, 3: 0.45, 4: 0.95, 5: 0.45, 6: 0.45 }}
+            strandOp={{ right: 0.35, left: 0.7 }}
+            relayRingOp={ringOp}
+            relayRingPulse={ringPulse}
+          />
+        </div>
+      ) : null}
+
+      {/* Middle column: painted cell and its nerve */}
+      {cellMix > 0.001 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: cellMix }}>
+          <CellPlate
+            transform={CELL_EXP_TRANSFORM}
+            somaGlow={somaGlow}
+            inWavePhase={globalSec}
+            inWaveOpacity={fadeIn(frame, tMainPatch, 12)}
+            inRadius={11}
+            outSpikes={SPIKES_STRONG}
+            outTrialSec={globalSec}
+            outOpacity={fadeIn(frame, tRhythm, 10) * (1 - veilOp)}
+            outRadius={10}
+            outTailLen={0.13}
+            featherOuterEdges
+          />
+          {/* Soft pale veil carrying "?" covers outgoing fiber during Trial 2 */}
+          <OutgoingVeil opacity={veilOp} uid="s04" transform={CELL_EXP_TRANSFORM} />
+        </div>
+      ) : null}
+
+      {/* Left column: eye patches (main eye sits right AT start of painted nerve; other eye stands clear below, joining nothing) */}
+      <GratingPatch
+        uid="s04-main"
+        x={PATCH_MAIN_POS[0]}
+        y={PATCH_MAIN_POS[1]}
+        size={PATCH_SIZE}
+        contrast={0.16}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.leftEye}
+        opacity={mainPatchOp}
+        breathe={breathe}
+      />
+      <GratingPatch
+        uid="s04-other"
+        x={PATCH_OTHER_POS[0]}
+        y={PATCH_OTHER_POS[1]}
+        size={PATCH_SIZE}
+        contrast={0.92}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.rightEye}
+        opacity={otherPatchOp}
+        breathe={breathe}
+      />
+
+      {/* Right column: small trial icons matching the two patches */}
+      <GratingPatch
+        uid="s04-row1-main"
+        x={ICON_CX}
+        y={ROW1_Y + STRIP_H / 2}
+        size={60}
+        contrast={0.16}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.leftEye}
+        opacity={row1Op}
+      />
+      <GratingPatch
+        uid="s04-row2-main"
+        x={ICON_CX - 18}
+        y={ROW2_Y + STRIP_H / 2}
+        size={46}
+        contrast={0.16}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.leftEye}
+        opacity={row2Op}
+      />
+      <GratingPatch
+        uid="s04-row2-other"
+        x={ICON_CX + 18}
+        y={ROW2_Y + STRIP_H / 2}
+        size={46}
+        contrast={0.92}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.rightEye}
+        opacity={row2Op}
+      />
+
+      <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        {/* Row 1: strong rhythmic response keeps writing continuously on globalSec */}
+        <SpikeBaseline
+          x={STRIP_X}
+          y={ROW1_Y}
+          width={STRIP_W}
+          height={STRIP_H}
+          spikes={SPIKES_STRONG}
+          trialSec={globalSec}
+          windowSec={STRIP_WINDOW_SEC}
+          opacity={row1Op}
+          tickWidth={4.2}
+        />
+        {/* Row 2: second trial appears beneath with "?" */}
+        <SpikeBaseline
+          x={STRIP_X}
+          y={ROW2_Y}
+          width={STRIP_W}
+          height={STRIP_H}
+          spikes={[]}
+          trialSec={0}
+          windowSec={STRIP_WINDOW_SEC}
+          opacity={row2Op}
+          questionMark={1}
+        />
+      </svg>
+
+      {/* Labels (46 px) */}
+      <LabelPin
+        text="Example LGN cell"
+        x={721}
+        y={92}
+        align="center"
+        color={COLORS_PF.ink}
+        fontSize={46}
+        leaderColor={COLORS_PF.ink}
+        leaderStart={[721, 152]}
+        target={somaTopScreen}
+        opacity={cellLabelOp}
+      />
+      <LabelPin
+        text={"Main eye\n(low contrast)"}
+        x={PATCH_MAIN_POS[0]}
+        y={MAIN_LABEL_Y}
+        align="center"
+        color={COLORS_PF.leftEye}
+        fontSize={46}
+        lineHeight={1.06}
+        opacity={mainPatchOp}
+      />
+      <LabelPin
+        text={"Other eye\n(high contrast)"}
+        x={PATCH_OTHER_POS[0]}
+        y={OTHER_LABEL_Y}
+        align="center"
+        color={COLORS_PF.rightEye}
+        fontSize={46}
+        lineHeight={1.06}
+        opacity={otherPatchOp}
+      />
+      <LabelPin
+        text="Illustrative rhythmic response"
+        x={STRIP_X + STRIP_W}
+        y={HEADING_Y}
+        align="right"
+        color={COLORS_PF.navy}
+        fontSize={46}
+        opacity={row1Op}
+      />
+
+      {/* Choices evenly spaced under the rows, large (54 px, equal weight) */}
+      <LabelPin text="Stronger" x={CHOICE_CENTER_X} y={CHOICE_Y_STRONGER} align="center" color={COLORS_PF.ink} fontSize={CHOICE_FONT_SIZE} opacity={choiceStrongerOp} />
+      <LabelPin text="The same" x={CHOICE_CENTER_X} y={CHOICE_Y_SAME} align="center" color={COLORS_PF.ink} fontSize={CHOICE_FONT_SIZE} opacity={choiceSameOp} />
+      <LabelPin text="Weaker" x={CHOICE_CENTER_X} y={CHOICE_Y_WEAKER} align="center" color={COLORS_PF.ink} fontSize={CHOICE_FONT_SIZE} opacity={choiceWeakerOp} />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s05_hold: Silent 5 s hold
+const s05_hold: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  void at;
+  const sec = frame / fps;
+  const globalSec = globalFrame / fps;
+  const gratingPhase = globalSec / GRATING_PERIOD_SEC;
+  const breathe = 1 + 0.018 * Math.sin(sec * 2.2);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f9f5ea", overflow: "hidden" }}>
+      {/* Incoming main-eye beads continue smoothly; outgoing side covered by soft pale veil with "?" */}
+      <CellPlate
+        transform={CELL_EXP_TRANSFORM}
+        somaGlow={0.14}
+        inWavePhase={globalSec}
+        inWaveOpacity={1}
+        inRadius={11}
+        featherOuterEdges
+      />
+      <OutgoingVeil opacity={1} uid="s05" transform={CELL_EXP_TRANSFORM} />
+
+      <GratingPatch
+        uid="s05-main"
+        x={PATCH_MAIN_POS[0]}
+        y={PATCH_MAIN_POS[1]}
+        size={PATCH_SIZE}
+        contrast={0.16}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.leftEye}
+        opacity={1}
+        breathe={breathe}
+      />
+      <GratingPatch
+        uid="s05-other"
+        x={PATCH_OTHER_POS[0]}
+        y={PATCH_OTHER_POS[1]}
+        size={PATCH_SIZE}
+        contrast={0.92}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.rightEye}
+        opacity={1}
+        breathe={breathe}
+      />
+
+      {/* Row 1 (1-eye icon) and Row 2 (2-eye icon) stay through the hold */}
+      <GratingPatch
+        uid="s05-row1-main"
+        x={ICON_CX}
+        y={ROW1_Y + STRIP_H / 2}
+        size={60}
+        contrast={0.16}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.leftEye}
+        opacity={1}
+      />
+      <GratingPatch
+        uid="s05-row2-main"
+        x={ICON_CX - 18}
+        y={ROW2_Y + STRIP_H / 2}
+        size={46}
+        contrast={0.16}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.leftEye}
+        opacity={1}
+      />
+      <GratingPatch
+        uid="s05-row2-other"
+        x={ICON_CX + 18}
+        y={ROW2_Y + STRIP_H / 2}
+        size={46}
+        contrast={0.92}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.rightEye}
+        opacity={1}
+      />
+
+      <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        {/* Row 1 keeps writing live on the exact same continuous globalSec clock */}
+        <SpikeBaseline
+          x={STRIP_X}
+          y={ROW1_Y}
+          width={STRIP_W}
+          height={STRIP_H}
+          spikes={SPIKES_STRONG}
+          trialSec={globalSec}
+          windowSec={STRIP_WINDOW_SEC}
+          opacity={1}
+          tickWidth={4.2}
+        />
+        <SpikeBaseline
+          x={STRIP_X}
+          y={ROW2_Y}
+          width={STRIP_W}
+          height={STRIP_H}
+          spikes={[]}
+          trialSec={0}
+          windowSec={STRIP_WINDOW_SEC}
+          opacity={1}
+          questionMark={1}
+        />
+      </svg>
+
+      {/* Equal choices + patch labels + trace heading */}
+      <LabelPin text={"Main eye\n(low contrast)"} x={PATCH_MAIN_POS[0]} y={MAIN_LABEL_Y} align="center" color={COLORS_PF.leftEye} fontSize={46} lineHeight={1.06} opacity={1} />
+      <LabelPin text={"Other eye\n(high contrast)"} x={PATCH_OTHER_POS[0]} y={OTHER_LABEL_Y} align="center" color={COLORS_PF.rightEye} fontSize={46} lineHeight={1.06} opacity={1} />
+      <LabelPin text="Illustrative rhythmic response" x={STRIP_X + STRIP_W} y={HEADING_Y} align="right" color={COLORS_PF.navy} fontSize={46} opacity={1} />
+      <LabelPin text="Stronger" x={CHOICE_CENTER_X} y={CHOICE_Y_STRONGER} align="center" color={COLORS_PF.ink} fontSize={CHOICE_FONT_SIZE} opacity={1} />
+      <LabelPin text="The same" x={CHOICE_CENTER_X} y={CHOICE_Y_SAME} align="center" color={COLORS_PF.ink} fontSize={CHOICE_FONT_SIZE} opacity={1} />
+      <LabelPin text="Weaker" x={CHOICE_CENTER_X} y={CHOICE_Y_WEAKER} align="center" color={COLORS_PF.ink} fontSize={CHOICE_FONT_SIZE} opacity={1} />
+
+      <CountdownRing
+        durationSec={5}
+        color={COLORS_PF.navy}
+        trackColor="rgba(28, 45, 72, 0.2)"
+        x={1748}
+        y={948}
+        size={68}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s06: Reveal & Interocular Suppression
+const s06: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+
+  const tWeaker = at("Weaker across the sample");
+  const tStudy = at("Doherty and colleagues");
+  const tSingle = at("recorded from");
+  const tAwake = at("awake macaques");
+  const tBolder = at("other eye saw");
+  const tMinority = at("Only a minority of cells");
+  const tTurnDown = at("turn down the other");
+  const tTerm = at("interocular suppression");
+
+  const globalSec = globalFrame / fps;
+  const gratingPhase = globalSec / GRATING_PERIOD_SEC;
+  // On "turn down the other": bolder patch's stripes sweep once (+1 full cycle)
+  const turnSweepProg = easeInOutCubic(progress(frame, tTurnDown, Math.round(0.95 * fps)));
+  const otherGratingPhase = gratingPhase + turnSweepProg * 1.0;
+  const otherPulseOp = Math.sin(clamp(progress(frame, tTurnDown, Math.round(0.95 * fps))) * Math.PI);
+  const wave = 0.5 + 0.5 * Math.cos(2 * Math.PI * (globalSec / GRATING_PERIOD_SEC - 0.44));
+  // Soma glow swings noticeably LESS in Trial 2
+  const weakerSomaGlow = 0.14 + 0.34 * wave;
+
+  // Veil fades out quickly as visibly weaker outgoing beads appear in the drawn axon
+  const veilFade = fadeOut(frame, tWeaker, 10);
+  // Row 2 reveals right on "Weaker" with a quick crisp right-to-left write-on wipe, then keeps scrolling live!
+  const row2QuestionFade = fadeOut(frame, tWeaker, 10);
+  const row2WriteProg = easeOutCubic(progress(frame, tWeaker, 22));
+  const row2ClipX = STRIP_X + STRIP_W * (1 - row2WriteProg);
+
+  // Choice transition: Stronger & The same fade out; Weaker stays in place, then fades out cleanly BEFORE recorded cells replace it
+  const othersFade = fadeOut(frame, tWeaker + 4, 12);
+  const weakerOp = fadeOut(frame, tSingle - 12, 12);
+  const weakerUnderlineW = 198 * easeOutCubic(progress(frame, tWeaker + 4, 16));
+
+  // Source line (38 px per TASK.md)
+  const sourceOp = fadeIn(frame, tStudy, 14) * fadeOut(frame, tTerm - 10, 12);
+
+  // 12 painted cells enter in two calm groups (row 1 on "recorded from", row 2 on "awake macaques"), all quiet gray until "minority"
+  const highlightedIndices = [2, 6, 9];
+  const cellEnterOp = (i: number) => {
+    const row = Math.floor(i / 6);
+    const col = i % 6;
+    const startF = row === 0 ? tSingle + col * 5 : tAwake + col * 5;
+    return fadeIn(frame, startF, 12);
+  };
+  const cellHighlightProg = (i: number) => {
+    const rank = highlightedIndices.indexOf(i);
+    if (rank < 0) return 0;
+    return easeInOutCubic(progress(frame, tMinority + rank * 10, 18));
+  };
+
+  // On "other eye saw" (the bolder stripes): soft persistent slate-blue wash sweeps across Row 2 + crisp outer ring on high-contrast patch
+  const row2WashProg = easeOutCubic(progress(frame, tBolder, 26));
+  const bolderRingOp = fadeIn(frame, tBolder, 14);
+
+  // Term label centered above the painted cell on clear parchment
+  const termOp = fadeIn(frame, tTerm, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f9f5ea", overflow: "hidden" }}>
+      <CellPlate
+        transform={CELL_EXP_TRANSFORM}
+        somaGlow={weakerSomaGlow}
+        inWavePhase={globalSec}
+        inWaveOpacity={1}
+        inRadius={11}
+        outSpikes={SPIKES_WEAK}
+        outTrialSec={globalSec}
+        outOpacity={0.72}
+        outRadius={7.0}
+        outTailLen={0.09}
+        featherOuterEdges
+      />
+      <OutgoingVeil opacity={veilFade} uid="s06" transform={CELL_EXP_TRANSFORM} />
+
+      <GratingPatch
+        uid="s06-main"
+        x={PATCH_MAIN_POS[0]}
+        y={PATCH_MAIN_POS[1]}
+        size={PATCH_SIZE}
+        contrast={0.16}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.leftEye}
+        opacity={1}
+      />
+      <GratingPatch
+        uid="s06-other"
+        x={PATCH_OTHER_POS[0]}
+        y={PATCH_OTHER_POS[1]}
+        size={PATCH_SIZE}
+        contrast={0.92}
+        phase={otherGratingPhase}
+        rimColor={COLORS_PF.rightEye}
+        opacity={1}
+        breathe={1 + 0.04 * otherPulseOp}
+      />
+      {bolderRingOp > 0.02 || otherPulseOp > 0.02 ? (
+        <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+          {bolderRingOp > 0.02 ? (
+            <circle
+              cx={PATCH_OTHER_POS[0]}
+              cy={PATCH_OTHER_POS[1]}
+              r={PATCH_SIZE / 2 + 12}
+              fill="none"
+              stroke={RIGHT_EYE_COLOR}
+              strokeWidth={4}
+              opacity={0.55 * bolderRingOp}
+            />
+          ) : null}
+          {otherPulseOp > 0.02 ? (
+            <circle
+              cx={PATCH_OTHER_POS[0]}
+              cy={PATCH_OTHER_POS[1]}
+              r={PATCH_SIZE / 2 + 12 + 12 * otherPulseOp}
+              fill="none"
+              stroke={RIGHT_EYE_COLOR}
+              strokeWidth={5}
+              opacity={0.78 * otherPulseOp}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Row 1 (1-eye icon) and Row 2 (2-eye icon) both visible from frame 0 */}
+      <GratingPatch
+        uid="s06-row1-main"
+        x={ICON_CX}
+        y={ROW1_Y + STRIP_H / 2}
+        size={60}
+        contrast={0.16}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.leftEye}
+        opacity={1}
+      />
+      <GratingPatch
+        uid="s06-row2-main"
+        x={ICON_CX - 18}
+        y={ROW2_Y + STRIP_H / 2}
+        size={46}
+        contrast={0.16}
+        phase={gratingPhase}
+        rimColor={COLORS_PF.leftEye}
+        opacity={1}
+      />
+      <GratingPatch
+        uid="s06-row2-other"
+        x={ICON_CX + 18}
+        y={ROW2_Y + STRIP_H / 2}
+        size={46}
+        contrast={0.92}
+        phase={otherGratingPhase}
+        rimColor={COLORS_PF.rightEye}
+        opacity={1}
+      />
+
+      <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <defs>
+          <clipPath id="s06-row2-wipe">
+            <rect x={row2ClipX} y={ROW2_Y - 8} width={STRIP_W + 24} height={STRIP_H + 16} />
+          </clipPath>
+        </defs>
+
+        {/* Soft slate-blue wash linking the other-eye bolder stripes to Row 2 */}
+        {row2WashProg > 0.01 ? (
+          <rect
+            x={STRIP_X}
+            y={ROW2_Y}
+            width={STRIP_W * row2WashProg}
+            height={STRIP_H}
+            rx={6}
+            fill={RIGHT_EYE_COLOR}
+            opacity={0.16}
+          />
+        ) : null}
+
+        {/* Row 1: strong reference trace keeps writing live */}
+        <SpikeBaseline
+          x={STRIP_X}
+          y={ROW1_Y}
+          width={STRIP_W}
+          height={STRIP_H}
+          spikes={SPIKES_STRONG}
+          trialSec={globalSec}
+          windowSec={STRIP_WINDOW_SEC}
+          opacity={1}
+          tickWidth={4.2}
+        />
+        {/* Row 2 background + "?" fading out on "Weaker" */}
+        <SpikeBaseline
+          x={STRIP_X}
+          y={ROW2_Y}
+          width={STRIP_W}
+          height={STRIP_H}
+          spikes={[]}
+          trialSec={0}
+          windowSec={STRIP_WINDOW_SEC}
+          opacity={1}
+          questionMark={row2QuestionFade}
+        />
+        {/* Row 2 weaker ticks wipe in right-to-left on "Weaker" and keep writing live aligned to Row 1 (same all-or-none height) */}
+        <g clipPath="url(#s06-row2-wipe)">
+          <SpikeBaseline
+            x={STRIP_X}
+            y={ROW2_Y}
+            width={STRIP_W}
+            height={STRIP_H}
+            spikes={SPIKES_WEAK}
+            trialSec={globalSec}
+            windowSec={STRIP_WINDOW_SEC}
+            opacity={1}
+            tickWidth={4.2}
+          />
+        </g>
+
+        {/* Quiet gold underline under "Weaker" */}
+        {weakerOp > 0.01 ? (
+          <line
+            x1={CHOICE_CENTER_X - weakerUnderlineW / 2}
+            x2={CHOICE_CENTER_X + weakerUnderlineW / 2}
+            y1={CHOICE_Y_WEAKER + 72}
+            y2={CHOICE_Y_WEAKER + 72}
+            stroke={COLORS_PF.gold}
+            strokeWidth={6}
+            strokeLinecap="round"
+            opacity={weakerOp}
+          />
+        ) : null}
+
+        {/* 12 painted mini cells replace the choices in the exact same spot */}
+        {Array.from({ length: 12 }, (_, i) => {
+          const op = cellEnterOp(i);
+          if (op <= 0.01) return null;
+          const col = i % 6;
+          const row = Math.floor(i / 6);
+          const cx = TALLY_COL_X0 + col * TALLY_COL_STEP;
+          const cy = TALLY_ROW_Y0 + row * TALLY_ROW_STEP;
+          return (
+            <MiniCell
+              key={i}
+              cx={cx}
+              cy={cy}
+              highlightAmount={cellHighlightProg(i)}
+              opacity={op}
+              seed={100 + i * 17}
+              scale={1.48}
+            />
+          );
+        })}
+      </svg>
+
+      {/* Patch labels stay clear on left */}
+      <LabelPin text={"Main eye\n(low contrast)"} x={PATCH_MAIN_POS[0]} y={MAIN_LABEL_Y} align="center" color={COLORS_PF.leftEye} fontSize={46} lineHeight={1.06} opacity={1} />
+      <LabelPin text={"Other eye\n(high contrast)"} x={PATCH_OTHER_POS[0]} y={OTHER_LABEL_Y} align="center" color={COLORS_PF.rightEye} fontSize={46} lineHeight={1.06} opacity={1} />
+      <LabelPin text="Stronger" x={CHOICE_CENTER_X} y={CHOICE_Y_STRONGER} align="center" color={COLORS_PF.inkMuted} fontSize={CHOICE_FONT_SIZE} opacity={othersFade} />
+      <LabelPin text="The same" x={CHOICE_CENTER_X} y={CHOICE_Y_SAME} align="center" color={COLORS_PF.inkMuted} fontSize={CHOICE_FONT_SIZE} opacity={othersFade} />
+      <LabelPin text="Weaker" x={CHOICE_CENTER_X} y={CHOICE_Y_WEAKER} align="center" color={COLORS_PF.ink} fontSize={CHOICE_FONT_SIZE} fontWeight={700} opacity={weakerOp} />
+
+      <LabelPin
+        text="Illustrative rhythmic response"
+        x={STRIP_X + STRIP_W}
+        y={HEADING_Y}
+        align="right"
+        color={COLORS_PF.navy}
+        fontSize={46}
+        opacity={1}
+      />
+      <LabelPin
+        text="Dougherty and colleagues, 2021"
+        x={SOURCE_X}
+        y={SOURCE_Y}
+        align="right"
+        color={COLORS_PF.inkMuted}
+        fontSize={38}
+        opacity={sourceOp}
+        fixedNumberReason="publication year"
+      />
+      <LabelPin
+        text="Interocular suppression"
+        x={735}
+        y={96}
+        align="center"
+        color={COLORS_PF.ink}
+        fontSize={46}
+        fontWeight={700}
+        opacity={termOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s07: Three Candidate Circuits (Unresolved)
+const s07: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const globalSec = globalFrame / fps;
+
+  const tMainSignal = at("main visual signal");
+  const tOtherInputs = at("yet other inputs");
+  const tLocal = at("Nearby inhibitory cells");
+  const tTrn = at("sheet around the thalamus");
+  const tFeedback = at("cortical feedback");
+  const tOpen = at("The recordings leave open");
+
+  // Subtle early beats before candidate circuits so every <= 3.5 s window has purposeful motion
+  const mainPulseOp = Math.sin(clamp(progress(frame, tMainSignal, Math.round(1.6 * fps))) * Math.PI);
+  const earlyStubsOp = fadeIn(frame, tOtherInputs, 14) * (1 - 0.55 * fadeIn(frame, tLocal, 12));
+
+  // Start from the exact s06 ending picture and smoothly ease into s07's full cell stage
+  const easeT = progress(frame, 0, 34);
+  const tr = lerpCellTransform(CELL_EXP_TRANSFORM, CELL_S07_TRANSFORM, easeT);
+  const prevFade = fadeOut(frame, 0, 16);
+
+  // Main eye patch stays attached to the painted nerve start while fading out smoothly
+  const mainStartPt = cellPtToScreen(0, 452, tr);
+  const mainPatchExitX = mainStartPt[0] - PATCH_SIZE / 2;
+  const mainPatchExitY = mainStartPt[1];
+
+  // Other eye patch glides smoothly from s06 position to centered beneath the painted cell (never alone in a corner!)
+  const ePatch = easeInOutCubic(progress(frame, 0, 38));
+  const otherPatchX = lerp(PATCH_OTHER_POS[0], S07_OTHER_PATCH_POS[0], ePatch);
+  const otherPatchY = lerp(PATCH_OTHER_POS[1], S07_OTHER_PATCH_POS[1], ePatch);
+  const otherPatchSize = lerp(PATCH_SIZE, S07_OTHER_PATCH_SIZE, ePatch);
+
+  // Candidate routes enter one by one on their spoken words
+  const localOp = fadeIn(frame, tLocal, 14);
+  const trnOp = fadeIn(frame, tTrn, 14);
+  const fbOp = fadeIn(frame, tFeedback, 14);
+  const openOp = fadeIn(frame, tOpen, 14);
+
+  // Slow gentle pulse on each route's own words, and then equal turn-by-turn cycle on "The recordings leave open"
+  const introPulse = (startF: number) => {
+    const dt = (frame - startF) / fps;
+    if (dt < 0 || dt > 1.8) return 0;
+    return Math.sin((dt / 1.8) * Math.PI);
+  };
+  const pulseCycle = frame >= tOpen ? ((frame - tOpen) / fps) % 3.6 : -1;
+  const cyclePulse = (idx: number) => {
+    if (pulseCycle < 0) return 0;
+    const dist = Math.abs(pulseCycle - (idx * 1.2 + 0.6));
+    return Math.max(0, 1 - dist / 0.65);
+  };
+  const pLocal = Math.max(introPulse(tLocal), cyclePulse(0));
+  const pTrn = Math.max(introPulse(tTrn), cyclePulse(1));
+  const pFb = Math.max(introPulse(tFeedback), cyclePulse(2));
+
+  // Gentle ongoing clay stream
+  const wave = 0.5 + 0.5 * Math.cos(2 * Math.PI * (globalSec / GRATING_PERIOD_SEC));
+
+  // Suppress unused warning on earlyStubsOp while keeping stripe disc completely clean of marks
+  void earlyStubsOp;
+
+  // Trailing tally highlight matching s06 end so cross-fade out is exact
+  const highlightedIndices = new Set([2, 6, 9]);
+
+  // Exact soma rim target for the TRN & Cortical feedback dashed candidate lines
+  const somaScreen = cellPtToScreen(CELL_GEO.soma[0], CELL_GEO.soma[1], tr);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f9f5ea", overflow: "hidden" }}>
+      <CellPlate
+        transform={tr}
+        somaGlow={0.12 + 0.2 * wave + 0.35 * mainPulseOp}
+        inWavePhase={globalSec}
+        inWaveOpacity={0.82}
+        inRadius={lerp(11, 9, easeInOutCubic(easeT)) + 2.5 * mainPulseOp}
+        outSpikes={SPIKES_WEAK}
+        outTrialSec={globalSec}
+        outOpacity={0.62}
+        outRadius={lerp(7.0, 6.8, easeInOutCubic(easeT))}
+        outTailLen={0.09}
+        featherOuterEdges={easeT < 0.99}
+      >
+        {/* Main-eye highlight pulse along incoming axon on "main visual signal" */}
+        {mainPulseOp > 0.02 ? (
+          <path
+            d={CELL_GEO.inMain.d}
+            fill="none"
+            stroke={LEFT_EYE_COLOR}
+            strokeWidth={18}
+            strokeLinecap="round"
+            opacity={0.32 * mainPulseOp}
+          />
+        ) : null}
+        {/* 1. Local inhibitory cells: ring around neighboring painted cell + dashed line ALL THE WAY to relay cell soma with "?" */}
+        {localOp > 0.01 ? (
+          <g opacity={localOp}>
+            <circle
+              cx={CELL_GEO.neighborCell[0]}
+              cy={CELL_GEO.neighborCell[1]}
+              r={52 + 16 * pLocal}
+              fill={COLORS_PF.violetGray}
+              opacity={0.18 + 0.3 * pLocal}
+            />
+            <circle
+              cx={CELL_GEO.neighborCell[0]}
+              cy={CELL_GEO.neighborCell[1]}
+              r={40}
+              fill="none"
+              stroke={COLORS_PF.violetGray}
+              strokeWidth={4 + 2 * pLocal}
+              strokeDasharray="10 8"
+            />
+            <path
+              d="M 1066,308 Q 928,348 776,406"
+              fill="none"
+              stroke={COLORS_PF.violetGray}
+              strokeWidth={4 + 2 * pLocal}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+              opacity={0.78 + 0.22 * pLocal}
+            />
+            <circle cx={924} cy={352} r={22} fill="#f9f5ea" fillOpacity={0.94} />
+            <text
+              x={924}
+              y={366}
+              textAnchor="middle"
+              fontSize={40}
+              fontWeight={700}
+              fill={COLORS_PF.violetGray}
+              opacity={0.9 + 0.1 * pLocal}
+            >
+              ?
+            </text>
+          </g>
+        ) : null}
+      </CellPlate>
+
+      {/* Screen-space candidate marks on clear parchment so text & strokes are razor-sharp */}
+      <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        {/* 2. Thalamic reticular nucleus: thin sheet CLEARLY OUTSIDE top edge of LGN tissue + dashed line ALL THE WAY to relay cell soma with "?" */}
+        {trnOp > 0.01 ? (
+          <g opacity={trnOp}>
+            <path
+              d="M 110,144 Q 365,118 620,140"
+              fill="none"
+              stroke={COLORS_PF.violetGray}
+              strokeWidth={18 + 6 * pTrn}
+              strokeOpacity={0.18 + 0.24 * pTrn}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 110,144 Q 365,118 620,140 Q 365,136 110,156 Z"
+              fill={COLORS_PF.violetGray}
+              fillOpacity={0.45 + 0.32 * pTrn}
+              stroke={COLORS_PF.violetGray}
+              strokeWidth={3.2 + 1.4 * pTrn}
+              strokeLinejoin="round"
+            />
+            <path
+              d={`M 380,146 Q 492,282 ${(somaScreen[0] - 58).toFixed(1)},${(somaScreen[1] - 58).toFixed(1)}`}
+              fill="none"
+              stroke={COLORS_PF.violetGray}
+              strokeWidth={4 + 2 * pTrn}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+              opacity={0.78 + 0.22 * pTrn}
+            />
+            <circle cx={498} cy={284} r={22} fill="#f9f5ea" fillOpacity={0.94} />
+            <text
+              x={498}
+              y={298}
+              textAnchor="middle"
+              fontSize={40}
+              fontWeight={700}
+              fill={COLORS_PF.violetGray}
+              opacity={0.9 + 0.1 * pTrn}
+            >
+              ?
+            </text>
+          </g>
+        ) : null}
+
+        {/* 3. Cortical feedback: vertical curved cortex ribbon on clear right parchment + dashed line ALL THE WAY to relay cell soma with "?" */}
+        {fbOp > 0.01 ? (
+          <g opacity={fbOp}>
+            <path
+              d="M 1575,356 Q 1638,482 1575,608"
+              fill="none"
+              stroke={COLORS_PF.violetGray}
+              strokeWidth={24 + 8 * pFb}
+              strokeOpacity={0.18 + 0.22 * pFb}
+              strokeLinecap="round"
+            />
+            <path
+              d="M 1575,356 Q 1638,482 1575,608 Q 1614,482 1554,356 Z"
+              fill={COLORS_PF.violetGray}
+              fillOpacity={0.42 + 0.32 * pFb}
+              stroke={COLORS_PF.violetGray}
+              strokeWidth={3.2 + 1.4 * pFb}
+              strokeLinejoin="round"
+            />
+            <path
+              d={`M 1556,434 Q 1185,376 ${(somaScreen[0] + 74).toFixed(1)},${(somaScreen[1] - 18).toFixed(1)}`}
+              fill="none"
+              stroke={COLORS_PF.violetGray}
+              strokeWidth={4 + 2 * pFb}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+              opacity={0.78 + 0.22 * pFb}
+            />
+            <circle cx={1210} cy={416} r={22} fill="#f9f5ea" fillOpacity={0.94} />
+            <text
+              x={1210}
+              y={430}
+              textAnchor="middle"
+              fontSize={40}
+              fontWeight={700}
+              fill={COLORS_PF.violetGray}
+              opacity={0.9 + 0.1 * pFb}
+            >
+              ?
+            </text>
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Smoothly fading s06 overlays on entry (exact continuity from s06 last frame!) */}
+      {prevFade > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: prevFade, pointerEvents: "none" }}>
+          <GratingPatch
+            uid="s07-prev-main"
+            x={mainPatchExitX}
+            y={mainPatchExitY}
+            size={PATCH_SIZE}
+            contrast={0.16}
+            phase={globalSec / GRATING_PERIOD_SEC}
+            rimColor={COLORS_PF.leftEye}
+            opacity={1}
+          />
+          <GratingPatch
+            uid="s07-prev-row1-main"
+            x={ICON_CX}
+            y={ROW1_Y + STRIP_H / 2}
+            size={60}
+            contrast={0.16}
+            phase={globalSec / GRATING_PERIOD_SEC}
+            rimColor={COLORS_PF.leftEye}
+            opacity={1}
+          />
+          <GratingPatch
+            uid="s07-prev-row2-main"
+            x={ICON_CX - 18}
+            y={ROW2_Y + STRIP_H / 2}
+            size={46}
+            contrast={0.16}
+            phase={globalSec / GRATING_PERIOD_SEC}
+            rimColor={COLORS_PF.leftEye}
+            opacity={1}
+          />
+          <GratingPatch
+            uid="s07-prev-row2-other"
+            x={ICON_CX + 18}
+            y={ROW2_Y + STRIP_H / 2}
+            size={46}
+            contrast={0.92}
+            phase={globalSec / GRATING_PERIOD_SEC}
+            rimColor={COLORS_PF.rightEye}
+            opacity={1}
+          />
+          <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0 }}>
+            <rect
+              x={STRIP_X}
+              y={ROW2_Y}
+              width={STRIP_W}
+              height={STRIP_H}
+              rx={6}
+              fill={RIGHT_EYE_COLOR}
+              opacity={0.16}
+            />
+            <SpikeBaseline
+              x={STRIP_X}
+              y={ROW1_Y}
+              width={STRIP_W}
+              height={STRIP_H}
+              spikes={SPIKES_STRONG}
+              trialSec={globalSec}
+              windowSec={STRIP_WINDOW_SEC}
+              opacity={1}
+              tickWidth={4.2}
+            />
+            <SpikeBaseline
+              x={STRIP_X}
+              y={ROW2_Y}
+              width={STRIP_W}
+              height={STRIP_H}
+              spikes={SPIKES_WEAK}
+              trialSec={globalSec}
+              windowSec={STRIP_WINDOW_SEC}
+              opacity={1}
+              tickWidth={4.2}
+            />
+            {Array.from({ length: 12 }, (_, i) => {
+              const col = i % 6;
+              const row = Math.floor(i / 6);
+              return (
+                <MiniCell
+                  key={i}
+                  cx={TALLY_COL_X0 + col * TALLY_COL_STEP}
+                  cy={TALLY_ROW_Y0 + row * TALLY_ROW_STEP}
+                  highlightAmount={highlightedIndices.has(i) ? 1 : 0}
+                  opacity={1}
+                  seed={100 + i * 17}
+                  scale={1.48}
+                />
+              );
+            })}
+          </svg>
+          <LabelPin text={"Main eye\n(low contrast)"} x={PATCH_MAIN_POS[0]} y={MAIN_LABEL_Y} align="center" color={COLORS_PF.leftEye} fontSize={46} lineHeight={1.06} opacity={1} />
+          <LabelPin text={"Other eye\n(high contrast)"} x={PATCH_OTHER_POS[0]} y={OTHER_LABEL_Y} align="center" color={COLORS_PF.rightEye} fontSize={46} lineHeight={1.06} opacity={1} />
+          <LabelPin text="Illustrative rhythmic response" x={STRIP_X + STRIP_W} y={HEADING_Y} align="right" color={COLORS_PF.navy} fontSize={46} opacity={1} />
+          <LabelPin text="Interocular suppression" x={735} y={96} align="center" color={COLORS_PF.ink} fontSize={46} fontWeight={700} opacity={1} />
+        </div>
+      ) : null}
+
+      {/* Other eye patch glides smoothly from s06 spot to centered beneath the painted cell */}
+      {prevFade > 0.01 ? (
+        <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0, opacity: prevFade, pointerEvents: "none" }}>
+          <circle
+            cx={PATCH_OTHER_POS[0]}
+            cy={PATCH_OTHER_POS[1]}
+            r={PATCH_SIZE / 2 + 12}
+            fill="none"
+            stroke={RIGHT_EYE_COLOR}
+            strokeWidth={4}
+            opacity={0.55}
+          />
+        </svg>
+      ) : null}
+      <GratingPatch
+        uid="s07-other-live"
+        x={otherPatchX}
+        y={otherPatchY}
+        size={otherPatchSize}
+        contrast={0.92}
+        phase={globalSec / GRATING_PERIOD_SEC}
+        rimColor={COLORS_PF.rightEye}
+        opacity={1}
+      />
+
+      {/* Candidate route labels on clear paint (all neutral violet-gray, equal weight, 46 px) */}
+      <LabelPin
+        text="Thalamic reticular nucleus"
+        x={96}
+        y={54}
+        align="left"
+        color={COLORS_PF.violetGray}
+        fontSize={46}
+        opacity={trnOp}
+      />
+      <LabelPin
+        text="Local inhibitory cells"
+        x={1240}
+        y={54}
+        align="center"
+        color={COLORS_PF.violetGray}
+        fontSize={46}
+        opacity={localOp}
+      />
+      <LabelPin
+        text="Cortical feedback"
+        x={1810}
+        y={260}
+        align="right"
+        color={COLORS_PF.violetGray}
+        fontSize={46}
+        opacity={fbOp}
+      />
+      <LabelPin
+        text="Circuit unresolved"
+        x={S07_OTHER_PATCH_POS[0] + S07_OTHER_PATCH_SIZE / 2 + 54}
+        y={S07_OTHER_PATCH_POS[1] - 26}
+        align="left"
+        color={COLORS_PF.ink}
+        fontSize={46}
+        fontWeight={700}
+        opacity={openOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s08: To V1, Alternating Zones, Combining Cells, Macaques
+const s08: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const sec = frame / fps;
+  const globalSec = globalFrame / fps;
+
+  const tV1 = at("primary visual cortex");
+  const tMainInputs = at("main inputs");
+  const tZones = at("separate zones");
+  const tCombine = at("combine them");
+  const tMacaques = at("These recordings");
+
+  const mapMix = easeInOutCubic(progress(frame, 0, 20));
+  // On "These recordings come from macaques": keep full-frame continuity into s09 while lighting the two LGNs and quieting cortex
+  const lgnReturn = easeInOutCubic(progress(frame, tMacaques - 10, 26));
+  const cam = resolveCamera(CAM_FULL);
+
+  // Progressive optic radiation draw-on from both LGNs -> V1_R & V1_L
+  const radDrawProg = clamp(0.15 + 0.85 * easeInOutCubic(progress(frame, 8, Math.max(28, tV1 + 12))));
+  const v1WashOp = Math.sin(clamp(progress(frame, tV1 - 12, Math.round(2.8 * fps))) * Math.PI) * (1 - lgnReturn);
+  const v1StripesOp = fadeIn(frame, tMainInputs - 14, 12) * lerp(1, 0.16, lgnReturn);
+  const v1StripesProg = easeInOutCubic(progress(frame, tMainInputs - 14, Math.max(30, tZones - tMainInputs + 24)));
+  const v1CombineOp = fadeIn(frame, tCombine - 12, 12) * lerp(1, 0.12, lgnReturn);
+  const v1CombineProg = easeInOutCubic(progress(frame, tCombine - 12, 26));
+  const v1HemiWash = fadeIn(frame, tMainInputs - 8, 22) * fadeOut(frame, tCombine + 18, 22) * (1 - lgnReturn);
+
+  const radFade = lerp(0.85, 0.16, lgnReturn);
+
+  // Beads along ALL four bundles (cortex beads quiet down when returning to the two LGNs!)
+  const beads: PathwayBead[] = [
+    ...streamBundleBeads("RT", "lgn", sec, { strands: [1, 3], countPerStrand: 1, speed: 0.22, radius: lerp(5.0, 5.8, lgnReturn), opacity: lerp(0.82, 0.98, lgnReturn) }),
+    ...streamBundleBeads("RN", "lgn", sec + 0.14, { strands: [1, 3], countPerStrand: 1, speed: 0.22, radius: lerp(5.0, 5.8, lgnReturn), opacity: lerp(0.82, 0.98, lgnReturn) }),
+    ...streamBundleBeads("LN", "lgn", sec + 0.28, { strands: [1, 3], countPerStrand: 1, speed: 0.22, radius: lerp(5.0, 5.8, lgnReturn), opacity: lerp(0.82, 0.98, lgnReturn) }),
+    ...streamBundleBeads("LT", "lgn", sec + 0.42, { strands: [1, 3], countPerStrand: 1, speed: 0.22, radius: lerp(5.0, 5.8, lgnReturn), opacity: lerp(0.82, 0.98, lgnReturn) }),
+    ...streamBundleBeads("RT", "v1", sec, { strands: [0, 2, 4], countPerStrand: 1, speed: 0.34, radius: 5.8, opacity: 1 - lgnReturn }),
+    ...streamBundleBeads("RN", "v1", sec + 0.11, { strands: [0, 2, 4], countPerStrand: 1, speed: 0.34, radius: 5.8, opacity: 1 - lgnReturn }),
+    ...streamBundleBeads("LN", "v1", sec + 0.23, { strands: [0, 2, 4], countPerStrand: 1, speed: 0.34, radius: 5.8, opacity: 1 - lgnReturn }),
+    ...streamBundleBeads("LT", "v1", sec + 0.37, { strands: [0, 2, 4], countPerStrand: 1, speed: 0.34, radius: 5.8, opacity: 1 - lgnReturn }),
+  ];
+
+  // Quiet-paper labels
+  const v1TopTarget = worldToScreen(1590, 506, cam);
+  const v1BlueZone = worldToScreen(1550.2, 570, cam);
+  const v1ClayZone = worldToScreen(1523.8, 570, cam);
+  const lgnRScreenEnd = worldToScreen(PW_PTS.lgnR[0], PW_PTS.lgnR[1], cam);
+
+  const v1LabelOp = fadeIn(frame, tV1, 14) * fadeOut(frame, tMacaques - 12, 12);
+  const zonesOp = fadeIn(frame, tZones - 12, 12) * fadeOut(frame, tCombine - 6, 12);
+  const macaqueOp = fadeIn(frame, tMacaques + 4, 14);
+  const lgnEndGlow = lgnReturn * 0.96;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAPER_BG, overflow: "hidden" }}>
+      {mapMix < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - mapMix }}>
+          <CellPlate transform={CELL_S07_TRANSFORM} somaGlow={0.12} inWavePhase={globalSec} inWaveOpacity={0.5} />
+        </div>
+      ) : null}
+
+      {mapMix > 0.001 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: mapMix }}>
+          <PathwayWorld
+            cam={cam}
+            bundleOp={{ RT: lerp(0.62, 0.9, lgnReturn), RN: lerp(0.62, 0.9, lgnReturn), LN: lerp(0.62, 0.9, lgnReturn), LT: lerp(0.62, 0.9, lgnReturn) }}
+            radOp={{ RT: radFade, RN: radFade, LN: radFade, LT: radFade }}
+            radDraw={{ RT: radDrawProg, RN: radDrawProg, LN: radDrawProg, LT: radDrawProg }}
+            hemiWashR={v1HemiWash * 0.8}
+            hemiWashL={v1HemiWash * 0.8}
+            v1WashOp={v1WashOp}
+            v1StripesOp={v1StripesOp}
+            v1StripesProg={v1StripesProg}
+            v1CombineOp={v1CombineOp}
+            v1CombineProg={v1CombineProg}
+            lgnRGlow={lgnEndGlow}
+            lgnLGlow={lgnEndGlow}
+            lgnRingOp={lgnEndGlow}
+            beads={beads}
+          />
+        </div>
+      ) : null}
+
+      {/* Dual colored leaders pointing cleanly from above the text to clay & blue stripes in V1_L */}
+      {zonesOp > 0.01 ? (
+        <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0, opacity: zonesOp, pointerEvents: "none" }}>
+          <line x1={1260} y1={956} x2={v1ClayZone[0]} y2={v1ClayZone[1]} stroke={LEFT_EYE_COLOR} strokeWidth={3.2} strokeLinecap="round" />
+          <circle cx={v1ClayZone[0]} cy={v1ClayZone[1]} r={8.5} fill={COLORS_PF.paperHalo} />
+          <circle cx={v1ClayZone[0]} cy={v1ClayZone[1]} r={5.5} fill={LEFT_EYE_COLOR} />
+          <line x1={1310} y1={956} x2={v1BlueZone[0]} y2={v1BlueZone[1]} stroke={RIGHT_EYE_COLOR} strokeWidth={3.2} strokeLinecap="round" />
+          <circle cx={v1BlueZone[0]} cy={v1BlueZone[1]} r={8.5} fill={COLORS_PF.paperHalo} />
+          <circle cx={v1BlueZone[0]} cy={v1BlueZone[1]} r={5.5} fill={RIGHT_EYE_COLOR} />
+        </svg>
+      ) : null}
+
+      <LabelPin
+        text="Primary visual cortex (V1)"
+        x={1310}
+        y={58}
+        align="center"
+        color={COLORS_PF.ink}
+        fontSize={46}
+        leaderColor={COLORS_PF.ink}
+        leaderStart={[1440, 118]}
+        target={v1TopTarget}
+        opacity={v1LabelOp}
+        fixedNumberReason="V1 region name"
+      />
+      <LabelPin
+        text="Eye-specific input zones"
+        x={1380}
+        y={964}
+        align="right"
+        color={COLORS_PF.ink}
+        fontSize={46}
+        opacity={zonesOp}
+      />
+      <LabelPin
+        text="Recorded in macaques"
+        x={931}
+        y={56}
+        align="center"
+        color={COLORS_PF.ink}
+        fontSize={46}
+        fontWeight={600}
+        leaderColor={COLORS_PF.ink}
+        leaderStart={[931, 118]}
+        target={[lgnRScreenEnd[0], lgnRScreenEnd[1] - 32]}
+        opacity={macaqueOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ s09: Quiet Complete Closing (no words!)
+const s09: React.FC = () => {
+  const { frame, fps, at } = useScene();
+  const sec = frame / fps;
+
+  const tItCan = at("It can");
+  const tChief = at("chief signal");
+  const tWeaken = at("still weaken");
+
+  const cam = resolveCamera(CAM_FULL);
+
+  // Quiet, complete pathway with all four bundles flowing cleanly from eyes -> LGN -> V1
+  const beads: PathwayBead[] = [
+    ...streamBundleBeads("RT", "lgn", sec, { strands: [1, 3], countPerStrand: 1, speed: 0.22, radius: 5.5 }),
+    ...streamBundleBeads("RN", "lgn", sec + 0.16, { strands: [1, 3], countPerStrand: 1, speed: 0.22, radius: 5.5 }),
+    ...streamBundleBeads("LN", "lgn", sec + 0.32, { strands: [1, 3], countPerStrand: 1, speed: 0.22, radius: 5.5 }),
+    ...streamBundleBeads("LT", "lgn", sec + 0.48, { strands: [1, 3], countPerStrand: 1, speed: 0.22, radius: 5.5 }),
+    ...streamBundleBeads("RT", "v1", sec, { strands: [1, 3], countPerStrand: 1, speed: 0.26, radius: 5.2 }),
+    ...streamBundleBeads("RN", "v1", sec + 0.15, { strands: [1, 3], countPerStrand: 1, speed: 0.26, radius: 5.2 }),
+    ...streamBundleBeads("LN", "v1", sec + 0.3, { strands: [1, 3], countPerStrand: 1, speed: 0.26, radius: 5.2 }),
+    ...streamBundleBeads("LT", "v1", sec + 0.45, { strands: [1, 3], countPerStrand: 1, speed: 0.26, radius: 5.2 }),
+  ];
+
+  // Brief retina highlight on "Can the other eye matter?" + broad gold wash on "It can."
+  const retPulse = Math.sin(clamp(progress(frame, 4, Math.round(1.6 * fps))) * Math.PI);
+  const itCanPulse = Math.sin(clamp(progress(frame, tItCan, Math.round(1.8 * fps))) * Math.PI);
+  const closingWashR = fadeIn(frame, tItCan, 14) * fadeOut(frame, tChief - 16, 18);
+
+  // On "It can." (2.28s) -> mini right LGN slice card opens cleanly above the right eye (pure cream paper!)
+  const miniSliceOp = fadeIn(frame, tItCan + 14, 18);
+  // On "chief signal": small spike trace opens beside the mini slice; slows/shrinks on "still weaken"
+  const weakenProg = easeInOutCubic(progress(frame, tWeaken, 18));
+  const weakenPulse = 0.5 + 0.5 * Math.sin(sec * 5.0);
+  const miniTraceOp = fadeIn(frame, tChief - 16, 14);
+  const miniTraceSec = INITIAL_TRACE_SEC + sec;
+  const activeSpikes = frame >= tWeaken + 8 ? SPIKES_WEAK : SPIKES_STRONG;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAPER_BG, overflow: "hidden" }}>
+      <PathwayWorld
+        cam={cam}
+        retinaGlow={{ RT: retPulse * 0.8, RN: retPulse * 0.8, LN: retPulse * 0.8, LT: retPulse * 0.8 }}
+        bundleOp={{ RT: 0.68, RN: 0.68, LN: 0.68, LT: 0.68 }}
+        radOp={{ RT: 0.62, RN: 0.62, LN: 0.62, LT: 0.62 }}
+        hemiWashR={closingWashR * 0.95}
+        hemiWashL={itCanPulse * 0.9}
+        lgnRingOp={itCanPulse * 0.9}
+        v1StripesOp={0.82}
+        v1StripesProg={1}
+        v1CombineOp={0.62}
+        v1CombineProg={1}
+        beads={beads}
+      />
+
+      {/* Small right LGN slice cap on pure cream paper top-left (above eye_R y=264, clear of hemi_R) */}
+      <MiniLgnCap
+        x={96}
+        y={58}
+        width={220}
+        height={164}
+        swapColors={0}
+        highlightLayer={frame >= tWeaken ? 4 : undefined}
+        highlightPulse={weakenPulse}
+        opacity={miniSliceOp}
+      />
+
+      {/* Quiet mini spike trace beside mini LGN cap (ticks slower on "still weaken"; zero words!) */}
+      {miniTraceOp > 0.01 ? (
+        <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0, opacity: miniTraceOp, pointerEvents: "none" }}>
+          <SpikeBaseline
+            x={338}
+            y={96}
+            width={230}
+            height={52}
+            spikes={activeSpikes}
+            trialSec={miniTraceSec}
+            windowSec={STRIP_WINDOW_SEC}
+            opacity={1}
+            tickWidth={2.6}
+          />
+          {/* Small slate-blue (other eye) dot arriving at Layer 4 edge on "still weaken" */}
+          {weakenProg > 0.02 ? (
+            <circle
+              cx={lerp(338, 250, weakenProg)}
+              cy={lerp(122, 134, weakenProg)}
+              r={7.5}
+              fill={RIGHT_EYE_COLOR}
+              stroke="#fff8f0"
+              strokeWidth={2.2}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ------------------------------------------------------------------ Shared brand cards
+
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s03b,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10_end_card,
+};

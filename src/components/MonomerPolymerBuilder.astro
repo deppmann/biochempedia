@@ -50,7 +50,7 @@
   const NS = 'http://www.w3.org/2000/svg';
   type Kind = 'sugar' | 'amino' | 'nucleotide' | 'fat';
   const KINDS: Record<Kind, { block: string; add: string; fill: string; job: string; elem: string }> = {
-    sugar: { block: 'sugar', add: '+ Add a simple sugar', fill: '#0b6e78', job: 'quick energy; plant cell walls', elem: 'C, H, O' },
+    sugar: { block: 'sugar', add: '+ Add a simple sugar', fill: '#0b6e78', job: 'quick energy; short-term energy storage; plant cell walls', elem: 'C, H, O' },
     amino: { block: 'amino acid', add: '+ Add an amino acid', fill: '#a8500a', job: 'building tissues; running cell processes', elem: 'C, H, O, N (often S)' },
     nucleotide: { block: 'nucleotide', add: '+ Add a nucleotide', fill: '#6b4f99', job: 'storing and passing on genetic information', elem: 'C, H, O, N, P' },
     fat: { block: 'fatty acid', add: '+ Add a fatty acid', fill: '#7d5a06', job: 'long-term energy storage; insulation; cell membranes (lipids)', elem: 'mostly C, H, O' },
@@ -162,12 +162,12 @@
         rBlocks.textContent = `1 glycerol + ${plural(n, 'fatty acid')}`;
         rLinks.textContent = `${n} (one for each fatty acid joined)`;
         rWater.textContent = 'not counted in this sketch: the n − 1 rule is for chains of monomers';
-        rJob.textContent = n === FAT_MAX ? 'long-term energy storage; insulation (other lipids form cell membranes)' : KINDS.fat.job;
+        rJob.textContent = n === FAT_MAX ? 'long-term energy storage; insulation (other lipids form cell membranes)' : n === 0 ? 'none yet' : 'not a complete fat yet';
       } else {
         rBlocks.textContent = String(n);
         rLinks.textContent = n === 0 ? '0' : `${n} − 1 = ${n - 1}`;
         rWater.textContent = n === 0 ? '0' : `${n - 1} water ${n - 1 === 1 ? 'molecule' : 'molecules'}`;
-        rJob.textContent = n === 0 ? 'none yet' : n < 2 ? 'one monomer is not yet a polymer' : KINDS[kind].job;
+        rJob.textContent = n === 0 ? 'none yet' : n < 2 ? 'one monomer is not yet a polymer' : kind === 'sugar' && n === 2 ? 'quick energy' : KINDS[kind].job;
       }
       rName.textContent = name;
       rElem.textContent = KINDS[kind].elem;

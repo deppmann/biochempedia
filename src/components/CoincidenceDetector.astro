@@ -4,13 +4,15 @@
  * arrive together. The learner switches calcium and DAG on and off and sets how strongly
  * each contact alone favors the membrane (the lesson's example: say thirtyfold). The model
  * is the lesson's: binding energies add, so preferences multiply (K(both) = K(C1) x K(C2));
- * only the pair holds the enzyme firmly enough to free the active site. The slider changes
- * the numbers, not the rule. Labelled blocks and bars only. Self-contained vanilla-TS island.
+ * only the pair holds the enzyme firmly enough to keep the active site free; one signal
+ * alone gives a weak response, not none (the lesson: graded, not all-or-none). The slider changes
+ * the numbers, not the rule; it starts at 11 so that the weakest pair (11 x 11 = 121) still beats
+ * the strongest single contact (100). Labelled blocks and bars only. Self-contained vanilla-TS island.
  */
 ---
 
 <figure class="cd card" data-coincidence>
-  <figcaption class="cd-head">Coincidence detector: conventional PKC needs both signals<span class="cd-chip">⚙ original · interactive</span></figcaption>
+  <figcaption class="cd-head">Coincidence detector: conventional PKC needs both signals for a strong response<span class="cd-chip">⚙ original · interactive</span></figcaption>
 
   <svg class="cd-svg" viewBox="0 0 360 220" role="img" aria-label="Conventional protein kinase C either loose in the cytosol or held on the inner face of the membrane by its calcium-bound C2 domain and its DAG-bound C1 domain, with a bar showing how strongly the membrane is favored" data-stage></svg>
 
@@ -21,12 +23,12 @@
   </fieldset>
   <div class="cd-slide">
     <label for="cd-k">Each contact alone favors the membrane by (say): <strong data-kval>30</strong>-fold</label>
-    <input id="cd-k" type="range" min="2" max="100" step="1" value="30" data-k />
+    <input id="cd-k" type="range" min="11" max="100" step="1" value="30" data-k />
   </div>
 
   <p class="cd-verdict" data-verdict role="status"></p>
 
-  <p class="cd-foot">Keep the rule: neither signal alone is enough, because only the pair holds a conventional PKC at the membrane firmly enough to free its active site. Thirtyfold is the lesson's example, not a measured value, and this is true of conventional PKC, not of every PKC. This is a sketch of the logic. The slider's range, 2 to 100, is this sketch's own, and the lesson states no threshold.</p>
+  <p class="cd-foot">Keep the rule: either signal alone gives only a weak response, because only the pair holds a conventional PKC at the membrane firmly enough to keep its active site free. Thirtyfold is the lesson's example, not a measured value, and this is true of conventional PKC, not of every PKC. This is a sketch of the logic. The slider's range, 11 to 100, is this sketch's own, chosen so that the weakest pair (11 × 11 = 121-fold) still beats the strongest single contact (100-fold). The lesson states no threshold.</p>
 </figure>
 
 <script>
@@ -57,29 +59,29 @@
       stage.appendChild(el('text', { x: 8, y: 22, 'font-size': 9, fill: INK }, 'membrane'));
       stage.appendChild(el('text', { x: 8, y: 58, 'font-size': 9, fill: INK }, 'inner face, cytosol'));
       // DAG heads
-      for (const x of [214, 250, 286]) {
+      for (const x of [104, 120, 136]) {
         stage.appendChild(el('rect', { x: x - 6, y: 42, width: 12, height: 8, rx: 2, fill: hasDag ? '#7a5ea8' : '#fff', stroke: hasDag ? '#7a5ea8' : FAINT, 'stroke-width': 1.2 }));
       }
-      stage.appendChild(el('text', { x: 250, y: 22, 'font-size': 9, 'text-anchor': 'middle', fill: hasDag ? '#7a5ea8' : INK }, hasDag ? 'DAG present' : 'no DAG'));
+      stage.appendChild(el('text', { x: 120, y: 22, 'font-size': 9, 'text-anchor': 'middle', fill: hasDag ? '#7a5ea8' : INK }, hasDag ? 'DAG present' : 'no DAG'));
       // calcium dots
-      if (hasCa) for (const [x, y] of [[104, 62], [136, 74], [78, 80], [150, 58]]) {
+      if (hasCa) for (const [x, y] of [[178, 48], [198, 47], [218, 49], [238, 47]]) {
         stage.appendChild(el('circle', { cx: x, cy: y, r: 3.2, fill: '#b8860b' }));
       }
-      stage.appendChild(el('text', { x: 140, y: 22, 'font-size': 9, 'text-anchor': 'middle', fill: hasCa ? '#b8860b' : INK }, hasCa ? 'calcium high' : 'calcium low'));
-      // kinase: C2, C1, pseudosubstrate, kinase domain
-      const y = both ? 52 : 112, x0 = 100, w = 40;
+      stage.appendChild(el('text', { x: 212, y: 22, 'font-size': 9, 'text-anchor': 'middle', fill: hasCa ? '#b8860b' : INK }, hasCa ? 'calcium high' : 'calcium low'));
+      // kinase: C1, C2, kinase domain, and the pseudosubstrate; one signal alone brings it part of the way
+      const y = both ? 52 : hasCa || hasDag ? 74 : 112, x0 = 100, w = 40;
       const kh = both ? 24 : 36;
       const blocks: { name: string; fill: string; on: boolean }[] = [
-        { name: 'C2', fill: '#b8860b', on: hasCa },
         { name: 'C1', fill: '#7a5ea8', on: hasDag },
+        { name: 'C2', fill: '#b8860b', on: hasCa },
       ];
       blocks.forEach((b, i) => {
         const x = x0 + i * (w + 4);
         stage.appendChild(el('rect', { x, y, width: w, height: 24, rx: 5, fill: '#fff' }));
         stage.appendChild(el('rect', { x, y, width: w, height: 24, rx: 5, fill: b.fill, opacity: b.on ? 1 : 0.45 }));
         stage.appendChild(el('text', { x: x + w / 2, y: y + 16, 'font-size': 10, 'text-anchor': 'middle', 'font-weight': 700, fill: '#fff' }, b.name));
-        if (b.on && !both) stage.appendChild(el('text', { x: x + w / 2, y: y - 4, 'font-size': 9, 'text-anchor': 'middle', fill: b.fill }, 'weak contact'));
-        if (both) stage.appendChild(el('line', { x1: x + w / 2, y1: y, x2: x + w / 2, y2: 44, stroke: b.fill, 'stroke-width': 1.5, 'stroke-dasharray': '2 2' }));
+        if (b.on && !both) stage.appendChild(el('text', { x: x + w / 2 + 5, y: y - 6, 'font-size': 9, fill: b.fill }, 'weak contact'));
+        if (b.on) stage.appendChild(el('line', { x1: x + w / 2, y1: y, x2: x + w / 2, y2: 44, stroke: b.fill, 'stroke-width': 1.5, 'stroke-dasharray': '2 2' }));
       });
       const kx = x0 + 2 * (w + 4);
       stage.appendChild(el('rect', { x: kx, y, width: 92, height: kh, rx: 5, fill: '#4b4b55' }));
@@ -92,7 +94,7 @@
       } else {
         stage.appendChild(el('rect', { x: kx + 8, y: y + 19, width: 76, height: 13, rx: 4, fill: '#fff', stroke: '#c0392b', 'stroke-width': 1.5 }));
         stage.appendChild(el('text', { x: kx + 46, y: y + 29, 'font-size': 9, 'text-anchor': 'middle', fill: '#c0392b' }, 'pseudosubstrate'));
-        stage.appendChild(el('text', { x: 180, y: y + 48, 'font-size': 10, 'text-anchor': 'middle', 'font-weight': 700, fill: INK }, 'pseudosubstrate in the active site: kinase off'));
+        stage.appendChild(el('text', { x: 180, y: y + 48, 'font-size': 10, 'text-anchor': 'middle', 'font-weight': 700, fill: INK }, hasCa || hasDag ? 'pseudosubstrate mostly in the active site: weak response' : 'pseudosubstrate in the active site: kinase off'));
       }
       // preference bar, log scale up to k*k at the slider's maximum (10,000)
       const bx = 20, bw = 320, by = 184;
@@ -106,13 +108,14 @@
     function render() {
       const hasCa = ca.checked, hasDag = dag.checked, k = Number(slider.value);
       kval.textContent = String(k);
+      slider.setAttribute('aria-valuetext', `${k}-fold`);
       const favor = (hasCa ? k : 1) * (hasDag ? k : 1);
       draw(hasCa, hasDag, k, favor);
       const both = hasCa && hasDag;
       let v: string;
-      if (both) v = `Calcium lets C2 land on the membrane and C1 finds DAG. Binding energies add, so preferences multiply: ${fold(k)} × ${fold(k)} is about ${fold(k * k)}-fold. In this sketch, only the pair holds the enzyme there firmly enough to pull the pseudosubstrate out of the active site, so the kinase works.`;
-      else if (hasCa) v = `Calcium alone lets C2 touch the membrane, favoring it about ${fold(k)}-fold. That is weak: the contact is too weak to hold the enzyme firmly enough to pull the pseudosubstrate out, so the kinase stays off. DAG is missing.`;
-      else if (hasDag) v = `DAG alone gives C1 a contact that favors the membrane about ${fold(k)}-fold. That is weak: the contact is too weak to hold the enzyme firmly enough to pull the pseudosubstrate out, so the kinase stays off. Calcium is missing.`;
+      if (both) v = `Calcium lets C2 land on the membrane and C1 finds DAG. Binding energies add, so preferences multiply: ${fold(k)} × ${fold(k)} is about ${fold(k * k)}-fold. In this sketch, only the pair holds the enzyme there firmly enough to keep the pseudosubstrate out of the active site, so the kinase works.`;
+      else if (hasCa) v = `Calcium alone lets C2 touch the membrane, favoring it about ${fold(k)}-fold. That contact is too weak to keep the pseudosubstrate out for long, so the kinase responds only weakly. DAG is missing.`;
+      else if (hasDag) v = `DAG alone gives C1 a contact that favors the membrane about ${fold(k)}-fold. That contact is too weak to keep the pseudosubstrate out for long, so the kinase responds only weakly. Calcium is missing.`;
       else v = 'With neither signal the enzyme is folded shut in the cytosol, with its pseudosubstrate blocking the active site. Switch on calcium and DAG to see what a single signal does, then both.';
       verdict.textContent = v;
     }

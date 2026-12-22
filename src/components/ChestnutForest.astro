@@ -72,7 +72,7 @@
   <div class="cf-result" data-result></div>
 
   <p class="cf-assume">Made up for this sketch (not measurements): resistance is one trait with three levels, none, some and strong. Low variation: 2 trees have some resistance. High variation: 12 have some and 6 have strong. A tree lives through one year of the blight with a chance of 2, 30 or 80 in 100 (none, some, strong), and through the warmer climate with 30, 70 or 95 in 100. Habitat loss clears one strip of 5 places a year, up to 10 strips, and cleared ground stays empty, whatever a tree’s resistance. Each empty place next to a survivor has a 50 in 100 chance of a seedling that copies that parent and counts as a tree at once. No migration, no new traits, no other species. The forest stands for the whole species.</p>
-  <p class="cf-foot">Rule to keep: a population with more genetic variation is more likely to have survivors that pass on a helpful trait, but only if that trait is already present. This is a sketch of the logic, not a prediction for real chestnuts.</p>
+  <p class="cf-foot">Rule to keep: a population with more genetic variation is more likely to have survivors that pass on a helpful trait, but when a change comes fast, usually only if that trait is already present. This is a sketch of the logic, not a prediction for real chestnuts.</p>
 </figure>
 
 <script>
@@ -332,7 +332,7 @@
       } else if (s.after === 0) {
         t = `In this sketch, year ${shown}: no tree lived through the ${nm}.`;
       } else {
-        t = `In this sketch, year ${shown}: ${s.after} of ${s.start} trees lived through the ${nm}. Survivors made seedlings with their own resistance. The forest has ${s.end} trees.`;
+        t = `In this sketch, year ${shown}: ${s.after} of ${s.start} trees lived through the ${nm}.${s.end > s.after ? ' Survivors made seedlings with their own resistance.' : ''} The forest has ${s.end} trees.`;
       }
       if (s.end === 0) {
         t += ` No trees are left, and none can come in, so in this sketch the species is extinct. A real species might still live elsewhere.`;
@@ -340,6 +340,7 @@
         const res = s.g.filter((v) => v >= 1).length;
         t += res * 2 > s.end
           ? ` In this sketch, most living trees now carry some resistance, inherited from survivors.`
+          : res * 2 === s.end ? ` In this sketch, half of the living trees carry some resistance.`
           : ` In this sketch, most living trees still have no resistance.`;
       }
       return t;

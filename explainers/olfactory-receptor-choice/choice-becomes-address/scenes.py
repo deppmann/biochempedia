@@ -321,8 +321,8 @@ class S12(SpokenScene):
                             .move_to([x+dx,-1.3+h/2,0]),label(name,x+dx,-1.85,TEXT,22))
             return content
         # Simultaneous fixed states: no ordered activity levels or animated heights.
-        panels=VGroup(panel(-3.1,"one activity level",(1.7,2.5,1.0,2.0)),
-                      panel(3.1,"another activity level",(2.4,1.3,1.9,.8)))
+        panels=VGroup(panel(-3.1,"one activity level",(1.7,2.5,2.0,1.0)),
+                      panel(3.1,"another activity level",(2.4,1.3,.8,1.9)))
         self.add(panels,label("Expression levels • illustrative comparisons",0,-2.95,TEXT,28),
                  label("Serizawa and colleagues, 2006",0,3.4,GREY,28))
         self.at("found four")

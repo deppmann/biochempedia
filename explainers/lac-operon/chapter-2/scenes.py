@@ -155,12 +155,23 @@ def partial_diploid(upper=None, lower=None, roam=False):
 
 
 def hook_world():
+    # two haploid mutants in two SEPARATE cells: in one shared cell the lacI+ copy would switch the O+ copy off
     w = partial_diploid(
         upper={"i_state": "broken", "lamp_state": "on"},
         lower={"op_state": "altered", "lamp_state": "on"},
     )
+    cells = VGroup()
+    for y, rail, name in ((UPPER_Y, w.upper, "cell 1"), (LOWER_Y, w.lower, "cell 2")):
+        c = cell_outline()
+        c.stretch_to_fit_height(2.1).move_to([0, y + 0.22, 0])
+        cells.add(c)
+        tag = boxed_label(name, color=GREY, size=24, pad=0.12, fill_opacity=0.08).move_to(rail.name_label)
+        rail.name_label.become(tag)
+    w.remove(w.cell)
+    w.cell = cells
+    w.add_to_back(cells)
     q = T("?", 76, TEXT, weight=BOLD).move_to([0, 2.08, 0])
-    no_inducer = chip("no inducer", YELLOW, 28).move_to([3.0, 2.22, 0])
+    no_inducer = chip("no inducer", YELLOW, 28).move_to([3.0, 3.05, 0])
     w.add(q, no_inducer)
     w.question, w.no_inducer = q, no_inducer
     pulse(w.upper.lamp[0], base=4, amp=1.5, speed=2.1)

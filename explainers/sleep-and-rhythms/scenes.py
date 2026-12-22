@@ -393,22 +393,40 @@ class S17Reveal(TimedScene):
 
 class S18Lesion1(TimedScene):
     def construct(self):
-        # Ventral schematic: olfactory bulbs anterior, hemispheres, optic nerves,
-        # crossing, and a narrowing brainstem posterior. Labels stay outside.
-        outline=VMobject(color=GREY,fill_color=GREY,fill_opacity=.08,stroke_width=4)
-        pts=[[-1.1,2.5,0],[-1.9,2.1,0],[-2.3,1,0],[-2.25,-.6,0],[-1.7,-1.8,0],[-.65,-2.2,0],[-.5,-3,0],[.5,-3,0],[.65,-2.2,0],[1.7,-1.8,0],[2.25,-.6,0],[2.3,1,0],[1.9,2.1,0],[1.1,2.5,0],[0,2.15,0],[-1.1,2.5,0]]
-        outline.set_points_smoothly(pts)
-        bulbs=VGroup(*[Ellipse(width=.9,height=1.25,color=GREY,fill_opacity=.1).move_to([x,2.35,0]) for x in [-.65,.65]])
-        mid=Line([0,1.9,0],[0,1.35,0],color=GREY,stroke_opacity=.5)
-        chiasm=VGroup(Line([-1.5,.3,0],[.95,-1.1,0],color=GREY,stroke_width=12),Line([1.5,.3,0],[-.95,-1.1,0],color=GREY,stroke_width=12))
-        scn=VGroup(*[Ellipse(width=.82,height=.85,color=TEAL,fill_opacity=.85).move_to([x,.85,0]) for x in [-.49,.49]])
-        self.add(outline,bulbs,mid,chiasm,T('rat brain · ventral schematic',30,GREY).move_to([0,3.45,0]),T('optic chiasm',28,GREY).move_to([4.2,-1.3,0]),Line([1,-.65,0],[2.9,-1.3,0],color=GREY),T('olfactory bulbs',26,GREY).move_to([-4.2,2.5,0]),Line([-1,2.5,0],[-2.8,2.5,0],color=GREY))
-        self.at('In rats');self.play(FadeIn(scn),run_time=.35)
+        # Left: the rat brain from BELOW, nose end at the top. Right: a slice through the crossing, seen from the front.
+        # The SCN is a pair that sits directly on top of the chiasm, one on each side of the third ventricle.
+        X,Y=-3.3,-.1
+        def at(p): return [np.array([X+a,Y+b,0]) for a,b in p]
+        def smooth(p,**k): return VMobject(**k).set_points_smoothly(at(p))
+        outline=smooth([(-1.0,2.2),(-1.75,1.75),(-2.2,.7),(-2.2,-.7),(-1.7,-1.65),(-.75,-1.95),(-.55,-2.75),(.55,-2.75),(.75,-1.95),(1.7,-1.65),(2.2,-.7),(2.2,.7),(1.75,1.75),(1.0,2.2),(0,1.95),(-1.0,2.2)],color=GREY,fill_color=GREY,fill_opacity=.08,stroke_width=4)
+        bulbs=VGroup(*[Ellipse(width=.85,height=1.15,color=GREY,fill_color='#20242E',fill_opacity=1).move_to([X+x,Y+2.25,0]) for x in [-.6,.6]])
+        mid=Line([X,Y+1.75,0],[X,Y+.75,0],color=GREY,stroke_opacity=.5)
+        hypo=Ellipse(width=.8,height=.75,color=GREY,stroke_width=2,fill_opacity=.08).move_to([X,Y-.62,0])
+        stem=VGroup(smooth([(-.75,-1.95),(-.62,-1.3),(0,-1.08),(.62,-1.3),(.75,-1.95)],color=GREY,stroke_width=2),Line([X-.62,Y-1.62,0],[X+.62,Y-1.62,0],color=GREY,stroke_width=2,stroke_opacity=.6))
+        # optic nerve of each side -> crossing -> optic tract of the other side
+        chiasm=VGroup(*[smooth([(k*1.2,1.35),(k*.62,.72),(k*.2,.3),(-k*.2,.02),(-k*.72,-.25),(-k*1.45,-.72),(-k*2.08,-1.0)],color=GREY,stroke_width=13,stroke_opacity=.6) for k in (1,-1)]).set_z_index(2)
+        # from below they lie BEHIND the chiasm, so here they show through it
+        scn=VGroup(*[Ellipse(width=.3,height=.4,color=TEAL,fill_opacity=.55,stroke_width=2).move_to([X+x,Y+.17,0]) for x in [-.17,.17]])
+        SX,SY=3.45,.05
+        dome=VMobject(color=GREY,fill_color=GREY,fill_opacity=.08,stroke_width=4).set_points_smoothly([np.array([SX+a,SY+b,0]) for a,b in [(0,1.72),(1.1,1.75),(2.1,1.0),(2.35,-.1),(1.9,-1.2),(1.0,-1.5),(.45,-1.42),(0,-1.45),(-.45,-1.42),(-1.0,-1.5),(-1.9,-1.2),(-2.35,-.1),(-2.1,1.0),(-1.1,1.75),(0,1.72)]])
+        fissure=Line([SX,SY+1.7,0],[SX,SY+.75,0],color=GREY,stroke_width=2.5)
+        third=Line([SX,SY-.45,0],[SX,SY-1.18,0],color=BLUE,stroke_width=6)
+        bar=Ellipse(width=1.5,height=.3,color=GREY,fill_color=GREY,fill_opacity=.75).move_to([SX,SY-1.5,0])
+        scn2=VGroup(*[Ellipse(width=.34,height=.44,color=TEAL,fill_opacity=.9,stroke_width=2).move_to([SX+x,SY-1.12,0]) for x in [-.26,.26]])
+        level=DashedLine([X-2.55,Y+.17,0],[X+2.55,Y+.17,0],color=YELLOW,stroke_width=2,stroke_opacity=.6)
+        self.add(outline,bulbs,mid,hypo,stem,scn2[0].copy().set_opacity(0),chiasm,level,dome,fissure,third,bar,
+                 T('rat brain, seen from below',28,GREY).move_to([X,3.45,0]),T('slice at the dashed line',28,GREY).move_to([SX,3.45,0]),
+                 T('olfactory bulbs',22,GREY).move_to([X-2.4,2.78,0]),Line([X-1.45,2.6,0],[X-.95,2.35,0],color=GREY,stroke_width=2),
+                 T('optic nerve, cut',24,GREY).move_to([X+3.1,1.95,0]),Line([X+2.0,1.8,0],[X+1.2,1.2,0],color=GREY,stroke_width=2),
+                 T('third ventricle',22,BLUE).move_to([SX-1.12,.2,0]),Line([SX-.7,.02,0],[SX-.06,-.6,0],color=BLUE,stroke_width=2),
+                 T('optic chiasm',26,GREY).move_to([.16,-.72,0]),T('optic tract',22,GREY).move_to([-.15,-1.75,0]),Line([-.85,-1.62,0],[X+1.85,Y-1.02,0],color=GREY,stroke_width=2),Line([.5,-.98,0],[SX-.74,SY-1.5,0],color=GREY,stroke_width=2),Line([-.92,-.6,0],[X+.44,Y-.06,0],color=GREY,stroke_width=2))
+        both=VGroup(scn,scn2); through=T('SCN shown through the chiasm',22,GREY).move_to([X,-3.3,0])
+        self.at('In rats');self.play(FadeIn(both),FadeIn(through),run_time=.35)
         self.at('suprachiasmatic nucleus')
-        label=VGroup(T('suprachiasmatic',28,TEAL),T('nucleus (SCN)',28,TEAL)).arrange(DOWN,buff=.12).move_to([-4.35,.85,0])
-        self.play(FadeIn(label),Create(Line([-2.65,.85,0],[-.95,.85,0],color=TEAL)),run_time=.4)
-        self.at('just above the optic chiasm');self.play(Indicate(chiasm,scale_factor=1.05),run_time=.35)
-        self.play(scn.animate.set_fill(GREY,.25).set_stroke(GREY),Create(Cross(scn,stroke_color=RED,stroke_width=7)),FadeIn(T('SCN destroyed',30,RED).move_to([4.2,1.3,0])),run_time=.45)
+        label=VGroup(T('suprachiasmatic nucleus (SCN),',28,TEAL),T('a pair, one on each side',26,TEAL)).arrange(DOWN,buff=.12).move_to([SX+.2,-2.95,0])
+        self.play(FadeIn(label),Create(Line([SX+1.5,-2.5,0],[SX+.44,SY-1.18,0],color=TEAL,stroke_width=2)),run_time=.4)
+        self.at('just above the optic chiasm');self.play(Indicate(bar,color=TEXT,scale_factor=1.08),run_time=.35)
+        self.play(both.animate.set_fill(GREY,.25).set_stroke(GREY),*[Create(Cross(m,stroke_color=RED,stroke_width=6)) for m in both],FadeIn(T('SCN destroyed',28,RED).move_to([SX,2.45,0])),run_time=.45)
         self.finish()
 
 class S19Lesion2(TimedScene):

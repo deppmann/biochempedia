@@ -5,9 +5,10 @@
    library, which must be the same on every run.
 
    Run: node scripts/test-film-timelines.mjs   (in `npm test` and in CI) */
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseVtt, transcriptLines, sceneTimes, timingStatus, lessonOutline, filmRegion, applyMap, saidAt, jsxAttrs } from './film-timelines/lib.mjs';
+import { parseVtt, transcriptLines, sceneTimes, levelStarts, timingStatus, lessonOutline, filmRegion, applyMap, saidAt, jsxAttrs } from './film-timelines/lib.mjs';
 import { coverage } from './film-timelines/report.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
@@ -225,6 +226,23 @@ Text.
     eq(a.rows.find((r) => r.key === key)?.status, 'mapped', `${key} is mapped`);
   }
   console.log(`  coverage: ${JSON.stringify(s)} of ${a.films} films; ${a.withQuestion} ask a question; scenes ${a.scenes.matched}/${a.scenes.spoken}`);
+}
+
+/* ---- "Jump to your level": every ladder film's levels start on a spoken line, in order (src/lib/film-levels.ts) */
+{
+  let films = 0;
+  for (const d of readdirSync(join(ROOT, 'explainers')).filter((x) => x.startsWith('method-'))) {
+    const script = JSON.parse(readFileSync(join(ROOT, 'explainers', d, 'script.json'), 'utf8'));
+    if (!script.rungs) continue;
+    films++;
+    const cues = parseVtt(readFileSync(join(ROOT, 'public/explainers', d, 'explainer.vtt'), 'utf8'));
+    const at = levelStarts(script, cues, 999);
+    eq(at.map((x) => x.level), Object.keys(script.rungs), `${d}: every level has a start (a scene whose words the captions do not carry leaves the page without its level links)`);
+    eq(at[0]?.start, 0, `${d}: the first level starts the film`);
+    ok(at.slice(1).every((x) => cues.some((c) => c.start - x.start >= 0 && c.start - x.start < 0.11)), `${d}: each level starts with a caption`, JSON.stringify(at));
+  }
+  ok(films > 100, 'the ladder films are found', String(films));
+  eq(levelStarts({ scenes: [{ id: 'a', caption: 'One two three four.' }] }, [{ start: 0, end: 2, text: 'One two three four.' }], 2), [], 'a film with no levels has no level starts');
 }
 
 if (failed) { console.error(`✗ test-film-timelines: ${failed} failed, ${passed} passed`); process.exit(1); }

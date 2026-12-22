@@ -2,7 +2,7 @@
 /**
  * WaterPotentialLadder — a water-potential ladder from soil to air along the lesson's path
  * (soil, root, xylem upward, leaf, air through the stomata). Each block sits at its total
- * water potential in MPa. Only the lesson's rules are used: water moves toward lower total
+ * water potential in MPa. Only the lesson's rules are used: on this path water moves toward lower total
  * water potential; Psi = Psi_s + Psi_p + Psi_g; Psi_g about 0.01 MPa per metre of height;
  * air Psi = (RT / molar volume of water) x ln(RH), about 135 MPa x ln(RH) at 20 degrees C.
  * Root -0.6 MPa and leaf -1.5 MPa are the lesson's illustrative values. Self-contained
@@ -39,7 +39,7 @@
   <p class="wpl-why" data-why role="status"></p>
 
   <p class="wpl-assume">In this sketch: illustrative values, not a measured plant; 20 °C; steady flow; gravity about 0.01 MPa per m. The root (−0.6 MPa) and the leaf (−1.5 MPa) are the lesson’s illustrative values; the slider ranges are chosen for the sketch (the lesson cites air at 50 to 80% relative humidity). Blocks and arrows are a schematic of the route, not anatomy.</p>
-  <p class="wpl-foot">Rule to keep: water always moves toward lower total water potential. Evaporation powers the pull, and cohesion passes it down continuous xylem columns; the plant does not pump the water up.</p>
+  <p class="wpl-foot">Rule to keep: water crossing a membrane moves toward lower total water potential, while sap inside an open tube follows pressure plus height. Evaporation powers the pull, and cohesion passes it down continuous xylem columns; the plant does not pump the water up.</p>
 </figure>
 
 <script>
@@ -114,6 +114,9 @@
       const airR = parseFloat(dec(airRaw).replace(MINUS, '-')); // value as displayed, MPa
       const air = airR * 100; // hundredths
 
+      rhIn!.setAttribute('aria-valuetext', rh + ' percent');
+      soilIn!.setAttribute('aria-valuetext', fmtT(soil) + ' megapascals');
+      hIn!.setAttribute('aria-valuetext', h + ' meters');
       rhOut!.textContent = String(rh);
       soilOut!.textContent = fmtT(soil);
       hOut!.textContent = String(h);
@@ -178,12 +181,12 @@
       if (allOk) {
         const steps = [s1, s2, s3];
         const big = steps.reduce((m, x) => (-x.diff > -m.diff ? x : m));
-        s = `Every step runs downhill in this sketch: soil ${fmtT(soil)}, root ${fmtT(ROOT)}, leaf ${fmtT(leaf)}, air ${dec(airR)} MPa. Water moves toward lower total water potential, and the biggest drop is ${big.from} to ${big.to}. `;
+        s = `Every step runs downhill in this sketch: soil ${fmtT(soil)}, root ${fmtT(ROOT)}, leaf ${fmtT(leaf)}, air ${dec(airR)} MPa. On this path water moves toward lower total water potential, and the biggest drop is ${big.from} to ${big.to}. `;
       } else {
         const bad = [s1, s2, s3].filter((x) => !x.ok);
         s = bad.map((x) => x.eq
           ? `${x.from[0].toUpperCase() + x.from.slice(1)} and ${x.to} are equal, so in this sketch there is no net movement from ${x.from} into ${x.to}. `
-          : `In this sketch the ${x.from} (${x.from === 'air' ? dec(x.a / 100) : fmtT(x.a)} MPa) is below the ${x.to} (${x.to === 'air' ? dec(x.b / 100) : fmtT(x.b)} MPa), so water would not move from ${x.from} into ${x.to}, because water moves toward lower total water potential. `
+          : `In this sketch the ${x.from} (${x.from === 'air' ? dec(x.a / 100) : fmtT(x.a)} MPa) is below the ${x.to} (${x.to === 'air' ? dec(x.b / 100) : fmtT(x.b)} MPa), so water would not move from ${x.from} into ${x.to}, because water crossing between them moves toward lower total water potential. `
         ).join('');
       }
       s += h > 0

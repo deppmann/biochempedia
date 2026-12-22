@@ -14,8 +14,8 @@
   <figcaption class="hls-head">Homeostatic loop stepper: sweating, shivering and the set point<span class="hls-chip">⚙ original · interactive</span></figcaption>
 
   <div class="hls-figs">
-    <svg class="hls-svg" viewBox="0 0 316 252" role="img" aria-label="The parts of the loop as five labeled boxes with arrows" data-diagram></svg>
-    <svg class="hls-svg" viewBox="0 0 340 250" role="img" aria-label="Plot of the variable against time in relative units, with the set point and the normal range" data-plot></svg>
+    <svg class="hls-svg" viewBox="0 0 316 252" role="img" aria-label="Diagram of the parts in the chosen case, as labeled boxes" data-diagram></svg>
+    <svg class="hls-svg" viewBox="0 0 340 250" role="img" aria-label="Plot of the variable against time in relative units" data-plot></svg>
   </div>
 
   <div class="hls-ctl">
@@ -197,7 +197,7 @@
         diagram.appendChild(svg('text', { x: L, y: 218, 'font-size': 9, fill: INK }, 'each response amplifies'));
         diagram.appendChild(svg('text', { x: L, y: 230, 'font-size': 9, fill: INK }, 'the change'));
       } else {
-        box(L, R1, '1 regulated variable', ['egg temperature', 'in hot air']);
+        box(L, R1, '1 variable', ['egg temperature,', 'not regulated']);
         box(L, R2, '2 set point', ['none in this sketch'], { dash: true });
         box(R, R1, '3 sensor', ['none in this sketch'], { dash: true });
         box(R, R2, '4 integrator', ['none in this sketch'], { dash: true });
@@ -219,10 +219,10 @@
         const rr = ser.ref[N];
         // normal range band and set point, which step at the change
         plot.appendChild(svg('rect', { x: PL, y: Y(BASE + HALF), width: X(T0) - PL, height: Y(BASE - HALF) - Y(BASE + HALF), fill: TEAL, opacity: 0.14 }));
-        plot.appendChild(svg('rect', { x: X(T0), y: Y(rr + HALF), width: PR - X(T0), height: Y(rr - HALF) - Y(rr + HALF), fill: TEAL, opacity: 0.14 }));
+        plot.appendChild(svg('rect', { x: X(T0), y: Y(BASE + HALF), width: PR - X(T0), height: Y(BASE - HALF) - Y(BASE + HALF), fill: TEAL, opacity: 0.14 }));
         plot.appendChild(svg('path', { d: `M${PL} ${Y(BASE)} H${X(T0)} V${Y(rr)} H${PR}`, fill: 'none', stroke: TEAL, 'stroke-width': 1.4 }));
         T(PR + 5, Y(rr) + 3, 'set point', { fill: TEAL });
-        T(PR + 5, Y(rr - HALF) + 3, 'normal range', { fill: TEAL });
+        T(PR + 5, Y(BASE - HALF) + 3, 'normal range', { fill: TEAL });
         if (rr !== BASE) {
           plot.appendChild(svg('line', { x1: X(T0), y1: Y(BASE), x2: PR, y2: Y(BASE), stroke: FAINT, 'stroke-width': 1.2, 'stroke-dasharray': '4 3' }));
           T(PR + 5, Y(BASE) + 3, 'usual set point', { fill: FAINT });
@@ -285,13 +285,13 @@
       let now: string;
       if (i < T0) now = 'Core temperature of an adult human starts inside the normal range, at its usual value. Nothing has changed yet.';
       else if (act && e > 0) now = `Core temperature is above the set point${s.dist === 'hot' ? ', pushed up by the hotter air' : ''}: ${sensors}, and the effectors, sweat glands, act, because evaporation of sweat from the skin removes heat.`;
-      else if (act && raised) now = `The set point has been raised, as in a fever. A person at a usual body temperature is now below it, so they feel cold and shiver: skeletal muscles release heat as they use ATP, and the variable climbs toward the new level${s.dist === 'cool' ? ', while the cooler air pulls it down' : ''}.`;
+      else if (act && raised) now = `The set point has been raised, as in a fever. A person at a usual body temperature starts out below it, so they feel cold and shiver: skeletal muscles release heat as they use ATP, and that pushes the variable up toward the new level${s.dist === 'cool' ? ', while the cooler air pulls it down' : ''}.`;
       else if (act) now = `Core temperature is below the set point${s.dist === 'cool' ? ', pulled down by the cooler air' : ''}: ${sensors}, and the effectors, skeletal muscles, shiver and release heat as they use ATP.`;
       else if (s.dist === 'none' && !raised) now = 'Nothing is pushing on the variable: core temperature stays at the set point and the effectors stay idle. There is no deviation for the loop to oppose.';
-      else now = 'Core temperature is inside the normal range, close to the set point, and the effectors are idle.';
+      else now = `Core temperature is ${raised ? 'above the usual normal range' : 'inside the normal range'}, close to the set point, and the effectors are idle.`;
       if (atEnd && i >= T0 && (s.dist !== 'none' || raised)) {
         const where = dev > 1 ? 'a little above' : dev < -1 ? 'a little below' : 'at';
-        now += ` At the end the variable sits ${where} the set point and inside the normal range${act ? ', with the effectors still working against the disturbance' : ''}.`;
+        now += ` At the end the variable sits ${where} the set point and ${raised ? 'above the usual normal range' : 'inside the normal range'}${act ? ', with the effectors still working against the disturbance' : ''}.`;
       }
       return { now, rules: R_TEMP };
     }
@@ -335,7 +335,7 @@
     selDist.addEventListener('change', () => { if (selLoop.value === 'temp') savedDist = selDist.value as Dist; build(true); });
     selSp.addEventListener('change', () => build(true));
     btnRun.addEventListener('click', () => { if (playing()) { stop(); render(); } else if (reduce) { idx = last; render(); } else play(); });
-    btnStep.addEventListener('click', () => { stop(); idx = Math.min(last, idx + 3); render(); });
+    btnStep.addEventListener('click', () => { stop(); idx = idx >= last ? 0 : Math.min(last, idx + 3); render(); });
     btnReset.addEventListener('click', () => { stop(); idx = 0; render(); });
 
     // Start on the finished default run so the figure reads at a glance.

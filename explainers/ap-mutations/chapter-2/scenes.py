@@ -566,11 +566,16 @@ class S09NondisjunctionMi(SpokenScene):
     def construct(self):
         source=diploid();d=division(-.25,True)
         zoom=Ellipse(width=6.7,height=4.7,color=WHITE,stroke_width=2).move_to([1.75,0,0])
-        pair=VGroup(chrom(.7,.1,WHITE,2.9),chrom(2.8,.1,WHITE,2.9))
+        pair=VGroup(chrom(1.2,.1,WHITE,2.9),chrom(2.3,.1,WHITE,2.9))
         poles=VGroup(Dot([-.95,.1,0],radius=.08,color=WHITE),Dot([4.45,.1,0],radius=.08,color=WHITE))
         spindle=always_redraw(lambda: VGroup(*[
-            Line(pole.get_center(),c.get_center()+dy*UP,color=WHITE,stroke_width=2,stroke_opacity=.3)
-            for pole in poles for c in pair for dy in (-.50,.50)]))
+            Line(pole.get_center(),c.get_center()+dy*UP,color=WHITE,stroke_width=3,stroke_opacity=.55)
+            for pole,c in zip(poles,pair) for dy in (-.09,.09)]))
+        # The error: the pair does not part, and both homologs are tied to one pole.
+        # The second homolog's fibers arch over and under the first and end at its own centromere.
+        tied=always_redraw(lambda: VGroup(*[
+            ArcBetweenPoints(poles[0].get_center(),pair[k].get_center()+.09*sg*UP,angle=-sg*bend,color=WHITE,stroke_width=3).set_stroke(opacity=.55)
+            for k,bend in ((0,.02),(1,1.5)) for sg in (-1,1)]))
         self.add(world(),source,zoom,poles,spindle,pair)
         self.at("New variation",lead=0)
         self.play(pair.animate.shift(LEFT*.23),run_time=4.1,rate_func=there_and_back)
@@ -578,10 +583,13 @@ class S09NondisjunctionMi(SpokenScene):
         banner=label("Nondisjunction",1.75,2.95,30)
         self.play(FadeIn(banner),run_time=.4)
         self.at("fail to separate",lead=.5)
-        self.play(pair[0].animate.move_to([-.3,.1,0]),pair[1].animate.move_to([.55,.1,0]),run_time=2.0)
+        spindle.clear_updaters();tied.suspend_updating()
+        self.play(FadeOut(spindle),FadeIn(tied),run_time=.4)
+        tied.resume_updating()
+        self.play(pair[0].animate.move_to([-.15,.1,0]),pair[1].animate.move_to([.95,.1,0]),run_time=1.6)
         self.at("If a homologous pair",lead=.8)
-        spindle.clear_updaters()
-        self.play(FadeOut(zoom),FadeOut(poles),FadeOut(spindle),FadeOut(banner),
+        tied.clear_updaters()
+        self.play(FadeOut(zoom),FadeOut(poles),FadeOut(tied),FadeOut(banner),
                   FadeIn(d[0]),FadeIn(d[1]),run_time=.45)
         self.play(ReplacementTransform(pair,d[2]),run_time=1.1)
         self.at("every gamete",lead=.65)

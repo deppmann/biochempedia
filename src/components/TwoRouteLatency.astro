@@ -1,6 +1,6 @@
 ---
 /**
- * TwoRouteLatency — the worked problem of the dorsal-horn lesson as a sketch. A flat
+ * TwoRouteLatency — the 4.5 ms illustrative hindpaw model of the dorsal-horn lesson as a sketch. A flat
  * schematic of one side of a mouse (hindpaw, dorsal root ganglion, the LTMR recipient zone
  * of the lumbar dorsal horn, dorsal column, gracile nucleus) with a direct route (Aβ-LTMR
  * axon up the dorsal column) and an indirect route (two dorsal horn synapses, then a PSDC
@@ -100,7 +100,7 @@
 <script>
   const NS = 'http://www.w3.org/2000/svg';
   const TEAL = '#0e7c86', ORANGE = '#e57200', DARK = '#8a4a00', INK = '#4b4b55', FAINT = '#b9b9c2', RED = '#b0301c';
-  const L_DIRECT = 0.08, L_AFF = 0.04, L_PSDC = 0.04; // metres, fixed by the lesson's worked problem
+  const L_DIRECT = 0.08, L_AFF = 0.04, L_PSDC = 0.04; // metres, fixed by the lesson's 4.5 ms illustrative model
   const N_SYN = 2;
 
   function el(name: string, attrs: Record<string, string | number>): SVGElement {
@@ -154,6 +154,9 @@
       const tI = tA + tS + tP;
       const gap = tI - tD;
 
+      vaIn!.setAttribute('aria-valuetext', va + ' meters per second');
+      vpIn!.setAttribute('aria-valuetext', vp + ' meters per second');
+      dIn!.setAttribute('aria-valuetext', d.toFixed(1) + ' milliseconds');
       vaOut!.textContent = String(va);
       vpOut!.textContent = String(vp);
       dOut!.textContent = d.toFixed(1);
@@ -225,11 +228,11 @@
       } else {
         why!.textContent =
           (gap < 0
-          ? `In this sketch the direct input arrives at ${fmt(tD)} ms and the indirect copy at ${fmt(tI)} ms, so the indirect copy arrives ${fmt(-gap)} ms before the direct one with these settings; the lesson’s case has it later. The indirect copy takes: `
-          : `In this sketch the direct input arrives at ${fmt(tD)} ms and the indirect copy at ${fmt(tI)} ms, a lag of ${fmt(gap)} ms: `) +
+          ? `In this sketch the direct input arrives at ${fmt(tD)} ms and the indirect input at ${fmt(tI)} ms, so the indirect input arrives ${fmt(-gap)} ms before the direct one with these settings; the lesson’s case has it later. The indirect input takes: `
+          : `In this sketch the direct input arrives at ${fmt(tD)} ms and the indirect input at ${fmt(tI)} ms, a lag of ${fmt(gap)} ms: `) +
           `${fmt(tA)} ms to reach the cord, ${fmt(tS)} ms across two synapses, ${fmt(tP)} ms along the PSDC axon. ` +
-          (Math.abs(gap - 4.5) < 1e-9
-            ? 'These are the lesson’s illustrative numbers, and the lesson judges this gap large enough to separate the two components in a recording. '
+          (va === 16 && vp === 8 && Math.abs(d - 1) < 1e-9
+            ? 'These are the lesson’s illustrative numbers for its 4.5 ms model. Whether two components this far apart can be told apart in a real recording depends on how much their timing varies and overlaps. '
             : 'These are illustrative numbers, not measurements. ') +
           'Turecek and colleagues did not measure latencies this way. Both routes lie on the stimulated paw’s side until the second-order axon crosses in the medulla.';
       }

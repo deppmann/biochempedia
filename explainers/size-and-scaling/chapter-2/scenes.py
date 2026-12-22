@@ -163,26 +163,39 @@ def mouse(center=ORIGIN, s=1.0, color=TEXT):
 
 
 def lungs(mp, s):
+    """Both lungs in the chest, one on each side of the heart (the far one a little higher and to the right);
+    the windpipe forks at (-2.0, 0.62) into two bronchi, one to each lung, and each branches inside its lung."""
     lg = VGroup()
-    for x in (-2.75, -0.8):
-        lg.add(Ellipse(width=1.5 * s, height=1.8 * s, stroke_color=PALE, stroke_width=3, fill_color=PALE, fill_opacity=0.15).move_to(mp(x, 0.5)))
+    for x, y in ((-1.15, 0.5), (-1.7, 0.2)):
+        lg.add(Ellipse(width=1.6 * s, height=1.75 * s, stroke_color=PALE, stroke_width=3, fill_color=PALE, fill_opacity=0.13).move_to(mp(x, y)))
     br = VGroup()
-    for x in (-2.75, -0.8):
-        for dy in (0.6, 0.2, -0.2):
-            br.add(Line(mp(-1.77, 0.9), mp(x + (0.3 if x < -2 else -0.3), 0.5 + dy), stroke_width=2, color=PALE))
+    for (x, y), tips in (((-1.15, 0.8), ((0.3, 0.25), (0.5, -0.05), (0.35, -0.4))), ((-1.95, 0.4), ((-0.38, 0.05), (-0.34, -0.12), (0.3, -0.08)))):
+        br.add(Line(mp(-2.0, 0.62), mp(x, y), stroke_width=5, color=PALE))
+        for dx, dy in tips:
+            br.add(Line(mp(x, y), mp(x + dx, y + dy), stroke_width=2, color=PALE))
     return VGroup(lg, br)
 
 
 def channels(mp, src, seed=3):
+    """Closed blood vessels: each leaves the heart, turns at its far end and comes back; the last two are the wide
+    loops to the two lungs.
+    `outs` holds the paths that carry oxygen: from the lungs to the heart and from the heart to the body."""
     rng = np.random.default_rng(seed)
-    targets = [(-4.2, 0.7), (-3.6, -0.9), (-0.5, 1.5), (2.2, 1.1), (0.5, -1.5), (2.6, -1.75), (-1.5, -1.75), (4.1, -0.1), (3.3, 0.5), (1.0, 0.2)]
-    paths = VGroup()
-    for tx, ty in targets:
-        a = np.array(src, float)
+    targets = [(-3.6, 0.8), (-3.6, -0.8), (0.4, 1.45), (2.2, 1.1), (0.5, -1.5), (2.5, -1.7), (-1.5, -1.75), (3.6, -0.2), (3.1, 0.5), (1.0, 0.2), (-0.75, 0.75), (-1.95, 0.6)]
+    paths, outs = VGroup(), []
+    a = np.array(src, float)
+    k = abs((mp(1, 0) - mp(0, 0))[0])
+    for j, (tx, ty) in enumerate(targets):
         b = mp(tx, ty)
-        c1 = a + (b - a) * 0.35 + np.array([rng.normal(0, 0.25), rng.normal(0, 0.25), 0])
-        c2 = a + (b - a) * 0.7 + np.array([rng.normal(0, 0.25), rng.normal(0, 0.25), 0])
-        paths.add(CubicBezier(a, c1, c2, b).set_stroke(RED, 4))
+        u = (b - a) / np.linalg.norm(b - a)
+        w = np.array([-u[1], u[0], 0]) * (0.42 if j >= 10 else 0.15) * k
+        n1, n2 = (np.array([rng.normal(0, 0.16), rng.normal(0, 0.16), 0]) * k * (j < 10) for _ in range(2))
+        go = CubicBezier(a, a + (b - a) * 0.35 + n1 + w, a + (b - a) * 0.8 + n2 + w, b)
+        back = CubicBezier(b, a + (b - a) * 0.8 + n2 - w, a + (b - a) * 0.35 + n1 - w, a)
+        loop = VMobject().set_points(np.vstack([go.points, back.points])).set_stroke(RED, 7 if j >= 10 else 3)
+        paths.add(loop)
+        outs.append(back if j >= 10 else go)
+    paths.outs = outs[10:] + outs[:5] + outs[10:] + outs[5:10]
     return paths
 
 
@@ -399,13 +412,13 @@ class S02Link(SpokenScene):
         self.play(LaggedStart(*[Create(c) for c in chs], lag_ratio=0.1), run_time=1.6)
         blue = dots(14, BLUE, 0.1)
         for i, d in enumerate(blue):
-            on_path(d, chs[i % len(chs)], 2.6 + 0.2 * (i % 3), off=(i * 0.31) % 1)
+            on_path(d, chs.outs[i % len(chs.outs)], 2.6 + 0.2 * (i % 3), off=(i * 0.31) % 1)
         self.add(blue)
         lg = lungs(mp, 1.12)
-        trach = CubicBezier(mp(-4.8, 0.0), mp(-4.0, 0.9), mp(-3.0, 1.0), mp(-1.77, 0.9)).set_stroke(RED, 4)
+        trach = CubicBezier(mp(-5.0, 0.0), mp(-3.9, 0.05), mp(-2.9, 0.1), mp(-2.0, 0.62)).set_stroke(PALE, 5)
         self.at("and air")
-        self.play(FadeIn(lg), Create(trach), run_time=0.9)
-        air = dots(4, RED, 0.08)
+        self.play(FadeIn(lg), chs[10:].animate.set_z_index(5), Create(trach), run_time=0.9)
+        air = dots(4, PALE, 0.08)
         for i, a in enumerate(air):
             on_path(a, trach, 1.6, off=i / 4)
         self.add(air)

@@ -157,10 +157,16 @@ def sugar(x, y):
 
 
 def wedges():
-    return VGroup(*[Polygon([x-.13,-.52,0], [x+.13,-.52,0], [x+.19,.5,0], [x-.10,.66,0],
-                            color=PURPLE, fill_color=PURPLE, fill_opacity=.85)
-                    for x in (-5.5, -3.3, -1.1, 1.1)])
-
+    """Cholesterol: each lies in ONE layer, between tails; the TEAL end (its OH) sits beside the heads, the
+    PURPLE rings and short tail point to the middle of the membrane."""
+    out = VGroup()
+    for j, up in ((0, 1), (3, -1), (6, 1), (9, -1)):
+        x = (XS[j]+XS[j+1])/2
+        out.add(VGroup(Line([x,.62*up,0],[x,.2*up,0],color=PURPLE,stroke_width=6),
+                       Polygon([x-.13,1.2*up,0],[x+.13,1.2*up,0],[x+.13,.62*up,0],[x-.13,.62*up,0],
+                               color=PURPLE,fill_color=PURPLE,fill_opacity=.85),
+                       Dot([x,1.32*up,0],.1,color=TEAL)))
+    return out
 
 def wall(x0=-6.2, x1=1.8, y=2.25):
     g = VGroup(*[Line([x0,y+dy,0], [x1,y+dy,0], color=WHITE, stroke_width=3)
@@ -401,10 +407,9 @@ class S10Cholesterol(SpokenScene):
         self.add(w.all)
         self.at("In vertebrate animal cells")
         self.play(FadeIn(heading("Vertebrate animal cells")),run_time=.45)
-        ws = wedges().shift(UP*.45)
-        self.add(ws)
+        ws = wedges()
         self.at("cholesterol wedges between")
-        self.play(ws.animate.shift(DOWN*.45),run_time=.65)
+        self.play(FadeIn(ws),run_time=.65)
         self.wait(.25)
         self.play(FadeIn(stamp("cholesterol",RX,2.1,PURPLE,30)),run_time=.4)
         cool = Rectangle(width=4,height=3.8,stroke_width=0,fill_color=BLUE,fill_opacity=.10).move_to([-4.2,0,0])
@@ -537,8 +542,8 @@ class S13Idea(SpokenScene):
         membrane = Circle(1.78,color=TEAL,stroke_width=4,fill_color=BLUE,fill_opacity=.10).move_to([3.45,0,0])
         shell = VGroup(Circle(1.97,color=WHITE,stroke_width=4),
                        DashedVMobject(Circle(2.1,color=WHITE,stroke_width=5),num_dashes=28)).move_to([3.45,0,0])
-        arrows = VGroup(Arrow([.75,0,0],[1.33,0,0],color=BLUE,buff=0),
-                        Arrow([6.15,0,0],[5.57,0,0],color=BLUE,buff=0))
+        arrows = VGroup(Arrow([2.6,0,0],[1.72,0,0],color=BLUE,buff=0),
+                        Arrow([4.3,0,0],[5.18,0,0],color=BLUE,buff=0))
         self.play(FadeIn(membrane),FadeIn(shell),FadeIn(arrows),run_time=.55)
         self.at("a cell wall holds shape")
         self.play(FadeIn(label("cell wall",3.45,-2.3,28)),run_time=.4)

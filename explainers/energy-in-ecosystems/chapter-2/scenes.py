@@ -591,10 +591,11 @@ class S09Budgets(SpokenScene):
 
 
 def partition(value):
-    """Schematic branch widths share one slider. They represent no measured transfer percentages."""
+    """Schematic branch widths share one slider. They represent no measured transfer percentages; the share that goes on
+    into tissue is always a small part of the .61-wide band that came in (about 6% to 20% over the slider's run)."""
     junction = pt(1.22, .05)
-    tissue = band(junction, pt(5.58, .05), .16 + .99 * value)
-    waste = band(junction + pt(.04, -.28), pt(3.59, -2.48), .16 + .46 * (1 - value), BLUE)
+    tissue = band(junction, pt(5.58, .05), .03 + .13 * value)
+    waste = band(junction + pt(.04, -.28), pt(3.59, -2.48), .16 + .22 * (1 - value), opacity=.6)      # gold: undigested food still holds energy, for the decomposers
     heat = wavefront(junction + pt(.17, .19), .59, .77 + .62 * (1 - value))
     return VGroup(tissue, waste, heat)
 

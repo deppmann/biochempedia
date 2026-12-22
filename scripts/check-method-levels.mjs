@@ -11,6 +11,7 @@
  *   - a line or card is not one sentence starting with a capital and ending in a period, has a dash (— or –),
  *     a doubled or edge space, an exam or test-prep name, or a British spelling from a short list;
  *   - a card has more words than its line, two levels share a line, or an entry has a key other than level/line/card.
+ * Also FAILS on a method whose "Also called" list (`aka`) holds a name made only of words its own title has.
  * WARNS (never fails) on a long word, 8 letters or more, that is not in the method's film captions and
  * not in the text of that level's linked lessons. The warning matters when a film is remade: re-check the card then.
  *
@@ -108,6 +109,14 @@ for (const m of METHODS) {
       }
     }
   }
+}
+
+/* "Also called" says another name, never the title again (one ending aside: "knock-in mouse" is "knock-in mice"). */
+const nameWords = (t) => t.toLowerCase().split(/[\s,:/()]+/).filter((w) => w && !/^(and|the|of|by|in|with|for|a)$/.test(w))
+  .map((w) => (w === 'mice' ? 'mouse' : w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1')));
+for (const m of METHODS) {
+  const title = new Set(nameWords(m.name));
+  for (const a of m.aka ?? []) if (nameWords(a).every((w) => title.has(w))) fail(m, `aka "${a}" only repeats the method's name; "Also called" is for other names`);
 }
 
 const anyLevel = METHODS.filter((m) => methodLevels(m, lessonLevel).length > 0).length;
