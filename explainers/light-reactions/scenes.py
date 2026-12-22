@@ -112,7 +112,7 @@ def photon_to(target):
 
 
 def lift_path():
-    pts = [P(-5.7, -2.3), P(-4.35, 1.55), P(-1.25, -.3), P(2.0, 1.75), P(4.95, 2.45)]
+    pts = [P(-5.7, -2.3), P(-4.35, 1.55), P(1.8, -.3), P(2.0, 2.85), P(4.95, 1.75)]  # Photosystem I lifts far above NADP+; from there it is all downhill
     return pts
 
 
@@ -444,10 +444,10 @@ class S07FirstLift(SpokenScene):
         water = solid_chip("water", BLUE, 28).move_to(P(-5.55, -1.45))
         replacement = electron(water.get_right() + RIGHT * .1, .13)
         self.play(FadeIn(water), FadeIn(replacement), run_time=.4)
-        self.play(replacement.animate.move_to(P(-4.35, .95)), run_time=.7)
-        queue = VGroup(*[electron(P(-4.9 + i*.42, 1.0 + i*.25), .08).set_opacity(.45) for i in range(3)])
+        self.play(replacement.animate.move_to(P(-4.35, -.3)), run_time=.7)
+        queue = VGroup(*[electron(P(-5.15 + i*.3, -1.15 + i*.28), .08).set_opacity(.6) for i in range(3)])
         self.play(LaggedStart(*[FadeIn(x) for x in queue], lag_ratio=.15), run_time=.5)
-        self.play(queue.animate.shift(RIGHT * .75 + UP * .35), e.animate.shift(RIGHT * .25), run_time=1.0)
+        self.play(queue.animate.shift(RIGHT * .2 + UP * .18), e.animate.shift(RIGHT * .25), run_time=1.0)
         self.finish()
 
 
@@ -495,15 +495,15 @@ class S09SecondLift(SpokenScene):
         self.at("second photon")
         ph = photon_to(P(2, 0))
         self.play(Create(ph), run_time=.5)
-        self.play(FadeOut(ph), e.animate.move_to(P(2, 2.0)), run_time=.9)
+        self.play(FadeOut(ph), e.animate.move_to(P(2, 2.85)), run_time=.9)
         self.at("downhill steps")
-        fd = solid_chip("ferredoxin", GREEN, 28).move_to(P(3.45, 2.25))
-        fnr = solid_chip("FNR", GREEN, 28).move_to(P(4.75, 1.25))
+        fd = solid_chip("ferredoxin", GREEN, 28).move_to(P(3.3, 3.0))
+        fnr = solid_chip("FNR", GREEN, 28).move_to(P(4.95, 2.2))
         self.play(FadeIn(fd), run_time=.35)
         self.play(e.animate.move_to(fd), FadeIn(fnr), run_time=.55)
         self.play(e.animate.move_to(fnr), run_time=.55)
         self.at("Faradoxin and FNR", lead=.15)
-        nadp = solid_chip("NADP+", GREEN, 29).move_to(P(5.55, 2.65))
+        nadp = solid_chip("NADP+", GREEN, 29).move_to(P(5.45, 1.42))
         self.play(FadeIn(nadp), Indicate(VGroup(fd, fnr), color=GREEN, scale_factor=1.04), run_time=.65)
         self.at("making")
         e2 = electron(P(4.15, 1.65), .12)
@@ -520,7 +520,7 @@ class S10ZRule(SpokenScene):
         mem = membrane()
         cs = complexes()
         water = solid_chip("water", BLUE, 28).move_to(P(-5.7, -1.35))
-        nadph = solid_chip("NADPH", GREEN, 28).move_to(P(5.45, 2.45))
+        nadph = solid_chip("NADPH", GREEN, 28).move_to(P(5.45, 1.75))
         track = z_lines(7, .18)
         self.play(FadeIn(mem), FadeIn(cs), FadeIn(water), FadeIn(nadph), Create(track), run_time=.95)
         self.at("Z scheme's logic")
@@ -530,7 +530,7 @@ class S10ZRule(SpokenScene):
         lifts = VGroup(track[0], track[2])
         self.play(Indicate(lifts, color=YELLOW, scale_factor=1.025), run_time=.85)
         self.at("span a gap")
-        span = DoubleArrow(P(-5.8, -2.25), P(-5.8, 2.5), color=TEXT, stroke_width=4, tip_length=.16)
+        span = DoubleArrow(P(-5.8, -2.25), P(-5.8, 1.75), color=TEXT, stroke_width=4, tip_length=.16)
         self.play(GrowFromCenter(span), run_time=.65)
         self.at("the electron climbs")
         e = electron(lift_path()[0], .16)
@@ -551,7 +551,7 @@ class S11Tally(SpokenScene):
         self.add(mem, cs, route)
         self.at("repeat the root", lead=.15)
         counters = VGroup(T("PSII photons: 0", 28, YELLOW).move_to(P(-4.25, 2.85)),
-                          T("PSI photons: 0", 28, YELLOW).move_to(P(1.9, 2.85)))
+                          T("PSI photons: 0", 28, YELLOW).move_to(P(4.35, 3.05)))
         self.play(FadeIn(counters), run_time=.35)
         for i in range(4):
             bead = electron(lift_path()[0], .18)
@@ -567,7 +567,7 @@ class S11Tally(SpokenScene):
         self.play(FadeIn(oxy), run_time=.4)
         self.at("linear flow")
         total = solid_chip("8 photons", YELLOW, 30).move_to(P(-.9, 2.75))
-        nadph = solid_chip("2 NADPH", GREEN, 29).move_to(P(5.25, 2.45))
+        nadph = solid_chip("2 NADPH", GREEN, 29).move_to(P(5.25, 1.75))
         self.play(FadeIn(total), FadeIn(nadph), run_time=.75)
         self.at("water and cytochrome")
         hs_blue = VGroup(*[hplus(P(-4.6+i*.48, -2.1), BLUE).scale(.72) for i in range(4)])
@@ -608,12 +608,12 @@ class S12AtpScope(SpokenScene):
                   protons.animate.shift(UP*2.65).set_opacity(0), run_time=.75)
         self.at("this is linear flow")
         outline = SurroundingRectangle(VGroup(route, cs[:3]), color=YELLOW, buff=.15, stroke_width=3)
-        linear = T("LINEAR FLOW", 29, YELLOW, weight=BOLD).move_to(P(-1.1, 3.15))
+        linear = T("LINEAR FLOW", 29, YELLOW, weight=BOLD).move_to(P(-1.1, 3.32))
         self.play(Create(outline), FadeIn(linear), run_time=.7)
         self.at("cycle electrons")
-        loop = CurvedArrow(P(3.2, 1.7), P(-1.2, .75), angle=TAU/5, color=TEAL, stroke_width=4)
+        loop = CurvedArrow(P(2.75, 2.45), P(-1.2, .75), angle=TAU/5, color=TEAL, stroke_width=4)
         loop.set_stroke(opacity=.8)
-        cyc = T("cyclic flow: ATP adjustment", 28, TEAL, weight=BOLD).move_to(P(.7, 2.25))
+        cyc = T("cyclic flow: ATP adjustment", 28, TEAL, weight=BOLD).move_to(P(.1, 3.32))
         self.play(FadeOut(outline), FadeOut(linear), Create(loop), FadeIn(cyc), run_time=.85)
         self.play(Indicate(atp, color=GREEN, scale_factor=1.1), Rotate(spokes, PI), run_time=.75)
         self.finish()
@@ -624,7 +624,7 @@ class S13Return(SpokenScene):
         track = potential_track()
         self.play(LaggedStart(*[FadeIn(x) for x in track], lag_ratio=.08), run_time=.9)
         self.at("opening puzzle")
-        q = T("Why two photons?", 40, TEXT, font=TITLE_FONT).move_to(P(2.3, 3.1))
+        q = T("Why two photons?", 40, TEXT, font=TITLE_FONT).move_to(P(2.65, -1.5))
         self.play(FadeIn(q), run_time=.5)
         self.at("a photon has enough")
         bar = RoundedRectangle(corner_radius=.14, width=.9, height=4.9, color=GREY).move_to(P(5.55, -.1))
@@ -632,12 +632,13 @@ class S13Return(SpokenScene):
         blab = T("1.8 eV raw", 28, YELLOW, weight=BOLD).rotate(PI / 2).move_to(P(6.3, .75))
         self.play(Create(bar), FadeIn(fill), FadeIn(blab), run_time=.8)
         self.at("reaction center cannot")
-        p = [P(-3.45,-2.55), P(-3.45,-.05), P(-1.0,-.8), P(1.35,1.7), P(3.5,1.15), P(4.5,2.5)]
+        p = [P(-3.45,-2.55), P(-3.45,.9), P(-1.0,-.4), P(1.35,3.4), P(2.95,3.0), P(4.5,2.6)]
+        level = DashedLine(P(-4.2,2.55), P(4.6,2.55), color=GREEN, stroke_width=3, stroke_opacity=.6).set_z_index(-3)
         arrows = VGroup(*[Arrow(p[i], p[i+1], buff=.04, color=YELLOW if i in (0,2) else TEAL, stroke_width=6)
                           for i in range(5)]).set_z_index(-2)
-        ps2 = solid_chip("PSII", BLUE, 28).move_to(P(-3.45, -.95))
-        ps1 = solid_chip("PSI", GREEN, 28).move_to(P(1.35, .75))
-        self.play(FadeIn(ps2), FadeIn(ps1), LaggedStart(*[GrowArrow(a) for a in arrows], lag_ratio=.12),
+        ps2 = solid_chip("PSII", BLUE, 28).move_to(P(-3.45, -.75))
+        ps1 = solid_chip("PSI", GREEN, 28).move_to(P(.17, 1.3))
+        self.play(FadeIn(level), FadeIn(ps2), FadeIn(ps1), LaggedStart(*[GrowArrow(a) for a in arrows], lag_ratio=.12),
                   fill.animate.stretch_to_fit_height(1.7).align_to(bar, DOWN).shift(UP*.16), run_time=1.25)
         self.at("two stable lifts")
         ans = T("2 STABLE LIFTS", 40, YELLOW, weight=BOLD).move_to(q)

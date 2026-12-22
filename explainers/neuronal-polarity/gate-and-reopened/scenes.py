@@ -430,7 +430,7 @@ def neurofascin(x, y, col=YELLOW):
 
 
 def dock(x):
-    return Line(P(x, PILL_Y + .45), P(x, MEM_Y0), color=PURPLE, stroke_width=5)
+    return Line(P(x, PILL_Y + .55), P(x, MEM_Y0), color=PURPLE, stroke_width=5)
 
 
 class S05(SpokenScene):
@@ -446,11 +446,11 @@ class S05(SpokenScene):
         self.at("repeats")
         bumps = VGroup()
         for x in PILL_X:
-            for dx in (-.55, -.3, .3, .55):
+            for dx in (-.55, -.33, -.11, .11, .33, .55):   # the repeats face the membrane; what they hold sits right above
                 bumps.add(Square(side_length=.15, stroke_width=0, fill_color=TEXT, fill_opacity=1)
-                          .move_to([x + dx, PILL_Y - .52, 0]))
+                          .move_to([x + dx, PILL_Y + .54, 0]))
         al = lab("ankyrin repeats", TEXT, 28, (-3.1, -1.15))
-        all_ = leader((-2.75, -.92), (-2.7, PILL_Y - .62), TEXT)
+        all_ = VGroup(leader((-3.45, -.92), (-3.45, PILL_Y + .3), TEXT), leader((-3.45, PILL_Y + .3), (-3.06, PILL_Y + .52), TEXT))
         self.play(FadeIn(bumps), FadeIn(al), Create(all_), run_time=.7)
         self.at("sodium channels")
         na = VGroup(*[VGroup(dock(x), channel_na(x, ym + .05)) for x in PILL_X[:2]])

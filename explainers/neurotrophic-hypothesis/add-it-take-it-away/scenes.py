@@ -58,6 +58,16 @@ def animal(kind='mouse',p=(0,0,0),height=3.8):
         ear.scale(.65)
     return VGroup(body,ear,eye,tail).set(height=height).move_to(p)
 
+def _animal_box():
+    body=VMobject().set_points_smoothly([np.array(v) for v in [[-2,-.6,0],[-2.2,.2,0],[-1.7,1,0],[-.6,1.25,0],[.7,.9,0],[1.3,1.1,0],[1.9,.65,0],[2.35,.1,0],[1.6,-.2,0],[.9,-.55,0],
+         [.8,-.9,0],[-.1,-.9,0],[-.3,-.7,0],[-1.2,-.75,0],[-1.4,-1,0],[-2,-1,0],[-2,-.6,0]]])
+    return VGroup(body,Ellipse(width=.5,height=.75).move_to([1.15,.95,0]),
+                  CubicBezier(np.array([-2,-.6,0]),np.array([-3,-.5,0]),np.array([-3.1,-1.4,0]),np.array([-3.9,-.9,0])))
+
+_ANIMAL_H=_animal_box().height
+_ANIMAL_C=_animal_box().get_center()
+
+
 def embryo(p=(-2,0,0),height=5):
     body=VMobject(color=GREY,stroke_width=16)
     body.set_points_smoothly([np.array(v) for v in [[.6,1.4,0],[-.5,1.5,0],[-1.2,.8,0],[-1.3,-.4,0],[-.6,-1.4,0],[.4,-1.2,0],[.65,-.5,0]]])
@@ -81,8 +91,19 @@ CHAIN_H=_chain_raw().height
 def chain(p=(0,0,0),height=4.3,grown=False):
     """Sympathetic chain. grown=True: same dot size and scale, more dots, wider nodes, wider spacing."""
     s=height/CHAIN_H
-    g=_chain_raw(11,.3,.14,1.95) if grown else _chain_raw()
+    g=_chain_raw(14,.225,.16,1.95) if grown else _chain_raw()
     return g.scale(s).move_to(p)
+
+def spine_chain(center,height,grown=False):
+    """The sympathetic chain of one side, lying along the backbone from hips to neck of animal(p=center,height=height)."""
+    k=height/_ANIMAL_H
+    q=lambda x,y: np.array([center[0]+(x-_ANIMAL_C[0])*k,center[1]+(y-_ANIMAL_C[1])*k,0])
+    pts=[q(-1.72,-.05),q(-1.38,.42),q(-.45,.68),q(.5,.46),q(1.0,.4)]
+    cord=VMobject(color=BLUE,stroke_width=3).set_points_smoothly(pts)
+    s=.62
+    nodes=VGroup(*[ganglion([0,0,0],14 if grown else 7,(.225 if grown else .2)*s,.16*s).move_to(p) for p in (pts[1],pts[2],pts[3])])
+    return VGroup(cord,nodes)
+
 
 def ghost(g):
     return g.copy().set_color(GREY).set_fill(opacity=0).set_stroke(opacity=.4,width=2)
@@ -231,9 +252,9 @@ class S06Add(SpokenScene):
 class S07Big(SpokenScene):
     def construct(self):
         mouse=animal(p=(-1,-.3,0),height=3.6).set_stroke(opacity=.35)
-        c=chain([-1,-.3,0],3.3); ref=ghost(c); ref.set_stroke(opacity=.55,width=3)
-        big=chain([-1,-.3,0],3.3,grown=True)
-        self.add(heading('Sufficiency',YELLOW),mouse,c,ref,label('Young mouse',[-4.7,2.2,0],GREY,30),label('Normal size',[-4.7,-2.6,0],GREY,28),leader([-3.5,-2.35,0],[-1.7,-1.9,0]))
+        c=spine_chain([-1,-.3,0],3.6); ref=ghost(c); ref.set_stroke(opacity=.55,width=3)
+        big=spine_chain([-1,-.3,0],3.6,grown=True)
+        self.add(heading('Sufficiency',YELLOW),mouse,c,ref,label('Young mouse',[-4.7,2.2,0],GREY,30),label('Outline: normal size',[-4.6,-2.6,0],GREY,28),leader([-3.9,-2.3,0],c[1][0].get_left()+[-.03,-.05,0]))
         self.at('greatly enlarged')
         self.play(Transform(c[1],big[1]),Transform(c[0],big[0]),FadeIn(label('Sympathetic ganglia:\ngreatly enlarged',[4.6,1.9,0],BLUE,30)),run_time=.9)
         self.at('Injected into chick embryos')
@@ -242,12 +263,15 @@ class S07Big(SpokenScene):
         sensory=ganglion([-.2,.2,0],9,.26,.18)
         sym=chain([2,-.4,0],3.1)
         refs=VGroup(ghost(sensory),ghost(sym))
-        self.play(*[FadeOut(m) for m in old],FadeIn(chick),FadeIn(sensory),FadeIn(sym),FadeIn(refs),FadeIn(label('Chick embryo',[-3,-2.9,0],GREY,28)),run_time=.5)
+        frame=RoundedRectangle(width=4.75,height=4.75,corner_radius=.15,color=GREY,stroke_width=2.5).move_to([1.03,-.25,0])
+        spot=Square(.5,color=GREY,stroke_width=2.5).move_to(chick[0].point_from_proportion(.5))
+        zoom=VGroup(frame,spot,leader(spot.get_right(),[frame.get_left()[0],spot.get_center()[1],0]))
+        self.play(*[FadeOut(m) for m in old],FadeIn(chick),FadeIn(zoom),FadeIn(sensory),FadeIn(sym),FadeIn(refs),FadeIn(label('Chick embryo',[-3,-2.9,0],GREY,28)),run_time=.5)
         self.at('sensory and sympathetic')
-        labs=VGroup(label('Sensory ganglia',[.8,2.15,0],BLUE,28),leader([.8,1.85,0],[-.5,1.55,0]),label('Sympathetic\nganglia',[4.7,.1,0],BLUE,27),leader([3.4,.1,0],[2.7,.1,0]))
+        labs=VGroup(label('Sensory ganglia',[.35,2.5,0],BLUE,28),leader([.1,2.22,0],[-.15,1.42,0]),label('Sympathetic\nganglia',[4.7,.1,0],BLUE,27),leader([3.4,.1,0],[2.7,.1,0]))
         self.play(FadeIn(labs),run_time=.4)
         self.at('overgrow')
-        sensory_big=ganglion([-.2,.2,0],15,.3,.18)
+        sensory_big=ganglion([-.2,.2,0],16,.27,.18)
         sym_big=chain([2,-.4,0],3.1*1.0,grown=True)
         self.play(Transform(sensory,sensory_big),Transform(sym[1],sym_big[1]),Transform(sym[0],sym_big[0]),run_time=.8)
         self.finish()
@@ -293,10 +317,10 @@ class S09Anti(SpokenScene):
         self.at('raised an')
         self.play(Create(fibres),run_time=.5)
         self.at('serum containing antibodies')
-        abs=VGroup(*[antibody([x,1.0,0]).scale(.65) for x in [-2.45,.95,4.35]])
+        abs=VGroup(*[antibody([x,1.45,0]).scale(.5).rotate(PI) for x in [-3.6,-.2,3.2]])  # both arm tips face NGF, the stem points away
         self.play(FadeIn(abs),FadeIn(label('Antiserum',[0,2.25,0],RED,28)),run_time=.5)
         self.at('against one molecule')
-        self.play(*[a.animate.shift(DOWN*.4) for a in abs],run_time=.65)
+        self.play(*[a.animate.shift(UP*(n.get_top()[1]+.03-a.get_bottom()[1])) for a,n in zip(abs,ngfs)],run_time=.65)
         self.at('It blocked')
         self.play(fibres.animate.set_color(GREY).set_stroke(opacity=.3).set_fill(opacity=0),FadeIn(label('Activity blocked',[0,-2.3,0],RED,32)),run_time=.6)
         self.finish()
@@ -391,17 +415,17 @@ class S18Doubt(SpokenScene):
         ngf=chip('NGF',YELLOW,38).move_to([-4,1.2,0])
         ab=antibody([-2.5,1.2,0])
         neuron=Circle(1.8,color=BLUE,fill_color=BLUE,fill_opacity=.16).move_to([1.8,-.7,0])
-        other=Square(.65,color=PURPLE,fill_color=PURPLE,fill_opacity=.4).move_to([1.8,1.1,0])
+        other=Rectangle(width=1.2,height=.45,color=PURPLE,fill_color=PURPLE,fill_opacity=.4).move_to([1.8,1.1,0])
         self.add(heading('The specificity doubt',RED),ngf,ab,neuron,label('Neuron',[1.8,-2.95,0],BLUE,30))
         self.at('carries a doubt')
         self.play(FadeIn(label('Possible off-target harm',[-3.3,-1.1,0],RED,27)),run_time=.4)
         self.at('might kill neurons')
         self.play(FadeIn(other),run_time=.35)
         self.at('binding something on them')
-        self.play(ab.animate.move_to([1.8,1.9,0]),run_time=.65)
+        self.play(ab.animate(path_arc=0).rotate(PI).move_to([1.8,1.94,0]),run_time=.65)
         self.play(neuron.animate.set_color(RED).set_fill(RED,opacity=.3),run_time=.4)
         self.at('other than')
-        self.play(FadeIn(label('Other surface\ntarget?',[4.8,1.2,0],TEXT,30)),Create(leader([3.5,1.2,0],[2.2,1.1,0],PURPLE)),run_time=.4)
+        self.play(FadeIn(label('Other surface\ntarget?',[4.8,1.2,0],TEXT,30)),Create(leader([3.5,1.2,0],[2.45,1.1,0],PURPLE)),run_time=.4)
         self.finish()
 
 class S19Q(SpokenScene):
