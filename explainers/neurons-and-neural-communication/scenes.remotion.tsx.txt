@@ -1,0 +1,4417 @@
+// ===== components.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+import {
+  HAND,
+  MEMBRANE,
+  PALETTE,
+  PIPETTE,
+  RETINA,
+  SECOND_NEURON,
+  STAGE,
+  VOLTAGE,
+  pushArrowLengthPx,
+  seeded,
+} from "./constants";
+
+const TEXT_SHADOW = "0 2px 10px rgba(4, 15, 19, 0.85), 0 1px 3px rgba(4, 15, 19, 0.92)";
+
+/** Subtle ambient dusk light drift (opacity <= 0.045, ambience only). */
+export const DuskDrift: React.FC<{ globalFrame: number }> = ({ globalFrame }) => {
+  const shift = Math.sin(globalFrame / 140) * 40;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        background: `radial-gradient(ellipse 900px 520px at ${520 + shift}px 320px, rgba(58, 122, 134, 0.042), transparent 72%)`,
+      }}
+    />
+  );
+};
+
+/**
+ * Single hand_press.png actor:
+ * - Only hand_press.png (never hand_hard.png)
+ * - 1620 px wide so everything left of x=0.13 stays outside frame left edge
+ * - Moves along its own arm vector when lifting/lowering
+ * - Hard press: sinks 14 px, leans 2 deg around fingertip, subtle pad squash, soft cream blanched patch
+ */
+export const HandPressActor: React.FC<{
+  src: string;
+  contactY: number;
+  touchT: number;
+  hardT: number;
+  tipX?: number;
+}> = ({ src, contactY, touchT, hardT, tipX = HAND.restTipX }) => {
+  const lift = 1 - clamp(touchT);
+  const dxArm = -lift * 58;
+  const dyArm = -lift * 42;
+  const sinkY = clamp(hardT) * 14;
+
+  const fx = tipX + dxArm;
+  const fy = contactY + dyArm + sinkY;
+
+  const imgLeft = fx - HAND.tipNormX * HAND.drawW;
+  const imgTop = fy - HAND.tipNormY * HAND.drawH;
+
+  const rotDeg = clamp(hardT) * 2.4;
+  const scaleX = lerp(1, 1.06, clamp(hardT));
+  const scaleY = lerp(1, 0.95, clamp(hardT));
+
+  const wristEdgeX = imgLeft + 0.13 * HAND.drawW;
+  if (wristEdgeX > 0) {
+    throw new Error(`Hand wrist x=0.13 exposed at ${wristEdgeX.toFixed(1)}px`);
+  }
+
+  const originX = HAND.tipNormX * HAND.drawW;
+  const originY = HAND.tipNormY * HAND.drawH;
+  const nailX = HAND.nailNormX * HAND.drawW;
+  const nailY = HAND.nailNormY * HAND.drawH;
+  const padX = HAND.padNormX * HAND.drawW;
+  const padY = HAND.padNormY * HAND.drawH;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: imgLeft,
+        top: imgTop,
+        width: HAND.drawW,
+        height: HAND.drawH,
+        transformOrigin: `${originX}px ${originY}px`,
+        transform: `rotate(${rotDeg.toFixed(3)}deg) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)})`,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          width: HAND.drawW,
+          height: HAND.drawH,
+          display: "block",
+          userSelect: "none",
+        }}
+      />
+      {hardT > 0.01 ? (
+        <svg
+          width={HAND.drawW}
+          height={HAND.drawH}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <radialGradient id="blanch-grad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={PALETTE.blanch} stopOpacity={1} />
+              <stop offset="65%" stopColor={PALETTE.blanch} stopOpacity={0.55} />
+              <stop offset="100%" stopColor={PALETTE.blanch} stopOpacity={0} />
+            </radialGradient>
+          </defs>
+          <ellipse
+            cx={nailX}
+            cy={nailY}
+            rx={28}
+            ry={40}
+            transform={`rotate(-18 ${nailX} ${nailY})`}
+            fill="url(#blanch-grad)"
+            opacity={0.68 * clamp(hardT)}
+          />
+          <ellipse
+            cx={padX}
+            cy={padY}
+            rx={44}
+            ry={24}
+            transform={`rotate(-12 ${padX} ${padY})`}
+            fill="url(#blanch-grad)"
+            opacity={0.64 * clamp(hardT)}
+          />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+/** Full table-edge stage (used in s01 full-frame and s11 upper band). */
+export const TableEdgeLayer: React.FC<{
+  tableSrc: string;
+  handSrc: string;
+  plateOffsetY?: number;
+  contactY: number;
+  touchT: number;
+  hardT: number;
+  lightRippleT?: number;
+  hardRippleT?: number;
+  bandHeight?: number;
+}> = ({
+  tableSrc,
+  handSrc,
+  plateOffsetY = 0,
+  contactY,
+  touchT,
+  hardT,
+  lightRippleT = 0,
+  hardRippleT = 0,
+  bandHeight = STAGE.height,
+}) => {
+  const tableDipY = clamp(hardT) * 4;
+  const edgeGlowOp = clamp(touchT) * (0.14 + clamp(hardT) * 0.34);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: STAGE.width,
+        height: bandHeight,
+        overflow: "hidden",
+        backgroundColor: PALETTE.duskDeep,
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: plateOffsetY + tableDipY,
+          width: STAGE.width,
+          height: STAGE.height,
+        }}
+      >
+        <Img
+          src={tableSrc}
+          style={{ width: STAGE.width, height: STAGE.height, display: "block" }}
+        />
+      </div>
+
+      <svg
+        width={STAGE.width}
+        height={bandHeight}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <radialGradient id="edge-press-light" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={PALETTE.contactLight} stopOpacity={0.9} />
+            <stop offset="55%" stopColor={PALETTE.contactLight} stopOpacity={0.28} />
+            <stop offset="100%" stopColor={PALETTE.contactLight} stopOpacity={0} />
+          </radialGradient>
+        </defs>
+        {edgeGlowOp > 0.01 ? (
+          <ellipse
+            cx={HAND.restTipX}
+            cy={contactY + tableDipY + 6}
+            rx={48 + hardT * 96}
+            ry={12 + hardT * 18}
+            fill="url(#edge-press-light)"
+            opacity={edgeGlowOp}
+          />
+        ) : null}
+        {lightRippleT > 0.01 && lightRippleT < 0.99 ? (
+          <ellipse
+            cx={HAND.restTipX}
+            cy={contactY + tableDipY + 4}
+            rx={lerp(22, 68, easeOutCubic(lightRippleT))}
+            ry={lerp(7, 19, easeOutCubic(lightRippleT))}
+            fill="none"
+            stroke={PALETTE.contactLight}
+            strokeWidth={2.5}
+            opacity={0.44 * (1 - lightRippleT)}
+          />
+        ) : null}
+        {hardRippleT > 0.01 && hardRippleT < 0.99 ? (
+          <>
+            <ellipse
+              cx={HAND.restTipX}
+              cy={contactY + tableDipY + 4}
+              rx={lerp(36, 210, easeOutCubic(hardRippleT))}
+              ry={lerp(12, 54, easeOutCubic(hardRippleT))}
+              fill="none"
+              stroke={PALETTE.contactLight}
+              strokeWidth={5}
+              opacity={0.86 * (1 - hardRippleT * 0.85)}
+            />
+            <ellipse
+              cx={HAND.restTipX}
+              cy={contactY + tableDipY + 4}
+              rx={lerp(26, 148, easeOutCubic(hardRippleT))}
+              ry={lerp(9, 38, easeOutCubic(hardRippleT))}
+              fill="none"
+              stroke={PALETTE.blanch}
+              strokeWidth={3}
+              opacity={0.62 * (1 - hardRippleT * 0.88)}
+            />
+          </>
+        ) : null}
+      </svg>
+
+      <HandPressActor
+        src={handSrc}
+        contactY={contactY}
+        touchT={touchT}
+        hardT={hardT}
+      />
+    </div>
+  );
+};
+
+/** Short bright 120 px band of light traveling inside the axon lumen (NO cone!). */
+export interface AxonBand {
+  /** Center X position along axon in retina plate coordinates (axonStartX .. 1920+) */
+  x: number;
+  /** Optional brightness multiplier (default 1) */
+  brightness?: number;
+}
+
+/**
+ * Orange push arrow lying INSIDE the glass pipette barrel, dead-center on its measured
+ * centerline, pointing straight to the pipette tip. Length strictly proportional to pA
+ * (10=32, 20=64, 40=128, 60=192, 80=256 px).
+ */
+export const PipettePushArrow: React.FC<{
+  /** Pipette tip position in screen coordinates (arrow points right toward this tip) */
+  tipX: number;
+  tipY: number;
+  /** Current value in picoamperes (e.g. 10, 20, 40, 60, 80) */
+  pA: number;
+  opacity?: number;
+  /** Measured pipette barrel axis unit vector pointing toward tip (angle 35.26 deg) */
+  dirX?: number;
+  dirY?: number;
+  /** Offset from pipette tip back along centerline so head sits cleanly inside glass tip */
+  offsetX?: number;
+  offsetY?: number;
+}> = ({
+  tipX,
+  tipY,
+  pA,
+  opacity = 1,
+  dirX = 0.8166,
+  dirY = 0.5773,
+  offsetX = -6,
+  offsetY = -6,
+}) => {
+  if (opacity <= 0.01 || pA <= 0.5) return null;
+  const len = pushArrowLengthPx(pA);
+  const mag = Math.hypot(dirX, dirY) || 1;
+  const ux = dirX / mag;
+  const uy = dirY / mag;
+  const nx = -uy;
+  const ny = ux;
+
+  // Arrowhead sits cleanly inside the pipette pointing straight at the tip
+  const hx = tipX + offsetX;
+  const hy = tipY + offsetY;
+  const tx = hx - ux * len;
+  const ty = hy - uy * len;
+
+  // Sleek arrowhead sized to sit cleanly inside the glass pipette walls
+  const headLen = Math.min(22, len * 0.54);
+  const headHalfW = Math.min(11, Math.max(8.5, len * 0.28));
+  const bx = hx - ux * headLen;
+  const by = hy - uy * headLen;
+  const shaftW = 8;
+
+  return (
+    <g opacity={opacity}>
+      {/* Arrow shaft (from tail to arrowhead base) */}
+      {len > headLen ? (
+        <line
+          x1={tx}
+          y1={ty}
+          x2={bx + ux * 3}
+          y2={by + uy * 3}
+          stroke={PALETTE.amberCore}
+          strokeWidth={shaftW}
+          strokeLinecap="round"
+        />
+      ) : null}
+      {len > headLen ? (
+        <line
+          x1={tx}
+          y1={ty}
+          x2={bx + ux * 3}
+          y2={by + uy * 3}
+          stroke={PALETTE.amberRim}
+          strokeWidth={2.6}
+          strokeLinecap="round"
+          opacity={0.85}
+        />
+      ) : null}
+      {/* Crisp arrowhead */}
+      <polygon
+        points={`${hx.toFixed(1)},${hy.toFixed(1)} ${(bx + nx * headHalfW).toFixed(1)},${(by + ny * headHalfW).toFixed(1)} ${(bx - nx * headHalfW).toFixed(1)},${(by - ny * headHalfW).toFixed(1)}`}
+        fill={PALETTE.amberCore}
+        stroke={PALETTE.amberRim}
+        strokeWidth={1.8}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+/**
+ * Shared living retina_slice world used across s01(end), s02, s03, s04, s06, s07_hold,
+ * s09, s10(left), s11. Supports vertical shift (offsetY = 223 puts axon at y = 760)
+ * and renders spikes as short bright 120 px bands of light running inside the axon.
+ * Zero filled gray-green boxes, zero gray blocks, zero cones!
+ */
+export const RetinaWorld: React.FC<{
+  retinaSrc: string;
+  pipetteSrc: string;
+  offsetY?: number;
+  offsetX?: number;
+  clipTop?: number;
+  clipRight?: number;
+  scale?: number;
+  scaleOriginX?: number;
+  scaleOriginY?: number;
+  /** Calm dark-blue voltage field opacity behind upper portion of frame (0..1) */
+  voltageFieldOpacity?: number;
+  /** Bottom Y where the calm dark-blue field blends softly into the tissue plate */
+  voltageFieldBottomY?: number;
+  /** Pipette entry progress: 0 = hidden off upper-left, 1 = seated in soma rim */
+  pipetteT?: number;
+  /** Warm amber steady push in picoamperes (true proportion arrow: 0, 10, 20, 40, 60, 80) */
+  pushPA?: number;
+  pushArrowOpacity?: number;
+  /** Highlight soma/dendrites glow (s02 intro) */
+  neuronGlow?: number;
+  /** Short bright 120 px bands of light traveling inside the axon lumen */
+  bands?: AxonBand[];
+  /** Optional calm resting baseline drawn inside lumen (s02) */
+  restLineT?: number;
+  restLineOpacity?: number;
+  /** Subtle extra dimming of resting lumen to read "negative at rest" */
+  lumenRestOpacity?: number;
+  /** Optional left-to-right sweep progress (0..1) for resting lumen negative tint */
+  lumenRestSweepT?: number;
+  /** Optional extra scale factor for warm amber soma glow (e.g. 4x stronger push in s06) */
+  somaAmberScale?: number;
+  /** Optional opacity multiplier for soma warm amber glow (e.g. fade glow in s03 without removing arrow) */
+  somaGlowOpacity?: number;
+  /** Optional amber current glow creeping gently into axon start (0..1, no spike!) */
+  axonFrontGlowT?: number;
+  /** Optional steady amber current flowing down inside glass pipette barrel (0..1) */
+  pipetteCurrentT?: number;
+  /** Optional gentle warm-ivory illumination blooming across soma & dendrites (0..1) */
+  somaIlluminateT?: number;
+  /** Optional expanding warm-ivory contact ring at pipette tip (0..1) */
+  contactRingT?: number;
+  /** Optional subthreshold amber pressure swell inside axon (fades out, never a spike) */
+  subthresholdWave?: { x: number; width?: number; opacity: number } | null;
+  /** Opacity for 12 pairs of small cream +/- charge signs along axon wall (s02 resting state) */
+  chargePairsOpacity?: number;
+  /** Unique clip ID suffix when rendered side-by-side in s10 */
+  uid?: string;
+}> = ({
+  retinaSrc,
+  pipetteSrc,
+  offsetY = 0,
+  offsetX = 0,
+  clipTop = 0,
+  clipRight = STAGE.width,
+  scale = 1,
+  scaleOriginX = 760,
+  scaleOriginY = RETINA.fiberY,
+  voltageFieldOpacity = 0,
+  voltageFieldBottomY = 635,
+  pipetteT = 0,
+  pushPA = 0,
+  pushArrowOpacity = 1,
+  neuronGlow = 0,
+  bands = [],
+  restLineT = 0,
+  restLineOpacity = 0,
+  lumenRestOpacity = 0.25,
+  lumenRestSweepT = 1,
+  somaAmberScale = 1,
+  somaGlowOpacity = 1,
+  axonFrontGlowT = 0,
+  pipetteCurrentT = 0,
+  somaIlluminateT = 0,
+  contactRingT = 0,
+  subthresholdWave = null,
+  chargePairsOpacity = 0,
+  uid = "main",
+}) => {
+  const somaWarm = clamp(pushPA / 80) * 0.36 + (pushPA > 0 ? 0.08 : 0);
+
+  const pipEase = easeInOutCubic(clamp(pipetteT));
+  const pipTipX = lerp(PIPETTE.targetTipX - 420, PIPETTE.targetTipX, pipEase);
+  const pipTipY = lerp(PIPETTE.targetTipY - 310, PIPETTE.targetTipY, pipEase);
+  const pipLeft = pipTipX - PIPETTE.tipNormX * PIPETTE.drawW;
+  const pipTop = pipTipY - PIPETTE.tipNormY * PIPETTE.drawH;
+
+  const clipId = `axon-lumen-clip-${uid}`;
+  const bandGradId = `axon-band-grad-${uid}`;
+  const bandGlowId = `axon-band-glow-${uid}`;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: clipTop,
+        width: clipRight,
+        height: STAGE.height - clipTop,
+        overflow: "hidden",
+        backgroundColor: PALETTE.duskDeep,
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: offsetX,
+          top: -clipTop + offsetY,
+          width: STAGE.width,
+          height: STAGE.height,
+          transformOrigin: `${scaleOriginX}px ${scaleOriginY}px`,
+          transform: scale !== 1 ? `scale(${scale.toFixed(4)})` : undefined,
+        }}
+      >
+        {/* Seamless matched dusk backdrop extending above/below retina_slice when shifted */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: -400,
+            top: -500,
+            width: STAGE.width + 800,
+            height: STAGE.height + 1000,
+            background:
+              "linear-gradient(to bottom, #0A2029 0%, #12313B 32%, #193E47 64%, #122E36 100%)",
+          }}
+        />
+        <Img
+          src={retinaSrc}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: STAGE.width,
+            height: STAGE.height,
+            display: "block",
+            WebkitMaskImage:
+              offsetY !== 0
+                ? "linear-gradient(to bottom, transparent 0%, black 14%, black 92%, transparent 100%)"
+                : undefined,
+            maskImage:
+              offsetY !== 0
+                ? "linear-gradient(to bottom, transparent 0%, black 14%, black 92%, transparent 100%)"
+                : undefined,
+          }}
+        />
+
+        {/* Code-drawn overlays pinned pixel-exact to measured retina_slice coordinates */}
+        <svg
+          width={STAGE.width}
+          height={STAGE.height}
+          viewBox={`0 0 ${STAGE.width} ${STAGE.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "visible" }}
+        >
+          <defs>
+            <radialGradient id={`soma-warm-${uid}`} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={PALETTE.amberRim} stopOpacity={0.9} />
+              <stop offset="55%" stopColor={PALETTE.amberCore} stopOpacity={0.42} />
+              <stop offset="100%" stopColor={PALETTE.amberCore} stopOpacity={0} />
+            </radialGradient>
+            <radialGradient id={`neuron-hl-${uid}`} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={PALETTE.ivoryBright} stopOpacity={0.56} />
+              <stop offset="60%" stopColor={PALETTE.goldGlow} stopOpacity={0.16} />
+              <stop offset="100%" stopColor={PALETTE.goldGlow} stopOpacity={0} />
+            </radialGradient>
+            <linearGradient id={bandGradId} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor={PALETTE.ivoryBright} stopOpacity={0} />
+              <stop offset="28%" stopColor={PALETTE.goldGlow} stopOpacity={0.85} />
+              <stop offset="58%" stopColor={PALETTE.ivoryBright} stopOpacity={1} />
+              <stop offset="86%" stopColor={PALETTE.goldGlow} stopOpacity={0.78} />
+              <stop offset="100%" stopColor={PALETTE.ivoryBright} stopOpacity={0} />
+            </linearGradient>
+            <linearGradient id={bandGlowId} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor={PALETTE.goldGlow} stopOpacity={0} />
+              <stop offset="50%" stopColor={PALETTE.goldGlow} stopOpacity={0.34} />
+              <stop offset="100%" stopColor={PALETTE.goldGlow} stopOpacity={0} />
+            </linearGradient>
+            <linearGradient id={`axon-sub-grad-${uid}`} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor={PALETTE.amberCore} stopOpacity={0} />
+              <stop offset="35%" stopColor={PALETTE.amberCore} stopOpacity={0.78} />
+              <stop offset="68%" stopColor={PALETTE.amberRim} stopOpacity={0.92} />
+              <stop offset="100%" stopColor={PALETTE.amberCore} stopOpacity={0} />
+            </linearGradient>
+            <radialGradient id={`soma-illum-${uid}`} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={PALETTE.ivoryBright} stopOpacity={0.55} />
+              <stop offset="48%" stopColor={PALETTE.goldGlow} stopOpacity={0.28} />
+              <stop offset="100%" stopColor={PALETTE.amberCore} stopOpacity={0} />
+            </radialGradient>
+            <clipPath id={clipId}>
+              <rect
+                x={RETINA.axonStartX}
+                y={RETINA.lumenTop - 1}
+                width={STAGE.width - RETINA.axonStartX + 40}
+                height={RETINA.lumenBot - RETINA.lumenTop + 2}
+                rx={10}
+              />
+            </clipPath>
+          </defs>
+
+          {/* Subtle darker resting lumen reinforcement ("negative at rest") */}
+          {lumenRestOpacity > 0.01 && lumenRestSweepT > 0.01 ? (
+            <rect
+              x={RETINA.axonStartX}
+              y={RETINA.lumenTop + 1}
+              width={(STAGE.width - RETINA.axonStartX) * clamp(lumenRestSweepT)}
+              height={RETINA.lumenBot - RETINA.lumenTop - 2}
+              rx={8}
+              fill={PALETTE.recoveryBand}
+              opacity={lumenRestOpacity}
+            />
+          ) : null}
+
+          {/* 12 pairs of small cream minus (inside lumen) and plus (outside wall) signs (s02 resting state) */}
+          {chargePairsOpacity > 0.01 ? (
+            <g opacity={chargePairsOpacity} data-background="true">
+              {Array.from({ length: 12 }, (_, i) => {
+                const cx = 660 + i * 100;
+                const plusY = 480;
+                const minusY = RETINA.fiberY; // 537, dead center inside hollow axon lumen
+                const half = 11; // ~22-26 px glyph visual span with crisp rounded caps
+                return (
+                  <g key={`chg-${i}`}>
+                    {/* Outside: cream + sign */}
+                    <line
+                      x1={cx - half}
+                      y1={plusY}
+                      x2={cx + half}
+                      y2={plusY}
+                      stroke={PALETTE.ivory}
+                      strokeWidth={3.6}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={cx}
+                      y1={plusY - half}
+                      x2={cx}
+                      y2={plusY + half}
+                      stroke={PALETTE.ivory}
+                      strokeWidth={3.6}
+                      strokeLinecap="round"
+                    />
+                    {/* Inside: cream - sign */}
+                    <line
+                      x1={cx - half}
+                      y1={minusY}
+                      x2={cx + half}
+                      y2={minusY}
+                      stroke={PALETTE.ivoryBright}
+                      strokeWidth={4}
+                      strokeLinecap="round"
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Quiet resting baseline drawn directly inside lumen (s02) */}
+          {restLineOpacity > 0.01 && restLineT > 0.01 ? (
+            <line
+              x1={RETINA.axonStartX + 12}
+              y1={RETINA.fiberY}
+              x2={lerp(RETINA.axonStartX + 12, 1880, clamp(restLineT))}
+              y2={RETINA.fiberY}
+              stroke={PALETTE.ivory}
+              strokeWidth={4}
+              strokeOpacity={restLineOpacity * 0.85}
+              strokeLinecap="round"
+            />
+          ) : null}
+
+          {/* Gentle warm-ivory highlight on soma & dendrites (s02) */}
+          {neuronGlow > 0.01 ? (
+            <>
+              <circle
+                cx={RETINA.cellCx}
+                cy={RETINA.cellCy}
+                r={200}
+                fill={`url(#neuron-hl-${uid})`}
+                opacity={neuronGlow * 0.85}
+              />
+              <rect
+                x={RETINA.axonStartX - 20}
+                y={RETINA.fiberY - 34}
+                width={STAGE.width - RETINA.axonStartX + 20}
+                height={68}
+                fill={PALETTE.goldGlow}
+                opacity={neuronGlow * 0.16}
+              />
+            </>
+          ) : null}
+
+          {/* Amber warmth glow inside cell body driven by push current */}
+          {somaWarm > 0.01 && somaGlowOpacity > 0.01 ? (
+            <ellipse
+              cx={RETINA.cellCx}
+              cy={RETINA.cellCy}
+              rx={(82 + pushPA * 1.1) * somaAmberScale}
+              ry={(72 + pushPA * 0.95) * somaAmberScale}
+              fill={`url(#soma-warm-${uid})`}
+              opacity={
+                Math.min(0.76, somaWarm * 1.15 * Math.sqrt(somaAmberScale)) *
+                pushArrowOpacity *
+                somaGlowOpacity
+              }
+            />
+          ) : null}
+
+          {/* Gentle warm-ivory radial bloom illuminating soma & dendrites (e.g. recording seal) */}
+          {somaIlluminateT > 0.01 ? (
+            <circle
+              cx={RETINA.cellCx}
+              cy={RETINA.cellCy}
+              r={lerp(56, 360, easeOutCubic(clamp(somaIlluminateT)))}
+              fill={`url(#soma-illum-${uid})`}
+              opacity={0.72 * Math.sin(clamp(somaIlluminateT) * Math.PI)}
+            />
+          ) : null}
+
+          {/* Expanding recording contact ring centered on pipette tip */}
+          {contactRingT > 0.01 && contactRingT < 0.99 ? (
+            <circle
+              cx={PIPETTE.targetTipX}
+              cy={PIPETTE.targetTipY}
+              r={lerp(16, 175, easeOutCubic(clamp(contactRingT)))}
+              fill="none"
+              stroke={PALETTE.ivoryBright}
+              strokeWidth={lerp(5, 1.5, clamp(contactRingT))}
+              opacity={0.75 * (1 - clamp(contactRingT))}
+            />
+          ) : null}
+
+          {/* Subtle warm amber front creeping into axon start (input push only, no spike!) */}
+          {axonFrontGlowT > 0.01 && pushPA > 0.5 ? (
+            <g clipPath={`url(#${clipId})`} opacity={pushArrowOpacity}>
+              <rect
+                x={RETINA.axonStartX - 10}
+                y={RETINA.lumenTop + 2}
+                width={Math.min(340, 120 + pushPA * 2.6) * clamp(axonFrontGlowT)}
+                height={RETINA.lumenBot - RETINA.lumenTop - 4}
+                rx={10}
+                fill={PALETTE.amberCore}
+                opacity={0.42 * clamp(axonFrontGlowT)}
+              />
+            </g>
+          ) : null}
+
+          {/* Subthreshold amber swell moving partway inside axon lumen & fading out (no spike!) */}
+          {subthresholdWave && subthresholdWave.opacity > 0.01 ? (
+            <g opacity={clamp(subthresholdWave.opacity)}>
+              <rect
+                x={subthresholdWave.x - (subthresholdWave.width ?? 280) * 0.5}
+                y={RETINA.fiberY - 56}
+                width={subthresholdWave.width ?? 280}
+                height={112}
+                rx={30}
+                fill={`url(#axon-sub-grad-${uid})`}
+                opacity={0.42}
+              />
+              <g clipPath={`url(#${clipId})`}>
+                <rect
+                  x={subthresholdWave.x - (subthresholdWave.width ?? 280) * 0.45}
+                  y={RETINA.lumenTop + 1}
+                  width={(subthresholdWave.width ?? 280) * 0.9}
+                  height={RETINA.lumenBot - RETINA.lumenTop - 2}
+                  rx={12}
+                  fill={`url(#axon-sub-grad-${uid})`}
+                  opacity={0.95}
+                />
+              </g>
+            </g>
+          ) : null}
+
+          {/* Short bright 120 px bands of light running INSIDE the axon (no cone!) */}
+          <g clipPath={`url(#${clipId})`}>
+            {bands.map((b, idx) => {
+              const half = RETINA.bandLenPx * 0.5;
+              if (b.x < RETINA.axonStartX - RETINA.bandLenPx || b.x > STAGE.width + RETINA.bandLenPx) {
+                return null;
+              }
+              const br = b.brightness ?? 1;
+              return (
+                <rect
+                  key={`band-${idx}`}
+                  x={b.x - half}
+                  y={RETINA.lumenTop + 2}
+                  width={RETINA.bandLenPx}
+                  height={RETINA.lumenBot - RETINA.lumenTop - 4}
+                  rx={12}
+                  fill={`url(#${bandGradId})`}
+                  opacity={br}
+                />
+              );
+            })}
+          </g>
+          {/* Very soft subtle rim glow on axon walls right around each 120 px band */}
+          {bands.map((b, idx) => {
+            const half = RETINA.bandLenPx * 0.65;
+            if (b.x < RETINA.axonStartX - 80 || b.x > STAGE.width + 80) return null;
+            const br = b.brightness ?? 1;
+            return (
+              <rect
+                key={`glow-${idx}`}
+                x={b.x - half}
+                y={RETINA.fiberY - 38}
+                width={half * 2}
+                height={76}
+                rx={18}
+                fill={`url(#${bandGlowId})`}
+                opacity={br * 0.72}
+              />
+            );
+          })}
+        </svg>
+      </div>
+
+      {/* Calm dark-blue voltage field spanning FULL width above the axon — masked clear of dendrites! */}
+      {voltageFieldOpacity > 0.01 ? (
+        <svg
+          data-background="true"
+          width={clipRight}
+          height={voltageFieldBottomY}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            opacity: voltageFieldOpacity,
+            pointerEvents: "none",
+          }}
+        >
+          <defs>
+            <linearGradient id={`vf-grad-${uid}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="rgb(8, 25, 33)" stopOpacity={0.96} />
+              <stop offset="76%" stopColor="rgb(10, 29, 38)" stopOpacity={0.94} />
+              <stop offset="100%" stopColor="rgb(10, 29, 38)" stopOpacity={0} />
+            </linearGradient>
+            <radialGradient id={`vf-dend-cut-${uid}`} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="black" />
+              <stop offset="74%" stopColor="black" />
+              <stop offset="100%" stopColor="white" />
+            </radialGradient>
+            <mask id={`vf-mask-${uid}`}>
+              <rect x={0} y={0} width={clipRight} height={voltageFieldBottomY} fill="white" />
+              {/* Keep soma & ALL dendrites completely uncovered as neuron moves */}
+              <ellipse
+                cx={offsetX + 350}
+                cy={offsetY + RETINA.cellCy - 18}
+                rx={240}
+                ry={295}
+                fill={`url(#vf-dend-cut-${uid})`}
+              />
+            </mask>
+          </defs>
+          <rect
+            x={0}
+            y={0}
+            width={clipRight}
+            height={voltageFieldBottomY}
+            fill={`url(#vf-grad-${uid})`}
+            mask={`url(#vf-mask-${uid})`}
+          />
+        </svg>
+      ) : null}
+
+      {/* Glass pipette, charge column, and push arrow rendered cleanly above the dusk field */}
+      {pipetteT > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: offsetX,
+            top: -clipTop + offsetY,
+            width: STAGE.width,
+            height: STAGE.height,
+            transformOrigin: `${scaleOriginX}px ${scaleOriginY}px`,
+            transform: scale !== 1 ? `scale(${scale.toFixed(4)})` : undefined,
+            pointerEvents: "none",
+          }}
+        >
+          <Img
+            src={pipetteSrc}
+            style={{
+              position: "absolute",
+              left: pipLeft,
+              top: pipTop,
+              width: PIPETTE.drawW,
+              height: PIPETTE.drawH,
+              opacity: clamp(pipetteT * 3),
+              pointerEvents: "none",
+              filter: "drop-shadow(0 6px 14px rgba(0,0,0,0.35))",
+            }}
+          />
+
+          {/* Subtle warm amber tint inside glass pipette barrel when charging (stays faint behind push arrow) */}
+          {pipetteT > 0.7 && pipetteCurrentT > 0.01 ? (
+            <svg
+              width={STAGE.width}
+              height={STAGE.height}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "visible" }}
+            >
+              <defs>
+                <linearGradient
+                  id={`pip-charge-${uid}`}
+                  x1={pipTipX - 240}
+                  y1={pipTipY - 170}
+                  x2={pipTipX}
+                  y2={pipTipY}
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop offset="0%" stopColor={PALETTE.amberCore} stopOpacity={0} />
+                  <stop offset="50%" stopColor={PALETTE.amberCore} stopOpacity={0.34} />
+                  <stop offset="100%" stopColor={PALETTE.amberRim} stopOpacity={0.45} />
+                </linearGradient>
+              </defs>
+              {(() => {
+                const p = clamp(pipetteCurrentT);
+                const sx = pipTipX - 240;
+                const sy = pipTipY - 170;
+                const ex = lerp(sx, pipTipX - 4, p);
+                const ey = lerp(sy, pipTipY - 3, p);
+                return (
+                  <line
+                    x1={sx}
+                    y1={sy}
+                    x2={ex}
+                    y2={ey}
+                    stroke={`url(#pip-charge-${uid})`}
+                    strokeWidth={pushPA > 0.5 ? 18 : 14}
+                    strokeLinecap="round"
+                    opacity={pushPA > 0.5 ? 0.28 : 0.72}
+                  />
+                );
+              })()}
+            </svg>
+          ) : null}
+
+          {/* Orange push arrow lying INSIDE the glass pipette barrel pointing to its tip */}
+          {pipetteT > 0.85 && pushPA > 0.5 && pushArrowOpacity > 0.01 ? (
+            <svg
+              width={STAGE.width}
+              height={STAGE.height}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "visible" }}
+            >
+              <PipettePushArrow
+                tipX={PIPETTE.targetTipX}
+                tipY={PIPETTE.targetTipY}
+                pA={pushPA}
+                opacity={pushArrowOpacity}
+              />
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Clean unboxed voltage trace over calm dark-blue field:
+ * - Thin resting potential line at restY (0 px)
+ * - Dashed threshold line at restY - thresholdPx (70 px by default)
+ * - Bright cream 7 px polyline drawn left to right
+ * - Optional peak dots (for exact counts.mjs tracking!)
+ */
+export interface TracePeakDot {
+  x: number;
+  y: number;
+  countedName?: string;
+  counted?: boolean;
+  r?: number;
+}
+
+export const VoltageTraceOverlay: React.FC<{
+  x0: number;
+  x1: number;
+  restY: number;
+  thresholdPx?: number;
+  points: string;
+  head?: { x: number; y: number } | null;
+  ruleOpacity?: number;
+  restOpacity?: number;
+  threshOpacity?: number;
+  ruleDrawT?: number;
+  traceOpacity?: number;
+  peakDots?: TracePeakDot[];
+  /** Optional dim recovery segment behind a spike [startX, endX] */
+  recoveryRanges?: { xStart: number; xEnd: number; opacity?: number }[];
+  /** Optional peak height-check hairline at y = restY - 300 */
+  peakGuideOpacity?: number;
+  peakGuideDrawT?: number;
+  /** Optional calm borderless horizontal recording sweep behind trace (0..1) */
+  sweepProgress?: number;
+  sweepOpacity?: number;
+  sweepColor?: string;
+  sweepTopOffset?: number;
+  sweepBotOffset?: number;
+  sweepUid?: string;
+  /** Optional delicate warm-amber/cream fill strictly beneath the drawn curve (restY -> y) */
+  curveFillOpacity?: number;
+  curveFillColor?: string;
+  /** Optional subtle highlight strip showing the uncrossed gap between sub10 level & threshold */
+  gapBandOpacity?: number;
+  gapBandDrawT?: number;
+  /** Optional crisp vertical hairline connecting restY up to the trace head */
+  cursorLineOpacity?: number;
+  /** Optional soft cream-gold ruler halo along the dashed threshold line */
+  threshGlowOpacity?: number;
+  /** Optional bold horizontal golden peak-height ruler opacity/width */
+  peakGuideWidth?: number;
+  peakGuideHaloOpacity?: number;
+}> = ({
+  x0,
+  x1,
+  restY,
+  thresholdPx = VOLTAGE.thresholdPx,
+  points,
+  head = null,
+  ruleOpacity = 1,
+  restOpacity = 1,
+  threshOpacity = 1,
+  ruleDrawT = 1,
+  traceOpacity = 1,
+  peakDots = [],
+  recoveryRanges = [],
+  peakGuideOpacity = 0,
+  peakGuideDrawT = 1,
+  sweepProgress = 0,
+  sweepOpacity = 0,
+  sweepColor = "#256074",
+  sweepTopOffset = 335,
+  sweepBotOffset = 42,
+  sweepUid = "sw",
+  curveFillOpacity = 0,
+  curveFillColor = PALETTE.amberRim,
+  gapBandOpacity = 0,
+  gapBandDrawT = 1,
+  cursorLineOpacity = 0,
+  threshGlowOpacity = 0,
+  peakGuideWidth = 2,
+  peakGuideHaloOpacity = 0,
+}) => {
+  const threshY = restY - thresholdPx;
+  const peakY = restY - VOLTAGE.spikePeakPx;
+  const lineX1 = lerp(x0, x1, clamp(ruleDrawT));
+  const sweepW = Math.max(0, (x1 - x0) * clamp(sweepProgress));
+  const sweepGradHId = `trace-sweep-h-${sweepUid}`;
+  const sweepGradVId = `trace-sweep-v-${sweepUid}`;
+  const sweepMaskId = `trace-sweep-m-${sweepUid}`;
+
+  // Build closed polygon strictly between resting baseline (restY) and drawn polyline
+  const curveFillPts =
+    curveFillOpacity > 0.01 && points && head
+      ? `${x0.toFixed(1)},${restY.toFixed(1)} ${points} ${head.x.toFixed(1)},${restY.toFixed(1)}`
+      : "";
+
+  return (
+    <svg
+      width={STAGE.width}
+      height={STAGE.height}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      {/* Calm borderless horizontal recording sweep behind the trace */}
+      {sweepOpacity > 2 && sweepW > 2 ? ( /* Director: off, a box sliding behind the trace says nothing */
+        <>
+          <defs>
+            <linearGradient id={sweepGradHId} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity={0.28} />
+              <stop offset="68%" stopColor="#FFFFFF" stopOpacity={0.78} />
+              <stop offset="93%" stopColor="#FFFFFF" stopOpacity={1} />
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity={0} />
+            </linearGradient>
+            <linearGradient id={sweepGradVId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={sweepColor} stopOpacity={0} />
+              <stop offset="20%" stopColor={sweepColor} stopOpacity={0.9} />
+              <stop offset="82%" stopColor={sweepColor} stopOpacity={0.9} />
+              <stop offset="100%" stopColor={sweepColor} stopOpacity={0} />
+            </linearGradient>
+            <mask id={sweepMaskId}>
+              <rect
+                x={x0}
+                y={restY - sweepTopOffset}
+                width={sweepW}
+                height={sweepTopOffset + sweepBotOffset}
+                fill={`url(#${sweepGradHId})`}
+              />
+            </mask>
+          </defs>
+          <rect
+            x={x0}
+            y={restY - sweepTopOffset}
+            width={sweepW}
+            height={sweepTopOffset + sweepBotOffset}
+            fill={`url(#${sweepGradVId})`}
+            mask={`url(#${sweepMaskId})`}
+            opacity={sweepOpacity}
+          />
+        </>
+      ) : null}
+      {/* Resting potential thin line (0 px) */}
+      {ruleOpacity * restOpacity > 0.01 && ruleDrawT > 0.01 ? (
+        <line
+          x1={x0}
+          y1={restY}
+          x2={lineX1}
+          y2={restY}
+          stroke={PALETTE.rule}
+          strokeWidth={2}
+          strokeOpacity={0.44 * ruleOpacity * restOpacity}
+          strokeLinecap="round"
+        />
+      ) : null}
+
+      {/* Optional subtle uncrossed gap band between sub10 level (45 px) and threshold (70 px) */}
+      {gapBandOpacity > 0.01 && gapBandDrawT > 0.01 ? (
+        <rect
+          x={x0}
+          y={threshY}
+          width={(x1 - x0) * clamp(gapBandDrawT)}
+          height={Math.max(4, thresholdPx - VOLTAGE.sub10Px)}
+          fill={PALETTE.amberCore}
+          opacity={0.28 * gapBandOpacity}
+        />
+      ) : null}
+
+      {/* Threshold dashed line (70 px above rest, ~1/4 of 300 px spike height) */}
+      {threshGlowOpacity > 0.01 && ruleDrawT > 0.01 ? (
+        <line
+          x1={x0}
+          y1={threshY}
+          x2={lineX1}
+          y2={threshY}
+          stroke={PALETTE.goldGlow}
+          strokeWidth={18}
+          strokeOpacity={0.22 * threshGlowOpacity}
+          strokeLinecap="round"
+        />
+      ) : null}
+      {ruleOpacity * threshOpacity > 0.01 && ruleDrawT > 0.01 ? (
+        <line
+          x1={x0}
+          y1={threshY}
+          x2={lineX1}
+          y2={threshY}
+          stroke={PALETTE.rule}
+          strokeWidth={2.5}
+          strokeOpacity={0.78 * ruleOpacity * threshOpacity}
+          strokeDasharray="12 8"
+          strokeLinecap="round"
+        />
+      ) : null}
+
+      {/* Optional peak height-check hairline (s08c equal height confirmation) */}
+      {peakGuideHaloOpacity > 0.01 && peakGuideDrawT > 0.01 ? (
+        <line
+          x1={x0}
+          y1={peakY}
+          x2={lerp(x0, x1, clamp(peakGuideDrawT))}
+          y2={peakY}
+          stroke={PALETTE.goldGlow}
+          strokeWidth={16}
+          strokeOpacity={0.24 * peakGuideHaloOpacity}
+          strokeLinecap="round"
+        />
+      ) : null}
+      {peakGuideOpacity > 0.01 && peakGuideDrawT > 0.01 ? (
+        <line
+          x1={x0}
+          y1={peakY}
+          x2={lerp(x0, x1, clamp(peakGuideDrawT))}
+          y2={peakY}
+          stroke={PALETTE.goldGlow}
+          strokeWidth={peakGuideWidth}
+          strokeOpacity={0.78 * peakGuideOpacity}
+          strokeDasharray="10 8"
+          strokeLinecap="round"
+        />
+      ) : null}
+
+      {/* Optional delicate elevation fill strictly beneath the drawn voltage curve */}
+      {curveFillPts && traceOpacity > 0.01 ? (
+        <polygon
+          points={curveFillPts}
+          fill={curveFillColor}
+          opacity={curveFillOpacity * traceOpacity}
+        />
+      ) : null}
+
+      {/* Optional crisp vertical hairline connecting restY up to trace head */}
+      {cursorLineOpacity > 0.01 && head && traceOpacity > 0.01 ? (
+        <line
+          x1={head.x}
+          y1={restY + 12}
+          x2={head.x}
+          y2={head.y - 12}
+          stroke={PALETTE.ivoryBright}
+          strokeWidth={2.5}
+          strokeOpacity={0.55 * cursorLineOpacity * traceOpacity}
+          strokeLinecap="round"
+        />
+      ) : null}
+
+      {/* Light tinted recovery band directly after each spike, UNDER the trace (s09 "Brief recovery time") */}
+      {recoveryRanges.map((r, i) => (
+        <g key={`rec-${i}`} opacity={r.opacity ?? 1}>
+          <rect
+            x={r.xStart}
+            y={restY + 8}
+            width={Math.max(0, r.xEnd - r.xStart)}
+            height={44}
+            rx={6}
+            fill="rgba(247, 215, 130, 0.26)"
+            stroke="rgba(247, 215, 130, 0.72)"
+            strokeWidth={1.8}
+          />
+        </g>
+      ))}
+
+      {/* Bright cream 7 px trace line */}
+      {points && traceOpacity > 0.01 ? (
+        <polyline
+          points={points}
+          fill="none"
+          stroke={PALETTE.ivoryBright}
+          strokeWidth={VOLTAGE.traceWidth}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={traceOpacity}
+        />
+      ) : null}
+
+      {/* Drawing head dot */}
+      {head && traceOpacity > 0.01 ? (
+        <circle
+          cx={head.x}
+          cy={head.y}
+          r={8}
+          fill={PALETTE.ivoryBright}
+          opacity={traceOpacity}
+        />
+      ) : null}
+
+      {/* Peak tally dots for exact DOM counting */}
+      {peakDots.map((d, i) => {
+        if (d.countedName && !d.counted) {
+          return (
+            <circle
+              key={`dot-${i}`}
+              data-counted={`${d.countedName}-rest`}
+              cx={d.x}
+              cy={d.y}
+              r={d.r ?? 6}
+              fill="transparent"
+              opacity={1}
+            />
+          );
+        }
+        return (
+          <circle
+            key={`dot-${i}`}
+            data-counted={d.countedName}
+            cx={d.x}
+            cy={d.y}
+            r={d.r ?? 7}
+            fill={PALETTE.ivoryBright}
+            stroke={PALETTE.amberCore}
+            strokeWidth={2.5}
+            opacity={traceOpacity}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+/**
+ * Quiet painted-world label with zero box card, crisp dusk legibility shadow,
+ * optional thin leader line and anchor dot. Always placed outside camera zoom.
+ */
+export const WorldLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity: number;
+  size?: number;
+  color?: string;
+  align?: "left" | "center" | "right";
+  weight?: number;
+  fixedNumberReason?: string;
+  leader?: { fromX: number; fromY: number; toX: number; toY: number };
+}> = ({
+  text,
+  x,
+  y,
+  opacity,
+  size = 46,
+  color = PALETTE.ivory,
+  align = "left",
+  weight = 600,
+  fixedNumberReason,
+  leader,
+}) => {
+  if (opacity <= 0.01) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {leader ? (
+        <svg
+          width={STAGE.width}
+          height={STAGE.height}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={leader.fromX}
+            y1={leader.fromY}
+            x2={leader.toX}
+            y2={leader.toY}
+            stroke={PALETTE.rule}
+            strokeWidth={2.2}
+            strokeOpacity={0.78}
+          />
+          <circle cx={leader.toX} cy={leader.toY} r={5.5} fill={PALETTE.ivoryBright} />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixedNumberReason}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translate(${tx}, 0)`,
+          fontFamily:
+            "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif",
+          fontSize: size,
+          fontWeight: weight,
+          lineHeight: 1.12,
+          color,
+          whiteSpace: "nowrap",
+          textShadow: TEXT_SHADOW,
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+/** Equal-weight choice pill used in s06, s07_hold, and briefly highlighted in s08. */
+export const ChoicePill: React.FC<{
+  text: string;
+  cx: number;
+  y: number;
+  opacity: number;
+  highlighted?: boolean;
+}> = ({ text, cx, y, opacity, highlighted = false }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx,
+        top: y,
+        transform: "translate(-50%, 0)",
+        opacity,
+        padding: "14px 28px",
+        borderRadius: 16,
+        backgroundColor: highlighted ? PALETTE.pillWinBg : PALETTE.pillBg,
+        border: `2.5px solid ${highlighted ? PALETTE.pillWinBorder : PALETTE.pillBorder}`,
+        fontFamily:
+          "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif",
+        fontSize: 46,
+        fontWeight: 600,
+        lineHeight: 1.1,
+        color: highlighted ? PALETTE.ivoryBright : PALETTE.ivory,
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// Precomputed deterministic ion pools for s05 membrane close-up: EXACTLY 12 Na+ and 12 K+!
+const NA_IONS = (() => {
+  const rng = seeded(10512);
+  return Array.from({ length: MEMBRANE.ionCountEach }, (_, i) => ({
+    gap: i % 2 === 0 ? 1 : 2,
+    startX:
+      (i % 2 === 0 ? MEMBRANE.gaps.na1.cx : MEMBRANE.gaps.na2.cx) +
+      ((Math.floor(i / 2) % 3) - 1) * 76 +
+      (rng() - 0.5) * 26,
+    startY: 145 + (Math.floor(i / 6) % 2) * 78 + (rng() - 0.5) * 22,
+    endY: MEMBRANE.bilayerBotY + 46 + (Math.floor(i / 6) % 2) * 52 + (rng() - 0.5) * 14,
+    phase: (i / MEMBRANE.ionCountEach) * 0.68,
+    driftAngle: (rng() - 0.5) * 1.4,
+    driftSpeed: 0.92 + rng() * 0.22,
+  }));
+})();
+
+const K_IONS = (() => {
+  const rng = seeded(20512);
+  return Array.from({ length: MEMBRANE.ionCountEach }, (_, i) => ({
+    gap: i % 2 === 0 ? 1 : 2,
+    startX:
+      (i % 2 === 0 ? MEMBRANE.gaps.k1.cx : MEMBRANE.gaps.k2.cx) +
+      ((Math.floor(i / 2) % 3) - 1) * 76 +
+      (rng() - 0.5) * 26,
+    startY: MEMBRANE.bilayerBotY + 48 + (Math.floor(i / 6) % 2) * 56 + (rng() - 0.5) * 16,
+    endY: 150 + (Math.floor(i / 6) % 2) * 74 + (rng() - 0.5) * 20,
+    phase: (i / MEMBRANE.ionCountEach) * 0.68,
+    driftAngle: (rng() - 0.5) * 1.4,
+    driftSpeed: 0.92 + rng() * 0.22,
+  }));
+})();
+
+/** Draw a 26 px positive ion sphere with a crisp SVG "+" sign (no tiny text nodes!). */
+function renderPositiveIon(
+  key: string,
+  cx: number,
+  cy: number,
+  fill: string,
+  highlight: string,
+  strokeColor: string
+) {
+  const r = MEMBRANE.ionDiameter / 2; // 13 px -> 26 px diameter
+  return (
+    <g key={key}>
+      <circle cx={cx} cy={cy} r={r} fill={fill} stroke={strokeColor} strokeWidth={1.6} />
+      <circle cx={cx - 4} cy={cy - 4} r={3.5} fill={highlight} opacity={0.45} />
+      <line
+        x1={cx - 5.5}
+        y1={cy}
+        x2={cx + 5.5}
+        y2={cy}
+        stroke="#FFFDF6"
+        strokeWidth={2.8}
+        strokeLinecap="round"
+      />
+      <line
+        x1={cx}
+        y1={cy - 5.5}
+        x2={cx}
+        y2={cy + 5.5}
+        stroke="#FFFDF6"
+        strokeWidth={2.8}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+}
+
+/**
+ * Membrane close-up world for s05:
+ * - membrane_channels.jpg shifted up (-126 px) so the voltage trace beneath has FULL 300 px height!
+ * - 12 terracotta Na+ ions (26 px, "+") starting OUTSIDE
+ * - 12 sage K+ ions (26 px, "+") starting INSIDE
+ * - Hinged gates swinging smoothly open/closed
+ * - Crisp 7 px bright cream voltage trace with true spike shape (no shoulder!)
+ */
+export const MembraneWorld: React.FC<{
+  membraneSrc: string;
+  naGate1Open: number;
+  naGate2Open: number;
+  kGateOpen: number;
+  naFlow1: number;
+  naFlow2: number;
+  kFlow: number;
+  traceT: number;
+  ruleOpacity: number;
+  traceYAt: (u: number) => number;
+  globalFrame: number;
+}> = ({
+  membraneSrc,
+  naGate1Open,
+  naGate2Open,
+  kGateOpen,
+  naFlow1,
+  naFlow2,
+  kFlow,
+  traceT,
+  ruleOpacity,
+  traceYAt,
+  globalFrame,
+}) => {
+  const tracePts: string[] = [];
+  const totalSteps = 360;
+  const steps = Math.max(2, Math.floor(clamp(traceT) * totalSteps));
+  for (let i = 0; i <= steps; i++) {
+    const u = Math.min(clamp(traceT), i / totalSteps);
+    const px = lerp(MEMBRANE.traceX0, MEMBRANE.traceX1, u);
+    const py = traceYAt(u);
+    tracePts.push(`${px.toFixed(1)},${py.toFixed(1)}`);
+  }
+  const headX = lerp(MEMBRANE.traceX0, MEMBRANE.traceX1, clamp(traceT));
+  const headY = traceYAt(clamp(traceT));
+
+  const renderGate = (
+    gap: { left: number; w: number },
+    yPivot: number,
+    openT: number,
+    dir: 1 | -1,
+    fill: string,
+    stroke: string
+  ) => {
+    const deg = clamp(openT) * 80 * dir;
+    return (
+      <g transform={`translate(${gap.left} ${yPivot}) rotate(${deg.toFixed(2)})`}>
+        <rect
+          x={0}
+          y={-7}
+          width={gap.w}
+          height={14}
+          rx={6}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={2}
+        />
+        <circle cx={4} cy={0} r={4.5} fill={stroke} />
+      </g>
+    );
+  };
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        backgroundColor: PALETTE.duskField,
+        overflow: "hidden",
+      }}
+    >
+      {/* Painted membrane plate shifted up to make full room for the 300 px spike below */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: MEMBRANE.plateOffsetY,
+          width: STAGE.width,
+          height: STAGE.height,
+        }}
+      >
+        <Img
+          src={membraneSrc}
+          style={{
+            width: STAGE.width,
+            height: STAGE.height,
+            display: "block",
+            WebkitMaskImage:
+              "linear-gradient(to bottom, black 0%, black 66%, transparent 86%)",
+            maskImage: "linear-gradient(to bottom, black 0%, black 66%, transparent 86%)",
+          }}
+        />
+      </div>
+
+      {/* Calm dark-blue top wash behind "Sodium ions in" / "Potassium ions out" so watercolor edges stay quiet */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: STAGE.width,
+          height: 158,
+          background:
+            "linear-gradient(to bottom, rgba(10, 32, 41, 0.90) 0%, rgba(10, 32, 41, 0.78) 60%, rgba(10, 32, 41, 0) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Calm dark-blue voltage field under the membrane */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 635,
+          width: STAGE.width,
+          height: STAGE.height - 635,
+          background:
+            "linear-gradient(to bottom, rgba(10, 32, 41, 0) 0%, rgba(10, 32, 41, 0.94) 18%, rgba(8, 25, 33, 0.98) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      <DuskDrift globalFrame={globalFrame} />
+
+      <svg
+        width={STAGE.width}
+        height={STAGE.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Plain hinged gates */}
+        {renderGate(
+          MEMBRANE.gaps.na1,
+          MEMBRANE.bilayerBotY - 12,
+          naGate1Open,
+          1,
+          PALETTE.sodiumGate,
+          PALETTE.sodiumEdge
+        )}
+        {renderGate(
+          MEMBRANE.gaps.na2,
+          MEMBRANE.bilayerBotY - 12,
+          naGate2Open,
+          1,
+          PALETTE.sodiumGate,
+          PALETTE.sodiumEdge
+        )}
+        {renderGate(
+          MEMBRANE.gaps.k1,
+          MEMBRANE.bilayerTopY + 12,
+          kGateOpen,
+          -1,
+          PALETTE.potassiumGate,
+          PALETTE.potassiumEdge
+        )}
+        {renderGate(
+          MEMBRANE.gaps.k2,
+          MEMBRANE.bilayerTopY + 12,
+          kGateOpen,
+          -1,
+          PALETTE.potassiumGate,
+          PALETTE.potassiumEdge
+        )}
+
+        {/* 12 terracotta Na+ ions (26 px, "+") starting OUTSIDE, rushing DOWN into cell */}
+        {NA_IONS.map((ion, idx) => {
+          const isGap1 = ion.gap === 1;
+          const flow = isGap1 ? naFlow1 : naFlow2;
+          const gapCx = isGap1 ? MEMBRANE.gaps.na1.cx : MEMBRANE.gaps.na2.cx;
+          // Director: one spike moves only a few ions; 4 of 12 cross, the rest stay where they were
+          const localP = idx < 4 ? clamp(flow * ion.driftSpeed - idx * 0.15) : 0;
+
+          let cx: number;
+          let cy: number;
+          if (localP <= 0.001) {
+            cx = ion.startX + Math.sin(globalFrame / 28 + idx) * 5;
+            cy = ion.startY + Math.cos(globalFrame / 32 + idx * 1.3) * 4;
+          } else if (localP < 0.28) {
+            const t = easeInOutCubic(localP / 0.28);
+            cx = lerp(ion.startX, gapCx + ((idx % 3) - 1) * 14, t);
+            cy = lerp(ion.startY, MEMBRANE.bilayerTopY + 6, t);
+          } else if (localP < 0.68) {
+            const t = (localP - 0.28) / 0.4;
+            cx = gapCx + ((idx % 3) - 1) * 12;
+            cy = lerp(MEMBRANE.bilayerTopY + 6, MEMBRANE.bilayerBotY + 34, t);
+          } else {
+            const t = easeOutCubic((localP - 0.68) / 0.32);
+            cx = gapCx + ((idx % 3) - 1) * 12 + Math.sin(ion.driftAngle) * t * 140;
+            cy = Math.min(646, lerp(MEMBRANE.bilayerBotY + 34, ion.endY, t));
+          }
+
+          return renderPositiveIon(
+            `na-${idx}`,
+            cx,
+            cy,
+            PALETTE.sodium,
+            "#F9C9B6",
+            "#F2C0AD"
+          );
+        })}
+
+        {/* 12 sage K+ ions (26 px, "+") starting INSIDE, rushing UP out of cell */}
+        {K_IONS.map((ion, idx) => {
+          const gapCx = ion.gap === 1 ? MEMBRANE.gaps.k1.cx : MEMBRANE.gaps.k2.cx;
+          const localP = idx < 4 ? clamp(kFlow * ion.driftSpeed - idx * 0.17) : 0;
+
+          let cx: number;
+          let cy: number;
+          if (localP <= 0.001) {
+            cx = ion.startX + Math.sin(globalFrame / 28 + idx) * 5;
+            cy = ion.startY + Math.cos(globalFrame / 32 + idx * 1.1) * 4;
+          } else if (localP < 0.28) {
+            const t = easeInOutCubic(localP / 0.28);
+            cx = lerp(ion.startX, gapCx + ((idx % 3) - 1) * 14, t);
+            cy = lerp(ion.startY, MEMBRANE.bilayerBotY - 6, t);
+          } else if (localP < 0.68) {
+            const t = (localP - 0.28) / 0.4;
+            cx = gapCx + ((idx % 3) - 1) * 12;
+            cy = lerp(MEMBRANE.bilayerBotY - 6, MEMBRANE.bilayerTopY - 28, t);
+          } else {
+            const t = easeOutCubic((localP - 0.68) / 0.32);
+            cx = gapCx + ((idx % 3) - 1) * 12 + Math.sin(ion.driftAngle) * t * 140;
+            cy = Math.max(142, lerp(MEMBRANE.bilayerTopY - 28, ion.endY, t));
+          }
+
+          return renderPositiveIon(
+            `k-${idx}`,
+            cx,
+            cy,
+            PALETTE.potassium,
+            "#DCEFE0",
+            "#C8E3CE"
+          );
+        })}
+
+        {/* Resting potential thin line (0 px) */}
+        {ruleOpacity > 0.01 ? (
+          <>
+            <line
+              x1={MEMBRANE.traceX0}
+              y1={MEMBRANE.traceRestY}
+              x2={MEMBRANE.traceX1}
+              y2={MEMBRANE.traceRestY}
+              stroke={PALETTE.rule}
+              strokeWidth={2}
+              strokeOpacity={0.44 * ruleOpacity}
+            />
+            <line
+              x1={MEMBRANE.traceX0}
+              y1={MEMBRANE.traceThreshY}
+              x2={MEMBRANE.traceX1}
+              y2={MEMBRANE.traceThreshY}
+              stroke={PALETTE.rule}
+              strokeWidth={2.5}
+              strokeOpacity={0.78 * ruleOpacity}
+              strokeDasharray="12 8"
+            />
+          </>
+        ) : null}
+
+        {/* Bright cream 7 px voltage trace — exact 300 px spike height, no shoulder */}
+        {traceT > 0.005 ? (
+          <>
+            <polyline
+              points={tracePts.join(" ")}
+              fill="none"
+              stroke={PALETTE.ivoryBright}
+              strokeWidth={VOLTAGE.traceWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx={headX} cy={headY} r={8.5} fill={PALETTE.ivoryBright} />
+            <circle cx={headX} cy={headY} r={16} fill={PALETTE.goldGlow} opacity={0.28} />
+          </>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+/**
+ * Second painted neuron half-panel for s10 right half:
+ * - Painted as large as the first neuron, filling the full bottom with zero empty dark strip!
+ * - Same 20 pA orange arrow at its pipette tip
+ * - Its own calm dark-blue voltage field above with a visibly HIGHER threshold (140 px vs 70 px)
+ */
+export const SecondNeuronHalf: React.FC<{
+  src: string;
+  pipetteSrc: string;
+  enterT: number;
+  leftX: number;
+  fiberY?: number;
+  pushPA?: number;
+  tracePoints: string;
+  traceHead?: { x: number; y: number } | null;
+  restY: number;
+  thresholdPx?: number;
+  traceX0: number;
+  traceX1: number;
+}> = ({
+  src,
+  pipetteSrc,
+  enterT,
+  leftX,
+  fiberY = 760,
+  pushPA = 20,
+  tracePoints,
+  traceHead = null,
+  restY,
+  thresholdPx = SECOND_NEURON.higherThresholdPx,
+  traceX0,
+  traceX1,
+}) => {
+  if (enterT <= 0.01) return null;
+  const e = easeOutCubic(clamp(enterT));
+  const slideX = lerp(960, 0, e);
+
+  // Soma positioned cleanly in right half so full dendrites + long axon fit comfortably
+  const somaScreenX = leftX + 275;
+  const imgLeft = somaScreenX - SECOND_NEURON.somaNormX * SECOND_NEURON.drawW;
+  const imgTop = fiberY - SECOND_NEURON.fiberNormY * SECOND_NEURON.drawH;
+
+  const pipTipX = somaScreenX - 38;
+  const pipTipY = fiberY - 28;
+  const pipLeft = pipTipX - PIPETTE.tipNormX * PIPETTE.drawW;
+  const pipTop = pipTipY - PIPETTE.tipNormY * PIPETTE.drawH;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: leftX,
+        top: 0,
+        width: STAGE.width - leftX,
+        height: STAGE.height,
+        overflow: "hidden",
+        transform: slideX !== 0 ? `translateX(${slideX.toFixed(1)}px)` : undefined,
+      }}
+    >
+      {/* Rich painted-tone dusk gradient filling full height — ZERO empty dark strip! */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "linear-gradient(to bottom, #081A22 0%, #0D2732 45%, #163A44 68%, #102B34 100%)",
+        }}
+      />
+
+      {/* Second neuron drawn LARGE to match hero neuron */}
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: imgLeft - leftX,
+          top: imgTop,
+          width: SECOND_NEURON.drawW,
+          height: SECOND_NEURON.drawH,
+          display: "block",
+          filter: "drop-shadow(0 8px 18px rgba(0,0,0,0.34))",
+        }}
+      />
+
+      {/* Glass pipette seated on second neuron's soma */}
+      <Img
+        src={pipetteSrc}
+        style={{
+          position: "absolute",
+          left: pipLeft - leftX,
+          top: pipTop,
+          width: PIPETTE.drawW,
+          height: PIPETTE.drawH,
+          display: "block",
+          filter: "drop-shadow(0 6px 14px rgba(0,0,0,0.34))",
+        }}
+      />
+
+      {/* Orange 20 pA push arrow + higher-threshold trace */}
+      <svg
+        width={STAGE.width - leftX}
+        height={STAGE.height}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <PipettePushArrow
+          tipX={pipTipX - leftX}
+          tipY={pipTipY}
+          pA={pushPA}
+          opacity={clamp(enterT)}
+        />
+
+        {/* Resting line */}
+        <line
+          x1={traceX0 - leftX}
+          y1={restY}
+          x2={traceX1 - leftX}
+          y2={restY}
+          stroke={PALETTE.rule}
+          strokeWidth={2}
+          strokeOpacity={0.44}
+        />
+        {/* HIGHER dashed threshold line (140 px vs hero's 70 px) */}
+        <line
+          x1={traceX0 - leftX}
+          y1={restY - thresholdPx}
+          x2={traceX1 - leftX}
+          y2={restY - thresholdPx}
+          stroke={PALETTE.rule}
+          strokeWidth={2.5}
+          strokeOpacity={0.78}
+          strokeDasharray="12 8"
+        />
+        {/* Bright cream 7 px trace staying flat below higher threshold */}
+        {tracePoints ? (
+          <polyline
+            points={tracePoints}
+            fill="none"
+            stroke={PALETTE.ivoryBright}
+            strokeWidth={VOLTAGE.traceWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : null}
+        {traceHead ? (
+          <circle
+            cx={traceHead.x - leftX}
+            cy={traceHead.y}
+            r={8}
+            fill={PALETTE.ivoryBright}
+          />
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+/**
+ * Equal-weight dashed hypothesis silhouette shown directly beneath each ChoicePill
+ * in s06 (drawn on cue) and held symmetrically in s07_hold. Same stroke, dash, and
+ * translucent fill across all three options — zero visual hint of the answer.
+ */
+export const HypothesisSketch: React.FC<{
+  kind: "taller" | "more" | "longer";
+  cx: number;
+  y: number;
+  drawT: number;
+  opacity: number;
+}> = ({ kind, cx, y, drawT, opacity }) => {
+  if (opacity <= 0.01 || drawT <= 0.01) return null;
+  const w = 320;
+  const h = 152;
+  const baseY = h - 18;
+  const left = cx - w / 2;
+  const clipId = `hyp-clip-${kind}`;
+
+  // Construct equal-weight shape paths inside (0..w, 0..h)
+  let linePath = "";
+  let fillPath = "";
+  if (kind === "taller") {
+    // One tall spike rising right to the top of the sketch area
+    linePath = `M 24 ${baseY} L 122 ${baseY} L 154 14 L 186 ${baseY} L 296 ${baseY}`;
+    fillPath = `M 122 ${baseY} L 154 14 L 186 ${baseY} Z`;
+  } else if (kind === "more") {
+    // Five crisp equal-height narrow peaks across the same baseline
+    const peaks = [66, 114, 162, 210, 258];
+    const peakTop = baseY - 62;
+    const segs = peaks.map(
+      (px) => `L ${px - 18} ${baseY} L ${px} ${peakTop} L ${px + 18} ${baseY}`
+    );
+    linePath = `M 24 ${baseY} ${segs.join(" ")} L 296 ${baseY}`;
+    fillPath = peaks
+      .map((px) => `M ${px - 18} ${baseY} L ${px} ${peakTop} L ${px + 18} ${baseY} Z`)
+      .join(" ");
+  } else {
+    // One very wide flat-topped pulse at normal height
+    const topY = baseY - 62;
+    linePath = `M 24 ${baseY} L 62 ${baseY} L 76 ${topY} L 244 ${topY} L 258 ${baseY} L 296 ${baseY}`;
+    fillPath = `M 62 ${baseY} L 76 ${topY} L 244 ${topY} L 258 ${baseY} Z`;
+  }
+
+  return (
+    <svg
+      width={w}
+      height={h}
+      style={{
+        position: "absolute",
+        left,
+        top: y,
+        pointerEvents: "none",
+        opacity,
+      }}
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={0} y={0} width={w * clamp(drawT)} height={h} />
+        </clipPath>
+      </defs>
+      {/* Subtle quiet backing plate matching ChoicePill tone so dashes read cleanly on dusk */}
+      <rect
+        x={0}
+        y={0}
+        width={w}
+        height={h}
+        rx={16}
+        fill="rgba(16, 44, 54, 0.56)"
+        stroke="rgba(237, 228, 207, 0.24)"
+        strokeWidth={1.5}
+      />
+      <line
+        x1={22}
+        y1={baseY}
+        x2={w - 22}
+        y2={baseY}
+        stroke={PALETTE.rule}
+        strokeWidth={2}
+        strokeOpacity={0.38}
+      />
+      <g clipPath={`url(#${clipId})`}>
+        <path d={fillPath} fill={PALETTE.rule} fillOpacity={0.28} />
+        <path
+          d={linePath}
+          fill="none"
+          stroke={PALETTE.rule}
+          strokeWidth={4}
+          strokeDasharray="10 7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={0.9}
+        />
+      </g>
+    </svg>
+  );
+};
+
+// ===== constants.ts =====
+// Measured pixel coordinates and fixed visual language for pf-neurons-and-neural-communication-1
+// ("The Action Potential"). Every voltage level, spike peak, pipette arrow, hinged gate,
+// ion stream, and leader dot derives strictly from these measured constants.
+
+export const STAGE = {
+  width: 1920,
+  height: 1080,
+  fps: 30,
+  safeX: 96,
+  safeY: 54,
+} as const;
+
+export const PALETTE = {
+  // Deep blue-green dusk world (matches painted plates exactly)
+  duskDeep: "#0B2127",
+  duskField: "#0A2029",
+  duskMid: "#16343B",
+  duskSoft: "#224B54",
+  lumenRest: "#091A1F",
+  recoveryBand: "#040F13",
+
+  // Neuron warm ivory & ochre
+  ivory: "#F0E6CC",
+  ivoryBright: "#FFF4D4",
+  goldGlow: "#F7D782",
+  ochre: "#CBB183",
+
+  // Hairline reference / threshold ruler
+  rule: "#EDE4CF",
+
+  // Warm amber steady push arrow (true to scale: 10, 20, 40, 60, 80 pA)
+  amberCore: "#E89B3C",
+  amberRim: "#F4C06E",
+  amberGlow: "rgba(232, 155, 60, 0.30)",
+
+  // Terracotta sodium (Na+) — same color family as Ion Channels films
+  sodium: "#D97856",
+  sodiumGate: "#D47252",
+  sodiumEdge: "#F0B099",
+
+  // Sage potassium (K+) — same color family as Ion Channels films
+  potassium: "#86B28D",
+  potassiumGate: "#7FA886",
+  potassiumEdge: "#C1DBC5",
+
+  // Hand blanched patch (pale warm cream-tan, never gray)
+  blanch: "#F8EBD4",
+  contactLight: "#FCE6C2",
+
+  // Quiet pill fill for choices
+  pillBg: "rgba(11, 33, 39, 0.78)",
+  pillBorder: "rgba(237, 228, 207, 0.44)",
+  pillWinBorder: "#F7D782",
+  pillWinBg: "rgba(232, 155, 60, 0.24)",
+} as const;
+
+// UNIFIED VOLTAGE SCALE — same exact pixel scale in every scene (including s05 and s08/s08b/s08c!)
+export const VOLTAGE = {
+  restPx: 0, // rest baseline = 0 px
+  sub10Px: 45, // 10 pA rises to 45 px and stays flat under threshold
+  thresholdPx: 70, // threshold is 70 px above rest (~1/4 of spike height)
+  spikePeakPx: 300, // spike tip is 300 px above rest (always the same height)
+  dipPx: -26, // small undershoot dip below rest
+  traceWidth: 7, // crisp 7 px bright cream line
+  fieldTopY: 0,
+  restY: 485, // default resting baseline in the calm dark-blue field above axon (y=760)
+  traceX0: 594, // aligned cleanly with axon start
+  traceX1: 1760, // 1 drawn second window
+  recoveryPx: 160, // fixed brief recovery stretch length (s09)
+} as const;
+
+// Runtime assertions guaranteeing the voltage scale is never distorted
+if (VOLTAGE.restPx !== 0) {
+  throw new Error(`VOLTAGE.restPx must be 0, got ${VOLTAGE.restPx}`);
+}
+if (VOLTAGE.sub10Px !== 45) {
+  throw new Error(`VOLTAGE.sub10Px must be 45, got ${VOLTAGE.sub10Px}`);
+}
+if (VOLTAGE.thresholdPx !== 70) {
+  throw new Error(`VOLTAGE.thresholdPx must be 70, got ${VOLTAGE.thresholdPx}`);
+}
+if (VOLTAGE.spikePeakPx !== 300) {
+  throw new Error(`VOLTAGE.spikePeakPx must be 300, got ${VOLTAGE.spikePeakPx}`);
+}
+if (VOLTAGE.spikePeakPx < 260) {
+  throw new Error(`Spike height must be >= 260 px, got ${VOLTAGE.spikePeakPx}`);
+}
+if (VOLTAGE.sub10Px >= VOLTAGE.thresholdPx) {
+  throw new Error("10 pA subthreshold response must stay below threshold");
+}
+if (Math.abs(VOLTAGE.thresholdPx / VOLTAGE.spikePeakPx - 70 / 300) > 1e-6) {
+  throw new Error("Threshold must remain 70/300 (~1/4) of spike height");
+}
+
+// s08 / s08b / s08c stacked answer view — BOTH traces use full 300 px VOLTAGE scale!
+export const ANSWER = {
+  traceX0: 290,
+  traceX1: 1590, // 1300 px wide drawn second (plenty of room for 17 razor-sharp spikes)
+  upperRestY: 424, // peak at 124, threshold at 354, dip at 450
+  lowerRestY: 834, // peak at 534, threshold at 764, dip at 860
+  counterX: 1648,
+  counterSize: 56,
+} as const;
+
+if (ANSWER.upperRestY - VOLTAGE.spikePeakPx < STAGE.safeY) {
+  throw new Error("Answer upper spike peak intrudes into top safe margin");
+}
+if (ANSWER.lowerRestY - VOLTAGE.dipPx > STAGE.height - STAGE.safeY) {
+  throw new Error("Answer lower dip intrudes into bottom safe margin");
+}
+
+// retina_slice.jpg (1920 x 1080) — measured directly from pixels
+export const RETINA = {
+  cellCx: 426,
+  cellCy: 537,
+  axonStartX: 594, // dark hollow lumen begins at x=594
+  axonEndX: 1920,
+  fiberY: 537, // dead-level center of fiber (top wall 507..519, lumen 522..552, bot wall 555..567)
+  lumenTop: 520,
+  lumenBot: 554,
+  fiberThick: 60,
+  // Offset that moves axon center from y=537 down to y=760
+  voltageOffsetY: 223, // 537 + 223 = 760
+  // Short bright band of light running inside the axon (120 px, NO cone standing on it)
+  bandLenPx: 120,
+  // True-proportion push arrow length per 10 pA unit (10=32, 20=64, 40=128, 60=192, 80=256)
+  pushPxPer10pA: 32,
+  pushLabelSize: 50,
+  // Constant band speed along the axon
+  bandSpeedPxPerSec: 920,
+  slowBandSpeedPxPerSec: 380,
+} as const;
+
+export function pushArrowLengthPx(pA: number): number {
+  return (pA / 10) * RETINA.pushPxPer10pA;
+}
+
+// Assert exact 1:2:4:6:8 proportion for push arrow
+if (
+  Math.abs(pushArrowLengthPx(20) / pushArrowLengthPx(10) - 2) > 1e-6 ||
+  Math.abs(pushArrowLengthPx(40) / pushArrowLengthPx(10) - 4) > 1e-6 ||
+  Math.abs(pushArrowLengthPx(60) / pushArrowLengthPx(10) - 6) > 1e-6 ||
+  Math.abs(pushArrowLengthPx(80) / pushArrowLengthPx(10) - 8) > 1e-6
+) {
+  throw new Error("Push arrow lengths must be strictly proportional to 10:20:40:60:80");
+}
+
+// table_edge.jpg (1920 x 1080) — measured directly from pixels
+export const TABLE = {
+  topY: 728, // horizontal back edge of walnut slab
+  surfaceContactY: 752, // resting pad on flat walnut surface ahead of bevel highlight
+  splitBandH: 430, // upper band height in s11 split
+  splitContactY: 386, // fingertip contact inside s11 upper band
+} as const;
+
+// hand_press.png (1152 x 864, RGBA) — draw 1620 px wide so x <= 0.13 stays outside frame left edge
+export const HAND = {
+  srcW: 1152,
+  srcH: 864,
+  drawW: 1620,
+  drawH: Math.round((1620 * 864) / 1152), // 1215
+  tipNormX: 0.793,
+  tipNormY: 0.9062,
+  nailNormX: 0.797,
+  nailNormY: 0.872,
+  padNormX: 0.785,
+  padNormY: 0.896,
+  restTipX: 1010,
+} as const;
+
+// pipette_tip.png (976 x 716, RGBA) — tip at bottom-right corner
+export const PIPETTE = {
+  srcW: 976,
+  srcH: 716,
+  drawW: 320,
+  drawH: Math.round((320 * 716) / 976), // 235
+  tipNormX: 0.9949,
+  tipNormY: 0.993,
+  targetTipX: RETINA.cellCx - 38,
+  targetTipY: RETINA.cellCy - 28,
+} as const;
+
+// membrane_channels.jpg (1920 x 1080) — measured directly from pixels
+// Shifted up by plateOffsetY = -126 so the voltage trace beneath it has FULL 300 px height + 26 px dip!
+export const MEMBRANE = {
+  plateOffsetY: -126,
+  bilayerTopY: 426 - 126, // 300
+  bilayerBotY: 656 - 126, // 530
+  gaps: {
+    na1: { left: 392, right: 461, cx: 426.5, w: 70 },
+    na2: { left: 689, right: 758, cx: 723.5, w: 70 },
+    k1: { left: 1159, right: 1234, cx: 1196.5, w: 75 },
+    k2: { left: 1454, right: 1529, cx: 1491.5, w: 75 },
+  },
+  ionDiameter: 26,
+  ionCountEach: 12,
+  // Voltage trace beneath membrane — EXACT SAME 300 px scale (rest=982, thresh=912, peak=682, dip=1008)
+  traceX0: 510,
+  traceX1: 1450,
+  traceRestY: 982,
+  traceThreshY: 982 - VOLTAGE.thresholdPx, // 912
+  tracePeakY: 982 - VOLTAGE.spikePeakPx, // 682
+  traceDipY: 982 - VOLTAGE.dipPx, // 1008
+} as const;
+
+if (MEMBRANE.traceRestY - MEMBRANE.tracePeakY !== VOLTAGE.spikePeakPx) {
+  throw new Error("s05 membrane trace must use the exact 300 px spike height");
+}
+if (MEMBRANE.traceRestY - MEMBRANE.traceThreshY !== VOLTAGE.thresholdPx) {
+  throw new Error("s05 membrane trace must use the exact 70 px threshold height");
+}
+if (MEMBRANE.traceRestY - MEMBRANE.tracePeakY < 260) {
+  throw new Error("s05 membrane trace must be at least 260 px high");
+}
+
+// second_neuron.png (1176 x 605, RGBA) — measured directly from pixels
+export const SECOND_NEURON = {
+  srcW: 1176,
+  srcH: 605,
+  // Drawn large to match hero neuron's soma & axon thickness in s10 right half
+  drawW: 1080,
+  drawH: Math.round((1080 * 605) / 1176), // 556
+  somaNormX: 0.255,
+  somaNormY: 0.507,
+  fiberNormY: 0.5,
+  axonStartNormX: 0.388,
+  axonEndNormX: 0.996,
+  // Visibly higher threshold for illustration (same 300 px spike scale)
+  higherThresholdPx: 140,
+} as const;
+
+export const TYPE = {
+  family:
+    "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif",
+  label: 46,
+  pushLabel: 50,
+  counter: 56,
+  source: 38,
+  weightMed: 500,
+  weightSemi: 600,
+  weightBold: 700,
+} as const;
+
+/** Deterministic seeded PRNG (mulberry32) — never Math.random. */
+export function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export const SPIKE_PEAK_U = 0.38;
+
+function cubicHermite(p0: number, m0: number, p1: number, m1: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    (2 * t3 - 3 * t2 + 1) * p0 +
+    (t3 - 2 * t2 + t) * m0 +
+    (-2 * t3 + 3 * t2) * p1 +
+    (t3 - t2) * m1
+  );
+}
+
+/**
+ * True action potential voltage waveform in pixels above rest (rest = 0).
+ * ONE shared C1-smooth curve for EVERY spike in the film (including s05 stretched in time):
+ * gentle accelerating approach to threshold (70 px at u=0.20), steep and steeper rise,
+ * rounded top (300 px at u=0.38), steep fall past rest, small dip (-26 px at u=0.62),
+ * smooth return to rest. Zero corners anywhere!
+ */
+export function spikeWaveformPx(u: number, heightScale = 1): number {
+  const t = Math.max(0, Math.min(1, u));
+  const peak = VOLTAGE.spikePeakPx * heightScale;
+  const thr = VOLTAGE.thresholdPx;
+  const dip = VOLTAGE.dipPx;
+
+  const knots: [number, number, number][] = [
+    [0.0, 0.0, 0.0],
+    [0.2, thr, 780.0],
+    [0.32, thr + (peak - thr) * 0.76, 2000.0 * heightScale],
+    [SPIKE_PEAK_U, peak, 0.0],
+    [0.46, peak * 0.56, -2400.0 * heightScale],
+    [0.62, dip, 0.0],
+    [1.0, 0.0, 0.0],
+  ];
+
+  for (let i = 0; i < knots.length - 1; i++) {
+    const [u0, v0, s0] = knots[i];
+    const [u1, v1, s1] = knots[i + 1];
+    if (t <= u1) {
+      const du = u1 - u0;
+      return cubicHermite(v0, s0 * du, v1, s1 * du, (t - u0) / du);
+    }
+  }
+  return 0;
+}
+
+// Runtime assertion: no corner anywhere on the s05 stretched spike curve (< 25 deg between neighbors)
+{
+  const w = MEMBRANE.traceX1 - MEMBRANE.traceX0;
+  const n = 260;
+  let maxDeg = 0;
+  let prevAngle: number | null = null;
+  let pxPrev = 0;
+  let pyPrev = 0;
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    const px = u * w;
+    const py = spikeWaveformPx(u, 1);
+    if (i > 0) {
+      const ang = (Math.atan2(py - pyPrev, px - pxPrev) * 180) / Math.PI;
+      if (prevAngle !== null) {
+        const diff = Math.abs(ang - prevAngle);
+        if (diff > maxDeg) maxDeg = diff;
+      }
+      prevAngle = ang;
+    }
+    pxPrev = px;
+    pyPrev = py;
+  }
+  if (maxDeg >= 25) {
+    throw new Error(`s05 spikeWaveformPx corner detected: max slope change ${maxDeg.toFixed(2)} deg >= 25 deg`);
+  }
+}
+
+/**
+ * Spike train builder using the EXACT shared spikeWaveformPx curve.
+ * Hits exact rest=0, threshold=70, peak=300*heightScale at c, dip=-26.
+ */
+export function buildSpikeTrainPoints(
+  x0: number,
+  x1: number,
+  restY: number,
+  spikeCentersNorm: number[], // normalized 0..1 positions along [x0, x1]
+  spikeWidthNorm: number,
+  drawProgress: number, // 0..1 left-to-right sweep
+  heightScales?: number[],
+  samples = 720
+): string {
+  const maxU = Math.max(0, Math.min(1, drawProgress));
+  if (maxU <= 0.002) return "";
+  const lastIdx = Math.max(1, Math.round(maxU * samples));
+  const pts: string[] = [];
+
+  for (let i = 0; i <= lastIdx; i++) {
+    const u = Math.min(maxU, i / samples);
+    const x = x0 + (x1 - x0) * u;
+    let v = 0;
+    for (let s = 0; s < spikeCentersNorm.length; s++) {
+      const c = spikeCentersNorm[s];
+      const hs = heightScales ? heightScales[s] ?? 1 : 1;
+      // Place peak (u=SPIKE_PEAK_U inside spike) directly at c
+      const localU = (u - (c - SPIKE_PEAK_U * spikeWidthNorm)) / spikeWidthNorm;
+      if (localU >= 0 && localU <= 1) {
+        const sv = spikeWaveformPx(localU, hs);
+        // Take the dominant spike (handles tight trains smoothly near baseline dip)
+        if (Math.abs(sv) > Math.abs(v) || (v < 0 && sv > 0)) {
+          v = sv;
+        }
+      }
+    }
+    const y = restY - v;
+    pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  ChoicePill,
+  DuskDrift,
+  HypothesisSketch,
+  MembraneWorld,
+  RetinaWorld,
+  TableEdgeLayer,
+  VoltageTraceOverlay,
+  WorldLabel,
+  type AxonBand,
+  type TracePeakDot,
+} from "./components";
+import {
+  ANSWER,
+  MEMBRANE,
+  PALETTE,
+  RETINA,
+  SPIKE_PEAK_U,
+  STAGE,
+  TABLE,
+  TYPE,
+  VOLTAGE,
+  buildSpikeTrainPoints,
+  seeded,
+  spikeWaveformPx,
+} from "./constants";
+
+/** Require a media asset via useScene().mediaSrc. */
+function reqMedia(mediaSrc: (name: string) => string | null, name: string): string {
+  const src = mediaSrc(name);
+  if (!src) throw new Error(`Missing required media asset: ${name}`);
+  return src;
+}
+
+/** Generate traveling 120 px bright bands inside the axon from launch frames. */
+function bandsFromLaunches(
+  frame: number,
+  fps: number,
+  launchFrames: number[],
+  speedPxPerSec = RETINA.bandSpeedPxPerSec
+): AxonBand[] {
+  const out: AxonBand[] = [];
+  for (const lf of launchFrames) {
+    const dt = (frame - lf) / fps;
+    if (dt < -0.05) continue;
+    const x = RETINA.axonStartX + dt * speedPxPerSec;
+    if (x < RETINA.axonStartX - 140 || x > STAGE.width + 200) continue;
+    out.push({ x, brightness: 1 });
+  }
+  return out;
+}
+
+/** Evenly distributed normalized spike peak centers along [0, 1]. */
+function evenlySpacedCenters(count: number, padLeft = 0.06, padRight = 0.04): number[] {
+  if (count <= 0) return [];
+  if (count === 1) return [0.5];
+  const out: number[] = [];
+  for (let i = 0; i < count; i++) {
+    out.push(lerp(padLeft, 1 - padRight, i / (count - 1)));
+  }
+  return out;
+}
+
+/** Compute trace head XY from polyline string. */
+function lastPoint(pts: string): { x: number; y: number } | null {
+  if (!pts) return null;
+  const arr = pts.split(" ");
+  const last = arr[arr.length - 1];
+  if (!last) return null;
+  const [x, y] = last.split(",").map(Number);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x, y };
+}
+
+/** Build a smooth polyline rising from rest to a flat subthreshold level (px above rest). */
+function buildSubthresholdPoints(
+  x0: number,
+  x1: number,
+  restY: number,
+  targetPx: number,
+  drawProgress: number,
+  riseStartNorm = 0.08,
+  riseDurNorm = 0.16,
+  samples = 180
+): string {
+  const maxU = clamp(drawProgress);
+  if (maxU <= 0.002) return "";
+  const lastIdx = Math.max(1, Math.round(maxU * samples));
+  const pts: string[] = [];
+  for (let i = 0; i <= lastIdx; i++) {
+    const u = Math.min(maxU, i / samples);
+    const x = lerp(x0, x1, u);
+    let v = 0;
+    if (u > riseStartNorm) {
+      const rp = clamp((u - riseStartNorm) / riseDurNorm);
+      v = targetPx * easeOutCubic(rp);
+    }
+    pts.push(`${x.toFixed(1)},${(restY - v).toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+/** Build peak dots matching drawn spike centers and return exact drawn count. */
+function buildPeakDots(
+  x0: number,
+  x1: number,
+  restY: number,
+  centers: number[],
+  drawProgress: number,
+  countedName: string,
+  heightScales?: number[],
+  includeRest = false,
+  r = 6.5
+): { dots: TracePeakDot[]; count: number } {
+  const dots: TracePeakDot[] = [];
+  let count = 0;
+  for (let i = 0; i < centers.length; i++) {
+    const c = centers[i];
+    const reached = drawProgress >= c;
+    if (reached) count++;
+    if (reached || includeRest) {
+      const hs = heightScales ? heightScales[i] ?? 1 : 1;
+      dots.push({
+        x: lerp(x0, x1, c),
+        y: restY - VOLTAGE.spikePeakPx * hs,
+        countedName,
+        counted: reached,
+        r,
+      });
+    }
+  }
+  return { dots, count };
+}
+
+// ============================================================================
+// s01 — Opening fingertip press (single hand_press.png) & hard cut to neuron
+// ============================================================================
+const s01: React.FC = () => {
+  const { frame, globalFrame, fps, at, mediaSrc } = useScene();
+  const tableSrc = reqMedia(mediaSrc, "table_edge.jpg");
+  const handSrc = reqMedia(mediaSrc, "hand_press.png");
+  const retinaSrc = reqMedia(mediaSrc, "retina_slice.jpg");
+  const pipetteSrc = reqMedia(mediaSrc, "pipette_tip.png");
+
+  const tLight = at("Press a fingertip lightly");
+  const tHardCue = at("Now press hard");
+  const tCut = at("a nerve cell");
+
+  if (frame >= tCut) {
+    const post = progress(frame, tCut, Math.round(1.6 * fps));
+    return (
+      <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskDeep }}>
+        <RetinaWorld
+          retinaSrc={retinaSrc}
+          pipetteSrc={pipetteSrc}
+          lumenRestOpacity={lerp(0.18, 0.34, easeOutCubic(post))}
+          restLineT={post}
+          restLineOpacity={0.28 * (1 - post * 0.4)}
+        />
+        <DuskDrift globalFrame={globalFrame} />
+      </AbsoluteFill>
+    );
+  }
+
+  const lowerLight = easeInOutCubic(progress(frame, tLight + 4, 18));
+  const liftBeforeHard = easeInOutCubic(progress(frame, tHardCue - 2, 8));
+  const lowerHard = easeInOutCubic(progress(frame, tHardCue + 8, 8));
+  const touchT =
+    frame < tHardCue - 2
+      ? lowerLight
+      : frame < tHardCue + 8
+        ? lerp(1, 0.42, liftBeforeHard)
+        : lerp(0.42, 1, lowerHard);
+
+  const hardT = easeInOutCubic(progress(frame, tHardCue + 12, 8));
+  const lightRippleT = progress(frame, tLight + 18, 28);
+  const hardRippleT = progress(frame, tHardCue + 14, 48);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskDeep }}>
+      <TableEdgeLayer
+        tableSrc={tableSrc}
+        handSrc={handSrc}
+        plateOffsetY={0}
+        contactY={TABLE.surfaceContactY}
+        touchT={touchT}
+        hardT={hardT}
+        lightRippleT={lightRippleT}
+        hardRippleT={hardRippleT}
+      />
+      <DuskDrift globalFrame={globalFrame} />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// title_card — shared STEMhop title card
+// ============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ============================================================================
+// s02 — Neuron, short bright bands in axon, resting potential
+// ("Neuron" leader ends squarely on cell body; "Resting potential" on resting line)
+// ============================================================================
+const s02: React.FC = () => {
+  const { frame, globalFrame, fps, durationInFrames, at, mediaSrc } = useScene();
+  const retinaSrc = reqMedia(mediaSrc, "retina_slice.jpg");
+  const pipetteSrc = reqMedia(mediaSrc, "pipette_tip.png");
+
+  const tNeuron = at("neuron");
+  const tPulses = at("sends brief electrical pulses");
+  const tAP = at("action potential");
+  const tBetween = at("Between spikes");
+  const tNegative = at("stays negative");
+  const tRestPot = at("resting potential");
+
+  const introGlow = fadeWindow(frame, 0, tAP + 54, 12, 24);
+  const labelNeuronOp = fadeWindow(frame, tNeuron, tBetween + 6, 10, 10);
+
+  // Spikes in axon are 120 px bright bands of light running to the right (NO cone!)
+  // Staggered unhurried bands keep the axon alive cleanly across "pulses" & "action potential"
+  const bands = bandsFromLaunches(
+    frame,
+    fps,
+    [tPulses - 12, tPulses + 28, tPulses + 72, tAP - 4, tAP + 36],
+    420
+  );
+
+  const restLineT = easeInOutCubic(progress(frame, tBetween - 2, Math.round(2.4 * fps)));
+  // Fade resting baseline out as the 12 cream +/- charge pairs fade in softly all at once on "negative"
+  const restLineOp = fadeWindow(frame, tBetween - 8, tNegative + 6, 12, 14);
+  const chargePairsOp = fadeIn(frame, tNegative - 4, 16);
+  // Calm steady lumen — NO black bar wiping left-to-right!
+  const lumenRestSweepT = 1;
+  const lumenRestOp = 0.28;
+  // One even fade over the FULL width (never wiping from left, masked clear of dendrites!)
+  const calmVeilT = easeInOutCubic(
+    progress(frame, tNegative - 6, Math.max(40, durationInFrames - (tNegative - 6) - 4))
+  );
+  const labelRestOp = fadeWindow(frame, tRestPot - 8, durationInFrames - 10, 10, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskDeep }}>
+      <RetinaWorld
+        retinaSrc={retinaSrc}
+        pipetteSrc={pipetteSrc}
+        neuronGlow={introGlow}
+        bands={bands}
+        lumenRestOpacity={lumenRestOp}
+        lumenRestSweepT={lumenRestSweepT}
+        restLineT={restLineT}
+        restLineOpacity={restLineOp}
+        chargePairsOpacity={chargePairsOp}
+        voltageFieldOpacity={calmVeilT}
+        voltageFieldBottomY={460}
+      />
+      <DuskDrift globalFrame={globalFrame} />
+
+      {/* Leader ends squarely on the ochre cell body (426, 537) */}
+      <WorldLabel
+        text="Neuron"
+        x={235}
+        y={132}
+        align="center"
+        opacity={labelNeuronOp}
+        leader={{ fromX: 268, fromY: 192, toX: RETINA.cellCx, toY: RETINA.cellCy }}
+      />
+      {/* Leader ends cleanly on the bottom axon wall (1060, 562), clear of minus signs */}
+      <WorldLabel
+        text="Resting potential"
+        x={1060}
+        y={848}
+        align="center"
+        opacity={labelRestOp}
+        leader={{ fromX: 1060, fromY: 836, toX: 1060, toY: 562 }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s03 — Neuron glides down (axon at y 760); calm dark-blue voltage field above
+// 10 pA arrow at pipette tip; bright cream 7 px trace rises to 45 px and stays flat
+// ============================================================================
+const s03: React.FC = () => {
+  const { frame, globalFrame, fps, durationInFrames, at, mediaSrc } = useScene();
+  const retinaSrc = reqMedia(mediaSrc, "retina_slice.jpg");
+  const pipetteSrc = reqMedia(mediaSrc, "pipette_tip.png");
+
+  const tControl = at("control that push");
+  const tSteady = at("sent a steady current");
+  const tTiger = at("tiger");
+  const tRecorded = at("recorded its voltage");
+  const tTiny = at("tiny units");
+  const tRose = at("voltage rose");
+  const tStayed = at("stayed below");
+  const tThresh = at("threshold");
+  const tOneSec = at("in one second");
+
+  // 1) Smoothly glide neuron down so axon sits at y = 760 & open calm dark-blue field above
+  const glideP = easeInOutCubic(progress(frame, 0, Math.round(1.6 * fps)));
+  const offsetY = lerp(0, RETINA.voltageOffsetY, glideP);
+  const voltageFieldOp = easeInOutCubic(progress(frame, 0, Math.round(1.0 * fps)));
+
+  // 2) Pipette glides cleanly into upper-left rim of cell body, arriving as steady current starts
+  const pipetteStart = Math.max(Math.round(1.7 * fps), tControl - Math.round(1.8 * fps));
+  const pipetteEnd = tSteady - Math.round(0.4 * fps);
+  const pipetteT = easeInOutCubic(
+    progress(frame, pipetteStart, Math.max(60, pipetteEnd - pipetteStart))
+  );
+  const nudgeGlow = fadeWindow(frame, 0, tSteady + 30, 10, 20);
+
+  // Expanding contact ring + dendrite illumination when pipette seals onto this one cell
+  const contactRingT = progress(frame, pipetteEnd - 10, 56);
+  const somaIlluminateT = progress(frame, pipetteEnd - 4, Math.round(3.4 * fps));
+
+  // 3) Steady warm amber charge column fills down the glass pipette barrel on "sent a steady current"
+  const pipCurrentStart = tSteady - 6;
+  const pipCurrentDur = Math.max(60, tTiny + 20 - pipCurrentStart);
+  const pipetteCurrentT = easeInOutCubic(progress(frame, pipCurrentStart, pipCurrentDur));
+
+  // 4) Resting potential thin line sweeps across voltage field
+  const ruleDrawT = easeInOutCubic(progress(frame, tTiger - 8, Math.round(3.6 * fps)));
+  const ruleOp = fadeIn(frame, tTiger - 14, 12);
+  const threshOp = fadeIn(frame, tStayed - 18, 12);
+
+  // 5) Orange 10 pA arrow appears inside pipette barrel (true proportion: 32 px!)
+  // Orange glow stays strictly inside the cell body and fades there — NOTHING travels down the axon!
+  const pushStart = Math.max(tTiny - 18, tTiger + 60);
+  const pushPA = easeOutCubic(progress(frame, pushStart, 22)) * 10;
+  const pushArrowOp = fadeIn(frame, pushStart, 10);
+  const axonFrontGlowT = 0;
+  // Make the warm glow clearly visible inside the cell body on "10 picoamperes" then fade there
+  const somaAmberScale =
+    frame < tRose + 16
+      ? lerp(1.0, 2.05, easeOutCubic(progress(frame, pushStart, Math.max(30, tRose - pushStart))))
+      : lerp(2.05, 1.0, easeInOutCubic(progress(frame, tRose + 16, Math.max(40, tOneSec - (tRose + 16)))));
+  const somaGlowOpacity =
+    frame < tRose + 16
+      ? easeOutCubic(progress(frame, pushStart, 24))
+      : lerp(1, 0.12, easeInOutCubic(progress(frame, tRose + 16, Math.max(40, tOneSec - (tRose + 16)))));
+  const subthresholdWave = null;
+  const lumenRestSweepT = 1;
+  const lumenRestOp = 0.28;
+
+  // 6) Bright cream 7 px trace rises to 45 px and runs flat under threshold (70 px)
+  const traceDrawStart = tRecorded; // Director: the recording runs from the moment it is spoken of: flat at rest, then the small rise on "rose"
+  const traceDrawDur = Math.max(120, durationInFrames - traceDrawStart - 16);
+  const traceT = progress(frame, traceDrawStart, traceDrawDur);
+  const riseAt = Math.max(0.05, Math.min(0.8, (tRose - 6 - traceDrawStart) / traceDrawDur));
+  const tracePts = buildSubthresholdPoints(
+    VOLTAGE.traceX0,
+    VOLTAGE.traceX1,
+    VOLTAGE.restY,
+    VOLTAGE.sub10Px,
+    traceT,
+    riseAt,
+    0.1
+  );
+  const head = traceT > 0.01 ? lastPoint(tracePts) : null;
+
+  // Highlight uncrossed 25 px gap between 45 px level and 70 px dashed threshold line
+  const gapBandDrawT = easeInOutCubic(
+    progress(frame, tStayed - 14, Math.max(40, durationInFrames - (tStayed - 14) - 18))
+  );
+  const gapBandOp = fadeIn(frame, tStayed - 14, 12);
+  const threshGlowOp = fadeWindow(frame, tThresh - 18, durationInFrames - 8, 12, 14);
+  // Subtle calm recording wash spanning left-to-right above restY strictly tracking the trace head
+  const recWashW = head ? Math.max(0, head.x - VOLTAGE.traceX0) : 0;
+  const recWashOp = fadeIn(frame, tRecorded, 14);
+
+  // Labels (<= 5 simultaneous, quiet dark-blue background, >= 46 px / 38 px source)
+  const salLabelOp = fadeWindow(frame, tTiger - 6, pushStart - 8, 12, 10);
+  const sourceOp = fadeWindow(frame, tTiger - 6, durationInFrames - 10, 12, 10);
+  const pa10Op = fadeIn(frame, pushStart + 4, 10);
+  const restLabelOp = fadeIn(frame, tTiger + 24, 10);
+  const threshLabelOp = fadeIn(frame, tThresh - 10, 10);
+  const zeroOp = fadeWindow(frame, tOneSec - 6, durationInFrames - 10, 10, 10);
+
+  const drawnSpikes10 = 0;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskDeep }}>
+      <RetinaWorld
+        retinaSrc={retinaSrc}
+        pipetteSrc={pipetteSrc}
+        offsetY={offsetY}
+        voltageFieldOpacity={voltageFieldOp}
+        pipetteT={pipetteT}
+        pushPA={pushPA}
+        pushArrowOpacity={pushArrowOp}
+        neuronGlow={nudgeGlow * 0.7}
+        axonFrontGlowT={axonFrontGlowT}
+        pipetteCurrentT={pipetteCurrentT}
+        somaIlluminateT={somaIlluminateT}
+        somaGlowOpacity={somaGlowOpacity}
+        somaAmberScale={somaAmberScale}
+        contactRingT={contactRingT}
+        subthresholdWave={subthresholdWave}
+        lumenRestOpacity={lumenRestOp}
+        lumenRestSweepT={lumenRestSweepT}
+      />
+      <DuskDrift globalFrame={globalFrame} />
+
+      {/* Director: no box behind the trace; a soft light goes with the point that is being recorded now */}
+      {head && recWashOp > 0.01 && recWashW > 2 ? (
+        <svg width={STAGE.width} height={STAGE.height} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+          <defs>
+            <radialGradient id="s03-now">
+              <stop offset="0%" stopColor="#FFF3D0" stopOpacity={0.6} />
+              <stop offset="100%" stopColor="#FFF3D0" stopOpacity={0} />
+            </radialGradient>
+          </defs>
+          <circle cx={head.x} cy={head.y} r={78} fill="url(#s03-now)" opacity={recWashOp} />
+        </svg>
+      ) : null}
+
+      <VoltageTraceOverlay
+        x0={VOLTAGE.traceX0}
+        x1={VOLTAGE.traceX1}
+        restY={VOLTAGE.restY}
+        thresholdPx={VOLTAGE.thresholdPx}
+        points={tracePts}
+        head={head}
+        ruleOpacity={ruleOp}
+        restOpacity={1}
+        threshOpacity={threshOp}
+        ruleDrawT={ruleDrawT}
+        curveFillOpacity={0.28}
+        curveFillColor={PALETTE.amberRim}
+        gapBandOpacity={gapBandOp}
+        gapBandDrawT={gapBandDrawT}
+        cursorLineOpacity={0.55}
+        threshGlowOpacity={threshGlowOp}
+      />
+
+      <WorldLabel
+        text="Tiger salamander retina"
+        x={1160}
+        y={132}
+        align="center"
+        opacity={salLabelOp}
+      />
+      <WorldLabel
+        text="Maguire, Lukasiewicz, and Werblin, 1990"
+        x={1160}
+        y={962}
+        align="center"
+        size={TYPE.source}
+        weight={TYPE.weightMed}
+        color={PALETTE.rule}
+        opacity={sourceOp * 0.88}
+        fixedNumberReason="publication year"
+      />
+      {/* 50 px push value neatly beside pipette arrow, clear of dendrites */}
+      <WorldLabel
+        text="10 pA"
+        x={230}
+        y={492}
+        align="center"
+        size={TYPE.pushLabel}
+        color={PALETTE.amberRim}
+        opacity={pa10Op}
+        fixedNumberReason="input current step value"
+      />
+      <WorldLabel
+        text="Threshold"
+        x={1790}
+        y={VOLTAGE.restY - VOLTAGE.thresholdPx - 64}
+        align="right"
+        color={PALETTE.rule}
+        opacity={threshLabelOp}
+      />
+      <WorldLabel
+        text="Resting potential"
+        x={1750}
+        y={VOLTAGE.restY + 24}
+        align="right"
+        color={PALETTE.rule}
+        opacity={restLabelOp}
+        leader={{
+          fromX: 1560,
+          fromY: VOLTAGE.restY + 20,
+          toX: 1560,
+          toY: VOLTAGE.restY,
+        }}
+      />
+
+      {/* Counter holds ONLY "0" */}
+      {zeroOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1170,
+            top: 860,
+            transform: "translate(-50%, 0)",
+            display: "flex",
+            alignItems: "baseline",
+            gap: 14,
+            opacity: zeroOp,
+            fontFamily: TYPE.family,
+            fontSize: TYPE.label,
+            fontWeight: TYPE.weightSemi,
+            lineHeight: 1.12,
+            color: PALETTE.ivory,
+            whiteSpace: "nowrap",
+            textShadow: "0 2px 10px rgba(4, 15, 19, 0.85)",
+          }}
+        >
+          <span data-counter="spikes_10">{drawnSpikes10}</span>
+          <span>spikes in one second</span>
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s04 — Doubling to 20 pA: climbs past 70 px threshold, shoots to 300 px peak (3 spikes)
+// Bright 120 px bands travel inside the axon; tally matches peak dots (0 -> 3)
+// ============================================================================
+const S04_CENTERS = [0.17, 0.42, 0.67];
+const S04_WIDTH_NORM = 0.2;
+
+const s04: React.FC = () => {
+  const { frame, globalFrame, fps, durationInFrames, at, mediaSrc } = useScene();
+  const retinaSrc = reqMedia(mediaSrc, "retina_slice.jpg");
+  const pipetteSrc = reqMedia(mediaSrc, "pipette_tip.png");
+
+  const tDouble = at("doubled the push");
+  const tCrossed = at("crossed threshold");
+  const tFired = at("fired several spikes");
+  const tThree = at("three in one second");
+
+  // Push arrow doubles smoothly 10 -> 20 pA (32 px -> 64 px)
+  const pushPA = lerp(10, 20, easeInOutCubic(progress(frame, 4, Math.max(40, tCrossed - 6))));
+  const axonFrontGlowT = lerp(0.35, 0.9, easeInOutCubic(progress(frame, 0, Math.max(45, tCrossed))));
+  const sweepT = progress(frame, 0, Math.max(120, durationInFrames - 18));
+
+  // Bright cream 7 px trace sweeps left-to-right across 1 drawn second
+  const drawStart = Math.max(12, tCrossed - 26);
+  const drawDur = Math.max(140, durationInFrames - drawStart - 22);
+  const traceT = clamp(progress(frame, drawStart, drawDur));
+  const tracePts = buildSpikeTrainPoints(
+    VOLTAGE.traceX0,
+    VOLTAGE.traceX1,
+    VOLTAGE.restY,
+    S04_CENTERS,
+    S04_WIDTH_NORM,
+    traceT,
+    undefined,
+    760
+  );
+  const head = traceT > 0.005 ? lastPoint(tracePts) : null;
+
+  // Exact peak dots + counter (0 -> 1 -> 2 -> 3)
+  const { dots, count } = buildPeakDots(
+    VOLTAGE.traceX0,
+    VOLTAGE.traceX1,
+    VOLTAGE.restY,
+    S04_CENTERS,
+    traceT,
+    "spikes_20",
+    undefined,
+    true,
+    7
+  );
+
+  // Launch 120 px bright band inside the axon exactly as each spike peaks
+  const launchFrames = S04_CENTERS.map((c) => Math.round(drawStart + c * drawDur));
+  const bands = bandsFromLaunches(frame, fps, launchFrames);
+
+  // Labels (<= 5 simultaneous, clean fade-outs before s05 cut)
+  const fadeAll = fadeOut(frame, durationInFrames - 14, 12);
+  const pa20Op = fadeIn(frame, tDouble + 2, 10) * fadeAll;
+  const threshOp = fadeAll;
+  const apOp = fadeWindow(frame, launchFrames[0], tThree - 4, 10, 10);
+  const counterOp = fadeIn(frame, tFired - 18, 10) * fadeAll;
+
+  const firstPeakX = lerp(VOLTAGE.traceX0, VOLTAGE.traceX1, S04_CENTERS[0]);
+  const firstPeakY = VOLTAGE.restY - VOLTAGE.spikePeakPx;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskDeep }}>
+      <RetinaWorld
+        retinaSrc={retinaSrc}
+        pipetteSrc={pipetteSrc}
+        offsetY={RETINA.voltageOffsetY}
+        voltageFieldOpacity={1}
+        pipetteT={1}
+        pushPA={pushPA}
+        bands={bands}
+        axonFrontGlowT={axonFrontGlowT}
+        somaAmberScale={lerp(1, 1.32, progress(frame, 0, Math.max(45, tCrossed)))}
+      />
+      <DuskDrift globalFrame={globalFrame} />
+
+      <VoltageTraceOverlay
+        x0={VOLTAGE.traceX0}
+        x1={VOLTAGE.traceX1}
+        restY={VOLTAGE.restY}
+        thresholdPx={VOLTAGE.thresholdPx}
+        points={tracePts}
+        head={head}
+        peakDots={dots}
+        ruleOpacity={fadeAll}
+        traceOpacity={fadeAll}
+        sweepProgress={sweepT}
+        sweepOpacity={0.78 * fadeAll}
+        sweepColor="#2B7086"
+        sweepUid="s04"
+      />
+
+      <WorldLabel
+        text="20 pA"
+        x={230}
+        y={492}
+        align="center"
+        size={TYPE.pushLabel}
+        color={PALETTE.amberRim}
+        opacity={pa20Op}
+        fixedNumberReason="input current step value"
+      />
+      <WorldLabel
+        text="Threshold"
+        x={1790}
+        y={VOLTAGE.restY - VOLTAGE.thresholdPx - 64}
+        align="right"
+        color={PALETTE.rule}
+        opacity={threshOp}
+      />
+      <WorldLabel
+        text="Action potential"
+        x={1100}
+        y={84}
+        align="center"
+        color={PALETTE.ivoryBright}
+        opacity={apOp}
+        leader={{ fromX: 920, fromY: 122, toX: firstPeakX + 8, toY: firstPeakY + 4 }}
+      />
+
+      {counterOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1170,
+            top: 868,
+            transform: "translate(-50%, 0)",
+            display: "flex",
+            alignItems: "baseline",
+            gap: 24,
+            opacity: counterOp,
+            fontFamily: TYPE.family,
+            fontSize: TYPE.label,
+            fontWeight: TYPE.weightSemi,
+            color: PALETTE.ivory,
+            whiteSpace: "nowrap",
+            textShadow: "0 2px 10px rgba(4, 15, 19, 0.85)",
+          }}
+        >
+          <span>Spikes in one drawn second</span>
+          <span
+            data-counter="spikes_20"
+            data-total="3"
+            style={{
+              color: PALETTE.ivoryBright,
+              fontSize: TYPE.counter,
+              fontWeight: TYPE.weightBold,
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {count}
+          </span>
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s05 — Membrane close-up: 12 Na+ (26 px, "+") outside, 12 K+ (26 px, "+") inside
+// Full 300 px spike shape (NO shoulder!); dot moves UP only while Na+ enters,
+// DOWN only while K+ exits!
+// ============================================================================
+const s05: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at, mediaSrc } = useScene();
+  const membraneSrc = reqMedia(mediaSrc, "membrane_channels.jpg");
+
+  const tThresh = at("At threshold");
+  const tNaOpen = at("sodium channels");
+  const tNaRush = at("positive sodium rushes in");
+  const tMoreNa = at("opens more sodium");
+  const tShoots = at("voltage shoots up");
+  const tNaSlows = at("sodium slows");
+  const tKOpen = at("potassium channels");
+  const tKRush = at("positive potassium rush out");
+  const tFalls = at("voltage falls back");
+
+  // Hinged gates swing open/closed strictly on narration cues
+  const naGate1Open = progress(frame, tNaOpen, 14) * (1 - progress(frame, tNaSlows + 4, 20));
+  const naGate2Open = progress(frame, tMoreNa, 14) * (1 - progress(frame, tNaSlows + 4, 20));
+  const kGateOpen = progress(frame, tKOpen, 14) * (1 - progress(frame, durationInFrames - 24, 20));
+
+  // Monotonic ion flows driven directly by speech timing
+  const naFlow1 = progress(frame, tNaOpen + 4, tNaSlows - tNaOpen + 18) * 1.58;
+  const naFlow2 = progress(frame, tMoreNa + 4, tNaSlows - tMoreNa + 22) * 1.52;
+  const kFlow = progress(frame, tKOpen + 4, durationInFrames - tKOpen - 18) * 1.62;
+
+  // Map frame time monotonically along the EXACT shared spikeWaveformPx curve (stretched in time!):
+  // - flat at rest until "At threshold"
+  // - gentle climb (0 -> 0.20) to threshold (70 px) by "sodium channels"
+  // - UP ONLY (0.20 -> SPIKE_PEAK_U = 0.38) while Na+ enters (channels open -> more Na+ -> rounded peak)
+  // - brief turn over smooth rounded top (slope = 0) as sodium slows & potassium opens
+  // - DOWN ONLY (0.38 -> 0.62) while K+ rushes out down to dip (-26 px)
+  // - smooth recovery (0.62 -> 1.0) back toward rest!
+  const tEnd = durationInFrames - 10;
+  let traceT = 0;
+  if (frame < tThresh) {
+    traceT = 0;
+  } else if (frame < tNaOpen) {
+    traceT = lerp(0, 0.2, easeInOutCubic(progress(frame, tThresh, Math.max(10, tNaOpen - tThresh))));
+  } else if (frame < tMoreNa) {
+    traceT = lerp(0.2, 0.29, easeInOutCubic(progress(frame, tNaOpen, Math.max(16, tMoreNa - tNaOpen))));
+  } else if (frame < tNaSlows + 14) {
+    traceT = lerp(
+      0.29,
+      SPIKE_PEAK_U,
+      easeInOutCubic(progress(frame, tMoreNa, Math.max(16, tNaSlows + 14 - tMoreNa)))
+    );
+  } else if (frame < tKOpen + 2) {
+    traceT = SPIKE_PEAK_U;
+  } else if (frame < tFalls + 40) {
+    traceT = lerp(
+      SPIKE_PEAK_U,
+      0.62,
+      easeInOutCubic(progress(frame, tKOpen + 2, Math.max(20, tFalls + 40 - (tKOpen + 2))))
+    );
+  } else {
+    traceT = lerp(
+      0.62,
+      1.0,
+      easeOutCubic(progress(frame, tFalls + 40, Math.max(16, tEnd - (tFalls + 40))))
+    );
+  }
+  traceT = clamp(traceT);
+
+  // EXACT same spikeWaveformPx function as every other spike in the film — zero corners!
+  const traceYAt = (u: number): number => MEMBRANE.traceRestY - spikeWaveformPx(u, 1);
+
+  void tShoots;
+
+  // Labels kept completely clear of top-right Hex mark, bilayer, ions, and trace curve
+  const naLabelOp = fadeWindow(frame, tNaRush - 14, tKOpen - 6, 10, 10);
+  const kLabelOp = fadeWindow(frame, tKRush - 18, durationInFrames - 10, 10, 10);
+  const ruleOp = fadeIn(frame, tThresh - 18, 12) * fadeOut(frame, durationInFrames - 10, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskField }}>
+      <MembraneWorld
+        membraneSrc={membraneSrc}
+        naGate1Open={naGate1Open}
+        naGate2Open={naGate2Open}
+        kGateOpen={kGateOpen}
+        naFlow1={naFlow1}
+        naFlow2={naFlow2}
+        kFlow={kFlow}
+        traceT={traceT}
+        ruleOpacity={ruleOp}
+        traceYAt={traceYAt}
+        globalFrame={globalFrame}
+      />
+
+      {/* "Outside" above membrane at left edge, "Inside" below it, the whole scene */}
+      <WorldLabel
+        text="Outside"
+        x={96}
+        y={216}
+        align="left"
+        color={PALETTE.rule}
+        opacity={1}
+      />
+      <WorldLabel
+        text="Inside"
+        x={96}
+        y={562}
+        align="left"
+        color={PALETTE.rule}
+        opacity={1}
+      />
+
+      <WorldLabel
+        text="Sodium ions in"
+        x={575}
+        y={60}
+        align="center"
+        color={PALETTE.sodiumEdge}
+        opacity={naLabelOp}
+      />
+      <WorldLabel
+        text="Potassium ions out"
+        x={1345}
+        y={60}
+        align="center"
+        color={PALETTE.potassiumEdge}
+        opacity={kLabelOp}
+      />
+      <WorldLabel
+        text="Threshold"
+        x={MEMBRANE.traceX0 - 34}
+        y={MEMBRANE.traceThreshY - 64}
+        align="right"
+        color={PALETTE.rule}
+        opacity={ruleOp}
+      />
+      <WorldLabel
+        text="Resting potential"
+        x={MEMBRANE.traceX0 - 34}
+        y={MEMBRANE.traceRestY - 12}
+        align="right"
+        color={PALETTE.rule}
+        opacity={ruleOp}
+        leader={{
+          fromX: MEMBRANE.traceX0 - 28,
+          fromY: MEMBRANE.traceRestY + 6,
+          toX: MEMBRANE.traceX0,
+          toY: MEMBRANE.traceRestY,
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s06 — Stretch push arrow 4x (20 -> 80 pA), three equal choices
+// ============================================================================
+const s06: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at, mediaSrc } = useScene();
+  const retinaSrc = reqMedia(mediaSrc, "retina_slice.jpg");
+  const pipetteSrc = reqMedia(mediaSrc, "pipette_tip.png");
+
+  const tFourX = at("four times stronger");
+  const tUpTo = at("up to");
+  const tOpt1 = at("four times taller");
+  const tOpt2 = at("same height");
+  const tOpt3 = at("one very long spike");
+
+  const pushP = easeInOutCubic(progress(frame, tFourX - 4, Math.max(40, tUpTo - tFourX + 34)));
+  const pushPA = lerp(20, 80, pushP);
+  const somaAmberScale = lerp(1.0, 1.85, pushP);
+  const axonFrontGlowT = lerp(0.25, 1.0, easeOutCubic(progress(frame, 0, Math.max(60, tOpt1 - 6))));
+  const pipetteCurrentT = easeInOutCubic(progress(frame, 0, Math.max(60, tUpTo + 26)));
+
+  const pa20Op = fadeOut(frame, tFourX + 6, 10);
+  const pa80Op = fadeIn(frame, tUpTo - 2, 10);
+
+  const opt1Op = fadeIn(frame, tOpt1 - 6, 10);
+  const opt2Op = fadeIn(frame, tOpt2 - 6, 10);
+  const opt3Op = fadeIn(frame, tOpt3 - 6, 10);
+
+  // Equal-weight dashed hypothesis silhouettes draw left-to-right right beneath each choice pill
+  const hyp1T = easeOutCubic(progress(frame, tOpt1 - 6, 38));
+  const hyp2T = easeOutCubic(progress(frame, tOpt2 - 6, 40));
+  const hyp3T = easeOutCubic(progress(frame, tOpt3 - 6, 42));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskDeep }}>
+      <RetinaWorld
+        retinaSrc={retinaSrc}
+        pipetteSrc={pipetteSrc}
+        offsetY={RETINA.voltageOffsetY}
+        voltageFieldOpacity={1}
+        pipetteT={1}
+        pushPA={pushPA}
+        somaAmberScale={somaAmberScale}
+        axonFrontGlowT={axonFrontGlowT}
+        pipetteCurrentT={pipetteCurrentT}
+      />
+      <DuskDrift globalFrame={globalFrame} />
+
+      <VoltageTraceOverlay
+        x0={VOLTAGE.traceX0}
+        x1={VOLTAGE.traceX1}
+        restY={VOLTAGE.restY}
+        thresholdPx={VOLTAGE.thresholdPx}
+        points=""
+        ruleOpacity={0.92}
+      />
+
+      <ChoicePill text="Four times taller" cx={390} y={84} opacity={opt1Op} />
+      <ChoicePill text="Same height, more spikes" cx={960} y={84} opacity={opt2Op} />
+      <ChoicePill text="One very long spike" cx={1540} y={84} opacity={opt3Op} />
+
+      <HypothesisSketch kind="taller" cx={390} y={184} drawT={hyp1T} opacity={opt1Op * 0.92} />
+      <HypothesisSketch kind="more" cx={960} y={184} drawT={hyp2T} opacity={opt2Op * 0.92} />
+      <HypothesisSketch kind="longer" cx={1540} y={184} drawT={hyp3T} opacity={opt3Op * 0.92} />
+
+      <WorldLabel
+        text="20 pA"
+        x={230}
+        y={492}
+        align="center"
+        size={TYPE.pushLabel}
+        color={PALETTE.amberRim}
+        opacity={pa20Op}
+        fixedNumberReason="input current step value"
+      />
+      <WorldLabel
+        text="80 pA"
+        x={230}
+        y={492}
+        align="center"
+        size={TYPE.pushLabel}
+        color={PALETTE.amberRim}
+        opacity={pa80Op}
+        fixedNumberReason="input current step value"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s07_hold — Silent 5-second hold (exact s06 end frame + CountdownRing)
+// ============================================================================
+const s07_hold: React.FC = () => {
+  const { globalFrame, durationSec, mediaSrc } = useScene();
+  const retinaSrc = reqMedia(mediaSrc, "retina_slice.jpg");
+  const pipetteSrc = reqMedia(mediaSrc, "pipette_tip.png");
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskDeep }}>
+      <RetinaWorld
+        retinaSrc={retinaSrc}
+        pipetteSrc={pipetteSrc}
+        offsetY={RETINA.voltageOffsetY}
+        voltageFieldOpacity={1}
+        pipetteT={1}
+        pushPA={80}
+        somaAmberScale={1.85}
+        axonFrontGlowT={1}
+        pipetteCurrentT={1}
+      />
+      <DuskDrift globalFrame={globalFrame} />
+
+      <VoltageTraceOverlay
+        x0={VOLTAGE.traceX0}
+        x1={VOLTAGE.traceX1}
+        restY={VOLTAGE.restY}
+        thresholdPx={VOLTAGE.thresholdPx}
+        points=""
+        ruleOpacity={0.92}
+      />
+
+      <ChoicePill text="Four times taller" cx={390} y={84} opacity={1} />
+      <ChoicePill text="Same height, more spikes" cx={960} y={84} opacity={1} />
+      <ChoicePill text="One very long spike" cx={1540} y={84} opacity={1} />
+
+      <HypothesisSketch kind="taller" cx={390} y={184} drawT={1} opacity={0.92} />
+      <HypothesisSketch kind="more" cx={960} y={184} drawT={1} opacity={0.92} />
+      <HypothesisSketch kind="longer" cx={1540} y={184} drawT={1} opacity={0.92} />
+
+      <WorldLabel
+        text="80 pA"
+        x={230}
+        y={492}
+        align="center"
+        size={TYPE.pushLabel}
+        color={PALETTE.amberRim}
+        opacity={1}
+        fixedNumberReason="input current step value"
+      />
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={1700}
+        y={900}
+        size={76}
+        strokeWidth={5.5}
+        color={PALETTE.ivoryBright}
+        trackColor="rgba(237, 228, 207, 0.24)"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// Shared constants & renderer for the iconic two-trace Answer View (s08, s08b, s08c)
+// Upper 20 pA (3 spikes) stands complete from frame 0 of s08.
+// Lower 80 pA (17 spikes, fixed ±5% height variation from start) draws ONCE left-to-right
+// across s08, then BOTH rows stand still to the end of s08c. No 40, no 60, no redrawing!
+// ============================================================================
+const ANS_CENTERS_20 = evenlySpacedCenters(3, 0.14, 0.12);
+const ANS_CENTERS_80 = evenlySpacedCenters(17, 0.042, 0.032);
+const ANS_JITTER_80 = (() => {
+  const rng = seeded(80817);
+  return Array.from({ length: 17 }, () => (rng() - 0.5) * 0.1); // ±5% fixed height variation (< 6%)
+})();
+const ANS_SCALES_80 = ANS_JITTER_80.map((j) => 1 + j);
+
+const AnswerField: React.FC<{
+  globalFrame: number;
+  lowerDrawT: number;
+  peakGuideOpacity?: number;
+  peakGuideDrawT?: number;
+  peakBandT?: number;
+  peakBandOpacity?: number;
+  counterScale?: number;
+  highlightIdx?: number;
+  peakGuideWidth?: number;
+  peakGuideHaloOpacity?: number;
+  jitterSpotlightT?: number;
+  jitterSpotlightOpacity?: number;
+  upperSweepT?: number;
+  upperSweepOpacity?: number;
+}> = ({
+  globalFrame,
+  lowerDrawT,
+  peakGuideOpacity = 0,
+  peakGuideDrawT = 1,
+  peakBandT = 0,
+  peakBandOpacity = 0,
+  counterScale = 1,
+  highlightIdx = -1,
+  peakGuideWidth = 2,
+  peakGuideHaloOpacity = 0,
+  jitterSpotlightT = -1,
+  jitterSpotlightOpacity = 0,
+  upperSweepT = -1,
+  upperSweepOpacity = 0,
+}) => {
+  // Upper row (20 pA, 3 spikes) stands COMPLETE from frame 0
+  const upperPts = buildSpikeTrainPoints(
+    ANSWER.traceX0,
+    ANSWER.traceX1,
+    ANSWER.upperRestY,
+    ANS_CENTERS_20,
+    0.16,
+    1,
+    undefined,
+    720
+  );
+  const { dots: upperDots, count: upperCount } = buildPeakDots(
+    ANSWER.traceX0,
+    ANSWER.traceX1,
+    ANSWER.upperRestY,
+    ANS_CENTERS_20,
+    1,
+    "spikes_20_ans",
+    undefined,
+    true,
+    6.5
+  );
+
+  // Lower row (80 pA, 17 spikes, fixed ±5% height variation from start)
+  const lowerPts = buildSpikeTrainPoints(
+    ANSWER.traceX0,
+    ANSWER.traceX1,
+    ANSWER.lowerRestY,
+    ANS_CENTERS_80,
+    0.056,
+    lowerDrawT,
+    ANS_SCALES_80,
+    960
+  );
+  const { dots: lowerDots, count: lowerCount } = buildPeakDots(
+    ANSWER.traceX0,
+    ANSWER.traceX1,
+    ANSWER.lowerRestY,
+    ANS_CENTERS_80,
+    lowerDrawT,
+    "spikes_80_ans",
+    ANS_SCALES_80,
+    true,
+    5.5
+  );
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskField }}>
+      {/* Calm dusk radial backdrop */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "linear-gradient(to bottom, #081C24 0%, #0D2934 50%, #081C24 100%)",
+        }}
+      />
+      <DuskDrift globalFrame={globalFrame} />
+
+      {/* Upper trace: 20 pA, 3 full 300 px spikes — complete from start */}
+      <VoltageTraceOverlay
+        x0={ANSWER.traceX0}
+        x1={ANSWER.traceX1}
+        restY={ANSWER.upperRestY}
+        thresholdPx={VOLTAGE.thresholdPx}
+        points={upperPts}
+        head={null}
+        peakDots={upperDots}
+        peakGuideOpacity={peakGuideOpacity}
+        peakGuideDrawT={peakGuideDrawT}
+        peakGuideWidth={peakGuideWidth}
+        peakGuideHaloOpacity={peakGuideHaloOpacity}
+      />
+
+      {/* Lower trace: 80 pA, 17 spikes, fixed ±5% variation — drawn ONCE left to right */}
+      <VoltageTraceOverlay
+        x0={ANSWER.traceX0}
+        x1={ANSWER.traceX1}
+        restY={ANSWER.lowerRestY}
+        thresholdPx={VOLTAGE.thresholdPx}
+        points={lowerPts}
+        head={lowerDrawT < 0.99 && lowerDrawT > 0.01 ? lastPoint(lowerPts) : null}
+        peakDots={lowerDots}
+        peakGuideOpacity={peakGuideOpacity}
+        peakGuideDrawT={peakGuideDrawT}
+        peakGuideWidth={peakGuideWidth}
+        peakGuideHaloOpacity={peakGuideHaloOpacity}
+      />
+
+      {/* Soft golden equal-height comparison ribbon across BOTH peak rows (spikes stay 100% still!) */}
+      {peakBandOpacity > 0.01 && peakBandT > 0.005 ? (
+        <svg
+          width={STAGE.width}
+          height={STAGE.height}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <linearGradient id="ans-peak-ribbon" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={PALETTE.goldGlow} stopOpacity={0} />
+              <stop offset="50%" stopColor={PALETTE.goldGlow} stopOpacity={0.34} />
+              <stop offset="100%" stopColor={PALETTE.goldGlow} stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <g opacity={peakBandOpacity}>
+            <rect
+              x={ANSWER.traceX0}
+              y={ANSWER.upperRestY - VOLTAGE.spikePeakPx - 36}
+              width={(ANSWER.traceX1 - ANSWER.traceX0) * clamp(peakBandT)}
+              height={72}
+              fill="url(#ans-peak-ribbon)"
+            />
+            <rect
+              x={ANSWER.traceX0}
+              y={ANSWER.lowerRestY - VOLTAGE.spikePeakPx - 36}
+              width={(ANSWER.traceX1 - ANSWER.traceX0) * clamp(peakBandT)}
+              height={72}
+              fill="url(#ans-peak-ribbon)"
+            />
+          </g>
+        </svg>
+      ) : null}
+
+      {/* Soft gold vertical spotlight sweeping across upper 20 pA row (3 spikes) during final summary */}
+      {upperSweepOpacity > 0.01 && upperSweepT >= 0 && upperSweepT <= 1 ? (
+        <svg
+          width={STAGE.width}
+          height={STAGE.height}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <linearGradient id="ans-upper-spot" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#9E823A" stopOpacity={0} />
+              <stop offset="45%" stopColor="#C49B47" stopOpacity={0.85} />
+              <stop offset="100%" stopColor="#9E823A" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <rect
+            x={lerp(ANSWER.traceX0 - 120, ANSWER.traceX1 - 140, upperSweepT)}
+            y={ANSWER.upperRestY - 332}
+            width={280}
+            height={368}
+            fill="url(#ans-upper-spot)"
+            opacity={upperSweepOpacity}
+          />
+        </svg>
+      ) : null}
+
+      {/* Soft gold vertical spotlight sweeping across lower 80 pA peaks during "varied slightly" */}
+      {jitterSpotlightOpacity > 0.01 && jitterSpotlightT >= 0 && jitterSpotlightT <= 1 ? (
+        <svg
+          width={STAGE.width}
+          height={STAGE.height}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <linearGradient id="ans-jitter-spot" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#9E823A" stopOpacity={0} />
+              <stop offset="45%" stopColor="#C49B47" stopOpacity={0.85} />
+              <stop offset="100%" stopColor="#9E823A" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <rect
+            x={lerp(ANSWER.traceX0 - 120, ANSWER.traceX1 - 140, jitterSpotlightT)}
+            y={ANSWER.lowerRestY - 332}
+            width={280}
+            height={368}
+            fill="url(#ans-jitter-spot)"
+            opacity={jitterSpotlightOpacity}
+          />
+        </svg>
+      ) : null}
+
+      {/* Optional moving peak cursor ring during s08c narration */}
+      {highlightIdx >= 0 && highlightIdx < ANS_CENTERS_80.length ? (
+        <svg
+          width={STAGE.width}
+          height={STAGE.height}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <circle
+            cx={lerp(ANSWER.traceX0, ANSWER.traceX1, ANS_CENTERS_80[highlightIdx])}
+            cy={ANSWER.lowerRestY - VOLTAGE.spikePeakPx * (ANS_SCALES_80[highlightIdx] ?? 1)}
+            r={16}
+            fill="none"
+            stroke={PALETTE.amberRim}
+            strokeWidth={3.5}
+          />
+        </svg>
+      ) : null}
+
+      {/* Left current step labels (50 px) */}
+      <WorldLabel
+        text="20 pA"
+        x={252}
+        y={ANSWER.upperRestY - 115}
+        align="right"
+        size={TYPE.pushLabel}
+        color={PALETTE.amberRim}
+        opacity={1}
+        fixedNumberReason="input current step value"
+      />
+      <WorldLabel
+        text="80 pA"
+        x={252}
+        y={ANSWER.lowerRestY - 115}
+        align="right"
+        size={TYPE.pushLabel}
+        color={PALETTE.amberRim}
+        opacity={1}
+        fixedNumberReason="input current step value"
+      />
+
+      {/* Counters standing RIGHT of each trace, 56 px — grow ONCE on "What changed was how many" */}
+      <div
+        data-counter="spikes_20_ans"
+        data-total="3"
+        style={{
+          position: "absolute",
+          left: ANSWER.counterX,
+          top: ANSWER.upperRestY - 122,
+          fontFamily: TYPE.family,
+          fontSize: TYPE.counter,
+          fontWeight: TYPE.weightBold,
+          color: PALETTE.ivoryBright,
+          fontVariantNumeric: "tabular-nums",
+          whiteSpace: "nowrap",
+          transformOrigin: "left center",
+          transform: counterScale !== 1 ? `scale(${counterScale.toFixed(4)})` : undefined,
+          textShadow: "0 2px 10px rgba(4, 15, 19, 0.85)",
+        }}
+      >
+        {upperCount}
+      </div>
+      <div
+        data-counter="spikes_80_ans"
+        data-total="17"
+        style={{
+          position: "absolute",
+          left: ANSWER.counterX,
+          top: ANSWER.lowerRestY - 122,
+          fontFamily: TYPE.family,
+          fontSize: TYPE.counter,
+          fontWeight: TYPE.weightBold,
+          color: PALETTE.ivoryBright,
+          fontVariantNumeric: "tabular-nums",
+          whiteSpace: "nowrap",
+          transformOrigin: "left center",
+          transform: counterScale !== 1 ? `scale(${counterScale.toFixed(4)})` : undefined,
+          textShadow: "0 2px 10px rgba(4, 15, 19, 0.85)",
+        }}
+      >
+        {lowerCount}
+      </div>
+
+      {/* Bottom caption + "Made-up counts" visible THE WHOLE TIME across s08, s08b, s08c */}
+      <WorldLabel
+        text="Spikes in one drawn second"
+        x={760}
+        y={940}
+        align="center"
+        color={PALETTE.ivory}
+        opacity={1}
+      />
+      <WorldLabel
+        text="Made-up counts"
+        x={1480}
+        y={940}
+        align="center"
+        color={PALETTE.rule}
+        opacity={0.92}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// s08 — Upper 20 pA (3) complete; lower 80 pA draws ONCE left-to-right, reaching 17 as "more of them" ends
+const s08: React.FC = () => {
+  const { frame, globalFrame, durationInFrames } = useScene();
+  const lowerDrawT = clamp(progress(frame, 4, Math.max(16, durationInFrames - 8)));
+  const winOp = fadeOut(frame, 0, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskField }}>
+      <AnswerField globalFrame={globalFrame} lowerDrawT={lowerDrawT} />
+      {winOp > 0.01 ? (
+        <ChoicePill
+          text="Same height, more spikes"
+          cx={960}
+          y={54}
+          opacity={winOp}
+          highlighted
+        />
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// s08b — Silent 2.5 s beat: BOTH rows stand complete and still while equal-height ribbon enters smoothly
+const s08b: React.FC = () => {
+  const { frame, globalFrame, durationInFrames } = useScene();
+  const ribbonT = easeInOutCubic(progress(frame, 8, Math.max(24, durationInFrames - 8))) * 0.42;
+  const ribbonOp = fadeIn(frame, 6, 14);
+  return (
+    <AnswerField
+      globalFrame={globalFrame}
+      lowerDrawT={1}
+      peakBandT={ribbonT}
+      peakBandOpacity={ribbonOp}
+    />
+  );
+};
+
+// s08c — BOTH rows stand still; height ruler finishes sweeping; 3 and 17 grow ONCE on "What changed was how many"
+const s08c: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const tVaried = at("close together varied");
+  const tChanged = at("What changed");
+  const tMadeUp = at("made");
+
+  // 1) Golden peak height-check ruler & soft ribbon continue smoothly across BOTH rows (no redrawing spikes!)
+  const guideT = progress(frame, 0, Math.max(40, tVaried - 14));
+  const guideOp = fadeWindow(frame, 0, tChanged + 24, 6, 14);
+  const ribbonT = lerp(0.42, 1.0, easeInOutCubic(progress(frame, 0, Math.max(40, tVaried - 10))));
+  const ribbonOp = fadeOut(frame, tChanged + 10, 20);
+
+  // 2) Subtle vertical spotlight sweeping across the already-varied lower 80 pA peaks on "varied slightly"
+  //    then sweeping upper 3 -> lower 17 during "In made-up counts... three spikes a second becomes 17"
+  const spotStart = tVaried - 18;
+  const spotEnd = tChanged + 8;
+  const isFinalSweep = frame >= tMadeUp - 6;
+  const finalT = progress(frame, tMadeUp - 6, Math.max(30, durationInFrames - (tMadeUp - 6) - 6));
+
+  let spotT = -1;
+  let spotOp = 0;
+  let upperSweepT = -1;
+  let upperSweepOp = 0;
+  let hiIdx = -1;
+
+  if (!isFinalSweep) {
+    spotT = progress(frame, spotStart, Math.max(24, spotEnd - spotStart));
+    spotOp = fadeWindow(frame, spotStart, spotEnd, 10, 12) * 0.44;
+    if (frame >= spotStart && frame < spotEnd) {
+      hiIdx = Math.floor(spotT * 17);
+    }
+  } else {
+    // Upper row sweep (3 spikes) during first half, lower row sweep (17 spikes) during second half
+    if (finalT < 0.45) {
+      upperSweepT = finalT / 0.45;
+      upperSweepOp = 0.42 * fadeWindow(finalT * 100, 0, 45, 6, 8);
+    } else {
+      spotT = (finalT - 0.45) / 0.55;
+      spotOp = 0.42 * fadeWindow(spotT * 100, 0, 100, 8, 12);
+      hiIdx = Math.min(16, Math.floor(spotT * 17));
+    }
+  }
+
+  // 3) For "What changed was how many" the two numbers 3 and 17 grow ONCE
+  let counterScale = 1;
+  if (frame >= tChanged) {
+    if (frame < tChanged + 18) {
+      counterScale = lerp(1, 1.5, easeOutCubic(progress(frame, tChanged, 18)));
+    } else {
+      counterScale = lerp(1.5, 1.24, easeInOutCubic(progress(frame, tChanged + 18, 24)));
+    }
+  }
+
+  return (
+    <AnswerField
+      globalFrame={globalFrame}
+      lowerDrawT={1}
+      peakGuideOpacity={guideOp}
+      peakGuideDrawT={guideT}
+      peakBandT={ribbonT}
+      peakBandOpacity={ribbonOp}
+      peakGuideWidth={4}
+      peakGuideHaloOpacity={guideOp * 0.9}
+      highlightIdx={hiIdx}
+      jitterSpotlightT={spotT}
+      jitterSpotlightOpacity={spotOp}
+      upperSweepT={upperSweepT}
+      upperSweepOpacity={upperSweepOp}
+      counterScale={counterScale}
+    />
+  );
+};
+
+// ============================================================================
+// s09 — Left stays under line (nothing); right reaches line (full spike);
+// then "Brief recovery time" dim stretch in trace -> stronger push restarts right at its end!
+// ============================================================================
+const s09: React.FC = () => {
+  const { frame, globalFrame, fps, durationInFrames, at, mediaSrc } = useScene();
+  const retinaSrc = reqMedia(mediaSrc, "retina_slice.jpg");
+  const pipetteSrc = reqMedia(mediaSrc, "pipette_tip.png");
+
+  const tAllOrNone = at("all or none");
+  const tReach = at("Reach threshold");
+  const tUsual = at("usual size");
+  const tFallShort = at("Fall short");
+  const tRecovery = at("brief recovery time");
+  const tStronger = at("stronger steady push");
+
+  const showRecoveryHalf = frame >= tRecovery - 30;
+  const splitFade = fadeOut(frame, tRecovery - 42, 12);
+  const recFade = fadeIn(frame, tRecovery - 30, 12);
+
+  // Orange arrow reflects push strength cleanly (starts descending 80 -> 20 pA from s08c!)
+  let pushPA = 20;
+  if (showRecoveryHalf) {
+    pushPA = lerp(20, 80, easeInOutCubic(progress(frame, tStronger - 8, 26)));
+  } else if (frame >= tFallShort - 8) {
+    pushPA = lerp(20, 10, easeInOutCubic(progress(frame, tFallShort - 8, 18)));
+  } else if (frame < tReach - 18) {
+    pushPA = lerp(80, 20, easeInOutCubic(progress(frame, 0, Math.max(40, tReach - 18))));
+  }
+
+  // FIRST HALF: Left window (stays under threshold = 45 px, nothing) vs Right window (reaches 70 px -> full 300 px spike!)
+  const leftX0 = 594;
+  const leftX1 = 1110;
+  const rightX0 = 1220;
+  const rightX1 = 1760;
+
+  // Comparison window baselines draw briskly on "Why not taller? Because each spike is all or none."
+  const splitRuleT = easeInOutCubic(progress(frame, 0, Math.max(40, tAllOrNone + 20)));
+  // Subtle height zone backdrop inside right (full spike height) & left (threshold height) windows
+  const zoneDrawT = easeInOutCubic(progress(frame, 10, Math.max(50, tReach - 22)));
+  const zoneFade = fadeWindow(frame, 6, tRecovery - 36, 12, 12);
+
+  const rightDrawT = easeInOutCubic(progress(frame, tReach - 18, 92));
+  const rightPts = buildSpikeTrainPoints(
+    rightX0,
+    rightX1,
+    VOLTAGE.restY,
+    [0.45],
+    0.58,
+    rightDrawT,
+    undefined,
+    360
+  );
+  const rightPeakFrame = Math.round(tReach - 18 + 0.45 * 92);
+
+  const leftDrawT = easeInOutCubic(
+    progress(frame, tFallShort - 24, Math.max(42, tRecovery - 38 - (tFallShort - 24)))
+  );
+  const leftSubPts = buildSubthresholdPoints(
+    leftX0,
+    leftX1,
+    VOLTAGE.restY,
+    VOLTAGE.sub10Px,
+    frame >= tFallShort - 24 ? leftDrawT : 0,
+    0.1,
+    0.22
+  );
+  const leftGapT = easeInOutCubic(progress(frame, tFallShort - 8, 46));
+  const leftGapOp = fadeIn(frame, tFallShort - 8, 10);
+
+  // Vertical gold height-check beam briefly illuminates the right full 300 px peak on "usual size"
+  const rightPeakBeamT = progress(frame, tUsual - 14, 48);
+  const rightPeakBeamOp = fadeWindow(frame, tUsual - 14, tFallShort + 6, 8, 12) * 0.42;
+
+  // Director: nothing travels along the axon unless there is a spike
+  const s09SubWave: { x: number; width?: number; opacity: number } | null = null;
+
+  // SECOND HALF: Two aligned rows (20 pA above, 80 pA below) with light tinted recovery band
+  // directly after each spike UNDER the trace — 80 pA climbs at once after recovery, 20 pA takes its time!
+  const recStart = tRecovery - 28;
+  const recDrawT = easeInOutCubic(
+    progress(frame, recStart, Math.max(120, durationInFrames - recStart - 16))
+  );
+  const recX0 = 320;
+  const recX1 = 1720;
+  const recSpan = recX1 - recX0; // 1400 px
+  const recUpperRestY = 404;
+  const recLowerRestY = 824;
+  const recWidth = 0.16;
+  const bandW = VOLTAGE.recoveryPx; // 160 px
+  const bandNorm = bandW / recSpan; // ~0.1143
+  // Dip sits at (0.62 - SPIKE_PEAK_U) * recWidth = 0.0384 after each peak
+  const dipOffsetNorm = (0.62 - SPIKE_PEAK_U) * recWidth;
+
+  const recCenters20 = [0.12, 0.78];
+  const recCenters80 = [0.12, 0.333, 0.546, 0.759];
+  const recPts20 = buildSpikeTrainPoints(
+    recX0,
+    recX1,
+    recUpperRestY,
+    recCenters20,
+    recWidth,
+    recDrawT,
+    undefined,
+    800
+  );
+  const recPts80 = buildSpikeTrainPoints(
+    recX0,
+    recX1,
+    recLowerRestY,
+    recCenters80,
+    recWidth,
+    recDrawT,
+    undefined,
+    800
+  );
+
+  // Light tinted recovery bands directly after each spike, under the trace (same width on both rows!)
+  const makeBands = (centers: number[]) =>
+    centers
+      .filter((c, i) => i < centers.length - 1 && recDrawT > c + dipOffsetNorm + 0.01)
+      .map((c) => {
+        const xStart = lerp(recX0, recX1, c + dipOffsetNorm);
+        const reveal = clamp((recDrawT - (c + dipOffsetNorm)) / bandNorm);
+        return { xStart, xEnd: xStart + bandW * reveal, opacity: 1 };
+      });
+  const recBands20 = makeBands(recCenters20);
+  const recBands80 = makeBands(recCenters80);
+
+  const recLaunchFrames = recCenters80.map(
+    (c) => Math.round(recStart + c * (durationInFrames - recStart - 16))
+  );
+  const bands = bandsFromLaunches(
+    frame,
+    fps,
+    showRecoveryHalf ? recLaunchFrames : [rightPeakFrame],
+    showRecoveryHalf ? RETINA.bandSpeedPxPerSec : 560
+  );
+
+  const aonOp = fadeWindow(frame, tAllOrNone - 10, tRecovery - 34, 10, 10);
+  const recLabelOp = fadeWindow(frame, tRecovery - 12, durationInFrames - 10, 10, 10);
+  const firstBandMidX = lerp(recX0, recX1, 0.12 + dipOffsetNorm) + bandW * 0.5;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskDeep }}>
+      <RetinaWorld
+        retinaSrc={retinaSrc}
+        pipetteSrc={pipetteSrc}
+        offsetY={RETINA.voltageOffsetY}
+        voltageFieldOpacity={1}
+        pipetteT={1}
+        pushPA={pushPA}
+        bands={bands}
+        somaAmberScale={lerp(1.0, 1.85, clamp((pushPA - 10) / 70))}
+        axonFrontGlowT={0}
+        pipetteCurrentT={clamp(pushPA / 40)}
+        subthresholdWave={s09SubWave}
+      />
+      <DuskDrift globalFrame={globalFrame} />
+
+      {/* First half: side-by-side under-line (left) vs reaches-line (right) */}
+      {splitFade > 0.01 ? (
+        <div style={{ opacity: splitFade }}>
+          {/* Subtle calm comparison window zones clarifying left (below line) vs right (full spike) */}
+          <svg
+            width={STAGE.width}
+            height={STAGE.height}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <linearGradient id="s09-zone-l" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={PALETTE.amberCore} stopOpacity={0} />
+                <stop offset="100%" stopColor={PALETTE.amberCore} stopOpacity={0.22} />
+              </linearGradient>
+              <linearGradient id="s09-zone-r" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={PALETTE.ivoryBright} stopOpacity={0} />
+                <stop offset="40%" stopColor={PALETTE.goldGlow} stopOpacity={0.14} />
+                <stop offset="100%" stopColor={PALETTE.goldGlow} stopOpacity={0.2} />
+              </linearGradient>
+              <linearGradient id="s09-peak-beam" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#9E823A" stopOpacity={0} />
+                <stop offset="50%" stopColor="#D6AD54" stopOpacity={0.9} />
+                <stop offset="100%" stopColor="#9E823A" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            {zoneFade > 0.01 ? (
+              <g opacity={zoneFade}>
+                <rect
+                  x={leftX0}
+                  y={VOLTAGE.restY - VOLTAGE.thresholdPx - 14}
+                  width={(leftX1 - leftX0) * zoneDrawT}
+                  height={VOLTAGE.thresholdPx + 14}
+                  fill="url(#s09-zone-l)"
+                />
+                <rect
+                  x={rightX0}
+                  y={VOLTAGE.restY - VOLTAGE.spikePeakPx - 12}
+                  width={(rightX1 - rightX0) * zoneDrawT}
+                  height={VOLTAGE.spikePeakPx + 12}
+                  fill="url(#s09-zone-r)"
+                />
+              </g>
+            ) : null}
+            {rightPeakBeamOp > 0.01 ? (
+              <rect
+                x={lerp(rightX0 + 60, rightX1 - 240, rightPeakBeamT)}
+                y={VOLTAGE.restY - VOLTAGE.spikePeakPx - 24}
+                width={200}
+                height={VOLTAGE.spikePeakPx + 42}
+                fill="url(#s09-peak-beam)"
+                opacity={rightPeakBeamOp}
+              />
+            ) : null}
+          </svg>
+          <VoltageTraceOverlay
+            x0={leftX0}
+            x1={leftX1}
+            restY={VOLTAGE.restY}
+            thresholdPx={VOLTAGE.thresholdPx}
+            points={leftSubPts}
+            head={leftDrawT > 0.01 ? lastPoint(leftSubPts) : null}
+            ruleDrawT={splitRuleT}
+            curveFillOpacity={0.30}
+            curveFillColor={PALETTE.amberRim}
+            gapBandOpacity={leftGapOp}
+            gapBandDrawT={leftGapT}
+            cursorLineOpacity={0.55}
+          />
+          <VoltageTraceOverlay
+            x0={rightX0}
+            x1={rightX1}
+            restY={VOLTAGE.restY}
+            thresholdPx={VOLTAGE.thresholdPx}
+            points={rightPts}
+            head={rightDrawT > 0.01 ? lastPoint(rightPts) : null}
+            ruleDrawT={splitRuleT}
+            curveFillOpacity={0.28}
+            curveFillColor={PALETTE.goldGlow}
+            cursorLineOpacity={0.55}
+          />
+          <WorldLabel
+            text={`${Math.round(pushPA)} pA`}
+            x={230}
+            y={492}
+            align="center"
+            size={TYPE.pushLabel}
+            color={PALETTE.amberRim}
+            opacity={1}
+            fixedNumberReason="input current step value"
+          />
+        </div>
+      ) : null}
+
+      {/* Second half: Two aligned rows (20 pA above, 80 pA below) with light tinted recovery band UNDER trace */}
+      {recFade > 0.01 ? (
+        <div style={{ opacity: recFade }}>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(to bottom, #081C24 0%, #0D2934 50%, #081C24 100%)",
+            }}
+          />
+          <VoltageTraceOverlay
+            x0={recX0}
+            x1={recX1}
+            restY={recUpperRestY}
+            thresholdPx={VOLTAGE.thresholdPx}
+            points={recPts20}
+            head={lastPoint(recPts20)}
+            recoveryRanges={recBands20}
+          />
+          <VoltageTraceOverlay
+            x0={recX0}
+            x1={recX1}
+            restY={recLowerRestY}
+            thresholdPx={VOLTAGE.thresholdPx}
+            points={recPts80}
+            head={lastPoint(recPts80)}
+            recoveryRanges={recBands80}
+          />
+          <WorldLabel
+            text="20 pA"
+            x={280}
+            y={recUpperRestY - 115}
+            align="right"
+            size={TYPE.pushLabel}
+            color={PALETTE.amberRim}
+            opacity={1}
+            fixedNumberReason="input current step value"
+          />
+          <WorldLabel
+            text="80 pA"
+            x={280}
+            y={recLowerRestY - 115}
+            align="right"
+            size={TYPE.pushLabel}
+            color={PALETTE.amberRim}
+            opacity={1}
+            fixedNumberReason="input current step value"
+          />
+        </div>
+      ) : null}
+
+      <WorldLabel
+        text="All-or-none"
+        x={1170}
+        y={84}
+        align="center"
+        color={PALETTE.ivoryBright}
+        opacity={aonOp}
+      />
+      <WorldLabel
+        text="Brief recovery time"
+        x={1080}
+        y={932}
+        align="center"
+        color={PALETTE.rule}
+        opacity={recLabelOp}
+        leader={
+          recDrawT > 0.19
+            ? { fromX: 840, fromY: 944, toX: firstBandMidX, toY: recLowerRestY + 52 }
+            : undefined
+        }
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s10 — Side-by-side equal scale from frame 0, SAME painting, SAME size, SAME 20 pA arrow & label!
+// Left crosses its threshold and fires; right has a higher threshold line and does not.
+// No half of the frame is ever empty.
+// ============================================================================
+const s10: React.FC = () => {
+  const { frame, globalFrame, fps, durationInFrames, at, mediaSrc } = useScene();
+  const retinaSrc = reqMedia(mediaSrc, "retina_slice.jpg");
+  const pipetteSrc = reqMedia(mediaSrc, "pipette_tip.png");
+
+  const tOther = at("Other cells");
+  const tDiffer = at("conditions can differ");
+
+  const splitX = 960;
+  const halfOffsetX = -55;
+  const traceX0Local = 440;
+  const traceX1Local = 858; // 418 px wide each, right trace stays inside x <= 1824 safe area!
+  const heroCenters = [0.28, 0.72];
+  const heroDrawT = easeInOutCubic(progress(frame, 10, durationInFrames - 28));
+  const heroPts = buildSpikeTrainPoints(
+    traceX0Local,
+    traceX1Local,
+    VOLTAGE.restY,
+    heroCenters,
+    0.34,
+    heroDrawT,
+    undefined,
+    420
+  );
+  const heroBands = bandsFromLaunches(
+    frame,
+    fps,
+    [
+      Math.round(10 + 0.28 * (durationInFrames - 28)),
+      Math.round(10 + 0.72 * (durationInFrames - 28)),
+    ]
+  );
+
+  // Right cell: SAME painting, SAME 20 pA push, HIGHER threshold (150 px vs 70 px) -> rises & stays silent!
+  const rightDrawT = easeInOutCubic(progress(frame, 10, durationInFrames - 28));
+  const rightSubPts = buildSubthresholdPoints(
+    splitX + 2 + traceX0Local,
+    splitX + 2 + traceX1Local,
+    VOLTAGE.restY,
+    88, // above left's 70 px, well below right's 150 px higher threshold!
+    rightDrawT,
+    0.08,
+    0.2
+  );
+
+  const thisCellOp = fadeWindow(frame, 10, durationInFrames - 10, 10, 10);
+  const illusOp = fadeWindow(frame, Math.min(tOther, tDiffer - 28), durationInFrames - 10, 10, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskDeep }}>
+      {/* Left half: Hero retina neuron firing at 20 pA */}
+      <RetinaWorld
+        retinaSrc={retinaSrc}
+        pipetteSrc={pipetteSrc}
+        offsetX={halfOffsetX}
+        offsetY={RETINA.voltageOffsetY}
+        clipRight={splitX - 2}
+        voltageFieldOpacity={1}
+        pipetteT={1}
+        pushPA={20}
+        bands={heroBands}
+        uid="s10left"
+      />
+      <VoltageTraceOverlay
+        x0={traceX0Local}
+        x1={traceX1Local}
+        restY={VOLTAGE.restY}
+        thresholdPx={VOLTAGE.thresholdPx}
+        points={heroPts}
+        head={lastPoint(heroPts)}
+      />
+
+      {/* Right half: EXACT SAME retina neuron painting & size, same 20 pA arrow, HIGHER threshold (silent) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: splitX + 2,
+          top: 0,
+          width: STAGE.width - (splitX + 2),
+          height: STAGE.height,
+          overflow: "hidden",
+        }}
+      >
+        <RetinaWorld
+          retinaSrc={retinaSrc}
+          pipetteSrc={pipetteSrc}
+          offsetX={halfOffsetX}
+          offsetY={RETINA.voltageOffsetY}
+          clipRight={STAGE.width - (splitX + 2)}
+          voltageFieldOpacity={1}
+          pipetteT={1}
+          pushPA={20}
+          bands={[]}
+          uid="s10right"
+        />
+      </div>
+      <VoltageTraceOverlay
+        x0={splitX + 2 + traceX0Local}
+        x1={splitX + 2 + traceX1Local}
+        restY={VOLTAGE.restY}
+        thresholdPx={150}
+        points={rightSubPts}
+        head={rightDrawT > 0.01 ? lastPoint(rightSubPts) : null}
+      />
+
+      {/* Subtle clean vertical divider between the two halves */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: splitX - 2,
+          top: 0,
+          width: 4,
+          height: STAGE.height,
+          backgroundColor: "rgba(237, 228, 207, 0.28)",
+          pointerEvents: "none",
+        }}
+      />
+      <DuskDrift globalFrame={globalFrame} />
+
+      {/* Same 20 pA label at each pipette from frame 0 */}
+      <WorldLabel
+        text="20 pA"
+        x={182}
+        y={492}
+        align="center"
+        size={TYPE.pushLabel}
+        color={PALETTE.amberRim}
+        opacity={1}
+        fixedNumberReason="input current step value"
+      />
+      <WorldLabel
+        text="20 pA"
+        x={splitX + 2 + 182}
+        y={492}
+        align="center"
+        size={TYPE.pushLabel}
+        color={PALETTE.amberRim}
+        opacity={1}
+        fixedNumberReason="input current step value"
+      />
+
+      <WorldLabel
+        text="20 pA: this cell only"
+        x={480}
+        y={82}
+        align="center"
+        color={PALETTE.amberRim}
+        opacity={thisCellOp}
+        fixedNumberReason="input current step value"
+      />
+      <WorldLabel
+        text="Illustration, not data"
+        x={1440}
+        y={82}
+        align="center"
+        color={PALETTE.rule}
+        opacity={illusOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s11 — Ends with hand again (NO pipette, NO orange arrow):
+// light press -> 3 bands run along axon; hard press -> many bands, same size, close together.
+// "Action potential" points at a band.
+// ============================================================================
+const s11: React.FC = () => {
+  const { frame, globalFrame, fps, durationInFrames, at, mediaSrc } = useScene();
+  const tableSrc = reqMedia(mediaSrc, "table_edge.jpg");
+  const handSrc = reqMedia(mediaSrc, "hand_press.png");
+  const retinaSrc = reqMedia(mediaSrc, "retina_slice.jpg");
+  const pipetteSrc = reqMedia(mediaSrc, "pipette_tip.png");
+
+  const tSame = at("same brief pulse");
+  const tStronger = at("stronger steady push");
+
+  // Brief lift before hard press so the hard press reads unmistakably
+  const lowerLight = easeInOutCubic(progress(frame, 0, 14));
+  const liftBeforeHard = easeInOutCubic(progress(frame, tStronger - 10, 8));
+  const lowerHard = easeInOutCubic(progress(frame, tStronger - 2, 8));
+  const touchT =
+    frame < tStronger - 10
+      ? lowerLight
+      : frame < tStronger - 2
+        ? lerp(1, 0.45, liftBeforeHard)
+        : lerp(0.45, 1, lowerHard);
+  const hardT = easeInOutCubic(progress(frame, tStronger + 4, 8));
+  const lightRippleT = progress(frame, 14, 28);
+  const hardRippleT = progress(frame, tStronger + 8, 48);
+
+  // Light press: 3 slow 120 px bright bands running right inside the axon
+  const slowBands = bandsFromLaunches(
+    frame,
+    fps,
+    [16, 76, 136],
+    RETINA.slowBandSpeedPxPerSec
+  );
+  // Hard press: many close together, EXACT same 120 px band size!
+  const fastBands = bandsFromLaunches(
+    frame,
+    fps,
+    [
+      tStronger + 4,
+      tStronger + 14,
+      tStronger + 24,
+      tStronger + 34,
+      tStronger + 44,
+      tStronger + 54,
+      tStronger + 64,
+      tStronger + 74,
+      tStronger + 84,
+    ],
+    RETINA.bandSpeedPxPerSec
+  );
+  const allBands = [...slowBands, ...fastBands];
+
+  // Track a visible bright band along the axon so "Action potential" points right at it!
+  const targetBand =
+    allBands.find((b) => b.x >= 840 && b.x <= 1620) ??
+    allBands.find((b) => b.x >= RETINA.axonStartX && b.x <= 1900) ??
+    null;
+
+  const labelOp = fadeWindow(frame, tSame - 6, durationInFrames - 8, 10, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.duskDeep }}>
+      {/* Upper band: walnut table edge + single hand_press.png */}
+      <TableEdgeLayer
+        tableSrc={tableSrc}
+        handSrc={handSrc}
+        plateOffsetY={-366}
+        contactY={TABLE.splitContactY}
+        touchT={touchT}
+        hardT={hardT}
+        lightRippleT={lightRippleT}
+        hardRippleT={hardRippleT}
+        bandHeight={TABLE.splitBandH}
+      />
+
+      {/* Lower band: long warm-ivory hero neuron with axon at y = 760 — NO pipette, NO orange arrow */}
+      <RetinaWorld
+        retinaSrc={retinaSrc}
+        pipetteSrc={pipetteSrc}
+        offsetY={RETINA.voltageOffsetY}
+        clipTop={TABLE.splitBandH}
+        pipetteT={0}
+        pushPA={0}
+        pushArrowOpacity={0}
+        bands={allBands}
+        uid="s11"
+      />
+
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: TABLE.splitBandH - 1,
+          width: STAGE.width,
+          height: 2,
+          backgroundColor: "rgba(237, 228, 207, 0.28)",
+          pointerEvents: "none",
+        }}
+      />
+      <DuskDrift globalFrame={globalFrame} />
+
+      <WorldLabel
+        text="Action potential"
+        x={1240}
+        y={522}
+        align="center"
+        color={PALETTE.ivoryBright}
+        opacity={labelOp}
+        leader={
+          targetBand
+            ? {
+                fromX: 1240,
+                fromY: 582,
+                toX: targetBand.x,
+                toY: RETINA.fiberY + RETINA.voltageOffsetY,
+              }
+            : undefined
+        }
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s12_end_card — shared STEMhop end card
+// ============================================================================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s08,
+  s08b,
+  s08c,
+  s09,
+  s10,
+  s11,
+  s12_end_card,
+};
