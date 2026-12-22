@@ -68,7 +68,7 @@ def adult(level=0):
     # other: each is a C that runs back over the thalamus and curls down and forward into the temporal lobe.
     if level>=1:
         def lateral(dx,dy,o):
-            c=[(-2.2,.6),(-1.75,.98),(-.9,1.18),(.05,1.12),(.62,.82),(.66,.35),(.36,.02)]
+            c=[(-2.2,.6),(-1.75,.98),(-.9,1.18),(.05,1.12),(.64,.82),(.74,.35),(.52,-.12),(.02,-.45),(-.65,-.58),(-1.3,-.5)]
             g=VGroup(VMobject().set_points_smoothly([pt(x+dx,y+dy) for x,y in c]),VMobject().set_points_smoothly([pt(.52+dx,.9+dy),pt(.95+dx,.8+dy),pt(1.35+dx,.78+dy)]))
             return g.set_stroke(BLUE,20,opacity=o)
         water.add(lateral(.2,.2,.3),lateral(0,0,.85))
@@ -336,8 +336,8 @@ class S26Close(SpokenScene):
         w,a,c=adult(4);b=VGroup(w,c,a).scale(.78).move_to(pt(3.4,-.1));self.add(t,b)
         fore=t[1].get_top();mid=t[3].get_right();hind=t[4].get_right()
         fore_target=w[1].get_top()+LEFT*.9+DOWN*.13; mid_target=w[4].get_left()+RIGHT*.12+DOWN*.12; hind_target=w[6].get_left()+RIGHT*.03
-        ties=VGroup(path([tuple(fore[:2]),(fore[0],2.72),(fore_target[0],2.72),tuple(fore_target[:2])],PURPLE,3),path([tuple(mid[:2]),(.35,mid[1]),(.35,mid_target[1]),tuple(mid_target[:2])],GREEN,3),path([tuple(hind[:2]),(-.1,hind[1]),(-.1,hind_target[1]),tuple(hind_target[:2])],ORANGE,3))
-        names=VGroup(label('Forebrain',-5.75,2.35,PURPLE,24),callout('Midbrain',-4.6,-.35,tuple((t[3].get_left()+DOWN*.2)[:2]),GREEN,24),callout('Hindbrain',-4.6,-1.35,tuple(t[4].get_left()[:2]),ORANGE,24),callout('Spinal cord',-4.6,-2.2,(t[3].get_x()-.1,t[0].get_bottom()[1]+.25),TAN,24))
+        ties=VGroup(path([tuple(fore[:2]),(fore[0],2.72),(fore_target[0],2.72),tuple(fore_target[:2])],PURPLE,3),path([tuple(t[2].get_top()[:2]),(t[2].get_x(),2.72)],PURPLE,3),path([tuple(mid[:2]),(.35,mid[1]),(.35,mid_target[1]),tuple(mid_target[:2])],GREEN,3),path([tuple(hind[:2]),(-.1,hind[1]),(-.1,hind_target[1]),tuple(hind_target[:2])],ORANGE,3))
+        names=VGroup(label('Forebrain',-5.75,2.35,PURPLE,24),callout('Midbrain',-4.6,-.35,tuple((t[3].get_left()+DOWN*.2)[:2]),GREEN,24),callout('Hindbrain',-4.6,-1.0,tuple(t[4].get_left()[:2]),ORANGE,24),path([(-3.72,-1.0),tuple(t[5].get_left()[:2])],ORANGE,2),callout('Spinal cord',-4.6,-2.2,(t[3].get_x()-.1,t[0].get_bottom()[1]+.25),TAN,24))
         self.at('tube tells you');self.play(FadeIn(heading('The tube tells you where things are.')),Create(ties),FadeIn(names),run_time=.4)
         self.at('What each place does');self.play(FadeIn(label('What each place does?',0,-3.35,TEAL,32)),run_time=.3);self.finish()
 class S27End(EndCard):
