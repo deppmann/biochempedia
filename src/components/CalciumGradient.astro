@@ -1,198 +1,531 @@
 ---
 /**
- * CalciumGradient — calcium cannot be made or broken, only moved. Three compartments on a log
- * axis (outside, cytosol, the store) at the concentrations the calcium-signaling lesson gives.
- * The learner opens a channel (from outside, or from the store) and closes it, and switches the
- * pumps and buffers on or off. The lesson gives no rate and no peak above "about 1 micromolar",
- * so time is in relative units and anything beyond that figure is marked as this sketch's.
+ * CalciumGradient — calcium cannot be made or broken, only moved. Students first predict what
+ * happens when a channel shuts while every pump, exchanger, and buffer is stopped. After the
+ * answer, the piece opens on that state (channel closed, pumps and buffers off, cytosol near
+ * 1 micromolar) so they can bring it back to rest and test opening either channel. Numbers are
+ * from the calcium-signaling lesson (100 nM rest, ~1 µM rise, 1 to 2 mM outside, several hundred
+ * µM in the store); in this sketch the store starts at 500 µM (one-ninth the cytosol's volume)
+ * and equilibrates with the cytosol when open. Time and heights above 1 µM are relative choices.
  * Self-contained vanilla-TS Astro island. Original.
  */
+import AnswerFirst from './AnswerFirst.astro';
+const uid = Math.random().toString(36).slice(2, 8);
+const choices = [
+  {
+    text: 'It falls: with the channel shut, the signal is over.',
+    why: 'Shutting the channel stops more calcium from coming in. It takes none away. The ions already inside stay until something moves or binds them.',
+  },
+  {
+    text: 'It falls: enzymes break calcium down.',
+    why: 'Calcium is an element. No enzyme can make or destroy it, so the only way to end the signal is to move it or bind it.',
+  },
+  {
+    text: 'It falls: it runs back out down the gradient.',
+    why: 'The concentration gradient points inward: outside is still about 1,000 to 2,000 times as concentrated. And the channel is shut.',
+  },
+  {
+    text: 'It stays high.',
+    why: 'Shutting the channel only stops more from coming in. Calcium cannot be destroyed, so it stays until pumps or exchangers move it or buffers bind it.',
+    ok: true,
+  },
+];
 ---
 
 <figure class="cgr card" data-calciumgradient>
-  <figcaption class="cgr-head">Calcium gradient: open a channel, then let the pumps work<span class="cgr-chip">⚙ original · interactive</span></figcaption>
+  <figcaption class="cgr-head">
+    <span>Open a calcium channel, then clear the rise</span>
+    <span class="cgr-chip">⚙ original · interactive</span>
+  </figcaption>
 
-  <svg class="cgr-svg" viewBox="0 0 360 240" role="img" aria-label="Three vertical bars on a logarithmic scale: calcium outside the cell, in the cytosol, and in the store, with arrows showing which way calcium moves" data-stage></svg>
+  <AnswerFirst
+    name={`cgr-af-${uid}`}
+    question="A channel opened and calcium rose about tenfold in the cytosol. Now the channel closes, but every pump, exchanger and buffer has been stopped. What happens to the calcium?"
+    choices={choices}
+  >
+    <p class="cgr-prompt">Bring it back to rest. Then open the channel again and see who is winning.</p>
 
-  <div class="cgr-controls">
-    <fieldset class="cgr-fs">
-      <legend>Where the channel is</legend>
-      <label><input type="radio" name="cgr-src" value="out" checked data-src /> plasma membrane (calcium from outside)</label>
-      <label><input type="radio" name="cgr-src" value="store" data-src /> on the store (e.g. an IP3 receptor)</label>
-    </fieldset>
-    <div class="cgr-btns">
-      <button type="button" class="cgr-btn" data-channel aria-pressed="false">Channel: closed (click to open)</button>
-      <button type="button" class="cgr-btn" data-pump aria-pressed="true">Pumps and buffers: on (click to switch off)</button>
+    <svg
+      class="cgr-svg"
+      viewBox="0 0 340 254"
+      role="img"
+      aria-label="Three vertical bars on a log scale showing free calcium outside the cell, in the cytosol, and in the store."
+      data-stage
+    ></svg>
+
+    <div class="cgr-controls">
+      <div class="cgr-btns">
+        <button type="button" class="cgr-btn" data-channel aria-pressed="false">Channel: closed (open it)</button>
+        <button type="button" class="cgr-btn" data-pump aria-pressed="false">Pumps and buffers: off (switch on)</button>
+      </div>
+
+      <fieldset class="cgr-fs" data-fs disabled>
+        <legend>Where the channel is</legend>
+        <span class="cgr-reason" data-fs-reason>Open the channel to pick a route.</span>
+        <label class="cgr-radio">
+          <input type="radio" name={`cgr-src-${uid}`} value="out" checked data-src />
+          <span>Plasma membrane (from outside)</span>
+        </label>
+        <label class="cgr-radio">
+          <input type="radio" name={`cgr-src-${uid}`} value="store" data-src />
+          <span>Store membrane (e.g. IP3 receptor)</span>
+        </label>
+      </fieldset>
     </div>
-  </div>
 
-  <p class="cgr-status" data-status role="status"></p>
+    <p class="cgr-status" data-status role="status"></p>
 
-  <p class="cgr-foot">Calcium is an element: the cell cannot make or break it, only move it, and an open channel only opens a path while the gradient does the work. Time is in relative units and the picture is a sketch of the logic, not a measurement. The store bar's height is drawn at 500 µM only for the picture; the lesson says several hundred micromolar, and the outside bar spans 1 to 2 mM.</p>
+    <p class="cgr-foot">In this sketch: time is relative, the store starts at 500 µM (one-ninth the cytosol’s volume), and heights above 1 µM are illustrative only; the outside bar spans 1 to 2 mM.</p>
+  </AnswerFirst>
 </figure>
 
 <script>
   const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+
+  // log10 of molar concentration
+  const REST = -7; // 100 nM resting cytosol
+  const PEAK = -6; // ~1 µM tenfold rise
+  const OUT_LO = Math.log10(1e-3);
+  const OUT_HI = Math.log10(2e-3);
+  const OUT_SRC = Math.log10(1.5e-3);
+  const STORE_START = Math.log10(5e-4); // 500 µM visual choice for "several hundred micromolar"
+  const V_RATIO = 9; // cytosol:store volume ratio so 500 µM + 0.1–1 µM equilibrates near 50 µM
+  const TOP = -2;
+  const BOT = -8;
+  const Y0 = 40;
+  const Y1 = 208; // 28 px per decade
+  const yOf = (l: number) => Y1 - ((l - BOT) / (TOP - BOT)) * (Y1 - Y0);
+
   function el(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
     const e = document.createElementNS(NS, name);
     for (const k in attrs) e.setAttribute(k, String(attrs[k]));
     if (text !== undefined) e.textContent = text;
     return e;
   }
-  // log10 of molar concentration
-  const REST = -7;        // 100 nM, the lesson's resting cytosol
-  const PEAK = -6;        // "tenfold, to about 1 micromolar", the lesson's figure
-  const OUT_LO = Math.log10(1e-3), OUT_HI = Math.log10(2e-3); // 1 to 2 mM
-  const STORE = Math.log10(5e-4); // "several hundred micromolar": bar height is this sketch's choice
-  const TOP = -2, BOT = -8, Y0 = 30, Y1 = 200; // axis: 10 nM .. 10 mM
-  const yOf = (l: number) => Y1 - ((l - BOT) / (TOP - BOT)) * (Y1 - Y0);
+
+  function arrow(x1: number, y1: number, x2: number, y2: number, color: string, dash = false): SVGElement {
+    const g = el('g', {});
+    g.appendChild(
+      el('line', {
+        x1,
+        y1,
+        x2,
+        y2,
+        stroke: color,
+        'stroke-width': 2.5,
+        ...(dash ? { 'stroke-dasharray': '4 3' } : {}),
+      }),
+    );
+    const a = Math.atan2(y2 - y1, x2 - x1);
+    const s = 6;
+    const pts = `${x2},${y2} ${x2 - s * Math.cos(a - 0.45)},${y2 - s * Math.sin(a - 0.45)} ${x2 - s * Math.cos(a + 0.45)},${y2 - s * Math.sin(a + 0.45)}`;
+    g.appendChild(el('polygon', { points: pts, fill: color }));
+    return g;
+  }
 
   document.querySelectorAll<HTMLElement>('[data-calciumgradient]').forEach((root) => {
     const stage = root.querySelector<SVGSVGElement>('[data-stage]')!;
     const status = root.querySelector<HTMLElement>('[data-status]')!;
     const chBtn = root.querySelector<HTMLButtonElement>('[data-channel]')!;
     const pmBtn = root.querySelector<HTMLButtonElement>('[data-pump]')!;
+    const fs = root.querySelector<HTMLFieldSetElement>('[data-fs]')!;
+    const fsReason = root.querySelector<HTMLElement>('[data-fs-reason]')!;
     const srcs = root.querySelectorAll<HTMLInputElement>('[data-src]');
-    let open = false, pumps = true, c = REST, touched = false, everOpened = false;
+    const reduceMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    // Starts in the exact AnswerFirst scenario: channel closed, pumps and buffers off, cytosol near 1 µM.
+    let open = false;
+    let pumps = false;
+    let c = PEAK;
+    let st = STORE_START;
+    let touched = false;
     let timer: number | undefined;
-    const source = () => (Array.from(srcs).find((r) => r.checked)!.value as 'out' | 'store');
-    const srcLevel = () => (source() === 'out' ? Math.log10(1.5e-3) : STORE - 1);
 
-    function target(): number | null {
-      if (open) return pumps ? PEAK : Math.max(c, srcLevel()); // pumps off: nothing opposes the flow; no net flow once level equals the source
-      return pumps ? REST : null;                 // closed, pumps off: nothing removes calcium
-    }
-    function rate() { return open ? (pumps ? 0.08 : 0.03) : 0.06; }
-    function tick() {
-      const t = target();
-      if (t !== null) {
-        c += (t - c) * rate();
-        if (Math.abs(t - c) < 0.004) { c = t; stop(); }
-      } else stop();
-      draw(); say();
-    }
-    function go() { if (timer === undefined) timer = window.setInterval(tick, 50); }
-    function stop() { if (timer !== undefined) { window.clearInterval(timer); timer = undefined; } }
+    const source = (): 'out' | 'store' => (Array.from(srcs).find((r) => r.checked)?.value === 'store' ? 'store' : 'out');
 
-    function arrow(x1: number, y1: number, x2: number, y2: number, color: string, dash = false) {
-      const g = el('g', {});
-      g.appendChild(el('line', { x1, y1, x2, y2, stroke: color, 'stroke-width': 2.5, ...(dash ? { 'stroke-dasharray': '4 3' } : {}) }));
-      const a = Math.atan2(y2 - y1, x2 - x1), s = 6;
-      g.appendChild(el('polygon', { points: `${x2},${y2} ${x2 - s * Math.cos(a - 0.45)},${y2 - s * Math.sin(a - 0.45)} ${x2 - s * Math.cos(a + 0.45)},${y2 - s * Math.sin(a + 0.45)}`, fill: color }));
-      return g;
+    function storeEq(): number {
+      return Math.log10((10 ** st + V_RATIO * 10 ** c) / (1 + V_RATIO));
     }
-    function draw() {
-      stage.replaceChildren();
-      const INK = '#4b4b55', FAINT = '#8a8a96', TEAL = '#0e7c86', ORG = '#e57200', GOLD = '#b8860b';
-      // axis
-      stage.appendChild(el('line', { x1: 40, y1: Y0, x2: 40, y2: Y1, stroke: FAINT }));
-      const ticks: [number, string][] = [[-8, '10 nM'], [-7, '100 nM'], [-6, '1 µM'], [-5, '10 µM'], [-4, '100 µM'], [-3, '1 mM'], [-2, '10 mM']];
-      for (const [l, t] of ticks) {
-        stage.appendChild(el('line', { x1: 37, y1: yOf(l), x2: 355, y2: yOf(l), stroke: '#ececf0' }));
-        stage.appendChild(el('text', { x: 35, y: yOf(l) + 3, 'font-size': 9, 'text-anchor': 'end', fill: INK }, t));
-      }
-      stage.appendChild(el('text', { x: 6, y: 12, 'font-size': 9, fill: INK }, 'free Ca²⁺, log scale (each gridline is ten times the one below)'));
-      const cols = [{ x: 62, name: 'outside' }, { x: 160, name: 'cytosol' }, { x: 258, name: 'the store (ER)' }];
-      const bw = 64;
-      // outside bar with its 1-2 mM band
-      stage.appendChild(el('rect', { x: cols[0].x, y: yOf(OUT_LO), width: bw, height: Y1 - yOf(OUT_LO), fill: GOLD, opacity: 0.35 }));
-      stage.appendChild(el('rect', { x: cols[0].x, y: yOf(OUT_HI), width: bw, height: yOf(OUT_LO) - yOf(OUT_HI), fill: GOLD }));
-      stage.appendChild(el('text', { x: cols[0].x + bw / 2, y: yOf(OUT_HI) - 4, 'font-size': 9, 'text-anchor': 'middle', fill: INK }, '1 to 2 mM'));
-      // store
-      stage.appendChild(el('rect', { x: cols[2].x, y: yOf(STORE), width: bw, height: Y1 - yOf(STORE), fill: ORG, opacity: 0.85 }));
-      stage.appendChild(el('text', { x: cols[2].x + bw / 2, y: yOf(STORE) - 4, 'font-size': 9, 'text-anchor': 'middle', fill: INK }, 'several hundred µM'));
-      // cytosol live bar and the resting mark
-      stage.appendChild(el('rect', { x: cols[1].x, y: yOf(c), width: bw, height: Y1 - yOf(c), fill: TEAL }));
-      stage.appendChild(el('line', { x1: cols[1].x - 6, y1: yOf(REST), x2: cols[1].x + bw + 6, y2: yOf(REST), stroke: INK, 'stroke-dasharray': '3 2' }));
-      stage.appendChild(el('text', { x: cols[1].x + bw / 2, y: pumps ? Math.min(yOf(Math.max(c, REST)) - 4, yOf(-6.6) - 12) : yOf(Math.max(c, REST)) - 4, 'font-size': 9, 'text-anchor': 'middle', fill: INK, 'font-weight': 700 }, levelWord()));
-      for (const col of cols) stage.appendChild(el('text', { x: col.x + bw / 2, y: Y1 + 14, 'font-size': 10, 'text-anchor': 'middle', 'font-weight': 700, fill: INK }, col.name));
-      stage.appendChild(el('text', { x: cols[1].x + bw / 2, y: Y1 + 26, 'font-size': 9, 'text-anchor': 'middle', fill: INK }, 'dashed line = rest, near 100 nM'));
-      // channel arrow: source -> cytosol
+
+    function targetC(): number | null {
       if (open) {
-        const from = source() === 'out' ? cols[0].x + bw : cols[2].x;
-        const to = source() === 'out' ? cols[1].x : cols[1].x + bw;
-        const y = source() === 'out' ? yOf(-3.3) : yOf(-3.6);
-        const a = from + (source() === 'out' ? 2 : -2), b = to + (source() === 'out' ? -2 : 2);
-        if (pumps || Math.abs(c - srcLevel()) > 0.02) stage.appendChild(!pumps && c > srcLevel() ? arrow(b, y, a, y, ORG) : arrow(a, y, b, y, ORG));
-        stage.appendChild(el('text', { x: (from + to) / 2, y: 26, 'font-size': 9, 'text-anchor': 'middle', fill: INK }, 'channel open'));
+        if (pumps) return PEAK;
+        return source() === 'out' ? Math.max(c, OUT_SRC) : storeEq();
       }
-      // pump arrows: cytosol -> outside and cytosol -> store (dashed)
+      return pumps ? REST : null;
+    }
+
+    function targetS(): number | null {
+      if (pumps) return STORE_START;
+      if (open && source() === 'store') return storeEq();
+      return null;
+    }
+
+    function rate(): number {
+      return open ? (pumps ? 0.14 : 0.07) : 0.11;
+    }
+
+    function stop(): void {
+      if (timer !== undefined) {
+        window.clearInterval(timer);
+        timer = undefined;
+      }
+    }
+
+    function tick(): void {
+      const k = rate();
+      if (open && !pumps && source() === 'store') {
+        const eq = storeEq();
+        const eqM = 10 ** eq;
+        if (Math.abs(st - c) < 0.015) {
+          c = eq;
+          st = eq;
+          stop();
+        } else if (c < st) {
+          c += (eq - c) * k;
+          const nextS = (1 + V_RATIO) * eqM - V_RATIO * 10 ** c;
+          st = Math.log10(Math.max(eqM, nextS));
+        } else {
+          st += (eq - st) * k;
+          const nextC = ((1 + V_RATIO) * eqM - 10 ** st) / V_RATIO;
+          c = Math.log10(Math.max(eqM, nextC));
+        }
+      } else {
+        const tc = targetC();
+        const ts = targetS();
+        let active = false;
+        if (tc !== null) {
+          if (Math.abs(tc - c) < 0.005) {
+            c = tc;
+          } else {
+            c += (tc - c) * k;
+            active = true;
+          }
+        }
+        if (ts !== null) {
+          if (Math.abs(ts - st) < 0.005) {
+            st = ts;
+          } else {
+            st += (ts - st) * k;
+            active = true;
+          }
+        }
+        if (!active) stop();
+      }
+      draw();
+      say();
+    }
+
+    function go(): void {
+      if (open && !pumps && source() === 'store') {
+        if (Math.abs(st - c) < 0.015) {
+          c = storeEq();
+          st = c;
+          stop();
+          draw();
+          say();
+          return;
+        }
+        if (reduceMQ.matches) {
+          const eq = storeEq();
+          c = eq;
+          st = eq;
+          stop();
+          draw();
+          say();
+          return;
+        }
+        if (timer === undefined) timer = window.setInterval(tick, 40);
+        return;
+      }
+
+      const tc = targetC();
+      const ts = targetS();
+      const needC = tc !== null && Math.abs(tc - c) >= 0.005;
+      const needS = ts !== null && Math.abs(ts - st) >= 0.005;
+      if (!needC && !needS) {
+        stop();
+        return;
+      }
+      if (reduceMQ.matches) {
+        if (tc !== null) c = tc;
+        if (ts !== null) st = ts;
+        stop();
+        draw();
+        say();
+        return;
+      }
+      if (timer === undefined) timer = window.setInterval(tick, 40);
+    }
+
+    function fmtConc(logM: number): string {
+      const nM = 10 ** (logM + 9);
+      const uM = nM / 1000;
+      if (uM >= 1000) return `~${(uM / 1000).toFixed(1)} mM`;
+      if (uM >= 10) return `~${Math.round(uM)} µM`;
+      if (uM >= 1) return `~${uM.toFixed(1)} µM`;
+      return `~${Math.round(nM)} nM`;
+    }
+
+    function fmtConcAria(logM: number): string {
+      const nM = 10 ** (logM + 9);
+      const uM = nM / 1000;
+      if (uM >= 1000) return `about ${(uM / 1000).toFixed(1)} millimolar`;
+      if (uM >= 10) return `about ${Math.round(uM)} micromolar`;
+      if (uM >= 1) return `about ${uM.toFixed(1)} micromolar`;
+      return `about ${Math.round(nM)} nanomolar`;
+    }
+
+    function levelShort(): string {
+      if (Math.abs(c - REST) < 0.02) return '~100 nM';
+      if (Math.abs(c - PEAK) < 0.02) return '~1 µM';
+      if (c > PEAK) return '> 1 µM';
+      return `~${Math.round(10 ** (c + 9))} nM`;
+    }
+
+    function levelAria(): string {
+      if (Math.abs(c - REST) < 0.02) return 'near 100 nanomolar';
+      if (Math.abs(c - PEAK) < 0.02) return 'about 1 micromolar';
+      if (c > PEAK) return 'above 1 micromolar';
+      return `about ${Math.round(10 ** (c + 9))} nanomolar`;
+    }
+
+    function storeAria(): string {
+      if (Math.abs(st - STORE_START) < 0.02) return 'several hundred micromolar';
+      return fmtConcAria(st);
+    }
+
+    function draw(): void {
+      stage.replaceChildren();
+
+      // Axis and gridlines
+      stage.appendChild(el('line', { x1: 56, y1: Y0, x2: 56, y2: Y1, stroke: GRAY, 'stroke-width': 1 }));
+      const ticks: [number, string][] = [
+        [-8, '10 nM'],
+        [-7, '100 nM'],
+        [-6, '1 µM'],
+        [-5, '10 µM'],
+        [-4, '100 µM'],
+        [-3, '1 mM'],
+        [-2, '10 mM'],
+      ];
+      for (const [l, label] of ticks) {
+        const y = yOf(l);
+        stage.appendChild(el('line', { x1: 53, y1: y, x2: 332, y2: y, stroke: '#ececf0', 'stroke-width': 1 }));
+        stage.appendChild(el('text', { x: 50, y: y + 4, 'font-size': 12.5, 'text-anchor': 'end', fill: INK }, label));
+      }
+      stage.appendChild(el('text', { x: 8, y: 18, 'font-size': 12.5, fill: INK }, 'free Ca²⁺ (log scale, ×10 per line)'));
+
+      const cols = [
+        { x: 68, name: 'outside' },
+        { x: 168, name: 'cytosol' },
+        { x: 268, name: 'store (ER)' },
+      ];
+      const bw = 56;
+
+      // Outside bar: 1 to 2 mM band
+      stage.appendChild(el('rect', { x: cols[0].x, y: yOf(OUT_LO), width: bw, height: Y1 - yOf(OUT_LO), fill: GRAY, opacity: 0.35 }));
+      stage.appendChild(el('rect', { x: cols[0].x, y: yOf(OUT_HI), width: bw, height: yOf(OUT_LO) - yOf(OUT_HI), fill: GRAY }));
+      stage.appendChild(el('text', { x: cols[0].x + bw / 2, y: yOf(OUT_HI) - 6, 'font-size': 12.5, 'text-anchor': 'middle', fill: INK }, '1 to 2 mM'));
+
+      // Store bar
+      const sy = yOf(st);
+      stage.appendChild(el('rect', { x: cols[2].x, y: sy, width: bw, height: Y1 - sy, fill: ORANGE, opacity: 0.85 }));
+      if (Math.abs(st - STORE_START) < 0.02) {
+        stage.appendChild(el('text', { x: cols[2].x + bw / 2, y: sy - 20, 'font-size': 12.5, 'text-anchor': 'middle', fill: INK, class: 'cgr-halo' }, 'several'));
+        stage.appendChild(el('text', { x: cols[2].x + bw / 2, y: sy - 6, 'font-size': 12.5, 'text-anchor': 'middle', fill: INK, class: 'cgr-halo' }, 'hundred µM'));
+      } else {
+        stage.appendChild(el('text', { x: cols[2].x + bw / 2, y: sy - 6, 'font-size': 12.5, 'text-anchor': 'middle', fill: INK, class: 'cgr-halo' }, fmtConc(st)));
+      }
+
+      // Cytosol bar and dashed rest mark
+      const cy = yOf(c);
+      stage.appendChild(el('rect', { x: cols[1].x, y: cy, width: bw, height: Y1 - cy, fill: TEAL }));
+      stage.appendChild(
+        el('line', {
+          x1: cols[1].x - 4,
+          y1: yOf(REST),
+          x2: cols[1].x + bw + 4,
+          y2: yOf(REST),
+          stroke: INK,
+          'stroke-width': 1.5,
+          'stroke-dasharray': '3 2',
+        }),
+      );
+      const valY = Math.min(cy - 6, yOf(REST) - 6);
+      stage.appendChild(
+        el(
+          'text',
+          {
+            x: cols[1].x + bw / 2,
+            y: valY,
+            'font-size': 12.5,
+            'text-anchor': 'middle',
+            'font-weight': 700,
+            fill: INK,
+            class: 'cgr-halo',
+          },
+          levelShort(),
+        ),
+      );
+
+      // Column names and rest note
+      for (const col of cols) {
+        stage.appendChild(el('text', { x: col.x + bw / 2, y: 226, 'font-size': 12.5, 'text-anchor': 'middle', 'font-weight': 700, fill: INK }, col.name));
+      }
+      stage.appendChild(el('text', { x: cols[1].x + bw / 2, y: 244, 'font-size': 12.5, 'text-anchor': 'middle', fill: INK }, 'dashed line: rest, near 100 nM'));
+
+      // Channel arrow
+      if (open) {
+        const fromOut = source() === 'out';
+        const yArrow = 86;
+        const cxMid = fromOut ? (cols[0].x + bw + cols[1].x) / 2 : (cols[1].x + bw + cols[2].x) / 2;
+        if (fromOut) {
+          if (pumps || c < OUT_SRC - 0.02) {
+            stage.appendChild(arrow(cols[0].x + bw + 2, yArrow, cols[1].x - 2, yArrow, ORANGE));
+          }
+        } else if (c < st - 0.02) {
+          stage.appendChild(arrow(cols[2].x - 2, yArrow, cols[1].x + bw + 2, yArrow, ORANGE));
+        } else if (c > st + 0.02) {
+          stage.appendChild(arrow(cols[1].x + bw + 2, yArrow, cols[2].x - 2, yArrow, ORANGE));
+        }
+        stage.appendChild(el('text', { x: cxMid, y: yArrow - 6, 'font-size': 12.5, 'text-anchor': 'middle', fill: INK, class: 'cgr-halo' }, 'open'));
+      }
+
+      // Pump arrows
       if (pumps) {
-        stage.appendChild(arrow(cols[1].x - 2, yOf(-6.6), cols[0].x + bw + 2, yOf(-6.6), TEAL, true));
-        stage.appendChild(arrow(cols[1].x + bw + 2, yOf(-6.6), cols[2].x - 2, yOf(-6.6), TEAL, true));
-        stage.appendChild(el('text', { x: (cols[0].x + bw + cols[1].x) / 2, y: yOf(-6.6) + 11, 'font-size': 9, 'text-anchor': 'middle', fill: INK }, 'pumps'));
-        stage.appendChild(el('text', { x: (cols[2].x + cols[1].x + bw) / 2, y: yOf(-6.6) + 11, 'font-size': 9, 'text-anchor': 'middle', fill: INK }, 'pumps'));
+        const yPump = 169;
+        stage.appendChild(arrow(cols[1].x - 2, yPump, cols[0].x + bw + 2, yPump, TEAL, true));
+        stage.appendChild(arrow(cols[1].x + bw + 2, yPump, cols[2].x - 2, yPump, TEAL, true));
+        stage.appendChild(el('text', { x: (cols[0].x + bw + cols[1].x) / 2, y: yPump - 6, 'font-size': 12.5, 'text-anchor': 'middle', fill: INK, class: 'cgr-halo' }, 'pumps'));
+        stage.appendChild(el('text', { x: (cols[1].x + bw + cols[2].x) / 2, y: yPump - 6, 'font-size': 12.5, 'text-anchor': 'middle', fill: INK, class: 'cgr-halo' }, 'pumps'));
       }
+
+      stage.setAttribute(
+        'aria-label',
+        `Three vertical bars on a log scale from 10 nanomolar to 10 millimolar: outside calcium 1 to 2 millimolar, store calcium ${storeAria()}, and cytosol calcium ${levelAria()}. Channel is ${open ? 'open from ' + (source() === 'out' ? 'the outside' : 'the store') : 'closed'}. Pumps and buffers are ${pumps ? 'on' : 'off'}.`,
+      );
     }
-    function levelWord(): string {
-      if (Math.abs(c - REST) < 0.02) return 'near 100 nM';
-      if (Math.abs(c - PEAK) < 0.02) return 'about 1 µM';
-      if (c > PEAK) return 'above 1 µM (sketch)';
-      return c > REST ? 'between 100 nM and 1 µM' : 'near 100 nM';
-    }
-    function say() {
-      const s = source() === 'out' ? 'the outside' : 'the store';
-      const gradient = source() === 'out'
-        ? 'about 1 to 2 mM there against about 100 nM in the resting cytosol, ten to twenty thousand times higher'
-        : 'several hundred µM there against about 100 nM in the resting cytosol';
+
+    function say(): void {
+      const fromOut = source() === 'out';
+      const s = fromOut ? 'the outside' : 'the store';
       const atRest = Math.abs(c - REST) < 0.02;
       const atPeak = Math.abs(c - PEAK) < 0.02;
-      const atSrc = c >= srcLevel() - 0.02;
+      const atOutSrc = c >= OUT_SRC - 0.02;
+      const storeAtStart = Math.abs(st - STORE_START) < 0.02;
+      const levelWithStore = Math.abs(c - st) < 0.02;
       let t: string;
-      if (!open && !touched) {
-        t = 'At rest the cytosol holds free calcium near 100 nM, the outside 1 to 2 mM (ten to twenty thousand times higher) and the store several hundred µM. Calcium cannot be made or broken down, so the cell keeps it low by pumping it out and into the store. Open the channel to see what the gradient does.';
-      } else if (open && pumps) {
-        t = c > PEAK + 0.02
-          ? 'Channel open, pumps and buffers back on: the pumps pull the level back down toward about 1 µM.'
-          : atPeak
-          ? `Channel open: calcium has come in from ${s}, because it is far more concentrated there (${gradient}). The lesson puts the cytosol at about 1 µM, a tenfold rise. The channel only opened a path; the gradient did the work. In this sketch the pumps and buffers hold it there while the channel stays open.`
-          : `Channel open: calcium is moving from ${s} into the cytosol, because it is far more concentrated there (${gradient}). The lesson says the cytosol rises about tenfold, to about 1 µM. The speed is this sketch's.`;
-      } else if (open && !pumps) {
-        t = atSrc
-          ? `Channel open, pumps and buffers off: ${source() === 'out' ? 'in this sketch the cytosol has reached the level of the outside, so there is no concentration gradient left to drive calcium through the channel' : 'the store is not being refilled, so it supports only a limited release, and in this sketch the cytosol stops rising well below the store’s starting level'}. The lesson gives no number for this; the bar is not a prediction.`
-          : `Channel open, pumps and buffers off: calcium keeps flowing in from ${s} and nothing takes it out. In this sketch the level climbs past the lesson's 1 µM ${source() === 'out' ? 'toward the level of the outside' : 'but stops well below the store’s starting level, because a store that is not refilled supports only a limited release'}; the lesson gives no number for that, so the bar is not a prediction.`;
+
+      if (!open && !pumps) {
+        if (atRest && storeAtStart) {
+          t = 'Channel closed, pumps and buffers off. In this sketch the cytosol stays near 100 nM, though a real cell must spend energy pumping to stay there.';
+        } else if (atPeak && storeAtStart && !touched) {
+          t = 'Channel closed, pumps and buffers off. The cytosol stays near 1 µM. No enzyme can break calcium down, so the signal cannot end until pumps, exchangers, or buffers remove it.';
+        } else if (!storeAtStart) {
+          t = 'Channel closed, pumps and buffers off. Nothing moves or breaks calcium down, so both the cytosol and the store stay where they are.';
+        } else {
+          t = 'Channel closed, pumps and buffers off. Nothing removes calcium and no enzyme can break it down, so the cytosol stays where it is.';
+        }
       } else if (!open && pumps) {
-        t = atRest && !everOpened
-          ? 'Channel closed: the cytosol sits near 100 nM, kept there by the pumps and buffers. Open the channel to see what the gradient does.'
-          : atRest
-          ? 'Channel closed and the pumps and buffers have brought the cytosol back to about 100 nM, ready for the next signal. The cell cannot break calcium down; it only moved it back out of the cytosol.'
-          : 'Channel closed: the pumps, the exchanger and the buffers are taking calcium out of the cytosol again, and the signal ends as the level falls back toward 100 nM. Calcium is an element, so removal is the only way to end it.';
+        if (atRest && storeAtStart) {
+          t = 'Channel closed, pumps and buffers on. The cytosol is back near 100 nM and the store is back at its starting level. Removal, not breakdown, ended the rise.';
+        } else if (atRest) {
+          t = st < STORE_START
+            ? 'Channel closed, pumps and buffers on. The cytosol is near 100 nM; pumps are refilling the store to 500 µM.'
+            : 'Channel closed, pumps and buffers on. The cytosol is near 100 nM; pumps are returning the store to 500 µM.';
+        } else if (!storeAtStart) {
+          t = st < STORE_START
+            ? 'Channel closed, pumps and buffers on. Pumps, exchangers, and buffers are pulling the cytosol back toward 100 nM and refilling the store to 500 µM.'
+            : 'Channel closed, pumps and buffers on. Pumps, exchangers, and buffers are pulling the cytosol back toward 100 nM and returning the store to 500 µM.';
+        } else {
+          t = 'Channel closed, pumps and buffers on. Pumps, exchangers, and buffers are moving or binding calcium out of the cytosol, pulling it back toward 100 nM.';
+        }
+      } else if (open && pumps) {
+        if (c > PEAK + 0.02) {
+          t = 'Channel open, pumps and buffers back on. Removal is outpacing entry right now, pulling the cytosol back toward about 1 µM.';
+        } else if (atPeak) {
+          t = `Channel open to ${s}, pumps and buffers on. Calcium entry and removal balance at roughly 1 µM, about ten times the resting level.`;
+        } else {
+          t = `Channel open to ${s}, pumps and buffers on. Calcium flows in down its gradient, driving the cytosol toward about 1 µM. The channel only opened a path; the gradient drives entry.`;
+        }
+      } else if (fromOut) {
+        t = atOutSrc
+          ? 'Outside channel open, pumps and buffers off. Cytosol has reached the outside level in this sketch, so the gradient is gone and net entry stops.'
+          : 'Outside channel open, pumps and buffers off. Nothing removes calcium, so it climbs past 1 µM toward the outside level (1 to 2 mM).';
+      } else if (levelWithStore) {
+        t = 'The store and the cytosol are level now, so nothing drives calcium through the channel.';
+      } else if (c > st + 0.02) {
+        t = 'Store channel open, pumps and buffers off. The cytosol is higher than the store, so calcium runs into the store until both are level.';
       } else {
-        t = atRest
-          ? 'Channel closed, pumps and buffers off: this sketch keeps the cytosol near 100 nM, but a real cell must keep pumping to stay there. Open the channel to see what the missing pumps would cost.'
-          : 'Channel closed, pumps and buffers off: nothing takes calcium out. No enzyme can break calcium down, so in this sketch the cytosol stays where it is. In the lesson the signal ends only when pumps, exchangers and buffers take the ion out of the cytosol.';
+        t = 'Store channel open, pumps and buffers off. Calcium leaves the store into the cytosol: the store falls and the cytosol rises until both are level.';
       }
+
       if (status.textContent !== t) status.textContent = t;
     }
-    function refresh() {
-      chBtn.textContent = open ? 'Channel: open (click to close)' : 'Channel: closed (click to open)';
+
+    function refresh(): void {
+      chBtn.textContent = open ? 'Channel: open (close it)' : 'Channel: closed (open it)';
       chBtn.setAttribute('aria-pressed', String(open));
       chBtn.classList.toggle('cgr-on', open);
-      pmBtn.textContent = pumps ? 'Pumps and buffers: on (click to switch off)' : 'Pumps and buffers: off (click to switch on)';
+
+      pmBtn.textContent = pumps ? 'Pumps and buffers: on (switch off)' : 'Pumps and buffers: off (switch on)';
       pmBtn.setAttribute('aria-pressed', String(pumps));
       pmBtn.classList.toggle('cgr-on', pumps);
-      draw(); say(); go();
+
+      fs.disabled = !open;
+      fsReason.hidden = open;
+
+      draw();
+      say();
+      go();
     }
-    chBtn.addEventListener('click', () => { open = !open; touched = true; if (open) everOpened = true; refresh(); });
-    pmBtn.addEventListener('click', () => { pumps = !pumps; touched = true; refresh(); });
-    srcs.forEach((r) => r.addEventListener('change', () => { touched = true; refresh(); }));
-    refresh(); stop();
+
+    chBtn.addEventListener('click', () => {
+      open = !open;
+      touched = true;
+      refresh();
+    });
+    pmBtn.addEventListener('click', () => {
+      pumps = !pumps;
+      touched = true;
+      refresh();
+    });
+    srcs.forEach((r) =>
+      r.addEventListener('change', () => {
+        touched = true;
+        refresh();
+      }),
+    );
+
+    refresh();
   });
 </script>
 
 <style is:global>
-  .cgr { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
-  .cgr-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
+  .cgr { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; min-width: 0; }
+  .cgr-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.35rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
   .cgr-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
-  .cgr-svg { display: block; width: 100%; max-width: 600px; margin: 0 auto var(--ddp-space-3); height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
-  .cgr-controls { display: flex; flex-direction: column; gap: 0.5rem; }
-  .cgr-fs { border: 1px solid var(--ddp-color-line); border-radius: 6px; margin: 0; padding: 0.4rem 0.7rem; display: flex; flex-direction: column; gap: 0.2rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
+  .cgr-prompt { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); }
+  .cgr-svg { display: block; width: 100%; max-width: 520px; margin: 0 auto var(--ddp-space-3); height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .cgr-halo { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+  .cgr-controls { display: flex; flex-direction: column; gap: var(--ddp-space-2); }
+  .cgr-btns { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+  .cgr-btn { flex: 1 1 14rem; min-height: 44px; border: 1px solid var(--ddp-color-line); border-radius: 6px; background: var(--ddp-color-surface); color: var(--ddp-color-ink); font: inherit; font-size: var(--ddp-text-sm); padding: 0.5rem 0.75rem; cursor: pointer; text-align: left; }
+  .cgr-btn.cgr-on { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); font-weight: 600; }
+  .cgr-fs { border: 1px solid var(--ddp-color-line); border-radius: 6px; margin: 0; padding: 0.45rem 0.75rem 0.55rem; display: flex; flex-direction: column; gap: 0.15rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); }
+  .cgr-fs:disabled { opacity: 0.65; }
   .cgr-fs legend { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding: 0 0.3rem; }
-  .cgr-fs input { accent-color: var(--ddp-color-accent); }
-  .cgr-btns { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-  .cgr-btn { border: 1px solid var(--ddp-color-line); border-radius: 5px; background: transparent; color: var(--ddp-color-ink-soft); font-size: var(--ddp-text-xs); padding: 0.4rem 0.7rem; cursor: pointer; text-align: left; }
-  .cgr-btn.cgr-on { border-color: var(--ddp-color-accent); color: var(--ddp-color-primary); font-weight: 600; }
-  .cgr-btn:focus-visible, .cgr-fs input:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
-  .cgr-status { margin: var(--ddp-space-3) 0 var(--ddp-space-2); padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); min-height: 5em; }
-  .cgr-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+  .cgr-reason { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); margin-bottom: 0.15rem; }
+  .cgr-reason[hidden] { display: none; }
+  .cgr-radio { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; cursor: pointer; }
+  .cgr-fs:disabled .cgr-radio { cursor: not-allowed; }
+  .cgr-radio input { width: 1.15rem; height: 1.15rem; margin: 0; flex: 0 0 auto; accent-color: var(--ddp-color-accent); }
+  .cgr-btn:focus-visible, .cgr-radio input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .cgr-status { margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: var(--ddp-color-accent-soft); border-radius: 6px; font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); min-height: 4.5em; }
+  .cgr-foot { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); line-height: 1.45; color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
 </style>

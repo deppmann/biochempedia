@@ -1,169 +1,711 @@
 ---
 /**
- * CoriCycleLab — the inter-organ companion to the gluconeogenesis step map. The PathwayExplorer
- * walks the eleven enzymatic steps inside one cell; this island zooms out to two organs: a
- * sprinting muscle dumps lactate into the blood, the liver spends ATP to rebuild it into glucose,
- * and ships it back. Drag the effort slider to drive lactate flux and watch the asymmetric ATP
- * ledger — the muscle banks 2, the liver pays 6 (4 ATP + 2 GTP) — so the body spends 4 high-energy
- * phosphates per cycle to move the bill to the liver, fueled largely by fat oxidation.
+ * CoriCycleLab: interactive energy ledger for the Cori cycle.
+ * Students predict the muscle's balance if it rebuilt glucose itself, then step through
+ * up to 5 loops comparing muscle rebuilding on paper (muscle +2 - 6 = -4, liver 0, body -4)
+ * with liver rebuilding (muscle +2, liver -6, body -4).
  * Self-contained vanilla-TS Astro island. Original.
  */
+import AnswerFirst from './AnswerFirst.astro';
+
+const uid = crypto.randomUUID().slice(0, 8);
+const radioName = `cori-who-${uid}`;
+const rLiverId = `cori-liver-${uid}`;
+const rMuscleId = `cori-muscle-${uid}`;
+
+const question =
+  'Suppose the muscle kept its lactate and rebuilt the glucose itself, in the middle of a sprint. After each loop, how would the muscle stand?';
+
+const choices = [
+  {
+    text: '2 ATP ahead, as before.',
+    why: 'The 2 ATP come from breaking glucose down. Rebuilding it costs 6 high-energy phosphates, and now the muscle would pay them.',
+  },
+  {
+    text: 'Even: what comes out goes back in.',
+    why: 'Going up costs more than coming down returns: 6 against 2. Each loop leaves the one who does both 4 behind.',
+  },
+  {
+    text: '4 high-energy phosphates behind.',
+    why: 'It gains 2 on the way down and spends 6 on the way up. Shipping lactate to the liver leaves the muscle with the 2 and the liver with the 6.',
+    ok: true,
+  },
+  {
+    text: '6 behind.',
+    why: '6 is the price of rebuilding. The muscle also gained 2 on the way down, so it ends 4 behind.',
+  },
+];
 ---
 
 <figure class="cori card" data-cori>
-  <figcaption class="cori-head">The Cori cycle — borrowing energy from the liver<span class="cori-chip">⚙ original · interactive</span></figcaption>
+  <figcaption class="cori-head">
+    <span>Count who pays for the Cori cycle</span>
+    <span class="cori-chip">⚙ original · interactive</span>
+  </figcaption>
 
-  <svg class="cori-svg" viewBox="0 0 460 232" role="img" aria-label="Muscle sends lactate through the blood to the liver, which rebuilds it into glucose and sends it back. Arrow thickness shows how fast the cycle is running." data-svg></svg>
+  <AnswerFirst question={question} choices={choices} name="cori">
+    <p class="cori-prompt">Run a few loops. Then let the liver do the rebuilding and compare who is behind.</p>
 
-  <label class="cori-slabel"><span>Drag to set muscle effort: <em data-out="eff">sprint</em></span>
-    <input type="range" data-in="eff" min="0" max="100" step="5" value="85" />
-  </label>
+    <svg
+      class="cori-svg"
+      viewBox="0 0 340 326"
+      role="img"
+      data-svg
+      aria-label="Cori cycle ledger. Muscle mode on paper, 0 of 5 loops: muscle 0, liver 0, whole body 0. Glucose: 1, the same one."
+    ></svg>
 
-  <div class="cori-ledger">
-    <div class="cori-cell"><span class="cori-c-name">Muscle: glucose → 2 lactate</span><span class="cori-c-v cori-pos" data-musc>+2 ATP</span></div>
-    <div class="cori-cell"><span class="cori-c-name">Liver: 2 lactate → glucose</span><span class="cori-c-v cori-neg" data-liver>−6 <small>(4 ATP + 2 GTP)</small></span></div>
-    <div class="cori-cell"><span class="cori-c-name">Net cost to the body</span><span class="cori-c-v" data-net>−4 high-energy phosphates / cycle</span></div>
-  </div>
-  <p class="cori-why" data-why role="status"></p>
+    <fieldset class="cori-group">
+      <legend>Who rebuilds the glucose?</legend>
+      <div class="cori-radios">
+        <label class="cori-radio" for={rMuscleId}>
+          <input id={rMuscleId} type="radio" name={radioName} value="muscle" checked data-who />
+          <span>the muscle itself (on paper; it lacks an enzyme)</span>
+        </label>
+        <label class="cori-radio" for={rLiverId}>
+          <input id={rLiverId} type="radio" name={radioName} value="liver" data-who />
+          <span>the liver (what happens)</span>
+        </label>
+      </div>
+    </fieldset>
 
-  <p class="cori-foot">The Cori cycle makes no new energy — it relocates the bill. In hard work, muscle makes lactate faster than it can oxidize it, and the liver, fueled largely by fat oxidation, spends 6 high-energy phosphates (4 ATP + 2 GTP) to rebuild glucose. That spend is what makes the climb from lactate back to glucose run downhill.</p>
+    <div class="cori-actions">
+      <button type="button" class="cori-btn cori-btn-primary" data-run>Run one loop</button>
+      <button type="button" class="cori-btn cori-btn-small" data-reset hidden>Start over</button>
+    </div>
+
+
+    <p class="cori-status" role="status" data-status>
+      Muscle mode on paper, 0 loops yet. Press Run one loop to see who pays.
+    </p>
+
+    <p class="cori-sketch">
+      In this sketch: one glucose goes round, and nothing is lost on the way. Muscle lacks the last enzyme for making free glucose; that option is only a sum on paper.
+    </p>
+  </AnswerFirst>
 </figure>
 
 <script>
-  const ACCENT = '#0e7c86', NAVY = '#232d4b', ORANGE = '#e57200', ORANGE_INK = '#a85400', INK = '#4b4b55', MUTED = '#6b6b6b';
-  const GREEN = '#2e8b57', RED = '#c0392b';
   const SVGNS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+  const MAX_LOOPS = 5;
+
+  type Mode = 'liver' | 'muscle';
+
+  interface Pt {
+    x: number;
+    y: number;
+  }
+
   function el(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
-    const e = document.createElementNS(SVGNS, name);
-    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
-    if (text !== undefined) e.textContent = text;
-    return e;
+    const node = document.createElementNS(SVGNS, name);
+    for (const k in attrs) node.setAttribute(k, String(attrs[k]));
+    if (text !== undefined) node.textContent = text;
+    return node;
   }
 
-  // lactate leaves the muscle over the top; glucose returns from the liver underneath
-  const LAC_D = 'M138,82 C200,26 262,26 322,82';
-  const GLC_D = 'M322,150 C262,206 200,206 138,150';
-
-  function arrowHead(g: SVGElement, path: SVGPathElement, color: string, size: number): void {
-    const L = path.getTotalLength();
-    const tip = path.getPointAtLength(L), back = path.getPointAtLength(L - 1);
-    const ang = Math.atan2(tip.y - back.y, tip.x - back.x);
-    const p = (d: number, a: number) => `${tip.x + d * Math.cos(ang + a)},${tip.y + d * Math.sin(ang + a)}`;
-    g.appendChild(el('path', { d: `M${tip.x},${tip.y} L${p(size, Math.PI - 0.45)} L${p(size, Math.PI + 0.45)} Z`, fill: color }));
+  function signed(n: number): string {
+    if (n > 0) return `+${n}`;
+    if (n < 0) return `−${Math.abs(n)}`;
+    return '0';
   }
 
-  function drawStatic(svg: SVGElement, flux: number): { lac: SVGPathElement; glc: SVGPathElement; dots: SVGElement } {
-    const g = el('g', {});
-    const idle = flux < 0.08;
-    // organs
-    const organ = (x: number, name: string, color: string, nameColor: string, l1: string, l2: string, l2color: string) => {
-      g.appendChild(el('rect', { x, y: 70, width: 120, height: 92, rx: 12, fill: color, 'fill-opacity': 0.1, stroke: color, 'stroke-width': 2 }));
-      g.appendChild(el('text', { x: x + 60, y: 98, 'text-anchor': 'middle', fill: nameColor, 'font-size': 16, 'font-weight': 800 }, name));
-      g.appendChild(el('text', { x: x + 60, y: 118, 'text-anchor': 'middle', fill: INK, 'font-size': 10.5 }, l1));
-      g.appendChild(el('text', { x: x + 60, y: 140, 'text-anchor': 'middle', fill: l2color, 'font-size': 12, 'font-weight': 800 }, l2));
+  function quadPt(p0: Pt, p1: Pt, p2: Pt, t: number): Pt {
+    const u = 1 - t;
+    return {
+      x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
+      y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y,
     };
-    organ(16, 'Muscle', ORANGE, ORANGE_INK, 'glucose → 2 lactate', '+2 ATP', GREEN);
-    organ(324, 'Liver', NAVY, NAVY, '2 lactate → glucose', '−4 ATP, −2 GTP', RED);
-    // muscle status: lactate leaves when glycolysis outpaces the mitochondria
-    g.appendChild(el('text', { x: 76, y: 182, 'text-anchor': 'middle', fill: flux > 0.7 ? RED : MUTED, 'font-size': 10, 'font-weight': 700 }, flux > 0.7 ? 'lactate spills out' : flux > 0.35 ? 'mitochondria mostly keep up' : 'mitochondria keep up'));
-    g.appendChild(el('text', { x: 384, y: 182, 'text-anchor': 'middle', fill: MUTED, 'font-size': 10, 'font-weight': 700 }, 'fueled by fat oxidation'));
-    // blood vessels
-    const w = 2 + flux * 7;
-    const lac = el('path', { d: LAC_D, fill: 'none', stroke: ORANGE, 'stroke-width': w, 'stroke-linecap': 'round', opacity: idle ? 0.35 : 0.85 }) as SVGPathElement;
-    const glc = el('path', { d: GLC_D, fill: 'none', stroke: ACCENT, 'stroke-width': w, 'stroke-linecap': 'round', opacity: idle ? 0.35 : 0.85 }) as SVGPathElement;
-    g.appendChild(lac); g.appendChild(glc);
-    svg.replaceChildren(g);                      // paths must be in the DOM to be measured
-    arrowHead(g, lac, ORANGE, 10 + flux * 6);
-    arrowHead(g, glc, ACCENT, 10 + flux * 6);
-    g.appendChild(el('text', { x: 230, y: 20, 'text-anchor': 'middle', fill: ORANGE_INK, 'font-size': 12, 'font-weight': 800 }, 'lactate →'));
-    g.appendChild(el('text', { x: 230, y: 222, 'text-anchor': 'middle', fill: ACCENT, 'font-size': 12, 'font-weight': 800 }, '← glucose'));
-    g.appendChild(el('text', { x: 230, y: 112, 'text-anchor': 'middle', fill: MUTED, 'font-size': 10.5, 'font-style': 'italic' }, 'bloodstream'));
-    g.appendChild(el('text', { x: 230, y: 128, 'text-anchor': 'middle', fill: MUTED, 'font-size': 10.5 }, `muscle effort: ${Math.round(flux * 100)}%`));
-    const dots = el('g', {});
-    g.appendChild(dots);
-    return { lac, glc, dots };
+  }
+
+  function arrowHead(parent: SVGElement, from: Pt, tip: Pt, color: string, len = 9, halfW = 5): void {
+    const dx = tip.x - from.x;
+    const dy = tip.y - from.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d;
+    const uy = dy / d;
+    const px = -uy;
+    const py = ux;
+    const bx = tip.x - ux * len;
+    const by = tip.y - uy * len;
+    const p1x = bx + px * halfW;
+    const p1y = by + py * halfW;
+    const p2x = bx - px * halfW;
+    const p2y = by - py * halfW;
+    parent.appendChild(
+      el('polygon', {
+        points: `${tip.x.toFixed(1)},${tip.y.toFixed(1)} ${p1x.toFixed(1)},${p1y.toFixed(1)} ${p2x.toFixed(1)},${p2y.toFixed(1)}`,
+        fill: color,
+      })
+    );
+  }
+
+  function drawScene(svg: SVGSVGElement, mode: Mode, loops: number, pulseT: number | null): void {
+    svg.replaceChildren();
+    const isLiver = mode === 'liver';
+    const muscleVal = isLiver ? 2 * loops : -4 * loops;
+    const liverVal = isLiver ? -6 * loops : 0;
+    const bodyVal = -4 * loops;
+
+    // Organ boxes
+    svg.appendChild(
+      el('rect', {
+        x: 10,
+        y: 54,
+        width: 106,
+        height: 64,
+        rx: 10,
+        fill: ORANGE,
+        'fill-opacity': 0.08,
+        stroke: ORANGE,
+        'stroke-width': 2,
+      })
+    );
+    svg.appendChild(
+      el(
+        'text',
+        { x: 63, y: 80, 'text-anchor': 'middle', fill: INK, 'font-size': 13.5, 'font-weight': 700 },
+        'Muscle'
+      )
+    );
+    svg.appendChild(
+      el(
+        'text',
+        {
+          x: 63,
+          y: 100,
+          'text-anchor': 'middle',
+          fill: isLiver ? TEAL : ORANGE,
+          'font-size': 12.5,
+          'font-weight': 700,
+        },
+        isLiver ? '+2 / loop' : '+2 − 6 = −4'
+      )
+    );
+
+    svg.appendChild(
+      el('rect', {
+        x: 224,
+        y: 54,
+        width: 106,
+        height: 64,
+        rx: 10,
+        fill: isLiver ? TEAL : GRAY,
+        'fill-opacity': isLiver ? 0.08 : 0.05,
+        stroke: isLiver ? TEAL : GRAY,
+        'stroke-width': isLiver ? 2 : 1.5,
+        'stroke-dasharray': isLiver ? 'none' : '5 4',
+      })
+    );
+    svg.appendChild(
+      el(
+        'text',
+        {
+          x: 277,
+          y: 80,
+          'text-anchor': 'middle',
+          fill: isLiver ? INK : GRAY,
+          'font-size': 13.5,
+          'font-weight': 700,
+        },
+        'Liver'
+      )
+    );
+    svg.appendChild(
+      el(
+        'text',
+        {
+          x: 277,
+          y: 100,
+          'text-anchor': 'middle',
+          fill: isLiver ? ORANGE : GRAY,
+          'font-size': 12.5,
+          'font-weight': 700,
+        },
+        isLiver ? '−6 / loop' : '0 / loop'
+      )
+    );
+
+    // Cycle arrows
+    const lacP0: Pt = isLiver ? { x: 94, y: 52 } : { x: 34, y: 52 };
+    const lacP1: Pt = isLiver ? { x: 170, y: 22 } : { x: 63, y: 22 };
+    const lacP2: Pt = isLiver ? { x: 246, y: 52 } : { x: 92, y: 52 };
+    const glcP0: Pt = isLiver ? { x: 246, y: 120 } : { x: 92, y: 120 };
+    const glcP1: Pt = isLiver ? { x: 170, y: 150 } : { x: 63, y: 150 };
+    const glcP2: Pt = isLiver ? { x: 94, y: 120 } : { x: 34, y: 120 };
+
+    svg.appendChild(
+      el('path', {
+        d: `M${lacP0.x},${lacP0.y} Q${lacP1.x},${lacP1.y} ${lacP2.x},${lacP2.y}`,
+        fill: 'none',
+        stroke: ORANGE,
+        'stroke-width': 2.6,
+        'stroke-linecap': 'butt',
+      })
+    );
+    arrowHead(svg, lacP1, lacP2, ORANGE);
+    svg.appendChild(
+      el(
+        'text',
+        {
+          x: isLiver ? 170 : 63,
+          y: 19,
+          'text-anchor': 'middle',
+          fill: ORANGE,
+          'font-size': 13,
+          'font-weight': 700,
+        },
+        'lactate'
+      )
+    );
+
+    svg.appendChild(
+      el('path', {
+        d: `M${glcP0.x},${glcP0.y} Q${glcP1.x},${glcP1.y} ${glcP2.x},${glcP2.y}`,
+        fill: 'none',
+        stroke: TEAL,
+        'stroke-width': 2.6,
+        'stroke-linecap': 'butt',
+      })
+    );
+    arrowHead(svg, glcP1, glcP2, TEAL);
+    svg.appendChild(
+      el(
+        'text',
+        {
+          x: isLiver ? 170 : 63,
+          y: 156,
+          'text-anchor': 'middle',
+          fill: TEAL,
+          'font-size': 13,
+          'font-weight': 700,
+        },
+        'glucose'
+      )
+    );
+
+    // Loop counter between organs
+    svg.appendChild(
+      el(
+        'text',
+        { x: 170, y: 82, 'text-anchor': 'middle', fill: GRAY, 'font-size': 12.5 },
+        'loops'
+      )
+    );
+    svg.appendChild(
+      el(
+        'text',
+        { x: 170, y: 101, 'text-anchor': 'middle', fill: INK, 'font-size': 13, 'font-weight': 700 },
+        `${loops} of ${MAX_LOOPS}`
+      )
+    );
+
+    // Optional short motion pulse along the current loop
+    if (pulseT !== null) {
+      const pt = pulseT < 0.5
+        ? quadPt(lacP0, lacP1, lacP2, pulseT * 2)
+        : quadPt(glcP0, glcP1, glcP2, (pulseT - 0.5) * 2);
+      const col = pulseT < 0.5 ? ORANGE : TEAL;
+      svg.appendChild(
+        el('circle', {
+          cx: pt.x.toFixed(1),
+          cy: pt.y.toFixed(1),
+          r: 5.5,
+          fill: col,
+          stroke: '#fff',
+          'stroke-width': 1.8,
+        })
+      );
+    }
+
+    // Carbon conservation line
+    svg.appendChild(
+      el(
+        'text',
+        { x: 170, y: 179, 'text-anchor': 'middle', fill: INK, 'font-size': 12.5, 'font-weight': 700 },
+        'glucose: 1, the same one'
+      )
+    );
+
+    // Divider
+    svg.appendChild(
+      el('line', {
+        x1: 10,
+        y1: 192,
+        x2: 330,
+        y2: 192,
+        stroke: GRAY,
+        'stroke-opacity': 0.35,
+        'stroke-width': 1,
+      })
+    );
+
+    // Ledger bars from zero line (-30 .. +10)
+    svg.appendChild(
+      el(
+        'text',
+        { x: 10, y: 213, 'text-anchor': 'start', fill: INK, 'font-size': 12.5, 'font-weight': 700 },
+        'Ledger (high-energy phosphates)'
+      )
+    );
+
+    const minX = 126; // -30
+    const pxPerUnit = 4.3;
+    const zeroX = minX + 30 * pxPerUnit; // 255
+
+    svg.appendChild(
+      el('text', { x: zeroX, y: 229, 'text-anchor': 'middle', fill: GRAY, 'font-size': 12.5 }, '0')
+    );
+    svg.appendChild(
+      el('line', {
+        x1: zeroX,
+        y1: 234,
+        x2: zeroX,
+        y2: 316,
+        stroke: GRAY,
+        'stroke-width': 1.2,
+        'stroke-dasharray': '3 3',
+      })
+    );
+
+    const rows: Array<{ label: string; value: number; y: number; negColor: string }> = [
+      { label: 'Muscle', value: muscleVal, y: 238, negColor: ORANGE },
+      { label: 'Liver', value: liverVal, y: 266, negColor: ORANGE },
+      { label: 'Whole body', value: bodyVal, y: 294, negColor: INK },
+    ];
+
+    rows.forEach((row) => {
+      svg.appendChild(
+        el('text', { x: 10, y: row.y + 15, 'text-anchor': 'start', fill: INK, 'font-size': 12.5 }, row.label)
+      );
+      if (row.value > 0) {
+        const w = row.value * pxPerUnit;
+        svg.appendChild(
+          el('rect', { x: zeroX, y: row.y + 2, width: w.toFixed(1), height: 18, rx: 3, fill: TEAL })
+        );
+        svg.appendChild(
+          el(
+            'text',
+            {
+              x: (zeroX + w + 5).toFixed(1),
+              y: row.y + 15,
+              'text-anchor': 'start',
+              fill: TEAL,
+              'font-size': 12.5,
+              'font-weight': 700,
+            },
+            signed(row.value)
+          )
+        );
+      } else if (row.value < 0) {
+        const w = Math.abs(row.value) * pxPerUnit;
+        const x = zeroX - w;
+        svg.appendChild(
+          el('rect', { x: x.toFixed(1), y: row.y + 2, width: w.toFixed(1), height: 18, rx: 3, fill: row.negColor })
+        );
+        svg.appendChild(
+          el(
+            'text',
+            {
+              x: (x - 5).toFixed(1),
+              y: row.y + 15,
+              'text-anchor': 'end',
+              fill: row.negColor,
+              'font-size': 12.5,
+              'font-weight': 700,
+            },
+            signed(row.value)
+          )
+        );
+      } else {
+        svg.appendChild(
+          el('line', { x1: zeroX, y1: row.y + 2, x2: zeroX, y2: row.y + 20, stroke: GRAY, 'stroke-width': 2.5 })
+        );
+        svg.appendChild(
+          el(
+            'text',
+            { x: zeroX + 6, y: row.y + 15, 'text-anchor': 'start', fill: GRAY, 'font-size': 12.5, 'font-weight': 700 },
+            '0'
+          )
+        );
+      }
+    });
   }
 
   document.querySelectorAll<HTMLElement>('[data-cori]').forEach((root) => {
-    const svg = root.querySelector('[data-svg]') as unknown as SVGElement;
-    const effIn = root.querySelector<HTMLInputElement>('[data-in="eff"]')!;
-    const effOut = root.querySelector<HTMLElement>('[data-out="eff"]')!;
-    const whyEl = root.querySelector<HTMLElement>('[data-why]')!;
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let parts: ReturnType<typeof drawStatic> | null = null;
-    let flux = 0, phase = 0, last = 0, raf = 0, visible = false;
+    // A button that locks or hides itself would drop a keyboard user at the top of the page: hand the focus to the sentence that changed.
+    root.addEventListener('click', (ev) => {
+      if (ev.detail !== 0) return;
+      window.setTimeout(() => {
+        const s = root.querySelector<HTMLElement>('[role="status"]:not([data-af-out])');
+        if (document.activeElement !== document.body || !s) return;
+        s.tabIndex = -1;
+        s.focus({ preventScroll: true });
+      }, 60);
+    });
+    const svg = root.querySelector<SVGSVGElement>('[data-svg]')!;
+    const radios = Array.from(root.querySelectorAll<HTMLInputElement>('[data-who]'));
+    const runBtn = root.querySelector<HTMLButtonElement>('[data-run]')!;
+    const resetBtn = root.querySelector<HTMLButtonElement>('[data-reset]')!;
+    const statusEl = root.querySelector<HTMLElement>('[data-status]')!;
+    const reduceMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-    // molecules riding the blood: count scales with flux; they drift only when motion is allowed
-    function placeDots(): void {
-      if (!parts) return;
-      const n = Math.round(flux * 9);
-      const kids: SVGElement[] = [];
-      ([[parts.lac, ORANGE], [parts.glc, ACCENT]] as [SVGPathElement, string][]).forEach(([path, color]) => {
-        const L = path.getTotalLength() - 14;
-        for (let i = 0; i < n; i++) {
-          const f = (i / n + phase) % 1;
-          const pt = path.getPointAtLength(8 + f * L);
-          const fade = Math.min(1, f * 8, (1 - f) * 8);
-          kids.push(el('circle', { cx: pt.x.toFixed(1), cy: pt.y.toFixed(1), r: 3.4 + flux * 1.4, fill: '#fff', stroke: color, 'stroke-width': 2, opacity: fade.toFixed(2) }));
+    let mode: Mode = 'muscle';
+    let loops = 0;
+    let raf = 0;
+
+    function stopAnim(): void {
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    }
+
+    function statusText(): string {
+      if (loops === 0) {
+        return mode === 'liver'
+          ? 'No loops yet. Press Run one loop to watch the bill grow.'
+          : 'Muscle mode on paper, 0 loops yet. Press Run one loop to see who pays.';
+      }
+      const n = loops;
+      const bodyCost = 4 * n;
+      const endNote = n >= MAX_LOOPS ? ' Press Start over to run again.' : '';
+      if (mode === 'liver') {
+        const lw = n === 1 ? 'loop' : 'loops';
+        return `After ${n} ${lw} the muscle is ${2 * n} ahead, the liver is ${6 * n} behind, and the body is ${bodyCost} behind. The glucose is still 1.${endNote}`;
+      }
+      return `The body pays the same ${bodyCost}, but now the muscle pays it, in the middle of its sprint: ${bodyCost} behind. Sending lactate away lets the liver pay instead, largely from burning fat in a fast.${endNote}`;
+    }
+
+    function render(pulseT: number | null = null): void {
+      const isLiver = mode === 'liver';
+      const muscleVal = isLiver ? 2 * loops : -4 * loops;
+      const liverVal = isLiver ? -6 * loops : 0;
+      const bodyVal = -4 * loops;
+
+      drawScene(svg, mode, loops, pulseT);
+
+
+
+      if (loops >= MAX_LOOPS) {
+        runBtn.textContent = 'Start over';
+        resetBtn.hidden = true;
+      } else {
+        runBtn.textContent = 'Run one loop';
+        resetBtn.hidden = loops < 1;
+      }
+
+      statusEl.textContent = statusText();
+      const modeLabel = isLiver ? 'Liver mode' : 'Muscle mode on paper';
+      svg.setAttribute(
+        'aria-label',
+        `Cori cycle ledger. ${modeLabel}, ${loops} of ${MAX_LOOPS} loops: muscle ${signed(muscleVal)}, liver ${signed(liverVal)}, whole body ${signed(bodyVal)}. Glucose: 1, the same one.`
+      );
+    }
+
+    function animateLoop(): void {
+      stopAnim();
+      if (reduceMQ.matches) {
+        render(null);
+        return;
+      }
+      const start = performance.now();
+      const duration = 520;
+      const step = (now: number) => {
+        const t = Math.min(1, (now - start) / duration);
+        if (t < 1) {
+          drawScene(svg, mode, loops, t);
+          raf = requestAnimationFrame(step);
+        } else {
+          raf = 0;
+          drawScene(svg, mode, loops, null);
         }
-      });
-      parts.dots.replaceChildren(...kids);
-    }
-    function tick(now: number): void {
-      raf = 0;
-      if (!visible || reduce.matches || flux < 0.08) return;
-      const dt = last ? Math.min(64, now - last) : 16;
-      last = now;
-      phase = (phase + dt * (0.00006 + flux * 0.00016)) % 1;
-      placeDots();
-      raf = requestAnimationFrame(tick);
-    }
-    function kick(): void {
-      if (!raf && visible && !reduce.matches && flux >= 0.08) { last = 0; raf = requestAnimationFrame(tick); }
+      };
+      render(0);
+      raf = requestAnimationFrame(step);
     }
 
-    function render() {
-      const eff = parseInt(effIn.value, 10);
-      flux = eff / 100;
-      const name = eff > 70 ? 'sprint' : eff > 35 ? 'jogging' : eff > 5 ? 'walking' : 'at rest';
-      effOut.textContent = name;
-      effIn.setAttribute('aria-valuetext', `${name}, ${eff}% effort`);
-      parts = drawStatic(svg, flux);
-      placeDots();
-      kick();
-      whyEl.textContent = eff > 70
-        ? 'All-out: glycolysis makes pyruvate faster than the muscle\'s mitochondria can oxidize it, so the excess leaves as lactate. The liver recycles it; every turn costs the body 4 high-energy phosphates.'
-        : eff > 35
-          ? 'Moderate effort: some lactate spills into the blood and the liver recycles it, but most pyruvate is still oxidized in the muscle\'s mitochondria. The Cori cycle ticks along.'
-          : eff > 5
-            ? 'Light effort: the muscle\'s mitochondria oxidize nearly all the pyruvate glycolysis makes, so little lactate is made and the Cori cycle is nearly idle.'
-            : 'At rest the muscle oxidizes its fuel in its mitochondria and exports almost no lactate, so its share of the Cori cycle is essentially off. (A trickle still runs on lactate from red blood cells, which have no mitochondria.)';
-    }
-    effIn.addEventListener('input', render);
-    reduce.addEventListener?.('change', () => { placeDots(); kick(); });
-    if ('IntersectionObserver' in window) {
-      new IntersectionObserver((entries) => { visible = entries[0].isIntersecting; kick(); }).observe(root);
-    } else { visible = true; }
-    render();
+    runBtn.addEventListener('click', () => {
+      if (loops >= MAX_LOOPS) {
+        stopAnim();
+        loops = 0;
+        render(null);
+        return;
+      }
+      loops += 1;
+      animateLoop();
+    });
+
+    resetBtn.addEventListener('click', () => {
+      stopAnim();
+      loops = 0;
+      render(null);
+      runBtn.focus();
+    });
+
+    reduceMQ.addEventListener?.('change', () => {
+      if (reduceMQ.matches && raf) {
+        stopAnim();
+        drawScene(svg, mode, loops, null);
+      }
+    });
+
+    radios.forEach((radio) => {
+      radio.addEventListener('change', () => {
+        if (!radio.checked) return;
+        stopAnim();
+        mode = radio.value === 'muscle' ? 'muscle' : 'liver';
+        loops = 0;
+        render(null);
+      });
+    });
+
+    render(null);
   });
 </script>
 
-<style>
-  .cori { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
-  .cori-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-2); }
-  .cori-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
-  .cori-svg { width: 100%; height: auto; display: block; background: color-mix(in srgb, var(--ddp-color-accent) 5%, #fff); border: 1px solid var(--ddp-color-line); border-radius: 8px; margin-bottom: var(--ddp-space-2); }
-  .cori-slabel { display: flex; flex-direction: column; gap: 0.1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); margin-bottom: var(--ddp-space-3); }
-  .cori-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
-  .cori-slabel input { accent-color: var(--ddp-color-accent); }
-  .cori-ledger { display: grid; grid-template-columns: 1fr; gap: var(--ddp-space-2); margin-bottom: var(--ddp-space-3); }
-  @media (min-width: 560px) { .cori-ledger { grid-template-columns: repeat(3, 1fr); } }
-  .cori-cell { border: 1px solid var(--ddp-color-line); border-radius: 6px; padding: var(--ddp-space-2) var(--ddp-space-3); display: flex; flex-direction: column; gap: 0.15rem; }
-  .cori-c-name { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
-  .cori-c-v { font-size: var(--ddp-text-sm); font-weight: 700; font-family: var(--ddp-font-mono); color: var(--ddp-color-primary); }
-  .cori-c-v small { font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
-  .cori-pos { color: #2e8b57; }
-  .cori-neg { color: #c0392b; }
-  .cori-why { margin: 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.5; min-height: 3.4em; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; }
-  .cori-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
+<style is:global>
+  .cori {
+    padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4);
+    margin: var(--ddp-space-5) 0;
+    color: var(--ddp-color-ink);
+  }
+  .cori-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.35rem;
+    font-weight: 700;
+    font-size: var(--ddp-text-sm);
+    color: var(--ddp-color-ink);
+    margin-bottom: var(--ddp-space-3);
+  }
+  .cori-chip {
+    font-family: var(--ddp-font-mono);
+    font-size: var(--ddp-text-xs);
+    font-weight: 400;
+    color: var(--ddp-color-muted);
+  }
+  .cori-prompt {
+    margin: 0 0 var(--ddp-space-2);
+    font-size: var(--ddp-text-sm);
+    font-weight: 600;
+    color: var(--ddp-color-ink);
+  }
+  .cori-svg {
+    width: 100%;
+    max-width: 520px;
+    height: auto;
+    margin: 0 auto var(--ddp-space-3);
+    display: block;
+    background: #fff;
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 8px;
+  }
+  .cori-group {
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 8px;
+    padding: var(--ddp-space-2) var(--ddp-space-3);
+    margin: 0 0 var(--ddp-space-3);
+  }
+  .cori-group legend {
+    font-size: var(--ddp-text-xs);
+    font-weight: 700;
+    color: var(--ddp-color-ink);
+    padding: 0 0.25rem;
+  }
+  .cori-radios {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+  .cori-radio {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-height: 44px;
+    padding: 0.35rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid var(--ddp-color-line);
+    background: var(--ddp-color-surface);
+    color: var(--ddp-color-ink);
+    font-size: var(--ddp-text-sm);
+    cursor: pointer;
+  }
+  .cori-radio:has(input:checked) {
+    border-color: var(--ddp-color-accent);
+    background: var(--ddp-color-accent-soft);
+  }
+  .cori-radio input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--ddp-color-accent);
+    flex-shrink: 0;
+  }
+  .cori-radio input:focus-visible,
+  .cori-btn:focus-visible {
+    outline: 2px solid var(--ddp-color-secondary);
+    outline-offset: 2px;
+  }
+  .cori-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: var(--ddp-space-3);
+  }
+  .cori-btn {
+    min-height: 44px;
+    padding: 0.5rem 1rem;
+    border-radius: 8px;
+    font: inherit;
+    font-size: var(--ddp-text-sm);
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid var(--ddp-color-line);
+    background: var(--ddp-color-surface);
+    color: var(--ddp-color-ink);
+  }
+  .cori-btn-primary {
+    border-color: var(--ddp-color-accent);
+    background: var(--ddp-color-accent-soft);
+    color: var(--ddp-color-ink);
+  }
+  .cori-btn-small {
+    font-size: var(--ddp-text-xs);
+    padding: 0.5rem 0.85rem;
+    color: var(--ddp-color-ink-soft);
+  }
+  .cori-btn:hover {
+    border-color: var(--ddp-color-accent);
+  }
+  .cori-status {
+    margin: 0 0 var(--ddp-space-2);
+    padding: var(--ddp-space-2) var(--ddp-space-3);
+    background: var(--ddp-color-accent-soft);
+    border-radius: 6px;
+    font-size: var(--ddp-text-sm);
+    line-height: 1.5;
+    color: var(--ddp-color-ink);
+    min-height: 3.2em;
+  }
+  .cori-sketch {
+    margin: 0;
+    padding-left: 0.6rem;
+    border-left: 3px solid var(--ddp-color-secondary);
+    font-size: var(--ddp-text-xs);
+    line-height: 1.45;
+    color: var(--ddp-color-muted);
+  }
+  @media (min-width: 560px) {
+    .cori-radios {
+      flex-direction: row;
+      flex-wrap: wrap;
+    }
+    .cori-radio {
+      flex: 1 1 0;
+    }
+  }
 </style>

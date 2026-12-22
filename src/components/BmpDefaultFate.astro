@@ -1,126 +1,626 @@
 ---
 /**
- * BmpDefaultFate — the default model of neural induction in a Xenopus animal cap.
- * One control (the treatment) sets how much BMP signaling reaches each cell of a sheet
- * of ectoderm; each cell shows its fate. Rules are those of the neural-induction lesson:
- * intact cap -> epidermis; separated cells -> neural; separated cells + BMP4 -> epidermis;
- * a cap given a BMP antagonist (Noggin) -> neural, anterior. Counts of BMP are a sketch of
- * the logic, not measured amounts. Nothing is drawn as a molecular structure.
- * Self-contained vanilla-TS Astro island. Original.
+ * BmpDefaultFate: interactive sketch of the default model in Xenopus animal-cap cells.
+ * Student predicts what happens when MAPK is blocked in separated cells, then tunes
+ * BMP receptor signal (0 to 200% of an intact cap) and MAPK activity (0 to 100% of the most in this sketch).
+ * Model: smad = (receptor / 100) * (1 - 0.8 * mapk / 100). Fate is epidermis if smad >= 0.4,
+ * else neural. Threshold uses exact integer arithmetic to avoid floating-point drift at 0.4.
+ * Self-contained vanilla-TS Astro component. Original.
  */
+import AnswerFirst from './AnswerFirst.astro';
 ---
 
 <figure class="bdf card" data-bmpdefault>
-  <figcaption class="bdf-head">Default fate: set BMP signaling in a Xenopus animal cap<span class="bdf-chip">⚙ original · interactive</span></figcaption>
+  <figcaption class="bdf-head">
+    <span>Tune BMP receptors and MAPK activity</span>
+    <span class="bdf-chip">⚙ original · interactive</span>
+  </figcaption>
 
-  <svg class="bdf-svg" viewBox="0 0 360 210" role="img" aria-label="A sheet of Xenopus animal-cap cells, each colored by its fate, with BMP shown as small dots between the cells" data-stage></svg>
+  <AnswerFirst
+    name="bdf"
+    question="Pulling the cells apart switches on a kinase, MAPK, which damps Smad1 inside the cell. The BMP receptors keep signaling, yet separated cells turn neural. Now you also block MAPK. What do they become?"
+    choices={[
+      {
+        text: 'Still neural: the BMP is diluted away once cells are apart.',
+        why: 'That was the first guess, but the receptors turned out to be signaling all along. MAPK was what held Smad1 down. Block it and Smad1 can work in the nucleus again.',
+      },
+      {
+        text: 'Epidermis: nothing holds Smad1 down any more.',
+        why: 'The receptors were signaling all along, and MAPK was damping Smad1 inside the cell. Take the damping away and Smad1 is back in the nucleus.',
+        ok: true,
+      },
+      {
+        text: 'Neural: it is the default, so cells go there when signals are removed.',
+        why: 'Default does not mean that no signals are acting. Here the BMP receptors are still on. Without MAPK their signal gets through to Smad1.',
+      },
+    ]}
+  >
+    <svg
+      class="bdf-svg"
+      viewBox="0 0 340 344"
+      role="img"
+      aria-label="Schematic of one frog animal-cap cell with a BMP receptor, MAPK activity bar, Smad1, and a nucleus gauge from 0 to 2 with a switch at 0.4, above a patch of 12 cells."
+      data-stage
+    ></svg>
 
-  <fieldset class="bdf-ctl">
-    <legend>Treatment</legend>
-    <label><input type="radio" name="bdf-treat" value="cap" checked /> intact cap</label>
-    <label><input type="radio" name="bdf-treat" value="sep" /> cells separated for hours</label>
-    <label><input type="radio" name="bdf-treat" value="bmp" /> separated cells + BMP4</label>
-    <label><input type="radio" name="bdf-treat" value="nog" /> intact cap + Noggin (a BMP antagonist)</label>
-  </fieldset>
+    <div class="bdf-controls">
+      <label class="bdf-slabel">
+        <span class="bdf-label-row">
+          <span>BMP receptor signal</span>
+          <em data-out="receptor">70%</em>
+        </span>
+        <input type="range" data-in="receptor" min="0" max="200" step="5" value="70" />
+        <span class="bdf-ticks" aria-hidden="true">
+          <span>none</span>
+          <span>intact cap</span>
+          <span>with added BMP4</span>
+        </span>
+      </label>
 
-  <p class="bdf-verdict" data-verdict role="status"></p>
+      <label class="bdf-slabel">
+        <span class="bdf-label-row">
+          <span>MAPK activity</span>
+          <em data-out="mapk">0%</em>
+        </span>
+        <input type="range" data-in="mapk" min="0" max="100" step="5" value="0" />
+        <span class="bdf-ticks" aria-hidden="true">
+          <span>0%</span>
+          <span>50%</span>
+          <span>100%</span>
+        </span>
+      </label>
+    </div>
 
-  <p class="bdf-foot">Rule to keep: in this frog tissue neural is the default fate, and cell-to-cell BMP signaling suppresses it. The picture is a sketch of the logic, with dots standing for relative amounts of BMP, not for measured ones.</p>
+    <fieldset class="bdf-presets">
+      <legend>Condition presets</legend>
+      <div class="bdf-preset-row">
+        <button type="button" class="bdf-btn" data-preset="intact" aria-pressed="false">Intact cap</button>
+        <button type="button" class="bdf-btn" data-preset="broken" aria-pressed="false">Broken BMP receptor</button>
+        <button type="button" class="bdf-btn" data-preset="sep" aria-pressed="false">Separated cells</button>
+        <button type="button" class="bdf-btn" data-preset="sep-bmp" aria-pressed="false">Separated + BMP4</button>
+        <button type="button" class="bdf-btn" data-preset="nog" aria-pressed="false">Cap + Noggin</button>
+      </div>
+    </fieldset>
+
+    <ul class="bdf-challenges">
+      <li data-ch-item="highR-neural">
+        <span>Find it: receptors at 100 or more, yet neural.</span>
+        <span class="bdf-badge" data-ch-badge="highR-neural"></span>
+      </li>
+      <li data-ch-item="highM-epi">
+        <span>Find it: MAPK activity at 80 or more, yet epidermis.</span>
+        <span class="bdf-badge" data-ch-badge="highM-epi"></span>
+      </li>
+    </ul>
+
+    <p class="bdf-status" data-status role="status"></p>
+
+    <p class="bdf-sketch">In this sketch: one number stands for Smad1 in the nucleus, and full MAPK activity takes away 80% of it. The switch point is made up; the order of the outcomes is from the frog experiments.</p>
+  </AnswerFirst>
 </figure>
 
 <script>
   const NS = 'http://www.w3.org/2000/svg';
-  type Treat = 'cap' | 'sep' | 'bmp' | 'nog';
-  function el(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
-    const e = document.createElementNS(NS, name);
-    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
-    if (text !== undefined) e.textContent = text;
-    return e;
+  const TEXT = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+  const WHITE = '#ffffff';
+  const CELL_BG = '#f5f5f7';
+  const LIGHT_LINE = '#d2d2da';
+
+  interface Preset {
+    id: string;
+    label: string;
+    receptor: number;
+    mapk: number;
   }
-  const COLS = 6, ROWS = 3;
-  // Deterministic jitter so the picture is stable between redraws.
-  const jit = (i: number, s: number) => Math.sin(i * 12.9898 + s * 78.233) * 0.5;
-  const TEXT: Record<Treat, string> = {
-    cap: 'Intact cap: the cells sit close together and keep passing BMP to one another, so BMP signaling stays on in every cell and the cap becomes epidermis. This is the first result in the lesson.',
-    sep: 'Separated cells: the classic reading was that BMP is diluted away, but later work found their BMP receptors keep signaling. Separation switches on MAPK, which damps Smad1, so BMP signaling is low and the cells become neural. Dilution is probably not the reason.',
-    bmp: 'Separated cells given BMP4: MAPK damping is only partial, so enough added BMP4 pushes BMP signaling back up, the neural genes stay off and the cells become epidermis.',
-    nog: 'Cap given Noggin: the cells are still close together, but Noggin binds BMP4 in the fluid between them and keeps it off its receptors. With BMP signaling blocked the cap becomes neural, and anterior in character, because Noggin supplies no posteriorizing signal.',
-  };
-  const NEURAL = '#0e7c86', EPI = '#e57200', INK = '#4b4b55', FAINT = '#8a8a96', BMP = '#7a5ea8';
+
+  const PRESETS: Preset[] = [
+    { id: 'intact', label: 'Intact cap', receptor: 100, mapk: 5 },
+    { id: 'broken', label: 'Broken BMP receptor', receptor: 5, mapk: 5 },
+    { id: 'sep', label: 'Separated cells', receptor: 70, mapk: 90 },
+    { id: 'sep-bmp', label: 'Separated + BMP4', receptor: 180, mapk: 90 },
+    { id: 'nog', label: 'Cap + Noggin', receptor: 10, mapk: 5 },
+  ];
+
+  function el(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
+    const node = document.createElementNS(NS, name);
+    for (const [k, v] of Object.entries(attrs)) {
+      node.setAttribute(k, String(v));
+    }
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function formatSmad(smadInt: number): string {
+    const smad = smadInt / 100000;
+    // Avoid printing "0.40" when the value is strictly below 0.4 (neural), such as 0.396.
+    if (smadInt < 40000 && smadInt >= 39500) {
+      return smad.toFixed(3);
+    }
+    return smad.toFixed(2);
+  }
+
+  function receptorAria(r: number): string {
+    if (r === 0) return '0 percent of an intact cap, none';
+    if (r === 100) return '100 percent of an intact cap';
+    if (r >= 180) return `${r} percent of an intact cap, with added BMP4`;
+    return `${r} percent of an intact cap`;
+  }
+
   document.querySelectorAll<HTMLElement>('[data-bmpdefault]').forEach((root) => {
-    const stage = root.querySelector<SVGSVGElement>('[data-stage]')!;
-    const verdict = root.querySelector<HTMLElement>('[data-verdict]')!;
-    const radios = root.querySelectorAll<HTMLInputElement>('input[name="bdf-treat"]');
-    function treat(): Treat {
-      let t: Treat = 'cap';
-      radios.forEach((r) => { if (r.checked) t = r.value as Treat; });
-      return t;
+    const stage = root.querySelector<SVGSVGElement>('[data-stage]');
+    const rIn = root.querySelector<HTMLInputElement>('[data-in="receptor"]');
+    const mIn = root.querySelector<HTMLInputElement>('[data-in="mapk"]');
+    const rOut = root.querySelector<HTMLElement>('[data-out="receptor"]');
+    const mOut = root.querySelector<HTMLElement>('[data-out="mapk"]');
+    const statusEl = root.querySelector<HTMLElement>('[data-status]');
+    const presetBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-preset]'));
+    const ch1Item = root.querySelector<HTMLElement>('[data-ch-item="highR-neural"]');
+    const ch1Badge = root.querySelector<HTMLElement>('[data-ch-badge="highR-neural"]');
+    const ch2Item = root.querySelector<HTMLElement>('[data-ch-item="highM-epi"]');
+    const ch2Badge = root.querySelector<HTMLElement>('[data-ch-badge="highM-epi"]');
+
+    if (!stage || !rIn || !mIn || !rOut || !mOut || !statusEl || !ch1Item || !ch1Badge || !ch2Item || !ch2Badge) {
+      return;
     }
-    function draw(t: Treat) {
+
+    let foundHighRNeural = false;
+    let foundHighMEpi = false;
+
+    function draw(receptor: number, mapk: number, smadInt: number, isEpi: boolean, smadText: string): void {
+      if (!stage) return;
       stage.replaceChildren();
-      const spread = t === 'sep' || t === 'bmp';
-      const dx = spread ? 54 : 36, dy = spread ? 46 : 32, r = spread ? 14 : 16;
-      const x0 = 180 - ((COLS - 1) * dx) / 2, y0 = spread ? 52 : 62;
-      const signaling = t === 'cap' || t === 'bmp';
-      const pts: { x: number; y: number }[] = [];
-      for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
-        const n = j * COLS + i, k = spread ? 7 : 0;
-        pts.push({ x: x0 + i * dx + jit(n, 1) * k, y: y0 + j * dy + jit(n, 2) * k });
+
+      const smad = smadInt / 100000;
+      const fateColor = isEpi ? ORANGE : TEAL;
+      const fateWord = isEpi ? 'Epidermis' : 'Neural';
+      const cellShort = isEpi ? 'epi' : 'neur';
+      const rFrac = receptor / 200;
+      const mFrac = mapk / 100;
+
+      // Top titles outside the cell schematic
+      stage.appendChild(el('text', { x: 12, y: 21, 'font-size': 12.5, 'font-weight': 700, fill: TEXT }, 'One cap cell'));
+      stage.appendChild(el('text', { x: 328, y: 21, 'font-size': 12.5, 'text-anchor': 'end', fill: TEXT }, 'Smad1 in the nucleus'));
+
+      // Outer cell boundary
+      stage.appendChild(el('rect', { x: 12, y: 34, width: 316, height: 180, rx: 20, fill: CELL_BG, stroke: GRAY, 'stroke-width': 2 }));
+
+      // Receptor straddling the left cell membrane (x = 12)
+      const recStroke = receptor === 0 ? GRAY : ORANGE;
+      const recFillOpacity = receptor === 0 ? 0 : Math.min(1, 0.18 + rFrac * 0.82);
+      const recPath = 'M 3 110 L 14 110 L 14 121 L 28 121 L 28 139 L 14 139 L 14 150 L 3 150 L 3 141 L 9 141 L 9 119 L 3 119 Z';
+      stage.appendChild(el('path', { d: recPath, fill: WHITE, stroke: 'none' }));
+      if (receptor > 0) {
+        stage.appendChild(el('path', { d: recPath, fill: ORANGE, 'fill-opacity': recFillOpacity.toFixed(2), stroke: 'none' }));
       }
-      stage.appendChild(el('text', { x: 8, y: 14, 'font-size': 10, fill: INK }, spread ? 'cells separated, in a large volume of fluid' : 'cells packed together in one sheet'));
-      // BMP dots: many between touching cells, few when spread, many again if BMP4 is added.
-      const dots: { x: number; y: number; added: boolean }[] = [];
-      if (!spread) {
-        for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS - 1; i++) dots.push({ x: pts[j * COLS + i].x + dx / 2, y: pts[j * COLS + i].y + (j % 2 ? 4 : -4), added: false });
+      stage.appendChild(el('path', { d: recPath, fill: 'none', stroke: recStroke, 'stroke-width': 1.8, 'stroke-linejoin': 'round' }));
+
+      // Arrow from BMP receptor to Smad1 (x = 32 to 116 at y = 130)
+      const arrow1Color = receptor === 0 ? GRAY : fateColor;
+      const arrow1Width = receptor === 0 ? 1.8 : 2 + rFrac * 2.5;
+      stage.appendChild(
+        el('line', {
+          x1: 32,
+          y1: 130,
+          x2: 109,
+          y2: 130,
+          stroke: arrow1Color,
+          'stroke-width': arrow1Width.toFixed(1),
+          'stroke-dasharray': receptor === 0 ? '4 3' : '0',
+        }),
+      );
+      stage.appendChild(el('polygon', { points: '108,124 117,130 108,136', fill: arrow1Color }));
+
+      // MAPK label and blocking T-bar pushing down onto the arrow
+      const mapkColor = mapk === 0 ? GRAY : TEAL;
+      const barWidth = mapk === 0 ? 2 : 2.5 + mFrac * 13;
+      stage.appendChild(el('text', { x: 74, y: 56, 'font-size': 12.5, 'font-weight': 700, 'text-anchor': 'middle', fill: mapkColor }, 'MAPK activity'));
+      stage.appendChild(el('text', { x: 74, y: 73, 'font-size': 12.5, 'text-anchor': 'middle', fill: mapkColor }, `${mapk}%`));
+      if (mapk === 0) {
+        stage.appendChild(el('line', { x1: 74, y1: 82, x2: 74, y2: 117, stroke: GRAY, 'stroke-width': 2, 'stroke-dasharray': '3 3' }));
+        stage.appendChild(el('line', { x1: 63, y1: 117, x2: 85, y2: 117, stroke: GRAY, 'stroke-width': 2 }));
       } else {
-        [[3, 1], [9, 0], [14, 1]].forEach(([n]) => dots.push({ x: pts[n].x + dx / 2, y: pts[n].y + 20, added: false }));
-        if (t === 'bmp') for (let n = 0; n < COLS * ROWS; n++) dots.push({ x: pts[n].x + dx / 2 + jit(n, 3) * 10, y: pts[n].y + dy / 2 + jit(n, 4) * 8, added: true });
+        stage.appendChild(
+          el('rect', {
+            x: (74 - barWidth / 2).toFixed(1),
+            y: 82,
+            width: barWidth.toFixed(1),
+            height: 33,
+            rx: 1.5,
+            fill: TEAL,
+          }),
+        );
+        stage.appendChild(el('line', { x1: 61, y1: 117, x2: 87, y2: 117, stroke: TEAL, 'stroke-width': 4, 'stroke-linecap': 'round' }));
       }
-      pts.forEach((p) => {
-        stage.appendChild(el('circle', { cx: p.x, cy: p.y, r, fill: signaling ? EPI : NEURAL, opacity: 0.9, stroke: signaling ? '#9a4c00' : '#08565d', 'stroke-width': signaling ? 2.5 : 1 }));
-        stage.appendChild(el('text', { x: p.x, y: p.y + 3, 'font-size': 9, 'text-anchor': 'middle', 'font-weight': 700, fill: '#fff' }, signaling ? 'epi' : 'neur'));
-      });
-      dots.forEach((d) => {
-        if (t === 'nog') {
-          stage.appendChild(el('rect', { x: d.x - 6, y: d.y - 6, width: 12, height: 12, rx: 3, fill: '#fff', stroke: INK, 'stroke-width': 1.5 }));
+
+      // BMP receptor label below the arrow (clear of all lines)
+      stage.appendChild(el('text', { x: 22, y: 184, 'font-size': 12.5, fill: TEXT }, 'BMP receptor'));
+      stage.appendChild(el('text', { x: 22, y: 201, 'font-size': 12.5, 'font-weight': 700, fill: receptor === 0 ? GRAY : ORANGE }, `${receptor}%`));
+
+      // Smad1 node
+      stage.appendChild(el('rect', { x: 118, y: 114, width: 58, height: 32, rx: 8, fill: WHITE, stroke: fateColor, 'stroke-width': 2 }));
+      stage.appendChild(el('text', { x: 147, y: 134, 'font-size': 12.5, 'font-weight': 700, 'text-anchor': 'middle', fill: TEXT }, 'Smad1'));
+
+      // Arrow from Smad1 into nucleus
+      const arrow2Color = smadInt === 0 ? GRAY : fateColor;
+      stage.appendChild(
+        el('line', {
+          x1: 177,
+          y1: 130,
+          x2: 190,
+          y2: 130,
+          stroke: arrow2Color,
+          'stroke-width': smadInt === 0 ? 1.8 : 2.5,
+          'stroke-dasharray': smadInt === 0 ? '3 2' : '0',
+        }),
+      );
+      stage.appendChild(el('polygon', { points: '189,124 198,130 189,136', fill: arrow2Color }));
+
+      // Nucleus box
+      stage.appendChild(el('rect', { x: 199, y: 46, width: 119, height: 156, rx: 16, fill: WHITE, stroke: GRAY, 'stroke-width': 1.8 }));
+      stage.appendChild(el('text', { x: 258.5, y: 66, 'font-size': 12.5, 'font-weight': 700, 'text-anchor': 'middle', fill: TEXT }, 'Nucleus'));
+
+      // Vertical gauge inside nucleus: 0 at y = 184, 2 at y = 80 (52 px per unit)
+      const gX = 232;
+      const gW = 26;
+      const gTop = 80;
+      const gH = 104;
+      const gBot = gTop + gH;
+      const innerH = gH - 2;
+      const fillH = (Math.max(0, Math.min(2, smad)) / 2) * innerH;
+      const fillY = gBot - 1 - fillH;
+      const switchY = gBot - 1 - (0.4 / 2) * innerH;
+
+      stage.appendChild(el('rect', { x: gX, y: gTop, width: gW, height: gH, rx: 3, fill: '#ededf2', stroke: GRAY, 'stroke-width': 1.2 }));
+      if (fillH > 0) {
+        stage.appendChild(el('rect', { x: gX + 1, y: fillY.toFixed(1), width: gW - 2, height: fillH.toFixed(1), rx: 2, fill: fateColor }));
+      }
+
+      // Gauge scale labels on the left
+      stage.appendChild(el('text', { x: gX - 6, y: gTop + 4, 'font-size': 12.5, 'text-anchor': 'end', fill: GRAY }, '2'));
+      stage.appendChild(el('text', { x: gX - 6, y: gTop + 56, 'font-size': 12.5, 'text-anchor': 'end', fill: GRAY }, '1'));
+      stage.appendChild(el('text', { x: gX - 6, y: gBot + 4, 'font-size': 12.5, 'text-anchor': 'end', fill: GRAY }, '0'));
+
+      // Switch mark at 0.4 (high-contrast line across the bar)
+      stage.appendChild(el('line', { x1: gX + 1, y1: switchY.toFixed(1), x2: gX + gW - 1, y2: switchY.toFixed(1), stroke: WHITE, 'stroke-width': 3 }));
+      stage.appendChild(
+        el('line', {
+          x1: gX - 4,
+          y1: switchY.toFixed(1),
+          x2: gX + gW + 4,
+          y2: switchY.toFixed(1),
+          stroke: TEXT,
+          'stroke-width': 1.6,
+          'stroke-dasharray': '3 2',
+        }),
+      );
+      stage.appendChild(el('text', { x: gX + gW + 8, y: (switchY + 4).toFixed(1), 'font-size': 12.5, 'font-weight': 700, fill: TEXT }, '0.4'));
+
+      // Current Smad1 numeric readout in nucleus
+      stage.appendChild(el('text', { x: 288, y: 120, 'font-size': 13, 'font-weight': 700, 'text-anchor': 'middle', fill: fateColor }, smadText));
+
+      // Patch of 12 round cells below (2 rows x 6 columns, fixed spacing)
+      stage.appendChild(el('text', { x: 12, y: 240, 'font-size': 12.5, 'font-weight': 700, fill: TEXT }, 'Patch of 12 cap cells'));
+      stage.appendChild(el('text', { x: 328, y: 240, 'font-size': 13, 'font-weight': 700, 'text-anchor': 'end', fill: fateColor }, fateWord));
+
+      const startX = 55;
+      const stepX = 46;
+      const rowY = [271, 315];
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 6; col++) {
+          const cx = startX + col * stepX;
+          const cy = rowY[row];
+          stage.appendChild(
+            el('circle', {
+              cx,
+              cy,
+              r: 19,
+              fill: fateColor,
+              stroke: isEpi ? '#8a3c00' : '#08565d',
+              'stroke-width': 1.5,
+            }),
+          );
+          stage.appendChild(
+            el(
+              'text',
+              {
+                x: cx,
+                y: cy + 4,
+                'font-size': 12.5,
+                'font-weight': 700,
+                'text-anchor': 'middle',
+                fill: WHITE,
+              },
+              cellShort,
+            ),
+          );
         }
-        stage.appendChild(el('rect', { x: d.x - 3, y: d.y - 3, width: 6, height: 6, transform: `rotate(45 ${d.x} ${d.y})`, fill: d.added ? '#fff' : BMP, stroke: BMP, 'stroke-width': 1.5 }));
-      });
-      // Legend
-      const ly = 190;
-      stage.appendChild(el('rect', { x: 8, y: ly - 8, width: 9, height: 9, rx: 2, fill: EPI }));
-      stage.appendChild(el('text', { x: 21, y: ly, 'font-size': 9, fill: INK }, 'epidermis (BMP signaling on)'));
-      stage.appendChild(el('rect', { x: 8, y: ly + 7, width: 9, height: 9, rx: 2, fill: NEURAL }));
-      stage.appendChild(el('text', { x: 21, y: ly + 15, 'font-size': 9, fill: INK }, 'neural (BMP low or blocked)'));
-      stage.appendChild(el('rect', { x: 196, y: ly - 7, width: 6, height: 6, transform: `rotate(45 199 ${ly - 4})`, fill: BMP, stroke: BMP }));
-      stage.appendChild(el('text', { x: 208, y: ly, 'font-size': 9, fill: INK }, 'BMP passed between cells'));
-      if (t === 'bmp') {
-        stage.appendChild(el('rect', { x: 196, y: ly + 8, width: 6, height: 6, transform: `rotate(45 199 ${ly + 11})`, fill: '#fff', stroke: BMP, 'stroke-width': 1.5 }));
-        stage.appendChild(el('text', { x: 208, y: ly + 15, 'font-size': 9, fill: INK }, 'BMP4 added to the dish'));
-      } else if (t === 'nog') {
-        stage.appendChild(el('rect', { x: 195, y: ly + 7, width: 8, height: 8, rx: 2, fill: '#fff', stroke: INK, 'stroke-width': 1.5 }));
-        stage.appendChild(el('text', { x: 208, y: ly + 15, 'font-size': 9, fill: INK }, 'Noggin bound to BMP4'));
       }
+
+      // Thin separator above patch header
+      stage.appendChild(el('line', { x1: 12, y1: 222, x2: 328, y2: 222, stroke: LIGHT_LINE, 'stroke-width': 1 }));
     }
-    function render() {
-      const t = treat();
-      draw(t);
-      verdict.textContent = TEXT[t];
+
+    function buildStatus(receptor: number, mapk: number, isEpi: boolean, smadText: string, presetLabel: string | null): string {
+      const rLow = receptor < 40;
+      const mHigh = mapk > 75;
+      let core: string;
+
+      if (receptor === 0) {
+        core = 'With no BMP receptor signal, Smad1 is 0.00 regardless of MAPK activity, so the fate is neural.';
+      } else if (rLow && mHigh) {
+        core = `Both hands hold the dial down: receptor signal is low (${receptor}%) and MAPK activity is high (${mapk}%). Smad1 is ${smadText}, so the fate is neural.`;
+      } else if (rLow) {
+        core = `Receptor signal is low (${receptor}%), which holds the dial down. Smad1 is ${smadText}, so the fate is neural.`;
+      } else if (mHigh) {
+        if (isEpi) {
+          core = `MAPK activity is high (${mapk}%), yet receptor signal (${receptor}%) pushes Smad1 to ${smadText}, so the fate is epidermis.`;
+        } else {
+          core = `MAPK activity is high (${mapk}%), which holds the dial down. Smad1 is ${smadText}, so the fate is neural.`;
+        }
+      } else if (!isEpi) {
+        core = `Together, a lower receptor signal (${receptor}%) and MAPK activity (${mapk}%) hold Smad1 at ${smadText}, so the fate is neural.`;
+      } else {
+        core = `Neither hand holds the dial down enough to switch it. Smad1 is ${smadText}, so the fate is epidermis.`;
+      }
+
+      return presetLabel ? `${presetLabel}: ${core}` : core;
     }
-    radios.forEach((r) => r.addEventListener('change', render));
+
+    function render(): void {
+      if (!stage || !rIn || !mIn || !rOut || !mOut || !statusEl || !ch1Item || !ch1Badge || !ch2Item || !ch2Badge) {
+        return;
+      }
+      const receptor = Number(rIn.value);
+      const mapk = Number(mIn.value);
+      // Exact integer scaling: smad = smadInt / 100000; switch 0.4 = 40000.
+      const smadInt = receptor * (1000 - 8 * mapk);
+      const isEpi = smadInt >= 40000;
+      const smadText = formatSmad(smadInt);
+      const fateWord = isEpi ? 'epidermis' : 'neural';
+
+      rOut.textContent = `${receptor}%`;
+      mOut.textContent = `${mapk}%`;
+      rIn.setAttribute('aria-valuetext', receptorAria(receptor));
+      mIn.setAttribute('aria-valuetext', `${mapk} percent of the most MAPK activity in this sketch`);
+
+      const activePreset = PRESETS.find((p) => p.receptor === receptor && p.mapk === mapk) ?? null;
+      presetBtns.forEach((btn) => {
+        const isMatch = activePreset !== null && btn.dataset.preset === activePreset.id;
+        btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+        btn.classList.toggle('is-active', isMatch);
+      });
+
+      if (receptor >= 100 && !isEpi) {
+        foundHighRNeural = true;
+      }
+      if (mapk >= 80 && isEpi) {
+        foundHighMEpi = true;
+      }
+
+      ch1Item.classList.toggle('is-found', foundHighRNeural);
+      ch1Badge.textContent = foundHighRNeural ? '✓ found' : '';
+      ch2Item.classList.toggle('is-found', foundHighMEpi);
+      ch2Badge.textContent = foundHighMEpi ? '✓ found' : '';
+
+      draw(receptor, mapk, smadInt, isEpi, smadText);
+
+      const statusText = buildStatus(receptor, mapk, isEpi, smadText, activePreset ? activePreset.label : null);
+      statusEl.textContent = statusText;
+      statusEl.classList.toggle('is-epi', isEpi);
+      statusEl.classList.toggle('is-neural', !isEpi);
+
+      stage.setAttribute(
+        'aria-label',
+        `One cap cell with BMP receptor signal at ${receptor} percent and MAPK activity at ${mapk} percent of the most in this sketch. Smad1 in the nucleus is ${smadText} on a 0 to 2 gauge with switch at 0.4. Patch of 12 cells becomes ${fateWord}.`,
+      );
+    }
+
+    rIn.addEventListener('input', render);
+    mIn.addEventListener('input', render);
+    presetBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = PRESETS.find((p) => p.id === btn.dataset.preset);
+        if (!preset) return;
+        rIn.value = String(preset.receptor);
+        mIn.value = String(preset.mapk);
+        render();
+      });
+    });
+
     render();
   });
 </script>
 
 <style is:global>
-  .bdf { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
-  .bdf-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); margin-bottom: var(--ddp-space-3); }
-  .bdf-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
-  .bdf-svg { display: block; width: 100%; max-width: 600px; margin: 0 auto var(--ddp-space-3); height: auto; background: #fff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
-  .bdf-ctl { border: 1px solid var(--ddp-color-line); border-radius: 6px; margin: var(--ddp-space-3) 0 var(--ddp-space-2); padding: 0.4rem 0.7rem; display: grid; grid-template-columns: 1fr 1fr; gap: 0.25rem 1rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); }
-  .bdf-ctl legend { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding: 0 0.3rem; }
-  .bdf-ctl input { accent-color: var(--ddp-color-accent); }
-  .bdf-verdict { margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: color-mix(in srgb, var(--ddp-color-accent) 8%, transparent); border-radius: 6px; font-size: var(--ddp-text-sm); color: var(--ddp-color-primary); min-height: 5em; }
-  .bdf-foot { margin: var(--ddp-space-3) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); border-left: 3px solid var(--ddp-color-secondary); padding-left: 0.55rem; }
-  @media (max-width: 520px) { .bdf-ctl { grid-template-columns: 1fr; } }
+  .bdf {
+    padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4);
+    margin: var(--ddp-space-5) 0;
+    box-sizing: border-box;
+  }
+  .bdf-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.3rem;
+    font-weight: 600;
+    font-size: var(--ddp-text-sm);
+    color: var(--ddp-color-ink);
+    margin-bottom: var(--ddp-space-3);
+  }
+  .bdf-chip {
+    font-family: var(--ddp-font-mono);
+    font-size: var(--ddp-text-xs);
+    font-weight: 400;
+    color: var(--ddp-color-muted);
+  }
+  .bdf-svg {
+    display: block;
+    width: 100%;
+    max-width: 520px;
+    margin: 0 auto var(--ddp-space-3);
+    height: auto;
+    background: #fff;
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 6px;
+  }
+  .bdf-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--ddp-space-3) var(--ddp-space-4);
+    margin: var(--ddp-space-2) 0 var(--ddp-space-3);
+  }
+  .bdf-slabel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-ink-soft);
+    min-width: 0;
+  }
+  .bdf-label-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+  .bdf-slabel em {
+    font-style: normal;
+    font-weight: 700;
+    font-family: var(--ddp-font-mono);
+    color: var(--ddp-color-accent);
+  }
+  .bdf-slabel input[type='range'] {
+    width: 100%;
+    min-width: 0;
+    margin: 0.2rem 0;
+    accent-color: var(--ddp-color-accent);
+    min-height: 28px;
+  }
+  .bdf-ticks {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.25rem;
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-muted);
+  }
+  .bdf-presets {
+    margin: var(--ddp-space-2) 0 var(--ddp-space-3);
+    padding: var(--ddp-space-2) var(--ddp-space-3);
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 6px;
+    background: var(--ddp-color-surface);
+  }
+  .bdf-presets legend {
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-muted);
+    padding: 0 0.3rem;
+  }
+  .bdf-preset-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+  .bdf-btn {
+    min-height: 44px;
+    padding: 0.45rem 0.75rem;
+    font: inherit;
+    font-size: var(--ddp-text-xs);
+    line-height: 1.2;
+    color: var(--ddp-color-ink);
+    background: var(--ddp-color-surface);
+    border: 1px solid var(--ddp-color-line);
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .bdf-btn:hover {
+    background: var(--ddp-color-accent-soft);
+    border-color: var(--ddp-color-accent);
+  }
+  .bdf-btn.is-active {
+    border-color: var(--ddp-color-accent);
+    background: var(--ddp-color-accent-soft);
+    color: var(--ddp-color-ink);
+    font-weight: 700;
+  }
+  .bdf-btn:focus-visible,
+  .bdf-slabel input[type='range']:focus-visible {
+    outline: 2px solid var(--ddp-color-secondary);
+    outline-offset: 2px;
+  }
+  .bdf-challenges {
+    list-style: none;
+    margin: 0 0 var(--ddp-space-2);
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .bdf-challenges li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.45rem 0.7rem;
+    border-radius: 6px;
+    border: 1px solid var(--ddp-color-line);
+    background: var(--ddp-color-surface);
+    font-size: var(--ddp-text-xs);
+    color: var(--ddp-color-ink-soft);
+  }
+  .bdf-challenges li.is-found {
+    border-color: var(--ddp-color-verified);
+    background: var(--ddp-color-verified-soft);
+    color: var(--ddp-color-ink);
+  }
+  .bdf-badge {
+    font-weight: 700;
+    color: var(--ddp-color-verified);
+    font-size: var(--ddp-text-xs);
+  }
+  .bdf-badge:empty {
+    display: none;
+  }
+  .bdf-status {
+    margin: var(--ddp-space-2) 0;
+    padding: var(--ddp-space-2) var(--ddp-space-3);
+    border-radius: 6px;
+    background: var(--ddp-color-accent-soft);
+    border-left: 3px solid var(--ddp-color-accent);
+    font-size: var(--ddp-text-sm);
+    line-height: 1.45;
+    color: var(--ddp-color-ink);
+  }
+  .bdf-status.is-epi {
+    background: var(--ddp-color-caution-soft);
+    border-left-color: var(--ddp-color-caution);
+  }
+  .bdf-status.is-neural {
+    background: var(--ddp-color-accent-soft);
+    border-left-color: var(--ddp-color-accent);
+  }
+  .bdf-sketch {
+    margin: var(--ddp-space-2) 0 0;
+    font-size: var(--ddp-text-xs);
+    line-height: 1.45;
+    color: var(--ddp-color-muted);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .bdf-btn,
+    .bdf-challenges li {
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+  }
+  @media (max-width: 560px) {
+    .bdf-controls {
+      grid-template-columns: 1fr;
+    }
+    .bdf-btn {
+      flex: 1 1 auto;
+    }
+  }
 </style>
