@@ -469,6 +469,27 @@ class S07(SpokenScene):
         self.finish()
 
 
+# Human insulin (UniProt P01308): two chains, three disulfide bonds
+INS_A, INS_B = "GIVEQCCTSICSLYQLENYCN", "FVNQHLCGSHLVEALYLVCGERGFFYTPKT"
+
+
+def insulin_chains():
+    """All 51 residues in their real order: A chain (21) and B chain (30), tied by A7-B7 and A20-B19, with A6-A11 inside A."""
+    assert (len(INS_A), len(INS_B)) == (21, 30)
+    col = lambda a: GOLD if a == "C" else YELLOW if a in "AVLIMFWP" else BLUE if a in "DEKR" else PURPLE
+    x0, dx = -6.35, 0.438
+    a = Chain([(x0 + dx * i, 0.95) for i in range(21)], r=0.185, colors=[col(c) for c in INS_A], link_w=8)
+    b = Chain([(x0 + dx * i, -0.95) for i in range(30)], r=0.185, colors=[col(c) for c in INS_B], link_w=8)
+    for ch in (a, b):
+        ch.links.set_color(ORANGE)
+    bonds = VGroup(Line(a.pts[6] + DOWN * 0.18, b.pts[6] + UP * 0.18, color=GOLD, stroke_width=9),
+                   Line(a.pts[19] + DOWN * 0.18, b.pts[18] + UP * 0.18, color=GOLD, stroke_width=9),
+                   ArcBetweenPoints(a.pts[10] + UP * 0.18, a.pts[5] + UP * 0.18, angle=PI * 0.55, color=GOLD, stroke_width=9))
+    labs = VGroup(T("A chain: 21", size=36, color=LG).move_to([4.6, 0.95, 0]), T("B chain: 30", size=36, color=LG).move_to([5.1, -1.6, 0]),
+                  T("disulfide bond", size=36, color=GOLD).move_to([-1.0, 0.0, 0]))
+    return a, b, bonds, labs
+
+
 class S08(SpokenScene):
     def construct(self):
         ch = seq_chain()
@@ -490,8 +511,9 @@ class S08(SpokenScene):
         anchor = np.array([1.75, 3.2, 0])
         num = M("1", size=72, color=TEXT).move_to(anchor, aligned_edge=RIGHT)
         res = T("residues", size=46, color=TEXT).next_to(anchor, RIGHT, buff=0.25)
-        sch = T("schematic: not all 51 beads drawn", size=36, color=LG).move_to([2.35, 2.45, 0])
-        self.play(FadeOut(ps), FadeIn(ins), FadeIn(num), FadeIn(res), FadeIn(sch), run_time=0.5)
+        a, b, bonds, labs = insulin_chains()
+        self.play(FadeOut(VGroup(ps, ch.group, n, c)), FadeIn(ins), FadeIn(num), FadeIn(res),
+                  FadeIn(a.group), FadeIn(b.group), FadeIn(bonds), FadeIn(labs), run_time=0.5)
         t_end = self.t_of("51 residues") - self.elapsed()
         self.play(UpdateFromAlphaFunc(num, lambda m, a: m.become(M(str(max(1, int(round(1 + 50 * a)))), size=72, color=TEXT).move_to(anchor, aligned_edge=RIGHT))),
                   run_time=max(0.6, t_end), rate_func=linear)

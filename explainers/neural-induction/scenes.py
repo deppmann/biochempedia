@@ -53,37 +53,46 @@ def blastula(center=(0,0), scale=1, fluid=False):
         ring[k].set_fill(ORANGE,0.38).set_stroke(ORANGE)
     for k in range(9,16):
         ring[k].set_fill(GREY,0.65)
-    cavity=Circle(radius=2.29*scale,stroke_width=0,fill_color=BLUE,
-                  fill_opacity=0.12 if fluid else 0).move_to(c)
-    return VGroup(cavity,ring)
+    # A frog blastula is not an even ring: the fluid lies in the upper (animal) half under a roof of cell layers,
+    # and the lower (vegetal) half is a solid mass of large yolky cells.
+    cavity=Ellipse(width=2.9*scale,height=1.9*scale,stroke_width=0,fill_color=BLUE,
+                  fill_opacity=0.22 if fluid else 0).move_to(c+np.array([0,0.75*scale,0]))
+    sw=max(1.2,3*scale) if scale<0.5 else 3
+    at=lambda R,deg: c+R*scale*np.array([np.cos(deg*DEGREES),np.sin(deg*DEGREES),0])
+    roof=VGroup(*[cell(at(2.07,d),0.235*scale,ORANGE).set_stroke(width=sw) for d in np.linspace(28,152,10)])
+    yolk=VGroup(*[cell(at(1.9,d),0.38*scale) for d in np.linspace(8,-188,9)],
+                *[cell(at(1.14,d),0.38*scale) for d in np.linspace(-32,-148,4)],cell(at(0.52,-90),0.24*scale))
+    yolk.set_fill(GREY,0.5).set_stroke(width=sw)
+    return VGroup(cavity,ring,roof,yolk)
 
 def cap_of(b):
-    return VGroup(*[b[1][k] for k in (21,22,23,0,1,2,3)])
+    return VGroup(*[b[1][k] for k in (21,22,23,0,1,2,3)],*b[2])
 
 def pocket_shape(L=2.0):
     """The blastopore groove: a filled pocket folding inward from the lower-left surface."""
     ang=5*PI/4
     u=np.array([np.cos(ang),np.sin(ang),0])
     r=Polygon([-0.34,L/2,0],[0.34,L/2,0],[0.1,-L/2,0],[-0.1,-L/2,0],stroke_color=TEXT,stroke_width=4,
-        fill_color=GREY,fill_opacity=0.55).round_corners(0.1).rotate(-PI/4)
+        fill_color=interpolate_color(ManimColor(BG),ManimColor(GREY),0.3),fill_opacity=1).round_corners(0.1).rotate(-PI/4)
     return r.move_to((2.9-L/2)*u)
 
 def gastrula(L=2.0):
     b=blastula(fluid=True)
     b[1][9].set_opacity(0)   # the slit the pocket folds out of
+    for k in (4,5,19,20): b[1][k].set_fill(ORANGE,0.38).set_stroke(ORANGE)
     return VGroup(b,pocket_shape(L))
 
 def host_ring(host):
     """Host embryo: only the animal and dorsal/ventral ectoderm is skin-coloured; the floor stays grey."""
-    for k in list(range(16,24))+list(range(0,7)):
+    for k in list(range(18,24))+list(range(0,7)):
         host[1][k].set_stroke(ORANGE).set_fill(ORANGE,0.3)
-    for k in range(7,16):
+    for k in range(7,18):
         host[1][k].set_stroke(GREY).set_fill(GREY,0.45)
     return host
 
 def organized(L=2.0):
     g=gastrula(L)
-    g[0][1][7].set_stroke(PURPLE).set_fill(PURPLE,0.6)
+    g[0][1][8].set_stroke(PURPLE).set_fill(PURPLE,0.6)
     return g
 
 def skin_icon(center=(0,0), small=False):
@@ -207,7 +216,7 @@ class S03(SpokenScene):
         self.at('Inside is')
         self.play(b[0].animate.set_fill(BLUE,0.12),run_time=0.6)
         self.at('the blastocele')
-        self.play(FadeIn(label('blastocoel',0,0,30,BLUE)),run_time=0.4)
+        self.play(FadeIn(label('blastocoel',0,0.75,30,BLUE)),run_time=0.4)
         self.at('The roof')
         self.play(*[paint(c,TEXT) for c in cap_of(b)],run_time=0.6)
         self.at('animal cap')
@@ -235,7 +244,7 @@ class S04(SpokenScene):
         self.play(FadeIn(label('skin',3,2.05,27,ORANGE)),run_time=0.2)
         self.at('the nervous system')
         neu=neural_icon().scale(0.75).move_to([3,-1.5,0])
-        self.play(FadeIn(neu),GrowArrow(Arrow([-1.8,0.3,0],[1.7,-1.1,0],color=GREY)),run_time=0.4)
+        self.play(FadeIn(neu),GrowArrow(Arrow([-2.15,1.35,0],[1.7,-1.1,0],color=GREY)),run_time=0.4)
         self.play(FadeIn(label('nervous system',3,-3.05,27,BLUE)),run_time=0.2)
         self.finish()
         if self.elapsed()<8.2: self.wait(8.2-self.elapsed())
@@ -279,8 +288,8 @@ class S08(SpokenScene):
     def construct(self):
         g=gastrula(); self.add(g,label('frog gastrula',0,3.3,34))
         self.at("blastopore's dorsal lip")
-        self.play(paint(g[0][1][7],PURPLE),FadeIn(label('dorsal lip',-4.6,0.3,32,PURPLE)),
-                  Create(Line([-3.4,0.1,0],[-2.58,-0.68,0],color=PURPLE)),run_time=0.45)
+        self.play(paint(g[0][1][8],PURPLE),FadeIn(label('dorsal lip',-4.6,0.3,32,PURPLE)),
+                  Create(Line([-3.7,0.05,0],[-2.56,-1.12,0],color=PURPLE)),run_time=0.45)
         self.at('is the')
         self.play(FadeIn(label('organizer',-4.6,-0.4,34,PURPLE)),run_time=0.35)
         self.finish()
@@ -289,11 +298,11 @@ class S09(SpokenScene):
     def construct(self):
         g=organized(); self.add(g,label('frog gastrula',0,3.3,34))
         self.at('Dorsal is')
-        self.play(FadeIn(label('dorsal · back',-4.65,2.5,30)),
-            GrowArrow(Arrow([-3.5,2.1,0],[-2.45,1,0],color=TEXT,stroke_width=5,buff=0)),run_time=0.4)
+        self.play(FadeIn(label('dorsal · back',-4.95,0.45,30)),
+            GrowArrow(Arrow([-3.75,0.45,0],[-2.95,0.3,0],color=TEXT,stroke_width=5,buff=0)),run_time=0.4)
         self.at('neural plate')
-        plate=Arc(radius=3.07,start_angle=2.45,angle=0.65,color=BLUE,stroke_width=13)
-        self.play(Create(plate),FadeIn(label('neural plate',-4.7,0.8,30,BLUE)),run_time=0.45)
+        plate=Arc(radius=3.07,start_angle=1.9,angle=0.72,color=BLUE,stroke_width=13)
+        self.play(Create(plate),FadeIn(label('neural plate',-4.3,2.35,30,BLUE)),run_time=0.45)
         self.at('Ventral',lead=0.35)
         self.play(FadeIn(label('ventral · belly',4.65,-2.5,30)),
             GrowArrow(Arrow([3.5,-2.1,0],[2.45,-1.0,0],color=TEXT,stroke_width=5,buff=0)),run_time=0.3)
@@ -308,13 +317,13 @@ def graft_stage():
 class S10(SpokenScene):
     def construct(self):
         stage=graft_stage()
-        tissue=stage[0][0][1][7]
+        tissue=stage[0][0][1][8]
         host=stage[1]
         ventral_tick=VGroup(Line([4.98,-0.4,0],[5.28,-0.4,0],color=TEXT,stroke_width=6),label('ventral',5.9,-0.4,26))
-        site=label('graft site:\nventral side\nof host',2.0,-0.3,30)
-        site_leader=Line([3.25,-0.75,0],[4.25,-0.98,0],color=TEXT)
+        site=label('graft site:\nventral side\nof host',5.65,-2.55,30)
+        site_leader=Line([5.25,-1.85,0],[4.72,-1.25,0],color=TEXT)
         self.add(stage[0],host,label('donor',-4.2,2.85,34),label('host',2.2,2.85,34),
-                 label('1920s · Hilde Mangold & Hans Spemann',0,3.5,32),
+                 label('1920s · Hilde Mangold & Hans Spemann · newt embryos',0,3.5,32),
                  ventral_tick,site,site_leader)
         self.at('grafted an organizer')
         self.play(tissue.animate.move_to([0,1.2,0]),run_time=0.8)
@@ -324,24 +333,28 @@ class S10(SpokenScene):
 
 def body(x,scale=1.0,color=TEXT):
     trunk=Polygon([-0.5,1.0,0],[0.5,1.0,0],[0.28,-1.0,0],[0.12,-1.85,0],[-0.12,-1.85,0],[-0.28,-1.0,0],
-                  color=color,fill_opacity=0.08).round_corners(0.12)
-    head=Circle(radius=0.42,color=color,fill_opacity=0.08).move_to([0,1.42,0])
+                  color=color,fill_color=BG,fill_opacity=0.8).round_corners(0.12)
+    head=Circle(radius=0.42,color=color,fill_color=BG,fill_opacity=0.8).move_to([0,1.42,0])
     return VGroup(trunk,head).scale(scale).move_to([x,0,0])
 
 class S11(SpokenScene):
     def construct(self):
-        host=host_ring(blastula(scale=1.1,fluid=True))
-        graft=cell([2.82,-0.76,0],0.33,PURPLE)
-        axis1=body(-1.1,1.1)
-        self.add(host,graft,axis1,label('host axis',-5.0,1.4,32),Line([-3.7,1.2,0],[-1.7,0.9,0],color=TEXT))
+        # The graft sits in the early embryo; the two axes belong to the later one that grows from it.
+        host=host_ring(blastula(center=(-3.7,0),scale=0.8,fluid=True))
+        graft=cell([-1.65,-0.55,0],0.25,PURPLE)
+        later=Ellipse(width=4.6,height=5.2,color=GREY,fill_color=GREY,fill_opacity=0.12,stroke_width=4).move_to([3.1,-0.25,0])
+        axis1=body(2.15,1.0).shift(DOWN*0.25)
+        self.add(host,graft,later,axis1,Arrow([-1.0,-0.25,0],[0.6,-0.25,0],color=TEXT,buff=0),label('later embryo',3.1,-3.25,30),
+                 label('host axis',1.0,3.1,32),Line([1.3,2.8,0],[1.95,1.75,0],color=TEXT))
         self.at('a second body axis')
-        axis2=body(1.1,1.1)
-        self.play(Create(axis2),FadeIn(label('second axis',5.0,1.4,32)),
-                  Create(Line([3.65,1.2,0],[1.65,0.9,0],color=TEXT)),run_time=0.55)
+        axis2=body(4.05,1.0).shift(DOWN*0.25)
+        self.play(Create(axis2),FadeIn(label('second axis',5.2,3.1,32)),
+                  Create(Line([4.9,2.8,0],[4.3,1.75,0],color=TEXT)),run_time=0.55)
         self.at('change what nearby')
-        near=VGroup(*[host[1][k] for k in (16,17,18,19)])
-        self.play(*[paint(c,BLUE) for c in near],axis2.animate.set_color(BLUE),run_time=0.7)
+        near=VGroup(*[host[1][k] for k in (18,19,20)])
+        self.play(*[paint(c,BLUE) for c in near],axis2.animate.set_stroke(BLUE),run_time=0.7)
         self.finish()
+
 
 class S12(SpokenScene):
     def construct(self):
@@ -464,8 +477,8 @@ class S19(SpokenScene):
 
 def fly_icon():
     col=TEXT
-    wings=VGroup(Ellipse(width=0.42,height=0.95,color=col,fill_opacity=0.12).rotate(0.6).move_to([-0.36,0.05,0]),
-                 Ellipse(width=0.42,height=0.95,color=col,fill_opacity=0.12).rotate(-0.6).move_to([0.36,0.05,0]))
+    wings=VGroup(Ellipse(width=0.42,height=0.95,color=col,fill_opacity=0.12).rotate(-0.55).move_to([-0.36,-0.28,0]),
+                 Ellipse(width=0.42,height=0.95,color=col,fill_opacity=0.12).rotate(0.55).move_to([0.36,-0.28,0]))
     legs=VGroup(*[Line([0,0.1+dy,0],[sx*(0.5+0.06*i),0.1+dy-0.18+0.14*i*0,0],color=col,stroke_width=3)
                   for sx in (-1,1) for i,dy in enumerate((0.12,0.0,-0.12))])
     abdomen=Ellipse(width=0.34,height=0.72,color=col,fill_opacity=0.3).move_to([0,-0.38,0])
