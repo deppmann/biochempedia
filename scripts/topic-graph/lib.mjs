@@ -413,6 +413,10 @@ export function validateGraph(graph, site, opts = {}) {
       labels.set(k, id);
     } else if (c.name.length > LIMITS.shortOver) W(`${id}: the name is ${c.name.length} characters and has no short display name`);
     const bp = blurbProblem(c.blurb); if (bp) E(`${id}: blurb: ${bp}`);
+    // An idea taught in two subjects shows one blurb on both subjects' lessons, so the blurb names neither subject.
+    const field = /\b(biology|psychology|sociology)\b/i.exec(c.blurb)?.[0];
+    const taughtIn = new Set(c.rungs.filter((r) => r.role === 'core').map((r) => site.lessons.get(r.lesson)?.subject).filter(Boolean));
+    if (field && taughtIn.size > 1) E(`${id}: blurb names ${field.toLowerCase()}, but the idea is also taught in ${[...taughtIn].filter((x) => x !== field.toLowerCase()).join(' and ')}: say it in words that fit both`);
     if (c.aliases.length > LIMITS.aliasMax) E(`${id}: ${c.aliases.length} aliases (limit ${LIMITS.aliasMax})`);
     if (c.aliases.length < LIMITS.aliasMin) W(`${id}: only ${c.aliases.length} alias(es); a concept needs ${LIMITS.aliasMin} to ${LIMITS.aliasMax} everyday phrases to be found`);
     for (const a of c.aliases) {
