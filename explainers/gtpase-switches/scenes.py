@@ -44,7 +44,7 @@ def membrane(receptor_on=False):
     col = TEAL if receptor_on else SLATE
     # seven passes through the membrane: cup on the OUTER face for the hormone, inner side in the cytosol, where it meets the G protein
     cup = Arc(radius=0.36, start_angle=PI, angle=PI, arc_center=[-4.35, 3.24, 0], color=col, stroke_width=9)
-    stalk = VGroup(*[Line([-4.35 + 0.15 * k, 2.88 + 0.012 * k * k, 0], [-4.35 + 0.15 * k, 1.66, 0], color=col, stroke_width=6) for k in range(-3, 4)])
+    stalk = VGroup(*[Line([-4.35 + 0.175 * k, 2.88 + 0.012 * k * k, 0], [-4.35 + 0.175 * k, 1.66, 0], color=col, stroke_width=6) for k in range(-3, 4)])
     inner = RoundedRectangle(width=1.60, height=1.34, corner_radius=0.2, color=col, stroke_width=5, fill_color=col, fill_opacity=0.35).move_to([-4.05, 0.97, 0])
     receptor = VGroup(stalk, inner, cup)
     ligand = Dot([-4.35, 3.20, 0], radius=0.22, color=TEAL)
