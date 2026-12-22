@@ -59,29 +59,29 @@
       stage.appendChild(el('text', { x: 8, y: 22, 'font-size': 9, fill: INK }, 'membrane'));
       stage.appendChild(el('text', { x: 8, y: 58, 'font-size': 9, fill: INK }, 'inner face, cytosol'));
       // DAG heads
-      for (const x of [214, 250, 286]) {
+      for (const x of [104, 120, 136]) {
         stage.appendChild(el('rect', { x: x - 6, y: 42, width: 12, height: 8, rx: 2, fill: hasDag ? '#7a5ea8' : '#fff', stroke: hasDag ? '#7a5ea8' : FAINT, 'stroke-width': 1.2 }));
       }
-      stage.appendChild(el('text', { x: 250, y: 22, 'font-size': 9, 'text-anchor': 'middle', fill: hasDag ? '#7a5ea8' : INK }, hasDag ? 'DAG present' : 'no DAG'));
+      stage.appendChild(el('text', { x: 120, y: 22, 'font-size': 9, 'text-anchor': 'middle', fill: hasDag ? '#7a5ea8' : INK }, hasDag ? 'DAG present' : 'no DAG'));
       // calcium dots
-      if (hasCa) for (const [x, y] of [[104, 62], [136, 74], [78, 80], [150, 58]]) {
+      if (hasCa) for (const [x, y] of [[178, 48], [198, 47], [218, 49], [238, 47]]) {
         stage.appendChild(el('circle', { cx: x, cy: y, r: 3.2, fill: '#b8860b' }));
       }
-      stage.appendChild(el('text', { x: 140, y: 22, 'font-size': 9, 'text-anchor': 'middle', fill: hasCa ? '#b8860b' : INK }, hasCa ? 'calcium high' : 'calcium low'));
-      // kinase: C2, C1, pseudosubstrate, kinase domain
-      const y = both ? 52 : 112, x0 = 100, w = 40;
+      stage.appendChild(el('text', { x: 212, y: 22, 'font-size': 9, 'text-anchor': 'middle', fill: hasCa ? '#b8860b' : INK }, hasCa ? 'calcium high' : 'calcium low'));
+      // kinase: C1, C2, kinase domain, and the pseudosubstrate; one signal alone brings it part of the way
+      const y = both ? 52 : hasCa || hasDag ? 74 : 112, x0 = 100, w = 40;
       const kh = both ? 24 : 36;
       const blocks: { name: string; fill: string; on: boolean }[] = [
-        { name: 'C2', fill: '#b8860b', on: hasCa },
         { name: 'C1', fill: '#7a5ea8', on: hasDag },
+        { name: 'C2', fill: '#b8860b', on: hasCa },
       ];
       blocks.forEach((b, i) => {
         const x = x0 + i * (w + 4);
         stage.appendChild(el('rect', { x, y, width: w, height: 24, rx: 5, fill: '#fff' }));
         stage.appendChild(el('rect', { x, y, width: w, height: 24, rx: 5, fill: b.fill, opacity: b.on ? 1 : 0.45 }));
         stage.appendChild(el('text', { x: x + w / 2, y: y + 16, 'font-size': 10, 'text-anchor': 'middle', 'font-weight': 700, fill: '#fff' }, b.name));
-        if (b.on && !both) stage.appendChild(el('text', { x: x + w / 2, y: y - 4, 'font-size': 9, 'text-anchor': 'middle', fill: b.fill }, 'weak contact'));
-        if (both) stage.appendChild(el('line', { x1: x + w / 2, y1: y, x2: x + w / 2, y2: 44, stroke: b.fill, 'stroke-width': 1.5, 'stroke-dasharray': '2 2' }));
+        if (b.on && !both) stage.appendChild(el('text', { x: x + w / 2 + 5, y: y - 6, 'font-size': 9, fill: b.fill }, 'weak contact'));
+        if (b.on) stage.appendChild(el('line', { x1: x + w / 2, y1: y, x2: x + w / 2, y2: 44, stroke: b.fill, 'stroke-width': 1.5, 'stroke-dasharray': '2 2' }));
       });
       const kx = x0 + 2 * (w + 4);
       stage.appendChild(el('rect', { x: kx, y, width: 92, height: kh, rx: 5, fill: '#4b4b55' }));

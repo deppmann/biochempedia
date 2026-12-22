@@ -181,19 +181,19 @@
           msg = `No synaptic conductance is open, so the cell sits at rest, −65 mV, with input resistance 100 MΩ and τ 20 ms. Nothing moves; raise gₑ or gᴵ.`;
         } else if (gi === 0) {
           msg = `gₑ = ${ge.toFixed(1)} nS pulls the voltage toward Eₑ = 0 mV: steady voltage ${mv(v)} mV, reached with τ_eff = ${tau.toFixed(1)} ms. ` +
-            (tc !== null ? `That is above threshold, so the trace crosses −50 mV at ${tc.toFixed(1)} ms (in this sketch the cell is treated as firing there).` : `That stays below threshold: no spike in this sketch.`) +
+            (tc !== null ? `That is above threshold, so the trace crosses −50 mV at ${tc.toFixed(1)} ms (in this sketch the cell is treated as firing there).` : (v > THR - 1e-9 ? `That is right at threshold, which the trace nears but never reaches: no spike in this sketch.` : `That stays below threshold: no spike in this sketch.`)) +
             (ge > 5 ? ` The depolarization is ${(v - EL).toFixed(1)} mV, not the ${(ge / 5 * (vss(5, 0, ei) - EL)).toFixed(1)} mV that scaling the gₑ = 5 nS result by ${(ge / 5).toFixed(1)} would give: as the voltage nears Eₑ each added conductance pushes less (sublinear).` : '');
         } else if (ge === 0) {
           if (near) msg = `The trace does not move: with Eᴵ at rest the steady voltage stays ${mv(v)} mV. Yet total conductance is now ${gt.toFixed(0)} nS, so input resistance has fallen to ${rin.toFixed(1)} MΩ and τ to ${tau.toFixed(1)} ms. Add excitation to see what that does.`;
           else if (ei < EL) msg = `Eᴵ is below rest, so this conductance pulls the voltage down toward ${mv(ei, 0)} mV, to ${mv(v)} mV, and also lowers input resistance (${rin.toFixed(1)} MΩ) and τ (${tau.toFixed(1)} ms).`;
-          else msg = `Eᴵ lies between rest and threshold, so the input pulls the voltage up toward Eᴵ, to ${mv(v)} mV, while holding it below threshold. With excitation it may cross, and in Gulledge and Stuart’s rat layer 5 cells the sign of a GABA input depended on timing and site, which constant conductances here cannot show.`;
+          else msg = `Eᴵ lies between rest and threshold, so the input pulls the voltage up toward Eᴵ, to ${mv(v)} mV, while holding it below threshold. With excitation it may cross, and in Gulledge and Stuart’s rat layer 5 cells whether a GABA input helped or hindered firing depended on timing and site, which constant conductances here cannot show.`;
         } else {
           const how = near
-            ? `Eᴵ sits at rest, so gᴵ adds no pull of its own; it enlarges the total conductance (input resistance ${rin.toFixed(1)} MΩ, τ_eff ${tau.toFixed(1)} ms).`
+            ? `Eᴵ sits at rest, so gᴵ pulls any depolarization back toward rest; it enlarges the total conductance (input resistance ${rin.toFixed(1)} MΩ, τ_eff ${tau.toFixed(1)} ms).`
             : ei < EL ? `Eᴵ is below rest, so gᴵ also pulls the voltage down, besides enlarging the total conductance (τ_eff ${tau.toFixed(1)} ms).`
             : v0 > ei ? `Eᴵ is above rest, but excitation carries the voltage past it, so gᴵ pulls the voltage back down toward Eᴵ, besides enlarging the total conductance (τ_eff ${tau.toFixed(1)} ms).`
             : `Eᴵ is above rest but below threshold, so gᴵ also pulls the voltage up toward Eᴵ, besides enlarging the total conductance (τ_eff ${tau.toFixed(1)} ms).`;
-          if (t0 !== null && tc === null) msg = `Excitation alone would settle at ${mv(v0)} mV and cross at ${t0.toFixed(1)} ms. With the inhibitory conductance the steady voltage is ${mv(v)} mV, below threshold: no spike. ${how}`;
+          if (t0 !== null && tc === null) msg = `Excitation alone would settle at ${mv(v0)} mV and cross at ${t0.toFixed(1)} ms. With the inhibitory conductance the steady voltage is ${mv(v)} mV, ${v > THR - 1e-9 ? 'right at threshold, which the trace never reaches' : 'below threshold'}: no spike. ${how}`;
           else if (t0 !== null && tc !== null) msg = `Even with the inhibitory conductance the steady voltage, ${mv(v)} mV, is above threshold; the crossing comes at ${tc.toFixed(1)} ms (excitation alone: ${t0.toFixed(1)} ms). ${how}`;
           else msg = `Steady voltage ${mv(v)} mV (excitation alone: ${mv(v0)} mV). Neither reaches −50 mV, so no spike either way in this sketch. ${how}`;
         }

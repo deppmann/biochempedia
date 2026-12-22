@@ -202,28 +202,32 @@ class S00Link(WorkbenchScene, TitleCard):
             c = long_pair(origin=(-5.0, 0, 0), length=10.0, offset=.9, slide=sl.get_value(),
                           curved=.06 * (1 - cut.get_value()), links=False, anchor=False)
             k = cut.get_value()
+            cv = .06 * (1 - k)
+
+            def on(s, off):
+                if cv < 1e-6:
+                    return np.array([-5 + s, off, 0])
+                return np.array([-5 + np.sin(cv * s) / cv - off * np.sin(cv * s), (1 - np.cos(cv * s)) / cv + off * np.cos(cv * s), 0])
             for s in np.linspace(1.2, 8.8, 5):
                 if k < .5:
-                    c.add(Line([-5 + s, -.45, 0], [-5 + s, .45, 0], color=ORANGE, stroke_width=6))
+                    c.add(Line(on(s, -.45), on(s, .45), color=ORANGE, stroke_width=6))
                 else:
-                    c.add(Line([-5 + s, -.45, 0], [-5 + s, .45, 0], color=ORANGE, stroke_width=6).set_opacity(.25))
-                    c.add(T("×", 44, RED).move_to([-5 + s, 0, 0]))
+                    c.add(Line(on(s, -.45), on(s, .45), color=ORANGE, stroke_width=6).set_opacity(.25))
+                    c.add(T("×", 44, RED).move_to(on(s, 0)))
             for i, s in enumerate(np.linspace(.8, 8.4, 8)):
                 ph = (sl.get_value() * 3 + i * .37) % 1
                 x = s + .3 * np.sin(2 * PI * ph)
-                c.add(VGroup(Line([-5 + x, -.45, 0], [-5 + x + .35, -.1, 0], color=YELLOW, stroke_width=8),
-                             Dot([-5 + x + .35, -.1, 0], .13, color=YELLOW)))
+                c.add(VGroup(Line(on(x, -.45), on(x + .35, -.1), color=YELLOW, stroke_width=8),
+                             Dot(on(x + .35, -.1), .13, color=YELLOW)))
             sc = lerp(1, .26, u.get_value())
             c.scale(sc, about_point=ORIGIN)
             c.move_to(C0 * (1 - u.get_value()) + C1 * u.get_value())
             return c
         m = always_redraw(pair)
-        brand = T("BIOCHEMISTRYPEDIA", 22, TEAL, weight=BOLD).move_to([0, 3.0, 0])
-        title = T(self.TITLE, 46, font=TITLE_FONT).move_to([0, 2.3, 0])
         self.add(m)
-        self.play(sl.animate.set_value(.25), FadeIn(brand), FadeIn(title), run_time=1.5, rate_func=linear)
-        self.at("cut the links")
-        self.play(cut.animate.set_value(1), FadeOut(brand), FadeOut(title), run_time=.6)
+        self.wait(1.5)
+        self.at("in a drawing")
+        self.play(cut.animate.set_value(1), run_time=.6)
         self.at("doublets slid")
         self.play(sl.animate.set_value(1.6), run_time=2.9, rate_func=smooth)
         self.at("turn the question")

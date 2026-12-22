@@ -111,7 +111,7 @@
 
       bar(52, `Control, C = ${f1(C)} (${sg(aC)} points)`, C, ACCENT);
       bar(100, `Manipulated, M = ${f1(M)} (${sg(aM)} points)`, M, ACCENT);
-      if (M < 50) plot.appendChild(txt(Math.min(CH + 4, 250), 128, 'below chance, not indifference', 'start', { fill: ORANGE, 'font-weight': 700 }));
+      if (M < 50) plot.appendChild(txt(Math.min(CH + 4, 250), 128, 'below chance, sucralose preference not shown', 'start', { fill: ORANGE, 'font-weight': 700 }));
 
       // fraction lost
       plot.appendChild(txt(12, 204, isGlu ? 'Fraction lost: not computed for this group' : defined ? `Fraction of control advantage lost = ${f2(frac)}` : 'Fraction lost: undefined (C is 50 or below)', 'start', { 'font-size': 10, 'font-weight': 700, fill: ORANGE }));
@@ -137,12 +137,12 @@
       const parts: string[] = [];
       if (cur === 'ctrl') {
         parts.push(lessonVals
-          ? `The lesson’s group “${cs.name}” (N = ${cs.n}, mice): C = ${f1(cs.c)} percent sucrose. M is set equal to C as a sketch convention; the lesson gives no manipulated group here.`
-          : `In this sketch C = ${f1(C)} and M = ${f1(M)} are values set here; the lesson’s controls showed a ${f1(cs.c)} percent sucrose preference, measured as the share of total intake (N = ${cs.n}, mice), and M is set equal to C only as a sketch convention because the lesson gives no manipulated group here.`);
+          ? `The lesson’s group “${cs.name}” (N = ${cs.n}, mice): C = ${f1(cs.c)} percent sucrose. M is set equal to C as a sketch convention; the lesson compares these controls with the silenced mice.`
+          : `In this sketch C = ${f1(C)} and M = ${f1(M)} are values set here; the lesson’s controls showed a ${f1(cs.c)} percent sucrose preference, measured as the share of total intake (N = ${cs.n}, mice), and the button starts M equal to C only as a sketch convention because the lesson gives no manipulated group here.`);
       } else if (lessonVals) {
         parts.push(`The lesson’s group “${cs.name}” (N = ${cs.n}, mice): C = ${f1(cs.c)} and M = ${f1(cs.m)} percent sucrose.`);
       } else {
-        parts.push(`In this sketch C = ${f1(C)} and M = ${f1(M)} percent sucrose are values set here, not the lesson’s ${f1(cs.c)} and ${f1(cs.m)} for “${cs.name}” (N = ${cs.n}).`);
+        parts.push(`In this sketch C = ${f1(C)} and M = ${f1(M)} percent sucrose. The lesson’s pair for “${cs.name}” (N = ${cs.n}) is ${f1(cs.c)} and ${f1(cs.m)}.`);
       }
       if (isGlu) {
         parts.push('Its matching control is the 82.4 percent the same four mice showed under vehicle, not the 90.8 percent light control, which came from a separate cohort. The lesson gives the drop in points but no fraction lost for this group, so no fraction is computed here.');
@@ -157,10 +157,10 @@
         parts.push(`The advantage is ${f1(aC)} points in C and ${f1(aM)} in M; ${f1(lost)} points were lost, which is ${f2(frac)} of the control advantage (about ${pct(frac)} percent).`);
       }
       if (M < 50) {
-        parts.push(`M is ${f1(50 - M)} points below chance, and below chance is not indifference.`);
+        parts.push(`M is ${f1(50 - M)} points below chance, but that alone does not establish a preference for sucralose.`);
       }
       if (cur === 'sil' && lessonVals) {
-        parts.push('The lesson’s guard: locomotion and 24-hour food and water intake were unchanged in the silenced mice, so this is not malaise.');
+        parts.push('The lesson’s guard: locomotion and 24-hour food and water intake were unchanged in the silenced mice, which argues against malaise.');
       }
       parts.push('With N of 4 to 8 the percentages carry wide uncertainty that the arithmetic hides.');
       why.textContent = parts.join(' ');

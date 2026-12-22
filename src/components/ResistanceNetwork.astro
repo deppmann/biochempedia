@@ -25,7 +25,7 @@
     <label class="rn-slabel"><span>Muscle arteriolar radius <em data-out="r">×1.00</em> <small>(resting = ×1.00)</small></span>
       <input type="range" data-in="r" min="0.7" max="1.6" step="0.01" value="1" />
     </label>
-    <label class="rn-slabel"><span>Feeding arteries, capillary recruitment and veins <em data-out="feed">×1.00</em> <small>(×1.00 = 4 + 6 + 6 = 16)</small></span>
+    <label class="rn-slabel"><span>Resistance of feeding arteries, capillaries and veins <em data-out="feed">×1.00</em> <small>(×1.00 = 4 + 6 + 6 = 16)</small></span>
       <input type="range" data-in="feed" min="0.25" max="1" step="0.05" value="1" />
     </label>
     <label class="rn-slabel"><span>Cardiac output <em data-out="co">6.0</em> L per min <small>(worked problem: 6.0)</small></span>
@@ -222,8 +222,8 @@
         x += w;
       }
       const xTick = 8 + ((MAP_WORKED - PRA) / P_SCALE) * PW;
-      plot!.appendChild(el('line', { x1: xTick, y1: 226, x2: xTick, y2: 250, stroke: INK, 'stroke-width': 1, 'stroke-dasharray': '2 2' }));
-      text(xTick + 3, 257, '90: worked problem’s drive', { fill: '#6b6b76' });
+      if (drive <= P_SCALE) plot!.appendChild(el('line', { x1: xTick, y1: 226, x2: xTick, y2: 250, stroke: INK, 'stroke-width': 1, 'stroke-dasharray': '2 2' }));
+      if (drive <= P_SCALE) text(xTick + 3, 257, '90: worked problem’s drive', { fill: '#6b6b76' });
       text(8, 257, drive > P_SCALE ? `Drop ${f1(drive)} mmHg, off scale` : `Drop across the bed ${f1(drive)} mmHg`, { 'font-weight': 700 });
       text(22, 270, 'Segment', { fill: '#6b6b76' });
       text(210, 270, 'drop, mmHg', { 'text-anchor': 'end', fill: '#6b6b76' });
@@ -249,7 +249,7 @@
       if (Math.abs(feed - 1) > 1e-9) {
         lines.push(`In this sketch, dilating the feeding arteries, recruiting capillaries and widening the veins to ${f2(feed)} times their resistance lowers them together from 16.0 to ${f1(rFeed)} mmHg min per L; spreading the change evenly across them is made up for the sketch.`);
       }
-      if (Math.abs(rMuscle - 8) < 0.15) {
+      if (Math.abs(rMuscle - 8) < 0.15 && Math.abs(k - 1) < 1e-9) {
         lines.push(`This is about the lesson’s exercise step, a muscle bed of 8: the lesson gives MAP 39 mmHg if output stays at 6.0 L per min, and output 15 L per min if MAP is held at 93, with the muscle’s share of output rising from about 38 to 75 percent.`);
       }
       if (Math.abs(k - 1) < 1e-9) {

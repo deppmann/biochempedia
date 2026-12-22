@@ -56,7 +56,7 @@
     let open = false, pumps = true, c = REST, touched = false, everOpened = false;
     let timer: number | undefined;
     const source = () => (Array.from(srcs).find((r) => r.checked)!.value as 'out' | 'store');
-    const srcLevel = () => (source() === 'out' ? Math.log10(1.5e-3) : STORE);
+    const srcLevel = () => (source() === 'out' ? Math.log10(1.5e-3) : STORE - 1);
 
     function target(): number | null {
       if (open) return pumps ? PEAK : Math.max(c, srcLevel()); // pumps off: nothing opposes the flow; no net flow once level equals the source
@@ -112,7 +112,8 @@
         const from = source() === 'out' ? cols[0].x + bw : cols[2].x;
         const to = source() === 'out' ? cols[1].x : cols[1].x + bw;
         const y = source() === 'out' ? yOf(-3.3) : yOf(-3.6);
-        stage.appendChild(arrow(from + (source() === 'out' ? 2 : -2), y, to + (source() === 'out' ? -2 : 2), y, ORG));
+        const a = from + (source() === 'out' ? 2 : -2), b = to + (source() === 'out' ? -2 : 2);
+        if (pumps || Math.abs(c - srcLevel()) > 0.02) stage.appendChild(!pumps && c > srcLevel() ? arrow(b, y, a, y, ORG) : arrow(a, y, b, y, ORG));
         stage.appendChild(el('text', { x: (from + to) / 2, y: 26, 'font-size': 9, 'text-anchor': 'middle', fill: INK }, 'channel open'));
       }
       // pump arrows: cytosol -> outside and cytosol -> store (dashed)
@@ -132,8 +133,8 @@
     function say() {
       const s = source() === 'out' ? 'the outside' : 'the store';
       const gradient = source() === 'out'
-        ? 'about 1 to 2 mM there against about 100 nM in the cytosol, ten to twenty thousand times higher'
-        : 'several hundred µM there against about 100 nM in the cytosol';
+        ? 'about 1 to 2 mM there against about 100 nM in the resting cytosol, ten to twenty thousand times higher'
+        : 'several hundred µM there against about 100 nM in the resting cytosol';
       const atRest = Math.abs(c - REST) < 0.02;
       const atPeak = Math.abs(c - PEAK) < 0.02;
       const atSrc = c >= srcLevel() - 0.02;
@@ -148,8 +149,8 @@
           : `Channel open: calcium is moving from ${s} into the cytosol, because it is far more concentrated there (${gradient}). The lesson says the cytosol rises about tenfold, to about 1 µM. The speed is this sketch's.`;
       } else if (open && !pumps) {
         t = atSrc
-          ? `Channel open, pumps and buffers off: in this sketch the cytosol has reached the level of ${s}, so there is no gradient left to drive calcium through the channel. The lesson gives no number for this; the bar is not a prediction.`
-          : `Channel open, pumps and buffers off: calcium keeps flowing in from ${s} and nothing takes it out. In this sketch the level climbs past the lesson's 1 µM toward the level of the source; the lesson gives no number for that, so the bar is not a prediction.`;
+          ? `Channel open, pumps and buffers off: ${source() === 'out' ? 'in this sketch the cytosol has reached the level of the outside, so there is no concentration gradient left to drive calcium through the channel' : 'the store is not being refilled, so it supports only a limited release, and in this sketch the cytosol stops rising well below the store’s starting level'}. The lesson gives no number for this; the bar is not a prediction.`
+          : `Channel open, pumps and buffers off: calcium keeps flowing in from ${s} and nothing takes it out. In this sketch the level climbs past the lesson's 1 µM ${source() === 'out' ? 'toward the level of the outside' : 'but stops well below the store’s starting level, because a store that is not refilled supports only a limited release'}; the lesson gives no number for that, so the bar is not a prediction.`;
       } else if (!open && pumps) {
         t = atRest && !everOpened
           ? 'Channel closed: the cytosol sits near 100 nM, kept there by the pumps and buffers. Open the channel to see what the gradient does.'
@@ -158,7 +159,7 @@
           : 'Channel closed: the pumps, the exchanger and the buffers are taking calcium out of the cytosol again, and the signal ends as the level falls back toward 100 nM. Calcium is an element, so removal is the only way to end it.';
       } else {
         t = atRest
-          ? 'Channel closed, pumps and buffers off: nothing has been added yet, so the cytosol stays near 100 nM. Open the channel to see what the missing pumps would cost.'
+          ? 'Channel closed, pumps and buffers off: this sketch keeps the cytosol near 100 nM, but a real cell must keep pumping to stay there. Open the channel to see what the missing pumps would cost.'
           : 'Channel closed, pumps and buffers off: nothing takes calcium out. No enzyme can break calcium down, so in this sketch the cytosol stays where it is. In the lesson the signal ends only when pumps, exchangers and buffers take the ion out of the cytosol.';
       }
       if (status.textContent !== t) status.textContent = t;
