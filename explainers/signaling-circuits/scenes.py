@@ -163,20 +163,6 @@ def local_pool_world():
 
 
 # --------------------------------------------------------------------------- scenes
-def shimmer(scene, y=0.0, h=3.4, w=2.4, x0=-6.0, x1=6.0, speed=1.7, color=BLUE, op=.16):
-    """A soft translucent band that drifts across the stage behind everything, so long holds keep moving."""
-    band = Rectangle(width=w, height=h, stroke_opacity=0, fill_color=color, fill_opacity=op).set_z_index(-1)
-    band.move_to([x0, y, 0])
-    def drift(m, dt):
-        x = m.get_x() + speed * dt
-        if x > x1:
-            x = x0
-        m.set_x(x)
-    band.add_updater(drift)
-    scene.add(band)
-    return band
-
-
 class S00Hook(SpokenScene):
     def construct(self):
         world = rod_world(include_photon=True)
@@ -205,7 +191,6 @@ class S02DarkCurrent(SpokenScene):
         world = rod_world(include_photon=True)
         animate_rod_idle(world)
         self.add(world, scope_tag("schematic"))
-        shimmer(self, y=-.3, h=3.6, color=TEAL)
         self.play(Indicate(world.channels, color=GREEN), Indicate(world.cgmp, color=TEAL), run_time=1.1)
         self.at("ions carry")
         self.play(world.ions.animate.shift(UP * .42), run_time=1.2, rate_func=there_and_back)
@@ -291,7 +276,6 @@ class S04StepTypes(SpokenScene):
     def construct(self):
         g = gain_world(True)
         self.add(g)
-        shimmer(self, y=0, h=4.6, color=BLUE)
         self.play(Indicate(g.cards[0], color=BLUE), Indicate(g.factors[0], color=GOLD), run_time=1.0)
         self.play(Indicate(g.equation, color=GOLD), run_time=1.0)
         self.play(Indicate(g.cards[2], color=BLUE), Indicate(g.factors[2], color=GOLD), run_time=1.0)
@@ -319,7 +303,6 @@ class S05RateLifetime(SpokenScene):
         targets = VGroup(*[Square(.42, color=BLUE, fill_color=BLUE, fill_opacity=.65) for _ in range(12)]).arrange(RIGHT, buff=.22).move_to([0, -1.3, 0])
         count = ValueTracker(0)
         read = counter("targets reached: {:.0f}", count, at=[0, -2.25, 0], size=32, color=TEXT)
-        shimmer(self, y=0, h=4.6, color=BLUE)
         self.play(FadeIn(catalyst), Create(timer), run_time=.8)
         self.at("working faster")
         self.add(read)
@@ -389,7 +372,6 @@ class S08Reveal(SpokenScene):
         routes = route_world(True, simple=True)
         hidden = route_world(False)
         self.add(hidden)
-        shimmer(self, y=0, h=4.6, color=BLUE)
         self.play(swap(hidden.title, routes.title),
                   swap(hidden.outputs[0], routes.outputs[0]),
                   swap(hidden.outputs[1], routes.outputs[1]), run_time=1.2)
@@ -407,7 +389,6 @@ class S08Scope(SpokenScene):
         backdrop = RoundedRectangle(width=12.55, height=6.35, corner_radius=.28,
                                     stroke_opacity=0, fill_color=BLUE, fill_opacity=.075).set_z_index(-2)
         self.add(backdrop)
-        shimmer(self, y=0, h=4.6, color=BLUE)
         labels = ["saturation ?", "shared substrate ?", "deactivation ?", "feedback ?"]
         colors = [GOLD, TEAL, RED, RED]
         cards = VGroup(*[boxed_label(t, c, size=28, box=(2.7, .72)) for t, c in zip(labels, colors)]).arrange(RIGHT, buff=.38)

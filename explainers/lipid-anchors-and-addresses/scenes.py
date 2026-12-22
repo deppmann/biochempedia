@@ -50,16 +50,6 @@ def ambient_motes(n=14, y0=-2.2, y1=0.1, x0=-4.6, x1=4.6, seed=3):
 
         d.add_updater(upd)
         motes.add(d)
-    band = Rectangle(width=12.2, height=0.45, stroke_width=0, fill_color=WHITE, fill_opacity=0.07)
-    band.move_to([0, -3.0, 0])
-    bc = [0.0]
-
-    def sweep(m, dt):
-        bc[0] += dt
-        m.move_to([0, -3.0 + 3.9 * ((bc[0] / 7.0) % 1.0), 0])
-
-    band.add_updater(sweep)
-    motes.add(band)
     motes.set_z_index(-4)
     return motes
 

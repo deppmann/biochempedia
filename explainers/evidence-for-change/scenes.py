@@ -114,25 +114,6 @@ def grains(n=12, box=(-5.7, 5.7, -2.6, 2.1), color=SAND, speed=0.12):
     return dots
 
 
-def shimmer_band(y=0.0, width=9.2, color=GREY):
-    """A persistent scan across an explicitly uncertain interval."""
-    mark = Rectangle(width=0.85, height=0.88, stroke_width=0,
-                     fill_color=color, fill_opacity=0.20).move_to([-width / 2, y, 0])
-    mark._left = -width / 2
-    mark._right = width / 2
-    mark._scan_t = 0.0
-
-    def scan(mob, dt):
-        mob._scan_t += dt
-        mob.shift(RIGHT * 0.90 * dt)
-        mob.set_fill(color, opacity=0.12 + 0.43 * (0.5 + 0.5 * np.sin(6.0 * mob._scan_t)))
-        if mob.get_left()[0] > mob._right:
-            mob.shift(LEFT * (width + mob.width))
-
-    mark.add_updater(scan)
-    return mark
-
-
 def breathe_fill(mob, color, lo=0.12, hi=0.34, speed=1.7):
     """Keep a named block active while its explanatory sentence lands."""
     mob._breathe_t = 0.0
@@ -225,7 +206,6 @@ def observed_pair(include_question=False):
     pair.low_shell, pair.high_shell = low_shell, high_shell
     pair.missing, pair.missing_label = missing, missing_label
     pair.add(grains(7, box=(-4.7, 4.7, -1.95, 1.95), speed=0.035))
-    pair.add(shimmer_band())
     if include_question:
         pair.add(question_card("Does a gap erase the observed pattern?", y=-3.15, max_w=10.6))
     return pair
@@ -396,8 +376,7 @@ class S05Predict(SpokenScene):
                             fill_color=GREY, fill_opacity=0.10)
         missing_label = T("missing layer", 30, GREY).move_to(missing)
         missing_label.layout_ok = True
-        shimmer = shimmer_band()
-        self.play(FadeIn(missing), FadeIn(missing_label), FadeIn(shimmer), run_time=0.4)
+        self.play(FadeIn(missing), FadeIn(missing_label), run_time=0.4)
         missing_label._t = 0.0
         def _bob(mob, dt):
             missing_label._t += dt
@@ -493,18 +472,6 @@ class S08Timeline(SpokenScene):
             branches.add(stem, dot)
             labels.add(lab)
         pulse(base[0], base=7, amp=2.0, speed=1.6)
-        scan = Rectangle(width=0.28, height=4.6, stroke_width=0, fill_color=GOLD,
-                         fill_opacity=0.16).move_to([-5.6, 0.35, 0])
-        scan._x0 = -5.6
-
-        def scan_time(mob, dt):
-            mob.shift(RIGHT * 1.15 * dt)
-            if mob.get_x() > 5.6:
-                mob.set_x(mob._x0)
-
-        scan.add_updater(scan_time)
-        scan.set_z_index(-1)
-        self.add(scan)
         self.at("not one ladder")
         staircase = VGroup(*[Line([-5.55 + i * 0.90, -2.65 + i * 0.20, 0],
                                     [-4.75 + i * 0.90, -2.65 + i * 0.20, 0], color=GREY,

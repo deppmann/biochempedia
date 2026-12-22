@@ -452,14 +452,7 @@ class S11Rule(SpokenScene):
                        arrow([xs[2]+0.8, 0.2, 0], [xs[3]-1.0, 0.2, 0]))
         track = RoundedRectangle(corner_radius=0.3, width=12.75, height=4.15, stroke_width=0,
                                  fill_color=TEAL, fill_opacity=0.17).move_to([0, 0.25, 0])
-        scan = Rectangle(width=1.3, height=3.8, stroke_width=0, fill_color=TEAL,
-                         fill_opacity=0.13).move_to([-5.55, 0.25, 0])
-        def move_scan(mob, dt):
-            mob.shift(RIGHT * 1.7 * dt)
-            if mob.get_x() > 5.75:
-                mob.move_to([-5.75, 0.25, 0])
-        scan.add_updater(move_scan)
-        self.play(FadeIn(track), FadeIn(scan), Create(change[0]), FadeIn(change[1]), run_time=0.8)
+        self.play(FadeIn(track), Create(change[0]), FadeIn(change[1]), run_time=0.8)
         change[0].add_updater(lambda mob, dt: mob.rotate(0.05 * dt))
         self.at("start of an explanation")
         self.play(GrowArrow(links[0]), FadeIn(test), run_time=0.8)
