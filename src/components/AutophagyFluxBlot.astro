@@ -57,6 +57,7 @@
   };
   const REF_FLUX = 1.0; // control: 2.0 - 1.0
   const REF_STEADY = 1.0;
+  const REF_MADE = 2.0; // control, with bafilomycin
   function el(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
     const e = document.createElementNS(NS, name);
     for (const k in attrs) e.setAttribute(k, String(attrs[k]));
@@ -171,7 +172,10 @@
       const r = V.flux / REF_FLUX;
       let s = `Flux = ${f1(V.withb)} − ${f1(V.without)} = ${f1(V.flux)}, which is ${r.toFixed(1)} times the control flux. `;
       if (r >= 1.25) {
-        s += 'More autophagosomes are made and destroyed: flux is up, which supports induction.';
+        s += 'More LC3-II is being destroyed than in control: flux is up. ';
+        s += V.withb >= 1.25 * REF_MADE ? 'More was made as well, which supports induction.'
+          : V.withb <= 0.75 * REF_MADE ? 'But less was made than in control, so this is faster destruction, not induction.'
+          : 'About as much was made as in control, so this is mostly faster destruction, not induction.';
       } else if (r <= 0.75) {
         s += 'Less LC3-II is being destroyed than in control.';
         if (steady >= 1.25) s += ' LC3-II at steady state is high, but flux is low: this is the pattern of a block at fusion or degradation, not induction.';
