@@ -206,40 +206,20 @@ def make_irs1(x=-2.95, y_in=0.90, scale=1.0, active=False):
 
 def make_pi3k(pos=(-0.96, -0.5, 0), open_angle=0.0, scale=1.0, blocked=False):
     """Two-block sky-blue PI 3-kinase:
-    - Regulatory block (smaller) with two notched SH2 cups on its left face
-    - Catalytic block (larger) with an upward-facing active-site notch
+    - Regulatory block with two SH2 cups on its left face, spaced like IRS-1's phosphotyrosines
+    - Catalytic block whose open top holds a lipid head at the membrane. When active, the regulatory block loosens its hold on it.
     """
-    reg_pts = [
-        [-0.52, 0.44, 0],
-        [0.05, 0.44, 0],
-        [0.05, -0.44, 0],
-        [-0.52, -0.44, 0],
-        [-0.52, -0.30, 0],
-        [-0.34, -0.25, 0],
-        [-0.34, -0.09, 0],
-        [-0.52, -0.04, 0],
-        [-0.52, 0.06, 0],
-        [-0.34, 0.11, 0],
-        [-0.34, 0.27, 0],
-        [-0.52, 0.32, 0],
-    ]
+    def bay(y):      # a round cup, 0.29 deep, for one phosphotyrosine
+        return [[-0.55 + 0.29 * np.sin(a), y + 0.29 * np.cos(a), 0] for a in np.linspace(0, PI, 14)][::-1]
+    reg_pts = [[-0.55, 0.78, 0], [0.05, 0.78, 0], [0.05, -0.78, 0], [-0.55, -0.78, 0], *bay(-0.358), *bay(0.358)]
     reg = Polygon(*reg_pts, stroke_color=SKY, stroke_width=2.6, fill_color=SKY, fill_opacity=0.38)
-
-    cat_pts = [
-        [0.08, 0.46, 0],
-        [0.50, 0.46, 0],
-        [0.54, 0.22, 0],
-        [0.80, 0.22, 0],
-        [0.84, 0.46, 0],
-        [1.16, 0.46, 0],
-        [1.16, -0.48, 0],
-        [0.08, -0.48, 0],
-    ]
+    cat_pts = [[0.08, 0.50, 0], [0.27, 0.50, 0], [0.27, 0.27, 0], [1.17, 0.27, 0], [1.17, 0.50, 0], [1.36, 0.50, 0], [1.36, -0.50, 0], [0.08, -0.50, 0]]
     cat = Polygon(*cat_pts, stroke_color=SKY, stroke_width=2.8, fill_color=SKY, fill_opacity=0.44)
+    link = VGroup()
     if open_angle != 0.0:
-        reg.rotate(-open_angle, about_point=np.array([0.06, 0.34, 0.0]))
-
-    g = VGroup(reg, cat)
+        cat.shift(RIGHT * 0.16)
+        link = Line([0.05, -0.2, 0], [0.24, -0.2, 0], color=SKY, stroke_width=5)
+    g = VGroup(reg, cat, link)
     if blocked:
         c = cat.get_center()
         x1 = Line(c + UL * 0.34, c + DR * 0.34, color=RED, stroke_width=6)
@@ -253,10 +233,27 @@ def make_pi3k(pos=(-0.96, -0.5, 0), open_angle=0.0, scale=1.0, blocked=False):
     return g
 
 
+def dock_pi3k(irs, y_in, irs_scale, open_angle=0.0, blocked=False):
+    """PI 3-kinase with both SH2 cups on IRS-1's first two phosphotyrosines; also the PIP2/PIP3 head that its catalytic block holds."""
+    s = 0.894 * irs_scale
+    k = make_pi3k(pos=ORIGIN, open_angle=open_angle, scale=s, blocked=blocked)
+    goal = (np.array(irs.p_spots[0]) + np.array(irs.p_spots[1])) / 2
+    k.shift(goal + RIGHT * 0.02 - np.array([k.reg.get_left()[0], k.reg.get_center()[1], 0]))
+    c = k.cat
+    k.site_x = c.get_center()[0]
+    c.shift(UP * (y_in - 0.30 * s / 0.84 - c.get_top()[1]))      # its open top is at the lipid head, against the membrane
+    if len(k[2].get_all_points()): k[2].shift(UP * 0.02)
+    return k
+
+
+def held_lipid(k, y_in, gold, irs_scale):
+    return make_lipid_tile(k.site_x, y_in=y_in, gold=gold, width=0.66 * irs_scale / 0.94, height=0.38 * irs_scale / 0.94)
+
+
 def make_lipid_tile(x, y_in=0.90, gold=False, width=0.72, height=0.42):
     """One inner-leaflet phospholipid tile.
-    The '3-P' badge sits cleanly ABOVE the short lipid tails inside the bilayer band
-    so neither the tail lines nor the PH pockets below ever cross the '3-P' pill.
+    Tails lie in the membrane; the head faces the cytosol. The '3-P' badge is ON the head, on its cytosolic side,
+    where a PH pocket can hold it.
     """
     col = PIP3_GOLD if gold else SLATE
     fill_op = 0.50 if gold else 0.36
@@ -270,7 +267,7 @@ def make_lipid_tile(x, y_in=0.90, gold=False, width=0.72, height=0.42):
     g = VGroup(tail1, tail2, head)
     if gold:
         # Placed at y_in + 0.50 (bottom at y_in + 0.30, clear of tail tips at y_in + 0.22)
-        badge = make_p_badge("3-P").move_to([x, y_in + 0.50, 0])
+        badge = make_p_badge("3-P", pill_w=0.52, pill_h=0.34).move_to([x, y_in - height - 0.09, 0])
         g.add(badge)
         g.badge = badge
     g.head = head
@@ -288,15 +285,15 @@ def make_akt(pos=(0.0, -1.5, 0), fold_deg=18.0, active=False, scale=1.0):
     fill_op = 0.48 if active else 0.34
 
     ph_pts = [
-        [-0.44, 0.42, 0],
-        [-0.22, 0.42, 0],
+        [-0.50, 0.42, 0],
+        [-0.28, 0.42, 0],
         [-0.18, 0.18, 0],
         [0.0, 0.12, 0],
         [0.18, 0.18, 0],
-        [0.22, 0.42, 0],
-        [0.44, 0.42, 0],
-        [0.44, -0.18, 0],
-        [-0.44, -0.18, 0],
+        [0.28, 0.42, 0],
+        [0.50, 0.42, 0],
+        [0.50, -0.18, 0],
+        [-0.50, -0.18, 0],
     ]
     ph = Polygon(*ph_pts, stroke_color=col, stroke_width=sw, fill_color=col, fill_opacity=fill_op)
 
@@ -338,15 +335,15 @@ def make_akt(pos=(0.0, -1.5, 0), fold_deg=18.0, active=False, scale=1.0):
 def make_pdk1(pos=(-1.8, 0.4, 0), lean=0.0, scale=1.0):
     """Violet PDK1 anchored by its own PH pocket on PIP3, with a kinase arm that leans toward Akt."""
     ph_pts = [
-        [-0.36, 0.34, 0],
-        [-0.18, 0.34, 0],
+        [-0.46, 0.34, 0],
+        [-0.28, 0.34, 0],
         [-0.14, 0.14, 0],
         [0.0, 0.08, 0],
         [0.14, 0.14, 0],
-        [0.18, 0.34, 0],
-        [0.36, 0.34, 0],
-        [0.36, -0.14, 0],
-        [-0.36, -0.14, 0],
+        [0.28, 0.34, 0],
+        [0.46, 0.34, 0],
+        [0.46, -0.14, 0],
+        [-0.46, -0.14, 0],
     ]
     ph = Polygon(*ph_pts, stroke_color=VIOLET, stroke_width=2.6, fill_color=VIOLET, fill_opacity=0.42)
     linker = Line([0.10, -0.11, 0], [0.14, -0.28, 0], color=VIOLET, stroke_width=5.0)
@@ -385,7 +382,7 @@ def akt_dock_pos_for_tile(tile, akt_scale=1.0):
     """Compute Akt center position so its PH cup cradles the bottom of `tile.head` cleanly."""
     probe = make_akt(pos=ORIGIN, fold_deg=18.0, scale=akt_scale)
     cup_top_offset = probe.ph.get_top()[1] - probe.get_center()[1]
-    target_y = tile.head.get_bottom()[1] - cup_top_offset + 0.14 * akt_scale
+    target_y = getattr(tile, "badge", tile.head).get_bottom()[1] - cup_top_offset + 0.14 * akt_scale
     return np.array([tile.head.get_center()[0], target_y, 0.0])
 
 
@@ -393,7 +390,7 @@ def pdk1_dock_pos_for_tile(tile, pdk_scale=1.0):
     """Compute PDK1 center position so its PH cup cradles the bottom of `tile.head` cleanly."""
     probe = make_pdk1(pos=ORIGIN, lean=0.0, scale=pdk_scale)
     cup_top_offset = probe.ph.get_top()[1] - probe.get_center()[1]
-    target_y = tile.head.get_bottom()[1] - cup_top_offset + 0.12 * pdk_scale
+    target_y = getattr(tile, "badge", tile.head).get_bottom()[1] - cup_top_offset + 0.12 * pdk_scale
     return np.array([tile.head.get_center()[0], target_y, 0.0])
 
 
@@ -431,17 +428,19 @@ def build_overview_world(
             extras.add(make_p_badge("P", radius=0.23).move_to(sp))
 
     if pi3k_docked:
-        pi3k = make_pi3k(pos=(-0.92, y_in - 0.65, 0), open_angle=0.40 if pi3k_open else 0.0, scale=0.84, blocked=pi3k_blocked)
+        pi3k = dock_pi3k(irs, y_in, 0.94, 0.40 if pi3k_open else 0.0, pi3k_blocked)
     else:
         pi3k = make_pi3k(pos=(0.3, -1.55, 0), open_angle=0.0, scale=0.84, blocked=pi3k_blocked)
 
+    dock = dock_pi3k(irs, y_in, 0.94, 0.40)
+    site = held_lipid(dock, y_in, n_pip3 > 0, 0.94)
     akt_p_badges = VGroup()
     if akt_docked:
         fold = 115.0 if akt_active else 18.0
         probe = make_akt(pos=ORIGIN, fold_deg=fold, scale=0.88)
         ph_offset = probe.ph.get_center() - probe.get_center()
         cup_top_offset = probe.ph.get_top()[1] - probe.get_center()[1]
-        target_y = tiles[2].head.get_bottom()[1] - cup_top_offset + 0.14 * 0.88
+        target_y = getattr(tiles[2], "badge", tiles[2].head).get_bottom()[1] - cup_top_offset + 0.14 * 0.88
         dpos = np.array([tiles[2].head.get_center()[0] - ph_offset[0], target_y, 0.0])
         akt = make_akt(pos=dpos, fold_deg=fold, active=akt_active, scale=0.88)
         if akt_active:
@@ -453,14 +452,14 @@ def build_overview_world(
 
     pdk1 = VGroup()
     if show_pdk1:
-        ppos = pdk1_dock_pos_for_tile(tiles[0], pdk_scale=0.80)
+        ppos = pdk1_dock_pos_for_tile(tiles[1], pdk_scale=0.80)
         if n_pip3 == 0:
             ppos = ppos + DOWN * 0.45
         pdk1 = make_pdk1(pos=ppos, lean=0.30 if akt_active else 0.0, scale=0.80)
 
     mtorc2 = make_mtorc2(pos=(4.95, -1.10, 0), scale=0.80) if show_mtorc2 else VGroup()
 
-    world = VGroup(bilayer, tiles, rec, irs, pi3k, extras, pdk1, mtorc2, akt, akt_p_badges)
+    world = VGroup(bilayer, tiles, site, rec, irs, pi3k, extras, pdk1, mtorc2, akt, akt_p_badges)
     world.bilayer = bilayer
     world.tiles = tiles
     world.rec = rec
@@ -472,6 +471,8 @@ def build_overview_world(
     world.pdk1 = pdk1
     world.mtorc2 = mtorc2
     world.tile_xs = tile_xs
+    world.site = site
+    world.dock = dock
     return world
 
 
@@ -659,10 +660,11 @@ class S03Pi3kPip3(SpokenScene):
         for i, orb in enumerate(bg_orbs):
             orb.add_updater(lambda m, idx=i: m.move_to(eval_walk(bg_walks[idx], t_bg.get_value())))
 
-        self.add(w.bilayer, w.tiles, w.rec, w.irs, w.extras, w.pi3k, rec_lbl, irs_lbl, pi3k_lbl, pip_lbl, stag, bg_orbs)
+        self.add(w.bilayer, w.tiles, w.site, w.rec, w.irs, w.extras, w.pi3k, rec_lbl, irs_lbl, pi3k_lbl, pip_lbl, stag, bg_orbs)
 
         self.at("kinase arrives")
-        approach_pos = np.array([-0.75, y_in - 0.80, 0.0])
+        closed = dock_pi3k(w.irs, y_in, 0.94, 0.0)
+        approach_pos = closed.get_center() + np.array([0.75, -0.55, 0.0])
         self.play(
             w.pi3k.animate.move_to(approach_pos),
             pi3k_lbl.animate.move_to([-0.85, -1.90, 0]),
@@ -672,23 +674,22 @@ class S03Pi3kPip3(SpokenScene):
 
         self.at("regulatory subunit grips")
         sh2_lbl = T("SH2 domains", size=26, color=SKY).move_to([-0.85, -2.50, 0])
-        dock_pos = np.array([-0.92, y_in - 0.65, 0.0])
         self.play(
-            w.pi3k.animate.move_to(dock_pos),
+            Transform(w.pi3k, closed),
             FadeIn(sh2_lbl),
             t_bg.animate.set_value(0.32),
             run_time=3.2,
         )
         rem_pull = max(1.0, self.t_of("loosens its regulatory") - self.elapsed() - 0.25)
         self.play(
-            w.pi3k.animate.shift(UP * 0.05),
+            Indicate(w.pi3k, color=SKY, scale_factor=1.03),
             t_bg.animate.set_value(0.52),
             run_time=rem_pull,
             rate_func=linear,
         )
 
         self.at("loosens its regulatory")
-        pi3k_open = make_pi3k(pos=w.pi3k.get_center(), open_angle=0.40, scale=0.84)
+        pi3k_open = w.dock
         self.play(
             Transform(w.pi3k, pi3k_open),
             FadeOut(sh2_lbl),
@@ -729,7 +730,7 @@ class S03Pi3kPip3(SpokenScene):
 
         def flip_tile(idx, bg_val):
             gold_tile = make_lipid_tile(w.tile_xs[idx], y_in=y_in, gold=True, width=0.70, height=0.40)
-            spark = Dot(w.pi3k.cat.get_top(), radius=0.09, color=PHOS)
+            spark = Dot(w.site.head.get_center(), radius=0.09, color=PHOS)
             self.add(spark)
             self.play(
                 spark.animate.move_to(gold_tile.head.get_center()),
@@ -739,6 +740,7 @@ class S03Pi3kPip3(SpokenScene):
             self.remove(spark)
             self.play(Transform(w.tiles[idx], gold_tile), run_time=0.60)
 
+        self.play(Transform(w.site, held_lipid(w.dock, y_in, True, 0.94)), run_time=0.45)       # the lipid it holds is converted first
         flip_tile(0, 0.71)
 
         self.at("position 3")
@@ -789,10 +791,12 @@ class S04AktDocking(SpokenScene):
         rec_active = make_receptor(x=-5.35, y_in=y_in, y_out=y_out, scale=0.74, docked=True, active=True)
         ins = make_insulin_orb(0.16).move_to(rec.jaw_center)
         irs = make_irs1(x=-4.10, y_in=y_in, scale=0.74, active=True)
-        pi3k = make_pi3k(pos=(-2.80, y_in - 0.50, 0), open_angle=0.40, scale=0.70)
-        pi3k_closed = make_pi3k(pos=(-2.80, y_in - 0.50, 0), open_angle=0.0, scale=0.70)
-        pi3k_open = make_pi3k(pos=(-2.80, y_in - 0.50, 0), open_angle=0.40, scale=0.70)
-        left_ctx = VGroup(rec, irs, pi3k)
+        irs_on = VGroup(*[make_p_badge("P", radius=0.20).move_to(sp) for sp in [*irs.p_spots, *rec.p_spots]])
+        pi3k = dock_pi3k(irs, y_in, 0.74, 0.40)
+        irs_on.add(held_lipid(pi3k, y_in, True, 0.74))
+        pi3k_closed = dock_pi3k(irs, y_in, 0.74, 0.0).shift(np.array([0.45, -0.5, 0]))
+        pi3k_open = dock_pi3k(irs, y_in, 0.74, 0.40)
+        left_ctx = VGroup(rec, irs, pi3k, irs_on)
         for grp in (left_ctx, ins, rec_idle, rec_active, pi3k_closed, pi3k_open):
             for m in grp.family_members_with_points():
                 m.set_opacity(0.60)
@@ -827,6 +831,7 @@ class S04AktDocking(SpokenScene):
         slate_tiles = VGroup(*[make_lipid_tile(tx, y_in=y_in, gold=False, width=1.00, height=0.52) for tx in tile_xs])
         self.play(
             FadeOut(ins),
+            FadeOut(irs_on),
             FadeOut(tile_badges),
             FadeOut(pip3_lbl),
             Transform(tiles, slate_tiles),
@@ -881,6 +886,7 @@ class S04AktDocking(SpokenScene):
             m.set_opacity(0.60)
         self.play(
             FadeIn(ins_restored),
+            FadeIn(irs_on),
             Transform(rec, rec_active),
             Transform(pi3k, pi3k_open),
             Transform(tiles, gold_tiles),
@@ -918,8 +924,10 @@ class S05TwoPhosphates(SpokenScene):
         rec = make_receptor(x=-5.35, y_in=y_in, y_out=y_out, scale=0.74, docked=True, active=True)
         ins = make_insulin_orb(0.16).move_to(rec.jaw_center)
         irs = make_irs1(x=-4.10, y_in=y_in, scale=0.74, active=True)
-        pi3k = make_pi3k(pos=(-2.80, y_in - 0.50, 0), open_angle=0.40, scale=0.70)
-        left_ctx = VGroup(rec, ins, irs, pi3k)
+        irs_on = VGroup(*[make_p_badge("P", radius=0.20).move_to(sp) for sp in [*irs.p_spots, *rec.p_spots]])
+        pi3k = dock_pi3k(irs, y_in, 0.74, 0.40)
+        irs_on.add(held_lipid(pi3k, y_in, True, 0.74))
+        left_ctx = VGroup(rec, ins, irs, pi3k, irs_on)
         for m in left_ctx.family_members_with_points():
             m.set_opacity(0.60)
 
@@ -1321,7 +1329,7 @@ class S10Closing(SpokenScene):
         # Step 3 (7.7..13.8s): Show active receptor building/sustaining gold PIP3 tiles & active Akt halo
         self.at("active receptors build")
         rec = make_receptor(x=-5.65, y_in=y_in, y_out=y_out, scale=0.60, docked=True, active=True)
-        ins = make_insulin_orb(0.14).move_to(rec.jaw_center)
+        ins = VGroup(make_insulin_orb(0.14).move_to(rec.jaw_center), *[make_p_badge("P", radius=0.17).move_to(sp) for sp in rec.p_spots[:1]])
         rec_lbl = T("receptor", size=22, color=AMBER).move_to([-5.65, 0.25, 0])
         akt_halo = Circle(radius=0.58, stroke_color=AKT_ACTIVE, stroke_width=4.5, fill_color=AKT_ACTIVE, fill_opacity=0.16)
         akt_halo.move_to(akt_active.kin.get_center())

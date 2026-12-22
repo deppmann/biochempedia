@@ -52,7 +52,7 @@ def receptor(phosphates=0, growth_factor=False):
                              stroke_color=BLUE, stroke_width=4,
                              fill_color=BLUE, fill_opacity=0.22).move_to([REC_X, 2.42, 0])
     outer_label = T("receptor", 28, BLUE, weight=BOLD).move_to(outer)
-    tail = Line([REC_X, 1.62, 0], [REC_X, -1.45, 0], color=BLUE, stroke_width=8)
+    tail = Line([REC_X, 1.86, 0], [REC_X, -1.45, 0], color=BLUE, stroke_width=8)
     ys = [0.55, -0.35, -1.2]
     twigs = VGroup(*[
         Line([REC_X, y, 0], [REC_X + 0.55, y, 0], color=BLUE, stroke_width=6)
@@ -62,7 +62,7 @@ def receptor(phosphates=0, growth_factor=False):
     g = VGroup(tail, twigs, tips, outer, outer_label)
     g.outer, g.outer_label, g.tail = outer, outer_label, tail
     g.badges = VGroup(*[
-        phosphate_badge([REC_X + 0.82, ys[i], 0]) for i in range(phosphates)
+        phosphate_badge([REC_X + 0.82, ys[i], 0]) for i in ((1, 0, 2) if phosphates == 1 else range(phosphates))
     ])
     if phosphates:
         g.add(g.badges)
@@ -76,7 +76,7 @@ def receptor(phosphates=0, growth_factor=False):
 def ras(x=RAS_X, state="", nucleotide=None, scale=1.0):
     """Shared membrane-bound Ras cartoon."""
     y = 0.55
-    anchor = Line([x, 1.42, 0], [x, 1.03, 0], color=PURPLE, stroke_width=6)
+    anchor = Line([x, 1.42, 0], [x, 0.55 + 0.475 * scale, 0], color=PURPLE, stroke_width=6)
     body = RoundedRectangle(corner_radius=0.28, width=2.15 * scale, height=0.95 * scale,
                             stroke_color=PURPLE, stroke_width=4,
                             fill_color=PURPLE, fill_opacity=0.20).move_to([x, y, 0])
@@ -86,7 +86,7 @@ def ras(x=RAS_X, state="", nucleotide=None, scale=1.0):
     g.tag = None
     if nucleotide:
         col = GOLD if nucleotide == "GTP" else GREY
-        g.tag = boxed_label(nucleotide, col, size=26).next_to(body, DOWN, buff=0.48)
+        g.tag = boxed_label(nucleotide, col, size=26, pad=.13).next_to(body, DOWN, buff=-0.06)
         g.add(g.tag)
     return g
 
@@ -121,39 +121,40 @@ def sh3_grip(center=(0, 0, 0), scale=1.0, label=True):
     return g
 
 
-def grb2_sos(center=(-1.85, -0.45, 0), scale=1.0, with_sos=True,
-             activity_tag=False, separate_notch=False):
-    """Shared Grb2–Sos builder, rebuilt at an identical scale and place."""
-    c = np.array(center, dtype=float)
-    backplate = RoundedRectangle(corner_radius=0.35 * scale, width=4.35 * scale,
-                                 height=1.30 * scale, stroke_width=0,
-                                 fill_color=GREEN, fill_opacity=0.18).move_to(c)
-    left = sh3_grip(c + LEFT * 1.35 * scale, 0.82 * scale)
-    cup = sh2_cup(c, 0.82 * scale)
-    right = sh3_grip(c + RIGHT * 1.35 * scale, 0.82 * scale)
-    name = boxed_label("Grb2", GREEN, size=max(24, 29 * scale), pad=0.18).move_to(c + UP * 1.65 * scale)
-    adaptor = VGroup(backplate, left, cup, right, name)
+def grb2_sos(center=(REC_X + 0.82, -0.35, 0), scale=1.0, with_sos=True, activity_tag=False, separate_notch=False):
+    """Shared Grb2 and Sos builder. Domain order SH3, SH2, SH3: the SH2 cup is in the middle and opens toward the receptor;
+    the SH3 grip on each side of it holds one prong of Sos. `center` is the middle of the SH2 pocket: put it on a phosphate and Grb2 is docked."""
+    c = np.array(center, dtype=float); u = scale
+    P = lambda x, y: c + np.array([x * u, y * u, 0])
+    plate = Union(RoundedRectangle(corner_radius=0.42 * u, width=2.2 * u, height=1.1 * u).move_to(P(0.6, 0)),
+                  RoundedRectangle(corner_radius=0.3 * u, width=1.75 * u, height=0.98 * u).move_to(P(1.5, 0.80)),
+                  RoundedRectangle(corner_radius=0.3 * u, width=1.75 * u, height=0.98 * u).move_to(P(1.5, -0.80)),
+                  stroke_width=0, fill_color=GREEN, fill_opacity=0.18)
+    arc = Arc(radius=0.44 * u, start_angle=-128 * DEGREES, angle=256 * DEGREES, arc_center=c, color=GREEN, stroke_width=9 * u)
+    cup = VGroup(arc, T("SH2", max(22, 25 * u), GREEN, weight=BOLD).move_to(P(1.02, 0)))
+    grips = VGroup()
+    for s in (1, -1):
+        g_ = VMobject(color=GREEN, stroke_width=9 * u).set_points_as_corners([P(2.28, s * 0.80 + .30), P(1.72, s * 0.80 + .30), P(1.72, s * 0.80 - .30), P(2.28, s * 0.80 - .30)])
+        grips.add(VGroup(g_, T("SH3", max(22, 25 * u), GREEN, weight=BOLD).move_to(P(1.16, s * 0.86))))
+    name = boxed_label("Grb2", GREEN, size=max(22, 27 * u), pad=0.13).move_to(P(1.3, 1.62))
+    adaptor = VGroup(plate, cup, grips, name)
     g = VGroup(adaptor)
-    g.adaptor, g.name, g.cup, g.grips = adaptor, name, cup, VGroup(left, right)
-    g.sos = None
+    g.adaptor, g.name, g.cup, g.grips, g.sos = adaptor, name, cup, grips, None
     if with_sos:
-        sos = boxed_label("Sos", ORANGE, size=max(24, 31 * scale),
-                          box=(2.0 * scale, 0.82 * scale), pad=0.16)
-        sos.move_to(c + DOWN * 1.25 * scale)
-        if separate_notch:
-            notch = Circle(radius=0.16 * scale, color=ORANGE, stroke_width=3,
-                           fill_color=BG, fill_opacity=1).move_to(sos.get_right() + LEFT * 0.03)
-            sos.add(notch)
-            sos.notch = notch
-        g.sos = sos
-        g.add(sos)
-    g.activity = None
-    if activity_tag:
-        tag = T("no enzyme activity", max(24, 25 * scale), GREY)
-        tag.next_to(g, DOWN, buff=0.2)
-        g.activity = tag
-        g.add(tag)
+        g.sos = sos_box(P(3.1, 0), u)
+        g.add(g.sos)
     return g
+
+
+def sos_box(center, u=1.0):
+    """Sos with the two prongs that the SH3 grips hold."""
+    c = np.array(center, dtype=float); P = lambda x, y: c + np.array([x * u, y * u, 0])
+    shape = Union(RoundedRectangle(corner_radius=0.16 * u, width=1.05 * u, height=2.35 * u).move_to(c),
+                  Rectangle(width=.9 * u, height=.34 * u).move_to(P(-.8, .80)), Rectangle(width=.9 * u, height=.34 * u).move_to(P(-.8, -.80)),
+                  stroke_color=ORANGE, stroke_width=3, fill_color=ORANGE, fill_opacity=0.3)
+    s = VGroup(shape, T("Sos", max(24, 31 * u), ORANGE).move_to(c))
+    s.label, s.body = s[1], shape
+    return s
 
 
 def base_world(phosphates=0, factor=False, ras_x=RAS_X, ras_state="", ras_nucleotide=None):
@@ -177,9 +178,9 @@ def predict_picture():
 
 
 def route_cluster(ras_state="ON"):
-    world = base_world(phosphates=1, factor=False, ras_x=3.2, ras_state=ras_state,
+    world = base_world(phosphates=1, factor=False, ras_x=1.14, ras_state=ras_state,
                        ras_nucleotide="GTP" if ras_state == "ON" else None)
-    pair = grb2_sos(center=(-1.6, -0.55, 0), scale=0.84)
+    pair = grb2_sos(world.receptor.badges[0].get_center(), 0.85)
     g = VGroup(world, pair)
     g.world, g.pair = world, pair
     return g
@@ -231,9 +232,9 @@ class S02Phosphate(SpokenScene):
         sos_wait = boxed_label("Sos", ORANGE, size=30).move_to([0.45, -1.85, 0])
         self.add(world)
         factor = boxed_label("growth factor", BLUE, size=28).move_to([0.5, 3.18, 0])
-        self.play(FadeIn(factor), factor.animate.move_to([-1.25, 3.18, 0]), run_time=1.4)
+        self.play(FadeIn(factor), factor.animate.move_to([REC_X, world.receptor.outer.get_top()[1] + factor.height / 2 - 0.02, 0]), run_time=1.4)
         self.at("receptor add phosphate")
-        self.play(world.receptor.outer.animate.scale(1.08), rate_func=there_and_back, run_time=0.9)
+        self.play(Indicate(VGroup(factor, world.receptor.outer), color=BLUE, scale_factor=1.03), run_time=0.9)
         badges = VGroup(*[phosphate_badge([REC_X + 0.82, y, 0]) for y in (0.55, -0.35, -1.2)])
         self.play(LaggedStart(*[GrowFromCenter(b) for b in badges], lag_ratio=0.35), run_time=1.7)
         self.at("Each gold mark")
@@ -270,8 +271,8 @@ class S03Problem(SpokenScene):
 
 class S03Grb2(SpokenScene):
     def construct(self):
-        pair = grb2_sos(center=(0, 0.45, 0), scale=1.18, with_sos=False)
-        pair.activity = T("no enzyme activity", 27, GREY).next_to(pair, DOWN, buff=0.35)
+        pair = grb2_sos(center=(-2.3, 0.45, 0), scale=1.25, with_sos=False)
+        pair.activity = T("no enzyme activity", 27, GREY).move_to([0, -2.75, 0])
         self.play(FadeIn(pair.adaptor, shift=UP * 0.2), run_time=1.1)
         back = pair.adaptor[0]
         clock = ValueTracker(0)
@@ -282,16 +283,16 @@ class S03Grb2(SpokenScene):
         self.play(FadeIn(pair.activity), run_time=0.8)
         self.at("Its central")
         self.play(Indicate(pair.cup, color=GREEN, scale_factor=1.12), run_time=1.1)
-        p = phosphate_badge(pair.cup.get_center() + LEFT * 1.7, 1.15)
-        self.play(FadeIn(p), p.animate.move_to(pair.cup.get_center()), run_time=1.3)
+        p = phosphate_badge([-4.6, 0.45, 0], 1.15)
+        self.play(FadeIn(p), p.animate.move_to([-2.3, 0.45, 0]), run_time=1.3)
         self.at("domains are paired")
         self.play(LaggedStart(*[Indicate(x, color=GREEN, scale_factor=1.12) for x in pair.grips],
                               lag_ratio=0.3), run_time=1.4)
         self.at("grips already hold")
-        sos = boxed_label("Sos", ORANGE, size=34, box=(2.35, 0.95)).move_to([0, -1.55, 0])
-        self.play(FadeIn(sos, shift=UP * 0.35), run_time=1.2)
-        self.play(pair.grips.animate.shift(DOWN * 0.12), sos.animate.shift(UP * 0.12),
-                  rate_func=there_and_back, run_time=1.3)
+        sos = sos_box([-2.3 + 3.1 * 1.25 + 1.0, 0.45, 0], 1.25)
+        self.play(FadeIn(sos), run_time=.5)
+        self.play(sos.animate.shift(LEFT * 1.0), run_time=.7)
+        self.play(Indicate(VGroup(pair.grips, sos), color=GOLD, scale_factor=1.04), run_time=1.3)
         self.finish()
 
 
@@ -335,43 +336,41 @@ class S06Reveal(SpokenScene):
         self.play(FadeOut(grip, shift=RIGHT * 0.4), run_time=0.7)
         self.at("cup closes around")
         badge = rec.badges[0]
-        self.play(cup.animate.move_to(badge).scale(1.18), run_time=1.3)
-        self.play(Indicate(VGroup(cup, badge), color=GOLD, scale_factor=1.08), run_time=0.9)
+        full = grb2_sos(badge.get_center(), 1.0)
+        lone = full.cup.copy()
+        self.play(ReplacementTransform(cup, lone), run_time=1.3)
+        self.play(Indicate(VGroup(lone[0], badge), color=GOLD, scale_factor=1.08), run_time=0.9)
         self.at("grips keep holding")
-        full = grb2_sos(center=(-1.35, -0.55, 0), scale=0.80)
-        self.play(FadeOut(cup), FadeIn(full), run_time=1.2)
+        full.shift(RIGHT * 1.5)
+        self.play(FadeOut(lone), FadeIn(full), run_time=0.8)
+        self.play(Indicate(VGroup(full.grips, full.sos), color=GOLD, scale_factor=1.04), run_time=0.9)
         self.at("complete GRB2")
-        self.play(full.animate.shift(LEFT * 0.3), run_time=0.7)
-        self.play(full.animate.shift(RIGHT * 0.3), run_time=0.7)
+        self.play(full.animate.shift(LEFT * 1.5), run_time=1.4)
         self.at("adapter has connected")
-        path1 = VMobject(color=GREEN, stroke_width=7).set_points_as_corners([
-            badge.get_left() + LEFT * 0.08,
-            [-3.45, -1.72, 0],
-            full.adaptor[0].get_left() + LEFT * 0.08,
-        ])
-        path2 = Line(full.cup.get_bottom() + DOWN * 0.08, full.sos.get_top() + UP * 0.08,
-                     color=ORANGE, stroke_width=7)
-        self.play(Create(path1), Create(path2), run_time=1.5)
+        self.play(Indicate(VGroup(full.cup[0], badge), color=GOLD, scale_factor=1.08), run_time=0.9)
+        self.play(Indicate(VGroup(full.grips, full.sos), color=GOLD, scale_factor=1.04), run_time=0.9)
         self.finish()
 
 
 class S07Exchange(SpokenScene):
     def construct(self):
         cluster = route_cluster(ras_state="OFF")
+        cluster.world.ras.shift(RIGHT * 2.2)
         world, pair = cluster.world, cluster.pair
-        old_gdp = boxed_label("GDP", GREY, size=27).next_to(world.ras.body, DOWN, buff=0.48)
+        old_gdp = boxed_label("GDP", GREY, size=26, pad=.13).next_to(world.ras.body, DOWN, buff=-0.06)
         self.add(world.field, world.membrane, world.receptor, pair, world.ras, old_gdp)
-        self.play(world.ras.animate.shift(LEFT * 1.05), run_time=1.4)
+        self.play(VGroup(world.ras, old_gdp).animate.shift(LEFT * 2.2), run_time=1.4)      # Ras comes to touch Sos
         self.at("SOs is a")
         self.play(Indicate(pair.sos, color=ORANGE, scale_factor=1.1), run_time=1.1)
         self.at("It releases GDP")
-        self.play(old_gdp.animate.shift(DOWN * 0.75), FadeOut(old_gdp), run_time=1.1)
+        plain = T("Ras", 30, PURPLE, weight=BOLD).move_to(world.ras.name)
+        self.play(FadeOut(old_gdp, shift=DOWN * 0.75), swap(world.ras.name, plain, run_time=0.8), run_time=1.1)
         self.at("allowing GTP")
-        gtp = boxed_label("GTP", GOLD, size=27).next_to(world.ras.body, DOWN, buff=0.48)
+        gtp = boxed_label("GTP", GOLD, size=26, pad=.13).next_to(world.ras.body, DOWN, buff=-0.06)
         self.play(FadeIn(gtp, shift=UP * 0.45), run_time=1.0)
         self.at("Purple RAS changes")
         on = T("Ras ON", 30, TEXT, weight=BOLD).move_to(world.ras.name)
-        self.play(swap(world.ras.name, on), world.ras.body.animate.set_fill(PURPLE, 0.52), run_time=1.2)
+        self.play(swap(plain, on), world.ras.body.animate.set_fill(PURPLE, 0.52), run_time=1.2)
         self.at("GRB2 never")
         self.play(Indicate(pair.adaptor, color=GREEN, scale_factor=1.05), run_time=1.1)
         self.play(pair.sos.animate.scale(1.08), rate_func=there_and_back, run_time=1.1)
@@ -381,19 +380,20 @@ class S07Exchange(SpokenScene):
 class S07Position(SpokenScene):
     def construct(self):
         panels = TwoPanel("BEFORE", "AFTER")
-        left_pair = grb2_sos(center=(-3.25, -0.55, 0), scale=0.75)
+        left_pair = grb2_sos(center=(-4.9, 0.10, 0), scale=0.74)
         right_mem = RoundedRectangle(corner_radius=0.08, width=5.2, height=0.34,
                                      color=GREY, stroke_width=2, fill_color=GREY,
                                      fill_opacity=0.25).move_to([3.25, 1.45, 0])
-        rec_box = boxed_label("receptor", BLUE, size=24, box=(1.75, 0.72)).move_to([2.05, 1.95, 0])
-        rec_tail = Line([2.05, 1.59, 0], [2.05, 0.2, 0], color=BLUE, stroke_width=6)
-        rec_p = phosphate_badge([2.34, 0.32, 0])
+        rec_box = boxed_label("receptor", BLUE, size=24, box=(1.75, 0.72)).move_to([1.45, 1.95, 0])
+        rec_tail = VGroup(Line([1.15, 1.62, 0], [1.15, -0.7, 0], color=BLUE, stroke_width=6), Line([1.15, .10, 0], [1.6, .10, 0], color=BLUE, stroke_width=6))
+        rec_p = phosphate_badge([1.75, 0.10, 0], .85)
         right_rec = VGroup(rec_tail, rec_box, rec_p)
-        right_pair = grb2_sos(center=(3.35, -0.72, 0), scale=0.75)
-        right_ras = ras(5.2, scale=0.82)
+        right_pair = grb2_sos(rec_p.get_center(), 0.74)
+        right_pair.name.move_to([rec_p.get_center()[0] + .96, -1.12, 0])
+        right_ras = ras(5.63, scale=0.72).shift(DOWN * .13)
         pin = VGroup(Circle(radius=0.18, color=GOLD, fill_color=GOLD, fill_opacity=0.8),
                      Triangle(color=GOLD, fill_color=GOLD, fill_opacity=0.8).scale(0.16).rotate(PI))
-        pin.arrange(DOWN, buff=-0.05).next_to(left_pair.sos, DOWN, buff=0.12)
+        pin.arrange(DOWN, buff=-0.05).next_to(left_pair.sos, DOWN, buff=0.1)
         self.play(FadeIn(panels), FadeIn(left_pair), FadeIn(pin), run_time=1.0)
         self.at("not chemical identity")
         self.play(Indicate(left_pair.sos, color=ORANGE, scale_factor=1.08), run_time=1.1)
@@ -402,7 +402,7 @@ class S07Position(SpokenScene):
         self.at("After the")
         self.play(FadeIn(right_mem), FadeIn(right_rec), run_time=0.9)
         self.at("same SOES sits")
-        right_pin = pin.copy().next_to(right_pair.sos, RIGHT, buff=0.08)
+        right_pin = pin.copy().next_to(right_pair.sos, DOWN, buff=0.1)
         self.play(FadeIn(right_pair, shift=RIGHT * 0.25),
                   FadeIn(right_pin, shift=RIGHT * 0.25), run_time=1.4)
         self.at("where it can meet")
@@ -457,7 +457,7 @@ class S08Route(SpokenScene):
         self.at("where RAS sits")
         self.play(world.ras.animate.shift(LEFT * 0.35), rate_func=there_and_back, run_time=1.0)
         self.at("performs the exchange")
-        flash = Line(pair.sos.get_right(), world.ras.body.get_left(), color=GOLD, stroke_width=9)
+        flash = Line([pair.sos.get_right()[0] - .25, .3, 0], [world.ras.body.get_left()[0] + .25, .3, 0], color=GOLD, stroke_width=9)
         self.play(Create(flash), Indicate(world.ras.body, color=PURPLE), run_time=1.0)
         self.at("Binding controls")
         bind_label = boxed_label("binding", GREEN, size=27).move_to([-0.2, 2.75, 0])
@@ -474,11 +474,10 @@ class S09Payoff(SpokenScene):
         cluster = route_cluster()
         world, pair = cluster.world, cluster.pair
         # Only the three requested labels remain.
-        for obj in (world.receptor.outer_label, pair.name, pair.sos.label, world.ras.name,
-                    world.ras.tag.label if world.ras.tag else VGroup()):
+        for obj in (pair.name, pair.sos.label, world.ras.name):
             obj.set_opacity(0)
         adaptor_lab = T("adaptor", 28, GREEN).move_to(pair.name)
-        enzyme_lab = T("enzyme", 28, ORANGE).move_to(pair.sos)
+        enzyme_lab = T("enzyme", 28, ORANGE).rotate(PI / 2).move_to(pair.sos.label)
         ras_lab = T("Ras ON", 28, PURPLE).move_to(world.ras.body)
         self.add(cluster, adaptor_lab, enzyme_lab, ras_lab)
         self.at("but the receptor")
@@ -487,15 +486,9 @@ class S09Payoff(SpokenScene):
         self.at("adapter changes")
         self.play(Indicate(pair.adaptor, color=GREEN, scale_factor=1.07), run_time=1.1)
         self.at("who meets whom")
-        pulse1 = VMobject(color=GREEN, stroke_width=8).set_points_as_corners([
-            world.receptor.badges[0].get_left() + LEFT * 0.08,
-            [-3.45, -1.72, 0],
-            pair.adaptor[0].get_left() + LEFT * 0.08,
-        ])
-        pulse2 = Line(pair.sos.get_right() + RIGHT * 0.08,
-                      world.ras.body.get_left() + LEFT * 0.08,
+        pulse2 = Line([pair.sos.get_right()[0] - .25, .3, 0], [world.ras.body.get_left()[0] + .25, .3, 0],
                       color=ORANGE, stroke_width=8)
-        self.play(Create(pulse1), Create(pulse2), run_time=1.3)
+        self.play(Indicate(VGroup(pair.cup[0], world.receptor.badges[0]), color=GOLD, scale_factor=1.08), Create(pulse2), run_time=1.3)
         self.at("right enzyme reach")
         self.play(Indicate(pair.sos, color=ORANGE, scale_factor=1.1),
                   Indicate(world.ras.body, color=PURPLE, scale_factor=1.08), run_time=1.2)
