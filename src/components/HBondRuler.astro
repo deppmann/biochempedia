@@ -20,7 +20,7 @@
     <div class="hbr-controls">
       <label><span class="hbr-lbl">Group A</span>
         <select data-in="a">
-          <option value="amine-NH">amine –N–H (donor)</option>
+          <option value="amine-NH">backbone amide –N–H (donor)</option>
           <option value="carbonyl-O">carbonyl O (acceptor)</option>
           <option value="water-O">water O (donor + acceptor)</option>
           <option value="carboxylate-O">carboxylate –COO⁻ (negative)</option>
@@ -31,7 +31,7 @@
       </label>
       <label><span class="hbr-lbl">Group B</span>
         <select data-in="b">
-          <option value="amine-NH">amine –N–H (donor)</option>
+          <option value="amine-NH">backbone amide –N–H (donor)</option>
           <option value="carbonyl-O" selected>carbonyl O (acceptor)</option>
           <option value="water-O">water O (donor + acceptor)</option>
           <option value="carboxylate-O">carboxylate –COO⁻ (negative)</option>
@@ -286,15 +286,17 @@
       else if (kind === 'none') {
         if (NONPOLAR[a] || NONPOLAR[b]) {
           const pg = NONPOLAR[a] ? b : a;
-          ctx = `A ${polarWord(pg)} group and a nonpolar group barely interact — almost no energy either way.`;
+          ctx = (a === 'lysine-NH3' || b === 'lysine-NH3') && (a === 'benzene-pi' || b === 'benzene-pi')
+            ? 'This ruler has no rule for this pair, but in real proteins a lysine –NH₃⁺ can sit against the flat face of an aromatic ring and attract it (a cation–π interaction).'
+            : `A ${polarWord(pg)} group and a nonpolar group barely interact — almost no energy either way.`;
         } else if (DONOR[a] && DONOR[b]) ctx = 'Two hydrogen-bond donors: both offer an H, but neither has a lone pair to accept it, so no hydrogen bond forms. An H-bond needs one donor and one acceptor.';
         else ctx = 'Two hydrogen-bond acceptors: both have lone pairs, but neither has an H to donate, so no hydrogen bond forms. An H-bond needs one donor and one acceptor.';
         if (clash) ctx += ' At this distance they are also too close, so they repel.';
-      } else if (n > 1) ctx = `${n} bonds × ${fmtE(e)} kJ/mol = ${fmtE(tot, 0)} kJ/mol, about ${fmtE(tot / RT)} RT. Energies add, so their effects multiply: K grows from about ${fmtK(e)} for one bond to about ${fmtK(tot)} for ${n}. This is an upper bound: in a real fold the chain's lost freedom cancels most of it, leaving a net ΔG of only about −20 to −60 kJ/mol.`;
+      } else if (n > 1) ctx = `${n} bonds × ${fmtE(e)} kJ/mol = ${fmtE(tot, 0)} kJ/mol, about ${fmtE(tot / RT)} RT. Energies add, so their effects multiply: K grows from about ${fmtK(e)} for one bond to about ${fmtK(tot)} for ${n}. This is an upper bound: in a real fold the chain's lost freedom cancels most of what all its bonds add up to, so a whole small protein nets only about −20 to −60 kJ/mol.`;
       else if (kind === 'vdw') ctx = 'One van der Waals contact is almost nothing — well under a kilocalorie per mole. Its power is in the sum: a gecko hangs from millions of them.';
       else if (kind === 'hbond') ctx = r <= 3.2 ? 'A hydrogen bond near its ideal geometry: about 2.8 Å between the donor and acceptor atoms.' : 'Stretch the H-bond and it fades fast — by about 4 Å little is left.';
       else if (kind === 'ionic') ctx = med === 'water'
-        ? 'A salt bridge. In water, screened about 80-fold: no stronger than a hydrogen bond.'
+        ? 'A salt bridge. In water, screened about 80-fold: about as strong as a hydrogen bond.'
         : med === 'core'
           ? 'A salt bridge in the protein core: about 20-fold stronger than in water by Coulomb\'s law alone, but the charges had to leave their water first, and that desolvation penalty can cancel the gain.'
           : 'A salt bridge in a vacuum: nothing screens the charges, so it beats a hydrogen bond, which beats van der Waals. Water evens this ranking out.';

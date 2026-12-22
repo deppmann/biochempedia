@@ -70,8 +70,8 @@
   </div>
 
   <dl class="mts-read">
-    <div><dt>Dye dots on the left</dt><dd data-out="dl">0 (expected when even: 10)</dd></div>
-    <div><dt>Dye dots on the right</dt><dd data-out="dr">0 (expected when even: 10)</dd></div>
+    <div><dt>Dye dots on the left</dt><dd data-out="dl">0 (expected when the water levels match: 10)</dd></div>
+    <div><dt>Dye dots on the right</dt><dd data-out="dr">0 (expected when the water levels match: 10)</dd></div>
     <div><dt>Dye crossings, last 5 s</dt><dd data-out="cross">left to right 0, right to left 0</dd></div>
     <div><dt>Water level (relative units, start 10 each)</dt><dd data-out="vol">left 10.0, right 10.0</dd></div>
     <div><dt>Which side has more salt per water</dt><dd data-out="conc">about the same</dd></div>
@@ -249,8 +249,8 @@
       const dir = diff > THR ? 'l' : diff < -THR ? 'r' : '';
       arrowL.setAttribute('visibility', dir === 'l' ? 'visible' : 'hidden');
       arrowR.setAttribute('visibility', dir === 'r' ? 'visible' : 'hidden');
-      flowLabel.textContent = dir === 'l' ? 'water moves toward the left (more salt)'
-        : dir === 'r' ? 'water moves toward the right (more salt)'
+      flowLabel.textContent = dir === 'l' ? 'water moves toward the left (more salt per water)'
+        : dir === 'r' ? 'water moves toward the right (more salt per water)'
         : 'water moves about equally both ways';
 
       const rad = 34 * Math.sqrt(state.vc / 10);
@@ -260,7 +260,7 @@
       let nl = 0;
       if (state.dye) for (const p of dye) if (p.x < MID) nl++;
       const nr = state.dye ? NDYE - nl : 0;
-      const exp = state.dye ? (state.permeable ? 'expected when even: ' + NDYE / 2 : 'cannot cross') : 'no dye yet';
+      const exp = state.dye ? (state.permeable ? 'expected when the water levels match: ' + NDYE / 2 : 'cannot cross') : 'no dye yet';
       oDl.textContent = nl + ' (' + exp + ')';
       oDr.textContent = nr + ' (' + exp + ')';
       while (crossLR.length && now - crossLR[0] > WINDOW) crossLR.shift();
@@ -274,22 +274,22 @@
       let s1: string;
       if (!state.dye) s1 = 'No dye yet. Press Add dye to the left or right.';
       else if (!state.permeable) s1 = 'This membrane lets only water through, so the dye stays on its own side.';
-      else if (nl >= 7 && nl <= 13) s1 = 'The dye looks even, but the dots keep moving. About as many cross each way.';
+      else if (nl >= 7 && nl <= 13) s1 = 'About half the dye is on each side, but the dots keep moving.';
       else s1 = 'The dye can cross. More dots leave the crowded side than enter it.';
       let s2: string;
       const atEdge = (dir === 'l' && state.vl >= VMAX - 0.05) || (dir === 'r' && state.vr >= VMAX - 0.05);
       if (dir === '') s2 = 'In this sketch, the salt per water is now about the same on both sides, so water moves about equally both ways.';
       else if (atEdge) s2 = 'The tank drawn is full on the salty side, so the levels stop changing in this sketch.';
-      else s2 = 'The ' + (dir === 'l' ? 'left' : 'right') + ' side has more salt, so water moves there and its level rises.';
+      else s2 = 'The ' + (dir === 'l' ? 'left' : 'right') + ' side has more salt per water, so water moves there and its level rises.';
       const cb = band(cOut(), c);
       let s3: string;
       if (cb === 'more') {
         s3 = state.vc <= CMIN + 0.05 ? 'The cell is at its smallest size drawn in this sketch.'
-          : 'Around the cell there is more salt than inside, so water leaves and the cell shrinks.';
+          : 'Around the cell there is more salt per water than inside, so water leaves and the cell shrinks.';
       } else if (cb === 'less') {
         s3 = state.vc >= CMAX - 0.05 ? 'The cell is at its largest size drawn in this sketch.'
           : 'Around the cell there is less salt than inside, so water enters and the cell swells.';
-      } else s3 = 'The salt around the cell and inside it are about the same, so the cell stops changing size.';
+      } else s3 = 'The salt per water around the cell and inside it is about the same, so the cell stops changing size.';
       const text = s1 + ' ' + s2 + ' ' + s3;
       if (text !== lastStatus) { status.textContent = text; lastStatus = text; }
     }

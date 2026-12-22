@@ -120,7 +120,9 @@
       let stretches = gapRuns.length;
       if (stretches > 1 && gapRuns[0][0] === 0 && gapRuns[stretches - 1][1] === G - 1) stretches--;
       const meanCov = totalReads / G;
-      const expUnread = Math.exp(-C) * G;
+      const longReads = L / G > 0.02; // e^−C holds only when reads are short next to the genome
+      const expUnread = longReads ? G * Math.pow(1 - L / G, N) : Math.exp(-C) * G;
+      const eTxt = longReads ? `fewer than e^−${C} of the genome, because these reads are long next to it` : `e^−${C} of the genome`;
       const canSpan = L > REP + 1;
       const expSpan = canSpan ? (N * (L - REP - 1)) / G : 0;
       const sp = spanStarts.map((a) => a.length);
@@ -227,14 +229,14 @@
         rows.appendChild(tr);
       };
       addRow('Reads, N', n0(N), `C × G / L = ${n0((C * G) / L)}`);
-            addRow('Bases with no read', n0(unread), `Poisson approximation, e^−${C} × G = ${fmtExp(expUnread)}`);
+            addRow('Bases with no read', n0(unread), longReads ? `(1 − L/G)^N × G = ${fmtExp(expUnread)}` : `Poisson approximation, e^−${C} × G = ${fmtExp(expUnread)}`);
       addRow('Reads spanning repeat 1 (whole copy + at least 1 unique base each side, a sketch threshold)', n0(sp[0]), canSpan ? `N × (L − 6,001) / G = ${fmtExp(expSpan)}` : 'none possible');
       addRow('Reads spanning repeat 2 (whole copy + at least 1 unique base each side, a sketch threshold)', n0(sp[1]), canSpan ? `N × (L − 6,001) / G = ${fmtExp(expSpan)}` : 'none possible');
 
       // ---- status
       const covPart = unread === 0
-        ? `Every base got at least one read in this draw; random starts at ${C}-fold expect ${fmtExp(expUnread)} bases unread (e^−${C} of the genome).`
-        : `${n0(unread)} ${unread === 1 ? 'base' : 'bases'} in ${stretches} stretch${stretches === 1 ? '' : 'es'} got no read; random starts at ${C}-fold expect ${fmtExp(expUnread)} bases (e^−${C} of the genome).`;
+        ? `Every base got at least one read in this draw; random starts at ${C}-fold expect ${fmtExp(expUnread)} bases unread (${eTxt}).`
+        : `${n0(unread)} ${unread === 1 ? 'base' : 'bases'} in ${stretches} stretch${stretches === 1 ? '' : 'es'} got no read; random starts at ${C}-fold expect ${fmtExp(expUnread)} bases (${eTxt}).`;
       let repPart: string;
       if (!canSpan) {
         repPart = `A ${n0(L)}-base read is shorter than the 6-kilobase repeat, so no read can run from unique sequence on one side to unique sequence on the other. A read inside the repeat fits both copies equally well, so the assembler cannot tell which flanking sequences belong together, and more depth only adds reads of the same ambiguous kind.`;
@@ -242,7 +244,7 @@
         repPart = 'A 15-kilobase read can hold a whole 6-kilobase copy with unique sequence on each side, and in this draw both copies have such a read, so each copy is spanned in this sketch.';
       } else if (nSpanned === 1) {
         const bad = sp[0] === 0 ? 1 : 2;
-        repPart = `Long reads can span the repeat, but by chance none started where it would cross repeat ${bad} in this draw, so that copy is not tied to its flanks. More depth or another draw makes this less likely.`;
+        repPart = `Long reads can span the repeat, but by chance none started where it would cross repeat ${bad} in this draw, so no read ties that copy to its flanks. (With only two copies you could place it by elimination; a real genome has many.) More depth or another draw makes this less likely.`;
       } else {
         repPart = 'Long reads can span the repeat, but by chance none started where it would cross either copy in this draw, so the copies are not tied to their flanks. More depth or another draw makes this less likely.';
       }

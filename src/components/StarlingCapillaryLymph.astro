@@ -280,7 +280,7 @@
       // ---- status line
       const parts: string[] = [];
       if (net < 0) {
-        parts.push(`Just after Pc falls, net pressure is ${sgn(net)} mmHg, inward, so the vessel absorbs about ${f3(absorb)} mL per min at first. That absorption stops as protein builds up under the glycocalyx and π_g rises. Switch to the steady state to see the trickle that follows: π_g settles near ${f1(pigS)} mmHg and filtration of ${f3(jvS)} mL per min returns, which lymph carries home.`);
+        parts.push(`Just after the change, net pressure is ${sgn(net)} mmHg, inward, so the vessel absorbs about ${f3(absorb)} mL per min at first. That absorption stops as protein builds up under the glycocalyx and π_g rises. Switch to the steady state to see the trickle that follows: π_g settles near ${f1(pigS)} mmHg and filtration of ${f3(jvS)} mL per min returns, which lymph carries home.`);
       } else if (net === 0) {
         parts.push('Just after the change, net pressure is 0 mmHg, so for the moment there is no net filtration or absorption. In the steady state a small filtration returns.');
       } else if (acc > 0) {
@@ -288,7 +288,7 @@
       } else {
         parts.push(`Net pressure is ${sgn(net)} mmHg outward, so filtration is ${f3(jv)} mL per min (${day(jv)} L per day), and lymph, which can carry up to ${f2(cap)} mL per min here, returns all of it: nothing accumulates.`);
       }
-      if (steady && push < sigma * pip) parts.push(`The push (${fmt(push)} mmHg) is weaker than the plasma proteins’ full pull (${fmt(sigma * pip)} mmHg), so π_g has risen until only a trickle of filtration is left; it never becomes absorption.`);
+      if (steady && push < sigma * pip) parts.push(`The push (${fmt(push)} mmHg) is weaker than the plasma proteins’ full pull (${fmt(sigma * pip)} mmHg), so π_g settles where only a small filtration is left; it never becomes absorption.`);
       const ch: string[] = [];
       if (pc > DEF_PC) ch.push('a higher Pc raises the push out');
       if (pc < DEF_PC) ch.push('a lower Pc lowers the push out');
@@ -301,7 +301,7 @@
       if (blocked) ch.push('blocked lymph lowers the capacity to 0.3 mL per min');
       if (ch.length) parts.push('Against Part A’s settings: ' + ch.join('; ') + '.');
       const sameOnc = alb === DEF_ALB && Math.abs(sigma - DEF_SIG) < 1e-9;
-      if (sameOnc && pi === DEF_PI && pc === 18) parts.push('These are the lesson’s Part A, where π_g is 6 mmHg and Jv is 0.5 mL per min (720 mL per day) in either mode.');
+      if (sameOnc && pi === DEF_PI && pc === 18 && !blocked) parts.push('These are the lesson’s Part A, where π_g is 6 mmHg and Jv is 0.5 mL per min (720 mL per day) in either mode.');
       if (sameOnc && pi === DEF_PI && pc === 28) {
         parts.push(steady
           ? `This is Part B with Pi still −1 mmHg: in the steady state the faster filtrate rinses π_g down to ${f1(pigS)} mmHg, so net is ${fmt(netS)} mmHg and Jv ${f3(jvS)} mL per min, below the first-step 5.5. Set Pi to +2 for Part B’s later state.`

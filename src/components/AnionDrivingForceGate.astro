@@ -46,7 +46,7 @@
   <p class="adg-why" data-why role="status"></p>
   <p class="adg-prep" data-prep></p>
   <p class="adg-assume"><strong>In this sketch:</strong> one compartment, one anionic synapse, driving force only, no spikes. The voltages are illustrative, not a measured reversal potential.</p>
-  <p class="adg-foot">An inhibitory synapse has no fixed effect: the current depends on the driving force, membrane potential minus anion reversal potential, so a gate can fail because the gatekeeper’s output is gone or because the sign has changed. A cell count answers the first and says nothing about the second.</p>
+  <p class="adg-foot">An inhibitory synapse has no fixed effect: the current depends on the driving force, membrane potential minus anion reversal potential, so a gate can fail because the gatekeeper’s output is gone or because the sign has changed. A cell count settles neither: cells can survive with their output blocked or its sign changed.</p>
 </figure>
 
 <script>
@@ -117,7 +117,7 @@
       else { effect = 'same synapse: no net anion current'; ecol = ORANGE; }
       svg!.appendChild(txt(72, 158, effect, { 'text-anchor': 'middle', fill: ecol, 'font-size': 9, 'font-weight': 700 }));
       if (!removed && df > 0) svg!.appendChild(txt(72, 171, '(inhibitory current)', { 'text-anchor': 'middle', fill: ecol, 'font-size': 9, 'font-weight': 700 }));
-      if (!removed && df < 0) svg!.appendChild(txt(72, 171, '(excitatory current)', { 'text-anchor': 'middle', fill: ecol, 'font-size': 9 }));
+      if (!removed && df < 0) svg!.appendChild(txt(72, 171, '(depolarizing current)', { 'text-anchor': 'middle', fill: ecol, 'font-size': 9 }));
 
       // --- voltage axis ---
       svg!.appendChild(txt(AX, 16, 'mV (illustrative)', { 'text-anchor': 'middle', 'font-size': 9 }));
@@ -172,7 +172,7 @@
         q2!.textContent = df < 0 ? 'The reversal potential is positive of the membrane potential: the sign has flipped.' : df === 0 ? 'Reversal potential equals the membrane potential: no driving force yet.' : 'Reversal potential still negative of the membrane potential: the sign has not flipped.';
       } else {
         q1!.textContent = 'Yes. The gatekeeper and its output are present.';
-        q2!.textContent = df > 0 ? 'Reversal potential negative of the membrane potential: the synapse is inhibitory.' : df === 0 ? 'Reversal potential equals the membrane potential: no driving force, so no net anion current.' : 'Reversal potential positive of the membrane potential, which is the chloride route’s state, not the intact one.';
+        q2!.textContent = df > 0 ? 'Reversal potential negative of the membrane potential: the synapse is inhibitory.' : df === 0 ? 'Reversal potential equals the membrane potential: no driving force, so no net anion current.' : 'Reversal potential positive of the membrane potential: the anion current depolarizes at this voltage.';
       }
 
       // --- status sentence ---
@@ -184,7 +184,7 @@
         else if (df < 0) s = `At ${neg(e)} and ${neg(v)} the difference is ${fmt(df)} mV: the reversal potential is positive of the membrane potential, so the same receptor and the same transmitter now depolarize.`;
         else if (df === 0) s = `At ${neg(e)} and ${neg(v)} the difference is 0 mV: there is no driving force, so no net anion current flows at this voltage.`;
         if (df < 0 && m === 'shifted') s += ' No neuron has died; the gatekeeper is still there and its signal has changed sign.';
-        if (m === 'intact' && df <= 0) s += ' A reversal potential at or positive of the membrane potential is not the intact case here; choose “Reversal potential shifted” for that route.';
+        if (m === 'intact' && df <= 0) s += ' Moving the membrane potential alone can do this with chloride handling intact; the chloride route moves the reversal potential itself (choose “Reversal potential shifted”).';
         if (m === 'shifted' && df > 0) s += ' Move the reversal potential up past the membrane potential to see the sign change.';
       }
       why!.textContent = s;

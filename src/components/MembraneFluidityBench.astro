@@ -88,7 +88,7 @@
     arctic: { chain: 22, db: 4, chol: 5, temp: 2 },
     desert: { chain: 20, db: 0, chol: 10, temp: 48 },
     human: { chain: 18, db: 1, chol: 25, temp: 37 },
-    ecoli: { chain: 16, db: 2, chol: 0, temp: 15 },
+    ecoli: { chain: 16, db: 1, chol: 0, temp: 15 },
   };
   const HAB_NAME: Record<string, string> = { arctic: 'Arctic fish', desert: 'Desert plant', human: 'Human', ecoli: 'E. coli (cold)' };
 
@@ -287,8 +287,8 @@
       let msg = '';
       if (isGel) {
         msg = v.db === 0
-          ? 'No double bonds and a long chain push Tm high; at this temperature the membrane has frozen. Add a cis double bond to drop Tm and thaw it.'
-          : 'The temperature is below Tm and the tails have lined up into a gel. A cis double bond lowers Tm; cholesterol loosens the gel (the curve sits lower) but does not move Tm.';
+          ? 'With no double bonds to bend them, the tails pack tightly; at this temperature the membrane has frozen. Add a cis double bond to drop Tm and thaw it.'
+          : 'The temperature is below Tm and the tails have lined up into a gel. A cis double bond lowers Tm; cholesterol loosens the gel (the curve climbs more gradually) but does not move Tm.';
       } else {
         msg = v.chol >= 25
           ? 'Fluid — and cholesterol is holding the transition broad, so this membrane resists both freezing and over-melting across a wide range.'
@@ -298,7 +298,7 @@
         const name = HAB_NAME[activePreset];
         msg = isGel
           ? `${name}: GEL at its habitat temperature ✗ — a real ${name.toLowerCase()} would remodel its lipids (more double bonds) to stay fluid. ` + msg
-          : `${name}: FLUID at its habitat temperature ✓ — this is homeoviscous adaptation in action. ` + msg;
+          : `${name}: FLUID at its habitat temperature ✓ — this is homeoviscous adaptation in action.${activePreset === 'desert' ? ' (One saturated lipid stands in for the whole membrane here; a real desert plant keeps many unsaturated tails and shifts toward more saturated ones in the heat.)' : ''} ` + msg;
       }
       // show what one more (or one fewer) cis bond did, so the shrinking steps are visible
       if (prev && prev.chain === v.chain && prev.db !== v.db) {

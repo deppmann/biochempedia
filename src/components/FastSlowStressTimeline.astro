@@ -224,7 +224,7 @@ const slowName = isCollege ? 'cortisol (slow clock, HPA axis)' : 'cortisol (slow
       parts.push(`The heart-rate signal is highest when the last stressor ends (${f2(hp)}); the cortisol signal is highest ${mins(cpT - run.tEnd)} min after it ends (${f2(cp)}), because the slow clock keeps rising for a while after the stressor stops.${plotEnd > run.T ? ' That peak comes after the recovery time ends, so the chart runs on past the dashed end-of-recovery line to show it.' : ''}`);
       const cmp = hS === cS ? `both signals round to ${hS} relative units` : cEnd > hEnd ? `cortisol is at ${cS} while heart rate is at ${hS}` : `heart rate is still at ${hS}, above cortisol at ${cS}`;
       parts.push(`At the end of the recovery time, ${cmp}.`);
-      if (cEnd > hEnd && hS !== cS) parts.push('Here heart rate has fallen further than cortisol: a slower heart rate alone does not show that the slow hormone has settled.');
+      if (cEnd > hEnd && hS !== cS) parts.push(`Here heart rate has ${cEnd < cp - 0.005 && cpT < run.T ? 'fallen further than cortisol' : 'fallen while cortisol has not started to fall'}: a slower heart rate alone does not show that the slow hormone has settled.`);
       if (lh !== null && lc !== null && lh > 0 && lc > 0) {
         if (Math.abs(lc - lh) < 0.05) parts.push('By the 0.05 cutoff (this sketch’s choice for “close to rest”), both signals are last at or above 0.05 at about the same time here.');
         else if (lc > lh) parts.push(`By the 0.05 cutoff (this sketch’s choice for “close to rest”), cortisol is last at or above 0.05 about ${mins(lc - lh)} min after heart rate is last at or above that cutoff.`);
