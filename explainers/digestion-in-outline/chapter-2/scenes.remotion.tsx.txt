@@ -1,0 +1,3005 @@
+// ===== actors.tsx =====
+import React from "react";
+import { SvgImg } from "./svgimg";
+import {
+  AORTA_STRAIGHT_DOWN,
+  BASE_STRIP_LIGHTS,
+  BLOOD_DOWN_AORTA_HEAD,
+  BLOOD_DOWN_SPLENIC,
+  BLOOD_UP_VEIN_A,
+  BLOOD_UP_VEIN_B,
+  PEAK_STRIP_LIGHTS,
+  pointAt,
+  type Polyline,
+  type Pt,
+  slicePolyline,
+  toSvgPath,
+} from "./geo";
+
+// Binding color palette (STAGING.md + Director's Corrections 22 Dec)
+export const PALETTE = {
+  citron: "#c9d62a",
+  citronLight: "#f1f59b",
+  citronEdge: "#9faf12",
+  rose: "#ff8cc3",
+  roseCore: "#fff0f7",
+  roseEdge: "#5b1228",
+  roseHalo: "#ff6fb4",
+  blue: "#4698c4",
+  blueLight: "#b4e6fb",
+  blueEdge: "#215a7a",
+  bloodDisc: "#520d11",
+  ink: "#3b2a22",
+  inkSoft: "#634b3f",
+  parchment: "#f6eee0",
+  parchmentDeep: "#e8dac2",
+  ochreGlow: "#e7b756",
+  tealDim: "#9fb5a8",
+} as const;
+
+export const FONT_FAMILY =
+  'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+
+// Smooth cubic ease helpers
+export const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+export const easeInOut = (t: number): number => {
+  const x = clamp01(t);
+  return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+};
+export const easeOut = (t: number): number => {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3);
+};
+export const easeIn = (t: number): number => {
+  const x = clamp01(t);
+  return x * x * x;
+};
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+/** Fade opacity for an element entering at `enterF` and optionally exiting at `exitF` over `fadeF` frames (~10). */
+export function fadeWindow(
+  frame: number,
+  enterF: number,
+  exitF = Infinity,
+  fadeF = 10
+): number {
+  if (frame < enterF) return 0;
+  const inOp = fadeF > 0 ? clamp01((frame - enterF) / fadeF) : 1;
+  if (!Number.isFinite(exitF)) return easeOut(inOp);
+  if (frame >= exitF) return 0;
+  const outOp = fadeF > 0 ? clamp01((exitF - frame) / fadeF) : 1;
+  return easeOut(Math.min(inOp, outOp));
+}
+
+/** Shared SVG defs: watercolor grain filter, gradients, and feathered strip masks. */
+export const SharedSvgDefs: React.FC<{ idPrefix?: string }> = ({ idPrefix = "pf" }) => (
+  <defs>
+    {/* Subtle watercolor wash grain filter */}
+    <filter id={`${idPrefix}-wash`} x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.032 0.028" numOctaves="3" seed="7" result="noise" />
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="9" xChannelSelector="R" yChannelSelector="G" result="disp" />
+      <feGaussianBlur in="disp" stdDeviation="2.5" />
+    </filter>
+    {/* Finer wash for close-up lumen citron acid */}
+    <filter id={`${idPrefix}-citron-close`} x="-8%" y="-12%" width="116%" height="124%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.018 0.035" numOctaves="4" seed="11" result="n" />
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="14" xChannelSelector="R" yChannelSelector="G" result="d" />
+      <feGaussianBlur in="d" stdDeviation="4" />
+    </filter>
+    {/* Soft edge blur for masks and ambient glows */}
+    <filter id={`${idPrefix}-soft`} x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" />
+    </filter>
+    <filter id={`${idPrefix}-halo`} x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="5" />
+    </filter>
+    <filter id={`${idPrefix}-strip-blur`} x="-10%" y="-20%" width="120%" height="140%">
+      <feGaussianBlur stdDeviation="7" />
+    </filter>
+    <radialGradient id={`${idPrefix}-rose-grad`} cx="38%" cy="35%" r="65%">
+      <stop offset="0%" stopColor={PALETTE.roseCore} />
+      <stop offset="48%" stopColor={PALETTE.rose} />
+      <stop offset="100%" stopColor="#d94f92" />
+    </radialGradient>
+    <radialGradient id={`${idPrefix}-blue-grad`} cx="36%" cy="34%" r="68%">
+      <stop offset="0%" stopColor={PALETTE.blueLight} />
+      <stop offset="55%" stopColor={PALETTE.blue} />
+      <stop offset="100%" stopColor={PALETTE.blueEdge} />
+    </radialGradient>
+    <radialGradient id={`${idPrefix}-citron-grad`} cx="50%" cy="40%" r="60%">
+      <stop offset="0%" stopColor={PALETTE.citronLight} stopOpacity="0.82" />
+      <stop offset="58%" stopColor={PALETTE.citron} stopOpacity="0.62" />
+      <stop offset="100%" stopColor={PALETTE.citronEdge} stopOpacity="0.25" />
+    </radialGradient>
+    {/* Feathered mask for enlarged capillary strip (1500x220) */}
+    <linearGradient id={`${idPrefix}-strip-x`} x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stopColor="white" stopOpacity="0" />
+      <stop offset="3.5%" stopColor="white" stopOpacity="1" />
+      <stop offset="96.5%" stopColor="white" stopOpacity="1" />
+      <stop offset="100%" stopColor="white" stopOpacity="0" />
+    </linearGradient>
+    <linearGradient id={`${idPrefix}-strip-y`} x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stopColor="white" stopOpacity="0" />
+      <stop offset="8%" stopColor="white" stopOpacity="1" />
+      <stop offset="92%" stopColor="white" stopOpacity="1" />
+      <stop offset="100%" stopColor="white" stopOpacity="0" />
+    </linearGradient>
+    <mask id={`${idPrefix}-strip-mask-h`}>
+      <rect x="0" y="0" width="1500" height="220" fill={`url(#${idPrefix}-strip-x)`} />
+    </mask>
+    <mask id={`${idPrefix}-strip-mask`}>
+      <rect
+        x="0"
+        y="0"
+        width="1500"
+        height="220"
+        rx="26"
+        ry="26"
+        fill={`url(#${idPrefix}-strip-y)`}
+        mask={`url(#${idPrefix}-strip-mask-h)`}
+      />
+    </mask>
+    {/* Subtle warm sunlight window sweep gradient (used in s05) */}
+    <linearGradient id={`${idPrefix}-window-light`} x1="0%" y1="0%" x2="100%" y2="30%">
+      <stop offset="0%" stopColor="#fff8e0" stopOpacity="0" />
+      <stop offset="35%" stopColor="#fff8e0" stopOpacity="0.22" />
+      <stop offset="52%" stopColor="#fffdf2" stopOpacity="0.34" />
+      <stop offset="70%" stopColor="#fff2ca" stopOpacity="0.16" />
+      <stop offset="100%" stopColor="#fff8e0" stopOpacity="0" />
+    </linearGradient>
+    {/* Acid close-up lumen soft edge gradient */}
+    <linearGradient id={`${idPrefix}-lumen-citron-v`} x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stopColor={PALETTE.citronLight} stopOpacity="0.18" />
+      <stop offset="45%" stopColor={PALETTE.citron} stopOpacity="0.52" />
+      <stop offset="88%" stopColor={PALETTE.citronEdge} stopOpacity="0.68" />
+      <stop offset="100%" stopColor={PALETTE.citronEdge} stopOpacity="0.08" />
+    </linearGradient>
+  </defs>
+);
+
+/** Bright rose secretin light (high contrast on deep burgundy blood). */
+export const RoseLight: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  hero?: boolean;
+  opacity?: number;
+  idPrefix?: string;
+  countedName?: string;
+  ringOpacity?: number;
+}> = ({
+  x,
+  y,
+  r = 9,
+  hero = false,
+  opacity = 1,
+  idPrefix = "pf",
+  countedName,
+  ringOpacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const effR = hero ? Math.max(r * 1.28, 12.5) : r;
+  return (
+    <g
+      transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
+      style={{ opacity }}
+      data-counted={countedName}
+    >
+      {/* Subtle tight radial glow strictly tied to the molecule */}
+      <circle
+        cx={0}
+        cy={0}
+        r={effR * 1.75}
+        fill={PALETTE.roseHalo}
+        opacity={hero ? 0.42 : 0.28}
+        filter={`url(#${idPrefix}-halo)`}
+      />
+      {/* Hero tracking ring (the one individual followed across the film) */}
+      {hero && ringOpacity > 0.01 ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={effR + 6.5}
+          fill="none"
+          stroke={PALETTE.roseCore}
+          strokeWidth={2.2}
+          strokeOpacity={0.92 * ringOpacity}
+        />
+      ) : null}
+      {/* Crisp rose body with thin dark-wine rim */}
+      <circle
+        cx={0}
+        cy={0}
+        r={effR}
+        fill={`url(#${idPrefix}-rose-grad)`}
+        stroke={PALETTE.roseEdge}
+        strokeWidth={Math.max(1.4, effR * 0.14)}
+      />
+      {/* Pale luminous specular core */}
+      <circle
+        cx={-effR * 0.22}
+        cy={-effR * 0.24}
+        r={effR * 0.32}
+        fill="#fff8fc"
+        opacity={0.95}
+      />
+    </g>
+  );
+};
+
+/** Blue bicarbonate drop/pulse (clean high contrast on both pale-blue duct and parchment). */
+export const BlueDrop: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  opacity?: number;
+  idPrefix?: string;
+}> = ({ x, y, r = 8.5, opacity = 1, idPrefix = "pf" }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`} style={{ opacity }}>
+      <circle
+        cx={0}
+        cy={0}
+        r={r * 1.55}
+        fill={PALETTE.blueLight}
+        opacity={0.32}
+        filter={`url(#${idPrefix}-halo)`}
+      />
+      <circle
+        cx={0}
+        cy={0}
+        r={r}
+        fill={`url(#${idPrefix}-blue-grad)`}
+        stroke={PALETTE.blueEdge}
+        strokeWidth={Math.max(1.2, r * 0.15)}
+      />
+      <circle cx={-r * 0.25} cy={-r * 0.24} r={r * 0.3} fill="#eefaff" opacity={0.92} />
+    </g>
+  );
+};
+
+/** Subtle dark-red blood disc flowing inside vessels (shows direction of general circulation). */
+export const RedBloodDisc: React.FC<{
+  x: number;
+  y: number;
+  angleDeg: number;
+  rx?: number;
+  ry?: number;
+  opacity?: number;
+}> = ({ x, y, angleDeg, rx = 7.5, ry = 4.6, opacity = 0.72 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <ellipse
+      cx={0}
+      cy={0}
+      rx={rx}
+      ry={ry}
+      transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)}) rotate(${angleDeg.toFixed(1)})`}
+      fill={PALETTE.bloodDisc}
+      stroke="#360609"
+      strokeWidth={0.8}
+      opacity={opacity}
+    />
+  );
+};
+
+/** Background ambient red blood discs along portal vein, aorta, and splenic artery. */
+export const WideBloodDiscs: React.FC<{
+  t: number; // continuous flow phase (seconds)
+  opacity?: number;
+}> = ({ t, opacity = 0.72 }) => {
+  if (opacity <= 0.01) return null;
+  const speed = 0.17;
+  const items: React.ReactNode[] = [];
+  // Background ambient red blood discs along portal vein, aorta, and visible splenic artery
+  // (Hide discs while vessels pass behind the stomach/pancreas so no disc floats on stomach rugae!)
+  const inStomachOrPancreas = (x: number, y: number): boolean => {
+    // Stomach antrum/body silhouette roughly x: 960..1365, y: 0..550 (except visible upper aorta x<1060)
+    if (x > 1055 && x < 1368 && y > 0 && y < 560) return true;
+    // Also hide aorta disc while running behind stomach lower curve (x: 990..1060, y: 495..595)
+    if (x > 980 && x < 1070 && y > 480 && y < 595) return true;
+    return false;
+  };
+  for (let i = 0; i < 6; i++) {
+    const u = ((i / 6 + t * speed) % 1 + 1) % 1;
+    const p = pointAt(BLOOD_UP_VEIN_A, u);
+    if (inStomachOrPancreas(p.x, p.y)) continue;
+    items.push(<RedBloodDisc key={`va-${i}`} x={p.x} y={p.y} angleDeg={p.angleDeg} opacity={opacity} />);
+  }
+  // Aorta straight DOWN (only visible stretches)
+  for (let i = 0; i < 9; i++) {
+    const u = ((i / 9 + t * (speed * 0.85)) % 1 + 1) % 1;
+    const p = pointAt(AORTA_STRAIGHT_DOWN, u);
+    if (inStomachOrPancreas(p.x, p.y)) continue;
+    // Also skip while hidden behind pancreas body (y: 620..825)
+    if (p.y > 605 && p.y < 835) continue;
+    items.push(<RedBloodDisc key={`ao-${i}`} x={p.x} y={p.y} angleDeg={p.angleDeg} rx={8.2} ry={4.8} opacity={opacity} />);
+  }
+  // Head artery branch (visible stretch before dipping behind pancreas)
+  for (let i = 0; i < 3; i++) {
+    const u = ((i / 3 + t * 0.22) % 1 + 1) % 1;
+    const p = pointAt(BLOOD_DOWN_AORTA_HEAD, u);
+    if (inStomachOrPancreas(p.x, p.y) || p.y > 460) continue;
+    items.push(<RedBloodDisc key={`hd-${i}`} x={p.x} y={p.y} angleDeg={p.angleDeg} rx={6} ry={3.6} opacity={opacity * 0.8} />);
+  }
+  // Splenic artery branch curving along top of pancreas (visible right of stomach!)
+  for (let i = 0; i < 5; i++) {
+    const u = ((i / 5 + t * 0.16) % 1 + 1) % 1;
+    const p = pointAt(BLOOD_DOWN_SPLENIC, u);
+    if (p.x < 1370) continue;
+    items.push(<RedBloodDisc key={`sp-${i}`} x={p.x} y={p.y} angleDeg={p.angleDeg} rx={5.8} ry={3.5} opacity={opacity * 0.8} />);
+  }
+  return <g>{items}</g>;
+};
+
+/** Soft watercolor citron acid wash running along a traced lumen polyline. */
+export const LumenAcidWash: React.FC<{
+  path: Polyline;
+  tStart?: number;
+  tEnd: number;
+  width?: number;
+  opacity?: number;
+  idPrefix?: string;
+}> = ({ path, tStart = 0, tEnd, width = 46, opacity = 1, idPrefix = "pf" }) => {
+  if (opacity <= 0.01 || tEnd - tStart <= 0.004) return null;
+  const sub = slicePolyline(path, tStart, tEnd, 44);
+  if (sub.length < 2) return null;
+  const d = toSvgPath(sub);
+  return (
+    <g style={{ opacity }} filter={`url(#${idPrefix}-wash)`}>
+      {/* Broad soft citron body with watercolor transparency */}
+      <path
+        d={d}
+        fill="none"
+        stroke={PALETTE.citron}
+        strokeWidth={width}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={0.58}
+      />
+      {/* Brighter pale-citron inner highlight ribbon so it feels painted, not flat neon */}
+      <path
+        d={d}
+        fill="none"
+        stroke={PALETTE.citronLight}
+        strokeWidth={width * 0.48}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={0.62}
+      />
+      {/* Fine darker citron edge sheen */}
+      <path
+        d={d}
+        fill="none"
+        stroke={PALETTE.citronEdge}
+        strokeWidth={width * 0.22}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={0.34}
+      />
+    </g>
+  );
+};
+
+/** Soft painted blue bicarbonate stream along a duct/lumen polyline. */
+export const BicarbonateStream: React.FC<{
+  path: Polyline;
+  tStart?: number;
+  tEnd: number;
+  width?: number;
+  pulsePhase?: number;
+  showPulses?: boolean;
+  opacity?: number;
+  idPrefix?: string;
+}> = ({
+  path,
+  tStart = 0,
+  tEnd,
+  width = 16,
+  pulsePhase = 0,
+  showPulses = true,
+  opacity = 1,
+  idPrefix = "pf",
+}) => {
+  if (opacity <= 0.01 || tEnd - tStart <= 0.004) return null;
+  const sub = slicePolyline(path, tStart, tEnd, 40);
+  if (sub.length < 2) return null;
+  const d = toSvgPath(sub);
+  const pulses: React.ReactNode[] = [];
+  if (showPulses) {
+    const span = tEnd - tStart;
+    const count = Math.max(2, Math.round(span * 7));
+    for (let i = 0; i < count; i++) {
+      const u = tStart + (((i / count + pulsePhase * 0.35) % 1) * span);
+      const p = pointAt(path, u);
+      pulses.push(
+        <BlueDrop key={`bp-${i}`} x={p.x} y={p.y} r={Math.max(5.5, width * 0.42)} opacity={0.95} idPrefix={idPrefix} />
+      );
+    }
+  }
+  return (
+    <g style={{ opacity }}>
+      <path
+        d={d}
+        fill="none"
+        stroke={PALETTE.blueEdge}
+        strokeWidth={width + 5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={0.28}
+        filter={`url(#${idPrefix}-soft)`}
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={PALETTE.blue}
+        strokeWidth={width}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={0.82}
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={PALETTE.blueLight}
+        strokeWidth={width * 0.46}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={0.9}
+      />
+      {pulses}
+    </g>
+  );
+};
+
+/** Subtle sphincter pinch overlay right at the pylorus mouth (closed vs open). */
+export const PyloricGate: React.FC<{
+  openness: number; // 0 closed, 1 wide open
+}> = ({ openness }) => {
+  const closedAmt = 1 - clamp01(openness);
+  if (closedAmt <= 0.02) return null;
+  // Pylorus sits at ~[943, 449] in 1920x1080
+  return (
+    <g transform="translate(943, 449)" opacity={closedAmt * 0.85}>
+      <ellipse cx={-2} cy={-16 * openness} rx={17} ry={18 * closedAmt + 4} fill="#8f4c36" opacity={0.72} />
+      <ellipse cx={-2} cy={16 * openness} rx={17} ry={18 * closedAmt + 4} fill="#8f4c36" opacity={0.72} />
+    </g>
+  );
+};
+
+/**
+ * Director's Correction #8: Glass electrode threaded DOWN through the stomach,
+ * pylorus, and into the first part of the duodenum. Never crosses a wall.
+ */
+export const GlassElectrodeLine: React.FC<{
+  progress: number; // 0 retracted above stomach, 1 bulb resting in upper duodenum
+  electrodeSrc: string;
+  opacity?: number;
+}> = ({ progress, electrodeSrc, opacity = 1 }) => {
+  if (opacity <= 0.01 || progress <= 0.01) return null;
+  const sub = slicePolyline(
+    // exact stomach_to_pylorus + start of duodenum_from_pylorus
+    [
+      [1175, -60], [1188, 25], [1204, 105], [1216, 185], [1218, 255],
+      [1202, 325], [1166, 385], [1110, 430], [1042, 456], [978, 456],
+      [924, 444], [866, 432], [808, 426], [760, 436],
+    ],
+    0,
+    clamp01(progress),
+    36
+  );
+  if (sub.length < 2) return null;
+  const d = toSvgPath(sub);
+  const tip = sub[sub.length - 1];
+  const prev = sub[sub.length - 2];
+  const angleDeg = (Math.atan2(tip[1] - prev[1], tip[0] - prev[0]) * 180) / Math.PI - 90;
+  return (
+    <g style={{ opacity }}>
+      {/* Subtle shadow behind glass catheter */}
+      <path d={d} fill="none" stroke="rgba(59,42,34,0.22)" strokeWidth={8.5} strokeLinecap="round" strokeLinejoin="round" />
+      {/* Slender pale-rose translucent glass tube matching glass-electrode.png */}
+      <path d={d} fill="none" stroke="#d5aba2" strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={d} fill="none" stroke="#f7e4df" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />
+      {/* Painted glass bulb tip (bottom ~20% of glass-electrode.png) rotated cleanly to align with lumen */}
+      <g transform={`translate(${tip[0].toFixed(1)}, ${tip[1].toFixed(1)}) rotate(${angleDeg.toFixed(1)})`}>
+        <clipPath id="electrode-bulb-clip">
+          <rect x={-16} y={-8} width={32} height={46} rx={10} />
+        </clipPath>
+        <g clipPath="url(#electrode-bulb-clip)">
+          <SvgImg
+            href={electrodeSrc}
+            x={-16}
+            y={-278}
+            width={32}
+            height={318}
+            preserveAspectRatio="none"
+          />
+        </g>
+      </g>
+    </g>
+  );
+};
+
+/**
+ * Enlarged capillary strip (Director's Correction #3) cropped from the wide
+ * dark vessel at the foot of duodenum-lining-closeup.jpg (y 835..1030).
+ * Displays discrete non-overlapping rose lights with optional "?" frosted veil.
+ */
+export const CapillaryStrip: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  plateSrc: string;
+  variant: "base" | "peak";
+  /** How many lights are visible (for secretin_peak rapid 1-by-1 climb!). */
+  visibleCount: number;
+  /** Optional continuous rightward drift in px (for s07c live flow feel). */
+  driftPx?: number;
+  /** Hero ringed light index (only highlighted on peak strip when desired). */
+  heroIndex?: number;
+  /** 0 = clear/revealed, 1 = covered by frosted "?" veil. */
+  veilOpacity?: number;
+  /** Overall strip opacity. */
+  opacity?: number;
+  /** Enable data-counted attributes for counts.mjs verification. */
+  countedName?: string;
+  /** Label shown cleanly above left of strip (from script.json). */
+  label?: string;
+  /** Counter opacity (matches strip or revealed separately). */
+  counterOpacity?: number;
+  idPrefix?: string;
+}> = ({
+  x,
+  y,
+  width = 1480,
+  height = 216,
+  plateSrc,
+  variant,
+  visibleCount,
+  driftPx = 0,
+  heroIndex = -1,
+  veilOpacity = 0,
+  opacity = 1,
+  countedName,
+  label,
+  counterOpacity = 1,
+  idPrefix = "pf",
+}) => {
+  if (opacity <= 0.01) return null;
+  const pts = variant === "base" ? BASE_STRIP_LIGHTS : PEAK_STRIP_LIGHTS;
+  const clampedCount = Math.max(0, Math.min(pts.length, Math.round(visibleCount)));
+  // Render exact coordinates scaled to strip dimensions (authored for 1500x220)
+  const sx = width / 1500;
+  const sy = height / 220;
+  // Assert exact counter-to-drawn invariant at runtime!
+  const counterVal = clampedCount;
+
+  // Source crop inside duodenum-lining-closeup.jpg (1920x1080): capillary sits y=836..1030
+  // To fill 1500x220 nicely via SVG transform, scale image uniformly slightly wider or stretch cleanly
+  const imgScaleX = width / 1880;
+  const imgScaleY = height / 210;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y - (label ? 56 : 0),
+        width: width + 180,
+        height: height + (label ? 56 : 0),
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Clean fact-checked label sitting above the strip on quiet parchment */}
+      {label ? (
+        <div
+          data-fixed-number={/\d/.test(label) ? "study median label" : undefined}
+          style={{
+            position: "absolute",
+            left: 24,
+            top: 0,
+            fontFamily: FONT_FAMILY,
+            fontSize: 44,
+            fontWeight: 700,
+            color: PALETTE.ink,
+            lineHeight: 1.08,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {label}
+        </div>
+      ) : null}
+
+      {/* Soft-edged enlarged capillary vessel */}
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: label ? 56 : 0,
+          overflow: "visible",
+        }}
+      >
+        <defs>
+          <clipPath id={`${idPrefix}-${variant}-clip-${Math.round(x)}`}>
+            <rect x={0} y={0} width={width} height={height} rx={26} ry={26} />
+          </clipPath>
+          <linearGradient id={`${idPrefix}-${variant}-mx`} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="white" stopOpacity="0" />
+            <stop offset="3%" stopColor="white" stopOpacity="1" />
+            <stop offset="97%" stopColor="white" stopOpacity="1" />
+            <stop offset="100%" stopColor="white" stopOpacity="0" />
+          </linearGradient>
+          <mask id={`${idPrefix}-${variant}-mask-${Math.round(x)}`}>
+            <rect x={0} y={0} width={width} height={height} fill={`url(#${idPrefix}-${variant}-mx)`} />
+          </mask>
+        </defs>
+        {/* Include rose/halo gradients inside this SVG so lights are always bright pink #ff8cc3! */}
+        <SharedSvgDefs idPrefix={idPrefix} />
+
+        <g clipPath={`url(#${idPrefix}-${variant}-clip-${Math.round(x)})`} mask={`url(#${idPrefix}-${variant}-mask-${Math.round(x)})`}>
+          {/* Cropped capillary band from duodenum-lining-closeup.jpg */}
+          <g transform={`scale(${imgScaleX.toFixed(4)}, ${imgScaleY.toFixed(4)}) translate(-20, -834)`}>
+            <SvgImg href={plateSrc} x={0} y={0} width={1920} height={1080} />
+          </g>
+
+          {/* Subtle dark-red moving flow discs behind the rose lights */}
+          {Array.from({ length: 8 }).map((_, i) => {
+            const rawX = (((i / 8) * width + driftPx * 0.65) % (width + 60) + (width + 60)) % (width + 60) - 30;
+            const dy = i % 2 === 0 ? 74 * sy : 144 * sy;
+            return (
+              <RedBloodDisc
+                key={`sd-${i}`}
+                x={rawX}
+                y={dy}
+                angleDeg={0}
+                rx={16}
+                ry={9}
+                opacity={0.55}
+              />
+            );
+          })}
+
+          {/* Discrete counted rose lights (r = 15px, ZERO overlap) */}
+          {pts.slice(0, clampedCount).map(([px, py], i) => {
+            const span = width - 80;
+            const shiftedX =
+              driftPx === 0
+                ? px * sx
+                : 40 + ((((px * sx - 40) + driftPx) % span) + span) % span;
+            return (
+              <RoseLight
+                key={`sl-${i}`}
+                x={shiftedX}
+                y={py * sy}
+                r={15}
+                hero={i === heroIndex}
+                idPrefix={idPrefix}
+                countedName={countedName}
+                opacity={1}
+              />
+            );
+          })}
+
+          {/* Frosted parchment "?" veil hiding the vessel before reveal */}
+          {veilOpacity > 0.01 ? (
+            <g opacity={veilOpacity}>
+              <rect
+                x={-10}
+                y={-10}
+                width={width + 20}
+                height={height + 20}
+                fill="#efe2ca"
+                fillOpacity={0.96}
+              />
+              <rect
+                x={12}
+                y={12}
+                width={width - 24}
+                height={height - 24}
+                rx={20}
+                fill="none"
+                stroke="#bfa988"
+                strokeWidth={2.5}
+                strokeDasharray="14 10"
+              />
+            </g>
+          ) : null}
+        </g>
+      </svg>
+
+      {/* Large centered "?" inside the veil (HTML text so font-size & safe checks read it cleanly) */}
+      {veilOpacity > 0.05 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: label ? 56 : 0,
+            width,
+            height,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontFamily: FONT_FAMILY,
+            fontSize: 112,
+            fontWeight: 800,
+            color: PALETTE.ink,
+            opacity: veilOpacity,
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+
+      {/* Bare running counter at the right end of the strip (exact match to drawn lights!) */}
+      {countedName && veilOpacity < 0.5 && counterOpacity > 0.01 ? (
+        <div
+          data-counter={countedName}
+          style={{
+            position: "absolute",
+            left: width + 22,
+            top: (label ? 56 : 0) + height / 2 - 44,
+            width: 130,
+            fontFamily: FONT_FAMILY,
+            fontSize: 72,
+            fontWeight: 800,
+            color: variant === "peak" ? "#9c2559" : PALETTE.ink,
+            lineHeight: 1.15,
+            opacity: counterOpacity,
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {counterVal}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/** Clean dark-ink label placed outside the camera transform with optional thin leader line + dot. */
+export const InkLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  fontSize?: number;
+  weight?: number;
+  color?: string;
+  opacity?: number;
+  align?: "left" | "center" | "right";
+  fixedReason?: string;
+  leaderTo?: Pt;
+  leaderFrom?: Pt;
+  leaderColor?: string;
+  maxWidth?: number;
+  pill?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  fontSize = 46,
+  weight = 700,
+  color = PALETTE.ink,
+  opacity = 1,
+  align = "left",
+  fixedReason,
+  leaderTo,
+  leaderFrom,
+  leaderColor = PALETTE.ink,
+  maxWidth,
+  pill = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  const hasDigit = /\d/.test(text);
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {leaderTo && leaderFrom ? (
+        <svg
+          width={1920}
+          height={1080}
+          style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+        >
+          <line
+            x1={leaderFrom[0]}
+            y1={leaderFrom[1]}
+            x2={leaderTo[0]}
+            y2={leaderTo[1]}
+            stroke={leaderColor}
+            strokeWidth={2.4}
+            strokeOpacity={0.78}
+            strokeLinecap="round"
+          />
+          <circle
+            cx={leaderTo[0]}
+            cy={leaderTo[1]}
+            r={5.5}
+            fill={leaderColor}
+            stroke="#f7efe2"
+            strokeWidth={1.8}
+          />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={hasDigit ? fixedReason ?? "fact-checked study label" : undefined}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          maxWidth,
+          transform:
+            align === "center"
+              ? "translateX(-50%)"
+              : align === "right"
+                ? "translateX(-100%)"
+                : undefined,
+          fontFamily: FONT_FAMILY,
+          fontSize,
+          fontWeight: weight,
+          lineHeight: 1.12,
+          color,
+          textAlign: align,
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+          padding: pill ? "8px 18px" : "2px 6px",
+          backgroundColor: pill ? "rgba(248, 240, 224, 0.90)" : "transparent",
+          borderRadius: pill ? 14 : 0,
+          border: pill ? "1.5px solid rgba(59, 42, 34, 0.22)" : "none",
+          textShadow: pill ? "none" : "0 0 10px rgba(247, 239, 224, 0.95), 0 0 4px rgba(247, 239, 224, 0.98)",
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+/** Discreet elapsed-study clock badge with animated sweep dial (safe parchment ink). */
+export const StudyClock: React.FC<{
+  elapsedSec: number; // 0 to 240
+  x?: number;
+  y?: number;
+  opacity?: number;
+  displayText?: string; // override text (e.g. "0:00", "0:45", "4:00")
+}> = ({ elapsedSec, x = 104, y = 76, opacity = 1, displayText }) => {
+  if (opacity <= 0.01) return null;
+  const clamped = Math.max(0, Math.min(240, Math.round(elapsedSec)));
+  const mm = Math.floor(clamped / 60);
+  const ss = String(clamped % 60).padStart(2, "0");
+  const label = displayText ?? `${mm}:${ss}`;
+  const sweep = clamp01(elapsedSec / 240);
+  const r = 20;
+  const circ = 2 * Math.PI * r;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        display: "flex",
+        alignItems: "center",
+        gap: 14,
+        padding: "8px 20px 8px 14px",
+        borderRadius: 999,
+        backgroundColor: "rgba(248, 241, 227, 0.92)",
+        border: "2px solid rgba(59, 42, 34, 0.26)",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={48} height={48} viewBox="0 0 48 48">
+        <circle cx={24} cy={24} r={r} fill="#fffaf0" stroke="rgba(59,42,34,0.28)" strokeWidth={3} />
+        <circle
+          cx={24}
+          cy={24}
+          r={r}
+          fill="none"
+          stroke="#9c2559"
+          strokeWidth={4}
+          strokeDasharray={circ}
+          strokeDashoffset={circ * (1 - sweep)}
+          transform="rotate(-90 24 24)"
+          strokeLinecap="round"
+        />
+        <line
+          x1={24}
+          y1={24}
+          x2={24 + Math.sin(sweep * Math.PI * 2) * 14}
+          y2={24 - Math.cos(sweep * Math.PI * 2) * 14}
+          stroke={PALETTE.ink}
+          strokeWidth={2.6}
+          strokeLinecap="round"
+        />
+        <circle cx={24} cy={24} r={2.5} fill={PALETTE.ink} />
+      </svg>
+      <span
+        data-fixed-number="elapsed study clock"
+        style={{
+          fontFamily: FONT_FAMILY,
+          fontSize: 46,
+          fontWeight: 700,
+          color: PALETTE.ink,
+          lineHeight: 1.05,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {label}
+      </span>
+    </div>
+  );
+};
+
+/** Evenly styled parchment choice card for the prediction beat (no hint before reveal!). */
+export const ChoiceCard: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width?: number;
+  opacity?: number;
+  highlighted?: boolean;
+}> = ({ text, x, y, width = 340, opacity = 1, highlighted = false }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        padding: "16px 22px",
+        borderRadius: 16,
+        backgroundColor: highlighted ? "#fff2f8" : "rgba(248, 241, 227, 0.94)",
+        border: highlighted
+          ? `3.5px solid #c23b78`
+          : "2px solid rgba(59, 42, 34, 0.30)",
+        boxShadow: highlighted ? "0 0 0 4px rgba(255, 140, 195, 0.36)" : "none",
+        fontFamily: FONT_FAMILY,
+        fontSize: 46,
+        fontWeight: 700,
+        color: highlighted ? "#7d1d48" : PALETTE.ink,
+        textAlign: "center",
+        lineHeight: 1.12,
+        opacity,
+        pointerEvents: "none",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Helper to place a companion rose light along the exact vein -> pause -> aorta route
+ * so no light EVER jumps across the frame.
+ */
+export function veinThenAortaPos(
+  u: number, // 0..1: 0..0.44 up vein, 0.44..0.56 hidden above top edge, 0.56..1 down aorta into pancreas
+  veinBranch: "a" | "b" = "a",
+  arteryTarget: Polyline = BLOOD_DOWN_AORTA_HEAD
+): { x: number; y: number; visible: boolean } {
+  if (u < 0 || u > 1) return { x: 0, y: 0, visible: false };
+  if (u <= 0.44) {
+    const p = pointAt(veinBranch === "a" ? BLOOD_UP_VEIN_A : BLOOD_UP_VEIN_B, u / 0.44);
+    return { x: p.x, y: p.y, visible: p.y > -20 };
+  }
+  if (u < 0.56) {
+    return { x: 0, y: -100, visible: false };
+  }
+  const p = pointAt(arteryTarget, (u - 0.56) / 0.44);
+  return { x: p.x, y: p.y, visible: p.y > -20 };
+}
+
+export const DUODENUM_WALL_ORIGIN_A: Pt = [782, 463];
+export const DUODENUM_WALL_ORIGIN_B: Pt = [859, 463];
+
+// ===== geo.ts =====
+// Auto-generated from plates/gut-circulation-wide/geo.json (scaled x1.2 to 1920x1080)
+export type Pt = readonly [number, number];
+export type Polyline = readonly Pt[];
+
+export const GEO_PATHS = {
+  stomach_to_pylorus: [[1171.2,-72.0], [1175.4,-55.7], [1179.6,-39.4], [1183.8,-22.9], [1187.9,-6.6], [1191.8,9.8], [1195.7,26.3], [1199.5,42.7], [1203.2,59.2], [1206.8,75.6], [1210.1,92.2], [1212.8,108.8], [1215.0,125.6], [1216.8,142.3], [1218.1,159.2], [1219.0,176.0], [1219.6,193.0], [1219.7,209.8], [1219.2,226.7], [1218.5,243.5], [1217.3,260.4], [1215.6,277.2], [1213.2,293.9], [1210.0,310.4], [1205.8,326.8], [1200.5,342.8], [1194.2,358.4], [1186.8,373.7], [1178.2,388.1], [1168.1,401.6], [1156.8,414.1], [1144.3,425.6], [1130.9,435.7], [1116.4,444.4], [1100.9,451.1], [1084.8,456.1], [1068.4,460.0], [1051.7,462.1], [1034.8,462.5], [1018.0,461.6], [1001.2,460.2], [984.4,457.9], [967.8,454.6], [951.4,450.8], [943.2,448.8]],
+  duodenum_from_pylorus: [[943.2,448.8], [927.1,443.8], [911.0,439.0], [894.7,434.6], [878.4,430.8], [861.8,427.6], [845.2,425.3], [828.4,424.1], [811.6,423.6], [794.8,424.0], [778.0,425.5], [761.4,428.6], [745.2,433.1], [729.4,438.7], [714.1,445.9], [700.1,455.2], [687.4,466.2], [676.1,478.6], [666.1,492.2], [657.5,506.6], [650.6,522.0], [645.4,538.0], [641.4,554.4], [638.4,571.0], [636.0,587.6], [634.4,604.3], [633.8,621.2], [634.1,638.0], [634.8,654.8], [636.0,671.6], [637.3,688.4], [638.9,705.1], [641.2,721.9], [644.3,738.4], [648.7,754.6], [654.5,770.4], [661.2,785.9], [668.8,800.9], [677.8,815.2], [688.2,828.4], [700.2,840.1], [713.5,850.4], [727.7,859.4], [742.6,867.4], [757.9,874.3], [773.6,880.2], [790.0,884.6], [806.4,888.0], [823.1,890.6], [839.8,892.7], [856.4,894.5], [873.2,895.7], [890.0,896.4], [907.0,896.6], [923.8,896.3], [940.6,895.7], [957.4,894.6], [974.2,893.4], [991.0,891.8], [1007.6,889.8], [1024.2,886.9], [1040.6,883.0], [1056.7,878.0], [1072.4,872.3], [1087.9,865.6], [1102.9,857.9], [1117.0,848.6], [1129.8,837.7], [1141.1,825.4], [1151.2,811.8], [1160.3,797.6], [1168.4,783.0], [1174.9,767.4], [1179.5,751.2], [1184.4,735.1], [1191.8,720.1], [1200.6,705.7], [1211.2,692.6], [1225.2,683.4], [1241.3,678.5], [1258.0,677.9], [1273.8,683.3], [1286.8,693.8], [1297.3,707.0], [1304.8,722.0], [1308.6,738.5], [1310.5,755.2], [1312.0,772.0], [1313.6,788.6], [1314.7,805.4], [1315.3,822.2], [1315.7,839.2], [1316.3,856.0], [1317.4,872.8], [1319.0,889.6], [1321.2,906.2], [1323.6,922.8], [1326.0,939.5], [1328.0,956.3], [1329.7,973.0], [1330.7,989.8], [1331.5,1006.6], [1332.1,1023.5], [1332.7,1040.3], [1333.2,1057.1], [1333.6,1073.9], [1333.9,1090.8], [1334.3,1107.6], [1334.4,1116.0]],
+  pancreatic_juice_tail_to_opening: [[1622.4,348.0], [1607.5,355.7], [1592.8,363.5], [1577.9,371.3], [1563.1,379.2], [1548.4,387.1], [1533.7,395.3], [1519.2,403.6], [1504.9,412.3], [1490.8,421.2], [1476.6,430.2], [1462.6,439.2], [1448.4,448.3], [1434.2,457.1], [1419.8,465.7], [1405.3,474.1], [1390.8,482.4], [1376.2,490.4], [1361.4,498.5], [1346.6,506.3], [1331.8,514.0], [1316.8,521.4], [1301.6,528.6], [1286.4,535.7], [1271.0,542.4], [1255.7,549.0], [1240.2,555.5], [1224.7,561.7], [1209.1,567.7], [1193.4,573.7], [1177.7,579.5], [1162.0,585.1], [1146.1,590.6], [1130.3,595.9], [1114.3,600.8], [1098.1,605.5], [1081.9,609.7], [1065.6,613.4], [1049.3,616.8], [1032.7,619.8], [1016.3,622.8], [999.8,625.8], [983.4,628.9], [967.0,632.0], [950.4,635.0], [934.0,638.0], [917.5,641.3], [901.2,644.8], [884.9,648.8], [868.9,653.6], [853.0,658.9], [837.2,664.6], [821.4,670.2], [805.6,675.6], [789.8,681.4], [774.1,686.9], [757.9,691.3], [741.4,693.7], [724.7,694.7], [707.9,694.6], [691.2,693.6]],
+  bile_to_opening: [[600.0,-24.0], [602.0,-7.3], [604.2,9.4], [606.5,25.9], [609.0,42.6], [611.8,59.2], [615.2,75.6], [619.2,91.8], [623.8,108.0], [628.6,124.1], [633.7,140.0], [639.1,156.0], [644.5,171.8], [650.3,187.7], [656.3,203.4], [662.4,219.0], [668.6,234.5], [675.1,250.1], [681.6,265.6], [688.2,280.9], [695.3,296.2], [702.5,311.4], [709.7,326.5], [716.8,341.8], [723.4,357.2], [729.2,373.0], [734.8,388.8], [739.8,404.8], [744.1,421.0], [747.7,437.4], [750.1,454.1], [751.3,470.8], [751.6,487.6], [751.4,504.4], [751.1,521.2], [750.6,538.0], [749.6,554.8], [748.3,571.4], [746.4,588.1], [743.9,604.7], [740.9,621.2], [737.3,637.7], [732.7,653.8], [727.4,669.7], [719.5,684.5], [705.6,693.6]],
+  juice_from_opening_down_the_duodenum: [[688.8,693.6], [674.2,701.9], [659.5,710.2], [644.9,718.4], [643.1,732.7], [647.0,749.0], [652.4,764.9], [658.7,780.5], [666.0,795.6], [674.4,810.1], [684.2,823.8], [695.6,836.0], [708.6,846.8], [722.4,856.3], [737.0,864.6], [752.2,871.8], [767.8,878.2], [783.8,883.1], [800.2,886.8], [816.7,889.7], [833.4,892.0], [850.1,893.8], [866.8,895.3], [883.6,896.2], [900.4,896.6], [917.2,896.5], [934.0,895.9], [950.8,895.1], [967.6,893.9], [984.2,892.6], [1000.9,890.6], [1017.6,888.1], [1034.0,884.6], [1050.1,880.1], [1066.1,874.7], [1081.7,868.4], [1096.8,861.2], [1111.3,852.6], [1124.6,842.5], [1136.5,830.6], [1147.1,817.6], [1156.6,803.6], [1165.1,789.2], [1172.5,774.2], [1177.7,758.2], [1182.1,742.0], [1188.4,726.5], [1196.6,711.8], [1206.2,698.0], [1218.6,686.8], [1234.0,680.2], [1250.5,677.5], [1267.1,680.0], [1281.4,688.8], [1292.9,700.8], [1301.9,715.1], [1307.2,730.9], [1309.8,747.5], [1311.4,764.3], [1312.9,781.0], [1314.2,797.8], [1315.1,814.6], [1315.6,831.2], [1316.0,848.0], [1316.8,864.8], [1318.1,881.6], [1320.1,898.3], [1322.4,915.0], [1324.9,931.6], [1327.1,948.2], [1329.0,964.9], [1330.3,981.7], [1331.2,998.4], [1331.9,1015.2], [1332.5,1032.0], [1333.0,1048.8], [1333.4,1065.6], [1333.8,1082.4], [1334.2,1099.2], [1334.4,1116.0]],
+  blood_1_from_duodenum_wall_a: [[782.4,463.2], [783.7,479.9], [788.0,496.1], [799.0,508.7], [810.7,520.7], [822.2,532.9], [827.4,523.7], [828.0,506.9], [828.1,490.1], [828.0,473.3], [827.9,456.5], [828.1,439.7], [828.4,423.0], [828.8,406.2], [829.4,389.4], [830.4,372.6], [831.7,355.8], [833.5,339.1], [835.4,322.4], [837.1,305.8], [838.4,289.0], [839.5,272.3], [840.6,255.5], [841.4,238.7], [842.2,221.9], [842.8,205.1], [843.4,188.4], [843.7,171.6], [844.1,154.8], [844.4,138.0], [844.7,121.2], [844.8,104.4], [844.9,87.6], [845.0,70.8], [845.0,54.0], [845.0,37.2], [845.0,20.4], [845.0,3.6], [845.0,-13.2], [844.9,-30.0], [844.9,-46.8], [844.8,-63.6], [844.8,-72.0]],
+  blood_1_from_duodenum_wall_b: [[859.2,463.2], [858.1,480.0], [855.6,496.7], [848.9,512.0], [838.8,525.5], [826.9,534.1], [827.8,517.3], [828.1,500.5], [828.0,483.6], [827.9,466.8], [827.9,449.9], [828.2,433.1], [828.5,416.2], [829.1,399.4], [829.8,382.6], [830.9,365.8], [832.4,349.0], [834.4,332.2], [836.2,315.5], [837.7,298.7], [838.9,281.9], [840.0,265.0], [841.0,248.2], [841.8,231.4], [842.4,214.6], [843.0,197.6], [843.6,180.8], [844.0,163.9], [844.3,147.1], [844.6,130.2], [844.7,113.4], [844.9,96.6], [845.0,79.7], [845.0,62.9], [845.0,46.0], [845.0,29.2], [845.0,12.2], [845.0,-4.6], [844.9,-21.5], [844.9,-38.3], [844.9,-55.2], [844.8,-72.0]],
+  blood_2_down_the_aorta: [[1022.4,-72.0], [1022.8,-55.2], [1023.2,-38.3], [1023.6,-21.5], [1024.0,-4.7], [1024.2,12.2], [1024.6,29.0], [1024.8,45.8], [1024.9,62.8], [1025.0,79.6], [1025.0,96.5], [1025.0,113.3], [1024.9,130.1], [1024.8,147.0], [1024.4,163.8], [1024.1,180.6], [1023.6,197.5], [1023.0,214.3], [1022.3,231.1], [1021.3,247.9], [1020.4,264.7]],
+  blood_3_aorta_to_celiac: [[1022.4,-72.0], [1022.8,-55.2], [1023.2,-38.4], [1023.6,-21.6], [1024.0,-4.8], [1024.2,12.1], [1024.6,28.9], [1024.8,45.7], [1024.9,62.5], [1025.0,79.3], [1025.0,96.1], [1025.0,113.0], [1024.9,129.8], [1024.8,146.6], [1024.4,163.4], [1024.1,180.2], [1023.6,197.0], [1023.0,213.8], [1022.3,230.6], [1021.4,247.4], [1020.4,264.2], [1019.2,281.0], [1017.8,297.8], [1015.9,314.5], [1014.0,331.2]],
+  blood_4_to_pancreas_head: [[1014.0,331.2], [997.3,328.1], [980.5,326.4], [963.6,327.6], [947.0,331.3], [931.7,338.2], [918.5,348.8], [907.9,362.0], [900.4,377.2], [897.0,393.7], [895.8,410.6], [894.7,427.6], [894.4,444.5], [894.5,461.4], [894.8,478.3], [895.3,495.2], [896.0,512.3], [897.0,529.2], [897.6,537.6]],
+  blood_5_head_branch_0: [[897.6,537.6], [893.8,554.2], [884.0,567.7], [869.9,577.3], [859.2,590.5], [854.4,597.6]],
+  blood_5_head_branch_1: [[897.6,537.6], [905.5,552.2], [915.8,565.2], [930.6,572.9], [945.8,579.8], [960.1,588.4], [967.2,592.8]],
+  blood_5_head_branch_2: [[897.6,528.0], [900.6,544.4], [902.4,561.0], [901.9,577.7], [899.0,594.1], [892.8,609.6]],
+  blood_4b_along_pancreas: [[1014.0,331.2], [1030.4,334.6], [1046.9,338.6], [1063.0,343.7], [1078.3,350.5], [1093.0,358.8], [1107.1,367.8], [1121.3,376.9], [1135.4,386.0], [1149.8,394.8], [1164.4,403.3], [1178.5,412.4], [1192.7,421.6], [1207.1,430.2], [1222.1,438.0], [1237.8,444.0], [1254.2,447.1], [1271.0,447.4], [1287.7,445.2], [1304.2,441.4], [1320.2,436.3], [1336.0,430.3], [1351.1,423.0], [1365.4,414.1], [1379.3,404.6], [1393.1,394.9], [1406.9,385.3], [1420.9,376.1], [1435.0,366.7], [1448.9,357.2], [1462.8,347.8], [1476.7,338.4], [1490.9,329.3], [1505.3,320.5], [1520.0,312.4], [1534.9,304.6], [1549.9,297.0], [1565.3,289.9], [1580.9,283.6], [1596.8,278.2], [1613.2,274.2], [1629.7,271.4], [1646.4,269.4], [1663.2,267.4], [1679.9,265.0], [1696.6,262.6], [1713.2,260.3], [1729.9,258.1], [1746.6,256.0], [1763.3,253.9], [1780.0,252.0], [1796.8,250.1], [1813.4,248.3], [1830.2,246.6], [1847.0,244.9], [1863.7,243.4], [1880.5,241.9], [1897.3,240.4], [1914.1,238.9], [1930.8,237.4], [1947.6,235.9], [1956.0,235.2]],
+  blood_5b_body_branch_0: [[1414.0,380.5], [1418.2,397.3], [1417.0,414.5], [1411.6,430.9]],
+  blood_5b_body_branch_1: [[1494.0,327.4], [1498.1,343.4], [1497.1,359.8], [1491.6,375.4]],
+  blood_5b_body_branch_2: [[1566.2,289.4], [1570.3,306.4], [1569.1,323.4], [1563.8,339.8]],
+} as const satisfies Record<string, Polyline>;
+
+export const GEO_POINTS = {
+  pylorus: [943.2, 448.8] as Pt,
+  opening_papilla: [688.8, 693.6] as Pt,
+  ducts_meet: [705.6, 693.6] as Pt,
+  duodenum_ends_jejunum_begins: [1188.0, 727.2] as Pt,
+  heart: [986.4, 134.4] as Pt,
+  celiac_trunk: [1014.0, 331.2] as Pt,
+} as const;
+
+export const PANCREAS_POLY: Polyline = [[715.2,542.4], [725.6,526.2], [742.8,518.4], [760.4,513.0], [778.2,506.4], [796.8,510.4], [815.2,508.7], [833.0,510.7], [850.6,515.8], [869.0,514.0], [886.6,519.5], [904.4,521.3], [922.4,522.6], [939.5,530.5], [958.1,528.6], [975.5,533.3], [993.0,537.1], [1011.0,536.3], [1028.5,541.4], [1046.5,538.6], [1064.3,538.2], [1082.4,540.5], [1099.7,534.5], [1117.7,534.7], [1134.8,529.9], [1151.8,523.9], [1170.4,523.6], [1185.7,512.9], [1203.0,508.2], [1220.3,502.9], [1235.8,493.6], [1253.9,490.3], [1268.9,480.0], [1285.0,472.2], [1302.5,467.0], [1316.3,454.9], [1333.3,448.7], [1348.2,438.6], [1362.8,427.9], [1380.8,422.9], [1393.3,409.0], [1409.4,400.7], [1425.1,391.9], [1438.4,379.6], [1455.6,372.8], [1468.7,360.0], [1483.7,350.0], [1500.6,343.0], [1514.2,330.2], [1531.6,324.4], [1547.2,315.1], [1562.9,305.9], [1581.6,303.6], [1597.3,292.9], [1616.2,291.4], [1634.5,292.7], [1653.6,293.2], [1668.6,306.0], [1680.1,321.6], [1682.2,340.8], [1675.2,358.7], [1667.5,376.4], [1651.9,386.8], [1638.2,398.8], [1624.9,410.8], [1607.4,417.5], [1595.4,432.0], [1579.4,440.6], [1563.6,449.3], [1549.7,461.2], [1532.2,466.9], [1518.5,479.2], [1503.0,488.4], [1485.8,494.8], [1472.4,507.5], [1455.2,513.8], [1440.1,523.7], [1425.1,533.8], [1406.8,537.8], [1393.3,550.8], [1376.6,557.9], [1360.2,565.2], [1345.4,576.0], [1327.3,580.2], [1312.4,590.9], [1296.1,598.6], [1278.4,603.0], [1263.5,614.0], [1245.7,618.4], [1229.4,626.0], [1213.0,634.0], [1194.2,635.2], [1178.8,645.6], [1161.1,649.7], [1143.6,653.9], [1127.3,662.0], [1108.9,663.6], [1092.2,671.4], [1075.0,675.8], [1057.1,678.4], [1043.8,689.9], [1029.7,699.4], [1020.8,714.6], [1013.5,731.0], [1000.6,744.4], [998.6,762.8], [990.2,779.3], [979.7,794.6], [967.8,809.6], [949.9,815.9], [934.4,826.3], [916.9,832.0], [898.4,832.8], [880.8,839.3], [862.4,837.4], [844.2,838.1], [825.7,837.7], [808.7,829.4], [789.8,829.9], [772.9,822.4], [757.0,813.2], [740.2,804.6], [730.1,788.5], [716.5,775.8], [707.0,760.0], [702.4,741.8], [693.5,725.2], [693.6,706.6], [691.0,688.6], [688.3,670.7], [692.8,652.4], [687.6,634.3], [690.1,616.1], [693.7,598.2], [694.2,579.8], [702.8,563.2], [707.9,544.8]];
+
+// Exact geometry helpers for smooth motion along painted paths
+export function polylineLengths(pts: Polyline): number[] {
+  const out: number[] = [0];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const dx = pts[i][0] - pts[i - 1][0];
+    const dy = pts[i][1] - pts[i - 1][1];
+    total += Math.hypot(dx, dy);
+    out.push(total);
+  }
+  return out;
+}
+
+export function pointAt(pts: Polyline, t: number): { x: number; y: number; angleDeg: number } {
+  if (pts.length === 0) return { x: 0, y: 0, angleDeg: 0 };
+  if (pts.length === 1) return { x: pts[0][0], y: pts[0][1], angleDeg: 0 };
+  const clamped = Math.max(0, Math.min(1, t));
+  const lens = polylineLengths(pts);
+  const total = lens[lens.length - 1];
+  const target = clamped * total;
+  let i = 1;
+  while (i < lens.length - 1 && lens[i] < target) i++;
+  const segLen = Math.max(1e-6, lens[i] - lens[i - 1]);
+  const f = (target - lens[i - 1]) / segLen;
+  const x = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f;
+  const y = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f;
+  const angleDeg = (Math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0]) * 180) / Math.PI;
+  return { x, y, angleDeg };
+}
+
+export function slicePolyline(pts: Polyline, t0: number, t1: number, samples = 48): Pt[] {
+  const a = Math.max(0, Math.min(1, t0));
+  const b = Math.max(a, Math.min(1, t1));
+  if (b - a < 1e-4) return [];
+  const out: Pt[] = [];
+  for (let i = 0; i <= samples; i++) {
+    const p = pointAt(pts, a + ((b - a) * i) / samples);
+    out.push([p.x, p.y]);
+  }
+  return out;
+}
+
+export function toSvgPath(pts: Polyline): string {
+  if (pts.length === 0) return "";
+  let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    d += ` L ${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)}`;
+  }
+  return d;
+}
+
+// Concatenate two connected polylines without duplicating the shared joint point
+export function joinPaths(...paths: Polyline[]): Polyline {
+  const out: Pt[] = [];
+  for (const p of paths) {
+    for (let i = 0; i < p.length; i++) {
+      if (out.length > 0 && i === 0) {
+        const last = out[out.length - 1];
+        if (Math.hypot(last[0] - p[0][0], last[1] - p[0][1]) < 4) continue;
+      }
+      out.push(p[i]);
+    }
+  }
+  return out;
+}
+
+// Combined vessel routes (all exact from geo.json, never jumping across gaps!)
+export const BLOOD_UP_VEIN_A: Polyline = GEO_PATHS.blood_1_from_duodenum_wall_a;
+export const BLOOD_UP_VEIN_B: Polyline = GEO_PATHS.blood_1_from_duodenum_wall_b;
+export const BLOOD_DOWN_AORTA_HEAD: Polyline = joinPaths(
+  GEO_PATHS.blood_3_aorta_to_celiac,
+  GEO_PATHS.blood_4_to_pancreas_head
+);
+export const BLOOD_DOWN_HEAD_0: Polyline = joinPaths(BLOOD_DOWN_AORTA_HEAD, GEO_PATHS.blood_5_head_branch_0);
+export const BLOOD_DOWN_HEAD_1: Polyline = joinPaths(BLOOD_DOWN_AORTA_HEAD, GEO_PATHS.blood_5_head_branch_1);
+export const BLOOD_DOWN_HEAD_2: Polyline = joinPaths(BLOOD_DOWN_AORTA_HEAD, GEO_PATHS.blood_5_head_branch_2);
+export const BLOOD_DOWN_BODY_0: Polyline = joinPaths(
+  GEO_PATHS.blood_3_aorta_to_celiac,
+  GEO_PATHS.blood_4b_along_pancreas.slice(0, 29),
+  GEO_PATHS.blood_5b_body_branch_0
+);
+export const BLOOD_DOWN_SPLENIC: Polyline = joinPaths(
+  GEO_PATHS.blood_3_aorta_to_celiac,
+  GEO_PATHS.blood_4b_along_pancreas
+);
+// Glass electrode route: down through stomach, pylorus, and first part of duodenum
+export const ELECTRODE_PATH: Polyline = joinPaths(
+  GEO_PATHS.stomach_to_pylorus.slice(2),
+  GEO_PATHS.duodenum_from_pylorus.slice(0, 12)
+);
+// Full pancreatic juice duct path into duodenum
+export const DUCT_TO_OPENING: Polyline = GEO_PATHS.pancreatic_juice_tail_to_opening;
+export const JUICE_DOWN_DUODENUM: Polyline = GEO_PATHS.juice_from_opening_down_the_duodenum;
+export const DUODENUM_FULL: Polyline = GEO_PATHS.duodenum_from_pylorus;
+// Full aorta vertical path for background red-disc circulation (going off bottom edge)
+export const AORTA_STRAIGHT_DOWN: Polyline = [
+  [1022, -70],
+  [1025, 120],
+  [1020, 270],
+  [1014, 420],
+  [1010, 620],
+  [1008, 860],
+  [1008, 1140],
+];
+
+// Close-up plate 1: duodenum-lining-closeup.jpg (1920x1080)
+export const LINING_CLOSEUP = {
+  lumenBottomY: 326,
+  brushBorderY: 340,
+  cellBaseY: 632,
+  tissueTopY: 638,
+  tissueBottomY: 834,
+  vesselWallTopY: 842,
+  vesselTopY: 868,
+  vesselMidY: 938,
+  vesselBottomY: 1002,
+  vesselWallBottomY: 1026,
+  endocrineLeftX: 353,
+  endocrineRightX: 1517,
+} as const;
+
+// Close-up plate 2: pancreas-receptor-closeup.jpg (1920x1080)
+export const PANCREAS_CLOSEUP = {
+  // Centerline of the curving vertical crimson capillary
+  vesselCenter: [
+    [674, -40],
+    [682, 90],
+    [677, 180],
+    [648, 270],
+    [606, 360],
+    [567, 450],
+    [543, 540],
+    [536, 630],
+    [549, 720],
+    [574, 810],
+    [601, 900],
+    [619, 990],
+    [630, 1120],
+  ] as Polyline,
+  // Vessel exit X (right wall of capillary) and exact concave notch centers for each of the 4 ochre cells
+  notches: [
+    { exitX: 855, exitY: 192, notchX: 896, notchY: 192, emitX: 1218, emitY: 205 },
+    { exitX: 785, exitY: 410, notchX: 830, notchY: 408, emitX: 1094, emitY: 422 },
+    { exitX: 734, exitY: 630, notchX: 790, notchY: 628, emitX: 1082, emitY: 634 },
+    { exitX: 788, exitY: 870, notchX: 848, notchY: 872, emitX: 1182, emitY: 856 },
+  ] as const,
+} as const;
+
+// Non-overlapping deterministic positions for 12 (baseline) and 22 (peak) rose lights in the 1500x220 vessel strip
+// Strip inner dark-red band spans x: 36..1464, y: 46..174 (radius 15 -> safe margin >= 38px between centers)
+export const BASE_STRIP_LIGHTS: readonly Pt[] = [
+  [120, 88], [235, 134], [350, 80], [470, 140],
+  [590, 92], [715, 136], [835, 82], [955, 138],
+  [1080, 90], [1195, 136], [1310, 86], [1408, 132],
+];
+
+// 22 non-overlapping peak lights in two clean staggered rows of 11 (min center spacing > 70px, r=15px)
+export const PEAK_STRIP_LIGHTS: readonly Pt[] = [
+  [82, 78], [146, 144], [210, 78], [274, 144], [338, 78], [402, 144],
+  [466, 78], [530, 144], [594, 78], [658, 144], [722, 78], [786, 144],
+  [850, 78], [914, 144], [978, 78], [1042, 144], [1106, 78], [1170, 144],
+  [1234, 78], [1298, 144], [1362, 78], [1426, 144],
+];
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, CountdownRing, Img, SceneFrame, useScene, type SceneMap } from "../../engine/src";
+import {
+  BicarbonateStream,
+  BlueDrop,
+  CapillaryStrip,
+  ChoiceCard,
+  FONT_FAMILY,
+  GlassElectrodeLine,
+  InkLabel,
+  LumenAcidWash,
+  PALETTE,
+  PyloricGate,
+  RedBloodDisc,
+  RoseLight,
+  SharedSvgDefs,
+  StudyClock,
+  WideBloodDiscs,
+  clamp01,
+  easeInOut,
+  easeOut,
+  fadeWindow,
+  lerp,
+  veinThenAortaPos,
+} from "./actors";
+import {
+  BLOOD_DOWN_AORTA_HEAD,
+  BLOOD_DOWN_BODY_0,
+  BLOOD_DOWN_HEAD_0,
+  BLOOD_DOWN_HEAD_1,
+  BLOOD_DOWN_HEAD_2,
+  DUCT_TO_OPENING,
+  DUODENUM_FULL,
+  JUICE_DOWN_DUODENUM,
+  LINING_CLOSEUP,
+  PANCREAS_CLOSEUP,
+  PANCREAS_POLY,
+  pointAt,
+  toSvgPath,
+} from "./geo";
+import { SvgImg } from "./svgimg";
+
+const url = (fn: (f: string) => string | null, file: string): string => fn(file) ?? "";
+
+/** Full-bleed stage container with world camera transform + screen-space UI layer. */
+const PaintedStage: React.FC<{
+  world: React.ReactNode;
+  overlay?: React.ReactNode;
+  camScale?: number;
+  camOriginX?: number; // px in 1920x1080
+  camOriginY?: number;
+  camShiftX?: number;
+  camShiftY?: number;
+  lightWash?: string; // ambient lighting wash (Staging Rule 7)
+  lightOpacity?: number;
+  windowSweepX?: number; // -600..2200 for passing window light in s05
+  bgColor?: string;
+}> = ({
+  world,
+  overlay,
+  camScale = 1,
+  camOriginX = 960,
+  camOriginY = 540,
+  camShiftX = 0,
+  camShiftY = 0,
+  lightWash,
+  lightOpacity = 0,
+  windowSweepX,
+  bgColor = "#f5ebda",
+}) => (
+  <SceneFrame background={bgColor}>
+    {/* World layer (moves smoothly under camera transform) */}
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        transformOrigin: `${camOriginX}px ${camOriginY}px`,
+        transform: `translate(${camShiftX.toFixed(1)}px, ${camShiftY.toFixed(1)}px) scale(${camScale.toFixed(4)})`,
+      }}
+    >
+      {world}
+    </div>
+
+    {/* Ambient lighting shift (Staging Rule 7) */}
+    {lightWash && lightOpacity > 0.01 ? (
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: lightWash,
+          opacity: lightOpacity,
+          pointerEvents: "none",
+          mixBlendMode: "multiply",
+        }}
+      />
+    ) : null}
+
+    {/* Slow passing window sunlight band (s05 time passing) */}
+    {typeof windowSweepX === "number" ? (
+      <svg
+        data-background="true"
+        width={1920}
+        height={1080}
+        style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+      >
+        <SharedSvgDefs idPrefix="win" />
+        <g transform={`translate(${windowSweepX.toFixed(1)}, -80) rotate(-14)`}>
+          <rect x={0} y={0} width={520} height={1320} fill="url(#win-window-light)" />
+          <rect x={590} y={0} width={300} height={1320} fill="url(#win-window-light)" opacity={0.6} />
+        </g>
+      </svg>
+    ) : null}
+
+    {/* Screen-space overlay (labels, counters, clock, choices — never scaled by camera!) */}
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>{overlay}</div>
+  </SceneFrame>
+);
+
+/** Shared wide gut plate SVG with dynamic layers. */
+const WideGutPlate: React.FC<{
+  plateSrc: string;
+  flowTimeSec: number;
+  bloodOpacity?: number;
+  pylorusOpenness?: number;
+  acidTEnd?: number;
+  acidTStart?: number;
+  acidOpacity?: number;
+  acidWidth?: number;
+  ductTEnd?: number;
+  ductWidth?: number;
+  ductOpacity?: number;
+  juiceDownTEnd?: number;
+  juiceDownWidth?: number;
+  juiceDownOpacity?: number;
+  pancreasDim?: number; // 0 = full warm ochre, 1 = muted/unmeasured
+  pancreasHighlight?: number; // subtle warm outline rim
+  children?: React.ReactNode;
+  idPrefix?: string;
+}> = ({
+  plateSrc,
+  flowTimeSec,
+  bloodOpacity = 0.72,
+  pylorusOpenness = 1,
+  acidTEnd = 0,
+  acidTStart = 0,
+  acidOpacity = 0,
+  acidWidth = 46,
+  ductTEnd = 0,
+  ductWidth = 14,
+  ductOpacity = 0,
+  juiceDownTEnd = 0,
+  juiceDownWidth = 22,
+  juiceDownOpacity = 0,
+  pancreasDim = 0,
+  pancreasHighlight = 0,
+  children,
+  idPrefix = "w",
+}) => (
+  <>
+    <Img
+      data-background="true"
+      src={plateSrc}
+      style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}
+    />
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+    >
+      <SharedSvgDefs idPrefix={idPrefix} />
+
+      {/* Dim unmeasured pancreas in s09 first beat */}
+      {pancreasDim > 0.01 ? (
+        <path
+          d={toSvgPath(PANCREAS_POLY) + " Z"}
+          fill="#d9cdb8"
+          fillOpacity={pancreasDim * 0.68}
+          stroke="#9c907b"
+          strokeWidth={3}
+          strokeOpacity={pancreasDim * 0.35}
+          filter={`url(#${idPrefix}-soft)`}
+        />
+      ) : null}
+
+      {/* Soft highlight rim around pancreas when referenced in s01 */}
+      {pancreasHighlight > 0.01 ? (
+        <path
+          d={toSvgPath(PANCREAS_POLY) + " Z"}
+          fill="#f2c462"
+          fillOpacity={pancreasHighlight * 0.14}
+          stroke="#c98521"
+          strokeWidth={7}
+          strokeOpacity={pancreasHighlight * 0.58}
+          filter={`url(#${idPrefix}-soft)`}
+        />
+      ) : null}
+
+      {/* Citron acid inside duodenal lumen */}
+      <LumenAcidWash
+        path={DUODENUM_FULL}
+        tStart={acidTStart}
+        tEnd={acidTEnd}
+        width={acidWidth}
+        opacity={acidOpacity}
+        idPrefix={idPrefix}
+      />
+
+      {/* Blue bicarbonate running along pancreatic duct from tail to papilla mound */}
+      <BicarbonateStream
+        path={DUCT_TO_OPENING}
+        tStart={0}
+        tEnd={ductTEnd}
+        width={ductWidth}
+        pulsePhase={flowTimeSec}
+        opacity={ductOpacity}
+        idPrefix={idPrefix}
+      />
+
+      {/* Blue bicarbonate exiting papilla mound down duodenum */}
+      <BicarbonateStream
+        path={JUICE_DOWN_DUODENUM}
+        tStart={0}
+        tEnd={juiceDownTEnd}
+        width={juiceDownWidth}
+        pulsePhase={flowTimeSec}
+        opacity={juiceDownOpacity}
+        idPrefix={idPrefix}
+      />
+
+      {/* Continuous dark-red blood discs in systemic vessels */}
+      <WideBloodDiscs t={flowTimeSec} opacity={bloodOpacity} />
+
+      {/* Pyloric gate opening/closing */}
+      <PyloricGate openness={pylorusOpenness} />
+
+      {/* Scene-specific actors (rose lights, glass electrode, etc.) */}
+      {children}
+    </svg>
+  </>
+);
+
+/** Shared duodenum-lining-closeup plate (used in s04 & hero shot s07b). */
+const LiningCloseupWorld: React.FC<{
+  plateSrc: string;
+  flowTimeSec: number;
+  acidInProgress?: number; // 0..1 sweeping left->right along lumen
+  acidClearProgress?: number; // 0..1 clear wash sweeping left->right erasing acid
+  acidOpacity?: number;
+  cellGlow?: number; // subtle highlight on the two slim paler endocrine cells
+  children?: React.ReactNode;
+  idPrefix?: string;
+}> = ({
+  plateSrc,
+  flowTimeSec,
+  acidInProgress = 0,
+  acidClearProgress = 0,
+  acidOpacity = 0,
+  cellGlow = 0,
+  children,
+  idPrefix = "l",
+}) => {
+  const leftClearX = lerp(-80, 2000, clamp01(acidClearProgress));
+  const rightAcidX = lerp(-60, 1980, clamp01(acidInProgress));
+  const acidW = Math.max(0, rightAcidX - leftClearX);
+
+  return (
+    <>
+      <Img
+        data-background="true"
+        src={plateSrc}
+        style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}
+      />
+      <svg
+        data-background="true"
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+      >
+        <SharedSvgDefs idPrefix={idPrefix} />
+
+        {/* Subtle soft citron acid wash across the upper lumen onto brush border */}
+        {acidOpacity > 0.01 && acidW > 4 ? (
+          <g style={{ opacity: acidOpacity }} filter={`url(#${idPrefix}-citron-close)`}>
+            <rect
+              x={leftClearX}
+              y={74}
+              width={acidW}
+              height={264}
+              rx={44}
+              fill={`url(#${idPrefix}-lumen-citron-v)`}
+            />
+            <rect
+              x={leftClearX + 20}
+              y={236}
+              width={Math.max(0, acidW - 40)}
+              height={94}
+              rx={32}
+              fill={PALETTE.citron}
+              fillOpacity={0.34}
+            />
+            <rect
+              x={leftClearX + 50}
+              y={170}
+              width={Math.max(0, acidW - 100)}
+              height={70}
+              rx={28}
+              fill={PALETTE.citronLight}
+              fillOpacity={0.42}
+            />
+          </g>
+        ) : null}
+
+        {/* Gentle warm illumination behind the two slim endocrine cells when releasing secretin */}
+        {cellGlow > 0.01 ? (
+          <g opacity={cellGlow} filter={`url(#${idPrefix}-soft)`}>
+            <ellipse
+              cx={LINING_CLOSEUP.endocrineLeftX}
+              cy={488}
+              rx={38}
+              ry={148}
+              fill="#ffbcdb"
+              fillOpacity={0.44}
+            />
+            <ellipse
+              cx={LINING_CLOSEUP.endocrineRightX}
+              cy={488}
+              rx={38}
+              ry={148}
+              fill="#ffbcdb"
+              fillOpacity={0.44}
+            />
+          </g>
+        ) : null}
+
+        {/* Dark-red flow discs streaming rightward inside the wide bottom capillary */}
+        {Array.from({ length: 11 }).map((_, i) => {
+          const span = 2040;
+          const x = (((i / 11) * span + flowTimeSec * 195) % span) - 60;
+          const y = i % 2 === 0 ? 905 : 968;
+          return <RedBloodDisc key={`cd-${i}`} x={x} y={y} angleDeg={0} rx={22} ry={11.5} opacity={0.62} />;
+        })}
+
+        {children}
+      </svg>
+    </>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s01 — Hook (no labels): gate opens, citron enters, pancreas sits apart
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, fps, globalFrame, at, mediaSrc } = useScene();
+  const fOpens = at("opens");
+  const fPancreas = at("pancreas can help");
+  const fKnow = at("know the acid is there");
+
+  const openness = easeInOut((frame - fOpens + 6) / 22);
+  const acidTEnd = lerp(0, 0.50, easeOut((frame - fOpens) / 56));
+  const pancreasRim = fadeWindow(frame, fPancreas - 4, fKnow + 38, 16) * 0.92;
+  const camScale = lerp(1.0, 1.07, easeInOut(frame / (9.75 * fps)));
+  const camShiftX = lerp(0, -35, easeInOut(frame / (9.75 * fps)));
+
+  return (
+    <PaintedStage
+      camScale={camScale}
+      camOriginX={880}
+      camOriginY={540}
+      camShiftX={camShiftX}
+      lightWash="#fff6e3"
+      lightOpacity={0.08}
+      world={
+        <WideGutPlate
+          plateSrc={url(mediaSrc, "gut-circulation-wide.jpg")}
+          flowTimeSec={globalFrame / fps}
+          pylorusOpenness={openness}
+          acidTEnd={acidTEnd}
+          acidOpacity={frame >= fOpens - 4 ? 0.92 : 0}
+          pancreasHighlight={pancreasRim}
+          idPrefix="s01"
+        />
+      }
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — shared STEMhop brand title card
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Message travels by blood (rose born at lining -> up vein -> down aorta)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, fps, globalFrame, at, mediaSrc, durationInFrames } = useScene();
+  const fAcid = at("Acid arrives in the duodenum");
+  const fRelease = at("releasing secretin into the blood");
+  const fCarry = at("chemical signal that the bloodstream carries");
+
+  const acidTEnd = lerp(0.0, 0.72, easeInOut(clamp01((frame - 24) / Math.max(1, fRelease + 42))));
+  const camScale = lerp(
+    1.0,
+    1.12,
+    easeInOut(clamp01((frame - fRelease) / 90))
+  ) - lerp(0, 0.10, easeInOut(clamp01((frame - (durationInFrames - 45)) / 42)));
+  const camShiftY = lerp(0, 50, easeInOut(clamp01((frame - fCarry) / 70))) -
+    lerp(0, 50, easeInOut(clamp01((frame - (durationInFrames - 45)) / 42)));
+  // Early citron bolus entering pylorus during "The message travels by blood. Acid arrives..."
+  const earlyPulseU = frame < fRelease + 30 ? clamp01((frame - 16) / Math.max(1, fRelease)) : -1;
+  const earlyPulsePos = earlyPulseU >= 0 ? pointAt(DUODENUM_FULL, lerp(0, 0.56, easeInOut(earlyPulseU))) : null;
+  // Soft lining response wash on "Certain cells there answer" (~7.4s -> right before rose release)
+  const liningAnswerGlow = fadeWindow(frame, Math.max(0, fRelease - 62), fRelease + 48, 16);
+
+  // Rose lights emerge at lining, go UP dark portal vein out top edge, wait ~0.9s, come down aorta!
+  const relSec = Math.max(0, (frame - fRelease) / fps);
+  const lights: React.ReactNode[] = [];
+  const heroU = frame >= fRelease ? clamp01(relSec / 5.4) : -1;
+  let heroPos: { x: number; y: number; visible: boolean } = { x: 782, y: 463, visible: false };
+
+  if (frame >= fRelease) {
+    // 7 companion rose lights staggered cleanly behind hero
+    for (let i = 0; i < 7; i++) {
+      const u = clamp01((relSec - (i + 1) * 0.42) / 5.4);
+      if (relSec - (i + 1) * 0.42 <= 0) continue;
+      const target = i % 3 === 0 ? BLOOD_DOWN_HEAD_0 : i % 3 === 1 ? BLOOD_DOWN_HEAD_1 : BLOOD_DOWN_AORTA_HEAD;
+      const pos = veinThenAortaPos(u, i % 2 === 0 ? "a" : "b", target);
+      if (pos.visible) {
+        lights.push(
+          <RoseLight key={`s2r-${i}`} x={pos.x} y={pos.y} r={8.5} idPrefix="s02" />
+        );
+      }
+    }
+    heroPos = veinThenAortaPos(heroU, "a", BLOOD_DOWN_AORTA_HEAD);
+    if (heroPos.visible) {
+      lights.push(
+        <RoseLight
+          key="s2hero"
+          x={heroPos.x}
+          y={heroPos.y}
+          r={10.5}
+          hero
+          idPrefix="s02"
+        />
+      );
+    }
+  }
+
+  // Labels (max 4, placed cleanly on quiet parchment clear of vessels/organs!)
+  const opDuo = fadeWindow(frame, fAcid + 8, durationInFrames - 18, 12);
+  const opSec = fadeWindow(frame, fRelease + 4, fCarry + 12, 12);
+  const opPanc = fadeWindow(frame, fRelease + 26, durationInFrames - 18, 12);
+  const opHorm = fadeWindow(frame, fCarry, durationInFrames - 18, 12);
+
+  return (
+    <PaintedStage
+      camScale={camScale}
+      camOriginX={920}
+      camOriginY={420}
+      camShiftY={camShiftY}
+      world={
+        <WideGutPlate
+          plateSrc={url(mediaSrc, "gut-circulation-wide.jpg")}
+          flowTimeSec={globalFrame / fps}
+          acidTEnd={acidTEnd}
+          acidWidth={58}
+          acidOpacity={0.94 * (1 - clamp01((frame - (durationInFrames - 40)) / 36) * 0.6)}
+          idPrefix="s02"
+        >
+          {/* Moving citron droplet head leading the incoming acid wash */}
+          {earlyPulsePos ? (
+            <g transform={`translate(${earlyPulsePos.x.toFixed(1)}, ${earlyPulsePos.y.toFixed(1)})`}>
+              <circle cx={0} cy={0} r={16} fill={PALETTE.citronLight} stroke={PALETTE.citronEdge} strokeWidth={2.5} opacity={0.94} />
+            </g>
+          ) : null}
+          {/* Subtle rose budding glow along the upper duodenal wall as cells answer */}
+          {liningAnswerGlow > 0.01 ? (
+            <ellipse
+              cx={790}
+              cy={452}
+              rx={54}
+              ry={34}
+              fill={PALETTE.roseHalo}
+              opacity={liningAnswerGlow * 0.42}
+              filter="url(#s02-soft)"
+            />
+          ) : null}
+          {lights}
+        </WideGutPlate>
+      }
+      overlay={
+        <>
+          <InkLabel
+            text="Duodenum"
+            x={152}
+            y={540}
+            opacity={opDuo}
+            leaderFrom={[402, 568]}
+            leaderTo={[585, 595]}
+          />
+          <InkLabel
+            text="Secretin"
+            x={190}
+            y={280}
+            color="#7d1d48"
+            opacity={opSec}
+            leaderFrom={[392, 308]}
+            leaderTo={[844, 290]}
+            leaderColor="#7d1d48"
+          />
+          <InkLabel
+            text="Hormone in blood"
+            x={1394}
+            y={152}
+            color="#7d1d48"
+            opacity={opHorm}
+            pill
+            leaderFrom={[1390, 180]}
+            leaderTo={[1030, 155]}
+            leaderColor="#7d1d48"
+          />
+          <InkLabel
+            text="Pancreas"
+            x={1460}
+            y={640}
+            opacity={opPanc}
+            leaderFrom={[1444, 666]}
+            leaderTo={[1310, 560]}
+          />
+        </>
+      }
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — 1979 study setup (glass electrode through stomach & pylorus, plasma tube)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, fps, globalFrame, at, mediaSrc, durationInFrames } = useScene();
+  const fStudy = at("researchers watched");
+  const fElec = at("upper duodenum");
+  const fTube = at("took blood samples");
+  const fPH = at("median pH");
+  const fPlasma = at("In plasma");
+  const fSec = at("median secretin");
+
+  // Continuous glass electrode descent: enters stomach early (0.0 -> 0.56), then threads pylorus into upper duodenum (0.56 -> 1.0)
+  const elecStage1 = easeInOut(clamp01((frame - 16) / Math.max(1, fElec - 32))) * 0.56;
+  const elecStage2 = easeInOut(clamp01((frame - (fElec - 20)) / 46)) * 0.44;
+  const elecProgress = Math.min(1, elecStage1 + elecStage2);
+  // Plasma tube glides in earlier (on "nine adults" ~3.5s) and scales up gently into its resting place!
+  const tubeSlide = easeOut(clamp01((frame - 102) / 54));
+  const tubeX = lerp(1960, 1595, tubeSlide);
+  const tubeScale = lerp(0.86, 1.0, easeOut(clamp01((frame - 102) / 60)));
+  const tubeOp = fadeWindow(frame, 98, durationInFrames - 10, 12);
+  // Documentary historical light wash warms -> cools over the first 4 seconds
+  const coolWashOp = lerp(0.0, 0.16, easeInOut(clamp01(frame / 110)));
+  // Animated blood separation inside the plasma tube: uniform dark red -> packed cells + clear straw plasma!
+  const sepProgress = easeInOut(clamp01((frame - (fPH + 10)) / Math.max(1, fSec - fPH + 12)));
+  // Subtle plasma level accent bar appearing on "In plasma"
+  const plasmaCalloutOp = fadeWindow(frame, fPlasma - 8, durationInFrames - 18, 12);
+  // Quiet pH-probe concentric ring expanding right at the glass tip on "median pH"
+  const phRingT = clamp01((frame - fPH) / 38);
+  const phRingOp = frame >= fPH && frame <= fPH + 40 ? Math.sin(phRingT * Math.PI) * 0.85 : 0;
+
+  // Subtle gentle push toward upper duodenum wall right at handover into s04
+  const handover = easeInOut(clamp01((frame - (durationInFrames - 42)) / 40));
+  const camScale = lerp(1.0, 1.48, handover);
+  const camOriginX = 760;
+  const camOriginY = 470;
+
+  // Labels (<= 5 text items at any frame!)
+  const opCite = fadeWindow(frame, fStudy - 12, durationInFrames - 18, 12);
+  const opClock = fadeWindow(frame, fTube, durationInFrames - 18, 12);
+  const opPH = fadeWindow(frame, fPH, durationInFrames - 18, 12);
+  const opSec = fadeWindow(frame, fSec, durationInFrames - 18, 12);
+
+  return (
+    <PaintedStage
+      camScale={camScale}
+      camOriginX={camOriginX}
+      camOriginY={camOriginY}
+      lightWash="#dce5ed"
+      lightOpacity={coolWashOp}
+      world={
+        <WideGutPlate
+          plateSrc={url(mediaSrc, "gut-circulation-wide.jpg")}
+          flowTimeSec={globalFrame / fps}
+          acidOpacity={0}
+          idPrefix="s03"
+        >
+          <GlassElectrodeLine
+            progress={elecProgress}
+            electrodeSrc={url(mediaSrc, "glass-electrode.png")}
+            opacity={fadeWindow(frame, 14, durationInFrames - 6, 10)}
+          />
+          {/* Subtle pH-sensing ripple at electrode bulb tip in upper duodenum */}
+          {phRingOp > 0.01 ? (
+            <circle
+              cx={760}
+              cy={436}
+              r={12 + phRingT * 34}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={2.5}
+              strokeOpacity={phRingOp}
+            />
+          ) : null}
+          {/* Quiet resting baseline rose lights gliding upward in portal vein starting on "In plasma" */}
+          {frame >= fPlasma - 6 ? (
+            <>
+              {[0, 1, 2].map((i) => {
+                const startF = fPlasma - 6 + i * 28;
+                if (frame < startF) return null;
+                const u = clamp01((frame - startF) / 96);
+                const y = lerp(392, 60, u);
+                return (
+                  <RoseLight
+                    key={`s3b-${i}`}
+                    x={844}
+                    y={y}
+                    r={7.5}
+                    opacity={0.78 * fadeWindow(frame, startF, startF + 98, 8)}
+                    idPrefix="s03"
+                  />
+                );
+              })}
+            </>
+          ) : null}
+        </WideGutPlate>
+      }
+      overlay={
+        <>
+          {/* Clock badge upper-left */}
+          <StudyClock elapsedSec={0} displayText="0:00" x={104} y={76} opacity={opClock} />
+
+          {/* Plasma sample tube on quiet lower-right parchment (animates red blood settling into clear plasma!) */}
+          {tubeOp > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: tubeX,
+                top: 500,
+                opacity: tubeOp,
+                transform: `scale(${tubeScale.toFixed(4)})`,
+                transformOrigin: "bottom center",
+              }}
+            >
+              <Img
+                src={url(mediaSrc, "plasma-tube.png")}
+                style={{
+                  height: 365,
+                  width: "auto",
+                  filter: "drop-shadow(0 6px 12px rgba(59,42,34,0.18))",
+                }}
+              />
+              {/* Unseparated dark-red blood mask retreating smoothly down to reveal golden plasma above! */}
+              {sepProgress < 0.99 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 9,
+                    top: 137 + sepProgress * 126,
+                    width: 70,
+                    height: Math.max(0, (1 - sepProgress) * 126),
+                    background:
+                      "linear-gradient(90deg, rgba(118,22,19,0.92) 0%, rgba(172,44,38,0.88) 42%, rgba(140,30,26,0.94) 100%)",
+                    borderRadius: "6px 6px 2px 2px",
+                    boxShadow: "inset 0 2px 0 rgba(235,140,120,0.45)",
+                  }}
+                />
+              ) : null}
+              {/* Soft amber bracket highlighting the liquid plasma layer on "In plasma" */}
+              {plasmaCalloutOp > 0.01 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: -10,
+                    top: 126,
+                    width: 108,
+                    height: 134,
+                    borderRadius: 12,
+                    border: "3.5px solid #c9922c",
+                    backgroundColor: "rgba(255, 224, 130, 0.16)",
+                    opacity: plasmaCalloutOp,
+                  }}
+                />
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* pH & baseline secretin readouts (one at a time, fixed numbers!) */}
+          <InkLabel
+            text="Median pH 7.0"
+            x={116}
+            y={378}
+            opacity={opPH}
+            pill
+            fixedReason="baseline duodenal pH from 1979 study"
+            leaderFrom={[458, 412]}
+            leaderTo={[750, 444]}
+          />
+          <InkLabel
+            text="Median secretin 1.2 pmol/L"
+            x={1806}
+            y={905}
+            align="right"
+            opacity={opSec}
+            pill
+            color="#7d1d48"
+            fixedReason="baseline plasma secretin from 1979 study"
+          />
+
+          {/* Study citation lower-left (38 px, <= 5 text items total) */}
+          <InkLabel
+            text="9 adults, 26 acid spikes"
+            x={108}
+            y={892}
+            fontSize={38}
+            weight={600}
+            opacity={opCite}
+            fixedReason="study sample size"
+          />
+          <InkLabel
+            text="Schaffalitzky de Muckadell, 1979"
+            x={108}
+            y={952}
+            fontSize={38}
+            weight={600}
+            color={PALETTE.inkSoft}
+            opacity={opCite}
+            fixedReason="study citation year"
+          />
+        </>
+      }
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — Duodenum lining close-up: acid wash -> neutralize -> rose from base of
+//       two pale cells into pale tissue -> through thin wall into capillary
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, fps, globalFrame, at, mediaSrc, durationInFrames } = useScene();
+  const fAcid = at("acid went in");
+  const fFall = at("median pH fell");
+  const fNeut = at("neutralized each spike");
+  const f45 = at("median of");
+  const fRelease = at("release secretin");
+  const fTissue = at("tissue beneath");
+  const fVessel = at("enters nearby blood vessels");
+
+  // Acid sweeps in from left along top lumen, settles, then clear wash clears it from left!
+  // "When acid reaches the lining ...": the same spike once more, clock run back, so that the cells answer WHILE acid is there
+  const fAgain = at("When acid reaches");
+  const again = frame >= fAgain - 6;
+  const fGone = Math.min(fVessel + 6, durationInFrames - 60);
+  const acidIn = again ? easeOut(clamp01((frame - fAgain + 6) / 30)) : easeOut(clamp01((frame - fAcid) / 50));
+  const acidClear = again ? easeInOut(clamp01((frame - fGone) / 48)) : easeInOut(clamp01((frame - fNeut) / 72));
+  const clockSec = again
+    ? frame < fAgain + 18
+      ? lerp(45, 6, easeInOut(clamp01((frame - fAgain + 6) / 24)))
+      : lerp(6, 45, clamp01((frame - fAgain - 18) / Math.max(1, fGone + 40 - fAgain - 18)))
+    : lerp(0, 45, easeInOut(clamp01((frame - fAcid) / Math.max(1, f45 - fAcid + 18))));
+
+  // Slow downward camera glide as secretin descends cells -> tissue -> vessel
+  const panDown = easeInOut(clamp01((frame - fRelease) / 90));
+  const camScale = lerp(1.0, 1.07, panDown);
+  const camShiftY = lerp(0, -34, panDown);
+
+  const cellGlow = fadeWindow(frame, fRelease - 10, fVessel + 40, 16);
+
+  // Two slim paler endocrine cells: left x=353, right x=1517 (measured from plate!)
+  const roseBorn: React.ReactNode[] = [];
+  const tRel = (frame - fRelease) / fps;
+  if (frame >= fRelease - 4) {
+    // Left cell births HERO rose light + 3 companions
+    const seeds = [
+      { cx: LINING_CLOSEUP.endocrineLeftX, delay: 0.0, hero: true, dx: -14 },
+      { cx: LINING_CLOSEUP.endocrineLeftX, delay: 0.6, hero: false, dx: 18 },
+      { cx: LINING_CLOSEUP.endocrineLeftX, delay: 1.25, hero: false, dx: -4 },
+      { cx: LINING_CLOSEUP.endocrineRightX, delay: 0.25, hero: false, dx: -12 },
+      { cx: LINING_CLOSEUP.endocrineRightX, delay: 0.85, hero: false, dx: 16 },
+      { cx: LINING_CLOSEUP.endocrineRightX, delay: 1.45, hero: false, dx: 4 },
+    ];
+    const tToTissue = Math.max(0.8, (fTissue - fRelease) / fps);
+    const tToVessel = Math.max(2.0, (fVessel - fRelease) / fps);
+    seeds.forEach((s, i) => {
+      const u = tRel - s.delay;
+      if (u < 0) return;
+      let rx = s.cx + s.dx * clamp01(u / tToTissue);
+      let ry = LINING_CLOSEUP.cellBaseY - 12;
+      if (u < tToTissue) {
+        // Emerging out the foot of the pale cell into pale tissue layer
+        ry = lerp(LINING_CLOSEUP.cellBaseY - 12, 745 + (i % 2) * 26, easeOut(u / tToTissue));
+      } else if (u < tToVessel) {
+        // Drifting down through pale lamina propria tissue toward capillary wall
+        const p2 = (u - tToTissue) / Math.max(0.4, tToVessel - tToTissue);
+        ry = lerp(745 + (i % 2) * 26, LINING_CLOSEUP.vesselWallTopY + 12, easeInOut(p2));
+        rx += Math.sin(p2 * Math.PI) * (i % 2 === 0 ? -12 : 12);
+      } else {
+        // Slipping through the thin wall into the capillary & swept RIGHT by blood flow!
+        const p3 = u - tToVessel;
+        ry = lerp(
+          LINING_CLOSEUP.vesselWallTopY + 12,
+          s.hero ? 934 : i % 2 === 0 ? 905 : 968,
+          easeOut(clamp01(p3 / 0.55))
+        );
+        rx = s.cx + s.dx + Math.max(0, p3 - 0.15) * (s.hero ? 245 : 225);
+      }
+      if (rx < 1960) {
+        roseBorn.push(
+          <RoseLight
+            key={`s4r-${i}`}
+            x={rx}
+            y={ry}
+            r={s.hero ? 14 : 11}
+            hero={s.hero}
+            opacity={clamp01(u / 0.25)}
+            idPrefix="s04"
+          />
+        );
+      }
+    });
+  }
+
+  // Labels (<= 5 at every frame! Swap pH label out before tissue/vessel labels stack up)
+  const opPH = fadeWindow(frame, fFall - 6, fTissue - 10, 12);
+  const opClock = fadeWindow(frame, fAcid, durationInFrames - 12, 12);
+  const opSpike = fadeWindow(frame, f45 - 6, durationInFrames - 12, 12);
+  const opSec = fadeWindow(frame, fRelease + 4, durationInFrames - 12, 12);
+  const opVessel = fadeWindow(frame, fVessel - 6, durationInFrames - 12, 12);
+
+  return (
+    <PaintedStage
+      camScale={camScale}
+      camOriginX={960}
+      camOriginY={780}
+      camShiftY={camShiftY}
+      world={
+        <LiningCloseupWorld
+          plateSrc={url(mediaSrc, "duodenum-lining-closeup.jpg")}
+          flowTimeSec={globalFrame / fps}
+          acidInProgress={acidIn}
+          acidClearProgress={acidClear}
+          acidOpacity={acidClear >= 0.99 ? 0 : 0.94}
+          cellGlow={cellGlow}
+          idPrefix="s04"
+        >
+          {roseBorn}
+        </LiningCloseupWorld>
+      }
+      overlay={
+        <>
+          <StudyClock
+            elapsedSec={clockSec}
+            displayText={clockSec >= 44.5 ? "0:45" : undefined}
+            x={104}
+            y={68}
+            opacity={opClock}
+          />
+          <InkLabel
+            text="Acid spike (median 45 s)"
+            x={338}
+            y={82}
+            opacity={opSpike}
+            pill
+            fixedReason="median acid spike duration from 1979 study"
+          />
+          <InkLabel
+            text="Median pH 7.0 to 2.1"
+            x={116}
+            y={186}
+            opacity={opPH}
+            pill
+            fixedReason="median duodenal pH drop from 1979 study"
+          />
+          <InkLabel
+            text="Secretin"
+            x={435}
+            y={658}
+            color="#7d1d48"
+            opacity={opSec}
+            pill
+            leaderFrom={[432, 694]}
+            leaderTo={[353, 725]}
+            leaderColor="#7d1d48"
+          />
+          <InkLabel
+            text="Toward nearby blood vessels"
+            x={780}
+            y={688}
+            color="#7d1d48"
+            opacity={opVessel}
+            pill
+            leaderFrom={[776, 738]}
+            leaderTo={[625, 868]}
+            leaderColor="#7d1d48"
+          />
+        </>
+      }
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05 — Calm gut, clock runs 0:45 -> 4:00, window light passes over paper,
+//       "?" strip enters at lower right + 3 equal choice cards
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, fps, globalFrame, at, mediaSrc, durationInFrames } = useScene();
+  const fClock = at("minutes on the clock");
+  const fNear = at("Near zero");
+  const fUnch = at("unchanged");
+  const fDouble = at("nearly double");
+
+  const clockT = easeInOut(clamp01((frame - 12) / Math.max(1, fClock - 10 + 18)));
+  const clockSec = lerp(45, 240, clockT);
+  const windowSweepX = lerp(-620, 2100, easeInOut(frame / durationInFrames));
+
+  // "?" strip slides in smoothly at lower-right quiet parchment
+  const stripIn = easeOut(clamp01((frame - (fClock + 8)) / 26));
+  const stripY = lerp(1100, 578, stripIn);
+
+  const opClock = 1;
+  const opSpike = fadeWindow(frame, 0, Infinity, 8);
+  const opNear = fadeWindow(frame, fNear - 4);
+  const opUnch = fadeWindow(frame, fUnch - 4);
+  const opDouble = fadeWindow(frame, fDouble - 4);
+
+  return (
+    <PaintedStage
+      lightWash="#dce0ea"
+      lightOpacity={0.14}
+      windowSweepX={windowSweepX}
+      world={
+        <WideGutPlate
+          plateSrc={url(mediaSrc, "gut-circulation-wide.jpg")}
+          flowTimeSec={globalFrame / fps}
+          acidOpacity={0}
+          idPrefix="s05"
+        />
+      }
+      overlay={
+        <>
+          <StudyClock
+            elapsedSec={clockSec}
+            displayText={clockSec >= 239 ? "4:00" : clockSec <= 45.5 ? "0:45" : undefined}
+            x={104}
+            y={76}
+            opacity={opClock}
+          />
+          <InkLabel
+            text="Median acid spike: 45 s"
+            x={338}
+            y={90}
+            opacity={opSpike}
+            pill
+            fixedReason="median acid spike duration"
+          />
+
+          {/* Compact "?" vessel strip on quiet lower-right parchment */}
+          {stripIn > 0.01 ? (
+            <CapillaryStrip
+              x={1272}
+              y={stripY}
+              width={530}
+              height={116}
+              plateSrc={url(mediaSrc, "duodenum-lining-closeup.jpg")}
+              variant="peak"
+              visibleCount={0}
+              veilOpacity={1}
+              opacity={stripIn}
+              idPrefix="s05q"
+            />
+          ) : null}
+
+          {/* Three evenly styled choices (no hint!) */}
+          <ChoiceCard text="Near zero" x={1272} y={724} width={530} opacity={opNear} />
+          <ChoiceCard text="Unchanged" x={1272} y={818} width={530} opacity={opUnch} />
+          <ChoiceCard text="Nearly double" x={1272} y={912} width={530} opacity={opDouble} />
+        </>
+      }
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold — 5 s silent hold (frozen circulation, zero hint, CountdownRing)
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  return (
+    <PaintedStage
+      lightWash="#dce0ea"
+      lightOpacity={0.14}
+      world={
+        <WideGutPlate
+          plateSrc={url(mediaSrc, "gut-circulation-wide.jpg")}
+          flowTimeSec={0} // FROZEN blood discs during hold!
+          acidOpacity={0}
+          idPrefix="s06"
+        />
+      }
+      overlay={
+        <>
+          <StudyClock elapsedSec={240} displayText="4:00" x={104} y={76} opacity={1} />
+          <InkLabel
+            text="Median acid spike: 45 s"
+            x={338}
+            y={90}
+            opacity={1}
+            pill
+            fixedReason="median acid spike duration"
+          />
+          <CapillaryStrip
+            x={1272}
+            y={578}
+            width={530}
+            height={116}
+            plateSrc={url(mediaSrc, "duodenum-lining-closeup.jpg")}
+            variant="peak"
+            visibleCount={0}
+            veilOpacity={1}
+            opacity={1}
+            idPrefix="s06q"
+          />
+          <ChoiceCard text="Near zero" x={1272} y={724} width={530} opacity={1} />
+          <ChoiceCard text="Unchanged" x={1272} y={818} width={530} opacity={1} />
+          <ChoiceCard text="Nearly double" x={1272} y={912} width={530} opacity={1} />
+          <CountdownRing
+            durationSec={5}
+            x={104}
+            y={940}
+            size={74}
+            strokeWidth={6}
+            color={PALETTE.ink}
+            trackColor="rgba(59,42,34,0.18)"
+          />
+        </>
+      }
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — Reveal: "Nearly double."
+// Two large enlarged capillary strips (12 on top, ? veil lifts -> 22 climb 1 by 1)
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, fps, mediaSrc, durationInFrames } = useScene();
+  // Quick veil lift on first word ("Nearly double.")
+  const veilOp = 1 - easeOut(clamp01((frame - 2) / 9));
+  // Rapid one-by-one arrival of 22 lights across frames 5..42 (never jumps > 6 in 5 frames!)
+  const peakCount = frame < 5 ? 0 : Math.min(22, Math.floor(((frame - 5) / 37) * 22) + 1);
+  // Subtle fade out right at end of s07 into s07b silent hero shot (no words in s07b!)
+  const labelsOut = 1 - easeInOut(clamp01((frame - (durationInFrames - 10)) / 10));
+  const choiceOp = fadeWindow(frame, 0, durationInFrames - 4, 8);
+
+  return (
+    <PaintedStage
+      bgColor="#f4ead7"
+      lightWash="#fff4dc"
+      lightOpacity={0.08}
+      world={
+        <Img
+          data-background="true"
+          src={url(mediaSrc, "gut-circulation-wide.jpg")}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            opacity: 0.14,
+            filter: "blur(3px)",
+          }}
+        />
+      }
+      overlay={
+        <>
+          {/* Highlighted winning choice pill near top right (<= 5 text items total) */}
+          <ChoiceCard
+            text="Nearly double"
+            x={1360}
+            y={72}
+            width={400}
+            opacity={choiceOp}
+            highlighted
+          />
+
+          {/* Top strip: known baseline (12 rose lights) */}
+          <CapillaryStrip
+            x={140}
+            y={256}
+            width={1480}
+            height={224}
+            plateSrc={url(mediaSrc, "duodenum-lining-closeup.jpg")}
+            variant="base"
+            visibleCount={12}
+            countedName="secretin_base"
+            label="Median 1.2 pmol/L (baseline)"
+            opacity={labelsOut}
+            counterOpacity={labelsOut}
+            idPrefix="s07st-b"
+          />
+
+          {/* Bottom strip: veil lifts -> 22 rose lights appear one by one rapidly! */}
+          <CapillaryStrip
+            x={140}
+            y={646}
+            width={1480}
+            height={224}
+            plateSrc={url(mediaSrc, "duodenum-lining-closeup.jpg")}
+            variant="peak"
+            visibleCount={peakCount}
+            driftPx={frame * 0.8}
+            heroIndex={8}
+            veilOpacity={veilOp}
+            countedName={veilOp < 0.5 ? "secretin_peak" : undefined}
+            label="Median 2.2 pmol/L (at 4 min)"
+            opacity={1}
+            counterOpacity={labelsOut}
+            idPrefix="s07st-p"
+          />
+        </>
+      }
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07b — HERO SHOT (2.5 s SILENT, NO WORDS!)
+// Calm acid-free duodenum lining visible above; all 22 bright rose lights stream
+// briskly rightward inside the wide vessel; camera tracks our ONE ringed hero light!
+// ---------------------------------------------------------------------------
+const s07b: React.FC = () => {
+  const { frame, fps, mediaSrc, durationInFrames } = useScene();
+  const p = frame / Math.max(1, durationInFrames - 1);
+  // Hero rose light glides briskly left -> right across the full capillary!
+  const heroX = lerp(260, 1660, easeInOut(p));
+  const heroY = 934;
+  // Gentle eased tracking camera following our hero light while keeping calm lining above!
+  const camScale = lerp(1.12, 1.38, easeInOut(Math.sin(p * Math.PI)));
+  const camShiftX = lerp(140, -180, easeInOut(p));
+  const camShiftY = lerp(-40, -85, easeInOut(Math.sin(p * Math.PI)));
+
+  return (
+    <PaintedStage
+      camScale={camScale}
+      camOriginX={960}
+      camOriginY={780}
+      camShiftX={camShiftX}
+      camShiftY={camShiftY}
+      lightWash="#ffedc4"
+      lightOpacity={0.14}
+      world={
+        <LiningCloseupWorld
+          plateSrc={url(mediaSrc, "duodenum-lining-closeup.jpg")}
+          flowTimeSec={frame / fps + 3.2}
+          acidOpacity={0} // CALM, EMPTY, ACID-FREE GUT!
+          idPrefix="s07b"
+        >
+          {/* 21 companion bright rose lights streaming briskly rightward */}
+          {Array.from({ length: 21 }).map((_, i) => {
+            const span = 2120;
+            const x = (((i / 21) * span + (frame / fps) * 340 + 180) % span) - 100;
+            const y = i % 3 === 0 ? 892 : i % 3 === 1 ? 940 : 978;
+            // Avoid landing right on top of the hero light
+            if (Math.abs(x - heroX) < 38 && Math.abs(y - heroY) < 34) return null;
+            return <RoseLight key={`h-${i}`} x={x} y={y} r={14} idPrefix="s07b" />;
+          })}
+          {/* THE ONE HERO ROSE LIGHT with tracking ring */}
+          <RoseLight x={heroX} y={heroY} r={16.5} hero idPrefix="s07b" />
+        </LiningCloseupWorld>
+      }
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07c — Back to two discrete strips (12 vs 22), Rise: +1.0 pmol/L, citations
+// ---------------------------------------------------------------------------
+const s07c: React.FC = () => {
+  const { frame, fps, at, mediaSrc, durationInFrames } = useScene();
+  const fRise = at("up from");
+  const fAcid = at("The acid had typically lasted");
+  const fMin = at("Minutes later");
+
+  // Keep strips alive with continuous rightward flow inside the peak strip!
+  const driftPx = frame * 2.2;
+  const opStrips = fadeWindow(frame, 0, durationInFrames - 8, 12);
+  // Swap "Rise: +1.0 pmol/L" cleanly for citations on "Minutes later" (<= 5 text items!)
+  const opRise = fadeWindow(frame, fRise, fMin - 6, 12);
+  const opCite = fadeWindow(frame, fMin, durationInFrames - 10, 12);
+  // Brief subtle golden rim on bottom strip during "acid had typically lasted" -> "Minutes later"
+  const pulse = frame >= fAcid && frame <= fAcid + 70 ? Math.sin(((frame - fAcid) / 70) * Math.PI) : 0;
+
+  return (
+    <PaintedStage
+      bgColor="#f4ead7"
+      lightWash="#fff4dc"
+      lightOpacity={0.08 + pulse * 0.08}
+      world={
+        <Img
+          data-background="true"
+          src={url(mediaSrc, "gut-circulation-wide.jpg")}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            opacity: 0.14,
+            filter: "blur(3px)",
+          }}
+        />
+      }
+      overlay={
+        <>
+          <CapillaryStrip
+            x={140}
+            y={204}
+            width={1480}
+            height={216}
+            plateSrc={url(mediaSrc, "duodenum-lining-closeup.jpg")}
+            variant="base"
+            visibleCount={12}
+            countedName="secretin_base"
+            label="Median 1.2 pmol/L (baseline)"
+            opacity={opStrips}
+            counterOpacity={opStrips}
+            idPrefix="s07cb"
+          />
+
+          <CapillaryStrip
+            x={140}
+            y={606}
+            width={1480}
+            height={216}
+            plateSrc={url(mediaSrc, "duodenum-lining-closeup.jpg")}
+            variant="peak"
+            visibleCount={22}
+            driftPx={driftPx}
+            heroIndex={8}
+            countedName="secretin_peak"
+            label="Median 2.2 pmol/L (at 4 min)"
+            opacity={opStrips}
+            counterOpacity={opStrips}
+            idPrefix="s07cp"
+          />
+
+          {/* Discrete gap difference — NO connecting line, NO curve! */}
+          <InkLabel
+            text="Rise: +1.0 pmol/L"
+            x={960}
+            y={466}
+            align="center"
+            color="#7d1d48"
+            pill
+            opacity={opRise}
+            fixedReason="median secretin rise from 1979 study"
+          />
+
+          {/* Study citation lower-left on "Minutes later" */}
+          <InkLabel
+            text="9 adults, 26 acid spikes"
+            x={140}
+            y={888}
+            fontSize={38}
+            weight={600}
+            opacity={opCite}
+            fixedReason="study sample size"
+          />
+          <InkLabel
+            text="Schaffalitzky de Muckadell, 1979"
+            x={140}
+            y={946}
+            fontSize={38}
+            weight={600}
+            color={PALETTE.inkSoft}
+            opacity={opCite}
+            fixedReason="study citation year"
+          />
+        </>
+      }
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Pancreas docking close-up + blue bicarbonate duct back to wide loop
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, fps, globalFrame, at, mediaSrc, durationInFrames } = useScene();
+  const fCells = at("Cells in the pancreas");
+  const fRecept = at("have receptors");
+  const fBicarb = at("release bicarbonate");
+  const fDuct = at("flows down a duct");
+  const fDuo = at("into the duodenum");
+  const fLess = at("less acidic");
+
+  // Three seamless beats: A = wide incoming, B = pancreas-receptor-closeup, C = wide blue duct + clearing acid
+  const closeupOp =
+    fadeWindow(frame, fCells - 8, fDuct - 6, 16);
+  const inWideC = frame >= fDuct - 8;
+
+  // Beat A rose lights riding aorta into pancreas head & body branches
+  const aT = clamp01(frame / Math.max(1, fCells));
+  const beatALights = !inWideC
+    ? [
+        { p: pointAt(BLOOD_DOWN_AORTA_HEAD, lerp(0.15, 0.98, easeInOut(aT))), hero: true },
+        { p: pointAt(BLOOD_DOWN_HEAD_0, lerp(0.1, 0.92, easeInOut(aT))), hero: false },
+        { p: pointAt(BLOOD_DOWN_HEAD_1, lerp(0.05, 0.88, easeInOut(aT))), hero: false },
+        { p: pointAt(BLOOD_DOWN_BODY_0, lerp(0.1, 0.9, easeInOut(aT))), hero: false },
+      ]
+    : [];
+
+  // Beat C: blue runs along duct, exits mound, runs down duodenum where citron fades to clear!
+  const ductProgress = easeInOut(clamp01((frame - fDuct) / Math.max(1, fDuo - fDuct + 12)));
+  const juiceProgress = easeInOut(clamp01((frame - fDuo) / 72));
+  const acidFade = inWideC ? 1 - easeInOut(clamp01((frame - fLess) / 60)) * 0.85 : 0;
+
+  // Beat B: pancreas-receptor-closeup choreography
+  const tDockStart = fRecept - 22;
+  const dockProg = (i: number) => easeInOut(clamp01((frame - (tDockStart + i * 9)) / 36));
+  const emitProg = (i: number) => easeOut(clamp01((frame - (fBicarb - 10 + i * 5)) / 42));
+
+  // Labels (<= 4)
+  const opPanc = fadeWindow(frame, 8, fCells - 10, 12);
+  const opBicarb = fadeWindow(frame, fBicarb, fDuct - 8, 12);
+  const opDuct = fadeWindow(frame, fDuct + 14, durationInFrames - 12, 12);
+  const opDuo = fadeWindow(frame, fDuo + 8, durationInFrames - 12, 12);
+
+  return (
+    <PaintedStage
+      lightWash="#fff6e3"
+      lightOpacity={0.08}
+      world={
+        <>
+          {/* Wide gut plate (Beat A and Beat C) */}
+          <WideGutPlate
+            plateSrc={url(mediaSrc, "gut-circulation-wide.jpg")}
+            flowTimeSec={globalFrame / fps}
+            acidTEnd={0.56}
+            acidOpacity={inWideC ? acidFade * 0.9 : 0}
+            ductTEnd={inWideC ? ductProgress : 0}
+            ductWidth={14}
+            ductOpacity={inWideC ? 0.95 : 0}
+            juiceDownTEnd={inWideC ? juiceProgress : 0}
+            juiceDownWidth={22}
+            juiceDownOpacity={inWideC ? 0.92 : 0}
+            idPrefix="s08w"
+          >
+            {beatALights.map((l, i) => (
+              <RoseLight key={`s8a-${i}`} x={l.p.x} y={l.p.y} r={l.hero ? 10 : 8.5} hero={l.hero} idPrefix="s08w" />
+            ))}
+            {/* Companion rose lights docked quietly on pancreas head in Beat C */}
+            {inWideC ? (
+              <>
+                <RoseLight x={902} y={536} r={7.5} opacity={0.78} idPrefix="s08w" />
+                <RoseLight x={896} y={596} r={8.5} hero opacity={0.86} idPrefix="s08w" />
+                <RoseLight x={1010} y={550} r={7.5} opacity={0.78} idPrefix="s08w" />
+              </>
+            ) : null}
+          </WideGutPlate>
+
+          {/* Beat B: pancreas-receptor-closeup.jpg cross-dissolve */}
+          {closeupOp > 0.01 ? (
+            <div style={{ position: "absolute", inset: 0, opacity: closeupOp }}>
+              <Img
+                data-background="true"
+                src={url(mediaSrc, "pancreas-receptor-closeup.jpg")}
+                style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}
+              />
+              <svg
+                data-background="true"
+                width={1920}
+                height={1080}
+                viewBox="0 0 1920 1080"
+                style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+              >
+                <SharedSvgDefs idPrefix="s08c" />
+                {/* Flowing dark-red discs curving down vertical vessel at left */}
+                {Array.from({ length: 9 }).map((_, i) => {
+                  const u = ((i / 9 + (globalFrame / fps) * 0.16) % 1 + 1) % 1;
+                  const p = pointAt(PANCREAS_CLOSEUP.vesselCenter, u);
+                  return (
+                    <RedBloodDisc
+                      key={`pc-${i}`}
+                      x={p.x + (i % 2 === 0 ? -42 : 42)}
+                      y={p.y}
+                      angleDeg={p.angleDeg}
+                      rx={22}
+                      ry={12}
+                      opacity={0.62}
+                    />
+                  );
+                })}
+
+                {/* 4 rose lights leaving the vessel through its wall and sitting in the 4 concave notches */}
+                {PANCREAS_CLOSEUP.notches.map((n, i) => {
+                  const d = dockProg(i);
+                  const isHero = i === 1;
+                  const startX = n.exitX - 180;
+                  const startY = n.exitY - 120;
+                  let lx = startX;
+                  let ly = startY;
+                  if (d < 0.5) {
+                    const p1 = d / 0.5;
+                    lx = lerp(startX, n.exitX - 42, p1);
+                    ly = lerp(startY, n.exitY, p1);
+                  } else {
+                    const p2 = (d - 0.5) / 0.5;
+                    lx = lerp(n.exitX - 42, n.notchX, easeOut(p2));
+                    ly = n.notchY;
+                  }
+                  return (
+                    <RoseLight
+                      key={`nr-${i}`}
+                      x={lx}
+                      y={ly}
+                      r={isHero ? 16 : 13.5}
+                      hero={isHero}
+                      idPrefix="s08c"
+                    />
+                  );
+                })}
+
+                {/* ONLY AFTER docking, blue bicarbonate drops emerge from RIGHT side of those 4 cells! */}
+                {PANCREAS_CLOSEUP.notches.map((n, i) => {
+                  const e = emitProg(i);
+                  if (e <= 0.01) return null;
+                  return [0, 1, 2].map((k) => {
+                    const ke = clamp01(e * 1.4 - k * 0.25);
+                    if (ke <= 0.01) return null;
+                    const bx = lerp(n.emitX, n.emitX + 460, easeOut(ke));
+                    const by = n.emitY + (k - 1) * 18 + Math.sin(ke * 5 + i) * 14;
+                    return (
+                      <BlueDrop
+                        key={`bd-${i}-${k}`}
+                        x={bx}
+                        y={by}
+                        r={14 + (k === 0 ? 3 : 0)}
+                        opacity={clamp01(ke / 0.18)}
+                        idPrefix="s08c"
+                      />
+                    );
+                  });
+                })}
+              </svg>
+            </div>
+          ) : null}
+        </>
+      }
+      overlay={
+        <>
+          <InkLabel
+            text="Pancreas"
+            x={1450}
+            y={640}
+            opacity={opPanc}
+            leaderFrom={[1432, 666]}
+            leaderTo={[1260, 565]}
+          />
+          <InkLabel
+            text="Bicarbonate"
+            x={1420}
+            y={128}
+            color="#1e5c82"
+            opacity={opBicarb}
+            pill
+          />
+          <InkLabel
+            text="Pancreatic duct"
+            x={1418}
+            y={704}
+            color="#1e5c82"
+            opacity={opDuct}
+            leaderFrom={[1496, 694]}
+            leaderTo={[1430, 444]}
+            leaderColor="#1e5c82"
+          />
+          <InkLabel
+            text="Duodenum"
+            x={152}
+            y={540}
+            opacity={opDuo}
+            leaderFrom={[402, 568]}
+            leaderTo={[585, 595]}
+          />
+        </>
+      }
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Honest limit WITHOUT people (Director's Correction #2):
+// 9 plasma tubes in one neat row at left (pancreas dimmed) -> leave ->
+// 3 plasma tubes stand there, pancreas lights up, blue runs in its duct!
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, fps, globalFrame, at, mediaSrc, durationInFrames } = useScene();
+  const fSwap = at("Another study checked");
+  const fAcid = at("acid entered their duodenum");
+  const fRose = at("secretin in the blood rose");
+  const fBicarb = at("bicarbonate from the pancreas");
+
+  const inThree = frame >= fSwap;
+  const opNineTubes = fadeWindow(frame, 4, fSwap + 6, 12);
+  const nineSlide = inThree ? lerp(0, -140, easeInOut(clamp01((frame - (fSwap - 6)) / 14))) : 0;
+
+  const opThreeTubes = fadeWindow(frame, fSwap + 2, durationInFrames - 10, 12);
+  const threeSlide = lerp(-80, 0, easeOut(clamp01((frame - (fSwap + 2)) / 22)));
+
+  // Pancreas dims smoothly on "not the pancreas itself", warms back up in 3-tube study!
+  const fNotPanc = at("not the pancreas itself");
+  const pancDimIn = easeInOut(clamp01((frame - (fNotPanc - 12)) / 26));
+  const pancDimOut = easeInOut(clamp01((frame - fSwap) / 28));
+  const pancDim = inThree ? 1 - pancDimOut : lerp(0.32, 1.0, pancDimIn);
+
+  // Acid, rose, and blue widening on cue in 3-tube study
+  const acidTEnd = inThree ? lerp(0.08, 0.52, easeOut(clamp01((frame - fAcid) / 48))) : 0;
+  const ductTEnd = inThree ? easeInOut(clamp01((frame - fBicarb + 10) / 42)) : 0;
+  const ductWidth = lerp(12, 22, easeOut(clamp01((frame - fBicarb) / 36)));
+
+  const opLabel9 = fadeWindow(frame, 6, fSwap - 2, 12);
+  const opLabel3 = fadeWindow(frame, fSwap + 10, durationInFrames - 12, 12);
+  const opCite = fadeWindow(frame, fSwap + 18, durationInFrames - 12, 12);
+
+  // Rose lights in blood (more after "secretin in the blood rose")
+  const nLights = frame >= fRose ? 8 : 4;
+
+  return (
+    <PaintedStage
+      lightWash="#dce4ec"
+      lightOpacity={0.14}
+      world={
+        <WideGutPlate
+          plateSrc={url(mediaSrc, "gut-circulation-wide.jpg")}
+          flowTimeSec={globalFrame / fps}
+          pancreasDim={pancDim}
+          acidTEnd={acidTEnd}
+          acidOpacity={inThree && frame >= fAcid - 4 ? 0.9 : 0}
+          ductTEnd={ductTEnd}
+          ductWidth={ductWidth}
+          ductOpacity={inThree && frame >= fBicarb - 10 ? 0.95 : 0}
+          juiceDownTEnd={inThree ? clamp01((frame - fBicarb - 12) / 36) * 0.45 : 0}
+          juiceDownWidth={22}
+          juiceDownOpacity={inThree && frame >= fBicarb + 8 ? 0.88 : 0}
+          idPrefix="s09"
+        >
+          {Array.from({ length: nLights }).map((_, i) => {
+            const u = ((i / nLights + (globalFrame / fps) * 0.14) % 1 + 1) % 1;
+            const pos = veinThenAortaPos(u, i % 2 === 0 ? "a" : "b", BLOOD_DOWN_AORTA_HEAD);
+            if (!pos.visible) return null;
+            return (
+              <RoseLight
+                key={`s9r-${i}`}
+                x={pos.x}
+                y={pos.y}
+                r={i === 0 ? 10 : 8}
+                hero={i === 0}
+                idPrefix="s09"
+              />
+            );
+          })}
+        </WideGutPlate>
+      }
+      overlay={
+        <>
+          {/* 9 plasma tubes arrive briskly one by one in ONE clean row on quiet left parchment */}
+          {opNineTubes > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 102 + nineSlide,
+                top: 470,
+                display: "flex",
+                gap: 14,
+                opacity: opNineTubes,
+              }}
+            >
+              {Array.from({ length: 9 }).map((_, i) => {
+                const enterT = easeOut(clamp01((frame - (6 + i * 11)) / 14));
+                return (
+                  <Img
+                    key={`t9-${i}`}
+                    src={url(mediaSrc, "plasma-tube.png")}
+                    style={{
+                      height: 152,
+                      width: "auto",
+                      opacity: enterT,
+                      transform: `translateY(${lerp(24, 0, enterT).toFixed(1)}px)`,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          ) : null}
+
+          {/* 3 plasma tubes glide in cleanly one by one after swap */}
+          {opThreeTubes > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 162 + threeSlide,
+                top: 470,
+                display: "flex",
+                gap: 28,
+                opacity: opThreeTubes,
+              }}
+            >
+              {Array.from({ length: 3 }).map((_, i) => {
+                const enterT = easeOut(clamp01((frame - (fSwap + 4 + i * 10)) / 14));
+                return (
+                  <Img
+                    key={`t3-${i}`}
+                    src={url(mediaSrc, "plasma-tube.png")}
+                    style={{
+                      height: 152,
+                      width: "auto",
+                      opacity: enterT,
+                      transform: `translateY(${lerp(20, 0, enterT).toFixed(1)}px)`,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          ) : null}
+
+          {/* Exact fact-checked labels (<= 2 at once!) */}
+          <InkLabel
+            text="Nine people: pH and blood secretin"
+            x={102}
+            y={356}
+            fontSize={42}
+            maxWidth={480}
+            opacity={opLabel9}
+            fixedReason="nine-person study description"
+          />
+          <InkLabel
+            text="Three people: secretin and bicarbonate"
+            x={102}
+            y={346}
+            fontSize={42}
+            maxWidth={490}
+            opacity={opLabel3}
+            fixedReason="three-person study description"
+          />
+          <InkLabel
+            text="Waldum and Burhol, 1979"
+            x={102}
+            y={664}
+            fontSize={38}
+            maxWidth={390}
+            weight={600}
+            color={PALETTE.inkSoft}
+            opacity={opCite}
+            fixedReason="study citation year"
+          />
+        </>
+      }
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10 — The whole round once more in ONE unbroken move of our hero rose light:
+// citron touches lining -> rose born -> up vein -> down aorta -> into pancreas
+// -> blue runs down duct -> citron fades to clear!
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, fps, globalFrame, at, mediaSrc, durationInFrames } = useScene();
+  const fLining = at("lining of the duodenum");
+  const fSends = at("sends out secretin");
+  const fBlood = at("blood carries that message");
+  const fOrgan = at("call on an organ");
+
+  const camScale = lerp(1.0, 1.04, easeInOut(frame / durationInFrames));
+
+  // 1. Citron enters duodenum
+  const acidTEnd = lerp(0, 0.56, easeOut(clamp01((frame - (fLining - 12)) / 50)));
+  // 2. Hero rose light travels unbroken: up portal vein -> breath -> down aorta -> pancreas head!
+  const heroSpanSec = Math.max(2.0, (fOrgan - fSends) / fps);
+  const heroU = frame >= fSends - 6 ? clamp01(((frame - (fSends - 6)) / fps) / heroSpanSec) : -1;
+  const heroPos = veinThenAortaPos(heroU, "a", BLOOD_DOWN_HEAD_2);
+  // 3. Blue bicarbonate races down duct into duodenum right as hero reaches pancreas!
+  const ductTEnd = easeInOut(clamp01((frame - (fOrgan - 8)) / 42));
+  const juiceTEnd = easeInOut(clamp01((frame - (fOrgan + 14)) / 48));
+  const acidFade = 1 - easeInOut(clamp01((frame - (fOrgan + 18)) / 42)) * 0.85;
+
+  const opDuo = fadeWindow(frame, fLining - 4, Infinity, 12);
+  const opSec = fadeWindow(frame, fBlood - 4, Infinity, 12);
+  const opPanc = fadeWindow(frame, fOrgan - 4, Infinity, 12);
+
+  return (
+    <PaintedStage
+      camScale={camScale}
+      camOriginX={960}
+      camOriginY={540}
+      lightWash="#fff6e3"
+      lightOpacity={0.07}
+      world={
+        <WideGutPlate
+          plateSrc={url(mediaSrc, "gut-circulation-wide.jpg")}
+          flowTimeSec={globalFrame / fps}
+          acidTEnd={acidTEnd}
+          acidOpacity={frame >= fLining - 14 ? 0.9 * acidFade : 0}
+          ductTEnd={ductTEnd}
+          ductWidth={15}
+          ductOpacity={frame >= fOrgan - 10 ? 0.95 : 0}
+          juiceDownTEnd={juiceTEnd}
+          juiceDownWidth={22}
+          juiceDownOpacity={frame >= fOrgan + 12 ? 0.92 : 0}
+          idPrefix="s10"
+        >
+          {/* Companion lights softly trailing our hero */}
+          {[0.09, 0.17, 0.25].map((lag, i) => {
+            const cu = heroU - lag;
+            if (cu <= 0) return null;
+            const pos = veinThenAortaPos(cu, i % 2 === 0 ? "b" : "a", BLOOD_DOWN_HEAD_1);
+            if (!pos.visible) return null;
+            return <RoseLight key={`s10c-${i}`} x={pos.x} y={pos.y} r={8.5} idPrefix="s10" />;
+          })}
+          {/* Hero rose light completing the full unbroken round */}
+          {heroPos.visible ? (
+            <RoseLight x={heroPos.x} y={heroPos.y} r={11} hero idPrefix="s10" />
+          ) : null}
+        </WideGutPlate>
+      }
+      overlay={
+        <>
+          <InkLabel
+            text="Duodenum"
+            x={152}
+            y={540}
+            opacity={opDuo}
+            leaderFrom={[402, 568]}
+            leaderTo={[585, 595]}
+          />
+          <InkLabel
+            text="Secretin in blood"
+            x={1416}
+            y={128}
+            color="#7d1d48"
+            opacity={opSec}
+            leaderFrom={[1404, 155]}
+            leaderTo={[1030, 155]}
+            leaderColor="#7d1d48"
+          />
+          <InkLabel
+            text="Pancreas"
+            x={1460}
+            y={640}
+            opacity={opPanc}
+            leaderFrom={[1444, 666]}
+            leaderTo={[1310, 560]}
+          />
+        </>
+      }
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card — shared STEMhop end card
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s07b,
+  s07c,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
