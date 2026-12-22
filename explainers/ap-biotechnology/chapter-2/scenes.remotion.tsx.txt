@@ -1,0 +1,3807 @@
+// ===== dna.tsx =====
+import React from "react";
+import { DNA_SIZES, PALETTE, clamp01, degToRad, easeInOut, mix, mixColor } from "./palette";
+
+export type DnaKind = "gold" | "green";
+
+export interface DnaColorScheme {
+  fill: string;
+  light: string;
+  highlight: string;
+  shade: string;
+  edge: string;
+  rung: string;
+}
+
+export function dnaColors(kind: DnaKind): DnaColorScheme {
+  return kind === "gold"
+    ? {
+        fill: PALETTE.gold,
+        light: PALETTE.goldLight,
+        highlight: PALETTE.goldHighlight,
+        shade: PALETTE.goldShade,
+        edge: PALETTE.goldEdge,
+        rung: PALETTE.goldRung,
+      }
+    : {
+        fill: PALETTE.green,
+        light: PALETTE.greenLight,
+        highlight: PALETTE.greenHighlight,
+        shade: PALETTE.greenShade,
+        edge: PALETTE.greenEdge,
+        rung: PALETTE.greenRung,
+      };
+}
+
+const SITE_COLORS: DnaColorScheme = {
+  fill: PALETTE.site,
+  light: PALETTE.siteLight,
+  highlight: "#9B6D37",
+  shade: "#412508",
+  edge: PALETTE.siteEdge,
+  rung: PALETTE.siteEdge,
+};
+
+function mixScheme(a: DnaColorScheme, b: DnaColorScheme, t: number): DnaColorScheme {
+  const c = clamp01(t);
+  if (c <= 0.005) return a;
+  if (c >= 0.995) return b;
+  return {
+    fill: mixColor(a.fill, b.fill, c),
+    light: mixColor(a.light, b.light, c),
+    highlight: mixColor(a.highlight, b.highlight, c),
+    shade: mixColor(a.shade, b.shade, c),
+    edge: mixColor(a.edge, b.edge, c),
+    rung: mixColor(a.rung, b.rung, c),
+  };
+}
+
+// Polar coordinate helper (angles in degrees, 0 = right, 90 = down, 270 = up)
+function polar(r: number, deg: number): [number, number] {
+  const a = degToRad(deg);
+  return [r * Math.cos(a), r * Math.sin(a)];
+}
+
+export function arcPath(r: number, startDeg: number, endDeg: number): string {
+  const span = endDeg - startDeg;
+  if (Math.abs(span) < 0.01) return "";
+  if (Math.abs(span) >= 359.99) {
+    const [x1, y1] = polar(r, startDeg);
+    const [x2, y2] = polar(r, startDeg + 180);
+    return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 1 1 ${x2.toFixed(2)} ${y2.toFixed(2)} A ${r} ${r} 0 1 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+  }
+  const [x1, y1] = polar(r, startDeg);
+  const [x2, y2] = polar(r, endDeg);
+  const large = Math.abs(span) > 180 ? 1 : 0;
+  const sweep = span >= 0 ? 1 : 0;
+  return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${large} ${sweep} ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+}
+
+function displacedArcPath(
+  r: number,
+  startDeg: number,
+  endDeg: number,
+  displace: (deg: number) => [number, number],
+  steps = 48
+): string {
+  const parts: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const deg = startDeg + (endDeg - startDeg) * (i / steps);
+    const [bx, by] = polar(r, deg);
+    const [dx, dy] = displace(deg);
+    parts.push(`${i === 0 ? "M" : "L"} ${(bx + dx).toFixed(2)} ${(by + dy).toFixed(2)}`);
+  }
+  return parts.join(" ");
+}
+
+// Compute stroke widths proportionally from thickness while guaranteeing exact hero specs:
+// thickness 84 -> ribbon 20, rung 5.
+function ribbonMetrics(thickness: number) {
+  const sw = thickness === DNA_SIZES.thickness ? DNA_SIZES.ribbonWidth : thickness * (20 / 84);
+  const rungW = thickness === DNA_SIZES.thickness ? DNA_SIZES.rungWidth : Math.max(2.0, thickness * (5 / 84));
+  const pegW = thickness === DNA_SIZES.thickness ? 9.5 : Math.max(3.2, thickness * (9.5 / 84));
+  return { sw, rungW, pegW };
+}
+
+// Painted ribbon renderer along an arbitrary SVG path (adds outer edge, base pigment,
+// darker lower edge shading, lighter upper highlight, and subtle deterministic brush texture).
+const PaintedPathStrand: React.FC<{
+  d: string;
+  colors: DnaColorScheme;
+  sw: number;
+  dHighlight?: string;
+  dShade?: string;
+  lineCap?: "butt" | "round";
+}> = ({ d, colors, sw, dHighlight, dShade, lineCap = "butt" }) => {
+  if (!d) return null;
+  const edgeExtra = Math.max(1.8, sw * 0.16);
+  return (
+    <g>
+      <path d={d} fill="none" stroke={colors.edge} strokeWidth={sw + edgeExtra} strokeLinecap={lineCap} />
+      <path d={d} fill="none" stroke={colors.fill} strokeWidth={sw} strokeLinecap={lineCap} />
+      {/* Subtle darker painted wash along inner/lower edge */}
+      <path
+        d={dShade ?? d}
+        fill="none"
+        stroke={colors.shade}
+        strokeWidth={sw * 0.34}
+        strokeLinecap={lineCap}
+        opacity={0.7}
+      />
+      {/* Deterministic organic brush mottling */}
+      <path
+        d={d}
+        fill="none"
+        stroke={colors.shade}
+        strokeWidth={sw * 0.56}
+        strokeDasharray={`${(sw * 1.4).toFixed(1)} ${(sw * 2.1).toFixed(1)} ${(sw * 0.9).toFixed(1)} ${(sw * 1.8).toFixed(1)}`}
+        strokeLinecap="round"
+        opacity={0.14}
+      />
+      {/* Lighter painted highlight along upper/outer edge */}
+      <path
+        d={dHighlight ?? d}
+        fill="none"
+        stroke={colors.light}
+        strokeWidth={sw * 0.32}
+        strokeLinecap={lineCap}
+        opacity={0.8}
+      />
+      {/* Crisp slight watercolor sheen */}
+      <path
+        d={dHighlight ?? d}
+        fill="none"
+        stroke={colors.highlight}
+        strokeWidth={sw * 0.14}
+        strokeDasharray={`${(sw * 1.9).toFixed(1)} ${(sw * 1.2).toFixed(1)} ${(sw * 1.1).toFixed(1)} ${(sw * 1.6).toFixed(1)}`}
+        strokeLinecap="round"
+        opacity={0.5}
+      />
+    </g>
+  );
+};
+
+// Painted horizontal line ribbon (upper edge lighter, lower edge darker, subtle brush mottling).
+const PaintedLineStrand: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  colors: DnaColorScheme;
+  sw: number;
+}> = ({ x1, x2, y, colors, sw }) => {
+  const edgeExtra = Math.max(1.8, sw * 0.16);
+  const hiY = y - sw * 0.28;
+  const shY = y + sw * 0.28;
+  return (
+    <g>
+      <line x1={x1} y1={y} x2={x2} y2={y} stroke={colors.edge} strokeWidth={sw + edgeExtra} />
+      <line x1={x1} y1={y} x2={x2} y2={y} stroke={colors.fill} strokeWidth={sw} />
+      {/* Darker lower edge */}
+      <line x1={x1} y1={shY} x2={x2} y2={shY} stroke={colors.shade} strokeWidth={sw * 0.36} opacity={0.76} />
+      {/* Subtle watercolor grain along body */}
+      <line
+        x1={x1}
+        y1={y}
+        x2={x2}
+        y2={y}
+        stroke={colors.shade}
+        strokeWidth={sw * 0.54}
+        strokeDasharray="30 42 18 36 46 28"
+        strokeLinecap="round"
+        opacity={0.14}
+      />
+      {/* Lighter upper edge */}
+      <line x1={x1} y1={hiY} x2={x2} y2={hiY} stroke={colors.light} strokeWidth={sw * 0.32} opacity={0.82} />
+      {/* Fine upper highlight sheen */}
+      <line
+        x1={x1}
+        y1={hiY - sw * 0.06}
+        x2={x2}
+        y2={hiY - sw * 0.06}
+        stroke={colors.highlight}
+        strokeWidth={sw * 0.14}
+        strokeDasharray="44 26 22 32"
+        strokeLinecap="round"
+        opacity={0.55}
+      />
+    </g>
+  );
+};
+
+// Painted circular arc strand helper (outer edge lighter, inner edge darker)
+const PaintedArcStrand: React.FC<{
+  r: number;
+  startDeg: number;
+  endDeg: number;
+  colors: DnaColorScheme;
+  sw: number;
+  displace?: (deg: number) => [number, number];
+  steps?: number;
+}> = ({ r, startDeg, endDeg, colors, sw, displace, steps = 48 }) => {
+  const mk = (rad: number) =>
+    displace ? displacedArcPath(rad, startDeg, endDeg, displace, steps) : arcPath(rad, startDeg, endDeg);
+  return (
+    <PaintedPathStrand
+      d={mk(r)}
+      dHighlight={mk(r + sw * 0.25)}
+      dShade={mk(r - sw * 0.25)}
+      colors={colors}
+      sw={sw}
+    />
+  );
+};
+
+function renderArcRungs(
+  rIn: number,
+  rOut: number,
+  startDeg: number,
+  endDeg: number,
+  stepDeg: number,
+  color: string,
+  sw: number,
+  keyPrefix: string,
+  displace?: (deg: number) => [number, number]
+) {
+  const els: React.ReactNode[] = [];
+  const count = Math.max(1, Math.floor((endDeg - startDeg) / stepDeg));
+  const actualStep = (endDeg - startDeg) / count;
+  for (let i = 0; i <= count; i++) {
+    const deg = startDeg + i * actualStep;
+    const [x1, y1] = polar(rIn, deg);
+    const [x2, y2] = polar(rOut, deg);
+    const [dx, dy] = displace ? displace(deg) : [0, 0];
+    els.push(
+      <line
+        key={`${keyPrefix}-r${i}`}
+        x1={x1 + dx}
+        y1={y1 + dy}
+        x2={x2 + dx}
+        y2={y2 + dy}
+        stroke={color}
+        strokeWidth={sw}
+        strokeLinecap="round"
+        opacity={0.78}
+      />
+    );
+  }
+  return els;
+}
+
+function renderArcPegsAt(
+  baseR: number,
+  tipR: number,
+  degs: number[],
+  color: string,
+  edgeColor: string,
+  pegW: number,
+  keyPrefix: string,
+  displace?: (deg: number) => [number, number]
+) {
+  return degs.map((deg, i) => {
+    const [x1, y1] = polar(baseR, deg);
+    const [x2, y2] = polar(tipR, deg);
+    const [dx, dy] = displace ? displace(deg) : [0, 0];
+    return (
+      <g key={`${keyPrefix}-p${i}`}>
+        <line
+          x1={x1 + dx}
+          y1={y1 + dy}
+          x2={x2 + dx}
+          y2={y2 + dy}
+          stroke={edgeColor}
+          strokeWidth={pegW + 2.8}
+          strokeLinecap="round"
+        />
+        <line
+          x1={x1 + dx}
+          y1={y1 + dy}
+          x2={x2 + dx}
+          y2={y2 + dy}
+          stroke={color}
+          strokeWidth={pegW}
+          strokeLinecap="round"
+        />
+      </g>
+    );
+  });
+}
+
+// Complete double-stranded plasmid ring (closed gold OR seamless 2/3 gold + 1/3 green recombinant ring)
+export interface PlasmidRingProps {
+  cx: number;
+  cy: number;
+  outerR: number;
+  thickness?: number;
+  rotationDeg?: number;
+  recombinant?: boolean;
+  showSiteDeg?: number;
+  siteHighlight?: number;
+  joinSites?: boolean; // recombinant ring: the two cutting sites, whole again, stay dark
+  opacity?: number;
+  countedAttr?: string;
+  scale?: number;
+}
+
+export const PlasmidRing: React.FC<PlasmidRingProps> = ({
+  cx,
+  cy,
+  outerR,
+  thickness,
+  rotationDeg = 0,
+  recombinant = false,
+  showSiteDeg,
+  siteHighlight: _siteHighlight = 0,
+  joinSites = true,
+  opacity = 1,
+  countedAttr,
+  scale = 1,
+}) => {
+  const th = thickness ?? (outerR >= 280 ? DNA_SIZES.thickness : Math.max(16, outerR * 0.26));
+  const { sw, rungW } = ribbonMetrics(th);
+  const rOut = outerR - sw / 2;
+  const rIn = outerR - th + sw / 2;
+  const rungStep = outerR > 220 ? 5.2 : outerR > 100 ? 7.5 : 11;
+  const gC = dnaColors("gold");
+  const fC = dnaColors("green");
+
+  const renderSite = () => {
+    if (showSiteDeg === undefined) return null;
+    // Match StraightDna's staggered recognition site: dark brown painted backbones,
+    // 4 dark rungs, subtle wash between strands, NO gray/ink outer rim, and clean Z-shaped dashed cut line.
+    const siteWidthDeg = outerR > 220 ? 18 : 22;
+    const s0 = showSiteDeg - siteWidthDeg / 2;
+    const s1 = showSiteDeg + siteWidthDeg / 2;
+    const [ox0, oy0] = polar(outerR + 2, s0);
+    const [ox1, oy1] = polar(outerR + 2, s1);
+    const [ix1, iy1] = polar(outerR - th - 2, s1);
+    const [ix0, iy0] = polar(outerR - th - 2, s0);
+    const band = `M ${ox0} ${oy0} A ${outerR + 2} ${outerR + 2} 0 0 1 ${ox1} ${oy1} L ${ix1} ${iy1} A ${outerR - th - 2} ${outerR - th - 2} 0 0 0 ${ix0} ${iy0} Z`;
+    const rMid = outerR - th / 2;
+    // Staggered Z-shaped dashed cut line matching StraightDna exactly:
+    // outer cut at s0, peel along mid-circle to s1, inner cut at s1
+    const [co0x, co0y] = polar(outerR + 4, s0);
+    const [cm0x, cm0y] = polar(rMid, s0);
+    const [cm1x, cm1y] = polar(rMid, s1);
+    const [ci1x, ci1y] = polar(outerR - th - 4, s1);
+    return (
+      <g>
+        <path d={band} fill={SITE_COLORS.fill} opacity={0.18} />
+        {[0.125, 0.375, 0.625, 0.875].map((f, i) => {
+          const deg = s0 + (s1 - s0) * f;
+          const [rx1, ry1] = polar(rIn + sw * 0.34, deg);
+          const [rx2, ry2] = polar(rOut - sw * 0.34, deg);
+          return (
+            <line
+              key={`rs-r${i}`}
+              x1={rx1}
+              y1={ry1}
+              x2={rx2}
+              y2={ry2}
+              stroke={SITE_COLORS.edge}
+              strokeWidth={rungW}
+              strokeLinecap="round"
+              opacity={0.9}
+            />
+          );
+        })}
+        <PaintedArcStrand r={rOut} startDeg={s0} endDeg={s1} colors={SITE_COLORS} sw={sw} />
+        <PaintedArcStrand r={rIn} startDeg={s0} endDeg={s1} colors={SITE_COLORS} sw={sw} />
+        <path
+          d={`M ${co0x} ${co0y} L ${cm0x} ${cm0y} A ${rMid} ${rMid} 0 0 1 ${cm1x} ${cm1y} L ${ci1x} ${ci1y}`}
+          fill="none"
+          stroke={PALETTE.cream}
+          strokeWidth={3.0}
+          strokeDasharray="7 5"
+          strokeLinecap="round"
+          opacity={0.86}
+        />
+      </g>
+    );
+  };
+
+  return (
+    <g
+      transform={`translate(${cx} ${cy}) rotate(${rotationDeg}) scale(${scale})`}
+      opacity={opacity}
+      data-counted={countedAttr}
+    >
+      {!recombinant ? (
+        <g>
+          {renderArcRungs(rIn + sw * 0.35, rOut - sw * 0.35, 0, 360 - rungStep, rungStep, gC.rung, rungW, "pl-r")}
+          <PaintedArcStrand r={rOut} startDeg={0} endDeg={360} colors={gC} sw={sw} />
+          <PaintedArcStrand r={rIn} startDeg={0} endDeg={360} colors={gC} sw={sw} />
+          {renderSite()}
+        </g>
+      ) : (
+        <g>
+          {/* Seamless closed 2/3 gold (330 -> 570) + 1/3 green (210 -> 330) */}
+          {renderArcRungs(rIn + sw * 0.35, rOut - sw * 0.35, 330, 570 - rungStep * 0.5, rungStep, gC.rung, rungW, "rec-g")}
+          {renderArcRungs(rIn + sw * 0.35, rOut - sw * 0.35, 210, 330 - rungStep * 0.5, rungStep, fC.rung, rungW, "rec-f")}
+
+          {/* Outer strand */}
+          <PaintedArcStrand r={rOut} startDeg={330} endDeg={570} colors={gC} sw={sw} />
+          <PaintedArcStrand r={rOut} startDeg={210} endDeg={330} colors={fC} sw={sw} />
+
+          {/* Inner strand */}
+          <PaintedArcStrand r={rIn} startDeg={330} endDeg={570} colors={gC} sw={sw} />
+          <PaintedArcStrand r={rIn} startDeg={210} endDeg={330} colors={fC} sw={sw} />
+          {joinSites
+            ? [201, 321].map((a) => (
+                <g key={`js-${a}`}>
+                  {[0.14, 0.38, 0.62, 0.86].map((f) => {
+                    const [x1, y1] = polar(rIn + sw * 0.34, a + 18 * f);
+                    const [x2, y2] = polar(rOut - sw * 0.34, a + 18 * f);
+                    return <line key={f} x1={x1} y1={y1} x2={x2} y2={y2} stroke={SITE_COLORS.edge} strokeWidth={rungW} strokeLinecap="round" opacity={0.9} />;
+                  })}
+                  <PaintedArcStrand r={rOut} startDeg={a} endDeg={a + 18} colors={SITE_COLORS} sw={sw} steps={14} />
+                  <PaintedArcStrand r={rIn} startDeg={a} endDeg={a + 18} colors={SITE_COLORS} sw={sw} steps={14} />
+                </g>
+              ))
+            : null}
+        </g>
+      )}
+    </g>
+  );
+};
+
+// Straight double-stranded DNA piece (horizontal, centered vertically on y).
+// After staggered cut in s03:
+//   - Left half uses overhangRight="bottom" + siteOverhangRight (lower dark band half belongs to bottom overhang!)
+//   - Right half uses overhangLeft="top" + siteOverhangLeft (upper dark band half belongs to top overhang!)
+export interface StraightDnaProps {
+  kind: DnaKind;
+  x1: number;
+  x2: number;
+  y?: number;
+  thickness?: number;
+  overhangLeft?: "top" | "bottom" | "none";
+  overhangRight?: "top" | "bottom" | "none";
+  overhangLen?: number;
+  siteX?: number;
+  siteHalfW?: number;
+  siteOverhangLeft?: boolean;  // left overhang belongs to the cut site's dark band
+  siteOverhangRight?: boolean; // right overhang belongs to the cut site's dark band
+  siteHighlight?: number;
+  pegCount?: number;
+  opacity?: number;
+  countedAttr?: string;
+}
+
+export const StraightDna: React.FC<StraightDnaProps> = ({
+  kind,
+  x1,
+  x2,
+  y = 0,
+  thickness = DNA_SIZES.thickness,
+  overhangLeft = "none",
+  overhangRight = "none",
+  overhangLen = DNA_SIZES.overhangLen,
+  siteX,
+  siteHalfW = DNA_SIZES.overhangLen / 2,
+  siteOverhangLeft = false,
+  siteOverhangRight = false,
+  siteHighlight = 0,
+  pegCount = 4,
+  opacity = 1,
+  countedAttr,
+}) => {
+  const c = dnaColors(kind);
+  const { sw, rungW, pegW } = ribbonMetrics(thickness);
+  const topY = y - thickness / 2 + sw / 2;
+  const botY = y + thickness / 2 - sw / 2;
+  const rungPitch = Math.max(14, thickness * 0.285);
+
+  const coreL = overhangLeft === "none" ? x1 : x1 + overhangLen;
+  const coreR = overhangRight === "none" ? x2 : x2 - overhangLen;
+
+  const topL = overhangLeft === "top" ? x1 : coreL;
+  const topR = overhangRight === "top" ? x2 : coreR;
+  const botL = overhangLeft === "bottom" ? x1 : coreL;
+  const botR = overhangRight === "bottom" ? x2 : coreR;
+
+  const numRungs = Math.max(1, Math.floor((coreR - coreL - 12) / rungPitch));
+  const actualPitch = numRungs > 0 ? (coreR - coreL - 20) / numRungs : rungPitch;
+
+  const renderStraightPegs = (px0: number, px1: number, fromTop: boolean, isSite: boolean, kp: string) => {
+    const pc = isSite ? SITE_COLORS : c;
+    return Array.from({ length: pegCount }, (_, i) => {
+      const px = px0 + (px1 - px0) * ((i + 0.5) / pegCount);
+      const yA = fromTop ? topY + sw * 0.34 : botY - sw * 0.34;
+      const yB = fromTop ? y - 2 : y + 2;
+      return (
+        <g key={`${kp}-${i}`}>
+          <line x1={px} y1={yA} x2={px} y2={yB} stroke={pc.edge} strokeWidth={pegW + 2.8} strokeLinecap="round" />
+          <line x1={px} y1={yA} x2={px} y2={yB} stroke={isSite ? pc.light : c.light} strokeWidth={pegW} strokeLinecap="round" />
+        </g>
+      );
+    });
+  };
+
+  return (
+    <g opacity={opacity} data-counted={countedAttr}>
+      {/* Double-stranded rungs across core */}
+      {Array.from({ length: numRungs + 1 }, (_, i) => {
+        const rx = coreL + 10 + i * actualPitch;
+        return (
+          <line
+            key={`sr-${i}`}
+            x1={rx}
+            y1={topY + sw * 0.34}
+            x2={rx}
+            y2={botY - sw * 0.34}
+            stroke={c.rung}
+            strokeWidth={rungW}
+            strokeLinecap="round"
+            opacity={0.78}
+          />
+        );
+      })}
+
+      {/* 4 single-stranded overhang pegs */}
+      {overhangLeft === "top" && renderStraightPegs(topL + 8, coreL - 8, true, siteOverhangLeft, "ol-t")}
+      {overhangLeft === "bottom" && renderStraightPegs(botL + 8, coreL - 8, false, siteOverhangLeft, "ol-b")}
+      {overhangRight === "top" && renderStraightPegs(coreR + 8, topR - 8, true, siteOverhangRight, "or-t")}
+      {overhangRight === "bottom" && renderStraightPegs(coreR + 8, botR - 8, false, siteOverhangRight, "or-b")}
+
+      {/* Top strand (split cleanly into gold core + optional dark site overhang) */}
+      {overhangLeft === "top" && siteOverhangLeft ? (
+        <>
+          <PaintedLineStrand x1={topL} x2={coreL} y={topY} colors={SITE_COLORS} sw={sw} />
+          <PaintedLineStrand x1={coreL} x2={topR} y={topY} colors={c} sw={sw} />
+        </>
+      ) : overhangRight === "top" && siteOverhangRight ? (
+        <>
+          <PaintedLineStrand x1={topL} x2={coreR} y={topY} colors={c} sw={sw} />
+          <PaintedLineStrand x1={coreR} x2={topR} y={topY} colors={SITE_COLORS} sw={sw} />
+        </>
+      ) : (
+        <PaintedLineStrand x1={topL} x2={topR} y={topY} colors={c} sw={sw} />
+      )}
+
+      {/* Bottom strand (split cleanly into gold core + optional dark site overhang) */}
+      {overhangRight === "bottom" && siteOverhangRight ? (
+        <>
+          <PaintedLineStrand x1={botL} x2={coreR} y={botY} colors={c} sw={sw} />
+          <PaintedLineStrand x1={coreR} x2={botR} y={botY} colors={SITE_COLORS} sw={sw} />
+        </>
+      ) : overhangLeft === "bottom" && siteOverhangLeft ? (
+        <>
+          <PaintedLineStrand x1={botL} x2={coreL} y={botY} colors={SITE_COLORS} sw={sw} />
+          <PaintedLineStrand x1={coreL} x2={botR} y={botY} colors={c} sw={sw} />
+        </>
+      ) : (
+        <PaintedLineStrand x1={botL} x2={botR} y={botY} colors={c} sw={sw} />
+      )}
+
+      {/* Intact bronze-umber recognition site band before cut, with staggered Z-shaped dashed cut line! */}
+      {siteX !== undefined && (
+        <g>
+          {siteHighlight > 0.01 && (
+            <rect
+              x={siteX - siteHalfW - 5}
+              y={y - thickness / 2 - 6}
+              width={siteHalfW * 2 + 10}
+              height={thickness + 12}
+              rx={5}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={5.5}
+              opacity={0.75 * siteHighlight}
+            />
+          )}
+          {/* Site rungs (4 clear base pairs inside the dark recognition site!) */}
+          <rect
+            x={siteX - siteHalfW}
+            y={y - thickness / 2 - 2}
+            width={siteHalfW * 2}
+            height={thickness + 4}
+            rx={3}
+            fill={SITE_COLORS.fill}
+            opacity={0.18}
+          />
+          {Array.from({ length: 4 }, (_, i) => {
+            const rx = siteX - siteHalfW + (siteHalfW * 2) * ((i + 0.5) / 4);
+            return (
+              <line
+                key={`st-r-${i}`}
+                x1={rx}
+                y1={topY + sw * 0.34}
+                x2={rx}
+                y2={botY - sw * 0.34}
+                stroke={SITE_COLORS.edge}
+                strokeWidth={rungW}
+                strokeLinecap="round"
+                opacity={0.9}
+              />
+            );
+          })}
+          {/* Painted dark recognition ribbons over top and bottom backbones */}
+          <PaintedLineStrand x1={siteX - siteHalfW} x2={siteX + siteHalfW} y={topY} colors={SITE_COLORS} sw={sw} />
+          <PaintedLineStrand x1={siteX - siteHalfW} x2={siteX + siteHalfW} y={botY} colors={SITE_COLORS} sw={sw} />
+          {/* Staggered Z-shaped cut line matching the post-cut overhangs exactly:
+              top cut at left (siteX - siteHalfW), horizontal peel along mid-line, bottom cut at right (siteX + siteHalfW) */}
+          <path
+            d={`M ${siteX - siteHalfW} ${y - thickness / 2 - 4} L ${siteX - siteHalfW} ${y} L ${siteX + siteHalfW} ${y} L ${siteX + siteHalfW} ${y + thickness / 2 + 4}`}
+            fill="none"
+            stroke={PALETTE.cream}
+            strokeWidth={3.2}
+            strokeDasharray="7 5"
+            strokeLinecap="round"
+            opacity={0.86}
+          />
+        </g>
+      )}
+    </g>
+  );
+};
+
+// Constant-arc-length parametric uncurling DNA strip!
+// bend = 1 -> closed plasmid ring; bend = 0 -> straight horizontal strip; bend = 2/3 -> 240° open U-cradle facing UP.
+export interface UncurlingPlasmidProps {
+  centerX: number;
+  centerY: number;
+  arcLength: number;
+  bend: number;
+  gapFrac?: number;
+  thickness?: number;
+  rotationDeg?: number;
+  showOverhangs?: number;
+  siteOverhangs?: number; // 0..1: dark brown recognition site overhangs at both cut ends
+  countedAttr?: string;
+}
+
+export const UncurlingPlasmid: React.FC<UncurlingPlasmidProps> = ({
+  centerX,
+  centerY,
+  arcLength,
+  bend,
+  gapFrac = 0,
+  thickness = DNA_SIZES.thickness,
+  rotationDeg = 0,
+  showOverhangs = 0,
+  siteOverhangs = 0,
+  countedAttr,
+}) => {
+  const c = dnaColors("gold");
+  const ovColors = mixScheme(c, SITE_COLORS, siteOverhangs);
+  const { sw, rungW, pegW } = ribbonMetrics(thickness);
+  const off = thickness / 2 - sw / 2;
+  const effLen = arcLength * (1 - gapFrac);
+  const clampedBend = Math.max(0.0005, bend);
+  const totalAngle = Math.PI * 2 * (1 - gapFrac) * clampedBend;
+  const R = effLen / Math.max(0.0005, totalAngle);
+  const fullR = arcLength / (Math.PI * 2);
+
+  const midYOffset = mix(0, fullR, clamp01(bend));
+
+  const sample = (u: number, normalOffset: number): [number, number] => {
+    const theta = u * totalAngle;
+    const x = (R + normalOffset) * Math.sin(theta);
+    const y = (R + normalOffset) * Math.cos(theta) - R + midYOffset;
+    return [x, y];
+  };
+
+  const N = 92;
+  const overhangU = 0.068 * clamp01(showOverhangs);
+
+  const buildPath = (u0: number, u1: number, nOff: number) => {
+    const parts: string[] = [];
+    for (let i = 0; i <= N; i++) {
+      const u = u0 + (u1 - u0) * (i / N);
+      const [x, y] = sample(u, nOff);
+      parts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(2)} ${y.toFixed(2)}`);
+    }
+    return parts.join(" ");
+  };
+
+  // Match s03 & s07 plasmid ends:
+  //   u = -0.5 (left open end)  -> INNER/TOP strand (-off) extends further out!
+  //   u = +0.5 (right open end) -> OUTER/BOTTOM strand (+off) extends further out!
+  const outU0 = -0.5 + overhangU;
+  const outU1 = 0.5;
+  const inU0 = -0.5;
+  const inU1 = 0.5 - overhangU;
+
+  const numRungs = 68;
+  const rungs: React.ReactNode[] = [];
+  for (let i = 1; i < numRungs; i++) {
+    const u = outU0 + (inU1 - outU0) * (i / numRungs);
+    const [x1, y1] = sample(u, -off + sw * 0.34);
+    const [x2, y2] = sample(u, off - sw * 0.34);
+    rungs.push(
+      <line
+        key={`ur-${i}`}
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={c.rung}
+        strokeWidth={rungW}
+        strokeLinecap="round"
+        opacity={0.78}
+      />
+    );
+  }
+
+  const pegs: React.ReactNode[] = [];
+  if (showOverhangs > 0.05) {
+    const pegCount = 4;
+    for (let i = 0; i < pegCount; i++) {
+      const f = (i + 0.5) / pegCount;
+      // Left overhang (inner/top strand extends, pegs point toward center)
+      const uL = inU0 + (outU0 - inU0) * f;
+      const [lx1, ly1] = sample(uL, -off + sw * 0.34);
+      const [lx2, ly2] = sample(uL, -2);
+      pegs.push(
+        <g key={`upl-${i}`} opacity={showOverhangs}>
+          <line x1={lx1} y1={ly1} x2={lx2} y2={ly2} stroke={ovColors.edge} strokeWidth={pegW + 2.8} strokeLinecap="round" />
+          <line x1={lx1} y1={ly1} x2={lx2} y2={ly2} stroke={ovColors.light} strokeWidth={pegW} strokeLinecap="round" />
+        </g>
+      );
+      // Right overhang (outer/bottom strand extends, pegs point toward center)
+      const uR = inU1 + (outU1 - inU1) * f;
+      const [rx1, ry1] = sample(uR, off - sw * 0.34);
+      const [rx2, ry2] = sample(uR, 2);
+      pegs.push(
+        <g key={`upr-${i}`} opacity={showOverhangs}>
+          <line x1={rx1} y1={ry1} x2={rx2} y2={ry2} stroke={ovColors.edge} strokeWidth={pegW + 2.8} strokeLinecap="round" />
+          <line x1={rx1} y1={ry1} x2={rx2} y2={ry2} stroke={ovColors.light} strokeWidth={pegW} strokeLinecap="round" />
+        </g>
+      );
+    }
+  }
+
+  return (
+    <g
+      transform={`translate(${centerX} ${centerY}) rotate(${rotationDeg})`}
+      data-counted={countedAttr}
+    >
+      {rungs}
+      {pegs}
+      {/* Outer/bottom strand: gold core [outU0..inU1] + optional dark-brown right overhang [inU1..outU1] */}
+      <PaintedPathStrand
+        d={buildPath(outU0, inU1, off)}
+        dHighlight={buildPath(outU0, inU1, off + sw * 0.25)}
+        dShade={buildPath(outU0, inU1, off - sw * 0.25)}
+        colors={c}
+        sw={sw}
+      />
+      {overhangU > 0.002 && (
+        <PaintedPathStrand
+          d={buildPath(inU1, outU1, off)}
+          dHighlight={buildPath(inU1, outU1, off + sw * 0.25)}
+          dShade={buildPath(inU1, outU1, off - sw * 0.25)}
+          colors={ovColors}
+          sw={sw}
+        />
+      )}
+      {/* Inner/top strand: optional dark-brown left overhang [inU0..outU0] + gold core [outU0..inU1] */}
+      {overhangU > 0.002 && (
+        <PaintedPathStrand
+          d={buildPath(inU0, outU0, -off)}
+          dHighlight={buildPath(inU0, outU0, -off + sw * 0.25)}
+          dShade={buildPath(inU0, outU0, -off - sw * 0.25)}
+          colors={ovColors}
+          sw={sw}
+        />
+      )}
+      <PaintedPathStrand
+        d={buildPath(outU0, inU1, -off)}
+        dHighlight={buildPath(outU0, inU1, -off + sw * 0.25)}
+        dShade={buildPath(outU0, inU1, -off - sw * 0.25)}
+        colors={c}
+        sw={sw}
+      />
+    </g>
+  );
+};
+
+// Hero Shot DNA Assembly (s02 preview, s07 hero, s07b, s11 quick chain)
+// Matches exact overhang handedness with s03 and s06!
+export interface HeroRingJoinProps {
+  cx: number;
+  cy: number;
+  outerR?: number;
+  thickness?: number;
+  rotationDeg?: number;
+  frogDropPx?: number;
+  leftJoinProgress?: number;
+  rightJoinProgress?: number;
+  sealLO?: number;
+  sealLI?: number;
+  sealRO?: number;
+  sealRI?: number;
+  frogOpacity?: number;
+  ringScale?: number;
+  siteOverhangs?: number; // 1 = keep dark brown on unsealed overhangs; fades smoothly once ligase seals each join
+}
+
+export const HeroRingJoin: React.FC<HeroRingJoinProps> = ({
+  cx,
+  cy,
+  outerR = DNA_SIZES.ringOuterR,
+  thickness = DNA_SIZES.thickness,
+  rotationDeg = 0,
+  frogDropPx = 0,
+  leftJoinProgress = 0,
+  rightJoinProgress = 0,
+  sealLO = 0,
+  sealLI = 0,
+  sealRO = 0,
+  sealRI = 0,
+  frogOpacity = 1,
+  ringScale = 1,
+  siteOverhangs = 1,
+}) => {
+  const gC = dnaColors("gold");
+  const fC = dnaColors("green");
+  const { sw, rungW, pegW } = ribbonMetrics(thickness);
+  const rOut = outerR - sw / 2;
+  const rIn = outerR - thickness + sw / 2;
+  const rMid = outerR - thickness / 2;
+
+  const lOpen = 1 - clamp01(leftJoinProgress);
+  const rOpen = 1 - clamp01(rightJoinProgress);
+
+  const k = outerR / 200;
+  const plasmidDisplace = (deg: number): [number, number] => {
+    const tR = deg < 450 ? Math.pow(clamp01((450 - deg) / 129), 1.4) : 0;
+    const tL = deg > 450 ? Math.pow(clamp01((deg - 450) / 129), 1.4) : 0;
+    return [
+      (-54 * lOpen * tL + 54 * rOpen * tR) * k,
+      (48 * lOpen * tL + 48 * rOpen * tR) * k,
+    ];
+  };
+
+  const fTilt = (1 - clamp01(rightJoinProgress)) * clamp01(leftJoinProgress) * -2.0;
+  const fDy = -frogDropPx;
+  const frogDisplace = (): [number, number] => [0, fDy];
+
+  // Clear visible backbone breaks before ligase seals both strands at each join
+  const maxBreak = 7.0;
+  const gLO = maxBreak * (1 - clamp01(sealLO));
+  const gLI = maxBreak * (1 - clamp01(sealLI));
+  const gRO = maxBreak * (1 - clamp01(sealRO));
+  const gRI = maxBreak * (1 - clamp01(sealRI));
+
+  // Recognition site overhangs stay dark brown until ligase finishes sealing that join,
+  // then smoothly fade to their own piece color (gold or green)!
+  const leftSiteAmt = clamp01(siteOverhangs); // Director, 01:25: joining restores the cutting site, so the dark mark stays
+  const rightSiteAmt = clamp01(siteOverhangs);
+  const gLeftOv = mixScheme(gC, SITE_COLORS, leftSiteAmt);
+  const fLeftOv = mixScheme(fC, SITE_COLORS, leftSiteAmt);
+  const gRightOv = mixScheme(gC, SITE_COLORS, rightSiteAmt);
+  const fRightOv = mixScheme(fC, SITE_COLORS, rightSiteAmt);
+
+  // Interleaved peg angles inside each 18° overhang zone (4 rungs each!)
+  const leftGreenPegs = [203.0, 207.7, 212.4, 217.0]; // outer green pointing IN
+  const leftGoldPegs = [565.4, 570.0, 574.6, 578.0];  // inner gold pointing OUT (561..579 == 201..219)
+  const rightGreenPegs = [323.2, 327.9, 332.6, 337.1]; // inner green pointing OUT
+  const rightGoldPegs = [321.9, 325.7, 330.3, 334.9];  // outer gold pointing IN
+
+  const fullySealed =
+    sealLO > 0.99 &&
+    sealLI > 0.99 &&
+    sealRO > 0.99 &&
+    sealRI > 0.99 &&
+    leftJoinProgress > 0.99 &&
+    rightJoinProgress > 0.99;
+
+  if (fullySealed) {
+    return (
+      <PlasmidRing
+        cx={cx}
+        cy={cy}
+        outerR={outerR * ringScale}
+        thickness={thickness * ringScale}
+        rotationDeg={rotationDeg}
+        recombinant
+      />
+    );
+  }
+
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rotationDeg}) scale(${ringScale})`}>
+      {/* PLASMID (2/3 ochre-gold, continuous bottom cradle) */}
+      <g>
+        {renderArcRungs(rIn + sw * 0.34, rOut - sw * 0.34, 341, 559, 5.2, gC.rung, rungW, "hg-p", plasmidDisplace)}
+        {renderArcPegsAt(rIn + sw * 0.34, rMid - 2, leftGoldPegs, gLeftOv.light, gLeftOv.edge, pegW, "h-gl", plasmidDisplace)}
+        {renderArcPegsAt(rOut - sw * 0.34, rMid + 2, rightGoldPegs, gRightOv.light, gRightOv.edge, pegW, "h-gr", plasmidDisplace)}
+
+        {/* Plasmid outer strand: right overhang [321..339] + gold core [339..561] */}
+        <PaintedArcStrand
+          r={rOut}
+          startDeg={321 + gRO / 2}
+          endDeg={339}
+          colors={gRightOv}
+          sw={sw}
+          displace={plasmidDisplace}
+          steps={14}
+        />
+        <PaintedArcStrand
+          r={rOut}
+          startDeg={339}
+          endDeg={561 - gLO / 2}
+          colors={gC}
+          sw={sw}
+          displace={plasmidDisplace}
+          steps={52}
+        />
+        {/* Plasmid inner strand: gold core [339..561] + left overhang [561..579] */}
+        <PaintedArcStrand
+          r={rIn}
+          startDeg={339 + gRI / 2}
+          endDeg={561}
+          colors={gC}
+          sw={sw}
+          displace={plasmidDisplace}
+          steps={52}
+        />
+        <PaintedArcStrand
+          r={rIn}
+          startDeg={561}
+          endDeg={579 - gLI / 2}
+          colors={gLeftOv}
+          sw={sw}
+          displace={plasmidDisplace}
+          steps={14}
+        />
+      </g>
+
+      {/* FROG INSERT (1/3 leaf-green) */}
+      <g opacity={frogOpacity} transform={`rotate(${fTilt} 0 ${-outerR * 0.875})`}>
+        {renderArcRungs(rIn + sw * 0.34, rOut - sw * 0.34, 221, 319, 5.2, fC.rung, rungW, "hg-f", frogDisplace)}
+        {renderArcPegsAt(rOut - sw * 0.34, rMid + 2, leftGreenPegs, fLeftOv.light, fLeftOv.edge, pegW, "h-fl", frogDisplace)}
+        {renderArcPegsAt(rIn + sw * 0.34, rMid - 2, rightGreenPegs, fRightOv.light, fRightOv.edge, pegW, "h-fr", frogDisplace)}
+
+        {/* Frog outer strand: left overhang [201..219] + green core [219..321] */}
+        <PaintedArcStrand
+          r={rOut}
+          startDeg={201 + gLO / 2}
+          endDeg={219}
+          colors={fLeftOv}
+          sw={sw}
+          displace={frogDisplace}
+          steps={14}
+        />
+        <PaintedArcStrand
+          r={rOut}
+          startDeg={219}
+          endDeg={321 - gRO / 2}
+          colors={fC}
+          sw={sw}
+          displace={frogDisplace}
+          steps={34}
+        />
+        {/* Frog inner strand: green core [219..321] + right overhang [321..339] */}
+        <PaintedArcStrand
+          r={rIn}
+          startDeg={219 + gLI / 2}
+          endDeg={321}
+          colors={fC}
+          sw={sw}
+          displace={frogDisplace}
+          steps={34}
+        />
+        <PaintedArcStrand
+          r={rIn}
+          startDeg={321}
+          endDeg={339 - gRI / 2}
+          colors={fRightOv}
+          sw={sw}
+          displace={frogDisplace}
+          steps={14}
+        />
+      </g>
+
+      {/* Subtle warm ivory dot when each of the 4 backbone breaks seals */}
+      {[
+        { deg: 201, r: rOut, s: sealLO },
+        { deg: 219, r: rIn, s: sealLI },
+        { deg: 321, r: rOut, s: sealRO },
+        { deg: 339, r: rIn, s: sealRI },
+      ].map(({ deg, r, s }, idx) => {
+        const pulse = s > 0.05 && s < 0.98 ? Math.sin(s * Math.PI) : 0;
+        if (pulse < 0.05) return null;
+        const [bx, by] = polar(r, deg);
+        return (
+          <circle
+            key={`sf-${idx}`}
+            cx={bx}
+            cy={by}
+            r={9 + pulse * 7}
+            fill={PALETTE.sealFlash}
+            stroke={PALETTE.ink}
+            strokeWidth={2.2}
+            opacity={pulse * 0.9}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+// Big loose warm gray-violet bacterial chromosomal DNA tangle (double thickness: 12 px stroke, clearly darker).
+// Fills the left half of the 1560 px bacterium interior cleanly.
+export const BacterialTangle: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  opacity?: number;
+}> = ({ cx, cy, scale = 1, opacity = 0.92 }) => {
+  const d =
+    "M -220 -25 C -275 -130, -135 -182, -45 -102 C 20 -44, 108 -155, 185 -88 C 258 -22, 206 98, 106 78 C 28 60, 62 152, -34 162 C -136 172, -158 70, -72 24 C 8 -18, -120 -98, -192 -24 C -244 32, -176 138, -86 112 C 14 84, 144 146, 214 52 C 266 -16, 218 -124, 114 -122 C 20 -120, -14 20, -100 42 C -182 62, -174 26, -220 -25 Z";
+  const d2 =
+    "M -152 -74 C -74 -142, 52 -82, 28 -4 C 6 66, -102 110, -172 52 C -218 14, -188 -42, -152 -74 Z";
+  // Keep visible stroke thickness bold (12 px at hero scale, minimum 8 px inside 900 px daughters)
+  const mainW = 12 / Math.max(0.5, scale);
+  const subW = 9 / Math.max(0.5, scale);
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+      <path d={d} fill="none" stroke={PALETTE.mainDnaEdge} strokeWidth={mainW + 3.2} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={d} fill="none" stroke={PALETTE.mainDna} strokeWidth={mainW} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={d} fill="none" stroke={PALETTE.mainDnaSoft} strokeWidth={mainW * 0.34} strokeLinecap="round" strokeLinejoin="round" opacity={0.62} />
+      <path d={d2} fill="none" stroke={PALETTE.mainDnaEdge} strokeWidth={subW + 2.6} strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />
+      <path d={d2} fill="none" stroke={PALETTE.mainDnaSoft} strokeWidth={subW} strokeLinecap="round" strokeLinejoin="round" opacity={0.92} />
+    </g>
+  );
+};
+
+// Bold double-stranded leaf-green DNA thread emerging from the frog's side and stopping halfway across the gap (s01)
+export const FrogThread: React.FC<{
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  progress: number;
+  opacity?: number;
+}> = ({ startX, startY, endX, endY, progress, opacity = 1 }) => {
+  const fC = dnaColors("green");
+  const p = clamp01(progress);
+  if (p < 0.01) return null;
+  const cx1 = startX - 95;
+  const cy1 = startY + 58;
+  const cx2 = endX + 95;
+  const cy2 = endY - 40;
+
+  const steps = 42;
+  const maxI = Math.max(2, Math.floor(steps * p));
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= maxI; i++) {
+    const t = i / steps;
+    const u = 1 - t;
+    const x = u * u * u * startX + 3 * u * u * t * cx1 + 3 * u * t * t * cx2 + t * t * t * endX;
+    const y = u * u * u * startY + 3 * u * u * t * cy1 + 3 * u * t * t * cy2 + t * t * t * endY;
+    pts.push([x, y]);
+  }
+  const makeRibbon = (off: number) =>
+    pts
+      .map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${(y + off).toFixed(1)}`)
+      .join(" ");
+
+  return (
+    <g opacity={opacity}>
+      {pts.map(([x, y], i) =>
+        i % 3 === 1 ? (
+          <line key={i} x1={x} y1={y - 11} x2={x} y2={y + 11} stroke={fC.rung} strokeWidth={3} opacity={0.82} />
+        ) : null
+      )}
+      <PaintedPathStrand d={makeRibbon(-10)} colors={fC} sw={7.5} lineCap="round" />
+      <PaintedPathStrand d={makeRibbon(10)} colors={fC} sw={7.5} lineCap="round" />
+    </g>
+  );
+};
+
+// Constant-arc-length green frog DNA piece that bends smoothly from a straight horizontal strip (bend=0)
+// into the exact top arc (201°..339°) of HeroRingJoin (bend=1), with dark brown recognition overhangs at both ends.
+export interface StraightToArcFrogProps {
+  topCenterX: number;
+  topCenterY: number;
+  outerR?: number;
+  thickness?: number;
+  bend: number; // 0 = straight horizontal strip, 1 = matches HeroRingJoin frog arc exactly
+  opacity?: number;
+}
+
+export const StraightToArcFrog: React.FC<StraightToArcFrogProps> = ({
+  topCenterX,
+  topCenterY,
+  outerR = DNA_SIZES.ringOuterR,
+  thickness = DNA_SIZES.thickness,
+  bend,
+  opacity = 1,
+}) => {
+  const fC = dnaColors("green");
+  const { sw, rungW, pegW } = ribbonMetrics(thickness);
+  const off = thickness / 2 - sw / 2;
+  const midR = outerR - thickness / 2;
+  const b = Math.max(0.0005, clamp01(bend));
+  const R = midR / b;
+
+  // Coordinates relative to (topCenterX, topCenterY):
+  // phi in degrees around top center (270°): core is [-51..+51], left overhang [-69..-51] (OUTER = +off), right overhang [+51..+69] (INNER = -off).
+  const sample = (phiDeg: number, nOff: number): [number, number] => {
+    const theta = degToRad(phiDeg) * b;
+    return [(R + nOff) * Math.sin(theta), R - (R + nOff) * Math.cos(theta)];
+  };
+
+  const buildPath = (p0: number, p1: number, nOff: number, steps = 28) => {
+    const parts: string[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const p = p0 + (p1 - p0) * (i / steps);
+      const [x, y] = sample(p, nOff);
+      parts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(2)} ${y.toFixed(2)}`);
+    }
+    return parts.join(" ");
+  };
+
+  // Double-stranded core rungs across [-49..+49]
+  const rungCount = 19;
+  const rungs = Array.from({ length: rungCount }, (_, i) => {
+    const p = -49 + (98 * i) / (rungCount - 1);
+    const [x1, y1] = sample(p, -off + sw * 0.34);
+    const [x2, y2] = sample(p, off - sw * 0.34);
+    return (
+      <line
+        key={`sf-r${i}`}
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={fC.rung}
+        strokeWidth={rungW}
+        strokeLinecap="round"
+        opacity={0.78}
+      />
+    );
+  });
+
+  // 4 dark-brown pegs on each overhang matching HeroRingJoin exactly
+  const leftPegs = [-67.0, -62.3, -57.6, -53.0];  // outer strand pointing inward
+  const rightPegs = [53.2, 57.9, 62.6, 67.1];     // inner strand pointing outward
+
+  return (
+    <g transform={`translate(${topCenterX} ${topCenterY})`} opacity={opacity}>
+      {rungs}
+      {leftPegs.map((p, i) => {
+        const [x1, y1] = sample(p, off - sw * 0.34);
+        const [x2, y2] = sample(p, 2);
+        return (
+          <g key={`sflp-${i}`}>
+            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={SITE_COLORS.edge} strokeWidth={pegW + 2.8} strokeLinecap="round" />
+            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={SITE_COLORS.light} strokeWidth={pegW} strokeLinecap="round" />
+          </g>
+        );
+      })}
+      {rightPegs.map((p, i) => {
+        const [x1, y1] = sample(p, -off + sw * 0.34);
+        const [x2, y2] = sample(p, -2);
+        return (
+          <g key={`sfrp-${i}`}>
+            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={SITE_COLORS.edge} strokeWidth={pegW + 2.8} strokeLinecap="round" />
+            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={SITE_COLORS.light} strokeWidth={pegW} strokeLinecap="round" />
+          </g>
+        );
+      })}
+
+      {/* Outer (top) strand: dark brown left overhang [-69..-51] + green core [-51..+51] */}
+      <PaintedPathStrand
+        d={buildPath(-69, -51, off, 14)}
+        dHighlight={buildPath(-69, -51, off + sw * 0.25, 14)}
+        dShade={buildPath(-69, -51, off - sw * 0.25, 14)}
+        colors={SITE_COLORS}
+        sw={sw}
+      />
+      <PaintedPathStrand
+        d={buildPath(-51, 51, off, 34)}
+        dHighlight={buildPath(-51, 51, off + sw * 0.25, 34)}
+        dShade={buildPath(-51, 51, off - sw * 0.25, 34)}
+        colors={fC}
+        sw={sw}
+      />
+
+      {/* Inner (bottom) strand: green core [-51..+51] + dark brown right overhang [+51..+69] */}
+      <PaintedPathStrand
+        d={buildPath(-51, 51, -off, 34)}
+        dHighlight={buildPath(-51, 51, -off + sw * 0.25, 34)}
+        dShade={buildPath(-51, 51, -off - sw * 0.25, 34)}
+        colors={fC}
+        sw={sw}
+      />
+      <PaintedPathStrand
+        d={buildPath(51, 69, -off, 14)}
+        dHighlight={buildPath(51, 69, -off + sw * 0.25, 14)}
+        dShade={buildPath(51, 69, -off - sw * 0.25, 14)}
+        colors={SITE_COLORS}
+        sw={sw}
+      />
+    </g>
+  );
+};
+
+// ===== palette.ts =====
+// Locked palette, measured plate coordinates, and deterministic helpers for pf-ap-biotechnology-2.
+// Color lock:
+//   Ochre-gold (#C9922A) = plasmid DNA ONLY.
+//   Leaf-green (#4E8B42) = frog DNA ONLY.
+//   Bronze-umber (#5E3A12) = single recognition/cutting site band on DNA.
+// Nothing else in the film uses ochre-gold or leaf-green.
+
+export const PALETTE = {
+  cream: "#F7F1E3",
+  // Plasmid DNA ONLY
+  gold: "#C9922A",
+  goldLight: "#E8C16A",
+  goldHighlight: "#F5DC9B",
+  goldShade: "#946414",
+  goldEdge: "#7A510F",
+  goldRung: "#8A6116",
+  // Frog DNA ONLY
+  green: "#4E8B42",
+  greenLight: "#78B56A",
+  greenHighlight: "#9CD090",
+  greenShade: "#2E5B26",
+  greenEdge: "#25491E",
+  greenRung: "#2C5424",
+  // Single cutting/recognition site band
+  site: "#5E3A12",
+  siteLight: "#7D5121",
+  siteEdge: "#382007",
+  // Neutral editorial ink & quiet structural tones (never gold, never green)
+  ink: "#2A231C",
+  inkMuted: "#594E43",
+  inkSoft: "#7A6F63",
+  leader: "#665A4E",
+  // Main bacterial chromosomal DNA tangle (warm gray-violet, clearly darker)
+  mainDna: "#61566A",
+  mainDnaEdge: "#443B4D",
+  mainDnaSoft: "#7A6E84",
+  // Dashed empty ribbon in s10 (honest limit)
+  dashedRibbon: "#8F877B",
+  // Gel lane dividers & recessed wells (cool misty slate to sit inside painted gel)
+  laneLine: "rgba(96, 114, 130, 0.24)",
+  wellFill: "rgba(84, 104, 122, 0.30)",
+  wellStroke: "rgba(68, 86, 104, 0.48)",
+  // Subtle seal flash (neutral warm ivory highlight during ligase sealing)
+  sealFlash: "#FFF8EC",
+} as const;
+
+export const FONT_FAMILY =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+// Shared hero sizing constants (Notes on the stills — big, clear on a phone)
+export const DNA_SIZES = {
+  thickness: 84,       // overall double-ribbon thickness (outer edge to outer edge)
+  ribbonWidth: 20,     // each backbone ribbon width
+  rungWidth: 5,        // rung stroke width
+  straightLen: 1500,   // straight piece length in s03
+  ringOuterR: 320,     // 640 px diameter hero ring
+  enzymeW: 260,        // terracotta restriction enzyme width
+  ligaseW: 260,        // plum-indigo DNA ligase width
+  overhangLen: 112,    // 4-rung staggered overhang length on 1500 px straight strip
+  bactHeroW: 1560,     // full-frame bacterium width
+  bactDaughterW: 900,  // each daughter cell width at end of s11
+  bactPlasmidR: 115,   // 230 px diameter plasmid inside 1560 px bacterium
+  bactPlasmidTh: 30,   // readable double-ribbon thickness at 230 px
+  clueW: 420,          // lower-left s04/s05_hold clue width
+  clueOpacity: 0.45,   // lower-left clue strength
+} as const;
+
+// Exact native pixel sizes measured from input/pf-ap-biotechnology-2/media/
+export const MEDIA_DIMS = {
+  bacterium: { w: 1204, h: 496, aspect: 1204 / 496 },
+  reEnzyme: { w: 732, h: 670, aspect: 732 / 670, notchFracX: 0.765, notchFracY: 0.5 },
+  ligase: { w: 864, h: 712, aspect: 864 / 712, archFracX: 0.5, archFracY: 0.604 },
+} as const;
+
+// Painted gel-tray.jpg native outer rim & target 1500 px wide centered placement
+export const GEL_TRANSFORM = {
+  nativeOuterLeft: 495,
+  nativeOuterTop: 286,
+  nativeOuterW: 1211, // 1706 - 495
+  nativeOuterH: 619,  // 905 - 286
+  nativeCenterX: 1100.5,
+  nativeCenterY: 595.5,
+  targetCenterX: 960,
+  targetCenterY: 530,
+  targetW: 1500,
+  targetH: 710,
+  scaleX: 1500 / 1211,
+  scaleY: 710 / 619,
+} as const;
+
+// Inner slab coordinates mapped through GEL_TRANSFORM (outer rim x: 210..1710, y: 175..885)
+export const GEL = {
+  slabLeft: 251,
+  slabRight: 1669,
+  slabTop: 207,
+  slabBottom: 856,
+  laneCount: 13,
+  laneWidth: 66,
+  laneGap: 28,
+  lanePitch: 94,
+  // Far-left frog DNA reference lane (set apart by a 51 px gap from sample lane 1)
+  refStripX: 263,
+  refStripW: 86,
+  refLaneCx: 306,
+  refLaneW: 66,
+  // 12 * 94 + 66 = 1194 px span: 400..1594 -> 51 px gap after ref strip (349), 75 px right space for arrow (1594..1669)
+  firstLaneCenterX: 433, // 433..1561
+  arrowX: 1632,
+  wellY: 236,
+  wellH: 18,
+  laneTopY: 254,
+  laneBottomY: 824,
+  // Band stopping heights (54 x 18 px soft-edged bands; smaller green fragments migrate farther down)
+  plasmidBandY: 368,
+  plasmidBandW: 54,
+  plasmidBandH: 18,
+  singleGreenBandY: 602,
+  doubleGreenTopY: 538,
+  doubleGreenBotY: 720,
+  greenBandW: 54,
+  greenBandH: 18,
+  refBandYs: [538, 602, 720] as readonly number[],
+  // Lanes carrying 2 frog DNA fragments (Morrow et al. 1974: 10 with 1, 3 with 2)
+  doubleGreenLanes: [3, 8, 11] as readonly number[], // 0-indexed: lanes 4, 9, 12
+} as const;
+
+export interface GelLaneData {
+  index: number; // 0..12
+  laneNumber: number; // 1..13
+  cx: number;
+  plasmidY: number;
+  greenYs: number[];
+}
+
+export const GEL_LANES: readonly GelLaneData[] = Array.from({ length: GEL.laneCount }, (_, i) => {
+  const isDouble = GEL.doubleGreenLanes.includes(i);
+  return {
+    index: i,
+    laneNumber: i + 1,
+    cx: GEL.firstLaneCenterX + i * GEL.lanePitch,
+    plasmidY: GEL.plasmidBandY,
+    greenYs: isDouble ? [GEL.doubleGreenTopY, GEL.doubleGreenBotY] : [GEL.singleGreenBandY],
+  };
+});
+
+// Code-time structural assertions (required by TASK.md)
+{
+  if (GEL_LANES.length !== 13) {
+    throw new Error(`Expected 13 gel lanes, got ${GEL_LANES.length}`);
+  }
+  const singleCount = GEL_LANES.filter((l) => l.greenYs.length === 1).length;
+  const doubleCount = GEL_LANES.filter((l) => l.greenYs.length === 2).length;
+  if (singleCount !== 10 || doubleCount !== 3) {
+    throw new Error(`Expected 10 single + 3 double green lanes, got ${singleCount} + ${doubleCount}`);
+  }
+  const lastRight = GEL_LANES[12].cx + GEL.laneWidth / 2;
+  const firstLeft = GEL_LANES[0].cx - GEL.laneWidth / 2;
+  if (firstLeft < GEL.slabLeft || lastRight > GEL.slabRight) {
+    throw new Error(`Gel lanes [${firstLeft}, ${lastRight}] spill outside painted slab [${GEL.slabLeft}, ${GEL.slabRight}]`);
+  }
+}
+
+// Cumulative lane schedule across s09 (seconds from s09 start).
+// Lane 1 starts right when "cut the rings with the same enzyme" is spoken (7.14 s),
+// and all 13 finish before "matched frog DNA" (15.96 s).
+export interface LaneTiming {
+  index: number;
+  startSec: number;
+  dropSec: number;
+  settleSec: number; // moment the lane's LAST band rests and counter ticks +1
+}
+
+export const LANE_TIMINGS: readonly LaneTiming[] = (() => {
+  const durs = [
+    1.20, // lane 1 (slow demo)
+    0.80, // lane 2
+    0.72, // lane 3
+    0.84, // lane 4 (first 2-green-band lane)
+    0.58, // lane 5
+    0.54, // lane 6
+    0.50, // lane 7
+    0.48, // lane 8
+    0.56, // lane 9 (second 2-green-band lane)
+    0.46, // lane 10
+    0.44, // lane 11
+    0.52, // lane 12 (third 2-green-band lane)
+    0.46, // lane 13
+  ];
+  let t = 7.14;
+  return durs.map((dur, index) => {
+    const startSec = t;
+    const dropSec = startSec + dur * 0.12;
+    const settleSec = startSec + dur * 0.94;
+    t += dur;
+    return { index, startSec, dropSec, settleSec };
+  });
+})();
+
+// Deterministic helpers (no Math.random anywhere)
+export function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+export function prog(val: number, start: number, end: number): number {
+  if (end <= start) return val >= end ? 1 : 0;
+  return clamp01((val - start) / (end - start));
+}
+
+export function easeOut(t: number): number {
+  const c = clamp01(t);
+  return 1 - Math.pow(1 - c, 3);
+}
+
+export function easeInOut(t: number): number {
+  const c = clamp01(t);
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+export function easeOutBack(t: number, overshoot = 1.25): number {
+  const c = clamp01(t);
+  const c1 = overshoot;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(c - 1, 3) + c1 * Math.pow(c - 1, 2);
+}
+
+export function mix(a: number, b: number, t: number): number {
+  return a + (b - a) * clamp01(t);
+}
+
+export function mixColor(hexA: string, hexB: string, t: number): string {
+  const c = clamp01(t);
+  const parse = (h: string) => {
+    const s = h.replace("#", "");
+    return [
+      parseInt(s.slice(0, 2), 16),
+      parseInt(s.slice(2, 4), 16),
+      parseInt(s.slice(4, 6), 16),
+    ];
+  };
+  const a = parse(hexA);
+  const b = parse(hexB);
+  const r = Math.round(a[0] + (b[0] - a[0]) * c);
+  const g = Math.round(a[1] + (b[1] - a[1]) * c);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * c);
+  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${bl.toString(16).padStart(2, "0")}`;
+}
+
+export function degToRad(deg: number): number {
+  return (deg * Math.PI) / 180;
+}
+
+// Smooth opacity envelope for labels/elements (~10-frame fade at 30 fps)
+export function envOpacity(frame: number, enterFrame: number, exitFrame: number, enterDur = 10, exitDur = 10): number {
+  if (enterFrame >= exitFrame) return 0;
+  const a = easeOut(prog(frame, enterFrame, enterFrame + enterDur));
+  const b = 1 - easeInOut(prog(frame, exitFrame - exitDur, exitFrame));
+  return clamp01(a * b);
+}
+
+// ===== sprites.tsx =====
+import React from "react";
+import { Img } from "../../engine/src";
+import { DNA_SIZES, FONT_FAMILY, GEL_TRANSFORM, MEDIA_DIMS, PALETTE } from "./palette";
+
+function requireSrc(src: string | null, label: string): string {
+  if (!src) throw new Error(`Missing required media asset: ${label}`);
+  return src;
+}
+
+export const CreamBackground: React.FC<{ src: string | null; opacity?: number }> = ({ src, opacity = 1 }) => (
+  <Img
+    src={requireSrc(src, "sunlit-cream-field.jpg")}
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      objectFit: "cover",
+      opacity,
+      pointerEvents: "none",
+    }}
+  />
+);
+
+export const GelTrayBackground: React.FC<{ src: string | null; opacity?: number }> = ({ src, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const { nativeCenterX, nativeCenterY, targetCenterX, targetCenterY, scaleX, scaleY } = GEL_TRANSFORM;
+  const tx = targetCenterX - nativeCenterX * scaleX;
+  const ty = targetCenterY - nativeCenterY * scaleY;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 1920,
+        height: 1080,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={requireSrc(src, "gel-tray.jpg")}
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${scaleX}, ${scaleY})`,
+          pointerEvents: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+// Rod-shaped translucent bacterium cross-section at exact native aspect ratio (1204 x 496).
+// Wall ALWAYS stays whole; optional wallGlowOpacity paints a soft luminous spot on the right wall during plasmid entry.
+export const BacteriumSprite: React.FC<{
+  src: string | null;
+  cx: number;
+  cy: number;
+  width: number;
+  opacity?: number;
+  wallGlowOpacity?: number;
+}> = ({ src, cx, cy, width, opacity = 1, wallGlowOpacity = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const height = width / MEDIA_DIMS.bacterium.aspect;
+  const left = cx - width / 2;
+  const top = cy - height / 2;
+  const wallCenterX = left + width - width * 0.036;
+  return (
+    <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, pointerEvents: "none", opacity }}>
+      <Img
+        src={requireSrc(src, "bacterium-cross-section.png")}
+        data-background="true"
+        style={{
+          position: "absolute",
+          left,
+          top,
+          width,
+          height,
+          pointerEvents: "none",
+        }}
+      />
+      {wallGlowOpacity > 0.01 && (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: wallCenterX - 90,
+            top: cy - 110,
+            width: 180,
+            height: 220,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(ellipse at center, rgba(255,250,224,0.88) 0%, rgba(255,244,198,0.48) 38%, rgba(255,240,185,0.14) 68%, rgba(255,240,185,0) 100%)",
+            opacity: wallGlowOpacity,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+// Overlay of ONLY the painted right end-cap wall of bacterium-cross-section.png,
+// clipped strictly along its measured inner wall edge so a solid plasmid gliding from right
+// passes literally BEHIND the intact painted wall (no fading, no opening!).
+export const BacteriumRightWallOverlay: React.FC<{
+  src: string | null;
+  cx: number;
+  cy: number;
+  width: number;
+  opacity?: number;
+}> = ({ src, cx, cy, width, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const height = width / MEDIA_DIMS.bacterium.aspect;
+  const left = cx - width / 2;
+  const top = cy - height / 2;
+  // Measured inner edge fractions at width=1560 (cx=960, cy=540, left=180, top=218.7, height=642.7):
+  //   dy=-160 -> x=1555 (0.8814, y=0.251), dy=-120 -> 1595 (0.9070, 0.313), dy=-80 -> 1617 (0.9212, 0.375),
+  //   dy=-40  -> 1629 (0.9288, 0.438), dy=0    -> 1633 (0.9314, 0.500), dy=+40 -> 1630 (0.9295, 0.562),
+  //   dy=+80  -> 1618 (0.9218, 0.624), dy=+120 -> 1595 (0.9070, 0.687), dy=+160 -> 1557 (0.8827, 0.749)
+  const clipPoly =
+    "polygon(88.2% 25.0%, 90.7% 31.3%, 92.1% 37.5%, 92.9% 43.8%, 93.1% 50.0%, 92.9% 56.2%, 92.2% 62.4%, 90.7% 68.7%, 88.3% 75.0%, 100% 75.0%, 100% 25.0%)";
+  return (
+    <Img
+      src={requireSrc(src, "bacterium-cross-section.png")}
+      data-background="true"
+      style={{
+        position: "absolute",
+        left,
+        top,
+        width,
+        height,
+        opacity,
+        clipPath: clipPoly,
+        WebkitClipPath: clipPoly,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// Terracotta-clay restriction enzyme anchored precisely at its U-notch center.
+// At rotationDeg = 0, the U-notch opens RIGHT.
+// At rotationDeg = 90, the U-notch opens DOWN (clasping downward over a horizontal DNA strip).
+export const RestrictionEnzymeSprite: React.FC<{
+  src: string | null;
+  notchX: number;
+  notchY: number;
+  width?: number;
+  rotationDeg?: number;
+  closeAmount?: number; // 0 = open/poised, 1 = slightly squeezed shut during cut
+  opacity?: number;
+}> = ({ src, notchX, notchY, width = DNA_SIZES.enzymeW, rotationDeg = 0, closeAmount = 0, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const height = width / MEDIA_DIMS.reEnzyme.aspect;
+  const ax = width * MEDIA_DIMS.reEnzyme.notchFracX;
+  const ay = height * MEDIA_DIMS.reEnzyme.notchFracY;
+  // Subtle organic clamp squeeze across notch height when closing
+  const scaleX = 1 + closeAmount * 0.04;
+  const scaleY = 1 - closeAmount * 0.14;
+  return (
+    <Img
+      src={requireSrc(src, "restriction-enzyme.png")}
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: notchX - ax,
+        top: notchY - ay,
+        width,
+        height,
+        transformOrigin: `${ax}px ${ay}px`,
+        transform: `rotate(${rotationDeg}deg) scale(${scaleX}, ${scaleY})`,
+        opacity,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// Plum-indigo DNA ligase C-clamp anchored precisely inside its downward-opening arch.
+// At rotationDeg = 0, the C-clamp opens DOWN.
+export const LigaseSprite: React.FC<{
+  src: string | null;
+  archX: number;
+  archY: number;
+  width?: number;
+  rotationDeg?: number;
+  pressAmount?: number; // 0 = hovering slightly, 1 = seated tightly over join
+  opacity?: number;
+}> = ({ src, archX, archY, width = DNA_SIZES.ligaseW, rotationDeg = 0, pressAmount = 0, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const height = width / MEDIA_DIMS.ligase.aspect;
+  const ax = width * MEDIA_DIMS.ligase.archFracX;
+  const ay = height * MEDIA_DIMS.ligase.archFracY;
+  const scaleY = 1 - pressAmount * 0.09;
+  const scaleX = 1 + pressAmount * 0.04;
+  return (
+    <Img
+      src={requireSrc(src, "dna-ligase.png")}
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: archX - ax,
+        top: archY - ay,
+        width,
+        height,
+        transformOrigin: `${ax}px ${ay}px`,
+        transform: `rotate(${rotationDeg}deg) scale(${scaleX}, ${scaleY})`,
+        opacity,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// Editorial quiet label placed OUTSIDE camera transforms on clean cream paint.
+// Zero card background, zero pill border, crisp high-contrast ink.
+export const QuietLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  align?: "left" | "center" | "right";
+  fontSize?: number;
+  fontWeight?: number;
+  color?: string;
+  opacity?: number;
+  fixedNumberReason?: string;
+  leaderTo?: { x: number; y: number; fromX?: number; fromY?: number };
+}> = ({
+  text,
+  x,
+  y,
+  align = "center",
+  fontSize = 46,
+  fontWeight = 600,
+  color = PALETTE.ink,
+  opacity = 1,
+  fixedNumberReason,
+  leaderTo,
+}) => {
+  if (opacity <= 0.005) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <>
+      {leaderTo && (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+        >
+          <line
+            x1={leaderTo.fromX ?? x}
+            y1={leaderTo.fromY ?? y}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke={PALETTE.leader}
+            strokeWidth={2.4}
+            strokeLinecap="round"
+          />
+          <circle cx={leaderTo.x} cy={leaderTo.y} r={5} fill={PALETTE.leader} />
+        </svg>
+      )}
+      <div
+        data-fixed-number={fixedNumberReason}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translate(${tx}, -50%)`,
+          fontFamily: FONT_FAMILY,
+          fontSize,
+          fontWeight,
+          lineHeight: 1.12,
+          letterSpacing: -0.3,
+          color,
+          opacity,
+          whiteSpace: "nowrap",
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+// Prefix + strictly-numeric counted span (data-counter="NAME" contains ONLY the digit/number).
+export const CounterLabel: React.FC<{
+  prefix: string;
+  value: string | number;
+  counterName?: string;
+  total?: number;
+  x: number;
+  y: number;
+  align?: "left" | "center" | "right";
+  fontSize?: number;
+  opacity?: number;
+}> = ({ prefix, value, counterName, total, x, y, align = "left", fontSize = 46, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        fontFamily: FONT_FAMILY,
+        fontSize,
+        fontWeight: 600,
+        lineHeight: 1.12,
+        letterSpacing: -0.3,
+        color: PALETTE.ink,
+        opacity,
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+      }}
+    >
+      <span>{prefix}</span>
+      {counterName ? (
+        <span data-counter={counterName} data-total={total} style={{ fontVariantNumeric: "tabular-nums" }}>
+          {value}
+        </span>
+      ) : (
+        <span style={{ fontVariantNumeric: "tabular-nums" }}>{value}</span>
+      )}
+    </div>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  Img,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BacterialTangle,
+  FrogThread,
+  HeroRingJoin,
+  PlasmidRing,
+  StraightDna,
+  StraightToArcFrog,
+  UncurlingPlasmid,
+} from "./dna";
+import {
+  DNA_SIZES,
+  GEL,
+  GEL_LANES,
+  LANE_TIMINGS,
+  PALETTE,
+  clamp01,
+  easeInOut,
+  easeOut,
+  envOpacity,
+  mix,
+  prog,
+} from "./palette";
+import {
+  BacteriumRightWallOverlay,
+  BacteriumSprite,
+  CounterLabel,
+  CreamBackground,
+  GelTrayBackground,
+  LigaseSprite,
+  QuietLabel,
+  RestrictionEnzymeSprite,
+} from "./sprites";
+
+// Drop-in replacement for Remotion's AbsoluteFill so scenes don't import remotion directly
+const AbsoluteFill: React.FC<{
+  id?: string;
+  style?: React.CSSProperties;
+  children?: React.ReactNode;
+}> = ({ id, style, children }) => (
+  <div
+    id={id}
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      overflow: "hidden",
+      ...style,
+    }}
+  >
+    {children}
+  </div>
+);
+
+// Full-frame SVG stage wrapper sitting over the sunlit cream background
+const StageSvg: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({
+  children,
+  style,
+}) => (
+  <svg
+    width={1920}
+    height={1080}
+    viewBox="0 0 1920 1080"
+    style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", ...style }}
+  >
+    {children}
+  </svg>
+);
+
+// Camera wrapper applied ONLY to the world artwork (labels always sit outside it)
+const CameraLayer: React.FC<{
+  scale?: number;
+  originX?: number;
+  originY?: number;
+  panX?: number;
+  panY?: number;
+  children: React.ReactNode;
+}> = ({ scale = 1, originX = 960, originY = 540, panX = 0, panY = 0, children }) => (
+  <div
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      transformOrigin: `${originX}px ${originY}px`,
+      transform: `translate(${panX}px, ${panY}px) scale(${scale})`,
+      pointerEvents: "none",
+    }}
+  >
+    {children}
+  </div>
+);
+
+// Soft-edged realistic agarose gel band (60 x 18 px)
+const SoftGelBand: React.FC<{
+  cx: number;
+  cy: number;
+  width?: number;
+  height?: number;
+  kind: "gold" | "green";
+  brighten?: number;
+}> = ({ cx, cy, width = 60, height = 18, kind, brighten = 0 }) => {
+  const halo = kind === "gold" ? PALETTE.goldLight : PALETTE.greenLight;
+  const fill = kind === "gold" ? PALETTE.gold : PALETTE.green;
+  const core = kind === "gold" ? PALETTE.goldHighlight : PALETTE.greenHighlight;
+  const edge = kind === "gold" ? PALETTE.goldEdge : PALETTE.greenEdge;
+  return (
+    <g>
+      {/* Soft feathered outer diffusion edge */}
+      <rect
+        x={cx - width / 2 - 4}
+        y={cy - height / 2 - 3.5}
+        width={width + 8}
+        height={height + 7}
+        rx={(height + 7) / 2}
+        fill={halo}
+        opacity={0.28 + brighten * 0.22}
+      />
+      <rect
+        x={cx - width / 2 - 1.5}
+        y={cy - height / 2 - 1.5}
+        width={width + 3}
+        height={height + 3}
+        rx={(height + 3) / 2}
+        fill={edge}
+        opacity={0.32}
+      />
+      {/* Main 60 x 18 band body */}
+      <rect
+        x={cx - width / 2}
+        y={cy - height / 2}
+        width={width}
+        height={height}
+        rx={height / 2}
+        fill={brighten > 0.2 ? halo : fill}
+        opacity={0.9}
+      />
+      {/* Soft inner bright band core */}
+      <rect
+        x={cx - width / 2 + 5}
+        y={cy - height / 2 + 4}
+        width={width - 10}
+        height={height - 8}
+        rx={(height - 8) / 2}
+        fill={core}
+        opacity={0.45 + brighten * 0.3}
+      />
+    </g>
+  );
+};
+
+// Shared geometry constants
+const HERO_BACT_W = DNA_SIZES.bactHeroW; // 1560 px
+const DAUGHTER_BACT_W = DNA_SIZES.bactDaughterW; // 900 px
+const BACT_PLASMID_R = DNA_SIZES.bactPlasmidR; // 115 px (230 px across)
+const BACT_PLASMID_TH = DNA_SIZES.bactPlasmidTh; // 30 px
+
+// Shared s04/s05_hold/s06 hero ring geometry (640 px across)
+const RING_CX = 960;
+const RING_CY = 520;
+const RING_OUTER_R = DNA_SIZES.ringOuterR; // 320 px
+const RING_MID_R = RING_OUTER_R - DNA_SIZES.thickness / 2; // 278 px
+const SITE_DEG = 315; // 1:30 o'clock
+
+function enzymeOnRing(deg: number, cx = RING_CX, cy = RING_CY, midR = RING_MID_R): {
+  x: number;
+  y: number;
+  rot: number;
+} {
+  const rad = (deg * Math.PI) / 180;
+  return {
+    x: cx + midR * Math.cos(rad),
+    y: cy + midR * Math.sin(rad),
+    rot: deg + 180,
+  };
+}
+
+// =========================================================================
+// s01 — Opening hook (NO text overlay, NO title, NO question)
+// Full-frame 1560 px bacterium glides left to 800 px wide; large frog enters
+// at right; bold green thread leaves the frog's SIDE (not mouth) and stops half way.
+// =========================================================================
+const s01: React.FC = () => {
+  const { frame, mediaSrc, at } = useScene();
+  const fCarry = at("carry a piece");
+  const fFrog = at("from a frog");
+  const fQuestion = at("How can frog DNA");
+
+  const tWiden = easeInOut(prog(frame, fCarry - 10, fCarry + 42));
+  const tFrogIn = easeOut(prog(frame, fFrog - 14, fFrog + 26));
+  const tThread = easeOut(prog(frame, fFrog + 2, fQuestion + 22));
+
+  // Bacterium glides left & scales from 1560 px down to 800 px wide
+  const bactW = mix(HERO_BACT_W, 800, tWiden);
+  const bactCx = mix(960, 445, tWiden);
+  const bactCy = mix(540, 545, tWiden);
+  const bactScale = bactW / HERO_BACT_W;
+
+  const driftX = Math.sin(frame / 32) * 14;
+  const driftY = Math.cos(frame / 41) * 10;
+  const plasmidX = bactCx + 345 * bactScale + driftX * bactScale;
+  const plasmidY = bactCy + driftY * bactScale;
+  const plasmidR = BACT_PLASMID_R * bactScale;
+
+  const tangleX = bactCx - 290 * bactScale;
+  const tangleY = bactCy;
+
+  // Large feathered frog vignette on the right side
+  const frogShiftX = mix(120, 0, tFrogIn);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream }}>
+      <CreamBackground src={mediaSrc("sunlit-cream-field.jpg")} />
+
+      {tFrogIn > 0.005 && (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1035 + frogShiftX,
+            top: 100,
+            width: 880,
+            height: 830,
+            opacity: tFrogIn,
+            overflow: "hidden",
+            pointerEvents: "none",
+            WebkitMaskImage:
+              "radial-gradient(ellipse 46% 45% at 50% 50%, rgba(0,0,0,1) 52%, rgba(0,0,0,0.45) 78%, rgba(0,0,0,0) 100%)",
+            maskImage:
+              "radial-gradient(ellipse 46% 45% at 50% 50%, rgba(0,0,0,1) 52%, rgba(0,0,0,0.45) 78%, rgba(0,0,0,0) 100%)",
+          }}
+        >
+          <Img
+            src={mediaSrc("frog-pond-vignette.jpg") ?? ""}
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: -185,
+              top: -40,
+              width: 1320,
+              height: 880,
+              objectFit: "cover",
+            }}
+          />
+        </div>
+      )}
+
+      <BacteriumSprite
+        src={mediaSrc("bacterium-cross-section.png")}
+        cx={bactCx}
+        cy={bactCy}
+        width={bactW}
+      />
+
+      <StageSvg>
+        <BacterialTangle cx={tangleX} cy={bactCy} scale={0.96 * bactScale} />
+        <PlasmidRing
+          cx={plasmidX}
+          cy={plasmidY}
+          outerR={plasmidR}
+          thickness={Math.max(15, BACT_PLASMID_TH * bactScale)}
+          rotationDeg={frame * 0.18}
+        />
+        {/* Leaf-green DNA lies cleanly in clear cream space beside the frog, never across its leg */}
+        <FrogThread
+          startX={1135}
+          startY={435}
+          endX={880}
+          endY={455}
+          progress={tThread}
+          opacity={tFrogIn}
+        />
+      </StageSvg>
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// title_card — Shared STEMhop brand title card (2.4 s silent)
+// =========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =========================================================================
+// s02 — Plasmid & large Recombinant DNA preview with matching overhangs
+// =========================================================================
+const s02: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+  const fPlasmid = at("is a plasmid");
+  const fCircular = at("usually circular");
+  const fCopied = at("copied separately");
+  const fBuild = at("build the frog piece");
+  const fJoined = at("DNA joined from");
+  const fRec = at("recombinant DNA");
+
+  const tToCream = easeInOut(prog(frame, fBuild - 8, fBuild + 22));
+  const bactOpacity = 1 - tToCream;
+
+  const tCenter = easeOut(prog(frame, fPlasmid - 14, fPlasmid + 20));
+  const ringBaseX = mix(1320, 1295, tCenter);
+  const ringBaseY = 540;
+
+  // Two 230 px plasmids staggered diagonally inside 1560 px cell (clear gap > 50 px)
+  const tCopy = easeInOut(prog(frame, fCopied - 6, fCopied + 40));
+  const ring1X = mix(ringBaseX, 1145, tCopy);
+  const ring1Y = mix(ringBaseY, 455, tCopy);
+  const ring2X = mix(ringBaseX, 1385, tCopy);
+  const ring2Y = mix(ringBaseY, 622, tCopy);
+  const ringRot = easeOut(prog(frame, fCircular, fCircular + 36)) * 55;
+
+  // Large 640 px preview showing open gold ring + frog piece with overhangs that fit!
+  const tPreviewIn = easeInOut(prog(frame, fBuild + 6, fJoined + 16));
+  const tFrogDrop = easeOut(prog(frame, fJoined + 4, fRec + 8));
+  const tJoin = easeInOut(prog(frame, fJoined + 18, fRec + 18));
+  const exitHandover = 1 - easeInOut(prog(frame, durationInFrames - 18, durationInFrames));
+
+  const plasmidLabelOp = envOpacity(frame, fPlasmid, fBuild - 6, 10, 12);
+  const recLabelOp = envOpacity(frame, fRec - 4, durationInFrames - 4, 10, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream }}>
+      <CreamBackground src={mediaSrc("sunlit-cream-field.jpg")} />
+
+      <BacteriumSprite
+        src={mediaSrc("bacterium-cross-section.png")}
+        cx={960}
+        cy={540}
+        width={HERO_BACT_W}
+        opacity={bactOpacity}
+      />
+
+      <StageSvg>
+        <g opacity={bactOpacity}>
+          <BacterialTangle cx={670} cy={540} scale={1.0} />
+          <PlasmidRing
+            cx={ring1X}
+            cy={ring1Y}
+            outerR={BACT_PLASMID_R}
+            thickness={BACT_PLASMID_TH}
+            rotationDeg={ringRot}
+          />
+          {tCopy > 0.02 && (
+            <PlasmidRing
+              cx={ring2X}
+              cy={ring2Y}
+              outerR={BACT_PLASMID_R}
+              thickness={BACT_PLASMID_TH}
+              rotationDeg={-ringRot * 0.6}
+              opacity={clamp01(tCopy * 1.4)}
+            />
+          )}
+        </g>
+
+        {/* Director, 00:55: the plan is shown with a CLOSED ring that becomes a closed two-color ring; an opened ring here would give away the question */}
+        {tPreviewIn > 0.01 && (
+          <g opacity={tPreviewIn * exitHandover}>
+            <PlasmidRing cx={960} cy={600} outerR={DNA_SIZES.ringOuterR} thickness={DNA_SIZES.thickness} rotationDeg={24} opacity={1 - tJoin} />
+            <PlasmidRing cx={960} cy={600} outerR={DNA_SIZES.ringOuterR} thickness={DNA_SIZES.thickness} rotationDeg={24} recombinant joinSites={false} opacity={tJoin} />
+            <FrogThread
+              startX={mix(1560, 1090, tFrogDrop)}
+              startY={mix(300, 330, tFrogDrop)}
+              endX={mix(1300, 830, tFrogDrop)}
+              endY={mix(330, 330, tFrogDrop)}
+              progress={1}
+              opacity={1 - tJoin}
+            />
+          </g>
+        )}
+      </StageSvg>
+
+      <QuietLabel
+        text="Plasmid"
+        x={1295}
+        y={132}
+        opacity={plasmidLabelOp}
+        leaderTo={{ x: ring1X, y: ring1Y - BACT_PLASMID_R - 8, fromX: 1295, fromY: 168 }}
+      />
+      <QuietLabel
+        text="Recombinant DNA"
+        x={960}
+        y={118}
+        opacity={recLabelOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s03 — Straight DNA (1500 px, 84 px thick) cut with matching staggered ends!
+// Dark band halves belong to the two overhangs. Camera zooms to 2x on cut site.
+// =========================================================================
+const s03: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+  const fCutIntro = at("has to be cut");
+  const fEnzyme = at("restriction enzyme");
+  const fSeq = at("particular DNA sequence");
+  const fModel = at("in this simple");
+  const fCutsAt = at("cuts right at");
+  const fCutOnce = at("Cut a straight piece");
+  const fTwo = at("becomes two");
+
+  const tStripIn = easeOut(prog(frame, 0, 26));
+  const stripShiftX = mix(-280, 0, tStripIn);
+
+  const tSiteIn = easeOut(prog(frame, fSeq - 10, fSeq + 10));
+  const siteHighlight = envOpacity(frame, fSeq - 4, fSeq + 38, 8, 14);
+
+  // Enzyme (260 px) slides along strip from left to dock squarely over x=960
+  const tEnzIn = easeInOut(prog(frame, fEnzyme - 6, fModel + 18));
+  const tEnzDock = easeInOut(prog(frame, fModel + 18, fCutsAt + 12));
+  const enzX = tEnzDock > 0 ? mix(620, 960, tEnzDock) : mix(220, 620, tEnzIn);
+  const cutFrame = fCutOnce + 12;
+  const tEnzClose = easeInOut(prog(frame, fCutOnce, cutFrame));
+  // At the moment of cutting, enzyme lifts 120 px straight off the DNA (512 -> 392) so both strands are clearly seen parting!
+  const tEnzLift120 = easeOut(prog(frame, cutFrame + 9, cutFrame + 22)); // the strands part while the enzyme still sits there, then it lifts
+  const tEnzExit = easeInOut(prog(frame, cutFrame + 22, fTwo - 4));
+  const enzY = 512 - tEnzLift120 * 120 - tEnzExit * 170;
+  const enzOpacity = clamp01(easeOut(prog(frame, fEnzyme - 6, fEnzyme + 10)) * (1 - tEnzExit));
+
+  // Cut moment! Both strands visibly part right at cutFrame.
+  // "Pieces: 2" switches ONLY once the DNA has visibly opened (gapHalf >= 34 px).
+  const isSplit = frame >= cutFrame;
+  const tSplit = easeInOut(prog(frame, cutFrame, fTwo + 16));
+  const gapHalf = 20 * easeOut(prog(frame, cutFrame, cutFrame + 7)) + tSplit * 90;
+  const showTwo = isSplit && gapHalf >= 34;
+
+  // Camera zooms to 2.0x on the cut site so the 4-rung staggered overhangs & dark band halves are huge on a phone!
+  const tCamIn = easeInOut(prog(frame, fCutsAt - 6, cutFrame + 6));
+  const tCamOut = easeInOut(prog(frame, fTwo - 10, durationInFrames - 24));
+  const camScale = 1 + 1.0 * tCamIn * (1 - tCamOut);
+
+  // Clean fade out at end of scene (no tiny pale straight clue handover)
+  const sceneOutFade = 1 - easeInOut(prog(frame, durationInFrames - 18, durationInFrames - 2));
+
+  const countValue = showTwo ? 2 : 1;
+  const labelsOut = 1 - easeInOut(prog(frame, durationInFrames - 20, durationInFrames - 6));
+  const oneCutOp = envOpacity(frame, fCutOnce - 2, fTwo + 28, 10, 12);
+  const modelOp = envOpacity(frame, Math.max(8, fCutIntro - 16), durationInFrames - 12, 10, 10);
+
+  // 1500 px strip spans x=210..1710; dark site spans [904..1016] (width 112 = 4-rung overhangLen)
+  const siteHalf = DNA_SIZES.overhangLen / 2; // 56 px
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream }}>
+      <CreamBackground src={mediaSrc("sunlit-cream-field.jpg")} />
+
+      <CameraLayer scale={camScale} originX={960} originY={540}>
+        <StageSvg>
+          <g transform={`translate(${stripShiftX} 0)`} opacity={sceneOutFade}>
+            {!isSplit ? (
+              <StraightDna
+                kind="gold"
+                x1={210}
+                x2={1710}
+                y={540}
+                thickness={DNA_SIZES.thickness}
+                siteX={tSiteIn > 0.05 ? 960 : undefined}
+                siteHalfW={siteHalf}
+                siteHighlight={siteHighlight}
+                countedAttr="straight"
+              />
+            ) : !showTwo ? (
+              <g data-counted="straight">
+                {/* Parting begins, still counted as 1 until visibly opened (>= 34 px half-gap) */}
+                <StraightDna
+                  kind="gold"
+                  x1={210 - gapHalf}
+                  x2={960 + siteHalf - gapHalf}
+                  y={540}
+                  thickness={DNA_SIZES.thickness}
+                  overhangRight="bottom"
+                  overhangLen={DNA_SIZES.overhangLen}
+                  siteOverhangRight
+                />
+                <StraightDna
+                  kind="gold"
+                  x1={960 - siteHalf + gapHalf}
+                  x2={1710 + gapHalf}
+                  y={540}
+                  thickness={DNA_SIZES.thickness}
+                  overhangLeft="top"
+                  overhangLen={DNA_SIZES.overhangLen}
+                  siteOverhangLeft
+                />
+              </g>
+            ) : (
+              <g>
+                {/* Left piece: bottom strand overhang extends right, carrying left dark band half */}
+                <StraightDna
+                  kind="gold"
+                  x1={210 - gapHalf}
+                  x2={960 + siteHalf - gapHalf}
+                  y={540}
+                  thickness={DNA_SIZES.thickness}
+                  overhangRight="bottom"
+                  overhangLen={DNA_SIZES.overhangLen}
+                  siteOverhangRight
+                  countedAttr="straight"
+                />
+                {/* Right piece: top strand overhang extends left, carrying right dark band half */}
+                <StraightDna
+                  kind="gold"
+                  x1={960 - siteHalf + gapHalf}
+                  x2={1710 + gapHalf}
+                  y={540}
+                  thickness={DNA_SIZES.thickness}
+                  overhangLeft="top"
+                  overhangLen={DNA_SIZES.overhangLen}
+                  siteOverhangLeft
+                  countedAttr="straight"
+                />
+              </g>
+            )}
+          </g>
+        </StageSvg>
+
+        {/* Restriction enzyme (260 px) rotated +90° so U-notch clasps DOWN onto horizontal DNA strip */}
+        <RestrictionEnzymeSprite
+          src={mediaSrc("restriction-enzyme.png")}
+          notchX={enzX}
+          notchY={enzY}
+          width={DNA_SIZES.enzymeW}
+          rotationDeg={90}
+          closeAmount={tEnzClose}
+          opacity={enzOpacity}
+        />
+      </CameraLayer>
+
+      {/* Quiet labels outside camera transform */}
+      <QuietLabel
+        text="Made-up model"
+        x={120}
+        y={104}
+        align="left"
+        color={PALETTE.inkMuted}
+        opacity={modelOp}
+      />
+      <CounterLabel
+        prefix="Pieces: "
+        value={countValue}
+        counterName="straight"
+        x={1520}
+        y={104}
+        align="center"
+        opacity={envOpacity(frame, 10, durationInFrames - 14, 10, 10)}
+      />
+      <QuietLabel
+        text="One cut"
+        x={960}
+        y={840}
+        opacity={oneCutOp * labelsOut}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s04 — Approach 640 px plasmid ring, enzyme (260 px) waits over dark site
+// Clue: 420 px wide, lower left, 45% opacity. "Pieces: ?" 60 px above ring.
+// =========================================================================
+const s04: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+  const fEnzyme = at("same enzyme");
+  const fRing = at("plasmid ring");
+  const fSite = at("cutting site");
+  const fMakesCut = at("makes one complete cut");
+  const fQuestion = at("How many pieces");
+
+  const tRingIn = easeOut(prog(frame, 0, Math.max(24, fRing)));
+  const ringScale = mix(0.86, 1, tRingIn);
+  const ringOpacity = easeOut(prog(frame, 0, 14));
+
+  const siteHi = envOpacity(frame, fSite - 6, fMakesCut + 28, 8, 14);
+
+  // Enzyme enters from the right side & rides smoothly up to 315° (never crosses behind "Pieces: ?" at top!)
+  const tEnzIn = easeOut(prog(frame, fEnzyme, fEnzyme + 28));
+  const tRide = easeInOut(prog(frame, fEnzyme + 26, fQuestion + 20));
+  const curDeg = mix(385, SITE_DEG, tRide); // 25° (3:40 o'clock) -> 315° (1:30 o'clock)
+  const dockPos = enzymeOnRing(curDeg);
+  const startPos = enzymeOnRing(385);
+  const startX = mix(1740, startPos.x, tEnzIn);
+  const startY = mix(startPos.y + 40, startPos.y, tEnzIn);
+  const enzX = tRide > 0 ? dockPos.x : startX;
+  const enzY = tRide > 0 ? dockPos.y : startY;
+  const enzRot = tRide > 0 ? dockPos.rot : 385 + 180;
+  const enzOpacity = easeOut(prog(frame, fEnzyme, fEnzyme + 12));
+
+  const poise = easeInOut(prog(frame, fQuestion, durationInFrames - 6)) * 0.12;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream }}>
+      <CreamBackground src={mediaSrc("sunlit-cream-field.jpg")} />
+
+      <StageSvg>
+        <PlasmidRing
+          cx={RING_CX}
+          cy={RING_CY}
+          outerR={RING_OUTER_R}
+          thickness={DNA_SIZES.thickness}
+          scale={ringScale}
+          opacity={ringOpacity}
+          showSiteDeg={SITE_DEG}
+          siteHighlight={siteHi}
+        />
+      </StageSvg>
+
+      <RestrictionEnzymeSprite
+        src={mediaSrc("restriction-enzyme.png")}
+        notchX={enzX}
+        notchY={enzY}
+        width={DNA_SIZES.enzymeW}
+        rotationDeg={enzRot}
+        closeAmount={poise}
+        opacity={enzOpacity}
+      />
+
+      <QuietLabel
+        text="Pieces: ?"
+        x={RING_CX}
+        y={112}
+        fontSize={60}
+        opacity={envOpacity(frame, fSite - 4, 9999, 10, 1)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s05_hold — Silent 5-second hold (STILL frame, NO motion, NO hints!)
+// Choices "One", "Two", "Three" at 84 px spread over width under the ring.
+// "Pieces: ?" 60 px right above ring. Clue 420 px wide lower left @ 45%.
+// =========================================================================
+const s05_hold: React.FC = () => {
+  const { mediaSrc, durationSec } = useScene();
+  const dock = enzymeOnRing(SITE_DEG);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream }}>
+      <CreamBackground src={mediaSrc("sunlit-cream-field.jpg")} />
+
+      <StageSvg>
+        <PlasmidRing
+          cx={RING_CX}
+          cy={RING_CY}
+          outerR={RING_OUTER_R}
+          thickness={DNA_SIZES.thickness}
+          showSiteDeg={SITE_DEG}
+        />
+      </StageSvg>
+
+      <RestrictionEnzymeSprite
+        src={mediaSrc("restriction-enzyme.png")}
+        notchX={dock.x}
+        notchY={dock.y}
+        width={DNA_SIZES.enzymeW}
+        rotationDeg={dock.rot}
+        closeAmount={0.12}
+      />
+
+      <QuietLabel text="Pieces: ?" x={RING_CX} y={112} fontSize={60} />
+
+      <QuietLabel text="One" x={390} y={945} fontSize={84} fontWeight={500} />
+      <QuietLabel text="Two" x={960} y={945} fontSize={84} fontWeight={500} />
+      <QuietLabel text="Three" x={1500} y={945} fontSize={84} fontWeight={500} />
+
+      <CountdownRing
+        durationSec={durationSec}
+        color={PALETTE.inkMuted}
+        trackColor="rgba(89, 78, 67, 0.22)"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s06 — Answer reveal: 640 px ring opens into ONE straight piece (dark brown ends!)
+// Both open ends stay in the picture together. Enzyme lifts 120 px radially on cut.
+// "Pieces: 1" replaces "Pieces: ?" ONLY once the DNA has visibly opened.
+// =========================================================================
+const s06: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+  const fOne = at("One piece");
+  const fNoSplit = at("doesn't split it");
+  const fOpens = at("opens the loop");
+  const fOverhangs = at("short overhangs");
+  const fCompat = at("compatible ends");
+
+  const choicesFade = 1 - easeInOut(prog(frame, fOne, fOne + 12));
+
+  // Cut moment: snap shut, then lift 120 px radially outward along SITE_DEG (315°) right at the cut!
+  const cutFrame = fOne + 8;
+  const tClose = easeInOut(prog(frame, fOne, cutFrame));
+  const tLift120 = easeOut(prog(frame, cutFrame + 7, cutFrame + 19));
+  const tDriftOff = easeInOut(prog(frame, fNoSplit - 8, fNoSplit + 24));
+  const dock = enzymeOnRing(SITE_DEG);
+  const rad = (SITE_DEG * Math.PI) / 180;
+  const liftDist = tLift120 * 120 + tDriftOff * 190;
+  const enzX = dock.x + liftDist * Math.cos(rad);
+  const enzY = dock.y + liftDist * Math.sin(rad);
+  const enzOp = 1 - easeInOut(prog(frame, fNoSplit + 4, fNoSplit + 24));
+
+  // Both strands visibly open right at cutFrame!
+  const tOpenGap = easeOut(prog(frame, cutFrame, cutFrame + 18));
+  const tRotUp = easeInOut(prog(frame, fOpens - 18, fOpens + 12));
+  const tUncurl = easeInOut(prog(frame, fOpens - 8, fOverhangs - 14));
+  const tCurlBack = easeInOut(prog(frame, fOverhangs - 4, fCompat - 10));
+  const tOverhangReveal = easeOut(prog(frame, cutFrame + 2, cutFrame + 18));
+
+  // Handover smoothly into s07's outerR=320 open 240° cradle (2/3 of 2*pi*278 = 1164 px)
+  const tHandover = easeInOut(prog(frame, durationInFrames - 34, durationInFrames));
+  const baseBend = mix(1, 0, tUncurl);
+  // Gently curl ends toward each other so BOTH dark-brown open ends sit comfortably inside the picture together!
+  const curledBend = mix(baseBend, 0.34, tCurlBack * (1 - tHandover));
+  const bend = mix(curledBend, 2 / 3, tHandover);
+  const baseCy = mix(RING_CY, 540, tUncurl);
+  const curledCy = mix(baseCy, 565, tCurlBack * (1 - tHandover));
+  const finalCy = mix(curledCy, 570, tHandover);
+  const rotDeg = mix(45, 0, tRotUp) * (1 - tUncurl);
+  const gapFrac = frame >= cutFrame ? mix(0.088 * tOpenGap, 0.0, tUncurl) * (1 - tHandover) : 0;
+
+  // Shorter strip (1220 px straight -> 1120 px gently curved) keeps BOTH open ends fully in the frame together!
+  const baseArcLen = mix(1747, 1220, tUncurl);
+  const curledArcLen = mix(baseArcLen, 1120, tCurlBack * (1 - tHandover));
+  const arcLen = mix(curledArcLen, 1164, tHandover);
+
+  // Subtle centered zoom (NO horizontal panning off either end!)
+  const tZoomIn = easeInOut(prog(frame, fOverhangs - 10, fOverhangs + 22));
+  const tZoomOut = easeInOut(prog(frame, fCompat + 12, durationInFrames - 28));
+  const camScale = 1 + 0.16 * tZoomIn * (1 - tZoomOut);
+
+  // Show intact ring until cutFrame, then visibly open ring; switch "Pieces: ?" -> "Pieces: 1" ONLY once clearly open!
+  const showIntactSite = frame < cutFrame;
+  const showPiecesOne = frame >= cutFrame + 10;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream }}>
+      <CreamBackground src={mediaSrc("sunlit-cream-field.jpg")} />
+
+      <CameraLayer scale={camScale} originX={960} originY={540}>
+        <StageSvg>
+          {showIntactSite ? (
+            <g>
+              <PlasmidRing
+                cx={RING_CX}
+                cy={RING_CY}
+                outerR={RING_OUTER_R}
+                thickness={DNA_SIZES.thickness}
+                showSiteDeg={SITE_DEG}
+              />
+            </g>
+          ) : (
+            <UncurlingPlasmid
+              centerX={RING_CX}
+              centerY={finalCy}
+              arcLength={arcLen}
+              bend={bend}
+              gapFrac={gapFrac}
+              thickness={DNA_SIZES.thickness}
+              rotationDeg={rotDeg}
+              showOverhangs={tOverhangReveal}
+              siteOverhangs={1}
+              countedAttr={showPiecesOne ? "ring" : undefined}
+            />
+          )}
+        </StageSvg>
+
+        <RestrictionEnzymeSprite
+          src={mediaSrc("restriction-enzyme.png")}
+          notchX={enzX}
+          notchY={enzY}
+          width={DNA_SIZES.enzymeW}
+          rotationDeg={dock.rot}
+          closeAmount={mix(0.12, 1, tClose)}
+          opacity={enzOp}
+        />
+      </CameraLayer>
+
+      {/* Outside camera transform */}
+      {!showPiecesOne ? (
+        <QuietLabel text="Pieces: ?" x={RING_CX} y={112} fontSize={60} />
+      ) : (
+        <CounterLabel
+          prefix="Pieces: "
+          value={1}
+          counterName="ring"
+          x={RING_CX}
+          y={112}
+          fontSize={60}
+          align="center"
+          opacity={envOpacity(frame, cutFrame + 10, durationInFrames - 24, 1, 12)}
+        />
+      )}
+
+      {choicesFade > 0.01 && (
+        <>
+          <QuietLabel text="One" x={390} y={945} fontSize={84} fontWeight={500} opacity={choicesFade} />
+          <QuietLabel text="Two" x={960} y={945} fontSize={84} fontWeight={500} opacity={choicesFade} />
+          <QuietLabel text="Three" x={1500} y={945} fontSize={84} fontWeight={500} opacity={choicesFade} />
+        </>
+      )}
+
+      <QuietLabel
+        text="Compatible ends"
+        x={960}
+        y={238}
+        opacity={envOpacity(frame, fCompat - 2, durationInFrames + 10, 10, 1)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s07 — HERO SHOT:
+// 1. Long straight frog DNA with TWO dark sites at top; same coral enzyme cuts site 1
+//    then site 2; outer parts drift off & fade; middle piece (dark overhangs) bends into arc!
+// 2. Whole 640 px ring stays IN FRAME (no zoom/crop). Dark brown cut ends stay dark until
+//    ligase seals them. Ligase glides through the MIDDLE of the ring, never over its label.
+// =========================================================================
+const s07: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+  const fCompat = at("compatible ends too");
+  const fPair = at("They pair with");
+  const fLigase = at("DNA ligase");
+  const fSeals = at("seals both strands");
+  const fEach = at("each join");
+  const fClosed = at("ring is closed again");
+  const fFrogIn = at("frog DNA in it");
+
+  // Exact pixel geometry matching StraightToArcFrog(bend=0, outerR=320, th=84) centered at x=960, y=195:
+  //   midR = 278; core = 102° -> 494.9 px; each overhang = 18° -> 87.3 px; total middle = 669.5 px
+  const FROG_Y = 195;
+  const ovLen = 278 * ((18 * Math.PI) / 180); // 87.3 px
+  const midHalf = (278 * ((102 * Math.PI) / 180)) / 2; // 247.45 px
+  const site1X = 960 - midHalf - ovLen / 2; // 668.9 px
+  const site2X = 960 + midHalf + ovLen / 2; // 1251.1 px
+  const siteHalfW = ovLen / 2; // 43.65 px
+
+  // Sentence 1 cutting timeline (all within frames 0..154!):
+  const cut1 = 28;
+  const cut2 = 62;
+  const tStripIn = easeOut(prog(frame, 0, 14));
+  const tEnzIn = easeOut(prog(frame, 2, 22));
+  const tEnzClose1 = easeInOut(prog(frame, 20, cut1));
+  const tEnzLift1 = easeOut(prog(frame, cut1 - 1, cut1 + 9));
+  const tEnzMove2 = easeInOut(prog(frame, cut1 + 10, cut2 - 8));
+  const tEnzClose2 = easeInOut(prog(frame, cut2 - 8, cut2));
+  const tEnzLift2 = easeOut(prog(frame, cut2 - 1, cut2 + 9));
+  const tEnzOut = easeInOut(prog(frame, cut2 + 10, cut2 + 26));
+
+  let enzX = site1X;
+  let enzY = FROG_Y - 26;
+  let enzClose = tEnzClose1;
+  if (frame < cut1 + 10) {
+    enzX = mix(420, site1X, tEnzIn);
+    enzY = FROG_Y - 26 - tEnzLift1 * 115;
+    enzClose = tEnzClose1;
+  } else {
+    enzX = mix(site1X, site2X, tEnzMove2);
+    enzY =
+      frame < cut2 - 8
+        ? mix(FROG_Y - 141, FROG_Y - 26, tEnzMove2)
+        : FROG_Y - 26 - tEnzLift2 * 115 - tEnzOut * 90;
+    enzClose = tEnzClose2;
+  }
+  const enzOp = clamp01(tEnzIn * (1 - tEnzOut));
+
+  // Discarded outer frog pieces drift outward and fade away cleanly
+  const tLeftDrift = easeInOut(prog(frame, cut1, cut1 + 38));
+  const tLeftFade = 1 - easeInOut(prog(frame, cut1 + 12, cut1 + 42));
+  const tRightDrift = easeInOut(prog(frame, cut2, cut2 + 38));
+  const tRightFade = 1 - easeInOut(prog(frame, cut2 + 12, cut2 + 42));
+
+  // Middle frog piece bends smoothly into the exact top arc of HeroRingJoin (frames 76..fPair-2)!
+  const useArcPhase = frame >= cut2 + 10;
+  const tBend = easeInOut(prog(frame, cut2 + 12, fPair - 18));
+  const tDropToRing = easeInOut(prog(frame, fPair - 18, fPair + 4));
+  // At bend=1, topCenterY = 570 - 278 = 292 matches HeroRingJoin(cx=960, cy=570, frogDropPx=0)!
+  const arcTopY = mix(mix(FROG_Y, 222, tBend), 292, tDropToRing);
+  const useHeroFrog = frame >= fPair + 2;
+
+  const tLeftJoin = easeInOut(prog(frame, fPair - 2, fPair + 34));
+  const tRightJoin = easeInOut(prog(frame, fPair + 14, fPair + 52));
+
+  // Whole 640 px ring stays completely inside the frame (NO 2x zoom/pan!).
+  // Left join (210°): (719.2, 431), inner cavity approach: (748, 456)
+  // Right join (330°): (1200.8, 431), inner cavity approach: (1172, 456)
+  const leftJoinX = 960 + 245 * Math.cos((210 * Math.PI) / 180);
+  const leftJoinY = 570 + 245 * Math.sin((210 * Math.PI) / 180);
+  const rightJoinX = 960 + 245 * Math.cos((330 * Math.PI) / 180);
+  const rightJoinY = 570 + 245 * Math.sin((330 * Math.PI) / 180);
+
+  const tLigEnter = easeOut(prog(frame, fLigase - 10, fSeals - 4));
+  const sealLO = easeInOut(prog(frame, fSeals - 2, fSeals + 12));
+  const sealLI = easeInOut(prog(frame, fSeals + 8, fSeals + 22));
+
+  const tLigMove = easeInOut(prog(frame, fSeals + 22, fEach - 2));
+  const sealRO = easeInOut(prog(frame, fEach - 2, fEach + 12));
+  const sealRI = easeInOut(prog(frame, fEach + 8, fEach + 22));
+
+  const tLigExit = easeInOut(prog(frame, fEach + 24, fClosed + 10));
+
+  // Ligase glides from lower-left -> left join -> straight THROUGH THE MIDDLE OF THE RING -> right join -> OFF lower-right!
+  // Never crosses the top frog arc or the "DNA ligase" label.
+  let ligX = leftJoinX;
+  let ligY = leftJoinY;
+  let ligRot = 122;
+  if (frame < fSeals - 4) {
+    ligX = mix(480, leftJoinX, tLigEnter);
+    ligY = mix(720, leftJoinY, tLigEnter);
+    ligRot = mix(75, 122, tLigEnter);
+  } else if (frame < fEach - 2) {
+    // Smooth curve through the empty middle of the ring (y peaks down at ~565!)
+    const u = tLigMove;
+    const dip = Math.sin(u * Math.PI);
+    ligX = mix(leftJoinX, rightJoinX, u);
+    ligY = mix(leftJoinY, rightJoinY, u) + dip * 128;
+    ligRot = mix(122, 238, u);
+  } else {
+    ligX = mix(rightJoinX, 1490, tLigExit);
+    ligY = mix(rightJoinY, 725, tLigExit);
+    ligRot = mix(238, 285, tLigExit);
+  }
+  const ligOp = clamp01(tLigEnter * (1 - tLigExit));
+  const ligPress = frame >= fSeals - 2 && frame < fSeals + 22 ? 1 : frame >= fEach - 2 && frame < fEach + 22 ? 1 : 0;
+
+  const tTurnStart = easeInOut(prog(frame, fClosed, durationInFrames));
+  const ringRot = tTurnStart * 24;
+
+  const compatOp = envOpacity(frame, fCompat - 10, fLigase - 2, 10, 12);
+  const frogOpLabel = envOpacity(frame, 8, fPair - 4, 10, 12);
+  const ligaseOpLabel = envOpacity(frame, fLigase - 6, fClosed + 4, 10, 12);
+  const recOpLabel = envOpacity(frame, fFrogIn - 8, durationInFrames + 10, 12, 1);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream }}>
+      <CreamBackground src={mediaSrc("sunlit-cream-field.jpg")} />
+
+      <StageSvg>
+        <HeroRingJoin
+          cx={960}
+          cy={570}
+          outerR={DNA_SIZES.ringOuterR}
+          thickness={DNA_SIZES.thickness}
+          rotationDeg={ringRot}
+          frogDropPx={0}
+          leftJoinProgress={tLeftJoin}
+          rightJoinProgress={tRightJoin}
+          sealLO={sealLO}
+          sealLI={sealLI}
+          sealRO={sealRO}
+          sealRI={sealRI}
+          frogOpacity={useHeroFrog ? 1 : 0}
+          siteOverhangs={1}
+        />
+
+        {/* Phase 1: Long straight frog DNA with two dark recognition sites, cut twice by the same coral enzyme */}
+        {!useHeroFrog && (
+          <g opacity={tStripIn}>
+            {/* Left outer discarded piece */}
+            {tLeftFade > 0.01 && (
+              <StraightDna
+                kind="green"
+                x1={250 - tLeftDrift * 150}
+                x2={frame < cut1 ? 960 - midHalf + siteHalfW : 960 - midHalf + siteHalfW - tLeftDrift * 150}
+                y={FROG_Y}
+                thickness={DNA_SIZES.thickness}
+                overhangRight={frame >= cut1 ? "bottom" : "none"}
+                overhangLen={ovLen}
+                siteOverhangRight={frame >= cut1}
+                opacity={tLeftFade}
+              />
+            )}
+            {/* Right outer discarded piece */}
+            {tRightFade > 0.01 && (
+              <StraightDna
+                kind="green"
+                x1={frame < cut2 ? 960 + midHalf - siteHalfW : 960 + midHalf - siteHalfW + tRightDrift * 150}
+                x2={1670 + tRightDrift * 150}
+                y={FROG_Y}
+                thickness={DNA_SIZES.thickness}
+                overhangLeft={frame >= cut2 ? "top" : "none"}
+                overhangLen={ovLen}
+                siteOverhangLeft={frame >= cut2}
+                opacity={tRightFade}
+              />
+            )}
+            {/* Middle frog piece: straight with dark cut sites -> bends into exact HeroRingJoin top arc! */}
+            {!useArcPhase ? (
+              <StraightDna
+                kind="green"
+                x1={frame < cut1 ? 960 - midHalf + siteHalfW : site1X - siteHalfW}
+                x2={frame < cut2 ? 960 + midHalf - siteHalfW : site2X + siteHalfW}
+                y={FROG_Y}
+                thickness={DNA_SIZES.thickness}
+                overhangLeft={frame >= cut1 ? "top" : "none"}
+                overhangRight={frame >= cut2 ? "bottom" : "none"}
+                overhangLen={ovLen}
+                siteOverhangLeft={frame >= cut1}
+                siteOverhangRight={frame >= cut2}
+              />
+            ) : (
+              <StraightToArcFrog
+                topCenterX={960}
+                topCenterY={arcTopY}
+                outerR={DNA_SIZES.ringOuterR}
+                thickness={DNA_SIZES.thickness}
+                bend={tBend}
+              />
+            )}
+            {/* Intact dark-brown recognition sites drawn on top before each cut */}
+            {frame < cut1 && (
+              <StraightDna
+                kind="green"
+                x1={site1X - siteHalfW}
+                x2={site1X + siteHalfW}
+                y={FROG_Y}
+                thickness={DNA_SIZES.thickness}
+                siteX={site1X}
+                siteHalfW={siteHalfW}
+              />
+            )}
+            {frame < cut2 && (
+              <StraightDna
+                kind="green"
+                x1={site2X - siteHalfW}
+                x2={site2X + siteHalfW}
+                y={FROG_Y}
+                thickness={DNA_SIZES.thickness}
+                siteX={site2X}
+                siteHalfW={siteHalfW}
+              />
+            )}
+          </g>
+        )}
+      </StageSvg>
+
+      {/* Same coral restriction enzyme cutting both sites on the frog DNA */}
+      <RestrictionEnzymeSprite
+        src={mediaSrc("restriction-enzyme.png")}
+        notchX={enzX}
+        notchY={enzY}
+        width={210}
+        rotationDeg={90}
+        closeAmount={enzClose}
+        opacity={enzOp}
+      />
+
+      {/* Ligase glides through the empty MIDDLE of the ring, sealing left then right, then exits lower-right */}
+      <LigaseSprite
+        src={mediaSrc("dna-ligase.png")}
+        archX={ligX}
+        archY={ligY}
+        width={220}
+        rotationDeg={ligRot}
+        pressAmount={ligPress}
+        opacity={ligOp}
+      />
+
+      {/* Clean non-overlapping editorial labels on quiet cream (NO camera transform!) */}
+      <QuietLabel
+        text="Compatible ends"
+        x={310}
+        y={445}
+        opacity={compatOp}
+        leaderTo={{ x: 655, y: 472, fromX: 492, fromY: 448 }}
+      />
+      <QuietLabel
+        text="Frog DNA"
+        x={1555}
+        y={355}
+        opacity={frogOpLabel}
+        leaderTo={{ x: 1125, y: 222, fromX: 1452, fromY: 342 }}
+      />
+      <QuietLabel
+        text="DNA ligase"
+        x={960}
+        y={108}
+        opacity={ligaseOpLabel}
+      />
+      <QuietLabel
+        text="Recombinant DNA"
+        x={960}
+        y={118}
+        opacity={recOpLabel}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s07b — Silent 2.5 s peak beat: whole 640 px ring, 1/3 green, turns once (360°)
+// =========================================================================
+const s07b: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc } = useScene();
+  const t = easeInOut(prog(frame, 0, durationInFrames - 4));
+  const rotDeg = 24 + t * 360;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream }}>
+      <CreamBackground src={mediaSrc("sunlit-cream-field.jpg")} />
+      <StageSvg>
+        <PlasmidRing
+          cx={960}
+          cy={570}
+          outerR={DNA_SIZES.ringOuterR}
+          thickness={DNA_SIZES.thickness}
+          rotationDeg={rotDeg}
+          recombinant
+        />
+      </StageSvg>
+      <QuietLabel text="Recombinant DNA" x={960} y={118} />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s08 — Ring stays solid (NO fade out/in, NO wall glow), shrinks, and glides
+// in from the right passing BEHIND the intact painted cell wall.
+// =========================================================================
+const s08: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+  const fEnter = at("get into a living");
+  const fInside = at("Once inside");
+  const fSeparate = at("stay separate");
+  const fMain = at("main DNA");
+  const fCopied = at("plasmid is copied");
+  const fAlong = at("copied right along");
+
+  // Seamless handover from s07b 640 px ring -> 230 px outside right of 1560 px bacterium
+  const tShrink = easeInOut(prog(frame, 0, Math.min(26, fEnter - 16))); // Director: first the ring goes to its place outside, then the cell appears
+  const tBactIn = easeOut(prog(frame, Math.min(20, fEnter - 20), Math.min(20, fEnter - 20) + 16));
+  const bactX = mix(820, 960, tBactIn);
+  const bactCy = 540;
+
+  // Entry behind the INTACT right painted wall (~x=1633..1735): ring stays 100% solid (opacity = 1)!
+  const tCross = easeInOut(prog(frame, fEnter - 4, fInside + 12));
+
+  const tSepMove = easeInOut(prog(frame, fSeparate - 4, fMain + 28));
+  const tCopy = easeInOut(prog(frame, fCopied - 4, fAlong + 16));
+
+  const ringBaseX = tCross > 0 ? mix(1805, 1280, tCross) + tSepMove * 30 : mix(960, 1805, tShrink);
+  const ringBaseR = mix(DNA_SIZES.ringOuterR, BACT_PLASMID_R, tShrink);
+  const ringTh = mix(DNA_SIZES.thickness, BACT_PLASMID_TH, tShrink);
+  const ring1X = mix(ringBaseX, 1145, tCopy);
+  const ring1Y = mix(bactCy, 455, tCopy);
+  const ring2X = mix(ringBaseX, 1385, tCopy);
+  const ring2Y = mix(bactCy, 622, tCopy);
+  const tangleX = bactX - 280 - tSepMove * 30;
+
+  // Clean fade out to pure cream before s09 appears
+  const outFade = 1 - easeInOut(prog(frame, durationInFrames - 10, durationInFrames));
+
+  const recLabelOp = envOpacity(frame, 0, fSeparate - 8, 1, 10);
+  const mainLabelOp = envOpacity(frame, fMain - 10, durationInFrames - 12, 10, 10);
+  const plasmidLabelOp = envOpacity(frame, fSeparate - 4, durationInFrames - 12, 10, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream }}>
+      <CreamBackground src={mediaSrc("sunlit-cream-field.jpg")} />
+
+      <div style={{ opacity: outFade }}>
+        <BacteriumSprite
+          src={mediaSrc("bacterium-cross-section.png")}
+          cx={bactX}
+          cy={bactCy}
+          width={HERO_BACT_W}
+          opacity={tBactIn}
+        />
+
+        <StageSvg>
+          <BacterialTangle cx={tangleX} cy={bactCy} scale={1.0} opacity={0.92 * tBactIn} />
+
+          <PlasmidRing
+            cx={ring1X}
+            cy={ring1Y}
+            outerR={ringBaseR}
+            thickness={ringTh}
+            rotationDeg={24 + frame * 0.22}
+            recombinant
+            opacity={1}
+          />
+
+          {tCopy > 0.02 && (
+            <PlasmidRing
+              cx={ring2X}
+              cy={ring2Y}
+              outerR={ringBaseR}
+              thickness={ringTh}
+              rotationDeg={-12 - frame * 0.16}
+              recombinant
+              opacity={clamp01(tCopy * 1.4)}
+            />
+          )}
+        </StageSvg>
+
+        {/* Intact right cell wall rendered ABOVE the entering solid ring so it literally passes behind the wall */}
+        <BacteriumRightWallOverlay
+          src={mediaSrc("bacterium-cross-section.png")}
+          cx={bactX}
+          cy={bactCy}
+          width={HERO_BACT_W}
+          opacity={tBactIn}
+        />
+
+        <QuietLabel
+          text="Recombinant DNA"
+          x={1520}
+          y={132}
+          opacity={recLabelOp}
+        />
+        <QuietLabel
+          text="Main DNA"
+          x={tangleX}
+          y={132}
+          opacity={mainLabelOp}
+          leaderTo={{ x: tangleX, y: 398, fromX: tangleX, fromY: 168 }}
+        />
+        <QuietLabel
+          text="Plasmid"
+          x={1295}
+          y={132}
+          opacity={plasmidLabelOp}
+          leaderTo={{ x: ring1X, y: ring1Y - BACT_PLASMID_R - 8, fromX: 1295, fromY: 168 }}
+        />
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s09 — Morrow et al., 1974 (1500 px wide painted gel, 54x18 soft bands)
+// - Gel appears ONLY on "How could they check" (3.56 s).
+// - Far-left frog DNA reference lane (set apart by gap, paler strip) shows
+//   green bands at all three exact heights; "Frog DNA pieces" points to IT.
+// - Lane 1 starts ONLY on "cut the rings with the same enzyme" (7.14 s).
+// - Dotted green match lines run once from ref lane to each settled green band;
+//   for the last sentence ("matched frog DNA") all three light together for a second.
+// - Tapered edge arrow goes from thick at top to thin at bottom (no words).
+// =========================================================================
+const s09: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+  const tSec = frame / 30;
+  const fTeam = at("team did this");
+  const fCheckQ = at("How could they check");
+  const fMatched = at("matched");
+
+  // Intro ring settles gently on cream until "How could they check" brings in the gel
+  const gelFadeIn = easeOut(prog(frame, fCheckQ - 4, fCheckQ + 10));
+  const introRingOp = 1 - easeInOut(prog(frame, fCheckQ - 8, fCheckQ + 2));
+
+  let completedCount = 0;
+  const laneStates = GEL_LANES.map((lane, i) => {
+    const lt = LANE_TIMINGS[i];
+    const done = tSec >= lt.settleSec;
+    if (done) completedCount++;
+    return { lane, lt, done };
+  });
+
+  const domDoneCount = laneStates.filter((s) => s.done).length;
+  const domRestCount = laneStates.filter((s) => !s.done).length;
+  if (domDoneCount + domRestCount !== 13 || domDoneCount !== completedCount) {
+    throw new Error(`Gel counter mismatch: done=${domDoneCount}, rest=${domRestCount}`);
+  }
+
+  // Final sentence highlight: all 3 full-width dotted green match lines light together for ~1.1 s
+  const allMatchOp = envOpacity(frame, fMatched - 4, fMatched + 34, 8, 12);
+
+  // Far-left reference lane max sample x at each of the three green heights
+  const refEdgeX = GEL.refLaneCx + GEL.greenBandW / 2 + 4;
+  const maxXForHeight = (y: number) =>
+    Math.max(...GEL_LANES.filter((l) => l.greenYs.includes(y)).map((l) => l.cx - GEL.greenBandW / 2 - 4));
+
+  const sourceOp = envOpacity(frame, Math.max(4, fTeam - 18), durationInFrames - 8, 10, 8);
+  const counterOp = envOpacity(frame, fCheckQ + 2, durationInFrames - 8, 10, 8);
+  const refLabelOp = envOpacity(frame, fCheckQ + 4, durationInFrames - 8, 10, 8);
+  const plasmidChipOp = envOpacity(frame, Math.round(LANE_TIMINGS[0].settleSec * 30 - 6), durationInFrames - 8, 10, 8);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream }}>
+      <CreamBackground src={mediaSrc("sunlit-cream-field.jpg")} />
+
+      {/* Brief intro before "How could they check": the recombinant ring gently arrives & turns */}
+      {introRingOp > 0.01 && (
+        <StageSvg style={{ opacity: introRingOp }}>
+          <PlasmidRing
+            cx={960}
+            cy={540}
+            outerR={mix(210, 260, easeOut(prog(frame, 0, Math.max(20, fCheckQ))))}
+            thickness={mix(54, 68, easeOut(prog(frame, 0, Math.max(20, fCheckQ))))}
+            rotationDeg={frame * 0.45}
+            recombinant
+          />
+        </StageSvg>
+      )}
+
+      <GelTrayBackground src={mediaSrc("gel-tray.jpg")} opacity={gelFadeIn} />
+
+      <StageSvg style={{ opacity: gelFadeIn }}>
+        {/* Slightly paler vertical strip highlighting the far-left frog DNA reference lane */}
+        <rect
+          x={GEL.refStripX}
+          y={GEL.wellY - 12}
+          width={GEL.refStripW}
+          height={GEL.laneBottomY - GEL.wellY + 26}
+          rx={8}
+          fill="rgba(255, 255, 255, 0.34)"
+          stroke="rgba(120, 146, 128, 0.28)"
+          strokeWidth={1.6}
+        />
+        {/* Far-left Frog DNA reference lane (NOT data-counted — separate from the 13 sample lanes!) */}
+        <g>
+          <rect
+            x={GEL.refLaneCx - GEL.refLaneW / 2}
+            y={GEL.laneTopY}
+            width={GEL.refLaneW}
+            height={GEL.laneBottomY - GEL.laneTopY}
+            rx={5}
+            fill="rgba(255,255,255,0.16)"
+            stroke="rgba(78, 139, 66, 0.42)"
+            strokeWidth={1.8}
+          />
+          <rect
+            x={GEL.refLaneCx - 24}
+            y={GEL.wellY}
+            width={48}
+            height={GEL.wellH}
+            rx={3}
+            fill={PALETTE.wellFill}
+            stroke={PALETTE.wellStroke}
+            strokeWidth={1.6}
+          />
+          {GEL.refBandYs.map((ry) => (
+            <SoftGelBand
+              key={`ref-${ry}`}
+              cx={GEL.refLaneCx}
+              cy={ry}
+              width={GEL.greenBandW}
+              height={GEL.greenBandH}
+              kind="green"
+              brighten={allMatchOp * 0.65}
+            />
+          ))}
+        </g>
+
+        {/* Thirteen sample lanes */}
+        {laneStates.map(({ lane, lt, done }) => {
+          const xL = lane.cx - GEL.laneWidth / 2;
+          const activeDrop = tSec >= lt.dropSec;
+          const isActive = tSec >= lt.startSec && !done;
+          const activePulse = isActive ? Math.sin(prog(tSec, lt.startSec, lt.settleSec) * Math.PI) : 0;
+          const rawMigrate = prog(tSec, lt.dropSec, lt.settleSec);
+          const migrateT = easeOut(rawMigrate);
+
+          // Smaller green bands migrate visibly farther down the lane than the larger plasmid band
+          const curPlasmidY = mix(GEL.wellY + 14, lane.plasmidY, migrateT);
+          const curGreenYs = lane.greenYs.map((targetY) => mix(GEL.wellY + 20, targetY, migrateT));
+
+          // Thin dotted green line runs once from the frog ref lane to each settled green band, then fades
+          const lineFade = done ? envOpacity(tSec, lt.settleSec, lt.settleSec + 0.78, 0.1, 0.35) : 0;
+          const lineDraw = done ? easeOut(prog(tSec, lt.settleSec, lt.settleSec + 0.18)) : 0;
+
+          return (
+            <g
+              key={lane.laneNumber}
+              data-counted={done ? "recombinant" : "recombinant-rest"}
+            >
+              <rect
+                x={xL}
+                y={GEL.laneTopY}
+                width={GEL.laneWidth}
+                height={GEL.laneBottomY - GEL.laneTopY}
+                rx={5}
+                fill={isActive ? `rgba(255,255,255,${(0.18 + activePulse * 0.44).toFixed(3)})` : "rgba(255,255,255,0.06)"}
+                stroke={isActive ? "rgba(74, 102, 128, 0.58)" : PALETTE.laneLine}
+                strokeWidth={isActive ? 2.6 : 1.6}
+              />
+              {activeDrop && isActive && (
+                <rect
+                  x={xL + 4}
+                  y={GEL.laneTopY + 2}
+                  width={GEL.laneWidth - 8}
+                  height={Math.max(12, Math.max(...curGreenYs) - GEL.laneTopY)}
+                  rx={4}
+                  fill="rgba(255,255,255,0.42)"
+                />
+              )}
+              <rect
+                x={lane.cx - 24}
+                y={GEL.wellY}
+                width={48}
+                height={GEL.wellH}
+                rx={3}
+                fill={isActive ? "rgba(78, 106, 130, 0.55)" : PALETTE.wellFill}
+                stroke={isActive ? "rgba(52, 74, 96, 0.72)" : PALETTE.wellStroke}
+                strokeWidth={isActive ? 2.2 : 1.6}
+              />
+
+              {/* Soft 54 x 18 ochre-gold plasmid band */}
+              {activeDrop && (
+                <SoftGelBand
+                  cx={lane.cx}
+                  cy={curPlasmidY}
+                  width={GEL.plasmidBandW}
+                  height={GEL.plasmidBandH}
+                  kind="gold"
+                />
+              )}
+
+              {/* Soft 54 x 18 leaf-green frog DNA band(s) */}
+              {activeDrop &&
+                curGreenYs.map((gy, gi) => (
+                  <SoftGelBand
+                    key={gi}
+                    cx={lane.cx}
+                    cy={gy}
+                    width={GEL.greenBandW}
+                    height={GEL.greenBandH}
+                    kind="green"
+                    brighten={allMatchOp * 0.65}
+                  />
+                ))}
+
+              {/* Per-lane dotted green match line shooting once from ref lane when green band rests */}
+              {lineFade > 0.01 &&
+                lane.greenYs.map((gy, gi) => {
+                  const targetX = lane.cx - GEL.greenBandW / 2 - 4;
+                  const x2 = mix(refEdgeX, targetX, lineDraw);
+                  return (
+                    <line
+                      key={`ml-${gi}`}
+                      x1={refEdgeX}
+                      y1={gy}
+                      x2={x2}
+                      y2={gy}
+                      stroke={PALETTE.green}
+                      strokeWidth={2.5}
+                      strokeDasharray="6 6"
+                      strokeLinecap="round"
+                      opacity={lineFade * 0.85}
+                    />
+                  );
+                })}
+            </g>
+          );
+        })}
+
+        {/* Final sentence: all three dotted green match lines light together for a second */}
+        {allMatchOp > 0.01 &&
+          GEL.refBandYs.map((ry) => (
+            <line
+              key={`all-m-${ry}`}
+              x1={refEdgeX}
+              y1={ry}
+              x2={maxXForHeight(ry)}
+              y2={ry}
+              stroke={PALETTE.green}
+              strokeWidth={3.0}
+              strokeDasharray="7 6"
+              strokeLinecap="round"
+              opacity={allMatchOp * 0.9}
+            />
+          ))}
+
+        {/* Tapered arrow along the right edge: thick at top (large pieces) -> thin at bottom (small pieces), no words */}
+        <path
+          d={`M ${GEL.arrowX - 11} 262 L ${GEL.arrowX + 11} 262 L ${GEL.arrowX + 2.5} 790 L ${GEL.arrowX + 12} 790 L ${GEL.arrowX} 818 L ${GEL.arrowX - 12} 790 L ${GEL.arrowX - 2.5} 790 Z`}
+          fill="rgba(89, 78, 67, 0.56)"
+        />
+
+        {/* Gold chip ONLY for Plasmid piece (Frog DNA pieces now points directly at its reference lane!) */}
+        {plasmidChipOp > 0.01 && (
+          <g opacity={plasmidChipOp}>
+            <SoftGelBand cx={1140} cy={960} width={54} height={18} kind="gold" />
+          </g>
+        )}
+      </StageSvg>
+
+      <QuietLabel
+        text="Morrow and colleagues, 1974"
+        x={210}
+        y={98}
+        align="left"
+        fontSize={38}
+        fontWeight={500}
+        color={PALETTE.inkMuted}
+        fixedNumberReason="publication year"
+        opacity={sourceOp}
+      />
+
+      <CounterLabel
+        prefix="Recombinant: "
+        value={completedCount}
+        counterName="recombinant"
+        total={13}
+        x={1710}
+        y={98}
+        align="right"
+        opacity={counterOp}
+      />
+
+      <QuietLabel
+        text="Frog DNA pieces"
+        x={306}
+        y={960}
+        align="left"
+        opacity={refLabelOp}
+        leaderTo={{ x: GEL.refLaneCx, y: 822, fromX: 306, fromY: 922 }}
+      />
+      <QuietLabel
+        text="Plasmid piece"
+        x={1188}
+        y={960}
+        align="left"
+        opacity={plasmidChipOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s10 — Honest limit: DNA present != RNA or protein
+// One clean dashed arrow from the green arc of the ring, INSIDE the cell,
+// to a dashed empty circle with "?", and the label beside it with a leader.
+// =========================================================================
+const s10: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+  const fSupport = at("support frog DNA");
+  const fRing = at("being in the ring");
+  const fRna = at("RNA or protein");
+  const fSep = at("separate test");
+
+  // Strict non-overlapping cut-fade:
+  //   frames 0..8: gel fades cleanly out (green bands brighten first!). bactOp === 0!
+  //   frames 9..22: 1560 px bacterium fades cleanly in! gelOp === 0!
+  const gelOp = frame < 8 ? 1 - easeInOut(prog(frame, 0, 8)) : 0;
+  const bactIn = frame >= 9 ? easeOut(prog(frame, 9, 22)) : 0;
+  const greenBright = easeOut(prog(frame, 0, 5));
+
+  // Clear out cleanly onto pure cream at very end so s11 opens outside the cell!
+  const outFade = 1 - easeInOut(prog(frame, durationInFrames - 12, durationInFrames));
+  const bactOp = bactIn * outFade;
+
+  const bactCx = 960;
+  const bactCy = 540;
+  // Ring shifts gently left on "Whether a cell makes RNA or protein" to make room inside the cell
+  // for the clean dashed arrow and dashed empty circle with "?".
+  const tMakeRoom = easeInOut(prog(frame, fRna - 20, fRna + 12));
+  const ringCx = mix(1315, 1195, tMakeRoom);
+  const ringCy = 540;
+  const qCircleX = 1480;
+  const qCircleY = 486;
+  const qCircleR = 58;
+
+  const tFlowIn = easeInOut(prog(frame, 14, fRing + 28));
+  const showFlowBands = frame >= 10 && tFlowIn < 0.99;
+
+  // One clean dashed arrow from the green top-right of the ring -> dashed empty circle with "?"
+  const tArrow = easeOut(prog(frame, fRna - 6, fRna + 26));
+  const qOp = easeOut(prog(frame, fRna + 8, fSep - 2));
+
+  const dnaPresentOp = envOpacity(frame, fSupport - 2, durationInFrames - 12, 10, 10);
+  const rnaLabelOp = envOpacity(frame, fRna - 2, durationInFrames - 12, 10, 10);
+
+  // Dashed arrow endpoints: starts on green top-right arc of ring, ends cleanly at circle rim
+  const arrowStartX = ringCx + 86;
+  const arrowStartY = ringCy - 80;
+  const arrowEndX = mix(arrowStartX, qCircleX - qCircleR - 14, tArrow);
+  const arrowEndY = mix(arrowStartY, qCircleY - 6, tArrow);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream }}>
+      <CreamBackground src={mediaSrc("sunlit-cream-field.jpg")} />
+
+      {/* Phase 1 (frames 0..8): Gel exits completely before bacterium enters */}
+      {gelOp > 0.005 && (
+        <>
+          <GelTrayBackground src={mediaSrc("gel-tray.jpg")} opacity={gelOp} />
+          <StageSvg style={{ opacity: gelOp }}>
+            {GEL_LANES.map((lane) => (
+              <g key={lane.laneNumber}>
+                <SoftGelBand cx={lane.cx} cy={lane.plasmidY} width={GEL.plasmidBandW} height={GEL.plasmidBandH} kind="gold" />
+                {lane.greenYs.map((gy, gi) => (
+                  <SoftGelBand key={gi} cx={lane.cx} cy={gy} width={GEL.greenBandW} height={GEL.greenBandH} kind="green" brighten={greenBright} />
+                ))}
+              </g>
+            ))}
+          </StageSvg>
+        </>
+      )}
+
+      {/* Phase 2 (frame 9+): Full-frame 1560 px bacterium enters with recombinant ring */}
+      {bactOp > 0.005 && (
+        <>
+          <BacteriumSprite
+            src={mediaSrc("bacterium-cross-section.png")}
+            cx={bactCx}
+            cy={bactCy}
+            width={HERO_BACT_W}
+            opacity={bactOp}
+          />
+          <StageSvg style={{ opacity: bactOp }}>
+            <BacterialTangle cx={bactCx - 290} cy={bactCy} scale={1.0} />
+            <PlasmidRing
+              cx={ringCx}
+              cy={ringCy}
+              outerR={BACT_PLASMID_R}
+              thickness={BACT_PLASMID_TH}
+              rotationDeg={0}
+              recombinant
+            />
+
+            {/* Green bands condensing softly into the green arc (after gel tray is completely gone!) */}
+            {showFlowBands && (
+              <g opacity={1 - easeInOut(prog(tFlowIn, 0.72, 1))}>
+                {GEL_LANES.flatMap((lane) =>
+                  lane.greenYs.map((gy, gi) => {
+                    const bx = mix(lane.cx, ringCx, tFlowIn);
+                    const by = mix(gy, ringCy - BACT_PLASMID_R + 14, tFlowIn);
+                    return (
+                      <SoftGelBand
+                        key={`sf-${lane.laneNumber}-${gi}`}
+                        cx={bx}
+                        cy={by}
+                        width={mix(GEL.greenBandW, 34, tFlowIn)}
+                        height={mix(GEL.greenBandH, 12, tFlowIn)}
+                        kind="green"
+                        brighten={0.85}
+                      />
+                    );
+                  })
+                )}
+              </g>
+            )}
+
+            {/* One clean dashed arrow from the green arc of the ring, strictly inside the cell */}
+            {tArrow > 0.02 && (
+              <g>
+                <line
+                  x1={arrowStartX}
+                  y1={arrowStartY}
+                  x2={arrowEndX}
+                  y2={arrowEndY}
+                  stroke={PALETTE.inkMuted}
+                  strokeWidth={6}
+                  strokeDasharray="13 10"
+                  strokeLinecap="round"
+                />
+                {tArrow > 0.8 && (
+                  <polygon
+                    points={`${arrowEndX + 4},${arrowEndY + 2} ${arrowEndX - 18},${arrowEndY - 12} ${arrowEndX - 16},${arrowEndY + 13}`}
+                    fill={PALETTE.inkMuted}
+                    opacity={prog(tArrow, 0.8, 1)}
+                  />
+                )}
+              </g>
+            )}
+
+            {/* Dashed empty circle with "?" strictly inside the painted cell cavity */}
+            {qOp > 0.02 && (
+              <g opacity={qOp}>
+                <circle
+                  cx={qCircleX}
+                  cy={qCircleY}
+                  r={qCircleR}
+                  fill="#EDE6D6"
+                  stroke={PALETTE.inkMuted}
+                  strokeWidth={6}
+                  strokeDasharray="12 9"
+                />
+              </g>
+            )}
+          </StageSvg>
+        </>
+      )}
+
+      <QuietLabel
+        text="?"
+        x={qCircleX}
+        y={qCircleY + 2}
+        fontSize={68}
+        fontWeight={600}
+        color={PALETTE.inkMuted}
+        opacity={qOp * outFade}
+      />
+      <QuietLabel
+        text="DNA present"
+        x={ringCx}
+        y={940}
+        opacity={dnaPresentOp}
+        leaderTo={{ x: ringCx, y: ringCy + BACT_PLASMID_R + 12, fromX: ringCx, fromY: 902 }}
+      />
+      <QuietLabel
+        text="RNA or protein: separate test"
+        x={1445}
+        y={112}
+        opacity={rnaLabelOp}
+        leaderTo={{ x: qCircleX, y: qCircleY - qCircleR - 10, fromX: 1480, fromY: 148 }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s11 — Closing: ring, cut, frog piece, seal OUTSIDE on pure cream (quick chain),
+// THEN finished ring enters 1560 px bacterium, THEN divides into two 900 px daughters!
+// =========================================================================
+const s11: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+  const fCut = at("one cut");
+  const fOpens = at("opens the ring");
+  const fMatch = at("Matching ends");
+  const fFrog = at("frog piece in");
+  const fSeals = at("seals it");
+  const fLiving = at("living bacterium");
+  const fCarrying = at("carrying DNA from");
+
+  // Phase timings:
+  //   A. Ring cut & open (outside cell): 0 .. fMatch
+  //   B. Frog piece drops & pairs (outside cell): fMatch - 8 .. fSeals - 14
+  //   C. Ligase seals left->right (outside cell): fSeals - 22 .. fSeals + 14
+  //   D. Shrink + enter 1560 px bacterium through intact glowing right wall: fSeals + 14 .. fLiving + 16
+  //   E. Copy & divide into two whole 900 px daughter cells: fLiving + 14 .. durationInFrames - 18
+
+  // Phase A: large 640 px gold ring on pure sunlit cream with site at top (270°)
+  const tEnzIn = easeOut(prog(frame, 0, Math.max(10, fCut)));
+  const tEnzClose = easeInOut(prog(frame, fCut, fOpens));
+  const tEnzOut = easeInOut(prog(frame, fOpens + 2, fOpens + 22));
+  const enzOp = clamp01(tEnzIn * (1 - tEnzOut));
+  const enzDock = enzymeOnRing(270, 960, 560, 278);
+
+  const showIntactGold = frame < fCut + 8;
+  const tOpenCradle = easeInOut(prog(frame, fCut + 8, fMatch - 12));
+  const tCloseJoin = easeInOut(prog(frame, fFrog - 12, fSeals - 10));
+  const frogOp = easeOut(prog(frame, fMatch - 8, fMatch + 8));
+  const frogDrop = mix(220, 0, easeInOut(prog(frame, fMatch - 8, fFrog + 4)));
+  const sealLO = easeInOut(prog(frame, fSeals - 14, fSeals - 2));
+  const sealLI = easeInOut(prog(frame, fSeals - 10, fSeals + 2));
+  const sealRO = easeInOut(prog(frame, fSeals - 2, fSeals + 10));
+  const sealRI = easeInOut(prog(frame, fSeals + 2, fSeals + 14));
+
+  // Ligase swoops across top green arc sealing left -> right joins
+  const tLigIn = easeOut(prog(frame, fSeals - 22, fSeals - 12));
+  const tLigArc = easeInOut(prog(frame, fSeals - 12, fSeals + 10));
+  const tLigOut = easeInOut(prog(frame, fSeals + 10, fSeals + 24));
+  const ligAng = mix(210, 330, tLigArc) * (Math.PI / 180);
+  const ligX = 960 + 292 * Math.cos(ligAng);
+  const ligY = 560 + 292 * Math.sin(ligAng);
+  const ligOp = clamp01(tLigIn * (1 - tLigOut));
+
+  // Phase D: Finished ring shrinks OUTSIDE right (x=1765), THEN crosses intact glowing right wall into bacterium!
+  const tPrepEntry = easeInOut(prog(frame, fSeals + 14, fSeals + 34));
+  const tCrossWall = easeInOut(prog(frame, Math.max(fSeals + 40, fLiving - 14), Math.max(fSeals + 40, fLiving - 14) + 32));
+  const tBactIn = easeOut(prog(frame, fSeals + 28, fSeals + 42));
+  const ringEntryOp = 1; // solid all the way, it passes behind the wall as in s08
+
+  // Phase E: Duplicate & divide into two whole 900 px daughter cells side by side!
+  const tCopyRing = easeInOut(prog(frame, fLiving + 14, fCarrying - 10));
+  const tSplit = 0; // Director: it ends with one living bacterium carrying two copies of the ring; no cells sliding over each other
+  void durationInFrames;
+
+  const bactEnterX = 960 - 60 * (1 - tCrossWall);
+  const leftCx = 485; // Director: the two cells fade in at their places, never one over the other
+  const rightCx = 1435;
+  const curW = DAUGHTER_BACT_W;
+  const centerFade = tBactIn * (1 - easeInOut(prog(tSplit, 0.08, 0.42)));
+  const daughtersOp = easeInOut(prog(tSplit, 0.05, 0.4));
+
+  const ringPrepX = mix(960, 1805, tPrepEntry);
+  const ringBaseX = tCrossWall > 0 ? mix(1805, 1300, tCrossWall) : ringPrepX;
+  const ringBaseR = mix(DNA_SIZES.ringOuterR, BACT_PLASMID_R, tPrepEntry);
+  const ringBaseTh = mix(DNA_SIZES.thickness, BACT_PLASMID_TH, tPrepEntry);
+
+  // Inside 900 px daughter cells: ring radius = 92 (184 px across), tangle scaled cleanly left
+  const dRingR = 92;
+  const dRingTh = 24;
+  const finalRingR = mix(ringBaseR, dRingR, tSplit);
+  const finalRingTh = mix(ringBaseTh, dRingTh, tSplit);
+  const tangleScale = mix(1.0, 0.56, tSplit);
+
+  const ring1X = mix(mix(ringBaseX, 1145, tCopyRing), leftCx + 195, tSplit);
+  const ring1Y = mix(mix(560, 455, tCopyRing), 540, tSplit);
+  const ring2X = mix(mix(ringBaseX, 1385, tCopyRing), rightCx + 195, tSplit);
+  const ring2Y = mix(mix(560, 622, tCopyRing), 540, tSplit);
+  const tangle1X = mix(bactEnterX - 290, leftCx - 165, tSplit);
+  const tangle2X = mix(bactEnterX - 290, rightCx - 165, tSplit);
+
+  // Cream chain fade check
+  const showOpenChain = frame < fSeals + 14;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream }}>
+      <CreamBackground src={mediaSrc("sunlit-cream-field.jpg")} />
+
+      {/* Bacterium enters ONLY after cutting & sealing finish outside */}
+      {centerFade > 0.01 && (
+        <BacteriumSprite
+          src={mediaSrc("bacterium-cross-section.png")}
+          cx={bactEnterX}
+          cy={540}
+          width={HERO_BACT_W}
+          opacity={centerFade}
+          wallGlowOpacity={0}
+        />
+      )}
+
+      {daughtersOp > 0.01 && (
+        <>
+          <BacteriumSprite
+            src={mediaSrc("bacterium-cross-section.png")}
+            cx={leftCx}
+            cy={540}
+            width={curW}
+            opacity={daughtersOp}
+          />
+          <BacteriumSprite
+            src={mediaSrc("bacterium-cross-section.png")}
+            cx={rightCx}
+            cy={540}
+            width={curW}
+            opacity={daughtersOp}
+          />
+        </>
+      )}
+
+      <StageSvg>
+        {tSplit > 0.1 && tSplit < 0.72 && (
+          <line
+            x1={960}
+            y1={360}
+            x2={960}
+            y2={720}
+            stroke={PALETTE.mainDna}
+            strokeWidth={4}
+            strokeDasharray="10 10"
+            opacity={Math.sin(((tSplit - 0.1) / 0.62) * Math.PI) * 0.55}
+          />
+        )}
+
+        {/* Phase A-C: Large 640 px ring cut, frog piece, seal OUTSIDE on cream */}
+        {showOpenChain ? (
+          showIntactGold ? (
+            <PlasmidRing
+              cx={960}
+              cy={560}
+              outerR={DNA_SIZES.ringOuterR}
+              thickness={DNA_SIZES.thickness}
+              showSiteDeg={270}
+            />
+          ) : frame < fMatch - 8 ? (
+            <UncurlingPlasmid
+              centerX={960}
+              centerY={560}
+              arcLength={mix(1747, 1164, tOpenCradle)}
+              bend={mix(1, 2 / 3, tOpenCradle)}
+              thickness={DNA_SIZES.thickness}
+              showOverhangs={1}
+              siteOverhangs={1}
+            />
+          ) : (
+            <HeroRingJoin
+              cx={960}
+              cy={560}
+              outerR={DNA_SIZES.ringOuterR}
+              thickness={DNA_SIZES.thickness}
+              frogDropPx={frogDrop}
+              leftJoinProgress={tCloseJoin}
+              rightJoinProgress={tCloseJoin}
+              sealLO={sealLO}
+              sealLI={sealLI}
+              sealRO={sealRO}
+              sealRI={sealRI}
+              frogOpacity={frogOp}
+            />
+          )
+        ) : (
+          <>
+            {tBactIn > 0.02 && (
+              <BacterialTangle cx={tangle1X} cy={540} scale={tangleScale} opacity={0.92 * tBactIn} />
+            )}
+            <PlasmidRing
+              cx={ring1X}
+              cy={ring1Y}
+              outerR={finalRingR}
+              thickness={finalRingTh}
+              rotationDeg={(frame - fSeals) * 0.16}
+              recombinant
+              opacity={ringEntryOp}
+            />
+            {tCopyRing > 0.02 && (
+              <>
+                <BacterialTangle
+                  cx={tangle2X}
+                  cy={540}
+                  scale={tangleScale}
+                  opacity={0.92 * clamp01(tSplit * 2)}
+                />
+                <PlasmidRing
+                  cx={ring2X}
+                  cy={ring2Y}
+                  outerR={finalRingR}
+                  thickness={finalRingTh}
+                  rotationDeg={-frame * 0.14}
+                  recombinant
+                  opacity={clamp01(tCopyRing * 1.4)}
+                />
+              </>
+            )}
+          </>
+        )}
+      </StageSvg>
+
+      {centerFade > 0.01 && !showOpenChain && (
+        <BacteriumRightWallOverlay
+          src={mediaSrc("bacterium-cross-section.png")}
+          cx={bactEnterX}
+          cy={540}
+          width={HERO_BACT_W}
+          opacity={centerFade}
+        />
+      )}
+
+      <RestrictionEnzymeSprite
+        src={mediaSrc("restriction-enzyme.png")}
+        notchX={enzDock.x}
+        notchY={enzDock.y - tEnzOut * 200}
+        width={DNA_SIZES.enzymeW}
+        rotationDeg={enzDock.rot}
+        closeAmount={tEnzClose}
+        opacity={enzOp}
+      />
+
+      <LigaseSprite
+        src={mediaSrc("dna-ligase.png")}
+        archX={ligX}
+        archY={ligY - tLigOut * 160}
+        width={DNA_SIZES.ligaseW}
+        rotationDeg={mix(-56, 56, tLigArc)}
+        pressAmount={0.8}
+        opacity={ligOp}
+      />
+
+      <QuietLabel
+        text="Recombinant DNA"
+        x={960}
+        y={92}
+        opacity={envOpacity(frame, fSeals + 8, 9999, 10, 1)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s12_end_card — Shared STEMhop closing card (3.9 s silent)
+// =========================================================================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s07b,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12_end_card,
+};
