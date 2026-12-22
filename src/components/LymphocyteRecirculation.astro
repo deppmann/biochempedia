@@ -26,7 +26,7 @@
       <input type="range" data-in="en" min="0.001" max="0.01" step="0.0001" value="0.0034" />
     </label>
     <label class="lr-toggle"><input type="checkbox" data-in="s1p1" /> <span>Exit gate shut, as when S1P1 is removed (drug like fingolimod, or S1P1-deficient mouse cells): spleen and node exit × 0.1 (schematic factor, not a measured value)</span></label>
-    <label class="lr-toggle"><input type="checkbox" data-in="inf" /> <span>Node drains a site of immune challenge: node entry × 2 (schematic). The lesson says both more entry and slower exit can enlarge a draining node; which dominates is debated, and a rat model put it mainly on entry. Try the node exit slider for the other route.</span></label>
+    <label class="lr-toggle"><input type="checkbox" data-in="inf" /> <span>Every subcutaneous node drains a site of immune challenge at once: node entry × 2 (schematic; one such node among hundreds would instead hold twice as many cells). The lesson says both more entry and slower exit can enlarge a draining node; which dominates is debated, and a rat model put it mainly on entry. Try the node exit slider for the other route.</span></label>
   </div>
 
   <svg class="lr-svg" viewBox="0 0 340 222" role="img" aria-label="Line plot of the share of a labeled cohort in blood, spleen and nodes over 24 hours, after the cohort starts in blood, with dashed lines at the steady-state shares" data-plot></svg>
@@ -264,7 +264,7 @@
         out.push('In this sketch, with ' + listed + ', the share compared with the defaults is ' + cmp(st.b, BASE.b) + ' in blood, ' + cmp(st.s, BASE.s) + ' in the spleen and ' + cmp(st.n, BASE.n) + ' in the nodes.');
         if (Math.abs(nStay - 1) > 0.005) {
           const bloodWord = (Math.abs(st.b - BASE.b) < 0.0005 ? 'blood hardly changes' : st.b < BASE.b ? 'blood falls' : 'blood rises') + (inf ? ' and node entry is doubled' : '');
-          out.push('Nodes: stay ' + x(nStay) + ', but ' + bloodWord + ', so entry flux ' + x(nEntry) + ': held ' + x(nHeld) + (x(nHeld) === x(nStay) ? '' : ', not ' + x(nStay)) + '; the share in blood sets how many cells reach the nodes, and here it depends on every node and on the spleen (one node out of hundreds would keep its entry, and its holding would follow its stay, ' + x(nStay) + ').');
+          out.push('Nodes: stay ' + x(nStay) + ', but ' + bloodWord + ', so entry flux ' + x(nEntry) + ': held ' + x(nHeld) + (x(nHeld) === x(nStay) ? '' : ', not ' + x(nStay)) + '; the share in blood sets how many cells reach the nodes, and here it depends on every node and on the spleen ' + (inf ? '(one draining node out of hundreds would keep its doubled entry, so it would hold ' + x(ENTRY_FACTOR * nStay) : '(one node out of hundreds would keep its entry, and its holding would follow its stay, ' + x(nStay)) + ').');
         }
         if (s1p1) out.push('With the exit gate shut, blood’s share is ' + x(st.b / BASE.b) + ' of the default while the nodes’ share is ' + x(nHeld) + ': cells that cannot leave tissue are missing from blood. The sketch slows both exits alike; in rats given the drug, lymph nodes gained lymphocytes while the spleen lost some (Chiba et al., 1998).');
       }

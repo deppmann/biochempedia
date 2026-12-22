@@ -143,7 +143,8 @@
       const refPao2 = pio2 - PCO2_REF / r;
       const gain = (PCO2_REF - pco2) / r;
       const satNow = sat(pao2), satRef = sat(refPao2);
-      const dContent = (satNow - satRef) / satRef * 100;
+      const content = (p: number, s: number) => 1.34 * 15 * s + 0.003 * p;
+      const dContent = (content(pao2, satNow) - content(refPao2, satRef)) / content(refPao2, satRef) * 100;
       const pao2r = Math.round(pao2 * 10) / 10; // classify on the displayed value
       const pos: 'above' | 'inside' | 'below' = pao2r > BAND_HI ? 'above' : pao2r >= BAND_LO ? 'inside' : 'below';
       const bandOn = bandToggle!.checked;
@@ -220,7 +221,7 @@
         }
       }
       if (pco2 < PCO2_REF) {
-        s += ' This sketch sets PCO₂ by hand and does not predict how much a person hyperventilates; the lesson notes that the alkalosis restrains hyperventilation until the kidney acts.';
+        s += ' This sketch sets PCO₂ by hand and does not predict how much a person hyperventilates; the lesson notes that the alkalosis restrains hyperventilation at first.';
       }
       why!.textContent = s;
     }

@@ -45,7 +45,7 @@ const uid = Math.random().toString(36).slice(2, 8);
 
   <p class="vro-assume">Illustrative model, not fitted to data. In this sketch (made up for the sketch unless the lesson gives it): steady state, so output equals venous return; the heart's line is Qc = b + k × Pra with the lesson’s k = 1 L per min per mmHg, which the lesson gives only at the positive Pra it uses, so the line is drawn dashed below 0 mmHg; the veins' line is Qvr = (Pms − Pra) / Rvr; the baseline (gray, dashed) is the lesson’s b = 3 L per min, Pms = 7 mmHg and Rvr = 1 mmHg min per L, where 7 mmHg is a dog stop-flow value, not a normal human one; the slider ranges are made up; stressed volume is Pms × the lesson’s 0.2 L per mmHg; the venous collapse option makes the veins’ line flat below −3 mmHg, the middle of the −2 to −4 mmHg where return stopped rising in Guyton’s open-chest dogs (the lesson shows no human threshold). The lesson’s model ignores reflexes, the waning of a transfusion and the flattening of the heart’s line at high Pra. Readout arithmetic uses unrounded values.</p>
 
-  <p class="vro-foot">Rule to keep: output and Pra sit where the two lines cross. Ask which line a change moves, then slide along the line that did not move: move the veins’ line (volume, venous tone, Rvr) and output and Pra go the same way; move the heart’s line and they go opposite ways.</p>
+  <p class="vro-foot">Rule to keep: output and Pra sit where the two lines cross. Ask which line a change moves, then slide along the line that did not move: move the veins’ line (volume, venous tone, Rvr) and output and Pra go the same way; move the heart’s line and they go opposite ways. On the flat collapse plateau, moving the heart’s line changes only Pra.</p>
 </figure>
 
 <script>
@@ -87,7 +87,7 @@ const uid = Math.random().toString(36).slice(2, 8);
     let pra = (pms - rvr * b) / (1 + rvr * K);
     let q = b + K * pra;
     let capped = false;
-    if (collapse && pra < CAP_PRA) {
+    if (collapse && pra < CAP_PRA - 1e-9) {
       q = (pms - CAP_PRA) / rvr;
       pra = (q - b) / K;
       capped = true;
@@ -311,7 +311,7 @@ const uid = Math.random().toString(36).slice(2, 8);
         parts.push(`Compared with the baseline (Pra ${num(base.pra, 2)} mmHg, flow ${num(base.q, 2)} L per min), Pra is ${dir(pra, base.pra, 'higher', 'lower', 'the same')} and flow is ${dir(q, base.q, 'higher', 'lower', 'the same')}.`);
       }
       if (capped) {
-        parts.push('On the flat part of the veins’ line, flow stays put while Pra moves.');
+        parts.push('On the flat part of the veins’ line, moving the heart’s line changes Pra while flow stays put; Pms and Rvr still change flow.');
       } else if (veinsMoved && !heartMoved) {
         parts.push(Math.abs(pra - base.pra) < 0.005 && Math.abs(q - base.q) < 0.005 ? 'The veins’ line turned about the same crossing, so Pra and flow did not change.' : 'Only the veins’ line moved, so the crossing slid along the unchanged heart’s line, which rises: Pra and flow went the same way.');
       } else if (heartMoved && !veinsMoved) {
