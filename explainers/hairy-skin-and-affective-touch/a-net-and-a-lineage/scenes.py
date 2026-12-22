@@ -80,10 +80,11 @@ def ending(kind='field',x=-4.4,left=-7.4,low=0.):
     else:
         base.add(path([(left,y0),(x-1,y0),(x-1,.3-low)],c,6))
         for xb in np.arange(left+.45,x-1.25,.62): base.add(bead(xb,y0,c,False))
-        base.add(bead(x-1,y0+.45,c),bead(x-1,-.485-low,c,True,.72),bead(x-1,.04-low,c,True,.72))
+        base.add(bead(x-1,y0+.45,c))      # the last branches are bare
         ys=[-.75-low,-.22-low,.3-low]
         tips=VGroup(*[Ellipse(width=1.3,height=.35,color=c,stroke_width=6).move_to([x,y,0]) for y in ys])
         base.add(*[Line([x-1,y,0],[x-.64,y,0],color=c,stroke_width=5) for y in ys])
+    tips.set_z_index(1)       # endings lie on the outside of the follicle, in front of the hair
     return base,tips
 
 

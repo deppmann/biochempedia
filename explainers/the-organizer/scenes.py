@@ -98,7 +98,7 @@ RT = 0.34   # radius of the neural cells once the plate has rolled into a tube (
 
 
 def tube_geom(r, rt):
-    """R: radius of the ring of seven tube cells; down: how far the tube's centre lies below the closed sheet."""
+    """R: radius of the ring of seven tube cells; down: how far the tube's center lies below the closed sheet."""
     R = 1.02 * rt / np.sin(PI / TN)
     return R, r + R + rt + 0.16, 0
 
