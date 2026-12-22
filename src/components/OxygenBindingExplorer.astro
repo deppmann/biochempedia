@@ -58,6 +58,7 @@ const { title = 'Try it: the cooperativity sandbox' } = Astro.props;
   function hill(p: number, n: number, p50: number): number {
     return Math.pow(p, n) / (Math.pow(p50, n) + Math.pow(p, n));
   }
+  const satPct = (p: number, n: number, p50: number) => Math.round(hill(p, n, p50) * 100);
   function el(name: string, attrs: Record<string, string | number>): SVGElement {
     const e = document.createElementNS(NS, name);
     for (const k in attrs) e.setAttribute(k, String(attrs[k]));
@@ -169,6 +170,8 @@ const { title = 'Try it: the cooperativity sandbox' } = Astro.props;
       set('delivered', pct + '%');
       nOut.textContent = state.n.toFixed(1);
       pOut.textContent = String(state.p50);
+      nIn.setAttribute('aria-valuetext', `Hill coefficient ${state.n.toFixed(1)}`);
+      pIn.setAttribute('aria-valuetext', `${state.p50} torr`);
       svg.setAttribute('aria-label', `Oxygen saturation curve: Hill coefficient ${state.n.toFixed(1)}, P50 ${state.p50} torr; ${pct} percent of O2 delivered between lungs and tissue.`);
       return pct;
     }
@@ -182,7 +185,7 @@ const { title = 'Try it: the cooperativity sandbox' } = Astro.props;
       const base = 65;
       const cmp = pct > base + 2 ? 'more than' : pct < base - 2 ? 'less than' : 'about the same as';
       const why = state.n < 1.5
-        ? ' With so little cooperativity the curve is nearly a hyperbola: it loads less fully at the lungs and still holds much of its O₂ at tissue pressures.'
+        ? ` With so little cooperativity the curve is nearly a hyperbola. It is ${satPct(LUNGS, state.n, state.p50)}% full at the lungs and still ${satPct(TISSUE, state.n, state.p50)}% full at working muscle, against ${satPct(LUNGS, 2.8, 26)}% and ${satPct(TISSUE, 2.8, 26)}% for normal HbA.`
         : state.p50 < 15
           ? ' A low P50 means a tight grip: the carrier loads easily but holds on at tissue pressures.'
           : state.p50 > 40

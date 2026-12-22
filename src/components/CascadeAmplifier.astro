@@ -134,7 +134,7 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
         const inp = document.createElement('input');
         inp.type = 'range'; inp.min = String(GMIN[i]); inp.max = String(GMAX[i]); inp.step = String(GSTEP[i]); inp.value = String(GD[i]);
         inp.setAttribute('aria-label', 'gain ' + GAIN_LABELS[i]);
-        inp.addEventListener('input', () => { state.gains[i] = parseFloat(inp.value); out.textContent = '×' + gfmt(state.gains[i]); if (state.knockout === i) { state.knockout = null; koSelect.value = ''; } render(); });
+        inp.addEventListener('input', () => { state.gains[i] = parseFloat(inp.value); out.textContent = '×' + gfmt(state.gains[i]); if (state.knockout === i) { state.knockout = null; koSelect.value = ''; sayKo(); } else if (state.knockout !== null) sayKo(); render(); });
         grp.appendChild(gl);
         if (SPLIT && i === 2) {
           // the cyclase gain as its two factors: how fast × how long
@@ -142,7 +142,7 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
             const sub = document.createElement('span'); sub.className = 'casc-gain-sub'; sub.textContent = text;
             const r = document.createElement('input'); r.type = 'range'; r.min = String(min); r.max = String(max); r.step = '1'; r.value = String(val);
             r.setAttribute('aria-label', text);
-            r.addEventListener('input', () => { state.gains[2] = parseFloat(rateInp!.value) * parseFloat(onInp!.value); if (state.knockout === 2) { state.knockout = null; koSelect.value = ''; } render(); });
+            r.addEventListener('input', () => { state.gains[2] = parseFloat(rateInp!.value) * parseFloat(onInp!.value); if (state.knockout === 2) { state.knockout = null; koSelect.value = ''; sayKo(); } else if (state.knockout !== null) sayKo(); render(); });
             grp.appendChild(sub); grp.appendChild(r);
             return r;
           };
@@ -208,6 +208,7 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
       bar.style.background = glucose > 0 ? ACCENT : MUTED;
       gainRows.forEach((r, i) => {
         const ko = state.knockout === i;
+        sliders[i].setAttribute('aria-valuetext', `times ${state.gains[i]}`);
         r.classList.toggle('is-ko', ko);
         if (ko) gainOuts[i].textContent = '×1 (knocked out)';
         else if (SPLIT && i === 2 && rateInp && onInp) gainOuts[i].textContent = `gain = ${rateInp.value} × ${onInp.value} = ×${state.gains[2]}`;
@@ -250,17 +251,25 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
     });
 
     epiInput.addEventListener('input', () => { state.epi = Math.max(0, parseInt(epiInput.value, 10) || 0); caption.textContent = 'Output is the product of every gain, scaled by the number of hormone molecules bound.'; render(); });
-    koSelect.addEventListener('change', () => {
-      state.knockout = koSelect.value === '' ? null : parseInt(koSelect.value, 10);
+    // What the knockout does to the output, from the computed totals with and without it.
+    function sayKo() {
       if (state.knockout === null) caption.textContent = 'No step knocked out.';
       else {
         const k = state.knockout, gk = state.gains[k];
         const withKo = compute().glucose;
         state.knockout = null; const withoutKo = compute().glucose; state.knockout = k;
-        if (withoutKo > 0 && withKo === withoutKo) caption.textContent = `Knocking out ${GAIN_LABELS[k]} changes nothing here: the stuck-ON switch sits below that step, so the output no longer depends on it.`;
-        else if (gk < 1) caption.textContent = `Knocking out ${GAIN_LABELS[k]} turns its ×${gfmt(gk)} into ×1, so the output ${gk === 0.5 ? 'doubles' : 'is multiplied by ' + Math.round((1 / gk) * 100) / 100}. A step that loses signal still sets the product.`;
+        const f = withoutKo / withKo; // how many times smaller the knockout makes the output
+        if (withoutKo === 0) caption.textContent = `Knocking out ${GAIN_LABELS[k]} changes nothing here: there was no output to lose.`;
+        else if (gk === 1) caption.textContent = `Knocking out ${GAIN_LABELS[k]} changes nothing here: its gain was already ×1, and a knocked-out step is also ×1.`;
+        else if (f === 1) caption.textContent = `Knocking out ${GAIN_LABELS[k]} changes nothing here: the stuck-ON switch sits below that step, so the output no longer depends on it.`;
+        else if (gk < 1) caption.textContent = `Knocking out ${GAIN_LABELS[k]} turns its ×${gfmt(gk)} into ×1, so the output ${Math.abs(f - 0.5) < 1e-9 ? 'doubles' : 'is multiplied by ' + Math.round((1 / f) * 100) / 100}. A step that loses signal still sets the product.`;
+        else if (Math.abs(f - gk) > 1e-6 * gk) caption.textContent = `Knocking out ${GAIN_LABELS[k]} turns its ×${gk} into ×1, but the output is divided by only ${Math.round(f * 100) / 100}: the stuck-ON switch below that step keeps the signal from falling further.`;
         else caption.textContent = `Knocking out ${GAIN_LABELS[k]} turns its ×${gk} into ×1, so the final output is divided by ${gk}. The whole product collapses: you are dividing the output, not subtracting a term.`;
       }
+    }
+    koSelect.addEventListener('change', () => {
+      state.knockout = koSelect.value === '' ? null : parseInt(koSelect.value, 10);
+      sayKo();
       render();
     });
 

@@ -110,16 +110,18 @@
       if (t > tMax) tMax = t;
       const foldNow = fold(Math.max(t, tMax));
       const rate = (warm(t) * foldNow * phMatch(ph) * busy(s) / top) * 100;
-      const halfRate = (warm(t) * foldNow * phMatch(ph) * busy(s / 2) / top) * 100;
       const damaged = foldNow < 0.97 && tMax > t;
 
       tOut!.textContent = String(t);
       phOut!.textContent = ph.toFixed(1);
       sOut!.textContent = String(s);
+      tIn!.setAttribute('aria-valuetext', `${t} degrees Celsius`);
+      phIn!.setAttribute('aria-valuetext', `pH ${ph.toFixed(1)}`);
+      sIn!.setAttribute('aria-valuetext', `${s} relative units of substrate`);
       rRate!.textContent = rate.toFixed(0);
       rFold!.textContent = foldNow < 0.01 ? 'under 1%' : Math.round(foldNow * 100) + '%';
       rBusy!.textContent = Math.round(busy(s) * 100) + '%';
-      rDbl!.textContent = rate < 1 ? '—' : '×' + (rate / halfRate).toFixed(2);
+      rDbl!.textContent = rate < 1 ? '—' : '×' + (busy(2 * s) / busy(s)).toFixed(2);
       bar!.style.width = Math.round(busy(s) * 100) + '%';
       keyDmg!.hidden = !(foldNow < 0.97);
 
