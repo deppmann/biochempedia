@@ -70,8 +70,9 @@ def world_base(scene, acid=False, dim=1.0, ambient=True):
     bg = backgrounds().set_opacity(dim)
     mem = membrane().set_opacity(dim)
     endo = compartment(ENDO_C, ENDO_R, ROSE if acid else GREY,
-                       ROSE if acid else NAVY, 0.22 if acid else 1.0).set_opacity(dim)
-    lyso = compartment(LYSO_C, LYSO_R, RED, NAVY, 1).set_opacity(dim)
+                       ROSE if acid else NAVY, 0.22 if acid else 1.0)
+    if dim < 1: endo.set_opacity(dim)
+    lyso = compartment(LYSO_C, LYSO_R, RED, interpolate_color(ManimColor(WARM), ManimColor(RED), .38), 1).set_opacity(dim)
     scene.add(bg, mem, endo, lyso)
     drifters = VGroup()
     if ambient:
@@ -88,17 +89,36 @@ def world_base(scene, acid=False, dim=1.0, ambient=True):
     return {"bg": bg, "mem": mem, "endo": endo, "lyso": lyso, "drifters": drifters}
 
 
+def seat(c, R, deg, s=0.6):
+    """A receptor sitting IN a round membrane: ligand end inside the lumen, tail in the cytosol."""
+    n = np.array([np.cos(np.radians(deg)), np.sin(np.radians(deg)), 0])
+    r = receptor(0, 0, s)
+    r.shift(-r[0].get_center())
+    r.rotate(np.radians(deg) + PI / 2, about_point=ORIGIN)
+    return r.shift(np.array(c, dtype=float) + R * n)
+
+
+def inside(c, R, deg, s=0.6, dot=0.13):
+    """The LDL held by that receptor's lumen end."""
+    n = np.array([np.cos(np.radians(deg)), np.sin(np.radians(deg)), 0])
+    return ldl_dot(np.array(c, dtype=float) + (R - 0.43 * s - dot * 0.85) * n, dot)
+
+
+def adaptor_at(c, R, deg, s=0.6):
+    """An adaptor on the cytosolic side, on the receptor's tail."""
+    n = np.array([np.cos(np.radians(deg)), np.sin(np.radians(deg)), 0])
+    t = np.array([-n[1], n[0], 0])
+    a = RoundedRectangle(corner_radius=.03, width=.17, height=.44, color=VIOLET, fill_color=VIOLET, fill_opacity=.8, stroke_width=2)
+    return a.rotate(np.radians(deg) + PI / 2).move_to(np.array(c, dtype=float) + (R + 0.05 + .22) * n + .15 * t)
+
+
+
 def endo_receptors(bound=True, count=4):
     recs, cargo = VGroup(), VGroup()
-    angles = np.linspace(135, 405, count, endpoint=False)
-    for deg in angles:
-        a = np.radians(deg)
-        n = np.array([np.cos(a), np.sin(a), 0])
-        p = ENDO_C + n * ENDO_R
-        r = receptor(0, 0, 0.70, angle=a - PI / 2).move_to(p)
-        recs.add(r)
+    for deg in np.linspace(135, 405, count, endpoint=False):
+        recs.add(seat(ENDO_C, ENDO_R, deg, 0.70))
         if bound:
-            cargo.add(ldl_dot(p - n * 0.48, 0.16))
+            cargo.add(inside(ENDO_C, ENDO_R, deg, 0.70, 0.16))
     return recs, cargo
 
 
@@ -133,7 +153,7 @@ def ambient_endosome_sweep(scene):
     """A slow sorting sweep that keeps a held world alive without crossing its labels."""
     sweep = Arc(radius=ENDO_R+.13, start_angle=0, angle=1.7,
                 color=TEXT, stroke_width=5).move_arc_center_to(ENDO_C)
-    sweep.set_opacity(.48)
+    sweep.set_stroke(opacity=.48)
     sweep.add_updater(lambda m, dt: m.rotate(.30*dt, about_point=ENDO_C))
     scene.add(sweep)
     return sweep
@@ -163,17 +183,19 @@ class S00Hook(SpokenScene, TitleCard):
         self.play(FadeIn(r), cargo.animate.move_to([0.1, MEM_Y + 0.62, 0]), run_time=0.8)
         self.at("brings LDL")
         ves = Circle(radius=0.47, color=GREY, stroke_width=5, fill_color=NAVY, fill_opacity=1)
-        pair = VGroup(receptor(0, 0, .48).move_to([0, .02, 0]), ldl_dot([0, .14, 0], .12))
+        pair = VGroup(seat(ORIGIN, .47, 270, .45), inside(ORIGIN, .47, 270, .45, .12))
         preview = VGroup(ves, pair).move_to([0.15, 1.10, 0])
         schem = label("schematic", 24, GREY).move_to([5.55, -3.35, 0])
         self.play(ReplacementTransform(VGroup(r.copy(), cargo.copy()), preview), FadeIn(schem), run_time=0.8)
         self.at("broken down")
-        self.play(preview.animate.move_to(ENDO_C), run_time=0.8)
+        u = np.array([.75, .66, 0])
+        self.play(preview.animate.move_to(ENDO_C + (ENDO_R + .47) * u), run_time=0.8)      # it stops at the endosome and fuses with it
         frag = VGroup(*[ldl_dot(LYSO_C + [0.24*np.cos(k*PI/3), 0.24*np.sin(k*PI/3), 0], .075)
                         for k in range(6)])
-        returning = receptor(ENDO_C[0], ENDO_C[1], .55)
+        returning = VGroup(Circle(radius=.3, color=GREY, stroke_width=5, fill_color=NAVY, fill_opacity=1), seat(ORIGIN, .3, 90, .4)).move_to(ENDO_C + [1.0, 1.25, 0])
         self.play(FadeOut(preview), FadeIn(frag), FadeIn(returning), run_time=0.55)
-        self.play(returning.animate.move_to([.45, MEM_Y-.10, 0]), run_time=.65)
+        self.play(returning.animate.move_to([.75, MEM_Y-.55, 0]), run_time=.45)
+        self.play(FadeOut(returning), FadeIn(receptor(.75)), run_time=.2)
         self.play(Indicate(frag, color=LDL, scale_factor=1.18), run_time=0.5)
         self.at("how does the receptor")
         teal, gold = pathway_traces()
@@ -236,9 +258,9 @@ class S03Gather(SpokenScene):
         target = (-.72, -.24, .24, .72)
         self.play(*[r.animate.shift(RIGHT*(tx-x)) for r, x, tx in zip(rs, xs, target)],
                   *[l.animate.shift(RIGHT*(tx-x)) for l, x, tx in zip(cargo, xs, target)], run_time=1.2)
-        ads = VGroup(*[RoundedRectangle(corner_radius=.05, width=.34, height=.28,
+        ads = VGroup(*[RoundedRectangle(corner_radius=.05, width=.24, height=.66,
                                         color=VIOLET, fill_color=VIOLET, fill_opacity=.8,
-                                        stroke_width=2).move_to([tx+.10, MEM_Y-.63, 0]) for tx in target])
+                                        stroke_width=2).move_to([tx+.24, MEM_Y-.41, 0]) for tx in target])
         adlab = label("adaptors", 30, VIOLET).move_to([2.65, 1.0, 0])
         self.at("Adaptors in violet")
         for i, a in enumerate(ads):
@@ -254,14 +276,46 @@ class S03Gather(SpokenScene):
         self.finish()
 
 
-def pit_membrane(depth=1.7, neck=.72):
-    pts = [np.array([-6.55, MEM_Y, 0]), np.array([-neck, MEM_Y, 0]),
-           np.array([-neck, MEM_Y-.35, 0]), np.array([-1.2, MEM_Y-depth, 0]),
-           np.array([0, MEM_Y-depth-.42, 0]), np.array([1.2, MEM_Y-depth, 0]),
-           np.array([neck, MEM_Y-.35, 0]), np.array([neck, MEM_Y, 0]), np.array([6.55, MEM_Y, 0])]
-    m = VMobject(color=GREY, stroke_width=13)
-    m.set_points_smoothly(pts)
+PIT_R, NECK = .66, .24
+PIT_C = np.array([0, MEM_Y - .36 - np.sqrt(PIT_R**2 - NECK**2), 0])
+PIT_DEG = (188, 240, 300, 352)      # where the four receptors sit round the pit
+
+
+def pit_points():
+    """The one continuous membrane: flat, down a narrow neck, round the pit, up the neck, flat again."""
+    phi = np.degrees(np.arcsin(NECK / PIT_R))
+    q = lambda t, a, b, c: (1-t)**2*np.array(a) + 2*t*(1-t)*np.array(b) + t*t*np.array(c)
+    left = [q(t, [-.62, MEM_Y, 0], [-NECK, MEM_Y, 0], [-NECK, MEM_Y-.34, 0]) for t in np.linspace(0, 1, 14)]
+    ball = [PIT_C + PIT_R*np.array([np.cos(np.radians(d)), np.sin(np.radians(d)), 0]) for d in np.linspace(90+phi, 450-phi, 70)]
+    return left + ball + [np.array([-p[0], p[1], 0]) for p in left[::-1]]
+
+
+def pit_membrane():
+    m = VMobject(color=GREY, stroke_width=11)
+    m.set_points_as_corners([np.array([-6.55, MEM_Y, 0])] + pit_points() + [np.array([6.55, MEM_Y, 0])])
     return m
+
+
+def pit_lumen():
+    """Outside fluid fills the pit: it has the color of the outside."""
+    return Polygon(*pit_points(), stroke_width=0, fill_color=NAVY, fill_opacity=1)
+
+
+def cage_piece(c, R, deg, half):
+    at = lambda d, r: np.array(c, dtype=float) + r * np.array([np.cos(np.radians(d)), np.sin(np.radians(d)), 0])
+    legs = VGroup(*[VMobject(color=GREY, stroke_width=5).set_points_as_corners([at(deg, R + .04), at(deg + s * half * .5, R + .08), at(deg + s * half, R)]) for s in (-1, 1)],
+                  VMobject(color=GREY, stroke_width=5).set_points_as_corners([at(deg, R + .04), at(deg + 2, R - .06), at(deg, R - .13)]))
+    return VGroup(Dot(at(deg, R + .04), radius=.065, color=GREY), legs)
+
+
+def pit_coat():
+    D = np.linspace(172, 368, 9)
+    return VGroup(*[cage_piece(PIT_C, PIT_R + .58, d, (D[1] - D[0]) / 2) for d in D])
+
+
+def pit_parts():
+    return (VGroup(*[seat(PIT_C, PIT_R, d, .5) for d in PIT_DEG]), VGroup(*[inside(PIT_C, PIT_R, d, .5, .12) for d in PIT_DEG]),
+            VGroup(*[adaptor_at(PIT_C, PIT_R, d, .5) for d in PIT_DEG]))
 
 
 def triskelion(p, scale=.26):
@@ -279,11 +333,12 @@ class S04Cage(SpokenScene):
     def construct(self):
         w = world_base(self)
         rs, cargo = surface_pairs((-.72, -.24, .24, .72))
-        ads = VGroup(*[RoundedRectangle(corner_radius=.05, width=.32, height=.25, color=VIOLET,
-                                        fill_color=VIOLET, fill_opacity=.8).move_to([x+.08, MEM_Y-.62, 0])
+        ads = VGroup(*[RoundedRectangle(corner_radius=.05, width=.24, height=.66, color=VIOLET,
+                                        fill_color=VIOLET, fill_opacity=.8).move_to([x+.24, MEM_Y-.41, 0])
                        for x in (-.72, -.24, .24, .72)])
         self.add(rs, cargo, ads)
-        pieces = VGroup(*[triskelion([x, .75-.12*abs(x), 0]) for x in np.linspace(-1.55, 1.55, 9)])
+        pieces = VGroup(*[VGroup(Dot([x, 1.20, 0], radius=.065, color=GREY), VGroup(*[VMobject(color=GREY, stroke_width=5).set_points_as_corners([[x, 1.20, 0], [x + s * .08, 1.16, 0], [x + s * .1625, 1.20, 0]]) for s in (-1, 1)],
+                                VMobject(color=GREY, stroke_width=5).set_points_as_corners([[x, 1.20, 0], [x + .02, 1.30, 0], [x, 1.38, 0]]))) for x in np.linspace(-1.3, 1.3, 9)])
         lab = label("clathrin", 30, GREY).move_to([3.4, .55, 0])
         self.at("clathrin builds")
         for i, p in enumerate(pieces):
@@ -294,12 +349,16 @@ class S04Cage(SpokenScene):
         self.play(pieces.animate.set_opacity(.25), ads.animate.set_opacity(1), run_time=.45)
         self.play(Indicate(ads, color=VIOLET, scale_factor=1.15), pieces.animate.set_opacity(1), run_time=.65)
         self.at("cage grows")
-        deep = pit_membrane()
-        self.play(FadeOut(lab), Transform(w["mem"], deep),
-                  rs.animate.shift(DOWN*1.15), cargo.animate.shift(DOWN*1.15),
-                  ads.animate.shift(DOWN*1.15), pieces.animate.shift(DOWN*.45), run_time=1.8)
+        r2, l2, a2 = pit_parts(); coat = pit_coat()
+        fill = pit_lumen()
+        flat = VMobject(color=GREY, stroke_width=13).set_points_as_corners([np.array([-6.55, MEM_Y, 0])] + [np.array([x, MEM_Y, 0]) for x in np.linspace(-.62, .62, len(pit_points()))] + [np.array([6.55, MEM_Y, 0])])
+        self.remove(w["mem"]); w["mem"] = flat
+        fill0 = Polygon(*[np.array([x, MEM_Y, 0]) for x in np.linspace(-.62, .62, len(pit_points()))], stroke_width=0, fill_color=NAVY, fill_opacity=1)
+        self.remove(rs, cargo, ads, pieces); self.add(fill0, flat, pieces, ads, rs, cargo)
+        self.play(FadeOut(lab), Transform(flat, pit_membrane()), Transform(fill0, fill),
+                  *[Transform(a, b) for g, h in ((rs, r2), (cargo, l2), (ads, a2), (pieces, coat)) for a, b in zip(g, h)], run_time=1.8)
         self.at("into a pit")
-        self.play(Indicate(VGroup(w["mem"], pieces), color=GREY, scale_factor=1.02), run_time=.7)
+        self.play(Indicate(pieces, color=GREY, scale_factor=1.05), run_time=.7)
         self.finish()
 
 
@@ -307,52 +366,46 @@ class S05Cut(SpokenScene):
     def construct(self):
         w = world_base(self)
         self.remove(w["mem"])
-        pit = pit_membrane(2.1, .42)
-        self.add(pit)
-        ves = Circle(radius=1.15, color=GREY, stroke_width=12, fill_color=NAVY, fill_opacity=1).move_to([0, .22, 0])
-        coat = VGroup(*[triskelion([1.45*np.cos(a), .22+1.45*np.sin(a), 0], .22)
-                        for a in np.linspace(PI, 2*PI, 10)])
-        rs, cargo = surface_pairs((-.6,-.2,.2,.6))
-        rs.shift(DOWN*1.55); cargo.shift(DOWN*1.55)
-        ads = VGroup(*[RoundedRectangle(corner_radius=.04,width=.25,height=.19,color=VIOLET,
-                                        fill_color=VIOLET,fill_opacity=.8).move_to([x,.52,0])
-                       for x in (-.6,-.2,.2,.6)])
-        self.add(coat, rs, cargo, ads)
-        ring = VGroup(*[Dot([.48*np.cos(a), 2.0+.15*np.sin(a), 0], radius=.09, color=ORANGE)
+        fill, pit = pit_lumen(), pit_membrane()
+        ves = Circle(radius=PIT_R, color=GREY, stroke_width=11, fill_color=NAVY, fill_opacity=1).move_to(PIT_C)
+        rs, cargo, ads = pit_parts(); coat = pit_coat()
+        self.add(fill, pit, coat, ads, rs, cargo)
+        ring = VGroup(*[Dot([.40*np.cos(a), MEM_Y-.33+.12*np.sin(a), 0], radius=.08, color=ORANGE)
                         for a in np.linspace(0, 2*PI, 12, endpoint=False)])
-        lab = label("dynamin", 30, ORANGE).move_to([2.15, 2.6, 0])
+        lab = label("dynamin", 30, ORANGE).move_to([2.15, 2.65, 0])
         self.at("orange wraps")
         self.play(LaggedStart(*[FadeIn(d, shift=DOWN*.3) for d in ring], lag_ratio=.08), FadeIn(lab), run_time=1.0)
         self.at("using energy from GTP")
         gtp = chip("GTP", ORANGE, size=28).move_to([-2.0, 2.8, 0])
-        self.play(FadeIn(gtp), ring.animate.scale(.72, about_point=[0,2.0,0]), run_time=.75)
+        self.play(FadeIn(gtp), ring.animate.scale(.72), run_time=.75)
         self.at("cuts it")
+        whole = membrane()
+        self.remove(fill, pit); self.add(whole, ves, coat, ads, rs, cargo, ring)
         free = VGroup(ves, coat, rs, cargo, ads)
-        self.play(FadeOut(ring), FadeOut(lab), FadeOut(gtp), FadeOut(pit), FadeIn(membrane()),
-                  free.animate.shift(DOWN*.55), run_time=.75)
+        self.play(FadeOut(ring), FadeOut(lab), FadeOut(gtp),
+                  free.animate.shift(DOWN*.35+RIGHT*.45), run_time=.75)
         self.at("pinches free")
-        self.play(free.animate.shift(DOWN*.55), run_time=.75)
+        self.play(free.animate.shift(DOWN*.5+RIGHT*.6), run_time=.75)
         self.at("cage falls away")
-        self.play(*[p.animate.shift(np.array([p.get_x()*.35, -.7, 0])).set_opacity(0) for p in coat],
-                  ads.animate.shift(DOWN*.6).set_opacity(0), run_time=1.2)
+        mid = ves.get_center()
+        self.play(*[p.animate.shift((p.get_center()-mid)*.8).set_opacity(0) for p in coat],
+                  *[p.animate.shift((p.get_center()-mid)*.8).set_opacity(0) for p in ads], run_time=1.2)
         self.finish()
 
 
 class S06Topology(SpokenScene):
     def construct(self):
-        world_base(self)
-        ves = Circle(radius=1.12, color=GREY, stroke_width=9, fill_color=NAVY, fill_opacity=1).move_to([1.05,.25,0])
-        rs = VGroup(*[receptor(0,0,.65,a).move_to([1.05+1.12*np.cos(a),.25+1.12*np.sin(a),0])
-                      for a in (PI, 4*PI/3, 5*PI/3, 2*PI)])
-        cargo = VGroup(*[ldl_dot([1.05+.55*np.cos(a),.25+.55*np.sin(a),0],.15)
-                         for a in (PI,4*PI/3,5*PI/3,2*PI)])
+        w0 = world_base(self)
+        V, R = [1.05, .25, 0], .92
+        ves = Circle(radius=R, color=GREY, stroke_width=9, fill_color=NAVY, fill_opacity=1).move_to(V)
+        rs = VGroup(*[seat(V, R, d, .62) for d in PIT_DEG])
+        cargo = VGroup(*[inside(V, R, d, .62, .15) for d in PIT_DEG])
         self.add(ves, rs, cargo)
         self.at("Look inside")
         self.play(VGroup(ves,rs,cargo).animate.scale(1.28, about_point=[1.05,.25,0]), run_time=1.0)
         self.at("colour of the outside")
-        link = Line([1.05,1.30,0],[1.05,2.72,0],color=TEXT,stroke_width=3)
         same = label("same as outside",30,TEXT).move_to([4.5,.25,0])
-        self.play(Create(link), FadeIn(same), Indicate(ves, color=TEXT), run_time=.9)
+        self.play(FadeIn(same), Indicate(ves, color=TEXT), Indicate(w0["bg"][1], color=NAVY, scale_factor=1.0), run_time=.9)
         self.at("inside the cell")
         self.play(Indicate(ves, color=GREY, scale_factor=1.04), run_time=.8)
         self.at("no membrane has been crossed")
@@ -361,7 +414,7 @@ class S06Topology(SpokenScene):
         self.play(FadeOut(halo), run_time=.55)
         self.at("topologically outside")
         topo = label("topologically outside",30,TEXT).move_to(same)
-        self.play(FadeOut(same), FadeOut(link),
+        self.play(FadeOut(same),
                   VGroup(ves,rs,cargo).animate.scale(1/1.28,about_point=[1.05,.25,0]).shift(LEFT*.5),
                   run_time=.55)
         self.play(FadeIn(topo), run_time=.55)
@@ -372,25 +425,26 @@ class S06bRest(Scene):
     def construct(self):
         world_base(self)
         ves = Circle(radius=.82,color=GREY,stroke_width=8,fill_color=NAVY,fill_opacity=1).move_to([.55,.25,0])
-        self.add(ves)
-        self.play(ves.animate.move_to(ENDO_C+RIGHT*1.55), run_time=2.0, rate_func=linear)
+        whole = VGroup(ves, *[seat([.55,.25,0], .82, d, .55) for d in PIT_DEG], *[inside([.55,.25,0], .82, d, .55, .14) for d in PIT_DEG])
+        self.add(whole)
+        self.play(whole.animate.shift(DOWN*.35), run_time=2.0, rate_func=linear)
 
 
 class S07Fuse(SpokenScene):
     def construct(self):
         w = world_base(self)
-        ves = Circle(radius=.72,color=GREY,stroke_width=7,fill_color=NAVY,fill_opacity=1).move_to([.3,-.15,0])
-        vrs = VGroup(*[receptor(0,0,.55,a).move_to([.3+.72*np.cos(a),-.15+.72*np.sin(a),0]) for a in (2.1,3.2,4.3,5.4)])
-        vls = VGroup(*[ldl_dot([.3+.3*np.cos(a),-.15+.3*np.sin(a),0],.13) for a in (2.1,3.2,4.3,5.4)])
+        ves = Circle(radius=.72,color=GREY,stroke_width=7,fill_color=NAVY,fill_opacity=1).move_to([.55,-.1,0])
+        vrs = VGroup(*[seat([.55,-.1,0], .72, d, .55) for d in PIT_DEG])
+        vls = VGroup(*[inside([.55,-.1,0], .72, d, .55, .13) for d in PIT_DEG])
         self.add(ves,vrs,vls)
         self.at("fuses with an early endosome")
         recs,cargo=endo_receptors(True)
         lab=label("early endosome",30,TEXT).move_to([-1.75,-2.7,0])
         sorting_sweep=Arc(radius=ENDO_R+0.13,start_angle=0,angle=2.25,color=TEXT,stroke_width=4).move_arc_center_to(ENDO_C)
-        sorting_sweep.set_opacity(.55)
+        sorting_sweep.set_stroke(opacity=.55)
         sorting_sweep.add_updater(lambda m,dt: m.rotate(.34*dt,about_point=ENDO_C))
-        self.play(FadeOut(ves),ReplacementTransform(vrs,recs),ReplacementTransform(vls,cargo),
-                  w["endo"].animate.scale(1.08),FadeIn(lab),FadeIn(sorting_sweep),run_time=1.4)
+        self.play(VGroup(ves,vrs,vls).animate.shift(np.array([.20,-.19,0])-np.array([.55,-.1,0])),FadeIn(lab),run_time=.6)
+        self.play(FadeOut(VGroup(ves,vrs,vls)),FadeIn(recs),FadeIn(cargo),FadeIn(sorting_sweep),run_time=.8)
         self.at("arrived together")
         self.play(*[Indicate(VGroup(r,l),color=LDL,scale_factor=1.08) for r,l in zip(recs,cargo)],run_time=.9)
         self.at("they must part here")
@@ -399,7 +453,8 @@ class S07Fuse(SpokenScene):
         self.at("What is different")
         q=T("What is different about this compartment?",36,TEXT).move_to([0,3.35,0])
         shade=Rectangle(width=14.2,height=8,fill_color=BG,fill_opacity=.45,stroke_width=0)
-        focus=compartment(ENDO_C,ENDO_R*1.13,TEXT,NAVY,1)
+        focus=Circle(radius=ENDO_R*1.04,color=TEXT,stroke_width=8).move_to(ENDO_C)
+        VGroup(recs,cargo).set_z_index(3); focus.set_z_index(4); q.set_z_index(5); self.remove(brackets)
         self.play(FadeOut(w["drifters"]),FadeIn(shade),FadeIn(focus),FadeIn(q),run_time=.9)
         self.at("Think about it")
         self.play(focus.animate.scale(1.03),run_time=.55,rate_func=there_and_back)
@@ -409,14 +464,14 @@ class S07Fuse(SpokenScene):
 class S09Pause(Scene):
     def construct(self):
         world_base(self,dim=.5,ambient=False)
-        e=compartment(ENDO_C,ENDO_R*1.08,TEXT,NAVY,1)
+        e=compartment(ENDO_C,ENDO_R,TEXT,NAVY,1); held=VGroup(*endo_receptors(True))
         q=T("What is different about this compartment?",36,TEXT).move_to([0,3.35,0])
-        self.add(e,q)
+        self.add(e,held,q)
         sweep = Dot(e.get_top(), radius=.09, color=TEXT)
         orbit = Circle(radius=ENDO_R*1.08).move_to(ENDO_C)
         self.add(sweep)
-        self.play(e.animate.scale(1.08), MoveAlongPath(sweep, orbit), run_time=2.25, rate_func=there_and_back)
-        self.play(e.animate.scale(1.08), MoveAlongPath(sweep, orbit), run_time=2.25, rate_func=there_and_back)
+        self.play(MoveAlongPath(sweep, orbit), run_time=2.25, rate_func=there_and_back)
+        self.play(MoveAlongPath(sweep, orbit), run_time=2.25, rate_func=there_and_back)
 
 
 class S10Acid(SpokenScene):
@@ -437,7 +492,8 @@ class S10Acid(SpokenScene):
         self.at("proton pumps")
         self.play(FadeIn(pumps),FadeIn(plab),run_time=.65)
         pluses=VGroup(*[T("+",28,ROSE).move_to(ENDO_C+2.0*np.array([np.cos(a),np.sin(a),0])) for a in (.2,1.2,2.7)])
-        self.play(*[p.animate.move_to(ENDO_C+.62*(p.get_center()-ENDO_C)) for p in pluses],FadeIn(pluses),run_time=1.1)
+        self.play(FadeIn(pluses),run_time=.25)
+        self.play(*[p.animate.move_to(ENDO_C+.45*(p.get_center()-ENDO_C)) for p in pluses],run_time=.85)
         self.at("acid is the signal")
         self.play(FadeOut(plab), Indicate(acidlab,color=ROSE),run_time=.7)
         self.at("let go")
@@ -456,17 +512,33 @@ class S11Fork(SpokenScene):
         self.at("paths split")
         self.play(Indicate(recs,color=TEAL),Indicate(cargo,color=LDL),run_time=.7)
         tube=RoundedRectangle(corner_radius=.22,width=2.55,height=.44,color=GREY,stroke_width=6,
-                              fill_color=NAVY,fill_opacity=1).move_to([-.2,.35,0]).rotate(.55)
+                              fill_color=interpolate_color(ManimColor(WARM),ManimColor(ROSE),.24),fill_opacity=1).move_to([-.2,.35,0]).rotate(.55)
         self.at("thin tubule")
-        self.play(GrowFromPoint(tube,ENDO_C+UP*ENDO_R),run_time=.8)
-        marks=VGroup(*[receptor(0,0,.48,.55).move_to([-.95+.42*k,-.15+.25*k,0]) for k in range(4)])
-        self.play(ReplacementTransform(recs,marks),run_time=1.0)
+        w["endo"].set_z_index(1); cargo.set_z_index(3); recs.set_z_index(3)
+        fillc=interpolate_color(ManimColor(WARM),ManimColor(ROSE),.22)
+        d_=np.array([np.cos(.55),np.sin(.55),0]); full_tip=tube.get_center()+1.275*d_
+        def joined(k):
+            tip=ENDO_C+np.array([.55,.62,0])+k*(full_tip-ENDO_C-np.array([.55,.62,0])); base=tip-2.45*d_
+            stub=RoundedRectangle(corner_radius=.22,width=max(.46,np.linalg.norm(tip-base)),height=.44).rotate(.55).move_to((tip+base)/2)
+            u=Union(Circle(radius=ENDO_R).move_to(ENDO_C),stub)
+            return u.set_style(stroke_color=ROSE,stroke_width=7,fill_color=fillc,fill_opacity=1).set_z_index(1)
+        grow=ValueTracker(0.0); one=always_redraw(lambda: joined(grow.get_value()))
+        self.remove(w["endo"]); self.add(one)
+        self.play(grow.animate.set_value(1.0),run_time=.8)
+        # the receptors move along into the tubule's membrane: ligand end in its lumen, tail in the cytosol
+        ax,up=np.array([np.cos(.55),np.sin(.55),0]),np.array([-np.sin(.55),np.cos(.55),0])
+        marks=VGroup(*[seat(tube.get_center()+x*ax,.22,90+np.degrees(.55),.42) for x in (.0,.32,.64,.96)]).set_z_index(3)
+        turn=[-103.5,-171,121.5,54]
+        self.play(*[Rotate(r,a*DEGREES,about_point=ENDO_C) for r,a in zip(recs,turn)],run_time=.65)
+        self.play(FadeOut(recs),FadeIn(marks),run_time=.35)
         carrier=VGroup(tube,marks)
         self.at("pinches off")
-        self.play(carrier.animate.shift(UP*.35+RIGHT*.3),run_time=.65)
+        v_=.32*(full_tip-ENDO_C-np.array([.55,.62,0])); self.play(grow.animate.set_value(1.32),marks.animate.shift(v_),run_time=.25); tube.shift(v_)
+        self.remove(one); self.add(w["endo"],tube.set_z_index(1).set_stroke(ROSE)); tube.stretch_to_fit_width(tube.width)
+        self.play(carrier.animate.shift(UP*.15+RIGHT*.35),run_time=.4)
         self.at("back to the surface")
         surf=VGroup(*[receptor(x) for x in (-.6,-.2,.2,.6)])
-        self.play(carrier.animate.move_to([0,1.55,0]),run_time=.8)
+        self.play(carrier.animate.move_to([.3,1.3,0]),run_time=.8)
         self.play(FadeOut(carrier),FadeIn(surf),run_time=.65)
         self.at("ready to grip again")
         new=ldl_dot([.2,3.28,0],.18)
@@ -562,10 +634,10 @@ class S15Order(SpokenScene):
         bt=label("blocked",30,GREY).move_to([-2.9,1.55,0])
         self.play(FadeIn(block,shift=DOWN*.35),FadeIn(bt,shift=DOWN*.35),run_time=.7)
         self.at("stops its later handling")
-        self.play(*[l.animate.set_opacity(.25) for l in labs[1:]],FadeOut(gold),run_time=1.1)
+        self.play(*[l.animate.set_opacity(.25) for l in labs[1:]],teal.animate.set_stroke(opacity=.2),FadeOut(gold),run_time=1.1)
         self.at("reduce return rather than abolish it")
         self.play(FadeOut(block),FadeOut(bt),*[(l.animate.set_opacity(.55) if i==3 else l.animate.set_opacity(1))
-                  for i,l in enumerate(labs)],FadeIn(gold),run_time=1.1)
+                  for i,l in enumerate(labs)],teal.animate.set_stroke(opacity=1),FadeIn(gold),run_time=1.1)
         self.at("test each transition")
         self.play(*[Indicate(l,color=TEXT,scale_factor=1.12) for l in labs],run_time=.9)
         self.finish()
@@ -589,7 +661,7 @@ class S16Close(SpokenScene):
                   run_time=1.5,rate_func=linear)
         self.play(teal[0].animate.set_stroke(width=7),gold[0].animate.set_stroke(width=7),run_time=.5)
         self.at("patient's cells")
-        self.play(teal.animate.set_opacity(.2),gold.animate.set_opacity(.2),run_time=.5)
+        self.play(*[m.animate.set_stroke(opacity=.2) for m in (teal[0],gold[0])],*[m.animate.set_fill(opacity=.2) for m in (teal[1],gold[1])],run_time=.5)
         dishes=VGroup()
         for x in (-2.7,0,2.7):
             dish=VGroup(Ellipse(width=1.65,height=.48,color=GREY,stroke_width=4),

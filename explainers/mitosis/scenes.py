@@ -70,6 +70,20 @@ def fibre(pole, kin, phase=0):
     return g.set_z_index(0)
 
 
+def wrong_fibre(pole, p):
+    """The far pole's fiber: it passes in front of the near sister and holds the SAME kinetochore as the right pole's fiber."""
+    g=VGroup(VMobject(color=RED,stroke_width=6),Dot(radius=.08,color=TEXT))
+    g._t=0
+    def live(m,dt):
+        m._t+=dt
+        a,b=pole.get_center(),p.kR.get_center(); s=.30*min(p.height,4.6)
+        c1=a+(b-a)*.45+DOWN*s*1.15; c2=b+np.array([-.55*s,-s*1.15,0])
+        m[0].set_points_as_corners([(1-t)**3*a+3*t*(1-t)**2*c1+3*t*t*(1-t)*c2+t**3*b for t in np.linspace(0,1,40)])
+        m[1].move_to(m[0].point_from_proportion((m._t*.33)%1))
+    live(g,0);g.add_updater(live)
+    return g.set_z_index(6)
+
+
 class Panel(VGroup):
     def __init__(self, count=1, human=False, go=False):
         super().__init__()
@@ -194,7 +208,7 @@ class World:
         if count: self.add_wave(self.stuck); self.scene.add(self.wave)
         self.panel.change(self.scene,count,human,go)
 
-    def focus(self,p,arms=False,animate=True):
+    def focus(self,p,arms=False,animate=True,stay=False):
         others=VGroup(*[q for q in self.pairs if q is not p])
         p.clear_updaters(recursive=False)
         # The other chromosomes stay visible in a quiet context inset, never behind the hero.
@@ -202,6 +216,15 @@ class World:
             for f in self.links[id(q)]:
                 if f is not None: f.strength=.15
         scale=4.56/p.height
+        if stay:
+            # the other chromosomes stay where they are, lined up between the poles, only dimmed
+            for q in others: q.clear_updaters(recursive=False); q.set_z_index(1)
+            dim=[others.animate.set_opacity(.16),self.cell.animate.set_stroke(opacity=.4),p.animate.scale(scale).move_to([-.6,-.45,0])]
+            if animate: self.scene.play(*dim,run_time=.8)
+            else:
+                others.set_opacity(.16);self.cell.set_stroke(opacity=.4);p.scale(scale).move_to([-.6,-.45,0])
+            sway(p,amplitude=.065)
+            return p
         if animate:
             self.scene.play(others.animate.scale(.4).move_to([-4.15,.85,0]).set_opacity(.4),
                 self.cell.animate.set_stroke(opacity=.4),p.animate.scale(scale).move_to([-.6,-.45,0]),run_time=.8)
@@ -636,17 +659,18 @@ class S19Oneway(SpokenScene):
         self.finish()
 
 
-def split_all(scene,w,lag=False,run_time=1.5,near=False):
+def split_all(scene,w,lag=False,run_time=1.5,near=False,tight=False):
     anim=[]
+    Y=lambda m:-.62+(m.get_y()+.62)*.55 if tight else m.get_y()
     for i,p in enumerate(w.pairs):
         p.clear_updaters()
-        anim.extend([p.rings.animate.set_opacity(0),p.L.animate.move_to([(-1.5 if near else -4.1)+(i%4)*.22,p.L.get_y(),0])])
-        if not (lag and p is w.hero): anim.append(p.R.animate.move_to([(1.0 if near else 3.5)+(i%4)*.22,p.R.get_y(),0]))
+        anim.extend([p.rings.animate.set_opacity(0),p.L.animate.move_to([(-4.6+(i%12)*.15 if lag else (-1.5 if near else -4.3 if tight else -4.1)+(i%4)*(.42 if tight else .22)),(.25-(i//12)*.58 if lag else Y(p.L)),0])])
+        if not (lag and p is w.hero): anim.append(p.R.animate.move_to([(2.95+(i%12)*.15 if lag else (1.0 if near else 3.4 if tight else 3.5)+(i%4)*(.42 if tight else .22)),(.25-(i//12)*.58 if lag else Y(p.R)),0]))
     scene.play(*anim,run_time=run_time)
 
 
 def nuclei(scene):
-    g=VGroup(*[Ellipse(width=2.9,height=4.5,color=GREY,stroke_width=3,fill_color=GREY,fill_opacity=.08).move_to([x,-.65,0]) for x in [-3.8,3.8]])
+    g=VGroup(*[Ellipse(width=2.6,height=3.4,color=GREY,stroke_width=3,fill_color=GREY,fill_opacity=.08).move_to([x,-.62,0]) for x in [-3.78,3.78]])
     scene.play(Create(g),run_time=.8)
     return g
 
@@ -688,8 +712,8 @@ class S21Blind(SpokenScene):
             w.pl.animate.shift(RIGHT*.35),w.pr.animate.shift(LEFT*.35),run_time=.9)
         for i,p in enumerate(w.pairs):sway(p,amplitude=.035,phase=i*.7)
         self.at('sometimes 1 kinetochore')
-        p=w.focus(w.hero)
-        extra=fibre(w.pl,p.kR);self.add(extra)
+        p=w.focus(w.hero,stay=True)
+        extra=wrong_fibre(w.pl,p);self.add(extra)
         self.at('gripped from both poles')
         self.play(Indicate(p.kR,color=ORANGE,scale_factor=1.3),run_time=.6)
         self.play(Transform(h,label('merotelic',-1.8,3.12,RED,36,8.5)),run_time=.4)
@@ -707,8 +731,8 @@ class S22Lag(SpokenScene):
     def construct(self):
         w=World(self,human=True,count=0,go=True)
         original=[p.copy() for p in w.pairs]
-        w.focus(w.hero,animate=False)
-        extra=fibre(w.pl,w.hero.kR);self.add(extra)
+        w.focus(w.hero,animate=False,stay=True)
+        extra=wrong_fibre(w.pl,w.hero);self.add(extra)
         self.at('anaphase can start')
         self.play(*[Transform(p,old) for p,old in zip(w.pairs,original)],run_time=.8)
         for f in w.fibres:f.strength=1.0
@@ -720,6 +744,11 @@ class S22Lag(SpokenScene):
         self.at('its chromatid can lag')
         heading(self,'can lag',RED)
         self.play(w.hero.R.animate.scale(2.4),run_time=.5)
+        keep=[q for q in w.links[id(w.hero)] if q is not None]
+        for q in w.fibres:
+            if q not in keep: q.strength=0.0          # the fibers are gone before the envelopes form
+        for q in w.search: q.clear_updaters()
+        w.search.set_opacity(0)
         nuclei(self)
         self.finish()
 
@@ -730,25 +759,34 @@ class S23Fate(SpokenScene):
         # Rebuild the preceding scene's final positions without replaying its action.
         for i,p in enumerate(w.pairs):
             p.clear_updaters();p.rings.set_opacity(0)
-            p.L.move_to([-4.1+(i%4)*.22,p.L.get_y(),0])
-            if p is not w.hero:p.R.move_to([3.5+(i%4)*.22,p.R.get_y(),0])
+            y=.25-(i//12)*.58
+            p.L.move_to([-4.6+(i%12)*.15,y,0])
+            if p is not w.hero:p.R.move_to([2.95+(i%12)*.15,y,0])
         w.hero.R.scale(2.4)
-        n=VGroup(*[Ellipse(width=2.9,height=4.5,color=GREY,stroke_width=3,fill_color=GREY,fill_opacity=.08).move_to([x,-.65,0]) for x in [-3.8,3.8]])
+        for q in w.search: q.clear_updaters()
+        w.search.set_opacity(0)
+        keep=[q for q in w.links[id(w.hero)] if q is not None]
+        for q in w.fibres:
+            if q not in keep: q.strength=0.0
+        extra=wrong_fibre(w.pl,w.hero);self.add(extra)
+        n=VGroup(*[Ellipse(width=2.6,height=3.4,color=GREY,stroke_width=3,fill_color=GREY,fill_opacity=.08).move_to([x,-.62,0]) for x in [-3.78,3.78]])
         self.add(n)
         self.at('in 2 human cell lines')
         h=heading(self,'two human cell lines')
         self.at('most lagging chromosomes')
         late=w.hero.R
+        extra.clear_updaters();self.play(FadeOut(extra),run_time=.3)
+        for q in keep: q.strength=0.0
         late.set_opacity(.8)
-        alternate=late.copy().set_opacity(.45);self.add(alternate)
-        self.play(late.animate.move_to([3.4,-.6,0]),run_time=.9)
+        alternate=late.copy().set_opacity(.8).move_to([1.35,-.6,0])
+        self.play(late.animate.move_to([3.4,-.6,0]),run_time=.6)
         self.play(Transform(h,label('most rejoin',-1.8,3.12,BLUE,36,8.5)),run_time=.4)
         self.at('a minority ended up')
-        self.add(label('alternative outcomes',0,-3.4,TEXT,30,11))
+        self.add(label('alternative outcomes',0,-3.4,TEXT,30,11));self.play(FadeIn(alternate),late.animate.set_opacity(.15),run_time=.3)
         small=Ellipse(width=1.05,height=1.5,color=GREY,stroke_width=3).move_to(alternate)
         self.play(Create(small),run_time=.7)
         self.at('small separate nucleus')
-        self.add(label('micronucleus',0,1.3,RED,30,5))
+        self.add(label('micronucleus',1.0,1.3,RED,30,5))
         self.finish()
 
 
@@ -759,6 +797,7 @@ class S24Return(SpokenScene):
         h=heading(self,'attached ≠ error-free',TEXT)
         self.at('tension sorts the grips')
         w.detach(w.hero)
+        self.play(w.hero.kR.animate.move_to(w.hero.R[0].get_right()),run_time=.2)
         w.panel.change(self,2)
         self.at('taught ones tend to stay')
         self.play(Indicate(w.other,color=BLUE,scale_factor=1.12),run_time=.6)
@@ -773,8 +812,11 @@ class S24Return(SpokenScene):
         self.add(sep)
         self.play(Wiggle(sep),w.hero.rings.animate.set_opacity(0),run_time=.5)
         self.play(FadeOut(sep),run_time=.15)
-        split_all(self,w,run_time=1.0)
+        split_all(self,w,run_time=1.0,tight=True)
         self.at('part for good')
+        for q in w.fibres: q.strength=0.0
+        for q in w.search: q.clear_updaters()
+        w.search.set_opacity(0)
         nuclei(self)
         self.finish()
 
