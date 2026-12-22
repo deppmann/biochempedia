@@ -198,13 +198,13 @@ def build_stat_block(label="STAT", color=STAT_COL, notch_style=None, side=1):
 
 
 def build_stat_dimer(label="STAT", color=STAT_COL, with_p=True):
-    """Paired STAT dimer with gold 'P' badges clearly outside each unit."""
-    s_l = boxed_label(label, color=color, size=24, box=(1.22, 0.56), fill_opacity=0.34).shift(LEFT * 0.66)
-    s_r = boxed_label(label, color=color, size=24, box=(1.22, 0.56), fill_opacity=0.34).shift(RIGHT * 0.66)
+    """Paired STAT dimer held together at the seam by two phosphotyrosines, each in the other STAT's SH2 domain."""
+    s_l = boxed_label(label, color=color, size=24, box=(1.22, 0.56), fill_opacity=0.34).shift(LEFT * 0.80)
+    s_r = boxed_label(label, color=color, size=24, box=(1.22, 0.56), fill_opacity=0.34).shift(RIGHT * 0.80)
     g = VGroup(s_l, s_r)
     if with_p:
-        p_l = build_p_tag(s_l.get_left() + LEFT * 0.38)
-        p_r = build_p_tag(s_r.get_right() + RIGHT * 0.38)
+        p_l = build_p_tag(UP * 0.24).scale(0.8)
+        p_r = build_p_tag(DOWN * 0.24).scale(0.8)
         g.add(p_l, p_r)
         g.p_tags = VGroup(p_l, p_r)
     g.left_stat, g.right_stat = s_l, s_r
@@ -412,6 +412,7 @@ class S03TwoReceptors(SpokenScene):
         rec_l = build_receptor_pair(-3.0, EPO_REC_COL, membrane_y=1.85, spread=0.46, tail_len=1.80, bracket_style="square", notch_style="tri")
         rec_r = build_receptor_pair(2.8, IMM_REC_COL, membrane_y=1.85, spread=0.46, tail_len=1.80, bracket_style="angle", notch_style="square")
 
+        rec_r[1].set_color("#A78BFA")
         self.add(world, mem_lab, dna_lab, rec_l, rec_r, scope_tag("schematic"))
         vs_line = DashedLine([0, 1.60, 0], [0, -1.85, 0], color=MEMBRANE_COL, stroke_width=3.0)
         vs_line.layout_ok = True
@@ -427,28 +428,28 @@ class S03TwoReceptors(SpokenScene):
 
         self.at("red blood cell")
         p_l = build_p_tag(rec_l.notch_pts[1] + RIGHT * 0.36)
-        stat_l = build_stat_dimer("STAT", STAT_COL).move_to([-3.5, -0.36, 0])
-        arr_l = Arrow([-3.5, -1.00, 0], [-3.5, -1.65, 0], color=STAT_COL, stroke_width=5.0, buff=0.04)
-        rbc_lab = T("Red blood cells", 24, JAK2_COL, weight=BOLD).move_to([-1.40, -1.18, 0])
+        stat_l = build_stat_dimer("STAT", STAT_COL).move_to([-3.0, -0.50, 0])
+        arr_l = Arrow([-3.0, -1.22, 0], [-3.0, -1.80, 0], color=STAT_COL, stroke_width=5.0, buff=0.04)
+        rbc_lab = T("Red blood cells", 24, JAK2_COL, weight=BOLD).move_to([-0.62, 3.05, 0])
         rbc_icon = build_red_cells(3).next_to(rbc_lab, DOWN, buff=0.14)
         self.play(FadeIn(p_l), FadeIn(stat_l), run_time=0.5)
-        self.play(stat_l.animate.move_to([-3.5, -0.62, 0]), GrowArrow(arr_l), FadeIn(rbc_lab), FadeIn(rbc_icon), run_time=1.8)
+        self.play(stat_l.animate.move_to([-3.0, -0.80, 0]), GrowArrow(arr_l), FadeIn(rbc_lab), FadeIn(rbc_icon), run_time=1.8)
 
         self.at("in immune cells")
         imm_lab = T("Immune receptor", 28, IMM_REC_COL, weight=BOLD).move_to([2.8, 3.35, 0])
         jak3_l = boxed_label("JAK3", JAK3_COL, 26, box=(1.22, 0.56), fill_opacity=0.34).next_to(rec_r.bracket_pts[0], LEFT, buff=0.06)
-        jak3_r = boxed_label("JAK3", JAK3_COL, 26, box=(1.22, 0.56), fill_opacity=0.34).next_to(rec_r.bracket_pts[1], RIGHT, buff=0.06)
+        jak3_r = boxed_label("JAK1", JAK1_COL, 26, box=(1.22, 0.56), fill_opacity=0.34).next_to(rec_r.bracket_pts[1], RIGHT, buff=0.06)
         imm_oval = build_cytokine("").move_to(rec_r.cup_center + UP * 0.08 + LEFT * 1.35)
         self.play(FadeIn(imm_lab), FadeIn(jak3_l), FadeIn(jak3_r), FadeIn(imm_oval), run_time=1.0)
         self.play(imm_oval.animate.move_to(rec_r.cup_center + UP * 0.08), run_time=1.4)
 
-        p_r = build_p_tag(rec_r.notch_pts[0] + LEFT * 0.36)
-        stat_r = build_stat_dimer("STAT", STAT2_COL).move_to([2.3, -0.36, 0])
-        arr_r = Arrow([2.3, -1.00, 0], [2.3, -1.65, 0], color=STAT2_COL, stroke_width=5.0, buff=0.04)
-        imm_cell_lab = T("Immune cells", 24, IMM_REC_COL, weight=BOLD).move_to([4.60, -1.18, 0])
+        p_r = build_p_tag(rec_r.notch_pts[1] + RIGHT * 0.36)      # the docking site is on the partner chain, not on the shared JAK3 chain
+        stat_r = build_stat_dimer("STAT", STAT2_COL).move_to([2.8, -0.50, 0])
+        arr_r = Arrow([2.8, -1.22, 0], [2.8, -1.80, 0], color=STAT2_COL, stroke_width=5.0, buff=0.04)
+        imm_cell_lab = T("Immune cells", 24, IMM_REC_COL, weight=BOLD).move_to([5.15, 2.92, 0])
         imm_icon = build_immune_cells(3).next_to(imm_cell_lab, DOWN, buff=0.14)
         self.play(FadeIn(p_r), FadeIn(stat_r), run_time=0.4)
-        self.play(stat_r.animate.move_to([2.3, -0.62, 0]), GrowArrow(arr_r), FadeIn(imm_cell_lab), FadeIn(imm_icon), run_time=1.5)
+        self.play(stat_r.animate.move_to([2.8, -0.80, 0]), GrowArrow(arr_r), FadeIn(imm_cell_lab), FadeIn(imm_icon), run_time=1.5)
 
         self.at("different tails")
         cap = caption("Different tails assign different JAKs to different jobs.", size=28, color=GOLD, y=-3.28)
@@ -640,29 +641,34 @@ class S08SocsFeedback(SpokenScene):
 
         rec_l = build_receptor_pair(-2.8, EPO_REC_COL, membrane_y=1.85, spread=0.42, tail_len=1.80, bracket_style="square")
         epo_l = build_cytokine("EPO").move_to(rec_l.cup_center + UP * 0.28)
-        jak_l_p = boxed_label("Pseudo", PSEUDO_COL, 24, box=(1.26, 0.50), fill_opacity=0.34).next_to(rec_l.bracket_pts[1], RIGHT, buff=0.06).set_y(1.25)
+        jak_l_p = boxed_label("Pseudo", PSEUDO_COL, 24, box=(1.26, 0.50), fill_opacity=0.34).next_to(rec_l.bracket_pts[1], RIGHT, buff=0.20).set_y(1.25)
         jak_l_k = boxed_label("Kinase", JAK2_COL, 24, box=(1.26, 0.50), fill_opacity=0.34).next_to(jak_l_p, DOWN, buff=0.10)
 
+        whole = VGroup(SurroundingRectangle(VGroup(jak_l_p, jak_l_k), color=JAK2_COL, buff=0.10, corner_radius=0.12, stroke_width=3), T("JAK2", 24, JAK2_COL).next_to(jak_l_p, RIGHT, buff=0.22))
         rec_r = build_receptor_pair(2.6, EPO_REC_COL, membrane_y=1.85, spread=0.42, tail_len=1.80, bracket_style="square")
         epo_r = build_cytokine("EPO").move_to(rec_r.cup_center + UP * 0.28)
         jak_r = boxed_label("JAK2", JAK2_COL, 26, box=(1.22, 0.56), fill_opacity=0.34).next_to(rec_r.bracket_pts[1], RIGHT, buff=0.06)
 
+        # a JAK2 on every chain, and a phosphotyrosine on each tail for SOCS to hold
+        more = VGroup(*[boxed_label("JAK2", JAK2_COL, 26, box=(1.22, 0.56), fill_opacity=0.34).next_to(r_.bracket_pts[0], LEFT, buff=0.06) for r_ in (rec_l, rec_r)],
+                      build_p_tag([-2.38, 0.02, 0]), build_p_tag([3.02, 0.36, 0]))
         dimer = build_stat_dimer("STAT", STAT_COL).move_to([-0.2, -0.25, 0])
         title = T("Brake 2: SOCS negative feedback", 28, SOCS_COL, weight=BOLD).move_to([0, 3.55, 0])
 
-        self.add(world, mem_lab, dna_lab, rec_l, epo_l, jak_l_p, jak_l_k, rec_r, epo_r, jak_r, dimer, title, scope_tag("schematic"))
+        self.add(world, mem_lab, dna_lab, rec_l, epo_l, jak_l_p, jak_l_k, rec_r, epo_r, jak_r, more, whole, dimer, title, scope_tag("schematic"))
         self.play(dimer.animate.move_to([-0.2, -2.10, 0]), run_time=3.6)
 
         self.at("genes that stats switch on")
         gene_box = RoundedRectangle(corner_radius=0.10, width=2.2, height=0.54, stroke_color=SOCS_COL, stroke_width=3.5, fill_color=SOCS_COL, fill_opacity=0.28).move_to([2.4, -2.65, 0])
         gene_lab = T("SOCS gene", 24, SOCS_COL, weight=BOLD).next_to(gene_box, RIGHT, buff=0.42)
         self.play(Create(gene_box), FadeIn(gene_lab), run_time=1.3)
-        tx_arrow = Arrow([2.4, -2.30, 0], [2.4, -1.60, 0], color=SOCS_COL, stroke_width=4.0)
-        self.play(GrowArrow(tx_arrow), run_time=1.6)
+        mrna = VMobject(color=SOCS_COL, stroke_width=6).set_points_smoothly([np.array([1.5 + 0.2 * k, -2.20 + 0.07 * (-1) ** k, 0]) for k in range(10)])
+        mrna = VGroup(mrna, T("mRNA", 24, SOCS_COL).next_to(mrna, RIGHT, buff=0.12))
+        self.play(Create(mrna[0]), FadeIn(mrna[1]), run_time=1.6)
 
         self.at("suppressors of cytokine signaling")
         socs_def = T("SOCS: Suppressor of Cytokine Signaling", 26, SOCS_COL).move_to([0.0, -3.28, 0])
-        self.play(FadeIn(socs_def), FadeOut(tx_arrow), run_time=1.4)
+        self.play(FadeIn(socs_def), mrna.animate.move_to([2.9, -1.30, 0]), run_time=1.4)
 
         self.at("after a delay")
         clock_ring = Circle(radius=0.40, color=GOLD, stroke_width=4.0).move_to([-5.0, -0.35, 0])
@@ -673,22 +679,22 @@ class S08SocsFeedback(SpokenScene):
             color=GOLD, stroke_width=4.0,
         ))
         delay_lab = T("Delay", 26, GOLD, weight=BOLD).next_to(clock_ring, DOWN, buff=0.14)
-        socs1 = build_socs_shield("SOCS").move_to([2.0, -1.35, 0])
-        socs2 = build_socs_shield("SOCS").move_to([3.6, -1.35, 0])
+        socs1 = build_socs_shield("SOCS").move_to([1.6, -0.85, 0])
+        socs2 = build_socs_shield("SOCS").move_to([3.4, -0.85, 0])
         self.play(FadeIn(clock_ring), FadeIn(delay_lab), run_time=0.3)
         self.add(hand)
-        self.play(ang.animate.set_value(PI / 2 - TAU), FadeIn(socs1, shift=UP * 0.25), FadeIn(socs2, shift=UP * 0.25), run_time=1.6)
+        self.play(ang.animate.set_value(PI / 2 - TAU), FadeIn(socs1), FadeIn(socs2), FadeOut(mrna), run_time=1.6)
 
         self.at("dock on the active receptor")
         self.play(
-            socs1.animate.move_to(jak_l_k.get_center() + DOWN * 0.85),
-            socs2.animate.move_to(jak_r.get_center() + DOWN * 0.78),
+            socs1.animate.move_to(jak_l_k.get_center() + DOWN * 0.66),
+            socs2.animate.move_to(jak_r.get_center() + DOWN * 0.66),
             run_time=1.5,
         )
 
         self.at("block the jack directly")
         blk_lab = boxed_label("Blocks JAK", SOCS_COL, 26, fill_opacity=0.30).move_to([-2.8, -0.80, 0])
-        self.play(FadeOut(jak_l_k), socs1.animate.move_to(jak_l_k.get_center() + DOWN * 0.10), FadeIn(blk_lab), run_time=1.2)
+        self.play(jak_l_k.animate.set_color(GREY), socs1.animate.move_to(jak_l_k.get_center() + DOWN * 0.55), FadeIn(blk_lab), run_time=1.2)
 
         self.at("tag the complex")
         beads = VGroup(*[
@@ -706,37 +712,41 @@ class S09StuckOn(SpokenScene):
         mem = build_membrane(y=2.25)
         mem_lab = T("Membrane", 26, TEXT).move_to([-5.35, 2.78, 0])
         rec = build_receptor_pair(-0.4, EPO_REC_COL, membrane_y=2.25, spread=1.95, tail_len=2.60, bracket_style="square")
+        for c_ in rec: c_[4].rotate(PI, axis=UP, about_point=c_[3].get_start())      # each JAK2 is held by its own tail
         no_epo = T("No EPO outside", 28, CYTOKINE_COL, weight=BOLD).move_to([-0.4, 3.25, 0])
 
-        pseudo_l = boxed_label("Pseudo", PSEUDO_COL, 24, box=(1.36, 0.56), fill_opacity=0.34).move_to([-1.45, 1.25, 0])
-        kin_l = boxed_label("Kinase", JAK2_COL, 24, box=(1.36, 0.56), fill_opacity=0.34).next_to(pseudo_l, DOWN, buff=0.16)
-        pseudo_r = boxed_label("Pseudo", PSEUDO_COL, 24, box=(1.36, 0.56), fill_opacity=0.34).move_to([0.65, 1.25, 0])
-        kin_r = boxed_label("Kinase", JAK2_COL, 24, box=(1.36, 0.56), fill_opacity=0.34).next_to(pseudo_r, DOWN, buff=0.16)
+        pseudo_l = boxed_label("Pseudo", PSEUDO_COL, 24, box=(1.36, 0.56), fill_opacity=0.34).move_to([-1.36, 1.25, 0])
+        kin_l = boxed_label("Kinase", JAK2_COL, 24, box=(1.36, 0.56), fill_opacity=0.34).next_to(pseudo_l, DOWN, buff=0.30)
+        pseudo_r = boxed_label("Pseudo", PSEUDO_COL, 24, box=(1.36, 0.56), fill_opacity=0.34).move_to([0.56, 1.25, 0])
+        kin_r = boxed_label("Kinase", JAK2_COL, 24, box=(1.36, 0.56), fill_opacity=0.34).next_to(pseudo_r, DOWN, buff=0.30)
 
+        link_l, link_r = [Line(p_.get_bottom(), k_.get_top(), color=JAK2_COL, stroke_width=4) for p_, k_ in ((pseudo_l, kin_l), (pseudo_r, kin_r))]      # two lobes of ONE JAK2
+        box_l, box_r = [SurroundingRectangle(VGroup(p_, k_), color=JAK2_COL, buff=0.09, corner_radius=0.12, stroke_width=3) for p_, k_ in ((pseudo_l, kin_l), (pseudo_r, kin_r))]
+        name_l, name_r = T("JAK2", 24, JAK2_COL).next_to(kin_l, DOWN, buff=0.18), T("JAK2", 24, JAK2_COL).next_to(kin_r, DOWN, buff=0.18)
         status = T("Restrained (OFF)", 28, PSEUDO_COL, weight=BOLD).move_to([-4.35, -1.55, 0])
         self.add(mem, mem_lab, scope_tag("schematic"))
         self.play(Create(rec), FadeIn(no_epo), run_time=1.6)
         self.play(
             FadeIn(pseudo_l, shift=DOWN * 0.2), FadeIn(kin_l, shift=UP * 0.25),
             FadeIn(pseudo_r, shift=DOWN * 0.2), FadeIn(kin_r, shift=UP * 0.25),
-            FadeIn(status), run_time=1.8,
+            FadeIn(status), FadeIn(link_l), FadeIn(link_r), FadeIn(box_l), FadeIn(box_r), FadeIn(name_l), FadeIn(name_r), run_time=1.8,
         )
 
         self.at("the pseudokinase lobe")
-        clamp_l = Arrow(pseudo_l.get_bottom(), kin_l.get_top(), color=PSEUDO_COL, stroke_width=5.0, buff=0.02)
-        clamp_r = Arrow(pseudo_r.get_bottom(), kin_r.get_top(), color=PSEUDO_COL, stroke_width=5.0, buff=0.02)
+        clamp_l = VGroup(Line(pseudo_l.get_bottom(), kin_l.get_top() + UP * 0.04, color=PSEUDO_COL, stroke_width=6), Line(kin_l.get_top() + UP * 0.04 + LEFT * 0.42, kin_l.get_top() + UP * 0.04 + RIGHT * 0.42, color=PSEUDO_COL, stroke_width=8))
+        clamp_r = VGroup(Line(pseudo_r.get_bottom(), kin_r.get_top() + UP * 0.04, color=PSEUDO_COL, stroke_width=6), Line(kin_r.get_top() + UP * 0.04 + LEFT * 0.42, kin_r.get_top() + UP * 0.04 + RIGHT * 0.42, color=PSEUDO_COL, stroke_width=8))
         clamp_l.layout_ok = True
         clamp_r.layout_ok = True
-        self.play(GrowArrow(clamp_l), GrowArrow(clamp_r), run_time=1.4)
-        self.play(kin_l.animate.shift(DOWN * 0.25), kin_r.animate.shift(DOWN * 0.25), run_time=1.8)
-        self.play(kin_l.animate.shift(UP * 0.25), kin_r.animate.shift(UP * 0.25), run_time=1.8)
+        self.play(Create(clamp_l), Create(clamp_r), run_time=1.4)
+        self.play(Indicate(VGroup(clamp_l, kin_l), color=PSEUDO_COL, scale_factor=1.04), Indicate(VGroup(clamp_r, kin_r), color=PSEUDO_COL, scale_factor=1.04), run_time=1.8)
+        self.play(Indicate(clamp_l, color=PSEUDO_COL, scale_factor=1.06), Indicate(clamp_r, color=PSEUDO_COL, scale_factor=1.06), run_time=1.8)
 
         self.at("one amino acid change")
         pv_lab = T("Polycythaemia vera", 28, CYTOKINE_COL, weight=BOLD).move_to([4.05, 3.25, 0])
         dot_l = Dot(pseudo_l.get_corner(UR), radius=0.09, color=CYTOKINE_COL)
         dot_r = Dot(pseudo_r.get_corner(UL), radius=0.09, color=CYTOKINE_COL)
-        v617_l = T("V617F", 24, CYTOKINE_COL, weight=BOLD).next_to(pseudo_l, UP, buff=0.20)
-        v617_r = T("V617F", 24, CYTOKINE_COL, weight=BOLD).next_to(pseudo_r, UP, buff=0.20)
+        v617_l = T("V617F", 24, CYTOKINE_COL, weight=BOLD).next_to(pseudo_l, UP, buff=0.14)
+        v617_r = T("V617F", 24, CYTOKINE_COL, weight=BOLD).next_to(pseudo_r, UP, buff=0.14)
         self.play(FadeIn(pv_lab), FadeIn(dot_l, scale=1.6), FadeIn(dot_r, scale=1.6), FadeIn(v617_l), FadeIn(v617_r), run_time=1.5)
         self.play(dot_l.animate.scale(1.45), dot_r.animate.scale(1.45), run_time=0.8)
         self.play(dot_l.animate.scale(1 / 1.45), dot_r.animate.scale(1 / 1.45), run_time=1.8)
@@ -746,26 +756,26 @@ class S09StuckOn(SpokenScene):
         self.play(FadeOut(clamp_l), FadeOut(clamp_r), swap(status, status_weak, run_time=0.9), run_time=0.9)
 
         self.at("helps two jacks pair")
-        pair_l = VGroup(pseudo_l, dot_l, v617_l)
-        pair_r = VGroup(pseudo_r, dot_r, v617_r)
-        self.play(pair_l.animate.shift(RIGHT * 0.20), pair_r.animate.shift(LEFT * 0.20), run_time=1.5)
+        pair_l = VGroup(rec[0], box_l, name_l, link_l, pseudo_l, kin_l, dot_l, v617_l)      # the receptor chains come together with their JAKs
+        pair_r = VGroup(rec[1], box_r, name_r, link_r, pseudo_r, kin_r, dot_r, v617_r)
+        self.play(pair_l.animate.shift(RIGHT * 0.17), pair_r.animate.shift(LEFT * 0.17), run_time=1.5)
 
         self.at("then fires")
-        p1 = build_p_tag([-2.75, 0.53, 0])
-        p2 = build_p_tag([1.95, 0.53, 0])
-        p3 = build_p_tag([-1.75, -0.20, 0])
-        p4 = build_p_tag([0.95, -0.20, 0])
+        p1 = build_p_tag([-2.38, 0.05, 0])
+        p2 = build_p_tag([1.58, 0.05, 0])
+        p3 = build_p_tag([-1.19, -0.07, 0])
+        p4 = build_p_tag([0.39, -0.07, 0])
         status_on = T("Active without EPO", 28, JAK2_COL, weight=BOLD).move_to([-4.25, -1.55, 0])
         self.play(
-            FadeIn(p1, scale=1.4), FadeIn(p2, scale=1.4), FadeIn(p3, scale=1.4), FadeIn(p4, scale=1.4),
+            FadeIn(p1, scale=1.4), FadeIn(p2, scale=1.4), FadeIn(p3, scale=1.4), FadeIn(p4, scale=1.4), FadeOut(name_l, run_time=0.3), FadeOut(name_r, run_time=0.3),
             swap(status_weak, status_on, run_time=1.4),
             run_time=1.4,
         )
 
         self.at("producing too many red cells")
         stats = VGroup(
-            build_stat_dimer("STAT", STAT_COL, with_p=False).move_to([-0.4, -1.25, 0]),
-            build_stat_dimer("STAT", STAT_COL, with_p=False).move_to([-0.4, -2.15, 0]),
+            build_stat_dimer("STAT", STAT_COL).move_to([-0.4, -1.25, 0]),
+            build_stat_dimer("STAT", STAT_COL).move_to([-0.4, -2.15, 0]),
         )
         rbc_many = VGroup(build_red_cells(4), build_red_cells(4)).arrange(DOWN, buff=0.14).move_to([4.0, -1.75, 0])
         rbc_lab = T("Too many red cells", 26, JAK2_COL, weight=BOLD).next_to(rbc_many, UP, buff=0.16)

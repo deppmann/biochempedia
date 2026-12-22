@@ -60,7 +60,7 @@
   type Step = {
     name: string; enzyme: string; atoms: Atom[]; bonds: [number, number][];
     leaving?: number[]; co2: number; pairs: number; note: string;
-    co2Orange?: number;   // turn summary frames: share of each CO₂ pill drawn orange
+    co2Orange?: number; share?: number;   // turn summary frames: share of each CO₂ pill drawn orange
     co2Src?: string;      // text after the CO₂ count
     progress?: string;    // overrides "Step n / 9"
     caption?: string;     // extra orange caption above the orange arm
@@ -94,8 +94,8 @@
     { name: 'Oxaloacetate (regenerated)', enzyme: 'malate dehydrogenase', atoms: S4('C=O'), bonds: chainBonds(4), co2: 2, pairs: 4, note: 'NADH #3 is loaded: the fourth electron pair. Half the pairs came during the rebuild, after both CO₂ had gone. Your two labeled carbons are still here; they only leave in later turns.' },
   ];
   const TURNS: Step[] = [
-    { ...STEPS[8], name: 'Turn 2 (summary)', enzyme: 'summary of a second full turn', co2: 2, pairs: 4, co2Orange: 0.5, co2Src: 'carrying all of the old carbonyl label', progress: 'Turn 2', note: 'Turn 2: both ends of the oxaloacetate leave, taking all of the old carbonyl label. Each CO₂ has even odds of being the labeled one.' },
-    { ...STEPS[8], name: 'Turn 3 (summary)', enzyme: 'summary of a third full turn', co2: 2, pairs: 4, co2Orange: 0.25, co2Src: 'carrying half of the methyl label', progress: 'Turn 3', note: 'Turn 3: half of the methyl label leaves; the rest waits. A middle carbon must first reach an end, and each turn does that only half the time.' },
+    { ...STEPS[8], name: 'Turn 2 (summary)', enzyme: 'summary of a second full turn', co2: 2, pairs: 4, co2Orange: 0.5, share: 0.25, co2Src: 'carrying all of the old carbonyl label', progress: 'Turn 2', note: 'Turn 2: both ends of the oxaloacetate leave, taking all of the old carbonyl label. Each CO₂ has even odds of being the labeled one. The orange slice in each carbon is now its odds of being labeled.' },
+    { ...STEPS[8], name: 'Turn 3 (summary)', enzyme: 'summary of a third full turn', co2: 2, pairs: 4, co2Orange: 0.25, share: 0.125, co2Src: 'carrying half of the methyl label', progress: 'Turn 3', note: 'Turn 3: half of the methyl label leaves; the rest waits. A middle carbon must first reach an end, and each turn does that only half the time. The orange slice in each carbon is now its odds of being labeled.' },
   ];
   const FRAMES: Step[] = [...STEPS, ...TURNS];
   const LAST_STEP = STEPS.length - 1;
@@ -118,8 +118,9 @@
       const isNew = animate && joined > 0 && a.o === 'A';
       const atom = el('g', isNew ? { class: 'cct-pop', style: `transform-origin:${x}px ${y}px` } : {});
       if (a.o === 'S') {
-        atom.appendChild(el('path', { d: `M${x},${y - r} A${r},${r} 0 0 0 ${x},${y + r} Z`, fill: ORANGE }));
-        atom.appendChild(el('path', { d: `M${x},${y - r} A${r},${r} 0 0 1 ${x},${y + r} Z`, fill: NAVY }));
+        const t = 2 * Math.PI * (step.share ?? 0.5);
+        atom.appendChild(el('circle', { cx: x, cy: y, r, fill: NAVY }));
+        atom.appendChild(el('path', { d: `M${x},${y} L${x},${y - r} A${r},${r} 0 0 0 ${x - r * Math.sin(t)},${y - r * Math.cos(t)} Z`, fill: ORANGE }));
         atom.appendChild(el('circle', { cx: x, cy: y, r, fill: 'none', stroke: '#fff', 'stroke-width': 2 }));
       } else {
         atom.appendChild(el('circle', { cx: x, cy: y, r, fill: a.o === 'A' ? ORANGE : NAVY, stroke: '#fff', 'stroke-width': 2 }));

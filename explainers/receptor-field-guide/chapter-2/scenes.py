@@ -1126,20 +1126,32 @@ class S08NuclearParadoxSolved(SpokenScene):
 
         # 11.76: "then new protein over tens of minutes to hours."
         self.at("then new protein")
+        # one RNA leaves the nucleus through its envelope; ribosomes OUTSIDE make the protein from it
+        def on_env(a):
+            return np.array([5.64 * np.cos(a), -1.75 + 2.76 * np.sin(a), 0])
+        gap = on_env(0.83)
+        pore = Line(on_env(0.77), on_env(0.89), color=BG, stroke_width=16)
+        mrna = rna_strips[3].copy()
+        out = Line([3.75, 1.42, 0], [5.95, 1.42, 0], color=TEXT, stroke_width=6.0)
+        ribo = VGroup(Ellipse(width=0.62, height=0.40, color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.75).move_to([0, 0.17, 0]),
+                      Ellipse(width=0.46, height=0.26, color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.75).move_to([0, -0.15, 0]))
+        ribos = VGroup(ribo.copy().move_to([4.15, 1.44, 0]), ribo.copy().move_to([5.35, 1.44, 0]))
+        ribo_lbl = T("ribosomes", 24, TEXT).move_to([5.75, 0.98, 0])
         prots = VGroup(*[
-            RoundedRectangle(corner_radius=0.08, width=0.52, height=0.44, stroke_color=CORAL, stroke_width=3.2, fill_color=CORAL, fill_opacity=0.58)
-            .move_to([1.65 + i * 0.65, -0.78, 0])
+            RoundedRectangle(corner_radius=0.08, width=0.46, height=0.34, stroke_color=CORAL, stroke_width=3.2, fill_color=CORAL, fill_opacity=0.58)
+            .move_to([4.15 + i * 0.57, 1.92, 0])
             for i in range(4)
         ])
-        prot_lbl = T("new protein\n(tens of min–hours)", 26, CORAL, line_spacing=0.85).move_to([2.4, -0.1, 0])
+        prot_lbl = T("new protein\n(tens of min–hours)", 26, CORAL, line_spacing=0.85).move_to([1.95, 1.72, 0])
+        self.add(pore, mrna)
         coral_lbl = M("tens of min to hours", 26, CORAL).move_to([0.2, -3.02, 0])
         self.play(
-            LaggedStart(*[FadeIn(p, shift=UP * 0.12) for p in prots], lag_ratio=0.18),
-            FadeIn(prot_lbl),
-            coral_t.animate.set_value(1.0),
-            FadeIn(coral_lbl),
-            run_time=3.2,
-            rate_func=linear,
+            Succession(mrna.animate(run_time=0.55).put_start_and_end_on(gap + np.array([-.35, -.4, 0]), gap + np.array([.3, .34, 0])),
+                       Transform(mrna, out, run_time=0.5),
+                       AnimationGroup(FadeIn(ribos), FadeIn(ribo_lbl), FadeIn(prot_lbl), run_time=0.4),
+                       LaggedStart(*[FadeIn(p, shift=UP * 0.12) for p in prots], lag_ratio=0.18, run_time=1.6)),
+            coral_t.animate(run_time=3.05, rate_func=linear).set_value(1.0),
+            FadeIn(coral_lbl, run_time=1.0),
         )
 
         # 15.68: "One slow step outweighs every skipped relay."

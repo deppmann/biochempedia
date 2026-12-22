@@ -87,17 +87,53 @@ def protein(pos=P(0, 0), scale=1.0, sugar=True, vertical=True):
     return g
 
 
+def golgi_protein(x=1.5, scale=.46):
+    """In the lowest Golgi sac: N and its sugar inside the sac, ONE wall crossed (the lower one), C in the cytosol."""
+    p = protein(P(x, -.44 - .93 * scale), scale, sugar=False)
+    n = p.N.get_center()
+    s = VGroup(Line(n + RIGHT * .10, n + P(.36, 0), color=ORANGE, stroke_width=4),
+               Square(side_length=.15, stroke_width=0, fill_color=ORANGE, fill_opacity=1).move_to(n + P(.40, 0)))
+    p.sugar = s
+    p.add(s)
+    return p
+
+
+LUMEN_SOLID = interpolate_color(ManimColor(BG), ManimColor(LUMEN), .23)
+
+
+def dip(x, y, k, r=.60, width=7):
+    """A bend in ONE membrane, unbroken. x = middle; y = the height of the flat membrane; k = depth.
+    Used downward from the ER (a bud) and from the surface (a pit)."""
+    arc = [P(x + r*np.cos(a), y - max(0, k - r) + min(k, r) * np.sin(a)) for a in np.linspace(PI, TAU, 40)]
+    o = [P(x - r, y)] + arc + [P(x + r, y)]
+    on = 1 if k > .04 else 0
+    hide = Rectangle(width=2*r - .05, height=.16, stroke_width=0, fill_color=LUMEN_SOLID, fill_opacity=on).move_to(P(x, y))
+    return VGroup(Polygon(*o, stroke_width=0, fill_color=LUMEN_SOLID, fill_opacity=on), hide,
+                  VMobject(color=MEM, stroke_width=width).set_points_as_corners(o).set_stroke(opacity=on))
+
+
+def hops(scene, run_time=1.4):
+    """Lumen to lumen: small vesicles carry the teal across the cytosol, from the edge of one compartment to the edge of the next."""
+    legs = [((-1.45, -.25), (-.80, -.62), (-.02, -.50)), ((3.25, .85), (3.5, 1.4), (3.75, 2.05)), ((4.75, 2.02), (4.95, .9), (4.55, .05))]
+    g = VGroup(); an = []
+    for a, b, c in legs:
+        s = Circle(radius=.24, stroke_color=MEM, stroke_width=4, fill_color=LUMEN, fill_opacity=.75).move_to(P(*a)).set_z_index(6)
+        g.add(s); an.append(MoveAlongPath(s, VMobject().set_points_smoothly([P(*a), P(*b), P(*c)])))
+    scene.play(FadeIn(g), run_time=.2)
+    scene.play(*an, run_time=run_time - .4)
+    scene.play(FadeOut(g), run_time=.2)
+
+
 def whole_world(seed=2, proteins=False):
     """Stable whole-cell layout reused without lateral drift."""
     outside = Rectangle(width=13.3, height=1.18, stroke_width=0, fill_color=LUMEN,
                         fill_opacity=.20).move_to(P(0, 3.05))
     cyt = Rectangle(width=13.3, height=5.9, stroke_width=0, fill_color=CYTO,
                     fill_opacity=.075).move_to(P(0, -.45))
-    pm = double_line(-6.6, 6.6, 2.43, .16)
+    pm = VGroup(Line(P(-6.6, 2.43), P(6.6, 2.43), color=MEM, stroke_width=9))
     er = RoundedRectangle(width=4.15, height=2.05, corner_radius=.65, stroke_color=MEM,
-                          stroke_width=7, fill_color=LUMEN, fill_opacity=.18).move_to(P(-3.75, .25))
-    er2 = er.copy().scale(.88)
-    erwall = VGroup(er, er2)
+                          stroke_width=7, fill_color=LUMEN, fill_opacity=.26).move_to(P(-3.75, .25))
+    erwall = VGroup(er)
     golgi = VGroup()
     for i, (w, y) in enumerate([(3.05, .82), (2.75, .19), (2.42, -.44)]):
         sac = RoundedRectangle(width=w, height=.43, corner_radius=.20, stroke_color=MEM,
@@ -115,31 +151,35 @@ def whole_world(seed=2, proteins=False):
     world.motes, world.labels = motes, labels
     if proteins:
         ves = Circle(radius=.52, stroke_color=MEM, stroke_width=4, fill_color=LUMEN,
-                     fill_opacity=.18).move_to(P(3.15, 1.30))
-        ps = VGroup(protein(P(-3.72, -.74), .62), protein(P(1.5, -.67), .55),
-                    protein(P(3.15, .78), .52), protein(P(4.4, 2.43), .62),
+                     fill_opacity=.18).move_to(P(3.72, 1.25))
+        ps = VGroup(protein(P(-3.72, -.74), .62), golgi_protein(),
+                    protein(P(3.72, .73), .52), protein(P(4.4, 2.43), .62),
                     protein(P(4.35, -1.60), .50))
         world.proteins = ps
         world.add(ves, ps)
     return world
 
 
-def local_membrane(y=0, top_teal=True, seed=5):
-    teal_y, gold_y = (1.85, -1.85) if top_teal else (-1.85, 1.85)
-    teal = Rectangle(width=13.3, height=3.65, stroke_width=0, fill_color=LUMEN,
+def local_membrane(y=0, top_teal=True, seed=5, one_line=False):
+    # the two spaces meet AT the membrane, wherever it is drawn
+    up, dn = (y + .02 + 3.68) / 2, (y - .02 - 3.68) / 2
+    teal_y, gold_y = (up, dn) if top_teal else (dn, up)
+    hu, hd = 3.68 - y - .02, 3.68 + y - .02
+    teal = Rectangle(width=13.3, height=hu if top_teal else hd, stroke_width=0, fill_color=LUMEN,
                      fill_opacity=.18).move_to(P(0, teal_y))
-    gold = Rectangle(width=13.3, height=3.65, stroke_width=0, fill_color=CYTO,
+    gold = Rectangle(width=13.3, height=hd if top_teal else hu, stroke_width=0, fill_color=CYTO,
                      fill_opacity=.075).move_to(P(0, gold_y))
-    wall = double_line(-6.5, 6.5, y, .20)
-    motes_area = (-6.5, 6.5, -3.5, -.15) if top_teal else (-6.5, 6.5, .15, 3.5)
+    wall = VGroup(Line(P(-6.5, y), P(6.5, y), color=MEM, stroke_width=9)) if one_line else double_line(-6.5, 6.5, y, .20)
+    motes_area = (-6.5, 6.5, -3.5, y - .15) if top_teal else (-6.5, 6.5, y + .15, 3.5)
     return VGroup(gold, teal, moving_specks(seed, area=motes_area), wall)
 
 
-def sac(center=P(0, -1.0), radius=1.25, with_protein=False):
+def sac(center=P(0, -1.0), radius=1.25, with_protein=False, one_line=False):
     fill = Circle(radius=radius, stroke_width=0, fill_color=LUMEN, fill_opacity=.20).move_to(center)
     outer = Circle(radius=radius, stroke_color=MEM, stroke_width=8).move_to(center)
     inner = Circle(radius=radius-.15, stroke_color=MEM, stroke_width=4).move_to(center)
-    g = VGroup(fill, outer, inner)
+    g = VGroup(fill, outer) if one_line else VGroup(fill, outer, inner)
+    if one_line: outer.set_stroke(width=9 if radius > 1 else 6)
     g.fill = fill
     if with_protein:
         # At the bottom wall, N points up into the teal lumen and C out to gold.
@@ -181,7 +221,7 @@ class S00Hook(SpokenScene, TitleCard):
         route = DashedLine(ps.get_center(), ghost.get_center(), color=ORANGE, stroke_width=5)
         self.play(Create(route), run_time=1.15)
         self.at("across a membrane")
-        x = T("×", 68, RED, weight=BOLD).move_to(P(-1.25, 2.43))
+        x = T("×", 68, RED, weight=BOLD).move_to(route.get_center())
         mark = T("?", 74, TEXT, weight=BOLD).next_to(ghost, LEFT, buff=.35)
         self.play(GrowFromCenter(x), FadeIn(mark, shift=UP*.25), run_time=.55)
         self.play(route.animate.set_opacity(.25), rate_func=there_and_back, run_time=.7)
@@ -264,15 +304,27 @@ class S03Color(SpokenScene):
 
 class S04PredictQ(SpokenScene):
     def construct(self):
-        bg = local_membrane(y=2.15, top_teal=True, seed=14)
+        bg = local_membrane(y=2.15, top_teal=True, seed=14, one_line=True)
         self.add(bg, schematic_tag())
-        pocket = Circle(radius=1.28, stroke_color=MEM, stroke_width=8, fill_color=LUMEN,
-                        fill_opacity=.20).move_to(P(-2.1, .45))
+        d = ValueTracker(0)                       # the one membrane bends inward, so the dimple is full of outside fluid
+
+        def dimple():
+            xs = np.linspace(-6.5, 6.5, 420); h = d.get_value()
+            low = [P(x, 2.15 - h * np.exp(-((x + 2.1) / 1.02) ** 6)) for x in xs]
+            a = VMobject(color=MEM, stroke_width=9).set_points_as_corners(low)
+            mid = [p for p in low if abs(p[0] + 2.1) < 1.5]
+            return VGroup(Polygon(*mid, stroke_width=0, fill_color=LUMEN, fill_opacity=.20 if h > .02 else 0), a)
+        wall = always_redraw(dimple)
+        flat = bg[3]
         self.at("dimples inward")
-        self.play(ReplacementTransform(bg[3].copy(), pocket), run_time=1.15)
+        self.remove(flat); self.add(wall)
+        self.play(d.animate.set_value(2.35), run_time=1.15)
         self.at("pinches off")
-        self.play(pocket.animate.shift(DOWN*.55), run_time=.65)
-        veil = Circle(radius=1.16, fill_color=GREY, fill_opacity=.42, stroke_width=0).move_to(pocket)
+        pocket = sac(P(-2.1, .62), one_line=True)
+        wall.clear_updaters()
+        self.play(FadeOut(wall), FadeIn(flat), FadeIn(pocket), run_time=.3)
+        self.play(pocket.animate.move_to(P(-2.1, -.10)), run_time=.5)
+        veil = Circle(radius=1.12, fill_color=GREY, fill_opacity=.42, stroke_width=0).move_to(pocket)
         qm = T("?", 62, TEXT).move_to(veil)
         self.play(FadeIn(VGroup(veil, qm)), run_time=.35)
         self.at("Predict")
@@ -284,8 +336,8 @@ class S04PredictQ(SpokenScene):
 
 class S05PredictPause(Scene):
     def construct(self):
-        bg = local_membrane(y=2.15, top_teal=True, seed=15)
-        s = sac(P(-2.1, -.10))
+        bg = local_membrane(y=2.15, top_teal=True, seed=15, one_line=True)
+        s = sac(P(-2.1, -.10), one_line=True)
         veil = Circle(radius=1.12, fill_color=GREY, fill_opacity=.42, stroke_width=0).move_to(s)
         q = T("?", 62, TEXT).move_to(s)
         card = question_card()
@@ -297,8 +349,8 @@ class S05PredictPause(Scene):
 
 class S06PredictA(SpokenScene):
     def construct(self):
-        bg = local_membrane(y=2.15, top_teal=True, seed=16)
-        s = sac(P(-2.1, -.10))
+        bg = local_membrane(y=2.15, top_teal=True, seed=16, one_line=True)
+        s = sac(P(-2.1, -.10), one_line=True)
         veil = Circle(radius=1.12, fill_color=GREY, fill_opacity=.42, stroke_width=0).move_to(s)
         q = T("?", 62, TEXT).move_to(s)
         card = question_card()
@@ -307,17 +359,15 @@ class S06PredictA(SpokenScene):
         self.play(FadeOut(VGroup(card, veil, q)), s.fill.animate.set_fill(opacity=.34), run_time=.75)
         self.at("gold face")
         edge = Circle(radius=1.34, color=CYTO, stroke_width=8).move_to(s)
-        self.play(Create(edge), run_time=.65)
+        edge0 = Line(P(-6.5, 2.04), P(6.5, 2.04), color=CYTO, stroke_width=8)
+        self.play(Create(edge0), Create(edge), run_time=.65)
         self.at("Nothing crossed")
-        mini = s.copy().scale(.54).move_to(P(3.45, -.25))
-        arrow = Arrow(s.get_right()+RIGHT*.25, mini.get_left()-RIGHT*.25, color=TEXT, buff=0)
-        self.play(FadeIn(mini), GrowArrow(arrow), run_time=.65)
-        x = T("×", 58, RED, weight=BOLD).move_to(P(.65, 1.1))
-        self.play(GrowFromCenter(x), run_time=.4)
+        whole = VGroup(s, edge)
+        self.play(Indicate(whole, color=TEXT, scale_factor=1.03), run_time=.9)
         self.at("changed shape")
-        oval = mini.copy().stretch(1.35, 0).stretch(.75, 1)
-        self.play(Transform(mini, oval), run_time=.75)
-        self.play(Transform(mini, s.copy().scale(.54).move_to(P(3.45, -.25))), run_time=.75)
+        back = whole.copy()
+        self.play(Transform(whole, whole.copy().stretch(1.35, 0).stretch(.78, 1)), run_time=.75)
+        self.play(Transform(whole, back), run_time=.75)
         self.finish()
 
 
@@ -336,12 +386,9 @@ class S07Rule(SpokenScene):
         dot = Dot(P(5.2, 3.05), radius=.16, color=LUMEN)
         self.add(dot)
         self.at("budding and fusing")
-        path = VMobject(color=LUMEN, stroke_width=6).set_points_smoothly([P(5.2,3.05), P(4.9,1.8), P(4.35,-.9)])
-        self.play(MoveAlongPath(dot, path), run_time=1.2)
-        rev = VMobject(color=LUMEN, stroke_width=6).set_points_smoothly([P(-3.75,.3), P(1.5,.2), P(4.4,2.8)])
         dot2 = Dot(P(-3.75,.3), radius=.16, color=LUMEN)
-        self.add(dot2)
-        self.play(MoveAlongPath(dot2, rev), Create(rev.copy().set_stroke(opacity=.4)), run_time=1.5)
+        self.play(FadeIn(dot2), run_time=.2)
+        hops(self, 2.5)
         self.at("without crossing")
         self.play(pulse(VGroup(dot, dot2), LUMEN, 1.5), run_time=.65)
         self.finish()
@@ -404,63 +451,71 @@ class S09bWatch(Scene):
     def construct(self):
         w = whole_world(20)
         p = protein(P(-3.72,-.74), .65)
-        bud = Arc(radius=.62, start_angle=25*DEGREES, angle=130*DEGREES, arc_center=P(-2.95,-.95), color=MEM, stroke_width=7)
-        self.add(w, p, schematic_tag())
-        self.play(Create(bud), p.animate.shift(P(.3,.22)), run_time=1.7)
-        self.play(bud.animate.scale(1.08), rate_func=there_and_back, run_time=.8)
+        # the bud bulges OUT into the cytosol; the protein stays in its wall, N in the lumen, C in the cytosol
+        h = ValueTracker(.02)
+        bud = always_redraw(lambda: dip(-3.72, -.775, h.get_value()))
+        self.add(w, bud, p, schematic_tag())
+        self.play(h.animate.set_value(.92), p.animate.shift(DOWN * .92), run_time=1.7)
+        self.play(h.animate.set_value(.98), rate_func=there_and_back, run_time=.8)
 
 
 class S10Golgi(SpokenScene):
     def construct(self):
         w = whole_world(21)
         p = protein(P(-3.72,-.74), .62)
-        v = sac(P(-2.85,-.95), .68, with_protein=False)
-        self.add(w, p, schematic_tag())
+        v = sac(P(-3.72,-1.62), .56, one_line=True)
+        p.shift(DOWN * .92)
+        bud = dip(-3.72, -.775, .92)
+        self.add(w, bud, p, schematic_tag())
         self.at("vesicle buds")
-        self.play(FadeIn(v), p.animate.move_to(P(-2.85,-1.63)), run_time=.75)
+        self.play(FadeOut(bud, run_time=.3), FadeIn(v, run_time=.3), p.animate.shift(DOWN * .52), run_time=.75)
+        self.remove(p); self.add(p)
         vp = VGroup(v,p)
         self.at("fuses with the Golgi")
-        self.play(vp.animate.move_to(P(.25,-.45)), run_time=1.25)
-        self.play(FadeOut(v), p.animate.move_to(P(1.50,-.67)), run_time=.75)
+        self.play(vp.animate.shift(P(1.5 + 3.72, .22)), run_time=1.25)
+        gp = golgi_protein()
+        self.play(FadeOut(v, shift=UP*.35), Transform(p, gp), run_time=.75)
         self.at("lumen joins first")
         erglow = w.er.copy().set_stroke(LUMEN, 9)
         self.play(FadeIn(erglow), run_time=.5)
         self.at("then the Golgi lumen")
         self.play(ReplacementTransform(erglow, w.golgi.copy().set_stroke(LUMEN, 8)), run_time=.75)
         self.at("never leaves teal")
-        trail = VMobject(color=LUMEN, stroke_width=8).set_points_smoothly([P(-3.72,-.6),P(-1.5,-1.0),P(1.5,-.45)])
-        self.play(Create(trail), pulse(p.sugar, ORANGE, 1.25), run_time=.85)
+        self.play(pulse(p[3], ORANGE, 1.4), run_time=.85)
         self.finish()
 
 
 class S10bWatch(Scene):
     def construct(self):
         w = whole_world(22)
-        v = sac(P(2.45,1.15), .62, with_protein=True)
+        v = sac(P(3.72,.98), .62, with_protein=True, one_line=True)
         self.add(w, schematic_tag())
         self.play(FadeIn(v, scale=.7), run_time=.55)
-        self.play(v.animate.move_to(P(3.25,1.72)), run_time=1.4)
+        self.play(v.animate.shift(P(.18, .72)), run_time=1.4)
 
 
 class S11Surface(SpokenScene):
     def construct(self):
         w = whole_world(23)
-        v = sac(P(3.25,1.55), .68, with_protein=True)
+        v = sac(P(3.90,1.70), .68, with_protein=True, one_line=True)
         self.add(w, v, schematic_tag())
         self.at("fuses with the plasma membrane")
-        self.play(v.animate.move_to(P(4.4,1.82)), run_time=.85)
+        self.play(v.animate.shift(P(.50, 0)), run_time=.85)
         self.at("opens to the outside")
         pfinal = protein(P(4.4,2.43), .65)
-        self.play(FadeOut(v), FadeIn(pfinal), w.outside.animate.set_fill(opacity=.30), run_time=.8)
+        h = ValueTracker(1.41)
+        pit = always_redraw(lambda: dip(4.4, 2.43, h.get_value(), r=.66, width=9))
+        moving = protein(P(4.4, 2.43 - 1.41), .65)
+        self.remove(v); self.add(pit, moving)
+        self.play(h.animate.set_value(.02), moving.animate.shift(UP * 1.41), w.outside.animate.set_fill(opacity=.30), run_time=.8)
+        self.remove(moving, pit); self.add(pfinal)
         self.at("sugar now faces")
         ghost = pfinal.sugar.copy().set_opacity(.28).shift(LEFT*1.0)
         qm = T("?", 55, TEXT).next_to(ghost, LEFT, buff=.2)
         self.play(FadeIn(VGroup(ghost,qm)), run_time=.4)
         self.play(Transform(ghost, pfinal.sugar.copy()), FadeOut(qm), pulse(pfinal.sugar, ORANGE, 1.3), run_time=.75)
         self.at("inside a lumen")
-        trail = VMobject(color=LUMEN, stroke_width=8).set_points_smoothly([P(-3.75,.2),P(1.5,.2),P(3.2,1.5),P(4.4,3.0)])
-        self.play(Create(trail), run_time=1.05)
-        self.play(trail.animate.set_opacity(.25), rate_func=there_and_back, run_time=.8)
+        hops(self, 1.85)
         self.finish()
 
 
@@ -469,11 +524,18 @@ class S12Back(SpokenScene):
         w = whole_world(24)
         p = protein(P(4.4,2.43), .62)
         self.add(w, p, schematic_tag())
-        s = sac(P(4.4,1.72), .72)
-        self.play(GrowFromPoint(s, P(4.4,2.43)), p.animate.shift(DOWN*.10), run_time=1.15)
+        # the surface dips in with the protein at the bottom of the pit: N still in the outside fluid, C still in the cytosol
+        h = ValueTracker(.02)
+        pit = always_redraw(lambda: dip(4.4, 2.43, h.get_value(), r=.66, width=9))
+        self.remove(p); self.add(pit, p)
+        self.play(h.animate.set_value(1.25), p.animate.shift(DOWN * 1.25), run_time=1.15)
         self.at("bring the protein back in")
-        self.play(s.animate.move_to(P(4.4,1.55)), p.animate.move_to(P(4.4,2.18)), run_time=.8)
-        self.play(s.animate.move_to(P(4.35,-.90)), p.animate.move_to(P(4.35,-1.62)), run_time=1.05)
+        s = sac(P(4.4,1.65), .72, one_line=True)
+        pit.clear_updaters()
+        self.play(FadeOut(pit), FadeIn(s), p.animate.shift(DOWN * .25), run_time=.3)
+        self.remove(p); self.add(p)
+        low = p.get_center() - p.bar.get_center()
+        self.play(s.animate.move_to(P(4.35,-.90)), p.animate.move_to(P(4.35,-1.62) + low), run_time=1.55)
         self.at("endosome lumen")
         self.play(pulse(w.endo, LUMEN, 1.15), pulse(p.sugar, ORANGE, 1.2), run_time=.7)
         self.at("At no step")
@@ -497,9 +559,9 @@ class S12bWatch(Scene):
         w = whole_world(25)
         self.add(w, schematic_tag())
         ves = Circle(radius=.50, stroke_color=MEM, stroke_width=4, fill_color=LUMEN,
-                     fill_opacity=.18).move_to(P(3.1,1.3))
-        ps = VGroup(protein(P(-3.72,-.74),.58), protein(P(1.5,-.67),.52),
-                    protein(P(3.1,.80),.48), protein(P(4.4,2.43),.58), protein(P(4.35,-1.6),.48))
+                     fill_opacity=.18).move_to(P(3.72,1.25))
+        ps = VGroup(protein(P(-3.72,-.74),.58), golgi_protein(),
+                    protein(P(3.72,.75),.48), protein(P(4.4,2.43),.58), protein(P(4.35,-1.6),.48))
         self.add(ves)
         self.play(LaggedStart(*[FadeIn(p, scale=.7) for p in ps], lag_ratio=.18), run_time=1.8)
         self.play(ps.animate.set_opacity(.72), rate_func=there_and_back, run_time=.2)
@@ -514,14 +576,12 @@ class S13Return(SpokenScene):
         self.at("at the ER")
         self.play(pulse(w.er, LUMEN, 1.06), run_time=.55)
         self.at("from lumen to lumen")
-        route = VMobject(color=LUMEN, stroke_width=10).set_points_smoothly([P(-3.75,.2),P(1.5,.2),P(3.2,1.5),P(4.4,3.0),P(4.35,-.9)])
-        self.play(Create(route), run_time=1.3)
+        hops(self, 1.5)
         self.at("Secretory and endocytic lumens")
         self.play(LaggedStart(pulse(w.er,LUMEN,1.03), pulse(w.golgi,LUMEN,1.05),
                               pulse(w.outside,LUMEN,1.02), pulse(w.endo,LUMEN,1.08), lag_ratio=.22), run_time=1.5)
         self.at("Traffic never flips")
-        locks = VGroup(*[T("↕", 34, TEXT).next_to(p, LEFT, buff=.08) for p in w.proteins])
-        self.play(LaggedStart(*[FadeIn(x) for x in locks], lag_ratio=.12), run_time=.85)
+        self.play(LaggedStart(*[pulse(p.N, YELLOW, 1.35) for p in w.proteins], lag_ratio=.12), run_time=.85)
         self.play(w.proteins.animate.set_opacity(.62), rate_func=there_and_back, run_time=1.0)
         self.finish()
 

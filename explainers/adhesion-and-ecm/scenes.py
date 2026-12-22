@@ -503,25 +503,27 @@ class S10IntegrinChain(SpokenScene):
 
 class S11Keratin(SpokenScene):
     def construct(self):
-        cells=VGroup(cell(-2.0,.75,3.8,4.2),cell(2.0,.75,3.8,4.2))
+        cells=VGroup(cell(-2.1,.75,3.8,4.2),cell(2.1,.75,3.8,4.2))
         basement=RoundedRectangle(corner_radius=.08,width=12.6,height=.3,color=ORANGE,
                                   fill_color=ORANGE,fill_opacity=.25).move_to([0,-1.55,0])
         bm=label("basement membrane",[3.9,-2.15,0],ORANGE,30)
         self.play(FadeIn(cells),FadeIn(basement),FadeIn(bm),run_time=.8)
         self.at("Desmosomes")
-        side=VGroup(Line([-1.05,.15,0],[1.05,.15,0],color=BLUE,stroke_width=8),
-                    beaded_cable([-5.5,.15,0],[-1.05,.15,0],PINK,14),
-                    beaded_cable([1.05,.15,0],[5.5,.15,0],PINK,14))
-        dl=VGroup(label("desmosome",[0,3.5,0],TEXT,30),Line([0,3.25,0],[0,.4,0],color=TEXT,stroke_width=2).set_opacity(.6))
+        # cadherins cross the gap; a plaque sits inside each membrane; each keratin cable stays inside its own cell
+        plaque=lambda x: RoundedRectangle(width=.2,height=.62,corner_radius=.08,color=TEAL,fill_color=TEAL,fill_opacity=.75,stroke_width=2).move_to([x,.05,0])
+        # each cadherin is held in ONE cell and crosses only that cell's membrane; the two meet in the gap
+        side=VGroup(VGroup(*[VGroup(Line([-.36,y+.03,0],[.07,y+.03,0],color=BLUE,stroke_width=5),Line([-.07,y-.03,0],[.36,y-.03,0],color=BLUE,stroke_width=5)) for y in (-.13,.05,.23)],plaque(-.36),plaque(.36)),
+                    beaded_cable([-3.85,.05,0],[-.5,.05,0],PINK,12),
+                    beaded_cable([.5,.05,0],[3.85,.05,0],PINK,12))
+        dl=VGroup(label("desmosome",[0,3.5,0],TEXT,30),Line([0,3.25,0],[0,.34,0],color=TEXT,stroke_width=2).set_opacity(.6))
         self.play(FadeIn(side),FadeIn(dl),run_time=.7)
         self.at("Hemidesmosomes")
-        hemi=VGroup(RoundedRectangle(width=.78,height=1.05,corner_radius=.16,color=PURPLE,
-                                     fill_color=PURPLE,fill_opacity=.3).move_to([-2,-1.1,0]),
-                    chip("adaptor",TEAL,size=28,pad=.12).move_to([-2,-.25,0]),
-                    beaded_cable([-4.7,.55,0],[-2,.55,0],PINK,10),
-                    Line([-2,.55,0],[-2,.04,0],color=TEAL,stroke_width=5),
-                    Line([-2,-.46,0],[-2,-1.55,0],color=TEAL,stroke_width=5))
-        hl=VGroup(label("hemidesmosome",[-5.0,-2.35,0],TEXT,28),Line([-3.7,-2.2,0],[-2.3,-1.75,0],color=TEXT,stroke_width=2).set_opacity(.6))
+        # the integrin crosses the cell's lower membrane into the basement membrane; adaptor and keratin are inside the cell
+        hemi=VGroup(RoundedRectangle(width=.7,height=.62,corner_radius=.14,color=PURPLE,
+                                     fill_color=PURPLE,fill_opacity=.45).move_to([-2.1,-1.32,0]),
+                    chip("adaptor",TEAL,size=26,pad=.09).move_to([-2.1,-.78,0]),
+                    beaded_cable([-3.7,-.42,0],[-.5,-.42,0],PINK,12))
+        hl=VGroup(label("hemidesmosome",[-5.0,-2.35,0],TEXT,28),Line([-3.75,-2.15,0],[-2.45,-1.45,0],color=TEXT,stroke_width=2).set_opacity(.6))
         self.play(FadeIn(hemi),FadeIn(hl),run_time=.75)
         self.at("thin matrix sheet")
         self.play(Indicate(basement,color=ORANGE,scale_factor=1.02),run_time=.5)
@@ -529,13 +531,11 @@ class S11Keratin(SpokenScene):
         kl=label("keratin cable",[5.0,3.5,0],PINK,32)
         pink_cables=VGroup(side[1:],hemi[2])
         self.play(FadeIn(kl),Indicate(pink_cables,color=PINK,scale_factor=1.03),
-                  pink_cables.animate(rate_func=there_and_back).shift(UP*.18),
-                  cells.animate(rate_func=there_and_back).shift(UP*.24),run_time=.7)
+                  run_time=.7)
         self.at("not on actin")
         act=label("actin",[5.2,-2.9,0],GREEN,28).set_opacity(.65)
         cross=Cross(act,stroke_color=TEXT,stroke_width=4)
-        self.play(FadeIn(VGroup(act,cross)),pink_cables.animate(rate_func=there_and_back).shift(UP*.18),
-                  cells.animate(rate_func=there_and_back).shift(UP*.24),run_time=.55)
+        self.play(FadeIn(VGroup(act,cross)),Indicate(pink_cables,color=PINK,scale_factor=1.02),run_time=.55)
         self.finish()
 
 
@@ -599,27 +599,35 @@ class S14Return(SpokenScene):
     def construct(self):
         w=world(False,with_label=False); self.play(FadeIn(w),run_time=.75)
         web=VGroup()
-        for x in (-3,-.0,3):
-            web.add(Line([x,2.3,0],[x,-1.5,0],color=GREEN,stroke_width=5),
-                    Line([x,-1.5,0],[x,-3.25,0],color=PURPLE,stroke_width=6))
+        # actin stays inside each cell: wall to wall, and down to the base. Cadherins from both cells meet in the gaps; integrins cross the base into the basement membrane, which is tied to the ropes below
+        for x in (-4.5,-1.5,1.5,4.5):
+            web.add(Line([x-1.1,1.75,0],[x+1.1,1.75,0],color=GREEN,stroke_width=5))
+            for s in (-1,1):
+                if abs(x+s*1.5)>4: continue
+                web.add(VMobject(color=PINK,stroke_width=5).set_points_smoothly([np.array(p) for p in ([x+s*1.1,.35,0.],[x+s*.82,.15,0.],[x+s*.78,-.4,0.],[x+s*.8,-1.1,0.])]),
+                        Line([x+s*.8,-1.1,0],[x+s*.8,-1.56,0],color=PURPLE,stroke_width=8),
+                        Line([x+s*.8,-1.58,0],[x+s*.8,-2.2,0],color=ORANGE,stroke_width=4))
         for x in (-3,0,3):
-            web.add(Line([x-.38,.7,0],[x+.38,.7,0],color=BLUE,stroke_width=7))
+            for y in (1.75,.35):
+                web.add(Line([x-.42,y+.04,0],[x+.08,y+.04,0],color=BLUE,stroke_width=6),Line([x-.08,y-.04,0],[x+.42,y-.04,0],color=BLUE,stroke_width=6))
         self.at("one web of chains")
         self.play(Create(web),run_time=1.1)
         self.at("many chains side by side")
-        parallel=VGroup(*[Line([-1.0+i*.22,-.1,0],[-1.0+i*.22,-2.6,0],color=PURPLE,stroke_width=4)
-                          for i in range(9)])
+        parallel=VGroup(*[Line([-2.5,y_,0],[-.5,y_,0],color=PINK,stroke_width=5) for y_ in (-.30,-.40,-.50)],*[VGroup(Line([-2.3+i*.22,(-.30,-.40,-.50)[i%3],0],[-2.3+i*.22,-1.1,0],color=PINK,stroke_width=4),
+                                 Line([-2.3+i*.22,-1.1,0],[-2.3+i*.22,-1.56,0],color=PURPLE,stroke_width=5),
+                                 Line([-2.3+i*.22,-1.58,0],[-2.3+i*.22,-2.32,0],color=ORANGE,stroke_width=3)) for i in range(9)])
         self.play(FadeIn(parallel),run_time=.7)
         self.at("sharing the load")
-        pulses=VGroup(*[Dot([-1.0+i*.22,-.1,0],radius=.09,color=GOLD) for i in range(9)])
+        pulses=VGroup(*[Dot([-2.3+i*.22,-.25,0],radius=.09,color=GOLD) for i in range(9)])
         self.add(pulses)
-        self.play(pulses.animate.shift(DOWN*2.35),run_time=1.0,rate_func=linear)
+        self.play(pulses.animate.shift(DOWN*1.85),run_time=1.0,rate_func=linear)
         self.at("One question is left")
         q=label("Does the pull change the links?",[0,3.3,0],TEXT,38)
-        self.play(w.animate.set_opacity(.45),web.animate.set_opacity(.6),FadeOut(w[4]),FadeIn(q),run_time=.65)
+        soft=lambda g,k:[m.animate.set_stroke(opacity=k*m.get_stroke_opacity()).set_fill(opacity=k*m.get_fill_opacity()) for m in g.family_members_with_points()]
+        self.play(*soft(VGroup(*[s for s in w if s is not w[4]]),.6),*soft(web,.7),FadeOut(pulses),FadeOut(w[4]),FadeIn(q),run_time=.65)
         self.at("pull change the links")
-        pulse=Dot([-5.4,.7,0],radius=.18,color=GOLD)
-        self.add(pulse); self.play(pulse.animate.move_to([5.4,.7,0]),run_time=1.6,rate_func=linear)
+        pulse=Dot([-5.4,1.75,0],radius=.18,color=GOLD)
+        self.add(pulse); self.play(pulse.animate.move_to([5.4,1.75,0]),run_time=1.6,rate_func=linear)
         self.finish()
 
 
