@@ -22,7 +22,7 @@
       <input type="range" data-in="v" min="100" max="200" step="5" value="150" />
     </label>
     <label class="ctw-slabel ctw-wide"><span>Time since the marker was present <em data-out="t">7.2</em> h</span>
-      <input type="range" data-in="t" min="0" max="24" step="0.1" value="7.2" />
+      <input type="range" data-in="t" min="0" max="24" step="0.01" value="7.2" />
     </label>
     <label class="ctw-check ctw-wide"><input type="checkbox" data-in="block" /> <span>Block the cerebral aqueduct (secretion continues)</span></label>
   </div>
@@ -30,7 +30,7 @@
   <div class="ctw-presets" role="group" aria-label="Set values from the lesson">
     <button type="button" class="ctw-btn" data-preset="lesson">Lesson values (500 mL/day, 150 mL)</button>
     <button type="button" class="ctw-btn" data-preset="tau">Set t = τ</button>
-    <button type="button" class="ctw-btn" data-preset="3tau">Set t = 3τ</button>
+    <button type="button" class="ctw-btn" data-preset="3tau">Set t = 3τ (24 h at most)</button>
     <button type="button" class="ctw-btn" data-preset="zero">Set t = 0</button>
   </div>
 
@@ -175,7 +175,7 @@
 
     function render() {
       const Q = parseFloat(qIn.value), V = parseFloat(vIn.value), t = parseFloat(tIn.value), block = blockIn.checked;
-      qOut.textContent = String(Q); vOut.textContent = String(V); tOut.textContent = trim(t, 1);
+      qOut.textContent = String(Q); vOut.textContent = String(V); tOut.textContent = trim(t, 2);
       const turn = Q / V, tauDay = V / Q, tauH = tauDay * 24, perMin = Q / 1440, minutes = V / perMin;
       const f = Math.exp(-t / tauH), r = t / tauH;
 
@@ -191,7 +191,7 @@
         rMin.textContent = `${Q} ÷ 1,440 = ${perMin.toFixed(3)} mL/min; ${V} ÷ ${perMin.toFixed(3)} = ${Math.round(minutes)} min = ${trim(minutes / 60, 2)} h`;
         rTurn.textContent = `${Q} mL/day ÷ ${V} mL = ${turn.toFixed(2)} per day`;
         rTau.textContent = `${V} ÷ ${Q} = ${trim(tauDay, 3)} day = ${trim(tauDay, 3)} × 24 = ${trim(tauH, 2)} h`;
-        rFrac.textContent = `exp(−${trim(t, 1)} / ${trim(tauH, 2)}) = exp(−${trim(r, 2)}) = ${pct(f)}`;
+        rFrac.textContent = `exp(−${trim(t, 2)} / ${trim(tauH, 2)}) = exp(−${trim(r, 2)}) = ${pct(f)}`;
       }
 
       let s: string;
@@ -201,9 +201,9 @@
         const made = r; // volumes of fluid made so far = Q t / V = t / tau
         s = `Fluid runs one way from the lateral ventricles to the subarachnoid space and out. With Q = ${Q} mL/day and V = ${V} mL, τ is ${trim(tauH, 2)} h (${turn.toFixed(2)} turnovers a day). `;
         if (t === 0) s += 'At t = 0 the whole time-zero marker (100%) is present. ';
-        else if (Math.abs(r - 1) < 0.015) s += `At t = ${trim(t, 1)} h, one full volume of fluid has been made, yet ${pct(f)} of the marker is still there: replacing a volume does not empty it. `;
-        else if (Math.abs(r - 3) < 0.03) s += `At t = ${trim(t, 1)} h, three volumes have been made and about ${pct(f)} of the marker is still there: smaller, not gone. `;
-        else s += `At t = ${trim(t, 1)} h, ${trim(made, 2)} volume${Math.abs(made - 1) < 0.005 ? '' : 's'} of fluid ${Math.abs(made - 1) < 0.005 ? 'has' : 'have'} been made and ${pct(f)} of the marker is still there. `;
+        else if (Math.abs(t - tauH) < 0.006) s += `At t = ${trim(t, 2)} h, one full volume of fluid has been made, yet ${pct(f)} of the marker is still there: replacing a volume does not empty it. `;
+        else if (Math.abs(t - 3 * tauH) < 0.006) s += `At t = ${trim(t, 2)} h, three volumes have been made and about ${pct(f)} of the marker is still there: smaller, not gone. `;
+        else s += `At t = ${trim(t, 2)} h, ${trim(made, 2)} volume${Math.abs(made - 1) < 0.005 ? '' : 's'} of fluid ${Math.abs(made - 1) < 0.005 ? 'has' : 'have'} been made and ${pct(f)} of the marker is still there. `;
         s += 'Outflow equals secretion, so the volume stays steady and the one-compartment rule applies.';
       }
       why.textContent = s;

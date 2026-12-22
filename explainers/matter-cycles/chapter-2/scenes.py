@@ -383,6 +383,15 @@ class S08Nitrogen(FilmScene):
         self.finish()
 
 
+def out_arrow(a, b, color):
+    """Dashed path with its one arrowhead at the END: added nitrogen goes out to each place."""
+    d = normalize(b - a)
+    n = np.array([-d[1], d[0], 0])
+    tip = b - d * 0.08
+    head = Polygon(tip, tip - d * 0.3 + n * 0.14, tip - d * 0.3 - n * 0.14, stroke_width=0, fill_color=color, fill_opacity=1)
+    return VGroup(DashedLine(a + d * 0.1, tip - d * 0.3, color=color, stroke_width=4, dash_length=0.14), head)
+
+
 class S08Paths(FilmScene):
     def construct(self):
         origin = chip("ADDED N", GREEN, 34).move_to(P(-4.9, 0.2))
@@ -395,7 +404,7 @@ class S08Paths(FilmScene):
         branches, boxes = VGroup(), VGroup()
         for (name, pos), col in zip(names, colors):
             b = chip(name, col, 28).move_to(pos)
-            a = flow_arrow(origin.get_right(), b.get_left(), GREEN, 3, dashed=True)
+            a = out_arrow(origin.get_right(), b.get_left(), GREEN)
             branches.add(a)
             boxes.add(b)
         self.at("Some stays on land")

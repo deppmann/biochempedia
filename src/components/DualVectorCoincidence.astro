@@ -154,11 +154,11 @@
       rObs!.textContent = nb + ' of 100';
 
       // status
-      const head = `In this sketch, vector 1 reaches ${n1} cells and vector 2 reaches ${n2} in the drawn field; ${nb} have both. The expected number under independence is ${p1}% × ${p2}% = ${exp.toFixed(1)} of 100, and the field is one random draw of it, so Resample moves the observed count around the expected one.`;
+      const head = `In this sketch, vector 1 reaches ${n1} cells and vector 2 reaches ${n2} in the drawn field; ${nb} have both. The expected number under independence is ${p1}% × ${p2}% = ${exp.toFixed(1)} of 100, ${p1 === 0 || p2 === 0 || (p1 === 100 && p2 === 100) ? 'and at these settings every draw gives that same count.' : 'and the field is one random draw of it, so Resample moves the observed count around the expected one.'}`;
       let tail: string;
       if (p1 === 0 || p2 === 0) {
         tail = ' With one vector reaching no cell, no cell has both halves, so none can rebuild full-length otoferlin in this sketch.';
-      } else if (Math.abs(exp - 50) < 1.5) {
+      } else if (Math.abs(exp - 50) < 5) {
         tail = ' That is close to the reported maximum of up to 50 percent of inner hair cells in Otof-null mice. Real transduction is not independent, so this is a way to see why coverage is capped; it is not a prediction.';
       } else if (exp > 50) {
         tail = ' That is not close to the reported maximum of up to 50 percent in the mouse study; the reach values here are made up, the sketch assumes independence, and real transduction is not independent, so it is not a prediction.';

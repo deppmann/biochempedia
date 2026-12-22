@@ -241,7 +241,8 @@ class S05VirusOutside(SpokenScene):
         v[1].add_updater(lambda m, dt: m.rotate(0.48 * dt, about_point=v.get_center()))
         bob(bacterium, amp=0.075, speed=1.35)
         self.at("genes inside a protein capsid")
-        caplab = T("protein capsid", 32, BLUE).move_to([1.5, 2.65, 0])
+        caplab = VGroup(T("protein capsid", 32, BLUE).move_to([1.5, 2.95, 0]),
+                        Line([1.5, 2.68, 0], [1.5, 1.9, 0], color=BLUE, stroke_width=3))      # the label points at the inner shell
         self.play(FadeIn(caplab), Indicate(v.core, color=PURPLE), run_time=0.9)
         self.at("not a cell")
         ncell = chip("not a cell", BLUE, size=32).move_to([-4.5, -0.15, 0])
@@ -251,11 +252,17 @@ class S05VirusOutside(SpokenScene):
         self.at("fatty envelope")
         envelope = Circle(radius=1.9, stroke_color=TEAL, stroke_width=4).move_to(v)
         envlab = T("some: fatty envelope", 28, TEAL).move_to([1.5, -2.05, 0])
-        self.play(Create(envelope), FadeIn(envlab), run_time=0.7)
+        # an enveloped virus wears its spikes in the envelope, pointing out, not on the capsid under it
+        spikes = VGroup(*[Line(envelope.point_at_angle(a), envelope.point_at_angle(a) + 0.24 * np.array([np.cos(a), np.sin(a), 0]),
+                               color=BLUE, stroke_width=5) for a in np.linspace(0, TAU, 8, endpoint=False)])
+        mid = envelope.get_center().copy()
+        spikes.rotate(0.48 * self.time, about_point=mid)
+        spikes.add_updater(lambda m, dt: m.rotate(0.48 * dt, about_point=mid))
+        self.play(Create(envelope), FadeIn(envlab), FadeOut(v[1]), FadeIn(spikes), run_time=0.7)
         self.at("no cytoplasm or ribosomes")
         empty = VGroup(chip("no cytoplasm", TEXT, 28), chip("no ribosomes", TEXT, 28))
         empty.arrange(DOWN, buff=0.25).move_to([4.9, -0.2, 0])
-        self.play(FadeOut(envlab), FadeIn(empty), run_time=0.8)
+        self.play(FadeIn(empty), run_time=0.8)
         self.at("Outside a host")
         gold = VGroup(*[Square(0.24, color=GOLD, fill_color=GOLD, fill_opacity=0.85).move_to([-6.0, y, 0])
                         for y in (-2.35, -2.8, -3.2)])

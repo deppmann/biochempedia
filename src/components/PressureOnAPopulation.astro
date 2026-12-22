@@ -123,6 +123,7 @@
     }
     return out;
   }
+  const atHalf = (p: number) => p >= 0.5 - 1e-9; // an exact 50% can compute as 0.49999...
   const pctText = (x: number) => `${Math.round(x * 100)}%`;
   function pressureWord(k: number): string { return k === 0 ? 'none' : k <= 4 ? 'weak' : 'strong'; }
 
@@ -181,7 +182,7 @@
       const taken = gen.taken[f.i];
       const kids = gen.kids[f.i];
       const steps = [
-        `Born: ${t}`,
+        `Born with trait: ${t}`,
         `Adult: ${t}`,
         taken ? 'End: taken, no young' : `End: survived, ${kids} young`,
       ];
@@ -243,7 +244,7 @@
     }
 
     function firstAbove(series: number[]): string {
-      const i = series.findIndex((p) => p >= 0.5);
+      const i = series.findIndex(atHalf);
       return i < 0 ? `not within ${GENS}` : `generation ${i}`;
     }
 
@@ -257,6 +258,9 @@
       out('k')!.textContent = `${k} (${pressureWord(k)})`;
       out('s')!.textContent = `${s0}%`;
       out('g')!.textContent = String(g);
+      inK!.setAttribute('aria-valuetext', `${k}, ${pressureWord(k)}`);
+      inS!.setAttribute('aria-valuetext', `${s0}%`);
+      inG!.setAttribute('aria-valuetext', `generation ${g}`);
       if (followed && followed.g !== g) followed = null;
       drawGrid(g, k);
       drawPlot(g);
@@ -282,17 +286,18 @@
         const gen = gens[followed.g];
         const t = gen.tl[followed.i] ? 'no tusks' : 'tusks';
         line += gen.taken[followed.i]
-          ? `The ringed animal had ${t} at birth, as an adult and when it was taken. Its trait did not change; only the share in the population changes.`
-          : `The ringed animal had ${t} at birth and as an adult, and survived. Its trait did not change; only the share in the population changes.`;
+          ? `The ringed animal was born with the trait for ${t} and still had that trait when it was taken. Its trait did not change; only the share in the population changes.`
+          : `The ringed animal was born with the trait for ${t}, kept it as an adult and survived. Its trait did not change; only the share in the population changes.`;
       } else if (s0 === 0 && !mut) {
         line += 'No animal has no tusks and none can arise, so pressure has nothing to act on: every young is tusked.';
       } else if (k === 0) {
         line += 'With no pressure, both kinds survive equally often, so the share only wobbles by chance.';
-        if (obsAt(g) === 0 || obsAt(g) === N) line += ' Here chance alone has left one kind: Resample to see another run.';
+        if (s0 === 0 && !seenTl) line += ' No no-tusk young have arisen yet in this run.';
+        else if (obsAt(g) === 0 || obsAt(g) === N) line += ' Here chance alone has left one kind: Resample to see another run.';
         if (mut) line += ' New variation adds rare no-tusk young, so the expected share creeps up slowly.';
       } else {
-        line += 'Tusked animals are taken more often, so animals with no tusks leave more young whenever any are present. ';
-        const fe = expd.findIndex((p) => p >= 0.5);
+        line += 'Tusked animals are taken more often, so on average animals with no tusks leave more young whenever any are present. ';
+        const fe = expd.findIndex(atHalf);
         line += fe < 0 ? `A ${pressureWord(k)} pressure does not bring the expected share to 50% within ${GENS} generations.` : fe === 0 ? 'The expected share starts at 50% or more.' : `A ${pressureWord(k)} pressure brings the expected share to 50% by generation ${fe}.`;
         if (s0 === 0 && mut && !seenTl) line += ' No no-tusk young have arisen yet in this run: Resample to see another run.';
         if (s0 === 0 && mut && seenTl) line += ' A no-tusk animal first appears by mutation, by chance, whether or not it helps.';

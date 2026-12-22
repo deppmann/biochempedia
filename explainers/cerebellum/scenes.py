@@ -44,6 +44,32 @@ def fan(x,y=0,scale=1):
     paths=[[(0,0),(0,.7)],[(0,.7),(-1,2.25)],[(0,.7),(-.4,2.4)],[(0,.7),(.4,2.4)],[(0,.7),(1,2.25)]]
     return VGroup(*[poly([(x+a*scale,y+b*scale) for a,b in pts],PUR,4) for pts in paths],Circle(radius=.24*scale,color=PUR,fill_color=PUR,fill_opacity=.45).move_to(P(x,y)))
 
+def curve(pts,c,w=4,op=1): return VMobject(stroke_color=c,stroke_width=w,stroke_opacity=op).set_points_smoothly([P(*p) for p in pts])
+
+def purkinje(x,y,k=1,op=1,panel=True):
+    """One Purkinje cell, face-on. Its dendrites make a FLAT fan; the pale panel is the plane the fan lies in."""
+    g=VGroup()
+    if panel:
+        g.add(Rectangle(width=2.3*k,height=2.05*k,stroke_color=PUR,stroke_width=1.5,stroke_opacity=.45,fill_color='#17211C',fill_opacity=.72).move_to(P(x,y+1.42*k)))
+    g.add(Line(P(x,y),P(x,y+.55*k),color=PUR,stroke_width=8*k))
+    side=[(0,.5),(.2,.72),(.62,.86),(.98,1.12)]
+    g.add(*[curve([(x+q*a*k,y+b*k) for a,b in side],PUR,6*k) for q in (-1,1)])
+    # upright branches, each with two short twigs, all in the plane of the panel
+    for a,b,top in ((-.98,1.12,2.0),(-.72,.9,2.2),(-.45,.81,2.3),(-.18,.7,2.35),(.18,.7,2.35),(.45,.81,2.3),(.72,.9,2.2),(.98,1.12,2.0)):
+        g.add(Line(P(x+a*k,y+b*k),P(x+a*k,y+top*k),color=PUR,stroke_width=3.5*k))
+        for t,d in ((.45,.11),(.75,-.11)):
+            h=b+(top-b)*t; g.add(Line(P(x+a*k,y+h*k),P(x+(a+d)*k,y+(h+.13)*k),color=PUR,stroke_width=2.5*k))
+    g.add(Circle(radius=.21*k,color=PUR,fill_color='#4A7040',fill_opacity=1).move_to(P(x,y)))
+    return g.set_stroke(opacity=op) if op<1 else g
+
+def climbing(x,y,k=1,start=None):
+    """A climbing fiber: comes up from below, passes the cell body and winds up that one cell's main branches."""
+    stem=[] if start is None else list(start)
+    trunk=[(x+.32*k,y-.3*k),(x+.3*k,y+.05*k),(x+.06*k,y+.34*k),(x-.1*k,y+.52*k)]
+    left=[(x-.1*k,y+.52*k),(x-.2*k,y+.82*k),(x-.42*k,y+.7*k),(x-.6*k,y+.98*k),(x-.82*k,y+.9*k),(x-.96*k,y+1.3*k)]
+    right=[(x-.1*k,y+.52*k),(x+.12*k,y+.52*k),(x+.24*k,y+.84*k),(x+.46*k,y+.7*k),(x+.62*k,y+.98*k),(x+.84*k,y+.9*k),(x+.98*k,y+1.3*k)]
+    return VGroup(curve(stem+trunk,ERR,5),curve(left,ERR,4.5),curve(right,ERR,4.5))
+
 def slots(context=False,error=False):
     g=VGroup()
     for x,s,c,filled in [(-4.65,'Context',CTX,context),(-1.45,'Error',ERR,error)]:
@@ -52,19 +78,39 @@ def slots(context=False,error=False):
     return g
 
 def sources():
-    return VGroup(chip('pons',CTX,28).move_to(P(-4.8,-2.7)),chip('spinal / vestibular',CTX,28).move_to(P(2.6,-2.7)))
+    return VGroup(chip('pons',CTX,28).move_to(P(-4.6,-3.1)),chip('spinal / vestibular',CTX,28).move_to(P(1.7,-3.1)))
+
+# A block of cerebellar cortex drawn in depth. Each Purkinje fan lies flat in the plane of the screen. The parallel
+# fibres run at RIGHT ANGLES to the fans, along DEPTH (up and to the right), so each one passes through fan after fan.
+FRONT=np.array([-3.1,-1.02,0.]); DEPTH=np.array([2.62,.66,0.])
+FIBRES=((-.684,1.75),(-.4275,1.2),(.171,1.5),(.684,1.9))      # where each fibre meets a fan (from its cell body)
+GRANULES=((-.42,1),(.5,2),(1.5,0),(2.42,3))                          # depth of each granule cell, and the fibre it makes
+def at_depth(d,u,v): return FRONT+d*DEPTH+np.array([u,v,0.])
+def granule_spot(j):
+    d,f=GRANULES[j]; return at_depth(d,FIBRES[f][0],-.62)
+
 def mossy():
     # Both source populations converge on all four granule-cell positions.
     g=VGroup()
-    for start in (-4.8,2.6):
-        for end in (-4.6,-2.7,1.1,5.2):
-            g.add(poly([(start,-2.32),(start,-1.8),(end,-1.05)],CTX,3))
+    for start in (-4.6,1.7):
+        for j in range(4):
+            e=granule_spot(j); g.add(Line(P(start,-2.75),e+DOWN*.12,color=CTX,stroke_width=2.5,stroke_opacity=.75))
     return g
 
 def circuit():
-    cells=VGroup(fan(-.9,-.45,.9),fan(3.45,-.45,.9))
-    gran=VGroup(*[Dot(P(x,-1.05),radius=.16,color=CTX) for x in (-4.6,-2.7,1.1,5.2)])
-    pf=VGroup(*[Line(P(-5.8,y),P(5.8,y),color=CTX,stroke_width=2.5) for y in np.linspace(.65,1.65,6)],*[poly([(x,-.9),(x,.65)],CTX,3) for x in (-4.6,-2.7,1.1,5.2)])
+    """cells, parallel fibers (pieces ordered from back to front), granule cells. z-order carries the depth."""
+    cells,pf,gran=VGroup(),VGroup(),VGroup()
+    for k in range(3):
+        c=purkinje(*at_depth(k,0,0)[:2],k=.95); c.set_z_index(10-4*k); cells.add(c)
+    cuts=[-.62,0,1,2,2.62]
+    for u,v in FIBRES:
+        for a,b in zip(cuts,cuts[1:]):
+            seg=Line(at_depth(a,u,v),at_depth(b,u,v),color=CTX,stroke_width=3.5); seg.set_z_index(12-4*(np.floor(a)+1)); pf.add(seg)
+        for k in range(3): pf.add(Dot(at_depth(k,u,v),radius=.075,color=CTX).set_z_index(11-4*k))
+    for j,(d,f) in enumerate(GRANULES):
+        u,v=FIBRES[f]; z=12-4*(np.floor(d)+1)
+        pf.add(Line(at_depth(d,u,-.62),at_depth(d,u,v),color=CTX,stroke_width=3.5).set_z_index(z))
+        gran.add(Dot(granule_spot(j),radius=.15,color=CTX).set_z_index(z+.5))
     return cells,pf,gran
 
 def nucleus(x,y): return Circle(radius=.4,color=GREY,fill_color=GREY,fill_opacity=.3).move_to(P(x,y))
@@ -101,11 +147,18 @@ def rules(n):
     bottom=[.95,-.35,-2.05,-3.35][max(0,n-1)];top=2.9
     box=RoundedRectangle(width=6.4,height=top-bottom,corner_radius=.12,color=GREY,stroke_width=2).move_to(P(-3.2,(top+bottom)/2))
     return VGroup(box,*[rule_row(i) for i in range(n)])
+SYN=((2.52,1.2),(3.3+.189,1.62),(4.06,1.2))
 def synapse_stage(weak=False):
-    pf=Line(P(.5,1.85),P(6,1.85),color=CTX,stroke_width=6)
-    cell=fan(3.3,-.7,1.05)
-    dots=VGroup(*[Dot(P(x,1.85),radius=.16,color=WEAK if weak and i>0 else CTX).set_opacity(.4 if weak and i>0 else 1) for i,x in enumerate((2.25,3.3,4.35))])
-    return VGroup(pf,cell,dots,label('parallel fibre',3.3,2.55,CTX,28),label('Purkinje cell',5,-.7,PUR,28))
+    """One flat Purkinje fan, face-on. Three separate parallel fibers cross it, coming out of the screen; each meets it once."""
+    d=np.array([.52,.27,0.])
+    pf=VGroup(*[VGroup(Line(P(*q),P(*q)+d,color=CTX,stroke_width=3,stroke_opacity=.4),Line(P(*q)-d,P(*q),color=CTX,stroke_width=6).set_z_index(3)) for q in SYN])
+    cell=purkinje(3.3,-.7,1.05)
+    dots=VGroup(*[Dot(P(*q),radius=.16,color=WEAK if weak and i>0 else CTX).set_opacity(.4 if weak and i>0 else 1).set_z_index(4) for i,q in enumerate(SYN)])
+    return VGroup(VGroup(*[f[0] for f in pf],*[f[1] for f in pf]),cell,dots,label('parallel fibres cross the fan',3.3,2.55,CTX,28),label('Purkinje cell',5,-.7,PUR,28))
+
+def error_fibre():
+    """The climbing fiber of this one cell, entering from below right and winding up its branches."""
+    return climbing(3.3,-.7,1.05,start=[(5.95,-1.02),(4.7,-1.05),(3.85,-1.1)])
 
 def rule_title(): return heading('The learning rule',PUR)
 
@@ -211,27 +264,37 @@ class S09(SpokenScene):
 class S10(SpokenScene):
     def construct(self):
         self.at('mossy');self.add(slots(),sources(),label('mossy fibres',0,2.25,CTX,36))
-        paths=VGroup(*[poly([(start,-2.3),(start,.4),(end,1)],CTX,4) for start,ends in [(-4.8,(-5.15,-4.45)),(2.6,(2.25,2.95))] for end in ends])
+        paths=VGroup(*[poly([(start,-2.7),(start,.4),(end,1)],CTX,4) for start,ends in [(-4.6,(-4.95,-4.25)),(1.7,(1.35,2.05))] for end in ends])
         self.play(Create(paths),run_time=.55)
         self.add(DashedLine(P(-5.8,1),P(5.8,1),color=GREY),label('granule-cell layer',0,1.5,GREY,28))
-        self.at('including a copy');self.play(FadeIn(label('copy of command\nfrom cortex',-2.65,-.2,CTX,28)),FadeIn(label('what the\nbody senses',4.65,-.2,CTX,28)),run_time=.4);self.finish()
+        self.at('including a copy');self.play(FadeIn(label('copy of command\nfrom cortex',-2.45,-.2,CTX,28)),FadeIn(label('what the\nbody senses',3.75,-.2,CTX,28)),run_time=.4);self.finish()
+def block_labels(purk=True):
+    g=VGroup(label('parallel fibres run\nthrough every fan',-5.05,1.75,CTX,26),Line(P(-4.45,1.25),at_depth(-.5,-.684,1.75),color=CTX,stroke_width=2))
+    if purk: g.add(label('Purkinje cells:\nflat fans',5.6,-1.35,PUR,26),Line(P(4.35,-1.1),at_depth(2,.2,-.1),color=PUR,stroke_width=2))
+    return g
 class S11(SpokenScene):
     def construct(self):
         cells,pf,gran=circuit();header=slots();self.add(header,sources(),mossy())
-        self.at('granule cells');self.play(FadeIn(gran),FadeIn(label('granule cells',-4.1,-.55,CTX,28)),run_time=.3)
+        self.at('granule cells');self.play(FadeIn(gran),FadeIn(label('granule cells',-5.78,-1.35,CTX,26)),run_time=.3)
         self.at('relay it as');self.play(Create(pf),run_time=.5)
-        self.at('which run');self.play(FadeIn(cells),FadeIn(label('Purkinje cells',3.4,2.35,PUR,30)),FadeIn(label('parallel fibres',-3.9,2.15,CTX,28)),run_time=.35)
-        self.remove(header);self.add(slots(True));pulses=VGroup(*[Dot(P(-5.6,y),radius=.08,color=CTX) for y in np.linspace(.65,1.65,6)])
-        self.add(pulses);self.play(pulses.animate.shift(RIGHT*11),run_time=1,rate_func=linear);self.remove(pulses);self.finish()
+        self.at('which run');self.play(FadeIn(cells),FadeIn(block_labels()),run_time=.35)
+        self.remove(header);self.add(slots(True))
+        # One volley travels along the depth of the block, meeting each fan in turn.
+        t=ValueTracker(-.62)
+        pulses=VGroup(*[Dot(radius=.1,color=TEXT).add_updater(lambda m,u=u,v=v:m.move_to(at_depth(t.get_value(),u,v)).set_z_index(12.2-4*(np.floor(t.get_value())+1))) for u,v in FIBRES])
+        self.add(pulses);self.play(t.animate.set_value(2.62),run_time=1.6,rate_func=linear);self.remove(pulses);self.finish()
 class S12(SpokenScene):
     def construct(self):
-        cells,pf,gran=circuit();header=slots(True);self.add(header,cells,pf,gran,label('parallel fibres',-3.9,2.15,CTX,28),label('Purkinje cells',3.4,2.35,PUR,30))
-        self.at('in the classical model');self.add(label('classical model',4.3,3.05,GREY,28))
-        olive=chip('inferior olive',ERR,28).move_to(P(-3.7,-2.5))
-        def cf(x):return poly([(-3.7,-2.13),(-3.7,-1.75),(x-1.15,-1.75),(x-1.15,.05),(x-.5,.65),(x-.25,1),(x-.45,1.4),(x-.3,1.7)],ERR,5)
-        self.at('one climbing');self.play(FadeIn(olive),Create(cf(-.9)),run_time=.65)
-        self.at('carries the error');self.remove(header);self.add(slots(True,True),label('climbing fibre: teaching signal',2,-2.5,ERR,28))
-        self.at('each adult');self.play(Create(cf(3.45)),FadeIn(label('One climbing fibre per adult Purkinje cell',0,-3.25,ERR,28)),run_time=.5);self.finish()
+        cells,pf,gran=circuit();header=slots(True);self.add(header,cells,pf,gran,block_labels())
+        self.at('in the classical model');self.add(label('classical model',4.9,3.05,GREY,28))
+        olive=chip('inferior olive',ERR,28).move_to(P(-4.6,-2.75))
+        def cf(k):
+            x,y=at_depth(k,0,0)[:2]; low=-2.75+.12*k
+            g=climbing(x,y,.95,start=[(-3.4,low),(-3.0,low+.22),(x+.33,(low+y)/2)] if k==0 else [(-3.4,low),(x-1.2,low),(x-.1,low+.1),(x+.26,low+.5),(x+.36,(low+y)/2)])
+            return g.set_z_index(10.6-4*k)
+        self.at('one climbing');self.play(FadeIn(olive),Create(cf(0)),run_time=.65)
+        self.at('carries the error');self.remove(header);self.add(slots(True,True),label('climbing fibre: teaching signal',2.2,-3.0,ERR,28))
+        self.at('each adult');self.play(Create(cf(1)),Create(cf(2)),FadeIn(label('One climbing fibre per adult Purkinje cell',0,-3.55,ERR,28)),run_time=.5);self.finish()
 class S13(SpokenScene):
     def construct(self):
         g=brake_stage();self.add(g,label('Only output of the cerebellar cortex',0,3.4,PUR,30))
@@ -252,7 +315,7 @@ class S15(SpokenScene):
         self.at('it learns from error');self.play(Indicate(rule_row(0),color=ERR,scale_factor=1),run_time=.4);self.finish()
 class S16(SpokenScene):
     def construct(self):
-        s=synapse_stage();s[4].set_opacity(0);r=rules(1);self.add(r,s,rule_title(),label('Purkinje cell',1.7,-.65,PUR,28))
+        s=synapse_stage();s[4].set_opacity(0);r=rules(1);self.add(r,s,rule_title(),label('Purkinje cell',1.5,-.75,PUR,28))
         axis=arrow((.8,-1.5),(5.9,-1.5));self.add(axis,label('time (ms)',5.05,-2,GREY,26),label('timing varies by region',3.2,-3.15,GREY,28))
         self.at('in this model')
         marks=VGroup(*[Line(P(x,-1.7),P(x,-1.25),color=CTX,stroke_width=5) for x in (1.2,2.6,3.2)])
@@ -261,7 +324,7 @@ class S16(SpokenScene):
         for i in range(3):
             self.play(Flash(s[2][i],color=CTX,flash_radius=.32),s[2][i].animate.scale(1.5).set_color(TEXT),Create(marks[i]),run_time=.25)
             self.play(s[2][i].animate.scale(1/1.5).set_color(CTX),run_time=.15)
-        self.at('error signal');self.play(GrowArrow(arrow((5.9,.15),(3.55,-.5),ERR)),FadeIn(label('climbing fibre\n(error)',5.1,-.9,ERR,26)),Create(Line(P(5,-1.7),P(5,-1.25),color=ERR,stroke_width=6)),run_time=.4)
+        self.at('error signal');self.play(Create(error_fibre()),FadeIn(label('climbing\nfibre (error)',5.62,-.42,ERR,26)),Create(Line(P(5,-1.7),P(5,-1.25),color=ERR,stroke_width=6)),run_time=.4)
         self.at('can weaken');self.remove(r);r=rules(2);self.add(r)
         weakened=synapse_stage(True);weakened[4].set_opacity(0)
         self.play(Transform(s,weakened),run_time=.4)
@@ -271,7 +334,7 @@ class S17(SpokenScene):
         s=synapse_stage(True);s[3].set_opacity(0);s[4].set_opacity(0);r=rules(2);self.add(r,s,rule_title())
         parts=inhibition(3.3,-.7,-2.35)
         ax=Line(P(3.82,-2.35),P(4.05,-2.35),color=NUC,stroke_width=4);out=train(4.05,6,-2.35)
-        self.add(label('Purkinje cell',1.55,-.65,PUR,26),parts,ax,out,label('nucleus',1.8,-2.35,GREY,26),label('before',5.1,-.85,NUC,26),train(4.05,6,-1.65))
+        self.add(label('Purkinje cell',1.55,-.65,PUR,26),parts,ax,out,label('nucleus',1.8,-2.35,GREY,26),label('before',5.1,-.85,NUC,26),train(4.4,6,-1.65))
         self.at('with other inputs unchanged');self.add(label('other inputs unchanged',3.35,-3.4,GREY,27))
         self.at('weaker input');self.remove(r);r=rules(3);self.add(r)
         self.add(label('next time: same context',3.3,2.65,CTX,28))
@@ -283,11 +346,11 @@ class S18(SpokenScene):
         s=synapse_stage(True);r=rules(3);self.add(s,r,rule_title())
         self.at('parallel');self.play(Indicate(s[0],color=CTX,scale_factor=1),run_time=.4)
         self.at('without a paired');unpaired=label('No paired climbing fibre',3.3,-1.5,GREY,28);self.add(unpaired)
-        self.at('can strengthen');self.remove(r);r=rules(4);self.add(r);self.remove(s[3]);s[3].set_opacity(0);self.add(label('parallel fibre',2.1,2.55,CTX,28))
-        up=VGroup(arrow((4.35,2),(4.35,2.45),CTX),label('strengthen',5.35,2.65,CTX,26))
+        self.at('can strengthen');self.remove(r);r=rules(4);self.add(r);self.remove(s[3]);s[3].set_opacity(0);self.add(label('parallel fibres',1.9,2.55,CTX,28))
+        up=VGroup(arrow((4.75,1.85),(4.75,2.35),CTX),label('strengthen',5.35,2.65,CTX,26))
         self.play(*[d.animate.set_color(CTX).set_opacity(1).scale(1.3) for d in s[2][1:]],FadeIn(up),run_time=.5)
         self.at('corrections can run');self.remove(unpaired,up)
-        paired=VGroup(arrow((5.9,.15),(3.55,-.5),ERR),label('Paired climbing fibre',3.3,-1.5,ERR,28),label('weaken',5.35,2.65,WEAK,26),arrow((4.35,2.45),(4.35,2),WEAK))
+        paired=VGroup(error_fibre(),label('Paired climbing fibre',3.3,-1.5,ERR,28),label('weaken',5.35,2.65,WEAK,26),arrow((4.75,2.35),(4.75,1.85),WEAK))
         weakened=synapse_stage(True);weakened[3].set_opacity(0)
         self.play(Transform(s,weakened),FadeIn(paired),FadeIn(label('Corrections can run both ways.',3.2,-2.5,size=29)),run_time=.4);self.finish()
 

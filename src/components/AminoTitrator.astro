@@ -129,15 +129,14 @@ const { float = 'right', title = 'Try it: titration curve' } = Astro.props;
     // groups already in increasing-pKa order)
     function speciesFractions(p: number): number[] {
       const f = pKas.map((k) => fDeprot(p, k));
-      const out: number[] = [];
-      let total = 0;
-      for (let kk = 0; kk <= N(); kk++) {
-        let prod = 1;
-        for (let i = 0; i < N(); i++) prod *= i < kk ? f[i] : 1 - f[i];
-        out.push(prod);
-        total += prod;
+      // chance that exactly kk of the independent groups have lost their proton
+      let out: number[] = [1];
+      for (const x of f) {
+        const nx = new Array(out.length + 1).fill(0);
+        out.forEach((v, kk) => { nx[kk] += v * (1 - x); nx[kk + 1] += v * x; });
+        out = nx;
       }
-      return out.map((v) => (total > 0 ? v / total : 0));
+      return out;
     }
     const speciesCharge = (kk: number) =>
       groups().reduce((s, g, i) => s + (g.type === 'acid' ? (i < kk ? -1 : 0) : (i < kk ? 0 : 1)), 0);
@@ -226,10 +225,10 @@ const { float = 'right', title = 'Try it: titration curve' } = Astro.props;
       // readout: pH and net charge, in words
       const q = chargeAt(pH);
       const atPI = Math.abs(pH - pI) < 0.05;
-      const note = atPI ? 'at the pI: no net charge' : q > 0.005 ? 'net positive — pH is below the pI' : q < -0.005 ? 'net negative — pH is above the pI' : 'essentially neutral';
-      readout.innerHTML = `pH <strong>${pH.toFixed(2)}</strong> · net charge <strong>${signed(q)}</strong> <span class="titr-species-name">(${note})</span>`;
-      svg.setAttribute('aria-valuenow', pH.toFixed(2));
-      svg.setAttribute('aria-valuetext', `pH ${pH.toFixed(2)}, net charge ${signed(q).replace('−', 'minus ')}`);
+      const note = atPI ? 'at the pI: net charge about zero' : q > 0.005 ? 'net positive — pH is below the pI' : q < -0.005 ? 'net negative — pH is above the pI' : 'essentially neutral';
+      readout.innerHTML = `pH <strong>${(Math.round(pH * 100 + 1e-4) / 100).toFixed(2)}</strong> · net charge <strong>${signed(q)}</strong> <span class="titr-species-name">(${note})</span>`;
+      svg.setAttribute('aria-valuenow', (Math.round(pH * 100 + 1e-4) / 100).toFixed(2));
+      svg.setAttribute('aria-valuetext', `pH ${(Math.round(pH * 100 + 1e-4) / 100).toFixed(2)}, net charge ${signed(q).replace('−', 'minus ')}`);
 
       // species bar + the dominant form written out
       const fr = speciesFractions(pH);
@@ -255,7 +254,7 @@ const { float = 'right', title = 'Try it: titration curve' } = Astro.props;
       const [v0, k0] = order[0], [v1, k1] = order[1];
       formEl.innerHTML = v0 >= 0.9
         ? `Main form (${Math.round(v0 * 100)}%): ${describe(k0)}`
-        : `A mix — ${Math.round(v0 * 100)}% ${describe(k0)} and ${Math.round(v1 * 100)}% ${describe(k1)}. Near a pKa, a group is part-way through giving up its proton.`;
+        : `A mix — ${order.filter((o, j) => j < 2 || o[0] >= 0.05).map(([v, kk]) => `${Math.round(v * 100)}% ${describe(kk)}`).join(', ')}. Near a pKa, a group is part-way through giving up its proton.`;
 
       // each switch's state and its share of the net charge, then the sum
       switchesEl.replaceChildren();
@@ -288,7 +287,9 @@ const { float = 'right', title = 'Try it: titration curve' } = Astro.props;
         const val = document.createElement('em');
         val.textContent = pKas[i].toFixed(2);
         input.addEventListener('input', () => {
-          pKas[i] = parseFloat(input.value);
+          // keep the groups in the order they lose protons, so the list of forms stays right
+          pKas[i] = Math.min(i < N() - 1 ? pKas[i + 1] : 14, Math.max(i > 0 ? pKas[i - 1] : 0, parseFloat(input.value)));
+          input.value = String(pKas[i]);
           val.textContent = pKas[i].toFixed(2);
           render();
         });

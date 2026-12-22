@@ -517,14 +517,20 @@ class S04Ladder(SpokenScene):
             g.stop = stop
             return g
 
+        # Every copy follows one template, so each shorter copy is the start of the next longer one: a copy with k ordinary
+        # bases ends in base k + 1 of the new strand (C C C A, then G). A fifth copy, stopped at the first base, joins the ladder.
+        strand = [*SANGER_NEW, "G"]
+        ends = strand
         copies = [make_stopped_copy(ng, ly) for ng, ly in zip([3, 1, 4, 2], lane_ys)]
         head = T("Length ladder", size=32, color=TEXT).move_to([-2.6, 3.3, 0])
         tag = scope_tag("schematic")
+        first = make_stopped_copy(0, -2.75)
         self.add(*copies, head, tag)
 
         # Beat 1: sort from shortest (bottom) to longest (top) smoothly
-        sorted_ys = [-1.75, -0.55, 0.65, 1.85]
-        order = [copies[1], copies[3], copies[0], copies[2]]
+        sorted_ys = [-2.05, -1.05, -0.05, 0.95, 1.95]
+        order = [first, copies[1], copies[3], copies[0], copies[2]]
+        self.play(FadeIn(first), run_time=0.4)
         self.at("now sort")
         self.play(
             *[c.animate.set_y(sy) for c, sy in zip(order, sorted_ys)],
@@ -535,21 +541,21 @@ class S04Ladder(SpokenScene):
         self.at("red endpoint")
         end_tiles = []
         for idx, c in enumerate(order):
-            base = SANGER_NEW[idx]
+            base = ends[idx]
             nt = make_block(0.88, 0.58, RED, base, TEXT, size=28, fill_opacity=0.36).move_to(c.stop.get_left() + RIGHT * 0.44)
             end_tiles.append(nt)
         for c, nt in zip(order, end_tiles):
             ring = SurroundingRectangle(c.stop, color=GOLD, stroke_width=3.5, buff=0.05)
             self.play(
-                FadeOut(c.stop[1], run_time=0.22),
-                Create(ring, run_time=0.30),
-                run_time=0.40,
+                FadeOut(c.stop[1], run_time=0.18),
+                Create(ring, run_time=0.24),
+                run_time=0.32,
             )
             self.play(
                 ReplacementTransform(c.stop[0], nt[0]),
                 FadeIn(nt[1]),
                 FadeOut(ring),
-                run_time=0.60,
+                run_time=0.48,
             )
 
         # Beat 3: Reading those endpoints in length order spells the newly made strand
@@ -557,25 +563,25 @@ class S04Ladder(SpokenScene):
         read_col_x = 2.35
         new_head = T("new strand", size=28, color=GOLD).move_to([read_col_x, 3.05, 0])
         gold_tiles = [
-            make_block(0.95, 0.62, GOLD, SANGER_NEW[idx], TEXT, size=28, fill_opacity=0.32).move_to(
+            make_block(0.95, 0.62, GOLD, ends[idx], TEXT, size=28, fill_opacity=0.32).move_to(
                 [read_col_x, sorted_ys[idx], 0]
             )
-            for idx in range(4)
+            for idx in range(5)
         ]
-        arrow_up = Arrow([1.45, -2.1, 0], [1.45, 2.2, 0], color=GOLD, stroke_width=4, buff=0)
+        arrow_up = Arrow([1.45, -2.4, 0], [1.45, 2.35, 0], color=GOLD, stroke_width=4, buff=0)
         new_5 = T("5'", size=24, color=GOLD).next_to(arrow_up.get_start(), DOWN, buff=0.12)
         new_3 = T("3'", size=24, color=GOLD).next_to(arrow_up.get_end(), UP, buff=0.12)
         self.play(FadeIn(new_head), GrowArrow(arrow_up), FadeIn(new_5), FadeIn(new_3), run_time=0.75)
 
-        for idx in range(4):
+        for idx in range(5):
             flash_ring = SurroundingRectangle(end_tiles[idx], color=GOLD, stroke_width=5, buff=0.06)
             fly_box = end_tiles[idx][0].copy()
-            self.play(Create(flash_ring), run_time=0.22)
+            self.play(Create(flash_ring), run_time=0.17)
             self.play(
                 ReplacementTransform(fly_box, gold_tiles[idx][0]),
                 FadeIn(gold_tiles[idx][1]),
                 FadeOut(flash_ring),
-                run_time=0.52,
+                run_time=0.42,
             )
 
         # Beat 4: Template runs in the opposite direction with explicit base-pair bridges
@@ -583,16 +589,16 @@ class S04Ladder(SpokenScene):
         tpl_col_x = 4.55
         tpl_head = T("template", size=28, color=BLUE).move_to([tpl_col_x, 3.05, 0])
         tpl_tiles = [
-            make_block(0.95, 0.62, BLUE, COMPLEMENT[SANGER_NEW[idx]], TEXT, size=28, fill_opacity=0.28).move_to(
+            make_block(0.95, 0.62, BLUE, COMPLEMENT[ends[idx]], TEXT, size=28, fill_opacity=0.28).move_to(
                 [tpl_col_x, sorted_ys[idx], 0]
             )
-            for idx in range(4)
+            for idx in range(5)
         ]
         pair_links = VGroup(*[
             DashedLine([read_col_x + 0.52, sorted_ys[idx], 0], [tpl_col_x - 0.52, sorted_ys[idx], 0], color=GREY, stroke_width=2.5)
-            for idx in range(4)
+            for idx in range(5)
         ])
-        tpl_arrow = Arrow([5.55, -2.1, 0], [5.55, 2.2, 0], color=BLUE, stroke_width=4, buff=0)
+        tpl_arrow = Arrow([5.55, -2.4, 0], [5.55, 2.35, 0], color=BLUE, stroke_width=4, buff=0)
         self.play(
             FadeIn(tpl_head),
             LaggedStart(*[FadeIn(t, shift=LEFT * 0.25) for t in tpl_tiles], lag_ratio=0.1),
@@ -602,7 +608,7 @@ class S04Ladder(SpokenScene):
         )
 
         self.at("opposite direction")
-        tpl_arrow_down = Arrow([5.55, 2.2, 0], [5.55, -2.1, 0], color=BLUE, stroke_width=4, buff=0)
+        tpl_arrow_down = Arrow([5.55, 2.35, 0], [5.55, -2.4, 0], color=BLUE, stroke_width=4, buff=0)
         tpl_5 = T("5'", size=24, color=BLUE).next_to(tpl_arrow_down.get_start(), UP, buff=0.12)
         tpl_3 = T("3'", size=24, color=BLUE).next_to(tpl_arrow_down.get_end(), DOWN, buff=0.12)
         self.play(ReplacementTransform(tpl_arrow, tpl_arrow_down), FadeIn(tpl_5), FadeIn(tpl_3), run_time=1.2)
@@ -610,10 +616,10 @@ class S04Ladder(SpokenScene):
         self.at("reversing the complement")
         rev_tag = T("reverse complement", size=26, color=BLUE).move_to([3.5, -2.95, 0])
         self.play(FadeIn(rev_tag), run_time=0.55)
-        for idx in (3, 2, 1, 0):
+        for idx in (4, 3, 2, 1, 0):
             hl = SurroundingRectangle(VGroup(gold_tiles[idx], tpl_tiles[idx]), color=GOLD, stroke_width=3.5, buff=0.06)
-            self.play(Create(hl), tpl_tiles[idx][0].animate.set_fill(BLUE, opacity=0.62), run_time=0.35)
-            self.play(FadeOut(hl), tpl_tiles[idx][0].animate.set_fill(BLUE, opacity=0.28), run_time=0.30)
+            self.play(Create(hl), tpl_tiles[idx][0].animate.set_fill(BLUE, opacity=0.62), run_time=0.28)
+            self.play(FadeOut(hl), tpl_tiles[idx][0].animate.set_fill(BLUE, opacity=0.28), run_time=0.24)
 
         self.finish()
 

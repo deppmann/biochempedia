@@ -15,6 +15,7 @@ SLATE = '#A5B2C8'
 COLORS = (GOLD, TEAL, VIOLET)
 CENTER = np.array([-2.65, -.12, 0.])
 R = 2.88
+DISC = np.array([.5,.15,0.])   # the optic disc of a mouse lies near the middle of the retina
 # Broad, fingered wings, compact body, small head and a fanned tail.
 BIRD = np.array([[-1.0,.13],[-.87,.28],[-.91,.40],[-.72,.31],[-.73,.45],
  [-.55,.34],[-.33,.23],[-.11,.15],[-.08,.37],[.02,.43],[.10,.34],
@@ -90,9 +91,19 @@ def mouse():
     head=Ellipse(width=2.0,height=1.65,color=GREY,fill_color='#313640',fill_opacity=1)
     ears=VGroup(Circle(radius=.48,color=GREY,fill_color=BG,fill_opacity=1).shift(LEFT*.55+UP*.9),Circle(radius=.42,color=GREY).shift(RIGHT*.55+UP*.83))
     nose=Dot([-.93,-.1,0],radius=.12,color=TEXT)
-    eye=VGroup(Circle(radius=.24,color=TEXT).shift(LEFT*.3+UP*.2),Dot([-.3,.2,0],radius=.13,color=GOLD))
+    # The brain fills the back of the head; the optic nerve is the short cable from the eye to it.
+    brain_in=Ellipse(width=.95,height=.68,color=GREY,stroke_width=2.5,fill_color='#4A5262',fill_opacity=1).move_to([.42,.2,0])
+    nerve=VMobject(color=GOLD,stroke_width=5).set_points_smoothly([[-.3,.2,0],[-.12,.02,0],[.12,-.02,0]])
+    eye=VGroup(Circle(radius=.24,color=TEXT,fill_color='#313640',fill_opacity=1).shift(LEFT*.38+UP*.2),Dot([-.38,.2,0],radius=.13,color=GOLD))
     whisk=VGroup(*[Line([-.85,-.2,0],[-1.5,y,0],color=GREY) for y in (-.5,-.2,.1)])
-    return VGroup(ears,head,nose,eye,whisk)
+    return VGroup(ears,head,nose,brain_in,nerve,eye,whisk)
+
+
+def zoom_lines(m,t):
+    """Two thin lines that open from the short optic nerve inside the head to its magnified picture."""
+    n=m[4].get_center(); box=t[0]
+    return VGroup(*[DashedLine(n,p,color=GREY,stroke_width=1.8,dash_length=.09,stroke_opacity=.7) for p in
+        ((box.get_corner(UL)+[.25,0,0],box.get_corner(UR)-[.25,0,0]) if box.get_top()[1]<n[1]-.4 else (box.get_corner(UL)+[.12,-.1,0],box.get_corner(DL)+[.12,.1,0]))])
 
 
 def tube(x1=.35,x2=5.8,y=0,h=1.6,many=False,plain=False):
@@ -109,23 +120,47 @@ def tube(x1=.35,x2=5.8,y=0,h=1.6,many=False,plain=False):
     return VGroup(shell,lines)
 
 
+CELLS=(-5.3,-3.95,-2.6,-1.25,.1)
+COLUMNS=CELLS+(1.9,)   # one more column stands on the far side of the optic disc
+
+
+def axon_points(j,x):
+    """Down from the cell body, along the INNER surface to the optic disc, then out through the gap to the back of the eye."""
+    o=.075*(j-2) if j<5 else -.225   # the column beyond the disc comes in from its own side
+    low=-2.72+(o if j<5 else .15)
+    return [[x,-2.35,0],[x,low,0],[1.05-o,low,0],[1.05-o,2.62+o,0],[4.05,2.62+o,0]]
+
+
 def retina():
-    # All layer labels sit to the right of their actual cells, outside the bands.
-    ys=[2.1,.6,-.65,-2.1]
-    bands=VGroup(*[RoundedRectangle(width=8.4,height=.7,corner_radius=.12,color=GREY,stroke_opacity=.35,fill_color=GREY,fill_opacity=.04).move_to([-1.65,y,0]) for y in ys])
-    photo=VGroup(*[RoundedRectangle(width=.24,height=.6,corner_radius=.10,color=GREY).move_to([x,2.1,0]) for x in (-5,-3.4,-1.8,-.2,1.4)])
-    bp=VGroup(*[VGroup(Line([x,1.72,0],[x,-.1,0],color=SLATE,stroke_width=3),Dot([x,.6,0],radius=.14,color=SLATE)) for x in (-5,-3.4,-1.8,-.2,1.4)])
-    am=VGroup(*[VGroup(Dot([x,-.65,0],radius=.14,color=SLATE),Line([x-.6,-.65,0],[x+.6,-.65,0],color=SLATE,stroke_width=3)) for x in (-4.2,-1,1)])
-    gc=VGroup(*[VGroup(Dot([x,-2.1,0],radius=.19,color=GOLD),Line([x,-1.9,0],[x,-1.05,0],color=GOLD),Line([x-.4,-1.1,0],[x+.4,-1.1,0],color=GOLD)) for x in (-5,-3.4,-1.8,-.2,1.4)])
-    ax=VGroup(*[VMobject(color=GOLD,stroke_width=2).set_points_as_corners([[x,-2.27,0],[x,-2.65-j*.06,0],[2.8,-2.65-j*.06,0],[3.5,-2.3-j*.06,0],[5.8,-2.3-j*.06,0]]) for j,x in enumerate((-5,-3.4,-1.8,-.2,1.4))])
-    shell=RoundedRectangle(width=2.6,height=.72,corner_radius=.25,color=GREY).move_to([4.55,-2.42,0])
+    # Back of the eye at the top, inside of the eye (the side that faces the lens) at the bottom.
+    # The layers stop at the optic disc, the gap through which every ganglion-cell axon leaves.
+    ys=[1.75,.4,-.8,-2.15]
+    bands=VGroup()
+    for y in ys:
+        for x1,x2 in ((-5.95,.62),(1.48,2.3)):
+            bands.add(RoundedRectangle(width=x2-x1,height=.7,corner_radius=.12,color=GREY,stroke_opacity=.35,fill_color=GREY,fill_opacity=.04).move_to([(x1+x2)/2,y,0]))
+    photo=VGroup(*[RoundedRectangle(width=.24,height=.6,corner_radius=.10,color=GREY).move_to([x,1.75,0]) for x in COLUMNS])
+    # A bipolar cell runs from the photoreceptor down to the dendrites of a ganglion cell.
+    bp=VGroup(*[VGroup(Line([x,1.32,0],[x,-1.3,0],color=SLATE,stroke_width=3),Dot([x,.4,0],radius=.14,color=SLATE)) for x in COLUMNS])
+    # Amacrine cells sit between them and spread sideways where the two meet.
+    am=VGroup(*[VGroup(Dot([x,-.8,0],radius=.14,color=SLATE),Line([x,-.8,0],[x,-1.22,0],color=SLATE,stroke_width=3),Line([x-.72,-1.22,0],[x+.72,-1.22,0],color=SLATE,stroke_width=3)) for x in (-4.62,-1.92,-.57)])
+    gc=VGroup(*[VGroup(Dot([x,-2.15,0],radius=.19,color=GOLD),Line([x,-1.95,0],[x,-1.36,0],color=GOLD),Line([x-.4,-1.36,0],[x+.4,-1.36,0],color=GOLD)) for x in COLUMNS])
+    ax=VGroup(*[VMobject(color=GOLD,stroke_width=2.5).set_points_as_corners(axon_points(j,x)) for j,x in enumerate(COLUMNS)])
+    shell=VGroup(Line([1.62,2.92,0],[4.2,2.92,0],color=GREY,stroke_width=4),Line([1.62,2.26,0],[4.2,2.26,0],color=GREY,stroke_width=4),
+        Ellipse(width=.2,height=.66,color=GREY,stroke_width=3).move_to([4.2,2.59,0]))   # the nerve's sheath, cut across at its far end
     return VGroup(bands,photo,bp,am,gc,VGroup(shell,ax))
 
 
+def place(s,x,y,color,size=28):
+    t=T(s,size,color); return t.move_to([x+t.width/2,y,0])
+
+
 def retina_labels():
-    labs=VGroup(*[label(s,[4.4,y,0],c,28) for s,y,c in [('photoreceptors',2.1,GREY),('bipolar cells',.6,SLATE),('amacrine cells',-.65,SLATE),('ganglion cells',-1.9,GOLD)]])
-    labs[3]=VGroup(labs[3],Line([2.65,-2.1,0],[3.0,-1.9,0],color=GOLD,stroke_width=2))
-    return labs
+    return VGroup(*[place(s,2.6,y,c) for s,y,c in [('photoreceptors',1.75,GREY),('bipolar cells',.4,SLATE),('amacrine cells',-.8,SLATE),('ganglion cells',-2.15,GOLD)]])
+
+
+def retina_sides():
+    return VGroup(place('back of the eye',-5.95,2.55,GREY,26),place('inside of the eye',2.6,-2.85,GREY,26),place('optic disc',.72,-3.2,GREY,26))
 
 
 def positions(kind=0):
@@ -139,14 +174,14 @@ def positions(kind=0):
             x,y=x*(1+.085*x),y*(1+.085*x)
             x,y=np.array([x,y])+rng.uniform(-.09,.09,2)*step
             if kind: x+=.13*kind; y-=.11*kind
-            if np.hypot(x,y)<R-.23:
+            if np.hypot(x,y)<R-.23 and np.hypot(x-DISC[0],y-DISC[1])>.34:
                 pts.append(np.array([x,y,0.]))
     return pts
 
 
 def sheet_base():
     outline=Circle(radius=R,color=GREY,fill_color=GREY,fill_opacity=.035).move_to(CENTER)
-    disc=Circle(radius=.15,color=TEXT,fill_color=GREY,fill_opacity=.5).move_to(CENTER+[2.25,0,0])
+    disc=Circle(radius=.15,color=TEXT,fill_color=GREY,fill_opacity=.5).move_to(CENTER+DISC)
     # Orientation mark persists through every top view.
     return VGroup(outline,disc)
 
@@ -154,7 +189,7 @@ def sheet_base():
 def dots(kind=0,sampled=False):
     c=COLORS[kind]
     return VGroup(*[Dot(CENTER+p,radius=.10 if kind!=2 else .082,color=c,
-        fill_opacity=(.20+.8*response(p[0]*.53,p[1]*.38,kind)) if sampled else 1) for p in positions(kind)])
+        fill_opacity=(.20+.8*response(-p[0]*.53,-p[1]*.38,kind)) if sampled else 1) for p in positions(kind)])
 
 
 def links(kind=0):
@@ -186,10 +221,12 @@ def maps(sampled=True):
 def feed(many=False):
     nerve=tube(many=many)
     entries=VGroup()
-    for y,off,c in zip((1.6,.2,-1.3),(.55,0,-.55),COLORS):
-        edge_x=CENTER[0]+np.sqrt(R*R-(y-CENTER[1])**2)
-        entries.add(CubicBezier([edge_x,y,0],[edge_x+.24,y,0],[.1,off,0],[.55,off,0],color=c,stroke_width=4))
-    return VGroup(nerve,entries,label('optic nerve',[3.15,-1.38,0],GREY,30))
+    # Every axon leaves at ONE place, the optic disc, straight out through the back (away from the viewer).
+    # So the nerve is shown beside the sheet as a magnified piece, tied to the disc by two thin zoom lines.
+    d=CENTER+DISC
+    for q in (1,-1):
+        entries.add(DashedLine(d+[.06,q*.14,0],[.62,q*.74,0],color=TEXT,stroke_width=2.5,dash_length=.1,stroke_opacity=.8))
+    return VGroup(nerve,entries,label('optic nerve, magnified\n(leaves through the back)',[3.15,-1.45,0],GREY,26))
 
 
 def predict():
@@ -210,7 +247,8 @@ def camera():
 
 
 def eye_nerve():
-    return VGroup(mouse().move_to([-4.4,1.45,0]),tube(-2.8,5.65,1.5,1.05,plain=True),label('optic nerve',[1.4,2.45,0],GREY,30))
+    m=mouse().move_to([-4.6,1.45,0]); t=tube(-2.5,5.65,1.5,1.05,plain=True)
+    return VGroup(m,t,label('optic nerve, magnified',[1.6,2.45,0],GREY,30),zoom_lines(m,t))
 
 
 class S00Title(TitleCard):
@@ -227,10 +265,9 @@ class S00Title(TitleCard):
 class S01Q(SpokenScene):
     def construct(self):
         f=field().move_to([-2.35,.1,0]); m=mouse().scale(1.25).move_to([3.65,.6,0])
-        n=tube(4.0,6.1,.55,.65,plain=True)
+        n=tube(2.0,5.9,-1.5,.65,plain=True)
         question=label('What does the optic nerve tell the brain?',[0,-3.15,0],TEXT,32)
-        self.add(f,m,n,question,label('optic nerve',[4.4,-1.05,0],GREY,28),label('mouse',[3.8,2.65,0],GREY,28))
-        self.add(Line([5.65,.2,0],[5.65,-.7,0],color=GREY,stroke_width=2))
+        self.add(f,m,n,question,zoom_lines(m,n),label('optic nerve, magnified',[3.95,-2.15,0],GREY,28),label('mouse',[3.8,2.65,0],GREY,28))
         # Continuous glide throughout the spoken scene, entirely within the meadow.
         f[3].shift(LEFT*.9)
         f[3].add_updater(lambda mob,dt: mob.shift(RIGHT*(1.8/(self.narration_s+.4))*dt))
@@ -242,7 +279,7 @@ class S01Q(SpokenScene):
 
 class S02Gc(SpokenScene):
     def construct(self):
-        r=retina(); self.add(r.copy().set_color(GREY),heading('Retina → optic nerve'),retina_labels()[0])
+        r=retina(); self.add(r.copy().set_color(GREY),heading('Retina → optic nerve'),retina_labels()[0],retina_sides())
         self.at('through ganglion cells')
         self.play(FadeIn(r[4]),FadeIn(r[5]),FadeIn(retina_labels()[3]),run_time=.55)
         self.finish()
@@ -250,13 +287,13 @@ class S02Gc(SpokenScene):
 
 class S03Out(SpokenScene):
     def construct(self):
-        r=retina(); self.add(r,retina_labels()[0],retina_labels()[3],heading('Retina → optic nerve'))
+        r=retina(); self.add(r,retina_labels()[0],retina_labels()[3],heading('Retina → optic nerve'),retina_sides())
         self.at("retina's only output")
-        self.play(FadeIn(label('The retina’s only output neurons',[0,-3.35,0],GOLD,30)),run_time=.35)
+        self.play(FadeIn(label('The retina’s only output neurons',[-3.0,-3.25,0],GOLD,28)),run_time=.35)
         self.at('their axons')
         self.play(Indicate(r[5][1],color=GOLD,scale_factor=1.02),run_time=.4)
         self.at('optic nerve')
-        self.play(FadeIn(label('optic nerve',[4.55,-3.05,0],GREY,28)),run_time=.25)
+        self.play(FadeIn(label('optic nerve',[5.45,2.6,0],GREY,26)),run_time=.25)
         self.finish()
 
 
@@ -323,8 +360,9 @@ class S09Built(SpokenScene):
     def construct(self):
         r=retina(); labs=retina_labels()
         self.add(r[0],r[1],r[4],r[5],labs[0],labs[3],heading('Filters built inside the retina'))
-        rays=VGroup(*[arrow([x,2.87,0],[x,2.47,0],TEXT) for x in (-5,-3.4,-1.8,-.2,1.4)])
-        self.add(rays,label('light',[-6.05,2.75,0],TEXT,28))
+        # Light comes from inside the eye: it meets the ganglion cells first and the photoreceptors last.
+        rays=VGroup(*[Arrow([x,-3.72,0],[x,-3.0,0],buff=0,color=TEXT,stroke_width=4,tip_length=.18) for x in CELLS])
+        self.add(rays,label('light',[-6.05,-3.4,0],TEXT,28),retina_sides())
         self.at('Bipolar')
         self.play(FadeIn(r[2]),FadeIn(labs[1]),run_time=.35)
         self.at('amacrine circuits')
@@ -332,8 +370,9 @@ class S09Built(SpokenScene):
         self.at('build each filter')
         self.play(Indicate(VGroup(r[2],r[3]),color=SLATE,scale_factor=1.025),run_time=.5)
         self.at('any spike')
-        spike=Dot([2.8,-2.7,0],radius=.12,color=GOLD); self.add(spike)
-        self.play(spike.animate.move_to([5.8,-2.4,0]),run_time=.65); self.remove(spike)
+        track=VMobject().set_points_as_corners(axon_points(4,CELLS[4]))
+        spike=Dot(track.get_start(),radius=.12,color=GOLD); self.add(spike)
+        self.play(MoveAlongPath(spike,track),run_time=.9,rate_func=linear); self.remove(spike)
         self.finish()
 
 
@@ -346,7 +385,7 @@ class S10Sheet(SpokenScene):
         self.play(ReplacementTransform(r,flat),run_time=.4)
         grey_dots=dots().set_color(GREY).set_opacity(.55)
         self.play(ReplacementTransform(flat,base),FadeIn(grey_dots),run_time=.6)
-        self.add(label('optic disc',[3,1.8,0],GREY,28),Line(CENTER+[2.25,.18,0],[1.8,1.8,0],color=GREY),label('top view',[3,-.2,0],TEXT,32))
+        self.add(label('optic disc',[3,1.8,0],GREY,28),Line(CENTER+DISC+[.13,.1,0],[1.9,1.75,0],color=GREY),label('top view',[3,-.2,0],TEXT,32))
         self.at('light up one type')
         self.play(ReplacementTransform(grey_dots,dots()),FadeIn(label('one illustrative type',[3,-1.2,0],GOLD,28)),run_time=.45)
         self.finish()
@@ -376,21 +415,21 @@ class S13Mosaic(SpokenScene):
     def construct(self):
         d=dots(); base=sheet_base(); l=links()
         # The scene and each sample share the same sheet coordinates.
-        meadow=field(2*R,2*R).move_to(CENTER)
+        meadow=field(2*R,2*R).move_to(CENTER).rotate(PI,about_point=CENTER)   # the eye's image is upside down on the retina
         clipped=VGroup(*[Intersection(part,Circle(radius=R).move_to(CENTER),
             fill_color=part.get_fill_color(),fill_opacity=.65,stroke_width=0)
             for part in (meadow[0],meadow[1],meadow[3])])
         sampled=VGroup()
         for p in positions():
-            dark=inside_bird(p[0]/(2*R*.22),(p[1]+2*R*.18)/(2*R*.22))
-            value=.08 if dark else (.83 if p[1]>2*R*.02 else .39)
+            q=-p; dark=inside_bird(q[0]/(2*R*.22),(q[1]+2*R*.18)/(2*R*.22))
+            value=.08 if dark else (.83 if q[1]>2*R*.02 else .39)
             sampled.add(Dot(CENTER+p,radius=.115,color=interpolate_color(ManimColor('#59471F'),ManimColor('#FFF0B7'),value),
                 stroke_color=GOLD,stroke_width=1.5))
         preview=VGroup(Circle(radius=R,color=GOLD),sampled.copy().shift(-CENTER))
         preview.scale(.80).move_to([3.55,.25,0])
         self.add(base,d,l,heading('Mosaic',GOLD))
         self.at('called a mosaic')
-        self.play(FadeOut(l),FadeIn(clipped),run_time=.45); self.bring_to_front(d)
+        self.play(FadeOut(l),FadeIn(clipped),FadeIn(label('image on the retina: upside down',[-2.65,-3.35,0],GREY,24)),run_time=.45); self.bring_to_front(d)
         self.play(Transform(d,sampled),run_time=.55)
         self.at('So one type')
         self.play(FadeIn(preview),FadeIn(label('one type = one map',[3.55,-2.6,0],GOLD,28)),run_time=.5)
@@ -478,7 +517,9 @@ class S20Test(SpokenScene):
     def construct(self):
         group_label=label('One spaced mosaic',[3.1,1.6,0],GOLD,30)
         regular=VGroup(*[Dot(CENTER+[x,y,0],radius=.10,color=GOLD)
-            for y in np.arange(-2.1,2.2,.7) for x in np.arange(-2.1,2.2,.7) if np.hypot(x,y)<R-.23])
+            for y in np.arange(-2.1,2.2,.7) for x in np.arange(-2.1,2.2,.7) if np.hypot(x,y)<R-.23 and np.hypot(x-DISC[0],y-DISC[1])>.34])
+        jit=np.random.default_rng(5)
+        for m in regular: m.shift([*jit.uniform(-.09,.09,2),0])   # real mosaics are even, not a crystal
         self.add(sheet_base(),regular,heading('One apparent group'),group_label)
         self.at('really two')
         second=dots(1).set_color(GOLD)
@@ -486,7 +527,8 @@ class S20Test(SpokenScene):
         pts=positions(); qs=positions(1); pairs=[]
         for p in pts:
             q=min(qs,key=lambda q:np.linalg.norm(p-q))
-            if np.linalg.norm(p-q)<.35: pairs.append((p,q))
+            m=(p+q)/2; third=sum(np.linalg.norm(np.array([.8,1.1,1])*(o-m))<.36 for o in list(pts)+list(qs))>2
+            if np.linalg.norm(p-q)<.35 and np.linalg.norm(m)<2.45 and not third and all(np.linalg.norm((p+q)/2-(a+b)/2)>.85 for a,b in pairs): pairs.append((p,q))
         circles=VGroup(*[Ellipse(width=.65,height=.48,color=TEXT,stroke_width=5).move_to(CENTER+(p+q)/2) for p,q in pairs[:5]])
         self.at('spacing usually looks less regular')
         self.add(label('Near-touching pairs',[3.1,-1.35,0],TEXT,28))

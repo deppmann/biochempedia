@@ -345,7 +345,7 @@ GUESSES = dict(broccoli=(-3.15, 0.23, 1.21), carrot=(-2.68, -2.1, 1.46),
 SORTED = dict(carrot=GUESSES["carrot"], asparagus=(0.3, 0.86, 1.09),
               lettuce=(-4.22, 0.23, 1.16), broccoli=(-2.60, 2.37, 1.34),
               apple=(2.63, 0.87, 1.03), tomato=(2.19, -0.28, 0.94),
-              peas=(1.53, -1.13, 0.59), potato=(-1.55, -0.56, 0.64),
+              peas=(2.08, -1.17, 0.55), potato=(0.62, -1.48, 0.64),
               celery=(-3.03, 0.65, 1.4))
 
 
@@ -356,8 +356,16 @@ def placed(name, layout):
     return food(name, x, y, height, 0.35 if name == "carrot" else 0)
 
 
+def stolon():
+    # the short underground stem that a potato swells on: it leaves the main stem just below the soil line
+    return path([(-0.8, -1.02), (-0.5, -1.16), (-0.12, -1.24), (0.24, -1.42)], STEM, 6)
+
+
 def foods_on(layout, *names):
-    return VGroup(*(placed(name, layout) for name in names or tuple(layout)))
+    foods = VGroup(*(placed(name, layout) for name in names or tuple(layout)))
+    if layout is SORTED and not names:
+        foods.add(stolon())
+    return foods
 
 
 def hand(x, y, height, child=False, angle=0):
@@ -757,7 +765,7 @@ class S11TrickCards(TableScene):
         title = note("Underground stem", 3.12, 2.32, 34, BLUE_INK)
         self.play(FadeOut(eye_rings), FadeOut(twig_rings), FadeIn(title), run_time=0.49)
         self.play(FadeOut(twig), FadeIn(drawing), FadeIn(food_in_place),
-                  Transform(tuber, placed("potato", SORTED), path_arc=-0.23), run_time=1.37)
+                  Transform(tuber, placed("potato", SORTED), path_arc=-0.23), FadeIn(stolon()), run_time=1.37)
         self.at("celery is mostly")
         stalk = food("celery", 3.86, -0.02, 4.88, 0.15)
         self.play(FadeOut(title), FadeIn(stalk, shift=UP * 0.69), run_time=1.03)

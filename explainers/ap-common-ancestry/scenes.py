@@ -512,13 +512,13 @@ class S13Idea(SpokenScene):
         self.at("Independent")
         self.play(FadeIn(label("shared package + DNA tree → one eukaryotic ancestor",0,-3.0,32)),run_time=.5)
         self.at("When one lineage lacks a piece")
-        # Extra twig is joined to the eukaryotic crown, inside its clade.
-        twig=VGroup(Line([3.25,.769,0],[3.6,.4,0],color=TEXT,stroke_width=3),Line([3.6,.4,0],[4.2,-.15,0],color=TEXT,stroke_width=3))
-        self.play(Create(twig),FadeIn(label("×",4.4,-.15,38,RED)),run_time=.5)
-        name=label("Monocercomonoides",4.85,-.50,26)
+        # Its own branch from the eukaryotes' node: a metamonad, no closer to animals than to plants or fungi.
+        twig=VGroup(Line([2.25,1.15,0],[4.35,-.28,0],color=TEXT,stroke_width=3))
+        self.play(Create(twig),FadeIn(label("×",3.3,.435,44,RED)),run_time=.5)
+        name=label("Monocercomonoides",5.05,-.55,26)
         self.play(FadeIn(name),run_time=.3)
         self.at("it most likely lost that piece later")
-        self.play(FadeIn(label("most likely lost later",-3.4,-1.5,28,RED)),run_time=.4)
+        self.play(FadeIn(label("× mitochondrion: most likely lost later",-3.4,-1.5,28,RED)),run_time=.4)
         self.finish()
 
 

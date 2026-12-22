@@ -134,7 +134,7 @@
       } else if (mixed === 0) {
         s = `Every clone has now either taken over its crypt or been lost: ${fixed} crypts are fully labeled and ${lost} clones are gone. The expected number of fully labeled crypts is 100 × 1/${N} = ${f1(100 / N)}; any difference from that is chance. Resample to see the spread.`;
       } else {
-        s = `${surv} ${surv === 1 ? 'clone survives' : 'clones survive'} and ${lost} ${lost === 1 ? 'has' : 'have'} been lost by chance. The ${cells} labeled cells are shared among the survivors, a mean of ${f1(cells / surv)} each${lost > 0 ? ', so surviving clones grow because others vanish' : ''}. ${mixed} crypts are still mixed and ${fixed} are fully labeled.`;
+        s = `${surv} ${surv === 1 ? 'clone survives' : 'clones survive'} and ${lost} ${lost === 1 ? 'has' : 'have'} been lost by chance. The ${cells} labeled cells are shared among the survivors, a mean of ${f1(cells / surv)} each${lost > 0 ? '; in this model the survivors’ mean size rises as others vanish' : ''}. ${mixed} crypts are still mixed and ${fixed} are fully labeled.`;
       }
       if (N === 14) s += ' N = 14 is roughly the number of Lgr5-high cells counted per crypt; the lesson’s effective number is smaller than that. At N = 14, 100 ÷ 14 is about 7 crypts expected to end fully labeled.';
       why.textContent = s;
@@ -142,7 +142,7 @@
     function resample() { simulate(); render(); }
     nIn.addEventListener('input', () => { N = Number(nIn.value); resample(); });
     tIn.addEventListener('input', render);
-    root.querySelector<HTMLButtonElement>('[data-resample]')!.addEventListener('click', resample);
+    root.querySelector<HTMLButtonElement>('[data-resample]')!.addEventListener('click', () => { resample(); if (Number(tIn.value) === 0) why.textContent += ' A new draw is ready. Move the time slider to see it.'; });
     resample();
   });
 </script>

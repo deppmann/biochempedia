@@ -317,17 +317,23 @@ class S07LyticName(SpokenScene):
 
 class S08Fork(SpokenScene):
     def construct(self):
-        host = rod(6.1, 3.0, [-2.3, 0.25, 0])
-        virus = phage(0.9, [-5.8, 0.8, 0]).rotate(-PI/2)
+        host = rod(5.6, 3.0, [-2.05, 0.25, 0])                 # left end of the cell at x = -4.85
+        virus = phage(0.9, [0, 0.25, 0]).rotate(PI/2)            # tail first: the feet face the cell
+        virus.shift(RIGHT * (-5.35 - virus.get_right()[0]))
         self.at("second path")
         self.play(FadeIn(host), FadeIn(virus), run_time=0.7)
         self.at("phage lambda")
         lab = chip("lambda", ORANGE, 28).move_to([-5.45, 2.4, 0])
-        self.play(FadeIn(lab), virus.animate.move_to([-4.95, 0.8, 0]), run_time=0.7)
+        self.play(FadeIn(lab), virus.animate.shift(RIGHT * 0.5), run_time=0.7)
         self.at("infects E")
-        ecoli = T("E. coli", 30, CELL_GREEN).move_to([-2.3, -1.75, 0])
-        strand = dna_strand(1.55, [-2.5, 1.0, 0])
+        ecoli = T("E. coli", 30, CELL_GREEN).move_to([-2.05, -1.75, 0])
+        # the DNA goes down the tail into the cell; head and tail stay outside, empty
+        inside = [[-4.45, 0.45, 0], [-4.0, 0.98, 0], [-3.3, 1.3, 0], [-2.4, 1.3, 0]]
+        strand = VMobject(color=ORANGE, stroke_width=6).set_points_smoothly(
+            [virus.head.get_center(), virus.tail.get_right(), [-4.85, 0.25, 0], *inside])
         self.play(FadeIn(ecoli), Create(strand), run_time=0.7)
+        self.play(Transform(strand, VMobject(color=ORANGE, stroke_width=6).set_points_smoothly(inside)),
+                  virus.head.animate.set_fill(opacity=0.04), run_time=0.4)
         self.at("does not have")
         fork = VGroup(Arrow([1.15, 0.3, 0], [3.0, 1.55, 0], color=ORANGE, stroke_width=5),
                       Arrow([1.15, 0.3, 0], [3.0, -1.15, 0], color=BLUE, stroke_width=5))

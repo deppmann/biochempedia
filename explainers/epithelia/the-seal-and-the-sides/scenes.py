@@ -251,74 +251,93 @@ class S01Title(TitleCard):
         self.finish()
 
 
+def pore(x, y, r=.13):
+    """One selective pore through a claudin strand: a short, narrow passage that runs from the gut side to the blood side, walled by claudin."""
+    h = 1.5 * r
+    return VGroup(Rectangle(width=1.3 * r, height=2 * h, stroke_width=0, fill_color=BG, fill_opacity=1),
+                  *[Line([s * .75 * r, -h, 0], [s * .75 * r, h, 0], color=GREEN, stroke_width=9) for s in (-1, 1)]).move_to([x, y, 0])
+
+
 class S02TightJunction(SpokenScene):
+    """Two cells side by side with the gap between them. The gut is above, blood below. Near the top the two membranes come close
+    and strands from both cells meet; the only way through a strand is its small pores."""
     def construct(self):
-        pair = two_cell_closeup()
-        self.play(FadeIn(pair[0]), FadeIn(pair[1]), FadeIn(pair[2]), run_time=.8)
+        top, base, g, n = 1.75, -3.0, .62, .13
+        def half(s):
+            return Polygon(*[[s * x, y, 0] for x, y in ((g+4.7, top), (g, top), (g, 1.62), (n, 1.5), (n, .5), (g, .38), (g, base), (g+4.7, base))],
+                           stroke_color=SLATE, stroke_width=5, fill_color=CELL_FILL, fill_opacity=.20)
+        cells = VGroup(half(-1), half(1))
+        tops = VGroup(*[Line([s*g, top, 0], [s*(g+4.7), top, 0], color=TEXT, stroke_width=10) for s in (-1, 1)])
+        names = VGroup(T("gut side", 28, TEXT).move_to([-4.6, 2.6, 0]), T("cell", 28, TEXT).move_to([-3.2, -.9, 0]),
+                       T("cell", 28, TEXT).move_to([3.2, -.9, 0]), T("blood side", 28, TEXT).move_to([-4.6, -3.45, 0]))
+        self.play(FadeIn(cells), FadeIn(tops), FadeIn(names), run_time=.8)
         self.at("tight junction")
-        belt_back = Ellipse(width=1.8, height=.75, color=GREEN, stroke_width=8).move_to([0, 2.18, 0]).set_opacity(.45)
-        self.play(Create(belt_back), FadeIn(pair[3]), run_time=.8)
-        lab = T("tight junction", 34, GREEN).move_to([2.65, 2.12, 0])
-        self.play(Rotate(VGroup(pair[0], pair[1], pair[2], pair[3], belt_back), angle=.12, axis=UP),
-                  FadeIn(lab), run_time=1.25)
+        gate = VGroup(*[VGroup(*[RoundedRectangle(width=.40, height=.20, corner_radius=.08, stroke_width=0, fill_color=GREEN, fill_opacity=1).move_to([s * .20, y, 0]) for s in (-1, 1)])
+                        for y in (1.32, 1.0, .68)])      # claudins of the two cells, face to face: the space is closed at each strand
+        lab = T("tight junction", 34, GREEN).move_to([2.95, 1.05, 0])
+        self.play(FadeIn(gate), FadeIn(lab), run_time=.8)
+        self.at("near their")
+        self.play(Indicate(gate, color=GREEN, scale_factor=1.08), run_time=1.0)
         self.at("not solid caulk")
-        plug = RoundedRectangle(width=3.7, height=1.10, corner_radius=.10, stroke_width=0,
-                                fill_color=GREEN, fill_opacity=1).move_to([0, -.65, 0])
-        cross = VGroup(Line(LEFT*.35+UP*.35, RIGHT*.35+DOWN*.35),
-                       Line(LEFT*.35+DOWN*.35, RIGHT*.35+UP*.35)).set_stroke(TEXT, 8).move_to(plug)
-        self.play(FadeIn(plug), Create(cross), run_time=.75)
+        plug = Rectangle(width=.8, height=1.0, stroke_width=0, fill_color=GREEN, fill_opacity=1).move_to([0, 1.0, 0])
+        cross = VGroup(Line(LEFT*.45+UP*.45, RIGHT*.45+DOWN*.45),
+                       Line(LEFT*.45+DOWN*.45, RIGHT*.45+UP*.45)).set_stroke(RED, 11).move_to(plug)
+        self.play(FadeIn(plug, run_time=.3), Create(cross, run_time=.6))
         self.at("selective gate")
-        gate = gate_icon(0, -.65)
-        ions = VGroup(*[sodium(-2.5+i*.35, -.65+.14*((i%2)*2-1)) for i in range(4)])
-        big = glucose(-2.95, -.65, .22)
-        bug = Ellipse(width=.90, height=.42, color=GREY, fill_color=GREY, fill_opacity=.45).move_to([-4.1, -.65, 0])
-        self.play(FadeOut(cross), ReplacementTransform(plug, gate), FadeIn(ions), FadeIn(big), FadeIn(bug), run_time=.9)
-        self.play(ions.animate.shift(RIGHT*5), big.animate.shift(RIGHT*.35), bug.animate.shift(RIGHT*.25),
+        gate.set_z_index(3)      # each contact is closed; small ions pass through the claudins of the contact itself
+        ions = VGroup(*[sodium(0, 2.35+.36*i, .05) for i in range(4)]).set_z_index(1)
+        big = glucose(-.95, 2.75, .24)
+        bug = Ellipse(width=1.15, height=.52, color=GREY, fill_color=GREY, fill_opacity=.45).move_to([1.35, 2.75, 0])
+        self.play(FadeOut(cross), FadeOut(plug), FadeIn(ions), FadeIn(big), FadeIn(bug), run_time=.9)
+        self.play(ions.animate.shift(DOWN*4.2), big.animate.move_to([-.14, 1.98, 0]).set_opacity(1), bug.animate.move_to([.85, 2.15, 0]),
                   run_time=1.25, rate_func=linear)
-        self.play(big.animate.shift(LEFT*.35), bug.animate.shift(LEFT*.25), run_time=.45)
-        self.add(pair[4])
+        self.play(big.animate.move_to([-.75, 2.35, 0]), bug.animate.move_to([1.2, 2.55, 0]), run_time=.45)
+        self.add(schematic_tag())
         self.finish()
 
 
 class S03ClaudinStrands(SpokenScene):
+    """The side wall of one cell, seen from the gap: gut side up. Unbroken strands of claudin run around the cell and branch into each other.
+    Small ions come down the gap, through the pores of one strand after another."""
     def construct(self):
-        tag = schematic_tag()
+        wall = Rectangle(width=12.2, height=5.0, stroke_width=0, fill_color=CELL_FILL, fill_opacity=.13).move_to([0, -.6, 0])
+        edge = Line([-6.1, 1.9, 0], [6.1, 1.9, 0], color=TEXT, stroke_width=10)
+        names = VGroup(T("gut side", 28, TEXT).move_to([-5.2, 2.55, 0]), T("side wall of one cell, seen from the gap", 28, TEXT).move_to([-2.4, -3.45, 0]))
+        self.add(wall, edge, names)
+        ys = (1.2, .35, -.5, -1.35); holes = (.4, -.35, .55, -.2)
+
+        def beads(a, b, gap=.255):
+            a, b = np.array([*a, 0.]), np.array([*b, 0.]); k = max(2, int(np.linalg.norm(b - a) / gap))
+            return [Dot(a + (b - a) * i / k, radius=.115, color=GREEN) for i in range(k)]
         strands = VGroup()
-        ys = (1.65, .55, -.55, -1.65)
         for j, y in enumerate(ys):
-            pts = [[-5.6, y, 0], [-3.2, y+.25*((j%2)*2-1), 0], [-.55, y, 0],
-                   [1.0, y+.30*((j%2)*2-1), 0], [5.5, y, 0]]
-            strands.add(VMobject(color=GREEN, stroke_width=10).set_points_as_corners(pts))
-        self.play(LaggedStart(*[Create(s) for s in strands], lag_ratio=.16), run_time=1.35)
+            k = (j % 2)*2-1
+            pts = [(-6.0, y), (-4.4, y+.12*k), (-2.2, y-.08*k), (0, y), (2.3, y+.12*k), (4.3, y-.08*k), (6.0, y)]
+            strands.add(VGroup(*[d for a, b in zip(pts, pts[1:]) for d in beads(a, b)]))
+        links = VGroup(*[VGroup(*beads((a, ys[j]), (b, ys[j+1]))) for j, a, b in
+                         ((0, -5.1, -4.5), (0, 3.2, 2.5), (1, -2.6, -3.3), (1, 4.6, 5.3), (2, -4.9, -4.2), (2, 2.4, 3.0))])
+        self.play(LaggedStart(*[FadeIn(s) for s in strands], FadeIn(links), lag_ratio=.16), run_time=1.35)
         self.at("around each cell")
-        blocks = VGroup(*[chip("claudin", GREEN, 28).move_to([x, y, 0])
-                          for x, y in [(-4.2,1.5),(-4.0,.45),(.5,-.45),(3.3,-1.5)]])
-        # Opaque backs keep the strand from running through the readable label.
-        for block in blocks:
-            block[0].set_fill(BG, opacity=1)
-        self.play(LaggedStart(*[FadeIn(b) for b in blocks], lag_ratio=.15), run_time=.8)
-        self.play(strands.animate.shift(UP*.16), blocks.animate.shift(UP*.16), run_time=1.1)
-        self.play(strands.animate.shift(DOWN*.16), blocks.animate.shift(DOWN*.16), run_time=1.1)
+        name = chip("claudin", GREEN, 30).move_to([-1.45, -2.45, 0])
+        point = Line([-1.45, -2.05, 0], [-1.75, -1.47, 0], color=GREEN, stroke_width=4)
+        self.play(FadeIn(name), Create(point), run_time=.8)
+        net = VGroup(strands, links)
+        self.play(Indicate(net, color=GREEN, scale_factor=1.015), run_time=1.4)
         self.at("narrow routes")
-        opening = RoundedRectangle(width=.36, height=.82, corner_radius=.08, color=BG, stroke_width=0,
-                                   fill_color=BG, fill_opacity=1).move_to([-.55, .55, 0])
-        self.add(opening)
-        ions = VGroup(*[sodium(-2.4-.35*i, .55) for i in range(3)]).set_z_index(5)
-        self.add(ions)
-        self.play(ions.animate.shift(RIGHT*5.0), run_time=1.5, rate_func=linear)
-        # Keep the large subject alive while the sentence about the route lands.
-        drift_time = max(.4, self.t_of("strongly restricts") - .2 - self.elapsed())
-        self.play(strands.animate.shift(UP*.12), blocks.animate.shift(UP*.12),
-                  run_time=drift_time/2, rate_func=smooth)
-        self.play(strands.animate.shift(DOWN*.12), blocks.animate.shift(DOWN*.12),
-                  run_time=drift_time/2, rate_func=smooth)
+        pores = VGroup(*[pore(h, y, .19) for h, y in zip(holes, ys)]).set_z_index(3)
+        self.play(FadeIn(pores), run_time=.4)
+        way = [[.4, 2.9, 0], [.4, 1.2, 0], [.3, .85, 0], [-.35, .7, 0], [-.35, .35, 0], [-.25, 0, 0], [.55, -.15, 0], [.55, -.5, 0], [.45, -.85, 0], [-.2, -1.0, 0], [-.2, -1.35, 0], [-.2, -2.6, 0]]
+        route = VMobject().set_points_as_corners(way)
+        ions = VGroup(*[sodium(.4, 2.9, .10) for _ in range(4)]).set_z_index(5)
+        rest = max(2.4, self.t_of("strongly restricts") - .3 - self.elapsed())
+        self.play(LaggedStart(*[MoveAlongPath(i, route, rate_func=linear) for i in ions], lag_ratio=.22), run_time=rest)
         self.at("strongly restricts")
-        disc = glucose(-3.9, -1.65, .24)
-        bug = Ellipse(width=1.05, height=.48, color=GREY, fill_color=GREY, fill_opacity=.5).move_to([3.8, 1.65, 0])
-        self.add(disc, bug)
-        self.play(disc.animate.shift(RIGHT*1.15), bug.animate.shift(LEFT*1.15), run_time=.8)
-        self.play(disc.animate.shift(LEFT*.55), bug.animate.shift(RIGHT*.55), run_time=.6)
-        self.add(tag)
+        disc = glucose(-1.6, 3.1, .29)
+        bug = Ellipse(width=1.25, height=.56, color=GREY, fill_color=GREY, fill_opacity=.6).move_to([2.9, 3.1, 0])
+        self.play(FadeIn(disc), FadeIn(bug), run_time=.3)
+        self.play(disc.animate.move_to([.3, 1.66, 0]), bug.animate.move_to([1.6, 1.68, 0]), run_time=.8)
+        self.play(disc.animate.move_to([-.4, 2.45, 0]), bug.animate.move_to([2.4, 2.5, 0]), run_time=.6)
+        self.add(schematic_tag())
         self.finish()
 
 

@@ -484,47 +484,68 @@ const s09_clearing: React.FC = () => {
 
 // In the wide shot, the network follows the same coordinates as the opening
 // route. The camera moves the illustration and the overlay as a single unit.
-const centers=[[530,132],[505,376],[745,588],[1032,696]];
+// One cell runs from the brain down to the spinal cord in the neck. There it meets a motor neuron, whose single
+// unbroken axon runs the whole arm to the hand muscle. The small cells in the head stand for the many others.
+const arm=(()=>{
+  const P:[number,number][]=[], b=(a:number[][])=>{for(let k=0;k<=60;k++){const s=k/60,q=1-s;
+    P.push([0,1].map(z=>q*q*q*a[0][z]+3*q*q*s*a[1][z]+3*q*s*s*a[2][z]+s*s*s*a[3][z]) as [number,number]);}};
+  b([[462,332],[566,368],[652,512],[782,602]]); b([[782,602],[832,636],[868,660],[930,678]]);
+  const L=[0]; for(let k=1;k<P.length;k++) L.push(L[k-1]+Math.hypot(P[k][0]-P[k-1][0],P[k][1]-P[k-1][1]));
+  const total=L[L.length-1];
+  return {d:"M"+P.map(q=>q.join(" ")).join("L"),total,at:(u:number)=>{
+    let k=1; while(k<L.length-1&&L[k]<u*total)k++; const w=(u*total-L[k-1])/(L[k]-L[k-1]||1),[a,c]=[P[k-1],P[k]];
+    return {x:lerp(a[0],c[0],w),y:lerp(a[1],c[1],w),r:Math.atan2(c[1]-a[1],c[0]-a[0])*180/Math.PI};}};
+})();
+const Terminal=()=><>
+  <rect x={-15} y={-32} width={75} height={64} rx={22} fill={gap}/>
+  <path d="M-30 -7 C0 -7 -8 -31 5 -27 V27 C-8 31 0 7 -30 7" fill={tissue} stroke={white} strokeWidth={4}/>
+</>;
+const twigs="M0 0 Q-43 -20 -43 -57 M-37 -39 L-66 -46 M6 0 Q-34 21 -38 57 M-31 36 L-59 45 M10 0 Q36 -16 39 -49";
+const Soma=({x,y,turn,s=1,opacity,children}:React.PropsWithChildren<{x:number;y:number;turn:number;s?:number;opacity:number}>)=>
+  <g opacity={opacity} transform={`translate(${x} ${y}) rotate(${turn}) scale(${s})`}>
+    <path d={twigs} stroke={gap} strokeWidth={13}/><path d={twigs} stroke={white} strokeWidth={6}/>
+    <circle r={35} fill={tissue} stroke={white} strokeWidth={5}/><circle r={17} fill={gap}/>{children}
+  </g>;
 function Network({appear,fire,arrive,send,push,hold,clear}:{
   appear:number;fire:number;arrive:number;send:number;push:number;hold:number;clear:number;
 }) {
   const {frame:f}=useScene();
+  const len=Math.hypot(64,212), end=len-102, ang=Math.atan2(212,-64)*180/Math.PI;
+  const cross=(t0:number,off:number)=>[-15,0,15].map((dy,j)=><circle key={j+"_"+t0} cy={dy} r={6.5} fill={teal}
+    cx={12+31*smooth(clamp(progress(f,t0,24)*1.36-j*.18))} opacity={fadeIn(f,t0+j*3,5)*fadeOut(f,off+j*4,14)}/>);
+  const run2=push+22;
+  const spike=(u:number,o:number)=>{const q=arm.at(u);return <g transform={`translate(${q.x} ${q.y}) rotate(${q.r}) scale(-1 1)`}><Pulse x={0} y={0} scale={.24} opacity={o}/></g>;};
+  const tip=arm.at(1), first=progress(f,fire,49), again=progress(f,arrive,36), go1=bump(f,push,58), no1=bump(f,hold,65);
+  const cord="M500 226 C500 268 478 300 466 334 C450 382 432 440 424 520";
   return <g>
-    {centers.slice(0,3).map(([x,y],i)=>{
-      const [u,v]=centers[i+1];
-      const length=Math.hypot(v-y,u-x), end=length-102;
-      const angle=Math.atan2(v-y,u-x)*180/Math.PI;
-      const t=progress(f,fire+i*48,49), repeat=progress(f,arrive,36);
-      const transfer=progress(f,send+18*i,39);
-      return <g key={x} opacity={fadeIn(f,appear+10*i,16)}
-        transform={`translate(${x} ${y}) rotate(${angle})`}>
-        <path d={`M0 0 H${length}`} stroke={gap} strokeWidth={34}/>
-        <path d={`M0 0 H${end} M${end+52} 0 H${length}`} stroke={white} strokeWidth={19}/>
-        <path d={`M0 0 H${end} M${end+52} 0 H${length}`} stroke={tissue} strokeWidth={11}/>
-        <rect x={end-15} y={-32} width={75} height={64} rx={22} fill={gap}/>
-        <path d={`M${end-30} -7 C${end} -7 ${end-8} -31 ${end+5} -27 V27 C${end-8} 31 ${end} 7 ${end-30} 7`}
-          fill={tissue} stroke={white} strokeWidth={4}/>
-        <path d={`M${end+48} -24 Q${end+60} 0 ${end+48} 24`} stroke={white} strokeWidth={8}/>
-        <Pulse x={lerp(47,end-23,t)} y={0} scale={.24} opacity={fadeIn(f,fire+i*48,6)*fadeOut(f,fire+i*48+49,10)}/>
-        <Pulse x={lerp(47,end-23,repeat)} y={0} scale={.24} opacity={fadeIn(f,arrive,6)*fadeOut(f,send,12)}/>
-        {[-15,0,15].map((dy,j)=><circle key={j} cx={end+12+31*smooth(clamp(transfer*1.36-j*.18))}
-          cy={dy} r={6.5} fill={teal} opacity={fadeIn(f,send+i*18+j*4,6)*fadeOut(f,clear+j*4,14)}/>)}
-      </g>;
-    })}
-    {centers.map(([x,y],i)=>{
-      const color=i===2?stop:go;
-      const response=i===0?0:bump(f,i===2?hold:push,65);
-      return <g key={x} opacity={fadeIn(f,appear+9*i,14)} transform={`translate(${x} ${y}) rotate(${[102,68,32,16][i]})`}>
-        <path d="M0 0 Q-43 -20 -43 -57 M-37 -39 L-66 -46 M6 0 Q-34 21 -38 57 M-31 36 L-59 45 M10 0 Q36 -16 39 -49"
-          stroke={gap} strokeWidth={13}/>
-        <path d="M0 0 Q-43 -20 -43 -57 M-37 -39 L-66 -46 M6 0 Q-34 21 -38 57 M-31 36 L-59 45 M10 0 Q36 -16 39 -49"
-          stroke={white} strokeWidth={6}/>
-        <circle r={35} fill={tissue} stroke={white} strokeWidth={5}/>
-        <circle r={17} fill={gap}/>
-        <circle r={32} fill={color} opacity={response}/>
-        <circle r={35+15*response} stroke={color} strokeWidth={10} opacity={response*.52}/>
-      </g>;
-    })}
+    {/* the spinal cord, down the back of the neck: the motor neuron's cell body lies inside it */}
+    <g opacity={fadeIn(f,appear,16)}><path d={cord} stroke={white} strokeWidth={66} opacity={.5}/><path d={cord} stroke="#2E3B50" strokeWidth={60}/></g>
+    {/* brain cell to spinal cord */}
+    <g opacity={fadeIn(f,appear,16)} transform={`translate(526 120) rotate(${ang})`}>
+      <path d={`M0 0 H${end}`} stroke={gap} strokeWidth={34}/><path d={`M0 0 H${end}`} stroke={white} strokeWidth={19}/>
+      <path d={`M0 0 H${end}`} stroke={tissue} strokeWidth={11}/>
+      <g transform={`translate(${end} 0)`}><Terminal/>{cross(fire+47,fire+90)}{cross(send,clear)}</g>
+      <path d={`M${end+57} -25 Q${end+71} 0 ${end+57} 25`} stroke={white} strokeWidth={8}/>
+      <g transform={`translate(${lerp(47,end-23,first)} 0) scale(-1 1)`}><Pulse x={0} y={0} scale={.24} opacity={fadeIn(f,fire,6)*fadeOut(f,fire+49,10)}/></g>
+      <g transform={`translate(${lerp(47,end-23,again)} 0) scale(-1 1)`}><Pulse x={0} y={0} scale={.24} opacity={fadeIn(f,arrive,6)*fadeOut(f,send,12)}/></g>
+    </g>
+    {/* motor neuron: one axon from the cord to the hand muscle */}
+    <g opacity={fadeIn(f,appear+10,16)}>
+      <path d={arm.d} stroke={gap} strokeWidth={34}/><path d={arm.d} stroke={white} strokeWidth={19}/>
+      <path d={arm.d} stroke={tissue} strokeWidth={11}/>
+      <g transform={`translate(${tip.x} ${tip.y}) rotate(${tip.r})`}><Terminal/>
+        <path d="M46 0 C66 -34 128 -34 152 0 C128 34 66 34 46 0Z" fill="#B65A4E" stroke={white} strokeWidth={4}/>
+        <path d="M62 -8 Q100 -20 138 -8 M58 0 H142 M62 8 Q100 20 138 8" stroke="#7E332C" strokeWidth={4}/>
+        {cross(fire+134,fire+176)}{cross(run2+58,clear)}</g>
+      {spike(lerp(.1,.96,progress(f,fire+72,64)),fadeIn(f,fire+72,6)*fadeOut(f,fire+136,10))}
+      {spike(lerp(.1,.96,progress(f,run2,60)),fadeIn(f,run2,6)*fadeOut(f,run2+60,10))}
+    </g>
+    {([[606,96,60],[452,150,150],[600,170,20]] as const).map(([x,y,r],i)=><Soma key={x} x={x} y={y} turn={r} s={.5} opacity={.72*fadeIn(f,appear+12+7*i,14)}/>)}
+    <Soma x={526} y={120} turn={107} opacity={fadeIn(f,appear,14)}/>
+    <Soma x={462} y={332} turn={20} opacity={fadeIn(f,appear+9,14)}>
+      {[[go,go1],[stop,no1]].map(([c,r],k)=><g key={k}><circle r={32} fill={c as string} opacity={r as number}/>
+        <circle r={35+15*(r as number)} stroke={c as string} strokeWidth={10} opacity={(r as number)*.52}/></g>)}
+    </Soma>
   </g>;
 }
 

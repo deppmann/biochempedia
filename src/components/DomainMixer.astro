@@ -57,14 +57,14 @@ const { lite = false } = Astro.props;
     SH2: { name: 'SH2', fill: '#0e7c86', reads: 'a phosphotyrosine and the residues just after it', grip: 'ptyr' },
     SH3: { name: 'SH3', fill: '#e57200', reads: 'a proline-rich motif with a PxxP core', grip: null },
     PH: { name: 'PH', fill: '#7a5ea8', reads: 'PIP3 (a PH domain of the Akt type)', grip: 'pip3' },
-    C2: { name: 'C2', fill: '#b8860b', reads: 'acidic membrane lipids, only with calcium bound', grip: 'ca' },
+    C2: { name: 'C2', fill: '#b8860b', reads: 'acidic membrane lipids, only with calcium bound (a calcium-dependent C2 domain)', grip: 'ca' },
     ENZ: { name: 'enzyme', fill: '#4b4b55', reads: 'nothing: it converts a substrate and has no grip of its own', grip: null },
   };
   const PRESETS: { label: string; chain: Kind[]; note: string }[] = [
     { label: 'Grb2', chain: ['SH3', 'SH2', 'SH3'], note: 'Grb2 is little more than an SH3, an SH2 and a second SH3 in a row.' },
-    { label: 'Crk', chain: ['SH2', 'SH3'], note: 'The viral Crk protein is an SH2 domain joined to an SH3 domain, with no enzyme anywhere in it.' },
+    { label: 'Crk', chain: ['SH2', 'SH3'], note: 'The viral Crk protein is viral Gag joined to an SH2 domain and an SH3 domain, with no enzyme anywhere in it.' },
     { label: 'reader on an enzyme', chain: ['SH2', 'ENZ'], note: 'A reader spliced onto an enzyme that already works lets a receptor control it.' },
-    { label: 'design problem', chain: ['PH', 'SH2', 'C2'], note: 'One answer to the design problem: a PH domain, an SH2 domain and a calcium-dependent C2 domain. Tick the weak-grip box.' },
+    { label: 'design problem', chain: ['PH', 'SH2', 'C2'], note: 'One answer to the design problem: a PH domain, an SH2 domain and a calcium-dependent C2 domain. Try it with the weak-grip box ticked.' },
   ];
   const MAX = 5;
   function el(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
@@ -133,7 +133,11 @@ const { lite = false } = Astro.props;
         stage.appendChild(el('rect', { x, y, width: w, height: 24, rx: 5, fill: '#fff' }));
         stage.appendChild(el('rect', { x, y, width: w, height: 24, rx: 5, fill: p.fill, opacity: p.grip && !on ? 0.6 : 1 }));
         stage.appendChild(el('text', { x: x + w / 2, y: y + 16, 'font-size': 10, 'text-anchor': 'middle', 'font-weight': 700, fill: '#fff' }, p.name));
-        if (p.grip && on && atMembrane) stage.appendChild(el('line', { x1: x + w / 2, y1: y, x2: x + w / 2, y2: 62, stroke: p.fill, 'stroke-width': 1.5, 'stroke-dasharray': '2 2' }));
+        if (p.grip && on && atMembrane) {
+          const cx = x + w / 2, head = [170, 196, 222].reduce((a, b) => (Math.abs(b - cx) < Math.abs(a - cx) ? b : a));
+          const d = p.grip === 'ptyr' ? `M${cx} ${y} V66 H97 V93` : p.grip === 'pip3' ? `M${cx} ${y} L${head} 60` : `M${cx} ${y} V62`;
+          stage.appendChild(el('path', { d, fill: 'none', stroke: p.fill, 'stroke-width': 1.5, 'stroke-dasharray': '2 2' }));
+        }
       });
       stage.appendChild(el('text', { x: 180, y: y + 40, 'font-size': 10, 'text-anchor': 'middle', 'font-weight': 700, fill: atMembrane ? '#0e7c86' : INK }, atMembrane ? 'held at the membrane' : 'loose in the cytosol'));
     }
@@ -162,7 +166,7 @@ const { lite = false } = Astro.props;
       else v = c.weak && held.length > 0
         ? (held.length === grips.length
           ? 'Each grip alone is weak, so the protein does not stay. A coincidence detector needs two different inputs.'
-          : `Only ${held.length} of ${grips.length} grips are engaged. Each grip alone is weak, so the protein does not stay.`)
+          : `Only ${held.length} of ${grips.length} grips are engaged. The grips are weak, so in this sketch it takes all of them to hold the protein.`)
         : 'None of its grips has a target yet, so the protein stays in the cytosol.';
       if (atMembrane && hasEnz) v += ' Its enzyme is now held at the membrane.';
       if (atMembrane && hasSH3) v += ' Any proline-rich partner its SH3 domain holds is brought to the membrane too.';

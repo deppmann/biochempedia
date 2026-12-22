@@ -30,7 +30,7 @@
   <dl class="kd-readout">
     <div><dt>Intervals elapsed, n = time ÷ 20 min</dt><dd data-r-n>12</dd></div>
     <div><dt>Multiplier per interval, 2 × (1 − k)</dt><dd data-r-m>2 × 0.25 = 0.5</dd></div>
-    <div class="kd-wide"><dt>Expected bacteria, N = N<sub>0</sub> × [2 × (1 − k)]<sup>n</sup></dt><dd data-r-N>—</dd></div>
+    <div class="kd-wide"><dt>Expected bacteria, N = N<sub>0</sub> × [2 × (1 − k)]<sup>n</sup></dt><dd data-r-big>—</dd></div>
     <div class="kd-wide"><dt>With no defense, N = N<sub>0</sub> × 2<sup>n</sup></dt><dd data-r-free>—</dd></div>
   </dl>
   <p class="kd-why" data-why role="status">—</p>
@@ -80,7 +80,7 @@
     const tOut = must(root.querySelector<HTMLElement>('[data-out="t"]'));
     const rN = must(root.querySelector<HTMLElement>('[data-r-n]'));
     const rM = must(root.querySelector<HTMLElement>('[data-r-m]'));
-    const rBig = must(root.querySelector<HTMLElement>('[data-r-N]'));
+    const rBig = must(root.querySelector<HTMLElement>('[data-r-big]'));
     const rFree = must(root.querySelector<HTMLElement>('[data-r-free]'));
     const why = must(root.querySelector<HTMLElement>('[data-why]'));
     const n0s = Array.from(root.querySelectorAll<HTMLInputElement>('[data-n0]'));
@@ -113,6 +113,8 @@
 
       kOut.textContent = kp + '%';
       tOut.textContent = timeText(n) + ' (' + n + ' interval' + (n === 1 ? '' : 's') + ')';
+      kIn.setAttribute('aria-valuetext', kp + '% killed per interval');
+      tIn.setAttribute('aria-valuetext', timeText(n));
       rN.textContent = n + ' (' + timeText(n) + ' ÷ 20 min)';
       rM.textContent = '2 × (1 − ' + kf.toFixed(2) + ') = 2 × ' + (1 - kf).toFixed(2) + ' = ' + String(Number(m.toFixed(2)));
 
@@ -180,7 +182,7 @@
       } else if (kp === 0) {
         lead = 'With no defense the bacteria double every 20 minutes, so after ' + timeText(n) + ' (' + n + ' doubling' + (n === 1 ? '' : 's') + ') the expected number is ' + fmt(N) + '.';
       } else if (m < 1 && N < 1) {
-        lead = 'Killing ' + kp + '% per interval beats doubling (multiplier ' + String(Number(m.toFixed(2))) + '), and the expected number is ' + fmt(N) + ': the expected number is below one bacterium (the lesson reads 0.024 for 100 bacteria at 4 h as cleared); in this sketch, with no chance, that is an average, not a count.';
+        lead = 'Killing ' + kp + '% per interval beats doubling (multiplier ' + String(Number(m.toFixed(2))) + '), and the expected number is ' + fmt(N) + ', below one bacterium; in this sketch, with no chance, that is an average, not a count.';
       } else if (m < 1) {
         lead = 'Killing ' + kp + '% per interval beats doubling (multiplier ' + String(Number(m.toFixed(2))) + ' is below 1), so the expected number has fallen from ' + N0 + ' to ' + fmt(N) + ' after ' + timeText(n) + '.';
       } else if (kp === 50) {

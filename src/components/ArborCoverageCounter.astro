@@ -100,7 +100,7 @@
       const s = 1000 / Math.sqrt(den); // µm
       const ox = rand() * s, oy = rand() * s;
       const J = 0.8;
-      const lo = -radius - s, hi = PATCH_UM + radius + s;
+      const lo = -80 - s, hi = PATCH_UM + 80 + s;
       const i0 = Math.floor((lo - ox) / s) - 1, i1 = Math.ceil((hi - ox) / s) + 1;
       const cells: { x: number; y: number }[] = [];
       for (let i = i0; i <= i1; i++) {
@@ -201,7 +201,7 @@
       if (spreadOn) {
         band.hidden = false;
         const bl = den * (area - SPREAD) * 1e-6, bh = den * (area + SPREAD) * 1e-6;
-        rBand.textContent = `${nf(area)} ± 500 µm²${isW3 ? ' (n = 25)' : ' (spread borrowed from W3, arithmetic only)'} gives ${bl.toFixed(2)} to ${bh.toFixed(2)}`;
+        rBand.textContent = `${nf(area)} ± 500 µm²${area === W3_AREA ? ' (n = 25)' : ' (spread borrowed from W3, arithmetic only)'} gives ${bl.toFixed(2)} to ${bh.toFixed(2)}`;
       } else {
         band.hidden = true;
         rBand.textContent = '';
@@ -210,7 +210,7 @@
       // status
       let msg = `In this sketch ${inPatch.length} cell bodies sit in the patch, each with a circular field of ${nf(area)} µm². The coverage factor, density × area, is ${cf.toFixed(2)}, expected, and the probe points read a mean of ${obs.toFixed(2)} arbors on this draw; Resample redraws the jitter and the value in this draw scatters around the expected one. `;
       if (cf > 1.05) {
-        msg += 'A coverage factor above 1 means arbors overlap. It does not by itself show that several types were mixed together: aggregate density can be conserved while individual arbors overlap. ';
+        msg += 'A coverage factor above 1 means arbors overlap. It does not by itself show that several types were mixed together, because the arbors of one type normally overlap. ';
       } else if (cf >= 0.95) {
         msg += 'A coverage factor near 1 means about one arbor covers an average point; it is an average, so individual points still differ. ';
       } else {
@@ -222,7 +222,7 @@
         msg += 'These settings are yours; they are not W3 data. The W3 values in the lesson are 440 cells/mm² and 10,300 µm².';
       }
       if (spreadOn) {
-        msg += isW3
+        msg += area === W3_AREA
           ? ' Orange dashed rings on the cell nearest the center show the area at 10,300 − 500 and 10,300 + 500 µm².'
           : ' Orange dashed rings on the cell nearest the center apply the same ± 500 µm² to your area, as arithmetic only; that spread was reported for the W3 area, not for these values.';
       }

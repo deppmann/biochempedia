@@ -50,9 +50,9 @@
   <p class="scl-arith" data-arith></p>
   <p class="scl-why" data-why role="status"></p>
 
-  <p class="scl-assume"><strong>In this sketch:</strong> adult human skeletal muscle, one lumped Pc. All numbers are made up for the sketch, as in the lesson’s worked problem: Kf = 0.005 mL per min per mmHg per 100 g (illustrative) for 10 kg of muscle, so Jv = 0.5 × net; Pi = −1 mmHg unless you set it; π<sub>p</sub> = 2 + 6 × albumin (26 mmHg at 4 g per dL), a linear simplification; lymph capacity of 1.5 mL per min is the lesson’s example, and the blocked capacity of 0.3 mL per min is invented here. In the steady state π<sub>g</sub> is computed from a simple sieving model tuned so Part A settles at 6 mmHg (illustrative, the same model as the lesson’s table); just after a sudden change it is still 6 mmHg. Values of σ other than 0.9 and the two lymph states are sketch settings. Lymph capacity does not rise and Pi does not rise on its own as fluid collects, so accumulation here is an upper estimate.</p>
+  <p class="scl-assume"><strong>In this sketch:</strong> adult human skeletal muscle, one lumped Pc. All numbers are made up for the sketch, as in the lesson’s worked problem: Kf = 0.005 mL per min per mmHg per 100 g (illustrative) for 10 kg of muscle, so Jv = 0.5 × net; Pi = −1 mmHg unless you set it; π<sub>p</sub> = 2 + 6 × albumin (26 mmHg at 4 g per dL), a linear simplification; lymph capacity of 1.5 mL per min is the lesson’s example, and the blocked capacity of 0.3 mL per min is invented here. In the steady state π<sub>g</sub> is computed from a simple sieving model tuned so Part A settles at 6 mmHg (illustrative, the same model as the lesson’s table); just after a sudden change it is still 6 mmHg. Values of σ other than 0.9 and the two lymph states are sketch settings. Lymph capacity does not rise and Pi does not rise on its own as fluid collects, so accumulation here is an upper estimate, except with lymph blocked, where the sketch also leaves out protein building up in the tissue.</p>
 
-  <p class="scl-foot">Rule to keep: plasma protein can slow filtration but not reverse it in the steady state: the hold-back is set by the flow. Edema forms when that filtration outruns lymph.</p>
+  <p class="scl-foot">Rule to keep: in most tissues, plasma protein can slow filtration but not reverse it in the steady state: the hold-back is set by the flow. Edema forms when that filtration outruns lymph.</p>
 </figure>
 
 <script>
@@ -174,7 +174,7 @@
       rAcc.textContent = net < 0 ? `${f3(acc)} mL per min once steady` : `${f3(acc)} mL per min · ${day(acc)} L per day`;
       arith.textContent =
         `π_p = 2 + 6 × ${fmt(alb, 1)} = ${fmt(pip, 1)} mmHg. Push: ${pc} − (${fmt(pi, 0)}) = ${push} mmHg. ` +
-        `Hold-back: ${f2(sigma)} × (${fmt(pip, 1)} − ${f1(pig)}) = ${fmt(opp)} mmHg${steady ? ' (π_g from the sieving model)' : ''}. Net = ${push} − ${fmt(opp)} = ${fmt(net)} mmHg. ` +
+        `Hold-back: ${f2(sigma)} × (${fmt(pip, 1)} − ${fmt(pig)}) = ${fmt(opp)} mmHg${steady ? ' (π_g from the sieving model)' : ''}. Net = ${push} − ${fmt(opp)} = ${fmt(net)} mmHg. ` +
         (net > 0 ? `Jv = 0.5 × ${fmt(net)} = ${f3(jv)} mL per min.` : net < 0 ? `Initial absorption = 0.5 × ${fmt(-net)} = ${f3(absorb)} mL per min; once π_g has risen, steady filtration = ${f3(jvS)} mL per min.` : 'Jv = 0.');
 
       // ---- drawing
@@ -228,7 +228,7 @@
         plot.appendChild(el('line', { x1: 170, y1: 182, x2: 170, y2: 214, stroke: ORANGE, 'stroke-width': aw(acc) }));
         plot.appendChild(el('polygon', { points: `170,226 ${170 - Math.max(6, aw(acc) * 0.9)},214 ${170 + Math.max(6, aw(acc) * 0.9)},214`, fill: ORANGE }));
         text(170, 238, `accumulates ${f3(acc)} mL per min`, { 'text-anchor': 'middle', 'font-weight': 700 });
-        text(170, 250, 'an upper estimate, not a prediction', { 'text-anchor': 'middle' });
+        text(170, 250, blocked ? 'a rough estimate, not a prediction' : 'an upper estimate, not a prediction', { 'text-anchor': 'middle' });
       } else {
         text(170, 226, 'no accumulation', { 'text-anchor': 'middle' });
       }
@@ -280,28 +280,28 @@
       // ---- status line
       const parts: string[] = [];
       if (net < 0) {
-        parts.push(`Just after Pc falls, net pressure is ${sgn(net)} mmHg, inward, so the vessel absorbs about ${f3(absorb)} mL per min at first. That absorption stops as protein builds up under the glycocalyx and π_g rises. Switch to the steady state to see the trickle that follows: π_g settles near ${f1(pigS)} mmHg and filtration of ${f3(jvS)} mL per min returns, which lymph carries home.`);
+        parts.push(`Just after the change, net pressure is ${sgn(net)} mmHg, inward, so the vessel absorbs about ${f3(absorb)} mL per min at first. That absorption stops as protein builds up under the glycocalyx and π_g rises. Switch to the steady state to see the trickle that follows: π_g settles near ${f1(pigS)} mmHg and filtration of ${f3(jvS)} mL per min returns${jvS <= cap ? ', which lymph carries home' : ', more than lymph can carry here, so fluid builds up'}.`);
       } else if (net === 0) {
         parts.push('Just after the change, net pressure is 0 mmHg, so for the moment there is no net filtration or absorption. In the steady state a small filtration returns.');
       } else if (acc > 0) {
-        parts.push(`Filtration (${f3(jv)} mL per min) exceeds what lymph can carry (${f2(cap)} mL per min), so ${f3(acc)} mL per min (${day(acc)} L per day) accumulates in the tissue: edema, which forms when filtration outruns lymph. Because lymph capacity and Pi do not rise on their own here, this is an upper estimate.`);
+        parts.push(`Filtration (${f3(jv)} mL per min) exceeds what lymph can carry (${f2(cap)} mL per min), so ${f3(acc)} mL per min (${day(acc)} L per day) accumulates in the tissue: edema, which forms when filtration outruns lymph. ${blocked ? 'With lymph blocked, leaked protein is predicted to build up in the tissue and weaken the hold-back. This sketch leaves that out, so the true figure could be higher or lower.' : 'Because lymph capacity and Pi do not rise on their own here, this is an upper estimate.'}`);
       } else {
         parts.push(`Net pressure is ${sgn(net)} mmHg outward, so filtration is ${f3(jv)} mL per min (${day(jv)} L per day), and lymph, which can carry up to ${f2(cap)} mL per min here, returns all of it: nothing accumulates.`);
       }
-      if (steady && push < sigma * pip) parts.push(`The push (${fmt(push)} mmHg) is weaker than the plasma proteins’ full pull (${fmt(sigma * pip)} mmHg), so π_g has risen until only a trickle of filtration is left; it never becomes absorption.`);
+      if (steady && push < sigma * pip) parts.push(`The push (${fmt(push)} mmHg) is weaker than σ × π_p (${fmt(sigma * pip)} mmHg), the most the plasma proteins can hold back, so π_g settles where filtration still runs outward; it never becomes absorption.`);
       const ch: string[] = [];
       if (pc > DEF_PC) ch.push('a higher Pc raises the push out');
       if (pc < DEF_PC) ch.push('a lower Pc lowers the push out');
       if (pi > DEF_PI) ch.push('a higher Pi lowers the push out');
       if (pi < DEF_PI) ch.push('a lower Pi raises the push out');
-      if (alb < DEF_ALB) ch.push('lower albumin lowers π_p, so the hold-back falls');
-      if (alb > DEF_ALB) ch.push('higher albumin raises π_p, so the hold-back rises');
+      if (alb < DEF_ALB) ch.push('lower albumin lowers π_p, which by itself lowers the hold-back');
+      if (alb > DEF_ALB) ch.push('higher albumin raises π_p, which by itself raises the hold-back');
       if (sigma < DEF_SIG - 1e-9) ch.push('a lower σ means the same protein difference holds back less');
       if (sigma > DEF_SIG + 1e-9) ch.push('a higher σ means the same protein difference holds back more');
       if (blocked) ch.push('blocked lymph lowers the capacity to 0.3 mL per min');
       if (ch.length) parts.push('Against Part A’s settings: ' + ch.join('; ') + '.');
       const sameOnc = alb === DEF_ALB && Math.abs(sigma - DEF_SIG) < 1e-9;
-      if (sameOnc && pi === DEF_PI && pc === 18) parts.push('These are the lesson’s Part A, where π_g is 6 mmHg and Jv is 0.5 mL per min (720 mL per day) in either mode.');
+      if (sameOnc && pi === DEF_PI && pc === 18 && !blocked) parts.push('These are the lesson’s Part A, where π_g is 6 mmHg and Jv is 0.5 mL per min (720 mL per day) in either mode.');
       if (sameOnc && pi === DEF_PI && pc === 28) {
         parts.push(steady
           ? `This is Part B with Pi still −1 mmHg: in the steady state the faster filtrate rinses π_g down to ${f1(pigS)} mmHg, so net is ${fmt(netS)} mmHg and Jv ${f3(jvS)} mL per min, below the first-step 5.5. Set Pi to +2 for Part B’s later state.`

@@ -61,7 +61,7 @@
     return e;
   }
   function txt(parent: SVGElement, x: number, y: number, s: string, extra: Record<string, string | number> = {}) {
-    const t = el('text', { x, y, 'font-size': 9, fill: INK, ...extra });
+    const t = el('text', { x, y, 'font-size': 10, fill: INK, ...extra });
     t.textContent = s;
     parent.appendChild(t);
   }
@@ -84,6 +84,7 @@
   const pct = (x: number) => {
     if (x === 0) return '0%';
     const v = x * 100;
+    if (v > 99 && v < 100) return (Math.floor(v * 10 + 1e-6) / 10).toFixed(1) + '%';
     return (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v >= 0.01 ? v.toFixed(2) : sci(v)) + '%';
   };
   const SUPD: Record<string, string> = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
@@ -116,6 +117,8 @@
       const n = parseInt(nIn.value, 10);
       rateOut.textContent = '×' + k.toFixed(2);
       ageOut.textContent = t.toFixed(2);
+      rateIn.setAttribute('aria-valuetext', k.toFixed(2) + ' times the lesson’s rate');
+      ageIn.setAttribute('aria-valuetext', t.toFixed(2) + ' relative units');
 
       // sample both groups with the same seed so sliders move the picture smoothly
       const r = rng(seed);
@@ -162,7 +165,7 @@
       plot.appendChild(el('circle', { cx: px(t), cy: py(any1 / n), r: 4.5, fill: '#fff', stroke: TEAL, 'stroke-width': 2 }));
       plot.appendChild(el('circle', { cx: px(t), cy: py(any2 / n), r: 4.5, fill: '#fff', stroke: ORANGE, 'stroke-width': 2 }));
       // legend
-      plot.appendChild(el('rect', { x: X0 + 4, y: Y1 - 62, width: 232, height: 52, fill: '#fff', stroke: FAINT, 'stroke-width': 0.7 }));
+      plot.appendChild(el('rect', { x: X0 + 4, y: Y1 - 62, width: 232, height: 52, fill: '#fff', 'fill-opacity': 0.6, stroke: FAINT, 'stroke-width': 0.7 }));
       plot.appendChild(el('line', { x1: X0 + 10, y1: Y1 - 52, x2: X0 + 28, y2: Y1 - 52, stroke: TEAL, 'stroke-width': 2.6 }));
       txt(plot, X0 + 32, Y1 - 49, 'inherits one mutant allele (one more hit needed)');
       plot.appendChild(el('line', { x1: X0 + 10, y1: Y1 - 38, x2: X0 + 28, y2: Y1 - 38, stroke: ORANGE, 'stroke-width': 2.6 }));
@@ -180,7 +183,7 @@
       expP.push(Math.max(0, 1 - cum));
       let top = 0;
       for (let j = 0; j < 13; j++) top = Math.max(top, counts[j] / n, expP[j]);
-      top = Math.max(top * 1.15, 0.05);
+      top = Math.min(1, Math.max(top * 1.15, 0.05));
       const bw = (hx1 - hx0) / 13;
       const hy = (f: number) => hy1 - (f / top) * (hy1 - hy0);
       hist.appendChild(el('line', { x1: hx0, y1: hy1, x2: hx1, y2: hy1, stroke: INK, 'stroke-width': 1 }));
@@ -212,7 +215,10 @@
       // ---------- status ----------
       const pc = shareAny(m1), ps = shareAny(m2);
       const ratio = ps > 0 ? pc / ps : Infinity;
-      let s = `At age ${t.toFixed(2)} (relative units), a carrier is expected to have ${fmt(2 * m1)} tumors, and ${pct(pc)} of carriers have at least one. In this sketch, a child who inherits none (taking the lesson’s illustrative 0.0001 tumors per eye at the end) has ${pct(ps)}, because two rare hits must fall in the same cell. `;
+      const spo = Math.abs(k - 1) < 0.03
+        ? 'taking the lesson’s illustrative 0.0001 tumors per eye at the end'
+        : `taking ${sci(mSpo(k, 1))} tumors per eye at the end, the lesson’s illustrative 0.0001 times the square of the hit rate`;
+      let s = `At age ${t.toFixed(2)} (relative units), a carrier is expected to have ${fmt(2 * m1)} tumors, and ${pct(pc)} of carriers have at least one. In this sketch, a child who inherits none (${spo}) has ${pct(ps)}, because two rare hits must fall in the same cell. `;
       s += `With ${n.toLocaleString()} children per group you saw ${any1} affected carriers (expected ${(pc * n).toFixed(1)}) and ${any2} affected non-carriers (expected ${(ps * n).toFixed(2)}). `;
       if (Math.abs(k - 1) < 0.03 && t > 0.97) {
         s += 'These are the lesson’s worked numbers: about 3 tumors per carrier, about 5% of carriers tumor free, most affected carriers bilateral.';

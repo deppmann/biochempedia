@@ -386,7 +386,7 @@
       if (e.length >= 24) {
         const avg = (a: number, b: number) => { let s = 0; for (let i = a; i < b; i++) s += e[i]; return s / (b - a); };
         const d = avg(e.length - 12, e.length) - avg(e.length - 24, e.length - 12);
-        rTrend.textContent = d > 0.7 ? 'higher' : d < -0.7 ? 'lower' : 'about the same';
+        rTrend.textContent = d > 0.7 ? 'higher' : d < -0.7 ? 'lower' : d > 0.3 ? 'a little higher' : d < -0.3 ? 'a little lower' : 'about the same';
       } else {
         rTrend.textContent = 'Run two years to see';
       }
@@ -414,8 +414,8 @@
       }
       if (last === 'forest') {
         if (forest === 'cut') parts.push('In this sketch, cut trees become dead wood in the soil box. Decomposers return its carbon to the air and soil. Fewer leaves also means less photosynthesis. Extra dead wood also raises decomposition for a few years.');
-        else if (forest === 'plant') parts.push('In this sketch, new trees take in carbon as they grow, so there is more photosynthesis.');
-        else if (prevForest === 'plant') parts.push('The forest is back to normal size.');
+        else if (forest === 'plant') parts.push('In this sketch, new trees take in carbon as they grow, so there is more photosynthesis while leaves are out.');
+        else if (prevForest === 'plant' && main.B >= NORMAL_B * 0.9) parts.push('The forest is back to normal size.');
         else parts.push('The forest is set to its normal size. Cut trees regrow slowly.');
       }
       if (e.length >= 24) {
@@ -425,6 +425,7 @@
           parts.push('In this sketch, this year’s average is higher than last year’s.');
           if (main.burn > 0) parts.push('Burning adds carbon faster than plants and the ocean take it up.');
         } else if (d < -0.7) parts.push('In this sketch, this year’s average is lower than last year’s.');
+        else if (Math.abs(d) > 0.3) parts.push(`In this sketch, this year’s average is a little ${d > 0 ? 'higher' : 'lower'} than last year’s.`);
         else parts.push('In this sketch, this year’s average is about the same as last year’s.');
       }
       if (dotLayers.some(({ box }) => box.get() > box.slots.length)) parts.push('A box holds more counters than fit, so the picture shows it full.');
@@ -508,6 +509,7 @@
       main.target = NORMAL_B; ref.target = NORMAL_B;
       forest = 'normal';
       burnIn.value = '0';
+      const probe = newSim(INIT.A, INIT.B, INIT.S, INIT.O, 0); probe.target = NORMAL_B; advance(probe, NORMAL_B); main.f = probe.f;
       last = 'start';
       render();
     }
@@ -516,8 +518,8 @@
     stepBtn.addEventListener('click', () => { stop(); if (last === 'start') last = 'run'; for (let i = 0; i < STEPS_PER_MONTH; i++) stepOnce(); render(); });
     fastBtn.addEventListener('click', () => { if (last === 'start') last = 'run'; start(true); });
     resetBtn.addEventListener('click', reset);
-    burnIn.addEventListener('input', () => { last = 'burn'; main.burn = BURN_RATE[parseInt(burnIn.value, 10) || 0]; render(); });
-    forestBtns.forEach((b) => b.addEventListener('click', () => { last = 'forest'; setForest(b.dataset.forest ?? 'normal'); render(); }));
+    burnIn.addEventListener('input', () => { last = 'burn'; main.burn = BURN_RATE[parseInt(burnIn.value, 10) || 0]; main.f.burn = main.burn; render(); });
+    forestBtns.forEach((b) => b.addEventListener('click', () => { last = 'forest'; setForest(b.dataset.forest ?? 'normal'); const probe = newSim(main.A, main.B, main.S, main.O, main.n); probe.burn = main.burn; probe.target = main.target; advance(probe, NORMAL_B); main.f = probe.f; render(); }));
 
     buildBoxes();
     // first frame: fluxes for January at time 0

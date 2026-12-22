@@ -148,9 +148,9 @@
         body.appendChild(tr);
       });
 
-      rTotal.textContent = f2(total);
-      rLeft.textContent = f2(prod);
-      rAc.textContent = f2(rows.reduce((s, r) => s + r.ac, 0));
+      rTotal.textContent = total.toFixed(3);
+      rLeft.textContent = prod.toFixed(3);
+      rAc.textContent = rows.reduce((s, r) => s + r.ac, 0).toFixed(3);
       rRaw.textContent = f2(raw);
 
       // status
@@ -167,7 +167,7 @@
         msg = `Order ${ord.map((i) => SHORT[i]).join(', then ')}: ${rows.map((r) => f2(r.ac)).join(', ')}. Total isolation is ${f2(total)} and ${f2(prod)} of the gene flow is left. ` +
           (ord[0] === 1 ? 'The total is the same as in the other order, but the credit has moved: the pollinator barrier now gets the most credit (0.90) because it acts on all of the gene flow.' : 'Try putting the pollinator barrier first: the total stays the same, but the credit moves.');
       } else {
-        msg = `Order ${ord.map((i) => SHORT[i]).join(', then ')}: the barriers get credit ${f2(first.ac)}, ${f2(second.ac)} and ${f2(third.ac)}, because each acts on the gene flow left by the one before. Total isolation is ${f2(total)}, whichever order they act in, given the sketch’s assumptions. The raw sum of the RIs, ${f2(raw)}, is not a fraction of gene flow.`;
+        msg = `Order ${ord.map((i) => SHORT[i]).join(', then ')}: the barriers get credit ${f2(first.ac)}, ${f2(second.ac)} and ${f2(third.ac)}, because each acts on the gene flow left by the one before. Total isolation is ${total.toFixed(3)}, whichever order they act in, given the sketch’s assumptions.${Math.abs(raw - total) > 0.005 ? ` The raw sum of the RIs, ${f2(raw)}, is not a fraction of gene flow.` : ''}`;
       }
       why.textContent = msg;
     }

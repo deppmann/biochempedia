@@ -20,7 +20,7 @@
     <div class="hbr-controls">
       <label><span class="hbr-lbl">Group A</span>
         <select data-in="a">
-          <option value="amine-NH">amine –N–H (donor)</option>
+          <option value="amine-NH">backbone amide –N–H (donor)</option>
           <option value="carbonyl-O">carbonyl O (acceptor)</option>
           <option value="water-O">water O (donor + acceptor)</option>
           <option value="carboxylate-O">carboxylate –COO⁻ (negative)</option>
@@ -31,7 +31,7 @@
       </label>
       <label><span class="hbr-lbl">Group B</span>
         <select data-in="b">
-          <option value="amine-NH">amine –N–H (donor)</option>
+          <option value="amine-NH">backbone amide –N–H (donor)</option>
           <option value="carbonyl-O" selected>carbonyl O (acceptor)</option>
           <option value="water-O">water O (donor + acceptor)</option>
           <option value="carboxylate-O">carboxylate –COO⁻ (negative)</option>
@@ -73,7 +73,7 @@
       <div class="hbr-total" data-rt>per bond ≈ −1.9 RT</div>
       <div class="hbr-total" data-k>equilibrium constant K ≈ 6.9</div>
       <p class="hbr-context" data-context>One hydrogen bond, at its ideal 2.8 Å.</p>
-      <p class="hbr-approx">Simplified model. In water, values are net of the bonds each group already made with water.</p>
+      <p class="hbr-approx">Simplified model. In water, hydrogen-bond values are net of the bonds each group already made with water.</p>
     </div>
   </div>
 </figure>
@@ -140,7 +140,7 @@
   }
   const txt = (s: string, attrs: Record<string, string | number>) => { const t = el('text', { 'font-family': SANS, ...attrs }); t.textContent = s; return t; };
   // proper minus sign, explicit plus for repulsion
-  const fmtE = (e: number, d = 1) => (e > 0.05 ? '+' : e < -0.05 ? '−' : '') + Math.abs(e).toFixed(d);
+  const fmtE = (e: number, d = 1) => (e > 0.5 * 10 ** -d ? '+' : e < -0.5 * 10 ** -d ? '−' : '') + Math.abs(e).toFixed(d);
   // equilibrium constant K = e^(−ΔG/RT), written plainly: 5, 25, 5×10⁶, capped at 10¹²
   const SUP: Record<string, string> = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
   const sup = (k: number) => String(k).split('').map((c) => SUP[c] || c).join('');
@@ -286,15 +286,19 @@
       else if (kind === 'none') {
         if (NONPOLAR[a] || NONPOLAR[b]) {
           const pg = NONPOLAR[a] ? b : a;
-          ctx = `A ${polarWord(pg)} group and a nonpolar group barely interact — almost no energy either way.`;
+          ctx = (a === 'lysine-NH3' || b === 'lysine-NH3') && (a === 'benzene-pi' || b === 'benzene-pi')
+            ? 'This ruler has no rule for this pair, but in real proteins a lysine –NH₃⁺ can sit against the flat face of an aromatic ring and attract it (a cation–π interaction).'
+            : `In this ruler, a ${polarWord(pg)} group and a nonpolar group barely attract each other at any distance.`;
         } else if (DONOR[a] && DONOR[b]) ctx = 'Two hydrogen-bond donors: both offer an H, but neither has a lone pair to accept it, so no hydrogen bond forms. An H-bond needs one donor and one acceptor.';
         else ctx = 'Two hydrogen-bond acceptors: both have lone pairs, but neither has an H to donate, so no hydrogen bond forms. An H-bond needs one donor and one acceptor.';
         if (clash) ctx += ' At this distance they are also too close, so they repel.';
-      } else if (n > 1) ctx = `${n} bonds × ${fmtE(e)} kJ/mol = ${fmtE(tot, 0)} kJ/mol, about ${fmtE(tot / RT)} RT. Energies add, so their effects multiply: K grows from about ${fmtK(e)} for one bond to about ${fmtK(tot)} for ${n}. This is an upper bound: in a real fold the chain's lost freedom cancels most of it, leaving a net ΔG of only about −20 to −60 kJ/mol.`;
+      } else if (n > 1 && fmtK(e) === '> 10¹²') ctx = `${n} bonds × ${fmtE(e, 2)} kJ/mol = ${fmtE(tot)} kJ/mol. Even one of them puts K above 10¹², the most this ruler shows.`;
+      else if (n > 1 && fmtK(e) === fmtK(tot)) ctx = `At this distance each bond is worth almost nothing, so ${n} of them add up to almost nothing.`;
+      else if (n > 1) ctx = `${n} bonds × ${fmtE(e, 2)} kJ/mol = ${fmtE(tot)} kJ/mol, about ${fmtE(tot / RT)} RT. Energies add, so their effects multiply: K grows from about ${fmtK(e)} for one bond to about ${fmtK(tot)} for ${n}. This is only one entry in the account: once the chain's lost freedom and the water set free are counted too, a whole small protein nets only about −20 to −60 kJ/mol.`;
       else if (kind === 'vdw') ctx = 'One van der Waals contact is almost nothing — well under a kilocalorie per mole. Its power is in the sum: a gecko hangs from millions of them.';
       else if (kind === 'hbond') ctx = r <= 3.2 ? 'A hydrogen bond near its ideal geometry: about 2.8 Å between the donor and acceptor atoms.' : 'Stretch the H-bond and it fades fast — by about 4 Å little is left.';
       else if (kind === 'ionic') ctx = med === 'water'
-        ? 'A salt bridge. In water, screened about 80-fold: no stronger than a hydrogen bond.'
+        ? r > 5 ? `An ion pair this far apart in water keeps only about ${fmtE(e)} kJ/mol, because water screens it about 80-fold.` : 'A salt bridge. In water, screened about 80-fold: about as strong as a hydrogen bond.'
         : med === 'core'
           ? 'A salt bridge in the protein core: about 20-fold stronger than in water by Coulomb\'s law alone, but the charges had to leave their water first, and that desolvation penalty can cancel the gain.'
           : 'A salt bridge in a vacuum: nothing screens the charges, so it beats a hydrogen bond, which beats van der Waals. Water evens this ranking out.';
@@ -307,7 +311,7 @@
         const p = btn.getAttribute('data-preset')!;
         if (p === 'dna') { selA.value = 'amine-NH'; selB.value = 'carbonyl-O'; dist.value = '2.9'; nIn.value = '2'; }
         if (p === 'helix') { selA.value = 'amine-NH'; selB.value = 'carbonyl-O'; dist.value = '2.8'; nIn.value = '1'; }
-        if (p === 'leu') { selA.value = 'methyl-CH3'; selB.value = 'methyl-CH3'; dist.value = '4.0'; nIn.value = '8'; }
+        if (p === 'leu') { medIns.forEach((m) => { m.checked = m.value === 'core'; }); selA.value = 'methyl-CH3'; selB.value = 'methyl-CH3'; dist.value = '4.0'; nIn.value = '8'; }
         presetNote = PRESET_NOTE[p] || '';
         render();
       });

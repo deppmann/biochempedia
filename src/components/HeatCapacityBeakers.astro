@@ -99,6 +99,7 @@
     return e;
   }
   const f1 = (x: number) => x.toFixed(1);
+  const rise1 = (T: number) => f1(Math.max(0, T - T0)); // no beaker drops below 20 °C; this keeps rounding from printing -0.0
   const fm = (x: number) => String(Math.round(x * 100) / 100);
   const fj = (x: number) => String(Math.round(x * 10) / 10);
 
@@ -207,8 +208,10 @@
       const tc = parseFloat(coolIn!.value);
       heatOut!.textContent = fm(H) + (H === 1 ? ' minute' : ' minutes');
       coolOut!.textContent = fm(tc) + (tc === 1 ? ' minute' : ' minutes');
+      heatIn!.setAttribute('aria-valuetext', heatOut!.textContent ?? '');
+      coolIn!.setAttribute('aria-valuetext', coolOut!.textContent ?? '');
       const heatJ = POWER * H;
-      const coolJ = POWER * tc;
+      const coolMin = Math.min(tc, H), coolJ = POWER * coolMin;
       const riseW = heatJ / (MASS * C_W), riseS = heatJ / (MASS * C_S);
       const fallWraw = coolJ / (MASS * C_W), fallSraw = coolJ / (MASS * C_S);
       const fallW = Math.min(fallWraw, riseW), fallS = Math.min(fallSraw, riseS);
@@ -217,8 +220,8 @@
       const cooling = H > 0 && tc > 0;
 
       // stage
-      tWater!.textContent = `${f1(nowW)} °C (+${f1(nowW - T0)})`;
-      tSand!.textContent = `${f1(nowS)} °C (+${f1(nowS - T0)})`;
+      tWater!.textContent = `${f1(nowW)} °C (+${rise1(nowW)})`;
+      tSand!.textContent = `${f1(nowS)} °C (+${rise1(nowS)})`;
       const setFill = (r: SVGRectElement, T: number) => {
         const y = tubeY(T);
         r.setAttribute('y', String(Math.min(170, y))); r.setAttribute('height', String(Math.max(2, 172 - y)));
@@ -232,11 +235,11 @@
       // arithmetic beside the readings
       heatLine!.textContent = H === 0
         ? 'Heat added so far: 0 J.'
-        : `Heat added: 836.8 J × ${fm(H)} min = ${fj(heatJ)} J, the same for both beakers.` + (cooling ? ` Heat lost: 836.8 J × ${fm(tc)} min = ${fj(coolJ)} J, the same for both.` : '');
+        : `Heat added: 836.8 J per min × ${fm(H)} min = ${fj(heatJ)} J, the same for both beakers.` + (cooling ? ` Heat lost: 836.8 J per min × ${fm(coolMin)} min = ${fj(coolJ)} J, the same for both.` : '');
       aWu!.textContent = H === 0 ? 'rise = heat added ÷ (mass × specific heat)' : `rise: ${fj(heatJ)} ÷ (100 × 4.184) = ${f1(riseW)} °C`;
       aSu!.textContent = H === 0 ? 'rise = heat added ÷ (mass × specific heat)' : `rise: ${fj(heatJ)} ÷ (100 × about 0.8) = about ${f1(riseS)} °C`;
-      aWd!.textContent = cooling ? `fall: ${fj(coolJ)} ÷ (100 × 4.184) = ${f1(fallWraw)} °C` + (fallWraw > riseW ? ', so it stops at 20 °C' : '') : '';
-      aSd!.textContent = cooling ? `fall: ${fj(coolJ)} ÷ (100 × about 0.8) = about ${f1(fallSraw)} °C` + (fallSraw > riseS ? ', so it stops at 20 °C' : '') : '';
+      aWd!.textContent = cooling ? `fall: ${fj(coolJ)} ÷ (100 × 4.184) = ${f1(fallWraw)} °C` + (tc > H ? ', so it is back at 20 °C' : '') : '';
+      aSd!.textContent = cooling ? `fall: ${fj(coolJ)} ÷ (100 × about 0.8) = about ${f1(fallSraw)} °C` + (tc > H ? ', so it is back at 20 °C' : '') : '';
 
       drawPlot(H, tc);
 

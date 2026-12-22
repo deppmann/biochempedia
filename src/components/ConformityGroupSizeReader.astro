@@ -102,15 +102,15 @@ const uid = Math.random().toString(36).slice(2, 8);
 
     assume.textContent =
       level === 'grade7'
-        ? 'In this sketch: each bar is a rate printed in the lesson, taken from Asch’s spoken line-judgment tests with university students; the bars come from separate setups. Nothing is simulated or random, so there is nothing to resample and no expected value. The partner test gives no percentage in the lesson, only a comparison with the unanimous rate in that same test, so it is shown as a note, not a bar.'
+        ? 'In this sketch: each bar is a rate printed in the lesson, taken from Asch’s line-judgment tests with university students; the bars come from separate setups. Nothing is simulated or random, so there is nothing to resample and no expected value. The partner test gives no percentage in the lesson, only a comparison with the unanimous rate in that same test, so it is shown as a note, not a bar.'
         : level === 'highschool'
-          ? 'In this sketch: each bar is a rate printed in the lesson’s Table 2 from Asch’s line-judgment tests (rows 2 to 6 from 1955, the 6 to 8 baseline from 1956, the partner result from 1951). The bars come from separate setups. Nothing is simulated or random, so there is nothing to resample and no expected value.'
-          : 'In this sketch: each bar is a rate printed in the lesson’s table from Asch (1951, 1955, 1956) line-judgment tests; the bars come from separate setups. Nothing is simulated or random, so there is nothing to resample and no expected value.';
+          ? 'In this sketch: each bar is a rate printed in the lesson’s Table 2 from Asch’s line-judgment tests (1 to 4 and 15 confederates from 1955, the written-alone rate and the 6 to 8 baseline from 1956, the partner result from 1951). The bars come from separate setups. Nothing is simulated or random, so there is nothing to resample and no expected value.'
+          : 'In this sketch: each bar is a reported rate from Asch’s (1951, 1955, 1956) line-judgment tests; the bars come from separate setups. Nothing is simulated or random, so there is nothing to resample and no expected value.';
     foot.textContent =
       level === 'grade7'
         ? 'Rule to keep: in these reports errors jumped by 3 opponents and then stayed in a similar range, and one supporting partner cut errors sharply. Even the tallest bar is below 40%, so most critical answers were still right. These are lab line tests with university students, not every real-world choice.'
         : level === 'highschool'
-          ? 'Rule to keep: in these line tasks errors level off after 3 confederates rather than climbing toward 100%, and one correct partner cut them to single digits, so unanimity mattered more than sheer size. Both sets of tables come from European and US university students, so rates can differ across cultures.'
+          ? 'Rule to keep: in these line tasks errors level off after 3 confederates rather than climbing toward 100%, and one correct partner cut them to single digits, so unanimity mattered more than sheer size. These rates come from US college students, so rates can differ across cultures.'
           : 'Rule to keep: line-judgment conformity levels off past three opponents and drops sharply when one partner breaks unanimity. Most responses stayed independent, and rates vary across cultures, eras and incentives.';
 
     function draw(selKey: string, m: 'unanimous' | 'partner'): void {
@@ -182,7 +182,7 @@ const uid = Math.random().toString(36).slice(2, 8);
             ? `That equals the 3-${noun.slice(0, -1)} rate (${f1(three)}%).`
             : `That is ${f1(Math.abs(d))} percentage points ${d > 0 ? 'above' : 'below'} the 3-${noun.slice(0, -1)} rate (${f1(three)}%).`;
         const extra = sel.kind === 'main' ? ' This is the 1956 main study, where every confederate named the same wrong line.' : '';
-        s = `With ${sizeText} ${sel.n === '1' ? 'naming' : 'all naming'} the same wrong line, ${f1(v)}% of critical answers were errors in the lesson’s data (reported rates, not simulated). ${cmp}${extra}`;
+        s = `With ${sizeText} ${sel.n === '1' ? 'naming' : 'all naming'} the same wrong line, ${f1(v)}% of critical answers were errors in Asch’s data (reported rates, not simulated). ${cmp}${extra}`;
       }
       why.textContent = s;
       svg.setAttribute('aria-label', `Bar chart of reported error rates on critical trials. Highlighted: ${m === 'partner' ? 'one partner names the right line' : sizeText + ', unanimous'}. ${m === 'partner' ? (level === 'grade7' ? 'In Asch’s 1955 partner test, one supporting partner named the right line and cut errors to about one-fourth of the unanimous rate in that test.' : f1(5.5) + ' percent, compared with about 32 percent under unanimous pressure in that series.') : f1(sel.v as number) + ' percent.'}`);

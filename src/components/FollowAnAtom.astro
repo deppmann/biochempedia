@@ -42,7 +42,7 @@
     <button type="button" class="fa-btn fa-reset" data-reset>Reset</button>
   </div>
 
-  <p class="fa-assume">In this sketch the amounts are made-up relative units, not measurements. Each step moves a made-up fixed share of a reservoir along the lesson’s processes (the shares are invented for this sketch, and no chance is involved). Each choice you make also runs one step.</p>
+  <p class="fa-assume">In this sketch the amounts are made-up relative units, not measurements. Most steps move a made-up fixed share of a reservoir along the lesson’s processes, and a few move a fixed amount (shares and amounts are invented for this sketch, and no chance is involved). Each choice that moves the atom also runs one step.</p>
   <p class="fa-path" data-path></p>
 
   <p class="fa-foot">Atoms are not used up. They move between reservoirs and change form, so extra carbon or nitrogen added in one place has to end up somewhere. The picture is a sketch of the logic, not a prediction.</p>
@@ -145,7 +145,7 @@
       soil: [
         { to: 'plant', label: 'assimilation', text: 'Assimilation: a plant takes up nitrate or ammonium from the soil and builds it into proteins and DNA.' },
         { to: 'ocean', label: 'runoff', text: 'Water carries dissolved nitrogen off the land into rivers and the sea, so the water cycle moves nitrogen.' },
-        { to: 'air', label: 'denitrification', text: 'Denitrification: bacteria in wet soil with little oxygen turn nitrate back into nitrogen gas.' },
+        { to: 'air', label: 'denitrification', text: 'Denitrification: bacteria in wet soil with little oxygen turn nitrate back into nitrogen gas. On this route, ammonium must first be nitrified into nitrate.' },
         { to: 'soil', label: 'nitrification', text: 'Nitrification: soil microbes change ammonia into nitrite and then nitrate. The atom stays in the soil.' },
       ],
       plant: [
@@ -306,6 +306,7 @@
       at = m.to; lastMove = { from, to: m.to };
       path.push(`${NAMES[m.to]} (${m.label})`);
       let s = `${m.text} Now in the ${NAMES[m.to]}.`;
+      if (from === 'fossil' && sw && !sw.checked) s += ' The burn switch is off, so only your atom moved; the amounts do not count this burning.';
       render();
       if (spent()) s += ' Burning on, but the fossil fuels in this sketch are used up.';
       setStatus(s);
@@ -367,7 +368,7 @@
           ? 'Burning on: each step adds old carbon from fossil fuels to the air. Move your atom or wait to see where it goes.'
           : 'Fertilizer on: each step adds factory-fixed nitrogen to the soil. Move your atom or wait to see where it goes.');
       } else {
-        setStatus('Nothing new is added now; the extra already added keeps moving between reservoirs.');
+        setStatus('Nothing new is added now; any extra already added keeps moving between reservoirs.');
       }
     });
     root.querySelectorAll<HTMLButtonElement>('[data-wait]').forEach((b) => b.addEventListener('click', () => wait(Number(b.dataset.wait) || 1)));

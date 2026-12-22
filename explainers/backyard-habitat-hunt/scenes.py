@@ -182,9 +182,9 @@ def span(w=1.65):
 
 
 def ant(carry=False):
-    legs = VGroup(*(path((x, 0.0), (x + dx, sign * 0.26), (x + dx + 0.10, sign * 0.43),
-                         color=ANT, width=3)
-                    for sign in (-1, 1) for x, dx in ((-0.18, -0.28), (0.0, -0.07), (0.16, 0.18))))
+    # All six legs join the middle part (the thorax): hind pair sweeps back, middle pair out, front pair forward.
+    legs = VGroup(*(path((x, sign * 0.08), (kx, sign * 0.29), (fx, sign * 0.47), color=ANT, width=3)
+                    for sign in (-1, 1) for x, kx, fx in ((-0.09, -0.27, -0.44), (0.0, -0.02, 0.03), (0.09, 0.22, 0.38))))
     feelers = VGroup(*(path((0.49, sign * 0.09), (0.61, sign * 0.22), (0.78, sign * 0.22),
                             color=ANT, width=3) for sign in (-1, 1)))
     body = VGroup(oval(0.59, 0.43, ANT, pt(-0.43, 0)), oval(0.38, 0.32, WOOD),
@@ -212,12 +212,13 @@ def scuttle(bug, offset):
 
 
 def spider(thread=False):
-    legs = VGroup(*(path((side * 0.10, y), (side * mid, y + 0.12), (side * end, y - 0.16),
-                         color=SPIDER, width=3)
-                    for side in (-1, 1) for y, mid, end in
-                    ((0.10, 0.33, 0.45), (-0.01, 0.42, 0.60), (-0.12, 0.48, 0.57), (-0.21, 0.35, 0.41))))
+    # All eight legs join the small front part (the cephalothorax); the large rear part, which makes the silk, has none.
+    legs = VGroup(*(path((side * 0.08, y), (side * mx, my), (side * ex, ey), color=SPIDER, width=3)
+                    for side in (-1, 1) for y, mx, my, ex, ey in
+                    ((-0.19, 0.32, -0.04, 0.49, -0.25), (-0.24, 0.43, -0.12, 0.62, -0.34),
+                     (-0.29, 0.41, -0.23, 0.56, -0.45), (-0.34, 0.29, -0.37, 0.38, -0.54))))
     bug = VGroup(legs, oval(0.47, 0.46, SPIDER, pt(0, 0.10)),
-                 oval(0.31, 0.29, "#8F7EBA", pt(0, -0.15)))
+                 oval(0.31, 0.29, "#8F7EBA", pt(0, -0.26)))
     if thread:
         bug.add(line((0, 0.31), (0, 1.17), "#AAC1BB", 1.8))
     return bug

@@ -93,6 +93,14 @@ def dish_icon():
                   Line([-.45, -.1, 0], [.45, -.1, 0], color=WHITE, stroke_width=4)).move_to([-5.9, 2.2, 0])
 
 
+def doublet_cross(radius=0.36, rotation=0.0):
+    """One doublet: a complete blue A tubule, and an incomplete purple B tubule fused to its wall."""
+    c = np.array([np.cos(rotation), np.sin(rotation), 0]) * radius * 1.2
+    b = Arc(radius=radius * .85, start_angle=rotation - 2.18, angle=4.36, stroke_color=PURPLE, stroke_width=5).move_arc_center_to(c)
+    a = Circle(radius=radius, color=BLUE, stroke_width=5, fill_color=BLUE, fill_opacity=0.20)
+    return VGroup(b, a)
+
+
 def ring9(cx, cy, r, arms="solid"):
     """9+2 cross-section: grey outline, nine blue/purple doublets, grey central pair, yellow outer arms."""
     dr = .18 * r
@@ -104,14 +112,20 @@ def ring9(cx, cy, r, arms="solid"):
         d = doublet_cross(dr, a - PI / 2)
         d.shift(np.array([cx, cy, 0]) + r * u - d[1].get_center())
         ds.add(d)
-        p0 = np.array([cx, cy, 0]) + (r + dr) * u
-        p1 = np.array([cx, cy, 0]) + (r + dr * 2.0) * u
+        # each arm is fixed to its doublet's complete (blue) tubule and reaches round the ring to the NEXT doublet's purple one
+        c = np.array([cx, cy, 0]); a2 = a + TAU / 9
+        u2 = np.array([np.cos(a2), np.sin(a2), 0]); t2 = np.array([np.sin(a2), -np.cos(a2), 0]); t = np.array([-np.sin(a), np.cos(a), 0])
+        p0 = c + r * u + dr * (.72 * t + .69 * u)
+        p1 = c + r * u2 + dr * 1.35 * t2 + dr * .78 * (.55 * t2 + .83 * u2)
+        p1 = p0 + (p1 - p0) * .55      # a short arm that reaches toward the next doublet; it is not a link between the two
         arm = VGroup(Line(p0, p1, color=YELLOW, stroke_width=max(3, 7 * r / 1.8)),
-                     Circle(radius=dr * .32, color=YELLOW, stroke_width=3, fill_color=YELLOW, fill_opacity=1).move_to(p1))
+                     Circle(radius=dr * .24, color=YELLOW, stroke_width=3, fill_color=YELLOW, fill_opacity=1).move_to(p1))
+        q0 = c + r * u + dr * (.80 * t - .60 * u); q1 = q0 + dr * (.62 * t - .10 * u)
+        arm.add(Line(q0, q1, color=YELLOW, stroke_width=max(3, 6 * r / 1.8)))      # the inner arm
         solid.add(arm)
         dl = DashedVMobject(Line(p0, p1), num_dashes=3).set_stroke(YELLOW, max(3, 6 * r / 1.8))
-        dc = DashedVMobject(Circle(radius=dr * .32).move_to(p1), num_dashes=6).set_stroke(YELLOW, 3)
-        dashed.add(VGroup(dl, dc))
+        dc = DashedVMobject(Circle(radius=dr * .24).move_to(p1), num_dashes=6).set_stroke(YELLOW, 3)
+        dashed.add(VGroup(dl, dc, DashedVMobject(Line(q0, q1), num_dashes=2).set_stroke(YELLOW, max(3, 5 * r / 1.8))))
     cp = VGroup(*[Circle(dr * .8, color=GREY, stroke_width=4, fill_color=GREY, fill_opacity=.25) for _ in range(2)])
     cp.arrange(RIGHT, buff=dr * .3).move_to([cx, cy, 0])
     g = VGroup(outline, ds, cp, solid if arms == "solid" else dashed)
@@ -164,12 +178,13 @@ def mouse(cx, cy, s=1.0):
 
 
 def dyn_icon(center, arm_len=.9):
-    """One doublet with a dashed (missing) dynein arm above it."""
-    d = doublet_cross(.55, 0).move_to(center)
-    top = d[1].get_center() + UP * .55
-    arm = VGroup(DashedVMobject(Line(top, top + UP * arm_len), num_dashes=5).set_stroke(YELLOW, 9),
-                 DashedVMobject(Circle(.15).move_to(top + UP * (arm_len + .1)), num_dashes=8).set_stroke(YELLOW, 4))
-    return VGroup(d, arm)
+    """Two neighboring doublets; the dashed (missing) dynein arm belongs between them."""
+    d, n = doublet_cross(.42, 0), doublet_cross(.42, 0)
+    d.shift(RIGHT * .85 - d[1].get_center()); n.shift(LEFT * 1.25 - n[1].get_center())
+    a = d[1].get_center() + np.array([-.33, .27, 0]); b = n[0].get_right() + np.array([-.02, .22, 0])
+    arm = VGroup(DashedVMobject(Line(a, b + RIGHT * .62), num_dashes=4).set_stroke(YELLOW, 9),
+                 DashedVMobject(Circle(.13).move_to(b + RIGHT * .55), num_dashes=8).set_stroke(YELLOW, 4))
+    return VGroup(d, n, arm).move_to(center)
 
 
 # ---------------------------------------------------------------- scenes
@@ -187,28 +202,32 @@ class S00Link(WorkbenchScene, TitleCard):
             c = long_pair(origin=(-5.0, 0, 0), length=10.0, offset=.9, slide=sl.get_value(),
                           curved=.06 * (1 - cut.get_value()), links=False, anchor=False)
             k = cut.get_value()
+            cv = .06 * (1 - k)
+
+            def on(s, off):
+                if cv < 1e-6:
+                    return np.array([-5 + s, off, 0])
+                return np.array([-5 + np.sin(cv * s) / cv - off * np.sin(cv * s), (1 - np.cos(cv * s)) / cv + off * np.cos(cv * s), 0])
             for s in np.linspace(1.2, 8.8, 5):
                 if k < .5:
-                    c.add(Line([-5 + s, -.45, 0], [-5 + s, .45, 0], color=ORANGE, stroke_width=6))
+                    c.add(Line(on(s, -.45), on(s, .45), color=ORANGE, stroke_width=6))
                 else:
-                    c.add(Line([-5 + s, -.45, 0], [-5 + s, .45, 0], color=ORANGE, stroke_width=6).set_opacity(.25))
-                    c.add(T("×", 44, RED).move_to([-5 + s, 0, 0]))
+                    c.add(Line(on(s, -.45), on(s, .45), color=ORANGE, stroke_width=6).set_opacity(.25))
+                    c.add(T("×", 44, RED).move_to(on(s, 0)))
             for i, s in enumerate(np.linspace(.8, 8.4, 8)):
                 ph = (sl.get_value() * 3 + i * .37) % 1
                 x = s + .3 * np.sin(2 * PI * ph)
-                c.add(VGroup(Line([-5 + x, -.45, 0], [-5 + x + .35, -.1, 0], color=YELLOW, stroke_width=8),
-                             Dot([-5 + x + .35, -.1, 0], .13, color=YELLOW)))
+                c.add(VGroup(Line(on(x, -.45), on(x + .35, -.1), color=YELLOW, stroke_width=8),
+                             Dot(on(x + .35, -.1), .13, color=YELLOW)))
             sc = lerp(1, .26, u.get_value())
             c.scale(sc, about_point=ORIGIN)
             c.move_to(C0 * (1 - u.get_value()) + C1 * u.get_value())
             return c
         m = always_redraw(pair)
-        brand = T("BIOCHEMISTRYPEDIA", 22, TEAL, weight=BOLD).move_to([0, 3.0, 0])
-        title = T(self.TITLE, 46, font=TITLE_FONT).move_to([0, 2.3, 0])
         self.add(m)
-        self.play(sl.animate.set_value(.25), FadeIn(brand), FadeIn(title), run_time=1.5, rate_func=linear)
-        self.at("cut the links")
-        self.play(cut.animate.set_value(1), FadeOut(brand), FadeOut(title), run_time=.6)
+        self.wait(1.5)
+        self.at("in a drawing")
+        self.play(cut.animate.set_value(1), run_time=.6)
         self.at("doublets slid")
         self.play(sl.animate.set_value(1.6), run_time=2.9, rate_func=smooth)
         self.at("turn the question")
@@ -461,7 +480,7 @@ class S06Reveal(WorkbenchScene):
         xs = list(np.linspace(-5.4, 5.4, 12))
         sheet = RoundedRectangle(width=12.4, height=.5, corner_radius=.15, color=GREY, stroke_width=3,
                                  fill_color=GREY, fill_opacity=.45).move_to([0, -2.55, 0])
-        cil = cilia_row(self, xs, -2.3, 2.0, amp, wave=.9)
+        cil = cilia_row(self, xs, -2.3, 2.5, amp, wave=.9)      # the tips reach into the mucus
         mucus = Rectangle(width=12.4, height=.7, color=MUCUS, stroke_width=0, fill_color=MUCUS, fill_opacity=.28).move_to([0, .35, 0])
         mcap = T("mucus", 30, MUCUS).move_to([-5.3, 1.45, 0])
         specks = VGroup(*[Dot([-5.8 + 1.5 * i, .35 + .15 * ((i * 7) % 3 - 1), 0], .13, color=DUST) for i in range(8)])
@@ -554,14 +573,14 @@ class S07Tissues(WorkbenchScene):
                                      fill_color=GREY, fill_opacity=.1).move_to([px, -.1, 0])
             nm = T(name, 28, TEXT).move_to([px, 1.15, 0])
             panels.append((frame, nm))
-        arrs = [Arrow([.1, 2.0, 0], [px, 1.55, 0], buff=.1, color=TEXT, stroke_width=5, tip_length=.2) for px in pxs]
+        arrs = [Arrow([.1 + .16 * px, 2.0, 0], [px, 1.44, 0], buff=.04, color=TEXT, stroke_width=5, tip_length=.2, max_tip_length_to_length_ratio=.45, max_stroke_width_to_length_ratio=12) for px in pxs]
         ampn, ampw, ampv = ValueTracker(0.0), ValueTracker(1.0), ValueTracker(1.0)
         xs = lambda px: [px - 1.2, px - .4, px + .4, px + 1.2]
         sheets = [Line([px - 1.7, -1.35, 0], [px + 1.7, -1.35, 0], color=GREY, stroke_width=8) for px in pxs]
         cn = cilia_row(self, xs(pxs[0]), -1.3, 1.45, ampn, wave=.5, sw=7)
         cw = cilia_row(self, xs(pxs[1]), -1.3, 1.45, ampw, mode="stutter", wave=.9, sw=7)
         cv = cilia_row(self, xs(pxs[2]), -1.3, 1.45, ampv, mode="stutter", wave=1.3, sw=7)
-        stop = VGroup(Circle(.33, color=RED, stroke_width=6), Line([-.2, -.2, 0], [.2, .2, 0], color=RED, stroke_width=6)).move_to([pxs[0] + 1.2, .45, 0])
+        stop = VGroup(Circle(.33, color=RED, stroke_width=6), Line([-.2, -.2, 0], [.2, .2, 0], color=RED, stroke_width=6)).move_to([pxs[0], .62, 0])
         self.at("embryonic node")
         self.play(GrowArrow(arrs[0]), FadeIn(panels[0][0]), FadeIn(panels[0][1]), FadeIn(sheets[0]), run_time=1.0)
         self.add(cn)
@@ -721,17 +740,17 @@ class S10Idea(WorkbenchScene):
         for i, c in enumerate(b.circles):
             lit(c, ph=i)
         drift_group(b, .04)
-        dyn = dyn_icon([1.4, 1.0, 0])
-        dl = T("dynein arm", 32, YELLOW).next_to(dyn, RIGHT, buff=.3)
+        dyn = dyn_icon([1.75, 1.0, 0])
+        dl = T("dynein arm", 32, YELLOW).next_to(dyn, RIGHT, buff=.25)
         clutch = DashedVMobject(Rectangle(width=.5, height=.9), num_dashes=24).set_stroke(ORANGE, 6).move_to([1.4, -1.9, 0])
         cl = T("integrin clutch", 32, ORANGE).next_to(clutch, RIGHT, buff=.3)
         self.at("tissue by tissue")
         self.play(*[Indicate(c, color=WHITE) for c in b.circles], run_time=1.5)
         self.at("which machine failed")
-        self.play(bench.animate.set_opacity(.5), run_time=1.5)
+        self.play(bench.animate.set_opacity(.10), run_time=1.5)
         self.at("which part is defective")
-        a1 = Arrow(b.airway.get_right(), dyn.get_left() + LEFT * .05, buff=.08, color=ORANGE, stroke_width=6)
-        a2 = Arrow(b.groin.get_right(), dyn.get_bottom() + DOWN * .05, buff=.08, color=ORANGE, stroke_width=6)
+        a1 = Arrow(b.airway.get_right(), dyn[2].get_top() + UP * .10, buff=.08, color=ORANGE, stroke_width=6)
+        a2 = Arrow(b.groin.get_right(), dyn[2].get_bottom() + DOWN * .10, buff=.08, color=ORANGE, stroke_width=6)
         a3 = Arrow(b.vessel.get_right(), clutch.get_left() + LEFT * .05, buff=.08, color=ORANGE, stroke_width=6)
         self.play(FadeIn(dyn), FadeIn(dl), FadeIn(clutch), FadeIn(cl), GrowArrow(a1), GrowArrow(a2), GrowArrow(a3), run_time=2.0)
         self.at("which tissue")
@@ -741,7 +760,7 @@ class S10Idea(WorkbenchScene):
         self.at("Motors and constraints")
         g_ = chip("constraint", ORANGE, 24).move_to([5.3, 2.8, 0])
         d_ = chip("motor control", MAGENTA, 24).move_to([2.55, 2.8, 0])
-        self.play(bench.animate.set_opacity(.75), FadeIn(g_), FadeIn(d_), run_time=1.5)
+        self.play(bench.animate.set_opacity(.10), FadeIn(g_), FadeIn(d_), run_time=1.5)
         self.at("places to look")
         self.play(Indicate(g_, color=ORANGE), Indicate(d_, color=MAGENTA), run_time=1.4)
         self.finish()

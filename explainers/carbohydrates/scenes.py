@@ -284,7 +284,13 @@ class S05Free(FilmScene):
         self.play(*[t.animate.stretch(1.25,0).stretch(.75,1) for t in tiles[::2]], run_time=.65)
         self.play(*[t.animate.stretch(.8,0).stretch(1/.75,1) for t in tiles[::2]], run_time=.65)
         self.at("flipping between alpha and beta")
-        self.play(*[Rotate(t.flag, PI, about_point=t.pin.get_center()) for t in tiles[1::2]], run_time=.75)
+        # An open ring closes again as the other form: outline color and OH side change together. Two go each way, so 4 beta : 2 alpha stays.
+        for pair in ((1, 5), (3, 4)):
+            self.play(*[Transform(tiles[i], glucose_tile(.62, BLUE if i in (1, 3) else GREEN, True,
+                                                         "down" if i in (1, 3) else "up").move_to(tiles[i].body.get_center(), aligned_edge=ORIGIN)
+                                  .shift(tiles[i].body.get_center() - glucose_tile(.62, GREEN, True, "down" if i in (1, 3) else "up")
+                                         .move_to(tiles[i].body.get_center()).body.get_center()))
+                        for i in pair], run_time=.6)
         self.at("about two thirds")
         W, H = 8.0, .75
         green = Rectangle(width=.64*W,height=H,stroke_width=0,fill_color=GREEN,fill_opacity=.9).move_to([-4+.64*W/2,2.75,0])
@@ -319,7 +325,7 @@ class S06Locked(FilmScene):
 class S07Name(FilmScene):
     def construct(self):
         def row(y,color,flag):
-            a=glucose_tile(1.15,color,True,flag).move_to([-.9,y,0]); b=glucose_tile(1.15,color).move_to([1.2,y,0])
+            a=glucose_tile(1.15,color,True,flag).move_to([-.9,y,0]); b=glucose_tile(1.15,color,c6_up=(flag=='down')).move_to([1.2,y,0])
             return VGroup(a,b,joint_between(a,b,width=9))
         top=row(1.7,BLUE,"down"); bottom=row(-1.45,GREEN,"up")
         top.add_updater(lambda m, dt: m.set_y(1.7 + .12 * math.sin(TAU * self.renderer.time / 2.8)))
@@ -364,7 +370,7 @@ class S09Predict(FilmScene):
         top=Line([-6,1.55,0],[6,1.55,0],color=BLUE,stroke_width=4)
         bot=Line([-6,-1.55,0],[6,-1.55,0],color=GREEN,stroke_width=4)
         ghosts=VGroup(*[glucose_tile(.27,BLUE).set_opacity(.28).move_to([-5.5+i*.58,1.55,0]) for i in range(20)],
-                      *[glucose_tile(.27,GREEN).set_opacity(.28).move_to([-5.5+i*.58,-1.55,0]) for i in range(20)])
+                      *[glucose_tile(.27,GREEN,c6_up=(i%2==0)).set_opacity(.28).move_to([-5.5+i*.58,-1.55,0]) for i in range(20)])
         labs=VGroup(T("α-1,4",30,BLUE).move_to([-5.5,2.55,0]),T("β-1,4",30,GREEN).move_to([-5.5,-2.55,0]))
         self.at("chain glucoses together")
         self.play(Create(top),Create(bot),FadeIn(labs),LaggedStart(*[FadeIn(g) for g in ghosts],lag_ratio=.015),run_time=1.3)
@@ -384,7 +390,7 @@ class S10Think(Scene):
         top=Line([-6,1.55,0],[6,1.55,0],color=BLUE,stroke_width=4)
         bot=Line([-6,-1.55,0],[6,-1.55,0],color=GREEN,stroke_width=4)
         ghosts=VGroup(*[glucose_tile(.27,BLUE).set_opacity(.28).move_to([-5.5+i*.58,1.55,0]) for i in range(20)],
-                      *[glucose_tile(.27,GREEN).set_opacity(.28).move_to([-5.5+i*.58,-1.55,0]) for i in range(20)])
+                      *[glucose_tile(.27,GREEN,c6_up=(i%2==0)).set_opacity(.28).move_to([-5.5+i*.58,-1.55,0]) for i in range(20)])
         q=chip("Straight or bending?",TEXT,40,pad=.35,fill_opacity=.85); q[0].set_fill(BG,opacity=.96)
         timer_bg=Line([-1.55,-.72,0],[1.55,-.72,0],color=GOLD,stroke_width=7).set_opacity(.18)
         progress=Line([-1.55,-.72,0],[1.55,-.72,0],color=GOLD,stroke_width=7)
@@ -394,7 +400,7 @@ class S10Think(Scene):
 
 class S11Beta(FilmScene):
     def construct(self):
-        ghosts=VGroup(*[glucose_tile(.34,GREEN).set_opacity(.25).move_to([-5.4+i*1.2,-.15,0]) for i in range(10)])
+        ghosts=VGroup(*[glucose_tile(.34,GREEN,c6_up=(i%2==0)).set_opacity(.25).move_to([-5.4+i*1.2,-.15,0]) for i in range(10)])
         self.add(ghosts)
         self.at("Beta runs straight")
         tiles=VGroup(*[glucose_tile(.34,GREEN,c6_up=(i%2==0)).move_to([-5.4+i*1.2,-.15,0]) for i in range(10)])
@@ -404,7 +410,7 @@ class S11Beta(FilmScene):
         rod=Line([-6,-.15,0],[6,-.15,0],color=GREEN,stroke_width=5).set_z_index(-2)
         self.play(Create(rod),LaggedStart(*[Create(x) for x in bars],lag_ratio=.07),run_time=1.0)
         self.at("flipped from its neighbors")
-        self.play(*[Rotate(t,PI,axis=RIGHT) for t in tiles[1::2]],run_time=.8)
+        self.play(*[Indicate(t,color=GOLD,scale_factor=1.35) for t in tiles[1::2]],run_time=.8)
         self.at("lies flat")
         rib=ribbon(-.15,12, GREEN).set_z_index(-3)
         lab=T("flat ribbon",32,GREEN).move_to([0,-1.35,0])

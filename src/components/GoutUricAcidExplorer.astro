@@ -11,7 +11,7 @@
 ---
 
 <figure class="gout card" data-gout>
-  <figcaption class="gout-head">From purine to uric acid — and how allopurinol stops the flare<span class="gout-chip">⚙ original · interactive</span></figcaption>
+  <figcaption class="gout-head">From purine to uric acid — and how allopurinol helps prevent flares<span class="gout-chip">⚙ original · interactive</span></figcaption>
 
   <svg class="gout-svg" role="img" aria-label="Purine breakdown: AMP and GMP are degraded to hypoxanthine and guanine, which converge on xanthine; xanthine oxidase makes uric acid, which humans cannot break down further" data-svg></svg>
 
@@ -36,7 +36,7 @@
 
   <p class="gout-state" data-state role="status"></p>
 
-  <p class="gout-foot">Uric acid is where purine catabolism dead-ends in us — we lost uricase, the enzyme other mammals use to begin breaking it down further, so the poorly soluble acid is the last stop. Gout is simply that acid crossing its solubility line and crystallizing in a joint. Allopurinol, one of Elion and Hitchings's rationally designed purine analogs, is the elegant fix: it is itself oxidized by xanthine oxidase into oxypurinol, which then jams the enzyme shut — fewer urate molecules made, the serum level falls back under the line, and the crystals dissolve.</p>
+  <p class="gout-foot">Uric acid is where purine catabolism dead-ends in us — we lost uricase, the enzyme other mammals use to begin breaking it down further, so the poorly soluble acid is the last stop. Gout is simply that acid crossing its solubility line and crystallizing in a joint. Allopurinol, one of Elion and Hitchings's rationally designed purine analogs, is the elegant fix: it is itself oxidized by xanthine oxidase into oxypurinol, which then jams the enzyme shut — fewer urate molecules are made and the serum level falls. Kept under the line, the crystals dissolve.</p>
 </figure>
 
 <script>
@@ -225,7 +225,7 @@
       alloBtn.classList.toggle('gout-toggle--on', allo);
 
       const urate = Math.round(urateFor(load, excr) * 10) / 10; // compare the value the student sees
-      const over = urate > THRESHOLD;
+      const over = Math.round(urate * 10) / 10 > THRESHOLD; // judge the number on screen
       urateEl.textContent = urate.toFixed(1);
       urateEl.style.color = over ? RED : GREEN;
       loadIn.setAttribute('aria-valuetext', `${word} purine leaving the loop; serum urate ${urate.toFixed(1)} mg/dL`);
@@ -239,8 +239,8 @@
         stateEl.className = 'gout-state gout-state--bad';
       } else {
         stateEl.textContent = allo
-          ? `Below the line. Allopurinol has throttled xanthine oxidase, so less hypoxanthine and xanthine become urate and the serum sits at ${urate.toFixed(1)} mg/dL, under the solubility limit. Kept there, existing crystals slowly dissolve.`
-          : `Below the line. At ${urate.toFixed(1)} mg/dL the urate stays dissolved, under its ≈ 6.8 mg/dL solubility limit. No crystals form. Push the purine leaving the loop up, or lower excretion, to see what happens.`;
+          ? `Below the line. Allopurinol has throttled xanthine oxidase, so less hypoxanthine and xanthine become urate and the serum sits at ${urate.toFixed(1)} mg/dL, at or under the solubility limit. Kept there, existing crystals slowly dissolve.`
+          : `Below the line. At ${urate.toFixed(1)} mg/dL the urate stays dissolved, at or under its ≈ 6.8 mg/dL solubility limit. No crystals form. Push the purine leaving the loop up, or lower excretion, to see what happens.`;
         stateEl.className = 'gout-state gout-state--ok';
       }
     }

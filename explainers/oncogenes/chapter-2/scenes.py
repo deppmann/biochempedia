@@ -80,7 +80,7 @@ NUCLEUS_FILL = "#283A5E"
 # Standard carried cell geometry (leaves right side clear for division / branches)
 CELL_C = np.array([-1.95, -0.05, 0.0])
 CELL_R = 2.52
-NUC_R = 0.92
+NUC_R = 1.88   # large enough to show that the DNA, the checkpoint and p53 are all inside the nucleus
 SW_ANGLE = 3 * PI / 4
 SW_POS = CELL_C + CELL_R * np.array([np.cos(SW_ANGLE), np.sin(SW_ANGLE), 0.0])
 GATE_POS = CELL_C + RIGHT * CELL_R
@@ -214,13 +214,13 @@ def make_carried_cell(center=CELL_C, radius=CELL_R, nuc_r=NUC_R, show_rack=True)
     switch = make_switch_icon(sw_pos, scale=0.85, active=True, angle=PI / 4)
     track_pts = [
         sw_pos + np.array([0.28, -0.28, 0.0]),
-        center + np.array([-0.55, 0.55, 0.0]),
-        center + np.array([0.0, 0.0, 0.0]),
-        center + RIGHT * (radius - 0.16),
+        center + 2.2 * np.array([np.cos(2.74), np.sin(2.74), 0.0]),      # the relay runs through the cytosol, then into the nucleus
+        center + np.array([-2.2, 0.0, 0.0]),
+        center + np.array([0.42, 0.0, 0.0]),
     ]
     track = VMobject(stroke_color=SLATE_LINE, stroke_width=3.5, stroke_opacity=0.75)
     track.set_points_as_corners(track_pts)
-    rack = make_gene_rack(center, scale=0.95, altered=True) if show_rack else VGroup()
+    rack = make_gene_rack(center + np.array([-0.55, -0.85, 0]), scale=0.85, altered=True) if show_rack else VGroup()
     g = VGroup(membrane, nucleus, track, rack, switch)
     g.membrane = membrane
     g.nucleus = nucleus
@@ -229,7 +229,8 @@ def make_carried_cell(center=CELL_C, radius=CELL_R, nuc_r=NUC_R, show_rack=True)
     g.rack = rack
     g.switch = switch
     g.sw_pos = sw_pos
-    g.gate_pos = center + RIGHT * radius
+    g.gate_pos = center + RIGHT * 0.52      # the checkpoint stands inside the nucleus
+    g.edge_pos = center + RIGHT * radius
     return g
 
 
@@ -319,21 +320,21 @@ UL_UNIT = np.array([-1.0, 1.0, 0.0]) / np.sqrt(2.0)
 def cluster_switch_pos(center, scale, shrink):
     """Switch anchor stays docked directly onto the upper-left membrane of the core cell."""
     core_r = 0.50 * scale * max(0.58, 1.0 - 0.42 * shrink)
-    return center + (core_r + 0.40 * scale) * UL_UNIT
+    return center + (core_r + 0.06 * scale) * UL_UNIT
 
 
 def build_tumour_cluster(center=CLUSTER_C, scale=CLUSTER_S, active_switch=True, shrink=0.0, pulse_phase=None):
     """Non-overlapping multi-cell tumour cluster (seed=7) with contraction shrink and optional growth pulse."""
     layout = cluster_layout(13, seed=7)
     max_r = max(np.hypot(x, y) for x, y, _ in layout) + 1e-6
-    cells = VGroup()
+    cells, sites = VGroup(), []
     for idx, (ox, oy, rad) in enumerate(layout):
         dist_frac = np.hypot(ox, oy) / max_r
         if idx == 0:
             cell_scale = max(0.58, 1.0 - 0.42 * shrink)
             op = max(0.55, 1.0 - 0.40 * shrink)
         else:
-            fade_start = max(0.0, (1.0 - dist_frac) * 0.55)
+            fade_start = max(0.0, (1.0 - dist_frac) * 1.05)
             local = np.clip((shrink - fade_start) / 0.40, 0.0, 1.0)
             cell_scale = max(0.05, 1.0 - local)
             op = max(0.0, 1.0 - local)
@@ -357,25 +358,30 @@ def build_tumour_cluster(center=CLUSTER_C, scale=CLUSTER_S, active_switch=True, 
             fill_color=NUCLEUS_FILL,
             fill_opacity=0.94 * op,
         ).set_stroke(opacity=op).move_to(pos)
-        d1 = Dot(pos + UL * (r_now * 0.25), radius=0.055 * scale * cell_scale, color=ONCO_AMBER if active_switch else SLATE_LINE).set_opacity(op)
+        d1 = Dot(pos + UL * (r_now * 0.25), radius=0.055 * scale * cell_scale, color=ONCO_AMBER).set_opacity(op)
         d2 = Dot(pos + UR * (r_now * 0.25), radius=0.055 * scale * cell_scale, color=LOSS_CRIMSON).set_opacity(op)
         d3 = Dot(pos + DOWN * (r_now * 0.26), radius=0.055 * scale * cell_scale, color=CHECK_CORAL).set_opacity(op)
         cells.add(VGroup(c, nuc, d1, d2, d3))
+        if idx:
+            at_ = pos + (r_now + 0.02 * scale) * UL_UNIT
+            cells[-1].add(make_switch_icon(at_, scale=0.46 * scale * cell_scale, active=active_switch, angle=PI / 4).set_stroke(opacity=op))
+            sites.append((at_, cell_scale))
 
     sw_anchor = cluster_switch_pos(center, scale, shrink)
-    sw = make_switch_icon(sw_anchor, scale=1.05 * scale, active=active_switch, angle=PI / 4)
+    sw = make_switch_icon(sw_anchor, scale=0.62 * scale, active=active_switch, angle=PI / 4)
     g = VGroup(cells, sw)
     g.cells = cells
     g.switch = sw
     g.sw_anchor = sw_anchor
+    g.sites = sites
     return g
 
 
 def build_drug_on_cluster(cluster, scale=CLUSTER_S):
     """Cyan Targeted drug wedge docked into cluster's amber switch pocket."""
-    w = make_drug_wedge(scale=1.05 * scale, angle=PI / 4)
-    w.move_to(cluster.sw_anchor + UL * (0.28 * scale))
-    return w
+    w = make_drug_wedge(scale=0.62 * scale, angle=PI / 4 + PI)
+    w.move_to(cluster.sw_anchor + DR * (0.19 * scale))
+    return VGroup(w, *[make_drug_wedge(scale=0.46 * scale * k, angle=PI / 4 + PI).move_to(p + DR * (0.14 * scale * k)) for p, k in cluster.sites])
 
 
 def build_s05_end_backdrop(show_badges=True):
@@ -383,7 +389,7 @@ def build_s05_end_backdrop(show_badges=True):
     cluster = build_tumour_cluster(CLUSTER_C, scale=CLUSTER_S, active_switch=False, shrink=0.0)
     wedge = build_drug_on_cluster(cluster, scale=CLUSTER_S)
     drug_lbl = T("Targeted drug", size=26, color=DRUG_CYAN).move_to([-4.65, 2.25, 0.0])
-    drug_arr = Arrow(drug_lbl.get_right() + RIGHT * 0.12, wedge.get_corner(UL) + UL * 0.06, color=DRUG_CYAN, stroke_width=4, buff=0.04)
+    drug_arr = Arrow(drug_lbl.get_right() + RIGHT * 0.12, cluster.sw_anchor + UL * (0.36 * CLUSTER_S), color=DRUG_CYAN, stroke_width=4, buff=0.04)
     g = VGroup(cluster, wedge, drug_lbl, drug_arr)
     if show_badges:
         b1 = fault_badge("switched_off", width=3.15)
@@ -471,9 +477,9 @@ class S01Hook(SpokenScene):
         barrier = make_checkpoint_barrier(cell.gate_pos, height=1.35, closed=True)
         barrier.set_z_index(4)
         cell_lbl = T("Whole cell", size=28, color=TEXT).next_to(cell.membrane, UP, buff=0.22).set_z_index(5)
-        nuc_lbl = T("Nucleus", size=24, color=BACKUP_BLUE).next_to(cell.nucleus, DOWN, buff=0.18).set_z_index(5)
+        nuc_lbl = T("Nucleus", size=24, color=BACKUP_BLUE).move_to(cell.nucleus.get_bottom() + UP * 0.34).set_z_index(5)
         nuc_lbl.layout_ok = "covered"
-        chk_lbl = T("Checkpoint", size=28, color=CHECK_CORAL).next_to(barrier, RIGHT, buff=0.28).set_z_index(5)
+        chk_lbl = VGroup(T("Checkpoint", size=28, color=CHECK_CORAL).move_to([2.35, 1.65, 0.0]), Line([1.3, 1.5, 0], cell.gate_pos + np.array([0.12, 0.62, 0]), color=CHECK_CORAL, stroke_width=3)).set_z_index(5)
         sw_small_lbl = T("Stuck switch", size=26, color=ONCO_AMBER).next_to(cell.switch, UL, buff=0.18).set_z_index(5)
 
         self.remove(pulses)
@@ -508,7 +514,7 @@ class S02Alarm(SpokenScene):
     def construct(self):
         cell = make_carried_cell()
         sw_lbl = T("Growth switch", size=26, color=ONCO_AMBER).next_to(cell.switch, UL, buff=0.18)
-        nuc_lbl = T("Nucleus", size=24, color=BACKUP_BLUE).next_to(cell.nucleus, DOWN, buff=0.18)
+        nuc_lbl = T("Nucleus", size=24, color=BACKUP_BLUE).move_to(cell.nucleus.get_bottom() + UP * 0.34)
         nuc_lbl.layout_ok = "covered"
 
         gate_open = ValueTracker(1.0)
@@ -516,8 +522,8 @@ class S02Alarm(SpokenScene):
             cell.gate_pos, height=1.35, closed=gate_open.get_value() < 0.5
         ))
 
-        div_start = cell.gate_pos + RIGHT * 0.35
-        div_end = cell.gate_pos + RIGHT * 2.55
+        div_start = cell.edge_pos + RIGHT * 0.35
+        div_end = cell.edge_pos + RIGHT * 2.55
         div_arrow = Arrow(div_start, div_end, color=CELL_MEMBRANE, stroke_width=5, buff=0)
         div_cell = Circle(
             radius=0.55, stroke_color=CELL_MEMBRANE, stroke_width=3.5,
@@ -569,7 +575,7 @@ class S02Alarm(SpokenScene):
             t_val = ring_t.get_value()
             for k in range(3):
                 u = (t_val + k / 3.0) % 1.0
-                r = 0.25 + u * 1.05
+                r = 0.25 + u * 0.85
                 op = (1.0 - u) * 0.90
                 g.add(Circle(radius=r, stroke_color=CHECK_CORAL, stroke_width=4.5).set_stroke(opacity=op).move_to(cell.gate_pos))
             return g
@@ -602,8 +608,8 @@ class S02Alarm(SpokenScene):
         chk_lbl = T("Checkpoint (schematic)", size=26, color=CHECK_CORAL).move_to([2.05, 1.65, 0.0])
         chk_leader = Arrow(
             chk_lbl.get_bottom() + DOWN * 0.06 + LEFT * 0.70,
-            cell.gate_pos + UP * 0.72,
-            color=CHECK_CORAL, stroke_width=3.5, buff=0.04, max_tip_length_to_length_ratio=0.18,
+            cell.gate_pos + np.array([0.12, 0.62, 0]),
+            color=CHECK_CORAL, stroke_width=3.5, buff=0.04, max_tip_length_to_length_ratio=0.08,
         )
         self.play(FadeIn(chk_lbl, shift=UP * 0.1), GrowArrow(chk_leader), t_sig.animate.set_value(10.0), run_time=1.8, rate_func=linear)
         self.finish()
@@ -616,7 +622,7 @@ class S03Checkpoints(SpokenScene):
     def construct(self):
         cell = make_carried_cell()
         stuck_lbl = T("Stuck ON", size=26, color=ONCO_AMBER).next_to(cell.switch, UL, buff=0.18)
-        nuc_lbl = T("Nucleus", size=24, color=BACKUP_BLUE).next_to(cell.nucleus, DOWN, buff=0.18)
+        nuc_lbl = T("Nucleus", size=24, color=BACKUP_BLUE).move_to(cell.nucleus.get_bottom() + UP * 0.34)
         nuc_lbl.layout_ok = "covered"
 
         phase = ValueTracker(0.0)
@@ -628,12 +634,15 @@ class S03Checkpoints(SpokenScene):
         self.add(scope_tag("schematic", color=TEXT))
 
         self.at("One major guard")
-        p53_badge = boxed_label("p53", color=CHECK_CORAL, size=32, box=(1.25, 0.78)).move_to(cell.gate_pos + RIGHT * 0.85)
+        p53_badge = boxed_label("p53", color=CHECK_CORAL, size=32, box=(1.10, 0.72)).move_to(cell.gate_pos + RIGHT * 0.50)
         self.play(ReplacementTransform(barrier, p53_badge), run_time=0.85)
 
         self.at("A nonstop growth signal")
-        dna_lbl = T("DNA damage", size=24, color=CHECK_CORAL).move_to([p53_badge.get_x(), 2.35, 0.0])
-        dna_arr = Arrow(dna_lbl.get_bottom() + DOWN * 0.08, p53_badge.get_top() + UP * 0.08, color=CHECK_CORAL, stroke_width=3.5, buff=0.04)
+        # the nonstop signal reaches p53 along the relay; damaged DNA is the other alarm, shown beside it
+        hurt = cell.nucleus.get_center() + np.array([-0.35, 0.95, 0])
+        broken = VGroup(*[Line(hurt + np.array([x0, y, 0]), hurt + np.array([x0 + 0.42, y, 0]), color=CELL_MEMBRANE, stroke_width=5) for x0 in (-0.52, 0.10) for y in (-.07, .07)])
+        dna_lbl = VGroup(broken, T("damaged DNA", size=24, color=CHECK_CORAL).move_to(hurt + np.array([0.32, 0.38, 0])))
+        dna_arr = DashedLine(hurt + np.array([0.55, -0.18, 0]), p53_badge.get_top() + np.array([-0.10, 0.06, 0]), color=CHECK_CORAL, stroke_width=3.5).add_tip(tip_length=0.16, tip_width=0.16)
         ring_c = np.array([3.95, 1.75, 0.0])
         cycle_ring = Circle(radius=0.64, stroke_color=BACKUP_BLUE, stroke_width=5).move_to(ring_c)
         cycle_angle = ValueTracker(0.0)
@@ -645,7 +654,7 @@ class S03Checkpoints(SpokenScene):
         ))
         self.add(cycle_angle, cycle_speed)
         self.play(
-            FadeIn(dna_lbl), GrowArrow(dna_arr),
+            FadeIn(dna_lbl), FadeIn(dna_arr),
             FadeIn(cycle_ring), FadeIn(cycle_dot),
             Circumscribe(p53_badge, color=CHECK_CORAL, fade_out=True),
             run_time=1.3,
@@ -709,9 +718,9 @@ class S03Checkpoints(SpokenScene):
 class S04Multistep(SpokenScene):
     def construct(self):
         cell = make_carried_cell()
-        nuc_lbl = T("Nucleus", size=24, color=BACKUP_BLUE).next_to(cell.nucleus, DOWN, buff=0.18)
+        nuc_lbl = T("Nucleus", size=24, color=BACKUP_BLUE).move_to(cell.nucleus.get_bottom() + UP * 0.34)
         nuc_lbl.layout_ok = "covered"
-        p53_gate = boxed_label("p53", color=CHECK_CORAL, size=30, box=(1.20, 0.72)).move_to(cell.gate_pos + RIGHT * 0.85)
+        p53_gate = boxed_label("p53", color=CHECK_CORAL, size=30, box=(1.10, 0.72)).move_to(cell.gate_pos + RIGHT * 0.50)
 
         phase = ValueTracker(0.0)
         phase.add_updater(lambda m, dt: m.increment_value(dt * 0.65))
@@ -748,7 +757,7 @@ class S04Multistep(SpokenScene):
         self.play(FadeOut(step_lbl, run_time=0.25), Circumscribe(cell.switch, color=ONCO_AMBER, fade_out=True), run_time=0.9)
 
         self.at("with a")
-        off_mark = Circle(radius=0.18, stroke_color=LOSS_CRIMSON, stroke_width=3.5).move_to(cell.switch.get_center() + DOWN * 0.55 + RIGHT * 0.35)
+        off_mark = Circle(radius=0.18, stroke_color=LOSS_CRIMSON, stroke_width=3.5).move_to(cell.membrane.get_center() + 2.2 * np.array([-0.77, -0.64, 0]))
         off_x = VGroup(
             Line([-0.12, -0.12, 0], [0.12, 0.12, 0], color=LOSS_CRIMSON, stroke_width=3.5),
             Line([-0.12, 0.12, 0], [0.12, -0.12, 0], color=LOSS_CRIMSON, stroke_width=3.5),
@@ -757,7 +766,7 @@ class S04Multistep(SpokenScene):
 
         self.at("a broken checkpoint")
         p53_broken = DashedVMobject(
-            RoundedRectangle(corner_radius=0.12, width=1.20, height=0.72, stroke_color=CHECK_CORAL, stroke_width=2.5),
+            RoundedRectangle(corner_radius=0.12, width=1.10, height=0.72, stroke_color=CHECK_CORAL, stroke_width=2.5),
             num_dashes=18, dashed_ratio=0.45,
         ).move_to(p53_gate.get_center())
         p53_x = T("p53 ×", size=26, color=CHECK_CORAL).move_to(p53_gate.get_center())
@@ -800,10 +809,11 @@ class S04Multistep(SpokenScene):
                 d2 = Dot(pos + UR * (r_now * 0.25), radius=0.055 * CLUSTER_S, color=LOSS_CRIMSON)
                 d3 = Dot(pos + DOWN * (r_now * 0.26), radius=0.055 * CLUSTER_S, color=CHECK_CORAL)
                 cells.add(VGroup(c, nuc, d1, d2, d3))
+                if idx: cells[-1].add(make_switch_icon(pos + (r_now + 0.02 * CLUSTER_S) * UL_UNIT, scale=0.46 * CLUSTER_S * (0.45 + 0.55 * local), active=True, angle=PI / 4))
             core_local = np.clip(g_val * len(layout), 0.0, 1.0)
             core_r = layout[0][2] * CLUSTER_S * (0.45 + 0.55 * core_local)
-            sw_pos = CLUSTER_C + (core_r + 0.40 * CLUSTER_S) * UL_UNIT
-            sw = make_switch_icon(sw_pos, scale=1.05 * CLUSTER_S, active=True, angle=PI / 4)
+            sw_pos = CLUSTER_C + (core_r + 0.06 * CLUSTER_S) * UL_UNIT
+            sw = make_switch_icon(sw_pos, scale=0.62 * CLUSTER_S, active=True, angle=PI / 4)
             return VGroup(cells, sw)
 
         growing = always_redraw(mk_growing_cluster)
@@ -839,8 +849,8 @@ class S05AddictionPredict(SpokenScene):
         badge_col = VGroup(b_on, b_off, b_p53, b_death).arrange(DOWN, buff=0.25, aligned_edge=LEFT).move_to([4.55, -0.25, 0.0])
 
         sw_a = cluster_switch_pos(CLUSTER_C, CLUSTER_S, 0.0)
-        sig_pts = [sw_a + np.array([0.22, -0.22, 0.0]), CLUSTER_C, CLUSTER_C + np.array([0.68, -0.40, 0.0])]
-        pulses = signal_stream(sig_pts, phase, power_tracker=pwr, n_pulses=6, color=ONCO_AMBER, radius=0.12)
+        sig_pts = [sw_a + np.array([0.10, -0.10, 0.0]), CLUSTER_C]
+        pulses = signal_stream(sig_pts, phase, power_tracker=pwr, n_pulses=2, color=ONCO_AMBER, radius=0.05)
 
         self.add(phase, pwr, cluster, badge_col, pulses)
         self.add(scope_tag("schematic", color=TEXT))
@@ -855,12 +865,13 @@ class S05AddictionPredict(SpokenScene):
         self.play(Circumscribe(b_on, color=ONCO_AMBER, fade_out=True), run_time=1.0)
 
         self.at("Suppose a targeted drug")
-        wedge_target = make_drug_wedge(scale=1.05 * CLUSTER_S, angle=PI / 4).move_to(sw_a + UL * (0.28 * CLUSTER_S))
+        wedge_target = make_drug_wedge(scale=0.62 * CLUSTER_S, angle=PI / 4 + PI).move_to(sw_a + DR * (0.19 * CLUSTER_S))
         wedge_start = wedge_target.copy().shift(UP * 1.45 + LEFT * 0.45)
         drug_lbl = T("Targeted drug", size=26, color=DRUG_CYAN).move_to([-4.65, 2.25, 0.0])
-        drug_arr = Arrow(drug_lbl.get_right() + RIGHT * 0.12, wedge_target.get_corner(UL) + UL * 0.06, color=DRUG_CYAN, stroke_width=4, buff=0.04)
+        drug_arr = Arrow(drug_lbl.get_right() + RIGHT * 0.12, sw_a + UL * (0.36 * CLUSTER_S), color=DRUG_CYAN, stroke_width=4, buff=0.04)
+        every = build_drug_on_cluster(build_tumour_cluster(CLUSTER_C, scale=CLUSTER_S), scale=CLUSTER_S)[1:]
         self.play(FadeIn(wedge_start), FadeIn(drug_lbl), run_time=0.7)
-        self.play(Transform(wedge_start, wedge_target), GrowArrow(drug_arr), run_time=1.1)
+        self.play(Transform(wedge_start, wedge_target), *[FadeIn(q_, shift=(DOWN * 0.5 + RIGHT * 0.2)) for q_ in every], GrowArrow(drug_arr), run_time=1.1)
 
         self.at("shuts off")
         b_blocked = fault_badge("switched_off", width=3.15).move_to(b_on.get_center())
@@ -953,7 +964,7 @@ class S07RevealAddiction(SpokenScene):
         drug_lbl = T("Targeted drug", size=26, color=DRUG_CYAN).move_to([-4.65, 2.25, 0.0])
         drug_arr = always_redraw(lambda: Arrow(
             drug_lbl.get_right() + RIGHT * 0.12,
-            cluster_switch_pos(CLUSTER_C, CLUSTER_S, shrink_t.get_value()) + UL * (0.58 * CLUSTER_S) + LEFT * 0.08,
+            cluster_switch_pos(CLUSTER_C, CLUSTER_S, shrink_t.get_value()) + UL * (0.36 * CLUSTER_S) + LEFT * 0.08,
             color=DRUG_CYAN, stroke_width=4, buff=0.04,
         ))
 
@@ -1116,10 +1127,10 @@ class S09Closing(SpokenScene):
     def construct(self):
         c1 = np.array([-4.65, 0.48, 0.0])
         cell1 = Circle(radius=1.22, stroke_color=CELL_MEMBRANE, stroke_width=4, fill_color=CELL_FILL, fill_opacity=0.95).move_to(c1)
-        nuc1 = Circle(radius=0.46, stroke_color=BACKUP_BLUE, stroke_width=2.5, fill_color=NUCLEUS_FILL, fill_opacity=0.96).move_to(c1)
+        nuc1 = Circle(radius=0.92, stroke_color=BACKUP_BLUE, stroke_width=2.5, fill_color=NUCLEUS_FILL, fill_opacity=0.96).move_to(c1)
         sw1 = make_switch_icon(c1 + np.array([-0.86, 0.86, 0.0]), scale=0.60, active=True, angle=PI / 4)
-        p53_1 = boxed_label("p53", color=CHECK_CORAL, size=24, box=(0.82, 0.50)).move_to(c1 + RIGHT * 1.82)
-        t1_pts = [c1 + np.array([-0.68, 0.68, 0.0]), c1, c1 + RIGHT * 1.06]
+        p53_1 = boxed_label("p53", color=CHECK_CORAL, size=24, box=(0.74, 0.46)).move_to(c1 + RIGHT * 0.46)
+        t1_pts = [c1 + np.array([-0.68, 0.68, 0.0]), c1 + np.array([-0.45, 0.0, 0.0]), c1 + RIGHT * 0.05]
         ph1 = ValueTracker(0.0)
         ph1.add_updater(lambda m, dt: m.increment_value(dt * 0.65))
         pulses1 = signal_stream(t1_pts, ph1, n_pulses=4, color=ONCO_AMBER, radius=0.09)
@@ -1143,6 +1154,8 @@ class S09Closing(SpokenScene):
                     radius=r_now, stroke_color=ONCO_AMBER if idx == 0 else CELL_MEMBRANE,
                     stroke_width=2.4, fill_color=CELL_FILL, fill_opacity=0.95,
                 ).move_to(pos))
+                cells.add(make_switch_icon(pos + r_now * UL_UNIT, scale=0.30 * (0.45 + 0.55 * local), active=True, angle=PI / 4))
+                cells.add(Dot(pos + UL * (r_now * 0.25), radius=0.04, color=ONCO_AMBER))
                 cells.add(Dot(pos + UR * (r_now * 0.25), radius=0.04, color=LOSS_CRIMSON))
                 cells.add(Dot(pos + DOWN * (r_now * 0.25), radius=0.04, color=CHECK_CORAL))
             return cells
@@ -1162,7 +1175,7 @@ class S09Closing(SpokenScene):
         cluster3 = always_redraw(mk_stage3)
         lbl3 = T("Block 1 switch → shrinks", size=26, color=DRUG_CYAN).move_to([4.45, -1.85, 0.0])
 
-        arr12 = Arrow([p53_1.get_right()[0] + 0.18, 0.48, 0.0], [-1.52, 0.48, 0.0], color=TEXT, stroke_width=4, buff=0)
+        arr12 = Arrow([c1[0] + 1.42, 0.48, 0.0], [-1.52, 0.48, 0.0], color=TEXT, stroke_width=4, buff=0)
         arr23 = Arrow([1.85, 0.48, 0.0], [2.55, 0.48, 0.0], color=TEXT, stroke_width=4, buff=0)
 
         self.add(ph1, stage1, pulses1, lbl1, scope_tag("schematic", color=TEXT))

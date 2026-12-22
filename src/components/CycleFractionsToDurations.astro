@@ -117,13 +117,13 @@
       const T = parseInt(tIn.value, 10);
       g1Out.textContent = String(g1); g2mOut.textContent = String(g2m); mOut.textContent = String(m); tOut.textContent = String(T);
 
-      const fG1 = g1 / 100, fG2M = g2m / 100, fS = 1 - fG1 - fG2M, fM = m / 100, fG2 = fG2M - fM;
+      const fG1 = g1 / 100, fG2M = g2m / 100, fS = (100 - g1 - g2m) / 100, fM = m / 100, fG2 = (g2m - m) / 100;
       const nG1 = Math.round(fG1 * N), nG2M = Math.round(fG2M * N), nS = N - nG1 - nG2M, nM = Math.round(fM * N), nG2 = nG2M - nM;
       cG1.textContent = fmt(nG1); cS.textContent = fmt(nS); cG2M.textContent = fmt(nG2M);
       cEdu.textContent = Math.round(fS * 100) + '%';
 
       // Durations from the lesson's formula, on cumulative fractions F.
-      const F1 = fG1, F2 = fG1 + fS, F3 = 1 - fM;
+      const F1 = fG1, F2 = (100 - g2m) / 100, F3 = (100 - m) / 100;
       const dG1 = tOf(F1, T), dS = tOf(F2, T) - tOf(F1, T), dG2 = tOf(F3, T) - tOf(F2, T), dM = T - tOf(F3, T);
       const naive = [fG1 * T, fS * T, fG2 * T, fM * T];
       const form = [dG1, dS, dG2, dM];
@@ -172,7 +172,7 @@
       for (let i = 0; i < 4; i++) {
         const tr = document.createElement('tr');
         const th = document.createElement('th'); th.scope = 'row';
-        th.textContent = names[i] + (i === 2 ? ' (4C, not M)' : i === 3 ? ' (phospho-H3)' : '');
+        th.textContent = names[i] + (i === 2 ? (fM > 0 ? ' (4C, not M)' : ' (4C, M not split off)') : i === 3 ? ' (phospho-H3)' : '');
         th.style.borderLeft = '4px solid ' + cols[i];
         tr.appendChild(th);
         const noM = i === 3 && fM === 0;
@@ -251,15 +251,15 @@
       const diffG1 = naive[0] - form[0];
       const lastDiff = form[3] - naive[3];
       const atDefault = g1 === 55 && g2m === 20 && m === 3 && T === 24;
-      if (fS < -1e-9) {
+      if (fS < 1e-9) {
         why.textContent = 'The fractions leave no cells for S, so the histogram is not a possible culture.';
       } else {
         const tail = fG2M > 0 ? ` G2 plus M together last ${h1(dG2 + dM)} h by the formula against ${h1(naive[2] + naive[3])} h naive.` : '';
         why.textContent = (atDefault ? 'Worked problem: ' : '') +
           `G1 holds ${Math.round(fG1 * 100)}% of the cells, so the naive estimate is ${h1(naive[0])} h, but the formula gives ${h1(dG1)} h, which is ${h1(diffG1)} h shorter. ` +
-          `S lasts ${h1(dS)} h, G2 ${h1(dG2)} h` + (fM > 0 ? ` and M ${h1(dM)} h` : '') + (fM > 0 ? ` (naive M: ${h1(naive[3])} h, ${h1(lastDiff)} h too short).` : ` ; with no phospho-H3 positive cells, M is not resolved.`) + tail +
+          `S lasts ${h1(dS)} h` + (fM > 0 ? `, G2 ${h1(dG2)} h and M ${h1(dM)} h (naive M: ${h1(naive[3])} h, ${h1(lastDiff)} h too short).` : `; with no phospho-H3 positive cells, M is not resolved, so G2 cannot be split from M.`) + tail +
           ` The formula’s durations add to ${h1(dG1 + dS + dG2 + dM)} h, the doubling time. ` +
-          (atDefault ? 'The naive G1 is two hours too long and G2 plus M (6.31 h) one and a half hours too short.' : 'Newborn cells are overrepresented, so the naive G1 runs too long and the naive M too short; S and G2 can fall either way.');
+          (atDefault ? 'The naive G1 is two hours too long and G2 plus M (6.31 h) one and a half hours too short.' : `Newborn cells are overrepresented, so the naive G1 runs too long${fM > 0 ? ' and the naive M too short; S and G2 can fall either way' : ' and the naive value for the last stretch, G2 and M together, too short; S can fall either way'}.`);
       }
     }
     [g1In, g2mIn, mIn, tIn].forEach((s) => s.addEventListener('input', render));

@@ -500,26 +500,28 @@ class S03Ploidy(HScene):
                 return VGroup(Line([cx - .22, .35, 0], [cx - .22, 1.15, 0], color=HOMA, stroke_width=10),
                               Line([cx + .22, .35, 0], [cx + .22, 1.15, 0], color=HOMB, stroke_width=10))
             return VGroup(*[Line([cx + dx, .35, 0], [cx + dx, 1.15, 0], color=col, stroke_width=10)
-                            for dx, col in ((-.42, HOMA), (-.2, HOMA), (.2, HOMB), (.42, HOMB))])
+                            for dx, col in ((-.42, HOMA), (-.2, HOMA), (.2, HOMB), (.42, HOMB))],
+                          *[Line([cx + dx - .11, .75, 0], [cx + dx + .11, .75, 0], color=col, stroke_width=9)   # sisters joined at the centromere
+                            for dx, col in ((-.31, HOMA), (.31, HOMB))])
         for r in (rods(-4.4, False), rods(4.4, False)):
             r.set_stroke(opacity=0)
-        r1, r2 = rods(-4.4, False), rods(4.4, False)
+        r1, r2 = rods(-4.4, False), rods(4.4, True)
         self.at("still has")
         self.play(ReplacementTransform(dna1, r1), ReplacementTransform(dna2, r2), run_time=1.4)
         r2s = rods(4.4, True)
         self.at("chromatids")
         sl = lab("sister chromatids", [4.4, 2.7, 0], TEXT, 30)
-        self.play(ReplacementTransform(r2, r2s), run_time=1.2)
-        r1s = rods(-4.4, True)
-        self.at("doubling")
-        self.play(ReplacementTransform(r1, r1s), v1.animate.set_value(4), run_time=1.6)
+        self.remove(r2); self.add(r2s)
+        self.play(r2s.animate(rate_func=there_and_back).scale(1.12), run_time=1.2)
+        self.at("doubling")   # G1 keeps one chromatid per chromosome and half the DNA; only G2 has the second
+        self.play(r2s.animate(rate_func=there_and_back).scale(1.12), t2.animate(rate_func=there_and_back).set_stroke(TEXT, 5), run_time=1.6)
         self.at("amount")
-        c1_ = lab("DNA amount: doubled", [0, -1.5, 0], TEAL, 36)
-        c2_ = lab("ploidy: unchanged", [0, -2.4, 0], TEXT, 36)
-        self.play(FadeOut(VGroup(t1, t2, f1, f2, m2, m4)), FadeIn(c1_), run_time=.7)
+        c1_ = lab("DNA amount: doubled", [0, -1.8, 0], TEAL, 32)
+        c2_ = lab("ploidy: unchanged", [0, -2.75, 0], TEXT, 32)
+        self.play(FadeIn(c1_), run_time=.7)
         self.play(FadeIn(c2_), run_time=.7)
         for _ in range(3):
-            self.play(Indicate(VGroup(r1s, r2s), scale_factor=1.06), run_time=1.5)
+            self.play(r1.animate(rate_func=there_and_back).scale(1.1), r2s.animate(rate_func=there_and_back).scale(1.1), run_time=1.5)
         self.finish()
 
 

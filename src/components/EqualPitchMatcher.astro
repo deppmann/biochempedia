@@ -42,7 +42,7 @@
   <p class="epm-why" data-why role="status"></p>
 
   <p class="epm-assume">In this sketch: the power-law fit P = f × (A/5.6 µm)<sup>0.32</sup> near a 450 Hz reference in head-fixed C57BL/6 mice (a fit to four mice), assumed to hold from the reference amplitude up to double it (5.6 to 11.2 µm). Frequencies far from 450 Hz are extrapolation. The 1% band is a display tolerance in this sketch, not a perceptual threshold.</p>
-  <p class="epm-foot">Rule to keep: the model is a local fit, so any amplitude other than 5.6 µm gives a prediction, not a measurement. Humans also showed amplitude-dependent pitch, but no human exponent is given, so none is applied here.</p>
+  <p class="epm-foot">Rule to keep: the model is a local fit, so any amplitude other than 5.6 µm gives a prediction, not a measurement. It is also a mouse fit: in humans near 440 Hz the fitted exponent is about −0.24, so there a louder vibration feels lower in pitch. This sketch does not draw the human case.</p>
 </figure>
 
 <script>
@@ -99,6 +99,8 @@
       const dev = (p - FREF) / FREF;
       const cmp = Math.abs(dev) <= 0.01 ? 'matched (within 1%, a display tolerance)' : p > FREF ? 'higher' : 'lower';
 
+      aIn!.setAttribute('aria-valuetext', fmt1(aShown) + ' micrometers');
+      fIn!.setAttribute('aria-valuetext', f + ' hertz');
       aOut!.textContent = fmt1(aShown);
       fOut!.textContent = String(f);
       rExp!.textContent = String(exp);
@@ -147,6 +149,8 @@
       // badge
       badge!.textContent = atRef
         ? 'At 5.6 µm the comparison amplitude equals the reference amplitude, so the exponent term is 1.'
+        : flat
+        ? 'Frequency-only view: the amplitude term is switched off, so this is not a prediction of the fitted model.'
         : 'Prediction of a local fit to four mice, not a measurement: the lesson gives no fitted amplitude range, so the sketch covers only the reference amplitude up to double it.';
       badge!.classList.toggle('epm-pred', !atRef);
 

@@ -6,7 +6,8 @@
  * into an osmolar part (a volume at plasma osmolality) and a solute-free part; when CH2O is
  * negative the solute-free part turns into a dashed "water returned to blood" segment.
  * A collapsible row adds electrolyte-free water clearance, CeH2O = V x (1 - (UNa + UK) / PNa),
- * to show that CH2O and CeH2O can have opposite signs (the lesson's urea-rich urine).
+ * to show that CH2O and CeH2O can have opposite signs (the lesson's urea-rich urine). Urine
+ * Na+ + K+ is held to half of Uosm, since each ion comes with an anion.
  * Rule only, no physiology model: it does not predict plasma sodium.
  * Self-contained vanilla-TS Astro island. Original.
  */
@@ -52,8 +53,8 @@
   <details class="fwc-efw" data-efw>
     <summary>Electrolyte-free water: which way is plasma sodium being pushed?</summary>
     <div class="fwc-controls">
-      <label class="fwc-slabel"><span>Urine Na+ + K+ <em data-out="nk">100</em> mmol per L</span>
-        <input type="range" data-in="nk" min="0" max="300" step="5" value="100" />
+      <label class="fwc-slabel"><span>Urine Na+ + K+ <em data-out="nk">15</em> mmol per L <small>(at most half of Uosm)</small></span>
+        <input type="range" data-in="nk" min="0" max="30" step="5" value="15" />
       </label>
       <label class="fwc-slabel"><span>Plasma Na+ <em data-out="pna">140</em> mmol per L</span>
         <input type="range" data-in="pna" min="125" max="150" step="1" value="140" />
@@ -71,7 +72,7 @@
     <p data-why-main></p>
     <p data-why-range></p>
   </div>
-  <p class="fwc-assume">In this sketch: round illustrative numbers for healthy adults, not measurements; a steady state over each collection with constant plasma osmolality; the urine is treated as two volumes added, one carrying all the solute at plasma osmolality and one of solute-free water; you set solute excretion, Uosm and Posm independently, so some combinations may not occur in a healthy adult. The slider limits are made up for the sketch (solute excretion 300 to 900 µOsm per min, Posm 265 to 295 mOsm per kg), except that Uosm about 50 to about 1,200 is the lesson’s range and Posm 265 is the lesson’s third example; the electrolyte-free water sliders (urine Na+ + K+ 0 to 300 mmol per L, plasma Na+ 125 to 150 mmol per L) are also made up for the sketch. Values are shown rounded, so “≈” marks a rounded step. The bar’s scale changes with the numbers, so read the axis.</p>
+  <p class="fwc-assume">In this sketch: round illustrative numbers for healthy adults, not measurements; a steady state over each collection with constant plasma osmolality; the urine is treated as two volumes added, one carrying all the solute at plasma osmolality and one of solute-free water; you set solute excretion, Uosm and Posm independently, so some combinations may not occur in a healthy adult. The slider limits are made up for the sketch (solute excretion 300 to 900 µOsm per min, Posm 265 to 295 mOsm per kg), except that Uosm about 50 to about 1,200 is the lesson’s range and Posm 265 is the lesson’s third example; the electrolyte-free water sliders (urine Na+ + K+ 0 to 300 mmol per L, plasma Na+ 125 to 150 mmol per L) are also made up for the sketch. Urine Na+ + K+ is also held to half of Uosm, because each of these ions is taken to come with one anion, and all of them count in Uosm. Values are shown rounded, so “≈” marks a rounded step. The bar’s scale changes with the numbers, so read the axis.</p>
   <p class="fwc-foot">Rule to keep: Cosm = Uosm × V ÷ Posm (divide by plasma osmolality, not urine osmolality) and CH₂O = V − Cosm. Positive means urine more dilute than plasma, zero isosmotic urine, negative concentrated urine, and then minus CH₂O is the solute-free water reabsorbed into blood. This sketch is a rule only and does not predict plasma sodium concentration: free-water clearance is a renal, solute-based index of one collection and cannot say which way plasma sodium will move next, since that depends also on what is drunk and on non-renal losses.</p>
 </figure>
 
@@ -80,16 +81,17 @@
   const ACCENT = '#0e7c86', ORANGE = '#c25f00', INK = '#4b4b55', PALE = '#bfe3e6', FAINT = '#b9b9c2';
   const MIN_PER_DAY = 1440;
   const U_MAX = 1200; // the lesson's maximal urine osmolality, mOsm per kg
+  const NK_MAX = 300; // top of the urine Na+ + K+ slider, mmol per L, made up for the sketch
   const W = 340;
   const BX0 = 20, BX1 = 320, BY0 = 46, BY1 = 74;
 
   type Preset = { s: number; u: number; p?: number; nk?: number; pna?: number };
   const PRESETS: Record<string, Preset> = {
-    '1': { s: 600, u: 60, p: 282 },
+    '1': { s: 600, u: 60, p: 282, nk: 15, pna: 140 },
     '2': { s: 500, u: 1000, p: 295 },
     '3': { s: 500, u: 500, p: 265 },
     '4a': { s: 600, u: 1200, p: 282 },
-    '4b': { s: 600, u: 60, p: 282 },
+    '4b': { s: 600, u: 60, p: 282, nk: 15, pna: 140 },
     '5': { s: 600, u: 600, p: 290, nk: 100, pna: 140 },
   };
 
@@ -153,6 +155,14 @@
     const rCh2 = need<HTMLElement>(root, 'dd[data-r="ch2o2"]');
     const whyEfw = need<HTMLElement>(root, '[data-why-efw]');
 
+    // Each Na+ or K+ brings an anion, so Na+ + K+ cannot pass half of Uosm (kept on the slider's step of 5).
+    function limitNk() {
+      const max = Math.min(NK_MAX, Math.floor(parseInt(uIn.value, 10) / 10) * 5);
+      const v = Math.min(parseInt(nkIn.value, 10), max);
+      nkIn.max = String(max);
+      nkIn.value = String(v);
+    }
+
     function render() {
       const S = parseInt(sIn.value, 10); // microOsm per min
       const U = parseInt(uIn.value, 10); // mOsm per kg
@@ -178,10 +188,16 @@
       rTc.textContent = sign < 0 ? f2(-ch) + ' mL per min' : 'none (CH₂O is not negative)';
 
       // electrolyte-free water clearance: the same split, made with urine Na+ + K+ against plasma Na+
+      limitNk();
       const NK = parseInt(nkIn.value, 10); // mmol per L
       const PNa = parseInt(pnaIn.value, 10); // mmol per L
       nkOut.textContent = String(NK);
       pnaOut.textContent = String(PNa);
+      sIn.setAttribute('aria-valuetext', thousands(S) + ' µOsm per min');
+      uIn.setAttribute('aria-valuetext', thousands(U) + ' mOsm per kg');
+      pIn.setAttribute('aria-valuetext', P + ' mOsm per kg');
+      nkIn.setAttribute('aria-valuetext', NK + ' mmol per L');
+      pnaIn.setAttribute('aria-valuetext', PNa + ' mmol per L');
       const ce = V * (1 - NK / PNa); // mL per min
       const ceSign = NK < PNa ? 1 : NK > PNa ? -1 : 0;
       const chText = sign === 0 ? '0 mL per min' : signed(ch, sign < 0) + ' mL per min';
@@ -189,7 +205,12 @@
       rCh2.textContent = chText;
       let efwMsg = 'In this sketch, CeH₂O = ' + f2(V) + ' × (1 − ' + NK + ' ÷ ' + PNa + ') ' + eq(ce, 2) + ' ' + (ceSign === 0 ? '0' : signed(ce, ceSign < 0)) + ' mL per min, so this urine ';
       efwMsg += ceSign > 0 ? 'pushes plasma [Na+] up (it removes water in excess of sodium and potassium).' : ceSign < 0 ? 'pushes plasma [Na+] down (it removes sodium and potassium in excess of water).' : 'leaves plasma [Na+] where it is.';
-      if (ceSign !== 0 && sign !== 0 && ceSign !== sign) efwMsg += ' CH₂O and CeH₂O have opposite signs here: urea and other ineffective osmoles in the urine count in CH₂O but not in CeH₂O.';
+      if (ceSign !== 0 && sign !== 0 && ceSign !== sign) {
+        // Urea explains the split only if the urine would not be concentrated without its non-electrolyte osmoles.
+        efwMsg += sign < 0 && 2 * NK <= P
+          ? ' CH₂O and CeH₂O have opposite signs here: urea and other ineffective osmoles in the urine count in CH₂O but not in CeH₂O.'
+          : ' CH₂O and CeH₂O have opposite signs here: CH₂O compares all the solute in urine with plasma osmolality, while CeH₂O compares only Na+ + K+ with plasma Na+.';
+      }
       efwMsg += ' Whole-body balance must also count what is drunk and non-renal losses.';
       whyEfw.textContent = efwMsg;
 
@@ -283,6 +304,7 @@
       sIn.value = String(p.s);
       uIn.value = String(p.u);
       if (p.p !== undefined) pIn.value = String(p.p);
+      limitNk(); // open the slider's range for the new Uosm before setting it
       if (p.nk !== undefined) nkIn.value = String(p.nk);
       if (p.pna !== undefined) pnaIn.value = String(p.pna);
       if (p.nk !== undefined || p.pna !== undefined) efw.open = true;

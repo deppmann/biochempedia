@@ -94,8 +94,8 @@
 
       s1c.textContent = 'Control: ' + fmt(ctrl) + ' − ' + fmt(blank) + ' = ' + fmt(cOhm) + ' ohm';
       s1x.textContent = 'Claudin-2: ' + fmt(claud) + ' − ' + fmt(blank) + ' = ' + fmt(kOhm) + ' ohm';
-      s2c.textContent = 'Control: ' + fmt(cOhm) + ' × ' + fmt(area) + ' = ' + fmt(cT) + ' ohm·cm²';
-      s2x.textContent = 'Claudin-2: ' + fmt(kOhm) + ' × ' + fmt(area) + ' = ' + fmt(kT) + ' ohm·cm²';
+      s2c.textContent = cOhm > 0 ? 'Control: ' + fmt(cOhm) + ' × ' + fmt(area) + ' = ' + fmt(cT) + ' ohm·cm²' : 'Control: nothing left to multiply by area';
+      s2x.textContent = kOhm > 0 ? 'Claudin-2: ' + fmt(kOhm) + ' × ' + fmt(area) + ' = ' + fmt(kT) + ' ohm·cm²' : 'Claudin-2: nothing left to multiply by area';
       s3.textContent = isNaN(fold)
         ? 'No fold change can be formed: one monolayer reads at or below the blank, so nothing is left after subtraction.'
         : fold > 1
@@ -158,9 +158,9 @@
         msg = 'Claudin-2: ' + fmt(aR) + ' − ' + fmt(blank) + ' = ' + fmt(aOhm) + ' ohm, then × ' + fmt(area) + ' cm² = ' + fmt(aT) + ' ohm·cm². The control reading is at or below the blank, so there is no fold change to form.';
       } else {
         msg = 'Claudin-2: ' + fmt(aR) + ' − ' + fmt(blank) + ' = ' + fmt(aOhm) + ' ohm, then × ' + fmt(area) + ' cm² = ' + fmt(aT) + ' ohm·cm². ' + (fold > 1
-          ? 'Against the control that is a ' + fold.toFixed(1) + '-fold drop' + (fold > 20 ? ', above the twentyfold fall that Furuse and colleagues reported for dog claudin-2 in MDCK I cells (these readings are made up). ' : '. ')
+          ? 'Against the control that is a ' + fold.toFixed(1) + '-fold drop' + (fold > 20 ? ', in line with the fall of more than twentyfold that Furuse and colleagues reported for dog claudin-2 in MDCK I cells (these readings are made up). ' : '. ')
           : 'The claudin-2 sheet is not lower than the control, so there is no drop to report. ') +
-          'The sketch shows the junction path as the one claudin-2 makes leakier; this measurement alone does not test the pore idea.';
+          (fold > 1 ? 'The sketch shows the junction path as the one claudin-2 makes leakier; this measurement alone does not test the pore idea.' : 'The sketch still draws the claudin-2 junction path as leakier, but these readings do not show that.');
       }
       why.textContent = msg;
     }

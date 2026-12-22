@@ -114,6 +114,7 @@ const uid = Math.random().toString(36).slice(2, 8);
 
       // ---- drawing ----
       svg.replaceChildren();
+      svg.setAttribute('aria-label', mode === 'force' ? 'Schematic of a horizontal forearm drawn as a bar pivoting at the elbow, with the biceps as an upward arrow near the pivot and the load as a downward arrow at the hand' : 'Schematic of a forearm bar turned up about the elbow, with upward arrows showing how far the biceps attachment and the hand move');
       const PX = 60, S = 650;                 // pivot x, px per metre
       const xa = PX + ma * S, xh = PX + la * S;
       const Y = 185;                          // bar centre line
@@ -137,7 +138,7 @@ const uid = Math.random().toString(36).slice(2, 8);
         text(8, 253, 'Bar: weightless forearm held horizontal. Arrow lengths are not to scale.', { 'font-size': 9 });
       } else {
         const K = 130;                         // px per metre of rise (angle exaggerated)
-        const riseA = ma * K, riseH = la * K;
+        const riseA = 6, riseH = riseA * ratio;
         // original position (dashed) and the slightly turned forearm
         svg.appendChild(el('line', { x1: PX, y1: Y, x2: xh, y2: Y, stroke: FAINT, 'stroke-width': 10, 'stroke-dasharray': '5 4' }));
         svg.appendChild(el('polygon', { points: `${PX},${Y + 7} ${PX - 9},${Y + 24} ${PX + 9},${Y + 24}`, fill: INK }));
@@ -151,7 +152,7 @@ const uid = Math.random().toString(36).slice(2, 8);
         text(Math.min(xh + 12, 352), Y - riseH - 12, `hand ${fmt(handCm)} cm`, { fill: ORANGE, 'font-weight': 700, 'text-anchor': 'end' });
         text(8, 15, 'Biceps shortens by 1.0 cm: its attachment moves 1.0 cm', { fill: ACCENT, 'font-weight': 700 });
         text(8, 30, `Hand moves ${la.toFixed(2)} / ${ma.toFixed(3)} = ${fmt(ratio)} times as far: about ${fmt(handCm)} cm`, { fill: ORANGE, 'font-weight': 700 });
-        text(8, 253, 'Dashed bar: starting position. Turn angle exaggerated; small-angle approximation.', { 'font-size': 9 });
+        text(8, 253, 'Dashed bar: start. Turn angle not to scale; small-angle approximation.', { 'font-size': 9 });
       }
 
       // ---- status ----

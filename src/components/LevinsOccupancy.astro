@@ -134,7 +134,7 @@
         grid.appendChild(el('rect', { x: gx, y: gy, width: CELL - 2, height: CELL - 2, rx: 2, fill: s[i] ? ACCENT : '#fff', stroke: s[i] ? ACCENT : FAINT, 'stroke-width': 1 }));
       }
       txt(grid, 100, GY + 10 * CELL + 14, 'filled = occupied, open = empty', { 'text-anchor': 'middle', 'font-size': 9 });
-      txt(grid, 100, GY + 10 * CELL + 27, 'which patches are filled keeps changing', { 'text-anchor': 'middle', 'font-size': 9 });
+      txt(grid, 100, GY + 10 * CELL + 27, nOcc === 0 ? 'every patch is empty, and stays empty' : 'which patches are filled keeps changing', { 'text-anchor': 'middle', 'font-size': 9 });
 
       // plot
       plot.replaceChildren();
@@ -188,7 +188,7 @@
         msg = `Here c = ${c.toFixed(2)} is greater than e = ${e.toFixed(2)}, so p* = 1 − ${e.toFixed(2)}/${c.toFixed(2)} = ${pstar.toFixed(2)}: about ${Math.round(pstar * 100)} patches in 100 are occupied at equilibrium. `;
         msg += yr === 0
           ? 'At year 0, 75 patches are occupied.'
-          : `At year ${yr} the model gives ${expP.toFixed(2)} and this run has ${nOcc} of 100; in the year just ended ${extEv[yr]} occupied patches lost their populations and ${colEv[yr]} empty patches were colonized, so which patches are filled keeps changing.`;
+          : `At year ${yr} the model gives ${expP.toFixed(2)} and this run has ${nOcc} of 100; in the year just ended ${extEv[yr]} occupied patches lost their populations and ${colEv[yr]} empty patches were colonized, ${nOcc === 0 ? 'and with every patch empty none can be filled again' : 'so which patches are filled keeps changing'}.`;
       } else if (ci === ei) {
         msg = `Here c = e = ${c.toFixed(2)}, so p* = 1 − e/c = 0 and the network is lost, but slowly: the equation becomes dp/dt = −${c.toFixed(2)} p², and from 0.75 the model gives ${expP.toFixed(2)} at year ${yr}. Patches are still occupied for years, which does not show the region is persisting.`;
       } else {

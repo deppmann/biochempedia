@@ -107,10 +107,10 @@ const Speech = ({ active, outline }: { active: number; outline: number }) =>
 type BrainProps = Children & {
   x?: number; y?: number; s?: number; o?: number; left?: number; right?: number;
   warm?: number; sever?: number; links?: number; bridge?: number; speech?: number;
-  outline?: number; stop?: number; repeat?: number; cross?: number; crossOpacity?: number;
+  outline?: number; stop?: number; repeat?: number; cross?: number; blockPath?: string; crossOpacity?: number;
 };
 const Brain = ({ x = 960, y = 500, s = 1, o = 1, left, right, warm, sever = 0, links = 0,
-  bridge = 0, speech = 0, outline = 0, stop = 0, repeat = 0, cross = 0, crossOpacity=1, children }: BrainProps) =>
+  bridge = 0, speech = 0, outline = 0, stop = 0, repeat = 0, cross = 0, crossOpacity=1, blockPath="M175 0 H28", children }: BrainProps) =>
   <Art x={x} y={y} s={s} o={o}>
     <Half side={-1} light={left} warm={warm}/><Half side={1} light={right} warm={warm}/>
     <rect x={-157} y={-28} width={314} height={56} rx={28} fill="#516477" stroke={bg} strokeWidth={6}/>
@@ -122,16 +122,26 @@ const Brain = ({ x = 960, y = 500, s = 1, o = 1, left, right, warm, sever = 0, l
     </g>
     <Speech active={speech} outline={outline}/>
     <Flow d="M190 0 H-123" t={cross} o={crossOpacity} end={[-123,0]} angle={180} color={teal}/>
-    <Flow d="M175 0 H28" t={stop} color={cut} pulse={repeat} width={16}/>
+    <Flow d={blockPath} t={stop} color={cut} pulse={repeat} width={16}/>
     <path d="M26 -24 V24" stroke={cut} strokeWidth={11+6*bridge} opacity={progress(stop,.9,.1)}/>
     {children}
   </Art>;
 
-const Vision = ({ side, t, pulse, o = 1 }: { side: -1|1; t: number; pulse?: number; o?: number }) =>
-  <g transform={`scale(${-side} 1)`}>
-    <Flow d="M-300 -414 C-156 -414 -120 -465 0 -410 S192 -357 192 -187 V-112"
-      t={t} color={side < 0 ? teal : blue} end={[192,-112]} angle={90} pulse={pulse} o={o}/>
+// Light from one side of the dot enters BOTH eyes. Behind the eyes the fiber from the nose side of the near eye
+// crosses the midline; the fiber from the temple side of the far eye stays. Both run to the visual cortex at the BACK
+// of the opposite half. Drawn for the left field; the right field is the mirror image. `wide` passes outside speech.
+const Vision = ({ side, t, pulse = 0, o = 1, wide = false }: { side: -1|1; t: number; pulse?: number; o?: number; wide?: boolean }) => {
+  const c = side < 0 ? teal : blue, ray = progress(t,0,.34), nerve = progress(t,.34,.66), p2 = progress(pulse,.34,.66);
+  const back = wide ? "C30 -214 296 -250 296 -60 V36 C296 150 200 214 122 200" : "C30 -214 172 -204 172 -96 V60 C172 130 150 160 112 186";
+  if (t <= 0 || o <= 0) return null;
+  return <g transform={`scale(${-side} 1)`} opacity={o}>
+    {["M-314 -406 L-136 -326", "M-310 -412 L40 -330"].map((d,i) =>
+      <path key={i} d={d} pathLength={1} stroke={c} strokeWidth={5} opacity={.85} strokeDasharray={`${ray} 2`}/>)}
+    <Flow d={`M108 -286 C98 -256 52 -254 40 -221`} t={progress(nerve,0,.4)} color={c} width={9} pulse={progress(p2,0,.4)}/>
+    <Flow d={`M-64 -286 C-54 -256 -22 -254 0 -236 ${back}`} t={nerve} color={c} width={10} pulse={p2}
+      end={wide ? [122,200] : [112,186]} angle={wide ? 190 : 145}/>
   </g>;
+};
 
 const Hemispheres = ({ y, l = 1, r = 1 }: { y: number; l?: number; r?: number }) => <>
   <Label x={319} y={y} o={l} size={48}>left hemisphere</Label>
@@ -313,14 +323,14 @@ const Trial = ({ side=-1,mark=0,incoming=0,incomingReplay=0,speech=0,outline=0,b
   again=0,hand=0,guide=0,guideReplay=0,named=0,flashCut=0,direct=0,o=1 }:TrialProps) =>
   <div style={{...stage, opacity:o}}>
     <Brain x={1385} y={444} s={.8} sever={1} links={1} speech={speech} outline={outline} stop={block}
-      repeat={again} bridge={flashCut} right={Math.sin(incomingReplay*Math.PI)}>
+      repeat={again} blockPath="M96 164 V34 Q96 0 66 0 H28" bridge={flashCut} right={Math.sin(incomingReplay*Math.PI)}>
       <path d="M0 130V258" stroke={cut} strokeWidth={4}/>
       <g opacity={mark}>
         <circle cy={-456} r={12} fill={paper}/>
         <Mark x={side*340} y={-414} r={20}/>
       </g>
-      <Vision side={side} t={incoming} pulse={incomingReplay}/>
-      <Flow d="M-192 -94 V-52" width={11} t={direct} color={blue}/>
+      <Vision side={side} t={incoming} pulse={incomingReplay} wide={side>0}/>
+      <Flow d="M-112 176 C-128 142 -168 128 -182 72" width={11} t={direct} color={blue}/>
       <g opacity={outline}>
         <path d="M-389 0H-283" stroke={speech?blue:slate} strokeWidth={4}/>
         <path d="M-500 -52 H-422 Q-399 -52 -399 -30 V22 Q-399 43 -423 43 H-476 L-509 66 V42 Q-531 40 -531 19 V-29 Q-531 -52 -500 -52Z"
@@ -328,13 +338,13 @@ const Trial = ({ side=-1,mark=0,incoming=0,incomingReplay=0,speech=0,outline=0,b
         <path d="M-495 -13 V6 M-475 -29 V22 M-455 -18 V11 M-435 -9 V3" stroke={blue} strokeWidth={8} opacity={speech}/>
       </g>
     </Brain>
-    <Label x={side<0?1098:1672} y={172} size={39} o={mark}>{side<0?"left":"right"} of the dot</Label>
+    <Label x={side<0?1113:1657} y={62} size={39} o={mark}>{side<0?"left":"right"} of the dot</Label>
     <Label x={1016} y={535} size={39} color={speech?blue:"#CAD4E2"} o={outline}>speech</Label>
     <Label x={1147} y={686} size={39}>left</Label>
     <Label x={1635} y={686} size={39}>right</Label>
     <BridgeCaption x={1385} y={686} size={40} o={1} broken/>
     <Art>
-      <Flow d="M1539 394 V691 Q1539 752 1478 752 H1210" t={guide} pulse={guideReplay}
+      <Flow d="M1569 394 V691 Q1569 752 1508 752 H1210" t={guide} pulse={guideReplay}
         end={[1210,752]} angle={180} color={amber} width={12}/>
     </Art>
     <Label x={1082} y={752} size={40} color={guide ? amber:slate} o={hand}>left hand</Label>
