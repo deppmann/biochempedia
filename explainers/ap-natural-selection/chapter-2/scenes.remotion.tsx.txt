@@ -1,0 +1,3461 @@
+// ===== shared.tsx =====
+import React from "react";
+import { clamp, easeInOutCubic, easeOutCubic, Img, lerp, progress, useScene } from "../../engine/src";
+
+// ============================================================================
+// Fixed palette: one color, one meaning, for the entire film
+// cream = 1997 (before drought), blue-gray = 2004 (after drought)
+// ============================================================================
+export const PALETTE = {
+  ink: "#2E2A24",
+  inkSoft: "#544C42",
+  cream: "#EFE8D8",
+  creamStroke: "#7A6F5D",
+  creamPill: "#FAF5EA",
+  blueTag: "#7D94A1",
+  blueTagStroke: "#4F636E",
+  blueText: "#F8F6F1",
+  water: "#2F82B8",
+  waterBright: "#5FAFD9",
+  sun: "#E4A62C",
+  sunCore: "#F7D36E",
+  seed: "#4E381F",
+  seedHi: "#7C5B35",
+  heroRing: "#D99A26",
+  maternal: "#D49B35",
+  strawTint: "sepia(0.78) saturate(1.0) brightness(1.08) hue-rotate(-14deg)",
+} as const;
+
+export const yearPillStyle = (kind: "1997" | "2004") =>
+  kind === "1997"
+    ? { pillBg: PALETTE.cream, pillBorder: PALETTE.creamStroke, color: PALETTE.ink }
+    : { pillBg: PALETTE.blueTag, pillBorder: PALETTE.blueTagStroke, color: PALETTE.blueText };
+
+export const FONT_FAMILY =
+  "'Avenir Next', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif";
+
+export const LABEL_SIZE = 46;
+
+// Deterministic PRNG (never Math.random)
+export function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ============================================================================
+// Exact aspect ratios measured from input/pf-ap-natural-selection-2/media/*
+// ============================================================================
+export const MEDIA_RATIO = {
+  pot_moist: 508 / 588, // 0.8639
+  pot_dry: 506 / 588, // 0.8605
+  bed_moist: 606 / 268, // 2.2612
+  bed_dry: 608 / 268, // 2.2687
+  mustard_seedling: 160 / 208, // 0.7692
+  mustard_budding: 206 / 334, // 0.6168
+  mustard_bloom: 506 / 1013, // 0.4995
+  mustard_seedpod: 192 / 386, // 0.4974
+  mustard_seedpod_tall: 232 / 420, // 0.5524
+  mustard_wilted: 208 / 278, // 0.7482
+  plant_tag_cream: 248 / 418, // 0.5933
+  plant_tag_blue: 248 / 418, // 0.5933
+  seed_packet_cream: 310 / 402, // 0.7711
+  seed_packet_blue: 308 / 402, // 0.7662
+} as const;
+
+export type PlantStage =
+  | "mustard_seedling"
+  | "mustard_budding"
+  | "mustard_bloom"
+  | "mustard_seedpod"
+  | "mustard_seedpod_tall"
+  | "mustard_wilted";
+
+export const smoothMix = (a: number, b: number, t: number) => lerp(a, b, easeInOutCubic(t));
+
+// Helper: soil center offset from bottom of a pot of given width
+export function potHeight(width: number): number {
+  return width / MEDIA_RATIO.pot_moist;
+}
+export function potSoilY(baseY: number, width: number): number {
+  // Soil ellipse center sits ~23% down from top lip = ~77% up from bottom
+  return baseY - potHeight(width) * 0.77;
+}
+
+// ============================================================================
+// Quiet greenhouse backdrop: closer camera (bench line near y=800),
+// background blurred 5px + lightened with a 45% cream layer;
+// only the wooden bench surface itself stays crisp.
+// ============================================================================
+export const GreenhouseBackdrop: React.FC<{
+  tint?: string;
+  tintOpacity?: number;
+}> = ({ tint, tintOpacity = 0 }) => {
+  const { mediaSrc } = useScene();
+  const bench = mediaSrc("bench.jpg");
+  if (!bench) return null;
+  // Slightly zoomed & shifted down so the wooden bench top sits closer (~y=800)
+  const bgStyle: React.CSSProperties = {
+    position: "absolute",
+    left: -58,
+    top: -12,
+    width: 2036,
+    height: 1145,
+    objectFit: "cover",
+    pointerEvents: "none",
+  };
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}>
+      {/* Blurred background greenhouse */}
+      <Img
+        src={bench}
+        style={{
+          ...bgStyle,
+          filter: "blur(5px)",
+        }}
+      />
+      {/* Lighten blurred background with cream layer at 45% */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: "rgba(250, 244, 230, 0.45)",
+        }}
+      />
+      {/* Optional subtle scene light tint over blurred glass panes */}
+      {tint && tintOpacity > 0.004 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: tint,
+            opacity: tintOpacity,
+          }}
+        />
+      ) : null}
+      {/* Crisp unblurred wooden bench clipped cleanly along the back bench seam */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          clipPath: "polygon(0px 792px, 412px 732px, 1260px 836px, 1920px 892px, 1920px 1080px, 0px 1080px)",
+        }}
+      >
+        <Img src={bench} style={bgStyle} />
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// Plant cutout anchored at bottom-center (stem base = (x, soilY))
+// Uses Remotion <Img> so images never flash missing during stage swaps!
+// ============================================================================
+export const MustardPlant: React.FC<{
+  stage: PlantStage;
+  x: number;
+  soilY: number;
+  height: number;
+  flipX?: boolean;
+  swayDeg?: number;
+  opacity?: number;
+  scaleY?: number;
+  filter?: string;
+  transformOrigin?: string;
+  dataCounted?: string;
+  zIndex?: number;
+}> = ({
+  stage,
+  x,
+  soilY,
+  height,
+  flipX = false,
+  swayDeg = 0,
+  opacity = 1,
+  scaleY = 1,
+  filter,
+  transformOrigin = "50% 100%",
+  dataCounted,
+  zIndex,
+}) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc(`${stage}.png`);
+  if (!src || opacity <= 0.004) return null;
+  const w = height * MEDIA_RATIO[stage];
+  return (
+    <div
+      data-counted={dataCounted}
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: soilY - height,
+        width: w,
+        height,
+        transformOrigin,
+        transform: `rotate(${swayDeg.toFixed(2)}deg) scaleX(${flipX ? -1 : 1}) scaleY(${scaleY.toFixed(3)})`,
+        opacity,
+        filter,
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "block",
+          objectFit: "contain",
+          objectPosition: "center bottom",
+        }}
+      />
+    </div>
+  );
+};
+
+// ============================================================================
+// Small botanical burst of yellow petal-rays when a 2004 flower opens in s07b
+// ============================================================================
+export const YellowBurst: React.FC<{
+  cx: number;
+  cy: number;
+  ageFrames: number; // 0 .. 18
+  zIndex?: number;
+}> = ({ cx, cy, ageFrames, zIndex = 45 }) => {
+  if (ageFrames < 0 || ageFrames > 18) return null;
+  const t = clamp(ageFrames / 18);
+  const eased = easeOutCubic(t);
+  const op = (1 - t * t) * 0.92;
+  const innerR = lerp(16, 44, eased);
+  const outerR = lerp(34, 88, eased);
+  return (
+    <svg
+      width={220}
+      height={220}
+      viewBox="-110 -110 220 220"
+      style={{
+        position: "absolute",
+        left: cx - 110,
+        top: cy - 110,
+        opacity: op,
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      <circle cx={0} cy={0} r={lerp(24, 62, eased)} fill="#F7D36E" opacity={0.32 * (1 - t)} />
+      {Array.from({ length: 8 }, (_, i) => {
+        const ang = (i * Math.PI) / 4 + 0.18;
+        return (
+          <line
+            key={i}
+            x1={Math.cos(ang) * innerR}
+            y1={Math.sin(ang) * innerR}
+            x2={Math.cos(ang) * outerR}
+            y2={Math.sin(ang) * outerR}
+            stroke={i % 2 === 0 ? "#F2BE32" : "#FBE07A"}
+            strokeWidth={6 - t * 2.5}
+            strokeLinecap="round"
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+// ============================================================================
+// Terracotta pot (moist or dry, or cross-fade between exact same dimensions)
+// Anchored at bottom-center (x, baseY)
+// ============================================================================
+export const TerracottaPot: React.FC<{
+  x: number;
+  baseY: number;
+  width: number;
+  dryMix?: number; // 0 = moist, 1 = dry
+  opacity?: number;
+  zIndex?: number;
+}> = ({ x, baseY, width, dryMix = 0, opacity = 1, zIndex }) => {
+  const { mediaSrc } = useScene();
+  const h = potHeight(width);
+  const moistSrc = mediaSrc("pot_moist.png");
+  const drySrc = mediaSrc("pot_dry.png");
+  if (!moistSrc || !drySrc || opacity <= 0.004) return null;
+  const dm = clamp(dryMix);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - width / 2,
+        top: baseY - h,
+        width,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      {/* Grounded contact shadow on wooden bench */}
+      <div
+        style={{
+          position: "absolute",
+          left: width * 0.12,
+          bottom: -h * 0.025,
+          width: width * 0.76,
+          height: h * 0.075,
+          borderRadius: "50%",
+          background: "rgba(46, 36, 22, 0.28)",
+          filter: "blur(6px)",
+        }}
+      />
+      {dm < 0.999 ? (
+        <Img
+          src={moistSrc}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            display: "block",
+            opacity: 1,
+          }}
+        />
+      ) : null}
+      {dm > 0.001 ? (
+        <Img
+          src={drySrc}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            display: "block",
+            opacity: dm,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// ============================================================================
+// Painted wooden plant tag anchored at pointed stake base (x, soilY)
+// cream = 1997 (before drought), blue-gray = 2004 (after drought)
+// ============================================================================
+export const PlantTag: React.FC<{
+  kind: "1997" | "2004";
+  x: number;
+  soilY: number;
+  height: number;
+  tiltDeg?: number;
+  dropPx?: number;
+  opacity?: number;
+  showYear?: boolean;
+  planted?: boolean;
+  zIndex?: number;
+}> = ({
+  kind,
+  x,
+  soilY,
+  height,
+  tiltDeg = 0,
+  dropPx = 0,
+  opacity = 1,
+  showYear = false,
+  planted = false,
+  zIndex,
+}) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc(kind === "1997" ? "plant_tag_cream.png" : "plant_tag_blue.png");
+  if (!src || opacity <= 0.004) return null;
+  const w = height * MEDIA_RATIO.plant_tag_cream;
+  const embed = height * 0.28;
+  const ys = yearPillStyle(kind);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: soilY - height + embed - dropPx,
+        width: w,
+        height,
+        transformOrigin: "50% 80%",
+        transform: `rotate(${tiltDeg}deg)`,
+        clipPath: planted ? `inset(-40px -100px ${embed}px -100px)` : undefined,
+        opacity,
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "block",
+          objectFit: "contain",
+        }}
+      />
+      {showYear ? (
+        <div
+          data-safe-check="true"
+          data-fixed-number={kind === "1997" ? "ancestral group year" : "post-drought group year"}
+          style={{
+            position: "absolute",
+            left: "50%",
+            top: height * 0.24,
+            transform: "translate(-50%, -50%)",
+            fontFamily: FONT_FAMILY,
+            fontSize: 48,
+            fontWeight: 700,
+            lineHeight: 1.0,
+            color: ys.color,
+            background: ys.pillBg,
+            border: `3.5px solid ${ys.pillBorder}`,
+            borderRadius: 12,
+            padding: "8px 18px",
+            whiteSpace: "nowrap",
+            boxShadow: "0 3px 8px rgba(46, 36, 22, 0.18)",
+          }}
+        >
+          {kind}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ============================================================================
+// Paper seed envelope with crisp year stamped on flat center face
+// ============================================================================
+export const SeedPacket: React.FC<{
+  kind: "1997" | "2004";
+  x: number;
+  y: number; // center y
+  height: number;
+  tiltDeg?: number;
+  opacity?: number;
+  showYear?: boolean;
+  zIndex?: number;
+}> = ({ kind, x, y, height, tiltDeg = 0, opacity = 1, showYear = true, zIndex }) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc(kind === "1997" ? "seed_packet_cream.png" : "seed_packet_blue.png");
+  if (!src || opacity <= 0.004) return null;
+  const ratio = kind === "1997" ? MEDIA_RATIO.seed_packet_cream : MEDIA_RATIO.seed_packet_blue;
+  const w = height * ratio;
+  const fontSize = Math.max(38, Math.round(w * 0.25));
+  const ys = yearPillStyle(kind);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - height / 2,
+        width: w,
+        height,
+        transform: `rotate(${tiltDeg}deg)`,
+        opacity,
+        pointerEvents: "none",
+        zIndex,
+        filter: "drop-shadow(0px 6px 10px rgba(46, 36, 22, 0.22))",
+      }}
+    >
+      <Img
+        src={src}
+        style={{ width: "100%", height: "100%", display: "block", objectFit: "contain" }}
+      />
+      {showYear ? (
+        <div
+          data-fixed-number="collection year printed on seed envelope"
+          style={{
+            position: "absolute",
+            left: "2%",
+            right: "2%",
+            top: height * 0.44,
+            transform: "translateY(-50%)",
+            textAlign: "center",
+            fontFamily: FONT_FAMILY,
+            fontSize,
+            fontWeight: 700,
+            letterSpacing: 0.4,
+            padding: "12px 4px",
+            borderRadius: 4,
+            background: ys.pillBg,
+            color: ys.color,
+            lineHeight: 1,
+          }}
+        >
+          {kind}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ============================================================================
+// Seed dot and hero 2004 seed dot (with quiet warm-gold hairline ring)
+// ============================================================================
+export const SeedDot: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  hero?: boolean;
+  opacity?: number;
+  zIndex?: number;
+}> = ({ x, y, r = 7, hero = false, opacity = 1, zIndex }) => {
+  if (opacity <= 0.004) return null;
+  const ringR = r + 8;
+  const pad = ringR + 4;
+  return (
+    <svg
+      width={pad * 2}
+      height={pad * 2}
+      viewBox={`${-pad} ${-pad} ${pad * 2} ${pad * 2}`}
+      style={{
+        position: "absolute",
+        left: x - pad,
+        top: y - pad,
+        opacity,
+        pointerEvents: "none",
+        zIndex,
+        overflow: "visible",
+      }}
+    >
+      {hero ? (
+        <circle cx={0} cy={0} r={ringR} fill="none" stroke={PALETTE.heroRing} strokeWidth={3} />
+      ) : null}
+      <circle cx={0} cy={0} r={r} fill={PALETTE.seed} />
+      <circle cx={-r * 0.28} cy={-r * 0.28} r={r * 0.3} fill={PALETTE.seedHi} />
+    </svg>
+  );
+};
+
+// Quiet warm-gold hairline ring anchored at the base of the hero 2004 plant
+export const HeroRing: React.FC<{
+  x: number;
+  y: number;
+  rx?: number;
+  ry?: number;
+  opacity?: number;
+  zIndex?: number;
+}> = ({ x, y, rx = 30, ry = 12, opacity = 1, zIndex }) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <svg
+      width={rx * 2 + 12}
+      height={ry * 2 + 12}
+      viewBox={`${-rx - 6} ${-ry - 6} ${rx * 2 + 12} ${ry * 2 + 12}`}
+      style={{
+        position: "absolute",
+        left: x - rx - 6,
+        top: y - ry - 6,
+        opacity,
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      <ellipse
+        cx={0}
+        cy={0}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={PALETTE.heroRing}
+        strokeWidth={3.2}
+      />
+    </svg>
+  );
+};
+
+// ============================================================================
+// Fine falling water drops across the full length of the box/pots.
+// Replaces the old thick blue bar completely!
+// ============================================================================
+export const FallingDrops: React.FC<{
+  xMin: number;
+  xMax: number;
+  yTop?: number;
+  yBottom?: number;
+  phase: number;
+  count?: number;
+  opacity?: number;
+  zIndex?: number;
+}> = ({
+  xMin,
+  xMax,
+  yTop = 145,
+  yBottom = 735,
+  phase,
+  count = 26,
+  opacity = 1,
+  zIndex = 24,
+}) => {
+  if (opacity <= 0.004) return null;
+  const drops = React.useMemo(() => {
+    const rnd = seeded(424242);
+    return Array.from({ length: count }, (_, i) => ({
+      u: (i + 0.35 + rnd() * 0.3) / count,
+      v: rnd(),
+      speed: 0.022 + rnd() * 0.012,
+      len: 14 + rnd() * 10,
+      w: 2.2 + rnd() * 1.1,
+    }));
+  }, [count]);
+
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity, zIndex }}
+    >
+      {drops.map((d, i) => {
+        const travel = ((d.v + phase * d.speed) % 1 + 1) % 1;
+        const x = lerp(xMin, xMax, d.u);
+        const y = lerp(yTop, yBottom, travel);
+        const op = Math.sin(travel * Math.PI) * 0.72;
+        return (
+          <path
+            key={i}
+            d={`M ${x.toFixed(1)} ${(y - d.len).toFixed(1)} C ${(x + d.w * 1.4).toFixed(1)} ${(y - d.len * 0.25).toFixed(1)}, ${(x + d.w * 1.45).toFixed(1)} ${(y + d.w).toFixed(1)}, ${x.toFixed(1)} ${(y + d.w * 1.6).toFixed(1)} C ${(x - d.w * 1.45).toFixed(1)} ${(y + d.w).toFixed(1)}, ${(x - d.w * 1.4).toFixed(1)} ${(y - d.len * 0.25).toFixed(1)}, ${x.toFixed(1)} ${(y - d.len).toFixed(1)} Z`}
+            fill={PALETTE.water}
+            opacity={op}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+// ============================================================================
+// Diagonal fine rain streaks across the greenhouse glass (s10 weather sweep)
+// ============================================================================
+export const RainStreaks: React.FC<{
+  phase: number;
+  opacity: number;
+  xMin?: number;
+  xMax?: number;
+  yMin?: number;
+  yMax?: number;
+  count?: number;
+}> = ({ phase, opacity, xMin = 120, xMax = 1800, yMin = 140, yMax = 880, count = 44 }) => {
+  if (opacity <= 0.004) return null;
+  const lines = React.useMemo(() => {
+    const rnd = seeded(90210);
+    return Array.from({ length: count }, () => ({
+      u: rnd(),
+      v: rnd(),
+      len: 32 + rnd() * 28,
+      speed: 0.75 + rnd() * 0.5,
+    }));
+  }, [count]);
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity, zIndex: 28 }}
+    >
+      {lines.map((l, i) => {
+        const t = ((l.v + phase * 0.042 * l.speed) % 1 + 1) % 1;
+        const x = lerp(xMin, xMax, l.u) - t * 82;
+        const y = lerp(yMin, yMax, t);
+        return (
+          <line
+            key={i}
+            x1={x}
+            y1={y}
+            x2={x - 10}
+            y2={y + l.len}
+            stroke={PALETTE.water}
+            strokeWidth={2.6}
+            strokeLinecap="round"
+            strokeOpacity={0.52}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+// ============================================================================
+// Golden sun disk (used at 34 px disk diameter on the day-count row)
+// ============================================================================
+export const SunDisk: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  opacity?: number;
+  half?: boolean;
+  zIndex?: number;
+}> = ({ x, y, r = 17, opacity = 1, half = false, zIndex }) => {
+  if (opacity <= 0.004) return null;
+  const clipId = `sun-half-${Math.round(x)}-${Math.round(y)}`;
+  return (
+    <svg
+      width={r * 3.4}
+      height={r * 3.4}
+      viewBox={`${-r * 1.7} ${-r * 1.7} ${r * 3.4} ${r * 3.4}`}
+      style={{
+        position: "absolute",
+        left: x - r * 1.7,
+        top: y - r * 1.7,
+        opacity,
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      {half ? (
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={-r * 1.7} y={-r * 1.7} width={r * 1.7} height={r * 3.4} />
+          </clipPath>
+        </defs>
+      ) : null}
+      <g clipPath={half ? `url(#${clipId})` : undefined}>
+        {Array.from({ length: 8 }, (_, i) => {
+          const ang = (i * Math.PI) / 4;
+          const x1 = Math.cos(ang) * (r + 4);
+          const y1 = Math.sin(ang) * (r + 4);
+          const x2 = Math.cos(ang) * (r + 9.5);
+          const y2 = Math.sin(ang) * (r + 9.5);
+          return (
+            <line
+              key={i}
+              x1={x1}
+              y1={y1}
+              x2={x2}
+              y2={y2}
+              stroke={PALETTE.sun}
+              strokeWidth={3.2}
+              strokeLinecap="round"
+            />
+          );
+        })}
+        <circle cx={0} cy={0} r={r} fill={PALETTE.sun} stroke="#B87A14" strokeWidth={2} />
+        <circle cx={-r * 0.22} cy={-r * 0.22} r={r * 0.42} fill={PALETTE.sunCore} opacity={0.75} />
+      </g>
+      {half ? (
+        <line x1={0} y1={-r - 3} x2={0} y2={r + 3} stroke="#B87A14" strokeWidth={2} opacity={0.7} />
+      ) : null}
+    </svg>
+  );
+};
+
+// ============================================================================
+// Plain day line above the shared box (s07c):
+// Nine even day marks left-to-right; yellow flower mark for 2004 at left (0),
+// green bud mark for 1997 at 8.5 marks right (turns into a flower when 1997
+// opens), and a bracket connecting them. Draws progressively left-to-right.
+// ============================================================================
+const DayFlowerGlyph: React.FC<{ cx: number; cy: number; r?: number; opacity?: number }> = ({
+  cx,
+  cy,
+  r = 16,
+  opacity = 1,
+}) => (
+  <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`} opacity={opacity}>
+    {Array.from({ length: 5 }, (_, i) => {
+      const ang = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+      const px = Math.cos(ang) * (r * 0.62);
+      const py = Math.sin(ang) * (r * 0.62);
+      return (
+        <circle
+          key={i}
+          cx={px}
+          cy={py}
+          r={r * 0.44}
+          fill="#F4C538"
+          stroke="#8E6216"
+          strokeWidth={1.8}
+        />
+      );
+    })}
+    <circle cx={0} cy={0} r={r * 0.34} fill="#FFF2AD" stroke="#B47C1A" strokeWidth={1.6} />
+  </g>
+);
+
+const DayBudGlyph: React.FC<{ cx: number; cy: number; r?: number; opacity?: number }> = ({
+  cx,
+  cy,
+  r = 16,
+  opacity = 1,
+}) => (
+  <g transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`} opacity={opacity}>
+    {/* Closed green mustard bud teardrop */}
+    <path
+      d={`M 0 ${(-r * 1.05).toFixed(1)} C ${(r * 0.72).toFixed(1)} ${(-r * 0.35).toFixed(1)}, ${(r * 0.68).toFixed(1)} ${(r * 0.65).toFixed(1)}, 0 ${(r * 0.85).toFixed(1)} C ${(-r * 0.68).toFixed(1)} ${(r * 0.65).toFixed(1)}, ${(-r * 0.72).toFixed(1)} ${(-r * 0.35).toFixed(1)}, 0 ${(-r * 1.05).toFixed(1)} Z`}
+      fill="#76A358"
+      stroke="#3D5A2D"
+      strokeWidth={2.0}
+      strokeLinejoin="round"
+    />
+    {/* Tiny sepal wrap */}
+    <path
+      d={`M ${(-r * 0.46).toFixed(1)} ${(r * 0.56).toFixed(1)} Q 0 ${(r * 0.12).toFixed(1)} ${(r * 0.46).toFixed(1)} ${(r * 0.56).toFixed(1)}`}
+      fill="none"
+      stroke="#3D5A2D"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+    />
+  </g>
+);
+
+export const DAY_LINE_TAG_CX = 610;
+export const DAY_LINE_Y_UPPER = 220;
+export const DAY_LINE_Y_LOWER = 282;
+export const DAY_LINE_MID_X = 1071.5;
+
+export const DayGapLine: React.FC<{
+  drawProgress: number; // 0..1 progressive reveal left-to-right
+  budOpened?: boolean; // false = green bud for 1997, true = yellow flower for 1997
+  opacity?: number;
+  zIndex?: number;
+}> = ({ drawProgress, budOpened = false, opacity = 1, zIndex = 38 }) => {
+  const p = clamp(drawProgress);
+  if (opacity <= 0.004 || p <= 0.004) return null;
+
+  // Both lines start at the exact same left end, centered above the whole tray (554..1366).
+  // A clear axis break (gap + two short slanted strokes) sits near the left end of both lines
+  // before the first tick shown, so the 2004 group does not look like it bloomed after two days.
+  // The 8.5 equal ticks between the two flowers stay exactly as they are (step = 62, x2004 = 808, x1997 = 1335).
+  const xStart = 684; // short stub start before axis break
+  const xBreakL = 716; // left slanted break stroke
+  const xBreakR = 738; // right slanted break stroke (22 px clear gap)
+  const step = 62;
+  const x2004 = xStart + 2 * step; // 808 (first tick shown, 2004 flower)
+  const x1997 = x2004 + 8.5 * step; // 1335 (8.5 equal ticks later)
+  const xEnd = x2004 + 9 * step; // 1366 (9th equal tick mark after 2004)
+
+  const yUpper = DAY_LINE_Y_UPPER;
+  const yLower = DAY_LINE_Y_LOWER;
+  const yBracket = 247; // bracket stands cleanly between the two lines / flowers
+  const midX = (x2004 + x1997) / 2; // 1071.5
+
+  const upperP = easeOutCubic(clamp(p / 0.24));
+  const lowerP = easeOutCubic(clamp(p / 0.85));
+  const curUpperX = lerp(xStart, x2004, upperP);
+  const curLowerX = lerp(xStart, xEnd, lowerP);
+
+  const breakUpperOp = clamp((curUpperX - xBreakL + 6) / 14);
+  const breakLowerOp = clamp((curLowerX - xBreakL + 6) / 14);
+
+  const flower2004Op = easeOutCubic(clamp((p - 0.14) / 0.12));
+  const bud1997Op = easeOutCubic(clamp((p - 0.72) / 0.16));
+  const bracketP = easeOutCubic(clamp((p - 0.20) / 0.68));
+  const guideOp = easeOutCubic(clamp((p - 0.18) / 0.16));
+
+  const renderBreakStrokes = (y: number, stroke: string, strokeOp: number) =>
+    strokeOp <= 0.01 ? null : (
+      <g opacity={strokeOp}>
+        <line
+          x1={xBreakL - 5.5}
+          y1={y + 11}
+          x2={xBreakL + 5.5}
+          y2={y - 11}
+          stroke={stroke}
+          strokeWidth={3.2}
+          strokeLinecap="round"
+        />
+        <line
+          x1={xBreakR - 5.5}
+          y1={y + 11}
+          x2={xBreakR + 5.5}
+          y2={y - 11}
+          stroke={stroke}
+          strokeWidth={3.2}
+          strokeLinecap="round"
+        />
+      </g>
+    );
+
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity, zIndex }}
+    >
+      <defs>
+        <clipPath id="dayGapBracketClip">
+          <rect x={x2004 - 10} y={yBracket - 20} width={Math.max(0, (x1997 - x2004 + 20) * bracketP)} height={46} />
+        </clipPath>
+      </defs>
+
+      {/* Vertical dashed reference from 2004 flower straight down to lower line */}
+      {guideOp > 0.01 ? (
+        <line
+          x1={x2004}
+          y1={yUpper + 20}
+          x2={x2004}
+          y2={yLower}
+          stroke={PALETTE.blueTagStroke}
+          strokeWidth={2.2}
+          strokeDasharray="4 4"
+          strokeOpacity={0.65 * guideOp}
+        />
+      ) : null}
+
+      {/* Upper line: 2004 (blue) — short stub, axis break (gap + two slanted strokes), then open flower */}
+      <line
+        x1={xStart}
+        y1={yUpper}
+        x2={Math.min(curUpperX, xBreakL)}
+        y2={yUpper}
+        stroke={PALETTE.blueTagStroke}
+        strokeWidth={3.8}
+        strokeLinecap="round"
+        strokeOpacity={0.92}
+      />
+      {renderBreakStrokes(yUpper, PALETTE.blueTagStroke, breakUpperOp * 0.94)}
+      {curUpperX > xBreakR ? (
+        <line
+          x1={xBreakR}
+          y1={yUpper}
+          x2={curUpperX}
+          y2={yUpper}
+          stroke={PALETTE.blueTagStroke}
+          strokeWidth={3.8}
+          strokeLinecap="round"
+          strokeOpacity={0.92}
+        />
+      ) : null}
+
+      {/* Lower line: 1997 (cream) — short stub, axis break at same X, then 0..9 equal ticks from 2004 */}
+      <line
+        x1={xStart}
+        y1={yLower}
+        x2={Math.min(curLowerX, xBreakL)}
+        y2={yLower}
+        stroke={PALETTE.ink}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+        strokeOpacity={0.84}
+      />
+      {renderBreakStrokes(yLower, PALETTE.ink, breakLowerOp * 0.88)}
+      {curLowerX > xBreakR ? (
+        <line
+          x1={xBreakR}
+          y1={yLower}
+          x2={curLowerX}
+          y2={yLower}
+          stroke={PALETTE.ink}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+          strokeOpacity={0.84}
+        />
+      ) : null}
+      {/* First tick shown is at x2004 (k = 0), then equal ticks k = 1..9 after 2004 */}
+      {Array.from({ length: 10 }, (_, k) => {
+        const tx = x2004 + k * step;
+        const tp = clamp((curLowerX - tx + 8) / 14);
+        if (tp <= 0.01) return null;
+        const is2004 = k === 0;
+        const isEnd = k === 9;
+        return (
+          <line
+            key={`l-${k}`}
+            x1={tx}
+            y1={yLower - (is2004 ? 11 : 9)}
+            x2={tx}
+            y2={yLower + (is2004 ? 11 : 9)}
+            stroke={is2004 ? PALETTE.blueTagStroke : PALETTE.ink}
+            strokeWidth={is2004 ? 3.0 : isEnd ? 2.4 : 2.6}
+            strokeLinecap="round"
+            strokeOpacity={(is2004 ? 0.9 : 0.78) * tp}
+          />
+        );
+      })}
+
+      {/* Exact 8.5 tick directly at the 1997 flower mark */}
+      {bud1997Op > 0.01 ? (
+        <line
+          x1={x1997}
+          y1={yLower - 12}
+          x2={x1997}
+          y2={yLower + 12}
+          stroke={PALETTE.creamStroke}
+          strokeWidth={3.2}
+          strokeLinecap="round"
+          opacity={bud1997Op}
+        />
+      ) : null}
+
+      {/* Bracket for the difference standing between the two flowers (x2004 .. x1997) */}
+      {bracketP > 0.01 ? (
+        <path
+          d={`M ${x2004} ${yBracket + 9} L ${x2004} ${yBracket + 6} Q ${x2004} ${yBracket} ${x2004 + 9} ${yBracket} L ${midX} ${yBracket} L ${x1997 - 9} ${yBracket} Q ${x1997} ${yBracket} ${x1997} ${yBracket + 6} L ${x1997} ${yBracket + 9}`}
+          fill="none"
+          stroke={PALETTE.inkSoft}
+          strokeWidth={2.8}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          clipPath="url(#dayGapBracketClip)"
+        />
+      ) : null}
+
+      {/* Upper line open flower for 2004 */}
+      {flower2004Op > 0.01 ? (
+        <>
+          <circle
+            cx={x2004}
+            cy={yUpper}
+            r={19}
+            fill={PALETTE.blueTag}
+            fillOpacity={0.34}
+            stroke={PALETTE.blueTagStroke}
+            strokeWidth={2.4}
+            opacity={flower2004Op}
+          />
+          <DayFlowerGlyph cx={x2004} cy={yUpper} r={14} opacity={flower2004Op} />
+        </>
+      ) : null}
+
+      {/* Lower line bud -> open flower for 1997 at 8.5 equal ticks later */}
+      {bud1997Op > 0.01 ? (
+        <>
+          <circle
+            cx={x1997}
+            cy={yLower}
+            r={19}
+            fill={PALETTE.cream}
+            fillOpacity={0.94}
+            stroke={PALETTE.creamStroke}
+            strokeWidth={2.4}
+            opacity={bud1997Op}
+          />
+          {budOpened ? (
+            <DayFlowerGlyph cx={x1997} cy={yLower} r={14} opacity={bud1997Op} />
+          ) : (
+            <DayBudGlyph cx={x1997} cy={yLower} r={13.5} opacity={bud1997Op} />
+          )}
+        </>
+      ) : null}
+    </svg>
+  );
+};
+
+// Soft diagonal golden daylight band sweeping left-to-right across the greenhouse
+export const SweepingLightBand: React.FC<{
+  cx: number;
+  width?: number;
+  opacity?: number;
+  zIndex?: number;
+}> = ({ cx, width = 340, opacity = 0.30, zIndex = 12 }) => {
+  if (opacity <= 0.004) return null;
+  const skew = 220;
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity, zIndex }}
+    >
+      <polygon
+        points={`${cx - width / 2},0 ${cx + width / 2},0 ${cx + width / 2 - skew},1080 ${cx - width / 2 - skew},1080`}
+        fill="#F6D278"
+        opacity={0.72}
+      />
+      <polygon
+        points={`${cx - width * 0.22},0 ${cx + width * 0.22},0 ${cx + width * 0.22 - skew},1080 ${cx - width * 0.22 - skew},1080`}
+        fill="#FFF3C4"
+        opacity={0.62}
+      />
+    </svg>
+  );
+};
+
+// ============================================================================
+// Progressive edge-inward pale sandy drying tone + very fine short cracks
+// ONLY inside the dried sandy zone (no black scribble lines!)
+// ============================================================================
+const FINE_SHORT_CRACKS: string[] = [
+  // Left dried zone (x < 680) — short delicate hairline cracks
+  "M 118 892 L 154 904 L 182 898",
+  "M 154 904 L 166 932",
+  "M 248 968 L 288 958 L 322 974",
+  "M 288 958 L 298 934",
+  "M 392 874 L 424 888 L 456 882",
+  "M 358 1018 L 398 1008 L 434 1022",
+  "M 518 952 L 552 940 L 580 956",
+  "M 552 940 L 560 918",
+  "M 176 1026 L 214 1016",
+  "M 468 912 L 494 926",
+  // Right dried zone (x > 1240) — short delicate hairline cracks
+  "M 1804 896 L 1766 908 L 1736 900",
+  "M 1766 908 L 1752 936",
+  "M 1672 972 L 1632 960 L 1598 978",
+  "M 1632 960 L 1622 936",
+  "M 1528 876 L 1494 890 L 1464 884",
+  "M 1564 1020 L 1524 1008 L 1488 1022",
+  "M 1404 950 L 1370 938 L 1340 954",
+  "M 1370 938 L 1362 918",
+  "M 1742 1028 L 1704 1018",
+  "M 1456 914 L 1430 928",
+];
+
+export const HillsideDryingOverlay: React.FC<{
+  crackProgress: number; // 0 (none) -> 1 (grown inward toward hero center)
+  opacity?: number;
+  crackStrength?: number;
+}> = ({ crackProgress, opacity = 1, crackStrength = 1 }) => {
+  const p = clamp(crackProgress);
+  if (opacity <= 0.004 || p <= 0.004) return null;
+  // Sandy dried ground grows smoothly from left/right outer edges inward toward the center plants
+  const advance = easeOutCubic(p);
+  const leftEdge = lerp(0, 760, advance);
+  const rightEdge = lerp(1920, 1160, advance);
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <defs>
+        <linearGradient id="sandyL" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#EAD6B0" stopOpacity={0.62} />
+          <stop offset="58%" stopColor="#E6CE9E" stopOpacity={0.44} />
+          <stop offset="100%" stopColor="#E6CE9E" stopOpacity={0} />
+        </linearGradient>
+        <linearGradient id="sandyR" x1="1" y1="0" x2="0" y2="0">
+          <stop offset="0%" stopColor="#EAD6B0" stopOpacity={0.62} />
+          <stop offset="58%" stopColor="#E6CE9E" stopOpacity={0.44} />
+          <stop offset="100%" stopColor="#E6CE9E" stopOpacity={0} />
+        </linearGradient>
+        <linearGradient id="sandyVertFade" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="white" stopOpacity={0} />
+          <stop offset="30%" stopColor="white" stopOpacity={1} />
+          <stop offset="100%" stopColor="white" stopOpacity={1} />
+        </linearGradient>
+        <mask id="sandyMask">
+          <rect x={0} y={760} width={1920} height={320} fill="url(#sandyVertFade)" />
+        </mask>
+        <clipPath id="dryZonesOnly">
+          <rect x={0} y={830} width={Math.max(0, leftEdge - 90)} height={250} />
+          <rect x={Math.min(1920, rightEdge + 90)} y={830} width={Math.max(0, 1920 - rightEdge - 90)} height={250} />
+        </clipPath>
+      </defs>
+
+      {/* Pale sandy tone growing from left & right edges toward the plant */}
+      <g mask="url(#sandyMask)">
+        <rect x={0} y={760} width={Math.max(0, leftEdge + 120)} height={320} fill="url(#sandyL)" />
+        <rect
+          x={Math.min(1920, rightEdge - 120)}
+          y={760}
+          width={Math.max(0, 1920 - rightEdge + 120)}
+          height={320}
+          fill="url(#sandyR)"
+        />
+      </g>
+
+      {/* A few very fine, short cracks strictly inside the pale sandy zone */}
+      <g clipPath="url(#dryZonesOnly)">
+        {FINE_SHORT_CRACKS.map((d, i) => (
+          <path
+            key={i}
+            d={d}
+            fill="none"
+            stroke="#7A5630"
+            strokeWidth={1.6 * crackStrength}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeOpacity={clamp(0.34 * crackStrength)}
+          />
+        ))}
+      </g>
+    </svg>
+  );
+};
+
+// ============================================================================
+// One long shared wooden box (s05, s06_hold, s07, s07b, s07c, s10)
+// bed_moist.png stretched to 1560 px wide on the bench, lower middle of frame.
+// Left half: 5 plants (1997) + ONE large cream tag "1997"
+// Right half: 5 plants (2004) + ONE large blue-gray tag "2004"
+// Bloom height = 430 px!
+// ============================================================================
+export const SHARED_BOX = {
+  cx: 960,
+  width: 1560,
+  height: 240,
+  baseY: 922,
+} as const;
+
+export const SHARED_BOX_TOP = SHARED_BOX.baseY - SHARED_BOX.height; // 682
+export const SHARED_BOX_SOIL_Y = SHARED_BOX_TOP + SHARED_BOX.height * 0.43; // ~785
+
+export const LEFT_PLANT_XS = [400, 505, 610, 715, 820] as const;
+export const RIGHT_PLANT_XS = [1100, 1205, 1310, 1415, 1520] as const;
+
+export const SharedBox: React.FC<{
+  leftStages: PlantStage[]; // length 5
+  rightStages: PlantStage[]; // length 5
+  leftHeights: number[]; // length 5
+  rightHeights: number[]; // length 5
+  showPlants?: boolean;
+  leftBurstAges?: number[]; // optional small yellow burst age per plant
+  rightBurstAges?: number[];
+  heroPlantIdx?: number; // 0..4 inside right (2004) group
+  showHeroRing?: boolean;
+  tagOpacity?: number;
+  opacity?: number;
+}> = ({
+  leftStages,
+  rightStages,
+  leftHeights,
+  rightHeights,
+  showPlants = true,
+  leftBurstAges,
+  rightBurstAges,
+  heroPlantIdx = 2,
+  showHeroRing = false,
+  tagOpacity = 1,
+  opacity = 1,
+}) => {
+  const { globalFrame, mediaSrc } = useScene();
+  const bedMoist = mediaSrc("bed_moist.png");
+  if (!bedMoist || opacity <= 0.004) return null;
+
+  const boxLeft = SHARED_BOX.cx - SHARED_BOX.width / 2;
+  // Slightly staggered soil depth so 5 plants in each half feel natural and full inside the soil
+  const soilOffY = [-10, 4, -14, 8, -6];
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {/* Soft contact shadow under the long box */}
+      <div
+        style={{
+          position: "absolute",
+          left: boxLeft + 40,
+          top: SHARED_BOX.baseY - 14,
+          width: SHARED_BOX.width - 80,
+          height: 30,
+          borderRadius: "50%",
+          background: "rgba(46, 36, 22, 0.28)",
+          filter: "blur(7px)",
+          zIndex: 8,
+        }}
+      />
+
+      {/* Stretched 1560 px wide moist shared soil box */}
+      <Img
+        src={bedMoist}
+        style={{
+          position: "absolute",
+          left: boxLeft,
+          top: SHARED_BOX_TOP,
+          width: SHARED_BOX.width,
+          height: SHARED_BOX.height,
+          display: "block",
+          objectFit: "fill",
+          zIndex: 10,
+        }}
+      />
+
+      {/* Subtle thin center twine/stick marker separating left 1997 & right 2004 halves in the SAME soil */}
+      <div
+        style={{
+          position: "absolute",
+          left: SHARED_BOX.cx - 2,
+          top: SHARED_BOX_TOP + SHARED_BOX.height * 0.22,
+          width: 4,
+          height: SHARED_BOX.height * 0.43,
+          borderRadius: 2,
+          background: "rgba(239, 232, 216, 0.55)",
+          zIndex: 12,
+        }}
+      />
+
+      {/* 5 plants on LEFT half (1997) */}
+      {showPlants
+        ? LEFT_PLANT_XS.map((px, i) => {
+            const sy = SHARED_BOX_SOIL_Y + soilOffY[i];
+            const h = leftHeights[i];
+            const st = leftStages[i];
+            const bAge = leftBurstAges?.[i] ?? -1;
+            return (
+              <React.Fragment key={`L-${i}`}>
+                <MustardPlant
+                  stage={st}
+                  x={px}
+                  soilY={sy}
+                  height={h}
+                  flipX={i % 2 === 1}
+                  swayDeg={idleSway(globalFrame, 0.4 + i * 0.7, 0.85)}
+                  zIndex={16 + (soilOffY[i] + 20)}
+                />
+                {bAge >= 0 && bAge <= 18 ? (
+                  <YellowBurst cx={px} cy={sy - h * 0.82} ageFrames={bAge} />
+                ) : null}
+              </React.Fragment>
+            );
+          })
+        : null}
+
+      {/* 5 plants on RIGHT half (2004) */}
+      {showPlants
+        ? RIGHT_PLANT_XS.map((px, i) => {
+            const sy = SHARED_BOX_SOIL_Y + soilOffY[i];
+            const h = rightHeights[i];
+            const st = rightStages[i];
+            const bAge = rightBurstAges?.[i] ?? -1;
+            return (
+              <React.Fragment key={`R-${i}`}>
+                <MustardPlant
+                  stage={st}
+                  x={px}
+                  soilY={sy}
+                  height={h}
+                  flipX={i % 2 === 0}
+                  swayDeg={idleSway(globalFrame, 2.1 + i * 0.7, 0.85)}
+                  zIndex={16 + (soilOffY[i] + 20)}
+                />
+                {showHeroRing && i === heroPlantIdx ? (
+                  <HeroRing x={px} y={sy + 2} rx={32} ry={12} zIndex={36} />
+                ) : null}
+                {bAge >= 0 && bAge <= 18 ? (
+                  <YellowBurst cx={px} cy={sy - h * 0.82} ageFrames={bAge} />
+                ) : null}
+              </React.Fragment>
+            );
+          })
+        : null}
+
+      {/* ONE large cream tag "1997" planted along front edge of left half */}
+      <PlantTag
+        kind="1997"
+        x={610}
+        soilY={SHARED_BOX.baseY - 26}
+        height={136}
+        showYear
+        planted
+        opacity={tagOpacity}
+        zIndex={42}
+      />
+      {/* ONE large blue-gray tag "2004" planted along front edge of right half */}
+      <PlantTag
+        kind="2004"
+        x={1310}
+        soilY={SHARED_BOX.baseY - 26}
+        height={136}
+        showYear
+        planted
+        opacity={tagOpacity}
+        zIndex={42}
+      />
+    </div>
+  );
+};
+
+// ============================================================================
+// Labels & leader lines (always drawn OUTSIDE camera transform!)
+// ============================================================================
+export const Label: React.FC<{
+  text?: string;
+  children?: React.ReactNode;
+  x: number;
+  y: number; // visual center y
+  align?: "center" | "left" | "right";
+  opacity?: number;
+  size?: number;
+  color?: string;
+  pill?: boolean;
+  pillBg?: string;
+  pillBorder?: string;
+  dataFixedNumber?: string;
+  leader?: { x1: number; y1: number; x2: number; y2: number; color?: string };
+  leaders?: Array<{ x1: number; y1: number; x2: number; y2: number; color?: string }>;
+  zIndex?: number;
+}> = ({
+  text,
+  children,
+  x,
+  y,
+  align = "center",
+  opacity = 1,
+  size = LABEL_SIZE,
+  color = PALETTE.ink,
+  pill = false,
+  pillBg = PALETTE.creamPill,
+  pillBorder,
+  dataFixedNumber,
+  leader,
+  leaders,
+  zIndex = 50,
+}) => {
+  if (opacity <= 0.004) return null;
+  const allLeaders = leaders ?? (leader ? [leader] : []);
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity, zIndex }}>
+      {allLeaders.length > 0 ? (
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          {allLeaders.map((l, i) => (
+            <g key={i}>
+              <line
+                x1={l.x1}
+                y1={l.y1}
+                x2={l.x2}
+                y2={l.y2}
+                stroke={l.color ?? PALETTE.inkSoft}
+                strokeWidth={2.8}
+                strokeLinecap="round"
+              />
+              <circle cx={l.x2} cy={l.y2} r={5} fill={l.color ?? PALETTE.inkSoft} />
+            </g>
+          ))}
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        data-fixed-number={dataFixedNumber}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translate(${tx}, -50%)`,
+          fontFamily: FONT_FAMILY,
+          fontSize: size,
+          fontWeight: 600,
+          lineHeight: 1.12,
+          color,
+          whiteSpace: "nowrap",
+          background: pill ? pillBg : "transparent",
+          border: pill && pillBorder ? `3px solid ${pillBorder}` : undefined,
+          borderRadius: pill ? 18 : 0,
+          padding: pill ? "8px 22px" : 0,
+          boxShadow: pill ? "0 3px 10px rgba(46, 36, 22, 0.14)" : undefined,
+        }}
+      >
+        {children ?? text}
+      </div>
+    </div>
+  );
+};
+
+// Choice pill for s05–s07 (3 equal choices, no hint before s07!)
+export const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  highlighted?: boolean;
+  opacity?: number;
+}> = ({ text, x, y, highlighted = false, opacity = 1 }) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translate(-50%, -50%)",
+        minWidth: 280,
+        textAlign: "center",
+        fontFamily: FONT_FAMILY,
+        fontSize: LABEL_SIZE,
+        fontWeight: highlighted ? 700 : 600,
+        color: PALETTE.ink,
+        background: highlighted ? "#FBE6A2" : "rgba(251, 246, 234, 0.96)",
+        border: highlighted ? `5px solid ${PALETTE.sun}` : `3px solid ${PALETTE.creamStroke}`,
+        borderRadius: 999,
+        padding: "12px 32px",
+        boxShadow: highlighted
+          ? "0 6px 18px rgba(217, 154, 38, 0.34)"
+          : "0 4px 10px rgba(46, 36, 22, 0.14)",
+        opacity,
+        pointerEvents: "none",
+        zIndex: 55,
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ============================================================================
+// Camera container for background + world props
+// ============================================================================
+export const CameraLayer: React.FC<{
+  scale?: number;
+  focusX?: number;
+  focusY?: number;
+  offsetX?: number;
+  children: React.ReactNode;
+}> = ({ scale = 1, focusX = 960, focusY = 540, offsetX = 0, children }) => {
+  const tx = 960 - focusX * scale + offsetX;
+  const ty = 540 - focusY * scale;
+  const clampedTx = offsetX === 0 ? clamp(tx, 1920 - 1920 * scale, 0) : tx;
+  const clampedTy = clamp(ty, 1080 - 1080 * scale, 0);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: 1920,
+        height: 1080,
+        transformOrigin: "0 0",
+        transform: `translate(${clampedTx.toFixed(2)}px, ${clampedTy.toFixed(2)}px) scale(${scale.toFixed(4)})`,
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// Gentle idle sway helper (deterministic cosine breeze)
+export function idleSway(globalFrame: number, seedOffset: number, amp = 1.1): number {
+  return Math.sin(globalFrame * 0.045 + seedOffset) * amp;
+}
+
+export { clamp, easeInOutCubic, easeOutCubic, lerp, progress };
+
+// ===== scenes.tsx =====
+import React, { useMemo } from "react";
+import { AbsoluteFill } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  Img,
+  type SceneMap,
+  useScene,
+} from "../../engine/src";
+import {
+  CameraLayer,
+  ChoicePill,
+  clamp,
+  DAY_LINE_MID_X,
+  DAY_LINE_TAG_CX,
+  DAY_LINE_Y_LOWER,
+  DAY_LINE_Y_UPPER,
+  DayGapLine,
+  easeInOutCubic,
+  easeOutCubic,
+  FallingDrops,
+  GreenhouseBackdrop,
+  HillsideDryingOverlay,
+  idleSway,
+  Label,
+  LEFT_PLANT_XS,
+  lerp,
+  MEDIA_RATIO,
+  MustardPlant,
+  PALETTE,
+  type PlantStage,
+  PlantTag,
+  potSoilY,
+  progress,
+  RainStreaks,
+  RIGHT_PLANT_XS,
+  seeded,
+  SeedDot,
+  SeedPacket,
+  SHARED_BOX_SOIL_Y,
+  SharedBox,
+  SweepingLightBand,
+  TerracottaPot,
+  yearPillStyle,
+} from "./shared";
+
+// ============================================================================
+// Helper: deterministic 4x5 seedling grid inside a wooden bed (20 plants!)
+// At BED_W = 900, BED_H = 398, every plant is 56..64 px high, evenly spaced,
+// none touching another. Fallen seedlings are explicitly spread over the tray.
+// ============================================================================
+interface BedPlantSpec {
+  id: number;
+  row: number;
+  col: number;
+  x: number;
+  soilY: number;
+  height: number;
+  flipX: boolean;
+  fallDir: 1 | -1;
+  swaySeed: number;
+  droopOrder: number; // 0..(k-1) for the exact seedlings that fall, 999 for survivors
+}
+
+const TOTAL_PER_TRAY = 20;
+const FALLEN_INDICES_1997 = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18] as const; // exact 10/20, checkerboard-spread
+const FALLEN_INDICES_2004 = [2, 5, 9, 13, 16] as const; // exact 5/20, 1 per column, widely spread
+
+if (FALLEN_INDICES_1997.length !== 10 || (TOTAL_PER_TRAY - FALLEN_INDICES_1997.length) / TOTAL_PER_TRAY !== 0.5) {
+  throw new Error("s08 assertion failed: 10 of 20 must equal 50%");
+}
+if (FALLEN_INDICES_2004.length !== 5 || (TOTAL_PER_TRAY - FALLEN_INDICES_2004.length) / TOTAL_PER_TRAY !== 0.75) {
+  throw new Error("s08 assertion failed: 15 of 20 must equal 75%");
+}
+
+function makeBedPlants4x5(
+  bedCx: number,
+  bedBaseY: number,
+  bedW: number,
+  fallenIndices: readonly number[],
+  seedNum: number
+): BedPlantSpec[] {
+  const bedH = bedW / MEDIA_RATIO.bed_moist;
+  const bedLeft = bedCx - bedW / 2;
+  const bedTop = bedBaseY - bedH;
+  const rnd = seeded(seedNum);
+
+  // Shuffle only the order in which the designated fallen seedlings drop
+  const shuffledFallen = [...fallenIndices];
+  for (let i = shuffledFallen.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    const tmp = shuffledFallen[i];
+    shuffledFallen[i] = shuffledFallen[j];
+    shuffledFallen[j] = tmp;
+  }
+  const orderMap = new Map<number, number>();
+  shuffledFallen.forEach((cellIdx, rank) => orderMap.set(cellIdx, rank));
+
+  const plants: BedPlantSpec[] = [];
+  const ROWS = 4;
+  const COLS = 5;
+  for (let r = 0; r < ROWS; r++) {
+    const v = r / (ROWS - 1);
+    const rowY = bedTop + bedH * lerp(0.20, 0.66, v);
+    const xL = bedLeft + bedW * lerp(0.175, 0.125, v);
+    const xR = bedLeft + bedW * lerp(0.825, 0.875, v);
+    const baseH = lerp(52, 58, v);
+    for (let c = 0; c < COLS; c++) {
+      const idx = r * COLS + c;
+      const u = (c + 0.5) / COLS;
+      const fallDir: 1 | -1 = c === 0 ? 1 : c === COLS - 1 ? -1 : c % 2 === 0 ? 1 : -1;
+      plants.push({
+        id: idx,
+        row: r,
+        col: c,
+        x: lerp(xL, xR, u),
+        soilY: rowY,
+        height: baseH,
+        flipX: (r + c) % 2 === 1,
+        fallDir,
+        swaySeed: rnd() * 6.28,
+        droopOrder: orderMap.get(idx) ?? 999,
+      });
+    }
+  }
+  return plants.sort((a, b) => a.soilY - b.soilY);
+}
+
+// ============================================================================
+// s01 — Hillside race: pale sandy drying tone grows inward from edges
+// with a few very fine short cracks inside it. 3 plants 1.8x larger on clear
+// open ground (not in front of bushes). No text on screen.
+// ============================================================================
+const s01: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at, mediaSrc } = useScene();
+  const hillside = mediaSrc("hillside.jpg")!;
+  const fBloomPhrase = at("bloom and set seed");
+  const fDryPhrase = at("before the soil dries");
+  const fDrought = at("long California drought");
+  const fShorter = at("growing seasons shorter");
+  const fQuestion = at("Would the plants themselves");
+
+  const zoom = lerp(1.0, 1.06, easeInOutCubic(frame / Math.max(1, durationInFrames - 1)));
+  const flankGrow = easeOutCubic(progress(frame, 0, Math.max(12, fBloomPhrase)));
+  const leftStage: PlantStage =
+    frame >= fDrought + 12 ? "mustard_seedpod" : frame >= fBloomPhrase ? "mustard_bloom" : "mustard_budding";
+  const rightStage: PlantStage =
+    frame >= fDrought + 28 ? "mustard_seedpod" : frame >= fBloomPhrase + 14 ? "mustard_bloom" : "mustard_budding";
+  const heroBlooms = frame >= fShorter - 4;
+
+  // Sandy drying zone advances smoothly inward from edges toward the plants
+  const crackProg = clamp(progress(frame, fDryPhrase, fShorter + 30 - fDryPhrase));
+  const droughtWash = easeInOutCubic(progress(frame, fDrought, fShorter - fDrought + 30));
+  const wetWash = 1 - droughtWash;
+  const qShift = easeInOutCubic(progress(frame, fQuestion, durationInFrames - fQuestion));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#EFE2C4", overflow: "hidden" }}>
+      <CameraLayer scale={zoom} focusX={960} focusY={780}>
+        <Img
+          src={hillside}
+          style={{ position: "absolute", inset: 0, width: 1920, height: 1080, objectFit: "cover" }}
+        />
+        {/* Wet spring light -> hard yellow drought light */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(180deg, rgba(190, 224, 214, 0.24) 0%, rgba(154, 198, 178, 0.14) 70%, rgba(124, 152, 118, 0.12) 100%)",
+            opacity: wetWash,
+            pointerEvents: "none",
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(180deg, rgba(242, 186, 68, 0.26) 0%, rgba(232, 168, 52, 0.20) 68%, rgba(188, 122, 46, 0.24) 100%)",
+            opacity: droughtWash * (0.85 + 0.15 * qShift),
+            pointerEvents: "none",
+          }}
+        />
+        {/* Subtle dark moist soil halo beneath hero center retreating as soil dries */}
+        <div
+          style={{
+            position: "absolute",
+            left: 960 - lerp(360, 120, crackProg),
+            top: 945 - lerp(44, 20, crackProg),
+            width: lerp(720, 240, crackProg),
+            height: lerp(88, 40, crackProg),
+            borderRadius: "50%",
+            background: "radial-gradient(ellipse, rgba(78, 62, 42, 0.30) 0%, rgba(78, 62, 42, 0) 72%)",
+            opacity: Math.max(0, 1 - crackProg * 0.88),
+            pointerEvents: "none",
+          }}
+        />
+        {/* Pale sandy edge-inward drying tone + fine short cracks strictly inside it */}
+        <HillsideDryingOverlay crackProgress={crackProg} />
+
+        {/* Three 1.8x larger plants positioned on clear open ground (clear of bushes!) */}
+        <MustardPlant
+          stage={leftStage}
+          x={620}
+          soilY={928}
+          height={leftStage === "mustard_budding" ? lerp(320, 405, flankGrow) : 525}
+          swayDeg={idleSway(globalFrame, 0.5, 1.1)}
+          zIndex={10}
+        />
+        <MustardPlant
+          stage={rightStage}
+          x={1300}
+          soilY={934}
+          height={rightStage === "mustard_budding" ? lerp(308, 392, flankGrow) : 510}
+          flipX
+          swayDeg={idleSway(globalFrame, 2.2, 1.0)}
+          zIndex={10}
+        />
+        <MustardPlant
+          stage={heroBlooms ? "mustard_bloom" : "mustard_budding"}
+          x={960}
+          soilY={985}
+          height={heroBlooms ? 625 : lerp(410, 475, clamp(progress(frame, 0, fShorter)))}
+          swayDeg={idleSway(globalFrame, 1.4, 0.9)}
+          zIndex={14}
+        />
+      </CameraLayer>
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// title_card — shared STEMhop title card
+// ============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ============================================================================
+// s02 — Shortened season, seedpod + surviving offspring, Adaptation label.
+// NO blue bar under "Multi-year drought"!
+// Slides seamlessly left into quiet GreenhouseBackdrop.
+// ============================================================================
+const s02: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at, mediaSrc } = useScene();
+  const hillside = mediaSrc("hillside.jpg")!;
+
+  const fShort = at("seasons that short");
+  const fOffspring = at("surviving offspring");
+  const fSel = at("natural selection");
+  const fAdapt = at("called an adaptation");
+
+  const slideStart = durationInFrames - 18;
+  const slideT = easeInOutCubic(progress(frame, slideStart, 18));
+  const zoom = lerp(1.06, 1.12, easeInOutCubic(progress(frame, 0, slideStart)));
+
+  // Soil transitions smoothly from moist brown to dry and cracked
+  const soilDry = easeInOutCubic(progress(frame, 4, fShort + 46));
+  const middleBloomStart = fShort + 10;
+  const middleWiltStart = fOffspring - 8;
+  const middleIsWilted = frame >= middleWiltStart;
+  const middleStage: PlantStage = middleIsWilted
+    ? "mustard_wilted"
+    : frame >= middleBloomStart
+    ? "mustard_bloom"
+    : "mustard_budding";
+  const wiltT = easeInOutCubic(progress(frame, middleWiltStart, 52));
+  const middleHeight = middleIsWilted ? 450 : frame >= middleBloomStart ? 495 : 415;
+  const middleBend = middleIsWilted ? lerp(0, 9, wiltT) : 0;
+  const middleScaleY = middleIsWilted ? lerp(1, 0.85, wiltT) : 1;
+
+  // Yellow flowers drop from the wilting middle plant and lie on the cracked dry soil (no seeds, no pods)
+  const droppedFlowers = [
+    { sx: 928, sy: 602, ex: 902, ey: 966, delay: 0, rot: -28 },
+    { sx: 968, sy: 572, ex: 968, ey: 984, delay: 6, rot: 42 },
+    { sx: 1004, sy: 590, ex: 1032, ey: 974, delay: 12, rot: 16 },
+    { sx: 1036, sy: 618, ex: 1072, ey: 960, delay: 18, rot: -55 },
+    { sx: 948, sy: 626, ex: 938, ey: 992, delay: 24, rot: 68 },
+    { sx: 992, sy: 615, ex: 1006, ey: 996, delay: 30, rot: -14 },
+  ];
+
+  // Seeds fall ONLY from the two early outer seedpod plants, and seedlings appear where they fell
+  const seedFall = clamp(progress(frame, fOffspring + 4, 30));
+  const seedlingGrowL1 = easeOutCubic(progress(frame, fOffspring + 36, 48));
+  const seedlingGrowL2 = easeOutCubic(progress(frame, fSel, 50));
+  const seedlingGrowR1 = easeOutCubic(progress(frame, fOffspring + 44, 48));
+  const seedlingGrowR2 = easeOutCubic(progress(frame, fSel + 28, 50));
+
+  const labelsExit = 1 - easeInOutCubic(progress(frame, slideStart - 8, 10));
+  const droughtOp = easeOutCubic(progress(frame, fShort + 6, 12)) * labelsExit;
+  const adaptOp = easeOutCubic(progress(frame, fAdapt, 12)) * labelsExit;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#EFE2C4", overflow: "hidden" }}>
+      <CameraLayer scale={zoom} focusX={960} focusY={780} offsetX={-slideT * 1920}>
+        <Img
+          src={hillside}
+          style={{ position: "absolute", inset: 0, width: 1920, height: 1080, objectFit: "cover" }}
+        />
+        {/* Moist dark brown foreground soil turning dry and cracked */}
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: 760,
+            height: 320,
+            background:
+              "linear-gradient(180deg, rgba(84, 58, 34, 0) 0%, rgba(82, 54, 28, 0.56) 28%, rgba(64, 42, 22, 0.68) 100%)",
+            opacity: Math.max(0, 1 - soilDry),
+            pointerEvents: "none",
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "linear-gradient(180deg, rgba(242, 186, 68, 0.24) 0%, rgba(196, 134, 52, 0.22) 100%)",
+            opacity: soilDry,
+            pointerEvents: "none",
+          }}
+        />
+        <HillsideDryingOverlay crackProgress={soilDry} crackStrength={1.25} />
+        {/* Crisp drying cracks across center foreground soil once dried */}
+        {soilDry > 0.1 ? (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: clamp((soilDry - 0.1) / 0.8),
+              pointerEvents: "none",
+            }}
+          >
+            {[
+              "M 640 940 L 682 952 L 714 944",
+              "M 682 952 L 696 984",
+              "M 810 924 L 848 938 L 880 928",
+              "M 848 938 L 856 968",
+              "M 935 972 L 976 960 L 1018 976",
+              "M 976 960 L 986 932",
+              "M 1068 946 L 1106 934 L 1140 948",
+              "M 1106 934 L 1116 964",
+              "M 1220 962 L 1258 952 L 1288 966",
+            ].map((d, i) => (
+              <path
+                key={i}
+                d={d}
+                fill="none"
+                stroke="#6E4C28"
+                strokeWidth={1.7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeOpacity={0.44}
+              />
+            ))}
+          </svg>
+        ) : null}
+
+        {/* Two outer EARLY plants already carry ripe seed pods */}
+        <MustardPlant stage="mustard_seedpod" x={620} soilY={928} height={525} swayDeg={idleSway(globalFrame, 0.5, 0.9)} zIndex={10} />
+        <MustardPlant stage="mustard_seedpod" x={1300} soilY={934} height={510} flipX swayDeg={idleSway(globalFrame, 2.2, 0.9)} zIndex={10} />
+
+        {/* Center LATE plant: buds while soil dries, blooms only after soil is dry, then wilts with NO seed pods */}
+        <MustardPlant
+          stage={middleStage}
+          x={960}
+          soilY={985}
+          height={middleHeight}
+          scaleY={middleScaleY}
+          swayDeg={middleBend + idleSway(globalFrame, 1.4, middleIsWilted ? 0.3 : 0.85)}
+          zIndex={14}
+        />
+
+        {/* Yellow flowers dropping from the wilting middle plant (no seeds, no pods) */}
+        {middleIsWilted ? (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 13 }}
+          >
+            {droppedFlowers.map((fl, i) => {
+              const t = clamp(progress(frame, middleWiltStart + fl.delay, 32));
+              if (t <= 0.01) return null;
+              const fx = lerp(fl.sx, fl.ex, t) + Math.sin(t * Math.PI * 2 + i) * (1 - t) * 14;
+              const fy = lerp(fl.sy, fl.ey, t * t);
+              const rot = lerp(0, fl.rot, t);
+              const op = lerp(0.95, 0.78, t);
+              return (
+                <g key={i} transform={`translate(${fx.toFixed(1)}, ${fy.toFixed(1)}) rotate(${rot.toFixed(1)})`} opacity={op}>
+                  <ellipse cx={-5} cy={0} rx={5.5} ry={3.8} fill="#F2C849" stroke="#8C6B20" strokeWidth={0.9} />
+                  <ellipse cx={5} cy={0} rx={5.5} ry={3.8} fill="#E9BD3C" stroke="#8C6B20" strokeWidth={0.9} />
+                  <ellipse cx={0} cy={-4.5} rx={3.8} ry={5} fill="#F5D362" stroke="#8C6B20" strokeWidth={0.9} />
+                  <circle cx={0} cy={0} r={2.2} fill="#B8861B" />
+                </g>
+              );
+            })}
+          </svg>
+        ) : null}
+
+        {/* Falling seeds ONLY from the two outer early seedpod plants (none from middle!) */}
+        {frame >= fOffspring + 4 && seedFall < 0.99 ? (
+          <>
+            <SeedDot x={lerp(592, 445, seedFall)} y={lerp(575, 948, seedFall * seedFall)} r={8.5} opacity={1 - seedFall * 0.15} zIndex={16} />
+            <SeedDot x={lerp(648, 735, seedFall)} y={lerp(595, 954, seedFall * seedFall)} r={8.5} opacity={1 - seedFall * 0.15} zIndex={16} />
+            <SeedDot x={lerp(1274, 1185, seedFall)} y={lerp(580, 954, seedFall * seedFall)} r={8.5} opacity={1 - seedFall * 0.15} zIndex={16} />
+            <SeedDot x={lerp(1328, 1475, seedFall)} y={lerp(600, 950, seedFall * seedFall)} r={8.5} opacity={1 - seedFall * 0.15} zIndex={16} />
+          </>
+        ) : null}
+
+        {/* Seedlings come up ONLY where the two outer plants' seeds fell (none by middle!) */}
+        {seedlingGrowL1 > 0.01 ? (
+          <MustardPlant
+            stage="mustard_seedling"
+            x={445}
+            soilY={950}
+            height={lerp(28, 210, seedlingGrowL1)}
+            swayDeg={idleSway(globalFrame, 2.8, 1.0)}
+            zIndex={15}
+          />
+        ) : null}
+        {seedlingGrowL2 > 0.01 ? (
+          <MustardPlant
+            stage="mustard_seedling"
+            x={735}
+            soilY={956}
+            height={lerp(28, 200, seedlingGrowL2)}
+            flipX
+            swayDeg={idleSway(globalFrame, 3.5, 1.0)}
+            zIndex={15}
+          />
+        ) : null}
+        {seedlingGrowR1 > 0.01 ? (
+          <MustardPlant
+            stage="mustard_seedling"
+            x={1185}
+            soilY={956}
+            height={lerp(28, 205, seedlingGrowR1)}
+            swayDeg={idleSway(globalFrame, 4.1, 1.0)}
+            zIndex={15}
+          />
+        ) : null}
+        {seedlingGrowR2 > 0.01 ? (
+          <MustardPlant
+            stage="mustard_seedling"
+            x={1475}
+            soilY={952}
+            height={lerp(28, 212, seedlingGrowR2)}
+            flipX
+            swayDeg={idleSway(globalFrame, 4.8, 1.0)}
+            zIndex={15}
+          />
+        ) : null}
+      </CameraLayer>
+
+      {/* Zero-cut slide handover into quiet greenhouse backdrop */}
+      {slideT > 0.004 ? (
+        <div style={{ position: "absolute", left: (1 - slideT) * 1920, top: 0, width: 1920, height: 1080 }}>
+          <GreenhouseBackdrop />
+        </div>
+      ) : null}
+
+      {/* Clean words only — NO bar under "Multi-year drought" */}
+      <Label text="Multi-year drought" x={960} y={142} opacity={droughtOp} />
+      <Label text="Adaptation" x={140} y={114} align="left" opacity={adaptOp} />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s03 — One seed falls, visibly splits into two, one into each 1.7x larger pot.
+// "Same DNA" between the pots — NO little helix drawings!
+// ============================================================================
+const s03: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+
+  const fField = at("looking at a field");
+  const fSameDna = at("same DNA");
+  const fDiff = at("bloom at different times");
+  const fDrySoil = at("dry soil");
+  const fMoistSoil = at("moist soil");
+  const fPlasticity = at("phenotypic plasticity");
+  const fCompare = at("compare plants in the same");
+
+  // 1.7x larger terracotta pots (256 * 1.7 = 435 px!)
+  const potL = { x: 545, baseY: 992, width: 425 };
+  const potR = { x: 1375, baseY: 1004, width: 425 };
+  const soilYL = potSoilY(potL.baseY, potL.width) + 12; // ~625
+  const soilYR = potSoilY(potR.baseY, potR.width) + 12; // ~637
+
+  const potEnter = easeOutCubic(progress(frame, 0, 22));
+  const potExit = easeInOutCubic(progress(frame, fCompare + 12, Math.max(12, durationInFrames - fCompare - 12)));
+  const potsShiftX = potExit * 680;
+  const potsOp = 1 - potExit * 0.92;
+
+  // One seed enters right before "same DNA", falls continuously without hovering, splits into two, and arcs straight into both pots
+  const seedStart = Math.max(fField + 12, fSameDna - 26);
+  const seedAppear = easeOutCubic(progress(frame, seedStart, 6));
+  const fallEnd = seedStart + 16;
+  const fallY = lerp(195, 390, easeOutCubic(progress(frame, seedStart, 16)));
+  const splitStart = fallEnd;
+  const splitPinch = clamp(progress(frame, splitStart, 8));
+  const arcT = easeInOutCubic(progress(frame, splitStart + 8, 36));
+  const seedsLanded = arcT >= 0.98;
+  const seedLx = lerp(960 - 15, potL.x, arcT);
+  const seedRx = lerp(960 + 15, potR.x, arcT);
+  const arcYL = lerp(390, soilYL - 8, arcT * arcT) - Math.sin(arcT * Math.PI) * 95;
+  const arcYR = lerp(390, soilYR - 8, arcT * arcT) - Math.sin(arcT * Math.PI) * 95;
+
+  // Plants sprout and diverge: dry blooms small & early, moist grows tall & blooms later
+  const sproutT = easeOutCubic(progress(frame, fSameDna + 38, 28));
+  const dryBudT = easeOutCubic(progress(frame, fDiff - 10, 26));
+  const dryBlooms = frame >= fDrySoil + 14;
+  const moistBudT = easeOutCubic(progress(frame, fDiff, 48));
+  const moistBlooms = frame >= fMoistSoil + 28;
+
+  const labelsExit = 1 - easeInOutCubic(progress(frame, fCompare, 12));
+  const sameDnaOp = easeOutCubic(progress(frame, fSameDna + 8, 12)) * labelsExit;
+  const dryOp = easeOutCubic(progress(frame, fDrySoil, 10)) * labelsExit;
+  const moistOp = easeOutCubic(progress(frame, fMoistSoil, 10)) * labelsExit;
+  const plastOp = easeOutCubic(progress(frame, fPlasticity, 12)) * labelsExit;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DCC2", overflow: "hidden" }}>
+      <GreenhouseBackdrop />
+
+      {/* Feathered warm-left / cool-right window light (no hard center seam!) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 780,
+          background:
+            "linear-gradient(90deg, rgba(235, 190, 96, 0.16) 0%, rgba(235, 190, 96, 0.08) 38%, rgba(235, 190, 96, 0) 50%, rgba(164, 212, 224, 0.09) 62%, rgba(164, 212, 224, 0.18) 100%)",
+          opacity: easeOutCubic(progress(frame, fDrySoil, 24)) * potsOp,
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Left pot: DRY cracked clay (1.7x larger) */}
+      <div style={{ opacity: potEnter * potsOp, transform: `translateX(${-potsShiftX}px)` }}>
+        {sproutT > 0.02 ? (
+          <MustardPlant
+            stage={dryBlooms ? "mustard_bloom" : dryBudT > 0.05 ? "mustard_budding" : "mustard_seedling"}
+            x={potL.x}
+            soilY={soilYL}
+            height={dryBlooms ? 295 : dryBudT > 0.05 ? lerp(138, 225, dryBudT) : lerp(28, 138, sproutT)}
+            swayDeg={idleSway(globalFrame, 0.8, 0.9)}
+            zIndex={16}
+          />
+        ) : null}
+        <TerracottaPot x={potL.x} baseY={potL.baseY} width={potL.width} dryMix={1} zIndex={12} />
+      </div>
+
+      {/* Right pot: MOIST dark loam (1.7x larger, mirror twin!) */}
+      <div style={{ opacity: potEnter * potsOp, transform: `translateX(${potsShiftX}px)` }}>
+        {sproutT > 0.02 ? (
+          <MustardPlant
+            stage={moistBlooms ? "mustard_bloom" : moistBudT > 0.05 ? "mustard_budding" : "mustard_seedling"}
+            x={potR.x}
+            soilY={soilYR}
+            height={moistBlooms ? 430 : moistBudT > 0.05 ? lerp(138, 335, moistBudT) : lerp(28, 138, sproutT)}
+            flipX
+            swayDeg={idleSway(globalFrame, 2.3, 0.9)}
+            zIndex={16}
+          />
+        ) : null}
+        <TerracottaPot x={potR.x} baseY={potR.baseY} width={potR.width} dryMix={0} zIndex={12} />
+      </div>
+
+      {/* One seed falls continuously -> splits into two -> arcs straight into each pot (no mid-air pause!) */}
+      {frame >= seedStart && !seedsLanded && frame < fSameDna + 52 ? (
+        splitPinch < 0.02 ? (
+          <SeedDot x={960} y={fallY} r={16} opacity={seedAppear} zIndex={30} />
+        ) : arcT < 0.02 ? (
+          <>
+            <SeedDot x={960 - lerp(0, 15, splitPinch)} y={390} r={14} opacity={1} zIndex={30} />
+            <SeedDot x={960 + lerp(0, 15, splitPinch)} y={390} r={14} opacity={1} zIndex={30} />
+          </>
+        ) : (
+          <>
+            <SeedDot x={seedLx} y={arcYL} r={13} opacity={1} zIndex={30} />
+            <SeedDot x={seedRx} y={arcYR} r={13} opacity={1} zIndex={30} />
+          </>
+        )
+      ) : null}
+
+      {/* "Same DNA" centered right between the two pots — NO little helix drawings! */}
+      <Label
+        text="Same DNA"
+        x={960}
+        y={748}
+        pill
+        opacity={sameDnaOp}
+        leaders={[
+          { x1: 822, y1: 748, x2: potL.x + 195, y2: 748 },
+          { x1: 1098, y1: 748, x2: potR.x - 195, y2: 748 },
+        ]}
+      />
+      <Label
+        text="Dry soil"
+        x={120}
+        y={420}
+        align="left"
+        pill
+        opacity={dryOp}
+        leader={{ x1: 230, y1: 454, x2: potL.x - 120, y2: soilYL + 4 }}
+      />
+      <Label
+        text="Moist soil"
+        x={1800}
+        y={430}
+        align="right"
+        pill
+        opacity={moistOp}
+        leader={{ x1: 1685, y1: 464, x2: potR.x + 120, y2: soilYR + 4 }}
+      />
+      <Label text="Phenotypic plasticity" x={960} y={108} pill opacity={plastOp} />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s04 — Envelopes, 4 larger matched parent pots, fine falling drops,
+// at most 3 labels at once!
+// ============================================================================
+const s04: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+
+  const fStored = at("stored seeds");
+  const fBefore = at("before the drought");
+  const fAfter = at("after it");
+  const fGrew = at("grew both batches");
+  const fCond = at("conditions");
+  const fCollect = at("collected new seeds");
+  const fMother = at("mother");
+  const fReduce = at("helps reduce");
+  const fMat = at("maternal effects");
+
+  // Larger parent pots (330 px wide, ~1.62x)
+  const parentPots = [
+    { x: 300, baseY: 970, width: 330, kind: "1997" as const },
+    { x: 655, baseY: 978, width: 330, kind: "1997" as const },
+    { x: 1265, baseY: 984, width: 330, kind: "2004" as const }, // HERO 2004 plant
+    { x: 1620, baseY: 992, width: 330, kind: "2004" as const },
+  ];
+
+  const potEnterL = easeOutCubic(progress(frame, Math.max(0, fBefore - 32), 26));
+  const potEnterR = easeOutCubic(progress(frame, Math.max(0, fAfter - 32), 26));
+  const potExit = easeInOutCubic(progress(frame, durationInFrames - 22, 22));
+
+  const pktIn = easeOutCubic(progress(frame, Math.max(0, fStored - 20), 10));
+  const pktSowL = easeInOutCubic(progress(frame, fBefore - 6, 36));
+  const pktSowR = easeInOutCubic(progress(frame, fAfter - 6, 36));
+  const pktOldOut = easeInOutCubic(progress(frame, fGrew - 12, 10));
+
+  const tagInL = easeOutCubic(progress(frame, fBefore + 8, 18));
+  const tagInR = easeOutCubic(progress(frame, fAfter + 4, 18));
+
+  const dropsIn = easeOutCubic(progress(frame, fGrew - 4, 18));
+
+  const waveBase = fGrew + 6;
+  const stageFor = (
+    idx: number
+  ): { stage: "mustard_seedling" | "mustard_budding" | "mustard_bloom" | "mustard_seedpod"; h: number; show: boolean } => {
+    const off = idx * 4;
+    const t = frame - (waveBase + off);
+    if (t < 0) return { stage: "mustard_seedling", h: 30, show: false };
+    if (t < 24) return { stage: "mustard_seedling", h: lerp(38, 145, easeOutCubic(t / 24)), show: true };
+    if (t < 52) return { stage: "mustard_budding", h: lerp(165, 275, easeOutCubic((t - 24) / 28)), show: true };
+    if (frame < fCollect - 6 + off) return { stage: "mustard_bloom", h: 350, show: true };
+    return { stage: "mustard_seedpod", h: 355, show: true };
+  };
+
+  // Fresh envelopes sit neatly in the wide center gap between 1997 & 2004 pairs
+  const freshIn = easeOutCubic(progress(frame, fCollect - 14, 10));
+  const freshDrop = easeInOutCubic(progress(frame, fCollect + 12, 48));
+  const freshUp = easeInOutCubic(progress(frame, durationInFrames - 22, 22));
+
+  // Maternal-effect warm amber veil over mother plants
+  const matIn = easeOutCubic(progress(frame, fMother, 20));
+  const matOut = 1 - easeInOutCubic(progress(frame, fMat - 2, 28));
+  const matOp = matIn * matOut * 0.34;
+
+  // 2004 seed tracking (no gold ring): envelope -> inner right pot (1265) -> fresh blue envelope (1055)
+  const showOldHero = frame >= fAfter && frame < fAfter + 46;
+  const oldHeroT = clamp(progress(frame, fAfter + 2, 34));
+  const showFreshHero = frame >= fCollect + 10 && frame < fCollect + 64;
+  const freshHeroT = clamp(progress(frame, fCollect + 12, 46));
+
+  // AT MOST 4 labels at once! "Same parental conditions" stays above while "Maternal effects" shows;
+  // at "helps reduce", "Maternal effects" shrinks (46->35 px) and gets paler.
+  const labelsExit = 1 - easeInOutCubic(progress(frame, durationInFrames - 18, 12));
+  const yrOp = easeOutCubic(progress(frame, fStored, 12)) * labelsExit;
+  const condOp = easeOutCubic(progress(frame, fCond - 8, 12)) * labelsExit;
+  const reduceT = easeInOutCubic(progress(frame, fReduce, 22));
+  const matLabelSize = lerp(46, 35, reduceT);
+  const matLabelOp = easeOutCubic(progress(frame, fMother + 8, 12)) * lerp(1, 0.42, reduceT) * labelsExit;
+
+  const y1997 = yearPillStyle("1997");
+  const y2004 = yearPillStyle("2004");
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DCC2", overflow: "hidden" }}>
+      <GreenhouseBackdrop />
+
+      {/* Fine falling drops across all 4 parent pots (NO thick blue bar!) */}
+      <FallingDrops
+        xMin={160}
+        xMax={1760}
+        yTop={125}
+        yBottom={680}
+        phase={globalFrame}
+        count={28}
+        opacity={dropsIn * (1 - potExit)}
+      />
+
+      {/* 4 larger matched moist parent pots */}
+      <div style={{ opacity: 1 - potExit }}>
+        {parentPots.map((p, idx) => {
+          const soilY = potSoilY(p.baseY, p.width) + 12;
+          const st = stageFor(idx);
+          const tagIn = p.kind === "1997" ? tagInL : tagInR;
+          const enter = p.kind === "1997" ? potEnterL : potEnterR;
+          return (
+            <div key={idx} style={{ opacity: enter, transform: `translateY(${((1 - enter) * 38).toFixed(1)}px)` }}>
+              {st.show ? (
+                <MustardPlant
+                  stage={st.stage}
+                  x={p.x}
+                  soilY={soilY}
+                  height={st.h}
+                  flipX={idx >= 2}
+                  swayDeg={idleSway(globalFrame, idx * 1.1, 0.8)}
+                  zIndex={15}
+                />
+              ) : null}
+              <TerracottaPot x={p.x} baseY={p.baseY} width={p.width} dryMix={0} zIndex={12} />
+              <PlantTag
+                kind={p.kind}
+                x={p.x + (p.kind === "1997" ? -68 : 68)}
+                soilY={soilY + 2}
+                height={132}
+                tiltDeg={p.kind === "1997" ? -8 : 8}
+                dropPx={(1 - tagIn) * 140}
+                opacity={tagIn}
+                zIndex={22}
+              />
+            </div>
+          );
+        })}
+
+        {matOp > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 160,
+              top: 320,
+              width: 1600,
+              height: 410,
+              borderRadius: 205,
+              background:
+                "radial-gradient(ellipse, rgba(212, 155, 53, 0.65) 0%, rgba(212, 155, 53, 0.25) 55%, rgba(212, 155, 53, 0) 80%)",
+              opacity: matOp,
+              pointerEvents: "none",
+              zIndex: 20,
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Stored seed envelopes sowing both batches */}
+      {pktOldOut < 0.98 ? (
+        <>
+          <SeedPacket
+            kind="1997"
+            x={477}
+            y={lerp(240, 390, pktIn) - pktOldOut * 140}
+            height={176}
+            tiltDeg={Math.sin(pktSowL * Math.PI) * 18}
+            opacity={pktIn * (1 - pktOldOut)}
+            zIndex={30}
+          />
+          <SeedPacket
+            kind="2004"
+            x={1442}
+            y={lerp(240, 390, pktIn) - pktOldOut * 140}
+            height={176}
+            tiltDeg={-Math.sin(pktSowR * Math.PI) * 18}
+            opacity={pktIn * (1 - pktOldOut)}
+            zIndex={30}
+          />
+        </>
+      ) : null}
+
+      {pktSowL > 0.1 && pktSowL < 0.98 ? (
+        <>
+          <SeedDot x={lerp(477, 300, pktSowL)} y={lerp(450, potSoilY(970, 330), pktSowL * pktSowL)} r={7.5} zIndex={31} />
+          <SeedDot x={lerp(487, 655, pktSowL)} y={lerp(450, potSoilY(978, 330), pktSowL * pktSowL)} r={7.5} zIndex={31} />
+        </>
+      ) : null}
+      {pktSowR > 0.1 && pktSowR < 0.98 ? (
+        <SeedDot x={lerp(1442, 1620, pktSowR)} y={lerp(450, potSoilY(992, 330), pktSowR * pktSowR)} r={7.5} zIndex={31} />
+      ) : null}
+      {showOldHero ? (
+        <SeedDot
+          x={lerp(1420, 1265, oldHeroT)}
+          y={lerp(455, potSoilY(984, 330) + 14, oldHeroT * oldHeroT)}
+          r={8}
+          zIndex={32}
+        />
+      ) : null}
+
+      {/* Fresh envelopes in wide center gap receiving new seeds, then rising to hand over to s05 */}
+      {freshIn > 0.01 ? (
+        <>
+          <SeedPacket
+            kind="1997"
+            x={lerp(885, 560, freshUp)}
+            y={lerp(660, 330, freshUp)}
+            height={162}
+            tiltDeg={lerp(-5, 0, freshUp)}
+            opacity={freshIn}
+            zIndex={32}
+          />
+          <SeedPacket
+            kind="2004"
+            x={lerp(1035, 1360, freshUp)}
+            y={lerp(660, 330, freshUp)}
+            height={162}
+            tiltDeg={lerp(5, 0, freshUp)}
+            opacity={freshIn}
+            zIndex={32}
+          />
+        </>
+      ) : null}
+
+      {freshDrop > 0.02 && freshDrop < 0.98 ? (
+        <>
+          <SeedDot x={lerp(300, 880, freshDrop)} y={lerp(520, 620, freshDrop) - Math.sin(freshDrop * Math.PI) * 90} r={7.5} zIndex={33} />
+          <SeedDot x={lerp(655, 890, freshDrop)} y={lerp(530, 625, freshDrop) - Math.sin(freshDrop * Math.PI) * 70} r={7.5} zIndex={33} />
+          <SeedDot x={lerp(1620, 1040, freshDrop)} y={lerp(540, 625, freshDrop) - Math.sin(freshDrop * Math.PI) * 90} r={7.5} zIndex={33} />
+        </>
+      ) : null}
+      {showFreshHero ? (
+        <SeedDot
+          x={lerp(1265, 1030, freshHeroT)}
+          y={lerp(510, 622, freshHeroT) - Math.sin(freshHeroT * Math.PI) * 95}
+          r={8}
+          zIndex={34}
+        />
+      ) : null}
+
+      {/* At most 3 labels at once! Year tags in matching cream / blue-gray colors */}
+      <Label
+        text="1997"
+        x={477}
+        y={192}
+        pill
+        pillBg={y1997.pillBg}
+        pillBorder={y1997.pillBorder}
+        color={y1997.color}
+        dataFixedNumber="ancestral group year"
+        opacity={yrOp}
+      />
+      <Label
+        text="2004"
+        x={1442}
+        y={192}
+        pill
+        pillBg={y2004.pillBg}
+        pillBorder={y2004.pillBorder}
+        color={y2004.color}
+        dataFixedNumber="post-drought group year"
+        opacity={yrOp}
+      />
+      <Label text="Same parental conditions" x={960} y={96} pill opacity={condOp} />
+      <Label text="Maternal effects" x={960} y={295} pill size={matLabelSize} opacity={matLabelOp} />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s05 — ONE long shared box (1560 px wide), 5 green buds left (1997 cream tag),
+// 5 green buds right (2004 blue-gray tag). NO blue bar, NO sliding sun ball!
+// ============================================================================
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fShared = at("shared pots");
+  const fSameSoil = at("same soil");
+  const fSameWater = at("same water");
+  const fWhen = at("when did");
+  const fSameDay = at("same day");
+  const fEarlier = at("earlier");
+  const fLater = at("later");
+
+  const boxIn = easeOutCubic(progress(frame, 0, 22));
+  const dropT = easeInOutCubic(progress(frame, 20, 56));
+  const envExit = easeInOutCubic(progress(frame, fShared - 4, 20));
+  const dropsIn = easeOutCubic(progress(frame, fSameWater - 18, 20));
+
+  // All 10 plants grow together identically into tight closed green buds (zero yellow petals!)
+  const growT = easeOutCubic(progress(frame, fSameSoil, fWhen - fSameSoil));
+  const stage: PlantStage = growT < 0.42 ? "mustard_seedling" : "mustard_budding";
+  const plantH = growT < 0.42 ? lerp(42, 165, growT / 0.42) : lerp(180, 325, (growT - 0.42) / 0.58);
+  const heights = [plantH * 0.96, plantH * 1.02, plantH * 0.99, plantH * 1.03, plantH * 0.97];
+  const stages: PlantStage[] = [stage, stage, stage, stage, stage];
+
+  // Phase A (Same soil, Same water) -> Phase B (Same day, Earlier, Later)
+  const phaseAOut = 1 - easeInOutCubic(progress(frame, fWhen - 6, 12));
+  const waterOp = easeOutCubic(progress(frame, fSameWater, 10)) * phaseAOut;
+  const soilOp = easeOutCubic(progress(frame, fSameSoil, 10)) * phaseAOut;
+  const c1Op = easeOutCubic(progress(frame, fSameDay, 10));
+  const c2Op = easeOutCubic(progress(frame, fEarlier, 10));
+  const c3Op = easeOutCubic(progress(frame, fLater, 10));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DCC2", overflow: "hidden" }}>
+      <GreenhouseBackdrop />
+
+      {/* Fine falling drops across the FULL length of the shared box */}
+      <FallingDrops
+        xMin={220}
+        xMax={1700}
+        yTop={125}
+        yBottom={720}
+        phase={frame}
+        count={32}
+        opacity={dropsIn}
+      />
+
+      <SharedBox
+        leftStages={stages}
+        rightStages={stages}
+        leftHeights={heights}
+        rightHeights={heights}
+        showPlants={growT > 0.02}
+        opacity={boxIn}
+      />
+
+      {/* Fresh envelopes from s04 sowing left half (1997) and right half (2004) */}
+      {envExit < 0.98 ? (
+        <>
+          <SeedPacket
+            kind="1997"
+            x={560}
+            y={330 - envExit * 120}
+            height={162}
+            tiltDeg={Math.sin(dropT * Math.PI) * 18}
+            opacity={1 - envExit}
+            zIndex={35}
+          />
+          <SeedPacket
+            kind="2004"
+            x={1360}
+            y={330 - envExit * 120}
+            height={162}
+            tiltDeg={-Math.sin(dropT * Math.PI) * 18}
+            opacity={1 - envExit}
+            zIndex={35}
+          />
+        </>
+      ) : null}
+
+      {dropT > 0.04 && dropT < 0.96 ? (
+        <>
+          {LEFT_PLANT_XS.map((px, i) => (
+            <SeedDot
+              key={`sdL-${i}`}
+              x={lerp(560, px, dropT)}
+              y={lerp(395, SHARED_BOX_SOIL_Y, dropT * dropT)}
+              r={7}
+              zIndex={36}
+            />
+          ))}
+          {RIGHT_PLANT_XS.map((px, i) => (
+            <SeedDot
+              key={`sdR-${i}`}
+              x={lerp(1360, px, dropT)}
+              y={lerp(395, SHARED_BOX_SOIL_Y, dropT * dropT)}
+              r={7}
+              zIndex={36}
+            />
+          ))}
+        </>
+      ) : null}
+
+      {/* Phase A words (NO blue bar!) */}
+      <Label text="Same water" x={960} y={98} pill opacity={waterOp} />
+      <Label text="Same soil" x={960} y={980} pill opacity={soilOp} />
+
+      {/* Phase B three equal choices */}
+      <ChoicePill text="Same day" x={580} y={260} opacity={c1Op} />
+      <ChoicePill text="Earlier" x={960} y={260} opacity={c2Op} />
+      <ChoicePill text="Later" x={1340} y={260} opacity={c3Op} />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s06_hold — 5-second silent hold on the ONE long shared box, all 10 green buds,
+// 3 equal choices, CountdownRing. Nothing moves except the ring!
+// ============================================================================
+const s06_hold: React.FC = () => {
+  const budH = [312, 331, 322, 335, 315];
+  const buds: PlantStage[] = [
+    "mustard_budding",
+    "mustard_budding",
+    "mustard_budding",
+    "mustard_budding",
+    "mustard_budding",
+  ];
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DCC2", overflow: "hidden" }}>
+      <GreenhouseBackdrop />
+      <FallingDrops xMin={220} xMax={1700} yTop={125} yBottom={720} phase={15} count={32} />
+      <SharedBox
+        leftStages={buds}
+        rightStages={buds}
+        leftHeights={budH}
+        rightHeights={budH}
+      />
+      <ChoicePill text="Same day" x={580} y={260} />
+      <ChoicePill text="Earlier" x={960} y={260} />
+      <ChoicePill text="Later" x={1340} y={260} />
+      <CountdownRing size={74} strokeWidth={6} x={923} y={62} color={PALETTE.ink} trackColor="rgba(46,42,36,0.22)" />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s07 — "Earlier." Highlight choice decisively.
+// ============================================================================
+const s07: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fEarlier = at("earlier");
+  const fadeOthers = 1 - easeInOutCubic(progress(frame, 18, 16));
+  const fadeEarlier = 1 - easeInOutCubic(progress(frame, durationInFrames - 10, 10));
+  const zoom = lerp(1.0, 1.04, easeInOutCubic(progress(frame, fEarlier, durationInFrames - fEarlier)));
+
+  const budH = [312, 331, 322, 335, 315];
+  const buds: PlantStage[] = [
+    "mustard_budding",
+    "mustard_budding",
+    "mustard_budding",
+    "mustard_budding",
+    "mustard_budding",
+  ];
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DCC2", overflow: "hidden" }}>
+      <CameraLayer scale={zoom} focusX={960} focusY={720}>
+        <GreenhouseBackdrop />
+        <SharedBox
+          leftStages={buds}
+          rightStages={buds}
+          leftHeights={budH}
+          rightHeights={budH}
+        />
+      </CameraLayer>
+      <FallingDrops xMin={220} xMax={1700} yTop={125} yBottom={720} phase={frame + 15} count={32} />
+      <ChoicePill text="Same day" x={580} y={260} opacity={fadeOthers} />
+      <ChoicePill text="Earlier" x={960} y={260} highlighted opacity={fadeEarlier} />
+      <ChoicePill text="Later" x={1340} y={260} opacity={fadeOthers} />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s07b — SILENT PEAK BEAT (3.0 s):
+// Light sweeps over the long shared box once a day (4 sweeps).
+// Larger 34 px suns appear on one line above the box (1..4).
+// The FIVE plants on the RIGHT (2004) open one after another to 430 px yellow
+// blooms, each opening a small burst of yellow; the FIVE on the LEFT (1997)
+// stay green in bud!
+// ============================================================================
+const s07b: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+
+  const sweepFrames = durationInFrames / 4; // 22.5 frames/day
+  const sweepIdx = Math.min(3, Math.floor(frame / sweepFrames));
+  const sweepP = clamp((frame - sweepIdx * sweepFrames) / sweepFrames);
+  const sweepX = lerp(180, 1780, sweepP);
+  const bandOp = Math.sin(sweepP * Math.PI) * 0.42;
+
+  // Right 5 (2004) open one after another across the 3.0 s silent peak!
+  const rightOpenFrames = [10, 24, 38, 52, 66];
+  const openOrder = [2, 1, 3, 0, 4]; // center 2004 opens first, then ripples outward!
+  const budH = [312, 331, 322, 335, 315];
+
+  const leftStages: PlantStage[] = [
+    "mustard_budding",
+    "mustard_budding",
+    "mustard_budding",
+    "mustard_budding",
+    "mustard_budding",
+  ];
+  const rightStages: PlantStage[] = RIGHT_PLANT_XS.map((_, i) => {
+    const orderIdx = openOrder.indexOf(i);
+    return frame >= rightOpenFrames[orderIdx] ? "mustard_bloom" : "mustard_budding";
+  });
+  const rightHeights = RIGHT_PLANT_XS.map((_, i) => {
+    const orderIdx = openOrder.indexOf(i);
+    const openF = rightOpenFrames[orderIdx];
+    if (frame < openF) return budH[i];
+    const pop = easeOutCubic(clamp((frame - openF) / 10));
+    return lerp(budH[i], 430, pop);
+  });
+  const rightBurstAges = RIGHT_PLANT_XS.map((_, i) => {
+    const orderIdx = openOrder.indexOf(i);
+    return frame - rightOpenFrames[orderIdx];
+  });
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DCC2", overflow: "hidden" }}>
+      <CameraLayer scale={1.04} focusX={960} focusY={720}>
+        <GreenhouseBackdrop />
+        <SweepingLightBand cx={sweepX} width={360} opacity={bandOp} />
+        <SharedBox
+          leftStages={leftStages}
+          rightStages={rightStages}
+          leftHeights={budH}
+          rightHeights={rightHeights}
+          rightBurstAges={rightBurstAges}
+        />
+      </CameraLayer>
+
+      <FallingDrops xMin={220} xMax={1700} yTop={125} yBottom={720} phase={frame + 60} count={32} />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s07c — Result held readable in one frame: 2004 in full flower, 1997 in bud
+// up through "on average". Plain day line above the box draws left-to-right
+// with 9 even marks, 2004 yellow flower mark at left, 1997 bud mark 8.5 marks
+// right, and bracket between them. "About 8.5 days sooner" once at 2004 side.
+// ONLY after "Same soil, same water" do the 1997 plants (and bud mark) open!
+// ============================================================================
+const s07c: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const fCounted = at("counted the days");
+  const fWet = at("wet site");
+  const fLong = at("long season of watering");
+  const fAbout = at("about");
+  const fAverage = at("average");
+  const fSame = at("Same soil");
+  const fSameWater = at("same water");
+
+  // Gentle sweeping daylight continues while days are counted & result is spoken
+  const sweepEnd = fAverage + 10;
+  const sweepSpan = Math.max(100, sweepEnd - 8);
+  const perSweep = sweepSpan / 4.5;
+  const elapsed = Math.max(0, frame - 8);
+  const inSweeps = frame <= sweepEnd;
+  const remIdx = Math.floor(elapsed / perSweep);
+  const remP = clamp((elapsed - remIdx * perSweep) / perSweep);
+  const sweepX = inSweeps
+    ? lerp(180, remIdx >= 4 ? 960 : 1780, remIdx >= 4 ? clamp(remP * 2) : remP)
+    : lerp(960, 1620, easeInOutCubic(progress(frame, sweepEnd, durationInFrames - sweepEnd)));
+  const bandOp = inSweeps
+    ? Math.sin((remIdx >= 4 ? clamp(remP * 2) : remP) * Math.PI) * 0.36
+    : 0.14;
+
+  // Plain day line draws progressively from "counted the days" through "on average"
+  const dayLineP = clamp(progress(frame, fCounted, Math.max(60, fAverage + 10 - fCounted)));
+
+  // Left 5 (1997) open ONLY after "Same soil, same water" finishes!
+  const leftOpenStart = fSameWater + 16;
+  const leftOpenFrames = [
+    leftOpenStart,
+    leftOpenStart + 12,
+    leftOpenStart + 24,
+    leftOpenStart + 36,
+    leftOpenStart + 48,
+  ];
+  const openOrder = [2, 1, 3, 0, 4];
+  const budH = [312, 331, 322, 335, 315];
+
+  const leftStages: PlantStage[] = LEFT_PLANT_XS.map((_, i) => {
+    const orderIdx = openOrder.indexOf(i);
+    return frame >= leftOpenFrames[orderIdx] ? "mustard_bloom" : "mustard_budding";
+  });
+  const leftHeights = LEFT_PLANT_XS.map((_, i) => {
+    const orderIdx = openOrder.indexOf(i);
+    const openF = leftOpenFrames[orderIdx];
+    if (frame < openF) return budH[i];
+    return lerp(budH[i], 430, easeOutCubic(clamp((frame - openF) / 10)));
+  });
+  const leftBurstAges = LEFT_PLANT_XS.map((_, i) => {
+    const orderIdx = openOrder.indexOf(i);
+    return frame - leftOpenFrames[orderIdx];
+  });
+  const rightStages: PlantStage[] = [
+    "mustard_bloom",
+    "mustard_bloom",
+    "mustard_bloom",
+    "mustard_bloom",
+    "mustard_bloom",
+  ];
+  const rightHeights = [430, 430, 430, 430, 430];
+
+  const sameTint = Math.sin(progress(frame, fSame, 48) * Math.PI) * 0.16;
+  const wetOp = easeOutCubic(progress(frame, fWet, 10));
+  const longOp = easeOutCubic(progress(frame, fLong, 10));
+  const gapOp = easeOutCubic(progress(frame, fAbout - 2, 12));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DCC2", overflow: "hidden" }}>
+      <CameraLayer scale={1.04} focusX={960} focusY={720}>
+        <GreenhouseBackdrop />
+        <SweepingLightBand cx={sweepX} width={360} opacity={bandOp} />
+        {sameTint > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "rgba(255, 232, 164, 1)",
+              opacity: sameTint,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        <SharedBox
+          leftStages={leftStages}
+          rightStages={rightStages}
+          leftHeights={leftHeights}
+          rightHeights={rightHeights}
+          leftBurstAges={leftBurstAges}
+        />
+      </CameraLayer>
+
+      <FallingDrops
+        xMin={220}
+        xMax={1700}
+        yTop={125}
+        yBottom={720}
+        phase={frame + 150}
+        count={32}
+      />
+
+      {/* Two stacked lines centered above the tray, both starting from sprouting on the left */}
+      <DayGapLine drawProgress={dayLineP} budOpened={frame >= leftOpenStart} />
+
+      <YearTag year="2004" cx={DAY_LINE_TAG_CX} cy={DAY_LINE_Y_UPPER} opacity={clamp(dayLineP / 0.12)} />
+      <YearTag year="1997" cx={DAY_LINE_TAG_CX} cy={DAY_LINE_Y_LOWER} opacity={clamp(dayLineP / 0.12)} />
+      <Label text="From Wet Site" x={120} y={92} align="left" pill opacity={wetOp} />
+      <Label text="Long-season watering" x={960} y={82} opacity={longOp} />
+      <Label
+        text="About 8.5 days sooner"
+        x={DAY_LINE_MID_X}
+        y={156}
+        pill
+        dataFixedNumber="average flowering gap spoken by narrator"
+        opacity={gapOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s08 — Survival: BOTH wooden boxes STAY in the picture the whole time!
+// Soil goes pale by itself. 100 small plants per box (5 rows of 20, 42-54 px).
+// Dying plants bend over, fold, and turn straw-brown — NEVER vanish!
+// "1997: 50%" and "2004: 75%" 56 px above each box, running with the plants.
+// ============================================================================
+/** Year tag under its own mark on the day line (cream 1997, blue-gray 2004, as everywhere). */
+const YearTag: React.FC<{ year: "1997" | "2004"; cx: number; cy: number; opacity: number }> = ({ year, cx, cy, opacity }) =>
+  opacity <= 0.01 ? null : (
+    <div
+      data-fixed-number="study year"
+      style={{
+        position: "absolute", left: cx - 54, top: cy - 22, width: 108, height: 44, borderRadius: 10, opacity, zIndex: 40,
+        display: "flex", alignItems: "center", justifyContent: "center", fontSize: 36, fontWeight: 700, lineHeight: 1,
+        background: year === "1997" ? "#F7F0DE" : "#6F8DA1", color: year === "1997" ? "#2B2A26" : "#FFFFFF", border: "2px solid rgba(60,55,45,0.45)",
+      }}
+    >
+      {year}
+    </div>
+  );
+
+const BED_LEFT_CX = 486;
+const BED_RIGHT_CX = 1434;
+const BED_BASE_Y = 928;
+const BED_W = 900;
+const BED_H = BED_W / MEDIA_RATIO.bed_moist; // ~398 px
+const BED_TOP_Y = BED_BASE_Y - BED_H; // ~530 px
+
+const s08: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at, mediaSrc } = useScene();
+
+  const fShortSeason = at("short season");
+  const fMakeSeeds = at("make seeds");
+  const fSoilDries = at("soil dries");
+  const fWhen = at("When");
+  const f50 = at("50");
+  const f75 = at("75");
+
+  // Deterministic 4x5 flats (20 large, evenly spaced seedlings per tray)
+  const leftPlants = useMemo(
+    () => makeBedPlants4x5(BED_LEFT_CX, BED_BASE_Y, BED_W, FALLEN_INDICES_1997, 199701),
+    []
+  );
+  const rightPlants = useMemo(
+    () => makeBedPlants4x5(BED_RIGHT_CX, BED_BASE_Y, BED_W, FALLEN_INDICES_2004, 200402),
+    []
+  );
+
+  // Beat 1: dry tagged solo pots (no rain!) -> Beat 2: BOTH boxes enter before "When"
+  const beat2Start = fWhen - 16;
+  const soloOp = 1 - easeInOutCubic(progress(frame, beat2Start, 10));
+  const bedEnter = easeOutCubic(progress(frame, beat2Start + 4, 10));
+
+  const ochreWash = easeInOutCubic(progress(frame, fShortSeason, durationInFrames - fShortSeason)) * 0.42;
+
+  // Soil goes pale by itself smoothly inside both boxes all the way through the final drought seconds
+  const soilDryMix = easeInOutCubic(progress(frame, beat2Start + 10, Math.max(90, durationInFrames - beat2Start - 16)));
+
+  // BOTH trays run at the SAME TIME while "When the watering season was short" is said,
+  // coming to rest TOGETHER at 10/20 (50%) and 15/20 (75%) BEFORE "50" is spoken.
+  const runStart = fWhen - 6;
+  const runSpan = Math.max(55, f50 - 4 - runStart);
+  const runT = clamp(progress(frame, runStart, runSpan));
+  const droop1997 = Math.round(runT * FALLEN_INDICES_1997.length);
+  const droop2004 = Math.round(runT * FALLEN_INDICES_2004.length);
+  const alive1997 = TOTAL_PER_TRAY - droop1997;
+  const alive2004 = TOTAL_PER_TRAY - droop2004;
+  const pct1997 = Math.round((alive1997 / TOTAL_PER_TRAY) * 100);
+  const pct2004 = Math.round((alive2004 / TOTAL_PER_TRAY) * 100);
+
+  if (leftPlants.length !== TOTAL_PER_TRAY || rightPlants.length !== TOTAL_PER_TRAY) {
+    throw new Error("s08 assertion failed: each tray must contain 20 seedlings");
+  }
+  if (alive1997 + droop1997 !== TOTAL_PER_TRAY || alive2004 + droop2004 !== TOTAL_PER_TRAY) {
+    throw new Error("s08 survival counts do not sum to 20");
+  }
+  const drawnDead1997 = leftPlants.filter((pl) => pl.droopOrder < droop1997).length;
+  const drawnDead2004 = rightPlants.filter((pl) => pl.droopOrder < droop2004).length;
+  if (drawnDead1997 !== droop1997 || drawnDead2004 !== droop2004) {
+    throw new Error("s08 assertion failed: fallen seedling count does not match state");
+  }
+  if (runT >= 1 && (pct1997 !== 50 || pct2004 !== 75 || alive1997 !== 10 || alive2004 !== 15)) {
+    throw new Error("s08 assertion failed: final counts must be 10/20 = 50% and 15/20 = 75%");
+  }
+  const TILE_ROWS = 5;
+  const TILE_COLS = TOTAL_PER_TRAY; // 20 columns * 5 rows = 100 inlaid tiles (1 column = 1 seedling = 5%)
+  if (TILE_ROWS * TILE_COLS !== 100 || alive1997 * TILE_ROWS !== pct1997 || alive2004 * TILE_ROWS !== pct2004) {
+    throw new Error("s08 assertion failed: 100-tile plank counter must equal living seedlings * 5%");
+  }
+
+  // Each number brightens cleanly as it is spoken
+  const b1997 = easeOutCubic(progress(frame, f50 - 2, 10));
+  const b2004 = easeOutCubic(progress(frame, f75 - 2, 10));
+
+  const labelOp = easeOutCubic(progress(frame, fShortSeason + 6, 12));
+  const bedLabelOp = easeOutCubic(progress(frame, beat2Start + 8, 10));
+
+  const y1997 = yearPillStyle("1997");
+  const y2004 = yearPillStyle("2004");
+
+  const renderBed = (
+    cx: number,
+    plants: BedPlantSpec[],
+    droopedCount: number,
+    counterName: "surv1997" | "surv2004",
+    kind: "1997" | "2004"
+  ) => (
+    <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}>
+      {/* Contact shadow under wooden bed */}
+      <div
+        style={{
+          position: "absolute",
+          left: cx - BED_W * 0.48,
+          top: BED_BASE_Y - 12,
+          width: BED_W * 0.96,
+          height: 30,
+          borderRadius: "50%",
+          background: "rgba(46, 36, 22, 0.28)",
+          filter: "blur(6px)",
+        }}
+      />
+      {/* Bed moist base */}
+      <Img
+        src={mediaSrcHelper("bed_moist.png")}
+        style={{
+          position: "absolute",
+          left: cx - BED_W / 2,
+          top: BED_TOP_Y,
+          width: BED_W,
+          height: BED_H,
+          display: "block",
+        }}
+      />
+      {/* Soil goes pale by itself (bed_dry.png cross-faded cleanly over bed_moist.png) */}
+      {soilDryMix > 0.002 ? (
+        <Img
+          src={mediaSrcHelper("bed_dry.png")}
+          style={{
+            position: "absolute",
+            left: cx - BED_W / 2,
+            top: BED_TOP_Y,
+            width: BED_W,
+            height: BED_H,
+            display: "block",
+            opacity: soilDryMix,
+          }}
+        />
+      ) : null}
+
+      {/* 20 large seedlings (4 rows x 5). Fallen ones lie flat at their own place, straw-yellow & brown with dark edge. */}
+      {plants.map((pl) => {
+        const isDead = pl.droopOrder < droopedCount;
+        const bendDeg = isDead ? pl.fallDir * 85 : idleSway(globalFrame, pl.swaySeed, 0.7);
+        const deadH = pl.height * 0.92;
+        const deadX = pl.x - pl.fallDir * deadH * 0.44;
+        const deadY = pl.soilY - 8;
+        const shadowW = deadH * 0.92;
+        return (
+          <React.Fragment key={pl.id}>
+            {isDead ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: pl.x - shadowW / 2,
+                  top: pl.soilY - 18,
+                  width: shadowW,
+                  height: 12,
+                  borderRadius: "50%",
+                  background: "rgba(42, 28, 14, 0.34)",
+                  pointerEvents: "none",
+                  zIndex: 990 + Math.round(pl.soilY),
+                }}
+              />
+            ) : null}
+            <MustardPlant
+              stage={isDead ? "mustard_wilted" : "mustard_seedling"}
+              x={isDead ? deadX : pl.x}
+              soilY={isDead ? deadY : pl.soilY}
+              height={isDead ? deadH : pl.height}
+              flipX={pl.flipX}
+              swayDeg={bendDeg}
+              scaleY={isDead ? 0.88 : 1}
+              filter={
+                isDead
+                  ? "grayscale(1) sepia(1) saturate(1.9) hue-rotate(-8deg) brightness(0.92) contrast(1.22) drop-shadow(0px 0px 1.6px #2A1C0E) drop-shadow(0px 1.6px 0px #2A1C0E)"
+                  : "saturate(1.32) brightness(1.04) contrast(1.08) drop-shadow(0px 0px 1px #27401B)"
+              }
+              zIndex={isDead ? 1000 + Math.round(pl.soilY) : 15 + Math.round(pl.soilY)}
+            />
+          </React.Fragment>
+        );
+      })}
+
+      {/* Matching wooden stake planted cleanly inside outer front corner */}
+      <PlantTag
+        kind={kind}
+        x={kind === "1997" ? cx - BED_W * 0.405 : cx + BED_W * 0.405}
+        soilY={BED_BASE_Y - BED_H * 0.32}
+        height={102}
+        tiltDeg={kind === "1997" ? -8 : 8}
+        planted
+        zIndex={2500}
+      />
+
+      {/* 100 inlaid percentage tiles on the painted front plank (5 rows x 20 cols = 100; 1 col = 1 seedling = 5%) */}
+      {(() => {
+        const aliveCols = TOTAL_PER_TRAY - droopedCount;
+        const tileW = 28;
+        const tileH = 8;
+        const colGap = 7;
+        const blockGap = 12;
+        const rowGap = 3;
+        const stripW = TILE_COLS * tileW + 16 * colGap + 3 * blockGap;
+        const stripH = TILE_ROWS * tileH + (TILE_ROWS - 1) * rowGap;
+        const left0 = cx - stripW / 2;
+        const top0 = 850;
+        const tiles: React.ReactNode[] = [];
+        for (let r = 0; r < TILE_ROWS; r++) {
+          const ty = top0 + r * (tileH + rowGap);
+          let tx = left0;
+          for (let c = 0; c < TILE_COLS; c++) {
+            const isAliveTile = c < aliveCols;
+            tiles.push(
+              <div
+                key={`t-${r}-${c}`}
+                data-counted={isAliveTile ? counterName : `${counterName}-rest`}
+                style={{
+                  position: "absolute",
+                  left: tx,
+                  top: ty,
+                  width: tileW,
+                  height: tileH,
+                  borderRadius: 1.5,
+                  background: isAliveTile ? "#5A9B3B" : "rgba(96, 70, 44, 0.22)",
+                  border: isAliveTile ? "1px solid #28421B" : "1px solid rgba(58, 38, 20, 0.38)",
+                  boxSizing: "border-box",
+                  boxShadow: isAliveTile ? "inset 0 1px 0 rgba(190, 232, 145, 0.55)" : "none",
+                }}
+              />
+            );
+            tx += tileW + (c % 5 === 4 && c < TILE_COLS - 1 ? blockGap : colGap);
+          }
+        }
+        return (
+          <div style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 2600 }}>
+            <div
+              style={{
+                position: "absolute",
+                left: left0 - 7,
+                top: top0 - 5,
+                width: stripW + 14,
+                height: stripH + 10,
+                borderRadius: 4,
+                background: "rgba(62, 42, 22, 0.16)",
+                boxShadow: "inset 0 1px 2px rgba(42, 26, 12, 0.32)",
+                border: "1px solid rgba(68, 46, 24, 0.28)",
+              }}
+            />
+            {tiles}
+          </div>
+        );
+      })()}
+    </div>
+  );
+
+  const mediaSrcHelper = (name: string) => mediaSrc(name)!;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DCC2", overflow: "hidden" }}>
+      <GreenhouseBackdrop
+        tint="linear-gradient(180deg, rgba(232, 174, 62, 0.28) 0%, rgba(198, 134, 48, 0.16) 100%)"
+        tintOpacity={ochreWash}
+      />
+
+      {/* Warm dry afternoon light sweeping slowly across both boxes while results are read (no rain!) */}
+      {frame >= f50 - 12 ? (
+        <SweepingLightBand
+          cx={lerp(140, 1800, easeInOutCubic(progress(frame, f50 - 12, durationInFrames - (f50 - 12))))}
+          width={420}
+          opacity={Math.sin(progress(frame, f50 - 12, durationInFrames - (f50 - 12)) * Math.PI) * 0.36}
+          zIndex={12}
+        />
+      ) : null}
+
+      {/* Beat 1: dry solo pots with planted year tags (1997 cream, 2004 blue-gray), dry soil & dry air */}
+      {soloOp > 0.005 ? (
+        <div style={{ opacity: soloOp }}>
+          <MustardPlant
+            stage={frame >= fSoilDries - 8 ? "mustard_wilted" : "mustard_budding"}
+            x={640}
+            soilY={potSoilY(975, 415) + 12}
+            height={frame >= fSoilDries - 8 ? 350 : 335}
+            swayDeg={idleSway(globalFrame, 0.6, 0.8)}
+            zIndex={15}
+          />
+          <TerracottaPot x={640} baseY={975} width={415} dryMix={1} zIndex={12} />
+          <PlantTag
+            kind="1997"
+            x={640 - 94}
+            soilY={975 - 102}
+            height={136}
+            showYear
+            planted
+            zIndex={22}
+          />
+
+          <MustardPlant
+            stage={frame >= fMakeSeeds - 4 ? "mustard_seedpod" : "mustard_bloom"}
+            x={1280}
+            soilY={potSoilY(985, 415) + 12}
+            height={395}
+            flipX
+            swayDeg={idleSway(globalFrame, 2.0, 0.8)}
+            zIndex={15}
+          />
+          <TerracottaPot x={1280} baseY={985} width={415} dryMix={1} zIndex={12} />
+          <PlantTag
+            kind="2004"
+            x={1280 + 94}
+            soilY={985 - 102}
+            height={136}
+            showYear
+            planted
+            zIndex={22}
+          />
+        </div>
+      ) : null}
+
+      {/* Beat 2: BOTH boxes stay solidly visible until the end of s08 */}
+      {bedEnter > 0.005 ? (
+        <div style={{ opacity: bedEnter }}>
+          {renderBed(BED_LEFT_CX, leftPlants, droop1997, "surv1997", "1997")}
+          {renderBed(BED_RIGHT_CX, rightPlants, droop2004, "surv2004", "2004")}
+        </div>
+      ) : null}
+
+      {/* Words only — NO thick blue bar */}
+      <Label text="Short-season watering" x={960} y={92} opacity={labelOp} />
+      <Label text="From Wet Site" x={120} y={96} align="left" pill opacity={labelOp} />
+
+      {/* the percent runs with the 100 inlaid front-plank tiles (5 per seedling); no "10/20" in words */}
+      <Label
+        x={BED_LEFT_CX}
+        y={BED_TOP_Y - 58}
+        pill
+        pillBg={b1997 > 0.5 ? "#FFF8E4" : y1997.pillBg}
+        pillBorder={b1997 > 0.5 ? PALETTE.sun : y1997.pillBorder}
+        color={y1997.color}
+        opacity={bedLabelOp * lerp(0.76, 1.0, b1997)}
+      >
+        <span data-fixed-number="ancestral group year">1997: </span>
+        <span data-counter="surv1997" data-total="100" style={{ fontVariantNumeric: "tabular-nums" }}>
+          {pct1997}
+        </span>
+        %
+      </Label>
+      <Label
+        x={BED_RIGHT_CX}
+        y={BED_TOP_Y - 58}
+        pill
+        pillBg={b2004 > 0.5 ? "#6E8998" : y2004.pillBg}
+        pillBorder={b2004 > 0.5 ? PALETTE.sun : y2004.pillBorder}
+        color={y2004.color}
+        opacity={bedLabelOp * lerp(0.76, 1.0, b2004)}
+      >
+        <span data-fixed-number="post-drought group year">2004: </span>
+        <span data-counter="surv2004" data-total="100" style={{ fontVariantNumeric: "tabular-nums" }}>
+          {pct2004}
+        </span>
+        %
+      </Label>
+      <Label text="Plants surviving (%)" x={960} y={986} pill opacity={bedLabelOp} />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s09 — Honest "?" & long season with 1.7x larger untagged pots.
+// NO "Selection history" label! NO thick blue bar! At most 2 labels at once.
+// ============================================================================
+const s09: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+
+  const fUnclear = at("wasn't clear");
+  const fMore = at("more seeds");
+  const fEarlyBad = at("early isn't always better");
+  const fLong = at("long season");
+  const fLate = at("blooming later");
+  const fExtra = at("extra growth");
+
+  const beat2Start = fEarlyBad - 4;
+  const b1Op = 1 - easeInOutCubic(progress(frame, beat2Start, 14));
+  const qScale = easeOutCubic(progress(frame, fUnclear, 16));
+
+  const b2In = easeOutCubic(progress(frame, beat2Start + 8, 16));
+  const b2Out = 1 - easeInOutCubic(progress(frame, durationInFrames - 16, 16));
+  const wetTint = easeInOutCubic(progress(frame, fLong - 10, 30)) * 0.24 * b2Out;
+
+  // Untagged moist pots lifted slightly so "Earlier" and "Later" sit cleanly beneath each pot
+  const potL = { x: 540, baseY: 908, width: 365 };
+  const potR = { x: 1380, baseY: 908, width: 365 };
+  const soilYL = potSoilY(potL.baseY, potL.width) + 12;
+  const soilYR = potSoilY(potR.baseY, potR.width) + 12;
+
+  // Both plants flower FIRST, then both carry pods: smaller / fewer pods on Earlier, much larger / many pods on Later
+  const tEarly = frame - (beat2Start + 10);
+  const earlyStage: PlantStage =
+    tEarly < 22
+      ? "mustard_seedling"
+      : tEarly < 46
+      ? "mustard_budding"
+      : tEarly < 140
+      ? "mustard_bloom"
+      : "mustard_seedpod";
+  const earlyH =
+    tEarly < 22
+      ? lerp(78, 128, easeOutCubic(clamp(tEarly / 22)))
+      : tEarly < 46
+      ? lerp(136, 182, easeOutCubic(clamp((tEarly - 22) / 24)))
+      : tEarly < 140
+      ? 222
+      : 228;
+
+  const tLate = frame - (beat2Start + 10);
+  const lateBloomStart = fLate + 14;
+  const latePodStart = fExtra + 22;
+  const lateStage: PlantStage =
+    tLate < 32
+      ? "mustard_seedling"
+      : frame < lateBloomStart
+      ? "mustard_budding"
+      : frame < latePodStart
+      ? "mustard_bloom"
+      : "mustard_seedpod_tall";
+  const lateH =
+    tLate < 32
+      ? lerp(85, 165, easeOutCubic(clamp(tLate / 32)))
+      : frame < lateBloomStart
+      ? lerp(180, 336, easeOutCubic(progress(frame, beat2Start + 42, Math.max(12, lateBloomStart - (beat2Start + 42)))))
+      : frame < latePodStart
+      ? 375
+      : 405;
+
+  const earlySeedFall = progress(frame, beat2Start + 160, 42);
+  const lateSeedFall = progress(frame, latePodStart + 14, 52);
+
+  const longLabelOp = easeOutCubic(progress(frame, fLong, 12)) * b2Out;
+  const benefitOp = easeOutCubic(progress(frame, fLate + 12, 12)) * b2Out;
+  const earlierOp = easeOutCubic(progress(frame, beat2Start + 12, 12)) * b2Out;
+  const laterOp = easeOutCubic(progress(frame, fLate - 8, 12)) * b2Out;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DCC2", overflow: "hidden" }}>
+      <GreenhouseBackdrop
+        tint="linear-gradient(180deg, rgba(164, 218, 224, 0.36) 0%, rgba(168, 214, 194, 0.14) 100%)"
+        tintOpacity={wetTint}
+      />
+
+      {/* Beat 1: BOTH tagged dry pots with ripe pods side by side, "?" between them */}
+      {b1Op > 0.005 ? (
+        <div style={{ opacity: b1Op }}>
+          <MustardPlant
+            stage="mustard_seedpod"
+            x={520}
+            soilY={potSoilY(982, 390) + 12}
+            height={395}
+            swayDeg={idleSway(globalFrame, 0.9, 0.8)}
+            zIndex={15}
+          />
+          <TerracottaPot x={520} baseY={982} width={390} dryMix={1} zIndex={12} />
+          <PlantTag
+            kind="1997"
+            x={520}
+            soilY={982 - 102}
+            height={136}
+            showYear
+            planted
+            zIndex={22}
+          />
+
+          <MustardPlant
+            stage="mustard_seedpod"
+            x={1400}
+            soilY={potSoilY(988, 390) + 12}
+            height={395}
+            flipX
+            swayDeg={idleSway(globalFrame, 2.1, 0.8)}
+            zIndex={15}
+          />
+          <TerracottaPot x={1400} baseY={988} width={390} dryMix={1} zIndex={12} />
+          <PlantTag
+            kind="2004"
+            x={1400}
+            soilY={988 - 102}
+            height={136}
+            showYear
+            planted
+            zIndex={22}
+          />
+
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 960,
+              top: 445,
+              transform: `translate(-50%, -50%) scale(${qScale.toFixed(3)})`,
+              fontFamily: "Georgia, serif",
+              fontSize: 142,
+              fontWeight: 700,
+              color: PALETTE.ink,
+              background: "rgba(250, 245, 234, 0.92)",
+              borderRadius: "50%",
+              width: 176,
+              height: 176,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxShadow: "0 4px 12px rgba(46,36,22,0.14)",
+              zIndex: 24,
+            }}
+          >
+            ?
+          </div>
+        </div>
+      ) : null}
+
+      {/* Beat 2: fine falling drops + two untagged moist pots (year tags only for "?" picture!) */}
+      {b2In > 0.005 ? (
+        <div style={{ opacity: b2In * b2Out }}>
+          <FallingDrops xMin={340} xMax={1580} yTop={135} yBottom={620} phase={globalFrame} count={26} />
+          <MustardPlant
+            stage={earlyStage}
+            x={potL.x}
+            soilY={soilYL}
+            height={earlyH}
+            swayDeg={idleSway(globalFrame, 0.6, 0.8)}
+            zIndex={15}
+          />
+          <TerracottaPot x={potL.x} baseY={potL.baseY} width={potL.width} dryMix={0} zIndex={12} />
+
+          <MustardPlant
+            stage={lateStage}
+            x={potR.x}
+            soilY={soilYR}
+            height={lateH}
+            flipX
+            swayDeg={idleSway(globalFrame, 2.4, 0.8)}
+            zIndex={15}
+          />
+          <TerracottaPot x={potR.x} baseY={potR.baseY} width={potR.width} dryMix={0} zIndex={12} />
+
+          {earlySeedFall > 0.02 && earlySeedFall < 0.98
+            ? [-22, 0, 22].map((dx, i) => (
+                <SeedDot
+                  key={`e-${i}`}
+                  x={potL.x + dx * (1 + earlySeedFall * 0.6)}
+                  y={lerp(465, soilYL - 8, earlySeedFall * earlySeedFall)}
+                  r={7}
+                  opacity={1 - earlySeedFall * 0.4}
+                  zIndex={22}
+                />
+              ))
+            : null}
+          {lateSeedFall > 0.02 && lateSeedFall < 0.98
+            ? [-88, -72, -56, -40, -24, -8, 8, 24, 40, 56, 72, 88].map((dx, i) => (
+                <SeedDot
+                  key={`l-${i}`}
+                  x={potR.x + dx * (0.85 + lateSeedFall * 0.25)}
+                  y={lerp(340 + (i % 3) * 34, soilYR - 8, lateSeedFall * lateSeedFall)}
+                  r={7}
+                  opacity={1 - lateSeedFall * 0.35}
+                  zIndex={22}
+                />
+              ))
+            : null}
+        </div>
+      ) : null}
+
+      <Label text="Long-season watering" x={960} y={84} opacity={longLabelOp} />
+      <Label text="Possible benefit of later flowering" x={960} y={162} pill opacity={benefitOp} />
+      <Label text="Earlier" x={potL.x} y={974} pill opacity={earlierOp} />
+      <Label text="Later" x={potR.x} y={974} pill opacity={laterOp} />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s10 — Back to the ONE long shared box: 2004 in full flower, 1997 in bud,
+// held all the way to the end card! Rain and sweeping light hit both alike.
+// ============================================================================
+const s10: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+
+  const fSooner = at("bloomed sooner");
+  const fGrow = at("Growing the old generation");
+  const fCond = at("same conditions");
+  const fWeather = at("a reaction to the weather");
+
+  const boxIn = easeOutCubic(progress(frame, 0, 18));
+  const budH = [312, 331, 322, 335, 315];
+
+  const rightOpenFrames = [fSooner - 8, fSooner, fSooner + 8, fSooner + 16, fSooner + 24];
+  const openOrder = [2, 1, 3, 0, 4];
+
+  const rightStages: PlantStage[] = RIGHT_PLANT_XS.map((_, i) =>
+    frame >= rightOpenFrames[openOrder.indexOf(i)] ? "mustard_bloom" : "mustard_budding"
+  );
+  const rightHeights = RIGHT_PLANT_XS.map((_, i) => {
+    const openF = rightOpenFrames[openOrder.indexOf(i)];
+    if (frame < openF) return budH[i];
+    return lerp(budH[i], 430, easeOutCubic(clamp((frame - openF) / 10)));
+  });
+  // 1997 stays in bud held all the way to the end card!
+  const leftStages: PlantStage[] = [
+    "mustard_budding",
+    "mustard_budding",
+    "mustard_budding",
+    "mustard_budding",
+    "mustard_budding",
+  ];
+  const leftHeights = budH;
+
+  const rainOp =
+    easeOutCubic(progress(frame, fGrow + 10, 16)) *
+    (1 - easeInOutCubic(progress(frame, fWeather - 28, 16)));
+  const sunSweepP = progress(frame, fWeather - 24, 64);
+  const sweepOp = Math.sin(sunSweepP * Math.PI) * 0.36;
+  const sweepX = lerp(200, 1740, sunSweepP);
+
+  const labelOp = easeOutCubic(progress(frame, 4, 8));
+  const condOp = easeOutCubic(progress(frame, fCond - 24, 14));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DCC2", overflow: "hidden" }}>
+      <GreenhouseBackdrop />
+      <SweepingLightBand cx={sweepX} width={380} opacity={sweepOp} />
+      <FallingDrops xMin={220} xMax={1700} yTop={125} yBottom={720} phase={globalFrame} count={32} opacity={boxIn} />
+      <RainStreaks phase={globalFrame} opacity={rainOp} />
+
+      <SharedBox
+        leftStages={leftStages}
+        rightStages={rightStages}
+        leftHeights={leftHeights}
+        rightHeights={rightHeights}
+        opacity={boxIn}
+      />
+
+      <Label text="Matched conditions" x={960} y={96} pill opacity={Math.max(labelOp * 0.99, condOp)} />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// s11_end_card — shared STEMhop end card
+// ============================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+// ============================================================================
+// Registered scene map (exact match to script.json!)
+// ============================================================================
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s07b,
+  s07c,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
