@@ -159,7 +159,7 @@ def graft_row(cx, y, r=0.3, sp=0.66):
     return [cell(cx + (i - 1) * sp, y, CREAM, r, donor=True) for i in range(3)]
 
 
-RING_Y, RING_R = CY + 1.3, 0.8
+RING_Y, RING_R = CY - 0.13, 0.72       # the new tube lies UNDER the closed ectoderm, above the graft
 
 
 def card_ring(cx, kind):
@@ -170,8 +170,8 @@ def card_ring(cx, kind):
 
 
 H1_NOTE = "in its own embryo, the dorsal lip mainly\nmakes notochord and dorsal mesoderm"
-STRIP_Y, HOSTLAB_Y, GRAFT_Y, NOTE_Y = CY - 0.4, CY + 0.1, CY - 1.78, CY - 2.68
-RING_DX = -0.45
+STRIP_Y, HOSTLAB_Y, GRAFT_Y, NOTE_Y = CY + 1.42, CY + 2.05, CY - 1.78, CY - 2.68
+RING_DX = 0.0
 
 
 def host_lab(cx):
@@ -189,7 +189,7 @@ def h1_state():
     d["graft"] = graft_row(CX1, GRAFT_Y)
     d["glab"] = lab("graft", CREAM, 26).move_to([CX1 + 1.55, GRAFT_Y, 0])
     d["ring"] = card_ring(CX1, "donor")
-    d["tag"] = lab("tube =\ndonor cells", CREAM, 26, line_spacing=0.8).move_to([CX1 + 1.95, RING_Y, 0])
+    d["tag"] = lab("tube =\ndonor cells", CREAM, 26, line_spacing=0.8).move_to([CX1 + 2.1, RING_Y, 0])
     d["note"] = lab(H1_NOTE, GREY, 26, line_spacing=0.8).move_to([CX1, NOTE_Y, 0])
     fit(d["note"], max_w=6.1)
     return d
@@ -203,19 +203,18 @@ def h2_state():
     d["graft"] = graft_row(CX2, GRAFT_Y)
     d["glab"] = lab("graft", CREAM, 26).move_to([CX2 + 1.55, GRAFT_Y, 0])
     d["ring"] = card_ring(CX2, "host")
-    d["tag"] = lab("tube =\nhost cells", PURPLE, 26, line_spacing=0.8).move_to([CX2 + 1.95, RING_Y, 0])
-    d["arrows"] = VGroup(*[arr([CX2 + 0.66 * k, GRAFT_Y + 0.35, 0], [CX2 + 0.66 * k, STRIP_Y - 0.62, 0], YELLOW, w=5, tip=0.14) for k in (-1, 0, 1)])
+    d["tag"] = lab("tube = host\nectoderm that\nfolded in", PURPLE, 22, line_spacing=0.8).move_to([CX2 + 2.1, RING_Y, 0])
+    d["arrows"] = VGroup(*[arr([CX2 + 0.66 * k, GRAFT_Y + 0.35, 0], [CX2 + 0.66 * k, STRIP_Y - 0.35, 0], YELLOW, w=5, tip=0.18) for k in (-1, 0, 1)])
+    d["arrows2"] = VGroup(*[arr([CX2 + 0.42 * k, GRAFT_Y + 0.28, 0], [CX2 + RING_DX * 0 + 0.42 * k, RING_Y - 0.95, 0], YELLOW, w=5, tip=0.12) for k in (-1, 0, 1)])
     return d
 
 
 def cards_final_mobs():
     """Both cards as they stand at the end of s04: (list of mobjects, dict handles)."""
     s, h = h1_state(), h2_state()
-    for i in (3, 4, 5):
-        h["strip"][i].base.set_stroke(PURPLE).set_fill(PURPLE, 0.5)
     f2 = s["f2"].set_stroke(TEXT)
     mobs = [s["f1"], f2, s["t1"], h["t2"], *s["strip"], s["hl"], *s["graft"], s["glab"], *s["ring"], s["tag"], s["note"],
-            *h["strip"], h["hl"], *h["graft"], h["glab"], *h["ring"], h["tag"], h["arrows"]]
+            *h["strip"], h["hl"], *h["graft"], h["glab"], *h["ring"], h["tag"]]
     return mobs, s, h
 
 
@@ -323,7 +322,12 @@ class S04H2(SpokenScene):
         self.play(LaggedStart(*[GrowArrow(a) for a in h["arrows"]], lag_ratio=0.1), run_time=0.5)
         self.play(*[paint(h["strip"][i], PURPLE) for i in (3, 4, 5)], run_time=0.6)
         self.at("host cells build")
-        self.play(LaggedStart(*[FadeIn(c, scale=0.4) for c in h["ring"]], lag_ratio=0.1), FadeIn(h["tag"]), run_time=1.0)
+        # the three changed cells sink and make the tube; skin closes over it
+        src3 = [h["strip"][i].copy() for i in (3, 4, 5)]
+        self.add(*src3)
+        self.play(*[paint(h["strip"][i], BLUE) for i in (3, 4, 5)], FadeOut(h["arrows"]),
+                  *[ReplacementTransform(VGroup(c), VGroup(*g)) for c, g in zip(src3, (h["ring"][0:2] + h["ring"][7:8], h["ring"][2:5], h["ring"][5:7]))],
+                  FadeIn(h["tag"]), run_time=1.0)
         self.finish()
 
 
@@ -484,46 +488,61 @@ class S10Rise(SpokenScene):
         self.play(*[FadeOut(embs[i]) for i in (0, 1, 3, 4)], run_time=0.9)
         self.at("in the survivors")
         self.play(embs[2].animate.scale(2.6).shift(UP * 0.1), run_time=0.8)
-        # section view of the survivor: host tissue below, ectoderm strip on top, graft inside
-        body = RoundedRectangle(corner_radius=0.3, width=12.4, height=3.1, stroke_color=AMBER, stroke_width=3,
-                                fill_color=AMBER, fill_opacity=0.16).move_to([0, SEC_Y + 0.2, 0])
-        bd = scatter([0, SEC_Y + 0.2], 6.0, 1.4, 60, seed=5, radius=0.05)
+        # section view of the survivor: one unbroken sheet of ectoderm is the surface; host tissue and the graft lie under it
+        SY, lift = 1.35, 0.4
+        body = Rectangle(width=14.6, height=4.7, stroke_width=0, fill_color=AMBER, fill_opacity=0.16).move_to([0, SY - 2.35, 0])
+        bd = scatter([0, SY - 2.7], 6.6, 1.95, 74, seed=5, radius=0.05)
         for d in bd:
             d.set_opacity(0.8)
-        strip = [cell((i - 5) * (1.75 * (TAU - PI * 0.55) / 8), 0.0, BLUE, 0.46) for i in range(11)]
-        graft = [cell((i - 1) * 0.95, -1.65, CREAM, 0.42, donor=True) for i in range(3)]
-        l_host = lab("pigmented host embryo (section)", AMBER_T, 28).move_to([-2.9, -3.65, 0])
-        l_graft = lab("graft", CREAM, 28).move_to([2.2, -1.65, 0])
+        pitch, step = 0.96, (TAU - PI * 0.55) / 8
+        plate = [cell((k - 4) * pitch, SY, BLUE, 0.46) for k in range(9)]
+        skin = {(s, j): cell(s * pitch * (5 + j), SY, BLUE, 0.46) for s in (-1, 1) for j in range(8)}
+        graft = [cell((i - 1) * 0.85, -2.6, CREAM, 0.36, donor=True) for i in range(3)]
+        l_host = lab("inside of the pigmented host (section)", AMBER_T, 28).move_to([-3.6, -3.65, 0])
+        l_graft = lab("graft", CREAM, 28).move_to([2.05, -2.6, 0])
+        ctr, RT_ = np.array([0, SY - 2.1, 0]), 1.0
+        ring = [ctr + RT_ * np.array([np.cos(a_), np.sin(a_), 0]) for a_ in [-PI / 2 + TAU * (k - 4) / 9 for k in range(9)]]
+
+        def place(up, bend, close):
+            # The sheet never breaks: the skin on each side always starts where the plate's edge ends.
+            al = max(bend, 1e-3)
+            rad = 4 * pitch / (4 * step) / al if bend < 1e-3 else (pitch / step) / al * (1 - 0.18 * bend)
+            tip = rad * (1 - np.cos(4 * step * al))
+            ty = SY + lift * up + 0.1 * bend
+            tx = rad * np.sin(4 * step * al)
+            c3 = close * close * (3 - 2 * close)
+            for k, c in enumerate(plate):
+                th = (k - 4) * step * al
+                u = np.array([rad * np.sin(th), ty - tip + rad * (1 - np.cos(th)), 0])
+                c.move_to(u + (ring[k] - u) * c3)
+                c.set(width=2 * 0.46 * (1 - 0.28 * c3))
+            for i_, c in enumerate(graft):       # the graft lies against the underside of the plate all the way
+                c.move_to([(i_ - 1) * 0.85, plate[4].get_y() - plate[4].width / 2 - 0.42, 0])
+            l_graft.next_to(graft[2], RIGHT, buff=0.25)
+            for (s, j), c in skin.items():
+                open_x = tx + pitch * (j + 0.97)
+                open_y = SY + (ty - SY) * (max(0.0, 0.62 - 0.4 * j) if bend < 1e-3 else max(0.0, 0.75 - 0.35 * j))
+                c.move_to([s * (open_x + (pitch * (j + 0.5) - open_x) * c3), open_y + (SY - open_y) * c3, 0])
+
+        place(0, 0, 0)
+        everything = VGroup(*plate, *skin.values(), *graft, l_graft)
         self.at("second neural plate")
-        self.play(FadeOut(embs[2]), FadeIn(body), FadeIn(bd), FadeIn(VGroup(*strip), lag_ratio=0.02), FadeIn(VGroup(*graft)),
-                  FadeIn(l_host), FadeIn(l_graft), run_time=0.5)
-        plate = list(range(1, 10))
-        l_plate = lab("second neural plate", TEXT, 34).move_to([3.8, 1.45, 0])
-        self.play(*[paint(strip[i], GREY) for i in plate], FadeIn(l_plate), run_time=0.5)
+        self.play(FadeOut(embs[2]), FadeIn(body), FadeIn(bd), FadeIn(everything, lag_ratio=0.02),
+                  FadeIn(l_host), run_time=0.5)
+        l_plate = lab("second neural plate", TEXT, 34).move_to([0, 3.0, 0])
+        self.play(*[paint(c, GREY) for c in plate], FadeIn(l_plate), run_time=0.5)
         self.at("rose")
-        self.play(*[strip[i].animate.shift(UP * 0.55) for i in plate], l_plate.animate.shift(UP * 0.3), run_time=0.6)
-        ctr = [0, 1.2]
+        self.play(UpdateFromAlphaFunc(everything, lambda m, t: place(t, 0, 0)), run_time=0.6)
         self.at("folded")
-        # Bend a chain with fixed arc length, so adjacent cells stay apart
-        # throughout folding, rather than crossing on straight tween paths.
-        def bend_plate(group, alpha):
-            step = (TAU - PI * 0.55) / 8
-            for k, c in enumerate(group):
-                theta = (k - 4) * step * alpha
-                if alpha < 1e-6:
-                    x, rise = (k - 4) * step * 1.75, 0
-                else:
-                    radius = 1.75 / alpha
-                    x, rise = radius * np.sin(theta), radius * (1 - np.cos(theta))
-                c.move_to([x, 0.55 - 1.1 * alpha + rise, 0])
-        self.play(UpdateFromAlphaFunc(VGroup(*[strip[i] for i in plate]), bend_plate),
-                  FadeOut(l_plate), run_time=1.0)
-        # Preserve the U's cell ordering when the opening closes.
-        cp = ring_pos(9, ctr, 1.75, off=0, start=-PI / 2 - TAU * 4 / 9)
+        self.play(UpdateFromAlphaFunc(everything, lambda m, t: place(1, t, 0)), FadeOut(l_plate), run_time=1.0)
         self.at("closed into")
-        self.play(*[strip[i].animate.move_to(cp[k]) for k, i in enumerate(plate)], run_time=0.8)
-        l_tube = lab("second neural tube", TEXT, 30).move_to([4.3, 1.55, 0])
-        self.play(FadeIn(l_tube), run_time=0.4)
+        lumen_ = Circle(radius=RT_ - 0.2, stroke_width=0, fill_color=BG, fill_opacity=1).move_to(ctr).set_z_index(-0.5)
+        for m_ in (body, bd):
+            m_.set_z_index(-1)
+        self.play(UpdateFromAlphaFunc(everything, lambda m, t: place(1, 1, t)), run_time=0.8)
+        l_tube = lab("second neural tube", TEXT, 30).move_to([3.6, ctr[1], 0]).add_background_rectangle(color="#2E241C", opacity=1, buff=0.08)
+        l_skin = lab("skin closed over it", BLUE, 28).move_to([0, 2.25, 0])
+        self.play(FadeIn(lumen_), FadeIn(l_tube), FadeIn(l_skin), run_time=0.4)
         self.finish()
 
 
@@ -750,11 +769,10 @@ class S17Won(SpokenScene):
         self.at("made a neural tube")
         self.play(*[Indicate(c, color=YELLOW, scale_factor=1.2) for c in h["ring"]], run_time=0.8)
         # card 1: the graft's own cells became notochord
-        noto = cell(CX1 - 1.3, RING_Y, CREAM, 0.5, donor=True)
-        new_tag = lab("graft's own cells\nbecame notochord", CREAM, 26, line_spacing=0.8).move_to([CX1 + 1.3, RING_Y, 0])
+        noto = cell(CX1, GRAFT_Y, CREAM, 0.42, donor=True)
+        new_tag = lab("graft's own cells\nbecame notochord", CREAM, 26, line_spacing=0.8).move_to([CX1, RING_Y, 0])
         self.at("for the tube")
-        self.play(*[ReplacementTransform(c, noto) if k == 0 else FadeOut(c) for k, c in enumerate(s["ring"])],
-                  FadeOut(s["tag"]), run_time=0.6)
+        self.play(*[FadeOut(c) for c in s["ring"]], ReplacementTransform(VGroup(*s["graft"]), VGroup(noto)), FadeOut(s["glab"]), FadeOut(s["tag"]), run_time=0.6)
         self.play(FadeIn(new_tag), s["f1"].animate.set_stroke(CREAM, width=5), run_time=0.5)
         self.at("induction explained")
         self.play(FadeIn(both, shift=UP * 0.1), run_time=0.4)
@@ -816,12 +834,8 @@ def somite(c):
 
 
 def fate_chips():
-    """vertebra and muscle chips under each somite."""
-    out = []
-    for c in (SOM_L, SOM_R):
-        out.append(chip("vertebra", GREEN, 26).move_to([c[0], c[1] - 1.1, 0]))
-        out.append(chip("muscle", GREEN, 26).move_to([c[0], c[1] - 1.8, 0]))
-    return VGroup(*out)
+    """what each somite turns into later, as words: these are not parts lying under it"""
+    return VGroup(*[lab("later makes\nvertebrae\nand muscle", GREEN, 24, line_spacing=0.8).move_to([c[0], c[1] - 1.35, 0]) for c in (SOM_L, SOM_R)])
 
 
 class S19Roles(SpokenScene):
@@ -891,20 +905,16 @@ class S20Role3(SpokenScene):
         self.play(FadeOut(nums3), FadeIn(r[2]), run_time=0.4)
         plate = [cell(AXC + (i - 3) * 0.85, 3.0, BLUE, 0.26, dots=True) for i in range(7)]
         self.play(FadeIn(VGroup(*plate), lag_ratio=0.08), run_time=0.7)
-        cp = ring_pos(7, TUBE_C, 0.95)
+        cp = ring_pos(7, [AXC, TUBE_C[1] - 0.12], 0.78)
         op = open_pos(7, TUBE_C, 0.95)
         self.at("to become a neural tube")
         self.play(*[paint(c, PURPLE) for c in plate], FadeOut(ghost), run_time=0.4)
         self.play(*[plate[i].animate.move_to(op[i]) for i in range(7)], run_time=0.8)
-        self.play(*[plate[i].animate.move_to(cp[i]) for i in range(7)], run_time=0.6)
-        left, right = AXC - 3.5, AXC + 3.5
-        l_org = T("organizer", 52, CREAM, font=TITLE_FONT, weight=BOLD)
+        skin = [cell(AXC + (i - 4.5) * 0.62, 2.62, BLUE, 0.22, dots=True) for i in range(10)]
+        self.play(*[plate[i].animate.move_to(cp[i]) for i in range(7)], LaggedStart(*[FadeIn(c) for c in skin], lag_ratio=0.03), run_time=0.6)
+        l_org = T("the graft: organizer", 40, CREAM, font=TITLE_FONT, weight=BOLD).move_to([AXC, -2.95, 0])
         self.at("the name organizer")
-        l_org.move_to([AXC, 3.45, 0])
-        top = VGroup(Line([left, 3.0, 0], [right, 3.0, 0], color=CREAM, stroke_width=4),
-                     Line([left, 3.0, 0], [left, 2.75, 0], color=CREAM, stroke_width=4),
-                     Line([right, 3.0, 0], [right, 2.75, 0], color=CREAM, stroke_width=4))
-        self.play(Create(top), FadeIn(l_org, shift=UP * 0.1), run_time=0.8)
+        self.play(FadeIn(l_org, shift=UP * 0.1), Indicate(noto, color=YELLOW, scale_factor=1.12), run_time=0.8)
         self.finish()
 
 
@@ -1188,19 +1198,19 @@ class S26Beat(NarratedScene):
 class S27Take(SpokenScene):
     def construct(self):
         cx = -3.3
-        strip = [cell(cx + (i - 4) * 0.78, -1.0, BLUE, 0.36, dots=True) for i in range(9)]
+        strip = [cell(cx + (i - 4) * 0.78, 2.45, BLUE, 0.36, dots=True) for i in range(9)]
         graft = [cell(cx + (i - 1) * 0.78, -2.1, CREAM, 0.36, donor=True) for i in range(3)]
-        pos = ring_pos(9, [cx, 1.3], 1.2)
+        pos = ring_pos(9, [cx, 0.3], 1.2)
         tube = [cell(p[0], p[1], PURPLE, 0.36, dots=True) for p in pos]
         tube[0].base.set_fill(CREAM, 0.85)          # one pale graft cell on the floor: "most of the tube"
         for d in list(tube[0])[1:]:
             tube[0].remove(d)
         t1 = T("Host cells built\nthe second neural tube", 40, TEXT, font=TITLE_FONT, line_spacing=0.9).move_to([3.4, 1.4, 0])
-        tag = lab("most of the tube: host cells", TEXT, 32).move_to([cx, 3.5, 0])
+        tag = lab("most of the tube: host cells", TEXT, 32).move_to([cx, -3.0, 0])
         t2 = T("at the graft", 40, YELLOW, font=TITLE_FONT).move_to([3.4, -0.3, 0])
         t3 = T("while they could\nstill answer", 40, BLUE, font=TITLE_FONT, line_spacing=0.9).move_to([3.4, -1.9, 0])
         g_lab = lab("graft", CREAM, 26).move_to([cx + 1.75, -2.1, 0])
-        resp = lab("host ectoderm: able to answer", BLUE, 26).move_to([cx, -3.1, 0])
+        resp = lab("host ectoderm: able to answer", BLUE, 26).move_to([cx, 3.15, 0])
         self.play(FadeIn(VGroup(*strip), lag_ratio=0.03), FadeIn(VGroup(*graft)), FadeIn(g_lab), run_time=0.6)
         self.at("host cells built")
         self.play(FadeIn(t1, shift=UP * 0.1), LaggedStart(*[FadeIn(c, scale=0.4) for c in tube], lag_ratio=0.08), FadeIn(tag), run_time=1.2)

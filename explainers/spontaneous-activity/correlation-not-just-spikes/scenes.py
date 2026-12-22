@@ -135,45 +135,40 @@ FOFF = np.array([0.0, -0.3, 0.0])
 
 
 def frog_parts():
+    """Head of a frog from above, snout at the left, with the brain inside it drawn large. The midbrain roof is two tectal
+    lobes; each eye's axons cross under the brain (optic chiasm) to the lobe of the OTHER side."""
     d = {}
-    # Dorsal head: paired protruding eye sockets, broad snout, tapered jaw.
-    pts = [(-6.2, 0.0), (-5.9, 1.0), (-5.1, 1.4), (-4.9, 2.35),
-           (-4.0, 2.7), (-3.1, 2.15), (-1.5, 2.0), (2.8, 1.75),
-           (5.9, 0.8), (6.2, -0.6), (5.0, -2.2), (1.8, -2.8),
-           (-1.6, -2.75), (-3.1, -2.1), (-4.0, -2.55),
-           (-4.9, -2.2), (-5.2, -1.3), (-6.0, -0.8)]
-    body = VMobject()
-    body.set_points_smoothly([np.array([x, y, 0.0]) + FOFF for x, y in pts + [pts[0]]])
-    body.set_stroke(LIGHT, 4).set_fill(GREY, 0.12)
-    mouth = VMobject()
-    mouth.set_points_smoothly([np.array([x, y, 0.0]) + FOFF for x, y in
-                             [(-6.0, -0.25), (-5.3, -0.6), (-4.4, -0.55), (-3.1, -0.2)]])
-    mouth.set_stroke(LIGHT, 4).set_fill(opacity=0)
-    nostrils = VGroup(*[Ellipse(width=0.18, height=0.3, color=LIGHT, fill_opacity=0.7)
-                           .move_to(np.array([-5.45, y, 0.0]) + FOFF) for y in (0.45, -0.85)])
-    far_eye = VGroup(Circle(radius=0.58, stroke_color=LIGHT, stroke_width=4,
-                           fill_color=GREY, fill_opacity=0.3),
-                     Ellipse(width=0.16, height=0.65, color=LIGHT, fill_opacity=1))
-    far_eye.move_to(np.array([-4.05, -1.65, 0]) + FOFF)
-    d["head"] = VGroup(body, mouth, nostrils, far_eye)
-    eye_pos = np.array([-4.05, 1.65, 0]) + FOFF
-    d["eyeA"] = VGroup(Circle(radius=0.65, stroke_color=BLUE, stroke_width=4,
-                             fill_color=BLUE, fill_opacity=0.4),
-                       Ellipse(width=0.18, height=0.72, color=TEXT, fill_opacity=1)).move_to(eye_pos)
-    d["eyeB"] = VGroup(Circle(radius=0.65, stroke_color=ORANGE, stroke_width=4,
-                             fill_color=ORANGE, fill_opacity=0.4),
-                       Ellipse(width=0.18, height=0.72, color=TEXT, fill_opacity=1))
-    d["eyeB"].move_to(np.array([-0.6, 2.1, 0]) + FOFF)
-    d["tect"] = RoundedRectangle(corner_radius=0.6, width=4.8, height=3.2, stroke_color=PURPLE, stroke_width=4,
-                                 fill_color=PURPLE, fill_opacity=0.25).move_to(np.array([2.9, -0.1, 0]) + FOFF)
-    d["lt"] = T("optic tectum", 28, PURPLE).move_to(np.array([2.9, -2.2, 0]) + FOFF)
-    d["la"] = T("eye", 26, BLUE).move_to(np.array([-4.0, 2.95, 0]) + FOFF)
-    d["lb"] = T("extra eye", 26, ORANGE).move_to(np.array([-0.6, 3.15, 0]) + FOFF)
-    d["lh"] = T("frog", 28, LIGHT).move_to(np.array([-1.6, -1.8, 0]) + FOFF)
-    d["axA"] = VGroup(*[Line(np.array([-3.4, 1.45, 0]) + FOFF, np.array([0.5, y, 0]) + FOFF,
-                             color=BLUE, stroke_width=4) for y in (0.8, 0.4, 0.0)])
-    d["axB"] = VGroup(*[Line(np.array([-0.2, 1.5, 0]) + FOFF, np.array([0.5, y, 0]) + FOFF,
-                             color=ORANGE, stroke_width=4) for y in (0.6, 0.2, -0.2)])
+    V = lambda q: [np.array([x, y, 0.0]) + FOFF for x, y in q]
+    up = [(7.6, 2.75), (5.5, 2.9), (3.0, 2.8), (.4, 2.7), (-1.6, 2.65), (-2.7, 2.95), (-3.7, 2.75), (-4.5, 1.95), (-5.6, 1.15), (-6.25, .35)]
+    body = VMobject().set_points_smoothly(V(up + [(x, -y) for x, y in up[::-1]]))
+    body.set_stroke(LIGHT, 4).set_fill(GREY, 0.10)
+    nostrils = VGroup(*[Ellipse(width=0.28, height=0.16, color=LIGHT, fill_opacity=0.7).move_to(V([(-5.75, s * .42)])[0]) for s in (1, -1)])
+    # brain: olfactory bulbs and cerebral hemispheres, diencephalon, two tectal lobes, thin cerebellum, medulla, cord
+    kw = dict(color=LIGHT, stroke_width=2.5, fill_color=GREY, fill_opacity=.22)
+    brainp = VGroup(*[Ellipse(width=2.5, height=1.72, **kw).move_to(V([(1.35, s * .92)])[0]) for s in (1, -1)], *[Ellipse(width=2.1, height=.72, **kw).move_to(V([(-1.75, s * .4)])[0]) for s in (1, -1)],
+                    RoundedRectangle(width=.9, height=.9, corner_radius=.25, **kw).move_to(V([(-.45, 0)])[0]),
+                    Polygon(*V([(2.6, .62), (4.6, .42), (7.6, .28), (7.6, -.28), (4.6, -.42), (2.6, -.62)]), **kw),
+                    RoundedRectangle(width=.3, height=1.5, corner_radius=.14, **kw).move_to(V([(2.72, 0)])[0]))
+    lobe = lambda s: Ellipse(width=2.5, height=1.72, stroke_color=PURPLE, stroke_width=4, fill_color=PURPLE, fill_opacity=.28).move_to(V([(1.35, s * .92)])[0])
+    d["tect"] = VGroup(lobe(1), lobe(-1))
+    ey = {s: V([(-3.1, s * 2.05)])[0] for s in (1, -1)}
+    def eye(p, c, fo=.4):
+        return VGroup(Circle(radius=.62, stroke_color=c, stroke_width=4, fill_color=c, fill_opacity=fo), Ellipse(width=.72, height=.2, color=TEXT if c != LIGHT else LIGHT, fill_opacity=1)).move_to(p)
+    far = eye(ey[-1], LIGHT, .2)
+    def fib(pts, c, w=4, op=1.0):
+        return VMobject(stroke_color=c, stroke_width=w, stroke_opacity=op).set_points_smoothly(V(pts))
+    farax = VGroup(*[fib([(-2.55, -1.75), (-1.5, -1.05), (-.55, -.12 + .1 * j), (.1, .5), (.55 + .5 * j, .95 + .12 * j)], LIGHT, 3, .45) for j in (0, 1, 2)])
+    farax.add(T("optic chiasm,\nunder the brain", 22, LIGHT, line_spacing=.7).move_to(V([(-.35, 2.05)])[0]), Line(*V([(-.42, 1.7), (-.47, .42)]), color=LIGHT, stroke_width=2))
+    d["head"] = VGroup(body, nostrils, brainp, far)
+    d["farax"] = farax
+    d["eyeA"] = eye(ey[1], BLUE)
+    d["eyeB"] = eye(V([(-4.75, .55)])[0], ORANGE).scale(.85)
+    d["lt"] = VGroup(T("optic tectum: two lobes", 28, PURPLE).move_to(V([(4.55, 2.15)])[0]), Line(*V([(3.6, 1.85), (2.45, 1.25)]), color=PURPLE, stroke_width=2.5))
+    d["la"] = T("eye", 26, BLUE).move_to(V([(-2.05, 2.25)])[0])
+    d["lb"] = T("extra eye", 26, ORANGE).move_to(V([(-6.05, 1.75)])[0])
+    d["lh"] = T("frog, head from above", 28, LIGHT).move_to(V([(4.6, -2.2)])[0])
+    d["axA"] = VGroup(*[fib([(-2.55, 1.75), (-1.5, 1.05), (-.55, .12 - .1 * j), (.1, -.5), (.55 + .5 * j, -.95 - .12 * j)], BLUE) for j in (0, 1, 2)])
+    d["axB"] = VGroup(*[fib([(-4.25, .5), (-3.2, .32), (-1.9, .12), (-.75, -.02 - .08 * j), (.05, -.62), (.8 + .5 * j, -1.2 + .1 * j)], ORANGE) for j in (0, 1, 2)])
     return d
 
 
@@ -570,7 +565,7 @@ class S11bClaim(SpokenScene):
 
 
 def build_frog_still(p, with_b=False):
-    items = [p["head"], p["eyeA"], p["la"], p["tect"], p["lt"], p["axA"], p["lh"]]
+    items = [p["head"], p["farax"], p["eyeA"], p["la"], p["tect"], p["lt"], p["axA"], p["lh"]]
     if with_b:
         items += [p["eyeB"], p["lb"], p["axB"]]
     return items
@@ -585,7 +580,7 @@ class S12Frog(SpokenScene):
         self.at("axons")
         self.play(FadeIn(p["eyeA"]), FadeIn(p["la"]), run_time=0.5)
         self.at("from one")
-        self.play(Create(p["axA"], lag_ratio=0.2), run_time=0.9)
+        self.play(Create(p["axA"], lag_ratio=0.2), FadeIn(p["farax"]), run_time=0.9)
         self.finish()
 
 
@@ -593,7 +588,7 @@ class S13Third(SpokenScene):
     def construct(self):
         p = frog_parts()
         cr = credit("Constantine-Paton and Law, 1978", 3.5)
-        lh2 = T("frog embryo", 28, LIGHT).move_to(p["lh"].get_center())
+        lh2 = T("eye added in the embryo", 28, LIGHT).move_to(p["lh"].get_center())
         self.add(*build_frog_still(p))
         self.play(FadeIn(cr), run_time=0.6)
         self.at("frog embryos")
@@ -603,7 +598,7 @@ class S13Third(SpokenScene):
         self.at("so two eyes")
         self.play(Create(p["axB"], lag_ratio=0.2), run_time=0.9)
         self.at("shared one")
-        self.play(Indicate(p["tect"], color=PURPLE, scale_factor=1.06), run_time=0.8)
+        self.play(Indicate(p["tect"][1], color=PURPLE, scale_factor=1.06), FadeIn(T("one lobe, two eyes", 28, TEXT).move_to(np.array([-.6, -2.3, 0]) + FOFF)), run_time=0.8)
         self.finish()
 
 
@@ -614,12 +609,12 @@ class S14Stripes(SpokenScene):
         lab_a = T("alternating stripes", 30, TEXT).move_to([0, 3.45, 0])
         lab_n = T("alternating stripes, where none normally exist", 30, TEXT).move_to([0, 3.45, 0])
         leg = legend_eyes(-2.95)
-        lh2 = T("frog embryo", 28, LIGHT).move_to(p["lh"].get_center())
-        gone = VGroup(p["head"], p["eyeA"], p["eyeB"], p["la"], p["lb"], p["axA"], p["axB"], lh2, p["lt"])
+        lh2 = T("eye added in the embryo", 28, LIGHT).move_to(p["lh"].get_center())
+        gone = VGroup(p["head"], p["eyeA"], p["eyeB"], p["la"], p["lb"], p["axA"], p["axB"], lh2, p["lt"], p["farax"], p["tect"][0])
         self.add(*build_frog_still(p, True), lh2)
         self.remove(p["lh"])
         self.at("The two projections")
-        self.play(FadeOut(gone), ReplacementTransform(p["tect"], tect), FadeIn(lab), FadeIn(leg), run_time=1.3)
+        self.play(FadeOut(gone), FadeOut(p["tect"][1]), FadeIn(tect, scale=0.7), FadeIn(T("one lobe, turned: front is up", 24, LIGHT).move_to([2.9, 2.55, 0])), FadeIn(lab), FadeIn(leg), run_time=1.3)
         self.at("alternating stripes")
         self.play(FadeIn(stripes, lag_ratio=0.12), FadeIn(lab_a), run_time=1.4)
         self.at("where none")

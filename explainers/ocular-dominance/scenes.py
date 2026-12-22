@@ -104,39 +104,62 @@ def cortex_strip(colors, cx, cy):
 BC = np.array([0.0, -0.35, 0.0])
 EYE_R = np.array([3.4, 3.4, 0.0])     # the animal's right eye is on the viewer's right (seen from above, front up)
 EYE_L = np.array([-3.4, 3.4, 0.0])
-LGN_C = np.array([-2.9, 0.8, 0.0])    # left hemisphere
-V1_C = np.array([-2.4, -2.25, 0.0])
+LGN_C = np.array([-2.95, 0.35, 0.0])   # left hemisphere
+V1_C = np.array([-1.45, -2.55, 0.0])   # at the back, beside the midline
+
+
+def fibre(pts, color, w=6, op=1.0):
+    m = VMobject(stroke_color=color, stroke_width=w, stroke_opacity=op).set_points_smoothly([np.array([x, y, 0.0]) for x, y in pts])
+    return m
+
+
+PALE = 0.42     # the right half of the brain is whole but paler: the film records from the left half
 
 
 def brain():
+    """Seen from above, front up. Each optic nerve splits at the chiasm: the inner half of each eye crosses, the outer half
+    stays. So each LGN, and each visual cortex, gets both eyes (orange and blue)."""
     d = {}
     d["out"] = Ellipse(width=12.0, height=6.8, stroke_color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.06).move_to(BC)
-    d["mid"] = DashedLine([0, 3.0, 0], [0, -3.7, 0], color=GREY, stroke_width=2, dash_length=0.12).set_opacity(0.5)
-    d["front"] = T("front", 28, GREY).move_to([0.75, 2.55, 0])
-    d["back"] = T("back", 28, GREY).move_to([0.75, -3.3, 0])
+    d["mid"] = DashedLine([0, 0.9, 0], [0, -3.7, 0], color=GREY, stroke_width=2, dash_length=0.12).set_opacity(0.5)
+    d["front"] = T("front", 26, GREY).move_to([0, 2.75, 0])
+    d["back"] = T("back", 28, GREY).move_to([0, -3.35, 0]).add_background_rectangle(color=BG, opacity=0.8, buff=0.05)
     d["eR"] = make_eye(ORANGE, 0.5).move_to(EYE_R)
     d["eL"] = make_eye(BLUE, 0.5).move_to(EYE_L)
-    kr = VGroup(make_eye(ORANGE, 0.36), T("right eye", 32, ORANGE))
-    kr[1].next_to(kr[0], RIGHT, buff=0.25)
-    kl = VGroup(make_eye(BLUE, 0.36), T("left eye", 32, BLUE))
-    kl[1].next_to(kl[0], RIGHT, buff=0.25)
-    d["key"] = VGroup(kr, kl).arrange(DOWN, aligned_edge=LEFT, buff=0.45).move_to([3.0, -0.35, 0])
-    d["lgn"] = Ellipse(width=2.3, height=1.25, stroke_color=GREY, stroke_width=3, fill_color=TEXT, fill_opacity=0.18).move_to(LGN_C)
-    d["v1"] = RoundedRectangle(corner_radius=0.2, width=3.5, height=1.0, stroke_color=GREY, stroke_width=3,
-                               fill_color=GREY, fill_opacity=0.32).move_to(V1_C)
-    d["aR"] = arr([3.4, 3.1, 0], [-1.9, 1.25, 0], ORANGE, 7)
-    d["aL"] = arr([-3.4, 3.1, 0], [-3.5, 1.42, 0], BLUE, 7)
-    d["bR"] = arr([-3.7, 0.18, 0], [-3.7, -1.72, 0], ORANGE, 7)
-    d["bL"] = arr([-2.1, 0.18, 0], [-1.7, -1.72, 0], BLUE, 7)
+    d["key"] = VGroup(T("left eye", 26, BLUE).move_to([-5.0, 3.45, 0]), T("right eye", 26, ORANGE).move_to([5.0, 3.45, 0]))
+    d["lgn"] = Ellipse(width=1.9, height=1.05, stroke_color=GREY, stroke_width=3, fill_color=TEXT, fill_opacity=0.18).move_to(LGN_C)
+    d["lgnR"] = VGroup(d["lgn"].copy().move_to(LGN_C * [-1, 1, 1]).set_stroke(opacity=PALE).set_fill(opacity=0.09),
+                       T("LGN", 26, GREY).move_to([1.35, -0.12, 0]).set_opacity(0.75))
+    box = RoundedRectangle(corner_radius=0.2, width=2.3, height=1.0, stroke_color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.32)
+    d["v1"] = box.copy().move_to(V1_C)
+    d["v1R"] = VGroup(box.copy().move_to(V1_C * [-1, 1, 1]).set_stroke(opacity=PALE).set_fill(opacity=0.14),
+                      T("visual\ncortex", 24, GREY, line_spacing=0.7).move_to(V1_C * [-1, 1, 1]).set_opacity(0.75))
+    # optic nerves, chiasm, tracts. s = side of the eye (-1 left, +1 right)
+    def outer(s, c, op):
+        return fibre([(s * 3.55, 3.13), (s * 2.1, 2.3), (s * 0.95, 1.82), (s * 0.42, 1.42), (s * 0.72, 1.08), (s * 1.5, 0.8), (s * (-LGN_C[0]) - s * 0.62, LGN_C[1] + 0.12)], c, 6, op)
+    def inner(s, c, op):
+        return fibre([(s * 3.25, 3.13), (s * 1.9, 2.2), (s * 0.45, 1.62), (-s * 0.45, 1.2), (-s * 1.4, 0.62), (-s * (-LGN_C[0]) + s * 0.62, LGN_C[1] - 0.18)], c, 6, op)
+    d["aR"] = VGroup(inner(1, ORANGE, 1.0), outer(1, ORANGE, PALE))
+    d["aL"] = VGroup(outer(-1, BLUE, 1.0), inner(-1, BLUE, PALE))
+    def rad(side, c, lane, op):
+        x0 = side * (-LGN_C[0])
+        return fibre([(x0 + side * (0.25 + lane), LGN_C[1] - 0.42), (x0 + side * (0.75 + lane), -0.95), (x0 + side * (0.2 + lane), -1.95), (side * (-V1_C[0] + 1.18), V1_C[1] - 0.18 + 0.7 * lane)], c, 6, op)
+    d["bR"] = VGroup(rad(-1, ORANGE, 0.0, 1.0), rad(1, ORANGE, 0.0, PALE))
+    d["bL"] = VGroup(rad(-1, BLUE, 0.35, 1.0), rad(1, BLUE, 0.35, PALE))
+    d["chi"] = VGroup(T("optic chiasm", 24, GREY).move_to([2.55, 1.62, 0]), Line([1.55, 1.62, 0], [0.07, 1.43, 0], color=GREY, stroke_width=2))
     return d
 
 
-def v1_label(text="visual cortex", size=24):
-    return T(text, size, TEXT).move_to(V1_C)
+def v1_label(text="visual\ncortex", size=24):
+    return T(text, size, TEXT, line_spacing=0.7).move_to(V1_C)
 
 
 def lgn_label():
-    return T("LGN", 28, TEXT, weight=BOLD).move_to([-2.9, -0.45, 0])
+    return T("LGN", 28, TEXT, weight=BOLD).move_to([-1.35, -0.12, 0])
+
+
+# colour of the six LGN layers, top (6) to bottom (1), left hemisphere: opposite eye in 6, 4, 1; same-side eye in 5, 3, 2
+LAYER = [ORANGE, BLUE, ORANGE, BLUE, BLUE, ORANGE]
 
 
 # ------------------------------------------------------------------ the LGN stack (scenes 4, 5)
@@ -149,29 +172,25 @@ def lgn_stack():
                                   fill_color=GREY, fill_opacity=0.05).move_to([0, 0, 0])
     d["slabs"] = VGroup(*[Rectangle(width=7.8, height=0.6, stroke_color=GREY, stroke_width=2, fill_color=GREY,
                                     fill_opacity=0.12).move_to([0, y, 0]) for y in SLAB_Y])
-    d["lines"] = VGroup(*[arr([-6.3, y, 0], [-4.0, y, 0], ORANGE if i % 2 == 0 else BLUE, 6, tip=0.2)
+    d["lines"] = VGroup(*[arr([-6.3, y, 0], [-4.0, y, 0], LAYER[i], 6, tip=0.2)
                           for i, y in enumerate(SLAB_Y)])
     d["cells"] = VGroup(*[Circle(radius=0.2, stroke_color=GREY, stroke_width=2, fill_color=GREY, fill_opacity=0.1)
                           .move_to([x, y, 0]) for y in SLAB_Y for x in np.arange(-3.0, 3.01, 1.0)])
     d["name"] = T("LGN", 30, TEXT, weight=BOLD).move_to([0, 3.15, 0])
     d["fromR"] = T("from the right eye", 24, ORANGE).move_to([-5.0, 3.3, 0])
     d["fromL"] = T("from the left eye", 24, BLUE).move_to([-5.0, 2.8, 0])
-    d["tag"] = T("six layers drawn, schematic", 22, GREY).move_to([0, -3.3, 0])
+    d["tag"] = T("left LGN, six layers as in the macaque · schematic", 22, GREY).move_to([0, -3.3, 0])
     return d
 
 
 def color_slabs(d):
-    anims = []
-    for i, s in enumerate(d["slabs"]):
-        c = ORANGE if i % 2 == 0 else BLUE
-        anims.append(s.animate.set_stroke(c).set_fill(c, 0.28))
-    return anims
+    return [s.animate.set_stroke(LAYER[i]).set_fill(LAYER[i], 0.28) for i, s in enumerate(d["slabs"])]
 
 
 def color_cells(d, skip=()):
     anims = []
     for i, y in enumerate(SLAB_Y):
-        c = ORANGE if i % 2 == 0 else BLUE
+        c = LAYER[i]
         for j in range(7):
             if i * 7 + j in skip:
                 continue
@@ -490,13 +509,13 @@ class S02(SpokenScene):
         self.at("the eyes")
         self.play(FadeIn(b["eR"], shift=DOWN * 0.15), FadeIn(b["eL"], shift=DOWN * 0.15), FadeIn(b["key"]), run_time=0.5)
         self.at("the cortex")
-        self.play(FadeIn(b["v1"], shift=UP * 0.1), FadeIn(v1_label()), run_time=0.6)
+        self.play(FadeIn(b["v1"], shift=UP * 0.1), FadeIn(b["v1R"], shift=UP * 0.1), FadeIn(v1_label()), run_time=0.6)
         self.finish()
 
 
 def brain_base(b, key=True):
     """brain of s02 as carried into later scenes"""
-    g = [b["out"], b["mid"], b["front"], b["back"], b["eR"], b["eL"], b["v1"], v1_label()]
+    g = [b["out"], b["mid"], b["front"], b["back"], b["eR"], b["eL"], b["v1"], v1_label(), b["v1R"]]
     if key:
         g.append(b["key"])
     return g
@@ -507,18 +526,18 @@ class S03(SpokenScene):
         b = brain()
         self.add(*brain_base(b))
         self.at("its axons")
-        self.play(Create(b["aR"]), Create(b["aL"]), run_time=1.2)
+        self.play(*[Create(m) for m in (*b["aR"], *b["aL"])], FadeIn(b["chi"]), run_time=1.2)
         self.at("relay station")
-        self.play(GrowFromCenter(b["lgn"]), run_time=0.6)
-        th = T("thalamus", 24, GREY).move_to([-2.9, -0.45, 0])
+        self.play(GrowFromCenter(b["lgn"]), GrowFromCenter(b["lgnR"][0]), run_time=0.6)
+        th = T("thalamus", 24, GREY).move_to([-4.75, 0.35, 0])
         self.at("the thalamus")
         self.play(FadeIn(th, shift=UP * 0.1), run_time=0.4)
-        full = T("lateral geniculate\nnucleus", 24, TEXT, line_spacing=0.9).move_to([-2.9, -0.6, 0])
+        full = T("lateral geniculate\nnucleus", 24, TEXT, line_spacing=0.9).move_to([-2.7, -0.65, 0])
         self.at("lateral geniculate nucleus")
         self.play(ReplacementTransform(th, full), run_time=0.6)
         short = lgn_label()
         self.at("the lgn")
-        self.play(ReplacementTransform(full, short), run_time=0.7)
+        self.play(ReplacementTransform(full, short), FadeIn(b["lgnR"][1]), run_time=0.7)
         self.finish()
 
 
@@ -527,7 +546,7 @@ class S04(SpokenScene):
         b = brain()
         s = lgn_stack()
         lab = lgn_label()
-        rest = brain_base(b) + [b["aR"], b["aL"], lab]
+        rest = brain_base(b) + [b["aR"], b["aL"], lab, b["lgnR"], b["chi"]]
         self.add(*rest, b["lgn"])
         self.play(*[FadeOut(m) for m in rest], Transform(b["lgn"], s["frame"]),
                   FadeIn(s["slabs"], lag_ratio=0.15), FadeIn(s["name"]), run_time=0.8)
@@ -550,10 +569,10 @@ class S05(SpokenScene):
         b = brain()
         s = lgn_stack()
         for i, c in enumerate(s["slabs"]):
-            col = ORANGE if i % 2 == 0 else BLUE
+            col = LAYER[i]
             c.set_stroke(col).set_fill(col, 0.28)
         for i in range(6):
-            col = ORANGE if i % 2 == 0 else BLUE
+            col = LAYER[i]
             for j in range(7):
                 s["cells"][i * 7 + j].set_stroke(col).set_fill(col, 0.9)
         lab = lgn_label()
@@ -562,10 +581,10 @@ class S05(SpokenScene):
         self.add(s["frame"], s["slabs"], s["lines"], s["cells"], s["name"], s["fromR"], s["fromL"], s["tag"])
         self.play(FadeOut(VGroup(s["slabs"], s["lines"], s["cells"], s["name"], s["fromR"], s["fromL"], s["tag"])),
                   Transform(s["frame"], b["lgn"]),
-                  *[FadeIn(m) for m in base], FadeIn(b["aR"]), FadeIn(b["aL"]), FadeIn(lab), run_time=1.0)
+                  *[FadeIn(m) for m in base], FadeIn(b["aR"]), FadeIn(b["aL"]), FadeIn(b["lgnR"]), FadeIn(b["chi"]), FadeIn(lab), run_time=1.0)
         self.at("carry the signal")
-        self.play(Create(b["bR"]), Create(b["bL"]), run_time=1.3)
-        v1new = v1_label("primary visual cortex", 22)
+        self.play(*[Create(m) for m in (*b["bR"], *b["bL"])], run_time=1.3)
+        v1new = v1_label("primary\nvisual cortex", 22)
         self.at("primary visual cortex")
         self.play(ReplacementTransform(v1lab, v1new), Indicate(b["v1"], color=TEXT, scale_factor=1.04), run_time=0.8)
         self.at("back of the brain")
@@ -578,8 +597,8 @@ class S06(SpokenScene):
         b = brain()
         s = lgn_stack()
         lab = lgn_label()
-        g = VGroup(*brain_base(b)[:-1], b["aR"], b["aL"], b["lgn"], lab, b["bR"], b["bL"])
-        g[7].become(v1_label("primary visual cortex", 22))
+        g = VGroup(*brain_base(b)[:-1], b["aR"], b["aL"], b["lgn"], lab, b["bR"], b["bL"], b["lgnR"], b["chi"])
+        g[7].become(v1_label("primary\nvisual cortex", 22))
         sl = Slab()
         self.add(g, b["key"])
         self.play(FadeOut(g), FadeOut(b["key"]), FadeIn(sl.bands), FadeIn(sl.nums), run_time=0.45)
@@ -780,19 +799,19 @@ def brain_for_recording():
     b = brain()
     left = Intersection(Ellipse(width=12.0, height=6.8).move_to(BC), Rectangle(width=6.2, height=8).move_to([-3.1, -0.5, 0]),
                         stroke_width=0, fill_color=TEXT, fill_opacity=0.14)
-    elec = VGroup(Line([-6.5, -1.1, 0], [-4.2, -2.15, 0], color=TEXT, stroke_width=6), Dot([-4.2, -2.15, 0], radius=0.09, color=TEXT))
+    elec = VGroup(Line([-6.6, -3.3, 0], [-2.25, -2.85, 0], color=TEXT, stroke_width=6), Dot([-2.25, -2.85, 0], radius=0.09, color=TEXT))
     return b, left, elec
 
 
 class S12(SpokenScene):
     def construct(self):
         b, left, elec = brain_for_recording()
-        self.add(b["out"], b["mid"], b["eR"], b["eL"], b["v1"], v1_label())
+        self.add(b["out"], b["mid"], b["front"], b["back"], b["eR"], b["eL"], b["v1"], b["v1R"], v1_label())
         tagR = T("right eye", 24, ORANGE).move_to([5.0, 3.45, 0])
         tagL = T("left eye", 24, BLUE).move_to([-5.0, 3.45, 0])
         self.at("eye is which")
         self.play(FadeIn(tagR), FadeIn(tagL), run_time=0.5)
-        lab = VGroup(T("recorded side:", 24, TEXT), T("left hemisphere", 30, TEXT, weight=BOLD)).arrange(DOWN, buff=0.12).move_to([-2.6, 1.55, 0])
+        lab = VGroup(T("recorded side:", 24, TEXT), T("left hemisphere", 30, TEXT, weight=BOLD)).arrange(DOWN, buff=0.12).move_to([-2.75, 0.55, 0])
         self.at("where you record")
         self.play(Create(elec[0]), FadeIn(elec[1]), FadeIn(left), FadeIn(lab), run_time=0.9)
         self.at("left hemisphere")
@@ -803,15 +822,15 @@ class S12(SpokenScene):
 class S13(SpokenScene):
     def construct(self):
         b, left, elec = brain_for_recording()
-        lab = VGroup(T("recorded side:", 24, TEXT), T("left hemisphere", 30, TEXT, weight=BOLD)).arrange(DOWN, buff=0.12).move_to([-2.6, 1.55, 0])
-        self.add(b["out"], b["mid"], left, b["eR"], b["eL"], b["v1"], v1_label(), *elec, lab,
+        lab = VGroup(T("recorded side:", 24, TEXT), T("left hemisphere", 30, TEXT, weight=BOLD)).arrange(DOWN, buff=0.12).move_to([-2.75, 0.55, 0])
+        self.add(b["out"], b["mid"], b["front"], b["back"], left, b["eR"], b["eL"], b["v1"], b["v1R"], v1_label(), *elec, lab,
                  T("right eye", 24, ORANGE).move_to([5.0, 3.45, 0]), T("left eye", 24, BLUE).move_to([-5.0, 3.45, 0]))
         c1 = T("contralateral", 30, ORANGE, weight=BOLD).move_to([5.35, 3.0, 0])
         c2 = T("(opposite side)", 24, ORANGE).move_to([5.35, 2.52, 0])
         lg = lgn_label()
         self.at("opposite side")
-        self.play(Create(b["aR"]), FadeIn(c2), FadeOut(lab, run_time=0.9), GrowFromCenter(b["lgn"]), FadeIn(lg), run_time=0.9)
-        self.play(Create(b["bR"]), run_time=0.5)
+        self.play(*[Create(m) for m in b["aR"]], FadeIn(c2), FadeOut(lab, run_time=0.35), GrowFromCenter(b["lgn"]), FadeIn(b["lgnR"]), FadeIn(b["chi"]), FadeIn(lg), run_time=0.9)
+        self.play(*[Create(m) for m in b["bR"]], run_time=0.5)
         self.at("the right eye")
         self.play(Indicate(b["eR"], color=ORANGE, scale_factor=1.25), run_time=0.5)
         self.at("contralateral")
@@ -819,7 +838,7 @@ class S13(SpokenScene):
         i1 = T("ipsilateral", 30, BLUE, weight=BOLD).move_to([-5.35, 3.0, 0])
         i2 = T("(same side)", 24, BLUE).move_to([-5.35, 2.52, 0])
         self.at("left eye")
-        self.play(Succession(Create(b["aL"], run_time=0.35), Create(b["bL"], run_time=0.35)))
+        self.play(Succession(AnimationGroup(*[Create(m) for m in b["aL"]], run_time=0.35), AnimationGroup(*[Create(m) for m in b["bL"]], run_time=0.35)))
         self.at("same side")
         self.play(Indicate(b["eL"], color=BLUE, scale_factor=1.25), FadeIn(i2), run_time=0.5)
         self.at("ipsilateral")

@@ -40,26 +40,56 @@ def mouse():
         Line([-.8,-.55,0],[-.5,-.9,0],color=GREY,stroke_width=5),
         Line([.6,-.55,0],[1,-.9,0],color=GREY,stroke_width=5))
 
-def follicle(x=-4.4):
-    return VGroup(skin_bar(x-1.6,x+1.6,1.4),hair(x,1.6,1.3),
-        RoundedRectangle(corner_radius=.28,width=.65,height=2.8,color=GREY,fill_opacity=.2).move_to([x,-.15,0]))
+def tilt(f,a):
+    """A hair is a stiff shaft that grows from its bulb: the whole shaft leans, inside and outside the skin, and stays joined to it."""
+    return Rotate(VGroup(f[1],f[3]),a,about_point=f[4].get_center())
 
-def ending(kind='field',x=-4.4):
+
+def pocket(x,w,top,bot,sw=4,k=1.):
+    """A follicle is a pocket of the epidermis itself: its mouth is open to the surface (no line across it)."""
+    r=w/2; arc=[(x+r*np.cos(a),bot+r+r*np.sin(a)) for a in np.linspace(PI,TAU,24)]
+    inside=Polygon(*[[a,b,0] for a,b in [(x-r,top+.03*k),*arc,(x+r,top+.03*k)]],stroke_width=0,fill_color=interpolate_color(ManimColor(BG),ManimColor(GREY),.24),fill_opacity=1)
+    wall=path([(x-r,top),*arc,(x+r,top)],GREY,sw)
+    return VGroup(inside,wall)
+
+
+def follicle(x=-4.4,deep=1.):
+    """Hair follicle: a pocket of the epidermis. 0 epidermis, 1 hair above the skin, 2 pocket, 3 hair in the pocket, 4 bulb."""
+    bot=1.2-2.8*deep
+    return VGroup(skin_bar(x-1.6,x+1.6,1.4),hair(x,1.6,1.3),
+        pocket(x,.72,1.215,bot),
+        Line([x,1.6,0],[x,bot+.55,0],color=GREY,stroke_width=5),
+        Ellipse(width=.46,height=.56,color=GREY,fill_opacity=.55).move_to([x,bot+.36,0]))
+
+
+def bead(x,y,c,tall=True,s=1.):
+    return RoundedRectangle(width=(.28 if tall else .44)*s,height=(.44 if tall else .28)*s,corner_radius=.1*s,color=c,fill_color=c,fill_opacity=.7).move_to([x,y,0])
+
+
+def ending(kind='field',x=-4.4,left=-7.4,low=0.):
+    """Endings on one follicle. The axon runs off the frame toward its cell body, which is in a dorsal root ganglion."""
     c={'th':TH,'mrg':MRG,'field':FIELD}[kind]
-    base=VGroup(Circle(.34,color=c,fill_opacity=.3).move_to([x,-2.8,0]))
+    y0=-1.75-low; base=VGroup()
     if kind=='mrg':
-        base.add(path([(x,-2.45),(x-1.1,-1.8),(x-1.1,.65),(x-.8,1.05)],c,4))
-        tips=VGroup(path([(x-1.1,.1),(x-1.45,.55),(x-1.3,1.05)],c),Dot([x-.8,1.05,0],color=c,radius=.07))
+        base.add(path([(left,y0),(x-1.15,y0),(x-1.0,y0+.25),(x-.95,.75)],c,4))
+        tips=VGroup(*[VGroup(path([(x-.95,.75),(x+a,1.05),(x+a,1.45)],c,4),Dot([x+a,1.45,0],color=c,radius=.07)) for a in (-1.25,-.95,-.65)])
     elif kind=='th':
-        base.add(path([(x,-2.45),(x-.95,-1.8),(x-.48,-1.3)],c,4),path([(x-.95,-1.8),(x+.75,-1.8),(x+.75,-1.4),(x+.48,-1.3)],c,4))
-        tips=VGroup(*[Line([x+s*.48,-1.3,0],[x+s*.48,1.05,0],color=c,stroke_width=5) for s in [-1,1]])
+        yb=-.62-low
+        base.add(path([(left,y0),(x-1.05,y0),(x-.62,yb),(x+.46,yb)],c,4))
+        tips=VGroup(*[Line([x+s,yb,0],[x+s,yb+1.3,0],color=c,stroke_width=6) for s in (-.46,-.23,0,.23,.46)])
     else:
-        base.add(path([(x,-2.45),(x-1,-1.9),(x-1,.3)],c,9))
-        for y in [-1.6,-.9,-.2]:
-            base.add(RoundedRectangle(width=.3,height=.43,corner_radius=.1,color=c,fill_opacity=.65).move_to([x-1,y,0]))
-        tips=VGroup(*[Ellipse(width=1.45,height=.35,color=c,stroke_width=6).move_to([x,y,0]) for y in [-1,-.35,.3]])
-        base.add(Line([x-1,.3,0],[x-.72,.3,0],color=c,stroke_width=6))
+        base.add(path([(left,y0),(x-1,y0),(x-1,.3-low)],c,6))
+        for xb in np.arange(left+.45,x-1.25,.62): base.add(bead(xb,y0,c,False))
+        base.add(bead(x-1,y0+.45,c),bead(x-1,-.485-low,c,True,.72),bead(x-1,.04-low,c,True,.72))
+        ys=[-.75-low,-.22-low,.3-low]
+        tips=VGroup(*[Ellipse(width=1.3,height=.35,color=c,stroke_width=6).move_to([x,y,0]) for y in ys])
+        base.add(*[Line([x-1,y,0],[x-.64,y,0],color=c,stroke_width=5) for y in ys])
     return base,tips
+
+
+def drg_note(x=-6.05,y=-2.75,c=GREY,size=22):
+    return VGroup(label('← axon to its cell body',x,y,size,c),label('in a dorsal root ganglion',x,y-.33,size,c))
+
 
 def scoreboard(n=0,active=-1):
     rows=VGroup()
@@ -77,28 +107,38 @@ def scoreboard(n=0,active=-1):
     return VGroup(label('Three mouse candidates',2,3.35,30),rows)
 
 def comparison_anatomy(kind=None):
-    f=follicle()
-    f[2].stretch(1.65,1,about_edge=UP)
+    f=follicle(deep=1.35)
     anatomy=VGroup(f)
     if kind:
-        b,t=ending(kind); anatomy.add(b,t)
-    # Enlarge only the anatomy; keep the comparison's typography unchanged.
-    return anatomy.stretch(1.12,1).shift(DOWN*.05)
+        b,t=ending(kind,low=.35); anatomy.add(b,t)
+    return anatomy
+
+
+def comparison_note(kind,dx=0):
+    c={'th':TH,'mrg':MRG,'field':FIELD}[kind]
+    return VGroup(label('← axon to its',-6.1+dx,-2.5,22,c),label('cell body in a',-6.1+dx,-2.83,22,c),label('dorsal root',-6.1+dx,-3.16,22,c),label('ganglion',-6.1+dx,-3.49,22,c))
+
 
 def class_scene(scene,kind,n,phrase):
     board=scoreboard(n,n-1); anatomy=comparison_anatomy(kind)
-    scene.add(anatomy,board)
+    scene.add(anatomy,board,comparison_note(kind))
     scene.at(phrase); scene.play(Indicate(anatomy[-1],scale_factor=1.015),run_time=.65)
     return board
 
 def net():
-    trunk=VGroup(Circle(.3,color=FIELD,fill_opacity=.4).move_to([0,-1.65,0]),
-        Line([0,-1.35,0],[0,-.85,0],color=FIELD,stroke_width=6),Line([-5.4,-.85,0],[5.4,-.85,0],color=FIELD,stroke_width=4))
+    trunk=VGroup(Line([-5.4,-.85,0],[7.6,-.85,0],color=FIELD,stroke_width=5),
+        *[bead(x,-.85,FIELD,False) for x in (-4.5,-2.7,-.9,.9,2.7,4.5,6.0,6.65)])
     follicles=VGroup(); branches=VGroup()
     for x in np.linspace(-5.4,5.4,7):
-        follicles.add(VGroup(hair(x,1.1,.95),RoundedRectangle(corner_radius=.12,width=.3,height=.85,color=GREY,fill_opacity=.2).move_to([x,.6,0])))
-        branches.add(VGroup(Line([x,-.85,0],[x,.35,0],color=FIELD,stroke_width=3),Ellipse(width=.65,height=.24,color=FIELD,stroke_width=4).move_to([x,.65,0])))
+        follicles.add(VGroup(hair(x,1.1,.95),pocket(x,.32,1.0,.0,3),
+            Line([x,1.1,0],[x,.25,0],color=GREY,stroke_width=3),Ellipse(width=.2,height=.24,color=GREY,fill_opacity=.6).move_to([x,.15,0])))
+        branches.add(VGroup(path([(x,-.85),(x,-.5),(x-.33,-.25),(x-.33,.6)],FIELD,3),Ellipse(width=.6,height=.24,color=FIELD,stroke_width=4).move_to([x,.6,0])))
     return VGroup(skin_bar(-6,6,1.1,.23),follicles,trunk,branches)
+
+
+def net_note():
+    return VGroup(label('one axon, to its cell body',4.75,-1.35,24,FIELD),label('in a dorsal root ganglion →',4.75,-1.72,24,FIELD))
+
 
 def trace_axis(x=-2.5,y=-2.7,w=5):
     return VGroup(Line([x,y,0],[x+w,y,0],color=GREY),label('spikes',x-1,y+.15,26,FIELD),label('time →',x+w+.7,y,26,GREY))
@@ -116,14 +156,17 @@ def spikes(drive,x=-2.5,y=-2.7,w=5):
 
 def prediction():
     return VGroup(net(),brush(0,2.3,10.5),label('PREDICT',y=3.45,size=36,color=YELLOW),
-        Arrow([-5,2.08,0],[5,2.08,0],color=YELLOW,buff=0),trace_axis(),label('?',0,-2.35,40,FIELD),
-        label('Gentle sweep across the whole field: fires or silent?',y=-3.65,size=28))
+        Arrow([-5,2.08,0],[5,2.08,0],color=YELLOW,buff=0),trace_axis(),label('?',0,-2.3,40,FIELD),
+        label('Gentle sweep across the whole field: fires or silent?',y=-3.65,size=28),net_note())
+
 
 def net_card():
     # Keep vertical scale of the receptive field. Compress only its horizontal span.
-    lever=follicle(0).shift(LEFT*4.5+UP*.25); b,t=ending('th',0); aff=VGroup(b,t).shift(LEFT*4.5+UP*.25)
+    lever=follicle(0).shift(LEFT*4.5+UP*.25); b,t=ending('th',0,-2.9,-.1); aff=VGroup(b,t).shift(LEFT*4.5+UP*.25)
     n=net(); n.stretch(.65,0).shift(RIGHT*2.15+DOWN*.1)
-    return VGroup(lever,aff,n,label('A single hair is a lever',-3.9,-3.25,29),label('A field afferent is a net',3,-3.25,29,FIELD))
+    note=label('both axons run on to cell bodies in dorsal root ganglia',.3,-2.45,26,GREY)
+    return VGroup(lever,aff,n,label('A single hair is a lever',-3.9,-3.25,29),label('A field afferent is a net',3,-3.25,29,FIELD),note)
+
 
 def chamber():
     boxes=VGroup(Rectangle(width=3.9,height=5.1,color=GREY).move_to([-4,0,0]),Rectangle(width=3.9,height=5.1,color=MRG,fill_opacity=.13).move_to([0,0,0]))
@@ -209,9 +252,9 @@ class S04Mrgpr(SpokenScene):
     def construct(self):
         # Put both skin types in the anatomy column, beside the follicle.
         anatomy=comparison_anatomy('mrg').shift(LEFT*.35)
-        anatomy[0][0].stretch(.62,0).shift(LEFT*.35)
-        self.add(anatomy,scoreboard(2,1))
-        patch=VGroup(skin_bar(-3.9,-2,1.52,.4),label('glabrous',-2.95,2.05,24,GREY),
+        anatomy[0][0].stretch(.72,0).shift(LEFT*.33)
+        self.add(anatomy,scoreboard(2,1),comparison_note('mrg'))
+        patch=VGroup(skin_bar(-3.75,-2,1.4,.4),label('glabrous',-2.95,2.05,24,GREY),
             label('hairy',-5.3,2.05,24,GREY),label('no fibre',-2.95,.95,24,GREY),
             label('hairy skin only',-3.05,-1.8,24,MRG))
         self.at('Their'); self.play(FadeIn(patch),run_time=.3)
@@ -226,10 +269,10 @@ class S05Field(SpokenScene):
 
 class S06Ignore(SpokenScene):
     def construct(self):
-        f=follicle(); b,t=ending(); self.add(f,b,t,label('High indentation threshold',2.4,3.2,30,YELLOW))
+        f=follicle(); b,t=ending(); self.add(f,b,t,drg_note(-5.05,-2.45,FIELD),label('High indentation threshold',2.4,3.2,30,YELLOW))
         ax=VGroup(Line([-.8,-1.5,0],[5.8,-1.5,0],color=GREY),label('schematic firing',2.5,-2.25,26,FIELD),label('time →',4.6,-1.95,26,GREY))
         self.add(ax,label('force',2.5,1.9,28,YELLOW))
-        self.at('ignores any single hair'); self.play(Rotate(f[1],-.35,about_point=f[1].get_start()),run_time=.4)
+        self.at('ignores any single hair'); self.play(tilt(f,-.085),run_time=.4)
         self.at('Indenting the skin')
         self.remove(f[0])
         probe=Rectangle(width=.6,height=1.3,color=YELLOW,fill_opacity=.6).move_to([-3.25,2.35,0]); self.add(probe)
@@ -238,6 +281,7 @@ class S06Ignore(SpokenScene):
             bar=Rectangle(width=1.1*(i+1),height=.35,color=YELLOW,fill_opacity=.6).move_to([2.5,1.25,0])
             txt=label(name,2.5,.55,32,YELLOW)
             depth=[.1,.3,.8][i]
+            if i==0: self.add(path([(-4.76,1.2),(-4.76,1.58)],GREY,4),path([(-4.04,1.2),(-4.04,1.58)],GREY,4),Rectangle(width=.72,height=.4,stroke_width=0,fill_color=GREY,fill_opacity=.24).move_to([-4.4,1.4,0]).set_z_index(-1))
             deform=path([(-6,1.6),(-3.7,1.6),(-3.55,1.6-depth),(-2.95,1.6-depth),(-2.8,1.6)],GREY,6)
             if i: self.remove(prevbar,prevtxt,prevdef)
             self.add(bar,txt,deform)
@@ -253,7 +297,7 @@ class S07Endings(SpokenScene):
     def construct(self):
         self.add(label('Up to 180 endings · one neuron',y=3.35,size=36,color=FIELD),label('Representative subset · … ×180',y=-3.3,size=28,color=GREY))
         f=follicle(); b,t=ending(); original=VGroup(f,b,t); self.add(original)
-        self.at('one neuron'); self.play(ReplacementTransform(original,net()),run_time=.9); self.finish()
+        self.at('one neuron'); self.play(ReplacementTransform(original,net()),FadeIn(net_note()),run_time=.9); self.finish()
 
 class S08Predict(SpokenScene):
     def construct(self):
@@ -279,9 +323,9 @@ class S10Reveal(SpokenScene):
 class S11Net(SpokenScene):
     def construct(self):
         c=net_card(); self.add(c)
-        self.at('A single hair'); self.play(Rotate(c[0][1],-.3,about_point=c[0][1].get_start()),run_time=.4)
+        self.at('A single hair'); self.play(tilt(c[0],-.085),run_time=.4)
         self.at('A field afferent'); self.play(Indicate(c[2],color=FIELD,scale_factor=1.02),run_time=.4)
-        self.play(Rotate(c[0][1],.3,about_point=c[0][1].get_start()),run_time=.2); self.finish()
+        self.play(tilt(c[0],.085),run_time=.2); self.finish()
 
 class S12Beat(Scene):
     def construct(self):
