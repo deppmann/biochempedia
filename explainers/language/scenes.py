@@ -92,7 +92,7 @@ def ear_icon(pos, color=TEAL, height=.9):
 def brain():
     # Left hemisphere from the side (written front-right, shown front-left). The lateral (Sylvian) fissure runs from low
     # in front to high behind: frontal lobe above its front, temporal lobe below it, parietal lobe above its back end.
-    b=path([[-6.1,.15,0],[-5.95,1.1,0],[-5.2,1.91,0],[-3.9,2.46,0],[-2.2,2.72,0],[-.5,2.72,0],[1.2,2.40,0],[2.5,1.72,0],[3.12,.85,0],[3.08,-.05,0],[2.5,-.55,0],[1.72,-.66,0],[1.5,-.78,0],[1.62,-1.2,0],[1.15,-1.8,0],[0,-2.16,0],[-1.8,-2.32,0],[-3.6,-2.18,0],[-4.9,-1.62,0],[-5.8,-.72,0],[-6.1,.15,0]],NOTE,2)
+    b=path([[-6.1,.15,0],[-5.95,1.1,0],[-5.2,1.91,0],[-3.9,2.46,0],[-2.2,2.72,0],[-.5,2.72,0],[1.2,2.40,0],[2.5,1.72,0],[3.12,.85,0],[3.08,-.05,0],[2.5,-.55,0],[1.72,-.66,0],[1.5,-.78,0],[1.62,-1.2,0],[1.15,-1.72,0],[0,-1.99,0],[-1.8,-2.11,0],[-3.6,-1.99,0],[-4.9,-1.5,0],[-5.8,-.72,0],[-6.1,.15,0]],NOTE,2)
     b.set_fill(GREY,.055)
     fiss=VGroup(path([[1.5,-.76,0],[.6,-.36,0],[-.7,.12,0],[-1.9,.58,0],[-2.6,.95,0],[-2.72,1.2,0]],GREY,3),      # lateral fissure
         path([[-1.15,2.70,0],[-.75,2.05,0],[-.55,1.4,0],[-.1,.75,0],[-.05,.1,0]],GREY,2),                                  # central sulcus
@@ -112,6 +112,22 @@ class Curve(TipableVMobject):
         self.add_tip(tip_length=.2, tip_width=.2)
 
 
+class DashedCurve(VGroup):
+    """A dashed Curve. `full` is the unbroken path, for motion along it."""
+    def __init__(self, curve):
+        tip = curve.tip.copy()
+        curve.pop_tips()
+        super().__init__(*DashedVMobject(curve, num_dashes=26, dashed_ratio=.6), tip)
+        self.full = curve
+
+    def point_from_proportion(self, a):
+        return self.full.point_from_proportion(a)
+
+
+def whole(m):
+    return getattr(m, 'full', m)
+
+
 class Road(VGroup):
     def set_opacity(self, opacity, family=True):
         # Changing route brightness must never fill the open Bezier curves.
@@ -125,18 +141,20 @@ class Road(VGroup):
 def route(dorsal=True,ventral=True,speech=False):
     sound=node('sound form',S,TEAL); meaning=node('meaning',MPT,TEAL); planner=node('planner',P)
     # Roads meet node edges. Ventral arrows are spaced along the same road.
-    vline=path([sound.get_bottom()+LEFT*.1,[-2.85,-1.25,0],[-2.15,-1.85,0],meaning.get_left()],TEAL)
+    vline=path([sound.get_bottom()+LEFT*.1,[-2.85,-1.25,0],[-2.15,-1.74,0],meaning.get_left()],TEAL)
     # Opposed arrows share the lower straightaway, in separate visible lanes.
     v=Road(vline,
-           Arrow([-2.5,-1.7,0],[-1.38,-1.7,0],buff=0,color=TEAL,stroke_width=5,tip_length=.24,max_tip_length_to_length_ratio=.3),
-           Arrow([-1.38,-2.04,0],[-2.5,-2.04,0],buff=0,color=TEAL,stroke_width=5,tip_length=.24,max_tip_length_to_length_ratio=.3))
+           Arrow([-2.5,-1.6,0],[-1.38,-1.6,0],buff=0,color=TEAL,stroke_width=5,tip_length=.24,max_tip_length_to_length_ratio=.3),
+           Arrow([-1.38,-1.89,0],[-2.5,-1.89,0],buff=0,color=TEAL,stroke_width=5,tip_length=.24,max_tip_length_to_length_ratio=.3))
     # The dorsal road bends round the back end of the lateral fissure, then runs forward above it to the planner.
     dline=path([sound.get_top()+LEFT*.65,[-3.62,.85,0],[-3.3,1.5,0],[-2.3,1.78,0],[-.85,1.55,0],[.45,1.1,0],planner.get_top()],GOLD)
     d=Road(dline,Arrow(dline.point_from_proportion(.6),dline.point_from_proportion(.72),buff=0,color=GOLD,stroke_width=4))
     # Separate inner curves; never parallel to the lower ventral tract.
-    a=CurvedArrow(meaning.get_top(),sound.get_right()+DOWN*.03,angle=-.65,color=PURPLE,stroke_width=5,tip_length=.2)
-    # The way to the planner also goes round the back of the fissure, inside the dorsal road; nothing jumps the fissure.
-    b=Curve([sound.get_top()+LEFT*.25,[-3.2,.72,0],[-3.05,1.22,0],[-2.45,1.4,0],[-1.2,1.12,0],[-.35,.72,0],planner.get_left()+UP*.05],PURPLE)
+    a=CurvedArrow(meaning.get_top()+LEFT*.3,sound.get_bottom()+RIGHT*.5,angle=-.35,color=PURPLE,stroke_width=5,tip_length=.2)
+    # Speech generation has 'connections of its own' (voice), but no single mapped tract carries them, so the link is dashed.
+    # It is drawn by the ventral route: along the temporal lobe, then deep to the insula (extreme capsule; Saur et al. 2008).
+    b=Curve([sound.get_right()+UP*.05,[-1.0,-.3,0],[-.1,-.78,0],[.85,-.86,0],[1.28,-.5,0],planner.get_bottom()+RIGHT*.05],PURPLE)
+    b=DashedCurve(b)
     gen=Road(a,b)
     outline=brain()
     VGroup(outline,v,d,gen,sound,meaning,planner).scale(1.12,about_point=[-1.3,.3,0])
@@ -167,7 +185,7 @@ def active(scene,ts,index,color=TEXT):
 def travel(scene,mob,color=PURPLE,duration=1):
     # Flash each curve/arrow separately to preserve visible tips.
     pieces=list(mob) if isinstance(mob,VGroup) else [mob]
-    scene.play(*[ShowPassingFlash(a.copy().set_color(color).set_stroke(width=9),time_width=.45) for a in pieces],run_time=duration)
+    scene.play(*[ShowPassingFlash(whole(a).copy().set_color(color).set_stroke(width=9),time_width=.45) for a in pieces],run_time=duration)
 
 
 def motor(extra=False):
@@ -176,10 +194,10 @@ def motor(extra=False):
     title=T('motor system',28)
     entries=VGroup(*[T(t,26) for t in lines]).arrange(DOWN,buff=.22)
     words=VGroup(title,entries).arrange(DOWN,buff=.38)
-    box=RoundedRectangle(width=3.05,height=words.height+.55,corner_radius=.18,color=NOTE,fill_color=BG,fill_opacity=1).move_to([5.22,.4,0]).set_z_index(2)
+    box=RoundedRectangle(width=3.05,height=words.height+.55,corner_radius=.18,color=NOTE,fill_color=BG,fill_opacity=1).move_to([5.32,.4,0]).set_z_index(2)
     words.move_to(box).set_z_index(3)
     rule=Line(box.get_left()+RIGHT*.22,box.get_right()+LEFT*.22,color=NOTE,stroke_width=1).set_y(title.get_bottom()[1]-.17).set_z_index(3)
-    note=label('execution outside\nlanguage network',[5.22,box.get_bottom()[1]-.48,0],26,NOTE)
+    note=label('execution outside\nlanguage network',[5.32,box.get_bottom()[1]-.48,0],26,NOTE)
     # Keep a flat word group for the damage marker's muscles reference.
     return VGroup(box,VGroup(title,*entries),note,rule)
 
@@ -192,7 +210,7 @@ def pen(pos=[-.1,-1.6,0]):
 
 def quiz(which):
     g,s,m,p,v,d,gen,ts,h=stage('Which tests suffer most?' if which==1 else 'What will she do?')
-    c=cut(d[0].point_from_proportion(.55) if which==1 else v[0].point_from_proportion(.3))
+    c=cut(d[0].point_from_proportion(.3) if which==1 else v[0].point_from_proportion(.3))
     return VGroup(g,c,h,ts)
 
 
@@ -321,7 +339,7 @@ class S08Speech(SideView):
         g,s,m,p,v,d,gen=route();self.add(g,heading('Speech generation',PURPLE))
         self.at('Spontaneous speech');self.play(Indicate(m),run_time=.45)
         self.at('finds each');self.play(Create(gen[0]),run_time=.55)
-        self.at('reaches the same');self.play(Create(gen[1]),run_time=.55)
+        self.at('reaches the same');self.play(Create(gen[1]),FadeIn(foot('dashed: a working link, not one mapped tract')),run_time=.55)
         self.at('The dorsal road');self.play(d.animate.set_opacity(.4),run_time=.4)
         self.at('The motor system');box=motor();self.play(FadeIn(box),Create(Arrow(p.get_right(),box[0].get_left(),buff=.03,color=TEXT)),run_time=.5)
         self.finish()
@@ -363,7 +381,7 @@ class S12Repetition(SideView):
         g,s,m,p,v,d,gen,ts,h=stage('Repetition',True);self.add(g,ts,h)
         self.at('Repetition runs');active(self,ts,2,GOLD);self.play(d.animate.set_opacity(1),run_time=.3);travel(self,d,GOLD,.9)
         self.at('Naming runs');self.remove(h);self.add(heading('Naming',PURPLE));self.play(d.animate.set_opacity(.22),gen.animate.set_opacity(1),run_time=.3);active(self,ts,3,PURPLE)
-        self.at('object to meaning');obj=pen([2.75,-1.5,0]);self.play(Create(obj),FadeIn(label('seen object',[3.0,-2.12,0],26,NOTE)),Create(Arrow([2.2,-1.6,0],m.get_right(),buff=.06,color=TEXT)),run_time=.4)
+        self.at('object to meaning');obj=pen([-6.35,-1.35,0]);way=Curve([rp([-5.55,-1.0,0]),rp([-4.6,-1.35,0]),rp([-3.4,-1.8,0]),rp([-2.1,-1.98,0]),m.get_bottom()+LEFT*.45+DOWN*.03],TEXT,4);self.play(Create(obj),FadeIn(label('seen object',[-6.05,-2.05,0],24,NOTE)),Create(way),run_time=.4)
         self.at('to the planner');travel(self,gen,PURPLE,.6)
         self.finish()
 
@@ -371,9 +389,9 @@ class S12Repetition(SideView):
 class S13Naming(SideView):
     def construct(self):
         g,s,m,p,v,d,gen,ts,h=stage('Naming can fail at many stages');self.add(g,ts,h);ts[3].set_color(RED)
-        self.at('damage at many');c=cut(gen[0].point_from_proportion(.15));self.play(FadeIn(c),run_time=.3)
+        self.at('damage at many');c=cut(gen[0].point_from_proportion(.4));self.play(FadeIn(c),run_time=.3)
         self.at('can spoil naming');self.play(c.animate.move_to(gen[0].point_from_proportion(.88)),Indicate(ts[3],color=RED),run_time=.4)
-        self.at('That is why');self.play(c.animate.move_to(gen[1].point_from_proportion(.8)),Indicate(ts[3],color=RED),FadeIn(foot('Naming alone rarely separates syndromes')),run_time=.4)
+        self.at('That is why');self.play(c.animate.move_to(gen[1].point_from_proportion(.42)),Indicate(ts[3],color=RED),FadeIn(foot('Naming alone rarely separates syndromes')),run_time=.4)
         self.wait(2)
         self.finish()
 
@@ -390,7 +408,7 @@ class S14Broca(Timed):
 class S15Broca2(SideView):
     def construct(self):
         g,s,m,p,v,d,gen,ts,h=stage('Broca aphasia');self.add(g,ts,h)
-        self.add(label('repetition',[-2.3,2.35,0],26,GOLD),label('fluency',[-1.15,.72,0],22,PURPLE).add_background_rectangle(color=BG,opacity=1,buff=.08),label('comprehension',[-4.3,-1.05,0],26,TEAL).add_background_rectangle(color=BG,opacity=1,buff=.06))
+        self.add(label('repetition',[-2.3,2.35,0],26,GOLD),label('fluency',[-1.25,-.72,0],22,PURPLE).add_background_rectangle(color=BG,opacity=1,buff=.08),label('comprehension',[-4.3,-1.05,0],26,TEAL).add_background_rectangle(color=BG,opacity=1,buff=.06))
         self.at('toward the frontal');zone=Ellipse(width=2.9,height=2.3,color=RED,stroke_width=2).move_to(rp([1.1,.5,0])).set_z_index(1);self.play(Create(zone),run_time=.45)
         self.at('assembled and planned');self.play(FadeIn(foot('real lesions usually reach further')),run_time=.3)
         self.at('Speech and repetition');self.play(d.animate.set_opacity(.2),gen.animate.set_opacity(.2),ts[0].animate.set_color(RED),ts[2].animate.set_color(RED),run_time=.45)
@@ -415,7 +433,7 @@ class S17Wernicke2(SideView):
         self.at('Comprehension');self.play(Create(zone),run_time=.4);self.play(v.animate.set_opacity(.2),d.animate.set_opacity(.2),ts[1].animate.set_color(RED),ts[2].animate.set_color(RED),run_time=.4)
         self.at('damage sits');self.play(Indicate(zone,color=RED),run_time=.5)
         self.at('both roads begin');self.play(Indicate(s,color=RED),run_time=.4)
-        self.at('touches several');wrong=node('tooken ×',[-1.7,.98,0],AMBER);self.play(FadeIn(wrong),run_time=.2);self.play(wrong.animate.move_to([1.2,1.32,0]),run_time=.9);self.play(FadeIn(foot('Speech flows; words carry errors')),run_time=.3)
+        self.at('touches several');wrong=node('tooken ×',[-.75,.95,0],AMBER);self.play(FadeIn(wrong),run_time=.2);self.play(wrong.animate.move_to([3.2,-1.2,0]),run_time=.9);self.play(FadeIn(foot('Speech flows; words carry errors')),run_time=.3)
         self.finish()
 
 
@@ -453,7 +471,7 @@ class S20Reveal1(SideView):
         self.at('sound errors');self.play(Indicate(ts[0],color=AMBER),run_time=.4)
         self.at('Comprehension is');self.play(ts[1].animate.set_color(GREEN),run_time=.3)
         self.at('Naming often');self.play(ts[3].animate.set_color(AMBER),run_time=.3)
-        self.at('This is');self.play(FadeIn(node('Conduction\naphasia',[4.6,-.8,0],TEXT)),run_time=.3)
+        self.at('This is');self.play(FadeIn(node('Conduction\naphasia',[5.15,-.9,0],TEXT)),run_time=.3)
         self.wait(1.4) # label is readable for at least three seconds including tail
         self.finish()
         if self.elapsed()<16.3:self.wait(16.3-self.elapsed())
@@ -464,12 +482,12 @@ class S21Nonword(SideView):
         q=quiz(1);h=heading('Real words: a detour through meaning');self.add(q[0],q[1],q[3],h)
         g,s,m,p,v,d,gen=route(speech=True)
         dot=Dot(v[0].get_start(),radius=.15,color=TEXT).set_z_index(9)
-        trace=VGroup(*[road.copy().set_color(TEXT).set_stroke(width=6).set_z_index(3) for road in [v[0],gen[0],gen[1]]])
+        trace=VGroup(*[road.copy().set_color(TEXT).set_stroke(width=6).set_z_index(3) for road in [v[0],gen[0],whole(gen[1])]])
         self.at('Real words');self.add(dot);self.play(MoveAlongPath(dot,v[0]),Create(trace[0]),run_time=2)
         self.at('with help from');self.play(MoveAlongPath(dot,gen[0]),Create(trace[1]),run_time=1.05)
-        self.at('still reaches');self.play(MoveAlongPath(dot,gen[1]),Create(trace[2]),run_time=1.6)
-        self.at('like');self.remove(dot,h,*trace);self.add(heading('blick • nonword'));card=node('blick',[-6.36,-1.95,0]);feed=Arrow(card.get_right(),s.get_left()+DOWN*.12,buff=.06,color=GOLD,tip_length=.2);self.play(FadeIn(card),Create(feed),run_time=.3)
-        self.at('lean on');stop=VMobject().pointwise_become_partial(d[0],0,.52);dot=Dot(d[0].get_start(),radius=.12,color=GOLD);self.add(dot);self.play(MoveAlongPath(dot,stop),run_time=.75);self.play(FadeIn(foot('Dorsal road: holds and maps the sounds')),Indicate(q[1],color=RED),run_time=.35)
+        self.at('still reaches');self.play(MoveAlongPath(dot,whole(gen[1])),Create(trace[2]),run_time=1.6)
+        self.at('like');self.remove(dot,h,*trace);self.add(heading('blick • nonword'));card=node('heard: blick',[-4.42,-.88,0]);feed=Arrow(card.get_top()+LEFT*.2,s.get_left()+DOWN*.02,buff=.05,color=GOLD,tip_length=.2);self.play(FadeIn(card),Create(feed),run_time=.3)
+        self.at('lean on');stop=VMobject().pointwise_become_partial(d[0],0,.26);dot=Dot(d[0].get_start(),radius=.12,color=GOLD);self.add(dot);self.play(MoveAlongPath(dot,stop),run_time=.75);self.play(FadeIn(foot('Dorsal road: holds and maps the sounds')),Indicate(q[1],color=RED),run_time=.35)
         self.wait(2)
         self.finish()
 
@@ -504,7 +522,7 @@ class S25Dysarthria(SideView):
     def construct(self):
         g,s,m,p,v,d,gen=route(speech=True);self.add(g,heading('Dysarthria'));box=motor(True)
         self.at('Weak or uncoordinated');self.play(FadeIn(box),run_time=.4)
-        self.at('damage lies');ln=Line(box[1][-1].get_right()+RIGHT*.12,[6.2,box[1][-1].get_y(),0],color=TEXT);c=cut(ln.get_center());self.play(Create(ln),FadeIn(c),run_time=.3)
+        self.at('damage lies');ln=Line(box[1][-1].get_right()+RIGHT*.12,[6.72,box[1][-1].get_y(),0],color=TEXT);c=cut(ln.get_center()+RIGHT*.08);self.play(Create(ln),FadeIn(c),run_time=.3)
         self.at('beyond the language');self.play(Create(Arrow(p.get_right(),box[0].get_left(),buff=.03,color=TEXT)),run_time=.3)
         self.at('In isolated');self.play(FadeIn(foot('Isolated dysarthria')),run_time=.3)
         self.at('comprehension and writing');ear=ear_icon([X(-3.7),-2.8,0],GREEN,.65);pn=pen([X(.8),-2.8,0]).scale(.7);self.play(Create(ear),Create(pn),FadeIn(label('✓ listening',[X(-2.1),-2.8,0],28,GREEN)),FadeIn(label('✓ writing',[X(2.35),-2.8,0],28,GREEN)),run_time=.4)
