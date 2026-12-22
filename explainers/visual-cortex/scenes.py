@@ -167,25 +167,30 @@ class S01Question(SpokenScene):
 class S02Field(SpokenScene):
     def construct(self):
         screen=Rectangle(width=5.25,height=5.6,color=GREY,fill_opacity=.1).move_to([-3.55,.1,0])
-        eye=Circle(radius=2.55,color=GREY).move_to([3.5,.1,0])
-        ret=Arc(radius=2.32,start_angle=-PI/2,angle=PI,color=BLUE,stroke_width=7).shift([3.5,.1,0])
-        # A soma, dendrites and axon make this a drawn retinal neuron.
-        soma=Circle(radius=.2,color=BLUE,fill_color=BLUE,fill_opacity=1).move_to([4.6,.25,0])
-        dendrites=VGroup(*[Line(soma.get_left(),[3.7,y,0],color=BLUE,stroke_width=3)
-                            for y in (-.35,.25,.85)])
-        axon=VMobject(color=BLUE,stroke_width=4).set_points_as_corners([
-            soma.get_right(),[5.35,.25,0],[5.35,-1.1,0],[4.9,-1.65,0]])
-        cell=VGroup(soma,dendrites,axon)
-        label=T("ganglion cell",28,BLUE).move_to([3.7,1.6,0])
-        leader=Line(label.get_bottom(),soma.get_top(),color=BLUE,stroke_width=2)
-        lens=Ellipse(width=.5,height=1.55,color=GREY).move_to([1.55,.1,0])
+        c=np.array([3.4,.1,0]); on=lambda rad,deg:c+rad*np.array([np.cos(deg*DEGREES),np.sin(deg*DEGREES),0])
+        eye=Circle(radius=2.55,color=GREY).move_to(c)
+        # The retina lines the back of the eye. Rods and cones stand on its OUTER side, against the wall; the ganglion
+        # cell lies on its INNER side, with dendrites pointing outward toward them. The gap is the optic disc.
+        def band(a,b): return AnnularSector(inner_radius=1.62,outer_radius=2.45,start_angle=a*DEGREES,angle=(b-a)*DEGREES,color=BLUE,fill_color=BLUE,fill_opacity=.13,stroke_width=2.5).shift(c)
+        ret=VGroup(band(-28,82),band(-82,-44))
+        rods=VGroup(*[Line(on(2.12,d),on(2.36,d),color=GREY,stroke_width=6) for d in list(range(-24,81,8))+list(range(-78,-46,8))])
+        soma=Circle(radius=.17,color=BLUE,fill_color=BLUE,fill_opacity=1).move_to(on(1.72,2))
+        dendrites=VGroup(*[Line(on(1.78,2+d*.35),on(1.95,2+d),color=BLUE,stroke_width=3.5) for d in (-11,-5.5,0,5.5,11)])
+        # bipolar cells carry the signal from the rods and cones to those dendrites
+        bipolar=VGroup(*[VGroup(Line(on(1.95,2+d),on(2.13,2+d*1.1),color=GREY,stroke_width=3),Dot(on(2.04,2+d*1.05),radius=.055,color=GREY)) for d in (-11,0,11)])
+        axon=VMobject(color=BLUE,stroke_width=4.5).set_points_smoothly([on(1.7,-1),on(1.68,-9),on(1.68,-20),on(1.7,-30),on(1.92,-35.5),on(2.45,-36),on(3.15,-36)])
+        cell=VGroup(bipolar,dendrites,axon,soma)
+        sheath=VGroup(*[Line(on(2.55,-36+q*3.4),on(3.2,-36+q*2.7),color=GREY,stroke_width=3) for q in (-1,1)])
+        label=T("ganglion cell",28,BLUE).move_to([2.85,1.2,0])
+        leader=Line(label.get_right()+RIGHT*.08+DOWN*.12,soma.get_top()+LEFT*.03+UP*.04,color=BLUE,stroke_width=2)
+        lens=Ellipse(width=.5,height=1.55,color=GREY).move_to([1.4,.1,0])
         patch=Circle(radius=1.25,color=YELLOW,fill_color=GREY,fill_opacity=.2).move_to([-3.55,.1,0])
-        # Leave the patch through the screen's top edge, then travel above both
-        # outlines and terminate at the eye edge, rather than crossing the cell.
-        link=VMobject(color=BLUE,stroke_width=2).set_points_as_corners([
-            patch.get_top(),[-3.55,3.15,0],[3.5,3.15,0],eye.get_top()])
-        self.add(screen,patch,eye,lens,ret,cell,label,leader,
-                 T("retina",30,BLUE).move_to([3.7,-2.95,0]))
+        # Light from the patch passes through the lens and lands on the retina where this cell sits.
+        link=DashedLine(patch.get_right(),on(2.3,2),color=YELLOW,stroke_width=2.5,dash_length=.12)
+        names=VGroup(T("rods and cones",24,GREY).move_to([5.35,2.95,0]),Line([5.0,2.72,0],on(2.3,50),color=GREY,stroke_width=2),
+                     T("optic nerve",24,GREY).move_to([5.75,-2.55,0]),Line([3.55,-2.55,0],on(2.3,-76),color=BLUE,stroke_width=2))
+        self.add(screen,patch,eye,lens,ret,rods,sheath,cell,label,leader,names,
+                 T("retina",30,BLUE).move_to([3.4,-2.85,0]))
         self.at("start in the retina")
         self.play(Indicate(ret,color=BLUE),run_time=.55)
         self.at("every visual neuron")

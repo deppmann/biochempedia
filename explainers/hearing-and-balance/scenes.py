@@ -104,7 +104,7 @@ def question_frame():
 def cell():
     body=RoundedRectangle(width=2.4,height=3.4,corner_radius=.8,color=TEAL,
         fill_color=BG,fill_opacity=1,stroke_width=6).move_to([0,-1,0])
-    rods=VGroup(*[Line([x,.7,0],[x,h,0],color=TEAL,stroke_width=13)
+    rods=VGroup(*[Line([x,.58,0],[x,h,0],color=TEAL,stroke_width=13)
         for x,h in [(-.72,1.65),(0,2.15),(.72,2.65)]])
     links=VGroup(Line([-.72,1.65,0],[0,1.95,0],color=YELLOW,stroke_width=4),
         Line([0,2.15,0],[.72,2.45,0],color=YELLOW,stroke_width=4))
@@ -120,7 +120,9 @@ def potassium(where):
                      (-5.8<x<-2.35 and 2.0<y<3.05) or
                      (2.0<x<5.9 and 2.4<y<3.05) or
                      (1.65<x<5.8 and 1.0<y<2.25))]
-        pts += [(-.65,-.1),(.45,-.35),(-.6,-1.8),(.4,-2.1),(-.55,-2.25)]
+        # The cell itself is about as rich in K+ as endolymph: it is the voltage, not the concentration, that pushes K+ in.
+        pts += [(x,y) for x in np.arange(-.84,.9,.42) for y in np.arange(-2.32,.3,.36)
+                if not (abs(x)>.7 and (y>-.1 or y<-2.2)) and not -1.55<y<-.85]
     else: pts=[(-5,-2.1),(5.8,-1.85)]
     return VGroup(*[Dot([x,y,0],radius=.065,color=YELLOW) for x,y in pts])
 
@@ -144,8 +146,8 @@ def sodium():
 def fluid_cell(endo=False,peri=False):
     upper=Rectangle(width=12.5,height=2.6,stroke_width=0,fill_color=BLUE,fill_opacity=.24).move_to([0,2,0])
     lower=Rectangle(width=12.5,height=3.5,stroke_width=0,fill_color=ORANGE,fill_opacity=.12).move_to([0,-1.05,0])
-    wall=VGroup(Line([-6.25,.7,0],[-1.2,.7,0],color=BLUE,stroke_width=12),
-        Line([1.2,.7,0],[6.25,.7,0],color=BLUE,stroke_width=12))
+    wall=VGroup(Line([-6.25,.7,0],[-.36,.7,0],color=BLUE,stroke_width=12),
+        Line([.36,.7,0],[6.25,.7,0],color=BLUE,stroke_width=12))   # sealed to the cell's top edge on both sides
     g=VGroup(upper,lower,wall,cell(),label('endolymph',-4.1,2.75,30,BLUE),
         label('perilymph',-4.1,-.55,30,BLUE))
     if endo:g.add(VGroup(potassium('top'),endo_sodium()),label('K⁺-rich',-4.1,2.25,28,YELLOW))
@@ -153,21 +155,24 @@ def fluid_cell(endo=False,peri=False):
     return g
 
 
+GATES=((-.72,1.65),(0,2.15))   # tips of the two SHORTER stereocilia: the lower end of each tip link, where the channels are
+
+
 def top_flow():
-    # Enter the tallest stereocilium at its tip; leave every rod visible.
-    return Arrow([.72,3.5,0],[.72,2.65,0],buff=0,color=YELLOW,stroke_width=9,tip_length=.20,
-        max_stroke_width_to_length_ratio=50,max_tip_length_to_length_ratio=.3)
+    # K+ enters at the tips of the shorter stereocilia, never at the tallest one.
+    return VGroup(*[Arrow([x,y+1.0,0],[x,y+.12,0],buff=0,color=YELLOW,stroke_width=8,tip_length=.20,
+        max_stroke_width_to_length_ratio=50,max_tip_length_to_length_ratio=.3) for x,y in GATES])
 
 
 def top_flow_label():
     return VGroup(label('K⁺ in',3.65,1.95,30,YELLOW),
         label('push about 130 mV',3.65,1.4,30,YELLOW),
-        Line([2.0,2.13,0],[.86,3.0,0],color=YELLOW,stroke_width=3))
+        Line([2.75,2.2,0],[.14,3.02,0],color=YELLOW,stroke_width=3))
 
 
 def top_gate():
-    return RoundedRectangle(width=.26,height=.18,corner_radius=.04,color=GREEN,
-        fill_color=GREEN,fill_opacity=1).move_to([.72,2.65,0])
+    return VGroup(*[RoundedRectangle(width=.28,height=.18,corner_radius=.04,color=GREEN,
+        fill_color=GREEN,fill_opacity=1).move_to([x,y+.02,0]) for x,y in GATES])
 
 
 def base_flow():
@@ -393,7 +398,7 @@ class S13In(Timed):
         self.add(fluid_cell(True,True),label('+80 mV',4.1,2.7,32,BLUE))
         self.at('the inside'); self.play(FadeIn(label('−50 mV',0,-1.2,28,TEAL)),run_time=.4)
         self.at('far more negative'); self.play(FadeIn(note('Illustrative voltages; both against perilymph')),run_time=.4)
-        self.at('potassium is pushed'); self.play(GrowArrow(top_flow()),FadeIn(top_gate()),
+        self.at('potassium is pushed'); self.play(*[GrowArrow(a) for a in top_flow()],FadeIn(top_gate()),
             FadeIn(top_flow_label()),run_time=.5)
         self.finish()
 
@@ -415,22 +420,26 @@ class S15Battery(Timed):
         # Give the wall battery its own cleared callout area.
         dots=fluids[6][0]
         for d in list(dots):
-            if -5.9<d.get_x()<-2.3 and d.get_y()<1.85: dots.remove(d)
+            if d.get_x()>5.2 or (2.0<d.get_x() and d.get_y()<2.0): dots.remove(d)
         self.add(fluids,top_flow(),top_gate(),basal_gate(),base_flow())
-        path=VMobject().set_points_as_corners([[.72,3.5,0],[.72,2.65,0],[0,.7,0],[.35,-1.8,0],[3.2,-1.8,0]])
-        particles=VGroup(*[Dot(radius=.10,color=YELLOW) for _ in range(9)])
+        # One stream down inside each of the two shorter stereocilia, through the cell, and out at the base.
+        paths=[VMobject().set_points_as_corners([[x,y+1.0,0],[x,y,0],[x,.62,0],[.1,-.9,0],[.35,-1.8,0],[3.2,-1.8,0]]) for x,y in GATES]
+        particles=VGroup(*[Dot(radius=.10,color=YELLOW) for _ in range(12)])
         phase=ValueTracker(0)
         for i,d in enumerate(particles):
-            d.add_updater(lambda m,i=i: m.move_to(path.point_from_proportion((phase.get_value()+i/9)%1)))
+            d.add_updater(lambda m,i=i: m.move_to(paths[i%2].point_from_proportion((phase.get_value()+i/12)%1)))
         self.at('potassium runs downhill'); self.add(particles)
         # Continue the stream through the battery reveal and the final hold.
         phase.add_updater(lambda m,dt:m.increment_value(dt*.35)); self.add(phase)
-        battery=VGroup(Rectangle(width=1.4,height=1.3,color=BLUE,fill_color=BG,fill_opacity=1).move_to([-4.1,.7,0]),
-            Line([-4.4,.2,0],[-4.4,1.2,0],color=BLUE,stroke_width=7),
-            Line([-3.9,.4,0],[-3.9,1,0],color=BLUE,stroke_width=10))
+        # The battery is the side (lateral) wall of the cochlear duct, on the side the tallest stereocilia face. Plus faces
+        # the endolymph; minus runs back to the perilymph side. The long plate is the plus one.
+        wall=Rectangle(width=.95,height=3.75,color=BLUE,fill_color='#1B3A46',fill_opacity=1,stroke_width=4).move_to([5.78,1.43,0])
+        battery=VGroup(wall,Line([5.68,1.62,0],[5.68,2.38,0],color=TEXT,stroke_width=7),
+            Line([5.88,1.82,0],[5.88,2.18,0],color=TEXT,stroke_width=7),Line([5.31,2,0],[5.68,2,0],color=TEXT,stroke_width=4),
+            VMobject(color=TEXT,stroke_width=4).set_points_as_corners([[5.88,2,0],[6.08,2,0],[6.08,-.42,0]]),
+            label('+',5.5,2.42,28),label('−',6.06,2.42,28))
         self.at('The battery'); self.play(FadeIn(battery),run_time=.45)
-        self.at('in the wall'); self.play(FadeIn(label('battery in the wall',-4.1,1.62,25,BLUE)),
-            Create(Line([-4.1,1.4,0],[-4.1,1.05,0],color=BLUE)),run_time=.4)
+        self.at('in the wall'); self.play(FadeIn(label('battery in the\ncochlea’s side wall',3.65,1.45,24,BLUE)),run_time=.4)
         self.finish()
 
 
