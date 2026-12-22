@@ -40,12 +40,14 @@ def tube(bent=True):
 def rule(): return label('A working picture: one hollow tube, bent once',0,3.3,size=28)
 
 def vesicles(five=False):
-    # One continuous wall follows the same bent centreline; bulges never cross it.
-    g=VGroup(path([(-4.7,1.45),(.55,1.45),(.55,-2.8)],TAN,55))
-    specs=[(-3.7,1.45,2.0,2.3,PURPLE),(-1.25,1.45,1.5,1.7,GREEN),(.55,.65,1.9,2.4,ORANGE)]
-    if five: specs=[(-4.2,1.45,1.25,2.3,PURPLE),(-2.8,1.45,1.25,1.9,PURPLE),(-1.25,1.45,1.15,1.6,GREEN),(.55,1.25,1.8,1.55,ORANGE),(.55,-.45,1.55,1.55,ORANGE)]
+    # The lasting bend lies where the midbrain meets the forebrain: forebrain on one arm, midbrain just past the corner,
+    # then the hindbrain and the spinal cord in line on the other arm.
+    x0=-4.25 if five else -3.5   # by now the front end of the tube has closed: the canal stops inside the first bulge
+    g=VGroup(path([(x0,1.45),(.55,1.45),(.55,-3.35)],TAN,55))
+    specs=[(-2.7,1.45,2.5,2.3,PURPLE),(.55,1.0,1.55,1.5,GREEN),(.55,-.95,1.8,2.1,ORANGE)]
+    if five: specs=[(-3.75,1.45,1.7,2.4,PURPLE),(-1.6,1.45,1.45,1.8,PURPLE),(.55,1.0,1.5,1.4,GREEN),(.55,-.5,1.75,1.3,ORANGE),(.55,-1.8,1.4,1.15,ORANGE)]
     for x,y,w,h,c in specs:g.add(Ellipse(width=w,height=h,color=c,fill_opacity=.94).move_to(pt(x,y)))
-    g.add(path([(-4.7,1.45),(.55,1.45),(.55,-2.8)],BLUE,12).set_z_index(2))
+    g.add(path([(x0,1.45),(.55,1.45),(.55,-3.35)],BLUE,12).set_z_index(2))
     return g
 
 def adult(level=0):
@@ -54,7 +56,7 @@ def adult(level=0):
     far=hemi.copy().scale(.96).shift(UP*.32+RIGHT*.3).set_fill(PURPLE,.12).set_stroke(PURPLE,2)
     th=Ellipse(width=1.3,height=.6,color=PURPLE,fill_opacity=.8).move_to(pt(-.35,.35))
     hy=blob([(-1,-.15),(-.35,-.05),(.1,-.4),(-.5,-.65),(-1,-.4)],PURPLE,.85)
-    mid=blob([(-.15,-.4),(.65,-.25),(.9,-1.05),(.25,-1.25)],GREEN,.6)
+    mid=blob([(-.1,-.3),(.3,.06),(.68,-.2),(.9,-1.05),(.25,-1.25)],GREEN,.6)
     hind=blob([(.25,-1.1),(.8,-1),(.95,-1.8),(.85,-2.7),(.4,-2.95),(.15,-2),(-.2,-1.65)],ORANGE,.4)
     pons=blob([(.2,-1.2),(-.2,-1.3),(-.35,-1.7),(.1,-2),(.7,-1.9),(.8,-1.35)],ORANGE,.65)
     med=blob([(.25,-2),(.85,-1.9),(.9,-2.7),(.4,-3)],ORANGE,.65)
@@ -62,11 +64,22 @@ def adult(level=0):
     cb=blob([(.8,-1.2),(1,-.65),(1.65,-.55),(2.45,-.95),(2.5,-1.8),(1.95,-2.25),(1.15,-2.1),(1.35,-1.65)],ORANGE,.65)
     wall=VGroup(far,hemi,th,hy,mid,hind,pons,med,cord)
     water=VGroup()
+    # The two lateral ventricles are a left and right pair at the same height, so from the side they lie one behind the
+    # other: each is a C that runs back over the thalamus and curls down and forward into the temporal lobe.
     if level>=1:
-        water.add(blob([(-2.8,1.25),(-2.35,1.65),(-1.25,1.45),(-.5,.7),(-1.35,1.15),(-2.3,1.3)],BLUE,.75),blob([(-2.65,1.9),(-2.1,2.25),(-1.05,1.95),(-.5,.7),(-1.25,1.65),(-2.05,1.92)],BLUE,.55))
-    if level>=2:water.add(path([(-.5,.7),(-.5,-.4)],BLUE,9))
-    if level>=3:water.add(path([(-.5,-.4),(.4,-.8),(.6,-1.25)],BLUE,7))
-    if level>=4:water.add(Polygon(pt(.6,-1.25),pt(1.35,-1.65),pt(.65,-2.25),color=BLUE,fill_opacity=.75,stroke_width=2))
+        def lateral(dx,dy,o):
+            c=[(-2.2,.6),(-1.75,.98),(-.9,1.18),(.05,1.12),(.62,.82),(.66,.35),(.36,.02)]
+            g=VGroup(VMobject().set_points_smoothly([pt(x+dx,y+dy) for x,y in c]),VMobject().set_points_smoothly([pt(.52+dx,.9+dy),pt(.95+dx,.8+dy),pt(1.35+dx,.78+dy)]))
+            return g.set_stroke(BLUE,20,opacity=o)
+        water.add(lateral(.2,.2,.3),lateral(0,0,.85))
+    # The third ventricle is one narrow slit in the midline, between the two thalami and the two sides of the hypothalamus.
+    # Each lateral ventricle opens into its front upper end by its own short passage.
+    if level>=2:water.add(VGroup(path([(-.78,.5),(-.72,1.35)],BLUE,8).set_stroke(opacity=.4),path([(-.86,.45),(-1.02,1.12)],BLUE,9),
+        blob([(-.92,.42),(-.45,.52),(.12,.3),(.1,.02),(-.3,-.12),(-.5,-.5),(-.72,-.3)],BLUE,.8)))
+    # The aqueduct leaves the back end of the third ventricle and runs through the midbrain.
+    if level>=3:water.add(path([(.08,.12),(.38,-.32),(.62,-.78),(.88,-1.22)],BLUE,8))
+    # fourth ventricle: behind the pons and medulla, under the cerebellum, and on into the canal of the cord
+    if level>=4:water.add(VGroup(Polygon(pt(.86,-1.2),pt(1.42,-1.65),pt(.9,-2.3),color=BLUE,fill_opacity=.75,stroke_width=2),path([(.9,-2.3),(.68,-2.75),(.6,-3.2)],BLUE,6)))
     return wall,water,cb
 
 def adult_scene(s,level=0,cb=False):
@@ -85,12 +98,15 @@ def section():
 def human(bent=True):
     # Rounded skull, brow, short nose, lips and chin in one human profile.
     head=blob([(-1.3,1.3),(-1.9,1.45),(-2.16,1.7),(-2.2,1.98),(-2.34,2.04),(-2.25,2.13),(-2.36,2.2),(-2.28,2.33),(-2.52,2.37),(-2.32,2.61),(-2.28,2.84),(-1.97,3.08),(-1.45,3.15),(-.97,2.88),(-.78,2.45),(-.82,1.9)],GREY,.12)
-    nose=VMobject()  # Preserve the shared figure's subobject indices.
+    nose=VGroup(path([(-1.52,1.42),(-1.62,1.2)],GREY,2.5),path([(-.84,1.8),(-.68,1.28)],GREY,2.5))   # the neck, front and back
     torso=blob([(-1.65,1.3),(-.7,1.3),(0,.6),(.15,-1.3),(-.55,-1.8),(-1.8,-1.6),(-2.15,-.7)],GREY,.12)
     legs=VGroup(path([(-1.6,-1.6),(-1.8,-3.1)],GREY,13),path([(-.5,-1.7),(-.1,-3.1)],GREY,13))
-    fore=path([(-2.25,2.25),(-1.2,2.25)],PURPLE,28) if bent else path([(-1.2,2.25),(-1.2,2.9)],PURPLE,28)
-    brainstem=VGroup(path([(-1.2,2.25),(-1.1,1.75)],GREEN,28),path([(-1.1,1.75),(-1,1.25)],ORANGE,28))
-    cord=path([(-1,1.25),(-1,-1.6)],TAN,25)
+    # Inside the skull, above the face: end brain (paler) and diencephalon lie level; the brainstem drops behind the face
+    # to the base of the skull; the cord ends well above the hips.
+    if bent: fore=VGroup(path([(-2.0,2.62),(-1.58,2.62)],'#CDB9EE',28),path([(-1.58,2.62),(-1.2,2.62)],PURPLE,28))
+    else: fore=path([(-1.2,2.62),(-1.2,3.0)],PURPLE,28)
+    brainstem=VGroup(path([(-1.2,2.66),(-1.14,2.28)],GREEN,28),path([(-1.14,2.28),(-1.05,1.72)],ORANGE,28))
+    cord=VMobject().set_points_smoothly([pt(-1.05,1.74),pt(-.92,1.2),pt(-.6,.5),pt(-.5,-.55)]).set_stroke(TAN,25)   # near the back
     return VGroup(head,nose,torso,legs,fore,brainstem,cord)
 
 def rat():
@@ -99,18 +115,18 @@ def rat():
     ear=Circle(radius=.4,color=GREY,fill_opacity=.15).move_to(pt(-3.15,.8))
     feet=VGroup(*[path([(x,-.7),(x-.3,-2.25),(x-.9,-2.25)],GREY,8) for x in [-2,-.8,1.4,2.3]])
     tail=path([(2.8,.1),(4.2,-.4),(5.6,-1.4)],GREY,7)
-    return VGroup(body,head,ear,feet,tail,path([(-4,.15),(-2.8,.15)],PURPLE,30),path([(-2.8,.15),(-1.5,.15)],ORANGE,30),path([(-1.5,.15),(2.6,.15)],TAN,30))
+    return VGroup(body,head,ear,feet,tail,path([(-4.45,.15),(-3.75,.15)],PURPLE,30),path([(-3.45,.15),(-2.95,.15)],ORANGE,30),VMobject().set_points_smoothly([pt(-2.97,.15),pt(-2.3,.42),pt(-1,.6),pt(2.2,.6)]).set_stroke(TAN,30),path([(-3.75,.15),(-3.45,.15)],GREEN,30))
 
-def q1():return VGroup(human(),label('Spinal cord:\nwhich way is dorsal?',3,2.45,size=30),label('?',.2,-.4,YELLOW,70))
+def q1():return VGroup(human(),label('Spinal cord:\nwhich way is dorsal?',3,2.45,size=30),label('?',.62,-.3,YELLOW,70))
 def slab(kind):
-    ps={'s':[(-2.7,1.2),(-.6,1.45),(-.6,3.15),(-2.7,2.9)],'c':[(-1.5,1),(-.55,1.5),(-.55,3.1),(-1.5,2.6)],'h':[(-3.1,1.65),(.2,1.65),(.9,2.25),(-2.4,2.25)]}[kind]
+    ps={'s':[(-2.7,1.2),(-.6,1.45),(-.6,3.15),(-2.7,2.9)],'c':[(-1.5,1),(-.55,1.5),(-.55,3.1),(-1.5,2.6)],'h':[(-3.1,2.08),(.2,2.08),(.9,2.68),(-2.4,2.68)]}[kind]
     top=Polygon(*[pt(*p) for p in ps],color=PINK,fill_opacity=.2,stroke_width=3)
     face=Polygon(pt(*ps[0]),pt(*ps[1]),pt(*ps[1])+DOWN*.12,pt(*ps[0])+DOWN*.12,color=PINK,fill_opacity=.5,stroke_width=1)
     return VGroup(top,face)
 def horizontal():
     # A finite-thickness horizontal slab crosses the upper brainstem below the bend.
-    return VGroup(human(),slab('h'),arrow((-1.2,2.05),(-2.45,2.05)),label('Horizontal',3,2.8,PINK,30))
-def q2():return VGroup(horizontal(),label('Through the brainstem?',2.6,.7,size=28),label('?',-.4,1.5,YELLOW,60))
+    return VGroup(human(),slab('h'),arrow((-1.35,2.4),(-2.75,2.4)),label('Horizontal',3,2.8,PINK,30))
+def q2():return VGroup(horizontal(),label('Through the brainstem?',2.6,.7,size=28),label('?',-.45,1.75,YELLOW,60))
 
 class S00Title(TitleCard):
     LESSON='The Map: How the Nervous System Is Organized'
@@ -165,14 +181,14 @@ class S06Swell3(SpokenScene):
     def construct(self):
         t=tube();t[1].set_z_index(2);self.add(t)
         self.at('the front end');v=vesicles();self.play(Transform(t[0],v[0]),Transform(t[1],v[-1]),*[GrowFromCenter(m) for m in v[1:-1]],run_time=1)
-        self.at('brain');self.play(FadeIn(label('Forebrain',-3.7,3,PURPLE)),run_time=.2)
-        self.at('midbrain');self.play(FadeIn(label('Midbrain',-1.2,2.7,GREEN)),run_time=.2)
-        self.at('hindbrain');self.play(FadeIn(callout('Hindbrain',3.2,.6,(1.35,.6),ORANGE)),run_time=.2);self.finish();self.wait(.8)
+        self.at('brain');self.play(FadeIn(label('Forebrain',-2.7,3,PURPLE)),run_time=.2)
+        self.at('midbrain');self.play(FadeIn(callout('Midbrain',3.2,1.0,(1.28,1.0),GREEN)),run_time=.2)
+        self.at('hindbrain');self.play(FadeIn(callout('Hindbrain',3.2,-.95,(1.4,-.95),ORANGE)),run_time=.2);self.finish();self.wait(.8)
 class S07Swell5(SpokenScene):
     def construct(self):
-        v=vesicles();self.add(v,label('Forebrain',-3.7,3,PURPLE),label('Midbrain',-1.2,2.7,GREEN),callout('Hindbrain',3.2,.6,(1.35,.6),ORANGE))
+        v=vesicles();self.add(v,label('Forebrain',-2.7,3,PURPLE),callout('Midbrain',3.2,1.0,(1.24,1.0),GREEN),callout('Hindbrain',3.2,-1.0,(1.3,-.6),ORANGE),path([(2.32,-1.0),(1.2,-1.6)],ORANGE,2))
         self.at('each divide');new=vesicles(True);self.play(FadeOut(VGroup(*v[1:-1])),*[GrowFromCenter(m) for m in new[1:-1]],run_time=.6)
-        self.at('The rest becomes');self.play(FadeIn(callout('Spinal cord',3.4,-2.5,(.55,-2.5),TAN)),run_time=.3);self.finish()
+        self.at('The rest becomes');self.play(FadeIn(callout('Spinal cord',3.4,-3.0,(.7,-3.0),TAN)),run_time=.3);self.finish()
 class S08Cerebrum(SpokenScene):
     def construct(self):
         v=vesicles(True);self.add(v);w,a,c=adult(1)
@@ -181,29 +197,29 @@ class S08Cerebrum(SpokenScene):
         both=VGroup(label('Two cerebral hemispheres',4.25,2.7,PURPLE,26),path([(4.25,2.4),(4.25,2.2),(3.7,2.05)],PURPLE,2),path([(4.25,2.2),(4.95,2.05)],PURPLE,2),label('Front view',4.3,.25,GREY,24))
         self.at('cerebral hemispheres');self.play(FadeIn(inset),FadeIn(both),run_time=.3)
         self.at('Their canals');self.play(Create(a),run_time=.4)
-        self.at('lateral ventricles');self.play(FadeIn(callout('Two lateral\nventricles',-5.1,1,(-2.3,1.6),BLUE)),run_time=.25);self.finish()
+        self.at('lateral ventricles');self.play(FadeIn(callout('Two lateral\nventricles',-5.1,1,(-1.75,.98),BLUE)),run_time=.25);self.finish()
 class S09Dien(SpokenScene):
     def construct(self):
         w,a,c=adult_scene(self,1)
-        self.at('thalamus');self.play(Indicate(w[2]),FadeIn(callout('Thalamus',4.5,1,(.1,.4),PURPLE)),run_time=.25)
-        self.at('hypothalamus');self.play(Indicate(w[3]),FadeIn(callout('Hypothalamus',-4.8,-1.3,(-.5,-.4),PURPLE)),run_time=.25)
+        self.at('thalamus');self.play(Indicate(w[2]),FadeIn(callout('Thalamus',4.5,1,(.2,.38),PURPLE)),run_time=.25)
+        self.at('hypothalamus');self.play(Indicate(w[3]),FadeIn(callout('Hypothalamus',-4.8,-1.3,(-.85,-.3),PURPLE)),run_time=.25)
         self.at('third ventricle');self.play(FadeIn(adult(2)[1][-1]),FadeIn(callout('Third ventricle',4.6,-.4,(-.5,.1),BLUE)),run_time=.25);self.finish()
 class S10Aqueduct(SpokenScene):
     def construct(self):
         w,a,c=adult_scene(self,2)
-        self.at('The midbrain');self.play(FadeIn(callout('Midbrain',4.6,.7,(.5,-.65),GREEN)),run_time=.25)
+        self.at('The midbrain');self.play(FadeIn(callout('Midbrain',4.6,.7,(.72,-.6),GREEN)),run_time=.25)
         self.at('a narrow canal');self.play(Create(adult(3)[1][-1]),run_time=.3)
-        self.at('cerebral aqueduct');self.play(FadeIn(callout('Cerebral\naqueduct',4.7,-1.6,(.3,-.75),BLUE)),run_time=.25);self.finish()
+        self.at('cerebral aqueduct');self.play(FadeIn(callout('Cerebral\naqueduct',4.7,-1.6,(.5,-.56),BLUE)),run_time=.25);self.finish()
 class S11Hind(SpokenScene):
     def construct(self):
         w,a,c=adult_scene(self,3)
         self.at('pons and medulla');self.play(FadeIn(callout('Pons',-4.8,-1.35,(0,-1.6),ORANGE)),FadeIn(callout('Medulla',-4.8,-2.6,(.5,-2.5),ORANGE)),run_time=.3)
-        self.at('fourth ventricle');self.play(FadeIn(adult(4)[1][-1]),FadeIn(callout('Fourth ventricle',4.7,-2.3,(1,-1.7),BLUE)),run_time=.25);self.finish()
+        self.at('fourth ventricle');self.play(FadeIn(adult(4)[1][-1]),FadeIn(callout('Fourth ventricle',4.7,-2.3,(1.1,-1.65),BLUE)),run_time=.25);self.finish()
 class S12Cerebellum(SpokenScene):
     def construct(self):
-        w,a,c=adult_scene(self,4);self.add(callout('Fourth ventricle',4.7,-2.3,(1,-1.7),BLUE))
+        w,a,c=adult_scene(self,4);self.add(callout('Fourth ventricle',4.7,-2.3,(1.1,-1.65),BLUE))
         self.at('cerebellum grows');self.play(GrowFromPoint(c,pt(1.1,-1.55)),run_time=.6);self.bring_to_front(a)
-        self.at('dorsal side');self.play(FadeIn(callout('Cerebellum',4.8,-.4,(2,-1.3),ORANGE)),GrowArrow(arrow((.9,-1.55),(1.9,-.95))),FadeIn(label('Dorsal',2.2,.35,YELLOW,26)),run_time=.3)
+        self.at('dorsal side');self.play(FadeIn(callout('Cerebellum',4.8,-.4,(2,-1.3),ORANGE)),GrowArrow(arrow((.9,-1.55),(1.9,-.95))),FadeIn(label('Dorsal',2.95,-.05,YELLOW,26)),run_time=.3)
         self.at('fourth ventricle');self.play(Indicate(a[-1]),run_time=.4);self.finish()
 class S13Plan(SpokenScene):
     def construct(self):
@@ -215,13 +231,21 @@ class S13Plan(SpokenScene):
 class S14Roots(SpokenScene):
     def construct(self):
         r,d,v=section();self.add(r,d,v,heading('Spinal roots'),label('Dorsal',0,2.35,BLUE,26),label('Ventral',0,-2.35,RED,26))
-        fibre=path([(-5.6,1.5),(-3.6,1.5),(-2.5,1.2),(-1.3,.9)],BLUE,9)
-        gang=Ellipse(width=1,height=.6,color=BLUE,fill_opacity=.45).move_to(pt(-3.8,1.5));cell=Dot(pt(-3.8,1.5),radius=.13,color=YELLOW)
-        self.at('sensory fibers');self.play(Create(fibre),FadeIn(gang),FadeIn(cell),run_time=.4)
-        self.at('dorsal roots');self.play(FadeIn(callout('Dorsal root',-4.8,2.55,(-5,1.5),BLUE,26)),FadeIn(callout('Ganglion\n(cell body)',-4.7,-.2,(-3.8,1.5),BLUE,26)),MoveAlongPath(Dot(radius=.09,color=TEXT),fibre),run_time=.5)
-        out=path([(1.1,-1),(2.5,-1.25),(4,-1.5),(5.6,-1.5)],RED,9)
-        self.at('motor axons');self.play(Create(out),run_time=.35)
-        self.at('ventral roots');self.play(FadeIn(callout('Ventral root',4.8,-2.4,(4,-1.5),RED,26)),MoveAlongPath(Dot(radius=.09,color=TEXT),out),run_time=.5);self.finish()
+        # On EACH side a dorsal root (with its ganglion) and a ventral root join into one spinal nerve. The right side is paler.
+        def side(k,o=1):
+            fibre=path([(k*6.3,.07),(k*5.3,.07),(k*4.55,.75),(k*3.7,1.15),(k*2.6,1.15),(k*1.3,.9)],BLUE,9).set_stroke(opacity=o)
+            gang=VGroup(Ellipse(width=1,height=.78,color=BLUE,fill_opacity=.45*o,stroke_opacity=o).move_to(pt(k*3.72,1.27)),path([(k*3.72,1.15),(k*3.72,1.4)],BLUE,6).set_stroke(opacity=o))   # the cell body sits on a side stalk
+            cell=Dot(pt(k*3.72,1.43),radius=.13,color=YELLOW,fill_opacity=o)
+            soma=Dot(pt(k*1.15,-.95),radius=.17,color=RED,fill_opacity=o)
+            out=path([(k*1.15,-.95),(k*2.6,-1.2),(k*3.7,-1.05),(k*4.55,-.55),(k*5.3,-.07),(k*6.3,-.07)],RED,9).set_stroke(opacity=o)
+            return fibre,VGroup(gang,cell),soma,out
+        fibre,gang,soma,out=side(-1);f2,g2,s2,o2=side(1,.35)
+        # one sheath from here on: the mixed spinal nerve
+        self.add(*[RoundedRectangle(width=1.15,height=.5,corner_radius=.12,color=GREY,stroke_width=3,fill_color=GREY,fill_opacity=.25,stroke_opacity=1 if k<0 else .5).move_to(pt(k*5.82,0)) for k in (-1,1)])
+        self.at('sensory fibers');self.play(Create(fibre),FadeIn(gang),Create(f2),FadeIn(g2),run_time=.4)
+        self.at('dorsal roots');self.play(FadeIn(callout('Dorsal root',-5.35,2.75,(-2.95,1.2),BLUE,26)),FadeIn(callout('Ganglion\n(cell body)',-5.55,1.75,(-4.1,1.45),BLUE,26)),MoveAlongPath(Dot(radius=.09,color=TEXT),fibre),run_time=.5)
+        self.at('motor axons');self.play(FadeIn(soma,s2),Create(out),Create(o2),run_time=.35)
+        self.at('ventral roots');self.play(FadeIn(callout('Ventral root',-5.35,-2.3,(-3.0,-1.18),RED,26)),FadeIn(label('Spinal nerve:\nboth roots join',-5.7,-1.1,GREY,24)),FadeIn(label('same on\nthe other side',5.6,-1.2,GREY,24)),MoveAlongPath(Dot(radius=.09,color=TEXT),out),run_time=.5);self.finish()
 class S15Scope(SpokenScene):
     def construct(self):
         bowl=Polygon(pt(-5.3,1.5),pt(-3.5,.5),pt(-1.7,1.5),pt(-2,-2.5),pt(-5,-2.5),color=TAN,fill_opacity=.16)
@@ -237,7 +261,7 @@ class S15Scope(SpokenScene):
 class S16Rat(SpokenScene):
     def construct(self):
         self.add(rat())
-        self.at('nearly straight');self.play(GrowArrow(arrow((-2,.4),(-4.3,.4))),GrowArrow(arrow((1,.4),(3.1,.4))),FadeIn(label('Rostral',-4.2,1.65,YELLOW,26)),FadeIn(label('Caudal',3.2,1.65,YELLOW,26)),run_time=.35)
+        self.at('nearly straight');self.play(GrowArrow(arrow((-2.2,-.2),(-4.5,-.2))),GrowArrow(arrow((.8,.1),(2.9,.1))),FadeIn(label('Rostral',-4.2,1.65,YELLOW,26)),FadeIn(label('Caudal',3.2,1.65,YELLOW,26)),run_time=.35)
         self.at('Dorsal is');self.play(GrowArrow(arrow((0,1.55),(0,2.6))),FadeIn(label('Dorsal → back',0,3,YELLOW,28)),GrowArrow(arrow((0,-1),(0,-2.3))),FadeIn(label('Ventral',0,-2.85,YELLOW,26)),run_time=.3);self.finish()
 class S17Stand(SpokenScene):
     def construct(self):
@@ -250,22 +274,26 @@ class S17Stand(SpokenScene):
         self.play(Transform(r,target),ba.animate.rotate(-PI/6,about_point=ORIGIN),Transform(fa,arrow((x,y+.25),(x,y+1.25))),run_time=.45)
         self.at('face pointing forward')
         # Transform one figure into the next: no overlapping transparent silhouettes.
-        h=human(False)
-        self.play(Transform(r,h),Transform(ba,arrow((-.8,.2),(.7,.2))),Transform(fa,arrow((-1.2,2.9),(-1.2,3.5))),run_time=.6)
+        # The face points forward, so the forebrain lies level: its dorsal side is up, while the cord's is toward the back.
+        h=human()
+        self.play(Transform(r,h),Transform(ba,arrow((-.35,.2),(.9,.2))),Transform(fa,arrow((-1.6,2.8),(-1.6,3.65))),run_time=.6)
         self.at('body cord and brainstem');self.play(FadeIn(label('Dorsal · cord / brainstem',3,.2,YELLOW,26)),run_time=.3)
         self.at('only the forebrain');self.play(FadeIn(label('Dorsal · forebrain',3,3.1,YELLOW,26)),run_time=.3);self.finish()
 class S18Bend(SpokenScene):
     def construct(self):
         def enlarged(bent=True):return human(bent).scale(1.07,about_point=ORIGIN).shift(RIGHT*1.3+DOWN*.1)
-        h=enlarged(False);self.add(h)
-        self.at('tube bends');self.play(Transform(h,enlarged()),run_time=.5)
-        mark=path([(-.42,2.31),(-.42,1.88),(.02,1.88)],YELLOW,4)
+        h=enlarged();self.add(h)
+        self.at('tube bends');self.play(Indicate(VGroup(h[4],h[5][0]),color=YELLOW,scale_factor=1.12),run_time=.5)
+        mark=path([(-.36,2.58),(-.36,2.3),(-.06,2.3)],YELLOW,4)
         self.at('a right angle');self.play(Create(mark),FadeIn(label('Roughly a right angle',3.8,3.25,YELLOW,26)),run_time=.3)
-        self.at('midbrain meets');self.play(FadeIn(callout('Midbrain',-4.5,1.1,(.1,1.95),GREEN,26)),FadeIn(callout('Diencephalon',-4.5,2.8,(-.55,2.31),PURPLE,26)),run_time=.3)
-        inset=path([(3.1,-2.3),(3.1,-1.1),(3.85,-.35),(4.6,-1.1),(5.55,-.15)],TAN,18)
-        self.at('embryo bends');self.play(Create(inset),FadeIn(label('Embryo · three bends',4.4,1.2,size=26)),run_time=.35)
-        self.at('three places');self.play(FadeIn(VGroup(Dot(pt(3.1,-1.1),color=GREY),Dot(pt(3.85,-.35),color=GREY),Dot(pt(4.6,-1.1),color=GREEN))),FadeIn(callout('Cervical',2.9,-2.85,(3.1,-1.1),GREY,24)),FadeIn(VGroup(label('Pontine',3.7,.35,GREY,24),path([(3.7,.12),(3.85,-.35)],GREY,2))),FadeIn(callout('Midbrain',5.6,-2,(4.6,-1.1),GREEN,24)),Create(path([(4.39,-.89),(4.6,-.68),(4.81,-.89)],YELLOW,3)),run_time=.35)
-        self.at('This one matters');self.play(Indicate(inset,color=YELLOW),FadeIn(label('This bend sets the naming frame',3.5,-3.45,YELLOW,24)),run_time=.3);self.finish()
+        self.at('midbrain meets');self.play(FadeIn(callout('Midbrain',3.6,2.35,(.18,2.5),GREEN,26)),FadeIn(callout('Diencephalon',-4.5,3.35,(-.18,2.83),PURPLE,26)),run_time=.3)
+        # Three bends of the embryo's tube, face to the left. Cervical and midbrain bends fold the SAME way (toward the front);
+        # the pontine bend between them folds the OPPOSITE way.
+        cer,pon,mb=(5.2,-1.75),(3.95,-1.1),(4.6,.3); end=(3.0,-.15)
+        inset=VGroup(path([(5.2,-2.95),cer],TAN,20),path([cer,pon,(4.36,-.22)],ORANGE,20),path([(4.36,-.22),mb,(4.12,.16)],GREEN,20),path([(4.12,.16),end],PURPLE,20))
+        self.at('embryo bends');self.play(Create(inset),FadeIn(label('Embryo, facing left · three bends',4.2,1.3,size=24)),run_time=.35)
+        self.at('three places');self.play(FadeIn(VGroup(Dot(pt(*cer),color=TEXT),Dot(pt(*pon),color=TEXT),Dot(pt(*mb),color=TEXT))),FadeIn(callout('Cervical',6.25,-1.2,cer,GREY,24)),FadeIn(callout('Pontine:\nthe other way',2.65,-2.1,pon,GREY,24)),FadeIn(callout('Midbrain',6.2,.75,mb,GREEN,24)),run_time=.35)
+        self.at('This one matters');self.play(Indicate(inset[2],color=YELLOW),FadeIn(label('The midbrain bend\nsets the naming frame',3.3,-3.3,YELLOW,22)),run_time=.3);self.finish()
 class S19Predict2(SpokenScene):
     def construct(self):
         q=q1();self.add(q[0]);self.at('In your spinal cord');self.play(FadeIn(q[1]),run_time=.25);self.at('which way');self.play(FadeIn(q[2]),run_time=.25);self.finish()
@@ -277,9 +305,9 @@ class S20Pause(Scene):
 class S21Reveal2(SpokenScene):
     def construct(self):
         q=q1();self.add(q)
-        self.at('your back');self.play(FadeOut(q[1]),FadeOut(q[2]),GrowArrow(arrow((-.8,-.5),(1,-.5))),FadeIn(label('Cord · dorsal: back',3.4,-.5,YELLOW,26)),run_time=.3)
-        self.at('brainstem uses');self.play(GrowArrow(arrow((-1.02,1.7),(.55,2.014))),FadeIn(label('Brainstem · dorsal: back',3.5,1.45,YELLOW,26)),run_time=.3)
-        self.at('dorsal points');self.play(GrowArrow(arrow((-1.8,2.39),(-1.8,3.5))),FadeIn(label('Forebrain · dorsal: top',2.9,3.15,YELLOW,26)),run_time=.3);self.finish()
+        self.at('your back');self.play(FadeOut(q[1]),FadeOut(q[2]),GrowArrow(arrow((-.32,-.4),(1.1,-.4))),FadeIn(label('Cord · dorsal: back',3.4,-.4,YELLOW,26)),run_time=.3)
+        self.at('brainstem uses');self.play(GrowArrow(arrow((-.95,2.05),(.6,2.3))),FadeIn(label('Brainstem · dorsal: back',3.5,2.2,YELLOW,26)),run_time=.3)
+        self.at('dorsal points');self.play(GrowArrow(arrow((-1.6,2.8),(-1.6,3.65))),FadeIn(label('Forebrain · dorsal: top',2.9,3.35,YELLOW,26)),run_time=.3);self.finish()
 class S22Planes(SpokenScene):
     def construct(self):
         self.add(human())
@@ -299,19 +327,17 @@ class S24Pause(Scene):
 class S25Reveal3(SpokenScene):
     def construct(self):
         q=q2();self.add(q)
-        self.at('roughly across it');self.play(FadeOut(q[1]),FadeOut(q[2]),FadeIn(label('Roughly transverse',3,.7,PINK,28)),Create(path([(-1.1,1.68),(-.75,1.68),(-.75,2.03)],YELLOW,4)),run_time=.3)
-        self.at('axis runs');self.play(GrowArrow(arrow((-1.05,1),(-1.05,2.45))),FadeIn(label('≈ 90°',.5,1.5,YELLOW,28)),run_time=.3);self.finish()
+        self.at('roughly across it');self.play(FadeOut(q[1]),FadeOut(q[2]),FadeIn(label('Roughly transverse',3,.7,PINK,28)),Create(path([(-1.06,2.0),(-.68,2.0),(-.68,2.38)],YELLOW,4)),run_time=.3)
+        self.at('axis runs');self.play(GrowArrow(arrow((-1.08,1.45),(-1.12,3.0))),FadeIn(label('≈ 90°',.3,1.72,YELLOW,28)),run_time=.3);self.finish()
 class S26Close(SpokenScene):
     def construct(self):
-        # Turn the same bent tube so its tail points away from the mapping lanes.
-        t=vesicles(True).rotate(-PI/2).scale(.78).move_to(pt(-3.5,0))
-        w,a,c=adult(4);b=VGroup(w,c,a).scale(.78).move_to(pt(2.5,-.1));self.add(t,b)
-        fore=t[2].get_right();mid=t[3].get_right();hind=t[4].get_right()
-        fore_target=w[1].get_left()
-        mid_target=w[4].get_center()+LEFT*.22+DOWN*.12
-        hind_target=w[7].get_left()
-        ties=VGroup(path([tuple(fore[:2]),(-.2,fore[1]),(-.2,fore_target[1]),tuple(fore_target[:2])],PURPLE,3),path([tuple(mid[:2]),(-.4,mid[1]),(-.4,mid_target[1]),tuple(mid_target[:2])],GREEN,3),path([tuple(hind[:2]),(-.6,hind[1]),(-.6,hind_target[1]),tuple(hind_target[:2])],ORANGE,3))
-        names=VGroup(callout('Forebrain',-4.8,2.75,tuple(t[1].get_left()[:2]),PURPLE,24),callout('Midbrain',-4.8,-.35,tuple(t[3].get_left()[:2]),GREEN,24),callout('Hindbrain',-4.8,-2.85,tuple(t[5].get_bottom()[:2]),ORANGE,24))
+        # The same bent tube, the same way up as the brain beside it.
+        t=vesicles(True).scale(.66).move_to(pt(-3.3,.1))
+        w,a,c=adult(4);b=VGroup(w,c,a).scale(.78).move_to(pt(3.4,-.1));self.add(t,b)
+        fore=t[1].get_top();mid=t[3].get_right();hind=t[4].get_right()
+        fore_target=w[1].get_top()+LEFT*.9+DOWN*.13; mid_target=w[4].get_left()+RIGHT*.12+DOWN*.12; hind_target=w[6].get_left()+RIGHT*.03
+        ties=VGroup(path([tuple(fore[:2]),(fore[0],2.72),(fore_target[0],2.72),tuple(fore_target[:2])],PURPLE,3),path([tuple(mid[:2]),(.35,mid[1]),(.35,mid_target[1]),tuple(mid_target[:2])],GREEN,3),path([tuple(hind[:2]),(-.1,hind[1]),(-.1,hind_target[1]),tuple(hind_target[:2])],ORANGE,3))
+        names=VGroup(label('Forebrain',-5.75,2.35,PURPLE,24),callout('Midbrain',-4.6,-.35,tuple((t[3].get_left()+DOWN*.2)[:2]),GREEN,24),callout('Hindbrain',-4.6,-1.35,tuple(t[4].get_left()[:2]),ORANGE,24),callout('Spinal cord',-4.6,-2.2,(t[3].get_x()-.1,t[0].get_bottom()[1]+.25),TAN,24))
         self.at('tube tells you');self.play(FadeIn(heading('The tube tells you where things are.')),Create(ties),FadeIn(names),run_time=.4)
         self.at('What each place does');self.play(FadeIn(label('What each place does?',0,-3.35,TEAL,32)),run_time=.3);self.finish()
 class S27End(EndCard):
