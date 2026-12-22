@@ -111,6 +111,7 @@ export const LESSON_CATEGORY: Record<string, string> = {
   'religion-and-modernity': '9A',
   'schooling-and-reproduction': '9A',
   'authority-and-government': '9A',
+  'crime-policing-and-prisons': '9A',
   'labor-markets-and-benefits': '9A',
   'class-capital-and-mobility': '10A',
   'poverty-in-a-global-economy': '10A',
