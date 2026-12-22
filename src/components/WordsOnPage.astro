@@ -1,0 +1,93 @@
+---
+/**
+ * "Words on this page" (2026-12-22): the lesson's key terms, A to Z, each with the sentence that defines it.
+ *
+ * One list, two ways to it. It stands closed after the text, for revising, printing and copying. The rail
+ * and the Contents pill open the same list over the page, so a reader halfway down can look a word up and
+ * close it without moving. The list is moved into the dialog (#lb-words, with the page's other dialogs)
+ * while that is open, not repeated.
+ * Tapping a word goes to its sentence in the text; Back returns.
+ *
+ * Built at deploy time by src/lib/rehype-words.mjs from the lesson's own text. Without scripts it is a
+ * plain <details>. It sits outside the prose column, so search, Listen and highlights do not see it twice.
+ */
+export interface Word { terms: { term: string; id: string }[]; html: string }
+interface Props {
+  words: Word[];
+  /** Address of the full lesson, for the Skim page. Empty on the lesson itself. */
+  lessonHref?: string;
+}
+export const countWords = (words: Word[]) => words.reduce((n, w) => n + w.terms.length, 0);
+const { words, lessonHref = '' } = Astro.props;
+// "habitat" and "Biodiversity" stand in the text as their sentences need; in a list they all start alike.
+// pH, cAMP and p53 keep their first letter.
+const show = (t: string) => (/^\p{Ll}{3,}(?!\p{Lu}|\p{N})/u.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : t);
+---
+
+<details class="words" id="words" data-words>
+  <summary><h2>Words on this page</h2> <span class="words-n">{countWords(words)} words and what they mean</span></summary>
+  <div data-words-home>
+    <div data-words-list>
+      <p class="words-lede">Each meaning is the lesson’s own sentence. Choose a word to go to that place in the lesson.</p>
+      <dl>
+        {words.map((w) => (
+          <div>
+            <dt>{w.terms.map((t, i) => <>{i > 0 && '; '}<a href={`${lessonHref}#${t.id}`}>{show(t.term)}</a></>)}</dt>
+            <dd set:html={w.html} />
+          </div>
+        ))}
+      </dl>
+    </div>
+  </div>
+</details>
+
+<script>
+  const fold = document.querySelector<HTMLDetailsElement>('[data-words]');
+  const list = fold?.querySelector<HTMLElement>('[data-words-list]');
+  const home = fold?.querySelector<HTMLElement>('[data-words-home]');
+  const box = document.getElementById('lb-words') as HTMLDialogElement | null;
+  if (fold && list && home) {
+    if (box) {
+      const slot = box.querySelector<HTMLElement>('[data-words-slot]')!;
+      // Capture: the list is in place before the page's own [data-open] handler shows the dialog.
+      document.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest('[data-open="lb-words"]')) { slot.append(list); box.scrollTop = 0; }
+      }, true);
+      box.addEventListener('close', () => home.append(list));
+      // A word was chosen: close first, then let the link move the page.
+      slot.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('a')) box.close(); });
+    }
+    // Printing opens the fold for the paper copy, then puts it back.
+    let opened = false;
+    window.addEventListener('beforeprint', () => { if (!fold.open) { fold.open = true; opened = true; } });
+    window.addEventListener('afterprint', () => { if (opened) { fold.open = false; opened = false; } });
+  }
+</script>
+
+<style>
+  .words { margin-top: var(--ddp-space-8); max-width: 72ch; border-top: 1px solid var(--ddp-color-line); border-bottom: 1px solid var(--ddp-color-line); }
+  .words > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6em; padding: var(--ddp-space-3) 0; min-height: 44px; cursor: pointer; list-style: none; }
+  .words > summary::-webkit-details-marker { display: none; }
+  .words > summary::before { content: '▸'; color: var(--ddp-color-accent); }
+  .words[open] > summary::before { content: '▾'; }
+  .words h2 { display: inline; margin: 0; font-size: var(--ddp-text-lg); }
+  .words > summary:hover h2 { color: var(--ddp-color-accent); }
+  .words-n { font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
+  .words-lede { margin: 0 0 var(--ddp-space-3); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+  dl { margin: 0; }
+  dl > div { padding: var(--ddp-space-3) 0; border-top: 1px solid var(--ddp-color-line); }
+  dt { font-weight: 700; overflow-wrap: anywhere; }
+  dt a { display: inline-block; padding: 0.2rem 0; color: var(--ddp-color-primary); text-decoration-color: var(--ddp-color-line); text-underline-offset: 3px; }
+  dt a:hover { color: var(--ddp-color-accent); }
+  dd { margin: 0; line-height: 1.55; overflow-wrap: anywhere; }
+  @media (min-width: 700px) {
+    dl > div { display: grid; grid-template-columns: 11rem 1fr; gap: 0 var(--ddp-space-4); }
+    dt a { padding: 0; }
+  }
+  @media print { dl > div { break-inside: avoid; } }
+</style>
+<style is:global>
+  /* The word a reader was sent to. */
+  .prose-col strong[id^='word-'] { scroll-margin-top: 30vh; }
+  .prose-col strong[id^='word-']:target { background: var(--ddp-color-accent-soft); box-shadow: 0 0 0 0.2em var(--ddp-color-accent-soft); border-radius: 2px; }
+</style>

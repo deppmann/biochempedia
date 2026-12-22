@@ -17,6 +17,7 @@ import { skimOf, guidingIdeaOf, filmTakeawaysOf, wordsIn } from '../../../lib/sk
 import { rewrittenFor, madePlainerFor } from '../../../lib/rewritten';
 import LessonLinks from '../../../components/LessonLinks.astro';
 import HopSentence from '../../../components/hop/HopSentence.astro';
+import WordsOnPage, { type Word } from '../../../components/WordsOnPage.astro';
 import PredictAgain from '../../../components/PredictAgain.astro';
 import { predictsOf } from '../../../lib/predicts';
 import { figureLabel } from '../../../lib/figure-kind.mjs';
@@ -30,7 +31,8 @@ export async function getStaticPaths() {
 const { entry } = Astro.props;
 const lesson = entry.data;
 const course = courseOf(lesson.course);
-const { headings } = await render(entry);
+const { headings, remarkPluginFrontmatter } = await render(entry);
+const words: Word[] = remarkPluginFrontmatter.words ?? [];
 const skim = skimOf(entry.body ?? '', headings);
 // The lesson's Predict questions, answers folded (2026-11-23); see src/lib/predicts.ts.
 const predicts = course.tier === 'families' ? [] : await predictsOf(entry.body ?? '', headings);
@@ -92,6 +94,8 @@ const courseSkim = COURSES.some((c) => c.slug === course.slug) ? courseSkimHref(
         </li>
       ))}
     </ol>
+
+    {words.length > 0 && <WordsOnPage words={words} lessonHref={full} />}
 
     <PredictAgain items={predicts} lessonHref={full} />
 

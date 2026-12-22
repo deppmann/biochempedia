@@ -56,6 +56,7 @@ import { skimOf, mainIdeaOf, filmTakeawaysOf, wordsIn } from '../../lib/skim';
 import { rewrittenFor, madePlainerFor } from '../../lib/rewritten';
 import LessonChanged from '../../components/LessonChanged.astro';
 import { sideHopsFor } from '../../lib/side-hops';
+import WordsOnPage, { countWords, type Word } from '../../components/WordsOnPage.astro';
 import PredictAgain from '../../components/PredictAgain.astro';
 import { predictsOf } from '../../lib/predicts';
 
@@ -107,7 +108,8 @@ if (!nextNav && courseOf(entry.data.course).tier !== 'families') {
 const games = LESSON_GAMES[entry.data.slug] ?? [];
 const unitReview = unitReviewFor(entry.data.slug);
 const GAME_CODES: Record<string, string> = { ledger: 'LR', autopsy: 'MA', wire: 'WC', foundry: 'FF', mixing: 'MB', gauntlet: 'MG' };
-const { Content, headings } = await render(entry);
+const { Content, headings, remarkPluginFrontmatter } = await render(entry);
+const words: Word[] = remarkPluginFrontmatter.words ?? [];
 const lesson = entry.data;
 // Flashcards: a static deck per lesson, written ahead of time by scripts/flashcards/ (no model at runtime).
 const DECKS = import.meta.glob<{ default: Deck }>('../../data/flashcards/*.json', { eager: true });
@@ -441,6 +443,8 @@ const videosLd = [
         <div class="prose-col" id={isGuide ? 'the-activity' : undefined} data-pagefind-body data-pagefind-meta="title[data-lesson-title]" data-pagefind-filter="course[data-lesson-course]"
           data-lesson-title={lesson.title} data-lesson-course={lesson.course}><span hidden data-pagefind-filter="type:lesson"></span><Content /></div>{sideHops && <LessonStories data={sideHops} headings={headings} idea={idea} ideaIsQuestion={ideaIsQuestion} />}
         <div data-lt-only="lesson"><HighlightLayer slug={entry.data.slug} title={lesson.title} /></div>
+        {/* The key terms with the sentences that define them (src/lib/words.mjs), closed. The rail and the Contents pill open the same list over the page. */}
+        {words.length > 0 && <div data-lt-only="lesson skim" data-no-hl><WordsOnPage words={words} /></div>}
         {/* The Predict questions once more, answers folded: after the text, before the self-test and flashcards offers. */}
         {predicts.length > 0 && <div data-lt-only="lesson" data-no-hl><PredictAgain items={predicts} /></div>}
         {/* Study helpers for signed-in learners (worker/helper.js); never on Biology Together or grade 7 Life Science. */}
@@ -540,6 +544,12 @@ const videosLd = [
                 </button>
               ))}
             </div>
+          </div>
+        )}
+
+        {words.length > 0 && (
+          <div class="rail-group">
+            <h3><button type="button" class="rail-toggle rail-btn" data-open="lb-words" aria-haspopup="dialog">Words on this page ({countWords(words)})</button></h3>
           </div>
         )}
 
@@ -769,6 +779,14 @@ const videosLd = [
     {deck && <CardsPrompt />}
     {(ex || lesson.films.length > 0) && <LessonFilmNav next={nextFilm} />}
 
+    {words.length > 0 && (
+      <dialog id="lb-words" class="lightbox lock-scroll words-box" aria-label="Words on this page">
+        <div class="lightbox-head"><span>Words on this page</span><button type="button" class="lightbox-close" data-close aria-label="Close">✕</button></div>
+        {/* WordsOnPage.astro moves its list in here while the dialog is open. */}
+        <div class="lightbox-body" data-words-slot></div>
+      </dialog>
+    )}
+
     <dialog id="lb-sources" class="lightbox lock-scroll" aria-label="Sources and integrity">
       <div class="lightbox-head"><span>Sources &amp; Integrity</span><button type="button" class="lightbox-close" data-close aria-label="Close">✕</button></div>
       <div class="lightbox-body"><SourcesFooter lesson={lesson} figures={lessonFigures} /></div>
@@ -809,6 +827,7 @@ const videosLd = [
         <nav class="toc-pop" id="toc-pop" aria-label="Contents" hidden data-toc-pop>
           <ol>{sections.map((h) => <li><a href={`#${h.slug}`} data-toc-link={h.slug}>{h.text}</a></li>)}</ol>
           <ul class="toc-tools" aria-label="Tools for this lesson">
+            {words.length > 0 && <li><button type="button" data-open="lb-words" aria-haspopup="dialog">Words <em>{countWords(words)}</em></button></li>}
             {lesson.supports && <li><a href="#supports">Help with the tasks</a></li>}
             {hasQuiz && <li><button type="button" data-open="lb-quiz">Self-test <em>{qCount}</em></button></li>}
             {deck && <li><button type="button" data-fc-open>Flashcards <em>{deck.cards.length}</em></button></li>}
@@ -1293,6 +1312,8 @@ const videosLd = [
     }
     .lightbox-close:hover { border-color: var(--ddp-color-accent); color: var(--ddp-color-accent); }
     .lightbox-body { padding: var(--ddp-space-3); }
+    .words-box { width: min(44rem, 94vw); }
+    .words-box .lightbox-body { padding: var(--ddp-space-3) clamp(1rem, 2vw, 1.5rem); }
     .level-body p { font-size: var(--ddp-text-base); line-height: 1.65; margin: 0 0 var(--ddp-space-4); }
     .level-body p:last-child { margin-bottom: 0; }
     .anec-source { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); font-style: italic; }

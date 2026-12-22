@@ -6,7 +6,7 @@
  * For each lesson in <dist>/catalog.json it reads the built page <dist>/lessons/<slug>/index.html and
  * writes <dist>/lessons/<slug>.md: title, summary, what you'll learn, then the lesson prose with its
  * section headings, lists, tables, worked examples, "check your prediction" answers, figure captions
- * and image descriptions, Equation Cards (as text) and film transcripts. Abbreviations come out spelled
+ * and image descriptions, "Words on this page", Equation Cards (as text) and film transcripts. Abbreviations come out spelled
  * out, as on the page. Left out: page furniture, simulations (named, not drawn), the practice and MCAT
  * questions and their answers, notes and highlights. It also writes <dist>/llms-full.txt, every lesson
  * in catalog order.
@@ -247,11 +247,15 @@ for (const course of catalog.courses) {
       ];
       if (buildsOn) head.push(buildsOn, '');
       if (l.objectives?.length) head.push("## What you'll learn", '', ...l.objectives.map((o) => `- ${squash(o)}`), '');
-      const md = (head.join('\n') + '\n' + blocks(body))
-        .replace(/\n{3,}/g, '\n\n')
-        .trim() + `\n\n---\n\nFrom STEMhop (${SITE}), free lessons by Christopher Deppmann. Lesson text © the authors. Practice questions: ${l.url}\n`;
-      writeFileSync(join(dist, 'lessons', `${l.slug}.md`), md);
-      full.push(md.replace(/^(#+) /gm, '#$1 '), '');
+      // "Words on this page": in the lesson's own copy, for a teacher to lift; not in llms-full.txt, where every
+      // one of those sentences already stands in its lesson.
+      const rows = all(find(tree, (x) => x.tagName === 'details' && x.properties?.id === 'words') ?? {}, (x) => x.tagName === 'dl')
+        .flatMap((dl) => (dl.children || []).filter((x) => x.tagName === 'div'));
+      const words = rows.map((d) => `- **${para(find(d, (x) => x.tagName === 'dt'))}**: ${para(find(d, (x) => x.tagName === 'dd'))}`);
+      const text1 = (head.join('\n') + '\n' + blocks(body)).replace(/\n{3,}/g, '\n\n').trim();
+      const foot = `\n\n---\n\nFrom STEMhop (${SITE}), free lessons by Christopher Deppmann. Lesson text © the authors. Practice questions: ${l.url}\n`;
+      writeFileSync(join(dist, 'lessons', `${l.slug}.md`), text1 + (words.length ? `\n\n## Words on this page\n\n${words.join('\n')}` : '') + foot);
+      full.push((text1 + foot).replace(/^(#+) /gm, '#$1 '), '');
       written++;
     }
   }
