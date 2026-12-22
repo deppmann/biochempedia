@@ -1,0 +1,3887 @@
+// ===== components.tsx =====
+import React, { useEffect, useRef } from "react";
+import { Img, useScene } from "../../engine/src";
+import {
+  AXON_IN_RATIO,
+  AXON_OUTER_IMG_FRAC,
+  BRANCH_IN_RATIO,
+  BRANCH_OUTER_IMG_FRAC,
+  CHOICE_SIZE,
+  CITATION_SIZE,
+  FONT_FAMILY,
+  FRAME_H,
+  FRAME_W,
+  HERO_FULL_R_LUMEN,
+  HERO_FULL_R_OUT,
+  LABEL_SIZE,
+  LUMEN_TONE,
+  LUMEN_TONE_OPACITY,
+  PALETTE,
+  PUMP_ASPECT,
+  sampleDishAxon,
+} from "./constants";
+import { getHeroGrains } from "./helpers";
+
+/** Subtle deterministic seawater light caustic shimmer (opacity <= 0.06, ambience only). */
+export const WaterShimmer: React.FC<{ globalFrame: number; opacity?: number }> = ({
+  globalFrame,
+  opacity = 0.05,
+}) => {
+  const shiftX = Math.sin(globalFrame * 0.018) * 32;
+  const shiftY = Math.cos(globalFrame * 0.014) * 18;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: -60,
+        pointerEvents: "none",
+        opacity,
+        background: `radial-gradient(ellipse 68% 48% at ${52 + shiftX * 0.04}% ${44 + shiftY * 0.04}%, rgba(195,235,244,0.48), transparent 68%)`,
+        mixBlendMode: "screen",
+      }}
+    />
+  );
+};
+
+/** Full-frame cool seawater background plate. */
+export const SeawaterBg: React.FC<{ globalFrame?: number; opacity?: number }> = ({
+  globalFrame = 0,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("seawater.jpg");
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "visible",
+        opacity,
+        backgroundColor: PALETTE.waterDark,
+      }}
+    >
+      {src ? (
+        <Img
+          src={src}
+          style={{ position: "absolute", left: -FRAME_W * 0.07, top: -FRAME_H * 0.07, width: FRAME_W * 1.14, height: FRAME_H * 1.14, objectFit: "cover", display: "block" }}
+        />
+      ) : null}
+      <WaterShimmer globalFrame={globalFrame} opacity={0.05} />
+    </div>
+  );
+};
+
+/** Full-frame opening/closing squid giant axon dish plate. */
+export const AxonDishBg: React.FC<{ globalFrame?: number; opacity?: number }> = ({
+  globalFrame = 0,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("axon_dish.jpg");
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        backgroundColor: PALETTE.waterDark,
+      }}
+    >
+      {src ? (
+        <Img
+          src={src}
+          style={{ width: FRAME_W, height: FRAME_H, objectFit: "cover", display: "block" }}
+        />
+      ) : null}
+      <WaterShimmer globalFrame={globalFrame} opacity={0.045} />
+    </div>
+  );
+};
+
+/** Straight-on axon cross-section cutout scaled so painted outer rim has exact diameter `diameter`. */
+export const AxonCutImg: React.FC<{
+  cx: number;
+  cy: number;
+  diameter: number;
+  opacity?: number;
+}> = ({ cx, cy, diameter, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("axon_cut.png");
+  if (opacity <= 0.005 || !src) return null;
+  const imgSize = diameter / AXON_OUTER_IMG_FRAC;
+  const toneD = diameter * AXON_IN_RATIO;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: cx - imgSize / 2,
+        top: cy - imgSize / 2,
+        width: imgSize,
+        height: imgSize,
+        opacity,
+        isolation: "isolate",
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        data-background="true"
+        src={src}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: imgSize,
+          height: imgSize,
+          pointerEvents: "none",
+        }}
+      />
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: (imgSize - toneD) / 2,
+          top: (imgSize - toneD) / 2,
+          width: toneD,
+          height: toneD,
+          borderRadius: "50%",
+          backgroundColor: LUMEN_TONE,
+          mixBlendMode: "multiply",
+          opacity: LUMEN_TONE_OPACITY,
+          pointerEvents: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+/** Straight-on thin branch cutout scaled so painted outer rim has exact diameter `diameter`. */
+export const ThinBranchImg: React.FC<{
+  cx: number;
+  cy: number;
+  diameter: number;
+  opacity?: number;
+}> = ({ cx, cy, diameter, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("thin_branch.png");
+  if (opacity <= 0.005 || !src) return null;
+  const imgSize = diameter / BRANCH_OUTER_IMG_FRAC;
+  const toneD = diameter * BRANCH_IN_RATIO;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: cx - imgSize / 2,
+        top: cy - imgSize / 2,
+        width: imgSize,
+        height: imgSize,
+        opacity,
+        isolation: "isolate",
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        data-background="true"
+        src={src}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: imgSize,
+          height: imgSize,
+          pointerEvents: "none",
+        }}
+      />
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: (imgSize - toneD) / 2,
+          top: (imgSize - toneD) / 2,
+          width: toneD,
+          height: toneD,
+          borderRadius: "50%",
+          backgroundColor: LUMEN_TONE,
+          mixBlendMode: "multiply",
+          opacity: LUMEN_TONE_OPACITY,
+          pointerEvents: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+/** Plain rounded membrane pump cutout (no molecular detail). Painted vertical; pass rotateDeg=90 for horizontal wall span. */
+export const PumpImg: React.FC<{
+  cx: number;
+  cy: number;
+  lengthPx: number;
+  rotateDeg?: number;
+  opacity?: number;
+}> = ({ cx, cy, lengthPx, rotateDeg = 90, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("pump.png");
+  if (opacity <= 0.005 || !src) return null;
+  const h = lengthPx;
+  const w = h * PUMP_ASPECT;
+  return (
+    <Img
+      src={src}
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - h / 2,
+        width: w,
+        height: h,
+        transform: `rotate(${rotateDeg}deg)`,
+        transformOrigin: "center center",
+        opacity,
+        pointerEvents: "none",
+        filter: "drop-shadow(0 4px 14px rgba(6,18,26,0.45))",
+      }}
+    />
+  );
+};
+
+/** Standard pale-amber sodium dot rendered inside an SVG overlay. */
+export const SodiumDotSvg: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  opacity?: number;
+  ghost?: boolean;
+  strokeWidth?: number;
+  countedName?: string;
+}> = ({ x, y, r = 7.5, opacity = 0.92, ghost = false, strokeWidth = 1.4, countedName }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <circle
+      data-counted={countedName}
+      cx={x}
+      cy={y}
+      r={r}
+      fill={ghost ? PALETTE.sodiumGhostFill : PALETTE.sodiumFill}
+      stroke={ghost ? PALETTE.sodiumGhostStroke : PALETTE.sodiumStroke}
+      strokeWidth={ghost ? 2 : strokeWidth}
+      strokeDasharray={ghost ? "3.5 4" : undefined}
+      opacity={opacity}
+    />
+  );
+};
+
+/** The ONE hero bright sodium ion followed across s02 -> s05 -> s05b -> s10 (and echoed in s08). */
+export const HeroIonSvg: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  haloOpacity?: number;
+  haloScale?: number;
+  opacity?: number;
+  countedName?: string;
+}> = ({
+  x,
+  y,
+  r = 9.5,
+  haloOpacity = 0.45,
+  haloScale = 1,
+  opacity = 1,
+  countedName,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity} data-counted={countedName}>
+      {haloOpacity > 0.01 ? (
+        <circle
+          cx={x}
+          cy={y}
+          r={r * 2.5 * haloScale}
+          fill={PALETTE.heroGlow}
+          opacity={haloOpacity}
+        />
+      ) : null}
+      <circle
+        cx={x}
+        cy={y}
+        r={r}
+        fill={PALETTE.heroCore}
+        stroke={PALETTE.heroStroke}
+        strokeWidth={Math.max(1.2, r * 0.16)}
+      />
+      {/* Crisp cream rim highlight */}
+      <circle
+        cx={x}
+        cy={y}
+        r={r * 0.72}
+        fill="none"
+        stroke={PALETTE.heroRim}
+        strokeWidth={Math.max(1.0, r * 0.15)}
+        opacity={0.85}
+      />
+      <circle
+        cx={x - r * 0.28}
+        cy={y - r * 0.28}
+        r={r * 0.24}
+        fill={PALETTE.heroRim}
+        opacity={0.9}
+      />
+    </g>
+  );
+};
+
+/**
+ * Cool silver-cyan signal ripple band sweeping left -> right along the painted horizontal axon
+ * in axon_dish.jpg (identical visual identity across the entire film).
+ */
+export const DishSignalRippleSvg: React.FC<{
+  headX: number;
+  opacity?: number;
+  bandWidth?: number;
+  idPrefix: string;
+}> = ({ headX, opacity = 1, bandWidth = 170, idPrefix }) => {
+  if (opacity <= 0.01 || headX < -bandWidth || headX > 1520) return null;
+  const x0 = Math.max(0, Math.floor(headX - bandWidth));
+  const x1 = Math.min(1338, Math.ceil(headX + 26));
+  if (x1 <= x0) return null;
+
+  const topPts: string[] = [];
+  const botPts: string[] = [];
+  const step = 18;
+  for (let x = x0; x <= x1; x += step) {
+    const s = sampleDishAxon(x);
+    topPts.push(`${x} ${(s.y - s.halfH).toFixed(1)}`);
+    botPts.unshift(`${x} ${(s.y + s.halfH).toFixed(1)}`);
+  }
+  const sEnd = sampleDishAxon(x1);
+  topPts.push(`${x1} ${(sEnd.y - sEnd.halfH).toFixed(1)}`);
+  botPts.unshift(`${x1} ${(sEnd.y + sEnd.halfH).toFixed(1)}`);
+  const d = `M ${topPts.join(" L ")} L ${botPts.join(" L ")} Z`;
+  const gradId = `${idPrefix}-ripple-grad`;
+
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <linearGradient id={gradId} gradientUnits="userSpaceOnUse" x1={headX - bandWidth} y1={0} x2={headX + 24} y2={0}>
+          <stop offset="0%" stopColor={PALETTE.rippleCore} stopOpacity={0} />
+          <stop offset="68%" stopColor={PALETTE.rippleCore} stopOpacity={0.38} />
+          <stop offset="88%" stopColor="#EBFBFF" stopOpacity={0.85} />
+          <stop offset="100%" stopColor={PALETTE.rippleCore} stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      <path d={d} fill={`url(#${gradId})`} />
+      {/* Leading edge luminous vertical sliver */}
+      {headX >= 0 && headX <= 1336 ? (
+        (() => {
+          const s = sampleDishAxon(headX);
+          return (
+            <line
+              x1={headX}
+              y1={s.y - s.halfH - 6}
+              x2={headX}
+              y2={s.y + s.halfH + 6}
+              stroke="#ECFCFF"
+              strokeWidth={5}
+              strokeLinecap="round"
+              opacity={0.92}
+            />
+          );
+        })()
+      ) : null}
+    </g>
+  );
+};
+
+/**
+ * Cool silver-cyan signal ripple band sweeping left -> right across a circular axon cut end.
+ */
+export const CircleSignalRippleSvg: React.FC<{
+  cx: number;
+  cy: number;
+  rOut: number;
+  /** Sweep progress 0 (left edge) -> 1 (right edge). */
+  sweep: number;
+  opacity?: number;
+  idPrefix: string;
+}> = ({ cx, cy, rOut, sweep, opacity = 1, idPrefix }) => {
+  if (opacity <= 0.01 || sweep <= -0.15 || sweep >= 1.2) return null;
+  // Director, 02:15: a signal lights the WALL once, all round; no white bar wiping over the cut face
+  void idPrefix;
+  const env = Math.sin(Math.max(0, Math.min(1, sweep)) * Math.PI);
+  return (
+    <g opacity={opacity * env}>
+      <circle cx={cx} cy={cy} r={rOut * 0.87} fill="none" stroke={PALETTE.rippleCore} strokeWidth={rOut * 0.26} opacity={0.42} />
+      <circle cx={cx} cy={cy} r={rOut} fill="none" stroke="#ECFCFF" strokeWidth={Math.max(3, rOut * 0.03)} opacity={0.85} />
+    </g>
+  );
+};
+
+/**
+ * The 160,000 real sunflower-spiral pale-amber grain canvas for s05 -> s05b!
+ * Rendered directly in SCREEN coordinates for the active camera (worldCx, worldCy, zoom)
+ * so grains stay razor-sharp at 78x close-up AND blend into a genuine 160,000-grain disc at 1.0x!
+ */
+export const HeroGrainCanvas: React.FC<{
+  worldCx: number;
+  worldCy: number;
+  zoom: number;
+  opacity?: number;
+}> = ({ worldCx, worldCy, zoom, opacity = 1 }) => {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, FRAME_W, FRAME_H);
+    if (opacity <= 0.01) return;
+
+    const { coords, tones, count } = getHeroGrains();
+
+    // Clip cleanly to the painted inner lumen circle in screen space.
+    const lumenScreenX = FRAME_W / 2 + (0 - worldCx) * zoom;
+    const lumenScreenY = FRAME_H / 2 + (0 - worldCy) * zoom;
+    const lumenScreenR = HERO_FULL_R_LUMEN * zoom;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(lumenScreenX, lumenScreenY, lumenScreenR, 0, Math.PI * 2);
+    ctx.clip();
+
+    // World bounds visible inside screen (with margin for dot radius).
+    const padWorld = 30 / Math.max(1, zoom);
+    const minWX = worldCx - FRAME_W / (2 * zoom) - padWorld;
+    const maxWX = worldCx + FRAME_W / (2 * zoom) + padWorld;
+    const minWY = worldCy - FRAME_H / (2 * zoom) - padWorld;
+    const maxWY = worldCy + FRAME_H / (2 * zoom) + padWorld;
+
+    if (zoom >= 3.2) {
+      // Close-up / mid-zoom: crisp shaded circular amber grains!
+      const dotR = Math.max(1.25, Math.min(26, 0.34 * zoom));
+      const drawStroke = dotR >= 4.2;
+      const drawGlint = dotR >= 9;
+      const fills = ["#B96B16", "#CC7B22", "#DA8B2C", "#E29B44"];
+      ctx.globalAlpha = Math.min(1, opacity * 0.94);
+
+      for (let i = 0; i < count; i++) {
+        const wx = coords[i * 2];
+        if (wx < minWX || wx > maxWX) continue;
+        const wy = coords[i * 2 + 1];
+        if (wy < minWY || wy > maxWY) continue;
+        const sx = FRAME_W / 2 + (wx - worldCx) * zoom;
+        const sy = FRAME_H / 2 + (wy - worldCy) * zoom;
+
+        ctx.beginPath();
+        ctx.arc(sx, sy, dotR, 0, Math.PI * 2);
+        ctx.fillStyle = fills[tones[i]];
+        ctx.fill();
+        if (drawStroke) {
+          ctx.lineWidth = Math.max(0.8, dotR * 0.14);
+          ctx.strokeStyle = "#8C4E0E";
+          ctx.stroke();
+        }
+        if (drawGlint) {
+          ctx.beginPath();
+          ctx.arc(sx - dotR * 0.28, sy - dotR * 0.28, dotR * 0.22, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(255, 244, 210, 0.65)";
+          ctx.fill();
+        }
+      }
+    } else {
+      // Full-view / pull-out: render ALL 160,000 real grains batched by 4 warm amber shades!
+      // Size scales softly so at 1.0x the entire lumen fills into a luminous fine amber stipple fog
+      // (while staying distinctly paler/softer than the glowing HERO_ION spark!).
+      const pxSize = zoom < 1.35 ? 1.35 : Math.max(1.35, zoom * 0.72);
+      const half = pxSize / 2;
+      const baseAlpha = (zoom < 1.35 ? 0.68 : 0.74) * opacity;
+      const fills = ["#B86B1A", "#C97A24", "#D88B30", "#E39F4A"];
+
+      // Collect per-tone paths? Actually 4 sequential passes over Float32Array is ultra-fast (~4ms)!
+      ctx.globalAlpha = baseAlpha;
+      for (let bucket = 0; bucket < 4; bucket++) {
+        ctx.fillStyle = fills[bucket];
+        for (let i = 0; i < count; i++) {
+          if (tones[i] !== bucket) continue;
+          const wx = coords[i * 2];
+          if (wx < minWX || wx > maxWX) continue;
+          const wy = coords[i * 2 + 1];
+          if (wy < minWY || wy > maxWY) continue;
+          const sx = FRAME_W / 2 + (wx - worldCx) * zoom;
+          const sy = FRAME_H / 2 + (wy - worldCy) * zoom;
+          ctx.fillRect(sx - half, sy - half, pxSize, pxSize);
+        }
+      }
+    }
+
+    ctx.restore();
+  }, [worldCx, worldCy, zoom, opacity]);
+
+  return (
+    <canvas
+      ref={ref}
+      width={FRAME_W}
+      height={FRAME_H}
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: FRAME_W,
+        height: FRAME_H,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+/**
+ * Vector crisp curved membrane wall overlay used at high zoom (s05 78x -> 5x)
+ * so the membrane edge stays tack-sharp before cross-fading seamlessly into axon_cut.png.
+ */
+export const HeroVectorWallOverlay: React.FC<{
+  worldCx: number;
+  worldCy: number;
+  zoom: number;
+  opacity: number;
+}> = ({ worldCx, worldCy, zoom, opacity }) => {
+  if (opacity <= 0.01) return null;
+  const cx = FRAME_W / 2 + (0 - worldCx) * zoom;
+  const cy = FRAME_H / 2 + (0 - worldCy) * zoom;
+  const rIn = HERO_FULL_R_LUMEN * zoom;
+  const rOut = HERO_FULL_R_OUT * zoom;
+  const rMid = (rIn + rOut) / 2;
+  const wallStroke = Math.max(2, rOut - rIn);
+
+  return (
+    <svg
+      width={FRAME_W}
+      height={FRAME_H}
+      viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+      data-background="true"
+      style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+    >
+      {/* Clean dark seawater outside */}
+      <rect x={0} y={0} width={FRAME_W} height={FRAME_H} fill="#142C36" />
+      {/* Clean milky translucent lumen inside (matching warm-gray toned cut end) */}
+      <circle cx={cx} cy={cy} r={rIn} fill="#CDD3CE" />
+      {/* Translucent pale sea-glass wall ring */}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={rMid}
+        fill="none"
+        stroke="#B3D2D2"
+        strokeWidth={wallStroke}
+      />
+      {/* Crisp double-line inner rim matching axon_cut.png */}
+      <circle cx={cx} cy={cy} r={rIn} fill="none" stroke="#537E86" strokeWidth={Math.max(2, zoom * 0.36)} opacity={0.82} />
+      <circle cx={cx} cy={cy} r={rIn + wallStroke * 0.14} fill="none" stroke="#628C94" strokeWidth={Math.max(1.5, zoom * 0.28)} opacity={0.55} />
+      {/* Outer rim line */}
+      <circle cx={cx} cy={cy} r={rOut} fill="none" stroke="#5C858E" strokeWidth={Math.max(2, zoom * 0.6)} />
+    </svg>
+  );
+};
+
+/** Crisp unboxed screen-space text label (always outside camera transform, >= 46 px except citation 38 px). */
+export const ScreenLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  fontWeight?: number;
+  color?: string;
+  align?: "left" | "center" | "right";
+  fixedNumber?: string;
+  width?: number;
+  lineHeight?: number;
+}> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  fontSize = LABEL_SIZE,
+  fontWeight = 600,
+  color = PALETTE.text,
+  align = "center",
+  fixedNumber,
+  width,
+  lineHeight = 1.14,
+}) => {
+  if (opacity <= 0.01) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        width,
+        fontFamily: FONT_FAMILY,
+        fontSize,
+        fontWeight,
+        lineHeight,
+        color,
+        textAlign: align,
+        whiteSpace: "pre-line",
+        textShadow: PALETTE.shadow,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Screen-space thin leader line + small dot pointing from a label clear margin to a target point. */
+export const LeaderLineSvg: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity?: number;
+  color?: string;
+  dotR?: number;
+}> = ({ x1, y1, x2, y2, opacity = 1, color = PALETTE.leader, dotR = 5.5 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke="rgba(6, 16, 22, 0.7)"
+        strokeWidth={5.2}
+        strokeLinecap="round"
+      />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={color}
+        strokeWidth={2.5}
+        strokeLinecap="round"
+      />
+      <circle cx={x2} cy={y2} r={dotR + 1.5} fill="rgba(6, 16, 22, 0.75)" />
+      <circle cx={x2} cy={y2} r={dotR} fill={color} />
+    </g>
+  );
+};
+
+/** Equal-styled choice pill for s06, s07_hold, and s08. */
+export const ChoicePill: React.FC<{
+  text: string;
+  cx: number;
+  cy: number;
+  opacity?: number;
+  active?: boolean;
+  width?: number;
+  fontSize?: number;
+}> = ({ text, cx, cy, opacity = 1, active = false, width = 492, fontSize = CHOICE_SIZE }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: cx,
+        top: cy,
+        width,
+        transform: "translate(-50%, -50%)",
+        padding: "13px 22px",
+        borderRadius: 999,
+        backgroundColor: active ? PALETTE.pillActiveBg : PALETTE.pillBg,
+        border: active
+          ? `3px solid ${PALETTE.pillActiveBorder}`
+          : `2.5px solid ${PALETTE.pillBorder}`,
+        boxShadow: active
+          ? "0 0 24px rgba(154, 215, 226, 0.28), 0 4px 16px rgba(0,0,0,0.45)"
+          : "0 4px 16px rgba(0,0,0,0.40)",
+        fontFamily: FONT_FAMILY,
+        fontSize,
+        fontWeight: 600,
+        lineHeight: 1.12,
+        color: PALETTE.text,
+        textAlign: "center",
+        whiteSpace: "nowrap",
+        opacity,
+        boxSizing: "border-box",
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Citation text helper (`38 px`, lower safe area). */
+export const CitationLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity: number;
+}> = ({ text, x, y, opacity }) => (
+  <ScreenLabel
+    text={text}
+    x={x}
+    y={y}
+    opacity={opacity}
+    fontSize={CITATION_SIZE}
+    fontWeight={500}
+    color={PALETTE.textMuted}
+    fixedNumber="publication year"
+  />
+);
+
+/** Clean horizontal dimension bracket with vertical end ticks (s02, s06). */
+export const DimensionBracketSvg: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  tickDir?: "down" | "up";
+  tickLen?: number;
+  progress?: number;
+  opacity?: number;
+}> = ({ x1, x2, y, tickDir = "down", tickLen = 22, progress = 1, opacity = 1 }) => {
+  if (opacity <= 0.01 || progress <= 0.01) return null;
+  const mid = (x1 + x2) / 2;
+  const half = ((x2 - x1) / 2) * Math.max(0, Math.min(1, progress));
+  const lx = mid - half;
+  const rx = mid + half;
+  const dy = tickDir === "down" ? tickLen : -tickLen;
+  return (
+    <g opacity={opacity}>
+      <line x1={lx} y1={y} x2={rx} y2={y} stroke="rgba(6,16,22,0.75)" strokeWidth={6} strokeLinecap="round" />
+      <line x1={lx} y1={y} x2={rx} y2={y} stroke={PALETTE.leader} strokeWidth={3} strokeLinecap="round" />
+      {progress > 0.35 ? (
+        <>
+          <line x1={lx} y1={y} x2={lx} y2={y + dy} stroke="rgba(6,16,22,0.75)" strokeWidth={6} strokeLinecap="round" />
+          <line x1={rx} y1={y} x2={rx} y2={y + dy} stroke="rgba(6,16,22,0.75)" strokeWidth={6} strokeLinecap="round" />
+          <line x1={lx} y1={y} x2={lx} y2={y + dy} stroke={PALETTE.leader} strokeWidth={3} strokeLinecap="round" />
+          <line x1={rx} y1={y} x2={rx} y2={y + dy} stroke={PALETTE.leader} strokeWidth={3} strokeLinecap="round" />
+        </>
+      ) : null}
+    </g>
+  );
+};
+
+/**
+ * Soft feathered amber seawater-crowding halo outside the axon wall (s02 -> s03 -> s04 fade).
+ * Visualizes the high external sodium concentration ("ion gradient") pressing against the membrane.
+ */
+export const SeawaterGradientHaloSvg: React.FC<{
+  cx: number;
+  cy: number;
+  rOut: number;
+  rightProgress: number;
+  leftProgress: number;
+  opacity?: number;
+  idPrefix: string;
+}> = ({ cx, cy, rOut, rightProgress, leftProgress, opacity = 0.28, idPrefix }) => {
+  const rp = Math.max(0, Math.min(1, rightProgress));
+  const lp = Math.max(0, Math.min(1, leftProgress));
+  // Director, 23:40: no brown halo; the crowd of ions itself shows the crowding.
+  if (opacity <= 2 || (rp <= 0.005 && lp <= 0.005)) return null;
+
+  const bandW = 165;
+  const rMid = rOut + bandW * 0.48;
+  const rMax = rOut + bandW;
+  const halfCirc = Math.PI * rMid;
+  const gradId = `${idPrefix}-crowd-rad`;
+  const maskId = `${idPrefix}-crowd-mask`;
+
+  const rightD = `M ${cx.toFixed(1)} ${(cy - rMid).toFixed(1)} A ${rMid.toFixed(1)} ${rMid.toFixed(1)} 0 0 1 ${cx.toFixed(1)} ${(cy + rMid).toFixed(1)}`;
+  const leftD = `M ${cx.toFixed(1)} ${(cy + rMid).toFixed(1)} A ${rMid.toFixed(1)} ${rMid.toFixed(1)} 0 0 1 ${cx.toFixed(1)} ${(cy - rMid).toFixed(1)}`;
+
+  return (
+    <g opacity={opacity} style={{ pointerEvents: "none" }}>
+      <defs>
+        <radialGradient id={gradId} gradientUnits="userSpaceOnUse" cx={cx} cy={cy} r={rMax}>
+          <stop offset={`${(rOut / rMax * 100).toFixed(1)}%`} stopColor="#FFFFFF" stopOpacity={0} />
+          <stop offset={`${((rOut + 4) / rMax * 100).toFixed(1)}%`} stopColor="#FFFFFF" stopOpacity={0.95} />
+          <stop offset={`${((rOut + 58) / rMax * 100).toFixed(1)}%`} stopColor="#FFFFFF" stopOpacity={0.72} />
+          <stop offset={`${((rOut + 115) / rMax * 100).toFixed(1)}%`} stopColor="#FFFFFF" stopOpacity={0.28} />
+          <stop offset="100%" stopColor="#FFFFFF" stopOpacity={0} />
+        </radialGradient>
+        <mask
+          id={maskId}
+          maskUnits="userSpaceOnUse"
+          x={cx - rMax - 40}
+          y={cy - rMax - 40}
+          width={(rMax + 40) * 2}
+          height={(rMax + 40) * 2}
+        >
+          <rect x={cx - rMax - 40} y={cy - rMax - 40} width={(rMax + 40) * 2} height={(rMax + 40) * 2} fill={`url(#${gradId})`} />
+        </mask>
+      </defs>
+      <g mask={`url(#${maskId})`}>
+        {rp > 0.005 ? (
+          <path
+            d={rightD}
+            fill="none"
+            stroke={PALETTE.sodiumFill}
+            strokeWidth={bandW}
+            strokeDasharray={halfCirc}
+            strokeDashoffset={halfCirc * (1 - rp)}
+            strokeLinecap="round"
+          />
+        ) : null}
+        {lp > 0.005 ? (
+          <path
+            d={leftD}
+            fill="none"
+            stroke={PALETTE.sodiumFill}
+            strokeWidth={bandW}
+            strokeDasharray={halfCirc}
+            strokeDashoffset={halfCirc * (1 - lp)}
+            strokeLinecap="round"
+          />
+        ) : null}
+      </g>
+    </g>
+  );
+};
+
+/** Helper to keep unused import warning away while exporting AXON_IN_RATIO reference. */
+export const _AXON_RATIO_CHECK = AXON_IN_RATIO;
+
+// ===== constants.ts =====
+// Measured pixel geometry & color tokens for pf-ion-channels-and-gradients-1.
+// Measurements taken directly from input/pf-ion-channels-and-gradients-1/media/*.
+
+export const FRAME_W = 1920;
+export const FRAME_H = 1080;
+
+// --- axon_cut.png (864 x 864) ---
+// Alpha bbox: (4,4)..(859,861), center (431.5, 432.5), painted r_out = 427.5 px.
+// Inner dark rim band starts at r/r_out = 0.742..0.749 across 4 cardinals.
+export const AXON_IMG_SIZE = 864;
+export const AXON_OUTER_IMG_FRAC = 427.5 / 432; // 0.9896
+export const AXON_IN_RATIO = 0.743; // r_in / r_out (strictly inside dark inner ring)
+export const AXON_INNER_RING_MID_RATIO = 0.766; // middle of inner double-ink ring
+export const AXON_WALL_FRAC = 1 - AXON_IN_RATIO; // 0.257
+
+// --- thin_branch.png (798 x 796) ---
+// Alpha bbox: (4,2)..(795,793), center (399.5, 397.5), painted r_out = 393.5 px.
+// Inner dark rim band starts at r/r_out = 0.672 across 4 cardinals.
+export const BRANCH_OUTER_IMG_FRAC = 393.5 / 398; // 0.9887
+export const BRANCH_IN_RATIO = 0.672; // r_in / r_out
+export const BRANCH_WALL_FRAC = 1 - BRANCH_IN_RATIO; // 0.328
+
+// --- pump.png (442 x 868) ---
+// Painted vertically as a rounded hourglass/capsule. Rotate +90 deg to straddle vertical membrane wall.
+export const PUMP_ASPECT = 442 / 868; // width / height when vertical
+
+// --- s05 / s05b hero shot geometry (160,000 real grains on canvas) ---
+export const GRAIN_COUNT = 160000;
+export const HERO_FULL_D = 900; // outer painted diameter at zoom = 1.0 (fits y 90..990, clear side margins for labels)
+export const HERO_FULL_R_OUT = HERO_FULL_D / 2; // 450 px
+export const HERO_FULL_R_LUMEN = HERO_FULL_R_OUT * AXON_IN_RATIO; // 334.35 px
+export const HERO_GRAIN_MAX_R = HERO_FULL_R_LUMEN - 3; // 331.35 px (strictly clear of inner ink ring)
+export const HERO_ION_WORLD_X = HERO_FULL_R_LUMEN - 14; // +320.35 px inside right rim
+export const HERO_ION_OUTSIDE_X = HERO_FULL_R_OUT + 18; // +468 px outside right rim
+export const HERO_ION_WORLD_Y = 0;
+
+// --- s02 / s03 cut-end geometry (800 px centered) ---
+export const S02_CX = 960;
+export const S02_CY = 576;
+export const S02_D = 800;
+export const S02_R_OUT = S02_D / 2; // 400 px
+export const S02_R_IN = S02_R_OUT * AXON_IN_RATIO; // 297.2 px
+
+// --- s04 / s10 wall close-up geometry ---
+// Right curved wall centered near x = 960, y = 540, painted wall thickness ~195 px.
+export const WALL_R_OUT = 760;
+export const WALL_R_IN = WALL_R_OUT * AXON_IN_RATIO; // 564.68 px
+export const WALL_THICK = WALL_R_OUT - WALL_R_IN; // 195.32 px
+export const WALL_MID_R = (WALL_R_OUT + WALL_R_IN) / 2; // 662.34 px
+export const WALL_AXON_CX = 960 - WALL_MID_R; // 297.66 px
+export const WALL_AXON_CY = 540;
+
+// --- s06 / s07_hold / s08 exact 2:1 comparison geometry ---
+export const CMP_Y_BASE = 760;
+export const SMALL_D = 320;
+export const SMALL_R_OUT = SMALL_D / 2; // 160 px
+export const SMALL_R_IN = SMALL_R_OUT * AXON_IN_RATIO; // 118.88 px
+export const SMALL_CX = 520;
+export const SMALL_CY = CMP_Y_BASE - SMALL_R_OUT; // 600 px
+
+export const BIG_D = SMALL_D * 2; // 640 px (exact 2:1)
+export const BIG_R_OUT = BIG_D / 2; // 320 px
+export const BIG_R_IN = BIG_R_OUT * AXON_IN_RATIO; // 237.76 px
+export const BIG_CX = 1240;
+export const BIG_CY = CMP_Y_BASE - BIG_R_OUT; // 440 px
+
+export const CHOICE_SIZE = 56;
+export const CHOICE_CX_1 = 420;
+export const CHOICE_CX_2 = 960;
+export const CHOICE_CX_3 = 1500;
+export const CHOICE_CY = 945;
+
+// --- s09 thin branch comparison geometry ---
+export const S09_WIDE_CX = 590;
+export const S09_WIDE_CY = 540;
+export const S09_WIDE_D = 560;
+export const S09_WIDE_R_OUT = S09_WIDE_D / 2; // 280 px
+export const S09_WIDE_R_IN = S09_WIDE_R_OUT * AXON_IN_RATIO; // 208.04 px
+
+export const S09_BRANCH_CX = 1320;
+export const S09_BRANCH_CY = 540;
+export const S09_BRANCH_D = 150;
+export const S09_BRANCH_R_OUT = S09_BRANCH_D / 2; // 75 px
+export const S09_BRANCH_R_IN = S09_BRANCH_R_OUT * BRANCH_IN_RATIO; // 50.4 px
+
+// Soft warm-gray tone laid over the white cut-end interior (multiply at 45%)
+export const LUMEN_TONE = "#d9d6cc";
+export const LUMEN_TONE_OPACITY = 0.45;
+
+// --- Color system: one color = one meaning ---
+export const PALETTE = {
+  // Seawater / slate dish world (cool only)
+  waterDark: "#0E2028",
+  waterMid: "#1B353F",
+
+  // Sodium ions (warm amber everywhere — high contrast on both dark water & milky lumen)
+  sodiumFill: "#DA8A2A",
+  sodiumStroke: "#8C4E0E",
+  sodiumSoftFill: "#D48832",
+  sodiumGhostStroke: "#E4A452",
+  sodiumGhostFill: "rgba(228, 164, 82, 0.08)",
+
+  // Hero individual sodium ion (the ONE ion followed throughout the film)
+  heroCore: "#FFD662",
+  heroRim: "#FFF6D6",
+  heroStroke: "#9E5C0A",
+  heroGlow: "rgba(255, 214, 98, 0.55)",
+
+  // Cool silver-cyan signal ripple (identical in s01, s03, s05, s08, s09, s11)
+  rippleCore: "#CBEFF6",
+  rippleSoft: "rgba(183, 229, 238, 0.45)",
+  rippleGlow: "rgba(183, 229, 238, 0.18)",
+
+  // Thin charge layer along membrane faces (s04, s11)
+  chargeWarm: "#F4D594",
+  chargeCool: "#DCF1F5",
+
+  // Exact geometry overlays (s08)
+  ribbon: "#9AD7E2",
+  ribbonGlow: "rgba(154, 215, 226, 0.35)",
+  squareStroke: "#9CD2DE",
+  squareFill: "rgba(156, 210, 222, 0.12)",
+
+  // Typography & UI (outside camera transform)
+  text: "#F4F8FA",
+  textMuted: "#D5E2E7",
+  leader: "#CFE2E8",
+  shadow: "0 2px 12px rgba(6, 16, 22, 0.90), 0 0 3px rgba(6, 16, 22, 0.95)",
+  pillBg: "rgba(14, 32, 40, 0.88)",
+  pillBorder: "rgba(207, 226, 232, 0.58)",
+  pillActiveBg: "rgba(26, 78, 92, 0.94)",
+  pillActiveBorder: "#9AD7E2",
+} as const;
+
+export const FONT_FAMILY = "'Avenir Next', 'Helvetica Neue', system-ui, sans-serif";
+export const LABEL_SIZE = 46;
+export const CITATION_SIZE = 38;
+
+// --- axon_dish.jpg horizontal squid axon centerline & half-height ---
+// Measured directly from axon_dish.jpg (1920x1080): tube runs x=0..1336, cut face oval centered ~(1306, 523).
+const DISH_CTRL: Array<[number, number, number]> = [
+  [0, 522, 45],
+  [100, 503, 42],
+  [200, 502, 43],
+  [300, 493, 43],
+  [400, 505, 43],
+  [500, 513, 42],
+  [600, 518, 41],
+  [700, 516, 42],
+  [800, 511, 42],
+  [900, 504, 43],
+  [1000, 498, 45],
+  [1100, 499, 46],
+  [1200, 510, 47],
+  [1300, 524, 50],
+  [1336, 524, 42],
+];
+
+export function sampleDishAxon(x: number): { y: number; halfH: number } {
+  if (x <= DISH_CTRL[0][0]) return { y: DISH_CTRL[0][1], halfH: DISH_CTRL[0][2] };
+  const last = DISH_CTRL[DISH_CTRL.length - 1];
+  if (x >= last[0]) return { y: last[1], halfH: last[2] };
+  for (let i = 0; i < DISH_CTRL.length - 1; i++) {
+    const a = DISH_CTRL[i];
+    const b = DISH_CTRL[i + 1];
+    if (x >= a[0] && x <= b[0]) {
+      const t = (x - a[0]) / (b[0] - a[0]);
+      return {
+        y: a[1] + (b[1] - a[1]) * t,
+        halfH: a[2] + (b[2] - a[2]) * t,
+      };
+    }
+  }
+  return { y: 512, halfH: 45 };
+}
+
+// ===== helpers.ts =====
+// Deterministic seeded RNG, geometry builders, and sunflower grain field generator.
+import {
+  GRAIN_COUNT,
+  HERO_GRAIN_MAX_R,
+  SMALL_CX,
+  SMALL_CY,
+  SMALL_R_OUT,
+  BIG_CX,
+  BIG_CY,
+  BIG_R_OUT,
+} from "./constants";
+
+/** Mulberry32 deterministic PRNG (never Math.random). */
+export function makeRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Logarithmic zoom interpolation for buttery smooth 78x -> 1x pull-back. */
+export function lerpLogZoom(z0: number, z1: number, t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return z0 * Math.pow(z1 / z0, c);
+}
+
+/** Cached 160,000-grain sunflower-spiral Float32Array (x, y pairs in full-view world px). */
+let _cachedGrains: Float32Array | null = null;
+let _cachedTones: Uint8Array | null = null;
+
+export function getHeroGrains(): { coords: Float32Array; tones: Uint8Array; count: number } {
+  if (_cachedGrains && _cachedTones) {
+    return { coords: _cachedGrains, tones: _cachedTones, count: GRAIN_COUNT };
+  }
+  const coords = new Float32Array(GRAIN_COUNT * 2);
+  const tones = new Uint8Array(GRAIN_COUNT);
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const rng = makeRng(1951001);
+
+  for (let i = 0; i < GRAIN_COUNT; i++) {
+    const rBase = HERO_GRAIN_MAX_R * Math.sqrt((i + 0.5) / GRAIN_COUNT);
+    const theta = i * goldenAngle;
+    // Tiny jitter removes artificial spiral moire at mid zoom while staying strictly inside r_lumen.
+    const jx = (rng() - 0.5) * 1.1;
+    const jy = (rng() - 0.5) * 1.1;
+    let x = Math.cos(theta) * rBase + jx;
+    let y = Math.sin(theta) * rBase + jy;
+    const d = Math.hypot(x, y);
+    if (d > HERO_GRAIN_MAX_R) {
+      const s = HERO_GRAIN_MAX_R / d;
+      x *= s;
+      y *= s;
+    }
+    coords[i * 2] = x;
+    coords[i * 2 + 1] = y;
+    // Subtle luminance/warmth variation bucket (0..3)
+    tones[i] = Math.floor(rng() * 4);
+  }
+
+  const producedCount = coords.length / 2;
+  if (producedCount !== GRAIN_COUNT) {
+    throw new Error(`Expected ${GRAIN_COUNT} grains, got ${producedCount}`);
+  }
+  _cachedGrains = coords;
+  _cachedTones = tones;
+  return { coords, tones, count: producedCount };
+}
+
+/** Generate well-spaced seeded dots inside a disc (with minimum separation). */
+export interface PolarDot {
+  id: number;
+  x: number;
+  y: number;
+  phase: number;
+  radius: number;
+  driftAmp: number;
+}
+
+export function generateDiscDots(
+  count: number,
+  maxR: number,
+  seed: number,
+  minDist = 0,
+  baseR = 7.5
+): PolarDot[] {
+  const rng = makeRng(seed);
+  const out: PolarDot[] = [];
+  let attempts = 0;
+  while (out.length < count && attempts < count * 80) {
+    attempts++;
+    const r = maxR * Math.sqrt(rng());
+    const a = rng() * Math.PI * 2;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (minDist > 0) {
+      let ok = true;
+      for (const p of out) {
+        if (Math.hypot(p.x - x, p.y - y) < minDist) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) continue;
+    }
+    out.push({
+      id: out.length,
+      x,
+      y,
+      phase: rng() * Math.PI * 2,
+      radius: baseR * (0.88 + rng() * 0.24),
+      driftAmp: 2.5 + rng() * 3.5,
+    });
+  }
+  return out;
+}
+
+/** Generate well-spaced seawater dots around an annulus outside the axon (avoiding label zones if desired). */
+export function generateOutsideDots(
+  count: number,
+  cx: number,
+  cy: number,
+  minR: number,
+  seed: number,
+  excludeFn?: (x: number, y: number) => boolean
+): PolarDot[] {
+  const rng = makeRng(seed);
+  const out: PolarDot[] = [];
+  let attempts = 0;
+  while (out.length < count && attempts < count * 120) {
+    attempts++;
+    const x = 115 + rng() * (1805 - 115);
+    const y = 135 + rng() * (985 - 135);
+    // Keep top-right Hex mark corner clear
+    if (x > 1760 && y < 150) continue;
+    const d = Math.hypot(x - cx, y - cy);
+    if (d < minR) continue;
+    if (excludeFn && excludeFn(x, y)) continue;
+    let ok = true;
+    for (const p of out) {
+      if (Math.hypot(p.x - x, p.y - y) < 42) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    out.push({
+      id: out.length,
+      x,
+      y,
+      phase: rng() * Math.PI * 2,
+      radius: 7.2 + rng() * 2.2,
+      driftAmp: 3.0 + rng() * 4.0,
+    });
+  }
+  return out;
+}
+
+/**
+ * Constant-arc-length ribbon helper for s08.
+ * Small outer circumference = 2 * pi * SMALL_R_OUT (1005.31 px at D = 320).
+ * Big outer semicircle      = pi * BIG_R_OUT       (1005.31 px at D = 640).
+ */
+function sampleConstantArcRibbon(
+  mx: number,
+  my: number,
+  thetaMid: number,
+  kappa: number,
+  L: number,
+  samples = 72
+): string {
+  const pts: Array<[number, number]> = [];
+  for (let i = 0; i <= samples; i++) {
+    const s = -L / 2 + (L * i) / samples;
+    let x: number;
+    let y: number;
+    if (Math.abs(kappa) < 1e-5) {
+      x = mx + s * Math.cos(thetaMid);
+      y = my + s * Math.sin(thetaMid);
+    } else {
+      const ang = thetaMid + kappa * s;
+      const cx = mx - Math.sin(thetaMid) / kappa;
+      const cy = my + Math.cos(thetaMid) / kappa;
+      x = cx + Math.sin(ang) / kappa;
+      y = cy - Math.cos(ang) / kappa;
+    }
+    pts.push([x, y]);
+  }
+  return pts
+    .map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`)
+    .join(" ");
+}
+
+/** Exact circumference of the small axon outer rim (constant ribbon arc length). */
+export const SMALL_RIM_LENGTH = 2 * Math.PI * SMALL_R_OUT;
+export const RIBBON_STRAIGHT_MID_X = 880;
+export const RIBBON_STRAIGHT_Y1 = 810;
+export const RIBBON_STRAIGHT_Y2 = 844;
+
+/**
+ * Step 1 of s08 ribbon proof: small axon's rim opens at its lowest point
+ * (SMALL_CX, SMALL_CY + SMALL_R_OUT) and straightens into a horizontal ribbon
+ * of exact length L = 2 * pi * SMALL_R_OUT at (RIBBON_STRAIGHT_MID_X, RIBBON_STRAIGHT_Y1).
+ */
+export function buildOpenToStraightRibbon(tRaw: number): string {
+  const L = SMALL_RIM_LENGTH;
+  const t = Math.max(0, Math.min(1, tRaw));
+  const u = smoothStep(t);
+  const mx = SMALL_CX + (RIBBON_STRAIGHT_MID_X - SMALL_CX) * u;
+  const my = SMALL_CY - SMALL_R_OUT + (RIBBON_STRAIGHT_Y1 - (SMALL_CY - SMALL_R_OUT)) * Math.pow(u, 1.55);
+  const kappa = (1 / SMALL_R_OUT) * (1 - u);
+  return sampleConstantArcRibbon(mx, my, 0, kappa, L);
+}
+
+/**
+ * Step 2 of s08 ribbon proof: a straight ribbon of exact length L bends and lays itself
+ * onto either the "left" or "right" semicircle of the big axon (closing at top & bottom).
+ */
+export function buildStraightToBigHalf(
+  side: "left" | "right",
+  startY: number,
+  tRaw: number
+): string {
+  const L = SMALL_RIM_LENGTH;
+  const t = Math.max(0, Math.min(1, tRaw));
+  const isLeft = side === "left";
+
+  if (t >= 0.999) {
+    const samples = 72;
+    const pts: string[] = [];
+    for (let i = 0; i <= samples; i++) {
+      // Bottom (pi/2) -> top (-pi/2) along left or right semicircle
+      const a = isLeft
+        ? Math.PI / 2 + (Math.PI * i) / samples
+        : Math.PI / 2 - (Math.PI * i) / samples;
+      const x = BIG_CX + Math.cos(a) * BIG_R_OUT;
+      const y = BIG_CY + Math.sin(a) * BIG_R_OUT;
+      pts.push(`${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`);
+    }
+    return pts.join(" ");
+  }
+
+  const u = smoothStep(t);
+  const endMx = isLeft ? BIG_CX - BIG_R_OUT : BIG_CX + BIG_R_OUT;
+  const endMy = BIG_CY;
+  const endKappa = isLeft ? 1 / BIG_R_OUT : -1 / BIG_R_OUT;
+
+  const mx = RIBBON_STRAIGHT_MID_X + (endMx - RIBBON_STRAIGHT_MID_X) * u;
+  const my = startY + (endMy - startY) * u;
+  const thetaMid = (-Math.PI / 2) * u;
+  const kappa = endKappa * u;
+
+  return sampleConstantArcRibbon(mx, my, thetaMid, kappa, L);
+}
+
+function smoothStep(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+/** Generate an SVG arc path around (cx, cy) of radius r from startDeg to endDeg. */
+export function arcPath(
+  cx: number,
+  cy: number,
+  r: number,
+  startDeg: number,
+  endDeg: number
+): string {
+  const s = (startDeg * Math.PI) / 180;
+  const e = (endDeg * Math.PI) / 180;
+  const x1 = cx + Math.cos(s) * r;
+  const y1 = cy + Math.sin(s) * r;
+  const x2 = cx + Math.cos(e) * r;
+  const y2 = cy + Math.sin(e) * r;
+  const large = Math.abs(endDeg - startDeg) > 180 ? 1 : 0;
+  const sweep = endDeg >= startDeg ? 1 : 0;
+  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r.toFixed(1)} ${r.toFixed(1)} 0 ${large} ${sweep} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+}
+
+// ===== scenesA.tsx =====
+import React from "react";
+import {
+  BrandTitle,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+} from "../../engine/src";
+import {
+  AxonCutImg,
+  AxonDishBg,
+  CitationLabel,
+  CircleSignalRippleSvg,
+  DimensionBracketSvg,
+  DishSignalRippleSvg,
+  HeroGrainCanvas,
+  HeroIonSvg,
+  HeroVectorWallOverlay,
+  LeaderLineSvg,
+  ScreenLabel,
+  SeawaterBg,
+  SeawaterGradientHaloSvg,
+  SodiumDotSvg,
+} from "./components";
+import {
+  FONT_FAMILY,
+  FRAME_H,
+  FRAME_W,
+  HERO_FULL_D,
+  HERO_FULL_R_LUMEN,
+  HERO_FULL_R_OUT,
+  HERO_ION_OUTSIDE_X,
+  HERO_ION_WORLD_X,
+  HERO_ION_WORLD_Y,
+  LABEL_SIZE,
+  PALETTE,
+  S02_CX,
+  S02_CY,
+  S02_D,
+  S02_R_IN,
+  S02_R_OUT,
+  WALL_AXON_CX,
+  WALL_AXON_CY,
+  WALL_R_IN,
+  WALL_R_OUT,
+  sampleDishAxon,
+} from "./constants";
+import {
+  arcPath,
+  generateDiscDots,
+  generateOutsideDots,
+  lerpLogZoom,
+  makeRng,
+} from "./helpers";
+
+// ------------------------------------------------------------------ shared deterministic data
+// s02/s03/s04 shared outside seawater dots (avoiding label boxes!)
+const S02_OUTSIDE_DOTS = generateOutsideDots(
+  60,
+  S02_CX,
+  S02_CY,
+  S02_R_OUT + 30,
+  202602,
+  (x, y) => {
+    // Keep Axon label clear (upper left)
+    if (x < 415 && y < 320) return true;
+    // Keep Assumed width bracket + label clear (top center)
+    if (x > 490 && x < 1430 && y < 205) return true;
+    // Keep Sodium outside label clear (left mid)
+    if (x < 485 && y > 515 && y < 638) return true;
+    // Keep HERO_ION waiting pocket clear just outside right rim
+    if (Math.hypot(x - (S02_CX + S02_R_OUT + 48), y - S02_CY) < 48) return true;
+    return false;
+  }
+);
+
+// Partition outside dots into 3 clean arrival groups: right (0), left (1), below (2)
+const S02_OUTSIDE_GROUPS = S02_OUTSIDE_DOTS.map((d) => {
+  if (d.y > S02_CY + 245) return 2; // below
+  return d.x >= S02_CX ? 0 : 1; // right, then left
+});
+
+// Extra labeled target dot right next to "Sodium outside" leader end
+const S02_OUTSIDE_LEADER_DOT = { x: 518, y: S02_CY };
+const S02_HERO_WAIT = { x: S02_CX + S02_R_OUT + 48, y: S02_CY };
+
+// Helper: distance from point (px, py) to segment (ax, ay)-(bx, by)
+function distToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq));
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+// Two additional deterministic crowding waves of amber sodium ions around the axon
+// (shows the "ion gradient" via the crowd of ions itself, no halo needed).
+// Wave 0 ("much scarcer inside"): fills outer seawater so outside-vs-inside contrast jumps.
+// Wave 1 ("ion gradient"): packs closer outside the membrane wall.
+const S02_CROWD_DOTS = (() => {
+  const rng = makeRng(2026029);
+  const out: Array<{
+    id: number;
+    x: number;
+    y: number;
+    phase: number;
+    radius: number;
+    driftAmp: number;
+    wave: 0 | 1;
+  }> = [];
+
+  const isExcluded = (x: number, y: number): boolean => {
+    // Keep safe margin inside frame
+    if (x < 96 || x > 1824 || y < 86 || y > 1010) return true;
+    // Keep top-right Hex mark clear
+    if (x > 1755 && y < 155) return true;
+    // Keep Axon label + leader clear
+    if (x < 430 && y < 335) return true;
+    if (distToSegment(x, y, 336, 262, 630, 352) < 28) return true;
+    // Keep Assumed width bracket + label clear
+    if (x > 490 && x < 1430 && y < 215) return true;
+    // Keep Sodium outside label + leader clear
+    if (x < 500 && y > 505 && y < 650) return true;
+    if (Math.hypot(x - S02_OUTSIDE_LEADER_DOT.x, y - S02_OUTSIDE_LEADER_DOT.y) < 42) return true;
+    // Keep HERO_ION pocket clear
+    if (Math.hypot(x - S02_HERO_WAIT.x, y - S02_HERO_WAIT.y) < 52) return true;
+    return false;
+  };
+
+  const hasSpace = (x: number, y: number, minD: number): boolean => {
+    for (const p of S02_OUTSIDE_DOTS) {
+      if (Math.hypot(p.x - x, p.y - y) < minD) return false;
+    }
+    for (const p of out) {
+      if (Math.hypot(p.x - x, p.y - y) < minD) return false;
+    }
+    return true;
+  };
+
+  const fillWave = (wave: 0 | 1, target: number, minR: number, maxR: number) => {
+    let added = 0;
+    let attempts = 0;
+    while (added < target && attempts < target * 260) {
+      attempts++;
+      const x = 100 + rng() * (1820 - 100);
+      const y = 92 + rng() * (1006 - 92);
+      const d = Math.hypot(x - S02_CX, y - S02_CY);
+      if (d < minR || d > maxR) continue;
+      if (isExcluded(x, y)) continue;
+      if (!hasSpace(x, y, 38)) continue;
+      out.push({
+        id: 1000 + out.length,
+        x,
+        y,
+        phase: rng() * Math.PI * 2,
+        radius: 7.4 + rng() * 2.0,
+        driftAmp: 2.6 + rng() * 3.2,
+        wave,
+      });
+      added++;
+    }
+  };
+
+  // Wave 0: outer seawater crowd
+  fillWave(0, 56, S02_R_OUT + 135, 1100);
+  // Wave 1: dense crowd ring right outside the membrane wall
+  fillWave(1, 56, S02_R_OUT + 28, S02_R_OUT + 240);
+  return out;
+})();
+
+// Exactly 7 real inside dots in s02/s03/s04 (scaled for 800 px cut end, clear of "Sodium inside" label band!)
+const S02_INSIDE_DOTS = [
+  { id: 0, x: -155, y: -110, phase: 0.4, radius: 8.6, driftAmp: 3.0 },
+  { id: 1, x: -48, y: -176, phase: 1.7, radius: 8.2, driftAmp: 2.8 },
+  { id: 2, x: 112, y: -130, phase: 2.9, radius: 8.4, driftAmp: 3.2 },
+  { id: 3, x: -182, y: 48, phase: 4.1, radius: 8.0, driftAmp: 2.6 },
+  { id: 4, x: 20, y: -18, phase: 0.9, radius: 8.8, driftAmp: 3.0 },
+  { id: 5, x: 174, y: -8, phase: 5.2, radius: 8.2, driftAmp: 2.8 },
+  { id: 6, x: -96, y: 46, phase: 3.6, radius: 8.5, driftAmp: 3.0 },
+];
+
+// s03 imagined amber rings (~90 crisp rings, clearly unreal, 60% opacity)
+const S03_GHOST_DOTS = generateDiscDots(90, S02_R_IN - 24, 202603, 29, 10.0);
+
+// s01 ambient outside dots kept strictly IN the seawater (never on top of the fiber!)
+const S01_OUTSIDE_DOTS = (() => {
+  const rng = makeRng(202601);
+  const out: Array<{ x: number; y: number; r: number; phase: number; above: boolean }> = [];
+  let attempts = 0;
+  while (out.length < 38 && attempts < 1400) {
+    attempts++;
+    const x = 270 + rng() * 1240;
+    const above = rng() < 0.52;
+    const s = sampleDishAxon(x);
+    // Keep strictly >= 36 px clear of the fiber outer edge (even after drift/lean!)
+    const y = above
+      ? s.y - s.halfH - 38 - rng() * 98
+      : s.y + s.halfH + 38 + rng() * 98;
+    // Also keep clear of the cut end oval around (1306, 523)
+    if (x > 1255 && x < 1375 && Math.abs(y - 523) < 88) continue;
+    // Keep strictly inside the calm seawater surface of the dish (avoiding rim walls)
+    if (((x - 960) / 670) ** 2 + ((y - 498) / 182) ** 2 > 0.88) continue;
+    if (y < 332 || y > 668) continue;
+    let ok = true;
+    for (const p of out) {
+      if (Math.hypot(p.x - x, p.y - y) < 34) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    out.push({ x, y, r: 5.6 + rng() * 2.0, phase: rng() * Math.PI * 2, above });
+  }
+  return out;
+})();
+
+const S01_CROSSERS = Array.from({ length: 8 }, (_, i) => {
+  const x = 350 + i * 118;
+  const fromTop = i % 2 === 0;
+  return { x, fromTop };
+});
+
+// Helper: camera wrapper for zooming cleanly around a target point
+const CameraStage: React.FC<{
+  cx: number;
+  cy: number;
+  zoom: number;
+  children: React.ReactNode;
+}> = ({ cx, cy, zoom, children }) => (
+  <div
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: FRAME_W,
+      height: FRAME_H,
+      transform: `translate(${FRAME_W / 2}px, ${FRAME_H / 2}px) scale(${zoom}) translate(${-cx}px, ${-cy}px)`,
+      transformOrigin: "0 0",
+    }}
+  >
+    {children}
+  </div>
+);
+
+// ================================================================== s01
+export const s01: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const fSignal = at("fires one signal");
+  const fFlood = at("flood the inside");
+
+  // Soft pulse of light runs left -> right along the fiber as "fires one signal" is said
+  const pulseStart = fSignal - 4;
+  const pulseDur = Math.round(3.1 * fps);
+  const rippleT = progress(frame, pulseStart, pulseDur);
+  const rippleEased = easeInOutCubic(rippleT);
+  const headX = lerp(-120, 1460, rippleEased);
+  const rippleOp = rippleT > 0 && rippleT < 1 ? 1 : 0;
+
+  // Build soft glowing pulse polygon clamped to the fiber
+  const pulseBandW = 240;
+  const px0 = Math.max(0, Math.floor(headX - pulseBandW));
+  const px1 = Math.min(1334, Math.ceil(headX + 60));
+  const pulseTopPts: string[] = [];
+  const pulseBotPts: string[] = [];
+  if (rippleOp > 0 && px1 > px0) {
+    for (let x = px0; x <= px1; x += 18) {
+      const s = sampleDishAxon(x);
+      pulseTopPts.push(`${x} ${(s.y - s.halfH).toFixed(1)}`);
+      pulseBotPts.unshift(`${x} ${(s.y + s.halfH).toFixed(1)}`);
+    }
+    const sEnd = sampleDishAxon(px1);
+    pulseTopPts.push(`${px1} ${(sEnd.y - sEnd.halfH).toFixed(1)}`);
+    pulseBotPts.unshift(`${px1} ${(sEnd.y + sEnd.halfH).toFixed(1)}`);
+  }
+
+  // Camera drifts steadily closer toward translucent right wall & cut end, stopping before judgment
+  const zoomT = easeInOutCubic(progress(frame, fFlood - 14, Math.round(3.7 * fps)));
+  const camZoom = lerp(1.0, 1.72, zoomT);
+  const camCx = lerp(960, 1215, zoomT);
+  const camCy = lerp(540, 520, zoomT);
+
+  return (
+    <SceneFrame background={PALETTE.waterDark}>
+      <CameraStage cx={camCx} cy={camCy} zoom={camZoom}>
+        <AxonDishBg globalFrame={globalFrame} />
+        <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+          {/* Soft pulse of light running along the fiber (no harsh vertical stripe) */}
+          {rippleOp > 0 && pulseTopPts.length > 1 ? (
+            <g>
+              <defs>
+                <linearGradient
+                  id="s01-soft-pulse"
+                  gradientUnits="userSpaceOnUse"
+                  x1={headX - pulseBandW}
+                  y1={0}
+                  x2={headX + 60}
+                  y2={0}
+                >
+                  <stop offset="0%" stopColor={PALETTE.rippleCore} stopOpacity={0} />
+                  <stop offset="48%" stopColor="#DDF7FC" stopOpacity={0.38} />
+                  <stop offset="76%" stopColor="#F0FDFF" stopOpacity={0.62} />
+                  <stop offset="100%" stopColor={PALETTE.rippleCore} stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <path
+                d={`M ${pulseTopPts.join(" L ")} L ${pulseBotPts.join(" L ")} Z`}
+                fill="url(#s01-soft-pulse)"
+              />
+            </g>
+          ) : null}
+
+          {/* Seawater amber sodium dots strictly IN the water (never on top of the fiber!) */}
+          {S01_OUTSIDE_DOTS.map((d, i) => {
+            const lean = easeOutCubic(progress(frame, 0, Math.round(1.6 * fps))) * (d.above ? 8 : -8);
+            const dx = Math.sin(globalFrame * 0.036 + d.phase) * 3.5;
+            const dy = Math.cos(globalFrame * 0.03 + d.phase) * 2.5 + lean;
+            return <SodiumDotSvg key={i} x={d.x + dx} y={d.y + dy} r={d.r} opacity={0.86} />;
+          })}
+
+          {/* Where the soft pulse passes, a few sodium ions move from the water into the wall (stopping at the wall, never on top of the fiber!) */}
+          {S01_CROSSERS.map((c, i) => {
+            const passFrac = clamp((c.x + 120) / (1460 + 120), 0.05, 0.92);
+            const trig = pulseStart + Math.round(passFrac * pulseDur * 0.88);
+            const tEnter = easeInOutCubic(progress(frame, trig, 26));
+            const s = sampleDishAxon(c.x);
+            const startY = c.fromTop ? s.y - s.halfH - 42 : s.y + s.halfH + 42;
+            // Stop cleanly at the OUTER edge of the fiber wall, never overlapping the fiber body!
+            const endY = c.fromTop ? s.y - s.halfH - 4 : s.y + s.halfH + 4;
+            const y = lerp(startY, endY, tEnter);
+            // Clearly visible in the water, fading smoothly into the wall right as they arrive
+            const op = fadeIn(frame, trig - 16, 10) * (1 - easeInOutCubic(progress(frame, trig + 12, 16)));
+            if (op <= 0.01) return null;
+            return <SodiumDotSvg key={i} x={c.x} y={y} r={9} opacity={op} />;
+          })}
+        </svg>
+      </CameraStage>
+    </SceneFrame>
+  );
+};
+
+// ================================================================== title_card
+export const title_card: React.FC = () => <BrandTitle />;
+
+// ================================================================== s02
+export const s02: React.FC = () => {
+  const { frame, globalFrame, fps, at, durationInFrames } = useScene();
+  const fAxon = at("an axon");
+  const fHalf = at("half a millimeter wide");
+  const fCrowded = at("crowded in the seawater");
+  const fScarcer = at("scarcer inside");
+  const fGradient = at("ion gradient");
+  const fDrive = at("helps drive sodium in");
+
+  // First second after title_card already moves: cut face settles gently from 720 -> 800 px
+  const settle = easeOutCubic(progress(frame, 0, Math.round(1.0 * fps)));
+  const axonD = lerp(720, S02_D, settle);
+
+  const labelAxonOp = fadeWindow(frame, fAxon - 4, durationInFrames - 12, 10, 10);
+  const bracketProg = easeOutCubic(progress(frame, fHalf - 6, 28));
+  const labelWidthOp = fadeWindow(frame, fHalf, durationInFrames - 12, 10, 10);
+
+  // Subtle caliper wash sweeps left -> right across the giant cut face while measuring 0.5 mm width
+  const caliperStart = fAxon + 16;
+  const caliperProg = easeInOutCubic(progress(frame, caliperStart, Math.round(2.3 * fps)));
+  const caliperOp = fadeWindow(frame, caliperStart, fCrowded - 18, 10, 16);
+
+  const labelOutOp = fadeWindow(frame, fCrowded - 2, durationInFrames - 12, 10, 10);
+  const labelInOp = fadeWindow(frame, fScarcer - 4, durationInFrames - 12, 10, 10);
+
+  // Gentle inward lean on "ion gradient" and decisive lean on "helps drive sodium in"
+  // Outer dots next to the wall lean more strongly toward it!
+  const leanGrad = easeInOutCubic(progress(frame, fGradient - 6, 26)) * 10;
+  const leanDrive = easeInOutCubic(progress(frame, fDrive - 6, 26));
+
+  // Group arrival schedule (something new at least every 2.5 seconds!):
+  //   Group 0 (from RIGHT):  0.4s .. 2.0s
+  //   Group 1 (from LEFT):   2.9s .. 4.5s
+  //   Group 2 (from BELOW):  5.4s .. 7.0s
+  //   Inside 7 (one by one): 7.6s .. 9.9s (one every ~0.33s)
+  //   Crowding Wave 0 (outer seawater):       7.9s .. 9.3s ("much scarcer inside" contrast)
+  //   Crowding Wave 1 (near-wall crowd ring): 10.2s .. 11.6s ("ion gradient")
+  const gStart = [Math.round(0.4 * fps), Math.round(2.9 * fps), Math.round(5.4 * fps)];
+  const gDur = Math.round(1.6 * fps);
+  const crowdW0Start = Math.round(7.9 * fps);
+  const crowdW1Start = Math.round(10.2 * fps);
+  const crowdRightT = easeInOutCubic(progress(frame, Math.round(8.0 * fps), Math.round(1.1 * fps)));
+  const crowdLeftT = easeInOutCubic(progress(frame, fGradient - Math.round(1.36 * fps), Math.round(1.1 * fps)));
+
+  return (
+    <SceneFrame background={PALETTE.waterDark}>
+      <SeawaterBg globalFrame={globalFrame} />
+      <AxonCutImg cx={S02_CX} cy={S02_CY} diameter={axonD} />
+
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        {/* Soft feathered amber seawater-crowding halo (high sodium outside vs sparse pale inside) */}
+        <SeawaterGradientHaloSvg
+          cx={S02_CX}
+          cy={S02_CY}
+          rOut={axonD / 2}
+          rightProgress={crowdRightT}
+          leftProgress={crowdLeftT}
+          opacity={0.34}
+          idPrefix="s02"
+        />
+
+        {/* Clean translucent diameter caliper band sweeping across the cut face on "giant one / half a millimeter wide" */}
+        {caliperOp > 2 ? ( /* Director: no pale band wiping over the axon, the bracket shows the width */
+          <g opacity={caliperOp}>
+            <defs>
+              <clipPath id="s02-caliper-clip">
+                <circle cx={S02_CX} cy={S02_CY} r={S02_R_IN - 2} />
+              </clipPath>
+            </defs>
+            <g clipPath="url(#s02-caliper-clip)">
+              <rect
+                x={S02_CX - S02_R_IN}
+                y={S02_CY - 46}
+                width={S02_R_IN * 2 * caliperProg}
+                height={92}
+                rx={4}
+                fill="#78AFC0"
+                opacity={0.26}
+              />
+              <line
+                x1={S02_CX - S02_R_IN + S02_R_IN * 2 * caliperProg}
+                y1={S02_CY - 46}
+                x2={S02_CX - S02_R_IN + S02_R_IN * 2 * caliperProg}
+                y2={S02_CY + 46}
+                stroke="#2E6474"
+                strokeWidth={4}
+                opacity={0.62}
+              />
+            </g>
+          </g>
+        ) : null}
+
+        {/* Outside sodium dots (crowded seawater) arriving in 3 distinct groups: right, left, below */}
+        {S02_OUTSIDE_DOTS.map((d, i) => {
+          const grp = S02_OUTSIDE_GROUPS[i];
+          const localIdx = i % 16;
+          const arriveStart = gStart[grp] + localIdx * 2.1;
+          const arriveT = easeOutCubic(progress(frame, arriveStart, gDur * 0.65));
+          const op = fadeIn(frame, arriveStart, 8) * 0.9;
+          if (op <= 0.01) return null;
+
+          // Slide in from the group's side (right, left, or below)
+          const offX = grp === 0 ? 180 * (1 - arriveT) : grp === 1 ? -180 * (1 - arriveT) : 0;
+          const offY = grp === 2 ? 150 * (1 - arriveT) : 0;
+
+          const vx = S02_CX - d.x;
+          const vy = S02_CY - d.y;
+          const dist = Math.max(1, Math.hypot(vx, vy));
+          const nearWall = dist <= S02_R_OUT + 150;
+          const drivePull = leanDrive * (nearWall ? 28 : 8);
+          const pull = drivePull + leanGrad * (nearWall ? 0.55 : 0.28);
+          const dx = offX + (vx / dist) * pull + Math.sin(globalFrame * 0.036 + d.phase) * d.driftAmp;
+          const dy = offY + (vy / dist) * pull + Math.cos(globalFrame * 0.029 + d.phase) * d.driftAmp;
+          return <SodiumDotSvg key={d.id} x={d.x + dx} y={d.y + dy} r={d.radius} opacity={op} />;
+        })}
+
+        {/* Additional crowding waves (outer seawater + near-wall ring) */}
+        {S02_CROWD_DOTS.map((d, i) => {
+          const wStart = d.wave === 0 ? crowdW0Start : crowdW1Start;
+          const localIdx = i % 56;
+          const arriveStart = wStart + (localIdx / 56) * Math.round(1.1 * fps);
+          const arriveT = easeOutCubic(progress(frame, arriveStart, 18));
+          const op = fadeIn(frame, arriveStart, 9) * 0.9;
+          if (op <= 0.01) return null;
+
+          const vx = S02_CX - d.x;
+          const vy = S02_CY - d.y;
+          const dist = Math.max(1, Math.hypot(vx, vy));
+          const ux = vx / dist;
+          const uy = vy / dist;
+          // Slide gently inward along the radius from outer seawater
+          const slide = -52 * (1 - arriveT);
+          const nearWall = dist <= S02_R_OUT + 150;
+          const drivePull = leanDrive * (nearWall ? 22 : 8);
+          const pull = drivePull + leanGrad * (nearWall ? 0.55 : 0.28);
+          const dx = ux * (slide + pull) + Math.sin(globalFrame * 0.036 + d.phase) * d.driftAmp;
+          const dy = uy * (slide + pull) + Math.cos(globalFrame * 0.029 + d.phase) * d.driftAmp;
+          return <SodiumDotSvg key={d.id} x={d.x + dx} y={d.y + dy} r={d.radius} opacity={op} />;
+        })}
+
+        {/* Dedicated outside dot pointed to by "Sodium outside" */}
+        <SodiumDotSvg
+          x={S02_OUTSIDE_LEADER_DOT.x + leanGrad * 0.5 + leanDrive * 16}
+          y={S02_OUTSIDE_LEADER_DOT.y + Math.sin(globalFrame * 0.035) * 2}
+          r={8.6}
+          opacity={fadeIn(frame, gStart[1] + 20, 10)}
+        />
+
+        {/* Inside sodium dots (only 7 — arriving one by one!) */}
+        {S02_INSIDE_DOTS.map((d, i) => {
+          const appearAt = Math.round(7.6 * fps) + i * 10;
+          const op = fadeIn(frame, appearAt, 10) * 0.94;
+          const dx = Math.sin(globalFrame * 0.028 + d.phase) * d.driftAmp;
+          const dy = Math.cos(globalFrame * 0.024 + d.phase) * d.driftAmp;
+          return <SodiumDotSvg key={d.id} x={S02_CX + d.x + dx} y={S02_CY + d.y + dy} r={d.radius} opacity={op} />;
+        })}
+
+        {/* Dimension bracket above cut face */}
+        <DimensionBracketSvg
+          x1={S02_CX - S02_R_OUT}
+          x2={S02_CX + S02_R_OUT}
+          y={154}
+          tickDir="down"
+          tickLen={26}
+          progress={bracketProg}
+          opacity={labelWidthOp}
+        />
+
+        {/* Leader lines */}
+        <LeaderLineSvg x1={336} y1={262} x2={630} y2={352} opacity={labelAxonOp} />
+        <LeaderLineSvg
+          x1={454}
+          y1={S02_CY}
+          x2={S02_OUTSIDE_LEADER_DOT.x - 14 + leanGrad * 0.5 + leanDrive * 16}
+          y2={S02_OUTSIDE_LEADER_DOT.y}
+          opacity={labelOutOp}
+        />
+        <LeaderLineSvg
+          x1={960}
+          y1={704}
+          x2={S02_CX + S02_INSIDE_DOTS[4].x}
+          y2={S02_CY + S02_INSIDE_DOTS[4].y + 15}
+          opacity={labelInOp}
+          color="#21424D"
+        />
+      </svg>
+
+      {/* Labels (4 <= 5, strictly from script.json) */}
+      <ScreenLabel text="Axon" x={260} y={262} opacity={labelAxonOp} />
+      <ScreenLabel
+        text="About 0.5 mm wide"
+        x={S02_CX}
+        y={98}
+        opacity={labelWidthOp}
+        fixedNumber="approximate squid giant axon diameter"
+      />
+      <ScreenLabel text="Sodium outside" x={274} y={S02_CY} opacity={labelOutOp} />
+      <LumenLabel text="Sodium inside" x={S02_CX} y={744} opacity={labelInOp} />
+    </SceneFrame>
+  );
+};
+
+// Custom dark-on-light readable label helper for milky lumen interior
+const LumenLabel: React.FC<{ text: string; x: number; y: number; opacity: number }> = ({
+  text,
+  x,
+  y,
+  opacity,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translate(-50%, -50%)",
+        fontFamily: FONT_FAMILY,
+        fontSize: LABEL_SIZE,
+        fontWeight: 700,
+        color: "#15303A",
+        textShadow: "0 1px 6px rgba(255,255,255,0.65)",
+        whiteSpace: "nowrap",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ================================================================== s03
+export const s03: React.FC = () => {
+  const { frame, globalFrame, fps, at, durationInFrames } = useScene();
+  const fSwing = at("big, sudden swing");
+  const fFill = at("if the inside did fill up");
+
+  // Gentle push-in 1.0 -> 1.08
+  const camZoom = lerp(1.0, 1.08, easeInOutCubic(progress(frame, 0, durationInFrames)));
+  // Brightening of the circular membrane wall on "big, sudden swing" (no white band wiping over the axon!)
+  const wallFlash = fadeWindow(frame, fSwing - 6, fSwing + 32, 8, 22);
+
+  // Imagined amber rings fill the inside, HOLD full for 1.0 s (30 frames), then fade cleanly away
+  const holdStart = fFill + 26;
+  const holdEnd = holdStart + Math.round(1.0 * fps);
+  const exitDur = Math.round(1.1 * fps);
+
+  return (
+    <SceneFrame background={PALETTE.waterDark}>
+      <CameraStage cx={S02_CX} cy={S02_CY} zoom={camZoom}>
+        <SeawaterBg globalFrame={globalFrame} />
+        <AxonCutImg cx={S02_CX} cy={S02_CY} diameter={S02_D} />
+
+        <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+          {/* Brightened wall flash on "big, sudden swing" */}
+          {wallFlash > 0.01 ? (
+            <circle
+              cx={S02_CX}
+              cy={S02_CY}
+              r={(S02_R_OUT + S02_R_IN) / 2}
+              fill="none"
+              stroke={PALETTE.rippleCore}
+              strokeWidth={S02_R_OUT - S02_R_IN}
+              opacity={wallFlash * 0.58}
+            />
+          ) : null}
+
+          {/* Outside real dots (matching s02 end state) */}
+          {S02_OUTSIDE_DOTS.map((d) => {
+            const vx = S02_CX - d.x;
+            const vy = S02_CY - d.y;
+            const dist = Math.max(1, Math.hypot(vx, vy));
+            const nearWall = dist <= S02_R_OUT + 150;
+            const pull = (nearWall ? 28 : 8) + (nearWall ? 5.5 : 2.8);
+            const dx = (vx / dist) * pull + Math.sin(globalFrame * 0.036 + d.phase) * d.driftAmp;
+            const dy = (vy / dist) * pull + Math.cos(globalFrame * 0.029 + d.phase) * d.driftAmp;
+            return <SodiumDotSvg key={d.id} x={d.x + dx} y={d.y + dy} r={d.radius} opacity={0.88} />;
+          })}
+
+          {/* Additional crowding waves carried seamlessly from s02 end state */}
+          {S02_CROWD_DOTS.map((d) => {
+            const vx = S02_CX - d.x;
+            const vy = S02_CY - d.y;
+            const dist = Math.max(1, Math.hypot(vx, vy));
+            const nearWall = dist <= S02_R_OUT + 150;
+            const pull = (nearWall ? 22 : 8) + (nearWall ? 5.5 : 2.8);
+            const dx = (vx / dist) * pull + Math.sin(globalFrame * 0.036 + d.phase) * d.driftAmp;
+            const dy = (vy / dist) * pull + Math.cos(globalFrame * 0.029 + d.phase) * d.driftAmp;
+            return <SodiumDotSvg key={d.id} x={d.x + dx} y={d.y + dy} r={d.radius} opacity={0.88} />;
+          })}
+
+          <SodiumDotSvg x={S02_OUTSIDE_LEADER_DOT.x + 21} y={S02_OUTSIDE_LEADER_DOT.y} r={8.6} opacity={0.88} />
+
+          {/* Imagined ions: clearly visible amber rings at 60%, hold full for 1 s, then fade cleanly */}
+          {S03_GHOST_DOTS.map((g, i) => {
+            const stagger = (i % 12) * 1.1;
+            const enterT = easeOutCubic(progress(frame, fFill - 6 + stagger, 18));
+            const exitT = easeInOutCubic(progress(frame, holdEnd + (i % 10) * 1.0, exitDur));
+            const op = enterT * (1 - exitT) * 0.60;
+            if (op <= 0.01) return null;
+            const dist = Math.max(1, Math.hypot(g.x, g.y));
+            const rimX = (g.x / dist) * (S02_R_IN + 12);
+            const rimY = (g.y / dist) * (S02_R_IN + 12);
+            const curX = S02_CX + lerp(rimX, g.x, enterT);
+            const curY = S02_CY + lerp(rimY, g.y, enterT);
+            return (
+              <circle
+                key={g.id}
+                cx={curX}
+                cy={curY}
+                r={g.radius}
+                fill="rgba(218, 138, 42, 0.14)"
+                stroke="#C87018"
+                strokeWidth={3.6}
+                opacity={op}
+              />
+            );
+          })}
+
+          {/* Real 7 inside dots stay crisp and unmistakable */}
+          {S02_INSIDE_DOTS.map((d) => {
+            const dx = Math.sin(globalFrame * 0.028 + d.phase) * d.driftAmp;
+            const dy = Math.cos(globalFrame * 0.024 + d.phase) * d.driftAmp;
+            return <SodiumDotSvg key={d.id} x={S02_CX + d.x + dx} y={S02_CY + d.y + dy} r={d.radius} opacity={0.96} />;
+          })}
+        </svg>
+      </CameraStage>
+    </SceneFrame>
+  );
+};
+
+// ================================================================== s04
+export const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  return (
+    <MembraneBeat
+      frame={frame}
+      fCharge={at("right along the wall")}
+      fMembrane={at("the membrane")}
+      fCross={at("little sodium crossing")}
+      fRest={at("The rest of the inside")}
+    />
+  );
+};
+
+/** The wall seen close: signs on both faces change sides, ONE ion comes in, the inside stays as it was. */
+export const MembraneBeat: React.FC<{ frame: number; fCharge: number; fMembrane: number; fCross: number; fRest: number; label?: boolean }> = ({
+  frame,
+  fCharge,
+  fMembrane,
+  fCross,
+  fRest,
+  label = true,
+}) => {
+  const { globalFrame, fps } = useScene();
+
+  // Zoom in from s03 full cut end (d=700 at 960,560) -> thick curved right wall (r_out=760, wall=195px at x=960)
+  // Then pull smoothly BACK to full cut end on "The rest of the inside".
+  const zoomInT = easeInOutCubic(progress(frame, 0, Math.round(1.65 * fps)));
+  const pullBackT = easeInOutCubic(progress(frame, fRest - 8, Math.round(2.0 * fps)));
+  const wallBlend = zoomInT * (1 - pullBackT);
+
+  const curROut = lerp(S02_R_OUT, WALL_R_OUT, wallBlend);
+  const curCx = lerp(S02_CX, WALL_AXON_CX, wallBlend);
+  const curCy = lerp(S02_CY, WALL_AXON_CY, wallBlend);
+  const curRIn = curROut * (WALL_R_IN / WALL_R_OUT);
+  const curD = curROut * 2;
+
+  // Charge layer draws along both inner & outer faces of curved membrane arc (-48..+48 deg)
+  const chargeDraw = easeOutCubic(progress(frame, fCharge - 10, 32));
+  const chargePulse = fadeWindow(frame, fCross + 4, fCross + 48, 10, 24);
+  const chargeOp = fadeIn(frame, fCharge - 12, 10) * (1 - 0.35 * pullBackT);
+
+  const labelOp = label ? fadeWindow(frame, fMembrane - 4, fRest + 4, 10, 12) : 0;
+
+  // Director, 01:40: ONE ion crosses and stays at the wall. Four of them beside seven would show the flood the film denies.
+  const crossers = [{ dy: 40, delay: 6, driftEnd: 62 }];
+
+  // Outer seawater dots for visual continuity (kept strictly clear of "Membrane" label box at x 1340..1680, y 230..345!)
+  const rightSeawaterDots = [
+    { ox: 145, oy: -400 },
+    { ox: 195, oy: -105 },
+    { ox: 345, oy: -55 },
+    { ox: 225, oy: 120 },
+    { ox: 395, oy: 185 },
+    { ox: 155, oy: 245 },
+    { ox: 290, oy: 310 },
+    { ox: 560, oy: -90 },
+    { ox: 505, oy: 75 },
+    { ox: 465, oy: 270 },
+  ];
+
+  return (
+    <SceneFrame background={PALETTE.waterDark}>
+      <SeawaterBg globalFrame={globalFrame} />
+      <AxonCutImg cx={curCx} cy={curCy} diameter={curD} />
+
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        {/* Fade the outer crowding halo smoothly as we zoom into the membrane wall */}
+        <SeawaterGradientHaloSvg
+          cx={curCx}
+          cy={curCy}
+          rOut={curROut}
+          rightProgress={1}
+          leftProgress={1}
+          opacity={0.34 * (1 - wallBlend)}
+          idPrefix="s04"
+        />
+
+        {/* Charge gathered right along the membrane wall: 14 pairs of cream + / − signs (30 px span) */}
+        {/* Plus signs stand close on the outer face, minus signs on the inner face; they swap sides in a wave as sodium crosses! */}
+        {chargeOp > 0.01 ? (
+          <g>
+            {/* Subtle soft glow lines beneath the signs */}
+            <path
+              d={arcPath(curCx, curCy, curRIn + 3, -38 * chargeDraw, 38 * chargeDraw)}
+              fill="none"
+              stroke={PALETTE.chargeWarm}
+              strokeWidth={10 + chargePulse * 6}
+              strokeLinecap="round"
+              opacity={(0.26 + chargePulse * 0.22) * chargeOp}
+            />
+            <path
+              d={arcPath(curCx, curCy, curROut - 3, -38 * chargeDraw, 38 * chargeDraw)}
+              fill="none"
+              stroke={PALETTE.chargeWarm}
+              strokeWidth={10 + chargePulse * 6}
+              strokeLinecap="round"
+              opacity={(0.26 + chargePulse * 0.22) * chargeOp}
+            />
+            {Array.from({ length: 14 }, (_, i) => {
+              const pairCount = 14;
+              const deg = lerp(-34, 34, i / (pairCount - 1));
+              const rad = (deg * Math.PI) / 180;
+              const cosA = Math.cos(rad);
+              const sinA = Math.sin(rad);
+              const pairIn = fadeIn(frame, fCharge - 10 + i * 1.8, 10) * chargeOp * (1 - pullBackT * 0.75);
+              if (pairIn <= 0.01) return null;
+
+              // Traveling wave: as sodium ions cross, each pair's + and − swap sides across the wall
+              const flipT = easeInOutCubic(progress(frame, fCross - 2 + i * 3.8, 16));
+              const signScale = lerp(0.58, 1.0, wallBlend);
+              const arm = 12.5 * signScale; // ~29 px visual height including stroke caps
+              const rOuter = curROut + 30 * signScale;
+              const rInner = curRIn - 30 * signScale;
+
+              // Plus travels outer -> inner; minus travels inner -> outer (slight tangential arc so they pass cleanly)
+              const tang = Math.sin(flipT * Math.PI) * 12 * signScale;
+              const tx = -sinA;
+              const ty = cosA;
+
+              const rPlus = lerp(rOuter, rInner, flipT);
+              const plusX = curCx + cosA * rPlus + tx * tang;
+              const plusY = curCy + sinA * rPlus + ty * tang;
+
+              const rMinus = lerp(rInner, rOuter, flipT);
+              const minusX = curCx + cosA * rMinus - tx * tang;
+              const minusY = curCy + sinA * rMinus - ty * tang;
+
+              const cream = "#F7F1DF";
+              const halo = "rgba(12, 30, 38, 0.88)";
+              const sw = 4.4 * signScale;
+              const hw = 8.8 * signScale;
+              const waveGlow = Math.sin(flipT * Math.PI);
+
+              return (
+                <g key={`chg-${i}`} opacity={pairIn}>
+                  {/* Local subtle flash right along the wall segment as this pair swaps */}
+                  {waveGlow > 0.05 ? (
+                    <circle
+                      cx={curCx + cosA * ((curRIn + curROut) / 2)}
+                      cy={curCy + sinA * ((curRIn + curROut) / 2)}
+                      r={24 * signScale}
+                      fill={PALETTE.chargeWarm}
+                      opacity={waveGlow * 0.28}
+                    />
+                  ) : null}
+                  {/* + sign (dark halo beneath cream lines so crisp on both water & milky lumen) */}
+                  <line x1={plusX - arm} y1={plusY} x2={plusX + arm} y2={plusY} stroke={halo} strokeWidth={hw} strokeLinecap="round" />
+                  <line x1={plusX} y1={plusY - arm} x2={plusX} y2={plusY + arm} stroke={halo} strokeWidth={hw} strokeLinecap="round" />
+                  <line x1={plusX - arm} y1={plusY} x2={plusX + arm} y2={plusY} stroke={cream} strokeWidth={sw} strokeLinecap="round" />
+                  <line x1={plusX} y1={plusY - arm} x2={plusX} y2={plusY + arm} stroke={cream} strokeWidth={sw} strokeLinecap="round" />
+                  {/* − sign */}
+                  <line x1={minusX - arm} y1={minusY} x2={minusX + arm} y2={minusY} stroke={halo} strokeWidth={hw} strokeLinecap="round" />
+                  <line x1={minusX - arm} y1={minusY} x2={minusX + arm} y2={minusY} stroke={cream} strokeWidth={sw} strokeLinecap="round" />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Ambient outside dots in dark seawater (follow curROut smoothly) */}
+        {rightSeawaterDots.map((d, i) => {
+          const x = curCx + curROut + d.ox * (0.45 + 0.55 * wallBlend) + Math.sin(globalFrame * 0.035 + i) * 3;
+          const y = curCy + d.oy * (0.75 + 0.25 * wallBlend) + Math.cos(globalFrame * 0.028 + i) * 3;
+          return <SodiumDotSvg key={i} x={x} y={y} r={lerp(7.5, 11.5, wallBlend)} opacity={0.86} />;
+        })}
+
+        {/* Quiet sparse interior dots inside calm milky middle */}
+        {S02_INSIDE_DOTS.map((d) => {
+          const s = curROut / S02_R_OUT;
+          const x = curCx + d.x * s + Math.sin(globalFrame * 0.025 + d.phase) * 2.5;
+          const y = curCy + d.y * s + Math.cos(globalFrame * 0.022 + d.phase) * 2.5;
+          return <SodiumDotSvg key={d.id} x={x} y={y} r={lerp(8.0, 12.0, wallBlend)} opacity={0.9} />;
+        })}
+
+        {/* one crossing dot */}
+        {crossers.map((c, i) => {
+          const tCross = easeInOutCubic(progress(frame, fCross - 8 + c.delay, 52));
+          const xStart = curCx + curROut + 55;
+          const xEnd = curCx + curRIn - c.driftEnd * (0.35 + 0.65 * wallBlend);
+          const x = lerp(xStart, xEnd, tCross);
+          const angleY = c.dy * (0.45 + 0.55 * wallBlend);
+          const y = curCy + angleY + Math.sin(tCross * Math.PI) * (i % 2 === 0 ? -12 : 12);
+          return <SodiumDotSvg key={i} x={x} y={y} r={lerp(8.0, 12.5, wallBlend)} opacity={0.95} />;
+        })}
+
+        {/* Leader line to curved wall center */}
+        <LeaderLineSvg
+          x1={1340}
+          y1={286}
+          x2={curCx + (curROut + curRIn) / 2 * Math.cos(-0.26)}
+          y2={curCy + (curROut + curRIn) / 2 * Math.sin(-0.26)}
+          opacity={labelOp}
+        />
+      </svg>
+
+      {/* Single label: Membrane */}
+      <ScreenLabel text="Membrane" x={1476} y={286} opacity={labelOp} />
+    </SceneFrame>
+  );
+};
+
+// ================================================================== s05 (THE HEART — 160,000 real grains!)
+export const s05: React.FC = () => {
+  const { frame, globalFrame, fps, at, durationInFrames } = useScene();
+  const fResearch = at("two researchers");
+  const fEachSignal = at("each signal");
+  const fAxonWide = at("For an axon this wide");
+  const fSignal = at("one signal adds");
+  const fOneExtra = at("just one extra ion");
+  const fAlready = at("already there");
+  const fLastSent = at("One extra ion among");
+
+  // Camera zoom schedule (continuous motion — zero >4s dead stretch!):
+  //   0..4.2s:     zoom 2.2x -> 10.5x into the inner right rim (grains emerge & grow steadily!)
+  //   4.2..7.2s:   zoom 10.5x -> 16.5x while a vertical cool signal ripple sweeps the wall on "each signal"
+  //   7.2..10.6s:  zoom 16.5x -> 28.0x focusing right onto the rim pocket where HERO_ION arrives
+  //   10.6..13.5s: steady 28x macro view while HERO_ION crosses & "1 extra ion (net)" rests on flat sea-glass wall
+  //   13.5..17.3s: THE GREAT LOGARITHMIC PULL-BACK (28x -> 1.06x), finishing into quiet seawater margins!
+  const Z0 = 28;
+  const Z_HANDOFF = 1.06;
+  const FOCUS_X = 325; // keeps inner rim at screen x ~ 1222 at 28x so right 700px is pure quiet sea-glass!
+
+  const zLeg1 = easeInOutCubic(progress(frame, 0, Math.round(4.2 * fps)));
+  const zLeg2 = easeInOutCubic(progress(frame, Math.round(4.2 * fps), Math.round(3.0 * fps)));
+  const zLeg3 = easeInOutCubic(progress(frame, Math.round(7.2 * fps), Math.round(3.4 * fps)));
+  const pullStart = Math.round(13.5 * fps);
+  const pullEnd = Math.min(durationInFrames - 60, fLastSent + 22);
+  const pullBackT = easeInOutCubic(progress(frame, pullStart, Math.max(45, pullEnd - pullStart)));
+
+  const zoomIn =
+    frame < Math.round(4.2 * fps)
+      ? lerpLogZoom(2.2, 10.5, zLeg1)
+      : frame < Math.round(7.2 * fps)
+      ? lerpLogZoom(10.5, 16.5, zLeg2)
+      : lerpLogZoom(16.5, Z0, zLeg3);
+  const zoom = pullBackT <= 0 ? zoomIn : lerpLogZoom(Z0, Z_HANDOFF, pullBackT);
+
+  // World camera center glides from center-right (260, 0) -> FOCUS_X (325, 0) -> (0, 0)
+  const cxIn = lerp(235, FOCUS_X, easeInOutCubic(progress(frame, 0, Math.round(7.2 * fps))));
+  const worldCx = lerp(cxIn, 0, Math.pow(pullBackT, 0.72));
+  const worldCy = 0;
+
+  // Cross-fade razor-sharp vector wall overlay into painted axon_cut.png around zoom 10x -> 4x
+  const vectorWallOp = clamp((zoom - 3.6) / 6.0);
+  const paintedAxonOp = 1 - clamp((zoom - 5.5) / 8.0);
+
+  // Screen position of painted axon_cut.png at current camera
+  const axonScreenCx = FRAME_W / 2 + (0 - worldCx) * zoom;
+  const axonScreenCy = FRAME_H / 2 + (0 - worldCy) * zoom;
+  const axonScreenD = HERO_FULL_D * zoom;
+
+  // The single bright hero ion appears ONLY when "How little gets in?" is said, outside the outer wall!
+  const heroAppearOp = fadeIn(frame, 4, 14);
+  const driftAcrossWallT = easeInOutCubic(progress(frame, 42, 76));
+  const enterT = easeInOutCubic(progress(frame, fOneExtra - 18, 36));
+  const heroWorldX =
+    enterT <= 0
+      ? lerp(HERO_FULL_R_OUT + 18, HERO_FULL_R_LUMEN + 5.5, driftAcrossWallT)
+      : lerp(HERO_FULL_R_LUMEN + 5.5, HERO_ION_WORLD_X, enterT);
+  const heroWorldY = HERO_ION_WORLD_Y + Math.sin(globalFrame * 0.04) * (zoom > 15 ? 0.08 : 0.6);
+  const heroScreenX = FRAME_W / 2 + (heroWorldX - worldCx) * zoom;
+  const heroScreenY = FRAME_H / 2 + (heroWorldY - worldCy) * zoom;
+
+  // Subtle hero halo flare on the last sentence ("One extra ion among 160,000")
+  const flare = fadeWindow(frame, fLastSent - 4, fLastSent + 48, 10, 26);
+  const heroScreenR = clamp(lerp(5.2, 22, Math.log(zoom) / Math.log(Z0)), 5.0, 24);
+
+  // Two cool signal ripples: first on "each signal" (research measurement), second on "one signal adds"
+  const ripple0T = progress(frame, fEachSignal - 10, 48);
+  const rippleT = progress(frame, fSignal - 8, 38);
+  const rippleScreenX = FRAME_W / 2 + (HERO_FULL_R_LUMEN + 2 - worldCx) * zoom;
+
+  // Citation (38 px dark teal on pale wall, enters once double-line clears left of 1400, exits before fAxonWide)
+  const citationOp = fadeWindow(frame, 144, 248, 10, 10);
+
+  // Close-up "1 extra ion (net)" — dark ink on flat pale sea-glass strictly between xIn=1222 and xDbl=1675,
+  // fading out completely BEFORE pull-back moves the wall rim!
+  const closeLabelOp = fadeWindow(frame, fOneExtra - 10, pullStart - 10, 10, 10);
+
+  // Final wide labels appear ONLY once pull-back finishes (zoom <= 1.06) in pure dark seawater margins!
+  const wideLabelsOp = fadeIn(frame, pullEnd + 2, 12);
+
+  return (
+    <SceneFrame background={PALETTE.waterDark}>
+      <SeawaterBg globalFrame={globalFrame} />
+
+      {/* Painted axon_cut.png (visible once zoom <= ~13x) */}
+      <AxonCutImg
+        cx={axonScreenCx}
+        cy={axonScreenCy}
+        diameter={axonScreenD}
+        opacity={paintedAxonOp}
+      />
+
+      {/* Crisp vector curved membrane edge at high zoom so wall never blurs */}
+      <HeroVectorWallOverlay
+        worldCx={worldCx}
+        worldCy={worldCy}
+        zoom={zoom}
+        opacity={vectorWallOp}
+      />
+
+      {/* ALL 160,000 REAL SUNFLOWER-SPIRAL PALE-AMBER GRAINS drawn on <canvas>! */}
+      <HeroGrainCanvas
+        worldCx={worldCx}
+        worldCy={worldCy}
+        zoom={zoom}
+        opacity={1}
+      />
+
+      {/* Signal ripples grazing wall + Hero bright warm-gold ion + leaders */}
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        {ripple0T > 0 && ripple0T < 1 ? (
+          <g opacity={Math.sin(ripple0T * Math.PI) * 0.72}>
+            <rect
+              x={lerp(rippleScreenX - 240, rippleScreenX + 540, easeInOutCubic(ripple0T))}
+              y={0}
+              width={130}
+              height={FRAME_H}
+              fill={PALETTE.rippleSoft}
+            />
+            <line
+              x1={lerp(rippleScreenX - 110, rippleScreenX + 670, easeInOutCubic(ripple0T))}
+              y1={0}
+              x2={lerp(rippleScreenX - 110, rippleScreenX + 670, easeInOutCubic(ripple0T))}
+              y2={FRAME_H}
+              stroke="#ECFCFF"
+              strokeWidth={5}
+              opacity={0.78}
+            />
+          </g>
+        ) : null}
+
+        {rippleT > 0 && rippleT < 1 ? (
+          <g opacity={Math.sin(rippleT * Math.PI) * 0.85}>
+            <rect
+              x={rippleScreenX - 42}
+              y={0}
+              width={88}
+              height={FRAME_H}
+              fill={PALETTE.rippleSoft}
+            />
+            <line
+              x1={rippleScreenX}
+              y1={0}
+              x2={rippleScreenX}
+              y2={FRAME_H}
+              stroke="#ECFCFF"
+              strokeWidth={6}
+              opacity={0.85}
+            />
+          </g>
+        ) : null}
+
+        {/* Close-up leader on smooth sea-glass wall */}
+        <LeaderLineSvg
+          x1={1264}
+          y1={540}
+          x2={heroScreenX + heroScreenR + 10}
+          y2={heroScreenY}
+          color="#1E424E"
+          opacity={closeLabelOp * (heroScreenX > 100 && heroScreenX < 1220 ? 1 : 0)}
+        />
+
+        {/* Wide-view leader in pure dark seawater margin */}
+        <LeaderLineSvg
+          x1={1456}
+          y1={540}
+          x2={heroScreenX + heroScreenR + 7}
+          y2={heroScreenY}
+          dotR={4.2}
+          opacity={wideLabelsOp}
+        />
+
+        <HeroIonSvg
+          x={heroScreenX}
+          y={heroScreenY}
+          r={heroScreenR}
+          haloOpacity={0.55 + flare * 0.42}
+          haloScale={1 + flare * 1.45}
+          opacity={heroAppearOp}
+        />
+      </svg>
+
+      {/* Citation (38 px, dark teal on one line directly on flat pale sea-glass wall — clear of wall lines!) */}
+      {citationOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          data-fixed-number="publication year"
+          style={{
+            position: "absolute",
+            left: 1814,
+            top: 938,
+            transform: "translate(-100%, -50%)",
+            fontFamily: FONT_FAMILY,
+            fontSize: 38,
+            fontWeight: 600,
+            lineHeight: 1.1,
+            color: "#143A42",
+            textAlign: "right",
+            whiteSpace: "nowrap",
+            opacity: citationOp,
+            pointerEvents: "none",
+          }}
+        >
+          Keynes and Lewis, 1951
+        </div>
+      ) : null}
+
+      {/* Close-up "1 extra ion" — one line, dark teal directly on flat sea-glass wall (between xIn=1222 and xDbl=1675!) */}
+      {closeLabelOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          data-fixed-number="ratio numerator pointing at the single hero ion"
+          style={{
+            position: "absolute",
+            left: 1278,
+            top: 540,
+            transform: "translate(0%, -50%)",
+            fontFamily: FONT_FAMILY,
+            fontSize: LABEL_SIZE,
+            fontWeight: 700,
+            lineHeight: 1.1,
+            color: "#132B34",
+            textAlign: "left",
+            whiteSpace: "nowrap",
+            opacity: closeLabelOp,
+            pointerEvents: "none",
+          }}
+        >
+          1 extra ion
+        </div>
+      ) : null}
+
+      {/* Wide-view labels — ONLY after pull-back reaches zoom <= 1.06, resting in pure dark seawater */}
+      <ScreenLabel
+        text={"for every\n160,000\nalready inside"}
+        x={296}
+        y={540}
+        opacity={wideLabelsOp}
+        fixedNumber="160,000 canvas-drawn sunflower-spiral grains asserted in code"
+      />
+      {wideLabelsOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          data-fixed-number="ratio numerator pointing at the single hero ion"
+          style={{
+            position: "absolute",
+            left: 1470,
+            top: 540,
+            transform: "translate(0%, -50%)",
+            fontFamily: FONT_FAMILY,
+            fontSize: LABEL_SIZE,
+            fontWeight: 600,
+            lineHeight: 1.1,
+            color: PALETTE.text,
+            textShadow: PALETTE.shadow,
+            textAlign: "left",
+            whiteSpace: "nowrap",
+            opacity: wideLabelsOp,
+            pointerEvents: "none",
+          }}
+        >
+          1 extra ion
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ================================================================== s05b (silent 2.5s climax!)
+export const s05b: React.FC = () => {
+  const { frame, globalFrame, fps } = useScene();
+
+  // Final serene glide of pull-back completes 1.06x -> 1.0x across the first 1.1 s
+  const settleT = easeOutCubic(progress(frame, 0, Math.round(1.1 * fps)));
+  const zoom = lerpLogZoom(1.06, 1.0, settleT);
+
+  const heroScreenX = FRAME_W / 2 + HERO_ION_WORLD_X * zoom;
+  const heroScreenY = FRAME_H / 2 + HERO_ION_WORLD_Y * zoom;
+  const heroScreenR = clamp(lerp(5.6, 5.2, settleT), 4.8, 7.5);
+
+  const labelsOp = 1; // already arrived at end of s05
+  return (
+    <SceneFrame background={PALETTE.waterDark}>
+      <SeawaterBg globalFrame={globalFrame} />
+      <AxonCutImg
+        cx={FRAME_W / 2}
+        cy={FRAME_H / 2}
+        diameter={HERO_FULL_D * zoom}
+      />
+      <HeroGrainCanvas worldCx={0} worldCy={0} zoom={zoom} opacity={1} />
+
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        <LeaderLineSvg
+          x1={1456}
+          y1={540}
+          x2={heroScreenX + heroScreenR + 7}
+          y2={heroScreenY}
+          dotR={4.2}
+          opacity={labelsOp}
+        />
+        <HeroIonSvg
+          x={heroScreenX}
+          y={heroScreenY}
+          r={heroScreenR}
+          haloOpacity={0.68}
+          haloScale={1.3}
+        />
+      </svg>
+
+      <ScreenLabel
+        text={"for every\n160,000\nalready inside"}
+        x={296}
+        y={540}
+        opacity={labelsOp}
+        fixedNumber="160,000 canvas-drawn sunflower-spiral grains asserted in code"
+      />
+      <div
+        data-safe-check="true"
+        data-fixed-number="ratio numerator pointing at the single hero ion"
+        style={{
+          position: "absolute",
+          left: 1470,
+          top: 540,
+          transform: "translate(0%, -50%)",
+          fontFamily: FONT_FAMILY,
+          fontSize: LABEL_SIZE,
+          fontWeight: 600,
+          lineHeight: 1.1,
+          color: PALETTE.text,
+          textShadow: PALETTE.shadow,
+          textAlign: "left",
+          whiteSpace: "nowrap",
+          opacity: labelsOp,
+          pointerEvents: "none",
+        }}
+      >
+        1 extra ion
+      </div>
+    </SceneFrame>
+  );
+};
+
+// ===== scenesB.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  CountdownRing,
+  SceneFrame,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+} from "../../engine/src";
+import {
+  AxonCutImg,
+  AxonDishBg,
+  ChoicePill,
+  CircleSignalRippleSvg,
+  DimensionBracketSvg,
+  DishSignalRippleSvg,
+  HeroGrainCanvas,
+  HeroIonSvg,
+  LeaderLineSvg,
+  PumpImg,
+  ScreenLabel,
+  SeawaterBg,
+  SodiumDotSvg,
+  ThinBranchImg,
+} from "./components";
+import {
+  BIG_CX,
+  BIG_CY,
+  BIG_D,
+  BIG_R_IN,
+  BIG_R_OUT,
+  CHOICE_CX_1,
+  CHOICE_CX_2,
+  CHOICE_CX_3,
+  CHOICE_CY,
+  CMP_Y_BASE,
+  FONT_FAMILY,
+  FRAME_H,
+  FRAME_W,
+  HERO_FULL_D,
+  LABEL_SIZE,
+  PALETTE,
+  S09_BRANCH_CX,
+  S09_BRANCH_CY,
+  S09_BRANCH_D,
+  S09_BRANCH_R_IN,
+  S09_BRANCH_R_OUT,
+  S09_WIDE_CX,
+  S09_WIDE_CY,
+  S09_WIDE_D,
+  S09_WIDE_R_IN,
+  S09_WIDE_R_OUT,
+  SMALL_CX,
+  SMALL_CY,
+  SMALL_D,
+  SMALL_R_IN,
+  SMALL_R_OUT,
+  WALL_AXON_CX,
+  WALL_AXON_CY,
+  WALL_R_IN,
+  WALL_R_OUT,
+  sampleDishAxon,
+} from "./constants";
+import { MembraneBeat } from "./scenesA";
+import {
+  RIBBON_STRAIGHT_Y1,
+  RIBBON_STRAIGHT_Y2,
+  buildOpenToStraightRibbon,
+  buildStraightToBigHalf,
+  generateDiscDots,
+  makeRng,
+} from "./helpers";
+
+// Quiet sparse dots shared across s06 / s07_hold / s08 (visual equality, zero counts printed!)
+const CMP_SMALL_DOTS = generateDiscDots(5, SMALL_R_IN - 18, 2026061, 38, 6.8);
+const CMP_BIG_DOTS = generateDiscDots(20, BIG_R_IN - 22, 2026062, 48, 6.8);
+
+// Calm outside seawater sodium crowd shared across s06 / s07_hold / s08 (small, calm, 60% opacity)
+const CMP_OUTSIDE_DOTS = (() => {
+  const rng = makeRng(2026068);
+  const out: Array<{ x: number; y: number; r: number; phase: number }> = [];
+  let attempts = 0;
+  while (out.length < 95 && attempts < 6000) {
+    attempts++;
+    const x = 108 + rng() * (1812 - 108);
+    const y = 76 + rng() * (866 - 76); // strictly above choice pills (y=945)
+    // Keep top-right Hex mark clear
+    if (x > 1750 && y < 158) continue;
+    // Outside both axons
+    if (Math.hypot(x - SMALL_CX, y - SMALL_CY) < SMALL_R_OUT + 28) continue;
+    if (Math.hypot(x - BIG_CX, y - BIG_CY) < BIG_R_OUT + 28) continue;
+    // Clear label zones in s06 & s08
+    if (x > 445 && x < 820 && y > 165 && y < 258) continue; // Made-up axon
+    if (x > 130 && x < 535 && y > 282 && y < 378) continue; // Dots not to scale
+    if (x > 1030 && x < 1450 && y > 792 && y < 880) continue; // Twice as wide
+    if (x > 335 && x < 765 && y > 138 && y < 232) continue; // 2 times the wall
+    if (x > 1568 && x < 1825 && y > 365 && y < 515) continue; // 4 times the inside
+    let ok = true;
+    for (const p of out) {
+      if (Math.hypot(p.x - x, p.y - y) < 44) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    out.push({ x, y, r: 5.4 + rng() * 1.1, phase: rng() * Math.PI * 2 });
+  }
+  return out;
+})();
+
+// s09 dots: wide axon stays sparse at 7 dots; thin branch starts with the SAME density: ONE ion inside!
+// New ions are bright yellow and fill the thin branch signal by signal (1 -> 5 -> 10 -> 16).
+const S09_WIDE_DOTS = generateDiscDots(7, S09_WIDE_R_IN - 26, 2026091, 68, 8.2);
+const S09_BRANCH_START_DOTS = [{ x: -4, y: 6, r: 5.6 }];
+const S09_BRANCH_ADDED_DOTS = [
+  // After signal 1 (+4 -> 5 dots)
+  { x: -22, y: -12, r: 5.4, wave: 0, slot: 0 },
+  { x: 18, y: -16, r: 5.4, wave: 0, slot: 1 },
+  { x: 22, y: 14, r: 5.4, wave: 0, slot: 2 },
+  { x: -18, y: 24, r: 5.4, wave: 0, slot: 3 },
+  // After signal 2 (+5 -> 10 dots)
+  { x: 0, y: -28, r: 5.3, wave: 1, slot: 0 },
+  { x: -30, y: 6, r: 5.3, wave: 1, slot: 1 },
+  { x: 30, y: -2, r: 5.3, wave: 1, slot: 2 },
+  { x: 4, y: 28, r: 5.3, wave: 1, slot: 3 },
+  { x: 6, y: -8, r: 5.3, wave: 1, slot: 4 },
+  // After signal 3 (+6 -> 16 dots, visibly crowded with bright yellow new ions!)
+  { x: -14, y: -26, r: 5.1, wave: 2, slot: 0 },
+  { x: 16, y: -28, r: 5.1, wave: 2, slot: 1 },
+  { x: -28, y: -20, r: 5.1, wave: 2, slot: 2 },
+  { x: 26, y: -20, r: 5.1, wave: 2, slot: 3 },
+  { x: 18, y: 28, r: 5.1, wave: 2, slot: 4 },
+  { x: -14, y: 12, r: 5.1, wave: 2, slot: 5 },
+];
+
+// Calm outside seawater sodium crowd for s09 (small, calm, 60% opacity)
+const S09_OUTSIDE_DOTS = (() => {
+  const rng = makeRng(2026098);
+  const out: Array<{ x: number; y: number; r: number; phase: number }> = [];
+  let attempts = 0;
+  while (out.length < 95 && attempts < 6000) {
+    attempts++;
+    const x = 108 + rng() * (1812 - 108);
+    const y = 78 + rng() * (992 - 78);
+    if (x > 1750 && y < 158) continue;
+    if (Math.hypot(x - S09_WIDE_CX, y - S09_WIDE_CY) < S09_WIDE_R_OUT + 30) continue;
+    if (Math.hypot(x - S09_BRANCH_CX, y - S09_BRANCH_CY) < S09_BRANCH_R_OUT + 30) continue;
+    if (x > 1160 && x < 1480 && y > 362 && y < 444) continue; // Thin branch label
+    let ok = true;
+    for (const p of out) {
+      if (Math.hypot(p.x - x, p.y - y) < 46) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    out.push({ x, y, r: 5.4 + rng() * 1.1, phase: rng() * Math.PI * 2 });
+  }
+  return out;
+})();
+
+// Calm outside seawater sodium crowd for s10 so the pump visibly pushes against a crowd!
+const S10_OUTSIDE_DOTS = (() => {
+  const rng = makeRng(2026108);
+  const out: Array<{ x: number; y: number; r: number; phase: number }> = [];
+  let attempts = 0;
+  while (out.length < 62 && attempts < 4500) {
+    attempts++;
+    const x = 1020 + rng() * (1808 - 1020);
+    const y = 78 + rng() * (994 - 78);
+    if (x > 1750 && y < 158) continue;
+    if (Math.hypot(x - WALL_AXON_CX, y - WALL_AXON_CY) < WALL_R_OUT + 36) continue;
+    if (x > 1215 && x < 1430 && y > 282 && y < 370) continue; // Pump label
+    if (x < 1290 && Math.abs(y - WALL_AXON_CY) < 56) continue; // landing pocket right at pump mouth
+    let ok = true;
+    for (const p of out) {
+      if (Math.hypot(p.x - x, p.y - y) < 48) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    out.push({ x, y, r: 6.2 + rng() * 1.4, phase: rng() * Math.PI * 2 });
+  }
+  return out;
+})();
+
+// s11 dish seawater amber dots (echoing s01)
+const S11_OUTSIDE_DOTS = (() => {
+  const rng = makeRng(202611);
+  const out: Array<{ x: number; y: number; r: number; phase: number }> = [];
+  let attempts = 0;
+  while (out.length < 40 && attempts < 800) {
+    attempts++;
+    const x = 250 + rng() * 1360;
+    const above = rng() < 0.52;
+    const s = sampleDishAxon(x);
+    const y = above
+      ? s.y - s.halfH - 22 - rng() * 115
+      : s.y + s.halfH + 22 + rng() * 115;
+    if (((x - 960) / 725) ** 2 + ((y - 485) / 215) ** 2 > 0.92) continue;
+    out.push({ x, y, r: 5.4 + rng() * 2.2, phase: rng() * Math.PI * 2 });
+  }
+  return out;
+})();
+
+// Helper: shared baseline subtle rule under both 2:1 axons
+const SharedBaselineSvg: React.FC<{ opacity: number }> = ({ opacity }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <line
+      x1={320}
+      y1={CMP_Y_BASE + 2}
+      x2={1590}
+      y2={CMP_Y_BASE + 2}
+      stroke="rgba(207, 226, 232, 0.24)"
+      strokeWidth={2}
+      strokeDasharray="8 10"
+      opacity={opacity}
+    />
+  );
+};
+
+// ================================================================== s06
+export const s06: React.FC = () => {
+  const { frame, globalFrame, fps, at, durationInFrames } = useScene();
+  const fMadeUp = at("made-up one");
+  const fTwiceWide = at("twice as wide");
+  const fSame = at("Everything else");
+  const fMoreWall = at("more wall");
+  const fMoreRoom = at("more room inside");
+  const fChoice1 = at("twice as big");
+  const fChoice2 = at("the same share");
+  const fChoice3 = at("half the share");
+
+  // Transition cleanly from s05b hero grain disc -> exact 2:1 comparison pair
+  const glideT = easeInOutCubic(progress(frame, 0, Math.round(1.9 * fps)));
+  const grainFade = fadeOut(frame, 0, 26);
+
+  const smallCx = lerp(FRAME_W / 2, SMALL_CX, glideT);
+  const smallCy = lerp(FRAME_H / 2, SMALL_CY, glideT);
+  const smallD = lerp(HERO_FULL_D, SMALL_D, glideT);
+
+  const bigSlideT = easeInOutCubic(progress(frame, 10, Math.round(2.7 * fps)));
+  const bigCx = lerp(2260, BIG_CX, bigSlideT);
+
+  // Subtle 1x + 1x width-measure wash beneath big axon on "twice as wide"
+  const widthBarT = easeInOutCubic(progress(frame, fTwiceWide - 8, 42));
+  const widthBarOp = fadeWindow(frame, fTwiceWide - 8, fMoreWall - 2, 8, 14);
+
+  // Soft matching interior sheen on "Everything else is the same"
+  const eqWashOp = fadeWindow(frame, fSame - 12, fMoreWall - 4, 12, 16);
+
+  const wallGlow = fadeWindow(frame, fMoreWall - 8, fMoreWall + 64, 12, 24);
+  const roomGlow = fadeWindow(frame, fMoreRoom - 8, fMoreRoom + 68, 12, 24);
+
+  const madeUpOp = fadeWindow(frame, fMadeUp - 6, durationInFrames - 12, 10, 10);
+  const twiceWideOp = fadeWindow(frame, fTwiceWide - 4, durationInFrames - 12, 10, 10);
+  const bracketProg = easeOutCubic(progress(frame, fTwiceWide - 6, 28));
+
+  const c1Op = fadeIn(frame, fChoice1 - 4, 12);
+  const c2Op = fadeIn(frame, fChoice2 - 4, 12);
+  const c3Op = fadeIn(frame, fChoice3 - 4, 12);
+
+  const dotsOp = fadeIn(frame, fSame - 14, 16);
+  const outsideCrowdOp = fadeIn(frame, 18, 28) * 0.60;
+
+  return (
+    <SceneFrame background={PALETTE.waterDark}>
+      <SeawaterBg globalFrame={globalFrame} />
+
+      {/* Calm sodium crowd in seawater outside (small, calm, 60%) */}
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        {outsideCrowdOp > 0.01
+          ? CMP_OUTSIDE_DOTS.map((d, i) => {
+              if (Math.hypot(d.x - bigCx, d.y - BIG_CY) < BIG_R_OUT + 22) return null;
+              if (Math.hypot(d.x - smallCx, d.y - smallCy) < smallD / 2 + 22) return null;
+              return (
+                <SodiumDotSvg
+                  key={`o-${i}`}
+                  x={d.x + Math.sin(globalFrame * 0.02 + d.phase) * 1.4}
+                  y={d.y + Math.cos(globalFrame * 0.017 + d.phase) * 1.4}
+                  r={d.r}
+                  opacity={outsideCrowdOp}
+                />
+              );
+            })
+          : null}
+      </svg>
+
+      {/* Both exact 2:1 axons resting flush on CMP_Y_BASE = 700 */}
+      <AxonCutImg cx={smallCx} cy={smallCy} diameter={smallD} />
+      <AxonCutImg cx={bigCx} cy={BIG_CY} diameter={BIG_D} />
+
+      {/* Residual grain fog fading smoothly out from s05b */}
+      {grainFade > 0.01 ? (
+        <HeroGrainCanvas worldCx={0} worldCy={0} zoom={smallD / HERO_FULL_D} opacity={grainFade} />
+      ) : null}
+
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        <SharedBaselineSvg opacity={bigSlideT} />
+
+        {/* Subtle 2-part width caliper bar sweeping across big axon on "twice as wide" */}
+        {widthBarOp > 2 ? ( /* Director: off */
+          <g opacity={widthBarOp}>
+            <rect
+              x={BIG_CX - BIG_R_OUT}
+              y={BIG_CY - 28}
+              width={BIG_D * Math.min(0.5, widthBarT)}
+              height={56}
+              rx={4}
+              fill="rgba(154, 215, 226, 0.24)"
+              stroke={PALETTE.ribbon}
+              strokeWidth={2}
+            />
+            {widthBarT > 0.5 ? (
+              <rect
+                x={BIG_CX}
+                y={BIG_CY - 28}
+                width={BIG_D * (widthBarT - 0.5)}
+                height={56}
+                rx={4}
+                fill="rgba(154, 215, 226, 0.34)"
+                stroke={PALETTE.ribbon}
+                strokeWidth={2}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Soft matching interior wash on "Everything else is the same" */}
+        {eqWashOp > 0.01 ? (
+          <g opacity={eqWashOp}>
+            <circle cx={smallCx} cy={smallCy} r={SMALL_R_IN - 2} fill="rgba(130, 188, 200, 0.28)" />
+            <circle cx={bigCx} cy={BIG_CY} r={BIG_R_IN - 2} fill="rgba(130, 188, 200, 0.28)" />
+          </g>
+        ) : null}
+
+        {/* Rim glow on "more wall" */}
+        {wallGlow > 0.01 ? (
+          <g opacity={wallGlow}>
+            <circle
+              cx={smallCx}
+              cy={smallCy}
+              r={SMALL_R_OUT}
+              fill="none"
+              stroke={PALETTE.rippleCore}
+              strokeWidth={11}
+              opacity={0.7}
+            />
+            <circle
+              cx={bigCx}
+              cy={BIG_CY}
+              r={BIG_R_OUT}
+              fill="none"
+              stroke={PALETTE.rippleCore}
+              strokeWidth={14}
+              opacity={0.88}
+            />
+          </g>
+        ) : null}
+
+        {/* Soft lumen glow on "more room inside" */}
+        {roomGlow > 0.01 ? (
+          <g opacity={roomGlow}>
+            <circle cx={smallCx} cy={smallCy} r={SMALL_R_IN} fill="rgba(228, 198, 138, 0.24)" />
+            <circle cx={bigCx} cy={BIG_CY} r={BIG_R_IN} fill="rgba(228, 198, 138, 0.30)" />
+          </g>
+        ) : null}
+
+        {/* Subtle proportional amber dots (no counts shown!) */}
+        {dotsOp > 0.01 ? (
+          <g opacity={dotsOp * 0.85}>
+            {CMP_SMALL_DOTS.map((d) => (
+              <SodiumDotSvg
+                key={`s-${d.id}`}
+                x={smallCx + d.x + Math.sin(globalFrame * 0.028 + d.phase) * 2}
+                y={smallCy + d.y + Math.cos(globalFrame * 0.023 + d.phase) * 2}
+                r={d.radius}
+              />
+            ))}
+            {CMP_BIG_DOTS.map((d) => (
+              <SodiumDotSvg
+                key={`b-${d.id}`}
+                x={bigCx + d.x + Math.sin(globalFrame * 0.028 + d.phase) * 2}
+                y={BIG_CY + d.y + Math.cos(globalFrame * 0.023 + d.phase) * 2}
+                r={d.radius}
+              />
+            ))}
+          </g>
+        ) : null}
+
+        {/* Width bracket directly beneath big axon */}
+        <DimensionBracketSvg
+          x1={BIG_CX - BIG_R_OUT}
+          x2={BIG_CX + BIG_R_OUT}
+          y={CMP_Y_BASE + 20}
+          tickDir="up"
+          tickLen={18}
+          progress={bracketProg}
+          opacity={twiceWideOp}
+        />
+
+        {/* Leader line from "Made-up axon" to big axon rim */}
+        <LeaderLineSvg x1={805} y1={210} x2={956} y2={288} opacity={madeUpOp} />
+      </svg>
+
+      {/* Labels (exact 5 <= 5, strictly from script.json!) */}
+      <ScreenLabel text="Made-up axon" x={635} y={210} opacity={madeUpOp} />
+      <ScreenLabel text="Dots not to scale" x={330} y={330} opacity={madeUpOp} />
+      <ScreenLabel text="Twice as wide" x={BIG_CX} y={836} opacity={twiceWideOp} />
+
+      {/* Three equal unhighlighted choice pills (56 px, evenly spread at x = 420, 960, 1500) */}
+      <ChoicePill text="Twice the share" cx={CHOICE_CX_1} cy={CHOICE_CY} opacity={c1Op} />
+      <ChoicePill text="The same share" cx={CHOICE_CX_2} cy={CHOICE_CY} opacity={c2Op} />
+      <ChoicePill text="Half the share" cx={CHOICE_CX_3} cy={CHOICE_CY} opacity={c3Op} />
+    </SceneFrame>
+  );
+};
+
+// ================================================================== s07_hold (silent 5s hold!)
+export const s07_hold: React.FC = () => {
+  const { globalFrame } = useScene();
+  return (
+    <SceneFrame background={PALETTE.waterDark}>
+      <SeawaterBg globalFrame={globalFrame} />
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        {CMP_OUTSIDE_DOTS.map((d, i) => (
+          <SodiumDotSvg
+            key={`o-${i}`}
+            x={d.x + Math.sin(globalFrame * 0.018 + d.phase) * 1.2}
+            y={d.y + Math.cos(globalFrame * 0.015 + d.phase) * 1.2}
+            r={d.r}
+            opacity={0.60}
+          />
+        ))}
+      </svg>
+      <AxonCutImg cx={SMALL_CX} cy={SMALL_CY} diameter={SMALL_D} />
+      <AxonCutImg cx={BIG_CX} cy={BIG_CY} diameter={BIG_D} />
+
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        <SharedBaselineSvg opacity={1} />
+        <g opacity={0.85}>
+          {CMP_SMALL_DOTS.map((d) => (
+            <SodiumDotSvg
+              key={`s-${d.id}`}
+              x={SMALL_CX + d.x + Math.sin(globalFrame * 0.02 + d.phase) * 1.5}
+              y={SMALL_CY + d.y + Math.cos(globalFrame * 0.017 + d.phase) * 1.5}
+              r={d.radius}
+            />
+          ))}
+          {CMP_BIG_DOTS.map((d) => (
+            <SodiumDotSvg
+              key={`b-${d.id}`}
+              x={BIG_CX + d.x + Math.sin(globalFrame * 0.02 + d.phase) * 1.5}
+              y={BIG_CY + d.y + Math.cos(globalFrame * 0.017 + d.phase) * 1.5}
+              r={d.radius}
+            />
+          ))}
+        </g>
+      </svg>
+
+      {/* Three equal choices — zero hint! */}
+      <ChoicePill text="Twice the share" cx={CHOICE_CX_1} cy={CHOICE_CY} />
+      <ChoicePill text="The same share" cx={CHOICE_CX_2} cy={CHOICE_CY} />
+      <ChoicePill text="Half the share" cx={CHOICE_CX_3} cy={CHOICE_CY} />
+
+      {/* Silent countdown ring cleanly upper-left */}
+      <CountdownRing x={120} y={84} size={76} strokeWidth={6} color={PALETTE.leader} />
+    </SceneFrame>
+  );
+};
+
+// ================================================================== s08 (LIVELIEST EXPLAINING SCENE!)
+export const s08: React.FC = () => {
+  const { frame, globalFrame, fps, at, durationInFrames } = useScene();
+  const fAdded = at("twice as much sodium is added");
+  const fSquareStart = at("round cut end");
+  const fTwiceHigh = at("twice as high");
+  const fPulseAdded = at("Twice as much added");
+  const fPulseFour = at("four times as much");
+
+  // 1. Choice resolution: fade wrong choices, slide "Half the share" cleanly to center
+  const wrongOp = fadeOut(frame, 4, 12);
+  const centerT = easeInOutCubic(progress(frame, 6, 26));
+  const halfCx = lerp(CHOICE_CX_3, CHOICE_CX_2, centerT);
+  const endFade = fadeOut(frame, durationInFrames - 12, 12);
+
+  // 2. EXACT constant-arc-length ribbon proof:
+  //    Step A (unrollT): small axon rim opens -> straight horizontal ribbon (L = 2*pi*160)
+  //    Step B (copyT):   ribbon is copied downward (identical length L)
+  //    Step C (wrap1T):  ribbon 1 bends onto wide axon LEFT half
+  //    Step D (wrap2T):  ribbon 2 bends onto wide axon RIGHT half, sealing the rim exactly!
+  const unrollStart = Math.round(1.2 * fps); // 36f
+  const unrollDur = 28; // 36..64f
+  const unrollT = easeInOutCubic(progress(frame, unrollStart, unrollDur));
+  const copyStart = unrollStart + unrollDur; // 64f
+  const copyDur = 14; // 64..78f
+  const copyT = easeOutCubic(progress(frame, copyStart, copyDur));
+  const wrap1Start = copyStart + copyDur; // 78f
+  const wrapDur = 26;
+  const wrap1T = easeInOutCubic(progress(frame, wrap1Start, wrapDur)); // 78..104f
+  const wrap2Start = wrap1Start + 10; // 88f
+  const wrap2T = easeInOutCubic(progress(frame, wrap2Start, wrapDur)); // 88..114f
+
+  const ribFadeIn = fadeIn(frame, unrollStart - 4, 8);
+  const ribFadeOut = fadeOut(frame, fSquareStart - 18, 14);
+  const ribOp = ribFadeIn * ribFadeOut * endFade;
+  const ribSeamOp = fadeIn(frame, wrap2Start + wrapDur - 4, 8) * ribFadeOut * endFade;
+  // "2 times the wall" appears ONCE, only after BOTH ribbons wrap into place! Leaves with the ribbon.
+  const label2WallOp = fadeIn(frame, wrap2Start + wrapDur, 10) * ribFadeOut * endFade;
+
+  const rib1Path =
+    wrap1T <= 0.001
+      ? buildOpenToStraightRibbon(unrollT)
+      : buildStraightToBigHalf("left", RIBBON_STRAIGHT_Y1, wrap1T);
+  const rib2Path =
+    copyT <= 0.001
+      ? ""
+      : buildStraightToBigHalf(
+          "right",
+          lerp(RIBBON_STRAIGHT_Y1, RIBBON_STRAIGHT_Y2, copyT),
+          wrap2T
+        );
+
+  // 3. Signal ripple + 1 bright ion enters small axon, 2 bright ions enter big axon
+  const rippleT = progress(frame, fAdded - 8, 32);
+  const ionEnterT = easeInOutCubic(progress(frame, fAdded - 2, 26));
+
+  // 4. CLEAN FLAT 2x2 SQUARE PROOF (no ghost copies of painted axon, no rings laid over rings!):
+  //    - Both cut ends fade back to 25%
+  //    - Small flat square stands on small axon's width; big flat square stands on big axon's width
+  //    - On "twice as wide": two small squares lie side by side along the lower edge of the big one
+  //    - On "twice as high": two more lie on top (2 x 2, exactly filling it, thin cream lines between)
+  //    - "4 times the inside" appears ONCE, with 4 in place, only when the 4th square lands!
+  //    - Then squares fade to thin outlines and cut ends come back to 100%!
+  const S = SMALL_D; // 320
+  const smallLeft = SMALL_CX - S / 2; // 360
+  const smallTop = SMALL_CY - S / 2; // 440
+  const bigLeft = BIG_CX - BIG_R_OUT; // 920
+  const bigTop = BIG_CY - BIG_R_OUT; // 120
+
+  const sqShowStart = fSquareStart - 12; // 230f
+  const sqDimIn = easeInOutCubic(progress(frame, sqShowStart, 24)); // 230..254f
+  const sqRestoreT = easeInOutCubic(progress(frame, 424, 24)); // 424..448f (after "four times the sodium")
+  const sqSolidBlend = sqDimIn * (1 - sqRestoreT); // 1 during flat proof, 0 when restored to thin outlines
+
+  // Both cut ends (and their ambient dots) fade back to 25% during flat proof, then return cleanly to 100%!
+  const cutOpacity = lerp(1.0, 0.25, sqSolidBlend);
+
+  const sqFrameOp = fadeIn(frame, sqShowStart, 10) * endFade;
+  const tile0T = easeInOutCubic(progress(frame, 282, 30)); // bottom-left slides from small square ("twice as wide")
+  const tile1T = easeInOutCubic(progress(frame, 302, 26)); // bottom-right copies beside it ("twice as wide")
+  const tile2T = easeInOutCubic(progress(frame, fTwiceHigh, 26)); // top-left lies on top ("twice as high")
+  const tile3T = easeInOutCubic(progress(frame, fTwiceHigh + 12, 26)); // top-right lies on top ("twice as high")
+
+  const tiles = [
+    { x: lerp(smallLeft, bigLeft, tile0T), y: lerp(smallTop, bigTop + S, tile0T), show: tile0T > 0.01 },
+    { x: lerp(bigLeft, bigLeft + S, tile1T), y: bigTop + S, show: tile1T > 0.01 },
+    { x: bigLeft, y: lerp(bigTop + S, bigTop, tile2T), show: tile2T > 0.01 },
+    { x: bigLeft + S, y: lerp(bigTop + S, bigTop, tile3T), show: tile3T > 0.01 },
+  ];
+
+  // Live count computed directly from drawn square tiles; label ONLY renders once all 4 lie in place!
+  const squareCount = tiles.filter((tile) => tile.show).length;
+  if (squareCount > 4) {
+    throw new Error(`Expected at most 4 square tiles in s08, got ${squareCount}`);
+  }
+  const allFourLanded = tile3T >= 0.999 && squareCount === 4;
+  const label4InOp = allFourLanded ? fadeIn(frame, fTwiceHigh + 38, 10) * endFade : 0;
+
+  // After squares fade to thin outlines and cut ends return:
+  // Counting by eye (1 bright new among 5; 2 bright new among 20)
+  // They pulse together once on "Twice as much added, but four times as much already there"!
+  const ionPulse = Math.sin(progress(frame, fPulseAdded - 4, 42) * Math.PI);
+  const quadPulse = Math.sin(progress(frame, fPulseFour - 4, 44) * Math.PI);
+
+  // Entering bright gold hero ion positions (clearly separated from the 5 and 20 ambient dots)
+  const smallHeroX = lerp(SMALL_CX + SMALL_R_OUT + 34, SMALL_CX + SMALL_R_IN - 26, ionEnterT);
+  const smallHeroY = SMALL_CY;
+  const bigHero1X = lerp(BIG_CX - BIG_R_OUT - 34, BIG_CX - BIG_R_IN * 0.62, ionEnterT);
+  const bigHero1Y = lerp(BIG_CY - BIG_R_OUT * 0.52, BIG_CY - BIG_R_IN * 0.44, ionEnterT);
+  const bigHero2X = lerp(BIG_CX + BIG_R_OUT + 34, BIG_CX + BIG_R_IN * 0.62, ionEnterT);
+  const bigHero2Y = lerp(BIG_CY + BIG_R_OUT * 0.52, BIG_CY + BIG_R_IN * 0.44, ionEnterT);
+
+  const sqFillOpacity = lerp(0.06, 0.90, sqSolidBlend) + quadPulse * 0.16;
+  const sqStrokeOpacity = lerp(0.62, 0.98, sqSolidBlend) + quadPulse * 0.36;
+  const sqStrokeWidth = lerp(2.2, 3.2, sqSolidBlend) + quadPulse * 2.4;
+
+  return (
+    <SceneFrame background={PALETTE.waterDark}>
+      <SeawaterBg globalFrame={globalFrame} />
+
+      {/* Calm sodium crowd in seawater outside (small, calm, 60%) */}
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        {CMP_OUTSIDE_DOTS.map((d, i) => (
+          <SodiumDotSvg
+            key={`o-${i}`}
+            x={d.x + Math.sin(globalFrame * 0.018 + d.phase) * 1.2}
+            y={d.y + Math.cos(globalFrame * 0.015 + d.phase) * 1.2}
+            r={d.r}
+            opacity={0.60}
+          />
+        ))}
+      </svg>
+
+      {/* Both painted cut ends (fade cleanly back to 25% during flat square proof, then return!) */}
+      <AxonCutImg cx={SMALL_CX} cy={SMALL_CY} diameter={SMALL_D} opacity={cutOpacity} />
+      <AxonCutImg cx={BIG_CX} cy={BIG_CY} diameter={BIG_D} opacity={cutOpacity} />
+
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        <SharedBaselineSvg opacity={1} />
+
+        {/* Ambient interior dots (5 in small, 20 in big) — fade to 25% with cut ends, pulse subtly on "four times" */}
+        <g opacity={cutOpacity * 0.88}>
+          {CMP_SMALL_DOTS.map((d) => (
+            <SodiumDotSvg
+              key={`s-${d.id}`}
+              x={SMALL_CX + d.x}
+              y={SMALL_CY + d.y}
+              r={d.radius + quadPulse * 1.8}
+            />
+          ))}
+          {CMP_BIG_DOTS.map((d) => (
+            <SodiumDotSvg
+              key={`b-${d.id}`}
+              x={BIG_CX + d.x}
+              y={BIG_CY + d.y}
+              r={d.radius + quadPulse * 1.8}
+            />
+          ))}
+        </g>
+
+        {/* Signal ripple across both axons */}
+        <CircleSignalRippleSvg
+          cx={SMALL_CX}
+          cy={SMALL_CY}
+          rOut={SMALL_R_OUT}
+          sweep={rippleT}
+          opacity={rippleT > 0 && rippleT < 1 ? 0.9 : 0}
+          idPrefix="s08s"
+        />
+        <CircleSignalRippleSvg
+          cx={BIG_CX}
+          cy={BIG_CY}
+          rOut={BIG_R_OUT}
+          sweep={rippleT}
+          opacity={rippleT > 0 && rippleT < 1 ? 0.9 : 0}
+          idPrefix="s08b"
+        />
+
+        {/* Exact constant-arc-length circumference ribbons */}
+        {ribOp > 0.01 ? (
+          <g opacity={ribOp}>
+            <circle
+              cx={SMALL_CX}
+              cy={SMALL_CY}
+              r={SMALL_R_OUT}
+              fill="none"
+              stroke={PALETTE.ribbon}
+              strokeWidth={4}
+              strokeDasharray="6 8"
+              opacity={0.45}
+            />
+            <path d={rib1Path} fill="none" stroke={PALETTE.ribbonGlow} strokeWidth={18} strokeLinecap="round" />
+            <path d={rib1Path} fill="none" stroke={PALETTE.ribbon} strokeWidth={8} strokeLinecap="round" />
+            {rib2Path ? (
+              <>
+                <path d={rib2Path} fill="none" stroke={PALETTE.ribbonGlow} strokeWidth={18} strokeLinecap="round" />
+                <path d={rib2Path} fill="none" stroke={PALETTE.ribbon} strokeWidth={8} strokeLinecap="round" />
+              </>
+            ) : null}
+            {ribSeamOp > 0.01 ? (
+              <g opacity={ribSeamOp}>
+                <circle cx={BIG_CX} cy={BIG_CY - BIG_R_OUT} r={7} fill="#E7FAFD" />
+                <circle cx={BIG_CX} cy={BIG_CY + BIG_R_OUT} r={7} fill="#E7FAFD" />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Clean flat 2x2 square proof (NO ghost axon discs, thin cream lines between!) */}
+        {sqFrameOp > 0.01 ? (
+          <g opacity={sqFrameOp}>
+            {/* Small flat square standing on the small axon's width */}
+            <rect
+              x={smallLeft}
+              y={smallTop}
+              width={S}
+              height={S}
+              fill="#356878"
+              fillOpacity={lerp(0.05, 0.88, sqSolidBlend)}
+              stroke="#F5F0E3"
+              strokeOpacity={lerp(0.55, 0.95, sqSolidBlend)}
+              strokeWidth={lerp(2.0, 3.0, sqSolidBlend)}
+            />
+            {/* Big flat square outline standing on the big axon's width */}
+            <rect
+              x={bigLeft}
+              y={bigTop}
+              width={BIG_D}
+              height={BIG_D}
+              fill="#1E414C"
+              fillOpacity={lerp(0.0, 0.36, sqSolidBlend)}
+              stroke="#F5F0E3"
+              strokeOpacity={lerp(0.42, 0.82, sqSolidBlend)}
+              strokeWidth={lerp(2.0, 3.0, sqSolidBlend)}
+            />
+            {/* Four flat small squares filling the big square 2 x 2 with thin cream lines between */}
+            {tiles.map((tile, i) =>
+              tile.show ? (
+                <rect
+                  key={`sq-${i}`}
+                  data-counted="squares"
+                  x={tile.x}
+                  y={tile.y}
+                  width={S}
+                  height={S}
+                  fill="#4A8A9C"
+                  fillOpacity={sqFillOpacity}
+                  stroke="#F7F2E4"
+                  strokeOpacity={sqStrokeOpacity}
+                  strokeWidth={sqStrokeWidth}
+                />
+              ) : null
+            )}
+          </g>
+        ) : null}
+
+        {/* 1 bright gold ion enters small axon, 2 bright gold ions enter big axon */}
+        {ionEnterT > 0 ? (
+          <g opacity={endFade * cutOpacity}>
+            <HeroIonSvg
+              x={smallHeroX}
+              y={smallHeroY}
+              r={11 + ionPulse * 3.8}
+              haloOpacity={0.44 + ionPulse * 0.44}
+              haloScale={1.0 + ionPulse * 1.2}
+            />
+            <HeroIonSvg
+              x={bigHero1X}
+              y={bigHero1Y}
+              r={12.5 + ionPulse * 4.2}
+              haloOpacity={0.46 + ionPulse * 0.46}
+              haloScale={1 + ionPulse * 1.35}
+            />
+            <HeroIonSvg
+              x={bigHero2X}
+              y={bigHero2Y}
+              r={12.5 + ionPulse * 4.2}
+              haloOpacity={0.46 + ionPulse * 0.46}
+              haloScale={1 + ionPulse * 1.35}
+            />
+          </g>
+        ) : null}
+
+        {/* Leader from "2 times the wall" to wrapped ribbon on big axon */}
+        <LeaderLineSvg x1={748} y1={186} x2={978} y2={252} opacity={label2WallOp} />
+      </svg>
+
+      {/* Labels (exact 3 <= 5, strictly from script.json!) */}
+      <ChoicePill text="Twice the share" cx={CHOICE_CX_1} cy={CHOICE_CY} opacity={wrongOp} />
+      <ChoicePill text="The same share" cx={CHOICE_CX_2} cy={CHOICE_CY} opacity={wrongOp} />
+      <ChoicePill text="Half the share" cx={halfCx} cy={CHOICE_CY} active opacity={endFade} />
+
+      <ScreenLabel
+        text="2 times the wall"
+        x={560}
+        y={186}
+        opacity={label2WallOp}
+        fixedNumber="exact 2:1 circumference ratio"
+      />
+      {label4InOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1700,
+            top: BIG_CY,
+            transform: "translate(-50%, -50%)",
+            fontFamily: FONT_FAMILY,
+            fontSize: LABEL_SIZE,
+            fontWeight: 600,
+            lineHeight: 1.14,
+            color: PALETTE.text,
+            textAlign: "center",
+            whiteSpace: "pre-line",
+            textShadow: PALETTE.shadow,
+            opacity: label4InOp,
+            pointerEvents: "none",
+          }}
+        >
+          <span data-counter="squares">{squareCount}</span>
+          {" times\nthe inside"}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ================================================================== s09
+export const s09: React.FC = () => {
+  const { frame, globalFrame, fps, at, durationInFrames } = useScene();
+  const fLotWall = at("a lot of wall");
+  const fEachSignal = at("each signal");
+  const fMany = at("many signals in a row");
+
+  // Big axon slides cleanly off right; wide first axon glides & grows 320 -> 560; thin branch enters right quickly!
+  const swapT = easeInOutCubic(progress(frame, 0, Math.round(1.6 * fps)));
+  const exitRightT = easeInOutCubic(progress(frame, durationInFrames - 20, 20));
+
+  const bigOutX = lerp(BIG_CX, 2400, swapT);
+  const wideCx = lerp(SMALL_CX, S09_WIDE_CX, swapT);
+  const wideCy = lerp(SMALL_CY, S09_WIDE_CY, swapT);
+  const wideD = lerp(SMALL_D, S09_WIDE_D, swapT);
+
+  const branchCx = lerp(2180, S09_BRANCH_CX, swapT) + exitRightT * 820;
+  const branchWallGlow = fadeWindow(frame, fLotWall - 8, fEachSignal + 8, 10, 18);
+
+  // "Thin branch" appears only once the branch is safely inside the frame (fixes outside-frame fault!)
+  const branchInFrame = branchCx <= 1560 && exitRightT < 0.08;
+  const labelOp = branchInFrame ? fadeWindow(frame, Math.round(1.1 * fps), durationInFrames - 22, 10, 10) : 0;
+
+  // EXACTLY THREE identical cool-light signal ripples sweep across BOTH axons at the exact same moment!
+  const waveStarts = [
+    fEachSignal - 14, // signal 1 (~5.1s)
+    fEachSignal + 52, // signal 2 (~7.3s)
+    fMany + 12,       // signal 3 (~9.2s)
+  ];
+  const waveProgs = waveStarts.map((st) => progress(frame, st, 26));
+
+  // Each added dot appears briskly right after its ripple arrives (3 -> 7 -> 12 -> 18, permanently fuller!)
+  // True proportion: the wide one is 4 times as wide, so it has 4 times the wall and about 16 times the room.
+  // 16 inside against 1; each signal adds 4 against 1. One sees: 1 to 4 here, 16 to 28 there.
+  const wideStart = Array.from({ length: 16 }, (_, i) => {
+    const rr = S09_WIDE_R_IN * 0.8 * Math.sqrt((i + 0.5) / 16);
+    const th = i * 2.39996;
+    return { x: rr * Math.cos(th), y: rr * Math.sin(th), phase: i * 1.7 };
+  });
+  const wideAdded = [0, 1, 2].flatMap((w) =>
+    [0, 1, 2, 3].map((q) => {
+      const th = (q * Math.PI) / 2 + w * 0.52 + 0.3;
+      return { x: S09_WIDE_R_IN * 0.92 * Math.cos(th), y: S09_WIDE_R_IN * 0.92 * Math.sin(th), op: fadeIn(frame, waveStarts[w] + 12 + q * 2, 6) };
+    })
+  );
+  const addedDots = S09_BRANCH_ADDED_DOTS.filter((d) => d.slot === 0).map((d) => {
+    const startF = waveStarts[d.wave] + 10 + d.slot * 5;
+    const op = fadeIn(frame, startF, 6) * 0.96;
+    return { ...d, op };
+  });
+
+  const visibleAddedCount = addedDots.filter((d) => d.op >= 0.5).length;
+
+  // Interior warms slightly as signals fill it, keeping bright yellow new ions vivid
+  const fillTintOp = visibleAddedCount * 0;
+  const s09OutsideOp = fadeIn(frame, 18, 24) * 0.60;
+
+  return (
+    <SceneFrame background={PALETTE.waterDark}>
+      <SeawaterBg globalFrame={globalFrame} />
+
+      {/* Calm sodium crowd in seawater outside (small, calm, 60%) */}
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        {s09OutsideOp > 0.01
+          ? S09_OUTSIDE_DOTS.map((d, i) => {
+              if (swapT < 0.99 && Math.hypot(d.x - bigOutX, d.y - BIG_CY) < BIG_R_OUT + 22) return null;
+              if (Math.hypot(d.x - wideCx, d.y - wideCy) < wideD / 2 + 22) return null;
+              if (Math.hypot(d.x - branchCx, d.y - S09_BRANCH_CY) < S09_BRANCH_R_OUT + 22) return null;
+              return (
+                <SodiumDotSvg
+                  key={`o-${i}`}
+                  x={d.x + Math.sin(globalFrame * 0.018 + d.phase) * 1.2}
+                  y={d.y + Math.cos(globalFrame * 0.015 + d.phase) * 1.2}
+                  r={d.r}
+                  opacity={s09OutsideOp}
+                />
+              );
+            })
+          : null}
+      </svg>
+
+      {/* Departing big axon */}
+      {swapT < 0.99 ? <AxonCutImg cx={bigOutX} cy={BIG_CY} diameter={BIG_D} /> : null}
+
+      {/* Wide first squid axon (560 px) */}
+      <AxonCutImg cx={wideCx} cy={wideCy} diameter={wideD} />
+
+      {/* Thin branch beside it (150 px) */}
+      <ThinBranchImg cx={branchCx} cy={S09_BRANCH_CY} diameter={S09_BRANCH_D} />
+
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        {/* Warm filling tint inside tiny thin branch lumen as signals add up */}
+        {fillTintOp > 0.01 ? (
+          <circle
+            cx={branchCx}
+            cy={S09_BRANCH_CY}
+            r={S09_BRANCH_R_IN}
+            fill={PALETTE.sodiumFill}
+            opacity={fillTintOp}
+          />
+        ) : null}
+
+        {/* Thin branch wall glow strictly on painted rim (stays well below "Thin branch" label 40 px above!) */}
+        {branchWallGlow > 0.01 ? (
+          <g opacity={branchWallGlow}>
+            <circle
+              cx={branchCx}
+              cy={S09_BRANCH_CY}
+              r={(S09_BRANCH_R_OUT + S09_BRANCH_R_IN) / 2}
+              fill="none"
+              stroke={PALETTE.rippleCore}
+              strokeWidth={S09_BRANCH_R_OUT - S09_BRANCH_R_IN}
+              opacity={0.78}
+            />
+            <circle
+              cx={wideCx}
+              cy={wideCy}
+              r={wideD / 2 + 8}
+              fill="none"
+              stroke={PALETTE.rippleCore}
+              strokeWidth={6}
+              strokeDasharray="16 12"
+              opacity={0.48}
+            />
+          </g>
+        ) : null}
+
+        {wideAdded.map((d, i) =>
+          d.op > 0.01 ? <circle key={`wa-${i}`} cx={wideCx + d.x} cy={wideCy + d.y} r={10} fill={PALETTE.heroCore} stroke={PALETTE.heroStroke} strokeWidth={1.5} opacity={d.op} /> : null
+        )}
+        {wideStart.map((d, i) => ({ ...d, id: i, radius: 9 })).map((d) => {
+          const s = wideD / S09_WIDE_D;
+          return (
+            <SodiumDotSvg
+              key={`w-${d.id}`}
+              x={wideCx + d.x * s + Math.sin(globalFrame * 0.025 + d.phase) * 2.5}
+              y={wideCy + d.y * s + Math.cos(globalFrame * 0.022 + d.phase) * 2.5}
+              r={d.radius * s}
+              opacity={0.9}
+            />
+          );
+        })}
+
+        {/* Thin branch dots: starts with ONE ion (same density as wide axon); new ones are bright yellow! */}
+        {S09_BRANCH_START_DOTS.map((d, i) => (
+          <SodiumDotSvg
+            key={`b0-${i}`}
+            x={branchCx + d.x}
+            y={S09_BRANCH_CY + d.y}
+            r={d.r}
+            opacity={0.95}
+          />
+        ))}
+        {addedDots.map((d, i) =>
+          d.op > 0.01 ? (
+            <g key={`ba-${i}`} opacity={d.op}>
+              <circle
+                cx={branchCx + d.x}
+                cy={S09_BRANCH_CY + d.y}
+                r={d.r}
+                fill={PALETTE.heroCore}
+                stroke={PALETTE.heroStroke}
+                strokeWidth={1.3}
+              />
+              <circle
+                cx={branchCx + d.x - d.r * 0.28}
+                cy={S09_BRANCH_CY + d.y - d.r * 0.28}
+                r={d.r * 0.26}
+                fill={PALETTE.heroRim}
+                opacity={0.92}
+              />
+            </g>
+          ) : null
+        )}
+
+        {/* Three simultaneous ripples across BOTH axons */}
+        {waveProgs.map((wt, i) =>
+          wt > 0 && wt < 1 ? (
+            <React.Fragment key={i}>
+              <CircleSignalRippleSvg
+                cx={wideCx}
+                cy={wideCy}
+                rOut={wideD / 2}
+                sweep={wt}
+                opacity={0.85}
+                idPrefix={`s09w-${i}`}
+              />
+              <CircleSignalRippleSvg
+                cx={branchCx}
+                cy={S09_BRANCH_CY}
+                rOut={S09_BRANCH_R_OUT}
+                sweep={wt}
+                opacity={0.95}
+                idPrefix={`s09b-${i}`}
+              />
+            </React.Fragment>
+          ) : null
+        )}
+      </svg>
+
+      {/* Single label: Thin branch — inside the frame, 40 px above the branch rim (top = 465, label bottom ~425) */}
+      <ScreenLabel text="Thin branch" x={branchCx} y={402} opacity={labelOp} />
+    </SceneFrame>
+  );
+};
+
+// ================================================================== s10 (Pump carries HERO_ION back out!)
+export const s10: React.FC = () => {
+  const { frame, globalFrame, fps, at, durationInFrames } = useScene();
+  const fBuild = at("sodium would build up");
+  const fPump = at("Pumps in the membrane");
+  const fPush = at("slowly push it back out");
+  const fEnergy = at("using energy");
+
+  // Zoom smoothly from s09 wide axon -> exact s04 thick right membrane wall (wall=195px at x=960)
+  const zoomT = easeInOutCubic(progress(frame, 0, Math.round(1.4 * fps)));
+  const curROut = lerp(S09_WIDE_R_OUT, WALL_R_OUT, zoomT);
+  const curCx = lerp(S09_WIDE_CX, WALL_AXON_CX, zoomT);
+  const curCy = lerp(S09_WIDE_CY, WALL_AXON_CY, zoomT);
+  const curRIn = curROut * (WALL_R_IN / WALL_R_OUT);
+  const wallMidX = curCx + (curROut + curRIn) / 2;
+
+  const pumpOp = fadeIn(frame, Math.round(0.9 * fps), 12);
+  const labelOp = fadeWindow(frame, fPump - 4, durationInFrames - 10, 10, 10);
+
+  // Pump rotates 90 -> 270 (ferries HERO_ION outward!), then 270 -> 450 (ferries 1 amber dot outward!)
+  const rot1T = easeInOutCubic(progress(frame, fPush - 8, 42));
+  const rot2T = easeInOutCubic(progress(frame, fEnergy - 6, 40));
+  const pumpRot = 90 + rot1T * 180 + rot2T * 180;
+
+  // HERO_ION drifts from interior -> pump inner face -> ferried right through wall -> dark seawater!
+  const heroApproachT = easeInOutCubic(progress(frame, fBuild - 12, Math.round(1.9 * fps)));
+  const heroX =
+    rot1T <= 0
+      ? lerp(curCx + curRIn - 150, wallMidX - 108, heroApproachT)
+      : rot1T < 1
+      ? lerp(wallMidX - 108, wallMidX + 122, rot1T)
+      : lerp(wallMidX + 122, wallMidX + 265, easeOutCubic(rot2T));
+  const heroY = curCy + Math.sin(rot1T * Math.PI) * -18;
+
+  // Second pale-amber ion queued behind HERO_ION and ferried on the second turn
+  const secondApproachT = easeInOutCubic(progress(frame, fPump - 6, 36));
+  const secX =
+    rot2T <= 0
+      ? lerp(curCx + curRIn - 230, wallMidX - 108, secondApproachT)
+      : lerp(wallMidX - 108, wallMidX + 148, rot2T);
+  const secY = curCy + Math.sin(rot2T * Math.PI) * 18;
+
+  // One calm cool-silver shimmer ring expands gently on "using energy" (no ATP text, no sparkles!)
+  const energyT = progress(frame, fEnergy - 6, 36);
+  const energyR = lerp(85, 225, easeOutCubic(energyT));
+  const energyOp = energyT > 0 && energyT < 1 ? (1 - energyT) * 0.65 : 0;
+
+  return (
+    <SceneFrame background={PALETTE.waterDark}>
+      <SeawaterBg globalFrame={globalFrame} />
+      <AxonCutImg cx={curCx} cy={curCy} diameter={curROut * 2} />
+
+      {/* Subtle energy ring + calm seawater sodium crowd outside so the pump pushes against a crowd */}
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        {S10_OUTSIDE_DOTS.map((d, i) => (
+          <SodiumDotSvg
+            key={`s10o-${i}`}
+            x={d.x + Math.sin(globalFrame * 0.018 + d.phase) * 1.4}
+            y={d.y + Math.cos(globalFrame * 0.015 + d.phase) * 1.4}
+            r={d.r}
+            opacity={0.60 * zoomT}
+          />
+        ))}
+        {energyOp > 0.01 ? (
+          <circle
+            cx={wallMidX}
+            cy={curCy}
+            r={energyR}
+            fill="none"
+            stroke={PALETTE.rippleCore}
+            strokeWidth={5}
+            opacity={energyOp}
+          />
+        ) : null}
+      </svg>
+
+      {/* Plain smooth rounded pump cutout (no molecular detail!) */}
+      <PumpImg cx={wallMidX} cy={curCy} lengthPx={258} rotateDeg={pumpRot} opacity={pumpOp} />
+
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        {/* Nearby calm interior amber dots */}
+        <SodiumDotSvg
+          x={curCx + curRIn - 240 + Math.sin(globalFrame * 0.03) * 3}
+          y={curCy - 175}
+          r={12}
+          opacity={0.85 * zoomT}
+        />
+        <SodiumDotSvg
+          x={curCx + curRIn - 165 + Math.cos(globalFrame * 0.028) * 3}
+          y={curCy + 195}
+          r={12}
+          opacity={0.85 * zoomT}
+        />
+
+        {/* Second ion ferried out on turn #2 */}
+        <SodiumDotSvg x={secX} y={secY} r={12.5} opacity={0.95 * zoomT} />
+
+        {/* OUR SAME HERO_ION carried cleanly back out into the seawater! */}
+        <HeroIonSvg x={heroX} y={heroY} r={15.5} haloOpacity={0.62} opacity={zoomT} />
+
+        {/* Leader line to pump */}
+        <LeaderLineSvg x1={1228} y1={328} x2={wallMidX + 74} y2={curCy - 46} opacity={labelOp} />
+      </svg>
+
+      {/* Single label: Pump */}
+      <ScreenLabel text="Pump" x={1314} y={328} opacity={labelOp} />
+    </SceneFrame>
+  );
+};
+
+// ================================================================== s11 (Return to opening dish)
+export const s11: React.FC = () => {
+  const { frame, at } = useScene();
+  const fSwing = at("voltage made its big swing");
+  const seen = easeInOutCubic(progress(frame, fSwing - 34, 24));
+  return (
+    <>
+      <S11Dish />
+      {seen > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: seen }}>
+          <MembraneBeat frame={frame - (fSwing - 90)} fCharge={34} fMembrane={9999} fCross={96} fRest={99999} label={false} />
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+const S11Dish: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const fSignal = at("one signal");
+  const fSwing = at("voltage made its big swing");
+  const fBarely = at("inside barely changed");
+  const fSliver = at("a sliver of sodium");
+
+  const rippleT = progress(frame, fSignal - 10, Math.round(3.1 * fps));
+  const headX = lerp(-120, 1460, easeInOutCubic(rippleT));
+
+  // Second clean voltage swing wave along the whole axon on "voltage made its big swing"
+  const swingWaveT = progress(frame, fSwing - 8, Math.round(2.1 * fps));
+  const swingHeadX = lerp(-140, 1480, easeInOutCubic(swingWaveT));
+  const wallBright = fadeWindow(frame, fSwing - 8, fSwing + 54, 10, 24);
+
+  // Calm interior sheen sweeps smoothly along middle on "inside barely changed"
+  const calmT = progress(frame, fBarely - 10, Math.round(2.1 * fps));
+  const calmX = lerp(0, 1308, easeInOutCubic(calmT));
+
+  // Faint amber glow runs ONCE along the axon's skin on both edges on "a sliver of sodium", then is gone.
+  // The inside of the cut end (x >= 1272) stays completely untouched.
+  const sliverT = progress(frame, fSliver - 10, Math.round(1.9 * fps));
+  const sliverHeadX = lerp(-80, 1340, easeInOutCubic(sliverT));
+  const sliverActive = sliverT > 0 && sliverT < 1;
+  const sliverTrailX0 = Math.max(0, sliverHeadX - 280);
+  const sliverTrailX1 = Math.min(1268, sliverHeadX);
+  const sliverTopPts: string[] = [];
+  const sliverBotPts: string[] = [];
+  if (sliverActive && sliverTrailX1 > sliverTrailX0) {
+    for (let x = sliverTrailX0; x <= sliverTrailX1; x += 20) {
+      const s = sampleDishAxon(x);
+      sliverTopPts.push(`${x} ${(s.y - s.halfH).toFixed(1)}`);
+      sliverBotPts.push(`${x} ${(s.y + s.halfH).toFixed(1)}`);
+    }
+    const sEnd = sampleDishAxon(sliverTrailX1);
+    sliverTopPts.push(`${sliverTrailX1} ${(sEnd.y - sEnd.halfH).toFixed(1)}`);
+    sliverBotPts.push(`${sliverTrailX1} ${(sEnd.y + sEnd.halfH).toFixed(1)}`);
+  }
+  const sliverEnv = sliverActive ? Math.sin(sliverT * Math.PI) : 0;
+
+  // Cross-dissolve smoothly from s10's zoomed membrane wall into the exact opening axon_dish.jpg view
+  const dishOp = fadeIn(frame, 0, 18);
+
+  return (
+    <SceneFrame background={PALETTE.waterDark}>
+      {dishOp < 0.99 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - dishOp }}>
+          <SeawaterBg globalFrame={globalFrame} />
+          <AxonCutImg cx={WALL_AXON_CX} cy={WALL_AXON_CY} diameter={WALL_R_OUT * 2} />
+        </div>
+      ) : null}
+      <AxonDishBg globalFrame={globalFrame} opacity={dishOp} />
+
+      <svg width={FRAME_W} height={FRAME_H} viewBox={`0 0 ${FRAME_W} ${FRAME_H}`} style={{ position: "absolute", inset: 0 }}>
+        {/* Ambient seawater sodium dots echoing s01 */}
+        {S11_OUTSIDE_DOTS.map((d, i) => {
+          const dx = Math.sin(globalFrame * 0.03 + d.phase) * 3.5;
+          const dy = Math.cos(globalFrame * 0.025 + d.phase) * 2.5;
+          return <SodiumDotSvg key={i} x={d.x + dx} y={d.y + dy} r={d.r} opacity={0.82 * dishOp} />;
+        })}
+
+        {/* Identical cool silver-cyan signal ripple band */}
+        <DishSignalRippleSvg
+          headX={headX}
+          opacity={rippleT > 0 && rippleT < 1 ? 1 : 0}
+          idPrefix="s11"
+        />
+
+        {/* Second voltage swing wave along the axon on "voltage made its big swing" */}
+        <DishSignalRippleSvg
+          headX={swingHeadX}
+          opacity={swingWaveT > 0 && swingWaveT < 1 ? 0.95 : 0}
+          bandWidth={230}
+          idPrefix="s11-swing"
+        />
+
+        {/* Calm cool highlight band across the middle on "inside barely changed" */}
+        {calmT > 0 && calmT < 1 ? (
+          <g opacity={Math.sin(calmT * Math.PI) * 0.48}>
+            <line
+              x1={Math.max(0, calmX - 240)}
+              y1={sampleDishAxon(Math.max(0, calmX - 120)).y}
+              x2={calmX}
+              y2={sampleDishAxon(calmX).y}
+              stroke="#EAFBFF"
+              strokeWidth={46}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Brief cool-silver brightening of axon wall on "voltage made its big swing" */}
+        {wallBright > 0.01 ? (
+          <g opacity={wallBright * 0.52}>
+            <polyline
+              points={Array.from({ length: 56 }, (_, i) => {
+                const x = i * 24;
+                const s = sampleDishAxon(x);
+                return `${x},${(s.y - s.halfH).toFixed(1)}`;
+              }).join(" ")}
+              fill="none"
+              stroke={PALETTE.rippleCore}
+              strokeWidth={12}
+              strokeLinecap="round"
+            />
+            <polyline
+              points={Array.from({ length: 56 }, (_, i) => {
+                const x = i * 24;
+                const s = sampleDishAxon(x);
+                return `${x},${(s.y + s.halfH).toFixed(1)}`;
+              }).join(" ")}
+              fill="none"
+              stroke={PALETTE.rippleCore}
+              strokeWidth={12}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Faint amber glow runs once along both skin edges on "a sliver of sodium", then is gone (cut-end inside untouched!) */}
+        {sliverActive && sliverTopPts.length > 1 ? (
+          <g opacity={sliverEnv}>
+            <defs>
+              <linearGradient
+                id="s11-sliver-grad"
+                gradientUnits="userSpaceOnUse"
+                x1={sliverTrailX0}
+                y1={0}
+                x2={sliverTrailX1}
+                y2={0}
+              >
+                <stop offset="0%" stopColor="#E6A544" stopOpacity={0} />
+                <stop offset="62%" stopColor="#E6A544" stopOpacity={0.34} />
+                <stop offset="88%" stopColor="#FFD977" stopOpacity={0.62} />
+                <stop offset="100%" stopColor="#FFD977" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <polyline
+              points={sliverTopPts.join(" ")}
+              fill="none"
+              stroke="url(#s11-sliver-grad)"
+              strokeWidth={11}
+              strokeLinecap="round"
+            />
+            <polyline
+              points={sliverBotPts.join(" ")}
+              fill="none"
+              stroke="url(#s11-sliver-grad)"
+              strokeWidth={11}
+              strokeLinecap="round"
+            />
+            <polyline
+              points={sliverTopPts.join(" ")}
+              fill="none"
+              stroke="url(#s11-sliver-grad)"
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+            <polyline
+              points={sliverBotPts.join(" ")}
+              fill="none"
+              stroke="url(#s11-sliver-grad)"
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+      </svg>
+    </SceneFrame>
+  );
+};
+
+// ================================================================== s12_end_card
+export const s12_end_card: React.FC = () => <BrandEnd />;
+
+// ===== scenes.tsx =====
+import type { SceneMap } from "../../engine/src";
+import { s01, title_card, s02, s03, s04, s05, s05b } from "./scenesA";
+import { s06, s07_hold, s08, s09, s10, s11, s12_end_card } from "./scenesB";
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s05b,
+  s06,
+  s07_hold,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12_end_card,
+};
