@@ -5,7 +5,8 @@
  * each contact alone favors the membrane (the lesson's example: say thirtyfold). The model
  * is the lesson's: binding energies add, so preferences multiply (K(both) = K(C1) x K(C2));
  * only the pair holds the enzyme firmly enough to free the active site. The slider changes
- * the numbers, not the rule. Labelled blocks and bars only. Self-contained vanilla-TS island.
+ * the numbers, not the rule; it starts at 11 so that the weakest pair (11 x 11 = 121) still beats
+ * the strongest single contact (100). Labelled blocks and bars only. Self-contained vanilla-TS island.
  */
 ---
 
@@ -21,12 +22,12 @@
   </fieldset>
   <div class="cd-slide">
     <label for="cd-k">Each contact alone favors the membrane by (say): <strong data-kval>30</strong>-fold</label>
-    <input id="cd-k" type="range" min="2" max="100" step="1" value="30" data-k />
+    <input id="cd-k" type="range" min="11" max="100" step="1" value="30" data-k />
   </div>
 
   <p class="cd-verdict" data-verdict role="status"></p>
 
-  <p class="cd-foot">Keep the rule: neither signal alone is enough, because only the pair holds a conventional PKC at the membrane firmly enough to free its active site. Thirtyfold is the lesson's example, not a measured value, and this is true of conventional PKC, not of every PKC. This is a sketch of the logic. The slider's range, 2 to 100, is this sketch's own, and the lesson states no threshold.</p>
+  <p class="cd-foot">Keep the rule: neither signal alone is enough, because only the pair holds a conventional PKC at the membrane firmly enough to free its active site. Thirtyfold is the lesson's example, not a measured value, and this is true of conventional PKC, not of every PKC. This is a sketch of the logic. The slider's range, 11 to 100, is this sketch's own, chosen so that the weakest pair (11 × 11 = 121-fold) still beats the strongest single contact (100-fold). The lesson states no threshold.</p>
 </figure>
 
 <script>
@@ -106,6 +107,7 @@
     function render() {
       const hasCa = ca.checked, hasDag = dag.checked, k = Number(slider.value);
       kval.textContent = String(k);
+      slider.setAttribute('aria-valuetext', `${k}-fold`);
       const favor = (hasCa ? k : 1) * (hasDag ? k : 1);
       draw(hasCa, hasDag, k, favor);
       const both = hasCa && hasDag;

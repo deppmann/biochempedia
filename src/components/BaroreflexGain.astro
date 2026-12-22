@@ -3,10 +3,11 @@
  * BaroreflexGain — "Fast reflex, slow kidney". One idea: the baroreflex shrinks a
  * disturbance to D/(1 + G), and the kidney's curve decides where pressure ends up.
  * Three bars on one pressure scale, all from one 100 mmHg baseline: first seconds with
- * the reflex off (100 + D), minutes with the reflex on (100 + D/(1 + G)), and days
+ * the reflex off (100 + D, D negative for a fall), minutes with the reflex on (100 + D/(1 + G)), and days
  * (threshold + curve shift + intake/slope, which does not depend on D or G; normal curve
- * 85 + S + I/10, flattened curve 70 + S + I/5). All numbers are the lesson's own
- * illustrative values for worked problem parts A, B and C. Self-contained vanilla-TS Astro island. Original.
+ * 85 + S + I/10, flattened curve 70 + S + I/5). It opens on worked problem part A (D = -30, G = 1.5);
+ * the presets also give the lesson's Predict (G = 5) and part C step 1 (shift -12). The flattened
+ * curve at 250 mEq/day is the sketch's own example. Self-contained vanilla-TS Astro island. Original.
  */
 ---
 
@@ -16,11 +17,11 @@
   <svg class="brx-svg" viewBox="0 0 340 246" role="img" aria-label="Three horizontal bars of mean arterial pressure" data-plot></svg>
 
   <div class="brx-controls">
-    <label class="brx-slabel"><span>Disturbance D, open-loop rise in MAP <em data-out="d">20</em> mmHg</span>
-      <input type="range" data-in="d" min="0" max="30" step="1" value="20" />
+    <label class="brx-slabel"><span>Disturbance D, open-loop change in MAP <em data-out="d">−30</em> mmHg <small>(− fall, + rise)</small></span>
+      <input type="range" data-in="d" min="-30" max="30" step="1" value="-30" />
     </label>
-    <label class="brx-slabel"><span>Baroreflex gain G <em data-out="g">2</em></span>
-      <input type="range" data-in="g" min="0" max="8" step="0.5" value="2" />
+    <label class="brx-slabel"><span>Baroreflex gain G <em data-out="g">1.5</em></span>
+      <input type="range" data-in="g" min="0" max="8" step="0.5" value="1.5" />
     </label>
     <label class="brx-slabel"><span>Renal curve shift <em data-out="s">0</em> mmHg <small>(+ right, higher pressure; − left)</small></span>
       <input type="range" data-in="s" min="-20" max="20" step="1" value="0" />
@@ -34,14 +35,14 @@
   </div>
 
   <div class="brx-presets">
-    <button type="button" class="brx-btn" data-preset="ab">Lesson parts A and B values</button>
+    <button type="button" class="brx-btn" data-preset="a">Lesson part A: 30 mmHg fall, gain 1.5</button>
     <button type="button" class="brx-btn" data-preset="g5">Gain 5 (the Predict)</button>
-    <button type="button" class="brx-btn" data-preset="c">Lesson part C(i): shift +10</button>
-    <button type="button" class="brx-btn" data-preset="flat">Part C(ii-iii): flattened, 250</button>
+    <button type="button" class="brx-btn" data-preset="c">Lesson part C, step 1: shift −12</button>
+    <button type="button" class="brx-btn" data-preset="flat">Flattened curve, intake 250</button>
   </div>
 
   <dl class="brx-readout">
-    <div><dt>Remaining error = D / (1 + G)</dt><dd data-r-err></dd></div>
+    <div><dt>Remaining error = D / (1 + G), as a size</dt><dd data-r-err></dd></div>
     <div><dt>Correction = D − remaining error</dt><dd data-r-corr></dd></div>
     <div><dt>Gain = correction / remaining error</dt><dd data-r-gain></dd></div>
     <div><dt>Kidney: excretion = slope × (MAP − threshold) = intake</dt><dd data-r-kid></dd></div>
@@ -49,7 +50,7 @@
 
   <div class="brx-why" data-why role="status"></div>
 
-  <p class="brx-assume"><strong>In this sketch:</strong> an illustrative model, not fitted to data, for an adult human at rest in steady state with linear relations and a step rise in total peripheral resistance as the disturbance. One illustrative baseline, 100 mmHg, which is also where the unshifted curve balances an intake of 150 mEq/day. The lesson’s own illustrative numbers are the renal slope of 10 mEq/day per mmHg with a threshold of 85 mmHg (part B) and the flattened curve, 5 mEq/day per mmHg with a threshold of 70 mmHg, through the same normal point (part C). Made up for the sketch: the slider ranges and extending the straight lines beyond the worked values. Baroreceptor resetting is left out.</p>
+  <p class="brx-assume"><strong>In this sketch:</strong> an illustrative model, not fitted to data, for an adult human at rest in steady state with linear relations and a step rise or fall in total peripheral resistance as the disturbance, one that spares the kidney’s own vessels. One illustrative baseline, 100 mmHg, which is also where the unshifted curve balances an intake of 150 mEq/day. The lesson’s own illustrative numbers are the renal slope of 10 mEq/day per mmHg with a threshold of 85 mmHg (part B) and the flattened curve, 5 mEq/day per mmHg with a threshold of 70 mmHg, through the same normal point (part C). Made up for the sketch: the slider ranges and extending the straight lines beyond the worked values. Baroreceptor resetting is left out.</p>
 
   <p class="brx-foot">A reflex of gain G shrinks a disturbance to D / (1 + G) but never to zero, while the pressure the kidney settles at is where excretion equals intake, so it moves only when the curve or the intake moves.</p>
 </figure>
@@ -107,29 +108,35 @@
       const flat = kIn!.value === '1';
       const curve = CURVES[flat ? 1 : 0];
       kOut!.textContent = curve.name;
-      dOut!.textContent = String(D);
+      const size = Math.abs(D), side = D < 0 ? 'below' : 'above';
+      const dTxt = (D > 0 ? '+' : D < 0 ? '−' : '') + size;
+      dIn!.setAttribute('aria-valuetext', D === 0 ? 'no disturbance' : `${size} mmHg ${D < 0 ? 'fall' : 'rise'}`);
+      sIn!.setAttribute('aria-valuetext', S === 0 ? 'no shift' : `${Math.abs(S)} mmHg ${S < 0 ? 'left' : 'right'}`);
+      iIn!.setAttribute('aria-valuetext', `${I} mEq per day`);
+      kIn!.setAttribute('aria-valuetext', curve.name);
+      dOut!.textContent = dTxt;
       gOut!.textContent = fmt(G);
       sOut!.textContent = (S > 0 ? '+' : S < 0 ? '−' : '') + Math.abs(S);
       iOut!.textContent = String(I);
 
       const open = BASE + D;
-      const err = D / (1 + G);
-      const closed = BASE + err;
-      const corr = D - err;
+      const closed = BASE + D / (1 + G);
+      const err = size / (1 + G); // sizes; the direction is in `side`
+      const corr = size - err;
       const icpt = curve.thr + S;
       const kid = icpt + I / curve.slope;
 
       // readouts, with the lesson's arithmetic and units
-      rErr!.textContent = `${D} / (1 + ${fmt(G)}) = ${fmt2(err)} mmHg`;
-      rCorr!.textContent = `${D} − ${fmt2(err)} = ${fmt2(corr)} mmHg`;
+      rErr!.textContent = `${size} / (1 + ${fmt(G)}) = ${fmt2(err)} mmHg${D === 0 ? '' : ` ${side} ${BASE}`}`;
+      rCorr!.textContent = `${size} − ${fmt2(err)} = ${fmt2(corr)} mmHg${D === 0 || G === 0 ? '' : D < 0 ? ' upward' : ' downward'}`;
       rGain!.textContent = D === 0 ? 'no error to correct, so no ratio' : `${fmt2(corr)} / ${fmt2(err)} = ${(corr / err).toFixed(1)}`;
       rKid!.textContent = `${I} = ${curve.slope} × (MAP − ${icpt}), so MAP = ${fmt(kid)} mmHg`;
 
       // plot
       plot!.replaceChildren();
       const rows = [
-        { title: 'Reflex cut (open loop)', formula: `${BASE} + ${D}`, val: open, color: GREY, y: 24, inside: true },
-        { title: 'Reflex intact (fast loop, steady state)', formula: `${BASE} + ${D}/(1 + ${fmt(G)})`, val: closed, color: TEAL, y: 76, inside: true },
+        { title: 'Reflex cut (open loop)', formula: `${BASE} ${signed(D)}`, val: open, color: GREY, y: 24, inside: D >= 0 },
+        { title: 'Reflex intact (fast loop, steady state)', formula: `${BASE} ${signed(D)}/(1 + ${fmt(G)})`, val: closed, color: TEAL, y: 76, inside: D >= 0 },
         { title: 'Days, kidney (pressure natriuresis)', formula: `${curve.thr} ${signed(S)} + ${I}/${curve.slope}`, val: kid, color: NAVY, y: 128, inside: false },
       ];
       plot!.appendChild(el('line', { x1: X0, y1: 20, x2: X0, y2: 172, stroke: INK, 'stroke-width': 1 }));
@@ -142,13 +149,13 @@
         if (r.inside || X0 + w > 280) {
           plot!.appendChild(txt(X0 + 5, r.y + 14, `${fmt2(r.val)} mmHg`, 10, '#ffffff', 'start', 700));
         } else {
-          plot!.appendChild(txt(X0 + w + 5, r.y + 14, `${fmt2(r.val)} mmHg`, 10, INK, 'start', 700));
+          plot!.appendChild(txt(Math.max(X0 + w, px(BASE)) + 5, r.y + 14, `${fmt2(r.val)} mmHg`, 10, INK, 'start', 700));
         }
       }
-      // what the reflex removed, as a dashed outline at the end of the reflex-intact bar
-      const showGhost = D > 0 && G > 0;
+      // what the reflex removed, as a dashed outline between the open-loop and reflex-intact pressures
+      const showGhost = D !== 0 && G > 0;
       if (showGhost) {
-        plot!.appendChild(el('rect', { x: px(closed), y: 76, width: px(open) - px(closed), height: 20, fill: 'none', stroke: INK, 'stroke-width': 1.2, 'stroke-dasharray': '3 2' }));
+        plot!.appendChild(el('rect', { x: Math.min(px(open), px(closed)), y: 76, width: Math.abs(px(open) - px(closed)), height: 20, fill: 'none', stroke: D < 0 ? '#ffffff' : INK, 'stroke-width': 1.2, 'stroke-dasharray': '3 2' }));
       }
       // the shared baseline, on all three bars
       for (const [ya, yb] of [[22, 46], [74, 98], [126, 150]]) plot!.appendChild(el('line', { x1: px(BASE), y1: ya, x2: px(BASE), y2: yb, stroke: ORANGE, 'stroke-width': 1.3, 'stroke-dasharray': '3 2' }));
@@ -163,7 +170,7 @@
       plot!.appendChild(el('line', { x1: X0, y1: 217, x2: X0 + 18, y2: 217, stroke: ORANGE, 'stroke-width': 1.3, 'stroke-dasharray': '3 2' }));
       plot!.appendChild(txt(X0 + 24, 220, 'baseline, 100 mmHg', 9.5, INK));
       if (showGhost) {
-        plot!.appendChild(el('rect', { x: X0, y: 226, width: 18, height: 9, fill: 'none', stroke: INK, 'stroke-width': 1.2, 'stroke-dasharray': '3 2' }));
+        plot!.appendChild(el('rect', { x: X0, y: 226, width: 18, height: 9, fill: D < 0 ? TEAL : 'none', stroke: D < 0 ? '#ffffff' : INK, 'stroke-width': 1.2, 'stroke-dasharray': '3 2' }));
         plot!.appendChild(txt(X0 + 24, 234, 'removed by the reflex (the correction)', 9.5, INK));
       }
       plot!.setAttribute('aria-label', `Three bars of mean arterial pressure in mmHg: reflex cut (open loop) ${fmt2(open)}, reflex intact (fast loop, steady state) ${fmt2(closed)}, days, kidney (pressure natriuresis) ${fmt2(kid)}.`);
@@ -173,18 +180,18 @@
       if (D === 0) {
         fast = 'In this sketch, with no disturbance the reflex has nothing to correct, and both fast bars sit at the 100 mmHg baseline.';
       } else if (G === 0) {
-        fast = `In this sketch, with a gain of 0 the reflex is gone: none of the ${D} mmHg disturbance is removed, the whole ${D} mmHg stands, and the reflex-intact bar equals the reflex-cut bar at ${fmt(open)} mmHg.`;
+        fast = `In this sketch, with a gain of 0 the reflex is gone: none of the ${size} mmHg disturbance is removed, the whole ${size} mmHg stands, and the reflex-intact bar equals the reflex-cut bar at ${fmt(open)} mmHg.`;
       } else {
         const pct = Math.round((G / (1 + G)) * 100);
-        fast = `In this sketch, with the reflex cut a ${D} mmHg open-loop rise would take pressure to ${fmt(open)} mmHg. With the reflex intact (afferent firing up, vagal output up, sympathetic output down, as the lesson describes for a pressure rise) a gain of ${fmt(G)} removes about ${pct} percent of it, ${fmt2(corr)} mmHg, and leaves ${fmt2(err)} mmHg, never all of it.`;
+        fast = `In this sketch, with the reflex cut a ${size} mmHg open-loop ${D < 0 ? 'fall' : 'rise'} would take pressure to ${fmt(open)} mmHg. With the reflex intact (${D < 0 ? 'afferent firing down, vagal output down, sympathetic output up' : 'afferent firing up, vagal output up, sympathetic output down'}) a gain of ${fmt(G)} removes about ${pct} percent of it, ${fmt2(corr)} mmHg, and leaves ${fmt2(err)} mmHg, so pressure settles at ${fmt2(closed)} mmHg.${D === -30 && G === 1.5 ? ' This is the lesson’s part A.' : D === -30 && G === 5 ? ' This is the lesson’s Predict.' : ''}`;
       }
       let slow = `In this sketch the days bar is the pressure at which sodium excretion equals intake, ${fmt(kid)} mmHg, and it does not depend on D or G: for a given curve and intake the kidney changes volume while any error remains, so the steady-state error is zero (Guyton’s infinite-gain argument, in his framework). Move D or G and this bar does not move: the reflex decides how far pressure strays, the kidney decides where it ends up.`;
       if (S === 0 && I === 150) {
-        slow += flat ? ' This is the lesson’s part C(ii): the flattened curve also balances at 100 mmHg.' : ' This is the lesson’s part B: 100 mmHg.';
+        slow += flat ? ' The flattened curve pivots on the same point as the normal one: 100 mmHg at 150 mEq/day.' : ' This is the balance point of the lesson’s part B: 100 mmHg.';
       }
       const parts: string[] = [fast, slow];
       if (flat) {
-        parts.push('A flatter curve balances at the same 100 mmHg at 150 mEq/day but at 120 instead of 110 at 250: a larger pressure change per step of salt, which is what salt sensitivity means.');
+        parts.push(`${S === 0 ? 'Both' : 'With this shift, both'} curves balance at ${100 + S} mmHg at 150 mEq/day, but at 250 the flattened curve balances at ${120 + S} mmHg and the normal curve at ${110 + S}: a larger pressure change per step of salt, which is what salt sensitivity means.`);
       }
       if (I > 150 && !flat) {
         parts.push(`In this sketch a higher intake on this fixed-slope curve raises the equilibrium (the lesson’s unshifted curve gives 110 mmHg at 250 mEq/day). The lesson adds that when the system works normally, angiotensin II and aldosterone fall on a high intake and steepen pressure natriuresis, so balance is kept with little pressure change; this sketch leaves that out.`);
@@ -192,9 +199,9 @@
         parts.push('In this sketch a lower intake on this fixed-slope curve lowers the equilibrium, because less excretion is needed to balance it.');
       }
       if (S > 0) {
-        parts.push(`Shifting the curve ${S} mmHg to the right raises the equilibrium by ${S} mmHg at the same intake and keeps it raised${S === 10 && I === 150 && !flat ? ' (the lesson’s part C(i): 110 mmHg)' : ''}; Guyton and Hall argue that in every form of hypertension studied so far the curve sits at higher pressures (shifted, flattened or both), though it is hard to measure directly in people.`);
+        parts.push(`Shifting the curve ${S} mmHg to the right raises the equilibrium by ${S} mmHg at the same intake and keeps it raised; Guyton and Hall argue that in every form of hypertension studied so far the curve sits at higher pressures (shifted, flattened or both), though it is hard to measure directly in people.`);
       } else if (S < 0) {
-        parts.push(`Shifting the curve ${Math.abs(S)} mmHg to the left lowers the equilibrium by ${Math.abs(S)} mmHg at the same intake; the lesson makes the point for a sustained fall in pressure at unchanged intake: it would require some change in how the kidney handles sodium.`);
+        parts.push(`Shifting the curve ${Math.abs(S)} mmHg to the left lowers the equilibrium by ${Math.abs(S)} mmHg at the same intake${S === -12 && I === 150 && !flat ? ' (the lesson’s part C, step 1: 88 mmHg, threshold 73)' : ''}. A lasting fall in pressure at unchanged intake requires some change in how the kidney handles sodium.`);
       }
       why!.replaceChildren();
       for (const p of parts) {
@@ -208,9 +215,9 @@
     root.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) => {
       b.addEventListener('click', () => {
         const p = b.dataset.preset;
-        dIn!.value = '20';
-        gIn!.value = p === 'g5' ? '5' : '2';
-        sIn!.value = p === 'c' ? '10' : '0';
+        dIn!.value = '-30';
+        gIn!.value = p === 'g5' ? '5' : '1.5';
+        sIn!.value = p === 'c' ? '-12' : '0';
         iIn!.value = p === 'flat' ? '250' : '150';
         kIn!.value = p === 'flat' ? '1' : '0';
         render();
