@@ -163,11 +163,14 @@ const dataAttrs = (s: PathwayStep) => {
     const finalTurn = carbons > 0 ? carbons / 2 - 1 : 0;
     const cycleSteps = steps.filter((s) => s.hasAttribute('data-cycle'));
     const turnBtn = root.querySelector<HTMLButtonElement>('[data-turn]');
+    const revealBtn = root.querySelector<HTMLButtonElement>('[data-revealall]')!;
     let turns = 0;
     // Completed turns: opening every cycle step once counts as the first turn.
     const doneTurns = () => (turns > 0 ? turns : (cycleSteps.length > 0 && cycleSteps.every((s) => visited.has(s.getAttribute('data-step')!)) ? 1 : 0));
 
     function recompute() {
+      // Once every step is open this button has nothing left to do.
+      revealBtn.disabled = steps.every((s) => !s.querySelector('.pwx-body')!.hasAttribute('hidden'));
       const totals: Record<string, number> = {};
       KEYS.forEach((k) => (totals[k] = 0));
       const t = doneTurns();
@@ -236,7 +239,7 @@ const dataAttrs = (s: PathwayStep) => {
         recompute();
       });
     });
-    root.querySelector<HTMLButtonElement>('[data-revealall]')!.addEventListener('click', () => { steps.forEach((s) => setOpen(s, true)); recompute(); });
+    revealBtn.addEventListener('click', () => { steps.forEach((s) => setOpen(s, true)); recompute(); });
     turnBtn?.addEventListener('click', () => {
       const t = doneTurns();
       steps.forEach((s) => setOpen(s, true));

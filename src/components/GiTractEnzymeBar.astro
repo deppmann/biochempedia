@@ -4,7 +4,7 @@
  * traces the macronutrient breakdown sequence (carb/protein/fat → monomers); this island
  * answers a different question: where, and at what pH, does each digestive enzyme actually
  * work? Drag the location slider down the GI tract (Mouth → Stomach → Small intestine), watch
- * the local pH swing from ~6.8 to ~1.8 to ~8, and see each enzyme light up or dim against its
+ * the local pH swing from ~6.8 to ~1.8 to ~6.6 rising to ~7.5, and see each enzyme light up or dim against its
  * own pH optimum. The teaching point: every enzyme's optimum is matched to its compartment,
  * but pH is the on-switch only for pepsin; the pancreatic proteases are switched on by a cut,
  * and amylase and lipase are secreted already on. A top row shows the other job of acid:
@@ -40,18 +40,18 @@
 
   <p class="get-why" data-why role="status"></p>
 
-  <p class="get-foot">There is no single "best" pH for digestion — each enzyme is tuned to the compartment it works in. Salivary amylase starts on starch at the near-neutral pH of the mouth, then the stomach's acid bath denatures it for good while switching pepsin on. Once the chyme reaches the duodenum, pancreatic bicarbonate neutralizes the acid back to ~8, which is exactly where pancreatic amylase, trypsin, chymotrypsin, and lipase do their best work. Match the enzyme to its pH, and you have matched it to its place. pH sets how well each enzyme works; only pepsin uses pH as its on-switch. The pancreatic proteases are switched on by a cut, and amylase and lipase arrive already on.</p>
+  <p class="get-foot">There is no single "best" pH for digestion — each enzyme is tuned to the compartment it works in. Salivary amylase starts on starch at the near-neutral pH of the mouth, then the stomach's acid bath denatures it for good while switching pepsin on. Once the chyme reaches the duodenum, pancreatic bicarbonate raises the pH again: capsules swallowed by healthy volunteers read about 6.6 on average in the first part of the small intestine and about 7.5 at its far end. Pancreatic amylase, trypsin, chymotrypsin, and lipase all work well in that range. Match the enzyme to its pH, and you have matched it to its place. pH sets how well each enzyme works; only pepsin uses pH as its on-switch. The pancreatic proteases are switched on by a cut, and amylase and lipase arrive already on.</p>
 </figure>
 
 <script>
   const ACCENT = '#0e7c86', NAVY = '#232d4b', ORANGE = '#e57200', GOLD = '#D4A843', FAINT = '#b9b9c2', INK = '#4b4b55';
   const GREEN = '#2e8b57';
 
-  type Loc = { name: string; ph: number; why: string };
+  type Loc = { name: string; ph: number; phText?: string; why: string };
   const LOCS: Loc[] = [
     { name: 'Mouth', ph: 6.8, why: 'Mouth, pH ~6.8: salivary amylase begins breaking down starch at near-neutral pH. Nothing acid-loving works here yet: pepsinogen is not secreted until the stomach, where acid switches it on to pepsin.' },
     { name: 'Stomach', ph: 1.8, why: 'Stomach, pH ~1.8: the acid does two jobs. It unfolds dietary protein, exposing its peptide bonds, and it switches pepsinogen on to pepsin (its optimum is ~1.5–2, alone among these enzymes). It also irreversibly DENATURES the salivary amylase that arrived from the mouth. The pancreatic enzymes cannot tolerate this pH.' },
-    { name: 'Small intestine', ph: 8.0, why: 'Small intestine, pH ~8: pancreatic bicarbonate has neutralized the stomach acid, resetting the pH to where pancreatic amylase, trypsin, chymotrypsin, and lipase all work best. Pepsin, the acid-lover, is now switched off.' },
+    { name: 'Small intestine', ph: 7.05, phText: '6.6 to 7.5', why: 'Small intestine, pH about 6.6 at the start and 7.5 at the far end (averages measured in healthy volunteers): pancreatic bicarbonate has neutralized the stomach acid, so pancreatic amylase, trypsin, chymotrypsin, and lipase can all work. Pepsin, the acid-lover, is now switched off.' },
   ];
 
   /** switch: how the enzyme is turned on, shown as a second line under the name. */
@@ -75,9 +75,9 @@
       tag: (i) => i === 0 ? 'not secreted here' : i === 2 ? 'switched off by the rising pH' : 'active: acid switched pepsinogen on',
     },
     {
-      name: 'Pancreatic amylase', switch: 'secreted active', opt: 'optimum ~7–8', color: ACCENT,
+      name: 'Pancreatic amylase', switch: 'secreted active', opt: 'optimum ~7', color: ACCENT,
       active: [false, false, true], denatured: [false, false, false],
-      tag: (i) => i === 2 ? 'active — finishing starch' : 'not secreted here yet',
+      tag: (i) => i === 2 ? 'active — cutting starch into short chains' : 'not secreted here yet',
     },
     {
       name: 'Trypsin', switch: 'switch: enteropeptidase cut', opt: 'optimum ~7–8', color: ACCENT,
@@ -174,13 +174,14 @@
       const i = parseInt(locIn.value, 10);
       const loc = LOCS[i];
       locOut.textContent = loc.name;
-      locIn.setAttribute('aria-valuetext', loc.name);
+      locIn.setAttribute('aria-valuetext', loc.name + ', pH ' + (loc.phText ?? loc.ph.toFixed(1)));
       locName.textContent = loc.name;
-      phEl.textContent = loc.ph.toFixed(1);
-      phEl.style.color = loc.ph < 4 ? '#c0392b' : loc.ph > 7.4 ? ACCENT : NAVY;
+      const phText = loc.phText ?? loc.ph.toFixed(1);
+      phEl.textContent = phText;
+      phEl.style.color = loc.ph < 4 ? '#c0392b' : loc.ph > 7 ? ACCENT : NAVY;
       phMark.style.left = ((loc.ph - 1) / 8) * 100 + '%';
-      phMark.style.background = loc.ph < 4 ? '#c0392b' : loc.ph > 7.4 ? ACCENT : NAVY;
-      phMark.dataset.label = loc.name + ' · pH ' + loc.ph.toFixed(1);
+      phMark.style.background = loc.ph < 4 ? '#c0392b' : loc.ph > 7 ? ACCENT : NAVY;
+      phMark.dataset.label = loc.name + ' · pH ' + phText;
       phMark.style.setProperty('--lx', i === 0 ? '-50%' : i === 1 ? '-12%' : '-88%'); // keep the label inside the card at the scale's ends
       paint(barsEl, i);
       whyEl.textContent = loc.why;
