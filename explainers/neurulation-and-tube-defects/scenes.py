@@ -61,13 +61,13 @@ def XS(L, phi, thick=14, sep=0.0, seal=0.0, cx=0.0, cy=0.0, half=6.2, nz=1.0, sk
     phi = max(phi, 0.03)
     # The plate bends mostly at hinge points: first at the midline, over the notochord, later also at the two sides; the closed
     # tube is round. Its length is conserved: the outline is the running sum of the bend.
-    n = 161
+    n = 241
     s_ = np.linspace(-0.5, 0.5, n)
     late = sm((phi - 1.7) / (PI - 1.7))
     side = 0.16 * sm((phi - 1.5) / 0.8) * (1 - late)
-    midh = 0.5 * (1 - late) * sm(phi / 0.35)
+    midh = 0.62 * (1 - late) * sm(phi / 0.35)
     bump = lambda c, w: np.exp(-0.5 * ((s_ - c) / w) ** 2)
-    k = midh * bump(0, 0.055) / bump(0, 0.055).sum() + side * (bump(-0.27, 0.05) + bump(0.27, 0.05)) / bump(0, 0.05).sum() + (1 - midh - 2 * side) / n
+    k = midh * bump(0, 0.02) / bump(0, 0.02).sum() + side * (bump(-0.27, 0.05) + bump(0.27, 0.05)) / bump(0, 0.05).sum() + (1 - midh - 2 * side) / n
     ang = np.concatenate([[0], np.cumsum((k[1:] + k[:-1]) / 2)])
     ang = -phi + 2 * phi * ang / ang[-1]
     ds = L / (n - 1)
@@ -80,7 +80,14 @@ def XS(L, phi, thick=14, sep=0.0, seal=0.0, cx=0.0, cy=0.0, half=6.2, nz=1.0, sk
     xs = X
     ys = yh + Y - sep * D
     pts = np.array([[cx + x, cy + y, 0] for x, y in zip(xs, ys)])
-    plate = VMobject(stroke_color=BLUE, stroke_width=thick, fill_opacity=0).set_points_smoothly(pts[::4])
+    plate = VGroup(VMobject(stroke_color=BLUE, stroke_width=thick, fill_opacity=0).set_points_smoothly(pts[::3]))
+    F = min(1.0, max(0.0, (phi - 0.1) / 0.5)) * (1 - sm((phi - 2.0) / 1.0))      # how far the fold's crest is rounded: not in the flat plate, not in the closed tube
+    if F > 0.02:
+        for j, sg in ((0, -1), (-1, 1)):
+            t_ = np.array([np.cos(ang[j]), np.sin(ang[j]), 0]) * sg
+            m_ = np.array([-t_[1], t_[0], 0])
+            plate.add(Polygon(*[pts[j] - t_ * 0.02 + (t_ * F * np.cos(u) + m_ * np.sin(u)) * thick / 200.0 for u in np.linspace(-PI / 2, PI / 2, 24)],
+                              stroke_width=0, fill_color=BLUE, fill_opacity=1))
     def skin(sgn):
         """Surface ectoderm of one side. Flat plate: it starts at the plate's edge. Raised folds: it is joined to the fold's
         tip and runs down the outside of the fold. Closed tube: the two sides meet over the top, one sheet."""
@@ -88,7 +95,7 @@ def XS(L, phi, thick=14, sep=0.0, seal=0.0, cx=0.0, cy=0.0, half=6.2, nz=1.0, sk
             xe = abs(xs[-1]) + 0.02 * (1 - seal)
             pts_ = [[half, 0], [xe + 0.3 * (half - xe), 0], [xe, (yh + H) * (1 - seal)]]
         else:
-            ramp = min(1.0, (phi - 0.1) / 1.1)
+            ramp = min(1.0, (phi - 0.1) / 0.5)
             off = (thick / 200.0 + skin_w / 200.0 - 0.01) * ramp
             R_ = [np.array([X[i] + off * np.sin(ang[i]), yh + Y[i] - off * np.cos(ang[i])]) for i in range(n // 2, n)]   # outer face, right side
             lev = next(i for i in range(len(R_)) if yh + Y[n // 2 + i] >= 0)
@@ -96,9 +103,9 @@ def XS(L, phi, thick=14, sep=0.0, seal=0.0, cx=0.0, cy=0.0, half=6.2, nz=1.0, sk
             st = lev + (len(R_) - 1 - lev) * w
             idx = np.linspace(len(R_) - 1, st, 26)
             tipc, th1 = np.array([X[-1], yh + Y[-1]]), ang[-1]
-            out_, nrm = np.array([np.cos(th1), np.sin(th1)]) * skin_w / 200.0, np.array([np.sin(th1), -np.cos(th1)])
-            s0 = -thick / 200.0 + (off + thick / 200.0) * sm((phi - 2.0) / 1.0)      # the skin is joined to the crest of each open fold
-            crest = [tipc + out_ * (1 - sm((phi - 2.0) / 1.0)) + nrm * q for q in np.linspace(s0, off, 8)]
+            out_, nrm = np.array([np.cos(th1), np.sin(th1)]) * (thick + skin_w) / 200.0, np.array([np.sin(th1), -np.cos(th1)])
+            # each open fold is a rounded turn: the plate passes over its crest into the skin
+            crest = [tipc + out_ * F * np.cos(u) + nrm * off * ((1 - F) + F * np.sin(u)) for u in np.linspace(0, PI / 2, 14)]
             arc_ = [np.array([np.interp(j, range(len(R_)), [q[c] for q in R_]) for c in (0, 1)]) for j in idx]
             A = arc_[-1]
             th = np.interp(n // 2 + st, range(n), ang)
@@ -582,8 +589,8 @@ class S17Crr(SpokenScene):
         mb=leader("midbrain",m.P(.35,2.4),(4.35,2.2),TEXT,32)
         self.play(FadeIn(mb),run_time=.3)
         self.at("down the spine")
-        arrow=parr((0,2.0),(0,-2.8),YELLOW)
-        self.play(GrowArrow(arrow),run_time=.6)
+        arrow=darr((-1.95,2.1),(-1.95,-2.9),YELLOW)      # how much stays open: a measure beside the embryo, not a closure running down it
+        self.play(GrowFromPoint(arrow,[-1.95,2.1,0]),run_time=.6)
         self.at("this is")
         cr=leader("craniorachischisis",(.35,-1,0),(3.9,-1),RED,34)
         self.play(FadeIn(cr),run_time=.35)
@@ -592,7 +599,7 @@ class S17Crr(SpokenScene):
 
 # Circular-arc sections keep equal x/y scale, including the final closed circle.
 def rule_xs(L=12,phi=1.65):
-    xs=XS(.72*L,phi,78,cx=0,cy=0,half=6.1,nz=1.6)
+    xs=XS(.67*L,phi,78,cx=0,cy=0,half=6.1,nz=1.6)
     xs.remove(xs[3])  # Focus this large reach demonstration on the folds and gap.
     return xs
 
@@ -603,7 +610,7 @@ def card():
 
 
 def gapg(xs):
-    a,b=xs.geo["outL"],xs.geo["outR"]
+    a,b=xs.geo["tipL"],xs.geo["tipR"]
     y=max(a[1],b[1])+.65
     if b[0]-a[0] < .25:
         return VGroup(Dot(xs.geo["top"],radius=.12,color=GREEN),
@@ -685,7 +692,7 @@ class S23Take(SpokenScene):
         self.add(xs,base,lab("Narrow first, then fold",TEXT,42,(0,3.25)),
                  lab("where closure fails",TEXT,28,(2.3,-3.25)),lab("head",TEXT,26,(5.1,2.3)),lab("tail",TEXT,26,(4.0,-2.6)))
         self.at("narrowing starts first")
-        cap=lab("Narrowing starts first",BLUE,30,(-3.3,-1.9))
+        cap=lab("Narrowing starts first",BLUE,30,(-3.3,-2.3))
         self.play(L.animate.set_value(3.7),FadeIn(cap),run_time=.7)
         self.at("the folds rise")
         self.play(L.animate.set_value(3.3),phi.animate.set_value(1.6),run_time=.7)
