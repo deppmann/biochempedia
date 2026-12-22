@@ -240,7 +240,7 @@
         parts.push(`In this sketch, the pesticide is banned in ${state.ban}. Nests fall while it is used.`);
         let lowest = 0;
         bars.forEach((v, i) => { if (v < bars[lowest]) lowest = i; });
-        parts.push(lowest === bars.length - 1 && state.poll ? `The lowest bar is the ${dec(lowest)}: the pollution pulls the nests down again.` : `The lowest bar is the ${dec(lowest)}. After that the nests rise.`);
+        parts.push(lowest === bars.length - 1 && state.poll ? `The lowest bar is the ${dec(lowest)}: the pollution pulls the nests down again.` : `The lowest bar is the ${dec(lowest)}. After that the nests rise${bars[bars.length - 1] < Math.max(...bars.slice(lowest)) - 0.5 ? ', then fall again as the pollution acts' : ''}.`);
         parts.push('Young eagles take several years to grow old enough to breed, so recovery is slow.');
         let half = -1;
         const low = bars.findIndex((v) => v < 0.5 * bars[0]);
@@ -248,7 +248,7 @@
         if (bars[lowest] >= 0.5 * bars[0]) parts.push('In this sketch, the bars never fall below half the 1950s height.');
         else parts.push(half >= 0
           ? `In this sketch, the bars are back at half the 1950s height in the ${dec(half)}.`
-          : 'In this sketch, the bars do not climb back to half the 1950s height.');
+          : 'In this sketch, the bars end below half the 1950s height.');
         const last = bars[bars.length - 1], first = bars[0];
         const rel = last > first * 1.1 ? 'taller than' : last < first * 0.9 ? 'shorter than' : 'about as tall as';
         parts.push(`In this sketch, the 2020s bar is ${rel} the 1950s bar${rel === 'shorter than' ? ': the recovery is partial' : ''}.`);

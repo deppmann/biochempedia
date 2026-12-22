@@ -43,7 +43,7 @@
   <p class="lr-why" data-why role="status"></p>
 
   <p class="lr-assume">In this sketch: three compartments only, blood, spleen and subcutaneous nodes (two parts in series), with first-order entry and exit, steady state, no cell death or division, and labeled cells behaving like the rest of the pool; the nodes here are the lumped rat compartment. The default rates are the lesson’s fitted values for a rat (Ganusov and Auerbach, 2014; per min): spleen entry 0.056 and exit 0.007, node entry 0.026 and exit 0.0034 for each part. The slider ranges, the factor of 0.1 for lymphocytes lacking S1P1 and the doubling of node entry are made up for the sketch. The curves over 24 h are computed in this sketch from those first-order rules; the lesson gives no time course. Lung, liver, loss and other organs are omitted, so the blood share is a teaching value, not a measurement. Because lung and liver are left out, cells leave blood in about 12 min here at the default entry rates, 1 / (0.056 + 0.026) per min, not the lesson’s 26 s per pass.</p>
-  <p class="lr-foot">Rule to keep: mean residence time = 1 / exit rate constant, and the number held at steady state = entry rate × residence time (Little’s law), so a longer stay or a faster entry gives a compartment a larger share relative to blood.</p>
+  <p class="lr-foot">Rule to keep: mean residence time = 1 / exit rate constant for each exit step, and the number held at steady state = entry rate × residence time (Little’s law), so a longer stay or a faster entry gives a compartment a larger share relative to blood.</p>
 </figure>
 
 <script>
@@ -245,13 +245,13 @@
       // Status line: every sentence reports the sketch's own result.
       const parts: string[] = [];
       if (s1p1) parts.push('spleen and node exit rates multiplied by 0.1 (a schematic factor)');
-      if (inf) parts.push(!s1p1 && Math.abs(eNbase - E_N0) < 1e-9 ? 'node entry doubled (schematic, exit unchanged)' : 'node entry doubled (schematic)');
+      if (inf) parts.push(!s1p1 && Math.abs(eNbase - E_N0) < 1e-9 ? 'node entry doubled (schematic, node exit unchanged)' : 'node entry doubled (schematic)');
       if (Math.abs(eSbase - E_S0) > 1e-9) parts.push('the spleen exit slider at ' + rate(eSbase) + ' per min');
       if (Math.abs(eNbase - E_N0) > 1e-9) parts.push('the node exit slider at ' + rate(eNbase) + ' per min');
       const shares: Array<[string, number]> = [['blood', st.b], ['spleen', st.s], ['nodes', st.n]];
       const biggest = shares.reduce((a, b) => (b[1] > a[1] ? b : a))[0];
       const out: string[] = [];
-      out.push('In this sketch, the steady-state shares of the pool are blood ' + pct(st.b) + ' percent, spleen ' + pct(st.s) + ' percent and nodes ' + pct(st.n) + ' percent, so the largest share sits in the ' + biggest + '; the spleen stay is ' + mins(tS) + ' and the node stay is ' + mins(tN) + '.');
+      out.push('In this sketch, the steady-state shares of the pool are blood ' + pct(st.b) + ' percent, spleen ' + pct(st.s) + ' percent and nodes ' + pct(st.n) + ' percent, ' + (Math.abs(st.s - st.n) < 5e-4 && biggest !== 'blood' ? 'so spleen and nodes hold equal shares' : 'so the largest share sits in the ' + biggest) + '; the spleen stay is ' + mins(tS) + ' and the node stay is ' + mins(tN) + '.');
       if (parts.length === 0) {
         out.push('In this sketch, these default rates reproduce the lesson’s worked problem: 143 min in the spleen, 588 min in a node and a blood share of 4.1 percent, a teaching value, not a measurement.');
       } else {
@@ -263,8 +263,8 @@
         const listed = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
         out.push('In this sketch, with ' + listed + ', the share compared with the defaults is ' + cmp(st.b, BASE.b) + ' in blood, ' + cmp(st.s, BASE.s) + ' in the spleen and ' + cmp(st.n, BASE.n) + ' in the nodes.');
         if (Math.abs(nStay - 1) > 0.005) {
-          const bloodWord = st.b < BASE.b ? 'blood falls' : 'blood rises';
-          out.push('Nodes: stay ' + x(nStay) + ', but ' + bloodWord + ', so entry flux ' + x(nEntry) + ': held ' + x(nHeld) + ', not ' + x(nStay) + '; the share in blood sets how many cells reach the nodes, and here it depends on every node and on the spleen (one node out of hundreds would keep its entry, and its holding would follow its stay, ' + x(nStay) + ').');
+          const bloodWord = (st.b < BASE.b ? 'blood falls' : 'blood rises') + (inf ? ' and node entry is doubled' : '');
+          out.push('Nodes: stay ' + x(nStay) + ', but ' + bloodWord + ', so entry flux ' + x(nEntry) + ': held ' + x(nHeld) + (x(nHeld) === x(nStay) ? '' : ', not ' + x(nStay)) + '; the share in blood sets how many cells reach the nodes, and here it depends on every node and on the spleen (one node out of hundreds would keep its entry, and its holding would follow its stay, ' + x(nStay) + ').');
         }
         if (s1p1) out.push('With the exit gate shut, blood’s share is ' + x(st.b / BASE.b) + ' of the default while the nodes’ share is ' + x(nHeld) + ': cells that cannot leave tissue are missing from blood. The sketch slows both exits alike; in rats given the drug, lymph nodes gained lymphocytes while the spleen lost some (Chiba et al., 1998).');
       }

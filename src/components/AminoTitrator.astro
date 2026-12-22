@@ -129,15 +129,14 @@ const { float = 'right', title = 'Try it: titration curve' } = Astro.props;
     // groups already in increasing-pKa order)
     function speciesFractions(p: number): number[] {
       const f = pKas.map((k) => fDeprot(p, k));
-      const out: number[] = [];
-      let total = 0;
-      for (let kk = 0; kk <= N(); kk++) {
-        let prod = 1;
-        for (let i = 0; i < N(); i++) prod *= i < kk ? f[i] : 1 - f[i];
-        out.push(prod);
-        total += prod;
+      // chance that exactly kk of the independent groups have lost their proton
+      let out: number[] = [1];
+      for (const x of f) {
+        const nx = new Array(out.length + 1).fill(0);
+        out.forEach((v, kk) => { nx[kk] += v * (1 - x); nx[kk + 1] += v * x; });
+        out = nx;
       }
-      return out.map((v) => (total > 0 ? v / total : 0));
+      return out;
     }
     const speciesCharge = (kk: number) =>
       groups().reduce((s, g, i) => s + (g.type === 'acid' ? (i < kk ? -1 : 0) : (i < kk ? 0 : 1)), 0);

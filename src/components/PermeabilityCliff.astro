@@ -30,7 +30,7 @@
 
     <section class="pc-col">
       <svg class="pc-svg" viewBox="0 0 320 290" role="img" aria-label="Permeability coefficient on a log scale; each molecule you test adds a point in its own column" data-plot></svg>
-      <p class="pc-info">Each molecule you test lands in its own column, fastest on the left. Test them all and the cliff opens up: every gridline down is 100× slower.</p>
+      <p class="pc-info">Each molecule you test lands in its own column, ordered from fastest to slowest with no channel open. Test them all and the cliff opens up: every gridline down is 100× slower.</p>
     </section>
   </div>
 
@@ -101,7 +101,8 @@
       let lp = mol.logP;
       // desolvation slider acts only on charged species
       if (mol.dGdesolv > 0) {
-        const dGextra = (parseFloat(desolv.value) - mol.dGdesolv) * 1000; // J/mol
+        // the slider belongs to the selected species only; any other keeps its own toll
+        const dGextra = selected && selected.id === mol.id ? (parseFloat(desolv.value) - mol.dGdesolv) * 1000 : 0; // J/mol
         lp = mol.logP - dGextra / (2.303 * R * T);
       }
       // aquaporin acts only on water
@@ -286,6 +287,7 @@
         drawPlot();
       }
       if (selected && selected.id === 'h2o') select(selected);
+      else updateRate();
     });
     kch.addEventListener('change', () => {
       // re-test K⁺ if it has been tested, and refresh selection text
@@ -295,6 +297,7 @@
         drawPlot();
       }
       if (selected && selected.id === 'k') select(selected);
+      else updateRate();
     });
 
     const fit = () => { const w = plot.getBoundingClientRect().width || 320; const nk = Math.min(1.5, Math.max(1, 380 / w)); if (Math.abs(nk - k) > 0.02) { k = nk; drawPlot(); if (!selected) drawStage(); } };

@@ -225,7 +225,7 @@
       alloBtn.classList.toggle('gout-toggle--on', allo);
 
       const urate = Math.round(urateFor(load, excr) * 10) / 10; // compare the value the student sees
-      const over = urate > THRESHOLD;
+      const over = Math.round(urate * 10) / 10 > THRESHOLD; // judge the number on screen
       urateEl.textContent = urate.toFixed(1);
       urateEl.style.color = over ? RED : GREEN;
       loadIn.setAttribute('aria-valuetext', `${word} purine leaving the loop; serum urate ${urate.toFixed(1)} mg/dL`);
@@ -239,8 +239,8 @@
         stateEl.className = 'gout-state gout-state--bad';
       } else {
         stateEl.textContent = allo
-          ? `Below the line. Allopurinol has throttled xanthine oxidase, so less hypoxanthine and xanthine become urate and the serum sits at ${urate.toFixed(1)} mg/dL, under the solubility limit. Kept there, existing crystals slowly dissolve.`
-          : `Below the line. At ${urate.toFixed(1)} mg/dL the urate stays dissolved, under its ≈ 6.8 mg/dL solubility limit. No crystals form. Push the purine leaving the loop up, or lower excretion, to see what happens.`;
+          ? `Below the line. Allopurinol has throttled xanthine oxidase, so less hypoxanthine and xanthine become urate and the serum sits at ${urate.toFixed(1)} mg/dL, at or under the solubility limit. Kept there, existing crystals slowly dissolve.`
+          : `Below the line. At ${urate.toFixed(1)} mg/dL the urate stays dissolved, at or under its ≈ 6.8 mg/dL solubility limit. No crystals form. Push the purine leaving the loop up, or lower excretion, to see what happens.`;
         stateEl.className = 'gout-state gout-state--ok';
       }
     }

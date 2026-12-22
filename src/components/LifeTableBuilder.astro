@@ -183,16 +183,16 @@
       const qv = qs as number[];
       const qtxt = allQ ? qv.map(f2).join(', ') : '';
       let shape: string;
-      const cav = ' (q₃ = 1.00 here only because the sketch ends at age 3)';
+      const cav = n3 > 0 ? ' (q₃ = 1.00 here only because the sketch ends at age 3)' : '';
       if (!allQ) {
         shape = 'Too few ages have survivors to read a curve shape; q is undefined where no one is alive at the start of an interval.';
       } else if (Math.max(...qv) === 0) {
         shape = 'No one dies before age 3, so there is no pattern to read.';
       } else if (Math.max(...qv) - Math.min(...qv) <= 0.03) {
-        shape = `q₀, q₁ and q₂ are nearly equal (${qtxt}), so log l_x falls close to a straight line through age 3, the Type II pattern for these intervals${cav}. The same fraction dies each interval, not the same number: d_x = ${d[0]}, ${d[1]}, ${d[2]}.`;
+        shape = `q₀, q₁ and q₂ are nearly equal (${qtxt}), so log l_x falls close to a straight line through age 3, the Type II pattern for these intervals${cav}. About the same fraction dies each interval${new Set(d.slice(0, 3)).size > 1 ? ', not the same number' : ''}: d_x = ${d[0]}, ${d[1]}, ${d[2]}.`;
       } else if (qv[0] <= qv[1] && qv[1] <= qv[2]) {
         shape = qv[0] < 0.5
-          ? qv[2] < 1.5 * qv[0] ? `q_x rises only a little with age (${qtxt}), so this cohort is close to Type II, not a clear Type I${cav}.` : `q_x rises with age (${qtxt}), so this cohort is not Type II. Mortality concentrated at older ages puts it nearer Type I${cav}.`
+          ? qv[2] < 1.5 * qv[0] ? `q_x rises only a little with age (${qtxt}), so this cohort is close to Type II, not a clear Type I${cav}.` : `q_x rises with age (${qtxt}), so this cohort is not Type II. A risk that climbs with age leans toward Type I${cav}.`
           : `q_x rises with age (${qtxt}), so this cohort is not Type II.`;
       } else if (qv[0] >= qv[1] && qv[1] >= qv[2]) {
         shape = qv[0] >= 0.5
