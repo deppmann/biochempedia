@@ -31,6 +31,11 @@ const pt = (cx: number, cy: number, r: number, a: number) =>
   `${(cx + r * Math.cos((a * Math.PI) / 180)).toFixed(2)} ${(cy + r * Math.sin((a * Math.PI) / 180)).toFixed(2)}`;
 
 export const ICONS: Record<string, IconArt> = {
+  'cell-map': {
+    label: 'A cell with a nucleus and several rooms, one gold path leading out through them',
+    ink: '<path d="M8 28 C7 14 18 6 30 7 C44 8 51 17 49 30 C47 43 38 50 26 49 C14 48 9 40 8 28 Z" />' + c(20, 27, 7) + p('M30 18 C34 22 34 32 30 36 M34 16 C39 21 39 33 34 38') + c(20, 41, 2.6),
+    gold: gp('M23 27 H30') + gd(41, 24, 2.4) + gp('M44 24 H53'),
+  },
   'measured-eukaryotic-cell': {
     label: 'A small cube and a large cube over a scale bar: how surface and volume change with size',
     ink: p(cube(6, 30, 10, 4)) + p(cube(22, 18, 20, 8)),
@@ -103,6 +108,11 @@ export const ICONS: Record<string, IconArt> = {
       + p('M15 22 H11 M15 29 L11.5 31 M19.5 36 L17 39.5 M28 38 V42 M36.5 36 L39 39.5 M41 29 L44.5 31 M41 22 H45')
       + p(`M30 47 C44 49 50 38 47 22 ${ah(47, 19, 'u', 3)}`),
     gold: gd(28, 23, 4),
+  },
+  'cell-communication': {
+    label: 'One cell with two receptors on its edge, two signals arriving, and a single gold arrow going out',
+    ink: c(28, 32, 14) + p('M15 18 V22 M12 15 L15 18 L18 15 M41 18 V22 M38 15 L41 18 L44 15') + dot(15, 9, 2.4) + dot(41, 9, 2.4) + p('M20 26 L27 33 M36 26 L29 33'),
+    gold: gp(`M28 35 V52 ${ah(28, 53, 'd', 3)}`),
   },
 };
 

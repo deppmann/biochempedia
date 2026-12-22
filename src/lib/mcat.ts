@@ -75,7 +75,7 @@ export const SKILL: Record<number, string> = {
 
 /* Topic for a discrete lesson question. Biochemistry, Genetics and Cell Biology are split by
    lesson; the other courses take one category each. */
-const BIOCHEM_1D = new Set(['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'pyruvate-dehydrogenase', 'citric-acid-cycle', 'oxidative-phosphorylation', 'proton-motive-force', 'light-reactions', 'calvin-cycle', 'pentose-phosphate-pathway', 'glycogen-metabolism', 'fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism', 'nucleotide-metabolism', 'integration-of-metabolism', 'digestion']);
+const BIOCHEM_1D = new Set(['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'pyruvate-dehydrogenase', 'citric-acid-cycle', 'oxidative-phosphorylation', 'proton-motive-force', 'light-reactions', 'calvin-cycle', 'pentose-phosphate-pathway', 'glycogen-metabolism', 'fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism', 'amino-acid-biosynthesis', 'nucleotide-metabolism', 'integration-of-metabolism', 'digestion']);
 const BIOCHEM_5D = new Set(['water-weak-bonds', 'amino-acids', 'carbohydrates', 'lipids']);
 const BY_LESSON = new Set(['genetics', 'cell-biology', 'introductory-psychology']);
 const BY_COURSE: Record<string, string> = {
