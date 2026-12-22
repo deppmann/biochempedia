@@ -250,7 +250,7 @@ const COURSE_DEFINITIONS: Course[] = [
     units: [
       { name: 'Studying Society', slugs: ['a-commute-in-context', 'three-views-of-school', 'asking-about-trust', 'counting-a-school'] },
       { name: 'Culture and Socialization', slugs: ['objects-and-values', 'new-tools-old-rules', 'learning-to-belong', 'many-roles-one-day'] },
-      { name: 'Groups and Rules', slugs: ['circles-of-support', 'when-groups-make-rules', 'rules-reports-and-crime'] },
+      { name: 'Groups and Rules', slugs: ['circles-of-support', 'when-groups-make-rules', 'rules-reports-and-crime', 'why-people-break-rules'] },
       { name: 'Social Institutions', slugs: ['homes-and-families', 'belonging-and-belief', 'who-gets-calculus', 'rules-at-work'] },
       { name: 'Inequality and Life Chances', slugs: ['income-and-a-head-start', 'categories-and-gaps', 'jobs-and-gender', 'rent-and-opportunity', 'a-visit-put-off'] },
       { name: 'Population and Social Change', slugs: ['reading-an-age-pyramid', 'moving-and-belonging', 'connected-but-unequal', 'weighing-change'] },
