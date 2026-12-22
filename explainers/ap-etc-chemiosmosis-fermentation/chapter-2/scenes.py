@@ -196,15 +196,32 @@ class Loop:
 
 # ---------------------------------------------------------------- wheel
 class Wheel:
+    """Glycolysis: one straight path, glucose at the top to two pyruvates below. `spin` is its speed; each molecule
+    runs down once and parts in two halfway. `ring` is the arrow."""
+    X = WX - 1.05
+    Y0, Y1 = 1.72, -.28
+
     def __init__(self):
-        c = np.array([WX, WY, 0.])
         self.spin = ValueTracker(1.0)
-        self.ring = Circle(radius=WR, color=GREY, stroke_width=5).move_to(c)
-        self.dots = VGroup(*[Dot(c + WR * np.array([np.cos(a), np.sin(a), 0.]), radius=.1, color=TEXT)
-                             for a in np.arange(0, TAU, TAU / 4)])
-        self.dots.add_updater(lambda m, dt: m.rotate(dt * 1.1 * self.spin.get_value(), about_point=c))
-        self.name = label("glycolysis", WX, WY + .22, 28)
-        self.all = VGroup(self.ring, self.dots, self.name)
+        self.ring = Arrow([self.X, self.Y0, 0], [self.X, self.Y1, 0], buff=0, color=GREY, stroke_width=6,
+                          tip_length=.24, max_tip_length_to_length_ratio=.3)
+        self.ends = VGroup(label("glucose", self.X + .12, self.Y0 + .3, 24), label("2 pyruvate", self.X + .3, self.Y1 - .3, 24))
+        self.dots = VGroup(*[VGroup(Dot(radius=.1, color=TEXT), Dot(radius=.1, color=TEXT)) for _ in range(3)])
+        self.dots.clock = 0.0
+
+        def run(m, dt):
+            m.clock += dt * .2 * self.spin.get_value()
+            for k, g in enumerate(m):
+                u = (m.clock + k / 3) % 1.0
+                y = self.Y0 - .05 + (self.Y1 + .3 - self.Y0) * u
+                d = .15 * smooth(max(0.0, min(1.0, (u - .42) / .16)))
+                op = min(1.0, u * 9, (1 - u) * 9)
+                g[0].move_to([self.X - d, y, 0]).set_opacity(op)
+                g[1].move_to([self.X + d, y, 0]).set_opacity(op)
+        self.dots.add_updater(run)
+        run(self.dots, 0)
+        self.name = label("glycolysis", WX + .42, WY + .42, 28)
+        self.all = VGroup(self.ring, self.ends, self.dots, self.name)
 
 
 # ---------------------------------------------------------------- the membrane strip
@@ -279,6 +296,14 @@ class Counter:
         self.all = VGroup(self.name, self.frame, self.fill)
 
 
+DROP = [(LOOP_L['xb'], LOOP_L['ytop'] - .1), (.66, 1.0), (.66, -.75), (1.46, -.3)]
+
+
+def drop_line():
+    v = VMobject(color=YELLOW, stroke_width=3).set_points_as_corners([[x, y, 0] for x, y in DROP])
+    return DashedVMobject(v, num_dashes=22).set_opacity(.75).set_fill(opacity=0)
+
+
 class World:
     def __init__(self, strip_labels=False, loop_speed=.11, run=1.0, oxygen=True, atp=True, counter=False,
                  veil=0.0, drop=True, n=5):
@@ -299,9 +324,8 @@ class World:
         rate.add_updater(lambda m: m.set_value(self.wheel.spin.get_value()))
         self.atp_rate = rate
         self.use_atp = atp
-        self.drop = DashedLine([LOOP_L['xb'], LOOP_L['ytop'] - .1, 0], [self.strip.bx[0] - .5, .42, 0], color=YELLOW,
-                               stroke_width=3, dash_length=.12).set_opacity(.75) if drop else VGroup()
-        self.hop = path_dots([(LOOP_L['xb'], LOOP_L['ytop'] - .1), (self.strip.bx[0] - .5, .42)], 2, YELLOW, 1.4,
+        self.drop = drop_line() if drop else VGroup()
+        self.hop = path_dots(DROP, 2, YELLOW, 1.8,
                              lambda: min(1.0, self.loop.speed.get_value() * 12), .07) if drop else VGroup()
 
     def left(self):
@@ -438,7 +462,8 @@ class S02Shuttle(SpokenScene):
         w.atp_rate.suspend_updating()
         w.atp_rate.set_value(0)
         self.add(w.strip.flows, w.veil, w.loop.toks)
-        self.play(FadeIn(w.cyto), FadeIn(w.wheel.all), *[FadeIn(m) for m in w.right()], run_time=.8)
+        self.play(FadeIn(w.cyto), FadeIn(VGroup(w.wheel.ring, w.wheel.ends, w.wheel.name)), *[FadeIn(m) for m in w.right()], run_time=.8)
+        self.add(w.wheel.dots)
         self.at("small shuttle")
 
         def lab_pos():
@@ -454,16 +479,14 @@ class S02Shuttle(SpokenScene):
         self.play(Transform(lab, T("NADH", 28, PURPLE).move_to(lab.get_center())), run_time=.5)
         self.at("at the chain")
         chain = label("chain", w.strip.bx[1], -.85, 28, GREEN)
-        drop = DashedLine([LOOP_L['xb'], LOOP_L['ytop'] - .1, 0], [w.strip.bx[0] - .5, .42, 0], color=YELLOW,
-                          stroke_width=3, dash_length=.12).set_opacity(.75)
+        drop = drop_line()
         self.play(tok.u.animate.set_value(u_at(LOOP_L, 2)), FadeIn(drop), FadeIn(chain), run_time=1.5, rate_func=smooth)
         self.at("drops them off")
         e1, e2 = Dot(radius=.075, color=YELLOW), Dot(radius=.075, color=YELLOW)
         e1.move_to(tok.get_center() + LEFT * .08)
         e2.move_to(tok.get_center() + RIGHT * .08)
         tgt = np.array([w.strip.bx[0] - .1, .1, 0.])
-        self.play(tok.ovr.animate.set_value(0.0), e1.animate.move_to(tgt + LEFT * .08),
-                  e2.animate.move_to(tgt + RIGHT * .08), run_time=.8)
+        self.play(tok.ovr.animate.set_value(0.0), *[MoveAlongPath(e, VMobject().set_points_as_corners([e.get_center()] + [np.array([x, y, 0.]) for x, y in DROP[1:]] + [tgt + d])) for e, d in ((e1, LEFT * .08), (e2, RIGHT * .08))], run_time=.9)
         self.play(Indicate(w.strip.blocks[0], color=YELLOW, scale_factor=1.06), FadeOut(e1), FadeOut(e2),
                   w.strip.run.animate.set_value(1.0), run_time=.5)
         self.at("leaves as")
@@ -494,13 +517,10 @@ class S03Glycolysis(SpokenScene):
         w.add_to(self)
         self.add(w.loop.toks)
         self.at("empty nad")
-        need = T("needs NAD+", 26, PURPLE).move_to([WX, WY - .38, 0])
+        need = T("needs NAD+", 23, PURPLE).move_to([WX + .36, WY - .08, 0])
         self.play(w.veil.animate.set_fill(opacity=.55), FadeIn(need), Indicate(toks[0], color=PURPLE), run_time=1.0)
         self.at("every glucose")
-        glu = chip("glucose", TEXT, 24).move_to([WX, 2.18, 0])
-        self.play(FadeIn(glu, shift=DOWN * .15), run_time=.4)
-        self.wait(.3)
-        self.play(glu.animate.scale(.35).move_to([WX, WY + .55, 0]).set_opacity(0), run_time=.8)
+        self.play(Indicate(w.wheel.ends[0], color=TEXT, scale_factor=1.25), run_time=1.1)
         self.at("hands electrons to nad")
         toks[0].ovr.set_value(0.0)
         toks[1].ovr.set_value(0.0)
@@ -554,6 +574,7 @@ class S04Mud(SpokenScene):
         cell, st = bacterium()
         bname = label("bacterium (schematic)", 2.3, -3.1, 24)
         self.remove(*[m for m in self.mobjects if m not in everything])
+        w.wheel.dots.clear_updaters()
         self.play(*[FadeOut(m) for m in everything], run_time=.7)
         self.add(st.elec)
         self.play(FadeIn(cell), FadeIn(bname), run_time=.8)
@@ -733,6 +754,7 @@ class S09Reveal(SpokenScene):
         w.loop.jit.set_value(0.0)
         self.play(w.loop.jam.animate.set_value(0.0), w.loop.morph.animate.set_value(1.0),
                   w.loop.speed.animate.set_value(.2), w.counter.nad.animate.set_value(.35), run_time=2.0)
+        self.play(*[Transform(c, chip("lactic acid", TEXT, 24).move_to([-.72, c.get_y(), 0])) for c in stack], run_time=.7)
         self.at("glycolysis restarts")
         w.atp_rate.resume_updating()
         self.play(w.wheel.spin.animate.set_value(1.0), w.counter.nad.animate.set_value(1.0), run_time=1.6)

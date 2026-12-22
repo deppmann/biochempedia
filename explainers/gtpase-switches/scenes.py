@@ -41,16 +41,17 @@ def membrane(receptor_on=False):
     bar = RoundedRectangle(width=12.4, height=0.42, corner_radius=0.18,
                            stroke_color=BLUE, fill_color=BLUE, fill_opacity=0.18,
                            stroke_width=3).move_to([0, 2.55, 0])
-    stalk = Line([-4.35, 2.5, 0], [-4.35, 1.3, 0], color=TEAL if receptor_on else SLATE,
-                 stroke_width=9)
-    cup = Arc(radius=0.62, start_angle=PI, angle=PI, arc_center=[-4.35, 1.25, 0],
-              color=TEAL if receptor_on else SLATE, stroke_width=9)
-    receptor = VGroup(stalk, cup)
-    ligand = Dot([-4.35, 3.15, 0], radius=0.22, color=TEAL)
+    col = TEAL if receptor_on else SLATE
+    # seven passes through the membrane: cup on the OUTER face for the hormone, inner side in the cytosol, where it meets the G protein
+    cup = Arc(radius=0.36, start_angle=PI, angle=PI, arc_center=[-4.35, 3.24, 0], color=col, stroke_width=9)
+    stalk = VGroup(*[Line([-4.35 + 0.175 * k, 2.88 + 0.012 * k * k, 0], [-4.35 + 0.175 * k, 1.66, 0], color=col, stroke_width=6) for k in range(-3, 4)])
+    inner = RoundedRectangle(width=1.60, height=1.34, corner_radius=0.2, color=col, stroke_width=5, fill_color=col, fill_opacity=0.35).move_to([-4.05, 0.97, 0])
+    receptor = VGroup(stalk, inner, cup)
+    ligand = Dot([-4.35, 3.20, 0], radius=0.22, color=TEAL)
     if not receptor_on:
         ligand.set_opacity(0.22)
-        ligand.move_to([-5.35, 3.15, 0])
-        receptor.set_opacity(0.55)
+        ligand.move_to([-5.5, 3.35, 0])
+        receptor.set_stroke(opacity=0.7)
     return VGroup(bar, receptor, ligand)
 
 
@@ -81,6 +82,8 @@ def switch_block(on=False, at=(-0.7, -0.35, 0), with_token=True):
         g.add(token)
         g.token = token
     g.body, g.label = body, label
+    edge = body.get_top() + LEFT * (body.width / 2 - 0.35)
+    g.add_to_back(Line(edge + UP * 0.02, [edge[0], 2.32, 0], color=BLUE, stroke_width=5))      # lipid anchor in the inner leaflet
     return g
 
 
@@ -162,12 +165,12 @@ class S01Title(TitleCard):
 class S02Off(MovingSpokenScene):
     def construct(self):
         mem = membrane(False)
-        block = switch_block(False, at=(-0.65, -0.45, 0), with_token=False)
-        token = nucleotide("GDP", [-0.65, -0.55, 0], 0.9)
-        grip_l = Arc(radius=0.65, start_angle=-PI / 2, angle=PI, color=SLATE,
-                     stroke_width=8).move_to([-1.7, -0.5, 0])
-        grip_r = Arc(radius=0.65, start_angle=PI / 2, angle=PI, color=SLATE,
-                     stroke_width=8).move_to([0.4, -0.5, 0])
+        block = switch_block(False, at=(-1.4, -0.45, 0), with_token=False)
+        token = nucleotide("GDP", [-1.4, -0.55, 0], 0.9)
+        grip_l = Arc(radius=0.65, start_angle=PI / 2, angle=PI, color=SLATE,
+                     stroke_width=8).move_to([-2.45, -0.5, 0])
+        grip_r = Arc(radius=0.65, start_angle=-PI / 2, angle=PI, color=SLATE,
+                     stroke_width=8).move_to([-0.35, -0.5, 0])
         load = ValueTracker(0.06)
         gauge = dial(load, center=[4.35, -0.25, 0], radius=1.25,
                      label="exchange", color=TEAL, size=32)
@@ -193,36 +196,33 @@ class S02Off(MovingSpokenScene):
 class S03Gef(MovingSpokenScene):
     def construct(self):
         mem = membrane(True)
-        block = switch_block(False, at=(-0.65, -0.45, 0), with_token=False)
-        gdp = nucleotide("GDP", [-0.65, -0.55, 0], 0.9)
+        block = switch_block(False, at=(-1.4, -0.45, 0), with_token=False)
+        gdp = nucleotide("GDP", [-1.4, -0.55, 0], 0.9)
         grip = VGroup(
-            Arc(radius=0.65, start_angle=-PI / 2, angle=PI, color=SLATE, stroke_width=8).move_to([-1.55, -0.5, 0]),
-            Arc(radius=0.65, start_angle=PI / 2, angle=PI, color=SLATE, stroke_width=8).move_to([0.25, -0.5, 0]))
-        pulse_dot = Dot([-4.35, 1.4, 0], radius=0.18, color=TEAL)
-        gef = boxed_label("GEF", TEAL, 30).move_to([-4.35, -0.15, 0])
+            Arc(radius=0.65, start_angle=PI / 2, angle=PI, color=SLATE, stroke_width=8).move_to([-2.3, -0.5, 0]),
+            Arc(radius=0.65, start_angle=-PI / 2, angle=PI, color=SLATE, stroke_width=8).move_to([-0.5, -0.5, 0]))
+        gef = T("GEF", 34, TEXT, weight=BOLD).move_to([-4.12, 0.97, 0]).set_z_index(3)
         pool = VGroup(*[Dot([2.8 + 0.75 * (i % 4), -1.9 + 0.7 * (i // 4), 0],
                                   radius=0.16, color=GOLD) for i in range(8)])
         for i, tok in enumerate(pool):
             bob(tok, amp=0.05, speed=1.5, seed=i)
         self.add(mem, block, gdp, grip, pool)
         self.at("acts as a guanine")
-        self.play(FadeIn(gef), pulse_dot.animate.move_to([-4.35, 0.0, 0]), run_time=1.5)
+        self.play(FadeIn(gef), Indicate(mem[1], color=TEAL, scale_factor=1.03), run_time=1.5)
         self.at("opens the grip")
-        self.play(grip[0].animate.shift(LEFT * 0.45), grip[1].animate.shift(RIGHT * 0.45),
-                  pulse_dot.animate.move_to([-0.65, 0.1, 0]), run_time=1.0)
+        self.play(grip[0].animate.shift(LEFT * 0.45), grip[1].animate.shift(RIGHT * 0.45), run_time=1.0)
         self.at("GDP release")
-        self.play(gdp.animate.move_to([-1.3, -2.45, 0]).set_opacity(0.25), run_time=1.2)
+        self.play(gdp.animate.move_to([-2.05, -2.45, 0]).set_opacity(0.25), run_time=1.2)
         self.at("GTP far more plentiful")
         self.play(LaggedStart(*[Indicate(t, color=GOLD, scale_factor=1.05) for t in pool], lag_ratio=0.08), run_time=1.2)
         chosen = nucleotide("GTP", [3.35, -1.55, 0], 0.9)
         self.add(chosen)
         self.at("takes the empty place")
-        self.play(chosen.animate.move_to([-0.65, -0.55, 0]), run_time=1.4)
+        self.play(chosen.animate.move_to([-1.4, -0.55, 0]), run_time=1.4)
         self.at("receptor promotes exchange")
-        arrow = Arrow([-3.85, 0.4, 0], [-1.8, -0.1, 0], color=TEAL, stroke_width=5, buff=0.15)
-        self.play(GrowArrow(arrow), FadeOut(pulse_dot), run_time=1.0)
+        self.play(Indicate(VGroup(mem[1], gef), color=TEAL, scale_factor=1.03), run_time=1.0)
         self.at("does not hand over")
-        self.play(FadeOut(arrow), Indicate(pool, color=GOLD, scale_factor=1.02), run_time=1.0)
+        self.play(Indicate(pool, color=GOLD, scale_factor=1.02), run_time=1.0)
         self.finish()
 
 
@@ -236,7 +236,7 @@ class S04On(MovingSpokenScene):
         dial_on = target_dial(True, [4.35, -0.65, 0])
         self.add(mem, off, dial_off)
         self.at("changes the protein's shape")
-        self.play(Transform(off, on), FadeOut(dial_off), run_time=1.1)
+        self.play(Transform(off, on), FadeOut(dial_off, run_time=0.5), run_time=1.1)
         self.remove(dial_off)
         self.play(FadeIn(dial_on), run_time=0.3)
         self.at("activity trace rises")
@@ -249,13 +249,20 @@ class S04On(MovingSpokenScene):
         self.add(live, dot, tag)
         self.play(t.animate.set_value(3.2), run_time=2.0, rate_func=linear)
         self.at("target beside it switches")
-        self.play(Indicate(dial_off, color=GOLD, scale_factor=1.03), t.animate.set_value(4.7), run_time=1.4)
+        self.play(Indicate(dial_on, color=GOLD, scale_factor=1.03), t.animate.set_value(4.7), run_time=1.4)
         self.at("state we will time")
-        interval = Brace(Line(P.pt(0.55, 0.82), P.pt(5.3, 0.82)), UP, color=GOLD)
-        ilab = T("GTP-bound interval", 28, GOLD).move_to([0.7, 2.0, 0])
-        self.play(GrowFromCenter(interval), FadeIn(ilab), t.animate.set_value(6.0), run_time=1.6)
+        interval = Brace(Line(P.pt(0.55, 0.82), P.pt(8, 0.82)), UP, color=GOLD)
+        ilab = T("GTP-bound interval", 28, GOLD).move_to([1.9, 1.2, 0])
+        self.play(GrowFromCenter(interval), FadeIn(ilab), t.animate.set_value(8.0), run_time=1.6)
         self.at("Alpha and Beta Gamma")
-        self.play(t.animate.set_value(8.0), Indicate(off, color=GOLD, scale_factor=1.02), run_time=2.0)
+        bg = RoundedRectangle(width=2.5, height=0.95, corner_radius=0.25, color=BLUE, stroke_width=5, fill_color=BLUE, fill_opacity=0.2).move_to([0.2, 1.16, 0])
+        bg = VGroup(Line([0.2, 1.64, 0], [0.2, 2.32, 0], color=BLUE, stroke_width=5), bg, T("beta-gamma", 26, BLUE, weight=BOLD).move_to(bg))
+        alpha = T("G alpha", 32, GOLD, weight=BOLD).move_to(off.label)
+        self.play(FadeOut(VGroup(P.axes, live, dot, tag, interval, ilab)), swap(off.label, alpha, run_time=0.5), run_time=0.5)
+        off.remove(off.label)
+        self.play(FadeIn(bg, run_time=0.4), bg.animate.shift(RIGHT * 2.0), VGroup(off, alpha).animate.shift(RIGHT * 0.55), run_time=1.0)
+        to = VGroup(Arrow([1.62, -0.95, 0], [2.98, -0.95, 0], color=GOLD, stroke_width=6, buff=0), Arrow([3.42, 1.16, 0], [4.10, 1.16, 0], color=BLUE, stroke_width=6, buff=0), T("another target", 28, BLUE).move_to([5.35, 1.16, 0]))
+        self.play(FadeIn(to), run_time=0.5)
         self.finish()
 
 
@@ -268,7 +275,7 @@ class S05Cut(MovingSpokenScene):
         pulse(tr[1], base=7, amp=1.5, speed=2.6)
         self.add(mem, on, target, tr)
         self.at("also an enzyme")
-        enzyme = boxed_label("GTPase", GOLD, 30).move_to([-4.5, -2.55, 0])
+        enzyme = T("is a GTPase", 28, GOLD).move_to([-1.2, -0.21, 0])
         self.play(FadeIn(enzyme), run_time=0.8)
         self.at("After a variable weight")
         self.play(on.animate.shift(UP * 0.05), rate_func=there_and_back, run_time=1.8)
@@ -283,7 +290,7 @@ class S05Cut(MovingSpokenScene):
         off_target = target_dial(False, [4.35, -0.65, 0])
         fallen = activity_trace(4.8, False, y=1.35, x0=-2.1, color=SLATE)
         self.play(Succession(FadeOut(on, run_time=0.35), FadeIn(off, run_time=0.55)),
-                  Transform(tr, fallen), FadeOut(enzyme), run_time=1.2)
+                  Transform(tr, fallen), FadeOut(enzyme, run_time=0.3), run_time=1.2)
         self.play(ReplacementTransform(target, off_target), run_time=0.6)
         self.at("Cutting always returns")
         self.play(Indicate(off.token, color=SLATE, scale_factor=1.12), run_time=1.2)
@@ -432,16 +439,16 @@ class S11Scope(MovingSpokenScene):
         def mini_switch(x):
             body = RoundedRectangle(width=1.75, height=1.25, corner_radius=0.22,
                                     color=GOLD, stroke_width=4, fill_color=GOLD,
-                                    fill_opacity=0.17).move_to([x, -0.65, 0])
+                                    fill_opacity=0.17).move_to([x, 1.2, 0])
             label = T("GTP", 24, GOLD).move_to(body)
-            return VGroup(body, label)
-        switches = VGroup(*[mini_switch(-2.7 + 2.5 * i) for i in range(3)])
+            return VGroup(body, label, Line([x, 1.83, 0], [x, 2.32, 0], color=BLUE, stroke_width=5))
+        switches = VGroup(*[mini_switch(-2.3 + 2.5 * i) for i in range(3)])
         target = target_dial(True, [4.75, -0.55, 0]).scale(0.78)
         messengers = VGroup(*[Dot([3.3 + 0.45 * (i % 4), -1.7 - 0.4 * (i // 4), 0],
                                      radius=0.11, color=TEAL) for i in range(8)])
         self.play(FadeIn(mem), FadeIn(switches), run_time=1.1)
         self.at("other clocks")
-        clocks_text = T("other pathway clocks", 32, TEXT).move_to([0.4, 1.45, 0])
+        clocks_text = T("other pathway clocks", 32, TEXT).move_to([0.2, -0.2, 0])
         clocks = VGroup(BackgroundRectangle(clocks_text, color=BG, fill_opacity=0.95, buff=0.12), clocks_text)
         self.play(FadeIn(clocks), run_time=0.7)
         self.at("Receptors can reload")
@@ -452,10 +459,10 @@ class S11Scope(MovingSpokenScene):
         self.play(FadeIn(messengers), run_time=0.5)
         self.play(LaggedStart(*[FadeOut(d, shift=DOWN * 0.25) for d in messengers], lag_ratio=0.12), run_time=1.4)
         self.at("clocks also shape")
-        self.play(VGroup(mem[1], switches[0], switches[2], target).animate.set_opacity(0.28), run_time=1.0)
+        self.play(mem[1].animate.set_stroke(opacity=0.3), VGroup(switches[0], switches[2]).animate.set_stroke(opacity=0.3).set_fill(opacity=0.12), FadeOut(target), run_time=1.0)
         self.at("isolates a single")
         focus = SurroundingRectangle(switches[1], color=TEXT, buff=0.22, stroke_width=4)
-        span = Line([-1.25, -2.2, 0], [2.5, -2.2, 0], color=GOLD, stroke_width=10)
+        span = Line([-1.67, -1.5, 0], [2.08, -1.5, 0], color=GOLD, stroke_width=10)
         label = T("one loaded lifetime", 30, TEXT).next_to(span, DOWN, buff=0.18)
         self.play(Create(focus), Create(span), FadeIn(label), run_time=1.4)
         bob(switches[1], amp=0.035, speed=1.5)

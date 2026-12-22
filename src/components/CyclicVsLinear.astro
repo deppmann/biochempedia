@@ -40,7 +40,7 @@
 
   <p class="cvl-why" data-why role="status"></p>
 
-  <p class="cvl-foot">Two products, two jobs. Linear flow is the only mode that splits water and reduces NADP⁺, so it has to run — it is where the O₂ and all the NADPH come from. But the protons it delivers to the lumen buy slightly less than the 3 ATP the Calvin cycle spends for every 2 NADPH it consumes, so a leaf living on linear flow alone would slowly run out of ATP. Cyclic flow is the fix: route PSI's electrons back through b6f, pump protons without touching NADP⁺, and make ATP with no NADPH on the side. The chloroplast dials in just enough cyclic flow to balance the books at 3:2 — the same trick as topping up one currency without minting the other.</p>
+  <p class="cvl-foot">Two products, two jobs. Linear flow is the only mode that splits water and reduces NADP⁺, so it has to run — it is where the O₂ and all the NADPH come from. But the protons it delivers to the lumen buy slightly less than the 3 ATP the Calvin cycle spends for every 2 NADPH it consumes, so a leaf living on linear flow alone would slowly run out of ATP. Cyclic flow is the fix: route PSI's electrons back through b6f, pump protons without touching NADP⁺, and make ATP with no NADPH on the side. The chloroplast mixes in cyclic flow, along with other balancing routes, to reach 3:2 — the same trick as topping up one currency without minting the other.</p>
 </figure>
 
 <script>
@@ -125,7 +125,7 @@
 
     // proton/ATP note from b6f (every mode pumps; cyclic adds more)
     flowLine(svg, 170, 122, 170, 150, GOLD, 'cvl-ar-gold');
-    caption(svg, 170, 168, mode === 'linear' ? 'b6f H⁺ (most)' : 'more H⁺ → more ATP', GOLD_INK);
+    caption(svg, 170, 168, mode === 'linear' ? 'b6f H⁺ (most)' : mode === 'cyclic' ? 'b6f H⁺ (all)' : 'more H⁺ → more ATP', GOLD_INK);
 
     // mode title baseline
     const title = el('text', { x: 230, y: 193, 'text-anchor': 'middle', fill: INK, 'font-size': 12, 'font-weight': 700 });
@@ -144,7 +144,7 @@
       basis: 'Counting 4 electrons pulled from water (one O₂):',
       o2: '1 O₂', nadph: '2 NADPH', atp: `≈ ${(12 / H_PER_ATP).toFixed(1)} ATP (12 H⁺)`, photons: '8 (2 per e⁻: PSII + PSI)',
       ratio: `≈ ${(12 / H_PER_ATP).toFixed(1)} ATP : 2 NADPH — about 0.4 ATP short`, balanced: false,
-      why: 'Linear flow is the workhorse: water is split at PSII (releasing O₂), electrons run downhill through b6f to PSI and on to ferredoxin, which reduces NADP⁺ to NADPH. Four electrons put 12 H⁺ in the lumen — 4 from water, 8 from the Q-cycle — and at 14 H⁺ per 3 ATP that buys only about 2.6 ATP for every 2 NADPH. The Calvin cycle wants 3. Pure linear flow cannot pay the carbon-fixing bill on its own.',
+      why: 'Linear flow is the workhorse: water is split at PSII (releasing O₂), electrons run downhill through b6f to PSI, where a second photon lifts them on to ferredoxin, which reduces NADP⁺ to NADPH. Four electrons put 12 H⁺ in the lumen — 4 from water, 8 from the Q-cycle — and at 14 H⁺ per 3 ATP that buys only about 2.6 ATP for every 2 NADPH. The Calvin cycle wants 3. Pure linear flow cannot pay the carbon-fixing bill on its own.',
     },
     cyclic: {
       basis: 'Counting 2 electrons sent once around the PSI loop:',
@@ -156,7 +156,7 @@
       basis: 'Counting 4 linear electrons + 1 electron looped through cyclic flow:',
       o2: '1 O₂', nadph: '2 NADPH', atp: '3 ATP (14 H⁺)', photons: '≈ 9 (8 + 1 looped)',
       ratio: '3 ATP : 2 NADPH — balanced', balanced: true,
-      why: 'This is what a working leaf does. Linear flow supplies all the O₂ and NADPH plus 12 H⁺; sending roughly one extra electron around the cyclic loop for every four that run the linear path pumps the missing 2 H⁺. Total 14 H⁺ → 3 ATP alongside 2 NADPH: exactly the Calvin cycle\'s 3:2 per CO₂. (The real share of cyclic flow shifts with light and demand; this is the minimum bookkeeping.)',
+      why: 'This is what a working leaf does. Linear flow supplies all the O₂ and NADPH plus 12 H⁺; sending roughly one extra electron around the cyclic loop for every four that run the linear path pumps the missing 2 H⁺. Total 14 H⁺ → 3 ATP alongside 2 NADPH: exactly the Calvin cycle\'s 3:2 per CO₂. (The real share of cyclic flow shifts with light and demand; this is the simplest bookkeeping, with cyclic flow alone filling the gap.)',
     },
   };
 

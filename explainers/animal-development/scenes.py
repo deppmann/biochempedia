@@ -740,12 +740,13 @@ class S13Conklin(EggScene):
         self.start_egg(0, outline=True)
         cap = put(lab("Edwin Conklin, 1905; sea squirt (Styela)", size=30), 0, 3.4, max_w=11)
         self.at("Edwin Conklin watched")
-        self.play(FadeIn(cap), run_time=0.7)
-        # crescent: purple band on the right side of the egg
+        self.play(FadeIn(cap), FadeIn(put(lab("seen from below", color=GREY, size=28), EC[0], -3.4, max_w=5)), run_time=0.7)
+        # crescent: purple band at the future posterior side (drawn below), centred on the first cut
         self.at("Part of its cytoplasm is yellow")
         ang = np.linspace(-1.0, 1.0, 40)
-        outer = [to3(np.array([R * 0.97 * np.cos(a), R * 0.97 * np.sin(a)])) for a in ang]
-        inner = [to3(np.array([(R * 0.97 - 0.55 * np.cos(a * 0.9)) * np.cos(a), (R * 0.97 - 0.55 * np.cos(a * 0.9)) * np.sin(a)])) for a in ang[::-1]]
+        dn = lambda q: np.array([q[1], -q[0]])   # quarter turn: right -> down
+        outer = [to3(dn([R * 0.97 * np.cos(a), R * 0.97 * np.sin(a)])) for a in ang]
+        inner = [to3(dn([(R * 0.97 - 0.55 * np.cos(a * 0.9)) * np.cos(a), (R * 0.97 - 0.55 * np.cos(a * 0.9)) * np.sin(a)])) for a in ang[::-1]]
         cres = Polygon(*(outer + inner), stroke_width=0, fill_color=PURPLE, fill_opacity=0.9).set_z_index(5)
         self.play(FadeIn(cres, scale=0.9), run_time=1.0)
         cl = put(lab("yellow crescent, drawn", color=PURPLE, size=30), 3.6, 0.6, max_w=5.8)
@@ -754,13 +755,14 @@ class S13Conklin(EggScene):
         self.play(FadeIn(cl), FadeIn(cl2), run_time=0.7)
         self.at("He followed it cell by cell")
         self.play(FadeOut(cl), FadeOut(cl2), run_time=0.4)
-        for k in (1, 2, 3):
-            self.split_to(k, run=0.6)
-        # outline the crescent cells at 8 cells
-        crest_cells = [i for i, c in enumerate(STAGES[3]) if c["rect"][1] > 0.4 * R and abs((c["rect"][2] + c["rect"][3]) / 2) < 0.6 * R]
+        for k in (1, 2):
+            self.split_to(k, run=0.8)
+            self.wait(0.3)
+        # outline the two cells that share the crescent
+        crest_cells = [i for i, c in enumerate(STAGES[2]) if c["rect"][2] < -0.5 * R]
         ol = VGroup()
         for i in crest_cells:
-            ol.add(Polygon(*[to3(p) for p in STAGES[3][i]["pts"]], stroke_color=PURPLE, stroke_width=7, fill_opacity=0).set_z_index(6))
+            ol.add(Polygon(*[to3(p) for p in STAGES[2][i]["pts"]], stroke_color=PURPLE, stroke_width=7, fill_opacity=0).set_z_index(6))
         self.play(Create(ol), run_time=0.6)
         self.at("It ended up mainly")
         # larva: head circle + tail with muscle band
@@ -774,9 +776,8 @@ class S13Conklin(EggScene):
         self.play(FadeIn(larva, shift=LEFT * 0.3), run_time=0.9)
         self.at("tail muscle")
         self.play(FadeIn(muscle), run_time=0.7)
-        ml = put(lab("tail muscle", color=RED, size=32), 4.4, hy - 1.0)
-        path = DashedLine([EC[0] + R * 0.95, EC[1] + 0.2, 0], [hx - 0.8, hy, 0], color=PURPLE, stroke_width=5).set_z_index(8)
-        path2 = DashedLine([hx + 0.85, hy, 0], [hx + 1.1, hy, 0], color=PURPLE, stroke_width=5)
+        ml = put(lab("tail muscle", color=RED, size=32), 4.4, hy + 1.0)
+        path = DashedVMobject(CubicBezier([EC[0] + 1.75, EC[1] - 1.95, 0], [EC[0] + 3.6, EC[1] - 2.9, 0], [4.0, EC[1] - 2.6, 0], [4.3, hy - 0.2, 0], color=PURPLE, stroke_width=5), num_dashes=26).set_z_index(8)
         self.play(FadeIn(ml), Create(path), run_time=1.2)
         self.play(Indicate(muscle, color=RED, scale_factor=1.04), run_time=1.0)
         self.finish()
@@ -785,7 +786,7 @@ class S13Conklin(EggScene):
 class S14Limit(EggScene):
     def construct(self):
         # carried: the egg, crescent cells and larva from the previous scene fade into two panels
-        self.start_egg(3, outline=False, motes=False)
+        self.start_egg(2, outline=False, motes=False)
         self.play(FadeOut(VGroup(*self.cm)), run_time=0.2)
         self.at("But following a color")
         pl = RoundedRectangle(corner_radius=0.2, width=6.0, height=5.0, stroke_color=GREY, stroke_width=3).move_to([-3.3, -0.1, 0])
@@ -795,10 +796,10 @@ class S14Limit(EggScene):
         self.play(FadeIn(pl), FadeIn(pr), FadeIn(l1), FadeIn(l2), run_time=0.9)
         # left: crescent -> muscle, dotted path ticked
         e = Circle(radius=0.7, color=CREAM, fill_color=CREAM, fill_opacity=1, stroke_width=0).move_to([-5.0, 0.2, 0])
-        cr = Arc(radius=0.7, start_angle=-0.8, angle=1.6, color=PURPLE, stroke_width=14).move_to([-4.65, 0.2, 0])
-        cr.move_to(e.get_center() + RIGHT * 0.6)
+        cr = Arc(radius=0.7, start_angle=-PI / 2 - 0.8, angle=1.6, color=PURPLE, stroke_width=14).move_to([-4.65, 0.2, 0])
+        cr.move_to(e.get_center() + DOWN * 0.6)
         mus = RoundedRectangle(corner_radius=0.1, width=1.3, height=0.5, stroke_color=RED, stroke_width=4, fill_color=RED, fill_opacity=0.45).move_to([-1.9, 0.2, 0])
-        dp = DashedLine([-4.0, 0.2, 0], [-2.7, 0.2, 0], color=PURPLE, stroke_width=5)
+        dp = DashedLine([-4.4, -0.35, 0], [-2.65, 0.1, 0], color=PURPLE, stroke_width=5)
         tick = Text("✓", font_size=90, color=GREEN).move_to([-3.3, -1.3, 0])
         self.play(FadeIn(e), FadeIn(cr), run_time=0.4)
         self.play(Create(dp), FadeIn(mus), run_time=0.8)

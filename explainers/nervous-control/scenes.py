@@ -114,12 +114,12 @@ def rect(x0, x1, y, h, color, op=0.85):
 
 # ------------------------------------------------------------------ leg world
 K = W(1.5, 0.6)
-S_PT = W(0.5, 0.98)
+S_PT = W(0.2, 0.8)   # the spindle lies inside the muscle
 SENS = [W(0.5, 0.98), W(-0.2, 1.7), W(-3.95 + 0.0, 1.7)]
-SENS = [P(S_PT[0], S_PT[1]), W(-0.2, 1.7), W(-4.95, 1.7)]
-MOTOR = [W(-4.95, 0.1), W(-2.9, 0.1), W(-1.6, 0.4)]
-STN = [S_PT, W(-2.2, 1.7), W(-4.4, 0.9) + P(0.0, 0.0), W(-3.4, 0.1), W(-1.0, 0.45)]
-STN[2] = W(-5.4, 0.9)
+SENS = [P(S_PT[0], S_PT[1]), W(-0.2, 1.7), W(-4.95, 1.7), W(-5.4, 1.25), W(-5.4, 0.8)]
+MOTOR = [W(-5.4, 0.0), W(-2.9, 0.0), W(-1.7, 0.78)]
+STN = [S_PT, W(-4.3, 1.7), W(-4.4, 0.9) + P(0.0, 0.0), W(-5.4, 0.0), W(-1.0, 0.8)]   # the motor cell body lies in the cord
+STN[2] = W(-5.4, 0.5)
 CORD_C = W(-5.4, 0.7)
 STN_COL = [TEAL, BLUE, CORD_GREY, ORANGE, RED]
 TOP_X = [-5.4, -2.7, 0.0, 2.7, 5.4]
@@ -128,32 +128,42 @@ TOP_X = [-5.4, -2.7, 0.0, 2.7, 5.4]
 def leg_parts():
     thigh = RoundedRectangle(corner_radius=0.5, width=4.6, height=1.3, stroke_color=GREY, stroke_width=3,
                              fill_color=SKIN, fill_opacity=1).move_to(W(-0.5, 0.6))
-    quad = Ellipse(width=3.2, height=0.7, color=RED, stroke_width=3, fill_opacity=0.28).move_to(W(-0.6, 0.45))
+    quad = Ellipse(width=3.2, height=0.7, color=RED, stroke_width=3, fill_opacity=0.28).move_to(W(-0.6, 0.8))
     shin = RoundedRectangle(corner_radius=0.35, width=0.85, height=2.8, stroke_color=GREY, stroke_width=3,
                             fill_color=SKIN, fill_opacity=1).move_to(W(1.5, -0.5))
     foot = RoundedRectangle(corner_radius=0.15, width=1.0, height=0.35, stroke_color=GREY, stroke_width=3,
                             fill_color=SKIN, fill_opacity=1).move_to(W(1.9, -1.75))
-    lower = VGroup(shin, foot)
+    # the tendon below the kneecap is the one that is tapped
+    lower = VGroup(shin, foot, pline([W(1.93, 0.42), W(1.88, -0.15)], NERVE, 6))
     cap = Circle(radius=0.22, stroke_color=GREY, stroke_width=3, fill_color=SKIN, fill_opacity=1).move_to(W(1.95, 0.6))
+    cap = VGroup(pline([W(0.55, 0.82), W(1.35, 0.95), W(1.86, 0.78)], NERVE, 6), cap)
     return thigh, quad, lower, cap
 
 
 def cord_mob():
-    return RoundedRectangle(corner_radius=0.4, width=0.9, height=3.6, stroke_color=CORD_GREY, stroke_width=4,
-                            fill_color=CORD_GREY, fill_opacity=0.22).move_to(CORD_C)
+    """The cord cut across, back side up: white matter, the gray horns, the canal. Sensory fibers come in at the back
+    (top), motor fibers go out at the front (bottom); this reflex runs in the right half of the drawing."""
+    c = CORD_C + P(-0.62, -0.1)
+    ho = dict(stroke_width=0, fill_color=CORD_GREY, fill_opacity=0.3)
+    gray = VGroup()
+    for sd in (-1, 1):
+        gray.add(Ellipse(width=0.34, height=1.1, **ho).rotate(-sd * 0.25).move_to(c + P(sd * 0.55, 0.55)),
+                 Ellipse(width=0.8, height=0.95, **ho).move_to(c + P(sd * 0.6, -0.45)))
+    gray.add(Rectangle(width=1.0, height=0.26, **ho).move_to(c), Circle(radius=0.07, stroke_width=0, fill_color=BG, fill_opacity=1).move_to(c))
+    return VGroup(Ellipse(width=2.55, height=2.75, stroke_color=CORD_GREY, stroke_width=4, fill_color=CORD_GREY, fill_opacity=0.12).move_to(c), gray)
 
 
 def inner_cord(blue=True, orange=True):
     g = VGroup()
     if blue:
-        g.add(pline([W(-4.95, 1.7), W(-5.4, 1.25)], BLUE, 7))
+        g.add(pline([W(-4.95, 1.7), W(-5.4, 1.25), W(-5.4, 0.8)], BLUE, 7))
     if orange:
-        g.add(pline([W(-5.4, 0.55), W(-4.95, 0.1)], ORANGE, 7))
+        g.add(pline([W(-5.4, 0.2), W(-5.4, 0.0)], ORANGE, 7))
     return g
 
 
 def tick():
-    return Rectangle(width=0.5, height=0.14, stroke_width=0, fill_color=WHITE, fill_opacity=1).move_to(W(-5.4, 0.9))
+    return VGroup(*[Rectangle(width=0.42, height=0.07, stroke_width=0, fill_color=WHITE, fill_opacity=1).move_to(W(-5.4, 0.5 + d)) for d in (-0.08, 0.08)])   # two faces and a gap, not a minus sign
 
 
 def station(i, filled):
@@ -328,7 +338,7 @@ class S02Route(SpokenScene):
         dots[1].clear_updaters(); dots[1].set_opacity(1)
         self.remove(rings[1])
         self.at("spinal cord")
-        cl = T("spinal cord", 28, CORD_GREY).move_to(CORD_C + P(0, -2.2))
+        cl = T("spinal cord, cut across", 28, CORD_GREY).move_to(CORD_C + P(-0.4, -1.95))
         self.play(FadeIn(cl), cord.animate.set_stroke(WHITE), run_time=0.5)
         self.play(cord.animate.set_stroke(CORD_GREY), run_time=0.5)
         self.add(runner(SENS, GOLD, 2.4, 0.0))
@@ -357,7 +367,7 @@ class S03Route2(SpokenScene):
         gd = Dot(radius=0.15, color=GOLD).move_to(W(-4.95, 1.7))
         self.add(gd)
         self.play(gd.animate.move_to(W(-5.4, 1.25)), run_time=0.5, rate_func=linear)
-        self.play(FadeIn(tk, scale=2.0), gd.animate.move_to(W(-5.4, 0.55)), run_time=0.7, rate_func=linear)
+        self.play(FadeIn(tk, scale=2.0), gd.animate.move_to(W(-5.4, 0.25)), run_time=0.7, rate_func=linear)
         syn = T("1 synapse", 28, WHITE).move_to(W(-5.4, -1.6))
         self.play(FadeIn(syn), Flash(tk, color=WHITE, flash_radius=0.5), run_time=0.7)
         self.at("A motor neuron")
@@ -755,6 +765,7 @@ class S12Sum(SpokenScene):
         self.play(FadeIn(ls), run_time=0.5)
         self.add(ripple(STN[2], CORD_GREY, 0.3, 0.9))
         self.at("each synapse")
+        self.remove(gd)
         self.add(tk)
         self.play(FadeIn(b_t, scale=2.0), Flash(tk, color=WHITE, flash_radius=0.5), run_time=0.6)
         lt = T("about 1 ms, model", 28, WHITE).move_to(P((SX1 + TX1) / 2 + 0.2, BAR_Y + 1.15))
