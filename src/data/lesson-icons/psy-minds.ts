@@ -26,6 +26,11 @@ const lid = (x: number, y: number, w: number) => p(`M${x - w} ${y} Q${x} ${n1(y 
 const rect = (x: number, y: number, w: number, h: number, extra = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5" ${extra}/>`;
 
 export const ICONS: Record<string, IconArt> = {
+  'be-the-brain': {
+    label: 'A head in profile with an accent swirl for the brain, and a dashed line running from it to a hand reaching for a cup',
+    ink: head(1, 3) + p('M39 30 H52 L50 46 H41 Z') + p('M22 52 H31 C34 52 36 50 38 47'),
+    gold: ap('M9 17 C8 11 14 8 18 11 C22 8 28 11 26 16 C28 20 23 23 19 21 C15 24 9 22 9 17 Z M18 11 V21') + ap('M14 26 V44 Q14 52 21 52', 'stroke-dasharray="2 3"'),
+  },
   'blind-spot-hunt': {
     label: 'An index card with a cross and a dot, the dot fading into a dashed ring where the blind spot hides it, and one eye looking on',
     ink: rect(4, 6, 48, 26) + p('M14 14 V24 M9 19 H19') + eye(18, 44, 9),
