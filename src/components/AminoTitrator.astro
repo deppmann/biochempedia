@@ -226,9 +226,9 @@ const { float = 'right', title = 'Try it: titration curve' } = Astro.props;
       const q = chargeAt(pH);
       const atPI = Math.abs(pH - pI) < 0.05;
       const note = atPI ? 'at the pI: net charge about zero' : q > 0.005 ? 'net positive — pH is below the pI' : q < -0.005 ? 'net negative — pH is above the pI' : 'essentially neutral';
-      readout.innerHTML = `pH <strong>${pH.toFixed(2)}</strong> · net charge <strong>${signed(q)}</strong> <span class="titr-species-name">(${note})</span>`;
-      svg.setAttribute('aria-valuenow', pH.toFixed(2));
-      svg.setAttribute('aria-valuetext', `pH ${pH.toFixed(2)}, net charge ${signed(q).replace('−', 'minus ')}`);
+      readout.innerHTML = `pH <strong>${(Math.round(pH * 100 + 1e-4) / 100).toFixed(2)}</strong> · net charge <strong>${signed(q)}</strong> <span class="titr-species-name">(${note})</span>`;
+      svg.setAttribute('aria-valuenow', (Math.round(pH * 100 + 1e-4) / 100).toFixed(2));
+      svg.setAttribute('aria-valuetext', `pH ${(Math.round(pH * 100 + 1e-4) / 100).toFixed(2)}, net charge ${signed(q).replace('−', 'minus ')}`);
 
       // species bar + the dominant form written out
       const fr = speciesFractions(pH);
@@ -254,7 +254,7 @@ const { float = 'right', title = 'Try it: titration curve' } = Astro.props;
       const [v0, k0] = order[0], [v1, k1] = order[1];
       formEl.innerHTML = v0 >= 0.9
         ? `Main form (${Math.round(v0 * 100)}%): ${describe(k0)}`
-        : `A mix — ${Math.round(v0 * 100)}% ${describe(k0)} and ${Math.round(v1 * 100)}% ${describe(k1)}. Near a pKa, a group is part-way through giving up its proton.`;
+        : `A mix — ${order.filter((o, j) => j < 2 || o[0] >= 0.05).map(([v, kk]) => `${Math.round(v * 100)}% ${describe(kk)}`).join(' and ')}. Near a pKa, a group is part-way through giving up its proton.`;
 
       // each switch's state and its share of the net charge, then the sum
       switchesEl.replaceChildren();

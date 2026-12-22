@@ -40,14 +40,14 @@
 
   <div class="dgl-lanes" data-lanes></div>
 
-  <svg class="dgl-converge" viewBox="0 0 380 150" role="img" aria-label="All three lanes converge on absorbable monomers; sugars and amino acids leave in the portal blood, while fat is rebuilt and leaves in the lymph" data-converge></svg>
+  <svg class="dgl-converge" viewBox="0 0 380 150" role="img" aria-label="All three lanes converge on absorbable monomers; sugars and amino acids leave in the portal blood, while long-chain fat is rebuilt and leaves in the lymph" data-converge></svg>
 
   <span class="dgl-panel-home" hidden data-panel-home></span>
   <div class="dgl-panel" role="status" aria-live="polite" data-panel>
     <p class="dgl-panel-empty">Click any stage above to see the enzyme, the bond it breaks, and where each macronutrient becomes absorbable.</p>
   </div>
 
-  <p class="dgl-foot">Three classes, three sets of enzymes, one reaction: hydrolysis. Carbohydrate ends as monosaccharides, protein as amino acids, fat as fatty acids and monoglycerides — all small enough to cross the gut wall. Carbs and protein head straight to the blood; fat is too bulky for capillaries, so it takes the scenic route through the lymph. And the protein side balances on a single switch: enteropeptidase flips trypsin on, trypsin flips the other proteases on. Knock that switch out and an infant can starve at a full table.</p>
+  <p class="dgl-foot">Three classes, three sets of enzymes, one reaction: hydrolysis. Carbohydrate ends as monosaccharides, protein as amino acids, fat as fatty acids and monoglycerides — all small enough to cross the gut wall. Sugars, amino acids, and short- and medium-chain fatty acids head straight to the blood; long-chain fat leaves as chylomicrons, too bulky for capillaries, so it takes the scenic route through the lymph. And the protein side balances on a single switch: enteropeptidase flips trypsin on, trypsin flips the other proteases on. Knock that switch out and an infant can starve at a full table.</p>
 </figure>
 
 <script>
@@ -85,11 +85,11 @@
 
   const PROTEIN: DStep[] = [
     { id: 'p-mouth', role: ['expose'], organ: 'Mouth', col: 0, enzyme: 'Mechanical only', bond: '-', condition: 'Chewing; no protease in saliva', product: 'Intact protein, smaller pieces', hook: 'Teeth start it, chemistry does not — protein digestion has no mouth enzyme.' },
-    { id: 'p-stomach', role: ['expose', 'switch'], organ: 'Stomach', col: 1, enzyme: 'Pepsinogen → pepsin', bond: 'peptide', condition: 'Acid unfolds the protein (exposes its bonds) and switches pepsinogen on: low pH 1.5–2.5 from the H⁺/K⁺-ATPase; autocatalytic activation (pepsin makes more pepsin)', product: 'Large peptides', hook: 'The acid is the activator. Drop the pH and the zymogen clips itself into pepsin — a chain reaction in a bath of acid.', drug: { name: 'omeprazole', mech: 'acid-activated prodrug that bonds covalently to the proton pump. It catches only actively secreting pumps, so full effect builds over about 3–5 days of daily doses, and acid returns only as the cell makes new pumps.' } },
-    { id: 'p-lumen', role: ['switch'], organ: 'Lumen', col: 2, enzyme: 'Trypsinogen → trypsin (by enteropeptidase) → activates chymotrypsin, elastase, carboxypeptidase', bond: 'peptide', condition: 'Enteropeptidase on the brush border flips the MASTER SWITCH; trypsin then activates every other pancreatic protease', product: 'Short peptides + some amino acids', hook: 'One switch runs the whole room: enteropeptidase turns on trypsin, and trypsin turns on everyone else.', ko: 'direct' },
-    { id: 'p-brush', role: ['cut'], organ: 'Brush border', col: 3, enzyme: 'Amino\u00adpeptidases', bond: 'peptide', condition: 'Surface peptidases trim from the N-terminus', product: 'Amino acids + di/tripeptides', hook: 'The last few cuts happen on the wall itself, not free in the lumen.', ko: 'downstream' },
-    { id: 'p-entero', role: ['move'], organ: 'Enterocyte', col: 4, enzyme: 'PepT1 importer + cytoplasmic peptidases', bond: 'peptide', condition: 'PepT1 pulls in di/tripeptides; cytoplasmic peptidases finish the job inside', product: 'Free amino acids', hook: 'You absorb whole di- and tripeptides, then finish digesting them indoors.', ko: 'downstream' },
-    { id: 'p-blood', role: ['move'], organ: 'Blood', col: 5, enzyme: 'Basolateral AA antiporters', bond: '-', condition: 'Amino acids exit the cell into the portal blood', product: 'Amino acids → blood', hook: 'Amino acids ship out through the portal vein — straight to the liver.', ko: 'downstream' },
+    { id: 'p-stomach', role: ['expose', 'switch', 'cut'], organ: 'Stomach', col: 1, enzyme: 'Pepsinogen → pepsin', bond: 'peptide', condition: 'Acid unfolds the protein (exposes its bonds) and switches pepsinogen on: low pH 1.5–2.5 from the H⁺/K⁺-ATPase; autocatalytic activation (pepsin makes more pepsin)', product: 'Large peptides', hook: 'The acid is the activator. Drop the pH and the zymogen clips itself into pepsin — a chain reaction in a bath of acid.', drug: { name: 'omeprazole', mech: 'acid-activated prodrug that bonds covalently to the proton pump. It catches only actively secreting pumps, so full effect builds over about 3–5 days of daily doses, and acid returns only as the cell makes new pumps.' } },
+    { id: 'p-lumen', role: ['switch', 'cut'], organ: 'Lumen', col: 2, enzyme: 'Trypsinogen → trypsin (by enteropeptidase) → activates chymotrypsin, elastase, carboxypeptidase', bond: 'peptide', condition: 'Enteropeptidase on the brush border flips the MASTER SWITCH; trypsin then activates every other pancreatic protease', product: 'Short peptides + some amino acids', hook: 'One switch runs the whole room: enteropeptidase turns on trypsin, and trypsin turns on everyone else.', ko: 'direct' },
+    { id: 'p-brush', role: ['cut'], organ: 'Brush border', col: 3, enzyme: 'Amino\u00adpeptidases', bond: 'peptide', condition: 'Surface peptidases trim from the N-terminus', product: 'Amino acids + di/tripeptides', hook: 'More cuts happen on the wall itself, not only free in the lumen.', ko: 'downstream' },
+    { id: 'p-entero', role: ['move', 'cut'], organ: 'Enterocyte', col: 4, enzyme: 'PepT1 importer + cytoplasmic peptidases', bond: 'peptide', condition: 'PepT1 pulls in di/tripeptides; cytoplasmic peptidases finish the job inside', product: 'Free amino acids', hook: 'You absorb whole di- and tripeptides, then finish digesting them indoors.', ko: 'downstream' },
+    { id: 'p-blood', role: ['move'], organ: 'Blood', col: 5, enzyme: 'Basolateral AA uniporters + antiporters', bond: '-', condition: 'Amino acids exit the cell into the portal blood', product: 'Amino acids → blood', hook: 'Amino acids ship out through the portal vein — straight to the liver.', ko: 'downstream' },
   ];
 
   const CARB: DStep[] = [
@@ -101,11 +101,11 @@
   ];
 
   const LIPID: DStep[] = [
-    { id: 'l-emulsify', role: ['expose'], organ: 'Lumen (emulsify)', col: 2, enzyme: 'Bile salts', bond: '-', condition: 'Bile salts emulsify — soap on greasy dishes — breaking fat into tiny droplets to make interface', product: 'Emulsified fat droplets', hook: 'No bond broken yet, but this is half the job: lipase can reach only the bonds at a droplet surface, and bile multiplies that surface.' },
+    { id: 'l-emulsify', role: ['expose'], organ: 'Lumen (emulsify)', col: 2, enzyme: 'Bile salts', bond: '-', condition: 'Bile salts emulsify — soap on greasy dishes — breaking fat into tiny droplets to make interface', product: 'Emulsified fat droplets', hook: 'Bile cuts no bond, but this is half the job: lipase can reach only the bonds at a droplet surface, and bile multiplies that surface.' },
     { id: 'l-digest', role: ['cut'], organ: 'Lumen (digest)', col: 2, enzyme: 'Pancreatic lipase + colipase', bond: 'ester', condition: 'Colipase anchors lipase to the bile-coated droplet; lipase cleaves the sn-1 and sn-3 ester bonds. Lipase is secreted already active, and uncut procolipase already works, so trypsin only tunes this step.', product: '2-monoacylglycerol + 2 free fatty acids', hook: 'Lipase shaves the two outer fatty acids off and leaves the middle one — but it needs colipase to grip the bile-coated droplet.', ko: 'partial' },
     { id: 'l-micelle', role: ['move'], organ: 'Brush border', col: 3, enzyme: 'Bile salts (packaging)', bond: '-', condition: 'Bile salts package the products into micelles that ferry them to the absorptive surface', product: 'Micelles delivering MAG + FFA', hook: 'Micelles are the delivery van — they carry the fat products right up to the brush border.' },
     { id: 'l-entero', role: ['move'], organ: 'Enterocyte', col: 4, enzyme: 'TAG re-synthesis → chylomicron assembly', bond: '-', condition: 'Inside the cell the fatty acids and monoglyceride are re-esterified into triglyceride and wrapped into chylomicrons', product: 'Chylomicrons', hook: 'IKEA in reverse: you break the fat apart to get it through the door, then rebuild it inside.' },
-    { id: 'l-lymph', role: ['move'], organ: 'Lymph', col: 5, enzyme: 'Exit via lacteals', bond: '-', condition: 'Chylomicrons are too big for the blood capillaries, so they exit through the lymphatic lacteals', product: 'Chylomicrons → lymph', hook: 'Fat takes the scenic route — too bulky for the capillaries, it rides the lymph and bypasses the liver on the way in.' },
+    { id: 'l-lymph', role: ['move'], organ: 'Lymph', col: 5, enzyme: 'Exit via lacteals', bond: '-', condition: 'Chylomicrons are too big for the blood capillaries, so they exit through the lymphatic lacteals', product: 'Chylomicrons → lymph', hook: 'Long-chain fat takes the scenic route — too bulky for the capillaries as chylomicrons, it rides the lymph and bypasses the liver on the way in.' },
   ];
 
   const LANES: Lane[] = [
@@ -121,7 +121,7 @@
   const GLP1: Drug = { name: 'semaglutide (GLP-1)', mech: 'slows gastric emptying and signals fullness. Its nausea comes partly from the slowed stomach and partly from direct action on the brainstem; most of the weight loss comes from appetite circuits in the brain.' };
 
   function bondLabel(b: Bond): string {
-    return b === 'peptide' ? 'peptide bond' : b === 'glycosidic' ? 'glycosidic bond' : b === 'ester' ? 'ester bond' : 'none — no covalent bond is cut here (a physical or transport step)';
+    return b === 'peptide' ? 'peptide bond' : b === 'glycosidic' ? 'glycosidic bond' : b === 'ester' ? 'ester bond' : 'none — no covalent bond is cut here';
   }
 
   document.querySelectorAll<HTMLElement>('[data-diglanes]').forEach((root) => {
@@ -214,6 +214,7 @@
     }
 
     function drawConverge(): void {
+      convergeSvg.setAttribute('aria-label', state.ko ? 'Carbohydrate and fat reach absorbable pieces, but protein is blocked; sugars leave in the portal blood, while long-chain fat is rebuilt and leaves in the lymph' : 'All three lanes converge on absorbable monomers; sugars and amino acids leave in the portal blood, while long-chain fat is rebuilt and leaves in the lymph');
       while (convergeSvg.firstChild) convergeSvg.removeChild(convergeSvg.firstChild);
       const NAVY = '#232d4b', INK = '#4b4b55', GOLD_INK = '#7f6315';
       const protColor = state.ko ? FAINT : ORANGE;
@@ -235,7 +236,7 @@
       // 1. three lanes, each named with the monomer it ends as
       const src: [number, string, string, string, string][] = [
         [26, 'Carbohydrate', 'monosaccharides', ACCENT, 'dgl-ar-c'],
-        [75, 'Protein', state.ko ? 'blocked' : 'amino acids', protColor, 'dgl-ar-p'],
+        [75, 'Protein', state.ko ? 'largely blocked' : 'amino acids', protColor, 'dgl-ar-p'],
         [124, 'Fat', 'fatty acids + 2-MAG', lipColor, 'dgl-ar-l'],
       ];
       const TX = 132, TY = 50, TW = 104, TH = 50; // monomer tile
@@ -258,7 +259,7 @@
       text(BX + BW / 2, 45, 'straight to the liver', { 'text-anchor': 'middle', fill: INK, 'font-size': 8.5 });
       convergeSvg.appendChild(el('rect', { x: BX, y: 96, width: BW, height: 40, rx: 7, fill: 'rgba(212,168,67,0.12)', stroke: lipColor, 'stroke-width': 1.5 }));
       text(BX + BW / 2, 113, 'Lymph', { 'text-anchor': 'middle', fill: GOLD_INK, 'font-size': 11, 'font-weight': 700 });
-      text(BX + BW / 2, 127, 'rebuilt as chylomicrons', { 'text-anchor': 'middle', fill: INK, 'font-size': 8.5 });
+      text(BX + BW / 2, 127, 'long-chain fat, rebuilt', { 'text-anchor': 'middle', fill: INK, 'font-size': 8.5 });
       const ex = TX + TW;
       convergeSvg.appendChild(el('path', { d: `M${ex} 66 C256 66 250 30 ${BX - 5} 30`, fill: 'none', stroke: ACCENT, 'stroke-width': 2.4, 'marker-end': 'url(#dgl-ar-c)' }));
       convergeSvg.appendChild(el('path', { d: `M${ex} 71 C260 71 254 38 ${BX - 5} 38`, fill: 'none', stroke: protColor, 'stroke-width': 2.4, 'marker-end': 'url(#dgl-ar-p)' }));
@@ -283,7 +284,7 @@
       if (s.ko === 'direct') {
         html += `<span class="dgl-p-master${koHit ? ' is-cut' : ''}">${koHit ? '✕ master switch knocked out — this step is OFF' : 'needs the master switch (trypsin)'}</span>`;
       } else if (s.ko === 'downstream') {
-        html += `<span class="dgl-p-master${koHit ? ' is-cut' : ''}">${koHit ? '✕ starved — almost no digested product reaches this step' : 'downstream of the master switch'}</span>`;
+        html += `<span class="dgl-p-master${koHit ? ' is-cut' : ''}">${koHit ? '✕ starved — far less digested product reaches this step' : 'downstream of the master switch'}</span>`;
       } else if (s.ko === 'partial') {
         html += `<span class="dgl-p-master">${state.ko ? 'knockout: slightly slowed (procolipase uncut), not stopped' : 'trypsin only tunes this step'}</span>`;
       }
@@ -322,8 +323,8 @@
       });
 
       const msgs: string[] = [];
-      if (state.ko) msgs.push('No trypsin: protein digestion fails (faded cards). Carbohydrate is untouched and fat is largely spared, because lipase is secreted active. This is enteropeptidase deficiency: an infant starving in the presence of food.');
-      if (state.lens) msgs.push('Every card tagged “+ H₂O” cuts a bond by hydrolysis and spends one water molecule on it: –H goes to one fragment, –OH to the other. Untagged cards cut nothing; they move or package.');
+      if (state.ko) msgs.push('No trypsin: protein digestion largely fails (faded cards). Carbohydrate is untouched and fat is largely spared, because lipase is secreted active. This is enteropeptidase deficiency: an infant starving in the presence of food.');
+      if (state.lens) msgs.push('Every card tagged “+ H₂O” cuts a bond by hydrolysis and spends one water molecule on it: –H goes to one fragment, –OH to the other. Untagged cards cut nothing; they expose, move, or package.');
       if (state.meet) msgs.push('A bond is cut only where an active enzyme meets an exposed bond. Gold badges expose the bond; navy badges switch the enzyme on; the rest cut or carry.');
       if (state.drugs) msgs.push('“Rx” tags mark drug targets. Click a tagged stage to read how the drug works.');
       bannerEl.replaceChildren(...msgs.map((m) => { const d = document.createElement('span'); d.textContent = m; return d; }));

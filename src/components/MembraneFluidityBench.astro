@@ -19,13 +19,13 @@
 
   <div class="bench-grid">
     <section class="bench-col">
-      <svg class="bench-svg" viewBox="0 0 420 320" role="img" aria-label="A patch of lipid bilayer: heads as circles top and bottom, hydrocarbon tails pointing inward, with cholesterol ring-plates wedged between tails" data-bilayer></svg>
+      <svg class="bench-svg" viewBox="0 0 420 320" role="img" aria-label="A patch of lipid bilayer: heads as circles top and bottom, hydrocarbon tails pointing inward, with any cholesterol drawn as ring-plates between tails" data-bilayer></svg>
       <p class="bench-cap" data-bilayer-cap>—</p>
     </section>
 
     <section class="bench-col">
       <svg class="bench-svg" viewBox="0 0 420 320" role="img" aria-label="Membrane order plotted against temperature: a sigmoid that crosses 0.5 at the melting temperature Tm, with the current temperature marked" data-plot></svg>
-      <p class="bench-cap">The curve shows how fluid the membrane is at each temperature; it crosses halfway at T<sub>m</sub>. Cholesterol flattens it in both directions: compare the dashed no-cholesterol curve.</p>
+      <p class="bench-cap">The curve shows how fluid the membrane is at each temperature; it crosses halfway at T<sub>m</sub>. Cholesterol flattens it in both directions: add some and compare the dashed no-cholesterol curve.</p>
     </section>
   </div>
 
@@ -236,7 +236,7 @@
         bilayer.appendChild(el('path', { d, fill: 'none', stroke: tailColor, 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
       };
       // cholesterol: rigid ring-plates in the gaps, OH at the head-group level
-      const nChol = Math.min(N - 1, Math.round((N * (v.chol / 100)) / Math.max(0.01, 1 - v.chol / 100)));
+      const nChol = v.chol > 0 ? Math.max(1, Math.min(N - 1, Math.round((N * (v.chol / 100)) / Math.max(0.01, 1 - v.chol / 100)))) : 0;
       const cholGaps = new Set<number>();
       for (let c = 0; c < nChol; c++) cholGaps.add(Math.floor(((c + 0.5) * (N - 1)) / nChol));
       for (const top of [true, false]) {
@@ -252,7 +252,7 @@
         cholGaps.forEach((g) => {
           const x = startX + (g + 0.5) * spacing;
           const y0 = hy + dir * (R0 + 1);
-          const len = full * 0.62;
+          const len = 56; // about a 16-carbon chain at every slider setting
           bilayer.appendChild(el('rect', { x: x - 3.5, y: top ? y0 + 3 : y0 - 3 - len, width: 7, height: len, rx: 2.5, fill: GOLD, stroke: '#a8862f', 'stroke-width': 0.8 }));
           bilayer.appendChild(el('circle', { cx: x, cy: y0, r: 2.6, fill: '#fff', stroke: '#a8862f', 'stroke-width': 1 }));
         });
@@ -278,16 +278,16 @@
       renderPlot(v, Tm, w);
       rTm.textContent = Tm.toFixed(1) + ' °C';
       rWidth.textContent = '±' + (w / 2).toFixed(1) + ' °C';
-      rState.textContent = isGel ? 'GEL (ordered, frozen)' : 'FLUID';
+      rState.textContent = isGel ? (v.chol > 0 ? 'GEL (loosened by cholesterol)' : 'GEL (ordered, frozen)') : 'FLUID';
       rState.className = isGel ? 'is-gel' : 'is-fluid';
       bilayerCap.textContent = isGel
         ? 'Below Tm: tails stay lined up in an ordered gel; proteins can barely move.'
-        : 'Above Tm: tails flex and slide past each other; lipids and proteins diffuse.';
+        : 'At or above Tm: tails flex and slide past each other; lipids and proteins diffuse.';
       // why line + habitat challenge
       let msg = '';
       if (isGel) {
         msg = v.db === 0
-          ? 'With no double bonds to bend them, the tails pack tightly; at this temperature the membrane has frozen. Cis double bonds drop Tm, and enough of them thaw it.'
+          ? `With no double bonds to bend them, the tails pack tightly; at this temperature the membrane ${v.chol > 0 ? 'is on the gel side of Tm, though cholesterol makes the gel more fluid' : 'has frozen'}. Cis double bonds drop Tm, and enough of them thaw it.`
           : 'The temperature is below Tm and the tails have lined up into a gel. A cis double bond lowers Tm; cholesterol loosens the gel (the curve climbs more gradually) but does not move Tm.';
       } else {
         msg = v.chol >= 25
