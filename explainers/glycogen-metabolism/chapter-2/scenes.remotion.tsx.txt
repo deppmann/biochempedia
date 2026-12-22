@@ -1,0 +1,4270 @@
+// ===== actors.tsx =====
+/**
+ * Painted watercolor-style SVG actors and UI primitives for pf-glycogen-metabolism-2.
+ * Reuses the exact color identity and enzyme geometry of pf-glycogen-metabolism-1,
+ * plus adds the new actors unique to "One Tag, Two Directions":
+ *   - Amber phosphate tag (#e5a028, dark-espresso rim #5a2b00): THE one thing to follow
+ *   - Small slate-teal phosphate dot (#3b7c87): attached to leaving sugar, dropped inside ER
+ *   - Coral-red glucagon sphere (#d95f4a): night hormone
+ *   - Sky-blue rounded diamond/capsule insulin (#6aa7d9): morning hormone (distinct shape & color!)
+ *   - Unnamed pale-yellow relay sparks (#f2dc7e)
+ *   - Soft sea-green/sky-blue tag-removal sweep arc
+ *   - Qualitative speed dial (never hits zero!)
+ *   - Left membrane notches (sugar import gate, glucagon & insulin receptors) + right glucose export transporter
+ */
+import React from "react";
+import { clamp } from "../../engine/src";
+import { LIVER_LANDMARKS } from "./tree";
+
+export const ENZYME_SCALE = 1.49; // 1.55x of original 0.96 wide scale
+export const ENZYME_HALF_H = 112;
+/** Exact world offset from enzyme center to its active slot / cup opening (in unscaled 1920x1080 coords). */
+export const PHOS_SLOT_OFFSET = { x: -28 * ENZYME_SCALE, y: 0 };
+export const SYNTH_SLOT_OFFSET = { x: 30 * ENZYME_SCALE, y: 0 };
+export const DIAL_WIDTH = 166; // 1.4x of original ~118
+export const DIAL_TRACK_H = 26; // 1.4x of original 18
+export const DIAL_OFFSET_Y = 148; // crisp gap beneath enzyme bottom lobes (~28-36 px visible)
+export const SPEED_LABEL_OFFSET_Y = 171; // cleanly beneath dial bottom
+export const ENZYME_LABEL_OFFSET_Y = 204; // 40 px above enzyme top + 52 px line height
+
+export const PALETTE = {
+  ivory: "#f6efe0",
+  ivoryShade: "#ded0b4",
+  ivoryHi: "#fffaf0",
+  sepia: "#533b28",
+  sepiaLink: "#614530",
+  sepiaLinkHi: "#846247",
+  ink: "#2b1f17",
+  inkSoft: "#4e3929",
+  halo: "rgba(249, 241, 223, 0.96)",
+  haloNight: "rgba(235, 240, 250, 0.95)",
+  phos: "#3c6e68",
+  phosHi: "#5b9991",
+  phosDeep: "#254944",
+  phosLine: "#1c3834",
+  synth: "#c78f2e",
+  synthHi: "#e6b85c",
+  synthDeep: "#916216",
+  synthLine: "#66430c",
+  amberTag: "#e5a028",
+  amberHi: "#fff3cc",
+  amberDeep: "#b56a00",
+  amberRim: "#5a2b00",
+  slateDot: "#3b7c87",
+  slateDotHi: "#9bd0d8",
+  slateDotRim: "#1c4249",
+  glucagon: "#d95f4a",
+  glucagonHi: "#f5a798",
+  glucagonDeep: "#9e3726",
+  glucagonRim: "#7a291b",
+  insulin: "#6aa7d9",
+  insulinHi: "#cde6fa",
+  insulinDeep: "#3d74a3",
+  insulinRim: "#234d70",
+  spark: "#f2dc7e",
+  sparkRim: "#b08d22",
+  waveTeal: "#67b7bd",
+  waveBlue: "#7ab3df",
+  phosphatase: "#4da892",
+  phosphataseHi: "#9be5d2",
+  phosphataseDeep: "#2c705f",
+  phosphataseRim: "#1a4a3e",
+};
+
+function roundedHexPath(r: number, corner = 4.8): string {
+  const pts: Array<[number, number]> = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i;
+    pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+  }
+  const segs: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const prev = pts[(i + 5) % 6];
+    const curr = pts[i];
+    const next = pts[(i + 1) % 6];
+    const v1x = prev[0] - curr[0];
+    const v1y = prev[1] - curr[1];
+    const l1 = Math.hypot(v1x, v1y);
+    const v2x = next[0] - curr[0];
+    const v2y = next[1] - curr[1];
+    const l2 = Math.hypot(v2x, v2y);
+    const p1x = curr[0] + (v1x / l1) * corner;
+    const p1y = curr[1] + (v1y / l1) * corner;
+    const p2x = curr[0] + (v2x / l2) * corner;
+    const p2y = curr[1] + (v2y / l2) * corner;
+    segs.push(
+      i === 0 ? `M ${p1x.toFixed(2)} ${p1y.toFixed(2)}` : `L ${p1x.toFixed(2)} ${p1y.toFixed(2)}`
+    );
+    segs.push(`Q ${curr[0].toFixed(2)} ${curr[1].toFixed(2)} ${p2x.toFixed(2)} ${p2y.toFixed(2)}`);
+  }
+  segs.push("Z");
+  return segs.join(" ");
+}
+
+const HEX_PATH_23 = roundedHexPath(23, 4.8);
+
+/** Shared SVG <defs> for painted watercolor shading across all actors. */
+export const ActorDefs: React.FC = () => (
+  <defs>
+    <radialGradient id="g2-sugar" cx="35%" cy="30%" r="72%">
+      <stop offset="0%" stopColor={PALETTE.ivoryHi} />
+      <stop offset="62%" stopColor={PALETTE.ivory} />
+      <stop offset="100%" stopColor={PALETTE.ivoryShade} />
+    </radialGradient>
+
+    <radialGradient id="g2-phos" cx="36%" cy="26%" r="74%">
+      <stop offset="0%" stopColor={PALETTE.phosHi} />
+      <stop offset="52%" stopColor={PALETTE.phos} />
+      <stop offset="100%" stopColor={PALETTE.phosDeep} />
+    </radialGradient>
+
+    <radialGradient id="g2-synth" cx="34%" cy="28%" r="75%">
+      <stop offset="0%" stopColor={PALETTE.synthHi} />
+      <stop offset="52%" stopColor={PALETTE.synth} />
+      <stop offset="100%" stopColor={PALETTE.synthDeep} />
+    </radialGradient>
+
+    <radialGradient id="g2-amber-tag" cx="34%" cy="28%" r="72%">
+      <stop offset="0%" stopColor={PALETTE.amberHi} />
+      <stop offset="46%" stopColor={PALETTE.amberTag} />
+      <stop offset="100%" stopColor={PALETTE.amberDeep} />
+    </radialGradient>
+
+    <radialGradient id="g2-slate-dot" cx="32%" cy="28%" r="70%">
+      <stop offset="0%" stopColor={PALETTE.slateDotHi} />
+      <stop offset="48%" stopColor={PALETTE.slateDot} />
+      <stop offset="100%" stopColor={PALETTE.slateDotRim} />
+    </radialGradient>
+
+    <radialGradient id="g2-glucagon" cx="33%" cy="28%" r="72%">
+      <stop offset="0%" stopColor={PALETTE.glucagonHi} />
+      <stop offset="48%" stopColor={PALETTE.glucagon} />
+      <stop offset="100%" stopColor={PALETTE.glucagonDeep} />
+    </radialGradient>
+
+    <linearGradient id="g2-insulin" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stopColor={PALETTE.insulinHi} />
+      <stop offset="50%" stopColor={PALETTE.insulin} />
+      <stop offset="100%" stopColor={PALETTE.insulinDeep} />
+    </linearGradient>
+
+    <radialGradient id="g2-spark" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stopColor="#fffef0" stopOpacity="1" />
+      <stop offset="40%" stopColor={PALETTE.spark} stopOpacity="0.92" />
+      <stop offset="78%" stopColor="#e6bd42" stopOpacity="0.35" />
+      <stop offset="100%" stopColor="#e6bd42" stopOpacity="0" />
+    </radialGradient>
+
+    <radialGradient id="g2-spark-cool" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stopColor="#f5fcff" stopOpacity="1" />
+      <stop offset="42%" stopColor="#9cd3f5" stopOpacity="0.92" />
+      <stop offset="78%" stopColor="#6aa7d9" stopOpacity="0.35" />
+      <stop offset="100%" stopColor="#6aa7d9" stopOpacity="0" />
+    </radialGradient>
+
+    <radialGradient id="g2-amber-pulse" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stopColor="#fffbe6" stopOpacity="1" />
+      <stop offset="40%" stopColor="#f5bc42" stopOpacity="0.94" />
+      <stop offset="78%" stopColor="#e5a028" stopOpacity="0.36" />
+      <stop offset="100%" stopColor="#e5a028" stopOpacity="0" />
+    </radialGradient>
+
+    <radialGradient id="g2-phosphatase" cx="34%" cy="28%" r="74%">
+      <stop offset="0%" stopColor={PALETTE.phosphataseHi} />
+      <stop offset="52%" stopColor={PALETTE.phosphatase} />
+      <stop offset="100%" stopColor={PALETTE.phosphataseDeep} />
+    </radialGradient>
+
+    <radialGradient id="g2-helper" cx="35%" cy="30%" r="72%">
+      <stop offset="0%" stopColor="#faf7fc" />
+      <stop offset="60%" stopColor="#e2daea" />
+      <stop offset="100%" stopColor="#c2b7ce" />
+    </radialGradient>
+
+    <linearGradient id="g2-wave-sweep" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stopColor={PALETTE.waveBlue} stopOpacity="0" />
+      <stop offset="60%" stopColor={PALETTE.waveTeal} stopOpacity="0.30" />
+      <stop offset="88%" stopColor="#a7dce0" stopOpacity="0.52" />
+      <stop offset="100%" stopColor="#d9f4f5" stopOpacity="0" />
+    </linearGradient>
+
+    <filter id="g2-soft-shadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="2.5" stdDeviation="3" floodColor="#3a2618" floodOpacity="0.22" />
+    </filter>
+  </defs>
+);
+
+/** Plain rounded ivory sugar hexagon (46 px across at scale 1.0). Never recolored. */
+export const SugarUnit: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+  opacity?: number;
+  dataCounted?: string;
+}> = ({ x, y, scale = 0.86, opacity = 1, dataCounted }) => (
+  <g
+    transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${scale})`}
+    opacity={opacity}
+    data-counted={dataCounted}
+  >
+    <path d={HEX_PATH_23} transform="translate(0 2.1)" fill={PALETTE.ivoryShade} opacity={0.7} />
+    <path
+      d={HEX_PATH_23}
+      fill="url(#g2-sugar)"
+      stroke={PALETTE.sepia}
+      strokeWidth={2.8}
+      strokeLinejoin="round"
+    />
+    <path
+      d="M -10 -12 Q -2 -16 8 -12"
+      fill="none"
+      stroke="#ffffff"
+      strokeWidth={2.4}
+      strokeLinecap="round"
+      opacity={0.62}
+    />
+  </g>
+);
+
+/** Thick sepia glycosidic link bond between two neighboring units. */
+export const LinkBond: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity?: number;
+  strokeWidth?: number;
+}> = ({ x1, y1, x2, y2, opacity = 1, strokeWidth = 7.4 }) => (
+  <g opacity={opacity}>
+    <line
+      x1={x1}
+      y1={y1}
+      x2={x2}
+      y2={y2}
+      stroke={PALETTE.sepiaLink}
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+    />
+    <line
+      x1={x1}
+      y1={y1 - 0.9}
+      x2={x2}
+      y2={y2 - 0.9}
+      stroke={PALETTE.sepiaLinkHi}
+      strokeWidth={strokeWidth * 0.35}
+      strokeLinecap="round"
+      opacity={0.58}
+    />
+  </g>
+);
+
+/**
+ * Rounded sea-green helper with a small notch (110 px across) that comes to each enzyme
+ * in s07 (and s10) and takes the amber phosphate tag off.
+ * Notch faces LEFT by default; pass facing="right" to mirror horizontally.
+ */
+export const PhosphataseHelper: React.FC<{
+  x: number;
+  y: number;
+  facing?: "left" | "right";
+  opacity?: number;
+}> = ({ x, y, facing = "left", opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const sx = facing === "right" ? -1 : 1;
+  // Total width ~110 px (x from -55 to +55), height ~84 px (y from -42 to +42),
+  // with a crisp concave notch centered at (-40, 0) to cradle a 44 px tag!
+  return (
+    <g
+      transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${sx} 1)`}
+      opacity={opacity}
+      filter="url(#g2-soft-shadow)"
+    >
+      <path
+        d="M -52 -16 C -48 -36, -24 -44, 6 -44 C 36 -44, 56 -26, 56 0 C 56 26, 36 44, 6 44 C -24 44, -48 36, -52 16 C -40 16, -30 10, -30 0 C -30 -10, -40 -16, -52 -16 Z"
+        fill="url(#g2-phosphatase)"
+        stroke={PALETTE.phosphataseRim}
+        strokeWidth={2.8}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M -18 -26 C 2 -32, 26 -26, 36 -10"
+        fill="none"
+        stroke="#d8f9ef"
+        strokeWidth={3.6}
+        strokeLinecap="round"
+        opacity={0.58}
+      />
+    </g>
+  );
+};
+
+/** Small amber light pulse traveling visibly along glucagon's single signal line in s03. */
+export const AmberPulse: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  opacity?: number;
+}> = ({ x, y, r = 24, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} opacity={opacity}>
+      <circle r={r * 1.7} fill="url(#g2-amber-pulse)" />
+      <circle
+        r={r * 0.56}
+        fill="#fffbe6"
+        stroke={PALETTE.amberDeep}
+        strokeWidth={2.2}
+      />
+    </g>
+  );
+};
+
+/**
+ * Amber phosphate tag — THE one thing the viewer follows through the entire film.
+ * Always 44 px wide (rx=22, ry=19) with a crisp dark-espresso outline so it reads
+ * cleanly on BOTH olive-green phosphorylase and warm-gold synthase.
+ */
+export const PhosphateTag: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+  opacity?: number;
+  ringOpacity?: number;
+  lockPulse?: number;
+}> = ({ x, y, scale = 1, opacity = 1, ringOpacity = 0, lockPulse = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const s = scale * (1 + lockPulse * 0.24);
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(3)})`} opacity={opacity}>
+      {ringOpacity > 0.01 ? (
+        <ellipse
+          rx={30}
+          ry={26}
+          fill="none"
+          stroke={PALETTE.amberHi}
+          strokeWidth={4.2}
+          opacity={ringOpacity}
+        />
+      ) : null}
+      <ellipse
+        cy={2.2}
+        rx={22}
+        ry={18.5}
+        fill={PALETTE.amberRim}
+        opacity={0.28}
+      />
+      <ellipse
+        rx={22}
+        ry={18.5}
+        fill="url(#g2-amber-tag)"
+        stroke={PALETTE.amberRim}
+        strokeWidth={3.2}
+      />
+      <ellipse cx={-6.4} cy={-5.8} rx={7.2} ry={4.2} fill={PALETTE.amberHi} opacity={0.92} />
+      <circle cx={-6.4} cy={-5.8} r={2.5} fill="#ffffff" opacity={0.9} />
+    </g>
+  );
+};
+
+/** Small pale helper molecule that holds waiting phosphate tags below the tree. */
+export const TagHelper: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+  opacity?: number;
+  /** Offset where its cradle holds a tag if present */
+  glow?: number;
+}> = ({ x, y, scale = 1, opacity = 1, glow = 0 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${scale.toFixed(3)})`} opacity={opacity} filter="url(#g2-soft-shadow)">
+      {glow > 0.05 ? (
+        <circle r={36} fill="none" stroke={PALETTE.amberHi} strokeWidth={3.0} opacity={glow * 0.55} />
+      ) : null}
+      <path
+        d="M -28 -6 C -30 -24, -14 -26, -6 -16 C 0 -10, 8 -10, 14 -16 C 22 -26, 32 -20, 28 -4 C 24 14, 14 24, 0 24 C -16 24, -26 12, -28 -6 Z"
+        fill="url(#g2-helper)"
+        stroke="#6d5f78"
+        strokeWidth={2.4}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M -14 10 Q 0 18 14 10"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth={2.6}
+        strokeLinecap="round"
+        opacity={0.55}
+      />
+    </g>
+  );
+};
+
+/** Coral-red glucagon sphere (night hormone). */
+export const GlucagonSphere: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  opacity?: number;
+  pulse?: number;
+}> = ({ x, y, r = 24, opacity = 1, pulse = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const rad = r * (1 + pulse * 0.14);
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} opacity={opacity} filter="url(#g2-soft-shadow)">
+      <circle r={rad} fill="url(#g2-glucagon)" stroke={PALETTE.glucagonRim} strokeWidth={2.6} />
+      <ellipse cx={-rad * 0.3} cy={-rad * 0.3} rx={rad * 0.28} ry={rad * 0.2} fill={PALETTE.glucagonHi} opacity={0.85} />
+    </g>
+  );
+};
+
+/** Sky-blue rounded diamond/capsule insulin (morning hormone — distinct shape & color!). */
+export const InsulinCapsule: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+  opacity?: number;
+  pulse?: number;
+}> = ({ x, y, scale = 1, opacity = 1, pulse = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const s = scale * (1 + pulse * 0.12);
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(3)})`} opacity={opacity} filter="url(#g2-soft-shadow)">
+      <path
+        d="M 0 -24 C 10 -24, 26 -10, 26 0 C 26 10, 10 24, 0 24 C -10 24, -26 10, -26 0 C -26 -10, -10 -24, 0 -24 Z"
+        fill="url(#g2-insulin)"
+        stroke={PALETTE.insulinRim}
+        strokeWidth={2.6}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M -10 -7 Q 0 -16 10 -7"
+        fill="none"
+        stroke={PALETTE.insulinHi}
+        strokeWidth={3.4}
+        strokeLinecap="round"
+        opacity={0.82}
+      />
+    </g>
+  );
+};
+
+/** Quick unnamed relay spark (warm yellow for glucagon, soft sky-blue for insulin). */
+export const RelaySpark: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  opacity?: number;
+  cool?: boolean;
+}> = ({ x, y, r = 20, opacity = 1, cool = false }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} opacity={opacity}>
+      <circle r={r * 1.65} fill={cool ? "url(#g2-spark-cool)" : "url(#g2-spark)"} />
+      <circle
+        r={r * 0.56}
+        fill={cool ? "#f5fcff" : "#fffef2"}
+        stroke={cool ? PALETTE.insulinRim : PALETTE.sparkRim}
+        strokeWidth={2.0}
+      />
+    </g>
+  );
+};
+
+/** Quiet unnamed sky-blue / sea-green sweep arc stripping amber tags in s07. */
+export const TagRemovalWave: React.FC<{
+  x: number;
+  opacity: number;
+}> = ({ x, opacity }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <g opacity={opacity}>
+      <path
+        d={`M ${x - 210} 90 Q ${x - 65} 480 ${x - 210} 870 L ${x} 870 Q ${x + 115} 480 ${x} 90 Z`}
+        fill="url(#g2-wave-sweep)"
+      />
+      <path
+        d={`M ${x} 95 Q ${x + 115} 480 ${x} 865`}
+        fill="none"
+        stroke="#e1f8fa"
+        strokeWidth={4.5}
+        strokeLinecap="round"
+        opacity={0.82}
+      />
+    </g>
+  );
+};
+
+/** Glycogen phosphorylase (liver variant, deep olive-green #3c6e68), cleft faces LEFT by default. */
+export const PhosphorylaseEnzyme: React.FC<{
+  x: number;
+  y: number;
+  jaw?: number;
+  scale?: number;
+  opacity?: number;
+  rotationDeg?: number;
+  showAllostericNotch?: boolean;
+  /** Optional amber phosphate tag clipped onto upper-right outer flank */
+  tagOpacity?: number;
+  tagLockPulse?: number;
+  tagRingOpacity?: number;
+}> = ({
+  x,
+  y,
+  jaw = 0.25,
+  scale = 1.02,
+  opacity = 1,
+  rotationDeg = 0,
+  showAllostericNotch = false,
+  tagOpacity = 0,
+  tagLockPulse = 0,
+  tagRingOpacity = 0,
+}) => {
+  const spread = jaw * 8.5;
+  const upperPath =
+    "M -48 -14 C -54 -52, -28 -78, 12 -74 C 40 -72, 62 -56, 74 -34 C 82 -18, 76 -4, 72 -3 C 52 -1, 30 -3, 12 -6 C -8 -9, -26 -15, -48 -14 Z";
+  const lowerPath =
+    "M -48 14 C -54 52, -28 78, 12 74 C 40 72, 62 56, 74 34 C 82 18, 76 4, 72 3 C 52 1, 30 3, 12 6 C -8 9, -26 15, -48 14 Z";
+  const rotPart = rotationDeg ? ` rotate(${rotationDeg.toFixed(2)})` : "";
+  return (
+    <g
+      transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})${rotPart} scale(${scale.toFixed(3)})`}
+      opacity={opacity}
+      filter="url(#g2-soft-shadow)"
+    >
+      <ellipse cx={36} cy={0} rx={36} ry={40} fill={PALETTE.phosDeep} />
+      <g transform={`translate(0 ${-spread}) rotate(${-jaw * 6} 34 0)`}>
+        <path d={upperPath} fill="url(#g2-phos)" stroke={PALETTE.phosLine} strokeWidth={2.5} strokeLinejoin="round" />
+        <path
+          d="M -22 -48 C -2 -60, 26 -58, 44 -42"
+          fill="none"
+          stroke="#9ad0c9"
+          strokeWidth={3.6}
+          strokeLinecap="round"
+          opacity={0.34}
+        />
+      </g>
+      <g transform={`translate(0 ${spread}) rotate(${jaw * 6} 34 0)`}>
+        <path d={lowerPath} fill="url(#g2-phos)" stroke={PALETTE.phosLine} strokeWidth={2.5} strokeLinejoin="round" />
+        <path
+          d="M -18 52 C 4 60, 32 54, 48 38"
+          fill="none"
+          stroke="#19332f"
+          strokeWidth={3.6}
+          strokeLinecap="round"
+          opacity={0.28}
+        />
+      </g>
+      {showAllostericNotch ? (
+        <path
+          d="M 10 68 C 14 54, 34 54, 38 68"
+          fill="#1b3a35"
+          stroke={PALETTE.phosLine}
+          strokeWidth={2.2}
+          opacity={0.78}
+        />
+      ) : null}
+      {tagOpacity > 0.01 ? (
+        <g transform={rotationDeg ? `rotate(${(-rotationDeg).toFixed(2)} 50 -52)` : undefined}>
+          <PhosphateTag
+            x={50}
+            y={-52}
+            scale={1 / scale}
+            opacity={tagOpacity}
+            lockPulse={tagLockPulse}
+            ringOpacity={tagRingOpacity}
+          />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+/** Glycogen synthase (warm gold #c78f2e), cup opens RIGHT by default. */
+export const SynthaseEnzyme: React.FC<{
+  x: number;
+  y: number;
+  pulse?: number;
+  scale?: number;
+  opacity?: number;
+  rotationDeg?: number;
+  tagOpacity?: number;
+  tagLockPulse?: number;
+  tagRingOpacity?: number;
+}> = ({
+  x,
+  y,
+  pulse = 0,
+  scale = 1.02,
+  opacity = 1,
+  rotationDeg = 0,
+  tagOpacity = 0,
+  tagLockPulse = 0,
+  tagRingOpacity = 0,
+}) => {
+  const s = scale * (1 + pulse * 0.055);
+  const rotPart = rotationDeg ? ` rotate(${rotationDeg.toFixed(2)})` : "";
+  return (
+    <g
+      transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})${rotPart} scale(${s.toFixed(3)})`}
+      opacity={opacity}
+      filter="url(#g2-soft-shadow)"
+    >
+      <path
+        d="M -68 0 C -72 -48, -32 -74, 14 -68 C 46 -64, 68 -44, 58 -24 C 50 -10, 24 -26, 2 -22 C -18 -18, -24 18, 2 22 C 24 26, 50 10, 58 24 C 68 44, 46 64, 14 68 C -32 74, -72 48, -68 0 Z"
+        fill="url(#g2-synth)"
+        stroke={PALETTE.synthLine}
+        strokeWidth={2.5}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M -48 -28 C -40 -52, -8 -60, 22 -54"
+        fill="none"
+        stroke="#fff0be"
+        strokeWidth={4.0}
+        strokeLinecap="round"
+        opacity={0.44}
+      />
+      <path
+        d="M -46 34 C -26 56, 8 60, 32 48"
+        fill="none"
+        stroke="#6a460b"
+        strokeWidth={3.2}
+        strokeLinecap="round"
+        opacity={0.3}
+      />
+      <ellipse cx={-34} cy={0} rx={12} ry={18} fill={PALETTE.synthDeep} opacity={0.28} />
+      {tagOpacity > 0.01 ? (
+        <g transform={rotationDeg ? `rotate(${(-rotationDeg).toFixed(2)} -48 -48)` : undefined}>
+          <PhosphateTag
+            x={-48}
+            y={-48}
+            scale={1 / scale}
+            opacity={tagOpacity}
+            lockPulse={tagLockPulse}
+            ringOpacity={tagRingOpacity}
+          />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+/**
+ * Membrane docks & channels mounted cleanly on the RIGHT plasma membrane facing the blue blood:
+ *   - Coral-red glucagon receptor cup (opens RIGHT toward blood) at (1720, 250)
+ *   - Sky-blue insulin receptor notch (opens RIGHT toward blood) at (1744, 400)
+ *   - Shared glucose transporter gate (export & morning import) at (1737, 735)
+ * The LEFT plasma membrane carries nothing.
+ */
+export const MembraneDocks: React.FC<{
+  glucagonPulse?: number;
+  insulinPulse?: number;
+  importGlow?: number;
+  exportGlow?: number;
+}> = ({ glucagonPulse = 0, insulinPulse = 0, importGlow = 0, exportGlow = 0 }) => {
+  const gluc = LIVER_LANDMARKS.glucagonReceptor;
+  const ins = LIVER_LANDMARKS.insulinReceptor;
+  const exp = LIVER_LANDMARKS.rightExportGate;
+  const gateGlow = Math.max(importGlow, exportGlow);
+  return (
+    <g>
+      {/* Glucagon receptor (coral-red curved cup on RIGHT membrane, opening RIGHT into blood) */}
+      <g transform={`translate(${gluc.x} ${gluc.y})`}>
+        {glucagonPulse > 0.01 ? (
+          <circle
+            cx={-12}
+            cy={0}
+            r={28 + glucagonPulse * 38}
+            fill="none"
+            stroke={PALETTE.glucagonHi}
+            strokeWidth={4.2}
+            opacity={(1 - glucagonPulse) * 0.85}
+          />
+        ) : null}
+        <path
+          d="M 24 -30 C -2 -30, -14 -14, -14 0 C -14 14, -2 30, 24 30 L 16 20 C 2 20, -4 10, -4 0 C -4 -10, 2 -20, 16 -20 Z"
+          fill="#c46a58"
+          stroke={PALETTE.glucagonRim}
+          strokeWidth={2.5}
+        />
+        <rect x={-34} y={-10} width={22} height={20} rx={6} fill="#a85645" stroke={PALETTE.glucagonRim} strokeWidth={2.2} />
+      </g>
+
+      {/* Insulin receptor (sky-blue diamond-notch on RIGHT membrane, opening RIGHT into blood) */}
+      <g transform={`translate(${ins.x} ${ins.y})`}>
+        {insulinPulse > 0.01 ? (
+          <circle
+            cx={-12}
+            cy={0}
+            r={28 + insulinPulse * 38}
+            fill="none"
+            stroke={PALETTE.insulinHi}
+            strokeWidth={4.2}
+            opacity={(1 - insulinPulse) * 0.85}
+          />
+        ) : null}
+        <path
+          d="M 26 -28 L -10 -13 L -10 13 L 26 28 L 16 17 L -1 9 L -1 -9 L 16 -17 Z"
+          fill="#6298c4"
+          stroke={PALETTE.insulinRim}
+          strokeWidth={2.5}
+          strokeLinejoin="round"
+        />
+        <rect x={-34} y={-10} width={22} height={20} rx={6} fill="#4b7fa8" stroke={PALETTE.insulinRim} strokeWidth={2.2} />
+      </g>
+
+      {/* Shared glucose transporter gate on RIGHT membrane (used for BOTH export & morning import!) */}
+      <g transform={`translate(${exp.x} ${exp.y})`}>
+        <rect
+          x={-24}
+          y={-32}
+          width={48}
+          height={19}
+          rx={7}
+          fill={gateGlow > 0.05 ? "#d8bf98" : "#9c7050"}
+          stroke="#4d2f1e"
+          strokeWidth={2.4}
+        />
+        <rect
+          x={-24}
+          y={13}
+          width={48}
+          height={19}
+          rx={7}
+          fill={gateGlow > 0.05 ? "#d8bf98" : "#9c7050"}
+          stroke="#4d2f1e"
+          strokeWidth={2.4}
+        />
+        <rect x={-22} y={-12} width={44} height={24} fill="#edf2f7" opacity={0.44 + gateGlow * 0.36} />
+      </g>
+    </g>
+  );
+};
+
+/**
+ * Qualitative speed dial (1.4x larger, NO numbers, NO zero stop-lock!).
+ * Left end = slower (clamped >= 0.16 so needle never sits at zero!), right end = faster.
+ */
+export const SpeedDial: React.FC<{
+  x: number;
+  y: number;
+  /** 0.16 (slower, clearly above 0!) .. 0.92 (faster) */
+  level: number;
+  accent: "phos" | "synth";
+  width?: number;
+  opacity?: number;
+  unknown?: boolean;
+}> = ({ x, y, level, accent, width = DIAL_WIDTH, opacity = 1, unknown = false }) => {
+  if (opacity <= 0.005) return null;
+  const clamped = clamp(level, 0.16, 0.94);
+  const trackH = DIAL_TRACK_H;
+  const left = x - width / 2;
+  const fillCol = accent === "phos" ? PALETTE.phos : PALETTE.synth;
+  const rimCol = accent === "phos" ? PALETTE.phosLine : PALETTE.synthLine;
+  const knobX = left + width * clamped;
+  return (
+    <g opacity={opacity} filter="url(#g2-soft-shadow)">
+      {/* Track */}
+      <rect
+        x={left}
+        y={y - trackH / 2}
+        width={width}
+        height={trackH}
+        rx={trackH / 2}
+        fill="#f7efde"
+        stroke={PALETTE.sepia}
+        strokeWidth={3.2}
+      />
+      {!unknown ? (
+        <>
+          <rect
+            x={left + 3}
+            y={y - trackH / 2 + 3}
+            width={Math.max(22, (width - 6) * clamped)}
+            height={trackH - 6}
+            rx={(trackH - 6) / 2}
+            fill={fillCol}
+          />
+          {/* Non-zero baseline notch to show "never hits zero" */}
+          <line
+            x1={left + 16}
+            y1={y - trackH / 2 - 5}
+            x2={left + 16}
+            y2={y + trackH / 2 + 5}
+            stroke={PALETTE.sepia}
+            strokeWidth={2.4}
+            opacity={0.48}
+          />
+          {/* Needle bead */}
+          <circle cx={knobX} cy={y} r={17.5} fill="#fffaf0" stroke={rimCol} strokeWidth={3.8} />
+          <circle cx={knobX} cy={y} r={6.8} fill={fillCol} />
+        </>
+      ) : (
+        <g>
+          <circle cx={x} cy={y} r={24} fill="#fffaf0" stroke={PALETTE.sepia} strokeWidth={3.0} />
+          <text
+            x={x}
+            y={y + 1}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize={38}
+            fontWeight={800}
+            fill={PALETTE.ink}
+            fontFamily="Avenir Next, system-ui, sans-serif"
+          >
+            ?
+          </text>
+        </g>
+      )}
+    </g>
+  );
+};
+
+/** Unboxed 46 px label drawn directly on quiet paint with soft halo + optional thin leader line. */
+export const ScreenLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  fontSize?: number;
+  fontWeight?: number;
+  color?: string;
+  align?: "left" | "center" | "right";
+  opacity?: number;
+  night?: boolean;
+  leaderFrom?: [number, number];
+  leaderTo?: [number, number];
+  fixedNumberReason?: string;
+}> = ({
+  text,
+  x,
+  y,
+  fontSize = 46,
+  fontWeight = 650,
+  color = PALETTE.ink,
+  align = "left",
+  opacity = 1,
+  night = false,
+  leaderFrom,
+  leaderTo,
+  fixedNumberReason,
+}) => {
+  if (opacity <= 0.005) return null;
+  const safeSize = Math.max(38, fontSize);
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const halo = night ? PALETTE.haloNight : PALETTE.halo;
+  const txtColor = night ? "#172338" : color;
+  return (
+    <>
+      {leaderFrom && leaderTo ? (
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+        >
+          <line
+            x1={leaderFrom[0]}
+            y1={leaderFrom[1]}
+            x2={leaderTo[0]}
+            y2={leaderTo[1]}
+            stroke={night ? "#2d4060" : PALETTE.sepia}
+            strokeWidth={2.6}
+            strokeLinecap="round"
+            opacity={0.82}
+          />
+          <circle cx={leaderTo[0]} cy={leaderTo[1]} r={5.2} fill={night ? "#2d4060" : PALETTE.sepia} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        data-fixed-number={fixedNumberReason}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${tx})`,
+          fontSize: safeSize,
+          fontWeight,
+          lineHeight: 1.1,
+          color: txtColor,
+          whiteSpace: "nowrap",
+          textShadow: `0 0 14px ${halo}, 0 0 8px ${halo}, 0 1px 2px ${halo}`,
+          opacity,
+          pointerEvents: "none",
+          fontFamily: "Avenir Next, system-ui, sans-serif",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+/** Live counter readout: "<prefix> <span data-counter={name}>{value}</span>". */
+export const CounterReadout: React.FC<{
+  prefix: string;
+  name: string;
+  value: number;
+  x: number;
+  y: number;
+  align?: "left" | "center" | "right";
+  opacity?: number;
+  night?: boolean;
+  accentColor?: string;
+}> = ({
+  prefix,
+  name,
+  value,
+  x,
+  y,
+  align = "left",
+  opacity = 1,
+  night = false,
+  accentColor = PALETTE.ink,
+}) => {
+  if (opacity <= 0.005) return null;
+  const halo = night ? PALETTE.haloNight : PALETTE.halo;
+  const posStyle: React.CSSProperties =
+    align === "right"
+      ? { right: 1920 - x, textAlign: "right" }
+      : align === "center"
+      ? { left: x, transform: "translateX(-50%)", textAlign: "center" }
+      : { left: x, textAlign: "left" };
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        top: y,
+        opacity,
+        pointerEvents: "none",
+        fontSize: 46,
+        fontWeight: 650,
+        lineHeight: 1.12,
+        whiteSpace: "nowrap",
+        color: night ? "#172338" : PALETTE.ink,
+        textShadow: `0 0 14px ${halo}, 0 0 8px ${halo}, 0 1px 2px ${halo}`,
+        fontFamily: "Avenir Next, system-ui, sans-serif",
+        ...posStyle,
+      }}
+    >
+      {prefix}{" "}
+      <span
+        data-counter={name}
+        style={{
+          fontWeight: 800,
+          color: accentColor,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {value}
+      </span>
+    </div>
+  );
+};
+
+/** Clean plain choice pill used in s05_hold and s06 (sized cleanly to clear green ER). */
+export const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  highlighted?: boolean;
+  align?: "left" | "center";
+  fontSize?: number;
+}> = ({ text, x, y, opacity = 1, highlighted = false, align = "center", fontSize = 42 }) => {
+  if (opacity <= 0.005) return null;
+  const safeSize = Math.max(38, fontSize);
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: align === "center" ? "translateX(-50%)" : undefined,
+        padding: "10px 22px",
+        borderRadius: 999,
+        backgroundColor: highlighted ? "#f7df9d" : "rgba(246, 239, 224, 0.94)",
+        border: highlighted ? `4px solid ${PALETTE.amberDeep}` : `3px solid ${PALETTE.sepia}`,
+        boxShadow: highlighted
+          ? "0 6px 24px rgba(229, 160, 40, 0.45)"
+          : "0 4px 14px rgba(25, 32, 48, 0.25)",
+        fontSize: safeSize,
+        fontWeight: 700,
+        lineHeight: 1.08,
+        color: PALETTE.ink,
+        whiteSpace: "nowrap",
+        opacity,
+        pointerEvents: "none",
+        fontFamily: "Avenir Next, system-ui, sans-serif",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== tree.ts =====
+/**
+ * Balanced 36-unit glycogen tree inside liver_cell_clear.jpg (no ER organelle).
+ *   - ALL 53 possible nodes stay inside x = 360..1472, y = 262..552 (clear of both walls).
+ *   - Zero edge crossings & max degree <= 3 (asserted at module load).
+ *   - Grouped branch order reduces enzyme branch switches (processive trimming & elongation):
+ *       s02 start: 36 (BASE_36)
+ *       s02 demo:  +1 left (lu_4 -> 37), -1 right (ru_9 -> 36)  => ends at 36 (S03_START_36)
+ *       s03:       -4 right (ru_8, ru_7, rd_9, rd_8)            => ends at 32 (S03_END_32)
+ *       s06c:      -8 right (ru_6..3, rd_7..4) + 2 left (mb_4, ld_4) => ends at 26 (NIGHT_END_26)
+ *       s08:       +12 left (lu_5..8, mb_5..8, ld_5..8) - 2 right (rd_3, ru_2) => ends at 36 (MORN_END_36)
+ */
+
+export type ChainName = "core" | "ru" | "rd" | "lu" | "mb" | "ld";
+
+export interface TreeNode {
+  id: string;
+  x: number;
+  y: number;
+  parent: string | null;
+  chain: ChainName;
+  chainIndex: number;
+  depth: number;
+  angleDeg: number;
+}
+
+export interface TreeEdge {
+  from: string;
+  to: string;
+}
+
+export const TREE_STEP = 44;
+export const UNIT_SCALE = 0.82;
+export const UNIT_RADIUS = 23 * UNIT_SCALE;
+
+function buildLiverTree() {
+  const nodes: TreeNode[] = [];
+  const edges: TreeEdge[] = [];
+  const byId = new Map<string, TreeNode>();
+
+  function add(
+    id: string,
+    x: number,
+    y: number,
+    parent: string | null,
+    chain: ChainName,
+    chainIndex: number,
+    angleDeg: number
+  ): TreeNode {
+    const p = parent ? byId.get(parent) : undefined;
+    const node: TreeNode = {
+      id,
+      x: Math.round(x * 10) / 10,
+      y: Math.round(y * 10) / 10,
+      parent,
+      chain,
+      chainIndex,
+      depth: p ? p.depth + 1 : 0,
+      angleDeg,
+    };
+    nodes.push(node);
+    byId.set(id, node);
+    if (parent) edges.push({ from: parent, to: id });
+    return node;
+  }
+
+  function addChain(
+    prefix: string,
+    parentId: string,
+    anglesDeg: number[],
+    chain: ChainName,
+    startIdx = 0,
+    step = TREE_STEP
+  ) {
+    let pid = parentId;
+    let p = byId.get(pid)!;
+    for (let i = 0; i < anglesDeg.length; i++) {
+      const ang = anglesDeg[i];
+      const rad = (ang * Math.PI) / 180;
+      const idx = startIdx + i;
+      const id = `${prefix}${idx}`;
+      p = add(
+        id,
+        p.x + Math.cos(rad) * step,
+        p.y + Math.sin(rad) * step,
+        pid,
+        chain,
+        idx,
+        ang
+      );
+      pid = id;
+    }
+  }
+
+  // Core (4 units: c0..c3) centered near x = 855..993, y = 405
+  add("c0", 855, 405, null, "core", 0, 180);
+  addChain("c", "c0", [-2, 3, -2], "core", 1, 46);
+
+  // RIGHT upper chain (ru): rises cleanly to y ~ 272 so 1.49x phosphorylase, its 1.4x dial,
+  // enzyme label (40 px above), and speed label (under dial) clear rd AND the green ER (y = 574)!
+  addChain("ru_", "c3", [-80, -70, -56, -14, 0, 2, -2, 0, 2, 0], "ru", 0, 44);
+  // RIGHT lower chain (rd): sits cleanly near y ~ 514 (clear below phos speed label AND above ER top 574)
+  addChain("rd_", "c3", [74, 62, 40, 2, -2, 2, -2, 0, -2, 0], "rd", 0, 44);
+
+  // LEFT outer chains: spaced cleanly vertically (closest cross-chain pair >= 46 px)
+  addChain("lu_", "c0", [-105, -138, -166, -176, 178, 174, 178, -174, -178, 176], "lu", 0, 44);
+  // mb branches off lu_0 so c0 degree = 3 and lu_0 degree = 3
+  addChain("mb_", "lu_0", [158, 174, 180, 176, 178, -176, 178, 176, 178], "mb", 0, 44);
+  addChain("ld_", "c0", [100, 130, 156, 172, 178, 174, 178, -174, 178, 178], "ld", 0, 44);
+
+  return { nodes, edges, byId };
+}
+
+export const LIVER_TREE = buildLiverTree();
+
+export const CORE_IDS = ["c0", "c1", "c2", "c3"];
+
+/** Initial 36-unit tree at the start of s02. */
+export const BASE_36_IDS: string[] = [
+  ...CORE_IDS,
+  ...Array.from({ length: 10 }, (_, i) => `ru_${i}`),
+  ...Array.from({ length: 10 }, (_, i) => `rd_${i}`),
+  ...Array.from({ length: 4 }, (_, i) => `lu_${i}`),
+  ...Array.from({ length: 4 }, (_, i) => `mb_${i}`),
+  ...Array.from({ length: 4 }, (_, i) => `ld_${i}`),
+];
+
+/** s02 balanced demo: +1 left (lu_4), -1 right (ru_9) -> stays 36 units! */
+export const S02_DEMO_ADD = "lu_4";
+export const S02_DEMO_CLIP = "ru_9";
+
+export const S03_START_36_IDS: string[] = [
+  ...BASE_36_IDS.filter((id) => id !== S02_DEMO_CLIP),
+  S02_DEMO_ADD,
+];
+
+/** s03: 4 units leave from right outer tips, grouped by branch (ru then rd) (36 -> 32). */
+export const S03_CLIP_4: string[] = ["ru_8", "ru_7", "rd_9", "rd_8"];
+export const S03_END_32_IDS: string[] = S03_START_36_IDS.filter(
+  (id) => !S03_CLIP_4.includes(id)
+);
+
+/** s06c: 8 more units leave from right tips, grouped by branch (ru then rd) (32 -> 24) and 2 join left (24 -> 26). */
+export const S06C_CLIP_8: string[] = [
+  "ru_6",
+  "ru_5",
+  "ru_4",
+  "ru_3",
+  "rd_7",
+  "rd_6",
+  "rd_5",
+  "rd_4",
+];
+export const S06C_JOIN_2: string[] = ["mb_4", "ld_4"];
+
+export const NIGHT_END_26_IDS: string[] = [
+  ...S03_END_32_IDS.filter((id) => !S06C_CLIP_8.includes(id)),
+  ...S06C_JOIN_2,
+];
+
+/** s08 (morning meal): 12 units join left tips grouped by branch (lu, mb, ld) (26 -> 38), 2 leave right (38 -> 36). */
+export const S08_JOIN_12: string[] = [
+  "lu_5",
+  "lu_6",
+  "lu_7",
+  "lu_8",
+  "mb_5",
+  "mb_6",
+  "mb_7",
+  "mb_8",
+  "ld_5",
+  "ld_6",
+  "ld_7",
+  "ld_8",
+];
+export const S08_CLIP_2: string[] = ["rd_3", "ru_2"];
+
+export const MORN_END_36_IDS: string[] = [
+  ...NIGHT_END_26_IDS.filter((id) => !S08_CLIP_2.includes(id)),
+  ...S08_JOIN_12,
+];
+
+/** Landmarks in liver_cell_clear.jpg (measured directly from the plate pixels).
+ *  ALL hormones & sugars enter and exit on the RIGHT plasma membrane facing the blue blood.
+ *  The left membrane carries nothing. */
+export const LIVER_LANDMARKS = {
+  /** Glucagon receptor notch (coral-red) on RIGHT membrane (brown x=1704..1736 at y=250). */
+  glucagonReceptor: { x: 1720, y: 250 },
+  /** Insulin receptor notch (sky-blue) on RIGHT membrane (brown x=1730..1759 at y=400). */
+  insulinReceptor: { x: 1744, y: 400 },
+  /** Shared glucose transporter gate on RIGHT membrane (brown x=1722..1753 at y=735). */
+  rightExportGate: { x: 1737, y: 735 },
+  /** Deep slate-blue blood sinusoid strip (x >= 1757..1920). */
+  bloodBandX: 1848,
+  /** Open cream cell floor below the tree where waiting phosphate-tag cups rest (s03..s06b). */
+  helperPhos: { x: 740, y: 735 },
+  helperSynth: { x: 560, y: 755 },
+} as const;
+
+export function treeSway(
+  node: TreeNode,
+  globalFrame: number,
+  amp = 1.0
+): { dx: number; dy: number } {
+  const flex = Math.max(0, node.depth - 1) * 0.42 * amp;
+  if (flex <= 0) return { dx: 0, dy: 0 };
+  const phase = node.x * 0.008 + node.y * 0.011;
+  const t = globalFrame / 30;
+  return {
+    dx: Math.sin(t * 1.1 + phase) * flex * 0.35,
+    dy: Math.cos(t * 0.85 + phase * 1.25) * flex,
+  };
+}
+
+export function getNodePos(
+  id: string,
+  globalFrame: number,
+  amp = 1.0
+): { x: number; y: number } {
+  const n = LIVER_TREE.byId.get(id);
+  if (!n) throw new Error(`Unknown liver tree node: ${id}`);
+  const s = treeSway(n, globalFrame, amp);
+  return { x: n.x + s.dx, y: n.y + s.dy };
+}
+
+export function computeBounds(ids: string[]) {
+  const set = new Set(ids);
+  const ns = LIVER_TREE.nodes.filter((n) => set.has(n.id));
+  const minX = Math.min(...ns.map((n) => n.x));
+  const maxX = Math.max(...ns.map((n) => n.x));
+  const minY = Math.min(...ns.map((n) => n.y));
+  const maxY = Math.max(...ns.map((n) => n.y));
+  return {
+    minX,
+    maxX,
+    minY,
+    maxY,
+    cx: (minX + maxX) / 2,
+    cy: (minY + maxY) / 2,
+    width: maxX - minX + UNIT_RADIUS * 2,
+    height: maxY - minY + UNIT_RADIUS * 2,
+  };
+}
+
+/** Pre-assigned resting positions inside the blood sinusoid for counted leaving beads.
+ *  Kept clear of the right-membrane glucagon (y=250) and insulin (y=400) receptors! */
+export const BLOOD_PARK_SLOTS_12: Array<{ x: number; y: number }> = [
+  { x: 1844, y: 175 },
+  { x: 1882, y: 215 },
+  { x: 1848, y: 315 },
+  { x: 1884, y: 355 },
+  { x: 1844, y: 475 },
+  { x: 1882, y: 525 },
+  { x: 1842, y: 585 },
+  { x: 1884, y: 635 },
+  { x: 1844, y: 810 },
+  { x: 1882, y: 855 },
+  { x: 1842, y: 905 },
+  { x: 1882, y: 955 },
+];
+
+// ---------------------------------------------------------------------------
+// Module-load invariants (fail loudly if anything breaks!)
+// ---------------------------------------------------------------------------
+if (BASE_36_IDS.length !== 36) throw new Error(`BASE_36_IDS must have 36, got ${BASE_36_IDS.length}`);
+if (S03_START_36_IDS.length !== 36) throw new Error(`S03_START_36_IDS must have 36, got ${S03_START_36_IDS.length}`);
+if (S03_END_32_IDS.length !== 32) throw new Error(`S03_END_32_IDS must have 32, got ${S03_END_32_IDS.length}`);
+if (NIGHT_END_26_IDS.length !== 26) throw new Error(`NIGHT_END_26_IDS must have 26, got ${NIGHT_END_26_IDS.length}`);
+if (MORN_END_36_IDS.length !== 36) throw new Error(`MORN_END_36_IDS must have 36, got ${MORN_END_36_IDS.length}`);
+
+function segsCross(a: TreeNode, b: TreeNode, c: TreeNode, d: TreeNode): boolean {
+  const det = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+  if (Math.abs(det) < 1e-6) return false;
+  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / det;
+  const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / det;
+  return t > 0.01 && t < 0.99 && u > 0.01 && u < 0.99;
+}
+
+for (let i = 0; i < LIVER_TREE.edges.length; i++) {
+  for (let j = i + 1; j < LIVER_TREE.edges.length; j++) {
+    const e1 = LIVER_TREE.edges[i];
+    const e2 = LIVER_TREE.edges[j];
+    if (e1.from === e2.from || e1.from === e2.to || e1.to === e2.from || e1.to === e2.to) continue;
+    if (
+      segsCross(
+        LIVER_TREE.byId.get(e1.from)!,
+        LIVER_TREE.byId.get(e1.to)!,
+        LIVER_TREE.byId.get(e2.from)!,
+        LIVER_TREE.byId.get(e2.to)!
+      )
+    ) {
+      throw new Error(`Liver tree edge crossing: ${e1.from}-${e1.to} vs ${e2.from}-${e2.to}`);
+    }
+  }
+}
+
+{
+  const deg = new Map<string, number>();
+  for (const n of LIVER_TREE.nodes) deg.set(n.id, 0);
+  for (const e of LIVER_TREE.edges) {
+    deg.set(e.from, (deg.get(e.from) ?? 0) + 1);
+    deg.set(e.to, (deg.get(e.to) ?? 0) + 1);
+  }
+  for (const [id, d] of deg.entries()) {
+    if (d > 3) throw new Error(`Liver tree node "${id}" has degree ${d} (> 3)`);
+  }
+}
+
+// Assert every add attaches to a present parent and every clip removes a present tip.
+function verifySequence(label: string, start: string[], ops: Array<{ type: "add" | "clip"; id: string }>) {
+  const s = new Set(start);
+  for (const op of ops) {
+    const n = LIVER_TREE.byId.get(op.id);
+    if (!n) throw new Error(`[${label}] Unknown node ${op.id}`);
+    if (op.type === "add") {
+      if (s.has(op.id)) throw new Error(`[${label}] Add duplicate ${op.id}`);
+      if (n.parent && !s.has(n.parent)) throw new Error(`[${label}] Add ${op.id} missing parent ${n.parent}`);
+      s.add(op.id);
+    } else {
+      if (!s.has(op.id)) throw new Error(`[${label}] Clip absent ${op.id}`);
+      const hasChild = LIVER_TREE.edges.some((e) => e.from === op.id && s.has(e.to));
+      if (hasChild) throw new Error(`[${label}] Clip non-tip ${op.id}`);
+      s.delete(op.id);
+    }
+  }
+  return s;
+}
+
+const afterS02 = verifySequence("s02", BASE_36_IDS, [
+  { type: "add", id: S02_DEMO_ADD },
+  { type: "clip", id: S02_DEMO_CLIP },
+]);
+if (afterS02.size !== 36) throw new Error(`afterS02 != 36`);
+
+const afterS03 = verifySequence(
+  "s03",
+  S03_START_36_IDS,
+  S03_CLIP_4.map((id) => ({ type: "clip" as const, id }))
+);
+if (afterS03.size !== 32) throw new Error(`afterS03 != 32`);
+
+const afterS06c = verifySequence("s06c", S03_END_32_IDS, [
+  { type: "add", id: S06C_JOIN_2[0] },
+  { type: "add", id: S06C_JOIN_2[1] },
+  ...S06C_CLIP_8.map((id) => ({ type: "clip" as const, id })),
+]);
+if (afterS06c.size !== 26) throw new Error(`afterS06c != 26`);
+
+const afterS08 = verifySequence("s08", NIGHT_END_26_IDS, [
+  ...S08_JOIN_12.map((id) => ({ type: "add" as const, id })),
+  ...S08_CLIP_2.map((id) => ({ type: "clip" as const, id })),
+]);
+if (afterS08.size !== 36) throw new Error(`afterS08 != 36`);
+
+// ===== scenes.tsx =====
+/**
+ * pf-glycogen-metabolism-2 — "One Tag, Two Directions"
+ *
+ * Fix round implementing all 7 judge directives (1920 x 1080):
+ *   1. liver_cell_clear.jpg everywhere; NO ER organelle, NO ER label, NO slate-teal dots.
+ *      Leaving sugars travel in a calm curve from tip straight to the right transporter and blood.
+ *   2. Enzymes ALWAYS sit at the active tip: leaving units leave only from inside phosphorylase's
+ *      slot, joining units join only inside synthase's opening. Moving along a branch tracks the
+ *      tip; switching branches glides over 20 frames first. Asserts slot-to-tip distance < 40 px
+ *      on every frame where a unit leaves or joins.
+ *   3. Insulin (s07): rounded sea-green notched helper (110 px) comes to each enzyme, removes the
+ *      tag; removed tags drift down into the open cell, fade paler and disappear over 50 frames
+ *      beside "Phosphate removed". No pale cups in s07 or s08.
+ *   4. Glucagon (s03): three amber light pulses run visibly from the receptor along ONE line to
+ *      the two empty cups; each cup gets its tag only when a pulse arrives. "Phosphate tag"
+ *      leader ends in the exact middle of the amber tag, always (s03, s04, s09).
+ *   5. s09 (free glucose) is a night of its own: 24-frame dissolve to dark night light with
+ *      glucagon still at its receptor, both tags on, short night tree (26 units), synthase dimmed
+ *      to 35% and fully inside the frame. "Tag still on" points at phosphorylase's tag.
+ *      "Illustrative counts" stands in s08, not s09.
+ *   6. s10: "Faster" and "Slower" switch ONLY after the tags have gone (or landed back on).
+ *      No blue-white dots.
+ *   7. s01: no torso in front of the house. House grows dark; out of plain night blue comes
+ *      the figure with a softly glowing liver; then zoom into the night liver cell.
+ */
+import React, { useMemo } from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  ActorDefs,
+  AmberPulse,
+  ChoicePill,
+  CounterReadout,
+  DIAL_OFFSET_Y,
+  DIAL_WIDTH,
+  ENZYME_LABEL_OFFSET_Y,
+  ENZYME_SCALE,
+  GlucagonSphere,
+  InsulinCapsule,
+  LinkBond,
+  MembraneDocks,
+  PALETTE,
+  PHOS_SLOT_OFFSET,
+  PhosphateTag,
+  PhosphataseHelper,
+  PhosphorylaseEnzyme,
+  SPEED_LABEL_OFFSET_Y,
+  SYNTH_SLOT_OFFSET,
+  ScreenLabel,
+  SpeedDial,
+  SugarUnit,
+  SynthaseEnzyme,
+  TagHelper,
+} from "./actors";
+import {
+  BASE_36_IDS,
+  BLOOD_PARK_SLOTS_12,
+  LIVER_LANDMARKS,
+  LIVER_TREE,
+  MORN_END_36_IDS,
+  NIGHT_END_26_IDS,
+  S02_DEMO_ADD,
+  S02_DEMO_CLIP,
+  S03_CLIP_4,
+  S03_END_32_IDS,
+  S03_START_36_IDS,
+  S06C_CLIP_8,
+  S06C_JOIN_2,
+  S08_CLIP_2,
+  S08_JOIN_12,
+  UNIT_SCALE,
+  getNodePos,
+  type TreeNode,
+} from "./tree";
+
+// ---------------------------------------------------------------------------
+// Shared timing, geometry, enzyme-slot tracking, and invariant helpers
+// ---------------------------------------------------------------------------
+
+/** 4-timestamp smooth opacity window: 0 before a, ramps 0->1 on [a,b], holds [b,c], ramps 1->0 [c,d], 0 after d. */
+function win4(frame: number, a: number, b: number, c: number, d: number): number {
+  if (frame <= a || frame >= d) return 0;
+  if (frame < b) return easeOutCubic(clamp((frame - a) / Math.max(1, b - a)));
+  if (frame > c) return 1 - easeInOutCubic(clamp((frame - c) / Math.max(1, d - c)));
+  return 1;
+}
+
+/** Clamped camera offset so liver_cell_clear.jpg ALWAYS fills 1920x1080 edge-to-edge. */
+function camOffset(camScale: number, camCx: number, camCy: number): { tx: number; ty: number } {
+  const tx = clamp(960 - camCx * camScale, 1920 - 1920 * camScale, 0);
+  const ty = clamp(540 - camCy * camScale, 1080 - 1080 * camScale, 0);
+  return { tx, ty };
+}
+
+/** Project a world coordinate into exact screen pixels. */
+function worldToScreen(
+  wx: number,
+  wy: number,
+  camScale = 1,
+  camCx = 960,
+  camCy = 540
+): [number, number] {
+  const { tx, ty } = camOffset(camScale, camCx, camCy);
+  return [wx * camScale + tx, wy * camScale + ty];
+}
+
+/** Fast enzyme cycle: closes and opens every 14 frames. */
+function fastJawAt(t: number): number {
+  const p = (((t % 14) + 14) % 14) / 14;
+  return 0.08 + Math.sin(p * Math.PI) * 0.92;
+}
+
+/** Slow enzyme cycle: takes 70 frames for one single cycle. */
+function slowJawAt(t: number): number {
+  const p = (((t % 70) + 70) % 70) / 70;
+  return 0.1 + Math.sin(p * Math.PI) * 0.72;
+}
+
+/** Fast synthase pulse: 14-frame period. */
+function fastPulseAt(t: number): number {
+  const p = (((t % 14) + 14) % 14) / 14;
+  return Math.sin(p * Math.PI) * 0.85;
+}
+
+/** Slow synthase pulse: 70-frame period. */
+function slowPulseAt(t: number): number {
+  const p = (((t % 70) + 70) % 70) / 70;
+  return Math.sin(p * Math.PI) * 0.5;
+}
+
+/** Smooth 4-point cubic bezier evaluator. */
+function evalCubicBezier(
+  t: number,
+  p0: [number, number],
+  p1: [number, number],
+  p2: [number, number],
+  p3: [number, number]
+): { x: number; y: number } {
+  const c = clamp(t);
+  const u = 1 - c;
+  return {
+    x: u * u * u * p0[0] + 3 * u * u * c * p1[0] + 3 * u * c * c * p2[0] + c * c * c * p3[0],
+    y: u * u * u * p0[1] + 3 * u * u * c * p1[1] + 3 * u * c * c * p2[1] + c * c * c * p3[1],
+  };
+}
+
+/** Piece-wise eased polyline evaluator. */
+function evalWaypoints(t: number, pts: Array<[number, number]>): { x: number; y: number } {
+  const c = clamp(t);
+  if (pts.length === 1) return { x: pts[0][0], y: pts[0][1] };
+  const segs = pts.length - 1;
+  const f = c * segs;
+  const i = Math.min(segs - 1, Math.floor(f));
+  const lt = easeInOutCubic(f - i);
+  return {
+    x: lerp(pts[i][0], pts[i + 1][0], lt),
+    y: lerp(pts[i][1], pts[i + 1][1], lt),
+  };
+}
+
+/** Uniform arc-length polyline evaluator so pulses travel at steady visible speed along a path. */
+function evalArcLength(t: number, pts: Array<[number, number]>): { x: number; y: number } {
+  const c = clamp(t);
+  if (pts.length <= 1) return { x: pts[0][0], y: pts[0][1] };
+  const lens: number[] = [0];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    lens.push(total);
+  }
+  const target = c * total;
+  for (let i = 1; i < pts.length; i++) {
+    if (target <= lens[i] || i === pts.length - 1) {
+      const segLen = Math.max(0.001, lens[i] - lens[i - 1]);
+      const lt = (target - lens[i - 1]) / segLen;
+      return {
+        x: lerp(pts[i - 1][0], pts[i][0], lt),
+        y: lerp(pts[i - 1][1], pts[i][1], lt),
+      };
+    }
+  }
+  return { x: pts[pts.length - 1][0], y: pts[pts.length - 1][1] };
+}
+
+/** Convert array of waypoints to SVG path string. */
+function ptsToPath(pts: Array<[number, number]>): string {
+  return pts.map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+}
+
+// ---------------------------------------------------------------------------
+// Exact enzyme slot / opening docking & runtime assertion (< 40 px!)
+// ---------------------------------------------------------------------------
+
+function phosDockForTip(tip: { x: number; y: number }): { x: number; y: number } {
+  return { x: tip.x - PHOS_SLOT_OFFSET.x, y: tip.y - PHOS_SLOT_OFFSET.y };
+}
+function phosSlotWorldPos(dock: { x: number; y: number }): { x: number; y: number } {
+  return { x: dock.x + PHOS_SLOT_OFFSET.x, y: dock.y + PHOS_SLOT_OFFSET.y };
+}
+
+function synthDockForTip(tip: { x: number; y: number }): { x: number; y: number } {
+  return { x: tip.x - SYNTH_SLOT_OFFSET.x, y: tip.y - SYNTH_SLOT_OFFSET.y };
+}
+function synthSlotWorldPos(dock: { x: number; y: number }): { x: number; y: number } {
+  return { x: dock.x + SYNTH_SLOT_OFFSET.x, y: dock.y + SYNTH_SLOT_OFFSET.y };
+}
+
+function phosTagWorldPos(phosDock: { x: number; y: number }): { x: number; y: number } {
+  return { x: phosDock.x + 50 * ENZYME_SCALE, y: phosDock.y - 52 * ENZYME_SCALE };
+}
+function synthTagWorldPos(synthDock: { x: number; y: number }): { x: number; y: number } {
+  return { x: synthDock.x - 48 * ENZYME_SCALE, y: synthDock.y - 48 * ENZYME_SCALE };
+}
+
+/** Convert an unscaled enzyme-local point into world coords, respecting optional rotationDeg. */
+function enzymeLocalToWorld(
+  dock: { x: number; y: number },
+  lx: number,
+  ly: number,
+  rotDeg = 0
+): { x: number; y: number } {
+  const r = (rotDeg * Math.PI) / 180;
+  const c = Math.cos(r);
+  const s = Math.sin(r);
+  return {
+    x: dock.x + (lx * c - ly * s) * ENZYME_SCALE,
+    y: dock.y + (lx * s + ly * c) * ENZYME_SCALE,
+  };
+}
+
+/** Head-on docking angle for short/angled chain tips (used in s07..s10; leaves s01..s06c untouched). */
+function phosTipPose(tipId: string): { rotDeg: number; slotLocalX: number } {
+  const n = LIVER_TREE.byId.get(tipId)!;
+  if (n.chain === "ru" && n.chainIndex === 0) return { rotDeg: -68, slotLocalX: -38 };
+  if (n.chain === "ru" && n.chainIndex === 1) return { rotDeg: -56, slotLocalX: -38 };
+  if (n.chain === "ru" && n.chainIndex === 2) return { rotDeg: -34, slotLocalX: -36 };
+  return { rotDeg: 0, slotLocalX: -28 };
+}
+
+function synthTipPose(tipId: string): { rotDeg: number; slotLocalX: number } {
+  const n = LIVER_TREE.byId.get(tipId)!;
+  if (n.chain === "lu") return { rotDeg: n.chainIndex <= 4 ? 38 : 30, slotLocalX: 38 };
+  if (n.chain === "ld") return { rotDeg: -26, slotLocalX: 38 };
+  return { rotDeg: 0, slotLocalX: 30 };
+}
+
+function phosDockForTipRot(tip: { x: number; y: number }, tipId: string): {
+  x: number;
+  y: number;
+  rotDeg: number;
+  slotLocalX: number;
+} {
+  const { rotDeg, slotLocalX } = phosTipPose(tipId);
+  const r = (rotDeg * Math.PI) / 180;
+  return {
+    x: tip.x - slotLocalX * Math.cos(r) * ENZYME_SCALE,
+    y: tip.y - slotLocalX * Math.sin(r) * ENZYME_SCALE,
+    rotDeg,
+    slotLocalX,
+  };
+}
+
+function synthDockForTipRot(tip: { x: number; y: number }, tipId: string): {
+  x: number;
+  y: number;
+  rotDeg: number;
+  slotLocalX: number;
+} {
+  const { rotDeg, slotLocalX } = synthTipPose(tipId);
+  const r = (rotDeg * Math.PI) / 180;
+  return {
+    x: tip.x - slotLocalX * Math.cos(r) * ENZYME_SCALE,
+    y: tip.y - slotLocalX * Math.sin(r) * ENZYME_SCALE,
+    rotDeg,
+    slotLocalX,
+  };
+}
+
+function computeEnzymeTrackRot(params: {
+  frame: number;
+  globalFrame: number;
+  initialTipId: string;
+  events: EnzymeEvent[];
+  side: "left" | "right";
+  glideFrames?: number;
+  slideFrames?: number;
+  outwardBow?: number;
+}): { x: number; y: number; rotDeg: number; slotLocalX: number } {
+  const {
+    frame,
+    globalFrame,
+    initialTipId,
+    events,
+    side,
+    glideFrames = 20,
+    slideFrames = 14,
+    outwardBow = 0,
+  } = params;
+  const dockFor = (tipId: string) => {
+    const pos = getNodePos(tipId, globalFrame);
+    return side === "right" ? phosDockForTipRot(pos, tipId) : synthDockForTipRot(pos, tipId);
+  };
+  if (events.length === 0) return dockFor(initialTipId);
+
+  let prevTipId = initialTipId;
+  let prevFrame = -9999;
+
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    const prevChain = LIVER_TREE.byId.get(prevTipId)!.chain;
+    const nextChain = LIVER_TREE.byId.get(ev.tipId)!.chain;
+    const sameChain = prevChain === nextChain;
+    const maxAvail = i === 0 ? glideFrames : Math.max(1, ev.frame - prevFrame - 1);
+    const moveDur = sameChain ? Math.min(slideFrames, maxAvail) : Math.min(glideFrames, maxAvail);
+    const moveStart = ev.frame - moveDur;
+
+    if (frame < moveStart) return dockFor(prevTipId);
+    if (frame < ev.frame) {
+      const p = easeInOutCubic(clamp((frame - moveStart) / Math.max(1, moveDur)));
+      const a = dockFor(prevTipId);
+      const b = dockFor(ev.tipId);
+      const bow = !sameChain && outwardBow ? Math.sin(p * Math.PI) * outwardBow * (side === "left" ? -1 : 1) : 0;
+      return {
+        x: lerp(a.x, b.x, p) + bow,
+        y: lerp(a.y, b.y, p),
+        rotDeg: lerp(a.rotDeg, b.rotDeg, p),
+        slotLocalX: lerp(a.slotLocalX, b.slotLocalX, p),
+      };
+    }
+    prevTipId = ev.tipId;
+    prevFrame = ev.frame;
+  }
+  return dockFor(prevTipId);
+}
+
+/** Place phosphorylase speed dial cleanly clear of lower branches (to the RIGHT on short ru tips),
+ *  swinging around the outside of the enzyme during transitions. */
+function phosDialPos(dock: { x: number; y: number; rotDeg: number }): { x: number; y: number } {
+  const rightBias = clamp(-dock.rotDeg / 34);
+  const arc = Math.sin(rightBias * Math.PI);
+  return {
+    x: lerp(dock.x + 4, Math.max(1315, dock.x + 215), rightBias) + arc * 125,
+    y: lerp(dock.y + DIAL_OFFSET_Y, Math.max(276, dock.y + 18), rightBias) + arc * 42,
+  };
+}
+
+/** Assert enzyme slot is within 40 px of the branch tip whenever a unit leaves or joins. */
+function assertSlotAtTip(
+  label: string,
+  slot: { x: number; y: number },
+  tip: { x: number; y: number },
+  maxDist = 40
+) {
+  const d = Math.hypot(slot.x - tip.x, slot.y - tip.y);
+  if (d >= maxDist) {
+    throw new Error(
+      `[Slot assertion failed] ${label}: distance ${d.toFixed(1)} px >= ${maxDist} px (slot=${slot.x.toFixed(1)},${slot.y.toFixed(1)} tip=${tip.x.toFixed(1)},${tip.y.toFixed(1)})`
+    );
+  }
+}
+
+interface EnzymeEvent {
+  frame: number;
+  tipId: string;
+}
+
+/**
+ * Compute continuous enzyme dock position across a sequence of tip events:
+ *   - Moving along the same branch slides smoothly with the tip.
+ *   - Switching to a different branch glides smoothly over 20 frames FIRST, arriving at e.frame.
+ */
+function computeEnzymeTrack(params: {
+  frame: number;
+  globalFrame: number;
+  initialTipId: string;
+  events: EnzymeEvent[];
+  side: "left" | "right";
+  glideFrames?: number;
+  slideFrames?: number;
+}): { x: number; y: number } {
+  const { frame, globalFrame, initialTipId, events, side, glideFrames = 20, slideFrames = 14 } = params;
+  const dockFor = (tipId: string) => {
+    const pos = getNodePos(tipId, globalFrame);
+    return side === "right" ? phosDockForTip(pos) : synthDockForTip(pos);
+  };
+  if (events.length === 0) return dockFor(initialTipId);
+
+  let prevTipId = initialTipId;
+  let prevFrame = -9999;
+
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    const prevChain = LIVER_TREE.byId.get(prevTipId)!.chain;
+    const nextChain = LIVER_TREE.byId.get(ev.tipId)!.chain;
+    const sameChain = prevChain === nextChain;
+    const maxAvail = i === 0 ? glideFrames : Math.max(1, ev.frame - prevFrame - 1);
+    const moveDur = sameChain ? Math.min(slideFrames, maxAvail) : Math.min(glideFrames, maxAvail);
+    const moveStart = ev.frame - moveDur;
+
+    if (frame < moveStart) return dockFor(prevTipId);
+    if (frame < ev.frame) {
+      const p = easeInOutCubic(clamp((frame - moveStart) / Math.max(1, moveDur)));
+      const a = dockFor(prevTipId);
+      const b = dockFor(ev.tipId);
+      return { x: lerp(a.x, b.x, p), y: lerp(a.y, b.y, p) };
+    }
+    prevTipId = ev.tipId;
+    prevFrame = ev.frame;
+  }
+  return dockFor(prevTipId);
+}
+
+/** Place enzyme label cleanly above the ENTIRE glycogen tree (y = 82), never touching any branch or sibling label. */
+function enzymeNamePos(
+  wx: number,
+  _wy: number,
+  halfLabelW: number,
+  camScale = 1,
+  camCx = 960,
+  camCy = 540,
+  side?: "left" | "right"
+): { x: number; y: number } {
+  const [sx] = worldToScreen(wx, 82, camScale, camCx, camCy);
+  const leftBound = camScale <= 1.02 ? 250 : 130;
+  const rightBound = camScale <= 1.02 ? 1620 : 1740;
+  let x = clamp(sx, leftBound + halfLabelW, rightBound - halfLabelW);
+  // Guarantee generous horizontal gap between "Glycogen synthase" and "Glycogen phosphorylase"
+  // even when the night tree is short and both enzymes sit close to the center.
+  if (side === "left") x = Math.min(x, 600);
+  if (side === "right") x = Math.max(x, 1290);
+  return { x, y: 82 };
+}
+
+/** Place "Faster" / "Slower" directly beneath the dial, pushed clear of lower branches (y >= 596) if needed. */
+function speedWordPos(
+  wx: number,
+  wy: number,
+  camScale = 1,
+  camCx = 960,
+  camCy = 540
+): { x: number; y: number } {
+  const [sx, sy] = worldToScreen(wx, wy + SPEED_LABEL_OFFSET_Y, camScale, camCx, camCy);
+  // Lower branches rd/ld sit around y=506..534 in unscaled world space; clear both them and nearby tips.
+  const safeY = camScale <= 1.02 && sy > 430 && sy < 596 ? 596 : sy;
+  return { x: clamp(sx, 180, 1740), y: clamp(safeY, 80, 965) };
+}
+
+/** Fast cycling beads emitted every 14 frames FROM INSIDE phosphorylase's slot (no slate dots!). */
+const FastBurstBeads: React.FC<{
+  phosDock: { x: number; y: number };
+  cycleTime: number;
+}> = ({ phosDock, cycleTime }) => {
+  const period = 14;
+  const slot = phosSlotWorldPos(phosDock);
+  const gate = LIVER_LANDMARKS.rightExportGate;
+  const kCurr = Math.floor(cycleTime / period);
+  return (
+    <g>
+      {[kCurr, kCurr - 1].map((k) => {
+        if (k < 0) return null;
+        const age = cycleTime - k * period;
+        const p = clamp(age / 24);
+        if (p >= 1) return null;
+        const pt = evalCubicBezier(
+          p,
+          [slot.x, slot.y],
+          [slot.x + 120, slot.y + 80],
+          [Math.min(gate.x - 60, slot.x + 300), Math.min(gate.y - 40, slot.y + 180)],
+          [Math.min(gate.x - 10, slot.x + 420), Math.min(gate.y, slot.y + 260)]
+        );
+        return (
+          <SugarUnit
+            key={k}
+            x={pt.x}
+            y={pt.y}
+            scale={UNIT_SCALE * 0.92}
+            opacity={p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+/** Slow drifting sugar gliding INTO synthase's opening over one 70-frame cycle (5:1 contrast). */
+const SlowApproachBead: React.FC<{
+  synthDock: { x: number; y: number };
+  cycleTime: number;
+}> = ({ synthDock, cycleTime }) => {
+  const slot = synthSlotWorldPos(synthDock);
+  const p = (((cycleTime % 70) + 70) % 70) / 70;
+  const e = easeInOutCubic(p);
+  const x = lerp(slot.x - 210, slot.x - 14, e);
+  const y = lerp(slot.y + 92, slot.y + 2, e);
+  const op = p < 0.12 ? p / 0.12 : p > 0.88 ? (1 - p) / 0.12 : 1;
+  return <SugarUnit x={x} y={y} scale={UNIT_SCALE * 0.92} opacity={op} />;
+};
+
+// ---------------------------------------------------------------------------
+// Leaving & joining bead trajectories (calm curve, NO ER, NO teal dots!)
+// ---------------------------------------------------------------------------
+
+interface LeavingState {
+  phase: "attached" | "toGate" | "toBlood" | "inBlood";
+  x: number;
+  y: number;
+  counted: boolean;
+  gateActive: boolean;
+}
+
+function computeLeavingState(
+  frame: number,
+  clipStart: number,
+  durFrames: number,
+  tip: { x: number; y: number },
+  parkSlot: { x: number; y: number }
+): LeavingState {
+  const gate = LIVER_LANDMARKS.rightExportGate;
+  if (frame < clipStart) {
+    return { phase: "attached", x: tip.x, y: tip.y, counted: false, gateActive: false };
+  }
+  const p = clamp((frame - clipStart) / Math.max(1, durFrames));
+  // 0.00..0.72: calm curve straight from tip (inside phosphorylase's slot) to right transporter gate
+  if (p < 0.72) {
+    const t = easeInOutCubic(p / 0.72);
+    const pt = evalCubicBezier(
+      t,
+      [tip.x, tip.y],
+      [tip.x + 150, tip.y + 55],
+      [gate.x - 180, gate.y - 70],
+      [gate.x + 28, gate.y]
+    );
+    return {
+      phase: "toGate",
+      x: pt.x,
+      y: pt.y,
+      counted: false,
+      gateActive: t > 0.78,
+    };
+  }
+  // 0.72..1.00: through transporter into blue blood & park slot
+  if (p < 1.0) {
+    const t = easeOutCubic((p - 0.72) / 0.28);
+    return {
+      phase: "toBlood",
+      x: lerp(gate.x + 28, parkSlot.x, t),
+      y: lerp(gate.y, parkSlot.y, t),
+      counted: true,
+      gateActive: t < 0.32,
+    };
+  }
+  return { phase: "inBlood", x: parkSlot.x, y: parkSlot.y, counted: true, gateActive: false };
+}
+
+interface JoiningState {
+  visible: boolean;
+  attached: boolean;
+  x: number;
+  y: number;
+  opacity: number;
+  gateActive: boolean;
+}
+
+function computeJoiningState(
+  frame: number,
+  enterStart: number,
+  durFrames: number,
+  synthDock: { x: number; y: number },
+  tip: { x: number; y: number }
+): JoiningState {
+  if (frame < enterStart) {
+    return { visible: false, attached: false, x: 1860, y: 735, opacity: 0, gateActive: false };
+  }
+  if (frame >= enterStart + durFrames) {
+    return { visible: true, attached: true, x: tip.x, y: tip.y, opacity: 1, gateActive: false };
+  }
+  const p = clamp((frame - enterStart) / Math.max(1, durFrames));
+  const gate = LIVER_LANDMARKS.rightExportGate;
+  const opening = synthSlotWorldPos(synthDock);
+
+  // 0.00..0.16: blue blood -> through right transporter gate
+  if (p < 0.16) {
+    const t = easeInOutCubic(p / 0.16);
+    return {
+      visible: true,
+      attached: false,
+      x: lerp(1862, gate.x - 42, t),
+      y: gate.y,
+      opacity: clamp(p / 0.06),
+      gateActive: true,
+    };
+  }
+  // 0.16..0.82: calm curve across open cell floor to synthase's opening
+  if (p < 0.82) {
+    const t = easeInOutCubic((p - 0.16) / 0.66);
+    const pt = evalCubicBezier(
+      t,
+      [gate.x - 42, gate.y],
+      [1260, 960],
+      [Math.max(180, opening.x - 240), 920],
+      [opening.x - 16, opening.y + 4]
+    );
+    return {
+      visible: true,
+      attached: false,
+      x: pt.x,
+      y: pt.y,
+      opacity: 1,
+      gateActive: t < 0.1,
+    };
+  }
+  // 0.82..1.00: slides from inside opening onto branch tip
+  const t = easeOutCubic((p - 0.82) / 0.18);
+  return {
+    visible: true,
+    attached: false,
+    x: lerp(opening.x - 16, tip.x, t),
+    y: lerp(opening.y + 4, tip.y, t),
+    opacity: 1,
+    gateActive: false,
+  };
+}
+
+/**
+ * Morning-meal joining trajectory (s08):
+ * Clearly enters from RIGHT blood -> through the right membrane pore -> travels LEFT across
+ * the open lower-middle floor (clear above counters at y=900..948 and clear below tree y<=515)
+ * -> arcs up on the LEFT outside the tree straight into synthase's open mouth.
+ */
+function computeMorningJoiningState(
+  frame: number,
+  enterStart: number,
+  durFrames: number,
+  opening: { x: number; y: number },
+  tip: { x: number; y: number }
+): JoiningState {
+  if (frame < enterStart) {
+    return { visible: false, attached: false, x: 1868, y: 735, opacity: 0, gateActive: false };
+  }
+  if (frame >= enterStart + durFrames) {
+    return { visible: true, attached: true, x: tip.x, y: tip.y, opacity: 1, gateActive: false };
+  }
+  const p = clamp((frame - enterStart) / Math.max(1, durFrames));
+  const gate = LIVER_LANDMARKS.rightExportGate;
+
+  if (p < 0.18) {
+    const t = easeInOutCubic(p / 0.18);
+    return {
+      visible: true,
+      attached: false,
+      x: lerp(1868, gate.x - 42, t),
+      y: gate.y,
+      opacity: clamp(p / 0.05),
+      gateActive: true,
+    };
+  }
+  if (p < 0.84) {
+    const t = easeInOutCubic((p - 0.18) / 0.66);
+    const pt = evalCubicBezier(
+      t,
+      [gate.x - 42, gate.y],
+      [1300, 810],
+      [250, 795],
+      [opening.x - 20, opening.y + 6]
+    );
+    return {
+      visible: true,
+      attached: false,
+      x: pt.x,
+      y: pt.y,
+      opacity: 1,
+      gateActive: t < 0.08,
+    };
+  }
+  const t = easeOutCubic((p - 0.84) / 0.16);
+  return {
+    visible: true,
+    attached: false,
+    x: lerp(opening.x - 20, tip.x, t),
+    y: lerp(opening.y + 6, tip.y, t),
+    opacity: 1,
+    gateActive: false,
+  };
+}
+
+/**
+ * Morning-meal leaving trajectory (s08):
+ * Leaves from the right chain tip through the UPPER open lane (strictly above incoming beads)
+ * -> out through the right membrane pore -> parks in the right blood.
+ */
+function computeMorningLeavingState(
+  frame: number,
+  clipStart: number,
+  durFrames: number,
+  tip: { x: number; y: number },
+  parkSlot: { x: number; y: number }
+): LeavingState {
+  const gate = LIVER_LANDMARKS.rightExportGate;
+  if (frame < clipStart) {
+    return { phase: "attached", x: tip.x, y: tip.y, counted: false, gateActive: false };
+  }
+  const p = clamp((frame - clipStart) / Math.max(1, durFrames));
+  if (p < 0.72) {
+    const t = easeInOutCubic(p / 0.72);
+    const pt = evalCubicBezier(
+      t,
+      [tip.x, tip.y],
+      [tip.x + 220, Math.min(tip.y + 20, 480)],
+      [gate.x - 160, 560],
+      [gate.x + 28, gate.y]
+    );
+    return {
+      phase: "toGate",
+      x: pt.x,
+      y: pt.y,
+      counted: false,
+      gateActive: t > 0.78,
+    };
+  }
+  if (p < 1.0) {
+    const t = easeOutCubic((p - 0.72) / 0.28);
+    return {
+      phase: "toBlood",
+      x: lerp(gate.x + 28, parkSlot.x, t),
+      y: lerp(gate.y, parkSlot.y, t),
+      counted: true,
+      gateActive: t < 0.32,
+    };
+  }
+  return { phase: "inBlood", x: parkSlot.x, y: parkSlot.y, counted: true, gateActive: false };
+}
+
+// ---------------------------------------------------------------------------
+// Lighting, tree, and stage wrapper (always liver_cell_clear.jpg!)
+// ---------------------------------------------------------------------------
+
+/** Window-light tint wash over liver_cell_clear.jpg (0 = gray dawn, -1 = dark night, +1 = warm morning). */
+const WindowLightWash: React.FC<{ mood: number }> = ({ mood }) => {
+  const nightOp = mood < 0 ? clamp(-mood) : 0;
+  const dawnOp = mood > 0 ? clamp(mood) : 0;
+  const grayDawnOp = Math.max(0, 1 - nightOp - dawnOp);
+  return (
+    <div data-background="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {grayDawnOp > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(115deg, rgba(110,122,142,0.28) 0%, rgba(162,168,176,0.18) 55%, rgba(124,132,146,0.22) 100%)",
+            opacity: grayDawnOp,
+          }}
+        />
+      ) : null}
+      {nightOp > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(115deg, rgba(22,40,80,0.40) 0%, rgba(32,54,98,0.28) 55%, rgba(14,28,58,0.36) 100%)",
+            opacity: nightOp,
+          }}
+        />
+      ) : null}
+      {dawnOp > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(120deg, rgba(247,188,76,0.26) 0%, rgba(243,198,112,0.14) 55%, rgba(228,162,72,0.06) 100%)",
+            opacity: dawnOp,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Render the connected glycogen tree links + ivory sugar units from an exact ID set. */
+const GlycogenTreeLayer: React.FC<{
+  joinedIds: Set<string>;
+  globalFrame: number;
+  swayAmp?: number;
+  countedById?: Map<string, string>;
+}> = ({ joinedIds, globalFrame, swayAmp = 1.0, countedById }) => {
+  const posMap = useMemo(() => {
+    const m = new Map<string, { x: number; y: number }>();
+    for (const n of LIVER_TREE.nodes) {
+      if (joinedIds.has(n.id)) m.set(n.id, getNodePos(n.id, globalFrame, swayAmp));
+    }
+    return m;
+  }, [joinedIds, globalFrame, swayAmp]);
+
+  return (
+    <g>
+      {LIVER_TREE.edges.map((e) => {
+        const a = posMap.get(e.from);
+        const b = posMap.get(e.to);
+        if (!a || !b) return null;
+        return <LinkBond key={`${e.from}-${e.to}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={6.8} />;
+      })}
+      {LIVER_TREE.nodes.map((n: TreeNode) => {
+        const p = posMap.get(n.id);
+        if (!p) return null;
+        return (
+          <SugarUnit
+            key={n.id}
+            x={p.x}
+            y={p.y}
+            scale={UNIT_SCALE}
+            dataCounted={countedById?.get(n.id)}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+/** Wrapper rendering liver_cell_clear.jpg + window-light wash + camera-transformed SVG world. */
+const LiverStage: React.FC<{
+  mood: number;
+  camScale?: number;
+  camCx?: number;
+  camCy?: number;
+  children: React.ReactNode;
+  overlays?: React.ReactNode;
+}> = ({ mood, camScale = 1, camCx = 960, camCy = 540, children, overlays }) => {
+  const { mediaSrc } = useScene();
+  const { tx, ty } = camOffset(camScale, camCx, camCy);
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#142038", overflow: "hidden" }}>
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${camScale.toFixed(4)})`,
+        }}
+      >
+        <Img
+          data-background="true"
+          src={mediaSrc("liver_cell_clear.jpg")}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: 1920,
+            height: 1080,
+            objectFit: "cover",
+            pointerEvents: "none",
+          }}
+        />
+        <WindowLightWash mood={mood} />
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <ActorDefs />
+          {children}
+        </svg>
+      </div>
+      {overlays}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s01 — Fix #7: No torso in front of the house.
+//       House grows dark -> plain night blue -> figure with glowing liver -> zoom into liver cell.
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at, mediaSrc } = useScene();
+  const tLiver = at("and the liver is quietly");
+  const tSugarOut = at("letting out stored sugar");
+  const tQuestion = at("How does a liver cell switch");
+
+  const houseScale = lerp(1.0, 1.07, easeInOutCubic(clamp(frame / Math.max(1, tLiver + 10))));
+  // House fades completely into plain night blue BEFORE the figure emerges!
+  const houseDark = easeInOutCubic(clamp((frame - 48) / 42));
+  const houseOpacity = 1 - houseDark;
+
+  // Figure with softly glowing liver emerges out of plain night blue (no house behind it!)
+  const silFadeIn = easeOutCubic(clamp((frame - 92) / 22));
+  const silZoom = easeInOutCubic(clamp((frame - 122) / Math.max(1, tSugarOut + 46 - 122)));
+  const silScale = lerp(0.78, 5.8, silZoom);
+  const cellIn = easeInOutCubic(clamp((frame - (tSugarOut + 22)) / 24));
+  const silOpacity = silFadeIn * (1 - cellIn);
+
+  const clip1 = tSugarOut + 28;
+  const clip2 = tSugarOut + 72; // 44 frames gap (>= 20)
+  const joinedIds = useMemo(() => {
+    const s = new Set(BASE_36_IDS);
+    if (frame >= clip1) s.delete("ru_9");
+    if (frame >= clip2) s.delete("rd_9");
+    return s;
+  }, [frame, clip1, clip2]);
+
+  const synthDock = synthDockForTip(getNodePos("lu_3", globalFrame));
+  const phosDock = computeEnzymeTrack({
+    frame,
+    globalFrame,
+    initialTipId: "ru_9",
+    events: [
+      { frame: clip1, tipId: "ru_9" },
+      { frame: clip2, tipId: "rd_9" },
+    ],
+    side: "right",
+  });
+  if (frame >= clip1 && frame < clip1 + 4) {
+    assertSlotAtTip("s01 ru_9", phosSlotWorldPos(phosDock), getNodePos("ru_9", globalFrame));
+  }
+  if (frame >= clip2 && frame < clip2 + 4) {
+    assertSlotAtTip("s01 rd_9", phosSlotWorldPos(phosDock), getNodePos("rd_9", globalFrame));
+  }
+
+  const bead1 = computeLeavingState(
+    frame,
+    clip1,
+    Math.max(64, durationInFrames - clip1 - 6),
+    getNodePos("ru_9", globalFrame),
+    BLOOD_PARK_SLOTS_12[1]
+  );
+  const bead2 = computeLeavingState(
+    frame,
+    clip2,
+    Math.max(60, durationInFrames - clip2 - 6),
+    getNodePos("rd_9", globalFrame),
+    BLOOD_PARK_SLOTS_12[5]
+  );
+
+  // Glucagon drifts down inside the right blue blood toward its receptor
+  const glucP = easeOutCubic(clamp((frame - tQuestion) / 56));
+  const glucX = lerp(1838, LIVER_LANDMARKS.glucagonReceptor.x + 42, glucP);
+  const glucY = lerp(52, LIVER_LANDMARKS.glucagonReceptor.y, glucP);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#0e1b33", overflow: "hidden" }}>
+      {/* Plain night blue backdrop (house grows dark into this) */}
+      {houseOpacity > 0.005 ? (
+        <Img
+          data-background="true"
+          src={mediaSrc("house_night.jpg")}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: 1920,
+            height: 1080,
+            objectFit: "cover",
+            transform: `scale(${houseScale.toFixed(4)})`,
+            transformOrigin: "50% 62%",
+            opacity: houseOpacity,
+          }}
+        />
+      ) : null}
+
+      {/* Figure with softly glowing liver on plain night blue */}
+      {silOpacity > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: "#0e1b33",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: silOpacity,
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              position: "relative",
+              width: 740,
+              height: 904,
+              transformOrigin: "44.1% 56.6%",
+              transform: `scale(${silScale.toFixed(3)})`,
+            }}
+          >
+            {/* Subtle warm terracotta glow directly behind the liver */}
+            <div
+              style={{
+                position: "absolute",
+                left: "21%",
+                top: "41%",
+                width: "46%",
+                height: "31%",
+                borderRadius: "50%",
+                background:
+                  "radial-gradient(ellipse at center, rgba(235,134,74,0.62) 0%, rgba(196,94,48,0.28) 52%, rgba(196,94,48,0) 78%)",
+                filter: "blur(18px)",
+                pointerEvents: "none",
+              }}
+            />
+            <Img
+              src={mediaSrc("liver_silhouette.png")}
+              style={{
+                position: "relative",
+                width: 740,
+                height: 904,
+                objectFit: "contain",
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Night-tinted liver cell */}
+      {cellIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: cellIn }}>
+          <LiverStage mood={-1} camScale={lerp(1.06, 1.0, cellIn)}>
+            <MembraneDocks exportGlow={bead1.gateActive || bead2.gateActive ? 1 : 0} />
+            <GlycogenTreeLayer joinedIds={joinedIds} globalFrame={globalFrame} />
+            <SynthaseEnzyme x={synthDock.x} y={synthDock.y} scale={ENZYME_SCALE} pulse={slowPulseAt(frame) * 0.35} />
+            <PhosphorylaseEnzyme
+              x={phosDock.x}
+              y={phosDock.y}
+              scale={ENZYME_SCALE}
+              jaw={frame >= clip1 - 6 && frame < clip1 + 14 ? 0.92 : slowJawAt(frame)}
+            />
+            {[
+              { x: 1850, y: 540 + (frame * 0.2) % 60 },
+              { x: 1872, y: 880 - (frame * 0.22) % 60 },
+            ].map((b, i) => (
+              <SugarUnit key={i} x={b.x} y={b.y} scale={0.78} opacity={0.86} />
+            ))}
+            {[bead1, bead2].map((b, i) =>
+              b.phase !== "attached" ? <SugarUnit key={i} x={b.x} y={b.y} scale={UNIT_SCALE} /> : null
+            )}
+            {frame >= tQuestion - 4 ? (
+              <GlucagonSphere x={glucX} y={glucY} opacity={fadeIn(frame, tQuestion - 4, 12)} />
+            ) : null}
+          </LiverStage>
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — Standard STEMhop card (2.4 s silent)
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Meet the tree and both enzymes (gray dawn wash, balanced demo, NO ER!)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const tGlycogen = at("branching chains called glycogen");
+  const tTwo = at("Two enzymes work");
+  const tSynth = at("Glycogen synthase adds sugar units");
+  const tPhos = at("Glycogen phosphorylase trims them off");
+  const tFull = at("If both ran at full speed");
+
+  const joinStart = Math.max(95, tTwo - 12);
+  const joinDur = Math.max(120, tSynth + 82 - joinStart);
+  const joinEnd = joinStart + joinDur;
+  const clipStart = tPhos + 4;
+  const clipDur = 110;
+
+  const joinedIds = useMemo(() => {
+    const s = new Set(BASE_36_IDS);
+    if (frame >= joinEnd) s.add(S02_DEMO_ADD);
+    if (frame >= clipStart) s.delete(S02_DEMO_CLIP);
+    return s;
+  }, [frame, joinEnd, clipStart]);
+
+  const synthDockBase = computeEnzymeTrack({
+    frame,
+    globalFrame,
+    initialTipId: "lu_3",
+    events: [{ frame: joinEnd, tipId: S02_DEMO_ADD }],
+    side: "left",
+  });
+  const phosDockBase = phosDockForTip(getNodePos(S02_DEMO_CLIP, globalFrame));
+
+  if (frame >= joinEnd - 2 && frame <= joinEnd + 2) {
+    assertSlotAtTip("s02 lu_4", synthSlotWorldPos(synthDockBase), getNodePos(S02_DEMO_ADD, globalFrame));
+  }
+  if (frame >= clipStart && frame < clipStart + 4) {
+    assertSlotAtTip("s02 ru_9", phosSlotWorldPos(phosDockBase), getNodePos(S02_DEMO_CLIP, globalFrame));
+  }
+
+  const synthIn = easeOutCubic(clamp((frame - Math.max(8, tTwo - 26)) / 56));
+  const phosIn = easeOutCubic(clamp((frame - Math.max(12, tTwo - 18)) / 62));
+  const synthX = lerp(synthDockBase.x - 140, synthDockBase.x, synthIn);
+  const phosX = lerp(phosDockBase.x + 110, phosDockBase.x, phosIn);
+
+  const synthFocusOp = win4(frame, tSynth - 10, tSynth + 12, tPhos - 32, tPhos - 8);
+  const synthFocusGrow = easeOutCubic(clamp((frame - (tSynth - 10)) / 30));
+  const phosFocusOp = win4(frame, tPhos - 8, tPhos + 14, tFull - 24, tFull - 2);
+  const phosFocusGrow = easeOutCubic(clamp((frame - (tPhos - 8)) / 30));
+
+  const joiningBead = computeJoiningState(
+    frame,
+    joinStart,
+    joinDur,
+    { x: synthX, y: synthDockBase.y },
+    getNodePos(S02_DEMO_ADD, globalFrame)
+  );
+  const leavingBead = computeLeavingState(
+    frame,
+    clipStart,
+    clipDur,
+    getNodePos(S02_DEMO_CLIP, globalFrame),
+    BLOOD_PARK_SLOTS_12[3]
+  );
+
+  const tugPulse = win4(frame, tFull + 6, tFull + 28, tFull + 88, tFull + 125);
+  const synthDial = lerp(0.42, 0.84, tugPulse);
+  const phosDial = lerp(0.42, 0.84, tugPulse);
+
+  const opGlycogen = win4(frame, tGlycogen, tGlycogen + 14, tSynth - 16, tSynth - 4);
+  const opSynth = win4(frame, tSynth, tSynth + 14, durationInFrames - 18, durationInFrames - 2);
+  const opPhos = win4(frame, tPhos, tPhos + 14, durationInFrames - 18, durationInFrames - 2);
+  const opBlood = win4(frame, clipStart + 58, clipStart + 72, durationInFrames - 18, durationInFrames - 2);
+
+  const mood = lerp(0.0, -0.55, clamp((frame - (durationInFrames - 28)) / 28));
+
+  const synthLbl = enzymeNamePos(synthX, synthDockBase.y, 198, 1, 960, 540, "left");
+  const phosLbl = enzymeNamePos(phosX, phosDockBase.y, 240, 1, 960, 540, "right");
+
+  return (
+    <LiverStage
+      mood={mood}
+      overlays={
+        <>
+          <ScreenLabel
+            text="Glycogen"
+            x={920}
+            y={128}
+            align="center"
+            opacity={opGlycogen}
+            leaderFrom={[920, 190]}
+            leaderTo={[920, 380]}
+          />
+          <ScreenLabel text="Glycogen synthase" x={synthLbl.x} y={synthLbl.y} align="center" opacity={opSynth} />
+          <ScreenLabel text="Glycogen phosphorylase" x={phosLbl.x} y={phosLbl.y} align="center" opacity={opPhos} />
+          <ScreenLabel
+            text="Blood"
+            x={1628}
+            y={905}
+            align="right"
+            opacity={opBlood}
+            leaderFrom={[1642, 928]}
+            leaderTo={[1816, 928]}
+          />
+        </>
+      }
+    >
+      <MembraneDocks importGlow={joiningBead.gateActive ? 1 : 0} exportGlow={leavingBead.gateActive ? 1 : 0} />
+      <GlycogenTreeLayer joinedIds={joinedIds} globalFrame={globalFrame} />
+
+      {leavingBead.phase !== "attached" ? <SugarUnit x={leavingBead.x} y={leavingBead.y} scale={UNIT_SCALE} /> : null}
+      {joiningBead.visible && !joiningBead.attached ? (
+        <SugarUnit x={joiningBead.x} y={joiningBead.y} scale={UNIT_SCALE} opacity={joiningBead.opacity} />
+      ) : null}
+
+      {synthFocusOp > 0.01 ? (
+        <g opacity={synthFocusOp}>
+          <circle
+            cx={synthX - 8}
+            cy={synthDockBase.y}
+            r={lerp(94, 130, synthFocusGrow)}
+            fill="rgba(230, 184, 92, 0.16)"
+            stroke={PALETTE.synthHi}
+            strokeWidth={7}
+          />
+        </g>
+      ) : null}
+      {phosFocusOp > 0.01 ? (
+        <g opacity={phosFocusOp}>
+          <circle
+            cx={phosX + 12}
+            cy={phosDockBase.y}
+            r={lerp(94, 126, phosFocusGrow)}
+            fill="rgba(60, 110, 104, 0.14)"
+            stroke={PALETTE.phos}
+            strokeWidth={6}
+            strokeDasharray="16 10"
+          />
+        </g>
+      ) : null}
+
+      <SynthaseEnzyme
+        x={synthX}
+        y={synthDockBase.y}
+        scale={ENZYME_SCALE}
+        opacity={synthIn}
+        pulse={tugPulse > 0.1 ? fastPulseAt(frame) : joiningBead.visible && !joiningBead.attached ? 0.35 : 0}
+      />
+      <PhosphorylaseEnzyme
+        x={phosX}
+        y={phosDockBase.y}
+        scale={ENZYME_SCALE}
+        opacity={phosIn}
+        jaw={tugPulse > 0.1 ? fastJawAt(frame) : frame >= clipStart - 6 && frame < clipStart + 14 ? 0.92 : slowJawAt(frame) * 0.65}
+      />
+
+      <SpeedDial x={synthX - 4} y={synthDockBase.y + DIAL_OFFSET_Y} level={synthDial} accent="synth" width={DIAL_WIDTH} opacity={synthIn} />
+      <SpeedDial x={phosX + 4} y={phosDockBase.y + DIAL_OFFSET_Y} level={phosDial} accent="phos" width={DIAL_WIDTH} opacity={phosIn} />
+    </LiverStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — Fix #4: Three amber light pulses run along ONE line from receptor to the two cups;
+//       each cup gets its tag ONLY when a pulse arrives. "Phosphate tag" leader ends in exact
+//       middle of the amber tag, always.
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const tGluc = at("glucagon arrives");
+  const tRelay = at("sets off a relay inside");
+  const tTags = at("puts phosphate tags on enzymes");
+  const tLand = at("lands on glycogen phosphorylase");
+  const tFaster = at("speeds up");
+  const tFour = at("units leave for the blood");
+
+  const glucRec = LIVER_LANDMARKS.glucagonReceptor;
+  const hPhos = LIVER_LANDMARKS.helperPhos;
+  const hSynth = LIVER_LANDMARKS.helperSynth;
+
+  // Glucagon drifts DOWN inside right blue blood & docks in red receptor cup
+  const glucDockP = easeOutCubic(clamp(frame / Math.max(1, tGluc + 14)));
+  const glucX = lerp(1842, glucRec.x + 36, glucDockP);
+  const glucY = lerp(52, glucRec.y, glucDockP);
+  const glucKnock = clamp((frame - (tGluc + 10)) / 24);
+
+  // Two pale helper cups rise into the open floor below the tree (EMPTY at first!)
+  const helpersIn = fadeIn(frame, 18, 22);
+  const helpersSlide = easeOutCubic(clamp((frame - 18) / 80));
+  const hPhosY = lerp(hPhos.y + 85, hPhos.y, helpersSlide);
+  const hSynthY = lerp(hSynth.y + 85, hSynth.y, helpersSlide);
+
+  // ONE single signal line from glucagon receptor straight to cup #1 then cup #2
+  // Routed cleanly left of the "Glucagon" label at lower right.
+  const signalLine: Array<[number, number]> = [
+    [glucRec.x - 32, glucRec.y],
+    [1525, 345],
+    [1385, 580],
+    [1185, 710],
+    [hPhos.x, hPhos.y],
+    [hSynth.x, hSynth.y],
+  ];
+  const lineToCup1 = signalLine.slice(0, 5);
+  const lineOp = win4(frame, tRelay - 16, tRelay - 2, tTags + 34, tTags + 62);
+
+  // Three amber light pulses run visibly along that single line
+  const p1Start = tRelay - 4;
+  const p1Dur = 40;
+  const p1End = p1Start + p1Dur; // pulse 1 reaches cup #1 (hPhos)
+
+  const p2Start = tRelay + 14;
+  const p2Dur = 44;
+  const p2End = p2Start + p2Dur; // pulse 2 reaches cup #2 (hSynth)
+
+  const p3Start = tRelay + 30;
+  const p3Dur = 42;
+  const p3End = p3Start + p3Dur; // pulse 3 reaches both cups right on "puts phosphate tags"
+
+  const p1Pos = evalArcLength((frame - p1Start) / p1Dur, lineToCup1);
+  const p2Pos = evalArcLength((frame - p2Start) / p2Dur, signalLine);
+  const p3Pos = evalArcLength((frame - p3Start) / p3Dur, signalLine);
+
+  const p1Op = frame >= p1Start && frame <= p1End + 6 ? win4(frame, p1Start, p1Start + 5, p1End - 2, p1End + 6) : 0;
+  const p2Op = frame >= p2Start && frame <= p2End + 6 ? win4(frame, p2Start, p2Start + 5, p2End - 2, p2End + 6) : 0;
+  const p3Op = frame >= p3Start && frame <= p3End + 6 ? win4(frame, p3Start, p3Start + 5, p3End - 2, p3End + 6) : 0;
+
+  // Each cup gets its tag ONLY when its pulse arrives!
+  const cup1HasTagOp = fadeIn(frame, p1End - 2, 8);
+  const cup2HasTagOp = fadeIn(frame, p2End - 2, 8);
+  const cup1TagFlash = win4(frame, p1End - 2, p1End + 4, p1End + 10, p1End + 20);
+  const cup2TagFlash = win4(frame, p2End - 2, p2End + 4, p2End + 10, p2End + 20);
+
+  // Phosphorylase clips 4 units cleanly, grouped by branch (ru_8, ru_7 -> glide 20 -> rd_9, rd_8)
+  const clipStarts = [tFaster + 12, tFaster + 42, tFour - 18, tFour + 12];
+  const clipDur = 74;
+
+  const leavingStates = S03_CLIP_4.map((id, i) => ({
+    id,
+    state: computeLeavingState(frame, clipStarts[i], clipDur, getNodePos(id, globalFrame), BLOOD_PARK_SLOTS_12[i]),
+  }));
+
+  const joinedIds = useMemo(() => {
+    const s = new Set(S03_START_36_IDS);
+    for (let i = 0; i < S03_CLIP_4.length; i++) {
+      if (frame >= clipStarts[i]) s.delete(S03_CLIP_4[i]);
+    }
+    return s;
+  }, [frame, ...clipStarts]);
+
+  const nightLeavingCount = leavingStates.filter((ls) => ls.state.counted).length;
+  const expectedTreeCount = 36 - leavingStates.filter((ls) => ls.state.phase !== "attached").length;
+  if (joinedIds.size !== expectedTreeCount) {
+    throw new Error(`s03 tree count mismatch: joined=${joinedIds.size} expected=${expectedTreeCount}`);
+  }
+
+  const synthDock = synthDockForTip(getNodePos("lu_4", globalFrame));
+  const phosDock = computeEnzymeTrack({
+    frame,
+    globalFrame,
+    initialTipId: "ru_8",
+    events: S03_CLIP_4.map((tipId, i) => ({ frame: clipStarts[i], tipId })),
+    side: "right",
+  });
+  for (let i = 0; i < S03_CLIP_4.length; i++) {
+    if (frame >= clipStarts[i] && frame < clipStarts[i] + 4) {
+      assertSlotAtTip(`s03 ${S03_CLIP_4[i]}`, phosSlotWorldPos(phosDock), getNodePos(S03_CLIP_4[i], globalFrame));
+    }
+  }
+
+  // Tag #1 departs cup #1 AFTER pulse 3 arrives and flies around outside right side to phosphorylase
+  const tag1Start = Math.max(tTags + 14, p3End + 2);
+  const tag1Fly = easeInOutCubic(clamp((frame - tag1Start) / Math.max(1, tLand - tag1Start + 6)));
+  const tag1Landed = frame >= tLand + 6;
+  const tag1LockPulse = win4(frame, tLand + 4, tLand + 10, tLand + 16, tLand + 26);
+
+  const phosTagTarget = phosTagWorldPos(phosDock);
+  const tag1Pos = tag1Landed
+    ? phosTagTarget
+    : evalWaypoints(tag1Fly, [
+        [hPhos.x, hPhosY - 26],
+        [980, 950],
+        [1520, 920],
+        [1590, 540],
+        [phosTagTarget.x + 28, phosTagTarget.y - 20],
+        [phosTagTarget.x, phosTagTarget.y],
+      ]);
+
+  // Exact live middle of amber tag #2 on cup #2 (leader ALWAYS ends right in its center!)
+  const tag2CenterX = hSynth.x;
+  const tag2CenterY = hSynthY - 26 + Math.sin(frame * 0.08) * 2;
+
+  const phosDial = lerp(0.42, 0.88, easeOutCubic(clamp((frame - (tLand + 6)) / 24)));
+  const synthDial = 0.42;
+
+  const beat2 = tFaster - 6;
+  const opNight = fadeIn(frame, 4, 14);
+  const opGluc = win4(frame, tGluc - 4, tGluc + 10, beat2 - 12, beat2);
+  // Show "Phosphate tag" ONLY after tag #2 has actually arrived on cup #2!
+  const opTagLbl = win4(frame, p2End, p2End + 10, beat2 - 12, beat2);
+  const opPhosLbl = win4(frame, tLand - 18, tLand - 4, beat2 - 12, beat2);
+
+  const opFaster = fadeIn(frame, beat2 + 4, 14);
+  const opCounters = fadeIn(frame, beat2 + 6, 14);
+  const opIllus = fadeIn(frame, beat2 + 8, 14);
+
+  const anyGate = leavingStates.some((l) => l.state.gateActive);
+
+  const phosLbl = enzymeNamePos(phosDock.x, phosDock.y, 240, 1, 960, 540, "right");
+  // Keep "Faster" clear of counters (counters sit at x<=1040, y=758..870)
+  const fasterPos = speedWordPos(phosDock.x + 4, phosDock.y);
+
+  return (
+    <LiverStage
+      mood={lerp(-0.55, -1.0, clamp(frame / 24))}
+      overlays={
+        <>
+          <ScreenLabel text="Night fast" x={256} y={68} night opacity={opNight} />
+
+          {/* Beat 1 labels */}
+          <ScreenLabel
+            text="Glucagon"
+            x={1685}
+            y={505}
+            align="right"
+            night
+            opacity={opGluc}
+            leaderFrom={[1630, 496]}
+            leaderTo={[glucX, glucY + 24]}
+          />
+          <ScreenLabel
+            text="Phosphate tag"
+            x={560}
+            y={828}
+            align="center"
+            night
+            opacity={opTagLbl}
+            leaderFrom={[560, 822]}
+            leaderTo={[tag2CenterX, tag2CenterY]}
+          />
+          <ScreenLabel text="Glycogen phosphorylase" x={phosLbl.x} y={phosLbl.y} align="center" night opacity={opPhosLbl} />
+
+          {/* Beat 2 labels */}
+          <ScreenLabel text="Faster" x={fasterPos.x} y={fasterPos.y} align="center" night opacity={opFaster} />
+          <ScreenLabel text="Illustrative counts" x={256} y={900} fontSize={38} night opacity={opIllus} />
+          <CounterReadout
+            prefix="Leaving:"
+            name="night-leaving"
+            value={nightLeavingCount}
+            x={1040}
+            y={758}
+            align="right"
+            night
+            opacity={opCounters}
+            accentColor="#8e2c1d"
+          />
+          <CounterReadout
+            prefix="Joining:"
+            name="night-joining"
+            value={0}
+            x={1040}
+            y={820}
+            align="right"
+            night
+            opacity={opCounters}
+            accentColor={PALETTE.synthDeep}
+          />
+        </>
+      }
+    >
+      <MembraneDocks glucagonPulse={glucKnock > 0 && glucKnock < 1 ? glucKnock : 0} exportGlow={anyGate ? 1 : 0} />
+      <GlucagonSphere x={glucX} y={glucY} pulse={glucKnock > 0 && glucKnock < 0.35 ? 1 : 0} />
+
+      {/* Single visible amber signal line from receptor to the two cups */}
+      {lineOp > 0.01 ? (
+        <path
+          d={ptsToPath(signalLine)}
+          fill="none"
+          stroke={PALETTE.amberHi}
+          strokeWidth={4.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={lineOp * 0.62}
+        />
+      ) : null}
+
+      {/* Three amber light pulses running visibly along that single line */}
+      <AmberPulse x={p1Pos.x} y={p1Pos.y} r={22} opacity={p1Op} />
+      <AmberPulse x={p2Pos.x} y={p2Pos.y} r={22} opacity={p2Op} />
+      <AmberPulse x={p3Pos.x} y={p3Pos.y} r={22} opacity={p3Op} />
+
+      <GlycogenTreeLayer joinedIds={joinedIds} globalFrame={globalFrame} />
+
+      {leavingStates.map(({ id, state }) =>
+        state.phase !== "attached" ? (
+          <SugarUnit
+            key={id}
+            x={state.x}
+            y={state.y}
+            scale={state.counted ? 0.78 : UNIT_SCALE}
+            dataCounted={state.counted ? "night-leaving" : undefined}
+          />
+        ) : null
+      )}
+
+      {/* Two pale cups below tree (empty until pulses arrive!) */}
+      <TagHelper x={hPhos.x} y={hPhosY} opacity={helpersIn} glow={cup1TagFlash} />
+      <TagHelper x={hSynth.x} y={hSynthY} opacity={helpersIn} glow={cup2TagFlash} />
+
+      <SynthaseEnzyme x={synthDock.x} y={synthDock.y} scale={ENZYME_SCALE} pulse={slowPulseAt(frame) * 0.3} />
+      <PhosphorylaseEnzyme
+        x={phosDock.x}
+        y={phosDock.y}
+        scale={ENZYME_SCALE}
+        jaw={tag1Landed ? fastJawAt(frame) : slowJawAt(frame) * 0.6}
+        tagOpacity={tag1Landed ? 1 : 0}
+        tagLockPulse={tag1LockPulse}
+      />
+
+      {/* Tag #1: only visible after pulse 1 arrives! */}
+      {!tag1Landed && cup1HasTagOp > 0.01 ? (
+        <PhosphateTag x={tag1Pos.x} y={tag1Pos.y} opacity={cup1HasTagOp} ringOpacity={cup1TagFlash * 0.8} />
+      ) : null}
+      {/* Tag #2: only visible after pulse 2 arrives! */}
+      {cup2HasTagOp > 0.01 ? (
+        <PhosphateTag x={tag2CenterX} y={tag2CenterY} opacity={cup2HasTagOp} ringOpacity={cup2TagFlash * 0.8} />
+      ) : null}
+
+      <SpeedDial x={synthDock.x - 4} y={synthDock.y + DIAL_OFFSET_Y} level={synthDial} accent="synth" width={DIAL_WIDTH} />
+      <SpeedDial x={phosDock.x + 4} y={phosDock.y + DIAL_OFFSET_Y} level={phosDial} accent="phos" width={DIAL_WIDTH} />
+    </LiverStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — Second amber tag rises from cup #2 to hover beside synthase + "?"
+//       (Leader of "Phosphate tag" ends in exact middle of amber tag!)
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const tTag = at("phosphate tag on glycogen synthase");
+  const tAsk = at("Does glycogen synthase speed up");
+
+  const zoomP = easeInOutCubic(clamp(frame / 54));
+  const camScale = lerp(1.0, 1.06, zoomP);
+  const camCx = lerp(960, 940, zoomP);
+  const camCy = lerp(540, 480, zoomP);
+
+  const joinedIds = useMemo(() => new Set(S03_END_32_IDS), []);
+  const synthDock = synthDockForTip(getNodePos("mb_3", globalFrame));
+  const phosDock = phosDockForTip(getNodePos("ru_6", globalFrame));
+
+  const hSynth = LIVER_LANDMARKS.helperSynth;
+  const poisedTarget = { x: synthDock.x - 74, y: synthDock.y - 102 };
+
+  const tagGlide = easeInOutCubic(clamp((frame - Math.max(0, tTag - 20)) / 56));
+  const poisedPt = evalWaypoints(tagGlide, [
+    [hSynth.x, hSynth.y - 26],
+    [320, 620],
+    [340, 310],
+    [poisedTarget.x, poisedTarget.y],
+  ]);
+  const poisedY = poisedPt.y + Math.sin(frame * 0.08) * 3;
+
+  const isUnknown = frame >= tAsk;
+
+  const synthLbl = enzymeNamePos(synthDock.x, synthDock.y, 198, camScale, camCx, camCy, "left");
+  const phosLbl = enzymeNamePos(phosDock.x, phosDock.y, 240, camScale, camCx, camCy, "right");
+  const phosSpd = speedWordPos(phosDock.x + 4, phosDock.y, camScale, camCx, camCy);
+  // Exact center of the amber tag!
+  const poisedScreen = worldToScreen(poisedPt.x, poisedY, camScale, camCx, camCy);
+
+  return (
+    <LiverStage
+      mood={-1}
+      camScale={camScale}
+      camCx={camCx}
+      camCy={camCy}
+      overlays={
+        <>
+          <ScreenLabel
+            text="Glycogen synthase"
+            x={synthLbl.x}
+            y={phosLbl.y}
+            align="center"
+            night
+            opacity={fadeIn(frame, 18, 16)}
+          />
+          <ScreenLabel
+            text="Glycogen phosphorylase"
+            x={phosLbl.x}
+            y={phosLbl.y}
+            align="center"
+            night
+            opacity={fadeIn(frame, 18, 16)}
+          />
+          <ScreenLabel
+            text="Phosphate tag"
+            x={210}
+            y={170}
+            align="left"
+            night
+            opacity={win4(frame, tTag - 4, tTag + 10, durationInFrames - 18, durationInFrames - 2)}
+            leaderFrom={[405, 224]}
+            leaderTo={poisedScreen}
+          />
+          <ScreenLabel
+            text="Faster"
+            x={phosSpd.x}
+            y={phosSpd.y}
+            align="center"
+            night
+            opacity={fadeIn(frame, 28, 16)}
+          />
+        </>
+      }
+    >
+      <MembraneDocks />
+      <GlucagonSphere x={LIVER_LANDMARKS.glucagonReceptor.x + 36} y={LIVER_LANDMARKS.glucagonReceptor.y} />
+      <GlycogenTreeLayer joinedIds={joinedIds} globalFrame={globalFrame} />
+
+      {BLOOD_PARK_SLOTS_12.slice(0, 4).map((slot, i) => (
+        <SugarUnit key={i} x={slot.x} y={slot.y} scale={0.78} />
+      ))}
+
+      <TagHelper x={LIVER_LANDMARKS.helperPhos.x} y={LIVER_LANDMARKS.helperPhos.y} opacity={0.78} />
+      <TagHelper x={hSynth.x} y={hSynth.y} opacity={0.85} />
+
+      <SynthaseEnzyme x={synthDock.x} y={synthDock.y} scale={ENZYME_SCALE} pulse={slowPulseAt(frame) * 0.25} />
+      <PhosphorylaseEnzyme x={phosDock.x} y={phosDock.y} scale={ENZYME_SCALE} jaw={fastJawAt(frame)} tagOpacity={1} />
+
+      <PhosphateTag x={poisedPt.x} y={poisedY} ringOpacity={0.55 + Math.sin(frame * 0.14) * 0.2} />
+
+      <SpeedDial x={synthDock.x - 4} y={synthDock.y + DIAL_OFFSET_Y} level={0.42} accent="synth" width={DIAL_WIDTH} unknown={isUnknown} />
+      <SpeedDial x={phosDock.x + 4} y={phosDock.y + DIAL_OFFSET_Y} level={0.88} accent="phos" width={DIAL_WIDTH} />
+    </LiverStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05_hold — Silent 5-second hold (exact same frame as end of s04)
+// ---------------------------------------------------------------------------
+const s05_hold: React.FC = () => {
+  const { frame, globalFrame, durationSec } = useScene();
+  const joinedIds = useMemo(() => new Set(S03_END_32_IDS), []);
+  const synthDock = synthDockForTip(getNodePos("mb_3", globalFrame));
+  const phosDock = phosDockForTip(getNodePos("ru_6", globalFrame));
+  const idleOp = fadeIn(frame, 0, 12);
+
+  return (
+    <LiverStage
+      mood={-1}
+      camScale={1.06}
+      camCx={940}
+      camCy={480}
+      overlays={
+        <>
+          <CountdownRing
+            durationSec={durationSec}
+            x={576}
+            y={822}
+            size={76}
+            strokeWidth={6}
+            color={PALETTE.amberHi}
+            trackColor="rgba(255, 250, 240, 0.28)"
+          />
+          <ChoicePill text="Speeds up" x={152} y={942} align="left" fontSize={40} opacity={idleOp} />
+          <ChoicePill text="Slows down" x={430} y={942} align="left" fontSize={40} opacity={idleOp} />
+          <ChoicePill text="Stays the same" x={738} y={942} align="left" fontSize={40} opacity={idleOp} />
+        </>
+      }
+    >
+      <MembraneDocks />
+      <GlucagonSphere x={LIVER_LANDMARKS.glucagonReceptor.x + 36} y={LIVER_LANDMARKS.glucagonReceptor.y} />
+      <GlycogenTreeLayer joinedIds={joinedIds} globalFrame={globalFrame} swayAmp={0.55} />
+      {BLOOD_PARK_SLOTS_12.slice(0, 4).map((slot, i) => (
+        <SugarUnit key={i} x={slot.x} y={slot.y} scale={0.78} />
+      ))}
+
+      <TagHelper x={LIVER_LANDMARKS.helperPhos.x} y={LIVER_LANDMARKS.helperPhos.y} opacity={0.78} />
+      <TagHelper x={LIVER_LANDMARKS.helperSynth.x} y={LIVER_LANDMARKS.helperSynth.y} opacity={0.85} />
+
+      <SynthaseEnzyme x={synthDock.x} y={synthDock.y} scale={ENZYME_SCALE} />
+      <PhosphorylaseEnzyme x={phosDock.x} y={phosDock.y} scale={ENZYME_SCALE} jaw={0.22 + Math.sin(frame * 0.12) * 0.08} tagOpacity={1} />
+
+      <PhosphateTag x={synthDock.x - 74} y={synthDock.y - 102 + Math.sin(frame * 0.1) * 3} ringOpacity={0.52} />
+
+      <SpeedDial x={synthDock.x - 4} y={synthDock.y + DIAL_OFFSET_Y} level={0.42} accent="synth" width={DIAL_WIDTH} unknown />
+      <SpeedDial x={phosDock.x + 4} y={phosDock.y + DIAL_OFFSET_Y} level={0.88} accent="phos" width={DIAL_WIDTH} />
+    </LiverStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06 — The answer snaps: "It slows down." (1.8 s)
+//       FastBurstBeads leave from inside phosphorylase's slot (NO slate dots!)
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const tSlows = at("It slows down");
+  const snapP = easeInOutCubic(clamp((frame - Math.max(0, tSlows - 2)) / 12));
+  const landed = frame >= Math.max(0, tSlows - 2) + 12;
+  const lockPulse = win4(frame, tSlows + 8, tSlows + 13, tSlows + 18, tSlows + 26);
+
+  const joinedIds = useMemo(() => new Set(S03_END_32_IDS), []);
+  const synthDock = synthDockForTip(getNodePos("mb_3", globalFrame));
+  const phosDock = phosDockForTip(getNodePos("ru_6", globalFrame));
+  const sTagDest = synthTagWorldPos(synthDock);
+
+  const otherFade = fadeOut(frame, tSlows, 14);
+  const answerFade = fadeOut(frame, durationInFrames - 12, 12);
+  const synthDial = lerp(0.54, 0.2, easeOutCubic(clamp((frame - tSlows) / 22)));
+
+  return (
+    <LiverStage
+      mood={-1}
+      camScale={1.06}
+      camCx={940}
+      camCy={480}
+      overlays={
+        <>
+          <ChoicePill text="Speeds up" x={152} y={942} align="left" fontSize={40} opacity={otherFade} />
+          <ChoicePill text="Slows down" x={430} y={942} align="left" fontSize={40} opacity={answerFade} highlighted={frame >= tSlows} />
+          <ChoicePill text="Stays the same" x={738} y={942} align="left" fontSize={40} opacity={otherFade} />
+        </>
+      }
+    >
+      <MembraneDocks />
+      <GlucagonSphere x={LIVER_LANDMARKS.glucagonReceptor.x + 36} y={LIVER_LANDMARKS.glucagonReceptor.y} />
+      <GlycogenTreeLayer joinedIds={joinedIds} globalFrame={globalFrame} />
+      {BLOOD_PARK_SLOTS_12.slice(0, 4).map((slot, i) => (
+        <SugarUnit key={i} x={slot.x} y={slot.y} scale={0.78} />
+      ))}
+
+      <TagHelper x={LIVER_LANDMARKS.helperPhos.x} y={LIVER_LANDMARKS.helperPhos.y} opacity={0.78} />
+      <TagHelper x={LIVER_LANDMARKS.helperSynth.x} y={LIVER_LANDMARKS.helperSynth.y} opacity={0.85} />
+
+      <FastBurstBeads phosDock={phosDock} cycleTime={frame} />
+      <SlowApproachBead synthDock={synthDock} cycleTime={frame} />
+
+      <SynthaseEnzyme
+        x={synthDock.x}
+        y={synthDock.y}
+        scale={ENZYME_SCALE}
+        pulse={slowPulseAt(frame)}
+        tagOpacity={landed ? 1 : 0}
+        tagLockPulse={lockPulse}
+      />
+      <PhosphorylaseEnzyme x={phosDock.x} y={phosDock.y} scale={ENZYME_SCALE} jaw={fastJawAt(frame)} tagOpacity={1} />
+
+      {!landed ? (
+        <PhosphateTag x={lerp(synthDock.x - 74, sTagDest.x, snapP)} y={lerp(synthDock.y - 102, sTagDest.y, snapP)} />
+      ) : null}
+
+      <SpeedDial x={synthDock.x - 4} y={synthDock.y + DIAL_OFFSET_Y} level={synthDial} accent="synth" width={DIAL_WIDTH} unknown={frame < tSlows + 6} />
+      <SpeedDial x={phosDock.x + 4} y={phosDock.y + DIAL_OFFSET_Y} level={0.88} accent="phos" width={DIAL_WIDTH} />
+    </LiverStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06b — Hero shot (2.0 s silent, MAX 14 vs 70 contrast!)
+// ---------------------------------------------------------------------------
+const s06b: React.FC = () => {
+  const { frame, globalFrame } = useScene();
+  const cycleTime = frame + 54;
+  const zoomLock = lerp(1.06, 1.12, easeInOutCubic(clamp(frame / 45)));
+  const joinedIds = useMemo(() => new Set(S03_END_32_IDS), []);
+  const synthDock = synthDockForTip(getNodePos("mb_3", globalFrame));
+  const phosDock = phosDockForTip(getNodePos("ru_6", globalFrame));
+
+  return (
+    <LiverStage mood={-1} camScale={zoomLock} camCx={940} camCy={450}>
+      <MembraneDocks />
+      <GlucagonSphere x={LIVER_LANDMARKS.glucagonReceptor.x + 36} y={LIVER_LANDMARKS.glucagonReceptor.y} />
+      <GlycogenTreeLayer joinedIds={joinedIds} globalFrame={globalFrame} />
+      {BLOOD_PARK_SLOTS_12.slice(0, 4).map((slot, i) => (
+        <SugarUnit key={i} x={slot.x} y={slot.y} scale={0.78} />
+      ))}
+
+      <TagHelper x={LIVER_LANDMARKS.helperPhos.x} y={LIVER_LANDMARKS.helperPhos.y} opacity={0.78} />
+      <TagHelper x={LIVER_LANDMARKS.helperSynth.x} y={LIVER_LANDMARKS.helperSynth.y} opacity={0.85} />
+
+      <FastBurstBeads phosDock={phosDock} cycleTime={cycleTime} />
+      <SlowApproachBead synthDock={synthDock} cycleTime={cycleTime} />
+
+      <SynthaseEnzyme
+        x={synthDock.x}
+        y={synthDock.y}
+        scale={ENZYME_SCALE}
+        pulse={slowPulseAt(cycleTime)}
+        tagOpacity={1}
+        tagRingOpacity={0.55 + Math.sin(frame * 0.12) * 0.15}
+      />
+      <PhosphorylaseEnzyme
+        x={phosDock.x}
+        y={phosDock.y}
+        scale={ENZYME_SCALE}
+        jaw={fastJawAt(cycleTime)}
+        tagOpacity={1}
+        tagRingOpacity={0.55 + Math.sin(frame * 0.25) * 0.15}
+      />
+
+      <SpeedDial x={synthDock.x - 4} y={synthDock.y + DIAL_OFFSET_Y} level={0.2} accent="synth" width={DIAL_WIDTH} />
+      <SpeedDial x={phosDock.x + 4} y={phosDock.y + DIAL_OFFSET_Y} level={0.92} accent="phos" width={DIAL_WIDTH} />
+    </LiverStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06c — Reciprocal regulation & Night fast finishes (12 out, 2 in -> 26 units!)
+//        Enzymes track their exact active branch tips (ru->rd, mb->ld) with 20-frame glides!
+// ---------------------------------------------------------------------------
+const s06c: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const cycleTime = frame + 114;
+  const tSignal = at("One signal");
+  const tSpeeds = at("speeds one enzyme");
+  const tSlowsOther = at("and slows the other");
+  const tRecip = at("reciprocal regulation");
+  const tEnergy = at("It saves energy");
+  const tNotStop = at("But slower isn't stopped");
+  const tNightEnd = at("by the end of the night");
+  const tLeftBlood = at("have left for the blood");
+  const tJoined = at("have joined the chains");
+
+  const pullP = easeInOutCubic(clamp(frame / 48));
+  const camScale = lerp(1.12, 1.0, pullP);
+  const camCx = lerp(940, 960, pullP);
+  const camCy = lerp(450, 540, pullP);
+
+  const arcP = easeInOutCubic(clamp((frame - tSignal) / 62));
+  const arcOp = win4(frame, tSignal, tSignal + 10, tEnergy + 20, tNotStop - 12);
+
+  const fastRingOp = win4(frame, tSpeeds - 6, tSpeeds + 8, tSlowsOther + 22, tRecip + 18);
+  const fastRingGrow = easeOutCubic(clamp((frame - (tSpeeds - 6)) / 24));
+  const slowRingOp = win4(frame, tSlowsOther - 4, tSlowsOther + 10, tRecip + 40, tEnergy + 28);
+  const slowRingGrow = easeOutCubic(clamp((frame - (tSlowsOther - 4)) / 24));
+  const pairRingOp = win4(frame, tRecip - 4, tRecip + 14, tEnergy + 34, tNotStop - 12);
+
+  const clipStarts = [
+    tSpeeds + 4,
+    tSlowsOther + 20,
+    tRecip + 16,
+    tEnergy + 12,
+    tEnergy + 66,
+    tNotStop - 14,
+    tNightEnd - 44,
+    tLeftBlood - 46,
+  ];
+  const clipDur = 76;
+  const joinStarts = [tSlowsOther + 16, tJoined - 78];
+  const joinDur = 100;
+  const joinEnds = joinStarts.map((s) => s + joinDur);
+
+  const joinedIds = useMemo(() => {
+    const s = new Set(S03_END_32_IDS);
+    for (let i = 0; i < S06C_CLIP_8.length; i++) {
+      if (frame >= clipStarts[i]) s.delete(S06C_CLIP_8[i]);
+    }
+    for (let j = 0; j < S06C_JOIN_2.length; j++) {
+      if (frame >= joinEnds[j]) s.add(S06C_JOIN_2[j]);
+    }
+    return s;
+  }, [frame, ...clipStarts, ...joinEnds]);
+
+  const phosDock = computeEnzymeTrack({
+    frame,
+    globalFrame,
+    initialTipId: "ru_6",
+    events: S06C_CLIP_8.map((tipId, i) => ({ frame: clipStarts[i], tipId })),
+    side: "right",
+  });
+  const synthDock = computeEnzymeTrack({
+    frame,
+    globalFrame,
+    initialTipId: "mb_3",
+    events: S06C_JOIN_2.map((tipId, j) => ({ frame: joinEnds[j], tipId })),
+    side: "left",
+  });
+
+  for (let i = 0; i < S06C_CLIP_8.length; i++) {
+    if (frame >= clipStarts[i] && frame < clipStarts[i] + 4) {
+      assertSlotAtTip(`s06c clip ${S06C_CLIP_8[i]}`, phosSlotWorldPos(phosDock), getNodePos(S06C_CLIP_8[i], globalFrame));
+    }
+  }
+  for (let j = 0; j < S06C_JOIN_2.length; j++) {
+    if (frame >= joinEnds[j] - 2 && frame <= joinEnds[j] + 2) {
+      assertSlotAtTip(`s06c join ${S06C_JOIN_2[j]}`, synthSlotWorldPos(synthDock), getNodePos(S06C_JOIN_2[j], globalFrame));
+    }
+  }
+
+  const leavingStates = S06C_CLIP_8.map((id, i) => ({
+    id,
+    state: computeLeavingState(frame, clipStarts[i], clipDur, getNodePos(id, globalFrame), BLOOD_PARK_SLOTS_12[4 + i]),
+  }));
+  const joiningStates = S06C_JOIN_2.map((id, j) => ({
+    id,
+    state: computeJoiningState(frame, joinStarts[j], joinDur, synthDock, getNodePos(id, globalFrame)),
+  }));
+
+  const sTag = synthTagWorldPos(synthDock);
+  const pTag = phosTagWorldPos(phosDock);
+
+  const leavingCount = 4 + leavingStates.filter((ls) => ls.state.counted).length;
+  const joiningCount = joiningStates.filter((js) => js.state.attached).length;
+
+  const countedById = new Map<string, string>();
+  for (const js of joiningStates) {
+    if (js.state.attached) countedById.set(js.id, "night-joining");
+  }
+
+  const beat2 = tNotStop - 14;
+  const opRecip = win4(frame, tRecip, tRecip + 14, beat2 - 12, beat2);
+  const opSynthLbl = win4(frame, 18, 32, beat2 - 12, beat2);
+  const opPhosLbl = win4(frame, 18, 32, beat2 - 12, beat2);
+  const opSlower = win4(frame, 24, 38, beat2 - 12, beat2);
+  const opFaster = win4(frame, 24, 38, beat2 - 12, beat2);
+
+  const opNight = fadeIn(frame, beat2 + 4, 14);
+  const opIllus = fadeIn(frame, beat2 + 6, 14);
+  const opCounters = fadeIn(frame, beat2 + 6, 14);
+
+  const anyImport = joiningStates.some((j) => j.state.gateActive);
+  const anyExport = leavingStates.some((l) => l.state.gateActive);
+
+  const synthLbl = enzymeNamePos(synthDock.x, synthDock.y, 198, camScale, camCx, camCy, "left");
+  const phosLbl = enzymeNamePos(phosDock.x, phosDock.y, 240, camScale, camCx, camCy, "right");
+  const synthSpd = speedWordPos(synthDock.x - 4, synthDock.y, camScale, camCx, camCy);
+  const phosSpd = speedWordPos(phosDock.x + 4, phosDock.y, camScale, camCx, camCy);
+
+  return (
+    <LiverStage
+      mood={-1}
+      camScale={camScale}
+      camCx={camCx}
+      camCy={camCy}
+      overlays={
+        <>
+          <ScreenLabel text="Reciprocal regulation" x={580} y={845} align="center" night opacity={opRecip} />
+
+          <ScreenLabel text="Glycogen synthase" x={synthLbl.x} y={synthLbl.y} align="center" night opacity={opSynthLbl} />
+          <ScreenLabel text="Glycogen phosphorylase" x={phosLbl.x} y={phosLbl.y} align="center" night opacity={opPhosLbl} />
+          <ScreenLabel text="Slower" x={synthSpd.x} y={synthSpd.y} align="center" night opacity={opSlower} />
+          <ScreenLabel text="Faster" x={phosSpd.x} y={phosSpd.y} align="center" night opacity={opFaster} />
+
+          <ScreenLabel text="Night fast" x={256} y={68} night opacity={opNight} />
+          <ScreenLabel text="Illustrative counts" x={256} y={900} fontSize={38} night opacity={opIllus} />
+          <CounterReadout
+            prefix="Leaving:"
+            name="night-leaving"
+            value={leavingCount}
+            x={1040}
+            y={758}
+            align="right"
+            night
+            opacity={opCounters}
+            accentColor="#8e2c1d"
+          />
+          <CounterReadout
+            prefix="Joining:"
+            name="night-joining"
+            value={joiningCount}
+            x={1040}
+            y={820}
+            align="right"
+            night
+            opacity={opCounters}
+            accentColor={PALETTE.synthDeep}
+          />
+        </>
+      }
+    >
+      <MembraneDocks importGlow={anyImport ? 1 : 0} exportGlow={anyExport ? 1 : 0} />
+      <GlucagonSphere x={LIVER_LANDMARKS.glucagonReceptor.x + 36} y={LIVER_LANDMARKS.glucagonReceptor.y} />
+
+      <GlycogenTreeLayer joinedIds={joinedIds} globalFrame={globalFrame} countedById={countedById} />
+
+      {BLOOD_PARK_SLOTS_12.slice(0, 4).map((slot, i) => (
+        <SugarUnit key={`p-${i}`} x={slot.x} y={slot.y} scale={0.78} dataCounted="night-leaving" />
+      ))}
+
+      {leavingStates.map(({ id, state }) =>
+        state.phase !== "attached" ? (
+          <SugarUnit
+            key={id}
+            x={state.x}
+            y={state.y}
+            scale={state.counted ? 0.78 : UNIT_SCALE}
+            dataCounted={state.counted ? "night-leaving" : undefined}
+          />
+        ) : null
+      )}
+
+      {joiningStates.map(({ id, state }) =>
+        state.visible && !state.attached ? (
+          <SugarUnit key={`j-${id}`} x={state.x} y={state.y} scale={UNIT_SCALE} opacity={state.opacity} />
+        ) : null
+      )}
+
+      {arcOp > 0.01 ? (
+        <g opacity={arcOp}>
+          <path
+            d={`M ${pTag.x} ${pTag.y} Q 920 225 ${sTag.x} ${sTag.y}`}
+            fill="none"
+            stroke={PALETTE.amberHi}
+            strokeWidth={5.5}
+            strokeDasharray="14 10"
+            strokeDashoffset={-frame * 0.6}
+            opacity={0.85}
+          />
+          <PhosphateTag
+            x={lerp(pTag.x, sTag.x, arcP)}
+            y={lerp(pTag.y, sTag.y, arcP) + Math.sin(arcP * Math.PI) * 30}
+            scale={0.85}
+          />
+        </g>
+      ) : null}
+
+      {fastRingOp > 0.01 ? (
+        <g opacity={fastRingOp}>
+          <circle cx={phosDock.x + 12} cy={phosDock.y} r={lerp(96, 126, fastRingGrow)} fill="none" stroke={PALETTE.amberHi} strokeWidth={6} opacity={0.82} />
+        </g>
+      ) : null}
+      {slowRingOp > 0.01 ? (
+        <g opacity={slowRingOp}>
+          <circle
+            cx={synthDock.x - 8}
+            cy={synthDock.y}
+            r={lerp(96, 126, slowRingGrow)}
+            fill="none"
+            stroke={PALETTE.synthHi}
+            strokeWidth={6}
+            strokeDasharray="16 12"
+            opacity={0.85}
+          />
+        </g>
+      ) : null}
+      {pairRingOp > 0.01 ? (
+        <g opacity={pairRingOp}>
+          <circle cx={synthDock.x - 8} cy={synthDock.y} r={124} fill="none" stroke={PALETTE.amberHi} strokeWidth={3.5} opacity={0.42} />
+          <circle cx={phosDock.x + 12} cy={phosDock.y} r={124} fill="none" stroke={PALETTE.amberHi} strokeWidth={3.5} opacity={0.42} />
+        </g>
+      ) : null}
+
+      <SynthaseEnzyme x={synthDock.x} y={synthDock.y} scale={ENZYME_SCALE} pulse={slowPulseAt(cycleTime)} tagOpacity={1} />
+      <PhosphorylaseEnzyme x={phosDock.x} y={phosDock.y} scale={ENZYME_SCALE} jaw={fastJawAt(cycleTime)} tagOpacity={1} />
+
+      <SpeedDial x={synthDock.x - 4} y={synthDock.y + DIAL_OFFSET_Y} level={0.2} accent="synth" width={DIAL_WIDTH} />
+      <SpeedDial x={phosDock.x + 4} y={phosDock.y + DIAL_OFFSET_Y} level={0.88} accent="phos" width={DIAL_WIDTH} />
+    </LiverStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — Fix #3: Rounded sea-green notched helper (110 px) comes to each enzyme
+//       and takes the tag off. Tags drift DOWN into open cell, become paler & gone
+//       after 50 frames beside "Phosphate removed". NO pale cups!
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at, mediaSrc } = useScene();
+  const tInsulin = at("insulin arrives");
+  const tRemove = at("sets off the removal");
+  const tPhosSlow = at("glycogen phosphorylase slows down");
+  const tSynthFast = at("glycogen synthase speeds back up");
+
+  const cutStart = Math.max(48, tInsulin - 26);
+  const cellIn = easeInOutCubic(clamp((frame - cutStart) / 18));
+  const winScale = lerp(1.0, 1.06, easeInOutCubic(clamp(frame / Math.max(1, cutStart + 18))));
+
+  const joinedIds = useMemo(() => new Set(NIGHT_END_26_IDS), []);
+  const synthDock = synthDockForTipRot(getNodePos("lu_4", globalFrame), "lu_4");
+  const phosDock = phosDockForTipRot(getNodePos("ru_2", globalFrame), "ru_2");
+  const sTagStart = enzymeLocalToWorld(synthDock, -48, -48, synthDock.rotDeg);
+  const pTagStart = enzymeLocalToWorld(phosDock, 50, -52, phosDock.rotDeg);
+  const phosDialPt = phosDialPos(phosDock);
+  const insRec = LIVER_LANDMARKS.insulinReceptor;
+
+  // Insulin docks on right receptor
+  const insDockP = easeOutCubic(clamp((frame - (tInsulin - 22)) / 36));
+  const insX = lerp(1842, insRec.x + 36, insDockP);
+  const insY = lerp(110, insRec.y, insDockP);
+  const insKnock = clamp((frame - (tInsulin + 10)) / 24);
+  const glucFadeOut = fadeOut(frame, tInsulin - 10, 22);
+
+  // Two rounded sea-green notched helpers (110 px) glide to each enzyme's tag and take it off!
+  const helperEnterStart = tRemove - 14;
+  const tDetach = tRemove + 58; // helpers arrive at tags cleanly at tDetach
+  const helperApproach = easeInOutCubic(clamp((frame - helperEnterStart) / Math.max(1, tDetach - helperEnterStart)));
+  const removeP = clamp((frame - tDetach) / 50); // EXACTLY 50 frames to drift down, pale out, and vanish!
+  const tagsRemoved = frame >= tDetach;
+  const tagsGone = frame >= tDetach + 50;
+
+  // Helper positions: glide in -> meet tag (notch cradles tag!) -> drift gently down with tag -> fade out
+  const hLeftDock = { x: sTagStart.x - 40, y: sTagStart.y };
+  const hRightDock = { x: pTagStart.x + 40, y: pTagStart.y };
+  const hLeftPt = !tagsRemoved
+    ? evalWaypoints(helperApproach, [
+        [240, 820],
+        [340, 560],
+        [hLeftDock.x, hLeftDock.y],
+      ])
+    : { x: hLeftDock.x - removeP * 40, y: hLeftDock.y + easeOutCubic(removeP) * 280 };
+  const hRightPt = !tagsRemoved
+    ? evalWaypoints(helperApproach, [
+        [1520, 620],
+        [1460, 420],
+        [hRightDock.x, hRightDock.y],
+      ])
+    : { x: hRightDock.x + removeP * 20, y: hRightDock.y + easeOutCubic(removeP) * 320 };
+
+  const helperOp =
+    frame < helperEnterStart
+      ? 0
+      : !tagsRemoved
+      ? fadeIn(frame, helperEnterStart, 18)
+      : fadeOut(frame, tDetach + 34, 24);
+
+  // Removed tags drift straight down into the open cell, paler and completely gone after 50 frames!
+  const sTagPt = !tagsRemoved
+    ? sTagStart
+    : { x: sTagStart.x - removeP * 30, y: sTagStart.y + easeOutCubic(removeP) * 290 };
+  const pTagPt = !tagsRemoved
+    ? pTagStart
+    : { x: pTagStart.x + removeP * 10, y: pTagStart.y + easeOutCubic(removeP) * 320 };
+  const tagFadeOp = !tagsRemoved ? 1 : Math.max(0, 1 - removeP);
+  const tagPaleFilter = tagsRemoved ? `saturate(${(1 - removeP * 0.82).toFixed(2)}) brightness(${(1 + removeP * 0.25).toFixed(2)})` : undefined;
+
+  // Dials swing ONLY after the tags detach!
+  const phosDial = lerp(0.88, 0.22, easeOutCubic(clamp((frame - tDetach) / 38)));
+  const synthDial = lerp(0.2, 0.88, easeOutCubic(clamp((frame - tDetach) / 38)));
+
+  const phosFocusOp = win4(frame, tPhosSlow - 8, tPhosSlow + 6, tSynthFast - 16, tSynthFast + 4);
+  const phosFocusGrow = easeOutCubic(clamp((frame - (tPhosSlow - 8)) / 26));
+  const synthFocusOp = win4(frame, tSynthFast - 8, tSynthFast + 6, durationInFrames - 18, durationInFrames - 2);
+  const synthFocusGrow = easeOutCubic(clamp((frame - (tSynthFast - 8)) / 26));
+
+  const morningBloom = easeInOutCubic(clamp((frame - tPhosSlow) / Math.max(1, durationInFrames - tPhosSlow)));
+
+  // Breakfast glucose queue drifting in inside right blue blood near transporter
+  const queueStart = tPhosSlow + 8;
+  const queueBeads = [0, 1, 2].map((i) => {
+    const start = queueStart + i * 24;
+    const p = easeOutCubic(clamp((frame - start) / 48));
+    return {
+      visible: frame >= start,
+      x: lerp(1865, 1812 + (i % 2) * 32, p),
+      y: LIVER_LANDMARKS.rightExportGate.y + (i - 1) * 44,
+      opacity: fadeIn(frame, start, 12),
+    };
+  });
+  const importWarm = clamp((frame - tSynthFast) / 28);
+
+  const opMorn = fadeIn(frame, 8, 16);
+  const opInsulin = win4(frame, cutStart + 10, cutStart + 24, tPhosSlow - 14, tPhosSlow - 2);
+  const opRemovedLbl = win4(frame, tDetach + 2, tDetach + 12, tPhosSlow + 12, tPhosSlow + 30);
+  const opBeat2b = fadeIn(frame, tPhosSlow - 6, 14);
+
+  const synthLbl = enzymeNamePos(synthDock.x, synthDock.y, 198, 1, 960, 540, "left");
+  const phosLbl = enzymeNamePos(phosDock.x, phosDock.y, 240, 1, 960, 540, "right");
+  const synthSpd = speedWordPos(synthDock.x - 4, synthDock.y);
+  const phosSpd = { x: clamp(phosDialPt.x, 180, 1740), y: clamp(phosDialPt.y + 28, 80, 965) };
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#e8d2a6", overflow: "hidden" }}>
+      {cellIn < 0.995 ? (
+        <Img
+          data-background="true"
+          src={mediaSrc("morning_window.jpg")}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: 1920,
+            height: 1080,
+            objectFit: "cover",
+            transform: `scale(${winScale.toFixed(4)})`,
+            transformOrigin: "72% 45%",
+          }}
+        />
+      ) : null}
+
+      {cellIn > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: cellIn }}>
+          <LiverStage mood={lerp(0.68, 1.0, morningBloom)}>
+            <MembraneDocks insulinPulse={insKnock > 0 && insKnock < 1 ? insKnock : 0} importGlow={importWarm} />
+            <GlucagonSphere
+              x={LIVER_LANDMARKS.glucagonReceptor.x + 36 + (1 - glucFadeOut) * 48}
+              y={LIVER_LANDMARKS.glucagonReceptor.y}
+              opacity={glucFadeOut}
+            />
+            <InsulinCapsule x={insX} y={insY} pulse={insKnock > 0 && insKnock < 0.35 ? 1 : 0} />
+
+            <GlycogenTreeLayer joinedIds={joinedIds} globalFrame={globalFrame} />
+
+            {queueBeads.map((qb, i) =>
+              qb.visible ? <SugarUnit key={`qb-${i}`} x={qb.x} y={qb.y} scale={UNIT_SCALE} opacity={qb.opacity} /> : null
+            )}
+
+            {phosFocusOp > 0.01 ? (
+              <g opacity={phosFocusOp}>
+                <circle
+                  cx={phosDock.x + 12}
+                  cy={phosDock.y}
+                  r={lerp(96, 134, phosFocusGrow)}
+                  fill="rgba(60, 110, 104, 0.12)"
+                  stroke={PALETTE.phos}
+                  strokeWidth={6}
+                  strokeDasharray="16 10"
+                />
+              </g>
+            ) : null}
+            {synthFocusOp > 0.01 ? (
+              <g opacity={synthFocusOp}>
+                <circle
+                  cx={synthDock.x - 8}
+                  cy={synthDock.y}
+                  r={lerp(96, 134, synthFocusGrow)}
+                  fill="rgba(230, 184, 92, 0.16)"
+                  stroke={PALETTE.synthHi}
+                  strokeWidth={7}
+                />
+              </g>
+            ) : null}
+
+            <SynthaseEnzyme
+              x={synthDock.x}
+              y={synthDock.y}
+              scale={ENZYME_SCALE}
+              rotationDeg={synthDock.rotDeg}
+              pulse={tagsRemoved ? fastPulseAt(frame) : slowPulseAt(frame)}
+            />
+            <PhosphorylaseEnzyme
+              x={phosDock.x}
+              y={phosDock.y}
+              scale={ENZYME_SCALE}
+              rotationDeg={phosDock.rotDeg}
+              jaw={tagsRemoved ? slowJawAt(frame) : fastJawAt(frame)}
+            />
+
+            {/* Two rounded sea-green notched helpers (110 px) — NO pale cups! */}
+            <PhosphataseHelper x={hLeftPt.x} y={hLeftPt.y} facing="right" opacity={helperOp} />
+            <PhosphataseHelper x={hRightPt.x} y={hRightPt.y} facing="left" opacity={helperOp} />
+
+            {/* Tags drift downward, become paler, and vanish after exactly 50 frames */}
+            {!tagsGone ? (
+              <g style={tagPaleFilter ? { filter: tagPaleFilter } : undefined}>
+                <PhosphateTag x={sTagPt.x} y={sTagPt.y} opacity={tagFadeOp} />
+                <PhosphateTag x={pTagPt.x} y={pTagPt.y} opacity={tagFadeOp} />
+              </g>
+            ) : null}
+
+            <SpeedDial x={synthDock.x - 4} y={synthDock.y + DIAL_OFFSET_Y} level={synthDial} accent="synth" width={DIAL_WIDTH} />
+            <SpeedDial x={phosDialPt.x} y={phosDialPt.y} level={phosDial} accent="phos" width={DIAL_WIDTH} />
+          </LiverStage>
+        </div>
+      ) : null}
+
+      <ScreenLabel text="Morning meal" x={cellIn < 0.5 ? 128 : 256} y={cellIn < 0.5 ? 930 : 900} opacity={opMorn} />
+      {cellIn > 0.25 ? (
+        <>
+          <ScreenLabel
+            text="Insulin"
+            x={1605}
+            y={462}
+            align="right"
+            opacity={opInsulin}
+            leaderFrom={[1616, 480]}
+            leaderTo={[insX - 24, insY + 10]}
+          />
+          <ScreenLabel text="Phosphate removed" x={900} y={670} align="center" opacity={opRemovedLbl} />
+          <ScreenLabel text="Glycogen synthase" x={synthLbl.x} y={synthLbl.y} align="center" opacity={fadeIn(frame, cutStart + 14, 14)} />
+          <ScreenLabel text="Glycogen phosphorylase" x={phosLbl.x} y={58} align="center" opacity={fadeIn(frame, cutStart + 14, 14)} />
+          <ScreenLabel text="Faster" x={synthSpd.x} y={synthSpd.y} align="center" opacity={opBeat2b} />
+          <ScreenLabel text="Slower" x={phosSpd.x} y={phosSpd.y} align="center" opacity={opBeat2b} />
+        </>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Morning meal reversed: 12 join (grouped lu, mb, ld with 20-frame glides!),
+//       2 leave (rd_3, ru_2). NO ER, NO teal dots, NO pale cups. "Illustrative counts" stays here!
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, globalFrame } = useScene();
+
+  // Grouped branch join-end times with exact 20-frame glides between branches:
+  //   lu_5..8: 48, 56, 64, 72    -> glide 20 (72..92)
+  //   mb_5..8: 96, 104, 112, 120 -> glide 20 (120..140)
+  //   ld_5..8: 146, 154, 162, 170
+  // All 12 units enter from the RIGHT blood through the pore and travel LEFT to the chain tips.
+  const joinEnds = [48, 56, 64, 72, 96, 104, 112, 120, 146, 154, 162, 170];
+  const joinDur = 48;
+  const joinStarts = joinEnds.map((end) => Math.max(0, end - joinDur));
+
+  // Two units slip out (rd_3, ru_2), reaching Leaving: 2 at f=161 (~116.5 s, on "only two slip out").
+  const clipStarts = [98, 128]; // 30-frame gap (>= 20)
+  const clipDur = 46;
+
+  const joinedIds = useMemo(() => {
+    const s = new Set(NIGHT_END_26_IDS);
+    for (let i = 0; i < S08_JOIN_12.length; i++) {
+      if (frame >= joinEnds[i]) s.add(S08_JOIN_12[i]);
+    }
+    for (let j = 0; j < S08_CLIP_2.length; j++) {
+      if (frame >= clipStarts[j]) s.delete(S08_CLIP_2[j]);
+    }
+    return s;
+  }, [frame, ...joinEnds, ...clipStarts]);
+
+  const synthDock = computeEnzymeTrackRot({
+    frame,
+    globalFrame,
+    initialTipId: "lu_4",
+    events: S08_JOIN_12.map((tipId, i) => ({ frame: joinEnds[i], tipId })),
+    side: "left",
+    glideFrames: 20,
+    slideFrames: 6,
+    outwardBow: 110,
+  });
+  const phosDock = computeEnzymeTrackRot({
+    frame,
+    globalFrame,
+    initialTipId: "ru_2",
+    events: [
+      { frame: clipStarts[0], tipId: S08_CLIP_2[0] },
+      { frame: clipStarts[1], tipId: S08_CLIP_2[1] },
+      { frame: 152, tipId: "ru_1" },
+    ],
+    side: "right",
+    glideFrames: 20,
+    outwardBow: 45,
+  });
+
+  const synthOpening = enzymeLocalToWorld(synthDock, synthDock.slotLocalX, 0, synthDock.rotDeg);
+  const phosOpening = enzymeLocalToWorld(phosDock, phosDock.slotLocalX, 0, phosDock.rotDeg);
+  const phosDialPt = phosDialPos(phosDock);
+
+  for (let i = 0; i < S08_JOIN_12.length; i++) {
+    if (frame >= joinEnds[i] - 2 && frame <= joinEnds[i] + 2) {
+      assertSlotAtTip(`s08 join ${S08_JOIN_12[i]}`, synthOpening, getNodePos(S08_JOIN_12[i], globalFrame));
+    }
+  }
+  for (let j = 0; j < S08_CLIP_2.length; j++) {
+    if (frame >= clipStarts[j] && frame < clipStarts[j] + 4) {
+      assertSlotAtTip(`s08 clip ${S08_CLIP_2[j]}`, phosOpening, getNodePos(S08_CLIP_2[j], globalFrame));
+    }
+  }
+
+  const joiningStates = S08_JOIN_12.map((id, i) => ({
+    id,
+    state: computeMorningJoiningState(frame, joinStarts[i], joinDur, synthOpening, getNodePos(id, globalFrame)),
+  }));
+  const leavingStates = S08_CLIP_2.map((id, j) => ({
+    id,
+    state: computeMorningLeavingState(frame, clipStarts[j], clipDur, getNodePos(id, globalFrame), BLOOD_PARK_SLOTS_12[2 + j * 5]),
+  }));
+
+  const joiningCount = joiningStates.filter((j) => j.state.attached).length;
+  const leavingCount = leavingStates.filter((l) => l.state.counted).length;
+
+  const countedById = new Map<string, string>();
+  for (const js of joiningStates) {
+    if (js.state.attached) countedById.set(js.id, "morning-joining");
+  }
+
+  const anyImport = joiningStates.some((j) => j.state.gateActive);
+  const anyExport = leavingStates.some((l) => l.state.gateActive);
+
+  return (
+    <LiverStage
+      mood={1}
+      overlays={
+        <>
+          <ScreenLabel text="Morning meal" x={256} y={68} opacity={1} />
+          <ScreenLabel text="Illustrative counts" x={256} y={900} fontSize={38} opacity={1} />
+          <CounterReadout
+            prefix="Joining:"
+            name="morning-joining"
+            value={joiningCount}
+            x={1000}
+            y={948} /* Director: below the way of the sugar units; side by side to stay inside safe frame */
+            align="right"
+            accentColor={PALETTE.synthDeep}
+          />
+          <CounterReadout
+            prefix="Leaving:"
+            name="morning-leaving"
+            value={leavingCount}
+            x={1080}
+            y={948}
+            align="left"
+            accentColor="#8e2c1d"
+          />
+        </>
+      }
+    >
+      <MembraneDocks importGlow={anyImport ? 1 : 0} exportGlow={anyExport ? 1 : 0} />
+      <InsulinCapsule x={LIVER_LANDMARKS.insulinReceptor.x + 36} y={LIVER_LANDMARKS.insulinReceptor.y} />
+
+      <GlycogenTreeLayer joinedIds={joinedIds} globalFrame={globalFrame} countedById={countedById} />
+
+      {joiningStates.map(({ id, state }) =>
+        state.visible && !state.attached ? (
+          <SugarUnit key={`mj-${id}`} x={state.x} y={state.y} scale={UNIT_SCALE} opacity={state.opacity} />
+        ) : null
+      )}
+
+      {leavingStates.map(({ id, state }) =>
+        state.phase !== "attached" ? (
+          <SugarUnit
+            key={`ml-${id}`}
+            x={state.x}
+            y={state.y}
+            scale={state.counted ? 0.78 : UNIT_SCALE}
+            dataCounted={state.counted ? "morning-leaving" : undefined}
+          />
+        ) : null
+      )}
+
+      <SynthaseEnzyme
+        x={synthDock.x}
+        y={synthDock.y}
+        scale={ENZYME_SCALE}
+        rotationDeg={synthDock.rotDeg}
+        pulse={fastPulseAt(frame)}
+      />
+      <PhosphorylaseEnzyme
+        x={phosDock.x}
+        y={phosDock.y}
+        scale={ENZYME_SCALE}
+        rotationDeg={phosDock.rotDeg}
+        jaw={slowJawAt(frame)}
+      />
+
+      <SpeedDial x={synthDock.x - 4} y={synthDock.y + DIAL_OFFSET_Y} level={0.88} accent="synth" width={DIAL_WIDTH} />
+      <SpeedDial x={phosDialPt.x} y={phosDialPt.y} level={0.22} accent="phos" width={DIAL_WIDTH} />
+    </LiverStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Warm morning light after a meal: NO glucagon, NO insulin on receptors.
+//       Continuous 36-unit tree from s08. Green enzyme docked cleanly at ru_1
+//       with its phosphate tag visibly ON and speed bar to the RIGHT.
+//       Several free sugar units enter through the pore from the blood; one binds
+//       to the allosteric notch away from the mouth and slows the speed bar while
+//       the tag stays on.
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const tFree = at("Free glucose inside the cell");
+  const tBind = at("can bind glycogen phosphorylase");
+  const tSlow = at("and slow it down");
+  const tStillOn = at("even while its tag is still on");
+
+  const mornIds = useMemo(() => new Set(MORN_END_36_IDS), []);
+
+  // Seamless carryover from end of s08: gold enzyme dimmed at ld_8, green enzyme at ru_1
+  const synthDock = synthDockForTipRot(getNodePos("ld_8", globalFrame), "ld_8");
+  const phosDock = phosDockForTipRot(getNodePos("ru_1", globalFrame), "ru_1");
+  const pTag = enzymeLocalToWorld(phosDock, 50, -52, phosDock.rotDeg);
+  const pNotch = enzymeLocalToWorld(phosDock, 24, 67, phosDock.rotDeg);
+  const phosDialPt = phosDialPos(phosDock);
+
+  // Insulin smoothly leaves the receptor in the first 12 frames so both receptors stay empty
+  const insulinLeaveOp = fadeOut(frame, 0, 12);
+
+  // Free glucose #1 enters from right blood through the pore and binds to the allosteric notch (away from mouth!)
+  const gluStart = Math.max(8, tFree - 30);
+  const gluEnd = tBind + 32;
+  const gluP = easeInOutCubic(clamp((frame - gluStart) / Math.max(1, gluEnd - gluStart)));
+  const gluPt = evalWaypoints(gluP, [
+    [1868, LIVER_LANDMARKS.rightExportGate.y],
+    [LIVER_LANDMARKS.rightExportGate.x - 42, LIVER_LANDMARKS.rightExportGate.y],
+    [1540, 620],
+    [1300, 460],
+    [pNotch.x, pNotch.y],
+  ]);
+
+  // Four more free sugar units enter through the pore from the blood and spread inside the cell
+  const extraSugars = [
+    { start: gluStart + 18, dur: 82, end: [1180, 745] as [number, number], cp1: [1610, 735] as [number, number], cp2: [1390, 785] as [number, number] },
+    { start: gluStart + 42, dur: 88, end: [1340, 815] as [number, number], cp1: [1620, 755] as [number, number], cp2: [1480, 845] as [number, number] },
+    { start: tBind + 24, dur: 84, end: [1470, 680] as [number, number], cp1: [1630, 720] as [number, number], cp2: [1545, 690] as [number, number] },
+    { start: tStillOn - 8, dur: 88, end: [1255, 865] as [number, number], cp1: [1620, 780] as [number, number], cp2: [1450, 895] as [number, number] },
+  ];
+
+  const anyExtraImporting = extraSugars.some((s) => {
+    const p = (frame - s.start) / s.dur;
+    return p > 0 && p < 0.28;
+  });
+
+  // Speed bar starts high (tagged active enzyme) and goes down as free glucose binds, while the tag stays!
+  const phosDial = lerp(0.84, 0.22, easeOutCubic(clamp((frame - tSlow) / 30)));
+  const tagHighlight = win4(frame, tStillOn - 4, tStillOn + 10, tStillOn + 82, tStillOn + 110);
+  const tagRingGrow = easeOutCubic(clamp((frame - (tStillOn - 4)) / 42));
+  const phosStillRingOp = win4(frame, tStillOn - 2, tStillOn + 12, tStillOn + 88, tStillOn + 120);
+  const phosStillRingGrow = easeOutCubic(clamp((frame - (tStillOn - 2)) / 52));
+
+  const opMain = fadeIn(frame, Math.max(12, tFree - 10), 16);
+  const opTagName = win4(frame, Math.max(12, tFree - 10), tFree + 6, tStillOn - 14, tStillOn - 4);
+  const opStillOn = fadeIn(frame, tStillOn - 2, 12);
+  const speedWord = frame < tSlow + 12 ? "Faster" : "Slower";
+
+  const phosLbl = enzymeNamePos(phosDock.x, phosDock.y, 240, 1, 960, 540, "right");
+  const phosSpd = { x: clamp(phosDialPt.x, 180, 1740), y: clamp(phosDialPt.y + 28, 80, 965) };
+
+  return (
+    <LiverStage
+      mood={1}
+      overlays={
+        <>
+          <ScreenLabel text="Glycogen phosphorylase" x={phosLbl.x} y={58} align="center" opacity={opMain} />
+          <ScreenLabel
+            text="Phosphate tag"
+            x={1660}
+            y={152}
+            align="right"
+            opacity={opTagName}
+            leaderFrom={[1342, 178]}
+            leaderTo={[pTag.x, pTag.y]}
+          />
+          <ScreenLabel
+            text="Tag still on"
+            x={1660}
+            y={152}
+            align="right"
+            opacity={opStillOn}
+            leaderFrom={[1410, 178]}
+            leaderTo={[pTag.x, pTag.y]}
+          />
+          <ScreenLabel
+            text="Free glucose"
+            x={1660}
+            y={415}
+            align="right"
+            opacity={opMain}
+            leaderFrom={[1348, 466]}
+            leaderTo={[gluPt.x, gluPt.y]}
+          />
+          <ScreenLabel text={speedWord} x={phosSpd.x} y={phosSpd.y} align="center" opacity={opMain} />
+        </>
+      }
+    >
+      {/* NO glucagon and NO insulin on the receptors (insulin fades away in first 12 frames) */}
+      <MembraneDocks importGlow={(gluP > 0.05 && gluP < 0.35) || anyExtraImporting ? 1 : 0} />
+      {insulinLeaveOp > 0.01 ? (
+        <InsulinCapsule
+          x={LIVER_LANDMARKS.insulinReceptor.x + 36 + (1 - insulinLeaveOp) * 44}
+          y={LIVER_LANDMARKS.insulinReceptor.y}
+          opacity={insulinLeaveOp}
+        />
+      ) : null}
+
+      {/* Continuous 36-unit tree from end of s08 */}
+      <GlycogenTreeLayer joinedIds={mornIds} globalFrame={globalFrame} />
+
+      {/* Synthase dimmed at 35% with its dial, untagged (exact end of s08) */}
+      <g opacity={0.35}>
+        <SynthaseEnzyme
+          x={synthDock.x}
+          y={synthDock.y}
+          scale={ENZYME_SCALE}
+          rotationDeg={synthDock.rotDeg}
+          pulse={slowPulseAt(frame)}
+        />
+        <SpeedDial x={synthDock.x - 4} y={synthDock.y + DIAL_OFFSET_Y} level={0.88} accent="synth" width={DIAL_WIDTH} />
+      </g>
+
+      {/* Expanding highlight ring on phosphorylase + its still-attached amber tag */}
+      {phosStillRingOp > 0.01 ? (
+        <circle
+          cx={phosDock.x + 8}
+          cy={phosDock.y}
+          r={lerp(112, 144, phosStillRingGrow)}
+          fill="rgba(229, 160, 40, 0.14)"
+          stroke={PALETTE.amberDeep}
+          strokeWidth={5.5}
+          opacity={phosStillRingOp * 0.72}
+        />
+      ) : null}
+
+      {/* Phosphorylase tagged, docked cleanly at ru_1, slowed by free glucose at allosteric notch */}
+      <PhosphorylaseEnzyme
+        x={phosDock.x}
+        y={phosDock.y}
+        scale={ENZYME_SCALE}
+        rotationDeg={phosDock.rotDeg}
+        jaw={frame < tSlow ? fastJawAt(frame) : slowJawAt(frame)}
+        showAllostericNotch
+        tagOpacity={1}
+        tagRingOpacity={tagHighlight * (0.7 + 0.3 * tagRingGrow)}
+      />
+
+      {/* Four additional free sugar units entering from the blood through the pore */}
+      {extraSugars.map((es, i) => {
+        if (frame < es.start) return null;
+        const p = easeInOutCubic(clamp((frame - es.start) / es.dur));
+        const pt = evalCubicBezier(
+          p,
+          [1868, LIVER_LANDMARKS.rightExportGate.y],
+          es.cp1,
+          es.cp2,
+          es.end
+        );
+        return <SugarUnit key={`fg-${i}`} x={pt.x} y={pt.y} scale={0.86} opacity={fadeIn(frame, es.start, 10)} />;
+      })}
+
+      {/* Binding free glucose unit */}
+      {frame >= gluStart - 4 ? (
+        <SugarUnit x={gluPt.x} y={gluPt.y} scale={0.92} opacity={fadeIn(frame, gluStart - 4, 10)} />
+      ) : null}
+
+      {/* Speed bar cleanly to the RIGHT of the green enzyme */}
+      <SpeedDial x={phosDialPt.x} y={phosDialPt.y} level={phosDial} accent="phos" width={DIAL_WIDTH} />
+    </LiverStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10 — Fix #6: "Faster" and "Slower" change ONLY after the tags have gone
+//       (or landed back on). NO blue-white dots!
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const tNight = at("draws down its glycogen");
+  const tSteady = at("helps keep blood sugar steady");
+  const tBreakfast = at("After breakfast");
+  const tPutting = at("Putting tags on");
+  const tTaking = at("taking them off again");
+  const tSwitch = at("switch from one job");
+
+  // Tag removal #1 (morning): sea-green helpers remove tags & tags fade out over 50 frames
+  const tOff1 = tBreakfast - 10; // ~165
+  const tGone1 = tOff1 + 50; // ~215
+
+  // Recap tag re-attach: tags glide onto enzymes and land at tTagsBackOn
+  const tTagsBackOn = tPutting + 28; // ~296
+
+  // Tag removal #2: sea-green helpers remove tags & tags fade out over 50 frames
+  const tOff2 = tTaking + 10; // ~345
+  const tGone2 = tOff2 + 50; // ~395
+
+  const toDawn = easeInOutCubic(clamp((frame - (tBreakfast - 10)) / 36));
+  const toggleNight = clamp(
+    easeInOutCubic(clamp((frame - tPutting) / 28)) - easeInOutCubic(clamp((frame - tTaking) / 28))
+  );
+  const mood = lerp(lerp(-1, 1, toDawn), -0.65, toggleNight);
+
+  // Night draw-down (26 -> 24): rd_3, ru_2 (43-frame gap >= 20)
+  const outStarts = [tNight, tSteady - 18];
+
+  // Morning build-up (24 -> 36) grouped by branch with 20-frame glides!
+  //   lu_5..8: 190, 196, 202, 208 -> glide 20 -> mb_5..8: 228, 234, 240, 246 -> glide 20 -> ld_5..8: 266, 272, 278, 284
+  const refillEnds = [190, 196, 202, 208, 228, 234, 240, 246, 266, 272, 278, 284];
+  const refillDur = 36;
+  const refillStarts = refillEnds.map((end) => end - refillDur);
+
+  const joinedIds = useMemo(() => {
+    const s = new Set(NIGHT_END_26_IDS);
+    if (frame >= outStarts[0]) s.delete("rd_3");
+    if (frame >= outStarts[1]) s.delete("ru_2");
+    for (let i = 0; i < S08_JOIN_12.length; i++) {
+      if (frame >= refillEnds[i]) s.add(S08_JOIN_12[i]);
+    }
+    return s;
+  }, [frame, outStarts[0], outStarts[1], ...refillEnds]);
+
+  const synthDock = computeEnzymeTrackRot({
+    frame,
+    globalFrame,
+    initialTipId: "lu_4",
+    events: S08_JOIN_12.map((tipId, i) => ({ frame: refillEnds[i], tipId })),
+    side: "left",
+    glideFrames: 20,
+    slideFrames: 6,
+    outwardBow: 110,
+  });
+  const phosDock = computeEnzymeTrackRot({
+    frame,
+    globalFrame,
+    initialTipId: "rd_3",
+    events: [
+      { frame: outStarts[0], tipId: "rd_3" },
+      { frame: outStarts[1], tipId: "ru_2" },
+      { frame: outStarts[1] + 24, tipId: "ru_1" },
+    ],
+    side: "right",
+    glideFrames: 20,
+    outwardBow: 45,
+  });
+
+  const synthOpening = enzymeLocalToWorld(synthDock, synthDock.slotLocalX, 0, synthDock.rotDeg);
+  const phosOpening = enzymeLocalToWorld(phosDock, phosDock.slotLocalX, 0, phosDock.rotDeg);
+  const phosDialPt = phosDialPos(phosDock);
+
+  if (frame >= outStarts[0] && frame < outStarts[0] + 4) {
+    assertSlotAtTip("s10 clip rd_3", phosOpening, getNodePos("rd_3", globalFrame));
+  }
+  if (frame >= outStarts[1] && frame < outStarts[1] + 4) {
+    assertSlotAtTip("s10 clip ru_2", phosOpening, getNodePos("ru_2", globalFrame));
+  }
+  for (let i = 0; i < S08_JOIN_12.length; i++) {
+    if (frame >= refillEnds[i] - 2 && frame <= refillEnds[i] + 2) {
+      assertSlotAtTip(`s10 join ${S08_JOIN_12[i]}`, synthOpening, getNodePos(S08_JOIN_12[i], globalFrame));
+    }
+  }
+
+  const sTag = enzymeLocalToWorld(synthDock, -48, -48, synthDock.rotDeg);
+  const pTag = enzymeLocalToWorld(phosDock, 50, -52, phosDock.rotDeg);
+
+  const out1 = computeLeavingState(frame, outStarts[0], 70, getNodePos("rd_3", globalFrame), BLOOD_PARK_SLOTS_12[3]);
+  const out2 = computeLeavingState(frame, outStarts[1], 70, getNodePos("ru_2", globalFrame), BLOOD_PARK_SLOTS_12[7]);
+
+  const refillBeads = S08_JOIN_12.map((id, i) => ({
+    id,
+    state: computeJoiningState(
+      frame,
+      refillStarts[i],
+      refillDur,
+      { x: synthOpening.x - SYNTH_SLOT_OFFSET.x, y: synthOpening.y - SYNTH_SLOT_OFFSET.y },
+      getNodePos(id, globalFrame)
+    ),
+  }));
+
+  // Exact tag state for BOTH words AND dials:
+  //   [0, tGone1): tags ON (or fading off) -> synth Slower, phos Faster
+  //   [tGone1, tTagsBackOn): tags GONE -> synth Faster, phos Slower
+  //   [tTagsBackOn, tGone2): tags ON (or fading off) -> synth Slower, phos Faster
+  //   [tGone2, end]: tags GONE -> synth Faster, phos Slower
+  const tagsActiveForWords = frame < tGone1 || (frame >= tTagsBackOn && frame < tGone2);
+  const synthWord = tagsActiveForWords ? "Slower" : "Faster";
+  const phosWord = tagsActiveForWords ? "Faster" : "Slower";
+
+  const synthDial = tagsActiveForWords ? 0.22 : 0.86;
+  const phosDial = tagsActiveForWords ? 0.86 : 0.22;
+
+  // Tag visual positions across the 4 phases
+  let sTagVis: { x: number; y: number; op: number; pale?: boolean } | null = null;
+  let pTagVis: { x: number; y: number; op: number; pale?: boolean } | null = null;
+  if (frame < tOff1) {
+    sTagVis = { x: sTag.x, y: sTag.y, op: 1 };
+    pTagVis = { x: pTag.x, y: pTag.y, op: 1 };
+  } else if (frame < tGone1) {
+    const p = (frame - tOff1) / 50;
+    sTagVis = { x: sTag.x - p * 30, y: sTag.y + easeOutCubic(p) * 260, op: 1 - p, pale: true };
+    pTagVis = { x: pTag.x + p * 15, y: pTag.y + easeOutCubic(p) * 280, op: 1 - p, pale: true };
+  } else if (frame >= tPutting && frame < tOff2) {
+    const p = easeInOutCubic(clamp((frame - tPutting) / Math.max(1, tTagsBackOn - tPutting)));
+    sTagVis = {
+      x: lerp(sTag.x - 160, sTag.x, p),
+      y: lerp(sTag.y + 180, sTag.y, p),
+      op: fadeIn(frame, tPutting, 10),
+    };
+    pTagVis = {
+      x: lerp(pTag.x + 140, pTag.x, p),
+      y: lerp(pTag.y + 180, pTag.y, p),
+      op: fadeIn(frame, tPutting, 10),
+    };
+  } else if (frame >= tOff2 && frame < tGone2) {
+    const p = (frame - tOff2) / 50;
+    sTagVis = { x: sTag.x - p * 30, y: sTag.y + easeOutCubic(p) * 260, op: 1 - p, pale: true };
+    pTagVis = { x: pTag.x + p * 15, y: pTag.y + easeOutCubic(p) * 280, op: 1 - p, pale: true };
+  }
+
+  // Sea-green notched helpers for BOTH tag removals (NO blue-white dots!)
+  const pp1Op = win4(frame, tOff1 - 24, tOff1 - 6, tOff1 + 26, tOff1 + 46);
+  const pp1P = clamp((frame - (tOff1 - 24)) / 24);
+  const pp1Fade = clamp((frame - tOff1) / 50);
+  const pp2Op = win4(frame, tOff2 - 24, tOff2 - 6, tOff2 + 26, tOff2 + 46);
+  const pp2P = clamp((frame - (tOff2 - 24)) / 24);
+  const pp2Fade = clamp((frame - tOff2) / 50);
+
+  const showPp = pp1Op > 0.01 || pp2Op > 0.01;
+  const activePpOp = pp2Op > pp1Op ? pp2Op : pp1Op;
+  const activePpP = pp2Op > pp1Op ? pp2P : pp1P;
+  const activePpDrop = pp2Op > pp1Op ? pp2Fade : pp1Fade;
+
+  const switchRingOp = win4(frame, tPutting, tPutting + 12, tSwitch + 22, durationInFrames - 10);
+
+  const opNight = mood < 0;
+  const anyImport = refillBeads.some((r) => r.state.gateActive);
+  const anyExport = out1.gateActive || out2.gateActive;
+
+  const synthLbl = enzymeNamePos(synthDock.x, synthDock.y, 198, 1, 960, 540, "left");
+  const phosLbl = enzymeNamePos(phosDock.x, phosDock.y, 240, 1, 960, 540, "right");
+  // Place speed words cleanly in wide-open cream space below all branches & below phosphatase drops in s10.
+  const synthSpd = { x: clamp(synthDock.x - 4, 240, 1680), y: Math.max(synthDock.y + SPEED_LABEL_OFFSET_Y, 700) };
+  const phosSpd =
+    phosDock.rotDeg < -10
+      ? { x: clamp(phosDialPt.x, 240, 1680), y: clamp(phosDialPt.y + 28, 80, 965) }
+      : { x: clamp(phosDock.x + 4, 240, 1680), y: Math.max(phosDock.y + SPEED_LABEL_OFFSET_Y, 624) };
+
+  return (
+    <LiverStage
+      mood={mood}
+      overlays={
+        <>
+          <ScreenLabel text="Glycogen synthase" x={synthLbl.x} y={synthLbl.y} align="center" night={opNight} opacity={fadeIn(frame, 8, 16)} />
+          <ScreenLabel text="Glycogen phosphorylase" x={phosLbl.x} y={58} align="center" night={opNight} opacity={fadeIn(frame, 8, 16)} />
+          <ScreenLabel text={synthWord} x={synthSpd.x} y={synthSpd.y} align="center" night={opNight} opacity={fadeIn(frame, 18, 16)} />
+          <ScreenLabel text={phosWord} x={phosSpd.x} y={phosSpd.y} align="center" night={opNight} opacity={fadeIn(frame, 18, 16)} />
+        </>
+      }
+    >
+      <MembraneDocks importGlow={anyImport ? 1 : 0} exportGlow={anyExport ? 1 : 0} />
+      <GlucagonSphere
+        x={LIVER_LANDMARKS.glucagonReceptor.x + 36}
+        y={LIVER_LANDMARKS.glucagonReceptor.y}
+        opacity={clamp(1 - toDawn + toggleNight)}
+      />
+      <InsulinCapsule
+        x={LIVER_LANDMARKS.insulinReceptor.x + 36}
+        y={LIVER_LANDMARKS.insulinReceptor.y}
+        opacity={clamp(toDawn * (1 - toggleNight))}
+      />
+
+      <GlycogenTreeLayer joinedIds={joinedIds} globalFrame={globalFrame} />
+
+      {[out1, out2].map((b, i) =>
+        b.phase !== "attached" && frame < durationInFrames - 20 ? (
+          <SugarUnit key={i} x={b.x} y={b.y} scale={b.counted ? 0.78 : UNIT_SCALE} />
+        ) : null
+      )}
+
+      {refillBeads.map(({ id, state }) =>
+        state.visible && !state.attached ? (
+          <SugarUnit key={`r-${id}`} x={state.x} y={state.y} scale={UNIT_SCALE} opacity={state.opacity} />
+        ) : null
+      )}
+
+      {switchRingOp > 0.01 ? (
+        <g opacity={switchRingOp * 0.55}>
+          <circle
+            cx={synthDock.x - 8}
+            cy={synthDock.y}
+            r={lerp(96, 134, clamp((frame - tPutting) / 24))}
+            fill="none"
+            stroke={tagsActiveForWords ? PALETTE.amberHi : PALETTE.synthHi}
+            strokeWidth={5.5}
+          />
+          <circle
+            cx={phosDock.x + 12}
+            cy={phosDock.y}
+            r={lerp(96, 134, clamp((frame - tPutting) / 24))}
+            fill="none"
+            stroke={tagsActiveForWords ? PALETTE.amberHi : PALETTE.phosHi}
+            strokeWidth={5.5}
+          />
+        </g>
+      ) : null}
+
+      <SynthaseEnzyme
+        x={synthDock.x}
+        y={synthDock.y}
+        scale={ENZYME_SCALE}
+        rotationDeg={synthDock.rotDeg}
+        pulse={synthDial > 0.5 ? fastPulseAt(frame) * 0.45 : slowPulseAt(frame)}
+      />
+      <PhosphorylaseEnzyme
+        x={phosDock.x}
+        y={phosDock.y}
+        scale={ENZYME_SCALE}
+        rotationDeg={phosDock.rotDeg}
+        jaw={phosDial > 0.6 ? fastJawAt(frame) : slowJawAt(frame)}
+      />
+
+      {showPp ? (
+        <>
+          <PhosphataseHelper
+            x={lerp(sTag.x - 180, sTag.x - 40, easeInOutCubic(activePpP)) - activePpDrop * 35}
+            y={lerp(sTag.y + 150, sTag.y, easeInOutCubic(activePpP)) + easeOutCubic(activePpDrop) * 260}
+            facing="right"
+            opacity={activePpOp}
+          />
+          <PhosphataseHelper
+            x={
+              phosDock.rotDeg < -10
+                ? lerp(pTag.x - 150, pTag.x - 42, easeInOutCubic(activePpP)) - activePpDrop * 20
+                : lerp(pTag.x + 180, pTag.x + 40, easeInOutCubic(activePpP)) + activePpDrop * 20
+            }
+            y={
+              phosDock.rotDeg < -10
+                ? lerp(pTag.y - 40, pTag.y - 6, easeInOutCubic(activePpP)) + easeOutCubic(activePpDrop) * 240
+                : lerp(pTag.y + 150, pTag.y, easeInOutCubic(activePpP)) + easeOutCubic(activePpDrop) * 280
+            }
+            facing={phosDock.rotDeg < -10 ? "right" : "left"}
+            opacity={activePpOp}
+          />
+        </>
+      ) : null}
+
+      {sTagVis && sTagVis.op > 0.01 ? (
+        <g style={sTagVis.pale ? { filter: `saturate(${(0.2 + sTagVis.op * 0.8).toFixed(2)})` } : undefined}>
+          <PhosphateTag x={sTagVis.x} y={sTagVis.y} opacity={sTagVis.op} />
+        </g>
+      ) : null}
+      {pTagVis && pTagVis.op > 0.01 ? (
+        <g style={pTagVis.pale ? { filter: `saturate(${(0.2 + pTagVis.op * 0.8).toFixed(2)})` } : undefined}>
+          <PhosphateTag x={pTagVis.x} y={pTagVis.y} opacity={pTagVis.op} />
+        </g>
+      ) : null}
+
+      <SpeedDial x={synthDock.x - 4} y={synthDock.y + DIAL_OFFSET_Y} level={synthDial} accent="synth" width={DIAL_WIDTH} />
+      <SpeedDial x={phosDialPt.x} y={phosDialPt.y} level={phosDial} accent="phos" width={DIAL_WIDTH} />
+    </LiverStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card — Standard STEMhop end card (3.9 s silent; no ladder!)
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s06b,
+  s06c,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

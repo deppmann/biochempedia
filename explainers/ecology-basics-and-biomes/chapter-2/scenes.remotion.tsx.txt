@@ -1,0 +1,3781 @@
+// ===== helpers.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic } from "../../engine/src";
+
+export const W = 1920;
+export const H = 1080;
+
+export const Stage: React.FC<{ bg?: string; children: React.ReactNode }> = ({
+  bg = "#F7F1E3",
+  children,
+}) => (
+  <div
+    id="stemhop-stage"
+    style={{
+      position: "absolute",
+      inset: 0,
+      width: W,
+      height: H,
+      overflow: "hidden",
+      backgroundColor: bg,
+    }}
+  >
+    {children}
+  </div>
+);
+
+// One color, one meaning, whole film:
+export const PAL = {
+  water: "#2E8FC0",
+  waterLight: "#7AC8EB",
+  waterDeep: "#1E668B",
+  slateWet: "#5B84A3",
+  slateWetLight: "#9CC0D8",
+  strawDry: "#E2C374",
+  strawDryEdge: "#C5A14B",
+  warm: "#D98229",
+  warmLight: "#F3C15B",
+  warmWash: "#F5C96E",
+  forest: "#355E37",
+  forestLight: "#6C8F4E",
+  sage: "#7D8E62",
+  ochre: "#D6AE72",
+  earth: "#C78B4C",
+  ink: "#2D2824",
+  ivory: "#F7F1E3",
+  frost: "#B8DDF0",
+  frostText: "#234B68",
+  scorch: "#3C322A",
+  ash: "#C8C1B4",
+  skyTint: "#A8C3D4",
+  overcast: "#879AA8",
+};
+
+export const FONT_UI =
+  "'Avenir Next', 'Helvetica Neue', -apple-system, BlinkMacSystemFont, sans-serif";
+export const FONT_SERIF = "Georgia, 'Times New Roman', serif";
+
+// Shared NOAA 1991-2020 annual climate normals
+export const RICHMOND_IN = 45.5;
+export const TUCSON_IN = 10.6;
+export const RICHMOND_F = 58.9;
+export const TUCSON_F = 70.6;
+export const THERM_MIN_F = 32;
+export const THERM_MAX_F = 90;
+
+// 1.6x larger glass rain jars standing on the ground of both landscapes (director note #5)
+export const JAR_MAX_IN = 50;
+export const JAR_W = 224; // 140 * 1.6
+export const JAR_H = 544; // 340 * 1.6
+export const JAR_BOT = 978;
+export const JAR_TOP = JAR_BOT - JAR_H; // 434
+export const RICHMOND_JAR_CX = 450;
+export const TUCSON_JAR_CX = 1390;
+
+export const THERM_H = 496;
+export const THERM_W = 20;
+export const RICHMOND_THERM_CX = RICHMOND_JAR_CX + JAR_W / 2 + 38; // 600
+export const TUCSON_THERM_CX = TUCSON_JAR_CX + JAR_W / 2 + 38; // 1540
+
+export function jarFillPx(inches: number): number {
+  return clamp(inches / JAR_MAX_IN, 0, 1) * JAR_H;
+}
+
+export function jarWaterTopY(fillPx: number): number {
+  const h = clamp(fillPx, 0, JAR_H);
+  return JAR_BOT - h;
+}
+
+export const THERM_BOT = JAR_BOT - 38; // 940
+export const THERM_TOP = THERM_BOT - THERM_H; // 444
+
+export function thermColumnTopY(tempF: number, fillProgress = 1): number {
+  const frac =
+    clamp((tempF - THERM_MIN_F) / (THERM_MAX_F - THERM_MIN_F), 0, 1) *
+    clamp(fillProgress, 0, 1);
+  const fillH = THERM_H * frac;
+  return THERM_BOT - fillH;
+}
+
+// Required code assertion from STAGING.md s04
+export function assertJarLevels(): { richmondPx: number; tucsonPx: number } {
+  const richmondPx = jarFillPx(RICHMOND_IN);
+  const tucsonPx = jarFillPx(TUCSON_IN);
+  const expectedRatio = RICHMOND_IN / TUCSON_IN;
+  const actualRatio = richmondPx / tucsonPx;
+  if (Math.abs(actualRatio - expectedRatio) > 0.001) {
+    throw new Error(
+      `Rain jar level ratio mismatch: expected ${expectedRatio.toFixed(4)}, got ${actualRatio.toFixed(4)}`
+    );
+  }
+  return { richmondPx, tucsonPx };
+}
+
+// Deterministic seeded pseudo-random generator (never Math.random)
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Measured ridge y(x) on hillside.jpg (1920x1080)
+const HILLSIDE_RIDGE_PTS: Array<[number, number]> = [
+  [0, 584],
+  [160, 569],
+  [320, 548],
+  [480, 532],
+  [640, 536],
+  [800, 552],
+  [960, 578],
+  [1120, 602],
+  [1280, 631],
+  [1440, 635],
+  [1600, 641],
+  [1760, 654],
+  [1920, 660],
+];
+
+export function hillsideRidgeY(x: number): number {
+  const cx = clamp(x, 0, W);
+  for (let i = 0; i < HILLSIDE_RIDGE_PTS.length - 1; i++) {
+    const [x0, y0] = HILLSIDE_RIDGE_PTS[i];
+    const [x1, y1] = HILLSIDE_RIDGE_PTS[i + 1];
+    if (cx >= x0 && cx <= x1) {
+      const t = (cx - x0) / Math.max(1, x1 - x0);
+      return y0 + (y1 - y0) * t;
+    }
+  }
+  return 600;
+}
+
+export const SPRITES = {
+  plow: { w: 288, h: 176, bot: 171, mid: 180.1 },
+};
+
+// Continuous side-by-side Richmond woods + Tucson desert world
+// Director note #2 & #3: Richmond sky always has a soft gray-blue tint; during rain it turns soft gray
+// with a light rain veil between the trees. Tucson stays bright and clear.
+export const SplitWorld: React.FC<{
+  richmondSrc: string;
+  tucsonSrc: string;
+  richmondLight?: number; // -1 cool overcast .. +1 bright warm
+  richmondRainVeil?: number; // 0 .. 1 overcast gray sky + light veil between trees
+  tucsonWarmth?: number; // 0 .. 1
+  children?: React.ReactNode;
+}> = ({
+  richmondSrc,
+  tucsonSrc,
+  richmondLight = 0,
+  richmondRainVeil = 0,
+  tucsonWarmth = 0,
+  children,
+}) => {
+  const rCoolAlpha = richmondLight < 0 ? Math.min(0.24, -richmondLight * 0.24) : 0;
+  const rWarmAlpha = richmondLight > 0 ? Math.min(0.2, richmondLight * 0.2) : 0;
+  const veil = clamp(richmondRainVeil, 0, 1);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, backgroundColor: PAL.ivory }}>
+      {/* Left half: Richmond woods */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 960,
+          height: H,
+          overflow: "hidden",
+        }}
+      >
+        <Img
+          src={richmondSrc}
+          style={{
+            position: "absolute",
+            left: -220,
+            top: 0,
+            width: 1920,
+            height: H,
+            objectFit: "cover",
+          }}
+        />
+
+        {/* Soft gray-blue sky tint over paper-white Richmond sky (director note #3) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 960,
+            height: 620,
+            background:
+              veil > 0.01
+                ? `linear-gradient(180deg, rgba(138, 158, 174, ${0.76 + 0.16 * veil}) 0%, rgba(162, 182, 198, ${0.62 + 0.2 * veil}) 42%, rgba(182, 200, 212, ${0.28 + 0.16 * veil}) 72%, rgba(182, 200, 212, 0) 100%)`
+                : "linear-gradient(180deg, rgba(166, 194, 214, 0.72) 0%, rgba(184, 208, 224, 0.56) 44%, rgba(200, 218, 230, 0.22) 74%, rgba(200, 218, 230, 0) 100%)",
+            mixBlendMode: "multiply",
+            pointerEvents: "none",
+          }}
+        />
+
+        {/* Light atmospheric rain veil between the woods when raining (director note #2) */}
+        {veil > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 220,
+              width: 960,
+              height: H - 220,
+              background: `linear-gradient(180deg, rgba(168, 186, 198, ${0.22 * veil}) 0%, rgba(146, 168, 182, ${0.14 * veil}) 55%, rgba(132, 154, 168, ${0.08 * veil}) 100%)`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {rCoolAlpha > 0.002 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `linear-gradient(180deg, rgba(64, 88, 108, ${rCoolAlpha * 0.65}) 0%, rgba(45, 76, 86, ${rCoolAlpha * 0.45}) 100%)`,
+              mixBlendMode: "multiply",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {rWarmAlpha > 0.002 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `linear-gradient(180deg, rgba(248, 204, 116, ${rWarmAlpha}) 0%, rgba(235, 178, 86, ${rWarmAlpha * 0.55}) 100%)`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Right half: Tucson desert */}
+      <div
+        style={{
+          position: "absolute",
+          left: 960,
+          top: 0,
+          width: 960,
+          height: H,
+          overflow: "hidden",
+        }}
+      >
+        <Img
+          src={tucsonSrc}
+          style={{
+            position: "absolute",
+            left: -140,
+            top: -40,
+            width: 1920,
+            height: 1120,
+            objectFit: "cover",
+          }}
+        />
+        {tucsonWarmth > 0.002 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `radial-gradient(ellipse at 78% 12%, rgba(243, 193, 91, ${0.32 * tucsonWarmth}) 0%, rgba(217, 130, 41, ${0.11 * tucsonWarmth}) 55%, rgba(217, 130, 41, 0) 85%)`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Soft watercolor sky blend uniting the gray-blue Richmond sky and blue Tucson sky */}
+      <div
+        style={{
+          position: "absolute",
+          left: 870,
+          top: 0,
+          width: 180,
+          height: 290,
+          background:
+            "linear-gradient(90deg, rgba(164, 192, 210, 0) 0%, rgba(166, 196, 214, 0.78) 38%, rgba(162, 198, 220, 0.86) 56%, rgba(159, 202, 222, 0) 100%)",
+          WebkitMaskImage:
+            "linear-gradient(180deg, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 62%, rgba(0,0,0,0) 100%)",
+          maskImage:
+            "linear-gradient(180deg, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 62%, rgba(0,0,0,0) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Thin subtle painted parchment seam uniting both halves below the open sky */}
+      <div
+        style={{
+          position: "absolute",
+          left: 958.5,
+          top: 210,
+          width: 3,
+          height: H - 210,
+          background:
+            "linear-gradient(180deg, rgba(247, 241, 227, 0) 0%, rgba(247, 241, 227, 0.68) 12%, rgba(247, 241, 227, 0.68) 100%)",
+          boxShadow: "0 0 8px rgba(45, 40, 36, 0.14)",
+        }}
+      />
+
+      {children}
+    </div>
+  );
+};
+
+// Fine slate-blue rain streaks (code-drawn, seeded, deterministic; never round drops)
+export const RainStreaks: React.FC<{
+  frame: number;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  count: number;
+  seed: number;
+  opacity?: number;
+  speedPxPerFrame?: number;
+  slant?: number;
+  strokeWidth?: number;
+  color?: string;
+  lenMin?: number;
+  lenMax?: number;
+}> = ({
+  frame,
+  x0,
+  x1,
+  y0,
+  y1,
+  count,
+  seed,
+  opacity = 1,
+  speedPxPerFrame = 24,
+  slant = -0.14,
+  strokeWidth = 2.2,
+  color = PAL.water,
+  lenMin = 24,
+  lenMax = 44,
+}) => {
+  if (opacity <= 0.004 || count <= 0) return null;
+  const rng = mulberry32(seed);
+  const h = Math.max(1, y1 - y0);
+  const w = Math.max(1, x1 - x0);
+  const streaks: React.ReactNode[] = [];
+  for (let i = 0; i < count; i++) {
+    const rx = x0 + rng() * w;
+    const phase = rng() * h;
+    const len = lenMin + rng() * (lenMax - lenMin);
+    const sp = speedPxPerFrame * (0.82 + rng() * 0.36);
+    const alpha = (0.42 + rng() * 0.44) * opacity;
+    const rawY = ((phase + frame * sp) % (h + len)) - len;
+    const sy1 = Math.max(y0, y0 + rawY);
+    const sy2 = Math.min(y1, y0 + rawY + len);
+    if (sy2 <= sy1 + 3) continue;
+    const dx = (sy2 - sy1) * slant;
+    streaks.push(
+      <line
+        key={i}
+        x1={rx}
+        y1={sy1}
+        x2={rx + dx}
+        y2={sy2}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        opacity={alpha}
+      />
+    );
+  }
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      {streaks}
+    </svg>
+  );
+};
+
+// Full-width Richmond rainfall: back finer layer + soft mist veil + crisp foreground slanting streaks
+// (director note #2: no clouds; fine slanting slate-blue streaks over the WHOLE width of the woods)
+export const FullRainOverlay: React.FC<{
+  frame: number;
+  x0?: number;
+  x1?: number;
+  y0?: number;
+  y1?: number;
+  opacity: number;
+  seed?: number;
+  intensity?: number; // 0.3 light .. 1.0 heavy
+}> = ({
+  frame,
+  x0 = 0,
+  x1 = 960,
+  y0 = 0,
+  y1 = H,
+  opacity,
+  seed = 101,
+  intensity = 1,
+}) => {
+  if (opacity <= 0.004) return null;
+  const backCount = Math.round(95 * intensity);
+  const frontCount = Math.round(68 * intensity);
+  return (
+    <>
+      {/* Finer, softer distant streaks (back layer) */}
+      <RainStreaks
+        frame={frame}
+        x0={x0}
+        x1={x1}
+        y0={y0}
+        y1={y1}
+        count={backCount}
+        seed={seed + 17}
+        opacity={opacity * 0.45}
+        speedPxPerFrame={17}
+        slant={-0.16}
+        strokeWidth={1.5}
+        color="#6E93AD"
+        lenMin={18}
+        lenMax={34}
+      />
+      {/* Light slate-blue veil softening distance */}
+      <div
+        style={{
+          position: "absolute",
+          left: x0,
+          top: y0,
+          width: x1 - x0,
+          height: y1 - y0,
+          background: `linear-gradient(180deg, rgba(132, 158, 178, ${0.13 * opacity * intensity}) 0%, rgba(148, 172, 188, ${0.09 * opacity * intensity}) 60%, rgba(148, 172, 188, ${0.04 * opacity * intensity}) 100%)`,
+          pointerEvents: "none",
+        }}
+      />
+      {/* Crisp slanting slate-blue streaks (front layer) */}
+      <RainStreaks
+        frame={frame}
+        x0={x0}
+        x1={x1}
+        y0={y0}
+        y1={y1}
+        count={frontCount}
+        seed={seed}
+        opacity={opacity * 0.85}
+        speedPxPerFrame={27}
+        slant={-0.16}
+        strokeWidth={2.2}
+        color="#4B7899"
+        lenMin={28}
+        lenMax={52}
+      />
+    </>
+  );
+};
+
+// Subtle warm-amber summer heat shimmer rising near horizon
+export const HeatShimmer: React.FC<{
+  frame: number;
+  x0: number;
+  x1: number;
+  yBase: number;
+  rows?: number;
+  opacity?: number;
+  color?: string;
+}> = ({ frame, x0, x1, yBase, rows = 4, opacity = 0.5, color = PAL.warmLight }) => {
+  if (opacity <= 0.004) return null;
+  const paths: React.ReactNode[] = [];
+  for (let r = 0; r < rows; r++) {
+    const segW = (x1 - x0) / 24;
+    const phase = frame * 0.08 + r * 1.9;
+    const driftY = (frame * 0.45 + r * 28) % 80;
+    const y = yBase - driftY;
+    const rowAlpha = opacity * Math.sin((driftY / 80) * Math.PI) * (0.65 - r * 0.08);
+    if (rowAlpha <= 0.01) continue;
+    let d = "";
+    for (let i = 0; i <= 24; i++) {
+      const px = x0 + i * segW;
+      const py = y + Math.sin(i * 0.85 + phase) * 5.2;
+      d +=
+        i === 0
+          ? `M ${px.toFixed(1)} ${py.toFixed(1)}`
+          : ` L ${px.toFixed(1)} ${py.toFixed(1)}`;
+    }
+    paths.push(
+      <path
+        key={r}
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={3.2}
+        strokeLinecap="round"
+        opacity={rowAlpha}
+      />
+    );
+  }
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      {paths}
+    </svg>
+  );
+};
+
+// Large 1.6x clear glass rain jar standing on the ground of its landscape, with realistic glass body
+export const RainJar: React.FC<{
+  cx: number;
+  fillPx: number;
+  opacity?: number;
+  highlightWarm?: number;
+  frame?: number;
+}> = ({ cx, fillPx, opacity = 1, highlightWarm = 0, frame = 0 }) => {
+  if (opacity <= 0.004) return null;
+  const x = cx - JAR_W / 2;
+  const h = clamp(fillPx, 0, JAR_H);
+  const waterTop = jarWaterTopY(fillPx);
+  const clipId = `jar-clip-${cx}`;
+  const ripple = Math.sin(frame * 0.14) * 3.0;
+  const rimRy = 19;
+
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={x + 7} y={JAR_TOP + 2} width={JAR_W - 14} height={JAR_H - 12} rx={22} />
+        </clipPath>
+        <linearGradient id={`glass-body-${cx}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#DCE8EE" stopOpacity="0.62" />
+          <stop offset="14%" stopColor="#F8F4EC" stopOpacity="0.34" />
+          <stop offset="50%" stopColor="#F2F6F8" stopOpacity="0.22" />
+          <stop offset="86%" stopColor="#EDF3F6" stopOpacity="0.32" />
+          <stop offset="100%" stopColor="#C4D4DE" stopOpacity="0.64" />
+        </linearGradient>
+        <linearGradient id={`water-grad-${cx}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor={PAL.waterDeep} stopOpacity="0.90" />
+          <stop offset="22%" stopColor={PAL.water} stopOpacity="0.82" />
+          <stop offset="58%" stopColor={PAL.waterLight} stopOpacity="0.72" />
+          <stop offset="82%" stopColor={PAL.water} stopOpacity="0.82" />
+          <stop offset="100%" stopColor={PAL.waterDeep} stopOpacity="0.90" />
+        </linearGradient>
+        <linearGradient id={`glass-base-${cx}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#7C8E99" stopOpacity="0.46" />
+        </linearGradient>
+      </defs>
+
+      {/* Soft grounded shadow directly beneath jar base resting on earth */}
+      <ellipse cx={cx} cy={JAR_BOT + 5} rx={JAR_W * 0.56} ry={16} fill="rgba(40, 34, 28, 0.30)" />
+      <ellipse cx={cx} cy={JAR_BOT + 2} rx={JAR_W * 0.44} ry={9} fill="rgba(32, 26, 22, 0.22)" />
+
+      {/* Warm amber rim accent when temperature is highlighted */}
+      {highlightWarm > 0.01 ? (
+        <rect
+          x={x - 10}
+          y={JAR_TOP - 8}
+          width={JAR_W + 20}
+          height={JAR_H + 18}
+          rx={30}
+          fill="none"
+          stroke={PAL.warm}
+          strokeWidth={5}
+          opacity={highlightWarm * 0.65}
+        />
+      ) : null}
+
+      {/* Back rim curve of open jar */}
+      <path
+        d={`M ${x} ${JAR_TOP} A ${JAR_W / 2} ${rimRy} 0 0 1 ${x + JAR_W} ${JAR_TOP}`}
+        fill="rgba(218, 232, 240, 0.42)"
+        stroke={PAL.ink}
+        strokeWidth={3.5}
+        strokeOpacity={0.62}
+      />
+
+      {/* Glass body with tinted thick walls */}
+      <rect
+        x={x}
+        y={JAR_TOP}
+        width={JAR_W}
+        height={JAR_H}
+        rx={26}
+        fill={`url(#glass-body-${cx})`}
+        stroke={PAL.ink}
+        strokeWidth={4}
+      />
+
+      {/* Water column clipped inside thick glass walls */}
+      <g clipPath={`url(#${clipId})`}>
+        {h > 0.5 ? (
+          <>
+            <rect
+              x={x}
+              y={waterTop}
+              width={JAR_W}
+              height={h + 8}
+              fill={`url(#water-grad-${cx})`}
+            />
+            {/* Translucent top water surface ellipse */}
+            <ellipse
+              cx={cx}
+              cy={waterTop}
+              rx={JAR_W / 2 - 7}
+              ry={12}
+              fill={PAL.waterLight}
+              fillOpacity={0.55}
+            />
+            {/* Crisp water meniscus highlight */}
+            <path
+              d={`M ${x + 7} ${waterTop} Q ${cx} ${waterTop + 10 + ripple} ${x + JAR_W - 7} ${waterTop}`}
+              fill="none"
+              stroke={PAL.ivory}
+              strokeWidth={4}
+              opacity={0.92}
+            />
+          </>
+        ) : null}
+
+        {/* Subtle thick glass bottom disc refraction */}
+        <rect
+          x={x + 4}
+          y={JAR_BOT - 24}
+          width={JAR_W - 8}
+          height={24}
+          fill={`url(#glass-base-${cx})`}
+        />
+        <ellipse
+          cx={cx}
+          cy={JAR_BOT - 22}
+          rx={JAR_W / 2 - 10}
+          ry={9}
+          fill="none"
+          stroke={PAL.ivory}
+          strokeWidth={2.5}
+          opacity={0.5}
+        />
+      </g>
+
+      {/* Inner glass wall edge thickness lines */}
+      <line
+        x1={x + 9}
+        x2={x + 9}
+        y1={JAR_TOP + 22}
+        y2={JAR_BOT - 28}
+        stroke="rgba(255, 255, 255, 0.55)"
+        strokeWidth={3}
+      />
+      <line
+        x1={x + JAR_W - 9}
+        x2={x + JAR_W - 9}
+        y1={JAR_TOP + 22}
+        y2={JAR_BOT - 28}
+        stroke="rgba(90, 112, 128, 0.35)"
+        strokeWidth={3}
+      />
+
+      {/* Scale ticks (5 equal intervals of 10 in, no numbers!) */}
+      {[1, 2, 3, 4].map((k) => {
+        const ty = JAR_BOT - (JAR_H * k) / 5;
+        return (
+          <line
+            key={k}
+            x1={x + 7}
+            x2={x + 34}
+            y1={ty}
+            y2={ty}
+            stroke={PAL.ink}
+            strokeWidth={2.6}
+            opacity={0.44}
+          />
+        );
+      })}
+
+      {/* Broad soft vertical specular reflection + thin secondary highlight */}
+      <rect
+        x={x + 24}
+        y={JAR_TOP + 34}
+        width={18}
+        height={JAR_H - 76}
+        rx={9}
+        fill="#FFFFFF"
+        opacity={0.48}
+      />
+      <rect
+        x={x + 52}
+        y={JAR_TOP + 48}
+        width={5}
+        height={JAR_H - 120}
+        rx={2.5}
+        fill="#FFFFFF"
+        opacity={0.32}
+      />
+      <rect
+        x={x + JAR_W - 28}
+        y={JAR_TOP + 40}
+        width={8}
+        height={JAR_H - 92}
+        rx={4}
+        fill="#FFFFFF"
+        opacity={0.28}
+      />
+
+      {/* Front thick glass rim lip */}
+      <path
+        d={`M ${x} ${JAR_TOP} A ${JAR_W / 2} ${rimRy} 0 0 0 ${x + JAR_W} ${JAR_TOP}`}
+        fill="none"
+        stroke={PAL.ink}
+        strokeWidth={4.5}
+      />
+      <path
+        d={`M ${x + 12} ${JAR_TOP + 2} A ${JAR_W / 2 - 12} ${rimRy - 5} 0 0 0 ${x + JAR_W - 12} ${JAR_TOP + 2}`}
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth={3}
+        opacity={0.62}
+      />
+    </svg>
+  );
+};
+
+// Tall slim amber thermometer bar standing right beside each 1.6x jar (same scale in s04 & s11)
+export const ThermometerBar: React.FC<{
+  cx: number;
+  tempF: number;
+  fillProgress?: number; // 0..1
+  opacity?: number;
+}> = ({ cx, tempF, fillProgress = 1, opacity = 1 }) => {
+  if (opacity <= 0.004) return null;
+  const tubeX = cx - THERM_W / 2;
+  const tubeBot = THERM_BOT;
+  const tubeTop = THERM_TOP;
+  const colTop = thermColumnTopY(tempF, fillProgress);
+  const fillH = tubeBot - colTop;
+  const bulbCy = JAR_BOT - 18;
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+    >
+      {/* Soft shadow behind bulb */}
+      <ellipse cx={cx} cy={JAR_BOT + 10} rx={20} ry={7} fill="rgba(40, 34, 28, 0.24)" />
+      {/* Glass tube body */}
+      <rect
+        x={tubeX}
+        y={tubeTop}
+        width={THERM_W}
+        height={THERM_H + 22}
+        rx={THERM_W / 2}
+        fill="rgba(247, 241, 227, 0.72)"
+        stroke={PAL.ink}
+        strokeWidth={3.2}
+      />
+      {/* Subtle 4-interval tick marks */}
+      {[0.25, 0.5, 0.75].map((t) => (
+        <line
+          key={t}
+          x1={tubeX + 2}
+          x2={tubeX + 8}
+          y1={tubeBot - THERM_H * t}
+          y2={tubeBot - THERM_H * t}
+          stroke={PAL.ink}
+          strokeWidth={2}
+          opacity={0.42}
+        />
+      ))}
+      {/* Amber liquid column */}
+      {fillH > 0.5 ? (
+        <rect
+          x={tubeX + 4}
+          y={tubeBot - fillH}
+          width={THERM_W - 8}
+          height={fillH + 22}
+          rx={(THERM_W - 8) / 2}
+          fill={PAL.warm}
+        />
+      ) : null}
+      {/* Amber bulb */}
+      <circle
+        cx={cx}
+        cy={bulbCy}
+        r={19}
+        fill={fillProgress > 0.02 ? PAL.warm : "rgba(247, 241, 227, 0.72)"}
+        stroke={PAL.ink}
+        strokeWidth={3.2}
+      />
+      {/* Specular highlight on bulb & tube */}
+      <circle cx={cx - 6} cy={bulbCy - 6} r={5} fill={PAL.ivory} opacity={0.68} />
+      <rect
+        x={tubeX + 4}
+        y={tubeTop + 12}
+        width={3.5}
+        height={THERM_H - 28}
+        rx={2}
+        fill="#FFFFFF"
+        opacity={0.45}
+      />
+    </svg>
+  );
+};
+
+// Clean phone-readable label directly on quiet painted background (NO boxes!)
+export const LabelTag: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number; // 46 default, 38 only for source line / disclaimer
+  color?: string;
+  align?: "left" | "center" | "right";
+  serif?: boolean;
+  weight?: number;
+  haloColor?: string;
+  softBackdrop?: string; // optional feathered cream wash behind text sitting over busy foliage
+  fixedNumberReason?: string;
+  counterName?: string;
+  leaderTo?: [number, number];
+  leaderFrom?: [number, number];
+  leaderColor?: string;
+}> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  color = PAL.ink,
+  align = "left",
+  serif = false,
+  weight = 600,
+  haloColor = "rgba(247, 241, 227, 0.90)",
+  softBackdrop,
+  fixedNumberReason,
+  counterName,
+  leaderTo,
+  leaderFrom,
+  leaderColor = PAL.ink,
+}) => {
+  if (opacity <= 0.004) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const lx1 = leaderFrom?.[0] ?? x;
+  const ly1 = leaderFrom?.[1] ?? y + fontSize * 0.55;
+  return (
+    <>
+      {leaderTo ? (
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+        >
+          <line
+            x1={lx1}
+            y1={ly1}
+            x2={leaderTo[0]}
+            y2={leaderTo[1]}
+            stroke={leaderColor}
+            strokeWidth={3}
+            strokeLinecap="round"
+          />
+          <circle cx={leaderTo[0]} cy={leaderTo[1]} r={7} fill={leaderColor} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        data-fixed-number={fixedNumberReason}
+        data-counter={counterName}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${tx})`,
+          fontFamily: serif ? FONT_SERIF : FONT_UI,
+          fontSize,
+          fontWeight: weight,
+          lineHeight: 1.08,
+          color,
+          opacity,
+          whiteSpace: "nowrap",
+          letterSpacing: fontSize <= 38 ? "0.01em" : "-0.005em",
+          textShadow: `0 0 12px ${haloColor}, 0 0 6px ${haloColor}, 0 1px 2px ${haloColor}`,
+          backgroundColor: softBackdrop,
+          boxShadow: softBackdrop ? `0 0 16px 12px ${softBackdrop}` : undefined,
+          borderRadius: softBackdrop ? 10 : undefined,
+          padding: softBackdrop ? "2px 8px" : undefined,
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+// Camera wrapper: slow eased zoom/pan on world layer ONLY (labels stay outside camera!)
+export const CameraLayer: React.FC<{
+  scale: number;
+  cx: number;
+  cy: number;
+  children: React.ReactNode;
+}> = ({ scale, cx, cy, children }) => {
+  const safeScale = Math.max(1, scale);
+  const minCx = W / (2 * safeScale);
+  const maxCx = W - minCx;
+  const minCy = H / (2 * safeScale);
+  const maxCy = H - minCy;
+  const safeCx = clamp(cx, minCx, maxCx);
+  const safeCy = clamp(cy, minCy, maxCy);
+  const tx = W / 2 - safeCx * safeScale;
+  const ty = H / 2 - safeCy * safeScale;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: W,
+        height: H,
+        transformOrigin: "0 0",
+        transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${safeScale.toFixed(4)})`,
+        willChange: "transform",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// 12-box year strip (1400 x 56 px) across the top of the sky for s06, s07_hold, s08, s08b, s08c
+// (director note #1: 6 slate blue wet + 6 warm straw dry, morphing to 12 pale blue in s08c!)
+function lerpHex(c0: string, c1: string, t: number): string {
+  const p = clamp(t, 0, 1);
+  const n0 = parseInt(c0.slice(1), 16);
+  const n1 = parseInt(c1.slice(1), 16);
+  const r = Math.round(((n0 >> 16) & 255) * (1 - p) + ((n1 >> 16) & 255) * p);
+  const g = Math.round(((n0 >> 8) & 255) * (1 - p) + ((n1 >> 8) & 255) * p);
+  const b = Math.round((n0 & 255) * (1 - p) + (n1 & 255) * p);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+export const YEAR_STRIP = { x: 260, y: 158, w: 1400, h: 56 };
+
+export const YearBoxesStrip: React.FC<{
+  opacity?: number;
+  markerProgress?: number; // 0..1 across full 12-box width
+  showMarker?: boolean;
+  spreadBlue?: number; // 0 = 6 slate blue + 6 warm straw; 1 = 12 equal pale blue
+  revealCount?: number; // 0..12 boxes revealed progressively left-to-right
+  offsetY?: number;
+}> = ({
+  opacity = 1,
+  markerProgress = 0,
+  showMarker = true,
+  spreadBlue = 0,
+  revealCount = 12,
+  offsetY = 0,
+}) => {
+  if (opacity <= 0.004) return null;
+  const { x, y: baseY, w, h } = YEAR_STRIP;
+  const y = baseY + offsetY;
+  const boxW = w / 12;
+  const gap = 3;
+  const mx = x + clamp(markerProgress, 0, 1) * w;
+
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+    >
+      {/* Clean outer backing so box edges feel crisp over overcast or bright sky */}
+      <rect
+        x={x - 3}
+        y={y - 3}
+        width={w + 6}
+        height={h + 6}
+        rx={8}
+        fill="rgba(247, 241, 227, 0.88)"
+        stroke="rgba(45, 40, 36, 0.42)"
+        strokeWidth={2}
+      />
+
+      {/* 12 equal month boxes */}
+      {Array.from({ length: 12 }, (_, i) => {
+        const bx = x + i * boxW + gap / 2;
+        const bw = boxW - gap;
+        const isWet = i < 6;
+        const baseCol = isWet ? PAL.slateWet : PAL.strawDry;
+        const fillCol = lerpHex(baseCol, PAL.slateWetLight, spreadBlue);
+        const passed = showMarker && markerProgress >= (i + 0.05) / 12;
+        const active =
+          showMarker && markerProgress >= i / 12 && markerProgress < (i + 1) / 12;
+        const boxShown = clamp(revealCount - i, 0, 1);
+        if (boxShown <= 0.01) return null;
+        return (
+          <rect
+            key={i}
+            x={bx}
+            y={y + 2}
+            width={bw}
+            height={h - 4}
+            rx={4}
+            fill={fillCol}
+            stroke={active ? PAL.ink : "rgba(45, 40, 36, 0.25)"}
+            strokeWidth={active ? 2.5 : 1.2}
+            opacity={boxShown * (showMarker ? (passed || active ? 1 : 0.72) : 0.94)}
+          />
+        );
+      })}
+
+      {/* Small charcoal marker riding across the year once */}
+      {showMarker ? (
+        <g>
+          <line
+            x1={mx}
+            x2={mx}
+            y1={y - 7}
+            y2={y + h + 7}
+            stroke={PAL.ink}
+            strokeWidth={4.5}
+            strokeLinecap="round"
+          />
+          <polygon
+            points={`${mx - 10},${y - 16} ${mx + 10},${y - 16} ${mx},${y - 4}`}
+            fill={PAL.ink}
+          />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// Equal-sized painted biome choice card (for s06, s07_hold, s09)
+export const ChoiceCard: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity?: number;
+  scale?: number;
+  borderColor?: string;
+  cropCover?: boolean;
+  children?: React.ReactNode;
+}> = ({
+  src,
+  x,
+  y,
+  w,
+  h,
+  opacity = 1,
+  scale = 1,
+  borderColor = PAL.ivory,
+  cropCover = false,
+  children,
+}) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        transform: `scale(${scale.toFixed(4)})`,
+        transformOrigin: "50% 50%",
+        borderRadius: 12,
+        overflow: "hidden",
+        border: `5px solid ${borderColor}`,
+        boxShadow: "0 12px 28px rgba(45, 40, 36, 0.28)",
+        backgroundColor: PAL.ivory,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: cropCover ? 0 : -6,
+          top: cropCover ? 0 : -6,
+          width: cropCover ? w : w + 12,
+          height: cropCover ? h : h + 12,
+          objectFit: "cover",
+        }}
+      />
+      {children}
+    </div>
+  );
+};
+
+export { easeInOutCubic, easeOutCubic, clamp };
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React, { useMemo } from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import { SvgImg } from "./svgimg";
+import {
+  CameraLayer,
+  ChoiceCard,
+  FullRainOverlay,
+  H,
+  HeatShimmer,
+  JAR_BOT,
+  JAR_H,
+  JAR_MAX_IN,
+  JAR_TOP,
+  JAR_W,
+  LabelTag,
+  PAL,
+  RICHMOND_F,
+  RICHMOND_IN,
+  RICHMOND_JAR_CX,
+  RICHMOND_THERM_CX,
+  RainJar,
+  RainStreaks,
+  SplitWorld,
+  Stage,
+  TUCSON_F,
+  TUCSON_IN,
+  TUCSON_JAR_CX,
+  TUCSON_THERM_CX,
+  THERM_W,
+  ThermometerBar,
+  W,
+  YearBoxesStrip,
+  assertJarLevels,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  jarWaterTopY,
+  mulberry32,
+  thermColumnTopY,
+} from "./helpers";
+
+// ---------------------------------------------------------------------------
+// s01 — Hook: Richmond woods (rain, no clouds) vs Tucson desert (clear), both warm
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const rainStart = at("raining on the woods");
+  const clearCue = at("stays clear");
+  const bothWarmCue = at("Both places");
+  const growCue = at("grow forest");
+
+  // Full-width slanting rain over Richmond woods (front + back + veil; NO clouds!)
+  const rainAlpha = fadeIn(frame, rainStart, 18);
+  const rainIntensity = lerp(0.55, 1.0, easeInOutCubic(progress(frame, rainStart, 48)));
+  const tucsonSun = fadeIn(frame, clearCue, 30);
+  const warmBoost = fadeIn(frame, bothWarmCue, 28);
+  const rainWave = easeInOutCubic(progress(frame, bothWarmCue, 90));
+  const zoomP = easeInOutCubic(progress(frame, growCue, 54));
+  const camScale = lerp(1.0, 1.07, zoomP);
+
+  return (
+    <Stage bg={PAL.ivory}>
+      <CameraLayer scale={camScale} cx={960} cy={560}>
+        <SplitWorld
+          richmondSrc={mediaSrc("richmond.jpg")}
+          tucsonSrc={mediaSrc("tucson.jpg")}
+          richmondLight={-0.36 * rainAlpha}
+          richmondRainVeil={0.85 * rainAlpha}
+          tucsonWarmth={0.32 + 0.56 * tucsonSun}
+        >
+          {/* Heat shimmer rising in BOTH landscapes */}
+          <HeatShimmer
+            frame={frame}
+            x0={40}
+            x1={920}
+            yBase={660}
+            rows={4}
+            opacity={0.26 + 0.44 * warmBoost}
+          />
+          <HeatShimmer
+            frame={frame + 11}
+            x0={990}
+            x1={1880}
+            yBase={660}
+            rows={4}
+            opacity={0.34 + 0.44 * warmBoost}
+          />
+
+          {/* Broad warm golden light band gliding across Tucson as clear sky warms */}
+          <div
+            style={{
+              position: "absolute",
+              left: 960 + lerp(-220, 680, easeInOutCubic(progress(frame, clearCue, 140))),
+              top: 0,
+              width: 440,
+              height: H,
+              background:
+                "linear-gradient(90deg, rgba(255, 224, 144, 0) 0%, rgba(255, 224, 144, 0.24) 50%, rgba(255, 224, 144, 0) 100%)",
+              clipPath: "inset(0 0 0 0)",
+              pointerEvents: "none",
+              opacity: 0.7 * tucsonSun,
+            }}
+          />
+
+          {/* Full-width Richmond rain (front & back streaks + mist veil; Tucson stays completely clear!) */}
+          <FullRainOverlay
+            frame={frame}
+            x0={0}
+            x1={960}
+            y0={0}
+            y1={H}
+            opacity={rainAlpha}
+            seed={101}
+            intensity={rainIntensity + 0.15 * rainWave}
+          />
+
+          {/* Subtle cool mist curtain drifting deeper into Richmond woods on final question */}
+          {rainWave > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: lerp(-360, 560, rainWave),
+                top: 160,
+                width: 480,
+                height: H - 160,
+                background:
+                  "linear-gradient(90deg, rgba(164, 190, 206, 0) 0%, rgba(164, 190, 206, 0.22) 50%, rgba(164, 190, 206, 0) 100%)",
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+        </SplitWorld>
+      </CameraLayer>
+
+      {/* Max 2 labels outside camera, clear of top-right 120x120 mark */}
+      <LabelTag text="Richmond" x={128} y={70} opacity={fadeIn(frame, 0, 10)} />
+      <LabelTag text="Tucson" x={1760} y={70} align="right" opacity={fadeIn(frame, 0, 10)} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — shared STEMhop BrandTitle
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Two real places & Biome (no clouds, full-width rain over Richmond)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const richCue = at("Near Richmond");
+  const tucCue = at("Near Tucson");
+  const shrubsCue = at("scattered shrubs");
+  const biomeCue = at("different land biome");
+  const broadCue = at("broad region");
+
+  const toRich = easeInOutCubic(progress(frame, 6, 48));
+  const toTuc = easeInOutCubic(progress(frame, tucCue, 54));
+  const toWide = easeInOutCubic(progress(frame, biomeCue, 54));
+
+  const cxRich = lerp(960, 490, toRich);
+  const cxMid = lerp(cxRich, 1430, toTuc);
+  const camCx = lerp(cxMid, 960, toWide);
+
+  const cyMid = lerp(lerp(540, 504, toRich), 520, toTuc);
+  const camCy = lerp(cyMid, 540, toWide);
+
+  const sMid = lerp(lerp(1.0, 1.09, toRich), 1.12, toTuc);
+  const camScale = lerp(sMid, 1.0, toWide);
+
+  const rainSweep = easeInOutCubic(progress(frame, 0, Math.min(240, durationInFrames)));
+  const rainVeil = lerp(0.55, 0.8, Math.sin(rainSweep * Math.PI * 0.65));
+  const desertShimmer = fadeIn(frame, shrubsCue, 20) * (1 - fadeIn(frame, biomeCue, 20) * 0.35);
+  const seamPulse = fadeWindow(frame, broadCue, durationInFrames - 15, 22, 18);
+
+  return (
+    <Stage bg={PAL.ivory}>
+      <CameraLayer scale={camScale} cx={camCx} cy={camCy}>
+        <SplitWorld
+          richmondSrc={mediaSrc("richmond.jpg")}
+          tucsonSrc={mediaSrc("tucson.jpg")}
+          richmondLight={-0.22}
+          richmondRainVeil={rainVeil}
+          tucsonWarmth={0.32 + 0.44 * fadeIn(frame, tucCue, 30)}
+        >
+          {/* Full-width slanting rain over Richmond woods (no clouds!) */}
+          <FullRainOverlay
+            frame={frame}
+            x0={0}
+            x1={960}
+            y0={0}
+            y1={H}
+            opacity={0.78}
+            seed={202}
+            intensity={0.78}
+          />
+
+          {/* Soft rain mist curtain sweeping gently across oaks in first half */}
+          <div
+            style={{
+              position: "absolute",
+              left: lerp(-300, 760, rainSweep),
+              top: 140,
+              width: 420,
+              height: H - 140,
+              background:
+                "linear-gradient(90deg, rgba(162, 188, 206, 0) 0%, rgba(162, 188, 206, 0.20) 50%, rgba(162, 188, 206, 0) 100%)",
+              pointerEvents: "none",
+            }}
+          />
+
+          <HeatShimmer
+            frame={frame}
+            x0={990}
+            x1={1880}
+            yBase={680}
+            rows={4}
+            opacity={0.18 + 0.45 * desertShimmer}
+          />
+
+          {/* Broad warm sun shaft crossing Tucson desert on "scattered shrubs" */}
+          <div
+            style={{
+              position: "absolute",
+              left: 960 + lerp(-240, 720, easeInOutCubic(progress(frame, shrubsCue - 10, 120))),
+              top: 0,
+              width: 420,
+              height: H,
+              background:
+                "linear-gradient(90deg, rgba(255, 224, 144, 0) 0%, rgba(255, 224, 144, 0.24) 50%, rgba(255, 224, 144, 0) 100%)",
+              opacity: fadeWindow(frame, shrubsCue - 10, broadCue + 40, 20, 25),
+              pointerEvents: "none",
+            }}
+          />
+
+          {/* Subtle dividing line gleam uniting both biomes on "broad region" */}
+          {seamPulse > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 956,
+                top: 165,
+                width: 8,
+                height: 820 * easeOutCubic(progress(frame, broadCue, 32)),
+                borderRadius: 4,
+                backgroundColor: PAL.water,
+                opacity: seamPulse * 0.55,
+              }}
+            />
+          ) : null}
+        </SplitWorld>
+      </CameraLayer>
+
+      <LabelTag
+        text="Richmond, VA"
+        x={480}
+        y={70}
+        align="center"
+        opacity={fadeIn(frame, richCue + 4, 12)}
+      />
+      <LabelTag
+        text="Tucson, AZ"
+        x={1760}
+        y={70}
+        align="right"
+        opacity={fadeIn(frame, tucCue + 4, 12)}
+      />
+      <LabelTag
+        text="Biome"
+        x={960}
+        y={68}
+        align="center"
+        serif
+        weight={700}
+        opacity={fadeIn(frame, biomeCue, 14)}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — Climate is many years: 1 dry day -> 30 breaths of light & rain + 30 ticks
+// Fix #6: rain only, no snow. "Climate" with "30 years" beside it from the first breath on;
+// the running number goes, the row of thirty small ticks stays.
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const climateCue = at("Climate is");
+  const precipCue = at("precipitation comes");
+  const rainSnowCue = at("falls as rain");
+  const avgCue = at("averages from");
+
+  const TOTAL_YEARS = 30;
+  // Spread 30 breaths cleanly across climateCue..avgCue-30
+  const breathDuration = Math.max(210, Math.min(285, avgCue - climateCue - 30));
+  const rawBreathP = progress(frame, climateCue, breathDuration);
+  const yearsShown =
+    frame < climateCue ? 0 : Math.min(TOTAL_YEARS, 1 + Math.floor(rawBreathP * (TOTAL_YEARS - 0.001)));
+
+  const ticksArray = useMemo(() => Array.from({ length: TOTAL_YEARS }, (_, i) => i), []);
+
+  // First 3s ("One dry summer is only weather"): one brief dry warm day across both landscapes
+  const oneDryOp = fadeWindow(frame, 0, climateCue, 8, 12);
+  const drySweepX = lerp(-420, 1980, easeInOutCubic(progress(frame, 0, Math.max(60, climateCue))));
+
+  // 30 short breaths of light and rain passing over BOTH landscapes with a sweeping progressive front
+  const inBreaths = frame >= climateCue && rawBreathP < 1;
+  const breathAngle = inBreaths ? rawBreathP * TOTAL_YEARS * Math.PI * 2 : 0;
+  const breathWave = inBreaths ? Math.sin(breathAngle) : 0; // -1 rain .. +1 bright sun
+  const breathRain = inBreaths ? clamp(-breathWave * 1.0, 0, 1) : 0;
+  const breathWarm = inBreaths ? clamp(breathWave * 1.0, 0, 1) : 0;
+  const yearSweepX = lerp(-360, 1920, rawBreathP);
+  const progZoom = lerp(1.0, 1.06, easeInOutCubic(progress(frame, climateCue, breathDuration)));
+
+  // Rain only over Richmond on "falls as rain and snow" (no snow, no jars!)
+  const rainOnlyOp = fadeWindow(frame, rainSnowCue, avgCue + 80, 14, 24);
+  const calmSettle = easeInOutCubic(progress(frame, avgCue, 54));
+
+  const yearGroupOp = fadeIn(frame, climateCue, 10);
+
+  return (
+    <Stage bg={PAL.ivory}>
+      <CameraLayer scale={inBreaths ? progZoom : lerp(1.06, 1.02, calmSettle)} cx={960} cy={550}>
+        <SplitWorld
+          richmondSrc={mediaSrc("richmond.jpg")}
+          tucsonSrc={mediaSrc("tucson.jpg")}
+          richmondLight={oneDryOp * 0.35 + breathWarm * 0.52 - breathRain * 0.48 - rainOnlyOp * 0.25}
+          richmondRainVeil={Math.max(breathRain * 0.78, rainOnlyOp * 0.75)}
+          tucsonWarmth={0.28 + oneDryOp * 0.55 + breathWarm * 0.56 - breathRain * 0.22}
+        >
+          {/* Non-repeating progressive climate sweep veil traveling across the full 30-year span */}
+          {inBreaths ? (
+            <div
+              style={{
+                position: "absolute",
+                left: yearSweepX,
+                top: 0,
+                width: 480,
+                height: H,
+                background:
+                  "linear-gradient(90deg, rgba(255, 232, 168, 0) 0%, rgba(255, 232, 168, 0.28) 42%, rgba(122, 178, 212, 0.24) 68%, rgba(122, 178, 212, 0) 100%)",
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+          {/* One dry summer sunlight sweep (0..climateCue) */}
+          {oneDryOp > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: drySweepX,
+                top: 0,
+                width: 620,
+                height: H,
+                background:
+                  "linear-gradient(90deg, rgba(255, 224, 144, 0) 0%, rgba(255, 224, 144, 0.36) 50%, rgba(255, 224, 144, 0) 100%)",
+                opacity: oneDryOp,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+
+          {/* Sweeping warm daylight band across BOTH landscapes on each breath */}
+          {inBreaths && breathWarm > 0.05 ? (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: `linear-gradient(180deg, rgba(252, 222, 146, ${0.24 * breathWarm}) 0%, rgba(235, 182, 92, ${0.1 * breathWarm}) 100%)`,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+
+          {/* 30 short rain breaths passing over BOTH landscapes */}
+          {inBreaths && breathRain > 0.04 ? (
+            <>
+              <FullRainOverlay
+                frame={frame}
+                x0={0}
+                x1={960}
+                y0={0}
+                y1={H}
+                opacity={breathRain * 0.78}
+                seed={303}
+                intensity={0.72}
+              />
+              <RainStreaks
+                frame={frame}
+                x0={960}
+                x1={1920}
+                y0={0}
+                y1={H}
+                count={42}
+                seed={317}
+                opacity={breathRain * 0.45}
+                speedPxPerFrame={24}
+                slant={-0.16}
+                strokeWidth={2.0}
+                color="#5B84A3"
+              />
+            </>
+          ) : null}
+
+          {/* Rain only over Richmond (no snow, no jars!) */}
+          <FullRainOverlay
+            frame={frame}
+            x0={0}
+            x1={960}
+            y0={0}
+            y1={H}
+            opacity={rainOnlyOp * 0.85}
+            seed={331}
+            intensity={0.76}
+          />
+
+          {/* Gentle heat shimmer over Tucson on the final 30-year average sentence */}
+          <HeatShimmer
+            frame={frame}
+            x0={1000}
+            x1={1880}
+            yBase={670}
+            rows={4}
+            opacity={0.22 + 0.35 * calmSettle}
+          />
+        </SplitWorld>
+      </CameraLayer>
+
+      {/* "Climate" with "30 years" beside it from the first breath on (no running number!) */}
+      <LabelTag
+        text="Climate"
+        x={934}
+        y={68}
+        align="right"
+        serif
+        weight={700}
+        opacity={yearGroupOp}
+      />
+      <LabelTag
+        text="30 years"
+        x={984}
+        y={68}
+        align="left"
+        weight={700}
+        color={PAL.waterDeep}
+        opacity={yearGroupOp}
+        fixedNumberReason="NOAA 30-year climate normal span"
+      />
+
+      {/* Row of thirty small ticks stays, filling progressively with the breaths */}
+      {yearsShown > 0 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 690,
+            top: 132,
+            width: 540,
+            height: 22,
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            opacity: yearGroupOp,
+            pointerEvents: "none",
+          }}
+        >
+          {ticksArray.slice(0, yearsShown).map((idx) => (
+            <div
+              key={idx}
+              style={{
+                width: 12,
+                height: (idx + 1) % 5 === 0 ? 22 : 13,
+                borderRadius: 3,
+                backgroundColor: (idx + 1) % 5 === 0 ? PAL.ink : PAL.waterDeep,
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      <LabelTag
+        text="Precipitation"
+        x={960}
+        y={174}
+        align="center"
+        color={PAL.waterDeep}
+        opacity={fadeIn(frame, precipCue, 12)}
+      />
+      <LabelTag
+        text="NOAA, 1991-2020"
+        x={1760}
+        y={74}
+        align="right"
+        fontSize={38}
+        weight={600}
+        color={PAL.ink}
+        haloColor="rgba(247, 241, 227, 0.96)"
+        fixedNumberReason="NOAA 1991-2020 30-year climate normal period"
+        opacity={fadeIn(frame, avgCue, 14)}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — Real 30-year normals (1.6x tall glass jars standing on ground)
+// Fix #1: NO pale blue bar, NO gray bracket, NO dashed line between the two jars.
+// When jars fade in s04 so one sees the plants, their numbers and leaders fade with them,
+// and all come back together. Leaders never cross: inches left of each jar's top,
+// temperature right of the thermometer, each short and level.
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const { richmondPx: richFullPx, tucsonPx: tucFullPx } = assertJarLevels();
+
+  const richPrecipCue = at("Richmond's airport");
+  const richDoneCue = at("Tucson's gets");
+  const warmCue = at("Tucson is also warmer");
+  const tucTempCue = at("averaging about");
+  const richTempCue = at("against Richmond's");
+  const recordsCue = at("Those records");
+  const limitCue = at("can't show");
+
+  // Continuous water fills computed directly from exact NOAA values
+  const richFillP = easeOutCubic(
+    progress(frame, richPrecipCue + 10, Math.max(90, richDoneCue - richPrecipCue - 20))
+  );
+  const tucFillP = easeOutCubic(progress(frame, richDoneCue - 8, Math.max(48, warmCue - richDoneCue)));
+  const richFillHeight = richFullPx * richFillP;
+  const tucFillHeight = tucFullPx * tucFillP;
+  const richDisplayIn = (richFillHeight / JAR_H) * JAR_MAX_IN;
+  const tucDisplayIn = (tucFillHeight / JAR_H) * JAR_MAX_IN;
+
+  // Rain falls over full width of Richmond woods while filling; gentle drizzle right into Tucson jar
+  const richRainOp = fadeWindow(frame, richPrecipCue, richDoneCue - 12, 8, 12);
+  const tucRainOp = fadeWindow(frame, richDoneCue - 10, warmCue - 2, 8, 12);
+
+  // Amber thermometers rise cleanly beside each 1.6x jar
+  const thermEnter = fadeIn(frame, warmCue, 14);
+  const tucThermP = easeOutCubic(progress(frame, tucTempCue - 4, 58));
+  const richThermP = easeOutCubic(progress(frame, richTempCue - 4, 58));
+
+  const tiedSweep = easeInOutCubic(progress(frame, recordsCue - 24, 150));
+  const limitShade = easeInOutCubic(progress(frame, limitCue - 12, 72));
+
+  // Strict max 5 labels at once
+  const airportNamesOp = fadeWindow(frame, 0, warmCue, 8, 10);
+  const richNumOp = fadeIn(frame, richPrecipCue + 10, 10);
+  const tucNumOp = fadeIn(frame, richDoneCue - 6, 10);
+  const tucTempOp = fadeIn(frame, tucTempCue, 12);
+  const richTempOp = fadeIn(frame, richTempCue, 12);
+
+  const richWaterTop = jarWaterTopY(richFillHeight);
+  const tucWaterTop = jarWaterTopY(tucFillHeight);
+  const richThermTop = thermColumnTopY(RICHMOND_F, richThermP);
+  const tucThermTop = thermColumnTopY(TUCSON_F, tucThermP);
+  // When jars fade so one sees the plants, their numbers and leaders fade completely with them, and all come back together!
+  const plantsSeen = fadeWindow(frame, recordsCue + 4, limitCue + 4, 20, 20);
+  const jarOp = 1 - plantsSeen;
+
+  return (
+    <Stage bg={PAL.ivory}>
+      <SplitWorld
+        richmondSrc={mediaSrc("richmond.jpg")}
+        tucsonSrc={mediaSrc("tucson.jpg")}
+        richmondLight={-0.16 * richRainOp - 0.1 * limitShade}
+        richmondRainVeil={0.72 * richRainOp}
+        tucsonWarmth={0.3 + 0.48 * fadeIn(frame, warmCue, 34) + 0.25 * limitShade}
+      >
+        {/* Warm-to-cool tie sweep on final limit sentence */}
+        {tiedSweep > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: W,
+              height: H,
+              pointerEvents: "none",
+              background: `linear-gradient(90deg, rgba(46, 143, 192, ${0.13 * Math.sin(tiedSweep * Math.PI * 0.85)}) 0%, rgba(46, 143, 192, 0.02) ${lerp(25, 48, tiedSweep)}%, rgba(217, 130, 41, 0.02) ${lerp(75, 52, tiedSweep)}%, rgba(217, 130, 41, ${0.16 * Math.sin(tiedSweep * Math.PI * 0.85)}) 100%)`,
+            }}
+          />
+        ) : null}
+
+        {/* Full-width rain over Richmond woods while Richmond jar fills */}
+        <FullRainOverlay
+          frame={frame}
+          x0={0}
+          x1={960}
+          y0={0}
+          y1={H}
+          opacity={richRainOp * 0.85}
+          seed={401}
+          intensity={0.85}
+        />
+
+        {/* Light drizzle straight into Tucson jar mouth during its fill (sky stays clear!) */}
+        <RainStreaks
+          frame={frame}
+          x0={TUCSON_JAR_CX - 80}
+          x1={TUCSON_JAR_CX + 80}
+          y0={345}
+          y1={Math.max(JAR_TOP + 20, tucWaterTop + 10)}
+          count={16}
+          seed={409}
+          opacity={tucRainOp}
+          speedPxPerFrame={24}
+          slant={-0.1}
+        />
+
+        {/* Two tall 1.6x glass rain jars standing on the ground of both landscapes */}
+        <RainJar
+          cx={RICHMOND_JAR_CX}
+          fillPx={richFillHeight}
+          opacity={jarOp}
+          highlightWarm={fadeIn(frame, richTempCue, 14)}
+          frame={frame}
+        />
+        <RainJar
+          cx={TUCSON_JAR_CX}
+          fillPx={tucFillHeight}
+          opacity={jarOp}
+          highlightWarm={fadeIn(frame, tucTempCue, 14)}
+          frame={frame}
+        />
+
+        {/* Tall slim amber thermometer bars beside each jar */}
+        <ThermometerBar cx={RICHMOND_THERM_CX} tempF={RICHMOND_F} fillProgress={richThermP} opacity={thermEnter * jarOp} />
+        <ThermometerBar cx={TUCSON_THERM_CX} tempF={TUCSON_F} fillProgress={tucThermP} opacity={thermEnter * jarOp} />
+      </SplitWorld>
+
+      <LabelTag
+        text="Richmond airport"
+        x={480}
+        y={132}
+        align="center"
+        opacity={airportNamesOp}
+      />
+      <LabelTag
+        text="Tucson airport"
+        x={1390}
+        y={132}
+        align="center"
+        opacity={airportNamesOp}
+      />
+
+      {/* Inches at LEFT-HAND side of each jar's water level; fade together with jarOp */}
+      <LabelTag
+        text={`${richDisplayIn.toFixed(1)} in`}
+        x={RICHMOND_JAR_CX - JAR_W / 2 - 44}
+        y={richWaterTop - 26}
+        align="right"
+        color={PAL.waterDeep}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.92)"
+        opacity={richNumOp * jarOp}
+        leaderFrom={[RICHMOND_JAR_CX - JAR_W / 2 - 36, richWaterTop]}
+        leaderTo={[RICHMOND_JAR_CX - JAR_W / 2, richWaterTop]}
+        leaderColor={PAL.water}
+        fixedNumberReason="NOAA 1991-2020 annual precipitation normal (continuous measured depth)"
+      />
+      <LabelTag
+        text={`${tucDisplayIn.toFixed(1)} in`}
+        x={TUCSON_JAR_CX - JAR_W / 2 - 44}
+        y={tucWaterTop - 26}
+        align="right"
+        color={PAL.waterDeep}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.92)"
+        opacity={tucNumOp * jarOp}
+        leaderFrom={[TUCSON_JAR_CX - JAR_W / 2 - 36, tucWaterTop]}
+        leaderTo={[TUCSON_JAR_CX - JAR_W / 2, tucWaterTop]}
+        leaderColor={PAL.water}
+        fixedNumberReason="NOAA 1991-2020 annual precipitation normal (continuous measured depth)"
+      />
+
+      {/* Temperature to RIGHT of each thermometer's colored column top; fade together with jarOp */}
+      <LabelTag
+        text={`${RICHMOND_F.toFixed(1)} °F`}
+        x={RICHMOND_THERM_CX + 46}
+        y={richThermTop - 26}
+        align="left"
+        color={PAL.warm}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.90)"
+        opacity={richTempOp * jarOp}
+        leaderFrom={[RICHMOND_THERM_CX + 38, richThermTop]}
+        leaderTo={[RICHMOND_THERM_CX + THERM_W / 2, richThermTop]}
+        leaderColor={PAL.warm}
+        fixedNumberReason="NOAA 1991-2020 mean annual temperature"
+      />
+      <LabelTag
+        text={`${TUCSON_F.toFixed(1)} °F`}
+        x={TUCSON_THERM_CX + 46}
+        y={tucThermTop - 26}
+        align="left"
+        color={PAL.warm}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.90)"
+        opacity={tucTempOp * jarOp}
+        leaderFrom={[TUCSON_THERM_CX + 38, tucThermTop]}
+        leaderTo={[TUCSON_THERM_CX + THERM_W / 2, tucThermTop]}
+        leaderColor={PAL.warm}
+        fixedNumberReason="NOAA 1991-2020 mean annual temperature"
+      />
+      <LabelTag
+        text="NOAA, 1991-2020"
+        x={1760}
+        y={68}
+        align="right"
+        fontSize={38}
+        weight={600}
+        color={PAL.ink}
+        haloColor="rgba(247, 241, 227, 0.96)"
+        fixedNumberReason="NOAA 1991-2020 30-year climate normal period"
+        opacity={1}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05 — One leaf close (water in, soft vapor puffs, soil pales, severe cold)
+// Fix #5: 12 soft pale blurred white-blue vapor puffs (26..40 px) rise from leaf surface;
+// in warm dry air 3x as many (36) and faster. Leader of "Water loss" ends on leaf's edge.
+// Orange scratches gone. Severe cold: fine white frost over leaf & soil, blue flow slows
+// almost to a stop, vapor & "Water loss" gone while cold.
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const waterInCue = at("needs water");
+  const warmAirCue = at("Warm, dry air");
+  const lossCue = at("speed water loss");
+  const drySoilCue = at("dry the ground");
+  const coldCue = at("Severe cold");
+  const differCue = at("Species differ");
+
+  const camP = easeInOutCubic(progress(frame, 0, coldCue));
+  const camBack = easeInOutCubic(progress(frame, differCue, 60));
+  const camScale = lerp(lerp(1.0, 1.06, camP), 1.0, camBack);
+  const camCx = 990;
+  const camCy = 520;
+
+  // Map world coords to screen coords so leader dots stay pixel-locked to leaf edge & root tip
+  const toScreen = (wx: number, wy: number): [number, number] => [
+    W / 2 + (wx - camCx) * camScale,
+    H / 2 + (wy - camCy) * camScale,
+  ];
+
+  const flowDraw = easeInOutCubic(progress(frame, waterInCue, 42));
+  const coldFactor = fadeWindow(frame, coldCue, differCue + 24, 18, 26);
+  const vaporNotCold = 1 - fadeWindow(frame, coldCue - 6, differCue + 24, 10, 18);
+
+  // Integrate per-frame travel so neither water flow nor vapor puffs ever jump backward when speed changes!
+  const { flowDist, vaporDist } = useMemo(() => {
+    let fDist = 0;
+    let vDist = 0;
+    for (let f = 0; f <= frame; f++) {
+      const cf = fadeWindow(f, coldCue, differCue + 24, 18, 26);
+      const wr = fadeIn(f, warmAirCue, 24) * (1 - cf);
+      fDist += lerp(3.8, 0.14, cf); // slows almost to a stop when cold!
+      vDist += lerp(1.05, 2.65, wr); // faster in warm dry air!
+    }
+    return { flowDist: fDist, vaporDist: vDist };
+  }, [frame, coldCue, differCue, warmAirCue]);
+
+  const dashOffset = -flowDist;
+
+  const warmWash = fadeIn(frame, warmAirCue, 30) * (1 - coldFactor * 0.78);
+  const vaporBaseOp = fadeIn(frame, waterInCue + 18, 22) * vaporNotCold;
+  const warmExtraOp = fadeIn(frame, warmAirCue + 4, 24) * vaporNotCold;
+  const soilDry = easeInOutCubic(progress(frame, drySoilCue - 2, 58));
+  const dryRx = lerp(120, 820, soilDry);
+  const dryRy = lerp(80, 440, soilDry);
+  const mainWaterW = lerp(5.8, 2.4, soilDry);
+  const mainHaloW = lerp(7.5, 3.2, soilDry);
+  const rootWaterW = lerp(4.8, 1.9, soilDry);
+  const rootHaloW = lerp(6.0, 2.6, soilDry);
+  const waterLineOp = lerp(0.94, 0.78, soilDry);
+
+  // Measured soil horizon polygon from leaf_root.jpg so drying & surface cracks stay strictly on the soil
+  const soilHorizonClip =
+    "M 0 643 L 60 634 L 120 640 L 180 636 L 240 641 L 300 633 L 360 639 L 420 637 L 480 633 L 540 638 L 600 649 L 660 637 L 720 640 L 780 627 L 840 635 L 900 630 L 960 631 L 1020 631 L 1080 629 L 1140 636 L 1200 643 L 1260 641 L 1320 636 L 1380 626 L 1440 635 L 1500 635 L 1560 644 L 1620 637 L 1680 630 L 1740 635 L 1800 635 L 1860 634 L 1920 640 L 1920 1080 L 0 1080 Z";
+
+  // Fine branching dry-soil cracks starting cleanly at the clipped surface and opening outward from the roots
+  const surfaceCracks: Array<{ d: string; delay: number }> = [
+    { d: "M 862 628 L 855 650 L 861 674 L 850 704", delay: 0.08 },
+    { d: "M 855 650 L 839 666", delay: 0.22 },
+    { d: "M 1038 627 L 1046 654 L 1040 678 L 1054 708", delay: 0.1 },
+    { d: "M 1046 654 L 1064 669", delay: 0.25 },
+    { d: "M 768 626 L 758 649 L 765 672 L 754 694", delay: 0.3 },
+    { d: "M 1138 632 L 1148 658 L 1142 684 L 1152 706", delay: 0.32 },
+    { d: "M 664 633 L 656 656 L 661 678", delay: 0.5 },
+    { d: "M 1244 638 L 1252 662 L 1246 684", delay: 0.52 },
+  ];
+
+  // Seeded vapor puffs: 0..11 = baseline 12 puffs; 12..35 = extra 24 puffs (36 total = 3x!) in warm dry air
+  const vaporPuffs = useMemo(() => {
+    const rng = mulberry32(5051);
+    return Array.from({ length: 36 }, (_, i) => {
+      // Sample launch points across the painted oak leaf surface (x=955..1235, y=145..395)
+      const band = rng();
+      const baseX =
+        band < 0.35
+          ? 1105 + rng() * 130 // right leaf edge / lobes
+          : band < 0.7
+            ? 985 + rng() * 155 // middle upper surface
+            : 950 + rng() * 120; // left side of leaf
+      const baseY = 148 + rng() * 232;
+      const dia = 26 + rng() * 14; // exact 26 to 40 px diameter!
+      const riseH = 125 + rng() * 95;
+      const driftX = (rng() - 0.32) * 34;
+      const phase = rng() * riseH;
+      const speedMul = 0.85 + rng() * 0.34;
+      return { baseX, baseY, r: dia / 2, riseH, driftX, phase, speedMul, isExtra: i >= 12 };
+    });
+  }, []);
+
+  // Deterministic fine crystalline hoarfrost specks lying on leaf and soil during severe cold
+  const frostSpecks = useMemo(() => {
+    const rng = mulberry32(5099);
+    const leafPts = Array.from({ length: 110 }, () => ({
+      x: 912 + rng() * 320,
+      y: 108 + rng() * 336,
+      r: 0.9 + rng() * 1.4,
+    }));
+    const soilPts = Array.from({ length: 240 }, () => ({
+      x: rng() * W,
+      y: 634 + Math.pow(rng(), 1.8) * 118,
+      r: 0.9 + rng() * 1.5,
+    }));
+    return { leafPts, soilPts };
+  }, []);
+
+  const mainVeinPath =
+    "M 924 832 Q 926 765 942 700 Q 956 645 954 590 Q 942 525 928 465 Q 960 415 1044 358 Q 1086 292 1116 226 L 1134 152";
+  const leftRootPath = "M 776 748 Q 842 728 934 705";
+  const rightRootPath = "M 1088 764 Q 1018 730 946 692";
+
+  const waterInTarget = toScreen(770, 742);
+  const waterLossTarget = toScreen(1236, 250); // exact right edge of oak leaf!
+
+  return (
+    <Stage bg={PAL.ivory}>
+      <CameraLayer scale={camScale} cx={camCx} cy={camCy}>
+        <Img
+          src={mediaSrc("leaf_root.jpg")}
+          style={{ position: "absolute", left: 0, top: 0, width: W, height: H, objectFit: "cover" }}
+        />
+
+        {/* The same painted soil, made pale and dusty, spreading from the roots: the roots themselves stay visible */}
+        {soilDry > 0.01 ? (
+          <div style={{ position: "absolute", left: 0, top: 0, width: W, height: H, clipPath: `path("${soilHorizonClip}")` }}>
+            <Img
+              src={mediaSrc("leaf_root.jpg")}
+              style={{
+                position: "absolute", left: 0, top: 0, width: W, height: H, objectFit: "cover",
+                filter: "brightness(1.62) saturate(0.62) contrast(0.88)", opacity: clamp(soilDry * 1.15, 0, 1),
+                maskImage: `radial-gradient(ellipse ${dryRx}px ${dryRy}px at 952px 712px, black 45%, transparent 100%)`,
+                WebkitMaskImage: `radial-gradient(ellipse ${dryRx}px ${dryRy}px at 952px 712px, black 45%, transparent 100%)`,
+              }}
+            />
+          </div>
+        ) : null}
+        {soilDry > 0.01 ? (
+          <svg
+            width={W}
+            height={H}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <clipPath id="below-soil">
+                <path d={soilHorizonClip} />
+              </clipPath>
+              <radialGradient id="dry-soil-grad" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#A68256" stopOpacity={0.95} />
+                <stop offset="38%" stopColor="#947147" stopOpacity={0.78} />
+                <stop offset="68%" stopColor="#7E5E3B" stopOpacity={0.34} />
+                <stop offset="100%" stopColor="#7E5E3B" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="dry-surface-crust" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#C9AA7E" stopOpacity={0.68} />
+                <stop offset="50%" stopColor="#B8956A" stopOpacity={0.36} />
+                <stop offset="100%" stopColor="#A88459" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            {/* Pale lighter-brown drying front spreading outward from the roots (screen blend keeps root detail crisp) */}
+            <g clipPath="url(#below-soil)">
+              {/* Fine dry cracks opening downward from the soil surface */}
+              {surfaceCracks.map((crack, i) => {
+                const cp = easeOutCubic(clamp((soilDry - crack.delay) / (1 - crack.delay)));
+                if (cp <= 0.01) return null;
+                return (
+                  <g key={`crack-${i}`} opacity={clamp(cp * 1.15, 0, 0.92)}>
+                    <path
+                      d={crack.d}
+                      fill="none"
+                      stroke="#DFC49C"
+                      strokeWidth={2.0}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      pathLength={1}
+                      strokeDasharray={1}
+                      strokeDashoffset={1 - cp}
+                      transform="translate(1.4, 0.6)"
+                      opacity={0.48}
+                    />
+                    <path
+                      d={crack.d}
+                      fill="none"
+                      stroke="#3A2717"
+                      strokeWidth={2.2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      pathLength={1}
+                      strokeDasharray={1}
+                      strokeDashoffset={1 - cp}
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
+        ) : null}
+
+        {warmWash > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `radial-gradient(ellipse at 86% 12%, rgba(243, 193, 91, ${0.42 * warmWash}) 0%, rgba(217, 130, 41, ${0.14 * warmWash}) 46%, rgba(217, 130, 41, 0) 76%)`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {flowDraw > 0.01 ? (
+          <svg width={W} height={H} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+            <defs>
+              <marker id="water-arrow" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto">
+                <path d="M 1 1 L 7 4 L 1 7 Z" fill={PAL.water} />
+              </marker>
+            </defs>
+            <path d={mainVeinPath} fill="none" stroke={PAL.waterLight} strokeWidth={mainHaloW} strokeLinecap="round" opacity={0.45 * flowDraw * lerp(1, 0.6, soilDry)} />
+            <path d={leftRootPath} fill="none" stroke={PAL.waterLight} strokeWidth={rootHaloW} strokeLinecap="round" opacity={0.45 * flowDraw * lerp(1, 0.6, soilDry)} />
+            <path d={rightRootPath} fill="none" stroke={PAL.waterLight} strokeWidth={rootHaloW} strokeLinecap="round" opacity={0.45 * flowDraw * lerp(1, 0.6, soilDry)} />
+            <path
+              d={mainVeinPath}
+              fill="none"
+              stroke={PAL.water}
+              strokeWidth={mainWaterW}
+              strokeLinecap="round"
+              strokeDasharray="24 22"
+              strokeDashoffset={dashOffset}
+              opacity={waterLineOp * flowDraw}
+              markerEnd="url(#water-arrow)"
+            />
+            <path
+              d={leftRootPath}
+              fill="none"
+              stroke={PAL.water}
+              strokeWidth={rootWaterW}
+              strokeLinecap="round"
+              strokeDasharray="16 18"
+              strokeDashoffset={dashOffset}
+              opacity={waterLineOp * 0.96 * flowDraw}
+            />
+            <path
+              d={rightRootPath}
+              fill="none"
+              stroke={PAL.water}
+              strokeWidth={rootWaterW}
+              strokeLinecap="round"
+              strokeDasharray="16 18"
+              strokeDashoffset={dashOffset}
+              opacity={waterLineOp * 0.96 * flowDraw}
+            />
+          </svg>
+        ) : null}
+
+        {/* Soft pale blurred white-blue vapor puffs (12 baseline -> 36 and faster in warm dry air; gone in cold!) */}
+        {vaporBaseOp > 0.008 ? (
+          <svg width={W} height={H} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+            <defs>
+              <filter id="vapor-puff-blur" x="-60%" y="-60%" width="220%" height="220%">
+                <feGaussianBlur stdDeviation="5.5" />
+              </filter>
+            </defs>
+            <g filter="url(#vapor-puff-blur)">
+              {vaporPuffs.map((p, i) => {
+                const layerOp = p.isExtra ? warmExtraOp : vaporBaseOp;
+                if (layerOp <= 0.01) return null;
+                const localY = (p.phase + vaporDist * p.speedMul) % p.riseH;
+                const t = localY / p.riseH; // 0 at leaf -> 1 aloft
+                const px = p.baseX + p.driftX * t + Math.sin(t * Math.PI * 2 + i) * 5;
+                const py = p.baseY - localY;
+                const alpha = layerOp * Math.sin(t * Math.PI) * 0.72;
+                if (alpha <= 0.01) return null;
+                return (
+                  <g key={i} opacity={alpha}>
+                    <circle cx={px} cy={py} r={p.r * (0.9 + 0.25 * t)} fill="#CFE7F5" />
+                    <circle cx={px - 2} cy={py - 2} r={p.r * (0.65 + 0.18 * t)} fill="#F4FAFE" />
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
+        ) : null}
+
+        {/* Severe cold: fine white frost lying over BOTH the leaf AND the soil surface */}
+        {coldFactor > 0.01 ? (
+          <>
+            <svg width={W} height={H} style={{ position: "absolute", inset: 0, opacity: coldFactor, pointerEvents: "none" }}>
+              <defs>
+                <linearGradient id="soil-frost-band" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#EEF7FC" stopOpacity="0" />
+                  <stop offset="20%" stopColor="#EEF7FC" stopOpacity="0.62" />
+                  <stop offset="38%" stopColor="#E4F2FA" stopOpacity="0.72" />
+                  <stop offset="68%" stopColor="#D7EAF5" stopOpacity="0.34" />
+                  <stop offset="100%" stopColor="#CFE4F0" stopOpacity="0" />
+                </linearGradient>
+                <radialGradient id="leaf-frost-glaze" cx="52%" cy="46%" r="50%">
+                  <stop offset="0%" stopColor="#F2F9FD" stopOpacity="0.48" />
+                  <stop offset="68%" stopColor="#DDEEF8" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="#DDEEF8" stopOpacity="0" />
+                </radialGradient>
+              </defs>
+              {/* Soft matte frost glaze resting over oak leaf */}
+              <ellipse cx={1082} cy={272} rx={168} ry={174} transform="rotate(-14 1082 272)" fill="url(#leaf-frost-glaze)" />
+              {/* Fine crystalline white frost dusting over the leaf */}
+              {frostSpecks.leafPts.map((pt, i) => (
+                <circle key={`lf-${i}`} cx={pt.x} cy={pt.y} r={pt.r} fill="#F8FCFF" opacity={0.58} />
+              ))}
+              {/* Soft-edged frost layer hugging the soil horizon (no sharp top cut!) */}
+              <rect x={0} y={612} width={W} height={140} fill="url(#soil-frost-band)" />
+              {frostSpecks.soilPts.map((pt, i) => (
+                <circle key={`sf-${i}`} cx={pt.x} cy={pt.y} r={pt.r} fill="#F8FCFF" opacity={0.68} />
+              ))}
+            </svg>
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                boxShadow: `inset 0 0 ${110 * coldFactor}px ${36 * coldFactor}px rgba(176, 218, 240, ${0.42 * coldFactor})`,
+                pointerEvents: "none",
+              }}
+            />
+          </>
+        ) : null}
+      </CameraLayer>
+
+      <LabelTag
+        text="Water in"
+        x={210}
+        y={458}
+        color={PAL.waterDeep}
+        haloColor="rgba(247, 241, 227, 0.94)"
+        opacity={fadeIn(frame, waterInCue + 4, 12)}
+        leaderFrom={[404, 488]}
+        leaderTo={waterInTarget}
+        leaderColor={PAL.water}
+      />
+      <LabelTag
+        text="Water loss"
+        x={1434}
+        y={waterLossTarget[1] - 26}
+        color={PAL.waterDeep}
+        opacity={fadeIn(frame, lossCue + 2, 12) * vaporNotCold}
+        leaderFrom={[1420, waterLossTarget[1]]}
+        leaderTo={waterLossTarget}
+        leaderColor={PAL.waterDeep}
+      />
+      <LabelTag
+        text="Severe cold"
+        x={132}
+        y={92}
+        color={PAL.frostText}
+        opacity={fadeWindow(frame, coldCue, differCue + 24, 14, 16)}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06 — Made-up place: 12-box year strip (6 slate blue + 6 warm straw), rain vs hard dry light on bare hill
+// ---------------------------------------------------------------------------
+const CARD_W = 440;
+const CARD_H = 302;
+const CARD_Y = 472;
+const CARD_XS = [220, 740, 1260];
+
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const madeUpCue = at("made-up place");
+  const warmYearCue = at("stays warm all year");
+  const heavyRainCue = at("heavy rain");
+  const dryCue = at("nearly dry");
+  const qCue = at("Which landscape fits");
+  const rfCue = at("rainforest");
+  const savCue = at("savannah");
+  const desCue = at("desert");
+
+  const stripAlpha = fadeIn(frame, madeUpCue - 6, 14);
+  // Progressive left-to-right reveal of all 12 boxes across made-up place -> warm all year!
+  const revealCount = lerp(0, 12, easeOutCubic(progress(frame, madeUpCue - 4, Math.max(84, heavyRainCue - madeUpCue - 24))));
+  const earlyWarmSweep = easeInOutCubic(progress(frame, warmYearCue - 12, 95));
+
+  // Small marker travels through the 12-box year ONCE (6 wet blue boxes -> 6 dry straw boxes)
+  const wetStart = heavyRainCue - 22;
+  const wetEnd = dryCue - 4;
+  const dryEnd = qCue + 6;
+  let markerP = 0;
+  if (frame >= wetStart && frame <= wetEnd) {
+    markerP = lerp(0, 0.5, progress(frame, wetStart, Math.max(24, wetEnd - wetStart)));
+  } else if (frame > wetEnd) {
+    markerP = lerp(0.5, 1.0, progress(frame, wetEnd, Math.max(24, dryEnd - wetEnd)));
+  }
+  const showMarker = frame >= wetStart;
+  const inWet = showMarker && markerP < 0.5;
+
+  // Real slanting rain falls over the bare hill while marker is in the 6 blue boxes
+  const rainAlpha = inWet ? fadeIn(frame, wetStart, 8) : fadeOut(frame, wetEnd, 10);
+  // Hard warm dry light lies on the bare hill while marker is in the 6 straw boxes
+  const dryLightAlpha =
+    frame >= wetEnd ? fadeIn(frame, wetEnd, 10) * (1 - fadeIn(frame, qCue + 24, 18) * 0.45) : 0;
+
+  // Choice cards enter smoothly below the strip on their spoken names
+  const rfIn = easeOutCubic(progress(frame, rfCue - 12, 20));
+  const savIn = easeOutCubic(progress(frame, savCue - 12, 20));
+  const desIn = easeOutCubic(progress(frame, desCue - 12, 20));
+
+  // Strict max 5 labels at once
+  const madeUpOp = fadeIn(frame, madeUpCue + 4, 12);
+  const bandLabelsOut = fadeOut(frame, qCue, 10);
+  const warmLabelOp = fadeIn(frame, warmYearCue + 6, 12) * bandLabelsOut;
+  const wetLabelOp = fadeIn(frame, heavyRainCue + 2, 10) * bandLabelsOut;
+  const dryLabelOp = fadeIn(frame, dryCue + 2, 10) * bandLabelsOut;
+
+  return (
+    <Stage bg={PAL.ivory}>
+      <Img
+        src={mediaSrc("hillside.jpg")}
+        style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: "cover" }}
+      />
+
+      {/* Soft overcast gray sky wash during wet half */}
+      {rainAlpha > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `linear-gradient(180deg, rgba(132, 152, 170, ${0.46 * rainAlpha}) 0%, rgba(142, 162, 178, ${0.22 * rainAlpha}) 60%, rgba(120, 140, 156, ${0.14 * rainAlpha}) 100%)`,
+            mixBlendMode: "multiply",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Hard dry warm sunlight across bare hill during straw boxes */}
+      {dryLightAlpha > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `linear-gradient(180deg, rgba(250, 214, 124, ${0.32 * dryLightAlpha}) 0%, rgba(217, 130, 41, ${0.2 * dryLightAlpha}) 62%, rgba(217, 130, 41, ${0.12 * dryLightAlpha}) 100%)`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Moving warm daylight sweep on bare hill during "stays warm all year" */}
+      {frame >= warmYearCue - 18 && frame < wetEnd ? (
+        <div
+          style={{
+            position: "absolute",
+            left: lerp(-500, 1850, earlyWarmSweep),
+            top: 0,
+            width: 580,
+            height: H,
+            background:
+              "linear-gradient(90deg, rgba(255, 224, 144, 0) 0%, rgba(255, 224, 144, 0.34) 50%, rgba(255, 224, 144, 0) 100%)",
+            opacity: fadeWindow(frame, warmYearCue - 18, wetStart + 12, 12, 16),
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Gentle shimmer over bare hillside before rain starts and during dry half */}
+      <HeatShimmer
+        frame={frame}
+        x0={120}
+        x1={1800}
+        yBase={660}
+        rows={3}
+        opacity={frame < wetStart ? 0.25 : 0.42 * dryLightAlpha}
+      />
+
+      {/* Real slanting rain across the whole bare hillside during the 6 wet boxes */}
+      <FullRainOverlay
+        frame={frame}
+        x0={0}
+        x1={W}
+        y0={0}
+        y1={H}
+        opacity={rainAlpha}
+        seed={606}
+        intensity={0.95}
+      />
+
+      {/* 12-box year strip (1400 x 56 px) across top of sky */}
+      <YearBoxesStrip
+        opacity={stripAlpha}
+        markerProgress={markerP}
+        showMarker={showMarker}
+        revealCount={revealCount}
+      />
+
+      {/* Three equal painted landscape choices below the strip */}
+      <ChoiceCard
+        src={mediaSrc("rainforest.png")}
+        x={CARD_XS[0]}
+        y={CARD_Y + (1 - rfIn) * 65}
+        w={CARD_W}
+        h={CARD_H}
+        opacity={rfIn}
+      />
+      <ChoiceCard
+        src={mediaSrc("savanna.png")}
+        x={CARD_XS[1]}
+        y={CARD_Y + (1 - savIn) * 65}
+        w={CARD_W}
+        h={CARD_H}
+        opacity={savIn}
+      />
+      <ChoiceCard
+        src={mediaSrc("tucson.jpg")}
+        x={CARD_XS[2]}
+        y={CARD_Y + (1 - desIn) * 65}
+        w={CARD_W}
+        h={CARD_H}
+        opacity={desIn}
+        cropCover
+      />
+
+      {/* Top row above strip (2 persist into s07_hold) */}
+      <LabelTag text="Made-up pattern" x={260} y={66} opacity={madeUpOp} />
+      <LabelTag
+        text="Not a real station"
+        x={1660}
+        y={72}
+        align="right"
+        fontSize={38}
+        weight={500}
+        color="#4B4238"
+        opacity={madeUpOp}
+      />
+
+      {/* Mid-scene strip labels (fade out cleanly on question before card labels appear!) */}
+      <LabelTag
+        text="Warm all year"
+        x={960}
+        y={66}
+        align="center"
+        color={PAL.warm}
+        opacity={warmLabelOp}
+      />
+      <LabelTag
+        text="Wet season"
+        x={610}
+        y={236}
+        align="center"
+        color={PAL.waterDeep}
+        opacity={wetLabelOp}
+      />
+      <LabelTag
+        text="Dry season"
+        x={1310}
+        y={236}
+        align="center"
+        color={PAL.warm}
+        opacity={dryLabelOp}
+      />
+
+      {/* Card labels ABOVE the 3 cards on 0.000-edge pure sky (clear of card borders and hillside rocks!) */}
+      <LabelTag
+        text="Tropical rain forest"
+        x={CARD_XS[0] + CARD_W / 2}
+        y={CARD_Y - 74}
+        align="center"
+        opacity={fadeIn(frame, rfCue - 2, 12)}
+      />
+      <LabelTag
+        text="Tropical savanna"
+        x={CARD_XS[1] + CARD_W / 2}
+        y={CARD_Y - 74}
+        align="center"
+        opacity={fadeIn(frame, savCue - 2, 12)}
+      />
+      <LabelTag
+        text="Desert"
+        x={CARD_XS[2] + CARD_W / 2}
+        y={CARD_Y - 74}
+        align="center"
+        opacity={fadeIn(frame, desCue - 2, 12)}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07_hold — Silent hold (5.0 s): bare hill, 12-box strip, 3 choices, CountdownRing
+// ---------------------------------------------------------------------------
+const s07_hold: React.FC = () => {
+  const { mediaSrc, durationSec } = useScene();
+  return (
+    <Stage bg={PAL.ivory}>
+      <Img
+        src={mediaSrc("hillside.jpg")}
+        style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: "cover" }}
+      />
+      <YearBoxesStrip opacity={1} markerProgress={1} showMarker={false} />
+      <ChoiceCard src={mediaSrc("rainforest.png")} x={CARD_XS[0]} y={CARD_Y} w={CARD_W} h={CARD_H} />
+      <ChoiceCard src={mediaSrc("savanna.png")} x={CARD_XS[1]} y={CARD_Y} w={CARD_W} h={CARD_H} />
+      <ChoiceCard src={mediaSrc("tucson.jpg")} x={CARD_XS[2]} y={CARD_Y} w={CARD_W} h={CARD_H} cropCover />
+
+      <LabelTag text="Made-up pattern" x={260} y={66} />
+      <LabelTag text="Not a real station" x={1660} y={72} align="right" fontSize={38} weight={500} color="#4B4238" />
+      <LabelTag text="Tropical rain forest" x={CARD_XS[0] + CARD_W / 2} y={CARD_Y - 74} align="center" />
+      <LabelTag text="Tropical savanna" x={CARD_XS[1] + CARD_W / 2} y={CARD_Y - 74} align="center" />
+      <LabelTag text="Desert" x={CARD_XS[2] + CARD_W / 2} y={CARD_Y - 74} align="center" />
+
+      <CountdownRing
+        durationSec={durationSec}
+        size={80}
+        strokeWidth={6}
+        x={920}
+        y={900}
+        color={PAL.ink}
+        trackColor="rgba(45, 40, 36, 0.22)"
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — HERO SHOT Part 1 ("Of these, tropical savanna.")
+// Fix #7: when "tropical savanna" is spoken, its card is outlined AND its name
+// stands under it; the other two cards fade.
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const tropCue = at("tropical");
+
+  // Previous s07_hold top labels fade quickly right before "tropical savanna" so there is no duplicate
+  const oldLabelsOut = fadeOut(frame, Math.max(0, tropCue - 12), 10);
+  // Other two cards fade out cleanly when "tropical savanna" is spoken
+  const otherCardsOp = fadeOut(frame, tropCue, 14);
+  // Outlined savanna card + name under it hold clearly, then dissolve cleanly right before s08b
+  const savCardOp = fadeOut(frame, durationInFrames - 12, 12);
+  const savUnderNameOp = fadeWindow(frame, tropCue, durationInFrames - 12, 8, 12);
+  const outlineStrength = fadeIn(frame, tropCue, 10);
+
+  // Marker restarts from box 1 at f=8 and reaches box 6 end (0.5) cleanly at end of s08
+  const markerP = lerp(0, 0.5, progress(frame, 8, Math.max(30, durationInFrames - 8)));
+
+  // Soft vertical mask growing hill_savanna_green UP from ground (y=1080) past crest (y=0)
+  const growP = easeOutCubic(progress(frame, 10, Math.max(30, durationInFrames - 12)));
+  const maskEdgeY = lerp(1180, -180, growP);
+  const growMask = `linear-gradient(to top, rgba(0,0,0,1) ${Math.round(H - maskEdgeY - 120)}px, rgba(0,0,0,0) ${Math.round(H - maskEdgeY + 120)}px)`;
+  const rainAlpha = fadeIn(frame, 6, 12);
+
+  return (
+    <Stage bg={PAL.ivory}>
+      {/* Base bare hillside */}
+      <Img
+        src={mediaSrc("hillside.jpg")}
+        style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: "cover" }}
+      />
+
+      {/* Wet-season hill_savanna_green growing UP out of the bare ground */}
+      {growP > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            WebkitMaskImage: growMask,
+            maskImage: growMask,
+          }}
+        >
+          <Img
+            src={mediaSrc("hill_savanna_green.jpg")}
+            style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: "cover" }}
+          />
+        </div>
+      ) : null}
+
+      {/* Soft wet-season rain across the entire hillside (no clouds!) */}
+      <FullRainOverlay
+        frame={frame}
+        x0={0}
+        x1={W}
+        y0={0}
+        y1={H}
+        opacity={rainAlpha * 0.9}
+        seed={801}
+        intensity={0.95}
+      />
+
+      {/* Other two choice cards fade out on "tropical savanna" */}
+      {otherCardsOp > 0.01 ? (
+        <>
+          <ChoiceCard
+            src={mediaSrc("rainforest.png")}
+            x={CARD_XS[0]}
+            y={CARD_Y}
+            w={CARD_W}
+            h={CARD_H}
+            opacity={otherCardsOp}
+          />
+          <ChoiceCard
+            src={mediaSrc("tucson.jpg")}
+            x={CARD_XS[2]}
+            y={CARD_Y}
+            w={CARD_W}
+            h={CARD_H}
+            opacity={otherCardsOp}
+            cropCover
+          />
+        </>
+      ) : null}
+
+      {/* Savanna card stays visible and gets a crisp outline when "tropical savanna" is spoken */}
+      {savCardOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: savCardOp, pointerEvents: "none" }}>
+          <ChoiceCard
+            src={mediaSrc("savanna.png")}
+            x={CARD_XS[1]}
+            y={CARD_Y}
+            w={CARD_W}
+            h={CARD_H}
+            borderColor={outlineStrength > 0.2 ? PAL.warm : PAL.ivory}
+          />
+          {outlineStrength > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: CARD_XS[1] - 5,
+                top: CARD_Y - 5,
+                width: CARD_W + 10,
+                height: CARD_H + 10,
+                borderRadius: 16,
+                border: `7px solid ${PAL.warm}`,
+                boxShadow: "0 0 0 3px rgba(247, 241, 227, 0.92), 0 16px 34px rgba(45, 40, 36, 0.30)",
+                opacity: outlineStrength,
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* 12-box year strip restarts at month 1 */}
+      <YearBoxesStrip opacity={1} markerProgress={markerP} showMarker={frame >= 6} />
+
+      {/* Exiting s07_hold labels */}
+      <LabelTag text="Made-up pattern" x={260} y={66} opacity={oldLabelsOut} />
+      <LabelTag
+        text="Not a real station"
+        x={1660}
+        y={72}
+        align="right"
+        fontSize={38}
+        weight={500}
+        color="#4B4238"
+        opacity={oldLabelsOut}
+      />
+      <LabelTag text="Tropical rain forest" x={CARD_XS[0] + CARD_W / 2} y={CARD_Y - 74} align="center" opacity={oldLabelsOut} />
+      <LabelTag text="Tropical savanna" x={CARD_XS[1] + CARD_W / 2} y={CARD_Y - 74} align="center" opacity={oldLabelsOut} />
+      <LabelTag text="Desert" x={CARD_XS[2] + CARD_W / 2} y={CARD_Y - 74} align="center" opacity={oldLabelsOut} />
+
+      {/* Name stands right UNDER the outlined savanna card */}
+      <LabelTag
+        text="Tropical savanna"
+        x={CARD_XS[1] + CARD_W / 2}
+        y={CARD_Y + CARD_H + 26}
+        align="center"
+        color={PAL.ink}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.92)"
+        opacity={savUnderNameOp}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08b — HERO SHOT Part 2 (silent 3.0 s = 90 frames, ZERO labels!)
+// Soft-edged 240 px vertical front sweeps hill_savanna_gold RIGHT -> LEFT in 3 seconds!
+// ---------------------------------------------------------------------------
+const s08b: React.FC = () => {
+  const { frame, mediaSrc, durationInFrames } = useScene();
+  // Exact 3.0 s (90 frames): marker goes through the 6 warm straw boxes (0.5 -> 1.0)
+  const dryP = progress(frame, 0, durationInFrames);
+  const markerP = lerp(0.5, 1.0, dryP);
+
+  // Rain fades right out as dry season begins
+  const rainAlpha = fadeOut(frame, 0, 10);
+
+  // Soft-edged 240 px front moves strictly from RIGHT (1920 + 140) to LEFT (-140)
+  const frontX = lerp(W + 140, -140, dryP);
+  const goldMask = `linear-gradient(to right, rgba(0,0,0,0) ${Math.round(frontX - 120)}px, rgba(0,0,0,1) ${Math.round(frontX + 120)}px)`;
+
+  return (
+    <Stage bg={PAL.ivory}>
+      {/* Green savanna (exact end state of s08) */}
+      <Img
+        src={mediaSrc("hill_savanna_green.jpg")}
+        style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: "cover" }}
+      />
+
+      {/* Gold dry savanna arriving behind the 240 px right-to-left soft front */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          WebkitMaskImage: goldMask,
+          maskImage: goldMask,
+        }}
+      >
+        <Img
+          src={mediaSrc("hill_savanna_gold.jpg")}
+          style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: "cover" }}
+        />
+        {/* Subtle warm dry air glow trailing the front */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(180deg, rgba(248, 212, 128, 0.16) 0%, rgba(217, 130, 41, 0.08) 100%)",
+            pointerEvents: "none",
+          }}
+        />
+      </div>
+
+      {/* Rain stops swiftly at the start of the dry season */}
+      <FullRainOverlay
+        frame={frame + 74}
+        x0={0}
+        x1={W}
+        y0={0}
+        y1={H}
+        opacity={rainAlpha * 0.85}
+        seed={801}
+        intensity={0.95}
+      />
+
+      {/* Subtle warm dry shimmer sweeping behind the moving front */}
+      <HeatShimmer
+        frame={frame}
+        x0={Math.max(0, frontX)}
+        x1={W}
+        yBase={680}
+        rows={3}
+        opacity={0.34 * dryP}
+      />
+
+      {/* 12-box year strip continues seamlessly through the 6 straw boxes */}
+      <YearBoxesStrip opacity={1} markerProgress={markerP} showMarker />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08c — "The same rain, spread over the whole year":
+// 12 equal pale blue boxes -> bare hill -> hill_rainforest grows up under light steady rain
+// -> whole-frame desert (tucson.jpg) for the last sentence!
+// ---------------------------------------------------------------------------
+const s08c: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const sameRainCue = at("The same rain");
+  const spreadCue = at("spread over");
+  const desertCue = at("A desert");
+
+  // Part 1 (0..sameRainCue): hold golden savanna (exact end state of s08b) with living warm sun sweep
+  const dryArcP = easeInOutCubic(progress(frame, 0, Math.max(60, sameRainCue)));
+
+  // Part 2 (sameRainCue..desertCue): boxes turn into 12 equal pale blue ones, hill rewinds bare,
+  // and hill_rainforest grows UP out of bare ground under light steady rain!
+  const spreadBlue = easeInOutCubic(progress(frame, sameRainCue, 20));
+  const rewindBareP = easeInOutCubic(progress(frame, sameRainCue, 18));
+  const rfGrowP = easeOutCubic(progress(frame, spreadCue, Math.max(60, desertCue - spreadCue - 24)));
+  const rfMaskEdgeY = lerp(1180, -180, rfGrowP);
+  const rfMask = `linear-gradient(to top, rgba(0,0,0,1) ${Math.round(H - rfMaskEdgeY - 120)}px, rgba(0,0,0,0) ${Math.round(H - rfMaskEdgeY + 120)}px)`;
+  const lightRainOp = fadeWindow(frame, spreadCue - 6, desertCue + 6, 14, 16);
+
+  const markerSpreadP =
+    frame < sameRainCue
+      ? 1.0
+      : progress(frame, spreadCue - 8, Math.max(60, desertCue - spreadCue - 8));
+
+  // Part 3 (desertCue..end): whole-frame tucson.jpg desert!
+  const desertFade = easeInOutCubic(progress(frame, desertCue - 6, 28));
+  const desertZoom = lerp(1.0, 1.05, easeInOutCubic(progress(frame, desertCue, Math.max(40, durationInFrames - desertCue))));
+
+  // Labels (clear sky, max 2 at once)
+  const savLabOp = fadeWindow(frame, 0, sameRainCue - 4, 10, 10);
+  const rfLabOp = fadeWindow(frame, spreadCue + 8, desertCue - 8, 12, 10);
+  const desLabOp = fadeIn(frame, desertCue + 6, 12);
+
+  return (
+    <Stage bg={PAL.ivory}>
+      {/* Bare hillside base */}
+      <Img
+        src={mediaSrc("hillside.jpg")}
+        style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: "cover" }}
+      />
+
+      {/* Golden savanna held from s08b, cleared back to bare hill by horizontal rewind wipe */}
+      {rewindBareP < 0.995 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            clipPath: rewindBareP > 0 ? `inset(0 ${rewindBareP * 100}% 0 0)` : undefined,
+          }}
+        >
+          <Img
+            src={mediaSrc("hill_savanna_gold.jpg")}
+            style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: "cover" }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: lerp(-460, 1600, dryArcP),
+              top: 0,
+              width: 580,
+              height: H,
+              background:
+                "linear-gradient(90deg, rgba(255, 224, 150, 0) 0%, rgba(255, 224, 150, 0.28) 50%, rgba(255, 224, 150, 0) 100%)",
+              pointerEvents: "none",
+            }}
+          />
+          <HeatShimmer frame={frame} x0={100} x1={1820} yBase={680} rows={3} opacity={0.34} />
+        </div>
+      ) : null}
+
+      {/* Rewind edge line */}
+      {rewindBareP > 0.02 && rewindBareP < 0.98 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: (1 - rewindBareP) * W - 3,
+            top: 0,
+            width: 6,
+            height: H,
+            backgroundColor: PAL.ivory,
+            boxShadow: "0 0 22px rgba(45, 40, 36, 0.35)",
+          }}
+        />
+      ) : null}
+
+      {/* hill_rainforest growing UP out of the bare ground under light steady rain */}
+      {rfGrowP > 0.01 && desertFade < 0.995 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            WebkitMaskImage: rfMask,
+            maskImage: rfMask,
+          }}
+        >
+          <Img
+            src={mediaSrc("hill_rainforest.jpg")}
+            style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: "cover" }}
+          />
+        </div>
+      ) : null}
+
+      {/* Light steady rain across the whole hill */}
+      <FullRainOverlay
+        frame={frame}
+        x0={0}
+        x1={W}
+        y0={0}
+        y1={H}
+        opacity={lightRainOp * 0.72}
+        seed={889}
+        intensity={0.62}
+      />
+
+      {/* 12-box year strip: morphs to 12 equal pale blue boxes on "The same rain" */}
+      <YearBoxesStrip
+        opacity={1 - desertFade}
+        markerProgress={markerSpreadP}
+        showMarker
+        spreadBlue={spreadBlue}
+      />
+
+      {/* Whole-frame desert (tucson.jpg) for the last sentence */}
+      {desertFade > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: desertFade }}>
+          <CameraLayer scale={desertZoom} cx={960} cy={560}>
+            <Img
+              src={mediaSrc("tucson.jpg")}
+              style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: "cover" }}
+            />
+            <HeatShimmer frame={frame} x0={120} x1={1800} yBase={650} rows={4} opacity={0.38} />
+            {/* Tiny sparse fading flecks showing "too little water" */}
+            <RainStreaks
+              frame={frame}
+              x0={160}
+              x1={1760}
+              y0={60}
+              y1={820}
+              count={10}
+              seed={895}
+              opacity={0.38 * fadeOut(frame, desertCue + 45, 36)}
+              speedPxPerFrame={24}
+              slant={-0.14}
+              strokeWidth={1.8}
+            />
+          </CameraLayer>
+        </div>
+      ) : null}
+
+      <LabelTag text="Tropical savanna" x={260} y={66} opacity={savLabOp} />
+      <LabelTag text="Dry season" x={1660} y={66} align="right" color={PAL.warm} opacity={savLabOp} />
+      <LabelTag text="Tropical rain forest" x={960} y={66} align="center" opacity={rfLabOp} />
+      <LabelTag text="Desert" x={960} y={66} align="center" opacity={desLabOp} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — World map: exact 46 px round lights + 380 px wide landscape painting beside map
+// with thin lines to every light (director note #6)
+// ---------------------------------------------------------------------------
+const MAP_CARD = { x: 126, y: 632, w: 380, h: 261 };
+
+const MAP_GROUPS = {
+  tropical: {
+    color: PAL.warm,
+    core: PAL.warmLight,
+    pts: [
+      [710, 610],
+      [1040, 595],
+      [1382, 590],
+    ] as Array<[number, number]>,
+  },
+  temperate: {
+    color: PAL.forest,
+    core: "#A7CC8A",
+    pts: [
+      [640, 430],
+      [985, 385],
+      [1400, 455],
+    ] as Array<[number, number]>,
+  },
+  tundra: {
+    color: PAL.water,
+    core: PAL.frost,
+    pts: [
+      [430, 268],
+      [1330, 228],
+    ] as Array<[number, number]>,
+  },
+};
+
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const tropCue = at("Tropical climates");
+  const tempCue = at("Temperate places");
+  const warmSumCue = at("warm summers");
+  const coolWinCue = at("cool winters");
+  const coldCue = at("where cold keeps");
+  const growCue = at("growing season");
+  const lowPlantsCue = at("low plants");
+
+  // Fix #2: in the first sentence NO lights yet, the map alone, slowly 3% closer!
+  const mapZoom = lerp(1.0, 1.03, easeInOutCubic(progress(frame, 0, Math.max(60, tropCue - 4))));
+  const introLightP = progress(frame, 0, Math.max(60, tropCue - 4));
+  const introLightOp = fadeWindow(frame, 0, tropCue - 2, 12, 14);
+  const mapPt = (px: number, py: number): [number, number] => [
+    W / 2 + (px - W / 2) * mapZoom,
+    H / 2 + (py - H / 2) * mapZoom,
+  ];
+
+  // Fix #2: one heading is FULLY GONE (at least 12 frames gap!) before the next one comes;
+  // its leaders, lights, and card go with it.
+  const tropOp = fadeWindow(frame, tropCue - 4, tempCue - 16, 10, 10);
+  const tempOp = fadeWindow(frame, tempCue - 2, coldCue - 16, 10, 10);
+  const coldOp = fadeWindow(frame, coldCue - 2, durationInFrames, 10, 10);
+
+  const tropLineP = easeOutCubic(progress(frame, tropCue - 4, 38));
+  const tempLineP = easeOutCubic(progress(frame, tempCue - 2, 46));
+  const coldLineP = easeOutCubic(progress(frame, coldCue - 2, 46));
+
+  // Temperate seasonal light sweep inside Richmond card ("warm summers and cool winters")
+  const tempSummerP = easeInOutCubic(
+    progress(frame, tempCue + 14, Math.max(46, warmSumCue + 18 - (tempCue + 14)))
+  );
+  const tempWinterP = easeInOutCubic(
+    progress(frame, coolWinCue - 22, Math.max(54, coldCue - 18 - (coolWinCue - 22)))
+  );
+  const tempCoolShift = tempWinterP;
+
+  // Tundra short-season frost progression inside tundra card (sky lowers slate-blue, then arctic frost sweeps across)
+  const tundraSkyDropP = easeInOutCubic(
+    progress(frame, coldCue + 4, Math.max(52, lowPlantsCue + 4 - (coldCue + 4)))
+  );
+  const tundraFrostSweepP = easeInOutCubic(
+    progress(frame, lowPlantsCue - 12, Math.max(66, durationInFrames - 6 - (lowPlantsCue - 12)))
+  );
+  const tundraRingP = easeOutCubic(
+    progress(frame, growCue, Math.max(60, durationInFrames - 20 - growCue))
+  );
+
+  // Subtle ambient seasonal light wash on outer paper (rule 7: change the light when conditions change)
+  const ambWarmOp =
+    tempOp * clamp(tempSummerP, 0, 1) * (1 - tempWinterP) * 0.08;
+  const ambCoolOp =
+    Math.max(tempOp * tempWinterP * 0.07, coldOp * (0.04 + 0.07 * tundraSkyDropP));
+
+  // Deterministic falling snow flecks strictly inside winterized map cards
+  const renderCardSnow = (count: number, seedBase: number, op: number, drift: number) => {
+    if (op <= 0.01) return null;
+    return (
+      <svg
+        width={MAP_CARD.w}
+        height={MAP_CARD.h}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: op }}
+      >
+        {Array.from({ length: count }, (_, i) => {
+          const rng = mulberry32(seedBase + i * 37);
+          const x0 = rng() * (MAP_CARD.w + 40) - 20;
+          const y0 = rng() * MAP_CARD.h;
+          const speedY = 1.4 + rng() * 1.6;
+          const r = 1.6 + rng() * 2.1;
+          const sx = ((x0 + frame * drift * (0.6 + rng() * 0.5)) % (MAP_CARD.w + 40) + (MAP_CARD.w + 40)) % (MAP_CARD.w + 40) - 20;
+          const sy = (y0 + frame * speedY) % (MAP_CARD.h + 12) - 6;
+          return (
+            <circle
+              key={`sn-${seedBase}-${i}`}
+              cx={sx}
+              cy={sy}
+              r={r}
+              fill="#F5F9FC"
+              fillOpacity={0.62 + rng() * 0.3}
+            />
+          );
+        })}
+      </svg>
+    );
+  };
+
+  // Lights appear TOGETHER with their picture and heading; leaders draw swiftly out to each light and exit with it.
+  const renderGroupLinesAndLights = (
+    group: { color: string; core: string; pts: Array<[number, number]> },
+    op: number,
+    anchor: [number, number],
+    curveDir: number, // +1 bows below, -1 bows above
+    drawP: number,
+    overrideCore?: string,
+    ringP = 0
+  ) => {
+    if (op <= 0.008) return null;
+    const mappedPts = group.pts.map(([x, y]) => mapPt(x, y));
+    return (
+      <g opacity={op}>
+        {/* Thin delicate connecting lines from the card to EACH 46 px light */}
+        {mappedPts.map(([px, py], i) => {
+          const mx = (anchor[0] + px) / 2;
+          const my = (anchor[1] + py) / 2 + curveDir * (45 + i * 32);
+          const d = `M ${anchor[0]} ${anchor[1]} Q ${mx} ${my} ${px} ${py}`;
+          return (
+            <g key={`ln-${i}`}>
+              <path
+                d={d}
+                fill="none"
+                stroke="rgba(247, 241, 227, 0.85)"
+                strokeWidth={5.5}
+                strokeLinecap="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - drawP}
+              />
+              <path
+                d={d}
+                fill="none"
+                stroke={group.color}
+                strokeWidth={2.6}
+                strokeLinecap="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - drawP}
+              />
+            </g>
+          );
+        })}
+
+        {/* Exact 46 px diameter (r = 23) round lights appearing together with their heading & picture */}
+        {mappedPts.map(([px, py], i) => {
+          const outerR = ringP > 0.01 ? lerp(25, 44, ringP) : 23;
+          return (
+            <g key={`pt-${i}`}>
+              {ringP > 0.01 ? (
+                <circle
+                  cx={px}
+                  cy={py}
+                  r={outerR}
+                  fill={group.color}
+                  fillOpacity={0.18 * (1 - 0.35 * ringP)}
+                  stroke={group.color}
+                  strokeWidth={2.2}
+                  strokeOpacity={0.68}
+                />
+              ) : null}
+              <circle
+                cx={px}
+                cy={py}
+                r={23}
+                fill={overrideCore ?? group.core}
+                fillOpacity={0.85}
+                stroke={group.color}
+                strokeWidth={4.5}
+              />
+              <circle cx={px} cy={py} r={9} fill={PAL.ivory} fillOpacity={0.94} />
+            </g>
+          );
+        })}
+      </g>
+    );
+  };
+
+  return (
+    <Stage bg="#FBF6E9">
+      <CameraLayer scale={mapZoom} cx={W / 2} cy={H / 2}>
+        <Img
+          src={mediaSrc("world_map.jpg")}
+          style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: "cover" }}
+        />
+      </CameraLayer>
+
+      {/* Gentle natural daylight sweeping across the map during the opening sentence (no lights yet!) */}
+      {introLightOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: lerp(-720, 1980, introLightP),
+            top: 0,
+            width: 780,
+            height: H,
+            background:
+              "linear-gradient(90deg, rgba(242, 200, 112, 0) 0%, rgba(242, 200, 112, 0.28) 46%, rgba(162, 196, 218, 0.14) 74%, rgba(162, 196, 218, 0) 100%)",
+            mixBlendMode: "multiply",
+            opacity: introLightOp,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Subtle ambient seasonal light shift across the scene */}
+      {ambWarmOp > 0.002 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "linear-gradient(135deg, rgba(247, 198, 86, 1) 0%, rgba(247, 212, 128, 0.35) 100%)",
+            opacity: ambWarmOp,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+      {ambCoolOp > 0.002 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "linear-gradient(180deg, rgba(92, 134, 166, 1) 0%, rgba(164, 198, 222, 0.45) 100%)",
+            opacity: ambCoolOp,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      <svg width={W} height={H} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        {renderGroupLinesAndLights(
+          MAP_GROUPS.tropical,
+          tropOp,
+          [MAP_CARD.x + MAP_CARD.w, MAP_CARD.y + 84],
+          1,
+          tropLineP
+        )}
+        {renderGroupLinesAndLights(
+          MAP_GROUPS.temperate,
+          tempOp,
+          [MAP_CARD.x + MAP_CARD.w - 30, MAP_CARD.y],
+          -0.6,
+          tempLineP,
+          tempCoolShift > 0.5 ? PAL.frost : PAL.warmLight,
+          tempCoolShift > 0.05 ? tempCoolShift : tempSummerP * 0.45
+        )}
+        {renderGroupLinesAndLights(
+          MAP_GROUPS.tundra,
+          coldOp,
+          [MAP_CARD.x + 210, MAP_CARD.y],
+          -0.8,
+          coldLineP,
+          undefined,
+          tundraRingP
+        )}
+      </svg>
+
+      {/* 380 px wide landscape painting beside the map (never covers continents or lights!) */}
+      <ChoiceCard
+        src={mediaSrc("rainforest.png")}
+        x={MAP_CARD.x}
+        y={MAP_CARD.y + (1 - tropOp) * 20}
+        w={MAP_CARD.w}
+        h={MAP_CARD.h}
+        opacity={tropOp}
+        borderColor={PAL.warm}
+      />
+      <ChoiceCard
+        src={mediaSrc("richmond.jpg")}
+        x={MAP_CARD.x}
+        y={MAP_CARD.y + (1 - tempOp) * 20}
+        w={MAP_CARD.w}
+        h={MAP_CARD.h}
+        opacity={tempOp}
+        borderColor={tempCoolShift > 0.45 ? PAL.water : tempSummerP > 0.25 ? PAL.warm : PAL.forest}
+        cropCover
+      >
+        {/* Warm golden summer light sweep left-to-right across Richmond oaks */}
+        {tempSummerP > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(120deg, rgba(247, 186, 56, 0.56) 0%, rgba(245, 206, 98, 0.42) 55%, rgba(245, 214, 128, 0.16) 100%)",
+              clipPath: `inset(0 ${((1 - tempSummerP) * 100).toFixed(2)}% 0 0)`,
+              mixBlendMode: "multiply",
+              opacity: 1 - tempWinterP * 0.85,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {/* Cool winter frost front sweeping left-to-right across Richmond oaks */}
+        {tempWinterP > 0.01 ? (
+          <>
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background:
+                  "linear-gradient(180deg, rgba(58, 92, 122, 0.72) 0%, rgba(108, 146, 178, 0.62) 48%, rgba(196, 224, 240, 0.54) 100%)",
+                clipPath: `inset(0 ${((1 - tempWinterP) * 100).toFixed(2)}% 0 0)`,
+                pointerEvents: "none",
+              }}
+            />
+            {renderCardSnow(26, 910, clamp(tempWinterP * 1.35, 0, 1), -0.45)}
+          </>
+        ) : null}
+      </ChoiceCard>
+      <ChoiceCard
+        src={mediaSrc("tundra.png")}
+        x={MAP_CARD.x}
+        y={MAP_CARD.y + (1 - coldOp) * 20}
+        w={MAP_CARD.w}
+        h={MAP_CARD.h}
+        opacity={coldOp}
+        borderColor={PAL.water}
+      >
+        {/* Cool arctic slate-blue sky lowering progressively down to the tundra horizon */}
+        {tundraSkyDropP > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 0,
+              height: `${Math.round(lerp(0, 128, tundraSkyDropP))}px`,
+              background:
+                "linear-gradient(180deg, rgba(64, 98, 128, 0.78) 0%, rgba(108, 146, 176, 0.58) 68%, rgba(168, 202, 224, 0) 100%)",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {/* Deeper arctic frost front sweeping left-to-right across tundra while low plants stay visible */}
+        {tundraFrostSweepP > 0.01 ? (
+          <>
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background:
+                  "linear-gradient(180deg, rgba(46, 76, 106, 0.62) 0%, rgba(92, 130, 162, 0.44) 48%, rgba(212, 232, 244, 0.34) 100%)",
+                clipPath: `inset(0 ${((1 - tundraFrostSweepP) * 100).toFixed(2)}% 0 0)`,
+                pointerEvents: "none",
+              }}
+            />
+            {renderCardSnow(32, 990, clamp(tundraFrostSweepP * 1.4, 0, 1), -0.6)}
+          </>
+        ) : null}
+      </ChoiceCard>
+
+      {/* Clean single top label — "Tropical rain forest" matches script.json! */}
+      <LabelTag
+        text="Tropical rain forest"
+        x={960}
+        y={82}
+        align="center"
+        opacity={tropOp}
+        color={PAL.warm}
+        softBackdrop="rgba(251, 246, 233, 0.88)"
+      />
+      <LabelTag
+        text="Warm summers, cool winters"
+        x={960}
+        y={82}
+        align="center"
+        opacity={tempOp}
+        color={PAL.forest}
+        softBackdrop="rgba(251, 246, 233, 0.88)"
+      />
+      <LabelTag
+        text="Short growing season"
+        x={960}
+        y={82}
+        align="center"
+        opacity={coldOp}
+        color={PAL.frostText}
+        softBackdrop="rgba(251, 246, 233, 0.88)"
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10 — Blending borders (one savanna sky over both!) + 3 fine dashed pencil lines
+// one after another + 4 painted 340 px square scenes (rounded 22 px) in one row, names under them.
+// Fix #3 & #4: NO sky seam, NO drawn flames/sticks/plow!
+// ---------------------------------------------------------------------------
+const FACTOR_SIZE = 340;
+const FACTOR_GAP = 76;
+const FACTOR_Y = 326;
+const FACTOR_XS = [
+  166,
+  166 + (FACTOR_SIZE + FACTOR_GAP),
+  166 + 2 * (FACTOR_SIZE + FACTOR_GAP),
+  166 + 3 * (FACTOR_SIZE + FACTOR_GAP),
+]; // [166, 582, 998, 1414] -> right edge 1754, centers [336, 752, 1168, 1584]
+
+// Canopy top polygon for hill_rainforest.jpg so its warm beige sky is masked out
+// and the savanna's cool blue-gray sky sits seamlessly across the whole width!
+const RF_CANOPY_POLY =
+  "0,322 80,262 160,279 240,222 320,232 400,203 480,180 560,222 640,232 720,204 800,278 880,299 960,316 1040,326 1120,356 1200,352 1280,414 1360,382 1440,391 1520,375 1600,347 1680,283 1760,311 1840,317 1920,317 1920,1080 0,1080";
+
+const FactorCard: React.FC<{
+  src: string;
+  x: number;
+  inP: number;
+  borderColor?: string;
+}> = ({ src, x, inP, borderColor = PAL.ivory }) => {
+  if (inP <= 0.004) return null;
+  const imgScale = lerp(1.06, 1.0, inP);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: FACTOR_Y + (1 - inP) * 26,
+        width: FACTOR_SIZE,
+        height: FACTOR_SIZE,
+        borderRadius: 22,
+        overflow: "hidden",
+        opacity: inP,
+        border: `4px solid ${borderColor}`,
+        boxShadow: "0 14px 30px rgba(45, 40, 36, 0.28)",
+        backgroundColor: PAL.ivory,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Slightly oversized to crop out the 4-6 px transparent/white edge border on factor_*.png */}
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: -8,
+          top: -8,
+          width: FACTOR_SIZE + 16,
+          height: FACTOR_SIZE + 16,
+          objectFit: "cover",
+          transform: `scale(${imgScale.toFixed(4)})`,
+          transformOrigin: "50% 50%",
+        }}
+      />
+    </div>
+  );
+};
+
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const blendCue = at("blend gradually");
+  const groupCue = at("group them");
+  const aloneCue = at("never acts alone");
+  const soilCue = at("Soil");
+  const fireCue = at("fire");
+  const grazeCue = at("grazing");
+  const plowCue = at("people use land");
+
+  // hill_rainforest melts into hill_savanna_green over 700 px (x=610..1310)
+  const blendShift = lerp(680, 0, easeInOutCubic(progress(frame, 0, Math.max(108, blendCue + 60))));
+  const blendMask = `linear-gradient(to right, rgba(0,0,0,0) ${Math.round(610 + blendShift)}px, rgba(0,0,0,1) ${Math.round(1310 + blendShift)}px)`;
+
+  // Subtle natural sunlit breeze moving across the landscape while the three dashed lines appear
+  const s10LightP = progress(frame, 20, Math.max(120, soilCue - 20));
+  const s10LightOp = fadeWindow(frame, 20, soilCue + 8, 16, 18);
+
+  // Fix #4: THREE fine dashed pencil lines at three different places across the blend,
+  // one after another, each ONLY while the next is not there yet!
+  const l1Start = groupCue - 14; // ~96
+  const l1End = groupCue + 24;   // ~134
+  const l2Start = l1End + 2;     // ~136 (after line 1 is 100% gone!)
+  const l2End = l2Start + 38;    // ~174
+  const l3Start = l2End + 2;     // ~176 (after line 2 is 100% gone!)
+  const l3End = Math.max(l3Start + 38, soilCue - 14); // ~237 (before Soil!)
+
+  const line1Alpha = fadeWindow(frame, l1Start, l1End, 8, 8);
+  const line2Alpha = fadeWindow(frame, l2Start, l2End, 8, 8);
+  const line3Alpha = fadeWindow(frame, l3Start, l3End, 8, 10);
+
+  // Subtle calm cream veil starts softly on "never acts alone" so the 4 painted cards read cleanly
+  const cardsDim = easeInOutCubic(progress(frame, aloneCue, Math.max(40, soilCue - aloneCue)));
+
+  // Four 340 px painted scenes reveal on their spoken cues (stay on screen once shown!)
+  const soilIn = easeOutCubic(progress(frame, soilCue - 6, 16));
+  const fireIn = easeOutCubic(progress(frame, fireCue - 6, 16));
+  const grazeIn = easeOutCubic(progress(frame, grazeCue - 6, 16));
+  const plowIn = easeOutCubic(progress(frame, plowCue - 10, 16));
+
+  const blendLabOp = fadeWindow(frame, 4, l1Start - 10, 10, 10);
+  const groupLabOp = fadeWindow(frame, l1Start + 2, aloneCue - 2, 10, 10);
+
+  return (
+    <Stage bg={PAL.ivory}>
+      {/* Base full-width landscape: hill_savanna_green (its sky serves over BOTH halves!) */}
+      <Img
+        src={mediaSrc("hill_savanna_green.jpg")}
+        style={{ position: "absolute", inset: 0, width: W, height: H, objectFit: "cover" }}
+      />
+
+      {/* Right landscape: hill_rainforest fading horizontally across 700 px,
+          with its own sky softly masked out so ONE savanna sky spans the whole width! */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          WebkitMaskImage: blendMask,
+          maskImage: blendMask,
+        }}
+      >
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute", inset: 0 }}>
+          <defs>
+            <filter id="rf-sky-feather" x="-5%" y="-5%" width="110%" height="110%">
+              <feGaussianBlur stdDeviation="8" />
+            </filter>
+            <mask id="rf-canopy-mask" maskUnits="userSpaceOnUse">
+              <rect x={0} y={0} width={W} height={H} fill="#000000" />
+              <polygon points={RF_CANOPY_POLY} fill="#FFFFFF" filter="url(#rf-sky-feather)" />
+            </mask>
+          </defs>
+          <SvgImg
+            href={mediaSrc("hill_rainforest.jpg")}
+            x={0}
+            y={0}
+            width={W}
+            height={H}
+            preserveAspectRatio="xMidYMid slice"
+            mask="url(#rf-canopy-mask)"
+          />
+        </svg>
+      </div>
+
+      {/* Gentle warm-sunlight breeze moving across the blend during the grouping lines */}
+      {s10LightOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: lerp(-720, 1980, s10LightP),
+            top: 0,
+            width: 780,
+            height: H,
+            background:
+              "linear-gradient(90deg, rgba(250, 224, 146, 0) 0%, rgba(250, 224, 146, 0.30) 48%, rgba(164, 194, 210, 0.14) 76%, rgba(164, 194, 210, 0) 100%)",
+            mixBlendMode: "multiply",
+            opacity: s10LightOp,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Gentle atmospheric veil when the 4 painted scenes sit over the blended landscape */}
+      {cardsDim > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: `rgba(247, 241, 227, ${0.56 * cardsDim})`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Three fine dashed pencil lines across the blend, strictly one after another */}
+      <svg width={W} height={H} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        {line1Alpha > 0.01 ? (
+          <path
+            d="M 756 154 Q 736 420 770 670 Q 790 845 752 1020"
+            fill="none"
+            stroke="#3B3530"
+            strokeWidth={3.6}
+            strokeDasharray="13 11"
+            strokeLinecap="round"
+            opacity={line1Alpha * 0.92}
+          />
+        ) : null}
+        {line2Alpha > 0.01 ? (
+          <path
+            d="M 976 154 Q 1004 410 956 665 Q 934 845 982 1020"
+            fill="none"
+            stroke="#3B3530"
+            strokeWidth={3.6}
+            strokeDasharray="13 11"
+            strokeLinecap="round"
+            opacity={line2Alpha * 0.92}
+          />
+        ) : null}
+        {line3Alpha > 0.01 ? (
+          <path
+            d="M 1212 154 Q 1190 430 1228 690 Q 1244 855 1204 1020"
+            fill="none"
+            stroke="#3B3530"
+            strokeWidth={3.6}
+            strokeDasharray="13 11"
+            strokeLinecap="round"
+            opacity={line3Alpha * 0.92}
+          />
+        ) : null}
+      </svg>
+
+      {/* Four painted scenes, 340 px square with rounded corners 22 px, one row, equal gaps */}
+      <FactorCard src={mediaSrc("factor_soil.png")} x={FACTOR_XS[0]} inP={soilIn} />
+      <FactorCard src={mediaSrc("factor_fire.png")} x={FACTOR_XS[1]} inP={fireIn} />
+      <FactorCard src={mediaSrc("factor_grazing.png")} x={FACTOR_XS[2]} inP={grazeIn} />
+      <FactorCard src={mediaSrc("factor_landuse.png")} x={FACTOR_XS[3]} inP={plowIn} />
+
+      {/* Top scene headings on calm sky */}
+      <LabelTag text="Blending borders" x={960} y={66} align="center" opacity={blendLabOp} />
+      <LabelTag text="Different biome groupings" x={960} y={66} align="center" opacity={groupLabOp} />
+
+      {/* Names directly UNDER each of the four painted scenes */}
+      <LabelTag
+        text="Soil"
+        x={FACTOR_XS[0] + FACTOR_SIZE / 2}
+        y={FACTOR_Y + FACTOR_SIZE + 28}
+        align="center"
+        color={PAL.ink}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.92)"
+        opacity={soilIn}
+      />
+      <LabelTag
+        text="Fire"
+        x={FACTOR_XS[1] + FACTOR_SIZE / 2}
+        y={FACTOR_Y + FACTOR_SIZE + 28}
+        align="center"
+        color={PAL.ink}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.92)"
+        opacity={fireIn}
+      />
+      <LabelTag
+        text="Grazing"
+        x={FACTOR_XS[2] + FACTOR_SIZE / 2}
+        y={FACTOR_Y + FACTOR_SIZE + 28}
+        align="center"
+        color={PAL.ink}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.92)"
+        opacity={grazeIn}
+      />
+      <LabelTag
+        text="People's land use"
+        x={FACTOR_XS[3] + FACTOR_SIZE / 2}
+        y={FACTOR_Y + FACTOR_SIZE + 28}
+        align="center"
+        color={PAL.ink}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.92)"
+        opacity={plowIn}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11 — Close: Fix #1 & #8
+// While "one grows forest while the other grows cacti" is spoken, rain falls over
+// Richmond woods and fills its jar; over Tucson only a short light shower, and its
+// warm air shimmers. Then the numbers. NO pale blue bar, NO gray bracket, NO dashed
+// line. Final frame stands calm: two jars, thermometers, their numbers, nothing else.
+// ---------------------------------------------------------------------------
+const s11: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const { richmondPx, tucsonPx } = assertJarLevels();
+
+  const oneForestCue = at("one grows forest");
+  const otherCactiCue = at("the other grows cacti");
+  const warmCue = at("how warm a place");
+  const waterCue = at("how much water");
+  const whenCue = at("when it falls");
+
+  // Rain fills Richmond jar during "one grows forest" (~f93..f176)
+  const rFillStart = oneForestCue - 6;
+  const rFillDur = Math.max(72, otherCactiCue + 36 - rFillStart);
+  const richFillP = easeOutCubic(progress(frame, rFillStart, rFillDur));
+  const richRainOp = fadeWindow(frame, rFillStart - 4, rFillStart + rFillDur + 26, 10, 22);
+
+  // Over Tucson: ONLY a short light shower during "while the other grows cacti" (~f128..f176),
+  // filling its jar to 10.6 in while warm air shimmers!
+  const tFillStart = otherCactiCue - 6;
+  const tFillDur = 46; // short ~1.5 s shower!
+  const tucFillP = easeOutCubic(progress(frame, tFillStart, tFillDur));
+  const tucShowerOp = fadeWindow(frame, tFillStart - 2, tFillStart + tFillDur + 6, 8, 12);
+
+  // Tucson warm air shimmers visibly during the short light shower, then settles calm for the final picture
+  const tucShimmerOp =
+    lerp(0.42, 0.78, fadeIn(frame, tFillStart, 24)) * fadeOut(frame, warmCue - 20, 34);
+  const woodGlow = fadeIn(frame, oneForestCue, 56);
+  const cactiGlow = fadeIn(frame, otherCactiCue, 56);
+
+  // Then the numbers:
+  // Place names fade out cleanly right after the shower finishes so end frame is calm & uncluttered
+  const placeOut = fadeOut(frame, warmCue - 30, 14);
+  // Thermometers enter & rise on "how warm a place"
+  const thermEnter = fadeIn(frame, warmCue - 10, 16);
+  const thermFill = easeOutCubic(progress(frame, warmCue - 6, 48));
+  const tempNumOp = fadeIn(frame, warmCue + 4, 14);
+  // Inches numbers fade in on "how much water arrives"
+  const inchesNumOp = fadeIn(frame, waterCue - 6, 14);
+
+  // Gentle sunlit clearing across the scene on "when it falls" before resting calm
+  const closingLightSweep = easeInOutCubic(progress(frame, whenCue - 8, 72));
+
+  const richFillHeight = richmondPx * richFillP;
+  const tucFillHeight = tucsonPx * tucFillP;
+  const richWaterTop = jarWaterTopY(richFillHeight);
+  const tucWaterTop = jarWaterTopY(tucFillHeight);
+  const richThermTop = thermColumnTopY(RICHMOND_F, thermFill);
+  const tucThermTop = thermColumnTopY(TUCSON_F, thermFill);
+
+  return (
+    <Stage bg={PAL.ivory}>
+      <SplitWorld
+        richmondSrc={mediaSrc("richmond.jpg")}
+        tucsonSrc={mediaSrc("tucson.jpg")}
+        richmondLight={0.22 * woodGlow - 0.22 * richRainOp}
+        richmondRainVeil={0.78 * richRainOp}
+        tucsonWarmth={0.34 + 0.44 * cactiGlow}
+      >
+        {/* Gentle sunlit clearing sweep on final phrase */}
+        {closingLightSweep > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: lerp(-520, 1960, closingLightSweep),
+              top: 0,
+              width: 480,
+              height: H,
+              background:
+                "linear-gradient(90deg, rgba(248, 224, 164, 0) 0%, rgba(248, 224, 164, 0.24) 50%, rgba(248, 224, 164, 0) 100%)",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Warm air shimmer over Tucson (stronger while its short light shower arrives and clears) */}
+        <HeatShimmer
+          frame={frame}
+          x0={990}
+          x1={1880}
+          yBase={670}
+          rows={5}
+          opacity={tucShimmerOp}
+        />
+
+        {/* Richmond: full-width rain over the woods filling its jar to 45.5 in */}
+        <FullRainOverlay
+          frame={frame}
+          x0={0}
+          x1={960}
+          y0={0}
+          y1={H}
+          opacity={richRainOp * 0.88}
+          seed={1101}
+          intensity={0.85}
+        />
+
+        {/* Tucson: ONLY a short light shower */}
+        <RainStreaks
+          frame={frame}
+          x0={990}
+          x1={1880}
+          y0={0}
+          y1={H}
+          count={26}
+          seed={1117}
+          opacity={tucShowerOp * 0.52}
+          speedPxPerFrame={20}
+          slant={-0.12}
+          strokeWidth={1.7}
+          color="#6A95B5"
+          lenMin={16}
+          lenMax={30}
+        />
+
+        {/* Two glass jars at exact shared scale filling from 0 -> 45.5 in / 10.6 in */}
+        <RainJar cx={RICHMOND_JAR_CX} fillPx={richFillHeight} frame={frame} />
+        <RainJar cx={TUCSON_JAR_CX} fillPx={tucFillHeight} frame={frame} />
+
+        {/* Thermometers standing beside each jar */}
+        <ThermometerBar cx={RICHMOND_THERM_CX} tempF={RICHMOND_F} fillProgress={thermFill} opacity={thermEnter} />
+        <ThermometerBar cx={TUCSON_THERM_CX} tempF={TUCSON_F} fillProgress={thermFill} opacity={thermEnter} />
+      </SplitWorld>
+
+      <LabelTag text="Richmond" x={128} y={70} opacity={placeOut} />
+      <LabelTag text="Tucson" x={1760} y={70} align="right" opacity={placeOut} />
+
+      {/* Inches at LEFT-HAND side of each jar's water level (same as s04!) */}
+      <LabelTag
+        text={`${RICHMOND_IN.toFixed(1)} in`}
+        x={RICHMOND_JAR_CX - JAR_W / 2 - 44}
+        y={richWaterTop - 26}
+        align="right"
+        color={PAL.waterDeep}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.92)"
+        opacity={inchesNumOp}
+        leaderFrom={[RICHMOND_JAR_CX - JAR_W / 2 - 36, richWaterTop]}
+        leaderTo={[RICHMOND_JAR_CX - JAR_W / 2, richWaterTop]}
+        leaderColor={PAL.water}
+        fixedNumberReason="NOAA 1991-2020 annual precipitation normal"
+      />
+      <LabelTag
+        text={`${TUCSON_IN.toFixed(1)} in`}
+        x={TUCSON_JAR_CX - JAR_W / 2 - 44}
+        y={tucWaterTop - 26}
+        align="right"
+        color={PAL.waterDeep}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.92)"
+        opacity={inchesNumOp}
+        leaderFrom={[TUCSON_JAR_CX - JAR_W / 2 - 36, tucWaterTop]}
+        leaderTo={[TUCSON_JAR_CX - JAR_W / 2, tucWaterTop]}
+        leaderColor={PAL.water}
+        fixedNumberReason="NOAA 1991-2020 annual precipitation normal"
+      />
+
+      {/* Temperature to RIGHT of each thermometer's colored column top (same as s04!) */}
+      <LabelTag
+        text={`${RICHMOND_F.toFixed(1)} °F`}
+        x={RICHMOND_THERM_CX + 46}
+        y={richThermTop - 26}
+        align="left"
+        color={PAL.warm}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.90)"
+        opacity={tempNumOp}
+        leaderFrom={[RICHMOND_THERM_CX + 38, richThermTop]}
+        leaderTo={[RICHMOND_THERM_CX + THERM_W / 2, richThermTop]}
+        leaderColor={PAL.warm}
+        fixedNumberReason="NOAA 1991-2020 mean annual temperature"
+      />
+      <LabelTag
+        text={`${TUCSON_F.toFixed(1)} °F`}
+        x={TUCSON_THERM_CX + 46}
+        y={tucThermTop - 26}
+        align="left"
+        color={PAL.warm}
+        weight={700}
+        softBackdrop="rgba(247, 241, 227, 0.90)"
+        opacity={tempNumOp}
+        leaderFrom={[TUCSON_THERM_CX + 38, tucThermTop]}
+        leaderTo={[TUCSON_THERM_CX + THERM_W / 2, tucThermTop]}
+        leaderColor={PAL.warm}
+        fixedNumberReason="NOAA 1991-2020 mean annual temperature"
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s12_end_card — shared STEMhop BrandEnd
+// ---------------------------------------------------------------------------
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s08,
+  s08b,
+  s08c,
+  s09,
+  s10,
+  s11,
+  s12_end_card,
+};

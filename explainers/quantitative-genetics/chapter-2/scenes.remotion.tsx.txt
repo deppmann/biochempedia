@@ -1,0 +1,4374 @@
+// ===== constants.ts =====
+// Shared deterministic geometry, palette, easing, and actor specs for pf-quantitative-genetics-2 ("Response to Selection").
+
+export const STAGE_W = 1920;
+export const STAGE_H = 1080;
+
+// One color, one meaning across the whole film.
+export const PALETTE = {
+  chalk: "#F6F2E8", // Starting average (avg pennant) & selection differential S
+  amber: "#D98218", // High-oil glow, response R, High Oil pennant, high-oil allele bead
+  amberInk: "#9E5306", // High-contrast amber text over pale cream sky
+  amberBright: "#F5B841",
+  amberSoft: "rgba(217, 130, 24, 0.34)",
+  copper: "#F0C674", // Chosen-parents pennant (sel)
+  sage: "#5E8064", // Reverse selection crop after gen 48
+  sageLight: "#86A88B",
+  slateBlue: "#4C6B82", // Alternative allele bead in kernel close-ups
+  slateBlueLight: "#7698B2",
+  walnutDark: "#241911",
+  walnutMid: "#4A3321",
+  walnutEdge: "#6A4B30",
+  inkDark: "#1E1A15",
+  inkWarm: "#382B1E",
+  soilDark: "#4B3520",
+  soilMid: "#6D4E2F",
+  iron: "#2B2622",
+  rain: "rgba(218, 232, 244, 0.62)",
+  cream: "#F4EBD6",
+  scrimDark: "rgba(30, 20, 13, 0.88)",
+} as const;
+
+// Wooden rail permanent horizontal baseline: exactly 1500 px long, centered on 1920.
+export const RAIL = {
+  x0: 210,
+  x1: 1710,
+  width: 1500,
+  topH: 38,
+  apronH: 32,
+  totalH: 70,
+  tableY: 742, // top ledge in walnut shed
+  fieldY: 868, // top ledge in cornfield (leaves clean room for Less oil / More oil / choices below)
+  horizonY: 774, // soil horizon in cornfield.jpg
+  // 100 carved wooden tally pegs along lower front apron
+  pegStartX: 242,
+  pegEndX: 1678,
+  pegCount: 100,
+} as const;
+
+export const pegX = (index: number): number =>
+  RAIL.pegStartX + (index / (RAIL.pegCount - 1)) * (RAIL.pegEndX - RAIL.pegStartX);
+
+// 21-ear stacked hill spec (director note 1):
+// 8 columns: [1, 2, 3, 5, 4, 3, 2, 1] = 21 ears total.
+// Each ear: corn_ear_hero.png rotated upright (tip UP), 78 px wide x 132 px high.
+export const HILL_COUNTS = [1, 2, 3, 5, 4, 3, 2, 1] as const;
+export const HILL_TOTAL_EARS = 21;
+export const EAR_W = 78;
+export const EAR_H = 132;
+// Rotation to turn corn_ear_hero.png (axis angle -9.1 deg) straight upright (tip pointing UP).
+export const EAR_UP_ROT_DEG = -81;
+export const COL_DX = 90; // 12 px daylight gap between adjacent 78 px ears
+export const STACK_STEP_Y = 56; // upper ear peeks 56 px above lower ear
+
+// Mathematical means (in column index units 0..7):
+// Whole hill: (0*1 + 1*2 + 2*3 + 3*5 + 4*4 + 5*3 + 6*2 + 7*1) / 21 = 73 / 21
+export const HILL_MEAN_COL = 73 / 21; // 3.47619
+// Top 3 rightmost chosen ears: cols 6, 6, 7 -> mean = 19 / 3
+export const RIGHT3_MEAN_COL = 19 / 3; // 6.33333
+// Bottom 3 leftmost chosen ears (reverse selection s06): cols 0, 1, 1 -> mean = 2 / 3
+export const LEFT3_MEAN_COL = 2 / 3; // 0.66667
+
+// Color goes with oil: palest ivory (col 0) -> full deep gold (col 7) over the same corn_ear_hero.png.
+export const OIL_COL_FILTERS = [
+  "saturate(0.16) brightness(1.24) contrast(0.90)", // col 0: palest ivory
+  "saturate(0.30) brightness(1.18) contrast(0.93)", // col 1
+  "saturate(0.48) brightness(1.12) contrast(0.96)", // col 2
+  "saturate(0.70) brightness(1.06) contrast(0.99)", // col 3
+  "saturate(0.96) brightness(1.00) contrast(1.02)", // col 4
+  "saturate(1.24) brightness(0.95) contrast(1.05)", // col 5
+  "saturate(1.56) brightness(0.90) contrast(1.09) sepia(0.10)", // col 6
+  "saturate(1.95) brightness(0.83) contrast(1.15) sepia(0.22)", // col 7: full deep gold
+] as const;
+
+export const UNTESTED_EAR_FILTER = "saturate(0.38) brightness(1.14) contrast(0.94)";
+
+export interface HillEarSpec {
+  id: number;
+  col: number; // 0..7
+  row: number; // 0 = bottom (resting on rail), up to count-1
+  /** Horizontal offset relative to the hill's meanX. */
+  dxFromMean: number;
+  /** Vertical offset of the ear's bottom-center above the rail top ledge (negative = up). */
+  bottomOffsetY: number;
+  /** True for the 3 rightmost ears (cols 6, 6, 7). */
+  isRight3: boolean;
+  /** Index 0..2 among the 3 rightmost ears. */
+  rightPickIdx: number;
+  /** True for the 3 leftmost ears (cols 0, 1, 1). */
+  isLeft3: boolean;
+  /** Index 0..2 among the 3 leftmost ears. */
+  leftPickIdx: number;
+  /** Deterministic emerge order from the burlap sack in s01. */
+  sackOrder: number;
+}
+
+export const HILL_EARS: HillEarSpec[] = (() => {
+  const ears: HillEarSpec[] = [];
+  let id = 0;
+  let rightIdx = 0;
+  let leftIdx = 0;
+  for (let col = 0; col < HILL_COUNTS.length; col++) {
+    const count = HILL_COUNTS[col];
+    for (let row = 0; row < count; row++) {
+      const isRight3 = col >= 6;
+      const isLeft3 = col <= 1;
+      ears.push({
+        id,
+        col,
+        row,
+        dxFromMean: (col - HILL_MEAN_COL) * COL_DX,
+        bottomOffsetY: -row * STACK_STEP_Y,
+        isRight3,
+        rightPickIdx: isRight3 ? rightIdx++ : -1,
+        isLeft3,
+        leftPickIdx: isLeft3 ? leftIdx++ : -1,
+        sackOrder: id,
+      });
+      id++;
+    }
+  }
+  return ears;
+})();
+
+// Canonical fixed scale for S and R derived directly from the 21-ear hill geometry!
+export const AVG_X = 780; // Starting population mean (s01–s05, s10 reprise)
+export const S_PX = (RIGHT3_MEAN_COL - HILL_MEAN_COL) * COL_DX; // 257.14 px
+export const SEL_X = AVG_X + S_PX; // 1037.14 px
+export const R_EARLY_PX = 0.5 * S_PX; // 128.57 px
+export const OFF_EARLY_X = AVG_X + R_EARLY_PX; // 908.57 px
+export const R_LATE_PX = 0.08 * S_PX; // 20.57 px
+export const OFF_LATE_X = AVG_X + R_LATE_PX; // 800.57 px
+
+// Consistent vertical anchor heights for S and R brackets (leaves room for 52 px letters).
+export const S_BRACKET_Y = 236;
+export const R_BRACKET_Y = 316;
+
+// Reverse-selection (s06) and late-generation positions on the 1500 px rail (210..1710).
+export const REV_S_PX = (HILL_MEAN_COL - LEFT3_MEAN_COL) * COL_DX; // 252.86 px
+export const GEN48_SHED_X = 1130; // Plenty of open table on the left for basket beside "Less oil"
+export const GEN48_FIELD_X = 1220; // Right side of rail in s06 field
+export const GEN48_REV_NEXT_X = GEN48_FIELD_X - 0.5 * REV_S_PX; // Shifted left!
+export const GEN59_X = 1200; // s07 starting hill (SEL = 1457 < 1710)
+export const GEN88_X = GEN59_X + R_LATE_PX; // Only 0.08 * S = 20.6 px shift right!
+export const LOW_OIL_X = 562; // Col 0 left edge sits cleanly at RAIL.x0 = 210
+export const HIGH_OIL_100_X = 1354; // Col 7 right edge sits cleanly at RAIL.x1 = 1710 (84 px gap from Low Oil!)
+
+// Basket & sack geometry in shed scenes (s01, s06)
+export const SACK_X = 185;
+export const SACK_Y = 668;
+export const SACK_W = 285;
+export const BASKET_X = 1690;
+export const LEFT_BASKET_X = 360; // s06 reverse-selection basket beside "Less oil"
+export const BASKET_Y = 638;
+export const BASKET_W = 270;
+
+// Safe layout bounds
+export const SAFE = {
+  xMin: 96,
+  xMax: 1824,
+  yMin: 54,
+  yMax: 1026,
+  hexBlockX: 1785,
+  hexBlockY: 135,
+} as const;
+
+// Deterministic PRNG (Mulberry32) — NO Math.random anywhere.
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+export const smooth01 = (t: number): number => {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+};
+export const easeOutCubic = (t: number): number => {
+  const c = clamp01(t);
+  return 1 - Math.pow(1 - c, 3);
+};
+export const easeInOutCubic = (t: number): number => {
+  const c = clamp01(t);
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+};
+export const easeOutBack = (t: number): number => {
+  const c = clamp01(t);
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(c - 1, 3) + c1 * Math.pow(c - 1, 2);
+};
+export const prog = (frame: number, start: number, dur: number): number =>
+  dur <= 0 ? (frame >= start ? 1 : 0) : clamp01((frame - start) / dur);
+
+// Soft fade helper (~10 frames default).
+export const fadeInOut = (
+  frame: number,
+  enter: number,
+  exit?: number,
+  fadeFrames = 10
+): number => {
+  const a = prog(frame, enter, fadeFrames);
+  if (exit === undefined) return smooth01(a);
+  const b = 1 - prog(frame, exit, fadeFrames);
+  return smooth01(a) * smooth01(b);
+};
+
+// Intrinsic image aspect ratios (width / height).
+export const MEDIA_ASPECT = {
+  burlap_sack: 484 / 278,
+  corn_ear_a: 344 / 192,
+  corn_ear_b: 348 / 194,
+  corn_ear_hero: 972 / 578,
+  corn_kernel: 156 / 200,
+  corn_sprout: 306 / 326,
+  corn_stalk_autumn: 246 / 358,
+  corn_stalk_green: 282 / 360,
+  hand_right: 570 / 298,
+  kernel_tray: 482 / 270,
+  test_tag: 464 / 240,
+  woven_basket: 442 / 312,
+} as const;
+
+// 16 corn stalk slots across the main horizon band for seasonal crops.
+export interface StalkSlot {
+  id: number;
+  x: number;
+  yOffset: number;
+  scale: number;
+  phase: number;
+  flip: boolean;
+}
+
+export const HERO_STALKS: StalkSlot[] = (() => {
+  const rng = mulberry32(1904050);
+  return Array.from({ length: 16 }, (_, i) => {
+    const u = i / 15;
+    return {
+      id: i,
+      x: 560 + u * 680 + (rng() - 0.5) * 18,
+      yOffset: (i % 2 === 0 ? 0 : 12) + rng() * 6,
+      scale: 0.88 + rng() * 0.24,
+      phase: u * Math.PI * 1.4 + rng() * 0.4,
+      flip: rng() > 0.5,
+    };
+  });
+})();
+
+// Right-half stalk slots for s05c allele/weather beat (leaves left side totally clear for 3 big kernels!).
+export const RIGHT_FIELD_STALKS: StalkSlot[] = (() => {
+  const rng = mulberry32(1904051);
+  return Array.from({ length: 14 }, (_, i) => {
+    const u = i / 13;
+    return {
+      id: i,
+      x: 780 + u * 900 + (rng() - 0.5) * 18,
+      yOffset: (i % 2 === 0 ? 0 : 12) + rng() * 6,
+      scale: 0.90 + rng() * 0.24,
+      phase: u * Math.PI * 1.5 + rng() * 0.4,
+      flip: rng() > 0.5,
+    };
+  });
+})();
+
+export const WIDE_STALKS: StalkSlot[] = (() => {
+  const rng = mulberry32(2007008);
+  return Array.from({ length: 22 }, (_, i) => {
+    const u = i / 21;
+    return {
+      id: i,
+      x: 165 + u * 1590 + (rng() - 0.5) * 24,
+      yOffset: (i % 3) * 8 + rng() * 5,
+      scale: 0.84 + rng() * 0.26,
+      phase: u * Math.PI * 2.1 + rng() * 0.3,
+      flip: rng() > 0.5,
+    };
+  });
+})();
+
+// Low green corn rows at the distant horizon (never tall stalks behind a hill of ears!).
+export const HORIZON_ROW_SLOTS: StalkSlot[] = (() => {
+  const rng = mulberry32(2026122);
+  return Array.from({ length: 28 }, (_, i) => {
+    const u = i / 27;
+    return {
+      id: i,
+      x: 140 + u * 1640 + (rng() - 0.5) * 14,
+      yOffset: (i % 2) * 3,
+      scale: 0.85 + rng() * 0.3,
+      phase: u * Math.PI * 2.4 + rng() * 0.4,
+      flip: rng() > 0.5,
+    };
+  });
+})();
+
+// Reverse-selection smaller patch (front left of field in s06).
+export const REVERSE_STALKS: StalkSlot[] = (() => {
+  const rng = mulberry32(1948064);
+  return Array.from({ length: 8 }, (_, i) => ({
+    id: i,
+    x: 240 + (i / 7) * 380 + (rng() - 0.5) * 12,
+    yOffset: (i % 2) * 10 + 18,
+    scale: 0.82 + rng() * 0.14,
+    phase: i * 0.45 + rng() * 0.3,
+    flip: rng() > 0.5,
+  }));
+})();
+
+// 36 kernels in a 6x6 grid for the cedar tray in s09.
+// Starts 18 gold / 18 blue; changes one by one until 33 gold / 3 blue remain!
+export interface TrayKernelSlot {
+  id: number;
+  row: number;
+  col: number;
+  /** Deterministic flip rank 0..35 (ranks 18..32 flip from blue -> gold; ranks 33..35 stay blue!). */
+  flipOrder: number;
+  initiallyGold: boolean;
+  rotDeg: number;
+  jitterX: number;
+  jitterY: number;
+}
+
+export const TRAY_KERNELS: TrayKernelSlot[] = (() => {
+  const rng = mulberry32(2026099);
+  const total = 36;
+  const ids = Array.from({ length: total }, (_, i) => i);
+  for (let i = total - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  const rank = new Array<number>(total);
+  ids.forEach((id, idx) => {
+    rank[id] = idx;
+  });
+
+  return Array.from({ length: total }, (_, i) => {
+    const row = Math.floor(i / 6);
+    const col = i % 6;
+    const r = rank[i];
+    return {
+      id: i,
+      row,
+      col,
+      flipOrder: r,
+      initiallyGold: r < 18,
+      rotDeg: (rng() - 0.5) * 14,
+      jitterX: (rng() - 0.5) * 7,
+      jitterY: (rng() - 0.5) * 5,
+    };
+  });
+})();
+
+// Maps generation 0..105 -> High Oil hill meanX along the 1500 px rail.
+export function genToHillMeanX(gen: number): number {
+  if (gen <= 0) return AVG_X; // 780
+  if (gen <= 9) return lerp(AVG_X, OFF_EARLY_X, gen / 9); // 780 -> 909
+  if (gen <= 48) return lerp(OFF_EARLY_X, GEN48_FIELD_X, (gen - 9) / 39); // 909 -> 1220
+  if (gen <= 59) return lerp(GEN48_FIELD_X, GEN59_X, (gen - 48) / 11);
+  if (gen <= 88) return lerp(GEN59_X, GEN88_X, (gen - 59) / 29);
+  if (gen <= 100) return lerp(GEN88_X, HIGH_OIL_100_X, (gen - 88) / 12);
+  return HIGH_OIL_100_X;
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== world.tsx =====
+import React from "react";
+import { Img, useScene } from "../../engine/src";
+import {
+  EAR_H,
+  EAR_UP_ROT_DEG,
+  EAR_W,
+  HILL_EARS,
+  type HillEarSpec,
+  MEDIA_ASPECT,
+  OIL_COL_FILTERS,
+  PALETTE,
+  RAIL,
+  type StalkSlot,
+  UNTESTED_EAR_FILTER,
+  clamp01,
+  lerp,
+  smooth01,
+} from "./constants";
+import { SvgImg } from "./svgimg";
+
+// ------------------------------------------------------------------ Backgrounds
+
+/** Walnut sorting shed plate — ALWAYS drawn at 1.07x cover size so no pale paper edge is ever in frame. */
+export const WalnutShedBg: React.FC<{
+  opacity?: number;
+  lightTint?: string;
+  vignette?: number;
+}> = ({ opacity = 1, lightTint, vignette = 0.22 }) => {
+  const { mediaSrc } = useScene();
+  const s = 1.07;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        backgroundColor: PALETTE.walnutDark,
+      }}
+    >
+      <Img
+        src={mediaSrc("walnut_shed.jpg") ?? ""}
+        style={{
+          position: "absolute",
+          left: "50%",
+          top: "50%",
+          width: 1920 * s,
+          height: 1080 * s,
+          marginLeft: (-1920 * s) / 2,
+          marginTop: (-1080 * s) / 2,
+          objectFit: "cover",
+        }}
+      />
+      {lightTint ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: lightTint,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+      {vignette > 0 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `radial-gradient(ellipse 78% 72% at 48% 52%, rgba(20,12,6,0) 40%, rgba(20,12,6,${vignette}) 100%)`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+export type SeasonTone =
+  | "morning"
+  | "spring"
+  | "summer"
+  | "autumn"
+  | "lateAfternoon"
+  | "goldenHour"
+  | "overcast";
+
+const SEASON_WASH: Record<SeasonTone, { top: string; mid: string; ground: string }> = {
+  morning: {
+    top: "rgba(218, 232, 238, 0.14)",
+    mid: "rgba(248, 238, 214, 0.08)",
+    ground: "rgba(62, 42, 24, 0.06)",
+  },
+  spring: {
+    top: "rgba(182, 224, 198, 0.24)",
+    mid: "rgba(214, 240, 206, 0.16)",
+    ground: "rgba(42, 58, 32, 0.08)",
+  },
+  summer: {
+    top: "rgba(255, 244, 202, 0.22)",
+    mid: "rgba(255, 236, 178, 0.18)",
+    ground: "rgba(88, 60, 24, 0.05)",
+  },
+  autumn: {
+    top: "rgba(240, 184, 92, 0.26)",
+    mid: "rgba(232, 168, 72, 0.20)",
+    ground: "rgba(110, 62, 20, 0.12)",
+  },
+  lateAfternoon: {
+    top: "rgba(218, 158, 88, 0.30)",
+    mid: "rgba(202, 134, 68, 0.22)",
+    ground: "rgba(76, 44, 18, 0.16)",
+  },
+  goldenHour: {
+    top: "rgba(245, 166, 62, 0.34)",
+    mid: "rgba(240, 148, 48, 0.26)",
+    ground: "rgba(88, 44, 12, 0.16)",
+  },
+  overcast: {
+    top: "rgba(78, 96, 114, 0.56)",
+    mid: "rgba(96, 112, 126, 0.44)",
+    ground: "rgba(38, 48, 56, 0.32)",
+  },
+};
+
+/** Full-frame painted cornfield background. NO flat yellow sun discs, NO flat blue cloud drawings anywhere. */
+export const CornfieldBg: React.FC<{
+  opacity?: number;
+  tone?: SeasonTone;
+  toneMix?: { from: SeasonTone; to: SeasonTone; t: number };
+  pulseSeason?: number; // 0..1 spring->autumn cycle flash for timelapses
+  /** Optional thin slanting gray rain streaks (0..1 opacity). */
+  rainOpacity?: number;
+  rainFrame?: number;
+  /** Optional horizontal x-bounds for rain streaks (defaults to full frame). */
+  rainBounds?: [number, number];
+}> = ({
+  opacity = 1,
+  tone = "morning",
+  toneMix,
+  pulseSeason,
+  rainOpacity = 0,
+  rainFrame = 0,
+  rainBounds = [0, 1920],
+}) => {
+  const { mediaSrc } = useScene();
+  const base = SEASON_WASH[tone];
+  const mixFrom = toneMix ? SEASON_WASH[toneMix.from] : base;
+  const mixTo = toneMix ? SEASON_WASH[toneMix.to] : base;
+  const mixT = toneMix ? clamp01(toneMix.t) : 0;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", opacity }}>
+      <Img
+        src={mediaSrc("cornfield.jpg") ?? ""}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+        }}
+      />
+      {toneMix ? (
+        <>
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: 1 - mixT,
+              background: `linear-gradient(180deg, ${mixFrom.top} 0%, ${mixFrom.mid} 68%, ${mixFrom.ground} 100%)`,
+              pointerEvents: "none",
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: mixT,
+              background: `linear-gradient(180deg, ${mixTo.top} 0%, ${mixTo.mid} 68%, ${mixTo.ground} 100%)`,
+              pointerEvents: "none",
+            }}
+          />
+        </>
+      ) : (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `linear-gradient(180deg, ${base.top} 0%, ${base.mid} 68%, ${base.ground} 100%)`,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+      {pulseSeason !== undefined && pulseSeason > 0 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: Math.sin(clamp01(pulseSeason) * Math.PI) * 0.24,
+            background:
+              pulseSeason < 0.45
+                ? "linear-gradient(180deg, rgba(164, 214, 178, 0.7) 0%, rgba(210, 236, 198, 0.35) 70%, rgba(46, 58, 34, 0.08) 100%)"
+                : "linear-gradient(180deg, rgba(242, 176, 72, 0.85) 0%, rgba(235, 160, 58, 0.4) 70%, rgba(96, 52, 18, 0.14) 100%)",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+      {rainOpacity > 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: rainOpacity }}
+        >
+          {Array.from({ length: 48 }, (_, i) => {
+            const u = (i * 0.61803398875) % 1;
+            const span = rainBounds[1] - rainBounds[0];
+            const rx = rainBounds[0] + u * span - ((rainFrame * 3.2 + i * 29) % 44);
+            const ry = ((rainFrame * 18 + i * 97) % 880) - 60;
+            const len = 34 + (i % 4) * 12;
+            return (
+              <line
+                key={i}
+                x1={rx}
+                y1={ry}
+                x2={rx - len * 0.28}
+                y2={ry + len}
+                stroke={PALETTE.rain}
+                strokeWidth={i % 3 === 0 ? 2.2 : 1.5}
+                strokeLinecap="round"
+              />
+            );
+          })}
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Soil foreground cover strip
+
+export const SoilForegroundStrip: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => (
+  <svg
+    width={1920}
+    height={1080}
+    viewBox="0 0 1920 1080"
+    style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+  >
+    <defs>
+      <linearGradient id="soilFeather" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stopColor="#6E5234" stopOpacity="0" />
+        <stop offset="28%" stopColor="#6A4B2E" stopOpacity="0.72" />
+        <stop offset="68%" stopColor="#5D4126" stopOpacity="0.58" />
+        <stop offset="100%" stopColor="#553B23" stopOpacity="0" />
+      </linearGradient>
+    </defs>
+    <path
+      d="M 0 770 Q 240 765 480 771 T 960 769 T 1440 772 T 1920 768 L 1920 816 L 0 816 Z"
+      fill="url(#soilFeather)"
+    />
+    <path
+      d="M 0 783 Q 260 779 520 785 T 1040 782 T 1560 786 T 1920 782"
+      stroke="rgba(54, 36, 18, 0.34)"
+      strokeWidth={2}
+      fill="none"
+    />
+  </svg>
+);
+
+// ------------------------------------------------------------------ Corn Crops (never shrink!)
+
+export const CropRow: React.FC<{
+  slots: StalkSlot[];
+  /** 0 = bare soil, 0..0.42 = sprout rising, 0.42..0.72 = green stalk, 0.72..1 = autumn stalk. */
+  growth: number;
+  baseY?: number;
+  windFrame: number;
+  windStrength?: number;
+  opacity?: number;
+  heightScale?: number;
+  /** Slight sage tint for reverse-selection patch in s06. */
+  sageTint?: boolean;
+}> = ({
+  slots,
+  growth,
+  baseY = RAIL.horizonY + 6,
+  windFrame,
+  windStrength = 0.018,
+  opacity = 1,
+  heightScale = 1,
+  sageTint = false,
+}) => {
+  const { mediaSrc } = useScene();
+  if (growth <= 0.01 || opacity <= 0.01) return null;
+
+  const sproutIn = smooth01(growth / 0.34);
+  const sproutOut = growth < 0.42 ? 1 : 1 - smooth01((growth - 0.42) / 0.16);
+  const greenIn = smooth01((growth - 0.36) / 0.22);
+  const greenOut = growth < 0.72 ? 1 : 1 - smooth01((growth - 0.72) / 0.16);
+  const autumnIn = smooth01((growth - 0.70) / 0.20);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {slots.map((s) => {
+        const y = baseY + s.yOffset;
+        const wave = Math.sin(windFrame * 0.095 - s.x * 0.0085 + s.phase);
+        const swayDeg = wave * (windStrength * 180) * clamp01(growth * 1.4);
+
+        const sproutH = 115 * s.scale * heightScale * lerp(0.18, 1, smooth01(growth / 0.36));
+        const sproutW = sproutH * MEDIA_ASPECT.corn_sprout;
+        const greenH = 265 * s.scale * heightScale * lerp(0.45, 1, smooth01((growth - 0.32) / 0.32));
+        const greenW = greenH * MEDIA_ASPECT.corn_stalk_green;
+        const autumnH = 265 * s.scale * heightScale;
+        const autumnW = autumnH * MEDIA_ASPECT.corn_stalk_autumn;
+        const flipSign = s.flip ? -1 : 1;
+
+        return (
+          <div
+            key={s.id}
+            style={{
+              position: "absolute",
+              left: s.x,
+              top: y,
+              width: 0,
+              height: 0,
+            }}
+          >
+            {sproutOut > 0.01 ? (
+              <Img
+                src={mediaSrc("corn_sprout.png") ?? ""}
+                style={{
+                  position: "absolute",
+                  left: -sproutW / 2,
+                  top: -sproutH,
+                  width: sproutW,
+                  height: sproutH,
+                  opacity: sproutIn * sproutOut,
+                  transformOrigin: "50% 100%",
+                  transform: `rotate(${swayDeg * 0.7}deg) scaleX(${flipSign})`,
+                  filter: sageTint ? "hue-rotate(28deg) saturate(0.72)" : undefined,
+                }}
+              />
+            ) : null}
+            {greenIn > 0.01 && greenOut > 0.01 ? (
+              <Img
+                src={mediaSrc("corn_stalk_green.png") ?? ""}
+                style={{
+                  position: "absolute",
+                  left: -greenW / 2,
+                  top: -greenH,
+                  width: greenW,
+                  height: greenH,
+                  opacity: greenIn * greenOut,
+                  transformOrigin: "50% 100%",
+                  transform: `rotate(${swayDeg}deg) scaleX(${flipSign})`,
+                  filter: sageTint ? "hue-rotate(28deg) saturate(0.72)" : undefined,
+                }}
+              />
+            ) : null}
+            {autumnIn > 0.01 ? (
+              <Img
+                src={mediaSrc("corn_stalk_autumn.png") ?? ""}
+                style={{
+                  position: "absolute",
+                  left: -autumnW / 2,
+                  top: -autumnH,
+                  width: autumnW,
+                  height: autumnH,
+                  opacity: autumnIn,
+                  transformOrigin: "50% 100%",
+                  transform: `rotate(${swayDeg}deg) scaleX(${flipSign})`,
+                  filter: sageTint ? "hue-rotate(85deg) saturate(0.55) brightness(0.95)" : undefined,
+                }}
+              />
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Low Horizon Green Rows (never tall behind ears!)
+
+export const LowHorizonRows: React.FC<{
+  slots: StalkSlot[];
+  /** 0 = bare soil, 1 = full low green row (max ~40 px tall at horizon!). */
+  growth: number;
+  baseY?: number;
+  windFrame: number;
+  windStrength?: number;
+  opacity?: number;
+  /** Optional warm/golden hue shift for autumn/late season rows (0 = green, 1 = autumn gold-green). */
+  autumnShift?: number;
+  sageTint?: boolean;
+}> = ({
+  slots,
+  growth,
+  baseY = RAIL.horizonY + 4,
+  windFrame,
+  windStrength = 0.018,
+  opacity = 1,
+  autumnShift = 0,
+  sageTint = false,
+}) => {
+  const { mediaSrc } = useScene();
+  if (growth <= 0.01 || opacity <= 0.01) return null;
+  const g = clamp01(growth);
+  const sep = (autumnShift * 0.45).toFixed(2);
+  const hue = sageTint ? "hue-rotate(36deg) saturate(0.72)" : autumnShift > 0.02 ? `sepia(${sep}) saturate(1.15)` : undefined;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {slots.map((s) => {
+        const y = baseY + s.yOffset;
+        const wave = Math.sin(windFrame * 0.1 - s.x * 0.009 + s.phase);
+        const swayDeg = wave * (windStrength * 140) * g;
+        // Strictly capped at 26..42 px tall so rows stay low at the horizon and never cut behind ears!
+        const h = lerp(6, 38 * s.scale, smooth01(g));
+        const w = h * MEDIA_ASPECT.corn_sprout;
+        const flipSign = s.flip ? -1 : 1;
+        return (
+          <Img
+            key={s.id}
+            src={mediaSrc("corn_sprout.png") ?? ""}
+            style={{
+              position: "absolute",
+              left: s.x - w / 2,
+              top: y - h,
+              width: w,
+              height: h,
+              opacity: smooth01(g * 1.6),
+              transformOrigin: "50% 100%",
+              transform: `rotate(${swayDeg}deg) scaleX(${flipSign})`,
+              filter: hue,
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Wooden Rail (1500 px, oil ONLY — gen ticks moved under "Gen"!)
+
+export const WoodenRail: React.FC<{
+  topY: number;
+  litPegs?: number;
+  showCounterMarkup?: boolean;
+  showPlusArrow?: boolean;
+  opacity?: number;
+}> = ({ topY, opacity = 1 }) => {
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        opacity,
+      }}
+    >
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <linearGradient id="railTopGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#6B5038" />
+            <stop offset="45%" stopColor="#7C5A37" />
+            <stop offset="100%" stopColor="#94652C" />
+          </linearGradient>
+          <linearGradient id="railApronGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#3D2A1B" />
+            <stop offset="100%" stopColor="#26190F" />
+          </linearGradient>
+        </defs>
+        <rect
+          x={RAIL.x0 + 8}
+          y={topY + RAIL.totalH - 2}
+          width={RAIL.width - 16}
+          height={12}
+          rx={6}
+          fill="rgba(22, 13, 6, 0.42)"
+        />
+        <rect
+          x={RAIL.x0 - 8}
+          y={topY - 2}
+          width={14}
+          height={RAIL.totalH + 4}
+          rx={3}
+          fill={PALETTE.iron}
+        />
+        <rect
+          x={RAIL.x1 - 6}
+          y={topY - 2}
+          width={14}
+          height={RAIL.totalH + 4}
+          rx={3}
+          fill={PALETTE.iron}
+        />
+        <rect
+          x={RAIL.x0}
+          y={topY}
+          width={RAIL.width}
+          height={RAIL.topH}
+          rx={4}
+          fill="url(#railTopGrad)"
+          stroke="#2A1C11"
+          strokeWidth={2}
+        />
+        <line
+          x1={RAIL.x0 + 24}
+          y1={topY + 11}
+          x2={RAIL.x1 - 24}
+          y2={topY + 11}
+          stroke="rgba(42, 26, 12, 0.25)"
+          strokeWidth={2}
+        />
+        <line
+          x1={RAIL.x0 + 60}
+          y1={topY + 25}
+          x2={RAIL.x1 - 80}
+          y2={topY + 25}
+          stroke="rgba(244, 214, 152, 0.14)"
+          strokeWidth={2}
+        />
+        <rect
+          x={RAIL.x0}
+          y={topY + RAIL.topH - 2}
+          width={RAIL.width}
+          height={RAIL.apronH + 2}
+          rx={3}
+          fill="url(#railApronGrad)"
+          stroke="#1B120B"
+          strokeWidth={2}
+        />
+        <line
+          x1={RAIL.x0 + 6}
+          y1={topY + 2}
+          x2={RAIL.x1 - 6}
+          y2={topY + 2}
+          stroke="rgba(246, 226, 186, 0.34)"
+          strokeWidth={2}
+        />
+      </svg>
+    </div>
+  );
+};
+
+// "Less oil" and "More oil" labels at the two ends of the 1500 px rail.
+export const RailEndLabels: React.FC<{ topY: number; opacity?: number }> = ({
+  topY,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const labelY = topY + RAIL.totalH + 14;
+  return (
+    <>
+      <SceneLabel
+        text="Less oil"
+        x={RAIL.x0}
+        y={labelY}
+        align="center"
+        darkBackdrop
+        scrim
+        opacity={opacity}
+      />
+      <SceneLabel
+        text="More oil"
+        x={RAIL.x1}
+        y={labelY}
+        align="center"
+        darkBackdrop
+        scrim
+        opacity={opacity}
+      />
+    </>
+  );
+};
+
+// Live generation counter at TOP LEFT directly after the word "Gen", with a thin 420 px row of 100 ticks underneath!
+// Only digits sit inside data-counter={counterName}!
+export const GenCounterBadge: React.FC<{
+  count: number;
+  darkBackdrop?: boolean;
+  opacity?: number;
+  showPlus?: boolean;
+  x?: number;
+  y?: number;
+  counterName?: string;
+}> = ({
+  count,
+  darkBackdrop = false,
+  opacity = 1,
+  showPlus = false,
+  x = 130,
+  y = 64,
+  counterName = "gen",
+}) => {
+  const n = Math.round(count);
+  if (n < 0 || n > 100) {
+    throw new Error(`GenCounterBadge: count=${n} out of [0, 100]`);
+  }
+  if (opacity <= 0.01) return null;
+  const textColor = darkBackdrop ? PALETTE.cream : PALETTE.inkDark;
+  const tickRowW = 420;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "flex-start",
+        gap: 8,
+        padding: darkBackdrop ? "6px 16px 10px 16px" : "0px",
+        borderRadius: darkBackdrop ? 8 : 0,
+        backgroundColor: darkBackdrop ? PALETTE.scrimDark : "transparent",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
+        <span
+          style={{
+            fontFamily: "'Avenir Next', system-ui, sans-serif",
+            fontSize: 46,
+            fontWeight: 700,
+            lineHeight: 1.1,
+            color: textColor,
+            textShadow: darkBackdrop ? "none" : "0 1px 6px rgba(248, 242, 228, 0.78)",
+          }}
+        >
+          Gen
+        </span>
+        <span
+          data-counter={counterName}
+          data-total="100"
+          style={{
+            fontFamily: "'Avenir Next', system-ui, sans-serif",
+            fontSize: 46,
+            fontWeight: 700,
+            lineHeight: 1.1,
+            color: textColor,
+            fontVariantNumeric: "tabular-nums",
+            textShadow: darkBackdrop ? "none" : "0 1px 6px rgba(248, 242, 228, 0.78)",
+          }}
+        >
+          {n}
+        </span>
+        {showPlus ? (
+          <span
+            style={{
+              fontFamily: "'Avenir Next', system-ui, sans-serif",
+              fontSize: 46,
+              fontWeight: 700,
+              lineHeight: 1.1,
+              color: darkBackdrop ? PALETTE.amberBright : PALETTE.amberInk,
+              marginLeft: -8,
+            }}
+          >
+            +
+          </span>
+        ) : null}
+      </div>
+
+      {/* Thin 420 px row of 100 generation ticks directly beneath "Gen" */}
+      <div
+        style={{
+          position: "relative",
+          width: tickRowW,
+          height: 16,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          padding: "2px 4px",
+          borderRadius: 4,
+          backgroundColor: darkBackdrop ? "rgba(18, 12, 7, 0.72)" : "rgba(46, 33, 20, 0.24)",
+          border: darkBackdrop
+            ? "1px solid rgba(244, 235, 214, 0.22)"
+            : "1px solid rgba(38, 26, 14, 0.36)",
+          boxSizing: "border-box",
+        }}
+      >
+        {Array.from({ length: RAIL.pegCount }, (_, i) => {
+          const isLit = i < n;
+          return (
+            <div
+              key={i}
+              data-counted={isLit ? counterName : `${counterName}-rest`}
+              style={{
+                width: 2.5,
+                height: 10,
+                borderRadius: 1,
+                backgroundColor: isLit
+                  ? PALETTE.amber
+                  : darkBackdrop
+                  ? "rgba(244, 235, 214, 0.28)"
+                  : "rgba(38, 26, 14, 0.34)",
+              }}
+            />
+          );
+        })}
+        {showPlus ? (
+          <svg
+            width={14}
+            height={16}
+            viewBox="0 0 14 16"
+            style={{
+              position: "absolute",
+              right: -20,
+              top: 0,
+            }}
+          >
+            <polyline
+              points="3,3 10,8 3,13"
+              fill="none"
+              stroke={darkBackdrop ? PALETTE.amberBright : PALETTE.amberInk}
+              strokeWidth={3}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Upright Corn Ear (78 x 132 px)
+
+/** Director: the color of an ear tells its oil, so it follows the PLACE on the rail (less oil left, more oil right), not the place in its own hill. */
+const OIL_STOPS = [
+  [0.16, 1.24, 0.9, 0], [0.3, 1.18, 0.93, 0], [0.48, 1.12, 0.96, 0], [0.7, 1.06, 0.99, 0],
+  [0.96, 1.0, 1.02, 0], [1.24, 0.95, 1.05, 0], [1.56, 0.9, 1.09, 0.1], [1.95, 0.83, 1.15, 0.22],
+];
+const oilFilterAt = (x: number): string => {
+  const u = clamp01((x - 330) / (1640 - 330)) * 7;
+  const k = Math.min(6, Math.floor(u));
+  const v = OIL_STOPS[k].map((a, i) => lerp(a, OIL_STOPS[k + 1][i], u - k).toFixed(3));
+  return `saturate(${v[0]}) brightness(${v[1]}) contrast(${v[2]}) sepia(${v[3]})`;
+};
+
+export const UprightCornEar: React.FC<{
+  /** Center X of the ear slot. */
+  x: number;
+  /** Bottom Y of the ear slot (where cob base rests on the rail). */
+  bottomY: number;
+  /** Oil column 0 (palest ivory) .. 7 (full deep gold). */
+  col: number;
+  /** 0 = untested uniform pale ivory; 1 = full oil color gradient. */
+  oilTinted?: number;
+  /** Optional extra rotation offset in degrees (e.g. tossing into basket). */
+  rotOffsetDeg?: number;
+  /** Optional highlight ring around the ear (copper/amber/sage). */
+  ringColor?: string;
+  /** Extra warm glow behind ear (e.g. s01 lifting into basket). */
+  glow?: number;
+  /** Shadow/ghost appearance for previous generation hill. */
+  shadow?: boolean;
+  /** Tint entire ear sage slightly (optional reverse selection). */
+  sageTint?: boolean;
+  opacity?: number;
+  scale?: number;
+  zIndex?: number;
+  /** resting place on the rail; gives the color */
+  railX?: number;
+}> = ({
+  x,
+  bottomY,
+  col,
+  oilTinted = 1,
+  rotOffsetDeg = 0,
+  ringColor,
+  glow = 0,
+  shadow = false,
+  sageTint = false,
+  opacity = 1,
+  scale = 1,
+  zIndex = 10,
+  railX,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+
+  const imgW = EAR_H; // 132 px along cob axis (rotated upright becomes height!)
+  const imgH = imgW / MEDIA_ASPECT.corn_ear_hero; // ~78.5 px across cob (rotated upright becomes width!)
+  const targetFilter = railX === undefined ? OIL_COL_FILTERS[Math.max(0, Math.min(7, col))] : oilFilterAt(railX);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - EAR_W / 2,
+        top: bottomY - EAR_H,
+        width: EAR_W,
+        height: EAR_H,
+        transformOrigin: "50% 100%",
+        transform: `rotate(${rotOffsetDeg}deg) scale(${scale})`,
+        opacity,
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      {glow > 0.02 && !shadow ? (
+        <div
+          style={{
+            position: "absolute",
+            left: -14,
+            top: -10,
+            right: -14,
+            bottom: -4,
+            borderRadius: "50%",
+            background: `radial-gradient(ellipse at 50% 50%, rgba(245, 184, 65, ${
+              0.58 * glow
+            }) 0%, rgba(245, 184, 65, 0) 72%)`,
+          }}
+        />
+      ) : null}
+      {ringColor && !shadow ? (
+        <div
+          style={{
+            position: "absolute",
+            left: -4,
+            top: -4,
+            right: -4,
+            bottom: 0,
+            borderRadius: 42,
+            border: `4px solid ${ringColor}`,
+            boxShadow: `0 0 12px ${ringColor}`,
+          }}
+        />
+      ) : null}
+      {/* Untested base layer when crossfading oil tint on test */}
+      {oilTinted < 0.99 && !shadow ? (
+        <Img
+          src={mediaSrc("corn_ear_hero.png") ?? ""}
+          style={{
+            position: "absolute",
+            left: (EAR_W - imgW) / 2,
+            top: (EAR_H - imgH) / 2,
+            width: imgW,
+            height: imgH,
+            transform: `rotate(${EAR_UP_ROT_DEG}deg)`,
+            filter: UNTESTED_EAR_FILTER,
+            opacity: 1 - oilTinted,
+          }}
+        />
+      ) : null}
+      <Img
+        src={mediaSrc("corn_ear_hero.png") ?? ""}
+        style={{
+          position: "absolute",
+          left: (EAR_W - imgW) / 2,
+          top: (EAR_H - imgH) / 2,
+          width: imgW,
+          height: imgH,
+          transform: `rotate(${EAR_UP_ROT_DEG}deg)`,
+          filter: shadow
+            ? "saturate(0.18) brightness(1.06) opacity(0.32)"
+            : sageTint
+            ? "hue-rotate(62deg) saturate(0.72) brightness(0.96)"
+            : targetFilter,
+          opacity: shadow ? 1 : oilTinted,
+        }}
+      />
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Full 21-Ear Stacked Hill
+
+export const EarHill: React.FC<{
+  /** Horizontal X of the hill's exact mathematical mean (center of mass). */
+  meanX: number;
+  /** Rail top ledge Y where the bottom ears rest. */
+  railY: number;
+  /** Draw as pale ghost shadow behind a newer hill. */
+  shadow?: boolean;
+  /** 0..1 reveal of oil color tint (0 = uniform pale ivory, 1 = full ivory->gold gradient). */
+  oilTinted?: number;
+  /** Optional custom per-ear override (position/lift/rotation/ring/glow/opacity). */
+  overrideEar?: (ear: HillEarSpec, baseX: number, baseBottomY: number) => {
+    x?: number;
+    bottomY?: number;
+    rotOffsetDeg?: number;
+    ringColor?: string;
+    glow?: number;
+    opacity?: number;
+    scale?: number;
+    zIndex?: number;
+  } | null;
+  opacity?: number;
+  sageTint?: boolean;
+  zBase?: number;
+}> = ({
+  meanX,
+  railY,
+  shadow = false,
+  oilTinted = 1,
+  overrideEar,
+  opacity = 1,
+  sageTint = false,
+  zBase = 10,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {HILL_EARS.map((ear) => {
+        const baseX = meanX + ear.dxFromMean;
+        const baseBottomY = railY + ear.bottomOffsetY;
+        const ov = overrideEar ? overrideEar(ear, baseX, baseBottomY) : null;
+        if (ov && ov.opacity !== undefined && ov.opacity <= 0.01) return null;
+        return (
+          <UprightCornEar
+            key={ear.id}
+            x={ov?.x ?? baseX}
+            bottomY={ov?.bottomY ?? baseBottomY}
+            col={ear.col}
+            railX={baseX}
+            oilTinted={oilTinted}
+            rotOffsetDeg={ov?.rotOffsetDeg ?? 0}
+            ringColor={ov?.ringColor}
+            glow={ov?.glow ?? 0}
+            shadow={shadow}
+            sageTint={sageTint}
+            opacity={ov?.opacity ?? 1}
+            scale={ov?.scale ?? 1}
+            // Upper ears sit slightly behind lower ears so the bottom ear sits solidly on the rail
+            // and every ear tip peeks clearly upward by 56 px!
+            zIndex={ov?.zIndex ?? zBase + (5 - ear.row)}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Pennant Pole
+
+export type PennantRole = "avg" | "sel" | "off" | "rev" | "veiled";
+
+const PENNANT_COLORS: Record<
+  PennantRole,
+  { fill: string; stroke: string; text: string; width: number }
+> = {
+  avg: { fill: PALETTE.chalk, stroke: "#3A3128", text: PALETTE.inkDark, width: 104 },
+  sel: { fill: PALETTE.copper, stroke: "#3A2914", text: PALETTE.inkDark, width: 108 },
+  off: { fill: PALETTE.amber, stroke: "#4A2906", text: PALETTE.chalk, width: 112 },
+  rev: { fill: PALETTE.sage, stroke: "#28382B", text: PALETTE.chalk, width: 108 },
+  veiled: {
+    fill: "rgba(246, 242, 232, 0.36)",
+    stroke: PALETTE.amberBright,
+    text: PALETTE.inkDark,
+    width: 92,
+  },
+};
+
+export const PennantPole: React.FC<{
+  x: number;
+  baseY?: number;
+  topY: number;
+  role: PennantRole;
+  windFrame: number;
+  opacity?: number;
+  dashed?: boolean;
+  showQuestion?: boolean;
+}> = ({
+  x,
+  baseY = RAIL.fieldY + 4,
+  topY,
+  role,
+  windFrame,
+  opacity = 1,
+  dashed = false,
+  showQuestion = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  const c = PENNANT_COLORS[role];
+  const wave1 = Math.sin(windFrame * 0.14 + x * 0.015) * 6;
+  const wave2 = Math.cos(windFrame * 0.11 + x * 0.02) * 5;
+  const flagH = 52;
+  const flagW = c.width;
+  const flagPoints = `M ${x} ${topY + 6} Q ${x + flagW * 0.5} ${topY + 6 + wave1} ${
+    x + flagW
+  } ${topY + flagH * 0.5 + wave2} Q ${x + flagW * 0.5} ${topY + flagH + wave1 * 0.8} ${x} ${
+    topY + flagH
+  } Z`;
+
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <line
+        x1={x}
+        y1={topY}
+        x2={x}
+        y2={baseY}
+        stroke={dashed ? PALETTE.amberBright : PALETTE.iron}
+        strokeWidth={dashed ? 4 : 6}
+        strokeDasharray={dashed ? "10 8" : undefined}
+        strokeLinecap="round"
+      />
+      <circle cx={x} cy={topY} r={6} fill={dashed ? PALETTE.amberBright : "#4A3E33"} />
+      <path
+        d={flagPoints}
+        fill={c.fill}
+        stroke={c.stroke}
+        strokeWidth={dashed ? 3 : 2.8}
+        strokeDasharray={dashed ? "8 6" : undefined}
+        strokeLinejoin="round"
+      />
+      {showQuestion ? (
+        <text
+          x={x + 34}
+          y={topY + 41}
+          textAnchor="middle"
+          fontFamily="'Avenir Next', system-ui, sans-serif"
+          fontSize={38}
+          fontWeight={800}
+          fill={PALETTE.inkDark}
+        >
+          ?
+        </text>
+      ) : null}
+    </svg>
+  );
+};
+
+// ------------------------------------------------------------------ Caliper Brackets (S and R)
+
+export const CaliperBracket: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  color: string;
+  progress?: number;
+  tickDir?: "down" | "up";
+  strokeWidth?: number;
+  rimColor?: string;
+  dashed?: boolean;
+  opacity?: number;
+  tickH?: number;
+}> = ({
+  x1,
+  x2,
+  y,
+  color,
+  progress = 1,
+  tickDir = "down",
+  strokeWidth,
+  rimColor,
+  dashed = false,
+  opacity = 1,
+  tickH = 16,
+}) => {
+  const p = clamp01(progress);
+  if (p <= 0.01 || opacity <= 0.01) return null;
+  const isChalk = color === PALETTE.chalk;
+  const sw = strokeWidth ?? (isChalk ? 7 : 6);
+  const resolvedRim = rimColor ?? (isChalk ? "rgba(28, 20, 12, 0.72)" : "rgba(42, 24, 6, 0.56)");
+  const curX2 = lerp(x1, x2, p);
+  const dy = tickDir === "down" ? tickH : -tickH;
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <path
+        d={`M ${x1} ${y + dy} L ${x1} ${y} L ${curX2} ${y} ${p > 0.96 ? `L ${curX2} ${y + dy}` : ""}`}
+        fill="none"
+        stroke={resolvedRim}
+        strokeWidth={sw + (isChalk ? 6 : 4)}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d={`M ${x1} ${y + dy} L ${x1} ${y} L ${curX2} ${y} ${p > 0.96 ? `L ${curX2} ${y + dy}` : ""}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={sw}
+        strokeDasharray={dashed ? "10 8" : undefined}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {p > 0.96 && !dashed ? (
+        <>
+          <circle cx={x1} cy={y} r={sw * 0.85} fill={color} stroke={resolvedRim} strokeWidth={2} />
+          <circle cx={curX2} cy={y} r={sw * 0.85} fill={color} stroke={resolvedRim} strokeWidth={2} />
+        </>
+      ) : null}
+    </svg>
+  );
+};
+
+// ------------------------------------------------------------------ Single Hand (hand_right.png, natural scale + sleeve extension to right edge!)
+
+export const BasketHandRight: React.FC<{
+  /** Pinch point X (thumb + index tip, ~12% from left edge of hand image). */
+  pinchX: number;
+  /** Pinch point Y (thumb + index tip, ~66% from top edge of hand image). */
+  pinchY: number;
+  /** Natural rendered hand width (never stretched giant!). */
+  width?: number;
+  rotDeg?: number;
+  opacity?: number;
+  zIndex?: number;
+}> = ({ pinchX, pinchY, width = 490, rotDeg = 0, opacity = 1, zIndex = 44 }) => {
+  const { mediaSrc } = useScene();
+  const tipX = pinchX - width * 0.12;
+  if (opacity <= 0.01 || tipX >= 1960) return null;
+  const h = width / MEDIA_ASPECT.hand_right;
+  const topY = pinchY - h * 0.66;
+  const sleeveX = tipX + width * 0.86;
+  const sleeveW = Math.max(0, 1980 - sleeveX);
+  const sleeveTop = topY + h * 0.16;
+  const sleeveH = h * 0.66;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      {/* Seamless linen forearm sleeve extending rightward off the frame edge so the hand stays natural size */}
+      {sleeveW > 4 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: sleeveX,
+            top: sleeveTop,
+            width: sleeveW,
+            height: sleeveH,
+            borderRadius: 6,
+            background:
+              "linear-gradient(180deg, #E8DCC7 0%, #EFE6D5 28%, #D9CBB4 68%, #B8A58C 100%)",
+            boxShadow: "0 12px 18px rgba(18, 10, 4, 0.34), inset 0 4px 10px rgba(255,250,240,0.45), inset 0 -10px 14px rgba(84,64,44,0.28)",
+            borderTop: "2px solid rgba(92,70,46,0.42)",
+            borderBottom: "2px solid rgba(64,46,28,0.48)",
+            transformOrigin: `0px ${sleeveH * 0.5}px`,
+            transform: `rotate(${rotDeg * 0.4}deg)`,
+          }}
+        />
+      ) : null}
+      <Img
+        src={mediaSrc("hand_right.png") ?? ""}
+        style={{
+          position: "absolute",
+          left: tipX,
+          top: topY,
+          width,
+          height: h,
+          transformOrigin: `${width * 0.12}px ${h * 0.66}px`,
+          transform: `rotate(${rotDeg}deg)`,
+          filter: "drop-shadow(0 12px 16px rgba(18, 10, 4, 0.36))",
+        }}
+      />
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Allele Bead
+
+export const AlleleBead: React.FC<{
+  x: number;
+  y: number;
+  radius: number;
+  kind: "gold" | "blue";
+  opacity?: number;
+}> = ({ x, y, radius, kind, opacity = 1 }) => {
+  const fill = kind === "gold" ? PALETTE.amber : PALETTE.slateBlue;
+  const rim = kind === "gold" ? "#4E2A04" : "#21323F";
+  const spec = kind === "gold" ? "#FFE29A" : "#B6D2E6";
+  return (
+    <svg
+      style={{
+        position: "absolute",
+        left: x - radius - 4,
+        top: y - radius - 4,
+        width: (radius + 4) * 2,
+        height: (radius + 4) * 2,
+        pointerEvents: "none",
+        opacity,
+      }}
+      viewBox={`0 0 ${(radius + 4) * 2} ${(radius + 4) * 2}`}
+    >
+      <circle
+        cx={radius + 4}
+        cy={radius + 4}
+        r={radius}
+        fill={fill}
+        stroke={rim}
+        strokeWidth={2.5}
+      />
+      <circle
+        cx={radius + 4 - radius * 0.3}
+        cy={radius + 4 - radius * 0.3}
+        r={radius * 0.28}
+        fill={spec}
+        opacity={0.78}
+      />
+    </svg>
+  );
+};
+
+// ------------------------------------------------------------------ Woven Basket split back/front
+
+export const WovenBasketBack: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  opacity?: number;
+}> = ({ x, y, width, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const h = width / MEDIA_ASPECT.woven_basket;
+  return (
+    <Img
+      src={mediaSrc("woven_basket.png") ?? ""}
+      style={{
+        position: "absolute",
+        left: x - width / 2,
+        top: y - h / 2,
+        width,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+        zIndex: 18,
+      }}
+    />
+  );
+};
+
+export const WovenBasketFront: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  opacity?: number;
+}> = ({ x, y, width, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const h = width / MEDIA_ASPECT.woven_basket;
+  return (
+    <Img
+      src={mediaSrc("woven_basket.png") ?? ""}
+      style={{
+        position: "absolute",
+        left: x - width / 2,
+        top: y - h / 2,
+        width,
+        height: h,
+        opacity,
+        clipPath: "inset(42% 0% 0% 0%)",
+        pointerEvents: "none",
+        zIndex: 36,
+      }}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ Text Label (drawn OUTSIDE camera transform!)
+
+export const SceneLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  align?: "left" | "center" | "right";
+  color?: string;
+  fontSize?: 46 | 38 | 52;
+  darkBackdrop?: boolean;
+  /** Quiet matching paint wash directly behind text over textured wood/soil so letters stay sharp & readable. */
+  scrim?: boolean;
+  opacity?: number;
+  fixedNumberReason?: string;
+  accentDot?: string;
+  leader?: { toX: number; toY: number; fromX?: number; fromY?: number; color?: string };
+  fontWeight?: number;
+  textStyle?: React.CSSProperties;
+}> = ({
+  text,
+  x,
+  y,
+  align = "left",
+  color,
+  fontSize = 46,
+  darkBackdrop = false,
+  scrim = false,
+  opacity = 1,
+  fixedNumberReason,
+  accentDot,
+  leader,
+  fontWeight = 600,
+  textStyle,
+}) => {
+  if (opacity <= 0.01) return null;
+  const hasDigit = /[0-9²]/.test(text);
+  const resolvedColor = color ?? (darkBackdrop ? PALETTE.cream : PALETTE.inkDark);
+  const resolvedShadow = scrim
+    ? "none"
+    : darkBackdrop
+    ? "0 2px 10px rgba(14, 8, 4, 0.85)"
+    : "0 1px 6px rgba(248, 242, 228, 0.78)";
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0";
+  const lineStartX =
+    leader?.fromX ?? (align === "center" ? x : align === "right" ? x - 12 : x + 12);
+  const lineStartY = leader?.fromY ?? y + fontSize + 10;
+  const lineColor = leader?.color ?? resolvedColor;
+
+  return (
+    <>
+      {leader ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+        >
+          <line
+            x1={lineStartX}
+            y1={lineStartY}
+            x2={leader.toX}
+            y2={leader.toY}
+            stroke={lineColor}
+            strokeWidth={3}
+            strokeLinecap="round"
+            opacity={0.85}
+          />
+          <circle cx={leader.toX} cy={leader.toY} r={6} fill={lineColor} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        {...(hasDigit
+          ? { "data-fixed-number": fixedNumberReason ?? "study value or label" }
+          : {})}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${translateX})`,
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+          padding: scrim ? "4px 16px" : "0",
+          borderRadius: scrim ? 8 : 0,
+          backgroundColor: scrim ? PALETTE.scrimDark : "transparent",
+          whiteSpace: "nowrap",
+          opacity,
+          pointerEvents: "none",
+          fontFamily: "'Avenir Next', system-ui, sans-serif",
+          fontSize,
+          fontWeight,
+          lineHeight: 1.15,
+          letterSpacing: "-0.01em",
+          color: resolvedColor,
+          textShadow: resolvedShadow,
+          ...textStyle,
+        }}
+      >
+        {accentDot ? (
+          <span
+            style={{
+              width: 16,
+              height: 16,
+              borderRadius: "50%",
+              backgroundColor: accentDot,
+              border: "2px solid rgba(30,22,14,0.6)",
+              flexShrink: 0,
+            }}
+          />
+        ) : null}
+        <span>{text}</span>
+      </div>
+    </>
+  );
+};
+
+export { SvgImg };
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  Img,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  AVG_X,
+  BASKET_W,
+  BASKET_X,
+  BASKET_Y,
+  EAR_H,
+  EAR_UP_ROT_DEG,
+  GEN48_FIELD_X,
+  GEN48_REV_NEXT_X,
+  GEN48_SHED_X,
+  GEN59_X,
+  GEN88_X,
+  HERO_STALKS,
+  HIGH_OIL_100_X,
+  HORIZON_ROW_SLOTS,
+  LEFT_BASKET_X,
+  LOW_OIL_X,
+  MEDIA_ASPECT,
+  OFF_EARLY_X,
+  PALETTE,
+  RAIL,
+  REVERSE_STALKS,
+  REV_S_PX,
+  R_BRACKET_Y,
+  SACK_W,
+  SACK_X,
+  SACK_Y,
+  SEL_X,
+  S_BRACKET_Y,
+  S_PX,
+  TRAY_KERNELS,
+  WIDE_STALKS,
+  clamp01,
+  easeInOutCubic,
+  easeOutBack,
+  easeOutCubic,
+  fadeInOut,
+  lerp,
+  prog,
+  smooth01,
+} from "./constants";
+import {
+  AlleleBead,
+  BasketHandRight,
+  CaliperBracket,
+  CornfieldBg,
+  CropRow,
+  EarHill,
+  GenCounterBadge,
+  LowHorizonRows,
+  PennantPole,
+  RailEndLabels,
+  SceneLabel,
+  SoilForegroundStrip,
+  WalnutShedBg,
+  WoodenRail,
+  WovenBasketBack,
+  WovenBasketFront,
+} from "./world";
+
+// Camera wrapper (ALL text & GenCounterBadge are ALWAYS rendered outside this transform!).
+const CameraLayer: React.FC<{
+  scale?: number;
+  originX?: number;
+  originY?: number;
+  children: React.ReactNode;
+}> = ({ scale = 1, originX = 960, originY = 540, children }) => (
+  <div
+    style={{
+      position: "absolute",
+      inset: 0,
+      transformOrigin: `${originX}px ${originY}px`,
+      transform: scale === 1 ? undefined : `scale(${scale})`,
+    }}
+  >
+    {children}
+  </div>
+);
+
+// Choice marker dots along the rail apron (used in s03, s04_hold, fading in s05).
+const ChoiceMarkerDots: React.FC<{
+  allAlpha: number;
+  partAlpha: number;
+  backAlpha: number;
+  highlightIdx?: number; // 0 = back, 1 = part, 2 = all
+}> = ({ allAlpha, partAlpha, backAlpha, highlightIdx }) => {
+  const items = [
+    { x: AVG_X, alpha: backAlpha, idx: 0 },
+    { x: OFF_EARLY_X, alpha: partAlpha, idx: 1 },
+    { x: SEL_X, alpha: allAlpha, idx: 2 },
+  ];
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      {items.map((it) => {
+        if (it.alpha <= 0.01) return null;
+        const lit = highlightIdx === it.idx;
+        return (
+          <g key={it.idx} opacity={it.alpha}>
+            {lit ? (
+              <circle
+                cx={it.x}
+                cy={RAIL.fieldY + 19}
+                r={26}
+                fill="none"
+                stroke={PALETTE.chalk}
+                strokeWidth={5}
+                opacity={0.92}
+              />
+            ) : null}
+            <circle
+              cx={it.x}
+              cy={RAIL.fieldY + 19}
+              r={14}
+              fill={lit ? PALETTE.chalk : "rgba(246, 242, 232, 0.28)"}
+              stroke={PALETTE.chalk}
+              strokeWidth={4}
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// ------------------------------------------------------------------ s01: Opening hook (walnut shed)
+
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const f1896 = at("In 1896");
+  const fTested = at("tested ears");
+  const fForOil = at("for oil");
+  const fKeep = at("Say you keep");
+  const fHow = at("How oily");
+
+  const camScale = lerp(1.0, 1.05, easeInOutCubic(prog(frame, fHow, 64)));
+  const railY = RAIL.tableY;
+  const sackH = SACK_W / MEDIA_ASPECT.burlap_sack;
+
+  // Color gradient reveals smoothly as ears are tested for oil
+  const oilTint = smooth01(prog(frame, fTested, Math.max(24, fForOil - fTested + 18)));
+
+  // 3 rightmost ears (cols 6 row 0, col 6 row 1, col 7 row 0) — exact coordinates match HILL_EARS!
+  const pickSpecs = [
+    { col: 6, row: 0 },
+    { col: 6, row: 1 },
+    { col: 7, row: 0 },
+  ].map((s, idx) => {
+    const baseX = AVG_X + (s.col - 73 / 21) * 90;
+    const baseBottomY = railY - s.row * 56;
+    const bx = BASKET_X + (idx - 1) * 34;
+    const bBottomY = BASKET_Y + 10 - (idx === 1 ? 18 : 0);
+    return { baseX, baseBottomY, bx, bBottomY };
+  });
+
+  // Quick 3-pick choreography: hand reaches each ear, REALLY HOLDS IT, carries ear + hand TOGETHER into basket!
+  const pickStart0 = fKeep - 6;
+  const pickStride = 26;
+  const pickDur = 24;
+  const activePickPos = (i: number) => {
+    const u = prog(frame, pickStart0 + i * pickStride, pickDur);
+    const sp = pickSpecs[i];
+    if (u <= 0) {
+      return { grabbed: false, released: false, x: sp.baseX, bottomY: sp.baseBottomY, rot: 0, glow: 0, u: 0 };
+    }
+    if (u < 0.28) {
+      return { grabbed: false, released: false, x: sp.baseX, bottomY: sp.baseBottomY, rot: 0, glow: smooth01(u / 0.28), u };
+    }
+    if (u < 0.82) {
+      const carryT = easeInOutCubic((u - 0.28) / 0.54);
+      const x = lerp(sp.baseX, sp.bx, carryT);
+      const bottomY = lerp(sp.baseBottomY, sp.bBottomY, carryT) - Math.sin(carryT * Math.PI) * 165;
+      const rot = lerp(0, -14 + i * 12, carryT);
+      return { grabbed: true, released: false, x, bottomY, rot, glow: 1, u };
+    }
+    const dropT = easeOutCubic((u - 0.82) / 0.18);
+    return {
+      grabbed: false,
+      released: true,
+      x: sp.bx,
+      bottomY: sp.bBottomY + dropT * 6,
+      rot: -14 + i * 12,
+      glow: 1 - dropT * 0.4,
+      u,
+    };
+  };
+
+  // Single hand position strictly locked to the active ear while carrying!
+  let pinchX = 1980;
+  let pinchY = BASKET_Y - 76;
+  let handRot = -4;
+  const pEnd = pickStart0 + 2 * pickStride + pickDur;
+  const restX = BASKET_X;
+  const restY = BASKET_Y - 92;
+
+  if (frame >= pickStart0 - 14 && frame <= pEnd + 24) {
+    const enterT = easeOutCubic(prog(frame, pickStart0 - 14, 14));
+    const exitT = easeInOutCubic(prog(frame, pEnd + 2, 22));
+    pinchX = lerp(1980, restX, enterT);
+    pinchY = restY;
+
+    for (let i = 0; i < 3; i++) {
+      const st = pickStart0 + i * pickStride;
+      if (frame >= st && frame < st + pickStride) {
+        const u = prog(frame, st, pickDur);
+        const ep = activePickPos(i);
+        const prevX = i === 0 ? restX : pickSpecs[i - 1].bx;
+        const prevY = i === 0 ? restY : pickSpecs[i - 1].bBottomY - EAR_H * 0.56 - 24;
+        if (u < 0.28) {
+          const goT = easeOutCubic(u / 0.28);
+          pinchX = lerp(prevX, ep.x, goT);
+          pinchY = lerp(prevY, ep.bottomY - EAR_H * 0.56, goT) - Math.sin(goT * Math.PI) * 56;
+          handRot = lerp(-4, 6, goT);
+        } else if (u < 0.82) {
+          const carryT = (u - 0.28) / 0.54;
+          pinchX = ep.x;
+          pinchY = ep.bottomY - EAR_H * 0.56;
+          handRot = lerp(6, -10, carryT);
+        } else {
+          const liftT = easeOutCubic((u - 0.82) / 0.18);
+          pinchX = ep.x;
+          pinchY = ep.bottomY - EAR_H * 0.56 - liftT * 38;
+          handRot = lerp(-10, -4, liftT);
+        }
+      }
+    }
+    if (exitT > 0) {
+      pinchX = lerp(pickSpecs[2].bx, 1990, exitT);
+      pinchY = lerp(pickSpecs[2].bBottomY - EAR_H * 0.56 - 38, restY, exitT);
+    }
+  }
+
+  return (
+    <SceneFrame background={PALETTE.walnutDark}>
+      <CameraLayer scale={camScale} originX={1480} originY={640}>
+        <WalnutShedBg lightTint="rgba(255, 206, 118, 0.07)" vignette={0.26} />
+        <WoodenRail topY={railY} litPegs={0} />
+
+        {/* Basket back half so picked ears drop cleanly INTO basket */}
+        <WovenBasketBack x={BASKET_X} y={BASKET_Y} width={BASKET_W} />
+
+        {/* 21-ear hill emerging one after another from burlap sack into [1,2,3,5,4,3,2,1] columns */}
+        <EarHill
+          meanX={AVG_X}
+          railY={railY}
+          oilTinted={oilTint}
+          zBase={20}
+          overrideEar={(ear, baseX, baseBottomY) => {
+            const slideStart = 4 + ear.sackOrder * 4.2;
+            const slideT = easeOutCubic(prog(frame, slideStart, 22));
+            if (slideT <= 0.01) return { opacity: 0 };
+
+            const startX = SACK_X + 100;
+            const startBottomY = SACK_Y + 52;
+            let x = lerp(startX, baseX, slideT);
+            let bottomY =
+              lerp(startBottomY, baseBottomY, slideT) - Math.sin(slideT * Math.PI) * 58;
+            let rotOffsetDeg = lerp(-42, 0, slideT);
+            let glow = 0;
+            let ringColor: string | undefined;
+            let zIndex = 20 + (5 - ear.row);
+
+            // The 3 ears at the right end (cols 6, 6, 7) are picked up and carried by the hand!
+            if (ear.isRight3) {
+              const ep = activePickPos(ear.rightPickIdx);
+              if (ep.u > 0) {
+                x = ep.x;
+                bottomY = ep.bottomY;
+                rotOffsetDeg = ep.rot;
+                glow = ep.glow;
+                ringColor = ep.released ? undefined : PALETTE.amberBright;
+                zIndex = ep.grabbed && ep.u < 0.72 ? 42 : ep.released ? 24 + ear.rightPickIdx : 32 + ear.rightPickIdx;
+              }
+            }
+
+            return { x, bottomY, rotOffsetDeg, glow, ringColor, zIndex };
+          }}
+        />
+
+        {/* Basket front rim */}
+        <WovenBasketFront x={BASKET_X} y={BASKET_Y} width={BASKET_W} />
+
+        {/* Open burlap sack resting left */}
+        <Img
+          src={mediaSrc("burlap_sack.png") ?? ""}
+          style={{
+            position: "absolute",
+            left: SACK_X - SACK_W / 2,
+            top: SACK_Y - sackH / 2,
+            width: SACK_W,
+            height: sackH,
+            pointerEvents: "none",
+            zIndex: 38,
+          }}
+        />
+
+        {/* Single right hand moving WITH each ear from the rail into the basket */}
+        <BasketHandRight
+          pinchX={pinchX}
+          pinchY={pinchY}
+          width={490}
+          rotDeg={handRot}
+          zIndex={44}
+        />
+      </CameraLayer>
+
+      <SceneLabel
+        text="1896"
+        x={130}
+        y={76}
+        darkBackdrop
+        scrim
+        opacity={fadeInOut(frame, f1896, undefined, 12)}
+        fixedNumberReason="founding year"
+      />
+      <RailEndLabels topY={railY} opacity={fadeInOut(frame, fForOil, undefined, 12)} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ title_card
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ------------------------------------------------------------------ s02: Define S and R on the rail
+
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const fResp = at("response to selection");
+  const fIL = at("In Illinois");
+  const fAvg = at("started out averaging");
+  const fOil = at("oil.");
+  const fChoose = at("choose parents");
+  const fDist = at("distance from the average");
+  const fSelDiff = at("selection differential");
+  const fOrS = at("or S");
+  const fSameAvg = at("same average");
+  const fOff = at("offspring");
+  const fRespR = at("response, or R");
+
+  const railY = RAIL.fieldY;
+  const camOriginX = 900;
+  const camOriginY = 640;
+  const camScale = lerp(1.0, 1.04, easeInOutCubic(prog(frame, fChoose, 110)));
+  const toScreenX = (x: number) => camOriginX + (x - camOriginX) * camScale;
+  const toScreenY = (y: number) => camOriginY + (y - camOriginY) * camScale;
+
+  // Subtle column-by-column oil-tint cascade across 0..3.6s so the viewer reads low->high oil
+  const colWave = prog(frame, 8, 92);
+  const previewDraw = prog(frame, fResp - 8, 42);
+  const previewFade = 1 - smooth01(prog(frame, fAvg, 20));
+
+  const avgPoleP = easeOutBack(prog(frame, fAvg, 22));
+  const selPoleP = easeOutBack(prog(frame, fChoose + 12, 22));
+  const liftChosen = easeInOutCubic(prog(frame, fChoose + 2, 26));
+  const bracketSP = easeInOutCubic(prog(frame, fDist, Math.max(24, fSelDiff - fDist + 16)));
+  const veiledP = easeOutBack(prog(frame, fOff - 6, 20));
+  const stubRP = smooth01(prog(frame, fRespR - 6, 18));
+
+  // Broad warm-chalk span wash sweeping cleanly between avg pole and sel pole on "distance from the average"
+  const spanWashW = (SEL_X - AVG_X) * easeInOutCubic(prog(frame, fDist, Math.max(30, fSelDiff - fDist + 24)));
+  const spanWashOp = fadeInOut(frame, fDist - 4, undefined, 14) * 0.24;
+
+  // Sliding highlight sweep along bracket S on "or S" .. "same average" to keep motion alive!
+  const sSweepT = prog(frame, fOrS - 6, Math.max(26, fSameAvg - fOrS + 20));
+  const sSweepX = lerp(AVG_X, SEL_X, easeInOutCubic(sSweepT));
+  const sSweepOp = fadeInOut(frame, fOrS - 6, fSameAvg + 24, 10);
+
+  return (
+    <SceneFrame background="#D8D2C2">
+      <CameraLayer scale={camScale} originX={camOriginX} originY={camOriginY}>
+        <CornfieldBg tone="morning" />
+        <SoilForegroundStrip />
+
+        {/* Broad warm-chalk architectural band highlighting exact gap S between the two poles */}
+        {spanWashOp > 0.01 && spanWashW > 2 ? (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: spanWashOp }}
+          >
+            <rect
+              x={AVG_X}
+              y={S_BRACKET_Y + 2}
+              width={spanWashW}
+              height={160}
+              fill={PALETTE.chalk}
+              rx={4}
+            />
+          </svg>
+        ) : null}
+
+        {/* Translucent column band marking starting average (center of hill) on "In Illinois" */}
+        {avgPoleP > 0.01 ? (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              opacity: fadeInOut(frame, fIL, fChoose + 10, 14) * 0.26,
+            }}
+          >
+            <rect
+              x={AVG_X - 48}
+              y={340}
+              width={96}
+              height={railY - 340}
+              fill={PALETTE.chalk}
+            />
+          </svg>
+        ) : null}
+
+        {/* Preview dashed amber trace line */}
+        {previewDraw > 0.01 && previewFade > 0.01 ? (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: previewFade }}
+          >
+            <line
+              x1={AVG_X}
+              y1={506}
+              x2={lerp(AVG_X, SEL_X, previewDraw)}
+              y2={506}
+              stroke={PALETTE.amber}
+              strokeWidth={5}
+              strokeDasharray="14 10"
+              strokeLinecap="round"
+            />
+          </svg>
+        ) : null}
+
+        {/* Pennants */}
+        {avgPoleP > 0.01 ? (
+          <PennantPole
+            x={AVG_X}
+            topY={lerp(RAIL.horizonY, 342, avgPoleP)}
+            baseY={railY + 4}
+            role="avg"
+            windFrame={frame}
+          />
+        ) : null}
+        {selPoleP > 0.01 ? (
+          <PennantPole
+            x={SEL_X}
+            topY={lerp(RAIL.horizonY, 342, selPoleP)}
+            baseY={railY + 4}
+            role="sel"
+            windFrame={frame}
+          />
+        ) : null}
+
+        {/* Veiled "?" offspring pennant parked DEAD at AVG_X (zero directional hint!) */}
+        {veiledP > 0.01 ? (
+          <PennantPole
+            x={AVG_X}
+            topY={lerp(400, 472, veiledP)}
+            baseY={railY + 4}
+            role="veiled"
+            windFrame={frame}
+            dashed
+            showQuestion
+          />
+        ) : null}
+
+        {/* Thick dark-rimmed white bracket S spanning exact AVG_X -> SEL_X cleanly ABOVE pennants */}
+        <CaliperBracket x1={AVG_X} x2={SEL_X} y={S_BRACKET_Y} color={PALETTE.chalk} progress={bracketSP} />
+        {sSweepOp > 0.01 ? (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: sSweepOp }}
+          >
+            <rect
+              x={AVG_X}
+              y={S_BRACKET_Y + 2}
+              width={Math.max(0, sSweepX - AVG_X)}
+              height={68}
+              fill={PALETTE.amberBright}
+              opacity={0.22}
+            />
+            <line
+              x1={sSweepX}
+              y1={S_BRACKET_Y}
+              x2={sSweepX}
+              y2={S_BRACKET_Y + 70}
+              stroke={PALETTE.amberBright}
+              strokeWidth={4}
+              strokeDasharray="6 6"
+            />
+            <circle cx={sSweepX} cy={S_BRACKET_Y} r={10} fill={PALETTE.amberBright} />
+          </svg>
+        ) : null}
+
+        {/* NO orange bracket in s02! Only a small open-ended arrow fading into nothing beside R ? */}
+        {stubRP > 0.01 ? (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: stubRP }}
+          >
+            <defs>
+              <linearGradient id="rFadeArrow" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor={PALETTE.amber} stopOpacity="0.95" />
+                <stop offset="62%" stopColor={PALETTE.amber} stopOpacity="0.55" />
+                <stop offset="100%" stopColor={PALETTE.amber} stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <line
+              x1={932}
+              y1={432}
+              x2={lerp(932, 1006, stubRP)}
+              y2={432}
+              stroke="url(#rFadeArrow)"
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            <polyline
+              points={`${lerp(932, 962, stubRP)},421 ${lerp(932, 976, stubRP)},432 ${lerp(932, 962, stubRP)},443`}
+              fill="none"
+              stroke={PALETTE.amber}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={0.7}
+            />
+          </svg>
+        ) : null}
+
+        <WoodenRail topY={railY} litPegs={0} />
+
+        {/* Same 21-ear hill on the same rail, same places! */}
+        <EarHill
+          meanX={AVG_X}
+          railY={railY}
+          oilTinted={1}
+          overrideEar={(ear, baseX, baseBottomY) => {
+            // Subtle progressive emergence/rise across cols 0..7 in opening 3s
+            const waveRise = smooth01(prog(colWave * 10, ear.col, 1.8));
+            const initialLift = (1 - waveRise) * 18;
+            if (!ear.isRight3) {
+              return initialLift > 0.2 ? { bottomY: baseBottomY - initialLift } : null;
+            }
+            // Progressive lift & copper ring on the 3 chosen ears when parents are selected;
+            // rise a bit further on "same average" / "offspring" to visually echo the S span!
+            const secondLift = easeInOutCubic(prog(frame, fOrS, 28)) * 28;
+            const lift = liftChosen * 64 + secondLift;
+            const extraGlow =
+              frame >= fChoose && frame < fOff
+                ? 0.4 + 0.35 * smooth01(prog(frame, fOrS - 12, 18))
+                : 0.25;
+            return {
+              x: baseX,
+              bottomY: baseBottomY - lift,
+              ringColor: frame >= fChoose + 4 ? PALETTE.copper : undefined,
+              glow: liftChosen > 0.1 ? extraGlow : 0,
+              zIndex: 24 + ear.rightPickIdx,
+            };
+          }}
+        />
+      </CameraLayer>
+
+      {/* Labels strictly outside camera transform */}
+      <SceneLabel
+        text="Illinois"
+        x={130}
+        y={76}
+        opacity={fadeInOut(frame, fIL, undefined, 10)}
+      />
+      <SceneLabel
+        text="4.7% starting oil"
+        x={130}
+        y={156}
+        opacity={fadeInOut(frame, fAvg, undefined, 10)}
+        fixedNumberReason="starting oil percent"
+        leader={{
+          fromX: 506,
+          fromY: 186,
+          toX: toScreenX(AVG_X - 10),
+          toY: toScreenY(348),
+          color: PALETTE.inkWarm,
+        }}
+      />
+      <SceneLabel
+        text="Moose et al., 2004"
+        x={960}
+        y={956}
+        align="center"
+        fontSize={38}
+        darkBackdrop
+        scrim
+        opacity={fadeInOut(frame, fOil, undefined, 10)}
+        fixedNumberReason="source citation year"
+      />
+      <SceneLabel
+        text="S"
+        x={toScreenX((AVG_X + SEL_X) / 2)}
+        y={toScreenY(S_BRACKET_Y - 62)}
+        align="center"
+        fontSize={52}
+        color={PALETTE.inkDark}
+        fontWeight={800}
+        opacity={fadeInOut(frame, fOrS - 12, undefined, 10)}
+      />
+      {/* "R" with "?" beside it in the open space between the two poles — no bracket length hint! */}
+      <SceneLabel
+        text="R"
+        x={toScreenX(856)}
+        y={toScreenY(398)}
+        fontSize={52}
+        color={PALETTE.amberInk}
+        fontWeight={800}
+        opacity={fadeInOut(frame, fRespR - 6, undefined, 10)}
+      />
+      {stubRP > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: toScreenX(898),
+            top: toScreenY(398),
+            fontFamily: "'Avenir Next', system-ui, sans-serif",
+            fontSize: 52,
+            fontWeight: 800,
+            lineHeight: 1.15,
+            color: PALETTE.inkDark,
+            opacity: stubRP,
+            pointerEvents: "none",
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+      <RailEndLabels topY={railY} opacity={1} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s03: Plant chosen ears + 3 choices
+
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fGap = at("gap of S");
+  const fStandouts = at("Those standouts");
+  const fPlant = at("Plant only those ears");
+  const fAll = at("all the way");
+  const fPart = at("part of the way");
+  const fBack = at("back at the start");
+
+  const railY = RAIL.fieldY;
+  const springMix = smooth01(prog(frame, 0, 56));
+  const sPulse = Math.sin(prog(frame, fGap, 24) * Math.PI);
+
+  // Chosen 3 ears lift clearly on "Those standouts", then shed 3 kernels into soil on "Plant only those ears"
+  const extraLift = easeInOutCubic(prog(frame, fStandouts, 26));
+  const tiltForPlant = easeInOutCubic(prog(frame, fPlant, 18));
+
+  const allAlpha = fadeInOut(frame, fAll - 2, undefined, 10);
+  const partAlpha = fadeInOut(frame, fPart - 2, undefined, 10);
+  const backAlpha = fadeInOut(frame, fBack - 2, undefined, 10);
+
+  return (
+    <SceneFrame background="#D8D2C2">
+      <CornfieldBg toneMix={{ from: "morning", to: "spring", t: springMix }} />
+      <SoilForegroundStrip />
+
+      {/* Locked pennants & bracket S */}
+      <PennantPole x={AVG_X} topY={342} baseY={railY + 4} role="avg" windFrame={frame} />
+      <PennantPole x={SEL_X} topY={342} baseY={railY + 4} role="sel" windFrame={frame} />
+      <PennantPole
+        x={AVG_X}
+        topY={472}
+        baseY={railY + 4}
+        role="veiled"
+        windFrame={frame}
+        dashed
+        showQuestion
+      />
+      <CaliperBracket
+        x1={AVG_X}
+        x2={SEL_X}
+        y={S_BRACKET_Y}
+        color={PALETTE.chalk}
+        strokeWidth={7 + sPulse * 2.5}
+      />
+
+      <WoodenRail topY={railY} litPegs={0} />
+
+      {/* Same 21-ear hill stays intact on the rail (becomes pale shadow in s05!) */}
+      <EarHill
+        meanX={AVG_X}
+        railY={railY}
+        oilTinted={1}
+        overrideEar={(ear, baseX, baseBottomY) => {
+          if (!ear.isRight3) return null;
+          // In s03 the 3 chosen ears rise visibly, tilt to drop kernels, and settle above the soil!
+          const lift = 64 + extraLift * 54;
+          const xShift = easeInOutCubic(prog(frame, fStandouts, 28)) * (ear.rightPickIdx - 1) * 14;
+          return {
+            x: baseX + xShift,
+            bottomY: baseBottomY - lift,
+            rotOffsetDeg: tiltForPlant * 12,
+            ringColor: PALETTE.copper,
+            glow: 0.45 + 0.35 * extraLift,
+            zIndex: 24 + ear.rightPickIdx,
+          };
+        }}
+      />
+
+      {/* 3 plump golden kernels drop from the 3 lifted right-end ears into the soil furrow */}
+      {[0, 1, 2].map((idx) => {
+        const dropT = easeInOutCubic(prog(frame, fPlant + idx * 10, 26));
+        if (dropT <= 0.01) return null;
+        const startX = SEL_X + (idx - 1) * 44;
+        const targetX = lerp(AVG_X + 60, SEL_X - 40, idx / 2);
+        const startY = 660;
+        const targetY = RAIL.horizonY + 12;
+        const kx = lerp(startX, targetX, dropT);
+        const ky = lerp(startY, targetY, dropT) - Math.sin(dropT * Math.PI) * 32;
+        const fade = 1 - smooth01(prog(frame, fPlant + 44 + idx * 6, 12));
+        return (
+          <Img
+            key={idx}
+            src={mediaSrc("corn_kernel.png") ?? ""}
+            style={{
+              position: "absolute",
+              left: kx - 18,
+              top: ky - 23,
+              width: 36,
+              height: 46,
+              opacity: fade,
+              zIndex: 35,
+            }}
+          />
+        );
+      })}
+
+      {/* Equal-weight landing choice dots on rail + crisp scrim labels below */}
+      <ChoiceMarkerDots allAlpha={allAlpha} partAlpha={partAlpha} backAlpha={backAlpha} />
+
+      <SceneLabel text="S" x={(AVG_X + SEL_X) / 2} y={S_BRACKET_Y - 62} align="center" fontSize={52} fontWeight={800} />
+      <SceneLabel
+        text="Back at the start"
+        x={590}
+        y={952}
+        align="center"
+        darkBackdrop
+        scrim
+        opacity={backAlpha}
+        leader={{ fromX: 660, fromY: 948, toX: AVG_X, toY: railY + 34, color: PALETTE.chalk }}
+      />
+      <SceneLabel
+        text="Part of the way"
+        x={960}
+        y={952}
+        align="center"
+        darkBackdrop
+        scrim
+        opacity={partAlpha}
+        leader={{
+          fromX: 946,
+          fromY: 948,
+          toX: OFF_EARLY_X,
+          toY: railY + 34,
+          color: PALETTE.chalk,
+        }}
+      />
+      <SceneLabel
+        text="All the way"
+        x={1320}
+        y={952}
+        align="center"
+        darkBackdrop
+        scrim
+        opacity={allAlpha}
+        leader={{ fromX: 1246, fromY: 948, toX: SEL_X, toY: railY + 34, color: PALETTE.chalk }}
+      />
+      <RailEndLabels topY={railY} opacity={1} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s04_hold: Silent 5s hold
+
+const s04_hold: React.FC = () => {
+  const { frame } = useScene();
+  const railY = RAIL.fieldY;
+  // Soft neutral highlight cycles equally across all 3 choices (1.66s each) — ZERO answer bias!
+  const cycle = Math.floor(frame / 50) % 3;
+
+  return (
+    <SceneFrame background="#D8D2C2">
+      <CornfieldBg tone="spring" />
+      <SoilForegroundStrip />
+
+      <PennantPole x={AVG_X} topY={342} baseY={railY + 4} role="avg" windFrame={frame} />
+      <PennantPole x={SEL_X} topY={342} baseY={railY + 4} role="sel" windFrame={frame} />
+      <PennantPole
+        x={AVG_X}
+        topY={472}
+        baseY={railY + 4}
+        role="veiled"
+        windFrame={frame}
+        dashed
+        showQuestion
+      />
+
+      <CaliperBracket x1={AVG_X} x2={SEL_X} y={S_BRACKET_Y} color={PALETTE.chalk} />
+      <WoodenRail topY={railY} litPegs={0} />
+
+      <EarHill
+        meanX={AVG_X}
+        railY={railY}
+        oilTinted={1}
+        overrideEar={(ear, baseX, baseBottomY) =>
+          ear.isRight3
+            ? {
+                x: baseX + (ear.rightPickIdx - 1) * 14,
+                bottomY: baseBottomY - 118,
+                rotOffsetDeg: 12,
+                ringColor: PALETTE.copper,
+                glow: 0.45,
+                zIndex: 24 + ear.rightPickIdx,
+              }
+            : null
+        }
+      />
+
+      <ChoiceMarkerDots allAlpha={1} partAlpha={1} backAlpha={1} highlightIdx={cycle} />
+
+      <SceneLabel text="S" x={(AVG_X + SEL_X) / 2} y={S_BRACKET_Y - 62} align="center" fontSize={52} fontWeight={800} />
+      <SceneLabel
+        text="Back at the start"
+        x={590}
+        y={952}
+        align="center"
+        darkBackdrop
+        scrim
+        leader={{ fromX: 660, fromY: 948, toX: AVG_X, toY: railY + 34, color: PALETTE.chalk }}
+      />
+      <SceneLabel
+        text="Part of the way"
+        x={960}
+        y={952}
+        align="center"
+        darkBackdrop
+        scrim
+        leader={{
+          fromX: 946,
+          fromY: 948,
+          toX: OFF_EARLY_X,
+          toY: railY + 34,
+          color: PALETTE.chalk,
+        }}
+      />
+      <SceneLabel
+        text="All the way"
+        x={1320}
+        y={952}
+        align="center"
+        darkBackdrop
+        scrim
+        leader={{ fromX: 1246, fromY: 948, toX: SEL_X, toY: railY + 34, color: PALETTE.chalk }}
+      />
+      <RailEndLabels topY={railY} opacity={1} />
+
+      <CountdownRing
+        durationSec={5}
+        x={1700}
+        y={752}
+        size={72}
+        color={PALETTE.inkDark}
+        trackColor="rgba(30, 26, 21, 0.22)"
+      />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s05: HERO SHOT Part 1 ("Part of the way.")
+
+const s05: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+  const railY = RAIL.fieldY;
+  const t = prog(frame, 0, durationInFrames); // 0..1 across 48 frames (1.6s)
+  const chipsOut = 1 - smooth01(prog(frame, 0, 10));
+  const growth = lerp(0.08, 0.72, easeOutCubic(t));
+  const offMove = easeOutCubic(t);
+  const newHillMeanX = lerp(AVG_X, OFF_EARLY_X, offMove * 0.86);
+  const camOriginX = 900;
+  const camOriginY = 640;
+  const camScale = lerp(1.0, 1.05, smooth01(t));
+  const toScreenX = (x: number) => camOriginX + (x - camOriginX) * camScale;
+  const toScreenY = (y: number) => camOriginY + (y - camOriginY) * camScale;
+  const rAlpha = smooth01(prog(frame, 6, 12));
+
+  return (
+    <SceneFrame background="#D8D2C2">
+      <CameraLayer scale={camScale} originX={camOriginX} originY={camOriginY}>
+        <CornfieldBg toneMix={{ from: "spring", to: "summer", t: smooth01(t) }} />
+
+        {/* Low green horizon rows only — NO tall stalks behind the hill of ears! */}
+        <LowHorizonRows slots={HORIZON_ROW_SLOTS} growth={growth} windFrame={frame} windStrength={0.024} />
+        <SoilForegroundStrip />
+
+        {/* Old starting hill stays behind as a pale shadow until new hill stands */}
+        <EarHill meanX={AVG_X} railY={railY} shadow zBase={8} />
+
+        {/* NEW 21-ear hill of exact same shape gliding halfway between the two pennants! */}
+        <EarHill
+          meanX={newHillMeanX}
+          railY={railY}
+          oilTinted={1}
+          zBase={18}
+          opacity={smooth01(prog(frame, 2, 14))}
+        />
+
+        <PennantPole x={AVG_X} topY={342} baseY={railY + 4} role="avg" windFrame={frame} />
+        <PennantPole x={SEL_X} topY={342} baseY={railY + 4} role="sel" windFrame={frame} />
+        <PennantPole
+          x={newHillMeanX}
+          topY={lerp(472, 412, offMove)}
+          baseY={railY + 4}
+          role="off"
+          windFrame={frame * 1.15}
+        />
+
+        <CaliperBracket x1={AVG_X} x2={SEL_X} y={S_BRACKET_Y} color={PALETTE.chalk} />
+        <CaliperBracket
+          x1={AVG_X}
+          x2={newHillMeanX}
+          y={R_BRACKET_Y}
+          color={PALETTE.amber}
+          progress={newHillMeanX > AVG_X + 6 ? 1 : 0}
+        />
+
+        <WoodenRail topY={railY} />
+        <ChoiceMarkerDots allAlpha={chipsOut} partAlpha={chipsOut} backAlpha={chipsOut} />
+      </CameraLayer>
+
+      {/* S and R stay 52 px on their brackets, outside camera transform! */}
+      <SceneLabel
+        text="S"
+        x={toScreenX((AVG_X + SEL_X) / 2)}
+        y={toScreenY(S_BRACKET_Y - 62)}
+        align="center"
+        fontSize={52}
+        color={PALETTE.inkDark}
+        fontWeight={800}
+      />
+      <SceneLabel
+        text="R"
+        x={toScreenX((AVG_X + newHillMeanX) / 2)}
+        y={toScreenY(R_BRACKET_Y - 62)}
+        align="center"
+        fontSize={52}
+        color={PALETTE.amberInk}
+        fontWeight={800}
+        opacity={rAlpha}
+      />
+
+      {chipsOut > 0.02 ? (
+        <>
+          <SceneLabel
+            text="Back at the start"
+            x={590}
+            y={952}
+            align="center"
+            darkBackdrop
+            scrim
+            opacity={chipsOut}
+          />
+          <SceneLabel
+            text="Part of the way"
+            x={960}
+            y={952}
+            align="center"
+            darkBackdrop
+            scrim
+            opacity={chipsOut}
+          />
+          <SceneLabel
+            text="All the way"
+            x={1320}
+            y={952}
+            align="center"
+            darkBackdrop
+            scrim
+            opacity={chipsOut}
+          />
+        </>
+      ) : null}
+      <RailEndLabels topY={railY} opacity={1} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s05b: HERO SHOT Part 2 (2.5s silent wind payoff!)
+
+const s05b: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+  const railY = RAIL.fieldY;
+  const t = prog(frame, 0, durationInFrames); // 75 frames = 2.5s
+  const growth = lerp(0.72, 1.0, smooth01(prog(frame, 0, 24)));
+  const offX = lerp(
+    lerp(AVG_X, OFF_EARLY_X, 0.86),
+    OFF_EARLY_X,
+    easeOutCubic(prog(frame, 0, 20))
+  );
+  // Old hill is FULLY GONE 20 frames after the new one stands (new hill locks at frame 20 -> gone by frame 40!).
+  const oldHillOpacity = 1 - smooth01(prog(frame, 20, 20));
+  const camOriginX = 900;
+  const camOriginY = 640;
+  const camScale = lerp(1.05, 1.0, easeInOutCubic(t));
+  const toScreenX = (x: number) => camOriginX + (x - camOriginX) * camScale;
+  const toScreenY = (y: number) => camOriginY + (y - camOriginY) * camScale;
+
+  return (
+    <SceneFrame background="#E5C994">
+      <CameraLayer scale={camScale} originX={camOriginX} originY={camOriginY}>
+        <CornfieldBg toneMix={{ from: "summer", to: "autumn", t: smooth01(prog(frame, 0, 28)) }} />
+
+        {/* Low green/autumn rows at horizon only — NO tall plants behind ears! */}
+        <LowHorizonRows
+          slots={HORIZON_ROW_SLOTS}
+          growth={growth}
+          windFrame={frame + 48}
+          windStrength={0.04}
+          autumnShift={smooth01(prog(frame, 0, 32)) * 0.55}
+        />
+        <SoilForegroundStrip />
+
+        {/* Old hill fades completely out over 20 frames once new hill stands */}
+        {oldHillOpacity > 0.01 ? (
+          <EarHill meanX={AVG_X} railY={railY} shadow zBase={8} opacity={oldHillOpacity} />
+        ) : null}
+        <EarHill meanX={offX} railY={railY} oilTinted={1} zBase={18} />
+
+        <PennantPole x={AVG_X} topY={342} baseY={railY + 4} role="avg" windFrame={frame + 48} />
+        <PennantPole x={SEL_X} topY={342} baseY={railY + 4} role="sel" windFrame={frame + 48} />
+        <PennantPole
+          x={offX}
+          topY={412}
+          baseY={railY + 4}
+          role="off"
+          windFrame={(frame + 48) * 1.25}
+        />
+
+        <CaliperBracket x1={AVG_X} x2={SEL_X} y={S_BRACKET_Y} color={PALETTE.chalk} />
+        <CaliperBracket x1={AVG_X} x2={offX} y={R_BRACKET_Y} color={PALETTE.amber} />
+
+        <WoodenRail topY={railY} />
+      </CameraLayer>
+
+      <SceneLabel
+        text="S"
+        x={toScreenX((AVG_X + SEL_X) / 2)}
+        y={toScreenY(S_BRACKET_Y - 62)}
+        align="center"
+        fontSize={52}
+        color={PALETTE.inkDark}
+        fontWeight={800}
+      />
+      <SceneLabel
+        text="R"
+        x={toScreenX((AVG_X + offX) / 2)}
+        y={toScreenY(R_BRACKET_Y - 62)}
+        align="center"
+        fontSize={52}
+        color={PALETTE.amberInk}
+        fontWeight={800}
+      />
+      <RailEndLabels topY={railY} opacity={1} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s05c: Big chosen ear -> gold/pale lights, gray rain, gen 0->9, R/S=0.50, copy & fold S onto R
+
+const s05c: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fAlleles = at("alleles");
+  const fGenes = at("versions of genes");
+  const fCond = at("good growing conditions");
+  const fAcross = at("across generations");
+  const fHalf = at("gained about half");
+  const fDivided = at("R divided by S");
+  const fRealized = at("realized heritability");
+  const fHere = at("Here it was");
+  const fSimple = at("simple rule");
+  const fHSq = at("standing for heritability");
+  const fRuleEq = at("R equals");
+
+  const railY = RAIL.fieldY;
+
+  // Beat 1: ONE chosen ear stands large (330 px) at the parents' pole (SEL_X), NO floating kernels beside field!
+  // It comes apart into two soft lights:
+  //   - Gold light (its alleles: three gold beads) -> goes down into the soil & up again as the new hill
+  //   - Pale light (the sun of its good year) -> stays behind and fades as the gray rain passes!
+  const bigEarH = 330;
+  const bigEarW = bigEarH / MEDIA_ASPECT.corn_ear_hero; // ~195 px across rotated cob
+  const bigEarImgW = bigEarH;
+  const bigEarImgH = bigEarH / MEDIA_ASPECT.corn_ear_hero;
+  const earRiseT = easeOutCubic(prog(frame, 0, 22));
+  const earSplitT = easeInOutCubic(prog(frame, fAlleles - 6, Math.max(24, fGenes - fAlleles + 16)));
+  const bigEarOp = earRiseT * (1 - smooth01(prog(frame, fAlleles, 24)));
+
+  // Soft pale light (sun of good year): stays at (SEL_X + 95, 550) and fades as gray rain passes!
+  const rainIn = smooth01(prog(frame, fCond - 4, 34));
+  const rainFadeOut = 1 - smooth01(prog(frame, fAcross - 16, 20));
+  const rainOp = rainIn * rainFadeOut;
+  const paleLightIn = smooth01(prog(frame, fAlleles - 2, 24));
+  const paleLightOut = 1 - smooth01(prog(frame, fCond + 4, 58));
+  const paleLightOp = paleLightIn * paleLightOut;
+
+  // Gold light (3 gold allele beads): moves DOWN into soil (fCond..fCond+45), glides to OFF_EARLY_X, rises UP into new hill!
+  const goldIn = smooth01(prog(frame, fAlleles - 2, 24));
+  const descendT = easeInOutCubic(prog(frame, fCond - 2, 42));
+  const travelT = easeInOutCubic(prog(frame, fCond + 40, 30));
+  const riseT = easeInOutCubic(prog(frame, fCond + 68, 36));
+  const goldFadeOut = 1 - smooth01(prog(frame, fCond + 100, 18));
+  const goldOp = goldIn * goldFadeOut;
+
+  const goldStartX = SEL_X - 75;
+  const goldStartY = 562;
+  const goldX = lerp(
+    lerp(goldStartX, SEL_X - 65, descendT),
+    OFF_EARLY_X,
+    travelT
+  );
+  const goldY =
+    riseT > 0
+      ? lerp(792, 682, riseT)
+      : lerp(lerp(goldStartY, 792, descendT), 792, travelT);
+  const goldGlowScale = riseT > 0 ? lerp(1.0, 1.55, riseT) : 1.0;
+
+  // Beat 2: gen 0 -> 9 tally & low horizon rows ripple forward in time
+  const genT = prog(frame, fAcross, Math.max(48, fHalf - fAcross + 20));
+  const litPegs = Math.round(lerp(0, 9, easeInOutCubic(genT)));
+  const showCounter = frame >= fAcross - 12;
+
+  // Progressive half-S measurement fill: first half (R) fills left->right on "gained about half of S",
+  // second half slides right on "R divided by S", then softens to outline on "Here it was 0.5",
+  // and both clear cleanly on "So there's a simple rule".
+  const firstHalfFill = easeOutCubic(prog(frame, fHalf - 8, 44));
+  const firstHalfOp = fadeInOut(frame, fHalf - 10, fSimple - 4, 12);
+  const dupRIn = easeInOutCubic(prog(frame, fDivided - 12, 34));
+  const dupROp = fadeInOut(frame, fDivided - 14, fSimple - 4, 12);
+  const dupX1 = lerp(AVG_X, OFF_EARLY_X, dupRIn);
+  const dupX2 = dupX1 + (OFF_EARLY_X - AVG_X);
+  const rightHalfDim = easeInOutCubic(prog(frame, fHere - 6, 36));
+  // One-way sweep highlight across the two-half bar when naming "realized heritability"
+  const proofSweepT = prog(frame, fRealized - 10, 48);
+
+  // Rule animation: white bracket S is COPIED down once with a crisp chalk ribbon, folds to HALF its length,
+  // and turns glowing amber as it lands EXACTLY on R! (NO beige box!)
+  const sRibbonIn = easeOutCubic(prog(frame, fHSq - 6, 36));
+  const sRibbonOp = sRibbonIn * (1 - smooth01(prog(frame, fRuleEq + 64, 20)));
+  const foldT = prog(frame, fRuleEq - 6, 54);
+  const dropPhase = easeInOutCubic(clamp01(foldT / 0.42));
+  const shrinkPhase = easeInOutCubic(clamp01((foldT - 0.36) / 0.56));
+  const copyBracketY = lerp(S_BRACKET_Y, R_BRACKET_Y, dropPhase);
+  const copyBracketX2 = lerp(SEL_X, OFF_EARLY_X, shrinkPhase);
+  const copyOp = foldT > 0.01 ? 1 - smooth01(prog(frame, fRuleEq + 64, 22)) : 0;
+  const copyColor = shrinkPhase > 0.65 ? PALETTE.amber : PALETTE.chalk;
+
+  // Rule 7: Continuous light progression carrying each spoken beat (never loops, never darkens text)
+  const bgToneMix: { from: "autumn" | "overcast" | "morning" | "spring" | "summer" | "goldenHour" | "lateAfternoon"; to: "autumn" | "overcast" | "morning" | "spring" | "summer" | "goldenHour" | "lateAfternoon"; t: number } =
+    frame < fAcross
+      ? { from: "autumn", to: "overcast", t: rainIn * 0.92 }
+      : frame < fHalf
+      ? { from: "overcast", to: "spring", t: easeInOutCubic(prog(frame, fAcross, Math.max(36, fHalf - fAcross))) }
+      : frame < fDivided
+      ? { from: "spring", to: "goldenHour", t: easeInOutCubic(prog(frame, fHalf, Math.max(40, fDivided - fHalf))) }
+      : frame < fHere
+      ? { from: "goldenHour", to: "morning", t: easeInOutCubic(prog(frame, fDivided + 12, Math.max(44, fHere - fDivided))) }
+      : frame < fSimple
+      ? { from: "morning", to: "lateAfternoon", t: easeInOutCubic(prog(frame, fHere, Math.max(40, fSimple - fHere))) }
+      : frame < fRuleEq
+      ? { from: "lateAfternoon", to: "morning", t: easeInOutCubic(prog(frame, fSimple, Math.max(40, fRuleEq - fSimple - 8))) }
+      : { from: "morning", to: "summer", t: easeInOutCubic(prog(frame, fRuleEq, 54)) };
+
+  // Subtle arrival pulse on new hill when gold light enters from the soil
+  const hillPulse = riseT > 0.5 && goldFadeOut > 0.05 ? Math.sin(clamp01((riseT - 0.5) * 2) * Math.PI) : 0;
+  // Soft warm ground sheen across the crop horizon progressing left->right during gen 0->9 and again on R/S
+  const horizonAutumn =
+    frame < fAcross
+      ? 0.55
+      : frame < fDivided
+      ? lerp(0.05, 0.85, easeInOutCubic(prog(frame, fAcross + 12, Math.max(60, fDivided - fAcross))))
+      : lerp(0.85, 0.25, easeInOutCubic(prog(frame, fDivided, Math.max(60, fRuleEq - fDivided))));
+
+  return (
+    <SceneFrame background="#E5C994">
+      <CornfieldBg
+        toneMix={bgToneMix}
+        rainOpacity={rainOp * 0.88}
+        rainFrame={frame}
+      />
+
+      {/* Low green rows at the horizon only — NO tall plants behind ears! */}
+      <LowHorizonRows
+        slots={HORIZON_ROW_SLOTS}
+        growth={frame < fAcross ? 0.9 : 0.45 + 0.55 * easeInOutCubic(prog(frame, fAcross, 96))}
+        windFrame={frame + 123}
+        windStrength={rainIn > 0.2 ? 0.036 : 0.022}
+        autumnShift={horizonAutumn}
+      />
+
+      <SoilForegroundStrip />
+
+      {/* NO old shadow hill here (fully gone in s05b!). Only the new hill stands! */}
+      {hillPulse > 0.02 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: OFF_EARLY_X - 240,
+            top: 520,
+            width: 480,
+            height: 360,
+            borderRadius: "50%",
+            background: `radial-gradient(ellipse at 50% 60%, rgba(245, 184, 65, ${
+              0.42 * hillPulse
+            }) 0%, rgba(245, 184, 65, 0) 70%)`,
+            pointerEvents: "none",
+            zIndex: 14,
+          }}
+        />
+      ) : null}
+      <EarHill meanX={OFF_EARLY_X} railY={railY} oilTinted={1} zBase={18} />
+
+      <PennantPole x={AVG_X} topY={342} baseY={railY + 4} role="avg" windFrame={frame} />
+      <PennantPole x={SEL_X} topY={342} baseY={railY + 4} role="sel" windFrame={frame} />
+      <PennantPole
+        x={OFF_EARLY_X}
+        topY={412}
+        baseY={railY + 4}
+        role="off"
+        windFrame={frame * 1.15}
+      />
+
+      {/* Soft borderless amber half-bar for R, duplicated to fill S on "R divided by S", then right half softens to dashed outline on "Here it was 0.5" */}
+      {firstHalfOp > 0.01 || dupROp > 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {firstHalfOp > 0.01 ? (
+            <rect
+              x={AVG_X}
+              y={S_BRACKET_Y + 12}
+              width={OFF_EARLY_X - AVG_X}
+              height={R_BRACKET_Y - S_BRACKET_Y - 12}
+              fill={PALETTE.amber}
+              opacity={firstHalfOp * lerp(0.32, 0.52, rightHalfDim) * firstHalfFill}
+              rx={4}
+            />
+          ) : null}
+          {dupROp > 0.01 ? (
+            <g opacity={dupROp}>
+              <rect
+                x={dupX1}
+                y={S_BRACKET_Y + 12}
+                width={dupX2 - dupX1}
+                height={R_BRACKET_Y - S_BRACKET_Y - 12}
+                fill={PALETTE.amberBright}
+                opacity={lerp(0.38, 0.10, rightHalfDim)}
+                rx={4}
+              />
+              {dupRIn > 0.92 && rightHalfDim > 0.2 ? (
+                <rect
+                  x={OFF_EARLY_X + 2}
+                  y={S_BRACKET_Y + 12}
+                  width={SEL_X - OFF_EARLY_X - 2}
+                  height={R_BRACKET_Y - S_BRACKET_Y - 12}
+                  fill="none"
+                  stroke={PALETTE.amberInk}
+                  strokeWidth={2.5}
+                  strokeDasharray="8 6"
+                  opacity={0.62 * rightHalfDim}
+                  rx={4}
+                />
+              ) : null}
+            </g>
+          ) : null}
+          {proofSweepT > 0.02 && proofSweepT < 0.98 && dupROp > 0.1 ? (
+            <rect
+              x={OFF_EARLY_X + 2}
+              y={S_BRACKET_Y + 12}
+              width={(SEL_X - OFF_EARLY_X - 2) * easeInOutCubic(proofSweepT)}
+              height={R_BRACKET_Y - S_BRACKET_Y - 12}
+              fill={PALETTE.chalk}
+              opacity={0.28 * Math.sin(proofSweepT * Math.PI)}
+              rx={4}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Thick white S bracket & orange R bracket ALWAYS visible in s05c */}
+      <CaliperBracket x1={AVG_X} x2={SEL_X} y={S_BRACKET_Y} color={PALETTE.chalk} />
+      <CaliperBracket x1={AVG_X} x2={OFF_EARLY_X} y={R_BRACKET_Y} color={PALETTE.amber} />
+
+      {/* Duplicate amber R bracket for R/S = 0.50 proof */}
+      {dupROp > 0.01 ? (
+        <CaliperBracket
+          x1={dupX1}
+          x2={dupX2}
+          y={R_BRACKET_Y}
+          color={PALETTE.amberBright}
+          dashed
+          opacity={dupROp * lerp(1, 0.55, rightHalfDim)}
+          strokeWidth={5}
+        />
+      ) : null}
+
+      {/* Soft borderless chalk ribbon attached to white bracket S before dropping & folding onto R (clear of S and R letters!) */}
+      {sRibbonOp > 0.01 && foldT <= 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: sRibbonOp }}
+        >
+          <rect
+            x={AVG_X}
+            y={S_BRACKET_Y - 8}
+            width={(SEL_X - AVG_X) * sRibbonIn}
+            height={16}
+            rx={6}
+            fill={PALETTE.chalk}
+            opacity={0.54}
+          />
+        </svg>
+      ) : null}
+
+      {/* Rule animation: copy of white bracket S + soft borderless ribbon drops down once, folds to half, lands EXACTLY on R! */}
+      {copyOp > 0.01 ? (
+        <>
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              opacity: copyOp * (copyBracketY > 250 && copyBracketY < 306 ? 0.12 : 0.6),
+            }}
+          >
+            <rect
+              x={AVG_X}
+              y={copyBracketY - 8}
+              width={copyBracketX2 - AVG_X}
+              height={16}
+              rx={6}
+              fill={copyColor}
+            />
+          </svg>
+          <CaliperBracket
+            x1={AVG_X}
+            x2={copyBracketX2}
+            y={copyBracketY}
+            color={copyColor}
+            opacity={copyOp}
+            strokeWidth={7}
+            rimColor="rgba(36, 22, 8, 0.72)"
+          />
+        </>
+      ) : null}
+
+      <WoodenRail topY={railY} />
+
+      {/* Beat 1: ONE large chosen ear (330 px tall) at the parents' pole (SEL_X)! */}
+      {bigEarOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: SEL_X - bigEarW / 2,
+            top: 736 - bigEarH + (1 - earRiseT) * 48 - earSplitT * 14,
+            width: bigEarW,
+            height: bigEarH,
+            opacity: bigEarOp,
+            pointerEvents: "none",
+            zIndex: 30,
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              inset: -26,
+              borderRadius: "50%",
+              background:
+                "radial-gradient(ellipse at 50% 50%, rgba(245, 184, 65, 0.44) 0%, rgba(245, 184, 65, 0) 72%)",
+            }}
+          />
+          <Img
+            src={mediaSrc("corn_ear_hero.png") ?? ""}
+            style={{
+              position: "absolute",
+              left: (bigEarW - bigEarImgW) / 2,
+              top: (bigEarH - bigEarImgH) / 2,
+              width: bigEarImgW,
+              height: bigEarImgH,
+              transform: `rotate(${EAR_UP_ROT_DEG}deg)`,
+              filter: "saturate(1.68) brightness(0.92) contrast(1.1) sepia(0.14) drop-shadow(0 14px 20px rgba(24,14,4,0.34))",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Pale light (sun of its good year): stays behind and fades away as the gray rain passes! */}
+      {paleLightOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: SEL_X + 95 - 108,
+            top: 548 - 108,
+            width: 216,
+            height: 216,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(circle at 50% 50%, rgba(255, 250, 224, 0.9) 0%, rgba(255, 240, 188, 0.56) 36%, rgba(255, 236, 178, 0.16) 64%, rgba(255, 236, 178, 0) 100%)",
+            opacity: paleLightOp,
+            pointerEvents: "none",
+            zIndex: 31,
+          }}
+        />
+      ) : null}
+
+      {/* Gold light (its alleles: three crisp gold beads): goes DOWN into soil and UP again as the new hill! */}
+      {goldOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: goldOp,
+            pointerEvents: "none",
+            zIndex: 32,
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: goldX - 96 * goldGlowScale,
+              top: goldY - 96 * goldGlowScale,
+              width: 192 * goldGlowScale,
+              height: 192 * goldGlowScale,
+              borderRadius: "50%",
+              background:
+                "radial-gradient(circle at 50% 50%, rgba(245, 184, 65, 0.85) 0%, rgba(217, 130, 24, 0.42) 44%, rgba(217, 130, 24, 0) 76%)",
+            }}
+          />
+          <AlleleBead x={goldX} y={goldY - 22} radius={20} kind="gold" />
+          <AlleleBead x={goldX - 24} y={goldY + 18} radius={20} kind="gold" />
+          <AlleleBead x={goldX + 24} y={goldY + 18} radius={20} kind="gold" />
+        </div>
+      ) : null}
+
+      {/* Always-visible 52 px S and R letters on the white and orange brackets */}
+      <SceneLabel
+        text="S"
+        x={(AVG_X + SEL_X) / 2}
+        y={S_BRACKET_Y - 76}
+        align="center"
+        fontSize={52}
+        color={PALETTE.inkDark}
+        fontWeight={800}
+      />
+      <SceneLabel
+        text="R"
+        x={(AVG_X + OFF_EARLY_X) / 2}
+        y={R_BRACKET_Y - 62}
+        align="center"
+        fontSize={52}
+        color={PALETTE.amberInk}
+        fontWeight={800}
+      />
+
+      {/* Top-left Gen counter directly beside "Gen" with 420 px tick row underneath */}
+      {showCounter ? <GenCounterBadge count={litPegs} /> : null}
+
+      <SceneLabel
+        text="Gen 0 to 9"
+        x={130}
+        y={166}
+        opacity={fadeInOut(frame, fAcross - 6, undefined, 10)}
+        fixedNumberReason="study window generations"
+      />
+      <SceneLabel
+        text="Realized h² = 0.50"
+        x={SEL_X + 148}
+        y={346}
+        color={PALETTE.amberInk}
+        opacity={fadeInOut(frame, fRealized - 4, undefined, 10)}
+        fixedNumberReason="empirical realized heritability"
+        fontWeight={700}
+      />
+      <SceneLabel
+        text="R = h² × S"
+        x={960}
+        y={84}
+        align="center"
+        color={PALETTE.inkDark}
+        opacity={fadeInOut(frame, fRuleEq - 6, undefined, 12)}
+        fixedNumberReason="breeder equation"
+        fontWeight={700}
+      />
+      <RailEndLabels topY={railY} opacity={1} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s06: Assumptions & reverse selection (basket LEFT beside "Less oil", NO hand!)
+
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const fChosen = at("chosen parents");
+  const fRandom = at("made it random");
+  const fCond = at("growing conditions");
+  const fDiff = at("needs differences");
+  const fAfter48 = at("After Generation");
+  const fBreeders = at("breeders took some");
+  const fTurned = at("turned around");
+  const fFell = at("The oil fell");
+  const fVar = at("still variation");
+
+  const fieldRailY = RAIL.fieldY;
+  const shedRailY = RAIL.tableY;
+
+  const shedFade = fadeInOut(frame, fBreeders - 10, fFell - 12, 12);
+  const showShedDark = shedFade >= 0.5;
+  const revFieldFade = smooth01(prog(frame, fFell - 10, 14));
+
+  // Tally counter: 9 -> 48 smoothly during "needs differences" .. "After Generation"
+  const genT = prog(frame, fDiff, Math.max(40, fAfter48 - fDiff + 18));
+  const litPegs = Math.round(lerp(9, 48, easeInOutCubic(genT)));
+  const fieldHillMeanX = lerp(OFF_EARLY_X, GEN48_FIELD_X, easeInOutCubic(genT));
+  const pulseSeason = frame >= fDiff && frame < fBreeders - 10 ? (genT * 6) % 1 : undefined;
+
+  // Beat 1: Chosen 6 ears at the oily end (col >= 5) lift cleanly with copper rings on "The chosen parents",
+  // fan out side by side so all 6 rings show clearly, and dashed random-mating pollen arcs join pairs ONLY
+  // among those 6 ringed ears!
+  const getChosenIdx = (col: number, row: number): number => {
+    if (col === 5) return row; // 0, 1, 2
+    if (col === 6) return 3 + row; // 3, 4
+    if (col === 7) return 5; // 5
+    return -1;
+  };
+  const chosenLift =
+    easeOutCubic(prog(frame, 18, 42)) * (1 - easeInOutCubic(prog(frame, fCond - 10, 32)));
+  const getChosenEarPos = (idx: number, baseX: number, baseBottomY: number) => {
+    const targetX = 1060 + idx * 100;
+    const targetBottomY = 710;
+    return {
+      x: lerp(baseX, targetX, chosenLift),
+      bottomY: lerp(baseBottomY, targetBottomY, chosenLift),
+    };
+  };
+  const pollenAlpha = fadeInOut(frame, fChosen - 10, fCond - 16, 12);
+  // Side-by-side growing conditions (sunny spring -> matching gray rain light + slanting rain, NO sun disc!)
+  const weatherBandAlpha = fadeInOut(frame, fCond - 16, fDiff + 6, 12);
+  const weatherRain = smooth01(prog(frame, fCond - 10, 32));
+
+  // Beat 3: Field after reverse selection — gen 48 hill stays as pale shadow, new hill stands further LEFT!
+  const revCropGrowth = easeOutCubic(prog(frame, fFell - 6, 56));
+  const revShiftT = easeOutCubic(prog(frame, fFell + 4, 48));
+  const revNextX = lerp(GEN48_FIELD_X, GEN48_REV_NEXT_X, revShiftT);
+
+  const s06ToneMix: { from: "autumn" | "overcast" | "morning" | "spring" | "summer" | "goldenHour" | "lateAfternoon"; to: "autumn" | "overcast" | "morning" | "spring" | "summer" | "goldenHour" | "lateAfternoon"; t: number } =
+    revFieldFade > 0.2
+      ? { from: "lateAfternoon", to: "autumn", t: smooth01(prog(frame, fFell, 48)) }
+      : weatherBandAlpha > 0.05
+      ? { from: "spring", to: "overcast", t: weatherRain * 0.78 }
+      : frame < fChosen
+      ? { from: "summer", to: "spring", t: easeInOutCubic(prog(frame, 0, Math.max(36, fChosen))) }
+      : { from: "spring", to: "goldenHour", t: easeInOutCubic(prog(frame, fChosen, Math.max(32, fCond - fChosen - 8))) * 0.68 };
+
+  return (
+    <SceneFrame background={PALETTE.walnutDark}>
+      {/* Main Cornfield layer */}
+      <CornfieldBg
+        toneMix={s06ToneMix}
+        pulseSeason={pulseSeason}
+        rainOpacity={weatherBandAlpha * weatherRain * 0.88}
+        rainFrame={frame}
+      />
+
+      {/* Side-by-side season divider on "growing conditions stay much the same" */}
+      {weatherBandAlpha > 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: weatherBandAlpha }}
+        >
+          <line
+            x1={960}
+            y1={140}
+            x2={960}
+            y2={778}
+            stroke={PALETTE.chalk}
+            strokeWidth={4}
+            strokeDasharray="12 10"
+            opacity={0.85}
+          />
+        </svg>
+      ) : null}
+
+      {/* Low green rows at the horizon only — NO tall plants behind ears! */}
+      <LowHorizonRows
+        slots={HORIZON_ROW_SLOTS}
+        growth={frame < fDiff ? 0.85 : 0.4 + ((genT * 4) % 1) * 0.6}
+        windFrame={frame}
+        windStrength={0.022}
+        opacity={1 - revFieldFade * 0.45}
+      />
+
+      {/* Progressive random-mating pollen arcs connecting ONLY pairs of the 6 ringed chosen ears */}
+      {pollenAlpha > 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: pollenAlpha }}
+        >
+          {(
+            [
+              [0, 3, 190],
+              [1, 4, 210],
+              [2, 5, 195],
+              [0, 5, 290],
+              [1, 3, 145],
+              [2, 4, 155],
+            ] as const
+          ).map(([idxA, idxB, arcLift], i) => {
+            const enterT = prog(frame, fChosen - 10 + i * 7, 22);
+            if (enterT <= 0.01) return null;
+            const earA = [
+              [5, 0],
+              [5, 1],
+              [5, 2],
+              [6, 0],
+              [6, 1],
+              [7, 0],
+            ][idxA];
+            const earB = [
+              [5, 0],
+              [5, 1],
+              [5, 2],
+              [6, 0],
+              [6, 1],
+              [7, 0],
+            ][idxB];
+            const pA = getChosenEarPos(
+              idxA,
+              fieldHillMeanX + (earA[0] - 73 / 21) * 90,
+              fieldRailY - earA[1] * 56
+            );
+            const pB = getChosenEarPos(
+              idxB,
+              fieldHillMeanX + (earB[0] - 73 / 21) * 90,
+              fieldRailY - earB[1] * 56
+            );
+            const x1 = pA.x;
+            const y1 = pA.bottomY - EAR_H - 8;
+            const x2 = pB.x;
+            const y2 = pB.bottomY - EAR_H - 8;
+            const cx = (x1 + x2) / 2;
+            const cy = Math.min(y1, y2) - arcLift;
+            const t = easeInOutCubic(enterT);
+            const omt = 1 - t;
+            const px = omt * omt * x1 + 2 * omt * t * cx + t * t * x2;
+            const py = omt * omt * y1 + 2 * omt * t * cy + t * t * y2;
+            return (
+              <g key={i} opacity={clamp01(enterT * 1.4)}>
+                <path
+                  d={`M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`}
+                  fill="none"
+                  stroke={PALETTE.amberBright}
+                  strokeWidth={4}
+                  strokeDasharray="9 9"
+                  opacity={0.82}
+                />
+                <circle cx={px} cy={py} r={22} fill={PALETTE.amberBright} opacity={0.32} />
+                <circle cx={px} cy={py} r={11} fill={PALETTE.amberBright} stroke="#6E3B04" strokeWidth={2} />
+              </g>
+            );
+          })}
+        </svg>
+      ) : null}
+
+      {/* Field hills: Beat 1 lifts the 6 chosen ears (col >= 5) then glides rightward; Beat 3 leaves gen48 shadow & shifts new hill LEFT! */}
+      {revFieldFade <= 0.01 ? (
+        <EarHill
+          meanX={fieldHillMeanX}
+          railY={fieldRailY}
+          oilTinted={1}
+          zBase={16}
+          opacity={shedFade > 0.02 ? 0 : 1}
+          overrideEar={(ear, baseX, baseBottomY) => {
+            const cIdx = getChosenIdx(ear.col, ear.row);
+            if (chosenLift <= 0.01 || cIdx < 0) return null;
+            const pos = getChosenEarPos(cIdx, baseX, baseBottomY);
+            return {
+              x: pos.x,
+              bottomY: pos.bottomY,
+              ringColor: PALETTE.copper,
+              glow: 0.48 * chosenLift,
+              zIndex: 24 + cIdx,
+            };
+          }}
+        />
+      ) : (
+        <>
+          <LowHorizonRows
+            slots={REVERSE_STALKS}
+            growth={revCropGrowth}
+            windFrame={frame}
+            windStrength={0.025}
+            opacity={revFieldFade}
+            sageTint
+          />
+          {/* Gen 48 hill stays as pale shadow */}
+          <EarHill meanX={GEN48_FIELD_X} railY={fieldRailY} shadow zBase={8} opacity={revFieldFade} />
+          {/* New hill stands further LEFT! */}
+          <EarHill
+            meanX={revNextX}
+            railY={fieldRailY}
+            oilTinted={1}
+            zBase={18}
+            opacity={revFieldFade}
+          />
+          <PennantPole
+            x={revNextX}
+            topY={412}
+            baseY={fieldRailY + 4}
+            role="rev"
+            windFrame={frame}
+            opacity={revFieldFade}
+          />
+          <CaliperBracket
+            x1={revNextX}
+            x2={GEN48_FIELD_X}
+            y={312}
+            color={PALETTE.sageLight}
+            opacity={revFieldFade}
+            progress={clamp01((GEN48_FIELD_X - revNextX) / (0.5 * REV_S_PX))}
+          />
+        </>
+      )}
+
+      <SoilForegroundStrip />
+      <PennantPole
+        x={revFieldFade > 0.01 ? GEN48_FIELD_X : fieldHillMeanX}
+        topY={342}
+        baseY={fieldRailY + 4}
+        role="off"
+        windFrame={frame}
+        opacity={1 - shedFade * 0.9}
+      />
+
+      <WoodenRail topY={fieldRailY} opacity={1 - shedFade} />
+
+      {/* Beat 2: Shed reverse-selection — basket stands LEFT beside "Less oil"; 3 least oily ears go short way into it. NO hand! */}
+      {shedFade > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: shedFade }}>
+          <WalnutShedBg lightTint="rgba(218, 162, 86, 0.14)" vignette={0.28} />
+          <WoodenRail topY={shedRailY} />
+          <WovenBasketBack x={LEFT_BASKET_X} y={BASKET_Y} width={BASKET_W} />
+
+          <EarHill
+            meanX={GEN48_SHED_X}
+            railY={shedRailY}
+            oilTinted={1}
+            zBase={20}
+            overrideEar={(ear, baseX, baseBottomY) => {
+              if (!ear.isLeft3) return null;
+              const liftStart = fTurned + ear.leftPickIdx * 10;
+              const liftT = easeOutCubic(prog(frame, liftStart, 16));
+              const arcT = easeInOutCubic(prog(frame, liftStart + 12, 30));
+              let x = baseX;
+              let bottomY = baseBottomY;
+              let rotOffsetDeg = 0;
+              let ringColor: string | undefined;
+              let zIndex = 24 + ear.leftPickIdx;
+
+              if (liftT > 0) {
+                bottomY -= liftT * 92;
+                ringColor = PALETTE.sageLight;
+                zIndex = 32 + ear.leftPickIdx;
+              }
+              if (arcT > 0) {
+                const bx = LEFT_BASKET_X + (ear.leftPickIdx - 1) * 34;
+                const bBottomY = BASKET_Y + 10 - (ear.leftPickIdx === 1 ? 18 : 0);
+                x = lerp(x, bx, arcT);
+                bottomY = lerp(bottomY, bBottomY, arcT) - Math.sin(arcT * Math.PI) * 145;
+                rotOffsetDeg = lerp(0, -14 + ear.leftPickIdx * 10, arcT);
+                if (arcT > 0.72) zIndex = 25 + ear.leftPickIdx;
+              }
+              return { x, bottomY, rotOffsetDeg, ringColor, zIndex };
+            }}
+          />
+
+          <WovenBasketFront x={LEFT_BASKET_X} y={BASKET_Y} width={BASKET_W} />
+        </div>
+      ) : null}
+
+      <GenCounterBadge count={litPegs} darkBackdrop={showShedDark} />
+
+      <SceneLabel
+        text="After gen 48"
+        x={130}
+        y={166}
+        darkBackdrop={showShedDark}
+        scrim={showShedDark}
+        opacity={fadeInOut(frame, fAfter48 - 4, undefined, 10)}
+        fixedNumberReason="reverse selection milestone"
+      />
+      <SceneLabel
+        text="Reverse selection"
+        x={130}
+        y={240}
+        darkBackdrop
+        scrim
+        accentDot={PALETTE.sageLight}
+        opacity={fadeInOut(frame, fTurned - 4, fFell - 12, 10)}
+      />
+      <SceneLabel
+        text="Variation remained"
+        x={130}
+        y={240}
+        color={PALETTE.sage}
+        accentDot={PALETTE.sage}
+        opacity={fadeInOut(frame, fVar - 8, undefined, 10)}
+        fontWeight={700}
+      />
+      <RailEndLabels topY={showShedDark ? shedRailY : fieldRailY} opacity={1} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s07: Two rows ONLY at upper right on clear sky; reversed line gone from frame 0; "Gen 59 to 88" only once counter reaches 59!
+
+const S07_GEN59_X = 1240; // Strictly forward from GEN48_FIELD_X (1220)
+const S07_GEN88_X = S07_GEN59_X + (GEN88_X - GEN59_X); // S07_GEN59_X + R_LATE_PX (~1260.57)
+
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const fByGen = at("By generations");
+  const fTo88 = at("to 88");
+  const fDropped = at("had dropped");
+
+  const railY = RAIL.fieldY;
+
+  // Tally counter: 48 -> 58 (strictly < 59 while frame < fByGen), hits 59 exactly at fByGen, then 59 -> 88
+  const earlyT = prog(frame, 0, Math.max(24, fByGen));
+  const lateT = smooth01(prog(frame, fByGen, Math.max(45, fTo88 - fByGen + 24)));
+  const litPegs =
+    frame < fByGen
+      ? Math.floor(lerp(48, 59, earlyT))
+      : Math.min(88, Math.round(lerp(59, 88, lateT)));
+  const reached59 = litPegs >= 59;
+
+  const pulseSeason = frame >= 6 && frame < fTo88 + 20 ? (frame / 28) % 1 : undefined;
+  const rows1In = smooth01(prog(frame, 14, 20));
+  const rows2In = reached59 ? smooth01(prog(frame, fByGen, 18)) : 0;
+
+  // Before counter reaches 59, the High Oil line advances from GEN48_FIELD_X (1220) -> S07_GEN59_X (1240).
+  // Once counter reaches 59, the gen 59 shadow anchors at S07_GEN59_X and the live hill + orange pennant
+  // creep forward by R_LATE_PX (20.57 px) to S07_GEN88_X (1260.57).
+  const hillMeanX = reached59
+    ? lerp(S07_GEN59_X, S07_GEN88_X, lateT)
+    : lerp(GEN48_FIELD_X, S07_GEN59_X, easeInOutCubic(earlyT));
+  const avgX = reached59 ? S07_GEN59_X : hillMeanX;
+  const selX = avgX + S_PX;
+
+  // Upper-right two-row comparison (EXACT same S_PX scale, clear sky, clear of Hex corner!)
+  const rx1 = 1468;
+  const rx2 = rx1 + S_PX; // ~1725 px
+  const rMidX = (rx1 + rx2) / 2; // ~1596.5 px
+
+  return (
+    <SceneFrame background="#E1BD8A">
+      <CornfieldBg tone="lateAfternoon" pulseSeason={pulseSeason} />
+
+      {/* Low green rows at the horizon only — NO tall plants behind ears! */}
+      <LowHorizonRows
+        slots={HORIZON_ROW_SLOTS}
+        growth={0.85}
+        windFrame={frame}
+        windStrength={0.024}
+        autumnShift={0.35}
+      />
+      <SoilForegroundStrip />
+
+      {/* Two rows ONLY at the upper right on clear sky — Row 2 enters ONLY when counter reaches 59! */}
+      <div style={{ position: "absolute", inset: 0, opacity: rows1In, pointerEvents: "none" }}>
+        {/* Row 1: Gen 0 to 9 -> white S, under it orange R (half as long) */}
+        <CaliperBracket x1={rx1} x2={rx2} y={126} color={PALETTE.chalk} />
+        <CaliperBracket x1={rx1} x2={rx1 + 0.5 * S_PX} y={208} color={PALETTE.amber} />
+      </div>
+
+      {rows2In > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: rows2In, pointerEvents: "none" }}>
+          {/* Row 2: Gen 59 to 88 -> white S (same length), under it orange R (0.08 of S) */}
+          <CaliperBracket x1={rx1} x2={rx2} y={298} color={PALETTE.chalk} />
+          <CaliperBracket
+            x1={rx1}
+            x2={rx1 + 0.08 * S_PX}
+            y={380}
+            color={PALETTE.amber}
+            strokeWidth={6}
+          />
+        </div>
+      ) : null}
+
+      {/* Reversed line of s06 is completely GONE; High Oil line continues forward! */}
+      {reached59 ? (
+        <EarHill meanX={S07_GEN59_X} railY={railY} shadow zBase={8} opacity={rows2In} />
+      ) : null}
+      <EarHill meanX={hillMeanX} railY={railY} oilTinted={1} zBase={18} />
+
+      <PennantPole x={avgX} topY={418} baseY={railY + 4} role="avg" windFrame={frame} />
+      <PennantPole x={selX} topY={478} baseY={railY + 4} role="sel" windFrame={frame} />
+      <PennantPole x={hillMeanX} topY={478} baseY={railY + 4} role="off" windFrame={frame * 1.15} />
+
+      <WoodenRail topY={railY} />
+      <GenCounterBadge count={litPegs} />
+
+      {/* Row 1 labels */}
+      <SceneLabel
+        text="Gen 0 to 9"
+        x={1404}
+        y={114}
+        align="right"
+        opacity={rows1In}
+        fixedNumberReason="early generation window"
+      />
+      <SceneLabel
+        text="S"
+        x={rMidX}
+        y={64}
+        align="center"
+        fontSize={52}
+        color={PALETTE.inkDark}
+        fontWeight={800}
+        opacity={rows1In}
+      />
+      <SceneLabel
+        text="R"
+        x={rx1 + 0.25 * S_PX}
+        y={146}
+        align="center"
+        fontSize={52}
+        color={PALETTE.amberInk}
+        fontWeight={800}
+        opacity={rows1In}
+      />
+
+      {/* Row 2 labels — ONLY once counter has reached 59 */}
+      <SceneLabel
+        text="Gen 59 to 88"
+        x={1404}
+        y={286}
+        align="right"
+        opacity={rows2In}
+        fixedNumberReason="late generation window"
+      />
+      <SceneLabel
+        text="S"
+        x={rMidX}
+        y={236}
+        align="center"
+        fontSize={52}
+        color={PALETTE.inkDark}
+        fontWeight={800}
+        opacity={rows2In}
+      />
+      <SceneLabel
+        text="R"
+        x={rx1 + 0.04 * S_PX + 10}
+        y={318}
+        align="center"
+        fontSize={52}
+        color={PALETTE.amberInk}
+        fontWeight={800}
+        opacity={rows2In}
+      />
+
+      {/* One label "0.50 → 0.08" beneath the two rows */}
+      <SceneLabel
+        text="0.50 → 0.08"
+        x={rMidX}
+        y={408}
+        align="center"
+        color={PALETTE.amberInk}
+        fontWeight={700}
+        opacity={reached59 ? fadeInOut(frame, fDropped - 4, undefined, 10) : 0}
+        fixedNumberReason="realized heritability drop"
+      />
+      <SceneLabel
+        text="Dudley, 2007"
+        x={960}
+        y={956}
+        align="center"
+        fontSize={38}
+        darkBackdrop
+        scrim
+        opacity={reached59 ? fadeInOut(frame, fDropped + 6, undefined, 10) : 0}
+        fixedNumberReason="source citation year"
+      />
+      <RailEndLabels topY={railY} opacity={1} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s08: High Oil still creeping right; Low Oil still at far left!
+
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const fHighOil = at("high oil corn");
+  const fPast100 = at("past generation");
+  const fLowOil = at("second line");
+  const fLevel = at("leveled off");
+
+  const railY = RAIL.fieldY;
+
+  const genT = prog(frame, fHighOil - 12, Math.max(40, fPast100 - fHighOil + 34));
+  const litPegs = Math.round(lerp(88, 100, easeInOutCubic(genT)));
+  const highOilX = lerp(S07_GEN88_X, HIGH_OIL_100_X, easeInOutCubic(prog(frame, 0, 210)));
+  const showPlus = frame >= fPast100 + 8;
+  const lowAlpha = fadeInOut(frame, fLowOil - 6, undefined, 12);
+
+  return (
+    <SceneFrame background="#E8BC7C">
+      <CornfieldBg
+        tone="goldenHour"
+        pulseSeason={frame < fPast100 + 30 ? (frame / 32) % 1 : undefined}
+      />
+      <LowHorizonRows
+        slots={HORIZON_ROW_SLOTS}
+        growth={0.9}
+        windFrame={frame}
+        windStrength={0.025}
+        autumnShift={0.62}
+      />
+      <SoilForegroundStrip />
+
+      {/* Low Oil hill at FAR LEFT stands completely STILL (flat double-bar stop!) */}
+      {lowAlpha > 0.01 ? (
+        <>
+          <EarHill meanX={LOW_OIL_X} railY={railY} oilTinted={1} zBase={16} opacity={lowAlpha} />
+          <PennantPole
+            x={LOW_OIL_X}
+            topY={424}
+            baseY={railY + 4}
+            role="avg"
+            windFrame={frame * 0.5}
+            opacity={lowAlpha}
+          />
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: lowAlpha }}
+          >
+            <line
+              x1={LOW_OIL_X - 36}
+              y1={408}
+              x2={LOW_OIL_X + 36}
+              y2={408}
+              stroke={PALETTE.chalk}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+            <line
+              x1={LOW_OIL_X - 36}
+              y1={394}
+              x2={LOW_OIL_X + 36}
+              y2={394}
+              stroke={PALETTE.chalk}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+          </svg>
+        </>
+      ) : null}
+
+      {/* High Oil hill at FAR RIGHT still creeping right past generation 100! */}
+      <EarHill meanX={highOilX} railY={railY} oilTinted={1} zBase={18} />
+      <PennantPole
+        x={highOilX}
+        topY={346}
+        baseY={railY + 4}
+        role="off"
+        windFrame={frame}
+      />
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <g
+          stroke={PALETTE.amberBright}
+          strokeWidth={6}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        >
+          <line x1={highOilX + 124} y1={374} x2={highOilX + 174} y2={374} />
+          <polyline
+            points={`${highOilX + 156},358 ${highOilX + 174},374 ${highOilX + 156},390`}
+          />
+        </g>
+      </svg>
+
+      <WoodenRail topY={railY} />
+      {/* the clock belongs to the High Oil line: the Low Oil line ended near generation 87 */}
+      {lowAlpha < 0.99 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - lowAlpha }}>
+          <GenCounterBadge count={litPegs} showPlus={showPlus} />
+        </div>
+      ) : null}
+
+      <SceneLabel
+        text="Past gen 100"
+        x={130}
+        y={166}
+        opacity={fadeInOut(frame, fPast100 - 8, fLowOil - 6, 10)}
+        fixedNumberReason="generation milestone"
+      />
+      <SceneLabel
+        text="High Oil rising"
+        x={1160}
+        y={192}
+        color={PALETTE.inkDark}
+        accentDot={PALETTE.amber}
+        opacity={fadeInOut(frame, fHighOil - 4, undefined, 10)}
+        fontWeight={700}
+      />
+      <SceneLabel
+        text="Low Oil leveled off"
+        x={230}
+        y={316}
+        color={PALETTE.inkDark}
+        accentDot={PALETTE.chalk}
+        opacity={fadeInOut(frame, fLevel - 10, undefined, 10)}
+      />
+      <RailEndLabels topY={railY} opacity={1} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s09: Honest limit (NO hand! 3 blue left! FULL-FRAME field!)
+
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fOnePoss = at("One possibility");
+  const fLeaving = at("leaving less");
+  const fOnePop = at("one population");
+
+  // Dissolve tray -> FULL-FRAME cornfield on "one population" (NO picture-in-picture border!)
+  const fieldMix = smooth01(prog(frame, fOnePop - 18, 18));
+  const trayOpacity = 1 - fieldMix;
+
+  // Tray enters calmly from below while the 6 columns of kernels fill in cleanly (0..4.4s -> 18 gold / 18 blue)!
+  const trayEnterY = lerp(120, 0, easeOutCubic(prog(frame, 0, 48)));
+
+  // Kernels change ONE BY ONE: 18 gold -> 33 gold (leaving exactly 3 blue ones!)
+  // Flipping whole kernels from cool slate-blue tint to rich amber-gold across fOnePoss .. fOnePop - 22
+  const flipEnd = Math.max(fLeaving + 34, fOnePop - 22);
+  const flipProgress = clamp01((frame - fOnePoss) / Math.max(120, flipEnd - fOnePoss));
+  const goldCount = Math.min(33, 18 + Math.floor(flipProgress * 15.999));
+
+  const trayX = 270;
+  const trayY = 205 + trayEnterY;
+  const trayW = 1040;
+  const trayH = trayW / MEDIA_ASPECT.kernel_tray; // ~582 px
+
+  return (
+    <SceneFrame background={PALETTE.walnutDark}>
+      {/* Tabletop cedar tray (NO hand!) */}
+      {trayOpacity > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: trayOpacity }}>
+          <WalnutShedBg lightTint="rgba(248, 212, 148, 0.08)" vignette={0.28} />
+
+          <Img
+            src={mediaSrc("kernel_tray.png") ?? ""}
+            style={{
+              position: "absolute",
+              left: trayX,
+              top: trayY,
+              width: trayW,
+              height: trayH,
+              filter: "drop-shadow(0 18px 28px rgba(12, 6, 2, 0.55))",
+            }}
+          />
+
+          {/* 36 BIG kernels (6 x 6): populate column-by-column during opening, then flip one by one until 3 blue remain! */}
+          {TRAY_KERNELS.map((k) => {
+            const fillStart = 18 + k.col * 14 + k.row * 4;
+            const fillT = easeOutCubic(prog(frame, fillStart, 18));
+            if (fillT <= 0.01) return null;
+
+            const cellW = (trayW - 246) / 6;
+            const cellH = (trayH - 256) / 6;
+            const kx = trayX + 123 + cellW * (k.col + 0.5) + k.jitterX * 0.65;
+            const ky =
+              trayY +
+              86 +
+              cellH * (k.row + 0.5) +
+              k.jitterY * 0.55 -
+              (1 - fillT) * 90;
+            const isGold = k.flipOrder < goldCount;
+            const isLast3Blue = !isGold && frame >= fLeaving - 8;
+            // Subtle pop when this specific kernel flips
+            const flipIdx = k.flipOrder - 18;
+            const isRecentlyFlipped =
+              flipIdx >= 0 &&
+              flipIdx < 15 &&
+              k.flipOrder === goldCount - 1 &&
+              flipProgress > 0;
+            const popScale = (isRecentlyFlipped ? 1.16 : 1.0) * lerp(0.75, 1.0, fillT);
+
+            return (
+              <div
+                key={k.id}
+                style={{
+                  position: "absolute",
+                  left: kx - 33,
+                  top: ky - 42,
+                  width: 66,
+                  height: 84,
+                  opacity: smooth01(fillT * 1.4),
+                  transform: `rotate(${k.rotDeg}deg) scale(${popScale})`,
+                }}
+              >
+                {isLast3Blue ? (
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: -6,
+                      top: -6,
+                      right: -6,
+                      bottom: -6,
+                      borderRadius: 18,
+                      border: `4px solid ${PALETTE.slateBlueLight}`,
+                      boxShadow: `0 0 12px ${PALETTE.slateBlueLight}`,
+                    }}
+                  />
+                ) : null}
+                <Img
+                  src={mediaSrc("corn_kernel.png") ?? ""}
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    filter: isGold
+                      ? "saturate(1.78) brightness(0.92) contrast(1.08) sepia(0.18)"
+                      : "saturate(0.32) hue-rotate(155deg) brightness(0.86) contrast(1.04)",
+                  }}
+                />
+                <div style={{ position: "absolute", inset: 0, zIndex: 4 }}>
+                  <AlleleBead
+                    x={33}
+                    y={42}
+                    radius={15}
+                    kind={isGold ? "gold" : "blue"}
+                  />
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Crisp "?" marker cleanly spaced ABOVE "Allele replaced?" */}
+          <div
+            style={{
+              position: "absolute",
+              left: 1380,
+              top: 192,
+              padding: "4px 26px",
+              borderRadius: 10,
+              backgroundColor: PALETTE.scrimDark,
+              fontFamily: "'Avenir Next', system-ui, sans-serif",
+              fontSize: 92,
+              fontWeight: 800,
+              color: PALETTE.cream,
+              opacity: fadeInOut(frame, 18, undefined, 12),
+            }}
+          >
+            ?
+          </div>
+        </div>
+      ) : null}
+
+      {/* Two fields side by side: LEFT moist dark soil & full sun, RIGHT dry pale soil (still living corn, shorter & droopier!) */}
+      {fieldMix > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: fieldMix }}>
+          {/* LEFT half: moist dark soil & full sun */}
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 956,
+              height: 1080,
+              overflow: "hidden",
+            }}
+          >
+            <CornfieldBg tone="goldenHour" />
+            {/* Moist dark soil wash on bottom ground band */}
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: RAIL.horizonY - 6,
+                bottom: 0,
+                background:
+                  "linear-gradient(180deg, rgba(36, 22, 10, 0.25) 0%, rgba(28, 17, 8, 0.56) 100%)",
+                pointerEvents: "none",
+              }}
+            />
+            <CropRow slots={HERO_STALKS} growth={1.0} windFrame={frame} windStrength={0.022} />
+            <SoilForegroundStrip />
+          </div>
+
+          {/* Subtle clean divider between the two fields */}
+          <div
+            style={{
+              position: "absolute",
+              left: 956,
+              top: 0,
+              width: 8,
+              height: 1080,
+              backgroundColor: PALETTE.walnutDark,
+            }}
+          />
+
+          {/* RIGHT half: same corn in dry pale soil (living, slightly shorter — NOT gray!) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 964,
+              top: 0,
+              width: 956,
+              height: 1080,
+              overflow: "hidden",
+            }}
+          >
+            <div style={{ position: "absolute", left: -964, top: 0, width: 1920, height: 1080 }}>
+              <CornfieldBg tone="morning" />
+              {/* Dry pale sandy soil wash on bottom ground band */}
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: RAIL.horizonY - 6,
+                  bottom: 0,
+                  background:
+                    "linear-gradient(180deg, rgba(226, 206, 168, 0.34) 0%, rgba(214, 192, 148, 0.58) 100%)",
+                  pointerEvents: "none",
+                }}
+              />
+              {/* Living green-gold corn, visibly shorter (0.74x) with gentle dry lean/droop */}
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  transformOrigin: "1440px 780px",
+                  transform: "skewX(2deg)",
+                }}
+              >
+                <CropRow
+                  slots={WIDE_STALKS}
+                  growth={0.62}
+                  heightScale={0.74}
+                  windFrame={frame + 12}
+                  windStrength={0.012}
+                />
+              </div>
+              <SoilForegroundStrip opacity={0.4} />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <SceneLabel
+        text="0.50 → 0.08"
+        x={130}
+        y={76}
+        darkBackdrop
+        scrim
+        opacity={fadeInOut(frame, 8, fOnePop - 10, 10)}
+        fixedNumberReason="realized heritability drop"
+      />
+      <SceneLabel
+        text="Allele replaced?"
+        x={1380}
+        y={360}
+        darkBackdrop
+        scrim
+        opacity={fadeInOut(frame, at("nearly every plant") - 6, fOnePop - 18, 10)}
+      />
+      <SceneLabel
+        text="One kernel per plant"
+        x={trayX + trayW / 2}
+        y={816}
+        align="center"
+        fontSize={38}
+        darkBackdrop
+        scrim
+        opacity={fadeInOut(frame, 48, fOnePop - 18, 10)}
+      />
+      {/* "One population, one environment" stands under the LEFT field only! */}
+      <SceneLabel
+        text="One population, one environment"
+        x={110}
+        y={948}
+        align="left"
+        darkBackdrop
+        scrim
+        opacity={fadeInOut(frame, fOnePop - 12, undefined, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s10: Round-by-round replay (white avg, yellow sel = avg + S, orange off lands part way; NO dark flash!)
+
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const fPlant = at("plant only the oiliest");
+  const fPart = at("part of the way");
+  const fIL = at("In Illinois");
+
+  const railY = RAIL.fieldY;
+
+  // Round 0 (gen 0 -> 9): white avg at AVG_X (780), yellow sel at AVG_X + S_PX (1037.14),
+  // orange off lands halfway at OFF_EARLY_X (908.57 = AVG_X + 0.50 * S_PX).
+  const earlyStart = Math.max(18, fPlant);
+  const earlyMove = easeInOutCubic(prog(frame, earlyStart, Math.max(30, fPart - earlyStart)));
+
+  // Century (gen 9 -> 100) from fIL on
+  const roundFrames = 28;
+  const centuryDur = roundFrames * 4; // 112 frames (fIL .. fIL + 112)
+  const centuryT = prog(frame, fIL, centuryDur);
+
+  const avgNowX = AVG_X;
+  let offNowX = lerp(AVG_X, OFF_EARLY_X, earlyMove);
+  const rLabelOp = smooth01(earlyMove * 2);
+
+  // In the century that follows only the crop itself moves on. The step of one round (white, yellow, S, R) is true of
+  // generations 0 to 9 and leaves first: the share R / S fell to 0.08 later, so no R is drawn beside a late generation.
+  const roundOp = 1 - smooth01(prog(frame, fIL - 14, 14));
+  if (frame >= fIL) offNowX = lerp(OFF_EARLY_X, HIGH_OIL_100_X, easeInOutCubic(centuryT));
+
+  const selNowX = avgNowX + S_PX;
+  const rSpanPx = offNowX - avgNowX;
+
+  const litPegs =
+    frame < fIL
+      ? Math.round(lerp(0, 9, earlyMove))
+      : Math.round(lerp(9, 100, centuryT));
+
+  const pulseSeason = frame >= fIL && frame < fIL + centuryDur ? (centuryT * 6) % 1 : undefined;
+  const toneMixT = smooth01(prog(frame, fIL, 80));
+
+  return (
+    <SceneFrame background="#D8D2C2">
+      <CornfieldBg
+        toneMix={{ from: "spring", to: "goldenHour", t: toneMixT }}
+        pulseSeason={pulseSeason}
+      />
+
+      {/* Low green rows at the horizon only — NO tall plants behind ears! */}
+      <LowHorizonRows
+        slots={HORIZON_ROW_SLOTS}
+        growth={frame < fIL ? lerp(0.18, 0.72, earlyMove) : 0.72 + 0.28 * centuryT}
+        windFrame={frame}
+        windStrength={0.022}
+        autumnShift={toneMixT * 0.62}
+      />
+      <SoilForegroundStrip />
+
+      {/* White flag (average now) & pale yellow flag (chosen parents, always S ahead of white!) */}
+      {roundOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: roundOp }}>
+      <PennantPole x={avgNowX} topY={342} baseY={railY + 4} role="avg" windFrame={frame} />
+      <PennantPole x={selNowX} topY={342} baseY={railY + 4} role="sel" windFrame={frame} />
+        </div>
+      ) : null}
+
+      {/* Moving hill + orange flag land only part of the way between white and yellow in every round */}
+      <EarHill meanX={offNowX} railY={railY} oilTinted={1} zBase={18} />
+      <PennantPole x={offNowX} topY={412} baseY={railY + 4} role="off" windFrame={frame} />
+
+      {roundOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: roundOp }}>
+      <CaliperBracket x1={avgNowX} x2={selNowX} y={S_BRACKET_Y} color={PALETTE.chalk} />
+      {rSpanPx > 3 ? (
+        <CaliperBracket x1={avgNowX} x2={offNowX} y={R_BRACKET_Y} color={PALETTE.amber} />
+      ) : null}
+        </div>
+      ) : null}
+
+      <WoodenRail topY={railY} />
+      <GenCounterBadge
+        count={litPegs}
+        showPlus={litPegs >= 98}
+        counterName="gen-reprise"
+      />
+
+      <SceneLabel
+        text="S"
+        x={(avgNowX + selNowX) / 2}
+        y={S_BRACKET_Y - 62}
+        align="center"
+        fontSize={52}
+        color={PALETTE.inkDark}
+        fontWeight={800}
+        opacity={roundOp}
+      />
+      <SceneLabel
+        text="R"
+        x={(avgNowX + offNowX) / 2}
+        y={R_BRACKET_Y - 62}
+        align="center"
+        fontSize={52}
+        color={PALETTE.amberInk}
+        fontWeight={800}
+        opacity={rSpanPx > 28 ? rLabelOp * roundOp : 0}
+      />
+
+      <SceneLabel
+        text="1896 to gen 100+"
+        x={130}
+        y={166}
+        opacity={fadeInOut(frame, 12, undefined, 12)}
+        fixedNumberReason="experiment century span"
+      />
+      <RailEndLabels topY={railY} opacity={1} />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s11_end_card
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04_hold,
+  s05,
+  s05b,
+  s05c,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

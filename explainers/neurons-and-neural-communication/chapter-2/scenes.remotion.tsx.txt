@@ -1,0 +1,4365 @@
+// ===== geometry.ts =====
+// Exact measured geometry from the painted 1920x1080 plates in
+// input/pf-neurons-and-neural-communication-2/media/
+
+export const STAGE_W = 1920;
+export const STAGE_H = 1080;
+
+// Binding palette (STAGING.md & TASK.md) — lifted grounds (+12%)
+export const PLATE_FILTER = "brightness(1.12)";
+
+export const PALETTE = {
+  // Four forms of the message
+  flash: "#FFF8E6",
+  flashGlow: "rgba(255, 248, 230, 0.55)",
+  calcium: "#F5B82E",
+  calciumSoft: "#FFD87A",
+  rose: "#F07BA2",
+  roseBright: "#FFA8C5",
+  roseDeep: "#BC4872",
+  rosePale: "#D8A8BA",
+  roseGlow: "rgba(240, 123, 162, 0.42)",
+  hushCore: "#24366E",
+  hushRipple: "#637EC8",
+  quietBlue: "#2A4280",
+  quietBlueSoft: "#4F6EB8",
+  excite: "#A6E4E7",
+  exciteSoft: "rgba(166, 228, 231, 0.45)",
+  exciteWarm: "#F5AE66",
+  exciteWarmCore: "#FFDFAC",
+
+  // Two-lobed pale blue-green receptor cups
+  cupBody: "#5EA9A5",
+  cupDark: "#2E6264",
+  cupRim: "#AEEAE4",
+  cupLit: "#D8FCF8",
+
+  // Structures
+  sacFill: "#644462",
+  sacFillDeep: "#4A2F49",
+  sacOuterRim: "#C2A6BD",
+  sacInnerRim: "#E0CCD9",
+  membraneRim: "#A88FA5",
+  membraneOuter: "#BC9FB9",
+  cleftDark: "#1C2E4C",
+  blockedGray: "#7F889B",
+  blockedGrayDark: "#4B5263",
+  blockedStroke: "#E4E9F2",
+  goldGateDark: "#A67518",
+  receptorRim: "#AEEAE4",
+  receptorFill: "#20344A",
+
+  // Text & UI
+  text: "#F5F1EC",
+  textMuted: "#CDD4E2",
+  textShadow: "rgba(8, 12, 24, 0.85)",
+  leaderDot: "#EFE9E2",
+  midnight: "#141C2E",
+  frostTint: "rgba(182, 206, 232, 0.24)",
+  frostEdge: "rgba(220, 236, 250, 0.58)",
+};
+
+// Deterministic seeded PRNG (no Math.random anywhere)
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+// Piece-wise linear interpolation on sorted X points
+function samplePolylineY(pts: Point[], x: number): number {
+  if (x <= pts[0].x) return pts[0].y;
+  if (x >= pts[pts.length - 1].x) return pts[pts.length - 1].y;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    if (x >= a.x && x <= b.x) {
+      const t = (x - a.x) / Math.max(1e-6, b.x - a.x);
+      return a.y + (b.y - a.y) * t;
+    }
+  }
+  return pts[pts.length - 1].y;
+}
+
+// Approximate tangent angle (radians) at x
+export function sampleSlopeAngle(pts: Point[], x: number, dx = 8): number {
+  const y0 = samplePolylineY(pts, x - dx);
+  const y1 = samplePolylineY(pts, x + dx);
+  return Math.atan2(y1 - y0, dx * 2);
+}
+
+// Arc-length parameterized curve helper for smooth traveling pulses
+export interface CurvePath {
+  points: Point[];
+  cumLen: number[];
+  totalLen: number;
+}
+
+export function buildCurve(points: Point[]): CurvePath {
+  const cumLen = [0];
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    const dx = points[i].x - points[i - 1].x;
+    const dy = points[i].y - points[i - 1].y;
+    total += Math.hypot(dx, dy);
+    cumLen.push(total);
+  }
+  return { points, cumLen, totalLen: total };
+}
+
+export function pointOnCurve(curve: CurvePath, sNorm: number): Point {
+  const target = Math.max(0, Math.min(1, sNorm)) * curve.totalLen;
+  for (let i = 1; i < curve.cumLen.length; i++) {
+    if (curve.cumLen[i] >= target) {
+      const prev = curve.cumLen[i - 1];
+      const seg = Math.max(1e-6, curve.cumLen[i] - prev);
+      const t = (target - prev) / seg;
+      const a = curve.points[i - 1];
+      const b = curve.points[i];
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
+  }
+  return curve.points[curve.points.length - 1];
+}
+
+export function curveToSvgD(pts: Point[]): string {
+  if (pts.length === 0) return "";
+  return pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+}
+
+export function sliceCurve(curve: CurvePath, s0: number, s1: number, steps = 28): Point[] {
+  const a = Math.max(0, Math.min(1, s0));
+  const b = Math.max(0, Math.min(1, s1));
+  if (b <= a) return [];
+  const out: Point[] = [];
+  for (let i = 0; i <= steps; i++) {
+    out.push(pointOnCurve(curve, a + ((b - a) * i) / steps));
+  }
+  return out;
+}
+
+// Smooth Catmull-Rom interpolation for organic curved flash trails
+export function smoothCurve(controlPts: Point[], samplesPerSeg = 6): CurvePath {
+  if (controlPts.length < 2) return buildCurve(controlPts);
+  const out: Point[] = [];
+  const n = controlPts.length;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = controlPts[Math.max(0, i - 1)];
+    const p1 = controlPts[i];
+    const p2 = controlPts[i + 1];
+    const p3 = controlPts[Math.min(n - 1, i + 2)];
+    for (let j = 0; j < samplesPerSeg; j++) {
+      const t = j / samplesPerSeg;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const x =
+        0.5 *
+        (2 * p1.x +
+          (-p0.x + p2.x) * t +
+          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+      const y =
+        0.5 *
+        (2 * p1.y +
+          (-p0.y + p2.y) * t +
+          (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+          (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+      out.push({ x, y });
+    }
+  }
+  out.push(controlPts[n - 1]);
+  return buildCurve(out);
+}
+
+// =========================================================================
+// 1. axon-approach.jpg (1920x1080)
+// =========================================================================
+export const AXON_CENTER_CURVE = smoothCurve([
+  { x: 180, y: -20 },
+  { x: 300, y: 40 },
+  { x: 455, y: 92 },
+  { x: 565, y: 132 },
+  { x: 665, y: 178 },
+  { x: 752, y: 236 },
+  { x: 822, y: 305 },
+  { x: 878, y: 382 },
+  { x: 922, y: 468 },
+  { x: 948, y: 552 },
+  { x: 960, y: 618 },
+  { x: 960, y: 656 },
+]);
+
+export const AXON_LEFT_RIM_CURVE = smoothCurve([
+  { x: 120, y: 0 },
+  { x: 240, y: 62 },
+  { x: 390, y: 118 },
+  { x: 520, y: 162 },
+  { x: 628, y: 215 },
+  { x: 695, y: 282 },
+  { x: 710, y: 356 },
+  { x: 676, y: 426 },
+  { x: 625, y: 492 },
+  { x: 604, y: 562 },
+  { x: 624, y: 626 },
+  { x: 692, y: 662 },
+  { x: 810, y: 666 },
+  { x: 960, y: 658 },
+]);
+
+export const AXON_RIGHT_RIM_CURVE = smoothCurve([
+  { x: 465, y: 0 },
+  { x: 585, y: 48 },
+  { x: 706, y: 96 },
+  { x: 808, y: 152 },
+  { x: 882, y: 212 },
+  { x: 942, y: 276 },
+  { x: 1020, y: 332 },
+  { x: 1138, y: 382 },
+  { x: 1244, y: 438 },
+  { x: 1296, y: 506 },
+  { x: 1312, y: 576 },
+  { x: 1280, y: 636 },
+  { x: 1202, y: 666 },
+  { x: 1090, y: 668 },
+  { x: 960, y: 658 },
+]);
+
+export const AXON_BULB_BOTTOM_PTS: Point[] = [
+  { x: 650, y: 646 },
+  { x: 720, y: 672 },
+  { x: 800, y: 676 },
+  { x: 880, y: 668 },
+  { x: 960, y: 664 },
+  { x: 1040, y: 668 },
+  { x: 1120, y: 674 },
+  { x: 1200, y: 670 },
+  { x: 1270, y: 644 },
+];
+
+export const AXON_REC_TOP_PTS: Point[] = [
+  { x: 0, y: 880 },
+  { x: 160, y: 853 },
+  { x: 320, y: 811 },
+  { x: 480, y: 775 },
+  { x: 640, y: 750 },
+  { x: 800, y: 751 },
+  { x: 960, y: 759 },
+  { x: 1120, y: 752 },
+  { x: 1280, y: 745 },
+  { x: 1440, y: 768 },
+  { x: 1600, y: 797 },
+  { x: 1760, y: 834 },
+  { x: 1920, y: 874 },
+];
+
+export const axonBulbBottomY = (x: number) => samplePolylineY(AXON_BULB_BOTTOM_PTS, x);
+export const axonRecTopY = (x: number) => samplePolylineY(AXON_REC_TOP_PTS, x);
+
+// Subtle small silhouette sacs inside axon-approach bulb
+export const AXON_SACS: { x: number; y: number; r: number }[] = [
+  { x: 835, y: 515, r: 10 },
+  { x: 890, y: 492, r: 9.5 },
+  { x: 965, y: 510, r: 10 },
+  { x: 1030, y: 495, r: 9.5 },
+  { x: 1090, y: 525, r: 10 },
+  { x: 785, y: 560, r: 9.5 },
+  { x: 848, y: 572, r: 10 },
+  { x: 922, y: 564, r: 9.5 },
+  { x: 998, y: 575, r: 10 },
+  { x: 1072, y: 568, r: 9.5 },
+  { x: 1142, y: 582, r: 10 },
+  { x: 736, y: 604, r: 9.5 },
+  { x: 808, y: 616, r: 10 },
+  { x: 882, y: 612, r: 10 },
+  { x: 958, y: 610, r: 10 },
+  { x: 1034, y: 615, r: 10 },
+  { x: 1108, y: 614, r: 10 },
+  { x: 1178, y: 606, r: 9.5 },
+];
+
+// =========================================================================
+// 2. synapse-cleft.jpg (1920x1080)
+// =========================================================================
+// Inner (plum-facing) bottom rim of the sending terminal
+export const SYNAPSE_SEND_INNER_PTS: Point[] = [
+  { x: 480, y: 594 },
+  { x: 520, y: 608 },
+  { x: 560, y: 622 },
+  { x: 600, y: 632 },
+  { x: 640, y: 641 },
+  { x: 680, y: 648 },
+  { x: 720, y: 653 },
+  { x: 760, y: 657 },
+  { x: 800, y: 661 },
+  { x: 840, y: 664 },
+  { x: 880, y: 666 },
+  { x: 920, y: 669 },
+  { x: 960, y: 671 },
+  { x: 1000, y: 671 },
+  { x: 1040, y: 670 },
+  { x: 1080, y: 667 },
+  { x: 1120, y: 663 },
+  { x: 1160, y: 659 },
+  { x: 1200, y: 655 },
+  { x: 1240, y: 649 },
+  { x: 1280, y: 642 },
+  { x: 1320, y: 634 },
+  { x: 1360, y: 624 },
+  { x: 1400, y: 611 },
+  { x: 1440, y: 594 },
+];
+
+// Outer (cleft-facing) bottom rim of the sending terminal (~33px below inner)
+export const SYNAPSE_SEND_OUTER_PTS: Point[] = [
+  { x: 480, y: 629 },
+  { x: 520, y: 644 },
+  { x: 560, y: 655 },
+  { x: 600, y: 668 },
+  { x: 640, y: 675 },
+  { x: 680, y: 682 },
+  { x: 720, y: 688 },
+  { x: 760, y: 691 },
+  { x: 800, y: 696 },
+  { x: 840, y: 698 },
+  { x: 880, y: 702 },
+  { x: 920, y: 703 },
+  { x: 960, y: 703 },
+  { x: 1000, y: 704 },
+  { x: 1040, y: 703 },
+  { x: 1080, y: 700 },
+  { x: 1120, y: 699 },
+  { x: 1160, y: 694 },
+  { x: 1200, y: 689 },
+  { x: 1240, y: 685 },
+  { x: 1280, y: 674 },
+  { x: 1320, y: 670 },
+  { x: 1360, y: 660 },
+  { x: 1400, y: 645 },
+  { x: 1440, y: 628 },
+];
+
+// Upper (cleft-facing) outer rim of the receiving cell
+export const SYNAPSE_REC_OUTER_PTS: Point[] = [
+  { x: 0, y: 794 },
+  { x: 80, y: 770 },
+  { x: 160, y: 746 },
+  { x: 240, y: 730 },
+  { x: 320, y: 721 },
+  { x: 400, y: 724 },
+  { x: 480, y: 744 },
+  { x: 560, y: 785 },
+  { x: 640, y: 815 },
+  { x: 720, y: 829 },
+  { x: 800, y: 837 },
+  { x: 880, y: 842 },
+  { x: 960, y: 844 },
+  { x: 1040, y: 846 },
+  { x: 1120, y: 840 },
+  { x: 1200, y: 831 },
+  { x: 1280, y: 818 },
+  { x: 1360, y: 784 },
+  { x: 1440, y: 752 },
+  { x: 1520, y: 741 },
+  { x: 1600, y: 730 },
+  { x: 1680, y: 732 },
+  { x: 1760, y: 750 },
+  { x: 1840, y: 771 },
+  { x: 1920, y: 794 },
+];
+
+export const synapseSendInnerY = (x: number) => samplePolylineY(SYNAPSE_SEND_INNER_PTS, x);
+export const synapseSendOuterY = (x: number) => samplePolylineY(SYNAPSE_SEND_OUTER_PTS, x);
+export const synapseRecOuterY = (x: number) => samplePolylineY(SYNAPSE_REC_OUTER_PTS, x);
+
+// Inner curves for traveling warm-white flash down both flanks of the ending,
+// hugging the painted membrane all the way around each recessed pocket dome
+// (never cutting across the pocket mouths).
+export const SYNAPSE_FLASH_LEFT = smoothCurve([
+  { x: 598, y: 0 },
+  { x: 578, y: 70 },
+  { x: 534, y: 140 },
+  { x: 468, y: 205 },
+  { x: 406, y: 278 },
+  { x: 360, y: 362 },
+  { x: 348, y: 412 },
+  { x: 344, y: 458 },
+  { x: 362, y: 502 },
+  { x: 392, y: 528 },
+  { x: 418, y: 510 },
+  { x: 448, y: 472 },
+  { x: 472, y: 448 },
+  { x: 502, y: 450 },
+  { x: 532, y: 482 },
+  { x: 524, y: 514 },
+  { x: 498, y: 546 },
+  { x: 476, y: 580 },
+  { x: 492, y: 608 },
+  { x: 540, y: 628 },
+  { x: 640, y: 646 },
+  { x: 785, y: 663 },
+  { x: 960, y: 672 },
+]);
+
+export const SYNAPSE_FLASH_RIGHT = smoothCurve([
+  { x: 1322, y: 0 },
+  { x: 1342, y: 70 },
+  { x: 1386, y: 140 },
+  { x: 1452, y: 205 },
+  { x: 1514, y: 278 },
+  { x: 1560, y: 362 },
+  { x: 1572, y: 412 },
+  { x: 1576, y: 458 },
+  { x: 1558, y: 502 },
+  { x: 1528, y: 528 },
+  { x: 1502, y: 510 },
+  { x: 1472, y: 472 },
+  { x: 1448, y: 448 },
+  { x: 1418, y: 450 },
+  { x: 1388, y: 482 },
+  { x: 1396, y: 514 },
+  { x: 1422, y: 546 },
+  { x: 1444, y: 580 },
+  { x: 1428, y: 608 },
+  { x: 1380, y: 628 },
+  { x: 1280, y: 646 },
+  { x: 1135, y: 663 },
+  { x: 960, y: 672 },
+]);
+
+// Closed SVG path masking strictly BELOW the receiving cell rim (for clean organic glows)
+export const SYNAPSE_REC_INTERIOR_D =
+  SYNAPSE_REC_OUTER_PTS.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${(p.y + 4).toFixed(1)}`).join(" ") +
+  " L1920,1080 L0,1080 Z";
+
+export const AXON_REC_INTERIOR_D =
+  AXON_REC_TOP_PTS.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${(p.y + 2).toFixed(1)}`).join(" ") +
+  " L1920,1080 L0,1080 Z";
+
+// Exact recessed channel slot geometry (mirrored symmetry around x=960)
+export const CHANNEL_SLOTS = {
+  left: {
+    cx: 452,
+    cy: 518,
+    // Angle of the gate bar across the mouth (in degrees), and inward normal into terminal
+    angleDeg: 38,
+    outside: { x: 356, y: 615 },
+    mouth: { x: 430, y: 554 },
+    inner: { x: 510, y: 472 },
+    // Target point inside terminal near hero sacs
+    entrySpread: [
+      { x: 660, y: 535 },
+      { x: 750, y: 560 },
+      { x: 860, y: 575 },
+    ],
+  },
+  right: {
+    cx: 1468,
+    cy: 518,
+    angleDeg: -38,
+    outside: { x: 1564, y: 615 },
+    mouth: { x: 1490, y: 554 },
+    inner: { x: 1410, y: 472 },
+    entrySpread: [
+      { x: 1260, y: 535 },
+      { x: 1170, y: 560 },
+      { x: 1060, y: 575 },
+    ],
+  },
+  // Type-two (pale green, square-shouldered) channels seated beside each pocket in the lower membrane
+  typeTwoLeft: {
+    cx: 585,
+    cy: (synapseSendInnerY(585) + synapseSendOuterY(585)) / 2,
+    angleDeg: (sampleSlopeAngle(SYNAPSE_SEND_OUTER_PTS, 585) * 180) / Math.PI,
+    outside: { x: 562, y: synapseSendOuterY(585) + 46 },
+    mouth: { x: 576, y: synapseSendOuterY(585) + 6 },
+    inner: { x: 594, y: synapseSendInnerY(585) - 18 },
+  },
+  typeTwoRight: {
+    cx: 1335,
+    cy: (synapseSendInnerY(1335) + synapseSendOuterY(1335)) / 2,
+    angleDeg: (sampleSlopeAngle(SYNAPSE_SEND_OUTER_PTS, 1335) * 180) / Math.PI,
+    outside: { x: 1358, y: synapseSendOuterY(1335) + 46 },
+    mouth: { x: 1344, y: synapseSendOuterY(1335) + 6 },
+    inner: { x: 1326, y: synapseSendInnerY(1335) - 18 },
+  },
+  // Secondary third channel (kept for legacy reference)
+  secondaryRight: {
+    cx: 1564,
+    cy: 332,
+    angleDeg: 68,
+    outside: { x: 1685, y: 292 },
+    mouth: { x: 1574, y: 328 },
+  },
+};
+
+// Reuptake gate on the sending terminal wall (for s04 "pulled back into the sending cell")
+export const REUPTAKE_GATE = {
+  cx: 1218,
+  cy: synapseSendOuterY(1218) - 10,
+  innerY: synapseSendInnerY(1218),
+  outerY: synapseSendOuterY(1218),
+};
+
+// 4 hero sacs (all alike, 74px diameter => r=37 so 9 clear round molecules fit neatly inside)
+export const HERO_SAC_RADIUS = 37;
+export const HERO_SAC_XS = [726, 882, 1038, 1194];
+export const HERO_SAC_REST_YS = [542, 558, 558, 542]; // waiting just above inner rim
+
+// ~26 quiet resting sacs inside the upper sending terminal (all alike, 66px round)
+// Carefully spaced so none overlap hero sacs or outer walls!
+export const BG_SACS: { x: number; y: number }[] = [
+  // Row 1 (top, inside narrow neck)
+  { x: 700, y: 68 },
+  { x: 820, y: 58 },
+  { x: 960, y: 62 },
+  { x: 1100, y: 58 },
+  { x: 1220, y: 68 },
+  // Row 2
+  { x: 642, y: 156 },
+  { x: 760, y: 146 },
+  { x: 892, y: 148 },
+  { x: 1028, y: 148 },
+  { x: 1160, y: 146 },
+  { x: 1278, y: 156 },
+  // Row 3
+  { x: 566, y: 248 },
+  { x: 696, y: 238 },
+  { x: 830, y: 240 },
+  { x: 960, y: 234 },
+  { x: 1090, y: 240 },
+  { x: 1224, y: 238 },
+  { x: 1354, y: 248 },
+  // Row 4
+  { x: 518, y: 344 },
+  { x: 648, y: 336 },
+  { x: 786, y: 340 },
+  { x: 916, y: 334 },
+  { x: 1044, y: 334 },
+  { x: 1174, y: 340 },
+  { x: 1312, y: 336 },
+  { x: 1418, y: 356 },
+  // Row 5 (flanking hero zone, slightly higher)
+  { x: 598, y: 444 },
+  { x: 738, y: 438 },
+  { x: 882, y: 448 },
+  { x: 1038, y: 448 },
+  { x: 1182, y: 438 },
+  { x: 1322, y: 444 },
+];
+// Total inside ending: 32 BG_SACS + 4 HERO = ~36 (let's trim slightly to 26 BG + 4 hero = 30 exact!)
+export const BG_SACS_30: { x: number; y: number }[] = BG_SACS.filter(
+  (_, i) => ![0, 4, 11, 17, 25, 31].includes(i)
+); // 26 background sacs + 4 hero sacs = 30 sacs exact!
+
+// Exactly 8 two-lobed pale blue-green receptor cups evenly spaced across receiving membrane
+// 54px wide each, 105px center-to-center => 51px clear gap between cups
+export const RECEPTOR_XS_ALL = [592, 697, 802, 907, 1012, 1117, 1222, 1327];
+
+// Pocket center where a 20px (r=10) rose molecule sits snugly inside a receptor cup
+export function getReceptorPocketPos(rx: number): Point {
+  const y = synapseRecOuterY(rx);
+  const slopeRad = sampleSlopeAngle(SYNAPSE_REC_OUTER_PTS, rx);
+  // Upward normal pointing into the cleft
+  const nx = Math.sin(slopeRad);
+  const ny = -Math.cos(slopeRad);
+  return { x: rx + nx * 16, y: y + ny * 16 };
+}
+
+// =========================================================================
+// 3. cerebellum-pair.jpg (1920x1080) & pipette-glass.png (928x558)
+// =========================================================================
+export const CEREBELLUM = {
+  basketSoma: { x: 542, y: 618, r: 44 },
+  basketTipTarget: { x: 506, y: 586 },
+  purkinjeSoma: { x: 1198, y: 686, rx: 64, ry: 86 },
+  purkinjeTipTarget: { x: 1262, y: 672 },
+  // Exact closed painted outline of the Purkinje cell soma (no oval spillover!)
+  purkinjeSomaD: (() => {
+    const pts: Point[] = [
+      { x: 1175, y: 580 },
+      { x: 1166, y: 606 },
+      { x: 1149, y: 636 },
+      { x: 1136, y: 672 },
+      { x: 1136, y: 708 },
+      { x: 1146, y: 740 },
+      { x: 1166, y: 764 },
+      { x: 1196, y: 778 },
+      { x: 1238, y: 790 },
+      { x: 1276, y: 804 },
+      { x: 1274, y: 768 },
+      { x: 1278, y: 732 },
+      { x: 1276, y: 696 },
+      { x: 1264, y: 660 },
+      { x: 1238, y: 628 },
+      { x: 1214, y: 602 },
+      { x: 1208, y: 580 },
+    ];
+    return curveToSvgD(smoothCurve([...pts, pts[0]], 4).points) + " Z";
+  })(),
+  // Traced pixel-accurately along the painted pink basket axon branches in cerebellum-pair.jpg
+  axonPaths: [
+    // Upper branch running up along Purkinje dendritic base
+    smoothCurve([
+      { x: 598, y: 658 },
+      { x: 636, y: 684 },
+      { x: 680, y: 722 },
+      { x: 724, y: 766 },
+      { x: 768, y: 798 },
+      { x: 828, y: 814 },
+      { x: 892, y: 812 },
+      { x: 944, y: 796 },
+      { x: 974, y: 760 },
+      { x: 996, y: 716 },
+      { x: 1012, y: 672 },
+      { x: 1036, y: 636 },
+      { x: 1058, y: 592 },
+    ]),
+    // Middle branch curving into the painted boutons facing the Purkinje soma
+    smoothCurve([
+      { x: 598, y: 658 },
+      { x: 636, y: 684 },
+      { x: 680, y: 722 },
+      { x: 724, y: 766 },
+      { x: 768, y: 798 },
+      { x: 828, y: 814 },
+      { x: 892, y: 812 },
+      { x: 944, y: 796 },
+      { x: 988, y: 762 },
+      { x: 1032, y: 738 },
+      { x: 1074, y: 718 },
+      { x: 1102, y: 696 },
+    ]),
+    // Lower branch sweeping under the Purkinje soma along the painted trunk
+    smoothCurve([
+      { x: 598, y: 658 },
+      { x: 636, y: 684 },
+      { x: 680, y: 722 },
+      { x: 724, y: 766 },
+      { x: 768, y: 798 },
+      { x: 828, y: 814 },
+      { x: 892, y: 812 },
+      { x: 944, y: 796 },
+      { x: 1002, y: 796 },
+      { x: 1046, y: 814 },
+      { x: 1086, y: 840 },
+      { x: 1128, y: 856 },
+      { x: 1178, y: 866 },
+      { x: 1222, y: 860 },
+    ]),
+  ],
+};
+
+// Pipette exact measured dimensions & tip pixel (928x558)
+export const PIPETTE = {
+  w: 928,
+  h: 558,
+  tipX: 923,
+  tipY: 552.5,
+};
+
+// ===== visuals.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, fadeIn, fadeOut, lerp } from "../../engine/src";
+import {
+  CEREBELLUM,
+  CHANNEL_SLOTS,
+  HERO_SAC_RADIUS,
+  PALETTE,
+  PIPETTE,
+  REUPTAKE_GATE,
+  type CurvePath,
+  type Point,
+  curveToSvgD,
+  mulberry32,
+  pointOnCurve,
+  sampleSlopeAngle,
+  sliceCurve,
+  SYNAPSE_REC_INTERIOR_D,
+  SYNAPSE_REC_OUTER_PTS,
+  SYNAPSE_SEND_INNER_PTS,
+  SYNAPSE_SEND_OUTER_PTS,
+  AXON_REC_INTERIOR_D,
+  synapseRecOuterY,
+  synapseSendInnerY,
+  synapseSendOuterY,
+} from "./geometry";
+
+// Precomputed 9 molecule offsets inside each 74px (r=37) sac: 1 center + 8 ring
+const MOLECULE_OFFSETS: Point[] = [
+  { x: 0, y: 0 },
+  ...Array.from({ length: 8 }, (_, i) => {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    return { x: Math.cos(a) * 19.2, y: Math.sin(a) * 19.2 };
+  }),
+];
+
+// =========================================================================
+// Shared SVG Defs (radial glows for flash, calcium, 20px rose spheres, cups)
+// =========================================================================
+export const SynapseDefs: React.FC<{ idPrefix?: string }> = ({ idPrefix = "syn" }) => (
+  <defs>
+    <radialGradient id={`${idPrefix}-sac-fill`} cx="45%" cy="36%" r="65%">
+      <stop offset="0%" stopColor="#845478" />
+      <stop offset="55%" stopColor={PALETTE.sacFill} />
+      <stop offset="100%" stopColor={PALETTE.sacFillDeep} />
+    </radialGradient>
+    <radialGradient id={`${idPrefix}-sac-rose`} cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stopColor={PALETTE.roseBright} stopOpacity="0.45" />
+      <stop offset="60%" stopColor={PALETTE.rose} stopOpacity="0.18" />
+      <stop offset="100%" stopColor={PALETTE.rose} stopOpacity="0" />
+    </radialGradient>
+    <radialGradient id={`${idPrefix}-flash-head`} cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stopColor={PALETTE.flash} stopOpacity="1" />
+      <stop offset="35%" stopColor="#FFEEC4" stopOpacity="0.82" />
+      <stop offset="70%" stopColor="#F8D89B" stopOpacity="0.24" />
+      <stop offset="100%" stopColor={PALETTE.flash} stopOpacity="0" />
+    </radialGradient>
+    <radialGradient id={`${idPrefix}-ca-glow`} cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stopColor="#FFF0B8" stopOpacity="1" />
+      <stop offset="45%" stopColor={PALETTE.calcium} stopOpacity="0.9" />
+      <stop offset="100%" stopColor={PALETTE.calcium} stopOpacity="0" />
+    </radialGradient>
+    {/* Crisp glossy 20px round rose molecule shading */}
+    <radialGradient id={`${idPrefix}-rose-sphere`} cx="36%" cy="32%" r="64%">
+      <stop offset="0%" stopColor="#FFEAF2" />
+      <stop offset="38%" stopColor={PALETTE.roseBright} />
+      <stop offset="76%" stopColor={PALETTE.rose} />
+      <stop offset="100%" stopColor={PALETTE.roseDeep} />
+    </radialGradient>
+    <radialGradient id={`${idPrefix}-rose-dot`} cx="45%" cy="40%" r="55%">
+      <stop offset="0%" stopColor="#FFD2E2" stopOpacity="0.85" />
+      <stop offset="52%" stopColor={PALETTE.rose} stopOpacity="0.48" />
+      <stop offset="100%" stopColor={PALETTE.rose} stopOpacity="0" />
+    </radialGradient>
+    <radialGradient id={`${idPrefix}-cup-grad`} cx="40%" cy="25%" r="75%">
+      <stop offset="0%" stopColor="#AEEAE4" stopOpacity="0.92" />
+      <stop offset="55%" stopColor={PALETTE.cupBody} stopOpacity="0.92" />
+      <stop offset="100%" stopColor={PALETTE.cupDark} stopOpacity="0.95" />
+    </radialGradient>
+    <radialGradient id={`${idPrefix}-cup-lit`} cx="50%" cy="30%" r="70%">
+      <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
+      <stop offset="45%" stopColor={PALETTE.cupLit} stopOpacity="0.96" />
+      <stop offset="100%" stopColor={PALETTE.cupBody} stopOpacity="0.96" />
+    </radialGradient>
+    {/* Director: the recorded synapse is inhibitory, so the answering cell turns blue, never the warm color of "excite" */}
+    <radialGradient id={`${idPrefix}-quiet-answer`} cx="50%" cy="22%" r="78%">
+      <stop offset="0%" stopColor="#8FB4FF" stopOpacity="0.8" />
+      <stop offset="42%" stopColor="#4C78D8" stopOpacity="0.55" />
+      <stop offset="100%" stopColor="#4C78D8" stopOpacity="0" />
+    </radialGradient>
+    {/* Warm excite glow (s04 cell 1 & s10) */}
+    <radialGradient id={`${idPrefix}-excite-warm`} cx="50%" cy="22%" r="78%">
+      <stop offset="0%" stopColor={PALETTE.exciteWarmCore} stopOpacity="0.82" />
+      <stop offset="42%" stopColor={PALETTE.exciteWarm} stopOpacity="0.52" />
+      <stop offset="100%" stopColor={PALETTE.exciteWarm} stopOpacity="0" />
+    </radialGradient>
+    {/* Dim blue quiet wash (s04 cell 2 & s05) */}
+    <radialGradient id={`${idPrefix}-hush-wash`} cx="50%" cy="12%" r="82%">
+      <stop offset="0%" stopColor={PALETTE.quietBlueSoft} stopOpacity="0.58" />
+      <stop offset="48%" stopColor={PALETTE.quietBlue} stopOpacity="0.72" />
+      <stop offset="100%" stopColor="#14204A" stopOpacity="0.28" />
+    </radialGradient>
+    <linearGradient id={`${idPrefix}-plug-grad`} x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stopColor="#A6B0C2" />
+      <stop offset="52%" stopColor={PALETTE.blockedGray} />
+      <stop offset="100%" stopColor={PALETTE.blockedGrayDark} />
+    </linearGradient>
+    <filter id={`${idPrefix}-soft-blur`} x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="8" />
+    </filter>
+    <filter id={`${idPrefix}-tight-blur`} x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="3.5" />
+    </filter>
+    <filter id={`${idPrefix}-pale-blur`} x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5.5" />
+      <feColorMatrix type="saturate" values="0.38" />
+    </filter>
+    <clipPath id={`${idPrefix}-rec-clip`}>
+      <path d={SYNAPSE_REC_INTERIOR_D} />
+    </clipPath>
+    <clipPath id={`${idPrefix}-axon-rec-clip`}>
+      <path d={AXON_REC_INTERIOR_D} />
+    </clipPath>
+    <clipPath id={`${idPrefix}-purkinje-soma-clip`}>
+      <path d={CEREBELLUM.purkinjeSomaD} />
+    </clipPath>
+  </defs>
+);
+
+// Single source of truth for when a fusing sac's pore visibly opens to the cleft.
+// Matches CodeVesicleSac's poreP >= 0.08 branch (at openP = 0.26, poreOpenP ≈ 0.08).
+export const SAC_OPEN_THRESHOLD = 0.26;
+export function isSacOpen(openP: number): boolean {
+  return clamp(openP) >= SAC_OPEN_THRESHOLD;
+}
+
+// =========================================================================
+// CodeVesicleSac — round plum sac holding 9 clear round rose molecules.
+// openP (0..1): fuses with membrane, opens downward to release molecules.
+// closeP (0..1): flattens back into the sending wall & reseals SMOOTH
+//                within 1 second so NO square notches ever stay behind!
+// =========================================================================
+export interface CodeVesicleSacProps {
+  cx: number;
+  cy: number;
+  /** 0 = closed sphere, 0..1 = morph into open fused cup */
+  openP?: number;
+  /** 0 = open cup, 0..1 = flatten flush into membrane & reseal smooth */
+  closeP?: number;
+  /** Scale (default 1.0 = 74px diameter hero sac) */
+  scale?: number;
+  /** Overall opacity (default 1.0) */
+  opacity?: number;
+  /** Subtle glow emphasis on trapped rose molecules (0..1) */
+  roseGlow?: number;
+  /** Whether to draw the 9 internal rose molecules */
+  showInnerMolecules?: number;
+  /** Optional counter tag for the 4 hero sacs ONLY */
+  countedState?: "sacs" | "sacs-rest";
+  /** SVG defs prefix */
+  idPrefix?: string;
+}
+
+export const CodeVesicleSac: React.FC<CodeVesicleSacProps> = ({
+  cx,
+  cy,
+  openP = 0,
+  closeP = 0,
+  scale = 1,
+  opacity = 1,
+  roseGlow = 0.72,
+  showInnerMolecules = 1,
+  countedState,
+  idPrefix = "syn",
+}) => {
+  const r = HERO_SAC_RADIUS * scale;
+  const p = clamp(openP);
+  const c = clamp(closeP);
+
+  // Fully flattened and resealed smooth: keep ONLY invisible DOM counter anchor!
+  if (p >= 0.99 && c >= 0.99) {
+    return countedState ? <g data-counted={countedState} /> : null;
+  }
+
+  // Membrane angle at cx so the fused cup sits flush along the curved sending rim
+  const slopeRad = sampleSlopeAngle(SYNAPSE_SEND_INNER_PTS, cx);
+  const slopeDeg = (slopeRad * 180) / Math.PI;
+  const innerY = synapseSendInnerY(cx);
+  const outerY = synapseSendOuterY(cx);
+  const wallThickness = Math.max(24, outerY - innerY) * scale;
+
+  // Closed state (pure sphere holding 9 round rose molecules)
+  if (p <= 0.001) {
+    return (
+      <g
+        transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}
+        opacity={opacity}
+        data-counted={countedState}
+      >
+        <circle cx={0} cy={0} r={r} fill={`url(#${idPrefix}-sac-fill)`} />
+        <circle cx={0} cy={0} r={r * 0.95} fill={`url(#${idPrefix}-sac-rose)`} opacity={0.42 + 0.55 * roseGlow} />
+        {/* Paler double rim */}
+        <circle cx={0} cy={0} r={r} fill="none" stroke={PALETTE.sacOuterRim} strokeWidth={3.0 * scale} strokeOpacity={0.84} />
+        <circle cx={0} cy={0} r={r - 4.5 * scale} fill="none" stroke={PALETTE.sacInnerRim} strokeWidth={1.6 * scale} strokeOpacity={0.68} />
+        {/* 9 distinct round rose molecules inside */}
+        {showInnerMolecules > 0.02
+          ? MOLECULE_OFFSETS.map((m, i) => (
+              <g key={i} opacity={showInnerMolecules * (0.76 + 0.24 * roseGlow)}>
+                <circle
+                  cx={m.x * scale}
+                  cy={m.y * scale}
+                  r={7.1 * scale}
+                  fill={`url(#${idPrefix}-rose-sphere)`}
+                />
+                <circle
+                  cx={(m.x - 2.0) * scale}
+                  cy={(m.y - 2.2) * scale}
+                  r={1.7 * scale}
+                  fill="#FFFFFF"
+                  opacity={0.55}
+                />
+              </g>
+            ))
+          : null}
+      </g>
+    );
+  }
+
+  // Opening phase (0..1) followed smoothly by flattening/resealing phase (closeP: 0..1)
+  const poreOpenP = easeInOutCubic(clamp((p - 0.14) / 0.44));
+  const flatOpenP = easeInOutCubic(clamp((p - 0.30) / 0.70));
+  const resealEase = easeInOutCubic(c);
+
+  // Pore opens during opening, then smoothly pinches completely closed during reseal!
+  const poreP = poreOpenP * (1 - resealEase);
+  // Dome flattens down right flush into inner rim as it reseals
+  const topY = c > 0
+    ? lerp(-r * 0.72, 0, resealEase)
+    : lerp(-r * 2.0, -r * 0.72, flatOpenP);
+  const halfW = lerp(r, r * 1.44, flatOpenP) * (1 - resealEase * 0.22);
+  const mouthHalfW = lerp(0.5, r * 1.08, poreP);
+  const exitY = lerp(0, wallThickness + 2, clamp(poreP * 1.25));
+  const flareW = mouthHalfW + lerp(0, 18 * scale, poreP);
+
+  // Fade the flattened seam cleanly into the smooth painted sending wall over the last half of closeP
+  const seamFade = c > 0.35 ? clamp(1 - (c - 0.35) / 0.65) : 1;
+
+  const buildCupPath = (inset: number): string => {
+    const mw = Math.max(2, mouthHalfW - inset * 0.65);
+    const hw = Math.max(mw + 4, halfW - inset);
+    const ty = Math.min(-1, topY + inset);
+    const fw = flareW + inset * 0.3;
+    const ey = exitY;
+    if (poreP < 0.08) {
+      return (
+        `M ${(-hw).toFixed(1)},${Math.max(ty * 0.5, -r * 0.9).toFixed(1)} ` +
+        `C ${(-hw).toFixed(1)},${(ty - r * 0.08).toFixed(1)} ${hw.toFixed(1)},${(ty - r * 0.08).toFixed(1)} ${hw.toFixed(1)},${Math.max(ty * 0.5, -r * 0.9).toFixed(1)} ` +
+        `C ${hw.toFixed(1)},0 ${(-hw).toFixed(1)},0 ${(-hw).toFixed(1)},${Math.max(ty * 0.5, -r * 0.9).toFixed(1)} Z`
+      );
+    }
+    return [
+      `M ${(-fw).toFixed(1)},${ey.toFixed(1)}`,
+      `C ${(-mw - 6).toFixed(1)},${ey.toFixed(1)} ${(-mw).toFixed(1)},${(ey - wallThickness * 0.45).toFixed(1)} ${(-mw).toFixed(1)},${lerp(0, -3, flatOpenP).toFixed(1)}`,
+      `C ${(-hw).toFixed(1)},${lerp(-r * 0.45, -r * 0.12, flatOpenP).toFixed(1)} ${(-hw).toFixed(1)},${ty.toFixed(1)} 0,${ty.toFixed(1)}`,
+      `C ${hw.toFixed(1)},${ty.toFixed(1)} ${hw.toFixed(1)},${lerp(-r * 0.45, -r * 0.12, flatOpenP).toFixed(1)} ${mw.toFixed(1)},${lerp(0, -3, flatOpenP).toFixed(1)}`,
+      `C ${mw.toFixed(1)},${(ey - wallThickness * 0.45).toFixed(1)} ${(mw + 6).toFixed(1)},${ey.toFixed(1)} ${fw.toFixed(1)},${ey.toFixed(1)}`,
+    ].join(" ");
+  };
+
+  const cavityPath = buildCupPath(0);
+  const innerRimPath = buildCupPath(4.5 * scale);
+  const mwSafe = (v: number) => Math.max(2, v);
+
+  return (
+    <g opacity={opacity} data-counted={countedState}>
+      <g
+        transform={`translate(${cx.toFixed(1)}, ${anchorYCalc(innerY).toFixed(1)}) rotate(${slopeDeg.toFixed(2)})`}
+        opacity={seamFade}
+      >
+        {/* Fluid cutout while pore is open (closes smoothly to 0 width during reseal!) */}
+        {poreP > 0.06 ? (
+          <path
+            d={
+              `M ${(-flareW + 2).toFixed(1)},${(exitY + 2).toFixed(1)} ` +
+              `C ${(-mwSafe(mouthHalfW) - 4).toFixed(1)},${(exitY + 2).toFixed(1)} ${(-mwSafe(mouthHalfW)).toFixed(1)},${(exitY - wallThickness * 0.45).toFixed(1)} ${(-mwSafe(mouthHalfW)).toFixed(1)},-4 ` +
+              `L ${mwSafe(mouthHalfW).toFixed(1)},-4 ` +
+              `C ${mwSafe(mouthHalfW).toFixed(1)},${(exitY - wallThickness * 0.45).toFixed(1)} ${(mwSafe(mouthHalfW) + 4).toFixed(1)},${(exitY + 2).toFixed(1)} ${(flareW - 2).toFixed(1)},${(exitY + 2).toFixed(1)} Z`
+            }
+            fill={PALETTE.cleftDark}
+            opacity={clamp(poreP * 1.4)}
+          />
+        ) : null}
+
+        {/* Soft dark interior inside the open cup */}
+        <path
+          d={`${cavityPath} L ${flareW.toFixed(1)},${exitY.toFixed(1)} L ${(-flareW).toFixed(1)},${exitY.toFixed(1)} Z`}
+          fill={poreP > 0.25 ? PALETTE.cleftDark : `url(#${idPrefix}-sac-fill)`}
+          fillOpacity={lerp(1, 0.94, poreP)}
+        />
+
+        {/* Soft rose glow inside the dome as molecules pour out */}
+        <ellipse
+          cx={0}
+          cy={lerp(-r * 0.9, topY * 0.35, flatOpenP)}
+          rx={halfW * 0.68}
+          ry={Math.max(4, -topY * 0.42)}
+          fill={`url(#${idPrefix}-sac-rose)`}
+          opacity={clamp(roseGlow * (1 - 0.6 * flatOpenP) * (1 - resealEase))}
+        />
+
+        {/* Outer pale rim */}
+        <path
+          d={cavityPath}
+          fill="none"
+          stroke={PALETTE.sacOuterRim}
+          strokeWidth={3.2 * scale}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {/* Inner pale double rim */}
+        <path
+          d={innerRimPath}
+          fill="none"
+          stroke={PALETTE.sacInnerRim}
+          strokeWidth={1.7 * scale}
+          strokeOpacity={0.72 * (1 - resealEase * 0.5)}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Remaining molecules inside dome during early fusion only */}
+        {showInnerMolecules > 0.02 && c < 0.05
+          ? MOLECULE_OFFSETS.map((m, i) => {
+              const drop = poreOpenP * (24 + (i % 3) * 14) * scale;
+              const spread = poreOpenP * (m.x * 0.35) * scale;
+              return (
+                <g key={i} opacity={showInnerMolecules * clamp(1 - flatOpenP * 0.92)}>
+                  <circle
+                    cx={m.x * scale + spread}
+                    cy={-r + m.y * scale + drop}
+                    r={7.1 * scale}
+                    fill={`url(#${idPrefix}-rose-sphere)`}
+                  />
+                </g>
+              );
+            })
+          : null}
+      </g>
+    </g>
+  );
+};
+
+function anchorYCalc(innerY: number): number {
+  return innerY;
+}
+
+// =========================================================================
+// DarkPlug — clear dark 40 px stopper/plug seated in a channel's mouth
+// =========================================================================
+export const DarkPlug: React.FC<{
+  size?: number;
+  idPrefix?: string;
+}> = ({ size = 40, idPrefix = "syn" }) => {
+  const hw = size / 2;
+  const hh = size * 0.42;
+  return (
+    <g>
+      <defs>
+        <linearGradient id={`${idPrefix}-darkplug-grad`} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#3C465A" />
+          <stop offset="48%" stopColor="#1E2534" />
+          <stop offset="100%" stopColor="#111622" />
+        </linearGradient>
+      </defs>
+      {/* Crisp contact shadow */}
+      <rect
+        x={-hw - 2}
+        y={-hh + 3}
+        width={size + 4}
+        height={hh * 2 + 1}
+        rx={9}
+        fill="rgba(5, 8, 16, 0.72)"
+      />
+      {/* Main 40 px clear dark plug body */}
+      <rect
+        x={-hw}
+        y={-hh}
+        width={size}
+        height={hh * 2}
+        rx={8}
+        fill={`url(#${idPrefix}-darkplug-grad)`}
+        stroke="#D8E2F0"
+        strokeWidth={2.6}
+      />
+      {/* Top cap highlight ridge */}
+      <rect
+        x={-hw + 5}
+        y={-hh + 4}
+        width={size - 10}
+        height={6}
+        rx={3}
+        fill="rgba(220, 232, 248, 0.34)"
+      />
+      {/* Thin diagonal strike stroke so blocked state reads instantly */}
+      <line
+        x1={-hw + 7}
+        y1={hh - 6}
+        x2={hw - 7}
+        y2={-hh + 6}
+        stroke="#EEF3FA"
+        strokeWidth={3.2}
+        strokeLinecap="round"
+        opacity={0.92}
+      />
+    </g>
+  );
+};
+
+// =========================================================================
+// BarrelChannel — shared painted barrel-shaped channel seated IN the membrane
+// across its full thickness, with an open pore through the middle when open.
+// =========================================================================
+const BarrelChannel: React.FC<{
+  cx: number;
+  cy: number;
+  angleDeg: number;
+  openP: number;
+  plugged?: boolean;
+  fill: string;
+  stroke: string;
+  highlight: string;
+  glowColor?: string;
+  glow?: number;
+  opacity?: number;
+  plugIdPrefix: string;
+  idPrefix: string;
+}> = ({
+  cx,
+  cy,
+  angleDeg,
+  openP,
+  plugged = false,
+  fill,
+  stroke,
+  highlight,
+  glowColor,
+  glow = 0,
+  opacity = 1,
+  plugIdPrefix,
+  idPrefix,
+}) => {
+  const p = clamp(openP);
+  const poreHalf = plugged ? 6 : lerp(4, 12, p);
+
+  return (
+    <g
+      transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)}) rotate(${angleDeg.toFixed(2)})`}
+      opacity={opacity}
+    >
+      {glow > 0.02 && !plugged && glowColor ? (
+        <ellipse
+          cx={0}
+          cy={0}
+          rx={40}
+          ry={26}
+          fill={glowColor}
+          opacity={0.14 + 0.24 * glow}
+          filter={`url(#${idPrefix}-soft-blur)`}
+        />
+      ) : null}
+      {/* Central pore leading from cleft fluid (+Y) through membrane to ending interior (-Y) */}
+      <rect
+        x={-poreHalf}
+        y={-22}
+        width={poreHalf * 2}
+        height={44}
+        rx={5}
+        fill={plugged ? PALETTE.cleftDark : p > 0.2 ? "#FFEAA0" : PALETTE.cleftDark}
+        opacity={plugged ? 0.95 : lerp(0.95, 0.72, p)}
+      />
+      {/* Left round-shouldered barrel half (total span = 60 px: -30..+30) */}
+      <path
+        d={`M ${-30},16 L ${-30},-2 C ${-30},-19 -20,-24 ${-poreHalf - 1},-24 C ${-poreHalf},-24 ${-poreHalf},-16 ${-poreHalf},-10 L ${-poreHalf},14 C ${-poreHalf},20 ${-30},22 ${-30},16 Z`}
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={2.4}
+        strokeLinejoin="round"
+      />
+      {/* Right round-shouldered barrel half */}
+      <path
+        d={`M ${30},16 L ${30},-2 C ${30},-19 20,-24 ${poreHalf + 1},-24 C ${poreHalf},-24 ${poreHalf},-16 ${poreHalf},-10 L ${poreHalf},14 C ${poreHalf},20 ${30},22 ${30},16 Z`}
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={2.4}
+        strokeLinejoin="round"
+      />
+      {/* Soft top-shoulder highlights */}
+      <path
+        d={`M -25,-6 C -25,-15 -19,-19 ${-poreHalf - 4},-19`}
+        fill="none"
+        stroke={highlight}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        opacity={0.85}
+      />
+      <path
+        d={`M 25,-6 C 25,-15 19,-19 ${poreHalf + 4},-19`}
+        fill="none"
+        stroke={highlight}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        opacity={0.85}
+      />
+      {/* 40 px clear dark plug seated squarely in the outer mouth (positive Y = cleft side) */}
+      {plugged ? (
+        <g transform="translate(0, 12)">
+          <DarkPlug size={40} idPrefix={plugIdPrefix} />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// =========================================================================
+// TypeOneChannel — 60 px wide, round-shouldered, yellow barrel (at the two pockets)
+// =========================================================================
+export const TypeOneChannel: React.FC<{
+  side: "left" | "right";
+  openP: number;
+  plugged?: boolean;
+  glow?: number;
+  opacity?: number;
+  idPrefix?: string;
+}> = ({ side, openP, plugged = false, glow = 0.35, opacity = 1, idPrefix = "syn" }) => {
+  const slot = CHANNEL_SLOTS[side];
+  return (
+    <BarrelChannel
+      cx={slot.cx}
+      cy={slot.cy}
+      angleDeg={slot.angleDeg}
+      openP={openP}
+      plugged={plugged}
+      fill={PALETTE.calcium}
+      stroke={PALETTE.goldGateDark}
+      highlight="#FFF0B8"
+      glowColor={PALETTE.calcium}
+      glow={glow}
+      opacity={opacity}
+      plugIdPrefix={`${idPrefix}-t1${side}`}
+      idPrefix={idPrefix}
+    />
+  );
+};
+
+// =========================================================================
+// TypeTwoChannel — 60 px wide, same barrel shape in teal (lower membrane)
+// =========================================================================
+export const TypeTwoChannel: React.FC<{
+  side: "left" | "right";
+  openP?: number;
+  plugged?: boolean;
+  opacity?: number;
+  idPrefix?: string;
+}> = ({ side, openP = 0, plugged = false, opacity = 1, idPrefix = "syn" }) => {
+  const slot = side === "left" ? CHANNEL_SLOTS.typeTwoLeft : CHANNEL_SLOTS.typeTwoRight;
+  return (
+    <BarrelChannel
+      cx={slot.cx}
+      cy={slot.cy}
+      angleDeg={slot.angleDeg}
+      openP={openP}
+      plugged={plugged}
+      fill="#8ED1B2"
+      stroke="#356E56"
+      highlight="#CCF5E2"
+      opacity={opacity}
+      plugIdPrefix={`${idPrefix}-t2${side}`}
+      idPrefix={idPrefix}
+    />
+  );
+};
+
+// =========================================================================
+// GrayPlug — clearly visible 36 px gray stopper/plug seated inside a channel
+// =========================================================================
+export const GrayPlug: React.FC<{
+  size?: number;
+  idPrefix?: string;
+}> = ({ size = 36, idPrefix = "syn" }) => {
+  const hs = size / 2;
+  return (
+    <g>
+      {/* Subtle contact shadow */}
+      <rect
+        x={-hs - 2}
+        y={-hs * 0.85 + 2}
+        width={size + 4}
+        height={size * 0.88}
+        rx={9}
+        fill="rgba(8, 12, 22, 0.58)"
+      />
+      {/* Main beveled 36px rounded gray plug */}
+      <rect
+        x={-hs}
+        y={-hs * 0.88}
+        width={size}
+        height={size * 0.88}
+        rx={8}
+        fill={`url(#${idPrefix}-plug-grad)`}
+        stroke="#2E3545"
+        strokeWidth={2.5}
+      />
+      {/* Top plug rim cap groove */}
+      <rect
+        x={-hs + 4}
+        y={-hs * 0.88 + 4}
+        width={size - 8}
+        height={size * 0.28}
+        rx={4}
+        fill="rgba(230, 236, 246, 0.32)"
+      />
+      {/* Crisp thin diagonal strike stroke */}
+      <line
+        x1={-hs + 5}
+        y1={hs * 0.72}
+        x2={hs - 5}
+        y2={-hs * 0.72}
+        stroke={PALETTE.blockedStroke}
+        strokeWidth={3.4}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+// =========================================================================
+// CalciumGate — sits precisely inside the painted recessed channel slot
+// =========================================================================
+export interface CalciumGateProps {
+  side: "left" | "right";
+  /** 0 = closed, 1 = wide open (gold leaves hinged apart) */
+  openP: number;
+  /** true = 36px gray plug seated in the channel */
+  blocked?: boolean;
+  /** Subtle warm gold glow when flash arrives (0..1) */
+  glow?: number;
+  /** Opacity */
+  opacity?: number;
+  idPrefix?: string;
+}
+
+export const CalciumGate: React.FC<CalciumGateProps> = ({
+  side,
+  openP,
+  blocked = false,
+  glow = 0.5,
+  opacity = 1,
+  idPrefix = "syn",
+}) => {
+  const slot = CHANNEL_SLOTS[side];
+  const barHalf = 27;
+  const openAngle = clamp(openP) * 58;
+
+  return (
+    <g
+      transform={`translate(${slot.cx}, ${slot.cy}) rotate(${slot.angleDeg})`}
+      opacity={opacity}
+    >
+      {blocked ? (
+        <GrayPlug size={36} idPrefix={idPrefix} />
+      ) : (
+        <g>
+          {glow > 0.02 ? (
+            <ellipse
+              cx={0}
+              cy={0}
+              rx={38}
+              ry={22}
+              fill={PALETTE.calcium}
+              opacity={0.14 + 0.28 * glow}
+              filter={`url(#${idPrefix}-soft-blur)`}
+            />
+          ) : null}
+          {/* Left hinged gold leaf */}
+          <g transform={`translate(${-barHalf}, 0) rotate(${openAngle})`}>
+            <rect
+              x={0}
+              y={-7}
+              width={barHalf - 1}
+              height={14}
+              rx={5}
+              fill={PALETTE.calcium}
+              stroke={PALETTE.goldGateDark}
+              strokeWidth={2}
+            />
+            <line
+              x1={4}
+              y1={-2.5}
+              x2={barHalf - 6}
+              y2={-2.5}
+              stroke="#FFF0B8"
+              strokeWidth={2}
+              strokeLinecap="round"
+              opacity={0.78}
+            />
+          </g>
+          {/* Right hinged gold leaf */}
+          <g transform={`translate(${barHalf}, 0) rotate(${-openAngle})`}>
+            <rect
+              x={-(barHalf - 1)}
+              y={-7}
+              width={barHalf - 1}
+              height={14}
+              rx={5}
+              fill={PALETTE.calcium}
+              stroke={PALETTE.goldGateDark}
+              strokeWidth={2}
+            />
+            <line
+              x1={-(barHalf - 6)}
+              y1={-2.5}
+              x2={-4}
+              y2={-2.5}
+              stroke="#FFF0B8"
+              strokeWidth={2}
+              strokeLinecap="round"
+              opacity={0.78}
+            />
+          </g>
+        </g>
+      )}
+    </g>
+  );
+};
+
+// Clearly drawn DIFFERENT, third channel slot on the upper right wall (for s08 right)
+export const SecondaryBlockedStub: React.FC<{
+  opacity?: number;
+  plugged?: boolean;
+  idPrefix?: string;
+}> = ({ opacity = 1, plugged = true, idPrefix = "syn" }) => {
+  const s = CHANNEL_SLOTS.secondaryRight;
+  return (
+    <g transform={`translate(${s.cx}, ${s.cy}) rotate(${s.angleDeg})`} opacity={opacity}>
+      {/* Recessed channel frame seated cleanly on the outer right membrane wall */}
+      <rect
+        x={-26}
+        y={-21}
+        width={52}
+        height={42}
+        rx={9}
+        fill={PALETTE.cleftDark}
+        stroke={PALETTE.membraneOuter}
+        strokeWidth={3.5}
+      />
+      {plugged ? (
+        <GrayPlug size={36} idPrefix={idPrefix} />
+      ) : (
+        <g>
+          <rect x={-21} y={-6} width={19} height={12} rx={4} fill="#8FA3C8" stroke="#4D5F82" strokeWidth={1.8} />
+          <rect x={2} y={-6} width={19} height={12} rx={4} fill="#8FA3C8" stroke="#4D5F82" strokeWidth={1.8} />
+        </g>
+      )}
+    </g>
+  );
+};
+
+// =========================================================================
+// ReuptakeGate — small rose-rimmed gate on the sending wall (s04 clearance 3)
+// =========================================================================
+export const ReuptakeGate: React.FC<{
+  openP: number;
+  opacity?: number;
+  idPrefix?: string;
+}> = ({ openP, opacity = 1, idPrefix = "syn" }) => {
+  if (opacity <= 0.01) return null;
+  const cx = REUPTAKE_GATE.cx;
+  const innerY = REUPTAKE_GATE.innerY;
+  const outerY = REUPTAKE_GATE.outerY;
+  const slopeDeg = (sampleSlopeAngle(SYNAPSE_SEND_OUTER_PTS, cx) * 180) / Math.PI;
+  const h = Math.max(28, outerY - innerY + 8);
+  const p = clamp(openP);
+  const gap = lerp(3, 24, easeInOutCubic(p));
+
+  return (
+    <g
+      transform={`translate(${cx.toFixed(1)}, ${(outerY - h * 0.45).toFixed(1)}) rotate(${slopeDeg.toFixed(2)})`}
+      opacity={opacity}
+    >
+      {/* Open pore channel back into sending cell */}
+      <rect x={-gap} y={-h * 0.56} width={gap * 2} height={h * 1.12} rx={6} fill={PALETTE.sacFillDeep} opacity={clamp(p * 1.4)} />
+      {p > 0.05 ? (
+        <ellipse cx={0} cy={0} rx={gap * 1.3} ry={h * 0.72} fill={PALETTE.rose} opacity={0.28 * p} filter={`url(#${idPrefix}-tight-blur)`} />
+      ) : null}
+      {/* Left lobe of reuptake gate */}
+      <rect
+        x={-gap - 13}
+        y={-h * 0.58}
+        width={13}
+        height={h * 1.16}
+        rx={6}
+        fill={PALETTE.sacFill}
+        stroke={PALETTE.roseBright}
+        strokeWidth={2.4}
+      />
+      {/* Right lobe of reuptake gate */}
+      <rect
+        x={gap}
+        y={-h * 0.58}
+        width={13}
+        height={h * 1.16}
+        rx={6}
+        fill={PALETTE.sacFill}
+        stroke={PALETTE.roseBright}
+        strokeWidth={2.4}
+      />
+    </g>
+  );
+};
+
+// =========================================================================
+// ReceptorCup — clear two-lobed cup standing IN the next cell's membrane,
+// 54 px wide, pale blue-green, pocket fits a 20 px rose molecule snugly.
+// Lights up brightly when a molecule sits in the pocket (glow > 0).
+// =========================================================================
+export interface ReceptorCupProps {
+  x: number;
+  /** 0 = quiet, 0..1 = lit intensity when molecule is docked in pocket */
+  glow?: number;
+  /** Optional tint color when lit (default pale blue-green cupLit) */
+  glowColor?: string;
+  opacity?: number;
+  idPrefix?: string;
+}
+
+export const ReceptorCup: React.FC<ReceptorCupProps> = ({
+  x,
+  glow = 0,
+  glowColor = PALETTE.cupLit,
+  opacity = 1,
+  idPrefix = "syn",
+}) => {
+  const y = synapseRecOuterY(x);
+  const angleDeg = (sampleSlopeAngle(SYNAPSE_REC_OUTER_PTS, x) * 180) / Math.PI;
+  const g = clamp(glow);
+
+  // Exact 54px wide outer span (-27 to +27), standing above the receiving rim with stem embedded down!
+  // Pocket center sits around (0, -16), width ~22px => fits a 20px (r=10) rose molecule snugly!
+  const cupPath = [
+    "M -11,16",
+    "L -11,2",
+    "C -24,0 -27,-12 -27,-21",
+    "C -27,-30 -18,-33 -13,-27",
+    "C -10,-23 -12,-14 -11,-10",
+    "C -9,-4 9,-4 11,-10",
+    "C 12,-14 10,-23 13,-27",
+    "C 18,-33 27,-30 27,-21",
+    "C 27,-12 24,0 11,2",
+    "L 11,16",
+    "C 11,21 -11,21 -11,16 Z",
+  ].join(" ");
+
+  return (
+    <g
+      transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)}) rotate(${angleDeg.toFixed(2)})`}
+      opacity={opacity}
+    >
+      {/* Outer luminous halo when a molecule fits into the pocket */}
+      {g > 0.03 ? (
+        <ellipse
+          cx={0}
+          cy={-14}
+          rx={35}
+          ry={24}
+          fill={glowColor}
+          opacity={0.48 * g}
+          filter={`url(#${idPrefix}-soft-blur)`}
+        />
+      ) : null}
+
+      {/* Two-lobed pale blue-green translucent cup */}
+      <path
+        d={cupPath}
+        fill={g > 0.35 ? `url(#${idPrefix}-cup-lit)` : `url(#${idPrefix}-cup-grad)`}
+        stroke={g > 0.25 ? glowColor : PALETTE.cupRim}
+        strokeWidth={g > 0.25 ? 3.2 : 2.6}
+        strokeLinejoin="round"
+      />
+
+      {/* Crisp lobe highlight edges */}
+      <path
+        d="M -21,-24 C -22,-18 -20,-10 -14,-5"
+        fill="none"
+        stroke="#E4FFFC"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        opacity={0.45 + 0.45 * g}
+      />
+      <path
+        d="M 21,-24 C 22,-18 20,-10 14,-5"
+        fill="none"
+        stroke="#E4FFFC"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        opacity={0.45 + 0.45 * g}
+      />
+
+      {/* Inner pocket glow when occupied */}
+      {g > 0.03 ? (
+        <circle
+          cx={0}
+          cy={-15}
+          r={13}
+          fill={glowColor}
+          opacity={0.42 * g}
+          filter={`url(#${idPrefix}-tight-blur)`}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// =========================================================================
+// AxonFlash — luminous warm-white pulse gliding along a curve path
+// =========================================================================
+export interface AxonFlashProps {
+  curve: CurvePath;
+  head: number;
+  tail?: number;
+  opacity?: number;
+  width?: number;
+  headRadius?: number;
+  idPrefix?: string;
+}
+
+export const AxonFlash: React.FC<AxonFlashProps> = ({
+  curve,
+  head,
+  tail = 0.24,
+  opacity = 1,
+  width = 11,
+  headRadius = 46,
+  idPrefix = "syn",
+}) => {
+  if (opacity <= 0.01 || head <= 0.001) return null;
+  const s0 = Math.max(0, head - tail);
+  const s1 = Math.min(1, head);
+  const pts = sliceCurve(curve, s0, s1, 24);
+  const headPt = pointOnCurve(curve, s1);
+
+  return (
+    <g opacity={opacity}>
+      {pts.length >= 2 ? (
+        <>
+          <path
+            d={curveToSvgD(pts)}
+            fill="none"
+            stroke="#FFEEC4"
+            strokeWidth={width * 2.1}
+            strokeLinecap="round"
+            opacity={0.28}
+            filter={`url(#${idPrefix}-soft-blur)`}
+          />
+          <path
+            d={curveToSvgD(pts)}
+            fill="none"
+            stroke={PALETTE.flash}
+            strokeWidth={width * 0.85}
+            strokeLinecap="round"
+            opacity={0.88}
+          />
+        </>
+      ) : null}
+      <circle cx={headPt.x} cy={headPt.y} r={headRadius} fill={`url(#${idPrefix}-flash-head)`} />
+      <circle cx={headPt.x} cy={headPt.y} r={headRadius * 0.22} fill={PALETTE.flash} />
+    </g>
+  );
+};
+
+// =========================================================================
+// CalciumSparks — gold ions originating OUTSIDE and entering through gates
+// (or gathering clearly outside plugged gray channels!)
+// =========================================================================
+export interface CalciumSparksProps {
+  progress: number;
+  side: "left" | "right" | "both";
+  blocked?: boolean;
+  waitOutside?: boolean;
+  countPerSide?: number;
+  opacity?: number;
+  frame?: number;
+  seed?: number;
+  idPrefix?: string;
+}
+
+// Shared deterministic ion coordinate calculator (also used by s02 leader dot!)
+// Ions travel strictly along the barrel's local axis (dead-center through the pore)
+// so no dot ever crosses the membrane anywhere else.
+export function getCalciumIonPos(
+  s: "left" | "right",
+  i: number,
+  progress: number,
+  blocked: boolean,
+  countPerSide = 12,
+  frame = 0,
+  seed = 101,
+  waitOutside = false
+): { x: number; y: number; radius: number; alpha: number } | null {
+  const rand = mulberry32(seed + (s === "right" ? 7919 : 0));
+  let res: { x: number; y: number; radius: number; alpha: number } | null = null;
+  const slot = CHANNEL_SLOTS[s];
+  // Barrel local axis: inward (-Y local) points into the ending; outward (+Y local) points into fluid below
+  const rad = (slot.angleDeg * Math.PI) / 180;
+  const inX = Math.sin(rad);
+  const inY = -Math.cos(rad);
+  const perpX = Math.cos(rad);
+  const perpY = Math.sin(rad);
+  // Exact barrel centerline waypoints
+  const outerMouth = { x: slot.cx - inX * 26, y: slot.cy - inY * 26 };
+  const innerMouth = { x: slot.cx + inX * 30, y: slot.cy + inY * 30 };
+
+  for (let k = 0; k <= i; k++) {
+    const delay = (k / countPerSide) * 0.58;
+    const spreadX = (rand() - 0.5) * 95;
+    const spreadY = (rand() - 0.5) * 70;
+    const waitDist = 66 + (rand() * 58); // strictly outside in fluid below barrel
+    const waitPerp = (rand() - 0.5) * 68;
+    const targetIdx = k % slot.entrySpread.length;
+    const baseTarget = slot.entrySpread[targetIdx];
+    const radius = 5.6 + rand() * 2.0;
+    if (k !== i) continue;
+
+    const localT = progress - delay;
+    const bobAngle = frame * 0.045 + k * 1.9;
+    const waitX = slot.cx - inX * waitDist + perpX * waitPerp + Math.cos(bobAngle) * 7;
+    const waitY = slot.cy - inY * waitDist + perpY * waitPerp + Math.sin(bobAngle * 1.2) * 6;
+
+    if (localT <= 0) {
+      if (waitOutside && !blocked) {
+        return { x: waitX, y: waitY, radius, alpha: 1 };
+      }
+      if (localT < -0.15) return null;
+    }
+
+    let x = waitX;
+    let y = waitY;
+    let alpha = 1;
+
+    if (blocked) {
+      const arrive = easeOutCubic(clamp(localT / 0.55));
+      const clusterX = slot.outside.x + spreadX * 0.85 + Math.cos(bobAngle) * 14;
+      const clusterY = slot.outside.y + spreadY * 0.72 + Math.sin(bobAngle * 1.2) * 10;
+      const farX = slot.outside.x + (s === "left" ? -160 : 160) + spreadX;
+      const farY = slot.outside.y + 45 + spreadY;
+      x = lerp(farX, clusterX, arrive);
+      y = lerp(farY, clusterY, arrive);
+      alpha = clamp(arrive * 1.4);
+    } else {
+      const u = clamp(localT / 0.62);
+      if (u < 0.30) {
+        // Queue smoothly from waiting fluid straight to the barrel's outer mouth
+        const kk = easeInOutCubic(u / 0.30);
+        x = lerp(waitX, outerMouth.x, kk);
+        y = lerp(waitY, outerMouth.y, kk);
+        alpha = waitOutside ? 1 : clamp(u / 0.12);
+      } else if (u < 0.62) {
+        // Travel dead-center straight through the open barrel pore (zero lateral drift!)
+        const kk = (u - 0.30) / 0.32;
+        x = lerp(outerMouth.x, innerMouth.x, kk);
+        y = lerp(outerMouth.y, innerMouth.y, kk);
+      } else {
+        // Spread gently into the ending interior near the sacs
+        const kk = easeOutCubic((u - 0.62) / 0.38);
+        const bobX = Math.sin(frame * 0.05 + k * 1.7) * 8;
+        const bobY = Math.cos(frame * 0.04 + k * 2.3) * 6;
+        x = lerp(innerMouth.x, baseTarget.x + spreadX * 0.9, kk) + bobX * kk;
+        y = lerp(innerMouth.y, baseTarget.y + spreadY * 0.65, kk) + bobY * kk;
+      }
+    }
+    res = { x, y, radius, alpha };
+  }
+  return res;
+}
+
+export const CalciumSparks: React.FC<CalciumSparksProps> = ({
+  progress,
+  side,
+  blocked = false,
+  waitOutside = false,
+  countPerSide = 12,
+  opacity = 1,
+  frame = 0,
+  seed = 101,
+  idPrefix = "syn",
+}) => {
+  if (opacity <= 0.01 || (!waitOutside && progress <= 0.001)) return null;
+  const sides: ("left" | "right")[] = side === "both" ? ["left", "right"] : [side];
+
+  const items: React.ReactNode[] = [];
+  for (const s of sides) {
+    for (let i = 0; i < countPerSide; i++) {
+      const ion = getCalciumIonPos(s, i, progress, blocked, countPerSide, frame, seed, waitOutside);
+      if (!ion) continue;
+      items.push(
+        <g key={`${s}-${i}`} opacity={ion.alpha * opacity}>
+          <circle cx={ion.x} cy={ion.y} r={ion.radius * 2.3} fill={`url(#${idPrefix}-ca-glow)`} />
+          <circle cx={ion.x} cy={ion.y} r={ion.radius} fill={PALETTE.calciumSoft} />
+        </g>
+      );
+    }
+  }
+  return <g>{items}</g>;
+};
+
+// =========================================================================
+// RoseDot — crisp 20px (r=10) round rose neurotransmitter molecule!
+// =========================================================================
+export const RoseDot: React.FC<{
+  x: number;
+  y: number;
+  /** Default radius 10 => 20px diameter exact! */
+  r?: number;
+  opacity?: number;
+  halo?: boolean;
+  idPrefix?: string;
+}> = ({ x, y, r = 10, opacity = 1, halo = true, idPrefix = "syn" }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      {halo ? <circle cx={x} cy={y} r={r * 1.75} fill={`url(#${idPrefix}-rose-dot)`} /> : null}
+      <circle
+        cx={x}
+        cy={y}
+        r={r}
+        fill={`url(#${idPrefix}-rose-sphere)`}
+        stroke="rgba(255, 224, 236, 0.52)"
+        strokeWidth={1.1}
+      />
+      <circle cx={x - r * 0.28} cy={y - r * 0.30} r={r * 0.24} fill="#FFFFFF" opacity={0.62} />
+    </g>
+  );
+};
+
+// =========================================================================
+// RoseHalf — half-circle fragment for s04 "break down" molecule splitting
+// =========================================================================
+export const RoseHalf: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  side: "left" | "right";
+  rotateDeg?: number;
+  opacity?: number;
+  idPrefix?: string;
+}> = ({ x, y, r = 10, side, rotateDeg = 0, opacity = 1, idPrefix = "syn" }) => {
+  if (opacity <= 0.01) return null;
+  const d =
+    side === "left"
+      ? `M 0,${-r} A ${r},${r} 0 0,0 0,${r} Z`
+      : `M 0,${-r} A ${r},${r} 0 0,1 0,${r} Z`;
+  return (
+    <g transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)}) rotate(${rotateDeg.toFixed(1)})`} opacity={opacity}>
+      <path
+        d={d}
+        fill={`url(#${idPrefix}-rose-sphere)`}
+        stroke="rgba(255, 224, 236, 0.55)"
+        strokeWidth={1}
+      />
+    </g>
+  );
+};
+
+// =========================================================================
+// PipetteCutout — anchors pipette-glass.png right at its measured tip pixel!
+// Uses Remotion <Img> so frames wait for file load!
+// =========================================================================
+export interface PipetteCutoutProps {
+  src: string;
+  tipX: number;
+  tipY: number;
+  side: "left" | "right";
+  scale?: number;
+  opacity?: number;
+}
+
+export const PipetteCutout: React.FC<PipetteCutoutProps> = ({
+  src,
+  tipX,
+  tipY,
+  side,
+  scale = 0.62,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const w = PIPETTE.w * scale;
+  const h = PIPETTE.h * scale;
+  const anchorX = PIPETTE.tipX * scale;
+  const anchorY = PIPETTE.tipY * scale;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: tipX - anchorX,
+        top: tipY - anchorY,
+        width: w,
+        height: h,
+        opacity,
+        transformOrigin: `${anchorX}px ${anchorY}px`,
+        transform: side === "right" ? "scaleX(-1)" : undefined,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "block",
+          objectFit: "contain",
+          filter: "brightness(1.04) contrast(1.05)",
+        }}
+      />
+    </div>
+  );
+};
+
+// =========================================================================
+// LightTint — ambient light change for experimental conditions
+// =========================================================================
+export const LightTint: React.FC<{
+  mode: "baseline" | "bath34" | "bath22";
+  opacity?: number;
+}> = ({ mode, opacity = 1 }) => {
+  if (mode === "baseline") return null;
+  const bg =
+    mode === "bath34"
+      ? "linear-gradient(180deg, rgba(18, 54, 74, 0.24) 0%, rgba(14, 42, 64, 0.30) 100%)"
+      : "linear-gradient(180deg, rgba(38, 66, 120, 0.28) 0%, rgba(24, 48, 92, 0.34) 100%)";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        background: bg,
+        mixBlendMode: "screen",
+        opacity: opacity * 0.62,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// =========================================================================
+// PlateLabel — clean 46px (38px citation, 54px choices) text, NO boxes!
+// Optional thin leader line starting clear of letters (>=14px gap).
+// =========================================================================
+export interface PlateLabelProps {
+  x: number;
+  y: number;
+  text: React.ReactNode;
+  align?: "left" | "center" | "right";
+  fontSize?: number;
+  color?: string;
+  opacity?: number;
+  fixedNumberReason?: string;
+  leader?: {
+    fromX: number;
+    fromY: number;
+    toX: number;
+    toY: number;
+  };
+  fontWeight?: number;
+}
+
+export const PlateLabel: React.FC<PlateLabelProps> = ({
+  x,
+  y,
+  text,
+  align = "left",
+  fontSize = 46,
+  color = PALETTE.text,
+  opacity = 1,
+  fixedNumberReason,
+  leader,
+  fontWeight = 500,
+}) => {
+  if (opacity <= 0.01) return null;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <>
+      {leader ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+        >
+          <line
+            x1={leader.fromX}
+            y1={leader.fromY}
+            x2={leader.toX}
+            y2={leader.toY}
+            stroke={PALETTE.leaderDot}
+            strokeWidth={2.5}
+            strokeOpacity={0.78}
+            strokeLinecap="round"
+          />
+          <circle cx={leader.toX} cy={leader.toY} r={5.5} fill={PALETTE.leaderDot} opacity={0.92} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        data-fixed-number={fixedNumberReason}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translate(${translateX}, -50%)`,
+          fontSize,
+          fontWeight,
+          lineHeight: 1.12,
+          color,
+          opacity,
+          whiteSpace: typeof text === "string" && text.includes("\n") ? "pre-line" : "nowrap",
+          textShadow: `0 2px 14px ${PALETTE.textShadow}, 0 0 4px rgba(8, 12, 24, 0.95)`,
+          letterSpacing: "-0.01em",
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+export { fadeIn, fadeOut, lerp, clamp, easeOutCubic, easeInOutCubic };
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  Img,
+  SceneFrame,
+  type SceneMap,
+  useScene,
+} from "../../engine/src";
+import {
+  AXON_CENTER_CURVE,
+  AXON_SACS,
+  BG_SACS_30,
+  CEREBELLUM,
+  CHANNEL_SLOTS,
+  getReceptorPocketPos,
+  HERO_SAC_RADIUS,
+  HERO_SAC_REST_YS,
+  HERO_SAC_XS,
+  PALETTE,
+  PLATE_FILTER,
+  RECEPTOR_XS_ALL,
+  REUPTAKE_GATE,
+  SYNAPSE_FLASH_LEFT,
+  SYNAPSE_FLASH_RIGHT,
+  synapseRecOuterY,
+  synapseSendInnerY,
+  synapseSendOuterY,
+  mulberry32,
+} from "./geometry";
+import {
+  AxonFlash,
+  CalciumSparks,
+  CodeVesicleSac,
+  DarkPlug,
+  LightTint,
+  PipetteCutout,
+  PlateLabel,
+  ReceptorCup,
+  ReuptakeGate,
+  RoseDot,
+  RoseHalf,
+  SynapseDefs,
+  TypeOneChannel,
+  TypeTwoChannel,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  getCalciumIonPos,
+  isSacOpen,
+  lerp,
+} from "./visuals";
+
+// =========================================================================
+// Deterministic 36-molecule billowing cloud specs (9 per hero sac)
+// Each molecule has its own release lag, vertical speed, horizontal spread,
+// wandering curves across the FULL height & width of the cleft, and a target
+// receptor cup pocket (8 cups total).
+// =========================================================================
+interface MoleculeSpec {
+  sIdx: number;
+  mIdx: number;
+  sx: number;
+  startY: number;
+  releaseLag: number; // 0..0.34 staggered spill into a true cloud
+  cloudX: number; // wandering X across the full cleft width (490..1430)
+  cloudYFrac: number; // vertical depth spread (0.14..0.90 of cleft height!)
+  targetX: number; // docked receptor pocket X
+  targetY: number; // docked receptor pocket Y
+  targetCupIdx: number; // which of the 8 receptor cups (-1 if hovering near membrane)
+  freq1: number;
+  freq2: number;
+  phase1: number;
+  phase2: number;
+  ampX: number;
+  ampY: number;
+  clearsGroup: 0 | 1 | 2; // 0=drift off, 1=break down, 2=pulled back in
+}
+
+const ALL_MOLECULES: MoleculeSpec[] = (() => {
+  const rand = mulberry32(7731);
+  const out: MoleculeSpec[] = [];
+  // Shuffle cup assignments deterministically so 1..2+ molecules visit all 8 cups nicely
+  const cupOrder = [0, 1, 2, 3, 4, 5, 6, 7];
+
+  HERO_SAC_XS.forEach((sx, sIdx) => {
+    const startY = synapseSendOuterY(sx) + 4;
+    for (let mIdx = 0; mIdx < 9; mIdx++) {
+      const globalIdx = sIdx * 9 + mIdx;
+      const releaseLag = (mIdx / 9) * 0.28 + rand() * 0.08;
+      // Spread smoothly across the FULL cleft width (500..1420), NOT clustered right below sac!
+      const lateralOffset = (rand() - 0.5) * 340 + (sIdx - 1.5) * 58;
+      const cloudX = Math.max(495, Math.min(1425, sx + lateralOffset));
+      // Spread across the FULL height of the cleft (14% .. 88%) so NEVER a single horizontal row!
+      const cloudYFrac = 0.14 + ((mIdx * 0.37 + rand() * 0.42) % 0.74);
+
+      // First 2 per cup (16) sit directly inside / hugging the 8 pockets; rest wander gracefully nearby
+      const cupIdx = cupOrder[(globalIdx * 3 + sIdx) % 8];
+      const pocket = getReceptorPocketPos(RECEPTOR_XS_ALL[cupIdx]);
+      const isPocketDocked = mIdx < 2; // 8 molecules directly docked (actually 2 per sac * 4 sacs = 8 exact!)
+      const assignedCup = isPocketDocked ? (sIdx * 2 + mIdx) % 8 : cupIdx;
+      const finalPocket = getReceptorPocketPos(RECEPTOR_XS_ALL[assignedCup]);
+      const targetX = isPocketDocked ? finalPocket.x : Math.max(500, Math.min(1420, finalPocket.x + (rand() - 0.5) * 86));
+      const targetY = isPocketDocked ? finalPocket.y : finalPocket.y - 22 - rand() * 68;
+
+      out.push({
+        sIdx,
+        mIdx,
+        sx,
+        startY,
+        releaseLag,
+        cloudX,
+        cloudYFrac,
+        targetX,
+        targetY,
+        targetCupIdx: isPocketDocked ? assignedCup : -1,
+        freq1: 0.024 + rand() * 0.018,
+        freq2: 0.017 + rand() * 0.014,
+        phase1: rand() * Math.PI * 2,
+        phase2: rand() * Math.PI * 2,
+        ampX: 16 + rand() * 20,
+        ampY: 10 + rand() * 14,
+        // Split strictly by X region later or by sac index:
+        clearsGroup: sIdx === 0 ? 0 : sIdx === 3 ? 2 : 1,
+      });
+    }
+  });
+  return out;
+})();
+
+// Exactly 6 right-most molecules selected for s04 "pulled back into the sending cell"
+const REUPTAKE_SIX_KEYS = new Set<string>(
+  [...ALL_MOLECULES]
+    .sort((a, b) => b.targetX - a.targetX || b.mIdx - a.mIdx)
+    .slice(0, 6)
+    .map((m) => `${m.sIdx}-${m.mIdx}`)
+);
+
+// Assign clearance group: exact 6 right-most pulled up through gate; rest split cleanly left/middle!
+function getMoleculeClearGroup(m: MoleculeSpec): 0 | 1 | 2 {
+  if (REUPTAKE_SIX_KEYS.has(`${m.sIdx}-${m.mIdx}`)) return 2; // exact 6 pulled back into sending cell
+  if (m.targetX < 800) return 0; // left: drifts off side
+  return 1; // middle: splits in two halves and fades
+}
+
+// Compute exact position & radius for a molecule at normalized journey progress:
+//   0.00 = emerging from sac mouth (r=7.1 -> grows quickly to r=10 / 20px!)
+//   0.45 = billowing cloud filling FULL height & width of cleft (end of s03!)
+//   0.78 = drifted further across fluid toward cups (end of s03b!)
+//   1.00 = settled into the 8 two-lobed cup pockets (or gently hovering above bare membrane)
+function getCloudMoleculeState(
+  spec: MoleculeSpec,
+  journeyNorm: number,
+  phaseFrame: number,
+  dockToPockets = true
+): { x: number; y: number; r: number; op: number } {
+  const j = clamp(journeyNorm);
+  if (j <= 0.001) return { x: spec.sx, y: spec.startY, r: 7.1, op: 0 };
+
+  const localIn = clamp((j - spec.releaseLag * 0.45) / Math.max(0.08, 1 - spec.releaseLag * 0.45));
+  if (localIn <= 0.001) return { x: spec.sx, y: spec.startY, r: 7.1, op: 0 };
+
+  // Expand cleanly from packed sac size (7.1) to full 20px actor size (r=10)
+  const r = lerp(7.2, 10, easeOutCubic(clamp(localIn / 0.16)));
+  const op = clamp(localIn / 0.08);
+
+  // Wandering organic offset — molecules NEVER stand completely still (subtle alive motion even in pockets!)
+  const dockPhase = dockToPockets ? easeInOutCubic(clamp((j - 0.72) / 0.28)) : 0;
+  const wanderScale = spec.targetCupIdx >= 0 ? lerp(1, 0.20, dockPhase) : lerp(1, 0.56, dockPhase);
+  const wx = (Math.sin(phaseFrame * spec.freq1 + spec.phase1) * spec.ampX) * wanderScale * clamp(localIn * 2.2);
+  const wy = (Math.cos(phaseFrame * spec.freq2 + spec.phase2) * spec.ampY) * wanderScale * clamp(localIn * 2.2);
+
+  // Phase A (0..0.62): billow outward from sac mouth across full cleft width & height
+  const billowP = easeOutCubic(clamp(localIn / 0.60));
+  const cleftTopAtCloud = synapseSendOuterY(spec.cloudX) + 18;
+  const cleftBotAtCloud = synapseRecOuterY(spec.cloudX) - 24;
+  const cloudTargetY = lerp(cleftTopAtCloud, cleftBotAtCloud, spec.cloudYFrac);
+
+  let x = lerp(spec.sx, spec.cloudX, billowP);
+  let y = lerp(spec.startY, cloudTargetY, billowP);
+
+  // Phase B (0.62..1.0): wander across fluid and arrive at receptor pockets
+  if (dockPhase > 0.001) {
+    x = lerp(x, spec.targetX, dockPhase);
+    y = lerp(y, spec.targetY, dockPhase);
+  }
+
+  return { x: x + wx, y: y + wy, r, op };
+}
+
+// Compute molecule position ignoring receptor cups (for s04 cell 3: bare membrane, molecules pass by!)
+function getPassByMoleculeState(spec: MoleculeSpec, j: number, phaseFrame: number) {
+  const base = getCloudMoleculeState(spec, Math.min(j, 0.75), phaseFrame, false);
+  const extra = clamp((j - 0.75) / 0.25);
+  const driftX = (spec.mIdx % 2 === 0 ? -1 : 1) * extra * (42 + spec.mIdx * 6);
+  const driftY = extra * 34;
+  return { x: base.x + driftX, y: Math.min(synapseRecOuterY(base.x) - 18, base.y + driftY), r: base.r, op: base.op };
+}
+
+// Render the 26 quiet background sacs inside the sending terminal (smaller 0.86 scale)
+const BackgroundSacs: React.FC<{ opacity?: number; idPrefix?: string; scale?: number }> = ({
+  opacity = 0.86,
+  idPrefix = "syn",
+  scale = 0.86,
+}) => (
+  <g opacity={opacity}>
+    {BG_SACS_30.map((s, i) => (
+      <CodeVesicleSac
+        key={i}
+        cx={s.x}
+        cy={s.y}
+        openP={0}
+        closeP={0}
+        scale={scale}
+        roseGlow={0.34}
+        showInnerMolecules={0.75}
+        idPrefix={idPrefix}
+      />
+    ))}
+  </g>
+);
+
+// Clamp camera center so scaled >=1.0 plate ALWAYS covers 1920x1080 cleanly
+function clampCam(scale: number, cx: number, cy: number) {
+  const s = Math.max(1.0, scale);
+  const minCx = 960 / s;
+  const maxCx = 1920 - 960 / s;
+  const minCy = 540 / s;
+  const maxCy = 1080 - 540 / s;
+  return {
+    s,
+    cx: Math.max(minCx, Math.min(maxCx, cx)),
+    cy: Math.max(minCy, Math.min(maxCy, cy)),
+  };
+}
+
+function camToScreen(wx: number, wy: number, scale: number, cx: number, cy: number) {
+  const c = clampCam(scale, cx, cy);
+  return { x: 960 + (wx - c.cx) * c.s, y: 540 + (wy - c.cy) * c.s };
+}
+
+const CameraWorld: React.FC<{
+  scale: number;
+  cx: number;
+  cy: number;
+  children: React.ReactNode;
+}> = ({ scale, cx, cy, children }) => {
+  const c = clampCam(scale, cx, cy);
+  const tx = 960 - c.cx * c.s;
+  const ty = 540 - c.cy * c.s;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: 1920,
+        height: 1080,
+        transformOrigin: "0 0",
+        transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${c.s.toFixed(4)})`,
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// Reusable synapse world base SVG content (used in s02, s03, s03b, s04, s06, s07_hold, s08, s09, s10)
+interface SynapseSceneContentProps {
+  idPrefix: string;
+  bgSrc: string;
+  leftGateOpen: number;
+  rightGateOpen: number;
+  blocked?: boolean;
+  twoChannelTypes?: boolean; // s06..s08: show 2 yellow round-shouldered + 2 pale green square-shouldered (all 60px)
+  typeOnePlugged?: boolean; // 40px dark plugs in both yellow channels
+  typeTwoPlugged?: boolean; // 40px dark plugs in both pale green channels
+  secondaryChannel?: boolean; // legacy
+  secondaryPlugged?: boolean; // legacy
+  gateGlow?: number;
+  receptors?: number[];
+  receptorOpacity?: number;
+  receptorGlows?: number[];
+  receptorGlowColors?: string[];
+  heroOpenPs?: number[];
+  heroClosePs?: number[];
+  heroSinks?: number[];
+  heroCounted?: boolean; // ONLY true in s03 for DOM counter assertion
+  heroGlow?: number;
+  bgSacOpacity?: number;
+  flashHead?: number;
+  flashOpacity?: number;
+  caProgress?: number;
+  caOpacity?: number;
+  caBlocked?: boolean;
+  caWaitOutside?: boolean;
+  reuptakeOpen?: number;
+  reuptakeOpacity?: number;
+  frame?: number;
+  extraOverlay?: React.ReactNode;
+  underOverlay?: React.ReactNode;
+  tintMode?: "baseline" | "bath34" | "bath22";
+}
+
+const SynapsePlate: React.FC<SynapseSceneContentProps> = ({
+  idPrefix,
+  bgSrc,
+  leftGateOpen,
+  rightGateOpen,
+  blocked = false,
+  twoChannelTypes = false,
+  typeOnePlugged = false,
+  typeTwoPlugged = false,
+  secondaryChannel = false,
+  secondaryPlugged = false,
+  gateGlow = 0.55,
+  receptors = RECEPTOR_XS_ALL,
+  receptorOpacity = 1,
+  receptorGlows = [],
+  receptorGlowColors = [],
+  heroOpenPs = [0, 0, 0, 0],
+  heroClosePs = [0, 0, 0, 0],
+  heroSinks = [0, 0, 0, 0],
+  heroCounted = false,
+  heroGlow = 0.72,
+  bgSacOpacity = 0.86,
+  flashHead = 0,
+  flashOpacity = 0,
+  caProgress = 0,
+  caOpacity = 0,
+  caBlocked = false,
+  caWaitOutside = false,
+  reuptakeOpen = 0,
+  reuptakeOpacity = 0,
+  frame = 0,
+  extraOverlay,
+  underOverlay,
+  tintMode = "baseline",
+}) => (
+  <div style={{ position: "absolute", inset: 0, width: 1920, height: 1080 }}>
+    <Img
+      src={bgSrc}
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: 1920,
+        height: 1080,
+        objectFit: "cover",
+        filter: PLATE_FILTER,
+      }}
+    />
+    <LightTint mode={tintMode} />
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, overflow: "visible" }}
+    >
+      <SynapseDefs idPrefix={idPrefix} />
+      {underOverlay}
+
+      {/* Two-lobed pale blue-green receptor cups standing in the receiving membrane */}
+      {receptorOpacity > 0.01
+        ? receptors.map((rx, i) => (
+            <ReceptorCup
+              key={rx}
+              x={rx}
+              glow={receptorGlows[i] ?? 0}
+              glowColor={receptorGlowColors[i] ?? PALETTE.cupLit}
+              opacity={receptorOpacity}
+              idPrefix={idPrefix}
+            />
+          ))
+        : null}
+
+      {/* Background resting sacs */}
+      {bgSacOpacity > 0.01 ? (
+        <BackgroundSacs opacity={bgSacOpacity} idPrefix={idPrefix} />
+      ) : null}
+
+      {/* Traveling warm-white flash down both inner walls of sending terminal */}
+      {flashOpacity > 0.01 && flashHead > 0.001 ? (
+        <>
+          <AxonFlash
+            curve={SYNAPSE_FLASH_LEFT}
+            head={flashHead}
+            tail={0.28}
+            opacity={flashOpacity}
+            width={10}
+            headRadius={44}
+            idPrefix={idPrefix}
+          />
+          <AxonFlash
+            curve={SYNAPSE_FLASH_RIGHT}
+            head={flashHead}
+            tail={0.28}
+            opacity={flashOpacity}
+            width={10}
+            headRadius={44}
+            idPrefix={idPrefix}
+          />
+        </>
+      ) : null}
+
+      {/* 4 hero sacs (all alike, 74px with 9 clear round rose molecules inside; close smooth <= 1 s!) */}
+      {HERO_SAC_XS.map((sx, i) => {
+        const innerY = synapseSendInnerY(sx);
+        const sink = clamp(heroSinks[i] ?? 0);
+        const restY = HERO_SAC_REST_YS[i];
+        const touchY = innerY - HERO_SAC_RADIUS;
+        const cy = lerp(restY, touchY, easeInOutCubic(sink));
+        const op = clamp(heroOpenPs[i] ?? 0);
+        const cp = clamp(heroClosePs[i] ?? 0);
+        const countedState = heroCounted ? (isSacOpen(op) ? "sacs" : "sacs-rest") : undefined;
+        return (
+          <CodeVesicleSac
+            key={sx}
+            cx={sx}
+            cy={cy}
+            openP={op}
+            closeP={cp}
+            roseGlow={heroGlow}
+            showInnerMolecules={op > 0.45 ? clamp(1 - (op - 0.45) / 0.35) : 1}
+            countedState={countedState}
+            idPrefix={idPrefix}
+          />
+        );
+      })}
+
+      {/* Barrel-shaped calcium channels everywhere from the first close-up on.
+          In s06..s08 also show the teal second barrel type in the lower membrane. */}
+      <TypeOneChannel side="left" openP={leftGateOpen} plugged={blocked || typeOnePlugged} glow={gateGlow} idPrefix={idPrefix} />
+      <TypeOneChannel side="right" openP={rightGateOpen} plugged={blocked || typeOnePlugged} glow={gateGlow} idPrefix={idPrefix} />
+      {twoChannelTypes ? (
+        <>
+          <TypeTwoChannel side="left" plugged={typeTwoPlugged} idPrefix={idPrefix} />
+          <TypeTwoChannel side="right" plugged={typeTwoPlugged} idPrefix={idPrefix} />
+        </>
+      ) : null}
+      {secondaryChannel ? void secondaryPlugged : null}
+
+      {/* Reuptake gate on sending wall (s04 clearance 3) */}
+      {reuptakeOpacity > 0.01 ? (
+        <ReuptakeGate openP={reuptakeOpen} opacity={reuptakeOpacity} idPrefix={idPrefix} />
+      ) : null}
+
+      {/* Calcium sparks waiting outside, entering straight through open barrels (or gathered outside plugged barrels) */}
+      {caOpacity > 0.01 && (caWaitOutside || caProgress > 0.001) ? (
+        <CalciumSparks
+          progress={caProgress}
+          side="both"
+          blocked={caBlocked}
+          waitOutside={caWaitOutside}
+          countPerSide={12}
+          opacity={caOpacity}
+          frame={frame}
+          seed={blocked || caBlocked ? 303 : 202}
+          idPrefix={idPrefix}
+        />
+      ) : null}
+
+      {extraOverlay}
+    </svg>
+  </div>
+);
+
+// =========================================================================
+// s01 — Hook (axon-approach.jpg, no labels)
+// No pale wedge sweeping through the gap, no thin line at the lower left.
+// The fluid between the two membranes glows softly once, on "do not touch".
+// =========================================================================
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fPulse = at("pulse races");
+  const fStop = at("stops at a gap");
+  const fNotTouch = at("nerve cells do not touch");
+  const fAsk = at("how does a message");
+
+  const camP = easeInOutCubic(clamp(frame / Math.max(1, fAsk + 36)));
+  const camScale = lerp(1.24, 1.0, camP);
+  const camX = lerp(690, 960, camP);
+  const camY = lerp(330, 540, camP);
+
+  const travelDur = Math.max(18, fStop - fPulse + 6);
+  const flashHead = easeInOutCubic(clamp((frame - fPulse + 6) / travelDur));
+  const flashOp = fadeIn(frame, fPulse - 6, 8) * fadeOut(frame, fStop + 12, 16);
+
+  // Soft fluid glow strictly between the two membranes, peaking once on "do not touch"
+  const fluidGlowEnv =
+    fadeIn(frame, fNotTouch - 10, 26) * (0.28 + 0.72 * fadeOut(frame, fNotTouch + 32, 42));
+  const fluidBandD =
+    "M540,664 Q760,678 960,668 Q1160,678 1380,664 " +
+    "L1380,756 Q1160,746 960,758 Q760,746 540,756 Z";
+
+  const endPush = 1 + 0.04 * easeInOutCubic(clamp((frame - fAsk) / 48));
+
+  return (
+    <SceneFrame background={PALETTE.midnight}>
+      <CameraWorld scale={camScale * endPush} cx={camX} cy={lerp(camY, 690, endPush - 1)}>
+        <Img
+          src={mediaSrc("axon-approach.jpg")}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: 1920,
+            height: 1080,
+            objectFit: "cover",
+            filter: PLATE_FILTER,
+          }}
+        />
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          <defs>
+            <radialGradient id="s01-fluid-glow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#B8E0F8" stopOpacity="0.58" />
+              <stop offset="52%" stopColor="#7EB6DC" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#5282AE" stopOpacity="0" />
+            </radialGradient>
+            <clipPath id="s01-gap-clip">
+              <path d={fluidBandD} />
+            </clipPath>
+          </defs>
+          <SynapseDefs idPrefix="s01" />
+
+          {fluidGlowEnv > 0.01 ? (
+            <g clipPath="url(#s01-gap-clip)" opacity={fluidGlowEnv}>
+              <ellipse cx={960} cy={712} rx={420} ry={66} fill="url(#s01-fluid-glow)" />
+            </g>
+          ) : null}
+
+          <g opacity={0.34 + 0.28 * fadeIn(frame, fNotTouch - 20, 48)}>
+            {AXON_SACS.map((s, i) => (
+              <circle key={i} cx={s.x} cy={s.y} r={s.r} fill={PALETTE.sacFill} stroke={PALETTE.sacOuterRim} strokeWidth={1.6} strokeOpacity={0.5} />
+            ))}
+          </g>
+
+          {flashOp > 0.01 ? (
+            <AxonFlash curve={AXON_CENTER_CURVE} head={flashHead} tail={0.32} opacity={flashOp} width={18} headRadius={72} idPrefix="s01" />
+          ) : null}
+        </svg>
+      </CameraWorld>
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// title_card — Shared STEMhop card
+// =========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =========================================================================
+// s02 — Pull Back, Zoom In, Pulse Arrives, Calcium Enters
+// =========================================================================
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const fSynapse = at("called a synapse");
+  const fChem = at("chemical synapse");
+  const fCleft = at("synaptic cleft");
+  const fCantJump = at("pulse can't jump");
+  const fOpens = at("opens calcium channels");
+  const fCaIn = at("calcium flows in");
+
+  const zoomP = easeInOutCubic(clamp((frame - fChem) / 38));
+  const axonScale = lerp(1.0, 1.85, zoomP);
+  const synOpacity = easeInOutCubic(clamp((frame - fChem - 6) / 28));
+
+  const flashStart = Math.max(fCleft - 6, fCantJump - 44);
+  const flashHead = easeInOutCubic(clamp((frame - flashStart) / Math.max(48, fCantJump + 34 - flashStart)));
+  const flashOp = fadeIn(frame, flashStart, 10) * fadeOut(frame, fOpens + 28, 16);
+
+  const cleftSweepStart = Math.max(fChem + 34, fCleft - 68);
+  const cleftSweepP = clamp((frame - cleftSweepStart) / Math.max(60, fCantJump - cleftSweepStart));
+  const cleftSweepOp = fadeIn(frame, cleftSweepStart, 14) * fadeOut(frame, fOpens + 10, 20);
+  const cleftSheenX = lerp(-360, 2240, cleftSweepP);
+  const randS02 = mulberry32(2020);
+  const cleftMotes = Array.from({ length: 24 }, (_, i) => {
+    const startX = -120 + i * 82 + (randS02() - 0.5) * 32;
+    const speed = 2.6 + randS02() * 1.4;
+    const mx = startX + Math.max(0, frame - cleftSweepStart) * speed;
+    const clampedX = Math.max(0, Math.min(1920, mx));
+    const topY = clampedX > 480 && clampedX < 1440 ? synapseSendOuterY(clampedX) + 14 : synapseRecOuterY(clampedX) - 62;
+    const botY = synapseRecOuterY(clampedX) - 12;
+    const frac = 0.2 + randS02() * 0.6;
+    return { x: mx, y: lerp(topY, botY, frac) + Math.sin(frame * 0.04 + i) * 4, r: 3 + randS02() * 2.5 };
+  });
+
+  const s02CleftOverlay =
+    cleftSweepOp > 0.01 ? (
+      <g opacity={cleftSweepOp}>
+        <defs>
+          <linearGradient id="s02-sheen-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#6D9DC5" stopOpacity="0" />
+            <stop offset="48%" stopColor="#9ED0F2" stopOpacity="0.46" />
+            <stop offset="100%" stopColor="#6D9DC5" stopOpacity="0" />
+          </linearGradient>
+          <clipPath id="s02-cleft-clip">
+            <path d="M480,636 Q720,694 960,708 Q1200,694 1440,636 L1440,750 Q1200,836 960,842 Q720,836 480,750 Z" />
+          </clipPath>
+        </defs>
+        <g clipPath="url(#s02-cleft-clip)">
+          <rect x={cleftSheenX - 420} y={620} width={840} height={260} fill="url(#s02-sheen-grad)" />
+        </g>
+        {cleftMotes.map((m, i) =>
+          m.x > -20 && m.x < 1940 ? (
+            <circle key={`s02m-${i}`} cx={m.x} cy={m.y} r={m.r} fill="#C2E2F8" opacity={0.48} />
+          ) : null
+        )}
+      </g>
+    ) : null;
+
+  const gateOpen = easeInOutCubic(clamp((frame - fOpens) / 18));
+  const gateGlow = fadeIn(frame, fOpens - 4, 10);
+  // Calcium dots wait outside in the fluid below both barrels; once the pulse arrives
+  // and the barrel opens, they stream one after another straight THROUGH the middle into the ending.
+  const caStart = fOpens + 10;
+  const caProgress = clamp((frame - caStart) / Math.max(24, durationInFrames - caStart)) * 1.15;
+  const caOp = fadeIn(frame, fChem + 20, 18);
+  const sacOp = 0.86 * easeOutCubic(clamp((frame - fChem - 10) / 100));
+  const sinkP = easeOutCubic(clamp((frame - fCaIn) / 36)) * 0.25;
+
+  const opSynapse = fadeIn(frame, fSynapse, 10) * fadeOut(frame, fChem + 12, 10);
+  const opCleft = fadeIn(frame, fCleft, 10) * fadeOut(frame, fCaIn + 8, 10);
+  const opChannels = fadeIn(frame, fOpens + 2, 10);
+  const opIons = fadeIn(frame, fCaIn + 2, 10);
+
+  return (
+    <SceneFrame background={PALETTE.midnight}>
+      {synOpacity < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - synOpacity }}>
+          <CameraWorld scale={axonScale} cx={960} cy={lerp(560, 700, zoomP)}>
+            <Img
+              src={mediaSrc("axon-approach.jpg")}
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: 1920,
+                height: 1080,
+                objectFit: "cover",
+                filter: PLATE_FILTER,
+              }}
+            />
+          </CameraWorld>
+        </div>
+      ) : null}
+
+      {synOpacity > 0.001 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: synOpacity }}>
+          <CameraWorld scale={1.0} cx={960} cy={595}>
+            <SynapsePlate
+              idPrefix="s02"
+              bgSrc={mediaSrc("synapse-cleft.jpg")}
+              leftGateOpen={gateOpen}
+              rightGateOpen={gateOpen}
+              gateGlow={gateGlow}
+              receptorOpacity={0.95}
+              heroOpenPs={[0, 0, 0, 0]}
+              heroSinks={[sinkP, sinkP, sinkP, sinkP]}
+              heroGlow={0.55 + 0.25 * fadeIn(frame, fCaIn, 18)}
+              bgSacOpacity={sacOp}
+              flashHead={flashHead}
+              flashOpacity={flashOp}
+              caProgress={caProgress}
+              caOpacity={caOp}
+              caWaitOutside={true}
+              frame={frame}
+              underOverlay={s02CleftOverlay}
+            />
+          </CameraWorld>
+        </div>
+      ) : null}
+
+      {/* "Synapse" bracket over ending, gap, and next membrane together */}
+      {opSynapse > 0.01 ? (
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: opSynapse }}>
+          <path
+            d="M 1318,554 L 1348,554 L 1348,778 L 1318,778"
+            fill="none"
+            stroke={PALETTE.leaderDot}
+            strokeWidth={3.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={0.9}
+          />
+          <line x1={1348} y1={666} x2={1376} y2={666} stroke={PALETTE.leaderDot} strokeWidth={2.5} strokeLinecap="round" opacity={0.85} />
+        </svg>
+      ) : null}
+      <PlateLabel x={1394} y={666} text="Synapse" opacity={opSynapse} />
+      <PlateLabel x={108} y={658} text="Synaptic cleft" opacity={opCleft} leader={{ fromX: 404, fromY: 662, toX: 595, toY: 716 }} />
+      <PlateLabel x={108} y={224} text={"Calcium\nchannels"} opacity={opChannels} leader={{ fromX: 306, fromY: 268, toX: 446, toY: 514 }} />
+      {(() => {
+        const ion = getCalciumIonPos("right", 0, caProgress, false, 12, frame, 202, true) ?? { x: 1528, y: 560 };
+        const screenIon = camToScreen(ion.x, ion.y, 1.0, 960, 595);
+        return (
+          <PlateLabel
+            x={1812}
+            y={230}
+            align="right"
+            text="Calcium ions"
+            color={PALETTE.calciumSoft}
+            opacity={opIons}
+            leader={{ fromX: 1650, fromY: 266, toX: screenIon.x, toY: screenIon.y }}
+          />
+        );
+      })()}
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s03 — THE SHOT THAT CARRIES THE IDEA
+// 4 hero sacs open, pour billowing clouds of 20px round rose molecules across
+// the full height & width of the cleft, and flatten SMOOTH back into the
+// membrane within 1 second (no square notches left behind!).
+// =========================================================================
+const s03: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const fTinySacs = at("tiny sacs");
+  const fNeuro = at("neurotransmitter");
+  const fCaFuse = at("calcium makes sacs fuse");
+  const fDrift = at("molecules drift");
+
+  const camP = easeInOutCubic(clamp(frame / durationInFrames));
+  const camScale = lerp(1.0, 1.18, camP);
+  const camY = lerp(595, 650, camP);
+
+  const fuseStarts = [
+    Math.round(at("sacs fuse")),
+    Math.round(at("release their messenger")),
+    Math.round(at("Say four")),
+    Math.round(at("keep it simple")),
+  ];
+  const MORPH_FRAMES = 22;
+  const CLOSE_FRAMES = 26; // closes completely smooth within < 1 second!
+
+  const heroSinks = fuseStarts.map((fs) => {
+    const startSink = Math.max(fCaFuse, fs - 16);
+    return clamp((frame - startSink) / 16);
+  });
+  const heroOpenPs = fuseStarts.map((fs) => clamp((frame - fs) / MORPH_FRAMES));
+  const heroClosePs = fuseStarts.map((fs) => clamp((frame - (fs + MORPH_FRAMES + 4)) / CLOSE_FRAMES));
+
+  // Count strictly from drawn hero sacs (asserted!): increments the exact frame a sac's pore opens to the cleft
+  const fusedCount = heroOpenPs.filter((op) => isSacOpen(op)).length;
+  const countedOpenFlags = heroOpenPs.map((op) => isSacOpen(op));
+  if (fusedCount !== countedOpenFlags.filter(Boolean).length) {
+    throw new Error(`s03 counter mismatch: ${fusedCount}`);
+  }
+
+  const caFadeOut = fadeOut(frame, fDrift - 6, 28);
+  const heroGlow = 0.65 + 0.35 * fadeIn(frame, fTinySacs, 16);
+
+  // Released billowing clouds of 20px round rose molecules!
+  // Converge smoothly by end of s03 to journeyNorm ≈ 0.45 (exact handover into s03b!)
+  const releasedDots: React.ReactNode[] = [];
+  ALL_MOLECULES.forEach((spec) => {
+    const releaseStart = fuseStarts[spec.sIdx] + Math.round(MORPH_FRAMES * 0.35);
+    if (frame < releaseStart) return;
+    const elapsed = frame - releaseStart;
+    const totalWindow = Math.max(30, durationInFrames - releaseStart);
+    const endNorm = 0.45 - spec.sIdx * 0.015;
+    const j = lerp(0.03, endNorm, easeOutCubic(clamp(elapsed / totalWindow)));
+    const st = getCloudMoleculeState(spec, j, frame, false);
+    if (st.op > 0.01) {
+      releasedDots.push(
+        <RoseDot
+          key={`s03-${spec.sIdx}-${spec.mIdx}`}
+          x={st.x}
+          y={st.y}
+          r={st.r}
+          opacity={st.op}
+          idPrefix="s03"
+        />
+      );
+    }
+  });
+
+  const endFade = fadeOut(frame, durationInFrames - 14, 12);
+  const opNeuro = fadeIn(frame, fNeuro - 10, 10) * fadeOut(frame, fDrift - 10, 12);
+  const opCounter = fadeIn(frame, fCaFuse - 12, 10) * endFade;
+
+  const sac1Y = lerp(HERO_SAC_REST_YS[0], synapseSendInnerY(HERO_SAC_XS[0]) - HERO_SAC_RADIUS, easeInOutCubic(heroSinks[0]));
+  // Track the exact position of a real drawn rose molecule (inside sac 0 before release, or a released cleft molecule after)
+  const trackedSpec = ALL_MOLECULES.find((sp) => sp.sIdx === 0 && sp.mIdx === 1) ?? ALL_MOLECULES[0];
+  const trackedReleaseStart = fuseStarts[trackedSpec.sIdx] + Math.round(MORPH_FRAMES * 0.35);
+  const trackedEndNorm = 0.45 - trackedSpec.sIdx * 0.015;
+  const trackedSt =
+    frame >= trackedReleaseStart + 2
+      ? getCloudMoleculeState(
+          trackedSpec,
+          lerp(0.03, trackedEndNorm, easeOutCubic(clamp((frame - trackedReleaseStart) / Math.max(30, durationInFrames - trackedReleaseStart)))),
+          frame,
+          false
+        )
+      : null;
+  const neuroTarget = trackedSt && trackedSt.op > 0.2
+    ? camToScreen(trackedSt.x, trackedSt.y, camScale, 960, camY)
+    : camToScreen(HERO_SAC_XS[0] - 18, sac1Y, camScale, 960, camY);
+
+  return (
+    <SceneFrame background={PALETTE.midnight}>
+      <CameraWorld scale={camScale} cx={960} cy={camY}>
+        <SynapsePlate
+          idPrefix="s03"
+          bgSrc={mediaSrc("synapse-cleft.jpg")}
+          leftGateOpen={1}
+          rightGateOpen={1}
+          gateGlow={0.45 * caFadeOut}
+          receptorOpacity={0.96}
+          heroOpenPs={heroOpenPs}
+          heroClosePs={heroClosePs}
+          heroSinks={heroSinks}
+          heroCounted={true}
+          heroGlow={heroGlow}
+          bgSacOpacity={0.86}
+          caProgress={1.15 + frame * 0.002}
+          caOpacity={caFadeOut}
+          frame={frame}
+          extraOverlay={<g>{releasedDots}</g>}
+        />
+      </CameraWorld>
+
+      <PlateLabel
+        x={1812}
+        y={900}
+        align="right"
+        text={
+          <>
+            <span>Sacs released: </span>
+            <span data-counter="sacs" data-total="4" style={{ color: PALETTE.roseBright, fontWeight: 700 }}>
+              {fusedCount}
+            </span>
+          </>
+        }
+        opacity={opCounter}
+      />
+      <PlateLabel x={1812} y={968} align="right" text="Simplified drawing" color={PALETTE.textMuted} opacity={opCounter} />
+      {/* "Neurotransmitter" in pure quiet lower-left space; elbow leader stays left of all cups and ends on a real rose molecule */}
+      {opNeuro > 0.01 ? (
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: opNeuro }}>
+          <path
+            d={`M 478,882 L 478,${neuroTarget.y.toFixed(1)} L ${neuroTarget.x.toFixed(1)},${neuroTarget.y.toFixed(1)}`}
+            fill="none"
+            stroke={PALETTE.leaderDot}
+            strokeWidth={2.5}
+            strokeOpacity={0.78}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx={neuroTarget.x} cy={neuroTarget.y} r={5.5} fill={PALETTE.leaderDot} opacity={0.92} />
+        </svg>
+      ) : null}
+      <PlateLabel
+        x={98}
+        y={882}
+        text="Neurotransmitter"
+        color={PALETTE.roseBright}
+        opacity={opNeuro}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s03b — Silent Breath (2.5 s): ONLY the 20px rose cloud wanders slowly!
+// Nothing else moves. Sending membrane is completely smooth (no notches!).
+// =========================================================================
+const s03b: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc } = useScene();
+  const p = clamp(frame / Math.max(1, durationInFrames - 1));
+
+  const releasedDots: React.ReactNode[] = [];
+  ALL_MOLECULES.forEach((spec) => {
+    const startNorm = 0.45 - spec.sIdx * 0.015;
+    const endNorm = 0.78 - spec.sIdx * 0.01;
+    const j = lerp(startNorm, endNorm, p);
+    const st = getCloudMoleculeState(spec, j, frame + 520, false);
+    if (st.op > 0.01) {
+      releasedDots.push(
+        <RoseDot
+          key={`s03b-${spec.sIdx}-${spec.mIdx}`}
+          x={st.x}
+          y={st.y}
+          r={st.r}
+          opacity={st.op}
+          idPrefix="s03b"
+        />
+      );
+    }
+  });
+
+  return (
+    <SceneFrame background={PALETTE.midnight}>
+      <CameraWorld scale={1.18} cx={960} cy={650}>
+        <SynapsePlate
+          idPrefix="s03b"
+          bgSrc={mediaSrc("synapse-cleft.jpg")}
+          leftGateOpen={1}
+          rightGateOpen={1}
+          gateGlow={0}
+          receptorOpacity={0.96}
+          heroOpenPs={[1, 1, 1, 1]}
+          heroClosePs={[1, 1, 1, 1]} // smooth closed membrane!
+          heroSinks={[1, 1, 1, 1]}
+          heroGlow={0}
+          bgSacOpacity={0.86}
+          frame={0} // static gates/sacs — ONLY rose molecules wander!
+          extraOverlay={<g>{releasedDots}</g>}
+        />
+      </CameraWorld>
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s04 — Receptors, 3 Side-by-Side Receiving Cells (clean 20-frame dissolves,
+// NO wiping rectangles and NOTHING that slides!), then 3-Way Clearance:
+// drift off (label fades when gone), break down (label fades when gone),
+// and EXACTLY 6 molecules pulled up through the gate and visible INSIDE!
+// =========================================================================
+const ThreeCellComparison: React.FC<{
+  bgSrc: string;
+  frame: number;
+  fExcite: number;
+  fQuiet: number;
+  fNoRec: number;
+  opacity: number;
+}> = ({ bgSrc, frame, fExcite, fQuiet, fNoRec, opacity }) => {
+  if (opacity <= 0.01) return null;
+
+  const panelW = 532;
+  const panelH = 446;
+  const panelTop = 312;
+  const xs = [96, 694, 1292];
+  const cupXs = [106, 212, 318, 424];
+  const imgScale = (panelW * 3.0) / 1920; // 0.83125
+  const memShiftY = -452;
+  const lxToPlateX = (lx: number) => (lx + panelW) / imgScale;
+  // Exact painted upper (sending cell outer) and lower (receiving cell outer) walls in panel coords
+  const upperWallY = (lx: number) => synapseSendOuterY(lxToPlateX(lx)) * imgScale + memShiftY;
+  const localMemY = (lx: number) => synapseRecOuterY(lxToPlateX(lx)) * imgScale + memShiftY;
+
+  // Clip path for the painted receiving cell body below the membrane rim inside each panel
+  const bodyClipD = (() => {
+    const pts: string[] = [];
+    for (let i = 0; i <= 16; i++) {
+      const lx = (i / 16) * panelW;
+      pts.push(`${i === 0 ? "M" : "L"}${lx.toFixed(1)},${(localMemY(lx) + 6).toFixed(1)}`);
+    }
+    return pts.join(" ") + ` L${panelW},${panelH} L0,${panelH} Z`;
+  })();
+
+  const exciteP = easeOutCubic(clamp((frame - (fExcite - 8)) / 24));
+  const quietP = easeOutCubic(clamp((frame - (fQuiet - 8)) / 24));
+  const noRecP = easeOutCubic(clamp((frame - (fNoRec - 8)) / 24));
+
+  // Same 8 rose molecules start inside the fluid cleft (strictly BELOW the upper wall,
+  // spread out horizontally) on the very first frame, and move ONLY downward to receptors.
+  const molBase = Array.from({ length: 8 }, (_, i) => {
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    const lx = cupXs[col] + (row === 1 ? (col % 2 === 0 ? -16 : 16) : col % 2 === 0 ? 14 : -14);
+    const wallTop = upperWallY(lx);
+    const startY = wallTop + (row === 0 ? 24 : 54);
+    return {
+      lx,
+      startY,
+      cupIdx: col,
+      phase: i * 1.15,
+      row,
+    };
+  });
+
+  const configs: { variant: "excite" | "quiet" | "none"; x: number; activeP: number; hasCups: boolean }[] = [
+    { variant: "excite", x: xs[0], activeP: exciteP, hasCups: true },
+    { variant: "quiet", x: xs[1], activeP: quietP, hasCups: true },
+    { variant: "none", x: xs[2], activeP: noRecP, hasCups: false },
+  ];
+
+  return (
+    <div style={{ position: "absolute", inset: 0, background: PALETTE.midnight, opacity }}>
+      {configs.map((cfg) => {
+        const glowColor = cfg.variant === "excite" ? PALETTE.exciteWarmCore : PALETTE.quietBlueSoft;
+        return (
+          <div
+            key={cfg.variant}
+            style={{
+              position: "absolute",
+              left: cfg.x,
+              top: panelTop,
+              width: panelW,
+              height: panelH,
+              overflow: "hidden",
+              borderRadius: 22,
+              background: "#131C2D",
+              boxShadow: "0 10px 30px rgba(0, 0, 0, 0.45)",
+            }}
+          >
+            {/* Real painted piece of receiving cell membrane & cell body from synapse-cleft.jpg */}
+            <Img
+              src={bgSrc}
+              style={{
+                position: "absolute",
+                left: -(panelW * 1.0),
+                top: memShiftY,
+                width: panelW * 3.0,
+                height: panelW * 3.0 * (1080 / 1920),
+                objectFit: "cover",
+                filter: PLATE_FILTER,
+              }}
+            />
+
+            <svg width={panelW} height={panelH} viewBox={`0 0 ${panelW} ${panelH}`} style={{ position: "absolute", inset: 0 }}>
+              <defs>
+                <clipPath id={`s04-3cell-body-${cfg.variant}`}>
+                  <path d={bodyClipD} />
+                </clipPath>
+                <radialGradient id={`s04-3cell-warm-${cfg.variant}`} cx="50%" cy="18%" r="76%">
+                  <stop offset="0%" stopColor={PALETTE.exciteWarmCore} stopOpacity="0.86" />
+                  <stop offset="46%" stopColor={PALETTE.exciteWarm} stopOpacity="0.56" />
+                  <stop offset="100%" stopColor={PALETTE.exciteWarm} stopOpacity="0" />
+                </radialGradient>
+                <radialGradient id={`s04-3cell-blue-${cfg.variant}`} cx="50%" cy="18%" r="76%">
+                  <stop offset="0%" stopColor="#8FB4FF" stopOpacity="0.82" />
+                  <stop offset="48%" stopColor="#2A4280" stopOpacity="0.72" />
+                  <stop offset="100%" stopColor="#14204A" stopOpacity="0.22" />
+                </radialGradient>
+              </defs>
+              <SynapseDefs idPrefix={`s04c-${cfg.variant}`} />
+
+              {/* Body response tint clipped strictly below the painted membrane */}
+              <g clipPath={`url(#s04-3cell-body-${cfg.variant})`}>
+                {cfg.variant === "excite" && cfg.activeP > 0.01 ? (
+                  <ellipse cx={panelW / 2} cy={355} rx={360} ry={220} fill={`url(#s04-3cell-warm-${cfg.variant})`} opacity={cfg.activeP} />
+                ) : null}
+                {cfg.variant === "quiet" && cfg.activeP > 0.01 ? (
+                  <ellipse cx={panelW / 2} cy={355} rx={360} ry={220} fill={`url(#s04-3cell-blue-${cfg.variant})`} opacity={cfg.activeP} />
+                ) : null}
+              </g>
+
+              {/* Soft dark feather along top & bottom edges of panel */}
+              <rect x={0} y={0} width={panelW} height={panelH} fill="none" stroke="rgba(220, 232, 248, 0.24)" strokeWidth={2} rx={22} />
+
+              {/* Receptor cups on left & middle cells ONLY (none on right!) */}
+              {cfg.hasCups
+                ? cupXs.map((cx) => {
+                    const cy = localMemY(cx);
+                    const g = cfg.activeP * 0.92;
+                    const cupPath =
+                      "M -11,16 L -11,2 C -24,0 -27,-12 -27,-21 C -27,-30 -18,-33 -13,-27 " +
+                      "C -10,-23 -12,-14 -11,-10 C -9,-4 9,-4 11,-10 C 12,-14 10,-23 13,-27 " +
+                      "C 18,-33 27,-30 27,-21 C 27,-12 24,0 11,2 L 11,16 C 11,21 -11,21 -11,16 Z";
+                    return (
+                      <g key={cx} transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)})`}>
+                        {g > 0.04 ? (
+                          <ellipse cx={0} cy={-14} rx={34} ry={22} fill={glowColor} opacity={0.44 * g} filter={`url(#s04c-${cfg.variant}-soft-blur)`} />
+                        ) : null}
+                        <path
+                          d={cupPath}
+                          fill={g > 0.35 ? `url(#s04c-${cfg.variant}-cup-lit)` : `url(#s04c-${cfg.variant}-cup-grad)`}
+                          stroke={g > 0.25 ? glowColor : PALETTE.cupRim}
+                          strokeWidth={g > 0.25 ? 3.2 : 2.6}
+                          strokeLinejoin="round"
+                        />
+                      </g>
+                    );
+                  })
+                : null}
+
+              {/* Same 8 rose molecules stay strictly in the fluid cleft (nothing pink above upper wall) */}
+              {molBase.map((m, idx) => {
+                const driftX = Math.sin(frame * 0.032 + m.phase) * (cfg.hasCups && m.row === 1 ? lerp(10, 3, cfg.activeP) : 11);
+                const driftY = Math.cos(frame * 0.026 + m.phase * 1.3) * (cfg.hasCups && m.row === 1 ? lerp(4, 2, cfg.activeP) : 4);
+                const x =
+                  cfg.hasCups && m.row === 1
+                    ? lerp(m.lx, cupXs[m.cupIdx], cfg.activeP) + driftX
+                    : m.lx + driftX;
+                const pocketY = localMemY(cupXs[m.cupIdx]) - 15;
+                const minCleftY = upperWallY(x) + 19; // strictly below outer rim of sending cell wall (r=9 + 10px clear!)
+                const rawY =
+                  cfg.hasCups && m.row === 1
+                    ? lerp(m.startY, pocketY, cfg.activeP) + driftY
+                    : cfg.variant === "none" && m.row === 1
+                      ? lerp(m.startY, localMemY(x) - 34, cfg.activeP * 0.65) + driftY
+                      : m.startY + driftY;
+                const y = Math.max(minCleftY, rawY);
+                return <RoseDot key={idx} x={x} y={y} r={9} opacity={0.96} idPrefix={`s04c-${cfg.variant}`} />;
+              })}
+            </svg>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+const s04: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const fBind = at("binds to matching");
+  const fReceptor = at("receptors");
+  const fDepends = at("What it does depends");
+  const fExcite = at("excite one cell");
+  const fQuiet = at("quiet another");
+  const fNoRec = at("no matching receptors");
+  const fClear = at("leftovers are cleared");
+  const fDriftOff = at("drift off");
+  const fBreakDown = at("break down");
+  const fPulledBack = at("pulled back");
+
+  // Ease smoothly back out from s03b's 1.18x zoom
+  const camP = easeInOutCubic(clamp(frame / 36));
+  const camScale = lerp(1.18, 1.0, camP);
+  const camY = lerp(650, 580, camP);
+
+  // Clean 20-frame cross-dissolve to 3 side-by-side receiving cells & clean 20-frame dissolve back!
+  const threeIn = fadeIn(frame, fDepends + 4, 20);
+  const threeOut = fadeOut(frame, fClear - 24, 20);
+  const threeOp = threeIn * threeOut;
+  const synapseOp = 1 - threeOp;
+
+  // Reuptake gate opens slightly early so it's unmistakable as the 6 molecules enter
+  const reuptakeOp = fadeIn(frame, fBreakDown + 6, 14);
+  const reuptakeOpenP = easeInOutCubic(clamp((frame - (fBreakDown + 12)) / 18));
+
+  // Molecule journey from end of s03b (0.78) to docked in cup pockets (1.0)
+  const dockP = easeOutCubic(clamp(frame / Math.max(18, fBind + 10)));
+  const cupBindGlowBase = fadeIn(frame, fBind, 14) * fadeOut(frame, fClear, 18);
+
+  // Clearance durations so "Drifts away" & "Breaks down" finish cleanly and their labels fade out,
+  // while EXACTLY 6 molecules climb through the gate and stay VISIBLE inside the sending cell!
+  const driftDur = 36;
+  const breakDur = 34;
+  const pullDur = Math.max(20, Math.min(34, durationInFrames - fPulledBack - 10));
+
+  const moleculeNodes: React.ReactNode[] = [];
+  ALL_MOLECULES.forEach((spec) => {
+    const startNorm = 0.78 - spec.sIdx * 0.01;
+    const j = lerp(startNorm, 1.0, dockP);
+    let { x, y, r, op } = getCloudMoleculeState(spec, j, frame + 600, true);
+    const group = getMoleculeClearGroup(spec);
+
+    // Clearance 1 ("drift off"): left group drifts cleanly off the left edge and fades away
+    if (frame >= fDriftOff && group === 0) {
+      const p = easeInOutCubic(clamp((frame - fDriftOff) / driftDur));
+      const wanderY = Math.sin(p * Math.PI * 2 + spec.phase1) * 24;
+      x -= p * 920;
+      y += wanderY - p * 32;
+      op *= 1 - clamp((p - 0.58) / 0.42);
+      moleculeNodes.push(
+        <RoseDot key={`s04-${spec.sIdx}-${spec.mIdx}`} x={x} y={y} r={r} opacity={op} idPrefix="s04" />
+      );
+      return;
+    }
+
+    // Clearance 2 ("break down"): middle group splits into two smaller halves and fades away
+    if (frame >= fBreakDown && group === 1) {
+      const p = easeOutCubic(clamp((frame - fBreakDown) / breakDur));
+      const sep = p * 34;
+      const liftY = -p * (24 + (spec.mIdx % 3) * 16);
+      const halfOp = op * (1 - clamp((p - 0.25) / 0.75));
+      moleculeNodes.push(
+        <g key={`s04-split-${spec.sIdx}-${spec.mIdx}`}>
+          <RoseHalf x={x - sep} y={y + liftY - p * 10} r={r * 0.92} side="left" rotateDeg={-p * 48} opacity={halfOp} idPrefix="s04" />
+          <RoseHalf x={x + sep} y={y + liftY + p * 12} r={r * 0.92} side="right" rotateDeg={p * 52} opacity={halfOp} idPrefix="s04" />
+        </g>
+      );
+      return;
+    }
+
+    // Clearance 3 ("pulled back"): EXACTLY 6 molecules climb smoothly through the gate and stay VISIBLE INSIDE!
+    if (frame >= fPulledBack && group === 2) {
+      const idx6 = [...REUPTAKE_SIX_KEYS].indexOf(`${spec.sIdx}-${spec.mIdx}`);
+      const delay = Math.max(0, idx6) * 2;
+      const p = easeInOutCubic(clamp((frame - (fPulledBack + delay)) / Math.max(16, pullDur - delay)));
+      const gx = REUPTAKE_GATE.cx + ((idx6 % 3) - 1) * 10;
+      const gy = REUPTAKE_GATE.outerY + 2;
+      const insideCol = idx6 % 3;
+      const insideRow = Math.floor(idx6 / 3);
+      const insideX = REUPTAKE_GATE.cx + (insideCol - 1) * 32 + Math.sin(frame * 0.04 + idx6) * 3;
+      const insideY = REUPTAKE_GATE.innerY - 46 - insideRow * 32 + Math.cos(frame * 0.035 + idx6) * 3;
+      if (p < 0.56) {
+        const u = p / 0.56;
+        x = lerp(x, gx, u);
+        y = lerp(y, gy, easeInOutCubic(u));
+      } else {
+        const u = (p - 0.56) / 0.44;
+        x = lerp(gx, insideX, u);
+        y = lerp(gy, insideY, u);
+      }
+      moleculeNodes.push(
+        <RoseDot key={`s04-${spec.sIdx}-${spec.mIdx}`} x={x} y={y} r={r} opacity={op} idPrefix="s04" />
+      );
+      return;
+    }
+
+    moleculeNodes.push(
+      <RoseDot key={`s04-${spec.sIdx}-${spec.mIdx}`} x={x} y={y} r={r} opacity={op} idPrefix="s04" />
+    );
+  });
+
+  // Labels: "Drifts away" & "Breaks down" fade out cleanly right when their molecules are gone!
+  const opReceptor = fadeIn(frame, fReceptor - 8, 10) * fadeOut(frame, fDepends - 2, 12);
+  const opDrift = fadeIn(frame, fDriftOff, 10) * fadeOut(frame, fDriftOff + driftDur - 4, 12);
+  const opBreak = fadeIn(frame, fBreakDown, 10) * fadeOut(frame, fBreakDown + breakDur - 4, 12);
+  const opPull = fadeIn(frame, fPulledBack, 10);
+
+  return (
+    <SceneFrame background={PALETTE.midnight}>
+      {synapseOp > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: synapseOp }}>
+          <CameraWorld scale={camScale} cx={960} cy={camY}>
+            <SynapsePlate
+              idPrefix="s04"
+              bgSrc={mediaSrc("synapse-cleft.jpg")}
+              leftGateOpen={1}
+              rightGateOpen={1}
+              gateGlow={0}
+              receptorOpacity={1}
+              receptorGlows={RECEPTOR_XS_ALL.map(() => cupBindGlowBase * 0.85)}
+              heroOpenPs={[1, 1, 1, 1]}
+              heroClosePs={[1, 1, 1, 1]}
+              heroSinks={[1, 1, 1, 1]}
+              heroGlow={0}
+              bgSacOpacity={0.86}
+              reuptakeOpen={reuptakeOpenP}
+              reuptakeOpacity={reuptakeOp}
+              frame={frame}
+              extraOverlay={<g>{moleculeNodes}</g>}
+            />
+          </CameraWorld>
+        </div>
+      ) : null}
+
+      <ThreeCellComparison
+        bgSrc={mediaSrc("synapse-cleft.jpg")}
+        frame={frame}
+        fExcite={fExcite}
+        fQuiet={fQuiet}
+        fNoRec={fNoRec}
+        opacity={threeOp}
+      />
+
+      <PlateLabel
+        x={960}
+        y={962}
+        align="center"
+        text="Receptor"
+        opacity={opReceptor}
+        leader={{ fromX: 960, fromY: 922, toX: 907, toY: 856 }}
+      />
+      <PlateLabel
+        x={108}
+        y={654}
+        text="Drifts away"
+        color={PALETTE.roseBright}
+        opacity={opDrift}
+        leader={{ fromX: 368, fromY: 668, toX: 520, toY: 716 }}
+      />
+      <PlateLabel
+        x={960}
+        y={954}
+        align="center"
+        text="Breaks down"
+        color={PALETTE.roseBright}
+        opacity={opBreak}
+        leader={{ fromX: 960, fromY: 916, toX: 960, toY: 786 }}
+      />
+      <PlateLabel
+        x={1812}
+        y={648}
+        align="right"
+        text="Pulled back in"
+        color={PALETTE.roseBright}
+        opacity={opPull}
+        leader={{ fromX: 1500, fromY: 662, toX: REUPTAKE_GATE.cx + 16, toY: REUPTAKE_GATE.outerY }}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s05 — Paired Cerebellum Recording, 0.47 ms (~34 °C)
+// NO white bar over the cells. Two small 480 px traces in the lower left:
+// "Pulse" (spike) and "Current" (begins later, slopes away) with bracket
+// from spike's steepest rise to current's start, "~34 °C: 0.47 ms" on it.
+// Light runs ONLY along painted axon branches; NO oval over the big cell
+// (tint strictly within Purkinje soma's own painted outline!).
+// =========================================================================
+const s05: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const fMouse = at("mouse cerebellum");
+  const fRecorded = at("recorded from two");
+  const fInhib = at("inhibitory");
+  const fNear34 = at("Near 34");
+  const fHalfMs = at("half a millisecond");
+  const fSteepest = at("steepest rise");
+
+  const pipStart = Math.max(fMouse, fRecorded - 34);
+  const pipP = easeOutCubic(clamp((frame - pipStart) / 52));
+  const leftTipX = lerp(-40, CEREBELLUM.basketTipTarget.x, pipP);
+  const leftTipY = lerp(290, CEREBELLUM.basketTipTarget.y, pipP);
+  const rightTipX = lerp(1960, CEREBELLUM.purkinjeTipTarget.x, pipP);
+  const rightTipY = lerp(320, CEREBELLUM.purkinjeTipTarget.y, pipP);
+
+  // 1. Fast opening preview flash on "It happens fast"
+  const fastHead = easeInOutCubic(clamp((frame - 4) / 36));
+  const fastOp = fadeIn(frame, 2, 6) * fadeOut(frame, 36, 14);
+  const fastHushOp = fadeIn(frame, 28, 10) * fadeOut(frame, 58, 18);
+
+  // 2. Main inhibitory basket axon flash along painted branches
+  const flashHead = easeInOutCubic(clamp((frame - fInhib + 14) / 36));
+  const flashOp = fadeIn(frame, fInhib - 14, 8) * fadeOut(frame, fInhib + 52, 16);
+
+  // 3. Slow-motion synced axon flash + lower-left 480 px traces
+  const bathSweepP = clamp((frame - (fNear34 - 24)) / 66);
+  const stretchStart = fNear34 - 24;
+  const stretchOp = fadeIn(frame, stretchStart, 14);
+
+  const slowFlashStart = Math.max(fInhib + 64, fNear34 - 18);
+  const slowFlashEnd = Math.min(durationInFrames - 24, fSteepest + 18);
+  const syncRaw = clamp((frame - slowFlashStart) / Math.max(48, slowFlashEnd - slowFlashStart));
+  const syncP = easeInOutCubic(syncRaw);
+  const slowFlashOp = fadeIn(frame, slowFlashStart, 10) * fadeOut(frame, slowFlashEnd + 2, 18);
+
+  // Tint Purkinje cell strictly INSIDE its own painted outline (zero ovals!)
+  const hush1Op = fadeIn(frame, fInhib + 10, 18) * fadeOut(frame, fNear34 - 8, 24) * 0.72;
+  const hush2Op = fadeIn(frame, slowFlashEnd - 6, 20) * 0.78;
+
+  // Lower-left two 480 px traces: x=108..588
+  const trX0 = 108;
+  const trW = 480;
+  const xRise = 276; // steepest rise of Pulse spike
+  const xCurrStart = 378; // start of Current response
+  const currBaseY = 916;
+  const pulsePts = [
+    "M 108,838",
+    "L 264,838",
+    "C 272,838 274,812 276,804",
+    "C 280,788 286,772 292,772",
+    "C 299,772 304,820 312,846",
+    "C 318,854 334,840 352,838",
+    "L 588,838",
+  ].join(" ");
+  const currPts = [
+    "M 108,916",
+    "L 378,916",
+    "C 386,916 396,964 410,964",
+    "C 442,964 494,922 588,917",
+  ].join(" ");
+  const revealClipW = trW * clamp(syncRaw * 1.15);
+  const bracketOp = fadeIn(frame, Math.max(stretchStart + 18, fHalfMs - 20), 14);
+  const opInhib = fadeIn(frame, fInhib, 12) * fadeOut(frame, stretchStart - 2, 12);
+
+  return (
+    <SceneFrame background={PALETTE.midnight}>
+      <Img
+        src={mediaSrc("cerebellum-pair.jpg")}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+          filter: PLATE_FILTER,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          clipPath: `inset(0 ${((1 - bathSweepP) * 100).toFixed(1)}% 0 0)`,
+        }}
+      >
+        <LightTint mode="bath34" opacity={0.95} />
+      </div>
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        <SynapseDefs idPrefix="s05" />
+        <defs>
+          <clipPath id="s05-trace-clip">
+            <rect x={trX0 - 4} y={740} width={revealClipW + 8} height={260} />
+          </clipPath>
+        </defs>
+
+        {/* Fast opening flash strictly along painted basket axon branches */}
+        {fastOp > 0.01
+          ? CEREBELLUM.axonPaths.map((curve, idx) => (
+              <AxonFlash
+                key={`fast-${idx}`}
+                curve={curve}
+                head={fastHead}
+                tail={0.38}
+                opacity={fastOp * (idx === 0 ? 0.95 : 0.65)}
+                width={idx === 0 ? 7 : 4.5}
+                headRadius={idx === 0 ? 28 : 18}
+                idPrefix="s05"
+              />
+            ))
+          : null}
+
+        {/* Main inhibitory axon flash strictly along painted branches */}
+        {flashOp > 0.01
+          ? CEREBELLUM.axonPaths.map((curve, idx) => (
+              <AxonFlash
+                key={idx}
+                curve={curve}
+                head={flashHead}
+                tail={0.35}
+                opacity={flashOp * (idx === 0 ? 0.95 : 0.65)}
+                width={idx === 0 ? 6.5 : 4.5}
+                headRadius={idx === 0 ? 26 : 18}
+                idPrefix="s05"
+              />
+            ))
+          : null}
+
+        {/* Slow-motion axon flash strictly along painted branches */}
+        {slowFlashOp > 0.01
+          ? CEREBELLUM.axonPaths.map((curve, idx) => (
+              <AxonFlash
+                key={`slow-${idx}`}
+                curve={curve}
+                head={syncP}
+                tail={0.30}
+                opacity={slowFlashOp * (idx === 0 ? 1.0 : 0.72)}
+                width={idx === 0 ? 7.5 : 5}
+                headRadius={idx === 0 ? 32 : 20}
+                idPrefix="s05"
+              />
+            ))
+          : null}
+
+        {/* Tint Purkinje soma STRICTLY inside its own painted outline (NO ovals!) */}
+        {fastHushOp > 0.01 ? (
+          <path d={CEREBELLUM.purkinjeSomaD} fill="#4F78D8" opacity={fastHushOp * 0.36} />
+        ) : null}
+        {hush1Op > 0.01 ? (
+          <path d={CEREBELLUM.purkinjeSomaD} fill="#3F68CC" opacity={hush1Op * 0.42} />
+        ) : null}
+        {hush2Op > 0.01 ? (
+          <path d={CEREBELLUM.purkinjeSomaD} fill="#3B62C6" opacity={hush2Op * 0.44} />
+        ) : null}
+
+        {/* Lower-left two small 480 px traces: "Pulse" (top) and "Current" (bottom) */}
+        {stretchOp > 0.01 ? (
+          <g opacity={stretchOp}>
+            <g clipPath="url(#s05-trace-clip)">
+              <path d={pulsePts} fill="none" stroke={PALETTE.flash} strokeWidth={4.2} strokeLinecap="round" strokeLinejoin="round" />
+              <path d={currPts} fill="none" stroke="#8FB4FF" strokeWidth={4.2} strokeLinecap="round" strokeLinejoin="round" />
+            </g>
+
+            {/* Bracket from spike's steepest rise (x=276) to current's start (x=378) */}
+            {bracketOp > 0.01 ? (
+              <g opacity={bracketOp}>
+                <line x1={xRise} y1={804} x2={xRise} y2={882} stroke="rgba(245, 241, 236, 0.55)" strokeWidth={2} strokeDasharray="5 5" />
+                <line x1={xCurrStart} y1={882} x2={xCurrStart} y2={currBaseY} stroke="rgba(245, 241, 236, 0.55)" strokeWidth={2} strokeDasharray="5 5" />
+                <path
+                  d={`M ${xRise},872 L ${xRise},882 L ${xCurrStart},882 L ${xCurrStart},872`}
+                  fill="none"
+                  stroke={PALETTE.leaderDot}
+                  strokeWidth={2.8}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M 327,882 L 327,992 L 600,992"
+                  fill="none"
+                  stroke="rgba(239, 233, 226, 0.42)"
+                  strokeWidth={1.8}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      <PipetteCutout src={mediaSrc("pipette-glass.png")} tipX={leftTipX} tipY={leftTipY} side="left" scale={0.58} />
+      <PipetteCutout src={mediaSrc("pipette-glass.png")} tipX={rightTipX} tipY={rightTipY} side="right" scale={0.58} />
+
+      <PlateLabel x={108} y={104} text="Mouse cerebellum" opacity={fadeIn(frame, fMouse - 12, 12)} />
+      <PlateLabel x={1812} y={758} align="right" text="Inhibitory" color="#9CB0EB" opacity={opInhib} />
+      <PlateLabel x={108} y={792} text="Pulse" color={PALETTE.flash} opacity={stretchOp} />
+      <PlateLabel x={108} y={966} text="Current" color="#9CB0EB" opacity={stretchOp} />
+      <PlateLabel x={616} y={986} text="~34 °C: 0.47 ms" fixedNumberReason="study mean delay from Arai and Jonas 2014" opacity={bracketOp} />
+      <PlateLabel x={1812} y={986} align="right" fontSize={38} color={PALETTE.textMuted} text="Arai and Jonas, 2014" fixedNumberReason="publication year" opacity={stretchOp} />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s06 — Calcium Channel Block Question (~22 °C)
+// 36px gray plugs seated in both calcium channels; calcium gathers outside;
+// NO "?"; choices are 54 px!
+// =========================================================================
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fTemp = at("near 22");
+  const fBlocker = at("blocker shut");
+  const fOneType = at("one type");
+  const fPulseArr = at("pulse still arrived");
+  const fWhat = at("What did the next cell");
+  const fFull = at("full message");
+  const fAlmost = at("almost nothing");
+  const fRev = at("reversed one");
+
+  const bath22SweepP = clamp((frame - Math.max(30, fTemp - 28)) / 72);
+
+  // Dark plugs slide onto the yellow barrels right on the words "one type of calcium channel";
+  // the teal barrels stay untouched in the membrane until s08.
+  const lSlideStart = fBlocker;
+  const lSnapFrame = fOneType + 4;
+  const rSlideStart = fBlocker + 8;
+  const rSnapFrame = fOneType + 14;
+  const blockedLeft = frame >= lSnapFrame;
+  const blockedRight = frame >= rSnapFrame;
+  const blockedBoth = blockedLeft && blockedRight;
+  const lSlideP = easeOutCubic(clamp((frame - lSlideStart) / Math.max(1, lSnapFrame - lSlideStart)));
+  const rSlideP = easeOutCubic(clamp((frame - rSlideStart) / Math.max(1, rSnapFrame - rSlideStart)));
+
+  const flashStart = fPulseArr - 38;
+  const flashHead = easeInOutCubic(clamp((frame - flashStart) / Math.max(36, fPulseArr + 18 - flashStart)));
+  const flashOp = fadeIn(frame, flashStart, 10) * (0.65 + 0.35 * fadeOut(frame, fWhat, 24));
+
+  // Calcium ions gather clearly OUTSIDE both plugged channels and cannot get in!
+  const caProgress = clamp((frame - 24) / 72) * 1.15;
+
+  const opTemp = fadeIn(frame, Math.min(fTemp, 12), 10);
+  const opBlocked = fadeIn(frame, fOneType + 4, 10);
+  const opFull = fadeIn(frame, fFull, 10);
+  const opAlmost = fadeIn(frame, fAlmost, 10);
+  const opRev = fadeIn(frame, fRev, 10);
+
+  return (
+    <SceneFrame background={PALETTE.midnight}>
+      <CameraWorld scale={1.0} cx={960} cy={585}>
+        <SynapsePlate
+          idPrefix="s06"
+          bgSrc={mediaSrc("synapse-cleft.jpg")}
+          leftGateOpen={0}
+          rightGateOpen={0}
+          twoChannelTypes={true}
+          typeOnePlugged={blockedBoth}
+          typeTwoPlugged={false}
+          gateGlow={blockedBoth ? 0 : 0.55}
+          receptorOpacity={0.94}
+          heroOpenPs={[0, 0, 0, 0]}
+          heroClosePs={[0, 0, 0, 0]}
+          heroSinks={[0, 0, 0, 0]}
+          heroGlow={0.55}
+          bgSacOpacity={0.86}
+          flashHead={flashHead}
+          flashOpacity={flashOp}
+          caProgress={caProgress}
+          caOpacity={fadeIn(frame, 20, 14)}
+          caBlocked={true}
+          frame={frame}
+          tintMode="baseline"
+          extraOverlay={
+            <>
+              {blockedLeft && !blockedRight ? (
+                <TypeOneChannel side="left" openP={0} plugged={true} glow={0} idPrefix="s06" />
+              ) : null}
+              {/* Sliding 40 px clear dark plugs arriving from outside into both yellow channels */}
+              {frame >= lSlideStart && !blockedLeft ? (
+                <g
+                  transform={`translate(${lerp(240, CHANNEL_SLOTS.left.cx, lSlideP).toFixed(1)}, ${lerp(668, CHANNEL_SLOTS.left.cy + 10, lSlideP).toFixed(1)}) rotate(${CHANNEL_SLOTS.left.angleDeg})`}
+                  opacity={fadeIn(frame, lSlideStart, 6)}
+                >
+                  <DarkPlug size={40} idPrefix="s06-l" />
+                </g>
+              ) : null}
+              {frame >= rSlideStart && !blockedRight ? (
+                <g
+                  transform={`translate(${lerp(1680, CHANNEL_SLOTS.right.cx, rSlideP).toFixed(1)}, ${lerp(668, CHANNEL_SLOTS.right.cy + 10, rSlideP).toFixed(1)}) rotate(${CHANNEL_SLOTS.right.angleDeg})`}
+                  opacity={fadeIn(frame, rSlideStart, 6)}
+                >
+                  <DarkPlug size={40} idPrefix="s06-r" />
+                </g>
+              ) : null}
+            </>
+          }
+        />
+      </CameraWorld>
+
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          clipPath: `inset(0 0 ${((1 - bath22SweepP) * 100).toFixed(1)}% 0)`,
+          pointerEvents: "none",
+        }}
+      >
+        <LightTint mode="bath22" opacity={1} />
+      </div>
+
+      {/* Exact 5 labels max, NO "?", choices at 54 px! */}
+      <PlateLabel x={108} y={104} text="~22 °C" fixedNumberReason="bath temperature" opacity={opTemp} />
+      <PlateLabel
+        x={108}
+        y={236}
+        text={"One channel\ntype blocked"}
+        color={PALETTE.blockedStroke}
+        opacity={opBlocked}
+        leader={{ fromX: 256, fromY: 306, toX: 438, toY: 514 }}
+      />
+      <PlateLabel x={312} y={954} align="center" fontSize={54} text="Full message" opacity={opFull} />
+      <PlateLabel x={940} y={954} align="center" fontSize={54} text="Almost nothing" opacity={opAlmost} />
+      <PlateLabel x={1560} y={954} align="center" fontSize={54} text="Reversed message" opacity={opRev} />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s07_hold — Silent Prediction Hold (5 s): exact picture, 36px gray plugs,
+// calcium gathered outside, NO "?", 54px choices, CountdownRing!
+// =========================================================================
+const s07_hold: React.FC = () => {
+  const { frame, durationSec, mediaSrc } = useScene();
+
+  return (
+    <SceneFrame background={PALETTE.midnight}>
+      <CameraWorld scale={1.0} cx={960} cy={585}>
+        <SynapsePlate
+          idPrefix="s07"
+          bgSrc={mediaSrc("synapse-cleft.jpg")}
+          leftGateOpen={0}
+          rightGateOpen={0}
+          twoChannelTypes={true}
+          typeOnePlugged={true}
+          typeTwoPlugged={false}
+          gateGlow={0}
+          receptorOpacity={0.94}
+          heroOpenPs={[0, 0, 0, 0]}
+          heroClosePs={[0, 0, 0, 0]}
+          heroSinks={[0, 0, 0, 0]}
+          heroGlow={0.55}
+          bgSacOpacity={0.86}
+          flashHead={1}
+          flashOpacity={0.62 + 0.06 * Math.sin(frame * 0.1)}
+          caProgress={2.0}
+          caOpacity={0.95}
+          caBlocked={true}
+          frame={frame + 400}
+          tintMode="bath22"
+        />
+      </CameraWorld>
+
+      <PlateLabel x={108} y={104} text="~22 °C" fixedNumberReason="bath temperature" opacity={1} />
+      <PlateLabel
+        x={108}
+        y={236}
+        text={"One channel\ntype blocked"}
+        color={PALETTE.blockedStroke}
+        opacity={1}
+        leader={{ fromX: 256, fromY: 306, toX: 438, toY: 514 }}
+      />
+      <PlateLabel x={312} y={954} align="center" fontSize={54} text="Full message" opacity={1} />
+      <PlateLabel x={940} y={954} align="center" fontSize={54} text="Almost nothing" opacity={1} />
+      <PlateLabel x={1560} y={954} align="center" fontSize={54} text="Reversed message" opacity={1} />
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={1740}
+        y={800}
+        size={72}
+        strokeWidth={5}
+        color={PALETTE.text}
+        trackColor="rgba(243, 238, 233, 0.22)"
+        direction="drain"
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s08 — Full-Bleed 50/50 Split Screen Comparison!
+// Each side HALF the frame (960x1080), full height, thin line between.
+// Left: ALL sacs intact (same count as right!), 36px plugs, runs FIRST.
+// Right: 36px plug at DIFFERENT third channel, calcium in, sacs open & close,
+//        20px rose clouds across, next cell lights up! Runs SECOND.
+// =========================================================================
+const HalfSynapsePanel: React.FC<{
+  side: "left" | "right";
+  bgSrc: string;
+  children: React.ReactNode;
+}> = ({ side, bgSrc, children }) => {
+  // Scale = 0.71 shows x=284..1636 cleanly inside 960px (full breathing room for
+  // BOTH main calcium channels, the third channel + 36px gray plug, ALL 30 sacs & cleft!)
+  const s = 0.71;
+  const tx = 480 - 960 * s;
+  const ty = 540 - 540 * s;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: side === "left" ? 0 : 960,
+        top: 0,
+        width: 960,
+        height: 1080,
+        overflow: "hidden",
+        background: PALETTE.midnight,
+      }}
+    >
+      {/* Seamless full-height painted backing so ZERO black bars appear top/bottom */}
+      <Img
+        src={bgSrc}
+        style={{
+          position: "absolute",
+          inset: -24,
+          width: 1008,
+          height: 1128,
+          objectFit: "cover",
+          filter: `${PLATE_FILTER} blur(18px)`,
+          opacity: 0.92,
+        }}
+      />
+      {/* Crisp full-width synapse ending feathered gently top & bottom (clears top headings cleanly!) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          WebkitMaskImage: "linear-gradient(180deg, transparent 0%, transparent 18%, black 25%, black 85%, transparent 100%)",
+          maskImage: "linear-gradient(180deg, transparent 0%, transparent 18%, black 25%, black 85%, transparent 100%)",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            width: 1920,
+            height: 1080,
+            transformOrigin: "0 0",
+            transform: `translate(${tx.toFixed(1)}px, ${(ty + 34).toFixed(1)}px) scale(${s})`,
+          }}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const fAlmost = at("Almost nothing");
+  const fFired = at("still fired");
+  const fNearly = at("nearly gone");
+  const fDiff = at("Blocking a different");
+  const fNoEff = at("no detectable effect");
+
+  // --- LEFT SIDE (runs FIRST: 0.0s .. 8.8s) ---
+  // Fresh flash races down flanks -> continuous stream of calcium gathers & bounces outside both 36px plugs
+  // -> NO sac opens -> cell stays dark.
+  const lFlashHead = easeInOutCubic(clamp((frame - (fFired - 10)) / 36));
+  const lFlashOp = fadeIn(frame, fFired - 10, 8) * fadeOut(frame, fFired + 62, 18);
+  const lCaProgress = clamp((frame - 6) / 68) * 1.25;
+  const lCaOp = fadeIn(frame, 4, 10);
+
+  // Continuous second pulse / ion wave arriving on left between fFired+30 and fDiff so motion stays unmistakably alive!
+  const lWaveRand = mulberry32(8088);
+  const lExtraWaves = Array.from({ length: 18 }, (_, i) => {
+    const isLeft = i % 2 === 0;
+    const waveStart = fFired + 26 + i * 8;
+    const t = clamp((frame - waveStart) / 62);
+    if (t <= 0 || t >= 1) return null;
+    const sx = isLeft ? 80 + lWaveRand() * 110 : 1840 - lWaveRand() * 110;
+    const sy = 440 + lWaveRand() * 260;
+    const gx = isLeft ? 405 : 1515;
+    const gy = 550 + (lWaveRand() - 0.5) * 60;
+    const u = t < 0.5 ? easeOutCubic(t / 0.5) : 1 - easeInOutCubic((t - 0.5) / 0.5) * 0.65;
+    const x = lerp(sx, gx, u);
+    const y = lerp(sy, gy, u) + (t > 0.5 ? (t - 0.5) * 110 : 0);
+    const op = Math.sin(t * Math.PI);
+    return { x, y, r: 6.4 + lWaveRand() * 2.2, op };
+  });
+
+  // Subtle focus ring/glow highlighting the left blocked plugs around fFired+30..fNearly
+  const lPlugGlow = Math.sin(clamp((frame - (fFired + 34)) / 92) * Math.PI) * 0.85;
+
+  // Left receiving cell stays DARK (no blue whisper!)
+  const lWhisperOp = 0;
+
+  // Subtle spotlight hand-off: right half waits gently dimmed while left runs, then lifts into focus
+  // right before "Blocking a different type"; left settles slightly back so the active comparison leads.
+  const handoffP = easeInOutCubic(clamp((frame - (fDiff - 78)) / 62));
+  const leftDimOp = handoffP * 0.28;
+  const rightDimOp = (1 - handoffP) * 0.52;
+
+  // --- RIGHT SIDE (runs SECOND: ~120s .. 130s) ---
+  // Whole chain clearly visible:
+  // 1) Teal barrels get plugged; yellow barrels stay open with calcium waiting outside.
+  // 2) Pulse arrives, yellow barrels open wide, calcium goes straight THROUGH their middle.
+  // 3) Front sacs dock, fuse, open, and release pink messenger into the cleft.
+  // 4) Pink messenger crosses the cleft to the receptors and the next cell answers!
+  const rPlugSlideStart = fDiff - 58;
+  const rPlugSnapFrame = fDiff - 6;
+  const rPlugged = frame >= rPlugSnapFrame;
+  const rPlugSlideP = easeOutCubic(clamp((frame - rPlugSlideStart) / Math.max(1, rPlugSnapFrame - rPlugSlideStart)));
+  const rSeatRing = rPlugged ? Math.sin(clamp((frame - rPlugSnapFrame) / 34) * Math.PI) * 0.85 : 0;
+
+  const rFlashStart = fDiff - 2;
+  const rFlashHead = easeInOutCubic(clamp((frame - rFlashStart) / 26));
+  const rFlashOp = fadeIn(frame, rFlashStart, 8) * fadeOut(frame, rFlashStart + 42, 14);
+  const rGateOpen = easeInOutCubic(clamp((frame - (fDiff + 8)) / 14));
+  const rCaP = clamp((frame - (fDiff + 12)) / 46) * 1.15;
+
+  // 4 hero sacs dock, fuse, open, spill 20px rose clouds, and close SMOOTH!
+  const rFuseBase = fDiff + 36;
+  const rOpenPs = HERO_SAC_XS.map((_, i) => clamp((frame - (rFuseBase + i * 6)) / 18));
+  const rClosePs = HERO_SAC_XS.map((_, i) => clamp((frame - (rFuseBase + i * 6 + 22)) / 24));
+  const rSinks = HERO_SAC_XS.map((_, i) => clamp((frame - (rFuseBase - 14 + i * 5)) / 14));
+
+  // Molecules pour from each sac ONLY after that sac's pore opens (~2.7 s across the cleft), then gently wander
+  const rightDots: React.ReactNode[] = [];
+  ALL_MOLECULES.forEach((spec) => {
+    const sacReleaseStart = rFuseBase + spec.sIdx * 6 + 6;
+    if (frame < sacReleaseStart) return;
+    const j = clamp((frame - sacReleaseStart) / 80);
+    if (j <= 0.01) return;
+    const st = getCloudMoleculeState(spec, j, frame + 800, true);
+    if (st.op > 0.01) {
+      rightDots.push(
+        <RoseDot
+          key={`s08R-${spec.sIdx}-${spec.mIdx}`}
+          x={st.x}
+          y={st.y}
+          r={st.r}
+          opacity={st.op}
+          idPrefix="s08R"
+        />
+      );
+    }
+  });
+
+  // Right receiving cups & cell clearly answer as messenger arrives in the cleft!
+  const rLightStart = fDiff + 74;
+  const rLightOp = fadeIn(frame, rLightStart, 26);
+  const rCupGlows = RECEPTOR_XS_ALL.map((_, i) => fadeIn(frame, rLightStart + i * 4, 16) * 0.96);
+  const rLateWave = clamp((frame - rLightStart) / 80);
+
+  return (
+    <SceneFrame background={PALETTE.midnight}>
+      {/* LEFT HALF: One channel type blocked — ALL 30 sacs intact, NO sac opens, cell stays dark */}
+      <HalfSynapsePanel side="left" bgSrc={mediaSrc("synapse-cleft.jpg")}>
+        <SynapsePlate
+          idPrefix="s08L"
+          bgSrc={mediaSrc("synapse-cleft.jpg")}
+          leftGateOpen={0}
+          rightGateOpen={0}
+          twoChannelTypes={true}
+          typeOnePlugged={true}
+          typeTwoPlugged={false}
+          gateGlow={0}
+          receptorOpacity={0.94}
+          heroOpenPs={[0, 0, 0, 0]}
+          heroClosePs={[0, 0, 0, 0]}
+          heroSinks={[0, 0, 0, 0]}
+          heroGlow={0.55}
+          bgSacOpacity={0.86}
+          flashHead={lFlashHead}
+          flashOpacity={lFlashOp}
+          caProgress={lCaProgress}
+          caOpacity={lCaOp}
+          caBlocked={true}
+          frame={frame + 600}
+          tintMode="bath22"
+          underOverlay={lWhisperOp > 0.01 ? null : null}
+          extraOverlay={
+            <g>
+              {lPlugGlow > 0.02 ? (
+                <>
+                  <circle cx={CHANNEL_SLOTS.left.cx} cy={CHANNEL_SLOTS.left.cy} r={54} fill="none" stroke={PALETTE.blockedStroke} strokeWidth={4} opacity={lPlugGlow} />
+                  <circle cx={CHANNEL_SLOTS.right.cx} cy={CHANNEL_SLOTS.right.cy} r={54} fill="none" stroke={PALETTE.blockedStroke} strokeWidth={4} opacity={lPlugGlow} />
+                </>
+              ) : null}
+              {lExtraWaves.map((ion, i) =>
+                ion ? (
+                  <g key={`lw-${i}`} opacity={ion.op}>
+                    <circle cx={ion.x} cy={ion.y} r={ion.r * 2.2} fill="url(#s08L-ca-glow)" />
+                    <circle cx={ion.x} cy={ion.y} r={ion.r} fill={PALETTE.calciumSoft} />
+                  </g>
+                ) : null
+              )}
+            </g>
+          }
+        />
+      </HalfSynapsePanel>
+
+      {/* RIGHT HALF: Different third channel plugged — calcium in, sacs open & close, cell lights! */}
+      <HalfSynapsePanel side="right" bgSrc={mediaSrc("synapse-cleft.jpg")}>
+        <SynapsePlate
+          idPrefix="s08R"
+          bgSrc={mediaSrc("synapse-cleft.jpg")}
+          leftGateOpen={rGateOpen}
+          rightGateOpen={rGateOpen}
+          twoChannelTypes={true}
+          typeOnePlugged={false}
+          typeTwoPlugged={rPlugged}
+          gateGlow={0.55 * rGateOpen}
+          receptorOpacity={0.94}
+          receptorGlows={rCupGlows}
+          receptorGlowColors={RECEPTOR_XS_ALL.map(() => "#BFD3FF")}
+          heroOpenPs={rOpenPs}
+          heroClosePs={rClosePs}
+          heroSinks={rSinks}
+          heroGlow={0.72}
+          bgSacOpacity={0.86}
+          flashHead={rFlashHead}
+          flashOpacity={rFlashOp}
+          caProgress={rCaP}
+          caOpacity={fadeIn(frame, fDiff - 58, 16) * fadeOut(frame, fDiff + 92, 24)}
+          caBlocked={false}
+          caWaitOutside={true}
+          frame={frame + 600}
+          tintMode="bath22"
+          underOverlay={
+            rLightOp > 0.01 ? (
+              <g clipPath="url(#s08R-rec-clip)">
+                <ellipse
+                  cx={960}
+                  cy={935}
+                  rx={lerp(360, 1380, easeOutCubic(rLateWave))}
+                  ry={lerp(180, 440, easeOutCubic(rLateWave))}
+                  fill="url(#s08R-quiet-answer)"
+                  opacity={rLightOp * (0.55 + 0.45 * rLateWave)}
+                />
+              </g>
+            ) : null
+          }
+          extraOverlay={
+            <>
+              {!rPlugged && frame >= rPlugSlideStart ? (
+                <>
+                  <g
+                    transform={`translate(${lerp(CHANNEL_SLOTS.typeTwoLeft.cx - 80, CHANNEL_SLOTS.typeTwoLeft.cx, rPlugSlideP).toFixed(1)}, ${lerp(CHANNEL_SLOTS.typeTwoLeft.cy + 100, CHANNEL_SLOTS.typeTwoLeft.cy + 12, rPlugSlideP).toFixed(1)}) rotate(${CHANNEL_SLOTS.typeTwoLeft.angleDeg.toFixed(1)})`}
+                    opacity={fadeIn(frame, rPlugSlideStart, 6)}
+                  >
+                    <DarkPlug size={40} idPrefix="s08R-gL" />
+                  </g>
+                  <g
+                    transform={`translate(${lerp(CHANNEL_SLOTS.typeTwoRight.cx + 80, CHANNEL_SLOTS.typeTwoRight.cx, rPlugSlideP).toFixed(1)}, ${lerp(CHANNEL_SLOTS.typeTwoRight.cy + 100, CHANNEL_SLOTS.typeTwoRight.cy + 12, rPlugSlideP).toFixed(1)}) rotate(${CHANNEL_SLOTS.typeTwoRight.angleDeg.toFixed(1)})`}
+                    opacity={fadeIn(frame, rPlugSlideStart, 6)}
+                  >
+                    <DarkPlug size={40} idPrefix="s08R-gR" />
+                  </g>
+                </>
+              ) : null}
+              {rSeatRing > 0.02 ? (
+                <>
+                  <circle
+                    cx={CHANNEL_SLOTS.typeTwoLeft.cx}
+                    cy={CHANNEL_SLOTS.typeTwoLeft.cy}
+                    r={48}
+                    fill="none"
+                    stroke={PALETTE.blockedStroke}
+                    strokeWidth={3.5}
+                    opacity={rSeatRing}
+                  />
+                  <circle
+                    cx={CHANNEL_SLOTS.typeTwoRight.cx}
+                    cy={CHANNEL_SLOTS.typeTwoRight.cy}
+                    r={48}
+                    fill="none"
+                    stroke={PALETTE.blockedStroke}
+                    strokeWidth={3.5}
+                    opacity={rSeatRing}
+                  />
+                </>
+              ) : null}
+              <g>{rightDots}</g>
+            </>
+          }
+        />
+      </HalfSynapsePanel>
+
+      {/* Subtle focus scrims (beneath labels!) shifting attention from left trial to right comparison */}
+      {leftDimOp > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 960,
+            height: 1080,
+            background: PALETTE.midnight,
+            opacity: leftDimOp,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+      {rightDimOp > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 960,
+            top: 0,
+            width: 960,
+            height: 1080,
+            background: PALETTE.midnight,
+            opacity: rightDimOp,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Thin vertical center line starting BELOW the centered temperature heading */}
+      <div
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 118,
+          width: 2,
+          height: 962,
+          background: "rgba(220, 232, 248, 0.42)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Single centered temperature heading above both halves, then left & right headings below */}
+      <PlateLabel
+        x={960}
+        y={84}
+        align="center"
+        text="~22 °C bathing fluid"
+        fixedNumberReason="bath temperature"
+        opacity={fadeIn(frame, 14, 12)}
+      />
+      <PlateLabel
+        x={480}
+        y={146}
+        align="center"
+        text="One channel type blocked"
+        color={PALETTE.blockedStroke}
+        opacity={fadeIn(frame, 14, 12)}
+      />
+      <PlateLabel
+        x={1440}
+        y={146}
+        align="center"
+        text="Different type blocked"
+        color="#B8EBD4"
+        opacity={fadeIn(frame, 14, 12)}
+      />
+      <PlateLabel
+        x={480}
+        y={982}
+        align="center"
+        text="Almost nothing"
+        color={PALETTE.calciumSoft}
+        fontWeight={700}
+        opacity={fadeIn(frame, fAlmost, 8) * fadeOut(frame, fNearly - 24, 12)}
+      />
+      <PlateLabel
+        x={480}
+        y={982}
+        align="center"
+        text="Nearly eliminated"
+        opacity={fadeIn(frame, fNearly - 6, 12)}
+      />
+      <PlateLabel
+        x={1440}
+        y={982}
+        align="center"
+        text="No detectable effect"
+        color={PALETTE.exciteWarmCore}
+        opacity={fadeIn(frame, fNoEff - 8, 12)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s09 — One Limit: Current Only (cerebellum -> cleft, molecules blurred & pale)
+// NO gray frosted mirrored band!
+// =========================================================================
+const s09: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const fMeasures = at("measures current");
+  const fDoesntCount = at("doesn't directly count");
+
+  const cleftMix = easeInOutCubic(clamp((frame - fDoesntCount + 8) / 20));
+  const tipGlowOp = fadeIn(frame, fMeasures - 12, 12) * (1 - cleftMix);
+
+  const s09FlashHead = easeInOutCubic(clamp((frame - 4) / 56));
+  const s09FlashOp = fadeIn(frame, 2, 8) * fadeOut(frame, 64, 16) * (1 - cleftMix);
+  const s09HushStart = 42;
+  const s09HushOp = fadeIn(frame, s09HushStart, 18) * (1 - cleftMix);
+
+  // Current pulse traveling up inside the right glass pipette barrel
+  const pipPulse1 = clamp((frame - (fMeasures - 14)) / 48);
+  const pipPulse2 = clamp((frame - (fMeasures + 14)) / 48);
+  const pipX1 = lerp(CEREBELLUM.purkinjeTipTarget.x, 1840, pipPulse1);
+  const pipY1 = lerp(CEREBELLUM.purkinjeTipTarget.y, 326, pipPulse1);
+  const pipX2 = lerp(CEREBELLUM.purkinjeTipTarget.x, 1840, pipPulse2);
+  const pipY2 = lerp(CEREBELLUM.purkinjeTipTarget.y, 326, pipPulse2);
+
+  // Camera zooms gently into the cleft on "doesn't directly count"
+  const zoomT = easeOutCubic(clamp((frame - fDoesntCount) / Math.max(24, durationInFrames - fDoesntCount)));
+  const cleftScale = lerp(1.18, 1.32, zoomT);
+
+  // Molecules in the cleft — BLURRED AND PALE (no gray band over the image!)
+  const midDots: React.ReactNode[] = [];
+  ALL_MOLECULES.forEach((spec) => {
+    const st = getCloudMoleculeState(spec, 0.56 + zoomT * 0.14, frame + 900, false);
+    if (st.op > 0.01) {
+      midDots.push(
+        <RoseDot
+          key={`s09-${spec.sIdx}-${spec.mIdx}`}
+          x={st.x}
+          y={st.y}
+          r={st.r}
+          opacity={0.72}
+          halo={false}
+          idPrefix="s09"
+        />
+      );
+    }
+  });
+
+  const opCurrent = fadeIn(frame, fMeasures, 10) * fadeOut(frame, fDoesntCount - 4, 10);
+  const opNotCount = fadeIn(frame, fDoesntCount + 6, 12);
+
+  return (
+    <SceneFrame background={PALETTE.midnight}>
+      {cleftMix < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - cleftMix }}>
+          <Img
+            src={mediaSrc("cerebellum-pair.jpg")}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: 1920,
+              height: 1080,
+              objectFit: "cover",
+              filter: PLATE_FILTER,
+            }}
+          />
+          <LightTint mode="bath34" />
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+            <SynapseDefs idPrefix="s09tip" />
+            {s09FlashOp > 0.01
+              ? CEREBELLUM.axonPaths.map((curve, idx) => (
+                  <AxonFlash
+                    key={`s09f-${idx}`}
+                    curve={curve}
+                    head={s09FlashHead}
+                    tail={0.36}
+                    opacity={s09FlashOp * (idx === 0 ? 0.95 : 0.65)}
+                    width={idx === 0 ? 7 : 4.5}
+                    headRadius={idx === 0 ? 30 : 20}
+                    idPrefix="s09tip"
+                  />
+                ))
+              : null}
+            {s09HushOp > 0.01 ? (
+              <path
+                d={CEREBELLUM.purkinjeSomaD}
+                fill="#3F68CC"
+                opacity={s09HushOp * 0.42}
+              />
+            ) : null}
+          </svg>
+          <PipetteCutout src={mediaSrc("pipette-glass.png")} tipX={CEREBELLUM.basketTipTarget.x} tipY={CEREBELLUM.basketTipTarget.y} side="left" scale={0.58} />
+          <PipetteCutout src={mediaSrc("pipette-glass.png")} tipX={CEREBELLUM.purkinjeTipTarget.x} tipY={CEREBELLUM.purkinjeTipTarget.y} side="right" scale={0.58} />
+          {tipGlowOp > 0.01 || pipPulse1 > 0.01 ? (
+            <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+              <SynapseDefs idPrefix="s09pip" />
+              {tipGlowOp > 0.01 ? (
+                <>
+                  <circle cx={CEREBELLUM.purkinjeTipTarget.x} cy={CEREBELLUM.purkinjeTipTarget.y} r={58} fill="url(#s09pip-flash-head)" opacity={tipGlowOp} />
+                  <circle cx={CEREBELLUM.purkinjeTipTarget.x} cy={CEREBELLUM.purkinjeTipTarget.y} r={10} fill={PALETTE.flash} opacity={tipGlowOp} />
+                </>
+              ) : null}
+              {pipPulse1 > 0.01 && pipPulse1 < 1 ? (
+                <g opacity={Math.sin(pipPulse1 * Math.PI) * 0.95}>
+                  <circle cx={pipX1} cy={pipY1} r={46} fill="url(#s09pip-flash-head)" />
+                  <circle cx={pipX1} cy={pipY1} r={9} fill={PALETTE.flash} />
+                </g>
+              ) : null}
+              {pipPulse2 > 0.01 && pipPulse2 < 1 ? (
+                <g opacity={Math.sin(pipPulse2 * Math.PI) * 0.92}>
+                  <circle cx={pipX2} cy={pipY2} r={46} fill="url(#s09pip-flash-head)" />
+                  <circle cx={pipX2} cy={pipY2} r={9} fill={PALETTE.flash} />
+                </g>
+              ) : null}
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Clean zoom into cleft: molecules & sacs are there, blurred and pale (NO gray band!) */}
+      {cleftMix > 0.001 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: cleftMix }}>
+          <CameraWorld scale={cleftScale} cx={960} cy={665}>
+            <SynapsePlate
+              idPrefix="s09"
+              bgSrc={mediaSrc("synapse-cleft.jpg")}
+              leftGateOpen={1}
+              rightGateOpen={1}
+              gateGlow={0.1}
+              receptorOpacity={0.86}
+              heroOpenPs={[0, 0, 0, 0]}
+              heroClosePs={[0, 0, 0, 0]}
+              heroSinks={[0.3, 0.3, 0.3, 0.3]}
+              heroGlow={0.2}
+              bgSacOpacity={0.55}
+              frame={frame}
+              extraOverlay={
+                <g filter="url(#s09-pale-blur)" opacity={0.48}>
+                  {midDots}
+                </g>
+              }
+            />
+          </CameraWorld>
+        </div>
+      ) : null}
+
+      <PlateLabel
+        x={1450}
+        y={740}
+        text="Current only"
+        color={PALETTE.flash}
+        opacity={opCurrent}
+        leader={{ fromX: 1434, fromY: 734, toX: 1278, toY: 678 }}
+      />
+      <PlateLabel
+        x={960}
+        y={948}
+        align="center"
+        text="Molecules not counted"
+        opacity={opNotCount}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s10 — Closing Recap on synapse-cleft.jpg (EXACT same shapes & sizes as s02/s03!)
+// Full chain: pulse -> calcium in -> 4 sacs open & close smooth ->
+// 20px rose clouds across cleft -> 8 two-lobed cups & next cell light up!
+// =========================================================================
+const s10: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const fPulse = at("pulse itself never crosses");
+  const fCaDoor = at("opens the door for calcium");
+  const fRelease = at("release a chemical");
+  const fCrosses = at("crosses the fluid");
+  const fNext = at("acts on the next cell");
+
+  // 1. Pulse races down both flanks and stops cleanly at sending membrane
+  const flashHead = easeInOutCubic(clamp((frame - fPulse + 4) / 52));
+  const flashOp = fadeIn(frame, fPulse - 4, 8) * fadeOut(frame, fCaDoor + 14, 16);
+
+  // 2. Both gold calcium gates swing open & gold calcium streams IN
+  const gateOpen = easeInOutCubic(clamp((frame - fCaDoor + 2) / 18));
+  const caProgress = clamp((frame - fCaDoor) / 48) * 1.15;
+  const caOp = fadeIn(frame, fCaDoor, 8) * fadeOut(frame, fRelease + 48, 22);
+
+  // 3. All 4 hero sacs sink, fuse, open like cups, pour 20px rose clouds, and close SMOOTH!
+  const fuseStarts = [fRelease - 18, fRelease - 8, fRelease + 2, fRelease + 12];
+  const heroSinks = fuseStarts.map((fs) => clamp((frame - (fs - 14)) / 14));
+  const heroOpenPs = fuseStarts.map((fs) => clamp((frame - fs) / 20));
+  const heroClosePs = fuseStarts.map((fs) => clamp((frame - (fs + 24)) / 24));
+
+  // 4. Billowing 20px rose cloud spreads across full cleft height & width to the 8 cups
+  const cloudStart = fRelease - 4;
+  const cloudJ = clamp((frame - cloudStart) / Math.max(40, fNext + 10 - cloudStart));
+  const roseDots: React.ReactNode[] = [];
+  if (cloudJ > 0.01) {
+    ALL_MOLECULES.forEach((spec) => {
+      const st = getCloudMoleculeState(spec, cloudJ, frame + 1100, true);
+      if (st.op > 0.01) {
+        roseDots.push(
+          <RoseDot
+            key={`s10-${spec.sIdx}-${spec.mIdx}`}
+            x={st.x}
+            y={st.y}
+            r={st.r}
+            opacity={st.op}
+            idPrefix="s10"
+          />
+        );
+      }
+    });
+  }
+
+  // 5. Two-lobed cups light up & next cell body glows warmly!
+  const lightStart = fCrosses + 14;
+  const lightOp = fadeIn(frame, lightStart, 24);
+  const cupGlows = RECEPTOR_XS_ALL.map((_, i) => fadeIn(frame, lightStart + i * 3, 14) * 0.95);
+  const expandP = easeOutCubic(clamp((frame - lightStart) / Math.max(24, durationInFrames - lightStart)));
+
+  return (
+    <SceneFrame background={PALETTE.midnight}>
+      <CameraWorld scale={1.0} cx={960} cy={595}>
+        <SynapsePlate
+          idPrefix="s10"
+          bgSrc={mediaSrc("synapse-cleft.jpg")}
+          leftGateOpen={gateOpen}
+          rightGateOpen={gateOpen}
+          gateGlow={0.6 * gateOpen * fadeOut(frame, fRelease + 48, 22)}
+          receptorOpacity={0.96}
+          receptorGlows={cupGlows}
+          receptorGlowColors={RECEPTOR_XS_ALL.map(() => "#BFD3FF")}
+          heroOpenPs={heroOpenPs}
+          heroClosePs={heroClosePs}
+          heroSinks={heroSinks}
+          heroGlow={0.72}
+          bgSacOpacity={0.86}
+          flashHead={flashHead}
+          flashOpacity={flashOp}
+          caProgress={caProgress}
+          caOpacity={caOp}
+          frame={frame}
+          underOverlay={
+            lightOp > 0.01 ? (
+              <g clipPath="url(#s10-rec-clip)">
+                <ellipse
+                  cx={960}
+                  cy={935}
+                  rx={lerp(360, 1380, expandP)}
+                  ry={lerp(180, 440, expandP)}
+                  fill="url(#s10-quiet-answer)"
+                  opacity={lightOp}
+                />
+              </g>
+            ) : null
+          }
+          extraOverlay={<g>{roseDots}</g>}
+        />
+      </CameraWorld>
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s11_end_card — Shared STEMhop End Card
+// =========================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s03b,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
