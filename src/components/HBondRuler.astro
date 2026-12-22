@@ -292,7 +292,7 @@
         } else if (DONOR[a] && DONOR[b]) ctx = 'Two hydrogen-bond donors: both offer an H, but neither has a lone pair to accept it, so no hydrogen bond forms. An H-bond needs one donor and one acceptor.';
         else ctx = 'Two hydrogen-bond acceptors: both have lone pairs, but neither has an H to donate, so no hydrogen bond forms. An H-bond needs one donor and one acceptor.';
         if (clash) ctx += ' At this distance they are also too close, so they repel.';
-      } else if (n > 1 && Math.abs(tot) < 0.1) ctx = `At this distance each bond is worth almost nothing, so ${n} of them add up to almost nothing.`;
+      } else if (n > 1 && fmtK(e) === fmtK(tot)) ctx = `At this distance each bond is worth almost nothing, so ${n} of them add up to almost nothing.`;
       else if (n > 1) ctx = `${n} bonds × ${fmtE(e, 2)} kJ/mol = ${fmtE(tot)} kJ/mol, about ${fmtE(tot / RT)} RT. Energies add, so their effects multiply: K grows from about ${fmtK(e)} for one bond to about ${fmtK(tot)} for ${n}. This is only one entry in the account: once the chain's lost freedom and the water set free are counted too, a whole small protein nets only about −20 to −60 kJ/mol.`;
       else if (kind === 'vdw') ctx = 'One van der Waals contact is almost nothing — well under a kilocalorie per mole. Its power is in the sum: a gecko hangs from millions of them.';
       else if (kind === 'hbond') ctx = r <= 3.2 ? 'A hydrogen bond near its ideal geometry: about 2.8 Å between the donor and acceptor atoms.' : 'Stretch the H-bond and it fades fast — by about 4 Å little is left.';

@@ -251,7 +251,7 @@
       const shares: Array<[string, number]> = [['blood', st.b], ['spleen', st.s], ['nodes', st.n]];
       const biggest = shares.reduce((a, b) => (b[1] > a[1] ? b : a))[0];
       const out: string[] = [];
-      out.push('In this sketch, the steady-state shares of the pool are blood ' + pct(st.b) + ' percent, spleen ' + pct(st.s) + ' percent and nodes ' + pct(st.n) + ' percent, ' + (Math.abs(st.s - st.n) < 5e-4 && biggest !== 'blood' ? 'so spleen and nodes hold equal shares' : 'so the largest share sits in the ' + biggest) + '; the spleen stay is ' + mins(tS) + ' and the node stay is ' + mins(tN) + '.');
+      out.push('In this sketch, the steady-state shares of the pool are blood ' + pct(st.b) + ' percent, spleen ' + pct(st.s) + ' percent and nodes ' + pct(st.n) + ' percent, ' + (pct(st.s) === pct(st.n) && biggest !== 'blood' ? 'so spleen and nodes hold equal shares' : 'so the largest share sits in the ' + biggest) + '; the spleen stay is ' + mins(tS) + ' and the node stay is ' + mins(tN) + '.');
       if (parts.length === 0) {
         out.push('In this sketch, these default rates reproduce the lesson’s worked problem: 143 min in the spleen, 588 min in a node and a blood share of 4.1 percent, a teaching value, not a measurement.');
       } else {
@@ -263,7 +263,7 @@
         const listed = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
         out.push('In this sketch, with ' + listed + ', the share compared with the defaults is ' + cmp(st.b, BASE.b) + ' in blood, ' + cmp(st.s, BASE.s) + ' in the spleen and ' + cmp(st.n, BASE.n) + ' in the nodes.');
         if (Math.abs(nStay - 1) > 0.005) {
-          const bloodWord = (st.b < BASE.b ? 'blood falls' : 'blood rises') + (inf ? ' and node entry is doubled' : '');
+          const bloodWord = (Math.abs(st.b - BASE.b) < 0.0005 ? 'blood hardly changes' : st.b < BASE.b ? 'blood falls' : 'blood rises') + (inf ? ' and node entry is doubled' : '');
           out.push('Nodes: stay ' + x(nStay) + ', but ' + bloodWord + ', so entry flux ' + x(nEntry) + ': held ' + x(nHeld) + (x(nHeld) === x(nStay) ? '' : ', not ' + x(nStay)) + '; the share in blood sets how many cells reach the nodes, and here it depends on every node and on the spleen (one node out of hundreds would keep its entry, and its holding would follow its stay, ' + x(nStay) + ').');
         }
         if (s1p1) out.push('With the exit gate shut, blood’s share is ' + x(st.b / BASE.b) + ' of the default while the nodes’ share is ' + x(nHeld) + ': cells that cannot leave tissue are missing from blood. The sketch slows both exits alike; in rats given the drug, lymph nodes gained lymphocytes while the spleen lost some (Chiba et al., 1998).');

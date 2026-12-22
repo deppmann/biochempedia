@@ -70,8 +70,8 @@
   </div>
 
   <dl class="mts-read">
-    <div><dt>Dye dots on the left</dt><dd data-out="dl">0 (expected when the water levels match: 10)</dd></div>
-    <div><dt>Dye dots on the right</dt><dd data-out="dr">0 (expected when the water levels match: 10)</dd></div>
+    <div><dt>Dye dots on the left</dt><dd data-out="dl">0 (expected when even: 10)</dd></div>
+    <div><dt>Dye dots on the right</dt><dd data-out="dr">0 (expected when even: 10)</dd></div>
     <div><dt>Dye crossings, last 5 s</dt><dd data-out="cross">left to right 0, right to left 0</dd></div>
     <div><dt>Water level (relative units, start 10 each)</dt><dd data-out="vol">left 10.0, right 10.0</dd></div>
     <div><dt>Which side has more salt per water</dt><dd data-out="conc">about the same</dd></div>
@@ -203,7 +203,9 @@
       const lo = cross ? XL : home ? XL : MID + 5, hi = cross ? XR : home ? MID - 5 : XR;
       if (nx < lo) { nx = lo; p.vx = Math.abs(p.vx); }
       if (nx > hi) { nx = hi; p.vx = -Math.abs(p.vx); }
-      const nowLeft = nx < MID;
+      let nowLeft = nx < MID;
+      // a dot can cross only below the water level of the other side; otherwise it bounces back
+      if (isDye && nowLeft !== wasLeft && ny < (nowLeft ? surfL() : surfR()) + 5) { nx = p.x; p.vx = -p.vx; nowLeft = wasLeft; }
       const top = (nowLeft ? surfL() : surfR()) + 5;
       if (ny < top) { ny = top; p.vy = Math.abs(p.vy); }
       if (ny > YB - 5) { ny = YB - 5; p.vy = -Math.abs(p.vy); }
@@ -260,9 +262,11 @@
       let nl = 0;
       if (state.dye) for (const p of dye) if (p.x < MID) nl++;
       const nr = state.dye ? NDYE - nl : 0;
-      const exp = state.dye ? (state.permeable ? 'expected when the water levels match: ' + NDYE / 2 : 'cannot cross') : 'no dye yet';
-      oDl.textContent = nl + ' (' + exp + ')';
-      oDr.textContent = nr + ' (' + exp + ')';
+      const hl = YB - surfL() - 10, hr = YB - surfR() - 10; // depth of water open to the dots
+      const evenL = Math.round((NDYE * hl) / (hl + hr));
+      const exp = (even: number) => state.dye ? (state.permeable ? 'expected when even: ' + even : 'cannot cross') : 'no dye yet';
+      oDl.textContent = nl + ' (' + exp(evenL) + ')';
+      oDr.textContent = nr + ' (' + exp(NDYE - evenL) + ')';
       while (crossLR.length && now - crossLR[0] > WINDOW) crossLR.shift();
       while (crossRL.length && now - crossRL[0] > WINDOW) crossRL.shift();
       oCross.textContent = 'left to right ' + crossLR.length + ', right to left ' + crossRL.length;
@@ -274,7 +278,7 @@
       let s1: string;
       if (!state.dye) s1 = 'No dye yet. Press Add dye to the left or right.';
       else if (!state.permeable) s1 = 'This membrane lets only water through, so the dye stays on its own side.';
-      else if (nl >= 7 && nl <= 13) s1 = 'About half the dye is on each side, but the dots keep moving.';
+      else if (Math.abs(nl - evenL) <= 3) s1 = 'The dye looks evenly spread through the water, but the dots keep moving. About as many cross each way.';
       else s1 = 'The dye can cross. On balance, dots leave the more crowded side until the crowding is even.';
       let s2: string;
       const atEdge = (dir === 'l' && state.vl >= VMAX - 0.05) || (dir === 'r' && state.vr >= VMAX - 0.05);
