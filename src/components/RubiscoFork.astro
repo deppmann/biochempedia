@@ -80,8 +80,8 @@
       const rEff = 0.033 * ratio * (1 - 0.015 * (T - 25));
       const carb = Math.max(0, Math.min(1, (Sco * rEff) / (Sco * rEff + 1)));
       const oxy = 1 - carb;
-      const airShort = ratio < 0.7 ? 'low CO₂' : ratio > 1.6 ? 'CO₂-enriched' : 'normal air';
-      const air = ratio < 0.7 ? 'low CO₂ (stomata closing)' : ratio > 1.6 ? 'CO₂-enriched air' : 'normal air';
+      const airShort = ratio < 0.7 ? 'low CO₂' : ratio > 1.6 ? 'CO₂-enriched' : ratio < 0.95 ? 'a little less CO₂' : ratio > 1.05 ? 'a little more CO₂' : 'normal air';
+      const air = ratio < 0.7 ? 'low CO₂ (stomata closing)' : ratio > 1.6 ? 'CO₂-enriched air' : ratio < 0.95 ? 'a little less CO₂ than normal air' : ratio > 1.05 ? 'a little more CO₂ than normal air' : 'normal air';
       ratioOut.textContent = `${ratio.toFixed(1)}× · ${airShort}`;
       tempOut.textContent = `${T} °C`;
       const cp = Math.round(carb * 100), op = 100 - cp;

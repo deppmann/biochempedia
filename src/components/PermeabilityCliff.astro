@@ -30,13 +30,13 @@
 
     <section class="pc-col">
       <svg class="pc-svg" viewBox="0 0 320 290" role="img" aria-label="Permeability coefficient on a log scale; each molecule you test adds a point in its own column" data-plot></svg>
-      <p class="pc-info">Each molecule you test lands in its own column, fastest on the left. Test them all and the cliff opens up: every gridline down is 100× slower.</p>
+      <p class="pc-info">Each molecule you test lands in its own column, ordered from fastest to slowest with no channel open. Test them all and the cliff opens up: every gridline down is 100× slower.</p>
     </section>
   </div>
 
   <div class="pc-controls">
     <label class="pc-slabel"><span>Extra barrier over water (effective toll): <em data-desolv-out>—</em> kJ/mol <span class="pc-hint" data-desolv-note>(select a charged species)</span></span>
-      <input type="range" data-desolv min="0" max="90" step="5" value="60" disabled />
+      <input type="range" data-desolv min="0" max="90" step="1" value="48" disabled />
     </label>
     <label class="pc-check">
       <input type="checkbox" data-aqp /> add an aquaporin (water channel)
@@ -72,10 +72,10 @@
     { id: 'glycerol', label: 'glycerol', klass: 'small-polar', logP: -6.5, dGdesolv: 0, rule: 'Three hydroxyls clinging to water — slow going.' },
     { id: 'glucose', label: 'glucose', klass: 'small-polar', logP: -8, dGdesolv: 0, rule: 'Large and heavily hydroxylated — needs a transporter in practice.' },
     { id: 'indole', label: 'indole', klass: 'aromatic', logP: -2, dGdesolv: 0, rule: 'The aromatic ring with no charge — crosses easily.' },
-    { id: 'trp', label: 'tryptophan', klass: 'aromatic', logP: -7, dGdesolv: 50, rule: 'Same ring as indole, but charged groups stall it. Charge is the toll.' },
-    { id: 'cl', label: 'Cl⁻', klass: 'ion', logP: -8.5, dGdesolv: 55, rule: 'Charged — wrapped in water it must shed. The core repels it.' },
-    { id: 'k', label: 'K⁺', klass: 'ion', logP: -10, dGdesolv: 60, rule: 'Charged — bounces off the core; needs a channel to cross.' },
-    { id: 'na', label: 'Na⁺', klass: 'ion', logP: -12, dGdesolv: 80, rule: 'The biggest toll of all — essentially blocked.' },
+    { id: 'trp', label: 'tryptophan', klass: 'aromatic', logP: -7, dGdesolv: 30, rule: 'Same ring as indole, but charged groups stall it. Charge is the toll.' },
+    { id: 'cl', label: 'Cl⁻', klass: 'ion', logP: -8.5, dGdesolv: 39, rule: 'Charged — wrapped in water it must shed. The core repels it.' },
+    { id: 'k', label: 'K⁺', klass: 'ion', logP: -10, dGdesolv: 48, rule: 'Charged — bounces off the core; needs a channel to cross.' },
+    { id: 'na', label: 'Na⁺', klass: 'ion', logP: -12, dGdesolv: 59, rule: 'The biggest toll of all — essentially blocked.' },
   ];
   const R = 8.314, T = 310; // J/mol/K, body temperature
   const LOGP_MIN = -12, LOGP_MAX = 1;
@@ -101,7 +101,8 @@
       let lp = mol.logP;
       // desolvation slider acts only on charged species
       if (mol.dGdesolv > 0) {
-        const dGextra = (parseFloat(desolv.value) - mol.dGdesolv) * 1000; // J/mol
+        // the slider belongs to the selected species only; any other keeps its own toll
+        const dGextra = selected && selected.id === mol.id ? (parseFloat(desolv.value) - mol.dGdesolv) * 1000 : 0; // J/mol
         lp = mol.logP - dGextra / (2.303 * R * T);
       }
       // aquaporin acts only on water
@@ -273,7 +274,7 @@
       desolvOut.textContent = desolv.value;
       const eff = effectiveLogP(selected);
       tested.set(selected.id, { mol: selected, effLogP: eff });
-      info.textContent = `${selected.label}: toll ${desolv.value} kJ/mol → log P ${eff.toFixed(1)}. A few kJ/mol moves permeability by orders of magnitude.`;
+      info.textContent = `${selected.label}: toll ${desolv.value} kJ/mol → log P ${eff.toFixed(1)}. ${selected.id === 'k' && kch.checked ? 'With the channel open, its filter repays this toll, so moving it changes nothing here.' : 'About 6 kJ/mol moves permeability tenfold.'}`;
       animateCrossing(selected);
       drawPlot();
       updateRate();
@@ -286,6 +287,7 @@
         drawPlot();
       }
       if (selected && selected.id === 'h2o') select(selected);
+      else updateRate();
     });
     kch.addEventListener('change', () => {
       // re-test K⁺ if it has been tested, and refresh selection text
@@ -295,6 +297,7 @@
         drawPlot();
       }
       if (selected && selected.id === 'k') select(selected);
+      else updateRate();
     });
 
     const fit = () => { const w = plot.getBoundingClientRect().width || 320; const nk = Math.min(1.5, Math.max(1, 380 / w)); if (Math.abs(nk - k) > 0.02) { k = nk; drawPlot(); if (!selected) drawStage(); } };

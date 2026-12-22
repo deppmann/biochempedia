@@ -63,7 +63,7 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
     </section>
   </div>
 
-  <p class="casc-foot">The same final number can come from a real hormone (Normal), from a switch that has lost its OFF arm (Cholera), or from one that no longer needs its ON signal (some cases of Cushing's). That is the molecular logic of disease.</p>
+  <p class="casc-foot">A large output can come from a real hormone (Normal), from a switch that has lost its OFF arm (Cholera), or from one that no longer needs its ON signal (some cases of Cushing's). That is the molecular logic of disease.</p>
 </figure>
 
 <script>
@@ -74,8 +74,8 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
   // node 0 Epi, 1 receptor, 2 Gs, 3 cyclase, 4 cAMP, 5 PKA, 6 Phos.kinase, 7 phosphorylase ; then glucose
   const NODE_LABELS = ['Epinephrine', 'β-receptor', 'Gs protein', 'Adenylyl cyclase', 'cAMP', 'PKA', 'Phosphorylase kinase', 'Glycogen phosphorylase'];
   const GAIN_LABELS = ['receptor → Gs', 'Gs → cyclase', 'cyclase → cAMP', 'cAMP → PKA', 'PKA → phos. kinase', 'phos. kinase → phosphorylase', 'phosphorylase → glucose'];
-  const GAIN_DEFAULTS = [8, 5, 120, 3, 25, 20, 50];
-  const GAIN_MAX = [40, 40, 300, 12, 100, 80, 200];
+  const GAIN_DEFAULTS = [8, 1, 120, 0.5, 25, 20, 50];
+  const GAIN_MAX = [40, 4, 300, 2, 100, 80, 200];
   // split-cyclase sliders: cyclase rate (cAMP per s) × Gs-alpha ON time (s)
   const RATE_MIN = 1, RATE_MAX = 30, RATE_DEFAULT = 10;
   const ON_MIN = 1, ON_MAX = 60, ON_DEFAULT = 10;
@@ -103,9 +103,9 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
     const barNote = root.querySelector<HTMLElement>('[data-bar-note]')!;
     const caption = root.querySelector<HTMLElement>('[data-caption]')!;
     const GD = readArr(root.dataset.gains, GAIN_DEFAULTS);
-    const GMIN = readArr(root.dataset.gainMin, GAIN_DEFAULTS.map(() => 1));
+    const GMIN = readArr(root.dataset.gainMin, [1, 1, 1, 0.5, 1, 1, 1]);
     const GMAX = readArr(root.dataset.gainMax, GAIN_MAX);
-    const GSTEP = readArr(root.dataset.gainStep, GAIN_DEFAULTS.map(() => 1));
+    const GSTEP = readArr(root.dataset.gainStep, [1, 1, 1, 0.5, 1, 1, 1]);
     const PDE_FACTOR = root.dataset.pdeFactor ? parseFloat(root.dataset.pdeFactor) || 3 : 3;
     const SPLIT = root.dataset.splitCyclase === 'true';
     let rateInp: HTMLInputElement | null = null, onInp: HTMLInputElement | null = null;
@@ -231,7 +231,7 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
     const PRESETS: Record<string, { epi: number; sw: Sw; caption: string }> = {
       normal: { epi: 1, sw: { receptorBlocked: false, gsOn: false, pkaOn: false, pdeBlocked: false }, caption: 'Normal: one hormone in, the product of the gains out. Every switch is doing its job.' },
       cholera: { epi: 0, sw: { receptorBlocked: false, gsOn: true, pkaOn: false, pdeBlocked: false }, caption: SPLIT
-        ? "Cholera: Gs-alpha can't hydrolyze its GTP, so it never switches OFF. With no OFF arm, the ON time sits at its maximum here, and the cyclase gain is limited only by how long the cell lives with it. Output appears with zero hormone bound."
+        ? "Cholera: Gs-alpha can't hydrolyze its GTP, so it never switches OFF. With no OFF arm, the ON time starts at its maximum here, and the cyclase gain is limited only by how long the cell lives with it. Output appears with zero hormone bound."
         : "Cholera: Gs can't hydrolyze its GTP, so it stays ON — the same glucose output as a real hormone signal, with zero hormone bound." },
       caffeine: { epi: 1, sw: { receptorBlocked: false, gsOn: false, pkaOn: false, pdeBlocked: true }, caption: `Caffeine (high dose): phosphodiesterase, cAMP's OFF arm, is slowed, so cAMP builds up (×${PDE_FACTOR} here) and every step below it is multiplied up too. It is bigger, not much longer: the G protein's GTPase is the slower OFF step.` },
       cushings: { epi: 0, sw: { receptorBlocked: false, gsOn: false, pkaOn: true, pdeBlocked: false }, caption: "Some cases of Cushing's: a mutation leaves PKA's catalytic subunit unable to bind its regulatory subunit, so it is ON without cAMP — full output while every step above PKA sits silent. No hormone, no cAMP." },
@@ -252,7 +252,7 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
       });
     });
 
-    epiInput.addEventListener('input', () => { state.epi = Math.max(0, parseInt(epiInput.value, 10) || 0); caption.textContent = 'Output is the product of every gain, scaled by the number of hormone molecules bound.'; render(); });
+    epiInput.addEventListener('input', () => { state.epi = Math.max(0, parseInt(epiInput.value, 10) || 0); caption.textContent = 'Output is the product of every gain, scaled by the number of hormone molecules bound. A stuck-ON switch sets a floor under it.'; render(); });
     // What the knockout does to the output, from the computed totals with and without it.
     function sayKo() {
       if (state.knockout === null) caption.textContent = 'No step knocked out.';
@@ -263,7 +263,7 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
         const f = withoutKo / withKo; // how many times smaller the knockout makes the output
         if (withoutKo === 0) caption.textContent = `Knocking out ${GAIN_LABELS[k]} changes nothing here: there was no output to lose.`;
         else if (gk === 1) caption.textContent = `Knocking out ${GAIN_LABELS[k]} changes nothing here: its gain was already ×1, and a knocked-out step is also ×1.`;
-        else if (f === 1) caption.textContent = `Knocking out ${GAIN_LABELS[k]} changes nothing here: the stuck-ON switch sits below that step, so the output no longer depends on it.`;
+        else if (f === 1) caption.textContent = `Knocking out ${GAIN_LABELS[k]} changes nothing here: the stuck-ON switch sits below that step and no longer needs its signal.`;
         else if (gk < 1) caption.textContent = `Knocking out ${GAIN_LABELS[k]} turns its ×${gfmt(gk)} into ×1, so the output ${Math.abs(f - 0.5) < 1e-9 ? 'doubles' : 'is multiplied by ' + Math.round((1 / f) * 100) / 100}. A step that loses signal still sets the product.`;
         else if (Math.abs(f - gk) > 1e-6 * gk) caption.textContent = `Knocking out ${GAIN_LABELS[k]} turns its ×${gk} into ×1, but the output is divided by only ${Math.round(f * 100) / 100}: the stuck-ON switch below that step keeps the signal from falling further.`;
         else caption.textContent = `Knocking out ${GAIN_LABELS[k]} turns its ×${gk} into ×1, so the final output is divided by ${gk}. The whole product collapses: you are dividing the output, not subtracting a term.`;

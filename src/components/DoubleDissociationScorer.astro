@@ -208,7 +208,7 @@
       if (v === 'raw') {
         parts.push(`Raw view: the ${NAME[g]} questionnaire score of ${q}% against 80% looks like ${Math.round((q / 80) * 100)}% of normal; relative to chance it is ${pct(rel(q, 1))}, because a quarter of answers are right by guessing.`);
       } else {
-        parts.push(`Above-chance view: each score is counted from its chance level (50% and 25%) as a share of the controls’ gain, so the ${NAME[g]} questionnaire score of ${q}% is ${pct(rel(q, 1))}, not ${Math.round((q / 80) * 100)}%.`);
+        parts.push(`Above-chance view: each score is counted from its chance level (50% and 25%) as a share of the controls’ gain, so the ${NAME[g]} questionnaire score of ${q}% is ${pct(rel(q, 1))}${Math.round(rel(q, 1)) === Math.round((q / 80) * 100) ? '' : `, not ${Math.round((q / 80) * 100)}%`}.`);
       }
       for (let i = 0; i < 2; i++) {
         const p = scores[g][i];
@@ -225,10 +225,10 @@
         if (fa >= 0 && fp >= 0 && fa !== fp) {
           parts.push('The lines cross: each group fails the task the other passes, so no single difficulty scale fits. In this sketch’s logic that is a double dissociation: two separable learning processes; it does not by itself pin each to one structure.');
         } else {
-          parts.push('The lines cross, but neither group clearly fails a task the other passes, so this is not a double dissociation.');
+          parts.push('The lines cross, but it is not the case that each group clearly fails a task the other passes, so this is not a double dissociation.');
         }
       } else if (anyLow) {
-        parts.push('The lines do not cross: one group is at or below the other on both tasks. A single dissociation (one group failing one task) could mean only that the failed task is harder.');
+        parts.push('The lines do not cross: one group is at or below the other on both tasks. ' + (R.flat().filter((x) => x <= 50).length === 1 ? 'A single dissociation (one group failing one task) could mean only that the failed task is harder.' : 'More than one score is low, so this is not a clean single dissociation either.'));
       } else {
         parts.push('Neither group is clearly impaired on either task, so there is no dissociation to read.');
       }
