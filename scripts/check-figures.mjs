@@ -1,7 +1,7 @@
 /**
  * check-figures: every <LessonFigure> and <ScaffoldFigure> in a lesson must point at a file
  * that exists under public/, and its alt text must disclose that it is AI-generated
- * (IMAGE_POLICY.md rule 8). A LessonFigure drawn by code starts "Graph:" or "Drawn by code:" instead, and one painted by an image model over a code-drawn layout starts "AI-painted illustration over a layout drawn by code:". A ScaffoldFigure must also carry its keyItems.
+ * (IMAGE_POLICY.md rule 8). A figure drawn by code starts "Graph:" or "Drawn by code:" instead, and one painted by an image model over a code-drawn layout starts "AI-painted illustration over a layout drawn by code:". A ScaffoldFigure must also carry its keyItems.
  */
 import { readdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -25,7 +25,7 @@ for (const dir of (await readdir(LESSONS, { withFileTypes: true })).filter((d) =
     const kind = figureKind(alt);
     if (kind === 'code') graphs++;
     if (kind === 'painted') painted++;
-    if (kind !== 'ai' && !(kind && m[1] === 'LessonFigure')) failures.push(`${dir.name}: alt must start "AI-generated illustration:", "AI-painted illustration over a layout drawn by code:", or "Graph:" / "Drawn by code:" for a figure drawn by code (${src})`);
+    if (!kind) failures.push(`${dir.name}: alt must start "AI-generated illustration:", "AI-painted illustration over a layout drawn by code:", or "Graph:" / "Drawn by code:" for a figure drawn by code (${src})`);
     if (!/caption="[^"]+"/.test(m[0])) failures.push(`${dir.name}: figure has no caption (${src})`);
     if (m[1] === 'ScaffoldFigure' && !/keyItems=\{\[/.test(m[0])) failures.push(`${dir.name}: ScaffoldFigure needs keyItems (${src})`);
   }

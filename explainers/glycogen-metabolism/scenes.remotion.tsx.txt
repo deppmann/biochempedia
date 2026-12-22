@@ -1,0 +1,5230 @@
+// ===== actors.tsx =====
+/**
+ * Painted watercolor-style SVG actors and UI primitives for pf-glycogen-metabolism-1.
+ * Scaled cleanly to match TREE_STEP = 66 px:
+ *   - Sugar units: 46 px across (circumradius R = 23, 20 px clear bond between neighbors)
+ *   - Enzymes: ~175 px tall (default scale 1.24)
+ *   - Phosphate balls: 21 px diameter (r = 10.5)
+ *   - UDP carriers: proportioned snugly to 46 px sugar hexagons
+ *
+ * Strict color rule:
+ *   - Ivory #f6efe0: sugar unit (glucose hexagon, never recolored)
+ *   - Deep green #3c6e68: glycogen phosphorylase (taking apart)
+ *   - Muted gray #8c8880: inactive / blocked phosphorylase (with optional thin diagonal stroke)
+ *   - Warm gold #c78f2e: glycogen synthase (building)
+ *   - Teal #2f9aa0: phosphate
+ *   - Cobalt blue #3563a8: UDP carrier handle
+ */
+import React from "react";
+import { Img } from "remotion";
+import { clamp } from "../../engine/src";
+
+export const PALETTE = {
+  ivory: "#f6efe0",
+  ivoryShade: "#ded0b4",
+  ivoryHi: "#fffaf0",
+  sepia: "#533b28",
+  sepiaLink: "#614530",
+  sepiaLinkHi: "#846247",
+  ink: "#2b1f17",
+  inkSoft: "#4e3929",
+  halo: "rgba(249, 241, 223, 0.96)",
+  phos: "#3c6e68",
+  phosHi: "#5b9991",
+  phosDeep: "#254944",
+  phosLine: "#1c3834",
+  gray: "#8d8982",
+  grayHi: "#b3afa8",
+  grayDeep: "#635f59",
+  grayLine: "#47443f",
+  synth: "#c78f2e",
+  synthHi: "#e6b85c",
+  synthDeep: "#916216",
+  synthLine: "#66430c",
+  teal: "#2f9aa0",
+  tealHi: "#8ad4d9",
+  tealDeep: "#1c666b",
+  blue: "#3563a8",
+  blueHi: "#5f8dd1",
+  blueDeep: "#214378",
+  blueLine: "#183057",
+};
+
+/** Precomputed rounded flat-top hexagon path. */
+function roundedHexPath(r: number, corner = 4.8): string {
+  const pts: Array<[number, number]> = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i;
+    pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+  }
+  const segs: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const prev = pts[(i + 5) % 6];
+    const curr = pts[i];
+    const next = pts[(i + 1) % 6];
+    const v1x = prev[0] - curr[0];
+    const v1y = prev[1] - curr[1];
+    const l1 = Math.hypot(v1x, v1y);
+    const v2x = next[0] - curr[0];
+    const v2y = next[1] - curr[1];
+    const l2 = Math.hypot(v2x, v2y);
+    const p1x = curr[0] + (v1x / l1) * corner;
+    const p1y = curr[1] + (v1y / l1) * corner;
+    const p2x = curr[0] + (v2x / l2) * corner;
+    const p2y = curr[1] + (v2y / l2) * corner;
+    segs.push(
+      i === 0 ? `M ${p1x.toFixed(2)} ${p1y.toFixed(2)}` : `L ${p1x.toFixed(2)} ${p1y.toFixed(2)}`
+    );
+    segs.push(`Q ${curr[0].toFixed(2)} ${curr[1].toFixed(2)} ${p2x.toFixed(2)} ${p2y.toFixed(2)}`);
+  }
+  segs.push("Z");
+  return segs.join(" ");
+}
+
+/** 46 px across flat-top hexagon (circumradius R = 23). */
+const HEX_PATH_23 = roundedHexPath(23, 4.8);
+const HEX_PATH_13 = roundedHexPath(13, 2.8);
+
+/** Shared SVG <defs> for painted watercolor shading on all actors. */
+export const ActorDefs: React.FC = () => (
+  <defs>
+    <radialGradient id="grad-sugar" cx="35%" cy="30%" r="72%">
+      <stop offset="0%" stopColor={PALETTE.ivoryHi} />
+      <stop offset="62%" stopColor={PALETTE.ivory} />
+      <stop offset="100%" stopColor={PALETTE.ivoryShade} />
+    </radialGradient>
+
+    <radialGradient id="grad-teal" cx="32%" cy="28%" r="70%">
+      <stop offset="0%" stopColor={PALETTE.tealHi} />
+      <stop offset="48%" stopColor={PALETTE.teal} />
+      <stop offset="100%" stopColor={PALETTE.tealDeep} />
+    </radialGradient>
+
+    <radialGradient id="grad-phos" cx="36%" cy="26%" r="74%">
+      <stop offset="0%" stopColor={PALETTE.phosHi} />
+      <stop offset="52%" stopColor={PALETTE.phos} />
+      <stop offset="100%" stopColor={PALETTE.phosDeep} />
+    </radialGradient>
+
+    <radialGradient id="grad-phos-gray" cx="36%" cy="26%" r="74%">
+      <stop offset="0%" stopColor={PALETTE.grayHi} />
+      <stop offset="52%" stopColor={PALETTE.gray} />
+      <stop offset="100%" stopColor={PALETTE.grayDeep} />
+    </radialGradient>
+
+    <radialGradient id="grad-synth" cx="34%" cy="28%" r="75%">
+      <stop offset="0%" stopColor={PALETTE.synthHi} />
+      <stop offset="52%" stopColor={PALETTE.synth} />
+      <stop offset="100%" stopColor={PALETTE.synthDeep} />
+    </radialGradient>
+
+    <linearGradient id="grad-carrier" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stopColor={PALETTE.blueHi} />
+      <stop offset="50%" stopColor={PALETTE.blue} />
+      <stop offset="100%" stopColor={PALETTE.blueDeep} />
+    </linearGradient>
+
+    {/* Soft single-cloud mist gradients: zero hard rims anywhere */}
+    <radialGradient id="grad-mist-main" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stopColor="#fbf4e6" stopOpacity="0.96" />
+      <stop offset="46%" stopColor="#f9f0de" stopOpacity="0.94" />
+      <stop offset="68%" stopColor="#f7ebd4" stopOpacity="0.74" />
+      <stop offset="85%" stopColor="#f5e6cb" stopOpacity="0.30" />
+      <stop offset="100%" stopColor="#f4e4c7" stopOpacity="0" />
+    </radialGradient>
+
+    <radialGradient id="grad-mist-outer" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stopColor="#faf2e2" stopOpacity="0.56" />
+      <stop offset="52%" stopColor="#f7ebd5" stopOpacity="0.34" />
+      <stop offset="78%" stopColor="#f4e4c7" stopOpacity="0.14" />
+      <stop offset="100%" stopColor="#f3e2c3" stopOpacity="0" />
+    </radialGradient>
+
+    {/* Soft warm glow at right edge for s08 ("passed on to other reactions") */}
+    <radialGradient id="grad-warm-glow" cx="100%" cy="50%" r="100%">
+      <stop offset="0%" stopColor="#ffe8a8" stopOpacity="0.88" />
+      <stop offset="40%" stopColor="#f5cb75" stopOpacity="0.46" />
+      <stop offset="78%" stopColor="#f2d694" stopOpacity="0.12" />
+      <stop offset="100%" stopColor="#f3e6cf" stopOpacity="0" />
+    </radialGradient>
+
+    {/* Small bright energy spark gradient for s08 ("spends energy") */}
+    <radialGradient id="grad-spark" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
+      <stop offset="32%" stopColor="#fff3b0" stopOpacity="0.95" />
+      <stop offset="68%" stopColor="#f2b83e" stopOpacity="0.45" />
+      <stop offset="100%" stopColor="#f2b83e" stopOpacity="0" />
+    </radialGradient>
+
+    <filter id="soft-shadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="2.5" stdDeviation="3" floodColor="#3a2618" floodOpacity="0.22" />
+    </filter>
+
+    <clipPath id="s03-mag-clip">
+      <circle cx={1230} cy={490} r={348} />
+    </clipPath>
+  </defs>
+);
+
+/** Plain rounded ivory sugar hexagon, 46 px across, painted lower edge & highlight. */
+export const SugarUnit: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+  opacity?: number;
+  goldRim?: boolean;
+  dataCounted?: string;
+}> = ({ x, y, scale = 1, opacity = 1, goldRim = false, dataCounted }) => (
+  <g
+    transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${scale})`}
+    opacity={opacity}
+    data-counted={dataCounted}
+  >
+    {goldRim ? (
+      <>
+        <path
+          d={HEX_PATH_23}
+          fill="none"
+          stroke={PALETTE.synthHi}
+          strokeWidth={10.4}
+          strokeLinejoin="round"
+          opacity={0.78}
+        />
+        <path
+          d={HEX_PATH_23}
+          fill="url(#grad-sugar)"
+          stroke={PALETTE.synth}
+          strokeWidth={5.6}
+          strokeLinejoin="round"
+        />
+        <path
+          d={HEX_PATH_23}
+          fill="none"
+          stroke={PALETTE.synthDeep}
+          strokeWidth={1.6}
+          strokeLinejoin="round"
+          opacity={0.72}
+        />
+      </>
+    ) : (
+      <>
+        <path
+          d={HEX_PATH_23}
+          transform="translate(0 2.2)"
+          fill={PALETTE.ivoryShade}
+          opacity={0.72}
+        />
+        <path
+          d={HEX_PATH_23}
+          fill="url(#grad-sugar)"
+          stroke={PALETTE.sepia}
+          strokeWidth={2.7}
+          strokeLinejoin="round"
+        />
+      </>
+    )}
+    <path
+      d="M -10 -12 Q -2 -16 8 -12"
+      fill="none"
+      stroke="#ffffff"
+      strokeWidth={2.4}
+      strokeLinecap="round"
+      opacity={0.62}
+    />
+  </g>
+);
+
+/** Thick sepia glycosidic link bond between two neighboring units. */
+export const LinkBond: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity?: number;
+  strokeWidth?: number;
+  goldTint?: boolean;
+}> = ({ x1, y1, x2, y2, opacity = 1, strokeWidth = 8.4, goldTint = false }) => (
+  <g opacity={opacity}>
+    <line
+      x1={x1}
+      y1={y1}
+      x2={x2}
+      y2={y2}
+      stroke={goldTint ? PALETTE.synthDeep : PALETTE.sepiaLink}
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+    />
+    <line
+      x1={x1}
+      y1={y1 - 1.0}
+      x2={x2}
+      y2={y2 - 1.0}
+      stroke={goldTint ? PALETTE.synthHi : PALETTE.sepiaLinkHi}
+      strokeWidth={strokeWidth * 0.36}
+      strokeLinecap="round"
+      opacity={goldTint ? 0.82 : 0.58}
+    />
+  </g>
+);
+
+/** Teal phosphate ball (default 21 px diameter, r = 10.5). */
+export const PhosphateBall: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  opacity?: number;
+}> = ({ x, y, r = 10.5, opacity = 1 }) => (
+  <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} opacity={opacity}>
+    <circle r={r} fill="url(#grad-teal)" stroke={PALETTE.tealDeep} strokeWidth={2.0} />
+    <circle cx={-r * 0.3} cy={-r * 0.3} r={r * 0.28} fill="#dff8fa" opacity={0.78} />
+  </g>
+);
+
+/** Glucose-1-phosphate: 46 px ivory hexagon with one 21 px teal phosphate attached. */
+export const Glucose1Phosphate: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+  opacity?: number;
+  pAngleDeg?: number;
+  dataCounted?: string;
+}> = ({ x, y, scale = 1, opacity = 1, pAngleDeg = 0, dataCounted }) => {
+  const rad = (pAngleDeg * Math.PI) / 180;
+  const px = Math.cos(rad) * 30.5;
+  const py = Math.sin(rad) * 30.5;
+  const lx = Math.cos(rad) * 18;
+  const ly = Math.sin(rad) * 18;
+  return (
+    <g
+      transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${scale})`}
+      opacity={opacity}
+      data-counted={dataCounted}
+    >
+      <line
+        x1={lx}
+        y1={ly}
+        x2={px}
+        y2={py}
+        stroke={PALETTE.sepia}
+        strokeWidth={4.6}
+        strokeLinecap="round"
+      />
+      <path
+        d={HEX_PATH_23}
+        transform="translate(0 2.2)"
+        fill={PALETTE.ivoryShade}
+        opacity={0.72}
+      />
+      <path
+        d={HEX_PATH_23}
+        fill="url(#grad-sugar)"
+        stroke={PALETTE.sepia}
+        strokeWidth={2.7}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M -10 -12 Q -2 -16 8 -12"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth={2.4}
+        strokeLinecap="round"
+        opacity={0.62}
+      />
+      <circle cx={px} cy={py} r={10.5} fill="url(#grad-teal)" stroke={PALETTE.tealDeep} strokeWidth={2.0} />
+      <circle cx={px - 3.1} cy={py - 3.1} r={2.8} fill="#dff8fa" opacity={0.82} />
+    </g>
+  );
+};
+
+/**
+ * Glycogen phosphorylase: soft rounded two-lobed deep-green protein (~175 px tall at scale 1.24)
+ * with a cleft facing LEFT by default (toward the right-side sugar tips).
+ * - `flipX`: flips horizontally so the cleft faces RIGHT (toward left-side sugar tips in s02).
+ * - `grayBlend`: 0 (active deep green) .. 1 (muted gray, inactive/blocked).
+ * - `strikeOpacity`: 0..1 thin dark diagonal stroke through the enzyme (NO word).
+ */
+export const PhosphorylaseEnzyme: React.FC<{
+  x: number;
+  y: number;
+  jaw?: number;
+  scale?: number;
+  rotateDeg?: number;
+  flipX?: boolean;
+  facingX?: number;
+  opacity?: number;
+  variant?: "muscle" | "liver";
+  grayBlend?: number;
+  strikeOpacity?: number;
+}> = ({
+  x,
+  y,
+  jaw = 0.25,
+  scale = 1.24,
+  rotateDeg = 0,
+  flipX = false,
+  facingX,
+  opacity = 1,
+  variant = "muscle",
+  grayBlend = 0,
+  strikeOpacity = 0,
+}) => {
+  const dirX = facingX !== undefined ? facingX : flipX ? -1 : 1;
+  if (Math.abs(Math.abs(dirX) - 1) > 1e-3) {
+    throw new Error(`PhosphorylaseEnzyme horizontal facing must be +1 or -1 (got ${dirX})`);
+  }
+  const spread = jaw * 8;
+  const upperPath =
+    variant === "muscle"
+      ? "M -46 -12 C -50 -46, -18 -72, 20 -68 C 54 -64, 72 -38, 70 -4 C 54 -2, 34 -4, 14 -6 C -6 -8, -22 -14, -46 -12 Z"
+      : "M -48 -14 C -54 -52, -28 -78, 12 -74 C 40 -72, 62 -56, 74 -34 C 82 -18, 76 -4, 72 -3 C 52 -1, 30 -3, 12 -6 C -8 -9, -26 -15, -48 -14 Z";
+  const lowerPath =
+    variant === "muscle"
+      ? "M -46 12 C -50 46, -18 72, 20 68 C 54 64, 72 38, 70 4 C 54 2, 34 4, 14 6 C -6 8, -22 14, -46 12 Z"
+      : "M -48 14 C -54 52, -28 78, 12 74 C 40 72, 62 56, 74 34 C 82 18, 76 4, 72 3 C 52 1, 30 3, 12 6 C -8 9, -26 15, -48 14 Z";
+
+  const gb = clamp(grayBlend);
+  const renderBody = (isGray: boolean, bodyOp: number) => {
+    if (bodyOp <= 0.005) return null;
+    const fillId = isGray ? "url(#grad-phos-gray)" : "url(#grad-phos)";
+    const backFill = isGray ? PALETTE.grayDeep : PALETTE.phosDeep;
+    const strokeCol = isGray ? PALETTE.grayLine : PALETTE.phosLine;
+    const hiCol = isGray ? "#d8d5cf" : "#9ad0c9";
+    const loCol = isGray ? "#4f4c47" : "#19332f";
+    return (
+      <g opacity={bodyOp}>
+        <ellipse cx={36} cy={0} rx={36} ry={40} fill={backFill} />
+        <g transform={`translate(0 ${-spread}) rotate(${-jaw * 6} 34 0)`}>
+          <path d={upperPath} fill={fillId} stroke={strokeCol} strokeWidth={2.4} strokeLinejoin="round" />
+          <path
+            d="M -22 -48 C -2 -60, 26 -58, 44 -42"
+            fill="none"
+            stroke={hiCol}
+            strokeWidth={3.6}
+            strokeLinecap="round"
+            opacity={0.34}
+          />
+        </g>
+        <g transform={`translate(0 ${spread}) rotate(${jaw * 6} 34 0)`}>
+          <path d={lowerPath} fill={fillId} stroke={strokeCol} strokeWidth={2.4} strokeLinejoin="round" />
+          <path
+            d="M -18 52 C 4 60, 32 54, 48 38"
+            fill="none"
+            stroke={loCol}
+            strokeWidth={3.6}
+            strokeLinecap="round"
+            opacity={0.28}
+          />
+        </g>
+      </g>
+    );
+  };
+
+  return (
+    <g
+      transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rotateDeg}) scale(${(dirX * scale).toFixed(3)} ${scale.toFixed(3)})`}
+      opacity={opacity}
+      filter="url(#soft-shadow)"
+    >
+      {gb < 1 ? renderBody(false, 1) : null}
+      {gb > 0 ? renderBody(true, gb) : null}
+      {strikeOpacity > 0.005 ? (
+        <g opacity={strikeOpacity} transform={flipX ? "scale(-1 1)" : undefined}>
+          <line
+            x1={-66}
+            y1={-82}
+            x2={82}
+            y2={82}
+            stroke="#fffaf0"
+            strokeWidth={14.5}
+            strokeLinecap="round"
+            opacity={0.94}
+          />
+          <line
+            x1={-66}
+            y1={-82}
+            x2={82}
+            y2={82}
+            stroke="#2a231e"
+            strokeWidth={7.4}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+/**
+ * Glycogen synthase: warm-gold organic rounded cup/crescent protein (~175 px tall at scale 1.24).
+ * Opens RIGHT by default (toward the left-side outer tips).
+ * - `flipX`: flips horizontally so the cup opens LEFT (toward right-side outer tips).
+ */
+export const SynthaseEnzyme: React.FC<{
+  x: number;
+  y: number;
+  pulse?: number;
+  scale?: number;
+  rotateDeg?: number;
+  flipX?: boolean;
+  facingX?: number;
+  opacity?: number;
+}> = ({ x, y, pulse = 0, scale = 1.24, rotateDeg = 0, flipX = false, facingX, opacity = 1 }) => {
+  const s = scale * (1 + pulse * 0.055);
+  const dirX = facingX !== undefined ? facingX : flipX ? -1 : 1;
+  if (Math.abs(Math.abs(dirX) - 1) > 1e-3) {
+    throw new Error(`SynthaseEnzyme horizontal facing must be +1 or -1 (got ${dirX})`);
+  }
+  return (
+    <g
+      transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rotateDeg}) scale(${(dirX * s).toFixed(3)} ${s.toFixed(3)})`}
+      opacity={opacity}
+      filter="url(#soft-shadow)"
+    >
+      <path
+        d="M -68 0 C -72 -48, -32 -74, 14 -68 C 46 -64, 68 -44, 58 -24 C 50 -10, 24 -26, 2 -22 C -18 -18, -24 18, 2 22 C 24 26, 50 10, 58 24 C 68 44, 46 64, 14 68 C -32 74, -72 48, -68 0 Z"
+        fill="url(#grad-synth)"
+        stroke={PALETTE.synthLine}
+        strokeWidth={2.4}
+        strokeLinejoin="round"
+      />
+      <path
+        d="M -48 -28 C -40 -52, -8 -60, 22 -54"
+        fill="none"
+        stroke="#fff0be"
+        strokeWidth={4.0}
+        strokeLinecap="round"
+        opacity={0.42}
+      />
+      <path
+        d="M -46 34 C -26 56, 8 60, 32 48"
+        fill="none"
+        stroke="#6a460b"
+        strokeWidth={3.2}
+        strokeLinecap="round"
+        opacity={0.3}
+      />
+      <ellipse cx={-34} cy={0} rx={12} ry={18} fill={PALETTE.synthDeep} opacity={0.28} />
+    </g>
+  );
+};
+
+/**
+ * Cobalt blue curved UDP carrier handle. Wraps snugly around the LEFT side of a 46 px ivory hexagon
+ * centered at (0, 0). When `carrying={true}`, renders the ivory hexagon inside it (= UDP-glucose).
+ */
+export const CarrierHandle: React.FC<{
+  x: number;
+  y: number;
+  carrying?: boolean;
+  scale?: number;
+  rotateDeg?: number;
+  opacity?: number;
+}> = ({ x, y, carrying = true, scale = 1, rotateDeg = 0, opacity = 1 }) => (
+  <g
+    transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rotateDeg}) scale(${scale})`}
+    opacity={opacity}
+  >
+    <path
+      d="M -14 -28 C -34 -28, -43 -14, -43 0 C -43 14, -34 28, -14 28 L -10 20 C -24 20, -32 10, -32 0 C -32 -10, -24 -20, -10 -20 Z"
+      fill="url(#grad-carrier)"
+      stroke={PALETTE.blueLine}
+      strokeWidth={2.2}
+      strokeLinejoin="round"
+    />
+    <path
+      d="M -41 -7.5 L -59 -7.5 C -66 -7.5, -66 7.5, -59 7.5 L -41 7.5 Z"
+      fill="url(#grad-carrier)"
+      stroke={PALETTE.blueLine}
+      strokeWidth={2.2}
+    />
+    <circle cx={-56} cy={0} r={3.6} fill="#8cb4ee" opacity={0.7} />
+    {carrying ? <SugarUnit x={0} y={0} /> : null}
+  </g>
+);
+
+/** Crisp small bright energy spark for s08 ("spends energy"). */
+export const EnergySpark: React.FC<{
+  x: number;
+  y: number;
+  progress: number;
+}> = ({ x, y, progress }) => {
+  if (progress <= 0 || progress >= 1) return null;
+  const op = Math.sin(progress * Math.PI);
+  const r = 18 + progress * 44;
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} opacity={op}>
+      <circle r={r} fill="url(#grad-spark)" />
+      {[0, 45, 90, 135].map((deg) => (
+        <line
+          key={deg}
+          x1={-r * 0.72}
+          y1={0}
+          x2={r * 0.72}
+          y2={0}
+          stroke="#fffbe0"
+          strokeWidth={2.6}
+          strokeLinecap="round"
+          transform={`rotate(${deg + progress * 22})`}
+          opacity={0.85}
+        />
+      ))}
+    </g>
+  );
+};
+
+/** Tally mark for released glucose-1-phosphate units in the lower-left row of s02. */
+export const TallyDot: React.FC<{ x: number; y: number; dataCounted?: string }> = ({
+  x,
+  y,
+  dataCounted,
+}) => (
+  <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} data-counted={dataCounted}>
+    <path
+      d={HEX_PATH_13}
+      fill="url(#grad-sugar)"
+      stroke={PALETTE.sepia}
+      strokeWidth={2.0}
+    />
+    <circle cx={14} cy={0} r={5.6} fill="url(#grad-teal)" stroke={PALETTE.tealDeep} strokeWidth={1.5} />
+  </g>
+);
+
+/**
+ * Hand grip pose switcher: fade the new pose in over 4 frames ON TOP of the old one,
+ * then remove the old one so the hand NEVER turns see-through. NEVER scale the hand.
+ */
+export const HandGrip: React.FC<{
+  openSrc: string;
+  squeezedSrc: string;
+  frame: number;
+  transitions: Array<[number, "open" | "squeezed"]>;
+  x: number;
+  y: number;
+  size: number;
+  maskBottom?: boolean;
+  opacity?: number;
+}> = ({ openSrc, squeezedSrc, frame, transitions, x, y, size, maskBottom = true, opacity = 1 }) => {
+  let basePose: "open" | "squeezed" = "open";
+  let overlayPose: "open" | "squeezed" | null = null;
+  let overlayAlpha = 0;
+
+  for (const [tf, target] of transitions) {
+    if (frame >= tf) {
+      basePose = target;
+      overlayPose = null;
+      overlayAlpha = 0;
+    } else if (frame >= tf && target !== basePose) {
+      overlayPose = target;
+      overlayAlpha = clamp((frame - tf) / 4);
+      break;
+    }
+  }
+
+  const maskStyle: React.CSSProperties = maskBottom
+    ? {
+        WebkitMaskImage: "linear-gradient(to bottom, black 78%, transparent 98%)",
+        maskImage: "linear-gradient(to bottom, black 78%, transparent 98%)",
+      }
+    : {};
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size,
+        height: size,
+        opacity,
+        pointerEvents: "none",
+        ...maskStyle,
+      }}
+    >
+      <Img
+        src={basePose === "open" ? openSrc : squeezedSrc}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: size,
+          height: size,
+          objectFit: "contain",
+        }}
+      />
+      {overlayPose ? (
+        <Img
+          src={overlayPose === "open" ? openSrc : squeezedSrc}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: size,
+            height: size,
+            objectFit: "contain",
+            opacity: overlayAlpha,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * ONE soft warm cream radial cloud + a second larger, fainter, slowly drifting ellipse.
+ * Zero hard rims, zero overlapping disks, wide enough to hide the entire channel.
+ */
+export const PaintedMist: React.FC<{
+  opacity: number;
+  driftX?: number;
+  driftY?: number;
+  scale?: number;
+}> = ({ opacity, driftX = 0, driftY = 0, scale = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <g opacity={opacity}>
+      <ellipse
+        cx={960 + driftX * 1.4}
+        cy={536 + driftY * 0.7}
+        rx={980 * scale}
+        ry={365 * scale}
+        fill="url(#grad-mist-outer)"
+      />
+      <ellipse
+        cx={960 + driftX * 0.5}
+        cy={536 + driftY * 0.35}
+        rx={820 * scale}
+        ry={325 * scale}
+        fill="url(#grad-mist-main)"
+      />
+    </g>
+  );
+};
+
+/**
+ * Unboxed screen label drawn directly on clear painted background with soft cream halo
+ * and optional thin sepia leader line + dot pointing to a target coordinate.
+ * Default 46 px; 38 px minimum allowed only for source citations.
+ */
+export const ScreenLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  fontSize?: number;
+  fontWeight?: number;
+  color?: string;
+  align?: "left" | "center" | "right";
+  opacity?: number;
+  leaderTo?: [number, number];
+  leaderFrom?: [number, number];
+  fixedNumberReason?: string;
+}> = ({
+  text,
+  x,
+  y,
+  fontSize = 46,
+  fontWeight = 600,
+  color = PALETTE.ink,
+  align = "left",
+  opacity = 1,
+  leaderTo,
+  leaderFrom,
+  fixedNumberReason,
+}) => {
+  if (opacity <= 0.005) return null;
+  const safeSize = Math.max(38, fontSize);
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <>
+      {leaderTo && leaderFrom ? (
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+        >
+          <line
+            x1={leaderFrom[0]}
+            y1={leaderFrom[1]}
+            x2={leaderTo[0]}
+            y2={leaderTo[1]}
+            stroke={PALETTE.sepia}
+            strokeWidth={2.4}
+            strokeLinecap="round"
+            opacity={0.78}
+          />
+          <circle cx={leaderTo[0]} cy={leaderTo[1]} r={5.0} fill={PALETTE.sepia} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        data-fixed-number={fixedNumberReason}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${tx})`,
+          fontSize: safeSize,
+          fontWeight,
+          lineHeight: 1.12,
+          color,
+          whiteSpace: "nowrap",
+          textShadow: `0 0 12px ${PALETTE.halo}, 0 0 6px ${PALETTE.halo}, 0 1px 2px rgba(249,241,223,0.92)`,
+          opacity,
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+/**
+ * Clean counter label: "<prefix> <span data-counter={name}>{value}</span>"
+ * with optional sub-label directly below (e.g., "Illustrative count").
+ */
+export const CounterReadout: React.FC<{
+  prefix: string;
+  name: string;
+  value: number;
+  sublabel?: string;
+  x: number;
+  y: number;
+  fontSize?: number;
+  align?: "left" | "center" | "right";
+  opacity?: number;
+  accentColor?: string;
+  prefixFixedNumberReason?: string;
+}> = ({
+  prefix,
+  name,
+  value,
+  sublabel,
+  x,
+  y,
+  fontSize = 46,
+  align = "left",
+  opacity = 1,
+  accentColor = PALETTE.ink,
+  prefixFixedNumberReason,
+}) => {
+  if (opacity <= 0.005) return null;
+  const safeSize = Math.max(46, fontSize);
+  const posStyle: React.CSSProperties =
+    align === "right"
+      ? { right: 1920 - x, textAlign: "right" }
+      : align === "center"
+      ? { left: x, transform: "translateX(-50%)", textAlign: "center" }
+      : { left: x, textAlign: "left" };
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        top: y,
+        opacity,
+        pointerEvents: "none",
+        textShadow: `0 0 12px ${PALETTE.halo}, 0 0 6px ${PALETTE.halo}, 0 1px 2px rgba(249,241,223,0.92)`,
+        ...posStyle,
+      }}
+    >
+      <div
+        style={{
+          fontSize: safeSize,
+          fontWeight: 600,
+          color: PALETTE.ink,
+          lineHeight: 1.12,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {prefixFixedNumberReason ? (
+          <span data-fixed-number={prefixFixedNumberReason}>{prefix}</span>
+        ) : (
+          prefix
+        )}{" "}
+        <span
+          data-counter={name}
+          style={{
+            fontWeight: 700,
+            color: accentColor,
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {value}
+        </span>
+      </div>
+      {sublabel ? (
+        <div
+          style={{
+            fontSize: 38,
+            fontWeight: 500,
+            color: PALETTE.inkSoft,
+            lineHeight: 1.15,
+            marginTop: 2,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {sublabel}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ===== compactTree.ts =====
+/**
+ * Taller, fuller glycogen tree layout used for the side-by-side halves in s05, s06_hold, and s07.
+ * Preserves the exact same node IDs, topology, max degree <= 3, zero edge crossings, and exact
+ * unit counts (BASE 40 and McArdle 50) as treeV2.ts, while curling the arms vertically so each
+ * tree fills its half (~700-800 px wide x ~390 px high with enzymes) and fits generously inside
+ * ~548 px biopsy windows with units >= 26 px across even on a phone.
+ */
+import {
+  V2_BASE_40_IDS,
+  V2_MCARDLE_50_IDS,
+  type ChainName,
+  type V2Edge,
+  type V2Node,
+} from "./treeV2";
+
+export const COMPACT_STEP = 50;
+/** Unit visual scale passed to SugarUnit (46 px base * 0.82 = 37.7 px across at scale 1.0). */
+export const COMPACT_UNIT_SCALE = 0.82;
+export const COMPACT_UNIT_RADIUS = 23 * COMPACT_UNIT_SCALE;
+
+function buildCompactTree() {
+  const nodes: V2Node[] = [];
+  const edges: V2Edge[] = [];
+  const byId = new Map<string, V2Node>();
+
+  function add(
+    id: string,
+    x: number,
+    y: number,
+    parent: string | null,
+    chain: ChainName,
+    chainIndex: number,
+    angleDeg: number
+  ): V2Node {
+    const p = parent ? byId.get(parent) : undefined;
+    const node: V2Node = {
+      id,
+      x,
+      y,
+      parent,
+      chain,
+      chainIndex,
+      depth: p ? p.depth + 1 : 0,
+      angleDeg,
+    };
+    nodes.push(node);
+    byId.set(id, node);
+    if (parent) edges.push({ from: parent, to: id });
+    return node;
+  }
+
+  function addChain(
+    prefix: string,
+    parentId: string,
+    anglesDeg: number[],
+    chain: ChainName,
+    startIdx = 0
+  ) {
+    let pid = parentId;
+    let p = byId.get(pid)!;
+    for (let i = 0; i < anglesDeg.length; i++) {
+      const ang = anglesDeg[i];
+      const rad = (ang * Math.PI) / 180;
+      const idx = startIdx + i;
+      const id = `${prefix}${idx}`;
+      p = add(
+        id,
+        p.x + Math.cos(rad) * COMPACT_STEP,
+        p.y + Math.sin(rad) * COMPACT_STEP,
+        pid,
+        chain,
+        idx,
+        ang
+      );
+      pid = id;
+    }
+  }
+
+  // Core (4 units: c0..c3)
+  add("c0", -COMPACT_STEP * 0.8, 0, null, "core", 0, 180);
+  addChain("c", "c0", [0, 0, 0], "core", 1);
+
+  // RIGHT outer chains (10 base units each): sweep tall vertically, fold right with airy S-curve
+  addChain("ru_", "c3", [-84, -82, -68, -42, 0, 56, 56, 0, -34, -22], "ru", 0);
+  addChain("rd_", "c3", [84, 82, 68, 42, 0, -56, -56, 0, 34, 22], "rd", 0);
+
+  // LEFT outer chains:
+  // lu: 6 base (lu_0..5) + 3 McArdle ext (lu_6..8)
+  addChain("lu_", "c0", [-90, -108, -142, -168, 174, 162, -148, -178, -172], "lu", 0);
+  // mb: branches off lu_0 -> 5 base (mb_0..4) + 4 McArdle ext (mb_5..8)
+  addChain("mb_", "lu_0", [168, 178, -174, 174, 164, -138, 174, 166, -154], "mb", 0);
+  // ld: 5 base (ld_0..4) + 3 McArdle ext (ld_5..7)
+  addChain("ld_", "c0", [90, 108, 142, 168, -174, -162, 148, 178], "ld", 0);
+
+  return { nodes, edges, byId };
+}
+
+export const COMPACT_TREE = buildCompactTree();
+
+export function computeCompactBounds(ids: string[]) {
+  const set = new Set(ids);
+  const ns = COMPACT_TREE.nodes.filter((n) => set.has(n.id));
+  const minX = Math.min(...ns.map((n) => n.x));
+  const maxX = Math.max(...ns.map((n) => n.x));
+  const minY = Math.min(...ns.map((n) => n.y));
+  const maxY = Math.max(...ns.map((n) => n.y));
+  const pad = COMPACT_UNIT_RADIUS + 2;
+  return {
+    minX,
+    maxX,
+    minY,
+    maxY,
+    width: maxX - minX + pad * 2,
+    height: maxY - minY + pad * 2,
+    cx: (minX + maxX) / 2,
+    cy: (minY + maxY) / 2,
+  };
+}
+
+export const COMPACT_BASE_BOUNDS = computeCompactBounds(V2_BASE_40_IDS);
+export const COMPACT_MCARDLE_BOUNDS = computeCompactBounds(V2_MCARDLE_50_IDS);
+
+export function compactSway(node: V2Node, globalFrame: number, amp = 1.0): { dx: number; dy: number } {
+  const flex = Math.max(0, node.depth - 1) * 0.36 * amp;
+  if (flex <= 0) return { dx: 0, dy: 0 };
+  const phase = node.x * 0.009 + node.y * 0.011;
+  const t = globalFrame / 30;
+  return {
+    dx: Math.sin(t * 1.1 + phase) * flex * 0.4,
+    dy: Math.cos(t * 0.88 + phase * 1.3) * flex,
+  };
+}
+
+export function getCompactPos(id: string, globalFrame: number, amp = 1.0): { x: number; y: number } {
+  const n = COMPACT_TREE.byId.get(id);
+  if (!n) throw new Error(`Unknown compact tree node: ${id}`);
+  const s = compactSway(n, globalFrame, amp);
+  return { x: n.x + s.dx, y: n.y + s.dy };
+}
+
+export function compactParentIdOf(id: string): string {
+  const p = COMPACT_TREE.byId.get(id)?.parent;
+  if (!p) throw new Error(`Compact node ${id} has no parent`);
+  return p;
+}
+
+// ---------------------------------------------------------------------------
+// Module-load invariants (zero crossings, max degree <= 3)
+// ---------------------------------------------------------------------------
+function segsCross(a: V2Node, b: V2Node, c: V2Node, d: V2Node): boolean {
+  const det = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+  if (Math.abs(det) < 1e-6) return false;
+  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / det;
+  const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / det;
+  return t > 0.01 && t < 0.99 && u > 0.01 && u < 0.99;
+}
+
+for (let i = 0; i < COMPACT_TREE.edges.length; i++) {
+  for (let j = i + 1; j < COMPACT_TREE.edges.length; j++) {
+    const e1 = COMPACT_TREE.edges[i];
+    const e2 = COMPACT_TREE.edges[j];
+    if (e1.from === e2.from || e1.from === e2.to || e1.to === e2.from || e1.to === e2.to) continue;
+    if (
+      segsCross(
+        COMPACT_TREE.byId.get(e1.from)!,
+        COMPACT_TREE.byId.get(e1.to)!,
+        COMPACT_TREE.byId.get(e2.from)!,
+        COMPACT_TREE.byId.get(e2.to)!
+      )
+    ) {
+      throw new Error(`Compact edge crossing: ${e1.from}-${e1.to} vs ${e2.from}-${e2.to}`);
+    }
+  }
+}
+
+{
+  const deg = new Map<string, number>();
+  for (const n of COMPACT_TREE.nodes) deg.set(n.id, 0);
+  for (const e of COMPACT_TREE.edges) {
+    deg.set(e.from, (deg.get(e.from) ?? 0) + 1);
+    deg.set(e.to, (deg.get(e.to) ?? 0) + 1);
+  }
+  for (const [id, d] of deg.entries()) {
+    if (d > 3) throw new Error(`Compact node "${id}" has degree ${d} (> 3)`);
+  }
+}
+
+// ===== treeData.ts =====
+/**
+ * Deterministic glycogen tree geometry (40 base, +10 McArdle = 50, +10 synthase = 60)
+ * plus persistent extra left-extension nodes for s08 and s10, and seeded helpers.
+ *
+ * Layout (Fix round 2026-12-21):
+ *   - Short core: 4 units (c0 left branch point, c1, c2, c3 right branch point)
+ *   - FOUR long gently-curved outer chains (9 units each beyond their last branch point):
+ *     ru (right-up), rd (right-down), lu (left-up), ld (left-down)
+ *   - STEP = 66 px, hex circumradius R = 23 px (46 px across, 20 px clear bond)
+ *   - Verified at module load: ZERO crossings, >= 130 px between every pair of outer chains,
+ *     and >= 4 units ALWAYS remain beyond every branch point after clipping.
+ *   - McArdle 50-unit tree: same 40-unit tree with +1 on each outer chain (+4) and
+ *     one more branch (mb_0..mb_5, +6 off lu_0 going left between lu and ld,
+ *     so every unit has at most 3 neighbors).
+ *   - Synthase 60-unit tree: lengthens left chains (lu +3, ld +3, mb +4 = +10).
+ */
+
+export type NodeGroup = "base" | "m50" | "s60" | "extra";
+
+export interface TreeNode {
+  id: string;
+  x: number;
+  y: number;
+  parent: string | null;
+  group: NodeGroup;
+  chain: "core" | "ru" | "rd" | "lu" | "ld" | "mb";
+  chainIndex: number;
+  /** Hop distance from central spine, used to anchor middle & sway tips gently. */
+  depth: number;
+  /** Angle (degrees) pointing outward along the bond entering this node. */
+  angleDeg: number;
+  /** True if this node is a branch junction in the base or McArdle tree. */
+  isBranchPoint?: boolean;
+}
+
+export interface TreeEdge {
+  from: string;
+  to: string;
+  group: NodeGroup;
+}
+
+export const TREE_STEP = 66;
+
+function buildGlycogenTree(): {
+  nodes: TreeNode[];
+  edges: TreeEdge[];
+  byId: Map<string, TreeNode>;
+} {
+  const nodes: TreeNode[] = [];
+  const edges: TreeEdge[] = [];
+  const byId = new Map<string, TreeNode>();
+
+  function add(
+    id: string,
+    x: number,
+    y: number,
+    parent: string | null,
+    group: NodeGroup,
+    chain: TreeNode["chain"],
+    chainIndex: number,
+    angleDeg: number
+  ): TreeNode {
+    const parentNode = parent ? byId.get(parent) : undefined;
+    const depth = parentNode ? parentNode.depth + 1 : 0;
+    const node: TreeNode = {
+      id,
+      x,
+      y,
+      parent,
+      group,
+      chain,
+      chainIndex,
+      depth,
+      angleDeg,
+    };
+    nodes.push(node);
+    byId.set(id, node);
+    if (parent) {
+      edges.push({ from: parent, to: id, group });
+    }
+    return node;
+  }
+
+  function addChain(
+    prefix: string,
+    parentId: string,
+    anglesDeg: number[],
+    group: NodeGroup,
+    chainName: TreeNode["chain"],
+    startIdx = 0
+  ): void {
+    let pid = parentId;
+    let p = byId.get(pid)!;
+    for (let i = 0; i < anglesDeg.length; i++) {
+      const ang = anglesDeg[i];
+      const rad = (ang * Math.PI) / 180;
+      const idx = startIdx + i;
+      const id = `${prefix}${idx}`;
+      p = add(
+        id,
+        p.x + Math.cos(rad) * TREE_STEP,
+        p.y + Math.sin(rad) * TREE_STEP,
+        pid,
+        group,
+        chainName,
+        idx,
+        ang
+      );
+      pid = id;
+    }
+  }
+
+  // Short core: 4 units (c0 left branch point, c1, c2, c3 right branch point)
+  add("c0", -99, 0, null, "base", "core", 0, 180);
+  addChain("c", "c0", [-8, 10, -2], "base", "core", 1);
+
+  // FOUR long gently curved outer chains (9 units each beyond branch point -> 4 + 36 = 40)
+  // Steep initial divergence guarantees >= 130 px between every pair of outer chains
+  addChain("ru_", "c3", [-84, -64, -34, -10, 4, 8, 2, -6, -10], "base", "ru", 0);
+  addChain("rd_", "c3", [84, 62, 32, 8, -4, -10, -2, 6, 10], "base", "rd", 0);
+  addChain("lu_", "c0", [-96, -116, -146, -170, 176, 170, 176, -174, -168], "base", "lu", 0);
+  addChain("ld_", "c0", [96, 118, 148, 172, -176, -170, -176, 174, 168], "base", "ld", 0);
+
+  // McArdle +10 units: +1 on each outer chain (+4) + 1 new branch mb (6 units off lu_0 going left)
+  // Leaving lu_0 (not c0) keeps every glucose unit at <= 3 neighbors.
+  addChain("ru_", "ru_8", [-8], "m50", "ru", 9);
+  addChain("rd_", "rd_8", [8], "m50", "rd", 9);
+  addChain("lu_", "lu_8", [-172], "m50", "lu", 9);
+  addChain("ld_", "ld_8", [172], "m50", "ld", 9);
+  addChain("mb_", "lu_0", [156, 166, 170, 176, 178, -178], "m50", "mb", 0);
+
+  // Synthase s07 +10 units: lengthens left chains (lu +3, ld +3, mb +4)
+  addChain("lu_", "lu_9", [-174, 176, -178], "s60", "lu", 10);
+  addChain("ld_", "ld_9", [174, -176, 178], "s60", "ld", 10);
+  addChain("mb_", "mb_5", [176, -176, 178, -176], "s60", "mb", 6);
+
+  // Extra persistent extension nodes for s08 and s10 (grow off BASE lu_8 and ld_8, gently curved inward so they stay in frame)
+  addChain("xlu_", "lu_8", [-172, 176, -176], "extra", "lu", 9);
+  addChain("xld_", "ld_8", [172, -176, 176], "extra", "ld", 9);
+
+  // Center the 40-unit base tree cleanly on (960, 528) inside clear muscle channel (y ~ 200..884)
+  const baseNodes = nodes.filter((n) => n.group === "base");
+  const minX = Math.min(...baseNodes.map((n) => n.x));
+  const maxX = Math.max(...baseNodes.map((n) => n.x));
+  const minY = Math.min(...baseNodes.map((n) => n.y));
+  const maxY = Math.max(...baseNodes.map((n) => n.y));
+  const dx = 960 - (minX + maxX) / 2;
+  const dy = 528 - (minY + maxY) / 2;
+
+  for (const n of nodes) {
+    n.x = Math.round((n.x + dx) * 10) / 10;
+    n.y = Math.round((n.y + dy) * 10) / 10;
+  }
+
+  for (const id of ["c0", "c3", "lu_0"]) {
+    const n = byId.get(id);
+    if (n) n.isBranchPoint = true;
+  }
+
+  return { nodes, edges, byId };
+}
+
+export const TREE = buildGlycogenTree();
+
+export const BASE_NODE_IDS = TREE.nodes.filter((n) => n.group === "base").map((n) => n.id);
+export const MCARDLE_NODE_IDS = TREE.nodes
+  .filter((n) => n.group === "base" || n.group === "m50")
+  .map((n) => n.id);
+export const ALL_NODE_IDS = TREE.nodes
+  .filter((n) => n.group !== "extra")
+  .map((n) => n.id);
+export const EXTRA_LEFT_IDS = TREE.nodes.filter((n) => n.group === "extra").map((n) => n.id);
+
+/** Bounding boxes for exact scaling and camera transitions. */
+function computeBounds(ids: string[]) {
+  const idSet = new Set(ids);
+  const ns = TREE.nodes.filter((n) => idSet.has(n.id));
+  const minX = Math.min(...ns.map((n) => n.x));
+  const maxX = Math.max(...ns.map((n) => n.x));
+  const minY = Math.min(...ns.map((n) => n.y));
+  const maxY = Math.max(...ns.map((n) => n.y));
+  return {
+    minX,
+    maxX,
+    minY,
+    maxY,
+    width: maxX - minX + 48,
+    height: maxY - minY + 48,
+    cx: (minX + maxX) / 2,
+    cy: (minY + maxY) / 2,
+  };
+}
+
+export const BASE_BOUNDS = computeBounds(BASE_NODE_IDS);
+export const MCARDLE_BOUNDS = computeBounds(MCARDLE_NODE_IDS);
+export const ALL_BOUNDS = computeBounds(ALL_NODE_IDS);
+
+/**
+ * Exact 12 units clipped in s02 by glycogen phosphorylase.
+ * Takes 3 off the end of EACH of the 4 long outer chains (ru, rd, ld, lu),
+ * so 6 units ALWAYS remain beyond every branch point (>= 4 asserted below).
+ */
+export const S02_CLIP_ORDER: string[] = [
+  "ru_8",
+  "ru_7",
+  "ru_6",
+  "rd_8",
+  "rd_7",
+  "rd_6",
+  "ld_8",
+  "ld_7",
+  "ld_6",
+  "lu_8",
+  "lu_7",
+  "lu_6",
+];
+
+/**
+ * Exact 10 units added in s07 by glycogen synthase across the 3 left outer tips (lu, ld, mb).
+ */
+export const S07_ADD_ORDER: string[] = [
+  "lu_10",
+  "mb_6",
+  "ld_10",
+  "mb_7",
+  "lu_11",
+  "mb_8",
+  "ld_11",
+  "mb_9",
+  "lu_12",
+  "ld_12",
+];
+
+/**
+ * Persistent s08 clips (enzyme 1 on ru, enzyme 2 wakes up on rd):
+ * Leaves >= 5 units beyond c3 on both chains.
+ */
+export const S08_RU_CLIPS: string[] = ["ru_8", "ru_7", "ru_6", "ru_5"];
+export const S08_RD_CLIPS: string[] = ["rd_8", "rd_7", "rd_6"];
+export const S08_LEFT_ADDS: string[] = ["xlu_9", "xld_9", "xlu_10", "xld_10"];
+
+/** Persistent s09 liver clips (leaves >= 7 units beyond c3). */
+export const S09_LIVER_CLIPS: string[] = ["ru_8", "rd_8", "ru_7"];
+
+/**
+ * Persistent s10 clips (before "why this muscle") & additions (continue after "why this muscle"):
+ * Right clips leave >= 7 units; left adds grow BOTH lu and ld visibly until the end.
+ */
+export const S10_CLIPS: string[] = ["ru_8", "rd_8", "ru_7"];
+export const S10_ADDS: string[] = ["xlu_9", "xld_9", "xlu_10", "xld_10", "xlu_11", "xld_11"];
+
+/** Compute gentle deterministic organic sway for a node based on globalFrame. */
+export function swayOffset(
+  node: TreeNode,
+  globalFrame: number,
+  amp = 1.0
+): { dx: number; dy: number } {
+  const flex = Math.max(0, node.depth - 1) * 0.65 * amp;
+  if (flex <= 0) return { dx: 0, dy: 0 };
+  const phase = node.x * 0.006 + node.y * 0.009;
+  const t = globalFrame / 30;
+  return {
+    dx: Math.sin(t * 1.1 + phase) * flex * 0.45,
+    dy: Math.cos(t * 0.88 + phase * 1.3) * flex,
+  };
+}
+
+/** Deterministic PRNG (Mulberry32). Never use Math.random(). */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function getNodePos(
+  id: string,
+  globalFrame: number,
+  amp = 1.0
+): { x: number; y: number } {
+  const n = TREE.byId.get(id)!;
+  const s = swayOffset(n, globalFrame, amp);
+  return { x: n.x + s.dx, y: n.y + s.dy };
+}
+
+// ---------------------------------------------------------------------------
+// Module-load assertions (fail fast if any invariant is ever broken)
+// ---------------------------------------------------------------------------
+function segmentsCross(
+  a: TreeNode,
+  b: TreeNode,
+  c: TreeNode,
+  d: TreeNode
+): boolean {
+  const det = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+  if (Math.abs(det) < 1e-6) return false;
+  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / det;
+  const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / det;
+  return t > 0.01 && t < 0.99 && u > 0.01 && u < 0.99;
+}
+
+function assertRemainingBeyondBranch(label: string, initialIds: string[], clippedIds: string[]) {
+  const clippedSet = new Set(clippedIds);
+  const remaining = TREE.nodes.filter((n) => initialIds.includes(n.id) && !clippedSet.has(n.id));
+  for (const chainName of ["ru", "rd", "lu", "ld"] as const) {
+    const count = remaining.filter((n) => n.chain === chainName).length;
+    if (count < 4) {
+      throw new Error(
+        `[${label}] Phosphorylase left only ${count} units on chain "${chainName}" beyond branch point (must be >= 4)`
+      );
+    }
+  }
+}
+
+if (BASE_NODE_IDS.length !== 40) {
+  throw new Error(`Expected 40 base tree nodes, got ${BASE_NODE_IDS.length}`);
+}
+if (MCARDLE_NODE_IDS.length !== 50) {
+  throw new Error(`Expected 50 McArdle tree nodes, got ${MCARDLE_NODE_IDS.length}`);
+}
+if (ALL_NODE_IDS.length !== 60) {
+  throw new Error(`Expected 60 full tree nodes, got ${ALL_NODE_IDS.length}`);
+}
+if (S02_CLIP_ORDER.length !== 12) {
+  throw new Error(`Expected 12 s02 clips, got ${S02_CLIP_ORDER.length}`);
+}
+if (S07_ADD_ORDER.length !== 10) {
+  throw new Error(`Expected 10 s07 additions, got ${S07_ADD_ORDER.length}`);
+}
+
+// Verify each of the 4 base outer chains has 7..9 units beyond its last branch point
+for (const chainName of ["ru", "rd", "lu", "ld"] as const) {
+  const len = TREE.nodes.filter((n) => n.group === "base" && n.chain === chainName).length;
+  if (len < 7 || len > 9) {
+    throw new Error(`Base chain "${chainName}" has ${len} units (expected 7..9)`);
+  }
+}
+
+// Verify >= 130 px clearance between every pair of outer chains in the base tree
+const outerChains: Array<TreeNode["chain"]> = ["ru", "rd", "lu", "ld"];
+for (let i = 0; i < outerChains.length; i++) {
+  for (let j = i + 1; j < outerChains.length; j++) {
+    const as = TREE.nodes.filter((n) => n.group === "base" && n.chain === outerChains[i]);
+    const bs = TREE.nodes.filter((n) => n.group === "base" && n.chain === outerChains[j]);
+    let minD = Infinity;
+    for (const a of as) {
+      for (const b of bs) {
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d < minD) minD = d;
+      }
+    }
+    if (minD < 130) {
+      throw new Error(
+        `Base chains "${outerChains[i]}" and "${outerChains[j]}" come within ${minD.toFixed(1)} px (< 130 px)`
+      );
+    }
+  }
+}
+
+// Verify zero crossings across ALL edges
+for (let i = 0; i < TREE.edges.length; i++) {
+  for (let j = i + 1; j < TREE.edges.length; j++) {
+    const e1 = TREE.edges[i];
+    const e2 = TREE.edges[j];
+    if (e1.from === e2.from || e1.from === e2.to || e1.to === e2.from || e1.to === e2.to) {
+      continue;
+    }
+    if (
+      segmentsCross(
+        TREE.byId.get(e1.from)!,
+        TREE.byId.get(e1.to)!,
+        TREE.byId.get(e2.from)!,
+        TREE.byId.get(e2.to)!
+      )
+    ) {
+      throw new Error(`Tree edge crossing detected: ${e1.from}-${e1.to} vs ${e2.from}-${e2.to}`);
+    }
+  }
+}
+
+// Verify no unit in any tree has more than 3 neighbors (biochemical invariant for glycogen)
+function assertMaxDegree3(label: string, nodeIds: string[]) {
+  const idSet = new Set(nodeIds);
+  const degree = new Map<string, number>();
+  for (const id of nodeIds) degree.set(id, 0);
+  for (const e of TREE.edges) {
+    if (idSet.has(e.from) && idSet.has(e.to)) {
+      degree.set(e.from, (degree.get(e.from) ?? 0) + 1);
+      degree.set(e.to, (degree.get(e.to) ?? 0) + 1);
+    }
+  }
+  for (const [id, deg] of degree.entries()) {
+    if (deg > 3) {
+      throw new Error(
+        `[${label}] Glucose unit "${id}" has ${deg} neighbors (glycogen allows at most 3)`
+      );
+    }
+  }
+}
+
+assertMaxDegree3("base-40", BASE_NODE_IDS);
+assertMaxDegree3("mcardle-50", MCARDLE_NODE_IDS);
+assertMaxDegree3("synthase-60", ALL_NODE_IDS);
+assertMaxDegree3("base+extra", [...BASE_NODE_IDS, ...EXTRA_LEFT_IDS]);
+
+// Verify >= 4 units remain beyond every branch point in every clipping scene
+assertRemainingBeyondBranch("s02", BASE_NODE_IDS, S02_CLIP_ORDER);
+assertRemainingBeyondBranch("s08", BASE_NODE_IDS, [...S08_RU_CLIPS, ...S08_RD_CLIPS]);
+assertRemainingBeyondBranch("s09-liver", BASE_NODE_IDS, S09_LIVER_CLIPS);
+assertRemainingBeyondBranch("s10", BASE_NODE_IDS, S10_CLIPS);
+
+// ===== treeV2.ts =====
+/**
+ * Unified glycogen tree geometry for pf-glycogen-metabolism-1 (v2).
+ *
+ * Strict invariants (asserted at module load):
+ *  - Every unit has at most 3 neighbors.
+ *  - Zero edge crossings across ALL nodes.
+ *  - Clear separation between outer chains (no crowding between lu / mb / ld or ru / rd).
+ *  - Gold synthase works ONLY on LEFT tips (lu, mb, ld).
+ *  - Green phosphorylase works ONLY on RIGHT tips (ru, rd).
+ *
+ * Exact unit counts:
+ *  - S02 start: 28 = core(4) + ru(10) + rd(10) + lu(2) + mb(1) + ld(1)
+ *  - S02 adds (+12 on left tips: lu +4, mb +4, ld +4) -> BASE 40
+ *  - BASE 40: core(4) + ru(10) + rd(10) + lu(6) + mb(5) + ld(5)
+ *  - S03 clips (-12 on right tips: ru -6, rd -6) -> S03 end 28 (still 4 units beyond c3 on both ru & rd!)
+ *  - S07 McArdle adds (+10 on left tips: lu +3, mb +4, ld +3) -> 50
+ *  - Extra left/right extensions for s01, s04, s05, s08, s10 never exceed max degree 3 or cross.
+ */
+
+export type ChainName = "core" | "ru" | "rd" | "lu" | "mb" | "ld";
+
+export interface V2Node {
+  id: string;
+  x: number;
+  y: number;
+  parent: string | null;
+  chain: ChainName;
+  chainIndex: number;
+  depth: number;
+  angleDeg: number;
+}
+
+export interface V2Edge {
+  from: string;
+  to: string;
+}
+
+export const V2_STEP = 64;
+
+function buildTreeV2() {
+  const nodes: V2Node[] = [];
+  const edges: V2Edge[] = [];
+  const byId = new Map<string, V2Node>();
+
+  function add(
+    id: string,
+    x: number,
+    y: number,
+    parent: string | null,
+    chain: ChainName,
+    chainIndex: number,
+    angleDeg: number
+  ): V2Node {
+    const p = parent ? byId.get(parent) : undefined;
+    const node: V2Node = {
+      id,
+      x,
+      y,
+      parent,
+      chain,
+      chainIndex,
+      depth: p ? p.depth + 1 : 0,
+      angleDeg,
+    };
+    nodes.push(node);
+    byId.set(id, node);
+    if (parent) edges.push({ from: parent, to: id });
+    return node;
+  }
+
+  function addChain(
+    prefix: string,
+    parentId: string,
+    anglesDeg: number[],
+    chain: ChainName,
+    startIdx = 0
+  ) {
+    let pid = parentId;
+    let p = byId.get(pid)!;
+    for (let i = 0; i < anglesDeg.length; i++) {
+      const ang = anglesDeg[i];
+      const rad = (ang * Math.PI) / 180;
+      const idx = startIdx + i;
+      const id = `${prefix}${idx}`;
+      p = add(
+        id,
+        p.x + Math.cos(rad) * V2_STEP,
+        p.y + Math.sin(rad) * V2_STEP,
+        pid,
+        chain,
+        idx,
+        ang
+      );
+      pid = id;
+    }
+  }
+
+  // Core (4 units: c0 left branch junction, c1, c2, c3 right branch junction)
+  add("c0", -96, 0, null, "core", 0, 180);
+  addChain("c", "c0", [-6, 8, -2], "core", 1);
+
+  // RIGHT outer chains (10 base units each: ru_0..ru_9, rd_0..rd_9, plus 2 optional extensions for s08/s10)
+  // After s03 clips 6 off each, ru_0..ru_3 and rd_0..rd_3 (4 each) still remain!
+  addChain("ru_", "c3", [-76, -54, -26, -8, 4, 8, 2, -6, -8, -4, 4, 6], "ru", 0);
+  addChain("rd_", "c3", [76, 54, 26, 8, -4, -8, -2, 6, 8, 4, -4, -6], "rd", 0);
+
+  // LEFT outer chains:
+  // lu: 6 base (lu_0..lu_5) + 6 extension (lu_6..lu_11) -> gently arching high up-left
+  addChain("lu_", "c0", [-96, -128, -156, -172, 178, 176, -178, 176, -176, 178, -178, 176], "lu", 0);
+
+  // mb: branches off lu_0 (so c0 keeps degree 3 and lu_0 has degree 3!)
+  // 5 base (mb_0..mb_4) + 6 extension (mb_5..mb_10) -> sits cleanly midway between lu & ld (~y=534)
+  addChain("mb_", "lu_0", [144, 152, 178, -178, 178, -178, 178, -178, 178, -178, 178], "mb", 0);
+
+  // ld: 5 base (ld_0..ld_4) + 6 extension (ld_5..ld_10) -> gently arching low down-left
+  addChain("ld_", "c0", [96, 128, 156, 172, -178, -176, 178, -176, 176, -178, 178], "ld", 0);
+
+  // Compute shift so the 40-unit BASE tree sits cleanly centered around (960, 534)
+  const baseIds = new Set<string>([
+    "c0", "c1", "c2", "c3",
+    ...Array.from({ length: 10 }, (_, i) => `ru_${i}`),
+    ...Array.from({ length: 10 }, (_, i) => `rd_${i}`),
+    ...Array.from({ length: 6 }, (_, i) => `lu_${i}`),
+    ...Array.from({ length: 5 }, (_, i) => `mb_${i}`),
+    ...Array.from({ length: 5 }, (_, i) => `ld_${i}`),
+  ]);
+  const baseNodes = nodes.filter((n) => baseIds.has(n.id));
+  const minX = Math.min(...baseNodes.map((n) => n.x));
+  const maxX = Math.max(...baseNodes.map((n) => n.x));
+  const minY = Math.min(...baseNodes.map((n) => n.y));
+  const maxY = Math.max(...baseNodes.map((n) => n.y));
+  const dx = 960 - (minX + maxX) / 2;
+  const dy = 534 - (minY + maxY) / 2;
+
+  for (const n of nodes) {
+    n.x = Math.round((n.x + dx) * 10) / 10;
+    n.y = Math.round((n.y + dy) * 10) / 10;
+  }
+
+  return { nodes, edges, byId };
+}
+
+export const V2_TREE = buildTreeV2();
+
+export const V2_CORE_IDS = ["c0", "c1", "c2", "c3"];
+
+/** 40-unit base tree (end of s02, start of s03, healthy reference in s05/s06/s07/s08). */
+export const V2_BASE_40_IDS: string[] = [
+  ...V2_CORE_IDS,
+  ...Array.from({ length: 10 }, (_, i) => `ru_${i}`),
+  ...Array.from({ length: 10 }, (_, i) => `rd_${i}`),
+  ...Array.from({ length: 6 }, (_, i) => `lu_${i}`),
+  ...Array.from({ length: 5 }, (_, i) => `mb_${i}`),
+  ...Array.from({ length: 5 }, (_, i) => `ld_${i}`),
+];
+
+/** 12 units added on the LEFT tips in s02 (first one: lu_2 slow close-up!). */
+export const V2_S02_ADD_12: string[] = [
+  "lu_2",
+  "mb_1",
+  "ld_1",
+  "lu_3",
+  "mb_2",
+  "ld_2",
+  "lu_4",
+  "mb_3",
+  "ld_3",
+  "lu_5",
+  "mb_4",
+  "ld_4",
+];
+
+/** 28-unit starting tree for s02 (exact BASE 40 minus V2_S02_ADD_12). */
+export const V2_S02_START_28_IDS: string[] = V2_BASE_40_IDS.filter(
+  (id) => !V2_S02_ADD_12.includes(id)
+);
+
+/** 12 units clipped on the RIGHT tips in s03 (first one: ru_9 slow close-up!). */
+export const V2_S03_CLIP_12: string[] = [
+  "ru_9",
+  "rd_9",
+  "ru_8",
+  "rd_8",
+  "ru_7",
+  "rd_7",
+  "ru_6",
+  "rd_6",
+  "ru_5",
+  "rd_5",
+  "ru_4",
+  "rd_4",
+];
+
+/** 28-unit ending tree of s03 (exact BASE 40 minus V2_S03_CLIP_12; 4 units remain on BOTH ru & rd!). */
+export const V2_S03_END_28_IDS: string[] = V2_BASE_40_IDS.filter(
+  (id) => !V2_S03_CLIP_12.includes(id)
+);
+
+/**
+ * 3 units clipped in s04 by glycogen phosphorylase starting from V2_S03_END_28_IDS:
+ * ru and rd are already at the 4-unit limit beyond c3, so phosphorylase clips the
+ * 3 left arms that have 5 units past their branch points (lu_5, mb_4, ld_4),
+ * leaving EVERY arm at >= 4 units past its branch point.
+ */
+export const V2_S04_CELL_CLIPS: string[] = ["lu_5", "mb_4", "ld_4"];
+
+/** 2 units refilled by glycogen synthase in s04 ("In the cell, building is synthase's job"). */
+export const V2_S04_SYNTH_ADDS: string[] = ["lu_5", "ld_4"];
+
+/** 10 units added on the LEFT tips in s07 (McArdle 40 -> 50). */
+export const V2_S07_ADD_10: string[] = [
+  "lu_6",
+  "mb_5",
+  "ld_5",
+  "lu_7",
+  "mb_6",
+  "ld_6",
+  "lu_8",
+  "mb_7",
+  "ld_7",
+  "mb_8",
+];
+
+export const V2_MCARDLE_50_IDS: string[] = [...V2_BASE_40_IDS, ...V2_S07_ADD_10];
+
+export function computeV2Bounds(ids: string[]) {
+  const set = new Set(ids);
+  const ns = V2_TREE.nodes.filter((n) => set.has(n.id));
+  const minX = Math.min(...ns.map((n) => n.x));
+  const maxX = Math.max(...ns.map((n) => n.x));
+  const minY = Math.min(...ns.map((n) => n.y));
+  const maxY = Math.max(...ns.map((n) => n.y));
+  return {
+    minX,
+    maxX,
+    minY,
+    maxY,
+    width: maxX - minX + 48,
+    height: maxY - minY + 48,
+    cx: (minX + maxX) / 2,
+    cy: (minY + maxY) / 2,
+  };
+}
+
+export const V2_BASE_BOUNDS = computeV2Bounds(V2_BASE_40_IDS);
+export const V2_MCARDLE_BOUNDS = computeV2Bounds(V2_MCARDLE_50_IDS);
+export const V2_S03_END_BOUNDS = computeV2Bounds(V2_S03_END_28_IDS);
+
+export function v2Sway(node: V2Node, globalFrame: number, amp = 1.0): { dx: number; dy: number } {
+  const flex = Math.max(0, node.depth - 1) * 0.55 * amp;
+  if (flex <= 0) return { dx: 0, dy: 0 };
+  const phase = node.x * 0.006 + node.y * 0.009;
+  const t = globalFrame / 30;
+  return {
+    dx: Math.sin(t * 1.1 + phase) * flex * 0.42,
+    dy: Math.cos(t * 0.88 + phase * 1.3) * flex,
+  };
+}
+
+export function getV2Pos(id: string, globalFrame: number, amp = 1.0): { x: number; y: number } {
+  const n = V2_TREE.byId.get(id);
+  if (!n) throw new Error(`Unknown V2 tree node: ${id}`);
+  const s = v2Sway(n, globalFrame, amp);
+  return { x: n.x + s.dx, y: n.y + s.dy };
+}
+
+// ---------------------------------------------------------------------------
+// Module-load invariants
+// ---------------------------------------------------------------------------
+if (V2_S02_START_28_IDS.length !== 28) {
+  throw new Error(`Expected 28 s02 start nodes, got ${V2_S02_START_28_IDS.length}`);
+}
+if (V2_BASE_40_IDS.length !== 40) {
+  throw new Error(`Expected 40 base nodes, got ${V2_BASE_40_IDS.length}`);
+}
+if (V2_S03_END_28_IDS.length !== 28) {
+  throw new Error(`Expected 28 s03 end nodes, got ${V2_S03_END_28_IDS.length}`);
+}
+if (V2_MCARDLE_50_IDS.length !== 50) {
+  throw new Error(`Expected 50 McArdle nodes, got ${V2_MCARDLE_50_IDS.length}`);
+}
+
+function segsCross(a: V2Node, b: V2Node, c: V2Node, d: V2Node): boolean {
+  const det = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+  if (Math.abs(det) < 1e-6) return false;
+  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / det;
+  const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / det;
+  return t > 0.01 && t < 0.99 && u > 0.01 && u < 0.99;
+}
+
+for (let i = 0; i < V2_TREE.edges.length; i++) {
+  for (let j = i + 1; j < V2_TREE.edges.length; j++) {
+    const e1 = V2_TREE.edges[i];
+    const e2 = V2_TREE.edges[j];
+    if (e1.from === e2.from || e1.from === e2.to || e1.to === e2.from || e1.to === e2.to) continue;
+    if (
+      segsCross(
+        V2_TREE.byId.get(e1.from)!,
+        V2_TREE.byId.get(e1.to)!,
+        V2_TREE.byId.get(e2.from)!,
+        V2_TREE.byId.get(e2.to)!
+      )
+    ) {
+      throw new Error(`V2 edge crossing: ${e1.from}-${e1.to} vs ${e2.from}-${e2.to}`);
+    }
+  }
+}
+
+// Max degree <= 3 across ALL nodes
+{
+  const deg = new Map<string, number>();
+  for (const n of V2_TREE.nodes) deg.set(n.id, 0);
+  for (const e of V2_TREE.edges) {
+    deg.set(e.from, (deg.get(e.from) ?? 0) + 1);
+    deg.set(e.to, (deg.get(e.to) ?? 0) + 1);
+  }
+  for (const [id, d] of deg.entries()) {
+    if (d > 3) throw new Error(`V2 node "${id}" has degree ${d} (> 3)`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phosphorylase 4-unit branch-point stop rule (asserted across every scene)
+// ---------------------------------------------------------------------------
+/**
+ * Count units past the nearest branch point (node with degree >= 3 in presentIds)
+ * starting from `tipId` and walking toward its parent (including tipId, excluding
+ * the branch point itself).
+ */
+export function unitsPastNearestBranch(presentIds: Set<string>, tipId: string): number {
+  let count = 0;
+  let curr: string | null = tipId;
+  while (curr !== null) {
+    const node = V2_TREE.byId.get(curr);
+    if (!node) throw new Error(`Unknown V2 tree node: ${curr}`);
+    let children = 0;
+    for (const e of V2_TREE.edges) {
+      if (e.from === curr && presentIds.has(e.to)) children++;
+    }
+    const hasParent = node.parent !== null && presentIds.has(node.parent);
+    const deg = children + (hasParent ? 1 : 0);
+    if (count > 0 && deg >= 3) {
+      return count;
+    }
+    count++;
+    curr = hasParent ? node.parent : null;
+  }
+  return count;
+}
+
+/** Throw if clipping `clipId` from `presentBeforeClip` leaves fewer than `minRemaining` units past a branch point. */
+export function assertPhosphorylaseClipAllowed(
+  sceneLabel: string,
+  presentBeforeClip: Set<string>,
+  clipId: string,
+  minRemaining = 4
+): void {
+  if (!presentBeforeClip.has(clipId)) {
+    throw new Error(`[${sceneLabel}] Phosphorylase tried to clip absent node "${clipId}"`);
+  }
+  let children = 0;
+  for (const e of V2_TREE.edges) {
+    if (e.from === clipId && presentBeforeClip.has(e.to)) children++;
+  }
+  if (children > 0) {
+    throw new Error(
+      `[${sceneLabel}] Phosphorylase tried to clip non-tip node "${clipId}" (${children} child(ren) attached)`
+    );
+  }
+  const distBefore = unitsPastNearestBranch(presentBeforeClip, clipId);
+  const remaining = distBefore - 1;
+  if (remaining < minRemaining) {
+    throw new Error(
+      `[${sceneLabel}] Phosphorylase clipped "${clipId}" leaving only ${remaining} units past its branch point (must be >= ${minRemaining})`
+    );
+  }
+}
+
+/**
+ * Walk a chronological sequence of add/clip operations and assert that every clip
+ * keeps at least `minRemaining` units past its nearest branch point, and every add
+ * attaches to a present parent.
+ */
+export function assertClipSequence(
+  sceneLabel: string,
+  initialIds: string[],
+  ops: Array<{ type: "add" | "clip"; id: string }>,
+  minRemaining = 4
+): void {
+  const s = new Set(initialIds);
+  for (const op of ops) {
+    if (op.type === "add") {
+      if (s.has(op.id)) {
+        throw new Error(`[${sceneLabel}] Synthase tried to add already-present node "${op.id}"`);
+      }
+      const p = V2_TREE.byId.get(op.id)?.parent;
+      if (p && !s.has(p)) {
+        throw new Error(`[${sceneLabel}] Synthase tried to add "${op.id}" with missing parent "${p}"`);
+      }
+      s.add(op.id);
+    } else {
+      assertPhosphorylaseClipAllowed(sceneLabel, s, op.id, minRemaining);
+      s.delete(op.id);
+    }
+  }
+}
+
+// Module-load assertions for every scene's clipping sequence
+assertClipSequence("s01", V2_BASE_40_IDS, [
+  { type: "add", id: "lu_6" },
+  { type: "clip", id: "ru_9" },
+]);
+assertClipSequence(
+  "s03",
+  V2_BASE_40_IDS,
+  V2_S03_CLIP_12.map((id) => ({ type: "clip" as const, id }))
+);
+assertClipSequence("s04", V2_S03_END_28_IDS, [
+  ...V2_S04_CELL_CLIPS.map((id) => ({ type: "clip" as const, id })),
+  ...V2_S04_SYNTH_ADDS.map((id) => ({ type: "add" as const, id })),
+]);
+assertClipSequence("s05-left", V2_BASE_40_IDS, [
+  { type: "clip", id: "ru_9" },
+  { type: "clip", id: "rd_9" },
+  { type: "add", id: "lu_6" },
+]);
+assertClipSequence("s08", V2_BASE_40_IDS, [
+  { type: "add", id: "lu_6" },
+  { type: "clip", id: "ru_9" },
+  { type: "add", id: "mb_5" },
+  { type: "add", id: "ld_5" },
+  { type: "add", id: "ru_9" },
+  { type: "add", id: "ru_10" },
+  { type: "clip", id: "ru_10" },
+  { type: "clip", id: "rd_9" },
+  { type: "clip", id: "ld_5" },
+]);
+assertClipSequence("s09-liver", V2_BASE_40_IDS, [
+  { type: "clip", id: "ru_9" },
+  { type: "clip", id: "rd_9" },
+  { type: "clip", id: "ru_8" },
+  { type: "clip", id: "rd_8" },
+]);
+assertClipSequence("s10", V2_BASE_40_IDS, [
+  { type: "add", id: "lu_6" },
+  { type: "add", id: "mb_5" },
+  { type: "add", id: "ru_10" },
+  { type: "clip", id: "ru_10" },
+  { type: "clip", id: "rd_9" },
+  { type: "clip", id: "lu_6" },
+  { type: "add", id: "rd_9" },
+  { type: "clip", id: "mb_5" },
+]);
+
+// ===== scenes.tsx =====
+import React, { useMemo } from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  ActorDefs,
+  CarrierHandle,
+  CounterReadout,
+  Glucose1Phosphate,
+  HandGrip,
+  LinkBond,
+  PALETTE,
+  PhosphateBall,
+  PhosphorylaseEnzyme,
+  ScreenLabel,
+  SugarUnit,
+  SynthaseEnzyme,
+} from "./actors";
+import { mulberry32 } from "./treeData";
+import {
+  COMPACT_BASE_BOUNDS,
+  COMPACT_MCARDLE_BOUNDS,
+  COMPACT_TREE,
+  COMPACT_UNIT_SCALE,
+  compactParentIdOf,
+  getCompactPos,
+} from "./compactTree";
+import {
+  V2_BASE_40_IDS,
+  V2_BASE_BOUNDS,
+  V2_MCARDLE_50_IDS,
+  V2_MCARDLE_BOUNDS,
+  V2_S02_ADD_12,
+  V2_S02_START_28_IDS,
+  V2_S03_CLIP_12,
+  V2_S03_END_28_IDS,
+  V2_S04_CELL_CLIPS,
+  V2_S04_SYNTH_ADDS,
+  V2_S07_ADD_10,
+  V2_TREE,
+  assertClipSequence,
+  getV2Pos,
+  type V2Node,
+} from "./treeV2";
+
+// Muscle plate zoom so striated bands sit cleanly at top (~0..192) & bottom (~886..1080),
+// giving a wide clear painted cream channel from y = 196 to y = 880 (684 px tall).
+const MUSCLE_SCALE = 1.22;
+
+// ---------------------------------------------------------------------------
+// Shared visual helpers
+// ---------------------------------------------------------------------------
+
+/** Full-bleed background painting with optional calm drift or muscle-fiber flex. */
+const BgPlate: React.FC<{
+  src: string;
+  opacity?: number;
+  scale?: number;
+  scaleX?: number;
+  scaleY?: number;
+  tx?: number;
+  ty?: number;
+}> = ({ src, opacity = 1, scale = MUSCLE_SCALE, scaleX, scaleY, tx = 0, ty = 0 }) => {
+  const sx = scaleX ?? scale;
+  const sy = scaleY ?? scale;
+  return (
+    <Img
+      data-background="true"
+      src={src}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 1920,
+        height: 1080,
+        objectFit: "cover",
+        opacity,
+        transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`,
+        transformOrigin: "50% 50%",
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+/** Subtle muscle-fiber shortening/lengthening factor while keeping safe margins intact. */
+function muscleFlexScale(frame: number, startFrame: number, endFrame: number, cycles = 2.5, amp = 0.032): number {
+  if (frame < startFrame || frame > endFrame) return 1.0;
+  const env = Math.sin(clamp((frame - startFrame) / Math.max(1, endFrame - startFrame)) * Math.PI);
+  const wave = Math.sin(((frame - startFrame) / Math.max(1, endFrame - startFrame)) * Math.PI * 2 * cycles);
+  return 1.0 + wave * amp * env;
+}
+
+/** Render a V2 glycogen tree for an exact set of joined node IDs. */
+const V2TreeLayer: React.FC<{
+  joinedIds: Set<string>;
+  globalFrame: number;
+  swayAmp?: number;
+  nodeOffset?: (node: V2Node) => { dx: number; dy: number } | null;
+  countedAttr?: string;
+  opacity?: number;
+}> = ({ joinedIds, globalFrame, swayAmp = 1.0, nodeOffset, countedAttr, opacity = 1 }) => {
+  const positions = useMemo(() => {
+    const map = new Map<string, { x: number; y: number }>();
+    for (const n of V2_TREE.nodes) {
+      if (!joinedIds.has(n.id)) continue;
+      const base = getV2Pos(n.id, globalFrame, swayAmp);
+      const extra = nodeOffset ? nodeOffset(n) : null;
+      map.set(n.id, {
+        x: base.x + (extra?.dx ?? 0),
+        y: base.y + (extra?.dy ?? 0),
+      });
+    }
+    return map;
+  }, [joinedIds, globalFrame, swayAmp, nodeOffset]);
+
+  return (
+    <g opacity={opacity}>
+      {V2_TREE.edges.map((e) => {
+        const a = positions.get(e.from);
+        const b = positions.get(e.to);
+        if (!a || !b) return null;
+        return <LinkBond key={`${e.from}-${e.to}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} />;
+      })}
+      {V2_TREE.nodes.map((n) => {
+        const p = positions.get(n.id);
+        if (!p) return null;
+        return <SugarUnit key={n.id} x={p.x} y={p.y} dataCounted={countedAttr} />;
+      })}
+    </g>
+  );
+};
+
+/**
+ * Smooth tip-to-tip enzyme trajectory: finishes each unit at anchors[i],
+ * holds briefly, then glides in ~glideDur frames along a gentle arc to anchors[i+1].
+ */
+function computeTipGlide(
+  frame: number,
+  eventFrames: number[],
+  anchors: Array<{ x: number; y: number }>,
+  opts: {
+    holdAfter?: number;
+    glideDur?: number;
+    arcDx?: number;
+  } = {}
+): { x: number; y: number } {
+  const holdAfter = opts.holdAfter ?? 3;
+  const glideDur = opts.glideDur ?? 11;
+  const arcDx = opts.arcDx ?? 0;
+  const n = eventFrames.length;
+  if (n === 0 || anchors.length === 0) return { x: 0, y: 0 };
+  const done = eventFrames.filter((f) => frame >= f).length;
+  if (done === 0) return anchors[0];
+  const fromIdx = done - 1;
+  const toIdx = Math.min(done, anchors.length - 1);
+  if (toIdx === fromIdx) return anchors[fromIdx];
+  const fCurr = eventFrames[fromIdx];
+  let actualHold = holdAfter;
+  let actualDur = glideDur;
+  if (done < n) {
+    const gap = eventFrames[done] - fCurr;
+    if (gap <= glideDur) {
+      actualHold = 0;
+      actualDur = Math.max(1, gap - 1);
+    } else {
+      actualHold = Math.max(0, Math.min(holdAfter, gap - glideDur - 1));
+    }
+  }
+  const rawT = progress(frame, fCurr + actualHold, actualDur);
+  const t = easeInOutCubic(rawT);
+  const lift = Math.sin(rawT * Math.PI);
+  return {
+    x: lerp(anchors[fromIdx].x, anchors[toIdx].x, t) + arcDx * lift,
+    y: lerp(anchors[fromIdx].y, anchors[toIdx].y, t),
+  };
+}
+
+/** Find the parent node id of a V2 tree node. */
+function parentIdOf(id: string): string {
+  const p = V2_TREE.byId.get(id)?.parent;
+  if (!p) throw new Error(`Node ${id} has no parent`);
+  return p;
+}
+
+/** Subtle vertical cell-wall divider separating two side-by-side muscles. */
+const MuscleDivider: React.FC<{ opacity: number; bottomY?: number }> = ({
+  opacity,
+  bottomY = 882,
+}) => {
+  if (opacity <= 0.005) return null;
+  const h = Math.max(0, bottomY - 196);
+  return (
+    <g opacity={opacity}>
+      <rect x={950} y={196} width={20} height={h} fill="#f7eedb" opacity={0.86} />
+      <line x1={950} y1={196} x2={950} y2={bottomY} stroke={PALETTE.sepia} strokeWidth={2.0} opacity={0.44} />
+      <line x1={970} y1={196} x2={970} y2={bottomY} stroke={PALETTE.sepia} strokeWidth={2.0} opacity={0.44} />
+    </g>
+  );
+};
+
+/** One-way chevron arrow used cleanly beside the input & output streams in s10. */
+const OneWayChevron: React.FC<{
+  x: number;
+  y: number;
+  color: string;
+  opacity?: number;
+  length?: number;
+  strokeWidth?: number;
+  headLen?: number;
+  headHalfH?: number;
+  direction?: "right" | "left";
+}> = ({
+  x,
+  y,
+  color,
+  opacity = 0.82,
+  length = 220,
+  strokeWidth = 10,
+  headLen = 34,
+  headHalfH = 22,
+  direction = "right",
+}) => {
+  if (opacity <= 0.005) return null;
+  const flip = direction === "left" ? " scale(-1 1)" : "";
+  const half = length / 2;
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})${flip}`} opacity={opacity}>
+      <line
+        x1={-half}
+        y1={0}
+        x2={half - 10}
+        y2={0}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      <path
+        d={`M ${(half - headLen).toFixed(1)} ${(-headHalfH).toFixed(1)} L ${half.toFixed(1)} 0 L ${(half - headLen).toFixed(1)} ${headHalfH.toFixed(1)}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+interface EnzymeWaypoint {
+  /** Frame when the enzyme arrives at this waypoint (holding here until next.leaveAt). */
+  arriveAt: number;
+  /** Frame when the enzyme begins gliding toward the next waypoint. */
+  leaveAt: number;
+  x: number;
+  y: number;
+  /** Facing multiplier: +1 default, -1 flipped horizontally. Smoothly turns during glide. */
+  facingX: number;
+  /** Optional vertical arc offset applied mid-glide (negative arcs above tree, positive below). */
+  arcY?: number;
+  /** Optional horizontal arc offset applied mid-glide. */
+  arcX?: number;
+}
+
+/**
+ * Deterministic multi-waypoint enzyme glider.
+ * - Never changes enzyme width (`facingX` is strictly +1 or -1).
+ * - On same-side moves, glides smoothly over >= 12 frames.
+ * - When changing sides (`a.facingX !== b.facingX`), drifts slightly outward beside
+ *   the tree while fading out (~8 frames), never passes over the chains, and fades back
+ *   in (~8 frames) beside the new tip already facing it.
+ */
+function sampleEnzymeTrack(
+  frame: number,
+  waypoints: EnzymeWaypoint[]
+): { x: number; y: number; facingX: number; opacity: number } {
+  if (waypoints.length === 0) return { x: 0, y: 0, facingX: 1, opacity: 1 };
+  if (frame <= waypoints[0].leaveAt) {
+    return { x: waypoints[0].x, y: waypoints[0].y, facingX: waypoints[0].facingX, opacity: 1 };
+  }
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const a = waypoints[i];
+    const b = waypoints[i + 1];
+    if (frame <= b.arriveAt) {
+      const dur = Math.max(1, b.arriveAt - a.leaveAt);
+      const elapsed = frame - a.leaveAt;
+      if (a.facingX !== b.facingX) {
+        const fadeDur = Math.min(8, dur / 2);
+        const outDirA = a.x < 960 ? -1 : 1;
+        const outDirB = b.x < 960 ? -1 : 1;
+        const drift = 30;
+        if (elapsed <= fadeDur) {
+          const u = easeOutCubic(clamp(elapsed / Math.max(1, fadeDur)));
+          return {
+            x: a.x + outDirA * drift * u,
+            y: a.y,
+            facingX: a.facingX,
+            opacity: 1 - u,
+          };
+        }
+        const rem = b.arriveAt - frame;
+        if (rem <= fadeDur) {
+          const v = easeOutCubic(clamp(1 - rem / Math.max(1, fadeDur)));
+          return {
+            x: b.x + outDirB * drift * (1 - v),
+            y: b.y,
+            facingX: b.facingX,
+            opacity: v,
+          };
+        }
+        return {
+          x: b.x + outDirB * drift,
+          y: b.y,
+          facingX: b.facingX,
+          opacity: 0,
+        };
+      }
+      const rawT = clamp(elapsed / dur);
+      const t = easeInOutCubic(rawT);
+      const lift = Math.sin(rawT * Math.PI);
+      return {
+        x: lerp(a.x, b.x, t) + (b.arcX ?? 0) * lift,
+        y: lerp(a.y, b.y, t) + (b.arcY ?? 0) * lift,
+        facingX: a.facingX,
+        opacity: 1,
+      };
+    }
+    if (frame <= b.leaveAt) {
+      return { x: b.x, y: b.y, facingX: b.facingX, opacity: 1 };
+    }
+  }
+  const last = waypoints[waypoints.length - 1];
+  return { x: last.x, y: last.y, facingX: last.facingX, opacity: 1 };
+}
+
+/** Hand grip badge centered neatly over the muscle divider (s05 & s07). */
+const DividerHandBadge: React.FC<{
+  openSrc: string;
+  squeezedSrc: string;
+  frame: number;
+  transitions: Array<[number, "open" | "squeezed"]>;
+  opacity: number;
+  shakeX?: number;
+  cx?: number;
+  cy?: number;
+  size?: number;
+}> = ({ openSrc, squeezedSrc, frame, transitions, opacity, shakeX = 0, cx = 960, cy = 534, size = 240 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: cx - size / 2 + shakeX,
+        top: cy - size / 2,
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        overflow: "hidden",
+        backgroundColor: "#f8efdc",
+        border: "4.5px solid #6b4e38",
+        boxShadow: "0 5px 18px rgba(58, 36, 20, 0.24)",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <HandGrip
+        openSrc={openSrc}
+        squeezedSrc={squeezedSrc}
+        frame={frame}
+        transitions={transitions}
+        x={0}
+        y={6}
+        size={size}
+        maskBottom={false}
+      />
+    </div>
+  );
+};
+
+/** Render the taller compact glycogen tree for side-by-side comparisons (s05, s06_hold, s07). */
+const CompactTreeLayer: React.FC<{
+  joinedIds: Set<string>;
+  globalFrame: number;
+  swayAmp?: number;
+  countedAttr?: string;
+  opacity?: number;
+  goldRimIds?: Set<string>;
+}> = ({ joinedIds, globalFrame, swayAmp = 0.85, countedAttr, opacity = 1, goldRimIds }) => {
+  const positions = useMemo(() => {
+    const map = new Map<string, { x: number; y: number }>();
+    for (const n of COMPACT_TREE.nodes) {
+      if (!joinedIds.has(n.id)) continue;
+      map.set(n.id, getCompactPos(n.id, globalFrame, swayAmp));
+    }
+    return map;
+  }, [joinedIds, globalFrame, swayAmp]);
+
+  return (
+    <g opacity={opacity}>
+      {COMPACT_TREE.edges.map((e) => {
+        const a = positions.get(e.from);
+        const b = positions.get(e.to);
+        if (!a || !b) return null;
+        return (
+          <LinkBond
+            key={`${e.from}-${e.to}`}
+            x1={a.x}
+            y1={a.y}
+            x2={b.x}
+            y2={b.y}
+            strokeWidth={7.0}
+            goldTint={goldRimIds?.has(e.to)}
+          />
+        );
+      })}
+      {COMPACT_TREE.nodes.map((n) => {
+        const p = positions.get(n.id);
+        if (!p) return null;
+        return (
+          <SugarUnit
+            key={n.id}
+            x={p.x}
+            y={p.y}
+            scale={COMPACT_UNIT_SCALE}
+            goldRim={goldRimIds?.has(n.id)}
+            dataCounted={countedAttr}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+/** Shared definitions for biopsy sample discs (s05, s06_hold, s07). */
+const DISC_R = 266;
+const DISC_LEFT_X = 476;
+const DISC_RIGHT_X = 1444;
+const DISC_Y = 528;
+const DISC_TREE_SCALE = 0.67;
+const CMP_SCALE = 0.76;
+const CMP_LEFT_X = 472;
+const CMP_RIGHT_X = 1404;
+const CMP_Y = 492;
+
+const SampleDiscDefs: React.FC = () => (
+  <defs>
+    <radialGradient id="v2-sample-frost" cx="44%" cy="38%" r="64%">
+      <stop offset="0%" stopColor="#fffdf7" stopOpacity="0.98" />
+      <stop offset="48%" stopColor="#f5ead4" stopOpacity="0.98" />
+      <stop offset="82%" stopColor="#e8d6b7" stopOpacity="0.99" />
+      <stop offset="100%" stopColor="#dfcaa5" stopOpacity="1" />
+    </radialGradient>
+    <radialGradient id="v2-sample-clear" cx="42%" cy="34%" r="66%">
+      <stop offset="0%" stopColor="#fffaf0" stopOpacity="0.97" />
+      <stop offset="68%" stopColor="#f6e7c9" stopOpacity="0.97" />
+      <stop offset="100%" stopColor="#ecd7b1" stopOpacity="0.99" />
+    </radialGradient>
+    <clipPath id="v2-left-disc-clip">
+      <circle cx={DISC_LEFT_X} cy={DISC_Y} r={DISC_R - 4} />
+    </clipPath>
+    <clipPath id="v2-right-disc-clip">
+      <circle cx={DISC_RIGHT_X} cy={DISC_Y} r={DISC_R - 4} />
+    </clipPath>
+    <clipPath id="v2-right-partial-clip">
+      {/* Shows only the outer left and outer right edges of the right muscle tree?
+          Even clearer: masks off a wide center veil so viewer sees BOTH tips working
+          but cannot tell the total size of the right tree. */}
+      <rect x={972} y={196} width={948} height={686} />
+    </clipPath>
+    <clipPath id="v2-tube-zoom-clip">
+      <circle cx={1624} cy={524} r={168} />
+    </clipPath>
+    <radialGradient id="v2-veil-radial" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stopColor="#f5ead4" stopOpacity="0.99" />
+      <stop offset="52%" stopColor="#f5ead4" stopOpacity="0.96" />
+      <stop offset="78%" stopColor="#f5ead4" stopOpacity="0.62" />
+      <stop offset="100%" stopColor="#f5ead4" stopOpacity="0" />
+    </radialGradient>
+  </defs>
+);
+
+const FrostedDiscFace: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  frostOpacity: number;
+  questionOpacity?: number;
+  driftPhase?: number;
+  clipId: string;
+}> = ({ cx, cy, r, frostOpacity, questionOpacity = frostOpacity, driftPhase = 0, clipId }) => {
+  if (frostOpacity <= 0.005 && questionOpacity <= 0.005) return null;
+  const dx = Math.sin(driftPhase) * 16;
+  const dy = Math.cos(driftPhase * 0.72) * 9;
+  return (
+    <g>
+      {frostOpacity > 0.005 ? (
+        <g opacity={frostOpacity} clipPath={`url(#${clipId})`}>
+          <circle cx={cx} cy={cy} r={r} fill="url(#v2-sample-frost)" />
+          <ellipse cx={cx - 66 + dx} cy={cy - 62 + dy} rx={r * 0.7} ry={r * 0.42} fill="#ffffff" opacity={0.44} />
+          <ellipse cx={cx + 62 - dx * 0.8} cy={cy + 70 - dy * 0.6} rx={r * 0.76} ry={r * 0.44} fill="#e4cea8" opacity={0.34} />
+          <ellipse cx={cx + dx * 0.45} cy={cy + dy * 0.75} rx={r * 0.84} ry={r * 0.26} fill="#fbf4e6" opacity={0.36} />
+        </g>
+      ) : null}
+      {questionOpacity > 0.005 ? (
+        <text
+          x={cx}
+          y={cy + 56}
+          textAnchor="middle"
+          fontSize={160}
+          fontWeight={700}
+          fill="#3a2a1e"
+          opacity={questionOpacity * 0.92}
+          fontFamily="system-ui, -apple-system, sans-serif"
+          data-safe-check="true"
+        >
+          ?
+        </text>
+      ) : null}
+    </g>
+  );
+};
+
+const DiscRim: React.FC<{ cx: number; cy: number; r: number; opacity?: number }> = ({
+  cx,
+  cy,
+  r,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <g opacity={opacity} pointerEvents="none">
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke={PALETTE.sepia} strokeWidth={4.6} opacity={0.78} />
+      <circle cx={cx} cy={cy} r={r - 5.2} fill="none" stroke="#fffaf0" strokeWidth={2.4} opacity={0.82} />
+      <path
+        d={`M ${(cx - r * 0.72).toFixed(1)} ${(cy - r * 0.52).toFixed(1)} A ${(r * 0.88).toFixed(1)} ${(r * 0.88).toFixed(1)} 0 0 1 ${(cx - r * 0.06).toFixed(1)} ${(cy - r * 0.89).toFixed(1)}`}
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth={7}
+        strokeLinecap="round"
+        opacity={0.44}
+      />
+    </g>
+  );
+};
+
+/** Exact choice labels from script.json for s05 & s06_hold. */
+const V2_CHOICES = ["Less than usual", "About usual", "More than usual"] as const;
+const V2_CHOICE_X = [356, 960, 1564] as const;
+
+const V2_LESS_PREVIEW_IDS = new Set([
+  "c0", "c1", "c2", "c3",
+  "ru_0", "ru_1", "ru_2", "ru_3",
+  "rd_0", "rd_1", "rd_2", "rd_3",
+  "lu_0", "lu_1", "lu_2",
+  "mb_0", "mb_1",
+  "ld_0", "ld_1", "ld_2",
+]);
+const V2_USUAL_PREVIEW_IDS = new Set(V2_BASE_40_IDS);
+const V2_MORE_PREVIEW_IDS = new Set(V2_MCARDLE_50_IDS);
+const V2_PREVIEW_SETS = [
+  V2_LESS_PREVIEW_IDS,
+  V2_USUAL_PREVIEW_IDS,
+  V2_MORE_PREVIEW_IDS,
+] as const;
+
+/** Equal-weight sample-preview medallions showing less / usual / more silhouettes at one scale. */
+const ChoicePreviewRow: React.FC<{
+  opacities: [number, number, number];
+  cy?: number;
+  r?: number;
+}> = ({ opacities, cy = 960, r = 59 }) => {
+  const box = (r + 5) * 2;
+  const s = 0.102;
+  const cxTree = COMPACT_MCARDLE_BOUNDS.cx;
+  const cyTree = COMPACT_MCARDLE_BOUNDS.cy;
+  return (
+    <>
+      {V2_PREVIEW_SETS.map((idSet, i) => {
+        const op = opacities[i];
+        if (op <= 0.005) return null;
+        const sc = lerp(0.84, 1.0, op);
+        return (
+          <div
+            key={`choice-preview-${i}`}
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: V2_CHOICE_X[i] - box / 2,
+              top: cy - box / 2,
+              width: box,
+              height: box,
+              opacity: op,
+              transform: `scale(${sc.toFixed(4)})`,
+              transformOrigin: "50% 50%",
+              pointerEvents: "none",
+            }}
+          >
+            <svg width={box} height={box} viewBox={`${-box / 2} ${-box / 2} ${box} ${box}`}>
+              <circle
+                cx={0}
+                cy={0}
+                r={r}
+                fill="#f8efdc"
+                stroke="#6b4e38"
+                strokeWidth={4}
+              />
+              <circle
+                cx={0}
+                cy={0}
+                r={r - 4.5}
+                fill="none"
+                stroke="#fffaf0"
+                strokeWidth={2}
+                opacity={0.85}
+              />
+              <g transform={`scale(${s}) translate(${-cxTree} ${-cyTree})`}>
+                {COMPACT_TREE.edges.map((e) => {
+                  if (!idSet.has(e.from) || !idSet.has(e.to)) return null;
+                  const a = COMPACT_TREE.byId.get(e.from)!;
+                  const b = COMPACT_TREE.byId.get(e.to)!;
+                  return (
+                    <line
+                      key={`${e.from}-${e.to}`}
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      stroke={PALETTE.sepia}
+                      strokeWidth={11}
+                      strokeLinecap="round"
+                    />
+                  );
+                })}
+                {COMPACT_TREE.nodes.map((n) => {
+                  if (!idSet.has(n.id)) return null;
+                  return (
+                    <circle
+                      key={n.id}
+                      cx={n.x}
+                      cy={n.y}
+                      r={18}
+                      fill="#fff7e2"
+                      stroke={PALETTE.sepia}
+                      strokeWidth={8}
+                    />
+                  );
+                })}
+              </g>
+            </svg>
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+const V2ChoiceRow: React.FC<{
+  opacities: [number, number, number];
+  top?: number;
+  highlightIndex?: number | null;
+}> = ({ opacities, top = 796, highlightIndex = null }) => (
+  <>
+    {V2_CHOICES.map((label, i) => {
+      const op = opacities[i];
+      if (op <= 0.005) return null;
+      const isHi = highlightIndex === i;
+      return (
+        <div
+          key={label}
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: V2_CHOICE_X[i],
+            top,
+            transform: "translateX(-50%)",
+            fontSize: 52,
+            fontWeight: isHi ? 700 : 600,
+            lineHeight: 1.14,
+            color: isHi ? PALETTE.synthDeep : PALETTE.ink,
+            whiteSpace: "nowrap",
+            borderBottom: isHi ? `4px solid ${PALETTE.synth}` : "none",
+            paddingBottom: isHi ? 4 : 0,
+            textShadow: `0 0 14px ${PALETTE.halo}, 0 0 8px ${PALETTE.halo}, 0 1px 3px rgba(249,241,223,0.95)`,
+            opacity: op,
+            pointerEvents: "none",
+          }}
+        >
+          {label}
+        </div>
+      );
+    })}
+  </>
+);
+
+// ---------------------------------------------------------------------------
+// s01: Hook (NO text at all!)
+// - Painted hand squeezes grip (1-frame pose swap!)
+// - Camera dives into muscle showing the 40-unit branching tree
+// - On "put sugar in": one glucose unit arrives on blue carrier and joins LEFT tip
+// - On "get it out again": one unit leaves RIGHT tip with teal phosphate
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, globalFrame, at, mediaSrc } = useScene();
+  const fSqueeze = at("squeezes");
+  const fInside = at("Inside that muscle");
+  const fTree = at("branching tree");
+  const fIn = at("put sugar in");
+  const fOut = at("get it out again");
+
+  const openSrc = mediaSrc("grip_open.png");
+  const squeezedSrc = mediaSrc("grip_squeezed.png");
+
+  const transitions: Array<[number, "open" | "squeezed"]> = [
+    [Math.max(2, fSqueeze - 5), "squeezed"],
+    [Math.max(30, fSqueeze + 30), "open"],
+    [Math.max(48, fInside - 16), "squeezed"],
+  ];
+
+  const toMuscle = easeInOutCubic(progress(frame, fInside - 4, 22));
+  const camScale = lerp(1.0, 1.07, easeInOutCubic(progress(frame, fTree - 8, 120)));
+
+  // Strictly sequential: gold synthase enters on "put sugar in", adds lu_6,
+  // and leaves COMPLETELY before green phosphorylase enters on "get it out again".
+  const synthEnter = Math.round(fIn - 22);
+  const joinFrame = Math.round(fIn + 10); // lu_6 joins left tip permanently!
+  const synthExitStart = Math.round(fIn + 22);
+  const synthExitDur = 12;
+  const synthGoneFrame = synthExitStart + synthExitDur; // opacity hits exact 0 here
+
+  const phosEnter = Math.max(Math.round(fOut - 6), synthGoneFrame + 6);
+  const clipFrame = Math.max(Math.round(fOut + 10), phosEnter + 12); // ru_9 leaves right tip permanently!
+
+  const joinedIds = useMemo(() => {
+    const s = new Set(V2_BASE_40_IDS);
+    if (frame >= joinFrame) s.add("lu_6");
+    if (frame >= clipFrame) s.delete("ru_9");
+    return s;
+  }, [frame, joinFrame, clipFrame]);
+
+  // Incoming UDP-glucose for the left join (leaves completely before synthase finishes exiting)
+  const lu6Pos = getV2Pos("lu_6", globalFrame);
+  const inStart = Math.max(fInside + 10, joinFrame - 42);
+  let inCarrier: { x: number; y: number; carrying: boolean; op: number } | null = null;
+  if (frame >= inStart && frame < joinFrame + 22) {
+    if (frame < joinFrame) {
+      const u = easeInOutCubic((frame - inStart) / Math.max(1, joinFrame - inStart));
+      inCarrier = {
+        x: lerp(lu6Pos.x - 240, lu6Pos.x, u),
+        y: lerp(lu6Pos.y - 60, lu6Pos.y, u),
+        carrying: true,
+        op: clamp(u * 2.8),
+      };
+    } else {
+      const u = easeInOutCubic((frame - joinFrame) / 22);
+      inCarrier = {
+        x: lerp(lu6Pos.x, lu6Pos.x - 260, u),
+        y: lerp(lu6Pos.y, lu6Pos.y + 45, u),
+        carrying: false,
+        op: clamp(1 - u * 1.15),
+      };
+    }
+  }
+
+  // Exiting glucose-1-phosphate on the right clip
+  let outG1P: { x: number; y: number; op: number } | null = null;
+  if (frame >= clipFrame && frame < clipFrame + 36) {
+    const sp = getV2Pos("ru_9", clipFrame);
+    const u = easeInOutCubic((frame - clipFrame) / 36);
+    outG1P = {
+      x: lerp(sp.x, sp.x + 260, u),
+      y: lerp(sp.y, sp.y - 32, u),
+      op: clamp(1 - Math.max(0, (u - 0.55) / 0.45)),
+    };
+  }
+
+  const synthOp = fadeWindow(frame, synthEnter, synthExitStart, 12, synthExitDur);
+  const phosOp = frame >= phosEnter ? fadeIn(frame, phosEnter, 10) : 0;
+  if (synthOp > 0 && phosOp > 0) {
+    throw new Error(
+      `s01: synthase (${synthOp.toFixed(3)}) and phosphorylase (${phosOp.toFixed(3)}) must never be on screen together (frame ${frame})`
+    );
+  }
+  const synthSlideIn = (1 - easeOutCubic(progress(frame, synthEnter, 12))) * 80;
+  const synthSlideOut = easeInOutCubic(progress(frame, synthExitStart, synthExitDur)) * 120;
+  const phosSlideIn = (1 - easeOutCubic(progress(frame, phosEnter, 10))) * 80;
+  const lu5Pos = getV2Pos("lu_5", globalFrame);
+  const ru9Pos = getV2Pos("ru_9", globalFrame);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f3e6cf", overflow: "hidden" }}>
+      <div style={{ position: "absolute", inset: 0, opacity: 1 - toMuscle }}>
+        <BgPlate src={mediaSrc("opening.jpg")} scale={1 + frame * 0.00018} />
+        <HandGrip
+          openSrc={openSrc}
+          squeezedSrc={squeezedSrc}
+          frame={frame}
+          transitions={transitions}
+          x={448}
+          y={152}
+          size={1024}
+          maskBottom={true}
+        />
+      </div>
+
+      <div style={{ position: "absolute", inset: 0, opacity: toMuscle }}>
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transform: `scale(${camScale.toFixed(4)})`,
+            transformOrigin: "50% 50%",
+          }}
+        >
+          <BgPlate src={mediaSrc("muscle.jpg")} scale={MUSCLE_SCALE} tx={-frame * 0.02} />
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+            <ActorDefs />
+            <V2TreeLayer joinedIds={joinedIds} globalFrame={globalFrame} />
+            {synthOp > 0.005 ? (
+              <SynthaseEnzyme
+                x={lu5Pos.x - 66 - synthSlideIn - synthSlideOut}
+                y={lu5Pos.y}
+                scale={1.18}
+                opacity={synthOp}
+              />
+            ) : null}
+            {inCarrier ? (
+              <CarrierHandle
+                x={inCarrier.x}
+                y={inCarrier.y}
+                carrying={inCarrier.carrying}
+                opacity={inCarrier.op}
+              />
+            ) : null}
+            {phosOp > 0.005 ? (
+              <PhosphorylaseEnzyme
+                x={ru9Pos.x + 68 + phosSlideIn}
+                y={ru9Pos.y}
+                jaw={frame >= clipFrame - 4 && frame < clipFrame + 8 ? 0.08 : 0.34}
+                scale={1.18}
+                opacity={phosOp}
+              />
+            ) : null}
+            {outG1P ? (
+              <Glucose1Phosphate x={outG1P.x} y={outG1P.y} opacity={outG1P.op} />
+            ) : null}
+          </svg>
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card (shared engine component)
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02: Tree grows 28 -> 40 on the LEFT tips through gold glycogen synthase
+//      1st unit (lu_2): slow, large close-up showing glucose -> blue carrier
+//      (UDP-glucose) -> gold synthase -> outer tip -> empty carrier leaves.
+//      Then 11 more units glide faster across all 3 left tips (lu, mb, ld).
+//      Counter "On the tree: N" (data-counter="tree", 28..40) + "Made-up count".
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, globalFrame, at, mediaSrc } = useScene();
+  const fGlyc = at("glycogen");
+  const fGlucEnters = at("glucose enters");
+  const fCarrier = at("attaches to a carrier");
+  const fUDP = at("UDP");
+  const fSynth = at("glycogen synthase");
+  const fTakesOff = at("takes glucose off");
+  const fAddsTip = at("adds it to an outer tip");
+  const fMadeUp = at("made up count");
+
+  // Schedule all 12 left-side additions (exact frames, strictly monotonic):
+  // Index 0 (lu_2) is the slow close-up unit landing right on "adds it to an outer tip"
+  const firstJoin = Math.round(fAddsTip + 4); // ~456
+  const fastStart = Math.round(firstJoin + 48); // ~504
+  const fastStep = 14; // 11 * 14 = 154 -> finishes at ~644 (< 672!)
+  const addFrames = useMemo(
+    () => V2_S02_ADD_12.map((_, i) => (i === 0 ? firstJoin : fastStart + (i - 1) * fastStep)),
+    [firstJoin, fastStart]
+  );
+
+  const addedCount = addFrames.filter((af) => frame >= af).length;
+  const joinedIds = useMemo(() => {
+    const s = new Set(V2_S02_START_28_IDS);
+    for (let i = 0; i < addedCount; i++) s.add(V2_S02_ADD_12[i]);
+    return s;
+  }, [addedCount]);
+
+  const treeCount = joinedIds.size;
+  if (treeCount !== 28 + addedCount) {
+    throw new Error(`s02 tree counter mismatch: ${treeCount} !== ${28 + addedCount}`);
+  }
+
+  // Camera: gentle push-in close-up on the left side (lu_2) during first slow transfer,
+  // then smoothly pulls back to 1.0x for the full 3-tip build-out (29 -> 40).
+  const camIn = easeInOutCubic(progress(frame, fGlucEnters - 18, 36));
+  const camOut = easeInOutCubic(progress(frame, firstJoin + 16, 34));
+  const camT = camIn * (1 - camOut);
+  const camScale = lerp(1.0, 1.56, camT);
+  const lu2Pos = getV2Pos("lu_2", globalFrame);
+  // Keep lu_2 area shifted right of center slightly so incoming left carrier sits comfortably inside frame
+  const focusX = lu2Pos.x - 105;
+  const focusY = lu2Pos.y + 42;
+  const camTx = (960 - focusX) * camT * (camScale / 1.56);
+  const camTy = (534 - focusY) * camT * (camScale / 1.56);
+
+  // Enzyme position: enters on "glycogen synthase" beside lu_1, then glides across all 3 left tips
+  const synthAnchors = V2_S02_ADD_12.map((id) => {
+    const parentPos = getV2Pos(parentIdOf(id), globalFrame);
+    return { x: parentPos.x - 66, y: parentPos.y };
+  });
+  const synthGlide = computeTipGlide(frame, addFrames, synthAnchors, {
+    holdAfter: 1,
+    glideDur: 12,
+    arcDx: -48,
+  });
+  const synthEnter = easeOutCubic(progress(frame, fSynth - 14, 22));
+  const synthDrawX = lerp(synthGlide.x - 170, synthGlide.x, synthEnter);
+  const synthPulse = addFrames.some((af) => frame >= af - 4 && frame <= af + 8) ? 1 : 0;
+
+  // First slow transfer actors:
+  // 1) Free glucose enters from far left (fGlucEnters .. fCarrier)
+  // 2) Blue carrier glides from lower-left and clicks onto glucose (fCarrier - 28 .. fCarrier + 4)
+  // 3) UDP-glucose glides right into synthase cleft (fUDP .. fTakesOff .. firstJoin)
+  // 4) Empty blue carrier leaves left (firstJoin .. firstJoin + 48)
+  const meetX = lu2Pos.x - 210;
+  const meetY = lu2Pos.y + 12;
+  const firstActive = frame >= fGlucEnters - 12 && frame < firstJoin + 54;
+  let firstSugar: { x: number; y: number; op: number } | null = null;
+  let firstCarrier: { x: number; y: number; op: number; carrying: boolean } | null = null;
+
+  if (firstActive) {
+    if (frame < fCarrier) {
+      const u = easeOutCubic(progress(frame, fGlucEnters - 12, Math.max(18, fCarrier - fGlucEnters + 12)));
+      firstSugar = { x: lerp(meetX - 240, meetX, u), y: lerp(meetY - 72, meetY, u), op: clamp(u * 2.5) };
+      const cu = easeOutCubic(progress(frame, fCarrier - 38, 38));
+      if (cu > 0) {
+        firstCarrier = {
+          x: lerp(meetX - 180, meetX, cu),
+          y: lerp(meetY + 135, meetY, cu),
+          op: clamp(cu * 2.5),
+          carrying: false,
+        };
+      }
+    } else if (frame < firstJoin) {
+      const u = easeInOutCubic(progress(frame, fTakesOff - 10, Math.max(18, firstJoin - fTakesOff + 10)));
+      firstCarrier = {
+        x: lerp(meetX, lu2Pos.x, u),
+        y: lerp(meetY, lu2Pos.y, u),
+        op: 1,
+        carrying: true,
+      };
+    } else {
+      const u = easeInOutCubic(progress(frame, firstJoin, 48));
+      firstCarrier = {
+        x: lerp(lu2Pos.x, meetX - 310, u),
+        y: lerp(lu2Pos.y, meetY + 95, u),
+        op: clamp(1 - u * 1.15),
+        carrying: false,
+      };
+    }
+  }
+
+  // Fast transfers (indices 1..11): blue UDP-glucose arrives from left, unloads at tip, empty leaves left
+  const fastCarriers: React.ReactNode[] = [];
+  for (let i = 1; i < V2_S02_ADD_12.length; i++) {
+    const af = addFrames[i];
+    const id = V2_S02_ADD_12[i];
+    const target = getV2Pos(id, af);
+    const inStart = af - 24;
+    if (frame >= inStart && frame < af + 26) {
+      if (frame < af) {
+        const u = easeInOutCubic((frame - inStart) / 24);
+        fastCarriers.push(
+          <CarrierHandle
+            key={`fc-in-${i}`}
+            x={lerp(target.x - 240, target.x, u)}
+            y={lerp(target.y + (i % 3 === 1 ? 0 : i % 3 === 2 ? 32 : -28), target.y, u)}
+            carrying={true}
+            opacity={clamp(u * 2.8)}
+          />
+        );
+      } else {
+        const u = easeInOutCubic((frame - af) / 26);
+        fastCarriers.push(
+          <CarrierHandle
+            key={`fc-out-${i}`}
+            x={lerp(target.x, target.x - 270, u)}
+            y={lerp(target.y, target.y + (i % 2 === 0 ? 44 : -34), u)}
+            carrying={false}
+            opacity={clamp(1 - u * 1.15)}
+          />
+        );
+      }
+    }
+  }
+
+  // Screen-space coordinates for clean leader-line labels during close-up
+  const worldToScreen = (wx: number, wy: number): [number, number] => [
+    960 + (wx - 960) * camScale + camTx,
+    534 + (wy - 534) * camScale + camTy,
+  ];
+
+  // Labels (<= 5 simultaneously, every word from script.json s02.labels!)
+  // Leader lines stay short (<= ~150 px), clear of synthase & chains, and fade before crossing/leaving.
+  const glycOp = fadeWindow(frame, fGlyc - 6, fMadeUp - 16, 12, 12);
+  const udpOp = fadeWindow(frame, fUDP - 8, fTakesOff - 8, 10, 10);
+  const synthLabelOp = fadeWindow(frame, fSynth - 8, firstJoin + 24, 10, 12);
+  const counterOp = fadeIn(frame, Math.max(firstJoin - 28, fAddsTip - 24), 12);
+
+  const carrierScr = firstCarrier ? worldToScreen(firstCarrier.x, firstCarrier.y) : [520, 520];
+  const synthScr = worldToScreen(synthDrawX, synthGlide.y);
+
+  // Short leader for UDP-glucose: sits directly below the carrier while parked before entering synthase
+  const udpLabelX = clamp(carrierScr[0] - 28, 220, 1680);
+  const udpLabelY = clamp(carrierScr[1] + 108, 360, 796);
+  const udpLeaderFrom: [number, number] = [udpLabelX, udpLabelY - 12];
+  const udpLeaderTo: [number, number] = [carrierScr[0] - 18, carrierScr[1] + 38];
+
+  // Anchor Glycogen synthase on quiet upper-left cream well clear of "Glycogen" (x=859..1061)
+  // and well above the gold enzyme throughout its close-up and initial glide.
+  const synthLabelX = 124;
+  const synthLabelY = 212;
+  const synthLeaderFrom: [number, number] = [synthLabelX + 340, synthLabelY + 60];
+  const synthLeaderTo: [number, number] = [synthScr[0] - 48, synthScr[1] - 78];
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f3e6cf", overflow: "hidden" }}>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: `translate(${camTx.toFixed(1)}px, ${camTy.toFixed(1)}px) scale(${camScale.toFixed(4)})`,
+          transformOrigin: "50% 50%",
+        }}
+      >
+        <BgPlate src={mediaSrc("muscle.jpg")} scale={MUSCLE_SCALE} tx={-frame * 0.008} />
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          <ActorDefs />
+          <V2TreeLayer joinedIds={joinedIds} globalFrame={globalFrame} countedAttr="tree" />
+          {synthEnter > 0.005 ? (
+            <SynthaseEnzyme
+              x={synthDrawX}
+              y={synthGlide.y}
+              pulse={synthPulse}
+              scale={1.18}
+              opacity={synthEnter}
+            />
+          ) : null}
+          {firstSugar ? <SugarUnit x={firstSugar.x} y={firstSugar.y} opacity={firstSugar.op} /> : null}
+          {firstCarrier ? (
+            <CarrierHandle
+              x={firstCarrier.x}
+              y={firstCarrier.y}
+              carrying={firstCarrier.carrying}
+              opacity={firstCarrier.op}
+            />
+          ) : null}
+          {fastCarriers}
+        </svg>
+      </div>
+
+      {/* Labels drawn outside camera transform so they stay >= 46 px and on quiet paint */}
+      <ScreenLabel
+        text="Glycogen"
+        x={960}
+        y={212}
+        align="center"
+        fontWeight={700}
+        opacity={glycOp}
+      />
+      <ScreenLabel
+        text="UDP-glucose"
+        x={udpLabelX}
+        y={udpLabelY}
+        align="center"
+        opacity={udpOp}
+        leaderFrom={udpLeaderFrom}
+        leaderTo={udpLeaderTo}
+      />
+      <ScreenLabel
+        text="Glycogen synthase"
+        x={synthLabelX}
+        y={synthLabelY}
+        color={PALETTE.synthDeep}
+        opacity={synthLabelOp}
+        leaderFrom={synthLeaderFrom}
+        leaderTo={synthLeaderTo}
+      />
+      <CounterReadout
+        prefix="On the tree:"
+        name="tree"
+        value={treeCount}
+        sublabel="Made-up count"
+        x={1796}
+        y={210}
+        align="right"
+        accentColor={PALETTE.synthDeep}
+        opacity={counterOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: Muscle works — fibers subtly shorten/lengthen. Green phosphorylase
+//      glides in at RIGHT, teal phosphate goes into cleft, unit leaves as
+//      glucose-1-phosphate. 1st one slow & large close-up, then 11 faster.
+//      40 down to 28, one at a time.
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, globalFrame, at, mediaSrc } = useScene();
+  const fWorks = at("muscle works");
+  const fPhos = at("glycogen phosphorylase");
+  const fPhosphate = at("phosphate");
+  const fClip = at("clip units");
+  const fG1P = at("glucose");
+  const fEnergy = at("energy");
+
+  const firstClip = Math.round(fClip + 14); // ~204
+  const fastStart = Math.round(fEnergy + 8); // ~360
+  const fastStep = 15; // 11 * 15 = 165 -> finishes at ~525 (< 554!)
+  const clipFrames = useMemo(
+    () => V2_S03_CLIP_12.map((_, i) => (i === 0 ? firstClip : fastStart + (i - 1) * fastStep)),
+    [firstClip, fastStart]
+  );
+
+  const clippedCount = clipFrames.filter((cf) => frame >= cf).length;
+  const joinedIds = useMemo(() => {
+    const s = new Set(V2_BASE_40_IDS);
+    for (let i = 0; i < clippedCount; i++) s.delete(V2_S03_CLIP_12[i]);
+    return s;
+  }, [clippedCount]);
+
+  const treeCount = joinedIds.size;
+  if (treeCount !== 40 - clippedCount) {
+    throw new Error(`s03 tree counter mismatch: ${treeCount} !== ${40 - clippedCount}`);
+  }
+
+  // Subtle muscle-fiber shortening/lengthening while working
+  const flex = muscleFlexScale(frame, Math.max(0, fWorks - 8), 540, 3.0, 0.036);
+
+  // Camera: close-up on RIGHT outer tip ru_9 for the first slow clip, then pulls back to 1.0x
+  const camIn = easeInOutCubic(progress(frame, fPhos - 14, 34));
+  const camOut = easeInOutCubic(progress(frame, fEnergy - 22, 34));
+  const camT = camIn * (1 - camOut);
+  const camScale = lerp(1.0, 1.54, camT);
+  const ru9Pos = getV2Pos("ru_9", globalFrame);
+  const focusX = ru9Pos.x + 88;
+  const focusY = ru9Pos.y + 44;
+  const camTx = (960 - focusX) * camT * (camScale / 1.54);
+  const camTy = (534 - focusY) * camT * (camScale / 1.54);
+
+  // Green phosphorylase glides in from right, rests on ru_9, then moves tip-to-tip on RIGHT chains
+  const phosAnchors = V2_S03_CLIP_12.map((id) => {
+    const p = getV2Pos(id, globalFrame);
+    return { x: p.x + 68, y: p.y };
+  });
+  const phosGlide = computeTipGlide(frame, clipFrames, phosAnchors, {
+    holdAfter: 2,
+    glideDur: 12,
+    arcDx: 48,
+  });
+  const phosEnter = easeOutCubic(progress(frame, fPhos - 12, 22));
+  const phosDrawX = lerp(phosGlide.x + 170, phosGlide.x, phosEnter);
+
+  // Jaw animation snaps on each clip frame
+  let jaw = 0.28;
+  for (const cf of clipFrames) {
+    const dt = cf - frame;
+    if (dt >= 0 && dt <= 16) {
+      jaw = dt < 4 ? lerp(0.06, 0.72, dt / 4) : 0.28 + Math.sin(((16 - dt) / 16) * Math.PI) * 0.44;
+    } else if (frame >= cf && frame < cf + 10) {
+      jaw = lerp(0.06, 0.28, (frame - cf) / 10);
+    }
+  }
+
+  // First slow phosphate ball entering cleft on "phosphate"
+  let firstP: { x: number; y: number; op: number } | null = null;
+  if (frame >= fPhosphate - 14 && frame < firstClip) {
+    const u = easeInOutCubic(progress(frame, fPhosphate - 14, Math.max(18, firstClip - fPhosphate + 14)));
+    firstP = {
+      x: lerp(ru9Pos.x + 210, ru9Pos.x + 30, u),
+      y: lerp(ru9Pos.y - 68, ru9Pos.y, u),
+      op: clamp(u * 2.8),
+    };
+  }
+
+  // First freed G1P pauses clearly beside ru_9 during "glucose-1-phosphate", then drifts right.
+  // Keep it at op = 1 well past the label's fade-out so the label never points at a fading/empty spot!
+  let firstG1P: { x: number; y: number; op: number } | null = null;
+  const g1pLabelFadeEnd = Math.round(fEnergy + 6); // label hits op=0 at fEnergy+6 (358)
+  const g1pDriftStart = Math.round(fEnergy + 2); // gentle drift starts right as label leaves
+  const g1pFadeStart = Math.round(fEnergy + 18); // unit stays op=1 until 12 frames AFTER label is gone!
+  const g1pEnd = Math.round(fEnergy + 52);
+  if (frame >= firstClip && frame < g1pEnd) {
+    const sp = getV2Pos("ru_9", firstClip);
+    const holdEnd = Math.round(fG1P + 46);
+    if (frame < holdEnd) {
+      const u = easeOutCubic(progress(frame, firstClip, Math.max(18, holdEnd - firstClip)));
+      firstG1P = {
+        x: lerp(sp.x + 12, sp.x + 104, u),
+        y: lerp(sp.y, sp.y - 24, u),
+        op: 1,
+      };
+    } else if (frame < g1pDriftStart) {
+      // Gentle tiny drift inside safe margin so the label tracks right above/below it cleanly
+      const u = (frame - holdEnd) / Math.max(1, g1pDriftStart - holdEnd);
+      firstG1P = {
+        x: lerp(sp.x + 104, sp.x + 114, u),
+        y: lerp(sp.y - 24, sp.y - 20, u),
+        op: 1,
+      };
+    } else {
+      const u = easeInOutCubic(progress(frame, g1pDriftStart, Math.max(18, g1pEnd - g1pDriftStart)));
+      const fadeOp = 1 - clamp((frame - g1pFadeStart) / Math.max(1, g1pEnd - g1pFadeStart));
+      firstG1P = {
+        x: lerp(sp.x + 114, sp.x + 360, u),
+        y: lerp(sp.y - 20, sp.y - 8, u),
+        op: fadeOp,
+      };
+    }
+  }
+
+  // Fast clips (indices 1..11): teal P enters, G1P exits right
+  const fastBalls: React.ReactNode[] = [];
+  const fastG1Ps: React.ReactNode[] = [];
+  for (let i = 1; i < V2_S03_CLIP_12.length; i++) {
+    const cf = clipFrames[i];
+    const tp = getV2Pos(V2_S03_CLIP_12[i], cf);
+    if (frame >= cf - 18 && frame < cf) {
+      const u = easeInOutCubic((frame - (cf - 18)) / 18);
+      fastBalls.push(
+        <PhosphateBall
+          key={`s3-p-${i}`}
+          x={lerp(tp.x + 190, tp.x + 30, u)}
+          y={lerp(tp.y + (i % 2 === 0 ? -56 : 56), tp.y, u)}
+          opacity={clamp(u * 2.8)}
+        />
+      );
+    }
+    if (frame >= cf && frame < cf + 38) {
+      const u = easeInOutCubic((frame - cf) / 38);
+      fastG1Ps.push(
+        <Glucose1Phosphate
+          key={`s3-g-${i}`}
+          x={lerp(tp.x + 18, tp.x + 360, u)}
+          y={lerp(tp.y, tp.y + (i % 2 === 0 ? -24 : 24), u)}
+          opacity={clamp(1 - Math.max(0, (u - 0.58) / 0.42))}
+        />
+      );
+    }
+  }
+
+  const worldToScreen = (wx: number, wy: number): [number, number] => [
+    960 + (wx - 960) * camScale + camTx,
+    534 + (wy - 534) * camScale + camTy,
+  ];
+  const phosScr = worldToScreen(phosDrawX, phosGlide.y);
+  const pScr = firstP ? worldToScreen(firstP.x, firstP.y) : [1400, 420];
+  const g1pScr = firstG1P ? worldToScreen(firstG1P.x, firstG1P.y) : [1480, 560];
+
+  // Keep every label within ~120-150 px of its object with a short clear leader line,
+  // and fade out before the enzyme glides away or the molecule leaves.
+  const phosLabelOp = fadeWindow(frame, fPhos - 6, firstClip - 2, 10, 8);
+  const pLabelOp = fadeWindow(frame, fPhosphate - 8, firstClip - 4, 8, 6);
+  const g1pLabelOp = firstG1P ? fadeWindow(frame, fG1P - 6, g1pLabelFadeEnd - 12, 10, 12) : 0;
+  const counterOp = fadeIn(frame, Math.max(fClip - 16, firstClip - 22), 12);
+
+  // Glycogen phosphorylase sits directly above the green enzyme while it is parked at ru_9
+  const phosLabelX = clamp(phosScr[0] - 40, 1140, 1520);
+  const phosLabelY = clamp(phosScr[1] - 205, 206, 460);
+  const phosLeaderFrom: [number, number] = [phosLabelX + 40, phosLabelY + 56];
+  const phosLeaderTo: [number, number] = [clamp(phosScr[0], 1100, 1680), clamp(phosScr[1] - 92, 290, 580)];
+
+  // Phosphate sits in wide quiet cream just right of the incoming teal phosphate ball (zero enzyme/tree overlap!)
+  const pLabelX = 1620;
+  const pLabelY = 310;
+  const pLeaderFrom: [number, number] = [1500, 336];
+  const pLeaderTo: [number, number] = [pScr[0] + 16, pScr[1] - 6];
+
+  // Glucose-1-phosphate tracks the freed unit directly beneath it with a vertical leader line
+  const g1pLabelX = clamp(g1pScr[0], 1200, 1605);
+  const g1pLabelY = clamp(g1pScr[1] + 92, 340, 740);
+  const g1pLeaderFrom: [number, number] = [g1pLabelX, g1pLabelY - 12];
+  const g1pLeaderTo: [number, number] = [g1pScr[0], g1pScr[1] + 34];
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f3e6cf", overflow: "hidden" }}>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: `translate(${camTx.toFixed(1)}px, ${camTy.toFixed(1)}px) scale(${camScale.toFixed(4)})`,
+          transformOrigin: "50% 50%",
+        }}
+      >
+        <BgPlate
+          src={mediaSrc("muscle.jpg")}
+          scaleX={MUSCLE_SCALE * flex}
+          scaleY={MUSCLE_SCALE * (2 - flex * 0.992)}
+          tx={-frame * 0.008}
+        />
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          <ActorDefs />
+          <V2TreeLayer joinedIds={joinedIds} globalFrame={globalFrame} countedAttr="tree" />
+          {phosEnter > 0.005 ? (
+            <PhosphorylaseEnzyme
+              x={phosDrawX}
+              y={phosGlide.y}
+              jaw={jaw}
+              scale={1.18}
+              opacity={phosEnter}
+            />
+          ) : null}
+          {firstP ? <PhosphateBall x={firstP.x} y={firstP.y} r={11} opacity={firstP.op} /> : null}
+          {firstG1P ? <Glucose1Phosphate x={firstG1P.x} y={firstG1P.y} opacity={firstG1P.op} /> : null}
+          {fastBalls}
+          {fastG1Ps}
+        </svg>
+      </div>
+
+      {/* Labels drawn outside camera transform in wide quiet cream bands */}
+      <ScreenLabel
+        text="Glycogen phosphorylase"
+        x={phosLabelX}
+        y={phosLabelY}
+        align="center"
+        color={PALETTE.phosDeep}
+        opacity={phosLabelOp}
+        leaderFrom={phosLeaderFrom}
+        leaderTo={phosLeaderTo}
+      />
+      <ScreenLabel
+        text="Phosphate"
+        x={pLabelX}
+        y={pLabelY}
+        align="center"
+        color={PALETTE.tealDeep}
+        opacity={pLabelOp}
+        leaderFrom={pLeaderFrom}
+        leaderTo={pLeaderTo}
+      />
+      <ScreenLabel
+        text="Glucose-1-phosphate"
+        x={g1pLabelX}
+        y={g1pLabelY}
+        align="center"
+        fixedNumberReason="chemical name"
+        opacity={g1pLabelOp}
+        leaderFrom={g1pLeaderFrom}
+        leaderTo={g1pLeaderTo}
+      />
+      <CounterReadout
+        prefix="On the tree:"
+        name="tree"
+        value={treeCount}
+        sublabel="Made-up count"
+        x={124}
+        y={210}
+        align="left"
+        accentColor={PALETTE.phosDeep}
+        opacity={counterOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: Living muscle — teal phosphate crowds green enzyme; few G1Ps slip away.
+//      On "It takes a test tube" (f331..f479 ONLY): clearly smaller tube inset
+//      glides in at right, labeled "Test tube only", crowded with G1P, adds
+//      two units to a short chain. On "In the cell": tube glides out and gold
+//      synthase works large at left.
+// ---------------------------------------------------------------------------
+const S04_CELL_PHOSPHATES = (() => {
+  const rng = mulberry32(4041);
+  // Crowd sits around the left-side phosphorylase tips (lu_5, mb_4, ld_4)
+  // Seed index 0 as a prominent upper-left crowd dot that the "Phosphate" leader line points to
+  const items: Array<{ x: number; y: number; phase: number; speed: number; delay: number }> = [
+    { x: 300, y: 318, phase: 0.4, speed: 0.7, delay: 4 },
+  ];
+  for (let i = 0; i < 480 && items.length < 22; i++) {
+    const x = 148 + rng() * 240;
+    const y = 300 + rng() * 440;
+    // Keep clear of the enzyme body center near (376,392), (365,540), (440,681)
+    if (Math.hypot(x - 376, y - 392) < 92) continue;
+    if (Math.hypot(x - 365, y - 540) < 92) continue;
+    if (Math.hypot(x - 440, y - 681) < 92) continue;
+    if (items.some((p) => Math.hypot(x - p.x, y - p.y) < 52)) continue;
+    items.push({ x, y, phase: rng() * Math.PI * 2, speed: 0.7 + rng() * 0.7, delay: rng() * 34 });
+  }
+  return items;
+})();
+
+const S04_TUBE_G1PS = (() => {
+  const rng = mulberry32(4042);
+  const items: Array<{ dx: number; dy: number; phase: number; pAng: number }> = [];
+  for (let i = 0; i < 200 && items.length < 13; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = 68 + rng() * 76;
+    const dx = Math.cos(a) * r;
+    const dy = Math.sin(a) * r;
+    if (dy > -48 && dy < 48 && dx < 62) continue; // keep clear of the short chain
+    if (items.some((p) => Math.hypot(dx - p.dx, dy - p.dy) < 42)) continue;
+    items.push({ dx, dy, phase: rng() * Math.PI * 2, pAng: -60 + rng() * 120 });
+  }
+  return items;
+})();
+
+const s04: React.FC = () => {
+  const { frame, globalFrame, at, mediaSrc } = useScene();
+  const fMoreP = at("far more phosphate");
+  const fG1P = at("glucose");
+  const fTube = at("It takes a test tube");
+  const fAdd = at("add units");
+  const fInCell = at("In the cell");
+  const fSynthJob = at("synthase's job");
+
+  // Seamless start from s03 ending 28-unit tree!
+  // ru and rd are already at the 4-unit limit beyond c3, so phosphorylase clips the
+  // 3 left arms that have 5 units past their branch points (lu_5, mb_4, ld_4).
+  // Clip 0 (lu_5) exits swiftly; clip 1 (mb_4) pauses clearly in quiet left paint
+  // during "glucose-1-phosphate" (fG1P=171); clip 2 (ld_4) exits swiftly.
+  const cellClipFrames = [Math.round(fMoreP - 52), Math.round(fG1P - 22), Math.round(fMoreP + 132)];
+  const cellClipIds = V2_S04_CELL_CLIPS;
+  const synthAddFrames = [Math.round(fInCell + 28), Math.round(fSynthJob + 18)];
+  const synthAddIds = V2_S04_SYNTH_ADDS;
+
+  const joinedIds = useMemo(() => {
+    const ops: Array<{ frame: number; type: "add" | "clip"; id: string }> = [
+      ...cellClipFrames.map((cf, i) => ({ frame: cf, type: "clip" as const, id: cellClipIds[i] })),
+      ...synthAddFrames.map((af, i) => ({ frame: af, type: "add" as const, id: synthAddIds[i] })),
+    ].sort((a, b) => a.frame - b.frame);
+    assertClipSequence("s04", V2_S03_END_28_IDS, ops);
+    const s = new Set(V2_S03_END_28_IDS);
+    for (const op of ops) {
+      if (frame >= op.frame) {
+        if (op.type === "add") s.add(op.id);
+        else s.delete(op.id);
+      }
+    }
+    return s;
+  }, [frame, fMoreP, fG1P, fInCell, fSynthJob]);
+
+  // Tube glides in cleanly on "It takes a test tube" and exits on "In the cell"
+  const tubeIn = easeOutCubic(progress(frame, fTube - 8, 22));
+  const tubeOut = easeInOutCubic(progress(frame, fInCell - 14, 22));
+  const tubeVis = tubeIn * (1 - tubeOut);
+  const tubeShiftX = (1 - tubeVis) * 680;
+
+  // Cell camera stays >= 1.02x so muscle.jpg always fills edge-to-edge with zero seam
+  // and keeps the left enzyme, tree, and teal phosphate crowd cleanly visible beside the tube inset.
+  const cellPanRight = easeInOutCubic(progress(frame, fTube - 10, 26)) * (1 - easeInOutCubic(progress(frame, fInCell - 12, 24)));
+  const toLeftSynth = easeInOutCubic(progress(frame, fInCell - 6, 26));
+  const cellScale = lerp(lerp(1.06, 1.02, cellPanRight), 1.24, toLeftSynth);
+  const cellTx = lerp(lerp(100, -10, cellPanRight), 160, toLeftSynth);
+  const cellTy = lerp(0, 0, toLeftSynth);
+
+  // Phosphorylase leaves s03's last tip (rd_4, right) via fade-out over 0..8 frames,
+  // then fades in beside lu_5 (left) over 8..16 frames (never changes width, never crosses chains).
+  const rd4Pos = getV2Pos("rd_4", globalFrame);
+  const phosAnchors = cellClipIds.map((id) => {
+    const p = getV2Pos(id, globalFrame);
+    return { x: p.x - 68, y: p.y };
+  });
+  const phosGlide = computeTipGlide(frame, cellClipFrames, phosAnchors, { holdAfter: 8, glideDur: 12, arcDx: -42 });
+  const s04PhosOut = frame < 8;
+  const s04PhosX = s04PhosOut
+    ? rd4Pos.x + 68 + 30 * easeOutCubic(frame / 8)
+    : frame < 16
+    ? phosGlide.x - 30 * (1 - easeOutCubic((frame - 8) / 8))
+    : phosGlide.x;
+  const s04PhosY = s04PhosOut ? rd4Pos.y : phosGlide.y;
+  const s04PhosFacing = s04PhosOut ? 1 : -1;
+  const s04PhosSwapOp = s04PhosOut
+    ? 1 - easeOutCubic(frame / 8)
+    : frame < 16
+    ? easeOutCubic((frame - 8) / 8)
+    : 1;
+
+  // Released G1Ps from living cell (exit LEFT): clip 1 (mb_4) pauses clearly in quiet paint beside its label!
+  const cellReleases: React.ReactNode[] = [];
+  let pausedG1PWorld: [number, number] | null = null;
+  cellClipFrames.forEach((cf, i) => {
+    const age = frame - cf;
+    if (i === 1) {
+      if (age >= 0 && age < 110) {
+        const sp = getV2Pos(cellClipIds[i], cf);
+        const holdX = sp.x - 210;
+        const holdY = sp.y + 82;
+        if (age < 22) {
+          const u = easeOutCubic(age / 22);
+          const gx = lerp(sp.x - 22, holdX, u);
+          const gy = lerp(sp.y, holdY, u);
+          pausedG1PWorld = [gx, gy];
+          cellReleases.push(<Glucose1Phosphate key="s4-cg-pause" x={gx} y={gy} pAngleDeg={180} opacity={1} />);
+        } else if (age < 76) {
+          pausedG1PWorld = [holdX, holdY];
+          cellReleases.push(<Glucose1Phosphate key="s4-cg-pause" x={holdX} y={holdY} pAngleDeg={180} opacity={1} />);
+        } else {
+          const u = easeInOutCubic((age - 76) / 34);
+          const gx = lerp(holdX, holdX - 240, u);
+          const gy = lerp(holdY, holdY + 12, u);
+          pausedG1PWorld = [gx, gy];
+          cellReleases.push(
+            <Glucose1Phosphate key="s4-cg-pause" x={gx} y={gy} pAngleDeg={180} opacity={clamp(1 - u * 1.15)} />
+          );
+        }
+      }
+    } else if (age >= 0 && age < 48) {
+      const sp = getV2Pos(cellClipIds[i], cf);
+      const u = easeInOutCubic(age / 48);
+      cellReleases.push(
+        <Glucose1Phosphate
+          key={`s4-cg-${i}`}
+          x={lerp(sp.x - 22, sp.x - 360, u)}
+          y={lerp(sp.y, sp.y - 30, u)}
+          pAngleDeg={180}
+          opacity={clamp(1 - Math.max(0, (u - 0.55) / 0.45))}
+        />
+      );
+    }
+  });
+
+  // Synthase on left during "In the cell"
+  const synthAnchors = synthAddIds.map((id) => {
+    const p = getV2Pos(parentIdOf(id), globalFrame);
+    return { x: p.x - 66, y: p.y };
+  });
+  const synthGlide = computeTipGlide(frame, synthAddFrames, synthAnchors, { holdAfter: 4, glideDur: 12, arcDx: -42 });
+  const synthOp = fadeIn(frame, fInCell - 6, 14);
+  const synthCarriers: React.ReactNode[] = [];
+  synthAddFrames.forEach((af, i) => {
+    const target = getV2Pos(synthAddIds[i], af);
+    if (frame >= af - 28 && frame < af + 26) {
+      if (frame < af) {
+        const u = easeInOutCubic((frame - (af - 28)) / 28);
+        synthCarriers.push(
+          <CarrierHandle
+            key={`s4-sc-in-${i}`}
+            x={lerp(target.x - 220, target.x, u)}
+            y={lerp(target.y + (i === 0 ? -36 : 36), target.y, u)}
+            carrying={true}
+            opacity={clamp(u * 2.5)}
+          />
+        );
+      } else {
+        const u = easeInOutCubic((frame - af) / 26);
+        synthCarriers.push(
+          <CarrierHandle
+            key={`s4-sc-out-${i}`}
+            x={lerp(target.x, target.x - 240, u)}
+            y={lerp(target.y, target.y + (i === 0 ? 40 : -40), u)}
+            carrying={false}
+            opacity={clamp(1 - u * 1.15)}
+          />
+        );
+      }
+    }
+  });
+
+  // Inside the test tube inset: short chain starts at 3, adds 2 units (on fTube+62 and fAdd) -> 5!
+  const tubeJoinFrames = [Math.round(fTube + 62), Math.round(fAdd + 2)];
+  const tubeAdded = tubeJoinFrames.filter((jf) => frame >= jf).length;
+  const tubeChainLen = 3 + tubeAdded;
+  const tubeChainBaseX = 1490;
+  const tubeChainY = 524;
+  const tubeStepX = 46;
+  const tubeTipX = tubeChainBaseX + (tubeChainLen - 1) * tubeStepX;
+
+  let tubeIncoming: { x: number; y: number; op: number } | null = null;
+  if (tubeAdded < tubeJoinFrames.length) {
+    const jf = tubeJoinFrames[tubeAdded];
+    if (frame >= jf - 30 && frame < jf) {
+      const u = easeInOutCubic((frame - (jf - 30)) / 30);
+      tubeIncoming = {
+        x: lerp(tubeTipX + 20, tubeTipX + tubeStepX, u),
+        y: lerp(tubeChainY - 115, tubeChainY, u),
+        op: clamp(u * 2.8),
+      };
+    }
+  }
+
+  // World-to-screen helper for short, accurate leader lines in s04
+  const s04WorldToScr = (wx: number, wy: number): [number, number] => [
+    960 + (wx - 960) * cellScale + cellTx,
+    540 + (wy - 540) * cellScale + cellTy,
+  ];
+  const p0 = S04_CELL_PHOSPHATES[0];
+  const p0Bx = p0.x + Math.sin(frame * 0.032 * p0.speed + p0.phase) * 9;
+  const p0By = p0.y + Math.cos(frame * 0.028 * p0.speed + p0.phase) * 8;
+  const p0Scr = s04WorldToScr(p0Bx, p0By);
+  const gPauseScr = pausedG1PWorld ? s04WorldToScr(pausedG1PWorld[0], pausedG1PWorld[1]) : [1440, 680];
+
+  // Labels (max 5 text items, all exact strings from s04.labels!)
+  const phosCellLabelOp = fadeWindow(frame, 10, fInCell - 14, 12, 12);
+  const pLabelOp = fadeWindow(frame, fMoreP - 10, fTube - 8, 10, 10);
+  const g1pCellLabelOp = fadeWindow(frame, fG1P - 6, Math.round(fG1P - 22) + 84, 8, 10);
+  const tubeLabelOp = fadeWindow(frame, fTube + 2, fInCell - 16, 10, 10);
+  const synthLabelOp = fadeIn(frame, fInCell + 2, 12);
+
+  // Phosphate sits in quiet upper-center cream well clear of "Glycogen phosphorylase"
+  // and well above the right tree arm, pointing cleanly left to p0 above the teal crowd.
+  const pCrowdLabelX = clamp(p0Scr[0] + 540, 820, 1080);
+  const pCrowdLabelY = 282;
+
+  // Glucose-1-phosphate sits in quiet lower-left cream below the enzyme and teal crowd
+  const gPauseLabelX = clamp(gPauseScr[0] + 80, 360, 620);
+  const gPauseLabelY = 806;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f3e6cf", overflow: "hidden" }}>
+      {/* Living muscle world */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: `translate(${cellTx.toFixed(1)}px, ${cellTy.toFixed(1)}px) scale(${cellScale.toFixed(4)})`,
+          transformOrigin: "50% 50%",
+        }}
+      >
+        <BgPlate src={mediaSrc("muscle.jpg")} scale={MUSCLE_SCALE} tx={-frame * 0.008} />
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          <ActorDefs />
+          <SampleDiscDefs />
+          {/* Crowd of teal phosphate around green phosphorylase */}
+          {S04_CELL_PHOSPHATES.map((p, i) => {
+            const enterOp = easeOutCubic(progress(frame, Math.max(8, fMoreP - 26 + p.delay), 24));
+            const outOp = 1 - toLeftSynth;
+            if (enterOp * outOp <= 0.01) return null;
+            const bx = p.x + Math.sin(frame * 0.032 * p.speed + p.phase) * 9;
+            const by = p.y + Math.cos(frame * 0.028 * p.speed + p.phase) * 8;
+            return <PhosphateBall key={`s4-cp-${i}`} x={bx} y={by} r={10.5} opacity={enterOp * outOp * 0.92} />;
+          })}
+
+          <V2TreeLayer joinedIds={joinedIds} globalFrame={globalFrame} />
+
+          <PhosphorylaseEnzyme
+            x={s04PhosX}
+            y={s04PhosY}
+            facingX={s04PhosFacing}
+            jaw={0.30}
+            scale={1.18}
+            opacity={s04PhosSwapOp * clamp(1 - toLeftSynth * 1.65)}
+          />
+          {cellReleases}
+
+          {synthOp > 0.005 ? (
+            <SynthaseEnzyme x={synthGlide.x} y={synthGlide.y} scale={1.18} opacity={synthOp} />
+          ) : null}
+          {synthCarriers}
+        </svg>
+      </div>
+
+      {/* Clearly smaller test tube inset glides in ONLY during "It takes a test tube" */}
+      {tubeVis > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1210 + tubeShiftX,
+            top: 290,
+            width: 614,
+            height: 478,
+            borderRadius: 28,
+            backgroundColor: "#f7ecd6",
+            border: `4px solid ${PALETTE.sepia}`,
+            boxShadow: "0 12px 30px rgba(48, 30, 18, 0.24)",
+            overflow: "hidden",
+            pointerEvents: "none",
+          }}
+        >
+          <Img
+            data-background="true"
+            src={mediaSrc("tube.png")}
+            style={{
+              position: "absolute",
+              left: 26,
+              top: 22,
+              width: 144,
+              height: 432,
+              objectFit: "contain",
+            }}
+          />
+          <svg
+            width={614}
+            height={478}
+            viewBox="1210 285 614 478"
+            style={{ position: "absolute", inset: 0 }}
+          >
+            <ActorDefs />
+            <SampleDiscDefs />
+            {/* Thin magnification lines from tube liquid to zoomed glass circle */}
+            <line x1={1346} y1={454} x2={1470} y2={420} stroke={PALETTE.sepia} strokeWidth={2} opacity={0.55} />
+            <line x1={1346} y1={600} x2={1470} y2={628} stroke={PALETTE.sepia} strokeWidth={2} opacity={0.55} />
+            <circle cx={1624} cy={524} r={168} fill="#f1d7a6" opacity={0.96} />
+            <g clipPath="url(#v2-tube-zoom-clip)">
+              {/* Crowd of glucose-1-phosphate inside the test tube */}
+              {S04_TUBE_G1PS.map((g, i) => {
+                const gx = 1624 + g.dx + Math.sin(frame * 0.045 + g.phase) * 5;
+                const gy = 524 + g.dy + Math.cos(frame * 0.038 + g.phase) * 5;
+                return (
+                  <Glucose1Phosphate
+                    key={`tg-${i}`}
+                    x={gx}
+                    y={gy}
+                    scale={0.62}
+                    pAngleDeg={g.pAng}
+                    opacity={0.9}
+                  />
+                );
+              })}
+              {/* Short chain growing from 3 to 5 */}
+              {Array.from({ length: tubeChainLen - 1 }).map((_, i) => (
+                <LinkBond
+                  key={`tb-${i}`}
+                  x1={tubeChainBaseX + i * tubeStepX}
+                  y1={tubeChainY}
+                  x2={tubeChainBaseX + (i + 1) * tubeStepX}
+                  y2={tubeChainY}
+                  strokeWidth={7.5}
+                />
+              ))}
+              {Array.from({ length: tubeChainLen }).map((_, i) => (
+                <SugarUnit
+                  key={`tu-${i}`}
+                  x={tubeChainBaseX + i * tubeStepX}
+                  y={tubeChainY}
+                  scale={0.9}
+                />
+              ))}
+              <PhosphorylaseEnzyme x={tubeTipX + 54} y={tubeChainY} jaw={0.34} scale={0.86} />
+              {tubeIncoming ? (
+                <Glucose1Phosphate
+                  x={tubeIncoming.x}
+                  y={tubeIncoming.y}
+                  scale={0.88}
+                  pAngleDeg={-95}
+                  opacity={tubeIncoming.op}
+                />
+              ) : null}
+            </g>
+            <circle cx={1624} cy={524} r={168} fill="none" stroke={PALETTE.sepia} strokeWidth={4.2} opacity={0.82} />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Clean labels on quiet cream bands, each beside its own object with a short leader line */}
+      <ScreenLabel
+        text="Glycogen phosphorylase"
+        x={124}
+        y={216}
+        color={PALETTE.phosDeep}
+        opacity={phosCellLabelOp}
+      />
+      <ScreenLabel
+        text="Phosphate"
+        x={pCrowdLabelX}
+        y={pCrowdLabelY}
+        align="center"
+        color={PALETTE.tealDeep}
+        opacity={pLabelOp}
+        leaderFrom={[pCrowdLabelX - 114, pCrowdLabelY + 26]}
+        leaderTo={[p0Scr[0] + 16, p0Scr[1]]}
+      />
+      <ScreenLabel
+        text="Glucose-1-phosphate"
+        x={gPauseLabelX}
+        y={gPauseLabelY}
+        align="center"
+        fixedNumberReason="chemical name"
+        opacity={g1pCellLabelOp}
+        leaderFrom={[gPauseLabelX, gPauseLabelY - 12]}
+        leaderTo={[gPauseScr[0], gPauseScr[1] + 28]}
+      />
+      <ScreenLabel
+        text="Test tube only"
+        x={1517}
+        y={216}
+        align="center"
+        fontWeight={700}
+        opacity={tubeLabelOp}
+      />
+      <ScreenLabel
+        text="Glucose-1-phosphate"
+        x={1517}
+        y={796}
+        align="center"
+        fixedNumberReason="chemical name"
+        opacity={tubeLabelOp}
+      />
+      <ScreenLabel
+        text="Glycogen synthase"
+        x={124}
+        y={192}
+        color={PALETTE.synthDeep}
+        opacity={synthLabelOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05: Two muscles side by side at ONE scale — Healthy muscle vs
+//      No working phosphorylase.
+//      From frame 0, the whole right-hand tree is hidden behind the clean round
+//      frosted window with "?" (NO white fog). ONLY the upper-right tip where
+//      the gray enzyme fails and the upper-left tip where gold synthase adds a
+//      unit reach out of the frosted rim. In the healthy muscle, synthase stays
+//      idle while the hand squeezes and adds a unit only after the hand opens.
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, globalFrame, at, mediaSrc } = useScene();
+  const fSqueeze = at("squeeze the grip");
+  const fClipNever = at("clip never comes");
+  const fSynth = at("synthase still works");
+  const fSamples = at("samples of such muscle");
+  const fOpt0 = at("Less glycogen than usual");
+  const fOpt1 = at("about the usual amount");
+  const fOpt2 = at("more than usual");
+
+  const openSrc = mediaSrc("grip_open.png");
+  const squeezedSrc = mediaSrc("grip_squeezed.png");
+
+  const handOpenFrame = Math.round(fSynth - 4); // 213 — opens cleanly BEFORE synthase works!
+  const handTransitions: Array<[number, "open" | "squeezed"]> = [
+    [Math.round(fSqueeze - 2), "squeezed"],
+    [handOpenFrame, "open"],
+  ];
+
+  // Fibers flex when squeezing
+  const flex = muscleFlexScale(frame, fSqueeze - 4, handOpenFrame + 4, 2.0, 0.03);
+
+  // Smooth transition into resting biopsy sample windows on "samples of such muscle"
+  const discT = easeInOutCubic(progress(frame, fSamples - 12, 26));
+  const tipVis = 1 - easeInOutCubic(progress(frame, fSamples - 16, 18));
+  const handOp = fadeWindow(frame, 8, fSamples - 16, 12, 12);
+
+  // One honest scale for BOTH trees (0.82 during action, smoothly settles to 0.67 biopsy view)
+  const cmpScale = 0.82;
+  const activeScale = lerp(cmpScale, DISC_TREE_SCALE, discT);
+  const rightDiscR = lerp(256, DISC_R, discT);
+
+  // LEFT healthy muscle: clips 4 units one by one while hand is squeezed (ru_9, rd_9, ru_8, rd_8).
+  // Synthase stays IDLE while squeezed; carrier arrives ONLY AFTER hand opens (213)!
+  const leftClipIds = useMemo(() => ["ru_9", "rd_9", "ru_8", "rd_8"], []);
+  const leftClipFrames = useMemo(
+    () => leftClipIds.map((_, i) => Math.round(fSqueeze + 5 + i * 16)),
+    [leftClipIds, fSqueeze]
+  );
+  assertClipSequence(
+    "s05-left-squeeze",
+    V2_BASE_40_IDS,
+    leftClipIds.map((id) => ({ type: "clip" as const, id })),
+    4
+  );
+  const leftAddStart = handOpenFrame + 4; // 217 — strictly after hand opens!
+  const leftAddFrame = handOpenFrame + 28; // 241 — snaps onto tip well after hand opens!
+  const leftJoined = useMemo(() => {
+    const s = new Set(V2_BASE_40_IDS);
+    if (discT < 0.99) {
+      leftClipIds.forEach((id, i) => {
+        if (frame >= leftClipFrames[i]) s.delete(id);
+      });
+      if (frame >= leftAddFrame) s.add("lu_6");
+    }
+    return s;
+  }, [frame, discT, leftClipIds, leftClipFrames, leftAddFrame]);
+
+  // RIGHT no-working-phosphorylase muscle: ONLY the failing upper-right tip (ru_7..ru_9)
+  // and adding upper-left tip (lu_4..lu_5 + lu_6) reach outside the frosted window rim.
+  const rightAddStart = handOpenFrame + 10; // 223
+  const rightAddFrame = handOpenFrame + 34; // 247
+  const rightOuterTipIds = useMemo(() => {
+    const s = new Set<string>(["ru_6", "ru_7", "ru_8", "ru_9", "lu_3", "lu_4", "lu_5"]);
+    if (frame >= rightAddFrame) s.add("lu_6");
+    return s;
+  }, [frame, rightAddFrame]);
+
+  // Left green phosphorylase clips smoothly across ru_9, rd_9, ru_8, rd_8
+  const leftPhosAnchors = leftClipIds.map((id) => {
+    const p = getCompactPos(id, globalFrame, 0.85);
+    return { x: p.x + 56, y: p.y };
+  });
+  const leftPhos = computeTipGlide(frame, leftClipFrames, leftPhosAnchors, {
+    holdAfter: 3,
+    glideDur: 11,
+    arcDx: 32,
+  });
+  const leftPhosJaw = leftClipFrames.some((cf) => frame >= cf - 4 && frame < cf + 5) ? 0.06 : 0.28;
+
+  // Right gray phosphorylase stays right at protruding tip ru_9 and fails TWICE
+  const fail1 = Math.round(fSqueeze + 12);
+  const fail2 = Math.round(fClipNever + 20);
+  const ru9Pos = getCompactPos("ru_9", globalFrame, 0.85);
+  const rFailRecoil = (cf: number) => {
+    const a = frame - cf;
+    return a >= 0 && a < 18 ? Math.sin(a * 1.1) * 10 * Math.exp(-a / 6) : 0;
+  };
+  const rJaw =
+    (frame >= fail1 - 6 && frame < fail1 + 8) || (frame >= fail2 - 6 && frame < fail2 + 8)
+      ? 0.04
+      : 0.28;
+
+  // Gray enzyme glides smoothly from ru_9 outside the rim down to its s06_hold resting spot
+  const rightEnzTargetX = DISC_RIGHT_X + (ru9Pos.x + 48 - COMPACT_BASE_BOUNDS.cx) * cmpScale;
+  const rightEnzTargetY = DISC_Y + (ru9Pos.y - COMPACT_BASE_BOUNDS.cy) * cmpScale;
+  const discEnzDrift = easeInOutCubic(progress(frame, fSamples - 12, 26));
+  const rEnzScreenX = lerp(rightEnzTargetX, 1758, discEnzDrift) + rFailRecoil(fail1) + rFailRecoil(fail2);
+  const rEnzScreenY = lerp(rightEnzTargetY, 528, discEnzDrift);
+  const rEnzScale = lerp(0.84, 0.84, discEnzDrift);
+
+  // Freed G1Ps on left healthy muscle (stay cleanly left of divider at x=950)
+  const leftReleases: React.ReactNode[] = [];
+  leftClipFrames.forEach((cf, i) => {
+    const id = leftClipIds[i];
+    const age = frame - cf;
+    const sp = getCompactPos(id, cf, 0.85);
+    if (age >= -10 && age < 0 && discT < 0.45) {
+      const u = easeOutCubic((age + 10) / 10);
+      leftReleases.push(
+        <PhosphateBall
+          key={`s5-lp-${i}`}
+          x={lerp(sp.x + 122, sp.x + 26, u)}
+          y={lerp(sp.y + (id.startsWith("ru") ? -24 : 24), sp.y, u)}
+          r={10.5}
+          opacity={clamp(u * 2.6) * (1 - discT * 2)}
+        />
+      );
+    }
+    if (age >= 0 && age < 40 && discT < 0.45) {
+      const u = easeInOutCubic(age / 40);
+      leftReleases.push(
+        <Glucose1Phosphate
+          key={`s5-lg-${i}`}
+          x={lerp(sp.x + 22, sp.x + 188, u)}
+          y={lerp(sp.y, sp.y + (id.startsWith("ru") ? -26 : 26), u)}
+          scale={COMPACT_UNIT_SCALE}
+          opacity={clamp(1 - u * 1.15) * (1 - discT * 2)}
+        />
+      );
+    }
+  });
+
+  // Synthase rests idle while hand squeezes, then works AFTER hand opens!
+  const synthOp = fadeWindow(frame, fSynth - 18, fSamples - 14, 12, 12);
+  const lu5Pos = getCompactPos("lu_5", globalFrame, 0.85);
+  const lu6Pos = getCompactPos("lu_6", globalFrame, 0.85);
+  const renderSynthAdd = (startF: number, addF: number, key: string) => {
+    if (frame < startF || frame >= addF + 24 || discT > 0.45) return null;
+    if (frame < addF) {
+      const u = easeInOutCubic((frame - startF) / Math.max(1, addF - startF));
+      return (
+        <CarrierHandle
+          key={key}
+          x={lerp(lu6Pos.x - 140, lu6Pos.x, u)}
+          y={lerp(lu6Pos.y - 20, lu6Pos.y, u)}
+          carrying={true}
+          scale={COMPACT_UNIT_SCALE}
+          opacity={clamp(u * 2.6) * tipVis}
+        />
+      );
+    }
+    const u = easeInOutCubic((frame - addF) / 24);
+    return (
+      <CarrierHandle
+        key={key}
+        x={lerp(lu6Pos.x, lu6Pos.x - 155, u)}
+        y={lerp(lu6Pos.y, lu6Pos.y + 28, u)}
+        carrying={false}
+        scale={COMPACT_UNIT_SCALE}
+        opacity={clamp(1 - u * 1.15) * tipVis}
+      />
+    );
+  };
+
+  // Harmless teal phosphate tap + bounce beside the frosted disc during options (zero hint at size!)
+  const discPStart = Math.round(fOpt1 + 6);
+  const discPAge = frame - discPStart;
+  let discP: { x: number; y: number; op: number } | null = null;
+  if (discPAge >= 0 && discPAge < 58 && discT > 0.85) {
+    if (discPAge < 26) {
+      const u = easeOutCubic(discPAge / 26);
+      discP = { x: lerp(1884, 1824, u), y: lerp(420, 522, u), op: clamp(u * 2.5) };
+    } else {
+      const u = easeInOutCubic((discPAge - 26) / 32);
+      discP = { x: lerp(1824, 1898, u), y: lerp(522, 594, u), op: clamp(1 - u * 1.15) };
+    }
+  }
+
+  // Right-side two failing teal phosphates tap & bounce right at protruding tip ru_9
+  const rightFailPs: React.ReactNode[] = [];
+  [fail1 - 14, fail2 - 14].forEach((sf, i) => {
+    const age = frame - sf;
+    if (age >= 0 && age < 38 && tipVis > 0.05) {
+      if (age < 16) {
+        const u = easeOutCubic(age / 16);
+        rightFailPs.push(
+          <PhosphateBall
+            key={`s5-rfp-${i}`}
+            x={lerp(ru9Pos.x + 150, ru9Pos.x + 100, u)}
+            y={lerp(ru9Pos.y - 46, ru9Pos.y - 6, u)}
+            r={11}
+            opacity={clamp(u * 2.5) * tipVis}
+          />
+        );
+      } else {
+        const u = easeInOutCubic((age - 16) / 22);
+        rightFailPs.push(
+          <PhosphateBall
+            key={`s5-rfp-${i}`}
+            x={lerp(ru9Pos.x + 100, ru9Pos.x + 165, u)}
+            y={lerp(ru9Pos.y - 6, ru9Pos.y + 42, u)}
+            r={11}
+            opacity={clamp(1 - u * 1.15) * tipVis}
+          />
+        );
+      }
+    }
+  });
+
+  // Labels (5 max!)
+  const opt0 = fadeIn(frame, fOpt0 - 2, 10);
+  const opt1 = fadeIn(frame, fOpt1 - 2, 10);
+  const opt2 = fadeIn(frame, fOpt2 - 2, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f3e6cf", overflow: "hidden" }}>
+      <BgPlate
+        src={mediaSrc("muscle.jpg")}
+        scaleX={MUSCLE_SCALE * flex}
+        scaleY={MUSCLE_SCALE * (2 - flex * 0.994)}
+      />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        <ActorDefs />
+        <SampleDiscDefs />
+
+        <MuscleDivider opacity={1 - handOp * 0.35} bottomY={lerp(882, 800, discT)} />
+
+        {/* LEFT HEALTHY MUSCLE */}
+        {discT > 0.01 ? (
+          <circle cx={DISC_LEFT_X} cy={DISC_Y} r={DISC_R - 2} fill="url(#v2-sample-clear)" opacity={discT} />
+        ) : null}
+        <g clipPath={discT > 0.45 ? "url(#v2-left-disc-clip)" : undefined}>
+          <g
+            transform={`translate(${DISC_LEFT_X} ${DISC_Y}) scale(${activeScale.toFixed(4)}) translate(${-COMPACT_BASE_BOUNDS.cx} ${-COMPACT_BASE_BOUNDS.cy})`}
+          >
+            <CompactTreeLayer joinedIds={leftJoined} globalFrame={globalFrame} />
+            {discT < 0.5 ? (
+              <PhosphorylaseEnzyme
+                x={leftPhos.x}
+                y={leftPhos.y}
+                jaw={leftPhosJaw}
+                scale={1.06}
+                opacity={1 - discT * 2}
+              />
+            ) : null}
+            {leftReleases}
+            {synthOp > 0.005 ? (
+              <SynthaseEnzyme
+                x={lu5Pos.x - 58}
+                y={lu5Pos.y}
+                pulse={frame >= leftAddFrame - 4 && frame <= leftAddFrame + 8 ? 1 : 0}
+                scale={1.06}
+                opacity={synthOp}
+              />
+            ) : null}
+            {renderSynthAdd(leftAddStart, leftAddFrame, "s5-lc")}
+          </g>
+        </g>
+        <DiscRim cx={DISC_LEFT_X} cy={DISC_Y} r={DISC_R} opacity={discT} />
+
+        {/* RIGHT NO-WORKING-PHOSPHORYLASE MUSCLE:
+            Only the two protruding tips (ru_9 failing tip, lu_5->lu_6 adding tip) reach out
+            behind the clean round frosted window with "?" — ZERO white fog anywhere! */}
+        {tipVis > 0.005 ? (
+          <g
+            opacity={tipVis}
+            transform={`translate(${DISC_RIGHT_X} ${DISC_Y}) scale(${activeScale.toFixed(4)}) translate(${-COMPACT_BASE_BOUNDS.cx} ${-COMPACT_BASE_BOUNDS.cy})`}
+          >
+            <CompactTreeLayer joinedIds={rightOuterTipIds} globalFrame={globalFrame} />
+            {synthOp > 0.005 ? (
+              <SynthaseEnzyme
+                x={lu5Pos.x - 58}
+                y={lu5Pos.y}
+                pulse={frame >= rightAddFrame - 4 && frame <= rightAddFrame + 8 ? 1 : 0}
+                scale={1.06}
+                opacity={synthOp}
+              />
+            ) : null}
+            {renderSynthAdd(rightAddStart, rightAddFrame, "s5-rc")}
+            {rightFailPs}
+          </g>
+        ) : null}
+
+        {/* Clean round frosted window with large "?" ALWAYS covering the right tree from frame 0 */}
+        <clipPath id="s05-right-live-clip">
+          <circle cx={DISC_RIGHT_X} cy={DISC_Y} r={rightDiscR - 2} />
+        </clipPath>
+        <FrostedDiscFace
+          cx={DISC_RIGHT_X}
+          cy={DISC_Y}
+          r={rightDiscR - 2}
+          frostOpacity={1}
+          questionOpacity={1}
+          driftPhase={frame / 44}
+          clipId="s05-right-live-clip"
+        />
+        <DiscRim cx={DISC_RIGHT_X} cy={DISC_Y} r={rightDiscR} opacity={1} />
+
+        {/* Gray struck-through enzyme clearly visible right outside the rim on ru_9 */}
+        <PhosphorylaseEnzyme
+          x={rEnzScreenX}
+          y={rEnzScreenY}
+          jaw={rJaw}
+          scale={rEnzScale}
+          grayBlend={1}
+          strikeOpacity={0.96}
+          opacity={0.94}
+        />
+        {discP ? <PhosphateBall x={discP.x} y={discP.y} r={11} opacity={discP.op} /> : null}
+      </svg>
+
+      {/* Large hand squeezing the grip cleanly low down on the divider, clear of both trees */}
+      <DividerHandBadge
+        openSrc={openSrc}
+        squeezedSrc={squeezedSrc}
+        frame={frame}
+        transitions={handTransitions}
+        opacity={handOp}
+        cy={772}
+        size={260}
+      />
+
+      {/* Clean upper headings */}
+      <ScreenLabel text="Healthy muscle" x={DISC_LEFT_X} y={196} align="center" fontWeight={700} />
+      <ScreenLabel text="No working phosphorylase" x={DISC_RIGHT_X} y={196} align="center" fontWeight={700} />
+
+      <V2ChoiceRow opacities={[opt0, opt1, opt2]} top={814} />
+      <ChoicePreviewRow opacities={[opt0, opt1, opt2]} />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold: Silent 5 s hold — known healthy sample stays readable at left,
+//           right stays frosted with "?", 3 equal choices + countdown ring.
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  const { frame, globalFrame, mediaSrc } = useScene();
+  const baseSet = useMemo(() => new Set(V2_BASE_40_IDS), []);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f3e6cf", overflow: "hidden" }}>
+      <BgPlate src={mediaSrc("muscle.jpg")} scale={MUSCLE_SCALE} />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        <ActorDefs />
+        <SampleDiscDefs />
+
+        <MuscleDivider opacity={1} bottomY={800} />
+
+        {/* LEFT: known healthy sample */}
+        <circle cx={DISC_LEFT_X} cy={DISC_Y} r={DISC_R - 2} fill="url(#v2-sample-clear)" />
+        <g clipPath="url(#v2-left-disc-clip)">
+          <g
+            transform={`translate(${DISC_LEFT_X} ${DISC_Y}) scale(${DISC_TREE_SCALE}) translate(${-COMPACT_BASE_BOUNDS.cx} ${-COMPACT_BASE_BOUNDS.cy})`}
+          >
+            <CompactTreeLayer joinedIds={baseSet} globalFrame={globalFrame} swayAmp={0.65} />
+          </g>
+        </g>
+        <DiscRim cx={DISC_LEFT_X} cy={DISC_Y} r={DISC_R} opacity={1} />
+
+        {/* RIGHT: unknown frosted sample with "?" */}
+        <FrostedDiscFace
+          cx={DISC_RIGHT_X}
+          cy={DISC_Y}
+          r={DISC_R - 2}
+          frostOpacity={1}
+          questionOpacity={1}
+          driftPhase={frame / 44}
+          clipId="v2-right-disc-clip"
+        />
+        <DiscRim cx={DISC_RIGHT_X} cy={DISC_Y} r={DISC_R} opacity={1} />
+        <PhosphorylaseEnzyme
+          x={1758}
+          y={528}
+          jaw={0.22}
+          scale={0.84}
+          grayBlend={1}
+          strikeOpacity={0.96}
+          opacity={0.92}
+        />
+      </svg>
+
+      <ScreenLabel text="Healthy muscle" x={DISC_LEFT_X} y={196} align="center" fontWeight={700} />
+      <ScreenLabel text="No working phosphorylase" x={DISC_RIGHT_X} y={196} align="center" fontWeight={700} />
+      <V2ChoiceRow opacities={[1, 1, 1]} top={814} />
+      <ChoicePreviewRow opacities={[1, 1, 1]} />
+
+      <CountdownRing durationSec={5} size={74} strokeWidth={5.5} x={1750} y={942} />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07: Reveal — frost clears on "more than usual" onto a tree that ALREADY
+//      carries its first 4 gold-rimmed units (44 total). Remaining 6 units
+//      are added one at a time up to 50 (counter starts at 44, climbs to 50,
+//      no jump). NO camera move that cuts off the healthy left tree.
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, globalFrame, at, mediaSrc } = useScene();
+  const fMore = at("more than usual");
+  const fKeepIn = at("Sugar keeps going in");
+  const fNoneOut = at("none comes out");
+  const fFifty = at("50");
+  const fMcArdle = at("McArdle disease");
+  const fHardEffort = at("hard effort");
+  const fCramps = at("cramps");
+
+  const openSrc = mediaSrc("grip_open.png");
+  const squeezedSrc = mediaSrc("grip_squeezed.png");
+
+  // Frost clears cleanly on "more than usual"
+  const frostAlpha = 1 - easeInOutCubic(progress(frame, fMore - 8, 28));
+  const openDiscs = easeInOutCubic(progress(frame, fKeepIn - 16, 26));
+
+  // First 4 gold-rimmed units (44 total!) are already present when the window clears on "more than usual".
+  // Remaining 6 units climb strictly one at a time from 44 -> 50!
+  const PRE_ADDED = 4;
+  const remainingIds = useMemo(() => V2_S07_ADD_10.slice(PRE_ADDED), []);
+  const addStart = Math.round(fKeepIn + 8); // ~91
+  const addEnd = Math.round(fFifty + 6); // ~300
+  const addStep = (addEnd - addStart) / Math.max(1, remainingIds.length - 1);
+  const addFrames = useMemo(
+    () => remainingIds.map((_, i) => Math.round(addStart + i * addStep)),
+    [remainingIds, addStart, addStep]
+  );
+
+  const addedCount = addFrames.filter((af) => frame >= af).length;
+
+  // Hard effort: healthy LEFT muscle works! Green phosphorylase clips 6 units
+  // one by one (40 -> 34) while keeping >= 4 units past every branch point.
+  const leftClipIds = useMemo(() => V2_S03_CLIP_12.slice(0, 6), []); // ru_9, rd_9, ru_8, rd_8, ru_7, rd_7
+  const leftClipFrames = useMemo(
+    () => leftClipIds.map((_, i) => Math.round(fHardEffort + 4 + i * 14)),
+    [leftClipIds, fHardEffort]
+  );
+  assertClipSequence(
+    "s07-left-effort",
+    V2_BASE_40_IDS,
+    leftClipIds.map((id) => ({ type: "clip" as const, id })),
+    4
+  );
+  const leftClipCount = leftClipFrames.filter((cf) => frame >= cf).length;
+
+  const leftSet = useMemo(() => {
+    const s = new Set(V2_BASE_40_IDS);
+    for (let i = 0; i < leftClipCount; i++) s.delete(leftClipIds[i]);
+    return s;
+  }, [leftClipCount, leftClipIds]);
+  const rightSet = useMemo(() => {
+    const s = new Set(V2_BASE_40_IDS);
+    for (let i = 0; i < PRE_ADDED; i++) s.add(V2_S07_ADD_10[i]);
+    for (let i = 0; i < addedCount; i++) s.add(remainingIds[i]);
+    return s;
+  }, [addedCount, remainingIds]);
+  const goldRimSet = useMemo(() => new Set(V2_S07_ADD_10), []);
+
+  if (leftSet.size !== 40 - leftClipCount) {
+    throw new Error(`s07 tree40 mismatch: ${leftSet.size} (expected ${40 - leftClipCount})`);
+  }
+  if (rightSet.size !== 40 + PRE_ADDED + addedCount) {
+    throw new Error(`s07 mcardle mismatch: ${rightSet.size}`);
+  }
+
+  // Scale both trees identically and keep BOTH wholly inside the frame the entire scene (no panning!)
+  const leftX = lerp(DISC_LEFT_X, CMP_LEFT_X, openDiscs);
+  const rightX = lerp(DISC_RIGHT_X, 1390, openDiscs);
+  const treeY = lerp(DISC_Y, CMP_Y, openDiscs);
+  const treeScale = lerp(DISC_TREE_SCALE, CMP_SCALE, openDiscs);
+
+  // Gold synthase delivers the remaining 6 units on the RIGHT muscle (lu, mb, ld)
+  const synthAnchors = remainingIds.map((id) => {
+    const p = getCompactPos(compactParentIdOf(id), globalFrame, 0.85);
+    return { x: p.x - 46, y: p.y };
+  });
+  const synthGlide = computeTipGlide(frame, addFrames, synthAnchors, {
+    holdAfter: 3,
+    glideDur: 12,
+    arcDx: -36,
+  });
+
+  const rightCarriers: React.ReactNode[] = [];
+  for (let i = 0; i < remainingIds.length; i++) {
+    const af = addFrames[i];
+    const target = getCompactPos(remainingIds[i], af, 0.85);
+    if (frame >= af - 22 && frame < af + 22) {
+      if (frame < af) {
+        const u = easeInOutCubic((frame - (af - 22)) / 22);
+        rightCarriers.push(
+          <CarrierHandle
+            key={`s7-rc-in-${i}`}
+            x={lerp(target.x - 165, target.x, u)}
+            y={lerp(target.y + (i % 2 === 0 ? -22 : 22), target.y, u)}
+            carrying={true}
+            scale={COMPACT_UNIT_SCALE}
+            opacity={clamp(u * 2.6)}
+          />
+        );
+      } else {
+        const u = easeInOutCubic((frame - af) / 22);
+        rightCarriers.push(
+          <CarrierHandle
+            key={`s7-rc-out-${i}`}
+            x={lerp(target.x, target.x - 180, u)}
+            y={lerp(target.y, target.y + (i % 2 === 0 ? 28 : -28), u)}
+            carrying={false}
+            scale={COMPACT_UNIT_SCALE}
+            opacity={clamp(1 - u * 1.15)}
+          />
+        );
+      }
+    }
+  }
+
+  // Left green phosphorylase enters just before "hard effort", clips 6 units 40 -> 34
+  const leftPhosEnter = Math.round(fHardEffort - 30);
+  const leftPhosOp = fadeIn(frame, leftPhosEnter, 12);
+  const leftPhosSlideIn = (1 - easeOutCubic(progress(frame, leftPhosEnter, 12))) * 64;
+  const leftPhosAnchors = leftClipIds.map((id) => {
+    const p = getCompactPos(id, globalFrame, 0.85);
+    return { x: p.x + 56, y: p.y };
+  });
+  const leftPhos = computeTipGlide(frame, leftClipFrames, leftPhosAnchors, {
+    holdAfter: 3,
+    glideDur: 10,
+    arcDx: 28,
+  });
+  const leftPhosJaw = leftClipFrames.some((cf) => frame >= cf - 4 && frame < cf + 5) ? 0.06 : 0.28;
+
+  const leftReleases: React.ReactNode[] = [];
+  leftClipFrames.forEach((cf, i) => {
+    const id = leftClipIds[i];
+    const sp = getCompactPos(id, cf, 0.85);
+    const age = frame - cf;
+    const isUp = id.startsWith("ru");
+    if (age >= -10 && age < 0) {
+      const u = easeOutCubic((age + 10) / 10);
+      leftReleases.push(
+        <PhosphateBall
+          key={`s7-lp-${i}`}
+          x={lerp(sp.x + 128, sp.x + 26, u)}
+          y={lerp(sp.y + (isUp ? -24 : 24), sp.y, u)}
+          r={11}
+          opacity={clamp(u * 2.6)}
+        />
+      );
+    }
+    if (age >= 0 && age < 34) {
+      const u = easeInOutCubic(age / 34);
+      leftReleases.push(
+        <Glucose1Phosphate
+          key={`s7-lg-${i}`}
+          x={lerp(sp.x + 22, sp.x + 184, u)}
+          y={lerp(sp.y, sp.y + (isUp ? -26 : 26), u)}
+          scale={COMPACT_UNIT_SCALE}
+          opacity={clamp(1 - Math.max(0, (u - 0.55) / 0.45))}
+        />
+      );
+    }
+  });
+
+  // Gray enzyme tries & fails on "none comes out", glides to rd_9 during "McArdle disease"
+  // (phosphate taps & bounces off closed enzyme!), glides back to ru_9, then fails TWICE during "hard effort".
+  const fail1 = Math.round(fNoneOut + 6);
+  const fail2 = Math.round(fHardEffort + 18);
+  const fail3 = Math.round(fHardEffort + 54);
+  const ru9Pos = getCompactPos("ru_9", globalFrame, 0.85);
+  const rd9Pos = getCompactPos("rd_9", globalFrame, 0.85);
+  const mDown = easeInOutCubic(progress(frame, fFifty + 26, 22));
+  const mUp = easeInOutCubic(progress(frame, fMcArdle + 46, 22));
+  const rEnzBaseY = lerp(lerp(ru9Pos.y, rd9Pos.y, mDown), ru9Pos.y, mUp);
+  const rEnzBaseX = lerp(lerp(ru9Pos.x + 50, rd9Pos.x + 50, mDown), ru9Pos.x + 50, mUp);
+
+  // Teal phosphate balls arrive & bounce off the closed gray enzyme around fMcArdle and during hard effort
+  const s7BounceP: React.ReactNode[] = [];
+  [Math.round(fMcArdle - 12), Math.round(fMcArdle + 16)].forEach((bf, i) => {
+    const age = frame - bf;
+    if (age >= 0 && age < 48) {
+      if (age < 22) {
+        const u = easeOutCubic(age / 22);
+        s7BounceP.push(
+          <PhosphateBall
+            key={`s7-bp-${i}`}
+            x={lerp(rd9Pos.x + 195, rd9Pos.x + 100, u)}
+            y={lerp(rd9Pos.y + (i === 0 ? -62 : 62), rd9Pos.y, u)}
+            r={12}
+            opacity={clamp(u * 2.5)}
+          />
+        );
+      } else {
+        const u = easeInOutCubic((age - 22) / 26);
+        s7BounceP.push(
+          <PhosphateBall
+            key={`s7-bp-${i}`}
+            x={lerp(rd9Pos.x + 100, rd9Pos.x + 215, u)}
+            y={lerp(rd9Pos.y, rd9Pos.y + (i === 0 ? 70 : -70), u)}
+            r={12}
+            opacity={clamp(1 - u * 1.1)}
+          />
+        );
+      }
+    }
+  });
+  [fail2 - 14, fail3 - 14].forEach((bf, i) => {
+    const age = frame - bf;
+    if (age >= 0 && age < 38) {
+      if (age < 15) {
+        const u = easeOutCubic(age / 15);
+        s7BounceP.push(
+          <PhosphateBall
+            key={`s7-ep-${i}`}
+            x={lerp(ru9Pos.x + 185, ru9Pos.x + 98, u)}
+            y={lerp(ru9Pos.y + (i === 0 ? -48 : 48), ru9Pos.y, u)}
+            r={12}
+            opacity={clamp(u * 2.5)}
+          />
+        );
+      } else {
+        const u = easeInOutCubic((age - 15) / 23);
+        s7BounceP.push(
+          <PhosphateBall
+            key={`s7-ep-${i}`}
+            x={lerp(ru9Pos.x + 98, ru9Pos.x + 205, u)}
+            y={lerp(ru9Pos.y, ru9Pos.y + (i === 0 ? 52 : -52), u)}
+            r={12}
+            opacity={clamp(1 - u * 1.1)}
+          />
+        );
+      }
+    }
+  });
+
+  const recoil = (cf: number) => {
+    const a = frame - cf;
+    return a >= 0 && a < 18 ? Math.sin(a * 1.15) * 11 * Math.exp(-a / 6) : 0;
+  };
+  const rJaw =
+    (frame >= fail1 - 6 && frame < fail1 + 10) ||
+    (frame >= fail2 - 6 && frame < fail2 + 10) ||
+    (frame >= fail3 - 6 && frame < fail3 + 10)
+      ? 0.04
+      : 0.24;
+
+  // Hard effort: hand glides in cleanly ahead of "hard effort", low down on the divider clear of both trees
+  const effortHandOp = fadeIn(frame, fHardEffort - 42, 18);
+  const effortHandY = lerp(845, 764, easeOutCubic(progress(frame, fHardEffort - 42, 26)));
+  const effortTransitions: Array<[number, "open" | "squeezed"]> = [
+    [Math.round(fHardEffort - 2), "squeezed"],
+    [Math.round(fCramps + 44), "open"],
+  ];
+  const trembling = frame >= fHardEffort + 10 && frame < fCramps + 40;
+  const shakeX = trembling ? Math.sin(frame * 1.7) * 5.5 : 0;
+  const flex = muscleFlexScale(frame, fHardEffort, fCramps + 48, 3.5, 0.032);
+
+  // Labels (<= 5 text items at any frame! Choice fades out completely before counter fades in at 44.)
+  const otherChoiceOut = 1 - fadeIn(frame, fMore + 4, 12);
+  const winChoiceOut = 1 - fadeIn(frame, fKeepIn - 24, 10);
+  const noWorkOp = fadeOut(frame, fMcArdle - 14, 8);
+  const mcArdleOp = fadeIn(frame, fMcArdle - 4, 10);
+  const counterOp = fadeIn(frame, fKeepIn - 10, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f3e6cf", overflow: "hidden" }}>
+      <BgPlate
+        src={mediaSrc("muscle.jpg")}
+        scaleX={MUSCLE_SCALE * flex}
+        scaleY={MUSCLE_SCALE * (2 - flex * 0.994)}
+      />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        <ActorDefs />
+        <SampleDiscDefs />
+
+        <MuscleDivider opacity={1} bottomY={lerp(800, 882, openDiscs)} />
+
+        {/* LEFT HEALTHY MUSCLE (starts at 40, clips to 34 during hard effort) */}
+        {openDiscs < 0.99 ? (
+          <circle
+            cx={DISC_LEFT_X}
+            cy={DISC_Y}
+            r={DISC_R - 2}
+            fill="url(#v2-sample-clear)"
+            opacity={1 - openDiscs}
+          />
+        ) : null}
+        <g clipPath={openDiscs < 0.4 ? "url(#v2-left-disc-clip)" : undefined}>
+          <g
+            transform={`translate(${leftX.toFixed(1)} ${treeY.toFixed(1)}) scale(${treeScale.toFixed(4)}) translate(${-COMPACT_BASE_BOUNDS.cx} ${-COMPACT_BASE_BOUNDS.cy})`}
+          >
+            <CompactTreeLayer
+              joinedIds={leftSet}
+              globalFrame={globalFrame}
+              countedAttr={counterOp > 0.005 ? "tree40" : undefined}
+            />
+            {leftPhosOp > 0.005 ? (
+              <PhosphorylaseEnzyme
+                x={leftPhos.x + leftPhosSlideIn}
+                y={leftPhos.y}
+                jaw={leftPhosJaw}
+                scale={1.08}
+                opacity={leftPhosOp}
+              />
+            ) : null}
+            {leftReleases}
+          </g>
+        </g>
+        <DiscRim cx={DISC_LEFT_X} cy={DISC_Y} r={DISC_R} opacity={1 - openDiscs} />
+
+        {/* RIGHT McARDLE MUSCLE (reveals at 44 with gold-rimmed units already showing, climbs to 50) */}
+        {openDiscs < 0.99 ? (
+          <circle
+            cx={DISC_RIGHT_X}
+            cy={DISC_Y}
+            r={DISC_R - 2}
+            fill="url(#v2-sample-clear)"
+            opacity={1 - openDiscs}
+          />
+        ) : null}
+        <g clipPath={openDiscs < 0.4 ? "url(#v2-right-disc-clip)" : undefined}>
+          <g
+            transform={`translate(${rightX.toFixed(1)} ${treeY.toFixed(1)}) scale(${treeScale.toFixed(4)}) translate(${-COMPACT_MCARDLE_BOUNDS.cx - 8} ${-COMPACT_BASE_BOUNDS.cy})`}
+          >
+            <CompactTreeLayer
+              joinedIds={rightSet}
+              globalFrame={globalFrame}
+              countedAttr={counterOp > 0.005 ? "mcardle" : undefined}
+              goldRimIds={goldRimSet}
+            />
+            <SynthaseEnzyme
+              x={synthGlide.x}
+              y={synthGlide.y}
+              scale={1.12}
+              opacity={openDiscs * (1 - effortHandOp * 0.2)}
+            />
+            {rightCarriers}
+            <PhosphorylaseEnzyme
+              x={rEnzBaseX + recoil(fail1) + recoil(fail2) + recoil(fail3)}
+              y={rEnzBaseY}
+              jaw={rJaw}
+              scale={1.1}
+              grayBlend={1}
+              strikeOpacity={0.96}
+              opacity={0.94}
+            />
+            {s7BounceP}
+          </g>
+        </g>
+        <FrostedDiscFace
+          cx={DISC_RIGHT_X}
+          cy={DISC_Y}
+          r={DISC_R - 2}
+          frostOpacity={frostAlpha}
+          questionOpacity={frostAlpha}
+          driftPhase={frame / 44}
+          clipId="v2-right-disc-clip"
+        />
+        <DiscRim cx={DISC_RIGHT_X} cy={DISC_Y} r={DISC_R} opacity={1 - openDiscs} />
+      </svg>
+
+      {/* Hand returns for "hard effort" low down on the divider, clear of both trees & counters */}
+      <DividerHandBadge
+        openSrc={openSrc}
+        squeezedSrc={squeezedSrc}
+        frame={frame}
+        transitions={effortTransitions}
+        opacity={effortHandOp}
+        shakeX={shakeX}
+        cy={effortHandY}
+        size={260}
+      />
+
+      <ScreenLabel text="Healthy muscle" x={DISC_LEFT_X} y={196} align="center" fontWeight={700} />
+      <ScreenLabel
+        text="No working phosphorylase"
+        x={DISC_RIGHT_X}
+        y={196}
+        align="center"
+        fontWeight={700}
+        opacity={noWorkOp}
+      />
+      <ScreenLabel
+        text="McArdle disease"
+        x={DISC_RIGHT_X}
+        y={196}
+        align="center"
+        fontWeight={700}
+        color={PALETTE.ink}
+        opacity={mcArdleOp}
+      />
+
+      <V2ChoiceRow opacities={[otherChoiceOut, otherChoiceOut, winChoiceOut]} top={814} highlightIndex={2} />
+      <ChoicePreviewRow opacities={[otherChoiceOut, otherChoiceOut, winChoiceOut]} />
+
+      <CounterReadout
+        prefix="On the tree:"
+        name="tree40"
+        value={leftSet.size}
+        sublabel="Made-up count"
+        x={DISC_LEFT_X}
+        y={766}
+        align="center"
+        opacity={counterOp}
+      />
+      <CounterReadout
+        prefix="On the tree:"
+        name="mcardle"
+        value={rightSet.size}
+        sublabel="Made-up count"
+        x={1390}
+        y={766}
+        align="center"
+        accentColor={PALETTE.synthDeep}
+        opacity={counterOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08: One healthy muscle, two separate enzymes — NEVER both working at once!
+//      Each enzyme uses tips on BOTH sides of the tree.
+//      On "filling the store at rest": ONLY gold synthase works quickly, tree
+//      grows, muscle is still, green phosphorylase waits aside dimmed.
+//      On "emptying it at work": muscle fibers shorten, gold steps back & dims,
+//      green phosphorylase works quickly and tree shrinks.
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, globalFrame, at, mediaSrc } = useScene();
+  const fTurn = at("turned up or down");
+  const fFill = at("filling");
+  const fRest = at("at rest");
+  const fEmpty = at("emptying it at work");
+
+  // Helper to get parent anchor on either side of the tree
+  const synthAnchor = (id: string) => {
+    const isRight = id.startsWith("r");
+    const p = getV2Pos(parentIdOf(id), globalFrame);
+    return { x: p.x + (isRight ? 66 : -66), y: p.y, facingX: isRight ? -1 : 1, isRight };
+  };
+  const phosAnchor = (id: string) => {
+    const isRight = id.startsWith("r");
+    const p = getV2Pos(id, globalFrame);
+    return { x: p.x + (isRight ? 68 : -68), y: p.y, facingX: isRight ? 1 : -1, isRight };
+  };
+
+  // Sequential enzyme actions (zero temporal overlap between gold & green!):
+  // 1) Gold alone adds lu_6 (left) at f=52 [carrier 28..74]
+  // 2) Green alone clips ru_9 (right) at f=130 [P 116..130, G1P 130..148]
+  // 3) "filling the store at rest": Gold alone adds quickly on BOTH sides:
+  //    mb_5 (left, 160), ld_5 (left, 173), ru_9 (right, 187), ru_10 (right, 200) [clears by 212]
+  // 4) "emptying it at work": Green alone clips quickly on BOTH sides:
+  //    ru_10 (right, 224), rd_9 (right, 237), ld_5 (left, 250) [P starts 214]
+  const addEvents: Array<{ id: string; frame: number; start: number; outDur: number }> = [
+    { id: "lu_6", frame: 52, start: 28, outDur: 22 },
+    { id: "mb_5", frame: Math.round(fFill - 15), start: Math.round(fFill - 29), outDur: 13 }, // 160
+    { id: "ld_5", frame: Math.round(fFill - 2), start: Math.round(fFill - 14), outDur: 13 }, // 173
+    { id: "ru_9", frame: Math.round(fRest - 10), start: Math.round(fRest - 22), outDur: 13 }, // 187
+    { id: "ru_10", frame: Math.round(fRest + 3), start: Math.round(fRest - 9), outDur: 12 }, // 200
+  ];
+  const clipEvents: Array<{ id: string; frame: number; pStart: number; gEnd: number }> = [
+    { id: "ru_9", frame: Math.round(fTurn + 10), pStart: Math.round(fTurn - 4), gEnd: Math.round(fTurn + 28) }, // 130
+    { id: "ru_10", frame: Math.round(fEmpty + 7), pStart: Math.round(fEmpty - 3), gEnd: Math.round(fEmpty + 27) }, // 224
+    { id: "rd_9", frame: Math.round(fEmpty + 20), pStart: Math.round(fEmpty + 11), gEnd: Math.round(fEmpty + 39) }, // 237
+    { id: "ld_5", frame: Math.round(fEmpty + 33), pStart: Math.round(fEmpty + 24), gEnd: 261 }, // 250
+  ];
+
+  // Build exact tree state sequentially over time (and assert the 4-unit branch stop rule)
+  const joinedIds = useMemo(() => {
+    const ops: Array<{ frame: number; type: "add" | "clip"; id: string }> = [
+      ...addEvents.map((e) => ({ frame: e.frame, type: "add" as const, id: e.id })),
+      ...clipEvents.map((e) => ({ frame: e.frame, type: "clip" as const, id: e.id })),
+    ].sort((a, b) => a.frame - b.frame);
+    assertClipSequence("s08", V2_BASE_40_IDS, ops);
+    const s = new Set(V2_BASE_40_IDS);
+    for (const op of ops) {
+      if (frame >= op.frame) {
+        if (op.type === "add") s.add(op.id);
+        else s.delete(op.id);
+      }
+    }
+    return s;
+  }, [frame, fTurn, fFill, fRest, fEmpty]);
+
+  // Smooth multi-waypoint tracks (same-side glides >= 12f; side changes fade out & in beside the tree!)
+  const a0 = synthAnchor("lu_6");
+  const a1 = synthAnchor("mb_5");
+  const a2 = synthAnchor("ld_5");
+  const a3 = synthAnchor("ru_9");
+  const a4 = synthAnchor("ru_10");
+  const goldRestL = { x: 256, y: 400, facingX: 1 };
+  const goldRestR = { x: 1690, y: 378, facingX: -1 };
+  const synthTrack = sampleEnzymeTrack(frame, [
+    { arriveAt: 0, leaveAt: 16, ...goldRestL },
+    { arriveAt: 32, leaveAt: 74, x: a0.x, y: a0.y, facingX: a0.facingX },
+    { arriveAt: 88, leaveAt: 142, ...goldRestL },
+    { arriveAt: addEvents[1].frame - 4, leaveAt: addEvents[1].frame + 1, x: a1.x, y: a1.y, facingX: a1.facingX },
+    { arriveAt: addEvents[2].frame - 1, leaveAt: addEvents[2].frame, x: a2.x, y: a2.y, facingX: a2.facingX, arcX: -72 },
+    { arriveAt: addEvents[3].frame, leaveAt: addEvents[3].frame + 1, x: a3.x, y: a3.y, facingX: a3.facingX },
+    { arriveAt: addEvents[4].frame - 1, leaveAt: addEvents[4].frame + 8, x: a4.x, y: a4.y, facingX: a4.facingX },
+    { arriveAt: 222, leaveAt: 999, ...goldRestR },
+  ]);
+
+  const p0 = phosAnchor("ru_9");
+  const p1 = phosAnchor("ru_10");
+  const p2 = phosAnchor("rd_9");
+  const p3 = phosAnchor("ld_5");
+  const greenRestR = { x: 1694, y: 688, facingX: 1 };
+  const phosTrack = sampleEnzymeTrack(frame, [
+    { arriveAt: 0, leaveAt: 102, ...greenRestR },
+    { arriveAt: 116, leaveAt: 142, x: p0.x, y: p0.y, facingX: p0.facingX },
+    { arriveAt: 154, leaveAt: 208, ...greenRestR },
+    { arriveAt: clipEvents[1].frame - 2, leaveAt: clipEvents[1].frame + 1, x: p1.x, y: p1.y, facingX: p1.facingX },
+    { arriveAt: clipEvents[2].frame - 1, leaveAt: clipEvents[2].frame, x: p2.x, y: p2.y, facingX: p2.facingX },
+    { arriveAt: clipEvents[3].frame, leaveAt: 999, x: p3.x, y: p3.y, facingX: p3.facingX },
+  ]);
+
+  // Active vs dimmed state — NEVER both bright/working at the same moment!
+  const goldDim =
+    fadeWindow(frame, 14, 76, 10, 12) * 0.66 +
+    fadeWindow(frame, 142, 208, 10, 12) * 0.66;
+  const goldOpacity = clamp(0.34 + goldDim);
+
+  const greenDim =
+    fadeWindow(frame, 102, 144, 10, 12) * 0.66 +
+    fadeIn(frame, 208, 10) * 0.66;
+  const greenOpacity = clamp(0.34 + greenDim);
+
+  const synthPulse = addEvents.some((e) => frame >= e.frame - 3 && frame <= e.frame + 6) ? 1 : 0;
+  let phosJaw = 0.24;
+  for (const e of clipEvents) {
+    if (frame >= e.frame - 5 && frame < e.frame + 6) phosJaw = 0.06;
+  }
+
+  // Carriers for gold (enter & leave from the side of the tip!)
+  const carriers: React.ReactNode[] = [];
+  addEvents.forEach((e, i) => {
+    const isRight = e.id.startsWith("r");
+    const tp = getV2Pos(e.id, e.frame);
+    const dir = isRight ? 1 : -1;
+    if (frame >= e.start && frame < e.frame + e.outDur) {
+      if (frame < e.frame) {
+        const u = easeInOutCubic((frame - e.start) / Math.max(1, e.frame - e.start));
+        carriers.push(
+          <CarrierHandle
+            key={`s8-c-in-${i}`}
+            x={lerp(tp.x + dir * 185, tp.x, u)}
+            y={lerp(tp.y + (i % 2 === 0 ? -24 : 24), tp.y, u)}
+            carrying={true}
+            scale={1}
+            opacity={clamp(u * 2.8)}
+          />
+        );
+      } else {
+        const u = easeInOutCubic((frame - e.frame) / Math.max(1, e.outDur));
+        carriers.push(
+          <CarrierHandle
+            key={`s8-c-out-${i}`}
+            x={lerp(tp.x, tp.x + dir * 195, u)}
+            y={lerp(tp.y, tp.y + (i % 2 === 0 ? 30 : -30), u)}
+            carrying={false}
+            scale={1}
+            opacity={clamp(1 - u * 1.15)}
+          />
+        );
+      }
+    }
+  });
+
+  // Phosphates + released G1Ps for green (enter & leave from the side of the tip!)
+  const releases: React.ReactNode[] = [];
+  clipEvents.forEach((e, i) => {
+    const isRight = e.id.startsWith("r");
+    const tp = getV2Pos(e.id, e.frame);
+    const dir = isRight ? 1 : -1;
+    if (frame >= e.pStart && frame < e.frame) {
+      const u = easeInOutCubic((frame - e.pStart) / Math.max(1, e.frame - e.pStart));
+      releases.push(
+        <PhosphateBall
+          key={`s8-p-${i}`}
+          x={lerp(tp.x + dir * 155, tp.x + dir * 28, u)}
+          y={lerp(tp.y - 36, tp.y, u)}
+          opacity={clamp(u * 2.8)}
+        />
+      );
+    }
+    if (frame >= e.frame && frame < e.gEnd) {
+      const u = easeInOutCubic((frame - e.frame) / Math.max(1, e.gEnd - e.frame));
+      releases.push(
+        <Glucose1Phosphate
+          key={`s8-g-${i}`}
+          x={lerp(tp.x + dir * 20, tp.x + dir * 270, u)}
+          y={lerp(tp.y, tp.y + (i % 2 === 0 ? -28 : 28), u)}
+          pAngleDeg={isRight ? 0 : 180}
+          opacity={clamp(1 - u * 1.1)}
+        />
+      );
+    }
+  });
+
+  // Muscle STILL during "filling the store at rest", fibers SHORTEN/FLEX during "emptying it at work"
+  const flex = muscleFlexScale(frame, Math.round(fEmpty - 6), 260, 2.5, 0.042);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f3e6cf", overflow: "hidden" }}>
+      <BgPlate
+        src={mediaSrc("muscle.jpg")}
+        scaleX={MUSCLE_SCALE * flex}
+        scaleY={MUSCLE_SCALE * (2 - flex * 0.992)}
+      />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        <ActorDefs />
+        <V2TreeLayer joinedIds={joinedIds} globalFrame={globalFrame} />
+        <SynthaseEnzyme
+          x={synthTrack.x}
+          y={synthTrack.y}
+          facingX={synthTrack.facingX}
+          pulse={synthPulse}
+          scale={1.18}
+          opacity={goldOpacity * synthTrack.opacity}
+        />
+        {carriers}
+        <PhosphorylaseEnzyme
+          x={phosTrack.x}
+          y={phosTrack.y}
+          facingX={phosTrack.facingX}
+          jaw={phosJaw}
+          scale={1.18}
+          opacity={greenOpacity * phosTrack.opacity}
+        />
+        {releases}
+      </svg>
+
+      <ScreenLabel text="Glycogen synthase" x={124} y={208} color={PALETTE.synthDeep} fontWeight={700} opacity={clamp(0.5 + goldDim * 0.76)} />
+      <ScreenLabel text="Glycogen phosphorylase" x={1796} y={208} align="right" color={PALETTE.phosDeep} fontWeight={700} opacity={clamp(0.5 + greenDim * 0.76)} />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09: McArdle muscle (gray enzyme fails) at LEFT; liver.jpg opens at RIGHT
+//      with larger trees & enzymes in both halves at one equal scale.
+//      liver.jpg is shifted at native 1920x1080 so the left cell wall frames
+//      the panel and the painted green organelle lies completely outside.
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, globalFrame, at, mediaSrc } = useScene();
+  const fLiver = at("liver");
+  const fOwn = at("own form of phosphorylase");
+  const fBreak = at("break down liver glycogen");
+
+  const splitT = easeInOutCubic(progress(frame, Math.max(0, fLiver - 20), 28));
+  const dividerLeft = lerp(1920, 960, splitT);
+
+  const mcarSet = useMemo(() => new Set(V2_MCARDLE_50_IDS), []);
+
+  // Liver clips 4 units permanently
+  const liverClipIds = ["ru_9", "rd_9", "ru_8", "rd_8"];
+  const liverClipFrames = [
+    Math.round(fOwn - 18),
+    Math.round(fOwn + 18),
+    Math.round(fBreak - 14),
+    Math.round(fBreak + 20),
+  ];
+  const liverJoined = useMemo(() => {
+    const s = new Set(V2_BASE_40_IDS);
+    liverClipFrames.forEach((cf, i) => {
+      if (frame >= cf) s.delete(liverClipIds[i]);
+    });
+    return s;
+  }, [frame, fOwn, fBreak]);
+
+  // Much larger equal scale using taller compact tree!
+  const splitScale = 0.84;
+  const ru9Pos = getCompactPos("ru_9", globalFrame, 0.85);
+  const failFrame = Math.round(fOwn + 8);
+  const failRecoil =
+    frame >= failFrame && frame < failFrame + 18
+      ? Math.sin((frame - failFrame) * 1.15) * 10 * Math.exp(-(frame - failFrame) / 6)
+      : 0;
+
+  const liverAnchors = ["ru_9", "rd_9", "ru_8", "rd_8", "ru_7"].map((id) => {
+    const p = getCompactPos(id, globalFrame, 0.85);
+    return { x: p.x + 56, y: p.y };
+  });
+  const liverEnz = computeTipGlide(frame, liverClipFrames, liverAnchors, {
+    holdAfter: 4,
+    glideDur: 12,
+    arcDx: 36,
+  });
+
+  const liverReleases: React.ReactNode[] = [];
+  liverClipFrames.forEach((cf, i) => {
+    const age = frame - cf;
+    if (age >= 0 && age < 48) {
+      const sp = getCompactPos(liverClipIds[i], cf, 0.85);
+      const u = easeInOutCubic(age / 48);
+      liverReleases.push(
+        <Glucose1Phosphate
+          key={`s9-lg-${i}`}
+          x={lerp(sp.x + 20, sp.x + 220, u)}
+          y={lerp(sp.y, sp.y + (i % 2 === 0 ? -24 : 24), u)}
+          scale={COMPACT_UNIT_SCALE}
+          opacity={clamp(1 - u * 1.1)}
+        />
+      );
+    }
+  });
+
+  const labelOp = fadeIn(frame, 14, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f3e6cf", overflow: "hidden" }}>
+      {/* LEFT HALF: McArdle muscle (larger tree & enzyme) */}
+      <div style={{ position: "absolute", left: 0, top: 0, width: dividerLeft, height: 1080, overflow: "hidden" }}>
+        <div style={{ position: "absolute", left: lerp(0, -480, splitT), top: 0, width: 1920, height: 1080 }}>
+          <BgPlate src={mediaSrc("muscle.jpg")} scale={MUSCLE_SCALE} />
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+            <ActorDefs />
+            <g
+              transform={`translate(${lerp(960, 926, splitT).toFixed(1)} 524) scale(${lerp(1.04, splitScale, splitT).toFixed(4)}) translate(${-COMPACT_MCARDLE_BOUNDS.cx} ${-COMPACT_MCARDLE_BOUNDS.cy})`}
+            >
+              <CompactTreeLayer joinedIds={mcarSet} globalFrame={globalFrame} />
+              <PhosphorylaseEnzyme
+                x={ru9Pos.x + 56 + failRecoil}
+                y={ru9Pos.y}
+                jaw={frame >= failFrame - 4 && frame < failFrame + 10 ? 0.04 : 0.24}
+                scale={1.24}
+                grayBlend={1}
+                strikeOpacity={0.92}
+                opacity={0.92}
+              />
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      {/* RIGHT HALF: Liver cell at native aspect ratio, green organelle shifted completely off-screen right */}
+      <div
+        style={{
+          position: "absolute",
+          left: dividerLeft,
+          top: 0,
+          width: 1920 - dividerLeft,
+          height: 1080,
+          overflow: "hidden",
+          backgroundColor: "#f0d8ab",
+        }}
+      >
+        <div style={{ position: "absolute", left: 0, top: 0, width: 960, height: 1080 }}>
+          <Img
+            data-background="true"
+            src={mediaSrc("liver.jpg")}
+            style={{
+              position: "absolute",
+              left: -82,
+              top: 0,
+              width: 1920,
+              height: 1080,
+              objectFit: "cover",
+              pointerEvents: "none",
+            }}
+          />
+          <svg width={960} height={1080} viewBox="0 0 960 1080" style={{ position: "absolute", inset: 0 }}>
+            <ActorDefs />
+            <g
+              transform={`translate(456 524) scale(${splitScale}) translate(${-COMPACT_BASE_BOUNDS.cx} ${-COMPACT_BASE_BOUNDS.cy})`}
+            >
+              <CompactTreeLayer joinedIds={liverJoined} globalFrame={globalFrame} />
+              <PhosphorylaseEnzyme
+                x={liverEnz.x}
+                y={liverEnz.y}
+                jaw={0.30}
+                scale={1.24}
+                variant="liver"
+              />
+              {liverReleases}
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      {/* Clean divider line */}
+      <div
+        style={{
+          position: "absolute",
+          left: dividerLeft - 3,
+          top: 0,
+          width: 6,
+          height: 1080,
+          backgroundColor: PALETTE.sepia,
+          opacity: 0.65 * splitT,
+          pointerEvents: "none",
+        }}
+      />
+
+      <ScreenLabel text="Muscle" x={128} y={208} fontWeight={700} opacity={labelOp} />
+      <ScreenLabel text="McArdle disease" x={128} y={796} fontWeight={600} opacity={labelOp} />
+      <ScreenLabel text="Liver" x={1440} y={208} align="center" fontWeight={700} opacity={splitT} />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10: Closing — strictly sequential, NEVER both enzymes at work at once!
+//      Each enzyme uses tips on BOTH sides of the tree.
+//      - "synthase builds": ONLY gold works (lu_6, mb_5, ru_10)
+//      - "phosphorylase takes it apart": gold left & dimmed; ONLY green works
+//        (ru_10, rd_9, lu_6)
+//      - "one for putting sugar in": ONLY gold works (rd_9)
+//      - "getting it out": gold left & dimmed; ONLY green works (mb_5)
+//      Gold arrow points INTO the tree, green arrow OUT of it.
+//      Ends on the full 40-unit tree, both enzymes resting beside it, dimmed,
+//      with gentle idle motion.
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, globalFrame, at, mediaSrc } = useScene();
+  const fSynth = at("synthase builds");
+  const fPhos = at("phosphorylase takes it apart");
+  const fIn = at("putting sugar in");
+  const fOut = at("getting it out");
+
+  const synthAnchor = (id: string) => {
+    const isRight = id.startsWith("r");
+    const p = getV2Pos(parentIdOf(id), globalFrame);
+    return { x: p.x + (isRight ? 66 : -66), y: p.y, facingX: isRight ? -1 : 1 };
+  };
+  const phosAnchor = (id: string) => {
+    const isRight = id.startsWith("r");
+    const p = getV2Pos(id, globalFrame);
+    return { x: p.x + (isRight ? 68 : -68), y: p.y, facingX: isRight ? 1 : -1 };
+  };
+
+  // Sequential actions — ZERO overlap, ends on exact full BASE_40 tree!
+  const addEvents: Array<{ id: string; frame: number; start: number; outDur: number }> = [
+    { id: "lu_6", frame: Math.round(fSynth - 16), start: Math.round(fSynth - 36), outDur: 16 }, // 44
+    { id: "mb_5", frame: Math.round(fSynth), start: Math.round(fSynth - 14), outDur: 16 }, // 60
+    { id: "ru_10", frame: Math.round(fSynth + 18), start: Math.round(fSynth + 2), outDur: 16 }, // 78
+    { id: "rd_9", frame: Math.round(fIn + 8), start: Math.round(fIn - 10), outDur: 16 }, // 256
+  ];
+  const clipEvents: Array<{ id: string; frame: number; pStart: number; gEnd: number }> = [
+    { id: "ru_10", frame: Math.round(fPhos + 15), pStart: Math.round(fPhos + 3), gEnd: Math.round(fPhos + 35) }, // 118
+    { id: "rd_9", frame: Math.round(fPhos + 31), pStart: Math.round(fPhos + 21), gEnd: Math.round(fPhos + 51) }, // 134
+    { id: "lu_6", frame: Math.round(fPhos + 49), pStart: Math.round(fPhos + 37), gEnd: Math.round(fPhos + 69) }, // 152
+    { id: "mb_5", frame: Math.round(fOut + 1), pStart: Math.round(fOut - 11), gEnd: Math.round(fOut + 21) }, // 298
+  ];
+
+  const joinedIds = useMemo(() => {
+    const ops: Array<{ frame: number; type: "add" | "clip"; id: string }> = [
+      ...addEvents.map((e) => ({ frame: e.frame, type: "add" as const, id: e.id })),
+      ...clipEvents.map((e) => ({ frame: e.frame, type: "clip" as const, id: e.id })),
+    ].sort((a, b) => a.frame - b.frame);
+    assertClipSequence("s10", V2_BASE_40_IDS, ops);
+    const s = new Set(V2_BASE_40_IDS);
+    for (const op of ops) {
+      if (frame >= op.frame) {
+        if (op.type === "add") s.add(op.id);
+        else s.delete(op.id);
+      }
+    }
+    return s;
+  }, [frame, fSynth, fPhos, fIn, fOut]);
+
+  const a0 = synthAnchor("lu_6");
+  const a1 = synthAnchor("mb_5");
+  const a2 = synthAnchor("ru_10");
+  const a3 = synthAnchor("rd_9");
+  const goldRestL = { x: 256, y: 400, facingX: 1 };
+  const synthTrack = sampleEnzymeTrack(frame, [
+    { arriveAt: 0, leaveAt: 16, ...goldRestL },
+    { arriveAt: addEvents[0].frame - 6, leaveAt: addEvents[0].frame + 2, x: a0.x, y: a0.y, facingX: a0.facingX },
+    { arriveAt: addEvents[1].frame - 2, leaveAt: addEvents[1].frame + 1, x: a1.x, y: a1.y, facingX: a1.facingX },
+    { arriveAt: addEvents[2].frame - 1, leaveAt: addEvents[2].frame + 6, x: a2.x, y: a2.y, facingX: a2.facingX },
+    { arriveAt: Math.round(fPhos - 3), leaveAt: Math.round(fIn - 22), ...goldRestL },
+    { arriveAt: addEvents[3].frame - 6, leaveAt: addEvents[3].frame + 7, x: a3.x, y: a3.y, facingX: a3.facingX },
+    { arriveAt: Math.round(fIn + 31), leaveAt: 999, ...goldRestL },
+  ]);
+
+  const p0 = phosAnchor("ru_10");
+  const p1 = phosAnchor("rd_9");
+  const p2 = phosAnchor("lu_6");
+  const p3 = phosAnchor("mb_5");
+  const greenRestR = { x: 1694, y: 688, facingX: 1 };
+  const phosTrack = sampleEnzymeTrack(frame, [
+    { arriveAt: 0, leaveAt: Math.round(fPhos - 3), ...greenRestR },
+    { arriveAt: clipEvents[0].frame - 4, leaveAt: clipEvents[0].frame + 2, x: p0.x, y: p0.y, facingX: p0.facingX },
+    { arriveAt: clipEvents[1].frame - 2, leaveAt: clipEvents[1].frame + 1, x: p1.x, y: p1.y, facingX: p1.facingX },
+    { arriveAt: clipEvents[2].frame - 1, leaveAt: clipEvents[2].frame + 8, x: p2.x, y: p2.y, facingX: p2.facingX },
+    { arriveAt: Math.round(fPhos + 74), leaveAt: Math.round(fOut - 22), ...greenRestR },
+    { arriveAt: clipEvents[3].frame - 4, leaveAt: clipEvents[3].frame + 7, x: p3.x, y: p3.y, facingX: p3.facingX },
+    { arriveAt: Math.round(fOut + 24), leaveAt: 999, ...greenRestR },
+  ]);
+
+  // Active vs dimmed (ends with BOTH enzymes dimmed at 0.36 resting beside the full tree!)
+  const goldActive =
+    fadeWindow(frame, 18, Math.round(fPhos - 6), 10, 12) +
+    fadeWindow(frame, Math.round(fIn - 16), Math.round(fIn + 22), 10, 12);
+  const greenActive =
+    fadeWindow(frame, Math.round(fPhos - 2), Math.round(fPhos + 64), 10, 12) +
+    fadeWindow(frame, Math.round(fOut - 18), Math.round(fOut + 14), 10, 12);
+  const goldOpacity = clamp(0.36 + goldActive * 0.64);
+  const greenOpacity = clamp(0.36 + greenActive * 0.64);
+
+  const synthPulse = addEvents.some((e) => frame >= e.frame - 3 && frame <= e.frame + 6) ? 1 : 0;
+  let phosJaw = 0.24;
+  for (const e of clipEvents) {
+    if (frame >= e.frame - 5 && frame < e.frame + 6) phosJaw = 0.06;
+  }
+
+  // Gentle idle motion at the resting end (never dead!)
+  const endIdleY = Math.sin(globalFrame / 28) * 3.5;
+
+  const carriers: React.ReactNode[] = [];
+  addEvents.forEach((e, i) => {
+    const isRight = e.id.startsWith("r");
+    const tp = getV2Pos(e.id, e.frame);
+    const dir = isRight ? 1 : -1;
+    if (frame >= e.start && frame < e.frame + e.outDur) {
+      if (frame < e.frame) {
+        const u = easeInOutCubic((frame - e.start) / Math.max(1, e.frame - e.start));
+        carriers.push(
+          <CarrierHandle
+            key={`s10-c-in-${i}`}
+            x={lerp(tp.x + dir * 200, tp.x, u)}
+            y={lerp(tp.y + (i % 2 === 0 ? -24 : 24), tp.y, u)}
+            carrying={true}
+            opacity={clamp(u * 2.8)}
+          />
+        );
+      } else {
+        const u = easeInOutCubic((frame - e.frame) / Math.max(1, e.outDur));
+        carriers.push(
+          <CarrierHandle
+            key={`s10-c-out-${i}`}
+            x={lerp(tp.x, tp.x + dir * 210, u)}
+            y={lerp(tp.y, tp.y + (i % 2 === 0 ? 32 : -32), u)}
+            carrying={false}
+            opacity={clamp(1 - u * 1.15)}
+          />
+        );
+      }
+    }
+  });
+
+  const releases: React.ReactNode[] = [];
+  clipEvents.forEach((e, i) => {
+    const isRight = e.id.startsWith("r");
+    const tp = getV2Pos(e.id, e.frame);
+    const dir = isRight ? 1 : -1;
+    if (frame >= e.pStart && frame < e.frame) {
+      const u = easeInOutCubic((frame - e.pStart) / Math.max(1, e.frame - e.pStart));
+      releases.push(
+        <PhosphateBall
+          key={`s10-p-${i}`}
+          x={lerp(tp.x + dir * 160, tp.x + dir * 28, u)}
+          y={lerp(tp.y - 38, tp.y, u)}
+          opacity={clamp(u * 2.8)}
+        />
+      );
+    }
+    if (frame >= e.frame && frame < e.gEnd) {
+      const u = easeInOutCubic((frame - e.frame) / Math.max(1, e.gEnd - e.frame));
+      releases.push(
+        <Glucose1Phosphate
+          key={`s10-g-${i}`}
+          x={lerp(tp.x + dir * 20, tp.x + dir * 280, u)}
+          y={lerp(tp.y, tp.y + (i % 2 === 0 ? -28 : 28), u)}
+          pAngleDeg={isRight ? 0 : 180}
+          opacity={clamp(1 - u * 1.12)}
+        />
+      );
+    }
+  });
+
+  // One-way arrows clearly pointing INTO the tree (gold, left ->) and OUT of the tree (green, right ->)
+  const arrowFadeIn = fadeIn(frame, Math.max(0, fSynth - 14), 14);
+  const endHoldBoost = fadeIn(frame, Math.round(fOut + 10), 12) * 0.54;
+  const goldArrowOp = clamp(arrowFadeIn * (0.42 + goldActive * 0.58 + fadeWindow(frame, 174, 232, 10, 12) * 0.52 + endHoldBoost));
+  const greenArrowOp = clamp(arrowFadeIn * (0.42 + greenActive * 0.58 + fadeWindow(frame, 174, 232, 10, 12) * 0.52 + endHoldBoost));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#f3e6cf", overflow: "hidden" }}>
+      <BgPlate src={mediaSrc("muscle.jpg")} scale={MUSCLE_SCALE} tx={-frame * 0.006} />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        <ActorDefs />
+        <V2TreeLayer joinedIds={joinedIds} globalFrame={globalFrame} />
+        <SynthaseEnzyme
+          x={synthTrack.x}
+          y={synthTrack.y + endIdleY}
+          facingX={synthTrack.facingX}
+          pulse={synthPulse}
+          scale={1.18}
+          opacity={goldOpacity * synthTrack.opacity}
+        />
+        {carriers}
+        <PhosphorylaseEnzyme
+          x={phosTrack.x}
+          y={phosTrack.y - endIdleY}
+          facingX={phosTrack.facingX}
+          jaw={phosJaw}
+          scale={1.18}
+          opacity={greenOpacity * phosTrack.opacity}
+        />
+        {releases}
+        {/* Gold arrow points INTO the tree beside synthase; green arrow points OUT of the tree beside phosphorylase */}
+        <OneWayChevron
+          x={290}
+          y={822}
+          color={PALETTE.synthDeep}
+          opacity={goldArrowOp}
+          length={220}
+          strokeWidth={10}
+          headLen={34}
+          headHalfH={22}
+          direction="right"
+        />
+        <OneWayChevron
+          x={1630}
+          y={822}
+          color={PALETTE.phosDeep}
+          opacity={greenArrowOp}
+          length={220}
+          strokeWidth={10}
+          headLen={34}
+          headHalfH={22}
+          direction="right"
+        />
+      </svg>
+
+      <ScreenLabel
+        text="Glycogen synthase"
+        x={124}
+        y={208}
+        color={PALETTE.synthDeep}
+        fontWeight={700}
+        opacity={clamp(0.55 + goldActive * 0.45)}
+      />
+      <ScreenLabel
+        text="Glycogen phosphorylase"
+        x={1796}
+        y={208}
+        align="right"
+        color={PALETTE.phosDeep}
+        fontWeight={700}
+        opacity={clamp(0.55 + greenActive * 0.45)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card (shared engine component)
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

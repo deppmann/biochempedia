@@ -80,18 +80,32 @@ const isPredictGap = (prev: Timed, nextStart: number) =>
 const PROMPT_WORDS = /\b(?:pause|predict|prediction|guess|decide|choose|choosing|think about|think before|your (?:answer|choice|prediction|guess))\b/i;
 const isPrompt = (t: string) => t.length <= 100 && PROMPT_WORDS.test(t);
 
+/** The silent title card also follows a question: many films open with a spoken hook that ends on the film's
+ *  question, show the card for 2 to 2.4 s (a gap of 3 to 4 s with the pauses around it), and only then begin.
+ *  What follows the card is not the answer. So the first silence is taken for the card when it comes in the
+ *  first half minute, is short, and a later question in the film gets a silence at least 1.5 s longer. */
+const CARD_BY = 30;
+const CARD_GAP = 4.2;
+const gapBefore = (items: Timed[], i: number) => items[i].start - items[i - 1].end;
+
 /** The index of the item where the film's answer begins, or -1. Two shapes, the plain one first:
  *    question, silence of PREDICT_GAP seconds or more, answer          (every newer film)
  *    question, one short prompt, silence, answer                       (older films)
- *  The plain shape is looked for over the whole film before the older one is tried at all, so a film that
- *  folded before folds at the same place, and only the first place counts: at most one answer is hidden
- *  per film. Nothing is guessed from anything but the question mark, the timing and the prompt words. */
+ *  The plain shape is looked for over the whole film before the older one is tried at all, and only the
+ *  first place counts (after the title card, see CARD_BY): at most one answer is hidden per film. Nothing is guessed from anything but the question mark, the timing and the prompt words. */
 function answerIndex(items: Timed[]): number {
-  for (let i = 1; i < items.length; i++) if (isPredictGap(items[i - 1], items[i].start)) return i;
+  const plain: number[] = [];
+  const prompted: number[] = [];
+  for (let i = 1; i < items.length; i++) if (isPredictGap(items[i - 1], items[i].start)) plain.push(i);
   for (let i = 2; i < items.length; i++) {
-    if (/\?["”')\]]*$/.test(items[i - 2].text) && isPrompt(items[i - 1].text) && items[i].start - items[i - 1].end >= PREDICT_GAP) return i;
+    if (/\?["”')\]]*$/.test(items[i - 2].text) && isPrompt(items[i - 1].text) && gapBefore(items, i) >= PREDICT_GAP) prompted.push(i);
   }
-  return -1;
+  const first = plain[0] ?? prompted[0] ?? -1;
+  if (plain.length && items[first - 1].end <= CARD_BY && gapBefore(items, first) < CARD_GAP) {
+    const later = [...plain, ...prompted].sort((a, b) => a - b).find((i) => i > first && gapBefore(items, i) >= gapBefore(items, first) + 1.5);
+    if (later !== undefined) return later;
+  }
+  return first;
 }
 
 /** The cue where the film's answer begins (see answerIndex). */
