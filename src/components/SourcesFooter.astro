@@ -12,7 +12,8 @@ interface Props {
 const { lesson, figures = [] } = Astro.props;
 const coded = figures.filter((f) => figureKind(f.alt) === 'code');
 const painted = figures.filter((f) => figureKind(f.alt) === 'painted');
-const drawn = figures.filter((f) => !coded.includes(f) && !painted.includes(f));
+const photos = figures.filter((f) => figureKind(f.alt) === 'photo');
+const drawn = figures.filter((f) => !coded.includes(f) && !painted.includes(f) && !photos.includes(f));
 const hasSideHopsAudio = sideHopsFor(lesson.slug)?.hops.some((hop) => hop.audio);
 
 const rcsb = lesson.structures.filter((s) => s.source === 'rcsb');
@@ -221,6 +222,17 @@ const pubchemNote = idEcho('CID');
           </p>
           <ul>
             {coded.map((f) => <li><span class="src-meta">{figureAltText(f.alt)}</span></li>)}
+          </ul>
+        </>
+      )}
+      {photos.length > 0 && (
+        <>
+          <p class="src-meta">
+            {photos.length} archive photograph{photos.length === 1 ? '' : 's'} in this lesson
+            {photos.length === 1 ? ' is' : ' are'} in the public domain. The caption names the archive and its record number.
+          </p>
+          <ul>
+            {photos.map((f) => <li><span class="src-meta">{figureAltText(f.alt)}</span></li>)}
           </ul>
         </>
       )}
