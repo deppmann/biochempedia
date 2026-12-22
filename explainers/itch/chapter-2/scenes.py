@@ -190,20 +190,6 @@ def chain():
     return chips, arrows
 
 
-def sweep():
-    """A faint band that crosses the dorsal horn again and again, so a held frame still moves."""
-    b = Rectangle(width=0.9, height=5.2, stroke_width=0, fill_color=TEAL, fill_opacity=0.22).move_to([-3.0, 0, 0])
-    b.t = 0.0
-
-    def upd(m, dt):
-        m.t += dt
-        u = (m.t / 5.0) % 1.0
-        m.move_to([-3.0 + 6.6 * u, 0, 0])
-        m.set_fill(opacity=0.22 * np.sin(np.pi * u) ** 0.7)
-    b.add_updater(upd)
-    return b
-
-
 # ================================================================ s00
 def ch1_world():
     skin = Rectangle(width=4.35, height=7.0, stroke_color=GREY, stroke_width=3, fill_color=TEXT, fill_opacity=0.08).move_to([-4.575, 0, 0])
@@ -256,7 +242,7 @@ class S00Link(TitleCard, SpokenScene):
         self.at("dorsal horn")
         self.play(FadeIn(dh, shift=DOWN * 0.1), FadeIn(cells, lag_ratio=0.1), run_time=1.4)
         fl = nppb_flow(0.0)
-        self.add(fl, sweep())
+        self.add(fl)
         self.play(FadeOut(dh), fl_to(fl, 0.0, 0.1), run_time=0.5)
         self.finish()
 
@@ -271,7 +257,6 @@ class S01KnockoutRescue(SpokenScene):
         g, h = scratch_gauge(0.8)
         self.add(g.tr)
         self.add(s_r, s_l, horn, aff, term, cells, g, h)
-        self.add(sweep())
         fl = nppb_flow(0.0)
         self.add(fl)
         self.at("afferent")
@@ -320,7 +305,6 @@ class S02Predict(SpokenScene):
         self.add(g.tr)
         fl = nppb_flow(1.0)
         self.add(s_r, s_l, horn, aff, term, cells, gc, g, h, fl)
-        self.add(sweep())
         gh = ghost_cells()
         gone = VGroup(*[cells[i] for i in range(10) if i not in SURV])
         pc = lab("about 70% removed", 30, YELLOW).move_to([-0.55, -2.3, 0])
@@ -365,7 +349,6 @@ class S03Pause(NarratedScene):
         gl = lab("GRP", 28, TEXT).move_to([2.5, 2.4, 0])
         q = lab("Can GRP bypass this loss?", 34, TEXT).move_to([0.2, 3.3, 0])
         self.add(s_r, s_l, horn, aff, term, *[cells[i] for i in SURV], gh, gc, g, h, fl, gb, gl, q)
-        self.add(sweep())
         self.play(gb.animate.shift(DOWN * 0.45), run_time=self.beat(0.9), rate_func=linear)
         self.finish()
 
@@ -387,7 +370,6 @@ class S04Bypass(SpokenScene):
         gl = lab("GRP", 28, TEXT).move_to([2.5, 2.4, 0])
         q = lab("Can GRP bypass this loss?", 34, TEXT).move_to([0.2, 3.3, 0])
         self.add(s_r, s_l, horn, aff, term, surv, gh, gc, g, h, fl, gb, gl, q)
-        self.add(sweep())
         rain = Flow([2.5, 1.0], [2.5, 0.3], TEXT, n=3, seed=5, r=0.08, level=0.0, speed=0.4, wob=0.1)
         self.add(rain)
         self.play(FadeOut(q), gb.animate.move_to([2.5, 0.95, 0]), run_time=0.7)
@@ -433,7 +415,6 @@ class S04bGrpr(SpokenScene):
         rain = Flow([2.5, 1.0], [2.5, 0.3], TEXT, n=3, seed=5, r=0.08, level=1.0, speed=0.4, wob=0.1)
         chips, arrows = chain()
         self.add(s_r, s_l, horn, aff, term, surv, gh, gc, g, h, fl, gb, gl, rain, *chips, *arrows)
-        self.add(sweep())
         self.play(FadeOut(VGroup(*chips, *arrows)), Indicate(gc, color=TEXT, scale_factor=1.12), run_time=1.0)
         gl2 = lab("GRPR", 28, TEXT).move_to([2.5, -1.2, 0])
         self.at("later grpr")
@@ -475,7 +456,6 @@ class S05Limits(SpokenScene):
         g, h = scratch_gauge(0.8)
         self.add(g.tr)
         self.add(s_r, s_l, horn, aff, term, surv, gh, gc, gb, gl, fl, rain, g, h)
-        self.add(sweep())
         fo = lab("functional order", 34, YELLOW).move_to([0.2, 3.3, 0])
         self.play(FadeOut(g), FadeOut(h), FadeIn(VGroup(*chips, *arrows)), FadeIn(fo, shift=DOWN * 0.1), run_time=1.2)
         self.at("direct synapses")
@@ -517,7 +497,6 @@ class S06Brake(SpokenScene):
         fl = nppb_flow(1.0)
         rain = Flow([2.5, 1.0], [2.5, 0.3], TEXT, n=3, seed=5, r=0.08, level=1.0, speed=0.4, wob=0.1)
         self.add(s_r, s_l, horn, aff, term, surv, gh, gc, g, h, fl, rain)
-        self.add(sweep())
         self.play(Indicate(g, color=TEAL, scale_factor=1.05), run_time=1.6)
         pc = Circle(radius=0.4, stroke_color=PURP, stroke_width=4, fill_color=PURP, fill_opacity=0.45).move_to([1.6, 2.0, 0])
         pl = lab("Bhlhb5-dependent", 28, PURP).move_to([1.2, 3.3, 0])
@@ -558,7 +537,6 @@ class S07Mechanical(SpokenScene):
         self.add(g.tr)
         fl = nppb_flow(1.0)
         self.add(s_r, s_l, horn, aff, term, surv, gh, gc, g, h, fl)
-        self.add(sweep())
         ML, CL = 1.4, -0.3
         mech = Line([-6.2, ML, 0], [3.6, ML, 0], color=TEAL, stroke_width=5)
         chem = Line([-6.2, CL, 0], [3.6, CL, 0], color=TEAL, stroke_width=5)
@@ -696,7 +674,6 @@ class S09Rule(SpokenScene):
         s_r, s_l = skin_strip()
         horn = horn_outline()
         self.add(s_r, s_l, horn)
-        self.add(sweep())
         afs = VGroup()
         flows = VGroup()
         for i, y in enumerate((1.0, 0.0, -1.0)):

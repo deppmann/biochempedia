@@ -31,25 +31,13 @@ def diagram_surface():
     grid.set_z_index(-29.5)
     for line in grid:
         line.layout_ok = True  # intentional diagram-paper ruling behind text
-    bands = VGroup()
-    for x, opacity in ((-5.2, 0.22), (-0.8, 0.22), (3.7, 0.22)):
-        band = Rectangle(width=1.15, height=7.0, stroke_width=0,
-                         fill_color=TEAL, fill_opacity=opacity).move_to([x, 0, 0])
-        band.set_z_index(-29)
-
-        def drift(mob, dt):
-            mob.shift(RIGHT * 0.30 * dt)
-            if mob.get_left()[0] > 6.65:
-                mob.shift(LEFT * 13.9)
-        band.add_updater(drift)
-        bands.add(band)
-    surface = VGroup(paper, grid, bands)
+    surface = VGroup(paper, grid)
     surface.layout_ok = True  # intentional full-frame background behind all labels
     return surface
 
 
 class DiagramScene(SpokenScene):
-    """Spoken scene on the chapter's continuously moving diagram surface."""
+    """Spoken scene on the chapter's diagram surface."""
     def setup(self):
         super().setup()
         self.add(diagram_surface())

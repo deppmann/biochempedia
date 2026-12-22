@@ -117,35 +117,13 @@ def energy_bar(value, color, y, min_width=0.16, max_width=10.8, height=0.62):
 
 
 def data_stage(color=BLUE):
-    """Large, gently moving data field shared by every measured-bar scene."""
+    """Large data field shared by every measured-bar scene."""
     board = RoundedRectangle(corner_radius=0.22, width=12.7, height=5.35,
                              stroke_color=GREY, stroke_width=2,
                              fill_color=color, fill_opacity=0.14).move_to([0, -0.05, 0])
     board.layout_ok = True
-    band = Rectangle(width=1.15, height=5.05, stroke_width=0,
-                     fill_color=GOLD, fill_opacity=0.11).move_to([-5.65, -0.05, 0])
-    band.layout_ok = True
-    band.clock = 0.0
-
-    def scan(mob, dt):
-        mob.clock = (mob.clock + dt * 0.72) % 11.3
-        mob.move_to([-5.65 + mob.clock, -0.05, 0])
-    band.add_updater(scan)
-    stage = VGroup(board, band).set_z_index(-5)
+    stage = VGroup(board).set_z_index(-5)
     return stage
-
-
-def sweep_line(x0=-5.2, x1=5.2, y0=-1.95, y1=1.9, color=GOLD, speed=0.55):
-    """A sustained ruler sweep for the measured data scenes."""
-    line = Line([x0, y0, 0], [x0, y1, 0], color=color, stroke_width=10).set_opacity(0.82)
-    line.clock = 0.0
-
-    def move(mob, dt):
-        mob.clock += dt * speed
-        u = 0.5 - 0.5 * np.cos(mob.clock)
-        x = x0 + (x1 - x0) * u
-        mob.put_start_and_end_on([x, y0, 0], [x, y1, 0])
-    return line.add_updater(move)
 
 
 def flowing_packets(points, count=7, color=GOLD, speed=0.12, radius=0.075):
@@ -345,16 +323,14 @@ class S04Consumers(SpokenScene):
         note = T("thin bars enlarged to be visible", 24, GREY).move_to([0, -2.45, 0])
         self.play(FadeIn(note), run_time=0.55)
         self.at("Each measured bar")
-        ruler = sweep_line(-5.2, 5.2, -1.92, 1.85, speed=0.62)
-        self.play(Create(ruler), run_time=0.7)
+        self.play(Indicate(stack.bars[0], color=GOLD, scale_factor=1.02), run_time=0.7)
         self.at("A narrower bar")
         for i in range(3):
             self.play(Indicate(stack.bars[i + 1], color=GOLD, scale_factor=1.03), run_time=0.65)
         self.at("Yet the bars")
         end_ticks = VGroup(*[Line(b.get_right() + DOWN * 0.22, b.get_right() + UP * 0.22,
                                       color=GOLD, stroke_width=5) for b in stack.bars])
-        self.play(LaggedStart(*[Create(t) for t in end_ticks], lag_ratio=0.16),
-                  FadeOut(ruler), run_time=1.15)
+        self.play(LaggedStart(*[Create(t) for t in end_ticks], lag_ratio=0.16), run_time=1.15)
         self.finish()
 
 
@@ -364,8 +340,6 @@ class S05Percentages(SpokenScene):
         stack = measured_stack(with_labels=False)
         stack.scale(0.62).shift(LEFT * 2.45 + UP * 0.15)
         self.add(stage, stack)
-        ruler = sweep_line(-5.6, -0.7, -1.75, 1.75, speed=0.5)
-        self.add(ruler)
         cards = division_cards(covered=True)
         self.at("Calculate each transfer")
         for card in cards:
@@ -390,7 +364,6 @@ class S06Predict(SpokenScene):
         frame = predict_frame()
         stack, cards, choices, q, marker = frame
         self.add(stage, stack, cards, marker)
-        self.add(sweep_line(-5.6, -0.7, -1.75, 1.75, speed=0.5))
         self.at("Will the three")
         self.play(FadeIn(choices), run_time=0.9)
         self.play(FadeIn(q), run_time=0.7)
@@ -408,7 +381,6 @@ class S07Pause(NarratedScene):
         stage = data_stage()
         frame = predict_frame()
         self.add(stage, frame)
-        self.add(sweep_line(-5.6, -0.7, -1.75, 1.75, speed=0.5))
         ring, run = countdown(4.5, center=[6.0, -3.05, 0])
         self.add(ring)
         self.play(run)
@@ -421,8 +393,6 @@ class S08Reveal(SpokenScene):
         frame = predict_frame()
         stack, covered, choices, q, marker = frame
         self.add(stage, stack, covered, choices, q, marker)
-        ruler = sweep_line(-5.6, -0.7, -1.75, 1.75, speed=0.5)
-        self.add(ruler)
         differ = choices[1]
         self.at("They differ")
         bright = chip("differ", GOLD, 30).move_to(differ)
@@ -508,7 +478,7 @@ class S08Reveal(SpokenScene):
             for i in range(3)
         ])
         self.play(
-            FadeOut(VGroup(*eq_lefts, *eq_rchips, foot, scale_line, ten_dash, marker_lab, dots, choices[0], bright, ruler)),
+            FadeOut(VGroup(*eq_lefts, *eq_rchips, foot, scale_line, ten_dash, marker_lab, dots, choices[0], bright)),
             run_time=0.45,
         )
         self.play(
@@ -685,8 +655,6 @@ class S13Rule(SpokenScene):
         bay_packets = flowing_packets([[-5.4, -1.5, 0], [-3.5, -0.2, 0], [-1.5, 1.45, 0]],
                                       count=7, speed=0.09, radius=0.065)
         self.add(bay_packets)
-        measured_sweep = sweep_line(1.55, 5.15, -1.65, 1.65, speed=0.45)
-        self.add(measured_sweep)
         self.at("measurements refine")
         left = T("BAY WEB", 30, BLUE).move_to([-3.45, 3.2, 0])
         right = T("MEASURED SPRING", 30, GREEN).move_to([3.3, 3.2, 0])
@@ -707,7 +675,7 @@ class S13Rule(SpokenScene):
         rule = fit_text("Every step passes on less energy, but how much less varies.",
                         max_w=11.8, size=38, color=GOLD).move_to([0, 0, 0])
         self.play(FadeOut(world), FadeOut(stack), FadeOut(left), FadeOut(right), FadeOut(bay_pulse),
-                  FadeOut(spring_pulse), FadeOut(direction), FadeOut(size), FadeOut(measured_sweep),
+                  FadeOut(spring_pulse), FadeOut(direction), FadeOut(size),
                   FadeOut(bay_packets), FadeOut(stage), FadeIn(rule), run_time=1.15)
         self.finish()
 

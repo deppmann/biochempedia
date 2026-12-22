@@ -15,15 +15,7 @@ def bench_stage():
     panel = RoundedRectangle(corner_radius=0.28, width=13.0, height=6.25,
                              stroke_width=0, fill_color=GREY,
                              fill_opacity=0.16).set_z_index(-20)
-    glow = Line([-6.1, -2.75, 0], [-6.1, 2.75, 0], color=TEAL,
-                stroke_width=54, stroke_opacity=0.20).set_z_index(-19)
-    glow._travel = 0.0
-
-    def travel(mob, dt):
-        mob._travel = (mob._travel + dt) % 6.0
-        mob.set_x(-6.1 + 12.2 * mob._travel / 6.0)
-    glow.add_updater(travel)
-    return VGroup(panel, glow)
+    return VGroup(panel)
 
 
 class FilmScene(SpokenScene):
@@ -91,7 +83,7 @@ def enzyme_world(question=False):
         lamp = Circle(radius=0.22, color=GREEN if name != "DNA" or not question else GREY,
                       fill_opacity=0.75 if name != "DNA" or not question else 0.1).move_to([x, -0.95, 0])
         gates.add(VGroup(box, name_t, check, lamp))
-    stream = chip("active fraction", BLUE, size=30).move_to([0, 2.8, 0])
+    stream = chip("active fraction", BLUE, size=30).move_to([0, 2.6, 0])
     paths = VGroup(*[arrow(stream.get_bottom(), g[0].get_top(), BLUE, 4) for g in gates])
     return VGroup(stream, paths, gates)
 
@@ -138,11 +130,12 @@ class S01Hook(FilmScene):
         self.at("Heat killed smooth cells")
         self.play(FadeIn(world.labels[1]), world.donors.animate.set_opacity(0.35), run_time=0.9)
         self.at("Yet mixing them")
-        self.play(world.rough.animate.shift(RIGHT * 1.25), world.donors.animate.shift(LEFT * 1.0), run_time=1.2)
+        self.play(VGroup(world.rough, world.labels[0]).animate.shift(RIGHT * 1.0),
+                  VGroup(world.donors, world.labels[1]).animate.shift(LEFT * 0.8), run_time=1.2)
         self.at("living capsule bearing cells")
         self.play(FadeIn(world.desc, shift=RIGHT * 0.35), FadeIn(T("living donor type", 28, GREEN).move_to([4.55, 2.55, 0])), run_time=1.0)
         self.at("Their descendants")
-        daughters = VGroup(*[bacterium(True, 0.7).move_to([3.6 + i * 0.95, -2.3, 0]) for i in range(3)])
+        daughters = VGroup(*[bacterium(True, 0.55).move_to([3.35 + i * 1.2, -2.35, 0]) for i in range(3)])
         self.play(TransformFromCopy(world.desc[1], daughters), run_time=1.1)
         self.at("Neither ingredient alone")
         self.play(Indicate(VGroup(world.rough, world.donors), color=GOLD, scale_factor=1.03), run_time=1.0)
@@ -168,7 +161,7 @@ class S03Assay(FilmScene):
         self.play(FadeIn(unknown), run_time=0.7)
         self.at("pointed to an assay")
         self.play(FadeOut(mouse), unknown.animate.move_to([-4.0, 0.8, 0]), run_time=0.8)
-        culture = T("later laboratories: culture", 28, TEAL).move_to([-0.8, 1.85, 0])
+        culture = T("later laboratories: culture", 28, TEAL).move_to([-0.35, 2.4, 0])
         self.at("Later laboratories")
         self.play(FadeIn(culture), run_time=0.7)
         drop = chip("donor extract", GREEN, size=30).move_to([-4.0, 0.8, 0])
@@ -203,14 +196,17 @@ class S04Predict(FilmScene):
         self.at("challenged separate samples")
         self.play(Create(world[1]), LaggedStart(*[FadeIn(g[0:2]) for g in world[2]], lag_ratio=0.2), run_time=1.2)
         self.at("Protein digesting enzymes")
-        self.play(FadeIn(world[2][0][2:]), Indicate(world[2][0][3], color=GREEN), run_time=0.9)
+        self.play(FadeIn(world[2][0][2:]), run_time=0.5)
+        self.play(Indicate(world[2][0][3], color=GREEN), run_time=0.6)
         self.at("RNA digesting enzyme")
-        self.play(FadeIn(world[2][1][2:]), Indicate(world[2][1][3], color=GREEN), run_time=0.9)
+        self.play(FadeIn(world[2][1][2:]), run_time=0.5)
+        self.play(Indicate(world[2][1][3], color=GREEN), run_time=0.6)
         self.at("Each enzyme was first checked")
-        self.play(FadeIn(world[2][2][2]), LaggedStart(*[Indicate(g[2], color=GREEN) for g in world[2]], lag_ratio=0.2), run_time=1.2)
+        self.play(FadeIn(world[2][2][2]), run_time=0.4)
+        self.play(LaggedStart(*[Indicate(g[2], color=GREEN) for g in world[2]], lag_ratio=0.2), run_time=1.2)
         self.at("Now predict")
-        self.play(FadeOut(world[2][0]), FadeOut(world[2][1]), world[2][2].animate.scale(1.35).move_to([0, 0.45, 0]), FadeOut(world[1]), run_time=1.0)
-        q = question_card("If intact DNA is required, what happens here?", y=-3.1, size=30)
+        self.play(FadeOut(world[2][0]), FadeOut(world[2][1]), world[2][2].animate.scale(1.35).move_to([0, 0.45, 0]), FadeOut(world[1]), FadeOut(world[0]), run_time=1.0)
+        q = question_card("If intact DNA is required, what happens here?", y=-2.55, size=30)
         self.at("If intact DNA")
         self.play(FadeIn(q.question), run_time=0.8)
         self.finish()
@@ -219,22 +215,24 @@ class S04Predict(FilmScene):
 class S05Pause(PredictPause):
     QUESTION = "If intact DNA is required, what happens here?"
     SECONDS = 4.5
+    CARD = {"y": -2.55}
+    RING_AT = (5.75, -2.45, 0)
 
     def backdrop(self):
         gate = enzyme_world(question=True)[2][2]
         gate.scale(1.35).move_to([0, 0.45, 0])
-        blocks = VGroup(*[chip("DNA", BLUE, size=24).move_to([-5.4 + i * 1.15, 2.15, 0]) for i in range(3)])
-        bob(blocks, amp=0.05, speed=1.1)
+        blocks = VGroup(*[chip("DNA", BLUE, size=24).move_to([-5.4 + i * 1.2, 2.45, 0]) for i in range(3)])
         return VGroup(bench_stage(), gate, blocks)
 
 
 class S06Reveal(FilmScene):
     def construct(self):
-        gate = enzyme_world(question=True)[2][2].scale(1.25).move_to([-3.8, 0.55, 0])
-        blocks = VGroup(*[chip("DNA", BLUE, size=24).move_to([-6.0 + i * 1.2, 3.05, 0]) for i in range(3)])
+        gate = enzyme_world(question=True)[2][2].scale(1.35).move_to([0, 0.45, 0])
+        blocks = VGroup(*[chip("DNA", BLUE, size=24).move_to([-5.4 + i * 1.2, 2.45, 0]) for i in range(3)])
         self.add(gate, blocks)
+        self.play(gate.animate.scale(1.25 / 1.35).move_to([-3.8, 0.1, 0]), run_time=0.7)
         self.at("removed activity")
-        fragments = VGroup(*[Rectangle(width=0.32, height=0.16, color=BLUE, fill_opacity=0.7).move_to([-2.9 + i * 0.42, 1.6 - (i % 2) * 0.35, 0]) for i in range(5)])
+        fragments = VGroup(*[Rectangle(width=0.32, height=0.16, color=BLUE, fill_opacity=0.7).move_to([-5.65 + i * 0.41, 2.55 - (i % 2) * 0.25, 0]) for i in range(8)])
         self.play(ReplacementTransform(blocks, fragments), gate[3].animate.set_fill(GREY, opacity=0.05), run_time=1.2)
         ledger = Ledger([("chemistry", "matched nucleic acid", BLUE),
                          ("selective destruction", "activity removed", BLUE),
@@ -268,12 +266,12 @@ class S07PhageSetup(FilmScene):
         p1, p2 = phage_cartoon(0.82).move_to([-4.2, 1.38, 0]), phage_cartoon(0.82).move_to([-4.2, -1.38, 0])   # two separate phages
         self.at("Hershey and Chase")
         self.play(FadeIn(p1), FadeIn(p2), run_time=0.9)
-        coat_lab = chip("protein coat", GOLD, size=28).move_to([-1.3, 2.55, 0])
-        dna_lab = chip("DNA", BLUE, size=28).move_to([-1.3, 1.75, 0])
+        coat_lab = chip("protein coat", GOLD, size=28).move_to([-1.3, 2.45, 0])
+        dna_lab = chip("DNA", BLUE, size=28).move_to([-1.3, 1.5, 0])
         self.at("protein coat around DNA")
         self.play(FadeIn(coat_lab), FadeIn(dna_lab), run_time=0.8)
-        sulfur = chip("sulfur tracer", GOLD, size=26).move_to([-1.35, -1.6, 0])
-        phosph = chip("phosphorus tracer", BLUE, size=26).move_to([-1.35, -2.65, 0])
+        sulfur = chip("sulfur tracer", GOLD, size=26).move_to([-1.35, -1.25, 0])
+        phosph = chip("phosphorus tracer", BLUE, size=26).move_to([-1.35, -2.25, 0])
         self.at("sulfur containing protein")
         self.play(FadeIn(sulfur), Indicate(p1.coat, color=GOLD), run_time=0.9)
         self.at("phosphorus rich")
@@ -312,23 +310,25 @@ class S08Blend(FilmScene):
         self.at("Blending removed")
         self.play(Create(vortex), *[c.animate.shift([dx, 0.75, 0]).rotate(a)
                                     for c, dx, a in zip(coats, (-1.0, 0.25, 1.1), (0.4, -0.25, -0.5))], run_time=1.2)
-        tube = tube_world()
+        tube = tube_world().move_to([-2.8, 0, 0])   # where the next scene has it
         self.at("centrifugation separated")
-        self.play(FadeOut(VGroup(bact, vortex, coats, blue_in)), FadeIn(tube), run_time=1.0)
+        self.play(FadeOut(VGroup(bact, vortex, coats, blue_in)), run_time=0.5)
+        self.play(FadeIn(tube), run_time=0.6)
         gold = ValueTracker(0)
         blue = ValueTracker(0)
         ro = Readout([("fluid S", lambda: gold.get_value(), "{:4.0f}%", GOLD),
-                      ("fluid P", lambda: blue.get_value(), "{:4.0f}%", BLUE)],
-                     at=[4.15, 1.2, 0], widest=[100, 100], title="in fluid")
+                      ("fluid P", lambda: f"{blue.get_value():4.0f}%" if blue.get_value() > 0 else "    -", "{}", BLUE)],
+                     at=[2.9, 1.55, 0], widest=[100, "  100%"], title="in fluid")
         self.at("Most gold sulfur")
         self.add(ro)
         self.play(gold.animate.set_value(75), run_time=1.3)
         self.at("Much less blue")
         self.play(blue.animate.set_value(15), run_time=1.1)
-        progeny = VGroup(*[phage_cartoon(0.32).move_to([3.0 + i * 1.05, -2.25, 0]) for i in range(4)])
+        progeny = VGroup(*[phage_cartoon(0.32).move_to([1.5 + i * 0.95, -2.3, 0]) for i in range(4)])
         self.at("stripped cells still produced")
         self.play(FadeIn(progeny, shift=RIGHT * 0.3), run_time=1.2)
-        prog = VGroup(chip("S <1%", GOLD, size=28), chip("P 30% or more", BLUE, size=28)).arrange(DOWN, buff=0.25).move_to([4.35, -0.8, 0])
+        prog = VGroup(chip("S <1%", GOLD, size=28), chip("P 30% or more", BLUE, size=28)).arrange(RIGHT, buff=0.25).move_to([2.95, -1.1, 0])
+        prog.add(T("carried by the progeny", 26, GREY).move_to([2.95, -0.4, 0]))
         self.at("progeny carried")
         self.play(FadeIn(prog), run_time=1.0)
         self.at("Exact percentages")
@@ -340,11 +340,11 @@ class S09Limits(FilmScene):
     def construct(self):
         tube = tube_world().move_to([-2.8, 0, 0])
         self.add(tube)
-        title = T("Tracer limits", 36, GOLD, weight=BOLD).move_to([2.9, 2.75, 0])
+        title = T("Tracer limits", 36, GOLD, weight=BOLD).move_to([3.4, 2.65, 0])
         self.at("tracers set limits")
         self.play(FadeIn(title), run_time=0.7)
-        bracket = Brace(Line([1.0, 1.4, 0], [5.8, 1.4, 0]), UP, color=GREY)
-        unmeasured = fit_text("unmeasured sulfur-free material?", max_w=5.3, size=28, color=GREY).move_to([3.4, 2.0, 0])
+        bracket = Brace(Line([1.0, 1.2, 0], [5.8, 1.2, 0]), UP, color=GREY)
+        unmeasured = fit_text("unmeasured sulfur-free material?", max_w=5.3, size=28, color=GREY).move_to([3.4, 1.95, 0])
         self.at("Sulfur could not report")
         self.play(FadeIn(bracket), FadeIn(unmeasured), run_time=0.9)
         no_claim = chip("not: no protein entered", GOLD, size=27).move_to([3.4, 0.6, 0])
@@ -358,7 +358,7 @@ class S09Limits(FilmScene):
         most = VGroup(chip("most DNA entered", BLUE, size=30), chip("most coat stayed out", GOLD, size=30)).arrange(DOWN, buff=0.35).move_to([3.45, -1.25, 0])
         self.at("result was narrower")
         self.play(FadeOut(no_claim), FadeIn(most), run_time=0.9)
-        path = Arrow([-1.6, -1.7, 0], [1.3, -1.7, 0], color=BLUE, stroke_width=10, buff=0.2)
+        path = Arrow([-1.5, -1.75, 0], most[0].get_left(), color=BLUE, stroke_width=8, buff=0.15)
         self.at("Inheritance travelled")
         self.play(GrowArrow(path), Indicate(most[0], color=BLUE), run_time=1.2)
         self.finish()
@@ -366,23 +366,22 @@ class S09Limits(FilmScene):
 
 class S10Converge(FilmScene):
     def construct(self):
-        frame = RoundedRectangle(corner_radius=0.2, width=12.4, height=5.7, color=GREY, stroke_width=3).move_to([0, 0.15, 0])
         tray = tray_world(4, True)
         tray.remove(tray[3])
-        tray.scale(0.72).move_to([-4.25, 0.1, 0])
+        tray.scale(0.72).move_to([-4.6, 0.1, 0])
         tube = tube_world()
         tube.remove(tube[4])
-        tube.scale(0.72).move_to([4.25, 0.1, 0])
-        center = chip("inherited information", BLUE, size=34, pad=0.3).move_to([0, 0.15, 0])
+        tube.scale(0.72).move_to([4.75, 0.1, 0])
+        center = chip("inherited information", BLUE, size=30, pad=0.25).move_to([0, 0.15, 0])
         self.at("Across two independent systems")
-        self.play(FadeIn(frame), FadeIn(tray), FadeIn(tube), run_time=1.0)
-        p1 = Arrow([-2.8, 0.35, 0], center.get_left(), color=BLUE, stroke_width=9, buff=0.15)
+        self.play(FadeIn(tray), FadeIn(tube), run_time=1.0)
+        p1 = Arrow(tray.get_right(), center.get_left(), color=BLUE, stroke_width=8, buff=0.1)
         self.at("heritable change followed DNA")
         self.play(GrowArrow(p1), FadeIn(center), run_time=1.0)
         intact = T("intact DNA required", 28, BLUE).move_to([-3.9, -2.35, 0])
         self.at("Transformation required")
         self.play(FadeIn(intact), Indicate(tray, color=GREEN), run_time=1.0)
-        p2 = Arrow([2.8, 0.35, 0], center.get_right(), color=BLUE, stroke_width=9, buff=0.15)
+        p2 = Arrow(tube.get_left(), center.get_right(), color=BLUE, stroke_width=8, buff=0.1)
         phage = T("DNA label → cells → progeny", 28, BLUE).move_to([3.35, 2.45, 0])
         self.at("Phage reproduction")
         self.play(GrowArrow(p2), FadeIn(phage), run_time=1.0)
@@ -390,7 +389,7 @@ class S10Converge(FilmScene):
         self.at("Neither experiment")
         self.play(FadeIn(limits), run_time=0.9)
         self.at("Convergence")
-        pulse(p1, base=9, amp=2, speed=2.5); pulse(p2, base=9, amp=2, speed=2.5)
+        pulse(p1, base=5, amp=1.5, speed=2.5); pulse(p2, base=5, amp=1.5, speed=2.5)
         self.play(Indicate(center, color=BLUE), run_time=1.2)
         bounded = chip("these systems", GREY, size=28).move_to([0, -2.1, 0])
         self.at("Together")

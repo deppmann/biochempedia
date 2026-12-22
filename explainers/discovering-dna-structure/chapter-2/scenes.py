@@ -28,22 +28,6 @@ def diagram_field():
     return field
 
 
-def scan_band(width, height, color, start, axis="x", span=10.0, seconds=8.0):
-    """A slow diagram highlight used where the narrated process continues running."""
-    band = Rectangle(width=width, height=height, stroke_width=0,
-                     fill_color=color, fill_opacity=0.36).move_to(start)
-    band.set_z_index(-5)
-    band.layout_ok = True
-    band._clock = 0.0
-    origin = np.array(start, dtype=float)
-    def drift(mob, dt):
-        mob._clock = (mob._clock + dt / seconds) % 1.0
-        offset = (mob._clock - 0.5) * span
-        mob.move_to(origin + (RIGHT if axis == "x" else DOWN) * offset)
-    band.add_updater(drift)
-    return band
-
-
 class FilmScene(SpokenScene):
     def setup(self):
         super().setup()
@@ -252,7 +236,6 @@ class S01Title(TitleCard):
 class S02Copying(FilmScene):
     def construct(self):
         world, template, copy, enzyme, cover = copying_world(0)
-        self.add(scan_band(0.62, 3.6, PURPLE, [0, 0.15, 0], span=11.5, seconds=7.0))
         self.at("Start with one template")
         self.play(FadeIn(VGroup(world[0], template, world[2])), run_time=0.8)
         self.at("copying enzyme moves")
@@ -275,7 +258,6 @@ class S02Copying(FilmScene):
 class S03StopBlocks(FilmScene):
     def construct(self):
         trays = reaction_trays(False)
-        self.add(scan_band(0.65, 5.3, PURPLE, [0, -0.05, 0], span=12.2, seconds=7.5))
         self.at("original method ran")
         self.play(LaggedStart(*[FadeIn(VGroup(t[0], t[1]), shift=UP * 0.15) for t in trays], lag_ratio=0.12), run_time=1.2)
         for tray in trays:
@@ -345,9 +327,8 @@ def predict_backdrop(include_field=True):
     for lane in lanes:
         pulse(lane[0], base=3.0, amp=1.0, speed=1.3)
     bob(qmark, amp=0.08, speed=1.5)
-    shimmer = scan_band(12.2, 0.48, BLUE, [0, 0, 0], axis="y", span=5.2, seconds=5.5)
     items = [diagram_field()] if include_field else []
-    return VGroup(*items, shimmer, lanes, entrance, pair, qmark), qmark
+    return VGroup(*items, lanes, entrance, pair, qmark), qmark
 
 
 class S05Predict(FilmScene):
@@ -386,8 +367,7 @@ class S07Reveal(FilmScene):
                                     fill_color=GREY, fill_opacity=0.10).move_to([x, 0.50, 0])
             lab = T(ch, 32, BLUE, weight=BOLD).move_to([x, 3.05, 0])
             lanes.add(VGroup(lane, lab))
-        shimmer = scan_band(12.2, 0.48, BLUE, [0, 0.50, 0], axis="y", span=4.1, seconds=5.5)
-        self.add(shimmer, lanes, scope_tag("schematic"))
+        self.add(lanes, scope_tag("schematic"))
 
         # Two copies per lane, ordered 1..8 across "ATGCCGTA" (pairs sum to 9 blocks per lane)
         y_start, y_end = 2.15, -1.30
@@ -473,7 +453,6 @@ class S07Reveal(FilmScene):
         self.at("length tells you")
         self.play(
             FadeOut(lanes),
-            FadeOut(shimmer),
             *[ReplacementTransform(moving[i], staircase[i]) for i in range(8)],
             run_time=1.0,
         )
@@ -548,7 +527,6 @@ class S10Project(FilmScene):
                                    fill_color=BLUE, fill_opacity=0.08).move_to([0, 1.45, 0])
         title = T("human reference", 32, BLUE, weight=BOLD).move_to([0, 2.3, 0])
         donors = VGroup()
-        self.add(scan_band(0.65, 5.0, GREEN, [0, 0.0, 0], span=11.0, seconds=7.0))
         widths = [4.0, 2.2, 2.0, 1.7]
         x = -5.45
         for w in widths:
@@ -623,8 +601,7 @@ class S12Limits(FilmScene):
             i = min(int(u), len(pts) - 2)
             mob.move_to(interpolate(pts[i], pts[i + 1], u - i))
         travel.add_updater(follow_data)
-        scan = scan_band(0.5, 4.2, YELLOW, [0, 0.18, 0], span=11.0, seconds=8.0)
-        self.add(scan, travel)
+        self.add(travel)
         self.at("curve needs limits")
         self.play(Indicate(curve, color=BLUE, scale_factor=1.01), run_time=0.8)
         tags = VGroup(model_tag("production estimate", ORANGE, 25),
@@ -649,7 +626,6 @@ class S13ScaleUp(FilmScene):
         p, curve, pts, area = cost_plot(box=(-5.9, -1.5, 0.8, 3.0))
         mini = VGroup(area, p, curve).scale(0.93)
         budget = labelled_box("fixed budget", PURPLE, width=2.5, height=1.05, size=30, fill=0.24).move_to([4.8, 2.2, 0])
-        self.add(scan_band(0.55, 4.2, GREEN, [0, -1.0, 0], span=10.5, seconds=7.0))
         self.at("Lower cost")
         self.play(FadeIn(mini), FadeIn(budget), run_time=0.9)
         ref = letter_strip(BASES, block_w=0.68, block_h=0.54, size=25).move_to([0.2, -0.78, 0])
