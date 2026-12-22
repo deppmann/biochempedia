@@ -117,7 +117,8 @@
       const ppd = d / pix;
       const ratio = sep / d;
       const resolved = Math.round(sep * 10) / 10 >= Math.round(d * 10) / 10;
-      const sampled = Math.round(ppd * 100) / 100 >= 2;
+      const sampled = ppd >= 2 - 1e-9;
+      const ppdTxt = !sampled && ppd.toFixed(2) === '2.00' ? ppd.toFixed(3) : ppd.toFixed(2);
 
       // horizontal range, a multiple of 100 nm, wide enough for both blurs
       const W = Math.min(1500, Math.ceil((sep / 2 + 2 * d) / 100) * 100);
@@ -196,7 +197,7 @@
 
       // readouts
       rD.textContent = d.toFixed(1) + ' nm';
-      rPpd.textContent = ppd.toFixed(2);
+      rPpd.textContent = ppdTxt;
       rRatio.textContent = !resolved && ratio > 0.995 ? '<1.00' : ratio.toFixed(3);
       rRes.textContent = resolved ? '✓ resolved' : '✗ not resolved';
       rSmp.textContent = sampled ? '✓ at least 2' : '✗ fewer than 2';
@@ -204,15 +205,15 @@
       rSmp.classList.toggle('rs-bad', !sampled);
 
       // status line
-      const pxTxt = `${pix} nm pixels give ${ppd.toFixed(2)} pixels per d`;
+      const pxTxt = `${pix} nm pixels give ${ppdTxt} pixels per d`;
       let s = `With λ = ${lam} nm and NA ${na.toFixed(2)}, d = 0.61 × ${lam} / ${na.toFixed(2)} = ${d.toFixed(1)} nm. `;
       if (!resolved) {
-        s += `The points are ${sep} nm apart, closer than d, so by the Rayleigh criterion they are not resolved: the blurs overlap too much to count as two. `;
+        s += `The points are ${sep} nm apart, closer than d, so by the Rayleigh criterion they are not resolved: the blurs overlap more than that rule allows. `;
       } else {
         s += `The points are ${sep} nm apart, at least d, so by the Rayleigh criterion they count as resolved. `;
       }
       if (!sampled) {
-        s += `${pxTxt}, fewer than the two the rule asks for, so the camera, not the optics, would limit what you see.`;
+        s += `${pxTxt}, fewer than the two the rule asks for, ${resolved ? 'so the camera, not the optics, would limit what you see' : 'so the camera would blur the picture further'}.`;
       } else {
         s += `${pxTxt}, which meets the two-pixel rule.`;
       }

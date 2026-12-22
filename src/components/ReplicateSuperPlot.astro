@@ -178,7 +178,7 @@
         rows += row('Difference, points', f1(e.poolDiff), f1(o.poolDiff));
         rows += row('SE treating cells as independent, points', f1(e.poolSe), f1(o.poolSe));
         rows += row('z', f1(e.z), f1(o.z));
-        msg = `Pooling treats all 600 cells in each condition as independent, so the standard error is ${f1(o.poolSe)} points and z is ${f1(o.z)}. It looks decisive here. But the cells of a dish share one dish, so this is pseudoreplication: the experimental unit is the dish, and N is 3 runs, not 600 cells.`;
+        msg = `Pooling treats all 600 cells in each condition as independent, so the standard error is ${f1(o.poolSe)} points and z is ${f1(o.z)}. ${Math.abs(o.z) >= 1.96 ? 'It looks decisive here. But the' : 'The'} cells of a dish share one dish, so this is pseudoreplication: the experimental unit is the dish, and N is 3 runs, not 600 cells.`;
       } else {
         cap.textContent = 'Each run’s two dishes paired; N = 3 runs';
         rows += row('N per condition', '3 runs', '3 runs');
@@ -193,7 +193,7 @@
         const verdict = o.lo <= 0 && o.hi >= 0
           ? 'The interval includes zero, so, as in the lesson’s table, the effect is suggestive, not shown; and a p this size does not show “no effect”.'
           : 'The interval does not include zero.';
-        msg = `One value per run: each run pairs its own two dishes, so N is 3 runs. Mean difference ${f2(o.mean)} points, SE ${f2(o.se)}, p ${fp(o.p)}, 95% interval ${f1(o.lo)} to ${f1(o.hi)}. ${verdict} The run with the smallest difference (run ${low}) is the one to look at${resampled ? '' : ', as run 2 does in the lesson’s table'}. Scoring more cells per dish would not help, because the uncertainty comes from run-to-run variation; more independent runs would.`;
+        msg = `One value per run: each run pairs its own two dishes, so N is 3 runs. Mean difference ${f2(o.mean)} points, SE ${f2(o.se)}, p ${fp(o.p)}, 95% interval ${f1(o.lo)} to ${f1(o.hi)}. ${verdict} The run with the smallest difference (run ${low}) is the one to look at${resampled ? '' : ', as run 2 does in the lesson’s table'}. Scoring more cells per dish would shrink only the counting noise: N would still be 3, and run-to-run variation would remain. More independent runs would help.`;
       }
       if (resampled) msg += ' Resample redrew the cells of each dish, so the observed counts differ a little from the table’s expected ones.';
       body.innerHTML = rows;

@@ -150,7 +150,7 @@
           if (kind === 'hypo') { arrow(88, 116, y, color, 3.5); arrow(252, 224, y, color, 3.5); }
           else { arrow(116, 88, y, color, 3.5); arrow(224, 252, y, color, 3.5); }
         }
-        svg!.appendChild(txt(170, 48, kind === 'hypo' ? 'net water: into the cell' : 'net water: out of the cell'));
+        svg!.appendChild(txt(170, 48, kind === 'hypo' ? (cell === 'rbc' ? 'net water: into the cell' : 'water moves in until the wall stops it') : 'net water: out of the cell'));
       }
 
       // pump
@@ -165,7 +165,7 @@
 
       // readouts
       eTonic.textContent = kind === 'iso' ? 'isotonic' : kind === 'hypo' ? 'hypotonic (less salty)' : 'hypertonic (saltier)';
-      eWater.textContent = kind === 'iso' ? 'none (equal both ways)' : kind === 'hypo' ? 'into the cell' : 'out of the cell';
+      eWater.textContent = kind === 'iso' ? 'none (equal both ways)' : kind === 'hypo' ? (cell === 'rbc' ? 'into the cell' : 'into the cell, until the wall stops it') : 'out of the cell';
       if (cell === 'rbc') eCell.textContent = kind === 'iso' ? 'keeps its shape' : kind === 'hypo' ? 'swells, may burst' : 'shrinks';
       else eCell.textContent = kind === 'iso' ? 'less firm than in hypotonic' : kind === 'hypo' ? 'firm, pressing on its wall' : 'loses turgor';
       eCycles.textContent = String(cycles);
@@ -183,7 +183,7 @@
       } else if (kind === 'hypo') {
         a = cell === 'rbc'
           ? 'In this sketch the outside is hypotonic: water moves into the cell on balance. The red blood cell swells and may burst.'
-          : 'In this sketch the outside is hypotonic: water moves in on balance. The plant cell stays firm, pressing on its wall.';
+          : 'In this sketch the outside is hypotonic: water moves in until the stiff wall pushes back hard enough to stop it. The plant cell stays firm, pressing on its wall.';
       } else {
         a = cell === 'rbc'
           ? 'In this sketch the outside is hypertonic: water leaves the cell on balance. The red blood cell shrinks.'

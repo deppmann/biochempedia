@@ -332,7 +332,7 @@
       } else if (s.after === 0) {
         t = `In this sketch, year ${shown}: no tree lived through the ${nm}.`;
       } else {
-        t = `In this sketch, year ${shown}: ${s.after} of ${s.start} trees lived through the ${nm}. Survivors made seedlings with their own resistance. The forest has ${s.end} trees.`;
+        t = `In this sketch, year ${shown}: ${s.after} of ${s.start} trees lived through the ${nm}.${s.end > s.after ? ' Survivors made seedlings with their own resistance.' : ''} The forest has ${s.end} trees.`;
       }
       if (s.end === 0) {
         t += ` No trees are left, and none can come in, so in this sketch the species is extinct. A real species might still live elsewhere.`;
@@ -340,6 +340,7 @@
         const res = s.g.filter((v) => v >= 1).length;
         t += res * 2 > s.end
           ? ` In this sketch, most living trees now carry some resistance, inherited from survivors.`
+          : res * 2 === s.end ? ` In this sketch, half of the living trees carry some resistance.`
           : ` In this sketch, most living trees still have no resistance.`;
       }
       return t;

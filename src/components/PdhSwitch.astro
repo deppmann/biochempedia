@@ -60,8 +60,8 @@ const uid = Math.random().toString(36).slice(2, 8);
   type Ratio = 'high' | 'normal' | 'low';
   const PRESETS: Record<string, { effs: Preset; ratio: Ratio; why: string }> = {
     fed: { effs: { nadh: true }, ratio: 'high', why: 'Fed and resting (think of an idle muscle): ATP and NADH are plentiful, so PDK phosphorylates and shuts the complex OFF — no need to burn more pyruvate to acetyl-CoA right now. (After a meal, insulin can push fat tissue the other way, turning PDH on to make fat from surplus glucose; this switch tallies only the energy signals.)' },
-    sprint: { effs: { pyruvate: true, ca: true }, ratio: 'low', why: 'Sprinting muscle: ADP, pyruvate, and the Ca²⁺ that triggers contraction all rise, activating the phosphatase. PDH switches ON to feed the cycle and meet the energy demand.' },
-    fasting: { effs: { acetylcoa: true, nadh: true }, ratio: 'normal', why: 'Fasting: fat oxidation floods the matrix with acetyl-CoA and NADH, which switch PDH OFF — sparing pyruvate (and the lactate and alanine that feed it) so the liver can rebuild glucose for the brain. Fatty acids can never make that trip: their carbons arrive as acetyl-CoA, already on the far side of this one-way gate.' },
+    sprint: { effs: { pyruvate: true, ca: true }, ratio: 'low', why: 'Sprinting muscle: ADP, pyruvate, and the Ca²⁺ that triggers contraction all rise. ADP and pyruvate hold the kinase back and Ca²⁺ activates the phosphatase, so PDH switches ON to feed the cycle and meet the energy demand.' },
+    fasting: { effs: { acetylcoa: true, nadh: true }, ratio: 'normal', why: 'Fasting: fat oxidation floods the matrix with acetyl-CoA and NADH, which switch PDH OFF — sparing pyruvate (and the lactate and alanine that feed it) so the liver can rebuild glucose for the brain. The acetyl-CoA made from fatty acids gives no net glucose: it arrives already on the far side of this one-way gate.' },
   };
   document.querySelectorAll<HTMLElement>('[data-pdhswitch]').forEach((root) => {
     const boxes = Array.from(root.querySelectorAll<HTMLInputElement>('[data-eff]'));
@@ -102,10 +102,10 @@ const uid = Math.random().toString(36).slice(2, 8);
         : !pdhOn
           ? `${cap(list(offs))} ${off > 1 ? 'activate' : 'activates'} PDK${on ? `, outweighing ${list(ons)}` : ''}, so PDK phosphorylates E1 and the gate closes.`
           : off === 0
-            ? `${cap(list(ons))} ${on > 1 ? 'keep' : 'keeps'} PDK in check and the phosphatase in charge, so PDH stays dephosphorylated and active — pyruvate is committed to acetyl-CoA.`
+            ? `${cap(list(ons))} ${on > 1 ? 'tip' : 'tips'} the balance from the kinase (PDK) to the phosphatase, so PDH stays dephosphorylated and active — pyruvate is committed to acetyl-CoA.`
             : on > off
-              ? `${cap(list(ons))} outweigh${on > 1 ? '' : 's'} ${list(offs)}, keeping PDK in check and the phosphatase in charge, so PDH stays dephosphorylated and active.`
-              : `${cap(list(ons))} ${on > 1 ? 'hold' : 'holds'} off the brake from ${list(offs)} — in this simple tally a tie goes to the phosphatase, so PDH stays on.`;
+              ? `${cap(list(ons))} outweigh${on > 1 ? '' : 's'} ${list(offs)}, tipping the balance from the kinase (PDK) to the phosphatase, so PDH stays dephosphorylated and active.`
+              : `${cap(list(ons))} ${on > 1 ? 'balance' : 'balances'} ${list(offs)} at the kinase and phosphatase; in this simple tally a tie goes to the phosphatase, so PDH stays on.`;
     }
     [...boxes, ...radios].forEach((b) => b.addEventListener('change', () => {
       // hand-editing an effector means we are no longer in a named preset
