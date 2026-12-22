@@ -1,0 +1,3348 @@
+// ===== shared.tsx =====
+import React from "react";
+import { Img, staticFile } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, fadeIn, fadeOut, lerp } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+// Single film-wide color dictionary: one color, one meaning.
+export const PAL = {
+  protein: "#E8AE3B",
+  proteinLight: "#FAD270",
+  proteinDark: "#6E4704",
+  dna: "#3D9EFF",
+  dnaLight: "#8AC8FF",
+  dnaDark: "#0B3D78",
+  rna: "#CF6338",
+  rnaLight: "#EB8C63",
+  rnaDark: "#63220A",
+  capsule: "#FFF8EC",
+  ivory: "#fff1de",
+  inkDark: "#241B14",
+  cellGreen: "#8EA474",
+  cellGreenDark: "#4B5D3B",
+  scrimDark: "rgba(18, 13, 10, 0.72)",
+  scrimWarm: "rgba(26, 20, 16, 0.62)",
+} as const;
+
+export const FONT_SANS =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+export const FONT_SERIF = "Georgia, 'Times New Roman', serif";
+
+/** Deterministic PRNG (Mulberry32). Never use Math.random. */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Exact upper edge of the painted bacterial cell wall in bg-coli-wall.jpg (1920x1080), measured from pixels. */
+export function coliWallY(x: number): number {
+  // Measured: x=0->669, 240->611, 480->571, 720->548, 960->540, 1200->550, 1440->570, 1680->612, 1919->672
+  const dx = (x - 960) / 960;
+  return 540 + 114 * dx * dx + 17 * dx * dx * dx * dx;
+}
+
+/** Exact inner/outer measurements of phage-full.png & phage-empty.png (864x1152). */
+export const PHAGE_DIM = {
+  w: 864,
+  h: 1152,
+  cx: 430,
+  basePlateY: 847,
+  fiberTipY: 1065,
+  needleEndY: 998,
+  headTopFull: 100,
+  headBotFull: 500,
+  headTopEmpty: 176,
+  headBotEmpty: 576,
+} as const;
+
+export const PNEUMO_DIM = {
+  w: 1260,
+  h: 780,
+  cx: 630,
+  cy: 390,
+} as const;
+
+/** Safe smooth window: returns 0 outside [a, d], ramps in over [a, b], ramps out over [c, d]. */
+export function smoothSpan(frame: number, a: number, b: number, c: number, d: number): number {
+  if (frame <= a || frame >= d) return 0;
+  if (frame < b) return fadeIn(frame, a, Math.max(1, b - a));
+  if (frame > c) return fadeOut(frame, c, Math.max(1, d - c));
+  return 1;
+}
+
+/** Helper to avoid single-frame jumps for labels. */
+export function labelAlpha(frame: number, enter: number, exit?: number, fade = 10): number {
+  const a = fadeIn(frame, enter, fade);
+  if (exit === undefined) return a;
+  return a * fadeOut(frame, exit, fade);
+}
+
+/** Clean unboxed label with optional thin leader line + dot. Always drawn outside camera zoom. */
+export const PaintedLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color?: string;
+  size?: number;
+  align?: "left" | "center" | "right";
+  opacity: number;
+  darkBg?: boolean;
+  leaderTo?: [number, number];
+  leaderStart?: [number, number];
+  fixedNumber?: string;
+  weight?: number;
+  italic?: boolean;
+  shadowSoft?: boolean;
+  maxWidth?: number;
+}> = ({
+  text,
+  x,
+  y,
+  color = PAL.ivory,
+  size = 46,
+  align = "left",
+  opacity,
+  darkBg = true,
+  leaderTo,
+  leaderStart,
+  fixedNumber,
+  weight = 600,
+  italic = false,
+  shadowSoft = true,
+}) => {
+  if (opacity < 0.01) return null;
+  const transformX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const lx = leaderStart ? leaderStart[0] : x;
+  const ly = leaderStart ? leaderStart[1] : y + size * 0.6;
+  const shadow = shadowSoft
+    ? darkBg
+      ? "0 2px 10px rgba(8, 6, 4, 0.92), 0 0 22px rgba(8, 6, 4, 0.65)"
+      : "0 1px 6px rgba(255, 248, 236, 0.85)"
+    : "none";
+
+  return (
+    <>
+      {leaderTo ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+        >
+          <line
+            x1={lx}
+            y1={ly}
+            x2={leaderTo[0]}
+            y2={leaderTo[1]}
+            stroke={color}
+            strokeWidth={2.6}
+            strokeLinecap="round"
+            opacity={0.88}
+          />
+          <circle cx={leaderTo[0]} cy={leaderTo[1]} r={5.5} fill={color} />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixedNumber}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translate(${transformX}, 0)`,
+          fontFamily: FONT_SANS,
+          fontSize: size,
+          fontWeight: weight,
+          fontStyle: italic ? "italic" : "normal",
+          lineHeight: 1.12,
+          letterSpacing: size <= 38 ? 0.3 : 0.1,
+          color,
+          opacity,
+          whiteSpace: "nowrap",
+          textShadow: shadow,
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+/** Soft rounded magnifying lens positioned cleanly over painted benches. */
+export const RoundLens: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  id: string;
+  opacity?: number;
+  bg?: string;
+  ringColor?: string;
+  children?: React.ReactNode;
+}> = ({
+  cx,
+  cy,
+  r,
+  id,
+  opacity = 1,
+  bg = "#2C2019",
+  ringColor = "#C9A56D",
+  children,
+}) => {
+  if (opacity < 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <clipPath id={id}>
+          <circle cx={cx} cy={cy} r={r - 5} />
+        </clipPath>
+        <radialGradient id={`${id}-bg`} cx="38%" cy="32%" r="75%">
+          <stop offset="0%" stopColor={bg === "#2C2019" ? "#5B3E2E" : bg} />
+          <stop offset="100%" stopColor={bg === "#2C2019" ? "#1E1510" : bg} />
+        </radialGradient>
+        <radialGradient id={`${id}-sheen`} cx="30%" cy="25%" r="55%">
+          <stop offset="0%" stopColor="rgba(255,244,225,0.18)" />
+          <stop offset="65%" stopColor="rgba(255,244,225,0.03)" />
+          <stop offset="100%" stopColor="rgba(0,0,0,0)" />
+        </radialGradient>
+      </defs>
+      {/* drop shadow */}
+      <circle cx={cx} cy={cy + 6} r={r + 4} fill="rgba(10, 7, 4, 0.45)" />
+      {/* interior */}
+      <g clipPath={`url(#${id})`}>
+        <rect x={cx - r} y={cy - r} width={r * 2} height={r * 2} fill={`url(#${id}-bg)`} />
+        {children}
+        <circle cx={cx} cy={cy} r={r - 4} fill={`url(#${id}-sheen)`} />
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r - 5}
+          fill="none"
+          stroke="rgba(15, 10, 6, 0.42)"
+          strokeWidth={14}
+        />
+      </g>
+      {/* brass / dark rim */}
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke={ringColor} strokeWidth={7} />
+      <circle cx={cx} cy={cy} r={r - 4} fill="none" stroke="rgba(45,30,15,0.75)" strokeWidth={2.5} />
+    </g>
+  );
+};
+
+/**
+ * Living rough cell that grows its painted pearl capsule smoothly outward
+ * by revealing pneumo-smooth.png over pneumo-rough.png through a soft SVG mask.
+ * Same size, same coordinates, zero jumps.
+ */
+export const PneumoPair: React.FC<{
+  cx: number;
+  cy: number;
+  width: number;
+  capsule: number; // 0 = pure rough, 1 = full smooth capsule
+  rotation?: number;
+  opacity?: number;
+  blur?: number;
+  uid: string;
+}> = ({ cx, cy, width, capsule, rotation = 0, opacity = 1, blur = 0, uid }) => {
+  const h = (width * PNEUMO_DIM.h) / PNEUMO_DIM.w;
+  const c = clamp(capsule);
+  const maskRadius = lerp(0, 820, easeInOutCubic(c));
+  const x0 = -width / 2;
+  const y0 = -h / 2;
+
+  return (
+    <g
+      opacity={opacity}
+      transform={`translate(${cx} ${cy}) rotate(${rotation})`}
+      style={blur > 0 ? { filter: `blur(${blur}px)` } : undefined}
+    >
+      <SvgImg
+        href={staticFile("pneumo-rough.png")}
+        x={x0}
+        y={y0}
+        width={width}
+        height={h}
+        opacity={c >= 0.99 ? 0 : 1}
+      />
+      {c > 0.005 ? (
+        <>
+          <defs>
+            <radialGradient id={`cap-grad-${uid}`} cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="white" stopOpacity={1} />
+              <stop offset="72%" stopColor="white" stopOpacity={1} />
+              <stop offset="100%" stopColor="white" stopOpacity={0} />
+            </radialGradient>
+            <mask id={`cap-mask-${uid}`} maskUnits="userSpaceOnUse" x={x0} y={y0} width={width} height={h}>
+              <ellipse
+                cx={0}
+                cy={0}
+                rx={(maskRadius * width) / PNEUMO_DIM.w}
+                ry={(maskRadius * 0.72 * h) / PNEUMO_DIM.h}
+                fill={`url(#cap-grad-${uid})`}
+              />
+            </mask>
+          </defs>
+          <SvgImg
+            href={staticFile("pneumo-smooth.png")}
+            x={x0}
+            y={y0}
+            width={width}
+            height={h}
+            mask={`url(#cap-mask-${uid})`}
+          />
+          {/* subtle pearl sheen ring as capsule forms */}
+          {c > 0.1 && c < 0.98 ? (
+            <ellipse
+              cx={0}
+              cy={0}
+              rx={lerp(0.38, 0.48, easeOutCubic(c)) * width}
+              ry={lerp(0.32, 0.44, easeOutCubic(c)) * h}
+              fill="none"
+              stroke={PAL.capsule}
+              strokeWidth={4}
+              opacity={Math.sin(Math.PI * c) * 0.65}
+            />
+          ) : null}
+        </>
+      ) : null}
+    </g>
+  );
+};
+
+/** Broken heat-killed dead cell pair: never moves, never recovers. */
+export const DeadPneumo: React.FC<{
+  cx: number;
+  cy: number;
+  width: number;
+  rotation?: number;
+  opacity?: number;
+  blur?: number;
+}> = ({ cx, cy, width, rotation = 0, opacity = 1, blur = 0 }) => {
+  const h = (width * PNEUMO_DIM.h) / PNEUMO_DIM.w;
+  return (
+    <g
+      opacity={opacity}
+      transform={`translate(${cx} ${cy}) rotate(${rotation})`}
+      style={blur > 0 ? { filter: `blur(${blur}px)` } : undefined}
+    >
+      <SvgImg href={staticFile("pneumo-dead.png")} x={-width / 2} y={-h / 2} width={width} height={h} />
+    </g>
+  );
+};
+
+/** Hero wavy blue DNA thread (followed from s03 through s11). */
+export function wavePathD(
+  x0: number,
+  y0: number,
+  length: number,
+  phase: number,
+  amp = 10,
+  freq = 0.065,
+  angleDeg = 0
+): string {
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const steps = Math.max(10, Math.round(length / 8));
+  let d = "";
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * length;
+    const w = Math.sin(t * freq + phase) * amp + Math.sin(t * freq * 0.45 - phase * 0.6) * (amp * 0.3);
+    const px = x0 + t * cos - w * sin;
+    const py = y0 + t * sin + w * cos;
+    d += i === 0 ? `M ${px.toFixed(1)} ${py.toFixed(1)}` : ` L ${px.toFixed(1)} ${py.toFixed(1)}`;
+  }
+  return d;
+}
+
+export const BlueDnaThread: React.FC<{
+  x: number;
+  y: number;
+  length: number;
+  phase?: number;
+  amp?: number;
+  angleDeg?: number;
+  strokeWidth?: number;
+  opacity?: number;
+  drawFraction?: number;
+}> = ({
+  x,
+  y,
+  length,
+  phase = 0,
+  amp = 9,
+  angleDeg = 0,
+  strokeWidth = 5.5,
+  opacity = 1,
+  drawFraction = 1,
+}) => {
+  if (opacity < 0.01 || length < 2) return null;
+  const d = wavePathD(x, y, length, phase, amp, 0.08, angleDeg);
+  return (
+    <g opacity={opacity}>
+      <path
+        d={d}
+        fill="none"
+        stroke={PAL.dnaDark}
+        strokeWidth={strokeWidth + 3.2}
+        strokeLinecap="round"
+        pathLength={100}
+        strokeDasharray={`${clamp(drawFraction) * 100} 100`}
+        opacity={0.75}
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={PAL.dna}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        pathLength={100}
+        strokeDasharray={`${clamp(drawFraction) * 100} 100`}
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={PAL.dnaLight}
+        strokeWidth={Math.max(1.5, strokeWidth * 0.34)}
+        strokeLinecap="round"
+        pathLength={100}
+        strokeDasharray={`${clamp(drawFraction) * 100} 100`}
+        opacity={0.85}
+      />
+    </g>
+  );
+};
+
+/** Short rust-colored RNA thread. */
+export const RustRnaThread: React.FC<{
+  x: number;
+  y: number;
+  length?: number;
+  phase?: number;
+  angleDeg?: number;
+  strokeWidth?: number;
+  opacity?: number;
+}> = ({ x, y, length = 54, phase = 0, angleDeg = 0, strokeWidth = 5.2, opacity = 1 }) => {
+  if (opacity < 0.01) return null;
+  const d = wavePathD(x, y, length, phase, 7.5, 0.14, angleDeg);
+  return (
+    <g opacity={opacity}>
+      <path d={d} fill="none" stroke={PAL.rnaDark} strokeWidth={strokeWidth + 2.6} strokeLinecap="round" opacity={0.8} />
+      <path d={d} fill="none" stroke={PAL.rna} strokeWidth={strokeWidth} strokeLinecap="round" />
+      <path d={d} fill="none" stroke={PAL.rnaLight} strokeWidth={strokeWidth * 0.32} strokeLinecap="round" opacity={0.8} />
+    </g>
+  );
+};
+
+/** Gold folded protein blob shape. */
+export const GoldProteinShape: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  variant?: number;
+  rotation?: number;
+  opacity?: number;
+  shade?: string;
+  ghost?: boolean;
+}> = ({ x, y, size = 24, variant = 0, rotation = 0, opacity = 1, shade = PAL.protein, ghost = false }) => {
+  if (opacity < 0.01) return null;
+  const shapes = [
+    "M -14 -8 C -10 -18, 10 -16, 15 -5 C 19 6, 8 16, -4 14 C -15 12, -18 1, -14 -8 Z",
+    "M -12 -12 C 0 -18, 16 -10, 14 2 C 12 15, -2 18, -12 10 C -18 4, -18 -6, -12 -12 Z",
+    "M -15 -3 C -13 -14, 4 -17, 13 -9 C 19 -2, 16 11, 4 14 C -8 16, -17 8, -15 -3 Z",
+  ];
+  const s = size / 28;
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${rotation}) scale(${s})`} opacity={opacity}>
+      <path
+        d={shapes[variant % shapes.length]}
+        fill={ghost ? "rgba(218, 212, 200, 0.22)" : shade}
+        stroke={ghost ? "rgba(224, 218, 205, 0.52)" : PAL.proteinDark}
+        strokeWidth={ghost ? 2.2 : 2.6}
+        strokeDasharray={ghost ? "4 3" : undefined}
+      />
+      {!ghost ? (
+        <path
+          d="M -6 -6 C -1 -10, 6 -8, 8 -2"
+          fill="none"
+          stroke={PAL.proteinLight}
+          strokeWidth={2.4}
+          strokeLinecap="round"
+          opacity={0.78}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+/** 20 genuinely distinct gold bead shapes & shades (amino acid diversity) and 4 distinct blue beads. */
+export const BeadShape: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  index: number;
+  family: "gold" | "blue";
+  opacity?: number;
+}> = ({ cx, cy, r, index, family, opacity = 1 }) => {
+  if (opacity < 0.01) return null;
+  const goldShades = [
+    "#FCE28B", "#E8AE2C", "#C78312", "#F4CA56", "#B36F0A",
+    "#FFD66B", "#D9981E", "#EFC044", "#A8640C", "#F7D272",
+    "#CE8B18", "#E6B33E", "#BA7710", "#FDE59B", "#DF9F25",
+    "#C27F14", "#F2C65A", "#AC6B0D", "#EAC04E", "#D2931B",
+  ];
+  const blueShades = ["#59B2FF", "#227AD6", "#87CCFF", "#165DA8"];
+  const fill = family === "gold" ? goldShades[index % goldShades.length] : blueShades[index % blueShades.length];
+  const stroke = family === "gold" ? "#4E2E02" : "#0A3363";
+  const hi = family === "gold" ? "#FFF5D6" : "#D6EBFF";
+
+  const shapeKind = family === "gold" ? index % 20 : index % 4;
+  let el: React.ReactNode;
+  switch (shapeKind) {
+    case 0: // circle
+      el = <circle cx={0} cy={0} r={r} fill={fill} stroke={stroke} strokeWidth={2.8} />;
+      break;
+    case 1: // rounded square
+      el = <rect x={-r * 0.86} y={-r * 0.86} width={r * 1.72} height={r * 1.72} rx={r * 0.28} fill={fill} stroke={stroke} strokeWidth={2.8} />;
+      break;
+    case 2: // diamond
+      el = <polygon points={`0,${-r * 1.1} ${r * 1.02},0 0,${r * 1.1} ${-r * 1.02},0`} fill={fill} stroke={stroke} strokeWidth={2.8} strokeLinejoin="round" />;
+      break;
+    case 3: // hexagon
+      el = (
+        <polygon
+          points={Array.from({ length: 6 }, (_, i) => {
+            const a = (i * Math.PI) / 3 - Math.PI / 6;
+            return `${(Math.cos(a) * r * 1.04).toFixed(1)},${(Math.sin(a) * r * 1.04).toFixed(1)}`;
+          }).join(" ")}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={2.8}
+          strokeLinejoin="round"
+        />
+      );
+      break;
+    case 4: // triangle up
+      el = <polygon points={`0,${-r * 1.08} ${r * 1.08},${r * 0.88} ${-r * 1.08},${r * 0.88}`} fill={fill} stroke={stroke} strokeWidth={2.8} strokeLinejoin="round" />;
+      break;
+    case 5: // wide oval
+      el = <ellipse cx={0} cy={0} rx={r * 1.14} ry={r * 0.68} fill={fill} stroke={stroke} strokeWidth={2.8} />;
+      break;
+    case 6: // pentagon
+      el = (
+        <polygon
+          points={Array.from({ length: 5 }, (_, i) => {
+            const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+            return `${(Math.cos(a) * r * 1.08).toFixed(1)},${(Math.sin(a) * r * 1.08).toFixed(1)}`;
+          }).join(" ")}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={2.8}
+          strokeLinejoin="round"
+        />
+      );
+      break;
+    case 7: // vertical pill
+      el = <rect x={-r * 0.64} y={-r * 1.06} width={r * 1.28} height={r * 2.12} rx={r * 0.64} fill={fill} stroke={stroke} strokeWidth={2.8} />;
+      break;
+    case 8: // teardrop
+      el = (
+        <path
+          d={`M 0 ${-r * 1.1} C ${r * 0.92} ${-r * 0.2}, ${r * 1.0} ${r * 0.96}, 0 ${r * 0.96} C ${-r * 1.0} ${r * 0.96}, ${-r * 0.92} ${-r * 0.2}, 0 ${-r * 1.1} Z`}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={2.8}
+        />
+      );
+      break;
+    case 9: // heptagon
+      el = (
+        <polygon
+          points={Array.from({ length: 7 }, (_, i) => {
+            const a = (i * 2 * Math.PI) / 7 - Math.PI / 2;
+            return `${(Math.cos(a) * r * 1.05).toFixed(1)},${(Math.sin(a) * r * 1.05).toFixed(1)}`;
+          }).join(" ")}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={2.8}
+          strokeLinejoin="round"
+        />
+      );
+      break;
+    case 10: // 5-point star
+      el = (
+        <polygon
+          points={Array.from({ length: 10 }, (_, i) => {
+            const a = (i * Math.PI) / 5 - Math.PI / 2;
+            const rad = i % 2 === 0 ? r * 1.12 : r * 0.56;
+            return `${(Math.cos(a) * rad).toFixed(1)},${(Math.sin(a) * rad).toFixed(1)}`;
+          }).join(" ")}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={2.6}
+          strokeLinejoin="round"
+        />
+      );
+      break;
+    case 11: // horizontal pill
+      el = <rect x={-r * 1.08} y={-r * 0.62} width={r * 2.16} height={r * 1.24} rx={r * 0.62} fill={fill} stroke={stroke} strokeWidth={2.8} />;
+      break;
+    case 12: // ring (donut)
+      el = (
+        <g>
+          <circle cx={0} cy={0} r={r * 1.02} fill={fill} stroke={stroke} strokeWidth={2.8} />
+          <circle cx={0} cy={0} r={r * 0.42} fill="#2A1C16" stroke={stroke} strokeWidth={2.2} />
+        </g>
+      );
+      break;
+    case 13: // inverted triangle
+      el = <polygon points={`${-r * 1.05},${-r * 0.85} ${r * 1.05},${-r * 0.85} 0,${r * 1.08}`} fill={fill} stroke={stroke} strokeWidth={2.8} strokeLinejoin="round" />;
+      break;
+    case 14: // trapezoid
+      el = <polygon points={`${-r * 0.62},${-r * 0.82} ${r * 0.62},${-r * 0.82} ${r * 1.08},${r * 0.84} ${-r * 1.08},${r * 0.84}`} fill={fill} stroke={stroke} strokeWidth={2.8} strokeLinejoin="round" />;
+      break;
+    case 15: // plus / cross
+      el = (
+        <path
+          d={`M ${-r * 0.38} ${-r} H ${r * 0.38} V ${-r * 0.38} H ${r} V ${r * 0.38} H ${r * 0.38} V ${r} H ${-r * 0.38} V ${r * 0.38} H ${-r} V ${-r * 0.38} H ${-r * 0.38} Z`}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={2.6}
+          strokeLinejoin="round"
+        />
+      );
+      break;
+    case 16: // tall oval
+      el = <ellipse cx={0} cy={0} rx={r * 0.68} ry={r * 1.12} fill={fill} stroke={stroke} strokeWidth={2.8} />;
+      break;
+    case 17: // octagon
+      el = (
+        <polygon
+          points={Array.from({ length: 8 }, (_, i) => {
+            const a = (i * Math.PI) / 4 + Math.PI / 8;
+            return `${(Math.cos(a) * r * 1.04).toFixed(1)},${(Math.sin(a) * r * 1.04).toFixed(1)}`;
+          }).join(" ")}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={2.8}
+          strokeLinejoin="round"
+        />
+      );
+      break;
+    case 18: // shield / house
+      el = (
+        <path
+          d={`M ${-r * 0.9} ${-r * 0.85} H ${r * 0.9} V ${r * 0.1} L 0 ${r * 1.08} L ${-r * 0.9} ${r * 0.1} Z`}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={2.8}
+          strokeLinejoin="round"
+        />
+      );
+      break;
+    default: // bowtie / hourglass (case 19)
+      el = (
+        <path
+          d={`M ${-r * 0.95} ${-r * 0.92} H ${r * 0.95} L ${r * 0.34} 0 L ${r * 0.95} ${r * 0.92} H ${-r * 0.95} L ${-r * 0.34} 0 Z`}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={2.8}
+          strokeLinejoin="round"
+        />
+      );
+  }
+
+  return (
+    <g
+      transform={`translate(${cx} ${cy})`}
+      opacity={opacity}
+      data-counted={family === "gold" ? "protein_beads" : "dna_beads"}
+    >
+      {el}
+      {shapeKind !== 12 ? (
+        <circle cx={-r * 0.24} cy={-r * 0.26} r={Math.max(3, r * 0.16)} fill={hi} opacity={0.72} />
+      ) : null}
+    </g>
+  );
+};
+
+/**
+ * T2 phage placed by its fiber-tip midpoint (x, footY).
+ * Swaps phage-full.png for phage-empty.png in ONE EXACT frame when `empty` flips true.
+ */
+export const PhageSprite: React.FC<{
+  footX: number;
+  footY: number;
+  height: number; // height of visible phage (~967 px in source)
+  empty: boolean;
+  opacity?: number;
+  rotation?: number;
+  sulfurDots?: number; // 0..1 opacity for gold sulfur tags on coat
+  phosDots?: number; // 0..1 opacity for blue phosphorus tags on DNA in head
+  dotPhase?: number;
+}> = ({
+  footX,
+  footY,
+  height,
+  empty,
+  opacity = 1,
+  rotation = 0,
+  sulfurDots = 0,
+  phosDots = 0,
+  dotPhase = 0,
+}) => {
+  const scale = height / (PHAGE_DIM.fiberTipY - PHAGE_DIM.headTopFull);
+  const imgW = PHAGE_DIM.w * scale;
+  const imgH = PHAGE_DIM.h * scale;
+  const ox = -PHAGE_DIM.cx * scale;
+  const oy = -PHAGE_DIM.fiberTipY * scale;
+
+  // Positions in local source pixels relative to (0, 0) = (cx, fiberTipY)
+  const coatPoints: [number, number][] = [
+    [430, 128], [326, 200], [534, 200], [312, 338], [548, 338], [430, 466],
+    [430, 560], [430, 650], [430, 745],
+    [255, 765], [605, 765], [160, 860], [700, 860],
+  ];
+  const dnaPoints: [number, number][] = [
+    [430, 198], [380, 232], [480, 245], [392, 290], [472, 305], [402, 348],
+    [464, 366], [420, 404], [456, 434],
+  ];
+
+  return (
+    <g transform={`translate(${footX} ${footY}) rotate(${rotation})`} opacity={opacity}>
+      {/* ONE-FRAME HARD SWAP between full and empty, NEVER cross-faded */}
+      <SvgImg
+        href={staticFile(empty ? "phage-empty.png" : "phage-full.png")}
+        x={ox}
+        y={oy}
+        width={imgW}
+        height={imgH}
+      />
+      {sulfurDots > 0.01 ? (
+        <g opacity={sulfurDots}>
+          {coatPoints.map(([px, py], i) => {
+            const lx = (px - PHAGE_DIM.cx) * scale;
+            const ly = (py - PHAGE_DIM.fiberTipY) * scale + (empty && py < 520 ? 78 * scale : 0);
+            const r = Math.max(5.5, 16 * scale) * (1 + 0.08 * Math.sin(dotPhase + i * 0.9));
+            return (
+              <g key={i}>
+                <circle cx={lx} cy={ly} r={r * 1.55} fill="#FFE98A" opacity={0.44} />
+                <circle cx={lx} cy={ly} r={r} fill="#FFC82E" stroke="#4D2B00" strokeWidth={2.2} />
+                <circle cx={lx - r * 0.25} cy={ly - r * 0.25} r={r * 0.3} fill="#FFF8DC" opacity={0.95} />
+              </g>
+            );
+          })}
+        </g>
+      ) : null}
+      {phosDots > 0.01 && !empty ? (
+        <g opacity={phosDots}>
+          {dnaPoints.map(([px, py], i) => {
+            const lx = (px - PHAGE_DIM.cx) * scale;
+            const ly = (py - PHAGE_DIM.fiberTipY) * scale;
+            const r = Math.max(4.5, 13 * scale) * (1 + 0.08 * Math.sin(dotPhase + i * 1.1));
+            return (
+              <g key={i}>
+                <circle cx={lx} cy={ly} r={r * 1.5} fill={PAL.dnaLight} opacity={0.36} />
+                <circle cx={lx} cy={ly} r={r} fill={PAL.dna} stroke={PAL.dnaDark} strokeWidth={1.8} />
+                <circle cx={lx - r * 0.25} cy={ly - r * 0.25} r={r * 0.28} fill="#DCEEFF" opacity={0.88} />
+              </g>
+            );
+          })}
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+/** Small rod bacterium shape matching the painted bacteria in two-tubes-bg.jpg. */
+export const RodCell: React.FC<{
+  x: number;
+  y: number;
+  length?: number;
+  thickness?: number;
+  rotation?: number;
+  opacity?: number;
+  color?: string;
+}> = ({ x, y, length = 34, thickness = 11, rotation = 0, opacity = 1, color = "#7F9465" }) => (
+  <g transform={`translate(${x} ${y}) rotate(${rotation})`} opacity={opacity}>
+    <rect
+      x={-length / 2}
+      y={-thickness / 2}
+      width={length}
+      height={thickness}
+      rx={thickness / 2}
+      fill={color}
+      stroke="#455537"
+      strokeWidth={1.5}
+    />
+    <line
+      x1={-length * 0.28}
+      y1={-thickness * 0.18}
+      x2={length * 0.24}
+      y2={-thickness * 0.18}
+      stroke="#C2D4A8"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      opacity={0.6}
+    />
+  </g>
+);
+
+/** Full-bleed background plate using Remotion <Img> (waits for load before frame renders). */
+export const BgPlate: React.FC<{
+  src: string;
+  opacity?: number;
+  style?: React.CSSProperties;
+}> = ({ src, opacity = 1, style }) => (
+  <Img
+    src={staticFile(src)}
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      objectFit: "cover",
+      opacity,
+      pointerEvents: "none",
+      ...style,
+    }}
+  />
+);
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== tubes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { clamp, easeInOutCubic, lerp } from "../../engine/src";
+import { BgPlate, FONT_SANS, mulberry32, PAL } from "./shared";
+
+/**
+ * Exact measured geometry of two-tubes-bg.jpg (1920x1080):
+ *  - Left tube inner walls:  x 250..838 (center 544)
+ *  - Right tube inner walls: x 1082..1670 (center 1376)
+ *  - Creamy fluid: y 330..680
+ *  - Green cell pellet: top around y 700, wide body down to ~850, curves down to (cx, 948)
+ */
+export const TUBE_LEFT_CX = 544;
+export const TUBE_RIGHT_CX = 1376;
+export const MENISCUS_Y = 682; // lights with cy < MENISCUS_Y are counted as "in the fluid"
+export const LIGHT_R = 9;
+
+interface LightSpec {
+  id: number;
+  /** Initial position inside the green cell pellet. */
+  px: number;
+  py: number;
+  /** Final resting position inside the fluid (for shakers). */
+  fx: number;
+  fy: number;
+  /** Whether this light shakes off into the fluid. */
+  moves: boolean;
+  /** Normalized departure & crossing order [0..1]. */
+  order: number;
+  /** Deterministic drift phase for fluid lights. */
+  driftPhase: number;
+  driftAmpX: number;
+  driftAmpY: number;
+}
+
+/** Lowest safe center y inside the curved green cell pellet for a given dx from tube center. */
+function pelletBottomY(dx: number): number {
+  const nd = Math.min(1, Math.abs(dx) / 272);
+  // Smooth curve: 928 at center, 834 near walls (stays comfortably inside the painted green!)
+  return 928 - 94 * Math.pow(nd, 1.85);
+}
+
+/** Deterministic non-overlapping rejection sampling. */
+function packPoints(
+  count: number,
+  seed: number,
+  sample: (rng: () => number) => [number, number],
+  minDist: number
+): [number, number][] {
+  const rng = mulberry32(seed);
+  const pts: [number, number][] = [];
+  let guard = 0;
+  let relaxedDist = minDist;
+  while (pts.length < count && guard < 80000) {
+    guard++;
+    if (guard > 30000) relaxedDist = minDist * 0.92;
+    const [x, y] = sample(rng);
+    let ok = true;
+    for (let i = 0; i < pts.length; i++) {
+      const dx = x - pts[i][0];
+      const dy = y - pts[i][1];
+      if (dx * dx + dy * dy < relaxedDist * relaxedDist) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) pts.push([x, y]);
+  }
+  if (pts.length !== count) {
+    throw new Error(`packPoints failed: got ${pts.length}/${count} points`);
+  }
+  return pts;
+}
+
+function buildTubeLights(cx: number, moveCount: number, seed: number): LightSpec[] {
+  const total = 100;
+  // 100 non-overlapping spots inside green cell pellet (diameter 18 px, minDist 24 px!)
+  const pelletPts = packPoints(
+    total,
+    seed,
+    (rng) => {
+      const dx = (rng() * 2 - 1) * 260;
+      const yMax = pelletBottomY(dx);
+      const yMin = 708;
+      return [cx + dx, yMin + rng() * Math.max(8, yMax - yMin)];
+    },
+    23.5
+  );
+
+  // Shuffle which ones shake off so movers come uniformly from across the pellet
+  const rng = mulberry32(seed + 77);
+  const indices = Array.from({ length: total }, (_, i) => i);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = indices[i];
+    indices[i] = indices[j];
+    indices[j] = tmp;
+  }
+  const moveSet = new Set(indices.slice(0, moveCount));
+
+  // Final fluid positions: non-overlapping inside creamy fluid (y 350..650, x cx±258)
+  const fluidPts = packPoints(
+    moveCount,
+    seed + 313,
+    (r) => [cx + (r() * 2 - 1) * 255, 355 + r() * 290],
+    26.0
+  );
+  // Sort movers from top-to-bottom of pellet so lower ones cross naturally without crowding
+  const moverIds = indices.slice(0, moveCount);
+  moverIds.sort((a, b) => pelletPts[a][1] - pelletPts[b][1]);
+  // Sort fluid spots from bottom-to-top or spread evenly
+  fluidPts.sort((a, b) => b[1] - a[1]);
+
+  const moveOrder = new Map<number, { idx: number; fx: number; fy: number }>();
+  moverIds.forEach((id, k) => {
+    moveOrder.set(id, { idx: k, fx: fluidPts[k][0], fy: fluidPts[k][1] });
+  });
+
+  // Interleave crossing order cleanly across [0..1]
+  const orderRng = mulberry32(seed + 999);
+  const orderShuffle = Array.from({ length: moveCount }, (_, k) => k);
+  for (let i = orderShuffle.length - 1; i > 0; i--) {
+    const j = Math.floor(orderRng() * (i + 1));
+    const t = orderShuffle[i];
+    orderShuffle[i] = orderShuffle[j];
+    orderShuffle[j] = t;
+  }
+
+  return pelletPts.map(([px, py], id) => {
+    const m = moveOrder.get(id);
+    const isMover = moveSet.has(id) && m !== undefined;
+    return {
+      id,
+      px,
+      py,
+      fx: isMover ? m!.fx : px,
+      fy: isMover ? m!.fy : py,
+      moves: isMover,
+      order: isMover ? orderShuffle[m!.idx] / Math.max(1, moveCount - 1) : 1,
+      driftPhase: rng() * Math.PI * 2,
+      driftAmpX: 4 + rng() * 5,
+      driftAmpY: 3 + rng() * 4,
+    };
+  });
+}
+
+// Generated once deterministically and verified at module load!
+export const LEFT_LIGHTS: LightSpec[] = buildTubeLights(TUBE_LEFT_CX, 75, 195201);
+export const RIGHT_LIGHTS: LightSpec[] = buildTubeLights(TUBE_RIGHT_CX, 15, 195202);
+
+// Hard assertions required by TASK.md
+if (LEFT_LIGHTS.length !== 100 || RIGHT_LIGHTS.length !== 100) {
+  throw new Error("Expected 100 lights in each tube");
+}
+if (LEFT_LIGHTS.filter((l) => l.moves).length !== 75) {
+  throw new Error("Expected exactly 75 moving gold lights in left tube");
+}
+if (RIGHT_LIGHTS.filter((l) => l.moves).length !== 15) {
+  throw new Error("Expected exactly 15 moving blue lights in right tube");
+}
+// Verify zero overlap in final state and initial state
+function assertNoOverlap(pts: [number, number][], label: string) {
+  for (let i = 0; i < pts.length; i++) {
+    for (let j = i + 1; j < pts.length; j++) {
+      const dx = pts[i][0] - pts[j][0];
+      const dy = pts[i][1] - pts[j][1];
+      if (dx * dx + dy * dy < (LIGHT_R * 2) ** 2) {
+        throw new Error(`Overlap detected in ${label}: (${i}, ${j})`);
+      }
+    }
+  }
+}
+assertNoOverlap(LEFT_LIGHTS.map((l) => [l.px, l.py]), "left-start");
+assertNoOverlap(RIGHT_LIGHTS.map((l) => [l.px, l.py]), "right-start");
+assertNoOverlap(LEFT_LIGHTS.map((l) => [l.fx, l.fy]), "left-end");
+assertNoOverlap(RIGHT_LIGHTS.map((l) => [l.fx, l.fy]), "right-end");
+
+export interface ComputedLight {
+  id: number;
+  cx: number;
+  cy: number;
+  inFluid: boolean;
+  moves: boolean;
+}
+
+/**
+ * Compute positions of all 100 lights inside one tube given:
+ *  - riseT: 0 (all in pellet) -> 1 (all movers risen to fluid).
+ *    Note: In s09b (75 frames), riseT runs 0 -> 1 over frames 0..74 so every 5-frame step
+ *    advances at most 6 lights across MENISCUS_Y (never jumps!).
+ *  - driftTime: seconds for subtle living fluid motion (ONLY applied to lights in fluid!).
+ *  - floatBoost: optional extra upward lift (0..1) used gently in s09c so fluid lights stay dynamic.
+ */
+export function computeLights(
+  specs: LightSpec[],
+  riseT: number,
+  driftTime: number,
+  floatBoost = 0
+): ComputedLight[] {
+  // Each mover crosses MENISCUS_Y right around its scheduled riseT slot
+  return specs.map((l) => {
+    if (!l.moves || riseT <= 0) {
+      return { id: l.id, cx: l.px, cy: l.py, inFluid: false, moves: l.moves };
+    }
+    if (riseT >= 1) {
+      const lift = floatBoost * (18 + 10 * Math.sin(l.driftPhase));
+      const cx = l.fx + Math.sin(driftTime * 1.15 + l.driftPhase) * l.driftAmpX;
+      const cy = Math.max(
+        345,
+        Math.min(662, l.fy - lift + Math.cos(driftTime * 0.92 + l.driftPhase * 1.3) * l.driftAmpY)
+      );
+      return { id: l.id, cx, cy, inFluid: cy < MENISCUS_Y, moves: true };
+    }
+
+    // Window around l.order so crossing is crisp and strictly monotonic (~0.10 span)
+    const span = 0.085;
+    const start = l.order * (1 - span);
+    const localT = clamp((riseT - start) / span);
+    const e = easeInOutCubic(localT);
+    const cx = lerp(l.px, l.fx, e) + Math.sin(localT * Math.PI) * Math.sin(l.driftPhase) * 8;
+    const cy = lerp(l.py, l.fy, e);
+    return { id: l.id, cx, cy, inFluid: cy < MENISCUS_Y, moves: true };
+  });
+}
+
+/** Draw one light bead (gold or blue) with crisp dark rim so it reads vividly on cream AND green. */
+export const TubeLight: React.FC<{
+  light: ComputedLight;
+  kind: "sulfur_fluid" | "phos_fluid";
+  ringed?: boolean;
+  ringProgress?: number;
+}> = ({ light, kind, ringed = false, ringProgress = 1 }) => {
+  const isGold = kind === "sulfur_fluid";
+  const fill = isGold ? "#F0AA1E" : "#1E82E6";
+  const rim = isGold ? "#593400" : "#0A2F5A";
+  const hi = isGold ? "#FFF0C2" : "#CBE7FF";
+  const halo = isGold ? "#FFD25C" : "#6BB8FF";
+  const countedTag = light.inFluid ? kind : `${kind}-rest`;
+
+  return (
+    <g data-counted={countedTag}>
+      {ringed && ringProgress > 0.01 ? (
+        <circle
+          cx={light.cx}
+          cy={light.cy}
+          r={LIGHT_R + 7}
+          fill="none"
+          stroke={PAL.ivory}
+          strokeWidth={3.2}
+          opacity={0.95 * ringProgress}
+        />
+      ) : null}
+      <circle cx={light.cx} cy={light.cy} r={LIGHT_R + 3.5} fill={halo} opacity={light.inFluid ? 0.3 : 0.22} />
+      <circle cx={light.cx} cy={light.cy} r={LIGHT_R} fill={fill} stroke={rim} strokeWidth={2.4} />
+      <circle cx={light.cx - 2.6} cy={light.cy - 2.6} r={2.5} fill={hi} opacity={0.9} />
+    </g>
+  );
+};
+
+/** Opaque painted-look draped cloth veil covering the inside of one tube (used in s07, s08_hold, lifted in s09). */
+const TubeVeil: React.FC<{ x: number; w: number; lift: number; id: string }> = ({ x, w, lift, id }) => {
+  if (lift >= 0.999) return null;
+  const topY = 308;
+  const fullH = 660;
+  const visibleH = fullH * (1 - clamp(lift));
+  const hemY = topY + visibleH;
+  return (
+    <g>
+      <defs>
+        <clipPath id={id}>
+          <path
+            d={`M ${x - 8} ${topY} H ${x + w + 8} V ${hemY - 8} Q ${x + w * 0.78} ${hemY + 8}, ${x + w * 0.52} ${hemY - 4} Q ${x + w * 0.24} ${hemY + 10}, ${x - 8} ${hemY - 6} Z`}
+          />
+        </clipPath>
+        <linearGradient id={`${id}-grad`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#353632" />
+          <stop offset="16%" stopColor="#52504A" />
+          <stop offset="32%" stopColor="#3D3C37" />
+          <stop offset="50%" stopColor="#5E5B52" />
+          <stop offset="68%" stopColor="#42413C" />
+          <stop offset="85%" stopColor="#58544B" />
+          <stop offset="100%" stopColor="#2F302C" />
+        </linearGradient>
+      </defs>
+      <g clipPath={`url(#${id})`}>
+        <rect
+          x={x - 2}
+          y={topY}
+          width={w + 4}
+          height={fullH}
+          rx={24}
+          fill={`url(#${id}-grad)`}
+          stroke="#23221E"
+          strokeWidth={3}
+        />
+        {/* organic soft drapery folds */}
+        <path d={`M ${x + w * 0.22} ${topY} Q ${x + w * 0.19} ${topY + fullH * 0.5}, ${x + w * 0.24} ${topY + fullH}`} fill="none" stroke="rgba(16,14,10,0.34)" strokeWidth={28} />
+        <path d={`M ${x + w * 0.44} ${topY} Q ${x + w * 0.47} ${topY + fullH * 0.45}, ${x + w * 0.42} ${topY + fullH}`} fill="none" stroke="rgba(255,244,225,0.09)" strokeWidth={22} />
+        <path d={`M ${x + w * 0.64} ${topY} Q ${x + w * 0.61} ${topY + fullH * 0.52}, ${x + w * 0.67} ${topY + fullH}`} fill="none" stroke="rgba(14,12,10,0.3)" strokeWidth={30} />
+        <path d={`M ${x + w * 0.83} ${topY} Q ${x + w * 0.86} ${topY + fullH * 0.5}, ${x + w * 0.81} ${topY + fullH}`} fill="none" stroke="rgba(255,244,225,0.07)" strokeWidth={18} />
+      </g>
+      <path
+        d={`M ${x - 2} ${hemY - 7} Q ${x + w * 0.24} ${hemY + 9}, ${x + w * 0.52} ${hemY - 5} Q ${x + w * 0.78} ${hemY + 7}, ${x + w + 2} ${hemY - 8}`}
+        fill="none"
+        stroke="#8B8070"
+        strokeWidth={5}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+/**
+ * Shared Two-Tube painted world (continuous across s07 second half, s08_hold, s09, s09b, s09c, s10).
+ * Camera transform wraps ONLY the painted world; text labels & counters stay outside the camera.
+ */
+export const TwoTubesWorld: React.FC<{
+  riseT: number; // 0 = all 100 in cells, 1 = 75 gold / 15 blue in fluid
+  driftTime: number;
+  floatBoost?: number;
+  veilLift: number; // 0 = hidden under veil, 1 = fully lifted
+  showLights: boolean;
+  ringLeftPellet?: number; // 0..1 progress drawing ivory ring around the 25 remaining gold lights
+  camScale?: number;
+  camOriginX?: number;
+  camOriginY?: number;
+  camShiftX?: number;
+  camShiftY?: number;
+  showCounters?: boolean;
+  counterOpacity?: number;
+  leftDim?: number;
+  rightDim?: number;
+  pelletFocus?: "none" | "left" | "right";
+  /** Optional X offset for counter text so s09c can place counter + label side by side cleanly above the glass rim. */
+  counterLeftX?: number;
+  counterRightX?: number;
+  counterTop?: number;
+  counterSize?: number;
+  leftCounterOpacity?: number;
+  rightCounterOpacity?: number;
+  renderCounterOverlay?: (counts: { goldInFluid: number; blueInFluid: number }) => React.ReactNode;
+  extraSvgInsideCamera?: React.ReactNode;
+  children?: React.ReactNode;
+}> = ({
+  riseT,
+  driftTime,
+  floatBoost = 0,
+  veilLift,
+  showLights,
+  ringLeftPellet = 0,
+  camScale = 1,
+  camOriginX = 960,
+  camOriginY = 540,
+  camShiftX = 0,
+  camShiftY = 0,
+  showCounters = false,
+  counterOpacity = 1,
+  leftCounterOpacity,
+  rightCounterOpacity,
+  renderCounterOverlay,
+  pelletFocus = "none",
+  counterLeftX = TUBE_LEFT_CX,
+  counterRightX = TUBE_RIGHT_CX,
+  counterTop = 66,
+  counterSize = 80,
+  extraSvgInsideCamera,
+  children,
+}) => {
+  const leftLights = computeLights(LEFT_LIGHTS, riseT, driftTime, floatBoost);
+  const rightLights = computeLights(RIGHT_LIGHTS, riseT, driftTime, floatBoost);
+
+  const goldInFluid = leftLights.filter((l) => l.inFluid).length;
+  const blueInFluid = rightLights.filter((l) => l.inFluid).length;
+  const lCountOp = leftCounterOpacity !== undefined ? leftCounterOpacity : counterOpacity;
+  const rCountOp = rightCounterOpacity !== undefined ? rightCounterOpacity : counterOpacity;
+
+  // Enforce mathematical truth on every render
+  if (showCounters) {
+    if (goldInFluid + leftLights.filter((l) => !l.inFluid).length !== 100) {
+      throw new Error("Left tube light conservation violated");
+    }
+    if (blueInFluid + rightLights.filter((l) => !l.inFluid).length !== 100) {
+      throw new Error("Right tube light conservation violated");
+    }
+  }
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1F2625", overflow: "hidden" }}>
+      {/* World layer under camera transform */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: `${camOriginX}px ${camOriginY}px`,
+          transform: `translate(${camShiftX}px, ${camShiftY}px) scale(${camScale})`,
+        }}
+      >
+        <BgPlate src="two-tubes-bg.jpg" />
+        {/* Soft vignette to deepen background edges */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse at 50% 52%, rgba(0,0,0,0) 56%, rgba(12, 16, 15, 0.36) 100%)",
+          }}
+        />
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          {pelletFocus === "right" ? (
+            <ellipse
+              cx={TUBE_RIGHT_CX}
+              cy={825}
+              rx={282}
+              ry={118}
+              fill="none"
+              stroke={PAL.dnaLight}
+              strokeWidth={6}
+              opacity={0.78}
+            />
+          ) : null}
+          {pelletFocus === "left" ? (
+            <rect
+              x={262}
+              y={334}
+              width={564}
+              height={338}
+              rx={18}
+              fill="none"
+              stroke={PAL.proteinLight}
+              strokeWidth={6}
+              opacity={0.72}
+            />
+          ) : null}
+
+          {showLights ? (
+            <g>
+              {leftLights.map((l) => (
+                <TubeLight
+                  key={`L-${l.id}`}
+                  light={l}
+                  kind="sulfur_fluid"
+                  ringed={!l.inFluid && ringLeftPellet > 0.01}
+                  ringProgress={ringLeftPellet}
+                />
+              ))}
+              {rightLights.map((l) => (
+                <TubeLight key={`R-${l.id}`} light={l} kind="phos_fluid" />
+              ))}
+            </g>
+          ) : null}
+
+          {extraSvgInsideCamera}
+
+          <TubeVeil x={242} w={604} lift={veilLift} id="veil-left" />
+          <TubeVeil x={1074} w={604} lift={veilLift} id="veil-right" />
+        </svg>
+      </div>
+
+      {/* Live counters outside camera transform */}
+      {showCounters && lCountOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: counterLeftX,
+            top: counterTop,
+            transform: "translate(-50%, 0)",
+            fontFamily: FONT_SANS,
+            fontSize: counterSize,
+            fontWeight: 700,
+            lineHeight: 1.0,
+            color: "#FFD15E",
+            textShadow: "0 3px 14px rgba(10,8,5,0.85)",
+            opacity: lCountOp,
+            pointerEvents: "none",
+          }}
+          data-counter="sulfur_fluid"
+          data-total="100"
+        >
+          {goldInFluid}
+        </div>
+      ) : null}
+      {showCounters && rCountOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: counterRightX,
+            top: counterTop,
+            transform: "translate(-50%, 0)",
+            fontFamily: FONT_SANS,
+            fontSize: counterSize,
+            fontWeight: 700,
+            lineHeight: 1.0,
+            color: "#76C2FF",
+            textShadow: "0 3px 14px rgba(10,8,5,0.85)",
+            opacity: rCountOp,
+            pointerEvents: "none",
+          }}
+          data-counter="phos_fluid"
+          data-total="100"
+        >
+          {blueInFluid}
+        </div>
+      ) : null}
+      {renderCounterOverlay ? renderCounterOverlay({ goldInFluid, blueInFluid }) : null}
+
+      {children}
+    </AbsoluteFill>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, staticFile } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  clamp,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BeadShape,
+  BgPlate,
+  BlueDnaThread,
+  coliWallY,
+  DeadPneumo,
+  FONT_SANS,
+  GoldProteinShape,
+  labelAlpha,
+  mulberry32,
+  PaintedLabel,
+  PAL,
+  PHAGE_DIM,
+  PhageSprite,
+  PneumoPair,
+  RodCell,
+  RoundLens,
+  RustRnaThread,
+  smoothSpan,
+  wavePathD,
+} from "./shared";
+import { SvgImg } from "./svgimg";
+import { LEFT_LIGHTS, TUBE_LEFT_CX, TUBE_RIGHT_CX, TwoTubesWorld } from "./tubes";
+
+// ============================================================================
+// S01 — Hook: living rough cell takes on a shining coat & divides (no blue yet)
+// ============================================================================
+const s01: React.FC = () => {
+  const { frame, sec, at, durationInFrames } = useScene();
+  const fTurn = at("turn deadly");
+  const fDesc = at("descendants");
+  const fQ = at("crossed over");
+
+  // Living capsule growth on hero rough pair
+  const capsuleT = easeInOutCubic(progress(frame, fTurn - 8, 52));
+  // Division into two coated daughter pairs (stays coated!)
+  const divT = easeInOutCubic(progress(frame, fDesc - 6, 62));
+
+  // Slow calm camera move into the hero pair and dividing daughters
+  const camScale = lerp(1.0, 1.14, easeInOutCubic(progress(frame, 0, durationInFrames - 1)));
+  const camShiftX = lerp(0, -18, easeInOutCubic(progress(frame, fQ - 20, 60)));
+
+  // Living drift (dead cells NEVER move!)
+  const bobHeroY = Math.sin(sec * 1.4) * 5;
+  const bobHeroRot = Math.sin(sec * 0.9) * 1.4;
+  const heroX = 955;
+  const heroY = 535 + bobHeroY;
+
+  // Background rough living pairs gliding gently across fluid
+  const bgRough1X = 320 + sec * 14;
+  const bgRough1Y = 760 + Math.sin(sec * 1.1 + 1.2) * 8;
+  const bgRough2X = 1520 - sec * 11;
+  const bgRough2Y = 265 + Math.cos(sec * 0.9 + 0.4) * 9;
+
+  // Foreground gentle crossing rough pair for continuous motion through the end
+  const fgCrossX = lerp(-180, 520, easeInOutCubic(progress(frame, fQ - 35, 95)));
+  const fgCrossY = 895 + Math.sin(sec * 1.3) * 6;
+
+  // Soft warm light shift toward dead neighbor around "dead ones"
+  const deadLight = smoothSpan(frame, at("dead ones") - 10, at("dead ones") + 15, fTurn + 10, fTurn + 50);
+
+  // Hero daughter separation
+  const dSplit = divT * 215;
+  const dScale = lerp(1.0, 0.78, divT);
+  const heroW = 610;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#241915", overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "960px 540px",
+          transform: `translate(${camShiftX}px, 0px) scale(${camScale})`,
+        }}
+      >
+        <BgPlate src="bg-deep-fluid.jpg" />
+        {/* Warm rich depth overlay so pale cells pop strongly */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse at 32% 38%, rgba(28,16,12,0.18) 0%, rgba(20,12,10,0.58) 72%, rgba(14,9,7,0.78) 100%)",
+          }}
+        />
+        {deadLight > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "radial-gradient(circle at 26% 35%, rgba(255, 224, 178, 0.22) 0%, rgba(255,224,178,0) 42%)",
+              opacity: deadLight,
+            }}
+          />
+        ) : null}
+
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          {/* Distant blurred cells */}
+          <DeadPneumo cx={1620} cy={790} width={300} rotation={-18} opacity={0.55} blur={2.4} />
+          <DeadPneumo cx={470} cy={225} width={260} rotation={12} opacity={0.5} blur={2.6} />
+
+          {/* Living background rough pairs */}
+          <PneumoPair cx={bgRough1X} cy={bgRough1Y} width={300} capsule={0} rotation={8 + Math.sin(sec) * 2} opacity={0.78} uid="s01-bg1" />
+          <PneumoPair cx={bgRough2X} cy={bgRough2Y} width={280} capsule={0} rotation={-10 + Math.cos(sec * 0.8) * 2} opacity={0.72} uid="s01-bg2" />
+
+          {/* Prominent broken DEAD coated cell (completely still!) */}
+          <DeadPneumo cx={420} cy={435} width={390} rotation={-11} opacity={0.96} />
+          <DeadPneumo cx={1545} cy={520} width={340} rotation={16} opacity={0.82} blur={0.8} />
+
+          {/* Followed HERO living pair: grows pearl capsule, then divides into TWO coated daughter pairs */}
+          {divT < 0.04 ? (
+            <PneumoPair
+              cx={heroX}
+              cy={heroY}
+              width={heroW}
+              capsule={capsuleT}
+              rotation={bobHeroRot}
+              uid="s01-hero"
+            />
+          ) : (
+            <g>
+              <PneumoPair
+                cx={heroX - dSplit}
+                cy={heroY - divT * 24 + Math.sin(sec * 1.5) * 4}
+                width={heroW * dScale}
+                capsule={1}
+                rotation={-6 * divT + bobHeroRot}
+                uid="s01-d1"
+              />
+              <PneumoPair
+                cx={heroX + dSplit}
+                cy={heroY + divT * 26 + Math.cos(sec * 1.3) * 4}
+                width={heroW * dScale}
+                capsule={1}
+                rotation={7 * divT - bobHeroRot * 0.7}
+                uid="s01-d2"
+              />
+            </g>
+          )}
+
+          {/* Subtle drifting rough pair crossing lower foreground */}
+          {frame > fQ - 35 ? (
+            <PneumoPair
+              cx={fgCrossX}
+              cy={fgCrossY}
+              width={255}
+              capsule={0}
+              rotation={-4 + Math.sin(sec * 1.4) * 2}
+              opacity={0.72}
+              blur={1.2}
+              uid="s01-fg"
+            />
+          ) : null}
+        </svg>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// TITLE CARD (shared engine BrandTitle)
+// ============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ============================================================================
+// S02 — Griffith 1928 bench, mouse in jar, lenses, flame, evening cloth
+// ============================================================================
+const s02: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const fYear = at("saw this");
+  const fSmooth = at("were smooth");
+  const fRough = at("rough ones");
+  const fHeat = at("with heat");
+  const fInj = at("injected them");
+  const fDied = at("mice died");
+  const fLivSmooth = at("living smooth");
+
+  // Evening transition & cloth coming down over the jar
+  const eveningT = easeInOutCubic(progress(frame, fDied - 18, 42));
+  const clothT = easeInOutCubic(progress(frame, fDied - 8, 36));
+  const clothY = lerp(-760, 198, clothT);
+
+  // Lenses timing
+  const leftLensOp = labelAlpha(frame, fSmooth - 6, fDied - 22, 12);
+  const rightLensOp = labelAlpha(frame, fRough - 6, fDied - 22, 12);
+  const heatActive = frame >= fHeat - 4;
+  const smoothKilled = frame >= fHeat + 14; // Hard state flip when killed (never recovers!)
+  const flameOp = smoothSpan(frame, fHeat - 8, fHeat + 4, fInj + 28, fInj + 42);
+  const finalLensOp = fadeIn(frame, fLivSmooth - 10, 14);
+  const finalDivT = easeInOutCubic(progress(frame, fLivSmooth + 8, 52));
+
+  // Subtle droplets traveling from heat tube / right lens toward jar edge (calm, no needle)
+  const dropT = easeInOutCubic(progress(frame, fInj - 2, 42));
+  const dropOp = smoothSpan(frame, fInj - 4, fInj + 6, fDied - 14, fDied - 2);
+
+  // Camera subtle push gently left-center, then right toward jar
+  const camScale = lerp(1.0, 1.05, easeInOutCubic(progress(frame, 0, 220)));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#221D18", overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "820px 520px",
+          transform: `scale(${camScale})`,
+        }}
+      >
+        <BgPlate src="bench-1928.jpg" />
+
+        {/* Subtle evening slate light shift when dusk arrives */}
+        {eveningT > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(125deg, rgba(22, 34, 58, 0.56) 0%, rgba(16, 26, 44, 0.68) 60%, rgba(10, 18, 34, 0.78) 100%)",
+              opacity: eveningT,
+            }}
+          />
+        ) : null}
+
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          {/* Smooth cell lens (LEFT on free wall) -> capsule shines & second pair arrives before heat kills it! */}
+          <RoundLens cx={500} cy={385} r={138} id="s02-l1" opacity={leftLensOp} ringColor={heatActive ? "#D97B3A" : "#8B7558"}>
+            {!smoothKilled ? (
+              <>
+                <PneumoPair
+                  cx={500 - easeInOutCubic(progress(frame, fSmooth + 28, 80)) * 36}
+                  cy={385 + Math.sin(sec * 1.6) * 5}
+                  width={195}
+                  capsule={1}
+                  rotation={Math.sin(sec * 1.1) * 3}
+                  uid="s02-smooth"
+                />
+                {frame >= fSmooth + 26 ? (
+                  <PneumoPair
+                    cx={lerp(665, 558, easeOutCubic(progress(frame, fSmooth + 26, 72)))}
+                    cy={lerp(468, 430, easeOutCubic(progress(frame, fSmooth + 26, 72)))}
+                    width={145}
+                    capsule={1}
+                    rotation={-10}
+                    uid="s02-smooth-b"
+                  />
+                ) : null}
+              </>
+            ) : (
+              <DeadPneumo cx={485} cy={385} width={215} rotation={-8} />
+            )}
+          </RoundLens>
+
+          {/* Rough cell lens (RIGHT on free wall) — extra rough cells glide in so colony feels alive! */}
+          <RoundLens cx={895} cy={385} r={138} id="s02-l2" opacity={rightLensOp} ringColor="#8B7558">
+            <PneumoPair
+              cx={895}
+              cy={385 + Math.cos(sec * 1.4) * 5}
+              width={190}
+              capsule={0}
+              rotation={Math.cos(sec * 0.9) * 3}
+              uid="s02-rough"
+            />
+            {frame >= fRough ? (
+              <>
+                <PneumoPair
+                  cx={lerp(720, 815, easeOutCubic(progress(frame, fRough, 65)))}
+                  cy={lerp(495, 455, easeOutCubic(progress(frame, fRough, 65)))}
+                  width={125}
+                  capsule={0}
+                  rotation={-12}
+                  uid="s02-rough-b"
+                />
+                <PneumoPair
+                  cx={lerp(1060, 975, easeOutCubic(progress(frame, fRough + 18, 65)))}
+                  cy={lerp(305, 325, easeOutCubic(progress(frame, fRough + 18, 65)))}
+                  width={118}
+                  capsule={0}
+                  rotation={14}
+                  uid="s02-rough-c"
+                />
+              </>
+            ) : null}
+          </RoundLens>
+
+          {/* Flame heating smooth bacteria tube on wooden bench */}
+          {flameOp > 0.01 ? (
+            <g opacity={flameOp} transform="translate(500 735)">
+              {/* small glass tube */}
+              <path
+                d="M -28 -115 L -28 22 C -28 42, 28 42, 28 22 L 28 -115"
+                fill="rgba(235, 240, 232, 0.42)"
+                stroke="#4D4234"
+                strokeWidth={4}
+              />
+              <path
+                d="M -24 -52 L -24 20 C -24 36, 24 36, 24 20 L 24 -52 Z"
+                fill="rgba(220, 200, 165, 0.55)"
+              />
+              <rect x={-34} y={-122} width={68} height={9} rx={4} fill="rgba(235,240,232,0.7)" stroke="#4D4234" strokeWidth={3} />
+              {/* flickering flame underneath */}
+              <g transform={`translate(0 78) scale(${1 + Math.sin(sec * 17) * 0.08} ${1 + Math.cos(sec * 21) * 0.12})`}>
+                <path d="M 0 18 C -22 10, -24 -18, 0 -46 C 24 -18, 22 10, 0 18 Z" fill="#E87A24" opacity={0.92} />
+                <path d="M 0 14 C -12 8, -12 -10, 0 -28 C 12 -10, 12 8, 0 14 Z" fill="#FFD35E" opacity={0.95} />
+              </g>
+              {/* rising wisps of steam */}
+              {[0, 1, 2].map((k) => {
+                const ph = (sec * 1.6 + k * 0.33) % 1;
+                return (
+                  <path
+                    key={k}
+                    d={`M ${-12 + k * 12} ${-126 - ph * 55} Q ${-22 + k * 12} ${-145 - ph * 55}, ${-6 + k * 12} ${-162 - ph * 55}`}
+                    fill="none"
+                    stroke="rgba(255, 245, 230, 0.65)"
+                    strokeWidth={3.5}
+                    strokeLinecap="round"
+                    opacity={(1 - ph) * 0.75}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Calm transfer droplets toward jar (no needle, no violence) */}
+          {dropOp > 0.01 ? (
+            <g opacity={dropOp}>
+              <path
+                d="M 480 620 Q 790 520, 1085 620"
+                fill="none"
+                stroke="#FFF0D8"
+                strokeWidth={3}
+                strokeDasharray="10 10"
+                opacity={0.7}
+              />
+              <circle cx={lerp(480, 1085, dropT)} cy={lerp(620, 620, dropT) - Math.sin(dropT * Math.PI) * 52} r={11} fill="#FFF2DC" stroke="#5A452D" strokeWidth={2.5} />
+              <circle cx={lerp(825, 1085, dropT)} cy={lerp(540, 620, dropT) - Math.sin(dropT * Math.PI) * 26} r={9} fill="#E6C9A2" stroke="#5A452D" strokeWidth={2.2} />
+            </g>
+          ) : null}
+
+          {/* Evening cloth descending softly over the entire jar (never shows dead mouse!) */}
+          {clothT > 0.005 ? (
+            <g transform={`translate(0 ${clothY})`}>
+              <defs>
+                <linearGradient id="s02-cloth" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="#3B4756" />
+                  <stop offset="18%" stopColor="#5C6C80" />
+                  <stop offset="36%" stopColor="#465465" />
+                  <stop offset="58%" stopColor="#69798C" />
+                  <stop offset="78%" stopColor="#485668" />
+                  <stop offset="100%" stopColor="#343E4B" />
+                </linearGradient>
+                <radialGradient id="s02-cloth-top" cx="50%" cy="35%" r="55%">
+                  <stop offset="0%" stopColor="rgba(220,234,250,0.22)" />
+                  <stop offset="100%" stopColor="rgba(20,26,34,0.18)" />
+                </radialGradient>
+              </defs>
+              {/* soft ground shadow under cloth */}
+              <ellipse cx={1340} cy={756} rx={325} ry={22} fill="rgba(8,10,14,0.42)" />
+              <path
+                d="M 1072 28 C 1072 0, 1608 0, 1608 28 C 1658 145, 1672 520, 1666 740 C 1595 764, 1525 734, 1450 754 C 1370 768, 1295 736, 1215 756 C 1135 766, 1068 738, 1014 750 C 1010 530, 1024 145, 1072 28 Z"
+                fill="url(#s02-cloth)"
+                stroke="#232B36"
+                strokeWidth={3.5}
+              />
+              <ellipse cx={1340} cy={52} rx={250} ry={42} fill="url(#s02-cloth-top)" />
+              {/* soft painted drapery folds */}
+              <path d="M 1142 36 Q 1112 390, 1126 750" fill="none" stroke="rgba(18,24,34,0.38)" strokeWidth={24} />
+              <path d="M 1272 24 Q 1304 400, 1280 752" fill="none" stroke="rgba(220,232,248,0.14)" strokeWidth={26} />
+              <path d="M 1425 22 Q 1396 390, 1430 754" fill="none" stroke="rgba(18,24,34,0.34)" strokeWidth={26} />
+              <path d="M 1548 34 Q 1574 395, 1554 748" fill="none" stroke="rgba(220,232,248,0.12)" strokeWidth={18} />
+            </g>
+          ) : null}
+
+          {/* Final evening lens: living smooth bacteria recovered! */}
+          <RoundLens cx={615} cy={425} r={175} id="s02-final" opacity={finalLensOp} ringColor="#C9B38C">
+            <PneumoPair
+              cx={615 - finalDivT * 62}
+              cy={425 - finalDivT * 42 + Math.sin(sec * 1.5) * 4}
+              width={235 - finalDivT * 50}
+              capsule={1}
+              rotation={-6 * finalDivT + Math.sin(sec * 1.2) * 2}
+              uid="s02-fin1"
+            />
+            {finalDivT > 0.08 ? (
+              <PneumoPair
+                cx={615 + finalDivT * 64}
+                cy={425 + finalDivT * 46 + Math.cos(sec * 1.4) * 4}
+                width={185}
+                capsule={1}
+                rotation={7 * finalDivT}
+                opacity={clamp(finalDivT * 1.4)}
+                uid="s02-fin2"
+              />
+            ) : null}
+          </RoundLens>
+        </svg>
+      </div>
+
+      {/* Labels — dark ink on pure smooth pale wall (measured edge < 0.03) */}
+      <PaintedLabel
+        text="Griffith, 1928"
+        x={500}
+        y={78}
+        size={38}
+        color={eveningT > 0.45 ? PAL.ivory : PAL.inkDark}
+        darkBg={eveningT > 0.45}
+        opacity={labelAlpha(frame, fYear, undefined, 12)}
+        fixedNumber="historical year"
+      />
+      <PaintedLabel
+        text="Smooth: has a capsule"
+        x={515}
+        y={170}
+        size={36}
+        align="center"
+        color={PAL.inkDark}
+        darkBg={false}
+        opacity={labelAlpha(frame, fSmooth + 8, fHeat - 4, 10)}
+      />
+      <PaintedLabel
+        text="Heat-killed"
+        x={500}
+        y={170}
+        size={42}
+        align="center"
+        color="#6E2D12"
+        darkBg={false}
+        opacity={labelAlpha(frame, fHeat + 4, fDied - 22, 10)}
+      />
+      <PaintedLabel
+        text="Rough: no capsule"
+        x={900}
+        y={170}
+        size={36}
+        align="center"
+        color={PAL.inkDark}
+        darkBg={false}
+        opacity={labelAlpha(frame, fRough, fDied - 22, 10)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// S03 — Dead cell opens: protein/RNA/DNA drift out; 20 gold beads vs 4 blue
+// ============================================================================
+const GOLD_BEADS = Array.from({ length: 20 }, (_, i) => i);
+const BLUE_BEADS = Array.from({ length: 4 }, (_, i) => i);
+if (GOLD_BEADS.length !== 20 || BLUE_BEADS.length !== 4) {
+  throw new Error("s03 requires exactly 20 gold beads and 4 blue beads");
+}
+
+const s03: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const fProt = at("protein");
+  const fRna = at("RNA");
+  const fDna = at("DNA");
+  const fBet = at("bet on");
+  const fTwenty = at("building block");
+  const fFour = at("only four");
+
+  const splitToBeads = easeInOutCubic(progress(frame, fBet + 18, 22));
+  const part1Op = 1 - splitToBeads;
+  const part2Op = splitToBeads;
+
+  const driftStart = 12;
+  const driftT = (offset: number) => clamp((frame - driftStart - offset) / 145);
+
+  const qOp = labelAlpha(frame, at("was it") - 4, fBet + 14, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#231814", overflow: "hidden" }}>
+      <BgPlate src="bg-deep-fluid.jpg" />
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse at 45% 48%, rgba(28,17,12,0.42) 0%, rgba(16,10,8,0.78) 100%)",
+        }}
+      />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        {/* PART 1: Open dead cell -> Protein, RNA, DNA drifting out past rough cell */}
+        {part1Op > 0.01 ? (
+          <g opacity={part1Op}>
+            {/* Dead open cell (still, never moves) */}
+            <DeadPneumo cx={395} cy={540} width={470} rotation={-4} />
+
+            {/* Gold folded protein shapes */}
+            {[0, 1, 2, 3].map((k) => {
+              const dt = driftT(k * 10);
+              const x = lerp(520, 1340, dt);
+              const y = 415 - k * 24 + Math.sin(dt * 8 + k * 1.4) * 18;
+              return (
+                <GoldProteinShape
+                  key={`p-${k}`}
+                  x={x}
+                  y={y}
+                  size={34 + (k % 2) * 8}
+                  variant={k}
+                  rotation={sec * 18 + k * 45}
+                  opacity={fadeIn(frame, driftStart + k * 6, 12)}
+                />
+              );
+            })}
+
+            {/* Short rust RNA strands */}
+            {[0, 1, 2, 3].map((k) => {
+              const dt = driftT(k * 12 + 4);
+              const x = lerp(515, 1310, dt);
+              const y = 550 + (k - 1.5) * 26 + Math.cos(dt * 7 + k) * 14;
+              return (
+                <RustRnaThread
+                  key={`r-${k}`}
+                  x={x}
+                  y={y}
+                  length={68}
+                  phase={sec * 2.2 + k * 1.3}
+                  angleDeg={-8 + k * 5}
+                  opacity={fadeIn(frame, driftStart + k * 8, 12)}
+                />
+              );
+            })}
+
+            {/* Long clear-blue DNA threads (HERO motif introduced!) */}
+            {[0, 1, 2].map((k) => {
+              const dt = driftT(k * 14 + 2);
+              const x = lerp(495, 1230, dt);
+              const y = 690 + k * 34 + Math.sin(dt * 6 + k * 2) * 12;
+              return (
+                <BlueDnaThread
+                  key={`d-${k}`}
+                  x={x}
+                  y={y}
+                  length={165}
+                  phase={sec * 2.4 + k * 1.8}
+                  amp={11}
+                  angleDeg={-6 + k * 3}
+                  strokeWidth={6.5}
+                  opacity={fadeIn(frame, driftStart + k * 6, 12)}
+                />
+              );
+            })}
+
+            {/* Living rough cell waiting at right */}
+            <PneumoPair
+              cx={1525}
+              cy={545 + Math.sin(sec * 1.4) * 6}
+              width={395}
+              capsule={0}
+              rotation={Math.sin(sec * 0.9) * 2}
+              uid="s03-rough"
+            />
+          </g>
+        ) : null}
+
+        {/* PART 2: 20 distinct gold beads vs 4 blue beads */}
+        {part2Op > 0.01 ? (
+          <g opacity={part2Op}>
+            {/* Row of EXACTLY 20 different gold beads */}
+            {GOLD_BEADS.map((i) => {
+              const enter = fTwenty - 26 + i * 2;
+              const p = easeOutCubic(progress(frame, enter, 14));
+              const col = i % 10;
+              const row = Math.floor(i / 10);
+              const bx = 300 + col * 144;
+              const by = 320 + row * 120 + (1 - p) * 26;
+              return <BeadShape key={`g-${i}`} cx={bx} cy={by} r={34} index={i} family="gold" opacity={p} />;
+            })}
+
+            {/* Row of EXACTLY 4 blue beads */}
+            {BLUE_BEADS.map((i) => {
+              const enter = fFour - 24 + i * 5;
+              const p = easeOutCubic(progress(frame, enter, 14));
+              const bx = 300 + i * 144;
+              const by = 770 + (1 - p) * 26;
+              return <BeadShape key={`b-${i}`} cx={bx} cy={by} r={34} index={i} family="blue" opacity={p} />;
+            })}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* "?" over rough cell */}
+      <PaintedLabel
+        text="?"
+        x={1525}
+        y={290}
+        size={96}
+        align="center"
+        color={PAL.ivory}
+        opacity={qOp}
+      />
+
+      {/* Part 1 labels */}
+      <PaintedLabel
+        text="Protein"
+        x={960}
+        y={245}
+        size={46}
+        align="center"
+        color={PAL.proteinLight}
+        opacity={labelAlpha(frame, fProt - 2, fBet + 12, 10)}
+      />
+      <PaintedLabel
+        text="RNA"
+        x={960}
+        y={465}
+        size={46}
+        align="center"
+        color={PAL.rnaLight}
+        opacity={labelAlpha(frame, fRna - 2, fBet + 12, 10)}
+      />
+      <PaintedLabel
+        text="DNA"
+        x={960}
+        y={800}
+        size={46}
+        align="center"
+        color={PAL.dnaLight}
+        opacity={labelAlpha(frame, fDna - 2, fBet + 12, 10)}
+      />
+
+      {/* Part 2 labels (same words, clean clear rows) */}
+      <PaintedLabel
+        text="Protein"
+        x={250}
+        y={192}
+        size={48}
+        color={PAL.proteinLight}
+        opacity={part2Op * fadeIn(frame, fBet + 18, 12)}
+      />
+      <PaintedLabel
+        text="DNA"
+        x={250}
+        y={650}
+        size={48}
+        color={PAL.dnaLight}
+        opacity={part2Op * fadeIn(frame, fFour - 28, 12)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// S04 — Avery, MacLeod and McCarty 1944: 3 tubes, same count each, 1 destroyed
+// ============================================================================
+const TUBE_X_44 = [454, 960, 1466] as const;
+const PER_KIND_44 = 6; // Exact same count of gold, rust, blue in every tube before destruction!
+
+function makeTubeMolecules(tubeIdx: number) {
+  const rng = mulberry32(194400 + tubeIdx * 71);
+  const cx = TUBE_X_44[tubeIdx];
+  const make = (kind: "protein" | "rna" | "dna") =>
+    Array.from({ length: PER_KIND_44 }, (_, i) => ({
+      kind,
+      idx: i,
+      x: cx + (rng() * 2 - 1) * 44,
+      y: 412 + (i / (PER_KIND_44 - 1)) * 375 + (rng() - 0.5) * 18,
+      phase: rng() * Math.PI * 2,
+    }));
+  const list = [...make("protein"), ...make("rna"), ...make("dna")];
+  if (list.filter((m) => m.kind === "protein").length !== PER_KIND_44) throw new Error("s04 protein mismatch");
+  if (list.filter((m) => m.kind === "rna").length !== PER_KIND_44) throw new Error("s04 rna mismatch");
+  if (list.filter((m) => m.kind === "dna").length !== PER_KIND_44) throw new Error("s04 dna mismatch");
+  return list;
+}
+const TUBES_44 = [makeTubeMolecules(0), makeTubeMolecules(1), makeTubeMolecules(2)];
+
+const s04: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const fTubes = at("test tubes");
+  const fDigP = at("digest protein");
+  const fSmooth1 = at("still turned");
+  const fDigR = at("digest RNA");
+  const fSmooth2 = at("still smooth");
+  const fDigD = at("break down");
+  const fStop = at("change stopped");
+
+  // Destruction progress per tube (ONLY one kind falls to pieces in each!)
+  const destP = easeInOutCubic(progress(frame, fDigP, 26));
+  const destR = easeInOutCubic(progress(frame, fDigR, 26));
+  const destD = easeInOutCubic(progress(frame, fDigD, 26));
+
+  // Smooth camera glide: full rack -> tube 1 -> tube 2 -> tube 3 -> slight ease back
+  let camScale = 1.0;
+  let focusX = 960;
+  let focusY = 560;
+  if (frame < fDigP - 12) {
+    const t = easeInOutCubic(progress(frame, 0, Math.max(1, fDigP - 12)));
+    camScale = lerp(1.0, 1.06, t);
+  } else if (frame < fDigR - 10) {
+    const t = easeInOutCubic(progress(frame, fDigP - 12, 22));
+    camScale = lerp(1.06, 1.48, t);
+    focusX = lerp(960, TUBE_X_44[0] + 150, t);
+    focusY = lerp(560, 560, t);
+  } else if (frame < fDigD - 10) {
+    const t = easeInOutCubic(progress(frame, fDigR - 10, 22));
+    camScale = 1.48;
+    focusX = lerp(TUBE_X_44[0] + 150, TUBE_X_44[1] + 150, t);
+    focusY = 560;
+  } else {
+    const t = easeInOutCubic(progress(frame, fDigD - 10, 22));
+    camScale = 1.48;
+    focusX = lerp(TUBE_X_44[1] + 150, TUBE_X_44[2] - 150, t);
+    focusY = 560;
+  }
+
+  // Round lens pop-ins beside each tube when spoken of
+  const lens1Op = smoothSpan(frame, fDigP + 4, fDigP + 16, fDigR - 14, fDigR - 2);
+  const lens2Op = smoothSpan(frame, fDigR + 4, fDigR + 16, fDigD - 14, fDigD - 2);
+  const lens3Op = fadeIn(frame, fDigD + 4, 12);
+
+  const cap1 = easeInOutCubic(progress(frame, fSmooth1 - 12, 34));
+  const cap2 = easeInOutCubic(progress(frame, fSmooth2 - 12, 30));
+
+  const tx = clamp(960 - focusX * camScale, 1920 - 1920 * camScale, 0);
+  const ty = clamp(540 - focusY * camScale, 1080 - 1080 * camScale, 0);
+
+  const fillT = fadeIn(frame, fTubes - 22, 22);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#171D1F", overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${camScale})`,
+        }}
+      >
+        <BgPlate src="bench-1944.jpg" />
+
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          <defs>
+            {TUBE_X_44.map((cx, ti) => (
+              <clipPath key={`tc-${ti}`} id={`s04-tube-${ti}`}>
+                {/* ABOVE wooden bar front edge (y 382..526) AND BELOW wooden bar (y 574..818) */}
+                <rect x={cx - 64} y={382} width={128} height={144} />
+                <rect x={cx - 64} y={574} width={128} height={244} rx={36} />
+              </clipPath>
+            ))}
+          </defs>
+
+          {TUBES_44.map((mols, ti) => {
+            const destKind = ti === 0 ? "protein" : ti === 1 ? "rna" : "dna";
+            const destAmt = ti === 0 ? destP : ti === 1 ? destR : destD;
+            return (
+              <g key={`tube-${ti}`} clipPath={`url(#s04-tube-${ti})`} opacity={fillT}>
+                {mols.map((m, k) => {
+                  const isVictim = m.kind === destKind;
+                  const driftX = m.x + Math.sin(sec * 1.15 + m.phase) * 7;
+                  const driftY = m.y + Math.cos(sec * 0.95 + m.phase) * 6;
+                  if (isVictim && destAmt > 0.02) {
+                    // Break into small falling fragments!
+                    const fall = destAmt * 38;
+                    const op = 1 - destAmt * 0.62;
+                    const col = m.kind === "protein" ? PAL.protein : m.kind === "rna" ? PAL.rna : PAL.dna;
+                    const stroke = m.kind === "protein" ? PAL.proteinDark : m.kind === "rna" ? PAL.rnaDark : PAL.dnaDark;
+                    return (
+                      <g key={k} opacity={op}>
+                        <circle cx={driftX - 11 * destAmt} cy={driftY + fall - 4} r={4.5} fill={col} stroke={stroke} strokeWidth={1.2} />
+                        <circle cx={driftX + 9 * destAmt} cy={driftY + fall + 6} r={3.8} fill={col} stroke={stroke} strokeWidth={1.2} />
+                        <circle cx={driftX + 2} cy={driftY + fall + 12} r={3.2} fill={col} opacity={0.8} />
+                      </g>
+                    );
+                  }
+                  if (m.kind === "protein") {
+                    return <GoldProteinShape key={k} x={driftX} y={driftY} size={22} variant={m.idx} rotation={sec * 14 + m.idx * 40} />;
+                  }
+                  if (m.kind === "rna") {
+                    return <RustRnaThread key={k} x={driftX - 16} y={driftY} length={34} phase={sec * 2 + m.phase} strokeWidth={4} />;
+                  }
+                  return <BlueDnaThread key={k} x={driftX - 24} y={driftY} length={50} phase={sec * 2 + m.phase} amp={5} strokeWidth={4.2} />;
+                })}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      {/* Round outcome lenses drawn crisp in screen space beside active tube */}
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <RoundLens cx={1045} cy={520} r={160} id="s04-l1" opacity={lens1Op} ringColor={PAL.capsule}>
+          <PneumoPair cx={1045} cy={520 + Math.sin(sec * 1.5) * 4} width={245} capsule={cap1} uid="s04-c1" />
+        </RoundLens>
+        <RoundLens cx={1140} cy={520} r={160} id="s04-l2" opacity={lens2Op} ringColor={PAL.capsule}>
+          <PneumoPair cx={1140} cy={520 + Math.cos(sec * 1.5) * 4} width={245} capsule={cap2} uid="s04-c2" />
+        </RoundLens>
+        <RoundLens cx={780} cy={520} r={160} id="s04-l3" opacity={lens3Op} ringColor={PAL.dnaLight}>
+          <PneumoPair cx={780} cy={520} width={240} capsule={0} uid="s04-c3" />
+          {/* subtle faint beat of stillness after DNA breaks */}
+          {frame >= fStop - 8 ? (
+            <circle cx={780} cy={520} r={140} fill="none" stroke="rgba(220,235,255,0.28)" strokeWidth={3} strokeDasharray="8 10" />
+          ) : null}
+        </RoundLens>
+      </svg>
+
+      {/* Labels — clear of artwork, quiet background */}
+      <PaintedLabel
+        text="Avery, MacLeod and McCarty, 1944"
+        x={108}
+        y={74}
+        size={38}
+        color={PAL.ivory}
+        opacity={labelAlpha(frame, 6, fDigP - 10, 12)}
+        fixedNumber="historical year"
+      />
+      <PaintedLabel
+        text="Protein destroyed"
+        x={1045}
+        y={260}
+        size={44}
+        align="center"
+        color={PAL.proteinLight}
+        opacity={lens1Op}
+      />
+      <PaintedLabel
+        text="Still turn smooth"
+        x={1045}
+        y={728}
+        size={44}
+        align="center"
+        color={PAL.capsule}
+        opacity={smoothSpan(frame, fSmooth1 - 8, fSmooth1 + 4, fDigR - 14, fDigR - 2)}
+      />
+      <PaintedLabel
+        text="RNA destroyed"
+        x={1140}
+        y={252}
+        size={46}
+        align="center"
+        color={PAL.rnaLight}
+        opacity={lens2Op}
+      />
+      <PaintedLabel
+        text="Still turn smooth"
+        x={1140}
+        y={728}
+        size={46}
+        align="center"
+        color={PAL.capsule}
+        opacity={smoothSpan(frame, fSmooth2 - 8, fSmooth2 + 4, fDigD - 14, fDigD - 2)}
+      />
+      <PaintedLabel
+        text="DNA destroyed"
+        x={780}
+        y={252}
+        size={46}
+        align="center"
+        color={PAL.dnaLight}
+        opacity={lens3Op}
+      />
+      <PaintedLabel
+        text="Stay rough"
+        x={780}
+        y={728}
+        size={46}
+        align="center"
+        color="#E6C9A8"
+        opacity={fadeIn(frame, fStop - 8, 12)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// S05 — Close-up of Tube 3: blue DNA inside lens, one faint gold speck outside
+// ============================================================================
+const s05: React.FC = () => {
+  const { frame, sec, at, durationInFrames } = useScene();
+  const fPrinc = at("principally");
+  const fTrace = at("trace of protein");
+  const fLittle = at("too little");
+
+  // Lens center pans slowly left so the faint gold speck at right falls outside its lit rim
+  const lensX = lerp(960, 740, easeInOutCubic(progress(frame, fTrace - 20, 70)));
+  const speckOp = labelAlpha(frame, fTrace - 6, undefined, 16) * 0.62;
+  const endPan = lerp(0, -18, easeInOutCubic(progress(frame, at("different kind"), durationInFrames - at("different kind"))));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#14100D", overflow: "hidden" }}>
+      <BgPlate src="bg-deep-fluid.jpg" style={{ transform: `translateX(${endPan}px) scale(1.12)`, filter: "brightness(0.42)" }} />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        {/* Lit circular microscope lens revealing clear blue DNA threads */}
+        <RoundLens cx={lensX} cy={540} r={330} id="s05-lens" bg="#221916" ringColor="#8F7D62">
+          {[0, 1, 2, 3, 4].map((k) => {
+            const x = lensX - 280 + (k % 2) * 85 + Math.sin(sec * 0.7 + k) * 14;
+            const y = 340 + k * 95 + Math.cos(sec * 0.6 + k * 1.3) * 10;
+            return (
+              <BlueDnaThread
+                key={k}
+                x={x}
+                y={y}
+                length={380}
+                phase={sec * 1.9 + k * 1.4}
+                amp={12}
+                angleDeg={-10 + k * 5}
+                strokeWidth={7.2}
+              />
+            );
+          })}
+        </RoundLens>
+
+        {/* ONE faint gold speck right outside the lit circle edge */}
+        <g opacity={speckOp}>
+          <circle cx={1315} cy={535 + Math.sin(sec * 1.2) * 3} r={10} fill={PAL.protein} opacity={0.55} />
+          <circle cx={1315} cy={535 + Math.sin(sec * 1.2) * 3} r={19} fill="none" stroke={PAL.proteinLight} strokeWidth={2} strokeDasharray="5 5" opacity={0.5} />
+        </g>
+      </svg>
+
+      <PaintedLabel
+        text="“Principally, if not solely” DNA"
+        x={108}
+        y={78}
+        size={46}
+        color={PAL.ivory}
+        opacity={labelAlpha(frame, fPrinc - 4, undefined, 12)}
+      />
+      <PaintedLabel
+        text="Too little to detect?"
+        x={1360}
+        y={390}
+        size={44}
+        align="center"
+        color={PAL.proteinLight}
+        leaderStart={[1350, 448]}
+        leaderTo={[1318, 514]}
+        opacity={labelAlpha(frame, fLittle - 4, undefined, 14)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// S06 — Phage T2, two separate viruses side by side (gold coat vs blue DNA)
+// ============================================================================
+const s06: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const fPhage = at("this phage");
+  const fLands = at("it lands");
+  const fNew = at("new viruses");
+  const fReset = at("1952") - 4; // Fresh 1952 pair begins on "In nineteen fifty-two"
+  const fHC = at("Hershey and Martha");
+  const fSulfur = at("radioactive sulfur");
+  const fPhos = at("radioactive phosphorus");
+
+  const in1952 = frame >= fReset;
+
+  // Soft warm light change peaking right at fReset to announce the new start
+  const resetFlash = smoothSpan(frame, fReset - 9, fReset, fReset + 2, fReset + 18) * 0.46;
+  const shift1952 = easeInOutCubic(progress(frame, fReset, 18));
+
+  const wallLeftX = 560;
+  const wallRightX = 1360;
+  const landYLeft = coliWallY(wallLeftX);
+  const landYRight = coliWallY(wallRightX);
+  const phageHeight = 420;
+  const phageScale = phageHeight / (PHAGE_DIM.fiberTipY - PHAGE_DIM.headTopFull);
+
+  // Phase 1 timing: (1) land -> (2) thread runs down tail & into cell -> (3) swap empty -> (4) THEN new viruses form
+  const landT = easeInOutCubic(progress(frame, fLands - 12, 26));
+  const hoverOff = in1952 ? 0 : (1 - landT) * 110 + (1 - landT) * Math.sin(sec * 2.2) * 10;
+
+  const fInjectStart = fLands + 14;
+  const fInjectEnd = Math.max(fInjectStart + 24, fNew - 8);
+  const injectT = easeInOutCubic(progress(frame, fInjectStart, fInjectEnd - fInjectStart));
+  // ONE-FRAME HARD SWAP to phage-empty.png once the tail end of the thread has left the head!
+  const phase1Empty = !in1952 && injectT >= 0.82;
+
+  // Only AFTER phase1Empty flips true do small new viruses begin taking shape in the cell
+  const fProgenyStart = Math.max(fInjectEnd + 4, fNew - 2);
+  const progenyT = phase1Empty ? progress(frame, fProgenyStart, 95) : 0;
+  const progenyOp = phase1Empty ? fadeIn(frame, fProgenyStart, 18) * 0.88 : 0;
+
+  // Fresh 1952 setup: flanking phages descend after the reset, tags flow onto fresh full pairs
+  const extraLandT = in1952 ? easeInOutCubic(progress(frame, fReset + 10, 56)) : 0;
+  const extraYOff = (1 - extraLandT) * 280;
+  const sulfurDots = in1952 ? fadeIn(frame, fSulfur - 18, 22) : 0;
+  const phosDots = in1952 ? fadeIn(frame, fPhos - 18, 22) : 0;
+
+  // Helper to draw the injecting blue DNA thread running from head -> tail -> through wall -> into cell
+  const renderInjectThread = (footX: number, footY: number, phaseOff: number) => {
+    if (in1952 || injectT <= 0.01) return null;
+    const headCenterY = footY - (PHAGE_DIM.fiberTipY - 300) * phageScale;
+    const headBotY = footY - (PHAGE_DIM.fiberTipY - PHAGE_DIM.headBotFull) * phageScale;
+    // Leading tip travels from head bottom down through tail and deep into the cell
+    const tipY = lerp(headBotY - 12, footY + 235, clamp(injectT * 1.12));
+    // Trailing end stays in the head until ~40%, then leaves the head reaching headBotY at injectT=0.80 -> footY+105 at 1.0
+    const tailProg = clamp((injectT - 0.36) / 0.64);
+    const tailY = lerp(headCenterY, footY + 95, easeInOutCubic(tailProg));
+    const len = Math.max(12, tipY - tailY);
+    return (
+      <BlueDnaThread
+        x={footX}
+        y={tailY}
+        length={len}
+        phase={sec * 3.0 + phaseOff}
+        amp={phase1Empty ? 9 : 4.5}
+        angleDeg={90}
+        strokeWidth={6.4}
+      />
+    );
+  };
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1B1E1A", overflow: "hidden" }}>
+      <BgPlate src="bg-coli-wall.jpg" />
+
+      {/* Subtle persistent cool-daylight shift marking the 1952 experiment */}
+      {shift1952 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "linear-gradient(180deg, rgba(220,236,248,0.12) 0%, rgba(235,244,225,0.06) 100%)",
+            opacity: shift1952,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        {/* Phase 1 ONLY: Small new viruses take shape strictly AFTER parent heads swap to empty */}
+        {!in1952 && progenyOp > 0.01 ? (
+          <g opacity={progenyOp}>
+            {[
+              { x: 445, y: 920 },
+              { x: 565, y: 965 },
+              { x: 685, y: 912 },
+              { x: 1235, y: 915 },
+              { x: 1355, y: 968 },
+              { x: 1475, y: 920 },
+            ].map((pos, i) => {
+              const p = easeOutCubic(clamp(progenyT * 1.45 - i * 0.08));
+              const h = lerp(58, 138, p);
+              const rise = p * 54;
+              return (
+                <g key={`sub-${i}`} opacity={p}>
+                  <PhageSprite
+                    footX={pos.x + (i % 2 === 0 ? -1 : 1) * rise * 0.22}
+                    footY={pos.y - rise}
+                    height={h}
+                    empty={false}
+                    rotation={i % 2 === 0 ? -10 : 10}
+                  />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Phase 1 ONLY: Blue DNA threads running down tails, through wall, and into the cell */}
+        {renderInjectThread(wallLeftX, landYLeft, 0)}
+        {renderInjectThread(wallRightX, landYRight, 1.5)}
+
+        {/* Two separate batches: a dark gap between the two pictures from the fresh start on */}
+        {in1952 ? <rect x={951} y={-10} width={18} height={1100} fill="#120F0B" opacity={0.92 * clamp(shift1952 * 1.4)} /> : null}
+
+        {/* Phase 2 (1952 fresh start): Flanking extra phages land on the wall */}
+        {in1952 && extraLandT > 0.02 ? (
+          <g opacity={clamp(extraLandT * 1.8)}>
+            <PhageSprite
+              footX={255}
+              footY={coliWallY(255) - extraYOff}
+              height={265}
+              empty={false}
+              rotation={-10}
+              sulfurDots={sulfurDots}
+              dotPhase={sec * 2.2 + 1}
+            />
+            <PhageSprite
+              footX={1665}
+              footY={coliWallY(1665) - extraYOff}
+              height={265}
+              empty={false}
+              rotation={10}
+              phosDots={phosDots}
+              dotPhase={sec * 2.2 + 2}
+            />
+          </g>
+        ) : null}
+
+        {/* Active tagging waves in 1952: gold sulfur tags -> LEFT coat; blue phosphorus tags -> RIGHT DNA head */}
+        {in1952 ? (() => {
+          const sWave = progress(frame, fSulfur - 34, 54);
+          const pWave = progress(frame, fPhos - 34, 54);
+          return (
+            <>
+              {sWave > 0.02 && sWave < 0.99 ? (
+                <g opacity={Math.sin(Math.PI * sWave) * 0.95}>
+                  {[0, 1, 2, 3, 4, 5].map((k) => {
+                    const t = clamp(sWave * 1.25 - k * 0.06);
+                    return (
+                      <circle
+                        key={`sw-${k}`}
+                        cx={lerp(180 + k * 25, 560, easeInOutCubic(t))}
+                        cy={lerp(200 + k * 48, 280 + (k % 3) * 70, easeInOutCubic(t))}
+                        r={10}
+                        fill="#FFC82E"
+                        stroke="#4D2B00"
+                        strokeWidth={2.2}
+                      />
+                    );
+                  })}
+                </g>
+              ) : null}
+              {pWave > 0.02 && pWave < 0.99 ? (
+                <g opacity={Math.sin(Math.PI * pWave) * 0.95}>
+                  {[0, 1, 2, 3, 4, 5].map((k) => {
+                    const t = clamp(pWave * 1.25 - k * 0.06);
+                    return (
+                      <circle
+                        key={`pw-${k}`}
+                        cx={lerp(1740 - k * 25, 1360, easeInOutCubic(t))}
+                        cy={lerp(180 + k * 44, 240 + (k % 3) * 42, easeInOutCubic(t))}
+                        r={10}
+                        fill={PAL.dna}
+                        stroke={PAL.dnaDark}
+                        strokeWidth={2.2}
+                      />
+                    );
+                  })}
+                </g>
+              ) : null}
+            </>
+          );
+        })() : null}
+
+        {/* Subtle highlight ring on the tagged batch while each tag is named */}
+        {in1952 && sulfurDots > 0.05 && frame < fPhos - 14 ? (
+          <circle cx={wallLeftX} cy={290} r={148} fill="none" stroke="#FFE066" strokeWidth={5} opacity={sulfurDots * 0.72} />
+        ) : null}
+        {in1952 && phosDots > 0.05 ? (
+          <circle cx={wallRightX} cy={245} r={118} fill="none" stroke={PAL.dnaLight} strokeWidth={5} opacity={phosDots * 0.75} />
+        ) : null}
+
+        {/* LEFT HERO PHAGE: full -> empty (one-frame swap) in Phase 1; fresh full + sulfur tags in 1952 */}
+        <PhageSprite
+          footX={wallLeftX}
+          footY={landYLeft - hoverOff}
+          height={phageHeight}
+          empty={phase1Empty}
+          rotation={in1952 ? 0 : -3.5 * (1 - landT)}
+          sulfurDots={sulfurDots}
+          dotPhase={sec * 2.4}
+        />
+
+        {/* RIGHT HERO PHAGE: full -> empty (one-frame swap) in Phase 1; fresh full + phosphorus tags in 1952 */}
+        <PhageSprite
+          footX={wallRightX}
+          footY={landYRight - hoverOff}
+          height={phageHeight}
+          empty={phase1Empty}
+          rotation={in1952 ? 0 : 3.5 * (1 - landT)}
+          phosDots={phosDots}
+          dotPhase={sec * 2.4 + 1.5}
+        />
+      </svg>
+
+      {/* Soft warm change of light at "In nineteen fifty-two" announcing the fresh start */}
+      {resetFlash > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "radial-gradient(ellipse at 50% 45%, rgba(255,248,232,0.92) 0%, rgba(235,242,226,0.72) 100%)",
+            opacity: resetFlash,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      <PaintedLabel
+        text="Phage T2"
+        x={960}
+        y={180}
+        size={50}
+        align="center"
+        color={PAL.ivory}
+        opacity={labelAlpha(frame, fPhage - 4, fReset - 12, 12)}
+        fixedNumber="phage strain name"
+      />
+      <PaintedLabel
+        text="Hershey and Chase, 1952"
+        x={1360}
+        y={920}
+        size={38}
+        align="center"
+        color="#1B2415"
+        darkBg={false}
+        opacity={labelAlpha(frame, fHC - 4, undefined, 12)}
+        fixedNumber="historical year"
+      />
+      <PaintedLabel
+        text="Sulfur tag: protein"
+        x={560}
+        y={840}
+        size={46}
+        align="center"
+        color="#1A1206"
+        darkBg={false}
+        leaderStart={[560, 822]}
+        leaderTo={[560, 415]}
+        opacity={fadeIn(frame, fSulfur - 12, 12)}
+      />
+      <PaintedLabel
+        text="Phosphorus tag: DNA"
+        x={1360}
+        y={840}
+        size={46}
+        align="center"
+        color="#0A223D"
+        darkBg={false}
+        leaderStart={[1360, 822]}
+        leaderTo={[1360, 315]}
+        opacity={fadeIn(frame, fPhos - 12, 12)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// S07 — Glass blender whirl, then Two Tubes spin & settle, veil drops + question
+// ============================================================================
+const s07: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const fBlend = at("a blender");
+  const fSpin = at("spun each");
+  const fSank = at("bacteria sank");
+  const fFluid = at("stayed in the fluid");
+  const fWhich = at("stayed mostly");
+  const fPhos = at("phosphorus");
+  const fBoth = at("both about equally");
+
+  // Phase 1: blender (0..fSpin+8), Phase 2: Two tubes (crossfade across fSpin-6..fSpin+14)
+  const tubesFade = easeInOutCubic(progress(frame, fSpin - 8, 22));
+  const blenderOn = frame >= fBlend - 2;
+  const whirlSpeed = blenderOn ? 7.5 : 0.6;
+
+  // Bacteria sinking in the two tubes during fSpin..fSank+20
+  const sinkT = easeInOutCubic(progress(frame, fSpin + 4, 48));
+  // Veil lowers smoothly right at the question ("Which tag stayed mostly...")
+  const veilDropT = easeInOutCubic(progress(frame, fWhich - 14, 24));
+  const veilLift = 1 - veilDropT;
+
+  const qOp = fadeIn(frame, fWhich - 4, 12);
+
+  // Blender jar placement: ~1.5x larger so rods and empty phage coats inside are unmistakable
+  const bScale = (860 * 1.5) / 838;
+  const bW = 368 * bScale;
+  const bH = 838 * bScale;
+  const bX = 960 - bW / 2;
+  const bY = -4;
+  const jTopY = bY + 242 * bScale;
+  const jBotY = bY + 462 * bScale;
+  const shearT = easeInOutCubic(progress(frame, fBlend - 2, 42));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1F2625", overflow: "hidden" }}>
+      {/* PHASE 2 underneath (fades in smoothly over blender) */}
+      {tubesFade > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: tubesFade }}>
+          <TwoTubesWorld
+            riseT={0}
+            driftTime={sec}
+            veilLift={veilLift}
+            showLights={false}
+            extraSvgInsideCamera={
+              sinkT < 0.99 ? (
+                <g opacity={1 - sinkT * 0.85}>
+                  {Array.from({ length: 18 }, (_, i) => {
+                    const rng = mulberry32(700 + i * 19);
+                    const lane = i < 9 ? TUBE_LEFT_CX : TUBE_RIGHT_CX;
+                    const rx = lane + (rng() * 2 - 1) * 210;
+                    const ry = lerp(390 + rng() * 230, 745 + rng() * 90, sinkT);
+                    return <RodCell key={i} x={rx} y={ry} rotation={rng() * 180 + sinkT * 45} length={38} thickness={11} />;
+                  })}
+                </g>
+              ) : null
+            }
+          />
+        </div>
+      ) : null}
+
+      {/* PHASE 1: Glass blender whirring on dark bench tone */}
+      {tubesFade < 0.99 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - tubesFade }}>
+          {/* Blurred lower wood/dark background from bench-1944 */}
+          <BgPlate src="bench-1944.jpg" style={{ filter: "blur(18px) brightness(0.42)", transform: "scale(1.12)" }} />
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "radial-gradient(circle at 50% 44%, rgba(255,244,225,0.08) 0%, rgba(12,15,16,0.62) 75%)",
+            }}
+          />
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+            <defs>
+              <clipPath id="s07-jar">
+                <path
+                  d={`M ${bX + 60 * bScale} ${jTopY} L ${bX + 308 * bScale} ${jTopY} L ${bX + 276 * bScale} ${jBotY} Q 960 ${jBotY + 18 * bScale}, ${bX + 92 * bScale} ${jBotY} Z`}
+                />
+              </clipPath>
+            </defs>
+            {/* Painted blender base & jar */}
+            <SvgImg href={staticFile("blender.png")} x={bX} y={bY} width={bW} height={bH} />
+            {/* Animated whirl inside the glass ONLY */}
+            <g clipPath="url(#s07-jar)">
+              {blenderOn ? (
+                <g opacity={0.44}>
+                  {[0, 1, 2, 3].map((k) => {
+                    const y = bY + (278 + k * 44) * bScale;
+                    const off = Math.sin(sec * 16 + k * 1.9) * 34;
+                    return (
+                      <path
+                        key={k}
+                        d={`M ${960 - 155 + off} ${y} Q ${960} ${y + 22}, ${960 + 155 + off} ${y}`}
+                        fill="none"
+                        stroke="#FFFFFF"
+                        strokeWidth={5}
+                        strokeLinecap="round"
+                      />
+                    );
+                  })}
+                </g>
+              ) : null}
+              {Array.from({ length: 7 }, (_, i) => {
+                const ang = sec * whirlSpeed * 0.65 + (i * Math.PI * 2) / 7;
+                const radX = 70 + (i % 3) * 36;
+                const rx = 960 + Math.cos(ang) * radX;
+                const ry = bY + (305 + (i % 3) * 44) * bScale + Math.sin(ang * 2) * 16;
+                const rotDeg = Math.sin(ang) * 28 + (i % 2 === 0 ? -10 : 12);
+                // Once blender runs, empty phage coats shear cleanly off the rods and whirl free!
+                const sepX = shearT * (Math.cos(ang + 1.1) * 58 + (i % 2 === 0 ? -24 : 24));
+                const sepY = shearT * (-44 + Math.sin(ang * 1.5) * 24);
+                return (
+                  <g key={`b-pair-${i}`}>
+                    <RodCell x={rx} y={ry} rotation={rotDeg} length={60} thickness={17} />
+                    <PhageSprite
+                      footX={rx + sepX}
+                      footY={ry - 6 + sepY}
+                      height={84}
+                      empty={blenderOn}
+                      rotation={rotDeg + shearT * (i % 2 === 0 ? -55 : 55)}
+                      sulfurDots={0}
+                      dotPhase={sec * 3 + i}
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Question & labels in quiet dark wall zones */}
+      <PaintedLabel text="Fluid" x={960} y={480} size={46} align="center" color={PAL.ivory} opacity={labelAlpha(frame, fFluid - 6, undefined, 10)} />
+      <PaintedLabel text="Bacteria" x={960} y={770} size={46} align="center" color="#C4DBA8" opacity={labelAlpha(frame, fSank - 6, undefined, 10)} />
+      <PaintedLabel text="?" x={960} y={248} size={104} align="center" color={PAL.ivory} opacity={qOp} />
+
+      {/* Three answer choices in the wide quiet band above the tubes */}
+      <PaintedLabel
+        text="Sulfur"
+        x={544}
+        y={76}
+        size={48}
+        align="center"
+        color={PAL.proteinLight}
+        opacity={fadeIn(frame, fWhich + 2, 10)}
+      />
+      <PaintedLabel
+        text="Phosphorus"
+        x={960}
+        y={76}
+        size={48}
+        align="center"
+        color={PAL.dnaLight}
+        opacity={fadeIn(frame, fPhos - 4, 10)}
+      />
+      <PaintedLabel
+        text="Both about equally"
+        x={1450}
+        y={76}
+        size={46}
+        align="center"
+        color={PAL.ivory}
+        opacity={fadeIn(frame, fBoth - 4, 10)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// S08 HOLD — Silent 5-second prediction hold (veil stays down, CountdownRing)
+// ============================================================================
+const s08_hold: React.FC = () => {
+  return (
+    <TwoTubesWorld riseT={0} driftTime={0} veilLift={0} showLights={false}>
+      <PaintedLabel text="Fluid" x={960} y={480} size={46} align="center" color={PAL.ivory} opacity={1} />
+      <PaintedLabel text="Bacteria" x={960} y={770} size={46} align="center" color="#C4DBA8" opacity={1} />
+      <PaintedLabel text="?" x={960} y={248} size={104} align="center" color={PAL.ivory} opacity={1} />
+      <PaintedLabel text="Sulfur" x={544} y={76} size={48} align="center" color={PAL.proteinLight} opacity={1} />
+      <PaintedLabel text="Phosphorus" x={960} y={76} size={48} align="center" color={PAL.dnaLight} opacity={1} />
+      <PaintedLabel text="Both about equally" x={1450} y={76} size={46} align="center" color={PAL.ivory} opacity={1} />
+      <CountdownRing durationSec={5} size={76} color={PAL.ivory} direction="fill" />
+    </TwoTubesWorld>
+  );
+};
+
+// ============================================================================
+// S09 — "The phosphorus." Veil lifts cleanly revealing 100 lights in each pellet
+// ============================================================================
+const s09: React.FC = () => {
+  const { frame, sec, at, durationInFrames } = useScene();
+  const veilLift = easeInOutCubic(progress(frame, 4, Math.max(12, durationInFrames - 8)));
+  const fadeOthers = fadeOut(frame, at("the phosphorus"), 12);
+
+  return (
+    <TwoTubesWorld riseT={0} driftTime={sec} veilLift={veilLift} showLights={true}>
+      <PaintedLabel text="Phosphorus" x={960} y={76} size={52} align="center" color={PAL.dnaLight} opacity={1} />
+      <PaintedLabel text="Sulfur" x={544} y={76} size={48} align="center" color={PAL.proteinLight} opacity={fadeOthers * 0.65} />
+      <PaintedLabel text="Both about equally" x={1450} y={76} size={46} align="center" color={PAL.ivory} opacity={fadeOthers * 0.65} />
+    </TwoTubesWorld>
+  );
+};
+
+// ============================================================================
+// S09B — THE SHOT OF THE FILM (2.5 s silence): 75 gold rise, 15 blue rise!
+// ============================================================================
+const s09b: React.FC = () => {
+  const { frame, sec, durationInFrames } = useScene();
+  // Linear progression across frames 0..74 so crossing delta per 5 frames is <= 6 (never jumps!)
+  const riseT = clamp(frame / Math.max(1, durationInFrames - 1));
+  return (
+    <TwoTubesWorld
+      riseT={riseT}
+      driftTime={sec}
+      veilLift={1}
+      showLights={true}
+      showCounters={true}
+      counterOpacity={1}
+    />
+  );
+};
+
+// ============================================================================
+// S09C — Counts 75% / 15%, then 100 blue (30 -> 10 heads × 3) vs 100 gold (0)
+// ============================================================================
+const NEW_VIRUS_COUNT = 10;
+const BLUE_PER_VIRUS = 3;
+const PHOS_TRANSFERRED = NEW_VIRUS_COUNT * BLUE_PER_VIRUS;
+if (PHOS_TRANSFERRED !== 30) {
+  throw new Error(`Expected 30 = 10 x 3 transferred phosphorus lights, got ${PHOS_TRANSFERRED}`);
+}
+
+const S09C_BLOCK_STEP = 23;
+const S09C_BLOCK_R = 7.6;
+const S09C_GOLD_X0 = 112;
+const S09C_BLUE_X0 = 382;
+const S09C_BLOCK_Y0 = 408;
+const S09C_VIRUS_HEIGHT = 230;
+const S09C_VIRUS_SCALE = S09C_VIRUS_HEIGHT / (PHAGE_DIM.fiberTipY - PHAGE_DIM.headTopFull);
+const S09C_HEAD_OFFSET_Y = (PHAGE_DIM.fiberTipY - 300) * S09C_VIRUS_SCALE;
+const S09C_HEAD_TRI: [number, number][] = [
+  [-12, 9],
+  [12, 9],
+  [0, -13],
+];
+const S09C_VIRUSES = Array.from({ length: NEW_VIRUS_COUNT }, (_, i) => {
+  const col = i % 5;
+  const row = Math.floor(i / 5);
+  const fx = 855 + col * 205;
+  const fy = row === 0 ? 472 : 822;
+  return { id: i, fx, fy, headX: fx, headY: fy - S09C_HEAD_OFFSET_Y };
+});
+
+// Exact 30 travelling blue dots from the 3 rightmost columns (cols 7, 8, 9 × rows 0..9) -> 3 into each of the 10 heads
+const S09C_BLUE_DOTS = Array.from({ length: 100 }, (_, i) => {
+  const row = Math.floor(i / 10);
+  const col = i % 10;
+  const sx = S09C_BLUE_X0 + col * S09C_BLOCK_STEP;
+  const sy = S09C_BLOCK_Y0 + row * S09C_BLOCK_STEP;
+  const moves = col >= 7;
+  const moveIdx = moves ? (col - 7) * 10 + row : -1;
+  const virusIdx = moves ? row : -1;
+  const slotIdx = moves ? col - 7 : -1;
+  const tx = moves ? S09C_VIRUSES[virusIdx].headX + S09C_HEAD_TRI[slotIdx][0] : sx;
+  const ty = moves ? S09C_VIRUSES[virusIdx].headY + S09C_HEAD_TRI[slotIdx][1] : sy;
+  return { id: i, row, col, sx, sy, moves, moveIdx, virusIdx, tx, ty };
+});
+if (S09C_BLUE_DOTS.filter((d) => d.moves).length !== 30) {
+  throw new Error("Expected exactly 30 moving blue phosphorus lights");
+}
+if (S09C_BLUE_DOTS.filter((d) => !d.moves).length !== 70) {
+  throw new Error("Expected exactly 70 stationary blue phosphorus lights");
+}
+
+const s09c: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const f75 = at("of the sulfur");
+  const f15 = at("of the phosphorus");
+  const fIn = at("gone in");
+  const fOut = at("stayed out");
+  const fNew = at("made new viruses");
+  const fInh = at("inherited");
+  const fSulfNew = at("their sulfur");
+
+  // Crossfade big lone numbers out and counted phrase labels IN in the exact same movement!
+  const leftPhraseT = easeInOutCubic(progress(frame, f75 - 12, 10));
+  const rightPhraseT = easeInOutCubic(progress(frame, f15 - 12, 10));
+
+  // Transition cleanly to the inside-the-cell new-viruses picture at "made new viruses"
+  const split = easeInOutCubic(progress(frame, fNew - 10, 22));
+  const tubesOp = 1 - split;
+  const virusOp = split;
+
+  const focus: "none" | "left" | "right" =
+    frame >= fOut - 4 && frame < fNew - 12 ? "left" : frame >= fIn - 4 && frame < fOut - 4 ? "right" : "none";
+
+  // Gentle real upward lift in fluid lights during s09c first half
+  const floatBoost = easeInOutCubic(progress(frame, f75, Math.max(1, fNew - f75)));
+
+  // Blue lights travel smoothly from cols 7..9 into the 10 virus heads across ~3 s
+  const travelStart = fInh - 14;
+  const goldHighlight = easeInOutCubic(progress(frame, fSulfNew - 30, 18));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1F2625", overflow: "hidden" }}>
+      {tubesOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: tubesOp }}>
+          <TwoTubesWorld
+            riseT={1}
+            driftTime={sec + 2.5}
+            floatBoost={floatBoost}
+            veilLift={1}
+            showLights={true}
+            showCounters={true}
+            leftCounterOpacity={tubesOp * (1 - leftPhraseT)}
+            rightCounterOpacity={tubesOp * (1 - rightPhraseT)}
+            pelletFocus={focus}
+            renderCounterOverlay={({ goldInFluid, blueInFluid }) => (
+              <>
+                {leftPhraseT > 0.01 ? (
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: TUBE_LEFT_CX,
+                      top: 74,
+                      transform: "translate(-50%, 0)",
+                      fontFamily: FONT_SANS,
+                      fontSize: 46,
+                      fontWeight: 600,
+                      lineHeight: 1.12,
+                      color: PAL.proteinLight,
+                      textShadow: "0 2px 10px rgba(8,6,4,0.92), 0 0 22px rgba(8,6,4,0.65)",
+                      whiteSpace: "nowrap",
+                      opacity: tubesOp * leftPhraseT,
+                      pointerEvents: "none",
+                    }}
+                  >
+                    <span data-counter="sulfur_fluid" data-total="100">{goldInFluid}</span>
+                    {"% shaken off"}
+                  </div>
+                ) : null}
+                {rightPhraseT > 0.01 ? (
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: TUBE_RIGHT_CX,
+                      top: 74,
+                      transform: "translate(-50%, 0)",
+                      fontFamily: FONT_SANS,
+                      fontSize: 46,
+                      fontWeight: 600,
+                      lineHeight: 1.12,
+                      color: PAL.dnaLight,
+                      textShadow: "0 2px 10px rgba(8,6,4,0.92), 0 0 22px rgba(8,6,4,0.65)",
+                      whiteSpace: "nowrap",
+                      opacity: tubesOp * rightPhraseT,
+                      pointerEvents: "none",
+                    }}
+                  >
+                    <span data-counter="phos_fluid" data-total="100">{blueInFluid}</span>
+                    {"% shaken off"}
+                  </div>
+                ) : null}
+              </>
+            )}
+          />
+        </div>
+      ) : null}
+
+      {virusOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: virusOp, overflow: "hidden" }}>
+          {/* Inside the bacterium: enlarged light-green lower part of bg-coli-wall.jpg filling the frame */}
+          <BgPlate
+            src="bg-coli-wall.jpg"
+            style={{
+              transform: "scale(2.5)",
+              transformOrigin: "960px 1080px",
+            }}
+          />
+
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+            {/* Soft framing box around the 100 gold lights when "under 1%" is spoken (none travels!) */}
+            {goldHighlight > 0.01 ? (
+              <rect
+                x={S09C_GOLD_X0 - 19}
+                y={S09C_BLOCK_Y0 - 19}
+                width={S09C_BLOCK_STEP * 9 + 38}
+                height={S09C_BLOCK_STEP * 9 + 38}
+                rx={12}
+                fill="rgba(250, 210, 112, 0.14)"
+                stroke="#6E4704"
+                strokeWidth={3.5}
+                opacity={goldHighlight}
+              />
+            ) : null}
+
+            {/* Gold 10×10 parent sulfur block (100 lights, NONE travels) */}
+            <g>
+              {Array.from({ length: 100 }, (_, i) => {
+                const row = Math.floor(i / 10);
+                const col = i % 10;
+                const gx = S09C_GOLD_X0 + col * S09C_BLOCK_STEP;
+                const gy = S09C_BLOCK_Y0 + row * S09C_BLOCK_STEP;
+                const p = easeOutCubic(progress(frame, fNew + 4 + col * 1.4 + row * 0.6, 12));
+                return (
+                  <g key={`sg-${i}`} opacity={p}>
+                    <circle cx={gx} cy={gy} r={S09C_BLOCK_R} fill="#EFA822" stroke="#593400" strokeWidth={1.8} />
+                    <circle cx={gx - 2} cy={gy - 2} r={2.0} fill="#FFF2CA" opacity={0.85} />
+                  </g>
+                );
+              })}
+            </g>
+
+            {/* 10 new T2 viruses (~230 px high) arranged cleanly in two rows of 5 */}
+            {S09C_VIRUSES.map((v, i) => {
+              const p = easeOutCubic(progress(frame, fNew - 2 + i * 3, 14));
+              return (
+                <g key={`nv-${i}`} opacity={p}>
+                  <PhageSprite
+                    footX={v.fx}
+                    footY={v.fy + (1 - p) * 32}
+                    height={S09C_VIRUS_HEIGHT}
+                    empty={false}
+                    sulfurDots={0}
+                    phosDots={0}
+                  />
+                </g>
+              );
+            })}
+
+            {/* The 30 that went over: their empty places are framed, and the label's line ends on this frame */}
+            <rect
+              x={S09C_BLUE_X0 + 7 * S09C_BLOCK_STEP - 12}
+              y={S09C_BLOCK_Y0 - 14}
+              width={S09C_BLOCK_STEP * 2 + 24}
+              height={S09C_BLOCK_STEP * 9 + 28}
+              rx={9}
+              fill="none"
+              stroke="#0B3D78"
+              strokeWidth={3}
+              opacity={fadeIn(frame, fInh - 4, 12)}
+            />
+            {/* Blue 10×10 parent phosphorus block: 70 stay behind, 30 travel over (3 into each of the 10 heads) */}
+            <g>
+              {/* Faint socket markers showing where the 30 departed from */}
+              {S09C_BLUE_DOTS.filter((d) => d.moves).map((d) => {
+                const t = easeInOutCubic(progress(frame, travelStart + d.moveIdx * 2.4, 24));
+                if (t <= 0.05) return null;
+                return (
+                  <circle
+                    key={`bs-${d.id}`}
+                    cx={d.sx}
+                    cy={d.sy}
+                    r={S09C_BLOCK_R - 0.6}
+                    fill="rgba(11, 61, 120, 0.08)"
+                    stroke="rgba(11, 61, 120, 0.34)"
+                    strokeWidth={1.4}
+                    opacity={clamp(t * 1.6)}
+                  />
+                );
+              })}
+              {/* Stationary 70 blue lights */}
+              {S09C_BLUE_DOTS.filter((d) => !d.moves).map((d) => {
+                const p = easeOutCubic(progress(frame, fNew + 4 + d.col * 1.4 + d.row * 0.6, 12));
+                return (
+                  <g key={`b70-${d.id}`} opacity={p}>
+                    <circle cx={d.sx} cy={d.sy} r={S09C_BLOCK_R} fill="#1E82E6" stroke="#0A2F5A" strokeWidth={1.8} />
+                    <circle cx={d.sx - 2} cy={d.sy - 2} r={2.0} fill="#CBE7FF" opacity={0.85} />
+                  </g>
+                );
+              })}
+              {/* Travelling 30 blue lights -> 3 land inside each of the 10 virus heads */}
+              {S09C_BLUE_DOTS.filter((d) => d.moves).map((d) => {
+                const pEnter = easeOutCubic(progress(frame, fNew + 4 + d.col * 1.4 + d.row * 0.6, 12));
+                const t = easeInOutCubic(progress(frame, travelStart + d.moveIdx * 2.4, 24));
+                const arcLift = Math.sin(t * Math.PI) * (d.virusIdx < 5 ? -42 : 42);
+                const cx = lerp(d.sx, d.tx, t);
+                const cy = lerp(d.sy, d.ty, t) + arcLift;
+                const r = lerp(S09C_BLOCK_R, 7.2, t);
+                return (
+                  <g key={`b30-${d.id}`} opacity={pEnter}>
+                    {t > 0.05 && t < 0.99 ? (
+                      <circle cx={cx} cy={cy} r={r + 3.2} fill={PAL.dnaLight} opacity={0.42} />
+                    ) : null}
+                    <circle cx={cx} cy={cy} r={r} fill="#1E82E6" stroke="#0A2F5A" strokeWidth={1.8} />
+                    <circle cx={cx - 2} cy={cy - 2} r={2.0} fill="#DCEEFF" opacity={0.9} />
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
+
+          <PaintedLabel
+            text="In new viruses: 30% or more"
+            x={112}
+            y={264}
+            size={44}
+            align="left"
+            color="#0A223D"
+            darkBg={false}
+            leaderStart={[S09C_BLUE_X0 + 8 * S09C_BLOCK_STEP, 326]}
+            leaderTo={[S09C_BLUE_X0 + 8 * S09C_BLOCK_STEP, S09C_BLOCK_Y0 - 26]}
+            opacity={fadeIn(frame, fInh - 4, 12)}
+            fixedNumber="spoken study percentage"
+          />
+          <PaintedLabel
+            text="In new viruses: under 1%"
+            x={112}
+            y={696}
+            size={44}
+            align="left"
+            color="#4A2B02"
+            darkBg={false}
+            leaderStart={[215, 686]}
+            leaderTo={[215, S09C_BLOCK_Y0 + S09C_BLOCK_STEP * 9 + 18]}
+            opacity={fadeIn(frame, fSulfNew - 30, 12)}
+            fixedNumber="spoken study percentage"
+          />
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// S10 — Left tube pellet close-up: 25 remaining gold lights ringed + unlit ghost
+// ============================================================================
+const s10: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const fQuarter = at("a quarter");
+  const fNoSulfur = at("without sulfur");
+
+  const ringT = easeInOutCubic(progress(frame, fQuarter - 4, 34));
+  const ghostT = easeInOutCubic(progress(frame, at("sulfur tag") - 4, 24));
+
+  const remainingCount = LEFT_LIGHTS.filter((l) => !l.moves).length;
+  if (remainingCount !== 25) {
+    throw new Error(`Expected 25 remaining gold lights in left pellet, got ${remainingCount}`);
+  }
+
+  // Exact same framing as s09b/s09c so both labels sit cleanly in the smooth dark band ABOVE the glass rims (0.00 edges!)
+  const leftFocusOp = easeInOutCubic(progress(frame, fQuarter - 10, 22));
+  const noSulfurOp = fadeIn(frame, fNoSulfur - 18, 12);
+
+  // 4 pale gray, unlit, soft untagged shapes tucked INSIDE the left tube pellet, clear of the 25 ringed gold lights
+  const ghostShapes = [
+    { x: 625, y: 725, size: 44, variant: 1, phase: 0.0 },
+    { x: 310, y: 785, size: 42, variant: 0, phase: 1.4 },
+    { x: 445, y: 785, size: 40, variant: 2, phase: 2.6 },
+    { x: 535, y: 875, size: 42, variant: 1, phase: 3.9 },
+  ];
+
+  return (
+    <TwoTubesWorld
+      riseT={1}
+      driftTime={sec + 8}
+      veilLift={1}
+      showLights={true}
+      ringLeftPellet={ringT}
+      camScale={1.0}
+      extraSvgInsideCamera={
+        <>
+          {leftFocusOp > 0.01 ? (
+            <ellipse
+              cx={TUBE_LEFT_CX}
+              cy={825}
+              rx={282}
+              ry={122}
+              fill="none"
+              stroke={PAL.proteinLight}
+              strokeWidth={5.5}
+              opacity={leftFocusOp * 0.75}
+            />
+          ) : null}
+          {ghostT > 0.01 ? (
+            <g opacity={ghostT} style={{ filter: "blur(0.6px)" }}>
+              {ghostShapes.map((g, i) => (
+                <g
+                  key={`ghost-${i}`}
+                  transform={`translate(${g.x} ${g.y + Math.sin(sec * 0.9 + g.phase) * 2.5}) scale(${g.size / 28})`}
+                >
+                  <path
+                    d={
+                      g.variant === 0
+                        ? "M -14 -8 C -10 -18, 10 -16, 15 -5 C 19 6, 8 16, -4 14 C -15 12, -18 1, -14 -8 Z"
+                        : g.variant === 1
+                          ? "M -12 -12 C 0 -18, 16 -10, 14 2 C 12 15, -2 18, -12 10 C -18 4, -18 -6, -12 -12 Z"
+                          : "M -15 -3 C -13 -14, 4 -17, 13 -9 C 19 -2, 16 11, 4 14 C -8 16, -17 8, -15 -3 Z"
+                    }
+                    fill="rgba(210, 212, 206, 0.36)"
+                    stroke="rgba(164, 168, 160, 0.44)"
+                    strokeWidth={1.8}
+                  />
+                </g>
+              ))}
+            </g>
+          ) : null}
+          {/* Clean thin leader line down the quiet dark gap between tubes, above pellet lights, down to one pale gray shape */}
+          {noSulfurOp > 0.01 ? (
+            <g opacity={noSulfurOp}>
+              <path
+                d="M 1110 132 L 955 132 L 955 692 L 625 692 L 625 708"
+                fill="none"
+                stroke={PAL.ivory}
+                strokeWidth={2.6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={0.85}
+              />
+              <circle cx={625} cy={708} r={5.5} fill={PAL.ivory} />
+            </g>
+          ) : null}
+        </>
+      }
+    >
+      <PaintedLabel
+        text="About 25% stayed"
+        x={TUBE_LEFT_CX}
+        y={72}
+        size={46}
+        align="center"
+        color={PAL.proteinLight}
+        opacity={fadeIn(frame, fQuarter - 6, 12)}
+        fixedNumber="spoken study percentage"
+      />
+      <PaintedLabel
+        text="No sulfur, no signal"
+        x={1110}
+        y={72}
+        size={46}
+        align="center"
+        color={PAL.ivory}
+        opacity={noSulfurOp}
+      />
+    </TwoTubesWorld>
+  );
+};
+
+// ============================================================================
+// S11 — Closing synthesis: same blue thread enters BOTH cells in one picture
+// ============================================================================
+const s11: React.FC = () => {
+  const { frame, sec, at } = useScene();
+  const fDeadToLiv = at("dead bacteria");
+  const fVirus = at("virus to cell");
+  const fDna = at("mainly DNA");
+
+  // Intro choreography so both worlds visibly converge from frame 0 ("two very different ones agreed")
+  const convergeT = easeInOutCubic(progress(frame, 0, Math.max(24, fDeadToLiv - 6)));
+  const leftSlide = (1 - convergeT) * -180;
+  const rightDrop = (1 - convergeT) * -140;
+
+  // Left: blue thread enters rough pneumo pair -> pearl capsule grows smoothly!
+  const leftEnterT = easeInOutCubic(progress(frame, fDeadToLiv - 6, 52));
+  const leftCapsuleT = easeInOutCubic(progress(frame, fDeadToLiv + 24, 58));
+
+  // Right: blue thread runs OUT of phage head, down tail, THROUGH cell wall!
+  // Swap phage-full.png for phage-empty.png in ONE EXACT FRAME when thread leaves head.
+  const injectT = easeInOutCubic(progress(frame, fVirus - 14, 56));
+  const phageEmpty = injectT >= 0.88; // ONE-FRAME HARD SWAP, never cross-faded!
+
+  const phageX = 1410;
+  const headCenterY = 665 - 420 * ((PHAGE_DIM.fiberTipY - 300) / (PHAGE_DIM.fiberTipY - PHAGE_DIM.headTopFull));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1D1614", overflow: "hidden" }}>
+      <BgPlate src="bg-deep-fluid.jpg" style={{ filter: "brightness(0.48)" }} />
+
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        {/* Soft center fade divider (no harsh chart border!) */}
+        <line x1={960} y1={140} x2={960} y2={920} stroke="rgba(255,241,222,0.16)" strokeWidth={2.5} />
+
+        {/* LEFT: Pneumococcus transformation — slides smoothly in, blue thread enters living rough pair */}
+        <DeadPneumo cx={165 + leftSlide} cy={565} width={280} rotation={8} opacity={0.85} />
+        <PneumoPair
+          cx={610 + leftSlide * 0.5}
+          cy={565 + Math.sin(sec * 1.3) * 4}
+          width={365}
+          capsule={leftCapsuleT}
+          uid="s11-pneumo"
+        />
+        <BlueDnaThread
+          x={lerp(245, 505, leftEnterT) + leftSlide * 0.5}
+          y={565}
+          length={185}
+          phase={sec * 2.5}
+          amp={10}
+          strokeWidth={7}
+        />
+
+        {/* RIGHT: Curved painted rod-cell wall from bg-coli-wall.jpg centered right on phageX */}
+        <defs>
+          <clipPath id="s11-right-wall">
+            <path d="M 960 698 Q 1440 632, 1920 698 L 1920 1080 L 960 1080 Z" />
+          </clipPath>
+        </defs>
+        <g clipPath="url(#s11-right-wall)">
+          <SvgImg href={staticFile("bg-coli-wall.jpg")} x={480} y={125} width={1920} height={1080} />
+        </g>
+
+        {/* Blue DNA thread running down tail THROUGH cell wall into cytoplasm */}
+        {injectT > 0.02 ? (
+          <path
+            d={wavePathD(phageX, headCenterY + 25, lerp(80, 445, injectT), sec * 2.8, phageEmpty ? 9 : 4.5, 0.08, 90)}
+            fill="none"
+            stroke={PAL.dna}
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* Phage descends smoothly and stands on tips of long fibers ON the curved wall; ONE-frame swap to empty! */}
+        <PhageSprite footX={phageX} footY={665 + rightDrop} height={420} empty={phageEmpty} />
+      </svg>
+
+      {/* Single crisp label "DNA" centered cleanly between both blue threads */}
+      <PaintedLabel
+        text="DNA"
+        x={960}
+        y={230}
+        size={60}
+        align="center"
+        color={PAL.dnaLight}
+        opacity={fadeIn(frame, fDna - 28, 14)}
+      />
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <g opacity={fadeIn(frame, fDna - 24, 14)}>
+          <line x1={890} y1={266} x2={585} y2={555} stroke={PAL.dnaLight} strokeWidth={2.5} opacity={0.75} />
+          <circle cx={585} cy={555} r={6} fill={PAL.dnaLight} />
+          <line x1={1030} y1={266} x2={1402} y2={765} stroke={PAL.dnaLight} strokeWidth={2.5} opacity={0.75} />
+          <circle cx={1402} cy={765} r={6} fill={PAL.dnaLight} />
+        </g>
+      </svg>
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// END CARD (shared engine BrandEnd)
+// ============================================================================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08_hold,
+  s09,
+  s09b,
+  s09c,
+  s10,
+  s11,
+  s12_end_card,
+};
