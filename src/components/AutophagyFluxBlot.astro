@@ -5,9 +5,9 @@
  * each band normalized to actin, bafilomycin A1 assumed saturating). The learner chooses a
  * condition, adds or leaves out bafilomycin, and reads flux = LC3-II (with) - LC3-II (without).
  * "Your own" lets two sliders (relative units) make a new condition.
- * Sketch rule: with a saturating inhibitor, all LC3-II made in the window is kept, so the
- * "with" band equals the amount made (F), and the "without" band is what the lysosome
- * left standing, F x (1 - share destroyed). That reproduces every number in the lesson's table.
+ * Sketch rule: with a saturating inhibitor nothing is destroyed, so the "with" band is the
+ * whole pool plus what would have been destroyed in the window (F), and the "without" band is
+ * F x (1 - share destroyed). That reproduces every number in the lesson's table.
  * Bands are drawn as grey rectangles; no molecules. Self-contained, no random sampling.
  */
 ---
@@ -30,11 +30,11 @@
   </div>
 
   <div class="afb-sliders">
-    <label class="afb-sl">LC3-II made in the window (= the + baf band)
+    <label class="afb-sl">LC3-II with bafilomycin (the + baf band: nothing destroyed)
       <span class="afb-sr"><input type="range" min="0.5" max="6" step="0.1" value="2" data-form /><output data-formout>2.0</output></span>
       <span class="afb-unit">relative units</span>
     </label>
-    <label class="afb-sl">Share of newly made LC3-II destroyed (in this sketch)
+    <label class="afb-sl">Share of that destroyed when there is no bafilomycin
       <span class="afb-sr"><input type="range" min="0" max="100" step="1" value="50" data-deg /><output data-degout>50</output></span>
       <span class="afb-unit">percent</span>
     </label>
@@ -43,13 +43,13 @@
   <p class="afb-read" data-readout></p>
   <p class="afb-verdict" data-verdict role="status"></p>
 
-  <p class="afb-foot">Keep this rule: a high LC3-II band on its own can mean more made or less destroyed, so only the LC3-II saved by bafilomycin, the flux, shows which. In this sketch the inhibitor is assumed saturating, the numbers are made up, and the ‘without’ band is simply the made amount × (1 − share destroyed); the 1.25× and 0.75× cut-offs for ‘up’ and ‘down’ are arbitrary, so the picture shows the logic, not a real blot.</p>
+  <p class="afb-foot">Keep this rule: a high LC3-II band on its own can mean more made or less destroyed, so only the LC3-II saved by bafilomycin, the flux, shows which. In this sketch the inhibitor is assumed saturating, the numbers are made up, and the ‘without’ band is simply the + baf band × (1 − share destroyed), and each condition is taken to be steady before the drug goes in; the 1.25× and 0.75× cut-offs for ‘up’ and ‘down’ are arbitrary, so the picture shows the logic, not a real blot.</p>
 </figure>
 
 <script>
   const NS = 'http://www.w3.org/2000/svg';
   type Cond = 'control' | 'starved' | 'drugd' | 'own';
-  // F = LC3-II with bafilomycin (all that was made), D = share destroyed. flux = F x D.
+  // F = LC3-II with bafilomycin (the pool plus what was saved), D = share destroyed. flux = F x D.
   const DATA: Record<Exclude<Cond, 'own'>, { name: string; without: number; withb: number }> = {
     control: { name: 'Control', without: 1.0, withb: 2.0 },
     starved: { name: 'Starved', without: 1.5, withb: 4.5 },
@@ -57,7 +57,6 @@
   };
   const REF_FLUX = 1.0; // control: 2.0 - 1.0
   const REF_STEADY = 1.0;
-  const REF_MADE = 2.0; // control, with bafilomycin
   function el(name: string, attrs: Record<string, string | number>, text?: string): SVGElement {
     const e = document.createElementNS(NS, name);
     for (const k in attrs) e.setAttribute(k, String(attrs[k]));
@@ -172,10 +171,7 @@
       const r = V.flux / REF_FLUX;
       let s = `Flux = ${f1(V.withb)} − ${f1(V.without)} = ${f1(V.flux)}, which is ${r.toFixed(1)} times the control flux. `;
       if (r >= 1.25) {
-        s += 'More LC3-II is being destroyed than in control: flux is up. ';
-        s += V.withb >= 1.25 * REF_MADE ? 'More was made as well, which supports induction.'
-          : V.withb <= 0.75 * REF_MADE ? 'But less was made than in control, so this is faster destruction, not induction.'
-          : 'About as much was made as in control, so this is mostly faster destruction, not induction.';
+        s += 'More LC3-II is being destroyed than in control: flux is up. If the level was steady before the drug, more must be being made too, which supports induction.';
       } else if (r <= 0.75) {
         s += 'Less LC3-II is being destroyed than in control.';
         if (steady >= 1.25) s += ' LC3-II at steady state is high, but flux is low: this is the pattern of a block at fusion or degradation, not induction.';
