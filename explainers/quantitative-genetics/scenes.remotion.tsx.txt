@@ -1,0 +1,3632 @@
+// ===== World.tsx =====
+import { SvgImg } from "./svgimg";
+import React from "react";
+import { Img, useScene } from "../../engine/src";
+import {
+  A,
+  adjustHex,
+  AVG_RUN1,
+  BENCH_Y,
+  CAM_FULL,
+  camTransform,
+  type CameraState,
+  E1,
+  G,
+  H1,
+  heightCmToY,
+  mixHex,
+  mulberry32,
+  PALETTE,
+  PLANT_SPECS,
+  POT_H,
+  POT_PLANTS,
+  POT_SCALE,
+  POT_TOP,
+  POT_W,
+  POT_X,
+  PX_PER_CM,
+  RAIL_NOZZLE_PITCH_SRC,
+  RAIL_NOZZLE_Y,
+  RAIL_SCALE_X,
+  RAIL_Y_OFFSET,
+  RIBBON_POTS,
+  RIBBON_W,
+  ribbonBlueDx as _ribbonBlueDx,
+  ribbonGoldDx,
+  ribbonSide,
+  RIM_FRONT_SRC_Y,
+  SOIL_Y,
+  STAGE_H,
+  STAGE_W,
+  TILE_GAP,
+  TILE_H,
+  TILE_PITCH,
+  TILE_SHADE,
+  TILE_W,
+  TILE_X0,
+  TILE_Y,
+  tileColor,
+  tileRowMidX,
+  tileX,
+  TILES_BLUE_RUN1,
+  TILES_BLUE_RUN2,
+  TILES_GOLD,
+} from "./model";
+
+export interface FlyingTileSpec {
+  index: number;
+  progress: number; // 0 = at pot tick source, 1 = landed in board
+}
+
+export interface SteamTileSpec {
+  index: number;
+  progress: number; // 0 = just lifting off, 1 = gone
+}
+
+export interface ScreenLabel {
+  id: string;
+  text?: string;
+  x: number;
+  y: number;
+  size?: number;
+  color?: string;
+  duskColor?: string;
+  weight?: number;
+  align?: "left" | "center" | "right";
+  opacity?: number;
+  italic?: boolean;
+  leader?: { toX: number; toY: number; fromX?: number; fromY?: number };
+  fixedReason?: string;
+  softWash?: boolean;
+  washWarm?: boolean;
+  softDarkEdge?: boolean;
+  counter?: {
+    name: string;
+    value: number;
+    total?: number;
+    suffix?: string;
+  };
+  waterDrop?: boolean; // small painted blue drop beside label ("30 uneven water")
+  letterSpacing?: string;
+}
+
+export interface GroupBeadsState {
+  opacity: number;
+  beadProgress: readonly number[]; // 0..1 per pot arrival
+  blueProgress: readonly number[]; // 0..1 per pot blue arrow line growth
+  blueFlare: readonly number[]; // 0..1 brief flare on watered pots (1..4)
+  goldBrighten: number; // 0..1 brighten all 8 gold beads together
+  blueOpacity: number; // 0..1 blue line strength (steps to 0.5 on "what share goes")
+}
+
+export interface WorldProps {
+  camera?: CameraState;
+  globalFrame: number;
+  // Lighting layers (time as the third actor)
+  flatAfternoon?: number; // 0..1 muted slightly tired afternoon
+  coolDusk?: number; // 0..1 multiply #6f86a8 @ ~45% over WHOLE world
+  warmMorning?: number; // 0..1 warm #ffdf9e light low from left
+  sunX?: number; // 0..1 across frame
+  duskText?: number; // 0..1 blend labels toward cream with soft dark edge
+  // Plant heights (cm) for each of the 8 pots
+  heightsCm: readonly number[];
+  // Per-pot growth stage
+  sproutMode?: readonly boolean[];
+  seedOpacity?: readonly number[];
+  seedGlint?: number; // 0..1 brief warm glint on the gold seeds themselves
+  plantOpacity?: readonly number[];
+  plantTiltDeg?: readonly number[];
+  bloomOpen?: readonly number[]; // 0 = slightly tight bud, 1 = fully open blossom
+  // Dry droop degrees applied proportionally to (1 - soilWet[i]) in first run (blossom 88% size, head nods 4 deg, NO gray!)
+  dryDroopDeg?: number;
+  // Subtle half-tone shade on the unwatered right half (pots 5..8)
+  dryHalfShade?: number;
+  // Soil wetness 0 (pale cracked dry sand) .. 1 (dark wet)
+  soilWet?: readonly number[];
+  // Water nozzles active (0..1 per pot 0..7)
+  waterActive?: readonly number[];
+  dripNozzleIdx?: number | null;
+  strayDropPot8?: boolean;
+  // Spotlight focus on a single pot (0..7), dark layer BEHIND focused pot and IN FRONT of rest
+  focusPot?: number | null;
+  focusStrength?: number;
+  // Patch of sunlight lying on pots 1 to 3 only, leaving pots 4 to 8 in softer light (s07c)
+  spotLightSweep?: number;
+  spotLightX?: number;
+  sunPatchLeft?: number;
+  // Average line
+  avgCm?: number;
+  avgLineProgress?: number; // 0..1 drawn left->right
+  avgLineOpacity?: number;
+  ghostAvgCm?: number;
+  ghostAvgOpacity?: number;
+  // Group beads & blue arrows (s02: replaces single-plant bar)
+  groupBeads?: GroupBeadsState;
+  // Ticks
+  tickLengthFactor?: number; // 0..1 scale length from avg line toward tip
+  tickHighlight?: readonly number[]; // per-pot 0..1 step-forward emphasis
+  // Equal-height dotted plant outlines (s03)
+  equalOutlineOpacity?: number;
+  equalDimOpacity?: number;
+  // Ribbons (ONLY pots 6 and 8!)
+  goldRibbonProgress?: number;
+  goldRibbonProgressPot6?: number;
+  goldRibbonProgressPot8?: number;
+  blueRibbonProgress?: number;
+  blueRibbonProgressPot6?: number;
+  blueRibbonProgressPot8?: number;
+  blueValues?: readonly number[];
+  ribbonOpacity?: number;
+  ribbonGoldGlow?: number; // 0..1 brighten gold ribbons on cue
+  pot6GoldGlow?: number; // 0..1 single pulse on pot 6's gold ribbon
+  // Subtle tip dot on pots 6 & 8 when only gold is shown (s02) to highlight the unanswered gap
+  showTipGapMarker?: boolean;
+  // Dim non-ribbon pots (1..5 and 7) via brightness filter (full color, never see-through!)
+  otherPotsBrightness?: number;
+  // Full-width height bands behind the flowers in s07c (old run vs today)
+  heightBands?: {
+    oldOpacity: number;
+    newProgress: number; // 0..1 drawn left to right
+    newOpacity: number;
+    oldMinCm: number;
+    oldMaxCm: number;
+    newMinCm: number;
+    newMaxCm: number;
+  };
+  // Tiles
+  tilesVisible?: boolean;
+  tilesCount?: number;
+  tilesShowRest?: boolean;
+  tilesBedProgress?: number; // 0..1 empty bed laid in from left to right
+  tilesDimmed?: boolean;
+  tilesDimAmount?: number; // optional smooth 0..1 opacity dim toward 0.48
+  waterTilesDimExtra?: number; // 0..1 dims water tiles (70..99) one shade in s05b without removing them
+  tilesOpacity?: number;
+  goldLiftPx?: number;
+  allLiftPx?: number;
+  waterGapPx?: number;
+  blueNodPx?: number;
+  blueTileNod?: (idx: number) => number;
+  blueTileDim?: (idx: number) => number; // 0..1 optional deeper slate-blue shade per blue tile (s04 ratio focus)
+  gapHighlight?: { fromIdx: number; toIdx: number; opacity: number }; // crisp bracket showing gap short of half (s04)
+  goldGlow?: number;
+  flyingTiles?: readonly FlyingTileSpec[];
+  steamTiles?: readonly SteamTileSpec[];
+  // Upper comparison row (last time's 40 gold + 60 blue at 45% opacity, no data-counted) in s09
+  compareUpperRow?: number;
+  // Brass half-mark pointer
+  halfMarkOpacity?: number;
+  halfMarkCount?: number;
+  halfMarkX?: number;
+  // Two-bench comparison pullback (s08)
+  twoBenchMix?: number;
+  // Screen-space labels rendered OUTSIDE camera transform
+  labels?: readonly ScreenLabel[];
+  overlay?: React.ReactNode;
+}
+
+// Deterministic droplet seeds: 52 fast streaks per nozzle (twice as dense) inside a crisp cone
+const RAIN_STREAMS = Array.from({ length: 8 }, (_, potIdx) => {
+  const rng = mulberry32(1000 + potIdx * 79);
+  return Array.from({ length: 52 }, (_, j) => {
+    const spread = ((j / 51) - 0.5) * 2; // -1..1
+    return {
+      offsetX: spread * 82 + (rng() - 0.5) * 10,
+      phase: rng(),
+      speed: 0.056 + rng() * 0.024, // fast falling streaks
+      curve: spread * 4 + (rng() - 0.5) * 2.5,
+      len: 24 + rng() * 16, // 24..40 px
+      width: 3.4 + (j % 3 === 0 ? 0.9 : 0),
+    };
+  });
+});
+
+// Shared SVG defs for painted ribbon texture (no amber on ribbons!)
+const RibbonDefs: React.FC = () => (
+  <defs>
+    {/* Subtle vertical brush-stroke texture overlay */}
+    <pattern id="painted-grain" width="12" height="28" patternUnits="userSpaceOnUse">
+      <rect width="12" height="28" fill="transparent" />
+      <line x1="2" y1="0" x2="2" y2="28" stroke="rgba(255,255,255,0.12)" strokeWidth="2" />
+      <line x1="6" y1="4" x2="6" y2="24" stroke="rgba(0,0,0,0.06)" strokeWidth="1.5" />
+      <line x1="10" y1="2" x2="10" y2="26" stroke="rgba(255,255,255,0.08)" strokeWidth="1.4" />
+      <rect x="0" y="9" width="12" height="6" fill="rgba(255,255,255,0.04)" />
+    </pattern>
+    <linearGradient id="ribbon-gold-fill" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stopColor="#c78a14" />
+      <stop offset="28%" stopColor="#e2a82e" />
+      <stop offset="62%" stopColor="#d99a1c" />
+      <stop offset="100%" stopColor="#b57a0d" />
+    </linearGradient>
+    <linearGradient id="ribbon-blue-fill" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stopColor="#326c99" />
+      <stop offset="30%" stopColor="#4f92c4" />
+      <stop offset="64%" stopColor="#3f7fae" />
+      <stop offset="100%" stopColor="#2c5e84" />
+    </linearGradient>
+    <linearGradient id="brass-mark-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stopColor="#4d350d" />
+      <stop offset="35%" stopColor="#9d7325" />
+      <stop offset="65%" stopColor="#775417" />
+      <stop offset="100%" stopColor="#3f2b09" />
+    </linearGradient>
+    <linearGradient id="water-cone-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stopColor="#4f8fc0" stopOpacity="0.28" />
+      <stop offset="35%" stopColor="#4f8fc0" stopOpacity="0.16" />
+      <stop offset="100%" stopColor="#4f8fc0" stopOpacity="0.06" />
+    </linearGradient>
+    <linearGradient id="morning-panes-grad" x1="0" y1="0" x2="0.85" y2="0.6">
+      <stop offset="0%" stopColor="#ffdfa0" stopOpacity="0.48" />
+      <stop offset="45%" stopColor="#ffd98a" stopOpacity="0.22" />
+      <stop offset="100%" stopColor="#ffdfa0" stopOpacity="0" />
+    </linearGradient>
+    <linearGradient id="morning-beam-grad" x1="0" y1="0" x2="1" y2="0.65">
+      <stop offset="0%" stopColor="#ffe1a6" stopOpacity="0.34" />
+      <stop offset="55%" stopColor="#ffe1a6" stopOpacity="0.14" />
+      <stop offset="100%" stopColor="#ffe1a6" stopOpacity="0" />
+    </linearGradient>
+    <linearGradient id="dry-half-grad" gradientUnits="userSpaceOnUse" x1="780" y1="0" x2="1120" y2="0">
+      <stop offset="0%" stopColor="#2f333a" stopOpacity="0" />
+      <stop offset="25%" stopColor="#2f333a" stopOpacity="0.03" />
+      <stop offset="50%" stopColor="#2f333a" stopOpacity="0.08" />
+      <stop offset="75%" stopColor="#2f333a" stopOpacity="0.13" />
+      <stop offset="100%" stopColor="#2f333a" stopOpacity="0.16" />
+    </linearGradient>
+    <radialGradient id="bench-spot-grad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stopColor="#ffe7ae" stopOpacity="0.62" />
+      <stop offset="52%" stopColor="#ffd98e" stopOpacity="0.30" />
+      <stop offset="100%" stopColor="#ffd98e" stopOpacity="0" />
+    </radialGradient>
+    <linearGradient id="sun-patch-left-grad" gradientUnits="userSpaceOnUse" x1="560" y1="0" x2="940" y2="0">
+      <stop offset="0%" stopColor="#ffe8ad" stopOpacity="0.42" />
+      <stop offset="22%" stopColor="#ffe5a3" stopOpacity="0.37" />
+      <stop offset="45%" stopColor="#ffe19a" stopOpacity="0.25" />
+      <stop offset="68%" stopColor="#ffdf96" stopOpacity="0.12" />
+      <stop offset="86%" stopColor="#ffdf96" stopOpacity="0.03" />
+      <stop offset="100%" stopColor="#ffdf96" stopOpacity="0" />
+    </linearGradient>
+    <linearGradient id="soft-shade-right-grad" gradientUnits="userSpaceOnUse" x1="600" y1="0" x2="980" y2="0">
+      <stop offset="0%" stopColor="#354457" stopOpacity="0" />
+      <stop offset="18%" stopColor="#354457" stopOpacity="0.025" />
+      <stop offset="40%" stopColor="#354457" stopOpacity="0.085" />
+      <stop offset="62%" stopColor="#354457" stopOpacity="0.16" />
+      <stop offset="82%" stopColor="#354457" stopOpacity="0.22" />
+      <stop offset="100%" stopColor="#354457" stopOpacity="0.25" />
+    </linearGradient>
+  </defs>
+);
+
+const SprinklerRail: React.FC<{ hasMedia: (f: string) => boolean; mediaSrc: (f: string) => string | null }> = ({
+  hasMedia,
+  mediaSrc,
+}) => {
+  const src = mediaSrc("sprinkler-rail.png");
+  if (!hasMedia("sprinkler-rail.png") || !src) return null;
+  const srcW = 1202;
+  const srcH = 120;
+  const scaledW = srcW * RAIL_SCALE_X;
+  const scaledH = srcH * 0.88;
+  const x1 = POT_X[0] - 124 * RAIL_SCALE_X;
+  const x2 = x1 + 4 * 215;
+  const x2ClipLeft = x2 + 340 * RAIL_SCALE_X;
+  const x2ClipRight = x2 + 780 * RAIL_SCALE_X; // cleanly between pot 8 nozzle (1710) and nozzle 9 (1925)
+  const copy2Width = x2ClipRight - (x2ClipLeft - 80);
+  const sFadeStart = ((x2ClipLeft - (x2ClipLeft - 80)) / copy2Width) * 100;
+  const sFadeEnd = ((x2ClipRight - 60 - (x2ClipLeft - 80)) / copy2Width) * 100;
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <svg x={-20} y={RAIL_Y_OFFSET} width={1960} height={scaledH} viewBox="175 0 90 120" preserveAspectRatio="none">
+        <SvgImg href={src} x={0} y={0} width={srcW} height={srcH} />
+      </svg>
+      <defs>
+        {/* soft ends, so that the pieces of pipe join without a seam, and right edge stops before nozzle 9 */}
+        <linearGradient id="rail-fade1" gradientUnits="userSpaceOnUse" x1={x1 + 30 * RAIL_SCALE_X} x2={x1 + 100 * RAIL_SCALE_X} y1={0} y2={0}>
+          <stop offset="0" stopColor="#000" />
+          <stop offset="1" stopColor="#fff" />
+        </linearGradient>
+        <linearGradient id="rail-fade2" gradientUnits="userSpaceOnUse" x1={x2ClipLeft - 80} x2={x2ClipRight} y1={0} y2={0}>
+          <stop offset="0%" stopColor="#000" />
+          <stop offset={`${sFadeStart.toFixed(1)}%`} stopColor="#fff" />
+          <stop offset={`${sFadeEnd.toFixed(1)}%`} stopColor="#fff" />
+          <stop offset="100%" stopColor="#000" />
+        </linearGradient>
+        <mask id="rail-copy1-clip" maskUnits="userSpaceOnUse" x={-200} y={-40} width={2400} height={180}>
+          <rect x={x1 + 30 * RAIL_SCALE_X} y={-40} width={1088 * RAIL_SCALE_X} height={180} fill="url(#rail-fade1)" />
+        </mask>
+        <mask id="rail-copy2-clip" maskUnits="userSpaceOnUse" x={-200} y={-40} width={2400} height={180}>
+          <rect x={x2ClipLeft - 80} y={-40} width={copy2Width} height={180} fill="url(#rail-fade2)" />
+        </mask>
+      </defs>
+      <g mask="url(#rail-copy1-clip)">
+        <SvgImg href={src} x={x1} y={RAIL_Y_OFFSET} width={scaledW} height={scaledH} preserveAspectRatio="none" />
+      </g>
+      <g mask="url(#rail-copy2-clip)">
+        <SvgImg href={src} x={x2} y={RAIL_Y_OFFSET} width={scaledW} height={scaledH} preserveAspectRatio="none" />
+      </g>
+      <rect width={0} height={0} data-pitch={RAIL_NOZZLE_PITCH_SRC} opacity={0} />
+    </g>
+  );
+};
+
+interface PaintedRibbonRectProps {
+  centerX: number;
+  yA: number;
+  yB: number;
+  kind: "gold" | "blue";
+  brighten?: number;
+}
+
+const PaintedRibbonRect: React.FC<PaintedRibbonRectProps> = ({ centerX, yA, yB, kind, brighten = 0 }) => {
+  const top = Math.min(yA, yB);
+  const h = Math.abs(yB - yA);
+  if (h < 1.5) return null;
+  const x = centerX - RIBBON_W / 2;
+  const fill = kind === "gold" ? "url(#ribbon-gold-fill)" : "url(#ribbon-blue-fill)";
+  const edge = kind === "gold" ? (brighten > 0.2 ? "#d99a1c" : "#7a5207") : "#1f4767";
+  return (
+    <g>
+      <rect x={x} y={top} width={RIBBON_W} height={h} rx={4} fill={fill} stroke={edge} strokeWidth={brighten > 0.2 ? 3.2 : 2.4} />
+      {kind === "gold" && brighten > 0.01 ? (
+        <rect x={x + 1} y={top + 1} width={RIBBON_W - 2} height={Math.max(0, h - 2)} rx={3} fill="#ffe484" opacity={brighten * 0.42} />
+      ) : null}
+      <rect x={x + 1} y={top + 1} width={RIBBON_W - 2} height={Math.max(0, h - 2)} rx={3} fill="url(#painted-grain)" />
+      {/* Subtle top painted rim highlight */}
+      {h > 10 ? (
+        <line
+          x1={x + 6}
+          y1={top + 4}
+          x2={x + RIBBON_W - 6}
+          y2={top + 4}
+          stroke="rgba(255,255,255,0.28)"
+          strokeWidth={1.6}
+          strokeLinecap="round"
+        />
+      ) : null}
+    </g>
+  );
+};
+
+interface SingleBenchPlantsProps {
+  heightsCm: readonly number[];
+  potXArr?: readonly number[];
+  sproutMode?: readonly boolean[];
+  seedOpacity?: readonly number[];
+  seedGlint?: number;
+  plantOpacity?: readonly number[];
+  plantTiltDeg?: readonly number[];
+  bloomOpen?: readonly number[];
+  dryDroopDeg?: number;
+  soilWet?: readonly number[];
+  globalFrame: number;
+  mediaSrc: (f: string) => string | null;
+  hasMedia: (f: string) => boolean;
+  focusPot?: number | null;
+  focusStrength?: number;
+  avgCm?: number;
+  avgLineProgress?: number;
+  avgLineOpacity?: number;
+  ghostAvgCm?: number;
+  ghostAvgOpacity?: number;
+  groupBeads?: GroupBeadsState;
+  tickLengthFactor?: number;
+  tickHighlight?: readonly number[];
+  equalOutlineOpacity?: number;
+  equalDimOpacity?: number;
+  goldRibbonProgress?: number;
+  goldRibbonProgressPot6?: number;
+  goldRibbonProgressPot8?: number;
+  blueRibbonProgress?: number;
+  blueRibbonProgressPot6?: number;
+  blueRibbonProgressPot8?: number;
+  blueValues?: readonly number[];
+  ribbonOpacity?: number;
+  ribbonGoldGlow?: number;
+  pot6GoldGlow?: number;
+  showTipGapMarker?: boolean;
+  otherPotsBrightness?: number;
+  heightBands?: {
+    oldOpacity: number;
+    newProgress: number;
+    newOpacity: number;
+    oldMinCm: number;
+    oldMaxCm: number;
+    newMinCm: number;
+    newMaxCm: number;
+  };
+  clipPrefix?: string;
+  hideAvgLine?: boolean;
+  showTicks?: boolean;
+  tickStrokeWidth?: number;
+  artworkFilter?: string;
+}
+
+const SingleBenchPlants: React.FC<SingleBenchPlantsProps> = ({
+  heightsCm,
+  potXArr = POT_X,
+  sproutMode,
+  seedOpacity,
+  seedGlint = 0,
+  plantOpacity,
+  plantTiltDeg,
+  bloomOpen,
+  dryDroopDeg = 0,
+  soilWet,
+  globalFrame,
+  mediaSrc,
+  hasMedia,
+  focusPot = null,
+  focusStrength = 0,
+  avgCm = AVG_RUN1,
+  avgLineProgress = 0,
+  avgLineOpacity = 0,
+  ghostAvgCm,
+  ghostAvgOpacity = 0,
+  groupBeads,
+  tickLengthFactor = 1,
+  tickHighlight,
+  equalOutlineOpacity = 0,
+  equalDimOpacity = 0,
+  goldRibbonProgress = 0,
+  goldRibbonProgressPot6: _goldRibbonProgressPot6,
+  goldRibbonProgressPot8,
+  blueRibbonProgress = 0,
+  blueRibbonProgressPot6: _blueRibbonProgressPot6,
+  blueRibbonProgressPot8,
+  blueValues = E1,
+  ribbonOpacity = 0,
+  ribbonGoldGlow = 0,
+  pot6GoldGlow: _pot6GoldGlow = 0,
+  showTipGapMarker = false,
+  otherPotsBrightness = 1,
+  heightBands,
+  clipPrefix = "pot",
+  hideAvgLine = false,
+  showTicks = true,
+  tickStrokeWidth = 3,
+  artworkFilter,
+}) => {
+  const avgY = heightCmToY(avgCm);
+  const avgLineX0 = potXArr === POT_X ? 70 : potXArr[0] - 80;
+  const avgLineSpan = potXArr === POT_X ? 1780 : potXArr[7] - potXArr[0] + 160;
+  const avgLineX1 = avgLineX0 + avgLineSpan * Math.min(1, avgLineProgress);
+
+  const renderPot = (i: number) => {
+    const cx = potXArr[i];
+    const potLeft = cx - POT_W / 2;
+    const wet = soilWet ? soilWet[i] : 0;
+    const pOp = plantOpacity ? plantOpacity[i] : 1;
+    const sOp = seedOpacity ? seedOpacity[i] : 0;
+    const isSprout = sproutMode ? sproutMode[i] : false;
+    const hCm = Math.max(0, heightsCm[i]);
+    const plantInfo = POT_PLANTS[i];
+    const spec = isSprout ? PLANT_SPECS.sprout : PLANT_SPECS[plantInfo.kind];
+    const activeHeightSrc = spec.botY - spec.topY;
+    const targetPx = hCm * PX_PER_CM;
+    const scale = activeHeightSrc > 0 ? targetPx / activeHeightSrc : 0;
+    const drawW = spec.srcW * scale;
+    const drawH = spec.srcH * scale;
+    const footFromLeft = (plantInfo.flip && !isSprout ? spec.srcW - spec.botCx : spec.botCx) * scale;
+    const footFromTop = spec.botY * scale;
+    const imgX = cx - footFromLeft;
+    const imgY = SOIL_Y - footFromTop;
+
+    // Gentle living sway + dry droop (4 deg when dry in first run, NO gray filter!)
+    const swayPhase = globalFrame * 0.042 + i * 1.37;
+    const dryness = Math.max(0, 1 - wet);
+    const droop = dryDroopDeg * dryness;
+    const swayDeg = Math.sin(swayPhase) * (i === 7 ? 1.2 : 0.6) + (plantTiltDeg ? plantTiltDeg[i] : 0) + droop;
+    const bloom = bloomOpen ? bloomOpen[i] : 1;
+    const isDry = dryDroopDeg > 0.1 && wet < 0.5;
+    // Healthy green and coral at 100% color; dry blossom is 88% size (narrower head width while keeping exact stem height)
+    const dryScale = isDry ? 1 - 0.12 * Math.min(1, dryness) : 1;
+    const bloomScaleX = (0.74 + 0.26 * bloom) * dryScale;
+
+    // Soil tint: pale cracked dry sand (#e6d2ad) vs rich dark wet (#26160b)
+    const soilFill = mixHex(PALETTE.drySoil, PALETTE.wetSoil, wet);
+    const crackOp = Math.max(0, 1 - wet * 1.6) * 0.72;
+    const seedFill = seedGlint > 0.01 ? mixHex(PALETTE.gold, "#fff0a8", seedGlint) : PALETTE.gold;
+
+    return (
+      <g key={`${clipPrefix}-pot-${i}`}>
+        {/* Contact shadow on the wooden bench */}
+        <ellipse cx={cx} cy={BENCH_Y - 1} rx={58} ry={6.5} fill="#5e4326" opacity={0.32} />
+
+        {/* Back half of terracotta pot (all pots identical healthy terracotta) */}
+        {hasMedia("terracotta-pot.png") && mediaSrc("terracotta-pot.png") ? (
+          <SvgImg href={mediaSrc("terracotta-pot.png")!} x={potLeft} y={POT_TOP} width={POT_W} height={POT_H} />
+        ) : null}
+
+        {/* Animated soil tint ellipse sitting inside the back rim */}
+        <ellipse cx={cx - 1.5} cy={POT_TOP + 20.5} rx={58} ry={8.2} fill={soilFill} opacity={0.92} />
+
+        {/* Delicate natural hairline cracks in pale sandy dry soil */}
+        {crackOp > 0.05 ? (
+          <g opacity={crackOp * 0.85} stroke={PALETTE.dryCrack} strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" fill="none">
+            <path d={`M ${cx - 41} ${POT_TOP + 21} Q ${cx - 32} ${POT_TOP + 18.5} ${cx - 24} ${POT_TOP + 19.5} Q ${cx - 17} ${POT_TOP + 21} ${cx - 12} ${POT_TOP + 24.5}`} />
+            <path d={`M ${cx - 27} ${POT_TOP + 19} Q ${cx - 23} ${POT_TOP + 15.5} ${cx - 16} ${POT_TOP + 14.8}`} />
+            <path d={`M ${cx + 9} ${POT_TOP + 25} Q ${cx + 15} ${POT_TOP + 21} ${cx + 23} ${POT_TOP + 20} Q ${cx + 31} ${POT_TOP + 19.2} ${cx + 39} ${POT_TOP + 21.8}`} />
+            <path d={`M ${cx + 21} ${POT_TOP + 20.2} Q ${cx + 24} ${POT_TOP + 16.5} ${cx + 31} ${POT_TOP + 15.6}`} />
+            <path d={`M ${cx - 6} ${POT_TOP + 25.5} Q ${cx + 1} ${POT_TOP + 24} ${cx + 5} ${POT_TOP + 26}`} />
+          </g>
+        ) : null}
+
+        {/* Small gold seed resting on soil (s05 / s05b glint) */}
+        {sOp > 0.01 ? (
+          <g opacity={sOp} transform={`translate(${cx}, ${SOIL_Y - 5})`}>
+            <ellipse cx={0} cy={4} rx={10} ry={4} fill="#2a1b10" opacity={0.35} />
+            <ellipse
+              cx={0}
+              cy={0}
+              rx={8.5 + seedGlint * 1.6}
+              ry={5.8 + seedGlint * 1.1}
+              transform="rotate(-14)"
+              fill={seedFill}
+              stroke={PALETTE.goldDark}
+              strokeWidth={1.6}
+            />
+            <ellipse cx={-2.5} cy={-1.8} rx={3} ry={1.4} transform="rotate(-14)" fill="#fff8d6" opacity={0.75 + seedGlint * 0.25} />
+          </g>
+        ) : null}
+
+        {/* Plant cutout behind the front rim */}
+        {pOp > 0.005 && targetPx > 1.5 && hasMedia(spec.file) && mediaSrc(spec.file) ? (
+          <g
+            opacity={pOp}
+            transform={`translate(${cx}, ${SOIL_Y}) rotate(${swayDeg.toFixed(2)}) scale(${bloomScaleX.toFixed(3)}, 1) translate(${-cx}, ${-SOIL_Y})`}
+          >
+            <g
+              transform={
+                plantInfo.flip && !isSprout
+                  ? `translate(${(imgX + drawW / 2) * 2}, 0) scale(-1, 1)`
+                  : undefined
+              }
+            >
+              <SvgImg href={mediaSrc(spec.file)!} x={imgX} y={imgY} width={drawW} height={drawH} preserveAspectRatio="none" />
+            </g>
+          </g>
+        ) : null}
+
+        {/* Front rim + body of terracotta pot masking stem base cleanly */}
+        <defs>
+          <clipPath id={`${clipPrefix}-front-${i}`}>
+            <rect x={potLeft - 2} y={POT_TOP + RIM_FRONT_SRC_Y * POT_SCALE} width={POT_W + 4} height={POT_H} />
+          </clipPath>
+        </defs>
+        {hasMedia("terracotta-pot.png") && mediaSrc("terracotta-pot.png") ? (
+          <SvgImg
+            href={mediaSrc("terracotta-pot.png")!}
+            x={potLeft}
+            y={POT_TOP}
+            width={POT_W}
+            height={POT_H}
+            clipPath={`url(#${clipPrefix}-front-${i})`}
+          />
+        ) : null}
+      </g>
+    );
+  };
+
+  // Thin charcoal ticks from average line to blossom tips (all 8 until pot 8's ribbon takes over in s02)
+  const renderTicks = () => {
+    if (!showTicks || avgLineOpacity <= 0.005 || avgLineProgress <= 0.001 || tickLengthFactor <= 0.005) return null;
+    const gp8 = goldRibbonProgressPot8 ?? goldRibbonProgress;
+    return (
+      <g style={{ pointerEvents: "none" }} opacity={avgLineOpacity}>
+        {potXArr.map((cx, i) => {
+          const potHasRibbon = i === 7 && gp8 > 0.05;
+          if (RIBBON_POTS.has(i) && ribbonOpacity > 0.05 && potHasRibbon) return null;
+          if (avgLineX1 < cx) return null;
+          const fullTipY = Math.min(SOIL_Y, heightCmToY(heightsCm[i]));
+          const tipY = avgY + (fullTipY - avgY) * tickLengthFactor;
+          if (Math.abs(tipY - avgY) < 2) return null;
+          const hl = tickHighlight ? tickHighlight[i] : 0;
+          const sw = tickStrokeWidth + hl * 4.5;
+          const capHalf = 10 + hl * 7;
+          const strokeCol = hl > 0.05 ? mixHex(PALETTE.charcoal, "#14100c", hl) : PALETTE.charcoal;
+          // Above the line the tick stands beside the blossom, never through it; its cap reaches over to the tip.
+          const above = tipY < avgY;
+          const tx = above ? cx - 78 : cx;
+          return (
+            <g key={`tick-${i}`}>
+              <line
+                x1={tx}
+                y1={avgY}
+                x2={tx}
+                y2={tipY}
+                stroke={strokeCol}
+                strokeWidth={sw}
+                strokeLinecap="round"
+                strokeOpacity={0.78 + hl * 0.22}
+              />
+              {/* Tiny horizontal cap at blossom tip */}
+              <line
+                x1={tx - capHalf}
+                y1={tipY}
+                x2={above ? cx - 6 : tx + capHalf}
+                y2={tipY}
+                stroke={strokeCol}
+                strokeWidth={sw}
+                strokeLinecap="round"
+                strokeOpacity={0.85 + hl * 0.15}
+              />
+              {hl > 0.1 ? (
+                <circle cx={tx} cy={tipY} r={4 + hl * 3.5} fill={strokeCol} opacity={hl * 0.9} />
+              ) : null}
+            </g>
+          );
+        })}
+      </g>
+    );
+  };
+
+  // Single 54 px painted column ONLY for pot 8 (i=7), ONLY in s02 — gold down from average, blue directly under it to tip!
+  const renderRibbons = () => {
+    const gp8 = goldRibbonProgressPot8 ?? goldRibbonProgress;
+    const bp8 = blueRibbonProgressPot8 ?? blueRibbonProgress;
+    if (ribbonOpacity <= 0.005 || (gp8 <= 0.005 && bp8 <= 0.005)) return null;
+
+    const i = 7;
+    if (potXArr.length <= i) return null;
+    const gProg = Math.max(0, Math.min(1, gp8));
+    const bProg = Math.max(0, Math.min(1, bp8));
+    const cx = potXArr[i];
+    const side = ribbonSide(i); // -1 (left of pot 8, between pots 7 & 8)
+    const colX = cx + side * ribbonGoldDx(i); // 1605 (1578..1632)
+    const colRight = colX + RIBBON_W / 2;
+
+    const gVal = G[i];
+    const eVal = blueValues[i];
+    const gEndY = avgY - gVal * PX_PER_CM;
+    const eEndY = gEndY - eVal * PX_PER_CM;
+    const tipY = Math.min(SOIL_Y, heightCmToY(heightsCm[i]));
+
+    const gCurEnd = avgY + (gEndY - avgY) * gProg;
+    const bCurEnd = gEndY + (eEndY - gEndY) * bProg;
+    const gBright = ribbonGoldGlow;
+
+    return (
+      <g opacity={ribbonOpacity} style={{ pointerEvents: "none" }}>
+        {/* Gold piece: from average line DOWN (inherited seeds) */}
+        {gProg > 0.005 ? <PaintedRibbonRect centerX={colX} yA={avgY} yB={gCurEnd} kind="gold" brighten={gBright} /> : null}
+
+        {/* Blue piece: directly under gold, same column, ending EXACTLY at pot 8's blossom tip */}
+        {bProg > 0.005 ? <PaintedRibbonRect centerX={colX} yA={gEndY} yB={bCurEnd} kind="blue" /> : null}
+
+        {/* Crisp horizontal divider line where gold meets blue */}
+        {bProg > 0.01 ? (
+          <line
+            x1={colX - RIBBON_W / 2}
+            y1={gEndY}
+            x2={colX + RIBBON_W / 2}
+            y2={gEndY}
+            stroke={PALETTE.charcoal}
+            strokeWidth={2.8}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* Plain charcoal line joining blue's bottom to pot 8's blossom tip */}
+        {bProg > 0.85 ? (
+          <line
+            x1={colRight}
+            y1={tipY}
+            x2={cx}
+            y2={tipY}
+            stroke={PALETTE.charcoal}
+            strokeWidth={3.2}
+            strokeOpacity={0.92}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* In s02 when gold stops short of tip, draw dashed charcoal gap cue & tip dot */}
+        {showTipGapMarker && gProg > 0.5 && bProg < 0.05 ? (
+          <g opacity={Math.min(1, (gProg - 0.5) * 2)}>
+            <line
+              x1={cx}
+              y1={tipY}
+              x2={colX}
+              y2={tipY}
+              stroke={PALETTE.charcoal}
+              strokeWidth={2.4}
+              strokeDasharray="6 6"
+              strokeOpacity={0.78}
+            />
+            <line
+              x1={colX}
+              y1={gEndY}
+              x2={colX}
+              y2={tipY}
+              stroke={PALETTE.charcoal}
+              strokeWidth={2.4}
+              strokeDasharray="6 6"
+              strokeOpacity={0.68}
+            />
+            <circle cx={cx} cy={tipY} r={4.5} fill={PALETTE.charcoal} opacity={0.88} />
+          </g>
+        ) : null}
+      </g>
+    );
+  };
+
+  // Eight gold beads (22 px, dark gold edge) at 40 + A, 62 px left of each stem, plus blue arrow lines to plant tips (s02)
+  const renderGroupBeads = () => {
+    if (!groupBeads || groupBeads.opacity <= 0.005) return null;
+    const gBright = Math.max(0, Math.min(1, groupBeads.goldBrighten));
+    const bOp = Math.max(0, Math.min(1, groupBeads.blueOpacity));
+    return (
+      <g opacity={groupBeads.opacity} style={{ pointerEvents: "none" }}>
+        {/* Pass 1: Blue arrow lines from each bead up/down to the plant's tip height */}
+        {potXArr.map((cx, i) => {
+          const bp = Math.max(0, Math.min(1, groupBeads.blueProgress[i] ?? 0));
+          if (bp <= 0.005) return null;
+          const bx = cx - 62;
+          const beadY = heightCmToY(AVG_RUN1 + A[i]);
+          const tipY = Math.min(SOIL_Y, heightCmToY(heightsCm[i]));
+          const delta = tipY - beadY;
+          const curY = beadY + delta * bp;
+          const flare = Math.max(0, Math.min(1, groupBeads.blueFlare[i] ?? 0));
+          const strokeCol = flare > 0.02 ? mixHex(PALETTE.blue, "#8ecdf7", flare * 0.72) : PALETTE.blue;
+          const sw = 7 + flare * 5;
+          const dir = delta >= 0 ? 1 : -1;
+          const absLen = Math.abs(curY - beadY);
+          // Small arrowhead at the end of the blue line (pointing up if place was good, down if dry)
+          const headH = Math.min(14, Math.max(9, absLen * 0.75 + 4));
+          const headHalfW = 9 + flare * 3;
+          const arrowPts =
+            dir < 0
+              ? `${bx},${curY - 3} ${bx - headHalfW},${curY + headH - 3} ${bx + headHalfW},${curY + headH - 3}`
+              : `${bx},${curY + 3} ${bx - headHalfW},${curY - headH + 3} ${bx + headHalfW},${curY - headH + 3}`;
+          return (
+            <g key={`gblue-${i}`} opacity={bOp * (0.94 + flare * 0.06)}>
+              {/* Subtle dashed level guide from arrowhead across to blossom tip */}
+              {bp > 0.75 ? (
+                <line
+                  x1={bx + 2}
+                  y1={tipY}
+                  x2={cx - 8}
+                  y2={tipY}
+                  stroke={PALETTE.charcoal}
+                  strokeWidth={2.2}
+                  strokeDasharray="5 5"
+                  strokeOpacity={0.55 * Math.min(1, (bp - 0.75) * 4)}
+                  strokeLinecap="round"
+                />
+              ) : null}
+              {flare > 0.05 ? (
+                <line
+                  x1={bx}
+                  y1={beadY}
+                  x2={bx}
+                  y2={curY}
+                  stroke="#a8dcff"
+                  strokeWidth={sw + 9}
+                  strokeLinecap="round"
+                  opacity={flare * 0.45}
+                />
+              ) : null}
+              {absLen >= 1.5 ? (
+                <line
+                  x1={bx}
+                  y1={beadY}
+                  x2={bx}
+                  y2={curY - dir * (headH * 0.45)}
+                  stroke={strokeCol}
+                  strokeWidth={sw}
+                  strokeLinecap="round"
+                />
+              ) : null}
+              {bp > 0.25 ? (
+                <polygon
+                  points={arrowPts}
+                  fill={strokeCol}
+                  stroke="#204b6d"
+                  strokeWidth={1.6}
+                  strokeLinejoin="round"
+                  opacity={Math.min(1, (bp - 0.25) * 3)}
+                />
+              ) : null}
+            </g>
+          );
+        })}
+        {/* Pass 2: Gold beads (22 px diameter, dark gold edge) drawn on top of line starts */}
+        {potXArr.map((cx, i) => {
+          const ap = Math.max(0, Math.min(1, groupBeads.beadProgress[i] ?? 0));
+          if (ap <= 0.005) return null;
+          const bx = cx - 62;
+          const by = heightCmToY(AVG_RUN1 + A[i]);
+          const r = 11 * (0.4 + 0.6 * ap) * (1 + gBright * 0.22);
+          const fillCol = gBright > 0.02 ? mixHex(PALETTE.gold, "#ffdf6b", gBright * 0.72) : PALETTE.gold;
+          const edgeCol = gBright > 0.02 ? mixHex(PALETTE.goldDark, "#6b4700", gBright * 0.4) : PALETTE.goldDark;
+          return (
+            <g key={`gbead-${i}`} opacity={Math.min(1, ap * 1.4)}>
+              {gBright > 0.05 ? (
+                <circle
+                  cx={bx}
+                  cy={by}
+                  r={r + 5 + gBright * 3}
+                  fill="#ffe380"
+                  opacity={gBright * 0.42}
+                />
+              ) : null}
+              <circle
+                cx={bx}
+                cy={by}
+                r={r}
+                fill={fillCol}
+                stroke={edgeCol}
+                strokeWidth={3}
+              />
+              {/* Subtle painted highlight */}
+              <circle
+                cx={bx - r * 0.28}
+                cy={by - r * 0.28}
+                r={Math.max(1.5, r * 0.25)}
+                fill="#fff6cf"
+                opacity={0.68 + gBright * 0.25}
+              />
+            </g>
+          );
+        })}
+      </g>
+    );
+  };
+
+  const hasFocus = focusPot !== null && focusStrength > 0.01;
+  const nonRibbonFilter =
+    otherPotsBrightness < 0.999
+      ? [artworkFilter, `brightness(${otherPotsBrightness.toFixed(3)})`].filter(Boolean).join(" ")
+      : artworkFilter;
+
+  const bandsVisible =
+    heightBands !== undefined && (heightBands.oldOpacity > 0.005 || heightBands.newOpacity > 0.005);
+  if (bandsVisible && heightBands) {
+    const oldSpan = heightBands.oldMaxCm - heightBands.oldMinCm;
+    const newSpan = heightBands.newMaxCm - heightBands.newMinCm;
+    if (newSpan >= oldSpan) {
+      throw new Error(
+        `[pf-quantitative-genetics-1] Height band assertion failed: today's band (${newSpan.toFixed(2)} cm) must be narrower than last time's (${oldSpan.toFixed(2)} cm)`
+      );
+    }
+  }
+
+  return (
+    <g>
+      {/* Full-width bench-air height bands behind the flowers (s07c): last time (pale, dashed 4px) vs today (warmer, solid 5px left-to-right) */}
+      {bandsVisible && heightBands ? (() => {
+        const yOldTop = heightCmToY(heightBands.oldMaxCm);
+        const yOldBot = heightCmToY(heightBands.oldMinCm);
+        const yNewTop = heightCmToY(heightBands.newMaxCm);
+        const yNewBot = heightCmToY(heightBands.newMinCm);
+        const newW = STAGE_W * Math.max(0, Math.min(1, heightBands.newProgress));
+        return (
+          <g style={{ pointerEvents: "none" }}>
+            {/* 1. Last time's soft pale band of light */}
+            {heightBands.oldOpacity > 0.005 ? (
+              <rect
+                x={0}
+                y={yOldTop}
+                width={STAGE_W}
+                height={Math.max(0, yOldBot - yOldTop)}
+                fill="rgba(232, 238, 245, 0.56)"
+                opacity={heightBands.oldOpacity}
+              />
+            ) : null}
+            {/* 2. Today's warmer band drawn left to right over it */}
+            {heightBands.newOpacity > 0.005 && newW > 1 ? (
+              <rect
+                x={0}
+                y={yNewTop}
+                width={newW}
+                height={Math.max(0, yNewBot - yNewTop)}
+                fill="rgba(255, 206, 112, 0.44)"
+                opacity={heightBands.newOpacity}
+              />
+            ) : null}
+            {/* 3. Last time's dashed charcoal edges (4 px) kept visible over the bands */}
+            {heightBands.oldOpacity > 0.005 ? (
+              <g opacity={heightBands.oldOpacity} stroke={PALETTE.charcoal} strokeWidth={4} strokeDasharray="16 12" strokeOpacity={0.86}>
+                <line x1={0} y1={yOldTop} x2={STAGE_W} y2={yOldTop} />
+                <line x1={0} y1={yOldBot} x2={STAGE_W} y2={yOldBot} />
+              </g>
+            ) : null}
+            {/* 4. Today's solid charcoal edges (5 px) drawn left to right */}
+            {heightBands.newOpacity > 0.005 && newW > 1 ? (
+              <g opacity={heightBands.newOpacity} stroke={PALETTE.charcoal} strokeWidth={5} strokeOpacity={0.94}>
+                <line x1={0} y1={yNewTop} x2={newW} y2={yNewTop} />
+                <line x1={0} y1={yNewBot} x2={newW} y2={yNewBot} />
+              </g>
+            ) : null}
+          </g>
+        );
+      })() : null}
+
+      {/* Dashed line staying where the average was (s08 lift) */}
+      {ghostAvgCm !== undefined && ghostAvgOpacity > 0.005 ? (
+        <line
+          x1={avgLineX0}
+          y1={heightCmToY(ghostAvgCm)}
+          x2={avgLineX0 + avgLineSpan}
+          y2={heightCmToY(ghostAvgCm)}
+          stroke={PALETTE.charcoal}
+          strokeWidth={3}
+          strokeDasharray="14 10"
+          strokeOpacity={ghostAvgOpacity * 0.72}
+          strokeLinecap="round"
+        />
+      ) : null}
+
+      {/* Average line behind flowers */}
+      {!hideAvgLine && avgLineOpacity > 0.005 && avgLineProgress > 0.001 ? (
+        <line
+          x1={avgLineX0}
+          y1={avgY}
+          x2={avgLineX1}
+          y2={avgY}
+          stroke={PALETTE.charcoal}
+          strokeWidth={3.2}
+          strokeOpacity={avgLineOpacity * 0.88}
+          strokeLinecap="round"
+        />
+      ) : null}
+
+      {/* Pass 1: All NON-focused pots at full opacity (NEVER see-through! Non-ribbon pots step back via brightness filter when requested) */}
+      {potXArr.map((_, i) => {
+        if (hasFocus && i === focusPot) return null;
+        const filt = !RIBBON_POTS.has(i) ? nonRibbonFilter : artworkFilter;
+        return filt ? (
+          <g key={`pfilt-${clipPrefix}-${i}`} style={{ filter: filt }}>
+            {renderPot(i)}
+          </g>
+        ) : (
+          renderPot(i)
+        );
+      })}
+
+      {/* Dark layer dimming real plants to ~45% brightness when equal-height outlines show (s03) */}
+      {equalDimOpacity > 0.005 ? (
+        <rect
+          x={-400}
+          y={-200}
+          width={STAGE_W + 800}
+          height={STAGE_H + 400}
+          fill="#181c22"
+          opacity={equalDimOpacity * 0.55}
+          style={{ pointerEvents: "none" }}
+          data-background="true"
+        />
+      ) : null}
+
+      {/* Pale dotted outlines of eight equal plants, tips EXACTLY on average line (s03) */}
+      {equalOutlineOpacity > 0.005 ? (
+        <g opacity={equalOutlineOpacity} style={{ pointerEvents: "none" }}>
+          <line
+            x1={avgLineX0}
+            y1={avgY}
+            x2={avgLineX1}
+            y2={avgY}
+            stroke={PALETTE.cream}
+            strokeWidth={3.4}
+            strokeOpacity={0.92}
+            strokeLinecap="round"
+          />
+          {potXArr.map((cx, i) => {
+            const blR = 26;
+            const stemTop = avgY + blR * 2 - 4;
+            return (
+              <g key={`eq-outline-${i}`} stroke={PALETTE.cream} strokeWidth={3.2} strokeDasharray="8 7" fill="none" strokeLinecap="round">
+                <line x1={cx} y1={SOIL_Y - 2} x2={cx} y2={stemTop} />
+                <path d={`M ${cx} ${SOIL_Y - 82} Q ${cx - 34} ${SOIL_Y - 102} ${cx - 46} ${SOIL_Y - 88}`} />
+                <path d={`M ${cx} ${SOIL_Y - 104} Q ${cx + 34} ${SOIL_Y - 124} ${cx + 46} ${SOIL_Y - 110}`} />
+                <circle cx={cx} cy={avgY + blR} r={blR} />
+              </g>
+            );
+          })}
+        </g>
+      ) : null}
+
+      {/* Pass 2: Dark layer IN FRONT of background + other pots + bench, BEHIND focused pot 6! */}
+      {hasFocus ? (
+        <rect
+          x={-400}
+          y={-200}
+          width={STAGE_W + 800}
+          height={STAGE_H + 400}
+          fill="#151921"
+          opacity={focusStrength * 0.62}
+          style={{ pointerEvents: "none" }}
+          data-background="true"
+        />
+      ) : null}
+
+      {/* Pass 3: Focused pot cleanly on top, crisp and fully lit */}
+      {hasFocus && focusPot !== null ? (
+        <g style={artworkFilter ? { filter: artworkFilter } : undefined}>{renderPot(focusPot)}</g>
+      ) : null}
+
+      {/* Thin charcoal ticks for the 6 other flowers */}
+      {!hasFocus ? renderTicks() : null}
+
+      {/* Painted ribbons for pots 6 and 8 ONLY */}
+      {!hasFocus ? renderRibbons() : null}
+
+      {/* Group gold beads & blue arrows for all 8 pots (s02) */}
+      {!hasFocus ? renderGroupBeads() : null}
+    </g>
+  );
+};
+
+// Custom spaced 8-pot X coords for the two comparison benches in s08 (never touching, sitting cleanly on painted wood)
+// With bgScale = 1.35 centered on (960, 795), painted inner edges land at x=805 and x=1115 (gap 310px).
+// At potScale = 0.60 (1.40x old 0.43!), pot width = 90px; pitch 98px -> 8px clear gap between adjacent pots!
+// Each group spans 7*98 + 90 = 776px edge-to-edge, sitting comfortably inside [0..805] and [1115..1920].
+const CMP_POT_SCALE = 0.6;
+const CMP_SPACING_WORLD = 98 / CMP_POT_SCALE; // 163.33 world px
+const CMP_LEFT_POT_X = Array.from({ length: 8 }, (_, k) => (61 + k * 98) / CMP_POT_SCALE); // unused directly; we pass world X
+const CMP_POT_X = Array.from({ length: 8 }, (_, k) => (k - 3.5) * CMP_SPACING_WORLD + 960);
+
+export const World: React.FC<WorldProps> = ({
+  camera = CAM_FULL,
+  globalFrame,
+  flatAfternoon = 0,
+  coolDusk = 0,
+  warmMorning = 0,
+  sunX = 0.25,
+  duskText = 0,
+  heightsCm,
+  sproutMode,
+  seedOpacity,
+  seedGlint = 0,
+  plantOpacity,
+  plantTiltDeg,
+  bloomOpen,
+  dryDroopDeg = 0,
+  dryHalfShade = 0,
+  soilWet,
+  waterActive,
+  dripNozzleIdx = null,
+  strayDropPot8 = false,
+  focusPot = null,
+  focusStrength = 0,
+  spotLightSweep = 0,
+  spotLightX = 1350,
+  sunPatchLeft = 0,
+  avgCm = AVG_RUN1,
+  avgLineProgress = 0,
+  avgLineOpacity = 0,
+  ghostAvgCm,
+  ghostAvgOpacity = 0,
+  groupBeads,
+  tickLengthFactor = 1,
+  tickHighlight,
+  equalOutlineOpacity = 0,
+  equalDimOpacity = 0,
+  goldRibbonProgress = 0,
+  goldRibbonProgressPot6,
+  goldRibbonProgressPot8,
+  blueRibbonProgress = 0,
+  blueRibbonProgressPot6,
+  blueRibbonProgressPot8,
+  blueValues = E1,
+  ribbonOpacity = 0,
+  ribbonGoldGlow = 0,
+  pot6GoldGlow = 0,
+  showTipGapMarker = false,
+  otherPotsBrightness = 1,
+  heightBands,
+  tilesVisible = false,
+  tilesCount = 0,
+  tilesShowRest = false,
+  tilesBedProgress = 1,
+  tilesDimmed = false,
+  tilesDimAmount,
+  waterTilesDimExtra = 0,
+  tilesOpacity = 1,
+  goldLiftPx = 0,
+  allLiftPx = 0,
+  waterGapPx = 0,
+  blueNodPx = 0,
+  blueTileNod,
+  blueTileDim,
+  gapHighlight,
+  goldGlow = 0,
+  flyingTiles = [],
+  steamTiles = [],
+  compareUpperRow = 0,
+  halfMarkOpacity = 0,
+  halfMarkCount = 50,
+  halfMarkX,
+  twoBenchMix = 0,
+  labels = [],
+  overlay = null,
+}) => {
+  const { hasMedia, mediaSrc } = useScene();
+  const cam = camTransform(camera);
+
+  // Rich full-color morning paintings (saturate 1.12, contrast 1.05) — NO screen or white layer over plants!
+  const morningFilter =
+    warmMorning > 0.005
+      ? `saturate(${(1 + 0.12 * warmMorning).toFixed(3)}) contrast(${(1 + 0.05 * warmMorning).toFixed(3)})`
+      : undefined;
+
+  // Two-bench comparison shift (all 8 plants on right bench shorter by same 12 cm!)
+  const shiftCm = 12;
+  const rightHeights = heightsCm.map((h) => Math.max(8, h - shiftCm));
+  const rightAvg = avgCm - shiftCm;
+  const leftAvgY = heightCmToY(avgCm);
+  const rightAvgY = heightCmToY(rightAvg);
+
+  // Keep reference clean
+  void CMP_LEFT_POT_X;
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, width: STAGE_W, height: STAGE_H, backgroundColor: "#e8dec8", overflow: "hidden" }}>
+      {/* Camera-transformed world layer */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          width: STAGE_W,
+          height: STAGE_H,
+          transformOrigin: "0 0",
+          transform: cam.css,
+          willChange: "transform",
+        }}
+      >
+        {/* Greenhouse background plate */}
+        {hasMedia("wide-bench.jpg") && mediaSrc("wide-bench.jpg") ? (
+          <Img
+            src={mediaSrc("wide-bench.jpg")!}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: STAGE_W,
+              height: STAGE_H,
+              objectFit: "cover",
+              filter: morningFilter,
+            }}
+          />
+        ) : null}
+
+        {/* Pullback greenhouse plate in s08 — scaled 1.35x closer so two benches fill the width! */}
+        {twoBenchMix > 0.005 && hasMedia("two-bench-pullback.jpg") && mediaSrc("two-bench-pullback.jpg") ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              overflow: "hidden",
+              opacity: twoBenchMix,
+            }}
+          >
+            <Img
+              src={mediaSrc("two-bench-pullback.jpg")!}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: STAGE_W,
+                height: STAGE_H,
+                objectFit: "cover",
+                transformOrigin: "960px 795px",
+                transform: "translate(0px, 78px) scale(1.35)",
+                filter: morningFilter,
+              }}
+            />
+          </div>
+        ) : null}
+
+        {/* Main SVG world */}
+        <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0 }}>
+          <RibbonDefs />
+
+          {/* Warm morning light ONLY on the window panes and as one soft diagonal beam BEHIND the flowers */}
+          {warmMorning > 0.005 ? (
+            <g opacity={warmMorning} style={{ pointerEvents: "none" }}>
+              {/* Warm glow across the upper window panes */}
+              <rect x={0} y={0} width={STAGE_W} height={580} fill="url(#morning-panes-grad)" />
+              {/* One soft diagonal beam slanted behind the bench flowers */}
+              <polygon
+                points={`${(-120 + sunX * 260).toFixed(0)},0 ${(420 + sunX * 340).toFixed(0)},0 ${(1280 + sunX * 420).toFixed(0)},${BENCH_Y} ${(460 + sunX * 320).toFixed(0)},${BENCH_Y}`}
+                fill="url(#morning-beam-grad)"
+              />
+            </g>
+          ) : null}
+
+          {/* Subtle darker/grayer shade behind the dry right half during uneven watering */}
+          {dryHalfShade > 0.005 && twoBenchMix < 0.99 ? (
+            <rect
+              x={890}
+              y={0}
+              width={1030}
+              height={BENCH_Y}
+              fill="url(#dry-half-grad)"
+              opacity={dryHalfShade * (1 - twoBenchMix)}
+              style={{ pointerEvents: "none" }}
+            />
+          ) : null}
+
+          {/* Single bench mode */}
+          {twoBenchMix < 0.99 ? (
+            <g opacity={1 - twoBenchMix}>
+              {/* Water sprays BEHIND flowers: clear translucent cone + 52 fast streaks/nozzle */}
+              {waterActive
+                ? POT_X.map((cx, i) => {
+                    const active = waterActive[i];
+                    if (active < 0.01) return null;
+                    const streams = RAIN_STREAMS[i];
+                    return (
+                      <g key={`water-${i}`} opacity={active * 0.9} style={{ pointerEvents: "none" }}>
+                        {/* Translucent spray cone from nozzle down to pot soil */}
+                        <polygon
+                          points={`${cx - 12},${RAIL_NOZZLE_Y} ${cx + 12},${RAIL_NOZZLE_Y} ${cx + 88},${SOIL_Y} ${cx - 88},${SOIL_Y}`}
+                          fill="url(#water-cone-grad)"
+                          opacity={active}
+                        />
+                        {streams.map((s, j) => {
+                          const p = (globalFrame * s.speed + s.phase) % 1;
+                          const y0 = RAIL_NOZZLE_Y + p * (SOIL_Y - RAIL_NOZZLE_Y);
+                          const y1 = Math.min(SOIL_Y, y0 + s.len);
+                          const frac0 = (y0 - RAIL_NOZZLE_Y) / (SOIL_Y - RAIL_NOZZLE_Y);
+                          const frac1 = (y1 - RAIL_NOZZLE_Y) / (SOIL_Y - RAIL_NOZZLE_Y);
+                          const xStart = cx + s.offsetX * (0.08 + 0.92 * frac0);
+                          const xEnd = cx + s.offsetX * (0.08 + 0.92 * frac1);
+                          const midX = (xStart + xEnd) / 2 + s.curve * 0.1;
+                          const midY = (y0 + y1) / 2;
+                          return (
+                            <path
+                              key={`drop-${i}-${j}`}
+                              d={`M ${xStart.toFixed(1)} ${y0.toFixed(1)} Q ${midX.toFixed(1)} ${midY.toFixed(1)} ${xEnd.toFixed(1)} ${y1.toFixed(1)}`}
+                              stroke={PALETTE.water}
+                              strokeWidth={s.width}
+                              strokeLinecap="round"
+                              fill="none"
+                              opacity={0.95 * (1 - Math.abs(p - 0.5) * 0.22)}
+                            />
+                          );
+                        })}
+                        {/* Clear splash arcs at soil */}
+                        {[0, 1, 2, 3].map((spIdx) => {
+                          const cyc = (globalFrame + i * 5 + spIdx * 4) % 14;
+                          const t = cyc / 14;
+                          const sx = cx + (spIdx - 1.5) * 20 + Math.sin(globalFrame * 0.2 + i + spIdx) * 6;
+                          return (
+                            <g key={`spl-${i}-${spIdx}`} opacity={(1 - t) * 0.8}>
+                              <ellipse cx={sx} cy={SOIL_Y - 1} rx={4 + t * 14} ry={1.6 + t * 2.4} fill="none" stroke={PALETTE.water} strokeWidth={2.2} />
+                              <line x1={sx - 4 - t * 6} y1={SOIL_Y - 2} x2={sx - 7 - t * 10} y2={SOIL_Y - 8 - Math.sin(t * Math.PI) * 9} stroke={PALETTE.water} strokeWidth={2.2} strokeLinecap="round" />
+                              <line x1={sx + 4 + t * 6} y1={SOIL_Y - 2} x2={sx + 7 + t * 10} y2={SOIL_Y - 8 - Math.sin(t * Math.PI) * 9} stroke={PALETTE.water} strokeWidth={2.2} strokeLinecap="round" />
+                            </g>
+                          );
+                        })}
+                      </g>
+                    );
+                  })
+                : null}
+
+              {/* Dripping nozzle right at the watered/dry border (s01) */}
+              {dripNozzleIdx !== null && dripNozzleIdx >= 0 && dripNozzleIdx < 8 ? (() => {
+                const cx = POT_X[dripNozzleIdx] + 44;
+                const t = (globalFrame % 36) / 36;
+                const dy = RAIL_NOZZLE_Y + t * t * (BENCH_Y - RAIL_NOZZLE_Y - 18);
+                return (
+                  <ellipse
+                    cx={cx}
+                    cy={dy}
+                    rx={3.5}
+                    ry={7}
+                    fill={PALETTE.water}
+                    opacity={Math.min(1, t * 4) * (1 - Math.max(0, (t - 0.85) / 0.15)) * 0.88}
+                  />
+                );
+              })() : null}
+
+              {/* Single stray drop falling past pot 8 in s01 close-up */}
+              {strayDropPot8 ? (() => {
+                const t = ((globalFrame + 10) % 54) / 54;
+                const x = POT_X[7] + 92;
+                const y = 340 + t * t * (BENCH_Y - 340);
+                return (
+                  <ellipse
+                    cx={x}
+                    cy={y}
+                    rx={3.8}
+                    ry={8}
+                    fill={PALETTE.water}
+                    opacity={Math.sin(t * Math.PI) * 0.78}
+                  />
+                );
+              })() : null}
+
+              {/* Brass sprinkler pipe across top */}
+              <SprinklerRail hasMedia={hasMedia} mediaSrc={mediaSrc} />
+
+              {/* Patch of light sliding over the bench (legacy) */}
+              {spotLightSweep > 0.005 ? (
+                <ellipse
+                  cx={spotLightX}
+                  cy={BENCH_Y - 115}
+                  rx={250}
+                  ry={165}
+                  fill="url(#bench-spot-grad)"
+                  opacity={spotLightSweep}
+                  style={{ pointerEvents: "none" }}
+                />
+              ) : null}
+
+              {/* Clearly visible patch of sun on pots 1 to 3 ONLY; softer light on pots 4 to 8 (s07c "from light and soil"), soft over >300 px */}
+              {sunPatchLeft > 0.005 ? (
+                <g opacity={sunPatchLeft} style={{ pointerEvents: "none" }}>
+                  <rect x={0} y={0} width={940} height={BENCH_Y} fill="url(#sun-patch-left-grad)" />
+                  <rect x={600} y={0} width={1320} height={BENCH_Y} fill="url(#soft-shade-right-grad)" />
+                </g>
+              ) : null}
+
+              {/* Pots, soil, seeds, plants, average line, ticks, painted ribbons (pots 6 & 8 only), focus dark layer */}
+              <SingleBenchPlants
+                heightsCm={heightsCm}
+                sproutMode={sproutMode}
+                seedOpacity={seedOpacity}
+                seedGlint={seedGlint}
+                plantOpacity={plantOpacity}
+                plantTiltDeg={plantTiltDeg}
+                bloomOpen={bloomOpen}
+                dryDroopDeg={dryDroopDeg}
+                soilWet={soilWet}
+                globalFrame={globalFrame}
+                mediaSrc={mediaSrc}
+                hasMedia={hasMedia}
+                focusPot={focusPot}
+                focusStrength={focusStrength}
+                avgCm={avgCm}
+                avgLineProgress={avgLineProgress}
+                avgLineOpacity={avgLineOpacity}
+                ghostAvgCm={ghostAvgCm}
+                ghostAvgOpacity={ghostAvgOpacity}
+                groupBeads={groupBeads}
+                tickLengthFactor={tickLengthFactor}
+                tickHighlight={tickHighlight}
+                equalOutlineOpacity={equalOutlineOpacity}
+                equalDimOpacity={equalDimOpacity}
+                goldRibbonProgress={goldRibbonProgress}
+                goldRibbonProgressPot6={goldRibbonProgressPot6}
+                goldRibbonProgressPot8={goldRibbonProgressPot8}
+                blueRibbonProgress={blueRibbonProgress}
+                blueRibbonProgressPot6={blueRibbonProgressPot6}
+                blueRibbonProgressPot8={blueRibbonProgressPot8}
+                blueValues={blueValues}
+                ribbonOpacity={ribbonOpacity}
+                ribbonGoldGlow={ribbonGoldGlow}
+                pot6GoldGlow={pot6GoldGlow}
+                showTipGapMarker={showTipGapMarker}
+                otherPotsBrightness={otherPotsBrightness}
+                heightBands={heightBands}
+                clipPrefix="main"
+                artworkFilter={morningFilter}
+              />
+
+              {/* Inlaid wooden tile row on front board of bench */}
+              {tilesVisible && tilesOpacity > 0.005 ? (() => {
+                const effDimAmt = tilesDimAmount !== undefined ? tilesDimAmount : tilesDimmed ? 1 : 0;
+                const rowFade = 1 - 0.52 * Math.max(0, Math.min(1, effDimAmt));
+                const cmpT = Math.max(0, Math.min(1, compareUpperRow));
+                const lowerY = TILE_Y + (946 - TILE_Y) * cmpT;
+                const lowerH = TILE_H + (34 - TILE_H) * cmpT;
+                const upperY = 886;
+                const upperH = 34;
+                return (
+                <g opacity={tilesOpacity * rowFade}>
+                  {/* Upper comparison row in s09: last time's 40 gold + 60 blue at 45% opacity, NO data-counted attribute! */}
+                  {cmpT > 0.005 ? (
+                    <g opacity={cmpT}>
+                      <g opacity={0.45}>
+                        {Array.from({ length: 100 }, (_, idx) => {
+                          const col = tileColor(idx);
+                          const x = tileX(idx);
+                          const fill = adjustHex(col.fill, TILE_SHADE[idx]);
+                          return (
+                            <rect
+                              key={`cmp-upper-${idx}`}
+                              x={x}
+                              y={upperY}
+                              width={TILE_W}
+                              height={upperH}
+                              rx={2.5}
+                              fill={fill}
+                              stroke={col.edge}
+                              strokeWidth={1.1}
+                            />
+                          );
+                        })}
+                      </g>
+                      {/* Upper row's small brass mark at its own middle (50 — in the blue!) */}
+                      <g transform={`translate(${tileRowMidX(100).toFixed(2)}, ${upperY})`}>
+                        <line x1={0} y1={-3} x2={0} y2={upperH + 2} stroke="#3f2b09" strokeWidth={3.4} opacity={0.85} />
+                        <polygon
+                          points="-12,-24 12,-24 12,-11 0,-2 -12,-11"
+                          fill="url(#brass-mark-grad)"
+                          stroke="#2e1f05"
+                          strokeWidth={2}
+                          strokeLinejoin="round"
+                        />
+                        <line x1={-6} y1={-19} x2={6} y2={-19} stroke={PALETTE.brassLight} strokeWidth={1.8} strokeLinecap="round" opacity={0.85} />
+                      </g>
+                    </g>
+                  ) : null}
+
+                  {/* Recessed empty wood slots for total-rest in s03 (laid in left to right via tilesBedProgress) */}
+                  {tilesShowRest
+                    ? Array.from({ length: 100 - tilesCount }, (_, k) => {
+                        const idx = tilesCount + k;
+                        const maxIdx = Math.floor(tilesBedProgress * 100);
+                        if (idx >= maxIdx && tilesBedProgress < 1) return null;
+                        const x = tileX(idx, waterGapPx);
+                        const slotAlpha =
+                          tilesBedProgress < 1 ? Math.max(0, Math.min(1, tilesBedProgress * 100 - idx)) : 1;
+                        return (
+                          <rect
+                            key={`rest-${idx}`}
+                            x={x}
+                            y={lowerY}
+                            width={TILE_W}
+                            height={lowerH}
+                            rx={2.5}
+                            fill={PALETTE.groove}
+                            stroke="rgba(96, 68, 38, 0.25)"
+                            strokeWidth={1}
+                            opacity={slotAlpha}
+                            data-counted="total-rest"
+                          />
+                        );
+                      })
+                    : null}
+
+                  {/* Landed tiles currently in the board */}
+                  {Array.from({ length: Math.max(0, Math.min(100, tilesCount)) }, (_, idx) => {
+                    const col = tileColor(idx);
+                    const x = tileX(idx, waterGapPx);
+                    const perBlueNod = col.group === "blue" && blueTileNod ? blueTileNod(idx) : 0;
+                    const lift =
+                      col.group === "gold"
+                        ? goldLiftPx + allLiftPx
+                        : col.group === "blue"
+                        ? allLiftPx + blueNodPx + perBlueNod
+                        : allLiftPx;
+                    const y = lowerY - lift;
+                    const isWaterTile = idx >= TILES_GOLD + TILES_BLUE_RUN2;
+                    const waterDim = isWaterTile ? -0.34 * waterTilesDimExtra : 0;
+                    const focusBlueDim = col.group === "blue" && blueTileDim ? -0.38 * blueTileDim(idx) : 0;
+                    const fill = adjustHex(
+                      col.fill,
+                      TILE_SHADE[idx] + (col.group === "gold" ? goldGlow * 0.22 : 0) + waterDim + focusBlueDim
+                    );
+                    return (
+                      <rect
+                        key={`tile-${idx}`}
+                        x={x}
+                        y={y}
+                        width={TILE_W}
+                        height={lowerH}
+                        rx={2.5}
+                        fill={fill}
+                        stroke={col.edge}
+                        strokeWidth={1.1}
+                        opacity={isWaterTile && waterTilesDimExtra > 0 ? 1 - 0.35 * waterTilesDimExtra : 1}
+                        data-counted={tilesDimmed ? undefined : "total"}
+                      />
+                    );
+                  })}
+
+                  {/* Crisp brass highlight bracket over the 10-tile gap between gold end and Half mark (s04) */}
+                  {gapHighlight && gapHighlight.opacity > 0.01 ? (() => {
+                    const gx0 = tileX(gapHighlight.fromIdx, waterGapPx) - 1;
+                    const gx1 = tileX(gapHighlight.toIdx, waterGapPx) - TILE_GAP + 1;
+                    const gy = lowerY - allLiftPx;
+                    return (
+                      <g opacity={gapHighlight.opacity} style={{ pointerEvents: "none" }}>
+                        <rect
+                          x={gx0}
+                          y={gy - 2}
+                          width={Math.max(0, gx1 - gx0)}
+                          height={lowerH + 4}
+                          rx={3}
+                          fill="rgba(255, 228, 148, 0.22)"
+                          stroke="#8a5f09"
+                          strokeWidth={2.5}
+                        />
+                        <line x1={gx0} y1={gy - 11} x2={gx1} y2={gy - 11} stroke="#6e4e16" strokeWidth={2.8} strokeLinecap="round" />
+                        <line x1={gx0} y1={gy - 16} x2={gx0} y2={gy - 6} stroke="#6e4e16" strokeWidth={2.5} strokeLinecap="round" />
+                        <line x1={gx1} y1={gy - 16} x2={gx1} y2={gy - 6} stroke="#6e4e16" strokeWidth={2.5} strokeLinecap="round" />
+                      </g>
+                    );
+                  })() : null}
+
+                  {/* Soft warm highlight outline on gold group in s09 */}
+                  {goldGlow > 0.02 ? (
+                    <rect
+                      x={TILE_X0 - 4}
+                      y={lowerY - 4 - goldLiftPx - allLiftPx}
+                      width={TILES_GOLD * TILE_PITCH - TILE_GAP + 8}
+                      height={lowerH + 8}
+                      rx={5}
+                      fill="none"
+                      stroke="#ffd973"
+                      strokeWidth={3.5}
+                      opacity={goldGlow * 0.85}
+                    />
+                  ) : null}
+
+                  {/* Flying tiles dropping from the ticks of ALL EIGHT flowers into the board! */}
+                  {flyingTiles.map((ft) => {
+                    const col = tileColor(ft.index);
+                    const destX = tileX(ft.index, waterGapPx);
+                    const destY = lowerY;
+                    const potIdx = ft.index % 8;
+                    const srcX = POT_X[potIdx];
+                    const tipY = heightCmToY(H1[potIdx]);
+                    const avgY = heightCmToY(AVG_RUN1);
+                    const srcY = (avgY + tipY) / 2;
+                    const u = Math.max(0, Math.min(1, ft.progress));
+                    const ease = u * u * (3 - 2 * u);
+                    const x = srcX + (destX - srcX) * ease;
+                    const y = srcY + (destY - srcY) * ease - Math.sin(u * Math.PI) * 32;
+                    return (
+                      <rect
+                        key={`fly-${ft.index}`}
+                        x={x}
+                        y={y}
+                        width={TILE_W}
+                        height={lowerH * (0.45 + 0.55 * ease)}
+                        rx={2.5}
+                        fill={adjustHex(col.fill, TILE_SHADE[ft.index])}
+                        stroke={col.edge}
+                        strokeWidth={1}
+                        opacity={0.94}
+                      />
+                    );
+                  })}
+
+                  {/* Steam tiles lifting out of the board and vanishing */}
+                  {steamTiles.map((st) => {
+                    const col = tileColor(st.index);
+                    const x = tileX(st.index, waterGapPx) + Math.sin(st.progress * 6 + st.index) * 8;
+                    const y = lowerY - st.progress * 120;
+                    const op = Math.max(0, 1 - st.progress);
+                    return (
+                      <rect
+                        key={`steam-${st.index}`}
+                        x={x}
+                        y={y}
+                        width={TILE_W}
+                        height={lowerH * (1 - st.progress * 0.35)}
+                        rx={2.5}
+                        fill={adjustHex(col.fill, TILE_SHADE[st.index])}
+                        stroke={col.edge}
+                        strokeWidth={1}
+                        opacity={op * 0.72}
+                      />
+                    );
+                  })}
+
+                  {/* Dark brass Halfway pointer: above row normally, smoothly swaps below pointing UP during compareUpperRow */}
+                  {halfMarkOpacity > 0.01 ? (() => {
+                    const mx = halfMarkX !== undefined ? halfMarkX : tileRowMidX(halfMarkCount, 0);
+                    const myTop = lowerY - allLiftPx;
+                    const myBot = lowerY + lowerH - allLiftPx;
+                    return (
+                      <>
+                        {cmpT < 0.99 ? (
+                          <g transform={`translate(${mx.toFixed(2)}, ${myTop.toFixed(2)})`} opacity={halfMarkOpacity * (1 - cmpT)}>
+                            <line x1={0} y1={-3} x2={0} y2={lowerH + 2} stroke="#3f2b09" strokeWidth={3.8} opacity={0.85} />
+                            <polygon
+                              points="-13,-26 13,-26 13,-12 0,-2 -13,-12"
+                              fill="url(#brass-mark-grad)"
+                              stroke="#2e1f05"
+                              strokeWidth={2.2}
+                              strokeLinejoin="round"
+                            />
+                            <line x1={-7} y1={-21} x2={7} y2={-21} stroke={PALETTE.brassLight} strokeWidth={2} strokeLinecap="round" opacity={0.85} />
+                          </g>
+                        ) : null}
+                        {cmpT > 0.01 ? (
+                          <g transform={`translate(${mx.toFixed(2)}, ${myBot.toFixed(2)})`} opacity={halfMarkOpacity * cmpT}>
+                            <line x1={0} y1={-lowerH - 2} x2={0} y2={3} stroke="#3f2b09" strokeWidth={3.8} opacity={0.85} />
+                            <polygon
+                              points="-12,24 12,24 12,11 0,2 -12,11"
+                              fill="url(#brass-mark-grad)"
+                              stroke="#2e1f05"
+                              strokeWidth={2}
+                              strokeLinejoin="round"
+                            />
+                            <line x1={-6} y1={19} x2={6} y2={19} stroke={PALETTE.brassLight} strokeWidth={1.8} strokeLinecap="round" opacity={0.85} />
+                          </g>
+                        ) : null}
+                      </>
+                    );
+                  })() : null}
+                </g>
+                );
+              })() : null}
+            </g>
+          ) : null}
+
+          {/* Two-bench side-by-side comparison mode in s08 (closer, 1.4x larger pots/plants, clear gap!) */}
+          {twoBenchMix > 0.005 ? (() => {
+            const benchTopTarget = 873; // matches transform translate(0, 78px) scale(1.35) origin (960, 795)
+            const leftTx = 404 - 960 * CMP_POT_SCALE;
+            const rightTx = 1516 - 960 * CMP_POT_SCALE;
+            const ty = benchTopTarget - BENCH_Y * CMP_POT_SCALE;
+
+            const screenLeftAvgY = ty + leftAvgY * CMP_POT_SCALE;
+            const screenRightAvgY = ty + rightAvgY * CMP_POT_SCALE;
+            const gapX = 960;
+
+            return (
+              <g opacity={twoBenchMix}>
+                {/* Left bench (our group) */}
+                <g transform={`translate(${leftTx.toFixed(1)}, ${ty.toFixed(1)}) scale(${CMP_POT_SCALE})`}>
+                  <SingleBenchPlants
+                    heightsCm={heightsCm}
+                    potXArr={CMP_POT_X}
+                    soilWet={[1, 1, 1, 1, 1, 1, 1, 1]}
+                    globalFrame={globalFrame}
+                    mediaSrc={mediaSrc}
+                    hasMedia={hasMedia}
+                    avgCm={avgCm}
+                    avgLineProgress={1}
+                    avgLineOpacity={0.95}
+                    clipPrefix="cmpL"
+                    showTicks={false}
+                    artworkFilter={morningFilter}
+                  />
+                </g>
+                {/* Right bench (same 8 plants, all shorter by same 12 cm!) */}
+                <g transform={`translate(${rightTx.toFixed(1)}, ${ty.toFixed(1)}) scale(${CMP_POT_SCALE})`}>
+                  <SingleBenchPlants
+                    heightsCm={rightHeights}
+                    potXArr={CMP_POT_X}
+                    soilWet={[0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2]}
+                    globalFrame={globalFrame + 19}
+                    mediaSrc={mediaSrc}
+                    hasMedia={hasMedia}
+                    avgCm={rightAvg}
+                    avgLineProgress={1}
+                    avgLineOpacity={0.95}
+                    clipPrefix="cmpR"
+                    showTicks={false}
+                    artworkFilter={morningFilter}
+                  />
+                </g>
+                {/* Clear dashed connector lines from both average lines to the central gap */}
+                <line x1={805} y1={screenLeftAvgY} x2={gapX + 26} y2={screenLeftAvgY} stroke={PALETTE.charcoal} strokeWidth={3} strokeDasharray="7 7" opacity={0.85} />
+                <line x1={gapX - 26} y1={screenRightAvgY} x2={1115} y2={screenRightAvgY} stroke={PALETTE.charcoal} strokeWidth={3} strokeDasharray="7 7" opacity={0.85} />
+                {/* Vertical gap bracket between the two averages */}
+                <line x1={gapX} y1={screenLeftAvgY + 2} x2={gapX} y2={screenRightAvgY - 2} stroke={PALETTE.charcoal} strokeWidth={4.5} strokeLinecap="round" />
+                <line x1={gapX - 18} y1={screenLeftAvgY} x2={gapX + 18} y2={screenLeftAvgY} stroke={PALETTE.charcoal} strokeWidth={4.5} strokeLinecap="round" />
+                <line x1={gapX - 18} y1={screenRightAvgY} x2={gapX + 18} y2={screenRightAvgY} stroke={PALETTE.charcoal} strokeWidth={4.5} strokeLinecap="round" />
+              </g>
+            );
+          })() : null}
+        </svg>
+
+        {/* Lighting layer 1: flat, slightly tired afternoon veil over first run */}
+        {flatAfternoon > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              backgroundColor: "#a8a498",
+              mixBlendMode: "multiply",
+              opacity: flatAfternoon * 0.16,
+            }}
+          />
+        ) : null}
+
+        {/* Lighting layer 2: cool blue dusk multiply layer (#6f86a8 @ ~45%) over WHOLE world (pots & bench included!) */}
+        {coolDusk > 0.005 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              backgroundColor: "#6f86a8",
+              mixBlendMode: "multiply",
+              opacity: coolDusk * 0.48,
+            }}
+          />
+        ) : null}
+
+        {/* Lighting layer 3: no screen/white layer over plants! Warm light is drawn behind flowers + plates are saturated. */}
+      </div>
+
+      {/* Screen-space labels & leader lines (OUTSIDE camera transform so text never scales) */}
+      {labels.length > 0 ? (
+        <svg width={STAGE_W} height={STAGE_H} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+          {labels.map((lbl) => {
+            const op = lbl.opacity ?? 1;
+            if (op < 0.02 || !lbl.leader) return null;
+            const col = duskText > 0.02 ? mixHex(lbl.color ?? PALETTE.charcoal, lbl.duskColor ?? PALETTE.cream, duskText) : (lbl.color ?? PALETTE.charcoal);
+            return (
+              <g key={`ldr-${lbl.id}`} opacity={op}>
+                <line
+                  x1={lbl.leader.fromX ?? lbl.x}
+                  y1={lbl.leader.fromY ?? lbl.y + (lbl.size ?? 46) + 4}
+                  x2={lbl.leader.toX}
+                  y2={lbl.leader.toY}
+                  stroke={col}
+                  strokeWidth={2.6}
+                  strokeOpacity={0.88}
+                  strokeLinecap="round"
+                />
+                <circle cx={lbl.leader.toX} cy={lbl.leader.toY} r={5} fill={col} opacity={0.95} />
+              </g>
+            );
+          })}
+        </svg>
+      ) : null}
+
+      {labels.map((lbl) => {
+        const op = lbl.opacity ?? 1;
+        if (op < 0.02) return null;
+        const size = lbl.size ?? 46;
+        const align = lbl.align ?? "center";
+        const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+        const baseColor = lbl.color ?? PALETTE.ink;
+        const finalColor = duskText > 0.02 ? mixHex(baseColor, lbl.duskColor ?? PALETTE.cream, duskText) : baseColor;
+        const textShadow = lbl.softDarkEdge
+          ? "0 2px 12px rgba(18, 14, 10, 0.92), 0 0 6px rgba(18, 14, 10, 0.88), 0 1px 2px rgba(18, 14, 10, 1)"
+          : lbl.softWash
+          ? duskText > 0.25
+            ? `0 2px 8px rgba(16, 22, 32, ${(0.72 * duskText).toFixed(2)})`
+            : "0 1px 0 rgba(255, 250, 238, 0.55)"
+          : duskText > 0.25
+          ? `0 2px 10px rgba(16, 22, 32, ${(0.82 * duskText).toFixed(2)}), 0 1px 2px rgba(16, 22, 32, ${(0.95 * duskText).toFixed(2)})`
+          : "0 1px 0 rgba(255, 250, 238, 0.72)";
+        const isDuskWash = duskText > 0.25;
+        const washBg = isDuskWash
+          ? "radial-gradient(ellipse at center, rgba(64, 80, 105, 0.96) 0%, rgba(64, 80, 105, 0.90) 56%, rgba(64, 80, 105, 0) 100%)"
+          : lbl.washWarm
+          ? "radial-gradient(ellipse at center, rgba(251, 241, 214, 0.96) 0%, rgba(251, 241, 214, 0.90) 56%, rgba(251, 241, 214, 0) 100%)"
+          : "radial-gradient(ellipse at center, rgba(246, 243, 233, 0.96) 0%, rgba(246, 243, 233, 0.90) 56%, rgba(246, 243, 233, 0) 100%)";
+        const padX = Math.round(size * 0.6);
+        const padY = Math.round(size * 0.34);
+        return (
+          <div
+            key={lbl.id}
+            data-fixed-number={lbl.fixedReason}
+            style={{
+              position: "absolute",
+              left: lbl.x,
+              top: lbl.y,
+              transform: `translate(${translateX}, 0)`,
+              fontSize: size,
+              fontWeight: lbl.weight ?? 700,
+              fontStyle: lbl.italic ? "italic" : "normal",
+              lineHeight: 1.05,
+              letterSpacing: lbl.letterSpacing,
+              color: finalColor,
+              opacity: op,
+              whiteSpace: "nowrap",
+              pointerEvents: "none",
+              textShadow,
+              WebkitTextStroke: lbl.softDarkEdge ? "1.8px rgba(28, 22, 16, 0.72)" : undefined,
+              paintOrder: lbl.softDarkEdge ? "stroke fill" : undefined,
+              isolation: lbl.softWash ? "isolate" : undefined,
+              display: lbl.waterDrop ? "inline-flex" : undefined,
+              alignItems: lbl.waterDrop ? "center" : undefined,
+              gap: lbl.waterDrop ? 10 : undefined,
+            }}
+          >
+            {lbl.softWash ? (
+              <span
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  left: -padX,
+                  right: -padX,
+                  top: -padY,
+                  bottom: -padY,
+                  background: washBg,
+                  backdropFilter: "blur(10px)",
+                  WebkitBackdropFilter: "blur(10px)",
+                  borderRadius: 999,
+                  WebkitMaskImage:
+                    "radial-gradient(ellipse at center, rgba(0,0,0,1) 46%, rgba(0,0,0,0) 100%)",
+                  maskImage:
+                    "radial-gradient(ellipse at center, rgba(0,0,0,1) 46%, rgba(0,0,0,0) 100%)",
+                  zIndex: -1,
+                }}
+              />
+            ) : null}
+            {lbl.counter ? (
+              <>
+                <span
+                  data-counter={lbl.counter.name}
+                  data-total={lbl.counter.total !== undefined ? String(lbl.counter.total) : undefined}
+                >
+                  {lbl.counter.value}
+                </span>
+                {lbl.counter.suffix ? lbl.counter.suffix : null}
+              </>
+            ) : (
+              lbl.text
+            )}
+            {lbl.waterDrop ? (
+              <svg width={20} height={26} viewBox="0 0 20 26" style={{ flexShrink: 0, display: "block" }}>
+                <path
+                  d="M 10 2 C 10 2 2 12.2 2 17 C 2 21.4 5.6 24.5 10 24.5 C 14.4 24.5 18 21.4 18 17 C 18 12.2 10 2 10 2 Z"
+                  fill={PALETTE.water}
+                  stroke={PALETTE.blueDark}
+                  strokeWidth={2}
+                  strokeLinejoin="round"
+                />
+                <ellipse cx={7} cy={16.5} rx={2} ry={3.4} fill="#cde7fa" opacity={0.78} transform="rotate(-14 7 16.5)" />
+              </svg>
+            ) : null}
+          </div>
+        );
+      })}
+
+      {/* Optional foreground HUD (e.g. CountdownRing during silent hold) */}
+      {overlay}
+    </div>
+  );
+};
+
+// Helper exports for tile counts/group label anchor positions (two colors only: 40 gold + 60 blue, or 40 gold + 30 blue)
+export const GROUP_CENTERS = {
+  gold: TILE_X0 + (TILES_GOLD * TILE_PITCH - TILE_GAP) / 2,
+  blue60: TILE_X0 + TILES_GOLD * TILE_PITCH + (TILES_BLUE_RUN1 * TILE_PITCH - TILE_GAP) / 2,
+  blue30: TILE_X0 + TILES_GOLD * TILE_PITCH + (TILES_BLUE_RUN2 * TILE_PITCH - TILE_GAP) / 2,
+  water30: TILE_X0 + (TILES_GOLD + TILES_BLUE_RUN2) * TILE_PITCH + (TILES_BLUE_RUN2 * TILE_PITCH - TILE_GAP) / 2,
+};
+
+export const TILE_COUNTS_CHECK = { TILES_GOLD, TILES_BLUE_RUN1, TILES_BLUE_RUN2 };
+
+// ===== model.ts =====
+// Pure data, measured asset geometry, assertions, and deterministic math for pf-quantitative-genetics-1.
+
+export const STAGE_W = 1920;
+export const STAGE_H = 1080;
+export const FPS = 30;
+
+// Colors: one color, one meaning, for the whole film (two data colors only: gold = Inherited, blue = Surroundings).
+export const PALETTE = {
+  gold: "#d99a1c", // inherited genetic (A)
+  goldDark: "#8a5f09",
+  goldEdge: "#9c6d0d",
+  blue: "#3f7fae", // surroundings (O + W in run 1, O alone in run 2)
+  blueDark: "#245478",
+  blueEdge: "#27587d",
+  water: "#4f8fc0",
+  charcoal: "#2b2520",
+  ink: "#231c16",
+  inkMuted: "#5e544b",
+  brass: "#b68834",
+  brassDark: "#6e4e16",
+  brassLight: "#e3c378",
+  cream: "#fbf6eb",
+  drySoil: "#e6d2ad", // pale sandy dry soil
+  dryCrack: "#9e8560", // warm dark crack lines in dry sand
+  wetSoil: "#26160b",
+  // Wood groove for unplaced tiles in s03b
+  groove: "rgba(112, 82, 48, 0.22)",
+};
+
+// Real dataset for the film (centimeters, made up). Exact values from TASK.md.
+export const A = [0.02, 4.63, -7.59, 2.94, -8.02, 10.42, 4.12, -6.52] as const; // gold, "Inherited"
+export const O = [10.58, -3.23, -5.22, -2.14, 6.95, 0.79, -2.01, -5.73] as const; // blue, light and soil
+export const W = [5.477, 5.477, 5.477, 5.477, -5.477, -5.477, -5.477, -5.477] as const; // uneven water (first run)
+
+export const AVG_RUN1 = 40;
+export const AVG_RUN2 = 45.477;
+export const PX_PER_CM = 9.6;
+
+// Derived per-pot values
+export const G = A.map((a) => a); // Gold (Inherited A)
+export const E1 = O.map((o, i) => o + W[i]); // Blue in run 1 (O + W)
+export const E2 = O.map((o) => o); // Blue in run 2 (O only)
+export const H1 = A.map((a, i) => AVG_RUN1 + a + O[i] + W[i]);
+export const H2 = A.map((a, i) => AVG_RUN2 + a + O[i]);
+
+function mean(arr: readonly number[]): number {
+  return arr.reduce((s, v) => s + v, 0) / arr.length;
+}
+function variance(arr: readonly number[]): number {
+  const m = mean(arr);
+  return arr.reduce((s, v) => s + (v - m) * (v - m), 0) / arr.length;
+}
+function range(arr: readonly number[]): number {
+  return Math.max(...arr) - Math.min(...arr);
+}
+function assertClose(label: string, actual: number, expected: number, tol = 0.3): void {
+  if (Math.abs(actual - expected) > tol) {
+    throw new Error(`[pf-quantitative-genetics-1] Assertion failed for ${label}: got ${actual.toFixed(4)}, expected ${expected} (±${tol})`);
+  }
+}
+
+// Verify data integrity at module load
+export const VAR_A = variance(A);
+export const VAR_O = variance(O);
+export const VAR_W = variance(W);
+export const VAR_E1 = variance(E1);
+export const VAR_RUN1 = variance(H1);
+export const VAR_RUN2 = variance(H2);
+export const RANGE_RUN1 = range(H1);
+export const RANGE_RUN2 = range(H2);
+
+assertClose("mean(A)", mean(A), 0, 0.05);
+assertClose("mean(O)", mean(O), 0, 0.05);
+assertClose("mean(W)", mean(W), 0, 0.05);
+assertClose("var(A)", VAR_A, 40, 0.3);
+assertClose("var(O)", VAR_O, 30, 0.3);
+assertClose("var(W)", VAR_W, 30, 0.3);
+assertClose("var(E1)", VAR_E1, 60, 0.3);
+assertClose("var(Run1)", VAR_RUN1, 100, 0.3);
+assertClose("var(Run2)", VAR_RUN2, 70, 0.3);
+assertClose("mean(Run1)", mean(H1), AVG_RUN1, 0.05);
+assertClose("mean(Run2)", mean(H2), AVG_RUN2, 0.05);
+assertClose("range(Run1)", RANGE_RUN1, 33.8, 0.3);
+assertClose("range(Run2)", RANGE_RUN2, 24.0, 0.3);
+
+// Tile counts & computed heritability ratios (two colors only: 40 gold + 60 blue; 30 water blue leave -> 70)
+export const TILES_GOLD = 40;
+export const TILES_BLUE_RUN1 = 60;
+export const TILES_WATER = 30;
+export const TILES_BLUE_RUN2 = 30;
+export const TOTAL_RUN1 = TILES_GOLD + TILES_BLUE_RUN1;
+export const TOTAL_RUN2 = TILES_GOLD + TILES_BLUE_RUN2;
+export const H2_RUN1 = TILES_GOLD / TOTAL_RUN1;
+export const H2_RUN2 = TILES_GOLD / TOTAL_RUN2;
+
+assertClose("TOTAL_RUN1", TOTAL_RUN1, 100, 0);
+assertClose("TOTAL_RUN2", TOTAL_RUN2, 70, 0);
+assertClose("h2_run1", H2_RUN1, 0.4, 0.001);
+assertClose("h2_run2", H2_RUN2, 4 / 7, 0.001);
+
+// World geometry measured from input/pf-quantitative-genetics-1/media/*
+export const BENCH_Y = 836; // Top surface of wooden bench in wide-bench.jpg (front lip edge ~840)
+export const POT_W = 150;
+export const POT_SRC_W = 648;
+export const POT_SRC_H = 678;
+export const POT_SCALE = POT_W / POT_SRC_W; // 0.231481
+export const POT_H = POT_SRC_H * POT_SCALE; // 156.94
+export const POT_BOTTOM_PAD = (POT_SRC_H - 673) * POT_SCALE; // ~1.16
+export const POT_TOP = BENCH_Y - POT_H + POT_BOTTOM_PAD; // ~680.2
+export const SOIL_SRC_Y = 92; // dark soil center in terracotta-pot.png
+export const RIM_FRONT_SRC_Y = 110; // inner front rim edge in terracotta-pot.png
+export const SOIL_Y = POT_TOP + SOIL_SRC_Y * POT_SCALE; // ~701.5
+export const RIM_FRONT_Y = POT_TOP + RIM_FRONT_SRC_Y * POT_SCALE; // ~705.7
+
+export const POT_X = Array.from({ length: 8 }, (_, i) => 205 + 215 * i);
+
+// Measured PNG metadata for plants (top/bottom alpha bounds & stem foot center x)
+export interface PlantSpec {
+  file: string;
+  srcW: number;
+  srcH: number;
+  topY: number;
+  botY: number;
+  botCx: number;
+  topCx: number;
+}
+
+export const PLANT_SPECS: Record<string, PlantSpec> = {
+  tall: { file: "flower-tall.png", srcW: 403, srcH: 1112, topY: 3, botY: 1108, botCx: 190.1, topCx: 198.4 },
+  medium: { file: "flower-medium.png", srcW: 383, srcH: 934, topY: 3, botY: 929, botCx: 180.7, topCx: 192.6 },
+  short: { file: "flower-short.png", srcW: 384, srcH: 675, topY: 3, botY: 671, botCx: 182.1, topCx: 152.6 },
+  veryShort: { file: "flower-very-short.png", srcW: 460, srcH: 711, topY: 4, botY: 707, botCx: 237.9, topCx: 255.7 },
+  sprout: { file: "sprout.png", srcW: 199, srcH: 350, topY: 3, botY: 346, botCx: 102.6, topCx: 162.6 },
+};
+
+// Assignment matching the new dataset heights (H1: 56.1, 46.9, 32.7, 46.3, 33.5, 45.7, 36.6, 22.3; H2: 56.1, 46.9, 32.7, 46.3, 44.4, 56.7, 47.6, 33.2):
+export const POT_PLANTS: Array<{ kind: keyof typeof PLANT_SPECS; flip: boolean }> = [
+  { kind: "tall", flip: false }, // Pot 1 (56.1 / 56.1)
+  { kind: "medium", flip: true }, // Pot 2 (46.9 / 46.9)
+  { kind: "short", flip: false }, // Pot 3 (32.7 / 32.7)
+  { kind: "tall", flip: true }, // Pot 4 (46.3 / 46.3)
+  { kind: "medium", flip: false }, // Pot 5 (33.5 / 44.4)
+  { kind: "tall", flip: false }, // Pot 6 (45.7 / 56.7 — tallest in run 2!)
+  { kind: "medium", flip: true }, // Pot 7 (36.6 / 47.6)
+  { kind: "short", flip: true }, // Pot 8 (22.3 / 33.2 — shortest in run 1)
+];
+
+// Tile row layout on the bench's pale front board (y = 868..1080)
+// Positioned so smooth-wood strips lie cleanly above (870..932) and below (978..1026), with room on the right (1560..1824) for the running counter.
+export const TILE_X0 = 136;
+export const TILE_W = 13;
+export const TILE_GAP = 1;
+export const TILE_PITCH = TILE_W + TILE_GAP; // 14
+export const TILE_H = 38;
+export const TILE_Y = 922; // Below bench lip edge (y<=869), leaves spotless wood above (870..922) & below (960..1026)!
+export const WATER_GAP_PX = 12; // Gap between light & soil blue (40..69) and uneven water blue (70..99)
+
+export function tileX(index: number, waterGapPx = 0): number {
+  const shift = index >= TILES_GOLD + TILES_BLUE_RUN2 ? waterGapPx : 0;
+  return TILE_X0 + index * TILE_PITCH + shift;
+}
+
+export function tileRowRightX(count: number, waterGapPx = 0): number {
+  if (count <= 0) return TILE_X0;
+  const shift = count > TILES_GOLD + TILES_BLUE_RUN2 ? waterGapPx : 0;
+  return TILE_X0 + count * TILE_PITCH - TILE_GAP + shift;
+}
+
+export function tileRowMidX(count: number, waterGapPx = 0): number {
+  if (count <= 0) return TILE_X0;
+  return (TILE_X0 + tileRowRightX(count, waterGapPx)) / 2;
+}
+
+export function tileColor(index: number): { fill: string; edge: string; group: "gold" | "blue" } {
+  if (index < TILES_GOLD) return { fill: PALETTE.gold, edge: PALETTE.goldEdge, group: "gold" };
+  return { fill: PALETTE.blue, edge: PALETTE.blueEdge, group: "blue" };
+}
+
+export function heightCmToY(cm: number): number {
+  return SOIL_Y - cm * PX_PER_CM;
+}
+
+// Ribbon column geometry: ONLY pot 8 (i=7) ever shows ribbons, ONLY in s02, single 54 px column just left of pot 8's blossom!
+export const RIBBON_W = 54;
+export const RIBBON_COL_DX = 105; // clear air between pot 7 (1495) and pot 8 (1710): col center 1605 (1578..1632)
+export const RIBBON_GOLD_DX = RIBBON_COL_DX;
+export const RIBBON_BLUE_DX = RIBBON_COL_DX;
+export const RIBBON_POTS = new Set([7]);
+export function ribbonSide(_potIdx: number): -1 | 1 {
+  return -1;
+}
+export function ribbonGoldDx(_potIdx: number): number {
+  return RIBBON_COL_DX;
+}
+export function ribbonBlueDx(_potIdx: number): number {
+  return RIBBON_COL_DX;
+}
+
+// Sprinkler rail geometry: align 8 nozzles directly over the 8 pots
+// Source sprinkler-rail.png is 1202x120; nozzles at 124, 314.5, 505.5, 696, 886.5, 1076.5 (spacing ~190.5)
+export const RAIL_NOZZLE_PITCH_SRC = 190.5;
+export const RAIL_SCALE_X = 215 / RAIL_NOZZLE_PITCH_SRC; // 1.12861
+export const RAIL_NOZZLE_Y = 82; // nozzle tips hang at y ~ 65..82
+export const RAIL_Y_OFFSET = -14; // shifts pipe cleanly to top edge of frame
+
+// Deterministic PRNG (mulberry32)
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Stable per-tile wood-tone variation (-0.08..+0.08 lightness jitter)
+export const TILE_SHADE = (() => {
+  const rng = mulberry32(20261221);
+  return Array.from({ length: 100 }, () => (rng() - 0.5) * 0.14);
+})();
+
+export function adjustHex(hex: string, amt: number): string {
+  const h = hex.replace("#", "");
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  const adj = (c: number) => Math.max(0, Math.min(255, Math.round(c + c * amt)));
+  return `rgb(${adj(r)}, ${adj(g)}, ${adj(b)})`;
+}
+
+export function mixHex(hexA: string, hexB: string, t: number): string {
+  const c = Math.max(0, Math.min(1, t));
+  const parse = (hex: string) => {
+    const h = hex.replace("#", "");
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  };
+  const [r1, g1, b1] = parse(hexA);
+  const [r2, g2, b2] = parse(hexB);
+  const m = (a: number, b: number) => Math.round(a + (b - a) * c);
+  return `rgb(${m(r1, r2)}, ${m(g1, g2)}, ${m(b1, b2)})`;
+}
+
+// Camera math: transform world layer by scale around focus point (fx, fy)
+export interface CameraState {
+  scale: number;
+  cx: number; // world x placed at center of screen (960)
+  cy: number; // world y placed at center of screen (540)
+}
+
+export const CAM_FULL: CameraState = { scale: 1, cx: 960, cy: 540 };
+
+export function clampCamera(cam: CameraState): CameraState {
+  const scale = Math.max(1, cam.scale);
+  const halfW = STAGE_W / (2 * scale);
+  const halfH = STAGE_H / (2 * scale);
+  return {
+    scale,
+    cx: Math.max(halfW, Math.min(STAGE_W - halfW, cam.cx)),
+    cy: Math.max(halfH, Math.min(STAGE_H - halfH, cam.cy)),
+  };
+}
+
+export function lerpCam(a: CameraState, b: CameraState, t: number): CameraState {
+  const u = Math.max(0, Math.min(1, t));
+  return clampCamera({
+    scale: a.scale + (b.scale - a.scale) * u,
+    cx: a.cx + (b.cx - a.cx) * u,
+    cy: a.cy + (b.cy - a.cy) * u,
+  });
+}
+
+export function camTransform(cam: CameraState): { tx: number; ty: number; scale: number; css: string } {
+  const c = clampCamera(cam);
+  const tx = STAGE_W / 2 - c.cx * c.scale;
+  const ty = STAGE_H / 2 - c.cy * c.scale;
+  return { tx, ty, scale: c.scale, css: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${c.scale.toFixed(4)})` };
+}
+
+export function worldToScreen(cam: CameraState, wx: number, wy: number): { x: number; y: number } {
+  const { tx, ty, scale } = camTransform(cam);
+  return { x: wx * scale + tx, y: wy * scale + ty };
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  A,
+  AVG_RUN1,
+  AVG_RUN2,
+  CAM_FULL,
+  type CameraState,
+  H1,
+  H2,
+  H2_RUN1,
+  H2_RUN2,
+  heightCmToY,
+  lerpCam,
+  PALETTE,
+  POT_X,
+  PX_PER_CM,
+  TILE_H,
+  TILE_Y,
+  tileRowMidX,
+  tileRowRightX,
+  TILES_BLUE_RUN1,
+  TILES_BLUE_RUN2,
+  TILES_GOLD,
+  TILES_WATER,
+  TOTAL_RUN1,
+  TOTAL_RUN2,
+  WATER_GAP_PX,
+  worldToScreen,
+} from "./model";
+import { type FlyingTileSpec, GROUP_CENTERS, type ScreenLabel, type SteamTileSpec, World } from "./World";
+
+// Helper arrays
+const ALL_ONE = [1, 1, 1, 1, 1, 1, 1, 1] as const;
+const ALL_ZERO = [0, 0, 0, 0, 0, 0, 0, 0] as const;
+const WATERED_FIRST = [1, 1, 1, 1, 0, 0, 0, 0] as const;
+
+// Helper to compute smooth tile arrival wave in s03b
+function computeFlyingAndLanded(
+  frame: number,
+  groups: Array<{ startIdx: number; count: number; startFrame: number; interval: number; flightDur: number }>
+): { landed: number; flying: FlyingTileSpec[] } {
+  let landed = 0;
+  const flying: FlyingTileSpec[] = [];
+  for (const g of groups) {
+    for (let k = 0; k < g.count; k++) {
+      const idx = g.startIdx + k;
+      const t0 = g.startFrame + k * g.interval;
+      const t1 = t0 + g.flightDur;
+      if (frame >= t1) {
+        landed = Math.max(landed, idx + 1);
+      } else if (frame >= t0) {
+        flying.push({ index: idx, progress: (frame - t0) / g.flightDur });
+      }
+    }
+  }
+  return { landed, flying };
+}
+
+// Clamp screen-space label inside safe margins (x 96..1824, y 54..1026)
+function clampX(x: number, halfW = 0): number {
+  return Math.max(96 + halfW, Math.min(1824 - halfW, x));
+}
+function clampY(y: number, h = 56): number {
+  const boxH = Math.ceil(h * 1.05) + 2;
+  return Math.max(54, Math.min(1026 - boxH, y));
+}
+
+// Damped settle easing with a small tactile bounce for the halfway mark crossing into gold
+function easeSlideWithBounce(u: number): number {
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+  if (u < 0.78) {
+    return easeInOutCubic(u / 0.78) * 1.055;
+  }
+  const t = (u - 0.78) / 0.22;
+  return 1 + 0.055 * Math.cos(t * Math.PI * 1.5) * (1 - t);
+}
+
+// Shared bottom-aligned zoom camera focusing the tile row while keeping ALL 8 flowers inside frame
+const CAM_TILES: CameraState = { scale: 1.06, cx: 985, cy: 1080 - 540 / 1.06 };
+// Dramatic 1.42x camera on the shortened 70-tile row (x=136..1115, center=626) for the "Half" crossing (s07c)
+const CAM_HALFWAY: CameraState = { scale: 1.42, cx: 650, cy: 1080 - 540 / 1.42 };
+// Peak framing for s07b: ALL 8 pots remain WHOLE inside frame (none cut by left/right/bottom edges!)
+const CAM_PEAK_START: CameraState = { scale: 1.04, cx: 960, cy: 525 };
+const CAM_PEAK_END: CameraState = { scale: 1.09, cx: 960, cy: 505 };
+// Shared seam values between s07b end and s07c start
+const POT6_S07B_END_FRAC = 1.0;
+const POT6_S07B_END_BLOOM = 1.0;
+const POT6_S07B_END_TILT = 0;
+
+// ------------------------------------------------------------------ s01 (Hook — flat slightly tired afternoon, dry plants ALIVE!)
+const s01: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const pullStart = at("tall", { offsetSec: -0.25 });
+  const pullEnd = at("sprinkler soaks", { offsetSec: 0.35 });
+  const missFrame = at("misses the rest");
+
+  // Start close (2.35x) on pot 8 (shortest flower, pale cracked dry soil, healthy green/coral, blossom 88%, nodding 4 deg)
+  const camClose: CameraState = { scale: 2.35, cx: POT_X[7], cy: heightCmToY(H1[7] * 0.52) };
+  const tPull = easeInOutCubic(progress(frame, pullStart, Math.max(30, pullEnd - pullStart)));
+  const camera = lerpCam(camClose, CAM_FULL, tPull);
+
+  // Stray drop outside pot 8 visible during opening close-up, fades once camera pulls out
+  const strayDropPot8 = false; // Director, 00:12: no drop beside a dry pot
+  // Nozzle 4 drips at border right when "misses the rest" is spoken
+  const dripNozzleIdx = frame >= missFrame - 12 ? 3 : null;
+  const idleDrift = progress(frame, pullEnd, durationInFrames - pullEnd);
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      flatAfternoon={1}
+      coolDusk={0}
+      warmMorning={0}
+      sunX={0.22 + idleDrift * 0.04}
+      heightsCm={H1}
+      soilWet={WATERED_FIRST}
+      dryDroopDeg={4}
+      dryHalfShade={0}
+      waterActive={WATERED_FIRST}
+      dripNozzleIdx={dripNozzleIdx}
+      strayDropPot8={strayDropPot8}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ title_card
+const title_card: React.FC = () => <BrandTitle />;
+
+// ------------------------------------------------------------------ s02 (Full bench: NO bar/camera move; 8 gold beads at 40+A + 8 blue arrows to tips!)
+const s02: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const fSeeds = at("came with the seeds");
+  const fInherited = at("Some plants inherited");
+  const fRest = at("The rest came");
+  const fWatered = at("who got watered", { offsetSec: -0.2 });
+  const fShare = at("what share goes");
+
+  // Spray gently runs on pots 1-4; flares on "like who got watered", fades smoothly before "Heritability asks"
+  const baseWater = 0.55 * fadeOut(frame, fRest - 18, 30);
+  const surgeWater = fadeIn(frame, fWatered - 14, 10) * fadeOut(frame, fWatered + 42, 30);
+  const leftSpray = Math.max(baseWater, surgeWater * 1.0);
+  const waterActive = WATERED_FIRST.map((w) => w * leftSpray);
+
+  // 8 gold beads arrive one after another from left to right on "came with the seeds"
+  const beadProgress = H1.map((_, i) => easeOutCubic(progress(frame, fSeeds + i * 4, 12)));
+
+  // 8 blue arrow lines grow from every bead up/down to that plant's tip height on "The rest came from where each pot stands"
+  const blueProgress = H1.map((_, i) => easeOutCubic(progress(frame, fRest + i * 3, 22)));
+
+  // On "like who got watered", the four blue lines on watered pots 1..4 flare once
+  const flareU = progress(frame, fWatered, 28);
+  const flareAmt = flareU > 0 && flareU < 1 ? Math.sin(flareU * Math.PI) : 0;
+  const blueFlare = WATERED_FIRST.map((w) => w * flareAmt);
+
+  // On "what share goes with the genes", the eight gold beads brighten together and the blue lines step back to half strength
+  const shareT = easeInOutCubic(progress(frame, fShare, 22));
+  const blueOpacity = lerp(1, 0.5, shareT);
+
+  // All beads, blue lines, and both labels fade out cleanly at the end of s02
+  const allFadeOut = fadeOut(frame, durationInFrames - 22, 18);
+  const inhOp = fadeIn(frame, fInherited, 12) * allFadeOut;
+  const surrOp = fadeIn(frame, fRest + 8, 12) * allFadeOut;
+
+  // Choose pot 6's bead (bx=1218, by=217.5) for "Inherited": pure empty window pane to its left above pot 5!
+  const inhBeadX = POT_X[5] - 62;
+  const inhBeadY = heightCmToY(AVG_RUN1 + A[5]);
+  const inhLblRightX = 1132;
+  const inhLblY = 148;
+
+  // Choose pot 8's blue line (bx=1648, y=380..488) for "Surroundings": clear window pane above-left between pots 6 & 8? Wait:
+  // Pot 7 blossom is at (1495, 350). Above-right of pot 7 / above pot 8 (y=240..310, x=1560..1815) is pure clear window pane!
+  const surrLineX = POT_X[7] - 62;
+  const surrMidY = (heightCmToY(AVG_RUN1 + A[7]) + heightCmToY(H1[7])) / 2;
+  const surrLblX = 1690;
+  const surrLblY = 232;
+
+  const labels: ScreenLabel[] = [];
+  if (inhOp > 0.02) {
+    labels.push({
+      id: "s02-inherited",
+      text: "Inherited",
+      x: inhLblRightX,
+      y: inhLblY,
+      size: 46,
+      weight: 700,
+      align: "right",
+      color: PALETTE.goldDark,
+      opacity: inhOp,
+      softWash: true,
+      leader: {
+        fromX: inhLblRightX + 12,
+        fromY: inhLblY + 26,
+        toX: inhBeadX - 13,
+        toY: inhBeadY - 4,
+      },
+    });
+  }
+  if (surrOp > 0.02) {
+    labels.push({
+      id: "s02-surroundings",
+      text: "Surroundings",
+      x: clampX(surrLblX, 150),
+      y: surrLblY,
+      size: 46,
+      weight: 700,
+      align: "center",
+      color: PALETTE.blueDark,
+      opacity: surrOp,
+      softWash: true,
+      leader: {
+        fromX: 1705,
+        fromY: surrLblY + 58,
+        toX: surrLineX + 8,
+        toY: surrMidY + 10,
+      },
+    });
+  }
+
+  return (
+    <World
+      camera={CAM_FULL}
+      globalFrame={globalFrame}
+      flatAfternoon={1}
+      coolDusk={0}
+      warmMorning={0}
+      sunX={0.26}
+      heightsCm={H1}
+      soilWet={WATERED_FIRST}
+      dryDroopDeg={4}
+      dryHalfShade={0}
+      waterActive={waterActive}
+      avgCm={AVG_RUN1}
+      avgLineProgress={0}
+      avgLineOpacity={0}
+      ribbonOpacity={0}
+      groupBeads={{
+        opacity: allFadeOut,
+        beadProgress,
+        blueProgress,
+        blueFlare,
+        goldBrighten: shareT,
+        blueOpacity,
+      }}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s03 (Variance: ticks wave L->R; equal dotted outlines + 45% dim; ticks -> 0 -> back!)
+const s03: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const fNeed = at("you need a number");
+  const fSame = at("If every stem");
+  const fZero = at("it would be zero");
+  const fSpread = at("The more the heights");
+  const fBigger = at("the bigger it gets");
+
+  // No ribbons after s02 — all 8 ticks step forward cleanly!
+
+  // Ticks of all eight step forward one after another, left to right, on "you need a number for how different the heights are"
+  const tickHighlight = H1.map((_, i) => {
+    const t0 = fNeed + i * 7;
+    const u = progress(frame, t0, 22);
+    if (u <= 0 || u >= 1) return 0;
+    return Math.sin(u * Math.PI);
+  });
+
+  // Equal-height pale dotted outlines + dark layer dimming real plants to 45% brightness
+  const eqIn = easeInOutCubic(progress(frame, fSame, 26));
+  const eqOut = easeInOutCubic(progress(frame, fSpread, 22));
+  const equalAmt = eqIn * (1 - eqOut);
+
+  // Ticks shrink to nothing right on "it would be zero", grow back on "The more the heights spread out"
+  const tickShrink = easeInOutCubic(progress(frame, fZero - 22, 22));
+  const tickGrow = easeInOutCubic(progress(frame, fSpread + 4, 26));
+  const tickLengthFactor = frame < fSpread ? 1 - tickShrink : tickGrow;
+
+  // Camera eases slightly in during the comparison, then eases out on "the bigger it gets"
+  const camIn = easeInOutCubic(progress(frame, fNeed - 10, 42));
+  const camOut = easeInOutCubic(progress(frame, fBigger - 8, Math.max(24, durationInFrames - (fBigger - 8))));
+  const camMid: CameraState = { scale: 1.07, cx: 960, cy: 520 };
+  const camera = lerpCam(CAM_FULL, camMid, camIn * (1 - camOut));
+
+  // Label "Average" and its line enter in s03!
+  const avgLineProg = easeInOutCubic(progress(frame, 0, 26));
+  const avgLineOp = fadeIn(frame, 0, 10);
+  const avgLblOp = fadeIn(frame, 10, 12);
+  const sAvg = worldToScreen(camera, 1800, heightCmToY(AVG_RUN1) - 68);
+  const labels: ScreenLabel[] = [
+    {
+      id: "s03-avg",
+      text: "Average",
+      x: clampX(sAvg.x, 0),
+      y: clampY(sAvg.y, 48),
+      size: 46,
+      weight: 700,
+      align: "right",
+      color: PALETTE.charcoal,
+      duskColor: PALETTE.cream,
+      opacity: avgLblOp,
+      softWash: true,
+    },
+  ];
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      flatAfternoon={1}
+      coolDusk={0}
+      warmMorning={0}
+      duskText={equalAmt}
+      sunX={0.27}
+      heightsCm={H1}
+      soilWet={WATERED_FIRST}
+      dryDroopDeg={4}
+      dryHalfShade={0}
+      avgCm={AVG_RUN1}
+      avgLineProgress={avgLineProg}
+      avgLineOpacity={avgLineOp}
+      tickLengthFactor={tickLengthFactor}
+      tickHighlight={tickHighlight}
+      equalOutlineOpacity={equalAmt}
+      equalDimOpacity={equalAmt}
+      ribbonOpacity={0}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s03b (Bed laid L->R, 40 gold tiles, 60 blue tiles, gap on "30 uneven water" -> two labels + drop, first 30 nod on "light and soil")
+const s03b: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const fComesTo = at("comes to");
+  const fMadeUp = at("made");
+  const fForty = at("units go with", { offsetSec: -0.25 });
+  const fInherited = at("plants inherited", { offsetSec: -0.35 });
+  const fSixty = at("The other");
+  const fUnevenWater = at("with uneven water", { offsetSec: -0.2 });
+  const fLightSoil = at("light and soil");
+
+  // Empty bed of 100 slots laid into bench front from left to right on "Say this bench comes to one hundred units"
+  const bedStart = Math.max(0, fComesTo - 8);
+  const bedDur = Math.max(40, fMadeUp + 12 - bedStart);
+  const tilesBedProgress = easeInOutCubic(progress(frame, bedStart, bedDur));
+
+  // Tile drop-in waves: 40 gold tiles -> 60 blue tiles (60 tiles over 60 frames = 5 per 5 frames, zero jump risk!)
+  const goldSpan = Math.max(46, fSixty - fForty - 28);
+  const blueSpan = 60;
+  const blueStart = fSixty;
+  const { landed, flying } = computeFlyingAndLanded(frame, [
+    { startIdx: 0, count: TILES_GOLD, startFrame: fForty, interval: goldSpan / TILES_GOLD, flightDur: 16 },
+    { startIdx: TILES_GOLD, count: TILES_BLUE_RUN1, startFrame: blueStart, interval: blueSpan / TILES_BLUE_RUN1, flightDur: 14 },
+  ]);
+
+  if (landed < 0 || landed > TOTAL_RUN1) {
+    throw new Error(`[pf-quantitative-genetics-1] s03b invalid landed count: ${landed}`);
+  }
+  if (frame >= fForty && tilesBedProgress < 0.999) {
+    throw new Error(`[pf-quantitative-genetics-1] s03b tile bed must be complete before tiles drop (bed=${tilesBedProgress})`);
+  }
+
+  // Gold tiles glow briefly once on "the genes the plants inherited"
+  const pulseU = progress(frame, fInherited, 34);
+  const goldPulseGlow = pulseU > 0 && pulseU < 1 ? Math.sin(pulseU * Math.PI) : 0;
+
+  // On "thirty with uneven water" the last thirty tiles slide 12 px right as one piece
+  const waterGapPx = WATER_GAP_PX * easeInOutCubic(progress(frame, fUnevenWater, 16));
+
+  // On "light and soil" the first thirty blue tiles (40..69) nod
+  const blueTileNod = (idx: number): number => {
+    if (idx < TILES_GOLD || idx >= TILES_GOLD + TILES_BLUE_RUN2) return 0;
+    const t0 = fLightSoil + (idx - TILES_GOLD) * 0.9;
+    const u = progress(frame, t0, 16);
+    if (u <= 0 || u >= 1) return 0;
+    return Math.sin(u * Math.PI) * 11;
+  };
+
+  const madeUpOp = fadeIn(frame, fMadeUp - 4, 12);
+  const counterOp = fadeIn(frame, fForty, 10);
+  const goldLblOp = fadeIn(frame, fForty + goldSpan * 0.75, 10);
+  const blue60Op = fadeIn(frame, blueStart + blueSpan * 0.65, 10) * fadeOut(frame, fUnevenWater - 4, 10);
+  const splitLblOp = fadeIn(frame, fUnevenWater + 6, 10);
+
+  const labels: ScreenLabel[] = [];
+  if (madeUpOp > 0.02) {
+    labels.push({
+      id: "s03b-madeup",
+      text: "Made-up numbers",
+      x: 1820,
+      y: 870,
+      size: 38,
+      weight: 700,
+      align: "right",
+      color: PALETTE.inkMuted,
+      opacity: madeUpOp,
+    });
+  }
+  if (counterOp > 0.02) {
+    labels.push({
+      id: "s03b-total",
+      x: tileRowRightX(TOTAL_RUN1, waterGapPx) + 24,
+      y: TILE_Y + 2,
+      size: 46,
+      weight: 700,
+      align: "left",
+      color: PALETTE.ink,
+      opacity: counterOp,
+      counter: { name: "total", value: landed, total: TOTAL_RUN1, suffix: " units" },
+    });
+  }
+  if (goldLblOp > 0.02) {
+    labels.push({
+      id: "s03b-gold",
+      text: "40 inherited",
+      x: GROUP_CENTERS.gold,
+      y: TILE_Y + TILE_H + 16,
+      size: 44,
+      weight: 700,
+      align: "center",
+      color: PALETTE.goldDark,
+      opacity: goldLblOp,
+      fixedReason: "named count of 40 inherited gold tiles once placed",
+    });
+  }
+  if (blue60Op > 0.02) {
+    labels.push({
+      id: "s03b-blue",
+      text: "60 surroundings",
+      x: GROUP_CENTERS.blue60,
+      y: TILE_Y + TILE_H + 16,
+      size: 44,
+      weight: 700,
+      align: "center",
+      color: PALETTE.blueDark,
+      opacity: blue60Op,
+      fixedReason: "named count of 60 surroundings blue tiles once placed",
+    });
+  }
+  if (splitLblOp > 0.02) {
+    labels.push(
+      {
+        id: "s03b-lightsoil",
+        text: "30 light and soil",
+        x: GROUP_CENTERS.blue30,
+        y: TILE_Y + TILE_H + 16,
+        size: 44,
+        weight: 700,
+        align: "center",
+        color: PALETTE.blueDark,
+        opacity: splitLblOp,
+        fixedReason: "named count of 30 light and soil blue tiles",
+      },
+      {
+        id: "s03b-water30",
+        text: "30 uneven water",
+        x: GROUP_CENTERS.water30 + waterGapPx,
+        y: TILE_Y + TILE_H + 16,
+        size: 44,
+        weight: 700,
+        align: "center",
+        color: PALETTE.blueDark,
+        opacity: splitLblOp,
+        waterDrop: true,
+        fixedReason: "named count of 30 uneven water blue tiles",
+      }
+    );
+  }
+
+  return (
+    <World
+      camera={CAM_FULL}
+      globalFrame={globalFrame}
+      flatAfternoon={1}
+      coolDusk={0}
+      warmMorning={0}
+      sunX={0.28}
+      heightsCm={H1}
+      soilWet={WATERED_FIRST}
+      dryDroopDeg={4}
+      dryHalfShade={0}
+      avgCm={AVG_RUN1}
+      avgLineProgress={1}
+      avgLineOpacity={1}
+      ribbonOpacity={0}
+      tilesVisible={tilesBedProgress > 0.005}
+      tilesCount={landed}
+      tilesShowRest
+      tilesBedProgress={tilesBedProgress}
+      waterGapPx={waterGapPx}
+      blueTileNod={blueTileNod}
+      goldGlow={goldPulseGlow * 0.55}
+      flyingTiles={flying}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s04 (Gold rises 26 px, "Heritability = 40 / 100 = 0.40" 56 px, brass "Half" walks in -> hold 1 s; water gap stays!)
+const s04: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const fHere = at("here is");
+  const fOr = at("or");
+  const fLittle = at("a little less", { offsetSec: -0.2 });
+
+  // Gentle camera move down to tiles keeping ALL 8 flowers wholly inside frame
+  const camT = easeInOutCubic(progress(frame, 0, 56));
+  const camera = lerpCam(CAM_FULL, CAM_TILES, camT);
+
+  // On "forty out of one hundred", gold rises 26 px as one piece (unhurried 30-frame lift)
+  const goldLiftPx = 26 * easeOutCubic(progress(frame, fHere, 30));
+
+  // On "or" ("0.40"), the 60 blue tiles step back to a deeper slate-blue so the 40 gold stands out clearly as the numerator.
+  const blueFocusDim = easeInOutCubic(progress(frame, fOr, 22));
+
+  // Gap stays until s05!
+  const waterGapPx = WATER_GAP_PX;
+
+  // On "a little less than half", brass mark with label "Half" walks in from right end of 100-tile row to exact middle (50 tiles)
+  const halfWalk = easeInOutCubic(progress(frame, fLittle, 26));
+  const halfOp = fadeIn(frame, fLittle - 2, 10);
+  const startMarkX = tileRowRightX(TOTAL_RUN1, waterGapPx);
+  const endMarkX = tileRowMidX(TOTAL_RUN1, 0); // exact split between tile 49 and tile 50!
+  const halfMarkX = lerp(startMarkX, endMarkX, halfWalk);
+  const halfCount = lerp(TOTAL_RUN1 * 2, TOTAL_RUN1, halfWalk);
+  const halfIdxPos = halfCount / 2;
+
+  // As the pointer sweeps across tiles 50..99, each blue tile restores to full color, leaving the 10-tile gap (40..49) highlighted!
+  const blueTileDim = (idx: number): number => {
+    if (idx < TILES_GOLD || idx >= TOTAL_RUN1) return 0;
+    if (frame < fLittle) return blueFocusDim;
+    const restored = idx >= halfIdxPos ? Math.min(1, (idx - halfIdxPos) / 6 + 0.35) : 0;
+    return blueFocusDim * (1 - restored);
+  };
+  const gapOp = fadeIn(frame, fLittle + 18, 10);
+
+  if (Math.abs(TILES_GOLD / TOTAL_RUN1 - 0.4) > 1e-6 || Math.abs(H2_RUN1 - 0.4) > 1e-6) {
+    throw new Error("[pf-quantitative-genetics-1] s04 ratio mismatch");
+  }
+
+  // Group labels must be completely gone before "Heritability = 40 / 100 = 0.40" appears
+  const groupsOp = fadeOut(frame, fOr - 14, 12);
+  const eqOp = fadeIn(frame, fOr + 2, 10);
+  const totalOp = fadeOut(frame, fLittle - 18, 10);
+
+  // Screen positions tracked outside camera (on pure smooth wood!)
+  const sTotal = worldToScreen(camera, tileRowRightX(TOTAL_RUN1, waterGapPx) + 24, TILE_Y + 4);
+  const sGold = worldToScreen(camera, GROUP_CENTERS.gold, TILE_Y + TILE_H + 16);
+  const sLightSoil = worldToScreen(camera, GROUP_CENTERS.blue30, TILE_Y + TILE_H + 16);
+  const sWater30 = worldToScreen(camera, GROUP_CENTERS.water30 + waterGapPx, TILE_Y + TILE_H + 16);
+  const sRowMid = worldToScreen(camera, tileRowMidX(TOTAL_RUN1, waterGapPx), TILE_Y + TILE_H);
+  const sHalf = worldToScreen(camera, halfMarkX, TILE_Y - 26);
+
+  const labels: ScreenLabel[] = [
+    {
+      id: "s04-madeup",
+      text: "Made-up numbers",
+      x: 1820,
+      y: 870,
+      size: 38,
+      weight: 700,
+      align: "right",
+      color: PALETTE.inkMuted,
+      opacity: fadeOut(frame, fHere - 2, 10),
+    },
+  ];
+  if (totalOp > 0.02) {
+    labels.push({
+      id: "s04-total",
+      x: clampX(sTotal.x, 0),
+      y: clampY(sTotal.y, 46),
+      size: 46,
+      weight: 700,
+      align: "left",
+      color: PALETTE.ink,
+      opacity: totalOp,
+      counter: { name: "total", value: TOTAL_RUN1, suffix: " units" },
+    });
+  }
+  if (groupsOp > 0.02) {
+    labels.push(
+      {
+        id: "s04-gold",
+        text: "40 inherited",
+        x: clampX(sGold.x, 150),
+        y: clampY(sGold.y, 44),
+        size: 44,
+        weight: 700,
+        align: "center",
+        color: PALETTE.goldDark,
+        opacity: groupsOp,
+        fixedReason: "named count of 40 inherited gold tiles",
+      },
+      {
+        id: "s04-lightsoil",
+        text: "30 light and soil",
+        x: clampX(sLightSoil.x, 190),
+        y: clampY(sLightSoil.y, 44),
+        size: 44,
+        weight: 700,
+        align: "center",
+        color: PALETTE.blueDark,
+        opacity: groupsOp,
+        fixedReason: "named count of 30 light and soil blue tiles",
+      },
+      {
+        id: "s04-water30",
+        text: "30 uneven water",
+        x: clampX(sWater30.x, 195),
+        y: clampY(sWater30.y, 44),
+        size: 44,
+        weight: 700,
+        align: "center",
+        color: PALETTE.blueDark,
+        opacity: groupsOp,
+        waterDrop: true,
+        fixedReason: "named count of 30 uneven water blue tiles",
+      }
+    );
+  }
+  if (halfOp > 0.02) {
+    labels.push({
+      id: "s04-half",
+      text: "Half",
+      x: clampX(sHalf.x + 30, 56),
+      y: clampY(sHalf.y - 22, 44),
+      size: 44,
+      weight: 700,
+      align: "left",
+      color: PALETTE.brassDark,
+      opacity: halfOp,
+    });
+  }
+  if (eqOp > 0.02) {
+    labels.push({
+      id: "s04-eq",
+      text: "Heritability = 40 / 100 = 0.40",
+      x: clampX(sRowMid.x, 400),
+      y: clampY(sRowMid.y + 14, 56),
+      size: 56,
+      weight: 700,
+      align: "center",
+      color: PALETTE.ink,
+      opacity: eqOp,
+      fixedReason: "heritability ratio computed from 40 gold tiles divided by 100 total tiles",
+    });
+  }
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      flatAfternoon={1}
+      coolDusk={0}
+      warmMorning={0}
+      sunX={0.28}
+      heightsCm={H1}
+      soilWet={WATERED_FIRST}
+      dryDroopDeg={4}
+      dryHalfShade={0}
+      avgCm={AVG_RUN1}
+      avgLineProgress={1}
+      avgLineOpacity={1}
+      ribbonOpacity={0}
+      tilesVisible
+      tilesCount={TOTAL_RUN1}
+      waterGapPx={waterGapPx}
+      goldLiftPx={goldLiftPx}
+      blueTileDim={blueTileDim}
+      gapHighlight={{ fromIdx: TILES_GOLD, toIdx: 50, opacity: gapOp }}
+      halfMarkOpacity={halfOp}
+      halfMarkCount={halfCount}
+      halfMarkX={halfMarkX}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s05 (Backward run starts on "start again"; 8 gold seeds glint 1 s on "the same seeds"; water on all 8)
+const s05: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const fStartAgain = at("start again");
+  const fSameSeeds = at("the same seeds");
+  const fWater = at("same steady water");
+  const fNoGene = at("no gene changes");
+
+  const camT = easeInOutCubic(progress(frame, fStartAgain, 30));
+  const camera = lerpCam(CAM_TILES, CAM_FULL, camT);
+
+  // Light sweeps right to left and drops to cool blue dusk starting on "start again"
+  const duskT = easeInOutCubic(progress(frame, fStartAgain, 42));
+  const sunX = lerp(0.88, 0.08, duskT);
+  const flatAfternoon = 1 - duskT;
+  const coolDusk = duskT;
+  const duskText = duskT;
+
+  const ribFade = fadeOut(frame, fStartAgain, 16);
+  const goldLiftPx = 26 * (1 - easeOutCubic(progress(frame, fStartAgain, 20)));
+  // Gap closes cleanly during the backward run so s05b and s06_hold have NO gap!
+  const waterGapPx = WATER_GAP_PX * (1 - easeInOutCubic(progress(frame, fStartAgain, 26)));
+
+  // Plants sink smoothly back into soil starting on "start again" (complete before "seeds"!)
+  const sinkT = easeInOutCubic(progress(frame, fStartAgain, 34));
+  const heightsCm = H1.map((h) => h * (1 - sinkT));
+  const plantOp = H1.map(() => (sinkT < 0.96 ? 1 - Math.max(0, (sinkT - 0.78) / 0.18) : 0));
+
+  // Eight gold seeds lie on each soil surface and glint for one full second (30 frames) on "the same seeds"
+  const seedIn = fadeIn(frame, fStartAgain + 18, 10);
+  const seedOp = H1.map(() => seedIn);
+  const glintU = progress(frame, fSameSeeds + 6, 30);
+  const seedGlint = glintU > 0 && glintU < 1 ? Math.sin(glintU * Math.PI) : 0;
+
+  // All 8 nozzles open on "same steady water"; pots 5..8 soil darkens over ~1 s
+  const wOn = easeOutCubic(progress(frame, fWater - 4, 18));
+  const waterActive = ALL_ONE.map(() => wOn);
+  const wetDry = easeInOutCubic(progress(frame, fWater, 30));
+  const soilWet = WATERED_FIRST.map((w) => (w === 1 ? 1 : wetDry));
+
+  const tilesDim = easeInOutCubic(progress(frame, fStartAgain, 26));
+
+  const labels: ScreenLabel[] = [
+    {
+      id: "s05-madeup",
+      text: "Made-up numbers",
+      x: 1820,
+      y: 870,
+      size: 38,
+      weight: 700,
+      align: "right",
+      color: PALETTE.inkMuted,
+      duskColor: PALETTE.inkMuted,
+      opacity: fadeOut(frame, fNoGene, 14),
+    },
+  ];
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      flatAfternoon={flatAfternoon}
+      coolDusk={coolDusk}
+      warmMorning={0}
+      duskText={duskText}
+      sunX={sunX}
+      heightsCm={heightsCm}
+      plantOpacity={plantOp}
+      seedOpacity={seedOp}
+      seedGlint={seedGlint}
+      soilWet={soilWet}
+      waterActive={waterActive}
+      avgCm={AVG_RUN1}
+      avgLineProgress={1}
+      avgLineOpacity={ribFade}
+      ribbonOpacity={0}
+      tilesVisible
+      tilesCount={TOTAL_RUN1}
+      tilesDimmed={tilesDim > 0.5}
+      tilesDimAmount={tilesDim}
+      waterGapPx={waterGapPx}
+      goldLiftPx={goldLiftPx}
+      halfMarkOpacity={fadeOut(frame, fStartAgain, 20)}
+      halfMarkCount={TOTAL_RUN1}
+      halfMarkX={tileRowMidX(TOTAL_RUN1, 0)}
+      labels={labels}
+    />
+  );
+};
+
+// Director, 00:10: the three answers the voice offers stand under the row, each from its own spoken word until the answer.
+const CHOICES: Array<[string, string, number]> = [["falls", "Falls", 500], ["same", "Stays the same", 960], ["rises", "Rises", 1420]];
+const choiceLabels = (scene: string, ops: number[]): ScreenLabel[] =>
+  CHOICES.map(([k, text, x], i) => ({
+    id: `${scene}-${k}`,
+    text,
+    x,
+    y: clampY(969, 46),
+    size: 46,
+    weight: 700,
+    align: "center" as const,
+    color: PALETTE.cream,
+    duskColor: PALETTE.cream,
+    softDarkEdge: true,
+    opacity: ops[i],
+  }));
+
+// ------------------------------------------------------------------ s05b (Row dimmed alike, NO gap, NO mark, NO labels except "?" over middle!)
+const s05b: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const fInherited = at("inherited differences");
+  const fFalls = at("fall");
+
+  // Eight gold seeds glint once in their pots on "The inherited differences are still there"
+  const glintU = progress(frame, fInherited, 28);
+  const seedGlint = glintU > 0 && glintU < 1 ? Math.sin(glintU * Math.PI) : 0;
+
+  const fStay = at("stay the same");
+  const fRise = at("or rise");
+  const labels: ScreenLabel[] = choiceLabels("s05b", [fFalls, fStay, fRise].map((f) => fadeIn(frame, f - 2, 10)));
+
+  return (
+    <World
+      camera={CAM_FULL}
+      globalFrame={globalFrame}
+      flatAfternoon={0}
+      coolDusk={1}
+      warmMorning={0}
+      duskText={1}
+      sunX={0.1}
+      heightsCm={ALL_ZERO}
+      plantOpacity={ALL_ZERO}
+      seedOpacity={ALL_ONE}
+      seedGlint={seedGlint}
+      soilWet={ALL_ONE}
+      waterActive={ALL_ONE}
+      tilesVisible
+      tilesCount={TOTAL_RUN1}
+      tilesDimmed
+      waterGapPx={0}
+      waterTilesDimExtra={0}
+      halfMarkOpacity={0}
+      halfMarkCount={TOTAL_RUN1}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s06_hold (5 s silent hold — row dimmed alike, NO gap, NO mark, NO labels except "?" over middle!)
+const s06_hold: React.FC = () => {
+  const { globalFrame, durationSec } = useScene();
+
+  const labels: ScreenLabel[] = choiceLabels("s06", [1, 1, 1]);
+
+  return (
+    <World
+      camera={CAM_FULL}
+      globalFrame={globalFrame}
+      flatAfternoon={0}
+      coolDusk={1}
+      warmMorning={0}
+      duskText={1}
+      sunX={0.1 + Math.sin(globalFrame * 0.015) * 0.015}
+      heightsCm={ALL_ZERO}
+      plantOpacity={ALL_ZERO}
+      seedOpacity={ALL_ONE}
+      soilWet={ALL_ONE}
+      waterActive={ALL_ONE}
+      tilesVisible
+      tilesCount={TOTAL_RUN1}
+      tilesDimmed
+      waterGapPx={0}
+      waterTilesDimExtra={0}
+      halfMarkOpacity={0}
+      halfMarkCount={TOTAL_RUN1}
+      labels={labels}
+      overlay={<CountdownRing durationSec={durationSec} color={PALETTE.cream} trackColor="rgba(251, 246, 235, 0.28)" />}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s07 ("It rises." -> sprouts break soil; tiles fade out for peak!)
+const s07: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const fRises = at("Rises");
+
+  const qOut = fadeOut(frame, 0, 10);
+  const risesIn = fadeIn(frame, Math.max(0, fRises - 4), 8);
+  const risesOut = fadeOut(frame, durationInFrames - 12, 12);
+  const tilesFade = fadeOut(frame, 4, Math.max(16, durationInFrames - 14));
+
+  const sproutGrow = easeOutCubic(progress(frame, fRises, Math.max(12, durationInFrames - fRises)));
+  const heightsCm = H2.map(() => 6.4 * sproutGrow);
+  const sproutMode = ALL_ONE.map(() => true);
+  const seedOp = H2.map(() => 1 - sproutGrow);
+
+  const camT = easeInOutCubic(progress(frame, fRises, Math.max(16, durationInFrames - fRises)));
+  const camera = lerpCam(CAM_FULL, CAM_PEAK_START, camT);
+
+  const labels: ScreenLabel[] = [];
+  if (qOut > 0.02) {
+    labels.push(...choiceLabels("s07", [qOut * 0.6, qOut * 0.6, qOut]));
+  }
+  if (risesIn * risesOut > 0.02) {
+    labels.push({
+      id: "s07-rises",
+      text: "Rises",
+      x: 960,
+      y: 268,
+      size: 84,
+      weight: 700,
+      color: "#ffdf9e",
+      duskColor: "#ffdf9e",
+      softWash: true,
+      opacity: risesIn * risesOut,
+    });
+  }
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      flatAfternoon={0}
+      coolDusk={lerp(1, 0.85, camT)}
+      warmMorning={lerp(0, 0.14, camT)}
+      duskText={1}
+      sunX={lerp(0.1, 0.05, camT)}
+      heightsCm={heightsCm}
+      sproutMode={sproutMode}
+      seedOpacity={seedOp}
+      soilWet={ALL_ONE}
+      waterActive={ALL_ONE.map(() => fadeOut(frame, fRises, 30))}
+      tilesVisible={tilesFade > 0.01}
+      tilesCount={TOTAL_RUN1}
+      tilesDimmed
+      waterGapPx={0}
+      waterTilesDimExtra={0}
+      tilesOpacity={tilesFade}
+      halfMarkOpacity={0}
+      halfMarkCount={TOTAL_RUN1}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s07b (Silent 3 s growth — nobody is a runt! All 8 start together in proportion; pot 6 keeps going 0.5 s longer & ends above them; ALL pots whole!)
+const s07b: React.FC = () => {
+  const { frame, globalFrame, durationInFrames } = useScene();
+  const p = frame / Math.max(1, durationInFrames - 1);
+
+  const sunT = easeInOutCubic(p);
+  const coolDusk = lerp(0.85, 0, Math.min(1, p * 1.15));
+  const warmMorning = lerp(0.14, 1.0, sunT);
+  const sunX = lerp(0.02, 0.58, sunT);
+
+  // All 8 start together at p=0 using the exact same smooth growth curve (Math.sin(t*pi/2)):
+  // Neighbors finish at p=0.72 (2.16 s); pot 6 keeps going 0.51 s longer to p=0.89 (2.67 s) and ends tallest above them!
+  const heightsCm = H2.map((targetH, i) => {
+    const endP = i === 5 ? 0.89 : 0.72;
+    const u = Math.max(0, Math.min(1, p / endP));
+    const t = Math.sin((u * Math.PI) / 2);
+    return lerp(6.4, targetH, t);
+  });
+
+  const sproutMode = heightsCm.map((h) => h < 9.5);
+  const bloomOpen = heightsCm.map((_, i) => {
+    const endP = i === 5 ? 0.89 : 0.72;
+    return easeOutCubic(progress(p, 0.25, endP - 0.25));
+  });
+  const tiltDeg = heightsCm.map((_, i) => (i === 5 ? lerp(-2.2, POT6_S07B_END_TILT, easeOutCubic(p)) : 0));
+
+  const camera = lerpCam(CAM_PEAK_START, CAM_PEAK_END, easeInOutCubic(p));
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      flatAfternoon={0}
+      coolDusk={coolDusk}
+      warmMorning={warmMorning}
+      sunX={sunX}
+      heightsCm={heightsCm}
+      sproutMode={sproutMode}
+      plantTiltDeg={tiltDeg}
+      bloomOpen={bloomOpen}
+      soilWet={ALL_ONE}
+      tilesVisible={false}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s07c (Bands alone->both 1.5s+ NO posts; tiles back w/ gap & 2 labels, 30 lift off on "are gone"; NO mark on "40 out of 70"; equations in empty right board; THEN mark walks in from right to middle of 70 & holds 1s+!)
+const s07c: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const fWaterEnd = at("even water", { end: true });
+  const fThirty = at("units", { offsetSec: -0.4 });
+  const fAre = at("are gone");
+  const fGone = at("gone");
+  const fFromLight = at("from light");
+  const fSoilEnd = at("soil", { end: true });
+  const fNeverMoved = at("never moved");
+  const fOutOf = at("out of", { offsetSec: -0.3 });
+  const fAbout = at("about");
+  const fTheSame = at("The same");
+
+  // Seamless start from s07b
+  const finishDur = Math.max(24, fWaterEnd);
+  const finishT = easeOutCubic(progress(frame, 0, finishDur));
+  const heightsCm = H2.map((targetH, i) =>
+    i === 5 ? lerp(6.4 + (targetH - 6.4) * POT6_S07B_END_FRAC, targetH, finishT) : targetH
+  );
+  const bloomOpen = H2.map((_, i) =>
+    i === 5 ? lerp(POT6_S07B_END_BLOOM, 1.0, easeOutCubic(progress(frame, 0, Math.max(20, finishDur - 4)))) : 1
+  );
+  const plantTiltDeg = H2.map((_, i) => (i === 5 ? lerp(POT6_S07B_END_TILT, 0, finishT) : 0));
+
+  // Camera: pull smoothly back to CAM_FULL (0..32); hold CAM_FULL so right board has full room for 56 px equation;
+  // zoom smoothly to CAM_HALFWAY ONLY on "The same forty units are now more than half"!
+  const pullBack = easeInOutCubic(progress(frame, 0, 32));
+  const zoomHalfIn = easeInOutCubic(progress(frame, fTheSame - 14, 24));
+  const camera = zoomHalfIn > 0.001 ? lerpCam(CAM_FULL, CAM_HALFWAY, zoomHalfIn) : lerpCam(CAM_PEAK_END, CAM_FULL, pullBack);
+
+  // Full-width height bands (NO left posts!):
+  // 1) Last time's dashed band shown ALONE for > 1 full second (frame 0..34 = 1.13 s)
+  // 2) Today's solid band draws left to right (frame 34..54 = 0.67 s)
+  // 3) BOTH stay fully drawn together through frame 108 (54..108 = 1.80 s >= 1.5 s!), zero ticks and zero average line!
+  const h1Min = Math.min(...H1);
+  const h1Max = Math.max(...H1);
+  const h2Min = Math.min(...H2);
+  const h2Max = Math.max(...H2);
+  if (h2Max - h2Min >= h1Max - h1Min) {
+    throw new Error(
+      `[pf-quantitative-genetics-1] s07c height band assertion failed: today (${(h2Max - h2Min).toFixed(2)} cm) >= last time (${(h1Max - h1Min).toFixed(2)} cm)`
+    );
+  }
+  const bandFadeOut = fadeOut(frame, fThirty - 2, 12);
+  const oldBandOp = fadeIn(frame, 0, 8) * bandFadeOut;
+  const newBandProg = easeInOutCubic(progress(frame, 34, 20));
+  const newBandOp = fadeIn(frame, 33, 6) * bandFadeOut;
+  const avgOp = fadeIn(frame, fThirty + 12, 14);
+
+  // On "The thirty units", full row of 100 comes back WITH its 12 px gap and its two labels!
+  const tilesOp = fadeIn(frame, fThirty - 2, 10);
+  const waterGapPx = WATER_GAP_PX;
+
+  // On "are gone", the piece "30 uneven water" lifts off tile by tile (30 frames = 1 tile/frame <= 6/5 frames!)
+  const removeStart = Math.max(fThirty + 24, fAre - 10);
+  const removeEnd = removeStart + TILES_WATER;
+  const interval = 1;
+  let remaining = TOTAL_RUN1;
+  const steamTiles: SteamTileSpec[] = [];
+  for (let k = 0; k < TILES_WATER; k++) {
+    const idx = TOTAL_RUN1 - 1 - k;
+    const t0 = removeStart + k * interval;
+    if (frame >= t0) {
+      remaining = Math.min(remaining, idx);
+      const sp = (frame - t0) / 18;
+      if (sp < 1) {
+        steamTiles.push({ index: idx, progress: sp });
+      }
+    }
+  }
+  if (remaining < TOTAL_RUN2 || remaining > TOTAL_RUN1) {
+    throw new Error(`[pf-quantitative-genetics-1] s07c invalid remaining tile count: ${remaining}`);
+  }
+  void fGone;
+
+  // Soft sun patch on pots 1..3 ONLY (soft over 360 px!)
+  const sunPatchLeft = fadeIn(frame, fFromLight, 18);
+  void fSoilEnd;
+
+  // First 30 blue tiles nod on "from light and soil"
+  const inHalfShot = frame >= fTheSame - 14;
+  const blueTileNod = (idx: number): number => {
+    if (inHalfShot || idx < TILES_GOLD || idx >= TOTAL_RUN2) return 0;
+    const t0 = fFromLight + (idx - TILES_GOLD) * 1.1;
+    const u = progress(frame, t0, 18);
+    if (u <= 0 || u >= 1) return 0;
+    return Math.sin(u * Math.PI) * 11;
+  };
+
+  // On "forty out of seventy", gold rises 26 px as one piece (stays completely still during "never moved" and the Half shot!)
+  const goldLiftPx = 26 * easeOutCubic(progress(frame, fOutOf, 18));
+
+  // Brass mark is NOT there during "forty out of seventy"!
+  // ONLY on "The same forty units are now more than half" (fTheSame = 514):
+  // mark enters from right end of 70-tile row (1115) and walks to exact middle of 70 (625.5, inside gold!), holds > 1.4 s!
+  const halfSlideU = progress(frame, fTheSame + 4, 30);
+  const halfMarkX = lerp(tileRowRightX(TOTAL_RUN2, 0), tileRowMidX(TOTAL_RUN2, 0), easeSlideWithBounce(halfSlideU));
+  const halfCount = lerp(TOTAL_RUN1, TOTAL_RUN2, easeSlideWithBounce(halfSlideU));
+  const halfOp = fadeIn(frame, fTheSame, 8);
+  void fNeverMoved;
+
+  if (Math.abs(TILES_GOLD / TOTAL_RUN2 - 4 / 7) > 1e-6 || Math.abs(H2_RUN2 - 4 / 7) > 1e-6) {
+    throw new Error("[pf-quantitative-genetics-1] s07c ratio mismatch");
+  }
+
+  // Screen-space labels tracked cleanly outside camera (pure smooth wood!)
+  const sTotal = worldToScreen(camera, tileRowRightX(remaining, remaining > TOTAL_RUN2 ? waterGapPx : 0) + 38, TILE_Y + 2);
+  const sGold = worldToScreen(camera, GROUP_CENTERS.gold, TILE_Y + TILE_H + 16);
+  const sLightSoil = worldToScreen(camera, GROUP_CENTERS.blue30, TILE_Y + TILE_H + 16);
+  const sWater30 = worldToScreen(camera, GROUP_CENTERS.water30 + waterGapPx, TILE_Y + TILE_H + 16);
+  const sHalfBot = worldToScreen(camera, halfMarkX, TILE_Y + TILE_H + 18);
+
+  const hideForHalfShot = fadeOut(frame, fTheSame - 14, 10);
+  const benchLblIn = fadeIn(frame, fThirty, 10);
+  const madeUpOp = benchLblIn * fadeOut(frame, fOutOf - 12, 10) * hideForHalfShot;
+  const totalOp = benchLblIn * fadeOut(frame, fOutOf - 12, 10) * hideForHalfShot;
+  const groupOp = benchLblIn * fadeOut(frame, fOutOf - 12, 10) * hideForHalfShot;
+  // "30 uneven water" leaves WITH its tiles as they lift off!
+  const water30LblOp = benchLblIn * fadeOut(frame, removeStart + 6, 16) * hideForHalfShot;
+
+  // Equations in empty board to the right (x=1140..1824): 56 px main line, gray 44 px old line underneath
+  const eqOp = fadeIn(frame, fOutOf + 10, 12) * hideForHalfShot;
+  const oldOp = fadeIn(frame, fAbout + 8, 12) * hideForHalfShot;
+
+  const labels: ScreenLabel[] = [];
+  if (madeUpOp > 0.02) {
+    labels.push({
+      id: "s07c-madeup",
+      text: "Made-up numbers",
+      x: 1820,
+      y: 870,
+      size: 38,
+      weight: 700,
+      align: "right",
+      color: PALETTE.inkMuted,
+      opacity: madeUpOp,
+    });
+  }
+  if (totalOp > 0.02) {
+    labels.push({
+      id: "s07c-total",
+      x: clampX(sTotal.x, 0),
+      y: clampY(sTotal.y, 46),
+      size: 46,
+      weight: 700,
+      align: "left",
+      color: PALETTE.ink,
+      opacity: totalOp,
+      counter: { name: "total", value: remaining, suffix: " units" },
+    });
+  }
+  if (groupOp > 0.02) {
+    labels.push(
+      {
+        id: "s07c-gold",
+        text: "40 inherited",
+        x: clampX(sGold.x, 150),
+        y: clampY(sGold.y, 44),
+        size: 44,
+        weight: 700,
+        align: "center",
+        color: PALETTE.goldDark,
+        opacity: groupOp,
+        fixedReason: "named count of 40 unchanged inherited gold tiles",
+      },
+      {
+        id: "s07c-lightsoil",
+        text: "30 light and soil",
+        x: clampX(sLightSoil.x, 190),
+        y: clampY(sLightSoil.y, 44),
+        size: 44,
+        weight: 700,
+        align: "center",
+        color: PALETTE.blueDark,
+        opacity: groupOp,
+        fixedReason: "remaining count of 30 light and soil blue tiles",
+      }
+    );
+  }
+  if (water30LblOp > 0.02) {
+    labels.push({
+      id: "s07c-water30",
+      text: "30 uneven water",
+      x: clampX(sWater30.x, 195),
+      y: clampY(sWater30.y, 44),
+      size: 44,
+      weight: 700,
+      align: "center",
+      color: PALETTE.blueDark,
+      opacity: water30LblOp,
+      waterDrop: true,
+      fixedReason: "30 uneven water blue tiles about to lift off",
+    });
+  }
+  if (halfOp > 0.02) {
+    labels.push({
+      id: "s07c-half",
+      text: "Half",
+      x: clampX(sHalfBot.x, 60),
+      y: clampY(sHalfBot.y, 44),
+      size: 44,
+      weight: 700,
+      align: "center",
+      color: PALETTE.brassDark,
+      opacity: halfOp,
+    });
+  }
+  if (eqOp > 0.02) {
+    labels.push({
+      id: "s07c-eq",
+      text: "Heritability = 40 / 70 ≈ 0.57",
+      x: 1820,
+      y: 890,
+      size: 56,
+      weight: 700,
+      align: "right",
+      letterSpacing: "-0.02em",
+      color: PALETTE.ink,
+      opacity: eqOp,
+      fixedReason: "heritability ratio computed from 40 gold tiles divided by 70 total tiles",
+    });
+  }
+  if (oldOp > 0.02) {
+    labels.push({
+      id: "s07c-old",
+      text: "40 / 100 = 0.40",
+      x: 1495,
+      y: 960,
+      size: 44,
+      weight: 700,
+      align: "center",
+      color: "#5e5750",
+      opacity: oldOp,
+      fixedReason: "previous heritability ratio 40/100 before removing watering variance",
+    });
+  }
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      flatAfternoon={0}
+      coolDusk={0}
+      warmMorning={1.0}
+      sunX={0.58}
+      heightsCm={heightsCm}
+      plantTiltDeg={plantTiltDeg}
+      bloomOpen={bloomOpen}
+      soilWet={ALL_ONE}
+      sunPatchLeft={sunPatchLeft}
+      avgCm={AVG_RUN2}
+      avgLineProgress={1}
+      avgLineOpacity={avgOp}
+      ribbonOpacity={0}
+      heightBands={{
+        oldOpacity: oldBandOp,
+        newProgress: newBandProg,
+        newOpacity: newBandOp,
+        oldMinCm: h1Min,
+        oldMaxCm: h1Max,
+        newMinCm: h2Min,
+        newMaxCm: h2Max,
+      }}
+      tilesVisible={tilesOp > 0.01}
+      tilesCount={remaining}
+      tilesOpacity={tilesOp}
+      waterGapPx={waterGapPx}
+      goldLiftPx={goldLiftPx}
+      blueTileNod={blueTileNod}
+      steamTiles={steamTiles}
+      halfMarkOpacity={halfOp}
+      halfMarkCount={halfCount}
+      halfMarkX={halfMarkX}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s08 (One flower in light; bench lifts together; two benches & "?")
+const s08: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const fSingle = at("never the share");
+  const fBetter = at("Better conditions");
+  const fTwoGroups = at("inside one group", { offsetSec: -0.35 });
+  const fWhyTwo = at("why two groups");
+
+  const focusIn = easeInOutCubic(progress(frame, fSingle, 28));
+  const focusOut = easeInOutCubic(progress(frame, fBetter - 16, 26));
+  const focusAmt = focusIn * (1 - focusOut);
+
+  const camPot6: CameraState = { scale: 1.52, cx: POT_X[5], cy: heightCmToY(H2[5] * 0.56) };
+  const camStart = lerpCam(CAM_HALFWAY, CAM_FULL, easeInOutCubic(progress(frame, 0, 36)));
+  const camRise: CameraState = { scale: 1.04, cx: 960, cy: 495 };
+  const riseIn = easeInOutCubic(progress(frame, fBetter, 30));
+  const quickPullBack = easeInOutCubic(progress(frame, fTwoGroups - 15, 15));
+
+  let camera: CameraState = camStart;
+  if (focusAmt > 0.001) {
+    camera = lerpCam(camStart, camPot6, focusAmt);
+  } else if (riseIn > 0.001) {
+    camera = lerpCam(CAM_FULL, camRise, riseIn * (1 - quickPullBack));
+  }
+
+  const ribAndTileFade = fadeOut(frame, fSingle, 18);
+  const goldLiftFade = 26 * (1 - easeOutCubic(progress(frame, 0, 22)));
+
+  // On "Better conditions", all eight and the average line rise by EXACTLY 60 px while a dashed line stays where the average was!
+  const liftCm = (60 / PX_PER_CM) * easeInOutCubic(progress(frame, fBetter, 42));
+  const heightsCm = H2.map((h) => h + liftCm);
+  const avgCm = AVG_RUN2 + liftCm;
+  const ghostAvgOpacity = fadeIn(frame, fBetter, 12);
+
+  // Quick 6-frame swap after 0.5 s pullback
+  const twoBenchMix = progress(frame, fTwoGroups, 6);
+
+  const labels: ScreenLabel[] = [];
+  if (twoBenchMix > 0.5) {
+    const gapOp = fadeIn(frame, Math.min(fWhyTwo - 10, fTwoGroups + 12), 14);
+    labels.push(
+      {
+        id: "s08-avg-l",
+        text: "Average",
+        x: 786,
+        y: 392,
+        size: 46,
+        weight: 700,
+        align: "right",
+        color: PALETTE.charcoal,
+        opacity: gapOp,
+        softWash: true,
+        washWarm: true,
+      },
+      {
+        id: "s08-gap-q",
+        text: "?",
+        x: 1008,
+        y: 508,
+        size: 62,
+        weight: 700,
+        color: PALETTE.ink,
+        opacity: gapOp,
+      }
+    );
+  }
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      flatAfternoon={0}
+      coolDusk={0}
+      warmMorning={1.0}
+      sunX={0.58}
+      heightsCm={heightsCm}
+      soilWet={ALL_ONE}
+      sunPatchLeft={fadeOut(frame, fSingle - 10, 24)}
+      focusPot={focusAmt > 0.01 ? 5 : null}
+      focusStrength={focusAmt}
+      avgCm={avgCm}
+      avgLineProgress={1}
+      avgLineOpacity={1}
+      ghostAvgCm={AVG_RUN2}
+      ghostAvgOpacity={ghostAvgOpacity}
+      ribbonOpacity={0}
+      tilesVisible={ribAndTileFade > 0.01}
+      tilesCount={TOTAL_RUN2}
+      tilesOpacity={ribAndTileFade}
+      goldLiftPx={goldLiftFade}
+      halfMarkOpacity={ribAndTileFade}
+      halfMarkCount={TOTAL_RUN2}
+      twoBenchMix={twoBenchMix}
+      labels={labels}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s09 (Back on one bench; water runs on all 8; last time's row above today's row; zooms to two rows + pot 6 and rests!)
+const s09: React.FC = () => {
+  const { frame, globalFrame, durationInFrames, at } = useScene();
+  const fYes = at("Yes");
+  const fEven = at("Make the surroundings");
+  const fSameDiff = at("the same inherited");
+  const fBigger = at("bigger share", { offsetSec: -0.35 });
+
+  // Crisp 6-frame swap back from two benches to single bench
+  const twoBenchMix = 1 - progress(frame, 0, 6);
+
+  // Today's 70 tiles fade back cleanly
+  const tilesOp = fadeIn(frame, 20, 22);
+
+  // On "Yes": pot 6's blossom turns gently toward the morning light on the left
+  const turnP = easeInOutCubic(progress(frame, fYes, 28));
+  const plantTiltDeg = H2.map((_, i) => (i === 5 ? -2.8 * turnP : 0));
+
+  // On "Make the surroundings more even": ONLY the water runs over all eight (no ribbons!)
+  const sprayOn = easeOutCubic(progress(frame, fEven, 20));
+  const waterActive = ALL_ONE.map(() => sprayOn * 0.42);
+
+  // On "a bigger share of what is left": last time's row (40 gold, 60 blue, 45% opacity, no data-counted) appears directly above today's row!
+  const compareUpperRow = easeInOutCubic(progress(frame, fBigger, 26));
+
+  // Camera goes slowly in on the two rows with pot 6 above them and rests there
+  const zoomStart = Math.max(fSameDiff, fBigger - 24);
+  const zoomEnd = Math.min(durationInFrames - 18, zoomStart + 66);
+  const endZoomT = easeInOutCubic(progress(frame, zoomStart, Math.max(30, zoomEnd - zoomStart)));
+  const camEndTwoRowsPot6: CameraState = { scale: 1.12, cx: 857, cy: 598 };
+  const camera = lerpCam(CAM_FULL, camEndTwoRowsPot6, endZoomT);
+  const goldGlow = Math.max(
+    easeOutCubic(progress(frame, fEven + 20, 24)) * 0.42,
+    compareUpperRow * 0.85
+  );
+
+  return (
+    <World
+      camera={camera}
+      globalFrame={globalFrame}
+      flatAfternoon={0}
+      coolDusk={0}
+      warmMorning={1.0}
+      sunX={lerp(0.56, 0.66, progress(frame, 0, durationInFrames - 1))}
+      heightsCm={H2}
+      plantTiltDeg={plantTiltDeg}
+      soilWet={ALL_ONE}
+      waterActive={waterActive}
+      avgCm={AVG_RUN2}
+      avgLineProgress={1}
+      avgLineOpacity={1}
+      ribbonOpacity={0}
+      tilesVisible={tilesOp > 0.01}
+      tilesCount={TOTAL_RUN2}
+      tilesOpacity={tilesOp}
+      compareUpperRow={compareUpperRow}
+      goldGlow={goldGlow}
+      halfMarkOpacity={tilesOp}
+      halfMarkCount={TOTAL_RUN2}
+      twoBenchMix={twoBenchMix}
+    />
+  );
+};
+
+// ------------------------------------------------------------------ s10_end_card
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s03b,
+  s04,
+  s05,
+  s05b,
+  s06_hold,
+  s07,
+  s07b,
+  s07c,
+  s08,
+  s09,
+  s10_end_card,
+};
+
+export const _SANITY = { PX_PER_CM, TILE_H, TILE_Y, TILES_BLUE_RUN1, TILES_BLUE_RUN2 };
