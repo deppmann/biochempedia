@@ -1,13 +1,13 @@
 ---
 /**
- * HumanHeatBalance — "Can evaporation keep up?" The worked problem of the Skin, Sweat and Human
+ * HumanHeatBalance — "Can evaporation keep up?" The heat balance of the Skin, Sweat and Human
  * Thermoregulation lesson as a sketch. Heat storage S = (M - W) + dry exchange - E, with
  * evaporation E the smallest of the requirement E_req = (M - W) + dry exchange, the maximum
  * the air allows, E_max, and the heat the sweat made could carry (sweat x 2,430 / 3,600). Sweat
  * beyond what evaporates drips and removes no heat. Sweat to evaporate = E x 3,600 / 2,430 (latent heat 2.43 kJ per g);
- * rate of rise = S x 3,600 / (70 kg x specific heat). Defaults reproduce the lesson's worked
- * problem (850 W, 1,259 g per h, 150 W, 2.6 or 2.2 degrees C per hour) and its Predict box
- * (1,300 g per h made = about 880 W if all evaporated). Original, illustrative.
+ * rate of rise = S x 3,600 / (70 kg x specific heat). Defaults are the sketch's own and
+ * store 150 W in a 70 kg adult, 2.6 degrees C per hour, as the lesson's hypothetical cyclist does.
+ * The lesson's worked example is a different, 55 kg runner. Original, illustrative.
  */
 ---
 
@@ -49,7 +49,7 @@
 
   <p class="hhb-why" data-why role="status"></p>
 
-  <p class="hhb-assume">In this sketch every number is illustrative and made up for practice, except the latent heat of evaporating sweat (2.43 kJ per g) and the two specific heats. Fixed, as in the lesson’s worked problem: a 70 kg adult, no respiratory heat loss, 1 g of sweat = 1 mL, uniform body temperature for storage, skin blood flow unchanged. Sweat beyond what the air can take drips and is counted as removing no heat. Invented for the sketch: every gram of sweat evaporates until E_req or E_max is reached, and when E_req is below both limits the surplus is counted as dripping, whereas a real body would sweat less. The rate holds only while the sliders stay fixed; it predicts no real person.</p>
+  <p class="hhb-assume">In this sketch every number is illustrative and made up for practice, except the latent heat of evaporating sweat (2.43 kJ per g) and the two specific heats. Fixed: a 70 kg adult (the mass of the lesson’s hypothetical cyclist; its worked example is a 55 kg runner), no respiratory heat loss, 1 g of sweat = 1 mL, uniform body temperature for storage, skin blood flow unchanged. Sweat beyond what the air can take drips and is counted as removing no heat. Invented for the sketch: every gram of sweat evaporates until E_req or E_max is reached, and when E_req is below both limits the surplus is counted as dripping, whereas a real body would sweat less. The rate holds only while the sliders stay fixed; it predicts no real person.</p>
 
   <p class="hhb-foot">Rule to keep: given enough sweat, evaporation is the smaller of E_req and E_max, and storage is what is left, S = (M − W) + dry exchange − E. Past that point, more sweat only drips. The first two bars share one scale, 0 to 1,200 W; the sweat bar runs 0 to 3,000 g per h.</p>
 </figure>
@@ -58,7 +58,7 @@
   const NS = 'http://www.w3.org/2000/svg';
   const ACCENT = '#0e7c86', ORANGE = '#e57200', INK = '#4b4b55', FAINT = '#b9b9c2', NAVY = '#2b3a67', LIGHT = '#bfe3e6';
   const LATENT = 2430;   // J per g, lesson: 2.43 kJ per g at skin temperature
-  const MASS = 70;       // kg, lesson worked problem
+  const MASS = 70;       // kg, the lesson's hypothetical cyclist
   const MINUS = '−';
   function el(name: string, attrs: Record<string, string | number>): SVGElement {
     const e = document.createElementNS(NS, name);
@@ -134,6 +134,10 @@
       dOut!.textContent = signed(dry) === '' ? '0' : signed(dry);
       eOut!.textContent = n0(emax);
       wOut!.textContent = n0(w);
+      mIn!.setAttribute('aria-valuetext', n0(mw) + ' W');
+      dIn!.setAttribute('aria-valuetext', (signed(dry) || '0') + ' W');
+      eIn!.setAttribute('aria-valuetext', n0(emax) + ' W');
+      wIn!.setAttribute('aria-valuetext', n0(w) + ' g per h');
 
       // ---- readouts
       rEreq!.textContent = n0(ereq) + ' W';
@@ -237,9 +241,9 @@
       } else if (comp) {
         msg = 'In this sketch, the air can take up the ' + n0(ereq) + ' W that is required (E_max is ' + n0(emax) + ' W) and the ' + n0(w) + ' g per h of sweat made is enough, so evaporation equals E_req: ' + n0(sweatEvapR) + ' g per h evaporates' + (sweatDrip > 0 ? ' and the surplus ' + n0(sweatDrip) + ' g per h is counted as dripping' : '') + '. Storage is 0 W: body temperature holds steady, the compensable case, but only while heat production, E_max and skin blood flow stay fixed.';
       } else if (airLimited) {
-        msg = 'In this sketch, E_req (' + n0(ereq) + ' W) exceeds E_max (' + n0(emax) + ' W), so evaporation is capped at ' + n0(emax) + ' W and ' + n0(s) + ' W is stored: body temperature rises ' + riseTxt + ' °C per h with a specific heat of ' + cTxt + ' kJ per kg per °C. Raising sweat from ' + n0(w) + ' g per h to any higher rate adds only dripping; E stays at E_max. Balance returns only three ways: make less heat, gain less dry heat (shade, cooler air), or raise E_max with drier or faster-moving air or less clothing. A lower specific heat means the same stored heat raises body temperature faster. This is the sketch’s arithmetic only; it predicts no real person.' + (rise > 5 ? ' The rate is far outside the lesson’s example.' : '');
+        msg = 'In this sketch, E_req (' + n0(ereq) + ' W) exceeds E_max (' + n0(emax) + ' W), so evaporation is capped at ' + n0(emax) + ' W and ' + n0(s) + ' W is stored: body temperature rises ' + riseTxt + ' °C per h with a specific heat of ' + cTxt + ' kJ per kg per °C. Raising sweat from ' + n0(w) + ' g per h to any higher rate adds only dripping; E stays at E_max. Balance returns only three ways: make less heat, gain less dry heat (shade, cooler air), or raise E_max with drier or faster-moving air or less clothing. A lower specific heat means the same stored heat raises body temperature faster. This is the sketch’s arithmetic only; it predicts no real person.' + (rise > 5 ? ' The rate is far outside the lesson’s examples.' : '');
       } else {
-        msg = 'In this sketch, the ' + n0(w) + ' g per h of sweat made could carry only ' + n0(sweatW) + ' W, less than E_req (' + n0(ereq) + ' W) and E_max (' + n0(emax) + ' W), so here sweat, not the air, is the limit and ' + n0(s) + ' W is stored: body temperature rises ' + riseTxt + ' °C per h with a specific heat of ' + cTxt + ' kJ per kg per °C. More sweat would help, but only until evaporation reaches E_max or E_req (' + n0((Math.min(ereq, emax) * 3600) / LATENT) + ' g per h). This is the sketch’s arithmetic only; it predicts no real person.' + (rise > 5 ? ' The rate is far outside the lesson’s example.' : '');
+        msg = 'In this sketch, the ' + n0(w) + ' g per h of sweat made could carry only ' + n0(sweatW) + ' W, less than E_req (' + n0(ereq) + ' W) and E_max (' + n0(emax) + ' W), so here sweat, not the air, is the limit and ' + n0(s) + ' W is stored: body temperature rises ' + riseTxt + ' °C per h with a specific heat of ' + cTxt + ' kJ per kg per °C. More sweat would help, but only until evaporation reaches E_max or E_req (' + n0((Math.min(ereq, emax) * 3600) / LATENT) + ' g per h). This is the sketch’s arithmetic only; it predicts no real person.' + (rise > 5 ? ' The rate is far outside the lesson’s examples.' : '');
       }
       why!.textContent = msg;
     }

@@ -12,7 +12,7 @@
 <figure class="gtd card" data-gtd>
   <figcaption class="gtd-head">Glucose titration curve — saturation and splay<span class="gtd-chip">⚙ original · interactive</span></figcaption>
 
-  <svg class="gtd-svg" viewBox="0 0 340 228" role="img" aria-label="Plot of filtered glucose load, reabsorption and excretion in milligrams per minute against plasma glucose from 0 to 600 milligrams per decilitre, with a marker where excretion leaves zero" data-plot></svg>
+  <svg class="gtd-svg" viewBox="0 0 340 228" role="img" aria-label="Plot of filtered glucose load, reabsorption and excretion in milligrams per minute against plasma glucose from 0 to 600 milligrams per deciliter, with a marker where excretion leaves zero" data-plot></svg>
 
   <ul class="gtd-legend" aria-label="Plot key">
     <li><span class="gtd-sw gtd-sw-load"></span>filtered load</li>
@@ -50,7 +50,7 @@
 
   <p class="gtd-assume">In this sketch: steady state at each glucose level, adult human at rest, glucose freely filtered and not secreted, GFR constant. The starting values (GFR 125 mL/min, Tm 350 mg/min) are the lesson’s round illustrative values, not measurements. The slider ranges, the marker’s definition and the rounded curve’s half-saturation constant (100 mg/min) are made up for the sketch; the rounded curve (reabsorption = Tm × load ÷ (100 + load), never more than the load) is an illustrative shape, not a fit to data. The corner where the rounded curve leaves the load line is an artifact of this sketch’s formula.</p>
 
-  <p class="gtd-foot">In the sharp model, glucose appears in urine once the load passes what the carriers can take back. Rule to keep: filtered load = GFR × plasma glucose; the marker sits at Tm ÷ GFR, so in this sketch it moves right when GFR falls or Tm rises and left when GFR rises or Tm falls. That figure is an idealized upper estimate, not the measured onset; the rounded curve leaves zero earlier, as real curves do.</p>
+  <p class="gtd-foot">In the sharp model, glucose appears in urine once the load passes what the carriers can take back. Rule to keep: filtered load = GFR × plasma glucose; the sharp model’s marker sits at Tm ÷ GFR, so in this sketch it moves right when GFR falls or Tm rises and left when GFR rises or Tm falls. That figure is an idealized upper estimate, not the measured onset; the rounded curve’s marker sits lower, at (Tm − 100) ÷ GFR, or at zero when Tm is 100, because it leaves zero earlier, as real curves do.</p>
 </figure>
 
 <script>
@@ -131,6 +131,9 @@
       const tm = parseInt(tIn.value, 10);
       const splay = modeIns.find((m) => m.checked)?.value === 'splay';
       pOut.textContent = String(p); gOut.textContent = String(gfr); tOut.textContent = String(tm);
+      pIn.setAttribute('aria-valuetext', `${p} mg/dL`);
+      gIn.setAttribute('aria-valuetext', `${gfr} mL/min`);
+      tIn.setAttribute('aria-valuetext', `${tm} mg/min`);
       ghostKey.hidden = !splay;
 
       const ts = thrSharp(gfr, tm), tr = thrSplay(gfr, tm);

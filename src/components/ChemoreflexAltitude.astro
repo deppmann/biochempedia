@@ -43,14 +43,14 @@
 
   <div class="cha-controls">
     <label class="cha-slabel"><span>Barometric pressure PB <em data-out="pb">500</em> mmHg <small>(760 is the lesson’s sea-level anchor)</small></span>
-      <input type="range" data-in="pb" min="400" max="760" step="10" value="500" />
+      <input type="range" data-in="pb" min="400" max="760" step="1" value="500" />
     </label>
     <label class="cha-slabel"><span>Arterial PCO₂ (PaCO₂) <em data-out="pco2">40</em> mmHg <small>(about 40 in an adult at rest at sea level)</small></span>
       <input type="range" data-in="pco2" min="20" max="50" step="1" value="40" />
     </label>
     <div class="cha-presets">
       <button type="button" class="cha-btn" data-preset="760,40">Sea level, PaCO₂ 40</button>
-      <button type="button" class="cha-btn" data-preset="500,30">Worked problem, 500 mmHg</button>
+      <button type="button" class="cha-btn" data-preset="447,24">Worked problem, 447 mmHg</button>
     </div>
     <label class="cha-opt cha-band-opt"><input type="checkbox" data-band-toggle /> Shade the alveolar PO₂ band of about 50 to 60 mmHg</label>
   </div>
@@ -150,6 +150,8 @@
 
       pbOut!.textContent = String(pb);
       coOut!.textContent = String(pco2);
+      pbIn!.setAttribute('aria-valuetext', pb + ' mmHg');
+      coIn!.setAttribute('aria-valuetext', pco2 + ' mmHg');
 
       rPio2!.textContent = f1(pio2);
       rTerm!.textContent = f1(term);
@@ -191,12 +193,16 @@
       if (pco2 < PCO2_REF) {
         s += pb >= 700
           ? ' At this pressure the washout lands on the flat top of the hemoglobin curve, so it adds little oxygen content.'
-          : ' At this pressure the washout lands on the steep part of the hemoglobin curve, so the same push adds much more oxygen content.';
+          : refPao2 < 60
+          ? ' At this pressure the washout starts on the steep part of the hemoglobin curve, so the same push adds much more oxygen content than at sea level.'
+          : ' At this pressure the washout starts above the steepest part of the hemoglobin curve, so it adds more oxygen content than at sea level but less than at a lower pressure.';
       }
       if (pb === 760 && pco2 === 40) {
         s += ' This is the lesson’s sea-level anchor, 99.7 mmHg, close to the alveolar PO₂ of about 100 mmHg usually quoted for an adult at rest at sea level.';
+      } else if (pb === 447 && (pco2 === 40 || pco2 === 24)) {
+        s += ' This matches the lesson’s worked problem at 447 mmHg (34.0 mmHg at PaCO₂ 40, 54.0 mmHg at 24), which is a model result rather than a measured acclimatization benefit.';
       } else if (pb === 500 && (pco2 === 40 || pco2 === 30)) {
-        s += ' This matches the lesson’s worked problem at 500 mmHg (45.1 mmHg at PaCO₂ 40, 57.6 mmHg at 30), which is a model result rather than a measured acclimatization benefit.';
+        s += ' This is the 500 mmHg case from the lesson’s second film (about 45 mmHg at PaCO₂ 40, about 58 mmHg at 30), which is a model result rather than a measured acclimatization benefit.';
       }
       if (bandOn) {
         if (pos === 'above') {
