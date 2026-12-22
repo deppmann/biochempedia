@@ -238,6 +238,7 @@ const { borrowed = false } = Astro.props;
       else s += `With ${loci} there are ${2 * n + 1} classes of genetic value; ` + (vea === 0 && veb === 0 ? 'with no environmental variance the classes stay separate. ' : 'environmental variance blurs them toward a smooth curve. ');
       if (vea === 0) s += 'With no environmental variance in A, all the variation is genetic and h² = 1. ';
       if (veb === vea) s += vea === 0 ? 'Both environments have no environmental variance, so the two are identical. ' : `Both environments have V<sub>E</sub> = ${vea}, so the expected h² is the same, ${f(A.he, 2)}; the observed values differ only by chance, since the environmental scatter is redrawn. `;
+      else if (f(A.he, 2) === f(B.he, 2)) s += `The two environments differ only a little in environmental variance, so the expected h² is about ${f(A.he, 2)} in both. `;
       else if (veb < vea) s += `The same genotypes in environment B have less environmental variance: expected h² rises from ${f(A.he, 2)} to ${f(B.he, 2)} (V<sub>A</sub>/(V<sub>A</sub>+V<sub>E</sub>)) although no DNA changed. `;
       else s += `The same genotypes in environment B have more environmental variance: expected h² falls from ${f(A.he, 2)} to ${f(B.he, 2)} although no DNA changed. `;
       s += 'Heritability describes this population in this environment, not any one person.';

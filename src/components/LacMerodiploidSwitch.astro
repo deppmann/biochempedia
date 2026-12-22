@@ -176,7 +176,7 @@
         block(XZ, 52, ZFILL[c.z], ZNAME[c.z], 'lacZ');
         // repressor on or off this operator
         if (c.o === 'O+' && working) {
-          const rs = J.sup && !J.normal;
+          const rs = J.sup && (ind || !J.normal);
           if (J.bound[k]) {
             stage.appendChild(el('rect', { x: XO - 1, y: y - 31, width: 32, height: 17, rx: 4, fill: rs ? '#7a5ea8' : TEAL }));
             stage.appendChild(el('text', { x: XO + 15, y: y - 19, 'font-size': 10.5, 'text-anchor': 'middle', 'font-weight': 700, fill: '#fff' }, rs ? 'Rˢ on' : 'R on'));
@@ -185,7 +185,7 @@
             stage.appendChild(el('text', { x: XO + 20, y: y - 34, 'font-size': 10.5, 'text-anchor': 'middle', 'font-weight': 700, fill: TEAL }, 'R off'));
           }
         } else if (c.o === 'Oc') {
-          stage.appendChild(el('text', { x: XO + 15, y: y - 20, 'font-size': 10.5, 'text-anchor': 'middle', fill: OFILL.Oc, 'font-weight': 700 }, 'no repressor binds'));
+          stage.appendChild(el('text', { x: XO + 15, y: y - 20, 'font-size': 10.5, 'text-anchor': 'middle', fill: OFILL.Oc, 'font-weight': 700 }, 'binds R poorly'));
         }
         // transcription and the enzyme made
         const open = !J.bound[k] && !J.unknown;
@@ -209,24 +209,24 @@
       const parts: string[] = [];
       if (J.hasD) {
         parts.push(J.hasD && copies.some((c) => c.i === 'I+')
-          ? 'I⁻ᵈ makes subunits that join tetramers but cannot bind DNA, so tetramers that mix them with the normal subunits fail too: no working repressor.'
-          : 'I⁻ᵈ makes subunits that cannot bind DNA: no working repressor.');
+          ? 'I⁻ᵈ makes subunits that bind DNA poorly or not at all and spoil normal subunits they join. This sketch takes a strong allele: no working repressor.'
+          : 'I⁻ᵈ makes subunits that bind DNA poorly or not at all; this sketch counts that as no working repressor.');
       } else if (J.sup) {
         parts.push(J.normal
-          ? 'The Iˢ repressor binds the operator but does not respond normally to IPTG, and it diffuses, so it stays on every normal operator even though the normal repressor lets go.'
-          : 'The Iˢ repressor binds the operator but does not respond normally to IPTG, so IPTG does not release it.');
+          ? 'The Iˢ repressor binds the operator but does not respond normally to IPTG, and it diffuses, so it stays on every normal operator' + (ind ? ' even though the normal repressor lets go.' : '.')
+          : copies.every((c) => c.o === 'Oc') ? 'The Iˢ repressor does not respond normally to IPTG.' : 'The Iˢ repressor binds the operator but does not respond normally to IPTG, so IPTG does not release it.');
       } else if (J.normal) {
         parts.push(two
           ? 'A normal repressor is made; it diffuses, so it can reach the operator on either copy.'
-          : 'A normal repressor is made and binds the operator.');
-        if (ind) parts.push('IPTG binds it and lowers its affinity for the operator, so it comes off.');
+          : copies[0].o === 'Oc' ? 'A normal repressor is made.' : 'A normal repressor is made and binds the operator.');
+        if (ind && copies.some((c) => c.o === 'O+')) parts.push('IPTG binds it and lowers its affinity for the operator, so it comes off.');
       } else {
         parts.push('No copy makes a working repressor.');
       }
       copies.forEach((c, k) => {
         const w = two ? ` on the ${where[k]}` : '';
         if (c.z === 'Z-') { parts.push(`The Z⁻${w} makes no active enzyme.`); return; }
-        if (c.o === 'Oc') parts.push(`The Z⁺${w} sits beside Oᶜ, which no repressor can bind, so it is transcribed with or without IPTG.`);
+        if (c.o === 'Oc') parts.push(`The Z⁺${w} sits beside Oᶜ, which binds repressor poorly, so it is transcribed with or without IPTG.`);
         else if (J.bound[k]) parts.push(`The Z⁺${w} sits beside a normal operator held by the repressor: little or none.`);
         else if (J.normal && ind) parts.push(`The Z⁺${w} sits beside a normal operator the repressor has released: enzyme is made.`);
         else parts.push(`The Z⁺${w} sits beside a normal operator that nothing is holding: enzyme is made.`);

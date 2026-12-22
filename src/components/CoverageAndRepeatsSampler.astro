@@ -38,7 +38,7 @@
     <tbody data-rows></tbody>
   </table>
 
-  <p class="cr-foot">Depth decides how many bases go unread (e<sup>−C</sup>), but only a read that reaches unique sequence on both sides of a repeat can place it; this is a sketch of the logic on a toy 60-kilobase ring (so the ends behave like the middle), not a real assembler, a real assembler needs more unique flank than one base, and real libraries cover the genome less evenly.</p>
+  <p class="cr-foot">Depth decides how many bases go unread (e<sup>−C</sup>), but placing a repeat takes evidence that tells its copies apart, in this sketch a read that reaches unique sequence on both sides; this is a sketch of the logic on a toy 60-kilobase ring (so the ends behave like the middle), not a real assembler, a real assembler needs more unique flank than one base, and real libraries cover the genome less evenly.</p>
 </figure>
 
 <script>
@@ -244,16 +244,16 @@
         repPart = 'A 15-kilobase read can hold a whole 6-kilobase copy with unique sequence on each side, and in this draw both copies have such a read, so each copy is spanned in this sketch.';
       } else if (nSpanned === 1) {
         const bad = sp[0] === 0 ? 1 : 2;
-        repPart = `Long reads can span the repeat, but by chance none started where it would cross repeat ${bad} in this draw, so no read ties that copy to its flanks. (With only two copies you could place it by elimination; a real genome has many.) More depth or another draw makes this less likely.`;
+        repPart = `Long reads can span the repeat, but by chance none started where it would cross repeat ${bad} in this draw, so no read ties that copy to its flanks. (With only two copies you could place it by elimination; a real genome has many.) More depth makes this less likely; another draw may turn out differently.`;
       } else {
-        repPart = 'Long reads can span the repeat, but by chance none started where it would cross either copy in this draw, so the copies are not tied to their flanks. More depth or another draw makes this less likely.';
+        repPart = 'Long reads can span the repeat, but by chance none started where it would cross either copy in this draw, so the copies are not tied to their flanks. More depth makes this less likely; another draw may turn out differently.';
       }
       const reasons: string[] = [];
       if (unread > 0) reasons.push('some bases were never read');
       if (nSpanned < 2) reasons.push('a repeat copy cannot be placed');
       const end = reasons.length === 0
         ? 'The assembly succeeds in this draw: every base is read and both repeat copies are placed.'
-        : `The assembly breaks in this draw (the assembler collapses the copies or splits the contig): ${reasons.join(' and ')}.`;
+        : `The assembly breaks in this draw (${nSpanned < 2 ? 'the assembler collapses the copies or splits the contig' : 'the contig splits at a gap'}): ${reasons.join(' and ')}.`;
       verdict.textContent = `${covPart} ${repPart} ${end}`;
     }
 

@@ -84,6 +84,7 @@
   const pct = (x: number) => {
     if (x === 0) return '0%';
     const v = x * 100;
+    if (v > 99 && v < 100) return (Math.floor(v * 10 + 1e-6) / 10).toFixed(1) + '%';
     return (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v >= 0.01 ? v.toFixed(2) : sci(v)) + '%';
   };
   const SUPD: Record<string, string> = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
@@ -182,7 +183,7 @@
       expP.push(Math.max(0, 1 - cum));
       let top = 0;
       for (let j = 0; j < 13; j++) top = Math.max(top, counts[j] / n, expP[j]);
-      top = Math.max(top * 1.15, 0.05);
+      top = Math.min(1, Math.max(top * 1.15, 0.05));
       const bw = (hx1 - hx0) / 13;
       const hy = (f: number) => hy1 - (f / top) * (hy1 - hy0);
       hist.appendChild(el('line', { x1: hx0, y1: hy1, x2: hx1, y2: hy1, stroke: INK, 'stroke-width': 1 }));

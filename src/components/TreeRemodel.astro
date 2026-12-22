@@ -35,7 +35,7 @@
   <p class="trm-sub">Which evidence moved which group</p>
   <ul class="trm-list" data-list></ul>
 
-  <p class="trm-foot">In this sketch each card moves its own groups, so the order of the cards does not change the finished tree, and branch lengths are not to scale. Rule to keep: the RNA card splits Monera, membrane fats add support to that split, and gene sequences move Fungi and Protista. The number of protist groups and where they attach are schematic; the lesson says only that Protista splits into many groups. The tree is still being tested, and scientists still use the three domain names.</p>
+  <p class="trm-foot">In this sketch the order of the cards does not change the finished tree, and branch lengths are not to scale. Rule to keep: the RNA card splits Monera, membrane fats add support to that split, and gene sequences move Fungi and Protista. The number of protist groups and where they attach are schematic; the lesson says only that protists divide into separate groups, some closer to animals or plants than to other protists. The tree is still being tested, and scientists still use the three domain names.</p>
 </figure>
 
 <script>
@@ -136,6 +136,7 @@
           const col = edgeColor(c.ev);
           const cls = isNew(c.ev) ? 'trm-new' : '';
           stage.appendChild(el('line', { x1: n.x, y1: c.y, x2: c.x, y2: c.y, stroke: col, 'stroke-width': c.ev ? 3.5 : 2, 'stroke-linecap': 'round', class: cls }));
+          if (c.ev === 'split' && on.m) stage.appendChild(el('line', { x1: n.x, y1: c.y, x2: c.x, y2: c.y, stroke: COLOR.m, 'stroke-width': 3.5, 'stroke-dasharray': '6 6' }));
           walk(c);
         });
       };
@@ -197,7 +198,7 @@
       ];
       listEl.innerHTML = rows.map((r) => r.by.length
         ? `<li class="trm-on"><strong>${r.title}</strong><br>Moved by: ${chips(r.by)}${r.by.length === 2 ? ' (two lines of evidence)' : ''}<br><span class="trm-note">${r.note}</span></li>`
-        : `<li><strong>${r.title}</strong><br><span class="trm-note">Not yet: no card on the tree supports this change.</span></li>`).join('');
+        : `<li><strong>${r.title}</strong><br><span class="trm-note">${on.m && r.title.startsWith('Monera') ? 'Not yet: in this sketch membrane fats alone do not split it.' : 'Not yet: no card on the tree supports this change.'}</span></li>`).join('');
     }
 
     function render() {
