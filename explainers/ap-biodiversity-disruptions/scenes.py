@@ -414,7 +414,8 @@ class S10DiversityConfounder(SpokenScene):
 def portfolio_model():
     rng=np.random.default_rng(1994)
     epsilon=rng.normal(0,25,(16,10))
-    return 100+epsilon[0],100+epsilon.mean(axis=0)
+    # 16-species plots reached 2.7 times the biomass of one-species plots (Tilman et al., Science 2001)
+    return 100+epsilon[0],270+epsilon.mean(axis=0)
 
 
 class S11CedarCreek(SpokenScene):
@@ -436,23 +437,23 @@ class S11CedarCreek(SpokenScene):
         axes=VGroup(Line([-1.7,bottom,0],[5.55,bottom,0],color=WHITE),Line([-1.7,bottom,0],[-1.7,top,0],color=WHITE),
             label('1',-1.7,-3.0,26),label('10',5.55,-3.0,26),label('model year',CX,-3.0,26),
             label('model biomass',-2.75,-2.1,26).rotate(PI/2))
-        for v in (50,100,150):
-            y=bottom+(v-45)/130*(top-bottom)
+        for v in (0,100,200,300):
+            y=bottom+v/310*(top-bottom)
             axes.add(label(str(v),-2.12,y,26))
         self.add(axes,label('computed model · illustrative, not field observations',CX,-3.57,26))
         single,many=portfolio_model()
         traces=VGroup()
         for vals,c in ((single,RED),(many,TEAL)):
-            pts=[[-1.7+j*7.25/9,bottom+(v-45)/130*(top-bottom),0] for j,v in enumerate(vals)]
+            pts=[[-1.7+j*7.25/9,bottom+v/310*(top-bottom),0] for j,v in enumerate(vals)]
             traces.add(VMobject(color=c,stroke_width=3).set_points_as_corners(pts))
-        leaders=VGroup(Line([-.45,-1.7,0],[-1.7+2*7.25/9,bottom+(single[2]-45)/130*(top-bottom),0],color=RED,stroke_width=1.5),
-            Line([3.45,-1.7,0],[-1.7+6*7.25/9,bottom+(many[6]-45)/130*(top-bottom),0],color=TEAL,stroke_width=1.5))
-        self.add(traces,leaders,label('1 species',-.45,-1.42,28,RED),label('16 species',3.45,-1.42,28,TEAL))
+        leaders=VGroup(Line([.55,-2.0,0],[-1.7+2*7.25/9,bottom+single[2]/310*(top-bottom),0],color=RED,stroke_width=1.5),
+            Line([3.45,-1.6,0],[-1.7+6*7.25/9,bottom+many[6]/310*(top-bottom),0],color=TEAL,stroke_width=1.5))
+        self.add(traces,leaders,label('1 species',1.35,-2.05,28,RED),label('16 species',3.45,-1.36,28,TEAL))
         self.at('using equal seed mass');self.play(Indicate(plots,color=GREEN,scale_factor=1.01),run_time=.45)
         self.at('Over a decade')
         self.play(Indicate(traces,color=TEAL,scale_factor=1.0),run_time=.65)
-        self.play(ReplacementTransform(pool,label('B = 100 + mean(ε); ε ~ N(0, 25²)',CX,2.35,28)),
-            ReplacementTransform(pool_label,label('illustrative model · independent species',CX,2.78,26)),run_time=.3)
+        self.play(ReplacementTransform(pool,label('1 species: 100 + ε;   16 species: 270 + mean(ε)',CX,2.35,28)),
+            ReplacementTransform(pool_label,label('illustrative model · independent species · ε ~ N(0, 25²)',CX,2.78,26)),run_time=.3)
         self.finish();self.wait(.7)
 
 
