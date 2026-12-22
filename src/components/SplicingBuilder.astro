@@ -1,7 +1,8 @@
 ---
 /**
  * SplicingBuilder — the imagined four-exon gene of the rna-processing lesson. The learner
- * switches three splicing outcomes (skip exon 2, skip exon 3, keep intron 1) and sees the
+ * switches three splicing outcomes (skip exon 2, skip exon 3, keep intron 1; the first and last
+ * exclude each other) and sees the
  * mature mRNA that results: its length, the change in coding length, and whether the
  * downstream reading frame survives. The only rule is the lesson's: the frame is kept if
  * the change in coding length is a multiple of three. Every number comes from the worked
@@ -25,7 +26,7 @@
   <dl class="sb-read" data-read></dl>
   <p class="sb-verdict" data-verdict role="status"></p>
 
-  <p class="sb-foot">Rule to keep: the downstream frame is kept only if the change in coding length is a multiple of three. This is a sketch of the logic for an imagined gene, not a prediction for a real one; the sequence decides whether a stop codon appears.</p>
+  <p class="sb-foot">Rule to keep: the downstream frame is kept only if the change in coding length is a multiple of three. This is a sketch of the logic for an imagined gene, not a prediction for a real one; the sequence decides whether a stop codon appears. Skipping exon 2 and keeping intron 1 cannot happen in one mRNA: the skip joins the end of exon 1 to a later exon, and that cuts intron 1 out. Ticking one unticks the other.</p>
 </figure>
 
 <script>
@@ -143,7 +144,12 @@
       }
       verdict.textContent = v.charAt(0).toUpperCase() + v.slice(1);
     }
-    ['s2', 's3', 'r1'].forEach((k) => inp(k).addEventListener('change', render));
+    // Skipping exon 2 uses exon 1's 5' splice site; keeping intron 1 leaves that site unused.
+    const RIVAL: Record<string, string> = { s2: 'r1', r1: 's2' };
+    ['s2', 's3', 'r1'].forEach((k) => inp(k).addEventListener('change', () => {
+      if (RIVAL[k] && inp(k).checked) inp(RIVAL[k]).checked = false;
+      render();
+    }));
     render();
   });
 </script>

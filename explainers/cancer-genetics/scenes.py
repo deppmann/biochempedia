@@ -46,10 +46,14 @@ def six_cell_tissue(marked=False):
     return cells
 
 
-def family_cell(at, marked=False, passenger=False, radius=0.48):
+def family_cell(at, marked=False, passenger=False, radius=0.48, lost=0):
     c = tissue_cell(at, radius, stroke=CLAY if marked else GREY,
                     fill=0.34 if marked else 0.28)
-    if marked:
+    if lost:                               # one red dot for each tumor-suppressor copy that has stopped working
+        for i in range(lost):
+            c.add(badge(RED, radius * 0.16).set_stroke(RED, 0).move_to(
+                c.get_center() + LEFT * radius * 0.42 + UP * radius * (0.0 if lost == 1 else 0.24 - 0.48 * i)))
+    elif marked:
         c.add(badge(CLAY, radius * 0.16).move_to(c.get_center() + LEFT * radius * 0.27))
     if passenger:
         c.add(Dot(c.get_center() + RIGHT * radius * 0.27,
@@ -57,23 +61,35 @@ def family_cell(at, marked=False, passenger=False, radius=0.48):
     return c
 
 
-def selection_tree(final=True, passenger=True):
-    """Carried clay family tree used for selection and the closing rule."""
-    root = family_cell([-5.2, 0, 0], True, False, 0.58)
-    level1 = VGroup(family_cell([-2.65, 1.45, 0], True, passenger, 0.52),
-                    family_cell([-2.65, -1.45, 0], False, False, 0.52))
+def selection_tree(final=True, passenger=True, founder=False, two_hits=False):
+    """Carried family tree used for selection and the closing rule.
+
+    founder=False: the first cell is ordinary; the change (clay mark on the upper arrow) arises in one daughter, and every
+    descendant of that daughter carries it. founder=True: the first cell carries the change, so all its descendants do.
+    two_hits=True: every cell has already lost one copy (one red dot); the second loss is on the upper arrow.
+    """
+    one, two = (1, 2) if two_hits else (0, 0)
+    root = family_cell([-5.2, 0, 0], founder, False, 0.58, lost=one)
+    level1 = VGroup(family_cell([-2.65, 1.45, 0], True, passenger, 0.52, lost=two),
+                    family_cell([-2.65, -1.45, 0], founder, False, 0.52, lost=one))
     clay_pts = [(0.0, 2.35), (0.0, 0.85), (0.0, -0.5)]
     pale_pts = [(0.0, -2.25)]
-    clay = VGroup(*[family_cell([x, y, 0], True, passenger, 0.46) for x, y in clay_pts])
-    pale = VGroup(*[family_cell([x, y, 0], False, False, 0.46) for x, y in pale_pts])
+    if founder:                            # both daughters carry the change, so both branches widen alike
+        clay_pts, pale_pts = [(0.0, 2.5), (0.0, 1.5), (0.0, 0.5)], [(0.0, -0.5), (0.0, -1.5), (0.0, -2.5)]
+    clay = VGroup(*[family_cell([x, y, 0], True, passenger, 0.46, lost=two) for x, y in clay_pts])
+    pale = VGroup(*[family_cell([x, y, 0], founder, False, 0.46, lost=one) for x, y in pale_pts])
+    low, w1, w2 = (CLAY, 5, 6) if founder else (GREY, 3, 3)
     links1 = VGroup(Arrow(root.get_right(), level1[0].get_left(), buff=0.1,
                           color=CLAY, stroke_width=5, tip_length=0.2),
                     Arrow(root.get_right(), level1[1].get_left(), buff=0.1,
-                          color=GREY, stroke_width=3, tip_length=0.2))
+                          color=low, stroke_width=w1, tip_length=0.2))
+    if not founder:
+        hue = RED if two_hits else CLAY
+        links1.add(badge(hue, 0.13).set_stroke(hue, 0).move_to(links1[0].point_from_proportion(0.45)))
     links2 = VGroup(*[Arrow(level1[0].get_right(), c.get_left(), buff=0.1,
                                 color=CLAY, stroke_width=6, tip_length=0.2) for c in clay],
-                    Arrow(level1[1].get_right(), pale[0].get_left(), buff=0.1,
-                          color=GREY, stroke_width=3, tip_length=0.2))
+                    *[Arrow(level1[1].get_right(), c.get_left(), buff=0.1,
+                            color=low, stroke_width=w2, tip_length=0.2) for c in pale])
     g = VGroup(root, links1, level1, links2, clay, pale)
     g.root, g.links1, g.level1, g.links2, g.clay, g.pale = root, links1, level1, links2, clay, pale
     return g
@@ -308,7 +324,7 @@ class S06Suppressor(SpokenScene):
         world.wheel.spin_speed = 0.85
         self.play(world.wheel.animate.shift(RIGHT * 0.65), run_time=1.0)
         self.at("branch may expand")
-        tree = selection_tree(passenger=False).scale(0.7).move_to([0.4, -0.05, 0])
+        tree = selection_tree(passenger=False, two_hits=True).scale(0.7).move_to([0.4, -0.05, 0])
         for i, c in enumerate(list(tree.level1) + list(tree.clay) + list(tree.pale)):
             bob(c, amp=0.05, speed=1.0 + i * 0.1, seed=i)
         bob(tree.root, amp=0.12, speed=1.3)
@@ -517,7 +533,7 @@ class S08SecondHit(SpokenScene):
 
 class S09Rule(SpokenScene):
     def construct(self):
-        tree = selection_tree(passenger=False).shift(RIGHT * 3.2)
+        tree = selection_tree(passenger=False, founder=True).shift(RIGHT * 3.2)
         bob(tree.root, amp=0.13, speed=1.35)
         pulse(tree.links1, base=5, amp=2.5, speed=1.45)
         pulse(tree.links2, base=6, amp=3, speed=1.3)

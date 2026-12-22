@@ -151,6 +151,9 @@
       oStart.textContent = String(s);
       oRate.textContent = r.toFixed(2);
       oCap.textContent = String(k0);
+      sStart.setAttribute('aria-valuetext', `${s} relative units`);
+      sRate.setAttribute('aria-valuetext', `${r.toFixed(2)} new individuals per individual each step`);
+      sCap.setAttribute('aria-valuetext', `${k0} relative units`);
       const limited = mode === 'limited';
       sCap.disabled = !limited;
       kNeeded.textContent = limited ? '' : '(not used in unlimited growth)';
@@ -251,7 +254,7 @@
         out.push('Choose a growth type, then press Run 20 steps.');
       } else if (last.length) {
         for (const e of last) {
-          if (e.type === 'cold') out.push(`In this sketch, a cold winter removed ${COLD * 100}% of the individuals present that step, leaving ${fmt(nT)}.`);
+          if (e.type === 'cold') out.push(`In this sketch, a cold winter removed ${COLD * 100}% of the individuals present, leaving ${fmt(N[T - 1] * (1 - COLD))}. By the end of that step there were ${fmt(nT)}.`);
           else out.push(`In this sketch, more predators lowered the carrying capacity to ${fmt(K[T])}.`);
         }
         out.push('Add steps to watch how the population responds.');

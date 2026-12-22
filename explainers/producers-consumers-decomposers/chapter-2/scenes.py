@@ -240,16 +240,28 @@ class S01Link(SpokenScene):
 
 class S02Place(SpokenScene):
     def construct(self):
-        va = Polygon([-5.3, -1.8, 0], [-4.1, 2.35, 0], [-1.0, 2.0, 0], [.6, .35, 0],
-                     [-.2, -1.8, 0], color=GREY, stroke_width=4, fill_color=GREY, fill_opacity=.08)
-        wv = Polygon([-2.45, .65, 0], [-1.75, 1.8, 0], [-.65, 1.45, 0], [-.4, .25, 0],
-                     [-1.45, -.15, 0], color=DATA, stroke_width=5, fill_color=DATA, fill_opacity=.18)
-        va_l = T("Virginia", 30, GREY).move_to([-2.2, -2.35, 0])
-        wv_l = T("West Virginia", 30, DATA).move_to([1.8, 1.8, 0])
-        davis = T("Davis", 28, GOLD).move_to([.25, .45, 0])
+        # State outlines from longitude and latitude (coarse), same scale for both.
+        K = 1.22
+        geo = lambda pts: [[-2.5 + (lon + 79.75) * .787 * K, (lat - 38.72) * K + .55, 0] for lon, lat in pts]
+        shared = [(-77.72, 39.32), (-77.83, 39.13), (-78.35, 39.42), (-78.40, 39.17), (-78.87, 38.76), (-79.31, 38.41), (-79.65, 38.59),
+                  (-80.00, 38.05), (-80.30, 37.68), (-80.22, 37.62), (-80.30, 37.50), (-80.86, 37.42), (-81.23, 37.24), (-81.68, 37.20),
+                  (-81.97, 37.54)]
+        wv_pts = shared + [(-82.60, 38.17), (-82.59, 38.42), (-82.20, 38.60), (-82.18, 38.85), (-81.76, 38.98), (-81.72, 39.22),
+                           (-81.45, 39.41), (-80.87, 39.72), (-80.66, 40.40), (-80.62, 40.62), (-80.52, 40.64), (-80.52, 39.72), (-79.48, 39.72),
+                           (-79.48, 39.21), (-79.10, 39.47), (-78.77, 39.62), (-78.42, 39.55), (-78.18, 39.69), (-77.84, 39.60)]
+        va_pts = shared[::-1] + [(-77.46, 39.22), (-77.52, 39.10), (-77.12, 38.93), (-77.04, 38.79), (-77.28, 38.42), (-76.97, 38.28),
+                                 (-76.24, 37.89), (-76.30, 37.55), (-76.25, 37.30), (-76.35, 37.05), (-76.00, 36.92), (-75.87, 36.55),
+                                 (-81.68, 36.59), (-83.68, 36.60), (-83.10, 36.85), (-82.70, 37.10)]
+        shore = [(-75.97, 37.12), (-75.62, 37.55), (-75.24, 38.03), (-75.62, 37.99), (-75.95, 37.55)]
+        va = VGroup(*[Polygon(*geo(p), color=GREY, stroke_width=4, fill_color=GREY, fill_opacity=.08) for p in (va_pts, shore)])
+        wv = Polygon(*geo(wv_pts), color=DATA, stroke_width=5, fill_color=DATA, fill_opacity=.18)
+        town = np.array(geo([(-79.46, 39.13)])[0])
+        va_l = T("Virginia", 30, GREY).move_to(geo([(-78.35, 37.40)])[0])
+        wv_l = T("West Virginia", 30, DATA).move_to([-5.25, 1.75, 0])
+        davis = T("Davis", 28, GOLD).move_to(town + [-.62, -.02, 0])
         davis.layout_ok = True  # map labels intentionally sit over the schematic state polygons
-        pin = VGroup(Dot([-1.25, .65, 0], radius=.18, color=GOLD), davis)
-        date = chip("October 2011", GOLD, 32).move_to([3.65, -1.8, 0])
+        pin = VGroup(Dot(town, radius=.13, color=GOLD), davis)
+        date = chip("October 2011", GOLD, 32).move_to([4.6, -2.6, 0])
         self.at("Researchers in West Virginia")
         self.play(FadeIn(va), FadeIn(va_l), run_time=.8)
         self.play(FadeIn(wv), FadeIn(wv_l), run_time=.8)
@@ -257,12 +269,13 @@ class S02Place(SpokenScene):
         self.play(FadeIn(date, shift=UP * .2), run_time=.7)
         self.at("worked in the")
         self.play(FadeIn(pin, shift=UP * .15), run_time=.7)
-        watershed = T("Weimer Run watershed", 32, DATA, weight=BOLD).move_to([2.65, -.15, 0])
+        watershed = T("Weimer Run watershed", 32, DATA, weight=BOLD).move_to([3.55, 1.75, 0])
+        pointer = Line([1.05, 1.62, 0], town + [.2, .06, 0], color=DATA, stroke_width=3)
         watershed.layout_ok = True  # map label intentionally sits over the schematic state polygon
-        self.play(FadeIn(watershed), run_time=.6)
+        self.play(FadeIn(watershed), Create(pointer), run_time=.6)
         self.at("near the town")
         hill = hillside_world(show_labels=False, bags=False)
-        self.play(FadeOut(VGroup(va, va_l, wv, wv_l, pin, date, watershed)), FadeIn(hill), run_time=.65)
+        self.play(FadeOut(VGroup(va, va_l, wv, wv_l, pin, date, watershed, pointer)), FadeIn(hill), run_time=.65)
         self.play(hill.trees.animate.shift(UP * .08), rate_func=there_and_back, run_time=.75)
         self.finish()
 

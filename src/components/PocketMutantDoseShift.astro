@@ -105,6 +105,7 @@
       const rw = R(c, ecWt), rm = R(c, ecMu);
       const shift = ecMu / ecWt;
 
+      cIn!.setAttribute('aria-valuetext', fmt(c) + ' millimolar');
       cOut!.textContent = fmt(c);
       tOut!.textContent = t.toFixed(2);
       rWt!.textContent = rw.toFixed(3);
@@ -162,10 +163,10 @@
       plot!.appendChild(txt(LX + 20, LY + 17, 'F155A mutant (model)'));
 
       // status
-      const near = (a: number, b: number) => Math.abs(Math.log10(a / b)) < 0.005;
+      const near = (a: number, b: number) => Math.abs(Math.log10(a / b)) < 1e-6; // only when snapped
       let s = `At c = ${fmt(c)} mM the wild-type curve gives R = ${rw.toFixed(3)} and the F155A curve ${rm.toFixed(3)}, each as a fraction of its own maximum. `;
-      if (tabIn!.value === 't2' && near(c, 0.824)) s += 'This is the worked problem’s Step 1: wild type sits at its EC50 (0.500) while the mutant gives 0.824 / 13.124 = 0.063. ';
-      else if (tabIn!.value === 't2' && near(c, 12.3)) s += 'This is the worked problem’s Step 3: the mutant now sits at its EC50 (0.500) and wild type gives 12.3 / 13.124 = 0.937. ';
+      if (tabIn!.value === 't2' && near(c, 0.824)) s += 'This is the first concentration in the lesson’s worked problem: wild type sits at its EC50 (0.500) while the mutant gives 0.824 / 13.124 = 0.063. ';
+      else if (tabIn!.value === 't2' && near(c, 12.3)) s += 'This is the second concentration in the lesson’s worked problem: the mutant sits at its EC50 (0.500) and wild type gives 12.3 / 13.124 = 0.937. ';
       s += `To reach R = ${t.toFixed(2)} the wild-type curve needs ${fmt(cTWt)} mM and the F155A curve ${fmt(cTMu)} mM, a ratio of ${(cTMu / cTWt).toFixed(1)}, equal to ${fmt(ecMu)} / ${fmt(ecWt)} = ${shift.toFixed(1)} whatever R you pick, because this sketch assumes a Hill slope of 1. `;
       if (tabIn!.value === 't2') s += 'Using the mean EC50 values in Extended Data Table 2.';
       else s += `Using Extended Data Table 3 for the same two constructs (${tb.wt.toFixed(2)} mM and ${tb.mu.toFixed(2)} mM; the sketch applies the same Hill-slope-1, own-maximum assumptions to them), a shift of about 6.5-fold rather than about 15-fold.`;

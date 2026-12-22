@@ -400,15 +400,23 @@ class S10Classify(FilmScene):
     def construct(self):
         conditions = RoundedRectangle(corner_radius=.22, width=12.5, height=5.5, color=GOLD, stroke_width=3).move_to([0,.15,0])
         scope = T("these marigolds, this greenhouse", 28, GOLD).move_to([0,2.45,0])
-        plant = marigold([-3.7,-1.45,0],.75,3.0)
-        fungus = VGroup(*[CubicBezier([-5.1,-1.5,0],[-4.8,-.8,0],[-4.5,-.3,0],[-4.0,.05,0]),
-                          CubicBezier([-4.8,-1.65,0],[-4.5,-1.0,0],[-4.2,-.55,0],[-3.85,-.1,0])]).set_stroke(FUNGUS,width=6)
-        food = VGroup(*[Dot([-2.75+.32*i,.35-.12*(i%2),0],radius=.11,color=FOOD) for i in range(5)])
-        arrow = Arrow([-2.5,.3,0],[-4.35,-.45,0],buff=.12,color=FOOD,stroke_width=5)
+        # The same potted plant as before: the threads meet the roots in the soil, and the food goes down the stem to them.
+        plant = pot([-3.7,-.95,0], 1.0, True, 2.1)
+        food = VGroup(*[Dot([x,y,0],radius=.13,color=FOOD).set_stroke(BG,3) for x,y in
+                        ((-3.7,.55),(-3.7,.0),(-3.7,-.62),(-3.62,-1.02))])
+        arrow = Arrow([-3.58,-1.1,0],[-3.4,-1.56,0],buff=0,color=FOOD,stroke_width=5,tip_length=.18)
+        # the threads run from the soil into the roots, and branch there
+        inside, knots = VGroup(), VGroup()
+        for s_ in (-1,1):
+            q = np.array([-3.7+s_*.29,-1.5,0])
+            inside.add(CubicBezier([-3.7+s_*.66,-2.1,0],[-3.7+s_*.6,-1.75,0],[-3.7+s_*.45,-1.55,0],q))
+            knots.add(*[Dot(q+[s_*dx,dy,0],radius=.05,color=FUNGUS) for dx,dy in ((0,0),(-.05,.12),(-.1,.24),(.06,-.12))])
+        inside.set_stroke(FUNGUS,width=5).set_fill(opacity=0)
+        plant.add(inside, knots)
         evidence = chip("plant growth: supported here", PLANT, size=30).move_to([2.8,.2,0])
-        self.add(conditions,scope,plant,fungus,food,arrow,evidence)
+        self.add(conditions,scope,plant,food,arrow,evidence)
         self.at("receive plant made food")
-        foodplus = plus_badge([-4.7,1.45,0]); self.play(FadeIn(foodplus), Indicate(food,color=FOOD),run_time=.8)
+        foodplus = plus_badge([-5.15,-1.4,0]); self.play(FadeIn(foodplus), Indicate(food,color=FOOD),run_time=.8)
         self.at("plant growth result")
         plantplus = plus_badge([2.8,1.35,0]); self.play(FadeIn(plantplus),Indicate(evidence,color=PLANT),run_time=.8)
         self.at("mutualism fits")

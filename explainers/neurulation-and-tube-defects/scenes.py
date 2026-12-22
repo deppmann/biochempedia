@@ -63,8 +63,8 @@ def XS(L, phi, thick=14, sep=0.0, seal=0.0, cx=0.0, cy=0.0, half=6.2, nz=1.0, sk
     # tube is round. Its length is conserved: the outline is the running sum of the bend.
     n = 241
     s_ = np.linspace(-0.5, 0.5, n)
-    late = sm((phi - 1.7) / (PI - 1.7))
-    side = 0.16 * sm((phi - 1.5) / 0.8) * (1 - late)
+    late = sm((phi - 1.3) / (PI - 1.3))
+    side = 0.16 * sm((phi - 1.2) / 0.8) * (1 - late)
     midh = 0.62 * (1 - late) * sm(phi / 0.35)
     bump = lambda c, w: np.exp(-0.5 * ((s_ - c) / w) ** 2)
     k = midh * bump(0, 0.02) / bump(0, 0.02).sum() + side * (bump(-0.27, 0.05) + bump(0.27, 0.05)) / bump(0, 0.05).sum() + (1 - midh - 2 * side) / n
@@ -115,7 +115,7 @@ def XS(L, phi, thick=14, sep=0.0, seal=0.0, cx=0.0, cy=0.0, half=6.2, nz=1.0, sk
             B = np.array([min(half - 0.05, A[0] + 0.75 + 0.35 * drop), 0.0])
             c1, c2 = A + d * 0.55 * drop, B - np.array([0.6, 0.0])
             bez = [(1 - u) ** 3 * A + 3 * u * (1 - u) ** 2 * c1 + 3 * u * u * (1 - u) * c2 + u ** 3 * B for u in np.linspace(0, 1, 26)[1:]]
-            crest = [tipc + (crest[0] - tipc) * q - nrm * 0.10 * (1 - q) for q in (0.35, 0.7)] + crest      # it turns down into the plate: one sheet
+            crest = [crest[0] + F * (tipc + (crest[0] - tipc) * q - nrm * 0.10 * (1 - q) - crest[0]) for q in (0.35, 0.7)] + crest      # it turns down into the plate: one sheet
             hug = crest + arc_ + bez + [np.array([half, 0.0])]
             flat_ = [np.array([half * q / (len(hug) - 1), 0.0]) for q in range(len(hug))]
             pts_ = [(1 - seal) * h_ + seal * f_ for h_, f_ in zip(hug, flat_)]
@@ -560,7 +560,7 @@ class S16Mmc(SpokenScene):
         sac=Polygon(*P_([(-.12,-1.5),(-.31,-1.85),(-.31,-2.72),(-.16,-2.97),(.16,-2.97),(.31,-2.72),(.31,-1.85),(.12,-1.5)]),stroke_color=TEXT,stroke_width=2,stroke_opacity=.7,fill_color=TEXT,fill_opacity=.25)
         flat=Polygon(*P_([(-.075,-1.45),(-.2,-1.95),(-.2,-2.6),(-.1,-2.85),(.1,-2.85),(.2,-2.6),(.2,-1.95),(.075,-1.45)]),stroke_color=BLUE,stroke_width=3,fill_color=BLUE,fill_opacity=.9)
         cord=VGroup(tube,sac,flat,Line(MAP.P(0,-1.6),MAP.P(0,-2.8),color=BG,stroke_width=3,stroke_opacity=.7),
-            leader("sac of membranes\nand fluid",MAP.P(.27,-2.4),(2.75,-1.6),GREY,24))
+            leader("sac of membranes\nand fluid",MAP.P(.245,-2.4),(2.75,-1.6),GREY,24))
         cl=leader("spinal cord",MAP.P(0,-2.2),(2.8,-.5),BLUE,32)
         self.play(Create(cord),FadeIn(cl),run_time=.5)
         self.at("open lesion")
@@ -614,9 +614,16 @@ def card():
 def gapg(xs):
     a,b=xs.geo["tipL"],xs.geo["tipR"]
     y=max(a[1],b[1])+.65
-    if b[0]-a[0] < .25:
+    shut=b[0]-a[0] < .03
+    h=abs(xs.geo["outR"][0]-b[0])      # the gap lies between the facing surfaces of the two folds
+    a,b=a+[h,0,0],b-[h,0,0]
+    if shut:      # only once the folds and the skin have met
         return VGroup(Dot(xs.geo["top"],radius=.12,color=GREEN),
                       lab("gap closed",GREEN,28,(0,y+.4)))
+    if b[0]-a[0] < .12:      # the folds touch and are fusing: no gap left to measure
+        return VGroup()
+    if b[0]-a[0] < .4:       # too narrow for an arrow: two ticks
+        return VGroup(*[Line([q[0],y-.15,0],[q[0],y+.15,0],color=YELLOW) for q in (a,b)],lab("the gap",YELLOW,28,(0,y+.4)))
     # A thin bracket above the tissue, with no opaque midline box.
     return VGroup(darr((a[0],y),(b[0],y),YELLOW,5),
                   Line([a[0],y-.15,0],[a[0],y+.15,0],color=YELLOW),

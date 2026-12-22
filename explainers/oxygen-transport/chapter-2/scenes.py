@@ -913,18 +913,21 @@ class S15Others(SpokenScene):
         c2 = RoundedRectangle(corner_radius=0.2, width=5.8, height=3.0, stroke_color=PURP, stroke_width=4,
                               fill_color=PURP, fill_opacity=0.08).move_to([3.7, -1.0, 0])
         cell = Ellipse(width=5.0, height=1.9, color=RED, stroke_width=5, fill_opacity=0.14).move_to([3.7, -0.5, 0])
-        h1 = hb_block(1.4, 1.1, GREY, fill=0.3, slot_r=0.13).move_to([2.75, -0.5, 0])
-        h2 = hb_block(1.4, 1.1, GREY, fill=0.3, slot_r=0.13).move_to([4.65, -0.5, 0])
+        h1 = hb_block(1.75, 1.3, GREY, fill=0.3, slot_r=0.13).move_to([2.72, -0.5, 0])
+        h2 = hb_block(1.75, 1.3, GREY, fill=0.3, slot_r=0.13).move_to([4.68, -0.5, 0])
         cl = T("more BPG inside red cells", 28, PURP).move_to([3.7, -2.05, 0])
         self.play(FadeOut(card1), FadeOut(mer), run_time=0.5)
         self.add(c2)
         self.play(FadeIn(c2), FadeIn(cell), FadeIn(h1), FadeIn(h2), FadeIn(cl), run_time=1.0)
         self.at("a small molecule")
-        chips = VGroup(*[chip("BPG", PURP, 22, pad=0.1, fill_opacity=0.3) for _ in range(2)])
-        chips[0].move_to([2.3, 0.15, 0])
-        chips[1].move_to([5.1, 0.15, 0])
+        for h in (h1, h2):   # the four oxygen sites near the corners leave the middle cavity free
+            for s in h.slots:
+                s.move_to(h.body.get_center() + (s.get_center() - h.body.get_center()) * np.array([1.32, 1.5, 1]))
+        chips = VGroup(*[chip("BPG", PURP, 22, pad=0.06, fill_opacity=0.2) for _ in range(2)])
+        chips[0].move_to([3.7, 0.22, 0])
+        chips[1].move_to([3.7, -1.22, 0])
         self.play(FadeIn(chips), run_time=0.6)
-        self.play(chips[0].animate.move_to([3.7, -0.15, 0]), chips[1].animate.move_to([3.7, -0.85, 0]),
+        self.play(chips[0].animate.move_to(h1.get_center()), chips[1].animate.move_to(h2.get_center()),
                   kt.animate.set_value(1.42), run_time=1.8)
         self.finish()
 

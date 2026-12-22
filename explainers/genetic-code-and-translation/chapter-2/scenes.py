@@ -14,10 +14,10 @@ from bp_parts import *  # noqa: F401,F403
 
 CODON_W = 1.48
 RIBO_Y = -1.45
-SLOT_X = {"E": -2.65, "P": 0.0, "A": 2.65}
+SLOT_X = {"E": -CODON_W, "P": 0.0, "A": CODON_W}      # E, P and A hold three neighboring codons
 
 
-def codon_ribbon(y=-1.35, center=0.0, n=7, start=True, stop=False):
+def codon_ribbon(y=-1.35, center=0.0, n=7, start=True, stop=False, first="AUG"):
     """The carried blue message, rebuilt at one fixed scale throughout the film."""
     boxes = VGroup()
     for i in range(n):
@@ -26,7 +26,7 @@ def codon_ribbon(y=-1.35, center=0.0, n=7, start=True, stop=False):
         box = RoundedRectangle(corner_radius=0.1, width=CODON_W - 0.08, height=0.74,
                                stroke_color=col, stroke_width=3, fill_color=col,
                                fill_opacity=0.13).move_to([x, y, 0])
-        bases = M("AUG" if i == 0 else ("UAG" if stop and i == n - 1 else "GCU"),
+        bases = M(first if i == 0 else ("UAG" if stop and i == n - 1 else "GCU"),
                   28, col).move_to(box)
         boxes.add(VGroup(box, bases))
     return boxes
@@ -90,9 +90,22 @@ def link_world(with_trna=False):
     return g
 
 
-def ribosome_world(chain_len=3, a_trna=True, stop=False, ribbon_n=7):
-    """The single carried E/P/A world for scenes 8--12."""
-    ribbon = codon_ribbon(y=RIBO_Y, center=0, n=ribbon_n, stop=stop)
+def site_trna(site, cargo=False):
+    """A tRNA whose anticodon sits centered on the codon in this site."""
+    t = trna_cartoon(center=[SLOT_X[site] + 0.42, 0.12, 0], scale=0.56, cargo=cargo, cargo_text="")
+    if cargo:                                       # the amino acid it carries, the same size as a block of the chain
+        t.remove(t.cargo)
+        t.cargo = cargo_block("", GREEN, width=0.62).move_to([t.tip.get_x(), CHAIN_Y, 0])
+        t.add(t.cargo)
+    return t
+
+
+CHAIN_Y = 1.06
+
+
+def ribosome_world(chain_len=4, a_trna=True, stop=False, ribbon_n=7, center=0.0):
+    """The single carried E/P/A world for scenes 8--12. The chain's last block sits on the P-site tRNA."""
+    ribbon = codon_ribbon(y=RIBO_Y, center=center, n=ribbon_n, stop=stop)
     upper = RoundedRectangle(corner_radius=0.45, width=9.5, height=2.8,
                              stroke_color=TEAL, stroke_width=6, fill_color=TEAL,
                              fill_opacity=0.10).move_to([0, 1.0, 0])
@@ -101,30 +114,39 @@ def ribosome_world(chain_len=3, a_trna=True, stop=False, ribbon_n=7):
                              fill_opacity=0.08).move_to([0, RIBO_Y, 0])
     sites = VGroup(*[T(k, 38, TEAL, weight=BOLD).move_to([x, 2.75, 0])
                      for k, x in SLOT_X.items()])
-    p = trna_cartoon(center=[SLOT_X["P"], 0.12, 0], scale=0.56, cargo=False)
+    p = site_trna("P")
     chain = VGroup(*[cargo_block("", GREEN, width=0.62, size=24) for _ in range(chain_len)])
-    chain.arrange(RIGHT, buff=0.11).move_to([SLOT_X["P"], 1.82, 0])
+    for i, b in enumerate(reversed(chain)):
+        b.move_to([p.tip.get_x() - 0.68 * i, CHAIN_Y + 0.24 * i, 0])
     g = VGroup(upper, lower, ribbon, sites, p, chain)
     g.upper, g.lower, g.ribbon, g.sites, g.p_trna, g.chain = upper, lower, ribbon, sites, p, chain
     if a_trna:
-        a = trna_cartoon(center=[SLOT_X["A"], 0.12, 0], scale=0.56, cargo=True,
-                          cargo_text="")
-        g.add(a)
-        g.a_trna = a
+        g.a_trna = site_trna("A", cargo=True)
+        g.add(g.a_trna)
     return g
 
 
+def hand_over(chain, trna):
+    """Shift that joins the chain to the amino acid on this tRNA."""
+    return trna.cargo.get_center() + np.array([-0.68, 0.24, 0]) - chain[-1].get_center()
+
+
 def predict_picture(include_choices=True):
-    ribbon = codon_ribbon(y=-1.65, center=1.9, n=4, start=False)
-    window = RoundedRectangle(corner_radius=0.35, width=1.9, height=3.0,
+    ribbon = codon_ribbon(y=-1.65, center=0.44, n=5, start=False, first="GCU")
+    window = RoundedRectangle(corner_radius=0.35, width=6.4, height=3.5,
                               stroke_color=TEAL, stroke_width=6, fill_color=TEAL,
-                              fill_opacity=0.10).move_to([2.65, 0.45, 0])
+                              fill_opacity=0.10).move_to([0.05, 0.6, 0])
+    held = trna_cartoon(center=[-0.5 - CODON_W, 0.25, 0], scale=0.72, cargo=False)
+    chain = VGroup(*[cargo_block("", GREEN, width=0.62).move_to(held.tip.get_center() + np.array([-0.68 * i, 0.46 + 0.24 * i, 0]))
+                     for i in range(2)])
     t = trna_cartoon(center=[-0.5, 0.25, 0], scale=0.72, cargo=True,
                      cargo_text="wrong amino acid", wrong=True)
-    pair = VGroup(*[Line([-1.25 + i * 0.28, -1.2, 0], [-1.25 + i * 0.28, -1.4, 0],
+    t.cargo.shift(RIGHT * 1.2)
+    t.add_to_back(Line(t.tip.get_center(), t.tip.get_center() + UP * 0.24, color=YELLOW, stroke_width=10))     # it hangs on the tRNA's end
+    pair = VGroup(*[Line([-1.25 + i * 0.28, -1.12, 0], [-1.25 + i * 0.28, -1.28, 0],
                               color=GOLD, stroke_width=5) for i in range(3)])
-    g = VGroup(ribbon, window, t, pair)
-    g.trna, g.pair, g.window, g.ribbon = t, pair, window, ribbon
+    g = VGroup(ribbon, window, held, chain, t, pair)
+    g.trna, g.pair, g.window, g.ribbon, g.chain, g.held = t, pair, window, ribbon, chain, held
     if include_choices:
         reject = boxed_label("reject?", GREY, 30).move_to([-4.9, 1.7, 0])
         accept = boxed_label("accept?", GOLD, 30).move_to([5.55, 1.7, 0])
@@ -140,13 +162,16 @@ def checkpoint_world():
     clamp_l = Arc(radius=1.1, start_angle=-PI / 2, angle=PI, color=TEAL,
                   stroke_width=8, arc_center=[-3.9, 0.8, 0])
     ribbon = codon_ribbon(y=-1.65, center=3.75, n=3, start=False)
-    window = RoundedRectangle(corner_radius=0.08, width=2.0, height=3.0,
+    window = RoundedRectangle(corner_radius=0.08, width=4.1, height=3.4,
                               stroke_color=TEAL, stroke_width=6, fill_color=TEAL,
-                              fill_opacity=0.09).move_to([3.75, 0.45, 0])
-    path = CurvedArrow([-2.6, 0.5, 0], [2.25, 0.5, 0], angle=-0.4,
+                              fill_opacity=0.09).move_to([3.75, 0.55, 0])
+    held = trna_cartoon(center=[3.75 - CODON_W + 0.51, 0.2, 0], scale=0.68, cargo=False)
+    first = cargo_block("", GREEN, width=0.55).move_to(held.tip.get_center() + UP * 0.45)
+    window.add(held, first)
+    path = CurvedArrow([-2.6, 0.5, 0], [1.6, 0.5, 0], angle=-0.4,
                        color=GOLD, stroke_width=4)
     g = VGroup(left_title, right_title, t, clamp_l, ribbon, window, path)
-    g.trna, g.clamp, g.ribbon, g.window, g.path = t, clamp_l, ribbon, window, path
+    g.trna, g.clamp, g.ribbon, g.window, g.path, g.first = t, clamp_l, ribbon, window, path, first
     return g
 
 
@@ -252,13 +277,11 @@ class S04Checks(SpokenScene):
         travel = trna_cartoon(center=[-3.7, 0.15, 0], scale=0.68, cargo=True, cargo_text="")
         self.add(travel)
         self.remove(w.trna)
-        self.play(travel.animate.move_to([3.75, 0.2, 0]), run_time=2.0, rate_func=smooth)
+        self.play(travel.animate.shift([3.75 - travel.anticodon.get_x(), 0.05, 0]), run_time=2.0, rate_func=smooth)
         self.at("The growing chain")
-        chain = VGroup(*[cargo_block("", GREEN, width=0.62) for _ in range(4)])
-        chain.arrange(RIGHT, buff=0.1).move_to([3.75, 2.2, 0])
-        self.play(FadeIn(chain, shift=RIGHT * 0.2), run_time=0.8)
+        self.play(w.first.animate.move_to(travel.cargo.get_center() + np.array([-0.70, 0.3, 0])), run_time=0.8)
         self.at("whatever cargo arrived")
-        self.play(Indicate(travel.cargo, color=GREEN), travel.cargo.animate.shift(UP * 0.25), run_time=0.8)
+        self.play(Indicate(travel.cargo, color=GREEN, scale_factor=1.15), run_time=0.8)
         self.at("Charge -transfer")
         cap = caption("Charged tRNAs connect codons to the growing protein.", color=GOLD)
         self.play(FadeIn(cap, shift=UP * 0.15), run_time=0.8)
@@ -268,15 +291,15 @@ class S04Checks(SpokenScene):
 class S05Predict(SpokenScene):
     def construct(self):
         p = predict_picture(include_choices=False)
-        self.play(FadeIn(p.trna, shift=RIGHT * 0.3), FadeIn(p.ribbon), FadeIn(p.window), run_time=0.9)
+        self.play(FadeIn(p.trna, shift=RIGHT * 0.3), FadeIn(p.ribbon), FadeIn(p.window), FadeIn(p.held), FadeIn(p.chain), run_time=0.9)
         pulse(p.window, base=6, amp=2.5, speed=2.5)
         bob(p.trna.cargo, amp=0.12, speed=2.4)
-        scan = Dot([2.65, 1.2, 0], radius=0.14, color=GOLD)
+        scan = Dot([1.6, -0.3, 0], radius=0.14, color=GOLD)
         scan._st = 0.0
 
         def _scan(mob, dt):
             mob._st += dt
-            mob.move_to([2.65 + 0.6 * np.sin(1.6 * mob._st), 1.2 + 0.3 * np.cos(3.2 * mob._st), 0])
+            mob.move_to([1.6 + 0.6 * np.sin(1.6 * mob._st), -0.3 + 0.3 * np.cos(3.2 * mob._st), 0])
         scan.add_updater(_scan)
         self.add(scan)
         self.at("carries the wrong")
@@ -309,15 +332,15 @@ class S07Reveal(SpokenScene):
         p = predict_picture(include_choices=True)
         self.add(p)
         self.at("pairing check passes")
-        self.play(p.trna.animate.shift(RIGHT * 2.7), p.window.animate.set_stroke(opacity=0.0),
-                  p.accept.animate.set_color(GOLD), run_time=1.1)
+        self.play(Indicate(p.pair, color=GOLD, scale_factor=1.6), Indicate(p.accept, color=GOLD, scale_factor=1.1),
+                  p.reject.animate.set_opacity(0.3), run_time=1.1)
         self.at("does not inspect")
-        self.play(p.trna.cargo.animate.shift(UP * 0.3), Indicate(p.pair, color=GOLD), run_time=0.8)
+        self.play(Indicate(p.trna.cargo, color=GREY, scale_factor=1.03), run_time=0.8)
         self.at("wrong cargo can")
-        chain = VGroup(*[cargo_block("", GREEN, width=0.62) for _ in range(3)])
-        chain.arrange(RIGHT, buff=0.1).move_to([3.5, 2.35, 0])
-        added = cargo_block("", GREEN, width=0.62).next_to(chain, RIGHT, buff=0.1)
-        self.play(FadeIn(chain), Transform(p.trna.cargo, added),
+        chain = VGroup()
+        added = cargo_block("", GREEN, width=0.62).move_to(p.trna.tip.get_center() + UP * 0.46)
+        self.play(p.chain.animate.shift(added.get_center() + np.array([-0.68, 0.24, 0]) - p.chain[0].get_center()),
+                  Transform(p.trna.cargo, added),
                   FadeOut(p.reject), FadeOut(p.accept), run_time=1.0)
         self.at("Accuracy therefore")
         w = checkpoint_world()
@@ -331,7 +354,7 @@ class S07Reveal(SpokenScene):
 
 class S08Sites(SpokenScene):
     def construct(self):
-        r = ribosome_world(chain_len=3, a_trna=False)
+        r = ribosome_world(a_trna=False)
         self.play(FadeIn(r.upper, shift=DOWN * 0.2), FadeIn(r.lower, shift=UP * 0.2),
                   FadeIn(r.ribbon), run_time=0.9)
         self.at("The P site")
@@ -339,15 +362,15 @@ class S08Sites(SpokenScene):
         self.at("carrying the growing")
         self.play(r.chain.animate.shift(RIGHT * 0.2), rate_func=there_and_back, run_time=0.9)
         self.at("The I site")
-        a = trna_cartoon(center=[5.4, 0.12, 0], scale=0.56, cargo=True, cargo_text="")
+        a = site_trna("A", cargo=True).shift(RIGHT * 4.0)
         self.play(FadeIn(r.sites[2]), FadeIn(a), run_time=0.6)
-        self.play(a.animate.move_to([SLOT_X["A"], 0.12, 0]), run_time=1.3)
+        self.play(a.animate.shift(LEFT * 4.0), run_time=1.3)
         self.at("matches the next")
-        self.play(Indicate(a.anticodon, color=GOLD), Indicate(r.ribbon[5], color=BLUE), run_time=0.8)
+        self.play(Indicate(a.anticodon, color=GOLD), Indicate(r.ribbon[4], color=BLUE), run_time=0.8)
         self.at("The E site")
         self.play(FadeIn(r.sites[0]), run_time=0.5)
         self.at("is the exit")
-        exit_arrow = Arrow([-3.0, 0.7, 0], [-5.3, 0.7, 0], buff=0,
+        exit_arrow = Arrow([-2.2, 0.1, 0], [-5.3, 0.1, 0], buff=0,
                            color=GREY, stroke_width=5)
         self.play(GrowArrow(exit_arrow), run_time=0.8)
         self.finish()
@@ -355,45 +378,41 @@ class S08Sites(SpokenScene):
 
 class S09Transfer(SpokenScene):
     def construct(self):
-        r = ribosome_world(chain_len=3, a_trna=True)
+        r = ribosome_world(a_trna=True)
         self.add(r)
         self.at("transfers the chain")
-        self.play(r.chain.animate.move_to([SLOT_X["A"], 2.1, 0]), run_time=1.5,
-                  path_arc=-0.45)
+        self.play(r.chain.animate.shift(hand_over(r.chain, r.a_trna)), run_time=1.5, path_arc=-0.45)
         self.at("amino acid in")
-        self.play(r.a_trna.cargo.animate.next_to(r.chain, RIGHT, buff=0.1), run_time=0.8)
+        self.play(Indicate(r.a_trna.cargo, color=GREEN, scale_factor=1.12), run_time=0.8)
         self.at("Then the ribosome")
-        self.play(r.ribbon.animate.shift(LEFT * CODON_W), run_time=1.5, rate_func=smooth)
+        # the message and both tRNAs move together, one codon to the left
+        self.play(VGroup(r.ribbon, r.p_trna, r.a_trna, r.chain).animate.shift(LEFT * CODON_W), run_time=1.5, rate_func=smooth)
         self.at("chain -bearing")
-        empty = r.p_trna
-        charged = r.a_trna
-        self.play(charged.animate.shift(LEFT * (SLOT_X["A"] - SLOT_X["P"])),
-                  r.chain.animate.shift(LEFT * (SLOT_X["A"] - SLOT_X["P"])),
-                  empty.animate.shift(LEFT * (SLOT_X["P"] - SLOT_X["E"])), run_time=1.6)
+        self.play(Indicate(VGroup(r.a_trna, r.chain), color=GREEN, scale_factor=1.04), run_time=1.2)
         self.at("empty adapter")
-        self.play(empty.animate.shift(LEFT * 3.2).set_opacity(0.0), run_time=1.4)
+        self.play(r.p_trna.animate.shift(LEFT * 3.2).set_opacity(0.0), run_time=1.4)
         self.finish()
 
 
 class S10Ribozyme(SpokenScene):
     def construct(self):
-        r = ribosome_world(chain_len=2, a_trna=True)
+        r = ribosome_world(a_trna=True)
         self.add(r)
         self.at("not merely a track")
         self.play(Indicate(r.upper, color=TEAL, scale_factor=1.03), run_time=0.8)
         self.at("large subunit RNA")
         pocket = Ellipse(width=4.6, height=1.45, color=GOLD, stroke_width=0,
-                         fill_color=GOLD, fill_opacity=0.08).move_to([1.3, 1.35, 0])
+                         fill_color=GOLD, fill_opacity=0.08).move_to([1.6, 1.2, 0])
         lab = T("RNA-lined pocket", 32, GOLD).move_to([-2.7, 3.25, 0])
         self.play(Create(pocket), FadeIn(lab), run_time=0.9)
         self.at("positions")
-        left_end = cargo_block("growing end", GREEN, width=1.9, size=25).move_to([-1.2, 1.15, 0])
-        right_end = cargo_block("next amino acid", GREEN, width=2.6, size=25).move_to([2.2, 1.15, 0])
+        left_end = cargo_block("growing end", GREEN, width=1.9, size=25).move_to([-0.15, 1.1, 0])
+        right_end = cargo_block("next amino acid", GREEN, width=2.6, size=25).move_to([2.75, 1.1, 0])
         self.play(FadeOut(r.chain), FadeOut(r.a_trna.cargo),
                   FadeIn(left_end), FadeIn(right_end), run_time=0.7)
         self.at("catalyzes peptide")
-        self.play(left_end.animate.move_to([-0.9, 1.15, 0]),
-                  right_end.animate.move_to([1.9, 1.15, 0]), run_time=1.1)
+        self.play(left_end.animate.move_to([-0.08, 1.1, 0]),
+                  right_end.animate.move_to([2.52, 1.1, 0]), run_time=1.1)
         self.at("reaction occurs")
         self.play(Indicate(pocket, color=GOLD, scale_factor=1.03), run_time=0.8)
         self.at("That is why")
@@ -401,53 +420,66 @@ class S10Ribozyme(SpokenScene):
         self.play(FadeOut(r.sites), swap(lab, ribozyme), run_time=0.8)
         pulse(ribozyme.box, base=3, amp=1.5, speed=3)
         self.at("called a ribosome")
-        self.play(FadeOut(VGroup(pocket, left_end, right_end)),
-                  r.chain.animate.move_to([0, 1.82, 0]), run_time=0.9)
+        self.play(FadeOut(VGroup(pocket, left_end, right_end)), FadeIn(r.chain), FadeIn(r.a_trna.cargo), run_time=0.9)
         self.finish()
 
 
 class S11Repeat(SpokenScene):
     def construct(self):
-        r = ribosome_world(chain_len=2, a_trna=False, ribbon_n=5)
+        # opens just after a transfer: the chain of four is on the tRNA in the A site, the tRNA in the P site is empty
+        r = ribosome_world(chain_len=3, a_trna=True, center=CODON_W)
+        r.chain.shift(hand_over(r.chain, r.a_trna))
         self.add(r)
+        held, empty, chain = r.a_trna, r.p_trna, VGroup(*r.chain, r.a_trna.cargo)
+        r.a_trna.remove(r.a_trna.cargo)
+        self.add(chain)
         self.at("blue ribbon moves")
-        self.play(r.ribbon.animate.shift(LEFT * CODON_W), run_time=1.8, rate_func=linear)
+        self.play(VGroup(r.ribbon, empty, held, chain).animate.shift(LEFT * CODON_W), run_time=1.5, rate_func=linear)
+        self.play(FadeOut(empty, shift=LEFT * 1.5), run_time=0.4)
         self.at("Each accepted adapter")
-        a1 = trna_cartoon(center=[5.3, 0.12, 0], scale=0.56, cargo=True, cargo_text="")
-        self.play(FadeIn(a1), a1.animate.move_to([SLOT_X["A"], 0.12, 0]), run_time=1.3)
+        a1 = site_trna("A", cargo=True).shift(RIGHT * 4.0)
+        self.play(FadeIn(a1), run_time=0.3)
+        self.play(a1.animate.shift(LEFT * 4.0), run_time=1.0)
         self.at("adds a green")
-        new1 = cargo_block("", GREEN, width=0.62).move_to([2.65, 2.1, 0])
-        self.play(FadeIn(new1), a1.animate.shift(LEFT * 2.65),
-                  r.p_trna.animate.shift(LEFT * 2.65), run_time=1.4)
+        self.play(chain.animate.shift(hand_over(chain, a1)), run_time=1.0, path_arc=-0.45)
+        cargo = a1.cargo
+        a1.remove(cargo)
+        chain.add(cargo)
+        self.add(chain)
         self.at("chain grows")
-        self.play(new1.animate.next_to(r.chain, RIGHT, buff=0.11),
-                  r.ribbon.animate.shift(LEFT * CODON_W), run_time=1.2)
+        self.play(VGroup(r.ribbon, held, a1, chain).animate.shift(LEFT * CODON_W), run_time=1.2)
         self.at("ribosome repeats")
-        a2 = trna_cartoon(center=[5.3, 0.12, 0], scale=0.56, cargo=True, cargo_text="")
-        self.play(FadeIn(a2), a2.animate.move_to([SLOT_X["A"], 0.12, 0]), run_time=1.2)
+        a2 = site_trna("A", cargo=True).shift(RIGHT * 4.0)
+        self.play(FadeOut(held, shift=LEFT * 1.5), FadeIn(a2), run_time=0.4)
+        self.play(a2.animate.shift(LEFT * 4.0), run_time=0.9)
         self.at("without changing")
-        new2 = cargo_block("", GREEN, width=0.62).move_to([2.65, 2.1, 0])
-        self.play(FadeIn(new2), a2.animate.shift(LEFT * 2.65),
-                  new2.animate.next_to(new1, RIGHT, buff=0.11), run_time=1.2)
+        self.play(chain.animate.shift(hand_over(chain, a2)), run_time=1.2, path_arc=-0.45)
         self.finish()
 
 
 class S12Stop(SpokenScene):
     def construct(self):
-        r = ribosome_world(chain_len=5, a_trna=False, stop=True)
+        # the last tRNA moves from the A site to the P site as the stop codon, the next one along, enters the A site
+        r = ribosome_world(chain_len=5, a_trna=False, stop=True, ribbon_n=6, center=0.0)
+        move = VGroup(r.ribbon, r.p_trna, r.chain)
+        VGroup(r.p_trna, r.chain).shift(RIGHT * CODON_W)
+        r.ribbon.shift(RIGHT * (r.p_trna.anticodon.get_x() - r.ribbon[4].get_x()))
         self.add(r)
         self.at("stop enters")
-        self.play(r.ribbon.animate.shift(LEFT * CODON_W), Indicate(r.ribbon[-1], color=RED), run_time=1.2)
+        self.play(move.animate.shift(LEFT * CODON_W), run_time=1.2)
+        self.play(Indicate(r.ribbon[-1], color=RED), run_time=0.6)
         self.at("release factor")
-        factor = cargo_block("release factor", RED, width=2.15, size=27).move_to([5.0, 0.5, 0])
-        self.play(FadeIn(factor), factor.animate.move_to([SLOT_X["A"], 0.5, 0]), run_time=1.1)
+        box = cargo_block("release factor", RED, width=2.15, size=27).move_to([SLOT_X["A"] + 0.85, 0.12, 0])
+        factor = VGroup(Line([SLOT_X["A"], -0.22, 0], [SLOT_X["A"], -1.02, 0], color=RED, stroke_width=10), box).shift(RIGHT * 3.0)
+        self.play(FadeIn(factor), run_time=0.2)
+        self.play(factor.animate.shift(LEFT * 3.0), run_time=0.9)
         self.at("completed chain")
-        self.play(r.chain.animate.shift(UP * 1.25), FadeOut(r.sites), run_time=1.0)
+        self.play(*[b.animate.move_to([-1.36 + 0.68 * i, 3.3, 0]) for i, b in enumerate(r.chain)], FadeOut(r.sites), run_time=1.0)
         self.at("ribosome can")
-        self.play(r.upper.animate.shift(UP * 0.8), r.lower.animate.shift(DOWN * 0.55),
+        self.play(r.upper.animate.shift(UP * 0.2), r.lower.animate.shift(DOWN * 0.55),
                   FadeOut(VGroup(r.p_trna, factor, r.ribbon)), run_time=1.2)
         self.at("stop adds no")
-        no_add = T("no amino acid added", 34, RED).move_to([0, 0.1, 0])
+        no_add = T("no amino acid added", 34, RED).move_to([0, -0.8, 0])
         self.play(FadeIn(no_add), run_time=0.7)
         self.finish()
 

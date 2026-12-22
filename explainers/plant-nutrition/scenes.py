@@ -681,18 +681,18 @@ class S10Nitrate(SpokenScene):
         CL, CR = np.array([-3.4, 0, 0]), np.array([3.4, 0, 0])
         rl = root_mob(CL, 0.9)
         rr = root_mob(CR, 0.9)
-        ringl = ring_mob(CL, 0.9, 1.9)
-        ringr = ring_mob(CR, 0.9, 1.7, 0.07)
+        ringl = ring_mob(CL, 0.9, 1.45)
+        ringr = ring_mob(CR, 0.9, 2.75)
         rng = random.Random(9)
         ld = []
-        for i in range(26):
+        for i in range(34):
             a = rng.uniform(0, 2 * PI)
-            r = rng.uniform(1.0, 3.0) if i % 3 == 0 else rng.uniform(1.9, 3.0)
+            r = rng.uniform(1.6, 3.0)
             ld.append(mk_dot(BLUE, (CL[0] + r * math.cos(a), r * math.sin(a)), seed=i, amp=0.07))
         ll = L("phosphate", 32, BLUE).move_to([-3.4, 3.35, 0])
         lr = L("nitrate", 32, GREEN).move_to([3.4, 3.35, 0])
         sp = ValueTracker(0.04)
-        nd = [stream_dot(CR, 2 * PI * i / 24 + 0.2 * (i % 3), 0.95, 3.0, sp) for i in range(24)]
+        nd = [stream_dot(CR, 2 * PI * i / 13 + 0.2 * (i % 3), 0.95, 3.1, sp) for i in range(13)]
         self.add(divider, ringl, ringr, rl, rr, *ld, *nd)
         self.add(ll, lr)
         self.at("different story")

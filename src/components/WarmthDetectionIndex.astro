@@ -18,10 +18,10 @@
     <label class="wdi-slabel"><span>Licks on catch trials <em data-out="f">20</em> of 100</span>
       <input type="range" data-in="f" min="0" max="100" step="1" value="20" />
     </label>
-    <div class="wdi-jump" role="group" aria-label="Cases from the lesson">
+    <div class="wdi-jump" role="group" aria-label="Cases to try">
       <button type="button" class="wdi-btn" data-case="80,20">Worked case 80 / 20</button>
       <button type="button" class="wdi-btn" data-case="70,10">Practice case 70 / 10</button>
-      <button type="button" class="wdi-btn" data-case="80,80">Licking: 80 / 80</button>
+      <button type="button" class="wdi-btn" data-case="80,80">Equal licking 80 / 80</button>
     </div>
     <button type="button" class="wdi-btn wdi-resample" data-resample>Resample one session of 100 + 100 trials</button>
   </div>
@@ -134,6 +134,8 @@
 
     function render() {
       const kh = parseInt(hIn!.value, 10), kf = parseInt(fIn!.value, 10);
+      hIn!.setAttribute('aria-valuetext', kh + ' of 100 trials');
+      fIn!.setAttribute('aria-valuetext', kf + ' of 100 trials');
       hOut!.textContent = String(kh);
       fOut!.textContent = String(kf);
       const e = analyse(kh, kf);
@@ -190,13 +192,13 @@
       let s: string;
       const same = kh === kf;
       if (same) {
-        s = 'In this sketch the mouse licks on ' + kh + ' of 100 warming trials and ' + kf + ' of 100 catch trials, so H = F and d′ = 0: licks do not differ between warming and catch trials, so nothing is detected in this sketch (the lesson’s 80/80 case: licking rather than detecting).';
+        s = 'In this sketch the mouse licks on ' + kh + ' of 100 warming trials and ' + kf + ' of 100 catch trials, so H = F and d′ = 0: licks do not differ between warming and catch trials, so nothing is detected in this sketch. Equal licking on both kinds of trial is chance in this task, however high or low the lick rate.';
       } else if (kh < kf) {
         s = 'Licks on ' + kh + ' warming and ' + kf + ' catch trials give a negative d′ (' + f2(e.d) + ') in this sketch: fewer licks when the plate warms than when it does not. The lesson does not discuss that case.';
       } else {
         s = 'In this sketch H = ' + fr(e.H) + ' and F = ' + fr(e.F) + ' give z(H) = ' + f4(e.zh) + ', z(F) = ' + f4(e.zf) + ' and d′ = ' + f2(e.d) + '. This is a sensitivity index, not a temperature: ' + f2(e.d) + ' is not ' + f2(e.d) + ' °C, and nothing about step size enters the formula.';
       }
-      if (e.ch || e.cf) s += ' A rate of ' + (e.ch ? '0 or 100 on warming trials' : '') + (e.ch && e.cf ? ' and ' : '') + (e.cf ? '0 or 100 on catch trials' : '') + ' is moved to the nearest attainable rate (' + fr(e.ch ? e.H : e.F) + (e.ch && e.cf ? ' and ' + fr(e.F) : '') + ') so that z is finite; the formula itself is undefined there, and this clamp is the sketch’s convention.';
+      if (e.ch || e.cf) s += ' A rate of ' + (e.ch ? '0 or 100 on warming trials' : '') + (e.ch && e.cf ? ' and ' : '') + (e.cf ? '0 or 100 on catch trials' : '') + ' is moved inward by half a lick in 100 (to ' + fr(e.ch ? e.H : e.F) + (e.ch && e.cf ? ' and ' + fr(e.F) : '') + ') so that z is finite; the formula itself is undefined there, and this clamp is the sketch’s convention.';
       if (o) s += ' The drawn session (' + o.kh + ' and ' + o.kf + ' licks) gives d′ = ' + f2(o.d) + ' against ' + f2(e.d) + ' expected; a simulated session differs from the expected value by chance.';
       s += ' Constructed session, not published data.';
       why!.textContent = s;

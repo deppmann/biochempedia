@@ -4,8 +4,8 @@
  * mutation lesson and compare the scatter of resistant colonies. Either the virus induces
  * resistance (every culture has the same small chance, so counts scatter like sampling noise,
  * variance close to the mean) or resistance arises by mutation before exposure (an early event
- * leaves a jackpot, a late one a few cells, many cultures have none). Numbers are the lesson's
- * worked problem: about 2 x 10^8 cells per culture, p0 = 0.5 so m = 0.69 events per culture,
+ * leaves a jackpot, a late one a few cells, many cultures have none). Numbers are the
+ * lesson's: about 2 x 10^8 cells per culture, half the cultures empty (p0 = 0.5) so m = 0.69 events per culture,
  * induced mean 6. A mutation after a fraction f of the divisions leaves about 1/f resistant
  * cells, because mutants grow like the parent and divisions roughly equal cells.
  * Self-contained vanilla-TS Astro island. Original.
@@ -36,12 +36,12 @@
 
   <p class="fl-verdict" data-verdict role="status"></p>
 
-  <p class="fl-foot">Rule to keep: if the virus induced resistance, counts from separate cultures scatter only as much as sampling allows (variance close to the mean); if mutation comes first, jackpots and many empty plates make the variance far larger than the mean. This is a sketch of the logic using the lesson’s worked-problem numbers (about 2 x 10^8 cells per culture, 0.69 mutation events per culture, induced mean 6), not a model of a real strain. In this sketch a mutation after a fraction f of the growth leaves about 1/f resistant cells (f random, capped at 2 x 10^8), so clone sizes here are not measured values; the lesson’s jackpot was 52. The two arms’ means are not matched.</p>
+  <p class="fl-foot">Rule to keep: if the virus induced resistance, counts from separate cultures scatter only as much as sampling allows (variance close to the mean); if mutation comes first, jackpots and many empty plates make the variance far larger than the mean. This is a sketch of the logic using the lesson’s numbers (about 2 x 10^8 cells per culture, a mean of 6 for the induced arm, and half the cultures with no mutant, which takes an average of 0.69 mutation events per culture), not a model of a real strain. In this sketch a mutation after a fraction f of the growth leaves about 1/f resistant cells (f random, capped at 2 x 10^8), so clone sizes here are not measured values; the lesson’s jackpot was 52. The two arms’ means are not matched.</p>
 </figure>
 
 <script>
   const NS = 'http://www.w3.org/2000/svg';
-  const CELLS = 2e8;        // cells (and so divisions) per culture, from the lesson's worked problem
+  const CELLS = 2e8;        // cells (and so divisions) per culture, from the lesson
   const M_EVENTS = 0.69;    // mutation events per culture, m = -ln(0.5)
   const IND_MEAN = 6;       // induced arm: the lesson's mean colonies per plate
   const BLUE = '#2f6f8f', ORANGE = '#c25e00', INK = '#4b4b55', FAINT = '#8a8a96';
@@ -159,7 +159,9 @@
 
       const ri = si.mean > 0 ? si.variance / si.mean : NaN;
       const rm = sm.mean > 0 ? sm.variance / sm.mean : NaN;
-      let v = `Induced: variance is ${isNaN(ri) ? 'undefined' : fmt(ri) + ' times'} the mean, the scatter that sampling alone gives. `;
+      let v = isNaN(ri)
+        ? 'Induced: no culture had a resistant colony in this run. '
+        : `Induced: variance is ${fmt(ri)} times the mean; sampling alone gives about 1 on average${ri > 2 ? ', and this draw happens to scatter more. Resample to see the usual value' : ''}. `;
       if (isNaN(rm)) {
         v += 'Mutation first: no culture had a resistant mutant in this run, so there is nothing to compare. Resample.';
       } else {

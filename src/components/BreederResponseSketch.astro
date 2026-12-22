@@ -74,7 +74,7 @@
       plot.appendChild(el('line', { x1: px(mean), y1: y0 - PEAK - 2, x2: px(mean), y2: y0, stroke: color, 'stroke-width': 1.6 }));
     }
     function txt(x: number, y: number, s: string, color: string, bold = false): void {
-      const t = el('text', { x, y, 'font-size': 9, fill: color, 'font-weight': bold ? 700 : 400, stroke: '#fff', 'stroke-width': 3, 'stroke-linejoin': 'round', 'paint-order': 'stroke' });
+      const t = el('text', { x, y, 'font-size': 10, fill: color, 'font-weight': bold ? 700 : 400, stroke: '#fff', 'stroke-width': 3, 'stroke-linejoin': 'round', 'paint-order': 'stroke' });
       t.textContent = s;
       plot.appendChild(t);
     }
@@ -95,17 +95,19 @@
 
       svOut.textContent = sv.toFixed(2);
       h2Out.textContent = h2.toFixed(2);
+      svIn.setAttribute('aria-valuetext', sv.toFixed(2) + ' mm');
+      h2In.setAttribute('aria-valuetext', 'h² ' + h2.toFixed(2));
       rS.textContent = sgn(S) + ' mm';
       rR.textContent = sgn(R) + ' mm';
       rOff.textContent = off.toFixed(2) + ' mm';
-      rChk.textContent = Math.abs(S) < 0.005 ? 'undefined (S = 0)' : (R / S).toFixed(2);
+      rChk.textContent = Math.abs(S) < 0.005 ? 'undefined (S = 0)' : (Rraw / S).toFixed(2) + (Math.abs(Rraw - R) > 1e-6 ? ' (R before rounding)' : '');
 
       plot.replaceChildren();
       // axis, ticks, labels
       plot.appendChild(el('line', { x1: X0, y1: AXY, x2: X1, y2: AXY, stroke: INK, 'stroke-width': 1 }));
       for (let m = 8.0; m <= 10.81; m += 0.4) {
         plot.appendChild(el('line', { x1: px(m), y1: AXY, x2: px(m), y2: AXY + 3, stroke: INK, 'stroke-width': 1 }));
-        const t = el('text', { x: px(m), y: AXY + 14, 'text-anchor': 'middle', 'font-size': 9, fill: INK });
+        const t = el('text', { x: px(m), y: AXY + 14, 'text-anchor': 'middle', 'font-size': 10, fill: INK });
         t.textContent = m.toFixed(1);
         plot.appendChild(t);
       }

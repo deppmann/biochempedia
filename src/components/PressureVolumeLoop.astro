@@ -1,14 +1,14 @@
 ---
 /**
  * PressureVolumeLoop — "Loop builder". Three controls (EDV, Ea, Ees) set where a left-ventricular
- * pressure-volume loop's end-systolic corner falls. Model from the lesson's worked problem: linear
+ * pressure-volume loop's end-systolic corner falls. Equations from the lesson's worked problem: linear
  * ESPVR Pes = Ees (ESV - V0) with V0 = 5 mL, Ea = Pes / SV, so SV = (EDV - V0) / (1 + Ea/Ees);
  * ESV = EDV - SV; EF = SV / EDV; CO = SV x 70 per min; SW = SV x mean ejection pressure, where the
- * mean is the average of aortic-opening and end-systolic pressure. The lesson's 80 and 120 mmHg give
+ * mean is the average of aortic-opening and end-systolic pressure. The starting example's 80 and 120 mmHg give
  * opening = 2/3 Pes and mean = 5/6 Pes (made up as a rule for the sketch). The EDPVR
- * P = exp(0.02 (V - 5)) - 1 mmHg is invented for the sketch (about 10 mmHg at 125 mL, the lesson's
- * about 10 mmHg at mitral closure). The grey reference loop is the lesson's baseline (EDV 125 mL,
- * Ea 1.5, Ees 3.0). Self-contained vanilla-TS Astro island. Original.
+ * P = exp(0.02 (V - 5)) - 1 mmHg is invented for the sketch (about 10 mmHg at 125 mL).
+ * The gray reference loop is the starting example (EDV 125 mL, Ea 1.5, Ees 3.0), which the lesson
+ * names as the loop builder's own; the worked problems use EDV 100, V0 10, Ea 1.8, Ees 3.6, 75 per min. Self-contained vanilla-TS Astro island. Original.
  */
 const uid = Math.random().toString(36).slice(2, 8);
 ---
@@ -23,7 +23,7 @@ const uid = Math.random().toString(36).slice(2, 8);
     <li><span class="pvl-sw pvl-sw-espvr"></span>ventricle’s line (ESPVR), slope Ees = contractility</li>
     <li><span class="pvl-sw pvl-sw-edpvr"></span>EDPVR (invented curve for this sketch)</li>
     <li><span class="pvl-sw pvl-sw-ea"></span>arteries’ line, starts at EDV, steepness Ea = afterload</li>
-    <li data-ref-key><span class="pvl-sw pvl-sw-ref"></span>reference loop (the lesson’s baseline)</li>
+    <li data-ref-key><span class="pvl-sw pvl-sw-ref"></span>reference loop (this sketch’s starting example)</li>
   </ul>
   <p class="pvl-corners"><b>1</b> mitral closes · <b>2</b> aortic opens · <b>3</b> aortic closes · <b>4</b> mitral opens, then filling along the bottom</p>
 
@@ -37,8 +37,8 @@ const uid = Math.random().toString(36).slice(2, 8);
     <label class="pvl-slabel"><span>Ees, an index of contractility <em data-out="ees">3.0</em> mmHg per mL <small>(slope of the ESPVR)</small></span>
       <input type="range" data-in="ees" min="1.5" max="5" step="0.1" value="3" />
     </label>
-    <label class="pvl-check"><input type="checkbox" data-in="ref" id={`pvl-ref-${uid}`} checked /> <span>Show reference loop <small>(the lesson’s baseline, in gray)</small></span></label>
-    <div class="pvl-marks">Set the sliders to a line of the lesson’s worked problem, part 2:
+    <label class="pvl-check"><input type="checkbox" data-in="ref" id={`pvl-ref-${uid}`} checked /> <span>Show reference loop <small>(this sketch’s starting example, in gray)</small></span></label>
+    <div class="pvl-marks">Set the sliders to this sketch’s starting example, or change one thing:
       <span class="pvl-marklist" data-marks></span>
     </div>
   </div>
@@ -55,7 +55,7 @@ const uid = Math.random().toString(36).slice(2, 8);
   </dl>
   <p class="pvl-why" data-why role="status"></p>
 
-  <p class="pvl-assume">Illustrative model, not fitted to data. In this sketch (made up for the sketch unless the lesson gives it): a model adult left ventricle at rest, steady state, competent valves, linear ESPVR with the lesson’s V0 = 5 mL, heart rate fixed at the lesson’s 70 per min, and Ea held constant within each change, as in the lesson’s part 2; the gray reference loop is the lesson’s baseline (EDV 125 mL, Ea 1.5, Ees 3.0 mmHg per mL); the slider ranges are made up; the EDPVR is an invented convex curve, not a measurement, drawn to pass near the lesson’s about 10 mmHg at 125 mL (the lesson says only that the EDPVR is non-linear); aortic opening at 2/3 of Pes and mean ejection pressure at 5/6 of Pes are scaled from the lesson’s 80 and 120 mmHg and are a made-up rule; the top left corner is drawn at Pes, which the lesson rounds to 120 mmHg for simple numbers; the ejection arc is a smooth curve of made-up shape. Readouts use unrounded values. At the extremes of the sliders, pressures and ejection fractions fall far outside the lesson’s examples.</p>
+  <p class="pvl-assume">Illustrative model, not fitted to data. In this sketch (made up for the sketch unless the lesson gives it): a model adult left ventricle at rest, steady state, competent valves, linear ESPVR with V0 = 5 mL, heart rate fixed at 70 per min, and Ea held constant within each change, as in the lesson’s part 2; the gray reference loop is the starting example (EDV 125 mL, Ea 1.5, Ees 3.0 mmHg per mL), not the lesson’s worked problems, which use EDV 100 mL, V0 10 mL and 75 per min; the slider ranges are made up; the EDPVR is an invented convex curve, not a measurement, drawn to pass near 10 mmHg at 125 mL; aortic opening at 2/3 of Pes and mean ejection pressure at 5/6 of Pes are scaled from the starting example’s 80 and 120 mmHg and are a made-up rule; the top left corner is drawn at Pes; the ejection arc is a smooth curve of made-up shape. Readouts use unrounded values. At the extremes of the sliders, pressures and ejection fractions fall far outside the lesson’s examples.</p>
 
   <p class="pvl-foot">Rule to keep: the end-systolic corner sits where the arteries’ line, which starts at EDV on the volume axis, meets the ventricle’s line (ESPVR); preload moves the start of that line, afterload tilts it and contractility tilts the ventricle’s line, so EF can change without any change in Ees.</p>
 </figure>
@@ -82,7 +82,7 @@ const uid = Math.random().toString(36).slice(2, 8);
   };
   const fmtInt = (x: number) => Math.round(x).toLocaleString('en-US');
 
-  // the lesson's baseline and the four lines of part 2
+  // the sketch's starting example and three single changes from it
   const V0 = 5, HR = 70;
   const BASE = { edv: 125, ea: 1.5, ees: 3.0 };
   const ROWS = [
@@ -191,6 +191,9 @@ const uid = Math.random().toString(36).slice(2, 8);
     function render() {
       const s: S = { edv: parseFloat(edvIn.value), ea: parseFloat(eaIn.value), ees: parseFloat(eesIn.value) };
       const showRef = refIn.checked;
+      edvIn.setAttribute('aria-valuetext', fmt(s.edv, 0) + ' mL');
+      eaIn.setAttribute('aria-valuetext', fmt(s.ea, 2) + ' mmHg per mL');
+      eesIn.setAttribute('aria-valuetext', fmt(s.ees, 1) + ' mmHg per mL');
       edvOut.textContent = fmt(s.edv, 0);
       eaOut.textContent = s.ea.toFixed(Math.abs(s.ea * 10 - Math.round(s.ea * 10)) < 1e-9 ? 1 : 2);
       eesOut.textContent = s.ees.toFixed(1);
@@ -226,7 +229,7 @@ const uid = Math.random().toString(36).slice(2, 8);
       const vEnd = Math.min(VMAX, V0 + PMAX / s.ees);
       plot.appendChild(el('line', { x1: px(V0), y1: py(0), x2: px(vEnd), y2: py(s.ees * (vEnd - V0)), stroke: INK, 'stroke-width': 1.4 }));
 
-      // reference loop in grey (the lesson's baseline)
+      // reference loop in gray (the starting example)
       if (showRef) {
         const gr = loopGeometry(BASE);
         plot.appendChild(el('path', { d: gr.d, fill: 'none', stroke: GREY, 'stroke-width': 1.6, 'stroke-dasharray': '4 3' }));
@@ -287,7 +290,7 @@ const uid = Math.random().toString(36).slice(2, 8);
       const eqn = `In this sketch, SV = (EDV − V0) / (1 + Ea/Ees) = ${fmt(s.edv - V0)} / (1 + ${fmt(m.ratio, 3)}) = ${fmt(m.sv)} mL, so ESV = ${fmt(m.esv)} mL and Pes = Ea × SV = ${fmt(m.pes)} mmHg, where the arteries’ line meets the ventricle’s line.`;
       let more: string;
       if (changed === 0) {
-        more = `This is the lesson’s baseline loop: Ea/Ees = ${m.ratio.toFixed(2)}, a little below the roughly 0.6 reported in humans at rest. Here the corner sits where the arteries’ line meets the ventricle’s line.`;
+        more = `This is the sketch’s starting example: Ea/Ees = ${m.ratio.toFixed(2)}, a little below the roughly 0.6 reported in humans at rest. Here the corner sits where the arteries’ line meets the ventricle’s line.`;
       } else if (changed > 1) {
         more = `In this sketch, more than one control differs from the baseline, so their effects combine. Against the baseline, SV is ${dir(m.sv, b.sv, 'higher', 'lower', 'the same')} (${fmt(m.sv)} against ${fmt(b.sv)} mL), ESV is ${dir(m.esv, b.esv, 'higher', 'lower', 'the same')} (${fmt(m.esv)} against ${fmt(b.esv)} mL) and Pes is ${dir(m.pes, b.pes, 'higher', 'lower', 'the same')} (${fmt(m.pes)} against ${fmt(b.pes)} mmHg).`;
       } else if (!same(s.ea, BASE.ea)) {

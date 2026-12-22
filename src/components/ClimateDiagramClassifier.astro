@@ -78,29 +78,32 @@
       const arid = total < cut;
       const coldOk = T >= 18;
       const dryOk = driest >= 60;
+      const amCut = 100 - total / 25; // the lesson's monsoon (Am) cut
       const dryMonths = P.filter((p) => p < level).length;
       const onLine = P.filter((p) => p === level).length;
 
       tOut.textContent = String(T);
       mOut.textContent = m.toFixed(2);
+      tIn.setAttribute('aria-valuetext', T + ' °C');
+      mIn.setAttribute('aria-valuetext', m.toFixed(2) + ' times the lesson’s values');
 
       plot.replaceChildren();
       // legend, fixed place in the top margin
       plot.appendChild(el('rect', { x: X0, y: 8, width: 10, height: 8, fill: ACCENT }));
-      const l1 = el('text', { x: X0 + 14, y: 15, 'font-size': 9, fill: INK }); l1.textContent = 'rain above the line'; plot.appendChild(l1);
+      const l1 = el('text', { x: X0 + 14, y: 15, 'font-size': 10, fill: INK }); l1.textContent = 'rain above the line'; plot.appendChild(l1);
       plot.appendChild(el('rect', { x: X0 + 120, y: 8, width: 10, height: 8, fill: ORANGE }));
-      const l2 = el('text', { x: X0 + 134, y: 15, 'font-size': 9, fill: INK }); l2.textContent = 'below the line (dry)'; plot.appendChild(l2);
+      const l2 = el('text', { x: X0 + 134, y: 15, 'font-size': 10, fill: INK }); l2.textContent = 'below the line (dry)'; plot.appendChild(l2);
       plot.appendChild(el('line', { x1: X0, y1: 29, x2: X0 + 10, y2: 29, stroke: INK, 'stroke-width': 2 }));
-      const l3 = el('text', { x: X0 + 14, y: 32, 'font-size': 9, fill: INK }); l3.textContent = 'temperature at the 2T level'; plot.appendChild(l3);
+      const l3 = el('text', { x: X0 + 14, y: 32, 'font-size': 10, fill: INK }); l3.textContent = 'temperature at the 2T level'; plot.appendChild(l3);
 
       // axes and grid
       plot.appendChild(el('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: INK, 'stroke-width': 1 }));
       plot.appendChild(el('line', { x1: X0, y1: Y1, x2: X1, y2: Y1, stroke: INK, 'stroke-width': 1 }));
       for (const v of [0, 100, 200, 300]) {
         if (v > 0) plot.appendChild(el('line', { x1: X0, y1: py(v), x2: X1, y2: py(v), stroke: FAINT, 'stroke-width': 0.7, 'stroke-dasharray': '2 3' }));
-        const t = el('text', { x: X0 - 4, y: py(v) + 3, 'text-anchor': 'end', 'font-size': 9, fill: INK }); t.textContent = String(v); plot.appendChild(t);
+        const t = el('text', { x: X0 - 4, y: py(v) + 3, 'text-anchor': 'end', 'font-size': 10, fill: INK }); t.textContent = String(v); plot.appendChild(t);
       }
-      const yl = el('text', { x: 4, y: Y0 - 8, 'font-size': 9, fill: INK }); yl.textContent = 'precipitation (mm per month)'; plot.appendChild(yl);
+      const yl = el('text', { x: 4, y: Y0 - 8, 'font-size': 10, fill: INK }); yl.textContent = 'precipitation (mm per month)'; plot.appendChild(yl);
 
       // bars
       P.forEach((p, i) => {
@@ -108,14 +111,14 @@
         const bw = slot * 0.7;
         const bx = X0 + i * slot + (slot - bw) / 2;
         plot.appendChild(el('rect', { x: bx, y: py(p), width: bw, height: Y1 - py(p), fill: dry ? ORANGE : humid ? ACCENT : FAINT, opacity: 0.85 }));
-        const t = el('text', { x: bx + bw / 2, y: Y1 + 12, 'text-anchor': 'middle', 'font-size': 9, fill: INK }); t.textContent = MON[i]; plot.appendChild(t);
+        const t = el('text', { x: bx + bw / 2, y: Y1 + 12, 'text-anchor': 'middle', 'font-size': 10, fill: INK }); t.textContent = MON[i]; plot.appendChild(t);
       });
-      const xl = el('text', { x: (X0 + X1) / 2, y: Y1 + 28, 'text-anchor': 'middle', 'font-size': 9, fill: INK }); xl.textContent = 'month, January to December'; plot.appendChild(xl);
+      const xl = el('text', { x: (X0 + X1) / 2, y: Y1 + 28, 'text-anchor': 'middle', 'font-size': 10, fill: INK }); xl.textContent = 'month, January to December'; plot.appendChild(xl);
 
       // temperature line at 2T
       plot.appendChild(el('line', { x1: X0, y1: py(level), x2: X1, y2: py(level), stroke: INK, 'stroke-width': 2 }));
-      const a = el('text', { x: X1 + 4, y: py(level) - 4, 'font-size': 9, 'font-weight': 700, fill: INK }); a.textContent = T + ' °C'; plot.appendChild(a);
-      const b = el('text', { x: X1 + 4, y: py(level) + 11, 'font-size': 9, fill: INK }); b.textContent = '= ' + level + ' mm'; plot.appendChild(b);
+      const a = el('text', { x: X1 + 4, y: py(level) - 4, 'font-size': 10, 'font-weight': 700, fill: INK }); a.textContent = T + ' °C'; plot.appendChild(a);
+      const b = el('text', { x: X1 + 4, y: py(level) + 11, 'font-size': 10, fill: INK }); b.textContent = '= ' + level + ' mm'; plot.appendChild(b);
 
       // readouts, in the lesson's order
       r('total').textContent = fmt(total) + ' mm';
@@ -132,7 +135,7 @@
       if (arid) {
         kg = 'Köppen-Geiger: aridity is tested first. ' + fmt(total) + ' mm is below the cut-off of ' + fmt(cut) + ' mm, so the station is arid (class B); the lesson’s later tests are not reached.';
       } else if (!dryOk) {
-        kg = 'Köppen-Geiger: ' + fmt(total) + ' mm is above the cut-off of ' + fmt(cut) + ' mm, so not arid (not B). The coldest month, ' + T + ' °C, is at least 18 °C, so it is tropical (class A). The driest month, ' + MONTH_NAMES[driestIdx] + ' at ' + fmt(driest, 1) + ' mm, is below 60 mm, so it is not Af; the lesson’s rules stop there.';
+        kg = 'Köppen-Geiger: ' + fmt(total) + ' mm is above the cut-off of ' + fmt(cut) + ' mm, so not arid (not B). The coldest month, ' + T + ' °C, is at least 18 °C, so it is tropical (class A). The driest month, ' + MONTH_NAMES[driestIdx] + ' at ' + fmt(driest, 1) + ' mm, is below 60 mm, so it is not Af. The monsoon cut is 100 − ' + fmt(total) + ' / 25 = ' + fmt(amCut, 1) + ' mm; the driest month is ' + (driest >= amCut ? 'at or above it, so it is Am, tropical monsoon climate.' : 'below it, so it is Aw, tropical savanna climate.');
       } else {
         kg = 'Köppen-Geiger: ' + fmt(total) + ' mm is above the cut-off of ' + fmt(cut) + ' mm, so not arid (not B). The coldest month, ' + T + ' °C, is at least 18 °C, so it is tropical (class A). The driest month, ' + MONTH_NAMES[driestIdx] + ' at ' + fmt(driest, 1) + ' mm, is at least 60 mm, so it is Af, tropical rainforest climate.';
       }

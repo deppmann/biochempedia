@@ -5,6 +5,7 @@
 
    Run: node scripts/test-film-logic.mjs   (in `npm test` and in CI) */
 import { companionAt, swapRule, pauseLabel, runFilms, runPlace, endWith, lengthWords, matchFilms, runnableFilms, runQueue } from '../src/lib/film-logic.mjs';
+import { blocksFromVtt } from '../src/lib/film-transcript.ts';
 
 let failed = 0;
 let passed = 0;
@@ -22,6 +23,17 @@ eq(companionAt(120, parts, questions), { part: 5, asking: -1 }, 'later parts fol
 eq(companionAt(80, parts, questions, true), { part: 2, asking: -1 }, 'a film that has ended asks nothing');
 eq(companionAt(31, [], [{ start: 29.7, until: 35.2 }]), { part: -1, asking: 0 }, 'a film with no map: the question alone');
 eq(companionAt(35.2, [], [{ start: 29.7, until: 35.2 }]), { part: -1, asking: -1 }, 'a film with no map: released at the answer');
+
+/* ---- the transcript's folded answer. The fault: the silent title card after a film's opening question was
+   taken for the guess pause, so the sentence after the card was hidden and the real answer was not. */
+{
+  const vtt = (rows) => 'WEBVTT\n\n' + rows.map(([a, b, t]) => `00:${String(Math.floor(a / 60)).padStart(2, '0')}:${(a % 60).toFixed(3).padStart(6, '0')} --> 00:${String(Math.floor(b / 60)).padStart(2, '0')}:${(b % 60).toFixed(3).padStart(6, '0')}\n${t}\n\n`).join('');
+  const answer = (rows) => blocksFromVtt(vtt(rows)).filter((b) => b.answer).map((b) => b.text);
+  eq(answer([[0, 7, 'Which part gets busy?'], [10, 12, 'Here is a brain.'], [60, 72, 'Do both swap sides?'], [77.6, 79, 'Both parts of it swap sides.']]), ['Both parts of it swap sides.'], 'a title card after the opening question is not the guess pause');
+  eq(answer([[0, 20, 'Where does it go back?'], [23, 26, 'Blood flows into a knot.'], [70, 78, 'Hardly any, or about half?'], [78.5, 79.5, 'Make a guess.'], [85, 88, 'If you said about half, you were close.']]), ['If you said about half, you were close.'], 'nor when a short prompt follows the real question');
+  eq(answer([[0, 10, 'What happens?'], [14, 18, 'It moves to the left.'], [60, 64, 'So it moved.']]), ['It moves to the left.'], 'a film with one question folds where it always did');
+  eq(answer([[0, 10, 'What happens?'], [16, 18, 'It moves to the left.'], [60, 64, 'And now, which way?'], [70, 72, 'It moves to the right.']]), ['It moves to the left.'], 'two guess pauses of the same kind: the first one');
+}
 
 /* ---- the panel and keyboard focus. The fault: after "Pause the film" and "Carry on", focus stayed on
    the button, the panel was held as if someone were reading a link, and the companion stayed on the

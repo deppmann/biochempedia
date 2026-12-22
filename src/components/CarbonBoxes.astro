@@ -386,7 +386,7 @@
       if (e.length >= 24) {
         const avg = (a: number, b: number) => { let s = 0; for (let i = a; i < b; i++) s += e[i]; return s / (b - a); };
         const d = avg(e.length - 12, e.length) - avg(e.length - 24, e.length - 12);
-        rTrend.textContent = d > 0.7 ? 'higher' : d < -0.7 ? 'lower' : 'about the same';
+        rTrend.textContent = d > 0.7 ? 'higher' : d < -0.7 ? 'lower' : d > 0.3 ? 'a little higher' : d < -0.3 ? 'a little lower' : 'about the same';
       } else {
         rTrend.textContent = 'Run two years to see';
       }
@@ -425,6 +425,7 @@
           parts.push('In this sketch, this year’s average is higher than last year’s.');
           if (main.burn > 0) parts.push('Burning adds carbon faster than plants and the ocean take it up.');
         } else if (d < -0.7) parts.push('In this sketch, this year’s average is lower than last year’s.');
+        else if (Math.abs(d) > 0.3) parts.push(`In this sketch, this year’s average is a little ${d > 0 ? 'higher' : 'lower'} than last year’s.`);
         else parts.push('In this sketch, this year’s average is about the same as last year’s.');
       }
       if (dotLayers.some(({ box }) => box.get() > box.slots.length)) parts.push('A box holds more counters than fit, so the picture shows it full.');

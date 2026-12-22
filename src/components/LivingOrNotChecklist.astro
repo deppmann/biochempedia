@@ -30,7 +30,7 @@
 
   <div class="lc-status" data-status role="status"></div>
 
-  <p class="lc-foot">Rule to keep: no single box decides it. In this sketch, each answer follows the lesson for that thing; the shapes are labeled schematics, not to scale.</p>
+  <p class="lc-foot">Rule to keep: no single box decides it. In this sketch, each answer follows the lesson where it covers that thing; the shapes are labeled schematics, not to scale.</p>
 </figure>
 
 <script>
@@ -50,7 +50,7 @@
   const OWN = 'Most bacteria carry out every life process themselves when conditions suit them.';
   const NOTHING = 'The lesson says only that it does nothing on its own.';
   const NOLIST = 'The lesson does not say whether a crystal shows this one.';
-  const VIRUS_DEBATE = 'Viruses carry genes and evolve, so scientists still discuss this one.';
+  const VIRUS_DEBATE = 'Viruses do carry genes and evolve. Scientists still discuss whether that makes them living.';
   const THINGS: Record<Id, { name: string; refs: Ref[]; verdict: string; debate: string }> = {
     bacterium: {
       name: 'Bacterium',
@@ -273,17 +273,17 @@
       if (open) line1 += ` ${say(open, 'not covered')} by this lesson.`;
       const graded = marks.map((m, i) => ({ m, i })).filter((x) => x.m === 'Y' || x.m === 'N' || x.m === 'H');
       const hit = graded.filter((x) => ticks[x.i] === (x.m === 'Y')).length;
-      const line2 = `Your boxes match the lesson in ${hit} of ${graded.length} clear rows.`;
+      const line2 = `Your boxes match this sketch’s answers in ${hit} of ${graded.length} clear rows.`;
       status.replaceChildren();
       const add = (t: string, cls = '') => { const p = document.createElement('p'); p.textContent = t; if (cls) p.className = cls; status.appendChild(p); };
       add(line1 + ' ' + line2);
       add(th.verdict + ' ' + th.debate, 'lc-class');
       if (prev && prev !== cur) {
         const pr = THINGS[prev];
-        const changed = CRITERIA.filter((_, i) => pr.refs[i][0] !== th.refs[i][0]).map((c) => c.label.toLowerCase());
+        const changed = CRITERIA.filter((_, i) => pr.refs[i][0] !== th.refs[i][0] && pr.refs[i][0] !== 'O' && th.refs[i][0] !== 'O').map((c) => c.label.toLowerCase());
         add(changed.length
           ? `Compared with ${pr.name.toLowerCase()}, these change: ${changed.join('; ')}.`
-          : `Compared with ${pr.name.toLowerCase()}, no row changes.`, 'lc-diff');
+          : `Compared with ${pr.name.toLowerCase()}, no row has a clear answer for both and changes.`, 'lc-diff');
       }
     }
 

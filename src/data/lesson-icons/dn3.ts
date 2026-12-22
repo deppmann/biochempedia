@@ -67,6 +67,11 @@ export const ICONS: Record<string, IconArt> = {
     ink: p('M8 38 Q10 24 24 24 Q28 15 35 16 Q39 17 40 21 L46 22 L40 25 Q38 38 24 40 Q14 41 8 38 Z') + p('M8 38 L4 44 M24 40 V48 M30 39 V48') + dot(34.5, 20, 1.4),
     gold: gp('M45 13 Q49 17 48 26') + gp('M49 8 Q55 15 53 29'),
   },
+  'behavioral-development': {
+    label: 'A time line with one early stretch marked in gold, and a small swimming tadpole above its far end',
+    ink: p('M5 44 H51 M5 41 V47 M51 41 V47') + p('M34 24 C34 19 43 19 44 24 C43 29 34 29 34 24 Z M34 24 C29 19 26 29 21 24 C18 21 16 25 14 24') + dot(41, 23, 1.2),
+    gold: `<rect x="13" y="39.5" width="12" height="9" rx="2" ${GF} />`,
+  },
   'origins-of-glia': {
     label: 'One progenitor cell giving rise first to a neuron and then to a star-shaped glial cell',
     ink: c(11, 28, 6) + p(`M17 26 L28 16 M17 30 L28 40`) + c(36, 13, 5) + p('M41 13 H51'),

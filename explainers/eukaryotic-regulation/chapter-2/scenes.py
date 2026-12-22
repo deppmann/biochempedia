@@ -199,25 +199,31 @@ class S01Title(TitleCard):
 
 class S02Replication(SpokenScene):
     def construct(self):
+        # A methylated CpG carries a tag on BOTH strands before the DNA is copied.
         template = strand_pair((0, 0.1), width=10.2, show_new=False, labels=False)
-        self.add(template.old, template.old_tags, scope_tag("schematic"))
-        self.at("copies the")
         second = template.old.copy().shift(DOWN * 0.84)
-        self.play(TransformFromCopy(template.old, second), run_time=1.1)
+        y2 = template.old.get_y() - 0.84
+        low_tags = VGroup(*[methyl_tag(x, y2 - 0.03, DOWN, 0.82) for x in template.positions])
+        self.add(template.old, second, template.old_tags, low_tags, scope_tag("schematic"))
+        self.at("copies the")
+        self.play(*[ShowPassingFlash(Line(s.get_left(), s.get_right(), color=WHITE, stroke_width=12), time_width=0.4)
+                    for s in (template.old, second)], run_time=1.1)
         self.at("does not automatically")
         no_auto = T("marks are not copied automatically", 32, MAGENTA).move_to([0, 2.55, 0])
         self.play(FadeIn(no_auto), run_time=0.6)
         self.at("methylated CpG site")
         legend = boxed_label("magenta tag = methylated CpG", MAGENTA, size=28).move_to([0, 2.55, 0])
         self.play(swap(no_auto, legend), run_time=0.7)
-        self.play(LaggedStart(*[Indicate(t, color=MAGENTA, scale_factor=1.18) for t in template.old_tags],
-                              lag_ratio=0.15), run_time=1.0)
+        self.play(LaggedStart(*[Indicate(t, color=MAGENTA, scale_factor=1.18) for t in [*template.old_tags, *low_tags]],
+                              lag_ratio=0.08), run_time=1.0)
         self.at("Each daughter duplex")
-        self.play(FadeOut(VGroup(template.old, second, template.old_tags, legend)), run_time=0.5)
         pairs = two_duplexes(restored=False, labels=True)
-        # Show old strands first; grow each new partner left-to-right on the next sentence.
-        self.play(FadeIn(VGroup(pairs[0].old, pairs[0].old_tags, pairs[0].old_label,
-                                  pairs[1].old, pairs[1].old_tags, pairs[1].old_label)), run_time=0.7)
+        # The two old strands part: each one, tags and all, goes to its own daughter.
+        self.play(FadeOut(legend),
+                  ReplacementTransform(template.old, pairs[0].old), ReplacementTransform(template.old_tags, pairs[0].old_tags),
+                  ReplacementTransform(second, pairs[1].old), ReplacementTransform(low_tags, pairs[1].old_tags),
+                  run_time=1.0)
+        self.play(FadeIn(VGroup(pairs[0].old_label, pairs[1].old_label)), run_time=0.2)
         self.at("partner is a new")
         self.play(Create(pairs[0].new), Create(pairs[1].new), run_time=1.5, rate_func=linear)
         self.play(FadeIn(VGroup(pairs[0].new_label, pairs[1].new_label,

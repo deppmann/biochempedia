@@ -67,6 +67,8 @@
       const B = parseInt(bIn.value, 10);
       kOut.textContent = k.toFixed(2);
       bOut.textContent = String(B);
+      kIn.setAttribute('aria-valuetext', k.toFixed(2));
+      bIn.setAttribute('aria-valuetext', `${B} made-up units`);
       const inp: number[] = [];
       for (let i = 0; i < N; i++) inp.push(i < 6 ? DIM : B);
       const at = (i: number) => (i < 0 ? DIM : i >= N ? B : inp[i]); // row continues past both ends
@@ -120,7 +122,7 @@
 
       let s: string;
       if (B === DIM) {
-        s = `Every receptor receives ${DIM}, so there is no edge and the output is flat at ${fmt(iDim)} (${DIM} − ${ks} × ${2 * DIM}). With no step in the input, inhibition by neighbors changes the level but makes no dip or overshoot.`;
+        s = `Every receptor receives ${DIM}, so there is no edge and the output is flat at ${fmt(iDim)} (${DIM} − ${ks} × ${2 * DIM}). ${k === 0 ? 'With k = 0 nothing is subtracted, so the output equals the input.' : 'With no step in the input, inhibition by neighbors lowers the level but makes no dip or overshoot.'}`;
       } else if (k === 0) {
         s = `With k = 0 nothing is subtracted, so the output equals the input: the step stays a step, with no dip and no overshoot.`;
       } else {

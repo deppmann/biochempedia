@@ -63,52 +63,94 @@ def paired_board():
 
 def paired_dot(n): return Dot(P(-3.8+errv(n)*.13,0),color=ERR,radius=.13)
 
+def smooth(pts,closed=True,color=GREY,w=3,fill=None,op=0):
+    """A smooth outline through the points (closed) or a smooth path (open)."""
+    q=[P(*p) for p in pts]
+    m=VMobject(stroke_color=color,stroke_width=w)
+    m.set_points_smoothly(q+[q[0]] if closed else q)
+    if fill: m.set_fill(fill,op)
+    return m
+
+def flip(m): return m.copy().apply_function(lambda p:P(-p[0],p[1]))
+
+def lead(lab,to,color=GREY):
+    """A thin line from the near edge of a label to the exact thing it names."""
+    x=lab.get_left()[0]-.12 if to[0]<lab.get_center()[0] else lab.get_right()[0]+.12
+    return Line(P(x,lab.get_center()[1]),to,color=color,stroke_width=2)
+
+def front_brain(damage=False):
+    """The brain from the FRONT, origin at the midbrain. Screen right = the patient's left.
+    Two cerebral hemispheres, the brainstem in the midline, a cerebellar hemisphere on each side of it."""
+    half=[(.07,3.0),(.55,3.28),(1.35,3.2),(2.15,2.75),(2.62,1.95),(2.66,1.2),(2.4,.78),(2.52,.35),(2.2,-.02),
+      (1.6,-.02),(1.2,.28),(.95,.72),(.5,.62),(.07,.75)]
+    cer=[(.42,-.35),(.95,-.12),(1.75,-.18),(2.3,-.6),(2.22,-1.15),(1.6,-1.5),(.9,-1.42),(.45,-1.1)]
+    left=smooth(half,fill=GREY,op=.07);lobes=VGroup(flip(left),left)
+    folds=VGroup(*[smooth([(k*x,y) for x,y in q],False,GREY,2).set_stroke(opacity=.55) for k in (-1,1) for q in
+      ([(.75,3.2),(.85,2.75),(.7,2.35)],[(1.75,3.0),(1.6,2.55),(1.75,2.2)],[(2.6,1.7),(2.1,1.7),(1.8,1.45)],[(2.4,.78),(2.0,.85),(1.7,.75)])])
+    rcb=flip(smooth(cer,fill=GREY,op=.18))
+    lcb=smooth(cer,color=WEAK if damage else GREY,fill=WEAK if damage else GREY,op=.6 if damage else .18)
+    leaves=VGroup(*[smooth([(k*x,y) for x,y in q],False,GREY,1.6).set_stroke(opacity=.6) for k in (-1,1) for q in
+      ([(.75,-.45),(1.5,-.42),(2.15,-.68)],[(.72,-.78),(1.5,-.78),(2.26,-.92)],[(.75,-1.1),(1.45,-1.16),(2.0,-1.18)])])
+    side=[(.46,.66),(.46,.15),(.6,-.25),(.66,-.62),(.55,-.98),(.36,-1.25),(.3,-1.6),(.3,-1.9)]
+    edge=smooth(side,False);stem=VMobject(stroke_color=GREY,stroke_width=3,fill_color='#1B1F29',fill_opacity=1)
+    stem.append_points(edge.points);stem.add_line_to(P(-.3,-1.9));stem.append_points(flip(edge).points[::-1]);stem.add_line_to(P(.46,.66))
+    return VGroup(lobes,folds,rcb,lcb,leaves,stem)
+
 def bodymap(damage=True,highlight=False):
-    # Front view; brain inset is ABOVE the face, not goggles.
-    rightarm=poly([(-.9,-.3),(-1.65,-.8),(-1.9,-2.1)],TEXT,5)
-    leftarm=poly([(.9,-.3),(1.65,-.8),(1.9,-2.1)],MOVE if highlight else TEXT,8 if highlight else 5)
-    body=VGroup(Circle(radius=.52,color=TEXT).move_to(P(0,.55)),
-      RoundedRectangle(width=1.8,height=1.6,corner_radius=.25,color=TEXT).move_to(P(0,-.95)),rightarm,leftarm,
-      Line(P(-.45,-1.75),P(-.65,-2.8),color=TEXT),Line(P(.45,-1.75),P(.65,-2.8),color=TEXT))
-    brain=VGroup(Ellipse(width=3,height=1.45,color=GREY).move_to(P(0,2.45)),
-      Ellipse(width=1.05,height=.6,color=GREY,fill_color=GREY,fill_opacity=.15).move_to(P(-.58,1.95)),
-      Ellipse(width=1.05,height=.6,color=WEAK if damage else GREY,fill_color=WEAK,fill_opacity=.6 if damage else 0).move_to(P(.58,1.95)),
-      label('brain, seen from behind',0,3.5,28),
-      DashedLine(P(0,1.2),P(0,1.55),color=GREY))
-    sides=VGroup(label('patient’s right arm',-4.05,-1.1,28),label('patient’s left arm',4.05,-1.1,28,MOVE if highlight else TEXT),
-      Line(P(-2.6,-1.35),P(-1.8,-1.65),color=GREY),Line(P(2.6,-1.35),P(1.8,-1.65),color=MOVE if highlight else GREY))
+    # Brain and body are BOTH seen from the front, so the patient's left is on screen right in both.
+    y=-.55
+    rightarm=poly([(-.8,y-.2),(-1.5,y-.65),(-1.75,y-1.85)],TEXT,5)
+    leftarm=poly([(.8,y-.2),(1.5,y-.65),(1.75,y-1.85)],MOVE if highlight else TEXT,8 if highlight else 5)
+    face=VGroup(Dot(P(-.15,y+.65),radius=.045,color=TEXT),Dot(P(.15,y+.65),radius=.045,color=TEXT),
+      ArcBetweenPoints(P(-.14,y+.38),P(.14,y+.38),angle=.9,color=TEXT,stroke_width=3))
+    body=VGroup(Circle(radius=.45,color=TEXT).move_to(P(0,y+.55)),face,
+      RoundedRectangle(width=1.6,height=1.4,corner_radius=.25,color=TEXT).move_to(P(0,y-.75)),rightarm,leftarm,
+      Line(P(-.4,y-1.45),P(-.55,y-2.35),color=TEXT),Line(P(.4,y-1.45),P(.55,y-2.35),color=TEXT))
+    brain=VGroup(front_brain(damage).scale(.48,about_point=ORIGIN).shift(P(0,1.6)),
+      label('brain and body, both seen from the front',0,3.5,28))
+    sides=VGroup(label('patient’s right arm',-4.05,-1.2,28),label('patient’s left arm',4.05,-1.2,28,MOVE if highlight else TEXT),
+      Line(P(-2.55,-1.4),P(-1.7,-1.75),color=GREY),Line(P(2.55,-1.4),P(1.7,-1.75),color=MOVE if highlight else GREY))
     return VGroup(body,brain,sides)
 
 def lesion_note():
-    return VGroup(label('left cerebellar\nhemisphere lesion',4.3,2.2,28,WEAK),Line(P(2.45,1.95),P(1.15,1.95),color=WEAK))
+    return VGroup(label('left cerebellar\nhemisphere lesion',4.3,1.75,28,WEAK),Line(P(2.45,1.5),P(.95,1.16),color=WEAK))
 
 def side_question(): return VGroup(bodymap(),lesion_note(),label('Which arm?',0,-3.45,38))
 
+DY=.25   # the route scenes draw front_brain() at full size, shifted by this much
+def Q(x,y): return P(x,y+DY)
+
 def route_base():
-    mid=DashedLine(P(0,-3.35),P(0,3.2),color=GREY,stroke_opacity=.3)
-    cb=chip('left cerebellum',WEAK,28).move_to(P(4.1,-.15))
-    th=chip('right thalamus',NUC,28).move_to(P(-3.8,1.25))
-    cx=chip('right motor cortex',NUC,28).move_to(P(-3.8,2.6))
-    arm=chip('left arm',MOVE,28).move_to(P(4.0,-3.05))
-    sides=VGroup(label('patient’s right',-3.8,3.4,28),label('patient’s left',3.8,3.4,28))
-    # A continuous brainstem leads into one cord; screen-right is patient-left.
-    stem=RoundedRectangle(width=3.2,height=3.3,corner_radius=.18,color=GREY).move_to(P(0,-.05))
-    medulla=Rectangle(width=3.2,height=1.3,color=GREY).move_to(P(0,-1.05))
-    cord=VGroup(stem,medulla,
-      Rectangle(width=1.9,height=1.6,color=GREY).move_to(P(0,-2.5)),
-      label('brainstem',0,1.98,28),
-      label('spinal cord, left side',3.7,-2.05,26),
-      Line(P(1.05,-2.25),P(2.05,-2.05),color=GREY))
-    return mid,cb,th,cx,arm,sides,cord
+    mid=DashedLine(P(0,-3.75),P(0,3.5),color=GREY,stroke_opacity=.3)
+    brain=front_brain(True).shift(P(0,DY))
+    for part in (brain[0],brain[1]): part.set_stroke(opacity=.55)
+    cord=VGroup(Line(Q(-.3,-1.9),Q(-.3,-3.95),color=GREY),Line(Q(.3,-1.9),Q(.3,-3.95),color=GREY))
+    thal=VGroup(*[Ellipse(width=.62,height=.78,color=NUC if k<0 else GREY,fill_color=NUC if k<0 else GREY,
+      fill_opacity=.22 if k<0 else .1).move_to(Q(k*.46,1.2)) for k in (-1,1)])
+    def tag(text,x,y,to,color,size=28):
+        lab=label(text,x,y,size,color);return VGroup(lab,lead(lab,to,color))
+    cb=tag('left cerebellum',4.75,-.45,Q(1.95,-.75),WEAK)
+    th=tag('right thalamus',-4.75,1.45,Q(-.77,1.2),NUC)
+    cx=tag('right motor\ncortex',-4.75,2.7,Q(-1.86,2.86),NUC)
+    arm=chip('left arm',MOVE,28).move_to(P(4.3,-3.2))
+    sides=VGroup(label('patient’s right',-4.75,3.55,28),label('patient’s left',4.75,3.55,28),
+      label('seen from the front',4.75,3.05,26,GREY))
+    names=VGroup(tag('brainstem',-4.75,.2,Q(-.47,.1),GREY,26),tag('spinal cord,\nleft side',4.75,-1.75,Q(.2,-2.5),GREY,26))
+    return mid,cb,th,cx,arm,sides,VGroup(brain,thal,cord,names)
+
+def cell(x,y,color): return Dot(Q(x,y),radius=.1,color=color)
 
 def first_cross():
-    return VGroup(poly([(2.55,-.15),(1.2,-.15),(1.2,.65),(-1.2,.65),(-2.1,.65),(-2.1,1.25)],NUC,5),
-      Arrow(P(-2.1,1.25),P(-2.45,1.25),buff=0,color=NUC,stroke_width=5))
+    # Deep nucleus of the LEFT cerebellar hemisphere -> across the midline in the midbrain -> RIGHT thalamus.
+    line=smooth([(1.35,-.72+DY),(.95,-.42+DY),(.4,.0+DY),(-.12,.28+DY),(-.36,.62+DY),(-.44,1.02+DY)],False,NUC,6)
+    return VGroup(line,cell(1.35,-.72,NUC),Dot(Q(-.44,1.02),radius=.085,color=NUC))
 
 def crossing1():
-    return label('crossing 1:\nmidbrain',0,1.15,26,NUC)
+    lab=label('crossing 1:\nmidbrain',4.75,.85,26,NUC);return VGroup(lab,lead(lab,Q(.02,.24),NUC))
 
-def relay(): return Arrow(P(-3.8,1.64),P(-3.8,2.2),buff=0,color=NUC)
+def relay():
+    # A second cell carries the message from the right thalamus to the right motor cortex.
+    return VGroup(smooth([(-.5,1.36+DY),(-.95,2.0+DY),(-1.42,2.72+DY)],False,NUC,6),cell(-.5,1.36,NUC),Dot(Q(-1.42,2.72),radius=.085,color=NUC))
 
 class S00Title(TitleCard):
     TITLE='Prisms: Learning You Can Watch'
@@ -359,7 +401,7 @@ class S15(SpokenScene):
         mid,cb,th,cx,arm,sides,cord=route_base();self.add(mid,cb,sides,cord)
         self.play(Create(first_cross()),FadeIn(th),FadeIn(crossing1()),run_time=.8)
         self.at('which relays to')
-        self.play(GrowArrow(relay()),FadeIn(cx),run_time=.6)
+        self.play(Create(relay()),FadeIn(cx),run_time=.6)
         self.finish()
 
 class S16(SpokenScene):
@@ -367,16 +409,20 @@ class S16(SpokenScene):
         mid,cb,th,cx,arm,sides,cord=route_base()
         self.add(mid,cb,th,cx,sides,cord,first_cross(),relay(),crossing1())
         self.at('the corticospinal tract')
-        # Route around the relay to keep the two distinct tracts apart.
-        down=poly([(-5.61,2.6),(-5.85,2.6),(-5.85,-.35),(-1.45,-.35),(-1.45,-1.15)],MOVE,6)
+        # One cell runs from the right motor cortex down the right side of the brainstem to the low medulla.
+        start=cell(-1.72,2.8,MOVE);self.add(start)
+        down=smooth([(-1.72,2.8+DY),(-1.38,1.95+DY),(-1.0,1.15+DY),(-.72,.78+DY),(-.45,.55+DY),(-.35,.2+DY),(-.33,-.45+DY),(-.22,-1.2+DY),(-.16,-1.5+DY)],False,MOVE,6)
         self.play(Create(down),run_time=.7)
         self.at('crosses back')
-        cross=VGroup(poly([(-1.45,-1.15),(1.25,-1.5),(.65,-1.8),(.65,-3.05)],MOVE,6),
-          Arrow(P(.65,-3.05),P(3.0,-3.05),buff=0,color=MOVE,stroke_width=6))
-        self.play(Create(cross),FadeIn(arm),
-          FadeIn(label('crossing 2:\ncaudal medulla',0,-.75,26,MOVE)),run_time=.8)
+        two=label('crossing 2:\ncaudal medulla',-4.75,-1.5,26,MOVE)
+        cross=VGroup(smooth([(-.16,-1.5+DY),(-.05,-1.66+DY),(.1,-1.86+DY),(.16,-2.2+DY),(.16,-3.1+DY)],False,MOVE,6))
+        self.play(Create(cross),FadeIn(VGroup(two,lead(two,Q(-.05,-1.66),MOVE))),run_time=.5)
+        # In the left side of the cord it meets a motor neuron, whose axon runs to the left arm.
+        motor=VGroup(Dot(Q(.16,-3.2),radius=.1,color=TEXT),
+          Arrow(Q(.16,-3.2),P(3.55,-3.2),buff=0,color=MOVE,stroke_width=6))
+        self.play(FadeIn(motor),FadeIn(arm),run_time=.3)
         self.at('Two crossings cancel')
-        self.play(Indicate(arm,color=MOVE),FadeIn(label('same side',4.4,-2.45,26,MOVE)),run_time=.5)
+        self.play(Indicate(arm,color=MOVE),FadeIn(label('same side',4.3,-2.65,26,MOVE)),run_time=.5)
         self.finish()
 
 class S17(SpokenScene):

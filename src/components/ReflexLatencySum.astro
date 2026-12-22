@@ -55,7 +55,7 @@ const { borrowed = false } = Astro.props;
   {borrowed ? (
     <p class="rl-assume">In this sketch: the same speed in both nerves, one handoff pause of 1.0 ms where one nerve cell passes the signal to the next, illustrative numbers. This is a model sum, not a measured knee-tap time; it leaves out the time the sensor and the muscle take. The inset’s numbers are illustrative too.</p>
   ) : (
-  <p class="rl-assume">In this sketch: the lesson’s 0.5 m adult path, the same velocity in both axons, one synapse of 1.0 ms, illustrative numbers. This is a model sum, not a measured knee-jerk latency; it ignores the time the sense organ, the nerve-muscle junction and the muscle take. Only the direct excitatory limb of the knee jerk is monosynaptic. The inset’s numbers are illustrative, not Helmholtz’s: his frog nerve at room temperature is not a human nerve at 37 degrees C.</p>
+  <p class="rl-assume">In this sketch: a path that starts at the lesson’s 0.5 m per axon, the same velocity in both axons, one synapse of 1.0 ms, illustrative numbers. This is a model sum, not a measured knee-jerk latency; it ignores the time the sense organ, the nerve-muscle junction and the muscle take. Only the direct excitatory limb of the knee jerk is monosynaptic. The inset’s numbers are illustrative, not Helmholtz’s: his frog nerve at room temperature is not a human nerve at 37 degrees C.</p>
   )}
   {borrowed ? (
     <p class="rl-foot">Rule to keep: time = distance / speed for each nerve, and the total is the sum of the nerve times and the handoff pause; timing from two points removes the delays common to both trials by subtraction.</p>
@@ -149,6 +149,9 @@ const { borrowed = false } = Astro.props;
       vOut.textContent = String(v);
       lOut.textContent = L.toFixed(1);
       dOut.textContent = String(dmm);
+      vIn.setAttribute('aria-valuetext', `${v} meters per second`);
+      lIn.setAttribute('aria-valuetext', `${L.toFixed(1)} meters`);
+      dIn.setAttribute('aria-valuetext', `${dmm} millimeters`);
 
       const tAx = L / v;
       const total = 2 * tAx + SYN_S;
@@ -159,10 +162,12 @@ const { borrowed = false } = Astro.props;
 
       rAxon.textContent = `${L.toFixed(1)} m / ${v} m per s = ${tAx.toFixed(tAx < 0.1 ? 4 : 3)} s${useSec ? '' : ' = ' + fmtT(tAx, useSec)}`;
       rTotal.textContent = `${fmtT(tAx, useSec)} + ${fmtT(SYN_S, useSec)} + ${fmtT(tAx, useSec)} = ${fmtT(total, useSec)}`;
+      // The ratio comes from unrounded times, and the line says so. The 60 m per s time is short, so give it a fourth decimal in seconds.
+      const baseTxt = useSec ? base.toFixed(4) + ' s' : fmtT(base, useSec);
       const rs = ratio >= 10 ? ratio.toFixed(1) : ratio.toFixed(2);
       rRatio.textContent = Math.abs(ratio - 1) < 0.0005
         ? `${fmtT(total, useSec)} / ${fmtT(base, useSec)} = 1.00 (this is the 60 m per s case)`
-        : `${fmtT(total, useSec)} / ${fmtT(base, useSec)} = ${rs} ${ratio > 1 ? 'times longer' : 'times as long (shorter)'}`;
+        : `${fmtT(total, useSec)} / ${baseTxt} = ${rs} ${ratio > 1 ? 'times longer' : 'times as long (shorter)'} (computed from the unrounded times)`;
       const shareStr = (share * 100).toFixed(share < 0.01 ? 2 : share < 0.1 ? 1 : 0);
       rShare.textContent = `${fmtT(SYN_S, useSec)} / ${fmtT(total, useSec)} = ${shareStr}%`;
 
