@@ -404,14 +404,14 @@ class S05Pairs(SpokenScene):
     def construct(self):
         road = cycle_road()
         station = platform_station()
-        driver, dots = orbiting_electrons(8, phase=165, speed=17)
+        driver, dots = orbiting_electrons(8, phase=165, speed=-17)
         gates = VGroup(*[gate_at(a, "?") for a in (155, 55, -35, -135)])
         prompt = prompt_group("?")
         self.add(road, station, driver, dots, gates, prompt)
 
         self.at("4")
         answer = T("4", 54, GOLD, weight=BOLD).move_to(prompt[1][1])
-        labels = ["NAD+", "NAD+", "FAD", "NAD+"]
+        labels = ["NAD+", "FAD", "NAD+", "NAD+"]
         new_gates = VGroup(*[gate_at(a, lab) for a, lab in zip((155, 55, -35, -135), labels)])
         self.play(Transform(prompt[1][1], answer), Transform(gates, new_gates), run_time=0.8)
         self.play(FadeOut(prompt), run_time=0.4)
@@ -437,7 +437,7 @@ class S05Pairs(SpokenScene):
         )
 
         self.at("One pair reduces FAD")
-        fad_gate = gates[2]
+        fad_gate = gates[1]
         badge = block("enzyme-bound FAD", TEAL, 28, fill=0.28).move_to([4.45, 1.2, 0])
         self.play(FadeOut(loaded), FadeIn(badge, shift=UP * 0.2), Indicate(fad_gate, color=TEAL), run_time=0.8)
 
@@ -457,7 +457,7 @@ class S06Handoff(SpokenScene):
     def construct(self):
         road = cycle_road()
         station = platform_station()
-        gates = VGroup(*[gate_at(a, lab) for a, lab in zip((155, 55, -35, -135), ("NAD+", "NAD+", "FAD", "NAD+"))])
+        gates = VGroup(*[gate_at(a, lab) for a, lab in zip((155, 55, -35, -135), ("NAD+", "FAD", "NAD+", "NAD+"))])
         chain = chain_lane()
         self.add(road, station, gates)
 
@@ -547,25 +547,25 @@ class S08Platform(SpokenScene):
 
         self.at("carbon path goes")
         self.play(FadeIn(acetyl, shift=RIGHT * 0.3), run_time=0.45)
-        six = block("6C", BLUE, 42, fill=0.3).move_to(point_on_cycle(-65, radius=1.35))
+        six = block("6C", BLUE, 42, fill=0.3).move_to(point_on_cycle(-115, radius=1.35))
         self.play(acetyl.animate.move_to(CYCLE_C + DOWN * 1.2), station.animate.scale(1.04), run_time=0.6)
 
         self.at("six carbons")
         self.play(ReplacementTransform(VGroup(acetyl, station), six), run_time=0.65)
 
         self.at("to five")
-        five = block("5C", BLUE, 42, fill=0.3).move_to(point_on_cycle(15, radius=1.35))
-        co1 = block("CO₂", GREY, 27).move_to([1.85, 1.65, 0])
-        self.play(Transform(six, five, path_arc=0.55), FadeIn(co1, shift=RIGHT * 0.35), run_time=0.8)
+        five = block("5C", BLUE, 42, fill=0.3).move_to(point_on_cycle(185, radius=1.35))
+        co1 = block("CO₂", GREY, 27).move_to(point_on_cycle(215, radius=CYCLE_R + 0.85))
+        self.play(Transform(six, five, path_arc=-0.55), FadeIn(co1, shift=LEFT * 0.35), run_time=0.8)
 
         self.at("to four")
-        four = block("4C", BLUE, 42, fill=0.3).move_to(point_on_cycle(105, radius=1.35))
-        co2 = block("CO₂", GREY, 27).move_to([-0.1, 3.1, 0])
-        self.play(Transform(six, four, path_arc=0.55), FadeIn(co2, shift=UP * 0.3), run_time=0.8)
+        four = block("4C", BLUE, 42, fill=0.3).move_to(point_on_cycle(125, radius=1.35))
+        co2 = block("CO₂", GREY, 27).move_to(point_on_cycle(155, radius=CYCLE_R + 0.85))
+        self.play(Transform(six, four, path_arc=-0.55), FadeIn(co2, shift=UP * 0.3), run_time=0.8)
 
         self.at("oxaloacetate again")
         regenerated = platform_station("oxaloacetate · regenerated")
-        self.play(Transform(six, regenerated, path_arc=0.9), run_time=1.0)
+        self.play(Transform(six, regenerated, path_arc=-0.9), run_time=1.0)
 
         self.at("simplest form")
         hedge = T("in its simplest form", 28, TEXT).move_to(CYCLE_C + DOWN * 1.45)
@@ -580,7 +580,7 @@ class S09Oxygen(SpokenScene):
     def construct(self):
         road = cycle_road()
         station = platform_station()
-        gates = VGroup(*[gate_at(a, lab) for a, lab in zip((155, 55, -35, -135), ("NAD+", "NAD+", "FAD", "NAD+"))])
+        gates = VGroup(*[gate_at(a, lab) for a, lab in zip((155, 55, -35, -135), ("NAD+", "FAD", "NAD+", "NAD+"))])
         chain = chain_lane()
         target = block("O₂ · final acceptor", RED, 28, fill=0.24).move_to([CHAIN_X, -3.35, 0])
         self.add(road, station, gates, chain)
@@ -618,7 +618,7 @@ class S10Stall(SpokenScene):
     def construct(self):
         road = cycle_road()
         station = platform_station()
-        gates = VGroup(*[gate_at(a, lab) for a, lab in zip((155, 55, -35, -135), ("NAD+", "NAD+", "FAD", "NAD+"))])
+        gates = VGroup(*[gate_at(a, lab) for a, lab in zip((155, 55, -35, -135), ("NAD+", "FAD", "NAD+", "NAD+"))])
         chain = chain_lane()
         target = block("O₂ · final acceptor", RED, 28, fill=0.24).move_to([CHAIN_X, -3.35, 0])
         cross = oxygen_off_icon(target)

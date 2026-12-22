@@ -19,6 +19,9 @@ MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 MLO_2025 = np.array([426.65, 427.09, 428.15, 429.64, 430.51, 429.61,
                      427.87, 425.48, 424.37, 424.87, 426.46, 427.49])
 MAY_1958 = 317.51
+# Every May monthly mean at Mauna Loa, 1958 to 2025 (NOAA GML, co2_mm_mlo.txt)
+MAYS = np.array([317.51, 318.29, 320.03, 320.58, 321.02, 322.24, 322.25, 322.17, 324.08, 325.00, 325.57, 327.38, 328.08, 328.93, 330.07, 332.48, 333.19, 333.95, 334.72, 336.93, 338.02, 339.24, 341.45, 343.04, 344.77, 346.14, 347.78, 349.28, 350.52, 352.15, 354.35, 355.95, 357.38, 359.23, 359.71, 360.30, 361.78, 363.83, 365.25, 366.77, 369.56, 371.12, 371.75, 374.03, 375.93, 378.78, 380.80, 382.64, 385.22, 386.78, 388.78, 390.36, 393.21, 394.41, 396.93, 400.02, 401.96, 404.15, 407.90, 409.89, 411.44, 414.86, 417.28, 419.09, 420.97, 424.00, 426.90, 430.51])
+YEARS = np.arange(1958, 2026)
 SOURCE = "data: NOAA and Scripps, Mauna Loa"
 PREDICTION = "Is August the lowest month?"
 QUESTION_CARD = dict(y=-3.24, size=38, left=-2.18, max_w=7.8)
@@ -83,7 +86,7 @@ def grid_picture(rgb):
     return molecule_image(rgb).set_height(5.5).move_to(P(-3.18, -0.02))
 
 
-def air_tub(level, cx=-4.7, width=3.30):
+def air_tub(level, cx=-4.7, width=3.30, base=386, per=0.16):
     """A single schematic level drives the liquid surface, marker and ppm readout."""
     bottom, rim = -2.02, 2.60
     left, right = cx - width / 2, cx + width / 2
@@ -93,7 +96,7 @@ def air_tub(level, cx=-4.7, width=3.30):
     inner_bottom = bottom + 0.16
 
     def surface():
-        return -1.36 + (level.get_value() - 386) * 0.16
+        return -1.36 + (level.get_value() - base) * per
 
     def liquid():
         top = surface()
@@ -309,20 +312,22 @@ def prediction_backdrop():
     return VGroup(tub, tag, panel_group, curve, dots, drop_segment(chart), drop_note(), august_focus(chart))
 
 
+LONG = dict(base=304, per=0.0265)  # tub scale that holds 1958 (318 ppm) and 2025 (431 ppm)
+
+
 def comparison_plot(box, compact=False):
     plot = Plot(box, (1958, 2025), (305, 447), yticks=[(320, "320"), (370, "370"), (420, "420")],
                 size=28, color="#b8c6d2", stroke=2.4)
     first, last = plot.pt(1958, MAY_1958), plot.pt(2025, monthly(5))
-    corner = P(last[0], first[1])
-    bracket = VMobject(stroke_color=TEAL, stroke_width=7).set_points_as_corners([first, corner, last])
+    bracket = VMobject(stroke_color=TEAL, stroke_width=7).set_points_as_corners([plot.pt(y, v) for y, v in zip(YEARS, MAYS)])
     may_1958 = Dot(first, color=TEAL, radius=0.12)
     may_2025 = Dot(last, color=TEAL, radius=0.12)
     if compact:
-        old = label("May 1958", first[0] + 1.06, first[1] + 0.43, 28)
-        new = label("May 2025", last[0] - 1.13, last[1] - 0.46, 28)
+        old = label("May 1958", first[0] + 1.02, first[1] + 1.24, 28)
+        new = label("May 2025", last[0] - 1.62, last[1] - 0.40, 28)
     else:
-        old = label(f"May 1958: {MAY_1958:.2f} ppm", first[0], first[1] + 0.48, 30)
-        old.align_to(first + RIGHT * 0.38, LEFT)
+        old = label(f"May 1958:\n{MAY_1958:.2f} ppm", first[0], first[1] + 1.12, 30)
+        old.align_to(first + RIGHT * 0.15, LEFT)
         new = label(f"May 2025: {monthly(5):.2f} ppm", last[0] - 1.60, last[1] + 0.45, 30)
     return plot, bracket, may_1958, may_2025, old, new
 
@@ -703,8 +708,8 @@ class S12Reveal(SpokenScene):
 
 class S13Climb(SpokenScene):
     def construct(self):
-        level = ValueTracker(396)
-        self.add(air_tub(level), model_tag())
+        level = ValueTracker(MAY_1958)
+        self.add(air_tub(level, **LONG), model_tag())
         ground = panel(2.02, -1.08, 8.42, 1.90, "#998164", "#5a493a")
         seam = Polygon(P(-1.86, -0.74), P(-0.22, -0.64), P(1.37, -0.99), P(2.84, -0.78),
                        P(5.96, -1.16), P(5.96, -1.48), P(2.78, -1.27), P(1.26, -1.45),
@@ -717,6 +722,8 @@ class S13Climb(SpokenScene):
         timeline = Plot((-1.79, 5.78, -2.62, -2.56), (1958, 2025), (0, 1),
                         xticks=[1958, 1980, 2000, 2025], size=28, color=TEXT)
         decade = ValueTracker(1958)
+        level.add_updater(lambda m: m.set_value(np.interp(decade.get_value(), YEARS, MAYS)))
+        self.add(decade, level)
         cursor = always_redraw(lambda: Dot(timeline.pt(decade.get_value(), 0), color=TEAL, radius=0.11))
         fulcrum = balance(0, center=(0.45, 0.84), width=2.15)
         self.at("step back to many")
@@ -728,18 +735,18 @@ class S13Climb(SpokenScene):
         self.at("Each year")
         self.play(FadeIn(fulcrum), run_time=0.45)
         self.play(Transform(VGroup(*burn), wider), Transform(fulcrum, balance(0.15, center=(0.45, 0.84), width=2.15)),
-                  decade.animate.set_value(2025), level.animate.set_value(407), run_time=2.62, rate_func=linear)
+                  decade.animate.set_value(2025), run_time=2.62, rate_func=linear)
         self.finish()
 
 
 class S14Same(SpokenScene):
     def construct(self):
-        level = ValueTracker(407)
-        self.add(air_tub(level), model_tag())
+        level = ValueTracker(monthly(5))
+        self.add(air_tub(level, **LONG), model_tag())
         frame = panel(1.98, 0.38, 9.04, 5.98)
         plot, bracket, first, last, first_text, last_text = comparison_plot((-1.36, 5.46, -2.04, 1.65))
         title = label("Same month: the climb", 1.94, 2.87, 36, weight=BOLD)
-        scope = label("Two May readings  ·  CO₂ (ppm)", 1.72, -3.12, 30)
+        scope = label("Every May, 1958 to 2025  ·  CO₂ (ppm)", 1.72, -3.12, 30)
         y_may = plot.pt(2025, monthly(5))[1]
         y_sep = plot.pt(2025, monthly(9))[1]
         x_2025 = plot.x1
@@ -749,10 +756,10 @@ class S14Same(SpokenScene):
              P(swing_x, y_sep), P(x_2025 + 0.08, y_sep)]
         )
         sep = Dot(plot.pt(2025, monthly(9)), color=GREY, radius=0.09).set_z_index(1)
-        zoom_note = label("2025 yearly swing", 1.75, 0.68, 33, weight=BOLD)
-        zoom_values = label(f"May {monthly(5):.2f}  →  Sep {monthly(9):.2f} ppm", 1.86, 0.06, 28)
+        zoom_note = label("2025 yearly swing", 4.2, -1.05, 33, weight=BOLD)
+        zoom_values = label(f"May {monthly(5):.2f}  →  Sep {monthly(9):.2f}", 3.85, -1.58, 28)
         zoom_labels = VGroup(zoom_note, zoom_values)
-        leader = Line(zoom_labels.get_right() + RIGHT * 0.16, sep.get_left() + RIGHT * 0.03,
+        leader = Line(P(5.3, -0.8), sep.get_bottom() + DOWN * 0.03,
                       color=GREY, stroke_width=2.5)
         self.at("whole record climbs")
         self.play(FadeIn(frame), FadeIn(plot), FadeIn(scope), run_time=1.61)
@@ -770,8 +777,8 @@ class S14Same(SpokenScene):
 
 class S15Recap(SpokenScene):
     def construct(self):
-        level = ValueTracker(407)
-        tub = air_tub(level, cx=0, width=2.52)
+        level = ValueTracker(monthly(5))
+        tub = air_tub(level, cx=0, width=2.52, **LONG)
         tag = label("schematic", 0, -3.17, 28)
         panes = TwoPanel("Yearly swing", "Long climb", top=2.89, bottom=-2.72, gap=2.96, width=13.0)
         for frame in (panes.left_frame, panes.right_frame):
