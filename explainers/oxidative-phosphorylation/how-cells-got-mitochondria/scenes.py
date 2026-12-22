@@ -644,7 +644,7 @@ class Guest(Proc):
         us = np.linspace(-0.74, 0.74, self.NB)
         pitch = 0.5 * Li * 1.48 / (self.NB - 1)
         bw, bh = 0.55 * pitch, 0.085 * H
-        ry = -0.5 * Hi * (1 - np.abs(us) ** nexp) ** (1 / nexp) + self.bean * BEND * H * (1 - 2 * us ** 2) + 0.03 * H + bh / 2
+        ry = -0.5 * Hi * (1 - np.abs(us) ** nexp) ** (1 / nexp) + self.bean * BEND * H * (1 - 2 * us ** 2)   # on the inner line: the chain is set in the inner membrane
         self.rowc = place(np.stack([0.5 * Li * us, ry, 0 * us], 1), cx, cy, ang)
         if a < 0.004:
             if not self._hid:
@@ -675,8 +675,13 @@ class Guest(Proc):
             self.inner.set_fill(opacity=0)
         ca = a * self.chain
         if ca > 0.01:
-            ex, ey = rot2([bw / 2, 0], ang), rot2([0, bh / 2], ang)
-            box = lambda c, kx=1.0, ky=1.0: np.array([c - ex * kx - ey * ky, c + ex * kx - ey * ky, c + ex * kx + ey * ky, c - ex * kx + ey * ky, c - ex * kx - ey * ky])
+            tan = np.gradient(self.rowc, axis=0)
+            tang = np.arctan2(tan[:, 1], tan[:, 0])
+
+            def box(c, kx=1.0, ky=1.0):       # each block turns with the membrane it sits in
+                th = float(np.interp(c[0], self.rowc[:, 0], tang))
+                ex, ey = rot2([bw / 2, 0], th), rot2([0, bh / 2], th)
+                return np.array([c - ex * kx - ey * ky, c + ex * kx - ey * ky, c + ex * kx + ey * ky, c - ex * kx + ey * ky, c - ex * kx - ey * ky])
             self.blocks.set_points(poly_pts([box(c) for c in self.rowc]))
             self.blocks.set_fill(interpolate_color(ManimColor(YELLOW), ManimColor("#FFF7C2"), 0.6 * self.rowglow), opacity=ca * (0.85 + 0.15 * self.rowglow))
             self.rowg.set_points_as_corners(self.rowc)
@@ -1776,7 +1781,7 @@ class S13Idea(Stage):
         self.at("your cells invented")
         self.play(W.cell.tw(1.4, there_and_back, lit=1.0))
         # the guiding sentence starts on "It is a guest", is whole as the narrator finishes, and is carried into s14
-        self.at("guess", lead=0.3)
+        self.at("guest", lead=0.3)
         sen = idea_sentence()
         self.play(g.tw(1.4, there_and_back, lit=1.0), Write(sen, run_time=0.6))
         self.finish()
