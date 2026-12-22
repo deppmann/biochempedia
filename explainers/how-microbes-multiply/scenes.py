@@ -536,15 +536,20 @@ class S13Nothing(SpokenScene):
 class S14Land(SpokenScene):
     def construct(self):
         host = bacterium([1.0, -0.15, 0], 8.4, 4.2, 1)
-        vir = phage([-4.7, 0.35, 0], 1.05).rotate(-PI / 2)
+        vir = phage([0, -0.15, 0], 1.05).rotate(PI / 2)          # tail first: the feet face the cell
+        vir.shift(RIGHT * (-4.3 - vir.get_right()[0]))
         self.add(host, vir, scope_tag("schematic"))
         pulse(host.body, base=5.0, amp=0.8, speed=1.5)
         self.at("lands on a bacterium")
-        self.play(vir.animate.move_to([-3.15, 0.35, 0]), run_time=0.8)
+        self.play(vir.animate.shift(RIGHT * 1.1), run_time=0.8)
         self.at("injects its DNA")
         dna = VMobject(color=ORANGE, stroke_width=6).set_points_smoothly([
-            vir.head.get_center(), [-2.2, 0.3, 0], [-0.8, 0.0, 0], [0.2, 0.45, 0]])
+            vir.head.get_center(), vir.tail.get_right(), [-3.2, -0.15, 0], [-2.4, 0.0, 0], [-1.6, 0.5, 0], [-0.7, 0.35, 0]])
+        # down the tail and into the cell; head and tail stay outside, empty
         self.play(Create(dna), run_time=0.85)
+        self.play(Transform(dna, VMobject(color=ORANGE, stroke_width=6).set_points_smoothly(
+            [[-2.7, -0.1, 0], [-2.1, 0.25, 0], [-1.5, 0.5, 0], [-0.7, 0.35, 0]])),
+            vir.head.animate.set_fill(opacity=0.05), run_time=0.4)
         self.at("phage parts start")
         heads = VGroup(*[RegularPolygon(6, radius=0.28, color=ORANGE, stroke_width=4,
                                         fill_color=ORANGE, fill_opacity=0.4) for _ in range(4)])
@@ -561,7 +566,9 @@ class S14Land(SpokenScene):
 class S15Host(SpokenScene):
     def construct(self):
         host = bacterium([0.8, -0.1, 0], 9.6, 4.4, 1)
-        coat = phage([-5.25, 0.45, 0], 0.85).rotate(-PI / 2).set_opacity(0.3)
+        coat = phage([0, -0.1, 0], 0.85).rotate(PI / 2)          # the empty head and tail, still outside
+        coat.shift(RIGHT * (-4.02 - coat.get_right()[0])).set_opacity(0.4)
+        coat.head.set_fill(opacity=0.05)
         strand = VMobject(color=ORANGE, stroke_width=6).set_points_smoothly([[-2.8, 0.3, 0], [-1.8, 0.55, 0], [-0.7, 0.2, 0]])
         bench = RoundedRectangle(corner_radius=0.18, width=2.9, height=1.0, color=GREY,
                                  stroke_width=5, fill_color=GREY, fill_opacity=0.25).move_to([-1.35, 1.2, 0])

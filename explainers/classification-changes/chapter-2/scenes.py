@@ -72,17 +72,17 @@ def organism_icon(kind, center, color=GOLD, scale=1.0):
 def full_tree(with_labels=True):
     """The shared full tree; root and every joint have fixed coordinates."""
     root = np.array([0.0, -2.35, 0.0])
-    j_a = np.array([-1.8, -0.65, 0.0])
+    j_a = np.array([1.0, -1.35, 0.0])      # Archaea and Eukarya share this ancestor; Bacteria branched off first
     j_e = np.array([2.0, -0.35, 0.0])
     lines = VGroup(
         Line(root, [-4.65, 1.72, 0], color=BAC, stroke_width=9),
-        Line(root, j_a, color=TEAL, stroke_width=9),
+        Line(root, j_a, color=GREY, stroke_width=9),
         Line(j_a, [-0.65, 1.72, 0], color=TEAL, stroke_width=9),
-        Line(root, j_e, color=GOLD, stroke_width=9),
+        Line(j_a, j_e, color=GOLD, stroke_width=9),
         Line(j_e, [3.15, 1.72, 0], color=GOLD, stroke_width=9),
         Line(j_e, [5.2, 1.72, 0], color=GOLD, stroke_width=9),
     )
-    joints = VGroup(Dot(root, radius=0.09, color=GREY), Dot(j_a, radius=0.10, color=TEAL), Dot(j_e, radius=0.11, color=GOLD))
+    joints = VGroup(Dot(root, radius=0.09, color=GREY), Dot(j_a, radius=0.10, color=GREY), Dot(j_e, radius=0.11, color=GOLD))
     glow = branch_glow(lines)
     g = VGroup(glow, lines, joints)
     g.glow, g.lines, g.joints, g.euk_joint = glow, lines, joints, joints[2]
@@ -160,7 +160,7 @@ class S00Link(SpokenScene):
         self.play(tree.animate.scale(1.12).shift(LEFT * 0.55), run_time=1.0)
         self.at("current tree as a claim")
         claim = evidence_card("current claim", 2.45).move_to([2.8, -1.35, 0])
-        lead = Line(claim.get_left(), tree.euk_joint.get_center(), color=TEXT, stroke_width=3)
+        lead = Line(claim.get_left(), tree.joints[1].get_center(), color=TEXT, stroke_width=3)
         self.play(FadeIn(claim, shift=LEFT * 0.2), Create(lead), run_time=0.8)
         self.at("each new comparison")
         ev = evidence_card("new comparison", 2.75).move_to([4.65, -0.1, 0])
