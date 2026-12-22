@@ -73,7 +73,7 @@
   </div>
 
   <p class="tt-assume">In this sketch: DNA A pairs with RNA U, T with A, C with G, G with C. Reading begins at the first AUG (the usual start codon) and ends at a stop codon. Only the codons in the chart are named; any other shows a ?.</p>
-  <p class="tt-foot">Rule to keep: ribosomes read mRNA three bases at a time, so one added or removed letter shifts every codon after it, while a swapped letter changes at most one codon, unless it removes or creates the AUG where reading begins.</p>
+  <p class="tt-foot">Rule to keep: ribosomes read mRNA three bases at a time, so one letter added or removed inside the coding part shifts every codon after it, while a swapped letter changes at most one codon, unless it removes or creates the AUG where reading begins.</p>
 </figure>
 
 <script>
@@ -304,6 +304,7 @@
       const inside = mu.kind === 'ins'
         ? mu.k > o.s && mu.k < o.end
         : idx >= o.s && idx < o.end;
+      if (inside && m.s !== o.s) return `${act} The first AUG is now at a different place, so reading begins there. ${tail}`;
       if (inside) {
         let t = `${act} Frameshift: the groups of three shift, so every codon after this spot can change. ${tail}`;
         if (m.stopped) {
@@ -372,12 +373,12 @@
       const v = parseInt(spot.value, 10);
       const letter = letterSel.value;
       if (k === 'sub' && orig[v - 1] === letter) {
-        note = `Letter ${v} is already ${letter}. Pick a different new letter to swap it.`;
+        note = `Each mutation starts from the original strand, where letter ${v} is already ${letter}. Pick a different new letter to swap it.`;
         render();
         return;
       }
       if (k === 'del' && orig.length <= 3) {
-        note = 'The strand is already at its shortest, 3 letters. Add a letter first or pick another strand.';
+        note = 'The strand is already at its shortest, 3 letters. Pick or type a longer strand.';
         render();
         return;
       }
