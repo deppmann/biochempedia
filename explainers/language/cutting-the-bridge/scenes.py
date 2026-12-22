@@ -3,6 +3,7 @@ COLOR MAP: BLUE = left hemisphere / right hand; YELLOW = right hemisphere /
 left hand / left visual field; GREY = neutral anatomy; RED = blocked;
 GREEN = answer. Paths are schematic, not measured anatomical trajectories.
 """
+import numpy as np
 from bp_style import *
 
 
@@ -129,17 +130,48 @@ class S01Question(SpokenScene):
         self.play(FadeIn(label('How?',-3.6,-2.9,44)),run_time=.3); self.finish()
 
 
+def brain_above():
+    """The brain from ABOVE, front at the top, so the left hemisphere is on screen left (as in the later scenes).
+    The hemispheres are held apart so that the corpus callosum, deep in the cleft between them, can be seen."""
+    def closed(pts,c):
+        q=[np.array([x,y,0.]) for x,y in pts]
+        return VMobject(stroke_color=c,stroke_width=4,fill_color=c,fill_opacity=.1).set_points_smoothly(q+[q[0]])
+    half=[(.62,1.2),(.6,2.05),(1.05,2.72),(1.85,2.6),(2.65,1.75),(3.0,.4),(2.9,-.95),(2.3,-2.05),(1.4,-2.5),(.72,-2.2),(.6,-1.3),(.62,0)]
+    right=closed(half,YELLOW); left=right.copy().apply_function(lambda p:np.array([-p[0],p[1],0.])).set_color(BLUE).set_fill(BLUE,.1)
+    folds=VGroup()
+    for pts in [[(1.3,2.3),(1.6,1.85),(1.35,1.45)],[(2.45,1.7),(2.0,1.35),(2.2,.85)],[(2.9,.35),(2.35,.25),(2.0,.5)],
+                [(2.75,-.75),(2.3,-.55),(1.95,-.85)],[(2.2,-1.85),(1.95,-1.45),(1.5,-1.55)],[(1.2,-2.2),(1.25,-1.8),(1.0,-1.5)]]:
+        for k,c in ((1,YELLOW),(-1,BLUE)):
+            folds.add(VMobject(stroke_color=c,stroke_width=2,stroke_opacity=.45).set_points_smoothly([np.array([k*x,y,0.]) for x,y in pts]))
+    return VGroup(left,right,folds)
+
+
+def callosum(side,shift=0):
+    """One half of the callosum: fibres that run from LEFT to RIGHT, stacked from front (genu) to back (splenium)."""
+    k=-1 if side=='left' else 1; g=VGroup()
+    for i,y in enumerate(np.linspace(1.3,-1.25,18)):
+        bend=.55*(i/8.5-1)**3   # the first fibres curve forward and the last ones backward inside each hemisphere
+        g.add(VMobject(stroke_color=GREY,stroke_width=6).set_points_smoothly([np.array(p,dtype=float) for p in
+              [(k*shift,y,0),(k*(.62+shift*.6),y-bend*.12,0),(k*1.2,y-bend*.5,0),(k*1.55,y-bend*1.1,0)]]))
+        # beyond the callosum itself the same fibres fan out toward the cortex of that hemisphere
+        g.add(VMobject(stroke_color=GREY,stroke_width=3,stroke_opacity=.4).set_points_smoothly([np.array(p,dtype=float) for p in
+              [(k*1.55,y-bend*1.1,0),(k*1.7,y*1.04-bend*1.22,0),(k*1.86,y*1.08-bend*1.28,0)]]))
+    return g
+
+
 class S02Surgery(SpokenScene):
     def construct(self):
-        cortex=path([(-4.6,-1.5),(-4.9,-.3),(-4.5,1.2),(-3.5,2.2),(-1.8,2.7),(.5,2.65),(2.5,2.1),(4,1),(4.6,-.4),(4,-1.7),(2.5,-2.1),(.8,-1.75),(-.4,-2.15),(-2.6,-2.1),(-4.6,-1.5)],GREY,4)
-        folds=VGroup(*[Arc(radius=.65,start_angle=.1,angle=2.5,color=GREY,stroke_width=2).move_to([x,y,0]) for x,y in [(-3,1),(-1.3,1.5),(.6,1.5),(2.6,.8)]])
-        a=path([(-2.8,-.4),(-2.5,.65),(-1.4,1.15),(-.15,1.15)],GREY,20)
-        b=path([(.15,1.15),(1.3,1.15),(2.4,.6),(2.7,-.4)],GREY,20)
-        self.add(cortex,folds,a,b,label('front',-5.5,0,26,GREY),label('back',5.35,0,26,GREY),label('midline view',0,3.25,26,GREY))
-        self.at('Cutting the forebrain'); self.play(a.animate.shift(LEFT*.22),b.animate.shift(RIGHT*.22),Create(Line([0,.55,0],[0,1.8,0],color=RED,stroke_width=6)),run_time=.65)
-        self.at('treat epilepsy'); self.play(FadeIn(label('epilepsy uncontrolled by drugs',0,-3,30)),run_time=.4)
-        self.at('The corpus callosum'); self.play(a.animate.set_color(YELLOW),b.animate.set_color(YELLOW),FadeIn(label('corpus callosum',0,0,32,YELLOW)),run_time=.45)
-        self.at('largest commissure'); self.play(FadeIn(label('largest commissure',0,-.8,28,YELLOW)),run_time=.3); self.finish()
+        b=brain_above(); a,c=callosum('left'),callosum('right')
+        self.add(b,a,c,label('front',0,2.95,26,GREY),label('back',0,-2.62,26,GREY),label('brain seen from above, halves held apart',0,3.5,26,GREY),
+                 label('left\nhemisphere',-4.6,.9,28,BLUE),label('right\nhemisphere',4.6,.9,28,YELLOW))
+        # The surgeon divides the fibres along the midline, from front to back, parting left from right.
+        cut=Line([0,1.62,0],[0,-1.57,0],color=RED,stroke_width=6)
+        self.at('Cutting the forebrain'); self.play(Create(cut),run_time=1.1,rate_func=linear)
+        self.play(Transform(a,callosum('left',.2)),Transform(c,callosum('right',.2)),run_time=.5)
+        self.at('treat epilepsy'); self.play(FadeIn(label('epilepsy uncontrolled by drugs',0,-3.3,30)),run_time=.4)
+        name=label('corpus callosum',-5.0,-1.35,30); ptr=Line([-3.3,-1.3,0],[-.95,-.67,0],color=TEXT,stroke_width=2.5)
+        self.at('The corpus callosum'); self.play(a.animate.set_color(TEXT),c.animate.set_color(TEXT),FadeIn(name),Create(ptr),run_time=.45)
+        self.at('largest commissure'); self.play(FadeIn(label('largest commissure',-5.0,-1.85,26)),run_time=.3); self.finish()
 
 
 class S03Wj(SpokenScene):
