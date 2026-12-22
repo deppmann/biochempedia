@@ -176,12 +176,12 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
       // A stuck-ON switch is modeled as that step behaving as if one hormone molecule's
       // worth of signal were always arriving — with no hormone bound upstream.
       // The floor uses the un-knocked-out gains: a knockout upstream of a stuck-ON switch cannot silence it.
-      if (state.sw.gsOn) amt[2] = Math.max(amt[2], state.gains[0]); // constitutively active Gs (cholera)
+      if (state.sw.gsOn) amt[2] = Math.max(amt[2], GD[0]); // constitutively active Gs (cholera)
       amt[3] = amt[2] * g[1];
       amt[4] = amt[3] * g[2];
       if (state.sw.pdeBlocked) amt[4] *= PDE_FACTOR; // cAMP cleared more slowly → accumulates (caffeine)
       amt[5] = amt[4] * g[3];
-      if (state.sw.pkaOn) amt[5] = Math.max(amt[5], state.gains[0] * state.gains[1] * state.gains[2] * state.gains[3]); // R-free PKA (Cushing's)
+      if (state.sw.pkaOn) amt[5] = Math.max(amt[5], GD[0] * GD[1] * GD[2] * GD[3]); // R-free PKA (Cushing's)
       amt[6] = amt[5] * g[4];
       amt[7] = amt[6] * g[5];
       const glucose = amt[7] * g[6];
@@ -202,6 +202,7 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
       badges[5].textContent = state.sw.pkaOn ? 'C free, stuck ON' : amt[5] > 0 ? 'free C (ON)' : 'R₂C₂ (OFF)';
       badges[5].className = 'casc-node-badge ' + (amt[5] > 0 ? 'is-on' : 'is-off');
       [0, 3, 6, 7].forEach((i) => { badges[i].textContent = ''; badges[i].className = 'casc-node-badge'; });
+      if (onInp) onInp.disabled = state.sw.gsOn;
       // big number + log bar
       bignum.textContent = fmt(glucose);
       const logv = glucose > 0 ? Math.log10(glucose) : 0;
@@ -252,7 +253,7 @@ const { gains, gainMin, gainMax, gainStep, pdeFactor, splitCyclase } = Astro.pro
       });
     });
 
-    epiInput.addEventListener('input', () => { state.epi = Math.max(0, parseInt(epiInput.value, 10) || 0); caption.textContent = 'Output is the product of every gain, scaled by the number of hormone molecules bound. A stuck-ON switch sets a floor under it.'; render(); });
+    epiInput.addEventListener('input', () => { state.epi = Math.max(0, parseInt(epiInput.value, 10) || 0); caption.textContent = state.sw.receptorBlocked ? PRESETS.blocker.caption : state.sw.pdeBlocked ? PRESETS.caffeine.caption : 'Output is the product of every gain, scaled by the number of hormone molecules bound. A stuck-ON switch sets a floor under it.'; render(); });
     // What the knockout does to the output, from the computed totals with and without it.
     function sayKo() {
       if (state.knockout === null) caption.textContent = 'No step knocked out.';

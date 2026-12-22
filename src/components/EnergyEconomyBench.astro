@@ -83,7 +83,7 @@
     </section>
   </div>
 
-  <p class="eeb-foot">Run the first bench and the whole chapter collapses into one sentence: alone, glucose + Pi → glucose-6-P (+13.8 kJ/mol) has a K'eq near 0.0047 at 37 °C, about one product for every 200 glucose; join it to ATP hydrolysis in hexokinase and the summed ΔG°' goes to −16.7 — K'eq jumps to about 650, and the reaction runs. (At 25 °C, as in the text above, the same numbers are 0.0038 and 840.) The arithmetic holds only because one enzyme joins the two reactions; hydrolyze ATP somewhere else and its free energy is just heat. The third bench tells you when the cell is willing to pay. It does not spend its last dollar; it holds energy charge near 0.85–0.90, throttling fuel-burning and fuel-building against the same gauge, the way you'd manage a checking account you can never let hit zero.</p>
+  <p class="eeb-foot">Run the first bench and the whole chapter collapses into one sentence: alone, glucose + Pi → glucose-6-P (+13.8 kJ/mol) has a K'eq near 0.0047 at 37 °C, about one product for every 200 glucose if phosphate were held at 1 M; join it to ATP hydrolysis in hexokinase and the summed ΔG°' goes to −16.7 — K'eq jumps to about 650, and the reaction runs. (At 25 °C, as in the text above, the same numbers are 0.0038 and 840.) The arithmetic holds only because one enzyme joins the two reactions; hydrolyze ATP somewhere else and its free energy is just heat. The third bench tells you when the cell is willing to pay. It does not spend its last dollar; it holds energy charge near 0.85–0.90, throttling fuel-burning and fuel-building against the same gauge, the way you'd manage a checking account you can never let hit zero.</p>
 </figure>
 
 <script>
@@ -229,7 +229,7 @@
     // tick labels
     [0, 0.5, 1].forEach((v) => { const p = gaugePt(v, Rr + 14); const tt = el('text', { x: p.x, y: p.y + 3, 'text-anchor': 'middle', fill: INK, 'font-size': 8 }); tt.textContent = v.toFixed(1); svg.appendChild(tt); });
     // needle
-    const ink = ec !== null && ec < 0.70 ? ORANGE : NAVY;
+    const ink = ec !== null && Number(fmtEC(ec)) < 0.70 ? ORANGE : NAVY;
     if (ec !== null) {
       const np = gaugePt(ec, Rr - 6);
       svg.appendChild(el('line', { x1: 100, y1: 110, x2: np.x.toFixed(1), y2: np.y.toFixed(1), stroke: ink, 'stroke-width': 3, 'stroke-linecap': 'round' }));
@@ -274,7 +274,7 @@
         ? `The numbers still add to ${sumShown.toFixed(1)} kJ/mol, but nothing joins the chemistry: ATP's −30.5 kJ/mol leaves as heat and A → B still has K'eq ≈ ${sci(keq)}. Free energies add only when the chemistry is joined.`
         : effective > 0
         ? `Won't go: K'eq < 1, so at equilibrium there is only about 1 B for every ${Math.round(1 / keq).toLocaleString('en-US')} A. Join it to ATP in one enzyme to couple it.`
-        : `Runs: K'eq ≫ 1, so at equilibrium B outnumbers A about ${Math.round(keq).toLocaleString('en-US')} to 1. Coupling multiplied K'eq by ${sci(Math.exp(-ATP_DG / (R * T)))}.`;
+        : `Runs: K'eq ≫ 1, so with ATP equal to ADP, at equilibrium B outnumbers A about ${Math.round(keq).toLocaleString('en-US')} to 1. Coupling multiplied K'eq by ${sci(Math.exp(-ATP_DG / (R * T)))}.`;
       drawHill(hillSvg, targetDG, mode);
     }
     dgIn.addEventListener('input', renderCouple);
@@ -418,12 +418,13 @@
         return;
       }
       ecOut.textContent = fmtEC(ec);
-      const low = ec < 0.70;
+      const shown = Number(fmtEC(ec));
+      const low = shown < 0.70;
       ampkOut.textContent = low
         ? 'Low charge: AMPK on → burn fuel, stop building'
-        : ec < 0.85 ? 'Charge slipping below the healthy band'
+        : shown < 0.85 ? 'Charge slipping below the healthy band'
         : 'High charge: spend on building (anabolic)';
-      ampkOut.dataset.state = low ? 'burn' : ec < 0.85 ? 'warn' : 'store';
+      ampkOut.dataset.state = low ? 'burn' : shown < 0.85 ? 'warn' : 'store';
       // low charge: catabolic ON, anabolic dim; high charge: reverse
       cataEl.dataset.on = low ? '1' : '0';
       anaEl.dataset.on = low ? '0' : '1';

@@ -1111,32 +1111,54 @@ class S09RevealTurnoff(SpokenScene):
             ub_tags.add(ub)
         self.play(LaggedStart(*[FadeIn(u, shift=RIGHT * 0.15) for u in ub_tags], lag_ratio=0.35), run_time=1.8)
 
-        # Receptor taken in by endocytosis and routed to the lysosome for digestion
+        # Receptor taken in by endocytosis: it stays in the membrane throughout. Ligand end in the vesicle's lumen;
+        # kinase, tail, ubiquitin and Cbl in the cytosol.
         self.at("the receptor is")
-        lyso = Ellipse(width=4.2, height=1.55, stroke_color=RED, stroke_width=4, fill_color=RED, fill_opacity=0.30).move_to([-3.15, -2.65, 0])
+        lyso = Ellipse(width=4.2, height=1.35, stroke_color=RED, stroke_width=4, fill_color=RED, fill_opacity=0.30).move_to([-3.15, -2.85, 0])
         lyso_lab = T("Lysosome", size=28, color=RED, weight=BOLD).move_to([-3.15, -2.95, 0])
         lyso_grp = VGroup(lyso, lyso_lab)
 
-        self.at("by endocytosis")
-        vesicle_ring = Circle(radius=1.96, stroke_color=GREY, stroke_width=4.5, fill_color=GREY, fill_opacity=0.16).move_to([-3.15, 0.14, 0])
-        endo_lab = T("endocytosis", size=28, color=TEXT).move_to([-5.0, 2.95, 0])
-        cargo = VGroup(l_pair_l, l_pair_r, cbl_site, cbl_cup, ub_tags)
+        VC, VR = np.array([-3.15, 0.75, 0]), 0.98
+        vesicle_ring = Circle(radius=VR, stroke_color=GREY, stroke_width=9, fill_color=GREY, fill_opacity=0.14).move_to(VC)
 
+        def round_receptor(deg, side):
+            """One receptor through the round membrane: drawn along the radius, outward = cytosol."""
+            g = VGroup(RoundedRectangle(corner_radius=0.1, width=0.36, height=0.30, stroke_color=TEAL, stroke_width=3.5, fill_color=TEAL, fill_opacity=0.45).move_to([VR - 0.33, 0, 0]),
+                       Line([VR - 0.18, 0, 0], [VR + 0.16, 0, 0], color=TEAL, stroke_width=9),
+                       RoundedRectangle(corner_radius=0.08, width=0.34, height=0.34, stroke_color=GOLD, stroke_width=3.5, fill_color=GOLD, fill_opacity=0.5).move_to([VR + 0.32, 0, 0]),
+                       VMobject(color=TEAL, stroke_width=6).set_points_smoothly([np.array([VR + 0.49, 0, 0]), np.array([VR + 0.72, 0.10 * side, 0]), np.array([VR + 1.0, 0.02 * side, 0]), np.array([VR + 1.25, 0.10 * side, 0])]))
+            return g.rotate(deg * DEGREES, about_point=ORIGIN).shift(VC)
+
+        def polar(deg, r, off=0.0):
+            u = np.array([np.cos(deg * DEGREES), np.sin(deg * DEGREES), 0]); n = np.array([-u[1], u[0], 0])
+            return VC + r * u + off * n
+        r1, r2 = round_receptor(255, -1), round_receptor(285, 1)      # the pair goes in together
+        ub2 = VGroup(*[VGroup(Line(polar(255, VR + d, -0.04), polar(255, VR + d, -0.34), color=ORANGE, stroke_width=5), boxed_label("Ub", ORANGE, size=24, pad=0.08, fill_opacity=0.26).move_to(polar(255, VR + d, -0.58)))
+                       for d in (0.32, 0.80, 1.28)])      # each ubiquitin is joined to the receptor's tail
+        site2 = VGroup(Circle(radius=0.23, color=GOLD, stroke_width=3, fill_color=BG, fill_opacity=1), T("pY", 22, GOLD, weight=BOLD)).move_to(polar(285, VR + 0.86, 0.06))
+        cbl2 = boxed_label("Cbl", ORANGE, size=26, pad=0.12, fill_opacity=0.26).move_to(polar(285, VR + 0.80, 0.72))
+
+        self.at("by endocytosis")
+        endo_lab = T("endocytosis", size=28, color=TEXT).move_to([-5.0, 2.95, 0])
+        old = VGroup(l_pair_l, l_pair_r, cbl_site, cbl_cup, ub_tags)
+        cargo = VGroup(r1, r2, site2, cbl2, ub2)
+        # first the pit: the same membrane bends inward with the two receptors in its wall
+        def pit(h):
+            xs = np.linspace(-6.2, -0.2, 220); bend = np.exp(-((xs + 3.15) / 0.95) ** 6)
+            return VMobject(color=GREY, stroke_width=9).set_points_as_corners([[x, 2.35 - h * b, 0] for x, b in zip(xs, bend)])
+        wall = pit(0.01)
+        self.play(FadeIn(lyso_grp), FadeIn(endo_lab), FadeOut(mem_l, run_time=0.3), FadeIn(wall, run_time=0.3), run_time=0.4)
+        self.play(Transform(wall, pit(2.4)), *[Transform(a, b) for a, b in zip((l_pair_l, l_pair_r, cbl_site, cbl_cup, ub_tags), (r1, r2, site2, cbl2, ub2))], run_time=1.0)
         mem_l_healed = make_membrane(y=2.35, x0=-6.2, x1=-0.2)
-        self.play(
-            FadeIn(lyso_grp),
-            FadeIn(endo_lab),
-            cargo.animate.scale(0.76).move_to([-3.15, 0.14, 0]),
-            Create(vesicle_ring),
-            Transform(mem_l, mem_l_healed),
-            run_time=1.8
-        )
+        self.play(FadeOut(wall), FadeIn(mem_l_healed), FadeIn(vesicle_ring), FadeOut(old), FadeIn(cargo), run_time=0.4)
 
         self.at("to the lysosome")
         vesicle_full = VGroup(vesicle_ring, cargo)
         # Descend smoothly to just above Lysosome rim, then dissolve cleanly into Lysosome
-        self.play(vesicle_full.animate.shift(DOWN * 0.50), run_time=0.9)
-        self.play(FadeOut(vesicle_full, shift=DOWN * 0.45), run_time=1.1)
+        self.play(vesicle_full.animate.shift(DOWN * 0.32), run_time=0.9)
+        # its contents end up inside the lysosome, in pieces
+        bits = VGroup(*[Dot([-3.15 + x, -2.85 + y, 0], radius=0.07, color=c) for x, y, c in ((-1.45, 0.05, TEAL), (-1.1, 0.33, GOLD), (-0.45, 0.42, TEAL), (0.35, 0.43, GOLD), (1.05, 0.33, TEAL), (1.5, 0.0, TEAL), (-1.0, -0.35, TEAL), (1.0, -0.36, GOLD))])
+        self.play(FadeOut(vesicle_full, run_time=0.6), FadeIn(bits, run_time=0.9), Indicate(lyso, color=RED, scale_factor=1.03), run_time=1.1)
 
         # Meanwhile, protein tyrosine phosphatases strip phosphates off a second surface pair
         self.at("meanwhile")
@@ -1153,7 +1175,7 @@ class S09RevealTurnoff(SpokenScene):
 
         ptp1 = make_ptp_clipper().move_to([0.75, 1.35, 0])
         ptp2 = make_ptp_clipper().flip(UP).move_to([5.15, 0.90, 0])
-        ptp_lab = T("PTPs", size=28, color=SILVER, weight=BOLD).move_to([0.85, 3.05, 0])
+        ptp_lab = T("PTPs", size=28, color=SILVER, weight=BOLD).move_to([5.45, 1.62, 0])
 
         self.play(
             FadeIn(mem_r), FadeIn(r_pair_l), FadeIn(r_pair_r),

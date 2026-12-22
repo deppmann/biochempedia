@@ -142,7 +142,7 @@
         mm.appendChild(el('line', { x1: X0, y1: my(vmax / 2), x2: mx(km), y2: my(vmax / 2), stroke: ACCENT, 'stroke-width': 1, 'stroke-dasharray': '3 3', opacity: 0.6 }));
         mm.appendChild(el('circle', { cx: mx(km), cy: my(vmax / 2), r: 3.2, fill: ACCENT }));
         text(mm, mx(km), Y1 + 11, 'Km', 8, ACCENT);
-        text(mm, X0 - 4, my(vmax / 2) + 3, '½Vmax', 7.5, ACCENT, 'end');
+        if (active && vmax < VMAX - 0.5) text(mm, mx(km) + 6, my(vmax / 2) + 10, '½ new Vmax', 7.5, ACCENT, 'start'); else text(mm, X0 - 4, my(vmax / 2) + 3, '½Vmax', 7.5, ACCENT, 'end');
       }
     }
 
@@ -211,7 +211,7 @@
       rVmax.innerHTML = `${Math.round(vmax)} <small>${fold(vmax, VMAX)}</small>`;
       drawPool(active ? r : 0);
       why.textContent = !active
-        ? 'No inhibitor: the current curve (solid) sits on top of the baseline (dashed). Pick an inhibitor type, then drag [I]/Ki and watch which intercept moves.'
+        ? (type === 'none' ? 'No inhibitor: the current curve (solid) sits on top of the baseline (dashed). Pick an inhibitor type, then drag [I]/Ki and watch which intercept moves.' : 'Inhibitor amount is 0: the current curve (solid) sits on top of the baseline (dashed). Drag [I]/Ki up and watch which intercept moves.')
         : type === 'competitive'
           ? 'Competitive: ties up free enzyme (E). Substrate and inhibitor cannot bind at once, so enough substrate leaves almost no free enzyme for the inhibitor. Vmax is unchanged but the apparent Km rises. On the double-reciprocal plot the lines share a y-intercept (1/Vmax) and pivot there.'
         : type === 'noncompetitive'
