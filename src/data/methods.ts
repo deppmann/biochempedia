@@ -51,6 +51,8 @@ export interface MethodFilm {
 export interface Method {
   slug: string;
   name: string;
+  /** "Also called" under the title: other names only, never words the name already has
+   *  (scripts/check-method-levels.mjs), lower case unless a proper name or an abbreviation. */
   aka?: string[];
   category: MethodCategory;
   /** One sentence: the problem the method solves. */
@@ -175,7 +177,7 @@ export const METHODS: Method[] = [
   {
     slug: 'animal-disease-models',
     name: 'Animal models of disease',
-    aka: ['MPTP', 'xenograft', 'disease model'],
+    aka: ['MPTP', 'xenograft'],
     category: 'organisms-fields',
     summary: 'Recreating features of a human disease in animals by genes, toxins, injury, infection or immune challenge, and judging validity.',
     lessons: ['antigen-receptors-and-checkpoints', 'basal-ganglia', 'cochlear-amplifier', 'dna-the-genetic-material', 'exosomes-and-extracellular-vesicles', 'hearing-loss-and-repair', 'neurodegeneration', 'neuromuscular-junction', 'neurulation-and-tube-defects', 'nuclear-receptors', 'plc-ip3-dag-pkc', 'receptor-tyrosine-kinases', 'synapse-disorders', 'synaptic-transmission'],
@@ -248,7 +250,7 @@ export const METHODS: Method[] = [
   {
     slug: 'immunoprecipitation-and-binding-assays',
     name: 'Binding assays: immunoprecipitation, pull-down and gel shift',
-    aka: ['co-IP', 'pull-down', 'yeast two-hybrid', 'EMSA and DNA footprinting'],
+    aka: ['co-IP', 'yeast two-hybrid', 'EMSA and DNA footprinting'],
     category: 'molecules',
     summary: 'Testing whether two molecules bind by pulling one down and looking for the other, or by slowed migration in a gel.',
     film: libFilm('immunoprecipitation-and-binding-assays', "Immunoprecipitation: Does Protein Y Come Out With X?", 174.0, KOKORO),
@@ -323,7 +325,7 @@ export const METHODS: Method[] = [
   {
     slug: 'phylogenetic-inference',
     name: 'Building and reading phylogenetic trees',
-    aka: ['phylogenetics', 'parsimony', 'maximum likelihood', 'comparative method'],
+    aka: ['parsimony', 'maximum likelihood', 'comparative method'],
     category: 'data',
     summary: 'Inferring evolutionary relationships from shared derived characters and sequence differences, and reading the trees.',
     lessons: ['animal-body-plans', 'building-a-tree-of-life', 'classification-changes', 'digestive-systems', 'domains-and-kingdoms', 'domains-kingdoms-and-dna', 'genetic-code-and-translation', 'history-of-life', 'how-signaling-evolved', 'life-histories', 'microbes-protists-fungi', 'mitosis', 'molecular-evolution', 'organelles-as-environments', 'plant-diversity-life-cycles', 'reading-phylogenetic-trees', 'size-and-scaling', 'speciation'],
@@ -387,7 +389,7 @@ export const METHODS: Method[] = [
   {
     slug: 'cell-culture',
     name: 'Cell, primary and explant culture',
-    aka: ['tissue culture', 'co-culture', 'primary culture', 'Explant culture'],
+    aka: ['tissue culture', 'co-culture'],
     category: 'cells-imaging',
     summary: 'Growing cells and pieces of tissue outside the body, alone or with chosen partners, under controlled conditions.',
     film: libFilm('cell-culture', "Cell Culture: Keeping Cells Alive Outside the Body", 185.8, KOKORO),
@@ -475,7 +477,7 @@ export const METHODS: Method[] = [
   {
     slug: 'randomized-controlled-trials',
     name: 'Clinical trials and epidemiology',
-    aka: ['RCT', 'clinical trial', 'placebo control', 'Observational epidemiology'],
+    aka: ['RCT', 'placebo control', 'observational epidemiology'],
     category: 'data',
     summary: 'Testing treatments in people by randomization and blinding, and learning about causes from cohorts and natural experiments when assignment is impossible.',
     lessons: ['adrenal-glands', 'body-fluid-compartments', 'germs-vaccines-antibiotics', 'hearing-loss-and-repair', 'hox-and-hindbrain', 'lung-mechanics-surfactant', 'microcephaly-and-malformations', 'neurodegeneration', 'neurulation-and-tube-defects', 'nociceptors-and-sodium-channels', 'oncogenes', 'photoreceptor-adaptation-and-degeneration', 'population-genetics', 'receptor-tyrosine-kinases', 'reverse-signaling', 'sensitive-periods-behavior', 'sensory-prostheses', 'stress-signals', 'synapse-disorders', 'transmitter-systems', 'vagal-sensory-neurons', 'vestibular-system'],
@@ -508,7 +510,7 @@ export const METHODS: Method[] = [
   {
     slug: 'transplant-and-common-garden',
     name: 'Common garden and reciprocal transplant experiments',
-    aka: ['reciprocal transplant', 'common garden', 'cross-fostering'],
+    aka: ['cross-fostering'],
     category: 'organisms-fields',
     summary: 'Separating genetic from environmental causes of differences by raising organisms in one shared setting or moving them between sites.',
     lessons: ['competition', 'conservation', 'drift-gene-flow-explanations', 'eukaryotic-regulation', 'life-histories', 'niches-and-distributions', 'organism-problems', 'testing-evolutionary-explanations'],
@@ -538,7 +540,6 @@ export const METHODS: Method[] = [
   {
     slug: 'complementation-test',
     name: 'Complementation (cis-trans) test',
-    aka: ['cis-trans test'],
     category: 'genes',
     summary: 'Telling whether two mutations with the same phenotype hit the same gene by combining them in one cell.',
     film: libFilm('complementation-test', "Complementation Test, From Spare Parts to Controls", 195.3, KOKORO),
@@ -585,7 +586,7 @@ export const METHODS: Method[] = [
   {
     slug: 'cell-counting-in-tissue',
     name: 'Counting cells: stereology and the isotropic fractionator',
-    aka: ['stereology', 'pyknotic counts', 'isotropic fractionator'],
+    aka: ['pyknotic counts'],
     category: 'cells-imaging',
     summary: 'Getting unbiased cell numbers from sections (stereology) or from dissolved, stained nuclei (isotropic fractionator).',
     lessons: ['cerebellum', 'competition-for-targets', 'death-machinery-in-neurons', 'glia-metabolic-partners', 'human-brain-expansion', 'naturally-occurring-death', 'nervous-system-map', 'neurotrophic-hypothesis', 'retina', 'wiring-problem'],
@@ -691,7 +692,7 @@ export const METHODS: Method[] = [
   {
     slug: 'eeg-and-evoked-potentials',
     name: 'EEG, ERG and evoked potentials',
-    aka: ['EEG', 'ERG', 'VEP', 'polysomnography'],
+    aka: ['VEP', 'polysomnography'],
     category: 'physiology',
     summary: 'Recording summed electrical activity of brain or retina from surface electrodes, including sleep stages and evoked responses.',
     lessons: ['nervous-system-map', 'photoreceptor-adaptation-and-degeneration', 'retina', 'sensitive-periods-behavior', 'sleep-and-rhythms'],
@@ -757,7 +758,7 @@ export const METHODS: Method[] = [
   {
     slug: 'site-directed-mutagenesis',
     name: 'Engineered mutants: site-directed, dominant-negative and constitutively active',
-    aka: ['point mutants', 'domain swap', 'phosphomimetic', 'Dominant-negative and constitutively active mutants'],
+    aka: ['point mutants', 'domain swap', 'phosphomimetic'],
     category: 'molecules',
     summary: 'Changing chosen residues or domains of a protein, or making mutants that jam or force a pathway, to test what each part does.',
     film: libFilm('site-directed-mutagenesis', 'Swap One Residue, Read the Result', 264.9),
@@ -804,7 +805,7 @@ export const METHODS: Method[] = [
   {
     slug: 'experimental-design-and-statistics',
     name: 'Experimental units, pseudoreplication and power',
-    aka: ['pseudoreplication', 'SuperPlots', 'statistical power'],
+    aka: ['SuperPlots', 'statistical power'],
     category: 'data',
     summary: 'Choosing the true unit of replication, the sample size and the test so that a result means what it seems to.',
     film: openingFilm('cellbio-experimental-design', 'Count the Dishes, Not the Cells', 208.1),
@@ -833,7 +834,7 @@ export const METHODS: Method[] = [
   {
     slug: 'extirpation-and-replacement',
     name: 'Extirpation, replacement and parabiosis',
-    aka: ['gland removal', 'hormone replacement', 'castration', 'Parabiosis and blood chimeras'],
+    aka: ['gland removal', 'hormone replacement', 'castration', 'parabiosis and blood chimeras'],
     category: 'physiology',
     summary: 'Finding a gland\'s signal by removing it, restoring function with a graft or hormone, and joining circulations to test blood-borne factors.',
     lessons: ['adaptive-immunity', 'animal-reproduction', 'endocrine-system', 'hypothalamus-autonomic', 'motivation-and-reward', 'origins-of-glia', 'pi3k-akt-insulin', 'plant-nutrition', 'plant-reproduction', 'plant-signals', 'shape-of-a-signal', 'turning-signals-off'],
@@ -849,7 +850,7 @@ export const METHODS: Method[] = [
   {
     slug: 'extracellular-single-unit-recording',
     name: 'Extracellular single-unit and nerve recording',
-    aka: ['single-unit', 'microneurography', 'skin-nerve preparation', 'tuning curve'],
+    aka: ['microneurography', 'skin-nerve preparation', 'tuning curve'],
     category: 'physiology',
     summary: 'Recording the spikes of single neurons or fibers from outside the cell, in animals, explants and human nerves.',
     film: libFilm('extracellular-single-unit-recording', "Extracellular Single-Unit Recording", 192.8, KOKORO),
@@ -865,7 +866,7 @@ export const METHODS: Method[] = [
   {
     slug: 'positional-cloning',
     name: 'Family linkage and positional cloning',
-    aka: ['map-based cloning', 'homozygosity mapping', 'Linkage analysis in human families', 'LOD score'],
+    aka: ['map-based cloning', 'homozygosity mapping', 'linkage analysis in human families', 'LOD score'],
     category: 'genes',
     summary: 'Tracking which DNA markers travel with a trait through families and crosses, then narrowing the map down to the gene.',
     film: libFilm('positional-cloning', "Positional Cloning, From Trait to Gene", 189.5, KOKORO),
@@ -897,7 +898,7 @@ export const METHODS: Method[] = [
   {
     slug: 'flow-cytometry',
     name: 'Flow cytometry and cell sorting',
-    aka: ['FACS', 'cell sorting'],
+    aka: ['FACS'],
     category: 'cells-imaging',
     summary: 'Measuring fluorescence and size of single cells streaming past a laser, and sorting them by those signals.',
     lessons: ['adaptive-immunity', 'adhesion-and-ecm', 'adult-neurogenesis', 'cell-cycle-control', 'cns-synapses', 'dna-the-code-of-life', 'lymphoid-organs-immune-traffic', 'measured-eukaryotic-cell'],
@@ -927,7 +928,7 @@ export const METHODS: Method[] = [
   {
     slug: 'fluorescent-protein-tagging',
     name: 'Fluorescent protein tags and biosensors',
-    aka: ['GFP fusion', 'fluorescent protein', 'Genetically encoded biosensors (FRET)', 'FRET sensor'],
+    aka: ['GFP fusion', 'genetically encoded biosensors (FRET)', 'FRET sensor'],
     category: 'cells-imaging',
     summary: 'Fusing GFP and engineered fluorescent sensors to proteins to watch where they go and what signals they report in living cells.',
     lessons: ['axon-pruning', 'calcium-signaling', 'camp-and-pka', 'crossing-the-midline', 'cytokinesis', 'endocytosis-and-signaling-endosomes', 'glia-metabolic-partners', 'hacking-the-cell', 'hedgehog-and-cilium', 'lipid-anchors-and-addresses', 'long-distance-signaling-in-neurons', 'measured-eukaryotic-cell', 'organelles-as-environments', 'pi3k-akt-insulin', 'plant-signals', 'protein-sorting', 'shape-of-a-signal', 'stress-signals', 'tools-for-development'],
@@ -959,7 +960,7 @@ export const METHODS: Method[] = [
   {
     slug: 'frap',
     name: 'FRAP (fluorescence recovery after photobleaching)',
-    aka: ['photobleaching', 'mobile fraction'],
+    aka: ['mobile fraction'],
     category: 'cells-imaging',
     summary: 'Measuring how fast molecules move and exchange by bleaching a spot and timing the return of fluorescence.',
     lessons: ['cytoskeleton-dynamics', 'epithelia', 'hacking-the-cell', 'membrane-organization-topology', 'membrane-structure-function', 'microscopy-and-images', 'mitosis', 'nuclear-architecture-condensates', 'nuclear-transport', 'shape-of-a-signal'],
@@ -991,7 +992,7 @@ export const METHODS: Method[] = [
   {
     slug: 'western-blot',
     name: 'Gel electrophoresis, SDS-PAGE and western blot',
-    aka: ['immunoblot', 'Gel electrophoresis and SDS-PAGE', 'PAGE', '2D gel'],
+    aka: ['immunoblot', 'PAGE', '2D gel'],
     category: 'molecules',
     summary: 'Detecting one protein, or one phosphorylated form of it, in a whole-cell extract with an antibody after sorting by size.',
     film: libFilm('western-blot', "Western Blot, From Sieve to Controls", 189.4, KOKORO),
@@ -1008,7 +1009,7 @@ export const METHODS: Method[] = [
   {
     slug: 'recombinant-dna-cloning',
     name: 'Gene cloning: vectors, libraries and screening',
-    aka: ['restriction enzymes', 'plasmid vector', 'transformation', 'Gene cloning by library screening'],
+    aka: ['restriction enzymes', 'plasmid vector', 'transformation'],
     category: 'genes',
     summary: 'Cutting and joining DNA into vectors, growing it in bacteria, and fishing a gene out of a cDNA or genomic library.',
     film: libFilm('recombinant-dna-cloning', "Gene Cloning", 196.2, KOKORO),
@@ -1025,7 +1026,7 @@ export const METHODS: Method[] = [
   {
     slug: 'gene-targeting-mice',
     name: 'Gene targeting: knockout and knock-in mice',
-    aka: ['knockout mouse', 'knock-in mouse', 'homologous recombination in ES cells'],
+    aka: ['homologous recombination in ES cells'],
     category: 'genes',
     summary: 'Deleting or replacing a gene in the mouse germ line by homologous recombination in embryonic stem cells.',
     film: libFilm('gene-targeting-mice', "Gene Targeting: Knockout and Knock-in Mice", 185.7, KOKORO),
@@ -1057,7 +1058,7 @@ export const METHODS: Method[] = [
   {
     slug: 'gwas',
     name: 'Genome-wide association studies (GWAS)',
-    aka: ['association study', 'polygenic score'],
+    aka: ['polygenic score'],
     category: 'genes',
     summary: 'Scanning many genomes for variants that are more common in people with a trait or disease.',
     lessons: ['complex-traits-and-gwas', 'evolution-of-development', 'extending-mendel', 'microglia-complement-pruning', 'population-genetics', 'synapse-disorders', 'testing-evolutionary-explanations', 'variation-and-survival'],
@@ -1107,7 +1108,7 @@ export const METHODS: Method[] = [
   {
     slug: 'population-genetic-models',
     name: 'Hardy-Weinberg and genetic drift',
-    aka: ['Wright-Fisher', 'effective population size', 'Hardy-Weinberg'],
+    aka: ['Wright-Fisher', 'effective population size'],
     category: 'data',
     summary: 'Predicting genotype frequencies under random mating and the random wandering of allele frequencies in small populations.',
     lessons: ['conservation', 'drift-gene-flow-explanations', 'population-genetics', 'stem-cells'],
@@ -1231,7 +1232,7 @@ export const METHODS: Method[] = [
   {
     slug: 'voltage-clamp',
     name: 'Intracellular recording and voltage clamp',
-    aka: ['two-electrode voltage clamp', 'Hodgkin-Huxley', 'ion substitution', 'Intracellular (sharp electrode) recording'],
+    aka: ['two-electrode voltage clamp', 'Hodgkin-Huxley', 'ion substitution', 'intracellular (sharp electrode) recording'],
     category: 'physiology',
     summary: 'Impaling a cell to record its membrane potential, then holding the voltage fixed to measure the currents behind it.',
     lessons: ['action-potential', 'animal-development', 'cardiac-electrophysiology-ecg', 'circulation-and-heart', 'endocrine-system', 'gut-motility-secretion', 'hearing-and-balance', 'ion-channels-as-receptors', 'motor-units-reflexes', 'nervous-control', 'resting-membrane-passive', 'retina', 'synapse-elimination', 'synaptic-integration', 'synaptic-transmission'],
@@ -1247,7 +1248,7 @@ export const METHODS: Method[] = [
   {
     slug: 'ips-cells-and-organoids',
     name: 'iPS cells and organoids',
-    aka: ['induced pluripotent stem cells', 'organoid', 'Yamanaka factors'],
+    aka: ['induced pluripotent stem cells', 'Yamanaka factors'],
     category: 'cells-imaging',
     summary: 'Reprogramming adult cells to pluripotency and growing them into self-organizing 3D mini-organs.',
     lessons: ['gut-brain-sensing', 'human-brain-expansion', 'microcephaly-and-malformations', 'motor-neuron-code', 'organoids', 'stem-cells', 'wnt-signaling'],
@@ -1279,7 +1280,7 @@ export const METHODS: Method[] = [
   {
     slug: 'karyotyping-and-chromosome-fish',
     name: 'Karyotyping and chromosome FISH',
-    aka: ['G-banding', 'FISH', 'chromosome painting'],
+    aka: ['G-banding', 'chromosome painting'],
     category: 'genes',
     summary: 'Counting and identifying chromosomes, and finding changes in them, from stained spreads and fluorescent DNA probes.',
     lessons: ['beyond-dominance', 'cancer-genetics', 'chromosome-changes', 'chromosomes-and-meiosis', 'linkage-and-mapping', 'nuclear-architecture-condensates', 'oncogenes', 'reproduction-and-meiosis', 'sex-linkage-and-beyond', 'stem-cells', 'three-point-mapping'],
@@ -1297,7 +1298,7 @@ export const METHODS: Method[] = [
   {
     slug: 'renal-and-osmotic-measurements',
     name: 'Kidney clearance, micropuncture and osmometry',
-    aka: ['clearance', 'GFR', 'osmometer', 'cryoscopy'],
+    aka: ['GFR', 'osmometer', 'cryoscopy'],
     category: 'physiology',
     summary: 'Measuring filtration, secretion and osmotic concentration of body fluids from clearance, tubule samples and freezing point.',
     lessons: ['acid-base-balance', 'body-fluid-compartments', 'glomerular-filtration', 'hypothalamus-autonomic', 'kidney', 'osmoregulation', 'tubular-transport-diuretics', 'water-sodium-potassium'],
@@ -1403,7 +1404,7 @@ export const METHODS: Method[] = [
   {
     slug: 'live-cell-imaging',
     name: 'Live-cell time-lapse imaging',
-    aka: ['time-lapse', 'intravital imaging', 'FUCCI', 'light-sheet'],
+    aka: ['intravital imaging', 'FUCCI', 'light-sheet'],
     category: 'cells-imaging',
     summary: 'Filming living cells and tissues over time to see events in order, track single cells and measure rates.',
     film: libFilm('live-cell-imaging', "Live-Cell Time-Lapse Imaging", 194.2, KOKORO),
@@ -1496,7 +1497,7 @@ export const METHODS: Method[] = [
   {
     slug: 'cardiovascular-measurements',
     name: 'Measuring blood pressure, flow and the ECG',
-    aka: ['ECG', 'Fick principle', 'catheter'],
+    aka: ['Fick principle', 'catheter'],
     category: 'physiology',
     summary: 'Measuring pressure, cardiac output and the heart\'s electrical activity in living animals and people.',
     lessons: ['blood-and-vessels', 'blood-pressure-regulation', 'cardiac-electrophysiology-ecg', 'cardiac-output-venous-return', 'circulation-and-heart', 'exercise-physiology', 'homeostasis-in-action', 'oxygen-transport', 'pregnancy-birth-lactation', 'pressure-volume-loops', 'resistance-compliance-local-flow', 'ventilation-perfusion'],
@@ -1509,7 +1510,7 @@ export const METHODS: Method[] = [
   {
     slug: 'cochlear-function-tests',
     name: 'Measuring hearing: ABR, otoacoustic emissions and cochlear mechanics',
-    aka: ['ABR', 'OAE', 'laser vibrometry', 'hair bundle mechanics'],
+    aka: ['OAE', 'laser vibrometry', 'hair bundle mechanics'],
     category: 'physiology',
     summary: 'Testing the cochlea and auditory nerve from hair-bundle motion and basilar-membrane vibration to brainstem responses.',
     lessons: ['cochlear-amplifier', 'hair-cell-transduction-channel', 'hearing-and-balance', 'hearing-loss-and-repair', 'transduction-strategies'],
@@ -1556,7 +1557,7 @@ export const METHODS: Method[] = [
   {
     slug: 'tracer-flux-assays',
     name: 'Membrane transport assays: tracer flux and reconstitution',
-    aka: ['uptake assay', 'TEER', 'Liposome and lipid bilayer reconstitution', 'proteoliposomes'],
+    aka: ['uptake assay', 'TEER', 'liposome and lipid bilayer reconstitution', 'proteoliposomes'],
     category: 'molecules',
     summary: 'Measuring transport across membranes with labeled tracers, and proving a purified protein does it alone in liposomes or bilayers.',
     lessons: ['absorption-and-liver', 'adrenal-glands', 'calcium-signaling', 'epithelia', 'experiments-that-distinguish', 'glia-metabolic-partners', 'hair-cell-transduction-channel', 'mechanotransduction-channels', 'membrane-organization-topology', 'membrane-structure-function', 'membrane-transport', 'neurons-and-glia-at-work', 'plant-nutrition', 'proton-motive-force', 'quality-control-and-autophagy', 'transduction-strategies', 'vesicle-traffic'],
@@ -1572,7 +1573,7 @@ export const METHODS: Method[] = [
   {
     slug: 'meta-analysis',
     name: 'Meta-analysis and systematic review',
-    aka: ['systematic review', 'effect size', 'forest plot'],
+    aka: ['effect size', 'forest plot'],
     category: 'data',
     summary: 'Combining results across many studies, weighted by precision, instead of counting votes.',
     lessons: ['biodiversity-ecosystem-function', 'conservation', 'global-change', 'niches-and-distributions', 'nutrient-cycling', 'predation', 'transmitter-systems'],
@@ -1602,7 +1603,7 @@ export const METHODS: Method[] = [
   {
     slug: 'microinjection',
     name: 'Microinjection, nuclear transfer and cell fusion',
-    aka: ['needle injection', 'Nuclear transfer and cell fusion', 'SCNT', 'cloning'],
+    aka: ['needle injection', 'SCNT', 'cloning'],
     category: 'cells-imaging',
     summary: 'Moving molecules, nuclei or cytoplasm into single cells and eggs to test what they do and what the cytoplasm tells the nucleus.',
     lessons: ['adaptors-and-scaffolds', 'calcium-signaling', 'cell-cycle-control', 'checkpoints', 'cytokinesis', 'death-machinery-in-neurons', 'gtpase-switches', 'integrins-and-rho-gtpases', 'membrane-organization-topology', 'mitosis', 'neurulation-and-tube-defects', 'nuclear-receptors', 'nuclear-transport', 'organoids', 'sex-linkage-and-beyond', 'stem-cells', 'the-organizer'],
@@ -1618,7 +1619,7 @@ export const METHODS: Method[] = [
   {
     slug: 'misexpression-gain-of-function',
     name: 'Misexpression, electroporation and gain-of-function tests',
-    aka: ['ectopic expression', 'overexpression', 'bead implant', 'In ovo and in utero electroporation'],
+    aka: ['ectopic expression', 'overexpression', 'bead implant', 'in ovo and in utero electroporation'],
     category: 'genes',
     summary: 'Testing sufficiency by supplying a gene, mRNA or protein where or when it is normally absent.',
     lessons: ['cortical-areas', 'critical-period-control', 'human-brain-expansion', 'injury-and-regeneration', 'local-organizers', 'microcephaly-and-malformations', 'motivation-and-reward', 'motor-neuron-code', 'netrin-and-dcc', 'neural-induction', 'neurotrophic-hypothesis', 'organism-problems', 'organoids', 'partners-layers-self-avoidance', 'plant-signals', 'reelin-and-reeler', 'shh-bmp-neural-tube', 'signaling-to-the-nucleus', 'wnt-signaling'],
@@ -1679,7 +1680,7 @@ export const METHODS: Method[] = [
   {
     slug: 'natural-experiments-and-long-term-studies',
     name: 'Natural experiments and long-term field studies',
-    aka: ['natural experiment', 'long-term study', 'space-for-time'],
+    aka: ['space-for-time'],
     category: 'organisms-fields',
     summary: 'Learning causes from events nature imposes and from following the same populations for years, with comparison sites.',
     lessons: ['climate-and-biomes', 'competition', 'daily-and-seasonal-rhythms', 'diversity-and-succession', 'drift-gene-flow-explanations', 'energy-flow', 'extinction-and-survival', 'global-change', 'natural-selection-and-speciation', 'natural-selection-in-action', 'population-growth', 'predation', 'predators-and-prey', 'selection-in-ecological-context', 'speciation', 'succession-in-virginia', 'variation-and-survival'],
@@ -1696,7 +1697,7 @@ export const METHODS: Method[] = [
   {
     slug: 'nerve-conduction-and-emg',
     name: 'Nerve conduction velocity and EMG',
-    aka: ['NCV', 'EMG', 'motor unit decomposition'],
+    aka: ['NCV', 'motor unit decomposition'],
     category: 'physiology',
     summary: 'Timing impulses between two points on a nerve and recording muscle action potentials to test nerves and motor units.',
     lessons: ['action-potential', 'motor-units-reflexes', 'muscle-and-movement', 'myelination', 'nervous-control', 'touch-and-pain'],
@@ -1728,7 +1729,7 @@ export const METHODS: Method[] = [
   {
     slug: 'next-generation-sequencing',
     name: 'Short-read (next-generation) sequencing',
-    aka: ['NGS', 'next-generation sequencing', 'Illumina', 'sequencing by synthesis', 'whole-genome sequencing', 'exome'],
+    aka: ['NGS', 'Illumina', 'sequencing by synthesis', 'whole-genome sequencing', 'exome'],
     category: 'genes',
     summary: 'Reading millions of short DNA fragments in parallel, then placing them by alignment to a reference or by assembling them from their overlaps.',
     lessons: ['cancer-genetics', 'cell-state-and-disease', 'chromosome-changes', 'chromosomes-and-meiosis', 'discovering-dna-structure', 'diversity-and-succession', 'drugs-against-a-part', 'human-evolution', 'linkage-and-mapping', 'meiosis-and-variation', 'molecular-evolution', 'mutation', 'notch-signaling', 'oncogenes', 'organelles-as-environments', 'pedigrees', 'population-genetics', 'ras-to-mapk', 'receptor-tyrosine-kinases', 'sequencing-and-genomes', 'three-point-mapping'],
@@ -1761,7 +1762,7 @@ export const METHODS: Method[] = [
   {
     slug: 'occupancy-and-edna',
     name: 'Occupancy modeling and eDNA surveys',
-    aka: ['eDNA', 'detection probability', 'occupancy model'],
+    aka: ['detection probability', 'occupancy model'],
     category: 'organisms-fields',
     summary: 'Deciding whether a species is present when detection is imperfect, with repeat visits, eDNA and occupancy models.',
     film: openingFilm('ecoevo-evidence-workshop', 'What a Negative Is Worth', 207.7),
@@ -1820,7 +1821,7 @@ export const METHODS: Method[] = [
   {
     slug: 'pcr',
     name: 'Real-time PCR',
-    aka: ['PCR', 'qPCR', 'RT-qPCR', 'quantitative PCR', 'polymerase chain reaction'],
+    aka: ['qPCR', 'RT-qPCR', 'quantitative PCR', 'polymerase chain reaction'],
     category: 'genes',
     summary: 'Copying one stretch of DNA billions of times with primers and a heat-stable polymerase, and counting cycles to quantify it.',
     film: sectionFilm('recombinant-dna-and-pcr', 'chapter-2', 'Real-time PCR', 227.5),
@@ -1865,7 +1866,7 @@ export const METHODS: Method[] = [
   {
     slug: 'pharmacological-perturbation',
     name: 'Pharmacological blockade and inhibitors',
-    aka: ['inhibitors', 'TTX', 'muscimol', 'toxins as probes'],
+    aka: ['TTX', 'muscimol', 'toxins as probes'],
     category: 'physiology',
     summary: 'Testing what a channel, receptor or enzyme does by blocking it with drugs and toxins, with controls for specificity.',
     film: libFilm('pharmacological-perturbation', "Pharmacological Blockade, From Custom Plug to Controls", 195.0, KOKORO),
@@ -2003,7 +2004,7 @@ export const METHODS: Method[] = [
   {
     slug: 'radioligand-binding',
     name: 'Receptor binding and dose-response analysis',
-    aka: ['Scatchard', 'saturation binding', 'competition binding', 'Dose-response curves and binding analysis'],
+    aka: ['Scatchard', 'saturation binding', 'competition binding', 'dose-response curves and binding analysis'],
     category: 'molecules',
     summary: 'Counting receptors with labeled ligand and fitting binding and response curves for Kd, EC50, Hill slope and antagonist shifts.',
     film: libFilm('radioligand-binding', "Radioligand Binding, From Coat Hooks to Controls", 199.2, KOKORO),
@@ -2146,7 +2147,7 @@ export const METHODS: Method[] = [
   {
     slug: 'serial-section-em-connectomics',
     name: 'Serial-section electron microscopy and connectomics',
-    aka: ['connectomics', 'SBEM', 'volume EM'],
+    aka: ['SBEM', 'volume EM'],
     category: 'cells-imaging',
     summary: 'Reconstructing every neuron and synapse in a volume from thousands of consecutive electron micrographs.',
     lessons: ['cytokinesis', 'direction-selectivity', 'large-scale-neuroscience', 'retina', 'retinal-cell-types', 'taste-coding'],
@@ -2209,7 +2210,7 @@ export const METHODS: Method[] = [
   {
     slug: 'enzyme-assays-and-kinetics',
     name: 'Spectrophotometry and enzyme kinetics',
-    aka: ['Michaelis-Menten', 'Lineweaver-Burk', 'initial velocity', 'Spectrophotometry and absorption spectra'],
+    aka: ['Michaelis-Menten', 'Lineweaver-Burk', 'initial velocity', 'spectrophotometry and absorption spectra'],
     category: 'molecules',
     summary: 'Measuring concentrations and reaction rates from light absorbance, and turning initial rates into Km, Vmax and inhibition type.',
     film: libFilm('enzyme-assays-and-kinetics', "Spectrophotometry and Enzyme Kinetics", 201.8, KOKORO),
@@ -2287,7 +2288,7 @@ export const METHODS: Method[] = [
   {
     slug: 'tissue-grafting-and-transplantation',
     name: 'Tissue grafting and transplantation',
-    aka: ['transplantation', 'organizer graft', 'heterotopic graft', 'Quail-chick chimeras'],
+    aka: ['organizer graft', 'heterotopic graft', 'quail-chick chimeras'],
     category: 'organisms-fields',
     summary: 'Moving tissue to a new place, time or host to ask whether its fate is fixed and what signals it sends or receives.',
     film: libFilm('tissue-grafting-and-transplantation', "Tissue Grafting and Transplantation", 187.0, KOKORO),
