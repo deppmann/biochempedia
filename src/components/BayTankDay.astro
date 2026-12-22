@@ -252,7 +252,7 @@
         scene.appendChild(el('path', { d: 'M224 84 L216 84', stroke: '#8a4400', 'stroke-width': 2.5, fill: 'none' }));
         scene.appendChild(el('polygon', { points: '220,77 210,84 220,91', fill: '#8a4400' }));
         scene.appendChild(txt(232, 72, 'oxygen used by', { fill: '#1d2430' }));
-        scene.appendChild(txt(232, 86, 'plants and animals', { fill: '#1d2430' }));
+        scene.appendChild(txt(232, 86, na > 0 ? 'plants and animals' : 'plants and algae', { fill: '#1d2430' }));
         scene.appendChild(txt(232, 100, '(respiration)', { fill: '#1d2430' }));
       }
     }
@@ -297,9 +297,9 @@
       if (finished) {
         const dawn = series[N];
         let s = `The day is done. Oxygen at the next dawn is ${fmt(dawn)} units, from ${START} at the start.`;
-        if (dawn < SCARCE + 5) s += ' That is very low. In real water, very low oxygen over a large area can kill many animals.';
+        if (Math.round(dawn) < SCARCE + 5) s += ' That is very low. In real water, very low oxygen over a large area can kill many animals.';
         else if (dawn < START - 5) s += ' Oxygen fell more at night than it rose by day.';
-        else if (dawn > START + 5) s += ' Oxygen rose more by day than it fell at night.';
+        else if (dawn > START + 3) s += ' Oxygen rose more by day than it fell at night.';
         else s += ' Oxygen rose by day and fell at night, about evenly.';
         if (cloudy) s += ' In this sketch, a cloudy sky means less light, so photosynthesis adds less oxygen.';
         why.textContent = s;
@@ -307,7 +307,7 @@
       }
       const { p, r } = rates(t, o, plants(), animals(), cloudy);
       if (light(t) <= 0) {
-        why.textContent = 'It is dark, so photosynthesis stops. Respiration goes on, so oxygen falls.' + (o < SCARCE + 5 ? ' Oxygen is very low.' : '');
+        why.textContent = 'It is dark, so photosynthesis stops. Respiration goes on, so oxygen falls.' + (Math.round(o) < SCARCE + 5 ? ' Oxygen is very low.' : '');
       } else if (p > r) {
         why.textContent = 'Light is on. In this sketch, photosynthesis adds oxygen faster than respiration uses it, so oxygen rises.';
       } else {

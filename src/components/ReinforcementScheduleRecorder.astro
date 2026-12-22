@@ -110,10 +110,10 @@ const CFG: Record<string, any> = {
     rewardsLabelOn: 'Rewards in the first part of the record (simulated)',
     rewardsLabelOff: 'Rewards before the stop line (simulated)',
     sketch: 'in this sketch: one simulated player with made-up response rates in relative units (continuous reinforcement is drawn at an arbitrary steady rate). Rewards follow the rule exactly, and variable rules are drawn at random around the average. Rewards stop at the dashed line. Responding then keeps its pattern until the wait since the last reward is longer than one and a half times the longest wait between rewards seen in training, then falls to zero over six time units; the triangle marks where fading starts, the bar shows the time held after the stop, and the readout gives that time. The record is a schematic of the pattern, not data.',
-    foot: 'Rule to keep: when unrewarded runs are already part of training, a dry spell does not look like a broken machine, so behavior trained on partial schedules usually resists extinction longer than behavior trained on continuous reinforcement.',
+    foot: 'Rule to keep: behavior trained on partial schedules usually resists extinction longer than behavior trained on continuous reinforcement, possibly because unrewarded runs are already familiar.',
     texts: {
       crf: {
-        off: 'Every response earns a reward (continuous reinforcement), so the record steps up with each response and the orange marks along the bottom are packed together.',
+        off: 'Every response earns a reward (continuous reinforcement), so the orange marks along the bottom are packed together. As on every schedule, the record steps up with each response.',
         on: 'Rewards stopped at the dashed line. Under continuous reinforcement, zero payouts signal right away that rewards stopped, so responding declines quickly. Time before fading starts (simulated, relative units): {a}.',
       },
       fr: {
@@ -122,7 +122,7 @@ const CFG: Record<string, any> = {
       },
       vr: {
         off: 'Variable ratio: an unpredictable count around an average earns each reward. On the cumulative record, a very high, steady rate with little pausing.',
-        on: 'Rewards stopped at the dashed line, and responding declines gradually (extinction). Because unrewarded runs already occur during variable-ratio training, a dry spell does not look like a broken machine, so responding usually resists extinction longer than under continuous reinforcement. Time before fading starts (simulated, relative units): {a}; continuous: {b}.',
+        on: 'Rewards stopped at the dashed line, and responding declines gradually (extinction). Responding usually resists extinction longer than under continuous reinforcement. One possible explanation is that unrewarded runs already occur during variable-ratio training. Time before fading starts (simulated, relative units): {a}; continuous: {b}.',
       },
       fi: {
         off: 'Fixed interval: the first response after a fixed wait earns a reward. On the cumulative record, a pause after each reward, then a scalloped rise as the wait ends.',
@@ -320,7 +320,7 @@ const cfgJson = JSON.stringify({ ...C, level, sizeLabels });
       if (!run.stopped) return;
       const edge = run.tc > TE;
       const end = Math.min(upTo, edge ? TE : run.tc);
-      if (end > TT) plot.appendChild(el('line', { x1: px(TT), y1: Y1 - 4, x2: px(end), y2: Y1 - 4, stroke: color, 'stroke-width': 3 }));
+      if (end > TT) plot.appendChild(el('line', { x1: px(TT), y1: Y1 - (color === FAINT ? 8 : 4), x2: px(end), y2: Y1 - (color === FAINT ? 8 : 4), stroke: color, 'stroke-width': 3 }));
       if (edge) {
         if (upTo < TE - 1e-9) return;
         plot.appendChild(el('polygon', { points: `${X1},${Y1 - 4} ${X1 - 8},${Y1 - 9} ${X1 - 8},${Y1 + 1}`, fill: color }));

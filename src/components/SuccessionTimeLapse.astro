@@ -41,7 +41,7 @@
   <div class="stl-halves" data-stl-halves></div>
 
   <p class="stl-assume"><strong>In this sketch</strong> an abandoned field follows the lesson’s Piedmont old-field summary (a regional summary with no dates). A burned forest and a cleared patch borrow the old-field timeline; the lesson gives none for them, so a real burned forest may differ. Bare rock follows the park’s general account of Glacier Bay, Alaska, with its estimated years; single plots there differ. Plot Q2, which the lesson dates, went to spruce without ever having alder, so it is not the plot drawn here. Light and soil are relative levels, not measurements. Nothing is random.</p>
-  <p class="stl-foot">Rule to keep: each stage changes the light and the soil, and those changes favor the next group of plants. A disturbance that leaves the soil restarts secondary succession.</p>
+  <p class="stl-foot">Rule to keep: plants change the light and the soil, which can help later plants. Plants already there can also hold newcomers back. A disturbance that leaves the soil restarts secondary succession.</p>
 </figure>
 
 <script>
@@ -64,7 +64,7 @@
     { id: 'young', from: 19, name: 'young pine forest', say: 'Young pine forest. Pines grow fast in full sun, and their canopy starts to shade the ground.', icons: ['pine', 'pine', 'pine', 'pine'], light: 2, soil: 2 },
     { id: 'mature', from: 31, name: 'mature pines over young hardwoods', say: 'Mature pines over young hardwoods. A closed pine canopy blocks much of the sunlight, and pine seedlings grow poorly in that shade.', icons: ['pine', 'oakS', 'pine', 'oakS'], light: 1, soil: 2 },
     { id: 'giving', from: 71, name: 'pines giving way to hardwoods', say: 'Pines are giving way to hardwoods. Oaks and hickories cope with shade better and fill the gaps as old pines die.', icons: ['oak', 'pine', 'oak', 'oak'], light: 1, soil: 2 },
-    { id: 'oak', from: 101, name: 'oak-hickory forest', say: 'Oak-hickory forest, the climax community in most of Virginia. It stays fairly stable if no major disturbance strikes.', icons: ['oak', 'oak', 'oak', 'oak'], light: 1, soil: 2 },
+    { id: 'oak', from: 101, name: 'oak-hickory forest', say: 'Oak-hickory forest, long called the climax community in most of Virginia. Without fire, red maple can replace the oaks.', icons: ['oak', 'oak', 'oak', 'oak'], light: 1, soil: 2 },
   ];
   const PRI: Stage[] = [
     { id: 'rock', from: 0, name: 'bare rock, no soil', say: 'Bare rock with no soil. This is primary succession, so pioneer species such as lichens and mosses come first.', icons: ['rock', 'rock', 'rock', 'rock'], light: 3, soil: 0 },
@@ -257,7 +257,7 @@
           `<p class="stl-line"><span class="stl-k">Time</span> ${plural(h.age)} since ${since}</p>` +
           `<p class="stl-line"><span class="stl-k">Plants</span> ${st.name}</p>` +
           `<p class="stl-line"><span class="stl-k">Light at the ground</span> ${LIGHT[st.light]} ${meter(st.light, 3)}</p>` +
-          `<p class="stl-line"><span class="stl-k">Soil</span> ${SOIL[st.soil]} ${meter(st.soil + 1, 3)}</p>`;
+          `<p class="stl-line"><span class="stl-k">Soil</span> ${SOIL[st.soil]} ${meter(st.soil, 2)}</p>`;
         halvesEl.appendChild(box);
       });
       const note = document.createElement('p');
@@ -320,7 +320,7 @@
         } else {
           const next: Half = { track: 's', age: 0, origin: 'cleared' };
           if (isLeft) left = next; else right = next;
-          event = `${name} half burned or cleared. The soil stays, so secondary succession starts over there. Predict what grows first, then step.`;
+          event = `${name} half burned or cleared. The soil stays, so secondary succession starts over there. Predict what grows first, pick the 1 year step size, then step.`;
         }
         render();
       });

@@ -215,7 +215,7 @@
       const items: Array<['gene' | 'empty' | 'none', string, boolean]> = [
         ['gene', 'carries gene', false],
         ['empty', 'empty plasmid', false],
-        ['none', sel ? 'mostly stopped' : 'no plasmid', sel],
+        ['none', sel ? 'stopped' : 'no plasmid', sel],
       ];
       items.forEach(([kind, label, faded], i) => {
         const y = 40 + i * 30;
@@ -307,11 +307,11 @@
           : `In this sketch, the ends from different enzymes do not match, so ligase does not join the gene: ${m.nRec} of ${N_TUBE} plasmids carry it (expected 0).`;
       }
       if (stage === 3) {
-        const tail = m.gene3 === 0 ? ' No bacterium carries the gene this time.' : '';
+        const tail = m.gene3 === 0 ? (m.match ? ' No bacterium carries the gene this time.' : ' No bacterium can carry the gene, because ligase did not join it.') : '';
         return `In this sketch, ${m.took} of ${N_BACT} bacteria took up a plasmid (expected ${N_BACT * P_TAKE}). Only ${m.gene3} carry the gene (expected ${eGene}).${tail}`;
       }
       if (m.took === 0) return 'In this sketch no bacterium took up a plasmid this time, so no colony grows. Press Resample.';
-      return `In this sketch the antibiotic leaves mostly bacteria with a plasmid: ${m.took} colonies. ${m.gene3} carry the gene (expected ${eGene} of ${N_BACT * P_TAKE}); the others carry an empty plasmid. Carrying the gene does not guarantee the cell makes its protein.`;
+      return `In this sketch the antibiotic leaves only bacteria with a plasmid: ${m.took} colonies. ${m.gene3} carry the gene (expected ${eGene} of ${N_BACT * P_TAKE}); the others carry an empty plasmid. Carrying the gene does not guarantee the cell makes its protein.`;
     }
 
     function render() {
@@ -332,7 +332,7 @@
       const labels = ['', 'Step 2: Join with ligase', 'Step 3: Put plasmids into bacteria', 'Step 4: Select with the antibiotic', 'All steps done'];
       nextBtn.textContent = labels[stage];
       nextBtn.disabled = stage >= 4;
-      resampleBtn.disabled = stage < 2;
+      resampleBtn.disabled = stage < 2 || (stage === 2 && !m.match);
     }
 
     nextBtn.addEventListener('click', () => { if (stage < 4) { stage += 1; if (stage === 2) laneT.checked = true; render(); } });

@@ -255,32 +255,32 @@
       } else if (last.length) {
         for (const e of last) {
           if (e.type === 'cold') out.push(`In this sketch, a cold winter removed ${COLD * 100}% of the individuals present, leaving ${fmt(N[T - 1] * (1 - COLD))}. By the end of that step there were ${fmt(nT)}.`);
-          else out.push(`In this sketch, more predators lowered the carrying capacity to ${fmt(K[T])}.`);
+          else out.push(limited ? `In this sketch, more predators lowered the carrying capacity to ${fmt(K[T])}.` : 'In this sketch, more predators work only with limited growth, so they change nothing here.');
         }
-        out.push('Add steps to watch how the population responds.');
+        if (T < MAXT) out.push('Add steps to watch how the population responds.');
       } else if (limited && gain !== null && gain < 0 && nT > 1.05 * K[T]) {
         out.push('In this sketch, the population is above the carrying capacity, so deaths outnumber births.');
         out.push('The population declines.');
       } else if (!limited) {
-        out.push(`In this sketch, with no limits, the population grew from ${s} to ${fmt(nT)} in ${T} steps.`);
-        out.push('The number added each step gets bigger. This is exponential growth, a J shape.');
+        out.push(`In this sketch, with no limits, the population ${nT < s ? 'went' : 'grew'} from ${s} to ${fmt(nT)} in ${T} steps.`);
+        out.push(hasCold ? 'Between cold winters, the number added each step gets bigger. This is exponential growth.' : 'The number added each step gets bigger. This is exponential growth, a J shape.');
         if (hasCold) out.push('The cold winter removed some individuals, but with no limits the population grows again.');
       } else if (Math.abs(nT - K[T]) <= 0.05 * K[T]) {
         out.push(`In this sketch, the line has leveled off near the carrying capacity of ${fmt(K[T])}.`);
-        out.push('This is a steady state. The curve has an S shape.');
+        out.push(s < k0 / 2 ? 'This is a steady state. The curve has an S shape.' : 'This is a steady state.');
         if (hasPred) out.push('More predators lowered the carrying capacity, so the population settled lower.');
-        else if (hasCold) out.push('The cold winter was a one-time loss in this sketch, so the population came back to the same level.');
+        else if (hasCold) out.push('The cold winter was a one-time loss in this sketch, so the carrying capacity stayed the same.');
       } else if (T === 1) {
         out.push(`In this sketch, the population grew from ${s} to ${fmt(nT)} in 1 step.`);
         out.push('Add more steps to see the shape of the curve.');
-      } else if (gain !== null && gain > dPrev) {
+      } else if (N[T - 1] < K[T] / 2) {
         out.push('In this sketch, numbers rise faster and faster while resources last.');
         out.push('This is exponential growth, the start of the S shape.');
       } else {
         out.push('In this sketch, growth is slowing as the population gets closer to the carrying capacity.');
         out.push('The number added each step gets smaller.');
       }
-      if (clipped) out.push('The unlimited line has gone off the top of the graph.');
+      if (clipped) out.push(Math.max(...N) > ymax ? 'The unlimited line has gone off the top of the graph.' : 'The line from before your last change has gone off the top of the graph.');
       if (T >= MAXT) out.push('The graph is full at 60 steps. Press Reset to start again.');
       why.textContent = out.join(' ');
 

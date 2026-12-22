@@ -46,7 +46,7 @@
   <p class="ldf-why" data-why role="status">Press “Start the race” to drop the disks under the lamp.</p>
 
   <p class="ldf-assume"><strong>In this sketch</strong>, the rate follows whichever of light, carbon dioxide and temperature is lowest. The rate level for each setting is made up (relative units), with light dimmer at greater distance and temperature best at ‘warm’. Times are relative, not minutes, and the graph is a sketch of the logic, not a measurement. Each disk floats at a randomly varied time in this sketch; Resample redraws them.</p>
-  <p class="ldf-foot">Rule to keep: the factor in shortest supply sets the rate, so the rate rises with a factor and then levels off when another factor runs short.</p>
+  <p class="ldf-foot">Rule to keep: the factor in shortest supply sets the rate, so the rate rises with light or carbon dioxide and then levels off when another factor runs short. Too much heat lowers it.</p>
 </figure>
 
 <script>
@@ -212,7 +212,9 @@ const rLight = (d: number) => R_LIGHT[d] ?? 0.09;
     // ---------- text ----------
     function statusText(s: Sim, r: ReturnType<typeof calc>) {
       let msg: string;
-      if (r.limits[0] === 'd') {
+      if (r.limits[0] === 'd' && RT[s.t] === rLight(s.d)) {
+        msg = 'In this sketch, light and temperature limit the rate together. More light alone would not make the disks float sooner.';
+      } else if (r.limits[0] === 'd') {
         msg = 'In this sketch, light is the limit. More light would make the disks float sooner.';
       } else if (r.limits[0] === 'c') {
         msg = 'In this sketch, carbon dioxide is the limit. More light would not make the disks float sooner.';
