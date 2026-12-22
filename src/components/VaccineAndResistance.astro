@@ -121,7 +121,7 @@
       // curve
       const level = (t: number) => evs.reduce((sum, e) => {
         const m = e.primed ? LATER : FIRST;
-        return sum + m.peak * gamma(t - e.t, m.tp);
+        const s = t - e.t; return sum + m.peak * (s > m.tp ? 0.08 + 0.92 * gamma(s, m.tp) : gamma(s, m.tp));
       }, 0);
       if (evs.length === 0) {
         plot1.appendChild(el('line', { x1: X0, y1: Y1, x2: X1, y2: Y1, stroke: ACCENT, 'stroke-width': 2.6 }));

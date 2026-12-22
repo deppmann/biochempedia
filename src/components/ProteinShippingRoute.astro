@@ -65,7 +65,7 @@
     nucleus: 'The nucleus is switched off.',
     ribo: 'The ribosomes and rough ER are switched off.',
     golgi: 'The Golgi apparatus is switched off.',
-    mito: 'The mitochondria are switched off, so the ATP supply is zero.',
+    mito: 'The mitochondria are switched off, so they supply no ATP.',
     lyso: 'The lysosomes are switched off. They are not a stop on this route.',
   };
   const BLOCKED: Record<Off, string> = {
@@ -116,7 +116,7 @@
       const dash = { 'stroke-dasharray': '4 3', 'stroke-width': 2, stroke: atpCol, fill: 'none' };
       stage.appendChild(el('path', { d: 'M87 322 V268', ...dash }));
       stage.appendChild(el('path', { d: 'M87 296 H273 V268', ...dash }));
-      stage.appendChild(el('text', { x: 180, y: 288, 'font-size': 11, 'text-anchor': 'middle', fill: mitoOff ? FAINT : INK }, mitoOff ? 'no ATP' : 'ATP for the work along the route'));
+      stage.appendChild(el('text', { x: 180, y: 288, 'font-size': 11, 'text-anchor': 'middle', fill: mitoOff ? FAINT : INK }, mitoOff ? 'no ATP from mitochondria' : 'ATP for the work along the route'));
       // route arrows
       const arrows: [number, number, number, number][] = [
         [87, 100, 87, 130], [87, 184, 87, 214], [162, 242, 196, 242], [273, 216, 273, 186], [273, 132, 273, 102], [273, 48, 273, 28],
@@ -187,7 +187,7 @@
       else if (pos === 0) v = `${intro || 'The shipment is waiting at the start.'} Predict how far it gets, then press Next step.`;
       else v = STOPS[pos - 1].say;
       verdict.textContent = v;
-      next.disabled = finished;
+      next.disabled = finished || stuck;
       next.textContent = pos === 0 ? 'Start: next step' : 'Next step';
     }
 

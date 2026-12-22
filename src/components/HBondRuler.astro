@@ -73,7 +73,7 @@
       <div class="hbr-total" data-rt>per bond ≈ −1.9 RT</div>
       <div class="hbr-total" data-k>equilibrium constant K ≈ 6.9</div>
       <p class="hbr-context" data-context>One hydrogen bond, at its ideal 2.8 Å.</p>
-      <p class="hbr-approx">Simplified model. In water, values are net of the bonds each group already made with water.</p>
+      <p class="hbr-approx">Simplified model. In water, hydrogen-bond values are net of the bonds each group already made with water.</p>
     </div>
   </div>
 </figure>
@@ -292,7 +292,8 @@
         } else if (DONOR[a] && DONOR[b]) ctx = 'Two hydrogen-bond donors: both offer an H, but neither has a lone pair to accept it, so no hydrogen bond forms. An H-bond needs one donor and one acceptor.';
         else ctx = 'Two hydrogen-bond acceptors: both have lone pairs, but neither has an H to donate, so no hydrogen bond forms. An H-bond needs one donor and one acceptor.';
         if (clash) ctx += ' At this distance they are also too close, so they repel.';
-      } else if (n > 1 && fmtK(e) === fmtK(tot)) ctx = `At this distance each bond is worth almost nothing, so ${n} of them add up to almost nothing.`;
+      } else if (n > 1 && fmtK(e) === '> 10¹²') ctx = `${n} bonds × ${fmtE(e, 2)} kJ/mol = ${fmtE(tot)} kJ/mol. Even one of them puts K above 10¹², the most this ruler shows.`;
+      else if (n > 1 && fmtK(e) === fmtK(tot)) ctx = `At this distance each bond is worth almost nothing, so ${n} of them add up to almost nothing.`;
       else if (n > 1) ctx = `${n} bonds × ${fmtE(e, 2)} kJ/mol = ${fmtE(tot)} kJ/mol, about ${fmtE(tot / RT)} RT. Energies add, so their effects multiply: K grows from about ${fmtK(e)} for one bond to about ${fmtK(tot)} for ${n}. This is only one entry in the account: once the chain's lost freedom and the water set free are counted too, a whole small protein nets only about −20 to −60 kJ/mol.`;
       else if (kind === 'vdw') ctx = 'One van der Waals contact is almost nothing — well under a kilocalorie per mole. Its power is in the sum: a gecko hangs from millions of them.';
       else if (kind === 'hbond') ctx = r <= 3.2 ? 'A hydrogen bond near its ideal geometry: about 2.8 Å between the donor and acceptor atoms.' : 'Stretch the H-bond and it fades fast — by about 4 Å little is left.';
@@ -310,7 +311,7 @@
         const p = btn.getAttribute('data-preset')!;
         if (p === 'dna') { selA.value = 'amine-NH'; selB.value = 'carbonyl-O'; dist.value = '2.9'; nIn.value = '2'; }
         if (p === 'helix') { selA.value = 'amine-NH'; selB.value = 'carbonyl-O'; dist.value = '2.8'; nIn.value = '1'; }
-        if (p === 'leu') { selA.value = 'methyl-CH3'; selB.value = 'methyl-CH3'; dist.value = '4.0'; nIn.value = '8'; }
+        if (p === 'leu') { medIns.forEach((m) => { m.checked = m.value === 'core'; }); selA.value = 'methyl-CH3'; selB.value = 'methyl-CH3'; dist.value = '4.0'; nIn.value = '8'; }
         presetNote = PRESET_NOTE[p] || '';
         render();
       });
