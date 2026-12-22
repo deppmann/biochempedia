@@ -59,27 +59,75 @@ def XS(L, phi, thick=14, sep=0.0, seal=0.0, cx=0.0, cy=0.0, half=6.2, nz=1.0, sk
     """Plate of arc length L bent through half-angle phi (0 = flat, pi = closed circle). The hinge sinks as the
     folds rise. sep sinks the closed tube under the skin; seal flattens the skin over it. cy = skin level."""
     phi = max(phi, 0.03)
-    r = L / (2 * phi)
-    ts = np.linspace(-phi, phi, 80)
-    yh = -r * (1 - np.cos(phi)) / 2
+    # The plate bends mostly at hinge points: first at the midline, over the notochord, later also at the two sides; the closed
+    # tube is round. Its length is conserved: the outline is the running sum of the bend.
+    n = 241
+    s_ = np.linspace(-0.5, 0.5, n)
+    late = sm((phi - 1.7) / (PI - 1.7))
+    side = 0.16 * sm((phi - 1.5) / 0.8) * (1 - late)
+    midh = 0.62 * (1 - late) * sm(phi / 0.35)
+    bump = lambda c, w: np.exp(-0.5 * ((s_ - c) / w) ** 2)
+    k = midh * bump(0, 0.02) / bump(0, 0.02).sum() + side * (bump(-0.27, 0.05) + bump(0.27, 0.05)) / bump(0, 0.05).sum() + (1 - midh - 2 * side) / n
+    ang = np.concatenate([[0], np.cumsum((k[1:] + k[:-1]) / 2)])
+    ang = -phi + 2 * phi * ang / ang[-1]
+    ds = L / (n - 1)
+    X = np.concatenate([[0], np.cumsum(np.cos((ang[1:] + ang[:-1]) / 2) * ds)])
+    Y = np.concatenate([[0], np.cumsum(np.sin((ang[1:] + ang[:-1]) / 2) * ds)])
+    X, Y = X - X[n // 2], Y - Y.min()
+    H = Y[-1]
+    yh = -H / 2
     D = L / (2 * np.pi) + 0.2 + thick / 100.0
-    xs = r * np.sin(ts)
-    ys = yh + r * (1 - np.cos(ts)) - sep * D
+    xs = X
+    ys = yh + Y - sep * D
     pts = np.array([[cx + x, cy + y, 0] for x, y in zip(xs, ys)])
-    plate = VMobject(stroke_color=BLUE, stroke_width=thick, fill_opacity=0).set_points_smoothly(pts)
-    xt = abs(xs[-1]) + (0.55 if phi > 0.1 else 0.12) * (1-seal)
-    yt = (yh + r * (1 - np.cos(phi)) + (0.16 if phi > 0.1 else 0)) * (1 - seal)
-    mid = xt + 0.3 * (half - xt)
-    sl = VMobject(stroke_color=ORANGE, stroke_width=skin_w).set_points_as_corners(
-        np.array([[cx - half, cy, 0], [cx - mid, cy, 0], [cx - xt, cy + yt, 0]]))
-    sr = VMobject(stroke_color=ORANGE, stroke_width=skin_w).set_points_as_corners(
-        np.array([[cx + half, cy, 0], [cx + mid, cy, 0], [cx + xt, cy + yt, 0]]))
+    plate = VGroup(VMobject(stroke_color=BLUE, stroke_width=thick, fill_opacity=0).set_points_smoothly(pts[::3]))
+    F = min(1.0, max(0.0, (phi - 0.1) / 0.5)) * (1 - sm((phi - 2.0) / 1.0))      # how far the fold's crest is rounded: not in the flat plate, not in the closed tube
+    if F > 0.02:
+        for j, sg in ((0, -1), (-1, 1)):
+            t_ = np.array([np.cos(ang[j]), np.sin(ang[j]), 0]) * sg
+            m_ = np.array([-t_[1], t_[0], 0])
+            plate.add(Polygon(*[pts[j] - t_ * 0.02 + (t_ * F * np.cos(u) + m_ * np.sin(u)) * thick / 200.0 for u in np.linspace(-PI / 2, PI / 2, 24)],
+                              stroke_width=0, fill_color=BLUE, fill_opacity=1))
+    def skin(sgn):
+        """Surface ectoderm of one side. Flat plate: it starts at the plate's edge. Raised folds: it is joined to the fold's
+        tip and runs down the outside of the fold. Closed tube: the two sides meet over the top, one sheet."""
+        if phi <= 0.1:
+            xe = abs(xs[-1]) + 0.02 * (1 - seal)
+            pts_ = [[half, 0], [xe + 0.3 * (half - xe), 0], [xe, (yh + H) * (1 - seal)]]
+        else:
+            ramp = min(1.0, (phi - 0.1) / 0.5)
+            off = (thick / 200.0 + skin_w / 200.0 - 0.035) * ramp
+            R_ = [np.array([X[i] + off * np.sin(ang[i]), yh + Y[i] - off * np.cos(ang[i])]) for i in range(n // 2, n)]   # outer face, right side
+            lev = next(i for i in range(len(R_)) if yh + Y[n // 2 + i] >= 0)
+            w = 1 - 0.72 * min(1.0, max(0.0, (phi - 1.0) / (PI - 1.0)))
+            st = lev + (len(R_) - 1 - lev) * w
+            idx = np.linspace(len(R_) - 1, st, 26)
+            tipc, th1 = np.array([X[-1], yh + Y[-1]]), ang[-1]
+            out_, nrm = np.array([np.cos(th1), np.sin(th1)]) * ((thick + skin_w) / 200.0 - 0.035), np.array([np.sin(th1), -np.cos(th1)])
+            # each open fold is a rounded turn: the plate passes over its crest into the skin
+            crest = [tipc + out_ * F * np.cos(u) + nrm * off * ((1 - F) + F * np.sin(u)) for u in np.linspace(0, PI / 2, 14)]
+            arc_ = [np.array([np.interp(j, range(len(R_)), [q[c] for q in R_]) for c in (0, 1)]) for j in idx]
+            A = arc_[-1]
+            th = np.interp(n // 2 + st, range(n), ang)
+            d = np.array([-np.cos(th), -np.sin(th)]) if th > PI / 2 else np.array([0.25, -1.0])
+            d = d / np.linalg.norm(d)
+            drop = max(0.05, A[1])
+            B = np.array([min(half - 0.05, A[0] + 0.75 + 0.35 * drop), 0.0])
+            c1, c2 = A + d * 0.55 * drop, B - np.array([0.6, 0.0])
+            bez = [(1 - u) ** 3 * A + 3 * u * (1 - u) ** 2 * c1 + 3 * u * u * (1 - u) * c2 + u ** 3 * B for u in np.linspace(0, 1, 26)[1:]]
+            crest = [tipc + (crest[0] - tipc) * q - nrm * 0.10 * (1 - q) for q in (0.35, 0.7)] + crest      # it turns down into the plate: one sheet
+            hug = crest + arc_ + bez + [np.array([half, 0.0])]
+            flat_ = [np.array([half * q / (len(hug) - 1), 0.0]) for q in range(len(hug))]
+            pts_ = [(1 - seal) * h_ + seal * f_ for h_, f_ in zip(hug, flat_)]
+        return VMobject(stroke_color=ORANGE, stroke_width=skin_w).set_points_as_corners(np.array([[cx + sgn * p[0], cy + p[1], 0] for p in pts_]))
+    sl, sr = skin(-1), skin(1)
     low = yh - sep * D
     nh = 0.42 * nz
     noto = Ellipse(width=1.0 * nz, height=nh, stroke_color=GREY, stroke_width=3, fill_color=GREY,
                    fill_opacity=0.28).move_to([cx, cy + low - thick / 200.0 - nh / 2 - 0.08, 0])
     g = VGroup(sl, sr, plate, noto)
-    g.geo = dict(tipL=pts[0].copy(), tipR=pts[-1].copy(),
+    nv = np.array([np.sin(ang[-1]), -np.cos(ang[-1]), 0]) * thick / 200.0
+    g.geo = dict(outL=pts[0] + nv * [-1, 1, 1], outR=pts[-1] + nv, tipL=pts[0].copy(), tipR=pts[-1].copy(),
                  hinge=np.array([cx, cy + low, 0]), top=np.array([cx, cy + ys[0], 0]), noto=noto.get_center())
     return g
 
@@ -148,14 +196,19 @@ class TV:
         g = [0.78 * wprof(y) * zf(y, p, opens) for y in ys]
         pts = [s.P(-gg, y) for gg, y in zip(g, ys)] + [s.P(gg, y) for gg, y in zip(g[::-1], ys[::-1])]
         pts.append(pts[0])
-        return VMobject(fill_color=BG, fill_opacity=1, stroke_width=0).set_points_as_corners(np.array(pts))
+        floor = VMobject(fill_color="#17323C", fill_opacity=1, stroke_width=0).set_points_as_corners(np.array(pts))
+        inside = [y for gg, y in zip(g, ys) if gg > 0.10]
+        cuts = [0] + [i for i in range(1, len(inside)) if inside[i - 1] - inside[i] > 0.09] + [len(inside)]
+        groove = VGroup(*[Line(s.P(0, inside[i]), s.P(0, inside[j - 1]), color=BLUE, stroke_width=3, stroke_opacity=0.65) for i, j in zip(cuts, cuts[1:]) if j - i > 2])
+        return VGroup(floor, groove)
 
     def edges(s, opens):
         out = []
         for y0, y1, a in opens:
-            ys = np.linspace(y1, y0, 50)
+            # the whole rim: both fold edges, joined at the midline where the closed tube begins
+            ys = [y for y in np.linspace(YT, YB, 400) if y0 - 0.45 <= y <= y1 + 0.45 and 0.78 * wprof(y) * zf(y, 10, opens) > 0.004]
             for sg in (-1, 1):
-                pts = [s.P(sg * 0.78 * wprof(y) * zf(y, 10, opens), y) for y in ys]
+                pts = [s.P(0, ys[0])] + [s.P(sg * 0.78 * wprof(y) * zf(y, 10, opens), y) for y in ys] + [s.P(0, ys[-1])]
                 out.append(VMobject(stroke_color=RED, stroke_width=5, stroke_opacity=min(1, a)).set_points_as_corners(np.array(pts)))
         return VGroup(*out)
 
@@ -323,14 +376,14 @@ class S07Bend(SpokenScene):
         self.at("creases at")
         self.play(phi.animate.set_value(.5),run_time=.8)
         self.at("hinge points")
-        hinge=leader("hinge point",zxs(.5).geo["hinge"],(-1.5,-1.5),YELLOW,28)
+        hinge=leader("hinge point",zxs(.5).geo["hinge"],(-3.3,-2.0),YELLOW,28)
         self.play(FadeIn(hinge),run_time=.3)
         self.at("edges rise")
         self.play(phi.animate.set_value(1.55),FadeOut(hinge),run_time=1.0)
         self.at("folds")
         end=zxs(1.55)
-        labels=VGroup(leader("neural folds",end.geo["tipL"],(-4.4,2.3),BLUE,30),
-                      leader("neural folds",end.geo["tipR"],(4.4,2.3),BLUE,30),noto_label(end))
+        labels=VGroup(leader("neural folds",end.geo["tipL"]-[0,.28,0],(-4.4,2.3),BLUE,30),
+                      leader("neural folds",end.geo["tipR"]-[0,.28,0],(4.4,2.3),BLUE,30),noto_label(end))
         self.play(FadeIn(labels),run_time=.35)
         self.finish()
 
@@ -340,8 +393,8 @@ class S08Fuse(SpokenScene):
         phi=ValueTracker(1.55)
         xs=always_redraw(lambda:zxs(phi.get_value()))
         nt=noto_label(zxs(1.55))
-        fold_labels=VGroup(leader("neural folds",zxs(1.55).geo["tipL"],(-4.4,2.3),BLUE,30),
-                           leader("neural folds",zxs(1.55).geo["tipR"],(4.4,2.3),BLUE,30))
+        fold_labels=VGroup(leader("neural folds",zxs(1.55).geo["tipL"]-[0,.28,0],(-4.4,2.3),BLUE,30),
+                           leader("neural folds",zxs(1.55).geo["tipR"]-[0,.28,0],(4.4,2.3),BLUE,30))
         self.add(xs,step(3,"Meeting and fusion"),nt,fold_labels)
         self.at("move toward")
         arr=VGroup(parr((-3.1,2.25),(-1.4,2.25)),parr((3.1,2.25),(1.4,2.25)))
@@ -367,7 +420,7 @@ class S09Sep(SpokenScene):
         self.at("seals over")
         self.play(seal.animate.set_value(1),run_time=.85)
         final=zxs(PI,1,1,CY_END)
-        labels=VGroup(leader("epidermis seals over",(0,CY_END,0),(2.7,2.2),ORANGE,30),
+        labels=VGroup(leader("epidermis seals over",(.6,CY_END-.12,0),(3.4,2.2),ORANGE,30),
                       leader("neural tube",(1.35,-.9,0),(4,-.7),BLUE,30),noto_label(final,(3.5,-2.8)))
         self.play(FadeIn(labels),run_time=.35)
         self.finish()
@@ -458,7 +511,7 @@ class S14Open(SpokenScene):
         m=TV(sx=2.9,sy=.96,cx=0,cy=-.1)
         op=[(-1.6,-.2,1)]
         self.add(map_base(10,op,tv=m),defect_labels(m))
-        desc=leader("a stretch that\ndoes not close",m.P(.4,-.8),(4.1,.6),YELLOW,32)
+        desc=leader("a stretch that\ndoes not close",m.P(.24,-.8),(4.1,.6),YELLOW,32)
         self.at("a stretch")
         box=DashedVMobject(RoundedRectangle(width=2.1,height=1.8,color=YELLOW),num_dashes=28).move_to(m.P(0,-.9))
         self.play(FadeIn(box),FadeIn(desc),run_time=.5)
@@ -479,14 +532,17 @@ class S15Anen(SpokenScene):
         self.play(FadeIn(name),run_time=.4)
         self.at("exposed brain tissue")
         # Scalloped tissue, with separate edge pieces that fade away on 'degenerates'.
-        tissue=VGroup(*[Ellipse(width=.95,height=.85,color=BLUE,fill_opacity=.65).move_to(MAP.P(x,y))
-                         for x,y in [(-.35,2.55),(.15,2.6),(-.15,3.0)]])
+        # the unclosed brain folds themselves: they fill the opening and are continuous with its rim and with the tube below
+        mass=MAP.gap(10,op)[0].copy().set_fill(BLUE,.6)
+        waves=VGroup(*[VMobject(color=BLUE,stroke_width=3,stroke_opacity=.9).set_points_smoothly([MAP.P(s*x,y) for x,y in q]) for s in (-1,1) for q in
+            ([(.08,3.15),(.2,2.95),(.1,2.75),(.22,2.55),(.1,2.35)],[(.42,3.0),(.32,2.8),(.46,2.62),(.34,2.4)])])
+        tissue=VGroup(mass,waves)
         ex=leader("exposed brain tissue",MAP.P(.2,2.7),(3.1,.7),BLUE,30)
         self.play(FadeIn(tissue),FadeIn(ex),run_time=.5)
         self.at("degenerates")
         crumbs=VGroup(*[Dot(MAP.P(x,y),radius=.08,color=BLUE) for x,y in [(-.5,2.9),(.4,2.8),(.2,3.2)]])
         self.add(crumbs)
-        self.play(tissue.animate.scale(.45).set_opacity(.18),crumbs.animate.shift(UP*.4).set_opacity(0),run_time=1.1)
+        self.play(mass.animate.set_fill(opacity=.32),waves.animate.set_stroke(opacity=.35),crumbs.animate.shift(UP*.4).set_opacity(0),run_time=1.1)
         self.finish()
 
 
@@ -497,15 +553,21 @@ class S16Mmc(SpokenScene):
         self.at("lower end fails")
         self.play(Indicate(MAP.edges(op),color=RED,scale_factor=1.03),run_time=.4)
         self.at("cord itself")
-        cord=VMobject(stroke_color=BLUE,stroke_width=20).set_points_smoothly(np.array([
-            MAP.P(0,-.9),MAP.P(.04,-1.7),MAP.P(-.08,-2.2),MAP.P(0,-2.75)]))
+        # brain and cord as one tube under the skin; in the lesion the cord lies open and flat on a sac of membranes
+        P_=lambda q:[MAP.P(x,y) for x,y in q]
+        ys=np.linspace(3.25,-1.5,60);wd=lambda y:.075+.42*max(0,wprof(y)-.42)*2
+        tube=Polygon(*[MAP.P(-wd(y),y) for y in ys],*[MAP.P(wd(y),y) for y in ys[::-1]],stroke_width=0,fill_color=BLUE,fill_opacity=.5)
+        sac=Polygon(*P_([(-.12,-1.5),(-.31,-1.85),(-.31,-2.72),(-.16,-2.97),(.16,-2.97),(.31,-2.72),(.31,-1.85),(.12,-1.5)]),stroke_color=TEXT,stroke_width=2,stroke_opacity=.7,fill_color=TEXT,fill_opacity=.25)
+        flat=Polygon(*P_([(-.075,-1.45),(-.2,-1.95),(-.2,-2.6),(-.1,-2.85),(.1,-2.85),(.2,-2.6),(.2,-1.95),(.075,-1.45)]),stroke_color=BLUE,stroke_width=3,fill_color=BLUE,fill_opacity=.9)
+        cord=VGroup(tube,sac,flat,Line(MAP.P(0,-1.6),MAP.P(0,-2.8),color=BG,stroke_width=3,stroke_opacity=.7),
+            leader("sac of membranes\nand fluid",MAP.P(.27,-2.4),(2.75,-1.6),GREY,24))
         cl=leader("spinal cord",MAP.P(0,-2.2),(2.8,-.5),BLUE,32)
         self.play(Create(cord),FadeIn(cl),run_time=.5)
         self.at("open lesion")
-        ol=leader("open lesion",MAP.P(.34,-2.7),(2.8,-2.8),RED,30)
+        ol=leader("open lesion",MAP.P(.28,-2.75),(2.8,-2.8),RED,30)
         self.play(FadeIn(ol),run_time=.35)
         self.at("this is")
-        mm=leader("myelomeningocele",MAP.P(.35,-1.9),(2.6,1.5),RED,34)
+        mm=leader("myelomeningocele",MAP.P(.29,-1.8),(2.6,1.5),RED,34)
         self.play(FadeIn(mm),run_time=.4)
         self.at("open form")
         self.play(FadeIn(lab("open spina bifida",RED,32,(2.9,.7))),run_time=.35)
@@ -529,8 +591,8 @@ class S17Crr(SpokenScene):
         mb=leader("midbrain",m.P(.35,2.4),(4.35,2.2),TEXT,32)
         self.play(FadeIn(mb),run_time=.3)
         self.at("down the spine")
-        arrow=parr((0,2.0),(0,-2.8),YELLOW)
-        self.play(GrowArrow(arrow),run_time=.6)
+        arrow=darr((-1.95,2.1),(-1.95,-2.9),YELLOW)      # how much stays open: a measure beside the embryo, not a closure running down it
+        self.play(GrowFromPoint(arrow,[-1.95,2.1,0]),run_time=.6)
         self.at("this is")
         cr=leader("craniorachischisis",(.35,-1,0),(3.9,-1),RED,34)
         self.play(FadeIn(cr),run_time=.35)
@@ -539,13 +601,13 @@ class S17Crr(SpokenScene):
 
 # Circular-arc sections keep equal x/y scale, including the final closed circle.
 def rule_xs(L=12,phi=1.65):
-    xs=XS(L,phi,95,cx=0,cy=-.2,half=6.1,nz=1.6)
+    xs=XS(.67*L,phi,78,cx=0,cy=0,half=6.1,nz=1.6)
     xs.remove(xs[3])  # Focus this large reach demonstration on the folds and gap.
     return xs
 
 
 def card():
-    return VGroup(lab("One reason a tube can fail",YELLOW,30,(0,3.35)),
+    return VGroup(lab("One reason a tube can fail",YELLOW,30,(0,3.5)),
                   lab("The folds can close only a gap\ntheir bending can cover.",TEXT,28,(0,-3.05)))
 
 
@@ -630,9 +692,9 @@ class S23Take(SpokenScene):
         op=[(-1.7,-.3,1)]
         base=VGroup(tv.sil(),tv.seam(),tv.gap(10,op),tv.edges(op))
         self.add(xs,base,lab("Narrow first, then fold",TEXT,42,(0,3.25)),
-                 lab("where closure fails",TEXT,28,(2.3,-3.25)))
+                 lab("where closure fails",TEXT,28,(2.3,-3.25)),lab("head",TEXT,26,(5.1,2.3)),lab("tail",TEXT,26,(4.0,-2.6)))
         self.at("narrowing starts first")
-        cap=lab("Narrowing starts first",BLUE,30,(-3.3,-1.9))
+        cap=lab("Narrowing starts first",BLUE,30,(-3.3,-2.3))
         self.play(L.animate.set_value(3.7),FadeIn(cap),run_time=.7)
         self.at("the folds rise")
         self.play(L.animate.set_value(3.3),phi.animate.set_value(1.6),run_time=.7)

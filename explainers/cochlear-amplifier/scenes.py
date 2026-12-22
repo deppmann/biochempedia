@@ -85,23 +85,54 @@ class S00Title(TitleCard):
         self.add(T('BIOCHEMISTRYPEDIA',26,TEAL).move_to([0,2.2,0]),VGroup(T('The Cochlear Amplifier',28,GREY),T('and Otoacoustic Emissions',28,GREY)).arrange(DOWN,buff=.12).move_to([0,1.1,0]))
         self.play(FadeIn(T(self.TITLE,48,font=TITLE_FONT).move_to([0,-.4,0])),Create(Line([-1.2,-1.2,0],[1.2,-1.2,0],color=GOLD)),run_time=.8);self.finish()
 
+def ear():
+    """Outer, middle and inner ear in one section: sealed canal, eardrum, three bones, oval window at the BASE (outer
+    end) of the coiled cochlea. Returns the drawing, its labels and the sound's way out (cochlea to eardrum)."""
+    P=lambda x,y:np.array([x,y,0.])
+    canal=VMobject(color=GREY,stroke_width=4,fill_color=GREY,fill_opacity=.07).set_points_as_corners(
+        [P(-4.5,1.12),P(-1.5,.98),P(.62,.8),P(.98,-.8),P(-1.5,-.98),P(-4.5,-1.12),P(-4.5,1.12)])
+    drum=Line(P(.62,.86),P(.98,-.86),color=TEXT,stroke_width=8)
+    plug=RoundedRectangle(width=.55,height=2.7,corner_radius=.15,color=GREY,fill_color=GREY,fill_opacity=.4).move_to(P(-4.65,0))
+    mic=RoundedRectangle(width=.45,height=.7,corner_radius=.08,color=TEAL,fill_color=TEAL,fill_opacity=.4).move_to(P(-4.22,0))
+    # hammer (handle on the drum), anvil, stirrup (footplate in the oval window)
+    bones=VGroup(*[VMobject(color=GOLD,stroke_width=9).set_points_as_corners(q) for q in (
+        [P(.84,-.12),P(1.16,1.0),P(1.36,1.2)],[P(1.52,1.2),P(1.76,1.12),P(2.03,.66)])])
+    stirrup=VGroup(Line(P(2.06,.62),P(2.2,.62),color=GOLD,stroke_width=8),Line(P(2.18,.62),P(2.58,.75),color=GOLD,stroke_width=6),Line(P(2.18,.62),P(2.58,.49),color=GOLD,stroke_width=6),
+                   Line(P(2.62,.78),P(2.62,.46),color=GOLD,stroke_width=10))
+    bones.add(stirrup,Dot(P(2.05,.63),radius=.07,color=GOLD),Dot(P(1.36,1.22),radius=.13,color=GOLD),Dot(P(1.58,1.18),radius=.1,color=GOLD))
+    # the coil: base at the oval window, 2.5 turns, tapering to the apex in the middle
+    c,R,turns=P(4.75,-.93),1.35,2.5
+    t=np.linspace(0,1,420);ang=PI/2-t*turns*TAU;r=R*(1-.86*t);w=.27*(1-.62*t)
+    mid=np.stack([c[0]+r*np.cos(ang),c[1]+r*np.sin(ang),0*t],1)
+    lead=np.stack([np.linspace(2.66,4.75,40),np.full(40,c[1]+R),np.zeros(40)],1)[:-1]
+    mid=np.concatenate([lead,mid]);w=np.concatenate([np.linspace(.4,.27,39),w])
+    tan=np.gradient(mid,axis=0);tan/=np.linalg.norm(tan,axis=1)[:,None];nor=np.stack([-tan[:,1],tan[:,0],0*tan[:,0]],1)
+    a,b=mid+nor*w[:,None],mid-nor*w[:,None]
+    coil=VMobject(color=GREY,stroke_width=3,fill_color=GREY,fill_opacity=.16).set_points_as_corners(np.concatenate([a,b[::-1],a[:1]]))
+    inner=VGroup(VMobject(color=GREY,stroke_width=2.5,stroke_opacity=.9).set_points_as_corners(mid[:-26]),   # the partition; the two halves join at the apex
+        Line(P(2.66,.35),P(2.66,.08),color=TEAL,stroke_width=7))   # round window, below the partition
+    out=VMobject(color=TEAL,stroke_width=8).set_points_as_corners(np.concatenate([(mid+nor*w[:,None]*.5)[3:230][::-1],[P(2.62,.62),P(2.62,.76),P(2.2,.63),P(1.96,.74),P(1.76,1.12),P(1.36,1.2),P(1.16,1.0),P(.84,-.12)]]))
+    drawing=VGroup(canal,plug,mic,coil,inner,bones,drum)
+    labs=VGroup(T('Eardrum',25,GREY).move_to(P(.2,1.75)),Line(P(.4,1.5),P(.66,.9),color=GREY,stroke_width=2),
+                T('Three middle-ear bones',25,GOLD).move_to(P(2.75,2.3)),Line(P(2.1,2.05),P(1.62,1.34),color=GOLD,stroke_width=2),
+                T('oval window',21,GREY).move_to(P(3.35,1.25)),Line(P(2.9,1.1),P(2.67,.66),color=GREY,stroke_width=2),
+                T('round window',21,TEAL).move_to(P(2.35,-.62)),Line(P(2.5,-.42),P(2.65,.2),color=TEAL,stroke_width=2))
+    return drawing,labs,out
+
+
 class S01Q(Timed):
     def construct(self):
-        # A tapering canal, a sealed probe, and a connected inner-ear spiral.
-        canal=Polygon([-4.5,2.2,0],[-1,1.1,0],[2.5,.75,0],[2.5,-.75,0],[-1,-1.1,0],[-4.5,-2.2,0],color=GREY,fill_color=GREY,fill_opacity=.07)
-        plug=RoundedRectangle(width=.55,height=4.8,corner_radius=.15,color=GREY,fill_color=GREY,fill_opacity=.4).move_to([-4.65,0,0])
-        mic=RoundedRectangle(width=.45,height=.7,corner_radius=.08,color=TEAL,fill_color=TEAL,fill_opacity=.4).move_to([-4.22,0,0])
-        t=np.linspace(0,4.5*PI,300);spiral=VMobject(color=GREY,stroke_width=5).set_points_as_corners([[4.05+.09*a*np.cos(a),.09*a*np.sin(a),0] for a in t])
-        link=Line([2.5,0,0],[4.05,0,0],color=GREY,stroke_width=3)
-        self.add(head('A Gain That Death Erases'),canal,plug,mic,spiral,link)
-        self.at('a microphone');self.play(FadeIn(T('Microphone',28,TEAL).move_to([-4.25,2.75,0])),run_time=.3)
-        self.at('healthy ear canal');self.play(FadeIn(T('Healthy · sealed ear canal',28,GREY).move_to([-.5,-2.65,0])),run_time=.35)
-        # A long, faint ripple leaves the cochlea and reaches the probe.
-        pulse=VMobject(color=TEAL,stroke_width=4,stroke_opacity=.65).set_points_as_corners([[x,.22*np.sin(9*(x-4.05)),0] for x in np.linspace(4.05,5.85,180)])
-        self.at('record sound');self.play(Create(pulse),run_time=.2)
-        self.play(pulse.animate.shift(LEFT*3.4),run_time=.55,rate_func=linear)
-        self.at('cochlea itself');self.play(FadeIn(T('Cochlea',28,GREY).move_to([4.05,-1.6,0])),pulse.animate.shift(LEFT*4.87),run_time=.85,rate_func=linear);self.play(FadeOut(pulse),run_time=.15)
+        drawing,labs,out=ear()
+        self.add(head('A Gain That Death Erases'),drawing,labs)
+        self.at('a microphone');self.play(FadeIn(T('Microphone',28,TEAL).move_to([-4.25,1.8,0])),run_time=.3)
+        self.at('healthy ear canal');self.play(FadeIn(T('Healthy · sealed ear canal',28,GREY).move_to([-1.9,-1.75,0])),run_time=.35)
+        # The sound starts inside the coil, leaves by its base, crosses the bones and the drum, and reaches the probe.
+        self.at('record sound');self.play(ShowPassingFlash(out,time_width=.45),run_time=.8,rate_func=linear)
+        pulse=VMobject(color=TEAL,stroke_width=4,stroke_opacity=.75).set_points_as_corners([[x,.22*np.sin(9*(x-.6)),0] for x in np.linspace(-.9,.6,150)])
+        self.play(pulse.animate.shift(LEFT*2.9),run_time=.55,rate_func=linear);self.play(FadeOut(pulse),run_time=.12)
+        self.at('cochlea itself');self.play(FadeIn(T('Cochlea',28,GREY).move_to([5.6,1.2,0])),Indicate(drawing[3],color=TEAL,scale_factor=1.02),run_time=.6)
         self.at('where does it');self.play(FadeIn(T('Where does that sound come from?',32,TEAL).move_to([0,-3.3,0])),run_time=.3);self.finish()
+
 
 class S02Wave(Timed):
     def construct(self):

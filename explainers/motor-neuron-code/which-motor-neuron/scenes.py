@@ -159,11 +159,11 @@ def half_section():
     return VGroup(sec, mid, mlab, dors, vent)
 
 
-MMC_C = (-5.0, -0.5)
-LMC_C = (-3.3, -1.25)
-PGC_C = (-3.5, 0.8)
-MMC_LABEL_POS = (-5.0, -1.95)
-LMC_LABEL_POS = (-2.95, 0.1)
+MMC_C = (-5.2, -1.45)       # most medial, near the front (ventral) edge
+LMC_C = (-3.35, -1.05)      # lateral, still in the ventral horn
+PGC_C = (-3.35, 0.75)
+MMC_LABEL_POS = (-5.02, -0.2)
+LMC_LABEL_POS = (-3.0, 0.3)
 SEC_TAG = (-1.2, 3.35)
 
 
@@ -332,8 +332,8 @@ class S02Hox(SpokenScene):
 # ---------------------------------------------------------------------------------------------
 # s03 columns
 # ---------------------------------------------------------------------------------------------
-SCATTER = [(-5.4, 1.9), (-4.4, 2.0), (-3.2, 1.5), (-2.1, 0.9), (-5.3, 0.2), (-3.9, 0.6),
-           (-2.6, -0.2), (-4.6, -0.9), (-3.3, -1.5), (-2.0, -0.9), (-5.1, -1.8), (-4.0, -0.2)]
+SCATTER = [(-5.5, -0.35), (-4.5, -0.15), (-3.2, -0.25), (-2.1, -0.4), (-5.6, -1.2), (-3.9, -0.8),
+           (-2.6, -1.0), (-4.7, -1.0), (-3.3, -1.6), (-2.0, -1.3), (-5.2, -2.1), (-4.1, -1.7)]     # born in the ventral cord
 
 
 def sorted_targets():
@@ -344,17 +344,26 @@ def sec_tag(text, color=GREY):
     return T(text, 26, color).move_to([SEC_TAG[0], SEC_TAG[1], 0])
 
 
-MMC_AX = dict(start=[MMC_C[0] + 0.1, MMC_C[1] + 0.8], end=[3.3, 2.0], via=[-4.0, 1.75])
+ROOT = [(-2.75, -2.22), (-2.1, -2.7), (-1.3, -2.85)]   # ventral root: the one door every motor axon uses
 BACK_POS = [4.6, 2.0, 0]
 LIMBM_POS = [4.6, -1.75, 0]
 
 
+def smooth_axon(pts, color, w=5):
+    return VMobject(color=color, stroke_width=w).set_points_smoothly([[x, y, 0] for x, y in pts])
+
+def root_label():
+    return VGroup(T("ventral root", 26, GREY).move_to([-1.0, -3.45, 0]), Line([-1.6, -3.2, 0], [-1.95, -2.85, 0], color=GREY, stroke_width=2))
+
 def mmc_axon():
-    return route(MMC_AX["start"], MMC_AX["end"], MMC_AX["via"], AZURE, 5)
+    """leaves by the ventral root like every motor axon; the branch to the back turns off outside the cord"""
+    r = [(x, y - 0.07) for x, y in ROOT]
+    return smooth_axon([(MMC_C[0] + 0.7, MMC_C[1] - 0.35), (-3.7, -2.1)] + r + [(-0.35, -2.3), (0.05, -0.9), (0.6, 0.9), (1.7, 1.85), (BACK_POS[0] - 1.35, BACK_POS[1])], AZURE)
 
 
 def lmc_axon():
-    return route([LMC_C[0] + 0.7, LMC_C[1]], [3.3, LIMBM_POS[1]], None, GREEN, 5)
+    r = [(x, y + 0.07) for x, y in ROOT]
+    return smooth_axon([(LMC_C[0] + 0.25, LMC_C[1] - 0.8)] + r + [(0.6, -2.35), (LIMBM_POS[0] - 1.35, LIMBM_POS[1])], GREEN)
 
 
 class S03Cols(SpokenScene):
@@ -379,7 +388,7 @@ class S03Cols(SpokenScene):
         self.play(FadeIn(ml), run_time=0.5)
         self.at("drives back")
         bm = muscle(BACK_POS, "back muscles", 2.7)
-        self.play(FadeIn(bm), run_time=0.4)
+        self.play(FadeIn(bm), FadeIn(root_label()), run_time=0.4)
         self.play(Create(mmc_axon()), run_time=0.9)
         self.at("lateral column")
         ll = column_label("LMC", "lateral column", GREEN, LMC_LABEL_POS)
@@ -401,7 +410,7 @@ def s03_final():
     ll = column_label("LMC", "lateral column", GREEN, LMC_LABEL_POS)
     bm = muscle(BACK_POS, "back muscles", 2.7)
     lmu = muscle(LIMBM_POS, "limb muscles", 2.7)
-    return dict(sec=sec, tag=sec_tag("limb level"), mm=mm, lm=lm, ml=ml, ll=ll, bm=bm, ax=mmc_axon(), lmu=lmu, ax2=lmc_axon())
+    return dict(sec=sec, tag=sec_tag("limb level"), mm=mm, lm=lm, ml=ml, ll=ll, bm=bm, ax=mmc_axon(), lmu=lmu, ax2=lmc_axon(), rl=root_label())
 
 
 # ---------------------------------------------------------------------------------------------
@@ -413,16 +422,16 @@ class S04Cols2(SpokenScene):
         self.add(*p.values())
         newtag = sec_tag("thoracic level", THOR)
         pg = cluster(PGC_C, MAGENTA)
-        pl = column_label("PGC", "preganglionic column", MAGENTA, (1.2, 1.55), 24)
+        pl = column_label("PGC", "preganglionic column", MAGENTA, (0.95, 1.35), 24)
         hm = cluster(LMC_C, AQUA)
-        hl = column_label("HMC", "hypaxial column", AQUA, (1.0, -0.8), 24)
-        hmu = muscle(LIMBM_POS, "body-wall muscles", 3.0, AQUA)
-        hax = route([LMC_C[0] + 0.7, LMC_C[1]], [3.1, LIMBM_POS[1]], None, AQUA, 5)
+        hl = column_label("HMC", "hypaxial column", AQUA, (0.75, -0.55), 24)
+        hmu = muscle([4.6, -1.1, 0], "body-wall muscles", 3.0, AQUA)
+        hax = smooth_axon([(LMC_C[0] + 0.25, LMC_C[1] - 0.8)] + [(x, y + 0.07) for x, y in ROOT] + [(0.6, -2.2), (3.1, -1.1)], AQUA)
         gang = VGroup(Ellipse(width=3.4, height=1.1, stroke_color=GREY, stroke_width=3, fill_color=GREY, fill_opacity=0.18),
-                      T("autonomic ganglion", 24, GREY)).move_to([4.6, 0.8, 0])
-        ax = route([PGC_C[0] + 0.7, PGC_C[1]], [2.9, 0.8], None, MAGENTA, 5)
+                      T("autonomic ganglion", 24, GREY)).move_to([4.6, -2.75, 0])
+        ax = smooth_axon([(PGC_C[0] + 0.75, PGC_C[1] - 0.25), (-2.3, -0.3), (-2.2, -1.1), (-2.5, -1.8)] + [(x + 0.08, y - 0.02) for x, y in ROOT] + [(0.6, -2.85), (2.9, -2.75)], MAGENTA)
         self.play(FadeOut(p["lm"]), FadeOut(p["ll"]), FadeOut(p["lmu"]), FadeOut(p["ax2"]), FadeOut(p["tag"]),
-                  FadeOut(p["bm"]), FadeOut(p["ax"]), p["mm"].animate.set_opacity(0.35), FadeOut(p["ml"]),
+                  FadeOut(p["bm"]), FadeOut(p["ax"]), p["mm"].animate.set_opacity(0.35), p["ml"].animate.set_opacity(0.55),
                   FadeIn(hm), FadeIn(hl), FadeIn(hmu), FadeIn(hax), FadeIn(newtag), run_time=0.4)
         self.play(FadeIn(pg), FadeIn(pl), run_time=0.3)
         self.at("column projects")
@@ -735,8 +744,8 @@ class S12Pause(NarratedScene):
 # ---------------------------------------------------------------------------------------------
 # s13 / s14
 # ---------------------------------------------------------------------------------------------
-FILL = [(-5.3, 1.6), (-4.6, 1.15), (-3.9, 1.85), (-5.3, 0.55), (-3.9, 0.85), (-4.6, 0.05), (-3.1, 0.5),
-        (-2.3, -0.3), (-3.4, -0.5), (-4.5, -0.75), (-2.5, -1.3), (-3.5, -1.5), (-5.3, -0.5), (-2.9, 1.35)]
+FILL = [(-5.5, -0.4), (-4.75, -0.7), (-3.95, -0.35), (-5.6, -1.15), (-3.15, -0.6), (-4.75, -1.4), (-2.3, -0.45),
+        (-1.95, -1.1), (-2.65, -1.2), (-3.95, -1.15), (-3.5, -1.85), (-4.25, -2.0), (-5.4, -1.95), (-2.9, -1.68)]   # ventral cord
 FOX_SMALL_POS = (5.0, 3.4)
 
 
@@ -779,24 +788,31 @@ MUS_POS = [(5.2, 1.9), (5.2, 0.65), (5.2, -0.6), (5.2, -1.85)]
 
 
 def scrambled(color=AQUA):
-    """Four complete, crossing axons, each ending inside a different muscle box."""
+    """Four axons leave together by the ventral root, then scatter: each ends in a different muscle, in no order."""
     order = [2, 0, 3, 1]
-    starts = [FILL[i] for i in (2, 6, 8, 10)]
+    starts = [FILL[i] for i in (10, 5, 8, 13)]
     ax = VGroup()
-    for i, (start, target) in enumerate(zip(starts, order)):
-        end = MUS_POS[target]
-        ax.add(route([start[0] + 0.2, start[1]],
-                     [end[0] - 0.73, end[1]], [1.3, 0.45 - 0.3 * i], color, 4))
+    for i, ((sx, sy), target) in enumerate(zip(starts, order)):
+        d = 0.09 * (i - 1.5)
+        ex, ey = MUS_POS[target]
+        ax.add(smooth_axon([(sx + 0.12, sy - 0.18)] + [(x + d * 0.5, y + d) for x, y in ROOT] + [(0.2, -2.0 + d * 3), (1.6, -0.55 + (ey + 0.55) * 0.12 + d * 2), (3.0, 0.4 * ey), (ex - 0.75, ey)], color, 4))
     return ax
 
 
 def limb_with_muscles():
-    lb = limb(labels=False)
+    lb = limb()
+    lb.add(T("limb", 26, GREY).move_to([LIMB_C[0], -3.2, 0]))
     ms = VGroup(*[muscle(p, "muscle", 1.55, GREY, 24) for p in MUS_POS])
     return lb, ms
 
 
-HMC_LABEL = "thoracic hypaxial column (HMC)"
+# without Foxp1 the medial column stays; the limb-level lateral cells are the ones that change
+KEPT = (0, 3, 12)
+
+def kept_label():
+    return VGroup(T("MMC", 24, AZURE, weight=BOLD), T("stays", 20, AZURE)).arrange(DOWN, buff=0.05).move_to([-5.6, 0.45, 0])
+
+HMC_LABEL = "like the thoracic hypaxial column (HMC)"
 
 
 class S14Reveal2(SpokenScene):
@@ -806,16 +822,16 @@ class S14Reveal2(SpokenScene):
         self.wait(0.15)
         self.at("resemble")
         self.play(FadeOut(p["made"]), FadeOut(p["na"]),
-                  *[d.animate.set_color(AQUA) for d in p["dots"]], run_time=0.8)
+                  *[d.animate.set_color(AZURE if i in KEPT else AQUA) for i, d in enumerate(p["dots"])], FadeIn(kept_label()), run_time=0.8)
         self.at("thoracic hypaxial")
-        hl = T(HMC_LABEL, 26, AQUA, weight=BOLD).move_to([-0.3, 3.35, 0])
+        hl = T(HMC_LABEL, 24, AQUA, weight=BOLD).move_to([-0.05, 3.4, 0])
         self.play(FadeOut(p["tg"]), FadeIn(hl), run_time=0.5)
         self.at("in the limb")
         lb, ms = limb_with_muscles()
         self.play(FadeIn(lb), FadeIn(ms), run_time=0.7)
         self.at("their axons")
         ax = scrambled(AQUA)
-        self.play(LaggedStart(*[Create(a) for a in ax], lag_ratio=0.15), run_time=2.2)
+        self.play(FadeIn(root_label()), LaggedStart(*[Create(a) for a in ax], lag_ratio=0.15), run_time=2.2)
         self.at("at random")
         self.play(Indicate(ax, color=TEXT, scale_factor=1.0), run_time=0.7)
         self.finish()
@@ -826,11 +842,12 @@ class S15Beat(NarratedScene):
         p = s13_final()
         for k in ("sec", "fox"):
             self.add(p[k])
-        for d in p["dots"]:
-            self.add(d.set_color(AQUA))
-        hl = T(HMC_LABEL, 26, AQUA, weight=BOLD).move_to([-0.3, 3.35, 0])
+        for i, d in enumerate(p["dots"]):
+            self.add(d.set_color(AZURE if i in KEPT else AQUA))
+        self.add(kept_label())
+        hl = T(HMC_LABEL, 24, AQUA, weight=BOLD).move_to([-0.05, 3.4, 0])
         lb, ms = limb_with_muscles()
-        self.add(hl, lb, ms, scrambled(AQUA))
+        self.add(hl, lb, ms, scrambled(AQUA), root_label())
         self.wait(self.narration_s)
 
 

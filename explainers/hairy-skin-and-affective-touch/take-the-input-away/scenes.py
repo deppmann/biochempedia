@@ -19,9 +19,14 @@ def cross(x,y,r=.25):
 def brush(x,y):
     return VGroup(Line([x,y+.9,0],[x,y+.2,0],color=YELLOW,stroke_width=9),Rectangle(width=1,height=.25,color=YELLOW,fill_opacity=1).move_to([x,y+.15,0]),*[Line([x-.4+i*.13,y,0],[x-.4+i*.13,y-.25,0],color=YELLOW,stroke_width=3) for i in range(7)])
 def touch():
-    sk=VGroup(RoundedRectangle(width=11.5,height=.8,corner_radius=.15,color=GREY,fill_opacity=.15).move_to([0,.1,0]),*[Line([x,.5,0],[x+.15,1.15,0],color=GREY,stroke_width=3) for x in np.linspace(-5.2,5.2,14)])
-    ct=VGroup(Ellipse(width=1.1,height=.6,color=GREEN,fill_opacity=.25).move_to([-1,-.65,0]),VMobject(color=GREEN,stroke_width=6).set_points_as_corners([[-1,-.95,0],[-1,-2,0],[4.5,-2,0]]))
-    return sk,ct,brush(-4,1.5),VGroup(label('CT afferent',2,-1.25,32,GREEN),lead((2,-1.55),(2,-2),GREEN))
+    sk=VGroup(RoundedRectangle(width=11.5,height=.8,corner_radius=.15,color=GREY,fill_opacity=.15).move_to([0,.1,0]),*[VGroup(Line([x-.13,-.08,0],[x+.15,1.15,0],color=GREY,stroke_width=3),Ellipse(width=.15,height=.2,color=GREY,stroke_width=2,fill_color=GREY,fill_opacity=.5).move_to([x-.14,-.12,0])) for x in np.linspace(-5.2,5.2,14)])
+    # One thin axon: free endings in the hairy skin; it runs off the frame toward its cell body in the ganglion.
+    twig=lambda pts:VMobject(color=GREEN,stroke_width=5).set_points_as_corners([[*p,0] for p in pts])
+    ct=VGroup(VMobject(color=GREEN,stroke_width=6).set_points_as_corners([[-1,-.75,0],[-1,-2,0],[7.4,-2,0]]),
+        *[twig([(-1,-.75),(-1+a,-.42),(-1+a,.12),(-1+a+.12*np.sign(a),.3)]) for a in (-1.3,-.65,.65,1.3)],twig([(-1,-.75),(-1,.3)]))
+    return sk,ct,brush(-4,1.5),VGroup(label('CT afferent',2,-1.25,32,GREEN),lead((2,-1.55),(2,-2),GREEN),label('to its cell body in a dorsal root ganglion →',4.1,-2.42,21,GREEN))
+
+
 def patient(x=0,kind='intact'):
     body=VGroup(Circle(radius=.42,color=GREY,fill_opacity=.15).move_to([x,1.75,0]),RoundedRectangle(width=1.7,height=3.4,corner_radius=.6,color=GREY,fill_opacity=.07).move_to([x,-.65,0]))
     large=VGroup(Line([x-.4,.6,0],[x-.4,-1.9,0],color=GREY,stroke_width=7),*[RoundedRectangle(width=.45,height=.45,corner_radius=.08,color=GREY,fill_opacity=.6).move_to([x-.4,.25-i*.75,0]) for i in range(3)])
@@ -56,14 +61,28 @@ def ratings(question=True):
     return VGroup(title,axis,shells,names,foot,prompt),fills
 
 def brain():
-    # Lateral cutaway: posterior at left; insula deep behind the lateral fissure.
-    outline=VMobject(color=GREY,fill_color=GREY,fill_opacity=.12).set_points_smoothly([[-4,-1.7,0],[-5,-.7,0],[-4.9,1,0],[-3.8,2,0],[-2,2.35,0],[-.2,2,0],[1.1,1,0],[1.4,-.1,0],[.6,-.6,0],[-.1,-1.6,0],[-1.8,-2,0],[-4,-1.7,0]])
-    fissure=VMobject(color=GREY,stroke_width=5).set_points_smoothly([[-3.6,-.1,0],[-2.2,.2,0],[-.8,-.25,0],[.8,-.4,0]])
-    ins=Ellipse(width=1.35,height=.8,color=BLUE,fill_color=BG,fill_opacity=1).move_to([-2.7,-.35,0])
-    s1=VMobject(color=GREY,stroke_width=18,stroke_opacity=.4).set_points_smoothly([[-2.8,2.15,0],[-2.95,1.3,0],[-2.7,.6,0]])
-    s2=Line([-1.6,-.6,0],[-.5,-.7,0],color=GREY,stroke_width=16,stroke_opacity=.4)
-    labels=VGroup(label('S1',-3.9,2.3,30),lead((-3.6,2.2),(-2.8,1.9)),label('S2',1.9,-1.2,30),lead((1.5,-1.1),(-.6,-.7)),label('Posterior insula',-3.2,-2.6,30,BLUE),lead((-3.1,-2.2),(-2.7,-.8),BLUE))
+    # Right hemisphere from the side, front at the right. The lips of the lateral fissure are held apart, so the insula
+    # shows deep inside it. S1 is the strip behind the central sulcus; S2 is on the upper lip (parietal operculum).
+    P=lambda q:[[x,y,0] for x,y in q]
+    top=[(-.35,-.62),(.45,-.72),(1.15,-.45),(1.5,.25),(1.05,1.2),(.1,1.95),(-1.3,2.35),(-2.8,2.3),(-4.1,1.75),(-5.0,.8),(-5.25,-.3),(-4.75,-1.0),(-3.7,-1.25),(-2.4,-1.72),(-1.1,-1.95),(-.1,-1.75),(.15,-1.2),(-.35,-.62)]
+    outline=VMobject(color=GREY,fill_color=GREY,fill_opacity=.12).set_points_smoothly(P(top))
+    cb=Ellipse(width=2.0,height=1.0,color=GREY,stroke_width=3,fill_color=GREY,fill_opacity=.1).move_to([-4.05,-1.75,0]).rotate(-.15)
+    folds=VGroup(*[ArcBetweenPoints([-4.9+.12*i,-1.62-.2*i,0],[-3.2,-1.95-.12*i,0],angle=.35,color=GREY,stroke_width=1.5) for i in range(3)])
+    stem=VMobject(color=GREY,stroke_width=3,fill_color=GREY,fill_opacity=.12).set_points_as_corners(P([(-2.35,-1.7),(-2.4,-2.05),(-2.75,-2.6),(-3.25,-2.6),(-3.1,-2.1),(-3.1,-1.45)]))
+    lips=VMobject(color=GREY,stroke_width=5,fill_color=BG,fill_opacity=1).set_points_smoothly(P([(-.35,-.62),(-.95,-.02),(-1.9,.42),(-2.85,.42),(-3.35,.12),(-2.6,-.18),(-1.7,-.62),(-.9,-.82),(-.35,-.62)]))
+    fissure=VGroup(cb,folds,stem,lips,Line([-3.35,.12,0],[-3.75,.3,0],color=GREY,stroke_width=5),
+        VMobject(color=GREY,stroke_width=3).set_points_smoothly(P([(-1.75,2.36),(-1.62,1.75),(-1.32,1.25),(-1.22,.62)])),
+        Ellipse(width=2.25,height=.56,color=GREY,stroke_width=3,fill_color=GREY,fill_opacity=.25).rotate(-.36).move_to([-1.9,-.05,0]))
+    whole=Ellipse(width=2.25,height=.56,color=GREY,stroke_width=3).rotate(-.36).move_to([-1.9,-.05,0])
+    cutline=Polygon([-4,1.5,0],[-2.55,1.5,0],[-1.6,-1.5,0],[-4,-1.5,0])      # the insula's own central sulcus slopes down and forward
+    ins=Intersection(whole,cutline,color=BLUE,stroke_width=4,fill_color=BG,fill_opacity=1)
+    s1=VMobject(color=GREY,stroke_width=20,stroke_opacity=.6).set_points_smoothly(P([(-2.15,2.12),(-2.02,1.6),(-1.75,1.12),(-1.68,.86)]))
+    s2=VMobject(color=GREY,stroke_width=17,stroke_opacity=.75).set_points_smoothly(P([(-2.95,.62),(-2.5,.66),(-2.05,.62)]))
+    labels=VGroup(label('S1',-3.9,2.65,30),lead((-3.55,2.55),(-2.2,1.95)),label('S2',-5.9,1.3,30),lead((-5.5,1.2),(-2.95,.64)),
+        label('Posterior insula',-1.2,-2.75,30,BLUE),lead((-1.5,-2.45),(-2.35,.0),BLUE),
+        label('deep in the lateral fissure',2.55,-1.55,24,GREY),lead((.95,-1.45),(-.75,-.6)),label('front',2.1,-.2,24,GREY),label('back',-5.95,-.3,24,GREY))
     return VGroup(outline,fissure,ins,s1,s2,labels)
+
 
 def caveat(dim=True):
     rows=VGroup()
@@ -138,7 +157,7 @@ class S01Q(SpokenScene):
     def construct(self):
         sk,ct,b,lab=touch(); self.add(heading('What happens to pleasantness?'),sk,ct,b,lab)
         self.at('makes a stroke'); self.play(b.animate.shift(RIGHT*7),run_time=1.4,rate_func=linear)
-        self.at('what happens'); self.play(ct.animate.set_stroke(opacity=.05).set_fill(opacity=0),run_time=.6)
+        self.at('what happens'); self.play(ct.animate.set_stroke(opacity=.22).set_fill(opacity=0),run_time=.6)
         self.finish()
 class S02People(SpokenScene):
     def construct(self):
@@ -161,13 +180,13 @@ class S04Faint(SpokenScene):
         sk,ct,b,lab=touch(); self.add(sk,ct,b,lab,heading('Patient: no large fibres'))
         self.at('Stroking that excites'); self.play(b.animate.shift(RIGHT*7),run_time=1.8,rate_func=linear)
         self.at('produced a faint')
-        self.play(FadeIn(VGroup(Ellipse(width=1.1,height=.45,color=PURPLE,stroke_opacity=.25,fill_color=PURPLE,fill_opacity=.1).move_to([-2.7,-3,0]),label('Pleasant, faint',.5,-3,34,PURPLE))),run_time=.5)
+        self.play(FadeIn(label('Sensation: pleasant, faint',0,-3.1,34,PURPLE)),run_time=.5)
         self.finish()
 class S05Insula(SpokenScene):
     def construct(self):
         g=brain(); self.add(g,heading('Brain · lateral cutaway'),label('Functional MRI · one patient',0,-3.4,30,GREY))
         self.at('insular activation'); self.play(g[2].animate.set_fill(BLUE,opacity=.65),run_time=.5)
-        self.at('primary or secondary'); self.play(FadeIn(VGroup(label('S1 / S2',4,1.3,32),label('None',4,.5,32,GREY),label('detectable',4,-.05,30,GREY),lead((-2.7,1.2),(2.7,1.3)),lead((-.7,-.65),(2.7,1.3)))),run_time=.4)
+        self.at('primary or secondary'); self.play(FadeIn(VGroup(label('S1 / S2',4,1.3,32),label('None',4,.5,32,GREY),label('detectable',4,-.05,30,GREY),lead((-1.72,1.15),(2.7,1.3)),lead((-2.05,.62),(2.7,1.3)))),run_time=.4)
         self.finish()
 class S06Alone(SpokenScene):
     def construct(self):
@@ -196,8 +215,8 @@ class S10Reveal(SpokenScene):
         self.play(FadeOut(g),FadeOut(fill),FadeIn(b),FadeIn(heading('Carriers: posterior insula')),run_time=.4)
         self.at('not modulated')
         # Qualitative response model: modulation is identically zero.
-        trace=VMobject(color=BLUE,stroke_width=5).set_points_as_corners([[x,-.35,0] for x in np.linspace(-3.2,-2.2,40)])
-        self.play(Create(trace),FadeIn(VGroup(lead((-2.1,-.35),(2.1,.1),GREY),label('No modulation',3.9,1,30,BLUE),label('by stroking',3.9,-.8,30),label('Qualitative schematic',2.4,-3.4,28,GREY))),run_time=.5)
+        trace=VMobject(color=BLUE,stroke_width=5).set_points_as_corners([[x,.12-.24*(x+2.35),0] for x in np.linspace(-2.8,-2.25,40)])
+        self.play(Create(trace),FadeIn(VGroup(lead((-2.27,.1),(2.3,.9),GREY),label('No modulation',3.9,1,30,BLUE),label('by stroking',3.9,.45,30),label('Qualitative schematic',2.4,-3.4,28,GREY))),run_time=.5)
         self.finish()
 class S11Caveat(SpokenScene):
     def construct(self):

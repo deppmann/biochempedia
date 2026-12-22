@@ -892,28 +892,27 @@ FACE_C = np.array([0.0, -0.75, 0.0])
 
 
 def face_outline():
-    f = Ellipse(width=3.8, height=4.0, stroke_color=YELLOW, stroke_width=6).move_to(FACE_C)
-    lab = T("face", 40, YELLOW).move_to(FACE_C + DOWN * 0.3)
+    """Side view: the crest streams run down from the hindbrain into the pharyngeal arches. The first arch, with crest from
+    the midbrain, builds most of the face; the second and third build parts of the neck."""
+    f = VGroup(Ellipse(width=4.0, height=3.0, stroke_color=YELLOW, stroke_width=6).move_to([-3.85, -0.95, 0]),
+               Ellipse(width=1.9, height=2.3, stroke_color=GREY, stroke_width=4).move_to([SX[3], -0.75, 0]),
+               Ellipse(width=1.9, height=2.0, stroke_color=GREY, stroke_width=4).move_to([SX[5], -0.6, 0]))
+    lab = VGroup(T("face and jaws", 32, YELLOW).move_to([-3.85, -1.0, 0]), T("with the 1st arch", 24, YELLOW).move_to([-3.85, -1.5, 0]), T("from the\nmidbrain", 22, LG, line_spacing=0.7).move_to([-6.2, 2.0, 0]),
+                 T("2nd\narch", 26, LG, line_spacing=0.8).move_to([SX[3], -0.95, 0]), T("3rd\narch", 26, LG, line_spacing=0.8).move_to([SX[5], -0.8, 0]),
+                 T("ear and neck", 28, LG).move_to([(SX[3] + SX[5]) / 2, -2.25, 0]),
+                 T("few\ncells", 22, LG, line_spacing=0.7).move_to([SX[2], 2.42, 0]), T("few\ncells", 22, LG, line_spacing=0.7).move_to([SX[4], 2.42, 0]))
     return f, lab
 
 
 def crest_paths(disturbed=False):
-    """Curved routes from r2, r3, r4 down to the face; the disturbed set wanders and ends off target."""
-    srcs = [np.array([SX[1] - 0.2, 2.8, 0]), np.array([SX[2], 2.8, 0]), np.array([SX[3] + 0.2, 2.8, 0])]
-    ends = [FACE_C + np.array([-1.0, 1.55, 0]), FACE_C + np.array([0.0, 1.9, 0]), FACE_C + np.array([1.0, 1.55, 0])]
-    rng = np.random.RandomState(4)
-    paths = []
-    for s, e in zip(srcs, ends):
+    """Three streams of neural crest: midbrain, r1 and r2 into the face and first arch; beside r4 into the second arch; beside r6 into the third."""
+    paths = [CubicBezier(np.array([-6.5 + .3 * j, 1.6, 0]), np.array([-6.4 + .3 * j, 1.0, 0]), np.array([-5.15 + .3 * j, .9, 0]), np.array([-5.05 + .3 * j, 0.0, 0])) for j in range(2)]
+    paths += [CubicBezier(np.array([SX[0] + .3 * (j - .5), 2.8, 0]), np.array([SX[0] + .3 * (j - .5), 1.7, 0]), np.array([-4.35 + .32 * j, 1.0, 0]), np.array([-4.35 + .32 * j, 0.15, 0])) for j in range(2)]
+    for sx, (ex_, ey) in ((SX[1], (-3.25, 0.05)), (SX[3], (SX[3], 0.0)), (SX[5], (SX[5], 0.05))):
         for j in range(3):
-            if disturbed:
-                e2 = e + np.array([rng.uniform(-1.6, 1.6), rng.uniform(-0.7, 0.5), 0])
-                c1 = s + np.array([rng.uniform(-1.4, 1.4), -0.4, 0])
-                c2 = e2 + np.array([rng.uniform(-1.4, 1.4), 0.7, 0])
-            else:
-                e2 = e + np.array([0.28 * (j - 1), 0.0, 0])
-                c1 = s + np.array([(e[0] - s[0]) * 0.1, -1.0, 0])
-                c2 = e2 + np.array([0, 0.9, 0])
-            paths.append(CubicBezier(s, c1, c2, e2))
+            s = np.array([sx + 0.3 * (j - 1), 2.8, 0])
+            e2 = np.array([ex_ + 0.38 * (j - 1) * (0.85 if sx == SX[1] else 1), ey, 0])
+            paths.append(CubicBezier(s, s + np.array([0, -1.0, 0]), e2 + np.array([0, 1.0, 0]), e2))
     return paths
 
 
