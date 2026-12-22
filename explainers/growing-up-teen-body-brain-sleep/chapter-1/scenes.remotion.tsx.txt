@@ -1,0 +1,3248 @@
+// ===== HouseWorld.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { useScene } from "../../engine/src";
+import {
+  assertClockAngles,
+  assertClocksMatch,
+  clockAngles,
+  EXTERIOR_STARS,
+  glassMultiplyColor,
+  HOUSE_GEO,
+  KEY_MINS,
+  LABEL_BASE_STYLE,
+  mixHex,
+  NIGHT_AXIS,
+  nightBandX,
+  PALETTE,
+  WINDOW_STARS_LEFT,
+  WINDOW_STARS_RIGHT,
+} from "./world";
+
+export interface NightBandProps {
+  /** Overall opacity of the lower-45% chart panel (0..1). */
+  opacity: number;
+  /** Visibility of the "Age 12" row bars/markers (0 = completely hidden, no gray empty bar!). */
+  age12RowOpacity?: number;
+  /** Optional dim factor on Age 12 blocks (e.g. 0.56 in s05 end / s07). */
+  lane12Dim?: number;
+  /** Progress (0..1) of Age 12 start marker dropping at 10:07 p.m. */
+  age12Marker?: number;
+  /** Number of segments shown on Age 12 row (0..9: 8 full hours + 13 min sliver = 8 h 13 min). */
+  hours12Visible?: number;
+  /** Visibility of the "Age 13" row (0 = completely hidden, no gray empty bar!). */
+  age13RowOpacity?: number;
+  /** Age 13 sleep start in minutes after 10:00 p.m. (default 30 = 10:30 p.m.). */
+  age13StartMin?: number;
+  /** Progress (0..1) of Age 13 start marker dropping. */
+  age13Marker?: number;
+  /** Opacity of the orange +23 min gap between 10:07 and 10:30. */
+  shift23Opacity?: number;
+  /** Opacity of the frosted dark veil hiding the Age 13 span (s05 -> s06_hold). */
+  veilOpacity?: number;
+  /** Opacity of the "?" glyph centered on the veiled Age 13 span. */
+  questionMarkOpacity?: number;
+  /** Progress (0..1) of Age 13 fill from 10:30 p.m. -> 6:20 a.m. */
+  hours13Progress?: number;
+  /** When true, Age 13 dynamically partitions [age13StartMin, 6:20] (for s07 demo). */
+  hours13Dynamic?: boolean;
+  /** s07 three-step highlight: 1.5 blocks before midnight (0..1). */
+  preMidnightLit?: number;
+  /** s07 three-step highlight: 6.33 blocks after midnight (0..1). */
+  postMidnightLit?: number;
+  /** s07 three-step highlight: whole span unified together (0..1). */
+  allTogetherLit?: number;
+  /** Opacity (0..1) of the 8th block dashed outline + orange last sixth ("10 min below 8 hours"). */
+  eighthBlockReveal?: number;
+  /** Highlight pulse on the bolted 6:20 a.m. wake pin (0..1). */
+  wakePinProgress?: number;
+  wakePinPulse?: number;
+  /** Show subtle midnight tick line inside the Age 13 bar (0..1). */
+  midnightTick?: number;
+  /** Soft traveling scan bar sweeping 10:30 -> 6:20 across veiled span (0..1). */
+  mysterySweepProgress?: number;
+  /** Highlight subtle orange "lost night" band when start slides past 10:30 in s07. */
+  lostNightOpacity?: number;
+  /** Soft unhatched translucent awake-pause pills inside the Age 13 bar (s07). */
+  awakeSpotsOpacity?: number;
+  /** Bold pale-cream dashed 8-hour reference outline spanning 10:30 -> 6:30 (s07, s09). */
+  eightHourSpanOpacity?: number;
+  /** Warm cream horizontal total-span ribbon sweeping 10:30 -> 6:20 beneath Age 13 (s07). */
+  totalSpanRibbon?: number;
+  /** Optional smooth vertical offset when sliding the lower chart panel in/out. */
+  panelOffsetY?: number;
+}
+
+export interface HouseWorldProps {
+  /** Camera scale (1.0 = full house). */
+  camScale?: number;
+  /** World point centered in the 1920x1080 viewport. */
+  camFocusX?: number;
+  camFocusY?: number;
+  /** Shared sky progression across BOTH windows & exterior sky: 0 = as painted, 1 = deep starry night. */
+  duskProgress: number;
+  /** Optional custom multiply color override for window glass panes ONLY (e.g. s02 cycle). */
+  glassMultiplyOverride?: string;
+  /** Wall clock time in minutes since midnight — used for both clocks unless left/right overrides are given. */
+  clockMin: number;
+  /** Optional independent wall clock times (e.g. s04b/s04c: left holds at 8:50, right turns to 9:27). */
+  clockMinLeft?: number;
+  clockMinRight?: number;
+  /** When true, paint both clocks out completely with matching wall color (s05–s08 chart scenes). */
+  hideClocks?: boolean;
+  /** Optional clockwise trace ring around left/right wall clock dials (0..1). */
+  clockTraceLeft?: number;
+  clockTraceRight?: number;
+  /** Optional extra radius offset for prominent 24-hour cycle trace rings. */
+  clockTraceRadiusPad?: number;
+  /** Optional subtle glow rim on both clock dials (0..1). */
+  clockRingGlow?: number;
+  /** Kid cutout visibility (opacity only — both enter the exact same way!). */
+  boyOpacity?: number;
+  girlOpacity?: number;
+  /** When true, show boy-12-sitting.png / girl-13-sitting.png covering painted beds completely (s03, s04). */
+  boySitting?: boolean;
+  girlSitting?: boolean;
+  /** Subtle clear fluid + small cool dots inside the glass tube held in hands (0..1). */
+  boyTubeFill?: number;
+  girlTubeFill?: number;
+  /** Dotted cream timing arc from boy's glow up to left wall clock (s03). */
+  sampleArcProgress?: number;
+  /** Quiet soft cool melatonin halo on the wall BEHIND the child and bed (0..1). */
+  boyGlow?: number;
+  girlGlow?: number;
+  /** One-frame swap: false = eyes open, true = closed eyelids (ONLY after "sleep started" in s05+). */
+  boyAsleep?: boolean;
+  /** One-frame swap: false = girl-13-awake.png, true = girl-13-asleep.png (NEVER cross-faded!). */
+  girlAsleep?: boolean;
+  /** Room dim overlays (0 = clear painted room, 0.45 = quiet dim night). */
+  leftRoomDim?: number;
+  rightRoomDim?: number;
+  /** s03 bright-light room flash (0..1) — brightens the whole room instead of drawing a lamp PNG. */
+  brightRoomFlash?: number;
+  /** Screen-space lower-45% hours chart (s05, s06_hold, s07, s09). */
+  nightBand?: NightBandProps;
+  /** Optional screen-space vignette outside the camera (0..1). */
+  edgeVignette?: number;
+  /** Optional global darkening for calm transitions (0..1). */
+  sceneDim?: number;
+  /** Children rendered in screen space OUTSIDE the camera transform (labels, choices, counters). */
+  children?: React.ReactNode;
+}
+
+const WallClockHands: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  minutes: number;
+  traceProgress?: number;
+  traceRadiusPad?: number;
+  glowOpacity?: number;
+}> = ({ cx, cy, r, minutes, traceProgress = 0, traceRadiusPad = 0, glowOpacity = 0 }) => {
+  const { hourAngle, minuteAngle } = clockAngles(minutes);
+  assertClockAngles(minutes, hourAngle, minuteAngle);
+  const ringR = r + 10 + traceRadiusPad;
+  const circ = 2 * Math.PI * ringR;
+  const headAngleRad = ((Math.min(1, traceProgress) * 360 - 90) * Math.PI) / 180;
+  const headX = cx + ringR * Math.cos(headAngleRad);
+  const headY = cy + ringR * Math.sin(headAngleRad);
+
+  return (
+    <g>
+      {glowOpacity > 0.01 ? (
+        <circle
+          cx={cx}
+          cy={cy}
+          r={ringR + 4}
+          fill="none"
+          stroke={PALETTE.lampGoldSoft}
+          strokeWidth={4.5}
+          strokeOpacity={glowOpacity * 0.55}
+        />
+      ) : null}
+      {traceProgress > 0.005 ? (
+        <>
+          {traceRadiusPad > 14 ? (
+            <circle
+              cx={cx}
+              cy={cy}
+              r={ringR}
+              fill="rgba(240, 210, 130, 0.24)"
+              opacity={Math.min(1, traceProgress * 1.4)}
+            />
+          ) : null}
+          <circle
+            cx={cx}
+            cy={cy}
+            r={ringR}
+            fill="none"
+            stroke={PALETTE.lampGoldSoft}
+            strokeWidth={traceRadiusPad > 14 ? 9 : 5.5}
+            strokeLinecap="round"
+            strokeDasharray={circ}
+            strokeDashoffset={circ * (1 - Math.min(1, traceProgress))}
+            transform={`rotate(-90 ${cx} ${cy})`}
+            opacity={0.96}
+          />
+          <circle cx={headX} cy={headY} r={traceRadiusPad > 14 ? 8 : 6} fill={PALETTE.cream} />
+        </>
+      ) : null}
+      {/* Clean painted-style clock rim & cream face */}
+      <circle cx={cx} cy={cy} r={r + 3} fill="#6e563e" stroke="#2c2117" strokeWidth={2.4} />
+      <circle cx={cx} cy={cy} r={r - 2} fill="#efe6d2" stroke="#a79272" strokeWidth={1.6} />
+      {/* 12 / 3 / 6 / 9 tick marks */}
+      {[0, 90, 180, 270].map((deg) => {
+        const rad = ((deg - 90) * Math.PI) / 180;
+        const x1 = cx + Math.cos(rad) * (r - 10);
+        const y1 = cy + Math.sin(rad) * (r - 10);
+        const x2 = cx + Math.cos(rad) * (r - 4.5);
+        const y2 = cy + Math.sin(rad) * (r - 4.5);
+        return (
+          <line
+            key={deg}
+            x1={x1}
+            y1={y1}
+            x2={x2}
+            y2={y2}
+            stroke="#5a4734"
+            strokeWidth={2.6}
+            strokeLinecap="round"
+          />
+        );
+      })}
+      {/* Hour hand — SHORT and THICK */}
+      <g transform={`rotate(${hourAngle} ${cx} ${cy})`}>
+        <line
+          x1={cx}
+          y1={cy + 3}
+          x2={cx}
+          y2={cy - r * 0.44}
+          stroke={PALETTE.inkDark}
+          strokeWidth={6.6}
+          strokeLinecap="round"
+        />
+      </g>
+      {/* Minute hand — LONG and crisp */}
+      <g transform={`rotate(${minuteAngle} ${cx} ${cy})`}>
+        <line
+          x1={cx}
+          y1={cy + 5}
+          x2={cx}
+          y2={cy - r * 0.80}
+          stroke={PALETTE.inkDark}
+          strokeWidth={3.0}
+          strokeLinecap="round"
+        />
+      </g>
+      <circle cx={cx} cy={cy} r={4.5} fill={PALETTE.inkDark} />
+    </g>
+  );
+};
+
+/**
+ * Melatonin stays quiet on the wall BEHIND the whole child and bed:
+ * a soft cool halo that grows gently when melatonin rises.
+ * No blue wash and no dots over faces, hands, hair, ears, eyes, or clothes.
+ */
+const MelatoninGlow: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  intensity: number;
+  idPrefix: string;
+}> = ({ cx, cy, rx, ry, intensity, idPrefix }) => {
+  if (intensity <= 0.01) return null;
+  const clamped = Math.max(0, Math.min(1, intensity));
+  const gradId = `mel-halo-${idPrefix}`;
+  const scale = 0.68 + 0.32 * clamped;
+
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <defs>
+        <radialGradient id={gradId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={PALETTE.melatoninCore} stopOpacity={0.56 * clamped} />
+          <stop offset="40%" stopColor={PALETTE.melatoninHalo} stopOpacity={0.44 * clamped} />
+          <stop offset="72%" stopColor={PALETTE.melatoninHalo} stopOpacity={0.18 * clamped} />
+          <stop offset="100%" stopColor={PALETTE.melatoninHalo} stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      <ellipse cx={cx} cy={cy} rx={rx * scale} ry={ry * scale} fill={`url(#${gradId})`} />
+    </g>
+  );
+};
+
+/** Soft skin-colored closed eyelids mapped 1:1 to boy-12-bed.png (1176 x 400). */
+const BoyClosedLids: React.FC = () => (
+  <svg
+    viewBox="0 0 1176 400"
+    style={{
+      position: "absolute",
+      inset: 0,
+      width: "100%",
+      height: "100%",
+      pointerEvents: "none",
+    }}
+  >
+    <defs>
+      <linearGradient id="boy-lid-upper" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#e8b68a" />
+        <stop offset="60%" stopColor="#dca175" />
+        <stop offset="100%" stopColor="#cb8d62" />
+      </linearGradient>
+      <linearGradient id="boy-lid-lower" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#e6b286" />
+        <stop offset="55%" stopColor="#d99f73" />
+        <stop offset="100%" stopColor="#c78a61" />
+      </linearGradient>
+    </defs>
+    <ellipse cx={199} cy={86} rx={11.5} ry={15} transform="rotate(-18 199 86)" fill="url(#boy-lid-upper)" />
+    <path d="M 193 74 Q 204 86 205 99" fill="none" stroke="#5b3926" strokeWidth={3.0} strokeLinecap="round" />
+    <ellipse cx={169} cy={141} rx={15} ry={22} transform="rotate(-16 169 141)" fill="url(#boy-lid-lower)" />
+    <path d="M 164 121 Q 178 137 178 156" fill="none" stroke="#5b3926" strokeWidth={3.2} strokeLinecap="round" />
+  </svg>
+);
+
+/**
+ * Screen-space Hours Chart (lower 45% of 1920x1080 frame: y = 486 .. 1080).
+ * - Zero gray empty blocks before spoken or when hidden in hold!
+ * - Zero dark hatched pieces!
+ * - Supports s07 three-step lighting: preMidnight -> postMidnight -> allTogether!
+ */
+const HoursChartOverlay: React.FC<{ cfg: NightBandProps }> = ({ cfg }) => {
+  if (cfg.opacity <= 0.005) return null;
+
+  const y12 = NIGHT_AXIS.lane12Y;
+  const y13 = NIGHT_AXIS.lane13Y;
+  const h = NIGHT_AXIS.laneH;
+  const gap = NIGHT_AXIS.blockGap;
+  const panelTop = NIGHT_AXIS.panelTopY;
+  const offsetY = cfg.panelOffsetY ?? 0;
+
+  const x1007 = nightBandX(KEY_MINS.t1007);
+  const x1030 = nightBandX(KEY_MINS.t1030);
+  const xMidnight = nightBandX(KEY_MINS.midnight);
+  const x530 = nightBandX(450);
+  const x620 = nightBandX(KEY_MINS.t0620);
+  const x630 = nightBandX(KEY_MINS.t0630);
+
+  // Age 12 blocks (10:07 p.m. -> 6:20 a.m. = 8 h 13 m)
+  const segs12 = [
+    { start: 7, end: 67 },
+    { start: 67, end: 127 },
+    { start: 127, end: 187 },
+    { start: 187, end: 247 },
+    { start: 247, end: 307 },
+    { start: 307, end: 367 },
+    { start: 367, end: 427 },
+    { start: 427, end: 487 },
+    { start: 487, end: 500, partial: true },
+  ];
+  const n12 = Math.max(0, Math.min(segs12.length, Math.floor(cfg.hours12Visible ?? 0)));
+
+  // Age 13 blocks (10:30 p.m. -> 6:30 a.m. = 8 exact 1-hour blocks)
+  const staticBlocks13 = [
+    { start: 30, end: 90 },
+    { start: 90, end: 150 },
+    { start: 150, end: 210 },
+    { start: 210, end: 270 },
+    { start: 270, end: 330 },
+    { start: 330, end: 390 },
+    { start: 390, end: 450 },
+    { start: 450, end: 510 },
+  ];
+
+  const baseStart13 = cfg.age13StartMin ?? KEY_MINS.t1030;
+  const fillMin13 = KEY_MINS.t1030 + Math.max(0, Math.min(1, cfg.hours13Progress ?? 0)) * (KEY_MINS.t0620 - KEY_MINS.t1030);
+  const age12Op = (cfg.age12RowOpacity ?? 0) * (1 - (cfg.lane12Dim ?? 0));
+  const age13Op = cfg.age13RowOpacity ?? 0;
+  const pinP = Math.max(0, Math.min(1, cfg.wakePinProgress ?? 0));
+  const pinDropOffset = (1 - pinP) * -40;
+  const eighthP = Math.max(0, Math.min(1, cfg.eighthBlockReveal ?? 0));
+  const veilOp = Math.max(0, Math.min(1, cfg.veilOpacity ?? 0));
+  const mysteryP = Math.max(0, Math.min(1, cfg.mysterySweepProgress ?? 0));
+
+  const preLit = Math.max(0, Math.min(1, cfg.preMidnightLit ?? 0));
+  const postLit = Math.max(0, Math.min(1, cfg.postMidnightLit ?? 0));
+  const allLit = Math.max(0, Math.min(1, cfg.allTogetherLit ?? 0));
+
+  // Color helper for s07 staged lighting: before midnight (1.5 blocks), after midnight (6.33 blocks), then all together
+  const colorForSubBlock = (segStart: number, segEnd: number): string => {
+    if (allLit > 0.05) {
+      return mixHex(PALETTE.hourBlockFull, "#fff0c4", allLit * 0.85);
+    }
+    const isPre = segEnd <= KEY_MINS.midnight + 0.5;
+    if (isPre && preLit > 0.01) {
+      return mixHex(PALETTE.hourBlockFull, PALETTE.hourBlockLitPre, preLit);
+    }
+    if (!isPre && postLit > 0.01) {
+      return mixHex(PALETTE.hourBlockFull, PALETTE.hourBlockLitPost, postLit);
+    }
+    return PALETTE.hourBlockFull;
+  };
+
+  // Dynamic demo blocks for s07 ("Falling asleep later cuts into the night")
+  const dynBlocks: { start: number; end: number; partial?: boolean }[] = [];
+  if (cfg.hours13Dynamic) {
+    let cur = Math.max(KEY_MINS.t1000, Math.min(KEY_MINS.t0620 - 15, baseStart13));
+    while (cur < KEY_MINS.t0620 - 0.5) {
+      const next = Math.min(KEY_MINS.t0620, cur + 60);
+      dynBlocks.push({ start: cur, end: next, partial: next - cur < 58 });
+      cur = next;
+    }
+  }
+
+  // Split Age 13 block 2 (90..150) cleanly across midnight (120) so 1.5 blocks before midnight & 6.33 after midnight light separately!
+  const splitBlocks13: { start: number; end: number; isEighth?: boolean }[] = [];
+  for (let i = 0; i < staticBlocks13.length; i++) {
+    const blk = staticBlocks13[i];
+    if (blk.start < KEY_MINS.midnight && blk.end > KEY_MINS.midnight) {
+      splitBlocks13.push({ start: blk.start, end: KEY_MINS.midnight });
+      splitBlocks13.push({ start: KEY_MINS.midnight, end: blk.end });
+    } else {
+      splitBlocks13.push({ start: blk.start, end: blk.end, isEighth: i === 7 });
+    }
+  }
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: panelTop,
+        width: 1920,
+        height: 1080 - panelTop,
+        overflow: "hidden",
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={1920}
+        height={1080 - panelTop}
+        viewBox={`0 ${panelTop} 1920 ${1080 - panelTop}`}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          pointerEvents: "none",
+          opacity: cfg.opacity,
+          transform: offsetY !== 0 ? `translateY(${offsetY}px)` : undefined,
+        }}
+      >
+        <rect x={0} y={panelTop} width={1920} height={1080 - panelTop + 80} fill={PALETTE.nightBandBg} />
+        <line x1={0} y1={panelTop + 1} x2={1920} y2={panelTop + 1} stroke={PALETTE.cream} strokeWidth={2.5} strokeOpacity={0.28} />
+
+        {/* === AGE 12 ROW (completely hidden in hold — ZERO gray empty bar!) === */}
+        {age12Op > 0.01 ? (
+          <g opacity={age12Op}>
+            {segs12.slice(0, n12).map((seg, i) => {
+              const sx = nightBandX(seg.start) + gap / 2;
+              const sw = Math.max(6, nightBandX(seg.end) - nightBandX(seg.start) - gap);
+              return (
+                <rect
+                  key={`h12-${i}`}
+                  data-counted="hours12"
+                  x={sx}
+                  y={y12}
+                  width={sw}
+                  height={h}
+                  rx={7}
+                  fill={seg.partial ? PALETTE.hourBlockPartial : PALETTE.hourBlockFull}
+                />
+              );
+            })}
+
+            {(cfg.age12Marker ?? 0) > 0.01 ? (
+              <g opacity={cfg.age12Marker}>
+                <line
+                  x1={x1007}
+                  y1={y12 - 14}
+                  x2={x1007}
+                  y2={y12 + h + ((cfg.shift23Opacity ?? 0) > 0.01 ? 104 : 10)}
+                  stroke={PALETTE.cream}
+                  strokeWidth={4}
+                />
+                <circle cx={x1007} cy={y12 - 14} r={7} fill={PALETTE.cream} />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* === AGE 13 ROW === */}
+        {age13Op > 0.01 ? (
+          <g opacity={age13Op}>
+            {/* Orange +23 min shift gap (10:07 -> 10:30) */}
+            {(cfg.shift23Opacity ?? 0) > 0.01 ? (
+              <g opacity={cfg.shift23Opacity}>
+                <rect
+                  x={x1007 + 2}
+                  y={y13}
+                  width={Math.max(8, x1030 - x1007 - 4)}
+                  height={h}
+                  rx={6}
+                  fill={PALETTE.amberShift}
+                />
+                <line x1={x1007} y1={y13} x2={x1007} y2={y13 + h} stroke={PALETTE.cream} strokeWidth={2.5} strokeOpacity={0.75} />
+              </g>
+            ) : null}
+
+            {/* Orange "lost night" highlight when start slides past 10:30 p.m. during s07 demo */}
+            {(cfg.lostNightOpacity ?? 0) > 0.01 && baseStart13 > KEY_MINS.t1007 + 1 ? (
+              <rect
+                x={nightBandX(KEY_MINS.t1007) + 2}
+                y={y13}
+                width={Math.max(6, nightBandX(baseStart13) - nightBandX(KEY_MINS.t1007) - 4)}
+                height={h}
+                rx={6}
+                fill={PALETTE.amberShift}
+                fillOpacity={0.92 * (cfg.lostNightOpacity ?? 0)}
+                stroke="#ffd39a"
+                strokeWidth={2.5}
+                strokeOpacity={cfg.lostNightOpacity}
+              />
+            ) : null}
+
+            {/* Veiled mystery span (s05 question & s06_hold) */}
+            {veilOp > 0.01 ? (
+              <g opacity={veilOp}>
+                <rect
+                  x={x1030 + gap / 2}
+                  y={y13}
+                  width={x620 - x1030 - gap}
+                  height={h}
+                  rx={9}
+                  fill="#202d54"
+                  stroke="rgba(235, 226, 207, 0.56)"
+                  strokeWidth={3}
+                  strokeDasharray="12 9"
+                />
+                {mysteryP > 0.01 && mysteryP < 0.995 ? (
+                  <rect
+                    x={x1030 + 6 + (x620 - x1030 - 160) * mysteryP}
+                    y={y13 + 4}
+                    width={148}
+                    height={h - 8}
+                    rx={6}
+                    fill={PALETTE.cream}
+                    fillOpacity={0.26}
+                  />
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* Centered "?" inside veiled lane */}
+            {(cfg.questionMarkOpacity ?? 0) > 0.01 ? (
+              <text
+                x={(x1030 + x620) / 2}
+                y={y13 + h / 2 + 19}
+                textAnchor="middle"
+                fontFamily="'Avenir Next', sans-serif"
+                fontSize={56}
+                fontWeight={700}
+                fill={PALETTE.cream}
+                opacity={cfg.questionMarkOpacity}
+              >
+                ?
+              </text>
+            ) : null}
+
+            {/* Age 13 hourly blocks */}
+            {cfg.hours13Dynamic
+              ? dynBlocks.map((seg, i) => {
+                  const sx = nightBandX(seg.start) + gap / 2;
+                  const sw = Math.max(6, nightBandX(seg.end) - nightBandX(seg.start) - gap);
+                  return (
+                    <rect
+                      key={`h13d-${i}`}
+                      data-counted="hours13"
+                      x={sx}
+                      y={y13}
+                      width={sw}
+                      height={h}
+                      rx={7}
+                      fill={seg.partial ? PALETTE.hourBlockPartial : PALETTE.hourBlockFull}
+                    />
+                  );
+                })
+              : splitBlocks13.map((blk, i) => {
+                  const sx = nightBandX(blk.start) + (blk.start === KEY_MINS.midnight ? 2 : gap / 2);
+                  const rightGap = blk.end === KEY_MINS.midnight ? 2 : gap / 2;
+                  const fullW = nightBandX(blk.end) - nightBandX(blk.start) - (blk.start === KEY_MINS.midnight ? 2 : gap / 2) - rightGap;
+                  const filledEnd = Math.min(blk.isEighth ? KEY_MINS.t0620 : blk.end, fillMin13);
+                  const hasFill = filledEnd > blk.start + 0.5;
+                  const fillW = hasFill
+                    ? Math.max(
+                        2,
+                        nightBandX(filledEnd) -
+                          nightBandX(blk.start) -
+                          (blk.start === KEY_MINS.midnight ? 2 : gap / 2) -
+                          (filledEnd >= blk.end - 0.5 ? rightGap : 0)
+                      )
+                    : 0;
+                  const fillCol = colorForSubBlock(blk.start, blk.end);
+
+                  if (blk.isEighth) {
+                    const fiveSixthsW = nightBandX(KEY_MINS.t0620) - nightBandX(blk.start) - gap / 2;
+                    const orangeX = x620 + 2;
+                    const orangeW = Math.max(8, x630 - x620 - gap / 2 - 2);
+                    return (
+                      <g key="h13-block8">
+                        {hasFill ? (
+                          <rect
+                            data-counted="hours13"
+                            x={sx}
+                            y={y13}
+                            width={Math.min(fiveSixthsW, fillW)}
+                            height={h}
+                            rx={6}
+                            fill={fillCol}
+                          />
+                        ) : null}
+                        {eighthP > 0.01 ? (
+                          <g opacity={eighthP}>
+                            <rect x={orangeX} y={y13 + 2} width={orangeW} height={h - 4} rx={5} fill={PALETTE.amberShift} />
+                            <rect
+                              x={sx}
+                              y={y13}
+                              width={fullW}
+                              height={h}
+                              rx={7}
+                              fill="none"
+                              stroke={PALETTE.cream}
+                              strokeWidth={4}
+                              strokeDasharray="12 8"
+                            />
+                          </g>
+                        ) : null}
+                      </g>
+                    );
+                  }
+
+                  if (!hasFill) return null;
+                  const isPre = blk.end <= KEY_MINS.midnight + 0.5;
+                  const strokeCol = isPre && preLit > 0.15 && allLit < 0.5 ? "#ffe9b8" : "none";
+                  return (
+                    <rect
+                      key={`h13-${i}`}
+                      data-counted="hours13"
+                      x={sx}
+                      y={y13}
+                      width={Math.min(fullW, fillW)}
+                      height={h}
+                      rx={blk.start === KEY_MINS.midnight || blk.end === KEY_MINS.midnight ? 3 : 7}
+                      fill={fillCol}
+                      stroke={strokeCol}
+                      strokeWidth={strokeCol === "none" ? 0 : 2.5}
+                    />
+                  );
+                })}
+
+            {/* Unified soft glow border when "all together" lights up in s07 */}
+            {allLit > 0.05 && !cfg.hours13Dynamic ? (
+              <rect
+                x={x1030 + 2}
+                y={y13 - 3}
+                width={x620 - x1030 - 4}
+                height={h + 6}
+                rx={9}
+                fill="none"
+                stroke="#ffe9b8"
+                strokeWidth={4}
+                opacity={allLit * 0.92}
+              />
+            ) : null}
+
+            {/* Clean unhatched soft awake-pause pills inside Age 13 bar (s07) */}
+            {(cfg.awakeSpotsOpacity ?? 0) > 0.01 && !cfg.hours13Dynamic ? (
+              <g opacity={cfg.awakeSpotsOpacity}>
+                {[
+                  { start: 162, end: 196 },
+                  { start: 282, end: 318 },
+                  { start: 400, end: 432 },
+                ].map((spot, sIdx) => {
+                  const sx = nightBandX(spot.start);
+                  const sw = Math.max(18, nightBandX(spot.end) - sx);
+                  return (
+                    <rect
+                      key={`awake-spot-${sIdx}`}
+                      x={sx}
+                      y={y13 + 12}
+                      width={sw}
+                      height={h - 24}
+                      rx={10}
+                      fill="#314169"
+                      stroke={PALETTE.cream}
+                      strokeWidth={2.5}
+                      strokeOpacity={0.78}
+                    />
+                  );
+                })}
+              </g>
+            ) : null}
+
+            {/* Warm cream horizontal span ribbon sweeping 10:30 -> 6:20 beneath Age 13 (s07) */}
+            {(cfg.totalSpanRibbon ?? 0) > 0.01 && !cfg.hours13Dynamic ? (
+              <g opacity={Math.min(1, (cfg.totalSpanRibbon ?? 0) * 1.4)}>
+                <rect
+                  x={x1030 + 2}
+                  y={y13 + h + 12}
+                  width={Math.max(4, (x620 - x1030 - 4) * Math.min(1, cfg.totalSpanRibbon ?? 0))}
+                  height={9}
+                  rx={4.5}
+                  fill="#ffe8b0"
+                />
+              </g>
+            ) : null}
+
+            {/* Full 8-hour dashed reference outline spanning 10:30 -> 6:30 (s07, s09) */}
+            {(cfg.eightHourSpanOpacity ?? 0) > 0.01 && !cfg.hours13Dynamic ? (
+              <g opacity={cfg.eightHourSpanOpacity}>
+                <rect
+                  x={x1030 + 2}
+                  y={y13 - 8}
+                  width={Math.max(8, (x630 - x1030 - 4) * Math.min(1, cfg.eightHourSpanOpacity ?? 0))}
+                  height={h + 16}
+                  rx={10}
+                  fill="none"
+                  stroke={PALETTE.cream}
+                  strokeWidth={3.5}
+                  strokeDasharray="16 10"
+                />
+              </g>
+            ) : null}
+
+            {/* Small crisp midnight tick mark */}
+            {(cfg.midnightTick ?? 0) > 0.01 ? (
+              <g opacity={cfg.midnightTick}>
+                <line
+                  x1={xMidnight}
+                  y1={y13 - 18}
+                  x2={xMidnight}
+                  y2={y13 + h + 12}
+                  stroke={PALETTE.cream}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+              </g>
+            ) : null}
+
+            {/* Start marker on Age 13 row */}
+            {(cfg.age13Marker ?? 0) > 0.01 ? (
+              <g opacity={cfg.age13Marker}>
+                <line
+                  x1={nightBandX(baseStart13)}
+                  y1={y13 - 12}
+                  x2={nightBandX(baseStart13)}
+                  y2={y13 + h + 12}
+                  stroke={PALETTE.cream}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                />
+                <circle cx={nightBandX(baseStart13)} cy={y13 + h + 14} r={7} fill={PALETTE.cream} />
+              </g>
+            ) : null}
+
+            {/* Subtle focus bracket on Block 8 end when revealed */}
+            {eighthP > 0.01 && !cfg.hours13Dynamic ? (
+              <line
+                x1={x530}
+                y1={y13 + h + 10}
+                x2={x630}
+                y2={y13 + h + 10}
+                stroke={PALETTE.amberShift}
+                strokeWidth={4}
+                strokeLinecap="round"
+                opacity={eighthP * 0.9}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Bolted 6:20 a.m. wake pin */}
+        {pinP > 0.01 ? (
+          <g transform={`translate(0 ${pinDropOffset})`} opacity={pinP}>
+            {(cfg.wakePinPulse ?? 0) > 0.01 ? (
+              <line
+                x1={x620}
+                y1={(age12Op > 0.05 ? y12 : y13) - 20}
+                x2={x620}
+                y2={y13 + h + 18}
+                stroke="#ffb28f"
+                strokeWidth={16}
+                strokeLinecap="round"
+                opacity={(cfg.wakePinPulse ?? 0) * 0.45}
+              />
+            ) : null}
+            <line
+              x1={x620}
+              y1={(age12Op > 0.05 ? y12 : y13) - 18}
+              x2={x620}
+              y2={y13 + h + 16}
+              stroke={PALETTE.wakePin}
+              strokeWidth={7.5}
+              strokeLinecap="round"
+            />
+            <circle
+              cx={x620}
+              cy={(age12Op > 0.05 ? y12 : y13) - 20}
+              r={11}
+              fill={PALETTE.wakePin}
+              stroke={PALETTE.cream}
+              strokeWidth={2.5}
+            />
+            <rect
+              x={x620 - 9}
+              y={y13 + h + 12}
+              width={18}
+              height={11}
+              rx={3}
+              fill={PALETTE.wakePin}
+              stroke={PALETTE.cream}
+              strokeWidth={1.8}
+            />
+          </g>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+export const HouseWorld: React.FC<HouseWorldProps> = ({
+  camScale = 1,
+  camFocusX = 960,
+  camFocusY = 540,
+  duskProgress,
+  glassMultiplyOverride,
+  clockMin,
+  clockMinLeft,
+  clockMinRight,
+  hideClocks = false,
+  clockTraceLeft = 0,
+  clockTraceRight = 0,
+  clockTraceRadiusPad = 0,
+  clockRingGlow = 0,
+  boyOpacity = 1,
+  girlOpacity = 1,
+  boySitting = false,
+  girlSitting = false,
+  boyTubeFill = 0,
+  girlTubeFill = 0,
+  sampleArcProgress = 0,
+  boyGlow = 0,
+  girlGlow = 0,
+  boyAsleep = false,
+  girlAsleep = false,
+  leftRoomDim = 0,
+  rightRoomDim = 0,
+  brightRoomFlash = 0,
+  nightBand,
+  edgeVignette = 0,
+  sceneDim = 0,
+  children,
+}) => {
+  const { globalFrame, mediaSrc } = useScene();
+  const leftMin = clockMinLeft ?? clockMin;
+  const rightMin = clockMinRight ?? clockMin;
+  if (clockMinLeft === undefined && clockMinRight === undefined) {
+    assertClocksMatch("HouseWorld", leftMin, rightMin);
+  }
+
+  const dp = Math.max(0, Math.min(1, duskProgress));
+  const glassTint = glassMultiplyOverride ?? glassMultiplyColor(dp);
+  const starAlpha = Math.max(0, Math.min(1, (dp - 0.50) / 0.45));
+
+  const tx = 960 - camFocusX * camScale;
+  const ty = 540 - camFocusY * camScale;
+
+  // Exterior sky polygon colors (always deep evening blue minimum so NO white paper shows!)
+  const extTop = mixHex("#223254", "#0c1328", dp);
+  const extBot = mixHex("#344e7a", "#172242", dp);
+
+  return (
+    <div
+      id="stemhop-stage"
+      data-background="true"
+      style={{
+        position: "relative",
+        width: 1920,
+        height: 1080,
+        overflow: "hidden",
+        backgroundColor: PALETTE.nightBandBg,
+      }}
+    >
+      {/* WORLD LAYER (inside camera transform) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${camScale})`,
+        }}
+      >
+        {/* 1. Painted house cross-section plate (windows & curtains untouched!) */}
+        <Img
+          src={mediaSrc("house-cross-section-bg.jpg")}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            objectFit: "cover",
+          }}
+        />
+
+        {/* 1b. When clocks are hidden (s05–s08), seamlessly clone real watercolor wall texture from directly below/above */}
+        {hideClocks
+          ? [HOUSE_GEO.leftClock, HOUSE_GEO.rightClock].map((clk, idx) => {
+              const patchW = 108;
+              const patchH = 108;
+              const px = clk.cx - patchW / 2;
+              const py = clk.cy - patchH / 2;
+              return (
+                <div
+                  key={`wall-clone-${idx}`}
+                  style={{
+                    position: "absolute",
+                    left: px,
+                    top: py,
+                    width: patchW,
+                    height: patchH,
+                    overflow: "hidden",
+                    pointerEvents: "none",
+                    maskImage:
+                      "radial-gradient(ellipse 50% 50% at 50% 50%, #000 78%, rgba(0,0,0,0.45) 90%, transparent 100%)",
+                    WebkitMaskImage:
+                      "radial-gradient(ellipse 50% 50% at 50% 50%, #000 78%, rgba(0,0,0,0.45) 90%, transparent 100%)",
+                  }}
+                >
+                  {/* Lower clean wall (image y=520..600 -> patch y=446..526, avoids shadow at 515 & lamp at 606) */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: 0,
+                      top: 28,
+                      width: patchW,
+                      height: 80,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Img
+                      src={mediaSrc("house-cross-section-bg.jpg")}
+                      style={{
+                        position: "absolute",
+                        left: -px,
+                        top: -520,
+                        width: 1920,
+                        height: 1080,
+                        maxWidth: "none",
+                        objectFit: "cover",
+                      }}
+                    />
+                  </div>
+                  {/* Upper clean wall (image y=366..428 -> patch y=418..480, softly feathered over top half) */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      overflow: "hidden",
+                      maskImage:
+                        "linear-gradient(to bottom, #000 0%, #000 32%, transparent 64%)",
+                      WebkitMaskImage:
+                        "linear-gradient(to bottom, #000 0%, #000 32%, transparent 64%)",
+                    }}
+                  >
+                    <Img
+                      src={mediaSrc("house-cross-section-bg.jpg")}
+                      style={{
+                        position: "absolute",
+                        left: -px,
+                        top: -366,
+                        width: 1920,
+                        height: 1080,
+                        maxWidth: "none",
+                        objectFit: "cover",
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })
+          : null}
+
+        {/* 2. MULTIPLY tint layer over window GLASS ONLY (4 polygons per window, 4 px inside bars, behind curtains) */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            pointerEvents: "none",
+            mixBlendMode: "multiply",
+          }}
+        >
+          {HOUSE_GEO.leftWindowPanes.map((pts, i) => (
+            <polygon key={`lp-${i}`} points={pts} fill={glassTint} />
+          ))}
+          {HOUSE_GEO.rightWindowPanes.map((pts, i) => (
+            <polygon key={`rp-${i}`} points={pts} fill={glassTint} />
+          ))}
+        </svg>
+
+        {/* 3. Exterior sky cover polygons + subtle clipped glass stars + room washes + clocks */}
+        <svg
+          width={2880}
+          height={2040}
+          viewBox="-480 -480 2880 2040"
+          style={{
+            position: "absolute",
+            left: -480,
+            top: -480,
+            pointerEvents: "none",
+          }}
+        >
+          <defs>
+            <linearGradient id="ext-sky-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor={extTop} />
+              <stop offset="100%" stopColor={extBot} />
+            </linearGradient>
+            <clipPath id="ext-sky-clip">
+              <polygon points={HOUSE_GEO.roofLeftPoly} />
+              <polygon points={HOUSE_GEO.roofRightPoly} />
+            </clipPath>
+            <clipPath id="left-panes-clip">
+              {HOUSE_GEO.leftWindowPanes.map((pts, i) => (
+                <polygon key={`lpc-${i}`} points={pts} />
+              ))}
+            </clipPath>
+            <clipPath id="right-panes-clip">
+              {HOUSE_GEO.rightWindowPanes.map((pts, i) => (
+                <polygon key={`rpc-${i}`} points={pts} />
+              ))}
+            </clipPath>
+            {/* Soft contact shadow gradient under sitting beds */}
+            <radialGradient id="bed-contact-shadow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#16100a" stopOpacity={0.55} />
+              <stop offset="70%" stopColor="#16100a" stopOpacity={0.28} />
+              <stop offset="100%" stopColor="#16100a" stopOpacity={0} />
+            </radialGradient>
+          </defs>
+
+          {/* Seamless lower foundation & earth extensions so panning NEVER reveals a blue strip */}
+          <rect x={-480} y={1074} width={2880} height={520} fill={PALETTE.nightBandBg} />
+          <rect x={-480} y={884} width={484} height={26} fill="#313a31" />
+          <rect x={-480} y={910} width={484} height={176} fill="#141a24" />
+          <rect x={1916} y={884} width={484} height={26} fill="#313a31" />
+          <rect x={1916} y={910} width={484} height={176} fill="#141a24" />
+
+          {/* Exterior painted evening sky */}
+          <g clipPath="url(#ext-sky-clip)">
+            <rect x={-480} y={-480} width={2880} height={1372} fill="url(#ext-sky-grad)" />
+            {EXTERIOR_STARS.map((s, idx) => {
+              const twinkle = 0.72 + 0.28 * Math.sin(globalFrame * 0.08 + s.phase);
+              return (
+                <circle
+                  key={idx}
+                  cx={s.x}
+                  cy={s.y}
+                  r={s.r}
+                  fill="#fff7e3"
+                  opacity={(0.22 + starAlpha * 0.78) * s.brightness * twinkle}
+                />
+              );
+            })}
+          </g>
+
+          {/* Subtle night stars strictly clipped INSIDE the 4 glass polygons per window */}
+          {starAlpha > 0.01 ? (
+            <>
+              <g clipPath="url(#left-panes-clip)">
+                {WINDOW_STARS_LEFT.map((s, idx) => {
+                  const twinkle = 0.72 + 0.28 * Math.sin(globalFrame * 0.09 + s.phase);
+                  return (
+                    <circle
+                      key={idx}
+                      cx={HOUSE_GEO.leftWindowBounds.x + s.x}
+                      cy={HOUSE_GEO.leftWindowBounds.y + s.y}
+                      r={s.r}
+                      fill="#fff6df"
+                      opacity={starAlpha * s.brightness * twinkle * 0.85}
+                    />
+                  );
+                })}
+              </g>
+              <g clipPath="url(#right-panes-clip)">
+                {WINDOW_STARS_RIGHT.map((s, idx) => {
+                  const twinkle = 0.72 + 0.28 * Math.sin(globalFrame * 0.09 + s.phase);
+                  return (
+                    <circle
+                      key={idx}
+                      cx={HOUSE_GEO.rightWindowBounds.x + s.x}
+                      cy={HOUSE_GEO.rightWindowBounds.y + s.y}
+                      r={s.r}
+                      fill="#fff6df"
+                      opacity={starAlpha * s.brightness * twinkle * 0.85}
+                    />
+                  );
+                })}
+              </g>
+            </>
+          ) : null}
+
+          {/* Subtle room dim washes */}
+          {leftRoomDim > 0.005 ? (
+            <rect
+              x={HOUSE_GEO.leftRoom.x}
+              y={HOUSE_GEO.leftRoom.y}
+              width={HOUSE_GEO.leftRoom.w}
+              height={HOUSE_GEO.leftRoom.h}
+              fill="#0c1228"
+              opacity={leftRoomDim}
+            />
+          ) : null}
+          {rightRoomDim > 0.005 ? (
+            <rect
+              x={HOUSE_GEO.rightRoom.x}
+              y={HOUSE_GEO.rightRoom.y}
+              width={HOUSE_GEO.rightRoom.w}
+              height={HOUSE_GEO.rightRoom.h}
+              fill="#0c1228"
+              opacity={rightRoomDim}
+            />
+          ) : null}
+
+          {/* Soft contact shadows on the floor beneath sitting beds */}
+          {boySitting && boyOpacity > 0.01 ? (
+            <ellipse
+              cx={HOUSE_GEO.boySittingPlacement.x + HOUSE_GEO.boySittingPlacement.w / 2}
+              cy={835}
+              rx={HOUSE_GEO.boySittingPlacement.w * 0.50}
+              ry={12}
+              fill="url(#bed-contact-shadow)"
+              opacity={boyOpacity}
+            />
+          ) : null}
+          {girlSitting && girlOpacity > 0.01 ? (
+            <ellipse
+              cx={HOUSE_GEO.girlSittingPlacement.x + HOUSE_GEO.girlSittingPlacement.w / 2}
+              cy={835}
+              rx={HOUSE_GEO.girlSittingPlacement.w * 0.50}
+              ry={12}
+              fill="url(#bed-contact-shadow)"
+              opacity={girlOpacity}
+            />
+          ) : null}
+
+          {/* Wall clocks: omitted when hideClocks (covered by cloned watercolor wall above), dark hands only otherwise */}
+          {!hideClocks ? (
+            <>
+              <WallClockHands
+                cx={HOUSE_GEO.leftClock.cx}
+                cy={HOUSE_GEO.leftClock.cy}
+                r={HOUSE_GEO.leftClock.r}
+                minutes={leftMin}
+                traceProgress={clockTraceLeft}
+                traceRadiusPad={clockTraceRadiusPad}
+                glowOpacity={clockRingGlow}
+              />
+              <WallClockHands
+                cx={HOUSE_GEO.rightClock.cx}
+                cy={HOUSE_GEO.rightClock.cy}
+                r={HOUSE_GEO.rightClock.r}
+                minutes={rightMin}
+                traceProgress={clockTraceRight}
+                traceRadiusPad={clockTraceRadiusPad}
+                glowOpacity={clockRingGlow}
+              />
+            </>
+          ) : null}
+        </svg>
+
+        {/* 3b. Soft cool melatonin halo BEHIND the children and beds, on the wall */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <MelatoninGlow
+            cx={boySitting ? 332 : 318}
+            cy={boySitting ? 526 : 648}
+            rx={boySitting ? 196 : 184}
+            ry={boySitting ? 176 : 132}
+            intensity={boyGlow}
+            idPrefix="boy"
+          />
+          <MelatoninGlow
+            cx={girlSitting ? 1606 : girlAsleep ? 1632 : 1636}
+            cy={girlSitting ? 564 : girlAsleep ? 648 : 616}
+            rx={girlSitting ? 190 : girlAsleep ? 184 : 190}
+            ry={girlSitting ? 170 : girlAsleep ? 134 : 146}
+            intensity={girlGlow}
+            idPrefix="girl"
+          />
+        </svg>
+
+        {/* 4. Kid cutouts — NO pale rounded boxes, opacity-only entrance! */}
+        {boyOpacity > 0.01 ? (
+          boySitting ? (
+            <div
+              style={{
+                position: "absolute",
+                left: HOUSE_GEO.boySittingPlacement.x,
+                top: HOUSE_GEO.boySittingPlacement.y,
+                width: HOUSE_GEO.boySittingPlacement.w,
+                height: HOUSE_GEO.boySittingPlacement.h,
+                opacity: boyOpacity,
+                pointerEvents: "none",
+              }}
+            >
+              <Img
+                src={mediaSrc("boy-12-sitting.png")}
+                style={{ width: "100%", height: "100%", objectFit: "contain" }}
+              />
+            </div>
+          ) : (
+            <div
+              style={{
+                position: "absolute",
+                left: HOUSE_GEO.boyPlacement.x,
+                top: HOUSE_GEO.boyPlacement.y,
+                width: HOUSE_GEO.boyPlacement.w,
+                height: HOUSE_GEO.boyPlacement.h,
+                opacity: boyOpacity,
+                pointerEvents: "none",
+              }}
+            >
+              <Img
+                src={mediaSrc("boy-12-bed.png")}
+                style={{ width: "100%", height: "100%", objectFit: "contain" }}
+              />
+              {boyAsleep ? <BoyClosedLids /> : null}
+            </div>
+          )
+        ) : null}
+
+        {girlOpacity > 0.01 ? (
+          girlSitting ? (
+            <div
+              style={{
+                position: "absolute",
+                left: HOUSE_GEO.girlSittingPlacement.x,
+                top: HOUSE_GEO.girlSittingPlacement.y,
+                width: HOUSE_GEO.girlSittingPlacement.w,
+                height: HOUSE_GEO.girlSittingPlacement.h,
+                opacity: girlOpacity,
+                pointerEvents: "none",
+              }}
+            >
+              <Img
+                src={mediaSrc("girl-13-sitting.png")}
+                style={{ width: "100%", height: "100%", objectFit: "contain" }}
+              />
+            </div>
+          ) : girlAsleep ? (
+            <Img
+              src={mediaSrc("girl-13-asleep.png")}
+              style={{
+                position: "absolute",
+                left: HOUSE_GEO.girlAsleepPlacement.x,
+                top: HOUSE_GEO.girlAsleepPlacement.y,
+                width: HOUSE_GEO.girlAsleepPlacement.w,
+                height: HOUSE_GEO.girlAsleepPlacement.h,
+                objectFit: "contain",
+                opacity: girlOpacity,
+                pointerEvents: "none",
+              }}
+            />
+          ) : (
+            <Img
+              src={mediaSrc("girl-13-bed-awake.png")}
+              style={{
+                position: "absolute",
+                left: HOUSE_GEO.girlAwakePlacement.x,
+                top: HOUSE_GEO.girlAwakePlacement.y,
+                width: HOUSE_GEO.girlAwakePlacement.w,
+                height: HOUSE_GEO.girlAwakePlacement.h,
+                objectFit: "contain",
+                opacity: girlOpacity,
+                pointerEvents: "none",
+              }}
+            />
+          )
+        ) : null}
+
+        {/* 5. Saliva tube clear fluid + cool dots (inside the glass tube!) + timing arc + bright-light room flash */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Clear fluid slowly rising inside the saliva tube in boy's hands, with small cool dots inside */}
+          {boySitting && boyTubeFill > 0.01 ? (() => {
+            const t = HOUSE_GEO.boySittingTube;
+            const fillClamped = Math.max(0, Math.min(1, boyTubeFill));
+            const tubeBottom = t.cy + t.h / 2 + 11.5;
+            const fluidH = t.h * fillClamped;
+            const fluidTop = tubeBottom - fluidH;
+            const tubeLeft = t.cx - t.w / 2;
+            const tubeDots = [
+              { dx: -1.8, fracY: 0.16, r: 1.05, core: false },
+              { dx: 1.6, fracY: 0.28, r: 1.25, core: true },
+              { dx: -0.9, fracY: 0.44, r: 1.15, core: true },
+              { dx: 1.9, fracY: 0.58, r: 1.05, core: false },
+              { dx: -1.5, fracY: 0.72, r: 1.2, core: true },
+              { dx: 0.6, fracY: 0.86, r: 1.1, core: false },
+            ];
+            return (
+              <g transform={`rotate(${t.angleDeg} ${t.cx} ${t.cy})`}>
+                <defs>
+                  <clipPath id="boy-tube-fluid-clip">
+                    <rect
+                      x={tubeLeft}
+                      y={fluidTop}
+                      width={t.w}
+                      height={fluidH}
+                      rx={3.5}
+                    />
+                  </clipPath>
+                </defs>
+                {/* Clear translucent fluid */}
+                <rect
+                  x={tubeLeft}
+                  y={fluidTop}
+                  width={t.w}
+                  height={fluidH}
+                  rx={3.5}
+                  fill="#d8eefc"
+                  fillOpacity={0.38}
+                  stroke="#b7dcf7"
+                  strokeWidth={0.7}
+                  strokeOpacity={0.65}
+                />
+                {/* Subtle meniscus line at top of fluid */}
+                {fluidH > 2.5 ? (
+                  <line
+                    x1={tubeLeft + 0.6}
+                    y1={fluidTop + 0.7}
+                    x2={tubeLeft + t.w - 0.6}
+                    y2={fluidTop + 0.7}
+                    stroke="#eef8ff"
+                    strokeWidth={0.9}
+                    strokeLinecap="round"
+                    opacity={0.78}
+                  />
+                ) : null}
+                {/* Small cool melatonin dots visible ONLY inside the saliva tube */}
+                <g clipPath="url(#boy-tube-fluid-clip)">
+                  {tubeDots.map((dot, idx) => {
+                    const appear = Math.max(0, Math.min(1, (fillClamped - dot.fracY * 0.78) / 0.18));
+                    if (appear <= 0.02) return null;
+                    const dy = Math.sin(globalFrame * 0.06 + idx * 1.4) * 0.4;
+                    const px = t.cx + dot.dx;
+                    const py = tubeBottom - 2.2 - dot.fracY * (t.h - 4.5) + dy;
+                    return (
+                      <circle
+                        key={`tdot-${idx}`}
+                        cx={px}
+                        cy={py}
+                        r={dot.r}
+                        fill={dot.core ? PALETTE.melatoninCore : PALETTE.melatoninHalo}
+                        opacity={0.95 * appear}
+                      />
+                    );
+                  })}
+                </g>
+              </g>
+            );
+          })() : null}
+
+          {/* Dotted cream timing arc from boy's glow up to left wall clock (s03) */}
+          {boySitting && sampleArcProgress > 0.01 ? (
+            <path
+              d={`M ${HOUSE_GEO.boySittingGlowCenter.cx + 34} ${HOUSE_GEO.boySittingGlowCenter.cy - 28} Q 590 365 ${HOUSE_GEO.leftClock.cx - HOUSE_GEO.leftClock.r - 12} ${HOUSE_GEO.leftClock.cy + 8}`}
+              fill="none"
+              stroke={PALETTE.cream}
+              strokeWidth={3.4}
+              strokeDasharray="8 9"
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDashoffset={1 - Math.min(1, sampleArcProgress)}
+              opacity={0.85 * Math.min(1, sampleArcProgress * 1.5)}
+            />
+          ) : null}
+          {girlSitting && girlTubeFill > 0.01 ? (
+            <g transform={`rotate(12 ${HOUSE_GEO.girlSittingTube.x + 7} ${HOUSE_GEO.girlSittingTube.y + 16})`}>
+              <rect
+                x={HOUSE_GEO.girlSittingTube.x + 3}
+                y={HOUSE_GEO.girlSittingTube.y + HOUSE_GEO.girlSittingTube.h * (1 - 0.62 * Math.min(1, girlTubeFill)) - 3}
+                width={HOUSE_GEO.girlSittingTube.w - 7}
+                height={HOUSE_GEO.girlSittingTube.h * 0.62 * Math.min(1, girlTubeFill)}
+                rx={3}
+                fill="#d8eefc"
+                fillOpacity={0.38}
+                stroke="#b7dcf7"
+                strokeWidth={0.7}
+              />
+            </g>
+          ) : null}
+
+          {/* s03 bright-light ROOM flash (no lamp picture!) */}
+          {brightRoomFlash > 0.005 ? (
+            <rect
+              x={HOUSE_GEO.leftRoom.x}
+              y={HOUSE_GEO.leftRoom.y}
+              width={HOUSE_GEO.leftRoom.w}
+              height={HOUSE_GEO.leftRoom.h}
+              fill="#fff3cf"
+              opacity={brightRoomFlash * 0.62}
+            />
+          ) : null}
+        </svg>
+      </div>
+
+      {/* Subtle screen-space corner vignette */}
+      {edgeVignette > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            background: `radial-gradient(ellipse at 50% 48%, rgba(8,12,26,0) 46%, rgba(8,12,26,${edgeVignette}) 100%)`,
+          }}
+        />
+      ) : null}
+
+      {/* Screen-space LOWER-45% HOURS CHART (s05, s06_hold, s07, s09) */}
+      {nightBand ? <HoursChartOverlay cfg={nightBand} /> : null}
+
+      {/* Optional calm cross-fade wash */}
+      {sceneDim > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            backgroundColor: "#0f152a",
+            opacity: sceneDim,
+          }}
+        />
+      ) : null}
+
+      {/* SCREEN-SPACE UI LAYER (outside camera transform — all labels 46 px+, times 48 px!) */}
+      {children}
+    </div>
+  );
+};
+
+/** Clean screen-space label with optional thin SVG leader line + anchor dot. Never boxed. */
+export const StageLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity: number;
+  align?: "left" | "center" | "right";
+  color?: string;
+  fontSize?: number;
+  fixedReason?: string;
+  leader?: { x1: number; y1: number; x2: number; y2: number };
+  noShadow?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  opacity,
+  align = "left",
+  color = PALETTE.labelText,
+  fontSize = 46,
+  fixedReason,
+  leader,
+  noShadow = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  const translate =
+    align === "center" ? "translateX(-50%)" : align === "right" ? "translateX(-100%)" : "none";
+
+  return (
+    <>
+      {leader ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+        >
+          <line
+            x1={leader.x1}
+            y1={leader.y1}
+            x2={leader.x2}
+            y2={leader.y2}
+            stroke={PALETTE.labelLeader}
+            strokeWidth={2.6}
+            strokeLinecap="round"
+          />
+          <circle cx={leader.x2} cy={leader.y2} r={5} fill={PALETTE.cream} />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixedReason}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: translate,
+          opacity,
+          pointerEvents: "none",
+          ...LABEL_BASE_STYLE,
+          fontSize,
+          color,
+          textShadow: noShadow
+            ? "none"
+            : "0 2px 10px rgba(8, 12, 26, 0.92), 0 0 22px rgba(8, 12, 26, 0.78)",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+// ===== world.ts =====
+// Shared palette, measured coordinates, time/clock assertions, and deterministic layouts
+// for "The Teen Body Clock" (pf-growing-up-teen-body-brain-sleep-1).
+
+export const PALETTE = {
+  // Melatonin ONLY — never used on sleep blocks, lamps, posters, or clothing.
+  melatoninHalo: "#6db8f2",
+  melatoninCore: "#cfeaff",
+
+  // Warm lamp gold — room lamps, bright-light flash (s03), lit dusk window (s01), s08 windows.
+  lampGold: "#f0b84c",
+  lampGoldSoft: "#ffd980",
+
+  // Foundation night band & sleep-hour blocks.
+  nightBandBg: "#151b30",
+  nightTrackBg: "#0f152a",
+  hourBlockFull: "#cfc3ab",
+  hourBlockPartial: "#b9ac92",
+  hourBlockLitPre: "#f0d399",
+  hourBlockLitPost: "#dfd0b4",
+  hourBlockBorder: "#232a42",
+
+  // Timing shifts / shortfalls (warm orange for +37 min, +23 min, and 10-min shortfall).
+  amberShift: "#e38436",
+
+  // Fixed 6:20 a.m. wake-time pin.
+  wakePin: "#d96a48",
+
+  // Pale cream dashed outline / clock trace / subtle UI text.
+  cream: "#ebe2cf",
+  creamMuted: "#c8bfb0",
+  inkDark: "#1e1b18",
+  labelText: "#f4efe4",
+  labelBackdrop: "rgba(18, 24, 44, 0.80)",
+  labelLeader: "rgba(235, 226, 207, 0.78)",
+
+  // Evening sky stops (one shared sky variable for both rooms).
+  skyLightBlue: "#5e83b8",
+  skyTwilight: "#3e5f94",
+  skyMidDusk: "#23355e",
+  skyDeepNight: "#121b38",
+} as const;
+
+// Measured coordinates on house-cross-section-bg.jpg (1920 x 1080)
+export const HOUSE_GEO = {
+  width: 1920,
+  height: 1080,
+
+  // Exterior sky clip polygons extending well outside the 1920x1080 viewport
+  // and hugging 3 px INSIDE the measured roof ridge, slopes, eaves, side walls, and grass horizon.
+  roofLeftPoly:
+    "-480,-480 960,-480 960,54 910,70 860,84 810,95 236,96 220,117 180,162 140,211 100,257 65,299 78,325 134,341 134,878 90,879 45,882 0,886 -480,886",
+  roofRightPoly:
+    "960,-480 2400,-480 2400,886 1920,886 1870,882 1825,879 1786,878 1786,341 1842,325 1855,299 1820,257 1780,211 1740,162 1700,117 1684,96 1110,95 1060,84 1010,70 960,54",
+
+  // Measured exact GLASS-ONLY polygons (4 per window), 4 px INSIDE painted bars/frame, behind curtains!
+  // Zero drawn window frames or bars — multiply tint hits glass ONLY.
+  leftWindowPanes: [
+    "547,433 606,433 606,511 528,511", // top-left
+    "626,433 678,433 701,511 626,511", // top-right
+    "524,538 606,538 605,621 525,621", // bottom-left
+    "626,538 707,538 706,621 627,621", // bottom-right
+  ],
+  rightWindowPanes: [
+    "1241,433 1292,433 1293,511 1218,511", // top-left
+    "1313,433 1372,433 1391,511 1313,511", // top-right
+    "1212,538 1294,538 1292,621 1213,621", // bottom-left
+    "1314,538 1395,538 1390,621 1315,621", // bottom-right
+  ],
+  // Approximate window bounds used only for generating subtle clipped stars
+  leftWindowBounds: { x: 524, y: 433, w: 183, h: 188 },
+  rightWindowBounds: { x: 1212, y: 433, w: 183, h: 188 },
+
+  // Painted wall clocks enlarged (centered directly on the painted dials measured at cx=847.5/1071.5, cy=472).
+  leftClock: { cx: 847.5, cy: 472.0, r: 45 },
+  rightClock: { cx: 1071.5, cy: 472.0, r: 45 },
+
+  // Surrounding wall colors sampled around each clock (used to seamlessly paint clocks out in s05-s08).
+  leftClockWallColor: "rgb(79, 85, 105)",
+  rightClockWallColor: "rgb(76, 84, 104)",
+
+  // Lying bed cutouts inside house world space (1920x1080).
+  // boy-12-bed.png: 1176 x 400
+  boyPlacement: { x: 224, y: 616, w: 432, h: 147 },
+  boyLyingGlowCenter: { cx: 312, cy: 660 },
+
+  // girl-13-awake.png & girl-13-asleep.png: 1344 x 756
+  // Director: girl-13-bed-awake.png (980 x 528) is painted lying IN her own bed, legs of the bed on the floor line y = 833
+  girlAwakePlacement: { x: 1252, y: 567, w: 496, h: 267 },
+  girlAwakeGlowCenter: { cx: 1642, cy: 622 },
+  girlAsleepPlacement: { x: 1243, y: 564, w: 472, h: 265 },
+  girlLyingGlowCenter: { cx: 1638, cy: 662 },
+
+  // Sitting-up-in-bed cutouts (s03 & s04/s04b/s04c) — beds completely cover the painted beds!
+  // Floor baseline on house-cross-section-bg.jpg is y = 833.
+  // boy-12-sitting.png: 806 x 644 (legs end at y=639 inside PNG)
+  boySittingPlacement: { x: 180, y: 444, w: 490, h: 392 },
+  boySittingGlowCenter: { cx: 338, cy: 528 },
+  // Exact saliva tube inside boy-12-sitting.png mapped to house world coords
+  // PNG tube runs from top center (402.5, 152) to bottom center (389.5, 200) -> +15.2 deg clockwise tilt
+  boySittingTube: { cx: 420.7, cy: 551.1, w: 7.4, h: 25.0, angleDeg: 15.2 },
+
+  // girl-13-sitting.png: 980 x 660 (legs end at y=655 inside PNG)
+  girlSittingPlacement: { x: 1252, y: 501, w: 496, h: 334 },
+  girlSittingGlowCenter: { cx: 1600, cy: 566 },
+  // Exact saliva tube inside girl-13-sitting.png mapped to house world coords (x=540..568, y=132..198)
+  girlSittingTube: { x: 1525.3, y: 567.8, w: 14.2, h: 33.4 },
+
+  // Room bounding boxes for lighting / dimming / bright-light flash overlays.
+  leftRoom: { x: 158, y: 312, w: 794, h: 526 },
+  rightRoom: { x: 968, y: 312, w: 794, h: 526 },
+
+  // Painted dark foundation band at bottom of house cross-section.
+  foundation: { x: 140, y: 868, w: 1640, h: 212 },
+} as const;
+
+// Measured lit upstairs dormer window on house-dusk-bg.jpg (1920 x 1080)
+export const DUSK_HOUSE_GEO = {
+  litWindow: { x: 1378, y: 590, w: 56, h: 78, cx: 1406, cy: 629 },
+} as const;
+
+// Shared screen-space hours chart filling the LOWER 45% of the frame (s05, s06_hold, s07, s09)
+export const NIGHT_AXIS = {
+  panelTopY: 486,
+  startMin: 0, // 10:00 p.m.
+  endMin: 510, // 6:30 a.m.
+  x0: 292,
+  x1: 1796, // 1504 px span -> 2.949 px/min
+  lane12Y: 594, // Age 12 bar: y = 594..678 (84 px high)
+  lane13Y: 778, // Age 13 bar: y = 778..862 (84 px high)
+  laneH: 84,
+  blockGap: 6,
+} as const;
+
+export const PX_PER_MIN = (NIGHT_AXIS.x1 - NIGHT_AXIS.x0) / (NIGHT_AXIS.endMin - NIGHT_AXIS.startMin);
+
+export function nightBandX(minAfter2200: number): number {
+  return NIGHT_AXIS.x0 + minAfter2200 * PX_PER_MIN;
+}
+
+export const KEY_MINS = {
+  t1000: 0,
+  t1007: 7,
+  t1030: 30,
+  t1100: 60,
+  midnight: 120,
+  t0600: 480,
+  t0620: 500,
+  t0630: 510,
+} as const;
+
+/** Exact wall-clock hand angles in degrees (0 = 12 o'clock straight up, clockwise positive). */
+export function clockAngles(minutesSinceMidnight: number): {
+  hourAngle: number;
+  minuteAngle: number;
+} {
+  const norm = ((minutesSinceMidnight % 720) + 720) % 720;
+  const minuteAngle = (norm % 60) * 6;
+  const hourAngle = (norm / 60) * 30;
+  return { hourAngle, minuteAngle };
+}
+
+/** Runtime assertion: verify SVG rotation matches clockAngles within 0.1 deg. */
+export function assertClockAngles(
+  minutesSinceMidnight: number,
+  hourDeg: number,
+  minuteDeg: number
+): void {
+  const exp = clockAngles(minutesSinceMidnight);
+  const dh = Math.abs(exp.hourAngle - hourDeg);
+  const dm = Math.abs(exp.minuteAngle - minuteDeg);
+  if (dh > 0.1 || dm > 0.1) {
+    throw new Error(
+      `Clock angle mismatch at min=${minutesSinceMidnight}: got (${hourDeg}, ${minuteDeg}), expected (${exp.hourAngle}, ${exp.minuteAngle})`
+    );
+  }
+}
+
+/** Runtime assertion: verify both clocks show the exact same moment. */
+export function assertClocksMatch(context: string, leftMin: number, rightMin: number): void {
+  if (Math.abs(leftMin - rightMin) > 0.05) {
+    throw new Error(`Clocks out of sync (${context}): left=${leftMin}, right=${rightMin}`);
+  }
+}
+
+/** Runtime assertion: verify a spoken clock time is shown accurately. */
+export function assertClockShowsTime(
+  context: string,
+  actualMinutes: number,
+  expectedMinutes: number,
+  tolMinutes = 0.6
+): void {
+  const a = ((actualMinutes % 720) + 720) % 720;
+  const e = ((expectedMinutes % 720) + 720) % 720;
+  const diff = Math.min(Math.abs(a - e), 720 - Math.abs(a - e));
+  if (diff > tolMinutes) {
+    throw new Error(
+      `Spoken clock mismatch (${context}): clock=${actualMinutes.toFixed(1)}m, expected=${expectedMinutes.toFixed(1)}m`
+    );
+  }
+}
+
+/** Deterministic PRNG (mulberry32) — never Math.random. */
+export function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface StarDot {
+  x: number;
+  y: number;
+  r: number;
+  phase: number;
+  brightness: number;
+}
+
+export function makeStars(count: number, seed: number, xMax = 1920, yMax = 900): StarDot[] {
+  const rand = seededRandom(seed);
+  const stars: StarDot[] = [];
+  for (let i = 0; i < count; i++) {
+    stars.push({
+      x: rand() * xMax,
+      y: rand() * yMax,
+      r: 1.1 + rand() * 2.1,
+      phase: rand() * Math.PI * 2,
+      brightness: 0.45 + rand() * 0.55,
+    });
+  }
+  return stars;
+}
+
+export const EXTERIOR_STARS = makeStars(110, 40421, 1920, 880);
+export const WINDOW_STARS_LEFT = makeStars(
+  16,
+  12012,
+  HOUSE_GEO.leftWindowBounds.w,
+  HOUSE_GEO.leftWindowBounds.h * 0.78
+);
+export const WINDOW_STARS_RIGHT = makeStars(
+  16,
+  13013,
+  HOUSE_GEO.rightWindowBounds.w,
+  HOUSE_GEO.rightWindowBounds.h * 0.78
+);
+
+/** 14 small pale-blue melatonin points orbiting/breathing gently INSIDE a soft glow round head & upper body. */
+export interface MelatoninDot {
+  angle: number; // base polar angle around glow center
+  distX: number; // fraction of rx (0.18..0.95)
+  distY: number; // fraction of ry (0.18..0.95)
+  bobAmp: number; // tiny local drift (never leaves the child!)
+  bobSpeed: number;
+  phase: number;
+  r: number;
+  isCore: boolean;
+  threshold: number; // intensity (0..1) at which this dot joins ("more of them as it rises")
+}
+
+export function makeMelatoninDots(count: number, seed: number): MelatoninDot[] {
+  const rand = seededRandom(seed);
+  const dots: MelatoninDot[] = [];
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.35;
+    dots.push({
+      angle,
+      distX: 0.24 + rand() * 0.70,
+      distY: 0.24 + rand() * 0.72,
+      bobAmp: 2.0 + rand() * 3.8,
+      bobSpeed: 0.035 + rand() * 0.03,
+      phase: rand() * Math.PI * 2,
+      r: 2.4 + rand() * 2.2,
+      isCore: rand() > 0.38,
+      threshold: (i / count) * 0.85,
+    });
+  }
+  return dots;
+}
+
+export const BOY_MELATONIN_DOTS = makeMelatoninDots(14, 20212);
+export const GIRL_MELATONIN_DOTS = makeMelatoninDots(14, 30313);
+
+function parseHex(hex: string): [number, number, number] {
+  const h = hex.replace("#", "");
+  return [
+    parseInt(h.slice(0, 2), 16),
+    parseInt(h.slice(2, 4), 16),
+    parseInt(h.slice(4, 6), 16),
+  ];
+}
+
+export function mixHex(hexA: string, hexB: string, t: number): string {
+  const c = Math.max(0, Math.min(1, t));
+  const [ar, ag, ab] = parseHex(hexA);
+  const [br, bg, bb] = parseHex(hexB);
+  const r = Math.round(ar + (br - ar) * c);
+  const g = Math.round(ag + (bg - ag) * c);
+  const b = Math.round(ab + (bb - ab) * c);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+/** Multiply tint color for painted window glass only: 0 = white (unchanged painted day/dusk), 1 = deep night blue. */
+export function glassMultiplyColor(duskProgress: number): string {
+  const p = Math.max(0, Math.min(1, duskProgress));
+  if (p < 0.45) {
+    return mixHex("#f4f6fa", "#7f94b8", p / 0.45);
+  }
+  return mixHex("#7f94b8", "#202e54", (p - 0.45) / 0.55);
+}
+
+/** Shared sky color for exterior sky behind the roof. */
+export function skyColorAt(duskProgress: number): string {
+  const p = Math.max(0, Math.min(1, duskProgress));
+  if (p < 0.35) {
+    return mixHex(PALETTE.skyLightBlue, PALETTE.skyTwilight, p / 0.35);
+  }
+  if (p < 0.72) {
+    return mixHex(PALETTE.skyTwilight, PALETTE.skyMidDusk, (p - 0.35) / 0.37);
+  }
+  return mixHex(PALETTE.skyMidDusk, PALETTE.skyDeepNight, (p - 0.72) / 0.28);
+}
+
+/** s08 — ONLY two clean horizontal rows of small lit windows (38 and 13), identical scale! */
+export interface WindowCell {
+  index: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+}
+
+export const S08_ROWS = {
+  x0: 128, // centered: 38*36 + 37*8 = 1664 px -> 128..1792
+  row1Y: 368, // Age 12 (38 windows)
+  row2Y: 646, // Age 13 (13 windows)
+  winW: 36,
+  winH: 60,
+  gap: 8,
+} as const;
+
+export function buildWindowRow(originX: number, originY: number, count: number): WindowCell[] {
+  const { winW, winH, gap } = S08_ROWS;
+  const cells: WindowCell[] = [];
+  for (let i = 0; i < count; i++) {
+    const x = originX + i * (winW + gap);
+    cells.push({
+      index: i,
+      x,
+      y: originY,
+      w: winW,
+      h: winH,
+      cx: x + winW / 2,
+      cy: originY + winH / 2,
+    });
+  }
+  return cells;
+}
+
+export const S08_WINDOWS_12 = buildWindowRow(S08_ROWS.x0, S08_ROWS.row1Y, 38);
+export const S08_WINDOWS_13 = buildWindowRow(S08_ROWS.x0, S08_ROWS.row2Y, 13);
+
+// Three pairs joining a window in row 1 (Age 12) with a window in row 2 (Age 13) for repeat visits.
+export const S08_REPEAT_PAIRS: [number, number][] = [
+  [3, 1],
+  [14, 6],
+  [27, 10],
+];
+
+/** Exact safe-area screen-space label style (46 px minimum readability, phone-friendly). */
+export const LABEL_BASE_STYLE = {
+  fontFamily: "'Avenir Next', -apple-system, BlinkMacSystemFont, sans-serif",
+  fontSize: 46,
+  fontWeight: 600,
+  lineHeight: 1.08,
+  letterSpacing: "-0.01em",
+  color: PALETTE.labelText,
+  whiteSpace: "nowrap" as const,
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import { HouseWorld, StageLabel } from "./HouseWorld";
+import {
+  assertClockShowsTime,
+  DUSK_HOUSE_GEO,
+  KEY_MINS,
+  LABEL_BASE_STYLE,
+  mixHex,
+  NIGHT_AXIS,
+  nightBandX,
+  PALETTE,
+  S08_REPEAT_PAIRS,
+  S08_ROWS,
+  S08_WINDOWS_12,
+  S08_WINDOWS_13,
+} from "./world";
+
+// Exact camera framing that puts the two-bedroom house cutaway cleanly in the UPPER 45% (y = 0 .. 486)
+// while the lower 45% (y = 486 .. 972) holds the big 84 px-bar HoursChartOverlay.
+const SPLIT_CAM = { scale: 0.88, focusX: 960, focusY: 899 } as const;
+
+// Single-room framing guarantees the opposite room is 100% outside the viewport (dividing wall at x=960).
+// At camScale=2.42, visible half-width = 960/2.42 = 397 px.
+// Left room: focusX=552 -> visible x=[155, 949] (right room >= 968 completely excluded).
+// Right room: focusX=1368 -> visible x=[971, 1765] (left room <= 952 completely excluded).
+const LEFT_ROOM_CAM = { scale: 2.42, focusX: 552, focusY: 632 } as const;
+const RIGHT_ROOM_CAM = { scale: 2.42, focusX: 1368, focusY: 632 } as const;
+
+// =====================================================================
+// s01 — Open & Question (no labels)
+// Dusk house exterior -> window dims -> cut into zoomed RIGHT bedroom ONLY,
+// clock strictly 9:30 p.m., girl lies AWAKE with eyes open.
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+  const fLightsOff = at("lights are off");
+  const fInterior = at("house is quiet");
+  const fSleep = at("sleep just won't come");
+  const fWhy = at("Why is it so hard");
+
+  if (frame < fInterior) {
+    const zoomP = easeInOutCubic(progress(frame, 0, fInterior));
+    const scale = lerp(1.04, 1.38, zoomP);
+    const dimWindow = easeInOutCubic(progress(frame, fLightsOff, 18));
+    const lw = DUSK_HOUSE_GEO.litWindow;
+
+    return (
+      <div
+        id="stemhop-stage"
+        data-background="true"
+        style={{
+          position: "relative",
+          width: 1920,
+          height: 1080,
+          overflow: "hidden",
+          backgroundColor: "#151b30",
+        }}
+      >
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            transformOrigin: `${(lw.cx / 1920) * 100}% ${(lw.cy / 1080) * 100}%`,
+            transform: `scale(${scale})`,
+          }}
+        >
+          <Img
+            src={mediaSrc("house-dusk-bg.jpg")}
+            style={{ width: 1920, height: 1080, objectFit: "cover" }}
+          />
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <rect
+              x={lw.x}
+              y={lw.y}
+              width={lw.w}
+              height={lw.h}
+              rx={2}
+              fill="#232d48"
+              opacity={dimWindow * 0.92}
+            />
+          </svg>
+        </div>
+      </div>
+    );
+  }
+
+  // Interior RIGHT bedroom ONLY — clock strictly 9:30 p.m., girl awake with eyes open!
+  const clock930 = 21 * 60 + 30;
+  assertClockShowsTime("s01 half past nine", clock930, 21 * 60 + 30);
+
+  const pullP = easeInOutCubic(progress(frame, fSleep, Math.max(1, durationInFrames - fSleep)));
+  const whyDrift = easeInOutCubic(progress(frame, fWhy, Math.max(1, durationInFrames - fWhy)));
+  const camScale = lerp(2.48, RIGHT_ROOM_CAM.scale, pullP);
+  const camFocusX = lerp(1366, 1370, whyDrift);
+  const camFocusY = lerp(642, RIGHT_ROOM_CAM.focusY, pullP);
+
+  return (
+    <HouseWorld
+      camScale={camScale}
+      camFocusX={camFocusX}
+      camFocusY={camFocusY}
+      duskProgress={0.18}
+      clockMin={clock930}
+      boyOpacity={0}
+      girlOpacity={1}
+      boyGlow={0}
+      girlGlow={0}
+      boyAsleep={false}
+      girlAsleep={false}
+      rightRoomDim={0.16}
+      edgeVignette={0.28}
+    />
+  );
+};
+
+// =====================================================================
+// title_card — shared STEMhop brand title card (2.4 s)
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02 — Body Clock & Two Made-Up Kids
+// Both clocks always identical (8:10 -> 8:50). NO pale rounded bed boxes.
+// Both kids enter the EXACT same way (opacity only, zero horizontal slide).
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fClock = at("clock inside the body");
+  const fCycle = at("cycle of about");
+  const fCircadian = at("circadian rhythm");
+  const fMeet = at("meet two made");
+  const f12 = at("112");
+  const f13 = at("113");
+  const fAvg = at("averages from a real");
+
+  const openMove = easeOutCubic(progress(frame, 0, Math.max(1, fMeet)));
+  const glideEnd = easeInOutCubic(progress(frame, durationInFrames - 30, 30));
+
+  const camScaleBase = lerp(1.0, 1.04, openMove);
+  const camScale = lerp(camScaleBase, LEFT_ROOM_CAM.scale, glideEnd);
+  const camFocusX = lerp(960, LEFT_ROOM_CAM.focusX, glideEnd);
+  const camFocusY = lerp(550, LEFT_ROOM_CAM.focusY, glideEnd);
+
+  // Both clocks move identically from 8:10 -> 8:50
+  const clockMin = lerp(20 * 60 + 10, 20 * 60 + 50, progress(frame, 0, durationInFrames));
+
+  // Shared light cycle across exterior sky + window glass + rooms:
+  // dusk (0.22) -> deep starry night (0.94) during "cycle of about 24 hours, called a circadian rhythm"
+  // -> lifts back to evening (0.28) as kids enter -> deepens again (0.72) on "averages from a real study"
+  const skyNightIn = easeInOutCubic(progress(frame, fCycle - 8, Math.max(1, fCircadian + 10 - (fCycle - 8))));
+  const skyDayOut = easeInOutCubic(progress(frame, fCircadian + 12, Math.max(1, fMeet + 10 - (fCircadian + 12))));
+  const skyEveningDrop = easeInOutCubic(progress(frame, fAvg - 12, Math.max(1, durationInFrames - 16 - (fAvg - 12))));
+  const duskProgress =
+    frame < fCircadian + 12
+      ? lerp(0.20, 0.94, skyNightIn)
+      : frame < fAvg - 12
+      ? lerp(0.94, 0.24, skyDayOut)
+      : lerp(0.24, 0.72, skyEveningDrop);
+
+  // Subtle shared room wash echoing the circadian night cycle and the evening drop into s03
+  const cycleRoomDim =
+    frame < fCircadian + 12
+      ? lerp(0, 0.26, skyNightIn)
+      : frame < fAvg - 12
+      ? lerp(0.26, 0.0, skyDayOut)
+      : lerp(0.0, 0.24, skyEveningDrop);
+
+  // Window glass multiply tint cycles cleanly with the shared exterior sky
+  const glassTint =
+    frame < fCircadian + 12
+      ? mixHex("#f4f6fa", "#2a3c6b", skyNightIn)
+      : frame < fAvg - 12
+      ? mixHex("#2a3c6b", "#c9b39c", skyDayOut)
+      : mixHex("#c9b39c", "#34497a", skyEveningDrop);
+
+  // Both children appear the EXACT same way: opacity ONLY (no rounded box, no slide!)
+  const boyIn = fadeIn(frame, f12 - 6, 24);
+  const girlIn = fadeIn(frame, f13 - 2, 24);
+
+  const traceLeft = easeInOutCubic(progress(frame, fClock, Math.max(1, fCircadian + 10 - fClock)));
+  const traceRight = easeInOutCubic(progress(frame, fCycle - 6, Math.max(1, fMeet + 4 - (fCycle - 6))));
+
+  const lblBodyOp = fadeWindow(frame, fClock, fMeet - 4, 12, 12);
+  const lblCircOp = fadeWindow(frame, fCircadian, fMeet - 4, 12, 12);
+  const lblAge12Op = fadeWindow(frame, f12, durationInFrames - 26, 12, 12);
+  const lblAge13Op = fadeWindow(frame, f13, durationInFrames - 26, 12, 12);
+  const lblMadeUpOp = fadeWindow(frame, f13 + 12, durationInFrames - 26, 12, 12);
+  const lblAvgOp = fadeWindow(frame, fAvg, durationInFrames - 26, 12, 12);
+
+  return (
+    <HouseWorld
+      camScale={camScale}
+      camFocusX={camFocusX}
+      camFocusY={camFocusY}
+      duskProgress={duskProgress}
+      glassMultiplyOverride={glassTint}
+      clockMin={clockMin}
+      clockTraceLeft={traceLeft * (1 - glideEnd)}
+      clockTraceRight={traceRight * (1 - glideEnd)}
+      clockTraceRadiusPad={26}
+      clockRingGlow={openMove * 0.85 * (1 - fadeIn(frame, fMeet, 14))}
+      boyOpacity={boyIn}
+      girlOpacity={girlIn}
+      boyGlow={0}
+      girlGlow={0}
+      boyAsleep={false}
+      girlAsleep={false}
+      leftRoomDim={cycleRoomDim}
+      rightRoomDim={cycleRoomDim * (1 - glideEnd)}
+    >
+      <StageLabel text="Body clock" x={520} y={930} align="center" opacity={lblBodyOp} />
+      <StageLabel text="Circadian rhythm" x={1400} y={930} align="center" opacity={lblCircOp} />
+
+      <StageLabel text="Age 12" x={320} y={936} align="center" opacity={lblAge12Op} fixedReason="age group 12" />
+      <StageLabel text="Age 13" x={1600} y={936} align="center" opacity={lblAge13Op} fixedReason="age group 13" />
+      <StageLabel text="Made-up kids" x={960} y={908} align="center" opacity={lblMadeUpOp} />
+      <StageLabel text="Real study averages" x={960} y={972} align="center" opacity={lblAvgOp} />
+    </HouseWorld>
+  );
+};
+
+// =====================================================================
+// s03 — Saliva Test in LEFT Room ONLY (right room 100% out of frame!)
+// Boy sits up AWAKE holding his saliva tube (boy-12-sitting.png).
+// NO lamp PNG, NO bedside tube PNG. Bright light brightens the ROOM for 2 s.
+// "Dim light" sits in the middle above. "Saliva" points at tube in hands.
+// =====================================================================
+const s03: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fMel = at("One clue is melatonin");
+  const fTimes = at("body clock times it");
+  const fBright = at("Bright light can hold");
+  const fDim = at("sit in dim light");
+  const fSaliva = at("in their saliva");
+  const fNotSleep = at("not the minute sleep starts");
+
+  // Stay strictly in the LEFT room until the final pull-out into s04!
+  const pullOut = easeInOutCubic(progress(frame, fNotSleep - 20, Math.max(1, durationInFrames - (fNotSleep - 20))));
+  const camScale = lerp(LEFT_ROOM_CAM.scale, 1.0, pullOut);
+  const camFocusX = lerp(LEFT_ROOM_CAM.focusX, 960, pullOut);
+  const camFocusY = lerp(LEFT_ROOM_CAM.focusY, 540, pullOut);
+
+  const duskSignal = easeInOutCubic(progress(frame, fTimes + 18, 42));
+  const duskAfterDim = easeInOutCubic(progress(frame, fBright + 68, Math.max(1, fSaliva + 8 - (fBright + 68))));
+  const duskBase =
+    frame < fBright + 68
+      ? lerp(0.56, 0.80, duskSignal)
+      : lerp(0.42, 0.96, duskAfterDim);
+  const duskProgress = lerp(duskBase, 0.28, pullOut);
+  const clock850 = 20 * 60 + 50;
+  assertClockShowsTime("s03 8:50 p.m.", clock850, 20 * 60 + 50);
+
+  // Melatonin 14-point glow around head & upper body:
+  // rises on "melatonin", goes OUT during bright-light 2 s flash, returns slowly in dim light!
+  const glowRise = easeOutCubic(progress(frame, fMel + 6, 36));
+  const brightFlashIn = easeInOutCubic(progress(frame, fBright, 12));
+  const brightFlashOut = easeInOutCubic(progress(frame, fBright + 60, 18)); // ~2.0 s bright room!
+  const brightRoomFlash = Math.max(0, Math.min(1, brightFlashIn - brightFlashOut));
+  const dimBackIn = easeOutCubic(progress(frame, fBright + 68, Math.max(1, fSaliva - 4 - (fBright + 68))));
+
+  const glowAfterBright =
+    frame < fBright
+      ? glowRise
+      : frame < fBright + 68
+      ? glowRise * (1 - brightFlashIn)
+      : Math.max(0, Math.min(1, dimBackIn));
+  const boyGlow = glowAfterBright * (1 - pullOut * 0.5);
+
+  // Clear fluid fills the small tube in boy's hands when "saliva" is spoken!
+  const boyTubeFill = easeOutCubic(progress(frame, fSaliva - 26, 46)) * (1 - pullOut);
+  const sampleArcProgress =
+    easeInOutCubic(progress(frame, fSaliva - 4, Math.max(1, fNotSleep - fSaliva + 8))) *
+    (1 - pullOut);
+
+  // Screen position of the saliva tube inside boy's hands under LEFT_ROOM_CAM (2.42, (552, 632)):
+  // world center (421, 548) -> screen x = 960 + (421-552)*2.42 = 643, y = 540 + (548-632)*2.42 = 337
+  const tubeScreenX = 960 + (421 - LEFT_ROOM_CAM.focusX) * LEFT_ROOM_CAM.scale;
+  const tubeScreenY = 540 + (548 - LEFT_ROOM_CAM.focusY) * LEFT_ROOM_CAM.scale;
+
+  const lblDimOp = fadeWindow(frame, fDim - 4, fNotSleep - 58, 12, 12);
+  const lblMelOp = fadeWindow(frame, fMel + 14, fBright - 4, 12, 12);
+  const lblSalivaOp = fadeWindow(frame, fSaliva - 14, fNotSleep - 14, 12, 12);
+
+  // Room dims gradually right after bright-light flash as "sit in dim light on weekday evenings" is spoken!
+  const signalNightDim = easeInOutCubic(progress(frame, fTimes + 18, 36)) * (1 - pullOut);
+  const postFlashDim = easeInOutCubic(progress(frame, fBright + 68, Math.max(1, fSaliva + 24 - (fBright + 68))));
+  const leftRoomDimVal =
+    frame < fBright + 68
+      ? Math.max(0, 0.22 + signalNightDim * 0.20 - brightRoomFlash * 0.36)
+      : lerp(0.06, 0.44, postFlashDim) * (1 - pullOut);
+
+  const clockTraceS03 =
+    frame < fBright
+      ? easeInOutCubic(progress(frame, fTimes - 4, 34)) * (1 - fadeIn(frame, fBright - 4, 14))
+      : easeInOutCubic(progress(frame, fSaliva - 10, Math.max(1, fNotSleep - (fSaliva - 10)))) * (1 - pullOut);
+
+  return (
+    <HouseWorld
+      camScale={camScale}
+      camFocusX={camFocusX}
+      camFocusY={camFocusY}
+      duskProgress={duskProgress}
+      clockMin={clock850}
+      clockTraceLeft={clockTraceS03}
+      clockTraceRadiusPad={18}
+      boyOpacity={1}
+      girlOpacity={pullOut > 0.05 ? 1 : 0}
+      boySitting={true}
+      girlSitting={true}
+      boyTubeFill={boyTubeFill}
+      sampleArcProgress={sampleArcProgress}
+      boyGlow={boyGlow}
+      girlGlow={0}
+      boyAsleep={false}
+      girlAsleep={false}
+      leftRoomDim={leftRoomDimVal}
+      brightRoomFlash={brightRoomFlash}
+      edgeVignette={0.20 * (1 - pullOut)}
+    >
+      {/* "Dim light" on flat painted wall right above the dark bedside lamp */}
+      <StageLabel
+        text="Dim light"
+        x={1590}
+        y={318}
+        align="center"
+        opacity={lblDimOp}
+      />
+      {/* "Melatonin" on flat dark wall above boy's shoulder/glow, leader clear of letters */}
+      <StageLabel
+        text="Melatonin"
+        x={612}
+        y={58}
+        align="center"
+        color={PALETTE.melatoninCore}
+        opacity={lblMelOp}
+        leader={{ x1: 575, y1: 114, x2: 525, y2: 185 }}
+      />
+      {/* "Saliva" cleanly centered inside the dark-blue bottom-left window pane, pointing to the tube */}
+      <StageLabel
+        text="Saliva"
+        x={990}
+        y={354}
+        align="center"
+        color={PALETTE.melatoninCore}
+        opacity={lblSalivaOp}
+        leader={{ x1: 910, y1: 378, x2: tubeScreenX + 20, y2: tubeScreenY }}
+      />
+    </HouseWorld>
+  );
+};
+
+// =====================================================================
+// s04 — BOTH children sit up awake; BOTH clocks run to 8:50 p.m. and STOP.
+// Melatonin 14-point glow rises on Age 12 (boy).
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fMel = at("melatonin");
+  const f850 = at("850");
+
+  // Both clocks identical at 8:50 p.m. (smoothly approach 8:50 before f850, then stop!)
+  const pTime = easeOutCubic(progress(frame, 0, Math.max(1, f850)));
+  const clockMin = lerp(20 * 60 + 42, 20 * 60 + 50, pTime);
+  if (frame >= f850) {
+    assertClockShowsTime("s04 8:50 p.m.", clockMin, 20 * 60 + 50);
+  }
+
+  const duskProgress = lerp(0.28, 0.42, progress(frame, 0, durationInFrames));
+  const boyGlow = easeOutCubic(progress(frame, fMel, 34));
+  const lbl850Op = fadeIn(frame, f850, 12);
+  const camScale = lerp(1.0, 1.03, progress(frame, 0, Math.max(1, durationInFrames)));
+
+  return (
+    <HouseWorld
+      camScale={camScale}
+      camFocusX={960}
+      camFocusY={540}
+      duskProgress={duskProgress}
+      clockMin={clockMin}
+      boySitting={true}
+      girlSitting={true}
+      boyGlow={boyGlow}
+      girlGlow={0}
+      boyAsleep={false}
+      girlAsleep={false}
+    >
+      <StageLabel
+        text="8:50 p.m."
+        x={460}
+        y={936}
+        align="center"
+        opacity={lbl850Op}
+        fixedReason="study average clock time 8:50 p.m."
+      />
+    </HouseWorld>
+  );
+};
+
+// =====================================================================
+// s04b — SILENT BEAT (2.0 s) — PEAK MOTION OF THE FILM!
+// Sky darkens over BOTH rooms (window glass multiply ONLY).
+// BOTH wall clocks run TOGETHER smoothly from 8:50 p.m. -> 9:18 p.m.
+// Left child's melatonin glow steady; right child clear!
+// =====================================================================
+const s04b: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+  const p = progress(frame, 0, Math.max(1, durationInFrames - 1));
+  const eased = easeInOutCubic(p);
+
+  const leftClockMin = 20 * 60 + 50; // Left clock stays at 8:50 p.m.
+  const rightClockMin = lerp(20 * 60 + 50, 21 * 60 + 18, p); // Right clock advances toward 9:27 p.m.
+  const duskProgress = lerp(0.42, 0.88, eased);
+  const camScale = lerp(1.03, 1.05, eased);
+
+  return (
+    <HouseWorld
+      camScale={camScale}
+      camFocusX={960}
+      camFocusY={540}
+      duskProgress={duskProgress}
+      clockMin={leftClockMin}
+      clockMinLeft={leftClockMin}
+      clockMinRight={rightClockMin}
+      boySitting={true}
+      girlSitting={true}
+      boyGlow={1.0}
+      girlGlow={0}
+      boyAsleep={false}
+      girlAsleep={false}
+    />
+  );
+};
+
+// =====================================================================
+// s04c — BOTH clocks reach 9:27 p.m. and STOP. Now the 13-year-old's
+// melatonin 14-point glow rises (37 minutes later!).
+// "+37 min" comes COMPLETE WITH ITS PILL, placed BELOW the clocks!
+// =====================================================================
+const s04c: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const f927 = at("that came at");
+  const f37 = at("minutes later");
+  const fCycle = at("cycle still takes");
+  const fSignal = at("signal for night");
+  const fDelay = at("circadian phase delay");
+
+  const pClock = progress(frame, 0, Math.max(1, f927 + 16));
+  const leftClockMin = 20 * 60 + 50; // Left clock holds steady at 8:50 p.m.
+  const rightClockMin = lerp(21 * 60 + 18, 21 * 60 + 27, pClock); // Right clock finishes at 9:27 p.m. and holds
+  assertClockShowsTime("s04c left 8:50 p.m.", leftClockMin, 20 * 60 + 50);
+  if (frame >= f927 + 16) {
+    assertClockShowsTime("s04c right 9:27 p.m.", rightClockMin, 21 * 60 + 27);
+  }
+
+  const duskProgress = lerp(0.88, 0.98, progress(frame, 0, Math.max(1, fCycle)));
+  const settleToOne = easeInOutCubic(progress(frame, 0, Math.max(1, f37)));
+  const camScale = lerp(1.05, 1.0, settleToOne);
+
+  // Girl's melatonin glow begins 37 minutes later (once clock hits 9:27 p.m.)!
+  const girlGlow = easeOutCubic(progress(frame, f927 + 14, 34));
+
+  const traceBoth =
+    easeInOutCubic(progress(frame, fCycle - 12, Math.max(1, fSignal + 22 - (fCycle - 12)))) *
+    (1 - fadeOut(frame, fDelay + 12, 16));
+
+  // Staggered quiet room darkening echoes "The signal for night just arrives later"
+  const leftDimP = easeInOutCubic(progress(frame, fCycle - 8, Math.max(1, fSignal + 10 - (fCycle - 8))));
+  const rightDimP = easeInOutCubic(progress(frame, fSignal - 6, Math.max(1, fDelay + 10 - (fSignal - 6))));
+
+  const exitAll = fadeOut(frame, durationInFrames - 30, 18);
+  const lbl850Op = exitAll;
+  const lbl927Op = fadeIn(frame, f927 + 14, 12) * exitAll;
+  const pill37Op = fadeIn(frame, f37, 12) * exitAll;
+  const lbl24Op = fadeWindow(frame, fCycle, fSignal + 6, 12, 14);
+  const lblDelayOp = fadeIn(frame, fDelay, 14) * exitAll;
+
+  return (
+    <HouseWorld
+      camScale={camScale}
+      camFocusX={960}
+      camFocusY={540}
+      duskProgress={duskProgress}
+      clockMin={leftClockMin}
+      clockMinLeft={leftClockMin}
+      clockMinRight={rightClockMin}
+      clockTraceLeft={traceBoth}
+      clockTraceRight={traceBoth}
+      clockTraceRadiusPad={32}
+      boySitting={true}
+      girlSitting={true}
+      boyGlow={1.0}
+      girlGlow={girlGlow}
+      boyAsleep={false}
+      girlAsleep={false}
+      leftRoomDim={leftDimP * 0.28}
+      rightRoomDim={rightDimP * 0.28}
+    >
+      <StageLabel
+        text="8:50 p.m."
+        x={460}
+        y={936}
+        align="center"
+        opacity={lbl850Op}
+        fixedReason="study average clock time 8:50 p.m."
+      />
+      <StageLabel
+        text="9:27 p.m."
+        x={1460}
+        y={936}
+        align="center"
+        opacity={lbl927Op}
+        fixedReason="study average clock time 9:27 p.m."
+      />
+
+      {/* "+37 min" COMPLETE WITH ITS PILL, standing cleanly BELOW the clocks (clocks end y~518) */}
+      {pill37Op > 0.01 ? (
+        <div
+          data-fixed-number="difference between 8:50 p.m. and 9:27 p.m."
+          style={{
+            position: "absolute",
+            left: 960,
+            top: 568,
+            transform: "translateX(-50%)",
+            padding: "10px 30px",
+            borderRadius: 999,
+            backgroundColor: PALETTE.amberShift,
+            opacity: pill37Op,
+            pointerEvents: "none",
+            boxShadow: "0 4px 16px rgba(10, 14, 28, 0.55)",
+            ...LABEL_BASE_STYLE,
+            fontSize: 46,
+            color: "#1b1510",
+          }}
+        >
+          +37 min
+        </div>
+      ) : null}
+
+      <StageLabel
+        text="About 24 hours"
+        x={960}
+        y={936}
+        align="center"
+        opacity={lbl24Op}
+        fixedReason="approximate circadian cycle period"
+      />
+      <StageLabel
+        text="Circadian phase delay"
+        x={960}
+        y={936}
+        align="center"
+        opacity={lblDelayOp}
+      />
+    </HouseWorld>
+  );
+};
+
+// =====================================================================
+// s05 — Upper 45% House (NO CLOCKS!), Lower 45% Big 84 px Hours Chart
+// Closed eyes ONLY after "sleep started". All THREE choices come TOGETHER.
+// =====================================================================
+const s05: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fAt12 = at("At 12");
+  const fStart12 = at("sleep started at");
+  const fEnd12 = at("ended at");
+  const fAt13 = at("At 13");
+  const fStart13 = at("it started at");
+  const fPlus23 = at("minutes later");
+  const fStill620 = at("still ended at");
+  const fHowLong = at("how long is it");
+  const fOpt1 = at("More than");
+
+  const boyAsleep = frame >= fStart12;
+  const girlAsleep = frame >= fStart13;
+
+  const x1007 = nightBandX(KEY_MINS.t1007);
+  const x1030 = nightBandX(KEY_MINS.t1030);
+  const x620 = nightBandX(KEY_MINS.t0620);
+
+  const age12RowOpacity = fadeIn(frame, fAt12 - 2, 12);
+  const age12Marker = easeOutCubic(progress(frame, fStart12, 14));
+  const wakePinProgress = easeOutCubic(progress(frame, fEnd12, 16));
+  const hours12Visible =
+    frame < fStart12 ? 0 : Math.floor(progress(frame, fStart12, Math.max(1, fEnd12 + 38 - fStart12)) * 9.01);
+
+  const age13RowOpacity = fadeIn(frame, fAt13 - 2, 12);
+  const age13Marker = easeOutCubic(progress(frame, fStart13, 14));
+  const shift23Opacity = fadeIn(frame, fPlus23, 14);
+  const wakePinPulse = fadeWindow(frame, fStill620, fStill620 + 28, 8, 16);
+  const veilOpacity = fadeIn(frame, fHowLong, 22);
+  const questionMarkOpacity = fadeIn(frame, fHowLong + 10, 14);
+  const mysterySweepProgress = progress(frame, fHowLong + 16, Math.max(1, fOpt1 - (fHowLong + 16)));
+
+  // ALL THREE choices come TOGETHER at the exact same moment!
+  const choicesAllIn = fadeIn(frame, fOpt1, 14);
+
+  const endTrim = fadeOut(frame, durationInFrames - 20, 16);
+
+  // "Age 12" and "Age 13" stay left of their rows!
+  const lblAge12Op = fadeIn(frame, fAt12, 12);
+  const lblAge13Op = fadeIn(frame, fAt13, 12);
+  const lbl1007Op = fadeIn(frame, fStart12, 10) * endTrim;
+  const lbl620Op = fadeIn(frame, fEnd12, 12);
+  const lbl1030Op = fadeIn(frame, fStart13, 12) * fadeOut(frame, fOpt1 - 6, 12);
+  const lblPlus23Op = fadeIn(frame, fPlus23, 12) * endTrim;
+
+  const splitIn = easeInOutCubic(progress(frame, 0, Math.max(1, fAt12 - 12)));
+  const camScale = lerp(1.0, SPLIT_CAM.scale, splitIn);
+  const camFocusY = lerp(540, SPLIT_CAM.focusY, splitIn);
+
+  return (
+    <HouseWorld
+      camScale={camScale}
+      camFocusX={SPLIT_CAM.focusX}
+      camFocusY={camFocusY}
+      duskProgress={0.96}
+      clockMin={21 * 60 + 27}
+      hideClocks={true}
+      boyGlow={0.35}
+      girlGlow={0.35}
+      boyAsleep={boyAsleep}
+      girlAsleep={girlAsleep}
+      nightBand={{
+        opacity: 1,
+        panelOffsetY: (1 - splitIn) * 594,
+        age12RowOpacity,
+        lane12Dim: lerp(0, 0.56, 1 - endTrim),
+        age12Marker,
+        hours12Visible,
+        age13RowOpacity,
+        age13StartMin: KEY_MINS.t1030,
+        age13Marker,
+        shift23Opacity: shift23Opacity * endTrim,
+        veilOpacity,
+        mysterySweepProgress,
+        questionMarkOpacity,
+        wakePinProgress,
+        wakePinPulse,
+      }}
+    >
+      <StageLabel text="Age 12" x={104} y={NIGHT_AXIS.lane12Y + 14} opacity={lblAge12Op} fixedReason="age group 12" />
+      <StageLabel text="Age 13" x={104} y={NIGHT_AXIS.lane13Y + 14} opacity={lblAge13Op} fixedReason="age group 13" />
+
+      <StageLabel
+        text="10:07 p.m."
+        x={x1007}
+        y={NIGHT_AXIS.lane12Y - 64}
+        align="left"
+        fontSize={48}
+        opacity={lbl1007Op}
+        fixedReason="average sleep start time 10:07 p.m."
+      />
+      <StageLabel
+        text="6:20 a.m."
+        x={x620 - 18}
+        y={NIGHT_AXIS.lane12Y - 64}
+        align="right"
+        fontSize={48}
+        color={PALETTE.wakePin}
+        opacity={lbl620Op}
+        fixedReason="fixed average wake time 6:20 a.m."
+      />
+      <StageLabel
+        text="+23 min"
+        x={x1007}
+        y={NIGHT_AXIS.lane13Y - 64}
+        align="left"
+        fontSize={48}
+        color={PALETTE.amberShift}
+        opacity={lblPlus23Op}
+        fixedReason="shift between 10:07 and 10:30 p.m."
+      />
+      <StageLabel
+        text="10:30 p.m."
+        x={x1030}
+        y={NIGHT_AXIS.lane13Y + NIGHT_AXIS.laneH + 20}
+        align="left"
+        fontSize={48}
+        opacity={lbl1030Op}
+        fixedReason="average sleep start time 10:30 p.m."
+      />
+
+      {/* All THREE choice pills arrive TOGETHER */}
+      {choicesAllIn > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 220,
+            right: 260,
+            top: 922,
+            display: "flex",
+            justifyContent: "center",
+            gap: 36,
+            opacity: choicesAllIn,
+            pointerEvents: "none",
+          }}
+        >
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              style={{
+                width: 420,
+                height: 74,
+                borderRadius: 16,
+                backgroundColor: "rgba(34, 48, 90, 0.85)",
+                border: "2.5px solid rgba(235, 226, 207, 0.42)",
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
+    </HouseWorld>
+  );
+};
+
+// =====================================================================
+// s06_hold — Silent 5 s Hold (NO CLOCKS!)
+// "Age 12" and "Age 13" stay left of their rows the whole time.
+// Upper row (Age 12 bar/blocks/marker) is HIDDEN so it does not give the answer away!
+// NO gray block in the empty row.
+// =====================================================================
+const s06_hold: React.FC = () => {
+  const x1030 = nightBandX(KEY_MINS.t1030);
+  const x620 = nightBandX(KEY_MINS.t0620);
+
+  return (
+    <HouseWorld
+      camScale={SPLIT_CAM.scale}
+      camFocusX={SPLIT_CAM.focusX}
+      camFocusY={SPLIT_CAM.focusY}
+      duskProgress={0.96}
+      clockMin={22 * 60 + 30}
+      hideClocks={true}
+      boyGlow={0.35}
+      girlGlow={0.35}
+      boyAsleep={true}
+      girlAsleep={true}
+      nightBand={{
+        opacity: 1,
+        age12RowOpacity: 0, // Upper row completely hidden during the hold — no gray block!
+        age13RowOpacity: 1,
+        age13StartMin: KEY_MINS.t1030,
+        age13Marker: 1,
+        veilOpacity: 1,
+        questionMarkOpacity: 1,
+        wakePinProgress: 1,
+      }}
+    >
+      <StageLabel text="Age 12" x={104} y={NIGHT_AXIS.lane12Y + 14} opacity={0.62} fixedReason="age group 12" />
+      <StageLabel text="Age 13" x={104} y={NIGHT_AXIS.lane13Y + 14} opacity={1} fixedReason="age group 13" />
+
+      <StageLabel
+        text="10:30 p.m."
+        x={x1030}
+        y={NIGHT_AXIS.lane13Y - 64}
+        align="left"
+        fontSize={48}
+        opacity={1}
+        fixedReason="average sleep start time 10:30 p.m."
+      />
+      <StageLabel
+        text="6:20 a.m."
+        x={x620 - 18}
+        y={NIGHT_AXIS.lane13Y - 64}
+        align="right"
+        fontSize={48}
+        color={PALETTE.wakePin}
+        opacity={1}
+        fixedReason="fixed average wake time 6:20 a.m."
+      />
+      <div
+        data-fixed-number="multiple-choice options for 8-hour question"
+        style={{
+          position: "absolute",
+          left: 220,
+          right: 260,
+          top: 922,
+          display: "flex",
+          justifyContent: "center",
+          gap: 36,
+          pointerEvents: "none",
+        }}
+      >
+        {["More than 8 hours", "Exactly 8 hours", "Less than 8 hours"].map((opt) => (
+          <div
+            key={opt}
+            style={{
+              width: 420,
+              height: 74,
+              borderRadius: 16,
+              backgroundColor: "rgba(34, 48, 90, 0.85)",
+              border: "2.5px solid rgba(235, 226, 207, 0.42)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              ...LABEL_BASE_STYLE,
+              fontSize: 42,
+              color: PALETTE.cream,
+              textShadow: "0 2px 10px rgba(8,12,26,0.92)",
+            }}
+          >
+            {opt}
+          </div>
+        ))}
+      </div>
+      <CountdownRing durationSec={5.0} size={60} x={1762} y={929} color={PALETTE.cream} />
+    </HouseWorld>
+  );
+};
+
+// =====================================================================
+// s07 — Answer & Staged Count (NO CLOCKS!)
+// "Age 12" and "Age 13" stand left of their rows the whole time.
+// "Midnight" with small tick:
+//   1. first before midnight lights (1.5 blocks)
+//   2. then after midnight lights (6.33 blocks)
+//   3. then all together!
+// NO dark hatched pieces!
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fHalf = at("hour and a half to midnight");
+  const fMore = at("and then");
+  const f750 = at("That's");
+  const f10Under = at("minutes under");
+  const fAwake = at("some of it may be spent awake");
+  const fLater = at("Falling asleep later");
+  const fWakePut = at("when wake time stays put");
+  const fNeedReal = at("need for sleep stays real");
+
+  const x1030 = nightBandX(KEY_MINS.t1030);
+  const xMidnight = nightBandX(KEY_MINS.midnight);
+  const x620 = nightBandX(KEY_MINS.t0620);
+
+  const veilOpacity = fadeOut(frame, 2, 16);
+  const questionMarkOpacity = fadeOut(frame, 0, 12);
+
+  // Two-stage smooth fill: 1.5 h to midnight -> 6 h 20 m to 6:20 a.m.
+  const fracMidnight = (KEY_MINS.midnight - KEY_MINS.t1030) / (KEY_MINS.t0620 - KEY_MINS.t1030);
+  const pStage1 = progress(frame, fHalf, Math.max(1, fMore - fHalf - 6));
+  const pStage2 = progress(frame, fMore, Math.max(1, f750 - fMore - 6));
+  const hours13Progress = pStage1 * fracMidnight + pStage2 * (1 - fracMidnight);
+
+  // Three-step lighting: before midnight (1.5), after midnight (6.33), then all together!
+  const preMidnightLit = fadeWindow(frame, fHalf, fMore + 8, 12, 14);
+  const postMidnightLit = fadeWindow(frame, fMore, f750 + 8, 12, 14);
+  const allTogetherLit = fadeWindow(frame, f750, fLater - 4, 14, 16);
+
+  const midnightTick = fadeWindow(frame, fHalf, fLater, 12, 14);
+
+  const demoActive = frame >= fLater && frame < fNeedReal - 4;
+  const d1 = easeInOutCubic(progress(frame, fLater - 10, 24));
+  const d2 = easeInOutCubic(progress(frame, fLater + 34, 34));
+  const age13StartMin = demoActive
+    ? lerp(lerp(KEY_MINS.t1030, KEY_MINS.t1007, d1), KEY_MINS.t1030, d2) // Director: only the 23 minutes between 10:07 and 10:30 are lost
+    : KEY_MINS.t1030;
+  const lostNightOpacity = demoActive && frame >= fLater + 32 ? 1 : 0;
+
+  const eighthBlockReveal = fadeIn(frame, f10Under - 6, 16) * (demoActive ? 0.35 : 1);
+  const totalSpanRibbon =
+    easeInOutCubic(progress(frame, f750 - 6, Math.max(1, f10Under - (f750 - 6) + 12))) *
+    (demoActive ? 0 : 1);
+  const eightHourSpanOpacity =
+    easeInOutCubic(progress(frame, f10Under - 10, 32)) * (demoActive ? 0 : 1);
+  const awakeSpotsOpacity = fadeWindow(frame, fAwake - 6, fLater + 4, 14, 14);
+  const wakePinPulse = fadeWindow(frame, fWakePut, fWakePut + 26, 8, 16);
+
+  const choicesOut = fadeOut(frame, 0, 12);
+
+  const lbl750Op = fadeIn(frame, f750, 14);
+  const lbl8hOp = fadeIn(frame, f10Under - 4, 12);
+  const lbl10mOp = fadeIn(frame, f10Under + 6, 12);
+  const lblMidnightOp = fadeWindow(frame, fHalf, fLater, 12, 12);
+
+  return (
+    <HouseWorld
+      camScale={SPLIT_CAM.scale}
+      camFocusX={SPLIT_CAM.focusX}
+      camFocusY={SPLIT_CAM.focusY}
+      duskProgress={0.96}
+      clockMin={22 * 60 + 30}
+      hideClocks={true}
+      boyGlow={lerp(0.35, 0.72, progress(frame, fNeedReal, Math.max(1, durationInFrames - fNeedReal)))}
+      girlGlow={lerp(0.35, 0.72, progress(frame, fNeedReal, Math.max(1, durationInFrames - fNeedReal)))}
+      boyAsleep={true}
+      girlAsleep={true}
+      nightBand={{
+        opacity: 1,
+        age12RowOpacity: 1,
+        lane12Dim: 0.62,
+        age12Marker: 1,
+        hours12Visible: 9,
+        age13RowOpacity: 1,
+        age13StartMin,
+        age13Marker: 1,
+        lostNightOpacity,
+        veilOpacity,
+        questionMarkOpacity,
+        hours13Progress,
+        hours13Dynamic: demoActive,
+        preMidnightLit,
+        postMidnightLit,
+        allTogetherLit,
+        awakeSpotsOpacity,
+        totalSpanRibbon,
+        eightHourSpanOpacity,
+        eighthBlockReveal,
+        wakePinProgress: 1,
+        wakePinPulse,
+        midnightTick,
+      }}
+    >
+      {/* Row labels stay left of their rows the whole time */}
+      <StageLabel text="Age 12" x={104} y={NIGHT_AXIS.lane12Y + 14} opacity={0.8} fixedReason="age group 12" />
+      <StageLabel text="Age 13" x={104} y={NIGHT_AXIS.lane13Y + 14} opacity={1} fixedReason="age group 13" />
+
+      {/* Smooth exit of s06_hold choices */}
+      {choicesOut > 0.01 ? (
+        <div
+          data-fixed-number="fading options from s06_hold"
+          style={{
+            position: "absolute",
+            left: 220,
+            right: 260,
+            top: 922,
+            display: "flex",
+            justifyContent: "center",
+            gap: 36,
+            opacity: choicesOut,
+            pointerEvents: "none",
+          }}
+        >
+          {["More than 8 hours", "Exactly 8 hours", "Less than 8 hours"].map((opt) => (
+            <div
+              key={opt}
+              style={{
+                width: 420,
+                height: 74,
+                borderRadius: 16,
+                backgroundColor: "rgba(34, 48, 90, 0.85)",
+                border: "2.5px solid rgba(235, 226, 207, 0.42)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                ...LABEL_BASE_STYLE,
+                fontSize: 42,
+                color: PALETTE.cream,
+              }}
+            >
+              {opt}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      <StageLabel
+        text="10:30 p.m."
+        x={x1030}
+        y={NIGHT_AXIS.lane13Y - 64}
+        align="left"
+        fontSize={48}
+        opacity={1}
+        fixedReason="average sleep start time 10:30 p.m."
+      />
+      <StageLabel
+        text="Midnight"
+        x={xMidnight + 12}
+        y={NIGHT_AXIS.lane13Y - 64}
+        align="left"
+        fontSize={46}
+        color={PALETTE.cream}
+        opacity={lblMidnightOp}
+      />
+      <StageLabel
+        text="8 hours"
+        x={1160}
+        y={NIGHT_AXIS.lane13Y - 64}
+        align="center"
+        fontSize={48}
+        color={PALETTE.cream}
+        opacity={lbl8hOp}
+        fixedReason="8-hour reference comparison span"
+      />
+      <StageLabel
+        text="6:20 a.m."
+        x={x620 - 18}
+        y={NIGHT_AXIS.lane13Y - 64}
+        align="right"
+        fontSize={48}
+        color={PALETTE.wakePin}
+        opacity={1}
+        fixedReason="fixed average wake time 6:20 a.m."
+      />
+
+      <StageLabel
+        text="Sleep start to wake: 7 h 50 min"
+        x={740}
+        y={918}
+        align="center"
+        opacity={lbl750Op}
+        fixedReason="study average duration 7 h 50 min"
+      />
+      <StageLabel
+        text="10 min below 8 hours"
+        x={1796}
+        y={918}
+        align="right"
+        color={PALETTE.amberShift}
+        opacity={lbl10mOp}
+        fixedReason="shortfall of 10 minutes below 8 hours"
+        leader={{ x1: 1782, y1: 914, x2: 1782, y2: 868 }}
+      />
+    </HouseWorld>
+  );
+};
+
+// =====================================================================
+// s08 — ONLY ONE THING: two rows of small lit windows, 38 and 13!
+// NO house background, NO stars, NO dormer glow, NO "?".
+// For "some kids were counted more than once": one window in row 1 and
+// one in row 2 light up together, joined by a thin line, THREE times.
+// =====================================================================
+const s08: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fFollow = at("researchers followed kids");
+  const fRepeat = at("counted more than once");
+  const f38 = at("visits at age");
+  const f13 = at("and only");
+  const fNotShow = at("could not show");
+
+  const sceneIn = fadeIn(frame, 0, 14);
+
+  const pCluster = progress(frame, fFollow, Math.max(1, fRepeat - fFollow)) * (6 / 36);
+  const pRest12 = progress(frame, fRepeat, Math.max(1, f38 - fRepeat + 20)) * (30 / 36);
+  const lit12 = Math.min(38, 2 + Math.floor((pCluster + pRest12) * 36 + 0.0001));
+  const lit13 = Math.min(13, 2 + Math.floor(progress(frame, f13, 38) * 11 + 0.0001));
+
+  // Ensure repeat pairs light cleanly in view (once all 38/13 are lit or when repeat runs)
+  const visible12 = S08_WINDOWS_12.slice(0, lit12);
+  const visible13 = S08_WINDOWS_13.slice(0, lit13);
+
+  if (visible12.length !== lit12) {
+    throw new Error(`s08 visits12 mismatch: rendered ${visible12.length} vs counter ${lit12}`);
+  }
+  if (visible13.length !== lit13) {
+    throw new Error(`s08 visits13 mismatch: rendered ${visible13.length} vs counter ${lit13}`);
+  }
+
+  // THREE repeat-visit pairs lighting up one at a time, joined by a thin line!
+  const pairWindowStart = fRepeat;
+  const pairSpan = Math.max(24, Math.floor((fNotShow - fRepeat + 24) / 3));
+  const activePairOps = S08_REPEAT_PAIRS.map((_, idx) => {
+    const start = pairWindowStart + idx * pairSpan;
+    const end = start + pairSpan + 8;
+    return fadeWindow(frame, start, end, 10, 12);
+  });
+
+  const lblPooledOp = fadeIn(frame, fRepeat, 14);
+  const lbl12Op = fadeIn(frame, 12, 14);
+  const lbl13Op = fadeIn(frame, Math.min(f13 - 4, fRepeat), 14);
+  const endFade = fadeOut(frame, durationInFrames - 18, 16);
+
+  return (
+    <div
+      id="stemhop-stage"
+      data-background="true"
+      style={{
+        position: "relative",
+        width: 1920,
+        height: 1080,
+        overflow: "hidden",
+        backgroundColor: PALETTE.nightBandBg,
+      }}
+    >
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: sceneIn * endFade }}
+      >
+        {/* Subtle dark slots so full row capacity stays quiet and legible */}
+        {S08_WINDOWS_12.map((w) => (
+          <rect
+            key={`slot12-${w.index}`}
+            x={w.x}
+            y={w.y}
+            width={w.w}
+            height={w.h}
+            rx={5}
+            fill="#0d1326"
+            stroke="rgba(235, 226, 207, 0.14)"
+            strokeWidth={1.5}
+          />
+        ))}
+        {S08_WINDOWS_13.map((w) => (
+          <rect
+            key={`slot13-${w.index}`}
+            x={w.x}
+            y={w.y}
+            width={w.w}
+            height={w.h}
+            rx={5}
+            fill="#0d1326"
+            stroke="rgba(235, 226, 207, 0.14)"
+            strokeWidth={1.5}
+          />
+        ))}
+
+        {/* Row 1 counted lit windows: Age 12 (38) */}
+        {visible12.map((w) => (
+          <g key={`lit12-${w.index}`} data-counted="visits12">
+            <rect x={w.x} y={w.y} width={w.w} height={w.h} rx={5} fill={PALETTE.lampGold} />
+            <line x1={w.x + w.w / 2} y1={w.y + 4} x2={w.x + w.w / 2} y2={w.y + w.h - 4} stroke="#b8842a" strokeWidth={2} />
+            <line x1={w.x + 4} y1={w.y + w.h / 2} x2={w.x + w.w - 4} y2={w.y + w.h / 2} stroke="#b8842a" strokeWidth={2} />
+          </g>
+        ))}
+
+        {/* Row 2 counted lit windows: Age 13 (13) */}
+        {visible13.map((w) => (
+          <g key={`lit13-${w.index}`} data-counted="visits13">
+            <rect x={w.x} y={w.y} width={w.w} height={w.h} rx={5} fill={PALETTE.lampGold} />
+            <line x1={w.x + w.w / 2} y1={w.y + 4} x2={w.x + w.w / 2} y2={w.y + w.h - 4} stroke="#b8842a" strokeWidth={2} />
+            <line x1={w.x + 4} y1={w.y + w.h / 2} x2={w.x + w.w - 4} y2={w.y + w.h / 2} stroke="#b8842a" strokeWidth={2} />
+          </g>
+        ))}
+
+        {/* Repeat-visit highlight pairs: one window in row 1 + one in row 2 light up together, joined by a thin line, 3 times */}
+        {S08_REPEAT_PAIRS.map(([idx1, idx2], pIdx) => {
+          const op = activePairOps[pIdx];
+          if (op <= 0.01) return null;
+          const w1 = S08_WINDOWS_12[idx1];
+          const w2 = S08_WINDOWS_13[idx2];
+          return (
+            <g key={`pair-${pIdx}`} opacity={op}>
+              <line
+                x1={w1.cx}
+                y1={w1.y + w1.h + 4}
+                x2={w2.cx}
+                y2={w2.y - 4}
+                stroke={PALETTE.cream}
+                strokeWidth={3.2}
+                strokeLinecap="round"
+              />
+              <rect
+                x={w1.x - 4}
+                y={w1.y - 4}
+                width={w1.w + 8}
+                height={w1.h + 8}
+                rx={7}
+                fill={PALETTE.lampGoldSoft}
+                fillOpacity={0.28}
+                stroke={PALETTE.cream}
+                strokeWidth={3.5}
+              />
+              <rect
+                x={w2.x - 4}
+                y={w2.y - 4}
+                width={w2.w + 8}
+                height={w2.h + 8}
+                rx={7}
+                fill={PALETTE.lampGoldSoft}
+                fillOpacity={0.28}
+                stroke={PALETTE.cream}
+                strokeWidth={3.5}
+              />
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Screen-space labels */}
+      <StageLabel text="Pooled visits" x={960} y={136} align="center" opacity={lblPooledOp * endFade} />
+
+      <div
+        style={{
+          position: "absolute",
+          left: S08_ROWS.x0,
+          top: S08_ROWS.row1Y - 76,
+          display: "flex",
+          gap: 10,
+          opacity: lbl12Op * endFade,
+          pointerEvents: "none",
+          ...LABEL_BASE_STYLE,
+          fontSize: 46,
+          color: PALETTE.lampGoldSoft,
+        }}
+      >
+        <span data-counter="visits12">{lit12}</span>
+        <span>visits at</span>
+        <span data-fixed-number="age group 12">12</span>
+      </div>
+
+      <div
+        style={{
+          position: "absolute",
+          left: S08_ROWS.x0,
+          top: S08_ROWS.row2Y + S08_ROWS.winH + 28,
+          display: "flex",
+          gap: 10,
+          opacity: lbl13Op * endFade,
+          pointerEvents: "none",
+          ...LABEL_BASE_STYLE,
+          fontSize: 46,
+          color: PALETTE.lampGoldSoft,
+        }}
+      >
+        <span data-counter="visits13">{lit13}</span>
+        <span>visits at</span>
+        <span data-fixed-number="age group 13">13</span>
+      </div>
+    </div>
+  );
+};
+
+// =====================================================================
+// s09 — Back to s01's Room -> Pulls smoothly to split view.
+// Both clocks strictly 9:30 p.m. Girl lies AWAKE with eyes open the ENTIRE scene!
+// =====================================================================
+const s09: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fWide = at("wide awake in the dark");
+  const fSignal = at("signal for night");
+  const fHarder = at("make it harder");
+  const fPlenty = at("plenty of sleep");
+
+  const sceneIn = fadeIn(frame, 0, 16);
+  const pullBack = easeInOutCubic(progress(frame, fSignal - 14, 34));
+  const camScale = lerp(RIGHT_ROOM_CAM.scale, SPLIT_CAM.scale, pullBack);
+  const camFocusX = lerp(RIGHT_ROOM_CAM.focusX, SPLIT_CAM.focusX, pullBack);
+  const camFocusY = lerp(RIGHT_ROOM_CAM.focusY, SPLIT_CAM.focusY, pullBack);
+
+  const subtleDrift = easeInOutCubic(progress(frame, fWide, Math.max(1, fSignal - fWide)));
+  const clock1015 = 22 * 60 + 15;
+  assertClockShowsTime("s09 10:15 p.m.", clock1015, 22 * 60 + 15);
+
+  const girlGlow = easeOutCubic(progress(frame, fSignal + 4, 28));
+  const wakePinPulse = fadeWindow(frame, fHarder + 4, fPlenty - 6, 12, 14);
+
+  // Progressive meaningful motion after pullback settles:
+  // 1) "coming later now. That can make it harder to fall asleep early": fill Age 13 span 10:30 -> 6:20
+  const fill13P = easeInOutCubic(progress(frame, fSignal + 14, Math.max(1, fHarder + 38 - (fSignal + 14))));
+  // 2) "even when the body still needs plenty of sleep": bring Age 12 comparison row to warm cream
+  //    and sweep in the 8-hour dashed reference outline + 10-min orange shortfall on Age 13!
+  const plentyP = easeInOutCubic(progress(frame, fPlenty - 36, Math.max(1, durationInFrames - 8 - (fPlenty - 36))));
+  const lane12Dim = lerp(0.62, 0.16, plentyP);
+  const eightHourOutline = easeInOutCubic(progress(frame, fPlenty - 30, 32));
+  const eighthReveal = fadeIn(frame, fPlenty - 22, 20);
+
+  const lblSignalOp = fadeWindow(frame, fSignal + 18, fHarder - 2, 12, 12);
+  const lblWakeOp = fadeIn(frame, fHarder + 12, 12);
+
+  return (
+    <HouseWorld
+      camScale={camScale}
+      camFocusX={camFocusX + subtleDrift * 8 * (1 - pullBack)}
+      camFocusY={camFocusY}
+      duskProgress={0.98}
+      clockMin={clock1015}
+      boyGlow={0.55}
+      girlGlow={girlGlow}
+      boyAsleep={true}
+      girlAsleep={false} // Girl stays awake, eyes open, throughout s09!
+      edgeVignette={0.26 * (1 - pullBack)}
+      sceneDim={1 - sceneIn}
+      nightBand={{
+        opacity: pullBack,
+        panelOffsetY: (1 - pullBack) * 594,
+        age12RowOpacity: 1,
+        lane12Dim,
+        age12Marker: 1,
+        hours12Visible: 9,
+        age13RowOpacity: 1,
+        age13StartMin: KEY_MINS.t1030,
+        age13Marker: 1,
+        hours13Progress: fill13P,
+        eightHourSpanOpacity: eightHourOutline,
+        eighthBlockReveal: eighthReveal,
+        wakePinProgress: 1,
+        wakePinPulse,
+      }}
+    >
+      <StageLabel
+        text="Night signal later"
+        x={1055}
+        y={NIGHT_AXIS.lane13Y - 64}
+        align="center"
+        color={PALETTE.melatoninCore}
+        opacity={lblSignalOp}
+      />
+      <StageLabel
+        text="Same average wake time"
+        x={1750}
+        y={NIGHT_AXIS.lane13Y - 64}
+        align="right"
+        color={PALETTE.wakePin}
+        opacity={lblWakeOp}
+      />
+    </HouseWorld>
+  );
+};
+
+// =====================================================================
+// s10_end_card — shared STEMhop end card (3.9 s, no ladder card)
+// =====================================================================
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s04b,
+  s04c,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10_end_card,
+};
