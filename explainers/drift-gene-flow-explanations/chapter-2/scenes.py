@@ -778,10 +778,6 @@ class S08Predict(HW):
         er.add_updater(lambda m, dt: (setattr(m, "tt", m.tt + dt), m.set_stroke(opacity=0.4 + 0.6 * abs(np.sin(m.tt * 2.2)))))
         el.tt = 0.0
         el.add_updater(lambda m, dt: (setattr(m, "tt", m.tt + dt), m.set_stroke(opacity=0.4 + 0.6 * abs(np.sin(m.tt * 2.2)))))
-        loop = Rectangle(width=0.5, height=HMAX + 0.3, stroke_width=0, fill_color=TEXT, fill_opacity=0.12).move_to([-6.0, AX_Y + HMAX / 2, 0])
-        loop.tt = 0.0
-        loop.add_updater(lambda m, dt: (setattr(m, "tt", m.tt + dt), m.set_x(-6.0 + 12.0 * ((m.tt % 3.2) / 3.2))))
-        self.add(loop)
         self.at("by generation 10")
         self.play(Indicate(self.ctr, scale_factor=1.2, color=GB), run_time=1.0)
         self.at("edges are filling up")
@@ -949,10 +945,6 @@ class S13Ghost16(HW):
         self.play(LaggedStart(*[Create(o) for o in outs], lag_ratio=0.07), run_time=2.0)
         self.at("ideal population of 16")
         self.play(FadeIn(l1, shift=DOWN * 0.2), run_time=0.7)
-        loop = Rectangle(width=0.5, height=HMAX + 0.3, stroke_width=0, fill_color=TEXT, fill_opacity=0.12).move_to([-6.0, AX_Y + HMAX / 2, 0])
-        loop.tt = 0.0
-        loop.add_updater(lambda m, dt: (setattr(m, "tt", m.tt + dt), m.set_x(-6.0 + 12.0 * ((m.tt % 3.2) / 3.2))))
-        self.add(loop)
         l2 = T("ideal 16: slower than Buri's lines", 28, TEXT).move_to([2.9, 2.25, 0])
         er = bar_ring(self.hist[16], GB, 5)
         el = bar_ring(self.hist[0], BB, 5)

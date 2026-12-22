@@ -15,20 +15,7 @@ def scene_board():
     board = RoundedRectangle(corner_radius=0.28, width=12.9, height=6.5, stroke_width=0, stroke_opacity=0,
                              fill_color=GREY, fill_opacity=0.18).move_to([0, 0, 0])
     board.set_z_index(-8)
-    traces = VGroup()
-    for i, x in enumerate((-5.2, -2.6, 0.0, 2.6, 5.2)):
-        trace = Rectangle(width=0.34, height=6.2, stroke_width=0, fill_color=TEAL,
-                          fill_opacity=0.16).move_to([x, 0, 0])
-        trace.set_z_index(-7)
-
-        def drift(mob, dt, speed=4.0):
-            mob.shift(RIGHT * speed * dt)
-            if mob.get_x() > 6.55:
-                mob.shift(LEFT * 13.1)
-
-        trace.add_updater(drift)
-        traces.add(trace)
-    return VGroup(board, traces)
+    return VGroup(board)
 
 
 def marker_label(letter, point, color=TEXT, direction=UP):

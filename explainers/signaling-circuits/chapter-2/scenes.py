@@ -177,21 +177,6 @@ def tracer(curve, period=4.0, phase=0.0, color=GOLD, radius=0.09):
     return d
 
 
-def sweep(x0, x1, y0, y1, period=2.4, width=0.7, color=TEAL, opacity=0.42):
-    """A soft time-cursor band that keeps sweeping across a region (ambient motion for holds)."""
-    band = Rectangle(width=width, height=y1 - y0, stroke_width=0, fill_color=color, fill_opacity=opacity)
-    band._sw_t = 0.0
-    band.z_index = -2
-
-    def u(m, dt):
-        m._sw_t += dt
-        a = (m._sw_t / period) % 1.0
-        m.move_to([x0 + (x1 - x0) * a, (y0 + y1) / 2, 0])
-    u(band, 0)
-    band.add_updater(u)
-    return band
-
-
 class S00LinkQuestion(SpokenScene):
     def construct(self):
         stage, world, meter, stream = circuit_stage(level=0.2)
@@ -365,7 +350,6 @@ class S05Memory(SpokenScene):
                               fill_opacity=0.8).move_to([-5.15, 2.4, 0])
         in_lab = T("temporary input", 28, GOLD).next_to(input_bar, UP, buff=0.15)
         self.add(land, marker, scope_tag("schematic"))
-        self.add(sweep(-3.3, 3.3, -1.2, 1.5, period=2.4))
         self.play(GrowFromEdge(input_bar, LEFT), FadeIn(in_lab), run_time=1.0)
         self.at("high state")
         self.play(marker.animate.move_to(land[0].pt(8, 0.18) + shift), run_time=1.5)
@@ -388,7 +372,6 @@ class S06Predict(SpokenScene):
         self.play(LaggedStart(*[Indicate(p, color=GOLD) for p in bg.plots], lag_ratio=0.22), run_time=1.7)
         for i, p in enumerate(bg.plots):
             self.add(tracer(p[2], period=3.5, phase=0.0 + 0.0 * i))
-        self.add(sweep(-6.05, 5.7, -1.8, 1.4, period=2.6))
         self.finish()
 
 
@@ -439,7 +422,6 @@ class S09Integral(SpokenScene):
             stroke_width=0, fill_color=TEAL, fill_opacity=0.68).move_to([-5.4, -1.175 + 1.375 * total.get_value(), 0]))
         ledger_lab = T("running total", 28, TEAL).next_to(ledger_box, UP, buff=0.15)
         self.play(FadeIn(ledger_box), FadeIn(ledger_fill), FadeIn(ledger_lab), run_time=0.9)
-        self.add(sweep(-6.5, 6.5, -3.3, -0.5, period=2.4))
         self.at("Correction continues")
         self.play(total.animate.set_value(0.86), chem.meter.level.animate.set_value(0.5), run_time=2.2)
         self.at("integral feedback")
@@ -477,7 +459,6 @@ class S10Robustness(SpokenScene):
         self.play(LaggedStart(*[FadeIn(r) for r in rows], lag_ratio=0.25), run_time=1.7)
         for i, r in enumerate(rows):
             self.add(tracer(r[4], period=(5.0, 4.0, 3.0)[i], phase=0.0))
-        self.add(sweep(-2.6, 4.7, -2.9, 2.9, period=2.2))
         self.at("other steady behavior")
         self.play(rows[0][4].animate.shift(DOWN * 0.18), rows[2][4].animate.shift(UP * 0.18), run_time=1.2)
         self.at("precision can remain")
