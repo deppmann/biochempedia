@@ -1,0 +1,1107 @@
+// ===== kit.tsx =====
+import React from "react";
+import { AbsoluteFill, Img, staticFile } from "remotion";
+import { clamp, easeInOutCubic, lerp } from "../../engine/src";
+
+export type Pt = [number, number];
+export interface Cam {
+  cx: number;
+  cy: number;
+  s: number;
+}
+
+// The painted pictures have rough paper edges: the camera stays this far inside them.
+const EDGE = 28;
+
+export const clampCam = ({ cx, cy, s }: Cam): Cam => {
+  const k = Math.max(1.06, s);
+  const hw = 960 / k;
+  const hh = 540 / k;
+  return {
+    s: k,
+    cx: Math.min(1920 - hw - EDGE, Math.max(hw + EDGE, cx)),
+    cy: Math.min(1080 - hh - EDGE, Math.max(hh + EDGE, cy)),
+  };
+};
+
+export const cam = (cx: number, cy: number, s: number): Cam => clampCam({ cx, cy, s });
+
+export const mixCam = (a: Cam, b: Cam, t: number): Cam => {
+  const e = easeInOutCubic(t);
+  return clampCam({ cx: lerp(a.cx, b.cx, e), cy: lerp(a.cy, b.cy, e), s: a.s * Math.pow(b.s / a.s, e) });
+};
+
+/** Eased moves between camera keys [frame, camera]; holds between equal neighbors. */
+export const camPath = (frame: number, keys: [number, Cam][]): Cam => {
+  if (frame <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    const [f1, c1] = keys[i];
+    const [f0, c0] = keys[i - 1];
+    if (frame <= f1) return mixCam(c0, c1, (frame - f0) / Math.max(1, f1 - f0));
+  }
+  return keys[keys.length - 1][1];
+};
+
+export const toScreen = (c: Cam, x: number, y: number): Pt => [(x - c.cx) * c.s + 960, (y - c.cy) * c.s + 540];
+
+export const World: React.FC<{ c: Cam; children: React.ReactNode }> = ({ c, children }) => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      transformOrigin: "0 0",
+      transform: `translate(${960 - c.cx * c.s}px, ${540 - c.cy * c.s}px) scale(${c.s})`,
+    }}
+  >
+    {children}
+  </div>
+);
+
+export const Plate: React.FC<{ file: string; filter?: string }> = ({ file, filter }) => (
+  <Img
+    data-background="true"
+    src={staticFile(file)}
+    style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, maxWidth: "none", filter }}
+  />
+);
+
+export const Overlay: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <svg
+    data-background="true"
+    width={1920}
+    height={1080}
+    viewBox="0 0 1920 1080"
+    style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+  >
+    <defs>
+      <radialGradient id="warm-halo">
+        <stop offset="0%" stopColor="#ffe29a" stopOpacity={0.95} />
+        <stop offset="40%" stopColor="#ffc65c" stopOpacity={0.55} />
+        <stop offset="100%" stopColor="#ffb340" stopOpacity={0} />
+      </radialGradient>
+    </defs>
+    {children}
+  </svg>
+);
+
+/** One color, one meaning: this warm light is a telephone line or a lit place. */
+export const Glow: React.FC<{ x: number; y: number; r: number; amt?: number; core?: number }> = ({
+  x,
+  y,
+  r,
+  amt = 1,
+  core = 0.2,
+}) =>
+  amt <= 0.01 ? null : (
+    <g opacity={clamp(amt)}>
+      <circle cx={x} cy={y} r={r} fill="url(#warm-halo)" />
+      {core > 0 ? <circle cx={x} cy={y} r={r * core} fill="#fff6d2" /> : null}
+    </g>
+  );
+
+const lengths = (pts: Pt[]) => {
+  const acc = [0];
+  for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return acc;
+};
+
+/** Point and heading (degrees) at fraction t of a polyline's length. */
+export const along = (pts: Pt[], t: number): { x: number; y: number; a: number } => {
+  const acc = lengths(pts);
+  const d = clamp(t) * acc[acc.length - 1];
+  let i = 1;
+  while (i < pts.length - 1 && acc[i] < d) i++;
+  const k = clamp((d - acc[i - 1]) / Math.max(1e-6, acc[i] - acc[i - 1]));
+  const [ax, ay] = pts[i - 1];
+  const [bx, by] = pts[i];
+  return { x: ax + (bx - ax) * k, y: ay + (by - ay) * k, a: (Math.atan2(by - ay, bx - ax) * 180) / Math.PI };
+};
+
+export const dOf = (pts: Pt[]) => pts.map((p, i) => `${i ? "L" : "M"}${p[0]} ${p[1]}`).join(" ");
+
+export const Wire: React.FC<{ pts: Pt[]; t: number; amt?: number }> = ({ pts, t, amt = 1 }) =>
+  t <= 0.001 || amt <= 0.01 ? null : (
+    <g opacity={amt} fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d={dOf(pts)} stroke="#ffc45a" strokeOpacity={0.38} strokeWidth={13} pathLength={1} strokeDasharray={`${t} 2`} />
+      <path d={dOf(pts)} stroke="#ffe7a6" strokeWidth={4} pathLength={1} strokeDasharray={`${t} 2`} />
+    </g>
+  );
+
+/** Footsteps: going somewhere in person. n of them have been set down. */
+export const Steps: React.FC<{ pts: Pt[]; total: number; n: number; size?: number | ((y: number) => number) }> = ({
+  pts,
+  total,
+  n,
+  size = 1,
+}) => (
+  <g fill="#3a2614">
+    {Array.from({ length: total }, (_, i) => {
+      const op = clamp(n - i);
+      if (op <= 0.01) return null;
+      const p = along(pts, (i + 0.5) / total);
+      const side = i % 2 ? 1 : -1;
+      const k = typeof size === "function" ? size(p.y) : size;
+      return (
+        <g key={i} transform={`translate(${p.x} ${p.y}) rotate(${p.a}) translate(0 ${side * 9 * k}) scale(${k})`} opacity={op * 0.82}>
+          <ellipse cx={3} cy={0} rx={11} ry={6.5} />
+          <ellipse cx={-12} cy={0} rx={5} ry={5} />
+        </g>
+      );
+    })}
+  </g>
+);
+
+/** A label: dark ink on a small cream slip of paper. Always outside the camera. */
+export const Tag: React.FC<{
+  x: number;
+  y: number;
+  op: number;
+  size?: number;
+  fixed?: string;
+  children: React.ReactNode;
+}> = ({ x, y, op, size = 48, fixed, children }) =>
+  op <= 0.01 ? null : (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translate(-50%, -50%)",
+        opacity: clamp(op),
+        backgroundColor: "#f7eed8",
+        color: "#2b1f14",
+        borderRadius: 12,
+        padding: "8px 26px",
+        fontSize: size,
+        fontWeight: 700,
+        lineHeight: 1.25,
+        whiteSpace: "nowrap",
+        boxShadow: "0 3px 10px rgba(40, 26, 10, 0.3)",
+      }}
+    >
+      {children}
+    </div>
+  );
+
+export const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#d9c9a8", overflow: "hidden" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+/** The last picture of the scene before, dissolving over this scene's first frames. */
+export const From: React.FC<{ frame: number; frames?: number; children: React.ReactNode }> = ({ frame, frames = 14, children }) =>
+  frame >= frames ? null : <AbsoluteFill style={{ opacity: 1 - easeInOutCubic(frame / frames) }}>{children}</AbsoluteFill>;
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== worlds.tsx =====
+import React from "react";
+import { staticFile } from "remotion";
+import { clamp, lerp } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+import { Glow, Overlay, Plate, Steps, Wire, World, along, cam, type Cam, type Pt } from "./kit";
+
+// ---------------------------------------------------------------- houses.jpg
+const LEFT_TO_MID: Pt[] = [
+  [190, 662], [166, 690], [150, 728], [128, 782], [98, 824], [72, 843], [200, 862], [360, 870], [500, 862],
+  [648, 847], [800, 864], [960, 871], [1120, 863], [1283, 843], [1228, 790], [1192, 718], [1166, 655], [1142, 597], [1112, 646],
+];
+const MID_TO_RIGHT: Pt[] = [
+  [1112, 646], [1142, 597], [1166, 655], [1192, 718], [1228, 790], [1283, 843], [1420, 862], [1560, 869], [1700, 862],
+  [1838, 844], [1794, 790], [1766, 720], [1752, 650], [1738, 602], [1716, 650],
+];
+
+export interface HousesState {
+  cam: Cam;
+  /** 0..1 along left -> middle */
+  call: number;
+  /** 0..1 along middle -> right; negative = not yet */
+  third: number;
+  lit: number;
+}
+export const Houses: React.FC<HousesState> = ({ cam: c, call, third, lit }) => {
+  const a = along(LEFT_TO_MID, call);
+  const b = along(MID_TO_RIGHT, third);
+  return (
+    <World c={c}>
+      <Plate file="houses.jpg" />
+      <Overlay>
+        <Glow x={a.x} y={a.y} r={34} />
+        {third >= 0 ? <Glow x={b.x} y={b.y} r={34} amt={1 - clamp(lit * 3)} /> : null}
+        <Glow x={1714} y={660} r={74} amt={lit} core={0.1} />
+      </Overlay>
+    </World>
+  );
+};
+
+// ---------------------------------------------------------------- land.jpg
+type FarmId = "A" | "B" | "C" | "D" | "E" | "F";
+const WINDOWS: Record<FarmId, Pt[]> = {
+  A: [[363, 396], [379, 396], [394, 397], [302, 386]],
+  B: [[373, 517], [393, 516], [413, 517], [430, 519], [378, 541], [421, 542]],
+  C: [[762, 478], [781, 476], [801, 478], [764, 501], [801, 501]],
+  D: [[1280, 441], [1297, 440], [1313, 441], [1286, 459], [1310, 459]],
+  E: [[1654, 403], [1671, 402], [1688, 403], [1660, 418], [1710, 419]],
+  F: [[1668, 577], [1694, 576], [1722, 577], [1668, 607], [1722, 607]],
+};
+/** Hanging wire: pole, lowest point, pole, lowest point, pole ... as one smooth curve. */
+const sag = (p: Pt[]): Pt[] => {
+  const out: Pt[] = [p[0]];
+  for (let i = 0; i + 2 < p.length; i += 2) {
+    const [a, m, b] = [p[i], p[i + 1], p[i + 2]];
+    const c: Pt = [2 * m[0] - (a[0] + b[0]) / 2, 2 * m[1] - (a[1] + b[1]) / 2];
+    for (let k = 1; k <= 12; k++) {
+      const t = k / 12;
+      const u = 1 - t;
+      out.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]);
+    }
+  }
+  return out;
+};
+// the glow lies on the painted wires, sag and all
+export const LINES = {
+  BC: sag([[440, 505], [492, 506], [543, 498], [645, 502], [752, 476]]),
+  CD: sag([[804, 468], [845, 473], [885, 468], [948, 468], [1012, 453], [1076, 454], [1140, 444], [1210, 450], [1280, 445]]),
+  BF: sag([
+    [446, 519], [495, 523], [543, 515], [630, 533], [718, 533], [828, 563], [937, 555], [1045, 579], [1154, 569],
+    [1265, 591], [1376, 583], [1520, 604], [1664, 590],
+  ]),
+  BA: [[398, 500], [380, 470], [398, 428], [376, 398]] as Pt[],
+  DE: sag([[1315, 442], [1383, 438], [1450, 419], [1504, 419], [1558, 404], [1610, 412], [1662, 405]]),
+};
+export type LineId = keyof typeof LINES;
+
+export interface LandState {
+  cam: Cam;
+  farms: Partial<Record<FarmId, number>>;
+  wires: Partial<Record<LineId, number>>;
+  wireAmt?: number;
+  /** travelling calls: [line, position] */
+  calls?: [LineId, number][];
+  flare?: number;
+  dusk?: number;
+  /** footsteps set down on the road */
+  steps?: number;
+}
+// starts ahead of the horse, so no step lies on it
+const VISIT: Pt[] = [[1140, 812], [1070, 794], [1000, 772], [975, 748], [1040, 724], [1140, 702], [1240, 684], [1330, 660]];
+
+export const Land: React.FC<LandState> = ({ cam: c, farms, wires, wireAmt = 1, calls = [], flare = 0, dusk = 0, steps = 0 }) => (
+  <World c={c}>
+    <Plate file="land.jpg" filter={`brightness(${1 - 0.27 * dusk}) saturate(${1 - 0.08 * dusk})`} />
+    <Overlay>
+      {(Object.keys(LINES) as LineId[]).map((k) => (
+        <Wire key={k} pts={LINES[k]} t={wires[k] ?? 0} amt={wireAmt} />
+      ))}
+      {(Object.keys(WINDOWS) as FarmId[]).map((id) => {
+        const amt = farms[id] ?? 0;
+        if (amt <= 0.01) return null;
+        return (
+          <g key={id} opacity={amt}>
+            {WINDOWS[id].map(([x, y], i) => (
+              <g key={i}>
+                <Glow x={x} y={y} r={24 + 16 * flare} core={0} amt={0.9} />
+                <rect x={x - 3.2} y={y - 4.5} width={6.4} height={9} rx={1.5} fill="#ffeaa4" opacity={0.92} />
+              </g>
+            ))}
+          </g>
+        );
+      })}
+      {calls.map(([k, t], i) => {
+        const p = along(LINES[k], t);
+        return <Glow key={i} x={p.x} y={p.y} r={34} />;
+      })}
+      <Steps pts={VISIT} total={16} n={steps} size={0.95} />
+    </Overlay>
+  </World>
+);
+
+// ---------------------------------------------------------------- meeting.jpg
+export const Meeting: React.FC<{ cam: Cam }> = ({ cam: c }) => (
+  <World c={c}>
+    <Plate file="meeting.jpg" />
+  </World>
+);
+
+// ---------------------------------------------------------------- kitchens.jpg
+export interface KitchenState {
+  cam: Cam;
+  /** telephone copied onto the left wall, over the pale mark (1 = there) */
+  leftPhone?: number;
+  /** 1 = the right wall is bare */
+  rightBare?: number;
+  /** soft brightening on the right telephone */
+  rightLight?: number;
+}
+export const Kitchens: React.FC<KitchenState> = ({ cam: c, leftPhone = 0, rightBare = 0, rightLight = 0 }) => {
+  const src = staticFile("kitchens.jpg");
+  return (
+    <World c={c}>
+      <Plate file="kitchens.jpg" />
+      <Overlay>
+        <defs>
+          <filter id="soft3" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="2" />
+          </filter>
+          <filter id="soft8" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="6" />
+          </filter>
+          <mask id="tel" maskUnits="userSpaceOnUse" x={960} y={320} width={260} height={370}>
+            <g fill="#fff" filter="url(#soft3)">
+              <path d="M1041 377 Q1043 363 1062 364 Q1073 350 1099 349 Q1125 350 1136 364 Q1155 363 1158 377 L1158 545 L1171 570 L1171 592 L1158 596 L1158 630 L1043 630 L1043 392 Z" />
+              <rect x={1003} y={418} width={44} height={88} rx={16} />
+              <rect x={1008} y={417} width={40} height={28} rx={6} />
+              <rect x={1152} y={461} width={39} height={46} rx={10} />
+              <path d="M1024 498 C1014 560 1010 640 1031 657 C1050 668 1051 630 1052 596" fill="none" stroke="#fff" strokeWidth={13} strokeLinecap="round" />
+            </g>
+          </mask>
+          <mask id="bare" maskUnits="userSpaceOnUse" x={960} y={320} width={260} height={370}>
+            <rect x={1000} y={338} width={196} height={335} rx={10} fill="#fff" filter="url(#soft8)" />
+          </mask>
+        </defs>
+        {leftPhone > 0.01 ? (
+          <g transform="translate(-277 0)" opacity={leftPhone}>
+            <SvgImg href={src} x={0} y={0} width={1920} height={1080} mask="url(#tel)" />
+          </g>
+        ) : null}
+        {rightBare > 0.01 ? (
+          /* clean plaster from above the telephone, first mirrored (so the upper edge runs on), then once more */
+          <g mask="url(#bare)" opacity={rightBare}>
+            <svg x={996} y={332} width={204} height={172} viewBox="996 332 204 172">
+              <g transform="translate(0 680) scale(1 -1)">
+                <SvgImg href={src} x={0} y={0} width={1920} height={1080} />
+              </g>
+            </svg>
+            <svg x={996} y={503} width={204} height={173} viewBox="996 175 204 173">
+              <SvgImg href={src} x={0} y={0} width={1920} height={1080} />
+            </svg>
+          </g>
+        ) : null}
+        {rightLight > 0.01 ? (
+          <g opacity={rightLight} style={{ mixBlendMode: "soft-light" }}>
+            <radialGradient id="soft-light-spot">
+              <stop offset="0%" stopColor="#fff" stopOpacity={1} />
+              <stop offset="60%" stopColor="#fff" stopOpacity={0.75} />
+              <stop offset="100%" stopColor="#fff" stopOpacity={0} />
+            </radialGradient>
+            <ellipse cx={1095} cy={495} rx={190} ry={250} fill="url(#soft-light-spot)" />
+          </g>
+        ) : null}
+      </Overlay>
+    </World>
+  );
+};
+
+// ---------------------------------------------------------------- lane.jpg
+/** The painted lane, from the shed door to the farmhouse. */
+export const LANE: Pt[] = [
+  [612, 952], [720, 988], [870, 1008], [1060, 1004], [1228, 974], [1322, 926], [1272, 888], [1152, 838], [1084, 792],
+  [1092, 748], [1176, 708], [1286, 678], [1344, 660], [1440, 650], [1560, 640], [1660, 626],
+];
+const FARM_WINDOWS: Pt[] = [[1668, 577], [1694, 576], [1722, 577], [1668, 607], [1722, 607]];
+// footsteps come down the last bends of the lane to the shed door
+const HOMEWARD: Pt[] = [...LANE.slice(0, 10)].reverse();
+
+export interface LaneState {
+  cam: Cam;
+  house?: number;
+  shed?: number;
+  steps?: number;
+  /** position of the light going from shed to house; negative = none */
+  walker?: number;
+  evening?: number;
+  /** 0..1 of the footsteps set down all the way from the house to the shed */
+  trail?: number;
+}
+export const Lane: React.FC<LaneState> = ({ cam: c, house = 1, shed = 0, steps = 0, walker = -1, evening = 0, trail = 0 }) => {
+  const w = along(LANE, walker);
+  return (
+    <World c={c}>
+      <Plate file="lane.jpg" filter={`brightness(${1 - 0.22 * evening})`} />
+      <Overlay>
+        <g opacity={house}>
+          {FARM_WINDOWS.map(([x, y], i) => (
+            <g key={i}>
+              <Glow x={x} y={y} r={26} core={0} />
+              <rect x={x - 3.5} y={y - 5} width={7} height={10} rx={1.5} fill="#ffeaa4" />
+            </g>
+          ))}
+        </g>
+        {shed > 0.01 ? (
+          <g opacity={shed} style={{ mixBlendMode: "screen" }}>
+            <radialGradient id="shed-light">
+              <stop offset="0%" stopColor="#ffd27a" stopOpacity={0.62} />
+              <stop offset="55%" stopColor="#ffbe55" stopOpacity={0.34} />
+              <stop offset="100%" stopColor="#ffb340" stopOpacity={0} />
+            </radialGradient>
+            <ellipse cx={574} cy={700} rx={132} ry={240} fill="url(#shed-light)" />
+          </g>
+        ) : null}
+        <Steps pts={HOMEWARD} total={24} n={(steps * 24) / 22} size={1.02} />
+        {/* smaller far up the lane, near the house */}
+        <Steps pts={[...LANE].reverse()} total={36} n={trail * 36} size={(y) => lerp(0.5, 1.25, clamp((y - 626) / 320))} />
+        {walker >= 0 && walker <= 1 ? <Glow x={w.x} y={w.y} r={72} /> : null}
+      </Overlay>
+    </World>
+  );
+};
+
+// ---------------------------------------------------------------- pegs.jpg
+/** The four hats that go: upper rail, 2nd, 5th, 7th and 9th peg. */
+export const GONE_X = [335, 870, 1227, 1584];
+export const Pegs: React.FC<{ cam: Cam; fades: number[] }> = ({ cam: c, fades }) => {
+  const xs = [158, 335, 514, 692, 870, 1049, 1227, 1406, 1584, 1762];
+  const hats = [0, 1].flatMap((row) =>
+    xs.map((x, i) => {
+      const k = row === 0 ? GONE_X.indexOf(x) : -1;
+      return { x, y: row ? 770 : 402, key: `${row}-${i}`, gone: k >= 0 && fades[k] >= 0.5 };
+    })
+  );
+  return (
+    <World c={c}>
+      <Plate file="pegs.jpg" />
+      <Overlay>
+        <defs>
+          <radialGradient id="hat-soft">
+            <stop offset="84%" stopColor="#fff" stopOpacity={1} />
+            <stop offset="100%" stopColor="#fff" stopOpacity={0} />
+          </radialGradient>
+          <mask id="gone" maskUnits="userSpaceOnUse" x={0} y={0} width={1920} height={1080}>
+            {GONE_X.map((x, i) => (
+              <ellipse key={x} cx={x} cy={400} rx={134} ry={175} fill="url(#hat-soft)" opacity={fades[i]} />
+            ))}
+          </mask>
+        </defs>
+        <SvgImg href={staticFile("pegs_16.jpg")} x={0} y={0} width={1920} height={1080} mask="url(#gone)" />
+      </Overlay>
+      {hats.map((h) => (
+        <div
+          key={h.key}
+          data-background="true"
+          data-counted={h.gone ? "hats-rest" : "hats"}
+          style={{ position: "absolute", left: h.x, top: h.y, width: 2, height: 2 }}
+        />
+      ))}
+    </World>
+  );
+};
+
+// ---------------------------------------------------------------- switchboard.jpg
+const ROW = (ys: number[], xs: number[]) => xs.map((x, i) => [x, ys[i]] as Pt);
+export const LAMPS: Pt[] = [
+  ...ROW([339, 338, 337, 336, 336, 335, 334, 333, 332, 331, 330, 329, 328], [361, 458, 552, 646, 735, 822, 908, 990, 1071, 1151, 1229, 1305, 1380]),
+  ...ROW([469, 466, 463, 461, 458, 456, 453, 450, 448, 445, 442, 440, 439], [363, 461, 553, 647, 736, 823, 909, 991, 1072, 1152, 1229, 1305, 1380]),
+  ...ROW([602, 597, 592, 588, 582, 578, 573, 570, 566, 562], [364, 461, 555, 647, 737, 824, 909, 991, 1073, 1152]),
+];
+export const Board: React.FC<{ cam: Cam; lamps: number[]; glow?: number }> = ({ cam: c, lamps, glow = 0 }) => (
+  <World c={c}>
+    <Plate file="switchboard.jpg" />
+    <Overlay>
+      {glow > 0.01 ? (
+        <g opacity={glow} style={{ mixBlendMode: "screen" }}>
+          <radialGradient id="board-light">
+            <stop offset="0%" stopColor="#ffcf80" stopOpacity={0.3} />
+            <stop offset="70%" stopColor="#ffbf60" stopOpacity={0.2} />
+            <stop offset="100%" stopColor="#ffb340" stopOpacity={0} />
+          </radialGradient>
+          <ellipse cx={860} cy={470} rx={700} ry={300} fill="url(#board-light)" />
+        </g>
+      ) : null}
+      {LAMPS.map(([x, y], i) => {
+        const a = clamp(lamps[i] ?? 0);
+        if (a <= 0.01) return null;
+        return (
+          <g key={i} opacity={a}>
+            <Glow x={x} y={y} r={48} core={0} />
+            <circle cx={x} cy={y} r={13} fill="#ffdf8a" />
+            <circle cx={x - 3} cy={y - 3} r={5} fill="#fffbe8" />
+          </g>
+        );
+      })}
+    </Overlay>
+  </World>
+);
+
+export const FULL = cam(960, 540, 1.06);
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import { From, Stage, Tag, cam, camPath, toScreen, type Cam } from "./kit";
+import { Board, FULL, GONE_X, Houses, Kitchens, LAMPS, Land, Lane, LINES, Meeting, Pegs, type LineId } from "./worlds";
+
+// ===================================================================== fixed pictures (a scene ends on these; the next opens from them)
+const LAND_END_S02 = cam(960, 540, 1.08);
+const LAND_END_S03 = cam(1412, 475, 2);
+const MEET_END = cam(1250, 420, 1.5);
+const KITCHEN_L = cam(505, 520, 2);
+const KITCHEN_R = cam(1415, 520, 2);
+const KITCHEN_R_NEAR = cam(1415, 520, 1.8);
+const LANE_END = cam(798, 615, 1.25);
+const ALL_WINDOWS_S02 = { B: 1, C: 1, D: 1, F: 1 };
+
+const CHOICES = ["Leave it to each family", "Ban it completely", "Something in between"];
+const Choices: React.FC<{ ops: number[] }> = ({ ops }) => (
+  <>
+    {CHOICES.map((c, i) => (
+      <Tag key={c} x={1340} y={170 + i * 116} op={ops[i]}>
+        {c}
+      </Tag>
+    ))}
+  </>
+);
+
+const RATIO = "the study's ratio; four of the twenty drawn hats, asserted in code";
+
+const PegsPicture: React.FC<{ c: Cam; fades: number[]; counterOp: number; labelOp: number }> = ({ c, fades, counterOp, labelOp }) => {
+  const gone = fades.filter((v) => v >= 0.5).length;
+  const left = 20 - gone;
+  if (GONE_X.length * 5 !== 20 || left < 16) throw new Error("hat count does not match 'About 1 in 5'");
+  return (
+    <>
+      <Pegs cam={c} fades={fades} />
+      {counterOp > 0.01 ? (
+        <Tag x={960} y={104} op={counterOp} size={72}>
+          <div data-counter="hats" data-total="20">
+            {left}
+          </div>
+        </Tag>
+      ) : null}
+      <Tag x={960} y={545} op={labelOp} size={60} fixed={RATIO}>
+        About 1 in 5 left
+      </Tag>
+    </>
+  );
+};
+const PEGS_DONE = <PegsPicture c={FULL} fades={[1, 1, 1, 1]} counterOp={1} labelOp={1} />;
+
+/** Labels of the two kitchens: each stays with its own wall, and sits under its half when both are seen. */
+const KitchenLabels: React.FC<{ c: Cam; amish: number; menn: number; same: number }> = ({ c, amish, menn, same }) => {
+  const u = easeInOutCubic(clamp((2 - c.s) / (2 - FULL.s)));
+  const [ax, ay] = toScreen(c, 825, 668);
+  const [mx, my] = toScreen(c, 1095, 700);
+  const lx = lerp(ax, 500, u);
+  const rx = lerp(Math.max(mx, 410), 1420, u);
+  const inFrame = (x: number) => clamp((x - 270) / 120) * clamp((1650 - x) / 120);
+  return (
+    <>
+      <Tag x={lx} y={lerp(Math.min(ay, 975), 975, u)} op={amish * inFrame(lx)} size={46}>
+        Old Order Amish
+      </Tag>
+      <Tag x={rx} y={lerp(Math.min(my, 975), 975, u)} op={menn * inFrame(rx)} size={46}>
+        Old Order Mennonites
+      </Tag>
+      <Tag x={960} y={112} op={same} size={52}>
+        Same tool
+      </Tag>
+    </>
+  );
+};
+
+const ALL_LAMPS = LAMPS.map(() => 1);
+// a fixed scatter, so that the board fills from all over
+const LAMP_ORDER = LAMPS.map((_, i) => (i * 17 + 5) % LAMPS.length);
+const BUSINESS = [4, 8, 17];
+const BOARD_END = cam(960, 540, 1.08);
+
+// ===================================================================== s01
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+  const fPick = at("She picks up");
+  // the call goes to and fro between the first two houses
+  const leg = frame / 40;
+  const call = Math.floor(leg) % 2 === 0 ? leg % 1 : 1 - (leg % 1);
+  const tStart = fPick + 8;
+  const third = frame < tStart ? -1 : progress(frame, tStart, 48);
+  const lit = fadeIn(frame, tStart + 48, 14);
+  const fWhat = at("What happens");
+  const c = camPath(frame, [
+    [0, cam(960, 570, 1.08)],
+    [fPick + 12, cam(960, 610, 1.17)],
+    [fPick + 80, cam(1500, 620, 1.72)],
+    [fWhat, cam(1500, 620, 1.72)],
+    [fWhat + 75, cam(1520, 625, 1.8)],
+  ]);
+  return (
+    <Stage>
+      <Houses cam={c} call={easeInOutCubic(call)} third={third} lit={lit} />
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===================================================================== s02
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const fYear = at("This was around", { end: true });
+  const fFour = at("Four");
+  const fWire = at("one wire");
+  const fAny = at("anyone on it");
+  const fSome = at("Some of them");
+  const fVisit = at("visiting");
+  const fApart = at("staying apart");
+  const fCommunity = at("Christian community");
+
+  const c = camPath(frame, [
+    [0, cam(960, 540, 1.13)],
+    [fFour - 20, cam(960, 540, 1.1)],
+    [fFour + 45, cam(1000, 470, 1.22)],
+    [fSome, cam(1000, 470, 1.22)],
+    [fSome + 48, cam(1600, 510, 2.1)],
+    [fCommunity + 18, cam(1600, 510, 2.1)],
+    [fCommunity + 66, cam(1240, 800, 1.75)],
+    [fApart - 10, cam(1240, 800, 1.75)],
+    [fApart + 45, LAND_END_S02],
+  ]);
+  const farms = {
+    B: fadeIn(frame, 6, 14),
+    C: fadeIn(frame, 100, 12),
+    D: fadeIn(frame, fFour + 6, 12),
+    F: fadeIn(frame, fWire + 4, 12),
+  };
+  const wires = {
+    BC: progress(frame, 46, 56),
+    CD: progress(frame, fFour - 36, 42),
+    BF: progress(frame, fFour - 4, fWire - fFour + 8),
+  };
+  // one call, heard along the whole line
+  const calls: [LineId, number][] = [];
+  const q = progress(frame, fAny, 46);
+  if (q > 0 && q < 1) calls.push(["BF", q], ["BC", q], ["CD", q]);
+  const flare = Math.sin(Math.PI * progress(frame, fAny + 36, 30));
+  const tagsOut = fadeOut(frame, fSome - 8, 10);
+  return (
+    <Stage>
+      <Land cam={c} farms={farms} wires={wires} calls={calls} flare={flare} steps={16 * progress(frame, fVisit, 66)} />
+      <Tag x={440} y={130} op={fadeIn(frame, fYear, 10) * tagsOut} size={52} fixed="the year, spoken by the narrator">
+        About 1910
+      </Tag>
+      <Tag x={1180} y={130} op={fadeIn(frame, fWire, 10) * tagsOut} size={52}>
+        One wire, many houses
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===================================================================== s03
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const fDiff = at("diffusion");
+  const fQuick = at("quick");
+  const fAgree = at("Agreeing");
+  const fBy = at("By one Amish");
+  const fQuarrel = at("quarrel");
+  const fEnded = at("ended up");
+  const fFront = at("front");
+
+  // the camera goes with the light: to the far left farm, then to the far right one
+  const c = camPath(frame, [
+    [0, LAND_END_S02],
+    [36, cam(560, 450, 1.7)],
+    [46, cam(560, 450, 1.7)],
+    [86, cam(1500, 450, 1.7)],
+    [96, cam(1500, 450, 1.7)],
+    [136, LAND_END_S02],
+    [fBy, LAND_END_S02],
+    [fBy + 50, cam(960, 500, 1.16)],
+    [fEnded - 8, cam(960, 500, 1.16)],
+    [fFront + 10, LAND_END_S03],
+    [at("church", { end: true }), LAND_END_S03],
+  ]);
+  const out = (i: number) => 1 - progress(frame, fQuarrel + i * 9, 9);
+  const farms = {
+    A: fadeIn(frame, 30, 12) * out(0),
+    B: out(1),
+    C: out(2),
+    D: out(3),
+    E: fadeIn(frame, 76, 12) * out(4),
+    // one family's farmhouse lights again
+    F: Math.max(out(5), fadeIn(frame, fFront, 10)),
+  };
+  const wires = { BC: 1, CD: 1, BF: 1, BA: progress(frame, 4, 28), DE: progress(frame, 44, 34) };
+  const calls: [LineId, number][] = [];
+  const q = progress(frame, fQuick - 4, 30);
+  if (q > 0 && q < 1) (Object.keys(LINES) as LineId[]).forEach((k) => calls.push([k, q]));
+  const dusk = easeInOutCubic(progress(frame, fAgree, 46));
+  return (
+    <Stage>
+      <Land
+        cam={c}
+        farms={farms}
+        wires={wires}
+        wireAmt={1 - progress(frame, fQuarrel, 50)}
+        calls={calls}
+        flare={Math.max(Math.sin(Math.PI * progress(frame, fQuick + 14, 26)), fadeIn(frame, fFront, 14))}
+        dusk={dusk}
+        steps={16 * (1 - progress(frame, 0, 24))}
+      />
+      <Tag x={960} y={130} op={fadeIn(frame, fDiff, 10) * fadeOut(frame, fBy - 6, 10)} size={60}>
+        Diffusion
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===================================================================== s04
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const fLeave = at("leave the telephone");
+  const fBan = at("ban it");
+  const fMid = at("something in between");
+  const c = camPath(frame, [
+    [0, cam(960, 540, 1.08)],
+    [96, MEET_END],
+  ]);
+  return (
+    <Stage>
+      <Meeting cam={c} />
+      <Choices ops={[fadeIn(frame, fLeave, 10), fadeIn(frame, fBan, 10), fadeIn(frame, fMid, 10)]} />
+      <From frame={frame}>
+        <Land cam={LAND_END_S03} farms={{ F: 1 }} wires={{}} dusk={1} flare={1} />
+      </From>
+    </Stage>
+  );
+};
+
+// ===================================================================== s05 hold
+const MeetingQuestion: React.FC<{ q: number }> = ({ q }) => (
+  <>
+    <Meeting cam={MEET_END} />
+    <Choices ops={[1, 1, 1]} />
+    <Tag x={1430} y={590} op={q} size={72}>
+      ?
+    </Tag>
+  </>
+);
+
+const s05_hold: React.FC = () => {
+  const { frame } = useScene();
+  return (
+    <Stage>
+      <MeetingQuestion q={fadeIn(frame, 2, 10)} />
+      <CountdownRing size={76} strokeWidth={7} color="#f7eed8" trackColor="rgba(247,238,216,0.3)" />
+    </Stage>
+  );
+};
+
+// ===================================================================== s06 — the shot that carries the film
+// camera stations down the painted lane: [time 0..1, x, y, zoom]
+const WALK: [number, number, number, number][] = [
+  [0, 1506, 590, 2.5],
+  [0.2, 1440, 660, 2.35],
+  [0.4, 1220, 735, 2.05],
+  [0.6, 1110, 820, 1.85],
+  [0.78, 1040, 815, 1.62],
+  [1, 798, 615, 1.25],
+];
+const walkCam = (t: number): Cam => {
+  let i = 0;
+  while (i < WALK.length - 2 && t > WALK[i + 1][0]) i++;
+  const a = WALK[i];
+  const b = WALK[i + 1];
+  const h = b[0] - a[0];
+  const u = clamp((t - a[0]) / h);
+  const value = (k: 1 | 2 | 3) => {
+    const slope = (j: number) => {
+      const p = WALK[Math.max(0, j - 1)];
+      const n = WALK[Math.min(WALK.length - 1, j + 1)];
+      return (n[k] - p[k]) / (n[0] - p[0]);
+    };
+    const u2 = u * u;
+    const u3 = u2 * u;
+    return (
+      (2 * u3 - 3 * u2 + 1) * a[k] + (u3 - 2 * u2 + u) * h * slope(i) + (-2 * u3 + 3 * u2) * b[k] + (u3 - u2) * h * slope(i + 1)
+    );
+  };
+  return cam(value(1), value(2), value(3));
+};
+
+const LanePicture: React.FC<{ c: Cam; shed: number; steps: number; label: number }> = ({ c, shed, steps, label }) => (
+  <>
+    <Lane cam={c} shed={shed} steps={steps} />
+    <Tag x={1310} y={112} op={label} size={56}>
+      A shared shed
+    </Tag>
+  </>
+);
+
+const s06: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fNo = at("no longer");
+  const fHome = at("at home", { offsetSec: -0.55 });
+  const fBut = at("But making");
+  const fShed = at("shed");
+  const fWalk = at("You just have");
+
+  const fThere = at("it's there");
+  const walkFrom = fBut + 8;
+  const t = progress(frame, walkFrom, fShed + 20 - walkFrom);
+  const s = t * t * (3 - 2 * t);
+  // arrived: in to the telephone, then out again as the walker comes
+  const c = camPath(frame, [
+    [fThere - 34, walkCam(s)],
+    [fThere + 10, cam(640, 660, 1.85)],
+    [fWalk - 16, cam(640, 660, 1.85)],
+    [fWalk + 30, LANE_END],
+  ]);
+  const kitchenOut = 1 - easeInOutCubic(progress(frame, fBut + 2, 16));
+  const [nx, ny] = toScreen(KITCHEN_L, 825, 668);
+  const footsteps = 22 * progress(frame, fWalk - 62, durationInFrames - 6 - (fWalk - 62));
+  return (
+    <Stage>
+      <LanePicture c={c} shed={fadeIn(frame, fShed - 4, 16)} steps={footsteps} label={fadeIn(frame, fShed, 10)} />
+      {kitchenOut > 0.001 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: kitchenOut }}>
+          <Kitchens cam={KITCHEN_L} leftPhone={1 - easeInOutCubic(progress(frame, fNo + 6, 26))} />
+          <Tag x={nx} y={ny} op={fadeIn(frame, fHome, 10)} size={52}>
+            Not at home
+          </Tag>
+        </div>
+      ) : null}
+      <From frame={frame}>
+        <MeetingQuestion q={1} />
+      </From>
+    </Stage>
+  );
+};
+
+// ===================================================================== s07
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const fFifth = at("About one in five");
+  const fLeft = at("members left");
+  const fWhether = at("whether to avoid");
+  const fStill = at("People still");
+  const fSome = at("Some families");
+  const fPegs = fFifth - 14;
+
+  // the families who kept their phones: their farms light with their lines, one by one
+  const fRefused = at("refused");
+  const fPhones = at("their phones", { end: true });
+  const kept = { C: fadeIn(frame, fSome, 12), D: fadeIn(frame, fRefused + 10, 12), E: fadeIn(frame, fPhones - 14, 12) };
+  const keptWires = { CD: progress(frame, fSome + 6, 30), DE: progress(frame, fRefused + 14, fPhones - fRefused - 28) };
+  const landOut = easeInOutCubic(progress(frame, fPegs, 14));
+
+  const peg = (x: number) => cam(x, 390, 1.8);
+  const c = camPath(frame, [
+    [0, FULL],
+    [fWhether - 26, FULL],
+    [fWhether + 8, peg(GONE_X[0])],
+    [fWhether + 14, peg(GONE_X[0])],
+    [fWhether + 40, peg(GONE_X[1])],
+    [fWhether + 46, peg(GONE_X[1])],
+    [fWhether + 72, peg(GONE_X[2])],
+    [fWhether + 78, peg(GONE_X[2])],
+    [fWhether + 102, peg(GONE_X[3])],
+    [fStill, peg(GONE_X[3])],
+    [fStill + 42, FULL],
+  ]);
+  const fades = GONE_X.map((_, i) => easeInOutCubic(progress(frame, fFifth + i * 18, 14)));
+  const away = fadeOut(frame, fWhether - 30, 10);
+  const back = fadeIn(frame, fStill + 38, 10);
+  const counterOp = Math.max(fadeIn(frame, fPegs + 8, 10) * away, back);
+  const labelOp = Math.max(fadeIn(frame, fLeft, 10) * away, back);
+  return (
+    <Stage>
+      {frame >= fPegs ? <PegsPicture c={c} fades={fades} counterOp={counterOp} labelOp={labelOp} /> : null}
+      {landOut < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - landOut }}>
+          <Land cam={cam(960, 500, 1.12)} farms={kept} wires={keptWires} dusk={1} />
+        </div>
+      ) : null}
+      <From frame={frame}>
+        <LanePicture c={LANE_END} shed={1} steps={22} label={1} />
+      </From>
+    </Stage>
+  );
+};
+
+// ===================================================================== s08
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const fThem = at("on them");
+  const fLook = at("Look at");
+  const fMenn = at("Mennonites");
+  const fThey = at("They had");
+  const fOrd = at("Ordinary");
+  const fClergy = at("clergy");
+  const fIt = at("It was the same");
+  const fSame = at("same tool");
+
+  const c = camPath(frame, [
+    [0, KITCHEN_L],
+    [fLook - 6, KITCHEN_L],
+    [fMenn + 4, KITCHEN_R],
+    [fThey + 6, KITCHEN_R],
+    [fThey + 48, FULL],
+    [fOrd - 8, FULL],
+    [fOrd + 28, KITCHEN_R_NEAR],
+    [fSame - 2, KITCHEN_R_NEAR],
+    [fSame + 36, FULL],
+  ]);
+  const bare = easeInOutCubic(progress(frame, fClergy + 4, 18)) * (1 - easeInOutCubic(progress(frame, fIt, 16)));
+  const light = fadeIn(frame, fOrd + 14, 14) * fadeOut(frame, fClergy - 8, 12);
+  return (
+    <Stage>
+      <Kitchens cam={c} rightBare={bare} rightLight={light} />
+      <KitchenLabels c={c} amish={fadeIn(frame, fThem, 10)} menn={fadeIn(frame, fMenn, 10) * Math.max(fadeOut(frame, fClergy - 8, 10), fadeIn(frame, fIt + 6, 10))} same={fadeIn(frame, fSame, 10)} />
+      <From frame={frame}>{PEGS_DONE}</From>
+    </Stage>
+  );
+};
+
+// ===================================================================== s09
+const s09: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fRule = at("make a rule");
+  const fTel = at("telephone companies");
+  const fEnc = at("encouraged business");
+  const fBiz = at("business calls");
+  const fChat = at("People chatted");
+  const fNorm = at("norm");
+  const fAmish = at("The Amish phone");
+
+  const hand = cam(1270, 540, 1.9);
+  const card = cam(951, 300, 2);
+  const c = camPath(frame, [
+    [0, hand],
+    [fRule - 4, hand],
+    [fRule + 40, BOARD_END],
+    [fTel - 4, BOARD_END],
+    [fEnc - 2, card],
+    [fChat + 4, card],
+    [fChat + 46, BOARD_END],
+  ]);
+
+  const lamps = LAMPS.map(() => 0);
+  BUSINESS.forEach((l, i) => {
+    lamps[l] = fadeIn(frame, fBiz + i * 14, 8);
+  });
+  const chat = LAMP_ORDER.filter((l) => !BUSINESS.includes(l));
+  const from = fChat + 6;
+  const to = fAmish - 14;
+  chat.forEach((l, i) => {
+    lamps[l] = fadeIn(frame, from + (to - from) * Math.pow(i / chat.length, 0.78), 8);
+  });
+
+  // the rule held: a member still walks from the house to the shed to call
+  const w = progress(frame, fAmish + 4, durationInFrames - 8 - (fAmish + 4));
+  const walked = w * w * (3 - 2 * w);
+
+  const words = fadeIn(frame, fEnc, 10) * fadeOut(frame, fChat - 2, 10);
+  const [wx, wy] = toScreen(c, 950, 158);
+  return (
+    <Stage>
+      <Board cam={c} lamps={lamps} glow={fadeIn(frame, fAmish - 30, 18)} />
+      {words > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: wx,
+            top: wy,
+            transform: "translate(-50%, -50%)",
+            textAlign: "center",
+            fontSize: 32 * c.s,
+            fontWeight: 700,
+            lineHeight: 1.22,
+            color: "#3a2716",
+            opacity: words,
+          }}
+        >
+          <div>Business</div>
+          <div>calls</div>
+          <div>encouraged</div>
+        </div>
+      ) : null}
+      {/* "The Amish phone rule held": the shed again, not the glowing board */}
+      {frame > fAmish - 8 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: fadeIn(frame, fAmish - 8, 12) }}>
+          <Lane cam={FULL} shed={1} house={1} walker={1 - walked} trail={walked} evening={0} />
+        </div>
+      ) : null}
+      <Tag x={420} y={128} op={fadeIn(frame, fNorm, 10)} size={64}>
+        Norm
+      </Tag>
+      <From frame={frame}>
+        <Kitchens cam={FULL} />
+        <KitchenLabels c={FULL} amish={1} menn={1} same={1} />
+      </From>
+    </Stage>
+  );
+};
+
+// ===================================================================== s10
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const fRead = at("You can read");
+  const fClose = at("close enough");
+  const fFar = at("far enough");
+  const fThink = at("think first", { end: true });
+
+  const c = camPath(frame, [
+    [0, FULL],
+    [fRead - 4, cam(660, 700, 1.6)],
+    [fClose + 46, FULL],
+  ]);
+  // the walker waits at the shed door, then goes back to the house
+  const t = progress(frame, fFar - 2, fThink + 44 - fFar);
+  const walker = t * t * (3 - 2 * t);
+  return (
+    <Stage>
+      <Lane cam={c} shed={1} house={1} walker={walker} trail={1} evening={easeInOutCubic(progress(frame, 0, 34))} />
+      <From frame={frame}>
+        <Lane cam={FULL} shed={1} house={1} walker={0} trail={1} evening={0} />
+        <Tag x={420} y={128} op={1} size={64}>
+          Norm
+        </Tag>
+      </From>
+    </Stage>
+  );
+};
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
