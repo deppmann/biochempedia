@@ -6,7 +6,7 @@
 // .listen/<slug>.json) and FAILS for any published lesson in a POLISHED course whose current text
 // has no clip at all in src/data/listen-manifest.json. Lessons with partial coverage are listed as
 // warnings, except in lessons this change touched (scripts/touched-lessons.mjs), where every block must be
-// voiced (2026-12-06: a text change carries its Listen clips in the same PR).
+// voiced, folded answers included (2026-12-06: a text change carries its Listen clips in the same PR).
 // Fix: node scripts/listen-render.mjs --only <slug> (renders, uploads, updates the manifest).
 //
 //   node scripts/check-listen.mjs            # fail on lessons with no clips
@@ -15,6 +15,8 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { POLISHED, waitingForLevelUp } from './listen-courses.mjs';
 import { touchedLessons } from './touched-lessons.mjs';
+import { CUES, SHARED } from '../src/lib/listen-answers.mjs';
+import { hashOf } from '../src/lib/rehype-listen.mjs';
 const { base, slugs: TOUCHED } = touchedLessons(['src/content/lessons']);
 if (!base) console.warn('check-listen: NOTE no git base found (set TOUCHED_BASE); touched lessons are not held to full coverage this run.');
 const WAITING = waitingForLevelUp();
@@ -22,6 +24,7 @@ const WAITING = waitingForLevelUp();
 const strict = process.argv.includes('--strict');
 if (!existsSync('.listen')) { console.error('check-listen: no .listen/ folder. Run `npm run build` first.'); process.exit(1); }
 const manifest = JSON.parse(readFileSync('src/data/listen-manifest.json', 'utf8'));
+for (const text of Object.values(CUES)) if (!(manifest[SHARED] || []).includes(hashOf(text))) console.warn(`check-listen: the line "${text}" before folded answers is not recorded yet (the player leaves it out)`);
 const none = [], partial = [], waiting = [], gaps = [];
 let checked = 0;
 for (const dir of readdirSync('src/content/lessons').sort()) {

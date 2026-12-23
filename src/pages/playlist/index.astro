@@ -152,6 +152,8 @@ import ListenPlayer from '../../components/ListenPlayer.astro';
       wrap.querySelectorAll('[data-lt-only]').forEach((e) => { if (!(e.getAttribute('data-lt-only') || '').split(/\s+/).includes('lesson')) e.remove(); });
       // Simulations, Predict questions and work boxes need the lesson page's scripts, and the player skips
       // them anyway: each becomes one line pointing to it on the lesson page (a run of them, one line).
+      // A folded answer the player reads keeps its words; an equation card in it loses its own (dead) button here.
+      wrap.querySelectorAll('details[data-listen-answer] .eqc-listen').forEach((e) => e.remove());
       const CONTROLS = 'button, input, textarea, select, canvas';
       let last: HTMLElement | null = null;
       for (const el of Array.from(prose.children) as HTMLElement[]) {

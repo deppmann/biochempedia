@@ -12,9 +12,21 @@
      - destroy() takes every listener off again, so the next lesson's player can take over the bar;
      - it returns a few controls (start, pause, resume, next, prev) for the page and the Media Session.
 
+   Folded answers (2026-12-22; the rule and the reasons are in src/lib/listen-answers.mjs). A fold marked
+   data-listen-answer holds the answer to the question just read. When the playlist reaches its first
+   paragraph it goes through three steps, each a sound on the same <audio> element:
+     think   some seconds of silence (data-listen-answer says how many) while the bar counts down under
+             "Think about it". Silence is played, not timed, so a phone with its screen off keeps going.
+             Next, play, "Answer now" or opening the fold goes on at once; back returns to the question.
+             A fold that is already open has no wait.
+     cue     the fold opens, and a short shared clip says "Here's the answer." (skipped if not recorded)
+     say     the paragraph, like any other. The fold stays open.
+   An answer with no recorded clip is not in the playlist, so it costs no wait.
+
    Every switch is still saved on this device under the same keys, so the playlist's lessons all start
    with the switches the listener last chose. */
 import { withoutCitations } from './citations.mjs';
+import { CUE_SEC } from './listen-answers.mjs';
 import { unlockMedia, isPriming } from './media-unlock';
 const RATE_KEY = 'biochempedia:listen:rate';
 const KEYS = {
@@ -29,7 +41,24 @@ const KEYS = {
 const OFF_BY_DEFAULT: Chip[] = ['deeper', 'cite'];
 type Chip = keyof typeof KEYS;
 type Kind = 'say' | 'film' | 'hop';
+/** Where the playlist is inside an item: only an answer has the first two. */
+type Phase = 'think' | 'cue' | 'say';
 const WPM = 131;   // the Kokoro recordings' pace at 1×, measured on the Side Hops' clips (2026-12-03)
+
+/** A clip of silence, made here: `sec` seconds of 8-bit mono WAV. */
+const silences = new Map<number, string>();
+function silenceUrl(sec: number): string {
+  let url = silences.get(sec);
+  if (url) return url;
+  const RATE = 8000, n = Math.round(sec * RATE), b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer);
+  const put = (at: number, t: string) => { for (let i = 0; i < 4; i++) b[at + i] = t.charCodeAt(i); };
+  put(0, 'RIFF'); v.setUint32(4, 36 + n, true); put(8, 'WAVE'); put(12, 'fmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, RATE, true); v.setUint32(28, RATE, true);
+  v.setUint16(32, 1, true); v.setUint16(34, 8, true); put(36, 'data'); v.setUint32(40, n, true);
+  url = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+  silences.set(sec, url);
+  return url;
+}
 
 export interface ListenOptions {
   /** The bar ([data-listen-player]) and the full-window stage ([data-lp-theater]). */
@@ -92,7 +121,7 @@ export function initListen(opts: ListenOptions): ListenControls | null {
   const timers: number[] = [];
   const slug = opts.slug ?? root?.dataset.slug ?? '';
   const clips = new Set(opts.clips ?? (root?.dataset.clips || '').split(' ').filter(Boolean));
-  const BOX = 'blockquote, aside:not([data-sh-card]), [data-listen-skip], .eqc, .design-answer, details';
+  const BOX = 'blockquote, aside:not([data-sh-card]), [data-listen-skip], .eqc, .design-answer, details:not([data-listen-answer])';
   const paras = Array.from(prose.querySelectorAll<HTMLElement>('[data-say]'))
     .filter((el) => /^[0-9a-f]{12}$/.test(el.dataset.say || '') && !el.closest(BOX) && clips.has(el.dataset.say || ''));
   // Side Hop cards are moved into place by LessonTime after this runs, so they are looked up at each build.
@@ -102,6 +131,8 @@ export function initListen(opts: ListenOptions): ListenControls | null {
 
   const $ = (k: string) => player.querySelector<HTMLElement>(`[data-lp="${k}"]`)!;
   const th = (k: string) => theaterEl.querySelector<HTMLElement>(`[data-th="${k}"]`)!;
+  const nowBtn = $('answer') as HTMLButtonElement;
+  const cues: Record<string, string | undefined> = { answer: player.dataset.cueAnswer, way: player.dataset.cueWay };
   const toggleBtn = $('toggle'), kindEl = $('kind'), titleEl = $('title'), leftEl = $('left'), strip = $('strip'), liveEl = $('live');
   const speedSel = $('speed') as HTMLSelectElement;
   const note = root?.querySelector<HTMLElement>('[data-listen-note]') ?? document.createElement('span');
@@ -137,12 +168,17 @@ export function initListen(opts: ListenOptions): ListenControls | null {
     extra?: boolean;
     /** The paragraph without its citations: its clip and length, or nothing left to say. */
     quiet?: { url?: string; sec: number; none?: boolean };
+    /** The fold this paragraph answers from. */
+    fold?: HTMLDetailsElement;
   }
   let items: Item[] = [];
   let idx = -1;
   const explainerOf = (v: HTMLVideoElement) => v.closest<HTMLElement>('#explainer');
   const anchorOf = (v: HTMLVideoElement) => explainerOf(v) || v.closest<HTMLElement>('figure') || v;
   const visible = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest('[hidden], details:not([open])');
+  // A folded answer counts while its fold shows, open or not: the player opens it.
+  const answerFold = (el: HTMLElement) => el.closest<HTMLDetailsElement>('details[data-listen-answer]') ?? undefined;
+  const foldShown = (f: HTMLDetailsElement) => f.getClientRects().length > 0 && !f.closest('[hidden]') && !f.parentElement?.closest('details:not([open])');
   // The opening film sits in a closed <details>: it counts while its row shows.
   const filmShown = (v: HTMLVideoElement) => { const ex = explainerOf(v); return ex ? ex.getClientRects().length > 0 && !ex.closest('[hidden]') : visible(anchorOf(v)) || v.parentElement?.dataset.th === 'stage'; };
   const sectionOf = (el: HTMLElement) => {
@@ -153,12 +189,15 @@ export function initListen(opts: ListenOptions): ListenControls | null {
   const build = () => {
     const out: Item[] = [];
     for (const el of paras) {
-      if (!visible(el)) continue;
+      const fold = answerFold(el);
+      if (fold ? !foldShown(fold) : !visible(el)) continue;
       const q = el.dataset.sayQuiet;
       const quiet = !q ? undefined
         : q === 'none' ? { none: true, sec: 0 }
         : { url: clips.has(q) ? `/listen/${slug}/${q}.mp3` : undefined, sec: words(withoutCitations(el.textContent || '')) / WPM * 60 + 0.35 };
-      out.push({ kind: 'say', el, url: `/listen/${slug}/${el.dataset.say}.mp3`, sec: words(el.textContent || '') / WPM * 60 + 0.35, label: '', section: '', quiet });
+      // An answer's math is longer said than written, so the build counts the words spoken.
+      const n = Number(el.dataset.sayWords) || words(el.textContent || '');
+      out.push({ kind: 'say', el, url: `/listen/${slug}/${el.dataset.say}.mp3`, sec: n / WPM * 60 + 0.35, label: '', section: '', quiet, fold });
     }
     for (const el of new Set(cardsNow())) if (visible(el)) out.push({ kind: 'hop', el, url: el.dataset.shAudio, sec: Number(el.dataset.shSec) || words(el.textContent || '') / WPM * 60, label: el.querySelector('.sh-title')?.textContent?.trim() || 'Side Hop', section: '' });
     for (const v of videos) if (filmShown(v)) out.push({ kind: 'film', el: anchorOf(v), video: v, sec: Number(v.dataset.listenFilmSec) || v.duration || 0, label: v.dataset.listenFilm || 'Film', section: '' });
@@ -166,23 +205,38 @@ export function initListen(opts: ListenOptions): ListenControls | null {
     for (const it of out) { it.section = it.kind === 'say' ? sectionOf(it.el) : ''; it.extra = inDeeper(it.el); }
     const keep = idx >= 0 ? items[idx] : undefined;
     items = out;
-    idx = keep ? items.indexOf(keep) : -1;
+    // By the element, not the object: these are new objects, and a rebuild mid-play (LessonTime's stops, or the seek
+    // bar's own change event on a lesson page) must not lose the place.
+    idx = keep ? items.findIndex((x) => x.kind === keep.kind && x.el === keep.el) : -1;
+    // The part playing has been folded away: stand on the one before it, so what plays next is what comes after it.
+    if (keep && idx < 0) idx = items.filter((x) => follows(x.el, keep.el)).length - 1;
   };
   // Citations off: a paragraph plays its citation-free clip when there is one (else the full clip), and a
   // paragraph that is nothing but citations is skipped.
   const plain = (it: Item) => it.kind === 'say' && !on.cite && !!it.quiet;
   const included = (it?: Item) => !!it && on[it.kind] && (!it.extra || on.deeper) && !(plain(it) && it.quiet!.none);
   const urlOf = (it: Item) => (plain(it) && it.quiet!.url) || it.url;
-  const seconds = (it: Item) => (it.kind === 'film' ? it.sec : plain(it) && it.quiet!.url ? it.quiet!.sec : it.sec) / rate;
+  /** The first paragraph played from its fold: the one the wait and the spoken cue come before. */
+  const leads = (it: Item) => !!it.fold && items.find((x) => x.fold === it.fold && included(x)) === it;
+  const thinkSec = (it: Item) => (leads(it) && !it.fold!.open ? Number(it.fold!.dataset.listenAnswer) || 0 : 0);
+  const cueUrl = (it: Item) => (leads(it) ? cues[it.fold!.dataset.listenCue || 'answer'] || undefined : undefined);
+  const spoken = (it: Item) => (it.kind === 'film' ? it.sec : plain(it) && it.quiet!.url ? it.quiet!.sec : it.sec) / rate;
+  /** With the wait and the cue before an answer. The wait is not sped up: thinking takes as long as it takes. */
+  const seconds = (it: Item) => spoken(it) + (it.fold ? thinkSec(it) + (cueUrl(it) ? CUE_SEC / rate : 0) : 0);
 
   // ---- time left and the strip ------------------------------------------------------------------------
   const audio = opts.audio ?? new Audio();
   audio.preload = 'auto';
   const prefetch = new Audio();
   prefetch.preload = 'auto';
+  let phase: Phase = 'say';
   const leftOfCurrent = () => {
     const it = items[idx];
     if (!it) return 0;
+    if (phase !== 'say') {
+      const now = audio.duration ? Math.max(0, audio.duration - audio.currentTime) : phase === 'think' ? thinkSec(it) : CUE_SEC;
+      return phase === 'think' ? now + (cueUrl(it) ? CUE_SEC / rate : 0) + spoken(it) : now / rate + spoken(it);
+    }
     if (it.kind === 'film' && it.video) return Math.max(0, (it.video.duration || it.sec) - it.video.currentTime) / rate;
     if (audio.src && audio.duration) return Math.max(0, (audio.duration - audio.currentTime) / rate);
     return seconds(it);
@@ -216,7 +270,7 @@ export function initListen(opts: ListenOptions): ListenControls | null {
       const s = document.createElement('span');
       s.className = `bp-seg bp-${it.kind}${i === idx ? ' is-now' : ''}${i < idx ? ' is-done' : ''}`;
       s.style.flexGrow = String(Math.max(2, seconds(it)));
-      s.title = it.kind === 'film' ? `Film: ${it.label}` : it.kind === 'hop' ? `Side Hop: ${it.label}` : it.section || 'Narration';
+      s.title = it.kind === 'film' ? `Film: ${it.label}` : it.kind === 'hop' ? `Side Hop: ${it.label}` : it.fold ? 'Answer' : it.section || 'Narration';
       s.addEventListener('click', () => playAt(i, false));
       strip.appendChild(s);
     });
@@ -237,12 +291,22 @@ export function initListen(opts: ListenOptions): ListenControls | null {
     tell();
   };
   const setNow = (kind: string, title: string) => { kindEl.textContent = kind; titleEl.textContent = title; };
+  // The countdown before an answer, in the bar: whole seconds, and a line that fills.
+  const thinkLeft = () => Math.max(1, Math.ceil((audio.duration || Number(items[idx]?.fold?.dataset.listenAnswer) || 0) - audio.currentTime));
+  const thinkLine = () => `Answer in ${thinkLeft()}`;
+  const drawPhase = () => {
+    player.classList.toggle('is-thinking', phase === 'think');
+    nowBtn.hidden = phase !== 'think';
+    if (phase === 'think') player.style.setProperty('--lp-think', String(audio.duration ? Math.min(1, audio.currentTime / audio.duration) : 0));
+  };
   const showItem = () => {
     const it = items[idx];
     if (!it) return;
     window.setTimeout(drawPos, 0);
     const n = items.filter((x, i) => x.kind === 'say' && included(x) && i <= idx).length;
-    if (it.kind === 'say') setNow(`Narration · ${n} of ${countOf('say')}`, it.section || lessonTitle);
+    drawPhase();
+    if (phase === 'think') setNow('Think about it', thinkLine());
+    else if (it.kind === 'say') setNow(`${it.fold ? 'Answer' : 'Narration'} · ${n} of ${countOf('say')}`, it.section || lessonTitle);
     else if (it.kind === 'hop') setNow('Side Hop', it.label);
     else setNow(`Film · ${clock(it.sec)}`, it.label);
     strip.querySelectorAll('.bp-seg').forEach((s) => s.classList.remove('is-now'));
@@ -310,6 +374,8 @@ export function initListen(opts: ListenOptions): ListenControls | null {
     window.clearTimeout(nextTimer);
     audio.onended = audio.onerror = null;
     audio.pause();
+    phase = 'say';
+    drawPhase();
     const it = items[idx];
     if (it?.video && !it.video.paused) { byUs = true; it.video.pause(); byUs = false; }
   };
@@ -332,22 +398,59 @@ export function initListen(opts: ListenOptions): ListenControls | null {
     if (i >= items.length) { finish(); return; }
     idx = i;
     const it = items[i], g = gen;
+    if (thinkSec(it) > 0) phase = 'think';
+    else if (cueUrl(it)) phase = 'cue';
     showItem();
     const upcoming = items[nextIncluded(i + 1)];
     if (upcoming?.url) prefetch.src = urlOf(upcoming)!;
     if (it.kind === 'film') { if (theaterOpen() && inStage!.video !== it.video) shrink(true); playFilm(it, g); return; }
     if (theaterOpen()) shrink();
-    mark(it.el);
+    if (phase === 'think') { think(it, g); return; }
+    sayItem(it, g);
+  };
+  /** Play one sound for the current item, then go on. A sound that will not load is passed over. */
+  const sound = (url: string, speed: number, g: number, go: () => void) => {
+    let gone = false;   // a sound that fails reports it twice, as an error and as a refused play
+    const then = () => { if (g === gen && !gone) { gone = true; go(); } };
     setPlaying(true);
-    audio.src = urlOf(it)!;
-    audio.playbackRate = rate;
-    audio.onended = () => { if (g === gen) playAt(i + 1); };
-    audio.onerror = () => { if (g === gen) playAt(i + 1); };   // a missing clip is skipped
+    audio.src = url;
+    audio.playbackRate = speed;
+    audio.onended = then;
+    audio.onerror = then;
     audio.play().catch((err) => {
-      if (g !== gen || !playing) return;
+      if (g !== gen || gone || !playing) return;
       if (err && err.name === 'NotAllowedError') { setPlaying(false); setNow('Paused', 'Press play to listen.'); opts.onBlocked?.(); }
-      else playAt(i + 1);
+      else then();
     });
+  };
+  /** The wait before an answer. Everything that ends it early calls answerNow(). */
+  const think = (it: Item, g: number) => {
+    const sec = thinkSec(it);
+    mark(it.fold!.querySelector<HTMLElement>('summary') ?? it.fold!);
+    announce(`Think about it. The answer comes in ${sec} seconds.`);
+    sound(silenceUrl(sec), 1, g, () => sayItem(it, g));
+    prefetch.src = urlOf(it)!;
+    setNow('Think about it', thinkLine());   // the last clip's position is gone now: the full count
+    drawPhase();
+  };
+  const answerNow = () => { const it = items[idx]; if (phase !== 'think' || !it) return; silence(); sayItem(it, gen); };
+  /** The words themselves: for an answer the fold opens and the spoken cue comes first. */
+  const sayItem = (it: Item, g: number) => {
+    if (it.fold) {
+      const cue = cueUrl(it);
+      it.fold.open = true;
+      if (cue) {
+        phase = 'cue';
+        showItem();
+        mark(it.el);
+        sound(cue, rate, g, () => { phase = 'say'; sound(urlOf(it)!, rate, g, () => playAt(idx + 1)); });
+        return;
+      }
+      phase = 'say';
+      showItem();
+    }
+    mark(it.el);
+    sound(urlOf(it)!, rate, g, () => playAt(idx + 1));   // a missing clip is skipped
   };
   const playFilm = (it: Item, g: number) => {
     const v = it.video!;
@@ -392,6 +495,7 @@ export function initListen(opts: ListenOptions): ListenControls | null {
       p.catch(() => setPlaying(false));
       return;
     }
+    if (phase === 'think') { answerNow(); return; }   // paused to think: play means "I am ready"
     setPlaying(true);
     audio.playbackRate = rate;
     audio.play().catch(() => { if (playing) playAt(idx + 1); });
@@ -455,20 +559,24 @@ export function initListen(opts: ListenOptions): ListenControls | null {
     build();
     // From the item nearest the top of the screen when the reader has scrolled into the lesson.
     const proseTop = prose.getBoundingClientRect().top;
-    const first = proseTop < 0 ? items.find((it) => included(it) && it.el.getBoundingClientRect().bottom > 80) : undefined;
+    const first = proseTop < 0 ? items.find((it) => included(it) && (it.fold && !it.fold.open ? it.fold : it.el).getBoundingClientRect().bottom > 80) : undefined;
     start(first ? first.el : 0);
     toggleBtn.focus({ preventScroll: true });
   }, { signal });
   toggleBtn.addEventListener('click', () => (playing ? pause() : resume()), { signal });
+  nowBtn.addEventListener('click', () => { answerNow(); toggleBtn.focus({ preventScroll: true }); }, { signal });
+  // The reader opens the fold during the wait: they are ready.
+  prose.addEventListener('toggle', (e) => { const f = items[idx]?.fold; if (phase === 'think' && playing && f && e.target === f && f.open) answerNow(); }, { capture: true, signal });
   $('prev').addEventListener('click', () => {
     if (idx < 0) return start(0);
     const it = items[idx];
     // A narration clip more than 3 s in starts over; otherwise go to the item before.
-    if (it.kind !== 'film' && audio.currentTime > 3) { playAt(idx, false); return; }
+    if (it.kind !== 'film' && phase === 'say' && audio.currentTime > 3) { playAt(idx, false); return; }
     const p = nextIncluded(idx - 1, -1);
     playAt(p < 0 ? idx : p, false);
   }, { signal });
-  $('next').addEventListener('click', () => (idx < 0 ? start(0) : playAt(idx + 1, false)), { signal });
+  const next = () => (idx < 0 ? start(0) : phase === 'think' ? answerNow() : playAt(idx + 1, false));
+  $('next').addEventListener('click', next, { signal });
   $('close').addEventListener('click', close, { signal });
   th('shrink').addEventListener('click', () => { shrink(); toggleBtn.focus({ preventScroll: true }); }, { signal });
   th('skip').addEventListener('click', () => { playAt(idx + 1); toggleBtn.focus({ preventScroll: true }); }, { signal });
@@ -476,7 +584,7 @@ export function initListen(opts: ListenOptions): ListenControls | null {
   speedSel.addEventListener('change', () => {
     rate = Number(speedSel.value) || 1;
     try { localStorage.setItem(RATE_KEY, String(rate)); } catch { /* storage blocked */ }
-    audio.playbackRate = rate;
+    if (phase !== 'think') audio.playbackRate = rate;
     const v = items[idx]?.video;
     if (v) v.playbackRate = rate;
     refresh();
@@ -487,6 +595,7 @@ export function initListen(opts: ListenOptions): ListenControls | null {
   let dragging = false;
   const media = (): HTMLMediaElement | null => { const it = items[idx]; return !it ? null : it.video ?? audio; };
   const drawPos = () => {
+    if (phase === 'think') { drawPhase(); const l = thinkLine(); if (playing && titleEl.textContent !== l) titleEl.textContent = l; return; }
     const m = media();
     const d = m && Number.isFinite(m.duration) ? m.duration : (items[idx]?.sec ?? 0);
     const t = m ? m.currentTime : 0;
@@ -496,6 +605,7 @@ export function initListen(opts: ListenOptions): ListenControls | null {
     seekEl.setAttribute('aria-valuetext', `${clock(t)} of ${clock(d)}`);
   };
   const jump = (by: number) => {
+    if (phase === 'think') { if (by > 0) answerNow(); else audio.currentTime = 0; return; }   // ten seconds on is the answer; back starts the wait again
     const m = media();
     if (!m || !Number.isFinite(m.duration)) return;
     m.currentTime = Math.max(0, Math.min(m.duration - 0.1, m.currentTime + by));
@@ -596,9 +706,9 @@ export function initListen(opts: ListenOptions): ListenControls | null {
     state: () => ({
       idx, total: items.filter(included).length, kind: items[idx]?.kind ?? null, playing, rate, on: { ...on },
       theater: theaterOpen(), left: Math.round(timeLeft()), src: audio.src, audioPaused: audio.paused,
-      films: videos.length, reading: idx >= 0 ? (items[idx].kind === 'say' ? (items[idx].el.textContent || '').slice(0, 60) : items[idx].label) : null,
+      films: videos.length, phase, answers: items.filter((it) => it.fold && leads(it)).length, reading: idx >= 0 ? (items[idx].kind === 'say' ? (items[idx].el.textContent || '').slice(0, 60) : items[idx].label) : null,
     }),
-    items: () => items.map((it) => ({ kind: it.kind, sec: Math.round(it.sec), label: it.label || it.section })),
+    items: () => items.map((it) => ({ kind: it.kind, sec: Math.round(it.sec), label: it.label || it.section, answer: !!it.fold })),
   };
   (window as unknown as { __bpListen: unknown }).__bpListen = debug;
 
@@ -606,7 +716,7 @@ export function initListen(opts: ListenOptions): ListenControls | null {
     start: (from = 0, o) => start(from, o?.unlock ?? true),
     pause,
     resume: () => (idx < 0 ? start(0) : resume()),
-    next: () => (idx < 0 ? start(0) : playAt(idx + 1, false)),
+    next,
     prev: () => { if (idx < 0) start(0); else { const p = nextIncluded(idx - 1, -1); playAt(p < 0 ? idx : p, false); } },
     playing: () => playing,
     media: () => [audio, ...videos],
