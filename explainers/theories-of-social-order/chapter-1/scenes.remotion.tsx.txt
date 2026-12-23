@@ -1,0 +1,1163 @@
+// ===== parts.tsx =====
+import React from "react";
+import { Img, staticFile } from "remotion";
+import { easeInOutCubic, lerp, progress } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+export const SANS = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const INK = "#2b231c";
+
+export const ramp = (f: number, start: number, dur = 10) => progress(f, start, dur);
+export const ease = (f: number, start: number, dur = 20) => easeInOutCubic(progress(f, start, dur));
+
+export function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------------------------------------------------------------- camera
+export interface Cam {
+  cx: number;
+  cy: number;
+  s: number;
+}
+export const mixCam = (a: Cam, b: Cam, t: number): Cam => ({ cx: lerp(a.cx, b.cx, t), cy: lerp(a.cy, b.cy, t), s: lerp(a.s, b.s, t) });
+export const toScreen = (c: Cam, x: number, y: number): [number, number] => [(x - c.cx) * c.s + 960, (y - c.cy) * c.s + 540];
+
+export const World: React.FC<{ cam: Cam; children: React.ReactNode }> = ({ cam, children }) => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      transformOrigin: "0 0",
+      transform: `translate(${960 - cam.cx * cam.s}px, ${540 - cam.cy * cam.s}px) scale(${cam.s})`,
+    }}
+  >
+    {children}
+  </div>
+);
+
+export const Plate: React.FC<{ src: string; filter?: string }> = ({ src, filter }) => (
+  <Img data-background="true" src={staticFile(src)} style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, filter }} />
+);
+
+// ---------------------------------------------------------------- objects
+export const Shadow: React.FC<{ x: number; y: number; w: number; h: number; o?: number }> = ({ x, y, w, h, o = 0.42 }) => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: x - w / 2,
+      top: y - h / 2,
+      width: w,
+      height: h,
+      borderRadius: "50%",
+      background: `radial-gradient(ellipse at center, rgba(60,36,16,${o}) 0%, rgba(60,36,16,${o * 0.6}) 45%, rgba(60,36,16,0) 72%)`,
+    }}
+  />
+);
+
+export const deskH = (w: number) => (w * 266) / 258;
+
+/** A desk whose feet stand on (x, bottom). */
+export const Desk: React.FC<{ x: number; bottom: number; w: number; o?: number }> = ({ x, bottom, w, o = 1 }) => {
+  if (o <= 0.005) return null;
+  const h = deskH(w);
+  return (
+    <div data-background="true" style={{ position: "absolute", left: 0, top: 0, opacity: o }}>
+      <Shadow x={x} y={bottom - h * 0.1} w={w * 1.15} h={h * 0.3} />
+      <Img src={staticFile("desk.png")} style={{ position: "absolute", left: x - w / 2, top: bottom - h, width: w, height: h }} />
+    </div>
+  );
+};
+
+/** Where the middle of the desk top lies, for a desk standing on (x, bottom). */
+export const deskTop = (x: number, bottom: number, w: number): [number, number] => [x - w / 2 + w * (118 / 258), bottom - deskH(w) * (1 - 52 / 266)];
+
+export type Tone = "green" | "cream";
+
+/** A folder centred on (x, y). flat: 0 = seen face on, 1 = lying on a surface. */
+export const Folder: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  tone: Tone;
+  turn?: number;
+  squash?: number;
+  o?: number;
+  counted?: string;
+  sheet?: number;
+}> = ({ x, y, w, tone, turn = 0, squash = 0.82, o = 1, counted, sheet = 0 }) => {
+  if (o <= 0.005) return null;
+  const h = (w * 235) / 193;
+  return (
+    <div
+      data-counted={counted}
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - h / 2,
+        width: w,
+        height: h,
+        opacity: o,
+        transform: `scaleY(${squash}) rotate(${turn}deg)`,
+        filter: "drop-shadow(0 3px 2px rgba(50,30,12,0.38))",
+      }}
+    >
+      <Img src={staticFile(tone === "green" ? "folder_green.png" : "folder_cream.png")} style={{ position: "absolute", width: w, height: h }} />
+      {sheet > 0.005 ? (
+        <Img
+          src={staticFile("sheet.png")}
+          style={{ position: "absolute", left: w * 0.1, top: h * 0.4, width: w * 0.76, height: (w * 0.76 * 190) / 262, opacity: sheet }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** A score sheet with one bar; level 0..1 is the height of the bar. */
+export const ScoreSheet: React.FC<{ x: number; y: number; w: number; h: number; level: number; o?: number }> = ({ x, y, w, h, level, o = 1 }) => {
+  if (o <= 0.005) return null;
+  const base = h * 0.86;
+  const bh = h * 0.72 * level;
+  return (
+    <svg
+      data-background="true"
+      width={w}
+      height={h}
+      style={{ position: "absolute", left: x - w / 2, top: y - h / 2, opacity: o, filter: "drop-shadow(0 4px 3px rgba(50,30,12,0.35))" }}
+    >
+      <SvgImg href={staticFile("sheet.png")} x={0} y={0} width={w} height={h} preserveAspectRatio="none" />
+      <rect x={w * 0.08} y={h * 0.07} width={w * 0.83} height={h * 0.84} fill="#F4F3EE" />
+      <rect x={w * 0.31} y={base - bh} width={w * 0.38} height={bh} rx={3} fill="#8d8c88" stroke="#5d5c59" strokeWidth={2} />
+      <path d={`M ${w * 0.14} ${base} L ${w * 0.86} ${base + 1}`} stroke="#4a4945" strokeWidth={3} strokeLinecap="round" />
+    </svg>
+  );
+};
+
+// The lines of desk.png, traced in its own 258 x 266 pixels: table, then chair.
+const DESK_FULL = [
+  "M 5 50 L 146 7 L 234 43 L 92 97 Z",
+  "M 5 50 L 5 63 L 92 113 L 234 52 L 234 43",
+  "M 92 97 L 92 113",
+  "M 17 70 L 17 210",
+  "M 87 112 L 87 249",
+  "M 175 94 L 247 62 L 246 101 L 177 136 Z",
+  "M 106 146 L 170 117 L 230 138 L 165 173 Z",
+  "M 110 150 L 109 222",
+  "M 168 175 L 170 249",
+  "M 232 100 L 241 227",
+];
+const DESK_SMALL = ["M 5 50 L 146 7 L 234 43 L 92 97 Z", "M 17 70 L 17 215", "M 92 100 L 92 249", "M 230 55 L 230 215"];
+
+/** Places that wait for a desk: the desk's own shape as a broken dark line, nothing filled in. */
+export const DeskOutlines: React.FC<{ list: { x: number; bottom: number; w: number; o: number }[] }> = ({ list }) => {
+  const shown = list.filter((d) => d.o > 0.005);
+  if (!shown.length) return null;
+  return (
+    <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+      {shown.map((d, i) => {
+        const h = deskH(d.w);
+        const small = d.w < 120;
+        const k = d.w / 258;
+        return (
+          <g key={i} opacity={d.o}>
+            <g transform={`translate(${d.x - d.w / 2} ${d.bottom - h}) scale(${k})`}>
+              {(small ? DESK_SMALL : DESK_FULL).map((p) => (
+                <path
+                  key={p}
+                  d={p}
+                  fill="none"
+                  stroke="#2c2016"
+                  strokeWidth={small ? 3 : 4.5}
+                  strokeDasharray={small ? "8 5" : "15 9"}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
+            </g>
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+/** A line of chalk drawn by hand from x0 to x1. */
+export const Chalk: React.FC<{ x0: number; x1: number; y: number; draw: number; width?: number }> = ({ x0, x1, y, draw, width = 11 }) => {
+  if (draw <= 0.002) return null;
+  const r = mulberry32(Math.round(x0 * 7 + y));
+  const n = 24;
+  let d = `M ${x0} ${y}`;
+  for (let i = 1; i <= n; i++) d += ` L ${x0 + ((x1 - x0) * i) / n} ${y + (r() - 0.5) * 7}`;
+  return (
+    <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+      <path d={d} pathLength={1} fill="none" stroke="rgba(70,45,22,0.4)" strokeWidth={width + 5} strokeLinecap="round" strokeDasharray={`${draw} 2`} />
+      <path d={d} pathLength={1} fill="none" stroke="#FCF9EF" strokeWidth={width} strokeLinecap="round" strokeDasharray={`${draw} 2`} />
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------- words (screen coordinates)
+export const Tag: React.FC<{
+  x: number;
+  y: number;
+  o: number;
+  size?: number;
+  fixed?: string;
+  /** Point on the thing named; a thin line with a dot runs to it from `from`. */
+  to?: [number, number];
+  from?: [number, number];
+  children: React.ReactNode;
+}> = ({ x, y, o, size = 46, fixed, to, from, children }) => {
+  if (o <= 0.005) return null;
+  return (
+    <>
+      {to && from ? (
+        <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, opacity: o }}>
+          <line x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} stroke={INK} strokeWidth={3.5} />
+          <circle cx={to[0]} cy={to[1]} r={8} fill={INK} stroke="#FBF6E9" strokeWidth={2.5} />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixed}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: "translate(-50%, -50%)",
+          opacity: o,
+          padding: "4px 22px 6px",
+          borderRadius: 16,
+          backgroundColor: "rgba(251,246,233,0.96)",
+          boxShadow: "0 3px 12px rgba(60,40,20,0.22)",
+          fontFamily: SANS,
+          fontSize: size,
+          fontWeight: 600,
+          lineHeight: 1.2,
+          color: INK,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {children}
+      </div>
+    </>
+  );
+};
+
+export const Mark: React.FC<{ x: number; y: number; o: number; size?: number }> = ({ x, y, o, size = 96 }) => (
+  <Tag x={x} y={y} o={o} size={size}>
+    ?
+  </Tag>
+);
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { BrandEnd, BrandTitle, CountdownRing, clamp, fadeIn, fadeOut, lerp, useScene, type SceneMap } from "../../engine/src";
+import {
+  Chalk,
+  Desk,
+  DeskOutlines,
+  Folder,
+  INK,
+  Mark,
+  Plate,
+  ScoreSheet,
+  Shadow,
+  Tag,
+  World,
+  deskH,
+  deskTop,
+  ease,
+  mixCam,
+  mulberry32,
+  ramp,
+  toScreen,
+  type Cam,
+  type Tone,
+} from "./parts";
+
+const DONE = 100000;
+
+const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#e9dcc0", overflow: "hidden" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+/** The last picture of the scene before, lying on top and fading away. */
+const Carry: React.FC<{ frame: number; hold?: number; children: React.ReactNode }> = ({ frame, hold = 0, children }) =>
+  frame >= hold + 14 ? null : (
+    <div data-background="true" style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: "#e9dcc0", opacity: fadeOut(frame, hold, 14) }}>
+      {children}
+    </div>
+  );
+
+// ===========================================================================
+// two.jpg: the two students (s01, s10)
+// ===========================================================================
+const TWO_WIDE: Cam = { cx: 940, cy: 540, s: 1.07 };
+const DESK_L = { x: 240, bottom: 1018, w: 300 };
+const DESK_R = { x: 1480, bottom: 1018, w: 300 };
+
+// The nine painted bars on each sheet: [left, top, width, height] of the first and last bar.
+const BARS: [number[], number[]][] = [
+  [[651, 746, 17, 35], [825, 735, 17, 35]],
+  [[1061, 713, 16, 31], [1217, 701, 16, 31]],
+];
+
+const ScoreBars: React.FC<{ fill: number; ring: number }> = ({ fill, ring }) => (
+  <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+    {BARS.map(([a, b], s) =>
+      Array.from({ length: 9 }, (_, i) => {
+        const t = i / 8;
+        const o = clamp(fill * 9 - i);
+        if (o <= 0) return null;
+        return <rect key={`${s}-${i}`} x={lerp(a[0], b[0], t)} y={lerp(a[1], b[1], t)} width={a[2]} height={a[3]} fill="#55514b" opacity={o * 0.7} />;
+      }),
+    )}
+    {ring > 0.002
+      ? [
+          [747, 758, 122, 48, -3.5],
+          [1147, 722, 112, 43, -4],
+        ].map(([cx, cy, rx, ry, rot]) => (
+          <ellipse
+            key={cx}
+            cx={cx}
+            cy={cy}
+            rx={rx}
+            ry={ry}
+            pathLength={1}
+            fill="none"
+            stroke={INK}
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeDasharray={`${ring} 2`}
+            transform={`rotate(${rot} ${cx} ${cy})`}
+          />
+        ))
+      : null}
+  </svg>
+);
+
+const Two: React.FC<{ cam: Cam; fill?: number; ring?: number; desk?: number; outline?: number }> = ({
+  cam,
+  fill = 0,
+  ring = 0,
+  desk = 1,
+  outline = 1,
+}) => (
+  <World cam={cam}>
+    <Plate src="two.jpg" />
+    <ScoreBars fill={fill} ring={ring} />
+    <Desk {...DESK_L} o={desk} />
+    <DeskOutlines list={[{ ...DESK_R, o: outline }]} />
+  </World>
+);
+
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+  const fReady = at("equally ready");
+  const fSeat = at("gets a seat");
+  const fOther = at("the other");
+  const fScores = at("the scores");
+  const cam = mixCam({ cx: 900, cy: 640, s: 1.3 }, TWO_WIDE, ease(frame, 40, fSeat - 40));
+  return (
+    <Stage>
+      <Two cam={cam} fill={ramp(frame, fReady, 30)} ring={ease(frame, fScores, 24)} desk={fadeIn(frame, fSeat, 12)} outline={fadeIn(frame, fOther, 12)} />
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+// hall.jpg (s02): the folders go in at two doors
+// ===========================================================================
+const HALL_WIDE: Cam = { cx: 960, cy: 540, s: 1.06 };
+const GREEN_FAST = [1, 4, 6];
+const CREAM_FAST = [0, 2, 3, 5, 7];
+const SORT_ORDER = Array.from({ length: 16 }, (_, k) => ({ tone: (k % 2 ? "green" : "cream") as Tone, i: Math.floor(k / 2) }));
+
+interface Kid {
+  tone: Tone;
+  i: number;
+  fast: boolean;
+  slot: number;
+  turnAt: number;
+}
+const KIDS: Kid[] = (() => {
+  let nFast = 0;
+  let nReg = 0;
+  return SORT_ORDER.map((k, order) => {
+    const fast = (k.tone === "green" ? GREEN_FAST : CREAM_FAST).includes(k.i);
+    return { ...k, fast, slot: fast ? nFast++ : nReg++, turnAt: order };
+  });
+})();
+if (KIDS.filter((k) => k.fast && k.tone === "green").length !== 3 || KIDS.filter((k) => k.fast && k.tone === "cream").length !== 5) {
+  throw new Error("s02: the fast class must take 3 green and 5 cream folders");
+}
+if (KIDS.filter((k) => !k.fast).length !== 8) throw new Error("s02: eight folders go to the regular class");
+
+interface HallCues {
+  wake: number;
+  fast: number;
+  algebra: number;
+  sort: number;
+  tracking: number;
+  ready: number;
+}
+const Hall: React.FC<{ f: number; c: HallCues }> = ({ f, c }) => {
+  const cam = mixCam({ cx: 1000, cy: 600, s: 1.22 }, HALL_WIDE, ease(f, 0, 130));
+  const step = 11;
+  const rowsGone = c.sort + 15 * step + 8;
+  const fastTag = toScreen(cam, 1420, 175);
+  const regTag = toScreen(cam, 1070, 300);
+  return (
+    <>
+      <World cam={cam}>
+        <Plate src="hall.jpg" />
+        {KIDS.map((k, n) => {
+          const born = 3 + n * 4.5;
+          const go = c.sort + k.turnAt * step;
+          const sheet = fadeIn(f, c.algebra + n * 4, 8);
+          const col = k.slot % 4;
+          const row = Math.floor(k.slot / 4);
+          const dest = k.fast ? { x: 1315 + col * 66, y: 870 + row * 70, w: 60 } : { x: 1006 + col * 47, y: 655 + row * 47, w: 40 };
+          return (
+            <React.Fragment key={`${k.tone}${k.i}`}>
+              <Folder
+                x={533 + k.i * 98}
+                y={(k.tone === "green" ? 800 : 895) - (1 - fadeIn(f, born, 10)) * 30}
+                w={86}
+                tone={k.tone}
+                squash={0.78}
+                o={fadeIn(f, born, 8) * fadeOut(f, go, 8)}
+                sheet={sheet}
+              />
+              <Folder {...dest} tone={k.tone} squash={0.8} o={fadeIn(f, go + 4, 8)} sheet={1} />
+            </React.Fragment>
+          );
+        })}
+        {(["green", "cream"] as Tone[]).map((tone, j) => {
+          const o = fadeIn(f, c.ready + j * 3, 10);
+          return (
+            <div key={tone} data-background="true" style={{ position: "absolute", left: 0, top: (1 - o) * 30, opacity: o }}>
+              <Folder x={700 + j * 300} y={845} w={200} tone={tone} squash={0.9} sheet={1} />
+            </div>
+          );
+        })}
+      </World>
+      <Tag x={620} y={100} o={fadeIn(f, c.wake) * fadeOut(f, c.fast - 14, 10)} fixed="the place and the year of the study">
+        Wake County, about 2009
+      </Tag>
+      <Tag x={fastTag[0]} y={fastTag[1]} o={fadeIn(f, c.fast)} to={toScreen(cam, 1400, 330)} from={[fastTag[0], fastTag[1] + 34]}>
+        Fast class
+      </Tag>
+      <Tag x={regTag[0]} y={regTag[1]} o={fadeIn(f, c.fast + 14)} to={toScreen(cam, 1135, 440)} from={[regTag[0] + 30, regTag[1] + 34]}>
+        Regular class
+      </Tag>
+      <Tag x={toScreen(cam, 750, 0)[0]} y={toScreen(cam, 0, 719)[1]} o={fadeIn(f, 24) * fadeOut(f, rowsGone - 20, 10)}>
+        Low-income families
+      </Tag>
+      <Tag x={toScreen(cam, 876, 0)[0]} y={Math.min(992, toScreen(cam, 0, 975)[1])} o={fadeIn(f, 32) * fadeOut(f, rowsGone - 20, 10)}>
+        Other families
+      </Tag>
+      <Tag x={760} y={110} o={fadeIn(f, c.tracking)}>
+        Tracking
+      </Tag>
+    </>
+  );
+};
+const HALL_END: HallCues = { wake: 0, fast: 0, algebra: 0, sort: 0, tracking: 0, ready: 0 };
+
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: HallCues = {
+    wake: at("Wake"),
+    fast: at("The fast class"),
+    algebra: at("led to algebra"),
+    sort: at("Sorting students"),
+    tracking: at("tracking"),
+    ready: at("looked just as ready"),
+  };
+  return (
+    <Stage>
+      <Hall f={frame} c={c} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// desks.jpg
+// ===========================================================================
+const FLOOR_CAM: Cam = { cx: 960, cy: 540, s: 1.07 };
+/** quiet: under the hundred, so the window squares recede and desks and folders stand out light. */
+const Floor: React.FC<{ quiet?: boolean }> = ({ quiet }) => (
+  <World cam={FLOOR_CAM}>
+    <Plate src="desks.jpg" filter={quiet ? "contrast(0.5) saturate(1.3) brightness(0.85)" : undefined} />
+  </World>
+);
+
+// ---------------------------------------------------------------- s03: the rule
+const LEVEL = (i: number) => 0.16 + i * 0.115;
+const ARRIVE = [5, 1, 7, 3, 0, 6, 2, 4]; // which slot each score (low to high) lands in first
+
+interface RuleCues {
+  year: number;
+  rule: number;
+  scores: number;
+  estimate: number;
+  anyone: number;
+  seats: number;
+}
+const Rule: React.FC<{ f: number; c: RuleCues }> = ({ f, c }) => (
+  <>
+    <Floor />
+    <Chalk x0={50} x1={1870} y={602} draw={ease(f, c.rule, 30)} />
+    {Array.from({ length: 8 }, (_, i) => {
+      const born = c.scores + ARRIVE[i] * 7;
+      const t = ease(f, c.estimate + i * 3, 30);
+      const u = ease(f, c.anyone + i * 3, 30);
+      const x = lerp(110 + ARRIVE[i] * 230, 110 + i * 230, t);
+      const hop = Math.sin(t * Math.PI) * (i % 2 ? -70 : 70) * (ARRIVE[i] === i ? 0 : 1);
+      const y = lerp(602, i >= 4 ? 320 : 830, u) + hop - (1 - fadeIn(f, born, 10)) * 40;
+      return <ScoreSheet key={i} x={x} y={y} w={150} h={210} level={LEVEL(i)} o={fadeIn(f, born, 8)} />;
+    })}
+    {[4, 5, 6, 7].map((i) => (
+      <Desk key={i} x={110 + i * 230} bottom={574} w={136} o={fadeIn(f, c.seats + (i - 4) * 8, 10)} />
+    ))}
+    <Tag x={470} y={130} o={fadeIn(f, c.year)} fixed="the year of the new rule">
+      New rule, 2010
+    </Tag>
+    <Tag x={470} y={350} o={fadeIn(f, c.anyone)} fixed="the county's cut-off">
+      70% chance or more
+    </Tag>
+  </>
+);
+
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: RuleCues = {
+    year: at("In"),
+    rule: at("new rule"),
+    scores: at("past test scores"),
+    estimate: at("estimate each"),
+    anyone: at("Anyone at"),
+    seats: at("recommended"),
+  };
+  return (
+    <Stage>
+      <Rule f={frame} c={c} />
+      <Carry frame={frame}>
+        <Hall f={DONE} c={HALL_END} />
+      </Carry>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// The hundred (s04, s05_hold, s06)
+// ===========================================================================
+const cell = (i: number) => ({ x: 86 + (i % 20) * 92, y: 270 + Math.floor(i / 20) * 145 });
+const DW = 88;
+const deskBottom = (i: number) => cell(i).y + deskH(DW) / 2;
+
+const shuffled = (seed: number) => {
+  const r = mulberry32(seed);
+  const a = Array.from({ length: 100 }, (_, i) => i);
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(r() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+/** Before the rule: forty of the hundred, scattered, in the order their desks arrive. */
+const BEFORE = shuffled(41).slice(0, 40);
+const BEFORE_RANK = new Map(BEFORE.map((i, k) => [i, k]));
+/** Third year: ten wait, scattered; the other ninety are seated in a wave from the left. */
+const WAIT = new Set(shuffled(7).slice(0, 10));
+const AFTER_ORDER = Array.from({ length: 100 }, (_, i) => i)
+  .filter((i) => !WAIT.has(i))
+  .sort((a, b) => (a % 20) + Math.floor(a / 20) * 0.7 - ((b % 20) + Math.floor(b / 20) * 0.7));
+const AFTER_RANK = new Map(AFTER_ORDER.map((i, k) => [i, k]));
+if (BEFORE_RANK.size !== 40) throw new Error("s04: forty desks before the rule");
+if (AFTER_RANK.size !== 90 || WAIT.size !== 10) throw new Error("s06: ninety seated and ten waiting");
+
+/** One hundred green folders. seat(i) is 0 on the floor, 1 on a desk. */
+const Hundred: React.FC<{
+  name: "before" | "seated";
+  seat: (i: number) => number;
+  born?: (i: number) => number;
+  o?: number;
+  sheet?: (i: number) => number;
+  stir?: (i: number) => number;
+}> = ({ name, seat, born, o = 1, sheet, stir }) =>
+  o <= 0.005 ? null : (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity: o }}>
+      {Array.from({ length: 100 }, (_, i) => {
+        const p = seat(i);
+        const b = born ? born(i) : 1;
+        const { x, y } = cell(i);
+        const [tx, ty] = deskTop(x, deskBottom(i), DW);
+        const on = p >= 0.5;
+        const lift = stir && p === 0 ? Math.sin(stir(i) * Math.PI) * 16 : 0;
+        return (
+          <React.Fragment key={i}>
+            <Desk x={x} bottom={deskBottom(i)} w={DW} o={clamp(p * 2 - 0.0)} />
+            <Folder
+              x={lerp(x, tx, p)}
+              y={lerp(y + 8, ty - 3, p) - Math.sin(p * Math.PI) * 16 - lift}
+              w={lerp(50, 46, p)}
+              tone="green"
+              turn={lerp((i * 37) % 11 - 5, -24, p)}
+              squash={lerp(0.82, 0.7, p)}
+              o={b}
+              counted={`${on ? name : `${name}-rest`} all`}
+              sheet={sheet ? sheet(i) : 0}
+            />
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+
+const CHOICES = [
+  { x: 500, text: "About the same", fixed: undefined },
+  { x: 960, text: "About 60", fixed: "an answer offered to the viewer" },
+  { x: 1400, text: "Close to 90", fixed: "an answer offered to the viewer" },
+];
+const Choices: React.FC<{ o: number[] }> = ({ o }) => (
+  <>
+    {CHOICES.map((ch, k) => (
+      <Tag key={ch.text} x={ch.x} y={958} o={o[k]} fixed={ch.fixed}>
+        {ch.text}
+      </Tag>
+    ))}
+  </>
+);
+
+interface AskCues {
+  before: number;
+  third: number;
+  expect: number;
+  same: number;
+  sixty: number;
+  ninety: number;
+}
+const Ask: React.FC<{ f: number; c: AskCues; thirdOut: number }> = ({ f, c, thirdOut }) => {
+  const deskAt = (i: number) => (BEFORE_RANK.has(i) ? ramp(f, c.before + BEFORE_RANK.get(i)! * 2.4, 7) : 0);
+  const nSeated = Array.from({ length: 100 }, (_, i) => deskAt(i)).filter((p) => p >= 0.5).length;
+  return (
+    <>
+      <Floor quiet />
+      <Hundred
+        name="before"
+        seat={deskAt}
+        born={(i) => fadeIn(f, 4 + (i % 20) * 2 + Math.floor(i / 20) * 3, 10)}
+        stir={(i) => ramp(f, c.expect + (i % 20) * 2, 20)}
+      />
+      <Tag x={520} y={130} o={fadeIn(f, c.before) * fadeOut(f, c.same - 14, 10)}>
+        <span>{"Before: "}</span>
+        <span data-counter="before" data-total="100">
+          {nSeated}
+        </span>
+        <span>{" of "}</span>
+        <span data-counter="all">100</span>
+      </Tag>
+      <Tag x={1180} y={130} o={fadeIn(f, c.third) * fadeOut(f, thirdOut, 10)}>
+        Third year of the rule
+      </Tag>
+      <Mark x={1590} y={130} o={fadeIn(f, c.expect)} />
+      <Choices o={[fadeIn(f, c.same), fadeIn(f, c.sixty), fadeIn(f, c.ninety)]} />
+    </>
+  );
+};
+const ASK_END: AskCues = { before: 0, third: 0, expect: 0, same: 0, sixty: 0, ninety: 0 };
+
+const s04: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const c: AskCues = {
+    before: at("Before the rule"),
+    third: at("By the third year"),
+    expect: at("how many would"),
+    same: at("About the same"),
+    sixty: at("same about"),
+    ninety: at("or close"),
+  };
+  return (
+    <Stage>
+      <Ask f={frame} c={c} thirdOut={durationInFrames - 12} />
+      <Carry frame={frame}>
+        <Rule f={DONE} c={{ year: 0, rule: 0, scores: 0, estimate: 0, anyone: 0, seats: 0 }} />
+      </Carry>
+    </Stage>
+  );
+};
+
+const s05_hold: React.FC = () => (
+  <Stage>
+    <Ask f={DONE} c={ASK_END} thirdOut={0} />
+    <CountdownRing size={76} strokeWidth={7} color="#FBF6E9" trackColor="rgba(43,35,28,0.45)" />
+  </Stage>
+);
+
+// ---------------------------------------------------------------- s06: the shot that carries the film
+interface YearCues {
+  scores: number;
+  rule: number;
+  wave: number;
+  before: number;
+  mates: number;
+  closed: number;
+}
+const Years: React.FC<{ f: number; c: YearCues }> = ({ f, c }) => {
+  const oldOut = c.rule - 30;
+  const seat = (i: number) => (AFTER_RANK.has(i) ? ramp(f, c.wave + AFTER_RANK.get(i)! * 1.4, 7) : 0);
+  const nSeated = Array.from({ length: 100 }, (_, i) => seat(i)).filter((p) => p >= 0.5).length;
+  const oldO = fadeOut(f, oldOut, 15);
+  const pair = fadeIn(f, c.mates, 12);
+  const gap = fadeIn(f, c.closed, 14);
+  return (
+    <>
+      <Floor quiet />
+      {oldO > 0.005 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: oldO }}>
+          <Hundred name="before" seat={(i) => (BEFORE_RANK.has(i) ? 1 : 0)} sheet={(i) => fadeIn(f, c.scores + (i % 20) * 2, 8)} />
+        </div>
+      ) : null}
+      {f >= c.rule ? <Hundred name="seated" seat={seat} born={() => 1} o={fadeIn(f, c.rule, 16)} /> : null}
+
+      <Tag x={960} y={130} o={nSeated > 0 ? fadeIn(f, c.wave, 8) : 0}>
+        {nSeated >= 90 ? <span>{"About "}</span> : null}
+        <span data-counter="seated" data-total="100">
+          {nSeated}
+        </span>
+        <span>{" of "}</span>
+        <span data-counter="all">100</span>
+      </Tag>
+      <Tag x={330} y={130} o={fadeIn(f, c.before)} size={40} fixed="the share before the rule, a study value with no folders beside it">
+        Before: 40 of 100
+      </Tag>
+
+      {/* one green and one cream folder with the same sheet: the gap, and then its closing */}
+      <div data-background="true" style={{ position: "absolute", inset: 0, opacity: pair }}>
+        <Desk x={810} bottom={1064} w={132} />
+        <Folder x={deskTop(810, 1064, 132)[0]} y={deskTop(810, 1064, 132)[1] - 6} w={70} tone="cream" turn={-20} squash={0.74} sheet={1} />
+        <DeskOutlines list={[{ x: 1110, bottom: 1064, w: 132, o: 1 - gap }]} />
+        <Desk x={1110} bottom={1064} w={132} o={gap} />
+        <Folder
+          x={lerp(1110, deskTop(1110, 1064, 132)[0], gap)}
+          y={lerp(1012, deskTop(1110, 1064, 132)[1] - 6, gap)}
+          w={70}
+          tone="green"
+          turn={lerp(0, -20, gap)}
+          squash={lerp(0.85, 0.74, gap)}
+          sheet={1}
+        />
+      </div>
+    </>
+  );
+};
+
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const fRule = at("Under the rule");
+  const c: YearCues = {
+    scores: at("scores had been"),
+    rule: fRule,
+    wave: at("seats followed"),
+    before: Math.max(at("once spent"), at("seats followed") + 130),
+    mates: at("than schoolmates"),
+    closed: at("gap closed"),
+  };
+  const chosen = fadeOut(frame, c.scores - 6, 10);
+  return (
+    <Stage>
+      <Years f={frame} c={c} />
+      <Choices o={[fadeOut(frame, 4, 10), fadeOut(frame, 4, 10), chosen]} />
+      <Mark x={1590} y={130} o={fadeOut(frame, 2, 10)} />
+      {chosen > 0.005 ? (
+        <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0, opacity: chosen }}>
+          <ellipse
+            cx={1400}
+            cy={958}
+            rx={190}
+            ry={54}
+            pathLength={1}
+            fill="none"
+            stroke="#FBF6E9"
+            strokeWidth={8}
+            strokeLinecap="round"
+            strokeDasharray={`${ease(frame, 3, 18)} 2`}
+          />
+        </svg>
+      ) : null}
+    </Stage>
+  );
+};
+const YEARS_END: YearCues = { scores: 0, rule: 40, wave: 40, before: 0, mates: 0, closed: 0 };
+
+// ===========================================================================
+// s07: Before and After, the same eight sheets and the same number of desks
+// ===========================================================================
+const DESKS_BEFORE = [1, 3, 4, 7];
+const DESKS_AFTER = [3, 5, 6, 7]; // closer, not perfect: some below the mark still got in
+const LEFT_OUT = [5, 6];
+if (DESKS_BEFORE.length !== DESKS_AFTER.length) throw new Error("s07: the two sides need the same number of desks");
+if (LEFT_OUT.some((i) => DESKS_BEFORE.includes(i))) throw new Error("s07: a left-out sheet has a desk");
+const DESK7 = { bottom: 852, w: 90 };
+
+interface TheoryCues {
+  gap: number;
+  two: number;
+  func: number;
+  sorting: number;
+  fit: number;
+  follow: number;
+  under: number;
+  why: number;
+}
+const Theory: React.FC<{ f: number; c: TheoryCues }> = ({ f, c }) => {
+  const split = ease(f, c.sorting, 24);
+  const sx = (mid: number, i: number) => mid - 378 + i * 108 + (i < 4 ? -18 : 18) * split;
+  const lift = ease(f, c.why, 20);
+  // on "fit lessons" the four highest step up, on both sides alike
+  const step = (i: number) => (i < 4 ? 0 : ease(f, c.fit + (i - 4) * 5, 16) * 40);
+  return (
+    <>
+      <Floor />
+      {Array.from({ length: 8 }, (_, i) => {
+        const born = c.gap + 4 + i * 5;
+        const up = LEFT_OUT.includes(i) ? lift * 30 : 0;
+        return <ScoreSheet key={`b${i}`} x={sx(490, i)} y={620 - up - step(i) - (1 - fadeIn(f, born, 10)) * 30} w={102} h={220} level={LEVEL(i)} o={fadeIn(f, born, 8)} />;
+      })}
+      {DESKS_BEFORE.map((i, k) => (
+        <Desk key={`db${i}`} x={sx(490, i)} {...DESK7} o={fadeIn(f, c.gap + 48 + k * 6, 10)} />
+      ))}
+      <DeskOutlines list={LEFT_OUT.map((i) => ({ x: sx(490, i), ...DESK7, o: fadeIn(f, c.why + 4, 12) }))} />
+
+      {Array.from({ length: 8 }, (_, i) => {
+        const born = c.two + i * 5;
+        return <ScoreSheet key={`a${i}`} x={sx(1430, i)} y={620 - step(i) - (1 - fadeIn(f, born, 10)) * 30} w={102} h={220} level={LEVEL(i)} o={fadeIn(f, born, 8)} />;
+      })}
+      <DeskOutlines
+        list={DESKS_AFTER.map((i, k) => ({ x: sx(1430, i), ...DESK7, o: fadeIn(f, c.follow + k * 6, 10) * fadeOut(f, c.under + k * 7, 10) }))}
+      />
+      {DESKS_AFTER.map((i, k) => (
+        <Desk key={`da${i}`} x={sx(1430, i)} {...DESK7} o={fadeIn(f, c.under + k * 7, 10)} />
+      ))}
+
+      <Tag x={960} y={105} o={fadeIn(f, c.func)} size={56}>
+        Functionalism
+      </Tag>
+      <Tag x={960} y={215} o={fadeIn(f, c.fit)}>
+        Do lessons fit the students?
+      </Tag>
+      <Tag x={490} y={390} o={fadeIn(f, c.gap + 30)}>
+        Before
+      </Tag>
+      <Tag x={1430} y={390} o={fadeIn(f, c.two + 20)}>
+        After
+      </Tag>
+    </>
+  );
+};
+const THEORY_END: TheoryCues = { gap: 0, two: 0, func: 0, sorting: 0, fit: 0, follow: 0, under: 0, why: 0 };
+
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: TheoryCues = {
+    gap: at("Why was there"),
+    two: at("let two"),
+    func: at("Functionalism"),
+    sorting: at("job sorting"),
+    fit: at("fit lessons"),
+    follow: at("seats should"),
+    under: at("Under the rule"),
+    why: at("But why were"),
+  };
+  return (
+    <Stage>
+      <Theory f={frame} c={c} />
+      <Carry frame={frame}>
+        <Years f={DONE} c={YEARS_END} />
+      </Carry>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s08: side_door.jpg
+// ===========================================================================
+const DOOR_CLOSE: Cam = { cx: 625, cy: 712, s: 1.62 };
+const DOOR_SIDE: Cam = { cx: 1000, cy: 568, s: 1.1 };
+
+const Pile: React.FC<{ x: number; y: number; w: number; tone: Tone; o?: number; n?: number }> = ({ x, y, w, tone, o = 1, n = 6 }) =>
+  o <= 0.005 ? null : (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity: o }}>
+      <Shadow x={x} y={y + w * 0.34} w={w * 1.6} h={w * 0.55} />
+      {Array.from({ length: n }, (_, k) => (
+        <Folder key={k} x={x + ((k * 29) % 7) - 3} y={y - k * w * 0.1} w={w} tone={tone} squash={0.55} turn={((k * 41) % 13) - 6} />
+      ))}
+    </div>
+  );
+
+interface PowerCues {
+  theory: number;
+  groups: number;
+  seat: number;
+  loose: number;
+  help: number;
+  fixed: number;
+  shrank: number;
+  families: number;
+  way: number;
+}
+const Power: React.FC<{ f: number; c: PowerCues }> = ({ f, c }) => {
+  const glide = ease(f, c.families, 55);
+  const cam = mixCam(DOOR_CLOSE, DOOR_SIDE, glide);
+  const slide = ease(f, c.loose, 30);
+  const deskX = lerp(575, 990, slide);
+  const wide = ease(f, c.way - 6, 40);
+  return (
+    <>
+      <World cam={cam}>
+        <Plate src="side_door.jpg" />
+        {/* the light at the side door widens */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1510 - lerp(10, 46, wide),
+            top: 272,
+            width: lerp(10, 46, wide),
+            height: 626,
+            opacity: wide,
+            filter: "blur(3px)",
+            background: "linear-gradient(90deg, rgba(255,238,170,0.6) 0%, rgba(255,246,200,0.98) 55%, rgba(255,238,170,0.9) 100%)",
+          }}
+        />
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 1400,
+            top: 890,
+            width: 190,
+            height: 170,
+            opacity: wide,
+            background: "radial-gradient(ellipse at 55% 35%, rgba(255,234,160,0.75) 0%, rgba(255,234,160,0) 68%)",
+          }}
+        />
+
+        <Chalk x0={360} x1={782} y={972} draw={ease(f, c.fixed, 26)} width={8} />
+        {[0, 1, 2, 3, 4].map((k) => (
+          <Folder
+            key={k}
+            x={402 + k * 84}
+            y={970 - (1 - fadeIn(f, c.fixed + 18 + k * 7, 10)) * 26}
+            w={58}
+            tone={k % 2 ? "cream" : "green"}
+            squash={0.72}
+            sheet={1}
+            o={fadeIn(f, c.fixed + 18 + k * 7, 8)}
+          />
+        ))}
+        <Pile x={306} y={1000} w={70} tone="green" o={fadeIn(f, c.groups, 10)} />
+        <Pile x={856} y={1000} w={70} tone="cream" o={fadeIn(f, c.groups + 8, 10)} />
+        <Desk x={deskX} bottom={1032} w={134} o={fadeIn(f, c.seat, 12)} />
+        <Desk x={198} bottom={1032} w={134} o={fadeIn(f, c.shrank, 14)} />
+      </World>
+
+      <Tag x={1540} y={118} o={fadeIn(f, c.theory) * fadeOut(f, c.families, 10)}>
+        Conflict theory
+      </Tag>
+      <Tag x={1500} y={620} o={fadeIn(f, c.loose + 22) * fadeOut(f, c.fixed - 12, 10)} to={toScreen(cam, ...deskTop(deskX, 1032, 134))} from={[1500, 656]}>
+        A loose rule helps some
+      </Tag>
+      <Tag x={toScreen(cam, 975, 0)[0]} y={toScreen(cam, 0, 318)[1]} o={fadeIn(f, c.way, 8)}>
+        Another way in?
+      </Tag>
+    </>
+  );
+};
+const POWER_END: PowerCues = { theory: 0, groups: 0, seat: 0, loose: -1000, help: 0, fixed: 0, shrank: 0, families: 0, way: 0 };
+
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: PowerCues = {
+    theory: at("Conflict theory"),
+    groups: at("groups use"),
+    seat: at("a seat"),
+    loose: at("loose rule"),
+    help: at("help families"),
+    fixed: at("fixed rule"),
+    shrank: at("income gap"),
+    families: at("families with an"),
+    way: at("another way"),
+  };
+  return (
+    <Stage>
+      <Power f={frame} c={c} />
+      <Carry frame={frame}>
+        <Theory f={DONE} c={THEORY_END} />
+      </Carry>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s09: below the mark. Closed piles nobody can count; then more seats
+// ===========================================================================
+interface Heap {
+  x: number;
+  y: number;
+  n: number;
+  desk: boolean;
+}
+// two equal groups (22 folders each) as closed piles: the pile that gets desks is small for both, larger for cream (about 9 to 21 against 18 to 27 in 100 in the study)
+const GREEN_HEAPS: Heap[] = [
+  { x: 330, y: 610, n: 19, desk: false },
+  { x: 660, y: 610, n: 3, desk: true },
+];
+const CREAM_HEAPS: Heap[] = [
+  { x: 1240, y: 610, n: 17, desk: false },
+  { x: 1580, y: 610, n: 5, desk: true },
+];
+
+interface LimitCues {
+  line: number;
+  years: number;
+  below: number;
+  more: number;
+  why: number;
+  grew: number;
+  may: number;
+}
+const Limit: React.FC<{ f: number; c: LimitCues }> = ({ f, c }) => (
+  <>
+    <Floor />
+    <Chalk x0={50} x1={1870} y={258} draw={ease(f, c.line, 30)} />
+    {(
+      [
+        ["green", GREEN_HEAPS, c.years],
+        ["cream", CREAM_HEAPS, c.below],
+      ] as [Tone, Heap[], number][]
+    ).map(([tone, heaps, born]) =>
+      heaps.map((h, k) => {
+        const up = h.desk ? ease(f, c.more + (k % 4) * 6, 20) : 0;
+        const appear = fadeIn(f, born + k * 4, 10);
+        const bottom = h.y + 100;
+        const [tx, ty] = deskTop(h.x, bottom, 250);
+        return (
+          <React.Fragment key={`${tone}${k}`}>
+            <Desk x={h.x} bottom={bottom} w={250} o={h.desk ? fadeIn(f, c.more + (k % 4) * 6, 12) : 0} />
+            <Pile x={lerp(h.x, tx, up)} y={lerp(h.y + 34, ty - 2, up) - (1 - appear) * 30} w={lerp(150, 120, up)} tone={tone} n={h.n} o={appear} />
+          </React.Fragment>
+        );
+      }),
+    )}
+    {Array.from({ length: 7 }, (_, k) => (
+      <Desk key={k} x={300 + k * 220} bottom={1036 - (1 - fadeIn(f, c.grew + k * 6, 12)) * 24} w={150} o={fadeIn(f, c.grew + k * 6, 12)} />
+    ))}
+    <Tag x={960} y={335} o={fadeIn(f, c.below)}>
+      Below the mark
+    </Tag>
+    <Mark x={960} y={560} o={fadeIn(f, c.why)} />
+    <Tag x={900} y={832} o={fadeIn(f, c.grew)}>
+      More seats
+    </Tag>
+    <Mark x={1110} y={832} o={fadeIn(f, c.may)} size={64} />
+  </>
+);
+const LIMIT_END: LimitCues = { line: 0, years: 0, below: 0, more: 0, why: 0, grew: 0, may: 0 };
+
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: LimitCues = {
+    line: at("There's a hint") + 32,
+    years: at("years studied"),
+    below: at("students below"),
+    more: at("got in more"),
+    why: at("researchers"),
+    grew: at("fast classes grew"),
+    may: at("extra seats"),
+  };
+  return (
+    <Stage>
+      <Limit f={frame} c={c} />
+      {/* held so that "Another way in?" stays long enough to read */}
+      <Carry frame={frame} hold={28}>
+        <Power f={DONE} c={POWER_END} />
+      </Carry>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s10: the two again
+// ===========================================================================
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const fBoth = at("Both could");
+  const fLearn = at("learn more");
+  const fWay = at("find another");
+  const fAsk = at("ask what else");
+  const cam = mixCam(TWO_WIDE, { cx: 940, cy: 540, s: 1.08 }, ease(frame, 0, 300));
+  const small = fadeIn(frame, fLearn, 12);
+  const [qx, qy] = toScreen(cam, DESK_L.x, DESK_L.bottom - deskH(DESK_L.w) - 58);
+  return (
+    <Stage>
+      <Two cam={cam} desk={small} outline={fadeIn(frame, fWay, 12)} ring={ease(frame, fAsk, 26)} fill={ramp(frame, fAsk, 30)} />
+      <Mark x={850} y={160} o={fadeIn(frame, fBoth + 6)} size={130} />
+      <Mark x={qx} y={qy} o={small} size={64} />
+      <Carry frame={frame}>
+        <Limit f={DONE} c={LIMIT_END} />
+      </Carry>
+    </Stage>
+  );
+};
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
