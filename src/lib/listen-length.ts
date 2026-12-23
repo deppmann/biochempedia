@@ -13,9 +13,12 @@
    agree:
      narration  words at 131 a minute (WPM there too) plus 0.35 s a paragraph, the pace of the Kokoro
                 recordings. Only the lesson's prose counts: the player reads paragraphs and list items
-                and skips boxes, tables, figures, folds, headings and anything in "Going deeper"
+                and skips boxes, tables, figures, headings and anything in "Going deeper"
                 (src/lib/rehype-listen.mjs). Citations in brackets are left out, as the quiet clips do.
                 A lesson with no recorded clips has no narration to play, so none is counted.
+     answers    a fold that answers a question (src/lib/listen-answers.mjs) is read: its words, as they are
+                spoken, plus the seconds the player waits first and the short line before it. Counted in
+                the narration. Other folds are not read, and are not counted.
      films      durationSec from the lesson's frontmatter (the opening film and `films`), except a film
                 placed in "Going deeper"
      Side Hops  durationSec of each recorded card (src/data/side-hops/<slug>.json), except cards that
@@ -25,8 +28,9 @@
 
    Build time only; each lesson is worked out once. The pure part, listenLengthOf(), imports nothing
    that needs Astro, so a script can test it. */
-import { splitDeeper } from './lesson-time';
+import { splitDeeper } from './lesson-time.ts';
 import { withoutCitations } from './citations.mjs';
+import { isAnswerLabel, thinkSeconds, answerSpeech, CUE_SEC } from './listen-answers.mjs';
 
 /** The recordings' pace at 1x, measured on the Side Hops' clips. Keep equal to WPM in ListenPlayer.astro. */
 const WPM = 131;
@@ -40,6 +44,8 @@ export interface ListenLength {
   hopSec: number;
   films: number;
   hops: number;
+  /** Folded answers read in the narration. */
+  answers: number;
   totalSec: number;
 }
 
@@ -57,8 +63,24 @@ const ATTRS = String.raw`(?:\s+[\w:.-]+(?:=(?:"[^"]*"|'[^']*'|\{[^{}]*\}))?)*\s*
 const SELF_CLOSING = new RegExp(String.raw`<([A-Z][\w.]*)${ATTRS}/>`, 'g');
 const PAIRED = new RegExp(String.raw`<([A-Z][\w.]*)${ATTRS}>[\s\S]*?</\1>`, 'g');
 
+/** The folded answers in one piece of MDX: how many are read, their words, and the seconds before them. */
+export function answersOf(mdx: string): { answers: number; words: number; items: number; waitSec: number } {
+  const out = { answers: 0, words: 0, items: 0, waitSec: 0 };
+  for (const m of mdx.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').matchAll(/<details\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)) {
+    const label = m[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    if (!isAnswerLabel(label)) continue;
+    const n = narrationOf(m[2], answerSpeech);
+    if (!n.items) continue;
+    out.answers += 1;
+    out.words += n.words;
+    out.items += n.items;
+    out.waitSec += thinkSeconds(label) + CUE_SEC;
+  }
+  return out;
+}
+
 /** Prose a listener would hear from one piece of MDX: words and paragraphs, in the player's terms. */
-export function narrationOf(mdx: string): { words: number; items: number } {
+export function narrationOf(mdx: string, say: (t: string) => string = (t) => t): { words: number; items: number } {
   let t = mdx
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')           // JSX comments
     .replace(/```[\s\S]*?```/g, '')                  // code
@@ -81,11 +103,11 @@ export function narrationOf(mdx: string): { words: number; items: number } {
       else entries[entries.length - 1] += ` ${l}`;
     }
     for (const e of entries) {
-      const spoken = withoutCitations(e
+      const spoken = say(withoutCitations(e
         .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
         .replace(/\]\([^)]*\)/g, ']')               // link targets are not spoken
         .replace(/<[^>]+>/g, ' ')                    // inline <sub>, <sup>, <em>
-        .replace(/\{[^{}]*\}/g, ' '));
+        .replace(/\{[^{}]*\}/g, ' ')));
       const n = (spoken.match(/[A-Za-z0-9][A-Za-z0-9'’-]*/g) ?? []).length;
       if (n) { words += n; items += 1; }
     }
@@ -97,14 +119,15 @@ export function narrationOf(mdx: string): { words: number; items: number } {
 export function listenLengthOf(i: ListenInput): ListenLength {
   const { core, deeper } = splitDeeper(i.body);
   const n = i.clips > 0 ? narrationOf(core) : { words: 0, items: 0 };
-  const narrationSec = (n.words / WPM) * 60 + n.items * PER_ITEM;
+  const a = i.clips > 0 ? answersOf(core) : { answers: 0, words: 0, items: 0, waitSec: 0 };
+  const narrationSec = ((n.words + a.words) / WPM) * 60 + (n.items + a.items) * PER_ITEM + a.waitSec;
   // A film is placed with <LessonFilm film={frontmatter.films[n]} />; one placed in "Going deeper" is not played.
   const deeperFilms = new Set([...deeper.matchAll(/frontmatter\.films\[(\d+)\]/g)].map((m) => Number(m[1])));
   const films = [...(i.explainer ? [i.explainer] : []), ...(i.films ?? []).filter((_, k) => !deeperFilms.has(k))];
   const hops = (i.hops ?? []).filter((h) => h.audio && !/^going deeper$/i.test(h.afterHeading.trim()));
   const filmSec = films.reduce((s, f) => s + f.durationSec, 0);
   const hopSec = hops.reduce((s, h) => s + h.audio!.durationSec, 0);
-  return { narrationSec, filmSec, hopSec, films: films.length, hops: hops.length, totalSec: narrationSec + filmSec + hopSec };
+  return { narrationSec, filmSec, hopSec, films: films.length, hops: hops.length, answers: a.answers, totalSec: narrationSec + filmSec + hopSec };
 }
 
 /** "about 19 min", or "under a minute", as the bar says it. */
