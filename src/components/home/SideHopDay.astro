@@ -12,7 +12,8 @@
    The page is built with the build day's five cards, written into a JSON block. When the reader's
    calendar day has moved on since the build, the script fetches that day's five (one small file each,
    /hop-of-the-day/<i>.json) and swaps them in. "Listen" plays here, on this page, and pauses on a second
-   press. No third-party script, nothing stored, nothing sent: only static files are fetched.
+   press. No third-party script and nothing stored: only static files are fetched. (A press here is counted
+   by name, "Home: Side Hop", with no card and nothing about the reader: src/lib/count-clicks.ts.)
    Styled like the lesson page's Side Hop cards (LessonStories.astro): the same warm tint, mono kicker and AI pill.
 
    COMPACT UNTIL ASKED (2026-12-04, Chris: "keep the homepage clean"). With scripts the card starts as a
@@ -174,8 +175,15 @@ const pane = (key: string, k: number) => (multi ? { 'data-subj-pane': key, 'data
       if (a.paused) a.play().catch((err: Error) => { if (a === audio && err?.name !== 'AbortError') location.href = a.src; }); else a.pause();
     });
 
+    /** Where the card is, in words. A surprise is an extra: it never changes "of 5" (2026-12-23). */
+    function place(k: number): string {
+      if (slots[k].surprise) return 'A surprise';
+      const own = slots.filter((s) => !s.surprise);
+      return `${own.indexOf(slots[k]) + 1} of ${own.length}`;
+    }
+
     // ---- drawing a card ----
-    function fill(h: DayHop, n: number, of: number) {
+    function fill(h: DayHop, where: string) {
       q('kind').textContent = h.kind;
       q('title').textContent = h.title;
       q('text').textContent = h.text;
@@ -189,8 +197,8 @@ const pane = (key: string, k: number) => (multi ? { 'data-subj-pane': key, 'data
       q<HTMLAnchorElement>('lesson').href = h.lesson.href;
       q('lt').textContent = h.lesson.title;
       q('course').textContent = ` (${h.lesson.course})`;
-      card.setAttribute('aria-label', `${n} of ${of}: ${h.title}`);
-      q('count').textContent = `${n} of ${of}`;
+      card.setAttribute('aria-label', `${where}: ${h.title}`);
+      q('count').textContent = where;
       pose(h.pose);
     }
 
@@ -200,7 +208,7 @@ const pane = (key: string, k: number) => (multi ? { 'data-subj-pane': key, 'data
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'shc-dot' + (s.surprise ? ' is-surprise' : '');
-        b.setAttribute('aria-label', `Side Hop ${k + 1} of ${slots.length}: ${s.hop.title}`);
+        b.setAttribute('aria-label', `Side Hop, ${place(k)}: ${s.hop.title}`);
         if (k === cur) b.setAttribute('aria-current', 'true');
         b.addEventListener('click', () => go(k));
         dots.append(b);
@@ -213,9 +221,9 @@ const pane = (key: string, k: number) => (multi ? { 'data-subj-pane': key, 'data
       const done = () => {
         const s = slots[cur];
         const onDot = dots.contains(document.activeElement);
-        fill(s.hop, cur + 1, slots.length);
+        fill(s.hop, place(cur));
         drawDots();
-        q('live').textContent = `Side Hop ${cur + 1} of ${slots.length}: ${s.hop.title}`;
+        q('live').textContent = `Side Hop, ${place(cur)}: ${s.hop.title}`;
         if (onDot) refocusDot();
         say(bubbleFor(s.hop, why));
         hop();
@@ -323,7 +331,7 @@ const pane = (key: string, k: number) => (multi ? { 'data-subj-pane': key, 'data
         p.hops = hs as DayHop[];
         slots = p.hops.map((hop) => ({ hop, surprise: false }));
         cur = 0;
-        fill(slots[0].hop, 1, slots.length);
+        fill(slots[0].hop, place(0));
         drawDots();
       }).catch(() => { /* keep the built cards */ });
     }
@@ -339,7 +347,7 @@ const pane = (key: string, k: number) => (multi ? { 'data-subj-pane': key, 'data
       catchUp(pool);
     });
 
-    if (pool !== built.pools[0]) { fill(slots[0].hop, 1, slots.length); drawDots(); }
+    if (pool !== built.pools[0]) { fill(slots[0].hop, place(0)); drawDots(); }
     catchUp(pool);
   }
 </script>

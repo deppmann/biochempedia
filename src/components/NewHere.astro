@@ -1,0 +1,31 @@
+---
+/* One line for a reader who lands on a film or a lesson from somewhere else (2026-12-23). Most visitors
+   arrive this way, often from a ChatGPT answer, and nothing near the top said what the site is.
+
+   Shown only when this device has no record of a lesson or a film here and the visitor did not come from
+   another page of the site; so it goes away by itself after one page. The inline script decides before
+   anything under it is drawn, so nothing jumps. Without scripts, or with storage blocked, it stays hidden:
+   the page is complete without it. */
+---
+
+<p class="new-here" hidden><strong>New here?</strong> STEMhop is free: short lessons and films at every level, with no account. <a href="/">Look around</a></p>
+<script is:inline>
+  (function (p) {
+    try {
+      if (document.referrer && new URL(document.referrer).host === location.host) return;
+      var g = JSON.parse(localStorage.getItem('biochempedia:progress:v1') || 'null');
+      var f = JSON.parse(localStorage.getItem('biochempedia:films:v1') || 'null');
+      var any = function (o) { return !!o && typeof o === 'object' && Object.keys(o).length > 0; };
+      if ((g && (g.last || any(g.lessons) || any(g.items))) || (f && (any(f.w) || any(f.p)))) return;
+      p.hidden = false;
+    } catch (e) { /* storage blocked: say nothing */ }
+  })(document.currentScript.previousElementSibling);
+</script>
+
+<style>
+  .new-here { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink-soft); }
+  .new-here[hidden] { display: none; }
+  .new-here strong { color: var(--ddp-color-ink); }
+  .new-here a { color: var(--ddp-color-accent); font-weight: 600; }
+  @media print { .new-here { display: none; } }
+</style>
