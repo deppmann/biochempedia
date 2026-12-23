@@ -1499,8 +1499,8 @@ class S13Close(SpokenScene):
         tag = scope_tag("schematic")
         self.add(lad, brain, tag)
 
-        # Rung 0 on "mr" (scene start)
-        self.at("mr")
+        # Rung 0 on "mri" (scene start)
+        self.at("mri")
         self.play(FadeIn(lad.fill(0, "Streets for structure, trucks for activity")), run_time=0.55)
 
         # Rung 1 + ICE BLUE contours on "maps"
