@@ -934,7 +934,7 @@ class S06ColReadout(SpokenScene):
         # Plot at right with GOLD live trace ALREADY moving (never an empty axes frame)
         P = Plot(box=(-0.4, 5.9, -1.85, 1.9), xr=(0, 14), yr=(0, 1.35),
                  xticks=[(0, "0"), (7, "7"), (14, "14")], yticks=[],
-                 xlabel="time (schematic)", ylabel="BOLD signal",
+                 xlabel="seconds after task starts (schematic)", ylabel="BOLD signal",
                  color=GREY, size=22, label_size=24)
         rest_line = P.hline(0.30, label="rest level", color=TEXT, size=22, dashed=True)
 
@@ -1333,88 +1333,32 @@ def _fit_ols(x, y):
 class S11GradSamples(SpokenScene):
     def construct(self):
         badge = level_badge(3)
-        corner_chip = chip("brain measure", color=GOLD, size=22, pad=0.14).move_to([4.6, 2.85, 0])
         tag = scope_tag("schematic")
-        self.add(badge, corner_chip, tag)
+        self.add(badge, tag)
 
-        # Compute two genuine n=25 samples (same tiny true slope 0.08) that genuinely point opposite ways
-        rng1 = np.random.default_rng(24)
-        x1 = rng1.normal(0.0, 1.0, 25)
-        y1 = 0.08 * x1 + rng1.normal(0.0, 1.0, 25)
+        img = ImageMobject("media/real_fmri_crop.png")
+        img.set_height(4.2).move_to([1.2, -0.1, 0])
+        img.set_opacity(0.25)  # dim from the start so the frame is never empty
+        self.add(img)
 
-        rng2 = np.random.default_rng(91)
-        x2 = rng2.normal(0.0, 1.0, 25)
-        y2 = 0.08 * x2 + rng2.normal(0.0, 1.0, 25)
+        self.at("colored patches")
+        self.play(img.animate.set_opacity(1.0), run_time=1.2)
 
-        P1 = Plot(box=(-5.6, -0.7, -1.75, 1.25), xr=(-2.6, 2.6), yr=(-2.6, 2.6),
-                  xticks=[], yticks=[], xlabel="brain measure", ylabel="behavior",
-                  color=GREY, size=22, label_size=22)
-        P2 = Plot(box=(0.7, 5.6, -1.75, 1.25), xr=(-2.6, 2.6), yr=(-2.6, 2.6),
-                  xticks=[], yticks=[], xlabel="brain measure", ylabel="behavior",
-                  color=GREY, size=22, label_size=22)
+        # orange patch (right occipital) at about (0.667, 0.83) of the cropped image
+        patch_pt = np.array([1.2 + (0.667 - 0.5) * 3.6, -0.1 + (0.5 - 0.83) * 4.2, 0])
+        self.at("statistical cutoff")
+        lab1 = VGroup(T("task minus rest,", size=26, color=TEXT, weight=BOLD),
+                      T("above a cutoff", size=26, color=TEXT, weight=BOLD)).arrange(DOWN, buff=0.08)
+        lab1.move_to([4.55, -0.55, 0])
+        lead = Line(lab1.get_bottom() + LEFT * 0.5 + DOWN * 0.05, patch_pt + RIGHT * 0.18 + UP * 0.05,
+                    color=TEXT, stroke_width=2.8)
+        self.play(FadeIn(lab1), Create(lead), run_time=0.9)
 
-        t1 = T("25 people", size=24, color=TEXT, weight=BOLD).next_to(P1, UP, buff=0.15)
-        t2 = T("25 people", size=24, color=TEXT, weight=BOLD).next_to(P2, UP, buff=0.15)
-        d1 = VGroup(*[Dot(P1.pt(np.clip(a, -2.5, 2.5), np.clip(b, -2.5, 2.5)), radius=0.065, color=GOLD) for a, b in zip(x1, y1)])
-        d2 = VGroup(*[Dot(P2.pt(np.clip(a, -2.5, 2.5), np.clip(b, -2.5, 2.5)), radius=0.065, color=GOLD) for a, b in zip(x2, y2)])
-
-        self.play(Create(P1), Create(P2), FadeIn(t1), FadeIn(t2), run_time=1.0)
-        self.play(FadeIn(d1, lag_ratio=0.10), FadeIn(d2, lag_ratio=0.10), run_time=3.2)
-
-        # Opposite dashed CRIMSON OLS lines
-        self.at("point opposite ways")
-        m1, b1 = _fit_ols(x1, y1)
-        m2, b2 = _fit_ols(x2, y2)
-        ln1 = DashedLine(P1.pt(-2.2, m1 * -2.2 + b1), P1.pt(2.2, m1 * 2.2 + b1), color=CRIMSON, stroke_width=4.0)
-        ln2 = DashedLine(P2.pt(-2.2, m2 * -2.2 + b2), P2.pt(2.2, m2 * 2.2 + b2), color=CRIMSON, stroke_width=4.0)
-        self.play(Create(ln1), Create(ln2), run_time=0.85)
-
-        # Replace with two large computed samples ("thousands") whose shallow lines match
-        self.at("samples reach thousands")
-        rng3, rng4 = np.random.default_rng(31), np.random.default_rng(41)
-        xb1 = rng3.normal(0.0, 1.0, 220)
-        yb1 = 0.14 * xb1 + rng3.normal(0.0, 0.9, 220)
-        xb2 = rng4.normal(0.0, 1.0, 220)
-        yb2 = 0.14 * xb2 + rng4.normal(0.0, 0.9, 220)
-        mb1, bb1 = _fit_ols(xb1, yb1)
-        mb2, bb2 = _fit_ols(xb2, yb2)
-        bd1 = VGroup(*[Dot(P1.pt(np.clip(a, -2.5, 2.5), np.clip(b, -2.5, 2.5)), radius=0.032, color=GOLD, fill_opacity=0.6) for a, b in zip(xb1, yb1)])
-        bd2 = VGroup(*[Dot(P2.pt(np.clip(a, -2.5, 2.5), np.clip(b, -2.5, 2.5)), radius=0.032, color=GOLD, fill_opacity=0.6) for a, b in zip(xb2, yb2)])
-        bl1 = Line(P1.pt(-2.2, mb1 * -2.2 + bb1), P1.pt(2.2, mb1 * 2.2 + bb1), color=GREEN_K, stroke_width=4.5)
-        bl2 = Line(P2.pt(-2.2, mb2 * -2.2 + bb2), P2.pt(2.2, mb2 * 2.2 + bb2), color=GREEN_K, stroke_width=4.5)
-        nt1 = T("thousands", size=24, color=TEXT, weight=BOLD).next_to(P1, UP, buff=0.15)
-        nt2 = T("thousands", size=24, color=TEXT, weight=BOLD).next_to(P2, UP, buff=0.15)
-
-        self.play(
-            FadeOut(d1), FadeOut(d2), FadeOut(ln1), FadeOut(ln2),
-            swap(t1, nt1, run_time=0.5), swap(t2, nt2, run_time=0.5),
-            FadeIn(bd1, lag_ratio=0.012), FadeIn(bd2, lag_ratio=0.012),
-            run_time=2.2,
-        )
-        self.play(Create(bl1), Create(bl2), run_time=0.9)
-
-        # Clear plots -> pin "chosen in advance" + "first result" -> "new people"
-        self.at("decide what to test")
-        self.play(
-            FadeOut(P1), FadeOut(P2), FadeOut(nt1), FadeOut(nt2),
-            FadeOut(bd1), FadeOut(bd2), FadeOut(bl1), FadeOut(bl2),
-            FadeOut(corner_chip),
-            run_time=0.5,
-        )
-        pin_dot = Dot([-3.6, 0.3, 0], radius=0.16, color=TEXT)
-        pin_ring = Circle(radius=0.34, stroke_color=TEXT, stroke_width=2.8).move_to(pin_dot)
-        pin_lab = T("chosen in advance", size=26, color=TEXT, weight=BOLD).next_to(pin_ring, DOWN, buff=0.22)
-        self.play(FadeIn(pin_dot), Create(pin_ring), FadeIn(pin_lab), run_time=0.65)
-
-        self.at("check predictions")
-        b1_box = boxed_label("first result", color=GOLD, size=26, box=(2.5, 1.0)).move_to([-0.25, 0.3, 0])
-        b2_box = boxed_label("new people", color=TEXT, size=26, box=(2.5, 1.0)).move_to([4.15, 0.3, 0])
-        arr = Arrow(b1_box.get_right() + RIGHT * 0.1, b2_box.get_left() + LEFT * 0.1,
-                    buff=0.05, color=TEXT, stroke_width=3.2)
-        hold_lab = T("Does it hold?", size=24, color=TEXT).next_to(arr, UP, buff=0.62)
-        new_bar = Rectangle(width=1.4, height=0.14, fill_color=GOLD, fill_opacity=0.8, stroke_width=0).next_to(b2_box, DOWN, buff=0.18)
-        self.play(FadeIn(b1_box), FadeIn(b2_box), GrowArrow(arr), FadeIn(hold_lab), run_time=0.95)
-        self.play(GrowFromEdge(new_bar, LEFT), run_time=0.8)
+        self.at("not where single neurons")
+        lab2 = VGroup(T("a blood signal,", size=26, color=GOLD, weight=BOLD),
+                      T("not spikes", size=26, color=GOLD, weight=BOLD)).arrange(DOWN, buff=0.08)
+        lab2.move_to([4.55, 1.3, 0])
+        self.play(FadeIn(lab2), run_time=0.7)
         self.finish()
 
 
@@ -1429,18 +1373,18 @@ class S12GradEnabled(SpokenScene):
         self.add(badge, brain, tag)
 
         # 1. Brain atlas
-        self.at("brain atlases")
+        self.at("maps of brain areas")
         atlas = VGroup()
         base = _mini_brain([2.8, 0.25, 0], radius=1.6)
         div1 = Line([2.8, -1.0, 0], [2.8, 1.5, 0], color=TEXT, stroke_width=2.2)
         div2 = Line([1.75, 0.25, 0], [3.85, 0.25, 0], color=TEXT, stroke_width=2.2)
         div3 = Line([2.0, 0.9, 0], [3.6, -0.4, 0], color=TEXT, stroke_width=2.2)
-        lbl1 = T("brain atlas", size=28, color=ICE, weight=BOLD).move_to([2.8, -1.75, 0])
+        lbl1 = T("brain-area maps", size=28, color=ICE, weight=BOLD).move_to([2.8, -1.75, 0])
         atlas.add(base, div1, div2, div3, lbl1)
         self.play(FadeIn(atlas, shift=UP * 0.12), run_time=0.6)
 
         # 2. Resting-state connectivity (two GOLD patches with coupled live traces)
-        self.at("resting state")
+        self.at("rise and fall together at rest")
         p1 = Dot([1.85, 0.9, 0], radius=0.22, color=GOLD)
         p2 = Dot([3.75, 0.9, 0], radius=0.22, color=GOLD)
         conn = DashedLine(p1.get_right(), p2.get_left(), color=TEXT, stroke_width=2.8, dash_length=0.12)
@@ -1452,21 +1396,22 @@ class S12GradEnabled(SpokenScene):
         tr2 = always_redraw(lambda: VMobject(stroke_color=GOLD, stroke_width=3.5).set_points_as_corners([
             [x, -0.85 + 0.24 * np.sin(2.5 * x - ph.get_value() + 0.2), 0] for x in xs
         ]))
-        lbl2 = T("resting-state connectivity", size=26, color=GOLD, weight=BOLD).move_to([2.8, -1.75, 0])
+        lbl2 = VGroup(T("regions that rise and", size=26, color=GOLD, weight=BOLD),
+                      T("fall together", size=26, color=GOLD, weight=BOLD)).arrange(DOWN, buff=0.06).move_to([2.8, -1.95, 0])
         grp2 = VGroup(p1, p2, conn, tr1, tr2, lbl2)
         self.play(FadeOut(atlas), FadeIn(p1), FadeIn(p2), FadeIn(conn), FadeIn(lbl2), run_time=0.5)
         self.add(tr1, tr2)
         self.play(ph.animate.set_value(3.6), run_time=1.8, rate_func=linear)
 
         # 3. Language networks
-        self.at("language networks")
+        self.at("language areas")
         self.remove(tr1, tr2)
         mb3 = _mini_brain([2.8, 0.25, 0], radius=1.6)
         lp1 = Ellipse(width=0.62, height=0.45, fill_color=GOLD, fill_opacity=0.8,
                       stroke_color=TEXT, stroke_width=2.6).move_to([2.25, 0.72, 0])
         lp2 = Ellipse(width=0.62, height=0.45, fill_color=GOLD, fill_opacity=0.8,
                       stroke_color=TEXT, stroke_width=2.6).move_to([3.35, -0.22, 0])
-        lbl3 = T("language networks", size=28, color=GOLD, weight=BOLD).move_to([2.8, -1.75, 0])
+        lbl3 = T("language areas", size=28, color=GOLD, weight=BOLD).move_to([2.8, -1.75, 0])
         grp3 = VGroup(mb3, lp1, lp2, lbl3)
         self.play(FadeOut(p1), FadeOut(p2), FadeOut(conn), FadeOut(lbl2), FadeIn(grp3), run_time=0.6)
         self.finish()
