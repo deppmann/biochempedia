@@ -232,7 +232,7 @@ import { IDEAS_LINK } from '../data/site-flags';
             { label: 'Who made it', href: '/contributors/' },
             { label: 'What’s new', href: '/updates/' },
             { label: 'Privacy', href: '/privacy/' },
-            { label: 'Licence', href: '/license/' },
+            { label: 'License', href: '/license/' },
             { label: 'Report an error', href: feedbackUrl(), external: true },
             { label: 'Contact', href: '/contact/' },
           ],
@@ -259,7 +259,7 @@ import { IDEAS_LINK } from '../data/site-flags';
       </p>
       <p>
         Lesson text, figures and films: CC&nbsp;BY-NC-SA&nbsp;4.0. Scientist profiles from <em>The Molecule Hunters</em>:
-        all rights reserved. <a href="/license/">What you may do with the lessons</a>. Code: MIT licence. Structures: RCSB&nbsp;PDB
+        all rights reserved. <a href="/license/">What you may do with the lessons</a>. Code: MIT license. Structures: RCSB&nbsp;PDB
         (CC0) and PubChem. Some simulations: PhET Interactive Simulations (CC&nbsp;BY&nbsp;4.0).
         <a href="/updates.xml">Updates feed</a>.
       </p>
@@ -363,6 +363,7 @@ import { IDEAS_LINK } from '../data/site-flags';
       /* Search sits first in the right-hand group and takes the free space. */
       .nav-search {
         margin-left: auto;
+        align-self: center; /* the row aligns baselines; an icon has none, so it would sit high */
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -376,7 +377,7 @@ import { IDEAS_LINK } from '../data/site-flags';
       /* Search takes the free space; the progress icon and the menu sit snug to its right. */
       .nav-progress + :global(.sitemenu) { margin-left: 0; }
       .nav-progress {
-        position: relative; display: inline-flex; align-items: center; justify-content: center;
+        position: relative; align-self: center; display: inline-flex; align-items: center; justify-content: center;
         width: 36px; height: 36px; border-radius: 999px; color: var(--ddp-color-accent); flex: none;
       }
       .nav-progress:hover { background: color-mix(in srgb, var(--ddp-color-accent) 12%, transparent); }
@@ -412,6 +413,7 @@ import { IDEAS_LINK } from '../data/site-flags';
     <script>
       import { load, dueNow, onChange } from '../lib/progress';
       import { trackFilms, resumeFromLink } from '../lib/film-progress';
+      import { countClicks } from '../lib/count-clicks';
       // A small dot on the header's progress link when review questions are due.
       const dot = document.querySelector<HTMLElement>('[data-nav-due]');
       if (dot) onChange(() => { dot.hidden = dueNow(load()).length === 0; });
@@ -419,6 +421,8 @@ import { IDEAS_LINK } from '../data/site-flags';
       trackFilms();
       // "Pick up where you left off" links open a film paused at the second the viewer stopped.
       resumeFromLink();
+      // Which parts of the homepage and film pages are pressed: a name to Plausible, nothing about the reader.
+      countClicks();
     </script>
   </body>
 </html>
