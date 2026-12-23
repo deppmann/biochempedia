@@ -50,7 +50,7 @@ const files = import.meta.glob<{ complete?: boolean; references: Reference[] }>(
 export const referencesFor = (slug: string): Reference[] =>
   [...(files[`../data/references/${slug}.json`]?.references ?? [])].sort((a, b) => a.authors[0].localeCompare(b.authors[0]) || a.year - b.year);
 
-/** True when every study the lesson and its films use is in the list. */
+/** True when every study the lesson and its films name is in the list. */
 export const referencesComplete = (slug: string): boolean => files[`../data/references/${slug}.json`]?.complete === true;
 
 const research = researchFile as unknown as {
