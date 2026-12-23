@@ -48,7 +48,7 @@ for (const file of referenceFiles()) {
   if (data.complete) for (const s of [...found.studies, ...found.unnamed]) if (!s.reference) at(`says it is complete, but "${studyName(s)}" has no full reference (${s.where}). Add it, or list the name in notStudies if it is not a study`);
   // Forms the collector does not read ("Carl and Gerty Cori isolated G1P in 1936"): the surname and the year in one paragraph.
   const prose = proseOf(lesson).map((p) => fold(p.text));
-  const said = (r) => prose.some((t) => r.match?.some((m) => { const [who, y] = m.split(', '); return y && t.includes(fold(who.replace(/ et al\.$/, ''))) && t.includes(y); }));
+  const said = (r) => prose.some((t) => r.match?.some((m) => { const [who, y] = m.split(', '); return t.includes(fold(who.replace(/ et al\.$/, ''))) && (!y || t.includes(y)); }));
   const ids = new Set(); const works = new Set();
   if (!Array.isArray(data.references) || !data.references.length) { at('has no references: remove the file'); continue; }
   for (const r of data.references) {
@@ -68,7 +68,7 @@ for (const file of referenceFiles()) {
     works.add(work);
     if (r.note !== undefined && !/^[A-Z].{10,200}\.$/.test(r.note)) say('the note must be one or two plain sentences');
     // A historical title keeps its words; a reader is told that the term is no longer used.
-    if (/\bmongol(?:oid|ism)|mental(?:ly)? retard|psychomotor retard|feeble-?minded|\bidiots?\b|imbecil|\bmorons?\b|\bnegro|\binsan(?!ity (?:defen|plea|acquit))/i.test(r.title ?? '') && !r.note) say('the title carries a term that is no longer used: keep it as printed and add a note');
+    if (/\bmongol(?:oid|ism)|mental(?:ly)? retard|psychomotor retard|human intersexuality|feeble-?minded|\bidiots?\b|imbecil|\bmorons?\b|\bnegro|\binsan(?!ity (?:defen|plea|acquit))/i.test(r.title ?? '') && !r.note) say('the title carries a term that is no longer used: keep it as printed and add a note');
     if (!r.usedIn?.length) say('no usedIn');
     for (const u of r.usedIn ?? []) if (!PLACES.includes(u) && !(u.startsWith('film:') && films.has(u.slice(5)))) say(`usedIn "${u}" is not text, figure, interactive, scientist or one of the lesson's films (${[...films].join(', ')})`);
     for (const m of r.match ?? []) { const y = /\b(1[5-9]\d\d|20\d\d)/.exec(m)?.[1]; if (y && Math.abs(y - r.year) > 1 && !r.yearSaid?.includes(+y)) say(`match "${m}" names another year than ${r.year}`); }

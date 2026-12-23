@@ -6,7 +6,7 @@ import researchFile from '../data/course-research.json';
 
 export interface Reference {
   id: string;
-  /** "Crowley SJ", in the paper's order; a body such as "Centers for Disease Control and Prevention" as it is written. */
+  /** "Crowley SJ", in the paper's order (the first 20 of a longer list; the box prints six); a body such as "Centers for Disease Control and Prevention" as it is written. */
   authors: string[];
   year: number;
   title: string;

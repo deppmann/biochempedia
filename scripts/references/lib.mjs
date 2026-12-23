@@ -33,8 +33,9 @@ export const fold = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').rep
 // ---------------------------------------------------------------- the short forms
 
 const YEAR = String.raw`(?:1[5-9]|20)\d{2}[a-z]?`;
-/* A surname: "Crowley", "O'Keefe", "Barnett-Itzhaki", "McClintock", "de Vries", "van den Berg". */
-const NAME = String.raw`(?:(?:van der|van den|van de|van|von|de la|de|del|della|di|du|le|la|ten|ter|den)\s+)?\p{Lu}[\p{L}'’]*\p{Ll}[\p{L}'’]*(?:[-–]\p{Lu}[\p{L}'’]+)*`;
+/* (One way only to read each word: a pattern with two would take forever on a long list of capitalized titles.)
+   A surname: "Crowley", "O'Keefe", "Barnett-Itzhaki", "McClintock", "de Vries", "van den Berg". */
+const NAME = String.raw`(?:(?:van der|van den|van de|van|von|de la|de|del|della|di|du|le|la|ten|ter|den)\s+)?\p{Lu}(?=[\p{L}'’]*\p{Ll})[\p{L}'’]+(?:[-–]\p{Lu}[\p{L}'’]+)*`;
 const FULL = String.raw`(?:(?:\p{Lu}[\p{Ll}’']+|\p{Lu}\.)\s+(?:\p{Lu}\.\s*)*)?(${NAME})`; // an optional first name, then the surname
 const TEAM = String.raw`(?:\s*,?\s+et al\.?|(?:'s|’s)\s+(?:group|team|lab|laboratory)\b|(?:\s*,)?\s+and (?:his |her |their )?(?:colleagues|coworkers|co-workers|team|coauthors|collaborators|students?))`;
 const MORE = String.raw`(?:(?:,\s+(?:and\s+|&\s*)?|\s+(?:and|&)\s+)(?:\p{Lu}[\p{Ll}’']+\s+|(?:\p{Lu}\.\s*)+)?${NAME})`;
@@ -143,18 +144,31 @@ export function filmsOf(fm) {
   return list;
 }
 
-/** Every stretch of prose in a lesson, with where it stands: text, figure, scientist, interactive or film:<id>. */
+/** Every stretch of prose in a lesson (a structure's own credit line is left to the structures list), with where it stands: text, figure, scientist, interactive or film:<id>. */
 export function proseOf(lesson) {
   const { fm, body } = lesson;
   const parts = [];
   const add = (where, text) => { if (text) parts.push({ where, text: String(text) }); };
-  const noFigures = body.replace(/<LessonFigure[\s\S]*?\/>/g, (tag) => { add('figure', plain(tag)); return ' '; });
+  const noFigures = body.replace(/<(?:LessonFigure|ScaffoldFigure)\b[\s\S]*?\/>/g, (tag) => {
+    for (const m of tag.matchAll(/\b(?:caption|alt)=(?:"([^"]*)"|\{(['"`])([\s\S]*?)\2\})/g)) add('figure', plain(m[1] ?? m[3]));
+    return ' ';
+  });
   for (const p of plain(noFigures).split(/\n\s*\n/)) add('text', p);
   for (const m of body.matchAll(/<details[\s\S]*?<\/details>/g)) add('text', plain(m[0].replace(/<\/?(details|summary)[^>]*>/g, ' ')));
-  for (const k of ['summary', 'hook', 'bookAnecdote']) add('text', fm[k]);
-  for (const k of ['anecdote', 'shortVersion', 'designProblem', 'designAnswer']) add('text', typeof fm[k] === 'string' ? fm[k] : fm[k] && JSON.stringify(fm[k]));
+  // Words inside a component's own properties (an equation card's symbols, a table in a figure): plain() drops the whole tag.
+  const kept = plain(noFigures).replace(/\s+/g, ' ');
+  for (const line of noFigures.replace(/\{\/\*[\s\S]*?\*\/\}/g, ' ').split('\n')) {
+    const words = line.replace(/<\/?\w+|\/?>|[{}[\]"`]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (/\b(?:1[5-9]|20)\d\d\b|et al\.|and colleagues/.test(words) && !kept.includes(plain(line).replace(/\s+/g, ' ').slice(0, 60) || '\0')) add('text', words);
+  }
+  for (const k of ['summary', 'hook']) add('text', fm[k]);
+  for (const o of fm.objectives ?? []) add('text', o);
+  for (const a of fm.anecdotes ?? []) { add('text', a.text); add('text', a.source); }
+  for (const v of fm.explainLevels ?? []) add('text', v.text);
   for (const t of fm.techniques ?? []) add('text', `${t.name}. ${t.blurb}`);
-  for (const q of [...(fm.practice ?? []), ...(fm.mcat ?? []), ...(fm.questions ?? [])]) add('text', `${q.stem} ${q.rationale}`);
+  for (const q of [...(fm.practiceQuestions ?? []), ...(fm.mcatQuestions ?? [])]) { add('text', q.stem); add('text', q.rationale); }
+  for (const t of [...(fm.explainer?.takeaways ?? []), ...(fm.films ?? []).flatMap((f) => f.takeaways ?? [])]) add('text', t);
+  for (const v of Object.values(fm.activity ?? {}).flat()) if (typeof v === 'string') add('text', v);
   for (const s of fm.scientists ?? []) add('scientist', `${s.contribution} ${s.story ?? ''} ${s.profileSourceAnchor}`);
   for (const s of fm.simulations ?? []) add('interactive', `${s.attribution} ${s.caption ?? ''}`);
   for (const i of fm.images ?? []) add('figure', `${i.credit ?? ''} ${i.alt}`);
