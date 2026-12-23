@@ -13,6 +13,13 @@ export { loadSite, ROOT };
 export const REF_DIR = join(ROOT, 'src', 'data', 'references');
 export const RESEARCH_FILE = join(ROOT, 'src', 'data', 'course-research.json');
 
+/** How a lesson's file names a study the collector found: "Crowley 2014", or "film:chapter-2" for a film that names none. */
+export const studyName = (s) => (s.surname ? `${s.surname} ${s.year}`.trim() : s.where);
+/** The names a lesson's file sets aside because they are not studies (a clinic, a prize, a birth cohort). */
+export function setAside(slug) {
+  const f = join(REF_DIR, `${slug}.json`);
+  return new Set(existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')).notStudies ?? [] : []);
+}
 /** The full references already on file for a lesson (an empty list when there is no file). */
 export function referencesOf(slug) {
   const f = join(REF_DIR, `${slug}.json`);
@@ -112,9 +119,10 @@ export function linksIn(src) {
 const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 const ONES = Object.fromEntries('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ').map((w, i) => [w, i + 1]));
 const SPOKEN_YEAR = new RegExp(String.raw`\b(sixteen|seventeen|eighteen|nineteen|twenty)[\s-]+(?:hundred[\s-]+(?:and[\s-]+)?)?(?:(?:oh|o)[\s-]+)?(?:(${Object.keys(TENS).join('|')})(?:[\s-]+(${Object.keys(ONES).slice(0, 9).join('|')}))?|(${Object.keys(ONES).reverse().join('|')}))\b`, 'gi');
+const TWO_THOUSAND = new RegExp(String.raw`\btwo thousand(?: and)?(?:[\s-]+(?:(${Object.keys(TENS).join('|')})(?:[\s-]+(${Object.keys(ONES).slice(0, 9).join('|')}))?|(${Object.keys(ONES).slice(9).reverse().join('|')})|(${Object.keys(ONES).slice(0, 9).join('|')})))?\b(?![\s-]+(?:\w+[\s-]+)?(?:hundred|times|people|years|meters|cells|miles|dollars|species|genes))`, 'gi');
 /** The narrator says "nineteen fifty-two"; a citation says 1952. */
 export const yearsToDigits = (t) => t
-  .replace(/\btwo thousand(?: and)?(?:[\s-]+(one|two|three|four|five|six|seven|eight|nine))?\b(?![\s-]+(?:\w+[\s-]+)?(?:hundred|times|people|years|meters|cells))/gi, (_, o) => String(2000 + (ONES[o?.toLowerCase()] ?? 0)))
+  .replace(TWO_THOUSAND, (_, tens, one, teen, unit) => String(2000 + (tens ? TENS[tens.toLowerCase()] + (ONES[one?.toLowerCase()] ?? 0) : ONES[(teen ?? unit)?.toLowerCase()] ?? 0)))
   .replace(SPOKEN_YEAR, (whole, c, tens, one, teen) => {
     const century = c.toLowerCase() === 'twenty' ? 20 : ONES[c.toLowerCase()];
     const rest = tens ? TENS[tens.toLowerCase()] + (ONES[one?.toLowerCase()] ?? 0) : ONES[teen.toLowerCase()];
@@ -170,6 +178,7 @@ const UNNAMED = /\b(?:(?:in )?(?:one|a|another|this|that|the|each|a real) (?:\w+
 
 /** Every study and outside source a lesson names, once each, with the places it is named and its full reference if there is one. */
 export function collect(lesson) {
+  const aside = setAside(lesson.slug);
   const refs = referencesOf(lesson.slug);
   const found = new Map();
   for (const part of proseOf(lesson)) {
@@ -200,5 +209,5 @@ export function collect(lesson) {
     const at = sentencesOf(part.text).find((x) => UNNAMED.test(x));
     if (at && !studies.some((s) => s.where.includes(part.where))) unnamed.push({ where: part.where, sentence: at.trim(), reference: refs.find((r) => r.usedIn?.includes(part.where))?.id ?? '' });
   }
-  return { slug: lesson.slug, course: lesson.course, studies, links, unnamed };
+  return { slug: lesson.slug, course: lesson.course, studies: studies.filter((s) => !aside.has(studyName(s))), links, unnamed: unnamed.filter((u) => !aside.has(studyName(u))) };
 }

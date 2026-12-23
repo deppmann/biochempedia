@@ -2,7 +2,7 @@
 import type { Lesson } from '../schema';
 import { sideHopsFor } from '../lib/side-hops';
 import { filmCredit, animationWords } from '../lib/film-credit';
-import { referencesFor, researchFor, VIRGINIA_SCIENCE } from '../lib/references';
+import { referencesFor, referencesComplete, researchFor, VIRGINIA_SCIENCE } from '../lib/references';
 import ReferenceItem from './ReferenceItem.astro';
 import { figureKind, figureAltText } from '../lib/figure-kind.mjs';
 
@@ -44,6 +44,7 @@ const pubchemNote = idEcho('CID');
 
 // Full references for the studies named here and in the films, and what shaped the course.
 const references = referencesFor(lesson.slug);
+const allCited = referencesComplete(lesson.slug);
 // A long list is folded after its first ten, in the order of the alphabet, so the rest of the box stays in reach.
 const shownRefs = references.length > 14 ? references.slice(0, 10) : references;
 const foldedRefs = references.slice(shownRefs.length);
@@ -67,8 +68,8 @@ const outlines = research.filter((r) => !r.license);
 <section class="sources" aria-label="Sources and integrity">
   <p class="sources-intro">
     This box says where things on this page come from.{' '}
-    {references.length > 0 && <>It starts with full references for studies named in the lesson and its films.
-    We are still adding these, so a study you read about may not be listed yet.{' '}</>}
+    {references.length > 0 && <>It starts with full references for {allCited ? 'the' : ''} studies used in the lesson and its films.
+    {!allCited && ' We are still adding these, so a study you read about may not be listed yet.'}{' '}</>}
     {molecular ? (
       <>Every structure, simulation and clip on the page is listed with its source. None of the
       3D structures is drawn by hand or by AI: each one loads by accession ID from RCSB&nbsp;PDB or PubChem.</>
@@ -445,6 +446,12 @@ const outlines = research.filter((r) => !r.license);
   .src-wide :global(.ref-list li) {
     margin-bottom: var(--ddp-space-2);
     overflow-wrap: anywhere; /* a DOI has no spaces to break at */
+  }
+  .src-wide :global(.ref-note) {
+    display: block;
+    color: var(--ddp-color-ink-soft);
+    font-size: var(--ddp-text-xs);
+    font-style: italic;
   }
   .src-wide :global(.ref-used) {
     display: block;
