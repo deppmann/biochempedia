@@ -3,14 +3,14 @@
  * References guard (source-level). Checks the two files behind the first parts of the Sources box:
  *
  *   src/data/references/<lesson>.json   the full references of one lesson and its films
- *   src/data/course-research.json       what each course was planned from
+ *   src/data/course-research.json       what shaped each course
  *
  * FAILS on: a file for a lesson that does not exist; a reference without authors, year, title or link; a DOI that
  * is not one, or a link that is not that DOI; the same paper twice; a year in `match` that is not the
  * reference's own year or the one before or after it (print and online dates differ); a `usedIn` film the lesson
  * does not have; a reference no sentence of the lesson or its films calls for; a course or source id that does not
  * exist or is never used; an open license without a creativecommons.org link, or an open textbook without a
- * license; a source with no plain sentence on what it was used for.
+ * license; a source with no plain sentence on what we took from it (a source that was only opened to compare is not listed).
  *
  * It says nothing about lessons that still lack references: scripts/references-collect.mjs lists those.
  *

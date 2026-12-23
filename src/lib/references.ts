@@ -1,5 +1,5 @@
 /* The full references behind a lesson and its films (src/data/references/<lesson>.json), and the standards,
-   frameworks, course outlines and open books each course was planned from (src/data/course-research.json).
+   frameworks, course outlines and open books that shaped each course (src/data/course-research.json).
    Both are shown in the lesson's Sources box and nowhere else; the lesson keeps its short citations.
    scripts/check-references.mjs checks both files. */
 import researchFile from '../data/course-research.json';
@@ -35,7 +35,7 @@ export interface ResearchSource {
   kind: 'standards' | 'framework' | 'syllabus' | 'course' | 'review' | 'open-textbook';
   /** An open license seen on the work's own page, as the page names it. */
   license?: { name: string; url: string };
-  /** The day we opened it. */
+  /** The day its page was last opened. */
   accessed: string;
 }
 export interface PlannedFrom extends ResearchSource { id: string; usedFor: string }
