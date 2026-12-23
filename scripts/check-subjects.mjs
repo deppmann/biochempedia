@@ -7,7 +7,7 @@
  *  - a subject with a visible course has no page (dist/<key>/index.html), no <loc> in the sitemap,
  *    no line in llms.txt, or no entry in catalog.json (with its courses listed);
  *  - a subject key is also a top-level route folder in src/pages (a subject page would shadow it);
- *  - the header's subject links (on the homepage, a course page and a lesson page) are not exactly the
+ *  - the header's Subjects menu (on the homepage, a course page and a lesson page) are not exactly the
  *    subjects that have a visible course, in the site's subject order, each pointing at its page;
  *  - the Menu does not carry the same subjects, or the bar or the Menu says "Coming";
  *  - a course page does not link its subject's page from the page body (the "Psychology ladder" label, or the subject name on a course with no ladder);
@@ -16,17 +16,18 @@
  *    those keys and no others, and worker/index.js reads it (a run of the worker itself is in test-host.mjs);
  *  - the per-subject table (src/data/subject-table.mjs, 2026-12-16) is incomplete: every subject with a page needs a row, and
  *    every row needs its line (American spelling), light and dark colours (a hex or a site token, at least 3:1 against the
- *    page), glyph, four depth names, hero ideas (each one shown as a pick on the built homepage), side hops rule, and, if
+ *    page), glyph, four depth names, hero ideas (each one on the built homepage's ladder), side hops rule, and, if
  *    given, a lead idea, gap lines and a "beyond" line whose courses exist; a new subject without a colour therefore fails;
  *  - a --subj-<key> colour is defined anywhere but the table's output (SubjectColours.astro, built into every page), or a
  *    subject's hex colour is typed anywhere in src/ or in the built CSS outside it;
- *  - there are more than three subjects (the bar has room for three; a fourth needs the "Subjects" menu
- *    designed first, so this fails loudly rather than letting the bar wrap or overflow).
+ *  - a subject with a page is in no field, or in two (src/data/fields.mjs): past eight subjects the homepage map and the header
+ *    menu show fields, so a subject in none would vanish from both.
  */
 import { readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { SUBJECT_LOOKS } from '../src/data/subject-table.mjs';
+import { FIELDS } from '../src/data/fields.mjs';
 
 const fails = [];
 const ok = (cond, msg) => { if (!cond) fails.push(msg); };
@@ -48,7 +49,7 @@ for (const c of catalog.courses) {
 }
 const listed = (catalog.subjects ?? []).map((s) => s.key);
 ok(JSON.stringify(listed.slice().sort()) === JSON.stringify(used.slice().sort()), `catalog.json subjects [${listed}] are not the subjects of its courses [${used}]`);
-ok(used.length <= 3, `${used.length} subjects have a visible course; the bar has room for three. Design the "Subjects" menu (SITE_FLOW_PLAN A) before adding a fourth.`);
+for (const key of used) { const n = FIELDS.filter((f) => f.subjects.includes(key)).length; ok(n === 1, `subject ${key} must be in exactly one field in src/data/fields.mjs (it is in ${n})`); }
 
 const routeFolders = new Set((await readdir('src/pages', { withFileTypes: true })).map((e) => e.name.replace(/\.(astro|ts|js|md)$/, '').split('.')[0]).filter((n) => !n.startsWith('[')));
 for (const key of used) {
@@ -75,7 +76,7 @@ for (const [url, file] of pages) {
   const header = html.match(/<header class="site-header"[\s\S]*?<\/header>/)?.[0] ?? '';
   ok(header, `${url}: no site header`);
   const group = header.match(/<div[^>]*data-nav-subjects[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
-  const links = [...group.matchAll(/<a\s[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => ({ tag: m[0], href: m[1], name: m[2] }));
+  const links = [...group.matchAll(/<a\s[^>]*href="([^"]+)"[^>]*>\s*<b[^>]*>([^<]+)<\/b>/g)].map((m) => ({ tag: m[0], href: m[1], name: m[2] }));
   ok(JSON.stringify(links.map((l) => l.href)) === JSON.stringify(used.map((k) => `/${k}/`)), `${url}: the bar's subject links ${JSON.stringify(links.map((l) => l.href))} are not the subjects with a visible course ${JSON.stringify(used.map((k) => `/${k}/`))}`);
   const here = url.replace(/\/$/, '').slice(1);
   for (const l of links) ok(/aria-current="page"/.test(l.tag) === (l.href === url), `${url}: aria-current on the "${l.name}" link is wrong`);
@@ -125,7 +126,7 @@ for (const c of catalog.courses) {
     if (!(Array.isArray(L.heroIdeas) && L.heroIdeas.length >= 1 && L.heroIdeas.every(isStr))) bad('heroIdeas must list at least one idea');
     else for (const id of L.heroIdeas) {
       ok(existsSync(`dist/ideas/${id}/index.html`), `subject-table.mjs "${key}": hero idea "${id}" has no page /ideas/${id}/`);
-      ok(home.includes(`data-hh-pick="${id}"`), `subject-table.mjs "${key}": hero idea "${id}" is not a pick on the built homepage (it needs three levels in the idea graph)`);
+      ok(home.includes(`data-hh-idea="${id}"`), `subject-table.mjs "${key}": hero idea "${id}" is not on the built homepage's ladder (it needs three levels in the idea graph)`);
     }
     if (L.leadIdea !== undefined) ok(isStr(L.leadIdea) && existsSync(`dist/ideas/${L.leadIdea}/index.html`), `subject-table.mjs "${key}": lead idea "${L.leadIdea}" has no page`);
     if (!['subject', 'all'].includes(L.sideHops)) bad('sideHops must be "subject" or "all"');

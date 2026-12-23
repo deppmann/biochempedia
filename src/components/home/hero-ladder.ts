@@ -12,7 +12,7 @@ import { LEVEL_LABEL, LEVEL_SHORT } from '../../lib/hop-words.mjs';
 import { timeWords, filmCount } from '../../lib/time-words.mjs';
 
 /* The ideas come from each subject's row in the subject table (src/data/subject-table.mjs, `heroIdeas`):
-   the first subject's list first (osmosis leads: the students' story below names its grade 7 lesson), then
+   the first subject's list first, then
    the next subject's, shown when the homepage's subject switch is on it (heartbeat 2026-12-07: for
    psychology, ideas the four psychology courses teach at every level, from Minds Together up). */
 
@@ -60,7 +60,7 @@ export async function heroIdeas(): Promise<HeroIdea[]> {
     });
     out.push({ id, subject, name: h.name, short: h.short, blurb: h.blurb, from: `from ${LEVEL_SHORT[ranks[0]]} up`, levels });
   }
-  if (!out.length || out[0].id !== 'osmosis') throw new Error('Homepage hero: osmosis must lead the live ladder (the students’ story names its grade 7 lesson).');
+  if (!out.length) throw new Error('Homepage hero: no idea is taught at three or more levels.');
   return out;
 }
 

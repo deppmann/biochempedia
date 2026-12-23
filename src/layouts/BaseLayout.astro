@@ -10,6 +10,7 @@ import Footer from '../../brand/Footer.astro';
 import { feedbackUrl } from '../lib/feedback';
 import { courseOf, subjectOf } from '../data/courses';
 import { navSubjects } from '../lib/nav-subjects';
+import SubjectsMenu from '../components/SubjectsMenu.astro';
 import SubjectColours from '../components/SubjectColours.astro';
 
 interface Props {
@@ -137,26 +138,15 @@ import { IDEAS_LINK } from '../data/site-flags';
         <a href="/" class="brand" aria-label="STEMhop home">
           <Wordmark label="" class="brand-wm" />
         </a>
-        {/* The subjects and the five main links sit in the bar on wide screens; on a phone they are in
-            the Menu button (SiteMenu.astro), which has the same links. Subjects come first (2026-12-16):
-            only those with a visible course, never a "coming" one. Below 1101px the subjects move
-            into the menu so the bar keeps its five links on one row. */}
+        {/* The Subjects menu and the four main links sit in the bar on wide screens; on a phone they are
+            all in the Menu button (SiteMenu.astro). The subjects became one menu on 2026-12-23, so
+            the bar is the same length with three subjects or three hundred. */}
         <div class="nav-main">
-          {subjects.length > 0 && (
-            <Fragment>
-              <div class="nav-subj-group" data-nav-subjects>
-                {subjects.map((s) => (
-                  <a href={s.href} class="nav-link-main nav-subj" data-subject={s.key} aria-current={here(s.href)}>{s.name}</a>
-                ))}
-              </div>
-              <span class="nav-div" aria-hidden="true"></span>
-            </Fragment>
-          )}
+          {subjects.length > 0 && <SubjectsMenu subjects={subjects} here={here} />}
           <a href="/courses/" class="nav-link-main" aria-current={here('/courses/')}>Courses</a>
           <a href="/films/" class="nav-link-main" aria-current={here('/films/')}>Films</a>
           <a href="/paths/" class="nav-link-main" aria-current={here('/paths/')}>Paths</a>
           <a href="/teachers/" class="nav-link-main" aria-current={here('/teachers/')}>Teachers</a>
-          <a href="/about/" class="nav-link-main" aria-current={here('/about/')}>About</a>
         </div>
         <a href="/search/" class="nav-search" aria-label="Search the lessons">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 L21 21" /></svg>
@@ -218,8 +208,7 @@ import { IDEAS_LINK } from '../data/site-flags';
           heading: 'Teachers and parents',
           links: [
             { label: 'For teachers', href: '/teachers/' },
-            /* The parents' door on the homepage; the address opens it with JavaScript on or off. */
-            { label: 'For parents', href: '/?role=parent#parents' },
+            { label: 'For parents', href: '/parents/' },
             { label: 'Run a class', href: '/teach/' },
             { label: 'Join a class', href: '/join/' },
           ],
@@ -328,37 +317,28 @@ import { IDEAS_LINK } from '../data/site-flags';
       }
       /* Main links: wide screens only; the Menu button carries them elsewhere. */
       .nav-main { display: none; margin-left: var(--ddp-space-4); gap: var(--ddp-space-1); align-self: center; }
-      .nav-link-main {
+      /* The site's text face in its own ink since 2026-12-23; it was small mono capitals. */
+      .nav-main :global(.nav-link-main) {
         display: inline-flex;
         align-items: center;
-        min-height: 36px;
-        padding: 0 0.75em;
+        min-height: 40px;
+        padding: 0 0.85em;
         border-radius: 999px;
-        font-family: var(--ddp-font-mono);
-        font-size: var(--ddp-text-xs);
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        color: var(--ddp-color-accent);
+        font-family: inherit;
+        font-size: var(--ddp-text-sm);
+        font-weight: 500;
+        color: var(--ddp-color-primary);
         text-decoration: none;
       }
-      .nav-link-main:hover { background: color-mix(in srgb, var(--ddp-color-accent) 12%, transparent); }
+      .nav-main :global(.nav-link-main:hover) { background: color-mix(in srgb, var(--ddp-color-accent) 12%, transparent); }
       .nav-link-main[aria-current="page"] { background: color-mix(in srgb, var(--ddp-color-accent) 12%, transparent); }
-      /* Subject links (2026-12-16): the same pill, with a 3px underline in the subject's own colour.
-         Each subject's own colour (--nav-subj) is written from the subject table (SubjectColours.astro). */
-      .nav-subj-group { display: none; align-items: center; gap: var(--ddp-space-1); }
-      .nav-subj { --nav-subj: var(--ddp-color-accent); text-decoration: underline 3px var(--nav-subj); text-underline-offset: 7px; text-decoration-skip-ink: none; }
-      .nav-div { display: none; align-self: center; width: 1px; height: 20px; margin: 0 var(--ddp-space-2); background: var(--ddp-color-line); }
-      /* Subjects sit in the bar only from 1101px (below that they lead the menu). */
-      @media (min-width: 1101px) {
-        .nav-subj-group, .nav-div { display: flex; }
-      }
       @media (min-width: 901px) {
         .nav-main { display: flex; }
       }
-      /* Six links from 901px: below about 1100px they sit a little closer so "More" stays on the row. */
+      /* Below about 1100px the links sit a little closer so "More" stays on the row. */
       @media (min-width: 901px) and (max-width: 1100px) {
         .nav-main { margin-left: var(--ddp-space-2); }
-        .nav-link-main { padding: 0 0.45em; letter-spacing: 0.03em; }
+        .nav-main :global(.nav-link-main) { padding: 0 0.6em; }
       }
       /* Search sits first in the right-hand group and takes the free space. */
       .nav-search {

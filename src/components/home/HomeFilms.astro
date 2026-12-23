@@ -1,0 +1,38 @@
+---
+/* "Start with a film" (2026-12-23): four of the painted films, the best-looking work on the site, on the
+   homepage. The list is chosen by hand; titles, lengths, levels and posters are read from the film
+   library, and the build stops if a film on the list goes away. */
+import { filmCatalog } from '../../lib/film-catalog';
+import { filmClock } from '../../lib/films';
+import { listedMethods } from '../../data/methods';
+import { fmt, type HomeData } from './data';
+
+interface Props { d: HomeData }
+const { d } = Astro.props;
+const PICKS = ['/watch/nephron-map/', '/watch/ap-natural-selection/', '/watch/neurons-and-neural-communication/', '/watch/homeostasis-and-feedback/'];
+const all = await filmCatalog();
+const films = PICKS.map((href) => {
+  const f = all.find((x) => x.href === href);
+  if (!f) throw new Error(`Homepage: the film ${href} is not in the film library.`);
+  return f;
+});
+const methods = listedMethods().length;
+---
+
+<section class="fr-band hf" aria-labelledby="films-h">
+  <div class="wrap">
+    <div class="hf-head">
+      <h2 class="fr-h2" id="films-h">Start with a film</h2>
+      <p><a href="/films/">All {fmt(d.films)} films <span aria-hidden="true">→</span></a> <a href="/methods/">{fmt(methods)} films on how scientists find things out <span aria-hidden="true">→</span></a></p>
+    </div>
+    <ul class="hf-grid" role="list">
+      {films.map((f) => (
+        <li><a href={f.href}>
+          <img src={f.poster} alt="" width="640" height="360" loading="lazy" decoding="async" />
+          <b>{f.title}</b>
+          <span>{f.stageTitle}, {filmClock(f.durationSec)}</span>
+        </a></li>
+      ))}
+    </ul>
+  </div>
+</section>

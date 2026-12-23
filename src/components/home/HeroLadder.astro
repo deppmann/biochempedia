@@ -1,145 +1,168 @@
 ---
-/* The live ladder at the top of the homepage (2026-12-01): one idea, taught at every level, in the
-   first screen. Pick an idea; see the same idea at grade 7, high school, college and beyond, side by
-   side and rising like a staircase, each step with its lesson, the line on what that level adds, its
-   film and whether it has a simulation. Hex stands on the bottom step.
+/* The live ladder (2026-12-01; one level at a time since 2026-12-23): one idea, taught at every level,
+   beside the headline. An upright ladder with Hex on the chosen rung; next to it, that level's film and
+   lesson. It opens on high school, the level in the middle of the site; hop down for simpler, up for more.
 
-   Chris chose this design (the "staircase") over a one-level-at-a-time "zoom" on 2026-12-01: the
-   climb is visible before anyone clicks.
-
-   Without scripts the first idea shows and the idea picks are links to /ideas/<id>/.
-   On a phone the steps become a row to swipe. Data: hero-ladder.ts.
-
-   Psychology ideas (heartbeat 2026-12-07): when the subject switch right above this ladder (SubjectSwitch,
-   moved up from the students' door 2026-12-16) is on Psychology (it tells this ladder through the stemhop:subject event; the
-   address no longer carries the subject, 2026-12-16), the picks and steps swap to ideas the psychology courses teach at every level. Without scripts the stylesheet shows the checked subject's
-   first idea (index.astro). The card's top edge takes the chosen subject's colour (--subj, from the zone). */
+   Each rung is a link to its lesson, so without scripts the ladder still goes somewhere; with scripts a
+   press swaps the film and lesson in place. "Another idea" steps through the subject's ideas and keeps
+   the level. The subject tabs (SubjectSwitch.astro) are the slot at the top of the card; the ladder hears
+   the stemhop:subject event. Panes of other subjects are folded by the stylesheet before first paint
+   (data-pane-rest, index.astro). Data: hero-ladder.ts, from the hop graph. */
 import Hex from '../Hex.astro';
-import { heroIdeas, clock, type HeroLevel } from './hero-ladder';
-import { LOOK_KEYS } from '../../data/subjects';
+import { heroIdeas, clock, type HeroIdea, type HeroLevel } from './hero-ladder';
 
-const ideas = await heroIdeas();
-const bySubject = LOOK_KEYS.map((s) => ideas.filter((it) => it.subject === s)).filter((list) => list.length);
+interface Props { subjects: string[] }
+const { subjects } = Astro.props;
+const ideas = (await heroIdeas()).filter((it) => subjects.includes(it.subject));
+const bySubject = subjects.map((s) => ideas.filter((it) => it.subject === s)).filter((list) => list.length);
 // The first idea of each subject is the one shown when that subject is picked.
 const firstOf = new Set(bySubject.map((list) => list[0].id));
-
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const HIGH_SCHOOL = 2;
+const opensOn = (it: HeroIdea) => (it.levels.find((l) => l.rank === HIGH_SCHOOL) ?? it.levels[Math.floor(it.levels.length / 2)]).rank;
 const facts = (l: HeroLevel) => [l.time, l.sims > 0 && (l.sims === 1 ? 'a simulation' : `${l.sims} simulations`)].filter(Boolean).join(' · ');
 ---
 
-<section class="hh" data-hh aria-labelledby="hh-h">
-  <div class="hh-head">
-    <h2 class="hh-h" id="hh-h">One idea, every level</h2>
-    {ideas.map((it, i) => <p class="hh-sub" data-hh-idea={it.id} data-hh-of={it.subject} data-hh-first={firstOf.has(it.id) ? '' : undefined} data-pane-rest={i > 0 ? '' : undefined}>The same idea, {it.from}. Start on any step.</p>)}
-  </div>
-  {bySubject.map((list, k) => (
-    <p class="hh-picks" data-hh-subject={list[0].subject} data-pane-rest={k > 0 ? '' : undefined}>
-      {list.map((it) => (
-        <a href={`/ideas/${it.id}/`} data-hh-pick={it.id} aria-current={firstOf.has(it.id) ? 'true' : undefined}>{cap(it.short)}</a>
-      ))}
-    </p>
-  ))}
-
+<section class="hh" data-hh aria-label="One idea at every level">
+  <slot />
   {ideas.map((it, i) => (
     <div class="hh-idea" data-hh-idea={it.id} data-hh-of={it.subject} data-hh-first={firstOf.has(it.id) ? '' : undefined} data-pane-rest={i > 0 ? '' : undefined}>
-      <p class="hh-blurb"><b>{it.name}.</b> {it.blurb}</p>
-      <ol class="hh-stairs" style={`--n:${it.levels.length}`}>
-        {it.levels.map((l, j) => (
-          <li class="hh-step" style={`--j:${j}`}>
-            {j === 0 && <Hex pose="wave" size={40} class="hh-hex" />}
-            {l.film ? (
-              <a class="hh-poster" href={l.film.href} aria-label={`Watch the film: ${l.film.title}, ${clock(l.film.seconds)}`}>
-                <img src={l.film.poster} alt="" loading={i === 0 ? 'eager' : 'lazy'} width="640" height="360" />
-                <span class="hh-play" aria-hidden="true">▶ {clock(l.film.seconds)}</span>
-              </a>
-            ) : <div class="hh-poster hh-noposter" aria-hidden="true"><Hex pose="think" size={48} /></div>}
-            <p class="hh-level">{l.label}</p>
-            <h3 class="hh-title"><a href={l.href}>{l.title}</a></h3>
-            {l.adds && <p class="hh-adds">{l.adds}</p>}
-            <p class="hh-facts">{facts(l)}</p>
-          </li>
-        ))}
-      </ol>
-      <p class="hh-all"><a href={`/ideas/${it.id}/`}>Every lesson on {it.short} →</a></p>
+      <div class="hh-head">
+        <h2 class="hh-h" tabindex="-1">{it.name}</h2>
+        {bySubject.find((l) => l[0].subject === it.subject)!.length > 1 && <button type="button" class="hh-next" data-hh-next hidden>Another idea</button>}
+      </div>
+      <div class="hh-body">
+        <ol class="hh-rungs" role="list" aria-label={`${it.name}: choose a level`}>
+          {[...it.levels].reverse().map((l) => (
+            <li><a class="hh-rung" href={l.href} data-hh-rung={l.rank} aria-current={l.rank === opensOn(it) ? 'true' : undefined}><span class="hh-bar" aria-hidden="true"></span><span class="hh-hex" aria-hidden="true"><Hex pose="stand" size={44} /></span>{l.label}</a></li>
+          ))}
+        </ol>
+        <div class="hh-panels">
+          {it.levels.map((l) => (
+            <div class="hh-panel" data-hh-level={l.rank} hidden={l.rank !== opensOn(it)}>
+              {l.film ? (
+                <a class="hh-poster" href={l.film.href} aria-label={`Watch the film: ${l.film.title}, ${clock(l.film.seconds)}`}>
+                  <img src={l.film.poster} alt="" loading={i === 0 && l.rank === opensOn(it) ? 'eager' : 'lazy'} width="640" height="360" />
+                  <span class="hh-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M8 5.2 L19 12 L8 18.8 Z" fill="currentColor" /></svg>Watch {clock(l.film.seconds)}</span>
+                </a>
+              ) : <div class="hh-poster hh-noposter" aria-hidden="true"><Hex pose="think" size={64} /></div>}
+              <h3 class="hh-title"><a href={l.href}>{l.title}</a></h3>
+              {l.adds && <p class="hh-adds">{l.adds}</p>}
+              <p class="hh-facts">{facts(l)}</p>
+              <p class="hh-go"><a href={l.href}>Open the lesson <span aria-hidden="true">→</span></a></p>
+            </div>
+          ))}
+        </div>
+      </div>
+      <p class="hh-foot"><span>Lost? Hop down a level. Got it? Hop up.</span> <a href={`/ideas/${it.id}/`}>Every lesson on {it.short} <span aria-hidden="true">→</span></a></p>
     </div>
   ))}
+  <p class="visually-hidden" role="status" data-hh-said></p>
 </section>
 
 <script>
-  // Swap the idea in place; without this script each pick is a link to the idea's page.
   document.querySelectorAll<HTMLElement>('[data-hh]').forEach((root) => {
-    const showIdea = (id: string) => root.querySelectorAll<HTMLElement>('[data-hh-idea]').forEach((p) => { p.hidden = p.dataset.hhIdea !== id; });
-    root.querySelectorAll<HTMLElement>('[data-hh-subject]').forEach((row) => {
-      const picks = row.querySelectorAll<HTMLAnchorElement>('[data-hh-pick]');
-      picks.forEach((a) => a.addEventListener('click', (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const ideas = [...root.querySelectorAll<HTMLElement>('[data-hh-idea]')];
+    const said = root.querySelector<HTMLElement>('[data-hh-said]');
+    /** The idea last shown for each subject, and the level the reader last chose. */
+    const at = new Map<string, HTMLElement>();
+    let level: number | null = null;
+
+    const rungs = (idea: HTMLElement) => [...idea.querySelectorAll<HTMLAnchorElement>('[data-hh-rung]')];
+    /** Show one level of one idea. An idea with no lesson at that level shows its nearest. */
+    function toLevel(idea: HTMLElement, want: number) {
+      const have = rungs(idea).map((r) => Number(r.dataset.hhRung));
+      const rank = have.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
+      for (const r of rungs(idea)) { if (Number(r.dataset.hhRung) === rank) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current'); }
+      idea.querySelectorAll<HTMLElement>('[data-hh-level]').forEach((p) => { p.hidden = Number(p.dataset.hhLevel) !== rank; });
+      return idea.querySelector<HTMLElement>('[data-hh-level]:not([hidden])');
+    }
+    function toIdea(idea: HTMLElement) {
+      ideas.forEach((x) => { x.hidden = x !== idea; });
+      at.set(idea.dataset.hhOf!, idea);
+      if (level !== null) toLevel(idea, level);
+    }
+    const nameOf = (idea: HTMLElement) => idea.querySelector('.hh-h')?.textContent ?? '';
+
+    for (const idea of ideas) {
+      for (const r of rungs(idea)) r.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || r.hasAttribute('aria-current')) return; // the chosen rung, pressed again, opens its lesson
         e.preventDefault();
-        showIdea(a.dataset.hhPick!);
-        picks.forEach((b) => (b === a ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
-      }));
-    });
-    // Follow the subject switch: show that subject's picks and its current idea. A subject with no
-    // ideas here (or an unknown one) leaves the ladder as it is.
+        level = Number(r.dataset.hhRung);
+        const p = toLevel(idea, level);
+        if (said) said.textContent = `${r.textContent?.trim()}: ${p?.querySelector('.hh-title')?.textContent ?? ''}`;
+      });
+      const next = idea.querySelector<HTMLButtonElement>('[data-hh-next]');
+      if (next) {
+        next.hidden = false;
+        next.addEventListener('click', () => {
+          const mine = ideas.filter((x) => x.dataset.hhOf === idea.dataset.hhOf);
+          const to = mine[(mine.indexOf(idea) + 1) % mine.length];
+          toIdea(to);
+          // The button pressed is gone with its idea; keep the reader's place on the same button of the new one.
+          to.querySelector<HTMLButtonElement>('[data-hh-next]')?.focus({ preventScroll: true });
+          if (said) said.textContent = `Now showing: ${nameOf(to)}`;
+        });
+      }
+    }
+    // Follow the subject tabs. A subject with no ideas here leaves the ladder as it is.
     const toSubject = (key: string) => {
-      const row = root.querySelector<HTMLElement>(`[data-hh-subject="${key}"]`);
-      if (!row) return;
-      root.querySelectorAll<HTMLElement>('[data-hh-subject]').forEach((r) => { r.hidden = r !== row; });
-      const on = row.querySelector<HTMLAnchorElement>('[aria-current]') ?? row.querySelector<HTMLAnchorElement>('[data-hh-pick]');
-      if (on) showIdea(on.dataset.hhPick!);
+      const idea = at.get(key) ?? ideas.find((x) => x.dataset.hhOf === key && x.hasAttribute('data-hh-first'));
+      if (idea) toIdea(idea);
     };
     document.addEventListener('stemhop:subject', (e) => toSubject((e as CustomEvent<string>).detail));
-    // Start on the subject the page was drawn for: the switch's checked radio (index.astro and the switch's inline
-    // script checked it before paint from <html data-home-subject>), then hand the panes from the stylesheet
-    // (data-pane-rest) to the hidden attribute. The radio, not the attribute: the switch drops the attribute
-    // once the page has started, and the scripts may start in any order.
-    const first = root.querySelector<HTMLElement>('[data-hh-subject]')?.dataset.hhSubject;
+    // Start on the subject the page was drawn for (the checked radio, set before paint), then hand the
+    // panes from the stylesheet (data-pane-rest) to the hidden attribute.
     const chosen = document.querySelector<HTMLInputElement>('input[name="home-subject"]:checked')?.value;
-    toSubject(chosen || document.documentElement.getAttribute('data-home-subject') || first || '');
+    toSubject(chosen || document.documentElement.getAttribute('data-home-subject') || ideas[0]?.dataset.hhOf || '');
     root.querySelectorAll('[data-pane-rest]').forEach((el) => el.removeAttribute('data-pane-rest'));
   });
 </script>
 
 <style>
-  .hh { margin-top: 2rem; padding: 1.4rem 1.5rem 1.2rem; background: var(--ddp-color-surface); border: 1.5px solid var(--ddp-color-line); border-top: 4px solid var(--subj, var(--ddp-color-line)); border-radius: var(--ddp-radius); box-shadow: var(--ddp-shadow); transition: border-top-color 0.3s ease; }
-  .hh-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1rem; }
-  .hh-h { margin: 0; font-family: var(--ddp-font-serif); font-size: var(--ddp-text-2xl); font-weight: 600; color: var(--ddp-color-ink); }
-  .hh-sub { margin: 0; color: var(--ddp-color-ink-soft); }
-  .hh-picks { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.9rem 0 0; }
-  .hh-picks[hidden] { display: none; }
-  .hh-picks a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 0.95em; border: 1px solid var(--ddp-color-line); border-radius: 999px; color: var(--ddp-color-accent); text-decoration: none; font-weight: 600; font-size: var(--ddp-text-sm); }
-  .hh-picks a:hover { border-color: var(--ddp-color-accent); }
-  .hh-picks a[aria-current] { border-color: var(--ddp-color-primary); background: var(--ddp-color-primary); color: var(--ddp-color-surface); }
-  .hh-blurb { margin: 0.9rem 0 0; color: var(--ddp-color-ink-soft); max-width: 70ch; }
-  .hh-blurb b { color: var(--ddp-color-ink); }
-  .hh-all { margin: 0.8rem 0 0; font-size: var(--ddp-text-sm); }
-  .hh-all a { font-weight: 600; }
+  .hh { min-width: 0; padding: 0.9rem 1.6rem 0.5rem; background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-top: 4px solid var(--subj, var(--ddp-color-line)); border-radius: 20px; box-shadow: 0 1px 2px rgba(27, 42, 74, 0.08), 0 18px 44px rgba(27, 42, 74, 0.09); transition: border-top-color 0.3s ease; }
+  .hh-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin: 0.9rem 0 1rem; }
+  .hh-h { margin: 0; font-family: var(--ddp-font-serif); font-size: clamp(1.35rem, 1.1rem + 1vw, 1.85rem); font-weight: 600; line-height: 1.15; color: var(--ddp-color-primary); text-wrap: balance; }
+  .hh-next { flex: none; min-height: 44px; padding: 0 1rem; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ddp-color-secondary) 16%, var(--ddp-color-surface)); color: var(--ddp-color-primary); font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; cursor: pointer; }
+  .hh-next[hidden] { display: none; }
+  .hh-next:hover { background: color-mix(in srgb, var(--ddp-color-secondary) 28%, var(--ddp-color-surface)); }
+  .hh-body { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: 1.5rem; }
 
-  /* The staircase: each step sits a little higher than the one before, joined by the dotted hop line. */
-  .hh-stairs { --rise: 1.6rem; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0.9rem; margin: 1rem 0 0; padding: calc(var(--rise) * (var(--n) - 1)) 0 0; list-style: none; align-items: start; }
-  .hh-step { position: relative; margin-top: calc(var(--rise) * var(--j) * -1); display: flex; flex-direction: column; gap: 0.2rem; }
-  .hh-step + .hh-step::before { content: ''; position: absolute; left: -0.9rem; top: 1.5rem; width: 0.9rem; border-top: 2px dashed var(--hop-arc); }
-  .hh-hex { position: absolute; top: -2.3rem; left: 0.4rem; }
-  .hh-poster { position: relative; display: block; aspect-ratio: 16 / 9; margin-bottom: 0.4rem; overflow: hidden; border-radius: calc(var(--ddp-radius) * 0.7); background: var(--ddp-color-line); }
+  /* The ladder: two rails and a bar per level. Up is deeper. */
+  .hh-rungs { position: relative; display: flex; flex-direction: column; justify-content: space-between; margin: 0; padding: 0; list-style: none; }
+  .hh-rungs::before, .hh-rungs::after { content: ''; position: absolute; top: -4px; bottom: -4px; width: 4px; border-radius: 2px; background: var(--ddp-color-primary); }
+  .hh-rungs::before { left: 6px; }
+  .hh-rungs::after { left: 50px; }
+  .hh-rungs li { flex: 1; display: flex; }
+  .hh-rung { position: relative; flex: 1; display: flex; align-items: flex-end; min-height: 54px; box-sizing: border-box; padding: 0 0 4px 68px; color: var(--ddp-color-ink-soft); font-size: var(--ddp-text-sm); line-height: 1.25; text-decoration: none; border-radius: 8px; }
+  .hh-rung:hover { color: var(--ddp-color-primary); text-decoration: underline; }
+  .hh-rung[aria-current] { color: var(--ddp-color-primary); font-weight: 600; }
+  .hh-bar { position: absolute; left: 6px; bottom: 9px; width: 48px; height: 5px; border-radius: 3px; background: var(--ddp-color-primary); }
+  .hh-rung[aria-current] .hh-bar { background: var(--ddp-color-secondary); }
+  .hh-hex { display: none; position: absolute; left: 8px; bottom: 12px; line-height: 0; }
+  .hh-rung[aria-current] .hh-hex { display: block; }
+
+  .hh-poster { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px; background: var(--ddp-color-line); }
   .hh-poster img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.25s ease; }
   .hh-poster:hover img { transform: scale(1.03); }
   .hh-noposter { display: grid; place-items: center; background: color-mix(in srgb, var(--ddp-color-accent) 8%, var(--ddp-color-surface)); }
-  .hh-play { position: absolute; left: 0.6rem; bottom: 0.6rem; padding: 0.25rem 0.6rem; border-radius: 999px; background: rgba(15, 21, 34, 0.82); color: #fff; font-size: var(--ddp-text-xs); font-weight: 600; }
-  .hh-level { margin: 0; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ddp-color-accent); }
-  .hh-title { margin: 0.25rem 0 0; font-family: var(--ddp-font-serif); font-size: var(--ddp-text-base); font-weight: 600; line-height: 1.25; }
-  .hh-title a { color: var(--ddp-color-ink); text-decoration: none; }
-  .hh-title a:hover { color: var(--ddp-color-accent); text-decoration: underline; }
-  .hh-adds { margin: 0.35rem 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); line-height: 1.5; }
+  .hh-play { position: absolute; right: 0.8rem; bottom: 0.8rem; display: inline-flex; align-items: center; gap: 0.35rem; min-height: 40px; padding: 0 1rem 0 0.7rem; border-radius: 999px; background: #fff; color: #1b2a4a; font-size: var(--ddp-text-sm); font-weight: 600; box-shadow: 0 2px 10px rgba(15, 21, 34, 0.25); }
+  .hh-title { margin: 1rem 0 0; font-family: var(--ddp-font-serif); font-size: var(--ddp-text-xl); font-weight: 600; line-height: 1.2; }
+  .hh-title a { color: var(--ddp-color-primary); text-decoration: none; }
+  .hh-title a:hover { text-decoration: underline; }
+  .hh-adds { margin: 0.35rem 0 0; color: var(--ddp-color-ink-soft); line-height: 1.5; }
   .hh-facts { margin: 0.35rem 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .hh-go { margin: 0; }
+  .hh-go a, .hh-foot a { display: inline-flex; align-items: center; gap: 0.3em; min-height: 44px; font-weight: 600; text-decoration: none; }
+  .hh-go a:hover, .hh-foot a:hover { text-decoration: underline; }
+  .hh-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; margin: 0.4rem 0 0; padding-top: 0.2rem; border-top: 1px solid var(--ddp-color-line); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
 
   @media (max-width: 760px) {
-    .hh { padding: 1rem 1rem 0.9rem; margin-top: 1.2rem; }
-    .hh-picks { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -1rem; padding-right: 1rem; }
-    .hh-picks::-webkit-scrollbar { display: none; }
-    .hh-picks a { flex: 0 0 auto; }
-    .hh-blurb { font-size: var(--ddp-text-sm); }
-    .hh-stairs { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2.4rem 0 0.4rem; gap: 0.8rem; }
-    .hh-step { flex: 0 0 72%; margin-top: 0; scroll-snap-align: start; }
-    .hh-step + .hh-step::before { display: none; }
+    .hh { padding: 0.5rem 1.1rem 0.4rem; }
+    .hh-head { margin: 0.6rem 0 0.8rem; }
+    .hh-body { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
+    .hh-panels { order: -1; }
+    .hh-rung { min-height: 52px; }
+    .hh-foot > span { padding-top: 0.6rem; }
   }
-  @media (prefers-reduced-motion: reduce) { .hh, .hh-poster img { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .hh, .hh-poster img { transition: none; } .hh-poster:hover img { transform: none; } }
 </style>
