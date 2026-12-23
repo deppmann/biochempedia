@@ -16,17 +16,18 @@ const PLACES: [selector: string, name: string][] = [
   ['.th-next a', 'Film: where next, after the end'],
   ['.th-hops a', 'Film: other levels and next door'],
   // The homepage
-  ['.home-zone .subj-opt input, .home-zone [data-hh-pick]', 'Home: change subject or idea'],
-  ['.home-zone .hh-poster', 'Home: ladder film'],
-  ['.home-zone .hh a', 'Home: ladder lesson'],
-  ['.home-zone .shc a, .home-zone .shc button', 'Home: Side Hop'],
+  ['.fr .subj-opt input, .fr .hh-next', 'Home: change subject or idea'],
+  ['.fr .hh-rung', 'Home: ladder level'],
+  ['.fr .hh-poster', 'Home: ladder film'],
+  ['.fr .hh a', 'Home: ladder lesson'],
   ['.home-resume a', 'Home: welcome back'],
-  ['.home-roles input', 'Home: student, parent or teacher'],
-  ['.home #students .home-levels a', 'Home: course by level'],
-  ['.home #students a', 'Home: student link'],
-  ['.home #parents a', 'Home: parent link'],
-  ['.home #teachers a', 'Home: teacher link'],
-  ['.home-subjects a', 'Home: what is here'],
+  ['.fr .hg a', 'Home: what brings you here'],
+  ['.fr .hf a', 'Home: film row'],
+  ['.fr .sm a, .fr .sm summary', 'Home: subject map'],
+  ['.fr .shc a, .fr .shc button', 'Home: Side Hop'],
+  ['.fr #wip a', 'Home: how it is made'],
+  // The header, on every page
+  ['.sj-panel a', 'Header: a subject'],
 ];
 
 /** The name to count for a press on this element, or null. */

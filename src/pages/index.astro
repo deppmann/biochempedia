@@ -1,77 +1,52 @@
 ---
-/* The STEMhop front door: three doors under one hero (2026-11-20).
+/* The STEMhop front door (rebuilt 2026-12-23; the plan and the evidence are in the private notes,
+   homepage-2026-12-23). In order: the headline and the live ladder; "What brings you here?"; four films;
+   one map of every subject at every level; the Side Hop of the day; how it is made and checked.
 
-   Chris asked for less redundancy ("we have the same paths in too many places") and for Students /
-   Parents / Teachers tabs, "each with its own story". So the hero is the same for everyone (the
-   wordmark, the tagline, what this is, search, and "Welcome back"), and one choice
-   under it re-forms the rest of the page for that reader. Students is the page a first visit sees;
-   nothing asks. Each door opens with something usable: an idea at every level it is taught, one
-   activity with what to gather, the standards maps.
+   It replaces the giant wordmark, the Student / Parent / Teacher switch, the level rows and the "What is
+   here" cards. The parents' section is now /parents/ and the teachers' tools are on /teachers/; old links
+   (/#parents, /#teachers, ?role=) are sent there by the first script below. Old anchors still land:
+   #students and #goals on "What brings you here?", #stage, #courses and #lessons on the map, #wip on how
+   it is made, #tier-* on the catalog (home/client.ts).
 
-   The choice is three native radios, so it works with JavaScript off (the stylesheet switches
-   doors), takes arrow keys, and reads as "1 of 3" to a screen reader. Each door has an address
-   (/#students, /#parents, /#teachers; /?role=parent also works with JavaScript on). The visitor's
-   own choice is kept on the device (src/lib/prefs.ts); a link never sets it.
-
-   Kept from version A1 (Chris, 2026-11-15): the hero, one open row per level with a first-lesson
-   link, no hero film. Old links to /#stage, /#courses, /#lessons and /#goals open the students'
-   door; /#wip lands under every door; /#tier-* still redirects to the catalog. Every number and
-   lesson name is counted or read from the data (src/components/home/data.ts), never typed. */
+   Built to hold hundreds of subjects: the tabs show the first few, and the map and the header fold
+   subjects into fields (src/data/fields.mjs). Every number and name is counted or read from the data. */
 import BaseLayout from '../layouts/BaseLayout.astro';
 import SiteSearch from '../components/SiteSearch.astro';
-import Wordmark from '../components/Wordmark.astro';
-import Hex from '../components/Hex.astro';
-import StudentsDoor from '../components/home/StudentsDoor.astro';
-import ParentsDoor from '../components/home/ParentsDoor.astro';
-import TeachersDoor from '../components/home/TeachersDoor.astro';
 import HeroLadder from '../components/home/HeroLadder.astro';
+import HomeGoals from '../components/home/HomeGoals.astro';
+import HomeFilms from '../components/home/HomeFilms.astro';
+import SubjectMap from '../components/home/SubjectMap.astro';
 import SideHopDay from '../components/home/SideHopDay.astro';
 import SubjectSwitch from '../components/home/SubjectSwitch.astro';
+import { heroIdeas } from '../components/home/hero-ladder';
 import { fmt, homeData } from '../components/home/data';
-import { listedMethods } from '../data/methods';
 import { subjectOf, courseOf } from '../data/courses';
+import { subjectWords } from '../data/fields.mjs';
 import { getCollection } from '../lib/content';
-import Drifters from '../components/Drifters.astro';
-import { SUBJECTS, subjectHref } from '../data/subjects';
 import { feedbackUrl } from '../lib/feedback';
 import '../components/home/home.css';
+import '../components/home/front.css';
 
 const d = await homeData();
-/* One tile per subject that has a visible course. Hidden courses never reach d.cards in production. */
-const SUBJECT_TILES = SUBJECTS.map((subject) => {
-  const cards = d.cards.filter((k) => subjectOf(k.c) === subject.key);
-  const sum = (key: 'lessons' | 'films' | 'sims' | 'questions') => cards.reduce((n, k) => n + k[key], 0);
-  const lessons = sum('lessons');
-  return {
-    ...subject,
-    cards,
-    stats: [
-      [lessons, lessons === 1 ? 'lesson' : 'lessons'],
-      [cards.length, cards.length === 1 ? 'course' : 'courses'],
-      [sum('films'), 'short films'],
-      [sum('sims'), 'simulations'],
-      [sum('questions'), 'practice questions'],
-    ].filter(([n], i) => i < 2 || Number(n) > 0) as [number, string][],
-  };
-}).filter((subject) => subject.cards.length > 0);
-/* "biology", "biology and psychology", "biology, psychology and sociology": the live subjects' names, from the table. */
-const subjectWords = SUBJECT_TILES.map((s) => s.name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' and $1');
-const methodFilms = listedMethods().length;
+const words = subjectWords(d.subjects.map((s) => s.name));
+/* The tabs: the first few subjects that have an idea to show on the ladder. The rest are on the map. */
+const TABS = 4;
+const withIdeas = new Set((await heroIdeas()).map((i) => i.subject));
+const tabs = d.subjects.filter((s) => withIdeas.has(s.key)).slice(0, TABS);
 
-/* The subject switch (SubjectSwitch.astro) is remembered on this device, not written into the address
+/* The subject tabs (SubjectSwitch.astro) are remembered on this device, not written into the address
    (2026-12-16). Before first paint the script below picks the subject: the one stored in the preferences,
    else the subject of the reader's last lesson (progress.last), else the first. `lastOf` lists the lessons
    outside the first subject so that last step needs no fetch. The stylesheet draws the panes from
    <html data-home-subject>; SubjectSwitch.astro then takes over and removes it. */
-const switchKeys = d.subjects.map((s) => s.key);
+const switchKeys = tabs.map((s) => s.key);
 /* The same rules serve two states (2026-12-16, the switch became radios above the ladder): before first paint
    with scripts on (<html data-home-subject>), and with scripts off, where the checked radio itself decides
    (`:has()`; a browser without it keeps the first subject and the switch's links). They are written as
    separate rules because one selector the browser does not know drops the whole rule. Scripts on, after
    start, each part uses the hidden attribute instead (html[data-subj-js]). */
 const paneHide = (k: string) => [
-  `[data-subject-list]:not([data-subject-list="${k}"])`,
-  `.hh-picks:not([data-hh-subject="${k}"])`,
   `[data-hh-idea]:not([data-hh-of="${k}"][data-hh-first])`,
   `[data-subj-pane]:not([data-subj-pane="${k}"])`,
 ];
@@ -81,8 +56,8 @@ const homeSubjectCss = switchKeys.length > 1 ? [
     `${paneHide(k).map((x) => `html:not([data-subj-js]):has(#home-subj-${k}:checked) ${x}`).join(', ')} { display: none; }`,
   ]),
   ...switchKeys.flatMap((k) => [
-    `html[data-home-subject="${k}"] :is([data-subject-scope], [data-subject-zone]) { --subj: var(--subj-${k}); }`,
-    `.home:has(#home-subj-${k}:checked) :is([data-subject-scope], [data-subject-zone]) { --subj: var(--subj-${k}); }`,
+    `html[data-home-subject="${k}"] [data-subject-zone] { --subj: var(--subj-${k}); }`,
+    `.home:has(#home-subj-${k}:checked) [data-subject-zone] { --subj: var(--subj-${k}); }`,
   ]),
 ].join('\n') : '';
 const lastOf: Record<string, string> = {};
@@ -96,125 +71,77 @@ const homeSubjectScript = `(function(){var K=${JSON.stringify(switchKeys)},L=${J
 ---
 
 <BaseLayout
-  title="STEMhop — STEM, one short lesson at a time"
-  description={`Free ${subjectWords} lessons, films and simulations, from age 5 to graduate school. No account needed, no ads.`}
+  title="STEMhop: one idea, every level"
+  description={`Free ${words} lessons, films and simulations, from age 5 to graduate school. No account needed, no ads.`}
 >
-  <Drifters subject="stem" />
-  <div class="wrap home">
-    {/* The hero, the same for every reader. */}
-    <section class="home-hero" aria-labelledby="home-h1">
-      <div class="home-mark">
-        <h1 id="home-h1" class="home-wm"><Wordmark hop size="min(clamp(2.5rem, 1.4rem + 5vw, 5.4rem), 17vw)" /></h1>
-        <p class="home-tagline">STEM, one short lesson at a time.</p>
-      </div>
-      <div class="home-side">
-        <p class="home-lede">
-          <strong>Free</strong> {subjectWords} lessons, films and simulations, from age 5 to graduate school, no account,
-          no ads.
-        </p>
-        <div class="home-search"><SiteSearch label="Search every lesson" placeholder="Try “osmosis” or “DNA”" startLink={false} /></div>
+  {/* Old addresses of the parents' and teachers' sections go to their own pages, before anything is drawn. */}
+  <script is:inline>
+    (function () {
+      var to = { parents: '/parents/', teachers: '/teachers/', parent: '/parents/', teacher: '/teachers/' }, q = null;
+      try { q = new URLSearchParams(location.search).get('role'); } catch (e) {}
+      var pick = function (k) { return Object.prototype.hasOwnProperty.call(to, k) ? to[k] : null; };
+      var go = pick(location.hash.slice(1)) || (q && pick(q));
+      if (go) location.replace(go);
+    })();
+  </script>
+  {switchKeys.length > 1 && (
+    <>
+      <style is:inline set:html={homeSubjectCss}></style>
+      <script is:inline set:html={homeSubjectScript}></script>
+    </>
+  )}
+  <div class="home fr">
+    <section class="wrap fr-hero" aria-labelledby="home-h1" data-subject-zone>
+      <div class="fr-say">
+        <h1 id="home-h1">One idea. <span>Every level.</span></h1>
+        <p class="fr-lede">Short lessons and three-minute films in {words}, from age 5 to graduate school. Free, with no account and no ads.</p>
+        <div class="home-search"><SiteSearch label="Search every lesson" placeholder="What are you learning?" startLink={false} /></div>
         {/* Filled from this device's own records; hidden on a first visit, without JavaScript, or
             when storage is blocked. */}
         <p class="home-resume" data-resume hidden>
           <span data-resume-text></span>
           <a href="/progress/">Your progress <span aria-hidden="true">→</span></a>
         </p>
+        <p class="fr-fact">{fmt(d.lessonCount)} lessons and {fmt(d.films)} short films. <a href="#map">See them all by level</a></p>
+        <p class="fr-fact">Directed by a university biologist and checked by more than one AI. <a href="#wip">How it is checked</a></p>
       </div>
+      <HeroLadder subjects={switchKeys}>
+        <SubjectSwitch subjects={tabs} more={d.subjects.length > tabs.length} />
+      </HeroLadder>
     </section>
 
-    {/* The live ladder (2026-12-01): one idea at every level, as a staircase, in the first screen and
-        under every door. Neon's review asked for the site's one unfair advantage to show in the first
-        ten seconds; Chris chose the staircase. */}
-    {switchKeys.length > 1 && (
-      <>
-        <style is:inline set:html={homeSubjectCss}></style>
-        <script is:inline set:html={homeSubjectScript}></script>
-      </>
-    )}
-    {/* The subject zone (2026-12-16): the subject switch right above the two things it changes first, the
-        live ladder and the Side Hops, so it sits in the first screen; the level rows in the students' door
-        follow it too and say so. The zone takes the chosen subject's colour (--subj). */}
-    <div class="home-zone" data-subject-zone>
-      <SubjectSwitch subjects={d.subjects} />
-      <HeroLadder />
+    <div class="wrap"><HomeGoals d={d} /></div>
+    <HomeFilms d={d} />
+    <div class="wrap"><SubjectMap d={d} /></div>
 
-      {/* A taste of the Side Hops: a carousel of five cards, today's first (2026-12-03 one card; 2026-12-04 carousel);
-          the chosen subject's cards since 2026-12-16. */}
-      <SideHopDay subjects={d.subjects} />
-    </div>
-
-    {/* The one choice on the page. Student is checked when nothing is known; nothing asks. */}
-    <fieldset class="home-roles">
-      <legend>I’m a</legend>
-      <div class="home-role-row">
-        <label class="home-role"><input type="radio" name="home-role" id="home-role-student" value="student" autocomplete="off" checked /><span>Student</span></label>
-        <label class="home-role"><input type="radio" name="home-role" id="home-role-parent" value="parent" autocomplete="off" /><span>Parent</span></label>
-        <label class="home-role"><input type="radio" name="home-role" id="home-role-teacher" value="teacher" autocomplete="off" /><span>Teacher</span></label>
-      </div>
-      <p class="home-said" role="status"><span class="visually-hidden" data-home-said></span><span aria-hidden="true" data-home-kept hidden>Saved on this device.</span></p>
-    </fieldset>
-    {/* Only with JavaScript off and a door's own address in use: the pills cannot overrule the
-        address then, so plain links to the three doors stand in for them. */}
-    <p class="home-doors-nojs">See the page for <a href="/#students">students</a>, <a href="/#parents">parents</a> or <a href="/#teachers">teachers</a>.</p>
-    {/* Runs before the doors are drawn, so a returning parent never sees the students' door flash by.
-        A door's own address wins, then an old link to an anchor inside the students' door, then
-        ?role=, then the choice kept on this device (the same order as in home/client.ts). */}
-    <script is:inline>
-      (function () {
-        var ROLES = ['student', 'parent', 'teacher'], DOOR = { students: 'student', parents: 'parent', teachers: 'teacher' };
-        var h = location.hash.slice(1), role = DOOR[h] || null;
-        if (!role && ['stage', 'courses', 'lessons', 'goals'].indexOf(h) >= 0) role = 'student';
-        if (!role) { try { var q = new URLSearchParams(location.search).get('role'); if (ROLES.indexOf(q) >= 0) role = q; } catch (e) {} }
-        if (!role) { try { var p = JSON.parse(localStorage.getItem('stemhop:prefs:v1') || '{}'); if (p && ROLES.indexOf(p.role) >= 0) role = p.role; } catch (e) {} }
-        var el = role && document.getElementById('home-role-' + role);
-        if (el) el.checked = true;
-        document.documentElement.setAttribute('data-home-js', '');
-        document.documentElement.setAttribute('data-home-role', role || 'student');
-      })();
-    </script>
-
-    <StudentsDoor d={d} />
-    <ParentsDoor d={d} />
-    <TeachersDoor d={d} />
-
-    {/* Under every door: one counted card per subject that has visible lessons, then the Methods Library. */}
-    <section class="home-subjects" aria-labelledby="home-subj-h">
-      <h2 class="home-sec-h" id="home-subj-h">What is here</h2>
-      <div class="home-subj-grid">
-        {SUBJECT_TILES.map((subject) => (
-          <div class="home-bio">
-            <div class="home-bio-top"><h3>{subject.name}</h3><span class="home-pill-live">Open now</span></div>
-            <ul class="home-stats" role="list">
-              {subject.stats.map(([n, label]) => <li><b>{fmt(n)}</b><span>{label}</span></li>)}
-            </ul>
-            <a class="home-go home-go-arc" href={subjectHref(subject.key)}>Start with {subject.name.toLowerCase()} <svg viewBox="0 0 26 12" aria-hidden="true"><path class="hop-arc" d="M1 11 Q13 -4 25 11" /></svg></a>
-          </div>
-        ))}
-        <div class="home-methods">
-          <div class="home-bio-top"><h3>The Methods Library</h3><Hex pose="cheer" size={44} class="home-methods-hex" /></div>
-          <p>{fmt(methodFilms)} short films, one for every method the courses teach: what problem it solves, how it works, and what it made possible.</p>
-          <a class="home-go home-go-arc" href="/methods/">See how scientists find things out <svg viewBox="0 0 26 12" aria-hidden="true"><path class="hop-arc" d="M1 11 Q13 -4 25 11" /></svg></a>
-        </div>
-      </div>
+    {/* Five Side Hops, today's first: the chosen subject's own (2026-12-16). */}
+    <section class="fr-hop" id="hop" data-subject-zone aria-label="Side Hop of the day">
+      <div class="wrap"><SideHopDay subjects={tabs} /></div>
     </section>
 
-    {/* 2026-12-01: "Recently rewritten" moved to /updates/ and "Things to try" came off (the Arcade and
-        The Fun Stuff are in the footer), so the page keeps only what a first visit needs. */}
     {/* The full note is on /about/ ("A work in progress"); old /#wip links land here. */}
-    <section class="home-wip" id="wip" aria-label="Built in public">
-      <p>
-        <strong>Built in public.</strong> I choose what goes in and direct the AI that makes it. AI models from more
-        than one company check the lessons; a person has not yet read every one, and those waiting for my check
-        carry an <a href="/under-review/">Under review</a> tag.
-      </p>
-      {/* Each on its own tap area, so a thumb never lands on the neighbour. */}
-      <ul class="home-wip-links" role="list">
-        <li><a href={feedbackUrl()} target="_blank" rel="noopener">See something wrong? Tell me</a></li>
-        <li><a href="/about/#work-in-progress">How it’s made and checked</a></li>
-        <li><a href="/updates/">What’s new</a></li>
-        <li><a href="/contributors/">Who made it</a></li>
-      </ul>
-    </section>
+    <div class="wrap">
+      <section class="fr-sec" id="wip" aria-labelledby="wip-h">
+        <h2 class="fr-h2" id="wip-h">How it is made and checked</h2>
+        <div class="fr-three">
+          <div>
+            <h3>A biologist directs it</h3>
+            <p>A university biologist chooses what goes in and directs the AI that writes, draws and narrates it.</p>
+            <p class="fr-more"><a href="/contributors/">Who made it <span aria-hidden="true">→</span></a></p>
+          </div>
+          <div>
+            <h3>More than one AI checks it</h3>
+            <p>Models from different companies check the lessons. A person has not yet read every one, and those waiting for that carry an <a href="/under-review/">Under review</a> tag.</p>
+            <p class="fr-more"><a href="/about/#work-in-progress">How the checking works <span aria-hidden="true">→</span></a></p>
+          </div>
+          <div>
+            <h3>Built in public</h3>
+            <p>Every change is listed. If something looks wrong, <a href={feedbackUrl()} target="_blank" rel="noopener">say so</a>.</p>
+            <p class="fr-more"><a href="/updates/">What’s new <span aria-hidden="true">→</span></a></p>
+          </div>
+        </div>
+      </section>
+    </div>
   </div>
 
   <script>

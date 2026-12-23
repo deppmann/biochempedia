@@ -1,35 +1,45 @@
 ---
-/* The parents' door: one Biology Together activity a parent can start from this page, with its
-   time, what to gather and the grown-up's part, all read from the guide's own frontmatter. Then,
-   when the hop graph has later lessons on the activity's idea, where that idea is taught again.
-   An activity with no later lesson in the graph shows no such block. */
-import { courseHref } from '../../data/courses';
-import RungList from './RungList.astro';
-import { CALENDAR_LINK } from './flags';
-import { word, type HomeData } from './data';
+/* For parents (2026-12-23; until then a section of the homepage): one Biology Together activity a parent can
+   start from this page, with its time, what to gather and the grown-up's part, all read from the guide's
+   own frontmatter. Then, when the hop graph has later lessons on the activity's idea, where that idea is
+   taught again. Old links to /#parents and /?role=parent are sent here. */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { courseHref } from '../data/courses';
+import RungList from '../components/home/RungList.astro';
+import { CALENDAR_LINK } from '../components/home/flags';
+import { homeData, word } from '../components/home/data';
+import '../components/home/home.css';
 
-interface Props { d: HomeData }
-const { d } = Astro.props;
+
+const d = await homeData();
 const a = d.featured;
 const together = d.lessonsIn('biology-together');
+const minds = d.lessonsIn('minds-together');
 const later = a.later;
 const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 ---
 
-<section class="home-door" id="parents" data-door="parent" aria-labelledby="home-parent-h">
+<BaseLayout
+  title="For parents — STEMhop"
+  description={`Hands-on science for children aged 5 to 10: ${together} activities with things from the kitchen and the yard, away from the screen. Free, no account, no ads.`}
+>
+  <div class="wrap home home-parents">
+
   <div class="home-parent-grid">
     <div class="home-pg-intro">
-      <h2 class="home-h2" id="home-parent-h">You don’t need to know the answers</h2>
+      <p class="home-kicker">For parents</p>
+      <h1 class="home-h2">You don’t need to know the answers</h1>
       <p class="home-story">
         Biology Together is {together} activities for children aged 5 to 10, done away from the screen with things
         from the kitchen and the yard. Each guide tells you what to gather, what to ask, and what children often
         say, so the two of you find out together.
       </p>
+      {minds > 0 && <p class="home-p">For how minds work, <a href={courseHref('minds-together')}>Minds Together</a> has {minds} more, in the same shape.</p>}
     </div>
 
     <article class="home-activity" aria-labelledby="home-act-h">
       <p class="home-act-kicker">This week’s one to try</p>
-      <h3 class="home-act-t" id="home-act-h">{a.title}</h3>
+      <h2 class="home-act-t" id="home-act-h">{a.title}</h2>
       <p class="home-act-meta">About {a.minutes} minutes, {a.setting}{a.followUp && <span>, {a.followUp}</span>}</p>
       <p class="home-act-hook">{a.hook}</p>
       <figure class="home-act-fig">
@@ -64,7 +74,7 @@ const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
       )}
       {later && (
         <div class="home-later">
-          <h3 class="home-h3">Where this goes later</h3>
+          <h2 class="home-h3">Where this goes later</h2>
           <p class="home-p">
             This activity is the first lesson on one idea: {lowerFirst(later.name)}. Later courses teach the same
             idea again. If you have an older child, or you are curious yourself, this is where it goes.
@@ -79,4 +89,5 @@ const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
       </p>
     </div>
   </div>
-</section>
+  </div>
+</BaseLayout>

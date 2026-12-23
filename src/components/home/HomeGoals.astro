@@ -1,0 +1,42 @@
+---
+/* "What brings you here?" (2026-12-23): four short lists of links in place of the Student / Parent /
+   Teacher switch, so nobody has to say who they are before seeing where to go. The parents' section moved
+   to /parents/ and the teachers' to /teachers/. Old links to /#goals and /#students land here. */
+import { courseHref } from '../../data/courses';
+import { PATHS } from '../../data/paths';
+import { word, type HomeData } from './data';
+
+interface Props { d: HomeData }
+const { d } = Astro.props;
+for (const id of ['mcat', 'ap-biology', 'curious']) {
+  if (!PATHS.some((p) => p.id === id)) throw new Error(`Homepage: path "${id}" is not in src/data/paths.ts.`);
+}
+const goals = [
+  { t: 'A class or an exam', p: 'Start at your level, or follow a path built around the test.', links: [
+    ['AP® Biology path', '/paths/ap-biology/'], ['MCAT path', '/paths/mcat/'], [`All ${word(PATHS.length)} paths`, '/paths/'],
+  ] },
+  { t: 'A class I teach', p: 'Find the lesson that fits a standard, or paste in your syllabus.', links: [
+    ['Match my syllabus', '/teach/match/'], ['Find a standard', '/teachers/'], ['Make a class', '/teach/'],
+  ] },
+  { t: 'A child, ages 5 to 10', p: 'Hands-on activities with things from the kitchen. You lead, away from the screen.', links: [
+    [`This week: ${d.featured.title}`, `/lessons/${d.featured.slug}/`], [`All ${d.lessonsIn('biology-together')} activities`, courseHref('biology-together')], ['For parents', '/parents/'],
+  ] },
+  { t: 'Just curious', p: 'A short true story, or a path with no exam at the end.', links: [
+    ['Read today’s story', '#hop'], ['Learn for the love of it', '/paths/curious/'], ['Browse the films', '/films/'],
+  ] },
+];
+---
+
+<section class="fr-sec hg" id="goals" aria-labelledby="goals-h">
+  <span class="fr-anchor" id="students"></span>
+  <h2 class="fr-h2" id="goals-h">What brings you here?</h2>
+  <div class="hg-grid">
+    {goals.map((g) => (
+      <div class="hg-one">
+        <h3>{g.t}</h3>
+        <p>{g.p}</p>
+        <ul role="list">{g.links.map(([t, href]) => <li><a href={href}>{t} <span aria-hidden="true">→</span></a></li>)}</ul>
+      </div>
+    ))}
+  </div>
+</section>
