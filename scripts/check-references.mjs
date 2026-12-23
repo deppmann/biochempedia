@@ -68,7 +68,7 @@ for (const file of referenceFiles()) {
     works.add(work);
     if (r.note !== undefined && !/^[A-Z].{10,200}\.$/.test(r.note)) say('the note must be one or two plain sentences');
     // A historical title keeps its words; a reader is told that the term is no longer used.
-    if (/\bmongol(?:oid|ism)|mental(?:ly)? retard|psychomotor retard|feeble-?minded|\bidiots?\b|imbecil|\bmorons?\b|\bnegro|hermaphrodit|\binsan(?!ity (?:defen|plea|acquit))/i.test(r.title ?? '') && !r.note) say('the title carries a term that is no longer used: keep it as printed and add a note');
+    if (/\bmongol(?:oid|ism)|mental(?:ly)? retard|psychomotor retard|feeble-?minded|\bidiots?\b|imbecil|\bmorons?\b|\bnegro|\binsan(?!ity (?:defen|plea|acquit))/i.test(r.title ?? '') && !r.note) say('the title carries a term that is no longer used: keep it as printed and add a note');
     if (!r.usedIn?.length) say('no usedIn');
     for (const u of r.usedIn ?? []) if (!PLACES.includes(u) && !(u.startsWith('film:') && films.has(u.slice(5)))) say(`usedIn "${u}" is not text, figure, interactive, scientist or one of the lesson's films (${[...films].join(', ')})`);
     for (const m of r.match ?? []) { const y = /\b(1[5-9]\d\d|20\d\d)/.exec(m)?.[1]; if (y && Math.abs(y - r.year) > 1 && !r.yearSaid?.includes(+y)) say(`match "${m}" names another year than ${r.year}`); }
