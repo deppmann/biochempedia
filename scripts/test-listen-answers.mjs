@@ -83,6 +83,11 @@ test('an answer beside it changes nothing, and is marked for the player', () => 
   assert.equal(f.children[2].children[0].properties.dataSay, undefined, 'a box in a fold is skipped');
   assert.ok(f.children[5].children[0].properties.dataSay, 'a list in a fold is read');
 });
+test('an answer written on the same line as its label is read too', () => {
+  const { children: [f] } = run(fold('Check your calculation', t('Pale: about '), h('strong', t('23%')), t('.')));
+  assert.equal(f.children[1].tagName, 'span');
+  assert.equal(f.children[1].properties.dataSay, hashOf('Pale: about 23%.'));
+});
 test('a fold that is no answer stays unread, and so does an answer with nothing but a box', () => {
   const { children } = run(fold('For teachers', h('p', t('Words.'))), fold('Check your prediction', h('blockquote', h('p', t('8 = 8')))));
   assert.equal(children[0].children[1].properties.dataSay, undefined);

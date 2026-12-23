@@ -110,6 +110,18 @@ function setAttr(node, name, value) {
   else node.properties = { ...(node.properties || {}), [name]: String(value) };
 }
 
+/** A fold written on one line, <details><summary>…</summary>It falls.</details>, has no paragraph to mark:
+ *  its words go into a <span>, which looks the same. Null when the fold holds paragraphs. */
+const INLINE = new Set(['em', 'strong', 'sub', 'sup', 'code', 'a', 'br', 'del']);
+function bareAnswer(fold) {
+  const at = (fold.children || []).findIndex((c) => nameOf(c) === 'summary');
+  const rest = fold.children.slice(at + 1);
+  if (at < 0 || !rest.some((c) => c.type === 'text' && c.value.trim()) || !rest.every((c) => c.type === 'text' || (c.type === 'element' && INLINE.has(c.tagName)))) return null;
+  const span = { type: 'element', tagName: 'span', properties: {}, children: rest };
+  fold.children = [...fold.children.slice(0, at + 1), span];
+  return span;
+}
+
 /** A paragraph of a folded answer. */
 function markAnswer(node, out) {
   const raw = speak(node, MARKED).replace(/\s+/g, ' ').trim();
@@ -150,6 +162,8 @@ function walk(node, out, say = mark) {
     if (label !== null) {
       if (!isAnswerLabel(label)) continue;
       const before = out.length;
+      const bare = bareAnswer(c);
+      if (bare) markAnswer(bare, out);
       walk(c, out, markAnswer);
       if (out.length === before) continue;   // only boxes or figures inside: nothing to say
       setAttr(c, 'data-listen-answer', thinkSeconds(label));
