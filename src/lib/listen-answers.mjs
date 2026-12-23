@@ -117,6 +117,7 @@ export function answerSpeech(text) {
     .replace(/(?<=[\p{L}\p{N})])\u2212(?=[\p{L}\p{N}(])/gu, ' minus ')
     .replace(/[\u2212\u2010\u2011]/g, '-')
     .replace(/μ/g, 'µ')
+    .replace(/(?<=\p{Lu})\^\{([a-z]{1,2})\/(\p{L})\}/gu, '^{$1}/$2')             // A^y/a: rehype-sub-sup raises the "y/a" whole
     // powers written on the keyboard: 10^-3, e^(−2), h^2, (3/4)^n
     .replace(/\s?\^\s?(\([^()]*\)|[-+]?[\p{L}\p{N}]+(?:\.\d+)?)/gu, (_, x) => `^{${x.replace(/^\((.*)\)$/, '$1')}}`)
     .replace(/\^\{([^{}]*)\}/g, (_, x) => `^{${x.trim()}}`);
@@ -132,14 +133,14 @@ export function answerSpeech(text) {
     // strands and other primes: 5′-AUG…-3′
     .replace(/(?<![\d.])([35])’(?=-|[\s.,;:)]|[ACGTU]{2})/g, '$1′')
     .replace(/(\p{L}|\d)[′']-?(?=[\s,.;:)\-]|[ACGTU]{2})/gu, '$1 prime ').replace(/-(?=[35] prime)/g, ' ')
-    .replace(/ΔG\s?°\s?[′']?|ΔG_\{0\}/g, (m) => ` delta G naught${/[′']/.test(m) ? ' prime' : ''} `)
+    .replace(/ΔG\s?°\s?[′'’]?|ΔG_\{0\}/g, (m) => ` delta G naught${/[′'’]/.test(m) ? ' prime' : ''} `)
     .replace(/°\s?C\b/g, ' degrees Celsius').replace(/°\s?F\b/g, ' degrees Fahrenheit').replace(/°/g, ' degrees')
     // letters of a sequence, one by one; hyphens, or the voice says a lone A as "uh"
     .replace(/(?<![\p{L}\p{N}])[ACGTU]{3,}(?![\p{L}\p{N}])/gu, (s) => [...s].join('-'))
     .replace(/NAD\(P\)H/g, 'NADPH').replace(/NAD\(P\)/g, 'NADP')
     // units, before letters are touched
     .replace(PER_UNIT, (m, u, p, at, all) => (/[\p{L}\p{N}})]\s*$/u.test(all.slice(0, at)) ? ` per ${squared(p)}${ALL[u][0]}` : m))
-    .replace(NUM_UNIT, (m, n, sp, u, p, at, all) => `${n} ${squared(p)}${ALL[u][n === '1' || (/\b(?:an?|the|its|this|each) $/i.test(all.slice(0, at)) && /^\s(?!(?:of|that|in|at|is|was|and|or|to|on|for|from|per|with|it|we|you|between|after|before)\b)\p{L}/u.test(all.slice(at + m.length))) ? 0 : 1]}`)   // a 20 nm gap
+    .replace(NUM_UNIT, (m, n, _sp, u, p, at, all) => `${n} ${squared(p)}${ALL[u][n === '1' || (/\b(?:an?|the|its|this|each) $/i.test(all.slice(0, at)) && /^\s(?!(?:of|that|in|at|is|was|and|or|to|on|for|from|per|with|it|we|you|between|after|before)\b)\p{L}/u.test(all.slice(at + m.length))) ? 0 : 1]}`)   // a 20 nm gap
     .replace(BARE_UNIT, (_, u, p, at, all) => `${squared(p)}${ALL[u][/\d-$/.test(all.slice(0, at)) ? 0 : 1]}`)   // a 10-cm card
     // fractions, ratios and division
     .replace(/(\d)([½¼¾⅓⅔])/g, (_, n, f) => `${n} and ${GLYPH_FRACTIONS[f].replace(/^one half$/, 'a half')}`)
@@ -149,7 +150,8 @@ export function answerSpeech(text) {
     .replace(/(?<=\))\s?\/\s?(?=[(\p{L}\p{N}])|\/(?=\(|√)/gu, ' divided by ').replace(/ \/ |÷/g, ' divided by ')
     .replace(/(?<=\d):(?=\d(?!\d))/g, ' to ')                // 3:1, 9:3:3:1, never 8:30
     .replace(/\}\/(?=\d)/g, '} divided by ').replace(/\}\/(?=\p{L})/gu, '} ')                        // A^y/A^y, a genotype
-    .replace(/(?<![\p{L}\p{N}/}])(\p{L}|\d[\d.]*)\/(?=(?:\p{L}|\p{Lu}\p{Ll})(?![\p{L}\p{N}/]))|(?<![\p{L}\p{N}/}])(\p{L})\/(?=\d)/gu, (_, a, b) => `${a ?? b} over `)   // L/P, 5/r, 1/Ne, σ/10
+    .replace(/(?<![\p{L}\p{N}/}])(\p{L})\/(\p{L})(?![\p{L}\p{N}/])/gu, (m, a, b) => (b === a || b === a.toLowerCase() ? `${a}-${b}` : m))   // a/a, a genotype
+    .replace(/(?<![\p{L}\p{N}/}]|\p{L}-)(\p{L}|\d[\d.]*)\/(?=(?:\p{L}|\p{Lu}\p{Ll})(?![\p{L}\p{N}/])(?!\s(?:layers?|cells?|neurons?|pathways?|streams?)\b))|(?<![\p{L}\p{N}/}])(\p{L})\/(?=\d)/gu, (_, a, b) => `${a ?? b} over `)   // L/P, 5/r, 1/Ne, σ/10
     .replace(/(?<=\(.*) \| (?=.*\))/g, ' given ').replace(/\|/g, ' ')          // P(a | b); |A|
     .replace(/(?<=(?<!\p{L})\p{Lu}\d{0,3})\*/gu, ' star').replace(/(?<=\p{L})_(?![\p{L}\p{N}{])/gu, ' blank')   // N*; C_, either allele
     .replace(/\bCl-(?=\s)/g, 'chloride').replace(/(?<=[\s(\[])-(?=\p{Lu})/gu, '').replace(/[{}](?<![\^_]\{)(?<!\^\{[^{}]*\}|_\{[^{}]*\})/g, ' ')
@@ -181,7 +183,7 @@ export function answerSpeech(text) {
     .replace(/\s+/g, ' ')
     .replace(new RegExp(String.raw`-\s+(?=(?:${NAMES})\b)`, 'g'), ' ').replace(new RegExp(String.raw`\b(${NAMES}) +-(?=[\p{L}\d])`, 'gu'), '$1 ')   // TGF-β, β-lactamase
     .replace(/\b(is about|equals|is less than|is greater than) (?:about|is about) /g, '$1 about ')
-    .replace(/\s+([.,;:!?)\]])/g, '$1').replace(/\(\s+/g, '(')
+    .replace(/\s+([.,;:!?)\]]|’s\b)/g, '$1').replace(/\(\s+/g, '(')
     .replace(/\s+/g, ' ')
     .trim();
 }
