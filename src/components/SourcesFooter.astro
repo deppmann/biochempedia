@@ -2,6 +2,7 @@
 import type { Lesson } from '../schema';
 import { sideHopsFor } from '../lib/side-hops';
 import { filmCredit, animationWords } from '../lib/film-credit';
+import { referencesFor, researchFor, VIRGINIA_SCIENCE, authorLine, locator, whereUsed } from '../lib/references';
 import { figureKind, figureAltText } from '../lib/figure-kind.mjs';
 
 interface Props {
@@ -39,6 +40,20 @@ const idEcho = (prefix: string) => (s: { id: string; note?: string | null }) =>
   (s.note ?? '').replace(new RegExp(`^${prefix}\\s*${s.id}\\s*(·\\s*)?`, 'i'), '').trim();
 const rcsbNote = idEcho('PDB');
 const pubchemNote = idEcho('CID');
+
+// Full references for the studies named here and in the films, and what the course was planned from.
+const references = referencesFor(lesson.slug);
+const filmTitles = new Map<string, string>([
+  ...(lesson.explainer ? [[lesson.explainer.src.split('/').pop()!.replace(/\.mp4$/, ''), lesson.explainer.title] as [string, string]] : []),
+  ...lesson.films.map((f) => [f.id, f.title] as [string, string]),
+]);
+const research = researchFor(lesson.course);
+// Works under an open license get their own heading, their license and our thanks.
+const openWorks = research.filter((r) => r.license);
+const has = (...kinds: string[]) => openWorks.some((r) => kinds.includes(r.kind));
+const openKindList = [has('open-textbook') && 'textbooks', has('course', 'framework', 'syllabus') && 'courses', has('review') && 'articles'].filter(Boolean);
+const openKinds = openKindList.length > 1 ? `${openKindList.slice(0, -1).join(', ')} and ${openKindList[openKindList.length - 1]}` : openKindList[0];
+const outlines = research.filter((r) => !r.license);
 ---
 
 {/* Rendered inside the "Sources & Integrity" dialog, whose header already
@@ -46,15 +61,76 @@ const pubchemNote = idEcho('CID');
     so opening the dialog showed an empty box and a second "tap to open". */}
 <section class="sources" aria-label="Sources and integrity">
   <p class="sources-intro">
+    This box says where things on this page come from.{' '}
+    {references.length > 0 && <>It starts with full references for studies named in the lesson and its films.
+    We are still adding these, so a study you read about may not be listed yet.{' '}</>}
     {molecular ? (
-      <>Every structure, simulation, and clip on this page is listed below with
-      the source it came from. None of the 3D structures is drawn by hand or by AI:
-      each one loads by accession ID from RCSB&nbsp;PDB or PubChem.</>
+      <>Every structure, simulation and clip on the page is listed with its source. None of the
+      3D structures is drawn by hand or by AI: each one loads by accession ID from RCSB&nbsp;PDB or PubChem.</>
     ) : (
-      <>Every film, figure and clip on this page is listed below with the source it came from.</>
-    )}{' '}This panel is
-    generated from the lesson's own data file, so what it lists is what the page loads.
+      <>Every film, figure and clip on the page is listed with its source.</>
+    )}
   </p>
+
+  {references.length > 0 && (
+    <div class="src-block src-wide">
+      <h3>Studies and sources</h3>
+      <ul class="ref-list">
+        {references.map((r) => (
+          <li>
+            {authorLine(r)} ({r.year}). {['book', 'report', 'web'].includes(r.kind) && !r.container ? <cite>{r.title}</cite> : r.title}{/[.?!]$/.test(r.title) ? '' : '.'}{' '}
+            {r.container && <><cite>{r.container}</cite>{locator(r) && ` ${locator(r)}`}. </>}
+            {r.publisher && <>{r.publisher}. </>}
+            <a href={r.url} target="_blank" rel="noopener">{r.doi ? `doi.org/${r.doi}` : new URL(r.url).hostname.replace(/^www\./, '')}</a>
+            <span class="ref-used">Used in {whereUsed(r, (id) => filmTitles.get(id))}.</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )}
+
+  {(research.length > 0 || lesson.ladder) && (
+    <details class="src-block src-wide src-plan">
+      <summary><h3>How this course was planned</h3></summary>
+      {lesson.ladder && (
+        <p>
+          This lesson teaches to the <a href={VIRGINIA_SCIENCE.url} target="_blank" rel="noopener">{VIRGINIA_SCIENCE.name}</a>{' '}
+          ({VIRGINIA_SCIENCE.publisher}, {VIRGINIA_SCIENCE.year}): {lesson.ladder.sol.join(', ')}.
+        </p>
+      )}
+      {outlines.length > 0 && (
+        <>
+          <p>These standards and course outlines guided the order of topics and the standard terms. No text was copied from them.</p>
+          <ul class="ref-list">
+            {outlines.map((r) => (
+              <li>
+                <a href={r.url} target="_blank" rel="noopener">{r.name}</a>. {r.by && `${r.by}. `}{r.publisher}{r.year && `, ${r.year}`}.
+                <span class="ref-used">{r.usedFor}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {openWorks.length > 0 && (
+        <>
+          <h4>Open {openKinds} we learned from</h4>
+          <p>
+            {openWorks.length > 1 ? 'These authors' : 'Its authors'} wrote something good and then let everyone use it. This course is better for it, and we are grateful.
+            They helped us choose the order of topics, what to stress and which terms are standard. We did not copy or adapt their text or figures.
+          </p>
+          <ul class="ref-list">
+            {openWorks.map((r) => (
+              <li>
+                <a href={r.url} target="_blank" rel="noopener"><cite>{r.name}</cite></a>. {r.by && `${r.by}. `}{r.publisher}{r.year && `, ${r.year}`}.{' '}
+                License: <a href={r.license!.url} target="_blank" rel="noopener license">{r.license!.name}</a>.
+                <span class="ref-used">{r.usedFor}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </details>
+  )}
 
   <div class="sources-grid">
     {lesson.structures.length > 0 && (
@@ -335,6 +411,33 @@ const pubchemNote = idEcho('CID');
   .integrity-statement .verified-chip {
     flex: none;
     margin-top: 0.15em;
+  }
+  .src-wide {
+    margin-top: var(--ddp-space-6);
+    max-width: 46rem;
+  }
+  .src-plan summary {
+    cursor: pointer;
+    padding: var(--ddp-space-2) 0; /* a full-height target for a thumb */
+  }
+  .src-plan summary h3 {
+    display: inline;
+  }
+  .src-plan h4 {
+    font-size: var(--ddp-text-sm);
+    margin: var(--ddp-space-4) 0 var(--ddp-space-1);
+  }
+  .src-plan p {
+    font-size: var(--ddp-text-sm);
+    margin: 0 0 var(--ddp-space-2);
+  }
+  .ref-list li {
+    overflow-wrap: anywhere; /* a DOI has no spaces to break at */
+  }
+  .ref-used {
+    display: block;
+    color: var(--ddp-color-muted);
+    font-size: var(--ddp-text-xs);
   }
   @media (max-width: 560px) {
     .integrity-statement {
