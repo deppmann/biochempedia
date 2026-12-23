@@ -81,7 +81,11 @@ export async function pubmed(ids) {
   if (!ids.length) return [];
   const r = await get(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&retmode=xml&id=${ids.join(',')}`);
   if (r.status !== 200) return [];
-  return [...r.body.matchAll(/<PubmedArticle>[\s\S]*?<\/PubmedArticle>/g)].map(([full]) => {
+  return parsePubmed(r.body);
+}
+/** PubMed's XML to references. */
+export function parsePubmed(xml) {
+  return [...xml.matchAll(/<PubmedArticle>[\s\S]*?<\/PubmedArticle>/g)].map(([full]) => {
     const x = full.replace(/<ReferenceList>[\s\S]*?<\/ReferenceList>/g, '');
     const doi = clean(/<ArticleId IdType="doi">([^<]+)/.exec(x)?.[1] ?? /<ELocationID EIdType="doi"[^>]*>([^<]+)/.exec(x)?.[1]).toLowerCase();
     const pmid = tag(x, 'PMID');

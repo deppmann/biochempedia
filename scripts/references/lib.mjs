@@ -54,17 +54,17 @@ nobel prize medicine physiology chemistry physics biology nature science cell ne
 world war earth sun moon dna rna atp mrna trna rrna gdp gtp nadh ph covid hiv aids mri fmri pet ct eeg pcr crispr omim pdb rcsb pubchem cid ec phet
 congress senate court supreme act law bc ad ce bce hex kokoro chris stemhop ap mcat ngss aamc apa dsm icd version edition volume page pages pp reprinted updated accessed published adapted
 researchers scientists doctors people children students adults women men teens participants investigators teams workers patients babies mice rats
-check showed shared proposed led introduced argued compare compared reported working senior going using starting earlier born won wrote named called measured found gave used made built joined moved elected received awarded described discovered published developed trained studied ran set took began instruction selection reconstruction original academy national international institutes royal foundation center centre committee organization council bureau agency group groups neurosurgery psychiatry circulation ecology evolution life current annual reviews trends frontiers bulletin archives letters communications reports lecture meeting conference prizes award awards medal environment blood tsds experimentally comparison polymerase evidence results effects acid acids protein proteins cells tissue black white african americans asians hispanic costa rica stockholm washington illinois virginia louis`.split(/\s+/));
+check showed shared proposed led introduced argued compare compared reported working senior going using starting earlier born won wrote named called measured found gave used made built joined moved elected received awarded described discovered published developed trained studied ran set took began instruction selection reconstruction original academy national international institutes royal foundation center centre committee organization council bureau agency group groups neurosurgery psychiatry circulation ecology evolution life current annual reviews trends frontiers bulletin archives letters communications reports lecture meeting conference prizes award awards medal environment blood tsds experimentally comparison polymerase evidence results effects acid acids protein proteins cells tissue project projects group african americans asians hispanic costa rica stockholm washington illinois virginia louis`.split(/\s+/));
 const looksLikeName = (s) => !fold(s).split(/\s+/).some((w) => NOT_A_NAME.has(w)) && s.length > 1;
 
-const splitSentences = (t) => t.replace(/\s+/g, ' ').split(/(?<=[.?!]["”’)]?)\s+(?=["“(]?[\p{Lu}\d])/u)
+export const sentencesOf = (t) => t.replace(/\s+/g, ' ').split(/(?<=[.?!]["”’)]?)\s+(?=["“(]?[\p{Lu}\d])/u)
   // "et al." and initials end in a period without ending a sentence
   .reduce((a, s) => { if (a.length && /(?:\bet al\.|\b\p{Lu}\.|\bvs\.|\bDr\.|\bFig\.|\bNo\.|\bpp?\.)$/u.test(a[a.length - 1])) a[a.length - 1] += ` ${s}`; else a.push(s); return a; }, []);
 
 /** Studies named in one stretch of prose: [{ surname, year, form, sentence }]. */
 export function studiesIn(text) {
   const out = [];
-  for (const sentence of splitSentences(text)) {
+  for (const sentence of sentencesOf(text)) {
     const here = [];
     const add = (surname, year, form, others = '') => {
       surname = surname.replace(/['’]s?$/, '');
@@ -197,7 +197,7 @@ export function collect(lesson) {
   const studies = [...found.values()].map((e) => ({ ...e, where: [...e.where], reference: refs.find((r) => answers(r, e))?.id ?? '' }));
   const unnamed = [];
   for (const part of proseOf(lesson).filter((p) => p.where.startsWith('film:'))) {
-    const at = splitSentences(part.text).find((x) => UNNAMED.test(x));
+    const at = sentencesOf(part.text).find((x) => UNNAMED.test(x));
     if (at && !studies.some((s) => s.where.includes(part.where))) unnamed.push({ where: part.where, sentence: at.trim(), reference: refs.find((r) => r.usedIn?.includes(part.where))?.id ?? '' });
   }
   return { slug: lesson.slug, course: lesson.course, studies, links, unnamed };
