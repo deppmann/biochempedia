@@ -1,0 +1,934 @@
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== world.tsx =====
+import React from "react";
+import { AbsoluteFill, Freeze, Img } from "remotion";
+import { SceneProvider, clamp, easeInOutCubic, lerp, progress, useScene } from "../../engine/src";
+
+export const INK = "#2B1D12";
+export const TEAL = "#0B7F78";
+export const TEAL_INK = "#07514C";
+export const AMBER = "#D25A06";
+export const AMBER_INK = "#843402";
+const FONT = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+
+export interface Cam { cx: number; cy: number; z: number }
+export const CAM_HOOK: Cam = { cx: 960, cy: 630, z: 1.6 };
+export const CAM_RIGHT: Cam = { cx: 1359, cy: 570, z: 1.9 };
+export const CAM_WIDE: Cam = { cx: 960, cy: 548, z: 1.22 };
+export const CAM_TALK: Cam = { cx: 960, cy: 555, z: 1.25 };
+export const CAM_SHOT: Cam = { cx: 960, cy: 555, z: 1.3 };
+
+export const ease = (f: number, a: number, b: number) => easeInOutCubic(progress(f, a, Math.max(1, b - a)));
+export const mixCam = (a: Cam, b: Cam, t: number): Cam => ({ cx: lerp(a.cx, b.cx, t), cy: lerp(a.cy, b.cy, t), z: lerp(a.z, b.z, t) });
+
+// The plates have rough paper edges: the camera always stays inside them.
+const clampCam = ({ cx, cy, z }: Cam): Cam => {
+  const zz = Math.max(1.07, z);
+  return { z: zz, cx: clamp(cx, 56 + 960 / zz, 1864 - 960 / zz), cy: clamp(cy, 32 + 540 / zz, 1048 - 540 / zz) };
+};
+export const toScreen = (cam: Cam, x: number, y: number) => {
+  const c = clampCam(cam);
+  return { x: 960 + (x - c.cx) * c.z, y: 540 + (y - c.cy) * c.z };
+};
+
+export const Stage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E4C595", overflow: "hidden" }}>{children}</AbsoluteFill>
+);
+
+const full: React.CSSProperties = { position: "absolute", left: 0, top: 0, width: 1920, height: 1080, maxWidth: "none" };
+
+export const World: React.FC<{ plate: string; cam: Cam; children?: React.ReactNode }> = ({ plate, cam, children }) => {
+  const { mediaSrc } = useScene();
+  const c = clampCam(cam);
+  return (
+    <div style={{ ...full, transformOrigin: "0 0", transform: `translate(${960 - c.cx * c.z}px, ${540 - c.cy * c.z}px) scale(${c.z})` }}>
+      <Img src={mediaSrc(plate)!} style={full} />
+      {children}
+    </div>
+  );
+};
+
+// The same painting, softly out of focus where words will stand, so that grain and floor lines do not run through them.
+export const Soft: React.FC<{ plate: string; x: number; y: number; rx: number; ry: number; op?: number }> = ({ plate, x, y, rx, ry, op = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.01) return null;
+  const mask = `radial-gradient(ellipse ${rx}px ${ry}px at ${x}px ${y}px, #000 0%, #000 70%, transparent 100%)`;
+  return <Img src={mediaSrc(plate)!} style={{ ...full, opacity: op, filter: "blur(6px) brightness(1.03)", WebkitMaskImage: mask, maskImage: mask }} />;
+};
+
+const coinFilter = (rim?: string, blur = 0) => {
+  const f = rim ? `drop-shadow(3px 0 0 ${rim}) drop-shadow(-3px 0 0 ${rim}) drop-shadow(0 3px 0 ${rim}) drop-shadow(0 -3px 0 ${rim})` : "";
+  return `${f}${blur > 0.05 ? ` blur(${blur}px)` : ""}`.trim() || undefined;
+};
+
+export const STACK_W = 66;
+export const Stack: React.FC<{ x: number; base: number; w?: number; rim?: string; op?: number; counted?: string; blur?: number }> = ({ x, base, w = STACK_W, rim, op = 1, counted, blur }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.01) return null;
+  const h = (w * 218) / 220;
+  return <Img data-counted={counted} src={mediaSrc("coins5.png")!} style={{ position: "absolute", left: x - w / 2, top: base - h, width: w, height: h, opacity: op, filter: coinFilter(rim, blur) }} />;
+};
+
+export const COIN_W = 56;
+export const Coin: React.FC<{ x: number; y: number; w?: number; rim?: string; op?: number; counted?: string; blur?: number }> = ({ x, y, w = COIN_W, rim, op = 1, counted, blur }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.01) return null;
+  const h = (w * 142) / 222;
+  return <Img data-counted={counted} src={mediaSrc("coin.png")!} style={{ position: "absolute", left: x - w / 2, top: y - h / 2, width: w, height: h, opacity: op, filter: coinFilter(rim, blur) }} />;
+};
+
+// The painted wooden box, drawn again over whatever is passing into or out of it.
+export const BoxPatch: React.FC<{ op?: number }> = ({ op = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.01) return null;
+  return (
+    <Img
+      src={mediaSrc("rooms.jpg")!}
+      style={{ ...full, opacity: op, clipPath: "polygon(918px 612px, 1002px 612px, 1002px 650px, 990px 650px, 990px 712px, 1038px 712px, 1038px 772px, 882px 772px, 882px 712px, 930px 712px, 930px 650px, 918px 650px)" }}
+    />
+  );
+};
+
+export const LAMP_L = { x: 240, y: 440 };
+export const LAMP_R = { x: 1680, y: 440 };
+export const Glow: React.FC<{ x: number; y: number; rx: number; ry: number; op: number; color?: string }> = ({ x, y, rx, ry, op, color = "255, 214, 130" }) => {
+  if (op <= 0.01) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute", left: x - rx, top: y - ry, width: rx * 2, height: ry * 2, opacity: op, mixBlendMode: "screen",
+        background: `radial-gradient(closest-side, rgba(${color}, 0.62) 0%, rgba(${color}, 0.38) 45%, rgba(${color}, 0) 100%)`,
+      }}
+    />
+  );
+};
+
+// The two sitters in rooms.jpg (head, arms, hands): the haze is cut away here.
+const PEOPLE = [
+  "300,885 300,790 350,640 380,560 420,520 430,420 470,345 525,330 605,370 628,450 600,525 570,535 645,650 672,700 700,710 738,726 756,748 748,757 712,760 664,760 640,768 560,776 480,788 455,800 450,885",
+  "1086,744 1098,714 1126,690 1165,686 1195,694 1245,678 1300,640 1345,580 1378,505 1325,478 1298,420 1300,355 1330,300 1400,286 1480,335 1485,450 1560,515 1625,640 1630,885 1475,875 1470,805 1445,788 1380,782 1300,770 1200,768 1145,772 1122,762 1118,748 1096,748",
+];
+// A wide, warm, see-through haze, at most half strength, that fades out softly. rx and ry are where it ends.
+export const Haze: React.FC<{ x: number; y: number; rx: number; ry: number; op: number; t: number }> = ({ x, y, rx, ry, op, t }) => {
+  const id = React.useId().replace(/[^a-zA-Z0-9]/g, "");
+  if (op <= 0.01) return null;
+  return (
+    <svg data-background="true" width={1920} height={1080} style={{ ...full, opacity: op }}>
+      <defs>
+        <radialGradient id={`g${id}`}>
+          {[[0, 0.5], [0.3, 0.47], [0.55, 0.3], [0.78, 0.11], [1, 0]].map(([o, a]) => (
+            <stop key={o} offset={o} stopColor="rgb(250,224,178)" stopOpacity={a} />
+          ))}
+        </radialGradient>
+        <filter id={`f${id}`} x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation={5} />
+        </filter>
+        <mask id={`m${id}`} maskUnits="userSpaceOnUse" x={0} y={0} width={1920} height={1080}>
+          <rect width={1920} height={1080} fill="#fff" />
+          <g filter={`url(#f${id})`} fill="#000" stroke="#000" strokeWidth={12} strokeLinejoin="round">
+            {PEOPLE.map((p) => <polygon key={p} points={p} />)}
+          </g>
+        </mask>
+      </defs>
+      <g mask={`url(#m${id})`}>
+        <ellipse cx={x + Math.sin(t / 38 + x) * 6} cy={y + Math.cos(t / 47 + x) * 3} rx={rx} ry={ry} fill={`url(#g${id})`} />
+      </g>
+    </svg>
+  );
+};
+
+export const Note: React.FC<{ x: number; y: number; w?: number; op: number }> = ({ x, y, w = 105, op }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.01) return null;
+  const h = (w * 198) / 268;
+  return <Img src={mediaSrc("note_yes.png")!} style={{ position: "absolute", left: x - w / 2, top: y - h / 2, width: w, height: h, opacity: op, filter: "drop-shadow(2px 4px 3px rgba(70,40,15,0.35))" }} />;
+};
+
+export const Label: React.FC<{
+  x: number; y: number; op?: number; color?: string; size?: number; align?: "center" | "left"; fixed?: string; children: React.ReactNode;
+}> = ({ x, y, op = 1, color = INK, size = 46, align = "center", fixed, children }) => {
+  if (op <= 0.01) return null;
+  return (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute", left: x, top: y, transform: align === "center" ? "translate(-50%, -50%)" : "translate(0, -50%)",
+        fontFamily: FONT, fontSize: size, fontWeight: 700, lineHeight: 1.18, color, opacity: op, whiteSpace: "nowrap", textAlign: align,
+        textShadow: "0 0 10px rgba(255,244,222,0.95), 0 0 4px rgba(255,244,222,0.95)",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// The last picture of an earlier scene, laid over the new one while it fades.
+export const Carry: React.FC<{ from: string; Comp: React.FC; op: number }> = ({ from, Comp, op }) => {
+  const { timeline } = useScene();
+  if (op <= 0.005) return null;
+  const s = timeline.scenes.find((x) => x.id === from)!;
+  return (
+    <AbsoluteFill style={{ opacity: op }}>
+      <Freeze frame={s.durationInFrames - 1}>
+        <SceneProvider scene={s} timeline={timeline}>
+          <Comp />
+        </SceneProvider>
+      </Freeze>
+    </AbsoluteFill>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { BrandEnd, BrandTitle, CountdownRing, clamp, fadeIn, fadeOut, lerp, progress, useScene, type SceneMap } from "../../engine/src";
+import {
+  AMBER, AMBER_INK, BoxPatch, CAM_HOOK, CAM_RIGHT, CAM_SHOT, CAM_TALK, CAM_WIDE, COIN_W, Carry, Coin, Glow, Haze, INK,
+  LAMP_L, LAMP_R, Label, Note, STACK_W, Soft, Stack, Stage, TEAL, TEAL_INK, World, ease, mixCam, toScreen, type Cam,
+} from "./world";
+
+// ---------------------------------------------------------------- places on rooms.jpg
+const LX = [742, 812, 882];
+const L_BASE = 820;
+const RX = [1034, 1104];
+const R_BASE = 822;
+const SLOT = { x: 960, base: 766, w: 56 };
+
+// ten single coins on the right table: two rows of five, never on top of each other
+const SINGLE = Array.from({ length: 10 }, (_, i) => ({
+  x: (i < 5 ? 1022 : 1052) + (i % 5) * 58,
+  y: i < 5 ? 778 : 811,
+}));
+// light on the slot, the way back; it stays well left of his fingers
+const SLOT_LIGHT = { x: 975, y: 735, rx: 75, ry: 80 };
+// the haze over the slot: s08 ends with it and s09 clears it
+const SLOT_HAZE = { x: 944, y: 776, rx: 220, ry: 175 };
+// the unseen coins are out of focus as well, so they can be felt but not counted;
+// single coins stand apart, so they need more blur than stacks to run together
+const UNSEEN = 6;
+const UNSEEN_SINGLE = 12;
+// where coin i lies while it is still in its stack (top coin leaves first)
+const inStack = (i: number) => ({ x: RX[i < 5 ? 0 : 1], y: R_BASE - 18 - (4 - (i % 5)) * 9 });
+
+// a returned heap on the left table, in front of her arm, clear of her hand
+const HEAP_SMALL = [[578, 806], [616, 812], [598, 794], [636, 803]];
+const HEAP_MORE = [[552, 814], [598, 818], [566, 793], [622, 787], [646, 816], [542, 800], [590, 776], [572, 809], [614, 801], [556, 780]];
+
+const slide = (from: { x: number; base: number; w: number }, to: { x: number; base: number; w: number }, t: number) => ({
+  x: lerp(from.x, to.x, t),
+  base: lerp(from.base, to.base, t),
+  w: lerp(from.w, to.w, t),
+});
+
+// a coin that travels between the box and a place, on a low arc
+const arc = (a: number[], mid: number[], b: number[], t: number) => ({
+  x: (1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * mid[0] + t * t * b[0],
+  y: (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * mid[1] + t * t * b[1],
+});
+
+const AmberHeap: React.FC<{ spots: number[][]; start: number; step: number; blur?: number }> = ({ spots, start, step, blur = 0 }) => {
+  const { frame } = useScene();
+  return (
+    <>
+      {spots.map(([x, y], i) => {
+        const s = start + i * step;
+        const t = ease(frame, s, s + 22);
+        if (frame < s) return null;
+        const p = arc([935, 738], [780, 650], [x, y], t);
+        return <Coin key={i} x={p.x} y={p.y} w={44} rim={AMBER} op={fadeIn(frame, s, 6)} blur={blur * t} />;
+      })}
+    </>
+  );
+};
+
+const TenDollars: React.FC<{ n: number; cam: Cam; op: number }> = ({ n, cam, op }) => {
+  if (op <= 0.01) return null;
+  if (n !== 10) throw new Error("10 dollars needs exactly ten coins, drawn " + n);
+  const p = toScreen(cam, 1117, 467);
+  return (
+    <Label x={p.x} y={p.y} op={op} size={58}>
+      <span data-counter="doubled">{n}</span> dollars
+    </Label>
+  );
+};
+const HowMuch: React.FC<{ cam: Cam; op: number }> = ({ cam, op }) => {
+  const p = toScreen(cam, 1117, 399);
+  return (
+    <Label x={p.x} y={p.y} op={op}>
+      {"How much do "}
+      <br />
+      you return?
+    </Label>
+  );
+};
+
+// the right room as it stands once the ten coins are laid out
+const TenSingles: React.FC<{ rim?: string }> = ({ rim }) => (
+  <>
+    {SINGLE.map((c, i) => <Coin key={i} x={c.x} y={c.y} rim={rim} counted="doubled" />)}
+  </>
+);
+
+// ================================================================= s01
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+  const fPass = at("Pass any");
+  const fKeep = at("keep the rest");
+  const fDouble = at("doubles");
+
+  const go = ease(frame, fPass, fPass + 58);
+  const passing = slide({ x: LX[2], base: L_BASE, w: STACK_W }, SLOT, go);
+  const out = [ease(frame, fDouble - 4, fDouble + 30), ease(frame, fDouble + 8, fDouble + 42)];
+
+  return (
+    <Stage>
+      <World plate="rooms.jpg" cam={mixCam({ cx: 960, cy: 630, z: 1.48 }, CAM_HOOK, ease(frame, 0, 90))}>
+        {frame >= fPass && go < 1 ? <Stack x={passing.x} base={passing.base} w={passing.w} counted="passed" /> : null}
+        {frame >= fDouble - 4 && out[0] < 1 ? (
+          <Stack {...slide(SLOT, { x: RX[1], base: R_BASE, w: STACK_W }, out[0])} counted="doubled" />
+        ) : null}
+        {frame >= fDouble + 8 && out[1] < 1 ? (
+          <Stack {...slide(SLOT, { x: RX[0], base: R_BASE, w: STACK_W }, out[1])} counted="doubled" />
+        ) : null}
+        <BoxPatch op={frame < fDouble - 6 ? clamp(go * 2.4) : 1 - clamp((out[1] - 0.6) / 0.4)} />
+        {/* light on what stays with you */}
+        <Glow x={777} y={784} rx={190} ry={130} op={fadeIn(frame, fKeep - 6, 14) * fadeOut(frame, fDouble - 6, 14)} />
+        {[0, 1, 2].map((i) => {
+          if (i === 2 && frame >= fPass) return null;
+          const t = ease(frame, 5 + i * 11, 19 + i * 11);
+          return <Stack key={i} x={LX[i]} base={L_BASE - (1 - t) * 46} op={fadeIn(frame, 5 + i * 11, 10)} counted="pot" />;
+        })}
+        {out[0] >= 1 ? <Stack x={RX[1]} base={R_BASE} counted="doubled" /> : null}
+        {out[1] >= 1 ? <Stack x={RX[0]} base={R_BASE} counted="doubled" /> : null}
+      </World>
+    </Stage>
+  );
+};
+
+// ================================================================= title
+const title_card: React.FC = () => <BrandTitle />;
+
+// ================================================================= s02 — over the wall
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const fPartner = at("partner");
+  const fSome = at("Somebody");
+  const fBecome = at("become");
+  const fGive = at("give any");
+  const fAsk = at("How much do you return");
+
+  const cam = mixCam(CAM_HOOK, CAM_RIGHT, ease(frame, 2, 104));
+  const starts = SINGLE.map((_, i) => (i < 5 ? fSome + 4 + i * 8 : fBecome - 18 + (i - 5) * 5));
+  const landed = starts.filter((s) => frame >= s + 16).length;
+  const tenAt = starts[9] + 16;
+
+  return (
+    <Stage>
+      <World plate="rooms.jpg" cam={cam}>
+        <Glow x={LAMP_R.x} y={LAMP_R.y} rx={330} ry={360} op={fadeIn(frame, fPartner, 16)} />
+        <Glow {...SLOT_LIGHT} op={fadeIn(frame, fGive, 14)} />
+        <Stack x={LX[0]} base={L_BASE} />
+        <Stack x={LX[1]} base={L_BASE} />
+        {frame < starts[0] ? <Stack x={RX[0]} base={R_BASE} /> : null}
+        {frame < starts[5] ? <Stack x={RX[1]} base={R_BASE} /> : null}
+        {SINGLE.map((c, i) => {
+          if (frame < starts[i < 5 ? 0 : 5]) return null;
+          const t = ease(frame, starts[i], starts[i] + 16);
+          const from = inStack(i);
+          return <Coin key={i} x={lerp(from.x, c.x, t)} y={lerp(from.y, c.y, t) - Math.sin(t * Math.PI) * 22} w={lerp(64, COIN_W, t)} counted="doubled" />;
+        })}
+      </World>
+      {frame >= tenAt ? <TenDollars n={landed} cam={cam} op={fadeIn(frame, tenAt, 8)} /> : null}
+      <HowMuch cam={cam} op={fadeIn(frame, fAsk, 10)} />
+    </Stage>
+  );
+};
+
+// the picture at the end of s02: held in s03, run backwards from in s04
+const RightTable: React.FC<{ lamp: number }> = ({ lamp }) => (
+  <>
+    <Glow x={LAMP_R.x} y={LAMP_R.y} rx={330} ry={360} op={lamp} />
+    <Glow {...SLOT_LIGHT} op={1} />
+    <Stack x={LX[0]} base={L_BASE} />
+    <Stack x={LX[1]} base={L_BASE} />
+  </>
+);
+
+// ================================================================= s03 — the viewer decides
+const s03_hold: React.FC = () => {
+  const { frame } = useScene();
+  return (
+    <Stage>
+      <World plate="rooms.jpg" cam={CAM_RIGHT}>
+        <RightTable lamp={0.9 + 0.1 * Math.cos(frame / 24)} />
+        <TenSingles />
+      </World>
+      <TenDollars n={10} cam={CAM_RIGHT} op={1} />
+      <HowMuch cam={CAM_RIGHT} op={1} />
+      <CountdownRing x={511} y={450} size={84} strokeWidth={8} color={INK} trackColor="rgba(43,29,18,0.22)" />
+    </Stage>
+  );
+};
+
+// ================================================================= s04 — the two words
+const s04: React.FC = () => {
+  const { frame, at, fps } = useScene();
+  const fTrust = at("social trust");
+  const fAct = at("to act");
+  const fShare = at("share returned");
+  const fWorthy = at("trustworthiness");
+  const fCount = at("count on");
+
+  const cam = mixCam(CAM_RIGHT, CAM_WIDE, ease(frame, 4, 46));
+  // time runs back: ten coins gather, go back through the slot, and fifteen lie on the left again
+  const gather = ease(frame, 12, 30);
+  const backIn = ease(frame, 30, 44);
+  const backOut = ease(frame, 42, 58);
+  // and the same five are passed again, now marked
+  const pass = ease(frame, fTrust - 4, fTrust + 18);
+  const outA = ease(frame, fTrust + 24, fTrust + 50);
+  const outB = ease(frame, fTrust + 32, fTrust + 58);
+  const spread = SINGLE.map((_, i) => fAct - 6 + i * 4);
+  const misty = fadeIn(frame, fShare - 4, 18);
+  const amberGo = fShare + 10;
+
+  const rimOn = frame >= 62;
+  const third =
+    frame < 58 ? null
+      : frame < fTrust - 4 ? <Stack x={LX[2]} base={L_BASE} rim={rimOn ? TEAL : undefined} />
+        : pass < 1 ? <Stack {...slide({ x: LX[2], base: L_BASE, w: STACK_W }, SLOT, pass)} rim={TEAL} />
+          : null;
+
+  const l1 = toScreen(CAM_WIDE, 520, 224);
+  const l2 = toScreen(CAM_WIDE, 1355, 224);
+
+  return (
+    <Stage>
+      <World plate="rooms.jpg" cam={cam}>
+        <Glow x={LAMP_R.x} y={LAMP_R.y} rx={330} ry={360} op={0.9 * fadeOut(frame, 8, 44)} />
+        <Glow {...SLOT_LIGHT} op={fadeOut(frame, 8, 24)} />
+
+        {/* light on the one who is counting on you, as the share arrives */}
+        <Glow x={640} y={790} rx={300} ry={180} op={fadeIn(frame, fCount - 4, 14)} />
+
+        {/* the rewind, under the box */}
+        {frame >= 30 && backIn < 1
+          ? [0, 1].map((i) => <Stack key={i} {...slide({ x: RX[i], base: R_BASE, w: STACK_W }, SLOT, backIn)} />)
+          : null}
+        {frame >= 42 && frame < 58 ? <Stack {...slide(SLOT, { x: LX[2], base: L_BASE, w: STACK_W }, backOut)} /> : null}
+        {third}
+        {frame >= fTrust + 24 && outA < 1 ? <Stack {...slide(SLOT, { x: RX[1], base: R_BASE, w: STACK_W }, outA)} rim={TEAL} /> : null}
+        {frame >= fTrust + 32 && outB < 1 ? <Stack {...slide(SLOT, { x: RX[0], base: R_BASE, w: STACK_W }, outB)} rim={TEAL} /> : null}
+        <BoxPatch op={frame < 42 ? clamp(backIn * 2.4) : frame < fTrust + 20 ? Math.max(1 - clamp((backOut - 0.6) / 0.4), clamp(pass * 2.4)) : 1 - clamp((outB - 0.6) / 0.4)} />
+
+        <Stack x={LX[0]} base={L_BASE} />
+        <Stack x={LX[1]} base={L_BASE} />
+        {frame >= 58 && frame < 62 ? <Stack x={LX[2]} base={L_BASE} /> : null}
+
+        {frame < 12 ? <TenSingles /> : null}
+        {frame >= 12 && frame < 30
+          ? SINGLE.map((c, i) => {
+              const to = inStack(i);
+              return <Coin key={i} x={lerp(c.x, to.x, gather)} y={lerp(c.y, to.y, gather)} w={lerp(COIN_W, 64, gather)} />;
+            })
+          : null}
+
+        {outA >= 1 && frame < spread[5] ? <Stack x={RX[1]} base={R_BASE} rim={TEAL} /> : null}
+        {outB >= 1 && frame < spread[0] ? <Stack x={RX[0]} base={R_BASE} rim={TEAL} /> : null}
+        {SINGLE.map((c, i) => {
+          if (frame < spread[i < 5 ? 0 : 5]) return null;
+          const t = ease(frame, spread[i], spread[i] + 16);
+          const from = inStack(i);
+          return <Coin key={i} x={lerp(from.x, c.x, t)} y={lerp(from.y, c.y, t) - Math.sin(t * Math.PI) * 22} w={lerp(64, COIN_W, t)} rim={TEAL} blur={UNSEEN_SINGLE * misty} />;
+        })}
+        <Haze x={1165} y={800} rx={270} ry={170} op={misty} t={frame} />
+
+        {/* a part comes back: out of the mist, into the slot, onto the left table */}
+        {[0, 1, 2].map((i) => {
+          const s = amberGo + i * 7;
+          if (frame < s || frame > s + 24) return null;
+          const t = ease(frame, s, s + 24);
+          const p = arc([1120 - i * 30, 790], [1040, 680], [950, 740], t);
+          return <Coin key={i} x={p.x} y={p.y} w={48} rim={AMBER} op={Math.min(fadeIn(frame, s, 6), fadeOut(frame, s + 16, 8))} />;
+        })}
+        <AmberHeap spots={HEAP_SMALL} start={amberGo + 22} step={7} blur={4 * fadeIn(frame, amberGo + 30, fps)} />
+        <AmberHeap spots={HEAP_MORE.slice(0, 3)} start={fCount - 6} step={7} blur={4} />
+        <Haze x={595} y={805} rx={185} ry={165} op={0.8 * fadeIn(frame, amberGo + 30, fps)} t={frame} />
+      </World>
+      <TenDollars n={10} cam={CAM_RIGHT} op={fadeOut(frame, 0, 10)} />
+      <HowMuch cam={CAM_RIGHT} op={fadeOut(frame, 0, 10)} />
+      {frame < 12 ? <CountdownRing x={511} y={450}size={84} strokeWidth={8} color={INK} trackColor="rgba(43,29,18,0.22)" startFrame={-9000} durationSec={1} opacity={fadeOut(frame, 0, 10)} /> : null}
+      <Label x={l1.x} y={l1.y} op={fadeIn(frame, fTrust, 10)} color={TEAL_INK}>
+        Trust: amount passed
+      </Label>
+      <Label x={l2.x} y={l2.y} op={fadeIn(frame, fWorthy, 10)} color={AMBER_INK}>
+        {"Trustworthiness: "}
+        <br />
+        share returned
+      </Label>
+    </Stage>
+  );
+};
+
+// ================================================================= s05 — the survey question
+const SURVEY_CAM: Cam = { cx: 1008, cy: 585, z: 1.25 };
+const CHECKS = ["M 590 425 L 645 490 L 752 345", "M 635 735 L 690 800 L 797 655"];
+
+const Check: React.FC<{ d: string; solid: number }> = ({ d, solid }) => (
+  <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+    {solid > 0.01 ? <path d={d} fill="none" stroke="#2F4A3A" strokeWidth={26} strokeLinecap="round" strokeLinejoin="round" opacity={solid} /> : null}
+  </svg>
+);
+
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const fQ = at("survey question");
+  // the sheet takes over the picture as the survey question is named
+  const sheetIn = ease(frame, fQ - 6, fQ + 10);
+  const fMost = at("most people");
+  const fTrusted = at("be trusted");
+  const fOr = at("or that");
+  const fCare = at("careful");
+  const fAsked = at("researchers asked");
+  const fStudents = at("students at");
+  const fThat = at("that question");
+  const fWeeks = at("weeks later");
+  const fPlayed = at("played");
+  const fMoney = at("real money");
+  const fMet = at("met their");
+  const fKnew = at("already knew");
+
+  const first = Math.max(fadeIn(frame, fTrusted, 8) * fadeOut(frame, fOr, 10), fadeIn(frame, fStudents, 8) * fadeOut(frame, fThat, 10));
+  const second = fadeIn(frame, fCare, 8) * fadeOut(frame, fAsked + 10, 10);
+
+  const lightA = fWeeks - 12;
+  const lightB = fPlayed - 4;
+  const inLight = frame >= lightA && frame < lightB + 14;
+  const cyc = clamp((frame - lightA) / (lightB - lightA)) * 3;
+  const bandX = -1500 + (cyc % 1) * 3500;
+
+  const rooms = ease(frame, fPlayed - 4, fPlayed + 14);
+  const l1 = toScreen(SURVEY_CAM, 1272, 318);
+  const l2 = toScreen(SURVEY_CAM, 1272, 856);
+  const dot1 = toScreen(SURVEY_CAM, 780, 298);
+  const dot2 = toScreen(SURVEY_CAM, 858, 850);
+  const words = fadeOut(frame, fPlayed - 6, 10);
+  const op1 = fadeIn(frame, fMost, 10) * words;
+  const op2 = fadeIn(frame, fCare - 16, 10) * words;
+
+  return (
+    <Stage>
+      <World plate="survey.jpg" cam={SURVEY_CAM}>
+        <Soft plate="survey.jpg" x={1422} y={318} rx={320} ry={135} />
+        <Soft plate="survey.jpg" x={1405} y={856} rx={300} ry={130} />
+        <Check d={CHECKS[0]} solid={first} />
+        <Check d={CHECKS[1]} solid={second} />
+      </World>
+      {inLight && cyc < 2.999 ? (
+        <AbsoluteFill data-background="true" style={{ overflow: "hidden" }}>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute", left: bandX, top: 0, width: 1500, height: 1080,
+              background: "linear-gradient(95deg, rgba(40,44,96,0) 0%, rgba(40,44,96,0.34) 25%, rgba(40,44,96,0) 50%, rgba(255,226,150,0.42) 75%, rgba(255,226,150,0) 100%)",
+            }}
+          />
+        </AbsoluteFill>
+      ) : null}
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+        {[{ d: dot1, l: l1, op: op1 }, { d: dot2, l: l2, op: op2 }].map((k, i) => (
+          <g key={i} opacity={k.op}>
+            <line x1={k.d.x} y1={k.d.y} x2={k.l.x - 22} y2={k.l.y - (i === 0 ? 31 : -31)} stroke={INK} strokeWidth={3} />
+            <circle cx={k.d.x} cy={k.d.y} r={7} fill={INK} />
+          </g>
+        ))}
+      </svg>
+      <Label x={l1.x} y={l1.y} op={op1} align="left" size={54}>
+        {"Most people "}
+        <br />
+        can be trusted
+      </Label>
+      <Label x={l2.x} y={l2.y} op={op2} align="left" size={54}>
+        {"You can't be "}
+        <br />
+        too careful
+      </Label>
+
+      {rooms > 0.005 ? (
+        <AbsoluteFill style={{ opacity: rooms }}>
+          <World plate="rooms.jpg" cam={CAM_TALK}>
+            <Glow x={LAMP_L.x} y={LAMP_L.y} rx={330} ry={360} op={fadeIn(frame, fMet, 16)} />
+            <Glow x={LAMP_R.x} y={LAMP_R.y} rx={330} ry={360} op={fadeIn(frame, fKnew, 16)} />
+            {[0, 1, 2].map((i) => {
+              const s = fMoney - 8 + i * 12;
+              const t = ease(frame, s, s + 14);
+              return <Stack key={i} x={LX[i]} base={L_BASE - (1 - t) * 46} op={fadeIn(frame, s, 10)} />;
+            })}
+          </World>
+        </AbsoluteFill>
+      ) : null}
+      <Carry from="s04" Comp={s04} op={1 - sheetIn} />
+    </Stage>
+  );
+};
+
+// ================================================================= s06 — the shot that carries the film
+const NOTE_L = { x: 470, y: 238 };
+const NOTE_R = { x: 1496, y: 238 };
+
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const fStu = at("students");
+  const fMore = at("pass more");
+  const fLink = at("no clear link");
+  const fBut = at("But when");
+  const fRecv = at("receiving side");
+  const fReturn = at("tended to return");
+  const fLarger = at("larger share");
+
+  const cam = mixCam(CAM_TALK, CAM_SHOT, ease(frame, 0, 90));
+  const mistL = fadeIn(frame, fMore - 14, 22);
+  const outA = ease(frame, fRecv - 10, fRecv + 16);
+  const outB = ease(frame, fRecv + 2, fRecv + 28);
+  const mistR = fadeIn(frame, fReturn - 6, 18);
+  const amber1 = fReturn + 2;
+  const amber2 = fLarger - 14;
+  const goers = [0, 1, 2, 3].map((i) => amber1 + i * 5).concat([0, 1, 2, 3, 4, 5].map((i) => amber2 + i * 4));
+
+  const lp = toScreen(CAM_SHOT, 752, 248);
+  const lr = toScreen(CAM_SHOT, 1185, 248);
+  const q = toScreen(CAM_SHOT, 850, 628);
+
+  return (
+    <Stage>
+      <World plate="rooms.jpg" cam={cam}>
+        <Glow x={LAMP_L.x} y={LAMP_L.y} rx={330} ry={360} op={1} />
+        <Glow x={LAMP_R.x} y={LAMP_R.y} rx={330} ry={360} op={1} />
+
+        {/* the two stacks on their way out of the box */}
+        {frame >= fRecv - 10 && outA < 1 ? <Stack {...slide(SLOT, { x: RX[1], base: R_BASE, w: STACK_W }, outA)} rim={TEAL} blur={UNSEEN * mistR} /> : null}
+        {frame >= fRecv + 2 && outB < 1 ? <Stack {...slide(SLOT, { x: RX[0], base: R_BASE, w: STACK_W }, outB)} rim={TEAL} blur={UNSEEN * mistR} /> : null}
+        {/* coins going over, unread */}
+        {Array.from({ length: 9 }, (_, i) => {
+          const s = fMore - 6 + i * 9;
+          if (frame < s || frame > s + 30) return null;
+          const t = progress(frame, s, 30);
+          const p = arc([790 + (i % 3) * 24, 796], [880, 716], [958, 742], t);
+          return <Coin key={i} x={p.x} y={p.y} w={50} rim={TEAL} op={fadeIn(frame, s, 6)} />;
+        })}
+        <BoxPatch />
+
+        {[0, 1, 2].map((i) => <Stack key={i} x={LX[i]} base={L_BASE} blur={UNSEEN * mistL} />)}
+        {outA >= 1 ? <Stack x={RX[1]} base={R_BASE} rim={TEAL} blur={UNSEEN * mistR} /> : null}
+        {outB >= 1 ? <Stack x={RX[0]} base={R_BASE} rim={TEAL} blur={UNSEEN * mistR} /> : null}
+
+        <Haze x={812} y={795} rx={230} ry={170} op={mistL} t={frame} />
+        <Haze x={1072} y={800} rx={215} ry={170} op={mistR} t={frame} />
+
+        {/* coins still going over, at the edge of the mist */}
+        {Array.from({ length: 5 }, (_, i) => {
+          const s = fMore + 8 + i * 17;
+          if (frame < s || frame > s + 22) return null;
+          const t = progress(frame, s, 22);
+          const p = arc([862, 772], [905, 712], [952, 740], t);
+          return <Coin key={i} x={p.x} y={p.y} w={46} rim={TEAL} op={Math.min(fadeIn(frame, s, 5), fadeOut(frame, s + 15, 7))} />;
+        })}
+
+        {goers.map((s, i) => {
+          if (frame < s || frame > s + 20) return null;
+          const t = ease(frame, s, s + 20);
+          const p = arc([1100 - (i % 3) * 26, 788], [1035, 660], [950, 738], t);
+          return <Coin key={i} x={p.x} y={p.y} w={50} rim={AMBER} op={Math.min(fadeIn(frame, s, 5), fadeOut(frame, s + 14, 6))} />;
+        })}
+        <AmberHeap spots={HEAP_SMALL} start={amber1 + 12} step={4} blur={2.5 * fadeIn(frame, amber1 + 24, 24)} />
+        <AmberHeap spots={HEAP_MORE} start={amber2 + 9} step={1.8} blur={2.5} />
+        <Haze x={595} y={805} rx={175} ry={165} op={0.55 * fadeIn(frame, amber1 + 24, 24)} t={frame} />
+
+        <Note {...NOTE_L} op={fadeIn(frame, fStu, 10) * fadeOut(frame, fBut, 12)} />
+        <Note {...NOTE_R} op={fadeIn(frame, fBut + 16, 12)} />
+      </World>
+      <Label x={lp.x} y={lp.y} op={fadeIn(frame, fLink, 10)} color={TEAL_INK}>
+        {"Passed: "}
+        <br />
+        no clear link
+      </Label>
+      <Label x={q.x} y={q.y} op={fadeIn(frame, fMore + 6, 10)} color={TEAL_INK} size={96}>
+        ?
+      </Label>
+      <Label x={lr.x} y={lr.y} op={fadeIn(frame, fLarger, 10)} color={AMBER_INK}>
+        {"Returned: "}
+        <br />
+        a larger share
+      </Label>
+    </Stage>
+  );
+};
+
+// ================================================================= s07 — the mirror
+// lit windows of the painted town behind the glass, one house after another: [x, y, width, height] each
+const TOWN = [
+  [[1254, 586, 8, 11], [1267, 587, 8, 11]],
+  [[1312, 540, 7, 10]],
+  [[1288, 620, 8, 11], [1301, 621, 8, 11], [1301, 604, 6, 8]],
+  [[1232, 534, 6, 9], [1242, 534, 6, 9]],
+  [[1330, 596, 8, 12]],
+  [[1228, 610, 7, 10], [1228, 626, 7, 8]],
+  [[1322, 652, 8, 11], [1336, 655, 8, 11]],
+  [[1272, 512, 6, 8]],
+];
+
+const s07: React.FC = () => {
+  const { frame } = useScene();
+  const cam = mixCam({ cx: 700, cy: 520, z: 1.72 }, { cx: 1370, cy: 500, z: 1.95 }, ease(frame, 20, 270));
+  return (
+    <Stage>
+      <World plate="mirror.jpg" cam={cam}>
+        {TOWN.map((house, i) => {
+          const op = fadeIn(frame, 24 + i * 35, 12);
+          if (op <= 0.01) return null;
+          return (
+            <div key={i} data-background="true" style={{ position: "absolute", left: 0, top: 0, opacity: op }}>
+              <Glow x={house[0][0] + 6} y={house[0][1] + 6} rx={46} ry={40} op={1} color="255, 180, 70" />
+              {house.map(([x, y, w, h], j) => (
+                <div key={j} data-background="true" style={{ position: "absolute", left: x, top: y, width: w, height: h, backgroundColor: "#FFD77E", borderRadius: 1, boxShadow: "0 0 5px 1px rgba(255,190,90,0.7)" }} />
+              ))}
+            </div>
+          );
+        })}
+      </World>
+      <Carry from="s06" Comp={s06} op={fadeOut(frame, 0, 16)} />
+    </Stage>
+  );
+};
+
+// ================================================================= s08 — what they did
+// close on the two friends, then back to both halves, so that no face is ever cut by the frame
+const DID_L: Cam = { cx: 605, cy: 550, z: 1.75 };
+const DID_BOTH: Cam = { cx: 960, cy: 540, z: 1.07 };
+
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const fLent = at("lent");
+  const fDoor = at("door unlocked");
+  const fTogether = at("Taken together");
+  const fDid = at("did better");
+  const fPass = at("pass more");
+
+  const cam = mixCam(DID_L, DID_BOTH, ease(frame, fDoor - 46, fDoor - 2));
+  const rooms = ease(frame, fTogether - 6, fTogether + 10);
+  const dimRight = fadeIn(frame, fLent, 16) * fadeOut(frame, fDoor, 14);
+
+  const goA = ease(frame, fDid + 6, fDid + 40);
+  const goB = ease(frame, fPass - 14, fPass + 18);
+  const haze = fadeIn(frame, fDid, 18);
+  const l = toScreen(CAM_TALK, 590, 244);
+
+  return (
+    <Stage>
+      <World plate="did.jpg" cam={cam}>
+        <div data-background="true" style={{ position: "absolute", left: 992, top: 0, width: 928, height: 1080, opacity: dimRight, background: "linear-gradient(to right, rgba(60,36,22,0.34), rgba(60,36,22,0.28))" }} />
+        <Glow x={588} y={690} rx={150} ry={120} op={fadeIn(frame, fLent, 14) * fadeOut(frame, fDoor, 14)} />
+        <Glow x={1482} y={580} rx={110} ry={360} op={fadeIn(frame, fDoor, 14)} />
+      </World>
+      {rooms > 0.005 ? (
+        <AbsoluteFill style={{ opacity: rooms }}>
+          <World plate="rooms.jpg" cam={CAM_TALK}>
+            {goA > 0 && goA < 1 ? <Stack {...slide({ x: LX[2], base: L_BASE, w: STACK_W }, SLOT, goA)} rim={TEAL} blur={UNSEEN * haze * clamp(goA * 2)} /> : null}
+            {goB > 0 && goB < 1 ? <Stack {...slide({ x: LX[1], base: L_BASE, w: STACK_W }, SLOT, goB)} rim={TEAL} blur={UNSEEN * haze * clamp(goB * 2)} /> : null}
+            <BoxPatch op={clamp(goA * 2.4)} />
+            <Stack x={LX[0]} base={L_BASE} />
+            {goB <= 0 ? <Stack x={LX[1]} base={L_BASE} /> : null}
+            {goA <= 0 ? <Stack x={LX[2]} base={L_BASE} /> : null}
+            <Haze {...SLOT_HAZE} op={haze} t={frame} />
+          </World>
+        </AbsoluteFill>
+      ) : null}
+      <Label x={l.x} y={l.y} op={fadeIn(frame, fDid + 14, 10)} color={TEAL_INK}>
+        {"Past trusting actions "}
+        <br />
+        linked to passing more
+      </Label>
+      <Carry from="s07" Comp={s07} op={fadeOut(frame, 0, 16)} />
+    </Stage>
+  );
+};
+
+// ================================================================= s09 — the limits
+const MANY_CAM: Cam = { cx: 960, cy: 540, z: 1.08 };
+// one check note and a small stack at the houses on the left, three notes and a heap in the middle
+const NOTE_FEW = [{ x: 196, y: 600 }];
+const NOTES_MORE = [{ x: 1222, y: 622 }, { x: 1306, y: 622 }, { x: 1390, y: 622 }];
+// the coins lie on bare table under their notes, painted bottom first
+const HEAP_A = [[280, 618], [280, 609], [280, 600]];
+const HEAP_B = [[1230, 753], [1258, 753], [1286, 753], [1314, 753], [1244, 741], [1272, 741], [1300, 741], [1258, 729], [1286, 729]];
+
+// the survey sheet itself, cut from its painting and laid down beside the word
+const LaidSheet: React.FC<{ x: number; y: number; scale: number; op: number }> = ({ x, y, scale, op }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.01) return null;
+  const sy = scale * 0.72;
+  return (
+    <div data-background="true" style={{ position: "absolute", left: x - 689 * scale, top: y - 584 * sy, width: 1920, height: 1080, transformOrigin: "0 0", transform: `scale(${scale}, ${sy})`, opacity: op, filter: "drop-shadow(8px 14px 10px rgba(50,28,8,0.45))" }}>
+      <Img src={mediaSrc("survey.jpg")!} style={{ width: 1920, height: 1080, maxWidth: "none", clipPath: "polygon(358px 237px, 907px 157px, 1020px 931px, 462px 1011px)" }} />
+    </div>
+  );
+};
+
+// the pencil from the same painting; (x, y) is where its point is
+const Pencil: React.FC<{ x: number; y: number; turn: number; op: number }> = ({ x, y, turn, op }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.01) return null;
+  return (
+    <div data-background="true" style={{ position: "absolute", left: x - 1012, top: y - 314, width: 1920, height: 1080, transformOrigin: "1012px 314px", transform: `rotate(${turn}deg) scale(0.5)`, opacity: op, filter: "drop-shadow(6px 10px 7px rgba(50,28,8,0.45))" }}>
+      <Img src={mediaSrc("survey.jpg")!} style={{ width: 1920, height: 1080, maxWidth: "none", clipPath: "polygon(1009px 311px, 1019px 318px, 1057px 384px, 1117px 520px, 1197px 772px, 1222px 850px, 1214px 859px, 1189px 861px, 1178px 851px, 1155px 787px, 1074px 520px, 1017px 390px)" }} />
+    </div>
+  );
+};
+
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const fMeasure = at("A measure");
+  const fAbout = at("about a");
+  const fPassing = at("people passing");
+  const fLater = at("Later");
+  const fComp = at("compared countries");
+  const fMorePeople = at("more people");
+  const fPass = at("tended to pass");
+  const fBig = at("bigger share");
+  const fWhat = at("what the question");
+  const fValid = at("valid");
+  const fSomebody = at("somebody");
+
+  const many = ease(frame, fLater - 4, fLater + 14);
+  const clear = fadeOut(frame, 16, 30);
+  const l8 = toScreen(CAM_TALK, 590, 244);
+  const lAbout = toScreen(CAM_TALK, 1225, 244);
+  const notes = [
+    ...NOTE_FEW.map((s) => ({ ...s, start: fComp + 2 })),
+    ...NOTES_MORE.map((s, i) => ({ ...s, start: fMorePeople + i * 8 })),
+  ];
+  const lCountry = toScreen(MANY_CAM, 420, 150);
+  const lay = ease(frame, fWhat, fWhat + 20);
+  const bring = ease(frame, fMeasure, fMeasure + 22);
+  const check = ease(frame, fSomebody - 4, fSomebody + 20);
+
+  return (
+    <Stage>
+      <World plate="rooms.jpg" cam={CAM_TALK}>
+        <Stack x={LX[0]} base={L_BASE} />
+        {/* people passing money: more coins go over */}
+        {[0, 1, 2, 3, 4].map((i) => {
+          const s = fPassing - 6 + i * 7;
+          if (frame < s || frame > s + 30) return null;
+          const t = progress(frame, s, 30);
+          const p = arc([790, 790], [860, 650], [952, 740], t);
+          return <Coin key={i} x={p.x} y={p.y} w={52} rim={TEAL} op={Math.min(fadeIn(frame, s, 6), fadeOut(frame, s + 23, 7))} />;
+        })}
+        <Haze {...SLOT_HAZE} op={clear} t={frame} />
+      </World>
+      <Label x={l8.x} y={l8.y} op={fadeOut(frame, 0, 10)} color={TEAL_INK}>
+        {"Past trusting actions "}
+        <br />
+        linked to passing more
+      </Label>
+      <Label x={lAbout.x} y={lAbout.y} op={fadeIn(frame, fAbout, 10) * fadeOut(frame, fLater - 6, 10)} fixed="study value: senders in one course">
+        About 100 senders
+      </Label>
+
+      {many > 0.005 ? (
+        <AbsoluteFill style={{ opacity: many }}>
+          <World plate="many.jpg" cam={MANY_CAM}>
+            <Soft plate="many.jpg" x={450} y={165} rx={370} ry={108} op={fadeIn(frame, fComp - 10, 14)} />
+            {notes.map((s, i) => {
+              const t = ease(frame, s.start, s.start + 12);
+              return <Note key={i} x={s.x} y={s.y - (1 - t) * 60} w={76} op={fadeIn(frame, s.start, 9)} />;
+            })}
+            {HEAP_A.map(([x, y], i) => <Coin key={i} x={x} y={y - (1 - ease(frame, fPass + i * 4, fPass + i * 4 + 12)) * 40} w={40} rim={TEAL} op={fadeIn(frame, fPass + i * 4, 8)} />)}
+            {HEAP_B.map(([x, y], i) => <Coin key={i} x={x} y={y - (1 - ease(frame, fBig - 8 + i * 3, fBig + 4 + i * 3)) * 40} w={40} rim={TEAL} op={fadeIn(frame, fBig - 8 + i * 3, 8)} />)}
+          </World>
+          <LaidSheet x={295} y={188 - (1 - lay) * 50} scale={0.34} op={fadeIn(frame, fWhat, 8)} />
+          {/* somebody has to check: the pencil comes, then goes to the first box, which stays empty */}
+          <Pencil x={lerp(lerp(406, 370, bring), 286, check)} y={lerp(lerp(160, 188, bring), 162, check)} turn={lerp(-66, -58, check)} op={fadeIn(frame, fMeasure, 8)} />
+          <Label x={lCountry.x} y={lCountry.y} op={fadeIn(frame, fComp, 10) * fadeOut(frame, fWhat - 12, 10)}>
+            Compared by country
+          </Label>
+          <Label x={565} y={140} op={fadeIn(frame, fValid - 6, 10)} size={66}>
+            Valid?
+          </Label>
+        </AbsoluteFill>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ================================================================= s10 — back to your own choices
+const CAM_END: Cam = { cx: 960, cy: 600, z: 1.3 };
+
+const Paper: React.FC<{ t: number; op: number }> = ({ t, op }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.01) return null;
+  const w = 275;
+  const h = ((w * 228) / 318) * 0.45; // laid flat on the table, so seen foreshortened
+  return (
+    <Img
+      src={mediaSrc("newspaper.png")!}
+      style={{ position: "absolute", left: 448, top: 766 + (1 - t) * 150, width: w, height: h, opacity: op, filter: "drop-shadow(3px 6px 4px rgba(60,32,10,0.5))" }}
+    />
+  );
+};
+
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const fChoices = at("choices");
+  const fAnswer = at("survey answer");
+  const fGuess = at("guess them");
+  const fHead = at("headline");
+  const fAsk = at("ask what");
+
+  const drop = (s: number) => ({ base: -(1 - ease(frame, s, s + 14)) * 46, op: fadeIn(frame, s, 10) });
+  const a = drop(fChoices - 14);
+  const b = drop(fChoices + 8);
+
+  return (
+    <Stage>
+      <World plate="rooms.jpg" cam={CAM_END}>
+        {[0, 1].map((i) => <Stack key={"l" + i} x={LX[i + 1]} base={L_BASE + a.base} op={a.op} />)}
+        {[0, 1].map((i) => <Stack key={"r" + i} x={RX[i]} base={R_BASE + b.base} op={b.op} />)}
+        <Note x={470} y={262} op={fadeIn(frame, fAnswer, 10) * fadeOut(frame, fGuess, 12)} />
+        <Note x={1500} y={262} op={fadeIn(frame, fGuess + 10, 10) * fadeOut(frame, fAsk, 12)} />
+        <Paper t={ease(frame, fHead - 4, fHead + 24)} op={fadeIn(frame, fHead - 4, 10)} />
+      </World>
+      <Carry from="s09" Comp={s09} op={fadeOut(frame, 0, 16)} />
+    </Stage>
+  );
+};
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
