@@ -1,0 +1,75 @@
+/* The full references behind a lesson and its films (src/data/references/<lesson>.json), and the standards,
+   frameworks, course outlines and open books each course was planned from (src/data/course-research.json).
+   Both are shown in the lesson's Sources box and nowhere else; the lesson keeps its short citations.
+   scripts/check-references.mjs checks both files. */
+import researchFile from '../data/course-research.json';
+
+export interface Reference {
+  id: string;
+  /** "Crowley SJ", in the paper's order; a body such as "Centers for Disease Control and Prevention" as it is written. */
+  authors: string[];
+  year: number;
+  title: string;
+  /** Journal, or the book a chapter is in. */
+  container?: string;
+  publisher?: string;
+  volume?: string;
+  issue?: string;
+  pages?: string;
+  doi?: string;
+  url: string;
+  kind: 'study' | 'dataset' | 'report' | 'book' | 'historical' | 'web';
+  /** Where the lesson uses it: "text", "interactive", "figure", "scientist", or "film:<film id>". */
+  usedIn: string[];
+  /** The short forms it answers for: "Crowley et al., 2014". */
+  match: string[];
+}
+
+export interface ResearchSource {
+  name: string;
+  /** The people who wrote it, when the work names them. */
+  by?: string;
+  publisher: string;
+  year?: number;
+  url: string;
+  kind: 'standards' | 'framework' | 'syllabus' | 'course' | 'review' | 'open-textbook';
+  /** An open license seen on the work's own page, as the page names it. */
+  license?: { name: string; url: string };
+  /** The day we opened it. */
+  accessed: string;
+}
+export interface PlannedFrom extends ResearchSource { id: string; usedFor: string }
+
+const files = import.meta.glob<{ references: Reference[] }>('../data/references/*.json', { eager: true, import: 'default' });
+
+export const referencesFor = (slug: string): Reference[] =>
+  [...(files[`../data/references/${slug}.json`]?.references ?? [])].sort((a, b) => a.authors[0].localeCompare(b.authors[0]) || a.year - b.year);
+
+const research = researchFile as unknown as {
+  sources: Record<string, ResearchSource>;
+  courses: Record<string, { id: string; usedFor: string }[]>;
+};
+export function researchFor(course: string): PlannedFrom[] {
+  return (research.courses[course] ?? []).map((u) => ({ ...research.sources[u.id], ...u }));
+}
+
+/** The standards document behind the codes on a school lesson (LS.5 a, BIO.2 b). */
+export const VIRGINIA_SCIENCE = research.sources['virginia-science'];
+
+/** "Crowley SJ, Van Reen E, LeBourgeois MK": the first six, then et al. */
+export const authorLine = (r: Reference) => (r.authors.length > 7 ? `${r.authors.slice(0, 6).join(', ')}, et al.` : r.authors.join(', '));
+
+/** What follows the journal's name: "9(11): e112199". */
+export function locator(r: Reference): string {
+  const volume = r.volume ? `${r.volume}${r.issue ? `(${r.issue})` : ''}` : '';
+  return [volume, r.pages?.replace(/(\d)-(?=\w)/g, '$1–')].filter(Boolean).join(': ');
+}
+
+/** "the text and the film “The Teen Body Clock”" */
+export function whereUsed(r: Reference, filmTitle: (id: string) => string | undefined): string {
+  const said = [...new Set(r.usedIn.map((u) => {
+    if (u.startsWith('film:')) { const t = filmTitle(u.slice(5)); return t ? `the film “${t}”` : 'a film'; }
+    return { text: 'the text', figure: 'a figure', interactive: 'the interactive', scientist: 'a scientist profile' }[u] ?? u;
+  }))];
+  return said.length < 3 ? said.join(' and ') : `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}`;
+}
