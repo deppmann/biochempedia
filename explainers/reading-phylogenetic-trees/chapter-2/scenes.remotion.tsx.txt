@@ -1,0 +1,1311 @@
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== tree.tsx =====
+import React from "react";
+import { staticFile } from "remotion";
+import { clamp, lerp } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+export const CREAM = "#EFE6CF";
+export const TURQ = "#2BD0BE";
+export const GOLD = "#F4BC3C";
+export const WHITE = "#FFFFFF";
+export const INK = "#0B1A28";
+export const GRAY = "#A7AEB6";
+export const FONT_SANS = "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+export const assert = (ok: boolean, msg: string) => {
+  if (!ok) throw new Error("[trees-2] " + msg);
+};
+
+// (lamprey,(shark,(trout,(frog,human)T)B)J)R ; O is the far end of the root stem.
+export type Tip = "lamprey" | "shark" | "trout" | "frog" | "human";
+export type NodeId = "O" | "R" | "J" | "B" | "T" | Tip;
+export const TIPS: Tip[] = ["lamprey", "shark", "trout", "frog", "human"];
+export const NAMES: Record<Tip, string> = { lamprey: "Lamprey", shark: "Shark", trout: "Trout", frog: "Frog", human: "Human" };
+export type EdgeId = "stem" | "lamprey" | "J" | "shark" | "B" | "trout" | "T" | "frog" | "human";
+// An edge is named for the node or tip at its right-hand end ("stem" ends at R).
+export const EDGES: Record<EdgeId, [NodeId, NodeId]> = {
+  stem: ["O", "R"],
+  lamprey: ["R", "lamprey"],
+  J: ["R", "J"],
+  shark: ["J", "shark"],
+  B: ["J", "B"],
+  trout: ["B", "trout"],
+  T: ["B", "T"],
+  frog: ["T", "frog"],
+  human: ["T", "human"],
+};
+export const EDGE_IDS = Object.keys(EDGES) as EdgeId[];
+const childEdges = (n: NodeId) => EDGE_IDS.filter((e) => EDGES[e][0] === n);
+
+export interface Geo {
+  x0: number;
+  R: number;
+  J: number;
+  B: number;
+  T: number;
+  tip: number;
+  rows: number[];
+  win: number;
+  font: number;
+}
+
+export const FULL: Geo = { x0: 96, R: 170, J: 480, B: 800, T: 1120, tip: 1420, rows: [130, 310, 490, 670, 850], win: 150, font: 46 };
+export const LEFT: Geo = { x0: 100, R: 150, J: 270, B: 415, T: 540, tip: 665, rows: [200, 340, 480, 620, 760], win: 96, font: 38 };
+const shift = (g: Geo, dx: number, rows?: number[]): Geo => ({
+  ...g, x0: g.x0 + dx, R: g.R + dx, J: g.J + dx, B: g.B + dx, T: g.T + dx, tip: g.tip + dx, rows: rows ?? g.rows,
+});
+export const RIGHT: Geo = shift(LEFT, 895);
+export const MID: Geo = shift(LEFT, 449, [310, 440, 570, 700, 830]);
+
+export const lerpGeo = (a: Geo, b: Geo, t: number): Geo => ({
+  x0: lerp(a.x0, b.x0, t), R: lerp(a.R, b.R, t), J: lerp(a.J, b.J, t), B: lerp(a.B, b.B, t), T: lerp(a.T, b.T, t),
+  tip: lerp(a.tip, b.tip, t), rows: a.rows.map((r, i) => lerp(r, b.rows[i], t)), win: lerp(a.win, b.win, t), font: lerp(a.font, b.font, t),
+});
+
+export type XY = [number, number];
+
+export const nodePos = (g: Geo): Record<NodeId, XY> => {
+  const [r0, r1, r2, r3, r4] = g.rows;
+  const yT = (r3 + r4) / 2, yB = (r2 + yT) / 2, yJ = (r1 + yB) / 2, yR = (r0 + yJ) / 2;
+  assert(g.J < g.B && g.B < g.T && g.T < g.tip && g.R < g.J, "J must be left of B, B left of T, and all tips right of them");
+  return {
+    O: [g.x0, yR], R: [g.R, yR], J: [g.J, yJ], B: [g.B, yB], T: [g.T, yT],
+    lamprey: [g.tip, r0], shark: [g.tip, r1], trout: [g.tip, r2], frog: [g.tip, r3], human: [g.tip, r4],
+  };
+};
+
+const legs = (g: Geo, e: EdgeId) => {
+  const P = nodePos(g);
+  const [a, b] = EDGES[e];
+  const p = P[a], c = P[b];
+  return { p, c, v: Math.abs(c[1] - p[1]), h: c[0] - p[0] };
+};
+export const edgeLen = (g: Geo, e: EdgeId) => {
+  const { v, h } = legs(g, e);
+  return v + h;
+};
+/** Point at distance d along an edge: first the upright part, then the level part. */
+export const pointOn = (g: Geo, e: EdgeId, d: number): XY => {
+  const { p, c, v } = legs(g, e);
+  if (d <= v) return [p[0], p[1] + Math.sign(c[1] - p[1]) * d];
+  return [p[0] + (d - v), c[1]];
+};
+export const subPath = (g: Geo, e: EdgeId, a: number, b: number): string => {
+  if (b - a < 0.5) return "";
+  const { v } = legs(g, e);
+  const pts = [pointOn(g, e, a)];
+  if (a < v && b > v) pts.push(pointOn(g, e, v));
+  pts.push(pointOn(g, e, b));
+  return "M " + pts.map((q) => q[0].toFixed(1) + " " + q[1].toFixed(1)).join(" L ");
+};
+/** A mark sits on the level part of its branch, at fraction f of it. */
+export const barPos = (g: Geo, e: EdgeId, f: number): XY => {
+  const { p, c, h } = legs(g, e);
+  return [p[0] + f * h, c[1]];
+};
+export const barOffset = (g: Geo, e: EdgeId, f: number) => {
+  const { v, h } = legs(g, e);
+  return v + f * h;
+};
+
+// ------------------------------------------------------------------ state from marks
+export interface Mark {
+  e: EdgeId;
+  f: number;
+}
+/** A coloured stretch of one edge: from a mark (or the edge's start) to a mark (or its end). */
+export interface Seg {
+  e: EdgeId;
+  from: number | "start";
+  to: number | "end";
+  t0: number;
+  t1: number;
+}
+
+/** The colour flows right from every gain to every tip below it, until a loss stops it. arrive[edge] is the frame it gets to that edge's end (or to its loss). */
+export const flowFrom = (gains: Mark[], losses: Mark[], start: Partial<Record<EdgeId, number>>, arrive: Partial<Record<EdgeId, number>>) => {
+  const segs: Seg[] = [];
+  const reached: Tip[] = [];
+  const walk = (e: EdgeId, from: number | "start", t0: number) => {
+    const loss = losses.find((l) => l.e === e);
+    const t1 = arrive[e] ?? t0;
+    if (loss) {
+      segs.push({ e, from, to: loss.f, t0, t1 });
+      return;
+    }
+    segs.push({ e, from, to: "end", t0, t1 });
+    const node = EDGES[e][1];
+    if ((TIPS as NodeId[]).includes(node)) reached.push(node as Tip);
+    else childEdges(node).forEach((c) => walk(c, "start", t1));
+  };
+  gains.forEach((m) => walk(m.e, m.f, start[m.e] ?? 0));
+  return { segs, reached };
+};
+
+const same = (a: Tip[], b: Tip[]) => a.length === b.length && b.every((t) => a.includes(t));
+
+export const MARKS_JAWS = { gains: [{ e: "J", f: 0.5 }] as Mark[], losses: [] as Mark[] };
+export const MARKS_JAWS4 = {
+  gains: [{ e: "shark", f: 0.62 }, { e: "trout", f: 0.5 }, { e: "frog", f: 0.5 }, { e: "human", f: 0.5 }] as Mark[],
+  losses: [] as Mark[],
+};
+export const MARKS_X1 = { gains: [{ e: "B", f: 0.5 }] as Mark[], losses: [{ e: "frog", f: 0.3 }] as Mark[] };
+export const MARKS_X2 = { gains: [{ e: "trout", f: 0.5 }, { e: "human", f: 0.5 }] as Mark[], losses: [] as Mark[] };
+export const MARKS_X3 = { gains: [{ e: "J", f: 0.35 }] as Mark[], losses: [{ e: "shark", f: 0.45 }, { e: "frog", f: 0.5 }] as Mark[] };
+
+assert(same(flowFrom(MARKS_JAWS.gains, [], {}, {}).reached, ["shark", "trout", "frog", "human"]), "jaws: one gain must give four tips");
+assert(same(flowFrom(MARKS_JAWS4.gains, [], {}, {}).reached, ["shark", "trout", "frog", "human"]), "jaws: four gains must give four tips");
+[MARKS_X1, MARKS_X2, MARKS_X3].forEach((m, i) =>
+  assert(same(flowFrom(m.gains, m.losses, {}, {}).reached, ["trout", "human"]), "X mapping " + (i + 1) + " must give trout and human"),
+);
+assert(MARKS_X1.gains.length + MARKS_X1.losses.length === 2 && MARKS_X2.gains.length + MARKS_X2.losses.length === 2, "the two mappings must tie at two");
+assert(MARKS_X3.gains.length + MARKS_X3.losses.length === 3, "the third mapping needs three");
+
+// ------------------------------------------------------------------ pictures in round windows
+export type Art = "whole" | "head";
+const PIC: Record<Art, Record<Tip, { src: string; w: number; h: number; s: number; left: number; top: number }>> = {
+  // placement inside a window 150 across; the clean cut behind each head falls outside the circle
+  head: {
+    shark: { src: "head_shark.png", w: 370, h: 194, s: 0.55, left: -57, top: 20 },
+    trout: { src: "head_trout.png", w: 360, h: 214, s: 0.53, left: -46, top: 18 },
+    lamprey: { src: "head_lamprey.png", w: 370, h: 166, s: 0.55, left: -59, top: 25 },
+    frog: { src: "head_frog.png", w: 320, h: 262, s: 0.571, left: -36, top: 14 },
+    human: { src: "head_human.png", w: 312, h: 372, s: 0.52, left: -10, top: -2 },
+  },
+  whole: {
+    shark: { src: "shark.png", w: 996, h: 268, s: 0.34, left: -192, top: 24 },
+    trout: { src: "trout.png", w: 890, h: 296, s: 0.36, left: -174, top: 16 },
+    lamprey: { src: "lamprey.png", w: 996, h: 170, s: 0.45, left: -300, top: 23 },
+    frog: { src: "frog.png", w: 504, h: 384, s: 0.34, left: -23, top: 10 },
+    human: { src: "human.png", w: 200, h: 688, s: 0.46, left: 27, top: 8 },
+  },
+};
+
+/** A round window with its animal. (cx, cy) centre, d diameter; slide 0..1 brings the picture in from the left edge. */
+export const Porthole: React.FC<{ id: string; tip: Tip; art: Art; cx: number; cy: number; d: number; slide?: number; breathe?: number; rim?: number }> = ({
+  id, tip, art, cx, cy, d, slide = 1, breathe = 0, rim = 4,
+}) => {
+  const P = PIC[art][tip];
+  const k = d / 150;
+  const x0 = cx - d / 2, y0 = cy - d / 2;
+  const grow = 1 + breathe;
+  const warm = tip === "frog" || tip === "human";
+  return (
+    <g>
+      <defs>
+        <clipPath id={"clip-" + id}>
+          <circle cx={cx} cy={cy} r={d / 2} />
+        </clipPath>
+        <linearGradient id={"air-" + id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={warm ? "#4C6582" : "#356A80"} />
+          <stop offset="1" stopColor={warm ? "#A9775C" : "#173A52"} />
+        </linearGradient>
+      </defs>
+      <circle cx={cx} cy={cy} r={d / 2} fill={"url(#air-" + id + ")"} />
+      <g clipPath={"url(#clip-" + id + ")"}>
+        <g transform={`translate(${-(1 - slide) * d * 1.05} 0)`}>
+          <SvgImg href={staticFile(P.src)} x={x0 + P.left * k} y={y0 + P.top * k - (P.h * P.s * k * (grow - 1)) / 2} width={P.w * P.s * k * grow} height={P.h * P.s * k * grow} />
+        </g>
+      </g>
+      <circle cx={cx} cy={cy} r={d / 2} fill="none" stroke={CREAM} strokeWidth={rim} />
+    </g>
+  );
+};
+
+export const Ring: React.FC<{ cx: number; cy: number; r: number; color: string; p: number; w?: number; op?: number; dash?: string }> = ({
+  cx, cy, r, color, p, w = 8, op = 1, dash,
+}) => {
+  if (p <= 0.001 || op <= 0.001) return null;
+  const c = 2 * Math.PI * r;
+  return (
+    <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth={w} opacity={op}
+      strokeDasharray={dash ?? `${c * clamp(p)} ${c}`} transform={`rotate(-90 ${cx} ${cy})`} />
+  );
+};
+
+/** X: a made-up character, a plain gold letter in a gold ring. An empty thin gray ring where it is missing. */
+export const XBadge: React.FC<{ cx: number; cy: number; r: number; missing?: boolean; op?: number }> = ({ cx, cy, r, missing, op = 1 }) => {
+  if (op <= 0.001 || r < 1) return null;
+  const a = r * 0.42;
+  return (
+    <g opacity={op}>
+      <circle cx={cx} cy={cy} r={r} fill="#13273A" stroke={missing ? GRAY : GOLD} strokeWidth={missing ? r * 0.1 : r * 0.17} />
+      {missing ? null : <path d={`M ${cx - a} ${cy - a * 1.15} L ${cx + a} ${cy + a * 1.15} M ${cx + a} ${cy - a * 1.15} L ${cx - a} ${cy + a * 1.15}`} stroke={GOLD} strokeWidth={r * 0.23} strokeLinecap="round" fill="none" />}
+    </g>
+  );
+};
+
+/** A change: a short thick bar ACROSS its branch. */
+export const Bar: React.FC<{ x: number; y: number; color: string; op?: number; hollow?: boolean }> = ({ x, y, color, op = 1, hollow }) =>
+  op <= 0.001 ? null : (
+    <g opacity={op}>
+      {hollow ? (
+        <>
+          <rect x={x - 12} y={y - 32} width={24} height={64} rx={6} fill={INK} />
+          <rect x={x - 8} y={y - 28} width={16} height={56} rx={3} fill="none" stroke={color} strokeWidth={5} strokeDasharray="10 7" />
+        </>
+      ) : (
+        <>
+          <rect x={x - 10} y={y - 30} width={20} height={60} rx={5} fill={INK} />
+          <rect x={x - 7} y={y - 27} width={14} height={54} rx={3} fill={color} />
+        </>
+      )}
+    </g>
+  );
+
+// ------------------------------------------------------------------ text
+export const Txt: React.FC<{ x: number; y: number; size?: number; op?: number; color?: string; align?: "center" | "left"; weight?: number; children: React.ReactNode }> = ({
+  x, y, size = 46, op = 1, color = "#FBF5E6", align = "center", weight = 600, children,
+}) =>
+  op <= 0.01 ? null : (
+    <div
+      style={{
+        position: "absolute", left: x, top: y, transform: `translate(${align === "center" ? "-50%" : "0"}, -50%)`,
+        fontFamily: FONT_SANS, fontSize: size, fontWeight: weight, lineHeight: 1.18, color, opacity: op, textAlign: align,
+        whiteSpace: "nowrap", textShadow: "0 2px 8px rgba(4,12,22,0.9)",
+      }}
+    >
+      {children}
+    </div>
+  );
+
+// ------------------------------------------------------------------ the tree
+export interface WinState {
+  art: Art;
+  op: number;
+  scale?: number;
+  rings?: { color: string; p: number; op?: number; gap?: number }[];
+}
+export interface FlowLayer {
+  segs: Seg[];
+  color: string;
+  width?: number;
+  op?: number;
+}
+export interface BarState {
+  e: EdgeId;
+  f: number;
+  color: string;
+  /** 0 not yet there, 1 landed */
+  drop: number;
+  op?: number;
+  lift?: number;
+  hollow?: boolean;
+}
+export interface TreeViewProps {
+  id: string;
+  g: Geo;
+  frame: number;
+  grow?: number;
+  linesOp?: number;
+  win: Record<Tip, WinState>;
+  namesOp?: number;
+  flows?: FlowLayer[];
+  lits?: FlowLayer[];
+  bars?: BarState[];
+  nodeDots?: { n: NodeId; s: number; color?: string }[];
+  letters?: { n: "R" | "J" | "B"; op: number }[];
+  breathe?: number;
+  dy?: number;
+  under?: React.ReactNode;
+  children?: React.ReactNode;
+}
+
+const resolve = (g: Geo, e: EdgeId, v: number | "start" | "end") => (v === "start" ? 0 : v === "end" ? edgeLen(g, e) : barOffset(g, e, v));
+
+export const TreeView: React.FC<TreeViewProps> = ({
+  id, g, frame, grow = 1, linesOp = 1, win, namesOp = 1, flows = [], lits = [], bars = [], nodeDots = [], letters = [], breathe = 0, dy = 0, under, children,
+}) => {
+  const P = nodePos(g);
+  // distance of every edge's start from the far end of the root stem, so the tree grows rightwards from the root
+  const startDist: Partial<Record<EdgeId, number>> = { stem: 0 };
+  const visit = (e: EdgeId) => childEdges(EDGES[e][1]).forEach((c) => {
+    startDist[c] = startDist[e]! + edgeLen(g, e);
+    visit(c);
+  });
+  visit("stem");
+  const reach = Math.max(...EDGE_IDS.map((e) => startDist[e]! + edgeLen(g, e)));
+  const front = grow * reach;
+
+  const layer = (L: FlowLayer, i: number, w: number) => (
+    <g key={i} opacity={L.op ?? 1}>
+      {L.segs.map((s, j) => {
+        const a = resolve(g, s.e, s.from), b = resolve(g, s.e, s.to);
+        const p = s.t1 <= s.t0 ? (frame >= s.t0 ? 1 : 0) : clamp((frame - s.t0) / (s.t1 - s.t0));
+        if (p <= 0) return null;
+        const x = a + (b - a) * p;
+        const d = subPath(g, s.e, Math.min(a, x), Math.max(a, x));
+        return d ? <path key={j} d={d} fill="none" stroke={L.color} strokeWidth={L.width ?? w} strokeLinecap="round" strokeLinejoin="round" /> : null;
+      })}
+    </g>
+  );
+
+  return (
+    <>
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: dy }}>
+        {under}
+        <g opacity={linesOp}>
+          {EDGE_IDS.map((e) => {
+            const len = edgeLen(g, e);
+            const d = subPath(g, e, 0, clamp((front - startDist[e]!) / len) * len);
+            return d ? <path key={e} d={d} fill="none" stroke={CREAM} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" /> : null;
+          })}
+        </g>
+        {flows.map((L, i) => ((L.op ?? 1) > 0.001 ? layer(L, i, 12) : null))}
+        {lits.map((L, i) => ((L.op ?? 1) > 0.001 ? layer(L, i, 12) : null))}
+        {nodeDots.map((n, i) => (n.s > 0.001 ? <circle key={i} cx={P[n.n][0]} cy={P[n.n][1]} r={13 * n.s} fill={n.color ?? CREAM} stroke={INK} strokeWidth={2} /> : null))}
+        {TIPS.map((t, i) => {
+          const w = win[t];
+          if (w.op <= 0.001) return null;
+          const d = g.win * (w.scale ?? 1) * lerp(0.6, 1, w.op);
+          const cx = g.tip + g.win / 2, cy = P[t][1];
+          return (
+            <g key={t} opacity={w.op}>
+              <Porthole id={id + "-" + t} tip={t} art={w.art} cx={cx} cy={cy} d={d} breathe={breathe * Math.sin(frame / 14 + i * 1.7)} />
+              {(w.rings ?? []).map((r, j) => (
+                <Ring key={j} cx={cx} cy={cy} r={d / 2 + (r.gap ?? 7)} color={r.color} p={r.p} op={r.op ?? 1} w={g.win > 120 ? 8 : 6} />
+              ))}
+            </g>
+          );
+        })}
+        {bars.map((b, i) => {
+          if (b.drop <= 0 || (b.op ?? 1) <= 0.001) return null;
+          const [x, y] = barPos(g, b.e, b.f);
+          const fall = (1 - b.drop * b.drop) * 120;
+          return <Bar key={i} x={x} y={y - fall - (b.lift ?? 0)} color={b.color} hollow={b.hollow} op={(b.op ?? 1) * clamp(b.drop * 4)} />;
+        })}
+        {children}
+      </svg>
+      {TIPS.map((t) => (
+        <Txt key={t} align="left" x={g.tip + g.win * (0.66 + 0.5 * (win[t].scale ?? 1))} y={P[t][1] + dy} size={g.font} op={namesOp * win[t].op}>
+          {NAMES[t]}
+        </Txt>
+      ))}
+      {letters.map((l) => (
+        <Txt key={l.n} x={P[l.n][0] - (g.win > 120 ? 46 : 27)} y={P[l.n][1] - (g.win > 120 ? 44 : 31) + dy} size={g.win > 120 ? 46 : 38} op={l.op}>
+          {l.n}
+        </Txt>
+      ))}
+    </>
+  );
+};
+
+/** A point travelling along a chain of branches; p 0 at the chain's start, 1 at its end. */
+export const along = (g: Geo, chain: EdgeId[], p: number): XY => {
+  const lens = chain.map((e) => edgeLen(g, e));
+  let d = clamp(p) * lens.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < chain.length; i++) {
+    if (d <= lens[i] || i === chain.length - 1) return pointOn(g, chain[i], Math.min(d, lens[i]));
+    d -= lens[i];
+  }
+  return pointOn(g, chain[0], 0);
+};
+
+// ===== world.tsx =====
+import React, { useMemo } from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, fadeIn, fadeOut, findPhraseTiming, lerp, useScene } from "../../engine/src";
+import {
+  along, assert, barOffset, barPos, Bar, CREAM, edgeLen, flowFrom, FONT_SANS, FULL, GOLD, INK, LEFT, lerpGeo, MARKS_JAWS, MARKS_JAWS4, MARKS_X1, MARKS_X2,
+  MARKS_X3, MID, nodePos, Porthole, RIGHT, Ring, TIPS, TreeView, TURQ, Txt, WHITE, XBadge,
+  type BarState, type EdgeId, type FlowLayer, type Geo, type Seg, type Tip, type WinState, type XY,
+} from "./tree";
+
+export const useCues = () => {
+  const { timeline } = useScene();
+  return useMemo(() => {
+    const get = (id: string) => {
+      const s = timeline.scenes.find((x) => x.id === id);
+      if (!s) throw new Error("no scene " + id);
+      return s;
+    };
+    const S = (id: string) => get(id).startFrame;
+    const c = (id: string, phrase: string, end = false) => {
+      const m = findPhraseTiming(get(id).words, phrase);
+      if (!m) throw new Error(`cue "${phrase}" not found in ${id}`);
+      return get(id).startFrame + Math.round((end ? m.endSec : m.startSec) * 30);
+    };
+    return { S, c };
+  }, [timeline]);
+};
+
+export const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ width: 1920, height: 1080, backgroundColor: "#12283A", overflow: "hidden", fontFamily: FONT_SANS }}>
+    {children}
+  </AbsoluteFill>
+);
+
+/** The lake at dusk, 1.35 times enlarged and held at the left, so only quiet paint lies behind windows and names. */
+export const Lake: React.FC = () => {
+  const { mediaSrc } = useScene();
+  return (
+    <div data-background="true" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <Img src={mediaSrc("bg_water.jpg")!} style={{ position: "absolute", left: -40, top: -40, width: 2592, height: 1458, maxWidth: "none" }} />
+    </div>
+  );
+};
+
+export const Overlay: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0 }}>{children}</svg>
+);
+
+/** A thin line from a label to its object, with a dot on the object. */
+const Leader: React.FC<{ a: XY; b: XY; op: number }> = ({ a, b, op }) =>
+  op <= 0.001 ? null : (
+    <g opacity={op}>
+      <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={CREAM} strokeWidth={3} />
+      <circle cx={b[0]} cy={b[1]} r={6} fill={CREAM} />
+    </g>
+  );
+
+/** A flat disc behind the node, mark or tip that is being named. */
+const Disc: React.FC<{ xy: XY; r: number; color?: string; op: number }> = ({ xy, r, color = WHITE, op }) =>
+  op <= 0.001 ? null : <circle cx={xy[0]} cy={xy[1]} r={r * (0.55 + 0.45 * easeOutCubic(op))} fill={color} opacity={0.34 * op} />;
+
+/** A flat tint behind a group of branches, drawn from left to right. */
+const Tint: React.FC<{ x: number; x1: number; y: number; y1: number; p: number; op: number; color?: string; k?: number }> = ({
+  x, x1, y, y1, p, op, color = WHITE, k = 0.13,
+}) => (p <= 0.001 || op <= 0.001 ? null : <rect x={x} y={y} width={(x1 - x) * p} height={y1 - y} rx={30} fill={color} opacity={k * op} />);
+
+const Dot: React.FC<{ xy: XY; op: number; color?: string; r?: number }> = ({ xy, op, color = WHITE, r = 30 }) =>
+  op <= 0.001 ? null : <circle cx={xy[0]} cy={xy[1]} r={r} fill={color} stroke={INK} strokeWidth={4} opacity={op} />;
+
+const Counter: React.FC<{ name: string; n: number; x: number; y: number; op: number }> = ({ name, n, x, y, op }) =>
+  n < 1 || op <= 0.01 ? null : (
+    <div
+      style={{
+        position: "absolute", left: x, top: y, transform: "translate(-50%, -50%)", fontFamily: FONT_SANS, fontSize: 52, fontWeight: 700,
+        color: "#FBF5E6", whiteSpace: "nowrap", opacity: op, textShadow: "0 2px 8px rgba(4,12,22,0.9)",
+      }}
+    >
+      <span data-counter={name}>{n}</span>
+      {n === 1 ? " change" : " changes"}
+    </div>
+  );
+
+interface Tally {
+  xy: XY;
+  op: number;
+}
+/** One ring round each mark that has been counted; the counter is the number of rings drawn. */
+const Tallies: React.FC<{ name: string; list: Tally[]; r?: number }> = ({ name, list, r = 40 }) => (
+  <>
+    {list.map((t, i) =>
+      t.op <= 0.001 ? null : <circle key={i} data-counted={name} cx={t.xy[0]} cy={t.xy[1]} r={r} fill={WHITE} fillOpacity={0.24} stroke={WHITE} strokeWidth={5} opacity={t.op} />,
+    )}
+  </>
+);
+const counted = (list: Tally[]) => list.filter((t) => t.op >= 0.5).length;
+const maxOp = (list: Tally[]) => list.reduce((m, t) => Math.max(m, t.op), 0);
+
+const Outline: React.FC<{ x: number; y: number; w: number; h: number; p: number; op?: number; color?: string; sw?: number }> = ({
+  x, y, w, h, p, op = 1, color = CREAM, sw = 3,
+}) =>
+  p <= 0.001 || op <= 0.001 ? null : (
+    <rect x={x} y={y} width={w} height={h} rx={34} fill="none" stroke={color} strokeWidth={sw} opacity={op} pathLength={1} strokeDasharray={`${p} 1`} />
+  );
+
+const badgeAt = (g: Geo, tip: Tip) => {
+  const cy = nodePos(g)[tip][1];
+  return [g.tip + g.win / 2 + g.win * 0.3, cy + g.win * 0.4] as XY; // low at the right: never on a face
+};
+const badgeR = (g: Geo) => lerp(25, 40, (g.win - LEFT.win) / (FULL.win - LEFT.win));
+
+const plain = (op = 1): Record<Tip, WinState> => ({
+  lamprey: { art: "whole", op }, shark: { art: "whole", op }, trout: { art: "whole", op }, frog: { art: "whole", op }, human: { art: "whole", op },
+});
+
+const seg = (e: EdgeId, t0: number, t1: number, from: Seg["from"] = "start", to: Seg["to"] = "end"): Seg => ({ e, from, to, t0, t1 });
+
+export const World: React.FC<{ idle?: boolean }> = ({ idle }) => {
+  const { globalFrame: T, mediaSrc } = useScene();
+  const { S, c } = useCues();
+
+  const on = (t: number, d = 10) => fadeIn(T, t, d);
+  const off = (t: number, d = 10) => fadeOut(T, t, d);
+  const vis = (a: number, b: number, d = 10) => on(a, d) * off(b, d);
+  const pr = (t: number, d: number) => clamp((T - t) / d);
+  const ease = (t: number, d: number) => easeInOutCubic(pr(t, d));
+
+  const a = S("s02_terms"), b = S("s03_outgroup"), d = S("s04_jaws"), e = S("s05_parsimony"), f = S("s06_x"), g = S("s07_one"),
+    h = S("s08_two"), i = S("s09_predict"), j = S("s11_reveal"), k = S("s12_tie"), m = S("s13_more"), n = S("s14_rule");
+
+  // ---------------------------------------------------------------- the first tree: where it stands
+  let gA = FULL;
+  if (T >= e) gA = lerpGeo(FULL, LEFT, ease(e, 36));
+  if (T >= f + 10) gA = lerpGeo(LEFT, FULL, ease(f + 10, 36));
+  if (T >= h + 6) gA = lerpGeo(FULL, LEFT, ease(h + 6, 39));
+  if (T >= n + 10) gA = lerpGeo(LEFT, FULL, ease(n + 10, 35));
+  const PA = nodePos(gA);
+  const grow = pr(a + 22, c("s02_terms", "related", true) - a - 22);
+
+  // ---------------------------------------------------------------- s02 cues
+  const s02 = (p: string, end = false) => c("s02_terms", p, end);
+  const tNode = s02("node"), tEvery = s02("every line"), tSplit = s02("Lamprey splits"), tShark = s02("then shark"), tTrout = s02("then trout"),
+    tFrog = s02("Frog and"), tHuman = s02("human split"), tChar = s02("character"), tVar = s02("varies among"), tLike = s02("like jaws"),
+    tState = s02("Each form"), tPres = s02("jaws present"), tAbs = s02("jaws absent"), tChange = s02("A change"), tAlong = s02("somewhere along"),
+    tMarking = s02("marking where"), tMapping = s02("mapping");
+  const tCompareOut = tChange - 12;
+
+  // ---------------------------------------------------------------- jaws: the first gain and the colour it sends
+  const s04 = (p: string, end = false) => c("s04_jaws", p, end);
+  const tFour = s04("all four"), tOnBranch = s04("on the branch"), tNodeJ = s04("node") + 10;
+  const arrive1: Partial<Record<EdgeId, number>> = { J: tNodeJ, B: tFour - 14, T: tFour - 2, shark: tFour, trout: tFour + 8, frog: tFour + 11, human: tFour + 15 };
+  const jaws1 = flowFrom(MARKS_JAWS.gains, MARKS_JAWS.losses, { J: tOnBranch }, arrive1);
+  const jaws1Op = off(f, 14);
+
+  const s14 = (p: string, end = false) => c("s14_rule", p, end);
+  const tFit = s14("Jaws fit");
+  const arrive2: Partial<Record<EdgeId, number>> = { J: tFit + 22, B: tFit + 36, T: tFit + 48, trout: tFit + 58, shark: s14("sharks"), frog: s14("sharks") + 8, human: s14("humans") };
+  assert(arrive2.T! <= arrive2.frog!, "colour must reach T before it reaches the frog");
+  const jaws2 = flowFrom(MARKS_JAWS.gains, MARKS_JAWS.losses, { J: tFit }, arrive2);
+
+  // ---------------------------------------------------------------- X, first mapping
+  const s07 = (p: string, end = false) => c("s07_one", p, end);
+  const tGained = s07("gained"), tLost = s07("lost");
+  const arriveX1: Partial<Record<EdgeId, number>> = {
+    B: s07("node") + 5, trout: s07("trout") + 8, T: s07("trout") + 14, frog: s07("frog") + 8, human: s07("human") + 8,
+  };
+  const x1 = flowFrom(MARKS_X1.gains, MARKS_X1.losses, { B: tGained + 14 }, arriveX1);
+  const xOp = off(n, 14);
+
+  // ---------------------------------------------------------------- windows of the first tree
+  const winA = plain();
+  TIPS.forEach((t, idx) => {
+    winA[t] = { art: "whole", op: on(a + 1 + idx * 7, 12), rings: [] };
+  });
+  (["shark", "trout", "frog", "human"] as Tip[]).forEach((t) => {
+    if ((T >= arrive1[t as EdgeId]! && T < f + 8) || T >= arrive2[t as EdgeId]!) winA[t].art = "head";
+  });
+  const ring = (t: Tip, color: string, t0: number, t1: number, gap?: number) => {
+    const p = pr(t0, 12);
+    if (p > 0) winA[t].rings!.push({ color, p, op: off(t1, 12), gap });
+  };
+  // s02: each animal as it splits off
+  ([["lamprey", tSplit], ["shark", tShark], ["trout", tTrout], ["frog", tFrog], ["human", tHuman]] as [Tip, number][]).forEach(([t, t0]) => ring(t, WHITE, t0 + 8, tChar - 14));
+  // s03: the outgroup
+  const s03 = (p: string, end = false) => c("s03_outgroup", p, end);
+  ring("lamprey", CREAM, s03("Look at") + 4, d);
+  // s04: the four that have jaws, then the fifth tip
+  ring("shark", TURQ, s04("Shark"), e);
+  ring("trout", TURQ, s04("trout"), e);
+  ring("frog", TURQ, s04("frog"), e);
+  ring("human", TURQ, s04("human"), e);
+  ring("lamprey", CREAM, s04("five tips"), e);
+  const shGrow = 1 + 0.1 * ease(s04("sharks and"), 12) * off(e, 12), huGrow = 1 + 0.1 * ease(s04("humans are"), 12) * off(e, 12);
+  winA.shark.scale = shGrow;
+  winA.human.scale = huGrow;
+  // s07: who ends up with X
+  ring("trout", GOLD, arriveX1.trout!, h);
+  ring("human", GOLD, arriveX1.human!, h);
+  const tIndep = c("s08_two", "independently") + 8;
+  // a window grows while its animal is the one being named
+  const big = (t0: number, t1: number, k: number) => 1 + k * ease(t0, 12) * off(t1, 12);
+  winA.lamprey.scale = T < d ? big(s03("Look at") + 4, d, 0.2) : big(s04("five tips"), e, 0.1);
+  if (T >= g) {
+    winA.trout.scale = big(arriveX1.trout!, h, 0.1);
+    winA.human.scale = big(arriveX1.human!, h, 0.1);
+  }
+  // discs that mark what is named: on at t0, off again after `hold` frames
+  const disc = (xy: XY, t0: number, r: number, color = WHITE, hold = 66) => (
+    <Disc xy={xy} r={r} color={color} op={vis(t0, t0 + hold, 9)} />
+  );
+
+  // ---------------------------------------------------------------- names, letters
+  const tThird = c("s11_reveal", "earlier gain") - 24;
+  const tEvid = c("s13_more", "you need"), tSpecies = c("s13_more", "more species");
+  let namesOp = 1;
+  if (T >= tChar - 16) namesOp = T < tCompareOut + 6 ? off(tChar - 16, 8) : on(tCompareOut + 6, 10);
+  if (T >= tThird - 10) namesOp = T < k + 16 ? off(tThird - 10, 8) : on(k + 16, 10);
+  if (T >= tEvid) namesOp = T < tSpecies - 4 ? off(tEvid, 10) : on(tSpecies - 4, 10);
+
+  const letters = [
+    { n: "R" as const, op: vis(s04("root"), e) },
+    { n: "J" as const, op: vis(tNodeJ - 10, e) },
+    { n: "B" as const, op: vis(s07("node"), h) },
+  ];
+
+  // ---------------------------------------------------------------- coloured flows, lit lines and bars of the first tree
+  const flowsA: FlowLayer[] = [
+    { segs: jaws1.segs, color: TURQ, op: T < n ? jaws1Op : 0 },
+    { segs: x1.segs, color: GOLD, op: xOp },
+    { segs: jaws2.segs, color: TURQ, op: T >= n ? 1 : 0 },
+  ];
+  const litsA: FlowLayer[] = [
+    // every line that grows from J
+    {
+      segs: [seg("shark", tEvery, tEvery + 34), seg("B", tEvery, tEvery + 14), seg("trout", tEvery + 14, tEvery + 40), seg("T", tEvery + 14, tEvery + 26),
+        seg("frog", tEvery + 26, tEvery + 48), seg("human", tEvery + 26, tEvery + 48)],
+      color: WHITE, op: off(tSplit - 12, 12),
+    },
+    // the order of splitting
+    {
+      segs: [seg("lamprey", tSplit, tSplit + 26), seg("J", tShark - 12, tShark), seg("shark", tShark, tShark + 16), seg("B", tTrout - 10, tTrout),
+        seg("trout", tTrout, tTrout + 18), seg("T", tFrog - 10, tFrog), seg("frog", tFrog, tFrog + 18), seg("human", tHuman, tHuman + 18)],
+      color: WHITE, op: off(tChar - 16, 12),
+    },
+    // the ancestral state, run back from the outgroup to the root
+    {
+      segs: [seg("lamprey", s03("so absence"), s03("so absence") + 40, "end", "start"), seg("stem", s03("so absence") + 40, s03("so absence") + 52, "end", "start")],
+      color: "#FFF3C9", op: off(d, 14),
+    },
+    // shark and human back to J
+    {
+      segs: [seg("shark", s04("sharks and"), s04("sharks and") + 14), seg("B", s04("humans are"), s04("humans are") + 6), seg("T", s04("humans are") + 6, s04("humans are") + 11),
+        seg("human", s04("humans are") + 11, s04("humans are") + 17)],
+      color: WHITE, width: 5, op: off(e, 12),
+    },
+  ];
+
+  // demonstration mark of s02: it slides along its branch and stops
+  const demoF = lerp(0.14, 0.56, ease(tAlong, tMarking - tAlong));
+  const flick = s03("lampreys can");
+  const flickOp = Math.max(vis(flick, flick + 14, 4), vis(flick + 22, flick + 38, 4));
+  const tBar1 = s04("One gain");
+  const barsA: BarState[] = [
+    { e: "B", f: demoF, color: TURQ, drop: pr(tChange + 8, 10), op: off(b, 15) },
+    { e: "lamprey", f: 0.5, color: TURQ, drop: flickOp > 0 ? 1 : 0, op: flickOp, hollow: true },
+    { e: "J", f: 0.5, color: TURQ, drop: T < n ? pr(tBar1, 12) : 0, op: jaws1Op, lift: (1 - jaws1Op) * 70 },
+    { e: "B", f: MARKS_X1.gains[0].f, color: GOLD, drop: pr(tGained, 11), op: xOp },
+    { e: "frog", f: MARKS_X1.losses[0].f, color: CREAM, drop: pr(tLost, 11), op: xOp },
+    { e: "J", f: 0.5, color: TURQ, drop: pr(s14("onto"), 14) },
+  ];
+
+  // ---------------------------------------------------------------- tree B with four jaw gains (s05)
+  const bjOp = vis(e + 28, f, 12);
+  const s05 = (p: string, end = false) => c("s05_parsimony", p, end);
+  const tb = [s05("mapping"), s05("needs"), s05("fewest"), s05("changes") + 4];
+  const bjArrive: Partial<Record<EdgeId, number>> = {};
+  const bjStart: Partial<Record<EdgeId, number>> = {};
+  MARKS_JAWS4.gains.forEach((mk, q) => {
+    bjStart[mk.e] = tb[q] + 9;
+    bjArrive[mk.e] = tb[q] + 19;
+  });
+  const bj = flowFrom(MARKS_JAWS4.gains, [], bjStart, bjArrive);
+  const winBj = plain();
+  TIPS.forEach((t, q) => (winBj[t] = { art: bj.reached.includes(t) && T >= bjArrive[t as EdgeId]! ? "head" : "whole", op: on(e + 34 + q * 4, 12) * off(f, 12) }));
+
+  // ---------------------------------------------------------------- tree B with two X gains (s08 to s13)
+  const s08 = (p: string, end = false) => c("s08_two", p, end);
+  const tB2 = h + 36;
+  const bxOp = on(tB2, 10) * off(n, 14);
+  const tGT = s08("once on") + 12, tGH = s08("and once") + 12;
+  const bx = flowFrom(MARKS_X2.gains, [], { trout: tGT + 10, human: tGH + 10 }, { trout: s08("to trout", true) + 6, human: s08("to human", true) + 4 });
+  const winBx = plain();
+  TIPS.forEach((t, q) => (winBx[t] = { art: "whole", op: on(tB2 + 6 + q * 4, 12) * off(n, 14), rings: [] }));
+  (["trout", "human"] as Tip[]).forEach((t) => {
+    if (pr(tIndep, 12) > 0) winBx[t].rings!.push({ color: GOLD, p: pr(tIndep, 12), op: off(i, 12) });
+  });
+
+  // ---------------------------------------------------------------- s06 to s14: the X badges (the data)
+  const s06 = (p: string, end = false) => c("s06_x", p, end);
+  const emblem: XY = [262, 690];
+  const tEmb = s06("called X");
+  const fly = (tip: Tip, t0: number) => {
+    const p = ease(t0, 24), to = badgeAt(gA, tip);
+    return { xy: [lerp(emblem[0], to[0], p), lerp(emblem[1], to[1], p) - Math.sin(p * Math.PI) * 60] as XY, r: lerp(40, badgeR(gA), p), op: T >= t0 ? xOp : 0 };
+  };
+  const goldBadges = [fly("trout", s06("Trout")), fly("human", s06("human"))];
+  const missA = ([["lamprey", s06("Lamprey")], ["shark", s06("shark")], ["frog", s06("frog")]] as [Tip, number][]).map(([t, t0]) => ({ t, op: vis(t0, g, 10) }));
+  missA.push({ t: "frog", op: vis(s07("to frog") + 6, h, 10) });
+
+  // ---------------------------------------------------------------- tallies and counters
+  const s11 = (p: string, end = false) => c("s11_reveal", p, end);
+  const jawsL: Tally[] = [{ xy: barPos(gA, "J", 0.5), op: on(s05("prefers"), 6) * off(f, 12) }];
+  const jawsR: Tally[] = MARKS_JAWS4.gains.map((mk, q) => ({ xy: barPos(RIGHT, mk.e, mk.f), op: on(tb[q] + 9, 4) * off(f, 12) }));
+  const xMarksL = [...MARKS_X1.gains, ...MARKS_X1.losses];
+  const xTimesL = [s11("Each"), s11("Each") + 9];
+  const xTimesR = [s11("two changes") + 4, s11("two changes") + 14];
+  const xL: Tally[] = xMarksL.map((mk, q) => ({ xy: barPos(gA, mk.e, mk.f), op: on(xTimesL[q], 4) * off(m, 14) }));
+  const xR: Tally[] = MARKS_X2.gains.map((mk, q) => ({ xy: barPos(RIGHT, mk.e, mk.f), op: on(xTimesR[q], 4) * off(m, 14) }));
+  if (T > tb[3] + 14 && T < f) assert(counted(jawsL) === 1 && counted(jawsR) === 4, "jaws counts must be 1 and 4");
+  if (T > j + 130 && T < m) assert(counted(xL) === 2 && counted(xR) === 2, "X counts must be 2 and 2");
+
+  // ---------------------------------------------------------------- s09 to s12: the choice
+  const s09 = (p: string, end = false) => c("s09_predict", p, end);
+  const s12 = (p: string, end = false) => c("s12_tie", p, end);
+  const boxOp = off(m, 14);
+  const bright1 = pr(s12("cannot"), 14), bright2 = pr(s12("between"), 14);
+  const barMarks: { xy: XY; t0: number }[] = [
+    { xy: barPos(gA, "B", MARKS_X1.gains[0].f), t0: s09("Count") + 10 },
+    { xy: barPos(gA, "frog", MARKS_X1.losses[0].f), t0: s09("Count") + 20 },
+    { xy: barPos(RIGHT, "trout", 0.5), t0: s09("each tree") + 8 },
+    { xy: barPos(RIGHT, "human", 0.5), t0: s09("each tree") + 18 },
+  ];
+  const tQ = s09("Which mapping");
+  const pills = [
+    { t: "First", x: 510, y: 885, t0: s09("the first") },
+    { t: "Second", x: 1405, y: 885, t0: s09("the second") },
+    { t: "Neither", x: 960, y: 975, t0: s09("or neither") },
+  ];
+  const pillOp = off(tThird - 12, 10);
+  const litNeither = T >= j + 2;
+
+  // highlight on tree B: a single branch to trout and human would take the frog too
+  const tNo = s11("No single");
+  const aloneLit: FlowLayer = {
+    segs: [seg("B", tNo, tNo + 18, 0.2), seg("trout", tNo + 18, tNo + 36), seg("T", tNo + 18, tNo + 28), seg("frog", tNo + 28, tNo + 48), seg("human", tNo + 28, tNo + 48)],
+    color: WHITE, op: off(tThird - 6, 12),
+  };
+  if (T >= s11("alone")) winBx.frog.rings!.push({ color: WHITE, p: pr(s11("alone"), 12), op: off(tThird - 6, 12) });
+  if (T >= tNo) {
+    winBx.trout.scale = big(tNo + 32, tThird - 8, 0.14);
+    winBx.frog.scale = big(tNo + 46, tThird - 8, 0.14);
+    winBx.human.scale = big(tNo + 46, tThird - 8, 0.14);
+  } else {
+    // "a likeness": the two that look alike grow together
+    const alike = big(s08("likeness"), i, 0.22);
+    winBx.trout.scale = big(tGT + 16, i, 0.14) * alike;
+    winBx.human.scale = big(tGH + 16, i, 0.14) * alike;
+  }
+
+  // ---------------------------------------------------------------- s11: the third version
+  const thirdOn = T >= tThird && T < k + 28;
+  const dy3 = (1 - ease(tThird, 22)) * 1000 + ease(k, 26) * 1000;
+  const tG3 = s11("gain"), tLS = s11("shark"), tLF = s11("frog");
+  const x3 = flowFrom(MARKS_X3.gains, MARKS_X3.losses, { J: tG3 + 10 }, {
+    J: tG3 + 20, shark: tLS - 4, B: tG3 + 28, trout: tG3 + 44, T: tG3 + 34, frog: tLF - 4, human: tG3 + 48,
+  });
+  const win3 = plain();
+  const x3Tallies: Tally[] = [
+    { xy: barPos(MID, "J", MARKS_X3.gains[0].f), op: on(tG3 + 8, 4) },
+    { xy: barPos(MID, "shark", MARKS_X3.losses[0].f), op: on(tLS + 9, 4) },
+    { xy: barPos(MID, "frog", MARKS_X3.losses[1].f), op: on(tLF + 9, 4) },
+  ];
+  if (T > tLF + 16 && T < k) assert(counted(x3Tallies) === 3, "third mapping count must be 3");
+
+  // ---------------------------------------------------------------- travelling points
+  // the points start a little short of the windows, so that none lies on an animal
+  const back = (chain: EdgeId[], t0: number, t1: number) => along(gA, chain, 0.88 * (1 - ease(t0, t1 - t0)));
+  const sharkBack = (t0: number, t1: number) => back(["shark"], t0, t1);
+  const humanBackJ = (t0: number, t1: number) => back(["B", "T", "human"], t0, t1);
+  const troutBackB = (t0: number, t1: number) => back(["trout"], t0, t1);
+  const humanBackB = (t0: number, t1: number) => back(["T", "human"], t0, t1);
+  const tSim = s04("similar") + 4, tAnc = s04("common ancestor") + 8;
+  const tShare = s07("share"), tHom = s07("homology") + 6;
+  const tHom12 = s12("Homology"), tConv12 = s12("convergence");
+  const tSo14 = s14("so on"), tHom14 = s14("homologous");
+  const paths: EdgeId[][] = [["stem", "lamprey"], ["stem", "J", "shark"], ["stem", "J", "B", "trout"], ["stem", "J", "B", "T", "frog"], ["stem", "J", "B", "T", "human"]];
+  const tNot = s05("It does not"), tPath = s05("shortest path", true);
+  // from the split up to the branch's own mark, never further
+  const toOwnMark = (e2: "trout" | "human", p: number) => along(RIGHT, [e2], p * (barOffset(RIGHT, e2, 0.5) / edgeLen(RIGHT, e2)));
+
+  // ---------------------------------------------------------------- new, empty branch (s13)
+  const newBranch = (gg: Geo, key: string) => {
+    const P = nodePos(gg);
+    const x = lerp(P.B[0], P.T[0], 0.5), y0 = P.T[1], y1 = 870, x1e = gg.tip;
+    const p = pr(tSpecies, 24);
+    const op = off(n, 14);
+    if (p <= 0 || op <= 0) return null;
+    const v = y1 - y0, hz = x1e - x, dist = p * (v + hz);
+    const pts = dist <= v ? `M ${x} ${y0} L ${x} ${y0 + dist}` : `M ${x} ${y0} L ${x} ${y1} L ${x + dist - v} ${y1}`;
+    return (
+      <g key={key} opacity={op}>
+        <path d={pts} fill="none" stroke={CREAM} strokeWidth={7} strokeDasharray="16 12" strokeLinejoin="round" />
+        <circle cx={x} cy={y0} r={13 * clamp(p * 4)} fill={CREAM} stroke={INK} strokeWidth={2} />
+        <Ring cx={x1e + gg.win / 2} cy={y1} r={gg.win / 2} color={CREAM} w={5} p={pr(tSpecies + 22, 14)} dash={pr(tSpecies + 22, 14) >= 1 ? "13 11" : undefined} />
+      </g>
+    );
+  };
+
+  // ---------------------------------------------------------------- comparison of the two states (s02)
+  const cmpOn = T >= tChar - 14 && T < tCompareOut + 16;
+  const cmpOp = off(tCompareOut, 12);
+  // dark enough under the two comparisons that no tree line shows as an edge behind their words
+  const dim = Math.max(
+    0.93 * vis(tChar - 14, tCompareOut, 14),
+    0.62 * vis(tThird, k, 18),
+    0.93 * vis(tEvid, tSpecies - 8, 16),
+  );
+
+  // ---------------------------------------------------------------- evidence (s13)
+  const s13 = (p: string, end = false) => c("s13_more", p, end);
+  const tDev = s13("How X") + 2, tGenes = s13("which genes"), tFoss = s13("in between") - 2, tEvOut = s13("or more") + 2;
+  const arrive = (t0: number) => ({ op: on(t0, 10) * off(tEvOut, 10), s: lerp(0.7, 1, easeOutCubic(pr(t0, 16))) });
+  const egg = arrive(tDev), dna = arrive(tGenes), foss = arrive(tFoss);
+  const dnaGrow = pr(tGenes, 26);
+
+  const breathe = idle ? 0.018 : 0;
+  const tAsm = s03("That is");
+  const rootQ = Math.max(vis(s03("Which state"), s03("so absence")), vis(tAsm, d));
+  const RootR = PA.R;
+
+  return (
+    <Stage>
+      <Lake />
+
+      <TreeView id="A" g={gA} frame={T} grow={grow} win={winA} namesOp={namesOp} flows={flowsA} lits={litsA} bars={barsA} letters={letters} breathe={breathe}
+        nodeDots={(["R", "J", "B", "T"] as const).map((q, idx) => ({ n: q, s: easeOutCubic(pr(tNode + idx * 14, 9)) }))}
+        under={
+          <>
+            {/* s02: the nodes, then everything that grows from J */}
+            {(["R", "J", "B", "T"] as const).map((q, idx) => <React.Fragment key={q}>{disc(PA[q], tNode + idx * 14, 52, WHITE, 68)}</React.Fragment>)}
+            <Tint x={PA.J[0] - 30} x1={1850} y={222} y1={940} p={ease(s02("ancestor"), 50)} op={off(tSplit - 14, 12)} />
+            <Disc xy={[barPos(gA, "B", demoF)[0], PA.B[1]]} r={70} op={vis(tChange + 14, b, 10)} />
+            {/* s03: the rest, inside one tint; the outgroup outside it */}
+            <Tint x={430} x1={1850} y={230} y1={940} p={ease(s03("outside"), 24)} op={off(s03("Lamprey has") - 6, 12)} />
+            <Disc xy={barPos(gA, "lamprey", 0.5)} r={68} color={TURQ} op={flickOp} />
+            {/* s04: the one gain, and all it explains */}
+            <Tint x={PA.J[0] - 8} x1={1850} y={216} y1={948} p={ease(tOnBranch + 20, tFour + 10 - tOnBranch - 20)} op={off(e, 12)} color={TURQ} k={0.17} />
+            {disc(barPos(gA, "J", 0.5), tBar1 + 8, 68, TURQ, 50)}
+            {disc(barPos(gA, "J", 0.5), s04("So on this"), 68, WHITE, 60)}
+            <Disc xy={PA.J} r={94} op={vis(tAnc, e, 9)} />
+            {/* s07: gain, node B, loss */}
+            {disc(barPos(gA, "B", MARKS_X1.gains[0].f), tGained + 8, 64, GOLD, 50)}
+            {disc(PA.B, s07("node"), 94, WHITE, 56)}
+            {disc(barPos(gA, "frog", MARKS_X1.losses[0].f), tLost + 6, 62, WHITE, 56)}
+            {/* s09 to s12: the marks to be counted */}
+            <Disc xy={barMarks[0].xy} r={56} op={vis(barMarks[0].t0, j + 20, 9)} />
+            <Disc xy={barMarks[1].xy} r={56} op={vis(barMarks[1].t0, j + 20, 9)} />
+            <Disc xy={barMarks[0].xy} r={66} color={GOLD} op={vis(s12("one origin"), m, 9)} />
+            {/* s14: the same gain again */}
+            <Tint x={PA.J[0] - 8} x1={1850} y={216} y1={948} p={ease(tFit + 20, s14("humans") - tFit - 20)} op={1} color={TURQ} k={0.17} />
+            {disc(barPos(gA, "J", 0.5), s14("onto") + 8, 68, TURQ, 56)}
+          </>
+        }>
+        {/* marks of s02 to s04 */}
+        <Ring cx={barPos(gA, "B", demoF)[0]} cy={PA.B[1]} r={42} color={WHITE} w={5} p={pr(tMapping, 12)} op={off(b, 15)} />
+        <Ring cx={barPos(gA, "J", 0.5)[0]} cy={PA.J[1]} r={42} color={WHITE} w={5} p={pr(s04("So on this") + 4, 16)} op={off(e, 10)} />
+        {rootQ > 0.001 ? <circle cx={RootR[0] - 57} cy={RootR[1] - 62} r={46 * (0.55 + 0.45 * rootQ)} fill="#10263A" stroke={CREAM} strokeWidth={5} opacity={rootQ} /> : null}
+        <Ring cx={RootR[0]} cy={RootR[1]} r={30} color={CREAM} w={5} p={pr(T >= tAsm ? tAsm : s03("Which state"), 14)} op={rootQ} dash={pr(T >= tAsm ? tAsm : s03("Which state"), 14) >= 1 ? "10 8" : undefined} />
+        <Ring cx={PA.J[0]} cy={PA.J[1]} r={32} color={WHITE} w={6} p={pr(tAnc, 12)} op={off(e, 10)} />
+        <Ring cx={PA.B[0]} cy={PA.B[1]} r={30} color={WHITE} w={6} p={pr(tHom, 12)} op={off(h, 10)} />
+        <Ring cx={PA.B[0]} cy={PA.B[1]} r={22} color={WHITE} w={5} p={pr(tHom12 + 30, 12)} op={off(m, 10)} />
+      </TreeView>
+
+      {T >= e && T < f + 14 ? (
+        <TreeView id="Bj" g={RIGHT} frame={T} grow={pr(e + 28, 30)} linesOp={0.75 * bjOp} win={winBj} namesOp={bjOp}
+          flows={[{ segs: bj.segs, color: TURQ, op: bjOp }]}
+          under={<>{MARKS_JAWS4.gains.map((mk, q) => <React.Fragment key={q}>{disc(barPos(RIGHT, mk.e, mk.f), tb[q] + 8, 60, TURQ, 40)}</React.Fragment>)}</>}
+          bars={MARKS_JAWS4.gains.map((mk, q) => ({ e: mk.e, f: mk.f, color: TURQ, drop: pr(tb[q], 10), op: off(f, 12) }))} />
+      ) : null}
+
+      {T >= tB2 && T < n + 16 ? (
+        <TreeView id="Bx" g={RIGHT} frame={T} grow={pr(tB2, 30)} linesOp={bxOp} win={winBx} namesOp={bxOp * (T >= tThird - 10 || T >= tEvid ? namesOp : 1)}
+          flows={[{ segs: bx.segs, color: GOLD, op: bxOp }]} lits={[aloneLit]} breathe={breathe}
+          under={
+            <>
+              {disc(barPos(RIGHT, "trout", 0.5), tGT + 8, 52, GOLD, 50)}
+              {disc(barPos(RIGHT, "human", 0.5), tGH + 8, 52, GOLD, 50)}
+              <Disc xy={barMarks[2].xy} r={56} op={vis(barMarks[2].t0, j + 20, 9)} />
+              <Disc xy={barMarks[3].xy} r={56} op={vis(barMarks[3].t0, j + 20, 9)} />
+              {disc(barPos(RIGHT, "B", 0.4), tNo + 6, 70, WHITE, 48)}
+              <Disc xy={barMarks[2].xy} r={66} color={GOLD} op={vis(s12("and two"), m, 9)} />
+              <Disc xy={barMarks[3].xy} r={66} color={GOLD} op={vis(s12("and two"), m, 9)} />
+            </>
+          }
+          nodeDots={(["R", "J", "B", "T"] as const).map((q) => ({ n: q, s: pr(tB2 + 20, 10) * off(n, 14) }))}
+          bars={[
+            { e: "trout", f: 0.5, color: GOLD, drop: pr(tGT, 11), op: xOp },
+            { e: "human", f: 0.5, color: GOLD, drop: pr(tGH, 11), op: xOp },
+          ]} />
+      ) : null}
+
+      <Overlay>
+        {/* s07: a gold mark is taken from X to the branch it will be put on */}
+        {T >= s07("mapping") - 6 && T < tGained + 4 ? (() => {
+          const to = barPos(gA, "B", MARKS_X1.gains[0].f), p = ease(s07("mapping") - 6, tGained - s07("mapping") + 6);
+          const x = lerp(emblem[0], to[0], p), y = lerp(emblem[1], to[1] - 120, p);
+          return (
+            <g opacity={on(s07("mapping") - 6, 8)}>
+              <circle cx={x} cy={y} r={52} fill={GOLD} opacity={0.34} />
+              <Bar x={x} y={y} color={GOLD} />
+            </g>
+          );
+        })() : null}
+        {/* gold X at trout and human, gray struck X where it is missing */}
+        {T >= tEmb ? <XBadge cx={emblem[0]} cy={emblem[1]} r={90 * lerp(0.4, 1, easeOutCubic(pr(tEmb, 14)))} op={off(h, 12)} /> : null}
+        {goldBadges.map((q, idx) => <XBadge key={idx} cx={q.xy[0]} cy={q.xy[1]} r={q.r} op={q.op} />)}
+        {missA.map((q, idx) => <XBadge key={"m" + idx} cx={badgeAt(gA, q.t)[0]} cy={badgeAt(gA, q.t)[1]} r={badgeR(gA)} missing op={q.op} />)}
+        {T >= tB2 ? (["trout", "human"] as Tip[]).map((t) => {
+          const mid = [RIGHT.tip + RIGHT.win / 2, nodePos(RIGHT)[t][1]], at = badgeAt(RIGHT, t), k = winBx[t].scale ?? 1;
+          return <XBadge key={t} cx={mid[0] + (at[0] - mid[0]) * k} cy={mid[1] + (at[1] - mid[1]) * k} r={badgeR(RIGHT)} op={winBx[t].op} />;
+        }) : null}
+
+        {/* leaders */}
+        <Leader a={[372, 548]} b={[470, 478]} op={vis(tNode + 4, tSplit - 14)} />
+        <Leader a={[1272, 86]} b={[1400, 103]} op={vis(s03("outgroup"), d)} />
+        <Leader a={[122, 552]} b={[160, 311]} op={vis(s03("ancestral state"), d)} />
+
+        {/* s05 */}
+        <Tallies name="jawsL" list={jawsL} />
+        <Tallies name="jawsR" list={jawsR} />
+        {paths.map((chain, q) => <Dot key={q} xy={along(RIGHT, chain, pr(tNot + 4 + q * 3, tPath - tNot - 6))} op={vis(tNot + 4, f, 8)} r={20} />)}
+        <line x1={400} x2={400 + 220 * ease(s05("changes", true), 14)} y1={930} y2={930} stroke={TURQ} strokeWidth={10} strokeLinecap="round" opacity={T >= s05("changes", true) ? off(f, 12) : 0} />
+
+        {/* homology: two points run back to one node */}
+        <Dot xy={sharkBack(tSim, tAnc)} op={vis(tSim, e)} />
+        <Dot xy={humanBackJ(tSim, tAnc)} op={vis(tSim, e)} />
+        <Dot xy={troutBackB(tShare, tHom)} op={vis(tShare, h)} />
+        <Dot xy={humanBackB(tShare, tHom)} op={vis(tShare, h)} />
+
+        {/* s09 to s12 */}
+        <Tint x={72} x1={950} y={142} y1={832} p={bright1} op={boxOp} k={0.1} />
+        <Tint x={970} x1={1836} y={142} y1={832} p={bright2} op={boxOp} k={0.1} />
+        <Outline x={72} y={142} w={878} h={690} p={pr(s09("Count"), 22)} op={boxOp * 0.6} />
+        <Outline x={970} y={142} w={866} h={690} p={pr(s09("each tree") - 4, 22)} op={boxOp * 0.6} />
+        <Outline x={72} y={142} w={878} h={690} p={bright1} op={boxOp} color={WHITE} sw={8} />
+        <Outline x={970} y={142} w={866} h={690} p={bright2} op={boxOp} color={WHITE} sw={8} />
+        {barMarks.map((q, idx) => <Ring key={idx} cx={q.xy[0]} cy={q.xy[1]} r={40} color={WHITE} w={4} p={pr(q.t0, 10)} op={off(j + 30, 14)} />)}
+        {[510, 1405].map((x) => <circle key={x} cx={x} cy={96} r={44 * easeOutCubic(pr(tQ, 10))} fill="#10263A" stroke={CREAM} strokeWidth={6} opacity={T >= tQ ? off(j, 12) : 0} />)}
+        {pills.map((q) => {
+          const p = easeOutCubic(pr(q.t0, 10));
+          const lit = q.t === "Neither" && litNeither;
+          return p > 0 ? (
+            <rect key={q.t} x={q.x - 125 * p} y={q.y - 40} width={250 * p} height={80} rx={40} fill={lit ? "#FBF5E6" : "#10263A"} stroke={CREAM} strokeWidth={lit ? 9 : 4}
+              opacity={q.t === "Neither" ? off(k, 12) : pillOp} />
+          ) : null;
+        })}
+        <Tallies name="xL" list={xL} />
+        <Tallies name="xR" list={xR} />
+        {/* level: the two counts are the same */}
+        <line x1={648} x2={648 + 224 * ease(s12("tie"), 16)} y1={96} y2={96} stroke={CREAM} strokeWidth={8} strokeLinecap="round" opacity={T >= s12("tie") ? boxOp : 0} />
+        <line x1={1268} x2={1268 - 220 * ease(s12("tie"), 16)} y1={96} y2={96} stroke={CREAM} strokeWidth={8} strokeLinecap="round" opacity={T >= s12("tie") ? boxOp : 0} />
+        {barMarks.map((q, idx) => (
+          <Ring key={"g" + idx} cx={q.xy[0]} cy={q.xy[1]} r={47} color={GOLD} w={7} op={off(m, 12)}
+            p={idx === 1 ? 0 : pr(idx === 0 ? s12("one origin") : s12("and two"), 12)} />
+        ))}
+        <Dot xy={troutBackB(tHom12, tHom12 + 30)} op={vis(tHom12, m)} />
+        <Dot xy={humanBackB(tHom12, tHom12 + 30)} op={vis(tHom12, m)} />
+        {/* convergence: each point stops at its own mark, and the two never meet */}
+        <Dot xy={toOwnMark("trout", ease(tConv12, 30))} op={vis(tConv12, m)} />
+        <Dot xy={toOwnMark("human", ease(tConv12, 30))} op={vis(tConv12, m)} />
+        {T >= s12("open question") ? <circle cx={960} cy={960} r={58 * easeOutCubic(pr(s12("open question"), 12))} fill="#10263A" stroke={CREAM} strokeWidth={7} opacity={off(m, 12)} /> : null}
+
+        {/* s13: a new branch, its tip empty */}
+        {newBranch(gA, "na")}
+        {newBranch(RIGHT, "nb")}
+
+        {/* s14: the gold mapping with separate gains, small beside the jaws */}
+        {T >= s14("Separate") ? (
+          <g>
+            {[690, 836].map((y) => {
+              const t0 = s14("Separate"), p = pr(t0, 18), gp = pr(s14("gains") + 8, 14);
+              const v = Math.abs(y - 763), dist = p * (v + 260);
+              const path = dist <= v ? `M 170 763 L 170 ${763 + Math.sign(y - 763) * dist}` : `M 170 763 L 170 ${y} L ${170 + dist - v} ${y}`;
+              return (
+                <g key={y}>
+                  <path d={`M 104 763 L 170 763`} stroke={CREAM} strokeWidth={7} strokeLinecap="round" fill="none" />
+                  <path d={path} stroke={CREAM} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+                  {gp > 0 ? <line x1={276} x2={276 + 154 * gp} y1={y} y2={y} stroke={GOLD} strokeWidth={12} strokeLinecap="round" /> : null}
+                  <Bar x={276} y={y - (1 - pr(s14("gains"), 10) ** 2) * 80} color={GOLD} op={clamp(pr(s14("gains"), 10) * 4)} />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+        <Dot xy={sharkBack(tSo14 + 6, tHom14 + 8)} op={on(tSo14 + 6)} />
+        <Dot xy={humanBackJ(tSo14 + 6, tHom14 + 8)} op={on(tSo14 + 6)} />
+      </Overlay>
+
+      {dim > 0.003 ? <div data-background="true" style={{ position: "absolute", inset: 0, backgroundColor: "#07131F", opacity: dim }} /> : null}
+
+      {/* the two states of one character, side by side */}
+      {cmpOn ? (
+        <>
+          <Overlay>
+            <g opacity={cmpOp}>
+              {T >= tChar ? (
+                <g>
+                  <Porthole id="cmp-s" tip="shark" art="head" cx={640} cy={430} d={440} slide={ease(tChar, 20)} rim={8} />
+                  <Ring cx={640} cy={430} r={236} color={TURQ} p={pr(tLike, 16)} w={11} />
+                </g>
+              ) : null}
+              {T >= tVar ? (
+                <g>
+                  <Porthole id="cmp-l" tip="lamprey" art="head" cx={1280} cy={430} d={440} slide={ease(tVar, 20)} rim={8} />
+                  <Ring cx={1280} cy={430} r={236} color={CREAM} p={pr(tAbs, 16)} w={11} />
+                </g>
+              ) : null}
+              {[640, 1280].map((x) => (
+                <line key={x} x1={x - 190} x2={x - 190 + 380 * ease(tState, 18)} y1={740} y2={740} stroke={CREAM} strokeWidth={8} strokeLinecap="round" opacity={T >= tState ? 1 : 0} />
+              ))}
+              <line x1={580} x2={580 + 250 * ease(tPres + 8, 16)} y1={740} y2={740} stroke={TURQ} strokeWidth={13} strokeLinecap="round" opacity={T >= tPres + 8 ? 1 : 0} />
+              <Bar x={580} y={740 - (1 - pr(tPres, 9) ** 2) * 80} color={TURQ} op={clamp(pr(tPres, 9) * 4)} />
+            </g>
+          </Overlay>
+          <Txt x={640} y={840} size={52} op={on(tPres) * cmpOp}>Jaws present</Txt>
+          <Txt x={1280} y={840} size={52} op={on(tAbs) * cmpOp}>Jaws absent</Txt>
+        </>
+      ) : null}
+
+      {/* the third version, for a moment */}
+      {thirdOn ? (
+        <>
+          <Overlay>
+            <rect x={505} y={168 + dy3} width={910} height={780} rx={36} fill="#10273C" stroke={CREAM} strokeWidth={3} />
+          </Overlay>
+          <TreeView id="C" g={MID} frame={T} win={win3} dy={dy3} namesOp={clamp(1 - dy3 / 70)} flows={[{ segs: x3.segs, color: GOLD }]}
+            letters={[{ n: "J", op: on(s11("before")) * clamp(1 - dy3 / 70) }]}
+            nodeDots={(["R", "J", "B", "T"] as const).map((q) => ({ n: q, s: 1 }))}
+            bars={[
+              { e: "J", f: MARKS_X3.gains[0].f, color: GOLD, drop: pr(tG3, 10) },
+              { e: "shark", f: MARKS_X3.losses[0].f, color: CREAM, drop: pr(tLS, 10) },
+              { e: "frog", f: MARKS_X3.losses[1].f, color: CREAM, drop: pr(tLF, 10) },
+            ]}>
+            <Tallies name="x3" list={x3Tallies} r={36} />
+            {(["trout", "human"] as Tip[]).map((t) => <XBadge key={t} cx={badgeAt(MID, t)[0]} cy={badgeAt(MID, t)[1]} r={badgeR(MID)} />)}
+          </TreeView>
+          <Counter name="x3" n={counted(x3Tallies)} x={960} y={228 + dy3} op={dy3 < 40 ? maxOp(x3Tallies) : 0} />
+        </>
+      ) : null}
+
+      {/* evidence */}
+      {T >= tDev && T < tEvOut + 14 ? (
+        <>
+          {egg.op > 0 ? (
+            <Img src={mediaSrc("egg.png")!} style={{ position: "absolute", left: 340 - 210, top: 470 - 208, width: 420, height: 416, opacity: egg.op, transform: `scale(${egg.s})` }} />
+          ) : null}
+          <Overlay>
+            {dna.op > 0 ? <Dna cx={940} top={250} h={440} grow={dnaGrow} op={dna.op} /> : null}
+          </Overlay>
+          {foss.op > 0 ? (
+            <Img src={mediaSrc("fossil.png")!} style={{ position: "absolute", left: 1530 - 265, top: 470 - 197, width: 530, height: 394, opacity: foss.op, transform: `scale(${foss.s})` }} />
+          ) : null}
+          <Txt x={340} y={790} size={52} op={egg.op}>Development</Txt>
+          <Txt x={940} y={790} size={52} op={dna.op}>Genes</Txt>
+          <Txt x={1530} y={790} size={52} op={foss.op}>Fossils</Txt>
+        </>
+      ) : null}
+
+      {/* labels */}
+      <Txt x={340} y={575} op={vis(tNode + 4, tSplit - 14)}>Node</Txt>
+      <Txt x={RootR[0] - 57} y={RootR[1] - 62} size={52} op={rootQ}>?</Txt>
+      <Txt x={1150} y={82} op={vis(s03("outgroup"), d)}>Outgroup</Txt>
+      <Txt x={104} y={615} align="left" op={vis(s03("ancestral state"), d)}>
+        <div>Ancestral state:</div>
+        <div>no jaws</div>
+      </Txt>
+      <Txt x={325} y={578} op={vis(tBar1 + 8, e)}>One gain</Txt>
+      <Txt x={1110} y={400} size={50} op={vis(s04("homologous"), e)}>Homologous</Txt>
+
+      <Counter name="jawsL" n={counted(jawsL)} x={510} y={885} op={maxOp(jawsL)} />
+      <Counter name="jawsR" n={counted(jawsR)} x={1405} y={885} op={maxOp(jawsR)} />
+      <Txt x={960} y={100} size={50} op={vis(s05("fewest"), f)}>Parsimony: fewest changes</Txt>
+
+      <Txt x={262} y={835} op={vis(tEmb + 4, h)}>X (made up)</Txt>
+
+      <Txt x={640} y={718} op={vis(tGained + 8, h)}>Gain</Txt>
+      <Txt x={1215} y={752} op={vis(tLost + 8, h)}>Loss</Txt>
+      <Txt x={640} y={800} op={vis(tShare, h)}>One origin</Txt>
+
+      <Txt x={1435} y={398} size={42} op={vis(tGT + 8, i)}>Gain</Txt>
+      <Txt x={1482} y={842} size={42} op={vis(tGH + 8, i)}>Gain</Txt>
+      <Txt x={1405} y={915} size={50} op={vis(s08("to human", true) + 4, i)}>Two origins</Txt>
+      <Txt x={1405} y={98} size={52} op={vis(s08("convergence"), i)}>Convergence</Txt>
+
+      {[510, 1405].map((x) => <Txt key={x} x={x} y={95} size={56} op={vis(tQ + 4, j)}>?</Txt>)}
+      {pills.map((q) => (
+        <Txt key={q.t} x={q.x} y={q.y} color={q.t === "Neither" && litNeither ? INK : "#FBF5E6"} op={on(q.t0 + 4) * (q.t === "Neither" ? off(k, 12) : pillOp)}>
+          {q.t === "Neither" && litNeither ? <span style={{ textShadow: "none" }}>Neither</span> : q.t}
+        </Txt>
+      ))}
+      <Counter name="xL" n={counted(xL)} x={510} y={96} op={maxOp(xL)} />
+      <Counter name="xR" n={counted(xR)} x={1405} y={96} op={maxOp(xR)} />
+      <Txt x={960} y={96} size={52} op={vis(s12("tie") + 6, m)}>A tie</Txt>
+      <Txt x={960} y={960} size={60} op={vis(s12("open question") + 4, m)}>?</Txt>
+      <Txt x={930} y={916} op={vis(tSpecies + 8, n)}>More species</Txt>
+
+      <Txt x={325} y={578} op={on(s14("one gain") + 2)}>One gain</Txt>
+      <Txt x={1110} y={400} size={50} op={on(s14("homologous"))}>Homologous</Txt>
+    </Stage>
+  );
+};
+
+/** A short right-handed double helix: the front of each turn rises to the right. */
+const Dna: React.FC<{ cx: number; top: number; h: number; grow: number; op: number }> = ({ cx, top, h, grow, op }) => {
+  const R = 105, turns = 1.7, N = 120, offset = 2.35;
+  const shown = Math.round(N * grow);
+  const pt = (q: number, phase: number) => {
+    const t = (q / N) * turns * 2 * Math.PI + phase;
+    return { x: cx + R * Math.sin(t), y: top + h - (q / N) * h, z: Math.cos(t) };
+  };
+  const pieces: { z: number; el: React.ReactNode }[] = [];
+  [0, offset].forEach((phase, s) => {
+    for (let q = 0; q < shown; q++) {
+      const p = pt(q, phase), r = pt(q + 1, phase);
+      const z = (p.z + r.z) / 2;
+      const col = s === 0 ? (z > 0 ? "#F2E9D4" : "#A79F8E") : z > 0 ? "#9CC4E8" : "#5F7F9F";
+      pieces.push({ z, el: <line key={s + "-" + q} x1={p.x} y1={p.y} x2={r.x} y2={r.y} stroke={col} strokeWidth={z > 0 ? 17 : 13} strokeLinecap="round" /> });
+    }
+  });
+  for (let q = 4; q < shown; q += 8) {
+    const p = pt(q, 0), r = pt(q, offset);
+    pieces.push({ z: -0.05, el: <line key={"rung" + q} x1={p.x} y1={p.y} x2={r.x} y2={r.y} stroke="#C9D2DA" strokeWidth={7} strokeLinecap="round" /> });
+  }
+  pieces.sort((u, v) => u.z - v.z);
+  return <g opacity={op}>{pieces.map((p) => p.el)}</g>;
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, CountdownRing, easeInOutCubic, easeOutCubic, fadeIn, fadeOut, progress, useScene, type SceneMap } from "../../engine/src";
+import { CREAM, Porthole, Ring, TURQ, Txt, type Tip } from "./tree";
+import { Lake, Overlay, Stage, World } from "./world";
+
+// s01: three heads, very large. Once = one light round shark and human; twice = a light each.
+const HEADS: { tip: Tip; x: number; name: string }[] = [
+  { tip: "shark", x: 360, name: "Shark" },
+  { tip: "human", x: 960, name: "Human" },
+  { tip: "lamprey", x: 1560, name: "Lamprey: no jaws" },
+];
+const CY = 470, D = 524;
+
+const s01_hook: React.FC = () => {
+  const { frame, at } = useScene();
+  const tSh = at("Sharks"), tHu = at("humans"), tLa = at("Lampreys"), tOnce = at("once"), tAnc = at("ancestor"),
+    tTwice = at("twice"), tLines = at("two separate");
+  const enter = [tSh, tHu, tLa];
+  const once = easeInOutCubic(progress(frame, tOnce, 32));
+  const onceOp = fadeOut(frame, tTwice, 14);
+  // eased out only: a slow start leaves a stub hanging under the outline
+  const anc = easeOutCubic(progress(frame, tAnc, 40));
+  const twice = easeInOutCubic(progress(frame, tTwice + 4, 26));
+  const lines = easeOutCubic(progress(frame, tLines, 24));
+  // the shared ancestor below the two frames; each line starts under its outline's stroke, so it is drawn first
+  const down = (x: number, p: number, toX: number) => `M ${x} 752 L ${x + (toX - x) * p} ${752 + 186 * p}`;
+
+  return (
+    <Stage>
+      <Lake />
+      <Overlay>
+        {HEADS.map((h, i) => (
+          <Porthole key={h.tip} id={"hook-" + h.tip} tip={h.tip} art="head" cx={h.x} cy={CY} d={D} rim={8}
+            slide={i === 0
+              ? 1 - (60 / (D * 1.05)) * (1 - easeInOutCubic(progress(frame, tSh, 24)))
+              : easeInOutCubic(progress(frame, enter[i] - 6, 28))} />
+        ))}
+        {anc > 0 ? (
+          <g opacity={onceOp}>
+            <path d={down(360, anc, 660)} stroke={CREAM} strokeWidth={7} strokeLinecap="round" fill="none" />
+            <path d={down(960, anc, 660)} stroke={CREAM} strokeWidth={7} strokeLinecap="round" fill="none" />
+            <circle cx={660} cy={942} r={26 * progress(frame, tAnc + 34, 10)} fill={TURQ} />
+          </g>
+        ) : null}
+        {once > 0 && onceOp > 0 ? (
+          <rect x={76} y={CY - 282} width={1168} height={564} rx={282} fill="none" stroke={TURQ} strokeWidth={9} opacity={onceOp} pathLength={1} strokeDasharray={`${once} 1`} />
+        ) : null}
+        {[360, 960].map((x) => (
+          <g key={x}>
+            {lines > 0 ? (
+              <g>
+                <path d={`M ${x} 749 L ${x} ${749 + 189 * lines}`} stroke={CREAM} strokeWidth={7} strokeLinecap="round" fill="none" />
+                <circle cx={x} cy={942} r={26 * progress(frame, tLines + 20, 10)} fill={TURQ} />
+              </g>
+            ) : null}
+            <Ring cx={x} cy={CY} r={D / 2 + 17} color={TURQ} p={twice} w={9} />
+          </g>
+        ))}
+      </Overlay>
+      {HEADS.map((h, i) => (
+        <Txt key={h.tip} x={h.x} y={130} size={52} op={fadeIn(frame, enter[i] + 8, 10)}>
+          {h.name}
+        </Txt>
+      ))}
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// From here on one world, driven by the film's own clock. The at() calls name the words the stills are cut at.
+const s02_terms: React.FC = () => {
+  const { at } = useScene();
+  at("related"); at("every line"); at("Lamprey splits"); at("human split", { offsetSec: 0.6 }); at("varies among", { offsetSec: 0.8 });
+  at("jaws absent", { offsetSec: 0.7 }); at("mapping", { offsetSec: 0.4 });
+  return <World />;
+};
+const s03_outgroup: React.FC = () => {
+  const { at } = useScene();
+  at("outgroup", { offsetSec: 0.5 }); at("the rest", { offsetSec: 0.6 }); at("ancestral state", { offsetSec: 0.8 }); at("lampreys can", { offsetSec: 0.3 });
+  return <World />;
+};
+const s04_jaws: React.FC = () => {
+  const { at } = useScene();
+  at("human", { offsetSec: 0.6 }); at("root", { offsetSec: 0.3 }); at("five tips", { offsetSec: 0.4 }); at("homologous", { offsetSec: 0.6 }); at("common ancestor");
+  return <World />;
+};
+const s05_parsimony: React.FC = () => {
+  const { at } = useScene();
+  at("fewest"); at("changes", { offsetSec: 0.8 }); at("shortest path");
+  return <World />;
+};
+const s06_x: React.FC = () => {
+  const { at } = useScene();
+  at("called X", { offsetSec: 0.8 }); at("have it", { offsetSec: 0.5 }); at("do not", { offsetSec: 0.4 });
+  return <World />;
+};
+const s07_one: React.FC = () => {
+  const { at } = useScene();
+  at("node", { offsetSec: 0.8 }); at("human", { offsetSec: 0.4 }); at("to frog", { offsetSec: 0.6 }); at("homology", { offsetSec: 0.5 });
+  return <World />;
+};
+const s08_two: React.FC = () => {
+  const { at } = useScene();
+  at("twice", { offsetSec: 0.5 }); at("to human", { offsetSec: 0.8 }); at("independently", { offsetSec: 0.7 });
+  return <World />;
+};
+const s09_predict: React.FC = () => {
+  const { at } = useScene();
+  at("each tree", { offsetSec: 0.6 }); at("or neither", { offsetSec: 0.5 });
+  return <World />;
+};
+const s10_hold: React.FC = () => (
+  <>
+    <World idle />
+    <CountdownRing />
+  </>
+);
+const s11_reveal: React.FC = () => {
+  const { at } = useScene();
+  at("two changes", { offsetSec: 1.0 }); at("alone", { offsetSec: 0.4 }); at("before", { offsetSec: 0.6 }); at("three", { offsetSec: 0.3 });
+  return <World />;
+};
+const s12_tie: React.FC = () => {
+  const { at } = useScene();
+  at("tie", { offsetSec: 0.8 }); at("and two", { offsetSec: 0.5 }); at("open question", { offsetSec: 0.6 });
+  return <World />;
+};
+const s13_more: React.FC = () => {
+  const { at } = useScene();
+  at("which genes", { offsetSec: 0.6 }); at("fossils", { offsetSec: 0.4 }); at("tree", { offsetSec: 0.5 });
+  return <World />;
+};
+const s14_rule: React.FC = () => {
+  const { at } = useScene();
+  at("onto", { offsetSec: 0.8 }); at("humans", { offsetSec: 0.5 }); at("homologous", { offsetSec: 0.5 }); at("convergence", { offsetSec: 0.5 });
+  return <World />;
+};
+const s15_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01_hook,
+  title_card,
+  s02_terms,
+  s03_outgroup,
+  s04_jaws,
+  s05_parsimony,
+  s06_x,
+  s07_one,
+  s08_two,
+  s09_predict,
+  s10_hold,
+  s11_reveal,
+  s12_tie,
+  s13_more,
+  s14_rule,
+  s15_end_card,
+};
