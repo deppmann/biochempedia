@@ -1,1625 +1,1526 @@
+"""Microinjection: One Molecule, One Cell  (ladder film: Grade 7 -> High school -> College -> Graduate)
+
+COLOUR MAP (one colour per concept, kept in every scene)
+  CYAN    cell membrane outline            pale TEAL (CYTO)  cytoplasm        PURPLE  nucleus / chromosomes
+  ORANGE  the injected protein (Rho)       SKY (blue)        Rac               PINK    RNA strands
+  GREY    other / inactive proteins        TAN               antibody (Y)      YELLOW  dye / lineage tint / marker dye
+  GREEN   stained actin (only after the stain)             RED   problem / stress / flood warning
+  GLASS   pale white needle outline        BROWN             the hair (comparison bar)
+  GOLD    level badge and ladder only      TEXT / white      labels, signal dots, '?' chips
+
+THE ONE PICTURE: one living cell (cyan skin, teal inside, purple nucleus) and the glass needle that goes into it.
+Scenes zoom in on its edge, put four things into it, then flatten it into a cultured cell and test it.
+
+WHAT CHANGES, scene by scene (and what it is computed from)
+ s00 hook      ~70 grey dots of varied shapes random-walk inside the cell (seeded OU walk); one turns ORANGE, the rest dim.
+ s02 g7_shot   syringe slides and morphs into the thin glass needle; hair bar vs tip; needle advances; ORANGE puff of
+               dots diffuses (random walk confined to the cell); needle withdraws, objective lens appears.
+ s03 membrane  the whole cell zooms (x6, exact ellipse) to its edge; sheen runs along it once; proteins and RNA
+               random-walk down, hit the membrane (reflecting wall) and bounce back; nothing crosses.
+ s04 inject    needle driven by one tracker (advance); membrane dimples by that advance, snaps round the glass, a gap opens
+               on withdrawal and closes; puffed dots diffuse; zoom back out to the whole cell.
+ s05 cargo     four needles step in one at a time: dots walk to a switch that flips; a Y clamps a grey dot that dims;
+               RNA strands each followed by a new dot; dye dots diffuse while the cell fill turns yellow.
+ s06 uses      three small objects pop in per clause: embryo ball whose yellow lineage grows, nerve cell with needle,
+               dividing cell whose chromosome sets move apart.
+ s07 actin     the round cell spreads into a flat cultured cell (shape tracker); actin rim and threads grow; clock hands
+               run for 'later'; green stain dots bind to the threads and the threads glow.
+ s08 setup     stained cell un-stains to a faint rim; it becomes two identical starved cells; switches appear; a needle
+               puffs ORANGE dots into the left cell, then a needle puffs SKY dots into the right cell.
+ s09 predict   '=' between cells and needles, labels pulse once, question card; dots keep diffusing.
+ s10 pause     same picture held, question on screen, ring runs.
+ s11 answer    stain dots wash and bind; cables grow straight across the Rho cell; frilled band grows on the Rac cell;
+               '=' marks, dots pulse, arrows 'Rho -> cables', 'Rac -> ruffles'.
+ s12 controls  Rho cell turns into the first of a row; a bare needle pokes a plain cell and 'stress?' flickers; liquid-only,
+               inactive-Rho and neighbour cells are built; their rims stain faint green and '=' appears.
+ s13 dye       liquid-only cell sprouts cables (failure case) and reverts; needles tint yellow, three cells glow yellow,
+               check marks appear over the three injected cells only.
+ s14 flood     dots pour from the needle (count tracker), the gauge bar is computed from the dot count and shoots past 'normal';
+               red '?' over the cables.
+ s15 block     blocking-Rac dots injected into the right cell; white signal dots arrive at both; stain reveals a ruffled
+               edge on the left and a smooth edge on the right; highlight runs along the smooth edge.
+ s16 enabled   three objects pop in: dot passes the nuclear pore; oocyte nucleus breaks into chromosomes;
+               chromosomes align at a checkpoint gate.
+ s17 close     needle withdraws from the opening cell with its one ORANGE dot; the corner badge grows into the full hop
+               ladder; each rung line is written on its cue.
+Level badge: one helper, level_badge(i); Hex hops on the first words of s03, s07, s12.
 """
-Microinjection, Nuclear Transfer, and Cell Fusion — STEMhop ladder film.
-
-COLOUR MAP (one colour per concept for the entire film):
-- CYAN      (#67E8F9)  : cell outer boundary / membrane (and fixed "before" outline in top-down area views)
-- CYTO      (#1E6F78)  : pale teal cytoplasm interior fill
-- NUC       (#A78BFA)  : purple nucleus (identity distinguished by simple stripe pattern, never state)
-- MOL       (#F59E0B)  : orange added test molecule (dots / spice)
-- DYE       (#FACC15)  : yellow injection dye (co-injected marker)
-- FAIL      (#EF4444)  : red ONLY for failures / leak / "injection effect?" / "copying stopped" / egg marker "?"
-- COPY_GLOW (#FFFFFF)  : white soft glow inside a nucleus meaning active DNA copying (s15, s16)
-- GOLD      (#D4A843)  : hop ladder active rung, Hex feet/bonds, level name, question card
-- TEXT      (#F0F2F5)  : primary labels and ladder rails/rungs
-- GREY                 : scope tags ("schematic"), muted/dimmed states, untouched outline references
-
-ONE WORLD CARRIED THROUGH THE FILM:
-A schematic microscope view of living cells in a dish (light CYAN outer membrane, pale TEAL
-cytoplasm, PURPLE nucleus). We zoom into a single cell for mechanisms (microinjection, nuclear
-transfer, cell fusion), then view two adjacent equal-sized fields from directly above for the
-controlled comparison (molecule + liquid vs liquid alone control, before/after area), add the
-graduate controls (dye, liquid-alone vs untouched, transfer marker, fusion copying control),
-and return to the same top-down College pair beside the completed HopLadder.
-
-PER-SCENE CHANGES (what actually moves and what it is computed from):
-- s00_hook: Living dish cells drift and breathe; camera pushes into center cell whose outline
-  subtly changes shape (harmonic radius function) while internal contents drift inside it.
-- s01_title: Standard TitleCard.
-- s02_g7_ingredient: Dish cells drift; schematic inset becomes two soup bowls; computed orange
-  spice particles drop and disperse in one bowl, shifting liquid tint; bowls align side by side,
-  then zoom back into the cell with orange molecules outside.
-- s03_hs_needle: Hex hops G7 -> HS. Orange molecules bounce off the outer CYAN boundary via
-  radial clamping; hollow glass needle translates into the cell stopping short of nucleus,
-  releases a computed bolus of dots that disperse by bounded random walk; needle withdraws.
-- s04_hs_inside: Carried cell with dispersing orange dots; nucleus outline highlights and DNA
-  lines pulse; cytoplasm ring highlights around nucleus; orange dots continue bounded random
-  walk staying strictly outside nucleus and inside membrane.
-- s05_hs_transfer: Donor cell and larger egg cell; hollow pipette extracts egg's own nucleus
-  and carries it away (never two nuclei in egg); transfer pipette inserts donor nucleus; egg
-  divides 1 -> 2 -> 4 -> 8-cell ball carrying donor-patterned nuclei while second egg dims.
-- s06_hs_fusion: Two cells translate into contact, pause until "fusion treatment", then merge
-  smoothly into one shared outer boundary and cytoplasm; both nuclei remain separate; orange
-  dots from one cell diffuse across the joined interior via bounded random walk.
-- s07_hs_uses: Over the drifting microscope dish, three small labeled schematic icons pop in
-  on each clause (nerve cell + needle, egg + donor nucleus, fused cell with 2 nuclei) and clear.
-- s08_col_compare: Hex hops HS -> College. Dish expands into two equal top-down fields; two
-  identical hollow needles enter simultaneously, deliver liquid+orange vs liquid alone, withdraw.
-- s09_col_predict: Zoom to one representative cell per group with fixed CYAN before outlines;
-  numberless clock hand sweeps; treated cell expands radially (computed smooth scale) beyond
-  its before outline while control stays inside; question_card appears with clock removed.
-- s10_pause: PredictPause holding the exact s09 two cells, outlines, schematic tag, and question.
-- s11_col_answer: Same top-down pair; treated extra-area ring highlights; needle icons appear
-  equally beside both group labels; orange dots pulse once then settle while drifting subtly.
-- s12_grad_delivery: Hex hops College -> Graduate. Repeated injections with YELLOW dye in both
-  groups; dye spreads inside marked cells while neighbor stays clear; failure cell beside it
-  shows YELLOW dye and ORANGE dots leaking out through puncture into medium with RED "leak".
-- s13_grad_liquid: Liquid-alone cell paired with untouched cell over same clock sweep; expected
-  case shows similar area change; then hypothetical failure expands liquid-alone cell with
-  RED bracket "injection effect?".
-- s14_grad_transfer: Row of 5 transferred eggs; 4 dim undivided with grey "?", 1 divides to ball
-  of cells with pulsing donor-patterned nuclei; marker test panel shows check for donor / none
-  for egg, then failure panel shows egg marker detected with RED "?".
-- s15_grad_fusion: Two DNA-copying cells (white nuclear glow) merge while unfused neighbor keeps
-  glowing; first both fused nuclei keep glowing, then failure fades fused glow to red "copying
-  stopped" while neighbor continues glowing.
-- s16_grad_enabled: Over drifting dish, three small schematic vignettes pop in per clause:
-  ruffling cell edge with orange dots, fused cell where glow spreads to second nucleus, donor
-  nucleus in egg forming a ball of cells.
-- s17_close: Return to College pair (treated with orange+yellow expanded, control with yellow
-  inside before outline); corner badge expands to full HopLadder at left and fills all 4 rungs
-  on exact word cues while control label and treated extra area pulse.
-- s18_end: Standard EndCard with exact endLine from script.json.
-"""
-
 from bp_parts import *
 from bp_ladder import HopLadder
 import numpy as np
 
-# ------------------------------------------------------------------ Film colour map
-CYAN = "#67E8F9"      # cell outer boundary / membrane
-CYTO = "#1E6F78"      # pale teal cytoplasm interior fill
-NUC = "#A78BFA"       # purple nucleus
-MOL = "#F59E0B"       # orange added test molecule
-DYE = "#FACC15"       # yellow injection dye
-FAIL = "#EF4444"      # red ONLY for failure / leak / effect? / stopped / egg marker
-COPY_GLOW = "#FFFFFF" # white soft glow inside nucleus = copying DNA
-
-LEVEL_NAMES = ["Grade 7", "High school", "College", "Graduate"]
-
-
-# ------------------------------------------------------------------ Level badge (shared across scenes)
-def level_badge(level_index, show_name=True):
-    """Mini HopLadder inside top-left safe box (x -6.3..-3.6, y 1.7..3.5).
-    Four rungs, simplest at bottom (0=Grade 7, 1=High school, 2=College, 3=Graduate).
-    """
-    x = -5.98
-    y_bot = 1.98
-    spacing = 0.40
-    half = 0.22
-    top = y_bot + 3 * spacing
-
-    rails = VGroup(*[
-        Line([x + s * half, y_bot - 0.14, 0], [x + s * half, top + 0.28, 0],
-             color=TEXT, stroke_width=2.6)
-        for s in (-1, 1)
-    ])
-    rungs = VGroup(*[
-        Line([x - half, y_bot + i * spacing, 0], [x + half, y_bot + i * spacing, 0],
-             color=TEXT, stroke_width=3.2)
-        for i in range(4)
-    ])
-    for m in (*rails, *rungs):
-        m.set_cap_style(CapStyleType.ROUND)
-
-    gold = Line([x - half * 0.85, y_bot + level_index * spacing, 0],
-                [x + half * 0.85, y_bot + level_index * spacing, 0],
-                color=GOLD, stroke_width=4.0)
-    gold.layout_ok = True
-
-    hx = hex_mascot(0.42)
-    hx.move_to([x, y_bot + level_index * spacing + hx.height / 2 + 0.02, 0])
-    hx.layout_ok = True
-
-    name_y = y_bot + 1.5 * spacing + 0.05
-    name = T(LEVEL_NAMES[level_index], size=32, color=GOLD, weight=BOLD)
-    name.move_to([x + half + 0.22, name_y, 0], aligned_edge=LEFT)
-    if not show_name:
-        name.set_opacity(0)
-
-    g = VGroup(rails, rungs, gold, hx, name)
-    g.rails = rails
-    g.rungs = rungs
-    g.gold = gold
-    g.hex = hx
-    g.level_name = name
-    g.x_c = x
-    g.y_bot = y_bot
-    g.spacing = spacing
-    g.half = half
-    g.level_index = level_index
-    g.set_z_index(20)
-    return g
+# ------------------------------------------------------------------ colours
+CYAN = "#19E3F5"
+CYTO = "#7FD6CC"
+PURPLE = "#9B6BD6"
+ORANGE = "#FF9F1C"
+PINK = "#FF7EB6"
+TAN = "#D2B48C"
+SKY = "#4D8DFF"
+GREEN = "#6EEB83"
+BROWN = "#A9713A"
+GLASS = "#E6F0F7"
+DOTGREY = "#8B93A1"
+WHITE_ = "#FFFFFF"
+LEVELS = ["Grade 7", "High school", "College", "Graduate"]
 
 
-def hop_badge(scene, badge, new_index, run_time=0.6):
-    """Animate Hex hopping from badge.level_index to new_index, gold moving up, label swapping."""
-    old_idx = badge.level_index
-    badge.level_index = new_index
-    y_new = badge.y_bot + new_index * badge.spacing
-    hex_target = np.array([badge.x_c, y_new + badge.hex.height / 2 + 0.02, 0])
-    gold_target = np.array([badge.x_c, y_new, 0])
-    new_name = T(LEVEL_NAMES[new_index], size=32, color=GOLD, weight=BOLD)
-    new_name.move_to(badge.level_name.get_left(), aligned_edge=LEFT)
-    new_name.set_z_index(20)
-
-    scene.play(
-        badge.hex.animate(path_arc=-1.0).move_to(hex_target),
-        badge.gold.animate.move_to(gold_target),
-        swap(badge.level_name, new_name, run_time=run_time),
-        run_time=run_time,
-        rate_func=smooth,
-    )
-    badge.level_name = new_name
-    badge.add(new_name)
-    # Single subtle scale bump to emphasize arrival
-    scene.play(
-        badge.hex.animate.scale(1.25),
-        rate_func=there_and_back,
-        run_time=0.22,
-    )
+def P3(p):
+    return np.array([float(p[0]), float(p[1]), 0.0])
 
 
-# ------------------------------------------------------------------ Shared geometric builders
-def organic_points(center, rx=1.4, ry=1.1, n=48, seed=0, phase=0.0, amp=0.055):
-    rng = np.random.default_rng(seed)
-    p1 = rng.uniform(0, TAU)
-    p2 = rng.uniform(0, TAU)
-    c = np.array([center[0], center[1], 0.0])
-    pts = []
-    for i in range(n):
-        th = TAU * i / n
-        w = 1.0 + amp * np.sin(2 * th + p1 + phase) + (amp * 0.6) * np.cos(3 * th + p2 - 0.8 * phase)
-        pts.append(c + np.array([rx * w * np.cos(th), ry * w * np.sin(th), 0.0]))
-    return pts
+def uvec(deg):
+    return np.array([np.cos(np.radians(deg)), np.sin(np.radians(deg)), 0.0])
 
 
-def make_nucleus(center, radius=0.40, stripes=None, stripe_color=TEXT, glow=False, fill_opacity=0.82):
-    """PURPLE nucleus with optional simple stripe pattern (identity, never state) and optional white glow."""
-    c = np.array([center[0], center[1], 0.0])
-    g = VGroup()
-    if glow:
-        glow_ring = Circle(radius=radius * 0.78, stroke_width=0, fill_color=COPY_GLOW, fill_opacity=0.45).move_to(c)
-        g.glow_ring = glow_ring
-    body = Circle(radius=radius, stroke_color=NUC, stroke_width=2.8,
-                  fill_color=NUC, fill_opacity=fill_opacity).move_to(c)
-    g.add(body)
-    g.body = body
-    if glow:
-        g.add(g.glow_ring)
-    if stripes:
-        st = VGroup()
-        r = radius * 0.72
-        if stripes == "diag":
-            for off in (-0.34, 0.0, 0.34):
-                dx = off * radius
-                dy = np.sqrt(max(0.01, r * r - dx * dx))
-                p1 = c + np.array([dx - dy * 0.6, -dy * 0.75, 0])
-                p2 = c + np.array([dx + dy * 0.6, dy * 0.75, 0])
-                # Clip inside circle
-                for q in (p1, p2):
-                    pass
-                st.add(Line(c + np.array([-0.42 * radius, off * radius - 0.25 * radius, 0]),
-                            c + np.array([0.42 * radius, off * radius + 0.25 * radius, 0]),
-                            stroke_color=stripe_color, stroke_width=2.2).set_opacity(0.65))
-        elif stripes == "horiz":
-            for off in (-0.32, 0.0, 0.32):
-                half = np.sqrt(max(0.01, (radius * 0.80) ** 2 - (off * radius) ** 2))
-                st.add(Line(c + np.array([-half * 0.85, off * radius, 0]),
-                            c + np.array([half * 0.85, off * radius, 0]),
-                            stroke_color=stripe_color, stroke_width=2.2).set_opacity(0.65))
-        elif stripes == "vert":
-            for off in (-0.32, 0.0, 0.32):
-                half = np.sqrt(max(0.01, (radius * 0.80) ** 2 - (off * radius) ** 2))
-                st.add(Line(c + np.array([off * radius, -half * 0.85, 0]),
-                            c + np.array([off * radius, half * 0.85, 0]),
-                            stroke_color=stripe_color, stroke_width=2.2).set_opacity(0.65))
-        elif stripes == "cross":
-            for d in (0, 1):
-                for off in (-0.22, 0.22):
-                    half = radius * 0.56
-                    if d == 0:
-                        st.add(Line(c + [-half, off * radius, 0], c + [half, off * radius, 0],
-                                    stroke_color=stripe_color, stroke_width=2.0).set_opacity(0.6))
-                    else:
-                        st.add(Line(c + [off * radius, -half, 0], c + [off * radius, half, 0],
-                                    stroke_color=stripe_color, stroke_width=2.0).set_opacity(0.6))
-        g.add(st)
-        g.stripes = st
+def poly(pts, color=TEXT, w=4, closed=False, op=1.0, fill=None, fop=0.0):
+    pts = [P3(p) for p in pts]
+    if closed:
+        m = Polygon(*pts)
     else:
-        g.stripes = VGroup()
-    g.radius = radius
-    return g
+        m = VMobject()
+        m.set_points_as_corners(pts)
+    m.set_stroke(color, w, opacity=op)
+    m.set_fill(fill or color, opacity=fop)
+    return m
 
 
-def make_cell(center=(0, 0), rx=1.45, ry=1.18, nuc_r=0.40, nuc_offset=(0, 0),
-              stripes=None, seed=1, n_contents=12, wobble=0.055, glow=False,
-              cyto_opacity=0.38, stroke_width=3.2):
-    """Schematic living cell: CYAN organic membrane, pale TEAL cytoplasm, PURPLE nucleus, subtle contents."""
-    c = np.array([center[0], center[1], 0.0])
-    pts = organic_points(c, rx, ry, seed=seed, amp=wobble)
-    membrane = Polygon(*pts, color=CYAN, stroke_width=stroke_width,
-                       fill_color=CYTO, fill_opacity=cyto_opacity).round_corners(0.08)
-    membrane.make_smooth()
-
-    rng = np.random.default_rng(seed + 100)
-    nc = c + np.array([nuc_offset[0], nuc_offset[1], 0.0])
-    contents = VGroup()
-    for _ in range(n_contents):
-        ang = rng.uniform(0, TAU)
-        dist = rng.uniform(0.45, 0.82)
-        px = c[0] + rx * dist * np.cos(ang)
-        py = c[1] + ry * dist * np.sin(ang)
-        if np.hypot(px - nc[0], py - nc[1]) < nuc_r + 0.16:
-            px = nc[0] + (px - nc[0]) * 1.65
-            py = nc[1] + (py - nc[1]) * 1.65
-            if ((px - c[0]) / (rx * 0.86)) ** 2 + ((py - c[1]) / (ry * 0.86)) ** 2 > 1.0:
-                continue
-        dot = Dot([px, py, 0], radius=rng.uniform(0.032, 0.055),
-                  color=TEAL, fill_opacity=rng.uniform(0.45, 0.72))
-        dot._vel = rng.uniform(-0.18, 0.18, size=2)
-        contents.add(dot)
-
-    nuc = make_nucleus(nc, radius=nuc_r, stripes=stripes, glow=glow)
-    g = VGroup(membrane, contents, nuc)
-    g.membrane = membrane
-    g.contents = contents
-    g.nucleus = nuc
-    g.center_pt = c
-    g.rx = rx
-    g.ry = ry
-    g.nuc_r = nuc_r
-    g.seed = seed
-    return g
+def tag():
+    return scope_tag("schematic", size=28, color=TEXT)
 
 
-def attach_content_drift(cell, speed=1.0):
-    """Attach gentle bounded drift to a cell's internal contents (strictly inside membrane, outside nucleus)."""
-    c = cell.center_pt
-    rx, ry = cell.rx * 0.82, cell.ry * 0.82
-    nuc_r = cell.nuc_r + 0.12
-
-    def update_contents(mob, dt):
-        nc = cell.nucleus.get_center()
-        cc = cell.membrane.get_center()
-        for d in mob:
-            p = d.get_center()[:2] + d._vel * dt * speed
-            # Keep inside ellipse
-            ex = (p[0] - cc[0]) / rx
-            ey = (p[1] - cc[1]) / ry
-            r2 = ex * ex + ey * ey
-            if r2 > 1.0:
-                n = np.array([ex / rx, ey / ry])
-                n = n / (np.linalg.norm(n) + 1e-8)
-                d._vel = d._vel - 2 * np.dot(d._vel, n) * n
-                p = cc[:2] + np.array([ex * rx, ey * ry]) / (np.sqrt(r2) + 0.02)
-            # Keep outside nucleus
-            dv = p - nc[:2]
-            dist = np.linalg.norm(dv)
-            if dist < nuc_r:
-                u = dv / (dist + 1e-6)
-                p = nc[:2] + u * (nuc_r + 0.02)
-                d._vel = d._vel - 2 * np.dot(d._vel, u) * u
-            d.move_to([p[0], p[1], 0])
-
-    cell.contents.add_updater(update_contents)
+def blob(th, amp, ph=0.0):
+    return 1 + amp * (0.55 * np.sin(3 * th + ph) + 0.35 * np.sin(5 * th + 1.7 + ph) + 0.25 * np.sin(2 * th + 0.6))
 
 
-def attach_membrane_breath(cell, amp=0.035, speed=1.1):
-    """Subtle living shape change computed from harmonic boundary function, anchored at fixed center."""
-    phase = ValueTracker(0.0)
-    cell._breath_phase = phase
-    base_center = cell.membrane.get_center().copy()
+# ------------------------------------------------------------------ the cell
+class Cell:
+    """A cell in unit coordinates (u, v) mapped to the world by centre, radii, rotation. Threads are drawn in unit
+    coordinates so they follow the cell when it is resized or turned."""
 
-    def update_mem(mob, dt):
-        phase.increment_value(dt * speed)
-        pts = organic_points(base_center, cell.rx, cell.ry, seed=cell.seed,
-                             phase=phase.get_value(), amp=0.05 + amp * np.sin(phase.get_value()))
-        mob.become(
-            Polygon(*pts, color=mob.get_stroke_color(), stroke_width=mob.get_stroke_width(),
-                    fill_color=mob.get_fill_color(), fill_opacity=mob.get_fill_opacity())
-            .round_corners(0.08).make_smooth()
-        )
-        mob.set_z_index(0)
+    def __init__(s, cx, cy, a, b, amp=0.0, rot=0.0, ph=0.5):
+        s.c = np.array([cx, cy], float)
+        s.a, s.b, s.amp, s.rot, s.ph = a, b, amp, rot, ph
 
-    cell.membrane.add_updater(update_mem)
+    def R(s):
+        c, sn = np.cos(s.rot), np.sin(s.rot)
+        return np.array([[c, -sn], [sn, c]])
 
+    def world(s, uv):
+        uv = np.asarray(uv, float)
+        return s.c + (uv * np.array([s.a, s.b])) @ s.R().T
 
-def make_hollow_needle(tip=(0, 0), angle=0.18, length=4.2, tip_h=0.11, back_h=0.58,
-                       n_dots=0, dot_color=MOL, dye=False, seed=7):
-    """Hollow glass taper needle (two distinct walls, open tip, translucent lumen).
-    Tip is at `tip`; barrel extends in direction `angle` (0 = pointing left, extending right).
-    """
-    t = np.array([tip[0], tip[1], 0.0])
-    d = np.array([np.cos(angle), np.sin(angle), 0.0])
-    n = np.array([-np.sin(angle), np.cos(angle), 0.0])
+    def unit(s, xy):
+        xy = np.asarray(xy, float)
+        return ((xy - s.c) @ s.R()) / np.array([s.a, s.b])
 
-    t_top = t + n * (tip_h / 2)
-    t_bot = t - n * (tip_h / 2)
-    b_top = t + d * length + n * (back_h / 2)
-    b_bot = t + d * length - n * (back_h / 2)
+    def edge(s, th):
+        return blob(th, s.amp, s.ph)
 
-    lumen_col = DYE if dye else "#9CC7D4"
-    lumen_op = 0.30 if dye else 0.14
-    lumen = Polygon(t_top, b_top, b_bot, t_bot, stroke_width=0,
-                    fill_color=lumen_col, fill_opacity=lumen_op)
-    top_wall = Line(t_top, b_top, color=TEXT, stroke_width=2.8)
-    bot_wall = Line(t_bot, b_bot, color=TEXT, stroke_width=2.8)
-    for w in (top_wall, bot_wall):
-        w.set_cap_style(CapStyleType.ROUND)
+    def ring(s, k=1.0, n=240):
+        th = np.linspace(0, 2 * np.pi, n, endpoint=False)
+        r = s.edge(th) * k
+        return s.world(np.stack([r * np.cos(th), r * np.sin(th)], -1))
 
-    dots = VGroup()
-    if n_dots > 0:
+    def inside_uv(s, uv, k=0.9, nuc=True):
+        uv = np.asarray(uv, float)
+        r = np.hypot(uv[..., 0], uv[..., 1])
+        th = np.arctan2(uv[..., 1], uv[..., 0])
+        ok = r < s.edge(th) * k
+        if nuc:
+            ok = ok & (((uv[..., 0] / 0.36) ** 2 + (uv[..., 1] / 0.40) ** 2) > 1)
+        return ok
+
+    def inside(s, xy, k=0.9, nuc=True):
+        return s.inside_uv(s.unit(xy), k, nuc)
+
+    def sample(s, n, rng, k=0.85):
+        out = []
+        while len(out) < n:
+            xy = s.c + (rng.uniform(-1, 1, 2) * np.array([s.a, s.b])) @ s.R().T
+            if s.inside(xy, k):
+                out.append(xy)
+        return np.array(out)
+
+    def build(s, fill_op=0.22, sw=6, nucleus=True):
+        pts = [P3(p) for p in s.ring()]
+        body = Polygon(*pts)
+        body.set_stroke(width=0).set_fill(CYTO, opacity=fill_op)
+        mem = Polygon(*pts)
+        mem.set_stroke(CYAN, sw).set_fill(CYAN, opacity=0)
+        th = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+        npts = [P3(p) for p in s.world(np.stack([0.26 * np.cos(th), 0.30 * np.sin(th)], -1))]
+        nuc = Polygon(*npts)
+        nuc.set_stroke(PURPLE, 4).set_fill(PURPLE, opacity=0.55 if nucleus else 0)
+        if not nucleus:
+            nuc.set_stroke(opacity=0)
+        g = VGroup(body, mem, nuc)
+        g.body, g.mem, g.nuc = body, mem, nuc
+        return g
+
+    def uvline(s, uvs, color=TEXT, w=4, op=1.0, closed=False):
+        return poly(s.world(np.asarray(uvs, float)), color, w, closed=closed, op=op)
+
+    def chord(s, v0, slope=0.0, k=0.93):
+        us = np.linspace(-1.5, 1.5, 800)
+        uv = np.stack([us, v0 + slope * us], -1)
+        ok = s.inside_uv(uv, k, nuc=False)
+        return us[ok].min(), us[ok].max()
+
+    def rim(s, color=GREY, w=3, op=0.9):
+        m = Polygon(*[P3(p) for p in s.ring(0.9)])
+        m.set_stroke(color, w, opacity=op).set_fill(color, opacity=0)
+        return m
+
+    def loose(s, color=GREY, w=3, op=0.9):
+        """a few loose actin threads (quadratic curves in unit coordinates, clear of the nucleus)"""
+        specs = [((-0.80, 0.35), (-0.45, 0.78), (-0.05, 0.62)), ((0.15, 0.66), (0.5, 0.82), (0.82, 0.32)),
+                 ((-0.78, -0.38), (-0.4, -0.8), (-0.05, -0.65)), ((0.12, -0.64), (0.55, -0.78), (0.8, -0.3))]
+        out = VGroup()
+        for p0, p1, p2 in specs:
+            t = np.linspace(0, 1, 24)[:, None]
+            pts = (1 - t) ** 2 * np.array(p0) + 2 * (1 - t) * t * np.array(p1) + t ** 2 * np.array(p2)
+            out.add(s.uvline(pts, color, w, op))
+        return out
+
+    def cables(s, color=GREEN, w=7, vs=(-0.78, -0.6, -0.46, 0.46, 0.6, 0.78), slope=0.08):
+        lines, ends = VGroup(), VGroup()
+        for v0 in vs:
+            u0, u1 = s.chord(v0, slope)
+            a = np.array([u0, v0 + slope * u0])
+            b = np.array([u1, v0 + slope * u1])
+            lines.add(s.uvline([a, b], color, w))
+            for q in (a, b):
+                ends.add(Dot(P3(s.world(q)), radius=0.07, color="#D7FFDF"))
+        return lines, ends
+
+    def frill(s, color=GREEN, w=2.5, n=90, seed=3):
+        """dense fine frilled mesh in a band just inside the edge: one path with many short wavy strokes"""
         rng = np.random.default_rng(seed)
-        for _ in range(n_dots):
-            frac = rng.uniform(0.06, 0.72)
-            local_h = tip_h + frac * (back_h - tip_h)
-            off = rng.uniform(-0.34, 0.34) * local_h
-            pos = t + d * (frac * length) + n * off
-            dots.add(Dot(pos, radius=0.052, color=dot_color))
+        m = VMobject()
+        first = True
+        for k in range(n):
+            th = 2 * np.pi * k / n + rng.uniform(-0.03, 0.03)
+            r0, r1 = rng.uniform(0.74, 0.8), rng.uniform(0.93, 0.99)
+            rr = np.linspace(r0, r1, 9)
+            wig = 0.045 * np.sin(rr * 40 + k)
+            pts = np.stack([rr * np.cos(th + wig / rr) * s.edge(th), rr * np.sin(th + wig / rr) * s.edge(th)], -1)
+            wp = [P3(p) for p in s.world(pts)]
+            if first:
+                m.start_new_path(wp[0])
+                first = False
+            else:
+                m.start_new_path(wp[0])
+            m.add_points_as_corners(wp[1:])
+        m.set_stroke(color, w, opacity=0.95)
+        m.set_fill(color, opacity=0)
+        return m
 
-    g = VGroup(lumen, dots, top_wall, bot_wall)
-    g.lumen = lumen
-    g.dots = dots
-    g.tip_pt = t
-    g.dir_vec = d
+
+C0 = (-0.5, -0.35)
+A0, B0 = 3.7, 2.8
+
+
+def std_cell():
+    return Cell(C0[0], C0[1], A0, B0)
+
+
+# the flat cultured cell (s07) and the pair / row / big cell that follow it
+F1 = Cell(0.3, -0.4, 4.3, 2.6, amp=0.07, ph=0.5)
+S8 = 0.62
+CL = Cell(-3.1, -0.2, 4.3 * S8, 2.6 * S8, amp=0.07, ph=0.5)
+CR = Cell(3.1, -0.2, 4.3 * S8, 2.6 * S8, amp=0.07, ph=0.5)
+SLOTX = [-4.7, -1.55, 1.55, 4.7]
+ROWY = -0.35
+
+
+def slot_cell(i):
+    return Cell(SLOTX[i], ROWY, 4.3 * 0.43, 2.6 * 0.43, amp=0.07, rot=np.pi / 2, ph=0.5)
+
+
+F3 = Cell(-1.5, -0.5, 4.3 * 0.86, 2.6 * 0.86, amp=0.07, ph=0.5)
+
+
+# ------------------------------------------------------------------ moving things
+class Swarm(VGroup):
+    """Dots that really random-walk (Ornstein-Uhlenbeck velocity, seeded) inside a region; reflecting walls.
+    count: optional ValueTracker, dots with index >= count are held at their start point (not yet poured)."""
+
+    def __init__(s, mobs, pos, inside, speed=0.5, seed=0, bias=None, v0=None, damp=2.0, count=None, alpha=1.0):
+        super().__init__(*mobs)
+        s.P = np.array(pos, float).reshape(-1, 2)
+        n = len(s.P)
+        s.rng = np.random.default_rng(seed)
+        s.V = np.zeros((n, 2)) if v0 is None else np.array(v0, float).reshape(n, 2)
+        s.inside, s.speed, s.bias, s.damp, s.count = inside, speed, bias, damp, count
+        s.alpha = ValueTracker(alpha)
+        s.dimk = ValueTracker(0.0)
+        s.pulse = ValueTracker(0.0)
+        s.dimmask = np.zeros(n, bool)
+        s.keep = np.ones(n, bool)
+        s._k = np.ones(n)
+        for m, p in zip(mobs, s.P):
+            m.move_to(P3(p))
+        s.add_updater(s._step)
+
+    def _step(s, mob, dt):
+        n = len(s.P)
+        if dt > 0:
+            act = np.arange(n) < s.count.get_value() if s.count is not None else np.ones(n, bool)
+            sig = s.speed * np.sqrt(2 * s.damp)
+            V = s.V + (-s.damp * s.V * dt + sig * np.sqrt(dt) * s.rng.normal(size=(n, 2)))
+            if s.bias is not None:
+                V = V + s.bias(s.P) * dt
+            newP = s.P + V * dt
+            ok = s.inside(newP) | ~act
+            V = np.where(ok[:, None], V, -s.V)
+            newP = np.where(ok[:, None], newP, s.P)
+            s.V = np.where(act[:, None], V, 0.0)
+            s.P = np.where(act[:, None], newP, s.P)
+        a = s.alpha.get_value()
+        d = s.dimk.get_value()
+        pk = 1 + 0.7 * s.pulse.get_value()
+        for i, m in enumerate(s.submobjects):
+            vis = 1.0 if (s.count is None or i < s.count.get_value()) else 0.0
+            o = a * vis * s.keep[i] * ((1 - 0.8 * d) if s.dimmask[i] else 1.0)
+            m.set_opacity(o)
+            m.move_to(P3(s.P[i]))
+            if abs(pk / s._k[i] - 1) > 1e-3:
+                m.scale(pk / s._k[i])
+                s._k[i] = pk
+
+
+class Binder(VGroup):
+    """Stain dots: start at random places, converge onto target points (the threads) as lam goes 0 -> 1."""
+
+    def __init__(s, mobs, start, end, lam, wob=0.14, seed=0):
+        super().__init__(*mobs)
+        rng = np.random.default_rng(seed)
+        s.S, s.E, s.lam = np.array(start, float), np.array(end, float), lam
+        s.ph = rng.uniform(0, 6.3, (len(mobs), 2))
+        s.alpha = ValueTracker(1.0)
+        s.wob, s.t = wob, 0.0
+        s.add_updater(s._u)
+
+    def _u(s, mob, dt):
+        s.t += dt
+        l = s.lam.get_value()
+        a = s.alpha.get_value()
+        for i, m in enumerate(s.submobjects):
+            p = s.S[i] * (1 - l) + s.E[i] * l + s.wob * (1 - l) * np.array([np.sin(2.1 * s.t + s.ph[i, 0]), np.cos(1.7 * s.t + s.ph[i, 1])])
+            m.move_to(P3(p))
+            m.set_opacity(a)
+
+
+def dots(n, r, color, shapes=False, rng=None):
+    out = []
+    for i in range(n):
+        if shapes:
+            k = i % 4
+            rr = r * rng.uniform(0.8, 1.3)
+            if k == 0:
+                m = Circle(radius=rr)
+            elif k == 1:
+                m = Square(side_length=rr * 1.7)
+            elif k == 2:
+                m = Triangle().scale(rr * 1.2)
+            else:
+                m = Square(side_length=rr * 1.5).rotate(np.pi / 4)
+            m.set_fill(color, 1).set_stroke(width=0)
+        else:
+            m = Dot(radius=r, color=color)
+        out.append(m)
+    return out
+
+
+# ------------------------------------------------------------------ needle, syringe, small icons
+def needle(tip, deg, L=3.2, w=0.3, taper=1.0, ndots=4, dotr=0.045, dcolor=ORANGE, arrow=False, sw=3.5):
+    u = uvec(deg)
+    n = np.array([-u[1], u[0], 0.0])
+    P = lambda s_, t_: P3(tip) + u * s_ + n * t_
+    pts = [P(0, 0.03), P(taper, w / 2), P(L, w / 2), P(L, -w / 2), P(taper, -w / 2), P(0, -0.03)]
+    fill = Polygon(*pts)
+    fill.set_fill(BG, 1).set_stroke(width=0)
+    line = VMobject()
+    line.set_points_as_corners(pts)
+    line.set_stroke(GLASS, sw).set_fill(opacity=0)
+    ds = VGroup(*[Dot(P(taper + 0.12 + k * (L - taper - 0.4) / max(ndots - 1, 1), 0), radius=dotr, color=dcolor) for k in range(ndots)])
+    tipd = Dot(P3(tip), radius=0.01).set_opacity(0)
+    g = VGroup(fill, line, ds, tipd)
+    if arrow:
+        ar = Arrow(P(taper + 1.3, 0), P(taper + 0.6, 0), buff=0, color=WHITE_, stroke_width=5, max_tip_length_to_length_ratio=0.5)
+        g.add(ar)
+        g.arrow = ar
+    g.u, g.n = u, n
     return g
 
 
-def make_soup_bowl(center, radius=1.05, soup_color="#3E6E74"):
-    """Overhead schematic soup bowl (no hands or utensils)."""
-    c = np.array([center[0], center[1], 0.0])
-    rim = Circle(radius=radius, color=TEXT, stroke_width=5.0,
-                 fill_color="#2A333D", fill_opacity=0.85).move_to(c)
-    inner_rim = Circle(radius=radius * 0.90, color=GREY, stroke_width=1.8).move_to(c)
-    liquid = Circle(radius=radius * 0.86, stroke_width=0,
-                    fill_color=soup_color, fill_opacity=0.72).move_to(c)
-    g = VGroup(rim, liquid, inner_rim)
-    g.liquid = liquid
-    g.radius = radius
+def syringe(tip, deg):
+    u = uvec(deg)
+    n = np.array([-u[1], u[0], 0.0])
+    P = lambda s_, t_: P3(tip) + u * s_ + n * t_
+    body = [P(0, 0), P(0.5, 0), P(0.5, 0.24), P(1.6, 0.24), P(1.6, -0.24), P(0.5, -0.24), P(0.5, 0)]
+    fill = Polygon(P(0.5, 0.24), P(1.6, 0.24), P(1.6, -0.24), P(0.5, -0.24)).set_fill(BG, 1).set_stroke(width=0)
+    line = VMobject()
+    line.set_points_as_corners(body)
+    line.set_stroke(GLASS, 3.5)
+    pl = VGroup(Line(P(1.6, 0.4), P(1.6, -0.4)), Line(P(1.6, 0), P(2.1, 0)), Line(P(2.1, 0.28), P(2.1, -0.28))).set_stroke(GLASS, 3.5)
+    tipd = Dot(P3(tip), radius=0.01).set_opacity(0)
+    return VGroup(fill, line, pl, tipd)
+
+
+def toggle(on, color):
+    track = RoundedRectangle(corner_radius=0.23, width=0.9, height=0.46)
+    track.set_stroke(TEXT, 2.5).set_fill(color if on else DOTGREY, 0.9 if on else 0.7)
+    knob = Circle(radius=0.17).set_fill(TEXT, 1).set_stroke(width=0)
+    knob.move_to(track.get_center() + RIGHT * (0.22 if on else -0.22))
+    g = VGroup(track, knob)
+    g.track, g.knob = track, knob
     return g
 
 
-def make_clock(center, radius=0.46):
-    """Simple clock without numbers."""
-    c = np.array([center[0], center[1], 0.0])
-    face = Circle(radius=radius, color=TEXT, stroke_width=3.0,
-                  fill_color=BG, fill_opacity=0.9).move_to(c)
-    ticks = VGroup(*[
-        Line(c + (radius * 0.76) * np.array([np.cos(a), np.sin(a), 0]),
-             c + (radius * 0.92) * np.array([np.cos(a), np.sin(a), 0]),
-             color=GREY, stroke_width=2.4)
-        for a in (0, PI / 2, PI, 3 * PI / 2)
-    ])
-    hand_angle = ValueTracker(PI / 2)
-    hand = always_redraw(lambda: Line(
-        c,
-        c + (radius * 0.65) * np.array([np.cos(hand_angle.get_value()), np.sin(hand_angle.get_value()), 0]),
-        color=GOLD, stroke_width=3.8,
-    ).set_cap_style(CapStyleType.ROUND))
-    pivot = Dot(c, radius=0.045, color=TEXT)
-    g = VGroup(face, ticks, hand, pivot)
-    g.hand_angle = hand_angle
-    return g
+def y_shape(J, d_deg, open_deg, color=TAN, w=6):
+    d = uvec(d_deg)
+    J = P3(J)
+    st = Line(J - d * 0.7, J)
+    arms = [Line(J, J + uvec(d_deg + sgn * open_deg / 2) * 0.62) for sgn in (1, -1)]
+    return VGroup(st, *arms).set_stroke(color, w)
 
 
-def make_dish_neighbors(center=(0, 0), exclude_r=1.85, seed=42, avoid_bottom_right=True):
-    """Surrounding living cells in the microscope dish (schematic)."""
-    offsets = [
-        (-4.8, -1.6, 1.02, 0.82, 11),
-        (-3.6, 0.55, 0.95, 0.78, 12),
-        (3.8, 1.15, 1.02, 0.82, 13),
-        (-1.4, -2.55, 0.96, 0.72, 15),
-        (1.8, -2.65, 0.90, 0.70, 16),
-        (0.5, 2.65, 0.92, 0.70, 17),
-    ]
-    if not avoid_bottom_right:
-        offsets.append((4.5, -1.45, 1.08, 0.84, 14))
-    cells = VGroup()
-    for ox, oy, rx, ry, sd in offsets:
-        pos = (center[0] + ox, center[1] + oy)
-        c = make_cell(pos, rx=rx, ry=ry, nuc_r=0.28, seed=sd, n_contents=5,
-                      cyto_opacity=0.22, stroke_width=2.2)
-        c.set_opacity(0.62)
-        cells.add(c)
-    return cells
+def strand(rng, color=PINK, length=0.5):
+    k = 4
+    xs = np.linspace(-length / 2, length / 2, k + 1)
+    ys = 0.06 * np.array([1, -1, 1, -1, 1][:k + 1])
+    m = poly([(x, y) for x, y in zip(xs, ys)], color, 5)
+    m.rotate(rng.uniform(0, np.pi))
+    return m
 
 
-def make_random_mol_dots(center, n, r_inner=0.52, r_outer=1.05, color=MOL, dot_r=0.055, seed=10):
-    rng = np.random.default_rng(seed)
-    c = np.array([center[0], center[1], 0.0])
-    dots = VGroup()
-    for _ in range(n):
-        th = rng.uniform(0, TAU)
-        rr = rng.uniform(r_inner, r_outer)
-        d = Dot(c + np.array([rr * np.cos(th), rr * np.sin(th), 0]), radius=dot_r, color=color)
-        d._vel = rng.uniform(-0.22, 0.22, size=2)
-        dots.add(d)
-    return dots
+def check_mark(at, color=GREEN):
+    x, y = at
+    return poly([(x - 0.2, y), (x - 0.05, y - 0.17), (x + 0.22, y + 0.2)], color, 8)
 
 
-def attach_mol_drift(dots, center_fn, rx_fn, ry_fn, nuc_r_fn=None, nuc_center_fn=None, speed=1.0):
-    """Bounded random-walk drift for molecule dots inside an ellipse (and outside nucleus if given)."""
-    rng = np.random.default_rng(99)
-
-    def upd(mob, dt):
-        cc = np.array(center_fn()[:2], dtype=float)
-        rx, ry = rx_fn(), ry_fn()
-        nc = np.array(nuc_center_fn()[:2], dtype=float) if nuc_center_fn else None
-        nr = nuc_r_fn() if nuc_r_fn else 0.0
-        for d in mob:
-            jitter = rng.normal(0, 0.12, size=2) * dt
-            d._vel = 0.96 * d._vel + jitter
-            p = d.get_center()[:2] + d._vel * dt * speed
-            ex = (p[0] - cc[0]) / max(rx, 0.05)
-            ey = (p[1] - cc[1]) / max(ry, 0.05)
-            r2 = ex * ex + ey * ey
-            if r2 > 1.0:
-                p = cc + np.array([ex * rx, ey * ry]) / (np.sqrt(r2) + 0.03)
-                d._vel = -d._vel * 0.7
-            if nc is not None and nr > 0:
-                dv = p - nc
-                dist = np.linalg.norm(dv)
-                if dist < nr:
-                    u = dv / (dist + 1e-6)
-                    p = nc + u * (nr + 0.03)
-                    d._vel = d._vel - 2 * np.dot(d._vel, u) * u
-            d.move_to([p[0], p[1], 0])
-
-    dots.add_updater(upd)
+def eq(at, size=48):
+    return T("=", size, TEXT, weight=BOLD).move_to(P3(at))
 
 
-def make_topdown_cell(center, base_r=1.18, scale_val=1.0, has_mol=False, has_dye=False,
-                      nuc_r=0.33, seed=21, show_before=True, label_before=False):
-    """Top-down schematic cell for College/Graduate comparison scenes."""
-    c = np.array([center[0], center[1], 0.0])
-    scale_tr = ValueTracker(scale_val)
+# ------------------------------------------------------------------ the level badge
+class Badge(VGroup):
+    X, Y0, DY, HH = -5.95, 1.88, 0.33, 0.52
 
-    before_outline = Circle(radius=base_r, color=CYAN, stroke_width=2.2).move_to(c)
-    before_outline.set_stroke(opacity=0.65 if show_before else 0.0)
+    def __init__(s, i):
+        super().__init__()
+        s.i = i
+        X, Y0, DY = s.X, s.Y0, s.DY
+        s.rails = VGroup(*[Line([X + d * 0.24, 1.74, 0], [X + d * 0.24, Y0 + 3 * DY + 0.2, 0], color=TEXT, stroke_width=3) for d in (-1, 1)])
+        s.rungs = VGroup(*[Line([X - 0.24, s.rung_y(k), 0], [X + 0.24, s.rung_y(k), 0], color=TEXT, stroke_width=4) for k in range(4)])
+        s.gold = Line([X - 0.2, 0, 0], [X + 0.2, 0, 0], color=GOLD, stroke_width=4).move_to([X, s.rung_y(i), 0])
+        s.hex = hex_mascot(s.HH)
+        s.hex.move_to(s.stand(i))
+        s.hex.layout_ok = True
+        s.gold.layout_ok = True
+        for m in (*s.rails, *s.rungs):
+            m.set_cap_style(CapStyleType.ROUND)
+        s.add(s.rails, s.rungs, s.gold, s.hex)
+        s.name = s.mk_name(i)
 
-    def build_live():
-        r = base_r * scale_tr.get_value()
-        fill_col = DYE if has_dye else CYTO
-        fill_op = 0.28 if has_dye else 0.34
-        return Circle(radius=r, color=CYAN, stroke_width=3.2,
-                      fill_color=fill_col, fill_opacity=fill_op).move_to(c)
+    def rung_y(s, k):
+        return s.Y0 + k * s.DY
 
-    live_cell = always_redraw(build_live)
-    nuc = make_nucleus(c, radius=nuc_r)
-    dots = make_random_mol_dots(c, 12 if has_mol else 0, r_inner=nuc_r + 0.14,
-                                r_outer=base_r * 0.76, color=MOL, dot_r=0.052, seed=seed)
-    g = VGroup(before_outline, live_cell, nuc, dots)
-    g.before_outline = before_outline
-    g.live_cell = live_cell
-    g.nucleus = nuc
-    g.mol_dots = dots
-    g.scale_tr = scale_tr
-    g.base_r = base_r
-    g.center_pt = c
-    if has_mol:
-        attach_mol_drift(
-            dots,
-            center_fn=lambda: c,
-            rx_fn=lambda: base_r * scale_tr.get_value() * 0.84,
-            ry_fn=lambda: base_r * scale_tr.get_value() * 0.84,
-            nuc_r_fn=lambda: nuc_r + 0.10,
-            nuc_center_fn=lambda: c,
-        )
-    return g
+    def stand(s, k):
+        return np.array([s.X, s.rung_y(k) + 0.04 + s.HH / 2, 0])
 
+    def mk_name(s, k):
+        t = T(LEVELS[k], size=32, color=GOLD, weight=BOLD)
+        return t.move_to([-5.45 + t.width / 2, 2.55, 0])
 
-def make_small_needle_icon(pos, angle=0.35, color=TEXT):
-    """Tiny hollow needle glyph to sit beside a group label."""
-    p = np.array([pos[0], pos[1], 0.0])
-    d = np.array([np.cos(angle), np.sin(angle), 0.0])
-    n = np.array([-np.sin(angle), np.cos(angle), 0.0])
-    l1 = Line(p + n * 0.025, p + d * 0.42 + n * 0.09, color=color, stroke_width=2.2)
-    l2 = Line(p - n * 0.025, p + d * 0.42 - n * 0.09, color=color, stroke_width=2.2)
-    return VGroup(l1, l2)
+    def hop(s, new):
+        """animations for Hex hopping up to rung `new` (one arc, ~0.6 s) with the level name swapped"""
+        nn = s.mk_name(new)
+        anims = [s.hex.animate(path_arc=-1.1, run_time=0.7).move_to(s.stand(new)), s.gold.animate(run_time=0.7).move_to([s.X, s.rung_y(new), 0]),
+                 swap(s.name, nn, run_time=0.6)]
+        s.name, s.i = nn, new
+        return anims
 
 
-# ================================================================== SCENES
+def level_badge(i):
+    return Badge(i)
 
-class S00Hook(SpokenScene):
-    """Hook: microscope dish of living cells, push into center cell, '?' on the question. No level badge."""
 
+def add_badge(scene, i):
+    b = level_badge(i)
+    scene.add(b, b.name)
+    return b
+
+
+class Base(SpokenScene):
+    def go(self, phrase, *anims, rt=0.6, nth=0, lead=0.2):
+        self.at(phrase, lead=lead, nth=nth)
+        if anims:
+            self.play(*anims, run_time=rt)
+
+    def hop_to(self, badge, new):
+        self.play(*badge.hop(new))
+        self.play(badge.hex.animate.shift(DOWN * 0.04), rate_func=there_and_back, run_time=0.15)
+
+
+# ------------------------------------------------------------------ zoomed membrane stage (s03, s04)
+ZF = P3((C0[0], C0[1] + B0))
+ZT = P3((0.0, -0.9))
+Z = 6.0
+ZCY = ZT[1] + (C0[1] - ZF[1]) * Z
+
+
+def ybase(x):
+    return ZCY + B0 * Z * np.sqrt(np.clip(1 - (np.asarray(x, float) / (A0 * Z)) ** 2, 0, 1))
+
+
+def zoom_group(g):
+    return g.scale(Z, about_point=ZF).shift(ZT - ZF)
+
+
+def unzoom_anim(g):
+    return g.animate.shift(ZF - ZT).scale(1 / Z, about_point=ZF)
+
+
+def zoom_to_world(p):
+    return (np.asarray(p, float) - ZT[:2]) / Z + ZF[:2]
+
+
+def mem_curve(xs, ys, w, color=CYAN):
+    return poly(list(zip(xs, ys)), color, w)
+
+
+# =================================================================== s00 hook
+class S00Hook(Base):
     def construct(self):
-        tag = scope_tag("schematic")
-        neighbors = make_dish_neighbors((0, 0), seed=3, avoid_bottom_right=True)
-        center_cell = make_cell((0, -0.1), rx=1.60, ry=1.28, nuc_r=0.44, nuc_offset=(-0.38, -0.05), seed=1, n_contents=16)
-        attach_content_drift(center_cell, speed=1.4)
-        for nc in neighbors:
-            attach_content_drift(nc, speed=0.9)
-
-        self.add(neighbors, center_cell, tag)
-
-        # Gentle push-in as narrator begins "Cells in a dish change as we watch."
-        self.at("cells in a dish", lead=0.1)
-        self.play(
-            neighbors.animate.scale(1.18).set_opacity(0.32),
-            center_cell.animate.scale(1.32),
-            run_time=2.2,
-            rate_func=smooth,
-        )
-        # Update center cell's stored radii after scale
-        center_cell.rx *= 1.32
-        center_cell.ry *= 1.32
-        center_cell.nuc_r *= 1.32
-        attach_membrane_breath(center_cell, amp=0.055, speed=1.7)
-
-        # On "how can scientists", show a pulsing '?' cleanly inside right side of cell cytoplasm
-        self.at("how can scientists", lead=0.15)
-        qmark = T("?", size=72, color=GOLD, weight=BOLD).move_to([0.78, 0.05, 0])
-        self.play(FadeIn(qmark, scale=0.7), run_time=0.55)
-        self.play(qmark.animate.scale(1.14), rate_func=there_and_back, run_time=0.9)
-
-        self.at("make those changes", lead=0.15)
-        self.play(qmark.animate.set_color(GOLD).scale(1.06), rate_func=there_and_back, run_time=0.8)
+        cell = std_cell()
+        g = cell.build()
+        rng = np.random.default_rng(7)
+        pos = cell.sample(70, rng)
+        sw = Swarm(dots(70, 0.09, DOTGREY, True, rng), pos, lambda P: cell.inside(P, 0.9), speed=0.35, seed=7, alpha=0.0)
+        sw.dimmask[:] = True
+        sw.dimmask[4] = False
+        t = tag()
+        self.add(t)
+        self.play(Create(g.mem), FadeIn(g.body), FadeIn(g.nuc), run_time=1.0)
+        self.add(sw)
+        self.go("thousands of different", sw.alpha.animate.set_value(1.0), rt=1.2)
+        self.at("just one of")
+        sw[4].set_color(ORANGE)
+        sw[4].scale(1.5)
+        q = chip("?", WHITE_, 40)
+        q.add_updater(lambda m: m.move_to(P3(sw.P[4]) + P3((0.6, 0.45))))
+        self.play(sw.dimk.animate.set_value(1.0), run_time=0.8)
+        self.at("does")
+        self.add(q)
+        self.play(FadeIn(q), run_time=0.3)
         self.finish()
 
 
 class S01Title(TitleCard):
     LESSON = "Methods Library"
-    TITLE = "Microinjection, Nuclear Transfer, and Cell Fusion"
+    TITLE = "Microinjection: One Molecule, One Cell"
 
 
-class S02G7Ingredient(SpokenScene):
-    """Grade 7: dish + soup bowl analogy showing ORANGE spice added to one bowl only, then compare."""
+# =================================================================== s02 g7_shot
+PM = np.array([C0[0] + A0 * np.cos(np.radians(50)), C0[1] + B0 * np.sin(np.radians(50))])  # needle contact on the cell
+NDEG = 25
 
+
+class S02G7Shot(Base):
     def construct(self):
+        cell = std_cell()
+        g = cell.build()
+        self.add(g, tag())
         badge = level_badge(0)
-        tag = scope_tag("schematic")
-        # Keep subtle background cells strictly on far edges clear of labels
-        bg_cells = VGroup(
-            make_cell((-5.1, -2.1), rx=0.88, ry=0.70, nuc_r=0.22, seed=15, n_contents=3, cyto_opacity=0.18, stroke_width=2.0),
-            make_cell((-0.2, 2.75), rx=0.84, ry=0.62, nuc_r=0.20, seed=17, n_contents=3, cyto_opacity=0.18, stroke_width=2.0),
-        ).set_opacity(0.35)
-        for nc in bg_cells:
-            attach_content_drift(nc, speed=0.8)
-        cell = make_cell((-2.15, -0.25), rx=1.95, ry=1.55, nuc_r=0.52, seed=1, n_contents=16)
-        attach_content_drift(cell, speed=1.3)
-        attach_membrane_breath(cell, amp=0.035, speed=1.2)
-        self.add(bg_cells, cell, badge, tag)
-
-        # Brief pulse on method names
-        self.at("micro", lead=0.1)
-        self.play(cell.membrane.animate.set_stroke(width=4.8), rate_func=there_and_back, run_time=0.6)
-        self.at("nuclear transfer", lead=0.1)
-        self.play(cell.nucleus.body.animate.set_stroke(width=4.6), rate_func=there_and_back, run_time=0.55)
-        self.at("cell fusion", lead=0.1)
-        self.play(cell.animate.shift(RIGHT * 0.14), rate_func=there_and_back, run_time=0.5)
-
-        # "Think of two bowls of soup"
-        self.at("two bowls of soup", lead=0.2)
-        bowl_a = make_soup_bowl((1.95, 1.05), radius=1.06)
-        bowl_b = make_soup_bowl((1.95, -1.55), radius=1.06)
-        la = T("bowl A", size=28, color=TEXT).next_to(bowl_a, RIGHT, buff=0.30)
-        lb = T("bowl B", size=28, color=TEXT).next_to(bowl_b, RIGHT, buff=0.30)
-        bowls_grp = VGroup(bowl_a, bowl_b, la, lb)
-        self.play(FadeIn(bowls_grp, shift=LEFT * 0.3), run_time=0.7)
-
-        # "Change one bowl's ingredients" — orange spice drops in bowl A and disperses
-        self.at("change one bowl's", lead=0.15)
-        rng = np.random.default_rng(12)
-        spice = VGroup(*[
-            Dot([1.95 + rng.uniform(-0.22, 0.22), 2.10 + rng.uniform(0.05, 0.25), 0],
-                radius=0.056, color=MOL)
-            for _ in range(18)
-        ])
-        targets = [
-            np.array([1.95 + rng.uniform(-0.68, 0.68), 1.05 + rng.uniform(-0.68, 0.68), 0])
-            for _ in range(18)
-        ]
-        self.add(spice)
-        self.play(
-            *[d.animate.move_to(t) for d, t in zip(spice, targets)],
-            bowl_a.liquid.animate.set_fill("#7A6842", opacity=0.80),
-            run_time=1.45,
-            rate_func=smooth,
-        )
-
-        # "compare the bowls" — align side by side clearly
-        self.at("compare the bowls", lead=0.15)
-        bowl_a_and_spice = VGroup(bowl_a, spice)
-        self.play(
-            FadeOut(cell), FadeOut(la), FadeOut(lb),
-            bowl_a_and_spice.animate.move_to((-1.85, -0.1, 0)),
-            bowl_b.animate.move_to((1.85, -0.1, 0)),
-            run_time=0.85,
-        )
-        lab_chg = T("ingredient added", size=28, color=MOL).next_to(bowl_a, DOWN, buff=0.32)
-        lab_unc = T("unchanged", size=28, color=TEXT).next_to(bowl_b, DOWN, buff=0.32)
-        self.play(FadeIn(lab_chg), FadeIn(lab_unc), run_time=0.4)
-
-        # Return to the cell with orange test material just outside it
-        self.at("effect", lead=0.05)
-        new_cell = make_cell((-0.25, -0.15), rx=2.05, ry=1.62, nuc_r=0.54, seed=1, n_contents=16)
-        attach_content_drift(new_cell, speed=1.3)
-        outside_mol = make_random_mol_dots((2.85, 0.1), 11, r_inner=0.12, r_outer=0.72, color=MOL, seed=22)
-        self.play(
-            FadeOut(bowl_a_and_spice), FadeOut(bowl_b), FadeOut(lab_chg), FadeOut(lab_unc),
-            FadeIn(new_cell, scale=0.90),
-            FadeIn(outside_mol),
-            run_time=0.95,
-        )
+        self.play(FadeIn(badge), FadeIn(badge.name), run_time=0.6)
+        u = uvec(NDEG)
+        self.at("microinjection")
+        lab = T("microinjection", 32, TEXT).move_to([-2.0, 3.15, 0])
+        self.play(FadeIn(lab), run_time=0.5)
+        syr = syringe(P3(PM) + u * 0.9, NDEG)
+        shot = T("shot", 32, TEXT).move_to([5.1, 1.7, 0])
+        self.go("a shot at", FadeIn(syr, shift=LEFT * 0.4), FadeIn(shot), rt=0.7)
+        nd = needle(PM, NDEG, L=3.2, w=0.3, taper=1.0, ndots=4, dotr=0.05)
+        self.at("but for one cell")
+        self.play(ReplacementTransform(syr, nd), FadeOut(shot), run_time=1.8)
+        n = np.array([-u[1], u[0]])
+        hc = PM + u[:2] * 0.9 - n * 0.62
+        hair = RoundedRectangle(corner_radius=0.2, width=1.3, height=0.42).set_fill(BROWN, 1).set_stroke(BROWN, 2)
+        hair.rotate(np.radians(NDEG)).move_to(P3(hc))
+        hl = T("hair (schematic)", 28, TEXT)
+        hl.move_to([4.55, 0.85, 0])
+        self.go("tip far thinner", FadeIn(hair), FadeIn(hl), rt=0.5)
+        self.at("pushes a molecule")
+        self.play(FadeOut(hair), FadeOut(hl), run_time=0.3)
+        inside = lambda P: cell.inside(P, 0.9)
+        tipin = PM - u[:2] * 0.9
+        rng = np.random.default_rng(11)
+        cnt = ValueTracker(0)
+        puff = Swarm(dots(16, 0.07, ORANGE), np.tile(tipin, (16, 1)), inside, speed=0.7, seed=11, v0=-u[:2] * 0.8 + rng.normal(size=(16, 2)) * 0.3,
+                     count=cnt)
+        self.add(puff)
+        self.play(nd.animate.shift(-u * 0.9), run_time=0.5)
+        self.play(cnt.animate.set_value(16), nd[2].animate.set_opacity(0), run_time=1.2, rate_func=linear)
+        self.at("then scientists watch")
+        lens = poly([(0.35, 3.45), (1.45, 3.45), (1.2, 2.7), (0.6, 2.7)], GLASS, 4, closed=True)
+        lens.set_fill(BG, 1)
+        lens2 = poly([(0.8, 2.7), (1.0, 2.7), (1.0, 2.55), (0.8, 2.55)], GLASS, 4, closed=True)
+        lg = VGroup(lens, lens2)
+        wl = T("watch", 32, TEXT).move_to([2.55, 3.0, 0])
+        self.play(FadeIn(lg, shift=DOWN * 0.3), FadeIn(wl), nd.animate.shift(u * 1.6), run_time=0.9)
+        self.play(FadeOut(nd), run_time=0.4)
         self.finish()
 
 
-class S03HsNeedle(SpokenScene):
-    """High school: Hex hops G7 -> HS. Hollow glass needle penetrates membrane and injects ORANGE bolus."""
-
+# =================================================================== s03 membrane
+class S03HsMembrane(Base):
     def construct(self):
-        badge = level_badge(0)
-        tag = scope_tag("schematic")
-        cell = make_cell((-0.65, -0.20), rx=2.05, ry=1.62, nuc_r=0.54, nuc_offset=(-0.45, 0.0), seed=1, n_contents=14)
-        attach_content_drift(cell, speed=1.0)
+        cell = std_cell()
+        g = cell.build()
+        badge = add_badge(self, 0)
+        self.add(g, tag())
+        self.at("why a needle")
+        self.hop_to(badge, 1)
+        self.play(g.animate.scale(Z, about_point=ZF).shift(ZT - ZF), run_time=1.5)
+        g.mem.set_stroke(opacity=0)
+        sw = ValueTracker(6.0)
+        xs = np.linspace(-7.4, 7.4, 320)
+        mem = always_redraw(lambda: mem_curve(xs, ybase(xs), sw.get_value()))
+        self.add(mem)
+        sh = ValueTracker(-1.0)
 
-        # Orange dots drifting just outside the right boundary
+        def mk_sheen():
+            s = sh.get_value()
+            if s <= 0 or s >= 1:
+                return Line(ORIGIN, ORIGIN).set_opacity(0)
+            x0 = -7.0 + 14.0 * s
+            xx = np.linspace(x0 - 0.6, x0 + 0.6, 30)
+            return mem_curve(xx, ybase(xx) + 0.03, 10, WHITE_).set_stroke(opacity=0.65)
+        sheen = always_redraw(mk_sheen)
+        self.add(sheen)
+        lab = T("membrane", 32, CYAN).move_to([-4.6, -0.55, 0])
+        self.at("membrane")
+        self.play(sw.animate.set_value(10.0), FadeIn(lab), run_time=0.6)
+        self.at("thin oily skin")
+        self.play(sh.animate.set_value(1.05), run_time=1.8, rate_func=linear)
+        # large molecules: random walk with downward drift, reflecting off the membrane
+        rng = np.random.default_rng(5)
+        n1, n2 = 7, 6
+        pos = np.stack([rng.uniform(-3.0, 3.9, n1 + n2), rng.uniform(0.6, 3.0, n1 + n2)], -1)
+        mobs = dots(n1, 0.13, ORANGE) + [strand(rng) for _ in range(n2)]
+        for m in mobs[n1:]:
+            m.set_stroke(PINK, 6)
+
+        def ins(P):
+            return (P[:, 1] > ybase(P[:, 0]) + 0.22) & (P[:, 1] < 3.2) & (P[:, 0] > -3.1) & (P[:, 0] < 4.0)
+        mol = Swarm(mobs, pos, ins, speed=0.45, seed=5, bias=lambda P: np.tile([0.0, -1.1], (len(P), 1)), alpha=0.0)
+        self.add(mol)
+        self.at("large molecules like proteins")
+        self.play(mol.alpha.animate.set_value(1.0), run_time=0.5)
+        lp = T("protein", 32, ORANGE).move_to([4.95, 2.85, 0])
+        self.at("and rna")
+        lr = T("RNA", 32, PINK).move_to([4.95, 2.3, 0])
+        self.play(FadeIn(lp), FadeIn(lr), run_time=0.4)
+        self.finish()
+
+
+# =================================================================== s04 inject
+class S04HsInject(Base):
+    def construct(self):
+        cell = std_cell()
+        g = zoom_group(cell.build())
+        g.mem.set_stroke(opacity=0)
+        badge = add_badge(self, 1)
+        self.add(g, tag())
+        Q = P3((0.4, float(ybase(0.4))))
+        U = uvec(40)
+        adv = ValueTracker(-1.8)
+        snap = ValueTracker(0.0)
+        gap = ValueTracker(0.0)
+        xs = np.linspace(-7.4, 7.4, 360)
+        xc = Q[0]
+
+        def mk_mem():
+            a, sn, gp = adv.get_value(), snap.get_value(), gap.get_value()
+            dpre = 0.8 * np.clip(a, 0, 0.55)
+            dpost = 0.3 * np.clip(a / 0.55, 0, 1)
+            D = (1 - sn) * dpre + sn * dpost
+            wd = 0.45 * (1 - sn) + 0.28 * sn
+            ys = ybase(xs) - D * np.exp(-((xs - xc) / wd) ** 2)
+            if gp < 0.02:
+                return mem_curve(xs, ys, 9)
+            m = VMobject()
+            left = xs < xc - gp / 2
+            right = xs > xc + gp / 2
+            for msk in (left, right):
+                pts = [P3(p) for p in zip(xs[msk], ys[msk])]
+                m.start_new_path(pts[0])
+                m.add_points_as_corners(pts[1:])
+            m.set_stroke(CYAN, 9).set_fill(opacity=0)
+            return m
+        mem = always_redraw(mk_mem)
+        self.add(mem)
+        nd = needle(Q + U * 1.8, 40, L=3.8, w=0.55, taper=1.8, ndots=4, dotr=0.07, arrow=True, sw=4)
+        nd.add_updater(lambda m: m.shift(Q - U * adv.get_value() - m[3].get_center()))
+        self.add(nd)
+        self.at("hollow glass tip")
+        self.play(adv.animate.set_value(0.0), run_time=0.9, rate_func=smooth)
+        self.at("pierces")
+        self.play(adv.animate(rate_func=linear).set_value(0.9), snap.animate(rate_func=lambda t: float(np.clip((t - 0.58) / 0.12, 0, 1))).set_value(1.0),
+                  run_time=1.3)
+        # a puff of pressure
+        tip = (Q - U * 0.9)[:2]
+        cnt = ValueTracker(0)
+        rng = np.random.default_rng(21)
+        ins = lambda P: (P[:, 1] < ybase(P[:, 0]) - 0.2) & (P[:, 1] > -3.3) & (np.abs(P[:, 0]) < 5.9)
+        puff = Swarm(dots(18, 0.12, ORANGE), np.tile(tip, (18, 1)), ins, speed=0.8, seed=21, v0=-U[:2] * 0.8 + rng.normal(size=(18, 2)) * 0.3, count=cnt)
+        self.add(puff)
+        self.at("a puff of pressure")
+        self.play(nd.arrow.animate.scale(1.5), rate_func=there_and_back, run_time=0.5)
+        self.play(cnt.animate.set_value(18), nd[2].animate.set_opacity(0.15), run_time=1.3, rate_func=linear)
+        self.at("as the needle leaves")
+        self.play(adv.animate(rate_func=linear).set_value(-1.8), gap.animate(rate_func=lambda t: float(np.clip((t - 0.36) / 0.1, 0, 1))).set_value(0.4),
+                  run_time=1.7)
+        self.at("reseals")
+        self.play(gap.animate.set_value(0.0), run_time=0.8)
+        self.at("so the cell lives")
+        # zoom back out: the dots at their true place in the whole cell
+        mem.clear_updaters()
+        self.remove(mem, nd)
+        g.mem.set_stroke(CYAN, 6, opacity=1)
+        newcell = std_cell()
+        wp = np.array([zoom_to_world(p) for p in puff.P])
+        for i in range(len(wp)):
+            while not newcell.inside(wp[i], 0.85):
+                wp[i] = newcell.c + 0.9 * (wp[i] - newcell.c)
+        sp = Swarm(dots(18, 0.07, ORANGE), wp, lambda P: newcell.inside(P, 0.9), speed=0.5, seed=22, alpha=0.0)
+        self.add(sp)
+        self.play(unzoom_anim(g), puff.alpha.animate.set_value(0.0), sp.alpha.animate.set_value(1.0), run_time=1.4)
+        self.remove(puff)
+        self.finish()
+
+
+# =================================================================== s05 cargo
+NYS = [1.85, 0.7, -0.45, -1.6]
+
+
+def edge_x(y):
+    return C0[0] + A0 * np.sqrt(max(0.0, 1 - ((y + 0.35) / B0) ** 2))
+
+
+class S05HsCargo(Base):
+    def construct(self):
+        cell = std_cell()
+        g = cell.build()
+        badge = add_badge(self, 1)
+        self.add(g, tag())
+        inside = lambda P: cell.inside(P, 0.9)
+        names = [("protein", ORANGE), ("antibody", TAN), ("RNA", PINK), ("dye", YELLOW)]
+        needles, labels = [], []
+        for k, (nm, col) in enumerate(names):
+            nd = needle((3.5, NYS[k]), 0, L=2.7, w=0.3, taper=0.9, ndots=4, dotr=0.05, dcolor=col)
+            lb = T(nm, 30, col).move_to([5.35, NYS[k] + 0.5, 0])
+            needles.append(nd)
+            labels.append(lb)
+        self.play(*[FadeIn(n, shift=LEFT * 0.5) for n in needles], *[FadeIn(l) for l in labels], run_time=1.0)
+        dx = lambda k: 3.5 - (edge_x(NYS[k]) - 0.7)
+
+        def deliver(k, rng_seed, n, color, **kw):
+            tip = np.array([edge_x(NYS[k]) - 0.7, NYS[k]])
+            return tip
+
+        # ---- protein switches something on
+        self.at("a protein can")
+        tip0 = np.array([edge_x(NYS[0]) - 0.7, NYS[0]])
+        sw_pos = np.array([1.4, -1.0])
+        sw = toggle(False, ORANGE).move_to(P3(sw_pos))
+        on_lab = T("on", 30, ORANGE).move_to(P3(sw_pos + np.array([0.95, 0])))
+        cnt = ValueTracker(0)
         rng = np.random.default_rng(31)
-        out_dots = VGroup()
-        for _ in range(11):
-            ang = rng.uniform(-0.75, 0.75)
-            r = rng.uniform(1.18, 1.42)
-            px = cell.center_pt[0] + cell.rx * r * np.cos(ang)
-            py = cell.center_pt[1] + cell.ry * r * np.sin(ang)
-            d = Dot([px, py, 0], radius=0.06, color=MOL)
-            d._vx = rng.uniform(-0.45, -0.15)
-            d._vy = rng.uniform(-0.22, 0.22)
-            out_dots.add(d)
+        d1 = Swarm(dots(10, 0.1, ORANGE), np.tile(tip0, (10, 1)), inside, speed=0.5, seed=31, count=cnt,
+                   v0=rng.normal(size=(10, 2)) * 0.4,
+                   bias=lambda P: 1.6 * (sw_pos + np.array([0, 0.55]) - P) / (np.linalg.norm(sw_pos + np.array([0, 0.55]) - P, axis=1, keepdims=True) + 0.4))
+        self.add(d1)
+        needles[0][2].set_opacity(0.1)
+        self.play(needles[0].animate(run_time=0.6).shift(LEFT * dx(0)), FadeIn(sw, run_time=0.6), cnt.animate(run_time=1.0, rate_func=linear).set_value(10))
+        self.at("on")
+        self.play(sw.track.animate.set_fill(ORANGE, 0.9), sw.knob.animate.shift(RIGHT * 0.44), FadeIn(on_lab), run_time=0.4)
+        # ---- antibody grabs one protein and blocks it
+        self.at("an antibody")
+        gd = np.array([1.35, -0.8])
+        gdot = Dot(P3(gd), radius=0.2, color=DOTGREY)
+        tip1 = np.array([edge_x(NYS[1]) - 0.7, NYS[1]])
+        Jf = gd - uvec(-150)[:2] * 0.7
+        ap = ValueTracker(0.0)
+        op = ValueTracker(80.0)
 
-        def bounce_outside(mob, dt):
-            cc = cell.center_pt
-            for d in mob:
-                p = d.get_center()[:2] + np.array([d._vx, d._vy]) * dt
-                ex = (p[0] - cc[0]) / (cell.rx * 1.07)
-                ey = (p[1] - cc[1]) / (cell.ry * 1.07)
-                if ex * ex + ey * ey < 1.0:
-                    # Bounce off outer boundary
-                    d._vx = abs(d._vx)
-                    p = cc[:2] + np.array([ex * cell.rx * 1.12, ey * cell.ry * 1.12])
-                if p[0] > 3.6:
-                    d._vx = -abs(d._vx)
-                if abs(p[1] + 0.2) > 1.7:
-                    d._vy = -d._vy
-                d.move_to([p[0], p[1], 0])
-
-        out_dots.add_updater(bounce_outside)
-        self.add(cell, out_dots, badge, tag)
-
-        # Hop cue from TASK.md: on "cells have an"
-        self.at("cells have an", lead=0.1)
-        hop_badge(self, badge, 1, run_time=0.6)
-
-        self.at("outer boundary", lead=0.15)
-        b_lab = T("outer boundary", size=28, color=CYAN).move_to([-0.65, 1.92, 0])
-        self.play(
-            cell.membrane.animate.set_stroke(width=5.2),
-            FadeIn(b_lab),
-            run_time=0.6,
-        )
-        self.play(cell.membrane.animate.set_stroke(width=3.2), run_time=0.45)
-
-        # Hollow glass needle approaches from right
-        self.at("fine glass needle", lead=0.2)
-        needle = make_hollow_needle(tip=(3.15, 0.22), angle=0.18, length=3.8, n_dots=12, dot_color=MOL, seed=33)
-        n_lab = T("hollow glass needle", size=28, color=TEXT).move_to([3.55, 1.45, 0])
-        self.play(FadeOut(b_lab), FadeIn(needle, shift=LEFT * 0.5), FadeIn(n_lab), run_time=0.8)
-
-        # Advance tip cleanly through CYAN boundary, stopping short of PURPLE nucleus
-        self.at("deliver", lead=0.15)
-        entry_shift = LEFT * 2.38 + DOWN * 0.43
-        self.play(needle.animate.shift(entry_shift), run_time=1.3, rate_func=smooth)
-
-        # "directly inside" — bolus exits open tip into TEAL cytoplasm
-        self.at("directly inside", lead=0.1)
-        tip_now = needle.tip_pt + entry_shift
-        bolus = make_random_mol_dots(tip_now + LEFT * 0.15, 12, r_inner=0.05, r_outer=0.28, color=MOL, dot_r=0.058, seed=34)
-        self.play(FadeOut(needle.dots), FadeIn(bolus, scale=0.4), run_time=0.55)
-        attach_mol_drift(
-            bolus,
-            center_fn=lambda: cell.center_pt,
-            rx_fn=lambda: cell.rx * 0.84,
-            ry_fn=lambda: cell.ry * 0.84,
-            nuc_r_fn=lambda: cell.nuc_r + 0.14,
-            nuc_center_fn=lambda: cell.nucleus.get_center(),
-            speed=1.6,
-        )
-        # Withdraw needle cleanly inside frame; boundary remains intact
-        self.play(
-            needle.animate.shift(RIGHT * 1.95 + UP * 0.35),
-            FadeOut(n_lab),
-            run_time=1.0,
-            rate_func=smooth,
-        )
+        def mk_y():
+            a = ap.get_value()
+            J = tip1 * (1 - a) + Jf * a + np.array([np.sin(6 * a) * 0.2, 0.0]) * (1 - a)
+            return y_shape(J, -150, op.get_value())
+        yy = always_redraw(mk_y)
+        needles[1][2].set_opacity(0.1)
+        self.play(d1.alpha.animate.set_value(0.0), FadeOut(sw), FadeOut(on_lab), needles[0].animate.shift(RIGHT * dx(0)),
+                  needles[1].animate.shift(LEFT * dx(1)), FadeIn(gdot), run_time=0.5)
+        self.remove(d1)
+        needles[0][2].set_opacity(1.0)
+        self.add(yy)
+        self.play(ap.animate.set_value(1.0), run_time=0.9)
+        self.at("grabs one protein")
+        self.play(op.animate.set_value(28.0), run_time=0.4)
+        self.at("block it")
+        self.play(gdot.animate.set_opacity(0.3), run_time=0.5)
+        # ---- RNA is made into protein
+        self.at("rna is made")
+        yy.clear_updaters()
+        tip2 = np.array([edge_x(NYS[2]) - 0.7, NYS[2]])
+        rng = np.random.default_rng(41)
+        spos = np.array([[1.2, -0.6], [1.9, -1.3], [0.9, -1.5]])
+        cnt3 = ValueTracker(0)
+        strands = Swarm([strand(rng) for _ in range(3)], np.tile(tip2, (3, 1)), inside, speed=0.25, seed=41, count=cnt3,
+                        bias=lambda P: 1.0 * (spos - P) / (np.linalg.norm(spos - P, axis=1, keepdims=True) + 0.3))
+        self.add(strands)
+        pop = ValueTracker(0.0)
+        newd = [Dot(radius=0.12, color=ORANGE) for _ in range(3)]
+        for i, d in enumerate(newd):
+            d.add_updater(lambda m, i=i: (m.move_to(P3(strands.P[i]) + P3((0.45, 0.25))), m.set_opacity(float(np.clip(pop.get_value() * 3 - i, 0, 1)))))
+            self.add(d)
+        needles[2][2].set_opacity(0.1)
+        self.play(FadeOut(yy, run_time=0.4), FadeOut(gdot, run_time=0.4), needles[1].animate(run_time=0.5).shift(RIGHT * dx(1)),
+                  needles[2].animate(run_time=0.5).shift(LEFT * dx(2)), cnt3.animate(run_time=0.6, rate_func=linear).set_value(3))
+        self.remove(yy)
+        needles[1][2].set_opacity(1.0)
+        self.at("made into protein")
+        self.play(pop.animate(run_time=0.9, rate_func=linear).set_value(1.0))
+        # ---- dye marks the cell
+        self.at("dye marks the cell")
+        tip3 = np.array([edge_x(NYS[3]) - 0.7, NYS[3]])
+        cnt4 = ValueTracker(0)
+        rng = np.random.default_rng(51)
+        dye = Swarm(dots(40, 0.07, YELLOW), np.tile(tip3, (40, 1)), inside, speed=0.9, seed=51, count=cnt4, v0=rng.normal(size=(40, 2)) * 0.5)
+        self.add(dye)
+        needles[3][2].set_opacity(0.1)
+        strands.alpha.animate.set_value(0.0)
+        self.play(strands.alpha.animate(run_time=0.4).set_value(0.0), *[d.animate(run_time=0.4).set_opacity(0.0) for d in []],
+                  pop.animate(run_time=0.4).set_value(0.0), needles[2].animate(run_time=0.4).shift(RIGHT * dx(2)),
+                  needles[3].animate(run_time=0.5).shift(LEFT * dx(3)),
+                  cnt4.animate(run_time=1.5, rate_func=linear).set_value(40), g.body.animate(run_time=1.6).set_fill(YELLOW, 0.4))
+        needles[2][2].set_opacity(1.0)
         self.finish()
 
 
-class S04HsInside(SpokenScene):
-    """High school: carried cell; highlight nucleus & DNA lines, then cytoplasm; '?' beside dispersing dots."""
-
+class S06HsUses(Base):
     def construct(self):
-        badge = level_badge(1)
-        tag = scope_tag("schematic")
-        cell = make_cell((0.05, -0.20), rx=2.18, ry=1.72, nuc_r=0.60, nuc_offset=(-0.50, 0.0), seed=1, n_contents=14)
-        attach_content_drift(cell, speed=1.2)
-        attach_membrane_breath(cell, amp=0.03, speed=1.1)
-        mol_dots = make_random_mol_dots((1.15, -0.15), 14, r_inner=0.08, r_outer=0.62, color=MOL, dot_r=0.06, seed=34)
-        attach_mol_drift(
-            mol_dots,
-            center_fn=lambda: cell.center_pt,
-            rx_fn=lambda: cell.rx * 0.84,
-            ry_fn=lambda: cell.ry * 0.84,
-            nuc_r_fn=lambda: cell.nuc_r + 0.16,
-            nuc_center_fn=lambda: cell.nucleus.get_center(),
-            speed=1.6,
-        )
-        self.add(cell, mol_dots, badge, tag)
+        cell = std_cell()
+        g = cell.build()
+        badge = add_badge(self, 1)
+        names = [("protein", ORANGE), ("antibody", TAN), ("RNA", PINK), ("dye", YELLOW)]
+        ns, ls = VGroup(), VGroup()
+        for k, (nm, col) in enumerate(names):
+            ns.add(needle((3.5, NYS[k]), 0, L=2.7, w=0.3, taper=0.9, ndots=4, dotr=0.05, dcolor=col))
+            ls.add(T(nm, 30, col).move_to([5.35, NYS[k] + 0.5, 0]))
+        g.body.set_fill(YELLOW, 0.4)
+        self.add(g, ns, ls, tag())
+        cx = [-4.2, -0.4, 3.3]
+        cy = -0.3
+        rng = np.random.default_rng(61)
+        # --- embryo ball
+        pos = [(0, 0)] + [(0.8 * np.cos(a), 0.8 * np.sin(a)) for a in np.arange(6) * np.pi / 3] + \
+              [(1.4 * np.cos(a), 1.4 * np.sin(a)) for a in np.arange(6) * np.pi / 3 + np.pi / 6]
+        ecells = VGroup()
+        for p in pos:
+            c = Circle(radius=0.36).set_stroke(CYAN, 3).set_fill(CYTO, 0.22).move_to(P3((cx[0] + p[0], cy + p[1])))
+            ecells.add(c)
+        lin = [7, 1, 8]  # one cell, then descendants
+        ecells[lin[0]].set_fill(YELLOW, 0.8)
+        l1 = T("developmental\nbiologist", 28, TEXT, line_spacing=0.8).move_to([cx[0], -2.85, 0])
+        # --- nerve cell
+        soma = Circle(radius=0.55).set_stroke(CYAN, 4).set_fill(CYTO, 0.22).move_to(P3((cx[1] - 0.9, cy + 0.9)))
+        snuc = Circle(radius=0.2).set_stroke(PURPLE, 3).set_fill(PURPLE, 0.55).move_to(soma)
+        tt = np.linspace(0, 1, 40)[:, None]
+        axon = poly(np.stack([cx[1] - 0.5 + 2.1 * tt[:, 0], cy + 0.5 - 1.5 * tt[:, 0] + 0.18 * np.sin(8 * tt[:, 0])], -1), CYAN, 4)
+        br = VGroup(poly([(cx[1] + 1.1, cy - 0.5), (cx[1] + 1.5, cy - 0.2)], CYAN, 4), poly([(cx[1] + 1.2, cy - 0.7), (cx[1] + 1.6, cy - 1.0)], CYAN, 4))
+        nn = VGroup(soma, snuc, axon, br)
+        ntip = needle((cx[1] - 0.2, cy + 1.8), 60, L=1.4, w=0.25, taper=0.7, ndots=2, dotr=0.04)
+        ntip.rotate(0)
+        l2 = T("neuroscientist", 28, TEXT).move_to([cx[1], -2.85, 0])
+        # --- dividing cell
+        dc = Circle(radius=1.3).set_stroke(CYAN, 4).set_fill(CYTO, 0.22).move_to(P3((cx[2], cy)))
+        sep = ValueTracker(0.0)
 
-        # Highlight PURPLE nucleus just before "the nucleus"
-        self.at("the nucleus", lead=0.25)
-        nuc_ring = Circle(radius=0.68, color=NUC, stroke_width=4.5).move_to(cell.nucleus.get_center())
-        nuc_lab = T("nucleus", size=30, color=NUC, weight=BOLD).move_to([-3.65, 1.05, 0])
-        nuc_arr = Arrow(nuc_lab.get_right() + RIGHT * 0.08, nuc_ring.get_left() + LEFT * 0.08 + UP * 0.25,
-                        color=NUC, stroke_width=3.0, buff=0.05, max_tip_length_to_length_ratio=0.16)
-        self.play(Create(nuc_ring), FadeIn(nuc_lab), GrowArrow(nuc_arr), run_time=0.7)
-
-        # Simple purple lines inside nucleus for DNA (no helix, no molecular structure)
-        self.at("dna", lead=0.15)
-        nc = cell.nucleus.get_center()
-        dna_lines = VGroup(*[
-            Line(nc + np.array([-0.28, dy, 0]), nc + np.array([0.28, dy, 0]),
-                 color=TEXT, stroke_width=3.0)
-            for dy in (-0.18, 0.0, 0.18)
-        ])
-        dna_lab = T("DNA", size=30, color=TEXT, weight=BOLD).move_to([-3.65, -0.55, 0])
-        dna_arr = Arrow(dna_lab.get_right() + RIGHT * 0.08, nc + LEFT * 0.36,
-                        color=TEXT, stroke_width=2.8, buff=0.05, max_tip_length_to_length_ratio=0.16)
-        self.play(Create(dna_lines), FadeIn(dna_lab), GrowArrow(dna_arr), run_time=0.65)
-
-        # Highlight cytoplasm region (outside nucleus, inside cell boundary)
-        self.at("cytoplasm", lead=0.2)
-        cyto_lab = T("cytoplasm", size=30, color=CYAN, weight=BOLD).move_to([3.75, 1.15, 0])
-        cyto_arr = Arrow(cyto_lab.get_left() + LEFT * 0.08, np.array([1.55, 0.55, 0]),
-                         color=CYAN, stroke_width=3.0, buff=0.05, max_tip_length_to_length_ratio=0.16)
-        self.play(
-            FadeOut(nuc_ring), FadeOut(nuc_lab), FadeOut(nuc_arr),
-            FadeOut(dna_lab), FadeOut(dna_arr),
-            cell.membrane.animate.set_fill(CYTO, opacity=0.58),
-            FadeIn(cyto_lab), GrowArrow(cyto_arr),
-            run_time=0.8,
-        )
-
-        self.at("around the nucleus", lead=0.1)
-        self.play(cell.membrane.animate.set_fill(CYTO, opacity=0.40), run_time=0.7)
-
-        # Small '?' beside dispersing orange molecules on "to test what"
-        self.at("to test what", lead=0.15)
-        q = T("?", size=60, color=GOLD, weight=BOLD).move_to([3.15, -0.35, 0])
-        self.play(FadeIn(q, scale=0.75), run_time=0.55)
+        def chroms():
+            gg = VGroup()
+            d = 0.25 + 0.75 * sep.get_value()
+            for sgn in (1, -1):
+                for k in range(3):
+                    gg.add(RoundedRectangle(corner_radius=0.05, width=0.12, height=0.5).set_fill(PURPLE, 1).set_stroke(width=0)
+                           .move_to(P3((cx[2] + (k - 1) * 0.28, cy + sgn * d))))
+            return gg
+        chr_ = always_redraw(chroms)
+        yb = y_shape((cx[2] + 1.6, cy + 1.45), 200, 60)
+        l3 = T("cell\nbiologist", 28, TEXT, line_spacing=0.8).move_to([cx[2], -2.85, 0])
+        # needles and the cell shrink away; objects pop on their clauses
+        self.at("developmental biologists")
+        self.play(FadeOut(ls), FadeOut(g), run_time=0.25)
+        self.play(ns.animate.scale(0.05), run_time=0.4)
+        self.remove(ns)
+        self.play(LaggedStart(*[GrowFromCenter(c) for c in ecells], lag_ratio=0.06), FadeIn(l1), run_time=1.0)
+        self.at("trace embryo")
+        self.play(LaggedStart(*[ecells[i].animate.set_fill(YELLOW, 0.8) for i in lin[1:]], lag_ratio=0.5), run_time=1.6)
+        self.at("neuroscientists test")
+        self.play(GrowFromCenter(nn), FadeIn(l2), run_time=0.8)
+        self.play(FadeIn(ntip, shift=DOWN * 0.3), run_time=0.5)
+        self.play(ntip.animate.shift(-uvec(60) * 0.5), run_time=1.0)
+        self.at("cell biologists")
+        self.add(chr_)
+        self.play(GrowFromCenter(dc, run_time=0.8), FadeIn(l3, run_time=0.8), FadeIn(yb, run_time=0.8),
+                  sep.animate(run_time=2.0, rate_func=linear).set_value(1.0))
+        newcell = std_cell().build()
+        allobj = VGroup(ecells, nn, ntip, dc, yb, l1, l2, l3)
+        chr_.clear_updaters()
+        allobj.add(chr_)
+        self.play(AnimationGroup(FadeOut(allobj, run_time=0.4), Succession(Wait(0.35), FadeIn(newcell, run_time=0.4))))
         self.finish()
 
 
-class S05HsTransfer(SpokenScene):
-    """High school: nuclear transfer (egg nucleus removed first, THEN donor nucleus transferred; never 2 in egg)."""
+# =================================================================== s07 actin
+def lerp_cell(c0, c1, t):
+    f = lambda a, b: a + (b - a) * t
+    return Cell(f(c0.c[0], c1.c[0]), f(c0.c[1], c1.c[1]), f(c0.a, c1.a), f(c0.b, c1.b), amp=f(c0.amp, c1.amp), ph=c1.ph)
 
+
+def clock(at, tr):
+    face = Circle(radius=0.38).set_stroke(TEXT, 3).set_fill(BG, 1).move_to(P3(at))
+    hand = always_redraw(lambda: Line(P3(at), P3(at) + 0.3 * np.array([np.sin(tr.get_value()), np.cos(tr.get_value()), 0])).set_stroke(TEXT, 4))
+    hand2 = always_redraw(lambda: Line(P3(at), P3(at) + 0.2 * np.array([np.sin(tr.get_value() / 12), np.cos(tr.get_value() / 12), 0])).set_stroke(TEXT, 4))
+    return face, hand, hand2
+
+
+def stained_state(cell, dark=True):
+    """threads in the stained (green) state: rim + loose threads, with glow"""
+    rim = cell.rim(GREEN, 5, 1.0)
+    lo = cell.loose(GREEN, 5, 1.0)
+    thr = VGroup(rim, lo)
+    glow = thr.copy().set_stroke(GREEN, 13, opacity=0.25)
+    return thr, glow
+
+
+class S07ColActin(Base):
     def construct(self):
-        badge = level_badge(1)
-        tag = scope_tag("schematic")
-
-        # Donor cell (left, horizontal stripes) and larger egg cell (center, vertical stripes)
-        donor = make_cell((-3.85, -0.35), rx=0.85, ry=0.72, nuc_r=0.33, stripes="horiz", seed=41, n_contents=4)
-        egg = make_cell((-0.65, -0.35), rx=1.42, ry=1.22, nuc_r=0.36, stripes="vert", seed=42, n_contents=10)
-        # Explicit layer order so nuclei always sit brightly ABOVE translucent cytoplasm fills
-        for cell in (donor, egg):
-            cell.membrane.set_z_index(0)
-            cell.contents.set_z_index(1)
-            cell.nucleus.set_z_index(5)
-        attach_content_drift(donor, speed=0.8)
-        attach_content_drift(egg, speed=0.9)
-
-        d_lab = T("donor cell", size=28, color=TEXT).next_to(donor, DOWN, buff=0.28)
-        e_lab = T("egg cell", size=28, color=TEXT).next_to(egg, DOWN, buff=0.28)
-        self.add(donor, egg, d_lab, e_lab, badge, tag)
-
-        # Remove egg's own nucleus first (pipette wide enough to enclose nucleus diameter 0.72)
-        self.at("replaces", lead=0.1)
-        pip_rm = make_hollow_needle(tip=(-0.65, 1.15), angle=PI / 2, length=1.9, tip_h=0.84, back_h=1.02)
-        pip_rm.lumen.set_z_index(3)
-        pip_rm[2].set_z_index(7)
-        pip_rm[3].set_z_index(7)
-        self.play(FadeIn(pip_rm, shift=DOWN * 0.35), run_time=0.45)
-        self.play(pip_rm.animate.shift(DOWN * 1.88), run_time=0.65)
-        egg_nuc = egg.nucleus
-        egg_nuc.set_z_index(5)
-        egg.contents.clear_updaters()
-        egg.remove(egg_nuc)
-        self.add(egg_nuc)
-        rm_lab = T("removed or destroyed", size=24, color=GREY).move_to([1.65, 2.05, 0])
-        self.play(
-            pip_rm.animate.shift(UP * 1.95),
-            egg_nuc.animate.shift(UP * 1.95),
-            FadeIn(rm_lab),
-            run_time=0.95,
-        )
-        self.play(FadeOut(pip_rm), FadeOut(egg_nuc), FadeOut(rm_lab), run_time=0.45)
-        self.remove(egg_nuc)
-
-        # Transfer donor nucleus into empty egg (pipette wide enough to enclose nucleus diameter 0.66)
-        self.at("donor cell", lead=0.2)
-        self.play(d_lab.animate.set_color(GOLD), rate_func=there_and_back, run_time=0.55)
-        pip_tr = make_hollow_needle(tip=(-3.42, -0.35), angle=PI, length=1.85, tip_h=0.80, back_h=0.96)
-        pip_tr.lumen.set_z_index(3)
-        pip_tr[2].set_z_index(7)
-        pip_tr[3].set_z_index(7)
-        donor_nuc = donor.nucleus
-        donor_nuc.set_z_index(5)
-        donor.contents.clear_updaters()
-        donor.remove(donor_nuc)
-        self.add(donor_nuc)
-        self.play(FadeIn(pip_tr, shift=RIGHT * 0.3), run_time=0.4)
-        self.play(
-            pip_tr.animate.shift(RIGHT * 3.20),
-            donor_nuc.animate.move_to(np.array([-0.65, -0.35, 0])),
-            run_time=1.25,
-            rate_func=smooth,
-        )
-        self.play(FadeOut(pip_tr, shift=LEFT * 0.4), run_time=0.35)
-
-        # Progression: 1 -> 2 -> 4 -> ball of cells (donor-patterned nuclei) + failed dimmed egg beside it
-        self.at("watch how far", lead=0.2)
-        egg_and_nuc = VGroup(egg, donor_nuc)
-        self.play(
-            FadeOut(donor), FadeOut(d_lab), FadeOut(e_lab),
-            egg_and_nuc.animate.move_to([-2.4, -0.1, 0]).scale(0.75),
-            run_time=0.65,
-        )
-        dev_lab = T("early development (schematic)", size=26, color=CYAN).move_to([-1.2, 1.85, 0])
-        # Second egg stays undivided and dims
-        fail_egg = make_cell((2.95, -0.1), rx=1.05, ry=0.90, nuc_r=0.26, stripes="horiz", seed=43, n_contents=4)
-        fail_egg.membrane.set_z_index(0)
-        fail_egg.contents.set_z_index(1)
-        fail_egg.nucleus.set_z_index(5)
-        fail_egg.set_opacity(0.45)
-        fail_lab = T("undivided", size=26, color=GREY).next_to(fail_egg, DOWN, buff=0.28)
-        self.play(FadeIn(dev_lab), FadeIn(fail_egg), FadeIn(fail_lab), run_time=0.55)
-
-        def layer_cells(group):
-            for c in group:
-                c.membrane.set_z_index(0)
-                c.contents.set_z_index(1)
-                c.nucleus.set_z_index(5)
-            return group
-
-        # Stage 2: two cells (clean fade swap avoids overlapping morph tangles)
-        c2_a = make_cell((-3.08, -0.1), rx=0.62, ry=0.66, nuc_r=0.22, stripes="horiz", seed=44, n_contents=3)
-        c2_b = make_cell((-1.72, -0.1), rx=0.62, ry=0.66, nuc_r=0.22, stripes="horiz", seed=45, n_contents=3)
-        stage2 = layer_cells(VGroup(c2_a, c2_b))
-        self.play(FadeOut(egg_and_nuc, run_time=0.25), FadeIn(stage2, scale=0.88, run_time=0.4))
-
-        # Stage 4: four cells
-        c4 = layer_cells(VGroup(*[
-            make_cell((-2.4 + dx, -0.1 + dy), rx=0.44, ry=0.44, nuc_r=0.16, stripes="horiz", seed=50 + i, n_contents=0)
-            for i, (dx, dy) in enumerate([(-0.48, 0.46), (0.48, 0.46), (-0.48, -0.46), (0.48, -0.46)])
-        ]))
-        self.play(FadeOut(stage2, run_time=0.25), FadeIn(c4, scale=0.88, run_time=0.4))
-
-        # Stage 8: small ball of cells
-        ball_pts = [
-            (0.0, 0.0), (-0.54, 0.32), (0.54, 0.32), (-0.54, -0.32),
-            (0.54, -0.32), (0.0, 0.64), (0.0, -0.64),
-        ]
-        ball = layer_cells(VGroup(*[
-            make_cell((-2.4 + dx, -0.1 + dy), rx=0.33, ry=0.31, nuc_r=0.12, stripes="horiz", seed=60 + i, n_contents=0)
-            for i, (dx, dy) in enumerate(ball_pts)
-        ]))
-        self.play(FadeOut(c4, run_time=0.25), FadeIn(ball, scale=0.88, run_time=0.45))
+        cell = std_cell()
+        g = cell.build()
+        badge = add_badge(self, 1)
+        self.add(g, tag())
+        m = ValueTracker(0.0)
+        morph = always_redraw(lambda: lerp_cell(std_cell(), F1, m.get_value()).build())
+        self.remove(g)
+        self.add(morph)
+        self.at("what does one")
+        self.hop_to(badge, 2)
+        self.play(m.animate.set_value(1.0), run_time=3.2, rate_func=smooth)
+        morph.clear_updaters()
+        fin = F1.build()
+        self.remove(morph)
+        self.add(fin)
+        rim = F1.rim(GREY, 4, 0.95)
+        lo = F1.loose(GREY, 4, 0.95)
+        lab = T("actin", 32, TEXT).move_to([-3.4, -2.35, 0])
+        self.at("actin")
+        self.play(Create(rim), run_time=0.9)
+        self.play(LaggedStart(*[Create(l) for l in lo], lag_ratio=0.3), FadeIn(lab), run_time=1.2)
+        self.at("inner skeleton")
+        self.play(rim.animate.set_stroke(WHITE_, 5), lo.animate.set_stroke(WHITE_, 5), run_time=0.8)
+        self.at("afterward")
+        tr = ValueTracker(0.0)
+        face, h1, h2 = clock((5.4, -1.7), tr)
+        later = T("later", 32, TEXT).move_to([5.4, -0.95, 0])
+        tr.add_updater(lambda m, dt: m.set_value(m.get_value() + 2.2 * dt))
+        self.add(tr)
+        self.play(FadeIn(face), FadeIn(h1), FadeIn(h2), FadeIn(later), FadeOut(lab), run_time=0.5)
+        self.at("a stain that sticks")
+        rng = np.random.default_rng(71)
+        start = F1.sample(70, rng, 0.9)
+        # targets: points on the rim and the loose threads
+        tg = []
+        ring = F1.ring(0.9, 300)
+        for i in range(70):
+            if i % 3 < 2:
+                tg.append(ring[(i * 37) % 300])
+            else:
+                l = lo[(i // 3) % 4]
+                pts = l.points[::3]
+                tg.append(pts[(i * 5) % len(pts)][:2])
+        lam = ValueTracker(0.0)
+        st = Binder(dots(70, 0.06, GREEN), start, np.array(tg), lam, seed=71)
+        st.alpha.set_value(0.0)
+        self.add(st)
+        self.play(st.alpha.animate.set_value(1.0), run_time=0.4)
+        self.play(lam.animate.set_value(1.0), run_time=1.1)
+        self.at("makes them glow")
+        glow = VGroup(rim, lo).copy().set_stroke(GREEN, 14, opacity=0.28)
+        self.play(rim.animate.set_stroke(GREEN, 5), lo.animate.set_stroke(GREEN, 5), FadeIn(glow), st.alpha.animate.set_value(0.0),
+                  fin.body.animate.set_fill(CYTO, 0.07), fin.nuc.animate.set_fill(PURPLE, 0.15).set_stroke(PURPLE, 4, opacity=0.4),
+                  fin.mem.animate.set_stroke(CYAN, 6, opacity=0.4), run_time=0.9)
+        self.remove(st)
         self.finish()
 
 
-class S06HsFusion(SpokenScene):
-    """High school: two cells touch, 'fusion treatment', membranes join into one continuous boundary; 2 nuclei separate."""
+# =================================================================== s08 setup, s09 predict, s10 pause
+def pair_state(starved=True):
+    """both starved cells: body, rim, one tiny thread; returned as dict (used by s08, s09, s10, s11, s15)"""
+    d = {}
+    for nm, c in (("L", CL), ("R", CR)):
+        g = c.build()
+        rim = c.rim(GREY, 3, 0.9)
+        lo = c.loose(GREY, 3, 0.0)
+        d[nm] = VGroup(g, rim)
+        d[nm].g, d[nm].rim, d[nm].cell = g, rim, c
+    return d
 
+
+def label_under(text, x, color=TEXT, y=-2.35, size=28):
+    return T(text, size, color).move_to([x, y, 0])
+
+
+def injected_dots(cell, color, seed, n=14, ox=0.0):
+    rng = np.random.default_rng(seed)
+    return Swarm(dots(n, 0.09, color), cell.sample(n, rng, 0.7), lambda P: cell.inside(P, 0.88), speed=0.45, seed=seed)
+
+
+class S08ColSetup(Base):
     def construct(self):
-        badge = level_badge(1)
-        tag = scope_tag("schematic")
-
-        cell_l = make_cell((-1.95, -0.20), rx=1.22, ry=1.08, nuc_r=0.36, stripes="diag", seed=61, n_contents=6)
-        cell_r = make_cell((1.95, -0.20), rx=1.22, ry=1.08, nuc_r=0.36, stripes="horiz", seed=62, n_contents=6)
-        for c in (cell_l, cell_r):
-            c.membrane.set_z_index(0)
-            c.contents.set_z_index(1)
-            c.nucleus.set_z_index(5)
-
-        # Spread orange dots cleanly inside left cell cytoplasm, strictly outside nucleus
-        rng_init = np.random.default_rng(63)
-        mol_pts = []
-        while len(mol_pts) < 10:
-            ang = rng_init.uniform(0, TAU)
-            rr = rng_init.uniform(0.54, 0.88)
-            pt = np.array([-1.95 + rr * np.cos(ang), -0.20 + rr * 0.88 * np.sin(ang), 0.0])
-            if all(np.linalg.norm(pt - q) >= 0.22 for q in mol_pts):
-                mol_pts.append(pt)
-        mol_l = VGroup()
-        for pt in mol_pts:
-            d = Dot(pt, radius=0.055, color=MOL)
-            d._vel = rng_init.uniform(-0.18, 0.18, size=2)
-            mol_l.add(d)
-        mol_l.set_z_index(4)
-        self.add(cell_l, cell_r, mol_l, badge, tag)
-
-        # Bring cells into clean contact (touching without overlapping like a Venn diagram)
-        self.play(
-            cell_l.animate.shift(RIGHT * 0.68),
-            mol_l.animate.shift(RIGHT * 0.68),
-            cell_r.animate.shift(LEFT * 0.68),
-            run_time=1.2,
-            rate_func=smooth,
-        )
-
-        # "make two cells merge" — brief generic label 'fusion treatment'
-        self.at("make two cells merge", lead=0.15)
-        ft_lab = T("fusion treatment", size=28, color=GOLD, weight=BOLD).move_to([0, 1.55, 0])
-        self.play(FadeIn(ft_lab), run_time=0.45)
-
-        # Continuous fused outer boundary replacing the two touching membranes
-        fused_pts = organic_points((0, -0.20), rx=2.25, ry=1.20, n=56, seed=64, amp=0.04)
-        fused_mem = Polygon(*fused_pts, color=CYAN, stroke_width=3.6,
-                            fill_color=CYTO, fill_opacity=0.40).round_corners(0.08).make_smooth()
-        fused_mem.set_z_index(0)
-        nl = make_nucleus((-1.10, -0.20), radius=0.36, stripes="diag")
-        nr = make_nucleus((1.10, -0.20), radius=0.36, stripes="horiz")
-        nl.set_z_index(5)
-        nr.set_z_index(5)
-        cf_lab = T("cell fusion", size=30, color=CYAN, weight=BOLD).move_to([0, -1.88, 0])
-
-        self.play(
-            FadeOut(cell_l.membrane, run_time=0.45),
-            FadeOut(cell_r.membrane, run_time=0.45),
-            FadeIn(fused_mem, run_time=0.65),
-            ReplacementTransform(cell_l.nucleus, nl),
-            ReplacementTransform(cell_r.nucleus, nr),
-            FadeOut(cell_l.contents),
-            FadeOut(cell_r.contents),
-            FadeOut(ft_lab, run_time=0.35),
-            run_time=1.05,
-            rate_func=smooth,
-        )
-        self.play(FadeIn(cf_lab), run_time=0.35)
-
-        # Orange dots spread throughout the shared cytoplasm around both separate nuclei
-        self.at("share one cytoplasm", lead=0.15)
-        rng = np.random.default_rng(65)
-        targets = []
-        for _ in range(len(mol_l)):
-            while True:
-                px = rng.uniform(-1.85, 1.85)
-                py = rng.uniform(-0.98, 0.58)
-                if (px / 1.98) ** 2 + ((py + 0.2) / 0.96) ** 2 < 0.85:
-                    if np.hypot(px + 1.10, py + 0.20) > 0.54 and np.hypot(px - 1.10, py + 0.20) > 0.54:
-                        targets.append(np.array([px, py, 0]))
-                        break
-        self.play(*[d.animate.move_to(t) for d, t in zip(mol_l, targets)], run_time=1.3, rate_func=smooth)
-
-        def fused_drift(mob, dt):
-            n_centers = (np.array([-1.10, -0.20]), np.array([1.10, -0.20]))
-            for d in mob:
-                p = d.get_center()[:2] + d._vel * dt * 1.1
-                ex = p[0] / 1.92
-                ey = (p[1] + 0.20) / 0.92
-                r2 = ex * ex + ey * ey
-                if r2 > 1.0:
-                    p = np.array([ex * 1.92, ey * 0.92 - 0.20]) / (np.sqrt(r2) + 0.03)
-                    d._vel = -d._vel * 0.85
-                for nc in n_centers:
-                    dv = p - nc
-                    dist = np.linalg.norm(dv)
-                    if dist < 0.50:
-                        u = dv / (dist + 1e-6)
-                        p = nc + u * 0.52
-                        d._vel = d._vel - 2 * np.dot(d._vel, u) * u
-                d.move_to([p[0], p[1], 0])
-
-        mol_l.add_updater(fused_drift)
+        badge = add_badge(self, 2)
+        fin = F1.build()
+        thr, glow = stained_state(F1)
+        fin.body.set_fill(CYTO, 0.07)
+        fin.nuc.set_fill(PURPLE, 0.15).set_stroke(PURPLE, 4, opacity=0.4)
+        fin.mem.set_stroke(CYAN, 6, opacity=0.4)
+        self.add(fin, thr, glow, tag())
+        yr = T("1992", 36, TEXT, weight=BOLD).move_to([-2.9, 3.1, 0])
+        self.at("1992")
+        # the stained cell goes back to an unstained, starved one
+        self.play(FadeIn(yr), FadeOut(glow), thr[0].animate.set_stroke(GREY, 3, opacity=0.9), thr[1][1:].animate.set_stroke(opacity=0.0), thr[1][0].animate.set_stroke(GREY, 3, opacity=0.6),
+                  fin.body.animate.set_fill(CYTO, 0.22), fin.nuc.animate.set_fill(PURPLE, 0.55).set_stroke(PURPLE, 4, opacity=1.0),
+                  fin.mem.animate.set_stroke(CYAN, 6, opacity=1.0), run_time=1.4)
+        self.at("starved cells")
+        left = VGroup(fin, thr)
+        right = left.copy()
+        c1 = np.array(F1.c)
+        right.scale(S8, about_point=P3(c1)).shift(P3(CR.c - c1))
+        self.play(left.animate.scale(S8, about_point=P3(c1)).shift(P3(CL.c - c1)), FadeIn(right, shift=LEFT * 2.0), run_time=1.2)
+        t1 = label_under("starved: few actin cables", CL.c[0])
+        t2 = label_under("starved: few actin cables", CR.c[0])
+        self.at("leaving few actin cables")
+        self.play(FadeIn(t1), FadeIn(t2), run_time=0.5)
+        self.at("two switch proteins")
+        swL = toggle(True, ORANGE).move_to([-2.4, 2.1, 0])
+        swR = toggle(True, SKY).move_to([3.0, 2.1, 0])
+        self.play(FadeIn(swL, scale=0.6), FadeIn(swR, scale=0.6), run_time=0.5)
+        # needle into the left cell: Rho
+        uL = uvec(78)
+        tipL = np.array([-1.9, 0.9])
+        self.at("row into some cells")
+        ndL = needle(P3(tipL) + uL * 0.8, 78, L=1.2, w=0.3, taper=0.9, ndots=3, dotr=0.05)
+        self.add(ndL)
+        self.play(ndL.animate.shift(-uL * 0.8), run_time=0.5)
+        cnt = ValueTracker(0)
+        rng = np.random.default_rng(81)
+        dL = Swarm(dots(14, 0.09, ORANGE), np.tile(tipL, (14, 1)), lambda P: CL.inside(P, 0.88), speed=0.45, seed=81, count=cnt,
+                   v0=rng.normal(size=(14, 2)) * 0.4)
+        self.add(dL)
+        labL = T("active Rho", 28, ORANGE).move_to([CL.c[0], -2.35, 0])
+        self.play(cnt.animate.set_value(14), ndL[2].animate.set_opacity(0.1), swap(t1, labL, run_time=0.7), run_time=0.7, rate_func=linear)
+        tipR = np.array([3.9, 0.9])
+        ndR = needle(P3(tipR) + uL * 0.8, 78, L=1.2, w=0.3, taper=0.9, ndots=3, dotr=0.05, dcolor=SKY)
+        self.add(ndR)
+        self.at("rack into others")
+        self.play(ndL.animate.shift(uL * 1.0), ndR.animate.shift(-uL * 0.8), run_time=0.5)
+        cnt2 = ValueTracker(0)
+        rng = np.random.default_rng(82)
+        dR = Swarm(dots(14, 0.09, SKY), np.tile(tipR, (14, 1)), lambda P: CR.inside(P, 0.88), speed=0.45, seed=82, count=cnt2,
+                   v0=rng.normal(size=(14, 2)) * 0.4)
+        self.add(dR)
+        labR = T("active Rac", 28, SKY).move_to([CR.c[0], -2.35, 0])
+        self.remove(ndL)
+        self.play(cnt2.animate.set_value(14), ndR[2].animate.set_opacity(0.1), swap(t2, labR, run_time=0.7), run_time=0.7, rate_func=linear)
+        self.play(ndR.animate.shift(uL * 1.0), run_time=0.5)
         self.finish()
 
 
-class S07HsUses(SpokenScene):
-    """High school: three quick small labeled icons pop in on each clause over the dish, no people."""
+def pair_world(badge_level=2):
+    """The two injected cells (as at the end of s08): returns dict of mobjects, no animation."""
+    d = pair_state()
+    Ls, Rs = d["L"], d["R"]
+    labL = T("active Rho", 28, ORANGE).move_to([CL.c[0], -2.35, 0])
+    labR = T("active Rac", 28, SKY).move_to([CR.c[0], -2.35, 0])
+    dL = injected_dots(CL, ORANGE, 91)
+    dR = injected_dots(CR, SKY, 92)
+    return dict(L=Ls, R=Rs, labL=labL, labR=labR, dL=dL, dR=dR)
 
+
+def tiny_needle(at):
+    return needle(P3(at) + RIGHT * 0.0, 0, L=0.9, w=0.14, taper=0.4, ndots=0, sw=3).shift(LEFT * 0.0)
+
+
+class S09ColPredict(Base):
     def construct(self):
-        badge = level_badge(1)
-        tag = scope_tag("schematic")
-        dish = VGroup(
-            make_cell((-2.0, 2.25), rx=0.90, ry=0.70, nuc_r=0.24, seed=11, n_contents=4, cyto_opacity=0.20, stroke_width=2.0),
-            make_cell((2.1, 2.15), rx=0.95, ry=0.72, nuc_r=0.25, seed=12, n_contents=4, cyto_opacity=0.20, stroke_width=2.0),
-            make_cell((0.0, -2.75), rx=0.92, ry=0.65, nuc_r=0.22, seed=13, n_contents=4, cyto_opacity=0.20, stroke_width=2.0),
-        ).set_opacity(0.32)
-        for nc in dish:
-            attach_content_drift(nc, speed=0.9)
-        self.add(dish, badge, tag)
-
-        # 1. Neuroscientist: cultured nerve cell + needle tip
-        self.at("neuroscientists", lead=0.15)
-        soma = Circle(radius=0.52, color=CYAN, stroke_width=3.0, fill_color=CYTO, fill_opacity=0.45).move_to([-4.05, -0.2, 0])
-        soma_nuc = make_nucleus((-4.05, -0.2), radius=0.18)
-        branches = VGroup(*[
-            Line(soma.get_center() + 0.50 * np.array([np.cos(a), np.sin(a), 0]),
-                 soma.get_center() + 1.05 * np.array([np.cos(a), np.sin(a), 0]),
-                 color=CYAN, stroke_width=2.6)
-            for a in (0.6, 1.8, 2.7, 3.6, 4.9)
-        ])
-        n_tip = make_hollow_needle(tip=(-3.65, 0.12), angle=0.55, length=0.95, tip_h=0.06, back_h=0.18)
-        lab1 = T("neuroscientist", size=28, color=TEXT, weight=BOLD).move_to([-4.05, -1.65, 0])
-        g1 = VGroup(branches, soma, soma_nuc, n_tip, lab1)
-        self.play(FadeIn(g1, scale=0.85), run_time=0.55)
-
-        # 2. Developmental biologist: egg cell with donor nucleus
-        self.at("developmental biologists", lead=0.15)
-        egg_i = make_cell((0.0, -0.2), rx=0.92, ry=0.78, nuc_r=0.25, stripes="horiz", seed=71, n_contents=4)
-        lab2 = T("developmental biologist", size=26, color=TEXT, weight=BOLD).move_to([0.0, -1.65, 0])
-        g2 = VGroup(egg_i, lab2)
-        self.play(FadeIn(g2, scale=0.85), run_time=0.55)
-
-        # 3. Cell biologist: fused cell with two separate purple nuclei
-        self.at("cell biologists", lead=0.15)
-        fus_pts = organic_points((4.05, -0.2), rx=1.12, ry=0.65, n=40, seed=72, amp=0.04)
-        fus_m = Polygon(*fus_pts, color=CYAN, stroke_width=3.0, fill_color=CYTO, fill_opacity=0.45).round_corners(0.06).make_smooth()
-        fn1 = make_nucleus((3.52, -0.2), radius=0.22, stripes="diag")
-        fn2 = make_nucleus((4.58, -0.2), radius=0.22, stripes="horiz")
-        lab3 = T("cell biologist", size=28, color=TEXT, weight=BOLD).move_to([4.05, -1.65, 0])
-        g3 = VGroup(fus_m, fn1, fn2, lab3)
-        self.play(FadeIn(g3, scale=0.85), run_time=0.55)
-
-        # Disappear together at the end
-        self.at("divide", lead=0.05)
-        self.wait(0.35)
-        self.play(FadeOut(g1), FadeOut(g2), FadeOut(g3), run_time=0.6)
-        self.finish()
-
-
-class S08ColCompare(SpokenScene):
-    """College: Hex hops HS -> College. Two equal top-down fields, identical needles inject in parallel."""
-
-    def construct(self):
-        badge = level_badge(1)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
-
-        # Start with two equal-sized top-down fields (3 cells each)
-        l_box = RoundedRectangle(corner_radius=0.2, width=4.8, height=3.8,
-                                 stroke_color=MOL, stroke_width=2.5, fill_color=BG, fill_opacity=0.35).move_to([-2.95, -0.55, 0])
-        r_box = RoundedRectangle(corner_radius=0.2, width=4.8, height=3.8,
-                                 stroke_color=CYAN, stroke_width=2.5, fill_color=BG, fill_opacity=0.35).move_to([2.95, -0.55, 0])
-        l_cells = VGroup(*[
-            make_topdown_cell(pos, base_r=0.72, nuc_r=0.22, seed=80 + i, show_before=False)
-            for i, pos in enumerate([(-2.95, -0.05), (-4.05, -1.35), (-1.85, -1.35)])
-        ])
-        r_cells = VGroup(*[
-            make_topdown_cell(pos, base_r=0.72, nuc_r=0.22, seed=84 + i, show_before=False)
-            for i, pos in enumerate([(2.95, -0.05), (1.85, -1.35), (4.05, -1.35)])
-        ])
-        for grp in (l_cells, r_cells):
-            for c in grp:
-                c.nucleus.set_z_index(5)
-        self.add(l_box, r_box, l_cells, r_cells)
-
-        # Hop cue from TASK.md: on "back to our"
-        self.at("back to our", lead=0.1)
-        hop_badge(self, badge, 2, run_time=0.6)
-
-        # Labels for the two groups
-        self.at("does a molecule", lead=0.15)
-        l_lab = T("molecule + liquid", size=28, color=MOL, weight=BOLD).move_to([-2.95, 1.65, 0])
-        r_lab = T("liquid alone", size=28, color=CYAN, weight=BOLD).move_to([2.95, 1.65, 0])
-        self.play(FadeIn(l_lab), FadeIn(r_lab), run_time=0.6)
-
-        # Two identical hollow needles stay strictly inside their own box and enter the cytoplasm
-        # (never crossing into the other box and never stabbing the nucleus)
-        self.at("inject one group", lead=0.15)
-        needle_l = make_hollow_needle(tip=(-2.00, 0.52), angle=0.52, length=1.35, tip_h=0.09, back_h=0.32,
-                                      n_dots=7, dot_color=MOL, seed=88)
-        needle_r = make_hollow_needle(tip=(3.90, 0.52), angle=0.52, length=1.35, tip_h=0.09, back_h=0.32,
-                                      n_dots=0)
-        needle_l.set_z_index(6)
-        needle_r.set_z_index(6)
-        self.play(FadeIn(needle_l, shift=LEFT * 0.2), run_time=0.55)
-        self.play(needle_l.animate.shift(LEFT * 0.48 + DOWN * 0.36), run_time=0.95)
-        bolus_l = make_random_mol_dots((-2.95, -0.05), 8, r_inner=0.34, r_outer=0.58, color=MOL, dot_r=0.048, seed=89)
-        bolus_l.set_z_index(4)
-        self.play(FadeOut(needle_l.dots), FadeIn(bolus_l, scale=0.4), run_time=0.45)
-        needle_l.remove(needle_l.dots)
-        self.remove(needle_l.dots)
-
-        # "control group" — tag right group 'control' and run identical needle motion into control cell cytoplasm
-        self.at("control group", lead=0.15)
-        ctrl_tag = chip("control", color=CYAN, size=24, pad=0.14).move_to([2.95, -2.82, 0])
-        self.play(FadeIn(ctrl_tag), FadeIn(needle_r, shift=LEFT * 0.2), run_time=0.55)
-        self.play(needle_r.animate.shift(LEFT * 0.48 + DOWN * 0.36), run_time=0.95)
-
-        # Withdraw both needles cleanly inside their own boxes
-        self.at("identical needle", lead=0.1)
-        self.play(
-            needle_l.animate.shift(RIGHT * 0.48 + UP * 0.36),
-            needle_r.animate.shift(RIGHT * 0.48 + UP * 0.36),
-            run_time=0.75,
-        )
-        self.play(FadeOut(needle_l), FadeOut(needle_r), run_time=0.35)
-        self.finish()
-
-
-def build_college_pair(left_scale=1.0, right_scale=1.0, has_dye=False, show_before_after=False):
-    """Shared top-down representative pair used by S09, S10, S11, and S17."""
-    lc = make_topdown_cell((-2.85, 0.12), base_r=1.32, scale_val=left_scale,
-                           has_mol=True, has_dye=has_dye, nuc_r=0.36, seed=91, show_before=True)
-    rc = make_topdown_cell((2.85, 0.12), base_r=1.32, scale_val=right_scale,
-                           has_mol=False, has_dye=has_dye, nuc_r=0.36, seed=92, show_before=True)
-    l_lab = T("molecule + liquid", size=28, color=MOL, weight=BOLD).move_to([-2.85, 2.18, 0])
-    r_lab = T("liquid alone (control)", size=28, color=CYAN, weight=BOLD).move_to([2.85, 2.18, 0])
-    return lc, rc, l_lab, r_lab
-
-
-class S09ColPredict(SpokenScene):
-    """College: zoom to one cell per group, fixed CYAN before outlines, numberless clock, suppose only treated spreads."""
-
-    def construct(self):
-        badge = level_badge(2)
-        tag = scope_tag("schematic")
-        lc, rc, l_lab, r_lab = build_college_pair(left_scale=1.0, right_scale=1.0)
-        area_lab = T("area (top view)", size=24, color=TEXT).move_to([0.0, -2.02, 0])
-        suppose_tag = chip("suppose", color=GOLD, size=24, pad=0.14).move_to([0.0, 2.65, 0])
-        self.add(lc, rc, l_lab, r_lab, area_lab, badge, tag)
-
-        # Clock advances briefly on "measure the area ... before and after"
-        self.at("before and after", lead=0.2)
-        clock = make_clock((0.0, 0.35), radius=0.46)
-        before_tag = T("before", size=26, color=CYAN).move_to([0.0, -0.45, 0])
-        self.play(FadeIn(clock), FadeIn(before_tag), run_time=0.45)
-        self.play(clock.hand_angle.animate.set_value(PI / 2 - TAU * 0.75), run_time=1.4, rate_func=linear)
-
-        # "suppose only" -> treated cell expands beyond before outline; control stays inside
-        self.at("suppose only", lead=0.15)
-        after_tag = T("after", size=26, color=GOLD).move_to([0.0, -0.45, 0])
-        self.play(FadeIn(suppose_tag), swap(before_tag, after_tag, run_time=0.5), run_time=0.55)
-
-        self.at("cover more area", lead=0.2)
-        self.play(
-            lc.scale_tr.animate.set_value(1.30),
-            rc.scale_tr.animate.set_value(0.98),
-            run_time=1.5,
-            rate_func=smooth,
-        )
-
-        # Remove clock and highlights, show question_card (matches S10Pause exactly)
-        self.at("what does this", lead=0.2)
-        qc = question_card("What does this difference suggest?", y=-2.85, color=GOLD, size=30, max_w=10.0)
-        self.play(
-            FadeOut(clock), FadeOut(after_tag), FadeOut(area_lab),
-            FadeIn(qc),
-            run_time=0.6,
-        )
+        badge = add_badge(self, 2)
+        w = pair_world()
+        swL = toggle(True, ORANGE).move_to([-2.4, 2.1, 0])
+        swR = toggle(True, SKY).move_to([3.0, 2.1, 0])
+        self.add(w["L"], w["R"], w["labL"], w["labR"], w["dL"], w["dR"], swL, swR)
+        e1 = eq((0.1, -0.2))
+        self.at("same cells")
+        self.play(FadeIn(e1, scale=0.6), run_time=0.5)
+        nL = needle(P3((-1.95, 2.85)), 0, L=0.9, w=0.14, taper=0.4, ndots=0, sw=3)
+        nR = needle(P3((1.05, 2.85)), 0, L=0.9, w=0.14, taper=0.4, ndots=0, sw=3)
+        e2 = eq((0.0, 2.85))
+        self.at("same needle")
+        self.play(FadeIn(nL), FadeIn(nR), FadeIn(e2, scale=0.6), run_time=0.5)
+        self.at("a different switch")
+        self.play(w["labL"].animate.scale(1.18), w["labR"].animate.scale(1.18), rate_func=there_and_back, run_time=0.8)
+        self.at("will the stained")
+        q = question_card("Will the stained actin look the same in both?")
+        self.play(FadeOut(e1), FadeOut(e2), FadeOut(nL), FadeOut(nR), FadeOut(swL), FadeOut(swR), FadeIn(q), run_time=0.7)
         self.finish()
 
 
 class S10Pause(PredictPause):
-    QUESTION = "What does this difference suggest?"
-    OPTIONS = ()
-    CARD = {"y": -2.85, "size": 30, "max_w": 10.0}
-    RING_AT = (5.95, -2.18, 0)
-    SECONDS = 4.5
+    QUESTION = "Will the stained actin look the same in both?"
 
     def backdrop(self):
-        tag = scope_tag("schematic")
-        lc, rc, l_lab, r_lab = build_college_pair(left_scale=1.30, right_scale=0.98)
-        suppose_tag = chip("suppose", color=GOLD, size=24, pad=0.14).move_to([0.0, 2.65, 0])
-        return VGroup(lc, rc, l_lab, r_lab, suppose_tag, tag)
-
-
-class S11ColAnswer(SpokenScene):
-    """College: answer — highlight extra area, needle icons equally beside both labels, pulse orange dots."""
-
-    def construct(self):
         badge = level_badge(2)
-        tag = scope_tag("schematic")
-        lc, rc, l_lab, r_lab = build_college_pair(left_scale=1.30, right_scale=0.98)
-        suppose_tag = chip("suppose", color=GOLD, size=24, pad=0.14).move_to([0.0, 2.65, 0])
-        self.add(lc, rc, l_lab, r_lab, suppose_tag, badge, tag)
+        w = pair_world()
+        return VGroup(badge, badge.name, w["L"], w["R"], w["labL"], w["labR"], w["dL"], w["dR"])
 
-        # Highlight extra area ring between before outline and after outline
-        self.at("cover more area", lead=0.2)
-        extra_ring = Annulus(inner_radius=1.32, outer_radius=1.32 * 1.30,
-                             fill_color=MOL, fill_opacity=0.28, stroke_width=0).move_to(lc.center_pt)
-        self.play(FadeIn(extra_ring), run_time=0.6)
-        self.play(extra_ring.animate.set_fill(opacity=0.45), rate_func=there_and_back, run_time=0.8)
 
-        # Equal needle icons beside both group labels
-        self.at("both groups received", lead=0.15)
-        ni_l = make_small_needle_icon(l_lab.get_right() + RIGHT * 0.16 + DOWN * 0.08, angle=0.32, color=TEXT)
-        ni_r = make_small_needle_icon(r_lab.get_right() + RIGHT * 0.16 + DOWN * 0.08, angle=0.32, color=TEXT)
-        both_lab = T("both injected equally", size=28, color=TEXT).move_to([0.0, -2.35, 0])
-        self.play(FadeIn(ni_l), FadeIn(ni_r), FadeIn(both_lab), run_time=0.6)
-
-        # Pulse ORANGE dots once in treated cell, then settle
-        self.at("extra molecule", lead=0.15)
-        self.play(lc.mol_dots.animate.scale(1.25), rate_func=there_and_back, run_time=0.75)
+# =================================================================== s11 answer
+class S11ColAnswer(Base):
+    def construct(self):
+        badge = add_badge(self, 2)
+        w = pair_world()
+        self.add(w["L"], w["R"], w["labL"], w["labR"], w["dL"], w["dR"], tag())
+        # stain washes over both cells, binds to the rim, the rest goes dark
+        rng = np.random.default_rng(101)
+        sL, sR = CL.sample(40, rng, 0.9), CR.sample(40, rng, 0.9)
+        eL, eR = CL.ring(0.9, 400)[::10], CR.ring(0.9, 400)[::10]
+        lam = ValueTracker(0.0)
+        st = Binder(dots(80, 0.06, GREEN), np.vstack([sL, sR]), np.vstack([eL, eR]), lam, seed=101)
+        st.alpha.set_value(0.0)
+        self.add(st)
+        self.play(st.alpha.animate.set_value(1.0), run_time=0.4)
+        self.play(lam.animate.set_value(1.0), run_time=1.1)
+        self.play(w["L"].rim.animate.set_stroke(GREEN, 5, 1.0), w["R"].rim.animate.set_stroke(GREEN, 5, 1.0), st.alpha.animate.set_value(0.0),
+                  *[w[k].g.body.animate.set_fill(CYTO, 0.07) for k in "LR"], *[w[k].g.nuc.animate.set_fill(PURPLE, 0.2) for k in "LR"],
+                  *[w[k].g.mem.animate.set_stroke(CYAN, 6, opacity=0.5) for k in "LR"], run_time=0.6)
+        self.remove(st)
+        lines, ends = CL.cables()
+        self.at("thick straight")
+        self.play(LaggedStart(*[Create(l) for l in lines], lag_ratio=0.1), FadeIn(ends), run_time=0.8)
+        l1 = T("actin cables", 32, GREEN).move_to([-1.9, 2.15, 0])
+        self.at("actin cables")
+        self.play(FadeIn(l1), run_time=0.4)
+        fr = CR.frill()
+        self.at("the edges ruffle")
+        self.play(Create(fr), run_time=1.0)
+        l2 = T("ruffles", 32, GREEN).move_to([CR.c[0], 2.05, 0])
+        self.play(FadeIn(l2), fr.animate.set_stroke(WHITE_, 3.5), rate_func=there_and_back, run_time=0.6)
+        fr.set_stroke(GREEN, 2.5)
+        self.at("only the protein")
+        e1, e2 = eq((0.1, 0.3)), eq((0.1, -0.9))
+        w["dL"].pulse.set_value(0.0)
+        self.play(FadeOut(l1), FadeOut(l2), FadeIn(e1, scale=0.6), FadeIn(e2, scale=0.6),
+                  w["dL"].pulse.animate.set_value(1.0), w["dR"].pulse.animate.set_value(1.0), run_time=0.5)
+        self.play(w["dL"].pulse.animate.set_value(0.0), w["dR"].pulse.animate.set_value(0.0), run_time=0.5)
+        self.at("its own actin")
+        a1 = T("Rho → cables", 32, ORANGE).move_to([-1.8, 2.15, 0])
+        a2 = T("Rac → ruffles", 32, SKY).move_to([CR.c[0], 2.05, 0])
+        self.play(FadeOut(e1), FadeOut(e2), FadeIn(a1), FadeIn(a2), run_time=0.7)
         self.finish()
 
 
-class S12GradDelivery(SpokenScene):
-    """Graduate: Hex hops College -> Graduate. Yellow dye in both groups (mol+liquid and liquid alone); leak failure with RED 'leak'."""
+# =================================================================== s12 controls
+def row_cell(i, rim_col=GREY, rim_op=0.9):
+    c = slot_cell(i)
+    g = c.build()
+    rim = c.rim(rim_col, 3, rim_op)
+    gg = VGroup(g, rim)
+    gg.g, gg.rim, gg.cell = g, rim, c
+    return gg
 
+
+ROW_LAB_Y = -3.0
+
+
+def row_label(text, i, color=TEXT):
+    return T(text, 28, color, line_spacing=0.8).move_to([SLOTX[i], ROW_LAB_Y, 0])
+
+
+def poke(scene, cx, seed, color=ORANGE, n=0, cell=None, hold=0.3):
+    """a needle pokes a cell from the upper right and leaves; returns nothing"""
+    u = uvec(30)
+    tip = np.array([cx + 0.35, 0.7])
+    nd = needle(P3(tip) + u * 1.2, 30, L=1.8, w=0.28, taper=0.8, ndots=3, dotr=0.045, dcolor=color)
+    scene.add(nd)
+    scene.play(nd.animate.shift(-u * 1.2), run_time=0.4)
+    scene.wait(hold)
+    scene.play(nd.animate.shift(u * 1.5), run_time=0.4)
+    scene.remove(nd)
+
+
+class S12GradControls(Base):
     def construct(self):
-        badge = level_badge(2)
-        tag = scope_tag("schematic")
-
-        # Brighter yellow dye color so it never reads as muddy olive-brown over the dark background
-        dye_bright = "#FDE047"
-        dye_lumen = "#FEF08A"
-
-        # Four cells: mol+liquid (dye+mol), liquid alone control (dye only), untouched (no dye), failed seal (leaking)
-        c_mol = make_cell((-4.35, -0.35), rx=0.92, ry=0.78, nuc_r=0.26, seed=101, n_contents=3)
-        c_ctrl = make_cell((-1.45, -0.35), rx=0.92, ry=0.78, nuc_r=0.26, seed=102, n_contents=3)
-        c_nei = make_cell((1.45, -0.35), rx=0.88, ry=0.74, nuc_r=0.25, seed=103, n_contents=3)
-        c_leak = make_cell((4.35, -0.35), rx=0.92, ry=0.78, nuc_r=0.26, seed=104, n_contents=3)
-        for c in (c_mol, c_ctrl, c_nei, c_leak):
-            c.membrane.set_z_index(0)
-            c.contents.set_z_index(1)
-            c.nucleus.set_z_index(5)
-            c.nucleus.body.set_fill(NUC, opacity=0.95)
-            attach_content_drift(c, speed=0.8)
-
-        l_mol = T("mol + liquid", size=24, color=MOL).next_to(c_mol, DOWN, buff=0.30)
-        l_ctrl = T("liquid alone", size=24, color=CYAN).next_to(c_ctrl, DOWN, buff=0.30)
-        l_nei = T("untouched", size=24, color=GREY).next_to(c_nei, DOWN, buff=0.30)
-        l_leak = T("failed seal", size=24, color=FAIL).next_to(c_leak, DOWN, buff=0.30)
-
-        self.add(c_mol, c_ctrl, c_nei, c_leak, l_mol, l_ctrl, l_nei, l_leak, badge, tag)
-
-        # Hop cue from TASK.md: on "how can you"
-        self.at("how can you", lead=0.1)
-        hop_badge(self, badge, 3, run_time=0.6)
-
-        # Mix YELLOW dye into BOTH injections (mol+liquid AND liquid alone control), plus failed seal
-        self.at("mix dye", lead=0.15)
-        n_mol = make_hollow_needle(tip=(-3.80, 0.05), angle=0.52, length=1.35, tip_h=0.08, back_h=0.28,
-                                   n_dots=6, dot_color=MOL, dye=True, seed=105)
-        n_ctrl = make_hollow_needle(tip=(-0.90, 0.05), angle=0.52, length=1.35, tip_h=0.08, back_h=0.28,
-                                    n_dots=0, dye=True, seed=106)
-        n_leak = make_hollow_needle(tip=(4.90, 0.05), angle=0.52, length=1.35, tip_h=0.08, back_h=0.28,
-                                    n_dots=6, dot_color=MOL, dye=True, seed=107)
-        for nd in (n_mol, n_ctrl, n_leak):
-            nd.lumen.set_fill(dye_lumen, opacity=0.58)
-            nd.set_z_index(6)
-        self.play(FadeIn(n_mol), FadeIn(n_ctrl), FadeIn(n_leak), run_time=0.55)
-
-        # Mark injected cells with bright YELLOW dye; liquid alone has NO orange dots; neighbor stays clear
-        self.at("mark injected cells", lead=0.15)
-        mol_in = make_random_mol_dots((-4.35, -0.35), 7, r_inner=0.35, r_outer=0.62, color=MOL, dot_r=0.055, seed=108)
-        leak_mol_in = make_random_mol_dots((4.35, -0.35), 4, r_inner=0.35, r_outer=0.58, color=MOL, dot_r=0.055, seed=109)
-        for grp in (mol_in, leak_mol_in):
-            for d in grp:
-                d.set_stroke(color="#111111", width=1.1)
-            grp.set_z_index(6)
-        self.play(
-            c_mol.membrane.animate.set_fill(dye_bright, opacity=0.84),
-            c_ctrl.membrane.animate.set_fill(dye_bright, opacity=0.84),
-            c_leak.membrane.animate.set_fill(dye_bright, opacity=0.70),
-            FadeOut(n_mol.dots), FadeOut(n_leak.dots),
-            FadeIn(mol_in), FadeIn(leak_mol_in),
-            run_time=0.95,
-        )
-        n_mol.remove(n_mol.dots)
-        n_leak.remove(n_leak.dots)
-        self.remove(n_mol.dots, n_leak.dots)
-        self.play(FadeOut(n_mol), FadeOut(n_ctrl), FadeOut(n_leak), run_time=0.4)
-
-        # Leaking dye and orange dots escape out of the right cell into surrounding liquid
-        self.at("leaking dye", lead=0.15)
-        leak_dye_cloud = VGroup(*[
-            Dot([5.15 + 0.16 * i, -0.05 + 0.16 * np.sin(i * 1.4), 0], radius=0.11 - 0.01 * i,
-                color=dye_bright, fill_opacity=0.82 - 0.07 * i)
-            for i in range(6)
-        ]).set_z_index(4)
-        leak_mol_out = VGroup(*[
-            Dot([5.20 + 0.18 * i, -0.22 + 0.15 * np.cos(i * 1.8), 0], radius=0.055, color=MOL,
-                stroke_color="#111111", stroke_width=1.0)
-            for i in range(5)
-        ]).set_z_index(6)
-        leak_tag = T("leak", size=30, color=FAIL, weight=BOLD).move_to([4.55, 1.15, 0])
-        self.play(
-            FadeIn(leak_dye_cloud, shift=RIGHT * 0.25),
-            FadeIn(leak_mol_out, shift=RIGHT * 0.30),
-            FadeIn(leak_tag),
-            c_leak.membrane.animate.set_stroke(color=FAIL, width=3.8),
-            run_time=1.0,
-        )
+        badge = add_badge(self, 2)
+        w = pair_world()
+        lines, ends = CL.cables()
+        # the end state of s11 (stained cells), rebuilt
+        for k in "LR":
+            w[k].rim.set_stroke(GREEN, 5, 1.0)
+            w[k].g.body.set_fill(CYTO, 0.07)
+            w[k].g.nuc.set_fill(PURPLE, 0.2)
+            w[k].g.mem.set_stroke(CYAN, 6, opacity=0.5)
+        fr = CR.frill()
+        a1 = T("Rho → cables", 32, ORANGE).move_to([-1.8, 2.15, 0])
+        a2 = T("Rac → ruffles", 32, SKY).move_to([CR.c[0], 2.05, 0])
+        left = VGroup(w["L"], lines, ends)
+        tg = tag()
+        self.add(left, w["R"], fr, w["labL"], w["labR"], w["dL"], w["dR"], a1, a2, tg)
+        self.at("what could fool")
+        # Hex hops; the Rac side clears; the Rho cell turns and shrinks into the first slot of the row
+        slot0 = slot_cell(0)
+        sc = slot0.a / CL.a
+        self.hop_to(badge, 3)
+        self.play(FadeOut(w["R"]), FadeOut(fr), FadeOut(w["labR"]), w["dR"].alpha.animate.set_value(0.0),
+                  FadeOut(a1), FadeOut(a2), w["dL"].alpha.animate.set_value(0.0), FadeOut(tg),
+                  left.animate.rotate(np.pi / 2, about_point=P3(CL.c)).scale(sc, about_point=P3(CL.c)).shift(P3(slot0.c - CL.c)),
+                  w["labL"].animate.move_to([SLOTX[0], ROW_LAB_Y, 0]), run_time=1.3)
+        self.remove(w["R"], fr, w["dR"], w["dL"])
+        sw0 = ROW_LAB_Y
+        dLn = Swarm(dots(10, 0.08, ORANGE), slot0.sample(10, np.random.default_rng(111), 0.7), lambda P: slot0.inside(P, 0.85), speed=0.4, seed=111)
+        self.add(dLn)
+        # a bare needle pokes a plain cell; the stress tag flickers
+        plain = row_cell(2)
+        self.at("the needle itself")
+        self.play(FadeIn(plain), run_time=0.5)
+        u = uvec(30)
+        tip = np.array([SLOTX[2] + 0.35, 0.7])
+        nd = needle(P3(tip) + u * 1.2, 30, L=1.8, w=0.28, taper=0.8, ndots=0)
+        self.add(nd)
+        self.play(nd.animate.shift(-u * 1.2), run_time=0.6)
+        st = T("stress?", 32, RED).move_to([SLOTX[2], 2.0, 0])
+        self.at("stress")
+        self.play(Succession(FadeIn(st, run_time=0.15), FadeOut(st, run_time=0.15), FadeIn(st, run_time=0.15), FadeOut(st, run_time=0.15),
+                             FadeIn(st, run_time=0.15), FadeOut(st, run_time=0.15)), run_time=0.9)
+        self.play(nd.animate.shift(u * 1.5), run_time=0.5)
+        self.remove(nd)
+        self.at("so inject the liquid")
+        self.play(FadeOut(plain), run_time=0.4)
+        # liquid only
+        liq = row_cell(1)
+        liq_l = row_label("liquid only", 1)
+        self.at("liquid alone")
+        self.play(FadeIn(liq), FadeIn(liq_l), run_time=0.4)
+        poke(self, SLOTX[1], 0, GLASS, hold=0.1)
+        # inactive Rho: grey dots
+        ina = row_cell(2)
+        ina_l = row_label("inactive Rho", 2)
+        gd = Swarm(dots(10, 0.08, DOTGREY), slot_cell(2).sample(10, np.random.default_rng(112), 0.7), lambda P: slot_cell(2).inside(P, 0.85), speed=0.4,
+                   seed=112, alpha=0.0)
+        self.add(gd)
+        self.at("in an active")
+        self.play(FadeIn(ina), FadeIn(ina_l), run_time=0.4)
+        poke(self, SLOTX[2], 0, DOTGREY, hold=0.1)
+        self.play(gd.alpha.animate.set_value(1.0), run_time=0.3)
+        # neighbour and expected outcome
+        nb = row_cell(3)
+        nb_l = row_label("uninjected\nneighbor", 3)
+        self.at("those cells should")
+        self.play(FadeIn(nb), FadeIn(nb_l), run_time=0.6)
+        self.at("match uninjected")
+        e1, e2 = eq(((SLOTX[1] + SLOTX[2]) / 2, ROWY), 44), eq(((SLOTX[2] + SLOTX[3]) / 2, ROWY), 44)
+        self.play(*[m.rim.animate.set_stroke(GREEN, 4, 0.8) for m in (liq, ina, nb)], FadeIn(e1, scale=0.6), FadeIn(e2, scale=0.6), run_time=0.8)
         self.finish()
 
 
-class S13GradLiquid(SpokenScene):
-    """Graduate: liquid alone vs untouched over same clock; similar area change, then hypothetical 'injection effect?'."""
+# =================================================================== s13 dye
+def row_world():
+    """the row as at the end of s12; returns dict"""
+    d = {}
+    c0 = slot_cell(0)
+    g0 = c0.build()
+    lines, ends = c0.cables()
+    rim0 = c0.rim(GREEN, 5, 1.0)
+    g0.body.set_fill(CYTO, 0.07)
+    g0.nuc.set_fill(PURPLE, 0.2)
+    g0.mem.set_stroke(CYAN, 6, opacity=0.5)
+    d["c0"] = VGroup(g0, rim0, lines, ends)
+    d["g0"] = g0
+    d["cells"] = [d["c0"]]
+    d["gs"] = [g0]
+    for i in (1, 2, 3):
+        r = row_cell(i, GREEN, 0.8)
+        d["cells"].append(r)
+        d["gs"].append(r.g)
+    d["labs"] = VGroup(row_label("active Rho", 0, ORANGE), row_label("liquid only", 1), row_label("inactive Rho", 2), row_label("uninjected\nneighbor", 3))
+    d["d0"] = Swarm(dots(10, 0.08, ORANGE), c0.sample(10, np.random.default_rng(121), 0.7), lambda P: c0.inside(P, 0.85), speed=0.4, seed=121)
+    c2 = slot_cell(2)
+    d["d2"] = Swarm(dots(10, 0.08, DOTGREY), c2.sample(10, np.random.default_rng(122), 0.7), lambda P: c2.inside(P, 0.85), speed=0.4, seed=122)
+    return d
 
+
+class S13GradDye(Base):
     def construct(self):
-        badge = level_badge(3)
-        tag = scope_tag("schematic")
-
-        c_liq = make_topdown_cell((-2.85, 0.05), base_r=1.12, scale_val=1.0, has_dye=True, seed=111)
-        c_unt = make_topdown_cell((2.85, 0.05), base_r=1.12, scale_val=1.0, has_dye=False, seed=112)
-        l_liq = T("liquid alone", size=28, color=DYE, weight=BOLD).move_to([-2.85, 1.98, 0])
-        l_unt = T("untouched", size=28, color=TEXT, weight=BOLD).move_to([2.85, 1.98, 0])
-        clock = make_clock((0.0, 0.35), radius=0.45)
-
-        self.add(c_liq, c_unt, l_liq, l_unt, clock, badge, tag)
-
-        # Clock sweeps; expected case = similar area change
-        self.at("should change", lead=0.15)
-        self.play(clock.hand_angle.animate.set_value(PI / 2 - TAU * 0.75), run_time=1.4, rate_func=linear)
-        sim_lab = T("similar area change", size=28, color=CYAN, weight=BOLD).move_to([0.0, -2.05, 0])
-        self.play(FadeIn(sim_lab), run_time=0.55)
-
-        # Hypothetical failure: liquid-alone cell changes area while untouched stays fixed
-        self.at("a difference", lead=0.15)
-        eff_lab = T("injection effect?", size=30, color=FAIL, weight=BOLD).move_to([0.0, -2.05, 0])
-        bracket = Line([-2.85, -1.62, 0], [2.85, -1.62, 0], color=FAIL, stroke_width=3.2)
-        b_l = Line([-2.85, -1.62, 0], [-2.85, -1.42, 0], color=FAIL, stroke_width=3.2)
-        b_r = Line([2.85, -1.62, 0], [2.85, -1.42, 0], color=FAIL, stroke_width=3.2)
-        brk = VGroup(bracket, b_l, b_r)
-
-        self.play(
-            c_liq.scale_tr.animate.set_value(1.26),
-            swap(sim_lab, eff_lab, run_time=0.6),
-            FadeIn(brk),
-            run_time=1.2,
-            rate_func=smooth,
-        )
+        badge = add_badge(self, 3)
+        d = row_world()
+        e1, e2 = eq(((SLOTX[1] + SLOTX[2]) / 2, ROWY), 44), eq(((SLOTX[2] + SLOTX[3]) / 2, ROWY), 44)
+        self.add(*d["cells"], d["labs"], d["d0"], d["d2"], e1, e2)
+        # failure case: the liquid-only cell sprouts cables of its own
+        c1 = slot_cell(1)
+        lines, ends = c1.cables(vs=(-0.7, 0.55, 0.75), slope=0.08)
+        frame = DashedVMobject(Polygon(*[P3(p) for p in c1.ring(1.12)]).set_stroke(RED, 4), num_dashes=40)
+        bad = T("not the protein", 28, RED).move_to([SLOTX[1], 2.4, 0])
+        self.at("if they change")
+        self.play(FadeOut(e1), FadeOut(e2), LaggedStart(*[Create(l) for l in lines], lag_ratio=0.2), FadeIn(ends), Create(frame), FadeIn(bad), run_time=1.0)
+        self.at("credit")
+        self.play(FadeOut(lines), FadeOut(ends), FadeOut(frame), FadeOut(bad), run_time=0.8)
+        # marker dye in every needle
+        needles = []
+        for i in (0, 1, 2):
+            tip = np.array([SLOTX[i] + 0.85, 1.2])
+            needles.append(needle(P3(tip), 30, L=2.4, w=0.28, taper=0.8, ndots=3, dotr=0.045, dcolor=YELLOW))
+        md = T("marker dye", 32, YELLOW).move_to([0.5, 3.05, 0])
+        self.at("mark or dye")
+        self.play(*[FadeIn(n, shift=DR * 0.4) for n in needles], FadeIn(md), run_time=0.7)
+        self.at("in every needle")
+        self.play(*[n[0].animate.set_fill(YELLOW, 0.45) for n in needles], run_time=0.5)
+        self.at("which cells were")
+        self.play(*[d["gs"][i].body.animate.set_fill(YELLOW, 0.3) for i in (0, 1, 2)], run_time=0.8)
+        self.at("only those are scored")
+        cm = [check_mark((SLOTX[i] - 0.25, 1.85)) for i in (0, 1, 2)]
+        self.play(LaggedStart(*[GrowFromCenter(c) for c in cm], lag_ratio=0.35), run_time=1.2)
         self.finish()
 
 
-class S14GradTransfer(SpokenScene):
-    """Graduate: row of transferred eggs (4 dim with grey '?', 1 developing ball) + genetic marker test panel."""
-
+# =================================================================== s14 flood
+class S14GradFlood(Base):
     def construct(self):
-        badge = level_badge(3)
-        tag = scope_tag("schematic")
-        self.add(badge, tag)
-
-        # Row of 5 transferred eggs: 4 fail (undivided, dim, grey '?' clearly below), 1 succeeds (small ball of cells)
-        xs = [-4.6, -2.7, -0.8, 1.1, 3.3]
-        eggs = VGroup()
-        qmarks = VGroup()
-        for i, x in enumerate(xs[:4]):
-            e = make_cell((x, 1.05), rx=0.72, ry=0.60, nuc_r=0.19, stripes="horiz", seed=120 + i, n_contents=2)
-            e.set_opacity(0.45)
-            q = T("?", size=38, color=GREY, weight=BOLD).move_to([x, 0.05, 0])
-            eggs.add(e)
-            qmarks.add(q)
-
-        # Developing ball of cells (success)
-        ball_pts = [(0, 0), (-0.36, 0.24), (0.36, 0.24), (-0.36, -0.24), (0.36, -0.24), (0, 0.44), (0, -0.44)]
-        ball = VGroup(*[
-            make_cell((xs[4] + dx, 1.05 + dy), rx=0.28, ry=0.25, nuc_r=0.10, stripes="horiz", seed=130 + i, n_contents=0)
-            for i, (dx, dy) in enumerate(ball_pts)
-        ])
-        succ_lab = T("success", size=26, color=CYAN, weight=BOLD).move_to([xs[4], 0.05, 0])
-
-        self.at("many transferred eggs fail", lead=0.1)
-        self.play(FadeIn(eggs), FadeIn(qmarks), FadeIn(ball), run_time=0.8)
-
-        # One normal success brightens and nuclei pulse
-        self.at("one normal success", lead=0.15)
-        self.play(
-            ball.animate.scale(1.18),
-            FadeIn(succ_lab),
-            rate_func=there_and_back,
-            run_time=0.85,
-        )
-
-        # Schematic genetic marker test panel
-        self.at("genetic marker", lead=0.2)
-        panel_ok = RoundedRectangle(corner_radius=0.14, width=4.9, height=1.80,
-                                    stroke_color=CYAN, stroke_width=2.6, fill_color=BG, fill_opacity=0.88).move_to([-2.55, -1.65, 0])
-        div_ok = Line([-2.55, -2.42, 0], [-2.55, -0.88, 0], color=GREY, stroke_width=1.8)
-        h1 = T("donor marker", size=24, color=GOLD, weight=BOLD).move_to([-3.72, -1.16, 0])
-        h2 = T("egg marker", size=24, color=TEXT, weight=BOLD).move_to([-1.38, -1.16, 0])
-        chk = T("✓", size=40, color=CYAN, weight=BOLD).move_to([-3.72, -1.88, 0])
-        none_m = T("—", size=38, color=GREY).move_to([-1.38, -1.88, 0])
-        ok_grp = VGroup(panel_ok, div_ok, h1, h2, chk, none_m)
-        self.play(FadeIn(ok_grp, shift=UP * 0.2), run_time=0.7)
-
-        # Separate failure panel: egg marker detected with RED '?'
-        self.at("surviving egg nucleus", lead=0.2)
-        panel_bad = RoundedRectangle(corner_radius=0.14, width=4.9, height=1.80,
-                                     stroke_color=FAIL, stroke_width=2.6, fill_color=BG, fill_opacity=0.88).move_to([2.95, -1.65, 0])
-        div_bad = Line([2.95, -2.42, 0], [2.95, -0.88, 0], color=GREY, stroke_width=1.8)
-        bh1 = T("donor marker", size=24, color=GOLD, weight=BOLD).move_to([1.78, -1.16, 0])
-        bh2 = T("egg marker", size=24, color=FAIL, weight=BOLD).move_to([4.12, -1.16, 0])
-        bdash = T("—", size=38, color=GREY).move_to([1.78, -1.88, 0])
-        bq = T("?", size=42, color=FAIL, weight=BOLD).move_to([4.12, -1.88, 0])
-        bad_grp = VGroup(panel_bad, div_bad, bh1, bh2, bdash, bq)
-        self.play(FadeIn(bad_grp, shift=UP * 0.2), run_time=0.7)
+        badge = add_badge(self, 3)
+        d = row_world()
+        # the single Rho cell: the first row cell grows back to a flat cell, the others clear
+        grp = VGroup(d["c0"])
+        self.add(*d["cells"], d["labs"], d["d0"], d["d2"])
+        sc = F3.a / slot_cell(0).a
+        self.play(*[FadeOut(d["cells"][i]) for i in (1, 2, 3)], FadeOut(d["labs"]), d["d0"].alpha.animate.set_value(0.0), d["d2"].alpha.animate.set_value(0.0),
+                  grp.animate.rotate(-np.pi / 2, about_point=P3(slot_cell(0).c)).scale(sc, about_point=P3(slot_cell(0).c)).shift(P3(F3.c - slot_cell(0).c)),
+                  run_time=1.2)
+        for k in (1, 2, 3):
+            self.remove(d["cells"][k])
+        self.add(tag())
+        # gauge
+        gx, gb, gh = 5.2, -2.6, 4.8
+        N0, NMAX = 12, 130
+        cnt = ValueTracker(N0)
+        lev = lambda n: 0.25 + 0.72 * (1 - np.exp(-max(n - N0, 0) / 28.0)) if n > N0 else 0.25 * n / N0
+        frame = Rectangle(width=0.6, height=gh).set_stroke(TEXT, 3).move_to([gx, gb + gh / 2, 0])
+        bar = always_redraw(lambda: Rectangle(width=0.5, height=max(0.02, gh * lev(cnt.get_value()))).set_fill(ORANGE, 1).set_stroke(width=0)
+                            .move_to([gx, gb + max(0.02, gh * lev(cnt.get_value())) / 2, 0]))
+        mark = Line([gx - 0.55, gb + gh * 0.25, 0], [gx + 0.55, gb + gh * 0.25, 0]).set_stroke(DOTGREY, 6)
+        nl = T("normal", 28, TEXT).move_to([gx - 1.45, gb + gh * 0.25, 0])
+        self.add(frame, bar, mark, nl)
+        # needle and dots
+        cell = F3
+        u = uvec(20)
+        tipN = np.array([1.3, 0.6])
+        nd = needle(P3(tipN) + u * 1.0, 20, L=2.6, w=0.3, taper=0.9, ndots=4, dotr=0.05)
+        self.add(nd)
+        rng = np.random.default_rng(131)
+        pos = np.tile(tipN, (NMAX, 1)).astype(float)
+        pos[:N0] = cell.sample(N0, rng, 0.8)
+        dd = Swarm(dots(NMAX, 0.08, ORANGE), pos, lambda P: cell.inside(P, 0.9), speed=1.3, seed=131, count=cnt,
+                   v0=rng.normal(size=(NMAX, 2)) * 0.5)
+        self.add(dd)
+        self.play(nd.animate.shift(-u * 1.0), run_time=0.6)
+        self.at("flood a cell")
+        self.play(cnt.animate.set_value(NMAX), nd[2].animate.set_opacity(0.1), run_time=2.9, rate_func=linear)
+        q = T("?", 120, RED, weight=BOLD).move_to(P3(F3.c))
+        q.layout_ok = True
+        self.at("unnatural effects")
+        self.play(FadeIn(q), run_time=0.4)
+        self.wait(0.7)
+        self.play(FadeOut(q), run_time=0.5)
         self.finish()
 
 
-class S15GradFusion(SpokenScene):
-    """Graduate: fuse two DNA-copying cells (white glow = copying); keep glowing vs red 'copying stopped'."""
-
+# =================================================================== s15 block
+class S15GradBlock(Base):
     def construct(self):
-        badge = level_badge(3)
-        tag = scope_tag("schematic")
+        badge = add_badge(self, 3)
+        w = pair_state()
+        self.add(w["L"], w["R"], tag())
+        # blocking-Rac dots with an X on each
+        uR = uvec(78)
+        tipR = np.array([3.9, 0.9])
+        ndR = needle(P3(tipR) + uR * 1.0, 78, L=1.2, w=0.3, taper=0.9, ndots=3, dotr=0.05, dcolor=SKY)
+        self.at("so test the reverse")
+        self.add(ndR)
+        self.play(FadeIn(ndR, shift=uR * 0.5), run_time=0.8)
+        self.at("blocking form")
+        self.play(ndR.animate.shift(-uR * 1.0), run_time=0.5)
+        cnt = ValueTracker(0)
+        rng = np.random.default_rng(141)
+        xs_ = []
+        for _ in range(8):
+            d_ = Dot(radius=0.14, color=SKY)
+            x_ = VGroup(Line(P3((-0.07, -0.07)), P3((0.07, 0.07))), Line(P3((-0.07, 0.07)), P3((0.07, -0.07)))).set_stroke(BG, 3)
+            xs_.append(VGroup(d_, x_))
+        dR = Swarm(xs_, np.tile(tipR, (8, 1)), lambda P: CR.inside(P, 0.88), speed=0.4, seed=141, count=cnt, v0=rng.normal(size=(8, 2)) * 0.4)
+        self.add(dR)
+        lb = T("blocking Rac", 28, SKY).move_to([CR.c[0], -2.35, 0])
+        self.play(cnt.animate.set_value(8), ndR[2].animate.set_opacity(0.1), FadeIn(lb), run_time=0.7, rate_func=linear)
+        self.play(ndR.animate.shift(uR * 1.0), run_time=0.4)
+        # growth signals arrive from outside at both
+        self.at("growth signals")
+        lam = ValueTracker(0.0)
+        S, E = [], []
+        for c in (CL, CR):
+            th = np.linspace(np.radians(20), np.radians(85), 7)
+            for t_ in th:
+                p = c.world([[1.06 * np.cos(t_), 1.06 * np.sin(t_)]])[0]
+                E.append(p)
+                S.append(p + np.array([0.3 * np.cos(t_), 1.5]))
+        sig = Binder([Dot(radius=0.09, color=WHITE_) for _ in E], S, E, lam, wob=0.0)
+        self.add(sig)
+        self.play(lam.animate.set_value(1.0), run_time=0.7, rate_func=linear)
+        # the stain reveals the result
+        fr = CL.frill()
+        self.at("from making ruffles")
+        sL = T("signals alone", 28, TEXT).move_to([CL.c[0], -2.35, 0])
+        sR = T("signals + blocked Rac", 28, TEXT).move_to([CR.c[0], -2.35, 0])
+        self.play(Create(fr), w["L"].rim.animate.set_stroke(GREEN, 5, 1.0), w["R"].rim.animate.set_stroke(GREEN, 3, 0.6),
+                  FadeIn(sL), swap(lb, sR, run_time=0.8), run_time=1.2)
+        self.at("the cells own")
+        s = ValueTracker(0.0)
 
-        c1 = make_cell((-3.2, -0.25), rx=1.10, ry=0.95, nuc_r=0.33, stripes="diag", glow=True, seed=141, n_contents=4)
-        c2 = make_cell((-0.65, -0.25), rx=1.10, ry=0.95, nuc_r=0.33, stripes="horiz", glow=True, seed=142, n_contents=4)
-        c_nei = make_cell((3.65, -0.25), rx=1.10, ry=0.95, nuc_r=0.33, stripes="vert", glow=True, seed=143, n_contents=4)
-        attach_content_drift(c1, speed=0.8)
-        attach_content_drift(c2, speed=0.8)
-        attach_content_drift(c_nei, speed=0.8)
-
-        l_fused = T("copying DNA", size=26, color=COPY_GLOW, weight=BOLD).move_to([-1.92, 1.35, 0])
-        l_nei = T("copying DNA", size=26, color=COPY_GLOW, weight=BOLD).move_to([3.65, 1.35, 0])
-        l_nei_sub = T("unfused neighbor", size=24, color=GREY).move_to([3.65, -1.68, 0])
-        self.add(c1, c2, c_nei, l_fused, l_nei, l_nei_sub, badge, tag)
-
-        # Fuse the pair
-        self.at("fuse two cells", lead=0.1)
-        ft = T("fusion treatment", size=26, color=GOLD, weight=BOLD).move_to([-1.92, -1.68, 0])
-        self.play(FadeIn(ft), run_time=0.45)
-
-        fus_pts = organic_points((-1.92, -0.25), rx=2.05, ry=1.08, n=52, seed=144, amp=0.04)
-        fus_mem = Polygon(*fus_pts, color=CYAN, stroke_width=3.5,
-                            fill_color=CYTO, fill_opacity=0.40).round_corners(0.08).make_smooth()
-        nl = make_nucleus((-2.78, -0.25), radius=0.33, stripes="diag", glow=True)
-        nr = make_nucleus((-1.06, -0.25), radius=0.33, stripes="horiz", glow=True)
-        self.play(
-            ReplacementTransform(VGroup(c1.membrane, c2.membrane), fus_mem),
-            ReplacementTransform(c1.nucleus, nl),
-            ReplacementTransform(c2.nucleus, nr),
-            FadeOut(c1.contents), FadeOut(c2.contents),
-            run_time=1.0,
-        )
-        self.play(FadeOut(ft), run_time=0.3)
-
-        # Both fused nuclei keep copying glow like neighbor
-        self.at("keep copying", lead=0.15)
-        self.play(
-            nl.glow_ring.animate.set_opacity(0.65),
-            nr.glow_ring.animate.set_opacity(0.65),
-            c_nei.nucleus.glow_ring.animate.set_opacity(0.65),
-            rate_func=there_and_back,
-            run_time=0.8,
-        )
-
-        # Schematic failure: fused glow fades, RED outline & 'copying stopped'; neighbor keeps glowing
-        self.at("if they stop", lead=0.15)
-        stopped_lab = T("copying stopped", size=26, color=FAIL, weight=BOLD).move_to([-1.92, 1.35, 0])
-        self.play(
-            nl.glow_ring.animate.set_opacity(0.0),
-            nr.glow_ring.animate.set_opacity(0.0),
-            fus_mem.animate.set_stroke(color=FAIL, width=4.0),
-            swap(l_fused, stopped_lab, run_time=0.65),
-            run_time=1.0,
-        )
+        def mk_hl():
+            v = s.get_value()
+            if v <= 0 or v >= 1:
+                return VMobject()
+            th = np.linspace(2 * np.pi * v - 0.5, 2 * np.pi * v + 0.5, 30)
+            pts = CR.world(np.stack([1.0 * np.cos(th) * CR.edge(th), 1.0 * np.sin(th) * CR.edge(th)], -1))
+            return poly(pts, WHITE_, 9)
+        hl = always_redraw(mk_hl)
+        self.add(hl)
+        self.play(s.animate.set_value(1.0), run_time=1.4, rate_func=linear)
         self.finish()
 
 
-class S16GradEnabled(SpokenScene):
-    """Graduate: three quick schematic vignettes over the dish (cell shape, DNA copying, full instructions)."""
-
+# =================================================================== s16 enabled
+class S16GradEnabled(Base):
     def construct(self):
-        badge = level_badge(3)
-        tag = scope_tag("schematic")
-        dish = VGroup(
-            make_cell((-2.1, 2.25), rx=0.90, ry=0.70, nuc_r=0.24, seed=21, n_contents=4, cyto_opacity=0.20, stroke_width=2.0),
-            make_cell((2.1, 2.15), rx=0.95, ry=0.72, nuc_r=0.25, seed=22, n_contents=4, cyto_opacity=0.20, stroke_width=2.0),
-            make_cell((0.0, -2.75), rx=0.92, ry=0.65, nuc_r=0.22, seed=23, n_contents=4, cyto_opacity=0.20, stroke_width=2.0),
-        ).set_opacity(0.28)
-        for nc in dish:
-            attach_content_drift(nc, speed=0.9)
-        self.add(dish, badge, tag)
-
-        # 1. Cell shape: cell with orange dots whose CYAN edge ruffles
-        self.at("proteins that shape cells", lead=0.2)
-        v1_pts = organic_points((-4.1, -0.15), rx=1.02, ry=0.86, n=48, seed=161, amp=0.11)
-        v1_cell = Polygon(*v1_pts, color=CYAN, stroke_width=3.2, fill_color=CYTO, fill_opacity=0.40).make_smooth()
-        v1_dots = make_random_mol_dots((-4.1, -0.15), 8, r_inner=0.12, r_outer=0.58, color=MOL, dot_r=0.052, seed=162)
-        l1 = T("cell shape", size=28, color=MOL, weight=BOLD).move_to([-4.1, -1.65, 0])
-        g1 = VGroup(v1_cell, v1_dots, l1)
-        self.play(FadeIn(g1, scale=0.85), run_time=0.55)
-
-        # 2. DNA copying: fused cell where first nucleus glows white and second starts glowing
-        self.at("cytoplasmic signal", lead=0.2)
-        v2_pts = organic_points((0.0, -0.15), rx=1.22, ry=0.72, n=44, seed=163, amp=0.04)
-        v2_mem = Polygon(*v2_pts, color=CYAN, stroke_width=3.2, fill_color=CYTO, fill_opacity=0.40).make_smooth()
-        v2_n1 = make_nucleus((-0.58, -0.15), radius=0.26, stripes="diag", glow=True)
-        v2_n2 = make_nucleus((0.58, -0.15), radius=0.26, stripes="horiz", glow=True)
-        v2_n2.glow_ring.set_opacity(0.0)
-        l2 = T("DNA copying", size=28, color=COPY_GLOW, weight=BOLD).move_to([0.0, -1.65, 0])
-        g2 = VGroup(v2_mem, v2_n1, v2_n2, l2)
-        self.play(FadeIn(g2, scale=0.85), run_time=0.55)
-        self.play(v2_n2.glow_ring.animate.set_opacity(0.55), run_time=0.75)
-
-        # 3. Full instructions: donor-patterned nucleus in egg -> small ball of cells
-        self.at("whole animal instructions", lead=0.2)
-        v3_ball = VGroup(*[
-            make_cell((4.1 + dx, -0.15 + dy), rx=0.28, ry=0.26, nuc_r=0.09, stripes="horiz", seed=164 + i, n_contents=0)
-            for i, (dx, dy) in enumerate([(0, 0), (-0.36, 0.22), (0.36, 0.22), (-0.36, -0.22), (0.36, -0.22)])
-        ])
-        l3 = T("full instructions", size=28, color=NUC, weight=BOLD).move_to([4.1, -1.65, 0])
-        g3 = VGroup(v3_ball, l3)
-        self.play(FadeIn(g3, scale=0.85), run_time=0.55)
-
-        self.at("specialized nuclei", lead=0.05)
-        self.wait(0.4)
-        self.play(FadeOut(g1), FadeOut(g2), FadeOut(g3), run_time=0.6)
+        badge = add_badge(self, 3)
+        w = pair_state()
+        for k in "LR":
+            w[k].rim.set_stroke(GREEN, 3, 0.6)
+        fr = CL.frill()
+        w["L"].rim.set_stroke(GREEN, 5, 1.0)
+        sL = T("signals alone", 28, TEXT).move_to([CL.c[0], -2.35, 0])
+        sR = T("signals + blocked Rac", 28, TEXT).move_to([CR.c[0], -2.35, 0])
+        old = VGroup(w["L"], w["R"], fr, sL, sR)
+        self.add(old)
+        cx = [-4.2, -0.4, 3.3]
+        cy = -0.3
+        # 1. a protein passes through the nuclear pore
+        ring = Circle(radius=1.2).set_stroke(PURPLE, 6).set_fill(PURPLE, 0.35).move_to(P3((cx[0], cy)))
+        pore = Rectangle(width=0.22, height=0.4).set_fill(BG, 1).set_stroke(PURPLE, 3).move_to(P3((cx[0] - 1.2, cy)))
+        pr = ValueTracker(0.0)
+        pdot = always_redraw(lambda: Dot(P3((cx[0] - 2.4 + 1.9 * pr.get_value(), cy)), radius=0.14, color=ORANGE))
+        o1 = VGroup(ring, pore)
+        l1 = T("nuclear\nentry", 28, TEXT, line_spacing=0.8).move_to([cx[0], -2.85, 0])
+        self.at("also helped")
+        self.play(AnimationGroup(FadeOut(old, run_time=0.4), Succession(Wait(0.4), AnimationGroup(GrowFromCenter(o1), FadeIn(l1), run_time=0.6))))
+        self.add(pdot)
+        self.at("enter the nucleus")
+        self.play(pr.animate.set_value(1.0), run_time=1.4, rate_func=linear)
+        # 2. oocyte whose nucleus breaks down into chromosomes
+        oo = Circle(radius=1.6).set_stroke(CYAN, 5).set_fill(CYTO, 0.22).move_to(P3((cx[1], cy)))
+        bn = Circle(radius=0.75).set_stroke(PURPLE, 5).set_fill(PURPLE, 0.45).move_to(P3((cx[1] + 0.1, cy + 0.1)))
+        nd2 = needle(P3((cx[1] + 1.1, cy + 0.9)), 30, L=1.6, w=0.25, taper=0.7, ndots=0)
+        rng = np.random.default_rng(151)
+        chs = VGroup(*[RoundedRectangle(corner_radius=0.05, width=0.1, height=0.4).set_fill(PURPLE, 1).set_stroke(width=0)
+                       .rotate(rng.uniform(0, np.pi)).move_to(P3((cx[1] + 0.1, cy + 0.1))) for _ in range(8)])
+        tgt = [(cx[1] + 0.1 + 0.55 * np.cos(a), cy + 0.1 + 0.55 * np.sin(a)) for a in rng.uniform(0, 2 * np.pi, 8)]
+        l2 = T("division\ntrigger", 28, TEXT, line_spacing=0.8).move_to([cx[1], -2.85, 0])
+        self.at("a trigger for")
+        self.play(GrowFromCenter(VGroup(oo, bn)), FadeIn(nd2), FadeIn(l2), run_time=0.8)
+        self.at("division")
+        chs.set_opacity(0)
+        self.add(chs)
+        self.play(bn.animate.set_fill(PURPLE, 0.0).set_stroke(PURPLE, 2, opacity=0.0),
+                  *[c.animate.set_opacity(1.0).move_to(P3(t_)) for c, t_ in zip(chs, tgt)], run_time=0.8)
+        # 3. checkpoint: chromosomes line up at the middle, a gate beside them
+        dc = Circle(radius=1.3).set_stroke(CYAN, 4).set_fill(CYTO, 0.22).move_to(P3((cx[2], cy)))
+        al = ValueTracker(0.0)
+        rng2 = np.random.default_rng(152)
+        sc0 = [(cx[2] + rng2.uniform(-0.8, 0.8), cy + rng2.uniform(-0.8, 0.8)) for _ in range(6)]
+        ch3 = always_redraw(lambda: VGroup(*[RoundedRectangle(corner_radius=0.05, width=0.5, height=0.12).set_fill(PURPLE, 1).set_stroke(width=0)
+                                            .move_to(P3((sc0[k][0] * (1 - al.get_value()) + cx[2] * al.get_value(),
+                                                         sc0[k][1] * (1 - al.get_value()) + (cy + (k - 2.5) * 0.28) * al.get_value()))) for k in range(6)]))
+        gate = VGroup(Line(P3((cx[2] + 1.9, cy - 0.5)), P3((cx[2] + 1.9, cy + 0.6))), Line(P3((cx[2] + 2.3, cy - 0.5)), P3((cx[2] + 2.3, cy + 0.6))),
+                      Line(P3((cx[2] + 1.9, cy + 0.6)), P3((cx[2] + 2.3, cy + 0.6)))).set_stroke(TEXT, 5)
+        l3 = T("checkpoint", 28, TEXT).move_to([cx[2], -2.85, 0])
+        self.at("and a checkpoint")
+        self.play(GrowFromCenter(dc), FadeIn(ch3), FadeIn(gate), FadeIn(l3), run_time=0.8)
+        self.at("chromosome sorting")
+        self.play(al.animate.set_value(1.0), run_time=1.2, rate_func=linear)
+        pdot.clear_updaters()
+        ch3.clear_updaters()
+        rest = VGroup(o1, pdot, l1, oo, bn, chs, nd2, l2, dc, ch3, gate, l3)
+        self.play(AnimationGroup(FadeOut(rest, run_time=0.4), Succession(Wait(0.3), FadeIn(std_cell().build(), run_time=0.4))))
         self.finish()
 
 
-class S17Close(SpokenScene):
-    """Close: corner badge expands to full HopLadder at left; fills all 4 rungs on exact word cues beside College pair."""
-
+# =================================================================== s17 close
+class S17Close(Base):
     def construct(self):
-        badge = level_badge(3)
-        tag = scope_tag("schematic")
+        k = ValueTracker(0.0)
 
-        # Return to top-down College pair on the right half
-        lc = make_topdown_cell((2.15, 0.35), base_r=0.98, scale_val=1.26,
-                               has_mol=True, has_dye=True, nuc_r=0.28, seed=171, show_before=True)
-        rc = make_topdown_cell((5.05, 0.35), base_r=0.98, scale_val=0.96,
-                               has_mol=False, has_dye=True, nuc_r=0.28, seed=172, show_before=True)
-        l_lab = T("molecule + liquid", size=24, color=MOL, weight=BOLD).move_to([2.15, 1.98, 0])
-        r_lab = T("control", size=24, color=CYAN, weight=BOLD).move_to([5.05, 1.98, 0])
-        pair = VGroup(lc, rc, l_lab, r_lab)
-
-        lad = HopLadder(
-            [dict(level="Grade 7"), dict(level="High school"), dict(level="College"), dict(level="Graduate")],
-            here=3,
-            x=-5.85,
-            y_bottom=-2.45,
-            spacing=1.35,
-            text_w=5.0,
-            hex_h=0.72,
-            level_size=22,
-            title_size=26,
-            note_size=22,
-        )
-        self.add(pair, badge, tag)
-
-        # Rung 0: "Change what is inside" on "change"
-        self.at("change", lead=0.0)
-        self.play(FadeOut(badge, run_time=0.2), FadeIn(lad, run_time=0.35))
-        self.play(FadeIn(lad.fill(0, "Change what is inside")), run_time=0.35)
-
-        # Rung 1: "Inject, transfer, or fuse" on "inside"
-        self.at("inside", lead=0.05)
-        self.play(FadeIn(lad.fill(1, "Inject, transfer, or fuse")), run_time=0.35)
-
-        # Rung 2: "Compare what cells do" on "cell"
-        self.at("cell", lead=0.05)
-        self.play(FadeIn(lad.fill(2, "Compare what cells do")), run_time=0.35)
-
-        # Rung 3: "Check delivery and controls" on "it"
-        self.at("it", lead=0.05)
-        self.play(FadeIn(lad.fill(3, "Check delivery and controls")), run_time=0.35)
-
-        # Control label pulses on "control"
-        self.at("control", lead=0.05)
-        self.play(r_lab.animate.scale(1.22), rate_func=there_and_back, run_time=0.45)
-
-        # Treated extra area pulses once on "see what changes"
-        self.at("see what changes", lead=0.05)
-        extra_ring = Annulus(inner_radius=0.98, outer_radius=0.98 * 1.26,
-                             fill_color=MOL, fill_opacity=0.38, stroke_width=0).move_to(lc.center_pt)
-        self.play(FadeIn(extra_ring), rate_func=there_and_back, run_time=0.65)
+        def cd():
+            kk, sc = k.get_value(), 1 - 0.22 * k.get_value()
+            return Cell(C0[0] + (3.4 - C0[0]) * kk, C0[1], A0 * sc, B0 * sc)
+        cellm = always_redraw(lambda: cd().build())
+        one = Swarm([Dot(radius=0.11, color=ORANGE)], [[1.8, -0.35]], lambda P: cd().inside(P, 0.9), speed=0.4, seed=161)
+        u = uvec(NDEG)
+        nd = needle(P3(PM - u[:2] * 0.9), NDEG, L=3.2, w=0.3, taper=1.0, ndots=0)
+        badge = add_badge(self, 3)
+        self.add(cellm, one, nd)
+        lad = HopLadder([dict(level=l, title=t) for l, t in zip(LEVELS, ["A shot for one cell", "A needle crosses the membrane",
+                                                                         "Rho builds cables, Rac ruffles", "Controls and dose keep it honest"])],
+                        here=3, x=-5.7, y_bottom=-2.9, spacing=1.55, text_w=5.1)
+        for t_ in lad.texts:
+            t_.set_opacity(0)
+        lad.save_state()
+        lad.scale(0.38, about_point=lad.get_corner(UL))
+        lad.shift(P3((-6.2, 3.45)) - lad.get_corner(UL))
+        lad.set_opacity(0)
+        tg = tag()
+        self.add(tg)
+        self.at("microinjection")
+        self.remove(badge, badge.name)
+        self.add(lad)
+        self.play(nd.animate.shift(u * 2.0), lad.animate.restore(), k.animate.set_value(1.0), run_time=1.1)
+        self.remove(nd)
+        self.play(lad.texts[0].animate.set_opacity(1.0), run_time=0.3)
+        self.at("what")
+        self.play(lad.texts[1].animate.set_opacity(1.0), run_time=0.4)
+        self.at("does")
+        self.play(lad.texts[2].animate.set_opacity(1.0), run_time=0.4)
+        self.at("putting")
+        self.play(lad.texts[3].animate.set_opacity(1.0), run_time=0.4)
         self.finish()
 
 
 class S18End(EndCard):
-    LINE = "Change what's inside a cell, compare it with a control, and see what changes."
+    LINE = "Microinjection tests what a molecule does\nby putting it inside one living cell and watching."
