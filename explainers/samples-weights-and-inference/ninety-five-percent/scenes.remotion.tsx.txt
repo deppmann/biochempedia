@@ -1,0 +1,1589 @@
+// ===== data.ts =====
+export const TRUE_VALUE = 55;
+export const X = (v: number): number => 310 + (v - 35) * 40;
+export const LINE_X = X(TRUE_VALUE);
+export const HW = (v: number): number => 196 * Math.sqrt(((v / 100) * (1 - v / 100)) / 100);
+export const catches = (v: number): boolean => Math.abs(v - TRUE_VALUE) <= HW(v);
+
+export function assert(ok: boolean, what: string): void {
+  if (!ok) throw new Error("film data: " + what);
+}
+
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// The twenty handfuls; the three made by hand (60, 52, 57) come first.
+export const HANDFULS = [60, 52, 57, 55, 49, 58, 63, 54, 51, 56, 59, 47, 55, 61, 53, 50, 44, 57, 62, 54];
+export const MISS_ROW = HANDFULS.indexOf(44);
+assert(HANDFULS.length === 20, "twenty handfuls");
+assert(HANDFULS.filter(catches).length === 19, "exactly nineteen catch");
+assert(HANDFULS.filter((v) => !catches(v)).join() === "44", "only 44 misses");
+for (const v of HANDFULS) assert((X(v - HW(v)) <= LINE_X && LINE_X <= X(v + HW(v))) === catches(v), "ring drawn agrees with data");
+
+export const rowY = (i: number): number => 150 + i * 39.5;
+
+function draw(rand: () => number): number {
+  let k = 0;
+  for (let i = 0; i < 100; i++) if (rand() < TRUE_VALUE / 100) k++;
+  return k;
+}
+
+function seededSet(n: number, misses: number, firstSeed: number): number[] {
+  for (let seed = firstSeed; seed < firstSeed + 20000; seed++) {
+    const rand = mulberry32(seed);
+    const vals = Array.from({ length: n }, () => draw(rand));
+    if (vals.every((v) => v >= 44 && v <= 65) && vals.filter((v) => !catches(v)).length === misses) return vals;
+  }
+  throw new Error("no seeded set found");
+}
+
+// Eighty more handfuls, so that of all hundred exactly ninety-five catch.
+export const EXTRA = seededSet(80, 4, 11);
+assert([...HANDFULS, ...EXTRA].filter(catches).length === 95, "95 of 100 catch");
+export const EXTRA_Y = (k: number): number => 140 + k * (775 / 79);
+export const EXTRA_ORDER: number[] = (() => {
+  const rand = mulberry32(77);
+  const a = Array.from({ length: 80 }, (_, i) => i);
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+})();
+
+// Other sets of twenty, for "no misses, or two or three".
+export const SET_NONE = seededSet(20, 0, 500);
+export const SET_TWO = seededSet(20, 2, 900);
+export const SET_THREE = seededSet(20, 3, 1300);
+
+export function shuffledColors(n: number, red: number, seed: number): boolean[] {
+  const rand = mulberry32(seed);
+  const a = Array.from({ length: n }, (_, i) => i < red);
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// The pile in the jar: 260 beads, 143 red (55 of every 100), filled from the bottom up.
+export const PILE: { x: number; y: number; red: boolean }[] = (() => {
+  const rand = mulberry32(5);
+  const red = shuffledColors(260, 143, 21);
+  const out: { x: number; y: number; red: boolean }[] = [];
+  for (let row = 0; out.length < 260; row++) {
+    const y = 800 - row * 21;
+    const offset = row % 2 ? 11 : 0;
+    for (let c = 0; c < 15 && out.length < 260; c++) {
+      const x = 1243 + offset + c * 23 + (rand() - 0.5) * 7;
+      const nx = (x - 1410) / 185;
+      const sag = 24 * Math.sqrt(Math.max(0, 1 - nx * nx)) - 8;
+      out.push({ x, y: y + sag + (rand() - 0.5) * 6, red: red[out.length] });
+    }
+  }
+  return out;
+})();
+assert(PILE.filter((b) => b.red).length === 143, "55 of every 100 in the jar");
+
+// ===== jar.tsx =====
+import React from "react";
+import { clamp, easeInOutCubic, fadeOut, lerp, progress, useScene } from "../../engine/src";
+import { PILE, mulberry32 } from "./data";
+import { Bead } from "./parts";
+import { SvgImg } from "./svgimg";
+
+export const BEAD_D = 31;
+export const MOUTH = { x: 1410, y: 345 };
+
+export interface Placed {
+  x: number;
+  y: number;
+  red: boolean;
+  gray?: number;
+  key: string;
+}
+
+/** The beads in the jar, with the painted glass laid back over them (only where beads are). */
+export const JarBeads: React.FC<{ beads: Placed[]; op?: number; id?: string }> = ({ beads, op = 1, id = "glass" }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.003 || beads.length === 0) return null;
+  const inGlass = beads.filter((b) => b.y > 390 && b.x > 1215 && b.x < 1605);
+  return (
+    <g opacity={clamp(op)}>
+      {beads.map((b) => (
+        <Bead key={b.key} x={b.x} y={b.y} d={BEAD_D} red={b.red} gray={b.gray} shadow={false} />
+      ))}
+      <clipPath id={id}>
+        {inGlass.map((b) => (
+          <circle key={b.key} cx={b.x} cy={b.y} r={BEAD_D * 0.47} />
+        ))}
+      </clipPath>
+      <g clipPath={`url(#${id})`} style={{ mixBlendMode: "multiply" }} opacity={0.6}>
+        <SvgImg href={mediaSrc("jar.jpg")!} x={0} y={0} width={1920} height={1080} />
+      </g>
+    </g>
+  );
+};
+
+// Filling, timed in s03 frames (negative frames lie in s02): bead k is in its place at landAt(k).
+export const landAt = (k: number): number => -60 + k * 1.04;
+const FALL = 18;
+const jitter = (() => {
+  const rand = mulberry32(31);
+  return PILE.map(() => ({ x: (rand() - 0.5) * 60, ph: rand() * Math.PI * 2, r: 0.5 + rand() * 0.5 }));
+})();
+
+export function pileAt(t: number, swirl = 0, frameNow = 0): Placed[] {
+  const out: Placed[] = [];
+  PILE.forEach((b, k) => {
+    const start = landAt(k) - FALL;
+    if (t < start) return;
+    const p = clamp((t - start) / FALL);
+    const j = jitter[k];
+    const sw = swirl * 9 * j.r;
+    let x = b.x + Math.cos(frameNow * 0.33 + j.ph) * sw;
+    let y = b.y + Math.sin(frameNow * 0.33 + j.ph) * sw * 0.7;
+    if (p < 1) {
+      x = lerp(MOUTH.x + j.x, b.x, p);
+      y = lerp(-40, b.y, p * p);
+    }
+    out.push({ x, y, red: b.red, key: "p" + k });
+  });
+  return out;
+}
+
+// The inside of the painted glass, below the rim.
+const GLASS =
+  "M 1220 394 C 1211 406 1207 422 1207 450 L 1208 786 C 1212 826 1300 846 1410 846 C 1524 846 1608 826 1612 786 L 1613 450 C 1613 422 1607 406 1598 394 C 1520 408 1300 408 1220 394 Z";
+
+const PUFFS: [number, number, number, number, number][] = [
+  [1290, 520, 90, 60, 0.75],
+  [1500, 590, 100, 70, 0.6],
+  [1370, 690, 120, 55, 0.65],
+  [1540, 760, 70, 50, 0.55],
+  [1260, 790, 80, 45, 0.5],
+  [1450, 470, 110, 45, 0.6],
+];
+
+/** The glass turns milky (nobody can see the mixture); the painted outline and highlights stay in front. */
+export const JarFog: React.FC<{ op: number }> = ({ op }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.003) return null;
+  const painted = <SvgImg href={mediaSrc("jar.jpg")!} x={0} y={0} width={1920} height={1080} />;
+  return (
+    <g opacity={clamp(op)}>
+      <clipPath id="fogGlass">
+        <path d={GLASS} />
+      </clipPath>
+      <filter id="fogSoft" x="-20%" y="-20%" width="140%" height="140%">
+        <feGaussianBlur stdDeviation="6" />
+      </filter>
+      <mask id="fogMask" maskUnits="userSpaceOnUse" x={1180} y={360} width={460} height={520}>
+        <path d={GLASS} fill="#fff" stroke="#fff" strokeWidth={14} filter="url(#fogSoft)" />
+      </mask>
+      <radialGradient id="milk" cx="0.45" cy="0.45" r="0.66">
+        <stop offset="0" stopColor="#fffdf8" />
+        <stop offset="0.7" stopColor="#f8f4ea" />
+        <stop offset="1" stopColor="#e9e2d2" />
+      </radialGradient>
+      <g clipPath="url(#fogGlass)">
+        <g mask="url(#fogMask)">
+          <rect x={1190} y={380} width={440} height={480} fill="url(#milk)" />
+          {/* the heap as one colourless mass: the jar is still full, the mixture cannot be read */}
+          <g style={{ filter: "blur(10px)" }} opacity={0.5}>
+            {PILE.map((b, k) => (
+              <circle key={k} cx={b.x} cy={b.y} r={BEAD_D * 0.56} fill="#c3ac84" />
+            ))}
+          </g>
+          <g style={{ filter: "blur(24px)" }} fill="#fffaf0">
+            {PUFFS.map(([cx, cy, rx, ry, o]) => (
+              <ellipse key={`${cx}-${cy}`} cx={cx} cy={cy} rx={rx} ry={ry} opacity={o} />
+            ))}
+          </g>
+          {/* only the glass's own edges and base: the table seen through clear glass must not show */}
+          <mask id="fogEdges" maskUnits="userSpaceOnUse" x={1180} y={360} width={460} height={520}>
+            <g filter="url(#fogSoft)">
+              <path d={GLASS} fill="none" stroke="#fff" strokeWidth={48} />
+              <ellipse cx={1410} cy={800} rx={182} ry={42} fill="#fff" />
+            </g>
+          </mask>
+          {/* the blend sits on the masked group: a masked group is isolated, so a blend inside it would do nothing */}
+          <g mask="url(#fogEdges)" style={{ mixBlendMode: "multiply" }} opacity={0.75}>
+            <g style={{ filter: "grayscale(1) brightness(1.05) contrast(2.2)" }}>{painted}</g>
+          </g>
+          <g style={{ mixBlendMode: "screen", filter: "grayscale(1) brightness(0.54) contrast(6)" }} opacity={0.4}>
+            {painted}
+          </g>
+        </g>
+      </g>
+    </g>
+  );
+};
+
+/** s03: a real survey (the glass clouds over), and a few beads drawn out. */
+export const s03Cover = (frame: number, fReal: number, fWhy: number, end: number) => ({
+  fog: easeInOutCubic(progress(frame, fReal - 6, 30)),
+  out: progress(frame, fWhy - 6, 24),
+  back: progress(frame, end - 26, 22),
+  label: fadeOut(frame, fReal - 14, 10),
+});
+
+// ===== parts.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { clamp, useScene } from "../../engine/src";
+import { LINE_X, X } from "./data";
+import { SvgImg } from "./svgimg";
+
+export const INK = "#3b2a1a";
+export const BLUE = "#1d3a8a";
+export const MISS = "#a84a32";
+export const FONT = "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+export interface Cam {
+  s: number;
+  tx: number;
+  ty: number;
+}
+export const FLAT: Cam = { s: 1, tx: 0, ty: 0 };
+export const mixCam = (a: Cam, b: Cam, t: number): Cam => ({
+  s: a.s + (b.s - a.s) * t,
+  tx: a.tx + (b.tx - a.tx) * t,
+  ty: a.ty + (b.ty - a.ty) * t,
+});
+export const sx = (c: Cam, x: number): number => c.s * x + c.tx;
+export const sy = (c: Cam, y: number): number => c.s * y + c.ty;
+export const camT = (c: Cam): string => `matrix(${c.s} 0 0 ${c.s} ${c.tx} ${c.ty})`;
+
+export const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ overflow: "hidden", backgroundColor: "#f4ecdc" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+/** `up` 0..1 looks up from the table to the bare wall above it; `cam` moves the painting with the world. */
+export const Plate: React.FC<{ file: "table.jpg" | "jar.jpg"; op?: number; up?: number; cam?: Cam }> = ({ file, op = 1, up = 0, cam = FLAT }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.003) return null;
+  return (
+    <Img
+      data-background="true"
+      src={mediaSrc(file)!}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 1920,
+        height: 1080,
+        opacity: clamp(op),
+        transformOrigin: "0 0",
+        transform: `matrix(${cam.s}, 0, 0, ${cam.s}, ${cam.tx}, ${cam.ty}) translate(960px, 0px) scale(${1 + 0.27 * clamp(up)}) translate(-960px, 0px)`,
+      }}
+    />
+  );
+};
+
+export const Svg: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", left: 0, top: 0, overflow: "hidden" }}
+    >
+      <g transform="translate(-3000 -3000)">
+        <SvgImg id="beadRed" href={mediaSrc("bead_rust.png")!} x={-50} y={-50} width={100} height={100} />
+        <SvgImg id="beadCream" href={mediaSrc("bead_cream.png")!} x={-50} y={-50} width={100} height={100} />
+      </g>
+      <defs>
+        <linearGradient id="ringGold" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#f4dc95" />
+          <stop offset="0.45" stopColor="#c9972f" />
+          <stop offset="0.75" stopColor="#e0b34a" />
+          <stop offset="1" stopColor="#8d621d" />
+        </linearGradient>
+        <radialGradient id="mist">
+          <stop offset="0" stopColor="#f3eddf" stopOpacity="0.98" />
+          <stop offset="0.55" stopColor="#f3eddf" stopOpacity="0.9" />
+          <stop offset="1" stopColor="#f6f0e2" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      {children}
+    </svg>
+  );
+};
+
+export const Bead: React.FC<{
+  x: number;
+  y: number;
+  d: number;
+  red: boolean;
+  op?: number;
+  counted?: string;
+  shadow?: boolean;
+  gray?: number;
+}> = ({ x, y, d, red, op = 1, counted, shadow = true, gray = 0 }) => {
+  if (op <= 0.003) return null;
+  return (
+    <g transform={`translate(${x} ${y})`} opacity={clamp(op)} data-counted={counted}>
+      {shadow ? <ellipse cx={d * 0.08} cy={d * 0.4} rx={d * 0.44} ry={d * 0.15} fill="#6b4a26" opacity={0.2} /> : null}
+      <g style={gray > 0 ? { filter: `grayscale(${gray}) sepia(${0.25 * gray}) brightness(${1 + 0.08 * gray})` } : undefined}>
+        <use href={red ? "#beadRed" : "#beadCream"} transform={`scale(${d / 100})`} />
+      </g>
+      {gray > 0.5 ? (
+        <line x1={-d * 0.28} y1={d * 0.28} x2={d * 0.28} y2={-d * 0.28} stroke="#3f352c" strokeWidth={2} opacity={gray} />
+      ) : null}
+    </g>
+  );
+};
+
+const stadium = (x0: number, x1: number, top: number, bot: number, rx: number): string => {
+  const r = Math.max(0.5, Math.min(rx, (x1 - x0) / 2));
+  const ry = (bot - top) / 2;
+  return `M ${x0 + r} ${top} H ${x1 - r} A ${r} ${ry} 0 0 1 ${x1 - r} ${bot} H ${x0 + r} A ${r} ${ry} 0 0 1 ${x0 + r} ${top} Z`;
+};
+
+/** A gold ring lying flat: its width from x0 to x1 is the range. */
+export const Ring: React.FC<{
+  x0: number;
+  x1: number;
+  y: number;
+  h: number;
+  miss?: number;
+  op?: number;
+  counted?: string;
+}> = ({ x0, x1, y, h, miss = 0, op = 1, counted }) => {
+  if (op <= 0.003 || x1 - x0 < 2) return null;
+  const top = y - h / 2;
+  const bot = y + h / 2;
+  const t1 = Math.max(3.5, h * 0.13);
+  const t2 = Math.max(6, h * 0.22);
+  const side = Math.min(t2 + 2, (x1 - x0) / 4);
+  const rx = h * 0.95;
+  const outer = stadium(x0, x1, top, bot, rx);
+  const inner = stadium(x0 + side, x1 - side, top + t1, bot - t2, rx - side);
+  return (
+    <g opacity={clamp(op)} data-counted={counted}>
+      <path d={`${outer} ${inner}`} fillRule="evenodd" fill="url(#ringGold)" stroke="#7a5318" strokeWidth={1.4} />
+      <line
+        x1={x0 + Math.min(rx, (x1 - x0) / 2) * 0.8}
+        x2={x1 - Math.min(rx, (x1 - x0) / 2) * 0.8}
+        y1={bot - t2 * 0.6}
+        y2={bot - t2 * 0.6}
+        stroke="#fff0bd"
+        strokeWidth={Math.max(1.5, h * 0.05)}
+        strokeLinecap="round"
+        opacity={0.85}
+      />
+      {miss > 0.003 ? (
+        <path d={stadium(x0 - 3, x1 + 3, top - 3, bot + 3, rx + 3)} fill="none" stroke={MISS} strokeWidth={6} opacity={miss} />
+      ) : null}
+    </g>
+  );
+};
+
+export const NumberLine: React.FC<{ y: number; draw?: number }> = ({ y, draw = 1 }) => {
+  if (draw <= 0.003) return null;
+  const a = X(35.5);
+  const b = a + (X(73) - a) * clamp(draw);
+  return (
+    <g stroke={INK} strokeLinecap="round">
+      <line x1={a} x2={b} y1={y} y2={y} strokeWidth={6} />
+      {[40, 50, 60, 70].map((v) =>
+        X(v) <= b ? <line key={v} x1={X(v)} x2={X(v)} y1={y - 15} y2={y + 15} strokeWidth={6} /> : null
+      )}
+    </g>
+  );
+};
+
+export const TickLabels: React.FC<{ y: number; cam?: Cam; op?: number; draw?: number; drop?: number }> = ({ y, cam = FLAT, op = 1, draw = 1, drop = 47 }) => (
+  <>
+    {[40, 50, 60, 70].map((v) => (
+      <Label
+        key={v}
+        x={sx(cam, X(v))}
+        y={sy(cam, y) + drop}
+        op={op * clamp((X(35.5) + (X(73) - X(35.5)) * draw - X(v)) / 60)}
+        fixed="axis number"
+      >
+        {String(v)}
+      </Label>
+    ))}
+  </>
+);
+
+export const TrueLine: React.FC<{ y0: number; y1: number; op?: number; w?: number }> = ({ y0, y1, op = 1, w = 8 }) =>
+  op > 0.003 && y1 > y0 + 1 ? (
+    <line x1={LINE_X} x2={LINE_X} y1={y0} y2={y1} stroke={BLUE} strokeWidth={w} strokeLinecap="round" opacity={clamp(op)} />
+  ) : null;
+
+export const Label: React.FC<{
+  x: number;
+  y: number;
+  op?: number;
+  align?: "center" | "left" | "right";
+  size?: number;
+  color?: string;
+  fixed?: string;
+  children: React.ReactNode;
+}> = ({ x, y, op = 1, align = "center", size = 46, color = INK, fixed, children }) => {
+  if (op <= 0.01) return null;
+  const h = Math.round(size * 1.18);
+  return (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y - h / 2,
+        transform: align === "center" ? "translateX(-50%)" : align === "right" ? "translateX(-100%)" : undefined,
+        fontFamily: FONT,
+        fontSize: size,
+        lineHeight: `${h}px`,
+        fontWeight: 700,
+        color,
+        whiteSpace: "nowrap",
+        opacity: clamp(op),
+        textShadow: "0 0 8px rgba(252,247,235,0.95)",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+export const Leader: React.FC<{ x1: number; y1: number; x2: number; y2: number; op?: number }> = ({ x1, y1, x2, y2, op = 1 }) =>
+  op > 0.01 ? (
+    <g opacity={clamp(op)}>
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={INK} strokeWidth={2.5} />
+      <circle cx={x2} cy={y2} r={5} fill={INK} />
+    </g>
+  ) : null;
+
+// ===== rows.tsx =====
+import React from "react";
+import { clamp, easeOutCubic, progress } from "../../engine/src";
+import { EXTRA, EXTRA_ORDER, EXTRA_Y, HANDFULS, HW, X, catches, rowY } from "./data";
+import { Bead, MISS, Ring } from "./parts";
+
+export const ROW_H = 32;
+export const ringX = (v: number): [number, number] => [X(v - HW(v)), X(v + HW(v))];
+
+/** One handful's ring with its rust bead at the handful's own number. */
+export const HandRing: React.FC<{
+  v: number;
+  y: number;
+  h?: number;
+  op?: number;
+  miss?: number;
+  grow?: number;
+  bead?: number;
+  counted?: string;
+}> = ({ v, y, h = ROW_H, op = 1, miss = 0, grow = 1, bead = 24, counted }) => {
+  const [a, b] = ringX(v);
+  const c = X(v);
+  const g = clamp(grow);
+  return (
+    <g opacity={clamp(op)}>
+      <Ring x0={c + (a - c) * g} x1={c + (b - c) * g} y={y} h={h} miss={miss} counted={counted} />
+      <Bead x={c} y={y} d={bead} red />
+    </g>
+  );
+};
+
+export const coveredSway = (i: number, globalFrame: number): number => Math.sin(globalFrame / 22 + i * 0.8) * 2.5;
+
+/** A place still covered: a strip of paper, the same for every row. */
+export const Cover: React.FC<{ i: number; op: number; dx: number }> = ({ i, op, dx }) =>
+  op > 0.003 ? (
+    <g opacity={clamp(op)} transform={`translate(${dx} 0)`}>
+      <rect x={563} y={rowY(i) - 11} width={860} height={26} rx={12} fill="#7a5a30" opacity={0.14} />
+      <rect x={560} y={rowY(i) - 14} width={860} height={26} rx={12} fill="#e6d8bb" stroke="#bda577" strokeWidth={1.5} />
+    </g>
+  ) : null;
+
+// The twenty, as they lie once all are down. `land` gives each row's landing frame (rows 3..19).
+export const Twenty: React.FC<{ frame: number; land?: (i: number) => number; miss?: number; countMain?: boolean }> = ({
+  frame,
+  land,
+  miss = 1,
+  countMain = false,
+}) => (
+  <>
+    {HANDFULS.map((v, i) => {
+      const t = land && i >= 3 ? land(i) : -100;
+      const p = progress(frame, t - 9, 9);
+      if (p <= 0) return null;
+      const landed = frame >= t;
+      const tag = landed && catches(v) ? (countMain ? "caught r95" : "r95") : landed && countMain ? "missed" : undefined;
+      return (
+        <HandRing
+          key={i}
+          v={v}
+          y={rowY(i) - 34 * (1 - easeOutCubic(p))}
+          op={landed ? 1 : p * 0.9}
+          miss={catches(v) ? 0 : miss}
+          counted={tag}
+        />
+      );
+    })}
+  </>
+);
+
+export const extraLand = (k: number): number => 8 + k * 4.4;
+
+/** Eighty thin rings behind the twenty; `g` counts frames since they began to fall. */
+export const Extras: React.FC<{ g: number; grown?: number[] }> = ({ g, grown }) => {
+  let missSeen = 0;
+  return (
+    <>
+      {EXTRA_ORDER.map((idx, k) => {
+        const v = EXTRA[idx];
+        const hit = catches(v);
+        const missIndex = hit ? -1 : missSeen++;
+        const p = progress(g, extraLand(k) - 10, 10);
+        if (p <= 0) return null;
+        const landed = g >= extraLand(k);
+        const y = EXTRA_Y(idx) - 46 * (1 - easeOutCubic(p));
+        const [a, b] = ringX(v);
+        const big = !hit && grown ? easeOutCubic(grown[missIndex] ?? 0) : 0;
+        const h = 13 + 19 * big;
+        const d = `M ${a + h / 2} ${y - h / 2} H ${b - h / 2} A ${h / 2} ${h / 2} 0 0 1 ${b - h / 2} ${y + h / 2} H ${a + h / 2} A ${h / 2} ${h / 2} 0 0 1 ${a + h / 2} ${y - h / 2} Z`;
+        return (
+          <path
+            key={k}
+            d={d}
+            fill="none"
+            stroke={hit ? "#c29a48" : MISS}
+            strokeWidth={hit ? 2.6 : 4 + 4 * big}
+            opacity={landed ? 1 : p * 0.9}
+            data-counted={landed && hit ? "r95" : undefined}
+          />
+        );
+      })}
+    </>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import { HANDFULS, HW, LINE_X,MISS_ROW, PILE, SET_NONE, SET_THREE, SET_TWO, X, assert, catches, mulberry32, rowY, shuffledColors } from "./data";
+import { JarBeads, JarFog, MOUTH, pileAt, s03Cover, type Placed } from "./jar";
+import {
+  Bead,
+  FLAT,
+  INK,
+  Label,
+  Leader,
+  MISS,
+  NumberLine,
+  Plate,
+  Ring,
+  Stage,
+  Svg,
+  TickLabels,
+  TrueLine,
+  camT,
+  mixCam,
+  sx,
+  sy,
+  type Cam,
+} from "./parts";
+import { Cover, Extras, HandRing, ROW_H, Twenty, coveredSway, ringX } from "./rows";
+
+const ease = (frame: number, start: number, dur: number): number => easeInOutCubic(progress(frame, start, dur));
+const S02_FRAMES = 404;
+const Q: React.FC<{ x: number; y: number; op: number; size?: number }> = ({ x, y, op, size = 130 }) => (
+  <Label x={x} y={y} op={op} size={size}>
+    ?
+  </Label>
+);
+
+// ---------------------------------------------------------------- s01: the survey's one number and its range
+const CROWD = (() => {
+  const rand = mulberry32(9);
+  const red = shuffledColors(100, 55, 4);
+  const pts = Array.from({ length: 100 }, (_, i) => {
+    const row = i % 3;
+    const col = Math.floor(i / 3);
+    return { x: 320 + col * 38 + row * 9 + (rand() - 0.5) * 4, y: 890 + row * 37 + (rand() - 0.5) * 4 };
+  });
+  return pts.map((p, i) => ({ ...p, red: red[i] }));
+})();
+// Where each bead goes when those who said yes gather apart from the others.
+const SORTED: { x: number; y: number }[] = (() => {
+  let yes = 0;
+  let no = 0;
+  return CROWD.map((b) => {
+    const n = b.red ? yes++ : no++;
+    const row = n % 3;
+    return { x: (b.red ? 220 : 1100) + Math.floor(n / 3) * 38 + row * 9, y: 890 + row * 37 };
+  });
+})();
+const CHOSEN = CROWD.findIndex((b) => b.red);
+const CROWD_D = 37;
+
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+  const fAbout = at("About");
+  const fYes = at("said yes");
+  const fPct = at("report also", { offsetSec: 0.1 });
+  const fFrom = at("from about");
+  const fWhat = at("of what", { offsetSec: -0.9 });
+  const zoom = 1 + 0.12 * ease(frame, fWhat - 20, 50);
+  const cam: Cam = { s: zoom, tx: 1122 * (1 - zoom), ty: 640 * (1 - zoom) };
+  const draw = ease(frame, fAbout, 34);
+
+  const vx = X(55.3);
+  const from = CROWD[CHOSEN];
+  const up = ease(frame, fAbout, 26);
+  const down = progress(frame, fAbout + 28, Math.max(8, fYes - fAbout - 14));
+  const bx = lerp(from.x, vx, up);
+  const by = frame < fAbout + 28 ? lerp(from.y, 440, up) : lerp(440, 640, down * down);
+
+  const ringIn = fadeIn(frame, fPct, 10);
+  const widen = ease(frame, fFrom, 50);
+  const half = lerp(72, 100, widen);
+  const mid = (X(52.8) + X(57.8)) / 2;
+  const slideIn = ease(frame, fPct, 42);
+  const ringX0 = lerp(1760, mid, slideIn);
+  const sort = ease(frame, fYes + 6, 64);
+
+  return (
+    <Stage>
+      <Plate file="table.jpg" cam={cam} />
+      <Svg>
+        <g transform={camT(cam)}>
+          <NumberLine y={640} draw={draw} />
+          {CROWD.map((b, i) => {
+            if (i === CHOSEN && frame >= fAbout) return null;
+            const t = progress(frame + 9, (99 - i) * 1.6, 42);
+            if (t <= 0) return null;
+            const goal = SORTED[i];
+            return (
+              <Bead key={i} x={lerp(lerp(-60, b.x, easeOutCubic(t)), goal.x, sort)} y={lerp(b.y, goal.y, sort)} d={CROWD_D} red={b.red} />
+            );
+          })}
+          <Ring x0={ringX0 - half} x1={ringX0 + half} y={640} h={70} op={ringIn} />
+          {frame >= fAbout ? <Bead x={bx} y={by} d={lerp(CROWD_D, 46, up)} red shadow={false} /> : null}
+          <Leader x1={1122} y1={526} x2={1122} y2={598} op={fadeIn(frame, fPct + 40, 10)} />
+        </g>
+      </Svg>
+      <TickLabels y={640} cam={cam} draw={draw} drop={68} />
+      <Label x={sx(cam, 960)} y={sy(cam, 300)} op={fadeIn(frame, fYes, 10)} fixed="study value spoken by the narrator">
+        Survey, 2023: 55% said yes
+      </Label>
+      <Label x={sx(cam, 1122)} y={sy(cam, 496)} op={fadeIn(frame, fPct + 40, 10)} fixed="name of the interval">
+        95 percent interval
+      </Label>
+      <Q x={sx(cam, 1390)} y={sy(cam, 545)} op={fadeIn(frame, fWhat, 10)} />
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------- s02: a wide field, a few asked by luck
+const FIELD = (() => {
+  const rand = mulberry32(17);
+  const red = shuffledColors(300, 165, 8);
+  return Array.from({ length: 300 }, (_, i) => ({
+    x: 345 + (i % 25) * 50 + (rand() - 0.5) * 14,
+    y: 165 + Math.floor(i / 25) * 58 + (rand() - 0.5) * 14,
+    red: red[i],
+  }));
+})();
+const SWAPS: [number, number][] = (() => {
+  const rand = mulberry32(23);
+  const used = new Set<number>();
+  const out: [number, number][] = [];
+  while (out.length < 34) {
+    const a = Math.floor(rand() * 300);
+    const b = a + 1;
+    if (a % 25 === 24 || used.has(a) || used.has(b) || FIELD[a].red === FIELD[b].red) continue;
+    used.add(a);
+    used.add(b);
+    out.push([a, b]);
+  }
+  return out;
+})();
+const NOT_ASKED = 4 * 25 + 24;
+const pick = (seed: number, must: number, avoid: Set<number>): number[] => {
+  const rand = mulberry32(seed);
+  const out = [must];
+  while (out.length < 20) {
+    const i = Math.floor(rand() * 300);
+    if (!out.includes(i) && !avoid.has(i) && i !== NOT_ASKED) out.push(i);
+  }
+  return out;
+};
+const ASKED_A = pick(41, 5 * 25, new Set([7 * 25]));
+const ASKED_B = pick(52, 7 * 25, new Set(ASKED_A));
+
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const fAsks = at("asks only");
+  const fWhich = at("which ones");
+  const fLeave = at("To see it");
+  const change = ease(frame, fLeave + 6, 40);
+  const fieldOp = 1 - ease(frame, fLeave + 4, 30);
+  const liftA = ease(frame, fAsks, 14) * (1 - ease(frame, fWhich - 6, 12));
+  const liftB = ease(frame, fWhich + 6, 14);
+
+  const pos = FIELD.map((b) => ({ x: b.x, y: b.y }));
+  SWAPS.forEach(([a, b], n) => {
+    const t = ease(frame, n * 1.1, 24);
+    const arc = Math.sin(t * Math.PI) * 26;
+    pos[a] = { x: lerp(FIELD[a].x, FIELD[b].x, t), y: lerp(FIELD[a].y, FIELD[b].y, t) - arc };
+    pos[b] = { x: lerp(FIELD[b].x, FIELD[a].x, t), y: lerp(FIELD[b].y, FIELD[a].y, t) + arc };
+  });
+  const lifted = new Map<number, number>();
+  ASKED_A.forEach((i) => liftA > 0.01 && lifted.set(i, liftA));
+  ASKED_B.forEach((i) => liftB > 0.01 && lifted.set(i, liftB));
+  const order = FIELD.map((_, i) => i).sort((a, b) => (lifted.get(a) ?? 0) - (lifted.get(b) ?? 0));
+
+  const labA = fadeIn(frame, fAsks + 6, 8) * fadeOut(frame, fWhich - 10, 8);
+  const labB = fadeIn(frame, fWhich + 18, 8);
+  const labOff = fadeOut(frame, fLeave - 4, 10);
+  const pA = pos[ASKED_A[0]];
+  const pB = pos[ASKED_B[0]];
+  const pN = pos[NOT_ASKED];
+
+  return (
+    <Stage>
+      <Plate file="table.jpg" />
+      <Plate file="jar.jpg" op={change} />
+      <Svg>
+        {fieldOp > 0.003 ? (
+          <g opacity={fieldOp}>
+            {order.map((i) => {
+              const l = lifted.get(i) ?? 0;
+              const x = pos[i].x;
+              const y = pos[i].y - 18 * l;
+              return (
+                <g key={i}>
+                  {l > 0.01 ? <circle cx={x} cy={y} r={29} fill="#ffe98f" opacity={0.85 * l} stroke={INK} strokeWidth={3} /> : null}
+                  <Bead x={x} y={y} d={30 + 12 * l} red={FIELD[i].red} />
+                </g>
+              );
+            })}
+            <Leader x1={256} y1={pA.y - 18} x2={pA.x - 32} y2={pA.y - 18} op={labA} />
+            <Leader x1={256} y1={pB.y - 18} x2={pB.x - 32} y2={pB.y - 18} op={labB * labOff} />
+            <Leader x1={1596} y1={pN.y} x2={pN.x + 17} y2={pN.y} op={fadeIn(frame, fAsks + 24, 8) * labOff} />
+          </g>
+        ) : null}
+        <JarBeads beads={pileAt(frame - S02_FRAMES)} />
+      </Svg>
+      <Label x={244} y={pA.y - 18} align="right" op={labA}>
+        Asked
+      </Label>
+      <Label x={244} y={pB.y - 18} align="right" op={labB * labOff}>
+        Asked
+      </Label>
+      <Label x={1608} y={pN.y} align="left" op={fadeIn(frame, fAsks + 24, 8) * labOff}>
+        Not asked
+      </Label>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s03: the jar we filled
+const DRAWN = Array.from({ length: 12 }, (_, i) => ({ x: 900 + (i % 6) * 36 + (i > 5 ? 17 : 0), y: 838 + (i > 5 ? 26 : 0), red: [1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0][i] === 1 }));
+const arcPoint = (a: { x: number; y: number }, c: { x: number; y: number }, b: { x: number; y: number }, t: number) => ({
+  x: (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
+  y: (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.y + t * t * b.y,
+});
+
+const s03: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fRed = at("are red");
+  const fReal = at("real survey");
+  const fWhy = at("why they");
+  const c = s03Cover(frame, fReal, fWhy, durationInFrames);
+  const lab = fadeIn(frame, fRed - 20, 10) * c.label;
+  return (
+    <Stage>
+      <Plate file="jar.jpg" />
+      <Svg>
+        <JarBeads beads={pileAt(frame)} />
+        <JarFog op={c.fog} />
+        {DRAWN.map((b, i) => {
+          const t = clamp(c.out * 1.6 - i * 0.05) * (1 - clamp(c.back * 1.5 - i * 0.04));
+          if (t <= 0.01) return null;
+          const p = arcPoint({ x: MOUTH.x, y: 362 }, { x: 1080, y: 90 }, b, easeInOutCubic(t));
+          return <Bead key={i} x={p.x} y={p.y} d={34} red={b.red} shadow={t > 0.98} />;
+        })}
+        <Leader x1={1036} y1={470} x2={1240} y2={600} op={lab} />
+      </Svg>
+      <Label x={790} y={440} op={lab} fixed="true share of the whole jar, set by us">
+        55 of every 100 are red
+      </Label>
+      <Q x={1410} y={620} op={clamp((c.fog - 0.7) * 3.4)} size={170} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s04: three handfuls of a hundred
+const HANDS = [
+  { t0: 40, step: 0.9, red: 60, back: 163 },
+  { t0: 188, step: 0.85, red: 52, back: 284 },
+  { t0: 298, step: 0.85, red: 57, back: 100000 },
+];
+const FLY = 16;
+const cell = (i: number) => ({ x: 492 + (i % 10) * 56.2, y: 308 + Math.floor(i / 10) * 56.4 });
+
+// The left compartment of the painted box, closed by the box's own right rail and corners moved over.
+const BoxHalf: React.FC<{ x: number }> = ({ x }) => {
+  const { mediaSrc } = useScene();
+  const slice = (left: number, width: number, from: number, feather: number) => (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left,
+        top: 0,
+        width,
+        height: 717,
+        overflow: "hidden",
+        WebkitMaskImage: feather ? `linear-gradient(to right, transparent 0px, black ${feather}px)` : undefined,
+      }}
+    >
+      <Img data-background="true" src={mediaSrc("box.jpg")!} style={{ position: "absolute", left: -from, top: -183, width: 1920, height: 1080, maxWidth: "none" }} />
+    </div>
+  );
+  return (
+    <div data-background="true" style={{ position: "absolute", left: x, top: 205, width: 739, height: 717, boxShadow: "14px 18px 28px rgba(80,55,25,0.38)" }}>
+      {slice(0, 628, 292, 0)}
+      {slice(612, 127, 1502, 16)}
+    </div>
+  );
+};
+
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const fNever = at("jar never");
+  const fDiffer = at("answers differ", { offsetSec: -0.7 });
+  const slide = ease(frame, 0, 24);
+  const fog = 1 - ease(frame, 0, 22);
+  const wall = ease(frame, fDiffer, 24);
+  const gone = 1 - ease(frame, fDiffer - 2, 18);
+  const bump = (a: number, d: number) => (frame < a || frame > a + d ? 0 : Math.sin((Math.PI * (frame - a)) / d));
+  const swirl = Math.max(bump(2, 46), bump(172, 30), bump(286, 26), bump(fNever, 44));
+
+  let outside = 0;
+  const flying: { key: string; x: number; y: number; d: number; red: boolean; counted?: string; shadow: boolean }[] = [];
+  HANDS.forEach((h, n) => {
+    for (let i = 0; i < 100; i++) {
+      const depart = h.t0 + i * h.step;
+      const goBack = h.back + i * 0.15;
+      if (frame < depart || frame >= goBack + 14) continue;
+      outside++;
+      const src = { x: 1330 + (i % 9) * 18, y: 500 };
+      const dst = cell(i);
+      const t = frame < goBack ? easeInOutCubic(progress(frame, depart, FLY)) : 1 - easeInOutCubic(progress(frame, goBack, 14));
+      const p = arcPoint(src, { x: 1190, y: 20 }, dst, t);
+      const seated = frame >= depart + FLY && frame < goBack;
+      flying.push({
+        key: `${n}-${i}`,
+        x: p.x,
+        y: p.y,
+        d: lerp(31, 50, t),
+        red: i < h.red,
+        counted: seated ? (i < h.red ? `beads${n + 1} red${n + 1}` : `beads${n + 1}`) : undefined,
+        shadow: seated,
+      });
+    }
+  });
+  const pile = pileAt(1000, swirl, frame);
+  const jarBeads = pile.slice(0, 260 - Math.round(Math.min(100, outside) * 0.4));
+
+  return (
+    <Stage>
+      {wall < 0.999 ? (
+        <>
+          <Plate file="jar.jpg" />
+          <BoxHalf x={lerp(-830, 380, slide)} />
+          <Svg>
+            <JarBeads beads={jarBeads} />
+            <JarFog op={fog} />
+            {flying.map((b) => (
+              <Bead key={b.key} x={b.x} y={b.y} d={b.d} red={b.red} counted={b.counted} shadow={b.shadow} />
+            ))}
+          </Svg>
+          <Q x={1410} y={620} op={clamp((fog - 0.7) * 3.4)} size={170} />
+        </>
+      ) : null}
+      <Plate file="table.jpg" op={wall} />
+      {wall > 0.003 ? (
+        <Svg>
+          <g opacity={wall}>
+            <NumberLine y={640} />
+          </g>
+          {[60, 52, 57].map((v, i) => {
+            const t = progress(frame, fDiffer + 14 + i * 15, 16);
+            return t > 0 ? <Bead key={v} x={X(v)} y={lerp(380, 640, t * t)} d={44} red op={Math.min(1, t * 3)} shadow={false} /> : null;
+          })}
+        </Svg>
+      ) : null}
+      <TickLabels y={640} op={ease(frame, fDiffer + 10, 16)} drop={64} />
+      {HANDS.map((h, n) => {
+        const op = fadeIn(frame, h.t0 - 8, 8) * (n < 2 ? fadeOut(frame, h.back - 10, 10) : gone);
+        const landed = flying.filter((b) => b.counted?.split(" ").includes(`beads${n + 1}`)).length;
+        const reds = flying.filter((b) => b.counted?.split(" ").includes(`red${n + 1}`)).length;
+        return (
+          <React.Fragment key={n}>
+            <Label x={600} y={152} op={op}>
+              <span data-counter={`beads${n + 1}`}>{landed}</span> beads
+            </Label>
+            <Label x={894} y={152} op={op} color="#8e3320">
+              <span data-counter={`red${n + 1}`}>{reds}</span> red
+            </Label>
+          </React.Fragment>
+        );
+      })}
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s05: one handful gives a range
+const RING60 = ringX(60);
+const HAND60 = Array.from({ length: 100 }, (_, i) => ({ x: 172 + (i % 10) * 40, y: 150 + Math.floor(i / 10) * 40, red: i < 60 }));
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const fShould = at("It should");
+  const fTen = at("each way", { offsetSec: -2.0 });
+  const fRange = at("range runs");
+  const fHundred = at("beads from", { offsetSec: -0.6 });
+  const fLaid = at("laid over");
+  const fTrue = at("true number");
+  const fCaught = at("caught it");
+  const fName = at("A range made", { offsetSec: 0.4 });
+
+  const lift = ease(frame, 8, 44);
+  const lower = ease(frame, fLaid, 46);
+  const y60 = lerp(lerp(640, 470, lift), 640, lower);
+  const yOther = lerp(640, 905, lift);
+  const half = 6 * ease(frame, fShould, 76) + 3.6 * ease(frame, fTen, 80);
+  const ringIn = fadeIn(frame, fRange, 30);
+  const lineP = ease(frame, fTrue, 46);
+  const h = 70 + 10 * ease(frame, fCaught, 14);
+  const brack = ease(frame, fName, 90);
+  const c = (RING60[0] + RING60[1]) / 2;
+  const bHalf = 400 * brack;
+
+  return (
+    <Stage>
+      <Plate file="table.jpg" />
+      <Svg>
+        <NumberLine y={640} />
+        <Bead x={X(52)} y={yOther} d={44} red shadow={lift > 0.99} />
+        <Bead x={X(57)} y={yOther} d={44} red shadow={lift > 0.99} />
+        <TrueLine y0={200} y1={200 + 520 * lineP} op={lineP > 0 ? 1 : 0} />
+        {half > 0.05 && ringIn < 1 ? (
+          <g stroke="#c9972f" strokeLinecap="round" opacity={1 - ringIn}>
+            <line x1={X(60 - half)} x2={X(60 + half)} y1={y60} y2={y60} strokeWidth={34} />
+            <line x1={X(60 - half)} x2={X(60 - half)} y1={y60 - 50} y2={y60 + 50} strokeWidth={12} />
+            <line x1={X(60 + half)} x2={X(60 + half)} y1={y60 - 50} y2={y60 + 50} strokeWidth={12} />
+          </g>
+        ) : null}
+        <Ring x0={RING60[0]} x1={RING60[1]} y={y60} h={h} op={ringIn} />
+        <Bead x={X(60)} y={y60} d={44} red shadow={false} />
+        {brack > 0.01 ? (
+          <g stroke={INK} strokeWidth={16} strokeLinecap="round" strokeLinejoin="round" fill="none">
+            <path d={`M ${c - bHalf} 746 V 772 H ${c + bHalf} V 746`} />
+          </g>
+        ) : null}
+        {HAND60.map((b, i) => {
+          const t = progress(frame, fHundred + i * 0.8, 10);
+          const out = ease(frame, fLaid - 4, 26);
+          return t > 0 && out < 0.999 ? (
+            <Bead key={i} x={b.x - 640 * out} y={b.y - 60 * (1 - easeOutCubic(t))} d={38} red={b.red} op={t} />
+          ) : null;
+        })}
+        <Leader x1={1150} y1={228} x2={LINE_X + 6} y2={228} op={fadeIn(frame, fTrue + 8, 10)} />
+      </Svg>
+      <TickLabels y={640} drop={64} />
+      <Label x={1162} y={228} align="left" op={fadeIn(frame, fTrue + 8, 10)} fixed="the jar's true share, set by us">
+        True number: 55
+      </Label>
+      <Label x={1524} y={826} op={fadeIn(frame, fName + 24, 14)} fixed="name of the interval">
+        95% confidence interval
+      </Label>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s06 / s07: twenty places
+const CHOICES = [
+  { text: "None", y: 380 },
+  { text: "About one", y: 520 },
+  { text: "About ten", y: 660 },
+];
+const Tag: React.FC<{ text: string; y: number; op: number; chosen?: number }> = ({ text, y, op, chosen = 0 }) =>
+  op > 0.01 ? (
+    <div
+      style={{
+        position: "absolute",
+        left: 1520,
+        top: y - 48 + 14 * (1 - op),
+        width: 292,
+        height: 96,
+        boxSizing: "border-box",
+        borderRadius: 18,
+        backgroundColor: "#fbf5e6",
+        border: `${3 + 4 * chosen}px solid ${chosen > 0.5 ? INK : "#a68a5b"}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontFamily: "-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif",
+        fontSize: 46,
+        fontWeight: 700,
+        color: INK,
+        opacity: op,
+        transform: chosen > 0 ? `scale(${1 + 0.04 * chosen})` : undefined,
+      }}
+    >
+      {text}
+    </div>
+  ) : null;
+
+const PLACES = HANDFULS.map((_, i) => i).slice(3);
+
+const Covered: React.FC<{ choiceOps: number[]; coverOp: (i: number) => number; q: number }> = ({ choiceOps, coverOp, q }) => {
+  const { globalFrame } = useScene();
+  return (
+    <Stage>
+      <Plate file="table.jpg" up={1} />
+      <Svg>
+        <NumberLine y={950} />
+        {PLACES.map((i) => (
+          <Cover key={i} i={i} op={coverOp(i)} dx={coveredSway(i, globalFrame)} />
+        ))}
+        <TrueLine y0={70} y1={950} />
+        <Twenty frame={0} land={(i) => (i >= 3 ? 100000 : -100)} />
+        <Leader x1={1150} y1={86} x2={LINE_X + 6} y2={86} />
+      </Svg>
+      <TickLabels y={950} />
+      <Label x={1162} y={86} align="left" fixed="the jar's true share, set by us">
+        True number: 55
+      </Label>
+      <Q x={420} y={560} op={q} />
+      {CHOICES.map((c, i) => (
+        <Tag key={c.text} text={c.text} y={c.y} op={choiceOps[i]} />
+      ))}
+    </Stage>
+  );
+};
+
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const fMany = at("How many");
+  const fNone = at("None");
+  const fOne = at("about one");
+  const fTen = at("or about ten");
+  const choiceOps = [fadeIn(frame, fNone, 10), fadeIn(frame, fOne, 10), fadeIn(frame, fTen, 10)];
+  const coverOp = (i: number) => fadeIn(frame, 56 + (i - 3) * 3.2, 10);
+  if (frame >= 62) return <Covered choiceOps={choiceOps} coverOp={coverOp} q={fadeIn(frame, fMany, 10)} />;
+
+  const p = ease(frame, 0, 36);
+  const lineY = lerp(640, 950, p);
+  const growRing = ease(frame, 34, 22);
+  const lab = { x: 1162, y: lerp(228, 86, p) };
+  return (
+    <Stage>
+      <Plate file="table.jpg" up={p} />
+      <Svg>
+        <NumberLine y={lineY} />
+        {PLACES.map((i) => (
+          <Cover key={i} i={i} op={coverOp(i)} dx={0} />
+        ))}
+        <TrueLine y0={lerp(200, 70, p)} y1={lerp(720, 950, p)} />
+        <g stroke={INK} strokeWidth={16} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={fadeOut(frame, 0, 10)}>
+          <path d={`M ${(RING60[0] + RING60[1]) / 2 - 400} 746 V 772 H ${(RING60[0] + RING60[1]) / 2 + 400} V 746`} />
+        </g>
+        {[60, 52, 57].map((v, i) => {
+          const y = lerp(i === 0 ? 640 : 905, rowY(i), p);
+          const [a, b] = ringX(v);
+          const g = i === 0 ? 1 : growRing;
+          return (
+            <g key={v}>
+              <Ring x0={lerp(X(v), a, g)} x1={lerp(X(v), b, g)} y={y} h={i === 0 ? lerp(80, ROW_H, p) : ROW_H} />
+              <Bead x={X(v)} y={y} d={lerp(44, 24, p)} red shadow={p > 0.99} />
+            </g>
+          );
+        })}
+        <Leader x1={1150} y1={lab.y} x2={LINE_X + 6} y2={lab.y} />
+      </Svg>
+      <TickLabels y={lineY} drop={lerp(64, 47, p)} />
+      <Label x={lab.x} y={lab.y} align="left" fixed="the jar's true share, set by us">
+        True number: 55
+      </Label>
+      <Label x={1524} y={826} op={fadeOut(frame, 0, 10)} fixed="name of the interval">
+        95% confidence interval
+      </Label>
+    </Stage>
+  );
+};
+
+const s07_hold: React.FC = () => (
+  <>
+    <Covered choiceOps={[1, 1, 1]} coverOp={() => 1} q={1} />
+    <CountdownRing x={1630} y={780} size={88} strokeWidth={8} color={INK} trackColor="rgba(59,42,26,0.2)" />
+  </>
+);
+
+// ---------------------------------------------------------------- s08: the twenty rings (the shot that carries the idea)
+const landRow = (i: number): number => 58 + (i - 3) * 6;
+const C1: Cam = { s: 0.75, tx: 452, ty: 135 };
+const TL: Cam = { s: 0.5, tx: -21, ty: 25 };
+const OTHERS: { cam: Cam; vals: number[] }[] = [
+  { cam: { s: 0.5, tx: 859, ty: 25 }, vals: SET_NONE },
+  { cam: { s: 0.5, tx: -21, ty: 525 }, vals: SET_TWO },
+  { cam: { s: 0.5, tx: 859, ty: 525 }, vals: SET_THREE },
+];
+const HAND44 = Array.from({ length: 100 }, (_, i) => ({ x: 168 + (i % 10) * 36, y: 346 + Math.floor(i / 10) * 36, red: i < 44 }));
+
+// In the half-size pictures a ring that misses has to be seen at a glance.
+const ThickMiss: React.FC<{ v: number; y: number; op?: number }> = ({ v, y, op = 1 }) => {
+  if (op <= 0.003) return null;
+  const [a, b] = ringX(v);
+  return (
+    <g opacity={clamp(op)}>
+      <rect x={a} y={y - ROW_H / 2} width={b - a} height={ROW_H} rx={ROW_H / 2} fill="none" stroke={MISS} strokeWidth={14} />
+      <Bead x={X(v)} y={y} d={24} red />
+    </g>
+  );
+};
+
+const s08: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  const fExample = at("In this example");
+  const fMiss = at("one misses");
+  const fThat = at("That handful", { offsetSec: -0.4 });
+  const fAnother = at("Another set");
+  const fNo = at("no misses");
+  const fTwo = at("or two");
+  const fThree = at("or three");
+  const fBut = at("But if");
+  // The other three sets: on their words, and never less than a second apart.
+  const inNone = fNo - 4;
+  const inTwo = Math.max(fTwo, inNone + 30);
+  const inThree = Math.max(fThree, inTwo + 30);
+  const fOut = inThree + 32;
+
+  const tilt = ease(frame, fThat, 30);
+  const toGrid = ease(frame, fAnother - 12, 30);
+  const home = ease(frame, fOut + 4, 28);
+  const cam = mixCam(mixCam(mixCam(FLAT, C1, tilt), TL, toGrid), FLAT, home);
+  const missP = fadeIn(frame, fMiss, 12);
+
+  const caught = HANDFULS.filter((v, i) => (i < 3 || frame >= landRow(i)) && catches(v)).length;
+  const missed = HANDFULS.filter((v, i) => (i < 3 || frame >= landRow(i)) && !catches(v)).length;
+  const countOp = fadeIn(frame, fExample, 8);
+  const caughtOp = countOp * fadeOut(frame, fThat, 8);
+  const missedOp = fadeIn(frame, fMiss, 8) * fadeOut(frame, fAnother - 22, 8);
+  const gridOn = fadeOut(frame, fAnother - 12, 10);
+  const handCounter = fadeIn(frame, fThat + 16, 8) * fadeOut(frame, fAnother - 20, 8);
+  const beadStart = (i: number) => fThat + 20 + i * 0.92;
+  const red44 = HAND44.filter((b, i) => b.red && frame >= beadStart(i) + 10).length;
+
+  const tickOp = fadeOut(frame, fAnother - 14, 8) + fadeIn(frame, fOut + 24, 10);
+  const trueOp = tickOp;
+  const missX = lerp(200, 540, tilt);
+  const missY = lerp(850, 800, tilt);
+  const choiceGone = fadeOut(frame, fExample - 8, 10);
+  const big = 1 + 0.6 * ease(frame, fThat + 14, 20) * (1 - toGrid);
+
+  return (
+    <Stage>
+      <Plate file="table.jpg" up={1} />
+      <Svg>
+        <g transform={camT(cam)}>
+          <NumberLine y={950} />
+          {PLACES.map((i) => (
+            <Cover key={i} i={i} op={1 - progress(frame, landRow(i) - 9, 9)} dx={coveredSway(i, globalFrame)} />
+          ))}
+          <Extras g={frame - (fBut + 15)} />
+          <TrueLine y0={70} y1={950} />
+          <Twenty frame={frame} land={landRow} miss={missP} countMain />
+          <ThickMiss v={44} y={rowY(MISS_ROW)} op={toGrid * (1 - home)} />
+          {big > 1.001 ? <Bead x={X(44)} y={rowY(MISS_ROW)} d={24 * big} red /> : null}
+        </g>
+        {HAND44.map((b, i) => {
+          const t = progress(frame, beadStart(i), 10);
+          return t > 0 && gridOn > 0.01 ? (
+            <Bead key={i} x={b.x} y={b.y - 50 * (1 - easeOutCubic(t))} d={34} red={b.red} op={t * gridOn} counted={b.red && t >= 1 ? "h44" : undefined} />
+          ) : null;
+        })}
+        {OTHERS.map((o, n) => {
+          const start = [inNone, inTwo, inThree][n];
+          const op = fadeIn(frame, start, 8) * fadeOut(frame, fOut, 12);
+          return op > 0.01 ? (
+            <g key={n} transform={camT(o.cam)} opacity={op}>
+              <NumberLine y={950} />
+              <TrueLine y0={70} y1={950} w={10} />
+              {o.vals.map((v, i) => {
+                const y = rowY(i) - 40 * (1 - ease(frame, start + i * 0.6, 8));
+                return catches(v) ? <HandRing key={i} v={v} y={y} /> : <ThickMiss key={i} v={v} y={y} />;
+              })}
+            </g>
+          ) : null;
+        })}
+        <Leader x1={sx(cam, 1150)} y1={sy(cam, 86)} x2={sx(cam, LINE_X + 6)} y2={sy(cam, 86)} op={trueOp} />
+        <Leader x1={lerp(200, 580, tilt)} y1={missY - 28} x2={sx(cam, X(44 - 9.73)) - 8} y2={sy(cam, rowY(MISS_ROW)) + 9} op={missedOp} />
+      </Svg>
+      <TickLabels y={950} cam={cam} op={tickOp} />
+      <Label x={sx(cam, 1162)} y={sy(cam, 86)} align="left" op={trueOp} fixed="the jar's true share, set by us">
+        True number: 55
+      </Label>
+      <Q x={420} y={560} op={fadeOut(frame, fExample - 14, 10)} />
+      <Tag text="None" y={380} op={fadeOut(frame, 0, 12)} />
+      <Tag text="About one" y={520} op={choiceGone} chosen={ease(frame, 0, 10)} />
+      <Tag text="About ten" y={660} op={fadeOut(frame, 0, 12)} />
+      <Label x={96} y={340} align="left" op={caughtOp}>
+        <span data-counter="caught">{caught}</span> caught
+      </Label>
+      <Label x={missX} y={missY} op={missedOp * (missed > 0 ? 1 : 0)} color="#8e3320">
+        <span data-counter="missed">{missed}</span> missed
+      </Label>
+      <Label x={330} y={735} op={handCounter} color="#8e3320">
+        <span data-counter="h44">{red44}</span> red
+      </Label>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s09: the method, over and over
+const S9: Cam = { s: 0.76, tx: 434, ty: 130 };
+const STUDENTS = (() => {
+  const rand = mulberry32(61);
+  const red = shuffledColors(100, 55, 13);
+  return Array.from({ length: 100 }, (_, i) => ({
+    x: 150 + (i % 10) * 43 + (Math.floor(i / 10) % 2) * 14 + (rand() - 0.5) * 16,
+    y: 372 + Math.floor(i / 10) * 41 + (rand() - 0.5) * 16,
+    red: red[i],
+  }));
+})();
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const fAbout = at("about 95 percent of the ranges", { offsetSec: -0.1 });
+  const fContain = at("contain the true", { offsetSec: -0.4 });
+  const fNot = at("It doesn't");
+  const back = ease(frame, fNot, 34);
+  const cam = mixCam(FLAT, S9, back);
+  const grown = [0, 1, 2, 3].map((n) => progress(frame, fAbout + 18 + n * 18, 14));
+  const thick = 8 + 8 * ease(frame, fContain, 30);
+  const all = fadeIn(frame, fAbout, 8);
+  assert(frame < fAbout || frame + 140 >= 8 + 79 * 4.4, "all hundred rings lie before the count shows");
+
+  return (
+    <Stage>
+      <Plate file="table.jpg" up={1} />
+      <Svg>
+        <g transform={camT(cam)}>
+          <NumberLine y={950} />
+          <Extras g={frame + 140} grown={grown} />
+          <TrueLine y0={70} y1={950} w={thick} />
+          <Twenty frame={frame} />
+          <Leader x1={1150} y1={86} x2={LINE_X + 8} y2={86} />
+        </g>
+        {STUDENTS.map((s, i) => {
+          const t = progress(frame, fNot + 10 + (99 - i) * 0.5, 26);
+          return t > 0 ? <Bead key={i} x={lerp(-60, s.x, easeOutCubic(t))} y={s.y} d={42} red={s.red} /> : null;
+        })}
+      </Svg>
+      <TickLabels y={950} cam={cam} />
+      <Label x={sx(cam, 1162)} y={sy(cam, 86)} align="left" fixed="the jar's true share, set by us">
+        True number<span style={{ opacity: fadeOut(frame, 0, 12) }}>: 55</span>
+      </Label>
+      <Label x={96} y={86} align="left" op={all}>
+        <span data-counter="r95">95</span>% of the ranges
+      </Label>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s10: one survey, one ring
+// Four times the beads: the range is half as wide.
+const RING400: [number, number] = [X(57 - HW(57) / 2), X(57 + HW(57) / 2)];
+assert(Math.abs((RING400[1] - RING400[0]) / (RING60[1] - RING60[0]) - 0.5) < 0.02, "400 beads halve the width");
+assert(RING400[0] <= LINE_X && LINE_X <= RING400[1], "this 400-bead ring holds the true number");
+const BLOCK100 = Array.from({ length: 100 }, (_, i) => ({ x: 648 + (i % 10) * 15, y: 363 + Math.floor(i / 10) * 15, red: i < 60 }));
+const BLOCK400 = Array.from({ length: 400 }, (_, i) => ({ x: 610 + (i % 20) * 14, y: 607 + Math.floor(i / 20) * 14, red: i < 228 }));
+const BIG = { x0: RING60[0], x1: RING60[1], y: 430, h: 96 };
+
+const Mist: React.FC<{ op: number; cy?: number; ry?: number }> = ({ op, cy = 500, ry = 560 }) =>
+  op > 0.003 ? <ellipse cx={LINE_X} cy={cy} rx={130} ry={ry} fill="url(#mist)" opacity={op} /> : null;
+
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const fOne = at("only one ring");
+  const fEither = at("Either");
+  const fMore = at("ask more", { offsetSec: -0.3 });
+  const fNarrow = at("narrower");
+
+  const p = ease(frame, 6, 40);
+  const cam = mixCam(S9, FLAT, p);
+  const leave = ease(frame, 6, 22);
+  const mist = ease(frame, fEither, 70);
+  const x0 = lerp(sx(S9, BIG.x0), BIG.x0, p);
+  const x1 = lerp(sx(S9, BIG.x1), BIG.x1, p);
+  const y = lerp(sy(S9, rowY(0)), BIG.y, p);
+  const h = lerp(S9.s * ROW_H, BIG.h, p);
+  const g400 = ease(frame, fNarrow - 6, 30);
+  const c400 = X(57);
+  const n100 = (i: number) => progress(frame, fMore + i * 0.35, 10);
+  const n400 = (i: number) => progress(frame, fMore + 12 + i * 0.17, 10);
+  const full100 = fadeIn(frame, fMore + 46, 8);
+  const full400 = fadeIn(frame, fMore + 94, 8);
+
+  return (
+    <Stage>
+      <Plate file="table.jpg" up={1} />
+      <Svg>
+        <g transform={camT(cam)}>
+          <NumberLine y={950} />
+          {leave < 0.999 ? (
+            <g opacity={1 - leave} transform={`translate(0 ${80 * leave})`}>
+              <Extras g={frame + 2000} grown={[1, 1, 1, 1]} />
+            </g>
+          ) : null}
+          <TrueLine y0={70} y1={950} w={lerp(16, 8, p)} op={1 - 0.88 * mist} />
+          {leave < 0.999 ? (
+            <g opacity={1 - leave} transform={`translate(0 ${80 * leave})`}>
+              {HANDFULS.slice(1).map((v, i) => (
+                <HandRing key={i} v={v} y={rowY(i + 1)} miss={catches(v) ? 0 : 1} counted={catches(v) ? "r95" : undefined} />
+              ))}
+            </g>
+          ) : null}
+          <Leader x1={1150} y1={86} x2={LINE_X + 8} y2={86} op={fadeOut(frame, 6, 10)} />
+        </g>
+        {leave < 0.999
+          ? STUDENTS.map((s, i) => <Bead key={i} x={s.x - 700 * leave} y={s.y} d={42} red={s.red} />)
+          : null}
+        <Mist op={mist} />
+        <Ring x0={x0} x1={x1} y={y} h={h} counted="r95" />
+        <Bead x={(x0 + x1) / 2} y={y} d={lerp(S9.s * 24, 46, p)} red shadow={false} />
+        {BLOCK100.map((b, i) => {
+          const t = n100(i);
+          return t > 0 ? <Bead key={i} x={b.x} y={b.y - 40 * (1 - t)} d={15} red={b.red} op={t} shadow={false} counted={t >= 1 ? "hundred" : undefined} /> : null;
+        })}
+        {BLOCK400.map((b, i) => {
+          const t = n400(i);
+          return t > 0 ? <Bead key={i} x={b.x} y={b.y - 40 * (1 - t)} d={14} red={b.red} op={t} shadow={false} counted={t >= 1 ? "fourhundred" : undefined} /> : null;
+        })}
+        {g400 > 0.01 ? (
+          <g opacity={clamp(g400 * 2)}>
+            <Ring x0={RING400[0]} x1={RING400[1]} y={lerp(590, 740, g400)} h={72} />
+            <Bead x={c400} y={lerp(590, 740, g400)} d={38} red shadow={false} />
+          </g>
+        ) : null}
+        <Leader x1={1420} y1={312} x2={1420} y2={378} op={fadeIn(frame, fOne, 10)} />
+      </Svg>
+      <TickLabels y={950} cam={cam} />
+      <Label x={sx(cam, 1162)} y={sy(cam, 86)} align="left" op={fadeOut(frame, 6, 10)}>
+        True number
+      </Label>
+      <Label x={96} y={86} align="left" op={fadeOut(frame, 0, 8)}>
+        <span data-counter="r95">95</span>% of the ranges
+      </Label>
+      <Q x={LINE_X} y={230} op={fadeIn(frame, fEither + 16, 14)} />
+      <Label x={1470} y={282} op={fadeIn(frame, fOne, 10)}>
+        One survey, one ring
+      </Label>
+      <Label x={608} y={430} align="right" op={full100}>
+        <span data-counter="hundred">100</span> beads
+      </Label>
+      <Label x={572} y={740} align="right" op={full400}>
+        <span data-counter="fourhundred">400</span> beads
+      </Label>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s11: those who never answer
+const QUIET = 52;
+const TABLE_SPOT = (n: number) => ({ x: 720 + (n % 8) * 36 + Math.floor(n / 8) * 17, y: 818 + Math.floor(n / 8) * 27 });
+
+const s11: React.FC = () => {
+  const { frame, at } = useScene();
+  const fSome = at("If some");
+  const fNever = at("never answer");
+  const change = ease(frame, 0, 28);
+  const gray = ease(frame, fSome, 30);
+  const lineY = lerp(950, 240, change);
+  const ringY = lerp(BIG.y, 170, change);
+  const ringH = lerp(BIG.h, 56, change);
+  const swirl = ease(frame, 18, 20);
+
+  const base = pileAt(1000);
+  const beads: Placed[] = [];
+  const out: { key: number; x: number; y: number; red: boolean; down: boolean }[] = [];
+  base.forEach((b, k) => {
+    const n = 259 - k;
+    const t = n < 24 ? progress(frame, 30 + n * 6, 22) : 0;
+    if (t > 0) {
+      const spot = TABLE_SPOT(n);
+      const q = easeInOutCubic(t);
+      const pos = q < 0.3 ? { x: lerp(b.x, MOUTH.x, q / 0.3), y: lerp(b.y, 330, q / 0.3) } : arcPoint({ x: MOUTH.x, y: 330 }, { x: 1000, y: 180 }, spot, (q - 0.3) / 0.7);
+      out.push({ key: k, x: pos.x, y: pos.y, red: PILE[k].red, down: t >= 1 });
+    } else if (k < QUIET) {
+      beads.push({ ...b, gray });
+    } else {
+      beads.push({ ...b, x: b.x + Math.cos(frame * 0.3 + k) * 8 * swirl, y: b.y + Math.sin(frame * 0.3 + k * 1.7) * 6 * swirl });
+    }
+  });
+  const lab = fadeIn(frame, fNever, 10);
+
+  return (
+    <Stage>
+      {change < 0.999 ? <Plate file="table.jpg" up={1} /> : null}
+      <Plate file="jar.jpg" op={change} />
+      <Svg>
+        <NumberLine y={lineY} />
+        <TrueLine y0={70} y1={lineY} op={0.12} />
+        <Mist op={1 - 0.7 * change} cy={lerp(500, 150, change)} ry={lerp(560, 140, change)} />
+        {change < 0.999 ? (
+          <g opacity={1 - ease(frame, 4, 12)}>
+            {BLOCK100.map((b, i) => (
+              <Bead key={i} x={b.x} y={b.y} d={15} red={b.red} shadow={false} counted="hundred" />
+            ))}
+            {BLOCK400.map((b, i) => (
+              <Bead key={i} x={b.x} y={b.y} d={14} red={b.red} shadow={false} counted="fourhundred" />
+            ))}
+            <Ring x0={RING400[0]} x1={RING400[1]} y={740} h={72} />
+            <Bead x={X(57)} y={740} d={38} red shadow={false} />
+          </g>
+        ) : null}
+        <Ring x0={BIG.x0} x1={BIG.x1} y={ringY} h={ringH} />
+        <Bead x={X(60)} y={ringY} d={lerp(46, 30, change)} red shadow={false} />
+        <JarBeads beads={beads} op={change} />
+        {out.map((b) => (
+          <Bead key={b.key} x={b.x} y={b.y} d={33} red={b.red} shadow={b.down} />
+        ))}
+        <Leader x1={956} y1={652} x2={1240} y2={792} op={lab} />
+      </Svg>
+      <TickLabels y={lineY} />
+      <Q x={LINE_X} y={lerp(230, 102, change)} op={1} size={lerp(130, 80, change)} />
+      <Label x={1470} y={282} op={fadeOut(frame, 0, 8)}>
+        One survey, one ring
+      </Label>
+      <Label x={608} y={430} align="right" op={fadeOut(frame, 0, 8)}>
+        <span data-counter="hundred">100</span> beads
+      </Label>
+      <Label x={572} y={740} align="right" op={fadeOut(frame, 0, 8)}>
+        <span data-counter="fourhundred">400</span> beads
+      </Label>
+      <Label x={830} y={624} op={lab}>
+        Never answered
+      </Label>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s12: the twenty once more
+const s12: React.FC = () => {
+  const { frame, at } = useScene();
+  const fInterval = at("interval");
+  const fTrue = at("true number", { offsetSec: -0.1 });
+  const change = ease(frame, 0, 28);
+  const lineY = lerp(240, 950, change);
+  const clear = ease(frame, 6, 34);
+  const ringY = lerp(170, rowY(0), change);
+  return (
+    <Stage>
+      {change < 0.999 ? <Plate file="jar.jpg" /> : null}
+      <Plate file="table.jpg" up={1} op={change} />
+      <Svg>
+        <NumberLine y={lineY} />
+        <TrueLine y0={70} y1={lineY} op={lerp(0.12, 1, clear)} />
+        <Mist op={0.3 * (1 - clear)} cy={150} ry={140} />
+        {change < 0.999 ? (
+          <g opacity={1 - ease(frame, 0, 12)}>
+            <JarBeads beads={pileAt(1000).slice(0, 236).map((b, k) => (k < QUIET ? { ...b, gray: 1 } : b))} />
+            {Array.from({ length: 24 }, (_, n) => (
+              <Bead key={n} x={TABLE_SPOT(n).x} y={TABLE_SPOT(n).y} d={33} red={PILE[259 - n].red} />
+            ))}
+          </g>
+        ) : null}
+        <Ring x0={BIG.x0} x1={BIG.x1} y={ringY} h={lerp(56, ROW_H, change)} />
+        <Bead x={X(60)} y={ringY} d={lerp(30, 24, change)} red shadow={false} />
+        {HANDFULS.map((v, i) => {
+          const t = progress(frame, 30 + (i - 1) * 5.4, 9);
+          return i > 0 && t > 0 ? (
+            <HandRing key={i} v={v} y={rowY(i) - 34 * (1 - easeOutCubic(t))} op={t} miss={catches(v) ? 0 : fadeIn(frame, fTrue - 12, 12)} />
+          ) : null;
+        })}
+        <Leader x1={1150} y1={86} x2={LINE_X + 6} y2={86} op={fadeIn(frame, fTrue, 10)} />
+      </Svg>
+      <TickLabels y={lineY} />
+      <Q x={LINE_X} y={102} op={fadeOut(frame, 0, 10)} size={80} />
+      <Label x={830} y={624} op={fadeOut(frame, 0, 10)}>
+        Never answered
+      </Label>
+      <Label x={96} y={86} align="left" op={fadeIn(frame, fInterval, 10)} fixed="name of the interval">
+        95% confidence interval
+      </Label>
+      <Label x={1162} y={86} align="left" op={fadeIn(frame, fTrue, 10)} fixed="the jar's true share, set by us">
+        True number: 55
+      </Label>
+    </Stage>
+  );
+};
+
+const s13_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12,
+  s13_end_card,
+};
