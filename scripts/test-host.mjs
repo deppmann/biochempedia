@@ -621,4 +621,19 @@ await check('every localStorage key the site writes is one the hand-off carries'
   }
 });
 
+await check('a retired film address goes to the film that is still there, and never round in a circle', async () => {
+  const pages = ['/watch/three-in-the-text/explainer/', '/watch/three-in-the-text/organizer-catchers/', '/watch/one-at-the-top/', '/watch/one-at-the-top/chapter-2/'];
+  const env = { ASSETS: { fetch: async (r) => new Response('', { status: pages.includes(new URL(r.url).pathname) ? 200 : 404 }) } };
+  const W = createWorker(B);
+  const to = async (path, method = 'GET') => { const r = await W.fetch(req('https://stemhop.com' + path, { method }), env); return [r.status, r.headers.get('Location')]; };
+  // The first film stands in the text: no /watch/<lesson>/ page, and films taken out of the lesson.
+  for (const old of ['one-dial/', 'break-the-receptor/', 'where-rule-stops/', 'one-dial', '']) assert.deepEqual(await to(`/watch/three-in-the-text/${old}`), [301, 'https://stemhop.com/watch/three-in-the-text/explainer/'], old);
+  assert.deepEqual(await to('/watch/three-in-the-text/one-dial/', 'HEAD'), [301, 'https://stemhop.com/watch/three-in-the-text/explainer/']);
+  // The first film opens the lesson: as before.
+  assert.deepEqual(await to('/watch/one-at-the-top/old-film/'), [301, 'https://stemhop.com/watch/one-at-the-top/']);
+  // Pages that are there are served; a lesson without any film stays a plain 404.
+  assert.deepEqual(await to('/watch/three-in-the-text/organizer-catchers/'), [200, null]);
+  for (const none of ['/watch/no-such-lesson/', '/watch/no-such-lesson/explainer/', '/watch/no-such-lesson/x/']) assert.deepEqual(await to(none), [404, null], none);
+});
+
 console.log(`\n${n} checks passed.`);
