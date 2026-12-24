@@ -788,56 +788,106 @@ class S06ColCount(SpokenScene):
         self.finish()
 
 
+CTRL_REPS = [7.0, 7.5, 6.5]
+ADDED_REPS = [13.0, 12.0, 14.0]
+CH_NEED = "Needed for growth?"
+CH_ENOUGH = "Enough to raise cell number?"
+
+
+def predict_choices(y=-2.75):
+    """Two answer choices side by side (same place in s07, s08, s09)."""
+    a = chip(CH_NEED, TEXT, 28)
+    b = chip(CH_ENOUGH, TEXT, 28)
+    row = VGroup(a, b).arrange(RIGHT, buff=0.35)
+    fit(row, max_w=11.0)
+    row.move_to([-0.6, y, 0])
+    return a, b
+
+
+def predict_plot_parts():
+    """Replicate-count plot: y 'cells counted', groups control / added gene, dots and mean lines
+    all computed from CTRL_REPS / ADDED_REPS."""
+    P = Plot(box=(1.0, 6.1, -1.35, 1.75), xr=(0.3, 2.7), yr=(0, 16),
+             xticks=[(1, "control"), (2, "added gene")], yticks=[0, 5, 10, 15],
+             ylabel="cells counted", size=24, label_size=28)
+    P.ylabel.set_color(TEXT)
+    for tl in P.tick_labels:
+        if tl.get_center()[1] < P.y0:
+            tl.set_color(TEXT)
+    jit = [-0.14, 0.0, 0.14]
+    ctrl = VGroup(*[Dot(P.pt(1 + j, v), radius=0.11, color=CELL_GRAY, stroke_color=TEXT, stroke_width=2)
+                    for j, v in zip(jit, CTRL_REPS)])
+    added = VGroup(*[Dot(P.pt(2 + j, v), radius=0.11, color=CELL_GRAY, stroke_color=TEXT, stroke_width=2)
+                     for j, v in zip(jit, ADDED_REPS)])
+    m1, m2 = float(np.mean(CTRL_REPS)), float(np.mean(ADDED_REPS))
+    mean1 = Line(P.pt(0.75, m1), P.pt(1.25, m1), color=TEXT, stroke_width=5)
+    mean2 = Line(P.pt(1.75, m2), P.pt(2.25, m2), color=TEXT, stroke_width=5)
+    return P, ctrl, added, mean1, mean2
+
+
+PRED_L = LEFT * 5.1 + DOWN * 0.2
+PRED_R = LEFT * 2.5 + DOWN * 0.2
+
+
+def predict_dishes(final=True):
+    dl = make_dish(7, radius=0.95, seed=42, cell_r=0.12, center=PRED_L, label="Comparison")
+    dr = make_dish(13 if final else 7, radius=0.95, seed=77 if final else 42, cell_r=0.12, center=PRED_R,
+                   label="Added gene")
+    return dl, dr
+
+
+def predict_shared():
+    return T("Same start, treatment, time", size=24, color=TEXT).move_to([-3.85, -1.75, 0]).align_to([-6.1, 0, 0], LEFT)
+
+
 class S07ColPredict(SpokenScene):
     def construct(self):
         badge = level_badge(2)
         tag = scope_tag("schematic")
-        left_c = LEFT * 2.85 + DOWN * 0.1
-        right_c = RIGHT * 2.85 + DOWN * 0.1
-        dish_l = make_dish(7, radius=1.75, seed=42, cell_r=0.21, center=left_c, label="Comparison")
-        dish_r_start = make_dish(7, radius=1.75, seed=42, cell_r=0.21, center=right_c, label="Added gene")
-        dish_r_end = make_dish(13, radius=1.75, seed=77, cell_r=0.21, center=right_c, label="Added gene")
-        # Small amber protein markers inside right dish cells (schematic indicator that it makes the protein)
-        amber_r = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.07 for c in dish_r_end.cells[:5]], radius=0.055)
+        dish_l, dish_r_start = predict_dishes(final=False)
+        _, dish_r_end = predict_dishes(final=True)
+        amber_r = make_amber_dots([c.get_center() + RIGHT * 0.05 + UP * 0.04 for c in dish_r_end.cells[:5]], radius=0.04)
+        shared = predict_shared()
+        P, ctrl, added, mean1, mean2 = predict_plot_parts()
+        ch_a, ch_b = predict_choices()
 
         self.add(badge, tag, dish_l, dish_r_start)
 
         self.at("new protein")
-        amber_start = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.07 for c in dish_r_start.cells[:3]], radius=0.055)
-        self.play(FadeIn(amber_start), run_time=0.5)
+        amber_start = make_amber_dots([c.get_center() + RIGHT * 0.05 + UP * 0.04 for c in dish_r_start.cells[:3]], radius=0.04)
+        self.play(FadeIn(amber_start), FadeIn(shared), Create(P), run_time=0.7)
 
-        # Reveal endpoint cell groups directly (no animated cell division/death)
+        # control replicates, then the added-gene replicates on "more cells" with the dish endpoint
+        self.at("ends with")
+        self.play(FadeIn(ctrl, lag_ratio=0.3), Create(mean1), run_time=0.5)
+
         self.at("more cells")
         self.play(
-            FadeOut(dish_r_start.cells),
-            FadeOut(amber_start),
-            FadeIn(dish_r_end.cells),
-            FadeIn(amber_r),
+            FadeOut(dish_r_start.cells), FadeOut(amber_start),
+            FadeIn(dish_r_end.cells), FadeIn(amber_r),
+            FadeIn(added, lag_ratio=0.3), Create(mean2),
             run_time=0.75,
         )
 
-        self.at("what can we conclude")
-        q = T("What can we conclude?", size=34, color=GOLD, weight=BOLD).move_to([0.9, 2.55, 0])
-        shared = T("Same start, treatment, time", size=26, color=TEXT).move_to([0.0, -2.55, 0])
-        self.play(FadeIn(q, shift=DOWN * 0.1), FadeIn(shared), run_time=0.6)
+        self.at("needed for growth")
+        self.play(FadeIn(ch_a, shift=UP * 0.1), run_time=0.45)
+        self.at("enough to raise")
+        self.play(FadeIn(ch_b, shift=UP * 0.1), run_time=0.45)
         self.finish()
 
 
 class S08PredictPause(PredictPause):
     QUESTION = "Same start, treatment, time"
-    CARD = {"y": -2.55, "size": 26, "color": TEXT}
-    RING_AT = (5.95, -1.95, 0)
+    CARD = {"y": -1.75, "size": 24, "color": TEXT, "left": -6.1, "max_w": 4.6}
+    RING_AT = (-0.3, -0.2, 0)
     SECONDS = 4.5
 
     def backdrop(self):
-        left_c = LEFT * 2.85 + DOWN * 0.1
-        right_c = RIGHT * 2.85 + DOWN * 0.1
-        dish_l = make_dish(7, radius=1.75, seed=42, cell_r=0.21, center=left_c, label="Comparison")
-        dish_r = make_dish(13, radius=1.75, seed=77, cell_r=0.21, center=right_c, label="Added gene")
-        amber_r = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.07 for c in dish_r.cells[:5]], radius=0.055)
-        q = T("What can we conclude?", size=34, color=GOLD, weight=BOLD).move_to([0.9, 2.55, 0])
-        tag = scope_tag("schematic")
-        return VGroup(dish_l, dish_r, amber_r, q, tag)
+        dish_l, dish_r = predict_dishes(final=True)
+        amber_r = make_amber_dots([c.get_center() + RIGHT * 0.05 + UP * 0.04 for c in dish_r.cells[:5]], radius=0.04)
+        P, ctrl, added, mean1, mean2 = predict_plot_parts()
+        ch_a, ch_b = predict_choices()
+        return VGroup(scope_tag("schematic"), dish_l, dish_r, amber_r, P, ctrl, added, mean1, mean2, ch_a, ch_b)
 
 
 class S09ColAnswer(SpokenScene):
@@ -849,13 +899,22 @@ class S09ColAnswer(SpokenScene):
         dish_l = make_dish(7, radius=1.52, seed=42, cell_r=0.19, center=left_c, label="Comparison")
         dish_r = make_dish(13, radius=1.52, seed=77, cell_r=0.19, center=right_c, label="Added gene")
         amber_r = make_amber_dots([c.get_center() + RIGHT * 0.08 + UP * 0.06 for c in dish_r.cells[:5]], radius=0.05)
-        self.add(badge, tag, dish_l, dish_r, amber_r)
+        ch_a, ch_b = predict_choices(y=-3.0)
+        self.add(badge, tag, dish_l, dish_r, amber_r, ch_a, ch_b)
+
+        self.at("enough")
+        green_box = ch_b[0]
+        self.play(
+            ch_a.animate.set_opacity(0.3),
+            green_box.animate.set_stroke(GREEN, width=5).set_fill(GREEN, opacity=0.3),
+            run_time=0.5,
+        )
 
         self.at("adding the gene")
         gene_tag = chip("Chosen gene", color=DNA_TEAL, size=24).move_to([0.0, 2.55, 0])
         self.play(FadeIn(gene_tag, shift=DOWN * 0.08), run_time=0.55)
 
-        self.at("increase cell number")
+        self.at("cell number")
         outline = Circle(radius=1.65, color=DNA_TEAL, stroke_width=4.5).move_to(right_c)
         self.play(Create(outline), run_time=0.75)
         self.play(FadeOut(outline), run_time=0.4)
@@ -1081,24 +1140,24 @@ class S13GradEnabled(SpokenScene):
         self.add(badge, dish, amber_d)
 
         # 1: Organizer signals (tissue sheet of adjacent cell territories)
-        self.at("organizer")
+        self.at("embryo patterning")
         t1 = Rectangle(width=0.78, height=0.68, color=CELL_GRAY, stroke_width=2.4, fill_color=CELL_GRAY, fill_opacity=0.14)
         t2 = Rectangle(width=0.78, height=0.68, color=TEXT, stroke_width=2.4, fill_color=GREY, fill_opacity=0.28).next_to(t1, RIGHT, buff=0.02)
         t_arr = Arrow(t1.get_center() + RIGHT * 0.15, t2.get_center() + LEFT * 0.15, color=TEXT, stroke_width=2.6, buff=0.02)
-        l1 = T("Organizer signals", size=26, color=TEXT, weight=BOLD).next_to(VGroup(t1, t2), DOWN, buff=0.2)
+        l1 = T("Embryo-patterning signals", size=26, color=TEXT, weight=BOLD).next_to(VGroup(t1, t2), DOWN, buff=0.2)
         g1 = VGroup(t1, t2, t_arr, l1).move_to([1.25, 1.4, 0])
         self.play(FadeIn(g1, scale=0.85), run_time=0.55)
 
         # 2: Nerve guidance cues
-        self.at("nerve")
+        self.at("nerve steering")
         fiber = CurvedArrow([-0.65, -0.25, 0], [0.55, 0.25, 0], angle=-0.45, color=CELL_GRAY, stroke_width=3.6)
         cue = Dot([0.78, 0.32, 0], radius=0.12, color=TEXT)
-        l2 = T("Nerve guidance cues", size=26, color=TEXT, weight=BOLD).next_to(VGroup(fiber, cue), DOWN, buff=0.22)
+        l2 = T("Nerve-steering cues", size=26, color=TEXT, weight=BOLD).next_to(VGroup(fiber, cue), DOWN, buff=0.22)
         g2 = VGroup(fiber, cue, l2).move_to([4.15, 0.05, 0])
         self.play(FadeIn(g2, scale=0.85), run_time=0.55)
 
         # 3: Cell reprogramming
-        self.at("reprogramming")
+        self.at("cell reprogramming")
         c_a = Circle(radius=0.34, color=CELL_GRAY, stroke_width=2.8, fill_color=CELL_GRAY, fill_opacity=0.18).move_to(LEFT * 0.72)
         c_b = RoundedRectangle(corner_radius=0.08, width=0.68, height=0.54, color=TEXT, stroke_width=2.8, fill_color=GREY, fill_opacity=0.26).move_to(RIGHT * 0.72)
         r_arr = Arrow(c_a.get_right() + RIGHT * 0.08, c_b.get_left() + LEFT * 0.08, color=TEXT, stroke_width=3.0, buff=0.04)

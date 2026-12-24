@@ -375,7 +375,7 @@ def make_counted_arch_slice(center=(-2.55, 0.25, 0), scale=1.0, show_bracket=Tru
         grp.bracket = bracket
         grp.add(bracket)
         if show_count_label:
-            cnt_lbl = T("30 cells", size=22, color=TEXT, weight=BOLD)
+            cnt_lbl = T("sample, 1 in 10 drawn", size=22, color=TEXT, weight=BOLD)
             cnt_lbl.move_to([c[0], b_top + 0.24 * scale, 0])
             grp.count_label = cnt_lbl
             grp.add(cnt_lbl)
@@ -965,9 +965,18 @@ class S06ColReadout(SpokenScene):
                     color=DONOR_C, stroke_width=5)
         scan.layout_ok = True
         self.add(scan)
+        # Real stained slice inset (own dark surround, cropped to its round field), right of the arch
+        from PIL import Image as _PILImage
+        _im = np.array(_PILImage.open("media/real_slice.png").convert("RGB"))[:, 290:1054]
+        real = ImageMobject(_im).set_height(2.8).move_to([4.8, 0.6, 0])
+        real_cap = T("what a stained\nslice looks like", size=28, color=TEXT).next_to(real, DOWN, buff=0.2)
+        real.layout_ok = True
         self.play(scan.animate.move_to([arch.get_right()[0] + 0.15, arch.get_center()[1], 0]),
+                  FadeIn(real), FadeIn(real_cap),
                   run_time=1.3, rate_func=linear)
         self.play(FadeOut(scan), run_time=0.25)
+        self.at("mostly marked", lead=0.7)
+        self.play(FadeOut(real), FadeOut(real_cap), run_time=0.45)
 
         # Two side-by-side compact thumbnails beneath
         # Left thumbnail: built itself (mostly marked TEAL)

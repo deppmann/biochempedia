@@ -763,125 +763,87 @@ class S06ColMeasure(SpokenScene):
             run_time=2.6,
         )
 
-        # Tally marks + equal-scale cell count bars
+        # Compare counts: tissue samples slide left, a real plot (start bars) grows from the dot counts
         self.at("compare cell counts")
-        base_x_bar = 3.25
-        bar_max_w = 2.6
-        max_n = 12
-        bar_lbl = T("cell count", size=26, color=TEXT, weight=BOLD).move_to([base_x_bar + 1.25, 1.55, 0])
-        self.play(FadeIn(bar_lbl), run_time=0.3)
+        left_stuff = VGroup(egg_t, egg_w, lbl_t, lbl_w, arr_t1, arr_w1, arr_t2, arr_w2, cells_t, cells_w,
+                            ts_lbl_t, ts_lbl_w)
+        samples = VGroup(box_t, box_w, dots_t, dots_w)
+        P = build_plot(axis_x=0.5, gx_no=2.1, gx_tg=4.5, base_y=-1.45, unit=1.3)
+        self.play(FadeOut(left_stuff), samples.animate.shift(LEFT * 5.2), run_time=0.8)
+        self.play(FadeIn(P["axes"]), FadeIn(P["grp_lbls"]), run_time=0.5)
 
-        # ValueTrackers drive both tally marks and bars
         nt = ValueTracker(0.0)
         nw = ValueTracker(0.0)
-
-        bar_t = always_redraw(lambda: Rectangle(
-            width=max(0.05, bar_max_w * (nt.get_value() / max_n)),
-            height=0.55, stroke_color=TEAL, stroke_width=2.4,
-            fill_color=TEAL, fill_opacity=0.82
-        ).move_to([base_x_bar + max(0.05, bar_max_w * (nt.get_value() / max_n)) / 2, y_top, 0]))
-
+        base_y, unit, w = P["base_y"], P["unit"], P["s_no"].width
+        x_no, x_tg = P["s_no"].get_x(), P["s_tg"].get_x()
         bar_w = always_redraw(lambda: Rectangle(
-            width=max(0.05, bar_max_w * (nw.get_value() / max_n)),
-            height=0.55, stroke_color=GREY, stroke_width=2.4,
-            fill_color=GREY, fill_opacity=0.82
-        ).move_to([base_x_bar + max(0.05, bar_max_w * (nw.get_value() / max_n)) / 2, y_bot, 0]))
-
+            width=w, height=max(0.02, unit * nw.get_value() / N_START), stroke_color=GREY, stroke_width=2.6,
+            fill_color=GREY, fill_opacity=0.28).move_to([x_no, base_y + max(0.02, unit * nw.get_value() / N_START) / 2, 0]))
+        bar_t = always_redraw(lambda: Rectangle(
+            width=w, height=max(0.02, unit * nt.get_value() / N_START), stroke_color=TEAL, stroke_width=2.6,
+            fill_color=TEAL, fill_opacity=0.28).move_to([x_tg, base_y + max(0.02, unit * nt.get_value() / N_START) / 2, 0]))
         self.add(bar_t, bar_w)
-
-        # Tally marks appear beside each dot as counts run up to equal dot counts (6 and 6)
         tallies_t = VGroup(*[
-            Line(d.get_center() + RIGHT * 0.13 + DOWN * 0.08,
-                 d.get_center() + RIGHT * 0.13 + UP * 0.08,
-                 color=TEAL, stroke_width=2.6)
-            for d in dots_t
-        ])
+            Line(d.get_center() + RIGHT * 0.13 + DOWN * 0.08, d.get_center() + RIGHT * 0.13 + UP * 0.08,
+                 color=TEAL, stroke_width=2.6) for d in dots_t])
         tallies_w = VGroup(*[
-            Line(d.get_center() + RIGHT * 0.13 + DOWN * 0.08,
-                 d.get_center() + RIGHT * 0.13 + UP * 0.08,
-                 color=GOLD, stroke_width=2.6)
-            for d in dots_w
-        ])
+            Line(d.get_center() + RIGHT * 0.13 + DOWN * 0.08, d.get_center() + RIGHT * 0.13 + UP * 0.08,
+                 color=GOLD, stroke_width=2.6) for d in dots_w])
         self.play(
-            nt.animate.set_value(len(dots_t)),
-            nw.animate.set_value(len(dots_w)),
+            nt.animate.set_value(len(dots_t)), nw.animate.set_value(len(dots_w)),
             LaggedStart(*[Create(tk) for tk in tallies_t], lag_ratio=0.11),
             LaggedStart(*[Create(tk) for tk in tallies_w], lag_ratio=0.11),
-            run_time=2.0,
-            rate_func=linear,
+            FadeIn(P["start_lbls"]),
+            run_time=2.0, rate_func=linear,
         )
         self.finish()
 
 
-# ------------------------------------------------------------------ Shared S07/S08/S09 Predict Panels
-def build_predict_panels():
-    """Exact two-group comparison panels shared by s07, s08_pause, and s09."""
-    # Fixed counts computed directly from dots drawn:
-    # early: 6 vs 6; later: 14 vs 9
-    N_EARLY = 6
-    N_LATER_TG = 14
-    N_LATER_WT = 9
-    MAX_N = 16
-    BAR_MAX_H = 0.96
-
-    # Panel bounds: left x in [-5.8, -0.35], right x in [0.35, 5.8], y in [-1.98, 1.87]
-    p_left = RoundedRectangle(corner_radius=0.16, width=5.45, height=3.85,
-                              stroke_color=TEAL, stroke_width=2.6,
-                              fill_color=TEAL, fill_opacity=0.04).move_to([-3.08, -0.05, 0])
-    p_right = RoundedRectangle(corner_radius=0.16, width=5.45, height=3.85,
-                               stroke_color=GREY, stroke_width=2.6,
-                               fill_color=GREY, fill_opacity=0.04).move_to([3.08, -0.05, 0])
-
-    head_l = T("with transgene", size=28, color=TEAL, weight=BOLD).move_to([-3.38, 1.46, 0])
-    head_r = T("without transgene", size=28, color=TEXT, weight=BOLD).move_to([3.08, 1.46, 0])
-
-    # Tiny DNA tag in left heading
-    tag = dna_bar(width=0.68, height=0.14, with_control=True).next_to(head_l, RIGHT, buff=0.16)
-
-    # Snapshot box centres
-    x_le, x_ll = -4.35, -1.80
-    x_re, x_rl = 1.80, 4.35
-    y_box = -0.06
-    y_bar_base = -1.80
-
-    box_le = tissue_box([x_le, y_box, 0], width=2.05, height=1.24, color=TEAL)
-    box_ll = tissue_box([x_ll, y_box, 0], width=2.05, height=1.24, color=TEAL)
-    box_re = tissue_box([x_re, y_box, 0], width=2.05, height=1.24, color=TEXT)
-    box_rl = tissue_box([x_rl, y_box, 0], width=2.05, height=1.24, color=TEXT)
-
-    lbl_le = T("early age", size=22, color=TEXT).next_to(box_le, UP, buff=0.14)
-    lbl_ll = T("later age", size=22, color=TEXT).next_to(box_ll, UP, buff=0.14)
-    lbl_re = T("early age", size=22, color=TEXT).next_to(box_re, UP, buff=0.14)
-    lbl_rl = T("later age", size=22, color=TEXT).next_to(box_rl, UP, buff=0.14)
-
-    dots_le = sample_dots_in_box([x_le, y_box, 0], 1.85, 1.04, n=N_EARLY, seed=31, radius=0.080)
-    dots_ll = sample_dots_in_box([x_ll, y_box, 0], 1.85, 1.04, n=N_LATER_TG, seed=37, radius=0.080)
-    dots_re = sample_dots_in_box([x_re, y_box, 0], 1.85, 1.04, n=N_EARLY, seed=41, radius=0.080)
-    dots_rl = sample_dots_in_box([x_rl, y_box, 0], 1.85, 1.04, n=N_LATER_WT, seed=43, radius=0.080)
-
-    bar_le = count_bar(N_EARLY, MAX_N, BAR_MAX_H, width=0.56, color=TEAL, base_pos=[x_le, y_bar_base, 0])
-    bar_ll = count_bar(N_LATER_TG, MAX_N, BAR_MAX_H, width=0.56, color=TEAL, base_pos=[x_ll, y_bar_base, 0])
-    bar_re = count_bar(N_EARLY, MAX_N, BAR_MAX_H, width=0.56, color=GREY, base_pos=[x_re, y_bar_base, 0])
-    bar_rl = count_bar(N_LATER_WT, MAX_N, BAR_MAX_H, width=0.56, color=GREY, base_pos=[x_rl, y_bar_base, 0])
-
-    base_l = Line([x_le - 0.55, y_bar_base, 0], [x_ll + 0.55, y_bar_base, 0], color=TEXT, stroke_width=2.0)
-    base_r = Line([x_re - 0.55, y_bar_base, 0], [x_rl + 0.55, y_bar_base, 0], color=TEXT, stroke_width=2.0)
-
-    res = dict(
-        frames=VGroup(p_left, p_right, head_l, head_r, tag),
-        early=VGroup(box_le, box_re, lbl_le, lbl_re, dots_le, dots_re, bar_le, bar_re, base_l, base_r),
-        later=VGroup(box_ll, box_rl, lbl_ll, lbl_rl, dots_ll, dots_rl, bar_ll, bar_rl),
-        box_le=box_le, box_ll=box_ll, box_re=box_re, box_rl=box_rl,
-        dots_le=dots_le, dots_ll=dots_ll, dots_re=dots_re, dots_rl=dots_rl,
-        bar_le=bar_le, bar_ll=bar_ll, bar_re=bar_re, bar_rl=bar_rl,
-        lbl_le=lbl_le, lbl_ll=lbl_ll, lbl_re=lbl_re, lbl_rl=lbl_rl,
-        p_left=p_left, p_right=p_right, head_l=head_l, head_r=head_r, tag=tag,
-        base_l=base_l, base_r=base_r,
-    )
-    return res
+# ------------------------------------------------------------------ Shared plot (s06 start bars; s07/s08/s09 full)
+AMBER = "#FFB020"
+N_START, N_LATER_TG, N_LATER_WT = 6, 14, 9   # counts; bar height = count / N_START (in units of the start count)
 
 
-PREDICT_Q = "Which group gained more cells? What might the gene do?"
+def build_plot(axis_x=-2.7, gx_no=-0.9, gx_tg=2.3, base_y=-1.45, unit=1.3):
+    """Real bar plot: y = cells per tissue section (0, 1x, 2x the start count); x = two groups, start and later age.
+    Bar heights are computed from the counts."""
+    top = base_y + 2 * unit + 0.5
+    yaxis = Line([axis_x, base_y, 0], [axis_x, top, 0], color=TEXT, stroke_width=2.6)
+    xaxis = Line([axis_x, base_y, 0], [gx_tg + 1.45, base_y, 0], color=TEXT, stroke_width=2.6)
+    ticks, tick_lbls = VGroup(), VGroup()
+    for k, s in enumerate(["0", "1×", "2×"]):
+        y = base_y + k * unit
+        ticks.add(Line([axis_x - 0.12, y, 0], [axis_x, y, 0], color=TEXT, stroke_width=2.6))
+        tick_lbls.add(T(s, size=24, color=TEXT).move_to([axis_x - 0.42, y, 0]))
+    ylab = T("cells per tissue section", size=24, color=TEXT).rotate(PI / 2).move_to(
+        [axis_x - 0.95, base_y + unit + 0.25, 0])
+    w, off = 0.62, 0.62
+
+    def bar(x, n, col, solid):
+        h = unit * n / N_START
+        return Rectangle(width=w, height=h, stroke_color=col, stroke_width=2.6, fill_color=col,
+                         fill_opacity=0.85 if solid else 0.28).move_to([x, base_y + h / 2, 0])
+
+    s_no = bar(gx_no - off, N_START, GREY, False)
+    s_tg = bar(gx_tg - off, N_START, TEAL, False)
+    l_no = bar(gx_no + off, N_LATER_WT, GREY, True)
+    l_tg = bar(gx_tg + off, N_LATER_TG, TEAL, True)
+
+    def lbl(t, x, y, c=TEXT, s=24):
+        return T(t, size=s, color=c).move_to([x, y, 0])
+
+    start_lbls = VGroup(lbl("start", gx_no - off, base_y - 0.3), lbl("start", gx_tg - off, base_y - 0.3))
+    later_lbls = VGroup(lbl("later age", gx_no + off + 0.1, base_y - 0.3),
+                        lbl("later age", gx_tg + off + 0.1, base_y - 0.3))
+    grp_lbls = VGroup(lbl("no transgene", gx_no, base_y - 0.75, TEXT, 28),
+                      lbl("transgenic", gx_tg, base_y - 0.75, TEAL, 28))
+    axes = VGroup(yaxis, xaxis, ticks, tick_lbls, ylab)
+    return dict(axes=axes, start_bars=VGroup(s_no, s_tg), later_bars=VGroup(l_no, l_tg),
+                s_no=s_no, s_tg=s_tg, l_no=l_no, l_tg=l_tg,
+                start_lbls=start_lbls, later_lbls=later_lbls, grp_lbls=grp_lbls, base_y=base_y, unit=unit)
+
+
+PREDICT_Q = "Does that show the gene makes cells divide faster?"
 
 
 # ------------------------------------------------------------------ S07 College Predict
@@ -891,41 +853,24 @@ class S07ColPredict(SpokenScene):
         scope = make_scope("imagined result · schematic")
         self.add(badge, scope)
 
-        P = build_predict_panels()
-        self.play(
-            FadeIn(P["frames"]),
-            FadeIn(P["box_le"]), FadeIn(P["box_re"]),
-            FadeIn(P["lbl_le"]), FadeIn(P["lbl_re"]),
-            FadeIn(P["base_l"]), FadeIn(P["base_r"]),
-            run_time=0.8,
-        )
+        P = build_plot()
+        self.play(FadeIn(P["axes"]), FadeIn(P["grp_lbls"]), run_time=0.8)
 
-        # Equal early counts
+        # Equal start counts
         self.at("equal cell counts")
-        self.play(
-            FadeIn(P["dots_le"]), FadeIn(P["dots_re"]),
-            FadeIn(P["bar_le"]), FadeIn(P["bar_re"]),
-            run_time=1.0,
-        )
+        self.play(FadeIn(P["start_bars"], shift=UP * 0.2), FadeIn(P["start_lbls"]), run_time=1.0)
 
-        # Shared time marker during transition to later age, then removed
+        # Later age: bars grow from the axis
         self.at("same later age")
-        clock_c = np.array([0.0, 2.48, 0])
-        c_ring = Circle(radius=0.34, stroke_color=GOLD, stroke_width=3.0).move_to(clock_c)
-        c_h = Line(clock_c, clock_c + UP * 0.20, color=GOLD, stroke_width=2.8)
-        c_m = Line(clock_c, clock_c + RIGHT * 0.24, color=GOLD, stroke_width=2.4)
-        c_lbl = T("later age", size=24, color=GOLD, weight=BOLD).next_to(c_ring, RIGHT, buff=0.16)
-        self.play(Create(c_ring), Create(c_h), Create(c_m), FadeIn(c_lbl), run_time=0.45)
-        self.play(
-            FadeIn(P["later"]),
-            run_time=1.1,
-        )
-        self.play(FadeOut(c_ring), FadeOut(c_h), FadeOut(c_m), FadeOut(c_lbl), run_time=0.4)
+        self.play(FadeIn(P["later_lbls"]), run_time=0.4)
+        self.play(GrowFromEdge(P["l_no"], DOWN), GrowFromEdge(P["l_tg"], DOWN), run_time=1.4)
 
-        # Show question card and hold through pause
-        self.at("which group")
-        qcard = question_card(PREDICT_Q, y=-2.85, color=GOLD, size=29, max_w=9.8)
-        qcard.move_to([-0.85, -2.85, 0])
+        self.at("transgenic animals have")
+        self.play(Indicate(P["l_tg"], color=TEAL, scale_factor=1.06), run_time=0.9)
+
+        self.at("does that show")
+        qcard = question_card(PREDICT_Q, y=-3.05, color=GOLD, size=28, max_w=8.6)
+        qcard.move_to([-1.9, -3.05, 0])
         self.play(FadeIn(qcard), run_time=0.55)
         self.finish()
 
@@ -935,12 +880,13 @@ class S08Pause(PredictPause):
     QUESTION = PREDICT_Q
     SECONDS = 4.5
     RING_AT = (5.85, -2.50, 0)
-    CARD = {"y": -2.85, "size": 29, "max_w": 9.8, "left": -5.75}
+    CARD = {"y": -3.05, "size": 28, "max_w": 8.6, "left": -6.0}
 
     def backdrop(self):
-        P = build_predict_panels()
+        P = build_plot()
         scope = make_scope("imagined result · schematic")
-        return VGroup(P["frames"], P["early"], P["later"], scope)
+        return VGroup(P["axes"], P["grp_lbls"], P["start_bars"], P["start_lbls"],
+                      P["later_bars"], P["later_lbls"], scope)
 
 
 # ------------------------------------------------------------------ S09 College Answer
@@ -950,79 +896,49 @@ class S09ColAnswer(SpokenScene):
         scope = make_scope("schematic")
         self.add(badge, scope)
 
-        P = build_predict_panels()
-        self.add(P["frames"], P["early"], P["later"])
+        P = build_plot()
+        self.add(P["axes"], P["grp_lbls"], P["start_bars"], P["start_lbls"], P["later_bars"], P["later_lbls"])
 
-        # Mark equal early counts with "="
-        self.at("equal cell counts")
-        eq_lbl = T("=", size=44, color=GOLD, weight=BOLD).move_to([0.0, -1.56, 0])
-        eq_line_l = Line(P["bar_le"].get_top() + UP * 0.08, [0.0, -1.56, 0] + LEFT * 0.32,
-                         color=GOLD, stroke_width=2.2)
-        eq_line_r = Line(P["bar_re"].get_top() + UP * 0.08, [0.0, -1.56, 0] + RIGHT * 0.32,
-                         color=GOLD, stroke_width=2.2)
-        self.play(FadeIn(eq_lbl), Create(eq_line_l), Create(eq_line_r), run_time=0.6)
+        # "The groups started equal": mark the equal start bars
+        self.at("started equal")
+        eq = T("=", size=44, color=GOLD, weight=BOLD).move_to(
+            [P["s_tg"].get_x(), P["base_y"] + P["unit"] + 0.45, 0])
+        self.play(FadeIn(eq), Indicate(P["start_bars"], color=GOLD), run_time=0.9)
 
-        # Highlight early-to-later gain in each group in turn
-        self.at("gained more cells")
-        gain_l_h = P["bar_ll"].height - P["bar_le"].height
-        gain_r_h = P["bar_rl"].height - P["bar_re"].height
-        gain_l = Rectangle(width=0.62, height=gain_l_h, stroke_color=GOLD, stroke_width=3.2,
-                           fill_color=GOLD, fill_opacity=0.32).move_to(
-            [P["bar_ll"].get_x(), P["bar_le"].get_top()[1] + gain_l_h / 2, 0]
-        )
-        gain_r = Rectangle(width=0.62, height=gain_r_h, stroke_color=GOLD, stroke_width=3.2,
-                           fill_color=GOLD, fill_opacity=0.32).move_to(
-            [P["bar_rl"].get_x(), P["bar_re"].get_top()[1] + gain_r_h / 2, 0]
-        )
-        self.play(Create(gain_l), run_time=0.65)
-        self.play(Create(gain_r), run_time=0.55)
+        # "adding the gene can raise cell numbers": the transgenic later bar is taller
+        self.at("can raise")
+        self.play(FadeOut(eq), Indicate(P["l_tg"], color=TEAL, scale_factor=1.06), run_time=0.9)
 
-        # Clear early snapshots & bars, keeping larger later transgenic count as observed result
-        self.at("that suggests")
-        self.play(
-            FadeOut(eq_lbl), FadeOut(eq_line_l), FadeOut(eq_line_r),
-            FadeOut(gain_l), FadeOut(gain_r),
-            FadeOut(P["box_le"]), FadeOut(P["box_re"]), FadeOut(P["box_rl"]),
-            FadeOut(P["lbl_le"]), FadeOut(P["lbl_re"]), FadeOut(P["lbl_rl"]),
-            FadeOut(P["dots_le"]), FadeOut(P["dots_re"]), FadeOut(P["dots_rl"]),
-            FadeOut(P["bar_le"]), FadeOut(P["bar_re"]), FadeOut(P["bar_rl"]),
-            FadeOut(P["base_l"]), FadeOut(P["base_r"]),
-            FadeOut(P["p_right"]), FadeOut(P["head_r"]),
-            run_time=0.6,
-        )
-        kept = VGroup(P["p_left"], P["head_l"], P["tag"], P["box_ll"], P["lbl_ll"], P["dots_ll"], P["bar_ll"])
-        self.play(kept.animate.shift(RIGHT * 0.25), run_time=0.8)
+        # "more division, or fewer deaths": two arrows on the transgenic bar
+        top = P["l_tg"].get_top()
+        ax = top[0] + 0.85
+        a1 = Arrow([ax, top[1] - 1.1, 0], [ax, top[1] - 0.45, 0], color=GREEN, buff=0, stroke_width=6,
+                   max_tip_length_to_length_ratio=0.45)
+        t1 = T("more cells\ndivide", size=28, color=GREEN, weight=BOLD).next_to(a1, RIGHT, buff=0.15)
+        a2 = Arrow([ax, top[1] - 2.0, 0], [ax, top[1] - 1.35, 0], color=AMBER, buff=0, stroke_width=6,
+                   max_tip_length_to_length_ratio=0.45)
+        t2 = T("fewer cells\ndie", size=28, color=AMBER, weight=BOLD).next_to(a2, RIGHT, buff=0.15)
+        self.at("more division")
+        self.play(GrowArrow(a1), FadeIn(t1), run_time=0.7)
+        self.at("fewer deaths")
+        self.play(GrowArrow(a2), FadeIn(t2), run_time=0.7)
 
-        # One small inset: first cell dividing, then cell fading
-        inset = RoundedRectangle(corner_radius=0.16, width=4.2, height=2.9,
-                               stroke_color=TEAL, stroke_width=2.6,
-                               fill_color=TEXT, fill_opacity=0.05).move_to([3.3, -0.25, 0])
-        self.at("can increase")
-        self.play(FadeIn(inset), run_time=0.5)
+        # "Counting dividing and dying cells": two counters (values unknown, so "?")
+        def counter_box(label, col, y):
+            box = RoundedRectangle(corner_radius=0.1, width=0.95, height=0.7, stroke_color=col, stroke_width=3,
+                                   fill_color=col, fill_opacity=0.12).move_to([ax + 0.45, y, 0])
+            q = T("?", size=28, color=col, weight=BOLD).move_to(box)
+            lb = T(label, size=28, color=col, weight=BOLD).next_to(box, RIGHT, buff=0.18)
+            return VGroup(box, q, lb)
 
-        self.at("more cells might divide")
-        c_one = Circle(radius=0.48, stroke_color=TEXT, stroke_width=3.0,
-                       fill_color=TEXT, fill_opacity=0.22).move_to(inset.get_center() + UP * 0.2)
-        c_two = VGroup(
-            Circle(radius=0.42, stroke_color=TEXT, stroke_width=2.8, fill_color=TEXT, fill_opacity=0.25).move_to(inset.get_center() + LEFT * 0.62 + UP * 0.2),
-            Circle(radius=0.42, stroke_color=TEXT, stroke_width=2.8, fill_color=TEXT, fill_opacity=0.25).move_to(inset.get_center() + RIGHT * 0.62 + UP * 0.2),
-        )
-        div_lbl = T("possible extra division", size=26, color=TEAL, weight=BOLD).next_to(inset, DOWN, buff=0.22)
-        self.play(FadeIn(c_one), FadeIn(div_lbl), run_time=0.4)
-        self.play(ReplacementTransform(c_one, c_two), run_time=0.7)
-
-        self.at("or fewer might die")
-        fade_cell = Circle(radius=0.48, stroke_color=TEXT, stroke_width=3.0,
-                           fill_color=TEXT, fill_opacity=0.32).move_to(inset.get_center() + UP * 0.2)
-        die_lbl = T("possible reduced cell death", size=26, color=GOLD, weight=BOLD).next_to(inset, DOWN, buff=0.22)
-        self.play(
-            FadeOut(c_two),
-            FadeIn(fade_cell),
-            swap(div_lbl, die_lbl, run_time=0.45),
-            run_time=0.45,
-        )
-        self.play(fade_cell.animate.set_opacity(0.22).scale(0.84), run_time=0.65)
+        c1 = counter_box("dividing", GREEN, top[1] - 2.45)
+        c2 = counter_box("dying", AMBER, top[1] - 3.25)
+        self.at("counting dividing")
+        self.play(FadeIn(c1, shift=UP * 0.15), run_time=0.5)
+        self.at("dying cells")
+        self.play(FadeIn(c2, shift=UP * 0.15), run_time=0.5)
         self.finish()
+
 
 
 # ------------------------------------------------------------------ Shared Helper for S10/S11 Pairs
