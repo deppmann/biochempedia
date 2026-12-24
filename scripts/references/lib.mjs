@@ -99,6 +99,15 @@ export function studiesIn(text) {
   return out;
 }
 
+/** The words of a passage that carry its meaning: long words and numbers, in the folded form. */
+const carrying = (t) => [...new Set(fold(t).replace(/(\d),(?=\d{3})/g, '$1').match(/\d+(?:\.\d+)?|\p{L}{4,}/gu) ?? [])];
+/** True when a paragraph of the lesson or its films still holds a passage (a `said` of its reference). Three
+    quarters of its carrying words are enough, so an edited comma does not break it and a rewritten claim does. */
+export function stillSaid(prose, said) {
+  const words = carrying(said);
+  return words.length > 0 && prose.some((p) => { const has = new Set(carrying(p.text ?? p)); return words.filter((w) => has.has(w)).length >= 0.75 * words.length; });
+}
+
 const SCHOLARLY = /doi\.org|ncbi\.nlm\.nih\.gov|pubmed|europepmc|nature\.com|science\.org|cell\.com|pnas\.org|jstor|wiley|springer|elifesciences|plos|frontiersin|jamanetwork|nejm|thelancet|oup\.com|sagepub|tandfonline|royalsociety|biomedcentral|mdpi|biorxiv|psycnet|cdc\.gov|nih\.gov|who\.int|census\.gov|archive\.org|gutenberg|nobelprize|rupress|asm\.org|jneurosci|physiology\.org|genetics\.org|\.gov\b|\.edu\b|pewresearch|gss\.norc|ourworldindata/i;
 
 /** Links to outside sources in a lesson's source text: [{ url, label, sentence }]. */

@@ -14,6 +14,10 @@
  *
  * A file marked `complete` also FAILS when the lesson or a film of it names a study with no reference.
  *
+ * A study the lesson uses without naming anyone ("a 2014 review pooled 47 trials") carries the lesson's words in `said`.
+ * FAILS when those words are no longer in the lesson or its films: correct them, or take the reference out. A file
+ * marked `unnamedCited` (a reader looked for such studies, and each one found is cited) must also be `complete`.
+ *
  * It says nothing about other lessons that still lack references: scripts/references-collect.mjs lists those.
  *
  * Run: node scripts/check-references.mjs   (also run by CI on every push)
@@ -21,7 +25,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import yaml from 'js-yaml';
-import { ROOT, REF_DIR, RESEARCH_FILE, referenceFiles, answers, filmsOf, proseOf, collect, fold, studyName } from './references/lib.mjs';
+import { ROOT, REF_DIR, RESEARCH_FILE, referenceFiles, answers, filmsOf, proseOf, stillSaid, collect, fold, studyName } from './references/lib.mjs';
 import { splitMdx } from './lesson-links/lib.mjs';
 
 const fail = [];
@@ -47,7 +51,9 @@ for (const file of referenceFiles()) {
   // `complete` tells readers that every study here is cited, so it has to stay true: a study added later needs its reference.
   if (data.complete) for (const s of [...found.studies, ...found.unnamed]) if (!s.reference) at(`says it is complete, but "${studyName(s)}" has no full reference (${s.where}). Add it, or list the name in notStudies if it is not a study`);
   // Forms the collector does not read ("Carl and Gerty Cori isolated G1P in 1936"): the surname and the year in one paragraph.
-  const prose = proseOf(lesson).map((p) => fold(p.text));
+  if (data.unnamedCited && !data.complete) at('says unnamedCited, but is not marked complete');
+  const parts = proseOf(lesson);
+  const prose = parts.map((p) => fold(p.text));
   const said = (r) => prose.some((t) => r.match?.some((m) => { const [who, y] = m.split(', '); return t.includes(fold(who.replace(/ et al\.$/, ''))) && (!y || t.includes(y)); }));
   const ids = new Set(); const works = new Set();
   if (!Array.isArray(data.references) || !data.references.length) { at('has no references: remove the file'); continue; }
@@ -72,8 +78,9 @@ for (const file of referenceFiles()) {
     if (!r.usedIn?.length) say('no usedIn');
     for (const u of r.usedIn ?? []) if (!PLACES.includes(u) && !(u.startsWith('film:') && films.has(u.slice(5)))) say(`usedIn "${u}" is not text, figure, interactive, scientist or one of the lesson's films (${[...films].join(', ')})`);
     for (const m of r.match ?? []) { const y = /\b(1[5-9]\d\d|20\d\d)/.exec(m)?.[1]; if (y && Math.abs(y - r.year) > 1 && !r.yearSaid?.includes(+y)) say(`match "${m}" names another year than ${r.year}`); }
+    for (const s of r.said ?? []) if (!stillSaid(parts, s)) say(`the lesson no longer says "${s.slice(0, 90)}": put its new words in "said", or remove the reference if the study is gone`);
     // A study a film uses without naming it has no short form to match; its usedIn names the film instead.
-    if (!named.some((s) => answers(r, s)) && !said(r) && !r.usedIn?.some((u) => u.startsWith('film:'))) say('no study named in the lesson or its films answers to this reference (check "match")');
+    if (!named.some((s) => answers(r, s)) && !said(r) && !r.said?.length && !r.usedIn?.some((u) => u.startsWith('film:'))) say('no study named in the lesson or its films answers to this reference (check "match")');
   }
 }
 

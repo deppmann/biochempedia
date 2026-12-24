@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** The study finder behind the Sources box: every part of a lesson is read, every way of naming a study is caught, and a long list of capitalized titles does not stall it. */
 import assert from 'node:assert/strict';
-import { studiesIn, proseOf, yearsToDigits, answers } from './references/lib.mjs';
+import { studiesIn, proseOf, stillSaid, yearsToDigits, answers } from './references/lib.mjs';
 
 const names = (t) => studiesIn(t).map((s) => `${s.surname} ${s.year}`.trim());
 const cases = [
@@ -30,6 +30,10 @@ for (const [i, n] of 'Adams Baker Clark Davis Evans Foster Grant Hughes Irwin Je
 
 assert.ok(answers({ authors: ['van de Groep S'], year: 2020 }, { surname: 'van de Groep', year: '2020' }));
 assert.ok(!answers({ authors: ['Crowley SJ'], year: 2014 }, { surname: 'Crowley', year: '2009' }));
+
+const page = ['One 1998 study of 9,508 adults linked childhood adversity to heart disease.'];
+assert.ok(stillSaid(page, 'a 1998 study of 9508 adults linked childhood adversity to heart disease'), 'an edited comma must not lose the passage');
+assert.ok(!stillSaid(page, 'a 2016 study of 17,000 adults linked childhood adversity to stroke'), 'another study must not pass for this one');
 
 const t = Date.now();
 studiesIn(`${'Brain Development and Sensitive Periods Across Behavior, Retrieval, Forgetting, Cognitive, Moral and Socioemotional Development, '.repeat(6)}and Neurodegeneration trace the mechanisms.`);
