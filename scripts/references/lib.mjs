@@ -13,6 +13,13 @@ export { loadSite, ROOT };
 export const REF_DIR = join(ROOT, 'src', 'data', 'references');
 export const RESEARCH_FILE = join(ROOT, 'src', 'data', 'course-research.json');
 
+/** How a lesson's file names a study the collector found: "Crowley 2014", or "film:chapter-2" for a film that names none. */
+export const studyName = (s) => (s.surname ? `${s.surname} ${s.year}`.trim() : s.where);
+/** The names a lesson's file sets aside because they are not studies (a clinic, a prize, a birth cohort). */
+export function setAside(slug) {
+  const f = join(REF_DIR, `${slug}.json`);
+  return new Set(existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')).notStudies ?? [] : []);
+}
 /** The full references already on file for a lesson (an empty list when there is no file). */
 export function referencesOf(slug) {
   const f = join(REF_DIR, `${slug}.json`);
@@ -26,8 +33,9 @@ export const fold = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').rep
 // ---------------------------------------------------------------- the short forms
 
 const YEAR = String.raw`(?:1[5-9]|20)\d{2}[a-z]?`;
-/* A surname: "Crowley", "O'Keefe", "Barnett-Itzhaki", "McClintock", "de Vries", "van den Berg". */
-const NAME = String.raw`(?:(?:van der|van den|van de|van|von|de la|de|del|della|di|du|le|la|ten|ter|den)\s+)?\p{Lu}[\p{L}'’]*\p{Ll}[\p{L}'’]*(?:[-–]\p{Lu}[\p{L}'’]+)*`;
+/* (One way only to read each word: a pattern with two would take forever on a long list of capitalized titles.)
+   A surname: "Crowley", "O'Keefe", "Barnett-Itzhaki", "McClintock", "de Vries", "van den Berg". */
+const NAME = String.raw`(?:(?:van der|van den|van de|van|von|de la|de|del|della|di|du|le|la|ten|ter|den)\s+)?\p{Lu}(?=[\p{L}'’]*\p{Ll})[\p{L}'’]+(?:[-–]\p{Lu}[\p{L}'’]+)*`;
 const FULL = String.raw`(?:(?:\p{Lu}[\p{Ll}’']+|\p{Lu}\.)\s+(?:\p{Lu}\.\s*)*)?(${NAME})`; // an optional first name, then the surname
 const TEAM = String.raw`(?:\s*,?\s+et al\.?|(?:'s|’s)\s+(?:group|team|lab|laboratory)\b|(?:\s*,)?\s+and (?:his |her |their )?(?:colleagues|coworkers|co-workers|team|coauthors|collaborators|students?))`;
 const MORE = String.raw`(?:(?:,\s+(?:and\s+|&\s*)?|\s+(?:and|&)\s+)(?:\p{Lu}[\p{Ll}’']+\s+|(?:\p{Lu}\.\s*)+)?${NAME})`;
@@ -91,6 +99,15 @@ export function studiesIn(text) {
   return out;
 }
 
+/** The words of a passage that carry its meaning: long words and numbers, in the folded form. */
+const carrying = (t) => [...new Set(fold(t).replace(/(\d),(?=\d{3})/g, '$1').match(/\d+(?:\.\d+)?|\p{L}{4,}/gu) ?? [])];
+/** True when a paragraph of the lesson or its films still holds a passage (a `said` of its reference). Three
+    quarters of its carrying words are enough, so an edited comma does not break it and a rewritten claim does. */
+export function stillSaid(prose, said) {
+  const words = carrying(said);
+  return words.length > 0 && prose.some((p) => { const has = new Set(carrying(p.text ?? p)); return words.filter((w) => has.has(w)).length >= 0.75 * words.length; });
+}
+
 const SCHOLARLY = /doi\.org|ncbi\.nlm\.nih\.gov|pubmed|europepmc|nature\.com|science\.org|cell\.com|pnas\.org|jstor|wiley|springer|elifesciences|plos|frontiersin|jamanetwork|nejm|thelancet|oup\.com|sagepub|tandfonline|royalsociety|biomedcentral|mdpi|biorxiv|psycnet|cdc\.gov|nih\.gov|who\.int|census\.gov|archive\.org|gutenberg|nobelprize|rupress|asm\.org|jneurosci|physiology\.org|genetics\.org|\.gov\b|\.edu\b|pewresearch|gss\.norc|ourworldindata/i;
 
 /** Links to outside sources in a lesson's source text: [{ url, label, sentence }]. */
@@ -112,9 +129,10 @@ export function linksIn(src) {
 const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 const ONES = Object.fromEntries('one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ').map((w, i) => [w, i + 1]));
 const SPOKEN_YEAR = new RegExp(String.raw`\b(sixteen|seventeen|eighteen|nineteen|twenty)[\s-]+(?:hundred[\s-]+(?:and[\s-]+)?)?(?:(?:oh|o)[\s-]+)?(?:(${Object.keys(TENS).join('|')})(?:[\s-]+(${Object.keys(ONES).slice(0, 9).join('|')}))?|(${Object.keys(ONES).reverse().join('|')}))\b`, 'gi');
+const TWO_THOUSAND = new RegExp(String.raw`\btwo thousand(?: and)?(?:[\s-]+(?:(${Object.keys(TENS).join('|')})(?:[\s-]+(${Object.keys(ONES).slice(0, 9).join('|')}))?|(${Object.keys(ONES).slice(9).reverse().join('|')})|(${Object.keys(ONES).slice(0, 9).join('|')})))?\b(?![\s-]+(?:\w+[\s-]+)?(?:hundred|times|people|years|meters|cells|miles|dollars|species|genes))`, 'gi');
 /** The narrator says "nineteen fifty-two"; a citation says 1952. */
 export const yearsToDigits = (t) => t
-  .replace(/\btwo thousand(?: and)?(?:[\s-]+(one|two|three|four|five|six|seven|eight|nine))?\b(?![\s-]+(?:\w+[\s-]+)?(?:hundred|times|people|years|meters|cells))/gi, (_, o) => String(2000 + (ONES[o?.toLowerCase()] ?? 0)))
+  .replace(TWO_THOUSAND, (_, tens, one, teen, unit) => String(2000 + (tens ? TENS[tens.toLowerCase()] + (ONES[one?.toLowerCase()] ?? 0) : ONES[(teen ?? unit)?.toLowerCase()] ?? 0)))
   .replace(SPOKEN_YEAR, (whole, c, tens, one, teen) => {
     const century = c.toLowerCase() === 'twenty' ? 20 : ONES[c.toLowerCase()];
     const rest = tens ? TENS[tens.toLowerCase()] + (ONES[one?.toLowerCase()] ?? 0) : ONES[teen.toLowerCase()];
@@ -135,18 +153,31 @@ export function filmsOf(fm) {
   return list;
 }
 
-/** Every stretch of prose in a lesson, with where it stands: text, figure, scientist, interactive or film:<id>. */
+/** Every stretch of prose in a lesson (a structure's own credit line is left to the structures list), with where it stands: text, figure, scientist, interactive or film:<id>. */
 export function proseOf(lesson) {
   const { fm, body } = lesson;
   const parts = [];
   const add = (where, text) => { if (text) parts.push({ where, text: String(text) }); };
-  const noFigures = body.replace(/<LessonFigure[\s\S]*?\/>/g, (tag) => { add('figure', plain(tag)); return ' '; });
+  const noFigures = body.replace(/<(?:LessonFigure|ScaffoldFigure)\b[\s\S]*?\/>/g, (tag) => {
+    for (const m of tag.matchAll(/\b(?:caption|alt)=(?:"([^"]*)"|\{(['"`])([\s\S]*?)\2\})/g)) add('figure', plain(m[1] ?? m[3]));
+    return ' ';
+  });
   for (const p of plain(noFigures).split(/\n\s*\n/)) add('text', p);
   for (const m of body.matchAll(/<details[\s\S]*?<\/details>/g)) add('text', plain(m[0].replace(/<\/?(details|summary)[^>]*>/g, ' ')));
-  for (const k of ['summary', 'hook', 'bookAnecdote']) add('text', fm[k]);
-  for (const k of ['anecdote', 'shortVersion', 'designProblem', 'designAnswer']) add('text', typeof fm[k] === 'string' ? fm[k] : fm[k] && JSON.stringify(fm[k]));
+  // Words inside a component's own properties (an equation card's symbols, a table in a figure): plain() drops the whole tag.
+  const kept = plain(noFigures).replace(/\s+/g, ' ');
+  for (const line of noFigures.replace(/\{\/\*[\s\S]*?\*\/\}/g, ' ').split('\n')) {
+    const words = line.replace(/<\/?\w+|\/?>|[{}[\]"`]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (/\b(?:1[5-9]|20)\d\d\b|et al\.|and colleagues/.test(words) && !kept.includes(plain(line).replace(/\s+/g, ' ').slice(0, 60) || '\0')) add('text', words);
+  }
+  for (const k of ['summary', 'hook']) add('text', fm[k]);
+  for (const o of fm.objectives ?? []) add('text', o);
+  for (const a of fm.anecdotes ?? []) { add('text', a.text); add('text', a.source); }
+  for (const v of fm.explainLevels ?? []) add('text', v.text);
   for (const t of fm.techniques ?? []) add('text', `${t.name}. ${t.blurb}`);
-  for (const q of [...(fm.practice ?? []), ...(fm.mcat ?? []), ...(fm.questions ?? [])]) add('text', `${q.stem} ${q.rationale}`);
+  for (const q of [...(fm.practiceQuestions ?? []), ...(fm.mcatQuestions ?? [])]) { add('text', q.stem); add('text', q.rationale); }
+  for (const t of [...(fm.explainer?.takeaways ?? []), ...(fm.films ?? []).flatMap((f) => f.takeaways ?? [])]) add('text', t);
+  for (const v of Object.values(fm.activity ?? {}).flat()) if (typeof v === 'string') add('text', v);
   for (const s of fm.scientists ?? []) add('scientist', `${s.contribution} ${s.story ?? ''} ${s.profileSourceAnchor}`);
   for (const s of fm.simulations ?? []) add('interactive', `${s.attribution} ${s.caption ?? ''}`);
   for (const i of fm.images ?? []) add('figure', `${i.credit ?? ''} ${i.alt}`);
@@ -170,6 +201,7 @@ const UNNAMED = /\b(?:(?:in )?(?:one|a|another|this|that|the|each|a real) (?:\w+
 
 /** Every study and outside source a lesson names, once each, with the places it is named and its full reference if there is one. */
 export function collect(lesson) {
+  const aside = setAside(lesson.slug);
   const refs = referencesOf(lesson.slug);
   const found = new Map();
   for (const part of proseOf(lesson)) {
@@ -200,5 +232,5 @@ export function collect(lesson) {
     const at = sentencesOf(part.text).find((x) => UNNAMED.test(x));
     if (at && !studies.some((s) => s.where.includes(part.where))) unnamed.push({ where: part.where, sentence: at.trim(), reference: refs.find((r) => r.usedIn?.includes(part.where))?.id ?? '' });
   }
-  return { slug: lesson.slug, course: lesson.course, studies, links, unnamed };
+  return { slug: lesson.slug, course: lesson.course, studies: studies.filter((s) => !aside.has(studyName(s))), links, unnamed: unnamed.filter((u) => !aside.has(studyName(u))) };
 }

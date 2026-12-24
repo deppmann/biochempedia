@@ -6,7 +6,7 @@ import researchFile from '../data/course-research.json';
 
 export interface Reference {
   id: string;
-  /** "Crowley SJ", in the paper's order; a body such as "Centers for Disease Control and Prevention" as it is written. */
+  /** "Crowley SJ", in the paper's order (the first 20 of a longer list; the box prints six); a body such as "Centers for Disease Control and Prevention" as it is written. */
   authors: string[];
   year: number;
   title: string;
@@ -23,6 +23,14 @@ export interface Reference {
   usedIn: string[];
   /** The short forms it answers for: "Crowley et al., 2014". */
   match: string[];
+  /** The lesson's own words that rest on this study, when they name nobody ("a 2014 review pooled 47 trials"). The box
+      shows them, so a reader can tell which line the reference stands behind. */
+  said?: string[];
+  /** Years the lesson gives for the work itself (the experiment, the harvest) when the paper came out later. Not shown. */
+  yearSaid?: number[];
+  /** One plain sentence or two under the reference, for a reader who might be hurt or misled by it: a historical title
+      is printed exactly as it was published, and the note says that its term is no longer used. */
+  note?: string;
 }
 
 export interface ResearchSource {
@@ -40,10 +48,22 @@ export interface ResearchSource {
 }
 export interface PlannedFrom extends ResearchSource { id: string; usedFor: string }
 
-const files = import.meta.glob<{ references: Reference[] }>('../data/references/*.json', { eager: true, import: 'default' });
+const files = import.meta.glob<{ complete?: boolean; unnamedCited?: boolean; references: Reference[] }>('../data/references/*.json', { eager: true, import: 'default' });
 
 export const referencesFor = (slug: string): Reference[] =>
   [...(files[`../data/references/${slug}.json`]?.references ?? [])].sort((a, b) => a.authors[0].localeCompare(b.authors[0]) || a.year - b.year);
+
+/** True when every study the lesson and its films name is in the list. */
+export const referencesComplete = (slug: string): boolean => files[`../data/references/${slug}.json`]?.complete === true;
+
+/** True when, besides the named ones, every study a reader found used without a name has its reference too. */
+export const unnamedStudiesCited = (slug: string): boolean => referencesComplete(slug) && files[`../data/references/${slug}.json`]?.unnamedCited === true;
+
+/** The first words of a passage that rests on a study it does not name, without the lesson's markup. */
+export const saidLine = (said: string, words = 16): string => {
+  const w = said.replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim().split(' ');
+  return (w.length > words + 3 ? `${w.slice(0, words).join(' ').replace(/[,;:(]+$/, '')} …` : w.join(' ')).replace(/[.;:,]$/, '');
+};
 
 const research = researchFile as unknown as {
   sources: Record<string, ResearchSource>;
