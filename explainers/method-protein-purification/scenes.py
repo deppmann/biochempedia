@@ -623,45 +623,117 @@ class S03HsCharge(SpokenScene):
     def construct(self):
         badge = level_badge(0)  # Start at Grade 7, hop up on first words
         tag = scope_tag("schematic")
-        self.add(badge, tag)
 
-        # Cue: "break open cells" — Hex hops from Grade 7 to High school
+        # --- cell (circle, 2.6 across, left of center): two halves of ONE circle ---
+        CC = np.array([-2.8, 0.45, 0.0])
+        R = 1.3
+        cell_l = Arc(radius=R, start_angle=PI / 2, angle=PI, arc_center=CC,
+                     color=TEXT, stroke_width=3.5)
+        cell_r = Arc(radius=R, start_angle=-PI / 2, angle=PI, arc_center=CC,
+                     color=TEXT, stroke_width=3.5)
+        cell_l.layout_ok = True
+        cell_r.layout_ok = True
+        top_pt = CC + UP * R
+
+        # --- beaker below: glass outline + pale BLUE liquid ---
+        BC = np.array([-2.8, -2.1, 0.0])
+        bw, bh = 2.4, 1.8
+        hw = bw / 2
+        b_top, b_bot = BC[1] + bh / 2, BC[1] - bh / 2
+        liq_top = b_bot + 1.25
+        liquid = Polygon([BC[0] - hw, b_bot, 0], [BC[0] + hw, b_bot, 0],
+                         [BC[0] + hw, liq_top, 0], [BC[0] - hw, liq_top, 0],
+                         fill_color=C_LIQUID, fill_opacity=0.38, stroke_width=0)
+        glass = VMobject(color=TEXT, stroke_width=4.0)
+        glass.set_points_as_corners([
+            [BC[0] - hw - 0.12, b_top, 0], [BC[0] - hw, b_top, 0],
+            [BC[0] - hw, b_bot, 0], [BC[0] + hw, b_bot, 0],
+            [BC[0] + hw, b_top, 0], [BC[0] + hw + 0.12, b_top, 0]])
+        glass.set_fill(opacity=0)
+        liquid.layout_ok = True
+        glass.layout_ok = True
+        flask = VGroup(liquid, glass)
+        flask.layout_ok = True
+        ext_lab = T("cell extract", size=28, color=TEXT, weight=BOLD).move_to([BC[0], b_bot - 0.3, 0])
+
+        # --- proteins start inside the cell (4 TEAL + 6 GRAY) ---
+        rng = np.random.default_rng(23)
+        spill_t = VGroup()
+        spill_g = VGroup()
+        for i in range(6):
+            ang = i * TAU / 6 + rng.uniform(-0.3, 0.3)
+            rad = rng.uniform(0.35, 0.8)
+            g = other_protein(radius=0.09, seed=i)
+            g.move_to(CC + np.array([np.cos(ang) * 1.05 * rad, np.sin(ang) * 1.0 * rad, 0]))
+            spill_g.add(g)
+        for i in range(4):
+            ang = i * TAU / 4 + 0.6 + rng.uniform(-0.3, 0.3)
+            rad = rng.uniform(0.2, 0.7)
+            t = target_protein(height=0.22)
+            t.move_to(CC + np.array([np.cos(ang) * 1.05 * rad, np.sin(ang) * 1.0 * rad, 0]))
+            spill_t.add(t)
+        allp = list(spill_t) + list(spill_g)
+        for m in allp:
+            m._vel = np.array([rng.uniform(-0.22, 0.22), rng.uniform(-0.18, 0.18), 0.0])
+            m._base_r = (1.092, 1.014, CC[0], CC[1])
+        attach_cell_drift(spill_t)
+        attach_cell_drift(spill_g)
+
+        self.add(flask, cell_l, cell_r, spill_g, spill_t, badge, tag)
+
+        # Cue: "break open cells": Hex hops, then the membrane tears open at the bottom
         self.at("break open cells")
-        # Show cell on left splitting open while badge hops
-        cell_l = Arc(radius=1.05, start_angle=PI * 0.55, angle=PI * 0.9,
-                     color=TEXT, stroke_width=3.5).move_to([-4.6, -0.3, 0])
-        cell_r = Arc(radius=1.05, start_angle=-PI * 0.45, angle=PI * 0.9,
-                     color=TEXT, stroke_width=3.5).move_to([-4.2, -0.3, 0])
-        flask = RoundedRectangle(width=1.8, height=1.25, corner_radius=0.22,
-                                 fill_color=C_LIQUID, fill_opacity=0.28,
-                                 stroke_color=TEXT, stroke_width=2.8).move_to([-4.1, -1.7, 0])
-        spill_t = VGroup(*[target_protein(height=0.22).move_to([-4.35 + i * 0.26, -0.25 + (i % 2) * 0.2, 0])
-                           for i in range(4)])
-        spill_g = VGroup(*[other_protein(radius=0.09, seed=i).move_to([-4.6 + (i % 3) * 0.35, -0.45 + (i // 3) * 0.3, 0])
-                           for i in range(6)])
-        self.add(cell_l, cell_r, flask, spill_t, spill_g)
         hop_badge(self, badge, 1, run_time=0.6)
-
-        # Split cell halves apart and spill proteins down into BLUE flask
         self.play(
-            cell_l.animate.shift(LEFT * 0.35 + UP * 0.2).rotate(0.28),
-            cell_r.animate.shift(RIGHT * 0.35 + UP * 0.2).rotate(-0.28),
-            *[t.animate.move_to(flask.get_center() + np.array([-0.48 + i * 0.32, 0.05, 0]))
-              for i, t in enumerate(spill_t)],
-            *[g.animate.move_to(flask.get_center() + np.array([-0.55 + (i % 3) * 0.52, -0.25 + (i // 3) * 0.25, 0]))
-              for i, g in enumerate(spill_g)],
-            run_time=1.35,
+            Rotate(cell_l, -0.5, about_point=top_pt),
+            Rotate(cell_r, 0.5, about_point=top_pt),
+            run_time=0.9,
         )
+
+        # Cue: "spill into liquid": proteins fall through the opening into the beaker
+        self.at("spill into liquid")
+        for m in allp:
+            m.clear_updaters()
+        order = [0, 5, 1, 6, 2, 7, 3, 8, 4, 9]
+        dests = {}
+        for k, idx in enumerate(order):
+            sx, sy = -0.7 + (k % 5) * 0.35, (k // 5) * 0.42
+            dests[idx] = np.array([BC[0] + sx, b_bot + 0.30 + sy + 0.2 * rng.uniform(0, 1), 0])
+        falls = []
+        for idx, m in enumerate(allp):
+            d = dests[idx]
+            mid = np.array([d[0] * 0.5 + m.get_center()[0] * 0.5, CC[1] - R - 0.1, 0])
+            path = VMobject().set_points_smoothly([m.get_center(), mid, d])
+            falls.append(MoveAlongPath(m, path, rate_func=smooth))
+        self.play(LaggedStart(*falls, lag_ratio=0.06), run_time=1.3)
+        self.play(FadeOut(cell_l), FadeOut(cell_r), FadeIn(ext_lab, shift=UP * 0.1), run_time=0.5)
+
+        # Proteins keep drifting gently in the liquid until "pour"
+        lo_x, hi_x = BC[0] - hw + 0.18, BC[0] + hw - 0.18
+        lo_y, hi_y = b_bot + 0.18, liq_top - 0.18
+
+        def liquid_drift(mob, dt):
+            p = mob.get_center() + mob._vel * dt
+            for ax, lo, hi in ((0, lo_x, hi_x), (1, lo_y, hi_y)):
+                if p[ax] < lo or p[ax] > hi:
+                    mob._vel[ax] = -mob._vel[ax]
+                    p[ax] = min(max(p[ax], lo), hi)
+            mob.move_to(p)
+
+        for m in allp:
+            m._vel = np.array([rng.uniform(-0.16, 0.16), rng.uniform(-0.12, 0.12), 0.0])
+            m.add_updater(liquid_drift)
 
         # Cue: "pour it through a column"
         self.at("pour it through a column")
+        for m in allp:
+            m.clear_updaters()
         col = glass_column(center=[0.1, 0.35, 0], width=2.45, height=4.4)
         beads = make_beads(center=[0.1, 0.35, 0], col_w=2.25, col_h=3.6, rows=4, cols=3,
                            radius=0.30, mode="plain")
         self.play(
-            FadeOut(cell_l), FadeOut(cell_r),
-            FadeIn(col), FadeIn(beads),
-            flask.animate.move_to([-2.05, 2.75, 0]).rotate(-0.65),
+            FadeIn(col), FadeIn(beads), FadeOut(ext_lab),
+            flask.animate.move_to([-2.05, 2.75, 0]).rotate(-0.65).scale(0.6),
             spill_t.animate.move_to([0.1, 2.25, 0]),
             spill_g.animate.move_to([0.1, 1.98, 0]),
             run_time=1.35,
