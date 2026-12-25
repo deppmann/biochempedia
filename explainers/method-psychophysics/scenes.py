@@ -674,7 +674,7 @@ class S05HsThreshold(SpokenScene):
             size=24,
             label_size=26,
         )
-        title = T("2AFC psychometric curve", 30, TEXT, weight=BOLD).move_to([0.9, 2.28, 0])
+        title = T("Forced-choice accuracy curve", 30, TEXT, weight=BOLD).move_to([0.9, 2.28, 0])
         self.play(Create(P), FadeIn(title), run_time=0.55)
 
         b_track = ValueTracker(0.05)
@@ -888,7 +888,7 @@ class S08ColDprime(SpokenScene):
         self.at("standard deviation")
         sd_y = norm_pdf(1.0, 0.0, 1.0)
         sd_arr = Arrow(P.pt(0.0, sd_y), P.pt(1.0, sd_y), buff=0, color=GRAY, stroke_width=4.5, tip_length=0.15)
-        sd_lbl = T("SD", 26, GRAY, weight=BOLD).move_to(P.pt(0.5, sd_y + 0.055))
+        sd_lbl = T("SD", 26, GRAY, weight=BOLD).move_to(P.pt(0.5, sd_y + 0.055) + LEFT * 0.2)
         self.play(GrowArrow(sd_arr), FadeIn(sd_lbl), run_time=0.95)
 
         # Formula above the curves
@@ -896,7 +896,7 @@ class S08ColDprime(SpokenScene):
         self.play(FadeIn(formula, shift=UP * 0.1), run_time=0.85)
 
         # CORAL cutoff sliding left and right across the overlap; label sits BELOW x-axis clear of curves
-        self.at("apart from readiness")
+        self.at("cutoff for saying")
         cut_x = ValueTracker(1.0)
         cut_line = always_redraw(lambda: DashedLine(
             P.pt(cut_x.get_value(), 0.0),
@@ -908,9 +908,8 @@ class S08ColDprime(SpokenScene):
         ))
         cut_line.layout_ok = True
         self.play(FadeIn(cut_line), FadeIn(cut_lbl), run_time=0.25)
-        self.play(cut_x.animate.set_value(0.15), run_time=0.85, rate_func=smooth)
-        self.play(cut_x.animate.set_value(2.1), run_time=1.0, rate_func=smooth)
-        self.play(cut_x.animate.set_value(1.0), run_time=0.65, rate_func=smooth)
+        self.play(cut_x.animate.set_value(0.4), run_time=0.5, rate_func=smooth)
+        self.play(cut_x.animate.set_value(1.7), run_time=0.6, rate_func=smooth)
         self.finish()
 
 
@@ -1018,7 +1017,7 @@ class S12GradControls(SpokenScene):
             tick_mark(k, size=0.24).move_to([0.35 + i * 0.56, 0.72, 0])
             for i, k in enumerate(["no", "no", "false_alarm", "no", "no"])
         ])
-        fa_lbl = T("False alarm", 22, CORAL, weight=BOLD).move_to([4.0, 0.96, 0])
+        fa_lbl = T("Yeses to blanks", 22, CORAL, weight=BOLD).move_to([4.0, 0.96, 0])
         bias_tag = T("bias?", 24, CORAL, weight=BOLD).move_to([4.0, 0.48, 0])
         self.at("blank trials")
         self.play(FadeIn(c1, shift=RIGHT * 0.12), run_time=0.4)
@@ -1052,17 +1051,17 @@ class S12GradControls(SpokenScene):
         self.play(FadeIn(lapse_lbl), lamp.glow.animate.set_fill(TEAL, opacity=0.0), run_time=0.35)
 
         # Panel 3: Masked scoring
-        c3 = ctrl_card("Masked scoring", -2.36)
+        c3 = ctrl_card("Hidden flash location", -2.36)
         clip_board = RoundedRectangle(corner_radius=0.08, width=0.92, height=0.86, stroke_color=TEXT, stroke_width=2.5,
-                                      fill_color="#141923", fill_opacity=1.0).move_to([0.95, -2.36, 0])
+                                      fill_color="#141923", fill_opacity=1.0).move_to([2.2, -2.36, 0])
         clip_lines = VGroup(*[
             Line([-0.28, y, 0], [0.28, y, 0], color=AMBER, stroke_width=3) for y in [0.18, 0.0, -0.18]
         ]).move_to(clip_board)
         key_card = RoundedRectangle(corner_radius=0.08, width=1.15, height=0.82, stroke_color=GRAY, stroke_width=2.5,
-                                    fill_color="#2A3242", fill_opacity=1.0).move_to([2.85, -2.36, 0])
+                                    fill_color="#2A3242", fill_opacity=1.0).move_to([3.6, -2.36, 0])
         key_back = T("key ?", 22, GRAY, weight=BOLD).move_to(key_card)
         key_front = T("key", 24, TEAL, weight=BOLD).move_to(key_card)
-        lock_lbl = T("blind", 24, TEAL, weight=BOLD).move_to([4.35, -2.36, 0])
+        lock_lbl = T("blind", 24, TEAL, weight=BOLD).move_to([4.75, -2.36, 0])
         self.at("hiding the flash")
         self.play(FadeIn(c3, shift=RIGHT * 0.12), FadeIn(clip_board), FadeIn(clip_lines),
                   FadeIn(key_card), FadeIn(key_back), FadeIn(lock_lbl), run_time=0.65)

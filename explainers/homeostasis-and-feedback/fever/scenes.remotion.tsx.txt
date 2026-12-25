@@ -1,0 +1,1498 @@
+// ===== base.tsx =====
+import React from "react";
+import { FONT, clamp, easeInOutCubic, progress } from "../../engine/src";
+
+export const INK = "#23222B";
+export const GOLD = "#E3A312";
+export const CORAL = "#E8564D";
+export const BLUE = "#4C8FDB";
+export const ORANGE = "#F0842A";
+export const VIOLET = "#7A45C8";
+export const GREEN = "#2F9E56";
+export const HEAT = "#E8961E";
+
+export type Pt = [number, number];
+
+export const Stage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <div id="stemhop-stage" style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, overflow: "hidden", backgroundColor: "#EDECEA", fontFamily: FONT.family }}>
+    {children}
+  </div>
+);
+
+export const Svg: React.FC<{ children?: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => (
+  <svg data-background="true" width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0, overflow: "visible", ...style }}>
+    {children}
+  </svg>
+);
+
+export const Label: React.FC<{
+  x: number;
+  y: number;
+  lines: React.ReactNode[];
+  lineOps?: number[];
+  size?: number;
+  align?: "left" | "center" | "right";
+  op?: number;
+  fixed?: string;
+  color?: string;
+}> = ({ x, y, lines, lineOps, size = 46, align = "left", op = 1, fixed, color = INK }) => {
+  if (op <= 0.01) return null;
+  const tx = align === "left" ? "0%" : align === "center" ? "-50%" : "-100%";
+  return (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        opacity: op,
+        fontSize: size,
+        lineHeight: `${Math.round(size * 1.13)}px`,
+        fontWeight: 600,
+        letterSpacing: -0.4,
+        color,
+        whiteSpace: "nowrap",
+        textAlign: align,
+        textShadow: "0 0 10px rgba(255,250,240,0.9)",
+      }}
+    >
+      {lines.map((l, i) => (
+        <div key={i} style={{ opacity: lineOps?.[i] ?? 1 }}>
+          {l}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** Thin leader line with a dot at the thing named. */
+export const Leader: React.FC<{ from: Pt; to: Pt; op?: number; draw?: number; stop?: number }> = ({ from, to: target, op = 1, draw = 1, stop = 0 }) => {
+  // stop > 0: the named thing is too small for an end dot, so the line ends at its edge.
+  const k = 1 - stop / Math.max(1, Math.hypot(target[0] - from[0], target[1] - from[1]));
+  const to: Pt = [from[0] + (target[0] - from[0]) * k, from[1] + (target[1] - from[1]) * k];
+  if (op <= 0.01 || draw <= 0.01) return null;
+  const x = from[0] + (to[0] - from[0]) * clamp(draw);
+  const y = from[1] + (to[1] - from[1]) * clamp(draw);
+  return (
+    <g opacity={op}>
+      <line x1={from[0]} y1={from[1]} x2={x} y2={y} stroke={INK} strokeWidth={3} strokeLinecap="round" />
+      {stop > 0 ? null : <circle cx={x} cy={y} r={6} fill={INK} />}
+    </g>
+  );
+};
+
+/** Piecewise eased value through [frame, value] keys. */
+export function keys(f: number, k: Pt[]): number {
+  if (f <= k[0][0]) return k[0][1];
+  for (let i = 1; i < k.length; i++) {
+    const [a, va] = k[i - 1];
+    const [b, vb] = k[i];
+    if (f < b) return va + (vb - va) * easeInOutCubic(progress(f, a, b - a));
+  }
+  return k[k.length - 1][1];
+}
+
+/** Point at fraction t along a polyline. */
+export function along(path: Pt[], t: number): Pt {
+  const lens = path.slice(1).map((p, i) => Math.hypot(p[0] - path[i][0], p[1] - path[i][1]));
+  let d = clamp(t) * lens.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < lens.length; i++) {
+    if (d <= lens[i]) {
+      const u = lens[i] === 0 ? 0 : d / lens[i];
+      return [path[i][0] + (path[i + 1][0] - path[i][0]) * u, path[i][1] + (path[i + 1][1] - path[i][1]) * u];
+    }
+    d -= lens[i];
+  }
+  return path[path.length - 1];
+}
+
+/** 0 → 1 → 0 over dur frames. */
+export function pulse(f: number, start: number, dur = 36): number {
+  const t = (f - start) / dur;
+  return t <= 0 || t >= 1 ? 0 : Math.sin(Math.PI * t);
+}
+
+export const SoftLight: React.FC<{ id: string; x: number; y: number; r: number; k: number }> = ({ id, x, y, r, k }) => {
+  if (k <= 0.01) return null;
+  return (
+    <g opacity={k}>
+      <defs>
+        <radialGradient id={id}>
+          <stop offset="0%" stopColor="#FFD83A" stopOpacity={1} />
+          <stop offset="60%" stopColor="#FFDF5E" stopOpacity={0.8} />
+          <stop offset="100%" stopColor="#FFE58A" stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      <circle cx={x} cy={y} r={r * 1.3} fill={`url(#${id})`} />
+    </g>
+  );
+};
+
+/** Short wavy orange stroke starting at (x,y), heading along angle (radians). */
+export const HeatMark: React.FC<{ x: number; y: number; angle: number; len?: number; phase?: number; op?: number; w?: number }> = ({
+  x,
+  y,
+  angle,
+  len = 66,
+  phase = 0,
+  op = 1,
+  w = 10,
+}) => {
+  if (op <= 0.01) return null;
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  let d = "";
+  for (let i = 0; i <= 14; i++) {
+    const t = i / 14;
+    const s = Math.sin(t * Math.PI * 2.4 + phase) * 10;
+    const px = x + dx * t * len - dy * s;
+    const py = y + dy * t * len + dx * s;
+    d += `${i === 0 ? "M" : "L"}${px.toFixed(1)} ${py.toFixed(1)} `;
+  }
+  return <path d={d} fill="none" stroke={HEAT} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" opacity={op} />;
+};
+
+/** Heat marks that leave an origin one after another. */
+export const HeatStream: React.FC<{
+  f: number;
+  origin: Pt;
+  angle: number;
+  travel?: number;
+  op?: number;
+  offset?: number;
+  period?: number;
+  len?: number;
+}> = ({ f, origin, angle, travel = 90, op = 1, offset = 0, period = 36, len = 58 }) => {
+  if (op <= 0.01) return null;
+  return (
+    <>
+      {[0, 0.5].map((h) => {
+        const t = (((f + offset) / period + h) % 1 + 1) % 1;
+        const fade = Math.min(1, t * 5, (1 - t) * 3);
+        return (
+          <HeatMark
+            key={h}
+            x={origin[0] + Math.cos(angle) * travel * t}
+            y={origin[1] + Math.sin(angle) * travel * t}
+            angle={angle}
+            len={len}
+            phase={f * 0.25 + h * 4}
+            op={op * fade}
+          />
+        );
+      })}
+    </>
+  );
+};
+
+// ===== room.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, useScene } from "../../engine/src";
+import { HeatStream, INK, Svg, type Pt } from "./base";
+import { SvgImg } from "./svgimg";
+
+export const MAN_S = 820 / 1234;
+export const MAN_W = 721 * MAN_S;
+export const MAN_X = 640 - MAN_W / 2;
+export const MAN_Y = 1012 - 820;
+export const manPt = (x: number, y: number): Pt => [MAN_X + x * MAN_S, MAN_Y + y * MAN_S];
+
+const PANE_UP = "0,40 84,76 84,343 0,337";
+const PANE_LOW = "0,362 84,369 84,690 0,698";
+
+const HAND_NEAR = "M258 636 C290 628 318 634 345 646 C375 664 398 690 410 706 C404 716 390 708 378 698 C380 714 364 718 354 706 L338 688 C340 704 324 706 312 692 C296 684 272 674 248 668 Z";
+const HAND_FAR = "M432 604 C462 604 500 612 526 624 C552 640 580 668 592 688 C584 698 572 688 562 672 C566 692 550 696 540 682 L528 664 C526 678 512 672 500 662 C478 650 448 646 424 626 Z";
+
+// Forehead, temple, cheek and neck; none on the eye.
+const SWEAT: Pt[] = [[262, 48], [228, 84], [218, 134], [214, 210], [286, 52], [238, 232], [200, 180]];
+
+/** Shivering comes in short irregular bursts. */
+export function burst(gf: number): number {
+  const c = gf % 53;
+  return c < 17 || (c >= 23 && c < 33) || (c >= 38 && c < 49) ? 1 : 0;
+}
+
+export interface RoomProps {
+  /** Frame used for loops (shiver, heat). */
+  gf: number;
+  /** 0 = the sunlight has not crossed yet, 1 = in place. */
+  sunWall?: number;
+  sunFloor?: number;
+  sunShift?: number;
+  /** The man with his chair, shadows and shiver strokes. */
+  manOp?: number;
+  hot?: number;
+  shiver?: number;
+  rim?: number;
+  sweat?: number;
+  sweatAge?: number;
+  muscleHeat?: number;
+  leaving?: number;
+  incoming?: number;
+  cam?: number;
+}
+
+export const Room: React.FC<RoomProps> = ({
+  gf,
+  sunWall = 1,
+  sunFloor = 1,
+  sunShift = 0,
+  manOp = 1,
+  hot = 0,
+  shiver = 0,
+  rim = 0,
+  sweat = 0,
+  sweatAge = 0,
+  muscleHeat = 0,
+  leaving = 0,
+  incoming = 0,
+  cam = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const man = mediaSrc("man.png") as string;
+  const on = burst(gf);
+  const shake = shiver * on * Math.sin(gf * 2 * Math.PI * (9 / 30));
+  const skew = (Math.atan((3.2 * shake) / 820) * 180) / Math.PI;
+  const dx = -360 * (1 - sunWall) + sunShift;
+  const fx = -420 * (1 - sunFloor) + sunShift * 1.3;
+
+  return (
+    <div data-background="true" style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transformOrigin: "598px 275px", transform: `scale(${cam})` }}>
+      <Img src={mediaSrc("room.jpg") as string} style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }} />
+
+      <Svg style={{ mixBlendMode: "screen" }}>
+        <polygon points={PANE_UP} fill="#6E5522" />
+        <polygon points={PANE_LOW} fill="#6E5522" />
+      </Svg>
+      <Svg style={{ mixBlendMode: "soft-light" }}>
+        <polygon points={PANE_UP} fill="#FFC04A" />
+        <polygon points={PANE_LOW} fill="#FFC04A" />
+      </Svg>
+      <Svg style={{ mixBlendMode: "multiply" }}>
+        <defs>
+          <radialGradient id="hotwash" cx="0.02" cy="0.3" r="1.2">
+            <stop offset="0%" stopColor="#FFB347" />
+            <stop offset="100%" stopColor="#FFD9A0" />
+          </radialGradient>
+        </defs>
+        {hot > 0.01 ? <rect width={1920} height={1080} fill="url(#hotwash)" opacity={0.62 * hot} /> : null}
+      </Svg>
+
+      {/* Sun on wall and floor, feathered */}
+      <Svg style={{ mixBlendMode: "screen" }}>
+        <defs>
+          <filter id="feather" filterUnits="userSpaceOnUse" x="-600" y="-200" width="3000" height="1500">
+            <feGaussianBlur stdDeviation={26 + 34 * hot} />
+          </filter>
+        </defs>
+        <g filter="url(#feather)" opacity={(0.82 - 0.1 * hot) * clamp(sunWall * 3)}>
+          <polygon points="215,150 470,230 520,515 240,455" fill="#FFF3B8" transform={`translate(${dx} 0)`} />
+          <polygon points="248,510 530,575 600,900 300,860" fill="#FFF3B8" transform={`translate(${dx} 0)`} />
+        </g>
+        <g filter="url(#feather)" opacity={(0.85 - 0.05 * hot) * clamp(sunFloor * 3)}>
+          <polygon points="330,962 960,962 1130,1070 450,1070" fill="#FFE7A0" transform={`translate(${fx} 0)`} />
+        </g>
+        {hot > 0.01 ? (
+          <g opacity={hot}>
+            <defs>
+              <radialGradient id="glare">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="30%" stopColor="#FFF6C0" stopOpacity={0.95} />
+                <stop offset="100%" stopColor="#FFD66B" stopOpacity={0} />
+              </radialGradient>
+            </defs>
+            <circle cx={40} cy={190} r={260 + 14 * Math.sin(gf * 0.12)} fill="url(#glare)" />
+          </g>
+        ) : null}
+      </Svg>
+
+      {/* Contact shadows */}
+      <Svg style={{ opacity: manOp }}>
+        <defs>
+          <radialGradient id="shadow">
+            <stop offset="0%" stopColor="#5A3A14" stopOpacity={0.55} />
+            <stop offset="100%" stopColor="#5A3A14" stopOpacity={0} />
+          </radialGradient>
+        </defs>
+        {[[32, 1150, 40], [246, 1197, 46], [440, 1214, 112], [630, 1180, 112]].map(([x, y, rx], i) => {
+          const [px, py] = manPt(x, y);
+          return <ellipse key={i} cx={px} cy={py} rx={rx * MAN_S + 14} ry={11} fill="url(#shadow)" />;
+        })}
+      </Svg>
+
+      <div data-background="true" style={{ position: "absolute", left: MAN_X, top: MAN_Y, width: MAN_W, height: 820, transformOrigin: "50% 100%", transform: `skewX(${skew}deg)`, opacity: manOp }}>
+        <svg data-background="true" width={MAN_W} height={820} viewBox="0 0 721 1234" style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+          <defs>
+            <filter id="trim" filterUnits="userSpaceOnUse" x="0" y="0" width="721" height="1234" colorInterpolationFilters="sRGB">
+              <feMorphology in="SourceAlpha" operator="erode" radius="1.6" result="a" />
+              <feComposite in="SourceGraphic" in2="a" operator="in" />
+            </filter>
+            {/* Soft glow just inside an outline: blurred "outside", kept within the slightly shrunk shape. */}
+            <filter id="rim" filterUnits="userSpaceOnUse" x="0" y="0" width="721" height="1234" colorInterpolationFilters="sRGB">
+              <feComponentTransfer in="SourceAlpha" result="outside">
+                <feFuncA type="table" tableValues="1 0" />
+              </feComponentTransfer>
+              <feGaussianBlur in="outside" stdDeviation="15" result="soft" />
+              <feComponentTransfer in="soft" result="strong">
+                <feFuncA type="linear" slope="1.7" />
+              </feComponentTransfer>
+              <feFlood floodColor="#3F9BF5" result="c" />
+              <feComposite in="c" in2="strong" operator="in" result="col" />
+              <feMorphology in="SourceAlpha" operator="erode" radius="3" result="core" />
+              <feComposite in="col" in2="core" operator="in" />
+            </filter>
+            {/* Hands lie over the trousers: a soft wash well inside the traced shape, with no edge. */}
+            <filter id="rimhand" filterUnits="userSpaceOnUse" x="0" y="0" width="721" height="1234" colorInterpolationFilters="sRGB">
+              <feMorphology in="SourceAlpha" operator="erode" radius="3" result="core" />
+              <feGaussianBlur in="core" stdDeviation="9" result="soft" />
+              <feComponentTransfer in="soft" result="strong">
+                <feFuncA type="linear" slope="0.62" />
+              </feComponentTransfer>
+              <feFlood floodColor="#3F9BF5" result="c" />
+              <feComposite in="c" in2="strong" operator="in" />
+            </filter>
+            <filter id="masksoft" filterUnits="userSpaceOnUse" x="0" y="0" width="721" height="1234">
+              <feGaussianBlur stdDeviation="10" />
+            </filter>
+            <mask id="facemask" maskUnits="userSpaceOnUse" x="0" y="0" width="721" height="1234">
+              <g filter="url(#masksoft)">
+                <ellipse cx="272" cy="128" rx="68" ry="98" fill="#fff" />
+                <ellipse cx="215" cy="214" rx="84" ry="52" fill="#fff" />
+              </g>
+            </mask>
+          </defs>
+          <SvgImg href={man} x={0} y={0} width={721} height={1234} filter="url(#trim)" />
+          {rim > 0.01 ? (
+            <g opacity={0.5 * rim}>
+              <g mask="url(#facemask)">
+                <SvgImg href={man} x={0} y={0} width={721} height={1234} filter="url(#rim)" />
+              </g>
+              <path d={HAND_NEAR} filter="url(#rimhand)" />
+              <path d={HAND_FAR} filter="url(#rimhand)" />
+            </g>
+          ) : null}
+          {sweat > 0.01
+            ? SWEAT.map(([x, y], i) => {
+                const a = clamp(sweat * SWEAT.length - i);
+                if (a <= 0) return null;
+                const run = Math.min(y < 70 ? 14 : 26, Math.max(0, sweatAge - i * 8) * 0.35);
+                return (
+                  <g key={i} opacity={a} transform={`translate(${x} ${y + run}) scale(${1.25 * (0.5 + 0.5 * a)})`}>
+                    <path d="M0 -13 C3 -7 9 -1 9 4 A9 9 0 0 1 -9 4 C-9 -1 -3 -7 0 -13 Z" fill="#CBE8FA" stroke="#3F5F7D" strokeWidth={2.4} />
+                    <circle cx={-3} cy={3} r={2.6} fill="#fff" />
+                  </g>
+                );
+              })
+            : null}
+        </svg>
+      </div>
+
+      <Svg style={{ opacity: manOp }}>
+        {/* Shiver strokes: beside shoulders and knees */}
+        {shiver > 0.01 && on ? (
+          <g stroke={INK} strokeWidth={6} fill="none" strokeLinecap="round" opacity={shiver}>
+            <g transform={`translate(${shake * 4} 0)`}>
+              <path d="M404 366 Q386 400 404 436" />
+              <path d="M382 378 Q368 401 382 424" />
+              <path d="M668 374 Q688 408 670 444" />
+              <path d="M862 660 Q882 692 866 728" />
+              <path d="M884 672 Q898 694 887 716" />
+            </g>
+          </g>
+        ) : null}
+
+        <HeatStream f={gf} origin={[424, 372]} angle={-2.25} travel={80} op={muscleHeat} />
+        <HeatStream f={gf} origin={[682, 405]} angle={-0.85} travel={80} op={muscleHeat} offset={11} />
+        <HeatStream f={gf} origin={[418, 505]} angle={-3.0} travel={80} op={muscleHeat} offset={23} />
+        <HeatStream f={gf} origin={[856, 690]} angle={-0.5} travel={70} op={muscleHeat} offset={5} />
+
+        <HeatStream f={gf} origin={[500, 196]} angle={-2.1} travel={84} op={leaving} period={46} />
+        <HeatStream f={gf} origin={[420, 420]} angle={-2.85} travel={90} op={leaving} period={46} offset={14} />
+        <HeatStream f={gf} origin={[680, 390]} angle={-0.75} travel={90} op={leaving} period={46} offset={27} />
+        <HeatStream f={gf} origin={[856, 690]} angle={-0.45} travel={80} op={leaving} period={46} offset={8} />
+
+        <HeatStream f={gf} origin={[135, 205]} angle={0.3} travel={210} op={incoming} period={48} len={76} />
+        <HeatStream f={gf} origin={[140, 420]} angle={0.1} travel={210} op={incoming} period={48} offset={17} len={76} />
+        <HeatStream f={gf} origin={[140, 620]} angle={0.12} travel={200} op={incoming} period={48} offset={31} len={76} />
+      </Svg>
+    </div>
+  );
+};
+
+// ===== rounds.tsx =====
+import React from "react";
+import { clamp, useScene } from "../../engine/src";
+import { HeatMark, HeatStream } from "./base";
+import { SvgImg } from "./svgimg";
+
+const D = 330;
+const K = D / 477;
+
+/** Muscle: the fibres quiver inside the painted rim and give off heat. */
+export const MuscleRound: React.FC<{ cx: number; cy: number; f: number; quiver: number; heat: number }> = ({ cx, cy, f, quiver, heat }) => {
+  const { mediaSrc } = useScene();
+  const href = mediaSrc("muscle.png") as string;
+  const x = cx - D / 2;
+  const y = cy - (484 * K) / 2;
+  const dx = quiver * Math.sin(f * 2.1) * 5;
+  const dy = quiver * Math.sin(f * 2.7) * 2.5;
+  return (
+    <g>
+      <defs>
+        <clipPath id="muscle-in">
+          <circle cx={cx} cy={cy} r={142} />
+        </clipPath>
+      </defs>
+      <SvgImg href={href} x={x} y={y} width={D} height={484 * K} />
+      <g clipPath="url(#muscle-in)">
+        <SvgImg href={href} x={x + dx} y={y + dy} width={D} height={484 * K} />
+      </g>
+      <HeatStream f={f} origin={[cx - 80, cy - 122]} angle={-1.75} travel={52} op={heat} period={30} len={54} />
+      <HeatStream f={f} origin={[cx, cy - 136]} angle={-1.57} travel={52} op={heat} period={30} offset={10} len={54} />
+      <HeatStream f={f} origin={[cx + 80, cy - 122]} angle={-1.38} travel={52} op={heat} period={30} offset={19} len={54} />
+    </g>
+  );
+};
+
+// Heat marks keep clear of the words above and below and of the leader up and to the right.
+const ANGLES = [180, -135, 22, -50, 158, -160, 48, 135, 3];
+
+// Red cells as [degrees, fraction of the free radius]; the first two are the ones a narrow vessel holds.
+const CELLS: [number, number][] = [[0, 0.95], [180, 0.95], [90, 0.95], [270, 0.95], [22, 0.45], [238, 0.45], [45, 0.95], [225, 0.95], [166, 0.45], [135, 0.95], [315, 0.95], [94, 0.45], [310, 0.45]];
+
+export const NARROW = 0.45;
+export const WIDE = 1.35;
+
+/** Skin vessel. width = open middle relative to the painted hole; the outer size stays. */
+export const VesselRound: React.FC<{ cx: number; cy: number; f: number; width: number }> = ({ cx, cy, f, width }) => {
+  const { mediaSrc } = useScene();
+  const href = mediaSrc("arteriole.png") as string;
+  const x = cx - D / 2;
+  const y = cy - (484 * K) / 2;
+  const lx = x + 243 * K;
+  const ly = y + 243 * K;
+  const rHole = 84 * K;
+  const r = rHole * width;
+  const cells = width <= 1 ? 2 + 4 * clamp((width - NARROW) / (1 - NARROW)) : 6 + 7 * clamp((width - 1) / (WIDE - 1));
+  const marks = 2 + 7 * clamp((width - NARROW) / (WIDE - NARROW));
+  return (
+    <g>
+      <SvgImg href={href} x={x} y={y} width={D} height={484 * K} />
+      {width < 0.999 ? (
+        <g opacity={clamp((1 - width) / 0.05)}>
+          <circle cx={lx} cy={ly} r={(r + rHole + 4) / 2} fill="none" stroke="#D9646A" strokeWidth={rHole + 4 - r} />
+          {[0.3, 0.68].map((u, j) => (
+            <circle key={j} cx={lx} cy={ly} r={r + (rHole - r) * u} fill="none" stroke="#B9454F" strokeWidth={2.5} strokeDasharray="26 9" opacity={clamp((rHole - r) / 12)} />
+          ))}
+          <circle cx={lx} cy={ly} r={r + 4} fill="none" stroke="#D9A3B4" strokeWidth={8} />
+          <circle cx={lx} cy={ly} r={r} fill="#FBE4DF" stroke="#8E4A63" strokeWidth={2.5} />
+        </g>
+      ) : null}
+      {width > 1.001 ? (
+        <g>
+          <defs>
+            <clipPath id="vessel-wall">
+              <circle cx={lx} cy={ly} r={152 * K} />
+            </clipPath>
+          </defs>
+          {/* The painted middle grows and pushes the red muscle ring thin. */}
+          <g clipPath="url(#vessel-wall)">
+            <g transform={`translate(${lx} ${ly}) scale(${width}) translate(${-lx} ${-ly})`}>
+              <SvgImg href={href} x={x} y={y} width={D} height={484 * K} />
+            </g>
+          </g>
+        </g>
+      ) : null}
+      {CELLS.map(([deg, frac], i) => {
+        const op = clamp(cells - i);
+        if (op <= 0) return null;
+        const a = (deg * Math.PI) / 180 + f * 0.035;
+        const rr = (r - 11) * frac;
+        return (
+          <g key={i} transform={`translate(${lx + Math.cos(a) * rr} ${ly + Math.sin(a) * rr})`} opacity={op}>
+            <circle r={9} fill="#A11F2C" />
+            <circle r={3.8} fill="#C9545C" />
+          </g>
+        );
+      })}
+      {ANGLES.map((deg, i) => {
+        const shown = clamp(marks - i);
+        if (shown <= 0) return null;
+        const t = ((f + i * 13) / 40) % 1;
+        const a = (deg * Math.PI) / 180;
+        const start = r + 8 + t * (166 - r - 8);
+        return <HeatMark key={i} x={lx + Math.cos(a) * start} y={ly + Math.sin(a) * start} angle={a} len={44} phase={f * 0.3 + i} op={shown * Math.min(1, t * 5, (1 - t) * 4)} w={8.5} />;
+      })}
+    </g>
+  );
+};
+
+// ===== scale.tsx =====
+import React from "react";
+import { clamp } from "../../engine/src";
+import { BLUE, CORAL, GOLD, INK, Label, ORANGE, SoftLight, Svg } from "./base";
+
+export const LINE_X = 1560;
+export const yOf = (t: number) => 860 - (t - 36) * 165;
+const NAME_X = 1617;
+const NUM_X = 1500;
+const FLIP_AT = -60;
+
+export interface ScaleProps {
+  /** Current local frame and scene length. */
+  f: number;
+  dur: number;
+  ring: (f: number) => number;
+  bead: (f: number) => number;
+  draw?: number;
+  ringIn?: number;
+  beadIn?: number;
+  /** How much of the stretch between bead and ring is shown, 0..1. */
+  fill?: number;
+  num37?: number;
+  num38?: number;
+  num39?: number;
+  setOp?: number;
+  targetLineOp?: number;
+  bodyOp?: number;
+  tremble?: number;
+  beadLight?: number;
+  ringLight?: number;
+  /** Light at the tip of the line while it is being drawn. */
+  tipLight?: number;
+  /** s11: warming and cooling zones below and above the ring. */
+  zones?: number;
+  question?: number;
+}
+
+export const Scale: React.FC<ScaleProps> = ({
+  f,
+  dur,
+  ring,
+  bead,
+  draw = 1,
+  ringIn = 1,
+  beadIn = 1,
+  fill = 1,
+  num37 = 1,
+  num38 = 0,
+  num39 = 1,
+  setOp = 1,
+  targetLineOp = 1,
+  bodyOp = 1,
+  tremble = 0,
+  beadLight = 0,
+  ringLight = 0,
+  tipLight = 0,
+  zones = 0,
+  question = 0,
+}) => {
+  if (draw <= 0.01) return null;
+  const ringT = ring(f);
+  const beadT = bead(f);
+  const ringY = yOf(ringT) - (1 - ringIn) * 320;
+  const beadY = yOf(beadT);
+  const beadX = LINE_X + (tremble > 0 ? Math.sin(f * 2.3) * 2.6 * tremble : 0);
+
+  const low = beadT < ringT - 0.012;
+  const high = beadT > ringT + 0.012;
+  const showStretch = fill > 0.01 && beadIn > 0.5 && ringIn > 0.99 && (low || high);
+  const stretchColor = low ? BLUE : ORANGE;
+  const end = beadY + (yOf(ringT) - beadY) * clamp(fill);
+  if (showStretch) {
+    if (stretchColor === BLUE && !(beadY > yOf(ringT))) throw new Error("blue stretch but body is not below target");
+    if (stretchColor === ORANGE && !(beadY < yOf(ringT))) throw new Error("orange stretch but body is not above target");
+  }
+
+  // Names: at ring height and bead height, pushed apart when the two are close.
+  const layout = (rt: number, bt: number) => {
+    const ry = yOf(rt);
+    const by = yOf(bt);
+    const d = by - ry;
+    const flip = d < FLIP_AT;
+    const gap = Math.max(0, 90 - Math.abs(d));
+    if (flip) return { flip, set: ry + gap * 0.58, body: by - gap * 0.42 };
+    const push = Math.max(0, 90 - d);
+    return { flip, set: ry - push * 0.58, body: by + push * 0.42 };
+  };
+  const here = layout(ringT, beadT);
+  let flipped = 0;
+  for (let k = -5; k <= 5; k++) {
+    const g = Math.min(dur - 1, Math.max(0, f + k));
+    if (layout(ring(g), bead(g)).flip) flipped++;
+  }
+  const w = flipped / 11;
+  const swapOp = bodyOp > 0.01 ? Math.abs(1 - 2 * w) : 1;
+  const setY = bodyOp > 0.01 ? here.set + (yOf(ringT) - here.set) * (1 - bodyOp) : yOf(ringT);
+
+  const top = 830 - 600 * clamp(draw);
+  return (
+    <>
+      <Svg>
+        {zones > 0.01 ? (
+          <g opacity={0.6}>
+            <rect x={LINE_X - 11} y={yOf(ringT) - 48 - (yOf(ringT) - 48 - 236) * zones} width={22} height={(yOf(ringT) - 48 - 236) * zones} rx={11} fill={ORANGE} />
+            <rect x={LINE_X - 11} y={yOf(ringT) + 48} width={22} height={(824 - yOf(ringT) - 48) * zones} rx={11} fill={BLUE} />
+          </g>
+        ) : null}
+        <line x1={LINE_X} y1={830} x2={LINE_X} y2={top} stroke={INK} strokeWidth={6} strokeLinecap="round" />
+        {[37, 38, 39].map((t) =>
+          yOf(t) >= top ? <line key={t} x1={LINE_X - 17} y1={yOf(t)} x2={LINE_X + 17} y2={yOf(t)} stroke={INK} strokeWidth={5} strokeLinecap="round" /> : null
+        )}
+        {showStretch ? (
+          <rect x={LINE_X - 17} y={Math.min(beadY, end)} width={34} height={Math.abs(end - beadY)} rx={Math.min(17, Math.abs(end - beadY) / 2)} fill={stretchColor} opacity={0.82} />
+        ) : null}
+        <SoftLight id="scale-tip-light" x={LINE_X} y={top} r={60} k={tipLight} />
+        <SoftLight id="scale-bead-light" x={LINE_X} y={beadY} r={92} k={beadLight} />
+        <SoftLight id="scale-ring-light" x={LINE_X} y={ringY} r={105} k={ringLight} />
+        {beadIn > 0.01 ? <circle cx={beadX} cy={beadY} r={29 * (0.4 + 0.6 * beadIn)} fill={CORAL} stroke="#8E241D" strokeWidth={3} opacity={beadIn} /> : null}
+        {ringIn > 0.01 ? (
+          <g opacity={ringIn}>
+            <circle cx={LINE_X} cy={ringY} r={40} fill="none" stroke="#7A5200" strokeWidth={15} />
+            <circle cx={LINE_X} cy={ringY} r={40} fill="none" stroke={GOLD} strokeWidth={11} />
+          </g>
+        ) : null}
+      </Svg>
+
+      <Label x={NUM_X} y={yOf(37)} align="right" lines={["37 °C"]} op={num37} fixed="reading on a scale, example number" />
+      <Label x={NUM_X} y={yOf(38)} align="right" lines={["38 °C"]} op={num38} fixed="reading on a scale, example number" />
+      <Label x={NUM_X} y={yOf(39)} align="right" lines={["39 °C"]} op={num39} fixed="reading on a scale, example number" />
+
+      <Label x={NAME_X} y={setY} lines={["Set point", "(target)"]} lineOps={[1, targetLineOp]} op={setOp * swapOp} />
+      <Label x={NAME_X} y={here.body} lines={["Body"]} op={bodyOp * swapOp} />
+      {question > 0.01 ? <Label x={1668} y={(ringY + beadY) / 2} align="center" size={110} lines={["?"]} op={question} /> : null}
+    </>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== torso.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, progress, useScene } from "../../engine/src";
+import { along, CORAL, GREEN, HeatStream, INK, SoftLight, Svg, VIOLET, type Pt } from "./base";
+
+export const HYPO: Pt = [792, 160];
+
+const UP_COMMON: Pt[] = [[796, 512], [792, 480], [785, 456], [777, 438]];
+const CAROTID_BACK: Pt[] = [...UP_COMMON, [771, 418], [757, 385], [753, 340], [757, 292], [765, 242], [775, 197], [781, 181]];
+const CAROTID_FRONT: Pt[] = [...UP_COMMON, [780, 418], [787, 383], [795, 330], [801, 280], [804, 230], [804, 182]];
+
+const SPINE: Pt[] = [[788, 175], [772, 215], [766, 265], [761, 320], [750, 378], [736, 418], [720, 455], [709, 520], [708, 600], [712, 680], [722, 740], [716, 800]];
+export const TO_ARM_MUSCLE: Pt[] = [...SPINE.slice(0, 6), [695, 430], [645, 452], [615, 495], [610, 545]];
+export const TO_SKIN: Pt[] = [...SPINE.slice(0, 6), [690, 425], [625, 440], [582, 490], [572, 570]];
+export const TO_THIGH: Pt[] = [...SPINE, [715, 880], [740, 960], [830, 975]];
+export const DOWN_SPINE = SPINE;
+
+/** Body temperature reported to the brain: from the arm, the core and the thigh up to the hypothalamus. */
+export const FROM_BODY: Pt[][] = [
+  [...TO_ARM_MUSCLE].reverse(),
+  [[826, 700], [770, 640], ...SPINE.slice(0, 8).reverse()],
+  [...TO_THIGH].reverse(),
+];
+
+const SKIN_SWEAT: Pt[] = [[884, 112], [898, 136], [866, 96], [590, 440], [562, 505], [566, 585], [912, 262], [590, 700], [760, 935], [880, 930]];
+
+/** Signals: local frames for gathering, riding and the drops; g and streamFrom are film frames. */
+export interface Signals {
+  f: number;
+  g: number;
+  gather: number;
+  ride: number;
+  form: number;
+  settle: number;
+  streamFrom: number;
+}
+export const signalsDone = (g: number): Signals => ({ f: 100000, g, gather: 0, ride: 0, form: 0, settle: 0, streamFrom: -100000 });
+
+export interface Command {
+  path: Pt[];
+  at: number;
+}
+
+const HEART_ROUTE: Pt[] = [[796, 512], [791, 482], [785, 456], [777, 438]];
+const LOW_ROUTE: Pt[] = [[730, 700], [724, 665], [722, 630], [722, 590], [722, 552], [725, 516], [734, 482], [750, 454], [766, 441], [777, 438]];
+const NECK = [CAROTID_BACK.slice(UP_COMMON.length), CAROTID_FRONT.slice(UP_COMMON.length)];
+const SPEED = 3.8;
+const PERIOD = 30;
+
+const length = (p: Pt[]) => p.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - p[i][0], q[1] - p[i][1]), 0);
+
+/** The rest of a chest route, starting `left` px before its top. */
+const tail = (route: Pt[], left: number): Pt[] => {
+  const t = 1 - left / length(route);
+  let d = t * length(route);
+  for (let i = 1; i < route.length; i++) {
+    d -= Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]);
+    if (d < 0) return [along(route, t), ...route.slice(i)];
+  }
+  return route.slice(-1);
+};
+
+// The first wave waits spaced out in the chest and leaves together, so single file is kept in each artery.
+const WAVE: Pt[][] = ([[HEART_ROUTE, 8], [LOW_ROUTE, 24], [HEART_ROUTE, 40], [LOW_ROUTE, 56], [HEART_ROUTE, 72], [LOW_ROUTE, 88], [LOW_ROUTE, 108], [LOW_ROUTE, 128], [LOW_ROUTE, 148], [LOW_ROUTE, 168], [LOW_ROUTE, 188], [LOW_ROUTE, 208], [LOW_ROUTE, 228], [LOW_ROUTE, 248]] as [Pt[], number][]).map(([r, left]) => tail(r, left));
+/** The labelled signal, lowest of all, leaves a little later. */
+const LABELLED = tail(LOW_ROUTE, 276);
+export const LAST_GATHERED = LABELLED[0];
+export const LAST_DEPARTS = 60;
+export const STREAM_AFTER = 105;
+
+const Signal: React.FC<{ path: Pt[]; d: number; op: number }> = ({ path, d, op }) => {
+  const len = length(path);
+  const a = op * clamp((len - d) / 45);
+  if (a <= 0.01) return null;
+  const [x, y] = along(path, d / len);
+  return <circle cx={x} cy={y} r={6.75} fill={VIOLET} stroke="#fff" strokeWidth={1.5} opacity={a} />;
+};
+
+const DROP_AT: Pt[] = [[-45, -29], [-19, -27], [3, -41], [30, -23], [47, -36], [37, 5], [-34, -2], [11, -6], [-13, 13]];
+
+export function dropPos(s: Signals, i: number): Pt {
+  const k = 1.5 - 0.5 * easeInOutCubic(progress(s.f, s.settle + i * 4, 34));
+  return [HYPO[0] + DROP_AT[i][0] * k, HYPO[1] + DROP_AT[i][1] * k];
+}
+
+export const DROP_OFFSETS = DROP_AT;
+
+/** s = 0.68 gives a drop 17 px high. */
+export const Drop: React.FC<{ x: number; y: number; s: number }> = ({ x, y, s }) => (
+  <path
+    d={`M ${x} ${y - 13 * s} C ${x + 3 * s} ${y - 7 * s} ${x + 9 * s} ${y - 2 * s} ${x + 9 * s} ${y + 3 * s} A ${9 * s} ${9 * s} 0 0 1 ${x - 9 * s} ${y + 3 * s} C ${x - 9 * s} ${y - 2 * s} ${x - 3 * s} ${y - 7 * s} ${x} ${y - 13 * s} Z`}
+    fill={GREEN}
+    stroke="#fff"
+    strokeWidth={1.5}
+  />
+);
+
+export const Torso: React.FC<{
+  f: number;
+  cam?: { s: number; tx: number; ty: number };
+  glow?: number;
+  glowPulse?: number;
+  signals?: Signals;
+  commands?: Command[];
+  /** Light on the chest vessels while the immune signals gather there. */
+  chestLight?: number;
+  /** Frame at which body temperature is reported up to the brain. */
+  sense?: number;
+  warm?: number;
+  cool?: number;
+  children?: React.ReactNode;
+}> = ({ f, cam = { s: 1, tx: 0, ty: 0 }, glow = 0, glowPulse = 0, signals, commands = [], chestLight = 0, sense, warm = 0, cool = 0, children }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <div data-background="true" style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transformOrigin: "0 0", transform: `translate(${cam.tx}px, ${cam.ty}px) scale(${cam.s})` }}>
+      <Img src={mediaSrc("torso.jpg") as string} style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }} />
+      <Svg>
+        <SoftLight id="hypo-glow" x={HYPO[0]} y={HYPO[1]} r={50 + 12 * glowPulse} k={glow * (0.75 + 0.25 * glowPulse)} />
+        {glow > 0.01 ? <ellipse cx={HYPO[0]} cy={HYPO[1]} rx={22} ry={16} fill="none" stroke="#FFF9DC" strokeWidth={4} opacity={glow} /> : null}
+
+        <SoftLight id="chest-light" x={752} y={530} r={115} k={chestLight} />
+
+        {commands.map((c, j) =>
+          Array.from({ length: 6 }, (_, i) => {
+            const t = (f - c.at - i * 5) / 40;
+            if (t <= 0 || t >= 1) return null;
+            const [x, y] = along(c.path, t);
+            return <circle key={`${j}-${i}`} cx={x} cy={y} r={12} fill={INK} stroke="#fff" strokeWidth={2.5} opacity={Math.min(1, t * 6, (1 - t) * 6)} />;
+          })
+        )}
+
+        {sense !== undefined
+          ? FROM_BODY.map((path, j) =>
+              Array.from({ length: 5 }, (_, i) => {
+                const t = (f - sense - i * 8 - j * 3) / 46;
+                if (t <= 0 || t >= 1) return null;
+                const [x, y] = along(path, t);
+                return <circle key={`s${j}-${i}`} cx={x} cy={y} r={13} fill={CORAL} stroke="#fff" strokeWidth={2.5} opacity={Math.min(1, t * 6, (1 - t) * 6)} />;
+              })
+            )
+          : null}
+
+        <HeatStream f={f} origin={[566, 470]} angle={-2.95} travel={110} op={warm} len={70} />
+        <HeatStream f={f} origin={[570, 610]} angle={3.05} travel={110} op={warm} len={70} offset={12} />
+        <HeatStream f={f} origin={[760, 918]} angle={-1.75} travel={96} op={warm} len={70} offset={23} />
+        <HeatStream f={f} origin={[1010, 920]} angle={-1.4} travel={96} op={warm} len={70} offset={7} />
+
+        <HeatStream f={f} origin={[700, 70]} angle={-2.3} travel={90} op={cool} len={70} period={44} />
+        <HeatStream f={f} origin={[552, 500]} angle={3.14} travel={130} op={cool} len={70} period={44} offset={13} />
+        <HeatStream f={f} origin={[948, 520]} angle={-0.15} travel={130} op={cool} len={70} period={44} offset={27} />
+        <HeatStream f={f} origin={[1150, 915]} angle={-1.1} travel={110} op={cool} len={70} period={44} offset={6} />
+        {cool > 0.01
+          ? SKIN_SWEAT.map(([x, y], i) => {
+              const a = clamp(cool * SKIN_SWEAT.length * 1.3 - i);
+              return a > 0 ? (
+                <path
+                  key={`w${i}`}
+                  transform={`translate(${x} ${y + 14 * cool}) scale(${1.3 * a})`}
+                  d="M0 -13 C3 -7 9 -1 9 4 A9 9 0 0 1 -9 4 C-9 -1 -3 -7 0 -13 Z"
+                  fill="#CBE8FA"
+                  stroke="#3F5F7D"
+                  strokeWidth={2.4}
+                />
+              ) : null;
+            })
+          : null}
+
+        {signals
+          ? [...WAVE, LABELLED].map((route, i) => {
+              const a = clamp((signals.f - signals.gather - i * 3) / 8);
+              if (a <= 0) return null;
+              const d = SPEED * Math.max(0, signals.f - signals.ride - (i === WAVE.length ? LAST_DEPARTS : 0));
+              return <Signal key={i} path={[...route, ...NECK[i % 2]]} d={d} op={a} />;
+            })
+          : null}
+
+        {/* After the first wave, a new signal rides up once a second while he is ill. */}
+        {signals
+          ? Array.from({ length: 5 }, (_, j) => {
+              const k = Math.floor(signals.g / PERIOD) - j;
+              if (k * PERIOD < signals.streamFrom) return null;
+              const d = SPEED * (signals.g - k * PERIOD);
+              return <Signal key={k} path={[...HEART_ROUTE, ...NECK[((k % 2) + 2) % 2]]} d={d} op={clamp(d / 30)} />;
+            })
+          : null}
+
+        {signals
+          ? DROP_AT.map((_, i) => {
+              const a = easeOutCubic(clamp((signals.f - signals.form - i * 6) / 10));
+              if (a <= 0) return null;
+              const [x, y] = dropPos(signals, i);
+              return <Drop key={i} x={x} y={y} s={0.68 * a} />;
+            })
+          : null}
+      </Svg>
+      {children}
+    </div>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, CountdownRing, clamp, easeInOutCubic, easeOutCubic, fadeIn, fadeOut, progress, useScene, type SceneMap } from "../../engine/src";
+import { BLUE, INK, keys, Label, Leader, pulse, Stage, Svg, VIOLET, type Pt } from "./base";
+import { SvgImg } from "./svgimg";
+import { Scale } from "./scale";
+import { DOWN_SPINE, Drop, DROP_OFFSETS, dropPos, HYPO, LAST_DEPARTS, LAST_GATHERED, signalsDone, STREAM_AFTER, Torso, TO_ARM_MUSCLE, TO_SKIN, TO_THIGH, type Signals } from "./torso";
+import { manPt, Room } from "./room";
+import { MuscleRound, NARROW, VesselRound, WIDE } from "./rounds";
+
+const at37 = () => 37;
+const at39 = () => 39;
+const HYPO_LEADER: Pt = [776, 162];
+
+/** The glass man's whole picture, which fades over the room; nothing slides. */
+const Layer: React.FC<{ op: number; children: React.ReactNode }> = ({ op, children }) => (
+  <div data-background="true" style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, overflow: "hidden", opacity: op, backgroundColor: "#EDECEA" }}>
+    {children}
+  </div>
+);
+
+const worldFade = (f: number, start: number) => easeInOutCubic(progress(f, start, 24));
+
+const Choices: React.FC<{ ops: [number, number, number]; blue?: number }> = ({ ops, blue = 0 }) => (
+  <>
+    {["Cool down", "Do nothing", "Warm up"].map((t, i) => {
+      const op = ops[i];
+      if (op <= 0.01) return null;
+      const lit = i === 2 && blue > 0.5;
+      return (
+        <div
+          key={t}
+          style={{
+            position: "absolute",
+            left: 100,
+            top: 330 + i * 150,
+            width: 390,
+            height: 96,
+            borderRadius: 20,
+            border: `4px solid ${lit ? "#1F5796" : "rgba(35,34,43,0.75)"}`,
+            backgroundColor: lit ? BLUE : "#FFFFFF",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 50,
+            fontWeight: 700,
+            color: lit ? "#fff" : INK,
+            opacity: op,
+          }}
+        >
+          {t}
+        </div>
+      );
+    })}
+  </>
+);
+
+const s01: React.FC = () => {
+  const { frame, at, globalFrame, durationInFrames } = useScene();
+  const fRoom = at("The room");
+  const fTemp = at("his temperature");
+  const fShiv = at("shivering");
+  const fCold = at("feels cold");
+  const fWhy = at("Why would");
+  const cam = 1 + 0.28 * easeInOutCubic(progress(frame, fWhy, durationInFrames - fWhy));
+  // The shivering muscle opens out of his far arm, and is gone before the camera reaches his face.
+  const mIn = easeOutCubic(progress(frame, fShiv, 14));
+  const mOp = fadeOut(frame, fWhy, 14);
+  const arm: Pt = [598 + (648 - 598) * cam, 275 + (518 - 275) * cam];
+  return (
+    <Stage>
+      <Room
+        gf={globalFrame}
+        sunWall={easeInOutCubic(progress(frame, 0, 45))}
+        sunFloor={easeInOutCubic(progress(frame, fRoom + 24, 45))}
+        sunShift={45 * progress(frame, 0, durationInFrames)}
+        shiver={fadeIn(frame, fShiv, 6)}
+        rim={fadeIn(frame, fCold, 8)}
+        cam={cam}
+      />
+      <Label x={1370} y={430} align="center" size={60} lines={["Temperature: normal"]} op={fadeIn(frame, fTemp, 12)} />
+      {mIn > 0 && mOp > 0.01 ? (
+        <Svg style={{ opacity: mOp }}>
+          <Leader from={[1212, 704]} to={arm} draw={mIn} />
+          <g transform={`translate(${arm[0] + (1370 - arm[0]) * mIn} ${arm[1] + (750 - arm[1]) * mIn}) scale(${mIn}) translate(-1370 -750)`}>
+            <MuscleRound cx={1370} cy={750} f={frame} quiver={1} heat={0} />
+          </g>
+        </Svg>
+      ) : null}
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames: dur } = useScene();
+  const fHyp = at("hypothalamus");
+  const fKeeps = at("keeps track");
+  const fTarget = at("had a target");
+  const fSet = at("set point");
+  const fSay = at("Say it's");
+  const fDegrees = at("degrees");
+  const fFalls = at("falls below");
+  const fCmd1 = at("sends commands");
+  const fWarm = at("warm up");
+  const fAbove = at("goes above");
+  const fCmd2 = at("commands are");
+  const fCool = at("cool down");
+  const bead = (f: number) =>
+    keys(f, [[fFalls - 4, 37], [fFalls + 34, 36.4], [fWarm + 8, 36.4], [fWarm + 46, 37], [fAbove - 8, 37], [fAbove + 30, 37.6], [fCool + 4, 37.6], [dur - 4, 37]]);
+  const s = 1 + 0.12 * (1 - easeInOutCubic(progress(frame, 0, 75)));
+  const out = fadeOut(frame, dur - 11, 10);
+  const hypOp = fadeIn(frame, fHyp, 10) * out;
+  return (
+    <Stage>
+      <Torso
+        f={frame}
+        cam={{ s, tx: 800 * (1 - s), ty: 330 * (1 - s) }}
+        glow={fadeIn(frame, fHyp, 24)}
+        glowPulse={pulse(frame, fTarget - 18, 36)}
+        sense={fKeeps - 4}
+        commands={[
+          { path: TO_ARM_MUSCLE, at: fCmd1 },
+          { path: TO_SKIN, at: fCmd1 + 6 },
+          { path: TO_THIGH, at: fCmd1 + 3 },
+          { path: TO_ARM_MUSCLE, at: fCmd2 },
+          { path: TO_SKIN, at: fCmd2 + 6 },
+          { path: TO_THIGH, at: fCmd2 + 3 },
+        ]}
+        warm={fadeIn(frame, fWarm - 6, 8) * fadeOut(frame, fWarm + 40, 12)}
+        cool={fadeIn(frame, fCool - 10, 12) * out}
+      />
+      <Svg>
+        <Leader from={[492, 162]} to={HYPO_LEADER} op={out} draw={progress(frame, fHyp, 16)} />
+      </Svg>
+      <Label x={330} y={160} align="center" lines={["Hypothalamus"]} op={hypOp} />
+      <Scale
+        f={frame}
+        dur={dur}
+        ring={at37}
+        bead={bead}
+        draw={progress(frame, fTarget, 36)}
+        ringIn={easeOutCubic(progress(frame, fSet, 14))}
+        beadIn={easeOutCubic(progress(frame, fSay, 12))}
+        num37={fadeIn(frame, fTarget + 24, 10)}
+        num39={0}
+        setOp={fadeIn(frame, fSet + 6, 10)}
+        bodyOp={fadeIn(frame, fSay + 6, 10)}
+        tipLight={fadeIn(frame, fTarget, 6) * fadeOut(frame, fTarget + 36, 16)}
+        ringLight={pulse(frame, fSet + 8, 34)}
+        beadLight={pulse(frame, fSay + 6, 30) + pulse(frame, fDegrees + 26, 30)}
+      />
+      <Label x={1500} y={775} align="right" lines={["Warm up"]} op={fadeIn(frame, fWarm, 8) * fadeOut(frame, fWarm + 36, 10)} />
+      <Label x={1500} y={615} align="right" lines={["Cool down"]} op={fadeIn(frame, fCool, 8) * out} />
+      <Label x={1550} y={890} align="center" size={38} lines={["Example numbers"]} op={fadeIn(frame, fSay, 10) * out} />
+    </Stage>
+  );
+};
+
+const s03: React.FC = () => {
+  const { frame, at, globalFrame, durationInFrames: dur } = useScene();
+  const fRide = at("out signals");
+  const fMake = at("make a chemical");
+  const fPro = at("prostaglandin");
+  const fActs = at("acts on");
+  const fMoves = at("target moves up");
+  const fGoes = at("goes to");
+  const fHas = at("hasn't changed");
+  const fStill = at("still at");
+  const ring = (f: number) => keys(f, [[fMoves, 37], [fMoves + 34, 39]]);
+  // The labelled dot is the last to leave the chest; the label goes just before it moves.
+  const sigOp = fadeIn(frame, at("immune"), 10) * fadeOut(frame, fRide + LAST_DEPARTS - 12, 10);
+  const proOp = fadeIn(frame, fPro, 10) * fadeOut(frame, dur - 11, 10);
+  const signals: Signals = {
+    f: frame,
+    g: globalFrame,
+    gather: at("infection"),
+    ride: fRide,
+    form: fMake + 4,
+    settle: fActs - 4,
+    streamFrom: globalFrame - frame + fRide + STREAM_AFTER,
+  };
+  // A close view opens beside his head as the drops settle on the hypothalamus.
+  const near = easeOutCubic(progress(frame, fActs - 4, 14));
+  return (
+    <Stage>
+      <Torso f={frame} glow={1} glowPulse={pulse(frame, fPro - 8, 44) + pulse(frame, fActs + 6, 44)} signals={signals} chestLight={pulse(frame, at("immune") - 6, 54)} />
+      <HeadRound
+        op={fadeOut(frame, dur - 11, 10)}
+        grow={near}
+        cx={1150}
+        cy={215}
+        to={[845, 154]}
+        drop={(i) => {
+          const [x, y] = dropPos(signals, i);
+          return [x - HYPO[0], y - HYPO[1]];
+        }}
+      />
+      <Svg>
+        <Leader from={[505, LAST_GATHERED[1]]} to={LAST_GATHERED} stop={8} op={sigOp} />
+        <Leader from={[540, 175]} to={dropPos(signals, 0)} stop={11} op={proOp} />
+      </Svg>
+      <Label x={320} y={LAST_GATHERED[1]} align="center" lines={["Immune signals"]} op={sigOp} />
+      <Label x={330} y={175} align="center" lines={["Prostaglandin E2"]} op={proOp} fixed="name of a chemical" />
+      <Scale
+        f={frame}
+        dur={dur}
+        ring={ring}
+        bead={at37}
+        fill={0}
+        num39={fadeIn(frame, fGoes + 6, 10)}
+        tremble={progress(frame, fMoves + 30, 10) * fadeOut(frame, fStill, 20)}
+        ringLight={pulse(frame, fMoves + 30, 34) + pulse(frame, fGoes + 6, 40)}
+        beadLight={pulse(frame, fHas, 40) + pulse(frame, fStill, 34)}
+      />
+    </Stage>
+  );
+};
+
+const s04: React.FC = () => {
+  const { frame, at, globalFrame, durationInFrames: dur } = useScene();
+  const fTemp = at("temperature is");
+  const fTar = at("target is");
+  const fBrain = at("brain tell");
+  const fCool = at("Cool down");
+  const fNone = at("do nothing");
+  const fWarm = at("warm up");
+  return (
+    <Stage>
+      <Torso f={frame} glow={1} glowPulse={pulse(frame, fBrain - 6, 45)} signals={signalsDone(globalFrame)} />
+      <Scale
+        f={frame}
+        dur={dur}
+        ring={at39}
+        bead={at37}
+        fill={0}
+        beadLight={pulse(frame, fTemp, 40)}
+        ringLight={pulse(frame, fTar, 40)}
+        question={fadeIn(frame, fBrain, 10)}
+      />
+      <Choices ops={[fadeIn(frame, fCool, 8), fadeIn(frame, fNone, 8), fadeIn(frame, fWarm, 8)]} />
+    </Stage>
+  );
+};
+
+const s05_hold: React.FC = () => {
+  const { frame, globalFrame, durationInFrames: dur } = useScene();
+  return (
+    <Stage>
+      <Torso f={frame} glow={1} glowPulse={0.5 + 0.5 * Math.sin(frame * 0.12)} signals={signalsDone(globalFrame)} />
+      <Scale f={frame} dur={dur} ring={at39} bead={at37} fill={0} tremble={0.6} question={1} />
+      <Choices ops={[1, 1, 1]} />
+      <CountdownRing size={84} strokeWidth={8} color={INK} trackColor="rgba(35,34,43,0.18)" />
+    </Stage>
+  );
+};
+
+const s06: React.FC = () => {
+  const { frame, at, globalFrame, durationInFrames: dur } = useScene();
+  const fUp = at("Warm up");
+  const fNormal = at("normal temperature");
+  const fBelow = at("below his");
+  const fBrain = at("brain responds");
+  const fAs = at("as if");
+  const gone = fadeOut(frame, fUp + 6, 10);
+  return (
+    <Stage>
+      <Torso
+        f={frame}
+        glow={1}
+        glowPulse={pulse(frame, fBrain - 8, 40)}
+        signals={signalsDone(globalFrame)}
+        commands={[
+          { path: TO_ARM_MUSCLE, at: fBrain - 6 },
+          { path: TO_SKIN, at: fBrain + 6 },
+          { path: TO_THIGH, at: fBrain + 14 },
+          { path: TO_ARM_MUSCLE, at: fAs },
+          { path: TO_SKIN, at: fAs + 8 },
+          { path: TO_THIGH, at: fAs + 2 },
+        ]}
+      />
+      <Scale f={frame} dur={dur} ring={at39} bead={at37} fill={easeInOutCubic(progress(frame, fBelow, 42))} question={fadeOut(frame, fUp, 10)} beadLight={pulse(frame, fNormal, 44)} />
+      <Choices ops={[gone, gone, 1]} blue={progress(frame, fUp + 8, 1)} />
+    </Stage>
+  );
+};
+
+const s07: React.FC = () => {
+  const { frame, at, globalFrame, durationInFrames: dur } = useScene();
+  const fShivers = at("he shivers");
+  const fMuscles = at("muscles shiver");
+  const fHeat = at("make heat");
+  const fVessels = at("blood vessels");
+  const fNarrow = at("narrower");
+  const fFeel = at("And he feels");
+  const fCold = at("feels cold");
+  const T = fFeel - 18;
+  const toRoom = worldFade(frame, T);
+  const labOut = fadeOut(frame, T - 8, 8);
+  const mIn = easeOutCubic(progress(frame, fShivers, 14));
+  const vIn = easeOutCubic(progress(frame, fVessels, 14));
+  const grow = (cx: number, cy: number, k: number, from: Pt) =>
+    `translate(${from[0] + (cx - from[0]) * k} ${from[1] + (cy - from[1]) * k}) scale(${Math.max(0.001, k)}) translate(${-cx} ${-cy})`;
+  const musclePt: Pt = [612, 476];
+  const skinPt: Pt = [570, 590];
+  return (
+    <Stage>
+      {toRoom > 0.001 ? <Room gf={globalFrame} sunShift={45} manOp={progress(frame, T + 20, 12)} shiver={1} rim={fadeIn(frame, fCold, 18)} /> : null}
+      {toRoom < 0.999 ? (
+        <Layer op={1 - toRoom}>
+          <Torso f={frame} glow={1} signals={signalsDone(globalFrame)} />
+          <Svg>
+            <Leader from={[442, 372]} to={musclePt} draw={mIn} />
+            <Leader from={[440, 672]} to={skinPt} draw={vIn} />
+            {mIn > 0 ? (
+              <g transform={grow(290, 300, mIn, musclePt)}>
+                <MuscleRound cx={290} cy={300} f={frame} quiver={1} heat={fadeIn(frame, fHeat - 6, 12)} />
+              </g>
+            ) : null}
+            {vIn > 0 ? (
+              <g transform={grow(290, 730, vIn, skinPt)}>
+                <VesselRound cx={290} cy={730} f={frame} width={1 - (1 - NARROW) * easeInOutCubic(progress(frame, fNarrow - 2, 24))} />
+              </g>
+            ) : null}
+          </Svg>
+          <Label x={290} y={505} align="center" lines={["Muscles shiver"]} op={fadeIn(frame, fMuscles, 10) * labOut} />
+          <Label x={290} y={950} align="center" lines={["Skin vessels narrow"]} op={fadeIn(frame, fNarrow, 10) * labOut} />
+        </Layer>
+      ) : null}
+      <Scale f={frame} dur={dur} ring={at39} bead={at37} />
+      <Choices ops={[0, 0, fadeOut(frame, 2, 10)]} blue={1} />
+    </Stage>
+  );
+};
+
+const s08: React.FC = () => {
+  const { frame, at, globalFrame, durationInFrames: dur } = useScene();
+  const fClimbs = at("climbs");
+  const f38 = at("climbs", { end: true });
+  const fThen = at("then to");
+  const fNow = at("Now it has");
+  const fEase = at("shivering eases");
+  const fFever = at("a fever");
+  const fHold = at("holding it");
+  const bead = (f: number) =>
+    keys(f, [
+      [fClimbs - 18, 37], [f38 + 8, 38], [fThen + 2, 38.05], [fThen + 28, 39],
+      [fHold, 39], [fHold + 18, 38.72], [fHold + 36, 39], [fHold + 56, 39.28], [fHold + 76, 39],
+    ]);
+  const amp = fadeOut(frame, fEase, 24);
+  const fAs = at("as it held");
+  // Holding: heat is made when the body slips under, and let go when it slips over.
+  const under = fadeIn(frame, fHold + 8, 8) * fadeOut(frame, fHold + 28, 10);
+  const over = fadeIn(frame, fHold + 46, 8) * fadeOut(frame, fHold + 70, 12);
+  return (
+    <Stage>
+      <Room gf={globalFrame} sunShift={45 + 40 * progress(frame, 0, dur)} shiver={amp} muscleHeat={Math.max(amp, under)} leaving={over} rim={fadeOut(frame, fNow - 12, 45)} />
+      <Label x={1110} y={520} align="center" size={60} lines={["Fever"]} op={fadeIn(frame, fFever, 10) * fadeOut(frame, dur - 11, 10)} />
+      <Scale
+        f={frame}
+        dur={dur}
+        ring={at39}
+        bead={bead}
+        num38={fadeIn(frame, f38, 8) * fadeOut(frame, fHold - 20, 12)}
+        ringLight={pulse(frame, fThen + 24, 40) + pulse(frame, fFever - 4, 40) + pulse(frame, fAs + 20, 34)}
+      />
+    </Stage>
+  );
+};
+
+const SweatName: React.FC<{ op: number }> = ({ op }) => (
+  <>
+    <Svg>
+      <Leader from={[372, 312]} to={manPt(208, 214)} op={op} />
+    </Svg>
+    <Label x={300} y={305} align="center" lines={["Sweat"]} op={op} />
+  </>
+);
+
+/** A round view into his head, where the signals and the prostaglandin arrive (s03) and go (s09). */
+const HeadRound: React.FC<{
+  op: number;
+  to: Pt;
+  cx?: number;
+  cy?: number;
+  grow?: number;
+  left?: (i: number) => number;
+  drop?: (i: number) => number[];
+}> = ({ op, to, cx = 1130, cy = 330, grow = 1, left = () => 1, drop = (i) => DROP_OFFSETS[i] }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.01 || grow <= 0.01) return null;
+  const k = 1.9;
+  // Torso points, shown magnified: two signals in each neck artery.
+  const signalAt: Pt[] = [[804, 196], [775, 196], [804, 228], [767, 228]];
+  const inRound = ([x, y]: Pt): Pt => [cx + (x - 792) * k, cy + (y - 160) * k];
+  return (
+    <Svg style={{ opacity: op }}>
+      <Leader from={[cx - 164, cy - (cy < 300 ? 55 : 12)]} to={to} draw={grow} />
+      <g transform={`translate(${cx} ${cy}) scale(${grow}) translate(${-cx} ${-cy})`}>
+        <defs>
+          <clipPath id="head-round">
+            <circle cx={cx} cy={cy} r={160} />
+          </clipPath>
+        </defs>
+        <circle cx={cx} cy={cy} r={165} fill="#EDECEA" />
+        <g clipPath="url(#head-round)">
+          <SvgImg href={mediaSrc("torso.jpg") as string} x={cx - 792 * k} y={cy - 160 * k} width={1920 * k} height={1080 * k} />
+          {DROP_OFFSETS.map((_, i) => {
+            const s = 0.68 * k * left(i);
+            const [dx, dy] = drop(i);
+            return s > 0.01 ? <Drop key={`d${i}`} x={cx + dx * k} y={cy + dy * k} s={s} /> : null;
+          })}
+          {signalAt.map((p, i) => {
+            const [x, y] = inRound(p);
+            return <circle key={`v${i}`} cx={x} cy={y} r={14 * left(i * 2)} fill={VIOLET} stroke="#fff" strokeWidth={2.5} />;
+          })}
+        </g>
+        <circle cx={cx} cy={cy} r={163} fill="none" stroke="#D8CDB4" strokeWidth={9} />
+      </g>
+    </Svg>
+  );
+};
+
+const s09: React.FC = () => {
+  const { frame, at, globalFrame, durationInFrames: dur } = useScene();
+  const fDrop = at("target drops");
+  const fSignals = at("signals fade");
+  const fBody = at("body is still");
+  const fRuns = at("Now he's above");
+  const fOther = at("everything");
+  const fWiden = at("widen");
+  const fSweats = at("sweats");
+  const fLeaves = at("heat leaves");
+  const fBroken = at("broken");
+  const ring = (f: number) => keys(f, [[fDrop, 39], [fDrop + 30, 37]]);
+  const bead = (f: number) => keys(f, [[fSweats + 6, 39], [dur - 8, 37]]);
+  const cIn = easeOutCubic(progress(frame, fOther, 14));
+  return (
+    <Stage>
+      <Room
+        gf={globalFrame}
+        sunShift={85 + 150 * easeInOutCubic(progress(frame, 0, fDrop + 20))}
+        sweat={progress(frame, fSweats - 4, 50)}
+        sweatAge={Math.max(0, frame - fSweats)}
+        leaving={fadeIn(frame, fLeaves, 14) * fadeOut(frame, dur - 16, 14)}
+      />
+      <HeadRound op={fadeIn(frame, 0, 10) * fadeOut(frame, fBody - 20, 12)} to={manPt(262, 88)} left={(i) => fadeOut(frame, fSignals - 4 + i * 4, 10)} />
+      {cIn > 0 ? (
+        <Svg>
+          <g transform={`translate(1130 330) scale(${cIn}) translate(-1130 -330)`}>
+            <VesselRound cx={1130} cy={330} f={frame} width={NARROW + (WIDE - NARROW) * easeInOutCubic(progress(frame, fWiden - 2, 30))} />
+          </g>
+        </Svg>
+      ) : null}
+      <Label x={1130} y={540} align="center" lines={["Skin vessels widen"]} op={fadeIn(frame, fWiden, 10)} />
+      <SweatName op={fadeIn(frame, fSweats, 10)} />
+      <Scale f={frame} dur={dur} ring={ring} bead={bead} beadLight={pulse(frame, fBody, 40)} ringLight={pulse(frame, fBroken, 40)} />
+    </Stage>
+  );
+};
+
+const s10: React.FC = () => {
+  const { frame, at, globalFrame, durationInFrames: dur } = useScene();
+  const fDay = at("hot day");
+  const fMoved = at("hasn't moved");
+  const fGets = at("body gets");
+  const fBrain = at("brain is");
+  const bead = (f: number) => keys(f, [[fGets, 37], [dur - 14, 39]]);
+  const hot = easeInOutCubic(progress(frame, 4, 42));
+  const old = fadeOut(frame, 0, 14);
+  return (
+    <Stage>
+      <Room
+        gf={globalFrame}
+        sunShift={235 - 150 * hot}
+        hot={hot}
+        sweat={frame < 16 ? old : progress(frame, fBrain - 6, 30)}
+        sweatAge={frame < 16 ? 200 : Math.max(0, frame - fBrain)}
+        incoming={fadeIn(frame, fDay, 14)}
+      />
+      {old > 0.01 ? (
+        <Svg style={{ opacity: old }}>
+          <VesselRound cx={1130} cy={330} f={globalFrame} width={WIDE} />
+        </Svg>
+      ) : null}
+      <Label x={1130} y={540} align="center" lines={["Skin vessels widen"]} op={fadeOut(frame, 0, 10)} />
+      <SweatName op={fadeOut(frame, 0, 10)} />
+      <Label x={1110} y={430} align="center" size={60} lines={["Hot day"]} op={fadeIn(frame, fDay, 10) * fadeOut(frame, dur - 9, 8)} />
+      <Scale f={frame} dur={dur} ring={at37} bead={bead} ringLight={pulse(frame, fMoved, 40)} />
+    </Stage>
+  );
+};
+
+const NEAR = { s: 2.2, tx: 760 - 792 * 2.2, ty: 0 };
+
+const s11: React.FC = () => {
+  const { frame, at, globalFrame, durationInFrames: dur } = useScene();
+  const fDial = at("no dial");
+  const fWhen = at("when the");
+  const fWarm = at("warming");
+  const fCool = at("cooling");
+  const manOut = fadeOut(frame, 0, 10);
+  const toGlass = worldFade(frame, 8);
+  const z = easeInOutCubic(progress(frame, fDial + 16, 66));
+  const s = 1 + (NEAR.s - 1) * z;
+  const cam = { s, tx: NEAR.tx * z, ty: NEAR.ty * z };
+  const bead = (f: number) => keys(f, [[4, 39], [80, 37], [fWarm - 6, 37], [fWarm + 14, 36.5], [fCool - 2, 37], [fCool + 18, 37.5], [dur - 6, 37]]);
+  const glow = fadeIn(frame, 24, 20);
+  const hypAt: Pt = [792 * cam.s + cam.tx - 30, 160 * cam.s + cam.ty];
+  const names = fadeIn(frame, fDial + 40, 10);
+  return (
+    <Stage>
+      {toGlass < 0.999 ? <Room gf={globalFrame} sunShift={85} hot={1} sweat={1} sweatAge={200} manOp={manOut} incoming={manOut} /> : null}
+      <Layer op={toGlass}>
+        <Torso
+          f={frame}
+          cam={cam}
+          glow={glow}
+          glowPulse={pulse(frame, fWhen - 20, 40)}
+          commands={[
+            { path: DOWN_SPINE, at: fWarm + 10 },
+            { path: DOWN_SPINE, at: fCool + 14 },
+          ]}
+        />
+        <Svg>
+          <Leader from={[372, 265]} to={hypAt} op={names} />
+        </Svg>
+        <Label x={250} y={240} align="center" lines={["Hypothalamus"]} op={names} />
+      </Layer>
+      <Scale
+        f={frame}
+        dur={dur}
+        ring={at37}
+        bead={bead}
+        num37={fadeOut(frame, 0, 10)}
+        num39={fadeOut(frame, 0, 10)}
+        targetLineOp={fadeOut(frame, 0, 10)}
+        bodyOp={fadeOut(frame, 0, 10)}
+        zones={easeInOutCubic(progress(frame, fWhen, 30))}
+      />
+      <Label x={1500} y={500} align="right" lines={["Cooling on"]} op={fadeIn(frame, fCool, 10)} />
+      <Label x={1500} y={790} align="right" lines={["Warming on"]} op={fadeIn(frame, fWarm, 10)} />
+    </Stage>
+  );
+};
+
+const s12: React.FC = () => {
+  const { frame, at, globalFrame, durationInFrames: dur } = useScene();
+  const fChill = at("chill");
+  const fTemp = at("temperature control");
+  const fBroken = at("broken");
+  const fTarget = at("target has");
+  const fUp = at("moved up");
+  // On the last words the bead is in the ring and he is still.
+  const fLand = at("with it");
+  const toRoom = worldFade(frame, 2);
+  const ring = (f: number) => keys(f, [[fTarget, 37], [fTarget + 30, 39]]);
+  const bead = (f: number) => keys(f, [[fUp + 4, 37], [fLand, 39]]);
+  const done = fadeOut(frame, fLand - 10, 10);
+  const back = fadeIn(frame, fChill + 8, 12);
+  return (
+    <Stage>
+      <Room
+        gf={globalFrame}
+        sunWall={easeInOutCubic(progress(frame, 14, 50))}
+        sunFloor={easeInOutCubic(progress(frame, fChill + 30, 50))}
+        sunShift={45}
+        manOp={progress(frame, 22, 12)}
+        shiver={fadeIn(frame, fUp, 8) * done}
+        rim={fadeIn(frame, fUp, 10) * done}
+      />
+      {toRoom < 0.999 ? (
+        <Layer op={1 - toRoom}>
+          <Torso f={frame} cam={NEAR} glow={1} />
+          <Label x={250} y={240} align="center" lines={["Hypothalamus"]} op={fadeOut(frame, 0, 8)} />
+        </Layer>
+      ) : null}
+      <Scale
+        f={frame}
+        dur={dur}
+        ring={ring}
+        bead={bead}
+        num37={back}
+        num39={back}
+        targetLineOp={back}
+        bodyOp={back}
+        zones={fadeOut(frame, 0, 18)}
+        beadLight={pulse(frame, fTemp, 40)}
+        ringLight={pulse(frame, fBroken, 36)}
+      />
+      <Label x={1500} y={500} align="right" lines={["Cooling on"]} op={fadeOut(frame, 0, 8)} />
+      <Label x={1500} y={790} align="right" lines={["Warming on"]} op={fadeOut(frame, 0, 8)} />
+    </Stage>
+  );
+};
+
+const s13_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12,
+  s13_end_card,
+};
