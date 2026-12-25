@@ -1,0 +1,3333 @@
+// ===== components.tsx =====
+import React from "react";
+import { Img, clamp, useScene } from "../../engine/src";
+import {
+  DATA,
+  LABEL_FONT,
+  PALETTE,
+  SKY_BUS_VIEW,
+  clampCamera,
+  type CameraState,
+} from "./data";
+
+// =============================================================================
+// WorldPlate: renders a painted 1920x1080 plate strictly >= 1.06 scale so rough
+// paper edges can never appear in frame.
+// =============================================================================
+export const WorldPlate: React.FC<{
+  file: string;
+  cam: CameraState;
+  opacity?: number;
+  brightness?: number;
+}> = ({ file, cam, opacity = 1, brightness = 1 }) => {
+  const { mediaSrc } = useScene();
+  const c = clampCamera(cam);
+  const tx = 960 - c.cx * c.scale;
+  const ty = 540 - c.cy * c.scale;
+  const src = mediaSrc(file);
+  if (!src) throw new Error(`Missing media file: ${file}`);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${c.scale})`,
+          filter: brightness !== 1 ? `brightness(${brightness})` : undefined,
+        }}
+      />
+    </div>
+  );
+};
+
+// =============================================================================
+// SkyExtendedBus: renders bus.jpg or bus_dusk.jpg shifted gently downward over
+// a seamlessly cloned, softly blurred strip of its OWN painted sky (y=0..70,
+// above all chimneys), giving clean spacious watercolor sky for the 27 & 19
+// marks, arrows, trousers, coin, and dusk levels with zero seams or edges.
+// =============================================================================
+export const SkyExtendedBus: React.FC<{
+  file: "bus.jpg" | "bus_dusk.jpg";
+  opacity?: number;
+  dim?: number;
+}> = ({ file, opacity = 1, dim = 0 }) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc(file);
+  if (!src) throw new Error(`Missing media file: ${file}`);
+  const brightness = 1 - dim * 0.22;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+        filter: brightness !== 1 ? `brightness(${brightness})` : undefined,
+      }}
+    >
+      {/* Pure painted sky clone from top 70px of the same plate */}
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: -80,
+          top: -40,
+          width: 1920,
+          height: 1080,
+          transformOrigin: "50% 0%",
+          transform: "scale(1.18, 4.2)",
+          filter: "blur(18px)",
+        }}
+      />
+      {/* Main full-width bus plate, gently feathered at its pure-sky top edge */}
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: `translate(${SKY_BUS_VIEW.tx}px, ${SKY_BUS_VIEW.ty}px) scale(${SKY_BUS_VIEW.scale})`,
+          WebkitMaskImage:
+            "linear-gradient(to bottom, rgba(0,0,0,0) 0px, rgba(0,0,0,1) 58px)",
+          maskImage:
+            "linear-gradient(to bottom, rgba(0,0,0,0) 0px, rgba(0,0,0,1) 58px)",
+        }}
+      />
+    </div>
+  );
+};
+
+// =============================================================================
+// PaperTag: small cream, amber, or teal paper slip with crisp serif ink,
+// soft corners, optional subtle drop shadow, optional data-fixed-number.
+// Placed strictly outside camera-zoomed layers so type never shrinks.
+// =============================================================================
+export type TagTone = "cream" | "amber" | "teal";
+
+export const PaperTag: React.FC<{
+  children: React.ReactNode;
+  x: number; // center x or left x depending on align
+  y: number; // center y
+  align?: "center" | "left" | "right";
+  tone?: TagTone;
+  fontSize?: number;
+  opacity?: number;
+  paddingX?: number;
+  paddingY?: number;
+  fixedNumberReason?: string;
+  outlineOnly?: boolean;
+  scale?: number;
+}> = ({
+  children,
+  x,
+  y,
+  align = "center",
+  tone = "cream",
+  fontSize = 46,
+  opacity = 1,
+  paddingX = 24,
+  paddingY = 10,
+  fixedNumberReason,
+  outlineOnly = false,
+  scale = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const bg =
+    tone === "amber"
+      ? PALETTE.amberBright
+      : tone === "teal"
+        ? PALETTE.teal
+        : PALETTE.cream;
+  const color =
+    tone === "teal"
+      ? PALETTE.tealInk
+      : tone === "amber"
+        ? PALETTE.amberInk
+        : PALETTE.ink;
+  const border =
+    tone === "amber"
+      ? PALETTE.amberDeep
+      : tone === "teal"
+        ? PALETTE.tealDeep
+        : PALETTE.creamBorder;
+
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-safe-check="true"
+      {...(fixedNumberReason ? { "data-fixed-number": fixedNumberReason } : {})}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%) scale(${scale})`,
+        transformOrigin:
+          align === "center" ? "50% 50%" : align === "right" ? "100% 50%" : "0% 50%",
+        backgroundColor: outlineOnly ? "transparent" : bg,
+        color,
+        border: outlineOnly ? `4px dashed ${PALETTE.cream}` : `2.5px solid ${border}`,
+        borderRadius: 12,
+        padding: `${paddingY}px ${paddingX}px`,
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight: 600,
+        lineHeight: 1.12,
+        whiteSpace: "nowrap",
+        boxShadow: outlineOnly
+          ? `0 0 0 2px rgba(38, 30, 21, 0.35)`
+          : `0 6px 18px ${PALETTE.shadow}`,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// =============================================================================
+// LeaderLine: thin crisp line + dot from near a tag edge to an object anchor.
+// Drawn clear of letters!
+// =============================================================================
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  tone?: TagTone;
+  opacity?: number;
+  width?: number;
+  dotR?: number;
+}> = ({ x1, y1, x2, y2, tone = "cream", opacity = 1, width = 3, dotR = 6 }) => {
+  if (opacity <= 0.01) return null;
+  const stroke =
+    tone === "amber"
+      ? PALETTE.amberBright
+      : tone === "teal"
+        ? PALETTE.tealBright
+        : PALETTE.cream;
+  return (
+    <g opacity={opacity}>
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={PALETTE.ink}
+        strokeWidth={width + 3}
+        strokeLinecap="round"
+        strokeOpacity={0.55}
+      />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={stroke}
+        strokeWidth={width}
+        strokeLinecap="round"
+      />
+      <circle
+        cx={x2}
+        cy={y2}
+        r={dotR}
+        fill={stroke}
+        stroke={PALETTE.ink}
+        strokeWidth={2.5}
+      />
+    </g>
+  );
+};
+
+// =============================================================================
+// HeartMark: small cream hand-inked heart icon (both alike for driver & conductor).
+// Never amber or teal per color key.
+// =============================================================================
+export const HeartMark: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  opacity?: number;
+  pulse?: number;
+}> = ({ x, y, size = 48, opacity = 1, pulse = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g
+      transform={`translate(${x} ${y}) scale(${(size / 48) * pulse})`}
+      opacity={opacity}
+    >
+      <path
+        d="M 0 18 C -2 16 -21 4 -21 -9 C -21 -18 -13 -23 -6 -23 C -2 -23 0 -20 0 -17 C 0 -20 2 -23 6 -23 C 13 -23 21 -18 21 -9 C 21 4 2 16 0 18 Z"
+        fill={PALETTE.cream}
+        stroke={PALETTE.ink}
+        strokeWidth={3.5}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+// =============================================================================
+// CaseTileGrid geometry: rows of 5 rising upward from a shared baseline.
+// =============================================================================
+export const TILE_CFG = {
+  size: 38,
+  gap: 6,
+  pitch: 44, // 38 + 6
+  cols: 5,
+  baselineY: 352,
+  driversX0: 421, // 5 cols wide = 214 px -> center 528
+  conductorsX0: 1389, // 5 cols wide = 214 px -> center 1496
+} as const;
+
+export function tileRect(x0: number, baselineY: number, index: number) {
+  const row = Math.floor(index / TILE_CFG.cols);
+  const col = index % TILE_CFG.cols;
+  const x = x0 + col * TILE_CFG.pitch;
+  const y = baselineY - (row + 1) * TILE_CFG.size - row * TILE_CFG.gap;
+  return { x, y, w: TILE_CFG.size, h: TILE_CFG.size, row, col };
+}
+
+/**
+ * Closed SVG path wrapping tightly around the 8 extra amber tiles (#19..#26, 0-indexed)
+ * beyond the 19th tile (conductors stops at index 18 = row 3 col 3).
+ * Those 8 tiles are:
+ *   - row 3, col 4 (index 19)
+ *   - row 4, cols 0..4 (indices 20..24)
+ *   - row 5, cols 0..1 (indices 25..26)
+ */
+export function gapOutlinePath(x0: number, baselineY: number, pad = 7): string {
+  const r3c4 = tileRect(x0, baselineY, 19);
+  const r4c0 = tileRect(x0, baselineY, 20);
+  const r4c4 = tileRect(x0, baselineY, 24);
+  const r5c0 = tileRect(x0, baselineY, 25);
+  const r5c1 = tileRect(x0, baselineY, 26);
+
+  const left = r4c0.x - pad;
+  const right = r4c4.x + r4c4.w + pad;
+  const top5 = r5c0.y - pad;
+  const right5 = r5c1.x + r5c1.w + pad;
+  const top4 = r4c0.y - pad;
+  const bottom4 = r4c0.y + r4c0.h + pad;
+  const left3c4 = r3c4.x - pad;
+  const bottom3 = r3c4.y + r3c4.h + pad;
+
+  return [
+    `M ${left} ${top5}`,
+    `L ${right5} ${top5}`,
+    `L ${right5} ${top4}`,
+    `L ${right} ${top4}`,
+    `L ${right} ${bottom3}`,
+    `L ${left3c4} ${bottom3}`,
+    `L ${left3c4} ${bottom4}`,
+    `L ${left} ${bottom4}`,
+    "Z",
+  ].join(" ");
+}
+
+/**
+ * Renders enameled amber (drivers) or teal (conductors) case tiles with exact
+ * `data-counted` DOM attributes so the automated counter check can count every
+ * visible tile and verify it equals `data-counter`.
+ */
+export const CaseTileGrid: React.FC<{
+  kind: "drivers" | "conductors";
+  x0: number;
+  baselineY: number;
+  count: number;
+  onlyFromIndex?: number; // e.g. 19 to show only the 8 gap tiles
+  opacity?: number;
+  highlightGap?: boolean;
+}> = ({
+  kind,
+  x0,
+  baselineY,
+  count,
+  onlyFromIndex = 0,
+  opacity = 1,
+  highlightGap = false,
+}) => {
+  if (opacity <= 0.01 || count <= 0) return null;
+  const fill = kind === "drivers" ? PALETTE.amberBright : PALETTE.tealBright;
+  const stroke = kind === "drivers" ? PALETTE.amberDeep : PALETTE.tealDeep;
+  const maxTotal =
+    kind === "drivers" ? DATA.drivers_per_10000 : DATA.conductors_per_10000;
+  const clamped = Math.min(maxTotal, Math.max(0, Math.round(count)));
+  const start = onlyFromIndex;
+  const tiles = [];
+  for (let i = start; i < clamped; i++) {
+    const r = tileRect(x0, baselineY, i);
+    const isGap = kind === "drivers" && i >= DATA.conductors_per_10000;
+    tiles.push(
+      <div
+        key={i}
+        data-counted={onlyFromIndex > 0 ? undefined : kind}
+        style={{
+          position: "absolute",
+          left: r.x,
+          top: r.y,
+          width: r.w,
+          height: r.h,
+          borderRadius: 6,
+          backgroundColor: fill,
+          border: `2.5px solid ${highlightGap && isGap ? PALETTE.cream : stroke}`,
+          boxShadow: "0 1px 0 rgba(38,30,21,0.45), inset 0 0 0 1px rgba(255,250,235,0.4)",
+          boxSizing: "border-box",
+        }}
+      />
+    );
+  }
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {tiles}
+    </div>
+  );
+};
+
+// =============================================================================
+// CreamArrow: smoothly drawn quadratic curve cream arrow with dark ink backing
+// so it stays crystal-clear over sky, roofs, or dusk. Solid or dotted.
+// =============================================================================
+export const CreamArrow: React.FC<{
+  x1: number;
+  y1: number;
+  cx: number;
+  cy: number;
+  x2: number;
+  y2: number;
+  progress?: number; // 0..1 draw-on
+  dotted?: boolean;
+  opacity?: number;
+  strokeWidth?: number;
+}> = ({
+  x1,
+  y1,
+  cx,
+  cy,
+  x2,
+  y2,
+  progress = 1,
+  dotted = false,
+  opacity = 1,
+  strokeWidth = 6,
+}) => {
+  const p = clamp(progress);
+  if (opacity <= 0.01 || p <= 0.01) return null;
+
+  // Compute arrowhead angle at end of quadratic curve (tangent at t=1 is P2 - C)
+  const dx = x2 - cx;
+  const dy = y2 - cy;
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const d = `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
+  const headOp = clamp((p - 0.85) / 0.15);
+
+  return (
+    <g opacity={opacity}>
+      {/* Subtle dark ink backing for legibility on bright sky and dusk alike */}
+      <path
+        d={d}
+        pathLength={dotted ? undefined : 100}
+        fill="none"
+        stroke={PALETTE.ink}
+        strokeWidth={strokeWidth + 4}
+        strokeLinecap="round"
+        strokeOpacity={0.6}
+        strokeDasharray={dotted ? "4 16" : `${p * 100} 100`}
+      />
+      <path
+        d={d}
+        pathLength={dotted ? undefined : 100}
+        fill="none"
+        stroke={PALETTE.cream}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeDasharray={dotted ? "4 16" : `${p * 100} 100`}
+      />
+      {headOp > 0.01 ? (
+        <g transform={`translate(${x2} ${y2}) rotate(${angle})`} opacity={headOp}>
+          <polygon
+            points="4,0 -18,-12 -14,0 -18,12"
+            fill={PALETTE.cream}
+            stroke={PALETTE.ink}
+            strokeWidth={2.5}
+            strokeLinejoin="round"
+          />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// =============================================================================
+// TapeLine: tactile unnumbered measuring tape drawn across each trousers waist
+// (or copied under "Before" in s07). No numbers ever printed on the tape!
+// =============================================================================
+export const TapeLine: React.FC<{
+  x: number; // left edge
+  y: number; // center y
+  width: number; // full width in px
+  drawProgress?: number; // 0..1
+  tone: "amber" | "teal";
+  height?: number;
+  opacity?: number;
+}> = ({ x, y, width, drawProgress = 1, tone, height = 22, opacity = 1 }) => {
+  const p = clamp(drawProgress);
+  if (opacity <= 0.01 || p <= 0.005) return null;
+  const w = width * p;
+  const fill = tone === "amber" ? PALETTE.amberBright : PALETTE.tealBright;
+  const stroke = tone === "amber" ? PALETTE.amberDeep : PALETTE.tealDeep;
+  const tickCount = Math.floor(w / 18);
+  const ticks = [];
+  for (let i = 1; i < tickCount; i++) {
+    const tx = x + i * 18;
+    const tall = i % 2 === 0;
+    ticks.push(
+      <line
+        key={i}
+        x1={tx}
+        y1={y - height / 2 + 2}
+        x2={tx}
+        y2={y - height / 2 + (tall ? 10 : 6)}
+        stroke={stroke}
+        strokeWidth={2}
+        strokeOpacity={0.7}
+      />
+    );
+  }
+  return (
+    <g opacity={opacity}>
+      {/* Drop shadow for sitting on fabric */}
+      <rect
+        x={x}
+        y={y - height / 2 + 3}
+        width={w}
+        height={height}
+        rx={4}
+        fill="rgba(20,14,8,0.3)"
+      />
+      {/* Tape strip */}
+      <rect
+        x={x}
+        y={y - height / 2}
+        width={w}
+        height={height}
+        rx={4}
+        fill={fill}
+        stroke={PALETTE.ink}
+        strokeWidth={3}
+      />
+      {/* Fine unnumbered tick marks */}
+      {ticks}
+      {/* Crisp vertical end caps */}
+      <line
+        x1={x}
+        y1={y - height / 2 - 9}
+        x2={x}
+        y2={y + height / 2 + 9}
+        stroke={PALETTE.ink}
+        strokeWidth={4}
+        strokeLinecap="round"
+      />
+      {p > 0.02 ? (
+        <line
+          x1={x + w}
+          y1={y - height / 2 - 9}
+          x2={x + w}
+          y2={y + height / 2 + 9}
+          stroke={PALETTE.ink}
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// =============================================================================
+// TrousersIcon: clean hand-inked flat-lay wide AMBER trousers icon for s08-s10.
+// Represents the bigger-waist starting difference (Drivers = amber).
+// =============================================================================
+export const TrousersIcon: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+  opacity?: number;
+}> = ({ x, y, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${x} ${y}) scale(${scale})`} opacity={opacity}>
+      {/* Outer wide trousers body */}
+      <path
+        d="M -38 -42 L 38 -42 L 44 -20 L 38 44 L 11 44 L 0 -5 L -11 44 L -38 44 L -44 -20 Z"
+        fill={PALETTE.amberBright}
+        stroke={PALETTE.ink}
+        strokeWidth={3.5}
+        strokeLinejoin="round"
+      />
+      {/* Waistband seam */}
+      <line
+        x1={-38}
+        y1={-28}
+        x2={38}
+        y2={-28}
+        stroke={PALETTE.amberDeep}
+        strokeWidth={3}
+      />
+      {/* Fly & button */}
+      <line
+        x1={0}
+        y1={-42}
+        x2={0}
+        y2={-8}
+        stroke={PALETTE.amberDeep}
+        strokeWidth={2.5}
+      />
+      <circle cx={6} cy={-35} r={2.5} fill={PALETTE.ink} />
+      {/* Subtle belt loops */}
+      <line x1={-24} y1={-42} x2={-24} y2={-28} stroke={PALETTE.ink} strokeWidth={2.5} />
+      <line x1={24} y1={-42} x2={24} y2={-28} stroke={PALETTE.ink} strokeWidth={2.5} />
+      {/* Subtle waist width line across top to echo the measuring tape */}
+      <line
+        x1={-46}
+        y1={-52}
+        x2={46}
+        y2={-52}
+        stroke={PALETTE.cream}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+      />
+      <line x1={-46} y1={-58} x2={-46} y2={-46} stroke={PALETTE.cream} strokeWidth={3} />
+      <line x1={46} y1={-58} x2={46} y2={-46} stroke={PALETTE.cream} strokeWidth={3} />
+    </g>
+  );
+};
+
+// =============================================================================
+// CreamCoin: hand-inked cream coin with optional X cross-out (never amber/teal).
+// =============================================================================
+export const CreamCoin: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  opacity?: number;
+  crossProgress?: number; // 0..1
+  tiltDeg?: number;
+  crossStrokeWidth?: number;
+}> = ({ x, y, r = 42, opacity = 1, crossProgress = 0, tiltDeg = 0, crossStrokeWidth = 8 }) => {
+  if (opacity <= 0.01) return null;
+  const cp1 = clamp(crossProgress * 2);
+  const cp2 = clamp(crossProgress * 2 - 1);
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${tiltDeg})`} opacity={opacity}>
+      <circle
+        cx={0}
+        cy={4}
+        r={r}
+        fill="rgba(20,14,8,0.28)"
+      />
+      <circle
+        cx={0}
+        cy={0}
+        r={r}
+        fill={PALETTE.cream}
+        stroke={PALETTE.ink}
+        strokeWidth={4}
+      />
+      <circle
+        cx={0}
+        cy={0}
+        r={r - 8}
+        fill="none"
+        stroke={PALETTE.creamBorder}
+        strokeWidth={2.5}
+        strokeDasharray="6 4"
+      />
+      {/* Simple coin ridge bar */}
+      <path
+        d={`M ${-r * 0.25} ${-r * 0.22} Q 0 ${-r * 0.35} ${r * 0.25} ${-r * 0.22} L ${r * 0.25} ${r * 0.22} Q 0 ${r * 0.35} ${-r * 0.25} ${r * 0.22} Z`}
+        fill="none"
+        stroke={PALETTE.inkMuted}
+        strokeWidth={3}
+        strokeLinejoin="round"
+        opacity={0.6}
+      />
+      {cp1 > 0.01 ? (
+        <line
+          x1={-r * 0.92}
+          y1={-r * 0.92}
+          x2={-r * 0.92 + r * 1.84 * cp1}
+          y2={-r * 0.92 + r * 1.84 * cp1}
+          stroke={PALETTE.ink}
+          strokeWidth={crossStrokeWidth}
+          strokeLinecap="round"
+        />
+      ) : null}
+      {cp2 > 0.01 ? (
+        <line
+          x1={r * 0.92}
+          y1={-r * 0.92}
+          x2={r * 0.92 - r * 1.84 * cp2}
+          y2={-r * 0.92 + r * 1.84 * cp2}
+          stroke={PALETTE.ink}
+          strokeWidth={crossStrokeWidth}
+          strokeLinecap="round"
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// =============================================================================
+// MistLevel: soft misted watercolor level for s09 sudden death comparison.
+// NO numbers, NO ticks, NO axis — unmistakably a qualitative visual sketch.
+// =============================================================================
+export const MistLevel: React.FC<{
+  id: string;
+  x: number; // left edge
+  baselineY: number;
+  width: number;
+  height: number;
+  tone: "amber" | "teal";
+  opacity?: number;
+}> = ({ id, x, baselineY, width, height, tone, opacity = 1 }) => {
+  if (opacity <= 0.01 || height <= 1) return null;
+  const col = tone === "amber" ? PALETTE.amberBright : PALETTE.tealBright;
+  const deep = tone === "amber" ? PALETTE.amberDeep : PALETTE.tealDeep;
+  const topY = baselineY - height;
+  const gradId = `mist-${id}`;
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <linearGradient id={gradId} x1="0%" y1="100%" x2="0%" y2="0%">
+          <stop offset="0%" stopColor={col} stopOpacity="0.96" />
+          <stop offset="68%" stopColor={col} stopOpacity="0.88" />
+          <stop offset="100%" stopColor={col} stopOpacity="0.0" />
+        </linearGradient>
+      </defs>
+      <rect
+        x={x}
+        y={topY}
+        width={width}
+        height={height}
+        fill={`url(#${gradId})`}
+        rx={4}
+      />
+      {/* Crisp painted ink edges that fade out toward the misted top */}
+      <line
+        x1={x}
+        y1={baselineY}
+        x2={x}
+        y2={topY + height * 0.25}
+        stroke={deep}
+        strokeWidth={3}
+        strokeOpacity={0.7}
+      />
+      <line
+        x1={x + width}
+        y1={baselineY}
+        x2={x + width}
+        y2={topY + height * 0.25}
+        stroke={deep}
+        strokeWidth={3}
+        strokeOpacity={0.7}
+      />
+    </g>
+  );
+};
+
+// ===== data.ts =====
+import rawData from "./data.json";
+
+export interface StudyData {
+  drivers_per_10000: number;
+  conductors_per_10000: number;
+  gap: number;
+}
+
+export const DATA: StudyData = rawData;
+
+if (
+  DATA.drivers_per_10000 - DATA.conductors_per_10000 !== DATA.gap ||
+  DATA.drivers_per_10000 <= 0 ||
+  DATA.conductors_per_10000 <= 0
+) {
+  throw new Error(
+    `Invalid data.json: ${JSON.stringify(DATA)}`
+  );
+}
+
+/**
+ * Binding color key (first second to last):
+ * - Amber = drivers ONLY (ring, marks, tag, waist line, level, small trousers).
+ * - Teal = conductors ONLY (ring, ticks, marks, tag, waist line, level).
+ * - Cream = neutral UI (hearts, arrows, gap outline, choice cards, "Hired" line, coin, "?").
+ */
+export const PALETTE = {
+  // Drivers ONLY
+  amber: "#E59524",
+  amberBright: "#F5A833",
+  amberDeep: "#A66109",
+  amberInk: "#2B1B06",
+
+  // Conductors ONLY
+  teal: "#1B8596",
+  tealBright: "#259FB2",
+  tealDeep: "#0E525E",
+  tealInk: "#FBF6EC",
+
+  // Neutral UI ONLY (hearts, arrows, gap outline, choice cards, "Hired" line, coin, "?")
+  cream: "#FBF3E0",
+  creamWarm: "#F4E7C9",
+  creamBorder: "#BFA982",
+  ink: "#261E15",
+  inkMuted: "#5B4A36",
+  shadow: "rgba(28, 19, 10, 0.24)",
+} as const;
+
+export const LABEL_FONT =
+  "Georgia, 'Iowan Old Style', 'Palatino Linotype', serif";
+
+export interface CameraState {
+  scale: number;
+  cx: number;
+  cy: number;
+}
+
+/**
+ * Clamp camera so a 1920x1080 painted plate scaled >= 1.06 never reveals a rough paper edge.
+ * Wait: minimum scale is strictly 1.06.
+ */
+export function clampCamera(cam: CameraState): CameraState {
+  const scale = Math.max(1.06, cam.scale);
+  const halfW = 960 / scale;
+  const halfH = 540 / scale;
+  // Use a 4px inner safety buffer so rounding never leaks a 1px edge.
+  const cx = Math.min(1920 - halfW - 4, Math.max(halfW + 4, cam.cx));
+  const cy = Math.min(1080 - halfH - 4, Math.max(halfH + 4, cam.cy));
+  return { scale, cx, cy };
+}
+
+export function lerpCamera(a: CameraState, b: CameraState, t: number): CameraState {
+  const u = Math.min(1, Math.max(0, t));
+  return clampCamera({
+    scale: a.scale + (b.scale - a.scale) * u,
+    cx: a.cx + (b.cx - a.cx) * u,
+    cy: a.cy + (b.cy - a.cy) * u,
+  });
+}
+
+export function worldToScreen(px: number, py: number, cam: CameraState): { x: number; y: number } {
+  const c = clampCamera(cam);
+  return {
+    x: 960 + (px - c.cx) * c.scale,
+    y: 540 + (py - c.cy) * c.scale,
+  };
+}
+
+/**
+ * Measured landmark coordinates in native 1920x1080 plate pixels.
+ */
+export const BUS_COORDS = {
+  driverCenter: { x: 465, y: 650 },
+  driverRx: 78,
+  driverRy: 68,
+  conductorCenter: { x: 1546, y: 745 },
+  conductorRx: 80,
+  conductorRy: 162,
+  // 6 stair steps ascending inside the archway (bottom to top)
+  stairSteps: [
+    { x: 1536, y: 868 },
+    { x: 1522, y: 822 },
+    { x: 1508, y: 776 },
+    { x: 1495, y: 730 },
+    { x: 1482, y: 684 },
+    { x: 1468, y: 638 },
+  ],
+  roofTopY: 214,
+} as const;
+
+/**
+ * Sky-extended framing used in s03, s08, s09, s10 so the painted bus sits cleanly
+ * in the lower two-thirds while the top ~340 px is spacious watercolor sky.
+ */
+export const SKY_BUS_VIEW = {
+  scale: 1.06,
+  tx: 960 - 960 * 1.06, // -57.6
+  ty: 130,
+} as const;
+
+export function skyBusToScreen(px: number, py: number): { x: number; y: number } {
+  return {
+    x: SKY_BUS_VIEW.tx + px * SKY_BUS_VIEW.scale,
+    y: SKY_BUS_VIEW.ty + py * SKY_BUS_VIEW.scale,
+  };
+}
+
+export const STORE_WRAPPED_COORDS = {
+  leftParcel: { x: 595, y: 795 },
+  rightParcel: { x: 1255, y: 865 },
+  // Storekeeper face bbox for reference: x=1310..1525, y=85..345 (NEVER cover!)
+} as const;
+
+/**
+ * Pixel-measured trouser waistband coordinates in store_open.jpg (native 1920x1080).
+ * Left (Drivers): x_left=344, x_right=740, width=396
+ * Right (Conductors): x_left=1219, x_right=1548, width=329
+ */
+export const STORE_OPEN_CAM: CameraState = clampCamera({ scale: 1.09, cx: 960, cy: 500 });
+
+export const STORE_OPEN_WAISTS = {
+  drivers: {
+    y: worldToScreen(542, 165, STORE_OPEN_CAM).y,
+    x1: worldToScreen(344, 165, STORE_OPEN_CAM).x,
+    x2: worldToScreen(740, 165, STORE_OPEN_CAM).x,
+  },
+  conductors: {
+    y: worldToScreen(1383, 165, STORE_OPEN_CAM).y,
+    x1: worldToScreen(1219, 165, STORE_OPEN_CAM).x,
+    x2: worldToScreen(1548, 165, STORE_OPEN_CAM).x,
+  },
+} as const;
+
+export const DRIVERS_TAPE_PX = STORE_OPEN_WAISTS.drivers.x2 - STORE_OPEN_WAISTS.drivers.x1;
+export const CONDUCTORS_TAPE_PX = STORE_OPEN_WAISTS.conductors.x2 - STORE_OPEN_WAISTS.conductors.x1;
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BUS_COORDS,
+  CONDUCTORS_TAPE_PX,
+  DATA,
+  DRIVERS_TAPE_PX,
+  LABEL_FONT,
+  PALETTE,
+  STORE_OPEN_CAM,
+  STORE_OPEN_WAISTS,
+  STORE_WRAPPED_COORDS,
+  clampCamera,
+  lerpCamera,
+  skyBusToScreen,
+  worldToScreen,
+  type CameraState,
+} from "./data";
+import {
+  CaseTileGrid,
+  CreamArrow,
+  CreamCoin,
+  HeartMark,
+  LeaderLine,
+  MistLevel,
+  PaperTag,
+  SkyExtendedBus,
+  TILE_CFG,
+  TapeLine,
+  TrousersIcon,
+  WorldPlate,
+  gapOutlinePath,
+} from "./components";
+
+// Full-screen SVG overlay strictly outside camera layers
+const OverlaySvg: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <svg
+    width={1920}
+    height={1080}
+    viewBox="0 0 1920 1080"
+    style={{
+      position: "absolute",
+      inset: 0,
+      pointerEvents: "none",
+      overflow: "visible",
+    }}
+  >
+    {children}
+  </svg>
+);
+
+// Shared s05 / s06_hold resting camera framing on store_wrapped.jpg (keeps storekeeper's full head unclipped!)
+const STORE_HOLD_CAM: CameraState = clampCamera({
+  scale: 1.12,
+  cx: 940,
+  cy: 540,
+});
+
+// Shared s04 closing camera framing (smooth handoff into s05, keeps storekeeper's full head unclipped!)
+const STORE_S04_END_CAM: CameraState = clampCamera({
+  scale: 1.08,
+  cx: 950,
+  cy: 540,
+});
+
+// Shared store choice card geometry (3 equal cream cards on quiet left shelves, >= 40px horizontal gaps)
+const CHOICE_CARD_Y = 352;
+const CHOICE_CARDS = [
+  { label: "Drivers'?", x: 242, w: 232 },
+  { label: "Conductors'?", x: 562, w: 304 },
+  { label: "Neither?", x: 878, w: 228 },
+] as const;
+
+// Shared s03 / s08 / s09 / s10 gap cluster geometry
+const GAP_PATH_FULL = gapOutlinePath(TILE_CFG.driversX0, TILE_CFG.baselineY, 7);
+
+// Center of the 8 gap tiles for arrow targets
+const GAP_TARGET_RIGHT = { x: 590, y: 196 };
+const GAP_TARGET_LEFT = { x: 410, y: 204 };
+
+// Stair arrow start in sky-extended bus coordinates (top of bus stairs archway)
+const STAIR_ARROW_START = skyBusToScreen(1502, 625);
+
+// =============================================================================
+// s01: Hook — cut-away London bus around 1950
+// Starts on driver -> glides to conductor on stairs -> pulls wide to show both
+// -> cream hearts pulse beside each alike.
+// =============================================================================
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tLondon = at("London bus");
+  const tOne = at("One");
+  const tHeart = at("heart");
+  const tDisease = at("disease");
+  const tTrousers = at("trousers");
+
+  // Camera: start on driver (left), glide to conductor (right), pull back to wide bus
+  const camDriver = clampCamera({ scale: 1.5, cx: 560, cy: 625 });
+  const camConductor = clampCamera({ scale: 1.48, cx: 1410, cy: 685 });
+  const camWide = clampCamera({ scale: 1.06, cx: 960, cy: 540 });
+  const camSettle = clampCamera({ scale: 1.08, cx: 960, cy: 548 });
+
+  let cam: CameraState;
+  if (frame < tOne) {
+    const u = easeInOutCubic(progress(frame, 18, Math.max(30, tOne - 28)));
+    cam = lerpCamera(camDriver, camConductor, u);
+  } else if (frame < tTrousers) {
+    const u = easeInOutCubic(progress(frame, tOne, 42));
+    cam = lerpCamera(camConductor, camWide, u);
+  } else {
+    const u = easeInOutCubic(progress(frame, tTrousers, 50));
+    cam = lerpCamera(camWide, camSettle, u);
+  }
+
+  const drvScreen = worldToScreen(
+    BUS_COORDS.driverCenter.x,
+    BUS_COORDS.driverCenter.y,
+    cam
+  );
+  const condScreen = worldToScreen(
+    BUS_COORDS.conductorCenter.x,
+    BUS_COORDS.conductorCenter.y,
+    cam
+  );
+
+  const driverRingOp = fadeIn(frame, 0, 12);
+  const conductorRingOp = fadeIn(frame, Math.max(40, tLondon + 8), 14);
+
+  const londonOp = fadeWindow(frame, tLondon, tTrousers + 30, 12, 14);
+  const driverLabelOp = fadeIn(frame, 4, 12);
+  const conductorLabelOp = fadeIn(frame, Math.max(42, tLondon + 10), 12);
+
+  // Small cream hearts appear beside each man on "heart disease", alike
+  const leftHeartOp = fadeIn(frame, tHeart, 12);
+  const rightHeartOp = fadeIn(frame, tDisease, 12);
+  const pulseBeat = (startF: number) => {
+    const d = frame - startF;
+    if (d < 0) return 1;
+    return 1 + 0.14 * Math.sin(Math.min(Math.PI, (d / 12) * Math.PI));
+  };
+  const heartPulse =
+    frame >= tTrousers
+      ? pulseBeat(tTrousers)
+      : frame >= tDisease + 14
+        ? pulseBeat(tDisease + 14)
+        : 1;
+
+  // Keep tags cleanly positioned in quiet areas clear of faces, rings, and edges
+  const drvTagX = clamp(drvScreen.x - 180, 220, 520);
+  const drvTagY = clamp(drvScreen.y - 140, 175, 540);
+  const condTagX = clamp(condScreen.x + 120, 1380, 1650);
+  const condTagY = clamp(condScreen.y - 235, 195, 515);
+
+  return (
+    <SceneFrame background="#C8D6DF">
+      <WorldPlate file="bus.jpg" cam={cam} />
+      <OverlaySvg>
+        {/* Amber ring on driver */}
+        <ellipse
+          cx={drvScreen.x}
+          cy={drvScreen.y}
+          rx={BUS_COORDS.driverRx * cam.scale}
+          ry={BUS_COORDS.driverRy * cam.scale}
+          fill="none"
+          stroke={PALETTE.ink}
+          strokeWidth={9}
+          strokeOpacity={0.35 * driverRingOp}
+        />
+        <ellipse
+          cx={drvScreen.x}
+          cy={drvScreen.y}
+          rx={BUS_COORDS.driverRx * cam.scale}
+          ry={BUS_COORDS.driverRy * cam.scale}
+          fill="none"
+          stroke={PALETTE.amberBright}
+          strokeWidth={5}
+          opacity={driverRingOp}
+        />
+
+        {/* Teal ring on conductor */}
+        <ellipse
+          cx={condScreen.x}
+          cy={condScreen.y}
+          rx={BUS_COORDS.conductorRx * cam.scale}
+          ry={BUS_COORDS.conductorRy * cam.scale}
+          fill="none"
+          stroke={PALETTE.ink}
+          strokeWidth={9}
+          strokeOpacity={0.35 * conductorRingOp}
+        />
+        <ellipse
+          cx={condScreen.x}
+          cy={condScreen.y}
+          rx={BUS_COORDS.conductorRx * cam.scale}
+          ry={BUS_COORDS.conductorRy * cam.scale}
+          fill="none"
+          stroke={PALETTE.tealBright}
+          strokeWidth={5}
+          opacity={conductorRingOp}
+        />
+
+        {/* Leader lines clear of letters */}
+        <LeaderLine
+          x1={drvTagX + 40}
+          y1={drvTagY + 34}
+          x2={drvScreen.x - BUS_COORDS.driverRx * cam.scale * 0.65}
+          y2={drvScreen.y - BUS_COORDS.driverRy * cam.scale * 0.65}
+          tone="amber"
+          opacity={driverLabelOp * clamp((drvScreen.x - 120) / 120)}
+        />
+        <LeaderLine
+          x1={condTagX - 45}
+          y1={condTagY + 34}
+          x2={condScreen.x + BUS_COORDS.conductorRx * cam.scale * 0.35}
+          y2={condScreen.y - BUS_COORDS.conductorRy * cam.scale * 0.85}
+          tone="teal"
+          opacity={conductorLabelOp * clamp((1800 - condScreen.x) / 120)}
+        />
+
+        {/* Two alike cream hearts beside driver and conductor */}
+        <HeartMark
+          x={drvScreen.x - 132}
+          y={drvScreen.y - 6}
+          size={46}
+          opacity={leftHeartOp}
+          pulse={heartPulse}
+        />
+        <HeartMark
+          x={condScreen.x + 132}
+          y={condScreen.y - 44}
+          size={46}
+          opacity={rightHeartOp}
+          pulse={heartPulse}
+        />
+      </OverlaySvg>
+
+      <PaperTag
+        x={120}
+        y={100}
+        align="left"
+        tone="cream"
+        opacity={londonOp}
+        fixedNumberReason="historical year"
+      >
+        London, around 1950
+      </PaperTag>
+      <PaperTag x={drvTagX} y={drvTagY} tone="amber" opacity={driverLabelOp}>
+        Driver
+      </PaperTag>
+      <PaperTag x={condTagX} y={condTagY} tone="teal" opacity={conductorLabelOp}>
+        Conductor
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// title_card: shared STEMhop BrandTitle
+// =============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =============================================================================
+// s02: Sitting driver (amber ring), climbing conductor (teal ring + step ticks),
+// then crossfade to records room (two researchers from behind).
+// =============================================================================
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tSitting = at("sitting");
+  const tConductor = at("conductor");
+  const tClimbs = at("climbs stairs");
+  const tMorris = at("Jerry Morris");
+  const tAbout = at("about");
+  const tWorkers = at("transport workers");
+
+  // Bus camera
+  const busStart = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+  const busDriver = clampCamera({ scale: 1.24, cx: 610, cy: 610 });
+  const busCond = clampCamera({ scale: 1.24, cx: 1380, cy: 660 });
+
+  let busCam: CameraState;
+  if (frame < tConductor) {
+    busCam = lerpCamera(busStart, busDriver, easeInOutCubic(progress(frame, 0, Math.max(24, tSitting + 26))));
+  } else {
+    busCam = lerpCamera(busDriver, busCond, easeInOutCubic(progress(frame, tConductor - 6, 36)));
+  }
+
+  // Crossfade to records room on "Jerry Morris"
+  const recFade = easeInOutCubic(progress(frame, tMorris - 6, 22));
+  const recCam = lerpCamera(
+    clampCamera({ scale: 1.06, cx: 960, cy: 540 }),
+    clampCamera({ scale: 1.13, cx: 960, cy: 520 }),
+    easeInOutCubic(progress(frame, tMorris - 6, 130))
+  );
+
+  const busUiOp = fadeOut(frame, tMorris - 10, 12);
+  const drvScreen = worldToScreen(BUS_COORDS.driverCenter.x, BUS_COORDS.driverCenter.y, busCam);
+  const condScreen = worldToScreen(BUS_COORDS.conductorCenter.x, BUS_COORDS.conductorCenter.y, busCam);
+
+  const sitsOp = fadeWindow(frame, tSitting, tConductor - 8, 12, 12) * busUiOp;
+  const condRingOp = fadeIn(frame, tConductor, 12) * busUiOp;
+  const climbsLabelOp = fadeIn(frame, tClimbs, 12) * busUiOp;
+  const aboutOp = fadeIn(frame, tAbout, 12);
+  const ruleProgress = easeOutCubic(progress(frame, tWorkers - 4, 24));
+
+  return (
+    <SceneFrame background="#C8D6DF">
+      <WorldPlate file="bus.jpg" cam={busCam} opacity={1 - recFade} />
+      <WorldPlate file="records.jpg" cam={recCam} opacity={recFade} />
+
+      <OverlaySvg>
+        {/* Amber ring around seated driver */}
+        <ellipse
+          cx={drvScreen.x}
+          cy={drvScreen.y}
+          rx={BUS_COORDS.driverRx * busCam.scale}
+          ry={BUS_COORDS.driverRy * busCam.scale}
+          fill="none"
+          stroke={PALETTE.ink}
+          strokeWidth={9}
+          strokeOpacity={0.35 * sitsOp}
+        />
+        <ellipse
+          cx={drvScreen.x}
+          cy={drvScreen.y}
+          rx={BUS_COORDS.driverRx * busCam.scale}
+          ry={BUS_COORDS.driverRy * busCam.scale}
+          fill="none"
+          stroke={PALETTE.amberBright}
+          strokeWidth={5.5}
+          opacity={sitsOp}
+        />
+
+        {/* Teal ring around conductor */}
+        <ellipse
+          cx={condScreen.x}
+          cy={condScreen.y}
+          rx={BUS_COORDS.conductorRx * busCam.scale}
+          ry={BUS_COORDS.conductorRy * busCam.scale}
+          fill="none"
+          stroke={PALETTE.ink}
+          strokeWidth={9}
+          strokeOpacity={0.35 * condRingOp}
+        />
+        <ellipse
+          cx={condScreen.x}
+          cy={condScreen.y}
+          rx={BUS_COORDS.conductorRx * busCam.scale}
+          ry={BUS_COORDS.conductorRy * busCam.scale}
+          fill="none"
+          stroke={PALETTE.tealBright}
+          strokeWidth={5.5}
+          opacity={condRingOp}
+        />
+
+        {/* 6 teal step ticks climbing one step after another up the stairs */}
+        {BUS_COORDS.stairSteps.map((step, i) => {
+          const sp = worldToScreen(step.x, step.y, busCam);
+          const tickOp = fadeIn(frame, tClimbs + i * 5, 8) * busUiOp;
+          if (tickOp <= 0.01) return null;
+          return (
+            <g key={i} opacity={tickOp}>
+              <line
+                x1={sp.x - 24}
+                y1={sp.y}
+                x2={sp.x + 24}
+                y2={sp.y}
+                stroke={PALETTE.ink}
+                strokeWidth={11}
+                strokeLinecap="round"
+                strokeOpacity={0.55}
+              />
+              <line
+                x1={sp.x - 24}
+                y1={sp.y}
+                x2={sp.x + 24}
+                y2={sp.y}
+                stroke={PALETTE.tealBright}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+            </g>
+          );
+        })}
+
+        {/* Quiet cream leader lines */}
+        <LeaderLine
+          x1={drvScreen.x - 175}
+          y1={drvScreen.y - 95}
+          x2={drvScreen.x - BUS_COORDS.driverRx * busCam.scale * 0.72}
+          y2={drvScreen.y - BUS_COORDS.driverRy * busCam.scale * 0.72}
+          tone="amber"
+          opacity={sitsOp}
+        />
+        <LeaderLine
+          x1={condScreen.x - 180}
+          y1={condScreen.y - 165}
+          x2={condScreen.x - BUS_COORDS.conductorRx * busCam.scale * 0.85}
+          y2={condScreen.y - 120}
+          tone="teal"
+          opacity={climbsLabelOp}
+        />
+
+        {/* Subtle cream underline rule beneath "About 31,000 men" on "transport workers" */}
+        {ruleProgress > 0.01 ? (
+          <line
+            x1={960 - 180 * ruleProgress}
+            y1={208}
+            x2={960 + 180 * ruleProgress}
+            y2={208}
+            stroke={PALETTE.cream}
+            strokeWidth={4}
+            strokeLinecap="round"
+            opacity={aboutOp * 0.9}
+          />
+        ) : null}
+      </OverlaySvg>
+
+      <PaperTag
+        x={drvScreen.x - 230}
+        y={drvScreen.y - 122}
+        tone="amber"
+        opacity={sitsOp}
+      >
+        Sits
+      </PaperTag>
+      <PaperTag
+        x={condScreen.x - 260}
+        y={condScreen.y - 190}
+        tone="teal"
+        opacity={climbsLabelOp}
+      >
+        Climbs
+      </PaperTag>
+
+      <PaperTag
+        x={960}
+        y={145}
+        tone="cream"
+        opacity={aboutOp}
+        fixedNumberReason="total cohort size spoken by narrator"
+      >
+        About 31,000 men
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s03: 27 amber marks vs 19 teal marks in rows of 5 from a shared baseline
+// above the bus, broken cream outline around the 8 extra marks, cream arrow
+// from the stairs to the gap.
+// =============================================================================
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tDriversNum = at("27");
+  const tDriversWord = at("drivers");
+  const tFirstCase = at("first case");
+  const tHeart = at("heart");
+  const tConductors = at("conductors");
+  const tNineteen = at("19");
+  const tLooks = at("It looks");
+  const tStairs = at("stairs");
+  const tCaseClosed = at("Case closed");
+
+  // Crossfade seamlessly from records room into sky-extended bus
+  const toBus = easeInOutCubic(progress(frame, 0, 18));
+
+  // All 27 amber marks complete right on "27"
+  const driversStartF = 4;
+  const driversSpan = Math.max(18, tDriversNum - driversStartF - 2);
+  const driversCount = Math.round(
+    clamp((frame - driversStartF) / driversSpan) * DATA.drivers_per_10000
+  );
+
+  // All 19 teal marks complete right on "19"
+  const condStartF = Math.max(tDriversNum + 20, tConductors);
+  const condSpan = Math.max(16, tNineteen - condStartF - 2);
+  const conductorsCount = Math.round(
+    clamp((frame - condStartF) / condSpan) * DATA.conductors_per_10000
+  );
+
+  // Shared horizontal baseline draws from left to right on "first case"
+  const baselineDraw = easeOutCubic(progress(frame, tFirstCase - 12, 28));
+
+  // Link the 27 amber marks to the seated driver on "drivers", and echo the cream heart on "heart disease"
+  const drvRingScreen = skyBusToScreen(
+    BUS_COORDS.driverCenter.x,
+    BUS_COORDS.driverCenter.y
+  );
+  const condRingScreen = skyBusToScreen(
+    BUS_COORDS.conductorCenter.x,
+    BUS_COORDS.conductorCenter.y
+  );
+  const drvLinkOp = fadeIn(frame, tDriversWord - 2, 12) * toBus;
+  const drvHeartOp = fadeIn(frame, tHeart - 4, 12) * toBus;
+  const condWaitingRowOp =
+    fadeIn(frame, tFirstCase - 4, 12) *
+    (1 - fadeIn(frame, condStartF, 10)) *
+    toBus;
+  const condRingOp = fadeIn(frame, tConductors - 2, 12) * toBus;
+
+  const driversLabelOp = fadeIn(frame, tDriversNum, 12);
+  const condLabelOp = fadeIn(frame, tNineteen, 12);
+  const gapOutlineOp = fadeIn(frame, tLooks, 14);
+  const gapLabelOp = fadeIn(frame, tLooks + 4, 12);
+  const arrowDraw = easeInOutCubic(progress(frame, tStairs - 4, 28));
+  const stairsLabelOp = fadeIn(frame, tStairs + 10, 12);
+
+  const stairsPulse =
+    frame >= tCaseClosed
+      ? 1 + 0.05 * Math.sin(clamp((frame - tCaseClosed) / 14) * Math.PI)
+      : 1;
+
+  // Baseline spans both stacks cleanly
+  const baseX1 = TILE_CFG.driversX0 - 18;
+  const baseX2 = TILE_CFG.conductorsX0 + TILE_CFG.cols * TILE_CFG.pitch + 12;
+
+  return (
+    <SceneFrame background="#C8D6DF">
+      <WorldPlate
+        file="records.jpg"
+        cam={clampCamera({ scale: 1.13, cx: 960, cy: 520 })}
+        opacity={1 - toBus}
+      />
+      <SkyExtendedBus file="bus.jpg" opacity={toBus} />
+
+      {/* Counted tile stacks (DOM elements with data-counted) */}
+      <CaseTileGrid
+        kind="drivers"
+        x0={TILE_CFG.driversX0}
+        baselineY={TILE_CFG.baselineY}
+        count={driversCount}
+        opacity={toBus}
+        highlightGap={gapOutlineOp > 0.2}
+      />
+      <CaseTileGrid
+        kind="conductors"
+        x0={TILE_CFG.conductorsX0}
+        baselineY={TILE_CFG.baselineY}
+        count={conductorsCount}
+        opacity={toBus}
+      />
+
+      <OverlaySvg>
+        {/* Amber ring linking the 27 marks directly to the seated driver */}
+        {drvLinkOp > 0.01 ? (
+          <g opacity={drvLinkOp}>
+            <ellipse
+              cx={drvRingScreen.x}
+              cy={drvRingScreen.y}
+              rx={BUS_COORDS.driverRx * 1.18}
+              ry={BUS_COORDS.driverRy * 1.18}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={16}
+              strokeOpacity={0.5}
+            />
+            <ellipse
+              cx={drvRingScreen.x}
+              cy={drvRingScreen.y}
+              rx={BUS_COORDS.driverRx * 1.18}
+              ry={BUS_COORDS.driverRy * 1.18}
+              fill="none"
+              stroke={PALETTE.amberBright}
+              strokeWidth={9}
+            />
+          </g>
+        ) : null}
+
+        {/* Cream heart beside the driver on "first case of heart disease" */}
+        <HeartMark
+          x={drvRingScreen.x - 160}
+          y={drvRingScreen.y - 6}
+          size={78}
+          opacity={drvHeartOp}
+        />
+
+        {/* Teal ring linking the 19 marks directly to the conductor on the stairs */}
+        {condRingOp > 0.01 ? (
+          <g opacity={condRingOp}>
+            <ellipse
+              cx={condRingScreen.x}
+              cy={condRingScreen.y}
+              rx={BUS_COORDS.conductorRx * 1.14}
+              ry={BUS_COORDS.conductorRy * 0.96}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={16}
+              strokeOpacity={0.5}
+            />
+            <ellipse
+              cx={condRingScreen.x}
+              cy={condRingScreen.y}
+              rx={BUS_COORDS.conductorRx * 1.14}
+              ry={BUS_COORDS.conductorRy * 0.96}
+              fill="none"
+              stroke={PALETTE.tealBright}
+              strokeWidth={9}
+            />
+          </g>
+        ) : null}
+
+        {/* Neutral cream dashed 5-slot row awaiting the conductors' count */}
+        {condWaitingRowOp > 0.01 ? (
+          <g opacity={condWaitingRowOp}>
+            {[0, 1, 2, 3, 4].map((col) => {
+              const rx = TILE_CFG.conductorsX0 + col * TILE_CFG.pitch;
+              const ry = TILE_CFG.baselineY - TILE_CFG.size;
+              return (
+                <g key={col}>
+                  <rect
+                    x={rx}
+                    y={ry}
+                    width={TILE_CFG.size}
+                    height={TILE_CFG.size}
+                    rx={6}
+                    fill="none"
+                    stroke={PALETTE.ink}
+                    strokeWidth={7}
+                    strokeDasharray="7 5"
+                    strokeOpacity={0.45}
+                  />
+                  <rect
+                    x={rx}
+                    y={ry}
+                    width={TILE_CFG.size}
+                    height={TILE_CFG.size}
+                    rx={6}
+                    fill="none"
+                    stroke={PALETTE.cream}
+                    strokeWidth={4}
+                    strokeDasharray="7 5"
+                  />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Shared horizontal baseline under both stacks */}
+        <line
+          x1={baseX1}
+          y1={TILE_CFG.baselineY + 8}
+          x2={lerp(baseX1, baseX2, Math.max(0.2, baselineDraw))}
+          y2={TILE_CFG.baselineY + 8}
+          stroke={PALETTE.ink}
+          strokeWidth={12}
+          strokeLinecap="round"
+          strokeOpacity={0.6 * toBus}
+        />
+        <line
+          x1={baseX1}
+          y1={TILE_CFG.baselineY + 8}
+          x2={lerp(baseX1, baseX2, Math.max(0.2, baselineDraw))}
+          y2={TILE_CFG.baselineY + 8}
+          stroke={PALETTE.cream}
+          strokeWidth={6}
+          strokeLinecap="round"
+          opacity={toBus}
+        />
+
+        {/* Cream broken outline closing round the 8 amber marks beyond the 19th */}
+        {gapOutlineOp > 0.01 ? (
+          <g opacity={gapOutlineOp}>
+            <path
+              d={GAP_PATH_FULL}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={8}
+              strokeLinejoin="round"
+              strokeDasharray="12 8"
+              strokeOpacity={0.55}
+            />
+            <path
+              d={GAP_PATH_FULL}
+              fill="none"
+              stroke={PALETTE.cream}
+              strokeWidth={4.5}
+              strokeLinejoin="round"
+              strokeDasharray="12 8"
+            />
+          </g>
+        ) : null}
+
+        {/* Cream arrow from stairs to the gap, clear of both tile stacks and heads */}
+        <CreamArrow
+          x1={STAIR_ARROW_START.x - 16}
+          y1={STAIR_ARROW_START.y - 24}
+          cx={1500}
+          cy={140}
+          x2={652}
+          y2={157}
+          progress={arrowDraw}
+        />
+      </OverlaySvg>
+
+      {/* Rate labels: show final value from first appearance on "27" / "19" while tiles count up from data.json */}
+      <PaperTag
+        x={518}
+        y={86}
+        align="left"
+        tone="amber"
+        fontSize={38}
+        paddingX={18}
+        paddingY={6}
+        opacity={driversLabelOp}
+      >
+        <span>Drivers:</span>{" "}
+        <span data-counter="drivers">{DATA.drivers_per_10000}</span>{" "}
+        <span>in</span>{" "}
+        <span data-fixed-number="annual rate denominator">10,000</span>{" "}
+        <span>a year</span>
+      </PaperTag>
+      <PaperTag
+        x={1470}
+        y={86}
+        tone="teal"
+        fontSize={38}
+        paddingX={18}
+        paddingY={6}
+        opacity={condLabelOp}
+      >
+        <span>Conductors:</span>{" "}
+        <span data-counter="conductors">{DATA.conductors_per_10000}</span>{" "}
+        <span>in</span>{" "}
+        <span data-fixed-number="annual rate denominator">10,000</span>{" "}
+        <span>a year</span>
+      </PaperTag>
+
+      <PaperTag
+        x={290}
+        y={135}
+        tone="cream"
+        fontSize={44}
+        paddingX={20}
+        paddingY={8}
+        opacity={gapLabelOp}
+      >
+        The gap
+      </PaperTag>
+
+      <PaperTag
+        x={975}
+        y={270}
+        tone="cream"
+        fontSize={44}
+        paddingX={22}
+        paddingY={8}
+        opacity={stairsLabelOp}
+        scale={stairsPulse}
+      >
+        Stairs protect?
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s04: Uniform store — camera travels along shelves, settles on two equal
+// paper parcels; amber "Drivers" tag on left parcel, teal "Conductors" on right.
+// =============================================================================
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tUniforms = at("uniforms");
+  const tCompared = at("compared");
+  const tDrivers = at("drivers");
+  const tConductors = at("conductors");
+
+  const toStore = easeInOutCubic(progress(frame, 0, 20));
+
+  const camLeftShelf = clampCamera({ scale: 1.48, cx: 520, cy: 360 });
+  const camMidShelf = clampCamera({ scale: 1.38, cx: 880, cy: 400 });
+  const camCounter = clampCamera({ scale: 1.06, cx: 960, cy: 540 });
+
+  let cam: CameraState;
+  if (frame < tUniforms + 40) {
+    cam = lerpCamera(
+      camLeftShelf,
+      camMidShelf,
+      easeInOutCubic(progress(frame, 0, Math.max(30, tUniforms + 40)))
+    );
+  } else if (frame < tCompared) {
+    cam = lerpCamera(
+      camMidShelf,
+      camCounter,
+      easeInOutCubic(progress(frame, tUniforms + 40, Math.max(24, tCompared - tUniforms - 40)))
+    );
+  } else {
+    cam = lerpCamera(
+      camCounter,
+      STORE_S04_END_CAM,
+      easeInOutCubic(progress(frame, tCompared, 36))
+    );
+  }
+
+  const uniformLabelOp = fadeWindow(frame, tUniforms, tCompared + 10, 12, 14);
+  const drvTagOp = fadeIn(frame, tDrivers, 10);
+  const condTagOp = fadeIn(frame, tConductors, 10);
+
+  const leftP = worldToScreen(
+    STORE_WRAPPED_COORDS.leftParcel.x,
+    STORE_WRAPPED_COORDS.leftParcel.y,
+    cam
+  );
+  const rightP = worldToScreen(
+    STORE_WRAPPED_COORDS.rightParcel.x,
+    STORE_WRAPPED_COORDS.rightParcel.y,
+    cam
+  );
+
+  return (
+    <SceneFrame background="#5C442E">
+      <SkyExtendedBus file="bus.jpg" opacity={1 - toStore} />
+      <WorldPlate file="store_wrapped.jpg" cam={cam} opacity={toStore} />
+
+      <OverlaySvg>
+        <LeaderLine
+          x1={leftP.x - 95}
+          y1={leftP.y - 115}
+          x2={leftP.x}
+          y2={leftP.y}
+          tone="amber"
+          opacity={drvTagOp}
+        />
+        <LeaderLine
+          x1={rightP.x - 165}
+          y1={rightP.y + 42}
+          x2={rightP.x}
+          y2={rightP.y}
+          tone="teal"
+          opacity={condTagOp}
+        />
+      </OverlaySvg>
+
+      <PaperTag x={520} y={115} tone="cream" opacity={uniformLabelOp}>
+        Uniform sizes
+      </PaperTag>
+      <PaperTag
+        x={leftP.x - 150}
+        y={leftP.y - 152}
+        tone="amber"
+        fontSize={44}
+        opacity={drvTagOp}
+      >
+        Drivers
+      </PaperTag>
+      <PaperTag
+        x={rightP.x - 315}
+        y={rightP.y + 42}
+        tone="teal"
+        fontSize={44}
+        opacity={condTagOp}
+      >
+        Conductors
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s05: Slow push in on the two shut parcels; three equal cream choice cards
+// appear one by one as each is named (nothing hints!).
+// =============================================================================
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tYoungest = at("youngest");
+  const tIf = at("If");
+  const tAlike = at("alike");
+  const tSo = at("So");
+  const tTrousers = at("trousers");
+  const tDrivers = at("drivers");
+  const tConductors = at("conductors");
+  const tNeither = at("neither");
+
+  const cam = lerpCamera(
+    STORE_S04_END_CAM,
+    STORE_HOLD_CAM,
+    easeInOutCubic(progress(frame, 0, Math.max(90, tDrivers)))
+  );
+
+  const leftP = worldToScreen(
+    STORE_WRAPPED_COORDS.leftParcel.x,
+    STORE_WRAPPED_COORDS.leftParcel.y,
+    cam
+  );
+  const rightP = worldToScreen(
+    STORE_WRAPPED_COORDS.rightParcel.x,
+    STORE_WRAPPED_COORDS.rightParcel.y,
+    cam
+  );
+
+  const youngestOp = fadeWindow(frame, tYoungest, tTrousers + 6, 12, 14);
+  const parcelOutlineOp = fadeWindow(frame, tIf, tSo, 12, 12);
+  // Subtle cream dashed placeholder slots appear before the choices arrive
+  const slotOp = fadeIn(frame, tAlike - 16, 14);
+  const cardOps = [
+    fadeIn(frame, tDrivers, 10),
+    fadeIn(frame, tConductors, 10),
+    fadeIn(frame, tNeither, 10),
+  ];
+
+  return (
+    <SceneFrame background="#5C442E">
+      <WorldPlate file="store_wrapped.jpg" cam={cam} />
+
+      <OverlaySvg>
+        <LeaderLine
+          x1={leftP.x - 95}
+          y1={leftP.y - 115}
+          x2={leftP.x}
+          y2={leftP.y}
+          tone="amber"
+        />
+        <LeaderLine
+          x1={rightP.x - 165}
+          y1={rightP.y + 42}
+          x2={rightP.x}
+          y2={rightP.y}
+          tone="teal"
+        />
+
+        {/* Two identical cream broken outlines round the parcels on "If", out on "So" */}
+        {parcelOutlineOp > 0.01 ? (
+          <g opacity={parcelOutlineOp}>
+            <ellipse
+              cx={leftP.x}
+              cy={leftP.y}
+              rx={210 * cam.scale}
+              ry={88 * cam.scale}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={7}
+              strokeOpacity={0.35}
+              strokeDasharray="12 8"
+            />
+            <ellipse
+              cx={leftP.x}
+              cy={leftP.y}
+              rx={210 * cam.scale}
+              ry={88 * cam.scale}
+              fill="none"
+              stroke={PALETTE.cream}
+              strokeWidth={4}
+              strokeDasharray="12 8"
+            />
+            <ellipse
+              cx={rightP.x}
+              cy={rightP.y}
+              rx={210 * cam.scale}
+              ry={88 * cam.scale}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={7}
+              strokeOpacity={0.35}
+              strokeDasharray="12 8"
+            />
+            <ellipse
+              cx={rightP.x}
+              cy={rightP.y}
+              rx={210 * cam.scale}
+              ry={88 * cam.scale}
+              fill="none"
+              stroke={PALETTE.cream}
+              strokeWidth={4}
+              strokeDasharray="12 8"
+            />
+          </g>
+        ) : null}
+
+        {/* Neutral cream dashed slot outlines waiting for the three choice cards */}
+        {CHOICE_CARDS.map((c, i) => {
+          const outlineAlpha = slotOp * (1 - cardOps[i]);
+          if (outlineAlpha <= 0.01) return null;
+          return (
+            <rect
+              key={c.label}
+              x={c.x - c.w / 2}
+              y={CHOICE_CARD_Y - 40}
+              width={c.w}
+              height={80}
+              rx={12}
+              fill="none"
+              stroke={PALETTE.cream}
+              strokeWidth={4}
+              strokeDasharray="12 8"
+              opacity={outlineAlpha}
+            />
+          );
+        })}
+      </OverlaySvg>
+
+      <PaperTag x={120} y={102} align="left" tone="cream" opacity={youngestOp}>
+        Youngest men only
+      </PaperTag>
+
+      <PaperTag x={leftP.x - 150} y={leftP.y - 152} tone="amber" fontSize={44}>
+        Drivers
+      </PaperTag>
+      <PaperTag x={rightP.x - 315} y={rightP.y + 42} tone="teal" fontSize={44}>
+        Conductors
+      </PaperTag>
+
+      {/* Three identical cream choice cards — never amber or teal */}
+      {CHOICE_CARDS.map((c, i) => (
+        <PaperTag
+          key={c.label}
+          x={c.x}
+          y={CHOICE_CARD_Y}
+          tone="cream"
+          fontSize={44}
+          paddingX={22}
+          paddingY={12}
+          opacity={cardOps[i]}
+        >
+          {c.label}
+        </PaperTag>
+      ))}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s06_hold: Silent 5 s hold — both parcels shut, 3 cream cards wait.
+// Nothing moves or lights that favors one answer.
+// =============================================================================
+const s06_hold: React.FC = () => {
+  const leftP = worldToScreen(
+    STORE_WRAPPED_COORDS.leftParcel.x,
+    STORE_WRAPPED_COORDS.leftParcel.y,
+    STORE_HOLD_CAM
+  );
+  const rightP = worldToScreen(
+    STORE_WRAPPED_COORDS.rightParcel.x,
+    STORE_WRAPPED_COORDS.rightParcel.y,
+    STORE_HOLD_CAM
+  );
+
+  return (
+    <SceneFrame background="#5C442E">
+      <WorldPlate file="store_wrapped.jpg" cam={STORE_HOLD_CAM} />
+
+      <OverlaySvg>
+        <LeaderLine
+          x1={leftP.x - 95}
+          y1={leftP.y - 115}
+          x2={leftP.x}
+          y2={leftP.y}
+          tone="amber"
+        />
+        <LeaderLine
+          x1={rightP.x - 165}
+          y1={rightP.y + 42}
+          x2={rightP.x}
+          y2={rightP.y}
+          tone="teal"
+        />
+      </OverlaySvg>
+
+      <PaperTag x={leftP.x - 150} y={leftP.y - 152} tone="amber" fontSize={44}>
+        Drivers
+      </PaperTag>
+      <PaperTag x={rightP.x - 315} y={rightP.y + 42} tone="teal" fontSize={44}>
+        Conductors
+      </PaperTag>
+
+      {CHOICE_CARDS.map((c) => (
+        <PaperTag
+          key={c.label}
+          x={c.x}
+          y={CHOICE_CARD_Y}
+          tone="cream"
+          fontSize={44}
+          paddingX={22}
+          paddingY={12}
+        >
+          {c.label}
+        </PaperTag>
+      ))}
+
+      <CountdownRing
+        durationSec={5}
+        color={PALETTE.cream}
+        trackColor="rgba(38, 30, 21, 0.35)"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s07: HERO SHOT — store_wrapped.jpg fades into store_open.jpg flat lay;
+// amber & teal tape lines draw across each waistband (amber visibly longer);
+// on "hired" an upright cream "Hired" line draws, and exact-length copies of
+// both tape lines fade in under "Before" (nothing glides).
+// =============================================================================
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tWider = at("wider");
+  const tConductors = at("conductors");
+  const tSuggests = at("suggests");
+  const tAlready = at("already");
+  const tHired = at("hired");
+
+  const openFade = easeInOutCubic(progress(frame, 0, 24));
+  const cardsFadeOut = fadeOut(frame, 0, 12);
+
+  // Camera stays COMPLETELY STILL once open!
+  const openLabelsOp = fadeIn(frame, 18, 14);
+  const driversTapeDraw = easeOutCubic(progress(frame, tWider - 4, 28));
+  const condTapeDraw = easeOutCubic(progress(frame, tConductors - 4, 26));
+
+  // Upright cream "Hired" line & tag on "suggests"
+  const hiredLineDraw = easeOutCubic(progress(frame, tSuggests, 20));
+  const hiredTagOp = fadeIn(frame, tSuggests, 12);
+  const hiredPulse =
+    frame >= tHired
+      ? 1 + 0.08 * Math.sin(clamp((frame - tHired) / 14) * Math.PI)
+      : 1;
+  const beforeCopiesOp = fadeIn(frame, tAlready, 14);
+
+  const leftP = worldToScreen(
+    STORE_WRAPPED_COORDS.leftParcel.x,
+    STORE_WRAPPED_COORDS.leftParcel.y,
+    STORE_HOLD_CAM
+  );
+  const rightP = worldToScreen(
+    STORE_WRAPPED_COORDS.rightParcel.x,
+    STORE_WRAPPED_COORDS.rightParcel.y,
+    STORE_HOLD_CAM
+  );
+
+  const drvTagCenterX = (STORE_OPEN_WAISTS.drivers.x1 + STORE_OPEN_WAISTS.drivers.x2) / 2;
+  const condTagCenterX = (STORE_OPEN_WAISTS.conductors.x1 + STORE_OPEN_WAISTS.conductors.x2) / 2;
+
+  // "Before" copies on bare paper/wood between the two waists, left of Hired line (x=1222)
+  // EXACT same pixel widths as the tape lines on the trousers above!
+  const copyX = 770;
+  const copyAmberY = 230;
+  const copyTealY = 290;
+
+  return (
+    <SceneFrame background="#5C442E">
+      {/* Previous wrapped counter fades seamlessly into open flat lay */}
+      <WorldPlate
+        file="store_wrapped.jpg"
+        cam={STORE_HOLD_CAM}
+        opacity={1 - openFade}
+      />
+      <WorldPlate
+        file="store_open.jpg"
+        cam={STORE_OPEN_CAM}
+        opacity={openFade}
+      />
+
+      {/* Outgoing choice cards from s06_hold */}
+      {cardsFadeOut > 0.01 ? (
+        <div style={{ opacity: cardsFadeOut, pointerEvents: "none" }}>
+          <PaperTag x={leftP.x - 150} y={leftP.y - 152} tone="amber" fontSize={44}>
+            Drivers
+          </PaperTag>
+          <PaperTag x={rightP.x - 315} y={rightP.y + 42} tone="teal" fontSize={44}>
+            Conductors
+          </PaperTag>
+          {CHOICE_CARDS.map((c) => (
+            <PaperTag
+              key={c.label}
+              x={c.x}
+              y={CHOICE_CARD_Y}
+              tone="cream"
+              fontSize={44}
+              paddingX={22}
+              paddingY={12}
+            >
+              {c.label}
+            </PaperTag>
+          ))}
+        </div>
+      ) : null}
+
+      <OverlaySvg>
+        {/* Amber & teal measuring tape lines across each painted waistband */}
+        <TapeLine
+          x={STORE_OPEN_WAISTS.drivers.x1}
+          y={STORE_OPEN_WAISTS.drivers.y}
+          width={DRIVERS_TAPE_PX}
+          drawProgress={driversTapeDraw}
+          tone="amber"
+          height={24}
+        />
+        <TapeLine
+          x={STORE_OPEN_WAISTS.conductors.x1}
+          y={STORE_OPEN_WAISTS.conductors.y}
+          width={CONDUCTORS_TAPE_PX}
+          drawProgress={condTapeDraw}
+          tone="teal"
+          height={24}
+        />
+
+        {/* Upright cream "Hired" line on bare paper/wood (draws on "suggests") */}
+        {hiredLineDraw > 0.01 ? (
+          <g>
+            <line
+              x1={1222}
+              y1={195}
+              x2={1222}
+              y2={lerp(195, 325, hiredLineDraw)}
+              stroke={PALETTE.ink}
+              strokeWidth={10}
+              strokeLinecap="round"
+              strokeOpacity={0.65}
+            />
+            <line
+              x1={1222}
+              y1={195}
+              x2={1222}
+              y2={lerp(195, 325, hiredLineDraw)}
+              stroke={PALETTE.cream}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Exact-length copies of both tape lines fade in under "Before" (nothing glides!) */}
+        {beforeCopiesOp > 0.01 ? (
+          <g opacity={beforeCopiesOp}>
+            <TapeLine
+              x={copyX}
+              y={copyAmberY}
+              width={DRIVERS_TAPE_PX}
+              tone="amber"
+              height={24}
+            />
+            <TapeLine
+              x={copyX}
+              y={copyTealY}
+              width={CONDUCTORS_TAPE_PX}
+              tone="teal"
+              height={24}
+            />
+          </g>
+        ) : null}
+      </OverlaySvg>
+
+      {/* Top trousers labels (quiet paper strip above waistbands) */}
+      <PaperTag
+        x={drvTagCenterX}
+        y={92}
+        tone="amber"
+        fontSize={44}
+        paddingY={7}
+        opacity={openLabelsOp}
+      >
+        Drivers
+      </PaperTag>
+      <PaperTag
+        x={condTagCenterX}
+        y={92}
+        tone="teal"
+        fontSize={44}
+        paddingY={7}
+        opacity={openLabelsOp}
+      >
+        Conductors
+      </PaperTag>
+
+      {/* "Hired" & "Before" tags */}
+      <PaperTag
+        x={1135}
+        y={160}
+        tone="cream"
+        fontSize={42}
+        paddingX={20}
+        paddingY={7}
+        opacity={hiredTagOp}
+        scale={hiredPulse}
+      >
+        Hired
+      </PaperTag>
+      <PaperTag
+        x={905}
+        y={160}
+        tone="cream"
+        fontSize={42}
+        paddingX={20}
+        paddingY={7}
+        opacity={beforeCopiesOp}
+      >
+        Before
+      </PaperTag>
+
+      {/* Mandatory sketch note — stays on screen as long as the trousers do */}
+      <PaperTag
+        x={960}
+        y={968}
+        tone="cream"
+        fontSize={40}
+        paddingX={24}
+        paddingY={8}
+        opacity={openLabelsOp}
+      >
+        A sketch, not the measured gap
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s08: Back on the bus — 8 gap marks + "On the job" arrow from stairs.
+// Small wide amber trousers fade in apart from the marks; second cream arrow
+// grows from it ("Before the job"). Then stair arrow turns dotted with "?".
+// =============================================================================
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tBigger = at("Bigger");
+  const tStarted = at("started out");
+  const tPart = at("part");
+  const tHealthGap = at("health gap");
+  const tNotWork = at("not the work");
+  const tStairs = at("stairs");
+  const tNoDiff = at("no difference");
+
+  const toBus = easeInOutCubic(progress(frame, 0, 20));
+  const trousersOp = fadeIn(frame, tBigger, 14);
+  const beforeArrowDraw = easeInOutCubic(progress(frame, tStarted - 4, 28));
+  const gapPulseOp = fadeWindow(frame, tHealthGap, tHealthGap + 28, 10, 14);
+
+  // Driver amber ring arrives on "part of the health gap" to link the starting waist difference to drivers
+  const drvRingScreen = skyBusToScreen(
+    BUS_COORDS.driverCenter.x,
+    BUS_COORDS.driverCenter.y
+  );
+  const condRingScreen = skyBusToScreen(
+    BUS_COORDS.conductorCenter.x,
+    BUS_COORDS.conductorCenter.y
+  );
+  const drvLinkOp = fadeIn(frame, tPart - 2, 14) * toBus;
+  const waistTapeDraw = easeOutCubic(progress(frame, tPart - 2, 22));
+
+  // Stair arrow transitions from solid to dotted on "not the work" and conductor/stairs highlight on "stairs"
+  const stairIsDotted = frame >= tNotWork + 4;
+  const condHighlightOp = fadeIn(frame, tStairs - 4, 12) * toBus;
+  const qOp = fadeIn(frame, tNoDiff - 8, 12);
+
+  return (
+    <SceneFrame background="#C8D6DF">
+      <WorldPlate
+        file="store_open.jpg"
+        cam={STORE_OPEN_CAM}
+        opacity={1 - toBus}
+      />
+      <SkyExtendedBus file="bus.jpg" opacity={toBus} />
+
+      {/* Only the 8 gap amber marks inside the cream broken outline — scaled 1.6x centered at (1000, 230) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: toBus,
+          transformOrigin: "528px 157px",
+          transform: "translate(472px, 73px) scale(1.6)",
+          pointerEvents: "none",
+        }}
+      >
+        <CaseTileGrid
+          kind="drivers"
+          x0={TILE_CFG.driversX0}
+          baselineY={TILE_CFG.baselineY}
+          count={DATA.drivers_per_10000}
+          onlyFromIndex={DATA.conductors_per_10000}
+          highlightGap
+        />
+        <OverlaySvg>
+          <path
+            d={GAP_PATH_FULL}
+            fill="none"
+            stroke={PALETTE.ink}
+            strokeWidth={8 + 4 * gapPulseOp}
+            strokeLinejoin="round"
+            strokeDasharray="12 8"
+            strokeOpacity={0.55}
+          />
+          <path
+            d={GAP_PATH_FULL}
+            fill="none"
+            stroke={PALETTE.cream}
+            strokeWidth={4.5 + 2.5 * gapPulseOp}
+            strokeLinejoin="round"
+            strokeDasharray="12 8"
+          />
+        </OverlaySvg>
+      </div>
+
+      <OverlaySvg>
+        {/* Amber ring on the seated driver when attributing part of the gap to starting difference */}
+        {drvLinkOp > 0.01 ? (
+          <g opacity={drvLinkOp}>
+            <ellipse
+              cx={drvRingScreen.x}
+              cy={drvRingScreen.y}
+              rx={BUS_COORDS.driverRx * 1.18}
+              ry={BUS_COORDS.driverRy * 1.18}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={16}
+              strokeOpacity={0.5}
+            />
+            <ellipse
+              cx={drvRingScreen.x}
+              cy={drvRingScreen.y}
+              rx={BUS_COORDS.driverRx * 1.18}
+              ry={BUS_COORDS.driverRy * 1.18}
+              fill="none"
+              stroke={PALETTE.amberBright}
+              strokeWidth={9}
+            />
+          </g>
+        ) : null}
+
+        {/* Teal ring + stair step ticks highlighting the stairs on "So do the stairs make no difference?" */}
+        {condHighlightOp > 0.01 ? (
+          <g opacity={condHighlightOp}>
+            <ellipse
+              cx={condRingScreen.x}
+              cy={condRingScreen.y}
+              rx={BUS_COORDS.conductorRx * 1.14}
+              ry={BUS_COORDS.conductorRy * 0.96}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={16}
+              strokeOpacity={0.5}
+            />
+            <ellipse
+              cx={condRingScreen.x}
+              cy={condRingScreen.y}
+              rx={BUS_COORDS.conductorRx * 1.14}
+              ry={BUS_COORDS.conductorRy * 0.96}
+              fill="none"
+              stroke={PALETTE.tealBright}
+              strokeWidth={9}
+            />
+            {BUS_COORDS.stairSteps.map((step, i) => {
+              const sp = skyBusToScreen(step.x, step.y);
+              const tickOp = fadeIn(frame, tStairs - 2 + i * 3, 8);
+              if (tickOp <= 0.01) return null;
+              return (
+                <g key={i} opacity={tickOp}>
+                  <line
+                    x1={sp.x - 24}
+                    y1={sp.y}
+                    x2={sp.x + 24}
+                    y2={sp.y}
+                    stroke={PALETTE.ink}
+                    strokeWidth={11}
+                    strokeLinecap="round"
+                    strokeOpacity={0.55}
+                  />
+                  <line
+                    x1={sp.x - 24}
+                    y1={sp.y}
+                    x2={sp.x + 24}
+                    y2={sp.y}
+                    stroke={PALETTE.tealBright}
+                    strokeWidth={6}
+                    strokeLinecap="round"
+                  />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Cream arrow from stairs ("On the job"), clear of heads and marks */}
+        <CreamArrow
+          x1={STAIR_ARROW_START.x - 16}
+          y1={STAIR_ARROW_START.y - 24}
+          cx={1500}
+          cy={300}
+          x2={1185}
+          y2={240}
+          dotted={stairIsDotted}
+          opacity={toBus}
+          strokeWidth={stairIsDotted ? 6 : 7}
+        />
+
+        {/* Wide amber trousers icon (apart from the marks) */}
+        <TrousersIcon x={140} y={240} scale={2} opacity={trousersOp} />
+
+        {/* Unnumbered amber waist-tape strip draws across the trousers on "part of the health gap" */}
+        {waistTapeDraw > 0.01 ? (
+          <TapeLine
+            x={54}
+            y={168}
+            width={172}
+            drawProgress={waistTapeDraw}
+            tone="amber"
+            height={22}
+            opacity={trousersOp}
+          />
+        ) : null}
+
+        {/* Second cream arrow from amber trousers to the same 8 gap marks */}
+        <CreamArrow
+          x1={235}
+          y1={240}
+          cx={520}
+          cy={200}
+          x2={815}
+          y2={230}
+          progress={beforeArrowDraw}
+          opacity={trousersOp}
+        />
+      </OverlaySvg>
+
+      <PaperTag x={1000} y={86} tone="cream" fontSize={44} paddingY={4} opacity={toBus}>
+        The gap
+      </PaperTag>
+      <PaperTag x={1660} y={480} tone="cream" fontSize={44} opacity={toBus}>
+        On the job
+      </PaperTag>
+      <PaperTag
+        x={96}
+        align="left"
+        y={385}
+        tone="cream"
+        fontSize={44}
+        opacity={fadeIn(frame, tStarted + 6, 12)}
+      >
+        Before the job
+      </PaperTag>
+      <PaperTag
+        x={1000}
+        y={400}
+        tone="cream"
+        fontSize={80}
+        paddingX={26}
+        paddingY={6}
+        opacity={qOp}
+      >
+        ?
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s09: Dusk bus (cab & stairs empty). Gap marks & both arrows tuck compactly
+// upper-left. Two separate places ("Slim" and "Broad") show misted teal and
+// amber levels (amber a little over twice as tall, NO numbers/ticks/axis).
+// Then the dotted stair arrow turns solid again and "?" leaves.
+// =============================================================================
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tBuild = at("build");
+  const tEqually = at("equally well");
+  const tDidNot = at("did not");
+  const tTenYears = at("ten years");
+  const tSlim = at("Slim");
+  const tSudden = at("sudden death");
+  const tOverTwice = at("over twice");
+  const tConductors = at("conductors");
+
+  // Seamless day -> dusk light change and crossfade from s08 layout (no sliding arrows!)
+  const toDusk = easeInOutCubic(progress(frame, 0, 24));
+  const s08Out = fadeOut(frame, 0, 18);
+  const s09In = easeInOutCubic(progress(frame, 0, 18));
+
+  // Equal baselines draw in on "build"; neutral cream hypothetical "equally well" outlines appear then fade out on "did not"
+  const baseDraw = easeOutCubic(progress(frame, tBuild, 24));
+  const eqBoxOp = fadeWindow(frame, tEqually, tDidNot + 12, 12, 14);
+
+  const tenYearsOp = fadeWindow(frame, tTenYears, tSudden - 4, 12, 14);
+  const placesOp = fadeIn(frame, tSlim, 14);
+  const suddenOp = fadeIn(frame, tSudden, 14);
+  // Teal levels rise on "sudden death"; amber levels climb past twice as high on "over twice"
+  const tealGrow = easeOutCubic(progress(frame, tSudden - 2, 26));
+  const amberGrow = easeOutCubic(progress(frame, tOverTwice - 4, 34));
+  const twiceLabelOp = fadeIn(frame, tOverTwice + 8, 14);
+
+  // Stair arrow returns SOLID and its "?" leaves!
+  const arrowSolid = frame >= tConductors - 4;
+  const qOp = arrowSolid ? 0 : fadeOut(frame, tConductors - 16, 12);
+
+  // Fade out the arrow tags while sudden-death labels take focus (keeps <= 5 text items)
+  const earlyArrowLabelsOp = fadeOut(frame, tTenYears - 8, 14);
+
+  // Two separate qualitative places in the quiet upper-right dusk sky
+  const BASE_Y = 352;
+  const TEAL_H = 70 * tealGrow;
+  const AMBER_H = 156 * amberGrow; // a little over twice teal (2.23x)
+
+  const drvRingScreen = skyBusToScreen(
+    BUS_COORDS.driverCenter.x,
+    BUS_COORDS.driverCenter.y
+  );
+  const condRingScreen = skyBusToScreen(
+    BUS_COORDS.conductorCenter.x,
+    BUS_COORDS.conductorCenter.y
+  );
+
+  return (
+    <SceneFrame background="#4A5568">
+      <SkyExtendedBus file="bus.jpg" opacity={1 - toDusk} />
+      <SkyExtendedBus file="bus_dusk.jpg" opacity={toDusk} dim={0.25} />
+
+      {/* Outgoing s08 layout fading cleanly out (crossfade, no sliding arrows!) */}
+      {s08Out > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: s08Out, pointerEvents: "none" }}>
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              transformOrigin: "528px 157px",
+              transform: "translate(472px, 73px) scale(1.6)",
+              pointerEvents: "none",
+            }}
+          >
+            <CaseTileGrid
+              kind="drivers"
+              x0={TILE_CFG.driversX0}
+              baselineY={TILE_CFG.baselineY}
+              count={DATA.drivers_per_10000}
+              onlyFromIndex={DATA.conductors_per_10000}
+              highlightGap
+            />
+            <OverlaySvg>
+              <path
+                d={GAP_PATH_FULL}
+                fill="none"
+                stroke={PALETTE.ink}
+                strokeWidth={8}
+                strokeLinejoin="round"
+                strokeDasharray="12 8"
+                strokeOpacity={0.55}
+              />
+              <path
+                d={GAP_PATH_FULL}
+                fill="none"
+                stroke={PALETTE.cream}
+                strokeWidth={4.5}
+                strokeLinejoin="round"
+                strokeDasharray="12 8"
+              />
+            </OverlaySvg>
+          </div>
+          <OverlaySvg>
+            <ellipse
+              cx={drvRingScreen.x}
+              cy={drvRingScreen.y}
+              rx={BUS_COORDS.driverRx * 1.18}
+              ry={BUS_COORDS.driverRy * 1.18}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={16}
+              strokeOpacity={0.5}
+            />
+            <ellipse
+              cx={drvRingScreen.x}
+              cy={drvRingScreen.y}
+              rx={BUS_COORDS.driverRx * 1.18}
+              ry={BUS_COORDS.driverRy * 1.18}
+              fill="none"
+              stroke={PALETTE.amberBright}
+              strokeWidth={9}
+            />
+            <ellipse
+              cx={condRingScreen.x}
+              cy={condRingScreen.y}
+              rx={BUS_COORDS.conductorRx * 1.14}
+              ry={BUS_COORDS.conductorRy * 0.96}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={16}
+              strokeOpacity={0.5}
+            />
+            <ellipse
+              cx={condRingScreen.x}
+              cy={condRingScreen.y}
+              rx={BUS_COORDS.conductorRx * 1.14}
+              ry={BUS_COORDS.conductorRy * 0.96}
+              fill="none"
+              stroke={PALETTE.tealBright}
+              strokeWidth={9}
+            />
+            <TrousersIcon x={140} y={240} scale={2} />
+            <TapeLine x={54} y={168} width={172} tone="amber" height={22} />
+            <CreamArrow x1={235} y1={240} cx={520} cy={200} x2={815} y2={230} />
+            <CreamArrow
+              x1={STAIR_ARROW_START.x - 16}
+              y1={STAIR_ARROW_START.y - 24}
+              cx={1500}
+              cy={300}
+              x2={1185}
+              y2={240}
+              dotted
+              strokeWidth={6}
+            />
+          </OverlaySvg>
+          <PaperTag x={1000} y={86} tone="cream" fontSize={44} paddingY={4}>
+            The gap
+          </PaperTag>
+          <PaperTag x={1660} y={480} tone="cream" fontSize={44}>
+            On the job
+          </PaperTag>
+          <PaperTag x={96} align="left" y={385} tone="cream" fontSize={44}>
+            Before the job
+          </PaperTag>
+          <PaperTag x={1000} y={400} tone="cream" fontSize={80} paddingX={26} paddingY={6}>
+            ?
+          </PaperTag>
+        </div>
+      ) : null}
+
+      {/* New s09 layout: cluster centered at (480, 230) scale 1, two equal straight arrows */}
+      <div style={{ position: "absolute", inset: 0, opacity: s09In, pointerEvents: "none" }}>
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transformOrigin: "528px 157px",
+            transform: "translate(-48px, 73px) scale(1)",
+            pointerEvents: "none",
+          }}
+        >
+          <CaseTileGrid
+            kind="drivers"
+            x0={TILE_CFG.driversX0}
+            baselineY={TILE_CFG.baselineY}
+            count={DATA.drivers_per_10000}
+            onlyFromIndex={DATA.conductors_per_10000}
+            highlightGap
+          />
+          <OverlaySvg>
+            <path
+              d={GAP_PATH_FULL}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={8}
+              strokeLinejoin="round"
+              strokeDasharray="12 8"
+              strokeOpacity={0.55}
+            />
+            <path
+              d={GAP_PATH_FULL}
+              fill="none"
+              stroke={PALETTE.cream}
+              strokeWidth={4.5}
+              strokeLinejoin="round"
+              strokeDasharray="12 8"
+            />
+          </OverlaySvg>
+        </div>
+
+        <OverlaySvg>
+          <TrousersIcon x={170} y={230} scale={1.2} />
+          <CreamArrow
+            x1={240}
+            y1={230}
+            cx={300}
+            cy={230}
+            x2={360}
+            y2={230}
+          />
+          <CreamArrow
+            x1={720}
+            y1={230}
+            cx={660}
+            cy={230}
+            x2={600}
+            y2={230}
+            dotted={!arrowSolid}
+          />
+        </OverlaySvg>
+
+        <PaperTag x={614} align="left" y={300} tone="cream" fontSize={44} paddingY={4} opacity={earlyArrowLabelsOp}>
+          On the job
+        </PaperTag>
+        <PaperTag x={96} align="left" y={355} tone="cream" fontSize={44} opacity={earlyArrowLabelsOp}>
+          Before the job
+        </PaperTag>
+        <PaperTag
+          x={660}
+          y={160}
+          tone="cream"
+          fontSize={52}
+          paddingX={22}
+          paddingY={8}
+          opacity={qOp}
+        >
+          ?
+        </PaperTag>
+      </div>
+
+      {/* Dusk qualitative misted levels (NO numbers, ticks, or axis) */}
+      <OverlaySvg>
+        {/* Two equal neutral cream baselines draw in on "build" */}
+        {baseDraw > 0.01 ? (
+          <g>
+            <line
+              x1={925}
+              y1={BASE_Y}
+              x2={lerp(925, 1225, baseDraw)}
+              y2={BASE_Y}
+              stroke={PALETTE.cream}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <line
+              x1={1340}
+              y1={BASE_Y}
+              x2={lerp(1340, 1640, baseDraw)}
+              y2={BASE_Y}
+              stroke={PALETTE.cream}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Hypothetical equal cream dashed outlines on "equally well", gone on "did not" */}
+        {eqBoxOp > 0.01 ? (
+          <g opacity={eqBoxOp}>
+            {[945, 1360].map((bx) => (
+              <rect
+                key={bx}
+                x={bx}
+                y={BASE_Y - 70}
+                width={260}
+                height={70}
+                rx={10}
+                fill={PALETTE.cream}
+                fillOpacity={0.28}
+                stroke={PALETTE.cream}
+                strokeWidth={4.5}
+                strokeDasharray="12 8"
+              />
+            ))}
+          </g>
+        ) : null}
+
+        {placesOp > 0.01 ? (
+          <g opacity={placesOp}>
+            <MistLevel
+              id="slim-teal"
+              x={945}
+              baselineY={BASE_Y}
+              width={120}
+              height={TEAL_H}
+              tone="teal"
+            />
+            <MistLevel
+              id="slim-amber"
+              x={1085}
+              baselineY={BASE_Y}
+              width={120}
+              height={AMBER_H}
+              tone="amber"
+            />
+
+            <MistLevel
+              id="broad-teal"
+              x={1360}
+              baselineY={BASE_Y}
+              width={120}
+              height={TEAL_H}
+              tone="teal"
+            />
+            <MistLevel
+              id="broad-amber"
+              x={1500}
+              baselineY={BASE_Y}
+              width={120}
+              height={AMBER_H}
+              tone="amber"
+            />
+          </g>
+        ) : null}
+      </OverlaySvg>
+
+      <PaperTag x={1282} y={92} tone="cream" fontSize={44} opacity={tenYearsOp}>
+        Ten years later
+      </PaperTag>
+      <PaperTag x={1282} y={86} tone="cream" fontSize={44} paddingY={4} opacity={suddenOp}>
+        Sudden death as first sign
+      </PaperTag>
+
+      <PaperTag x={1075} y={400} tone="cream" fontSize={44} opacity={placesOp}>
+        Slim
+      </PaperTag>
+      <PaperTag x={1490} y={400} tone="cream" fontSize={44} opacity={placesOp}>
+        Broad
+      </PaperTag>
+
+      <PaperTag
+        x={1282}
+        y={160}
+        tone="amber"
+        fontSize={44}
+        paddingY={4}
+        opacity={twiceLabelOp}
+      >
+        Drivers: over twice as often
+      </PaperTag>
+
+      <PaperTag
+        x={885}
+        y={400}
+        align="right"
+        tone="cream"
+        fontSize={38}
+        paddingX={18}
+        paddingY={7}
+        opacity={placesOp}
+      >
+        A sketch, not the measured gap
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s10: Levels fade out; both solid cream arrows stand side by side into the
+// 8 gap marks. A cream coin appears above them, splits into two dashed forks
+// toward equal hypothetical starting bars ("started alike"), then is crossed
+// out on "Nobody" as the hypothetical bars leave. A "?" sits between the arrows
+// with "How much each?".
+// =============================================================================
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tJob = at("the job");
+  const tWho = at("who took it");
+  const tCoin = at("coin");
+  const tGroups = at("groups");
+  const tStarted = at("started alike");
+  const tNobody = at("Nobody");
+  const tSoThese = at("so these");
+  const tTheseRecords = at("these records");
+
+  const levelsOut = fadeOut(frame, 0, 18);
+  const expand = easeInOutCubic(progress(frame, 0, 26));
+
+  const onJobOp = fadeIn(frame, tJob, 12);
+  const beforeOp = fadeIn(frame, tWho, 12);
+
+  // Cream coin drops in at (960, 74), crossed out on "Nobody", faded out by at("so these") - 2
+  const coinFadeOut = fadeOut(frame, Math.max(tNobody + 16, tSoThese - 18), 16);
+  const coinOp = fadeIn(frame, tCoin - 2, 10) * coinFadeOut;
+  const coinDrop = easeOutCubic(progress(frame, tCoin - 2, 20));
+  const coinY = lerp(28, 74, coinDrop);
+  const coinTilt = lerp(-10, 4, easeInOutCubic(progress(frame, tStarted - 6, 22)));
+  const coinCross = easeOutCubic(progress(frame, tNobody, 16));
+
+  // Hypothetical equal-start dashed forks & bars (strictly cream outlines, never amber/teal!)
+  const forksDraw = easeOutCubic(progress(frame, tGroups - 2, 20));
+  const forksFadeOut = coinFadeOut;
+  const equalBarsDraw = easeOutCubic(progress(frame, tGroups - 2, 22));
+  const equalBarsOp = fadeIn(frame, tGroups - 2, 10) * forksFadeOut;
+
+  // On "these records" fade in "?" and "How much each?"
+  const recordsOp = fadeIn(frame, tTheseRecords, 12);
+
+  // Animate smoothly from s09 end position over the first 26 frames
+  const diagScale = lerp(1, 1.8, expand);
+  const diagTx = lerp(-48, 432, expand);
+  const diagTy = lerp(73, 93, expand);
+
+  const arrowW = lerp(6, 7, expand);
+  const trX = lerp(170, 330, expand);
+  const trY = lerp(230, 250, expand);
+  const trScale = lerp(1.2, 2, expand);
+
+  return (
+    <SceneFrame background="#4A5568">
+      <SkyExtendedBus file="bus_dusk.jpg" dim={0.25} />
+
+      {/* Outgoing dusk levels fading cleanly out (matching updated s09 layout) */}
+      {levelsOut > 0.01 ? (
+        <div style={{ opacity: levelsOut, pointerEvents: "none" }}>
+          <OverlaySvg>
+            <line x1={925} y1={352} x2={1225} y2={352} stroke={PALETTE.cream} strokeWidth={4} strokeLinecap="round" />
+            <MistLevel id="s10-st" x={945} baselineY={352} width={120} height={70} tone="teal" />
+            <MistLevel id="s10-sa" x={1085} baselineY={352} width={120} height={156} tone="amber" />
+            <line x1={1340} y1={352} x2={1640} y2={352} stroke={PALETTE.cream} strokeWidth={4} strokeLinecap="round" />
+            <MistLevel id="s10-bt" x={1360} baselineY={352} width={120} height={70} tone="teal" />
+            <MistLevel id="s10-ba" x={1500} baselineY={352} width={120} height={156} tone="amber" />
+          </OverlaySvg>
+          <PaperTag x={1282} y={86} tone="cream" fontSize={44} paddingY={4}>
+            Sudden death as first sign
+          </PaperTag>
+          <PaperTag x={1075} y={400} tone="cream" fontSize={44}>
+            Slim
+          </PaperTag>
+          <PaperTag x={1490} y={400} tone="cream" fontSize={44}>
+            Broad
+          </PaperTag>
+          <PaperTag x={1282} y={160} tone="amber" fontSize={44} paddingY={4}>
+            Drivers: over twice as often
+          </PaperTag>
+          <PaperTag
+            x={885}
+            y={400}
+            align="right"
+            tone="cream"
+            fontSize={38}
+            paddingX={18}
+            paddingY={7}
+          >
+            A sketch, not the measured gap
+          </PaperTag>
+        </div>
+      ) : null}
+
+      {/* Full centerpiece gap diagram centered at (960, 250) scale 1.8 */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "528px 157px",
+          transform: `translate(${diagTx}px, ${diagTy}px) scale(${diagScale})`,
+          pointerEvents: "none",
+        }}
+      >
+        <CaseTileGrid
+          kind="drivers"
+          x0={TILE_CFG.driversX0}
+          baselineY={TILE_CFG.baselineY}
+          count={DATA.drivers_per_10000}
+          onlyFromIndex={DATA.conductors_per_10000}
+          highlightGap
+        />
+        <OverlaySvg>
+          <path
+            d={GAP_PATH_FULL}
+            fill="none"
+            stroke={PALETTE.ink}
+            strokeWidth={8}
+            strokeLinejoin="round"
+            strokeDasharray="12 8"
+            strokeOpacity={0.55}
+          />
+          <path
+            d={GAP_PATH_FULL}
+            fill="none"
+            stroke={PALETTE.cream}
+            strokeWidth={4.5}
+            strokeLinejoin="round"
+            strokeDasharray="12 8"
+          />
+        </OverlaySvg>
+      </div>
+
+      <OverlaySvg>
+        <TrousersIcon x={trX} y={trY} scale={trScale} />
+
+        {/* Two mirrored equal straight solid cream arrows (no claim on share!) */}
+        <CreamArrow
+          x1={lerp(240, 430, expand)}
+          y1={lerp(230, 250, expand)}
+          cx={lerp(300, 590, expand)}
+          cy={lerp(230, 250, expand)}
+          x2={lerp(360, 750, expand)}
+          y2={lerp(230, 250, expand)}
+          strokeWidth={arrowW}
+        />
+        <CreamArrow
+          x1={lerp(720, 1490, expand)}
+          y1={lerp(230, 250, expand)}
+          cx={lerp(660, 1330, expand)}
+          cy={lerp(230, 250, expand)}
+          x2={lerp(600, 1170, expand)}
+          y2={lerp(230, 250, expand)}
+          strokeWidth={arrowW}
+        />
+
+        {/* Forks joining the coin (x=890 / 1030, y=74) to the two equal bars (x=780 / 1140, y=74) */}
+        {forksDraw > 0.01 && forksFadeOut > 0.01 ? (
+          <g opacity={forksFadeOut}>
+            <line
+              x1={890}
+              y1={74}
+              x2={lerp(890, 780, forksDraw)}
+              y2={74}
+              stroke={PALETTE.ink}
+              strokeWidth={11}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+              strokeOpacity={0.5}
+            />
+            <line
+              x1={890}
+              y1={74}
+              x2={lerp(890, 780, forksDraw)}
+              y2={74}
+              stroke={PALETTE.cream}
+              strokeWidth={6}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+            <line
+              x1={1030}
+              y1={74}
+              x2={lerp(1030, 1140, forksDraw)}
+              y2={74}
+              stroke={PALETTE.ink}
+              strokeWidth={11}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+              strokeOpacity={0.5}
+            />
+            <line
+              x1={1030}
+              y1={74}
+              x2={lerp(1030, 1140, forksDraw)}
+              y2={74}
+              stroke={PALETTE.cream}
+              strokeWidth={6}
+              strokeDasharray="10 8"
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Two equal neutral cream broken outlines: 260 x 70 at x=520..780 and 1140..1400, y=39..109 */}
+        {equalBarsOp > 0.01 ? (
+          <g opacity={equalBarsOp}>
+            {[520, 1140].map((bx) => {
+              const bw = 260 * equalBarsDraw;
+              return (
+                <g key={bx}>
+                  <rect
+                    x={bx + (260 - bw) / 2}
+                    y={39}
+                    width={bw}
+                    height={70}
+                    rx={10}
+                    fill={PALETTE.cream}
+                    fillOpacity={0.34}
+                    stroke={PALETTE.ink}
+                    strokeWidth={11}
+                    strokeDasharray="14 8"
+                    strokeOpacity={0.55}
+                  />
+                  <rect
+                    x={bx + (260 - bw) / 2}
+                    y={39}
+                    width={bw}
+                    height={70}
+                    rx={10}
+                    fill="none"
+                    stroke={PALETTE.cream}
+                    strokeWidth={6}
+                    strokeDasharray="14 8"
+                  />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Cream coin r=70 at (960, 74), crossed out with strokeWidth=12 on "Nobody" */}
+        <CreamCoin
+          x={960}
+          y={coinY}
+          r={70}
+          opacity={coinOp}
+          crossProgress={coinCross}
+          crossStrokeWidth={12}
+          tiltDeg={coinTilt}
+        />
+      </OverlaySvg>
+
+      <PaperTag x={590} y={330} tone="cream" fontSize={44} opacity={beforeOp}>
+        Before the job
+      </PaperTag>
+      <PaperTag x={1330} y={330} tone="cream" fontSize={44} opacity={onJobOp}>
+        On the job
+      </PaperTag>
+
+      <PaperTag
+        x={960}
+        y={86}
+        tone="cream"
+        fontSize={44}
+        paddingY={4}
+        opacity={recordsOp}
+      >
+        How much each?
+      </PaperTag>
+      <PaperTag
+        x={960}
+        y={430}
+        tone="cream"
+        fontSize={110}
+        paddingX={30}
+        paddingY={4}
+        opacity={recordsOp}
+      >
+        ?
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s11: Closing beat — store_wrapped.jpg counter again. No label (script.json
+// labels: []), no code-drawn silhouette man (per Director's Correction).
+// Gentle camera move and subtle amber/teal parcel highlight rings echo s04.
+// =============================================================================
+const s11: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tNewMan = at("new man");
+  const tDrive = at("drive");
+  const tWider = at("wider");
+  const tConductors = at("conductors");
+  const tCredit = at("credit");
+
+  const toStore = easeInOutCubic(progress(frame, 0, 24));
+
+  const camWide = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+  const camCounter = clampCamera({ scale: 1.11, cx: 940, cy: 540 });
+
+  let cam: CameraState;
+  if (frame < tCredit) {
+    cam = lerpCamera(
+      camWide,
+      camCounter,
+      easeInOutCubic(progress(frame, tNewMan - 10, 56))
+    );
+  } else {
+    cam = lerpCamera(
+      camCounter,
+      camWide,
+      easeInOutCubic(progress(frame, tCredit, 52))
+    );
+  }
+
+  const leftP = worldToScreen(
+    STORE_WRAPPED_COORDS.leftParcel.x,
+    STORE_WRAPPED_COORDS.leftParcel.y,
+    cam
+  );
+  const rightP = worldToScreen(
+    STORE_WRAPPED_COORDS.rightParcel.x,
+    STORE_WRAPPED_COORDS.rightParcel.y,
+    cam
+  );
+
+  const creamIn = fadeIn(frame, tNewMan, 12);
+  const leftCreamOp = creamIn * (1 - fadeIn(frame, tDrive, 14));
+  const rightCreamOp = creamIn * (1 - fadeIn(frame, tConductors, 14));
+  const amberRingOp = fadeWindow(frame, tDrive, tCredit + 18, 14, 18);
+  const tealRingOp = fadeWindow(frame, tConductors, tCredit + 18, 14, 18);
+  const widerPulse =
+    frame >= tWider && frame < tConductors
+      ? 1 + 0.06 * Math.sin(clamp((frame - tWider) / 16) * Math.PI)
+      : 1;
+
+  return (
+    <SceneFrame background="#5C442E">
+      <SkyExtendedBus file="bus_dusk.jpg" opacity={1 - toStore} dim={0.25} />
+      <WorldPlate file="store_wrapped.jpg" cam={cam} opacity={toStore} />
+
+      <OverlaySvg>
+        {/* Cream broken outlines fade in on "new man", giving way to amber/teal rings */}
+        {leftCreamOp > 0.01 ? (
+          <g opacity={leftCreamOp}>
+            <ellipse
+              cx={leftP.x}
+              cy={leftP.y}
+              rx={210 * cam.scale}
+              ry={88 * cam.scale}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={7}
+              strokeOpacity={0.35}
+              strokeDasharray="12 8"
+            />
+            <ellipse
+              cx={leftP.x}
+              cy={leftP.y}
+              rx={210 * cam.scale}
+              ry={88 * cam.scale}
+              fill="none"
+              stroke={PALETTE.cream}
+              strokeWidth={4}
+              strokeDasharray="12 8"
+            />
+          </g>
+        ) : null}
+
+        {rightCreamOp > 0.01 ? (
+          <g opacity={rightCreamOp}>
+            <ellipse
+              cx={rightP.x}
+              cy={rightP.y}
+              rx={210 * cam.scale}
+              ry={88 * cam.scale}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={7}
+              strokeOpacity={0.35}
+              strokeDasharray="12 8"
+            />
+            <ellipse
+              cx={rightP.x}
+              cy={rightP.y}
+              rx={210 * cam.scale}
+              ry={88 * cam.scale}
+              fill="none"
+              stroke={PALETTE.cream}
+              strokeWidth={4}
+              strokeDasharray="12 8"
+            />
+          </g>
+        ) : null}
+
+        <ellipse
+          cx={leftP.x}
+          cy={leftP.y}
+          rx={210 * cam.scale * widerPulse}
+          ry={88 * cam.scale * widerPulse}
+          fill="none"
+          stroke={PALETTE.ink}
+          strokeWidth={8}
+          strokeOpacity={0.35 * amberRingOp}
+        />
+        <ellipse
+          cx={leftP.x}
+          cy={leftP.y}
+          rx={210 * cam.scale * widerPulse}
+          ry={88 * cam.scale * widerPulse}
+          fill="none"
+          stroke={PALETTE.amberBright}
+          strokeWidth={5}
+          opacity={amberRingOp}
+        />
+
+        <ellipse
+          cx={rightP.x}
+          cy={rightP.y}
+          rx={210 * cam.scale}
+          ry={88 * cam.scale}
+          fill="none"
+          stroke={PALETTE.ink}
+          strokeWidth={8}
+          strokeOpacity={0.35 * tealRingOp}
+        />
+        <ellipse
+          cx={rightP.x}
+          cy={rightP.y}
+          rx={210 * cam.scale}
+          ry={88 * cam.scale}
+          fill="none"
+          stroke={PALETTE.tealBright}
+          strokeWidth={5}
+          opacity={tealRingOp}
+        />
+      </OverlaySvg>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s12_end_card: shared STEMhop BrandEnd
+// =============================================================================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12_end_card,
+};
