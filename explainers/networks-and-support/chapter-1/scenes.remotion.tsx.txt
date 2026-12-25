@@ -1,0 +1,3736 @@
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== table.tsx =====
+import React from "react";
+import { Img, staticFile } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+import { LABEL_FONT, PALETTE, seeded, W, H } from "./world";
+
+export const TOTAL_CARDS = 54;
+export const OFTEN_COUNT = 9;
+export const LESS_COUNT = 45;
+
+// Hard invariant asserted at module load
+if (OFTEN_COUNT + LESS_COUNT !== TOTAL_CARDS) {
+  throw new Error(
+    `Card split invariant broken: ${OFTEN_COUNT} + ${LESS_COUNT} !== ${TOTAL_CARDS}`
+  );
+}
+
+export interface CardPose {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot: number;
+}
+
+export const CARD_W = 126;
+export const CARD_H = 82;
+
+const COLS = 9;
+
+export function dealStackPos(): CardPose {
+  return { x: 185, y: 515, w: CARD_W, h: CARD_H, rot: -5 };
+}
+
+/**
+ * Uniform 9 x 6 field (all 54 cards identical size 126 x 82 px).
+ * Rows 0..4 share the exact y positions of lessPos (y = 104, 198, 292, 386, 480)
+ * so the 45 cards slide strictly right as whole columns without touching row 5 (the 9).
+ */
+export function fieldPos(index: number): CardPose {
+  const c = index % COLS;
+  const r = Math.floor(index / COLS);
+  const cellW = 144;
+  const cellH = 94;
+  const x0 = 384; // left edge ~ 321, right edge ~ 1599
+  const y0 = 104; // top edge ~ 63, row 4 bottom ~ 521, row 5 center = 574 (bottom ~ 615)
+  return {
+    x: x0 + c * cellW,
+    y: y0 + r * cellH,
+    w: CARD_W,
+    h: CARD_H,
+    rot: (seeded(index * 7 + 5) - 0.5) * 1.6,
+  };
+}
+
+/** The 9 amber cards (at least twice a week) on the left in s06 — 3 x 3 grid below row 4, identical 126 x 82 size */
+export function oftenPos(oftenIdx: number): CardPose {
+  const c = oftenIdx % 3;
+  const r = Math.floor(oftenIdx / 3);
+  return {
+    x: 166 + c * 138, // outer edges 103..505 (95 px clear gap before teal block at 600)
+    y: 590 + r * 94,  // rows 590, 684, 778 -> outer edges 549..819 (strictly below row 4 at 521)
+    w: CARD_W,
+    h: CARD_H,
+    rot: (seeded(oftenIdx * 13 + 3) - 0.5) * 1.4,
+  };
+}
+
+/** The 45 teal cards (less often) on the right in s06 — 9 x 5 grid, identical 126 x 82 size */
+export function lessPos(lessIdx: number): CardPose {
+  const c = lessIdx % 9;
+  const r = Math.floor(lessIdx / 9);
+  return {
+    x: 663 + c * 136, // outer edges 600..1814
+    y: 104 + r * 94,  // exact same y rows as fieldPos rows 0..4 (outer edges 63..521)
+    w: CARD_W,
+    h: CARD_H,
+    rot: (seeded(lessIdx * 19 + 4) - 0.5) * 1.4,
+  };
+}
+
+// Bottom row (indices 45..53) stays untouched below while rows 0..4 slide strictly right as whole columns
+export function isOftenCard(index: number): boolean {
+  return index >= LESS_COUNT;
+}
+
+export function lerpPose(a: CardPose, b: CardPose, t: number): CardPose {
+  const c = clamp(t);
+  return {
+    x: lerp(a.x, b.x, c),
+    y: lerp(a.y, b.y, c),
+    w: lerp(a.w, b.w, c),
+    h: lerp(a.h, b.h, c),
+    rot: lerp(a.rot, b.rot, c),
+  };
+}
+
+/**
+ * table.jpg scaled and shifted right so the recorder (top-left) and pen/cup (bottom-left)
+ * are cleanly cropped out of frame, leaving pure warm painted oak tabletop across 1920x1080.
+ */
+export const TableBackdrop: React.FC<{ sunShift?: number }> = ({ sunShift = 0 }) => (
+  <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+    <Img
+      src={staticFile("table.jpg")}
+      style={{
+        position: "absolute",
+        left: -806,
+        top: -226,
+        width: Math.round(W * 1.42),
+        height: Math.round(H * 1.42),
+        objectFit: "cover",
+        display: "block",
+      }}
+    />
+    {/* Subtle warm sunlight window band drifting gently across the wooden tabletop */}
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        background: `linear-gradient(118deg, rgba(255,244,214,0) ${Math.round(
+          16 + sunShift * 26
+        )}%, rgba(255,242,208,0.16) ${Math.round(
+          36 + sunShift * 26
+        )}%, rgba(255,242,208,0) ${Math.round(58 + sunShift * 26)}%)`,
+        pointerEvents: "none",
+      }}
+    />
+  </div>
+);
+
+export const InterviewCard: React.FC<{
+  pose: CardPose;
+  opacity?: number;
+  edgeColor?: string;
+  edgeStrength?: number;
+  counted?: string;
+  zIndex?: number;
+}> = ({ pose, opacity = 1, edgeColor, edgeStrength = 0, counted, zIndex = 10 }) => {
+  if (opacity <= 0.001) return null;
+  const s = clamp(edgeStrength);
+  return (
+    <div
+      data-counted={counted}
+      style={{
+        position: "absolute",
+        left: pose.x - pose.w / 2,
+        top: pose.y - pose.h / 2,
+        width: pose.w,
+        height: pose.h,
+        opacity,
+        zIndex,
+        transform: `rotate(${pose.rot.toFixed(2)}deg)`,
+        borderRadius: 6,
+        overflow: "hidden",
+        boxShadow:
+          s > 0.05 && edgeColor
+            ? `0 3px 10px rgba(32,20,10,0.32), inset 0 0 0 ${Math.max(2, 4.5 * s).toFixed(1)}px ${edgeColor}`
+            : "0 3px 9px rgba(34, 22, 10, 0.30)",
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={staticFile("card.png")}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          display: "block",
+        }}
+      />
+      {s > 0.05 && edgeColor && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            borderRadius: 6,
+            border: `${(4.2 * s).toFixed(1)}px solid ${edgeColor}`,
+            backgroundColor:
+              edgeColor === PALETTE.cardAmber
+                ? `rgba(201, 115, 30, ${(0.12 * s).toFixed(3)})`
+                : `rgba(47, 138, 125, ${(0.12 * s).toFixed(3)})`,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+/** Small stacked deck resting on the left margin while cards are dealt fast into x=300..1830 */
+export const CardDeck: React.FC<{ remaining: number; opacity?: number }> = ({
+  remaining,
+  opacity = 1,
+}) => {
+  if (remaining <= 0 || opacity <= 0.001) return null;
+  const layers = Math.min(6, Math.ceil(remaining / 8));
+  const base = dealStackPos();
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {Array.from({ length: layers }).map((_, i) => (
+        <InterviewCard
+          key={i}
+          pose={{
+            x: base.x + i * 2.5,
+            y: base.y - i * 3.5,
+            w: base.w,
+            h: base.h,
+            rot: base.rot + (i % 2 === 0 ? 1.4 : -1.2),
+          }}
+          zIndex={4 + i}
+        />
+      ))}
+    </div>
+  );
+};
+
+/**
+ * Two-line block: "At least twice a week?" on its own line above the three choices,
+ * with generous vertical & horizontal spacing inside safe margins x = 96..1824.
+ */
+export const QuestionChoicesRow: React.FC<{
+  questionOp: number;
+  choiceOps: [number, number, number];
+  qMarkOp: number;
+}> = ({ questionOp, choiceOps, qMarkOp }) => {
+  const anyChoices =
+    choiceOps[0] > 0.01 || choiceOps[1] > 0.01 || choiceOps[2] > 0.01;
+  return (
+    <>
+      {questionOp > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: 96,
+            right: 96,
+            top: 750,
+            display: "flex",
+            justifyContent: "center",
+            zIndex: 55,
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            data-safe-check="true"
+            style={{
+              opacity: questionOp,
+              padding: "10px 26px",
+              borderRadius: 12,
+              backgroundColor: PALETTE.paperWarm,
+              border: `2px solid ${PALETTE.paperBorder}`,
+              boxShadow: "0 3px 14px rgba(34,22,10,0.16)",
+              fontFamily: LABEL_FONT,
+              fontSize: 50,
+              fontWeight: 700,
+              lineHeight: 1.12,
+              letterSpacing: "-0.015em",
+              color: PALETTE.ink,
+              whiteSpace: "nowrap",
+            }}
+          >
+            At least twice a week?
+          </div>
+        </div>
+      )}
+
+      {anyChoices && (
+        <div
+          style={{
+            position: "absolute",
+            left: 96,
+            right: 96,
+            top: 868,
+            display: "flex",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 48,
+            zIndex: 55,
+            pointerEvents: "none",
+          }}
+        >
+          {(["Most of them", "About half", "Only a few"] as const).map((text, i) => (
+            <div
+              key={text}
+              data-safe-check="true"
+              style={{
+                opacity: choiceOps[i],
+                padding: "10px 24px",
+                borderRadius: 12,
+                backgroundColor: PALETTE.paperWarm,
+                border: "2.5px solid rgba(98, 76, 48, 0.34)",
+                boxShadow: "0 4px 14px rgba(34,22,10,0.18)",
+                fontFamily: LABEL_FONT,
+                fontSize: 50,
+                fontWeight: 600,
+                lineHeight: 1.12,
+                letterSpacing: "-0.015em",
+                color: PALETTE.ink,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {text}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {qMarkOp > 0.01 && (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1320,
+            top: 748,
+            opacity: qMarkOp,
+            width: 80,
+            height: 80,
+            borderRadius: "50%",
+            backgroundColor: PALETTE.paperWarm,
+            border: "3px solid rgba(98, 76, 48, 0.35)",
+            boxShadow: "0 4px 14px rgba(34,22,10,0.18)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontFamily: LABEL_FONT,
+            fontSize: 54,
+            fontWeight: 700,
+            color: PALETTE.ink,
+            zIndex: 55,
+            pointerEvents: "none",
+          }}
+        >
+          ?
+        </div>
+      )}
+    </>
+  );
+};
+
+export function easeCardDeal(frame: number, startFrame: number, dur = 10): number {
+  return easeOutCubic(clamp((frame - startFrame) / Math.max(1, dur)));
+}
+
+export function easeCardMove(frame: number, startFrame: number, dur = 20): number {
+  return easeInOutCubic(clamp((frame - startFrame) / Math.max(1, dur)));
+}
+
+// ===== world.tsx =====
+import React from "react";
+import { Img, staticFile } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+export const W = 1920;
+export const H = 1080;
+
+// Consistent color meanings across the whole film
+export const PALETTE = {
+  strong: "#C96E18",       // thick warm amber arc = strong tie
+  strongCore: "#EC9D45",
+  strongShadow: "#7E410A",
+  weak: "#2B8A7E",         // thin teal thread = weak tie
+  weakGlow: "#40C4B4",     // lit teal weak tie carrying news (s07, s10)
+  weakHighlight: "#A8F0E6",
+  cardAmber: "#C9731E",    // 9 cards: at least twice a week
+  cardWeak: "#2F8A7D",     // 45 cards: less often
+  ink: "#231E18",          // warm charcoal ink
+  inkSoft: "#4B4339",
+  paper: "rgba(250, 245, 234, 0.94)",
+  paperWarm: "rgba(252, 247, 236, 0.96)",
+  paperBorder: "rgba(95, 76, 52, 0.24)",
+  creamRim: "#F8F1E1",
+  creamBead: "#EFE5CE",
+  creamBeadEdge: "#6A5A45",
+  // Distinct luminous gold for s09 paths & highlight (never the amber of strong ties)
+  goldPath: "#E5C454",
+  goldGlow: "#F5DC86",
+  goldCore: "#FFF6CF",
+  goldWash: "rgba(235, 200, 86, 0.22)",
+  goldBorder: "rgba(204, 166, 48, 0.55)",
+} as const;
+
+export const LABEL_FONT =
+  "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+
+// Natural PNG dimensions from input/pf-soc-networks-and-support/media
+export const MEDIA_SIZE = {
+  "a1.png": { w: 192, h: 624 },
+  "a2.png": { w: 204, h: 642 },
+  "a3.png": { w: 210, h: 654 },
+  "a4.png": { w: 170, h: 608 },
+  "a5.png": { w: 250, h: 636 },
+  "a6.png": { w: 190, h: 622 },
+  "b1.png": { w: 206, h: 598 },
+  "b2.png": { w: 218, h: 632 },
+  "b3.png": { w: 266, h: 476 },
+  "b4.png": { w: 202, h: 616 },
+  "b5.png": { w: 204, h: 596 },
+  "b6.png": { w: 200, h: 622 },
+  "note_yellow.png": { w: 268, h: 262 },
+  "note_blue.png": { w: 252, h: 238 },
+  "card.png": { w: 296, h: 192 },
+  "co_1.png": { w: 510, h: 614 },
+  "co_2.png": { w: 511, h: 581 },
+  "co_3.png": { w: 494, h: 638 },
+} as const;
+
+export type PersonId =
+  | "a1"
+  | "a2"
+  | "a3"
+  | "a4"
+  | "a5"
+  | "a6"
+  | "b1"
+  | "b2"
+  | "b3"
+  | "b4"
+  | "b5"
+  | "b6";
+
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+/**
+ * Anchor points 12 px above each person's hair in two_circles.jpg / two_circles_dusk.jpg.
+ * Measured directly in two_circles.jpg (from TASK.md fix round).
+ */
+export const TC_ANCHORS: Record<PersonId, Pt> = {
+  // Left circle (cafe table)
+  a4: { x: 117, y: 486 }, // navy dress
+  a5: { x: 213, y: 458 }, // cardigan
+  a2: { x: 291, y: 388 }, // rust coat
+  a3: { x: 407, y: 376 }, // red beard
+  a6: { x: 439, y: 488 }, // overalls
+  a1: { x: 565, y: 488 }, // mustard sweater ("You")
+  // Right circle (workshop table)
+  b1: { x: 1292, y: 413 }, // teal jacket
+  b2: { x: 1433, y: 392 }, // apron
+  b3: { x: 1503, y: 484 }, // wheelchair
+  b4: { x: 1594, y: 408 }, // vest
+  b5: { x: 1714, y: 410 }, // plum coat
+  b6: { x: 1796, y: 416 }, // blue shirt
+};
+
+/** Head-and-shoulders framing parameters for circular portraits (cut from a1..a6, b1..b6) */
+export const PORTRAIT_CROP: Record<PersonId, { cropFracW: number; centerYFrac: number; xOffsetFrac?: number }> = {
+  a1: { cropFracW: 1.05, centerYFrac: 0.145 },
+  a2: { cropFracW: 1.06, centerYFrac: 0.14 },
+  a3: { cropFracW: 1.06, centerYFrac: 0.14 },
+  a4: { cropFracW: 1.12, centerYFrac: 0.145 },
+  a5: { cropFracW: 0.90, centerYFrac: 0.15 },
+  a6: { cropFracW: 1.05, centerYFrac: 0.14 },
+  b1: { cropFracW: 1.02, centerYFrac: 0.145, xOffsetFrac: 0.04 },
+  b2: { cropFracW: 1.02, centerYFrac: 0.14 },
+  b3: { cropFracW: 0.72, centerYFrac: 0.185, xOffsetFrac: -0.02 },
+  b4: { cropFracW: 1.04, centerYFrac: 0.14 },
+  b5: { cropFracW: 1.02, centerYFrac: 0.145 },
+  b6: { cropFracW: 1.04, centerYFrac: 0.14 },
+};
+
+export function quadPt(p0: Pt, cp: Pt, p1: Pt, t: number): Pt {
+  const u = 1 - t;
+  return {
+    x: u * u * p0.x + 2 * u * t * cp.x + t * t * p1.x,
+    y: u * u * p0.y + 2 * u * t * cp.y + t * t * p1.y,
+  };
+}
+
+/** Control point bowed strictly UPWARD above both endpoints (never crosses a face) */
+export function archControl(p0: Pt, p1: Pt, archHeight: number): Pt {
+  return {
+    x: (p0.x + p1.x) / 2,
+    y: Math.min(p0.y, p1.y) - archHeight,
+  };
+}
+
+export function quadPathD(p0: Pt, cp: Pt, p1: Pt): string {
+  return `M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} Q ${cp.x.toFixed(1)} ${cp.y.toFixed(1)} ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+}
+
+export interface TieSpec {
+  a: PersonId;
+  b: PersonId;
+  cp: Pt;
+}
+
+function makeTie(a: PersonId, b: PersonId, archOrCp: number | Pt): TieSpec {
+  const p0 = TC_ANCHORS[a];
+  const p1 = TC_ANCHORS[b];
+  const cp = typeof archOrCp === "number" ? archControl(p0, p1, archOrCp) : archOrCp;
+  return { a, b, cp };
+}
+
+// Strong ties from "You" (a1) to each of the 5 close friends (bowed gently above heads)
+export const LEFT_PRIMARY_TIES: TieSpec[] = [
+  makeTie("a1", "a6", 34),
+  makeTie("a1", "a3", 68),
+  makeTie("a1", "a2", 112),
+  makeTie("a1", "a5", 156),
+  makeTie("a1", "a4", 204),
+];
+
+// Only four strong ties among the friends (a4-a5, a5-a2, a2-a3, a3-a6), bowed gently
+export const LEFT_FRIEND_TIES: TieSpec[] = [
+  makeTie("a4", "a5", 32),
+  makeTie("a5", "a2", 34),
+  makeTie("a2", "a3", 38),
+  makeTie("a3", "a6", { x: 468, y: 388 }), // bows gently right of a3's beard/head
+];
+
+// Lookup helper to get the exact arc between any two left-circle friends (for traveling notes)
+export function leftTieArc(from: PersonId, to: PersonId): { p0: Pt; cp: Pt; p1: Pt } {
+  const found = [...LEFT_PRIMARY_TIES, ...LEFT_FRIEND_TIES].find(
+    (t) => (t.a === from && t.b === to) || (t.a === to && t.b === from)
+  );
+  const p0 = TC_ANCHORS[from];
+  const p1 = TC_ANCHORS[to];
+  return { p0, cp: found ? found.cp : archControl(p0, p1, 48), p1 };
+}
+
+// Right circle strong ties (arched strictly upward above anchors)
+export const RIGHT_TIES: TieSpec[] = [
+  makeTie("b1", "b2", 36),
+  makeTie("b2", "b3", { x: 1492, y: 342 }), // clears b2 head cleanly
+  makeTie("b3", "b4", { x: 1518, y: 338 }), // clears b3 & b4 cleanly
+  makeTie("b4", "b5", 36),
+  makeTie("b5", "b6", 34),
+  makeTie("b2", "b4", 76),
+  makeTie("b4", "b6", 78),
+  makeTie("b1", "b4", 112),
+  makeTie("b2", "b5", 132),
+  makeTie("b1", "b5", 168),
+];
+
+export function rightTieArc(from: PersonId, to: PersonId): { p0: Pt; cp: Pt; p1: Pt } {
+  const found = RIGHT_TIES.find(
+    (t) => (t.a === from && t.b === to) || (t.a === to && t.b === from)
+  );
+  const p0 = TC_ANCHORS[from];
+  const p1 = TC_ANCHORS[to];
+  return { p0, cp: found ? found.cp : archControl(p0, p1, 42), p1 };
+}
+
+// The single thin teal weak tie hanging in a wide soft curve across the empty middle
+export const WEAK_TIE_P0: Pt = TC_ANCHORS.a1;
+export const WEAK_TIE_P1: Pt = TC_ANCHORS.b1;
+export const WEAK_TIE_CP: Pt = { x: 926, y: 598 };
+
+// Deterministic pseudo-random helper (never Math.random)
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+/** Soft painted thread path with draw progress [0..1] */
+export const PaintedThread: React.FC<{
+  p0: Pt;
+  cp: Pt;
+  p1: Pt;
+  kind: "strong" | "weak";
+  draw?: number;
+  glow?: number;
+  opacity?: number;
+  strokeWidthOverride?: number;
+}> = ({
+  p0,
+  cp,
+  p1,
+  kind,
+  draw = 1,
+  glow = 0,
+  opacity = 1,
+  strokeWidthOverride,
+}) => {
+  const d = quadPathD(p0, cp, p1);
+  const cDraw = clamp(draw);
+  if (cDraw <= 0.001 || opacity <= 0.001) return null;
+
+  const isStrong = kind === "strong";
+  const w = strokeWidthOverride ?? (isStrong ? 7 : 3.8);
+  const baseColor = isStrong
+    ? PALETTE.strong
+    : glow > 0.15
+      ? PALETTE.weakGlow
+      : PALETTE.weak;
+  const hiColor = isStrong ? PALETTE.strongCore : PALETTE.weakHighlight;
+
+  return (
+    <g opacity={opacity}>
+      {glow > 0.01 && (
+        <path
+          d={d}
+          pathLength={1}
+          fill="none"
+          stroke={isStrong ? "#F7BC5A" : "#6EE6D4"}
+          strokeWidth={w + 14 * glow}
+          strokeLinecap="round"
+          strokeDasharray="1 1"
+          strokeDashoffset={1 - cDraw}
+          opacity={0.48 * glow}
+        />
+      )}
+      <path
+        d={d}
+        pathLength={1}
+        fill="none"
+        stroke={isStrong ? PALETTE.strongShadow : "rgba(24, 52, 48, 0.42)"}
+        strokeWidth={w + 2.2}
+        strokeLinecap="round"
+        strokeDasharray="1 1"
+        strokeDashoffset={1 - cDraw}
+        opacity={isStrong ? 0.42 : 0.34}
+        transform="translate(0 2)"
+      />
+      <path
+        d={d}
+        pathLength={1}
+        fill="none"
+        stroke={baseColor}
+        strokeWidth={w}
+        strokeLinecap="round"
+        strokeDasharray="1 1"
+        strokeDashoffset={1 - cDraw}
+      />
+      <path
+        d={d}
+        pathLength={1}
+        fill="none"
+        stroke={hiColor}
+        strokeWidth={Math.max(1.4, w * 0.32)}
+        strokeLinecap="round"
+        strokeDasharray="1 1"
+        strokeDashoffset={1 - cDraw}
+        opacity={isStrong ? 0.52 : 0.42 + 0.45 * glow}
+        transform="translate(0 -1)"
+      />
+    </g>
+  );
+};
+
+/** Small cream anchor dot with dark rim sitting 12 px above a person's hair */
+export const AnchorDot: React.FC<{
+  id: PersonId;
+  opacity?: number;
+  r?: number;
+  highlight?: number;
+}> = ({ id, opacity = 1, r = 7.5, highlight = 0 }) => {
+  if (opacity <= 0.001) return null;
+  const p = TC_ANCHORS[id];
+  return (
+    <g opacity={opacity}>
+      {highlight > 0.01 && (
+        <circle
+          cx={p.x}
+          cy={p.y}
+          r={r + 12 * highlight}
+          fill="rgba(255, 224, 152, 0.4)"
+          opacity={highlight}
+        />
+      )}
+      <circle
+        cx={p.x}
+        cy={p.y + 1.5}
+        r={r + 1}
+        fill="rgba(32, 22, 12, 0.32)"
+      />
+      <circle
+        cx={p.x}
+        cy={p.y}
+        r={r}
+        fill={PALETTE.creamRim}
+        stroke="#2E261E"
+        strokeWidth={3}
+      />
+    </g>
+  );
+};
+
+/** Render anchor dots for a group, hiding the dot when that person already holds a note */
+export const GroupAnchorDots: React.FC<{
+  ids: PersonId[];
+  hiddenIds?: Partial<Record<PersonId, number>>; // 0..1 note opacity; dot fades out as note fades in
+  opacity?: number;
+  highlights?: Partial<Record<PersonId, number>>;
+}> = ({ ids, hiddenIds, opacity = 1, highlights }) => (
+  <>
+    {ids.map((id) => {
+      const noteOp = hiddenIds?.[id] ?? 0;
+      const dotOp = opacity * clamp(1 - noteOp * 1.4);
+      if (dotOp <= 0.005) return null;
+      return (
+        <AnchorDot
+          key={`ad-${id}`}
+          id={id}
+          opacity={dotOp}
+          highlight={highlights?.[id] ?? 0}
+        />
+      );
+    })}
+  </>
+);
+
+/** Folded note sprite (yellow = old circle news, blue = new news from elsewhere) */
+export const NoteSprite: React.FC<{
+  kind: "yellow" | "blue";
+  x: number;
+  y: number;
+  size?: number;
+  opacity?: number;
+  rotateDeg?: number;
+  ring?: number; // subtle pulse ring 0..1
+  counted?: string;
+  zIndex?: number;
+}> = ({
+  kind,
+  x,
+  y,
+  size = 62,
+  opacity = 1,
+  rotateDeg = 0,
+  ring = 0,
+  counted,
+  zIndex = 20,
+}) => {
+  if (opacity <= 0.001) return null;
+  const file = kind === "yellow" ? "note_yellow.png" : "note_blue.png";
+  const m = MEDIA_SIZE[file];
+  const h = size;
+  const w = (size * m.w) / m.h;
+
+  return (
+    <div
+      data-counted={counted}
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - h / 2,
+        width: w,
+        height: h,
+        opacity,
+        transform: `rotate(${rotateDeg.toFixed(1)}deg)`,
+        zIndex,
+        pointerEvents: "none",
+        filter:
+          kind === "blue"
+            ? "drop-shadow(0 4px 10px rgba(20, 62, 92, 0.42))"
+            : "drop-shadow(0 3px 8px rgba(68, 44, 10, 0.36))",
+      }}
+    >
+      {ring > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: -12 * ring,
+            top: -12 * ring,
+            right: -12 * ring,
+            bottom: -12 * ring,
+            borderRadius: "50%",
+            border: `3.5px solid ${kind === "blue" ? "#54C4DC" : "#E5A32E"}`,
+            opacity: clamp(1 - Math.abs(ring - 0.5) * 1.4),
+          }}
+        />
+      )}
+      <Img
+        src={staticFile(file)}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          display: "block",
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Circular head-and-shoulders portrait cut from a1..a6 / b1..b6 with a crisp cream rim
+ * and optional colored outer tie ring.
+ */
+export const Portrait: React.FC<{
+  id: PersonId;
+  x: number;
+  y: number;
+  size: number;
+  ringColor?: string;
+  ringWidth?: number;
+  creamWidth?: number;
+  opacity?: number;
+  scale?: number;
+  zIndex?: number;
+}> = ({
+  id,
+  x,
+  y,
+  size,
+  ringColor,
+  ringWidth = 0,
+  creamWidth = 6,
+  opacity = 1,
+  scale = 1,
+  zIndex = 12,
+}) => {
+  if (opacity <= 0.001) return null;
+  const file = `${id}.png` as keyof typeof MEDIA_SIZE;
+  const m = MEDIA_SIZE[file];
+  const spec = PORTRAIT_CROP[id];
+
+  const r = size / 2;
+  const outerW = ringColor && ringWidth > 0 ? ringWidth : 0;
+  const clipR = Math.max(4, r - outerW - creamWidth);
+  const innerSize = clipR * 2;
+
+  // Compute image placement so head & shoulders fill the inner circle cleanly
+  const cropW = m.w * spec.cropFracW;
+  const viewScale = innerSize / cropW;
+  const drawW = m.w * viewScale;
+  const drawH = m.h * viewScale;
+  const xShift = (spec.xOffsetFrac ?? 0) * innerSize;
+  const imgX = r - drawW / 2 + xShift;
+  const imgY = r - m.h * spec.centerYFrac * viewScale;
+  const clipId = `port-${id}-${Math.round(size)}-${Math.round(x)}-${Math.round(y)}`;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - r,
+        top: y - r,
+        width: size,
+        height: size,
+        opacity,
+        transform: `scale(${scale.toFixed(3)})`,
+        transformOrigin: "center center",
+        zIndex,
+        pointerEvents: "none",
+        filter: "drop-shadow(0 6px 16px rgba(38, 28, 16, 0.24))",
+      }}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <defs>
+          <clipPath id={clipId}>
+            <circle cx={r} cy={r} r={clipR} />
+          </clipPath>
+        </defs>
+        {/* Warm parchment interior behind cutout */}
+        <circle cx={r} cy={r} r={r - outerW / 2} fill={PALETTE.creamRim} />
+        <circle cx={r} cy={r} r={clipR} fill="#EDE3CE" />
+        <g clipPath={`url(#${clipId})`}>
+          <SvgImg
+            href={staticFile(file)}
+            x={imgX}
+            y={imgY}
+            width={drawW}
+            height={drawH}
+          />
+        </g>
+        {/* Crisp cream inner rim */}
+        <circle
+          cx={r}
+          cy={r}
+          r={clipR + creamWidth / 2}
+          fill="none"
+          stroke={PALETTE.creamRim}
+          strokeWidth={creamWidth}
+        />
+        {/* Subtle inner hairline for studio framing */}
+        <circle
+          cx={r}
+          cy={r}
+          r={clipR}
+          fill="none"
+          stroke="rgba(68, 52, 34, 0.22)"
+          strokeWidth={1.5}
+        />
+        {/* Optional colored tie ring */}
+        {outerW > 0 && ringColor ? (
+          <circle
+            cx={r}
+            cy={r}
+            r={r - outerW / 2}
+            fill="none"
+            stroke={ringColor}
+            strokeWidth={outerW}
+          />
+        ) : (
+          <circle
+            cx={r}
+            cy={r}
+            r={r - 1.5}
+            fill="none"
+            stroke="rgba(78, 60, 38, 0.28)"
+            strokeWidth={2.5}
+          />
+        )}
+      </svg>
+    </div>
+  );
+};
+
+/** Editorial painted-paper label (always outside camera transform, >= 46px; 38px only for source line) */
+export const LabelChip: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  color?: string;
+  bg?: string;
+  accentDot?: string;
+  borderColor?: string;
+  fixedNumber?: string;
+  centered?: boolean;
+  padding?: string;
+  zIndex?: number;
+  children: React.ReactNode;
+}> = ({
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  color = PALETTE.ink,
+  bg = PALETTE.paper,
+  accentDot,
+  borderColor = PALETTE.paperBorder,
+  fixedNumber,
+  centered = false,
+  padding,
+  zIndex = 50,
+  children,
+}) => {
+  if (opacity <= 0.001) return null;
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: centered ? "translateX(-50%)" : undefined,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: accentDot ? 14 : 0,
+        padding: padding ?? (fontSize <= 40 ? "7px 18px" : "8px 22px"),
+        borderRadius: 12,
+        backgroundColor: bg,
+        border: `2px solid ${borderColor}`,
+        boxShadow: "0 3px 14px rgba(34, 24, 14, 0.16)",
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight: 600,
+        lineHeight: 1.15,
+        letterSpacing: "-0.01em",
+        color,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {accentDot && (
+        <span
+          style={{
+            width: 14,
+            height: 14,
+            borderRadius: "50%",
+            backgroundColor: accentDot,
+            flexShrink: 0,
+            display: "inline-block",
+          }}
+        />
+      )}
+      <span style={{ whiteSpace: "pre" }}>{children}</span>
+    </div>
+  );
+};
+
+/** Thin SVG leader line with dot (drawn outside camera transform) */
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color?: string;
+  opacity?: number;
+  draw?: number;
+}> = ({ x1, y1, x2, y2, color = PALETTE.inkSoft, opacity = 0.85, draw = 1 }) => {
+  const c = clamp(draw);
+  if (c <= 0.01 || opacity <= 0.01) return null;
+  const ex = lerp(x1, x2, c);
+  const ey = lerp(y1, y2, c);
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 45 }}
+    >
+      <line
+        x1={x1}
+        y1={y1}
+        x2={ex}
+        y2={ey}
+        stroke={color}
+        strokeWidth={3.2}
+        strokeLinecap="round"
+        opacity={opacity}
+      />
+      {c > 0.8 && (
+        <circle
+          cx={x2}
+          cy={y2}
+          r={6}
+          fill={color}
+          stroke="#FAF4E6"
+          strokeWidth={2}
+          opacity={opacity}
+        />
+      )}
+    </svg>
+  );
+};
+
+/** Camera transform wrapper: strictly clamps so the 1920x1080 painted plate ALWAYS fills the frame */
+export const CameraLayer: React.FC<{
+  scale: number;
+  centerX: number;
+  centerY: number;
+  children: React.ReactNode;
+}> = ({ scale, centerX, centerY, children }) => {
+  const s = Math.max(1.0, scale);
+  const tx = W / 2 - centerX * s;
+  const ty = H / 2 - centerY * s;
+  const minTx = W - W * s;
+  const minTy = H - H * s;
+  const clampedTx = clamp(tx, minTx, 0);
+  const clampedTy = clamp(ty, minTy, 0);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: W,
+        height: H,
+        transformOrigin: "0 0",
+        transform: `translate(${clampedTx.toFixed(2)}px, ${clampedTy.toFixed(2)}px) scale(${s.toFixed(4)})`,
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+/** Helper to project a world coordinate through the exact same clamped CameraLayer transform */
+export function worldToScreen(pt: Pt, scale: number, centerX: number, centerY: number): Pt {
+  const s = Math.max(1.0, scale);
+  const tx = clamp(W / 2 - centerX * s, W - W * s, 0);
+  const ty = clamp(H / 2 - centerY * s, H - H * s, 0);
+  return { x: pt.x * s + tx, y: pt.y * s + ty };
+}
+
+/** Shared painted two_circles plate (day) or two_circles_dusk plate (dusk) */
+export const TwoCirclesBackdrop: React.FC<{ dusk?: boolean }> = ({ dusk = false }) => (
+  <Img
+    src={staticFile(dusk ? "two_circles_dusk.jpg" : "two_circles.jpg")}
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: W,
+      height: H,
+      objectFit: "cover",
+      display: "block",
+    }}
+  />
+);
+
+/** Softly blurred and pale square.jpg backdrop for diagram scenes (s08, s09) */
+export const SoftSquareBackdrop: React.FC<{ veilOpacity?: number }> = ({
+  veilOpacity = 0.72,
+}) => (
+  <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+    <Img
+      src={staticFile("square.jpg")}
+      style={{
+        position: "absolute",
+        left: -24,
+        top: -24,
+        width: W + 48,
+        height: H + 48,
+        objectFit: "cover",
+        filter: "blur(9px) saturate(0.72) brightness(1.04)",
+        display: "block",
+      }}
+    />
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        backgroundColor: `rgba(249, 243, 232, ${veilOpacity})`,
+        pointerEvents: "none",
+      }}
+    />
+  </div>
+);
+
+/** Left-circle strong ties drawn above heads */
+export const LeftStrongTies: React.FC<{
+  primaryDraw?: number;
+  friendDraw?: number;
+  glow?: number;
+  opacity?: number;
+  highlightPair?: [PersonId, PersonId];
+  highlightGlow?: number;
+}> = ({
+  primaryDraw = 1,
+  friendDraw = 1,
+  glow = 0,
+  opacity = 1,
+  highlightPair,
+  highlightGlow = 0,
+}) => (
+  <>
+    {LEFT_FRIEND_TIES.map((tie, i) => {
+      const p0 = TC_ANCHORS[tie.a];
+      const p1 = TC_ANCHORS[tie.b];
+      const d = clamp(friendDraw * LEFT_FRIEND_TIES.length - i * 0.65);
+      const isHi =
+        highlightPair &&
+        ((tie.a === highlightPair[0] && tie.b === highlightPair[1]) ||
+          (tie.a === highlightPair[1] && tie.b === highlightPair[0]));
+      return (
+        <PaintedThread
+          key={`lf-${tie.a}-${tie.b}`}
+          p0={p0}
+          cp={tie.cp}
+          p1={p1}
+          kind="strong"
+          draw={easeInOutCubic(d)}
+          glow={isHi ? Math.max(glow, highlightGlow) : glow}
+          opacity={opacity}
+        />
+      );
+    })}
+    {LEFT_PRIMARY_TIES.map((tie, i) => {
+      const p0 = TC_ANCHORS[tie.a];
+      const p1 = TC_ANCHORS[tie.b];
+      const d = clamp(primaryDraw * LEFT_PRIMARY_TIES.length - i * 0.6);
+      const isHi =
+        highlightPair &&
+        ((tie.a === highlightPair[0] && tie.b === highlightPair[1]) ||
+          (tie.a === highlightPair[1] && tie.b === highlightPair[0]));
+      return (
+        <PaintedThread
+          key={`lp-${tie.a}-${tie.b}`}
+          p0={p0}
+          cp={tie.cp}
+          p1={p1}
+          kind="strong"
+          draw={easeOutCubic(d)}
+          glow={isHi ? Math.max(glow, highlightGlow) : glow}
+          opacity={opacity}
+        />
+      );
+    })}
+  </>
+);
+
+/** Right-circle strong ties drawn above heads */
+export const RightStrongTies: React.FC<{
+  draw?: number;
+  glow?: number;
+  opacity?: number;
+}> = ({ draw = 1, glow = 0, opacity = 1 }) => (
+  <>
+    {RIGHT_TIES.map((tie, i) => {
+      const p0 = TC_ANCHORS[tie.a];
+      const p1 = TC_ANCHORS[tie.b];
+      const d = clamp(draw * RIGHT_TIES.length - i * 0.55);
+      return (
+        <PaintedThread
+          key={`rt-${tie.a}-${tie.b}`}
+          p0={p0}
+          cp={tie.cp}
+          p1={p1}
+          kind="strong"
+          draw={easeInOutCubic(d)}
+          glow={glow}
+          opacity={opacity}
+        />
+      );
+    })}
+  </>
+);
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img, staticFile } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  CameraLayer,
+  GroupAnchorDots,
+  H,
+  LABEL_FONT,
+  LEFT_FRIEND_TIES,
+  LEFT_PRIMARY_TIES,
+  LabelChip,
+  LeaderLine,
+  LeftStrongTies,
+  MEDIA_SIZE,
+  NoteSprite,
+  PALETTE,
+  PaintedThread,
+  Portrait,
+  RIGHT_TIES,
+  RightStrongTies,
+  SoftSquareBackdrop,
+  TC_ANCHORS,
+  TwoCirclesBackdrop,
+  W,
+  WEAK_TIE_CP,
+  WEAK_TIE_P0,
+  WEAK_TIE_P1,
+  leftTieArc,
+  quadPt,
+  rightTieArc,
+  seeded,
+  worldToScreen,
+  type PersonId,
+  type Pt,
+} from "./world";
+import {
+  CARD_H,
+  CARD_W,
+  CardDeck,
+  InterviewCard,
+  LESS_COUNT,
+  OFTEN_COUNT,
+  QuestionChoicesRow,
+  TOTAL_CARDS,
+  TableBackdrop,
+  dealStackPos,
+  easeCardDeal,
+  easeCardMove,
+  fieldPos,
+  isOftenCard,
+  lerpPose,
+  lessPos,
+  oftenPos,
+} from "./table";
+
+const LEFT_IDS: PersonId[] = ["a1", "a2", "a3", "a4", "a5", "a6"];
+const RIGHT_IDS: PersonId[] = ["b1", "b2", "b3", "b4", "b5", "b6"];
+const ALL_IDS: PersonId[] = [...LEFT_IDS, ...RIGHT_IDS];
+
+// Base wrapper using engine stage id for brand/audit scripts
+const Stage: React.FC<{ bg?: string; children: React.ReactNode }> = ({
+  bg = "#2B251F",
+  children,
+}) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      width: W,
+      height: H,
+      backgroundColor: bg,
+      overflow: "hidden",
+      fontFamily: LABEL_FONT,
+    }}
+  >
+    {children}
+  </AbsoluteFill>
+);
+
+// =====================================================================
+// s01 — Hook (NO labels). two_circles.jpg, close on a1 (2.6x).
+// Yellow note descends from above to a1's anchor.
+// On "a close friend" camera opens to the table, amber tie to a2 lights.
+// On "someone you hardly knew" opens to whole square, b1 lit & thin teal thread hinted.
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fNoteLand = at("and you get it");
+  const fLater = at("Later");
+  const fFriend = at("a close friend");
+  const fHardly = at("someone you hardly knew");
+
+  // Camera: close on a1 (~2.6x) -> opens to cafe table (~1.62x) -> opens to full square (1.0x)
+  const openT1 = easeInOutCubic(progress(frame, fLater - 4, Math.max(24, fFriend - fLater + 12)));
+  const openT2 = easeInOutCubic(progress(frame, fFriend + 10, Math.max(26, fHardly - fFriend + 12)));
+  const camScale = lerp(lerp(2.58, 1.62, openT1), 1.0, openT2);
+  const camCX = lerp(lerp(562, 355, openT1), 960, openT2);
+  const camCY = lerp(lerp(550, 520, openT1), 540, openT2);
+
+  // Yellow note descends from above straight into a1's anchor
+  const noteStart: Pt = { x: 605, y: 245 };
+  const noteEnd: Pt = TC_ANCHORS.a1;
+  const noteCp: Pt = { x: 580, y: 340 };
+  const noteT = easeOutCubic(progress(frame, 4, Math.max(26, fNoteLand - 4)));
+  const notePos = quadPt(noteStart, noteCp, noteEnd, noteT);
+  const noteRot = lerp(-16, -6, noteT);
+  const noteArrived = frame >= fNoteLand - 2;
+  const noteRing = noteArrived ? clamp((frame - fNoteLand + 2) / 28) : 0;
+
+  // On "a close friend": amber tie between a1 and a2 draws and glows
+  const tie12 = leftTieArc("a1", "a2");
+  const link12Draw = easeOutCubic(progress(frame, fFriend - 6, 26));
+  const link12Glow =
+    frame >= fFriend - 4
+      ? 0.72 * Math.sin(clamp((frame - fFriend + 4) / 48) * Math.PI)
+      : 0;
+
+  // On "someone you hardly knew": b1 gets a soft light & thin teal thread to her is hinted
+  const hintT = easeInOutCubic(progress(frame, fHardly - 14, 34));
+  const b1LightOp = easeOutCubic(progress(frame, fHardly - 10, 28));
+
+  const a1DotHide = noteT > 0.85 ? clamp((noteT - 0.85) / 0.15) : 0;
+
+  return (
+    <Stage>
+      <CameraLayer scale={camScale} centerX={camCX} centerY={camCY}>
+        <TwoCirclesBackdrop />
+
+        {/* Soft spotlight behind b1 when "someone you hardly knew" is spoken */}
+        {b1LightOp > 0.01 && (
+          <svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <radialGradient id="s01B1Light">
+                <stop offset="0%" stopColor="rgba(116, 232, 214, 0.44)" />
+                <stop offset="55%" stopColor="rgba(116, 232, 214, 0.14)" />
+                <stop offset="100%" stopColor="rgba(116, 232, 214, 0)" />
+              </radialGradient>
+            </defs>
+            <ellipse
+              cx={1295}
+              cy={510}
+              rx={135}
+              ry={210}
+              fill="url(#s01B1Light)"
+              opacity={b1LightOp}
+            />
+          </svg>
+        )}
+
+        {/* Ties and anchor dots living in the air above heads */}
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <PaintedThread
+            p0={tie12.p0}
+            cp={tie12.cp}
+            p1={tie12.p1}
+            kind="strong"
+            draw={link12Draw}
+            glow={link12Glow}
+          />
+          <PaintedThread
+            p0={WEAK_TIE_P0}
+            cp={WEAK_TIE_CP}
+            p1={WEAK_TIE_P1}
+            kind="weak"
+            draw={hintT}
+            opacity={0.58 * hintT}
+            glow={0.35 * hintT}
+          />
+          <GroupAnchorDots
+            ids={LEFT_IDS}
+            hiddenIds={{ a1: a1DotHide }}
+            opacity={lerp(1, 1, openT1)}
+            highlights={{ a2: link12Glow }}
+          />
+          <GroupAnchorDots
+            ids={["b1"]}
+            opacity={b1LightOp}
+            highlights={{ b1: b1LightOp * 0.9 }}
+          />
+        </svg>
+
+        {/* Yellow note landing at a1's anchor */}
+        <NoteSprite
+          kind="yellow"
+          x={notePos.x}
+          y={notePos.y}
+          size={44}
+          rotateDeg={noteRot}
+          ring={noteRing > 0 && noteRing < 1 ? noteRing : 0}
+          zIndex={30}
+        />
+      </CameraLayer>
+    </Stage>
+  );
+};
+
+// =====================================================================
+// title_card — shared BrandTitle (2.4 s)
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02 — Left group at ~1.8x: ties draw themselves; "Social network", "You", "Strong ties".
+// On "An acquaintance" opens to whole square, thin teal thread crosses, "Weak tie".
+// Allowed labels: "Social network", "Strong ties", "Weak tie", "You"
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const fTies = at("the ties between them");
+  const fNet = at("social network");
+  const fStrong = at("strong ties");
+  const fAcq = at("An acquaintance");
+  const fClass = at("old classmate");
+  const fWeak = at("weak tie");
+
+  // Starts close on left group (~1.82x), pulls smoothly to full square on "An acquaintance"
+  const wideT = easeInOutCubic(progress(frame, fAcq - 8, 36));
+  const camScale = lerp(1.82, 1.0, wideT);
+  const camCX = lerp(335, 960, wideT);
+  const camCY = lerp(495, 540, wideT);
+
+  // Ties draw in the first second onward: a1->friends first, then friends->friends
+  const primaryDraw = progress(frame, 4, Math.max(46, fTies + 34));
+  const friendDraw = progress(frame, fTies + 12, 54);
+  const strongPulse =
+    frame >= fStrong - 4 && frame < fAcq
+      ? 0.55 * Math.sin(clamp((frame - fStrong + 4) / 48) * Math.PI)
+      : 0;
+
+  // Right-group anchor dots fade in as camera opens wide
+  const rightDotsOp = fadeIn(frame, fAcq + 2, 22);
+  // Woman in teal jacket (b1) gets a soft light & "An acquaintance" beside her
+  const b1LightOp = easeOutCubic(progress(frame, fAcq - 6, 26));
+  const acqLabelOp = fadeIn(frame, fAcq + 4, 14);
+
+  // Thin teal weak tie runs across empty middle on "old classmate" -> "weak tie"
+  const weakDraw = easeInOutCubic(progress(frame, fClass - 10, Math.max(42, fWeak - fClass + 12)));
+  const weakGlow =
+    frame >= fWeak - 4
+      ? 0.72 * Math.sin(clamp((frame - fWeak + 4) / 44) * Math.PI)
+      : 0;
+
+  // Compute clean screen positions for labels outside camera transform
+  const a1Screen = worldToScreen(TC_ANCHORS.a1, camScale, camCX, camCY);
+  const weakLeaderPt = worldToScreen(
+    quadPt(WEAK_TIE_P0, WEAK_TIE_CP, WEAK_TIE_P1, 0.253),
+    camScale,
+    camCX,
+    camCY
+  );
+  const youX = clamp(a1Screen.x + 28, 260, 1520);
+  const youY = clamp(a1Screen.y - 128, 96, 400);
+
+  const netOp = fadeWindow(frame, fNet - 2, fAcq + 4, 12, 14);
+  const youOp = fadeWindow(frame, 8, durationInFrames - 16, 12, 12);
+  const strongOp = fadeWindow(frame, fStrong - 4, durationInFrames - 18, 12, 14);
+  const weakOp = fadeIn(frame, fWeak - 6, 12);
+
+  return (
+    <Stage>
+      <CameraLayer scale={camScale} centerX={camCX} centerY={camCY}>
+        <TwoCirclesBackdrop />
+
+        {/* Soft spotlight behind woman in teal jacket (b1) */}
+        {b1LightOp > 0.01 && (
+          <svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <radialGradient id="s02B1Light">
+                <stop offset="0%" stopColor="rgba(116, 232, 214, 0.46)" />
+                <stop offset="55%" stopColor="rgba(116, 232, 214, 0.16)" />
+                <stop offset="100%" stopColor="rgba(116, 232, 214, 0)" />
+              </radialGradient>
+            </defs>
+            <ellipse
+              cx={1292}
+              cy={545}
+              rx={135}
+              ry={210}
+              fill="url(#s02B1Light)"
+              opacity={b1LightOp}
+            />
+          </svg>
+        )}
+
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <LeftStrongTies
+            primaryDraw={primaryDraw}
+            friendDraw={friendDraw}
+            glow={strongPulse}
+          />
+          <PaintedThread
+            p0={WEAK_TIE_P0}
+            cp={WEAK_TIE_CP}
+            p1={WEAK_TIE_P1}
+            kind="weak"
+            draw={weakDraw}
+            glow={weakGlow}
+          />
+          <GroupAnchorDots ids={LEFT_IDS} opacity={1} />
+          <GroupAnchorDots
+            ids={RIGHT_IDS}
+            opacity={rightDotsOp}
+            highlights={{ b1: b1LightOp * 0.9 }}
+          />
+        </svg>
+      </CameraLayer>
+
+      {/* Labels strictly outside camera transform, on quiet sky/paving */}
+      <LabelChip x={120} y={82} opacity={netOp}>
+        Social network
+      </LabelChip>
+
+      <LabelChip
+        x={youX}
+        y={youY}
+        centered
+        opacity={youOp}
+      >
+        You
+      </LabelChip>
+      <LeaderLine
+        x1={youX}
+        y1={youY + 66}
+        x2={a1Screen.x}
+        y2={a1Screen.y - 14}
+        color={PALETTE.inkSoft}
+        opacity={youOp * 0.85}
+        draw={progress(frame, 10, 14)}
+      />
+
+      <LabelChip
+        x={120}
+        y={942}
+        accentDot={PALETTE.strong}
+        opacity={strongOp}
+      >
+        Strong ties
+      </LabelChip>
+
+      <LabelChip
+        x={856}
+        y={628}
+        accentDot={PALETTE.weakGlow}
+        opacity={acqLabelOp}
+      >
+        An acquaintance
+      </LabelChip>
+      <LeaderLine
+        x1={1232}
+        y1={658}
+        x2={1256}
+        y2={592}
+        color={PALETTE.weak}
+        opacity={acqLabelOp * 0.88}
+        draw={progress(frame, fAcq + 4, 14)}
+      />
+
+      <LabelChip
+        x={748}
+        y={758}
+        centered
+        accentDot={PALETTE.weak}
+        opacity={weakOp}
+      >
+        Weak tie
+      </LabelChip>
+      <LeaderLine
+        x1={748}
+        y1={758}
+        x2={weakLeaderPt.x}
+        y2={weakLeaderPt.y}
+        color={PALETTE.weak}
+        opacity={weakOp * 0.9}
+        draw={1}
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s03 — Left group at ~1.9x: yellow note from outside to a4, then along ties
+// to a3, a5, a2, a6, a1, a copy staying at each anchor; counter "N of 6 have it";
+// then extra notes run around and bounce off people who already have one.
+// Allowed labels: "Same news", "6 of 6 have it"
+// =====================================================================
+interface NoteHop {
+  from: PersonId;
+  to: PersonId;
+  startF: number;
+  durF: number;
+  isRedundant?: boolean;
+}
+
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fStart = at("Watch a piece of news");
+  const fHears = at("hears about a job");
+  const fSheTells = at("She tells a friend");
+  const fHeTells = at("and he tells another");
+  const fYou = at("somebody tells you");
+  const fSame = at("same news");
+  const fAround = at("goes around and around");
+  const fAll = at("all of them have it");
+
+  // Seamless zoom from s02's full square (1.0x) to left group (~1.9x)
+  const leanT = easeInOutCubic(progress(frame, 0, 26));
+  const camScale = lerp(1.0, 1.9, leanT);
+  const camCX = lerp(960, 338, leanT);
+  const camCY = lerp(540, 488, leanT);
+
+  // External yellow note glides from outside upper-left to a4's anchor
+  const externalStart = fStart + 16;
+  const externalArrive = fHears + 8;
+
+  // Every hop rides directly on one of the 9 drawn amber ties: a4 -> a5 -> a2 -> a3 -> a6 -> a1
+  const hops: NoteHop[] = [
+    { from: "a4", to: "a5", startF: fSheTells - 4, durF: 20 },
+    { from: "a5", to: "a2", startF: fHeTells - 8, durF: 18 },
+    { from: "a2", to: "a3", startF: fHeTells + 12, durF: 18 },
+    { from: "a3", to: "a6", startF: fYou - 6, durF: 18 },
+    { from: "a6", to: "a1", startF: fYou + 13, durF: 18 },
+    // Redundant looping yellow notes ("goes around and around") -> bounce off & fade
+    { from: "a1", to: "a3", startF: fAround - 16, durF: 22, isRedundant: true },
+    { from: "a3", to: "a2", startF: fAround + 4, durF: 22, isRedundant: true },
+    { from: "a2", to: "a5", startF: fAround + 24, durF: 22, isRedundant: true },
+    { from: "a5", to: "a4", startF: fAll - 22, durF: 20, isRedundant: true },
+  ];
+
+  const copyArrive: Record<PersonId, number> = {
+    a4: externalArrive,
+    a5: hops[0].startF + hops[0].durF,
+    a2: hops[1].startF + hops[1].durF,
+    a3: hops[2].startF + hops[2].durF,
+    a6: hops[3].startF + hops[3].durF,
+    a1: hops[4].startF + hops[4].durF,
+    b1: Infinity, b2: Infinity, b3: Infinity, b4: Infinity, b5: Infinity, b6: Infinity,
+  };
+
+  // Counter climbs at the exact frame each traveling note lands on its anchor (op hits 0.5 at copyArrive[id])
+  const heldStates = LEFT_IDS.map((id) => {
+    const op = fadeIn(frame, copyArrive[id] - 3, 6);
+    const pulse =
+      frame >= fAll - 4
+        ? clamp((frame - fAll + 4) / 26)
+        : frame >= copyArrive[id] && frame < copyArrive[id] + 22
+          ? clamp((frame - copyArrive[id]) / 22)
+          : 0;
+    return { id, op, pulse };
+  });
+  const hiddenMap: Partial<Record<PersonId, number>> = {};
+  heldStates.forEach((s) => {
+    hiddenMap[s.id] = s.op;
+  });
+  const haveCount = heldStates.filter((s) => s.op >= 0.5).length;
+
+  if (haveCount < 0 || haveCount > 6) {
+    throw new Error(`s03 counter "have" out of bounds: ${haveCount}`);
+  }
+
+  // Incoming external note flying from upper-left to a4's anchor
+  const extT = easeOutCubic(
+    progress(frame, externalStart, Math.max(12, externalArrive - externalStart))
+  );
+  const extVisible = frame >= externalStart && frame < externalArrive + 4;
+  const extPos = quadPt({ x: -30, y: 240 }, { x: 60, y: 310 }, TC_ANCHORS.a4, extT);
+
+  const counterOp = fadeIn(frame, externalStart + 8, 12);
+  const sameOp = fadeIn(frame, fSame - 4, 12);
+
+  return (
+    <Stage>
+      <CameraLayer scale={camScale} centerX={camCX} centerY={camCY}>
+        <TwoCirclesBackdrop />
+
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <LeftStrongTies primaryDraw={1} friendDraw={1} />
+          <PaintedThread
+            p0={WEAK_TIE_P0}
+            cp={WEAK_TIE_CP}
+            p1={WEAK_TIE_P1}
+            kind="weak"
+            draw={1}
+          />
+          <GroupAnchorDots ids={LEFT_IDS} hiddenIds={hiddenMap} opacity={1} />
+          <GroupAnchorDots ids={RIGHT_IDS} opacity={1} />
+        </svg>
+
+        {/* 6 held yellow note copies at anchors (replacing dots) — fuller & larger than traveling notes */}
+        {heldStates.map(({ id, op, pulse }, idx) => {
+          const ap = TC_ANCHORS[id];
+          return (
+            <NoteSprite
+              key={`held-${id}`}
+              kind="yellow"
+              x={ap.x}
+              y={ap.y}
+              size={44}
+              rotateDeg={-6 + (idx % 3) * 5}
+              opacity={op}
+              ring={pulse > 0 && pulse < 1 ? pulse : 0}
+              counted={op >= 0.5 ? "have" : undefined}
+              zIndex={24}
+            />
+          );
+        })}
+
+        {/* External yellow note entering to a4 */}
+        {extVisible && (
+          <NoteSprite
+            kind="yellow"
+            x={extPos.x}
+            y={extPos.y}
+            size={36}
+            rotateDeg={lerp(-18, -5, extT)}
+            opacity={frame >= externalArrive ? fadeOut(frame, externalArrive, 3) : 0.78}
+            zIndex={30}
+          />
+        )}
+
+        {/* Traveling & bouncing redundant yellow notes: paler and smaller than the six that count */}
+        {hops.map((h, i) => {
+          const endF = h.startF + h.durF;
+          const extraBounce = h.isRedundant ? 20 : 2;
+          if (frame < h.startF || frame > endF + extraBounce) return null;
+          const arc = leftTieArc(h.from, h.to);
+          if (frame <= endF) {
+            const t = easeInOutCubic((frame - h.startF) / h.durF);
+            const pt = quadPt(arc.p0, arc.cp, arc.p1, t);
+            return (
+              <NoteSprite
+                key={`hop-${i}`}
+                kind="yellow"
+                x={pt.x}
+                y={pt.y}
+                size={h.isRedundant ? 30 : 34}
+                opacity={h.isRedundant ? 0.5 : 0.66}
+                rotateDeg={lerp(-12, 10, t)}
+                zIndex={32}
+              />
+            );
+          }
+          if (h.isRedundant) {
+            const bt = (frame - endF) / 20;
+            const bounceUp = -Math.sin(bt * Math.PI) * 28;
+            const bounceX = Math.sin(bt * Math.PI) * (arc.p0.x < arc.p1.x ? -16 : 16);
+            return (
+              <NoteSprite
+                key={`bounce-${i}`}
+                kind="yellow"
+                x={arc.p1.x + bounceX}
+                y={arc.p1.y + bounceUp}
+                size={30}
+                rotateDeg={lerp(8, -14, bt)}
+                opacity={0.5 * (1 - easeInOutCubic(bt))}
+                zIndex={33}
+              />
+            );
+          }
+          return null;
+        })}
+      </CameraLayer>
+
+      {/* Labels & live counter outside camera */}
+      <LabelChip
+        x={120}
+        y={942}
+        opacity={counterOp}
+        fixedNumber="total people in left circle"
+      >
+        <span data-counter="have">{haveCount}</span>
+        {" of 6 have it"}
+      </LabelChip>
+
+      <LabelChip
+        x={120}
+        y={82}
+        accentDot="#E5A32E"
+        opacity={sameOp}
+      >
+        Same news
+      </LabelChip>
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s04 — Opens on the cafe table (matching end of s03) through "might try harder to help you".
+// On "Around nineteen seventy" crossfades to interview.jpg (both people in frame, push <= 1.18x,
+// top-left wallpaper label: "An interview for Granovetter's study, about 1970").
+// On "Fifty-four" crossfades to table.jpg with 54 identical 126 x 82 cards dealt fast;
+// counter starts with the second card; question stands on its own line above the choices.
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fClose = at("a close friend");
+  const fAround = at("Around");
+  const fFifty = at("Fifty");
+  const fHowMany = at("How many said");
+  const fTwice = at("at least twice a week");
+  const fMost = at("most of them");
+  const fHalf = at("about half");
+  const fFew = at("only a few");
+
+  // Seamless crossfades: cafe table -> interview.jpg (on "Around 1970") -> table.jpg (on "Fifty-four")
+  const cutDur = 14;
+  const interviewMix = easeInOutCubic(progress(frame, fAround - 6, cutDur));
+  const tableMix = easeInOutCubic(progress(frame, fFifty - 8, cutDur));
+
+  // Gentle continuation on the cafe table during "Still, a close friend might try harder to help you"
+  const cafeT = easeInOutCubic(progress(frame, 0, Math.max(1, fAround)));
+  const cafeScale = lerp(1.9, 2.02, cafeT);
+  const cafeCX = lerp(338, 412, cafeT);
+  const cafeCY = lerp(488, 472, cafeT);
+  const cafeGlow =
+    frame >= fClose - 4 && frame < fAround + 8
+      ? 0.72 * Math.sin(clamp((frame - fClose + 4) / Math.max(20, fAround - fClose)) * Math.PI)
+      : 0;
+
+  // Interview push: strictly NO closer than 1.18x, keeping BOTH people (interviewer's back + man)
+  const pushT = easeInOutCubic(progress(frame, fAround - 4, Math.max(1, fFifty - fAround + 8)));
+  const intScale = lerp(1.02, 1.16, pushT);
+  const intCX = lerp(960, 990, pushT);
+  const intCY = lerp(540, 502, pushT);
+
+  // Subtle spinning tape-recorder reels on interview.jpg
+  const reelAngle = frame * 3.8;
+
+  // Deal all 54 cards FAST starting right at "Fifty-four" (every 2.1 frames)
+  const cardStartFrame = (idx: number): number => fFifty + Math.round(idx * 2.1);
+  const deckBase = dealStackPos();
+
+  const cards = Array.from({ length: TOTAL_CARDS }).map((_, i) => {
+    const start = cardStartFrame(i);
+    const dealT = easeCardDeal(frame, start, 9);
+    const op = clamp((frame - start) / 3);
+    const pose = lerpPose(deckBase, fieldPos(i), dealT);
+    return { i, op, pose };
+  });
+
+  const cardsCount = cards.filter((c) => c.op >= 0.5).length;
+  const remainingInDeck = Math.max(0, TOTAL_CARDS - cardsCount);
+
+  // Labels
+  const sourceOp = fadeWindow(frame, fAround + 2, fFifty - 8, 12, 10);
+  // Counter starts with the SECOND card (never shows 0 or 1 people)
+  const countChipOp =
+    cardsCount < 2 ? 0 : fadeWindow(frame, cardStartFrame(1), fHowMany - 4, 6, 10);
+  const questionOp = fadeIn(frame, fTwice - 2, 10);
+  const choiceOps: [number, number, number] = [
+    fadeIn(frame, fMost - 2, 10),
+    fadeIn(frame, fHalf - 2, 10),
+    fadeIn(frame, fFew - 2, 10),
+  ];
+  const qMarkOp = fadeIn(frame, fFew + 6, 12);
+
+  return (
+    <Stage bg="#966A3E">
+      {/* Opening part: cafe table (seamless continuation from s03) */}
+      {interviewMix < 0.999 && (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - interviewMix }}>
+          <CameraLayer scale={cafeScale} centerX={cafeCX} centerY={cafeCY}>
+            <TwoCirclesBackdrop />
+            <svg
+              width={W}
+              height={H}
+              viewBox={`0 0 ${W} ${H}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <LeftStrongTies
+                primaryDraw={1}
+                friendDraw={1}
+                highlightPair={["a1", "a2"]}
+                highlightGlow={cafeGlow}
+              />
+              <PaintedThread
+                p0={WEAK_TIE_P0}
+                cp={WEAK_TIE_CP}
+                p1={WEAK_TIE_P1}
+                kind="weak"
+                draw={1}
+              />
+              <GroupAnchorDots ids={RIGHT_IDS} opacity={1} />
+            </svg>
+            {LEFT_IDS.map((id, idx) => {
+              const ap = TC_ANCHORS[id];
+              return (
+                <NoteSprite
+                  key={`s04-held-${id}`}
+                  kind="yellow"
+                  x={ap.x}
+                  y={ap.y}
+                  size={44}
+                  rotateDeg={-6 + (idx % 3) * 5}
+                  opacity={1}
+                  zIndex={24}
+                />
+              );
+            })}
+          </CameraLayer>
+        </div>
+      )}
+
+      {/* Middle part: interview.jpg (both people stay in frame, push <= 1.16x) */}
+      {interviewMix > 0.001 && tableMix < 0.999 && (
+        <div style={{ position: "absolute", inset: 0, opacity: interviewMix * (1 - tableMix) }}>
+          <CameraLayer scale={intScale} centerX={intCX} centerY={intCY}>
+            <Img
+              src={staticFile("interview.jpg")}
+              style={{
+                width: W,
+                height: H,
+                objectFit: "cover",
+                display: "block",
+              }}
+            />
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: `linear-gradient(112deg, rgba(255,244,210,0) ${Math.round(
+                  10 + pushT * 45
+                )}%, rgba(255,240,198,0.16) ${Math.round(
+                  28 + pushT * 45
+                )}%, rgba(255,244,210,0) ${Math.round(48 + pushT * 45)}%)`,
+                pointerEvents: "none",
+              }}
+            />
+            <svg
+              width={W}
+              height={H}
+              viewBox={`0 0 ${W} ${H}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              {[
+                { cx: 716, cy: 672, rx: 108, ry: 22 },
+                { cx: 922, cy: 672, rx: 108, ry: 22 },
+              ].map((r, ri) => (
+                <g
+                  key={ri}
+                  transform={`translate(${r.cx} ${r.cy}) scale(1 ${(r.ry / r.rx).toFixed(3)}) rotate(${(reelAngle * (ri === 0 ? 1 : 0.92)).toFixed(1)})`}
+                  opacity={0.28}
+                >
+                  <line x1={-r.rx * 0.72} y1={0} x2={r.rx * 0.72} y2={0} stroke="#3B3128" strokeWidth={8} />
+                  <line x1={0} y1={-r.rx * 0.72} x2={0} y2={r.rx * 0.72} stroke="#3B3128" strokeWidth={8} />
+                </g>
+              ))}
+            </svg>
+          </CameraLayer>
+
+          <LabelChip
+            x={116}
+            y={68}
+            fontSize={38}
+            color={PALETTE.inkSoft}
+            bg={PALETTE.paperWarm}
+            opacity={sourceOp}
+            fixedNumber="study year"
+          >
+            {"An interview for Granovetter's\nstudy, about 1970"}
+          </LabelChip>
+        </div>
+      )}
+
+      {/* Third part: shifted table.jpg with uniform 9x6 card field (all 126 x 82 px) */}
+      {tableMix > 0.001 && (
+        <div style={{ position: "absolute", inset: 0, opacity: tableMix }}>
+          <TableBackdrop sunShift={progress(frame, fFifty, 260)} />
+
+          <CardDeck remaining={remainingInDeck} opacity={remainingInDeck > 0 ? 1 : 0} />
+
+          {cards.map((c) => (
+            <InterviewCard
+              key={c.i}
+              pose={c.pose}
+              opacity={c.op}
+              counted={c.op >= 0.5 ? "cards" : undefined}
+              zIndex={10 + (c.i % 6)}
+            />
+          ))}
+
+          {/* Counter chip starts with the second card */}
+          <LabelChip
+            x={960}
+            y={786}
+            centered
+            fontSize={50}
+            opacity={countChipOp}
+          >
+            <span data-counter="cards">{cardsCount}</span>
+            {" people"}
+          </LabelChip>
+
+          {/* Two-line question above three choices + "?" */}
+          <QuestionChoicesRow
+            questionOp={questionOp}
+            choiceOps={choiceOps}
+            qMarkOp={qMarkOp}
+          />
+        </div>
+      )}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s05_hold — Silent 5 s hold; exact end state of s04, zero hints + CountdownRing
+// =====================================================================
+const s05_hold: React.FC = () => {
+  const { frame, durationSec } = useScene();
+  const qBreath = 0.92 + 0.08 * Math.sin(frame * 0.08);
+
+  return (
+    <Stage bg="#966A3E">
+      <TableBackdrop sunShift={1} />
+
+      {Array.from({ length: TOTAL_CARDS }).map((_, i) => (
+        <InterviewCard
+          key={i}
+          pose={fieldPos(i)}
+          opacity={1}
+          zIndex={10 + (i % 6)}
+        />
+      ))}
+
+      <QuestionChoicesRow
+        questionOp={1}
+        choiceOps={[1, 1, 1]}
+        qMarkOp={qBreath}
+      />
+
+      <CountdownRing
+        durationSec={durationSec}
+        x={1740}
+        y={755}
+        color={PALETTE.ink}
+        trackColor="rgba(35, 30, 24, 0.24)"
+      />
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s06 — All 54 cards stay EXACTLY 126 x 82 px when they part.
+// Phase 1: on "Only nine", the 9 cards (row 5) slide FAST left one after another into 3 x 3
+//   strictly below row 4 (zero overlap); all 45 stay completely still meanwhile.
+//   "9 at least twice a week" appears complete when the 9th lands.
+// Phase 2: on "forty-five", all 45 draw together to the right as a single block and
+//   "45 less often" appears complete.
+// On "When Granovetter asked" back to interview.jpg keeping BOTH people (push <= 1.16x):
+//   - label top-left wallpaper: "An interview for Granovetter's study, about 1970"
+//   - "Not a friend": "Friend" with a thin stroke through it.
+//   - "An acquaintance": "Acquaintance" takes its place.
+// =====================================================================
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fFortyFive = at("other", { end: true });
+  const fWhenGran = at("When Granovetter asked");
+  const fAskedFriend = at("was a friend");
+  const fNotFriend = at("Not a friend");
+  const fAcq = at("An acquaintance");
+
+  // Choices fade out cleanly and quickly from frame 0 so lane y = 778 is clear
+  const choicesFade = fadeOut(frame, 0, 8);
+
+  // Phase 1: 9 amber cards (row 5, indices 45..53) slide left fast into 3 x 3 below row 4 (finishes f=47)
+  // Phase 2: 45 teal cards (rows 0..4) stay still until fFortyFive, then slide right together as a block
+  const blockDur = 36;
+  const lastOftenEnd = 1 + Math.round(8 * 3.8) + 16; // f = 47 (~1.57 s, < 1.0 s after "nine")
+  const cards = Array.from({ length: TOTAL_CARDS }).map((_, i) => {
+    const startP = fieldPos(i);
+    if (!isOftenCard(i)) {
+      const mv = easeCardMove(frame, fFortyFive, blockDur);
+      return {
+        i,
+        isOften: false,
+        mv,
+        pose: lerpPose(startP, lessPos(i), mv),
+      };
+    } else {
+      const oi = i - LESS_COUNT; // 0..8 left-to-right across bottom row
+      const row = Math.floor(oi / 3);
+      const destP = oftenPos(oi);
+      const start = 1 + Math.round(oi * 3.8);
+      const dur = row === 0 ? 12 : row === 1 ? 14 : 16;
+      const mv = easeCardMove(frame, start, dur);
+      let pose;
+      if (row === 0) {
+        // Strictly LEFT along row 5 (y=574) to destP.x, then small drop to destP.y (590)
+        const legT = 0.78;
+        if (mv <= legT) {
+          const lt = easeInOutCubic(mv / legT);
+          pose = {
+            x: lerp(startP.x, destP.x, lt),
+            y: startP.y,
+            w: CARD_W,
+            h: CARD_H,
+            rot: lerp(startP.rot, 0, lt),
+          };
+        } else {
+          const dt = easeInOutCubic((mv - legT) / (1 - legT));
+          pose = {
+            x: destP.x,
+            y: lerp(startP.y, destP.y, dt),
+            w: CARD_W,
+            h: CARD_H,
+            rot: lerp(0, destP.rot, dt),
+          };
+        }
+      } else {
+        // Drop strictly DOWN into empty lane destP.y FIRST, then slide strictly LEFT to destP.x
+        const dropT = row === 1 ? 0.38 : 0.44;
+        if (mv <= dropT) {
+          const dt = easeInOutCubic(mv / dropT);
+          pose = {
+            x: startP.x,
+            y: lerp(startP.y, destP.y, dt),
+            w: CARD_W,
+            h: CARD_H,
+            rot: lerp(startP.rot, 0, dt),
+          };
+        } else {
+          const lt = easeInOutCubic((mv - dropT) / (1 - dropT));
+          pose = {
+            x: lerp(startP.x, destP.x, lt),
+            y: destP.y,
+            w: CARD_W,
+            h: CARD_H,
+            rot: lerp(0, destP.rot, lt),
+          };
+        }
+      }
+      return {
+        i,
+        isOften: true,
+        mv,
+        pose,
+      };
+    }
+  });
+
+  const oftenCount = cards.filter((c) => c.isOften && c.mv >= 0.45).length;
+  const oftenRestCount = TOTAL_CARDS - oftenCount;
+  const lessCount = cards.filter((c) => !c.isOften && c.mv >= 0.45).length;
+
+  if (oftenCount + oftenRestCount !== TOTAL_CARDS) {
+    throw new Error(`s06 invariant failed: ${oftenCount} + ${oftenRestCount} !== ${TOTAL_CARDS}`);
+  }
+
+  // Crossfade to interview.jpg keeping BOTH people (push <= 1.16x)
+  const interviewMix = easeInOutCubic(progress(frame, fWhenGran - 4, 16));
+  const closePush = progress(frame, fWhenGran, 240);
+  const intScale = lerp(1.04, 1.16, closePush);
+  const intCX = lerp(960, 990, closePush);
+  const intCY = lerp(530, 495, closePush);
+
+  // Card labels appear complete when each group settles (hidden once we crossfade to interview.jpg)
+  const oftenLabelOp = fadeIn(frame, lastOftenEnd, 8) * (1 - interviewMix);
+  const lessLabelOp = fadeIn(frame, fFortyFive + blockDur - 4, 10) * (1 - interviewMix);
+
+  // Subtle soft mats under the two piles (amber as the 9 arrive, teal only on "forty-five")
+  const amberMatOp = easeInOutCubic(progress(frame, 8, 28));
+  const tealMatOp = easeInOutCubic(progress(frame, fFortyFive, 24));
+
+  // On interview.jpg: "Friend" -> thin stroke through on "Not a friend" -> "Acquaintance" replaces it
+  const sourceOp = fadeIn(frame, fWhenGran + 6, 14);
+  const friendOp = fadeWindow(frame, fAskedFriend - 4, fAcq - 2, 10, 10);
+  const strikeDraw = easeOutCubic(progress(frame, fNotFriend + 2, 16));
+  const acqOp = fadeIn(frame, fAcq + 2, 10);
+
+  return (
+    <Stage bg="#966A3E">
+      {/* First half: all 54 cards stay identical 126 x 82 size when parted */}
+      {interviewMix < 0.999 && (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - interviewMix }}>
+          <TableBackdrop sunShift={1 - progress(frame, 0, Math.max(1, fWhenGran)) * 0.35} />
+
+          {/* Soft amber mat beneath the 9 cards (outer edges 103..505, y=549..819) */}
+          {amberMatOp > 0.01 && (
+            <div
+              style={{
+                position: "absolute",
+                left: 82,
+                top: 536,
+                width: 444,
+                height: 296,
+                borderRadius: 18,
+                backgroundColor: "rgba(218, 136, 42, 0.24)",
+                border: "3px solid rgba(186, 100, 22, 0.45)",
+                opacity: amberMatOp,
+                pointerEvents: "none",
+                zIndex: 4,
+              }}
+            />
+          )}
+
+          {/* Soft teal mat beneath the 45 cards (outer edges 600..1814, y=63..521) */}
+          {tealMatOp > 0.01 && (
+            <div
+              style={{
+                position: "absolute",
+                left: 580,
+                top: 48,
+                width: 1254,
+                height: 482,
+                borderRadius: 18,
+                backgroundColor: "rgba(47, 138, 125, 0.22)",
+                border: "3px solid rgba(47, 138, 125, 0.44)",
+                opacity: tealMatOp,
+                pointerEvents: "none",
+                zIndex: 4,
+              }}
+            />
+          )}
+
+          {choicesFade > 0.01 && (
+            <QuestionChoicesRow
+              questionOp={choicesFade}
+              choiceOps={[choicesFade, choicesFade, choicesFade]}
+              qMarkOp={choicesFade}
+            />
+          )}
+
+          {/* All 54 uniform cards */}
+          {cards.map((c) => {
+            const isCountedOften = c.isOften && c.mv >= 0.45;
+            const isCountedLess = !c.isOften && c.mv >= 0.45;
+            const countedAttr = isCountedOften
+              ? "often"
+              : isCountedLess
+                ? "often-rest less"
+                : "often-rest";
+            return (
+              <InterviewCard
+                key={c.i}
+                pose={c.pose}
+                edgeColor={c.isOften ? PALETTE.cardAmber : PALETTE.cardWeak}
+                edgeStrength={clamp((c.mv - 0.1) / 0.55)}
+                counted={countedAttr}
+                zIndex={c.isOften ? 20 + c.i : 10 + (c.i % 9)}
+              />
+            );
+          })}
+
+          <LabelChip
+            x={104}
+            y={864}
+            fontSize={46}
+            accentDot={PALETTE.cardAmber}
+            opacity={oftenLabelOp}
+          >
+            <span data-counter="often" data-total={String(TOTAL_CARDS)}>
+              {oftenCount}
+            </span>
+            {" at least twice a week"}
+          </LabelChip>
+
+          <LabelChip
+            x={1207}
+            y={600}
+            centered
+            fontSize={46}
+            accentDot={PALETTE.cardWeak}
+            opacity={lessLabelOp}
+          >
+            <span data-counter="less">{lessCount}</span>
+            {" less often"}
+          </LabelChip>
+        </div>
+      )}
+
+      {/* Second half: interview.jpg keeping BOTH people (push <= 1.16x) */}
+      {interviewMix > 0.001 && (
+        <div style={{ position: "absolute", inset: 0, opacity: interviewMix }}>
+          <CameraLayer scale={intScale} centerX={intCX} centerY={intCY}>
+            <Img
+              src={staticFile("interview.jpg")}
+              style={{
+                width: W,
+                height: H,
+                objectFit: "cover",
+                display: "block",
+              }}
+            />
+          </CameraLayer>
+
+          <LabelChip
+            x={116}
+            y={68}
+            fontSize={38}
+            color={PALETTE.inkSoft}
+            bg={PALETTE.paperWarm}
+            opacity={sourceOp}
+            fixedNumber="study year"
+          >
+            {"An interview for Granovetter's\nstudy, about 1970"}
+          </LabelChip>
+
+          {/* "Friend" with a crisp thin stroke through it on "Not a friend" (quiet wallpaper between interviewer & plant) */}
+          {friendOp > 0.01 && (
+            <div
+              data-safe-check="true"
+              style={{
+                position: "absolute",
+                left: 510,
+                top: 218,
+                transform: "translateX(-50%)",
+                opacity: friendOp,
+                padding: "12px 34px",
+                borderRadius: 14,
+                backgroundColor: PALETTE.paperWarm,
+                border: `2.5px solid ${PALETTE.paperBorder}`,
+                boxShadow: "0 4px 16px rgba(34, 24, 14, 0.22)",
+                fontFamily: LABEL_FONT,
+                fontSize: 60,
+                fontWeight: 700,
+                color: strikeDraw > 0.05 ? "#3D352E" : PALETTE.ink,
+                textDecorationLine: strikeDraw > 0.02 ? "line-through" : "none",
+                textDecorationThickness: "4px",
+                textDecorationColor: "currentColor",
+                whiteSpace: "nowrap",
+                zIndex: 55,
+              }}
+            >
+              Friend
+            </div>
+          )}
+
+          {/* "Acquaintance" takes its place on "An acquaintance" */}
+          {acqOp > 0.01 && (
+            <LabelChip
+              x={510}
+              y={218}
+              centered
+              fontSize={54}
+              accentDot={PALETTE.weakGlow}
+              padding="12px 30px"
+              borderColor="rgba(43, 138, 126, 0.55)"
+              opacity={acqOp}
+            >
+              Acquaintance
+            </LabelChip>
+          )}
+        </div>
+      )}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s07 — HERO SHOT: Whole two_circles.jpg square.
+// Blue news goes round the right group along their own amber ties;
+// left group holds its yellow notes at anchors.
+// Then EVERYTHING holds still, teal thread brightens, blue note crosses the whole
+// empty middle in ~2.5 silent seconds to a1. Then blue notes spread among friends.
+// Allowed labels: "Your circle", "Another circle", "Weak tie", "New news"
+// =====================================================================
+const s07: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const fSpend = at("spend the day");
+  const fAround = at("News goes around");
+
+  // Right circle's amber strong ties draw cleanly before news circulates
+  const rightTiesDraw = easeInOutCubic(progress(frame, 4, Math.max(46, fSpend - 8)));
+
+  // External blue note arrives at b6's anchor, then circles b6->b5->b4->b2->b3->b1
+  const extStart = Math.max(54, fSpend - 22);
+  const extEnd = extStart + 28;
+  const rHops: { from: PersonId; to: PersonId; s: number; d: number }[] = [
+    { from: "b6", to: "b5", s: fAround - 6, d: 17 },
+    { from: "b5", to: "b4", s: fAround + 11, d: 17 },
+    { from: "b4", to: "b2", s: fAround + 28, d: 17 },
+    { from: "b2", to: "b3", s: fAround + 45, d: 17 },
+    { from: "b3", to: "b1", s: fAround + 62, d: 18 },
+  ];
+  // Last right-circle hop lands at fAround + 80 ≈ 259 f (~8.63 s)
+  const rArrive: Partial<Record<PersonId, number>> = {
+    b6: extEnd,
+    b5: rHops[0].s + rHops[0].d,
+    b4: rHops[1].s + rHops[1].d,
+    b2: rHops[2].s + rHops[2].d,
+    b3: rHops[3].s + rHops[3].d,
+    b1: rHops[4].s + rHops[4].d,
+  };
+
+  // Everything holds still, teal thread brightens, blue note crosses empty middle in ~2.5s (75 frames)
+  const crossStart = fAround + 88; // ~267 f (8.9 s)
+  const crossDur = 75; // exactly 2.5 s!
+  const crossEnd = crossStart + crossDur; // ~342 f (11.4 s)
+  const crossT = easeInOutCubic(progress(frame, crossStart, crossDur));
+  const weakLit =
+    frame >= crossStart - 22 ? clamp((frame - crossStart + 22) / 22) : 0;
+  const heroBluePt = quadPt(WEAK_TIE_P1, WEAK_TIE_CP, WEAK_TIE_P0, crossT);
+
+  // Subtle daylight separation reinforcing two separate circles (cool blue sweeps onto right group as news spreads)
+  const leftWarmth = easeInOutCubic(progress(frame, 8, 42));
+  const rightCoolSweep = easeInOutCubic(progress(frame, Math.max(40, fSpend - 26), 145));
+
+  // After landing on a1, blue notes spread among the close friends (a1 -> a6, a3, a2, a5, a4)
+  const spreadStart = crossEnd + 2;
+  const spreadTargets: { to: PersonId; delay: number }[] = [
+    { to: "a6", delay: 0 },
+    { to: "a3", delay: 5 },
+    { to: "a2", delay: 9 },
+    { to: "a5", delay: 13 },
+    { to: "a4", delay: 17 },
+  ];
+
+  // Track which right-side anchors hold blue notes so their dots hide cleanly
+  const rightHidden: Partial<Record<PersonId, number>> = {};
+  RIGHT_IDS.forEach((id) => {
+    const arr = rArrive[id] ?? Infinity;
+    rightHidden[id] = fadeIn(frame, arr - 2, 8);
+  });
+
+  // Labels strictly on quiet paint
+  const circlesOp = fadeIn(frame, 8, 16);
+  const weakLabelOp = fadeIn(frame, crossStart - 8, 12);
+  const newNewsOp = fadeWindow(frame, crossStart + 4, crossEnd - 4, 10, 10);
+
+  return (
+    <Stage>
+      <CameraLayer scale={1.0} centerX={960} centerY={540}>
+        <TwoCirclesBackdrop />
+
+        {/* Subtle warm/cool light separation reinforcing the two distinct circles */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(90deg, rgba(255,198,104,0.16) 0%, rgba(255,204,116,0.08) 34%, rgba(255,255,255,0) 48%)",
+            opacity: leftWarmth,
+            pointerEvents: "none",
+          }}
+        />
+        {rightCoolSweep > 0.005 && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(90deg, rgba(110,188,228,0) 50%, rgba(88,172,218,0.22) 68%, rgba(56,142,196,0.32) 100%)",
+              clipPath: `inset(0 0 0 ${((1 - rightCoolSweep) * 48).toFixed(2)}%)`,
+              pointerEvents: "none",
+            }}
+          />
+        )}
+
+        {/* Ties & anchors above heads */}
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <LeftStrongTies primaryDraw={1} friendDraw={1} opacity={0.94} />
+          <RightStrongTies draw={rightTiesDraw} opacity={0.94} />
+
+          {/* Blue highlights along each right-circle hop as news spreads */}
+          {rHops.map((h, i) => {
+            const d = easeInOutCubic(progress(frame, h.s, h.d));
+            if (d <= 0.01) return null;
+            const arc = rightTieArc(h.from, h.to);
+            return (
+              <path
+                key={`rb-${i}`}
+                d={`M ${arc.p0.x.toFixed(1)} ${arc.p0.y.toFixed(1)} Q ${arc.cp.x.toFixed(1)} ${arc.cp.y.toFixed(1)} ${arc.p1.x.toFixed(1)} ${arc.p1.y.toFixed(1)}`}
+                pathLength={1}
+                fill="none"
+                stroke="#49B4E6"
+                strokeWidth={7.5}
+                strokeLinecap="round"
+                strokeDasharray="1 1"
+                strokeDashoffset={1 - d}
+                opacity={0.85}
+              />
+            );
+          })}
+
+          {/* The ONE thin teal thread across the empty middle, brightening for the crossing */}
+          <PaintedThread
+            p0={WEAK_TIE_P0}
+            cp={WEAK_TIE_CP}
+            p1={WEAK_TIE_P1}
+            kind="weak"
+            draw={1}
+            glow={weakLit * 1.35}
+            strokeWidthOverride={lerp(3.8, 6.8, weakLit)}
+          />
+
+          {/* Right group anchor dots (replaced by blue notes as news arrives) */}
+          <GroupAnchorDots ids={RIGHT_IDS} hiddenIds={rightHidden} opacity={1} />
+        </svg>
+
+        {/* Left circle holds its old yellow notes at every anchor */}
+        {LEFT_IDS.map((id, i) => {
+          const ap = TC_ANCHORS[id];
+          const isA1AfterBlue = id === "a1" && frame >= crossEnd - 2;
+          return (
+            <NoteSprite
+              key={`y-${id}`}
+              kind="yellow"
+              x={isA1AfterBlue ? ap.x - 14 : ap.x}
+              y={isA1AfterBlue ? ap.y + 6 : ap.y}
+              size={44}
+              rotateDeg={-8 + (i % 3) * 5.5}
+              opacity={isA1AfterBlue ? 0.65 : 0.96}
+              zIndex={20}
+            />
+          );
+        })}
+
+        {/* Right circle blue note copies */}
+        {RIGHT_IDS.map((id, i) => {
+          const arr = rArrive[id] ?? Infinity;
+          const op = rightHidden[id] ?? 0;
+          if (op <= 0.01) return null;
+          const ap = TC_ANCHORS[id];
+          const ring = frame >= arr && frame < arr + 18 ? (frame - arr) / 18 : 0;
+          return (
+            <NoteSprite
+              key={`b-${id}`}
+              kind="blue"
+              x={ap.x}
+              y={ap.y}
+              size={44}
+              rotateDeg={-4 + (i % 3) * 5}
+              opacity={op}
+              ring={ring}
+              zIndex={24}
+            />
+          );
+        })}
+
+        {/* External blue note arriving at b6 */}
+        {frame >= extStart && frame <= extEnd + 4 && (
+          <NoteSprite
+            kind="blue"
+            x={quadPt({ x: 1960, y: 260 }, { x: 1875, y: 310 }, TC_ANCHORS.b6, easeOutCubic(progress(frame, extStart, extEnd - extStart))).x}
+            y={quadPt({ x: 1960, y: 260 }, { x: 1875, y: 310 }, TC_ANCHORS.b6, easeOutCubic(progress(frame, extStart, extEnd - extStart))).y}
+            size={44}
+            rotateDeg={12}
+            opacity={frame >= extEnd ? fadeOut(frame, extEnd, 4) : 1}
+            zIndex={30}
+          />
+        )}
+
+        {/* Blue note hopping around the right group along their own amber arcs */}
+        {rHops.map((h, i) => {
+          if (frame < h.s || frame > h.s + h.d + 2) return null;
+          const arc = rightTieArc(h.from, h.to);
+          const t = easeInOutCubic((frame - h.s) / h.d);
+          const pt = quadPt(arc.p0, arc.cp, arc.p1, t);
+          return (
+            <NoteSprite
+              key={`rh-${i}`}
+              kind="blue"
+              x={pt.x}
+              y={pt.y}
+              size={42}
+              rotateDeg={lerp(8, -6, t)}
+              zIndex={31}
+            />
+          );
+        })}
+
+        {/* HERO: The single blue note crossing the whole empty middle in ~2.5 silent seconds */}
+        {frame >= crossStart && (
+          <NoteSprite
+            kind="blue"
+            x={frame <= crossEnd ? heroBluePt.x : TC_ANCHORS.a1.x + 10}
+            y={frame <= crossEnd ? heroBluePt.y : TC_ANCHORS.a1.y - 6}
+            size={frame <= crossEnd ? 64 : 46}
+            rotateDeg={frame <= crossEnd ? lerp(8, -6, crossT) : -5}
+            ring={
+              frame >= crossEnd && frame < crossEnd + 24
+                ? (frame - crossEnd) / 24
+                : 0
+            }
+            zIndex={40}
+          />
+        )}
+
+        {/* Blue notes spreading from a1 among the close friends */}
+        {frame >= spreadStart &&
+          spreadTargets.map(({ to, delay }) => {
+            const st = easeOutCubic(
+              progress(frame, spreadStart + delay, Math.max(14, durationInFrames - spreadStart - delay))
+            );
+            if (st <= 0.01) return null;
+            const arc = leftTieArc("a1", to);
+            const pt = quadPt(arc.p0, arc.cp, arc.p1, st);
+            return (
+              <NoteSprite
+                key={`sp-${to}`}
+                kind="blue"
+                x={pt.x}
+                y={pt.y}
+                size={40}
+                rotateDeg={lerp(-4, 6, st)}
+                zIndex={38}
+              />
+            );
+          })}
+      </CameraLayer>
+
+      {/* Labels strictly on quiet paving / open middle */}
+      <LabelChip x={335} y={948} centered opacity={circlesOp}>
+        Your circle
+      </LabelChip>
+      <LabelChip x={1560} y={948} centered opacity={circlesOp}>
+        Another circle
+      </LabelChip>
+      <LabelChip
+        x={926}
+        y={758}
+        centered
+        accentDot={PALETTE.weakGlow}
+        opacity={weakLabelOp}
+      >
+        Weak tie
+      </LabelChip>
+      <LeaderLine
+        x1={926}
+        y1={754}
+        x2={926}
+        y2={530}
+        color={PALETTE.weakGlow}
+        opacity={weakLabelOp}
+        draw={progress(frame, crossStart - 6, 14)}
+      />
+      <LabelChip
+        x={clamp(heroBluePt.x, 380, 1480)}
+        y={Math.max(160, heroBluePt.y - 126)}
+        centered
+        accentDot="#4FA8D8"
+        opacity={newNewsOp}
+      >
+        New news
+      </LabelChip>
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s08 — Background: square.jpg softly blurred and pale.
+// First half: a1 portrait (250 px) middle, 5 friends (150 px) left with thick amber ties,
+// 24 cream beads (24 px) right with thin teal threads.
+// Second half: two user portraits (250 px) far left/right, 4 suggested portraits (140 px) each,
+// thick/thin rings, dealt one by one by a tumbling pair of cards in the middle.
+// =====================================================================
+const BEAD_COORDS: Pt[] = Array.from({ length: 24 }).map((_, i) => {
+  const ring = i < 10 ? 0 : 1;
+  const idx = ring === 0 ? i : i - 10;
+  const count = ring === 0 ? 10 : 14;
+  const frac = count > 1 ? idx / (count - 1) : 0.5;
+  const angle = lerp(-1.08, 1.08, frac);
+  const rx = ring === 0 ? 450 : 660;
+  const ry = ring === 0 ? 290 : 385;
+  return {
+    x: 960 + Math.cos(angle) * rx + (seeded(i * 19 + 3) - 0.5) * 16,
+    y: 495 + Math.sin(angle) * ry + (seeded(i * 23 + 7) - 0.5) * 14,
+  };
+});
+
+/** Simple painted gold/brass coin that turns once to show chance (no letters/numbers) */
+const ChanceCoin: React.FC<{
+  cx: number;
+  cy: number;
+  turnProgress: number; // 0..1 -> one complete 360-degree turn
+  opacity: number;
+}> = ({ cx, cy, turnProgress, opacity }) => {
+  if (opacity <= 0.005) return null;
+  const t = clamp(turnProgress);
+  const angle = easeInOutCubic(t) * Math.PI * 2;
+  const cosA = Math.cos(angle);
+  const scaleX = Math.max(0.08, Math.abs(cosA));
+  const hopY = -Math.sin(t * Math.PI) * 34;
+  const r = 36;
+  const showingBack = cosA < 0;
+  const edgeThickness = (1 - Math.abs(cosA)) * 10;
+
+  return (
+    <g
+      transform={`translate(${cx.toFixed(1)} ${(cy + hopY).toFixed(1)})`}
+      opacity={opacity}
+    >
+      {/* Subtle drop shadow that softens during toss */}
+      <ellipse
+        cx={0}
+        cy={r + 12 - hopY * 0.35}
+        rx={r * (0.72 - Math.sin(t * Math.PI) * 0.22)}
+        ry={7}
+        fill="rgba(42, 32, 16, 0.22)"
+      />
+      {/* Side thickness edge visible while turning */}
+      {edgeThickness > 0.5 && (
+        <ellipse
+          cx={0}
+          cy={0}
+          rx={r * scaleX + edgeThickness * 0.5}
+          ry={r}
+          fill="#9E7B28"
+        />
+      )}
+      <g transform={`scale(${scaleX.toFixed(4)} 1)`}>
+        <circle
+          cx={0}
+          cy={0}
+          r={r}
+          fill={showingBack ? "#C9A13B" : "#E6C255"}
+          stroke="#8D6C1D"
+          strokeWidth={3.5}
+        />
+        <circle
+          cx={0}
+          cy={0}
+          r={r - 7}
+          fill="none"
+          stroke={showingBack ? "#F5E29C" : "#FFF1BD"}
+          strokeWidth={2.5}
+          opacity={0.78}
+        />
+        {/* Clean minimal emblem distinguishing the two faces */}
+        {showingBack ? (
+          <circle cx={0} cy={0} r={11} fill="none" stroke="#8D6C1D" strokeWidth={4} />
+        ) : (
+          <polygon
+            points="0,-14 4,-4 14,0 4,4 0,14 -4,4 -14,0 -4,-4"
+            fill="#8D6C1D"
+          />
+        )}
+        <path
+          d={`M ${-r * 0.58} ${-r * 0.38} A ${r * 0.72} ${r * 0.72} 0 0 1 ${r * 0.22} ${-r * 0.65}`}
+          fill="none"
+          stroke="rgba(255, 252, 232, 0.65)"
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+      </g>
+    </g>
+  );
+};
+
+/** 8 tidy non-overlapping cream beads arranged in a 4 x 2 cluster along user -> suggested line */
+function sharedEightBeads(p0: Pt, p1: Pt): Pt[] {
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const vx = -uy;
+  const vy = ux;
+  const midX = (p0.x + p1.x) / 2;
+  const midY = (p0.y + p1.y) / 2;
+  const pts: Pt[] = [];
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 4; col++) {
+      const u = (col - 1.5) * 40;
+      const v = (row - 0.5) * 38;
+      pts.push({ x: midX + ux * u + vx * v, y: midY + uy * u + vy * v });
+    }
+  }
+  return pts;
+}
+
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fAcq = at("acquaintances");
+  const fSoMany = at("so many");
+  const fFairer = at("fairer test");
+  const fLinkedIn = at("LinkedIn");
+  const fSuggest = at("suggests people");
+  const fMillion = at("million users");
+  const fChance = at("Chance decided");
+  const fMore = at("more suggestions");
+  const fOthers = at("others for people");
+
+  // Crossfade between first half (fan) and second half (LinkedIn test)
+  const splitStart = fLinkedIn - 8;
+  const half1Op = fadeOut(frame, splitStart, 18);
+  const half2Op = fadeIn(frame, splitStart + 6, 18);
+
+  const leftFanT = progress(frame, fAcq - 6, 40);
+  const rightWave1 = progress(frame, fSoMany - 12, 46);
+  const rightWave2 = progress(frame, fFairer, 56);
+
+  // 5 close friends' portraits (150 px) on the left
+  const friendHeads: { id: PersonId; x: number; y: number }[] = [
+    { id: "a4", x: 350, y: 175 },
+    { id: "a5", x: 205, y: 335 },
+    { id: "a2", x: 185, y: 515 },
+    { id: "a6", x: 265, y: 690 },
+    { id: "a3", x: 430, y: 800 },
+  ];
+
+  // Second half: two user portraits (250 px) settling gently into far left & far right
+  const settleT = easeOutCubic(progress(frame, splitStart + 6, 28));
+  const a5Pt: Pt = { x: lerp(155, 225, settleT), y: 515 };
+  const b6Pt: Pt = { x: lerp(1765, 1695, settleT), y: 515 };
+
+  // Two suggested people (150 px) for each user
+  const a5Offers: { id: PersonId; x: number; y: number }[] = [
+    { id: "a2", x: 760, y: 365 },
+    { id: "a3", x: 760, y: 665 },
+  ];
+  const b6Offers: { id: PersonId; x: number; y: number }[] = [
+    { id: "b1", x: 1160, y: 365 },
+    { id: "b4", x: 1160, y: 665 },
+  ];
+
+  // Coins appear smoothly after "suggests people", then TURN ONCE on "Chance decided"
+  const coinArriveOp = fadeIn(frame, fSuggest + 34, 16);
+  const coinTurnT = progress(frame, fChance - 2, 34);
+
+  // Left suggestions arrive on "more suggestions" (amber line, 8 cream beads each)
+  const leftOfferT = easeOutCubic(progress(frame, fMore - 4, 28));
+  // Right suggestions arrive on "others for people" (teal line, 1 cream bead each)
+  const rightOfferT = easeOutCubic(progress(frame, fOthers - 4, 26));
+
+  return (
+    <Stage>
+      <SoftSquareBackdrop veilOpacity={0.72} />
+
+      {/* ================= FIRST HALF: 1 portrait -> 5 thick + 24 thin ================= */}
+      {half1Op > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: half1Op }}>
+          <svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {/* 5 thick amber ties to left friends */}
+            {friendHeads.map((fh, i) => {
+              const d = easeOutCubic(clamp(leftFanT * 5 - i * 0.7));
+              return (
+                <PaintedThread
+                  key={`f-${fh.id}`}
+                  p0={{ x: 960, y: 495 }}
+                  cp={{ x: (960 + fh.x) / 2, y: Math.min(495, fh.y) - 18 }}
+                  p1={fh}
+                  kind="strong"
+                  draw={d}
+                  strokeWidthOverride={9}
+                />
+              );
+            })}
+            {/* 24 thin teal threads to 24 cream beads (24 px diameter -> r=12) */}
+            {BEAD_COORDS.map((bc, i) => {
+              const d =
+                i < 10
+                  ? easeOutCubic(clamp(rightWave1 * 10 - i * 0.6))
+                  : easeOutCubic(clamp(rightWave2 * 14 - (i - 10) * 0.65));
+              return (
+                <React.Fragment key={`b-${i}`}>
+                  <PaintedThread
+                    p0={{ x: 960, y: 495 }}
+                    cp={{ x: (960 + bc.x) / 2, y: (495 + bc.y) / 2 - 14 }}
+                    p1={bc}
+                    kind="weak"
+                    draw={d}
+                    strokeWidthOverride={3.2}
+                  />
+                  {d > 0.72 && (
+                    <circle
+                      cx={bc.x}
+                      cy={bc.y}
+                      r={12 * clamp((d - 0.72) / 0.28)}
+                      fill={PALETTE.creamBead}
+                      stroke={PALETTE.weak}
+                      strokeWidth={3}
+                    />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </svg>
+
+          {/* Center portrait: a1 (250 px) */}
+          <Portrait
+            id="a1"
+            x={960}
+            y={495}
+            size={250}
+            creamWidth={9}
+            zIndex={20}
+          />
+
+          {/* 5 close friends' portraits (150 px) at the left */}
+          {friendHeads.map((fh, i) => {
+            const op = easeOutCubic(clamp(leftFanT * 5 - i * 0.7));
+            return (
+              <Portrait
+                key={`fh-${fh.id}`}
+                id={fh.id}
+                x={fh.x}
+                y={fh.y}
+                size={150}
+                ringColor={PALETTE.strong}
+                ringWidth={7}
+                creamWidth={5}
+                opacity={op}
+                scale={lerp(0.84, 1, op)}
+                zIndex={16}
+              />
+            );
+          })}
+
+          <LabelChip
+            x={330}
+            y={926}
+            centered
+            accentDot={PALETTE.strong}
+            opacity={fadeIn(frame, fAcq + 2, 12)}
+          >
+            A few close friends
+          </LabelChip>
+          <LabelChip
+            x={1470}
+            y={926}
+            centered
+            accentDot={PALETTE.weak}
+            opacity={fadeIn(frame, fSoMany - 2, 12)}
+          >
+            Many acquaintances
+          </LabelChip>
+        </div>
+      )}
+
+      {/* ================= SECOND HALF: LinkedIn test ================= */}
+      {half2Op > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: half2Op }}>
+          {/* Center divider hairline */}
+          <svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 2 }}
+          >
+            <line x1={960} y1={246} x2={960} y2={882} stroke="rgba(90,72,48,0.22)" strokeWidth={2.5} />
+          </svg>
+
+          <svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 6 }}
+          >
+            {/* Left side: amber lines through 8 cream beads to each of the 2 suggested people */}
+            {a5Offers.map((o, oi) => {
+              const pStart: Pt = { x: a5Pt.x + 115, y: a5Pt.y + (oi === 0 ? -36 : 36) };
+              const pEnd: Pt = { x: o.x - 72, y: o.y };
+              const beads = sharedEightBeads(pStart, pEnd);
+              return (
+                <React.Fragment key={`al-${o.id}`}>
+                  <line
+                    x1={pStart.x}
+                    y1={pStart.y}
+                    x2={lerp(pStart.x, pEnd.x, leftOfferT)}
+                    y2={lerp(pStart.y, pEnd.y, leftOfferT)}
+                    stroke={PALETTE.strong}
+                    strokeWidth={6.5}
+                    strokeLinecap="round"
+                    opacity={leftOfferT > 0.01 ? 0.92 : 0}
+                  />
+                  {beads.map((b, bi) => {
+                    const bop = easeOutCubic(progress(frame, fMore + oi * 5 + bi * 2, 10));
+                    if (bop <= 0.01) return null;
+                    return (
+                      <circle
+                        key={`ab-${oi}-${bi}`}
+                        cx={b.x}
+                        cy={b.y}
+                        r={11 * bop}
+                        fill={PALETTE.creamBead}
+                        stroke={PALETTE.strong}
+                        strokeWidth={2.6}
+                      />
+                    );
+                  })}
+                </React.Fragment>
+              );
+            })}
+
+            {/* Right side: teal lines through 1 cream bead to each of the 2 suggested people */}
+            {b6Offers.map((o, oi) => {
+              const pStart: Pt = { x: b6Pt.x - 115, y: b6Pt.y + (oi === 0 ? -36 : 36) };
+              const pEnd: Pt = { x: o.x + 72, y: o.y };
+              const mid: Pt = { x: (pStart.x + pEnd.x) / 2, y: (pStart.y + pEnd.y) / 2 };
+              const bop = easeOutCubic(progress(frame, fOthers + 4 + oi * 5, 10));
+              return (
+                <React.Fragment key={`bl-${o.id}`}>
+                  <line
+                    x1={pStart.x}
+                    y1={pStart.y}
+                    x2={lerp(pStart.x, pEnd.x, rightOfferT)}
+                    y2={lerp(pStart.y, pEnd.y, rightOfferT)}
+                    stroke={PALETTE.weak}
+                    strokeWidth={3.8}
+                    strokeLinecap="round"
+                    opacity={rightOfferT > 0.01 ? 0.95 : 0}
+                  />
+                  {bop > 0.01 && (
+                    <circle
+                      cx={mid.x}
+                      cy={mid.y}
+                      r={11 * bop}
+                      fill={PALETTE.creamBead}
+                      stroke={PALETTE.weak}
+                      strokeWidth={2.6}
+                    />
+                  )}
+                </React.Fragment>
+              );
+            })}
+
+            {/* One gold coin turning once above each user (in place of the paper slips) */}
+            <ChanceCoin
+              cx={a5Pt.x}
+              cy={304}
+              turnProgress={coinTurnT}
+              opacity={coinArriveOp}
+            />
+            <ChanceCoin
+              cx={b6Pt.x}
+              cy={304}
+              turnProgress={coinTurnT}
+              opacity={coinArriveOp}
+            />
+          </svg>
+
+          {/* Two user portraits (250 px) */}
+          <Portrait id="a5" x={a5Pt.x} y={a5Pt.y} size={250} creamWidth={9} zIndex={20} />
+          <Portrait id="b6" x={b6Pt.x} y={b6Pt.y} size={250} creamWidth={9} zIndex={20} />
+
+          {/* Two suggested people (150 px) per user */}
+          {a5Offers.map((o, i) => {
+            const op = easeOutCubic(progress(frame, fMore - 2 + i * 6, 18));
+            if (op <= 0.01) return null;
+            return (
+              <Portrait
+                key={`ao-${o.id}`}
+                id={o.id}
+                x={o.x}
+                y={o.y}
+                size={150}
+                ringColor={PALETTE.strong}
+                ringWidth={8}
+                creamWidth={5}
+                opacity={op}
+                scale={lerp(0.8, 1, op)}
+                zIndex={18}
+              />
+            );
+          })}
+          {b6Offers.map((o, i) => {
+            const op = easeOutCubic(progress(frame, fOthers - 2 + i * 6, 18));
+            if (op <= 0.01) return null;
+            return (
+              <Portrait
+                key={`bo-${o.id}`}
+                id={o.id}
+                x={o.x}
+                y={o.y}
+                size={150}
+                ringColor={PALETTE.weak}
+                ringWidth={4.5}
+                creamWidth={5}
+                opacity={op}
+                scale={lerp(0.8, 1, op)}
+                zIndex={18}
+              />
+            );
+          })}
+
+          {/* Heading & labels */}
+          <LabelChip x={960} y={64} centered fontSize={48} opacity={half2Op}>
+            LinkedIn test
+          </LabelChip>
+
+          <LabelChip
+            x={960}
+            y={150}
+            centered
+            fontSize={44}
+            opacity={fadeIn(frame, fMillion - 8, 14)}
+            fixedNumber="study sample size from narration"
+          >
+            About 20 million users
+          </LabelChip>
+
+          <LabelChip
+            x={495}
+            y={812}
+            centered
+            fontSize={44}
+            accentDot={PALETTE.strong}
+            opacity={fadeIn(frame, fMore + 8, 14)}
+          >
+            Many shared contacts
+          </LabelChip>
+
+          <LabelChip
+            x={1425}
+            y={812}
+            centered
+            fontSize={44}
+            accentDot={PALETTE.weak}
+            opacity={fadeIn(frame, fOthers + 8, 14)}
+          >
+            Few shared contacts
+          </LabelChip>
+
+          <LabelChip
+            x={960}
+            y={926}
+            centered
+            opacity={fadeIn(frame, fChance - 2, 12)}
+          >
+            Suggestions vary by chance
+          </LabelChip>
+        </div>
+      )}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s09 — Soft blurred square.jpg backdrop.
+// Three panels of 600 px (x=60..660, 660..1260, 1260..1860).
+// NO small moving portraits! From each pair, ONE softly glowing path of painted
+// gold light leads down to the company: middle broad (120 px), outer two narrow
+// and EXACTLY alike (45 px). Grows as "led to more of those moves" is said.
+// Shared beads never overlap: middle = 2 x 5 (10), right = tidy 5 x 5 (25).
+// "About 10 shared" appears once, complete, when the 10th bead arrives (no running number).
+// Gold highlight (never amber). "A sketch, not data" 38 px lower right all scene.
+// "?" on each tie at "couldn't show who told whom".
+// =====================================================================
+interface PairSpec {
+  key: string;
+  cx: number;
+  leftId: PersonId;
+  rightId: PersonId;
+  companyFile: "co_1.png" | "co_2.png" | "co_3.png";
+  beads: Pt[];
+  pathWidth: number;
+  isMiddle?: boolean;
+}
+
+const S09_PORTRAIT_Y = 325;
+const S09_BEAD_SIZE = 20;
+const S09_BEAD_PITCH = 36;
+
+// Tidy 2 x 5 grid for the middle pair (10 beads, zero overlap)
+const TEN_BEADS: Pt[] = Array.from({ length: 10 }).map((_, i) => {
+  const col = i % 2;
+  const row = Math.floor(i / 2);
+  return {
+    x: 960 + (col - 0.5) * S09_BEAD_PITCH,
+    y: S09_PORTRAIT_Y + (row - 2) * S09_BEAD_PITCH,
+  };
+});
+
+// Tidy 5 x 5 field for "Many shared" (25 beads, 16 px clear gap between beads)
+const MANY_BEADS: Pt[] = Array.from({ length: 25 }).map((_, i) => {
+  const col = i % 5;
+  const row = Math.floor(i / 5);
+  return {
+    x: 1560 + (col - 2) * S09_BEAD_PITCH,
+    y: S09_PORTRAIT_Y + (row - 2) * S09_BEAD_PITCH,
+  };
+});
+
+const PAIRS: PairSpec[] = [
+  {
+    key: "zero",
+    cx: 360,
+    leftId: "a3",
+    rightId: "b2",
+    companyFile: "co_1.png",
+    beads: [],
+    pathWidth: 45,
+  },
+  {
+    key: "ten",
+    cx: 960,
+    leftId: "a4",
+    rightId: "b5",
+    companyFile: "co_2.png",
+    beads: TEN_BEADS,
+    pathWidth: 120,
+    isMiddle: true,
+  },
+  {
+    key: "many",
+    cx: 1560,
+    leftId: "a6",
+    rightId: "b4",
+    companyFile: "co_3.png",
+    beads: MANY_BEADS,
+    pathWidth: 45,
+  },
+];
+
+const GoldLightPath: React.FC<{
+  id: string;
+  cx: number;
+  yStart: number;
+  yEnd: number;
+  width: number;
+  draw: number;
+  boost: number;
+}> = ({ id, cx, yStart, yEnd, width, draw, boost }) => {
+  const c = clamp(draw);
+  if (c <= 0.005) return null;
+  const curH = (yEnd - yStart) * c;
+  const glowW = width + 36;
+  const coreW = Math.max(14, width * 0.36);
+
+  return (
+    <g>
+      <defs>
+        <clipPath id={`glp-clip-${id}`}>
+          <rect x={cx - glowW} y={yStart - 6} width={glowW * 2} height={curH + 12} />
+        </clipPath>
+        <linearGradient id={`glp-grad-${id}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor={PALETTE.goldGlow} stopOpacity="0" />
+          <stop offset="18%" stopColor={PALETTE.goldPath} stopOpacity={0.62 + 0.16 * boost} />
+          <stop offset="50%" stopColor={PALETTE.goldCore} stopOpacity={0.9 + 0.08 * boost} />
+          <stop offset="82%" stopColor={PALETTE.goldPath} stopOpacity={0.62 + 0.16 * boost} />
+          <stop offset="100%" stopColor={PALETTE.goldGlow} stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={`glp-vert-${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.35" />
+          <stop offset="18%" stopColor="#FFFFFF" stopOpacity="1" />
+          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="1" />
+        </linearGradient>
+        <mask id={`glp-mask-${id}`}>
+          <rect
+            x={cx - glowW}
+            y={yStart}
+            width={glowW * 2}
+            height={yEnd - yStart}
+            fill={`url(#glp-vert-${id})`}
+          />
+        </mask>
+        <filter id={`glp-blur-${id}`} x="-40%" y="-10%" width="180%" height="120%">
+          <feGaussianBlur stdDeviation="9" />
+        </filter>
+      </defs>
+      <g clipPath={`url(#glp-clip-${id})`} mask={`url(#glp-mask-${id})`}>
+        {/* Soft painted outer gold halo */}
+        <rect
+          x={cx - width * 0.62}
+          y={yStart}
+          width={width * 1.24}
+          height={yEnd - yStart}
+          rx={width * 0.25}
+          fill={PALETTE.goldGlow}
+          opacity={0.44 + 0.26 * boost}
+          filter={`url(#glp-blur-${id})`}
+        />
+        {/* Main painted gold beam (exact target width: 120 px middle, 45 px outer) */}
+        <rect
+          x={cx - width / 2}
+          y={yStart}
+          width={width}
+          height={yEnd - yStart}
+          fill={`url(#glp-grad-${id})`}
+        />
+        {/* Soft inner luminous core */}
+        <rect
+          x={cx - coreW / 2}
+          y={yStart}
+          width={coreW}
+          height={yEnd - yStart}
+          fill={PALETTE.goldCore}
+          opacity={0.62 + 0.24 * boost}
+        />
+      </g>
+    </g>
+  );
+};
+
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fMoved = at("moved to");
+  const fLed = at("led to more");
+  const fBest = at("did best");
+  const fWhoTold = at("show who");
+  const fOneSite = at("one website");
+
+  const portraitSize = 166;
+  const companyW = 224;
+  const companyBottomY = 850;
+  const pathYStart = 420;
+  const pathYEnd = 636;
+
+  // Beads arrive smoothly up to ~frame 100 so "About 10 shared" appears once, complete, at bead #10
+  const tenBeadOp = (i: number) => fadeIn(frame, 16 + i * 7.5, 10);
+  const tenthBeadArrived = frame >= 16 + 9 * 7.5 + 4; // frame ~88
+  const manyBeadOp = (i: number) => fadeIn(frame, 16 + i * 3.6, 10);
+
+  // Softly glowing painted-light gold paths grow downward on "led to more of those moves"
+  const pathDraw = easeInOutCubic(progress(frame, fLed - 4, 38));
+
+  // Gold highlight (never amber) on the middle panel when "did best" is spoken
+  const winGlow = fadeIn(frame, fBest - 24, 18);
+  const qLimitOp = fadeIn(frame, fWhoTold - 2, 14);
+  const siteFrameOp = fadeIn(frame, fOneSite - 10, 18);
+
+  return (
+    <Stage>
+      <SoftSquareBackdrop veilOpacity={0.76} />
+
+      {/* Subtle hairline dividers defining the three 600 px panels (x=60..660, 660..1260, 1260..1860) */}
+      <svg
+        width={W}
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 2 }}
+      >
+        <line x1={660} y1={148} x2={660} y2={870} stroke="rgba(90,72,48,0.22)" strokeWidth={2.5} />
+        <line x1={1260} y1={148} x2={1260} y2={870} stroke="rgba(90,72,48,0.22)" strokeWidth={2.5} />
+      </svg>
+
+      {/* Soft GOLD winning highlight on the middle panel (never the amber of strong ties) */}
+      {winGlow > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: 676,
+            top: 152,
+            width: 568,
+            height: 718,
+            borderRadius: 22,
+            background:
+              `radial-gradient(ellipse at 50% 52%, ${PALETTE.goldWash} 0%, rgba(235, 200, 86, 0.06) 72%, rgba(235, 200, 86, 0) 100%)`,
+            border: `2.5px solid ${PALETTE.goldBorder}`,
+            opacity: winGlow,
+            pointerEvents: "none",
+            zIndex: 1,
+          }}
+        />
+      )}
+
+      {/* Three 600 px panels */}
+      {PAIRS.map((pair) => {
+        const leftPt: Pt = { x: pair.cx - 196, y: S09_PORTRAIT_Y };
+        const rightPt: Pt = { x: pair.cx + 196, y: S09_PORTRAIT_Y };
+        // Tie bows cleanly ABOVE the bead grid (apex y = 190, clear of top beads y >= 243)
+        const tieCp: Pt = { x: pair.cx, y: 55 };
+        const cm = MEDIA_SIZE[pair.companyFile];
+        const compH = (companyW * cm.h) / cm.w;
+
+        return (
+          <React.Fragment key={pair.key}>
+            {/* Softly glowing gold light path leading down to the company */}
+            <svg
+              width={W}
+              height={H}
+              viewBox={`0 0 ${W} ${H}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 4 }}
+            >
+              <GoldLightPath
+                id={pair.key}
+                cx={pair.cx}
+                yStart={pathYStart}
+                yEnd={pathYEnd}
+                width={pair.pathWidth}
+                draw={pathDraw}
+                boost={pair.isMiddle ? winGlow : 0}
+              />
+            </svg>
+
+            {/* Fine threads connecting shared beads to both portraits + arched tie */}
+            <svg
+              width={W}
+              height={H}
+              viewBox={`0 0 ${W} ${H}`}
+              style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 6 }}
+            >
+              {pair.beads.map((b, bi) => {
+                const bop = pair.isMiddle ? tenBeadOp(bi) : manyBeadOp(bi);
+                if (bop <= 0.01) return null;
+                return (
+                  <g key={`bl-${bi}`} opacity={bop * 0.22}>
+                    <line x1={leftPt.x} y1={leftPt.y} x2={b.x} y2={b.y} stroke="#6E6250" strokeWidth={1.2} />
+                    <line x1={rightPt.x} y1={rightPt.y} x2={b.x} y2={b.y} stroke="#6E6250" strokeWidth={1.2} />
+                  </g>
+                );
+              })}
+              <PaintedThread
+                p0={leftPt}
+                cp={tieCp}
+                p1={rightPt}
+                kind={pair.key === "many" ? "strong" : "weak"}
+                draw={1}
+                opacity={pair.key === "zero" ? 0.9 : 0.78}
+                strokeWidthOverride={pair.key === "many" ? 6.5 : 3.8}
+              />
+            </svg>
+
+            {/* Non-overlapping cream beads (20 px diameter, 36 px pitch) */}
+            {pair.beads.map((b, bi) => {
+              const bop = pair.isMiddle ? tenBeadOp(bi) : manyBeadOp(bi);
+              if (bop <= 0.01) return null;
+              return (
+                <div
+                  key={`bead-${pair.key}-${bi}`}
+                  style={{
+                    position: "absolute",
+                    left: b.x - S09_BEAD_SIZE / 2,
+                    top: b.y - S09_BEAD_SIZE / 2,
+                    width: S09_BEAD_SIZE,
+                    height: S09_BEAD_SIZE,
+                    borderRadius: "50%",
+                    backgroundColor: PALETTE.creamBead,
+                    border: `2.2px solid ${PALETTE.creamBeadEdge}`,
+                    boxShadow: "0 2px 5px rgba(34,24,14,0.20)",
+                    opacity: bop,
+                    zIndex: 10,
+                    pointerEvents: "none",
+                  }}
+                />
+              );
+            })}
+
+            {/* Two round portraits (166 px) */}
+            <Portrait
+              id={pair.leftId}
+              x={leftPt.x}
+              y={leftPt.y}
+              size={portraitSize}
+              creamWidth={6}
+              zIndex={15}
+            />
+            <Portrait
+              id={pair.rightId}
+              x={rightPt.x}
+              y={rightPt.y}
+              size={portraitSize}
+              creamWidth={6}
+              zIndex={15}
+            />
+
+            {/* Painted company building below */}
+            <Img
+              src={staticFile(pair.companyFile)}
+              style={{
+                position: "absolute",
+                left: pair.cx - companyW / 2,
+                top: companyBottomY - compH,
+                width: companyW,
+                height: compH,
+                objectFit: "contain",
+                zIndex: 12,
+                filter: "drop-shadow(0 6px 14px rgba(36, 26, 14, 0.2))",
+                pointerEvents: "none",
+              }}
+            />
+
+            {/* "?" badge on the arched tie (clear above the bead field) on "couldn't show who told whom" */}
+            {qLimitOp > 0.01 && (
+              <div
+                style={{
+                  position: "absolute",
+                  left: pair.cx - 32,
+                  top: 190 - 32,
+                  width: 64,
+                  height: 64,
+                  borderRadius: "50%",
+                  backgroundColor: "#FBF5E8",
+                  border: "3.5px solid rgba(58, 46, 32, 0.72)",
+                  boxShadow: "0 4px 16px rgba(34,24,14,0.26)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontFamily: LABEL_FONT,
+                  fontSize: 44,
+                  fontWeight: 700,
+                  color: PALETTE.ink,
+                  opacity: qLimitOp,
+                  zIndex: 42,
+                }}
+              >
+                ?
+              </div>
+            )}
+          </React.Fragment>
+        );
+      })}
+
+      {/* Soft border closing in on "only one website" */}
+      {siteFrameOp > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            left: 38,
+            top: 38,
+            right: 38,
+            bottom: 38,
+            borderRadius: 24,
+            border: `4px dashed rgba(90, 72, 48, ${(0.42 * siteFrameOp).toFixed(3)})`,
+            pointerEvents: "none",
+            zIndex: 40,
+          }}
+        />
+      )}
+
+      {/* Panel labels */}
+      <LabelChip x={360} y={66} centered fontSize={44} opacity={fadeIn(frame, 8, 12)}>
+        No shared contacts
+      </LabelChip>
+      {/* Appears ONCE, complete, when the 10th bead is there (no running number with "About") */}
+      <LabelChip
+        x={960}
+        y={66}
+        centered
+        fontSize={44}
+        opacity={tenthBeadArrived ? fadeIn(frame, 16 + 9 * 7.5 + 4, 12) : 0}
+        fixedNumber="approximate label shown once all 10 beads are drawn"
+      >
+        About 10 shared
+      </LabelChip>
+      <LabelChip x={1560} y={66} centered fontSize={44} opacity={fadeIn(frame, 12, 12)}>
+        Many shared
+      </LabelChip>
+
+      {/* Once below */}
+      <LabelChip x={960} y={916} centered fontSize={46} opacity={fadeIn(frame, fMoved - 4, 14)}>
+        Moves to a contact&apos;s company
+      </LabelChip>
+
+      {/* Source/disclaimer line: 38 px at lower right, on screen for the whole scene */}
+      <LabelChip
+        x={1636}
+        y={924}
+        centered
+        fontSize={38}
+        color={PALETTE.inkSoft}
+        bg={PALETTE.paperWarm}
+        opacity={1}
+      >
+        A sketch, not data
+      </LabelChip>
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s10 — car.jpg as before -> two_circles_dusk.jpg: teal thread glows,
+// blue note crosses, picture rests. NO words!
+// =====================================================================
+const s10: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const fForNews = at("For news");
+  const crossDur = 24;
+  const duskMix = easeInOutCubic(progress(frame, fForNews - 4, crossDur));
+
+  // Slow gentle forward drift & horizontal sway on car.jpg
+  const carT = progress(frame, 0, Math.max(1, fForNews + crossDur));
+  const carScale = lerp(1.06, 1.15, carT);
+  const carShiftX = Math.sin(carT * Math.PI * 1.4) * 18;
+  const carShiftY = Math.sin(carT * Math.PI * 4) * 2.5;
+  const shadeOffset = (frame * 5.2) % 1400;
+
+  // Final blue note crosses the glowing teal thread in two_circles_dusk.jpg, then rests
+  const noteStart = fForNews + 14;
+  const noteDur = Math.max(54, durationInFrames - noteStart - 34);
+  const noteT = easeInOutCubic(progress(frame, noteStart, noteDur));
+  const notePos = quadPt(WEAK_TIE_P1, WEAK_TIE_CP, WEAK_TIE_P0, noteT);
+
+  return (
+    <Stage bg="#141826">
+      {/* First half: car.jpg driving home */}
+      {duskMix < 0.999 && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: 1 - duskMix,
+            overflow: "hidden",
+          }}
+        >
+          <Img
+            src={staticFile("car.jpg")}
+            style={{
+              width: W,
+              height: H,
+              objectFit: "cover",
+              transform: `translate(${carShiftX.toFixed(1)}px, ${carShiftY.toFixed(1)}px) scale(${carScale.toFixed(4)})`,
+              transformOrigin: "50% 48%",
+              display: "block",
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `linear-gradient(108deg,
+                rgba(26, 38, 28, 0) ${((shadeOffset - 350) / 14).toFixed(1)}%,
+                rgba(24, 34, 24, 0.24) ${((shadeOffset - 120) / 14).toFixed(1)}%,
+                rgba(255, 232, 175, 0.16) ${(shadeOffset / 14).toFixed(1)}%,
+                rgba(24, 34, 24, 0.20) ${((shadeOffset + 190) / 14).toFixed(1)}%,
+                rgba(26, 38, 28, 0) ${((shadeOffset + 420) / 14).toFixed(1)}%)`,
+              pointerEvents: "none",
+            }}
+          />
+        </div>
+      )}
+
+      {/* Second half: painted two_circles_dusk.jpg with glowing teal thread & blue note */}
+      {duskMix > 0.001 && (
+        <div style={{ position: "absolute", inset: 0, opacity: duskMix }}>
+          <TwoCirclesBackdrop dusk />
+
+          <svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <LeftStrongTies primaryDraw={1} friendDraw={1} opacity={0.38} />
+            <RightStrongTies draw={1} opacity={0.38} />
+            <PaintedThread
+              p0={WEAK_TIE_P0}
+              cp={WEAK_TIE_CP}
+              p1={WEAK_TIE_P1}
+              kind="weak"
+              draw={1}
+              glow={1.45}
+              strokeWidthOverride={6.2}
+            />
+            <GroupAnchorDots ids={ALL_IDS} opacity={0.78} />
+          </svg>
+
+          {frame >= noteStart - 4 && (
+            <NoteSprite
+              kind="blue"
+              x={notePos.x}
+              y={notePos.y}
+              size={50}
+              rotateDeg={lerp(8, -5, noteT)}
+              opacity={fadeIn(frame, noteStart - 4, 10)}
+              ring={noteT > 0.96 ? clamp((frame - noteStart - noteDur) / 22) : 0}
+              zIndex={35}
+            />
+          )}
+        </div>
+      )}
+    </Stage>
+  );
+};
+
+// =====================================================================
+// s11_end_card — shared BrandEnd (3.9 s)
+// =====================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
