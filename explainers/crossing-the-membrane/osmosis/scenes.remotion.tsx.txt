@@ -1,0 +1,3807 @@
+// ===== constants.ts =====
+// Exact palette, geometry, deterministic helpers, and assertions for pf-crossing-the-membrane-1.
+
+export const W = 1920;
+export const H = 1080;
+
+export const PALETTE = {
+  water: "#2F7DA8",
+  waterRim: "#1F5675",
+  waterHighlight: "#B7DDF0",
+  ion: "#D9822B",
+  ionRim: "#9A5518",
+  trapped: "#9E6B43",
+  trappedRim: "#6B472B",
+  channel: "#5C8A6D",
+  channelRim: "#3B5C47",
+  channelInner: "#DCE6DF",
+  head: "#F0E5C9",
+  headRim: "#9C8D70",
+  tail: "#C9BEA6",
+  oilyWash: "#E6DEC8",
+  rejected: "#B06C62",
+  ink: "#2B2623",
+  pillBg: "#F7F1E3",
+  cellRose: "#F2DCD8",
+  paperBase: "#F4EDE0",
+} as const;
+
+export const FONT_FAMILY =
+  "'Avenir Next', 'Nunito', 'Helvetica Neue', system-ui, -apple-system, sans-serif";
+
+// Safe margins per engine rules
+export const SAFE = { xMin: 96, xMax: 1824, yMin: 54, yMax: 1026 } as const;
+
+// Exact measured geometry of painted membrane_panel.jpg (1920 x 1080)
+export const MEM = {
+  cx: 960,
+  leftOuter: 800,
+  rightOuter: 1119,
+  leftHeadX: 827,
+  rightHeadX: 1092,
+  oilyLeft: 855,
+  oilyRight: 1065,
+  headR: 27,
+  channelLeft: 788,
+  channelRight: 1131,
+  channelOuterH: 106,
+  channelThroatH: 30,
+  channelsY: [218, 542, 864] as const,
+  // Exact seam between painted heads 2 & 3 where Ion A reaches the oily middle edge (x = 855)
+  gapCenterY: 379,
+  top: 0,
+  bottom: 1080,
+  // Vertical shift in hero proof shot s07 so large tank gauge sits cleanly above ch0
+  s07ShiftY: 82,
+} as const;
+
+// Head row centers between painted channels (kept for module reference / assertions)
+export const HEAD_YS: number[] = [
+  28, 83, 138,
+  297, 352, 406, 460,
+  622, 677, 732, 786,
+  946, 1001, 1055,
+];
+
+// Top-center tank gauge (s02–s06, s08) — fits cleanly ABOVE painted ch0 (y = 166)
+export const GAUGE = {
+  tankW: 152,
+  tankH: 102,
+  x: 960 - 152,
+  y: 54,
+  baseOffset: 51,
+} as const;
+
+// Enlarged top-center tank gauge for hero proof shot s07 (above shifted ch0 at y = 248)
+export const GAUGE_HERO = {
+  tankW: 280,
+  tankH: 180,
+  x: 960 - 280,
+  y: 54,
+  memShiftY: MEM.s07ShiftY,
+} as const;
+
+// Exact measured geometry of painted bench_tanks.jpg (1920 x 1080)
+export const TANKS = {
+  // Inner front glass compartment bounds
+  leftInnerX: 292,
+  divLeftX: 951,
+  divRightX: 969,
+  divCenterX: 960,
+  rightInnerX: 1628,
+  // Outer glass wall X positions
+  leftOuterX: 272,
+  rightOuterX: 1646,
+  // Vertical bounds
+  backTopY: 208,
+  frontTopY: 270,
+  frontBottomY: 906,
+  // Painted water surface (equal at start)
+  baseWaterY: 465,
+  backWaterY: 392,
+  // Legacy dimensions kept for proportional calculations
+  tankW: 659,
+  tankH: 441,
+  leftX: 292,
+  rightX: 969,
+  topY: 270,
+  // Enlarged circular magnifier lens centered over the divider (leaves wide clear water on both sides!)
+  lensCx: 960,
+  lensCy: 556,
+  lensR: 270,
+} as const;
+
+// Uniform scale & channel offsets of painted membrane_panel.jpg inside magnifier lenses
+export const LENS9_MEM_SCALE = 0.515; // 1080 * 0.515 = 556 px > 540 px lens diameter
+export const LENS9_CHANNELS_DY = [-166, 0, 166] as const; // (218-541, 542-541, 864-541) * 0.515
+export const LENS10_MEM_SCALE = 0.615; // 1080 * 0.615 = 664 px > 650 px lens diameter
+export const LENS10_CHANNELS_DY = [-199, 0, 199] as const; // (218-541, 542-541, 864-541) * 0.615
+
+// s10 dish & enlarged red blood cell magnifier lens
+export const DISH = {
+  cx: 470,
+  cy: 500,
+  r: 255, // 510 px diameter
+  rbcStartSize: 315,
+  rbcEndSize: 248,
+  lensCx: 1320,
+  lensCy: 500,
+  lensR: 325, // 650 px diameter enlarged hero lens
+  lensMemHalfW: 102, // painted membrane_panel.jpg channel mouths span ±105.8 px at scale 0.615
+  ringR: 106, // 212 px diameter equal-drop rings (fits comfortably inside lens beside painted membrane!)
+} as const;
+
+// Deterministic PRNG (Mulberry32)
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function clamp01(x: number): number {
+  return Math.max(0, Math.min(1, x));
+}
+
+export function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function easeInOutCubic(t: number): number {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+export function easeOutCubic(t: number): number {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3);
+}
+
+export function fadeInOut(frame: number, enter: number, exit?: number, fadeFrames = 10): number {
+  const inn = clamp01((frame - enter) / fadeFrames);
+  if (exit === undefined) return easeOutCubic(inn);
+  const out = clamp01((exit - frame) / fadeFrames);
+  return Math.min(easeOutCubic(inn), easeOutCubic(out));
+}
+
+export function assertExact(cond: boolean, message: string): void {
+  if (!cond) throw new Error(`[pf-crossing-the-membrane-1 assertion] ${message}`);
+}
+
+// Non-overlapping circle packing helper for deterministic drop rings
+export interface DropPt {
+  dx: number;
+  dy: number;
+  r: number;
+  kind: "water" | "ion" | "trapped";
+  sign?: "+" | "-";
+}
+
+// Exact s04 / s05_hold enlarged equal-drop circles (radius = 185 px, diameter = 370 px)
+// Flush beside painted membrane_panel.jpg outer faces (x = 800 and x = 1119)
+export const S04_DROP_R = 185;
+export const S04_DROP_CY = 542;
+export const S04_LEFT_DROP_CX = MEM.leftOuter - 190; // 610, flush beside x = 800
+export const S04_RIGHT_DROP_CX = MEM.rightOuter + 190; // 1309, flush beside x = 1119
+
+// Right drop: 10 water spheres (r=16), 0 salt ions — generous spacing, zero overlap
+export const S04_RIGHT_DROP: DropPt[] = [
+  { dx: 0, dy: -115, r: 16, kind: "water" },
+  { dx: -82, dy: -78, r: 16, kind: "water" },
+  { dx: 82, dy: -78, r: 16, kind: "water" },
+  { dx: -36, dy: -32, r: 16, kind: "water" },
+  { dx: 40, dy: -28, r: 16, kind: "water" },
+  { dx: -112, dy: 6, r: 16, kind: "water" },
+  { dx: 112, dy: 10, r: 16, kind: "water" },
+  { dx: -68, dy: 82, r: 16, kind: "water" },
+  { dx: 4, dy: 52, r: 16, kind: "water" },
+  { dx: 68, dy: 86, r: 16, kind: "water" },
+];
+
+// Left drop: 6 water spheres (r=16) + 4 salt ions (r=25, 2+ and 2-) — generous spacing, zero overlap
+export const S04_LEFT_DROP: DropPt[] = [
+  { dx: -66, dy: -66, r: 25, kind: "ion", sign: "+" },
+  { dx: 68, dy: -58, r: 25, kind: "ion", sign: "-" },
+  { dx: -62, dy: 72, r: 25, kind: "ion", sign: "-" },
+  { dx: 68, dy: 70, r: 25, kind: "ion", sign: "+" },
+  { dx: 0, dy: -120, r: 16, kind: "water" },
+  { dx: -116, dy: 4, r: 16, kind: "water" },
+  { dx: -2, dy: -2, r: 16, kind: "water" },
+  { dx: 118, dy: 8, r: 16, kind: "water" },
+  { dx: -4, dy: 122, r: 16, kind: "water" },
+  { dx: 4, dy: -66, r: 16, kind: "water" },
+];
+
+// Verify s04 drop counts and strict non-overlap at module load
+(() => {
+  const rightW = S04_RIGHT_DROP.filter((p) => p.kind === "water").length;
+  const rightI = S04_RIGHT_DROP.filter((p) => p.kind === "ion").length;
+  const leftW = S04_LEFT_DROP.filter((p) => p.kind === "water").length;
+  const leftI = S04_LEFT_DROP.filter((p) => p.kind === "ion").length;
+  const plus = S04_LEFT_DROP.filter((p) => p.sign === "+").length;
+  const minus = S04_LEFT_DROP.filter((p) => p.sign === "-").length;
+  assertExact(rightW === 10 && rightI === 0, `s04 rightDrop expected 10W/0I, got ${rightW}W/${rightI}I`);
+  assertExact(leftW === 6 && leftI === 4, `s04 leftDrop expected 6W/4I, got ${leftW}W/${leftI}I`);
+  assertExact(plus === 2 && minus === 2, `s04 leftDrop expected 2+/2-, got ${plus}+/${minus}-`);
+  const checkDrop = (pts: DropPt[], label: string) => {
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const rad = Math.hypot(a.dx, a.dy) + a.r;
+      assertExact(rad <= S04_DROP_R - 10, `${label}[${i}] too close to edge (${rad.toFixed(1)} > ${S04_DROP_R - 10})`);
+      for (let j = i + 1; j < pts.length; j++) {
+        const b = pts[j];
+        const d = Math.hypot(a.dx - b.dx, a.dy - b.dy);
+        assertExact(d >= a.r + b.r + 10, `${label}[${i}] overlaps [${j}] (${d.toFixed(1)} < ${a.r + b.r + 10})`);
+      }
+    }
+  };
+  checkDrop(S04_RIGHT_DROP, "S04_RIGHT_DROP");
+  checkDrop(S04_LEFT_DROP, "S04_LEFT_DROP");
+})();
+
+// Exact s10 equal-drop rings inside the enlarged 650 px magnifier lens (ring radius = 126 px, diameter = 252 px)
+// Left (cell interior): 12 water + 4 trapped (2 amber ions + 2 larger umber-ochre ovals)
+export const S10_INSIDE_DROP: DropPt[] = [
+  // 2 amber ions (same look as outside salt ions, no label saying "not salt")
+  { dx: -53, dy: -33, r: 16.5, kind: "ion", sign: "+" },
+  { dx: 50, dy: 41, r: 16.5, kind: "ion", sign: "-" },
+  // 2 larger matte umber-ochre ovals
+  { dx: 38, dy: -47, r: 18, kind: "trapped" },
+  { dx: -41, dy: 50, r: 18, kind: "trapped" },
+  // 12 cerulean water spheres (r = 13 px)
+  { dx: 0, dy: -92, r: 13, kind: "water" },
+  { dx: -50, dy: -77, r: 13, kind: "water" },
+  { dx: 80, dy: -38, r: 13, kind: "water" },
+  { dx: -92, dy: -24, r: 13, kind: "water" },
+  { dx: 0, dy: -3, r: 13, kind: "water" },
+  { dx: 89, dy: 9, r: 13, kind: "water" },
+  { dx: -86, dy: 24, r: 13, kind: "water" },
+  { dx: 3, dy: 44, r: 13, kind: "water" },
+  { dx: -77, dy: 65, r: 13, kind: "water" },
+  { dx: 6, dy: 92, r: 13, kind: "water" },
+  { dx: 80, dy: 68, r: 13, kind: "water" },
+  { dx: 44, dy: -6, r: 13, kind: "water" },
+];
+
+// Right (very salty dish water): 8 water + 8 amber salt ions (4+ and 4-)
+export const S10_OUTSIDE_DROP: DropPt[] = [
+  // 8 amber ions (4+, 4-)
+  { dx: -53, dy: -56, r: 16.5, kind: "ion", sign: "+" },
+  { dx: 41, dy: -62, r: 16.5, kind: "ion", sign: "-" },
+  { dx: -68, dy: 6, r: 16.5, kind: "ion", sign: "-" },
+  { dx: 0, dy: -12, r: 16.5, kind: "ion", sign: "+" },
+  { dx: 68, dy: 0, r: 16.5, kind: "ion", sign: "+" },
+  { dx: -53, dy: 59, r: 16.5, kind: "ion", sign: "+" },
+  { dx: 18, dy: 56, r: 16.5, kind: "ion", sign: "-" },
+  { dx: 68, dy: 50, r: 16.5, kind: "ion", sign: "-" },
+  // 8 cerulean water spheres (r = 13 px)
+  { dx: -9, dy: -80, r: 13, kind: "water" },
+  { dx: -83, dy: -33, r: 13, kind: "water" },
+  { dx: 83, dy: -41, r: 13, kind: "water" },
+  { dx: -33, dy: 21, r: 13, kind: "water" },
+  { dx: 36, dy: 15, r: 13, kind: "water" },
+  { dx: -18, dy: 86, r: 13, kind: "water" },
+  { dx: 41, dy: 89, r: 13, kind: "water" },
+  { dx: -92, dy: 38, r: 13, kind: "water" },
+];
+
+// Verify s10 drop assertions at module load
+(() => {
+  const inW = S10_INSIDE_DROP.filter((p) => p.kind === "water").length;
+  const inT = S10_INSIDE_DROP.filter((p) => p.kind === "ion" || p.kind === "trapped").length;
+  const outW = S10_OUTSIDE_DROP.filter((p) => p.kind === "water").length;
+  const outI = S10_OUTSIDE_DROP.filter((p) => p.kind === "ion").length;
+  const outPlus = S10_OUTSIDE_DROP.filter((p) => p.sign === "+").length;
+  const outMinus = S10_OUTSIDE_DROP.filter((p) => p.sign === "-").length;
+  assertExact(inW === 12 && inT === 4, `s10 inside expected 12W/4T, got ${inW}W/${inT}T`);
+  assertExact(outW === 8 && outI === 8, `s10 outside expected 8W/8I, got ${outW}W/${outI}I`);
+  assertExact(outPlus === 4 && outMinus === 4, `s10 outside expected 4+/4-, got ${outPlus}+/${outMinus}-`);
+})();
+
+// Ambient random-walk position generator (identical thermal speed on both sides!)
+export interface AmbientParticle {
+  id: number;
+  baseX: number;
+  baseY: number;
+  vx: number;
+  vy: number;
+  phase: number;
+}
+
+export function makeAmbientParticles(
+  count: number,
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+  seed: number,
+  speedPxPerSec = 58
+): AmbientParticle[] {
+  const rng = mulberry32(seed);
+  const out: AmbientParticle[] = [];
+  for (let i = 0; i < count; i++) {
+    const angle = rng() * Math.PI * 2;
+    out.push({
+      id: i,
+      baseX: lerp(xMin, xMax, rng()),
+      baseY: lerp(yMin, yMax, rng()),
+      vx: Math.cos(angle) * speedPxPerSec,
+      vy: Math.sin(angle) * speedPxPerSec,
+      phase: rng() * Math.PI * 2,
+    });
+  }
+  return out;
+}
+
+// Triangle-wave bounce keeps speed magnitude strictly constant (|v| === speedPxPerSec) everywhere!
+function reflectCoord(x0: number, v: number, t: number, lo: number, hi: number): number {
+  const span = Math.max(1, hi - lo);
+  const period = 2 * span;
+  const raw = ((x0 - lo) + v * t) % period;
+  const pos = raw < 0 ? raw + period : raw;
+  return pos <= span ? lo + pos : hi - (pos - span);
+}
+
+export function sampleAmbientPos(
+  p: AmbientParticle,
+  tSec: number,
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number
+): { x: number; y: number } {
+  return {
+    x: reflectCoord(p.baseX, p.vx, tSec, xMin, xMax),
+    y: reflectCoord(p.baseY, p.vy, tSec, yMin, yMax),
+  };
+}
+
+// Crossing schedule helper for clean, countable channel transits
+export interface CrossingSpec {
+  id: string;
+  dir: "R2L" | "L2R";
+  channelIdx: 0 | 1 | 2;
+  startSec: number;
+  endSec: number;
+  startX?: number;
+  endX?: number;
+}
+
+export function evalCrossingX(c: CrossingSpec, tSec: number): {
+  x: number;
+  visible: boolean;
+  progress: number;
+  completed: boolean;
+} {
+  const sX = c.startX ?? (c.dir === "R2L" ? 1185 : 735);
+  const eX = c.endX ?? (c.dir === "R2L" ? 735 : 1185);
+  if (tSec < c.startSec) return { x: sX, visible: false, progress: 0, completed: false };
+  if (tSec >= c.endSec) return { x: eX, visible: true, progress: 1, completed: true };
+  const p = (tSec - c.startSec) / Math.max(0.001, c.endSec - c.startSec);
+  const e = p * p * (3 - 2 * p); // smoothstep, unhurried
+  return { x: lerp(sX, eX, e), visible: true, progress: p, completed: false };
+}
+
+// Pre-computed exact crossings for s02 (4 left, 4 right — longer unhurried transits)
+export const S02_CROSSINGS: CrossingSpec[] = [
+  { id: "s02-l1", dir: "R2L", channelIdx: 0, startSec: 11.4, endSec: 13.5, startX: 1215, endX: 695 },
+  { id: "s02-r1", dir: "L2R", channelIdx: 1, startSec: 12.1, endSec: 14.2, startX: 705, endX: 1225 },
+  { id: "s02-l2", dir: "R2L", channelIdx: 2, startSec: 13.0, endSec: 15.1, startX: 1215, endX: 695 },
+  { id: "s02-r2", dir: "L2R", channelIdx: 0, startSec: 13.6, endSec: 15.7, startX: 705, endX: 1225 },
+  { id: "s02-l3", dir: "R2L", channelIdx: 1, startSec: 14.4, endSec: 16.5, startX: 1215, endX: 695 },
+  { id: "s02-r3", dir: "L2R", channelIdx: 2, startSec: 14.9, endSec: 17.0, startX: 705, endX: 1225 },
+  { id: "s02-l4", dir: "R2L", channelIdx: 0, startSec: 15.5, endSec: 17.6, startX: 1215, endX: 695 },
+  { id: "s02-r4", dir: "L2R", channelIdx: 1, startSec: 15.8, endSec: 17.9, startX: 705, endX: 1225 },
+];
+
+// Pre-computed exact crossings for s07 (silent 4.5 s proof shot: EXACTLY 6 crossed left, 4 crossed right)
+export const S07_CROSSINGS: CrossingSpec[] = [
+  // 0.0–0.9 s: L#1 finishes (upper)
+  { id: "s07-l1", dir: "R2L", channelIdx: 0, startSec: -0.45, endSec: 0.78, startX: 1215, endX: 685 },
+  // 0.9–1.8 s: L#2 (lower) and R#1 (middle) finish -> 2 left, 1 right
+  { id: "s07-l2", dir: "R2L", channelIdx: 2, startSec: 0.18, endSec: 1.48, startX: 1215, endX: 660 },
+  { id: "s07-r1", dir: "L2R", channelIdx: 1, startSec: 0.28, endSec: 1.62, startX: 705, endX: 1240 },
+  // 1.8–2.7 s: L#3 (middle) and R#2 (upper) finish -> 3 left, 2 right
+  { id: "s07-l3", dir: "R2L", channelIdx: 1, startSec: 1.1, endSec: 2.38, startX: 1215, endX: 640 },
+  { id: "s07-r2", dir: "L2R", channelIdx: 0, startSec: 1.25, endSec: 2.55, startX: 705, endX: 1260 },
+  // 2.7–3.6 s: L#4 (upper), L#5 (lower), R#3 (lower) finish -> 5 left, 3 right
+  { id: "s07-l4", dir: "R2L", channelIdx: 0, startSec: 1.8, endSec: 3.05, startX: 1215, endX: 605 },
+  { id: "s07-l5", dir: "R2L", channelIdx: 2, startSec: 2.1, endSec: 3.38, startX: 1215, endX: 595 },
+  { id: "s07-r3", dir: "L2R", channelIdx: 2, startSec: 2.2, endSec: 3.48, startX: 705, endX: 1285 },
+  // 3.6–4.5 s: L#6 (middle) and R#4 (upper) finish -> 6 left, 4 right
+  { id: "s07-l6", dir: "R2L", channelIdx: 1, startSec: 2.75, endSec: 4.02, startX: 1215, endX: 565 },
+  { id: "s07-r4", dir: "L2R", channelIdx: 0, startSec: 2.9, endSec: 4.18, startX: 705, endX: 1315 },
+];
+
+(() => {
+  const l = S07_CROSSINGS.filter((c) => c.dir === "R2L").length;
+  const r = S07_CROSSINGS.filter((c) => c.dir === "L2R").length;
+  assertExact(l === 6 && r === 4, `s07 crossings expected 6 left / 4 right, got ${l} / ${r}`);
+})();
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== worldParts.tsx =====
+import React from "react";
+import { Img, useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+import {
+  DISH,
+  FONT_FAMILY,
+  GAUGE,
+  GAUGE_HERO,
+  HEAD_YS,
+  MEM,
+  PALETTE,
+  TANKS,
+  clamp01,
+  lerp,
+  mulberry32,
+} from "./constants";
+
+export const ParchmentGround: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("parchment.jpg");
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        backgroundColor: PALETTE.paperBase,
+        overflow: "hidden",
+      }}
+    >
+      {src ? (
+        <Img
+          src={src}
+          style={{ width: 1920, height: 1080, objectFit: "cover", display: "block" }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// Painted membrane_panel.jpg placed as SVG layer (supports optional shiftY for s07 hero gauge)
+export const PaintedMembranePlate: React.FC<{ shiftY?: number }> = ({ shiftY = 0 }) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("membrane_panel.jpg");
+  if (!src) return null;
+  return (
+    <g>
+      {shiftY > 0.5 ? (
+        /* Un-mirrored repeating lipid band (exact 55px pitch, seam at y=0 and y=110) */
+        <SvgImg
+          href={src}
+          x={0}
+          y={shiftY - 110}
+          width={1920}
+          height={1080}
+          preserveAspectRatio="none"
+        />
+      ) : null}
+      <SvgImg
+        href={src}
+        x={0}
+        y={shiftY}
+        width={1920}
+        height={1080}
+        preserveAspectRatio="none"
+      />
+    </g>
+  );
+};
+
+// Optional subtle painted-membrane highlights (oily middle dashed frame / channel outline glow)
+export const PaintedMembraneHighlights: React.FC<{
+  highlightOily?: number;
+  highlightChannels?: number;
+  shiftY?: number;
+}> = ({ highlightOily = 0, highlightChannels = 0, shiftY = 0 }) => (
+  <g transform={`translate(0 ${shiftY})`}>
+    {highlightOily > 0.01 ? (
+      <rect
+        x={MEM.oilyLeft}
+        y={18}
+        width={MEM.oilyRight - MEM.oilyLeft}
+        height={1044}
+        fill={PALETTE.ion}
+        fillOpacity={highlightOily * 0.06}
+        stroke={PALETTE.ionRim}
+        strokeWidth={3.5}
+        strokeDasharray="12 8"
+        opacity={highlightOily * 0.85}
+      />
+    ) : null}
+    {highlightChannels > 0.01 ? (
+      <g opacity={highlightChannels * 0.85}>
+        {MEM.channelsY.map((cy) => (
+          <rect
+            key={`phc-${cy}`}
+            x={MEM.channelLeft - 4}
+            y={cy - MEM.channelOuterH / 2 - 4}
+            width={MEM.channelRight - MEM.channelLeft + 8}
+            height={MEM.channelOuterH + 8}
+            rx={18}
+            fill="none"
+            stroke="#FFF4C9"
+            strokeWidth={5}
+          />
+        ))}
+      </g>
+    ) : null}
+  </g>
+);
+
+// Subtle translucent painted channel lip bands drawn OVER crossing water spheres
+// so spheres clearly pass INSIDE the three painted sage-green channel throats!
+export const PaintedMembraneChannelLips: React.FC<{
+  highlightChannels?: number;
+  shiftY?: number;
+}> = ({ highlightChannels = 0, shiftY = 0 }) => (
+  <g transform={`translate(0 ${shiftY})`}>
+    {MEM.channelsY.map((cy) => {
+      const topLipY = cy - 42;
+      const topWallY = cy - 19;
+      const botWallY = cy + 19;
+      const botLipY = cy + 42;
+      return (
+        <g key={`plip-${cy}`} opacity={0.9}>
+          {/* Upper green wall edge over top edge of sphere */}
+          <rect
+            x={MEM.channelLeft + 10}
+            y={topLipY}
+            width={MEM.channelRight - MEM.channelLeft - 20}
+            height={topWallY - topLipY}
+            rx={6}
+            fill="#A6BCA3"
+            opacity={0.42}
+          />
+          <line
+            x1={MEM.channelLeft + 16}
+            y1={topWallY}
+            x2={MEM.channelRight - 16}
+            y2={topWallY}
+            stroke="#4A6B4B"
+            strokeWidth={2.2}
+            opacity={0.7}
+            strokeLinecap="round"
+          />
+          {/* Lower green wall edge over bottom edge of sphere */}
+          <rect
+            x={MEM.channelLeft + 10}
+            y={botWallY}
+            width={MEM.channelRight - MEM.channelLeft - 20}
+            height={botLipY - botWallY}
+            rx={6}
+            fill="#A6BCA3"
+            opacity={0.42}
+          />
+          <line
+            x1={MEM.channelLeft + 16}
+            y1={botWallY}
+            x2={MEM.channelRight - 16}
+            y2={botWallY}
+            stroke="#4A6B4B"
+            strokeWidth={2.2}
+            opacity={0.7}
+            strokeLinecap="round"
+          />
+          {highlightChannels > 0.01 ? (
+            <rect
+              x={MEM.channelLeft - 4}
+              y={cy - MEM.channelOuterH / 2 - 4}
+              width={MEM.channelRight - MEM.channelLeft + 8}
+              height={MEM.channelOuterH + 8}
+              rx={18}
+              fill="none"
+              stroke="#FFF4C9"
+              strokeWidth={4.5}
+              opacity={highlightChannels * 0.8}
+            />
+          ) : null}
+        </g>
+      );
+    })}
+  </g>
+);
+
+// Cropped, uniformly scaled painted membrane_panel.jpg strip for magnifier lenses (s09, s10, s11)
+// Uses the exact same 3-channel painted membrane as s02–s08 with zero side-background seam!
+export const PaintedMembraneInLens: React.FC<{
+  scale: number;
+  clipId: string;
+}> = ({ scale, clipId }) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("membrane_panel.jpg");
+  if (!src) return null;
+  // Crop source x = 782..1138 (just outside painted channel mouths 788..1131 and lipid heads 800..1119)
+  const clipHalfW = 178 * scale;
+  const imgX = -960 * scale;
+  const imgY = -541 * scale;
+  const imgW = 1920 * scale;
+  const imgH = 1080 * scale;
+  return (
+    <g>
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={-clipHalfW} y={imgY} width={clipHalfW * 2} height={imgH} />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${clipId})`}>
+        <SvgImg
+          href={src}
+          x={imgX}
+          y={imgY}
+          width={imgW}
+          height={imgH}
+          preserveAspectRatio="none"
+        />
+      </g>
+    </g>
+  );
+};
+
+// Matching painted channel lip bands drawn OVER crossing spheres inside magnifier lenses
+export const PaintedMembraneInLensLips: React.FC<{ scale: number }> = ({ scale }) => (
+  <g transform={`scale(${scale}) translate(-960 -541)`}>
+    <PaintedMembraneChannelLips />
+  </g>
+);
+
+// Painted bench_tanks.jpg placed as SVG layer + tiny flat glass cap strip over divider top gap
+export const PaintedTanksPlate: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("bench_tanks.jpg");
+  if (!src) return null;
+  return (
+    <g>
+      <SvgImg href={src} x={0} y={0} width={1920} height={1080} preserveAspectRatio="none" />
+      {/* Continuous glass panel patch over the tiny gap/rounded post just below the divider front rim (y=268..286) */}
+      <rect
+        x={TANKS.divLeftX + 1}
+        y={267}
+        width={TANKS.divRightX - TANKS.divLeftX - 2}
+        height={22}
+        fill="#9DB8B2"
+        opacity={0.94}
+      />
+      <line x1={TANKS.divLeftX + 1} y1={267} x2={TANKS.divLeftX + 1} y2={289} stroke="#5F7E78" strokeWidth={1.8} />
+      <line x1={TANKS.divRightX - 1} y1={267} x2={TANKS.divRightX - 1} y2={289} stroke="#5F7E78" strokeWidth={1.8} />
+      <line x1={TANKS.divLeftX - 1} y1={270} x2={TANKS.divRightX + 1} y2={270} stroke="#6E8C86" strokeWidth={2.5} />
+    </g>
+  );
+};
+
+// Code-drawn watercolor-matched water level adjustments, salt stipple, and starting-level ticks on bench_tanks.jpg
+// When levelDiffPx > 0.5, completely covers the old painted waterlines on BOTH sides with painted-looking glass/water washes
+// so each code water surface is the ONLY visible waterline!
+export const PaintedTankWaterOverlay: React.FC<{
+  levelDiffPx: number; // + rises left & lowers right relative to painted baseWaterY=465
+  saltOpacity?: number;
+  showStartTicks?: boolean;
+}> = ({ levelDiffPx, saltOpacity = 0, showStartTicks = true }) => {
+  const baseY = TANKS.baseWaterY; // 465
+  const backY = TANKS.backWaterY; // 392
+  const leftWaterY = baseY - levelDiffPx;
+  const rightWaterY = baseY + levelDiffPx;
+  const leftBackY = Math.max(TANKS.backTopY + 14, backY - levelDiffPx);
+  const rightBackY = backY + levelDiffPx;
+  const lX = TANKS.leftInnerX + 2; // 294
+  const lEnd = TANKS.divLeftX - 1; // 950
+  const lW = lEnd - lX;
+  const rX = TANKS.divRightX + 1; // 970
+  const rEnd = TANKS.rightInnerX - 2; // 1626
+  const rW = rEnd - rX;
+  const backCornerLX = 392;
+  const backCornerRX = 1526;
+  const maskBlend = clamp01(levelDiffPx / 8);
+
+  // Left watercolor body bottom blends seamlessly into real painted water below old meniscus (y=465)
+  const leftFadeStart = Math.max(leftWaterY + 10, baseY + 42);
+  const leftFadeEnd = leftFadeStart + 90;
+  // Right dry glass covers completely down to rightWaterY (erasing old painted water top y=392..465!)
+  // Start slightly higher (y=362) with feathered top fade so zero horizontal seam shows!
+  const rightDryTop = Math.min(backY - 30, 362);
+  const rightWaterTop = rightBackY;
+  const rightWaterBot = Math.max(rightWaterY + 115, 690);
+
+  return (
+    <g>
+      {levelDiffPx > 0.5 ? (
+        <g opacity={maskBlend}>
+          <defs>
+            {/* Left tank watercolor body gradient matching bench_tanks.jpg */}
+            <linearGradient id="bt-left-water-body" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#B8D2DB" stopOpacity="1" />
+              <stop offset="68%" stopColor="#C4DBDC" stopOpacity="1" />
+              <stop offset="86%" stopColor="#CEE1DF" stopOpacity="0.88" />
+              <stop offset="100%" stopColor="#D4E4E1" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id="bt-left-water-top" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#D5E3E2" stopOpacity="1" />
+              <stop offset="100%" stopColor="#B9D2DC" stopOpacity="1" />
+            </linearGradient>
+            {/* Right tank dry back glass gradient matching bench_tanks.jpg y=280..370 (soft 18 px feather at top!) */}
+            <linearGradient id="bt-right-dry-glass" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#E6E4D6" stopOpacity="0" />
+              <stop offset="10%" stopColor="#E6E4D6" stopOpacity="1" />
+              <stop offset="100%" stopColor="#DFDFD1" stopOpacity="1" />
+            </linearGradient>
+            {/* Right tank side glass wall gradient matching painted right edge (soft 18 px feather at top!) */}
+            <linearGradient id="bt-right-side-glass" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#D3D9CE" stopOpacity="0" />
+              <stop offset="12%" stopColor="#D3D9CE" stopOpacity="1" />
+              <stop offset="100%" stopColor="#C4CFC7" stopOpacity="1" />
+            </linearGradient>
+            {/* Right tank water top surface & gentle tint below lowered waterline */}
+            <linearGradient id="bt-right-water-top" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#CFDCDD" stopOpacity="1" />
+              <stop offset="100%" stopColor="#AFC8D2" stopOpacity="1" />
+            </linearGradient>
+            <linearGradient id="bt-right-water-body" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#AEC8D2" stopOpacity="0.96" />
+              <stop offset="48%" stopColor="#B9D0D6" stopOpacity="0.6" />
+              <stop offset="100%" stopColor="#BFD3D2" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+
+          {/* LEFT TANK (raised): opaque cover over old waterline y=392..465 so ONLY leftWaterY shows! */}
+          <g>
+            {/* Opaque front water body covering old meniscus & blending softly into painted water below */}
+            <rect
+              x={lX}
+              y={leftWaterY}
+              width={lW}
+              height={Math.max(10, leftFadeEnd - leftWaterY)}
+              fill="url(#bt-left-water-body)"
+            />
+            {/* Opaque perspective top surface of raised water */}
+            <polygon
+              points={`${lX},${leftWaterY} ${backCornerLX},${leftBackY} ${lEnd},${leftBackY} ${lEnd},${leftWaterY}`}
+              fill="url(#bt-left-water-top)"
+            />
+            {/* Left side-glass wall wedge above back waterline up to front meniscus */}
+            <polygon
+              points={`${lX},${leftBackY} ${backCornerLX},${leftBackY} ${lX},${leftWaterY}`}
+              fill="#D4DED6"
+              opacity={0.78}
+            />
+            {/* Faint vertical inner back-left glass corner line continuing cleanly through raised water */}
+            <line
+              x1={backCornerLX}
+              y1={leftBackY}
+              x2={backCornerLX}
+              y2={Math.min(baseY + 55, TANKS.frontBottomY - 12)}
+              stroke="#97A8A4"
+              strokeWidth={2.2}
+              opacity={0.48}
+            />
+            {/* Soft vertical sheen along inner left glass edge */}
+            <rect x={lX + 10} y={leftWaterY + 8} width={22} height={Math.max(20, leftFadeStart - leftWaterY)} fill="#FFFFFF" opacity={0.14} />
+            {/* Single crisp raised left waterline meniscus + faint perspective back/side edges */}
+            <line
+              x1={lX}
+              y1={leftWaterY}
+              x2={lEnd}
+              y2={leftWaterY}
+              stroke="#3B6478"
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={lX}
+              y1={leftWaterY}
+              x2={backCornerLX}
+              y2={leftBackY}
+              stroke="#5A7E8E"
+              strokeWidth={2.4}
+              opacity={0.78}
+            />
+            <line
+              x1={backCornerLX}
+              y1={leftBackY}
+              x2={lEnd}
+              y2={leftBackY}
+              stroke="#7E9AA2"
+              strokeWidth={2}
+              opacity={0.75}
+            />
+          </g>
+
+          {/* RIGHT TANK (lowered): opaque painted dry glass completely covers old painted water above rightWaterY! */}
+          <g>
+            {/* Opaque dry back glass pane covering y=374..rightWaterY */}
+            <rect
+              x={rX}
+              y={rightDryTop}
+              width={rW}
+              height={Math.max(0, rightWaterY - rightDryTop + 2)}
+              fill="url(#bt-right-dry-glass)"
+            />
+            {/* Opaque dry right side-glass wall trapezoid matching painted glass */}
+            <polygon
+              points={`${backCornerRX},${rightDryTop} ${rEnd},${rightDryTop} ${rEnd},${rightWaterY + 2} ${backCornerRX},${rightBackY}`}
+              fill="url(#bt-right-side-glass)"
+            />
+            {/* Faint vertical inner back-right glass corner line matching dry wall above y=374 */}
+            <line
+              x1={backCornerRX}
+              y1={rightDryTop}
+              x2={backCornerRX}
+              y2={rightBackY}
+              stroke="#8F9E98"
+              strokeWidth={2.2}
+              opacity={0.62}
+            />
+            {/* Subtle top glass-pane wash below rightWaterY so water blends naturally into painted lower tank */}
+            <rect
+              x={rX}
+              y={rightWaterY}
+              width={rW}
+              height={Math.max(10, rightWaterBot - rightWaterY)}
+              fill="url(#bt-right-water-body)"
+            />
+            {/* Opaque perspective top surface at lowered right level */}
+            <polygon
+              points={`${rX},${rightWaterY} ${rX},${rightWaterTop} ${backCornerRX},${rightWaterTop} ${rEnd},${rightWaterY}`}
+              fill="url(#bt-right-water-top)"
+            />
+            {/* Single crisp lowered right waterline meniscus + faint perspective back/side edges */}
+            <line
+              x1={rX}
+              y1={rightWaterY}
+              x2={rEnd}
+              y2={rightWaterY}
+              stroke="#3B6478"
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={backCornerRX}
+              y1={rightWaterTop}
+              x2={rEnd}
+              y2={rightWaterY}
+              stroke="#5A7E8E"
+              strokeWidth={2.4}
+              opacity={0.78}
+            />
+            <line
+              x1={rX}
+              y1={rightWaterTop}
+              x2={backCornerRX}
+              y2={rightWaterTop}
+              stroke="#7E9AA2"
+              strokeWidth={2}
+              opacity={0.75}
+            />
+          </g>
+        </g>
+      ) : null}
+
+      {/* Fine amber salt stipple inside LEFT tank water ONLY (never crosses divider!) */}
+      {saltOpacity > 0.01 ? (
+        <g opacity={saltOpacity}>
+          {STIPPLE_POINTS.slice(0, 26).map((pt, i) => {
+            const px = lX + 14 + pt.fx * (lW - 28);
+            const py = leftWaterY + 14 + pt.fy * Math.max(12, TANKS.frontBottomY - leftWaterY - 32);
+            return (
+              <circle
+                key={i}
+                cx={px}
+                cy={py}
+                r={pt.r + 1.8}
+                fill={PALETTE.ion}
+                stroke={PALETTE.ionRim}
+                strokeWidth={0.9}
+                opacity={0.86}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+
+      {/* Crisp horizontal charcoal starting-level ticks on outer left & right walls at painted y = 465 */}
+      {showStartTicks ? (
+        <g stroke={PALETTE.ink} strokeWidth={4} strokeLinecap="round">
+          <line x1={TANKS.leftOuterX - 32} y1={baseY} x2={TANKS.leftOuterX} y2={baseY} />
+          <line x1={TANKS.rightOuterX} y1={baseY} x2={TANKS.rightOuterX + 32} y2={baseY} />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// Cerulean water molecule with soft upper-left specular highlight and optional short crossing trail
+export const WaterSphere: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  opacity?: number;
+  countedName?: string;
+  trailDir?: "L" | "R";
+  trailLen?: number;
+  trailOpacity?: number;
+}> = ({ x, y, r = 12, opacity = 0.96, countedName, trailDir, trailLen = 36, trailOpacity = 0.45 }) => (
+  <g transform={`translate(${x} ${y})`} opacity={opacity} data-counted={countedName}>
+    {trailDir && trailOpacity > 0.02 ? (
+      <g opacity={trailOpacity}>
+        <line
+          x1={(trailDir === "L" ? 1 : -1) * r * 0.4}
+          y1={0}
+          x2={(trailDir === "L" ? 1 : -1) * (r * 0.4 + trailLen * 1.05)}
+          y2={0}
+          stroke={PALETTE.water}
+          strokeWidth={Math.max(3, r * 0.52)}
+          strokeLinecap="round"
+          opacity={0.34}
+        />
+        {[0.32, 0.64, 0.94].map((f, i) => {
+          const tx = (trailDir === "L" ? 1 : -1) * (r * 0.4 + trailLen * f);
+          const tr = r * (0.76 - i * 0.2);
+          return (
+            <ellipse
+              key={i}
+              cx={tx}
+              cy={0}
+              rx={tr * 1.5}
+              ry={tr * 0.72}
+              fill={PALETTE.water}
+              opacity={0.82 - i * 0.22}
+            />
+          );
+        })}
+      </g>
+    ) : null}
+    <circle r={r} fill={PALETTE.water} stroke={PALETTE.waterRim} strokeWidth={Math.max(1.2, r * 0.13)} />
+    <ellipse
+      cx={-r * 0.3}
+      cy={-r * 0.32}
+      rx={r * 0.32}
+      ry={r * 0.22}
+      transform="rotate(-28)"
+      fill={PALETTE.waterHighlight}
+      opacity={0.78}
+    />
+  </g>
+);
+
+// Warm amber salt ion with crisp SVG line +/- (never <text> so no tiny-font violation)
+export const SaltIon: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  sign: "+" | "-";
+  opacity?: number;
+  countedName?: string;
+}> = ({ x, y, r = 19, sign, opacity = 0.96, countedName }) => {
+  const arm = r * 0.42;
+  const sw = Math.max(2, r * 0.18);
+  return (
+    <g transform={`translate(${x} ${y})`} opacity={opacity} data-counted={countedName}>
+      <circle r={r} fill={PALETTE.ion} stroke={PALETTE.ionRim} strokeWidth={Math.max(1.2, r * 0.085)} />
+      <line x1={-arm} y1={0} x2={arm} y2={0} stroke={PALETTE.ink} strokeWidth={sw} strokeLinecap="round" />
+      {sign === "+" ? (
+        <line x1={0} y1={-arm} x2={0} y2={arm} stroke={PALETTE.ink} strokeWidth={sw} strokeLinecap="round" />
+      ) : null}
+    </g>
+  );
+};
+
+// Matte umber-ochre trapped dissolved cell particle (s10 only; no label says "not salt")
+export const TrappedOval: React.FC<{
+  x: number;
+  y: number;
+  rx?: number;
+  ry?: number;
+  opacity?: number;
+  countedName?: string;
+}> = ({ x, y, rx = 17, ry = 14, opacity = 0.95, countedName }) => (
+  <g transform={`translate(${x} ${y})`} opacity={opacity} data-counted={countedName}>
+    <ellipse rx={rx} ry={ry} fill={PALETTE.trapped} stroke={PALETTE.trappedRim} strokeWidth={1.6} />
+    <ellipse cx={-rx * 0.25} cy={-ry * 0.28} rx={rx * 0.26} ry={ry * 0.18} fill="#C69C76" opacity={0.45} />
+  </g>
+);
+
+// Horizontal wavy hydrophobic tail path from x0 to x1 centered at y
+function wavyTailPath(x0: number, x1: number, y: number, amp: number, cycles: number, phase: number): string {
+  const steps = 18;
+  const pts: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const x = lerp(x0, x1, t);
+    const dy = Math.sin(t * cycles * Math.PI * 2 + phase) * amp;
+    pts.push(`${i === 0 ? "M" : "L"}${x.toFixed(1)},${(y + dy).toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+// Channel outer waisted hourglass geometry: back fill + front walls so spheres visually pass THROUGH the throat!
+function channelWallPaths(cy: number, xL: number, xR: number, outerH: number, throatH: number) {
+  const midX = (xL + xR) / 2;
+  const oH = outerH / 2;
+  const tH = throatH / 2;
+  const innerPath = [
+    `M${xL},${cy - oH * 0.72}`,
+    `C${xL + 60},${cy - oH * 0.55} ${midX - 55},${cy - tH} ${midX},${cy - tH}`,
+    `C${midX + 55},${cy - tH} ${xR - 60},${cy - oH * 0.55} ${xR},${cy - oH * 0.72}`,
+    `L${xR},${cy + oH * 0.72}`,
+    `C${xR - 60},${cy + oH * 0.55} ${midX + 55},${cy + tH} ${midX},${cy + tH}`,
+    `C${midX - 55},${cy + tH} ${xL + 60},${cy + oH * 0.55} ${xL},${cy + oH * 0.72}`,
+    "Z",
+  ].join(" ");
+
+  const topWall = [
+    `M${xL},${cy - oH}`,
+    `L${xR},${cy - oH}`,
+    `L${xR},${cy - oH * 0.62}`,
+    `C${xR - 58},${cy - oH * 0.52} ${midX + 50},${cy - tH} ${midX},${cy - tH}`,
+    `C${midX - 50},${cy - tH} ${xL + 58},${cy - oH * 0.52} ${xL},${cy - oH * 0.62}`,
+    "Z",
+  ].join(" ");
+
+  const botWall = [
+    `M${xL},${cy + oH}`,
+    `L${xR},${cy + oH}`,
+    `L${xR},${cy + oH * 0.62}`,
+    `C${xR - 58},${cy + oH * 0.52} ${midX + 50},${cy + tH} ${midX},${cy + tH}`,
+    `C${midX - 50},${cy + tH} ${xL + 58},${cy + oH * 0.52} ${xL},${cy + oH * 0.62}`,
+    "Z",
+  ].join(" ");
+
+  return { innerPath, topWall, botWall };
+}
+
+// Membrane BACK layer: oily wash, hydrophobic wavy tails, cream-ivory heads, and channel inner wash
+export const MembraneBack: React.FC<{ highlightOily?: number; highlightChannels?: number }> = ({
+  highlightOily = 0,
+  highlightChannels = 0,
+}) => (
+  <g>
+    {/* Oily middle band wash */}
+    <rect
+      x={MEM.oilyLeft}
+      y={MEM.top}
+      width={MEM.oilyRight - MEM.oilyLeft}
+      height={MEM.bottom - MEM.top}
+      fill={PALETTE.oilyWash}
+      opacity={0.9 + highlightOily * 0.1}
+    />
+    {highlightOily > 0.01 ? (
+      <rect
+        x={MEM.oilyLeft}
+        y={MEM.top}
+        width={MEM.oilyRight - MEM.oilyLeft}
+        height={MEM.bottom - MEM.top}
+        fill="none"
+        stroke={PALETTE.ionRim}
+        strokeWidth={3}
+        strokeDasharray="10 8"
+        opacity={highlightOily * 0.75}
+      />
+    ) : null}
+
+    {/* Wavy tails (two tails per head, spanning halfway from each head into oily middle) */}
+    {HEAD_YS.map((y, idx) => (
+      <g key={y} stroke={PALETTE.tail} strokeWidth={2.5} fill="none" strokeLinecap="round">
+        {/* Left leaflet twin tails */}
+        <path d={wavyTailPath(MEM.oilyLeft, MEM.cx - 8, y - 4.5, 2.8, 2.5, idx * 0.7)} />
+        <path d={wavyTailPath(MEM.oilyLeft, MEM.cx - 8, y + 4.5, 2.8, 2.5, idx * 0.7 + 1.4)} />
+        {/* Right leaflet twin tails */}
+        <path d={wavyTailPath(MEM.oilyRight, MEM.cx + 8, y - 4.5, 2.8, 2.5, idx * 0.7 + 0.6)} />
+        <path d={wavyTailPath(MEM.oilyRight, MEM.cx + 8, y + 4.5, 2.8, 2.5, idx * 0.7 + 2.0)} />
+      </g>
+    ))}
+
+    {/* Cream-ivory phospholipid heads */}
+    {HEAD_YS.map((y) => (
+      <g key={`h-${y}`}>
+        <circle cx={MEM.leftHeadX} cy={y} r={MEM.headR} fill={PALETTE.head} stroke={PALETTE.headRim} strokeWidth={1.5} />
+        <circle cx={MEM.rightHeadX} cy={y} r={MEM.headR} fill={PALETTE.head} stroke={PALETTE.headRim} strokeWidth={1.5} />
+      </g>
+    ))}
+
+    {/* Channel inner wash (behind crossing spheres) */}
+    {MEM.channelsY.map((cy) => {
+      const { innerPath } = channelWallPaths(cy, MEM.channelLeft, MEM.channelRight, MEM.channelOuterH, MEM.channelThroatH);
+      return (
+        <path
+          key={`ci-${cy}`}
+          d={innerPath}
+          fill={PALETTE.channelInner}
+          stroke="none"
+          opacity={0.94 + highlightChannels * 0.06}
+        />
+      );
+    })}
+  </g>
+);
+
+// Membrane FRONT layer: sage-green protein water channel walls (drawn OVER crossing spheres!)
+export const MembraneFront: React.FC<{ highlightChannels?: number }> = ({ highlightChannels = 0 }) => (
+  <g>
+    {MEM.channelsY.map((cy) => {
+      const { topWall, botWall } = channelWallPaths(
+        cy,
+        MEM.channelLeft,
+        MEM.channelRight,
+        MEM.channelOuterH,
+        MEM.channelThroatH
+      );
+      return (
+        <g key={`cw-${cy}`}>
+          <path d={topWall} fill={PALETTE.channel} stroke={PALETTE.channelRim} strokeWidth={2.5} strokeLinejoin="round" />
+          <path d={botWall} fill={PALETTE.channel} stroke={PALETTE.channelRim} strokeWidth={2.5} strokeLinejoin="round" />
+          {highlightChannels > 0.01 ? (
+            <>
+              <path
+                d={topWall}
+                fill="none"
+                stroke="#FFF5D6"
+                strokeWidth={3.5}
+                opacity={highlightChannels * 0.7}
+                strokeLinejoin="round"
+              />
+              <path
+                d={botWall}
+                fill="none"
+                stroke="#FFF5D6"
+                strokeWidth={3.5}
+                opacity={highlightChannels * 0.7}
+                strokeLinejoin="round"
+              />
+            </>
+          ) : null}
+        </g>
+      );
+    })}
+  </g>
+);
+
+// Compact membrane inside magnifier lens (s09, s10, s11) — unrotated vertical orientation!
+export const MiniMembraneBack: React.FC<{
+  cx: number;
+  cy: number;
+  halfW: number;
+  halfH: number;
+  channelsDy: readonly number[];
+  throatH?: number;
+  outerH?: number;
+  headR?: number;
+}> = ({ cx, cy, halfW, halfH, channelsDy, throatH = 26, outerH = 54, headR = 7 }) => {
+  const oilyL = cx - halfW + headR * 2;
+  const oilyR = cx + halfW - headR * 2;
+  const headYs: number[] = [];
+  for (let dy = -halfH + headR * 1.6; dy <= halfH - headR * 1.6; dy += headR * 2.15) {
+    const insideChan = channelsDy.some((cd) => Math.abs(dy - cd) < outerH * 0.56);
+    if (!insideChan) headYs.push(cy + dy);
+  }
+  return (
+    <g>
+      <rect x={oilyL} y={cy - halfH} width={oilyR - oilyL} height={halfH * 2} fill={PALETTE.oilyWash} opacity={0.92} />
+      {headYs.map((y, idx) => (
+        <g key={y} stroke={PALETTE.tail} strokeWidth={1.8} fill="none" strokeLinecap="round">
+          <path d={wavyTailPath(oilyL, cx - 2, y - 2.6, 1.8, 1.5, idx * 0.6)} />
+          <path d={wavyTailPath(oilyL, cx - 2, y + 2.6, 1.8, 1.5, idx * 0.6 + 1.1)} />
+          <path d={wavyTailPath(oilyR, cx + 2, y - 2.6, 1.8, 1.5, idx * 0.6 + 0.5)} />
+          <path d={wavyTailPath(oilyR, cx + 2, y + 2.6, 1.8, 1.5, idx * 0.6 + 1.6)} />
+          <circle cx={cx - halfW + headR} cy={y} r={headR} fill={PALETTE.head} stroke={PALETTE.headRim} strokeWidth={1.1} />
+          <circle cx={cx + halfW - headR} cy={y} r={headR} fill={PALETTE.head} stroke={PALETTE.headRim} strokeWidth={1.1} />
+        </g>
+      ))}
+      {channelsDy.map((cd) => {
+        const { innerPath } = channelWallPaths(cy + cd, cx - halfW - 3, cx + halfW + 3, outerH, throatH);
+        return <path key={cd} d={innerPath} fill={PALETTE.channelInner} />;
+      })}
+    </g>
+  );
+};
+
+export const MiniMembraneFront: React.FC<{
+  cx: number;
+  cy: number;
+  halfW: number;
+  channelsDy: readonly number[];
+  throatH?: number;
+  outerH?: number;
+}> = ({ cx, cy, halfW, channelsDy, throatH = 26, outerH = 54 }) => (
+  <g>
+    {channelsDy.map((cd) => {
+      const { topWall, botWall } = channelWallPaths(cy + cd, cx - halfW - 3, cx + halfW + 3, outerH, throatH);
+      return (
+        <g key={cd}>
+          <path d={topWall} fill={PALETTE.channel} stroke={PALETTE.channelRim} strokeWidth={1.8} strokeLinejoin="round" />
+          <path d={botWall} fill={PALETTE.channel} stroke={PALETTE.channelRim} strokeWidth={1.8} strokeLinejoin="round" />
+        </g>
+      );
+    })}
+  </g>
+);
+
+// Salt stipple positions inside left tank (deterministic scatter, no columns!)
+const STIPPLE_POINTS = (() => {
+  const rng = mulberry32(7717);
+  return Array.from({ length: 42 }, () => ({
+    fx: 0.08 + 0.84 * rng(),
+    fy: 0.08 + 0.84 * rng(),
+    r: 2.3 + rng() * 1.4,
+  }));
+})();
+
+// Shared joined glass tanks renderer (used for full tanks AND top-center gauge)
+export const JoinedTanks: React.FC<{
+  x: number;
+  y: number;
+  tankW: number;
+  tankH: number;
+  levelDiffPx: number; // + rises left, - falls right (relative to midline)
+  saltOpacity?: number;
+  strokeWidth?: number;
+  showDividerChannels?: boolean;
+  showSheen?: boolean;
+  backdrop?: boolean;
+}> = ({
+  x,
+  y,
+  tankW,
+  tankH,
+  levelDiffPx,
+  saltOpacity = 0,
+  strokeWidth = 4,
+  showDividerChannels = true,
+  showSheen = true,
+  backdrop = true,
+}) => {
+  const midX = x + tankW;
+  const totalW = tankW * 2;
+  const midY = y + tankH * 0.5;
+  const leftWaterY = midY - levelDiffPx;
+  const rightWaterY = midY + levelDiffPx;
+  const divHalf = Math.max(4, tankW * 0.028);
+  const tickLen = tankW > 260 ? 22 : 16;
+
+  return (
+    <g>
+      {/* Subtle parchment/cream backing so gauge reads crisply */}
+      {backdrop ? (
+        <rect x={x} y={y} width={totalW} height={tankH} rx={4} fill={PALETTE.pillBg} opacity={0.86} />
+      ) : null}
+
+      {/* Left water fill */}
+      <rect
+        x={x}
+        y={leftWaterY}
+        width={tankW - divHalf}
+        height={y + tankH - leftWaterY}
+        fill={PALETTE.water}
+        opacity={0.32}
+      />
+      <line
+        x1={x}
+        y1={leftWaterY}
+        x2={midX - divHalf}
+        y2={leftWaterY}
+        stroke={PALETTE.waterRim}
+        strokeWidth={Math.max(2, strokeWidth * 0.65)}
+      />
+
+      {/* Right water fill */}
+      <rect
+        x={midX + divHalf}
+        y={rightWaterY}
+        width={tankW - divHalf}
+        height={y + tankH - rightWaterY}
+        fill={PALETTE.water}
+        opacity={0.32}
+      />
+      <line
+        x1={midX + divHalf}
+        y1={rightWaterY}
+        x2={x + totalW}
+        y2={rightWaterY}
+        stroke={PALETTE.waterRim}
+        strokeWidth={Math.max(2, strokeWidth * 0.65)}
+      />
+
+      {/* Fine amber salt stipple on LEFT tank ONLY (exact same 18 specks in every tank/scene!) */}
+      {saltOpacity > 0.01 ? (
+        <g opacity={saltOpacity}>
+          {STIPPLE_POINTS.slice(0, 18).map((pt, i) => {
+            const px = x + 6 + pt.fx * (tankW - divHalf - 12);
+            const py = leftWaterY + 8 + pt.fy * Math.max(4, y + tankH - leftWaterY - 14);
+            const speckR = tankW >= 400 ? pt.r + 1.4 : tankW >= 260 ? pt.r + 0.7 : pt.r;
+            return (
+              <circle
+                key={i}
+                cx={px}
+                cy={py}
+                r={speckR}
+                fill={PALETTE.ion}
+                stroke={PALETTE.ionRim}
+                strokeWidth={0.7}
+                opacity={0.86}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+
+      {/* Vertical cream-and-sage dividing strip */}
+      <rect
+        x={midX - divHalf}
+        y={y + 2}
+        width={divHalf * 2}
+        height={tankH - 4}
+        fill={PALETTE.head}
+        stroke={PALETTE.headRim}
+        strokeWidth={1.5}
+      />
+      {showDividerChannels ? (
+        <>
+          {[0.32, 0.56, 0.8].map((frac) => (
+            <rect
+              key={frac}
+              x={midX - divHalf - 1.5}
+              y={y + tankH * frac - Math.max(3, tankH * 0.02)}
+              width={divHalf * 2 + 3}
+              height={Math.max(6, tankH * 0.04)}
+              rx={2}
+              fill={PALETTE.channel}
+              stroke={PALETTE.channelRim}
+              strokeWidth={1.2}
+            />
+          ))}
+        </>
+      ) : null}
+
+      {/* Glass sheen strips */}
+      {showSheen ? (
+        <>
+          <rect x={x + tankW * 0.07} y={y + 10} width={Math.max(6, tankW * 0.05)} height={tankH - 22} fill="#FFFFFF" opacity={0.22} rx={3} />
+          <rect x={midX + tankW * 0.07} y={y + 10} width={Math.max(6, tankW * 0.05)} height={tankH - 22} fill="#FFFFFF" opacity={0.22} rx={3} />
+        </>
+      ) : null}
+
+      {/* Outer crisp charcoal tank walls (open top rim + thick sides & floor) */}
+      <path
+        d={`M${x},${y} L${x},${y + tankH} L${x + totalW},${y + tankH} L${x + totalW},${y}`}
+        fill="none"
+        stroke={PALETTE.ink}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <line x1={x} y1={y} x2={x + totalW} y2={y} stroke={PALETTE.ink} strokeWidth={Math.max(1.5, strokeWidth * 0.4)} opacity={0.35} />
+
+      {/* Flat starting-level ticks on outer walls */}
+      <line x1={x - tickLen} y1={midY} x2={x} y2={midY} stroke={PALETTE.ink} strokeWidth={3} strokeLinecap="round" />
+      <line x1={x + totalW} y1={midY} x2={x + totalW + tickLen} y2={midY} stroke={PALETTE.ink} strokeWidth={3} strokeLinecap="round" />
+    </g>
+  );
+};
+
+// Convenience wrapper for the top-center gauge in full-membrane scenes (s02–s08)
+export const TopGauge: React.FC<{
+  levelDiffPx: number;
+  saltOpacity?: number;
+  opacity?: number;
+  hero?: boolean;
+}> = ({
+  levelDiffPx,
+  saltOpacity = 0,
+  opacity = 1,
+  hero = false,
+}) => (
+  <g opacity={opacity}>
+    <JoinedTanks
+      x={hero ? GAUGE_HERO.x : GAUGE.x}
+      y={hero ? GAUGE_HERO.y : GAUGE.y}
+      tankW={hero ? GAUGE_HERO.tankW : GAUGE.tankW}
+      tankH={hero ? GAUGE_HERO.tankH : GAUGE.tankH}
+      levelDiffPx={levelDiffPx}
+      saltOpacity={saltOpacity}
+      strokeWidth={hero ? 4 : 3.5}
+    />
+  </g>
+);
+
+// Dish salt stipple (deterministic ring outside the red blood cell)
+const DISH_SALT_SPECKS = Array.from({ length: 34 }, (_, i) => {
+  const angle = (i / 34) * Math.PI * 2 + (i % 3) * 0.14;
+  const dist = 185 + ((i * 53) % 68);
+  return { dx: Math.cos(angle) * dist, dy: Math.sin(angle) * dist, r: 3.2 + (i % 3) * 0.9 };
+});
+
+export const SaltyDish: React.FC<{ cx?: number; cy?: number; r?: number; opacity?: number }> = ({
+  cx = DISH.cx,
+  cy = DISH.cy,
+  r = DISH.r,
+  opacity = 1,
+}) => (
+  <g opacity={opacity}>
+    <circle cx={cx} cy={cy} r={r} fill={PALETTE.pillBg} opacity={0.9} />
+    <circle cx={cx} cy={cy} r={r} fill={PALETTE.water} opacity={0.32} />
+    {/* Outer dish stipple */}
+    {DISH_SALT_SPECKS.map((s, i) => (
+      <circle
+        key={i}
+        cx={cx + s.dx}
+        cy={cy + s.dy}
+        r={s.r}
+        fill={PALETTE.ion}
+        stroke={PALETTE.ionRim}
+        strokeWidth={0.9}
+        opacity={0.82}
+      />
+    ))}
+    {/* Subtle glass sheen arc */}
+    <path
+      d={`M${cx - r * 0.72},${cy - r * 0.45} A${r * 0.85},${r * 0.85} 0 0,1 ${cx + r * 0.4},${cy - r * 0.75}`}
+      fill="none"
+      stroke="#FFFFFF"
+      strokeWidth={10}
+      strokeLinecap="round"
+      opacity={0.28}
+    />
+    {/* Double rim: translucent inner sheen + crisp charcoal outer */}
+    <circle cx={cx} cy={cy} r={r - 3} fill="none" stroke="#FFFFFF" strokeWidth={6} opacity={0.35} />
+    <circle cx={cx} cy={cy} r={r} fill="none" stroke={PALETTE.ink} strokeWidth={4} />
+  </g>
+);
+
+// Helper to build a smooth, even, blunt-lobed scalloped contour around the RBC ellipse (N=16 scallops)
+const RBC_SCALLOP_LOBES = 16;
+
+function rbcScallopNorm(theta: number): number {
+  // 2nd-harmonic subtraction broadens peaks into short blunt bumps while keeping troughs smoothly rounded
+  // Derivative factor (1 - 0.64 cos(u)) >= 0.36 everywhere -> strictly monotonic, zero spikes or cusps
+  const u = RBC_SCALLOP_LOBES * theta;
+  const w = Math.cos(u) - 0.16 * Math.cos(2 * u); // [-1.16, +0.84]
+  return (w + 1.16) / 2.0; // 0 = valley, 1 = broad blunt bump
+}
+
+function buildRbcScallopPath(size: number, scallopT: number): string {
+  const rx = size * 0.484;
+  const ry = size * 0.474;
+  const valleyDepth = size * 0.048 * scallopT; // ~11.9 px depth at size=248 (clear even on phone, short & blunt)
+  const crestOffset = size * 0.004 * scallopT; // keep crests inside real painted rbc_ox.png edge pixels
+  const steps = RBC_SCALLOP_LOBES * 12;
+  const parts: string[] = [];
+  for (let i = 0; i < steps; i++) {
+    const theta = (i / steps) * Math.PI * 2;
+    const norm = rbcScallopNorm(theta);
+    const dr = -crestOffset - (1 - norm) * valleyDepth;
+    const x = Math.cos(theta) * (rx + dr);
+    const y = Math.sin(theta) * (ry + dr);
+    parts.push(`${i === 0 ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`);
+  }
+  parts.push("Z");
+  return parts.join(" ");
+}
+
+// Painted RGBA red blood cell with ~2 screen px alpha-edge trim + edge green-spill removal in code (no repaint!)
+export const RedBloodCell: React.FC<{
+  cx: number;
+  cy: number;
+  size: number; // visible diameter in px (315 -> 248 in s10)
+  shrinkT?: number; // 0..1 gentle inward dimple darkening + even blunt scalloped edge as cell shrinks
+}> = ({ cx, cy, size, shrinkT = 0 }) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("rbc_ox.png");
+  if (!src) return null;
+  // Visible bbox in rbc_ox.png (1312 x 1199): x 156..1140 (w=984), y 115..1077 (h=962), center (648, 596)
+  // Scale ~0.345 means ~6.5 source px = ~2.2 screen px eroded off the alpha edge to remove the dark keying line.
+  const scale = size / 984;
+  const scallopT = clamp01(shrinkT);
+  const dimpleDarken = scallopT * 0.24;
+  const showScallop = scallopT > 0.005;
+  const scallopPath = showScallop ? buildRbcScallopPath(size, scallopT) : "";
+  const rx = size * 0.484;
+  const ry = size * 0.474;
+  const valleyDepth = size * 0.048 * scallopT;
+  const crestOffset = size * 0.004 * scallopT;
+
+  return (
+    <g transform={`translate(${cx} ${cy})`}>
+      <defs>
+        <filter id="rbc-clean-edge" x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
+          {/* Erode ~2.2 screen px (6.5 source px) off alpha edge to remove dark keying line & outer fringe */}
+          <feMorphology operator="erode" radius="6.5" in="SourceAlpha" result="erodedRaw" />
+          <feGaussianBlur in="erodedRaw" stdDeviation="0.8" result="erodedBlur" />
+          <feComponentTransfer in="erodedBlur" result="eroded">
+            <feFuncA type="linear" slope="3.0" intercept="-0.65" />
+          </feComponentTransfer>
+          {/* Remove green spill on the outer edge band by clamping G toward B */}
+          <feMorphology operator="erode" radius="12" in="SourceAlpha" result="innerMask" />
+          <feColorMatrix
+            in="SourceGraphic"
+            type="matrix"
+            values="1 0 0 0 0  0 0.72 0.28 0 0  0 0 1 0 0  0 0 0 1 0"
+            result="despilled"
+          />
+          <feComposite in="despilled" in2="eroded" operator="in" result="despilledTrim" />
+          <feComposite in="SourceGraphic" in2="innerMask" operator="in" result="innerClean" />
+          <feMerge>
+            <feMergeNode in="despilledTrim" />
+            <feMergeNode in="innerClean" />
+          </feMerge>
+        </filter>
+        <radialGradient id="rbc-dimple-shade" cx="48%" cy="48%" r="42%">
+          <stop offset="0%" stopColor="#5C0908" stopOpacity={dimpleDarken} />
+          <stop offset="60%" stopColor="#7A0E0C" stopOpacity={dimpleDarken * 0.5} />
+          <stop offset="100%" stopColor="#7A0E0C" stopOpacity={0} />
+        </radialGradient>
+        {showScallop ? (
+          <>
+            <clipPath id="rbc-scallop-clip">
+              <path d={scallopPath} />
+            </clipPath>
+            <linearGradient id="rbc-scallop-rim" x1="15%" y1="15%" x2="85%" y2="85%">
+              <stop offset="0%" stopColor="#F55B40" stopOpacity={0.62 * scallopT} />
+              <stop offset="48%" stopColor="#C91B10" stopOpacity={0.45 * scallopT} />
+              <stop offset="100%" stopColor="#850B08" stopOpacity={0.68 * scallopT} />
+            </linearGradient>
+            <linearGradient id="rbc-scallop-edge" x1="15%" y1="15%" x2="85%" y2="85%">
+              <stop offset="0%" stopColor="#B81D12" stopOpacity={0.82 * scallopT} />
+              <stop offset="50%" stopColor="#94120B" stopOpacity={0.85 * scallopT} />
+              <stop offset="100%" stopColor="#630806" stopOpacity={0.88 * scallopT} />
+            </linearGradient>
+          </>
+        ) : null}
+      </defs>
+
+      {/* Painted red blood cell cutout, cleanly clipped to the smooth scalloped contour as it shrinks */}
+      <g clipPath={showScallop ? "url(#rbc-scallop-clip)" : undefined}>
+        <g transform={`scale(${scale})`} filter="url(#rbc-clean-edge)">
+          <SvgImg href={src} x={-648} y={-596} width={1312} height={1199} preserveAspectRatio="none" />
+        </g>
+
+        {dimpleDarken > 0.005 ? (
+          <ellipse cx={-size * 0.02} cy={size * 0.01} rx={size * 0.29} ry={size * 0.26} fill="url(#rbc-dimple-shade)" />
+        ) : null}
+
+        {/* Drawn in code over the cutout: soft shaded inward valley creases + painted bevel along each blunt bump */}
+        {showScallop ? (
+          <g>
+            {/* Subtle inward pucker shading at each of the 16 troughs */}
+            {Array.from({ length: RBC_SCALLOP_LOBES }, (_, k) => {
+              const theta = ((k + 0.5) / RBC_SCALLOP_LOBES) * Math.PI * 2;
+              const cosT = Math.cos(theta);
+              const sinT = Math.sin(theta);
+              const rOuter = -crestOffset - valleyDepth;
+              const x0 = cosT * (rx + rOuter + 1.5);
+              const y0 = sinT * (ry + rOuter + 1.5);
+              const len = size * 0.082 * (0.45 + 0.55 * scallopT);
+              const x1 = cosT * (rx + rOuter - len);
+              const y1 = sinT * (ry + rOuter - len);
+              return (
+                <g key={`v-${k}`}>
+                  <line
+                    x1={x0}
+                    y1={y0}
+                    x2={x1}
+                    y2={y1}
+                    stroke="#6B0A08"
+                    strokeWidth={Math.max(2, size * 0.026)}
+                    strokeLinecap="round"
+                    opacity={0.2 * scallopT}
+                  />
+                  <line
+                    x1={x0}
+                    y1={y0}
+                    x2={lerp(x0, x1, 0.58)}
+                    y2={lerp(y0, y1, 0.58)}
+                    stroke="#5A0706"
+                    strokeWidth={Math.max(1.2, size * 0.012)}
+                    strokeLinecap="round"
+                    opacity={0.34 * scallopT}
+                  />
+                </g>
+              );
+            })}
+
+            {/* Soft rounded rim bevel hugging the scalloped lobes */}
+            <path
+              d={scallopPath}
+              fill="none"
+              stroke="url(#rbc-scallop-rim)"
+              strokeWidth={Math.max(3, size * 0.028)}
+              strokeLinejoin="round"
+            />
+
+            {/* Subtle warm coral highlight dots on upper-left blunt bump tips matching rbc_ox.png lighting */}
+            {Array.from({ length: RBC_SCALLOP_LOBES }, (_, k) => {
+              const theta = (k / RBC_SCALLOP_LOBES) * Math.PI * 2;
+              const light = Math.cos(theta + 2.3); // peak near upper-left (~228 deg)
+              if (light <= 0.15) return null;
+              const bx = Math.cos(theta) * (rx - crestOffset - size * 0.022);
+              const by = Math.sin(theta) * (ry - crestOffset - size * 0.022);
+              const rotDeg = (theta * 180) / Math.PI + 90;
+              return (
+                <ellipse
+                  key={`h-${k}`}
+                  cx={bx}
+                  cy={by}
+                  rx={size * 0.024}
+                  ry={size * 0.011}
+                  transform={`rotate(${rotDeg.toFixed(1)} ${bx.toFixed(2)} ${by.toFixed(2)})`}
+                  fill="#FFB6A2"
+                  opacity={light * 0.42 * scallopT}
+                />
+              );
+            })}
+          </g>
+        ) : null}
+      </g>
+
+      {/* Crisp thin deep-crimson outer contour drawn over the scalloped edge so bumps read cleanly on dish water */}
+      {showScallop ? (
+        <path
+          d={scallopPath}
+          fill="none"
+          stroke="url(#rbc-scallop-edge)"
+          strokeWidth={2.0}
+          strokeLinejoin="round"
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// Pill label rendered OUTSIDE any camera transform so fontSize is ALWAYS exact (46 px default, 38 px secondary).
+export const PillLabel: React.FC<{
+  x: number;
+  y: number;
+  children: React.ReactNode;
+  opacity?: number;
+  fontSize?: number;
+  align?: "left" | "center" | "right";
+  bgOpacity?: number;
+  fixedNumberReason?: string;
+  paddingX?: number;
+  paddingY?: number;
+}> = ({
+  x,
+  y,
+  children,
+  opacity = 1,
+  fontSize = 46,
+  align = "center",
+  bgOpacity = 0.93,
+  fixedNumberReason,
+  paddingX = 20,
+  paddingY = 8,
+}) => {
+  if (opacity <= 0.01) return null;
+  const transform =
+    align === "center"
+      ? "translate(-50%, -50%)"
+      : align === "right"
+        ? "translate(-100%, -50%)"
+        : "translate(0%, -50%)";
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform,
+        opacity,
+        fontFamily: FONT_FAMILY,
+        fontSize,
+        fontWeight: 600,
+        lineHeight: 1.12,
+        color: PALETTE.ink,
+        backgroundColor: `rgba(247, 241, 227, ${bgOpacity})`,
+        border: `1.5px solid rgba(43, 38, 35, 0.22)`,
+        borderRadius: 12,
+        padding: `${paddingY}px ${paddingX}px`,
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+        boxSizing: "border-box",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// Thin charcoal leader line with small anchor dot (SVG overlay)
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity?: number;
+  color?: string;
+}> = ({ x1, y1, x2, y2, opacity = 1, color = PALETTE.ink }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={2.5} strokeLinecap="round" />
+      <circle cx={x2} cy={y2} r={5} fill={color} />
+    </g>
+  );
+};
+
+// Choice card for s05_hold / s06 (sized comfortably for 46 px text)
+export const ChoiceCard: React.FC<{
+  x: number;
+  y: number;
+  label: string;
+  opacity?: number;
+  tintSage?: number; // 0 = cream pill, 1 = sage tint #DCE6DF
+  width?: number;
+}> = ({ x, y, label, opacity = 1, tintSage = 0, width = 390 }) => {
+  if (opacity <= 0.01) return null;
+  const r = Math.round(lerp(247, 220, tintSage));
+  const g = Math.round(lerp(241, 230, tintSage));
+  const b = Math.round(lerp(227, 223, tintSage));
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height: 86,
+        transform: "translate(-50%, -50%)",
+        opacity,
+        backgroundColor: `rgba(${r}, ${g}, ${b}, 0.96)`,
+        border: `3px solid ${PALETTE.ink}`,
+        borderRadius: 16,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontFamily: FONT_FAMILY,
+        fontSize: 46,
+        fontWeight: 600,
+        color: PALETTE.ink,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {label}
+    </div>
+  );
+};
+
+// Thick chevron arrowhead helper
+export const ArrowHead: React.FC<{
+  x: number;
+  y: number;
+  angleDeg: number;
+  size?: number;
+  color?: string;
+  strokeWidth?: number;
+  opacity?: number;
+}> = ({ x, y, angleDeg, size = 16, color = PALETTE.ink, strokeWidth = 4, opacity = 1 }) => (
+  <g transform={`translate(${x} ${y}) rotate(${angleDeg})`} opacity={opacity}>
+    <path
+      d={`M${-size},${-size * 0.62} L0,0 L${-size},${size * 0.62}`}
+      fill="none"
+      stroke={color}
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </g>
+);
+
+// Helper for full-frame stage wrapper
+export const PaperStage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <div
+    id="stemhop-stage"
+    style={{
+      position: "relative",
+      width: 1920,
+      height: 1080,
+      overflow: "hidden",
+      backgroundColor: PALETTE.paperBase,
+      fontFamily: FONT_FAMILY,
+    }}
+  >
+    <ParchmentGround />
+    {children}
+  </div>
+);
+
+export const FullSvg: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <svg
+    width={1920}
+    height={1080}
+    viewBox="0 0 1920 1080"
+    style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+  >
+    {children}
+  </svg>
+);
+
+// Shared s01->s09->s11 tank level mapping (painted bench_tanks.jpg water height scale)
+export function tankLevelFromGauge(gaugeDeltaPx: number): number {
+  return (gaugeDeltaPx / 40) * 92;
+}
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  DISH,
+  FONT_FAMILY,
+  GAUGE,
+  GAUGE_HERO,
+  LENS10_CHANNELS_DY,
+  LENS10_MEM_SCALE,
+  LENS9_CHANNELS_DY,
+  LENS9_MEM_SCALE,
+  MEM,
+  PALETTE,
+  S02_CROSSINGS,
+  S04_DROP_CY,
+  S04_DROP_R,
+  S04_LEFT_DROP,
+  S04_LEFT_DROP_CX,
+  S04_RIGHT_DROP,
+  S04_RIGHT_DROP_CX,
+  S07_CROSSINGS,
+  S10_INSIDE_DROP,
+  S10_OUTSIDE_DROP,
+  TANKS,
+  assertExact,
+  clamp01,
+  easeInOutCubic,
+  easeOutCubic,
+  evalCrossingX,
+  fadeInOut,
+  lerp,
+  makeAmbientParticles,
+  mulberry32,
+  sampleAmbientPos,
+  type CrossingSpec,
+} from "./constants";
+import {
+  ArrowHead,
+  ChoiceCard,
+  FullSvg,
+  LeaderLine,
+  PaintedMembraneChannelLips,
+  PaintedMembraneHighlights,
+  PaintedMembraneInLens,
+  PaintedMembraneInLensLips,
+  PaintedMembranePlate,
+  PaintedTankWaterOverlay,
+  PaintedTanksPlate,
+  PaperStage,
+  PillLabel,
+  RedBloodCell,
+  SaltIon,
+  SaltyDish,
+  TopGauge,
+  TrappedOval,
+  WaterSphere,
+  tankLevelFromGauge,
+} from "./worldParts";
+
+// Shared deterministic bulk particle populations (identical thermal speed on both sides!)
+// Kept clear of painted membrane_panel.jpg outer faces (x = 800 and x = 1119)
+const LEFT_WATER_POOL = makeAmbientParticles(16, 140, 765, 160, 940, 101, 56);
+const RIGHT_WATER_POOL = makeAmbientParticles(22, 1155, 1780, 160, 940, 202, 56);
+const LEFT_WATER_PURE = makeAmbientParticles(22, 140, 765, 160, 940, 303, 56);
+const LEFT_IONS_POOL: Array<{ p: ReturnType<typeof makeAmbientParticles>[number]; sign: "+" | "-" }> =
+  makeAmbientParticles(6, 180, 735, 190, 910, 404, 34).map((p, i) => ({
+    p,
+    sign: i % 2 === 0 ? "+" : "-",
+  }));
+
+// Verify ion charge neutrality in ambient pool
+assertExact(
+  LEFT_IONS_POOL.filter((i) => i.sign === "+").length ===
+    LEFT_IONS_POOL.filter((i) => i.sign === "-").length,
+  "LEFT_IONS_POOL must have equal + and - ions"
+);
+
+// Helper to draw ambient water molecules keeping clear of channel centerlines when desired
+const BulkWaterLayer: React.FC<{
+  tSec: number;
+  pool: ReturnType<typeof makeAmbientParticles>;
+  xMin: number;
+  xMax: number;
+  yMin?: number;
+  yMax?: number;
+  r?: number;
+  opacity?: number;
+}> = ({ tSec, pool, xMin, xMax, yMin = 240, yMax = 880, r = 12, opacity = 0.94 }) => (
+  <g opacity={opacity}>
+    {pool.map((pt) => {
+      const pos = sampleAmbientPos(pt, tSec, xMin, xMax, yMin, yMax);
+      return <WaterSphere key={pt.id} x={pos.x} y={pos.y} r={r} />;
+    })}
+  </g>
+);
+
+// Salt grains falling into upper-left painted tank in s01 (deterministic natural scatter, no columns)
+const S01_GRAINS = (() => {
+  const rng = mulberry32(5521);
+  return Array.from({ length: 24 }, (_, i) => ({
+    id: i,
+    startX: 520 + rng() * 210,
+    startY: 160 + rng() * 65,
+    endX: 390 + rng() * 480,
+    endY: 505 + rng() * 265,
+    delay: rng() * 0.75,
+    r: 4.5 + rng() * 2.5,
+  }));
+})();
+
+// ------------------------------------------------------------------ s01 (hook: painted joined tanks on bench)
+const s01: React.FC = () => {
+  const { frame, fps, sec, at, durationInFrames } = useScene();
+  const tPure = at("pure water");
+  const tSame = at("exact same level");
+  const tSalt = at("salt goes into");
+  const tCannot = at("cannot cross");
+  const tQuestion = at("which side climbs");
+
+  const saltProgress = clamp01((sec - tSalt / fps) / 2.6);
+  const stippleOp = easeInOutCubic(clamp01((sec - (tSalt / fps + 0.9)) / 1.8));
+  const levelBeamOp = fadeInOut(frame, tSame - 4, tSalt - 2, 10);
+  const levelBeamP = easeOutCubic(clamp01((sec - tSame / fps + 0.1) / 0.85));
+  const disperseP = clamp01((sec - (tSalt / fps + 0.8)) / 2.2);
+  const divHiOp = fadeInOut(frame, tCannot - 4, tQuestion + 12, 10);
+  const qOp = fadeInOut(frame, tQuestion - 6, undefined, 10);
+  // Gentle documentary push-in onto the painted tanks across the hook (1.0 -> 1.06)
+  const hookZoom = lerp(1.0, 1.06, easeInOutCubic(clamp01(sec / 9.5)));
+  const qScale = qOp > 0.01 ? lerp(0.75, 1.0, qOp) : 0.75;
+  const zX = (wx: number) => 960 + (wx - 960) * hookZoom;
+  const zY = (wy: number) => 520 + (wy - 520) * hookZoom;
+
+  return (
+    <PaperStage>
+      <FullSvg>
+        <g transform={`translate(960 520) scale(${hookZoom}) translate(-960 -520)`}>
+          <PaintedTanksPlate />
+          <PaintedTankWaterOverlay levelDiffPx={0} saltOpacity={stippleOp} showStartTicks />
+
+          {/* Soft amber salt-dissolving bloom inside left painted tank water only (never crosses divider) */}
+          {disperseP > 0.01 ? (
+            <defs>
+              <radialGradient id="s01-salt-cloud" cx="50%" cy="38%" r="58%">
+                <stop offset="0%" stopColor={PALETTE.ion} stopOpacity={Math.min(0.24, disperseP * 0.3)} />
+                <stop offset="100%" stopColor={PALETTE.ion} stopOpacity={0} />
+              </radialGradient>
+            </defs>
+          ) : null}
+          {disperseP > 0.01 ? (
+            <rect
+              x={TANKS.leftInnerX + 2}
+              y={TANKS.baseWaterY + 2}
+              width={TANKS.divLeftX - TANKS.leftInnerX - 4}
+              height={TANKS.frontBottomY - TANKS.baseWaterY - 4}
+              fill="url(#s01-salt-cloud)"
+            />
+          ) : null}
+
+          {/* Highlight divider strip cleanly on "cannot cross the divider" */}
+          {divHiOp > 0.01 ? (
+            <rect
+              x={TANKS.divLeftX - 5}
+              y={TANKS.frontTopY - 2}
+              width={TANKS.divRightX - TANKS.divLeftX + 10}
+              height={TANKS.frontBottomY - TANKS.frontTopY + 18}
+              rx={4}
+              fill="none"
+              stroke={PALETTE.ink}
+              strokeWidth={4.5}
+              opacity={divHiOp * 0.85}
+            />
+          ) : null}
+
+          {/* Clear horizontal level comparison line sweeping across both painted tanks on "exact same level" */}
+          {levelBeamOp > 0.01 ? (
+            <g opacity={levelBeamOp}>
+              <line
+                x1={960 - 670 * levelBeamP}
+                y1={TANKS.baseWaterY}
+                x2={960 + 670 * levelBeamP}
+                y2={TANKS.baseWaterY}
+                stroke={PALETTE.ink}
+                strokeWidth={5}
+                strokeDasharray="16 10"
+                strokeLinecap="round"
+              />
+            </g>
+          ) : null}
+
+          {/* Pinch of amber salt grains dropping into upper-left painted tank only */}
+          {saltProgress > 0 && saltProgress < 1 ? (
+            <g>
+              {S01_GRAINS.map((g) => {
+                const p = clamp01((sec - tSalt / fps - g.delay) / 1.5);
+                if (p <= 0 || p >= 1) return null;
+                const e = easeInOutCubic(p);
+                const x = lerp(g.startX, g.endX, e);
+                const y = lerp(g.startY, g.endY, e * e * 0.65 + e * 0.35);
+                return (
+                  <circle
+                    key={g.id}
+                    cx={x}
+                    cy={y}
+                    r={g.r + 1.5}
+                    fill={PALETTE.ion}
+                    stroke={PALETTE.ionRim}
+                    strokeWidth={1.3}
+                    opacity={Math.min(1, p * 4) * Math.min(1, (1 - p) * 2.5)}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Expanding soft amber dispersion rings in left tank water as salt dissolves */}
+          {disperseP > 0 && disperseP < 1 ? (
+            <g>
+              <circle
+                cx={620}
+                cy={555}
+                r={24 + disperseP * 210}
+                fill="none"
+                stroke={PALETTE.ion}
+                strokeWidth={4.5}
+                opacity={(1 - disperseP) * 0.58}
+              />
+              <circle
+                cx={545}
+                cy={635}
+                r={16 + Math.max(0, disperseP - 0.18) * 195}
+                fill="none"
+                stroke={PALETTE.ionRim}
+                strokeWidth={3.5}
+                opacity={Math.max(0, 1 - disperseP * 1.15) * 0.44}
+              />
+            </g>
+          ) : null}
+
+          {/* Crisp charcoal question mark resting between the two flat water surfaces */}
+          {qOp > 0.01 ? (
+            <g opacity={qOp} transform={`translate(960 ${392 - qOp * 8}) scale(${qScale})`}>
+              <circle r={44} fill={PALETTE.pillBg} stroke={PALETTE.ink} strokeWidth={3.5} opacity={0.96} />
+              <text
+                x={0}
+                y={22}
+                textAnchor="middle"
+                fontFamily={FONT_FAMILY}
+                fontSize={70}
+                fontWeight={700}
+                fill={PALETTE.ink}
+              >
+                ?
+              </text>
+            </g>
+          ) : null}
+        </g>
+
+        {/* Leader lines tracked cleanly to zoomed painted tank features */}
+        {/* "Salt added left" touches the amber salt inside the left tank once salt reaches water */}
+        <LeaderLine
+          x1={470}
+          y1={148}
+          x2={zX(590)}
+          y2={zY(535)}
+          opacity={fadeInOut(frame, tSalt + 24, durationInFrames)}
+        />
+        {/* "Divider" points straight down to touch the top of the dividing strip at x = 960 */}
+        <LeaderLine
+          x1={960}
+          y1={164}
+          x2={zX(960)}
+          y2={zY(TANKS.frontTopY + 4)}
+          opacity={fadeInOut(frame, tCannot - 2, tQuestion - 4)}
+        />
+        {/* "Same level" touches the right outer-wall starting tick */}
+        <LeaderLine
+          x1={1545}
+          y1={150}
+          x2={zX(TANKS.rightOuterX + 26)}
+          y2={zY(TANKS.baseWaterY)}
+          opacity={fadeInOut(frame, tSame, durationInFrames)}
+        />
+      </FullSvg>
+
+      {/* Both tanks labeled "Pure water" on the quiet bench front below tank */}
+      <PillLabel x={625} y={982} opacity={fadeInOut(frame, tPure, tSalt + 6)}>
+        Pure water
+      </PillLabel>
+      <PillLabel x={1295} y={982} opacity={fadeInOut(frame, tPure, tQuestion - 4)}>
+        Pure water
+      </PillLabel>
+      <PillLabel x={1560} y={118} opacity={fadeInOut(frame, tSame, durationInFrames)}>
+        Same level
+      </PillLabel>
+      <PillLabel x={465} y={118} opacity={fadeInOut(frame, tSalt, durationInFrames)}>
+        Salt added left
+      </PillLabel>
+      <PillLabel x={960} y={118} opacity={fadeInOut(frame, tCannot - 2, tQuestion - 4)}>
+        Divider
+      </PillLabel>
+    </PaperStage>
+  );
+};
+
+// ------------------------------------------------------------------ title_card
+const title_card: React.FC = () => <BrandTitle />;
+
+// ------------------------------------------------------------------ s02 (zoom straight into painted vertical membrane)
+const s02: React.FC = () => {
+  const { frame, sec, at, durationInFrames } = useScene();
+  const tSelect = at("selectively permeable");
+  const tChannels = at("protein water channels");
+  const tTooLarge = at("drawn far too large");
+  const tBump = at("bump randomly");
+  const tEqual = at("cross both ways equally");
+
+  // Smooth zoom-in opening right on frame 0 (first second already moves, continuous painted look!)
+  const zoomP = easeOutCubic(clamp01(frame / 48));
+  const worldScale = lerp(0.92, 1.0, zoomP);
+
+  // Subtle ambient motion speed increases from calm drift to steady darting on "bump randomly"
+  const activeTime = sec < tBump / 30 ? sec * 0.65 : (tBump / 30) * 0.65 + (sec - tBump / 30) * 1.1;
+
+  const leftDone = S02_CROSSINGS.filter((c) => c.dir === "R2L" && evalCrossingX(c, sec).completed).length;
+  const rightDone = S02_CROSSINGS.filter((c) => c.dir === "L2R" && evalCrossingX(c, sec).completed).length;
+  assertExact(S02_CROSSINGS.filter((c) => c.dir === "R2L").length === 4, "s02 left crossings must equal 4");
+  assertExact(S02_CROSSINGS.filter((c) => c.dir === "L2R").length === 4, "s02 right crossings must equal 4");
+  void leftDone;
+  void rightDone;
+
+  const hiChan = fadeInOut(frame, tChannels - 8, tTooLarge + 10, 12);
+
+  return (
+    <PaperStage>
+      <FullSvg>
+        <g transform={`translate(960 540) scale(${worldScale}) translate(-960 -540)`}>
+          <PaintedMembranePlate />
+          <PaintedMembraneHighlights highlightChannels={hiChan} />
+
+          {/* Ambient pure water on BOTH sides (identical count & thermal speed) */}
+          <BulkWaterLayer tSec={activeTime} pool={LEFT_WATER_PURE} xMin={140} xMax={755} yMin={170} yMax={940} r={11.5} opacity={0.82} />
+          <BulkWaterLayer tSec={activeTime + 3.2} pool={RIGHT_WATER_POOL} xMin={1165} xMax={1780} yMin={170} yMax={940} r={11.5} opacity={0.82} />
+
+          {/* Scheduled equal crossings: 4 R2L + 4 L2R — large with short trails through exact painted channels */}
+          {S02_CROSSINGS.map((c) => {
+            const st = evalCrossingX(c, sec);
+            if (!st.visible) return null;
+            const trailOp = st.completed ? 0 : 0.58;
+            return (
+              <WaterSphere
+                key={c.id}
+                x={st.x}
+                y={MEM.channelsY[c.channelIdx]}
+                r={15}
+                trailDir={c.dir === "R2L" ? "L" : "R"}
+                trailLen={46}
+                trailOpacity={trailOp}
+              />
+            );
+          })}
+
+          <PaintedMembraneChannelLips highlightChannels={hiChan} />
+        </g>
+
+        {/* Top-center tank gauge (stays completely flat, sits cleanly ABOVE ch0 at y=166!) */}
+        <TopGauge levelDiffPx={0} saltOpacity={0} />
+
+        {/* Leader line to lower painted sage channel */}
+        <LeaderLine
+          x1={1240}
+          y1={945}
+          x2={1110}
+          y2={890}
+          opacity={fadeInOut(frame, tChannels, tEqual + 10)}
+        />
+      </FullSvg>
+
+      <PillLabel x={400} y={118} opacity={fadeInOut(frame, tSelect, tTooLarge + 10)}>
+        Selectively permeable
+      </PillLabel>
+      <PillLabel x={1500} y={118} opacity={fadeInOut(frame, tTooLarge, durationInFrames)}>
+        Drawn far too large
+      </PillLabel>
+      <PillLabel x={1435} y={950} opacity={fadeInOut(frame, tChannels, tEqual + 10)}>
+        Protein water channels
+      </PillLabel>
+      <PillLabel x={400} y={950} opacity={fadeInOut(frame, tEqual, durationInFrames)}>
+        Equal crossings
+      </PillLabel>
+    </PaperStage>
+  );
+};
+
+// ------------------------------------------------------------------ s03 (salt ions rebound off oily middle & channel mouth)
+const S03_CROSSINGS: CrossingSpec[] = [
+  { id: "s03-w1", dir: "R2L", channelIdx: 0, startSec: 1.4, endSec: 2.8 },
+  { id: "s03-w2", dir: "L2R", channelIdx: 2, startSec: 2.6, endSec: 4.1 },
+  { id: "s03-w3", dir: "R2L", channelIdx: 2, startSec: 5.0, endSec: 6.5 },
+  { id: "s03-w4", dir: "L2R", channelIdx: 0, startSec: 6.6, endSec: 8.1 },
+  { id: "s03-w5", dir: "R2L", channelIdx: 1, startSec: 13.0, endSec: 14.4 },
+  { id: "s03-w6", dir: "L2R", channelIdx: 0, startSec: 13.6, endSec: 15.0 },
+  { id: "s03-w7", dir: "R2L", channelIdx: 2, startSec: 14.2, endSec: 15.6 },
+];
+
+const s03: React.FC = () => {
+  const { frame, fps, sec, at, durationInFrames } = useScene();
+  const tStir = at("now stir salt");
+  const tIons = at("ions");
+  const tBounce = at("bounce off");
+  const tOily = at("oily middle");
+  const tNoWay = at("no other way across");
+  const tTrapped = at("stay trapped");
+
+  const saltEnter = easeOutCubic(clamp01((sec - tStir / fps) / 2.2));
+  const ionOpacity = easeOutCubic(clamp01((sec - tIons / fps + 0.8) / 1.4));
+
+  // EXACT rebound demo for Ion A (large amber ion reaches oily middle edge x = 855 at y = 379, lingers, rebounds slowly!)
+  const ionAR = 28;
+  const ionAPeakCenterX = MEM.oilyLeft - ionAR; // right edge = 855 EXACTLY!
+  assertExact(ionAPeakCenterX + ionAR === 855, `ionA peakRightEdge must be 855, got ${ionAPeakCenterX + ionAR}`);
+  const ionAStart = tBounce / fps - 0.75; // ~6.09 s
+  const ionAHit = ionAStart + 1.05; // ~7.14 s (right as "bounce off" finishes)
+  const ionAHoldEnd = ionAHit + 0.52; // ~7.66 s (held cleanly against oily middle)
+  const ionAEnd = ionAHoldEnd + 1.55; // ~9.21 s (unhurried rebound, total contact+rebound > 2.0 s!)
+
+  let ionAX = 580 - Math.sin((ionAStart - sec) * 0.85) * 10;
+  let rippleA = 0;
+  let ionASqX = 1;
+  let ionASqY = 1;
+  let ionATrailOp = 0;
+  if (sec >= ionAStart && sec < ionAHit) {
+    const p = easeInOutCubic((sec - ionAStart) / (ionAHit - ionAStart));
+    ionAX = lerp(580, ionAPeakCenterX, p);
+  } else if (sec >= ionAHit && sec < ionAHoldEnd) {
+    const hp = (sec - ionAHit) / (ionAHoldEnd - ionAHit);
+    ionAX = ionAPeakCenterX;
+    const sq = Math.sin(hp * Math.PI);
+    ionASqX = 1 - 0.09 * sq;
+    ionASqY = 1 + 0.09 * sq;
+    rippleA = hp * 0.38;
+  } else if (sec >= ionAHoldEnd && sec < ionAEnd) {
+    const p = easeOutCubic((sec - ionAHoldEnd) / (ionAEnd - ionAHoldEnd));
+    ionAX = lerp(ionAPeakCenterX, 575, p);
+    rippleA = 0.38 + p * 0.62;
+    ionATrailOp = Math.sin(clamp01(p * 1.15) * Math.PI) * 0.85;
+  } else if (sec >= ionAEnd) {
+    ionAX = 575 - Math.sin((sec - ionAEnd) * 0.9) * 14;
+  }
+
+  // EXACT rebound demo for Ion B (large amber ion reaches middle painted channel mouth x = 788 at y = 542, lingers, rebounds slowly!)
+  const ionBR = 28;
+  const ionBPeakCenterX = MEM.channelLeft - ionBR; // right edge = 788 EXACTLY!
+  assertExact(ionBPeakCenterX + ionBR === 788, `ionB peakRightEdge must be 788, got ${ionBPeakCenterX + ionBR}`);
+  const ionBStart = tNoWay / fps - 0.78; // ~9.64 s
+  const ionBHit = ionBStart + 1.0; // ~10.64 s
+  const ionBHoldEnd = ionBHit + 0.52; // ~11.16 s (held cleanly at channel mouth)
+  const ionBEnd = ionBHoldEnd + 1.55; // ~12.71 s (unhurried rebound, total contact+rebound > 2.0 s!)
+
+  let ionBX = 580 + Math.sin((ionBStart - sec) * 0.85) * 10;
+  let rippleB = 0;
+  let ionBSqX = 1;
+  let ionBSqY = 1;
+  let ionBTrailOp = 0;
+  if (sec >= ionBStart && sec < ionBHit) {
+    const p = easeInOutCubic((sec - ionBStart) / (ionBHit - ionBStart));
+    ionBX = lerp(580, ionBPeakCenterX, p);
+  } else if (sec >= ionBHit && sec < ionBHoldEnd) {
+    const hp = (sec - ionBHit) / (ionBHoldEnd - ionBHit);
+    ionBX = ionBPeakCenterX;
+    const sq = Math.sin(hp * Math.PI);
+    ionBSqX = 1 - 0.09 * sq;
+    ionBSqY = 1 + 0.09 * sq;
+    rippleB = hp * 0.38;
+  } else if (sec >= ionBHoldEnd && sec < ionBEnd) {
+    const p = easeOutCubic((sec - ionBHoldEnd) / (ionBEnd - ionBHoldEnd));
+    ionBX = lerp(ionBPeakCenterX, 575, p);
+    rippleB = 0.38 + p * 0.62;
+    ionBTrailOp = Math.sin(clamp01(p * 1.15) * Math.PI) * 0.85;
+  } else if (sec >= ionBEnd) {
+    ionBX = 575 + Math.sin((sec - ionBEnd) * 1.0) * 14;
+  }
+
+  // Assert zero ion crossings in s03 and keep all 6 ions (3+, 3-) visible together from salt entry
+  assertExact(ionAX + ionAR <= 855.01 && ionBX + ionBR <= 788.01, "Salt ions must never cross membrane");
+  const ambientIonOp = saltEnter * Math.max(0.25, ionOpacity) * 0.78;
+  const ionAOp =
+    sec < ionAStart - 0.6 ? ambientIonOp : lerp(ambientIonOp, 1, clamp01((sec - (ionAStart - 0.6)) / 0.4));
+  const ionBOp =
+    sec < ionBStart - 0.6 ? ambientIonOp : lerp(ambientIonOp, 1, clamp01((sec - (ionBStart - 0.6)) / 0.4));
+  assertExact(
+    LEFT_IONS_POOL.slice(0, 4).filter((i) => i.sign === "+").length + 1 === 3 &&
+      LEFT_IONS_POOL.slice(0, 4).filter((i) => i.sign === "-").length + 1 === 3,
+    "s03 must always have 3+ and 3- salt ions on the left"
+  );
+
+  const hiOily = fadeInOut(frame, tOily - 10, tNoWay + 15, 12);
+  const chanBHi = rippleB > 0 && rippleB < 1 ? Math.sin(rippleB * Math.PI) * 0.85 : 0;
+
+  return (
+    <PaperStage>
+      <FullSvg>
+        <PaintedMembranePlate />
+        <PaintedMembraneHighlights highlightOily={hiOily} />
+
+        {/* Left & right water molecules */}
+        <BulkWaterLayer tSec={sec + 1.2} pool={LEFT_WATER_POOL} xMin={140} xMax={755} yMin={170} yMax={940} r={11.5} opacity={0.82} />
+        <BulkWaterLayer tSec={sec + 4.4} pool={RIGHT_WATER_POOL} xMin={1165} xMax={1780} yMin={170} yMax={940} r={11.5} opacity={0.82} />
+
+        {/* Scheduled water crossings (still slips both ways!) */}
+        {S03_CROSSINGS.map((c) => {
+          const st = evalCrossingX(c, sec);
+          if (!st.visible) return null;
+          return (
+            <WaterSphere
+              key={c.id}
+              x={st.x}
+              y={MEM.channelsY[c.channelIdx]}
+              r={15}
+              trailDir={c.dir === "R2L" ? "L" : "R"}
+              trailLen={42}
+              trailOpacity={st.completed ? 0 : 0.55}
+            />
+          );
+        })}
+
+        {/* Ambient left-side salt ions kept clear of hero rebound lanes (x <= 500) so all 6 ions (3+, 3-) read unmistakably */}
+        <g opacity={ambientIonOp}>
+          {LEFT_IONS_POOL.slice(0, 4).map((item, idx) => {
+            const pos = sampleAmbientPos(item.p, sec * 0.65 + idx, 210, 495, 210, 880);
+            return <SaltIon key={idx} x={pos.x} y={pos.y} r={18.5} sign={item.sign} />;
+          })}
+        </g>
+
+        <PaintedMembraneChannelLips highlightChannels={chanBHi} />
+
+        {/* Local amber edge flash where Ion A hits the oily middle (x = 855) */}
+        {rippleA > 0 && rippleA < 1 ? (
+          <g opacity={Math.sin(rippleA * Math.PI) * 0.92}>
+            <line
+              x1={MEM.oilyLeft}
+              y1={MEM.gapCenterY - 46}
+              x2={MEM.oilyLeft}
+              y2={MEM.gapCenterY + 46}
+              stroke={PALETTE.ionRim}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Ion A rebound off oily middle (y = 379, x = 855) with bold held ripple & recoil trail */}
+        <g>
+          {rippleA > 0 && rippleA < 1 ? (
+            <>
+              <circle
+                cx={MEM.oilyLeft}
+                cy={MEM.gapCenterY}
+                r={22 + rippleA * 96}
+                fill="none"
+                stroke={PALETTE.pillBg}
+                strokeWidth={11}
+                opacity={(1 - rippleA * 0.85) * 0.75}
+              />
+              <circle
+                cx={MEM.oilyLeft}
+                cy={MEM.gapCenterY}
+                r={22 + rippleA * 96}
+                fill="none"
+                stroke={PALETTE.ion}
+                strokeWidth={6}
+                opacity={(1 - rippleA * 0.85) * 0.98}
+              />
+              <circle
+                cx={MEM.oilyLeft}
+                cy={MEM.gapCenterY}
+                r={12 + Math.max(0, rippleA - 0.1) * 72}
+                fill="none"
+                stroke={PALETTE.ionRim}
+                strokeWidth={4.5}
+                opacity={Math.max(0, 1 - rippleA * 1.05) * 0.92}
+              />
+              <circle
+                cx={MEM.oilyLeft}
+                cy={MEM.gapCenterY}
+                r={6 + Math.max(0, rippleA - 0.22) * 52}
+                fill="none"
+                stroke={PALETTE.ion}
+                strokeWidth={3.5}
+                opacity={Math.max(0, 1 - rippleA * 1.1) * 0.85}
+              />
+            </>
+          ) : null}
+          {ionATrailOp > 0.02 ? (
+            <g opacity={ionATrailOp}>
+              {[0.38, 0.7, 1.0].map((f, i) => (
+                <ellipse
+                  key={i}
+                  cx={ionAX + ionAR + 18 + f * 58}
+                  cy={MEM.gapCenterY}
+                  rx={14 - i * 3}
+                  ry={7 - i * 1.5}
+                  fill={PALETTE.ion}
+                  opacity={0.7 - i * 0.2}
+                />
+              ))}
+            </g>
+          ) : null}
+          <g transform={`translate(${ionAX} ${MEM.gapCenterY}) scale(${ionASqX} ${ionASqY})`}>
+            <SaltIon x={0} y={0} r={ionAR} sign="+" opacity={ionAOp} />
+          </g>
+        </g>
+
+        {/* Ion B rebound off middle painted channel mouth (x = 788, y = 542) with bold held ripple & recoil trail */}
+        <g>
+          {rippleB > 0 && rippleB < 1 ? (
+            <>
+              <circle
+                cx={MEM.channelLeft}
+                cy={MEM.channelsY[1]}
+                r={22 + rippleB * 92}
+                fill="none"
+                stroke={PALETTE.pillBg}
+                strokeWidth={11}
+                opacity={(1 - rippleB * 0.85) * 0.75}
+              />
+              <circle
+                cx={MEM.channelLeft}
+                cy={MEM.channelsY[1]}
+                r={22 + rippleB * 92}
+                fill="none"
+                stroke={PALETTE.channelRim}
+                strokeWidth={6}
+                opacity={(1 - rippleB * 0.85) * 0.96}
+              />
+              <circle
+                cx={MEM.channelLeft}
+                cy={MEM.channelsY[1]}
+                r={12 + Math.max(0, rippleB - 0.1) * 70}
+                fill="none"
+                stroke={PALETTE.ion}
+                strokeWidth={4.5}
+                opacity={Math.max(0, 1 - rippleB * 1.05) * 0.92}
+              />
+              <circle
+                cx={MEM.channelLeft}
+                cy={MEM.channelsY[1]}
+                r={6 + Math.max(0, rippleB - 0.22) * 50}
+                fill="none"
+                stroke={PALETTE.channel}
+                strokeWidth={3.5}
+                opacity={Math.max(0, 1 - rippleB * 1.1) * 0.85}
+              />
+            </>
+          ) : null}
+          {ionBTrailOp > 0.02 ? (
+            <g opacity={ionBTrailOp}>
+              {[0.38, 0.7, 1.0].map((f, i) => (
+                <ellipse
+                  key={i}
+                  cx={ionBX + ionBR + 18 + f * 58}
+                  cy={MEM.channelsY[1]}
+                  rx={14 - i * 3}
+                  ry={7 - i * 1.5}
+                  fill={PALETTE.ion}
+                  opacity={0.7 - i * 0.2}
+                />
+              ))}
+            </g>
+          ) : null}
+          <g transform={`translate(${ionBX} ${MEM.channelsY[1]}) scale(${ionBSqX} ${ionBSqY})`}>
+            <SaltIon x={0} y={0} r={ionBR} sign="-" opacity={ionBOp} />
+          </g>
+        </g>
+
+        <TopGauge levelDiffPx={0} saltOpacity={saltEnter} />
+
+        {/* Short horizontal leader line to oily middle — NEVER crosses a channel! */}
+        <LeaderLine
+          x1={1185}
+          y1={379}
+          x2={995}
+          y2={379}
+          opacity={fadeInOut(frame, tOily, tTrapped + 10)}
+        />
+      </FullSvg>
+
+      <PillLabel x={400} y={118} opacity={fadeInOut(frame, tIons, durationInFrames)}>
+        Salt ions
+      </PillLabel>
+      <PillLabel x={1195} y={379} align="left" opacity={fadeInOut(frame, tOily, tTrapped + 10)}>
+        Oily middle
+      </PillLabel>
+      <PillLabel x={400} y={950} opacity={fadeInOut(frame, tNoWay, durationInFrames)}>
+        Salt cannot cross
+      </PillLabel>
+    </PaperStage>
+  );
+};
+
+// ------------------------------------------------------------------ s04 (enlarged equal-drop comparison: 10 water vs 6 water + 4 salt ions)
+const LEFT_DROP_CX = S04_LEFT_DROP_CX;
+const RIGHT_DROP_CX = S04_RIGHT_DROP_CX;
+const DROP_CY = S04_DROP_CY;
+const DROP_R = S04_DROP_R; // 185 px radius = 370 px diameter
+
+const s04: React.FC = () => {
+  const { frame, sec, at, durationInFrames } = useScene();
+  const tEqual = at("compare two equal");
+  const tRight = at("on the right");
+  const tLeft = at("on the left");
+  const tOnlySix = at("only six");
+  const tMoreSalt = at("far more salt");
+
+  const ringOp = fadeInOut(frame, tEqual, undefined, 16);
+  // Pulse both circles gently once on "Far more salt is shown here than in real cells"
+  const pulseP = clamp01((sec - tMoreSalt / 30) / 1.2);
+  const pulseScale = pulseP > 0 && pulseP < 1 ? 1 + 0.055 * Math.sin(pulseP * Math.PI) : 1;
+
+  // Guided sequential counting rings synced to spoken words!
+  const rightHiP = easeOutCubic(clamp01((sec - tRight / 30) / 0.95));
+  const leftIonHiP = easeOutCubic(clamp01((sec - (tLeft / 30 + 0.5)) / 0.95));
+  const leftWaterHiP = easeOutCubic(clamp01((sec - tOnlySix / 30) / 0.85));
+
+  // Background particles fade slightly as motion pauses so the equal-drop circles read unmistakably
+  const bgOp = lerp(0.9, 0.22, easeInOutCubic(clamp01((frame - tEqual) / 24)));
+  const pauseT = Math.min(sec, tEqual / 30 + 0.6);
+
+  return (
+    <PaperStage>
+      <FullSvg>
+        <PaintedMembranePlate />
+
+        {/* Quiet paused background particles outside the enlarged drop rings */}
+        <BulkWaterLayer tSec={pauseT} pool={LEFT_WATER_POOL} xMin={120} xMax={390} yMin={170} yMax={940} r={11} opacity={bgOp} />
+        <BulkWaterLayer tSec={pauseT + 2.1} pool={RIGHT_WATER_POOL} xMin={1530} xMax={1800} yMin={170} yMax={940} r={11} opacity={bgOp} />
+
+        {/* Two identical 370 px dashed circles pressed flush against opposite faces of membrane */}
+        <g opacity={ringOp}>
+          {/* Left drop (salty): 6 water + 4 salt ions (2+, 2-) */}
+          <g transform={`translate(${LEFT_DROP_CX} ${DROP_CY}) scale(${pulseScale})`}>
+            <circle r={DROP_R} fill={PALETTE.pillBg} opacity={0.9} />
+            <circle r={DROP_R} fill="none" stroke={PALETTE.ink} strokeWidth={3.5} strokeDasharray="10 7" />
+            {S04_LEFT_DROP.map((pt, i) => {
+              const isIon = pt.kind === "ion";
+              const hi = isIon ? leftIonHiP : leftWaterHiP;
+              const ringShow = isIon ? hi * (1 - leftWaterHiP * 0.7) : hi;
+              const scale = hi > 0 ? 1 + 0.12 * Math.sin(clamp01(hi) * Math.PI) : 1;
+              return (
+                <g key={`lp-${i}`} transform={`translate(${pt.dx} ${pt.dy}) scale(${scale})`}>
+                  {ringShow > 0.02 ? (
+                    <circle
+                      r={pt.r + 7}
+                      fill="none"
+                      stroke={isIon ? PALETTE.ionRim : PALETTE.waterRim}
+                      strokeWidth={3}
+                      opacity={ringShow * 0.85}
+                    />
+                  ) : null}
+                  {pt.kind === "water" ? (
+                    <WaterSphere x={0} y={0} r={pt.r} countedName="s04LeftW" />
+                  ) : (
+                    <SaltIon x={0} y={0} r={pt.r} sign={pt.sign!} countedName="s04LeftI" />
+                  )}
+                </g>
+              );
+            })}
+          </g>
+
+          {/* Right drop (pure): 10 water + 0 salt ions */}
+          <g transform={`translate(${RIGHT_DROP_CX} ${DROP_CY}) scale(${pulseScale})`}>
+            <circle r={DROP_R} fill={PALETTE.pillBg} opacity={0.9} />
+            <circle r={DROP_R} fill="none" stroke={PALETTE.ink} strokeWidth={3.5} strokeDasharray="10 7" />
+            {S04_RIGHT_DROP.map((pt, i) => {
+              const stagger = clamp01(rightHiP * 1.4 - i * 0.05);
+              const scale = stagger > 0 ? 1 + 0.14 * Math.sin(stagger * Math.PI) : 1;
+              const ringFade = stagger * Math.max(0.25, 1 - leftIonHiP * 0.8);
+              return (
+                <g key={`rw-${i}`} transform={`translate(${pt.dx} ${pt.dy}) scale(${scale})`}>
+                  {ringFade > 0.02 ? (
+                    <circle
+                      r={pt.r + 6.5}
+                      fill="none"
+                      stroke={PALETTE.waterRim}
+                      strokeWidth={2.8}
+                      opacity={ringFade * 0.85}
+                    />
+                  ) : null}
+                  <WaterSphere x={0} y={0} r={pt.r} countedName="s04RightW" />
+                </g>
+              );
+            })}
+          </g>
+        </g>
+
+        <TopGauge levelDiffPx={0} saltOpacity={1} />
+      </FullSvg>
+
+      <PillLabel x={LEFT_DROP_CX - 18} y={804} opacity={fadeInOut(frame, tLeft, durationInFrames)}>
+        <span data-counter="s04LeftW">6</span> <span>water,</span> <span data-counter="s04LeftI">4</span> <span>salt ions</span>
+      </PillLabel>
+      <PillLabel x={RIGHT_DROP_CX} y={804} opacity={fadeInOut(frame, tRight, durationInFrames)}>
+        <span data-counter="s04RightW">10</span> water
+      </PillLabel>
+      <PillLabel x={535} y={918} fontSize={46} opacity={fadeInOut(frame, tMoreSalt - 6, durationInFrames)}>
+        Salt is exaggerated
+      </PillLabel>
+    </PaperStage>
+  );
+};
+
+// ------------------------------------------------------------------ s05_hold (5 s silent guess)
+const s05_hold: React.FC = () => {
+  const { frame, durationInFrames, p } = useScene();
+  const shimmer = 1 + 0.012 * Math.sin((frame / 30) * Math.PI * 1.4);
+
+  return (
+    <PaperStage>
+      <FullSvg>
+        <PaintedMembranePlate />
+        <BulkWaterLayer tSec={0.6} pool={LEFT_WATER_POOL} xMin={120} xMax={390} yMin={170} yMax={940} r={11} opacity={0.2} />
+        <BulkWaterLayer tSec={2.7} pool={RIGHT_WATER_POOL} xMin={1530} xMax={1800} yMin={170} yMax={940} r={11} opacity={0.2} />
+
+        {/* Equal-drop rings stay frozen from s04 */}
+        <g transform={`translate(${LEFT_DROP_CX} ${DROP_CY}) scale(${shimmer})`}>
+          <circle r={DROP_R} fill={PALETTE.pillBg} opacity={0.9} />
+          <circle r={DROP_R} fill="none" stroke={PALETTE.ink} strokeWidth={3.5} strokeDasharray="10 7" />
+          {S04_LEFT_DROP.map((pt, i) =>
+            pt.kind === "water" ? (
+              <WaterSphere key={`lw-${i}`} x={pt.dx} y={pt.dy} r={pt.r} countedName="s05LeftW" />
+            ) : (
+              <SaltIon key={`li-${i}`} x={pt.dx} y={pt.dy} r={pt.r} sign={pt.sign!} countedName="s05LeftI" />
+            )
+          )}
+        </g>
+
+        <g transform={`translate(${RIGHT_DROP_CX} ${DROP_CY}) scale(${shimmer})`}>
+          <circle r={DROP_R} fill={PALETTE.pillBg} opacity={0.9} />
+          <circle r={DROP_R} fill="none" stroke={PALETTE.ink} strokeWidth={3.5} strokeDasharray="10 7" />
+          {S04_RIGHT_DROP.map((pt, i) => (
+            <WaterSphere key={`rw-${i}`} x={pt.dx} y={pt.dy} r={pt.r} countedName="s05RightW" />
+          ))}
+        </g>
+
+        {/* Top-center joined tanks at equal water level + charcoal question mark */}
+        <TopGauge levelDiffPx={0} saltOpacity={1} />
+        <g transform="translate(960 105)">
+          <circle r={28} fill={PALETTE.pillBg} stroke={PALETTE.ink} strokeWidth={2.5} opacity={0.96} />
+          <text
+            x={0}
+            y={15}
+            textAnchor="middle"
+            fontFamily={FONT_FAMILY}
+            fontSize={46}
+            fontWeight={700}
+            fill={PALETTE.ink}
+          >
+            ?
+          </text>
+        </g>
+
+        {/* Thin 6 px charcoal timer line draining left-to-right over 5.0 s */}
+        <line
+          x1={260}
+          y1={1000}
+          x2={1660}
+          y2={1000}
+          stroke={PALETTE.ink}
+          strokeWidth={6}
+          strokeOpacity={0.18}
+          strokeLinecap="round"
+        />
+        <line
+          x1={260 + 1400 * p}
+          y1={1000}
+          x2={1660}
+          y2={1000}
+          stroke={PALETTE.ink}
+          strokeWidth={6}
+          strokeLinecap="round"
+        />
+      </FullSvg>
+
+      <PillLabel x={420} y={132} opacity={fadeInOut(frame, 0, durationInFrames)}>
+        Which side climbs?
+      </PillLabel>
+
+      {/* Two rounded charcoal-bordered choice cards along lower third, kept clear of painted membrane lips */}
+      <ChoiceCard x={500} y={895} label="Salty left side" width={400} />
+      <ChoiceCard x={1420} y={895} label="Pure right side" width={400} />
+    </PaperStage>
+  );
+};
+
+// ------------------------------------------------------------------ s06 (answer + osmosis + gauge 0 -> +4/-4)
+const S06_CROSSINGS: CrossingSpec[] = [
+  { id: "s06-l1", dir: "R2L", channelIdx: 0, startSec: 2.8, endSec: 4.1 },
+  { id: "s06-r1", dir: "L2R", channelIdx: 1, startSec: 3.4, endSec: 4.7 },
+  { id: "s06-l2", dir: "R2L", channelIdx: 2, startSec: 4.5, endSec: 5.8 },
+  { id: "s06-l3", dir: "R2L", channelIdx: 1, startSec: 5.8, endSec: 7.1 },
+  { id: "s06-r2", dir: "L2R", channelIdx: 0, startSec: 6.4, endSec: 7.7 },
+  { id: "s06-l4", dir: "R2L", channelIdx: 0, startSec: 8.2, endSec: 9.5 },
+  { id: "s06-r3", dir: "L2R", channelIdx: 2, startSec: 8.8, endSec: 10.1 },
+  { id: "s06-l5", dir: "R2L", channelIdx: 1, startSec: 10.4, endSec: 11.7 },
+  { id: "s06-l6", dir: "R2L", channelIdx: 2, startSec: 12.1, endSec: 13.4 },
+  { id: "s06-r4", dir: "L2R", channelIdx: 0, startSec: 12.8, endSec: 14.1 },
+];
+
+const s06: React.FC = () => {
+  const { frame, sec, at, durationSec, durationInFrames } = useScene();
+  const tClimbs = at("salty left side climbs");
+  const tMoreHits = at("more of the molecules");
+  const tMoreCross = at("more cross left");
+  const tOsmosis = at("osmosis");
+
+  // Gauge moves smoothly from 0 -> +4 px left / -4 px right (seamless handoff to s07!)
+  const gaugeDelta = lerp(0, 4, easeInOutCubic(clamp01((sec - tClimbs / 30) / (durationSec - tClimbs / 30))));
+  assertExact(gaugeDelta >= 0 && gaugeDelta <= 4.01, "s06 gaugeDelta must stay in [0, 4]");
+
+  const ringsFade = 1 - easeOutCubic(clamp01(frame / 28));
+  const bgOp = lerp(0.22, 0.94, easeInOutCubic(clamp01(frame / 32)));
+  const leftCardSage = easeOutCubic(clamp01((frame - tClimbs) / 14));
+  const leftCardOp = fadeInOut(frame, 0, tMoreHits + 25, 14);
+  const rightCardOp = Math.max(0, 1 - clamp01((frame - tClimbs) / 16));
+  const arrowOp = fadeInOut(frame, tMoreCross - 8, durationInFrames, 14);
+
+  return (
+    <PaperStage>
+      <FullSvg>
+        <PaintedMembranePlate />
+        <BulkWaterLayer tSec={sec} pool={LEFT_WATER_POOL} xMin={140} xMax={755} yMin={170} yMax={940} r={11.5} opacity={bgOp * 0.85} />
+        <BulkWaterLayer tSec={sec + 3.1} pool={RIGHT_WATER_POOL} xMin={1165} xMax={1780} yMin={170} yMax={940} r={11.5} opacity={bgOp * 0.85} />
+
+        {/* All 6 salt ions (3+, 3-) stay trapped on the left */}
+        <g opacity={bgOp}>
+          {LEFT_IONS_POOL.map((item, idx) => {
+            const pos = sampleAmbientPos(item.p, sec * 0.65 + idx, 200, 710, 210, 880);
+            return <SaltIon key={idx} x={pos.x} y={pos.y} r={19} sign={item.sign} />;
+          })}
+        </g>
+
+        {/* More crossings R2L than L2R */}
+        {S06_CROSSINGS.map((c) => {
+          const st = evalCrossingX(c, sec);
+          if (!st.visible) return null;
+          return (
+            <WaterSphere
+              key={c.id}
+              x={st.x}
+              y={MEM.channelsY[c.channelIdx]}
+              r={15}
+              trailDir={c.dir === "R2L" ? "L" : "R"}
+              trailLen={42}
+              trailOpacity={st.completed ? 0 : 0.55}
+            />
+          );
+        })}
+
+        <PaintedMembraneChannelLips />
+
+        {/* Longer charcoal left arrow through UPPER painted channel (y=218), shorter right arrow through MIDDLE painted channel (y=542)
+            Drawn OVER spheres & channel lips, extending past sphere endX=735 so both arrowheads are ALWAYS clearly visible! */}
+        {arrowOp > 0.01 ? (
+          <g opacity={arrowOp}>
+            {/* Long leftward arrow + bold leftward arrowhead with cream halo */}
+            <line x1={1235} y1={MEM.channelsY[0]} x2={682} y2={MEM.channelsY[0]} stroke={PALETTE.pillBg} strokeWidth={12} strokeLinecap="round" opacity={0.82} />
+            <ArrowHead x={674} y={MEM.channelsY[0]} angleDeg={180} size={24} color={PALETTE.pillBg} strokeWidth={12} opacity={0.82} />
+            <line x1={1235} y1={MEM.channelsY[0]} x2={682} y2={MEM.channelsY[0]} stroke={PALETTE.ink} strokeWidth={6} strokeLinecap="round" />
+            <ArrowHead x={674} y={MEM.channelsY[0]} angleDeg={180} size={24} color={PALETTE.ink} strokeWidth={6} />
+
+            {/* Shorter rightward arrow + rightward arrowhead with cream halo */}
+            <line x1={855} y1={MEM.channelsY[1]} x2={1062} y2={MEM.channelsY[1]} stroke={PALETTE.pillBg} strokeWidth={10} strokeLinecap="round" opacity={0.82} />
+            <ArrowHead x={1068} y={MEM.channelsY[1]} angleDeg={0} size={18} color={PALETTE.pillBg} strokeWidth={10} opacity={0.82} />
+            <line x1={855} y1={MEM.channelsY[1]} x2={1062} y2={MEM.channelsY[1]} stroke={PALETTE.ink} strokeWidth={4.5} strokeLinecap="round" opacity={0.95} />
+            <ArrowHead x={1068} y={MEM.channelsY[1]} angleDeg={0} size={18} color={PALETTE.ink} strokeWidth={4.5} opacity={0.95} />
+          </g>
+        ) : null}
+
+        {/* Dissolving equal-drop rings from s05_hold */}
+        {ringsFade > 0.01 ? (
+          <g opacity={ringsFade}>
+            <circle cx={LEFT_DROP_CX} cy={DROP_CY} r={DROP_R} fill="none" stroke={PALETTE.ink} strokeWidth={3.5} strokeDasharray="10 7" />
+            <circle cx={RIGHT_DROP_CX} cy={DROP_CY} r={DROP_R} fill="none" stroke={PALETTE.ink} strokeWidth={3.5} strokeDasharray="10 7" />
+          </g>
+        ) : null}
+
+        <TopGauge levelDiffPx={gaugeDelta} saltOpacity={1} />
+      </FullSvg>
+
+      {/* Winning choice card warms to sage tint and fades out in place, clear of painted membrane lips */}
+      <ChoiceCard x={500} y={895} label="Salty left side" width={400} tintSage={leftCardSage} opacity={leftCardOp} />
+      <ChoiceCard x={1420} y={895} label="Pure right side" width={400} opacity={rightCardOp} />
+
+      <PillLabel x={1195} y={132} align="left" opacity={fadeInOut(frame, tMoreHits, durationInFrames)}>
+        More water hits from right
+      </PillLabel>
+      <PillLabel x={420} y={132} opacity={fadeInOut(frame, tOsmosis, durationInFrames)}>
+        Osmosis
+      </PillLabel>
+    </PaperStage>
+  );
+};
+
+// ------------------------------------------------------------------ s07 (THE hero shot — silent 4.5 s proof!)
+const s07: React.FC = () => {
+  const { sec } = useScene();
+
+  // Enlarged hero gauge (tankH = 180, mid = 90): steps boldly +8 -> +18 -> +28 -> +38 -> +48 (96 px total separation!)
+  const gaugeDelta =
+    sec <= 0.9
+      ? 8
+      : sec <= 1.8
+        ? lerp(8, 18, easeInOutCubic((sec - 0.9) / 0.5))
+        : sec <= 2.7
+          ? lerp(18, 28, easeInOutCubic((sec - 1.8) / 0.5))
+          : sec <= 3.6
+            ? lerp(28, 38, easeInOutCubic((sec - 2.7) / 0.5))
+            : lerp(38, 48, easeInOutCubic(clamp01((sec - 3.6) / 0.5)));
+
+  const leftStates = S07_CROSSINGS.filter((c) => c.dir === "R2L").map((c) => ({
+    c,
+    st: evalCrossingX(c, sec),
+  }));
+  const rightStates = S07_CROSSINGS.filter((c) => c.dir === "L2R").map((c) => ({
+    c,
+    st: evalCrossingX(c, sec),
+  }));
+
+  const leftCount = leftStates.filter((s) => s.st.completed).length;
+  const rightCount = rightStates.filter((s) => s.st.completed).length;
+
+  assertExact(
+    sec < 4.2 || (leftCount === 6 && rightCount === 4),
+    `s07 end count expected 6 left / 4 right, got ${leftCount} / ${rightCount}`
+  );
+  assertExact(gaugeDelta >= 8 && gaugeDelta <= 48.01, `s07 gaugeDelta out of range: ${gaugeDelta}`);
+
+  // Gentle vertical fan-out once completed so every counted sphere stays distinct & visible
+  const postDyMap: Record<string, number> = {
+    "s07-l1": -32,
+    "s07-l2": 30,
+    "s07-l3": -30,
+    "s07-l4": 32,
+    "s07-l5": -28,
+    "s07-l6": 32,
+    "s07-r1": -30,
+    "s07-r2": 30,
+    "s07-r3": -30,
+    "s07-r4": -32,
+  };
+
+  const sy = GAUGE_HERO.memShiftY;
+
+  return (
+    <PaperStage>
+      <FullSvg>
+        {/* Painted membrane shifted down cleanly so the enlarged hero gauge sits completely above ch0 */}
+        <PaintedMembranePlate shiftY={sy} />
+
+        <g transform={`translate(0 ${sy})`}>
+          {/* Quiet ambient water (excluded from crossing counters) */}
+          <BulkWaterLayer tSec={sec + 14.8} pool={LEFT_WATER_POOL.slice(0, 10)} xMin={140} xMax={480} yMin={175} yMax={920} r={11} opacity={0.38} />
+          <BulkWaterLayer tSec={sec + 17.9} pool={RIGHT_WATER_POOL.slice(0, 12)} xMin={1440} xMax={1780} yMin={175} yMax={920} r={11} opacity={0.38} />
+
+          {/* 6 amber salt ions (3+, 3-) drift quietly inside x < 780 without crossing */}
+          {LEFT_IONS_POOL.map((item, idx) => {
+            const pos = sampleAmbientPos(item.p, sec * 0.48 + idx * 0.7, 200, 710, 210, 880);
+            return <SaltIon key={idx} x={pos.x} y={pos.y} r={20} sign={item.sign} />;
+          })}
+
+          {/* EXACTLY 6 R2L + 4 L2R large countable crossing water spheres with short directional trails */}
+          {[...leftStates, ...rightStates].map(({ c, st }) => {
+            if (!st.visible) return null;
+            const postT = st.completed ? clamp01((sec - c.endSec) / 0.45) : 0;
+            const cy = MEM.channelsY[c.channelIdx] + (postDyMap[c.id] ?? 0) * easeOutCubic(postT);
+            const countedName = st.completed
+              ? c.dir === "R2L"
+                ? "s07Left"
+                : "s07Right"
+              : undefined;
+            return (
+              <WaterSphere
+                key={c.id}
+                x={st.x}
+                y={cy}
+                r={15.5}
+                countedName={countedName}
+                trailDir={c.dir === "R2L" ? "L" : "R"}
+                trailLen={48}
+                trailOpacity={st.completed ? 0 : 0.62}
+              />
+            );
+          })}
+        </g>
+
+        <PaintedMembraneChannelLips shiftY={sy} />
+
+        {/* Enlarged top-center water-level gauge stepping cleanly +8 -> +48 left / -8 -> -48 right */}
+        <TopGauge levelDiffPx={gaugeDelta} saltOpacity={1} hero />
+      </FullSvg>
+
+      {/* Running counters flanking the enlarged gauge, synced 1:1 with completed crossings */}
+      <PillLabel x={375} y={144}>
+        <span data-counter="s07Left">{leftCount}</span> crossed left
+      </PillLabel>
+      <PillLabel x={1545} y={144}>
+        <span data-counter="s07Right">{rightCount}</span> crossed right
+      </PillLabel>
+    </PaperStage>
+  );
+};
+
+// ------------------------------------------------------------------ s08 (refutes "salt pulls water" myth AFTER s07!)
+const S08_CROSSINGS: CrossingSpec[] = [
+  { id: "s08-l1", dir: "R2L", channelIdx: 0, startSec: 0.4, endSec: 1.9 },
+  { id: "s08-r1", dir: "L2R", channelIdx: 2, startSec: 1.1, endSec: 2.6 },
+  { id: "s08-l2", dir: "R2L", channelIdx: 1, startSec: 4.5, endSec: 6.0 },
+  { id: "s08-r2", dir: "L2R", channelIdx: 0, startSec: 5.2, endSec: 6.7 },
+  { id: "s08-l3", dir: "R2L", channelIdx: 2, startSec: 7.4, endSec: 8.9 },
+  { id: "s08-r3", dir: "L2R", channelIdx: 1, startSec: 8.1, endSec: 9.6 },
+  { id: "s08-l4", dir: "R2L", channelIdx: 0, startSec: 9.9, endSec: 11.4 },
+  { id: "s08-r4", dir: "L2R", channelIdx: 2, startSec: 10.6, endSec: 12.1 },
+];
+
+const s08: React.FC = () => {
+  const { frame, fps, sec, at, durationInFrames } = useScene();
+  const tPull = at("did salt pull");
+  const tNo = at("now"); // aligner wrote "Now," for "No."
+  const tNoReach = at("salt cannot reach");
+  const tBoth = at("crossing both ways");
+
+  // Dedicated two amber salt ions (left) and two cerulean water spheres (right) connected by the dashed pull lines
+  // Placed squarely in the inter-channel lipid bands of membrane_panel.jpg (y = 379 and y = 700), completely clear of all 3 channels!
+  const pullIon1 = { x: 695, y: 379 };
+  const pullIon2 = { x: 695, y: 700 };
+  const pullW1 = { x: 1225, y: 379 };
+  const pullW2 = { x: 1225, y: 700 };
+  const pullLineIn = easeOutCubic(clamp01((sec - tPull / fps) / 0.55));
+  const strikeStart = tNo / fps;
+  const strikeEnd = strikeStart + 1.2;
+  const pullOut = 1 - easeInOutCubic(clamp01((sec - strikeEnd) / 0.85));
+  const pullOp = pullLineIn * pullOut;
+  const xDraw = easeOutCubic(clamp01((sec - strikeStart) / 0.25));
+  const xOp = sec >= strikeStart ? xDraw * pullOut : 0;
+
+  return (
+    <PaperStage>
+      <FullSvg>
+        <PaintedMembranePlate />
+        <BulkWaterLayer tSec={sec + 19.3} pool={LEFT_WATER_POOL} xMin={140} xMax={645} yMin={170} yMax={940} r={11.5} opacity={0.82} />
+        <BulkWaterLayer tSec={sec + 22.4} pool={RIGHT_WATER_POOL} xMin={1275} xMax={1780} yMin={170} yMax={940} r={11.5} opacity={0.82} />
+
+        {/* Ambient ions drift left, never crossing (4 + 2 anchors = 6 total, 3+ and 3-) */}
+        {LEFT_IONS_POOL.slice(0, 4).map((item, idx) => {
+          const pos = sampleAmbientPos(item.p, sec * 0.6 + idx, 180, 625, 200, 900);
+          return <SaltIon key={idx} x={pos.x} y={pos.y} r={19} sign={item.sign} />;
+        })}
+
+        {/* Two dedicated anchor salt ions (left) and water molecules (right) for the pull illustration */}
+        <SaltIon x={pullIon1.x} y={pullIon1.y} r={21} sign="+" />
+        <SaltIon x={pullIon2.x} y={pullIon2.y} r={21} sign="-" />
+        <WaterSphere x={pullW1.x} y={pullW1.y} r={16} />
+        <WaterSphere x={pullW2.x} y={pullW2.y} r={16} />
+
+        {/* Two-way crossings continue cleanly through all three open painted channels */}
+        {S08_CROSSINGS.map((c) => {
+          const st = evalCrossingX(c, sec);
+          if (!st.visible) return null;
+          return (
+            <WaterSphere
+              key={c.id}
+              x={st.x}
+              y={MEM.channelsY[c.channelIdx]}
+              r={15}
+              trailDir={c.dir === "R2L" ? "L" : "R"}
+              trailLen={42}
+              trailOpacity={st.completed ? 0 : 0.55}
+            />
+          );
+        })}
+
+        <PaintedMembraneChannelLips />
+
+        {/* Clearly visible coral-gray dashed pull lines connecting the two ions directly to the two water molecules + one-way arrow */}
+        {pullOp > 0.01 ? (
+          <g opacity={pullOp * 0.96}>
+            {/* Upper dashed pull line (ion 1 -> water 1, y=379, clear of channels) */}
+            <line x1={pullIon1.x + 22} y1={pullIon1.y} x2={pullW1.x - 18} y2={pullW1.y} stroke={PALETTE.pillBg} strokeWidth={11} strokeLinecap="round" opacity={0.78} />
+            <line x1={pullIon1.x + 22} y1={pullIon1.y} x2={pullW1.x - 18} y2={pullW1.y} stroke="#A85247" strokeWidth={5.5} strokeDasharray="11 8" strokeLinecap="round" />
+
+            {/* Lower dashed pull line (ion 2 -> water 2, y=700, clear of channels) */}
+            <line x1={pullIon2.x + 22} y1={pullIon2.y} x2={pullW2.x - 18} y2={pullW2.y} stroke={PALETTE.pillBg} strokeWidth={11} strokeLinecap="round" opacity={0.78} />
+            <line x1={pullIon2.x + 22} y1={pullIon2.y} x2={pullW2.x - 18} y2={pullW2.y} stroke="#A85247" strokeWidth={5.5} strokeDasharray="11 8" strokeLinecap="round" />
+
+            {/* One-way left dashed arrow placed between ch0 bottom (270) and pull line (379) */}
+            <line x1={1195} y1={318} x2={725} y2={318} stroke={PALETTE.pillBg} strokeWidth={11} strokeLinecap="round" opacity={0.78} />
+            <line x1={1195} y1={318} x2={725} y2={318} stroke="#A85247" strokeWidth={5.5} strokeDasharray="11 8" strokeLinecap="round" />
+            <ArrowHead x={722} y={318} angleDeg={180} size={18} color="#A85247" strokeWidth={5.5} />
+          </g>
+        ) : null}
+
+        {/* Small crisp X marks ONLY over the dashed pull lines and one-way arrow — ALL channels stay open & uncrossed! */}
+        {xOp > 0.01 ? (
+          <g opacity={xOp * 0.98}>
+            {[318, 379, 700].map((cy) => {
+              const s = 17;
+              return (
+                <g key={cy}>
+                  <line x1={960 - s} y1={cy - s} x2={lerp(960 - s, 960 + s, xDraw)} y2={lerp(cy - s, cy + s, xDraw)} stroke={PALETTE.pillBg} strokeWidth={11} strokeLinecap="round" opacity={0.85} />
+                  <line x1={960 + s} y1={cy - s} x2={lerp(960 + s, 960 - s, xDraw)} y2={lerp(cy - s, cy + s, xDraw)} stroke={PALETTE.pillBg} strokeWidth={11} strokeLinecap="round" opacity={0.85} />
+                  <line x1={960 - s} y1={cy - s} x2={lerp(960 - s, 960 + s, xDraw)} y2={lerp(cy - s, cy + s, xDraw)} stroke="#A85247" strokeWidth={6} strokeLinecap="round" />
+                  <line x1={960 + s} y1={cy - s} x2={lerp(960 + s, 960 - s, xDraw)} y2={lerp(cy - s, cy + s, xDraw)} stroke="#A85247" strokeWidth={6} strokeLinecap="round" />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Hold gauge seamlessly elevated from s07 */}
+        <TopGauge levelDiffPx={28} saltOpacity={1} />
+      </FullSvg>
+
+      <PillLabel x={420} y={132} opacity={fadeInOut(frame, tPull, tNoReach + 4)}>
+        Does salt pull water?
+      </PillLabel>
+      <PillLabel x={420} y={132} opacity={fadeInOut(frame, tNoReach + 8, durationInFrames)}>
+        No pulling across
+      </PillLabel>
+      <PillLabel x={1490} y={132} opacity={fadeInOut(frame, tBoth, durationInFrames)}>
+        Both ways
+      </PillLabel>
+    </PaperStage>
+  );
+};
+
+// ------------------------------------------------------------------ s09 (painted tanks pull-back + painted 3-channel lens + whole-face pressure + 0/0->6/6 restart!)
+const LENS9_R_POOL = makeAmbientParticles(8, 128, 226, -175, 175, 901, 52);
+const LENS9_L_POOL = makeAmbientParticles(5, -226, -138, -175, 175, 902, 52); // EXACT same thermal speed 52 px/s!
+// EXACTLY 6 amber salt ions (3+, 3-) on the left side, clear of the push chevrons & lens rim!
+const LENS9_IONS = [
+  { bx: -195, by: -135, sign: "+" as const, ph: 0.4 },
+  { bx: -178, by: -68, sign: "-" as const, ph: 1.7 },
+  { bx: -212, by: 4, sign: "+" as const, ph: 2.5 },
+  { bx: -186, by: 72, sign: "-" as const, ph: 3.3 },
+  { bx: -196, by: 138, sign: "+" as const, ph: 4.1 },
+  { bx: -125, by: 208, sign: "-" as const, ph: 5.0 },
+];
+assertExact(
+  LENS9_IONS.filter((i) => i.sign === "+").length === 3 &&
+    LENS9_IONS.filter((i) => i.sign === "-").length === 3,
+  "LENS9_IONS must have exactly 3+ and 3- ions"
+);
+
+// Balanced-rate crossing pairs once equilibrium is reached in s09:
+// Starts AFTER balStartFrame (t0 > 0) so tallies clearly restart at 0/0, climb together 1/1 -> 6/6,
+// and hold 6/6 for over 2 seconds before s09 ends!
+const S09_BAL_PAIRS = [
+  { id: "p1", chL: 0, chR: 1, t0: 0.15, t1: 0.72, endL: [-140, -172], endR: [134, -28] },
+  { id: "p2", chL: 1, chR: 2, t0: 0.63, t1: 1.2, endL: [-142, -32], endR: [134, 128] },
+  { id: "p3", chL: 2, chR: 0, t0: 1.11, t1: 1.68, endL: [-142, 38], endR: [134, -128] },
+  { id: "p4", chL: 0, chR: 1, t0: 1.59, t1: 2.16, endL: [-158, -196], endR: [168, 28] },
+  { id: "p5", chL: 1, chR: 2, t0: 2.07, t1: 2.64, endL: [-146, 150], endR: [168, 166] },
+  { id: "p6", chL: 2, chR: 0, t0: 2.55, t1: 3.12, endL: [-124, -138], endR: [168, -166] },
+] as const;
+
+// Push chevron vertical centers strictly clear of all 3 scaled channel mouths (-166, 0, +166 ± 27.3 px)
+const S09_CHEVRON_YS = [-212, -83, 83] as const;
+assertExact(
+  S09_CHEVRON_YS.every((cy) =>
+    LENS9_CHANNELS_DY.every((chY) => Math.abs(cy - chY) > (MEM.channelOuterH * LENS9_MEM_SCALE) / 2 + 18)
+  ),
+  "S09 push chevrons must sit strictly between or clear of the three channel mouths"
+);
+
+const s09: React.FC = () => {
+  const { frame, fps, sec, at, durationInFrames } = useScene();
+  const tRises = at("left side rises");
+  const tTaller = at("taller column presses");
+  const tNudging = at("nudging more");
+  const tMatch = at("once crossings match");
+  const tStops = at("rise stops");
+
+  // Smooth pull-back from zoomed membrane to full painted tanks (0..2.2 s)
+  const pullP = easeOutCubic(clamp01(frame / 66));
+  const worldScale = lerp(1.12, 1.0, pullP);
+
+  // Tank level climbs smoothly from gauge +28 -> +40 (+64 -> +92 px on painted tank; clearly higher left column!)
+  const riseP = easeOutCubic(clamp01((sec - tRises / fps) / Math.max(1, (tStops - tRises) / fps)));
+  const gaugeEq = lerp(28, 40, riseP);
+  const fullLevelDiff = tankLevelFromGauge(gaugeEq);
+
+  // Pressure arrow & whole-left-face rightward push chevrons grow smoothly with column height
+  const pressOp = easeOutCubic(clamp01((sec - tTaller / fps) / 1.4));
+  const chevOp = easeOutCubic(clamp01((sec - tNudging / fps) / 1.0));
+
+  // Clear 3-stage counting transition:
+  //   Stage A (frame < eachSecondFrame): Phase 1 tallies 6 crossed left / 4 crossed right
+  //   Stage B (eachSecondFrame <= frame < balStartFrame): Phase 1 fades away & "Crosses both ways" enters BEFORE restart!
+  //   Stage C (frame >= balStartFrame): Tallies restart at 0/0, climb together 1/1 ... 6/6, and hold 6/6 > 2.5 s;
+  //                                     "Same speed" fades in ONLY once the two counts match (>= 1/1)!
+  const balStartFrame = tMatch - 12; // ~11.83 s
+  const eachSecondFrame = balStartFrame - 30; // ~10.83 s (1.0 s BEFORE restart!)
+  const balStartSec = balStartFrame / fps;
+  const inBalance = frame >= balStartFrame;
+  const balSec = Math.max(0, sec - balStartSec);
+
+  const phase1Op = frame >= eachSecondFrame ? 0 : fadeInOut(frame, 0, eachSecondFrame, 10);
+  const eachSecondOp = frame >= eachSecondFrame ? fadeInOut(frame, eachSecondFrame, durationInFrames, 10) : 0;
+  const phase2Op = inBalance ? fadeInOut(frame, balStartFrame, durationInFrames, 10) : 0;
+
+  const p1LeftCount = 6;
+  const p1RightCount = 4;
+  const balLeftCount = S09_BAL_PAIRS.filter((p) => balSec >= p.t1).length;
+  const balRightCount = S09_BAL_PAIRS.filter((p) => balSec >= p.t1).length;
+  const balCount = balLeftCount;
+  const sameRateStartFrame = balStartFrame + Math.ceil(S09_BAL_PAIRS[0].t1 * fps);
+  const sameRateOp =
+    inBalance && balLeftCount >= 1 && balLeftCount === balRightCount
+      ? fadeInOut(frame, sameRateStartFrame, durationInFrames, 10)
+      : 0;
+  assertExact(S09_BAL_PAIRS.length === 6, "s09 balanced pairs must total 6 each way");
+
+  // Phase 1 looping crossing spheres inside the lens (6 left, 4 right)
+  const lensCrossL = Array.from({ length: p1LeftCount }, (_, i) => {
+    const period = 3.2;
+    const u = ((sec * 0.58 + i * 0.53) % period) / period;
+    return { id: `l9-${i}`, x: lerp(180, -180, u), dy: LENS9_CHANNELS_DY[i % 3] };
+  });
+  const lensCrossR = Array.from({ length: p1RightCount }, (_, i) => {
+    const period = 3.2;
+    const u = ((sec * 0.58 + i * 0.53 + 0.25) % period) / period;
+    return { id: `r9-${i}`, x: lerp(-180, 180, u), dy: LENS9_CHANNELS_DY[(i + 1) % 3] };
+  });
+
+  const leftTopY = TANKS.baseWaterY - fullLevelDiff;
+
+  return (
+    <PaperStage>
+      <FullSvg>
+        <g transform={`translate(960 540) scale(${worldScale}) translate(-960 -540)`}>
+          <PaintedTanksPlate />
+          <PaintedTankWaterOverlay levelDiffPx={fullLevelDiff} saltOpacity={1} showStartTicks />
+
+          {/* Curved downward charcoal pressure arrow inside taller left column (clear of lens left edge x=690) */}
+          {pressOp > 0.01 ? (
+            <g opacity={pressOp}>
+              <path
+                d={`M435,${leftTopY + 18} C435,${TANKS.baseWaterY + 105} 455,${TANKS.baseWaterY + 145} 585,${TANKS.baseWaterY + 145}`}
+                fill="none"
+                stroke={PALETTE.ink}
+                strokeWidth={3.5 + pressOp * 3}
+                strokeLinecap="round"
+              />
+              <ArrowHead x={592} y={TANKS.baseWaterY + 145} angleDeg={0} size={18} strokeWidth={3 + pressOp * 2.5} />
+            </g>
+          ) : null}
+
+          {/* Circular magnifier lens centered over the divider showing the exact painted 3-channel membrane_panel.jpg */}
+          <defs>
+            <clipPath id="s09-lens-clip">
+              <circle cx={TANKS.lensCx} cy={TANKS.lensCy} r={TANKS.lensR - 2} />
+            </clipPath>
+          </defs>
+          <g clipPath="url(#s09-lens-clip)">
+            <circle cx={TANKS.lensCx} cy={TANKS.lensCy} r={TANKS.lensR} fill={PALETTE.pillBg} opacity={0.98} />
+            <g transform={`translate(${TANKS.lensCx} ${TANKS.lensCy})`}>
+              {/* Same painted 3-channel membrane as s02–s08, cropped and uniformly scaled */}
+              <PaintedMembraneInLens scale={LENS9_MEM_SCALE} clipId="s09-mem-strip" />
+
+              {/* Bulk water spheres (IDENTICAL thermal speed both sides!) */}
+              {LENS9_L_POOL.map((pt) => {
+                const pos = sampleAmbientPos(pt, sec, -242, -135, -198, 198);
+                return <WaterSphere key={`al-${pt.id}`} x={pos.x} y={pos.y} r={8.5} opacity={inBalance ? 0.34 : 0.78} />;
+              })}
+              {LENS9_R_POOL.map((pt) => {
+                const pos = sampleAmbientPos(pt, sec + 1.3, 135, 242, -198, 198);
+                return <WaterSphere key={`ar-${pt.id}`} x={pos.x} y={pos.y} r={8.5} opacity={inBalance ? 0.34 : 0.78} />;
+              })}
+
+              {/* EXACTLY 6 left amber salt ions (3+, 3-), strictly on left side */}
+              {LENS9_IONS.map((ion, idx) => {
+                const ix = ion.bx + Math.sin(sec * 0.8 + ion.ph) * 9;
+                const iy = ion.by + Math.cos(sec * 0.7 + ion.ph) * 8;
+                return <SaltIon key={`ai-${idx}`} x={ix} y={iy} r={14.5} sign={ion.sign} />;
+              })}
+
+              {/* Whole-left-face hydrostatic push: continuous vertical bar across the whole left face +
+                  3 clear broad rightward chevrons positioned BETWEEN/CLEAR of the channels (-212, -83, +83) */}
+              {chevOp > 0.01 ? (
+                <g opacity={chevOp * 0.9}>
+                  <line
+                    x1={-95}
+                    y1={-228}
+                    x2={-95}
+                    y2={216}
+                    stroke={PALETTE.pillBg}
+                    strokeWidth={11}
+                    strokeLinecap="round"
+                    opacity={0.7}
+                  />
+                  <line
+                    x1={-95}
+                    y1={-228}
+                    x2={-95}
+                    y2={216}
+                    stroke={PALETTE.ink}
+                    strokeWidth={5.5}
+                    strokeLinecap="round"
+                    strokeOpacity={0.62}
+                  />
+                  {/* Three clear broad rightward chevrons clear of every channel mouth */}
+                  {S09_CHEVRON_YS.map((cy) => (
+                    <g key={`chev-${cy}`}>
+                      <path
+                        d={`M-122,${cy - 17} L-102,${cy} L-122,${cy + 17}`}
+                        fill="none"
+                        stroke={PALETTE.pillBg}
+                        strokeWidth={11}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        opacity={0.8}
+                      />
+                      <path
+                        d={`M-122,${cy - 17} L-102,${cy} L-122,${cy + 17}`}
+                        fill="none"
+                        stroke={PALETTE.ink}
+                        strokeWidth={5.5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  ))}
+                </g>
+              ) : null}
+
+              {/* Phase 1 crossing spheres: 6 left, 4 right (matched 1:1 with running counters) */}
+              {!inBalance ? (
+                <g opacity={phase1Op}>
+                  {lensCrossL.map((c) => (
+                    <WaterSphere key={c.id} x={c.x} y={c.dy} r={10.5} countedName="s09Left" trailDir="L" trailLen={28} trailOpacity={0.55} />
+                  ))}
+                  {lensCrossR.map((c) => (
+                    <WaterSphere key={c.id} x={c.x} y={c.dy} r={10.5} countedName="s09Right" trailDir="R" trailLen={28} trailOpacity={0.55} />
+                  ))}
+                </g>
+              ) : (
+                /* Phase 2 balanced-rate crossing pairs: restart at 0/0, count up together 1/1 -> 6/6! */
+                <g opacity={phase2Op}>
+                  {S09_BAL_PAIRS.map((p) => {
+                    if (balSec < p.t0) return null;
+                    const done = balSec >= p.t1;
+                    const u = clamp01((balSec - p.t0) / (p.t1 - p.t0));
+                    const e = u * u * (3 - 2 * u);
+                    const settle = done ? easeOutCubic(clamp01((balSec - p.t1) / 0.35)) : 0;
+                    const lx = done ? p.endL[0] : lerp(165, p.endL[0], e);
+                    const ly = lerp(LENS9_CHANNELS_DY[p.chL], p.endL[1], settle);
+                    const rx = done ? p.endR[0] : lerp(-165, p.endR[0], e);
+                    const ry = lerp(LENS9_CHANNELS_DY[p.chR], p.endR[1], settle);
+                    return (
+                      <g key={p.id}>
+                        <WaterSphere
+                          x={lx}
+                          y={ly}
+                          r={10.5}
+                          countedName={done ? "s09BalLeft" : undefined}
+                          trailDir="L"
+                          trailLen={32}
+                          trailOpacity={done ? 0 : 0.68}
+                        />
+                        <WaterSphere
+                          x={rx}
+                          y={ry}
+                          r={10.5}
+                          countedName={done ? "s09BalRight" : undefined}
+                          trailDir="R"
+                          trailLen={32}
+                          trailOpacity={done ? 0 : 0.68}
+                        />
+                      </g>
+                    );
+                  })}
+                </g>
+              )}
+
+              <PaintedMembraneInLensLips scale={LENS9_MEM_SCALE} />
+            </g>
+          </g>
+          <circle cx={TANKS.lensCx} cy={TANKS.lensCy} r={TANKS.lensR} fill="none" stroke={PALETTE.ink} strokeWidth={4.5} />
+        </g>
+      </FullSvg>
+
+      <PillLabel x={405} y={118} opacity={fadeInOut(frame, tTaller, durationInFrames)}>
+        Extra weight pushes back
+      </PillLabel>
+      <PillLabel x={1515} y={118} opacity={sameRateOp}>
+        Same speed
+      </PillLabel>
+      <PillLabel x={960} y={886} opacity={eachSecondOp}>
+        Crosses both ways
+      </PillLabel>
+      {!inBalance ? (
+        <>
+          <PillLabel x={670} y={978} opacity={phase1Op}>
+            <span data-counter="s09Left">{p1LeftCount}</span> crossed left
+          </PillLabel>
+          <PillLabel x={1250} y={978} opacity={phase1Op}>
+            <span data-counter="s09Right">{p1RightCount}</span> crossed right
+          </PillLabel>
+        </>
+      ) : (
+        <>
+          <PillLabel x={670} y={978} opacity={phase2Op}>
+            <span data-counter="s09BalLeft">{balCount}</span> crossed left
+          </PillLabel>
+          <PillLabel x={1250} y={978} opacity={phase2Op}>
+            <span data-counter="s09BalRight">{balCount}</span> crossed right
+          </PillLabel>
+        </>
+      )}
+    </PaperStage>
+  );
+};
+
+// ------------------------------------------------------------------ s10 (slide right to dish + rbc_ox.png + enlarged 650 px lens + painted 3-channel membrane!)
+const S10_CROSSINGS_OUT = [
+  { id: "s10-o1", dy: LENS10_CHANNELS_DY[0], t0: 0.0, t1: 1.15 },
+  { id: "s10-o2", dy: LENS10_CHANNELS_DY[1], t0: 0.4, t1: 1.55 },
+  { id: "s10-o3", dy: LENS10_CHANNELS_DY[2], t0: 0.85, t1: 2.0 },
+  { id: "s10-o4", dy: LENS10_CHANNELS_DY[0], t0: 1.4, t1: 2.55 },
+  { id: "s10-o5", dy: LENS10_CHANNELS_DY[1], t0: 1.9, t1: 3.05 },
+  { id: "s10-o6", dy: LENS10_CHANNELS_DY[2], t0: 2.35, t1: 3.5 },
+];
+const S10_CROSSINGS_IN = [
+  { id: "s10-i1", dy: LENS10_CHANNELS_DY[1], t0: 0.2, t1: 1.35 },
+  { id: "s10-i2", dy: LENS10_CHANNELS_DY[2], t0: 0.95, t1: 2.1 },
+  { id: "s10-i3", dy: LENS10_CHANNELS_DY[0], t0: 1.7, t1: 2.85 },
+  { id: "s10-i4", dy: LENS10_CHANNELS_DY[1], t0: 2.4, t1: 3.55 },
+];
+const S10_DROP_SCALE = DISH.ringR / 126;
+
+const s10: React.FC = () => {
+  const { frame, fps, sec, at, durationInFrames } = useScene();
+  const tInside = at("inside sit trapped");
+  const tOutside = at("yet the very salty");
+  const tPauseStart = at("fewer water molecules");
+  const tShrinks = at("cell shrinks");
+
+  // Smooth slide right from full tanks (0..1.5 s)
+  const slideP = easeInOutCubic(clamp01(frame / 45));
+  const tanksOffsetX = lerp(0, -1550, slideP);
+  const dishOffsetX = lerp(1350, 0, slideP);
+
+  // Magnifier lens opens smoothly on the cell's right rim
+  const lensOp = easeOutCubic(clamp01((sec - 1.4) / 0.85));
+
+  // Exact 1.2 s ring pause followed by dissolve + 6 out / 4 in crossings!
+  const pauseStartSec = tPauseStart / fps;
+  const pauseEndSec = pauseStartSec + 1.2;
+  const flowSec = Math.max(0, sec - pauseEndSec);
+  const inPause = sec >= pauseStartSec && sec < pauseEndSec;
+  const ringsOp =
+    sec < pauseStartSec
+      ? 0
+      : sec < pauseEndSec
+        ? easeOutCubic(clamp01((sec - pauseStartSec) / 0.35))
+        : 1 - easeInOutCubic(clamp01((sec - pauseEndSec) / 0.65));
+
+  // Gently quiet the static drop particles once flow starts so the 6 out / 4 in crossing trails read unmistakably
+  const staticDim = sec <= pauseEndSec ? 1 : lerp(1, 0.3, easeInOutCubic(clamp01(flowSec / 0.7)));
+
+  const outCount = S10_CROSSINGS_OUT.filter((c) => flowSec >= c.t1).length;
+  const inCount = S10_CROSSINGS_IN.filter((c) => flowSec >= c.t1).length;
+  assertExact(S10_CROSSINGS_OUT.length === 6 && S10_CROSSINGS_IN.length === 4, "s10 must cross 6 out / 4 in");
+
+  // Cell shrinks smoothly with gentle inward dimple darkening
+  const shrinkP = easeInOutCubic(clamp01((sec - pauseEndSec) / Math.max(1.5, tShrinks / fps - pauseEndSec + 0.6)));
+  const rbcSize = lerp(DISH.rbcStartSize, DISH.rbcEndSize, shrinkP);
+  const rimX = DISH.cx + rbcSize * 0.48;
+
+  const leftRingCx = DISH.lensCx - DISH.lensMemHalfW - DISH.ringR;
+  const rightRingCx = DISH.lensCx + DISH.lensMemHalfW + DISH.ringR;
+  // Fade "12 water inside" / "8 water outside" cleanly out right as crossing begins (before first crossing completes at t1=1.15)
+  const dropCountEndSec = pauseEndSec + 0.25;
+  const dropLabelOp = fadeInOut(frame, tPauseStart, dropCountEndSec * fps, 10);
+  const dropCountActive = sec >= pauseStartSec && dropLabelOp > 0.01 && outCount === 0 && inCount === 0;
+  const showFlowCounter = sec >= dropCountEndSec;
+
+  return (
+    <PaperStage>
+      <FullSvg>
+        {/* Outgoing painted tanks sliding left */}
+        {slideP < 0.99 ? (
+          <g transform={`translate(${tanksOffsetX} 0)`}>
+            <PaintedTanksPlate />
+            <PaintedTankWaterOverlay levelDiffPx={tankLevelFromGauge(40)} saltOpacity={1} showStartTicks />
+          </g>
+        ) : null}
+
+        {/* Incoming dish + red blood cell + enlarged right-rim magnifier lens */}
+        <g transform={`translate(${dishOffsetX} 0)`}>
+          <SaltyDish cx={DISH.cx} cy={DISH.cy} r={DISH.r} />
+          <RedBloodCell cx={DISH.cx} cy={DISH.cy} size={rbcSize} shrinkT={shrinkP} />
+
+          {/* Small zoom ring on cell's right rim + tangent connector cone to enlarged 650 px magnifier lens */}
+          {lensOp > 0.01 ? (
+            <g opacity={lensOp}>
+              <line
+                x1={rimX}
+                y1={DISH.cy - 28}
+                x2={DISH.lensCx - 75}
+                y2={DISH.lensCy - DISH.lensR + 8}
+                stroke={PALETTE.ink}
+                strokeWidth={2.5}
+                opacity={0.5}
+              />
+              <line
+                x1={rimX}
+                y1={DISH.cy + 28}
+                x2={DISH.lensCx - 75}
+                y2={DISH.lensCy + DISH.lensR - 8}
+                stroke={PALETTE.ink}
+                strokeWidth={2.5}
+                opacity={0.5}
+              />
+              <circle cx={rimX} cy={DISH.cy} r={28} fill="none" stroke={PALETTE.ink} strokeWidth={3} />
+
+              {/* Enlarged 650 px circular magnifier lens */}
+              <defs>
+                <clipPath id="s10-lens-clip">
+                  <circle cx={DISH.lensCx} cy={DISH.lensCy} r={DISH.lensR - 2} />
+                </clipPath>
+              </defs>
+              <g clipPath="url(#s10-lens-clip)">
+                {/* Pale rose cell interior (left) */}
+                <rect
+                  x={DISH.lensCx - DISH.lensR}
+                  y={DISH.lensCy - DISH.lensR}
+                  width={DISH.lensR}
+                  height={DISH.lensR * 2}
+                  fill={PALETTE.cellRose}
+                />
+                {/* Very salty dish water (right) */}
+                <rect
+                  x={DISH.lensCx}
+                  y={DISH.lensCy - DISH.lensR}
+                  width={DISH.lensR}
+                  height={DISH.lensR * 2}
+                  fill={PALETTE.pillBg}
+                />
+                <rect
+                  x={DISH.lensCx}
+                  y={DISH.lensCy - DISH.lensR}
+                  width={DISH.lensR}
+                  height={DISH.lensR * 2}
+                  fill={PALETTE.water}
+                  opacity={0.18}
+                />
+
+                {/* Same painted 3-channel membrane as s02–s08, cropped and uniformly scaled */}
+                <g transform={`translate(${DISH.lensCx} ${DISH.lensCy})`}>
+                  <PaintedMembraneInLens scale={LENS10_MEM_SCALE} clipId="s10-mem-strip" />
+                </g>
+
+                {/* Exact 12W + 4T (left) and 8W + 8I (right) particle sets */}
+                {(() => {
+                  const drift = inPause ? 0 : sec < pauseStartSec ? Math.sin(sec * 2.2) * 11 : Math.sin(flowSec * 1.4) * 5;
+                  const insideHighlight = easeOutCubic(clamp01((sec - tInside / fps) / 0.85));
+                  const outsideHighlight = easeOutCubic(clamp01((sec - tOutside / fps) / 0.85));
+                  const inRingFade = insideHighlight * Math.max(0, 1 - outsideHighlight * 0.75) * (inPause ? 0 : 1) * staticDim;
+                  const outRingFade = outsideHighlight * Math.max(0, 1 - clamp01((sec - pauseStartSec) / 0.4)) * staticDim;
+                  return (
+                    <g opacity={staticDim}>
+                      {S10_INSIDE_DROP.map((pt, i) => {
+                        const dx = pt.dx * S10_DROP_SCALE;
+                        const dy = pt.dy * S10_DROP_SCALE;
+                        const r = pt.r * S10_DROP_SCALE;
+                        const x = leftRingCx + dx + (pt.kind === "water" ? drift * (i % 2 === 0 ? 1 : -1) * 0.7 : drift * 0.25);
+                        const y = DISH.lensCy + dy + (pt.kind === "water" ? drift * 0.45 * (i % 3 === 0 ? -1 : 1) : 0);
+                        if (pt.kind === "water") {
+                          return (
+                            <WaterSphere
+                              key={`in-w-${i}`}
+                              x={x}
+                              y={y}
+                              r={r}
+                              countedName={dropCountActive ? "s10WaterIn" : undefined}
+                            />
+                          );
+                        }
+                        if (pt.kind === "ion") {
+                          return (
+                            <g key={`in-i-${i}`}>
+                              {inRingFade > 0.02 ? (
+                                <circle cx={x} cy={y} r={r + 6} fill="none" stroke={PALETTE.ionRim} strokeWidth={2.8} opacity={inRingFade * 0.85} />
+                              ) : null}
+                              <SaltIon x={x} y={y} r={r} sign={pt.sign!} opacity={sec >= tInside / fps - 0.5 ? 1 : 0.3} />
+                            </g>
+                          );
+                        }
+                        return (
+                          <g key={`in-t-${i}`}>
+                            {inRingFade > 0.02 ? (
+                              <ellipse cx={x} cy={y} rx={24} ry={21} fill="none" stroke={PALETTE.trappedRim} strokeWidth={2.8} opacity={inRingFade * 0.85} />
+                            ) : null}
+                            <TrappedOval x={x} y={y} rx={18.5} ry={15} opacity={sec >= tInside / fps - 0.5 ? 1 : 0.3} />
+                          </g>
+                        );
+                      })}
+
+                      {S10_OUTSIDE_DROP.map((pt, i) => {
+                        const dx = pt.dx * S10_DROP_SCALE;
+                        const dy = pt.dy * S10_DROP_SCALE;
+                        const r = pt.r * S10_DROP_SCALE;
+                        const x = rightRingCx + dx + (pt.kind === "water" ? drift * (i % 2 === 0 ? -1 : 1) * 0.7 : drift * 0.25);
+                        const y = DISH.lensCy + dy + (pt.kind === "water" ? drift * 0.45 * (i % 3 === 0 ? 1 : -1) : 0);
+                        if (pt.kind === "water") {
+                          return (
+                            <WaterSphere
+                              key={`out-w-${i}`}
+                              x={x}
+                              y={y}
+                              r={r}
+                              countedName={dropCountActive ? "s10WaterOut" : undefined}
+                            />
+                          );
+                        }
+                        return (
+                          <g key={`out-i-${i}`}>
+                            {outRingFade > 0.02 ? (
+                              <circle cx={x} cy={y} r={r + 6} fill="none" stroke={PALETTE.ionRim} strokeWidth={2.8} opacity={outRingFade * 0.85} />
+                            ) : null}
+                            <SaltIon x={x} y={y} r={r} sign={pt.sign!} opacity={sec >= tOutside / fps - 0.5 ? 1 : 0.3} />
+                          </g>
+                        );
+                      })}
+                    </g>
+                  );
+                })()}
+
+                {/* 6 out (right) and 4 in (left) large crossing water spheres with vivid trails! */}
+                {flowSec > 0 ? (
+                  <g>
+                    {S10_CROSSINGS_OUT.map((c, i) => {
+                      if (flowSec < c.t0) return null;
+                      const done = flowSec >= c.t1;
+                      const p = clamp01((flowSec - c.t0) / (c.t1 - c.t0));
+                      const endOffset = 182 + (i % 3) * 24;
+                      const x = lerp(DISH.lensCx - 196, DISH.lensCx + endOffset, p * p * (3 - 2 * p));
+                      const postDy = done ? (i < 3 ? -26 : 26) * easeOutCubic(clamp01((flowSec - c.t1) / 0.35)) : 0;
+                      return (
+                        <WaterSphere
+                          key={c.id}
+                          x={x}
+                          y={DISH.lensCy + c.dy + postDy}
+                          r={14}
+                          countedName={done ? "s10Out" : undefined}
+                          trailDir="R"
+                          trailLen={54}
+                          trailOpacity={done ? 0 : 0.78}
+                        />
+                      );
+                    })}
+                    {S10_CROSSINGS_IN.map((c, i) => {
+                      if (flowSec < c.t0) return null;
+                      const done = flowSec >= c.t1;
+                      const p = clamp01((flowSec - c.t0) / (c.t1 - c.t0));
+                      const endOffset = 182 + (i % 2) * 28;
+                      const x = lerp(DISH.lensCx + 196, DISH.lensCx - endOffset, p * p * (3 - 2 * p));
+                      const postDy = done ? (i < 2 ? -26 : 26) * easeOutCubic(clamp01((flowSec - c.t1) / 0.35)) : 0;
+                      return (
+                        <WaterSphere
+                          key={c.id}
+                          x={x}
+                          y={DISH.lensCy + c.dy + postDy}
+                          r={14}
+                          countedName={done ? "s10In" : undefined}
+                          trailDir="L"
+                          trailLen={54}
+                          trailOpacity={done ? 0 : 0.78}
+                        />
+                      );
+                    })}
+                  </g>
+                ) : null}
+
+                <g transform={`translate(${DISH.lensCx} ${DISH.lensCy})`}>
+                  <PaintedMembraneInLensLips scale={LENS10_MEM_SCALE} />
+                </g>
+
+                {/* Equal-drop dashed rings during the 1.2 s pause */}
+                {ringsOp > 0.01 ? (
+                  <g opacity={ringsOp}>
+                    <circle cx={leftRingCx} cy={DISH.lensCy} r={DISH.ringR} fill="none" stroke={PALETTE.ink} strokeWidth={3.5} strokeDasharray="10 7" />
+                    <circle cx={rightRingCx} cy={DISH.lensCy} r={DISH.ringR} fill="none" stroke={PALETTE.ink} strokeWidth={3.5} strokeDasharray="10 7" />
+                  </g>
+                ) : null}
+              </g>
+              <circle cx={DISH.lensCx} cy={DISH.lensCy} r={DISH.lensR} fill="none" stroke={PALETTE.ink} strokeWidth={4.5} />
+            </g>
+          ) : null}
+        </g>
+      </FullSvg>
+
+      {/* Starting drop counts fade out cleanly when crossing begins so counts on screen are always true */}
+      {dropCountActive ? (
+        <>
+          <PillLabel x={1090} y={114} opacity={dropLabelOp}>
+            <span data-counter="s10WaterIn">12</span> water inside
+          </PillLabel>
+          <PillLabel x={1545} y={114} opacity={dropLabelOp}>
+            <span data-counter="s10WaterOut">8</span> water outside
+          </PillLabel>
+        </>
+      ) : null}
+      {showFlowCounter ? (
+        <PillLabel x={1320} y={892} opacity={fadeInOut(frame, dropCountEndSec * fps, durationInFrames)}>
+          <span data-counter="s10Out">{outCount}</span> <span>out,</span> <span data-counter="s10In">{inCount}</span> <span>in</span>
+        </PillLabel>
+      ) : null}
+      <PillLabel x={470} y={862} opacity={fadeInOut(frame, tShrinks - 12, durationInFrames)}>
+        Cell shrinks
+      </PillLabel>
+      <PillLabel x={1585} y={968} fontSize={38} opacity={fadeInOut(frame, tOutside, durationInFrames)}>
+        Salt not to scale
+      </PillLabel>
+    </PaperStage>
+  );
+};
+
+// ------------------------------------------------------------------ s11 (slide back left to settled tanks + calm balanced lens)
+const s11: React.FC = () => {
+  const { frame, sec, at, durationInFrames } = useScene();
+  const tBoth = at("crosses both ways");
+  const tFewer = at("fewer water molecules");
+
+  // Smooth horizontal glide back left from dish to settled joined tanks
+  const slideP = easeInOutCubic(clamp01(frame / 48));
+  const dishX = lerp(0, 1450, slideP);
+  const tanksX = lerp(-1350, 0, slideP);
+
+  const settledLevel = tankLevelFromGauge(40);
+  const lensCrossL = Array.from({ length: 6 }, (_, i) => {
+    const period = 3.2;
+    const u = ((sec * 0.52 + i * 0.53) % period) / period;
+    return { id: `l11-${i}`, x: lerp(175, -175, u), dy: LENS9_CHANNELS_DY[i % 3] };
+  });
+  const lensCrossR = Array.from({ length: 6 }, (_, i) => {
+    const period = 3.2;
+    const u = ((sec * 0.52 + i * 0.53 + 0.25) % period) / period;
+    return { id: `r11-${i}`, x: lerp(-175, 175, u), dy: LENS9_CHANNELS_DY[(i + 1) % 3] };
+  });
+  const dropCompareOp = fadeInOut(frame, tFewer - 8, durationInFrames, 12);
+  // Enlarged >= 2x inset drops (r = 134 px = 268 px diameter vs old 66 px radius!)
+  // Positioned cleanly below raised left waterline (y=373) and left of magnifier lens rim (x=690)
+  const miniR = 134;
+  const miniScale = miniR / S04_DROP_R;
+
+  return (
+    <PaperStage>
+      <FullSvg>
+        {slideP < 0.99 ? (
+          <g transform={`translate(${dishX} 0)`}>
+            <SaltyDish cx={DISH.cx} cy={DISH.cy} r={DISH.r} />
+            <RedBloodCell cx={DISH.cx} cy={DISH.cy} size={DISH.rbcEndSize} shrinkT={1} />
+          </g>
+        ) : null}
+
+        <g transform={`translate(${tanksX} 0)`}>
+          <PaintedTanksPlate />
+          <PaintedTankWaterOverlay levelDiffPx={settledLevel} saltOpacity={1} showStartTicks />
+
+          <defs>
+            <clipPath id="s11-lens-clip">
+              <circle cx={TANKS.lensCx} cy={TANKS.lensCy} r={TANKS.lensR - 2} />
+            </clipPath>
+          </defs>
+          <g clipPath="url(#s11-lens-clip)">
+            <circle cx={TANKS.lensCx} cy={TANKS.lensCy} r={TANKS.lensR} fill={PALETTE.pillBg} opacity={0.98} />
+            <g transform={`translate(${TANKS.lensCx} ${TANKS.lensCy})`}>
+              {/* Same painted 3-channel membrane as s02–s08, cropped and uniformly scaled */}
+              <PaintedMembraneInLens scale={LENS9_MEM_SCALE} clipId="s11-mem-strip" />
+              {LENS9_L_POOL.map((pt) => {
+                const pos = sampleAmbientPos(pt, sec + 4.1, -242, -135, -198, 198);
+                return <WaterSphere key={`al-${pt.id}`} x={pos.x} y={pos.y} r={8.5} opacity={0.78} />;
+              })}
+              {LENS9_R_POOL.map((pt) => {
+                const pos = sampleAmbientPos(pt, sec + 6.4, 135, 242, -198, 198);
+                return <WaterSphere key={`ar-${pt.id}`} x={pos.x} y={pos.y} r={8.5} opacity={0.78} />;
+              })}
+              {LENS9_IONS.map((ion, idx) => {
+                const ix = ion.bx + Math.sin(sec * 0.7 + ion.ph) * 9;
+                const iy = ion.by + Math.cos(sec * 0.6 + ion.ph) * 8;
+                return <SaltIon key={`ai-${idx}`} x={ix} y={iy} r={14.5} sign={ion.sign} />;
+              })}
+              {lensCrossL.map((c) => (
+                <WaterSphere key={c.id} x={c.x} y={c.dy} r={10.5} trailDir="L" trailLen={28} trailOpacity={0.55} />
+              ))}
+              {lensCrossR.map((c) => (
+                <WaterSphere key={c.id} x={c.x} y={c.dy} r={10.5} trailDir="R" trailLen={28} trailOpacity={0.55} />
+              ))}
+              <PaintedMembraneInLensLips scale={LENS9_MEM_SCALE} />
+            </g>
+          </g>
+          <circle cx={TANKS.lensCx} cy={TANKS.lensCy} r={TANKS.lensR} fill="none" stroke={PALETTE.ink} strokeWidth={4.5} />
+        </g>
+
+        {/* Two LARGE equal drop circles (> 2x radius, > 4x area) beneath "Fewer per drop":
+            salty left (6W + 4I) vs pure right (10W), clearly countable on a phone! */}
+        {dropCompareOp > 0.01 ? (
+          <g opacity={dropCompareOp}>
+            <g transform="translate(238 620)">
+              <circle r={miniR} fill={PALETTE.pillBg} opacity={0.97} />
+              <circle r={miniR} fill="none" stroke={PALETTE.ink} strokeWidth={3.5} strokeDasharray="9 6" />
+              {S04_LEFT_DROP.map((pt, i) =>
+                pt.kind === "water" ? (
+                  <WaterSphere key={`m11-lw-${i}`} x={pt.dx * miniScale} y={pt.dy * miniScale} r={pt.r * miniScale * 1.06} />
+                ) : (
+                  <SaltIon key={`m11-li-${i}`} x={pt.dx * miniScale} y={pt.dy * miniScale} r={pt.r * miniScale} sign={pt.sign!} />
+                )
+              )}
+            </g>
+            <g transform="translate(526 620)">
+              <circle r={miniR} fill={PALETTE.pillBg} opacity={0.97} />
+              <circle r={miniR} fill="none" stroke={PALETTE.ink} strokeWidth={3.5} strokeDasharray="9 6" />
+              {S04_RIGHT_DROP.map((pt, i) => (
+                <WaterSphere key={`m11-rw-${i}`} x={pt.dx * miniScale} y={pt.dy * miniScale} r={pt.r * miniScale * 1.06} />
+              ))}
+            </g>
+          </g>
+        ) : null}
+      </FullSvg>
+
+      <PillLabel x={960} y={968} opacity={fadeInOut(frame, tBoth, durationInFrames)}>
+        Crosses both ways
+      </PillLabel>
+      <PillLabel x={382} y={432} opacity={dropCompareOp}>
+        Fewer per drop
+      </PillLabel>
+    </PaperStage>
+  );
+};
+
+// ------------------------------------------------------------------ s12_end_card
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12_end_card,
+};
