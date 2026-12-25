@@ -1,0 +1,1363 @@
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== world.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { easeInOutCubic, progress, useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+export const INK = "#3a2320";
+export const CREAM = "#fff4e8";
+export const LINE = "#8e3b2e";
+export const FONT = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+
+// Measured on the paintings (picture pixels).
+export const PIC = { w: 1312, h: 1199, cx: 657, cy: 598 };
+export const GOLD = [
+  { x: 666.5, y: 324.5, rx: 123.5, ry: 103.5 }, // top
+  { x: 363.5, y: 609.5, rx: 115.5, ry: 104.5 }, // left
+  { x: 960, y: 615, rx: 115, ry: 104 }, // right
+  { x: 666, y: 904, rx: 122, ry: 103 }, // bottom
+];
+const DARK = [
+  { x: 655.5, y: 300.5, rx: 93.5, ry: 86.5 },
+  { x: 324.5, y: 595.5, rx: 88.5, ry: 85.5 },
+  { x: 984.5, y: 596, rx: 87.5, ry: 86 },
+  { x: 645.5, y: 914, rx: 89.5, ry: 86 },
+];
+export const BEAD_SRC = 76;
+
+export type Pt = { x: number; y: number };
+export const bowlAt = (x: number, y: number, s: number, b: number): Pt => ({
+  x: x + (GOLD[b].x - PIC.cx) * s,
+  y: y + (GOLD[b].y - PIC.cy) * s,
+});
+
+export const ramp = (frame: number, from: number, dur: number) => easeInOutCubic(progress(frame, from, dur));
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+// ---------------------------------------------------------------- two samples
+export const FRAME_W = 840;
+export const FRAME_H = 660;
+export const FRAME_TOP = 204;
+export const CXA = 516;
+export const CXB = 1404;
+export const HB_S = 0.131;
+
+export const slot = (i: number, cx: number, top: number, k: number) => ({
+  x: cx + (-324 + (i % 5) * 162) * k,
+  y: top + (82 + Math.floor(i / 5) * 146) * k,
+  s: HB_S * k,
+});
+
+// [hemoglobin, bowl] of every empty place: one each on different hemoglobins.
+export const EMPTY_A: [number, number][] = [[2, 1], [8, 3], [11, 0], [19, 2]];
+export const EMPTY_B: [number, number][] = [[1, 2], [9, 0], [12, 3]];
+export const isEmpty = (list: [number, number][], i: number, b: number) => list.some(([h, p]) => h === i && p === b);
+
+const filledList = (n: number, empties: [number, number][]) => {
+  const out: { i: number; b: number }[] = [];
+  for (let i = 0; i < n; i++) for (let b = 0; b < 4; b++) if (!isEmpty(empties, i, b)) out.push({ i, b });
+  return out;
+};
+export const FILL_A = filledList(20, EMPTY_A);
+export const FILL_B = filledList(15, EMPTY_B);
+
+(() => {
+  const check = (ok: boolean, what: string) => {
+    if (!ok) throw new Error("sample counts wrong: " + what);
+  };
+  check(FILL_A.length === 76 && 20 * 4 === 80 && EMPTY_A.length === 4, "left 76 of 80");
+  check(FILL_B.length === 57 && 15 * 4 === 60 && EMPTY_B.length === 3, "right 57 of 60");
+  check(new Set(EMPTY_A.map((e) => e[0])).size === 4 && new Set(EMPTY_B.map((e) => e[0])).size === 3, "empties spread");
+  check(FILL_A.length / 80 === 0.95 && FILL_B.length / 60 === 0.95, "95 percent");
+  check(FILL_B.length / FILL_A.length === 0.75, "a quarter less");
+})();
+
+// ---------------------------------------------------------------- drawing
+/** gold: the bright seat under a filled place in the small blocks (0..1) */
+export type Place = { filled: boolean; count?: string; hi?: number; gold?: number };
+export type Hb = { key: string; x: number; y: number; s: number; opacity?: number; count?: string; places?: Place[] };
+/** seat: how far the bead is drawn as sitting on a gold seat (dark edge instead of pale) */
+export type Bead = { key: string; x: number; y: number; r: number; opacity?: number; count?: string; halo?: number; seat?: number };
+export type Outline = { key: string; x: number; y: number; s: number; opacity?: number; color?: string; dashed?: boolean; width?: number; count?: string };
+export type Box = { key: string; x: number; y: number; w: number; h: number; opacity?: number; strong?: number };
+
+const HB_SHAPE = "M657 65 C920 65 1215 360 1215 598 C1215 840 920 1135 657 1135 C394 1135 100 840 100 598 C100 360 394 65 657 65 Z";
+
+const haloWidth = (r: number) => Math.min(14, Math.max(7, r * 0.5));
+
+export const BeadArt: React.FC<{ b: Bead }> = ({ b }) => (
+  <g data-counted={b.count} opacity={b.opacity ?? 1}>
+    {b.halo ? <circle cx={b.x} cy={b.y} r={b.r + haloWidth(b.r) * 0.8} fill="none" stroke="#fff6c4" strokeWidth={haloWidth(b.r)} opacity={b.halo * 0.6} /> : null}
+    <circle cx={b.x} cy={b.y} r={b.r} fill="#e4483a" stroke="#fff1e6" strokeOpacity={1 - (b.seat ?? 0)} strokeWidth={Math.max(1.8, b.r * 0.13)} />
+    <circle cx={b.x} cy={b.y} r={b.r + Math.max(0.9, b.r * 0.065)} fill="none" stroke="#8c2418" strokeWidth={Math.max(1, b.r * 0.04)} opacity={1 - (b.seat ?? 0)} />
+    {b.seat ? <circle cx={b.x} cy={b.y} r={b.r} fill="none" stroke="#4a100a" strokeWidth={Math.max(1.6, b.r * 0.16)} opacity={b.seat} /> : null}
+    <ellipse cx={b.x - b.r * 0.3} cy={b.y - b.r * 0.34} rx={b.r * 0.3} ry={b.r * 0.2} fill="#ffb3a0" />
+  </g>
+);
+
+const HbArt: React.FC<{ hb: Hb; full: string; empty: string }> = ({ hb, full, empty }) => {
+  const { x, y, s } = hb;
+  return (
+    <g data-counted={hb.count} opacity={hb.opacity ?? 1}>
+      <g transform={`translate(${x - PIC.cx * s} ${y - PIC.cy * s}) scale(${s})`}>
+        <SvgImg href={full} x={0} y={0} width={PIC.w} height={PIC.h} />
+        {hb.places?.map((p, b) => {
+          const g = GOLD[b];
+          const d = DARK[b];
+          const u = (g.rx + 4) / (d.rx - 2);
+          return (
+            <g key={b} data-counted={p.count}>
+              {p.filled ? null : (
+                <>
+                  <g clipPath={`url(#bowl${b})`}>
+                    <g transform={`translate(${g.x - d.x * u} ${g.y - d.y * u}) scale(${u})`}>
+                      <SvgImg href={empty} x={0} y={0} width={PIC.w} height={PIC.h} />
+                    </g>
+                  </g>
+                  <ellipse cx={g.x} cy={g.y} rx={g.rx + 4} ry={g.ry + 4} fill="none" stroke="#ffe9dc" strokeWidth={Math.max(2.2 / s, 9)} />
+                </>
+              )}
+              {p.gold ? (
+                <ellipse cx={g.x} cy={g.y} rx={g.rx * 1.25} ry={g.ry * 1.25} fill="#ffe79a" stroke="#fffaee" strokeWidth={2.4 / s} opacity={p.gold} />
+              ) : null}
+              {p.hi ? (
+                <ellipse cx={g.x} cy={g.y} rx={g.rx + 16} ry={g.ry + 16} fill="none" stroke="#fffbe6" strokeWidth={Math.max(8 / s, 16)} opacity={p.hi} />
+              ) : null}
+            </g>
+          );
+        })}
+      </g>
+    </g>
+  );
+};
+
+export const World: React.FC<{ boxes?: Box[]; outlines?: Outline[]; hbs?: Hb[]; beads?: Bead[]; children?: React.ReactNode }> = ({
+  boxes = [],
+  outlines = [],
+  hbs = [],
+  beads = [],
+  children,
+}) => {
+  const { mediaSrc } = useScene();
+  const full = mediaSrc("hb_full.png")!;
+  const empty = mediaSrc("hb_empty.png")!;
+  return (
+    <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <defs>
+        {GOLD.map((g, b) => (
+          <clipPath key={b} id={`bowl${b}`} clipPathUnits="userSpaceOnUse">
+            <ellipse cx={g.x} cy={g.y} rx={g.rx + 4} ry={g.ry + 4} />
+          </clipPath>
+        ))}
+      </defs>
+      {boxes.map((f) => (
+        <rect key={f.key} x={f.x} y={f.y} width={f.w} height={f.h} rx={28} fill="rgba(170,52,40,0.09)" stroke={LINE} strokeWidth={3 + 9 * (f.strong ?? 0)} opacity={f.opacity ?? 1} />
+      ))}
+      {hbs.map((hb) => (
+        <HbArt key={hb.key} hb={hb} full={full} empty={empty} />
+      ))}
+      {outlines.map((o) => (
+        <g key={o.key} data-counted={o.count} opacity={o.opacity ?? 1}>
+          <path
+            d={HB_SHAPE}
+            transform={`translate(${o.x - PIC.cx * o.s} ${o.y - PIC.cy * o.s}) scale(${o.s})`}
+            fill="none"
+            stroke={o.color ?? "#8a4c40"}
+            strokeWidth={(o.width ?? 3) / o.s}
+            strokeDasharray={o.dashed === false ? undefined : `${11 / o.s} ${9 / o.s}`}
+          />
+        </g>
+      ))}
+      {beads.map((b) => (
+        <BeadArt key={b.key} b={b} />
+      ))}
+      {children}
+    </svg>
+  );
+};
+
+export const Leader: React.FC<{ x1: number; y1: number; x2: number; y2: number; opacity?: number }> = ({ x1, y1, x2, y2, opacity = 1 }) => (
+  <g opacity={opacity}>
+    <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={CREAM} strokeWidth={7} strokeLinecap="round" />
+    <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={INK} strokeWidth={3} strokeLinecap="round" />
+    <circle cx={x2} cy={y2} r={8} fill={INK} stroke={CREAM} strokeWidth={3} />
+  </g>
+);
+
+export const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: "#f3c3a4" }}>
+      <Img src={mediaSrc("stage.jpg")!} style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }} />
+      {children}
+    </div>
+  );
+};
+
+/** A label centred on x, with its line box starting at y. */
+export const Label: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  opacity?: number;
+  chip?: boolean;
+  /** a shallower pill, for a label with little room above and below */
+  tight?: boolean;
+  fixed?: string;
+  children: React.ReactNode;
+}> = ({ x, y, size = 46, opacity = 1, chip = false, tight = false, fixed, children }) =>
+  opacity <= 0.01 ? null : (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translateX(-50%)",
+        whiteSpace: "nowrap",
+        fontFamily: FONT,
+        fontSize: size,
+        fontWeight: 700,
+        lineHeight: 1.15,
+        color: INK,
+        opacity,
+        ...(chip ? { background: "rgba(255,244,232,0.95)", borderRadius: 20, padding: tight ? "2px 26px" : "8px 26px" } : {}),
+      }}
+    >
+      {children}
+    </div>
+  );
+
+export const Count: React.FC<{ name: string; value: number; total?: number }> = ({ name, value, total }) => (
+  <span data-counter={name} data-total={total}>
+    {value}
+  </span>
+);
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { BrandEnd, BrandTitle, CountdownRing, fadeIn, fadeOut, progress, useScene, type SceneMap } from "../../engine/src";
+import {
+  BEAD_SRC, CREAM, CXA, CXB, Count, EMPTY_A, EMPTY_B, FILL_A, FILL_B, FRAME_H, FRAME_TOP, FRAME_W, FONT, HB_S, INK, LINE,
+  Label, Leader, Stage, World, bowlAt, isEmpty, mix, ramp, slot, BeadArt,
+  type Bead, type Box, type Hb, type Outline, type Place,
+} from "./world";
+
+const PCT = "made-up sample: share of places filled";
+const SHARED_R = BEAD_SRC * HB_S;
+
+// ===========================================================================
+// shared state builders
+// ===========================================================================
+type SideOpts = {
+  side: "A" | "B";
+  cx: number;
+  top: number;
+  k: number;
+  /** has this place got its oxygen sitting in it */
+  filled: (i: number, b: number) => boolean;
+  hi?: (i: number, b: number) => number;
+  /** the five that leave (right side only): 0 = in place, 1 = gone */
+  leave?: (i: number) => number;
+  opacity?: number;
+  countBeads?: boolean;
+};
+
+function buildSide(o: SideOpts) {
+  const { side, cx, top, k } = o;
+  const empties = side === "A" ? EMPTY_A : EMPTY_B;
+  const hbs: Hb[] = [];
+  const beads: Bead[] = [];
+  const outlines: Outline[] = [];
+  for (let i = 0; i < 20; i++) {
+    const pos = slot(i, cx, top, k);
+    const gone = side === "B" && i >= 15;
+    const l = gone ? (o.leave ? o.leave(i) : 1) : 0;
+    if (gone && l > 0) outlines.push({ key: `o${side}${i}`, ...pos, opacity: (o.opacity ?? 1) * Math.min(1, l * 3), color: "#8a4c40" });
+    if (gone && l >= 1) continue;
+    const x = mix(pos.x, 2060, l);
+    const inside = l === 0;
+    const places: Place[] = [0, 1, 2, 3].map((b) => {
+      const full = !isEmpty(empties, i, b) && o.filled(i, b);
+      return {
+        filled: full,
+        gold: full ? 1 : 0,
+        count: inside ? (full ? `places${side}` : `places${side} filled${side}-rest`) : undefined,
+        hi: o.hi?.(i, b),
+      };
+    });
+    hbs.push({ key: `h${side}${i}`, x, y: pos.y, s: pos.s, opacity: o.opacity, count: inside ? `hb${side}` : undefined, places });
+    places.forEach((p, b) => {
+      if (!p.filled) return;
+      const c = bowlAt(x, pos.y, pos.s, b);
+      beads.push({
+        key: `b${side}${i}-${b}`, ...c, r: BEAD_SRC * pos.s, opacity: o.opacity, seat: 1,
+        count: inside && o.countBeads !== false ? `filled${side}` : undefined,
+      });
+    });
+  }
+  return { hbs, beads, outlines };
+}
+
+const boxOf = (key: string, cx: number, top: number, k: number, opacity = 1): Box => ({
+  key, x: cx - (FRAME_W / 2) * k, y: top, w: FRAME_W * k, h: FRAME_H * k, opacity,
+});
+
+const countIn = (beads: Bead[], name: string) => beads.filter((b) => b.count === name).length;
+const hbIn = (hbs: Hb[], name: string) => hbs.filter((h) => h.count === name).length;
+const placesIn = (hbs: Hb[], name: string) =>
+  hbs.reduce((n, h) => n + (h.places ?? []).filter((p) => (p.count ?? "").split(" ").includes(name)).length, 0);
+
+const assertSide = (hbs: Hb[], beads: Bead[], side: "A" | "B") => {
+  const places = placesIn(hbs, `places${side}`);
+  const filled = countIn(beads, `filled${side}`);
+  const rest = placesIn(hbs, `filled${side}-rest`);
+  if (filled + rest !== places) throw new Error(`side ${side}: ${filled} + ${rest} != ${places}`);
+};
+
+// loose oxygen in the liquid around the hemoglobins (same spots in both frames = same pressure)
+const HOLES: [number, number][] = [[-243, 155], [81, 155], [-81, 301], [243, 301], [-243, 447]];
+const loose = (cx: number, frameAt: (j: number) => number, gf: number): Bead[] =>
+  HOLES.map(([dx, dy], j) => {
+    const t = frameAt(j);
+    return {
+      key: `l${cx}-${j}`,
+      x: cx + dx + (1 - t) * (j % 2 ? 46 : -46),
+      y: FRAME_TOP + dy + 4 * Math.sin(gf / 17 + j * 1.7),
+      r: SHARED_R,
+      opacity: t,
+    };
+  });
+
+const PercentA: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => (
+  <Label x={CXA} y={56} size={64} opacity={opacity} fixed={PCT}>95% saturation</Label>
+);
+const PercentB: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => (
+  <Label x={CXB} y={56} size={64} opacity={opacity} fixed={PCT}>95% saturation</Label>
+);
+const Unknown: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => (
+  <Label x={CXB} y={54} size={64} opacity={opacity} chip tight>Saturation: ?</Label>
+);
+const HbLine: React.FC<{ cx: number; name: string; n: number; total?: number; opacity?: number }> = ({ cx, name, n, total, opacity = 1 }) => (
+  <Label x={cx} y={134} opacity={opacity}>
+    <Count name={name} value={n} total={total} />
+    {" hemoglobins"}
+  </Label>
+);
+const STRIP_Y = FRAME_TOP + 602;
+const Strip: React.FC<{ side: "A" | "B"; cx: number; filled: number; places: number; total: number; opacity?: number }> = ({ side, cx, filled, places, total, opacity = 1 }) => (
+  <Label x={cx} y={STRIP_Y} opacity={opacity}>
+    <Count name={`filled${side}`} value={filled} total={total} />
+    <span>{" filled"}</span>
+    <span>{" of "}</span>
+    <Count name={`places${side}`} value={places} />
+    <span>{" places"}</span>
+  </Label>
+);
+
+const CHOICES = [
+  { text: "Drops to 71%", x: 530 },
+  { text: "Stays at 95%", x: 960 },
+  { text: "Goes up", x: 1390 },
+];
+const Choices: React.FC<{ op: number[]; mark?: number }> = ({ op, mark = 0 }) => (
+  <>
+    {CHOICES.map((c, i) =>
+      op[i] <= 0.01 ? null : (
+        <div
+          key={c.text}
+          data-fixed-number="answer choice"
+          style={{
+            position: "absolute", left: c.x - 195, top: 918, width: 390, height: 84, boxSizing: "border-box",
+            borderRadius: 42, background: "rgba(255,244,232,0.95)",
+            border: i === 1 && mark > 0 ? `${3 + 6 * mark}px solid ${INK}` : `3px solid ${LINE}`,
+            display: "flex", alignItems: "center", justifyContent: "center",
+            fontFamily: FONT, fontSize: 46, fontWeight: 700, color: INK, opacity: op[i], whiteSpace: "nowrap",
+          }}
+        >
+          {c.text}
+        </div>
+      )
+    )}
+  </>
+);
+
+// ===========================================================================
+// s01: red cells ride from the lungs; one comes near; five hemoglobins go
+// ===========================================================================
+const PATH: [number, number][] = [[395, 543], [592, 508], [846, 444], [1128, 402], [1410, 392], [1692, 423], [1974, 508], [2115, 564], [2256, 620]];
+const along = (pts: [number, number][], x: number) => {
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (x <= pts[i][0]) {
+      const [a, b] = [pts[i - 1], pts[i]];
+      return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
+    }
+  }
+  return pts[pts.length - 1][1];
+};
+
+const RedCell: React.FC<{ x: number; y: number; d: number; opacity?: number }> = ({ x, y, d, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const k = d / 983;
+  if (opacity <= 0.01) return null;
+  return (
+    <Img
+      src={mediaSrc("rbc_ox.png")!}
+      style={{
+        position: "absolute", left: x - 648.5 * k, top: y - 595.5 * k, width: 1312 * k, height: 1199 * k, maxWidth: "none",
+        opacity, clipPath: `ellipse(${489 * k}px ${478 * k}px at ${648.5 * k}px ${595.5 * k}px)`,
+      }}
+    />
+  );
+};
+
+const s01: React.FC = () => {
+  const { frame: f, at, mediaSrc } = useScene();
+  const fQuarter = at("a quarter");
+  const fLab = at("A lab test");
+  const fFull = at("how full");
+  const fWould = at("Would that");
+
+  const ride = progress(f, 0, 126);
+  // only the muscle's side of the painting (its x 0 to 1640): no vessel runs straight from the lung to a muscle
+  const L = mix(-125, -20, ramp(f, 0, 170));
+  const sx = (X: number) => X * 1.25 + L;
+  const sy = (Y: number) => Y * 1.25 - 110;
+  const wx = 1500 - 480 * ride;
+  const g = ramp(f, 66, 60);
+  const cx = mix(sx(wx), 960, g);
+  const cy = mix(sy(along(PATH, wx)), 540, g);
+  const d = mix(150, 760, g);
+
+  const hbs: Hb[] = [];
+  const outlines: Outline[] = [];
+  for (let i = 0; i < 20; i++) {
+    const x = 960 + ((i % 5) - 2) * 115;
+    const y = 540 + (Math.floor(i / 5) - 1.5) * 110;
+    const s = 0.09;
+    const inOp = fadeIn(f, 112 + i * 2, 12);
+    const goneAt = i >= 15 ? fQuarter + (19 - i) * 10 : Infinity;
+    const out = progress(f, goneAt, 14);
+    if (out > 0) outlines.push({ key: `o${i}`, x, y, s, opacity: out, color: "#ffe9dc", width: 3.5 });
+    if (inOp > 0.01 && out < 1) {
+      const hi = i < 15 ? fadeIn(f, fFull + i * 3, 8) * fadeOut(f, fWould - 8, 16) : 0;
+      hbs.push({ key: `h${i}`, x, y, s, opacity: inOp * (1 - out), places: [0, 1, 2, 3].map(() => ({ filled: true, hi })) });
+    }
+  }
+
+  const beads: Bead[] = [];
+  const gaps: [number, number][] = [[0, 0], [2, 0], [3, 1], [1, 1], [0, 2], [2, 2], [3, 0], [1, 2]];
+  gaps.forEach(([c, r], j) => {
+    const t = ramp(f, fLab + j * 9, 26);
+    if (t <= 0) return;
+    const tx = 960 + (c - 1.5) * 115;
+    const ty = 540 + (r - 1) * 110;
+    const ang = Math.atan2(ty - 540, tx - 960);
+    beads.push({
+      key: `l${j}`, r: 9, opacity: Math.min(1, t * 2.5),
+      x: mix(960 + Math.cos(ang) * 340, tx, t) + 3 * Math.sin(f / 13 + j),
+      y: mix(540 + Math.sin(ang) * 340, ty, t) + 3 * Math.cos(f / 15 + j),
+    });
+  });
+
+  const others = [-330, -165, 170, 340];
+  const hemoOp = fadeIn(f, 132, 12) * fadeOut(f, fLab - 6, 12);
+  const qOp = fadeIn(f, fWould, 14);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <Img src={mediaSrc("journey.jpg")!} style={{ position: "absolute", left: L, top: -110, width: 3527.5, height: 1350, maxWidth: "none" }} />
+      {others.map((dx, j) => (
+        <RedCell key={j} x={sx(Math.max(760, wx + dx - g * 260))} y={sy(along(PATH, Math.max(760, wx + dx - g * 260))) + (j % 2 ? 16 : -14)} d={118} opacity={1 - ramp(f, 76, 40)} />
+      ))}
+      <RedCell x={cx} y={cy} d={d} />
+      <World hbs={hbs} outlines={outlines} beads={beads}>
+        {hemoOp > 0.01 ? <Leader x1={476} y1={485} x2={692} y2={485} opacity={hemoOp} /> : null}
+      </World>
+      <Label x={290} y={450} chip opacity={hemoOp}>Hemoglobin</Label>
+      {qOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute", left: 1560 - 110, top: 540 - 110, width: 220, height: 220, borderRadius: 110,
+            background: "rgba(255,244,232,0.96)", display: "flex", alignItems: "center", justifyContent: "center",
+            fontFamily: FONT, fontSize: 160, fontWeight: 700, color: INK, opacity: qOp, transform: `scale(${mix(0.6, 1, qOp)})`,
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+// s02: one hemoglobin, four places
+// ===========================================================================
+const BIG = { x: 960, y: 540, s: 0.697 };
+const BIG_R = BEAD_SRC * BIG.s;
+const CROWD: [number, number][] = [[240, 270], [480, 215], [200, 430], [250, 880], [495, 940], [430, 660], [1440, 215], [1700, 330], [1750, 570], [1690, 815], [1440, 930]];
+
+const s02: React.FC = () => {
+  const { frame: f, at, globalFrame: gf } = useScene();
+  const fFour = at("four places");
+  const fRide = at("oxygen can");
+  const fSat = at("Saturation tells");
+  const fShare = at("share of those");
+  const fHow = at("How full");
+  const fPress = at("oxygen pressure around");
+
+  const sitters = [
+    { b: 2, from: [2040, 220], wait: [1560, 320], inAt: 2, go: fRide },
+    { b: 0, from: [-110, 210], wait: [390, 300], inAt: 16, go: fSat - 14 },
+    { b: 3, from: [2040, 930], wait: [1500, 800], inAt: 30, go: fShare - 34 },
+    { b: 1, from: [-110, 780], wait: [330, 775], inAt: fPress - 40, go: fPress + 8 },
+  ];
+  const filled = [false, false, false, false];
+  const beads: Bead[] = [];
+  let first = { x: 0, y: 0, go: 0 };
+  sitters.forEach((q, j) => {
+    const tin = ramp(f, q.inAt, 30);
+    const tgo = ramp(f, q.go, 28);
+    const home = bowlAt(BIG.x, BIG.y, BIG.s, q.b);
+    const bob = (1 - tgo) * 7 * Math.sin(gf / 14 + j * 2);
+    const x = mix(mix(q.from[0], q.wait[0], tin), home.x, tgo);
+    const y = mix(mix(q.from[1], q.wait[1], tin) + bob, home.y, tgo);
+    if (j === 0) first = { x, y, go: tgo };
+    if (tgo >= 1) filled[q.b] = true;
+    if (tin > 0) beads.push({ key: `s${j}`, x, y, r: BIG_R });
+  });
+  CROWD.forEach(([x, y], j) => {
+    const t = ramp(f, fHow - 6 + j * 8, 30);
+    if (t <= 0) return;
+    const side = x < 960 ? -1 : 1;
+    beads.push({ key: `c${j}`, x: x + side * (1 - t) * 560, y: y + 7 * Math.sin(gf / 14 + j * 1.3), r: BIG_R });
+  });
+
+  const places: Place[] = [0, 1, 2, 3].map((b) => ({
+    filled: filled[b],
+    hi: fadeIn(f, fFour + [0, 2, 3, 1][b] * 11, 9) * fadeOut(f, fSat - 6, 14),
+  }));
+
+  const fourOp = fadeIn(f, fFour, 10) * fadeOut(f, fShare - 14, 12);
+  const oxyOp = fadeIn(f, fRide - 4, 10) * fadeOut(f, fHow - 34, 12);
+  const satOp = fadeIn(f, fSat, 12);
+  const lx = mix(1710, 1580, first.go);
+  const ly = mix(440, 552, first.go);
+
+  return (
+    <Stage>
+      <World hbs={[{ key: "big", ...BIG, places }]} beads={beads}>
+        {[2, 0, 3].map((b, j) => {
+          const t = ramp(f, fShare + j * 13, 12);
+          if (t <= 0) return null;
+          const c = bowlAt(BIG.x, BIG.y, BIG.s, b);
+          const rx = [123.5, 115.5, 115, 122][b] * BIG.s + 12;
+          const ry = [103.5, 104.5, 104, 103][b] * BIG.s + 12;
+          return <ellipse key={b} cx={c.x} cy={c.y} rx={rx + (1 - t) * 30} ry={ry + (1 - t) * 30} fill="none" stroke={CREAM} strokeWidth={11} opacity={t * fadeOut(f, fHow + 6, 14)} />;
+        })}
+        {fourOp > 0.01 ? <Leader x1={420} y1={549} x2={bowlAt(BIG.x, BIG.y, BIG.s, 1).x - 92} y2={549} opacity={fourOp} /> : null}
+        {oxyOp > 0.01 ? <Leader x1={lx - 108} y1={ly} x2={first.x + BIG_R + 12} y2={first.y} opacity={oxyOp} /> : null}
+      </World>
+      <Label x={265} y={522} opacity={fourOp}>Four places</Label>
+      <Label x={lx} y={ly - 27} opacity={oxyOp}>Oxygen</Label>
+      <Label x={960} y={62} opacity={satOp}>Saturation: share of places filled</Label>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s03: twenty hemoglobins, 80 places, 76 filled
+// ===========================================================================
+const s3slot = (i: number) => ({ x: 216 + (i % 5) * 212, y: 225 + Math.floor(i / 5) * 210, s: 0.17 });
+const WX = 1520;
+const WORDS_Y = [200, 340, 480, 620, 768];
+
+const Words03: React.FC<{ op: number[]; hb: number; places: number; filled: number }> = ({ op, hb, places, filled }) => (
+  <>
+    <Label x={WX} y={WORDS_Y[0]} size={58} opacity={op[0]}>Made-up sample</Label>
+    <Label x={WX} y={WORDS_Y[1]} size={58} opacity={op[1]}>
+      <Count name="hbA" value={hb} />
+      {" hemoglobins"}
+    </Label>
+    <Label x={WX} y={WORDS_Y[2]} size={58} opacity={op[2]}>
+      <Count name="placesA" value={places} />
+      {" places"}
+    </Label>
+    <Label x={WX} y={WORDS_Y[3]} size={58} opacity={op[3]}>
+      <Count name="filledA" value={filled} total={80} />
+      {" filled"}
+    </Label>
+    <Label x={WX} y={WORDS_Y[4]} size={58} opacity={op[4]} fixed={PCT}>95% saturation</Label>
+  </>
+);
+
+const s03: React.FC = () => {
+  const { frame: f, at, globalFrame: gf } = useScene();
+  const fMany = at("far too many");
+  const fHere = at("here's a");
+  const fWith = at("sample with");
+  const fFour = at("Four places on");
+  const fMakes = at("makes");
+  const fIn = at("In this sample");
+  const fOut = at("out of");
+
+  const hbs: Hb[] = [];
+  const beads: Bead[] = [];
+  const rest = FILL_A.filter((p) => p.i !== 0);
+  const land = (j: number) => fIn + 16 + (j * (fOut - 30 - fIn - 16)) / (rest.length - 1);
+  const state = new Map<string, number>();
+  rest.forEach((p, j) => state.set(`${p.i}-${p.b}`, progress(f, land(j) - 16, 16)));
+  const seated = new Map<string, number>();
+  rest.forEach((p, j) => seated.set(`${p.i}-${p.b}`, progress(f, land(j), 6)));
+  // the first hemoglobin gets its gold as it shrinks into the block
+  const goldOf = (i: number, b: number) => (i === 0 ? ramp(f, 16, 38) : seated.get(`${i}-${b}`) ?? 0);
+
+  for (let i = 0; i < 20; i++) {
+    const to = s3slot(i);
+    let pos = to;
+    let op = 1;
+    if (i === 0) {
+      const m = ramp(f, 16, 38);
+      pos = { x: mix(BIG.x, to.x, m), y: mix(BIG.y, to.y, m), s: mix(BIG.s, to.s, m) };
+    } else {
+      const t = ramp(f, fMany - 20 + (i - 1) * 6, 16);
+      if (t <= 0) continue;
+      pos = { ...to, y: to.y + (1 - t) * 110 };
+      op = Math.min(1, t * 1.6);
+    }
+    const emptyRing = EMPTY_A.findIndex(([h]) => h === i);
+    const places: Place[] = [0, 1, 2, 3].map((b) => {
+      const full = !isEmpty(EMPTY_A, i, b) && (i === 0 || (state.get(`${i}-${b}`) ?? 0) >= 1);
+      let hi = fadeIn(f, fFour + i * 2.4, 8) * fadeOut(f, fIn - 4, 14);
+      if (isEmpty(EMPTY_A, i, b)) hi = Math.max(hi, fadeIn(f, fOut + emptyRing * 9, 8) * fadeOut(f, fOut + 60, 14));
+      return { filled: full, gold: full ? goldOf(i, b) : 0, count: full ? "placesA" : "placesA filledA-rest", hi };
+    });
+    hbs.push({ key: `h${i}`, ...pos, opacity: op, count: op >= 0.5 ? "hbA" : undefined, places });
+    for (let b = 0; b < 4; b++) {
+      if (isEmpty(EMPTY_A, i, b)) continue;
+      const home = bowlAt(pos.x, pos.y, pos.s, b);
+      const t = i === 0 ? 1 : state.get(`${i}-${b}`) ?? 0;
+      if (t <= 0) continue;
+      beads.push({
+        key: `b${i}-${b}`,
+        x: mix(-40, home.x, t),
+        y: mix(home.y + ((i * 7 + b * 3) % 9 - 4) * 26, home.y, t),
+        r: BEAD_SRC * pos.s,
+        count: t >= 1 ? "filledA" : undefined,
+        seat: goldOf(i, b),
+      });
+    }
+  }
+
+  // the crowd of s02 leaves
+  const out = ramp(f, 0, 24);
+  if (out < 1) {
+    CROWD.forEach(([x, y], j) => {
+      beads.push({ key: `c${j}`, x: x + (x < 960 ? -1 : 1) * out * 600, y: y + 7 * Math.sin((gf - f + 0) / 14 + j * 1.3), r: BIG_R, opacity: 1 - out });
+    });
+  }
+  assertSide(hbs, beads, "A");
+
+  const op = [
+    fadeIn(f, fHere, 12),
+    fadeIn(f, fWith + 24, 12),
+    fadeIn(f, fMakes, 12),
+    fadeIn(f, fIn, 12),
+    fadeIn(f, fOut + 36, 12),
+  ];
+
+  return (
+    <Stage>
+      <World hbs={hbs} beads={beads} />
+      <Label x={960} y={62} opacity={fadeOut(f, 0, 10)}>Saturation: share of places filled</Label>
+      <Words03 op={op} hb={hbIn(hbs, "hbA")} places={placesIn(hbs, "placesA")} filled={countIn(beads, "filledA")} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s04: the second sample; five hemoglobins leave
+// ===========================================================================
+const s04: React.FC = () => {
+  const { frame: f, at, globalFrame: gf } = useScene();
+  const fQ = at("quarter");
+  const fSixty = at("That's");
+  const fElse = at("Everything else");
+  const fWhat = at("What happens");
+  const fRead = at("the reading");
+  const fDrop = at("Does it drop");
+  const fStay = at("stay at");
+  const fUp = at("or go up");
+
+  const m = ramp(f, 8, 46);
+  const A = buildSide({ side: "A", cx: CXA, top: FRAME_TOP, k: 1, filled: () => true });
+  // carry the block of s03 into the left frame
+  const move = (x: number, y: number, s: number, i: number) => {
+    const from = s3slot(i);
+    return { x: mix(from.x, x, m), y: mix(from.y, y, m), s: mix(from.s, s, m) };
+  };
+  A.hbs.forEach((h, i) => Object.assign(h, move(h.x, h.y, h.s, i)));
+  let n = 0;
+  A.hbs.forEach((h) => {
+    h.places!.forEach((p, b) => {
+      if (!p.filled) return;
+      const c = bowlAt(h.x, h.y, h.s, b);
+      Object.assign(A.beads[n++], { x: c.x, y: c.y, r: BEAD_SRC * h.s });
+    });
+  });
+
+  const B = buildSide({
+    side: "B", cx: CXB, top: FRAME_TOP, k: 1,
+    filled: () => false,
+    leave: (i) => ramp(f, fQ + (19 - i) * 18, 30),
+    hi: (i) => fadeIn(f, fSixty + 6 + i * 3, 8) * fadeOut(f, fElse - 8, 16),
+  });
+  const bIn: Hb[] = [];
+  B.hbs.forEach((h) => {
+    const i = Number(h.key.slice(2));
+    const t = ramp(f, 34 + i * 2, 14);
+    if (t <= 0) return;
+    h.y += (1 - t) * 90;
+    h.opacity = Math.min(1, t * 1.6);
+    if (h.opacity < 0.5) {
+      h.count = undefined;
+      h.places = h.places!.map((p) => ({ ...p, count: undefined }));
+    }
+    bIn.push(h);
+  });
+
+  const ls = [...loose(CXA, (j) => ramp(f, fElse + j * 22, 22), gf), ...loose(CXB, (j) => ramp(f, fElse + j * 22, 22), gf)];
+  const beads = [...A.beads, ...ls];
+  const fPressure = at("oxygen pressure");
+  const ring = fadeIn(f, fPressure + 4, 10) * fadeOut(f, fWhat - 10, 14);
+  assertSide(A.hbs, beads, "A");
+  assertSide(bIn, beads, "B");
+
+  // "everything else is the same": both samples of blood are outlined together
+  const same = fadeIn(f, fElse, 9) * fadeOut(f, fElse + 48, 12);
+  const boxes = [boxOf("A", CXA, FRAME_TOP, 1, ramp(f, 22, 30)), boxOf("B", CXB, FRAME_TOP, 1, ramp(f, 26, 20))].map((b) => ({ ...b, strong: same }));
+  const old = fadeOut(f, 0, 10);
+  const hbB = hbIn(bIn, "hbB");
+
+  return (
+    <Stage>
+      <World boxes={boxes} outlines={B.outlines} hbs={[...A.hbs, ...bIn]} beads={beads}>
+        {/* the same oxygen pressure: the loose oxygens are ringed in both samples at once */}
+        {ring > 0.01
+          ? ls.map((b) => <circle key={b.key} cx={b.x} cy={b.y} r={b.r + 22} fill="none" stroke={INK} strokeWidth={9} opacity={ring} />)
+          : null}
+      </World>
+      {f < 12 ? <Words03 op={[old, old, old, old, old]} hb={20} places={80} filled={76} /> : null}
+      <PercentA opacity={fadeIn(f, 36, 14)} />
+      {f >= 12 ? <HbLine cx={CXA} name="hbA" n={hbIn(A.hbs, "hbA")} opacity={fadeIn(f, 44, 14)} /> : null}
+      <HbLine cx={CXB} name="hbB" n={hbB} opacity={fadeIn(f, 84, 10)} />
+      <Label x={CXB} y={STRIP_Y} opacity={fadeIn(f, fSixty, 12) * fadeOut(f, fWhat - 6, 12)}>
+        <Count name="placesB" value={placesIn(bIn, "placesB")} />
+        <span>{" places"}</span>
+      </Label>
+      <Unknown opacity={fadeIn(f, fRead, 12)} />
+      <Choices op={[fadeIn(f, fDrop, 10), fadeIn(f, fStay, 10), fadeIn(f, fUp, 10)]} />
+    </Stage>
+  );
+};
+
+const looseBoth = (gf: number, op = 1): Bead[] =>
+  [...loose(CXA, () => 1, gf), ...loose(CXB, () => 1, gf)].map((b) => ({ ...b, opacity: op }));
+const BOXES = [boxOf("A", CXA, FRAME_TOP, 1), boxOf("B", CXB, FRAME_TOP, 1)];
+
+const s05_hold: React.FC = () => {
+  const { globalFrame: gf } = useScene();
+  const A = buildSide({ side: "A", cx: CXA, top: FRAME_TOP, k: 1, filled: () => true });
+  const B = buildSide({ side: "B", cx: CXB, top: FRAME_TOP, k: 1, filled: () => false });
+  return (
+    <Stage>
+      <World boxes={BOXES} outlines={B.outlines} hbs={[...A.hbs, ...B.hbs]} beads={[...A.beads, ...looseBoth(gf)]} />
+      <PercentA />
+      <HbLine cx={CXA} name="hbA" n={hbIn(A.hbs, "hbA")} />
+      <HbLine cx={CXB} name="hbB" n={hbIn(B.hbs, "hbB")} />
+      <Unknown />
+      <Choices op={[1, 1, 1]} />
+      <CountdownRing size={76} strokeWidth={8} color={INK} trackColor="rgba(58,35,32,0.22)" />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s06: the fifteen fill up too: 57 of 60
+// ===========================================================================
+const s06: React.FC = () => {
+  const { frame: f, at, globalFrame: gf } = useScene();
+  const fStays = at("stays at");
+  const fLeft = at("that are left");
+  const fFilled = at("places are filled");
+  const fAnd = at("And");
+  const fPct = at("percent");
+
+  const first = fLeft - 6;
+  const last = fFilled - 6;
+  const flight = new Map<string, number>();
+  const seated = new Map<string, number>();
+  FILL_B.forEach((p, j) => {
+    const landAt = first + 22 + (j * (last - first - 22)) / (FILL_B.length - 1);
+    flight.set(`${p.i}-${p.b}`, progress(f, landAt - 22, 22));
+    seated.set(`${p.i}-${p.b}`, progress(f, landAt, 6));
+  });
+  const ring = (list: [number, number][], base: number) => (i: number, b: number) =>
+    isEmpty(list, i, b) ? fadeIn(f, base + list.findIndex(([h]) => h === i) * 8, 8) * fadeOut(f, base + 52, 16) : 0;
+
+  const A = buildSide({ side: "A", cx: CXA, top: FRAME_TOP, k: 1, filled: () => true, hi: ring(EMPTY_A, fAnd) });
+  const B = buildSide({
+    side: "B", cx: CXB, top: FRAME_TOP, k: 1,
+    filled: (i, b) => (flight.get(`${i}-${b}`) ?? 0) >= 1,
+    hi: ring(EMPTY_B, fAnd + 8),
+  });
+  B.hbs.forEach((h) => {
+    const i = Number(h.key.slice(2));
+    h.places!.forEach((p, b) => {
+      p.gold = seated.get(`${i}-${b}`) ?? 0;
+    });
+  });
+  B.beads.forEach((bd) => {
+    bd.seat = seated.get(bd.key.slice(2)) ?? 0;
+  });
+  const flying: Bead[] = [];
+  FILL_B.forEach((p, j) => {
+    const t = flight.get(`${p.i}-${p.b}`)!;
+    if (t <= 0 || t >= 1) return;
+    const pos = slot(p.i, CXB, FRAME_TOP, 1);
+    const home = bowlAt(pos.x, pos.y, pos.s, p.b);
+    const e = 1 - Math.pow(1 - t, 2);
+    flying.push({ key: `f${j}`, x: mix(1945, home.x, e), y: mix(home.y + ((j * 5) % 11 - 5) * 14, home.y, e), r: SHARED_R });
+  });
+  const beads = [...A.beads, ...B.beads, ...flying, ...looseBoth(gf)];
+  assertSide(A.hbs, beads, "A");
+  assertSide(B.hbs, beads, "B");
+
+  const hbOp = fadeOut(f, first - 12, 10);
+  const stripOp = fadeIn(f, first, 10);
+  const pct = fPct - 14;
+  const gone = fadeOut(f, 4, 12);
+
+  return (
+    <Stage>
+      <World boxes={[BOXES[0], { ...BOXES[1], strong: fadeIn(f, fAnd, 9) * fadeOut(f, fPct + 14, 12) }]} outlines={B.outlines} hbs={[...A.hbs, ...B.hbs]} beads={beads} />
+      <PercentA />
+      <HbLine cx={CXA} name="hbA" n={hbIn(A.hbs, "hbA")} opacity={hbOp} />
+      <HbLine cx={CXB} name="hbB" n={hbIn(B.hbs, "hbB")} opacity={hbOp} />
+      <Unknown opacity={fadeOut(f, pct - 10, 10)} />
+      <PercentB opacity={fadeIn(f, pct, 12)} />
+      <Strip side="A" cx={CXA} filled={countIn(beads, "filledA")} places={placesIn(A.hbs, "placesA")} total={80} opacity={stripOp} />
+      <Strip side="B" cx={CXB} filled={countIn(beads, "filledB")} places={placesIn(B.hbs, "placesB")} total={60} opacity={stripOp} />
+      <Choices op={[gone, 1, gone]} mark={fadeIn(f, fStays, 12)} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s07: the oxygens lift off into two blocks; the percentage stays
+// ===========================================================================
+const BLOCK = { pitch: 40, r: 16, row: 19, base: 920 };
+const blockPos = (j: number, cx: number) => ({
+  x: cx - 9 * BLOCK.pitch + (j % BLOCK.row) * BLOCK.pitch,
+  y: BLOCK.base - Math.floor(j / BLOCK.row) * BLOCK.pitch,
+});
+const K7 = 0.74;
+const TOP7 = 170;
+
+const DashedRow: React.FC<{ show: (j: number) => number }> = ({ show }) => (
+  <>
+    {Array.from({ length: BLOCK.row }, (_, j) => {
+      const t = show(j);
+      if (t <= 0) return null;
+      const p = blockPos(3 * BLOCK.row + j, CXB);
+      return <circle key={j} cx={p.x} cy={p.y} r={BLOCK.r} fill="none" stroke={INK} strokeWidth={3} strokeDasharray="7 5.5" opacity={t} />;
+    })}
+  </>
+);
+const Underlines: React.FC<{ t: number; opacity?: number }> = ({ t, opacity = 1 }) =>
+  t <= 0 ? null : (
+    <>
+      {[CXA, CXB].map((cx) => (
+        <rect key={cx} x={cx - 240 * t} y={128} width={480 * t} height={8} rx={4} fill={INK} opacity={opacity} />
+      ))}
+    </>
+  );
+const Oxygens: React.FC<{ a: number; b: number; opA: number; opB: number }> = ({ a, b, opA, opB }) => (
+  <>
+    <Label x={CXA} y={948} size={54} opacity={opA}>
+      <Count name="oxyA" value={a} />
+      {" oxygens"}
+    </Label>
+    <Label x={CXB} y={948} size={54} opacity={opB}>
+      <Count name="oxyB" value={b} />
+      {" oxygens"}
+    </Label>
+  </>
+);
+
+/** Both samples with a flight progress per oxygen: 0 = in its bowl, 1 = in its block. */
+function lifted(k: number, top: number, tA: (j: number) => number, tB: (j: number) => number) {
+  const beads: Bead[] = [];
+  const out = { hbs: [] as Hb[], outlines: [] as Outline[] };
+  ([["A", CXA, FILL_A, tA], ["B", CXB, FILL_B, tB]] as const).forEach(([side, cx, list, t]) => {
+    const state = new Map(list.map((p, j) => [`${p.i}-${p.b}`, t(j)]));
+    const S = buildSide({ side, cx, top, k, filled: (i, b) => (state.get(`${i}-${b}`) ?? 0) <= 0 });
+    const goldAt = (v: number) => Math.max(0, 1 - v * 4);
+    S.hbs.forEach((h) => {
+      const i = Number(h.key.slice(2));
+      h.places!.forEach((p, b) => {
+        const v = state.get(`${i}-${b}`);
+        p.gold = v === undefined ? 0 : goldAt(v);
+      });
+    });
+    out.hbs.push(...S.hbs);
+    out.outlines.push(...S.outlines);
+    list.forEach((p, j) => {
+      const v = state.get(`${p.i}-${p.b}`)!;
+      const pos = slot(p.i, cx, top, k);
+      const home = bowlAt(pos.x, pos.y, pos.s, p.b);
+      const to = blockPos(j, cx);
+      beads.push({
+        key: `${side}${j}`,
+        x: mix(home.x, to.x, v),
+        y: mix(home.y, to.y, v),
+        r: mix(BEAD_SRC * pos.s, BLOCK.r, v),
+        seat: goldAt(v),
+        count: v >= 1 ? `oxy${side}` : v <= 0 ? `filled${side}` : undefined,
+      });
+    });
+  });
+  return { ...out, beads };
+}
+
+const s07: React.FC = () => {
+  const { frame: f, at, globalFrame: gf } = useScene();
+  const fNow = at("Now count");
+  const fSecond = at("The second");
+  const fQuarter = at("That's a quarter");
+  const fNever = at("percentage never");
+
+  const shrink = ramp(f, 14, 46);
+  const k = mix(1, K7, shrink);
+  const top = mix(FRAME_TOP, TOP7, shrink);
+  const landA = (j: number) => fNow + 26 + (j * 86) / (FILL_A.length - 1);
+  const landB = (j: number) => fSecond - 14 + (j * 64) / (FILL_B.length - 1);
+  const W = lifted(k, top, (j) => ramp(f, landA(j) - 24, 24), (j) => ramp(f, landB(j) - 24, 24));
+
+  const stay = fadeOut(f, 0, 10);
+  const away = ramp(f, 6, 30);
+  const extra = looseBoth(gf, 1 - away).map((b) => ({ ...b, y: b.y - away * 60 }));
+  const beads = [...W.beads, ...(away < 1 ? extra : [])];
+
+  const a = countIn(beads, "oxyA");
+  const b = countIn(beads, "oxyB");
+  if (f > landB(FILL_B.length - 1) && b / a !== 0.75) throw new Error("blocks are not a quarter apart");
+
+  if (hbIn(W.hbs, "hbA") !== 20 || hbIn(W.hbs, "hbB") !== 15) throw new Error("a sample changed size");
+
+  return (
+    <Stage>
+      <World boxes={[boxOf("A", CXA, top, k), boxOf("B", CXB, top, k)]} outlines={W.outlines} hbs={W.hbs} beads={beads}>
+        <DashedRow show={(j) => fadeIn(f, fQuarter + j * 1.8, 8)} />
+        <Underlines t={ramp(f, fNever, 26)} />
+      </World>
+      <PercentA />
+      <PercentB />
+      {f < 10 ? (
+        <>
+          <Strip side="A" cx={CXA} filled={76} places={80} total={80} opacity={stay} />
+          <Strip side="B" cx={CXB} filled={57} places={60} total={60} opacity={stay} />
+          <Choices op={[0, stay, 0]} mark={1} />
+        </>
+      ) : null}
+      <Oxygens a={a} b={b} opA={fadeIn(f, landA(0), 8)} opB={fadeIn(f, landB(0), 8)} />
+      <Label x={CXB} y={712} size={54} opacity={fadeIn(f, fQuarter + 10, 12)}>A quarter less</Label>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s08: oxygen content: on hemoglobin, and a tiny bit dissolved
+// ===========================================================================
+const K8 = 0.85;
+const TOP8 = 200;
+const DIS_DX = 180;
+const DIS_DY = 624;
+
+type S8 = { back: (j: number) => number; k: number; top: number; dis: number; gf: number };
+function world8(o: S8) {
+  const W = lifted(o.k, o.top, (j) => 1 - o.back(j), (j) => 1 - o.back(j));
+  const dis: Bead[] = o.dis <= 0 ? [] : [CXA, CXB].map((cx) => ({
+    key: `d${cx}`,
+    x: cx + DIS_DX * o.k - (1 - o.dis) * 80,
+    y: o.top + DIS_DY * o.k + 1.5 * Math.sin(o.gf / 16),
+    r: BLOCK.r,
+    opacity: o.dis,
+  }));
+  return { boxes: [boxOf("A", CXA, o.top, o.k), boxOf("B", CXB, o.top, o.k)], outlines: W.outlines, hbs: W.hbs, beads: [...W.beads, ...dis], dis };
+}
+
+const bead8A = () => {
+  const pos = slot(16, CXA, TOP8, K8);
+  return bowlAt(pos.x, pos.y, pos.s, 3);
+};
+
+const Labels8: React.FC<{ title: number; on: number; dis: number }> = ({ title, on, dis }) => (
+  <>
+    <Label x={960} y={58} size={72} opacity={title} chip tight>Oxygen content</Label>
+    <Label x={bead8A().x} y={828} size={50} opacity={on} chip tight>On hemoglobin</Label>
+    <Label x={CXB + DIS_DX * K8} y={828} size={50} opacity={dis} chip tight>Dissolved</Label>
+  </>
+);
+const Lines8: React.FC<{ bracket: number; on: number; dis: number; ring: number; beads: Bead[]; opacity?: number }> = ({ bracket, on, dis, ring, beads, opacity = 1 }) => (
+  <g opacity={opacity}>
+    {bracket > 0 ? (
+      <path
+        d={`M${960 - 444 * bracket} 190 V170 H${960 + 444 * bracket} V190`}
+        fill="none" stroke={INK} strokeWidth={9} strokeLinecap="round" opacity={Math.min(1, bracket * 3)}
+      />
+    ) : null}
+    {on > 0.01 ? <Leader x1={bead8A().x} y1={826} x2={bead8A().x} y2={bead8A().y + 16} opacity={on} /> : null}
+    {dis > 0.01 ? <Leader x1={CXB + DIS_DX * K8} y1={826} x2={CXB + DIS_DX * K8} y2={TOP8 + DIS_DY * K8 + 31} opacity={dis} /> : null}
+    {/* the same in both: the two dissolved oxygens are joined and their rings thicken */}
+    {ring > 0 ? (
+      <line x1={beads[0].x + 34} y1={TOP8 + DIS_DY * K8} x2={beads[0].x + 34 + (beads[1].x - beads[0].x - 68) * ring} y2={TOP8 + DIS_DY * K8} stroke={INK} strokeWidth={7} strokeDasharray="22 14" opacity={ring} />
+    ) : null}
+    {beads.map((b) => (
+      <circle key={b.key} cx={b.x} cy={b.y} r={b.r + 9} fill="none" stroke={INK} strokeWidth={4 + 4 * ring} opacity={b.opacity} />
+    ))}
+  </g>
+);
+
+const s08: React.FC = () => {
+  const { frame: f, at, globalFrame: gf } = useScene();
+  const fVolume = at("certain volume");
+  const fCalled = at("called oxygen");
+  const fRides = at("rides on");
+  const fTiny = at("Only a tiny");
+  const fDis = at("dissolved");
+  const fSame = at("same in both");
+
+  const grow = ramp(f, 6, 50);
+  const W = world8({
+    back: (j) => ramp(f, 12 + j * 0.7, 32),
+    k: mix(K7, K8, grow),
+    top: mix(TOP7, TOP8, grow),
+    dis: ramp(f, fTiny, 30),
+    gf,
+  });
+  const old = fadeOut(f, 0, 10);
+  const title = fadeIn(f, fCalled, 14);
+  const on = fadeIn(f, fRides, 12);
+  const dis = fadeIn(f, fDis, 12);
+
+  return (
+    <Stage>
+      <World boxes={W.boxes.map((b) => ({ ...b, strong: fadeIn(f, fVolume, 9) * fadeOut(f, fVolume + 40, 14) }))} outlines={W.outlines} hbs={W.hbs} beads={W.beads}>
+        {f < 10 ? (
+          <g opacity={old}>
+            <DashedRow show={() => 1} />
+            <Underlines t={1} />
+          </g>
+        ) : null}
+        <Lines8 bracket={ramp(f, fCalled + 16, 24)} on={on} dis={dis} ring={ramp(f, fSame, 16)} beads={W.dis} />
+      </World>
+      {f < 10 ? (
+        <>
+          <PercentA opacity={old} />
+          <PercentB opacity={old} />
+          <Oxygens a={76} b={57} opA={old} opB={old} />
+          <Label x={CXB} y={712} size={54} opacity={old}>A quarter less</Label>
+        </>
+      ) : null}
+      <Labels8 title={title} on={on} dis={dis} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s09: the muscle: same flow, fewer oxygens; then more flow
+// ===========================================================================
+const toScreen = (x: number, y: number): [number, number] => [(x - 100) * 1.25, (y - 88) * 1.25];
+const PATH9: [number, number][] = [...PATH, [2420, 660] as [number, number]].map(([x, y]) => toScreen(x, y));
+const R9 = 20;
+const D9 = 150;
+// a cell stops here: further left the painted vessel breaks into branches
+const X_IN = 2060;
+const X_STOP = 650;
+const BRAKE = 100;
+const GX = 500;
+const GP = 58;
+const upperPos = (c: number, r: number) => ({ x: GX + c * GP, y: 130 + r * GP });
+const lowerPos = (c: number, r: number) => ({ x: GX + c * GP, y: 730 + r * GP });
+const SEAT: [number, number][] = [[-30, -30], [30, -30], [-30, 30], [30, 30]];
+
+/** give: where each oxygen this cell lets go ends up, and when it leaves; the others stay on the cell */
+type CellPlan = { t0: number; v: number; load: number; give: { at: number; x: number; y: number }[] };
+const stopAt = (v: number) => (X_IN - X_STOP + BRAKE) / v;
+const cellX = (c: CellPlan, t: number) => {
+  const run = (X_IN - X_STOP - BRAKE) / c.v;
+  const tau = t - c.t0;
+  if (tau <= run) return X_IN - c.v * tau;
+  const u = Math.min(1, (tau - run) / ((2 * BRAKE) / c.v));
+  return X_STOP + BRAKE * (1 - u) * (1 - u);
+};
+const SAME_V = 14;
+const MORE_V = 28;
+const sameCell = (t0: number, load: number, pos: (n: number) => { x: number; y: number }): CellPlan => ({
+  t0, v: SAME_V, load,
+  give: Array.from({ length: load }, (_, n) => ({ at: t0 + stopAt(SAME_V) - 14 + n * 3, ...pos(n) })),
+});
+const CELLS: CellPlan[] = [
+  ...[0, 1, 2, 3].map((c) => sameCell(18 + c * 40, 4, (n) => upperPos(c, n))),
+  ...[0, 1, 2, 3].map((c) => sameCell(222 + c * 40, 3, (n) => lowerPos(c, n))),
+  // more flow: twice the speed, much less time between cells
+  { t0: 500, v: MORE_V, load: 3, give: [0, 1, 2].map((n) => ({ at: 538 + n * 5, ...lowerPos(n, 3) })) },
+  { t0: 512, v: MORE_V, load: 3, give: [{ at: 558, ...lowerPos(3, 3) }] },
+  { t0: 524, v: MORE_V, load: 3, give: [] },
+  { t0: 536, v: MORE_V, load: 3, give: [] },
+  { t0: 548, v: MORE_V, load: 3, give: [] },
+  { t0: 560, v: MORE_V, load: 3, give: [] },
+];
+
+const Muscle: React.FC<{ f: number; fNearly: number; opacity?: number }> = ({ f, fNearly, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const cells: { key: number; x: number; y: number; op: number }[] = [];
+  const beads: Bead[] = [];
+  CELLS.forEach((c, n) => {
+    const x = cellX(c, f);
+    const op = fadeOut(f, c.t0 + stopAt(c.v) - 4, 10);
+    const visible = f >= c.t0 && op > 0.01;
+    if (visible) cells.push({ key: n, x, y: along(PATH9, x), op });
+    for (let s = 0; s < c.load; s++) {
+      const g = c.give[s];
+      const t = g ? ramp(f, g.at, 20) : 0;
+      if (!g || t <= 0) {
+        if (visible) beads.push({ key: `${n}-${s}`, x: x + SEAT[s][0], y: along(PATH9, x) + SEAT[s][1], r: R9, opacity: op });
+        continue;
+      }
+      const left = cellX(c, g.at);
+      beads.push({ key: `${n}-${s}`, x: mix(left + SEAT[s][0], g.x, t), y: mix(along(PATH9, left) + SEAT[s][1], g.y, t), r: R9 });
+    }
+  });
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, overflow: "hidden" }}>
+      <Img src={mediaSrc("journey.jpg")!} style={{ position: "absolute", left: -125, top: -110, width: 3527.5, height: 1350, maxWidth: "none" }} />
+      {cells.map((c) => (
+        <RedCell key={c.key} x={c.x} y={c.y} d={D9} opacity={c.op} />
+      ))}
+      <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        {[0, 1, 2, 3].map((c) => {
+          const t = fadeIn(f, fNearly + c * 6, 10);
+          if (t <= 0) return null;
+          const p = lowerPos(c, 3);
+          return <circle key={c} cx={p.x} cy={p.y} r={R9 + 1} fill="rgba(60,10,8,0.25)" stroke="#fff1e6" strokeWidth={3.5} strokeDasharray="8 6" opacity={t} />;
+        })}
+        {beads.map((b) => (
+          <BeadArt key={b.key} b={b} />
+        ))}
+      </svg>
+    </div>
+  );
+};
+
+const Labels9: React.FC<{ eq: number; same: number; more: number }> = ({ eq, same, more }) => (
+  <>
+    <Label x={1330} y={84} size={52} chip opacity={eq}>Oxygen content × blood flow</Label>
+    <Label x={1230} y={770} size={52} chip opacity={same}>Same flow</Label>
+    <Label x={1230} y={770} size={52} chip opacity={more}>More flow</Label>
+  </>
+);
+
+const s09: React.FC = () => {
+  const { frame: f, at, globalFrame: gf } = useScene();
+  const fContent = at("oxygen content");
+  const fSame = at("same flow");
+  const fNearly = at("nearly a quarter");
+  const fMore = at("More blood flow");
+
+  const W = world8({ back: () => 1, k: K8, top: TOP8, dis: 1, gf: gf - f });
+  const old = fadeOut(f, 0, 10);
+  const cover = ramp(f, 4, 24);
+
+  return (
+    <Stage>
+      {cover < 1 ? (
+        <>
+          <World boxes={W.boxes} outlines={W.outlines} hbs={W.hbs} beads={W.beads}>
+            <Lines8 bracket={1} on={1} dis={1} ring={1} beads={W.dis} opacity={old} />
+          </World>
+          <Labels8 title={old} on={old} dis={old} />
+        </>
+      ) : null}
+      <Muscle f={f} fNearly={fNearly + 16} opacity={cover} />
+      <Labels9 eq={fadeIn(f, fContent, 12)} same={fadeIn(f, fSame, 12) * fadeOut(f, fMore - 10, 10)} more={fadeIn(f, fMore, 12)} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s10: same percentage, unequal amounts
+// ===========================================================================
+function final10(ringA: (i: number) => number, ringB: (i: number) => number) {
+  const A = buildSide({ side: "A", cx: CXA, top: FRAME_TOP, k: 1, filled: () => true, countBeads: false });
+  const B = buildSide({ side: "B", cx: CXB, top: FRAME_TOP, k: 1, filled: () => true, countBeads: false });
+  const rings: Outline[] = [];
+  ([["C", A, ringA], ["D", B, ringB]] as const).forEach(([name, S, ring]) => {
+    S.hbs.forEach((h, i) => {
+      const t = ring(i);
+      h.count = t >= 0.5 ? undefined : `hb${name}-rest`;
+      h.places = h.places!.map((p) => ({ filled: p.filled, gold: p.gold }));
+      if (t > 0) rings.push({ key: `r${name}${i}`, x: h.x, y: h.y, s: h.s * 1.07, opacity: t, color: INK, dashed: false, width: 6, count: `hb${name}` });
+    });
+  });
+  return { hbs: [...A.hbs, ...B.hbs], beads: [...A.beads, ...B.beads], outlines: [...B.outlines, ...rings], rings };
+}
+
+const s10: React.FC = () => {
+  const { frame: f, at, globalFrame: gf } = useScene();
+  const fPct = at("normal percentage");
+  const fEnough = at("carrying enough");
+
+  const uncover = ramp(f, 2, 24);
+  // the hemoglobins are counted one at a time, ending as "how much hemoglobin" is said
+  const count = fEnough + 8;
+  const W = final10(
+    (i) => fadeIn(f, count + i * 5, 6),
+    (i) => fadeIn(f, count + (i * 5 * 19) / 14, 6)
+  );
+  const c = W.rings.filter((r) => r.count === "hbC" && (r.opacity ?? 1) >= 0.5).length;
+  const d = W.rings.filter((r) => r.count === "hbD" && (r.opacity ?? 1) >= 0.5).length;
+  const pct = fadeIn(f, Math.max(fPct, 26), 12);
+  const lineOp = fadeIn(f, count + 4, 10);
+  const old = fadeOut(f, 0, 8);
+
+  return (
+    <Stage>
+      <World boxes={BOXES} outlines={W.outlines} hbs={W.hbs} beads={W.beads} />
+      <PercentA opacity={pct} />
+      <PercentB opacity={pct} />
+      {lineOp > 0.01 ? (
+        <>
+          <HbLine cx={CXA} name="hbC" n={c} total={20} opacity={lineOp} />
+          <HbLine cx={CXB} name="hbD" n={d} total={15} opacity={lineOp} />
+        </>
+      ) : null}
+      {uncover < 1 ? (
+        <>
+          <Muscle f={593} fNearly={460} opacity={1 - uncover} />
+          <Labels9 eq={old} same={0} more={old} />
+        </>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s11: one full hemoglobin near; then how many there are
+// ===========================================================================
+const FOCUS = 7;
+const K11 = 1.4;
+const CX11 = 1150;
+const TOP11 = 80;
+const NEAR = { x: 1060, y: 540, s: 0.6 };
+
+const s11: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const fFull = at("how full");
+  const fCant = at("It can't");
+  const fMuch = at("how much");
+
+  // the pull-back starts early, so the whole picture stands still for the last 2 seconds
+  const fBack = fCant - 27;
+  const come = ramp(f, 2, 34);
+  const back = ramp(f, fBack, 32);
+  const hide = fadeOut(f, 0, 14);
+  const show = ramp(f, fBack + 18, 16);
+  const seat = f < fBack ? 1 - come : back;
+
+  const W = final10(() => fadeOut(f, 0, 8), () => fadeOut(f, 0, 8));
+  W.hbs.forEach((h) => {
+    h.count = undefined;
+  });
+  const hbs: Hb[] = [];
+  const beads: Bead[] = [];
+  const outlines: Outline[] = [];
+  const boxes: Box[] = [];
+
+  if (hide > 0.01) {
+    const others = W.hbs.filter((h) => h.key !== `hB${FOCUS}`).map((h) => ({ ...h, opacity: hide }));
+    hbs.push(...others);
+    beads.push(...W.beads.filter((b) => !b.key.startsWith(`bB${FOCUS}-`)).map((b) => ({ ...b, opacity: hide })));
+    // the counting rings leave with their counters; the dashed places leave with the other hemoglobins
+    outlines.push(...W.outlines.map((o) => ({ ...o, opacity: o.dashed === false ? o.opacity : (o.opacity ?? 1) * hide })));
+    boxes.push(...BOXES.map((b) => ({ ...b, opacity: hide })));
+  }
+  if (show > 0) {
+    const B = buildSide({ side: "B", cx: CX11, top: TOP11, k: K11, filled: () => true, countBeads: false });
+    hbs.push(...B.hbs.filter((h) => h.key !== `hB${FOCUS}`).map((h) => ({ ...h, opacity: show, count: undefined, places: h.places!.map((p) => ({ filled: p.filled, gold: p.gold })) })));
+    beads.push(...B.beads.filter((b) => !b.key.startsWith(`bB${FOCUS}-`)).map((b) => ({ ...b, key: "n" + b.key, opacity: show })));
+    outlines.push(...B.outlines.map((o) => ({ ...o, key: "n" + o.key, opacity: show, width: 6 })));
+    boxes.push({ ...boxOf("B11", CX11, TOP11, K11, show) });
+  }
+
+  const from = slot(FOCUS, CXB, FRAME_TOP, 1);
+  const to = slot(FOCUS, CX11, TOP11, K11);
+  const pos =
+    f < fBack
+      ? { x: mix(from.x, NEAR.x, come), y: mix(from.y, NEAR.y, come), s: mix(from.s, NEAR.s, come) }
+      : { x: mix(NEAR.x, to.x, back), y: mix(NEAR.y, to.y, back), s: mix(NEAR.s, to.s, back) };
+  hbs.push({ key: "focus", ...pos, places: [0, 1, 2, 3].map(() => ({ filled: true, gold: seat })) });
+  [0, 1, 2, 3].forEach((b) => {
+    beads.push({
+      key: `focus${b}`, ...bowlAt(pos.x, pos.y, pos.s, b), r: BEAD_SRC * pos.s, seat,
+      halo: fadeIn(f, fFull + [0, 2, 3, 1][b] * 7, 8) * fadeOut(f, fBack - 10, 10),
+    });
+  });
+
+  const full = fadeIn(f, fFull, 10) * fadeOut(f, fBack - 10, 10);
+  const much = fadeIn(f, fMuch - 14, 10);
+  const pctOld = fadeOut(f, 0, 8);
+  const nearBead = bowlAt(NEAR.x, NEAR.y, NEAR.s, 1);
+  const ghost = slot(15, CX11, TOP11, K11);
+
+  return (
+    <Stage>
+      <World boxes={boxes} outlines={outlines} hbs={hbs} beads={beads}>
+        {full > 0.01 ? <Leader x1={450} y1={nearBead.y} x2={nearBead.x - BEAD_SRC * NEAR.s - 12} y2={nearBead.y} opacity={full} /> : null}
+        {much > 0.01 ? <Leader x1={446} y1={ghost.y} x2={ghost.x - 106} y2={ghost.y} opacity={much} /> : null}
+      </World>
+      <Label x={300} y={nearBead.y - 34} size={58} opacity={full}>How full</Label>
+      <Label x={270} y={ghost.y - 34} size={58} opacity={much}>How much?</Label>
+      {f < 9 ? (
+        <>
+          <PercentA opacity={pctOld} />
+          <PercentB opacity={pctOld} />
+          <HbLine cx={CXA} name="hbC" n={20} opacity={pctOld} />
+          <HbLine cx={CXB} name="hbD" n={15} opacity={pctOld} />
+        </>
+      ) : null}
+    </Stage>
+  );
+};
+
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = { s01, title_card, s02, s03, s04, s05_hold, s06, s07, s08, s09, s10, s11, s12_end_card };

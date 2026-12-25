@@ -1,0 +1,1293 @@
+// ===== art.tsx =====
+import React from "react";
+import { clamp } from "../../engine/src";
+
+export const INK = "#2f1f16";
+export const PAPER = "#f9ebca";
+export const GOLD = "#e8ad2f", GOLD_EDGE = "#5b3a12", VIOLET = "#8a63c2", VIOLET_EDGE = "#2f1c4d";
+
+const R = 22, H = 19;
+const HEX = `M ${-R} 0 L ${-R / 2} ${-H} L ${R / 2} ${-H} L ${R} 0 L ${R / 2} ${H} L ${-R / 2} ${H} Z`;
+const HEX_NOTCH = `M ${-R} 0 L ${-R / 2} ${-H} L -7 ${-H} A 7 7 0 0 0 7 ${-H} L ${R / 2} ${-H} L ${R} 0 L ${R / 2} ${H} L ${-R / 2} ${H} Z`;
+const SPECKS = [[-9, -6, 2], [6, 7, 1.6], [11, -3, 1.3], [-3, 10, 1.4], [-13, 3, 1.1]];
+
+export type Kind = "glu" | "gal";
+export const Sugar: React.FC<{ x: number; y: number; kind: Kind; s?: number; heavy?: boolean; rot?: number }> = ({ x, y, kind, s = 1, heavy, rot = 0 }) => {
+  const glu = kind === "glu";
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${rot}) scale(${s})`}>
+      <path d={glu ? HEX : HEX_NOTCH} fill={glu ? GOLD : VIOLET} stroke={glu ? GOLD_EDGE : VIOLET_EDGE} strokeWidth={heavy ? 5 : 3} strokeLinejoin="round" />
+      <path d={`M ${-R + 6} -1 L ${-R / 2 + 2} ${-H + 4} L -9 ${-H + 4}`} fill="none" stroke="#fff6da" strokeWidth={3} strokeOpacity={0.6} strokeLinecap="round" />
+      {SPECKS.map(([a, b, r], i) => <circle key={i} cx={a} cy={b} r={r} fill={glu ? GOLD_EDGE : VIOLET_EDGE} opacity={0.28} />)}
+    </g>
+  );
+};
+
+export const Pair: React.FC<{ x: number; y: number; s?: number; followed?: boolean; rot?: number }> = ({ x, y, s = 1, followed, rot = 0 }) => (
+  <g transform={`translate(${x} ${y}) rotate(${rot}) scale(${s})`}>
+    <rect x={-10} y={-4.5} width={20} height={9} rx={3} fill={INK} />
+    <Sugar x={-26} y={0} kind="glu" heavy={followed} />
+    <Sugar x={26} y={0} kind="gal" heavy={followed} />
+  </g>
+);
+
+/** Coral clamp sitting on the fringe, mouth upward. y = fringe line it stands on. */
+export const Lactase: React.FC<{ x: number; rise: number; close: number; y?: number }> = ({ x, rise, close, y = 590 }) => {
+  if (rise <= 0.001) return null;
+  const a = 20 - 30 * clamp(close);
+  const jaw = "M 2 0 C -26 2 -46 -10 -48 -42 C -48 -52 -36 -54 -33 -45 C -30 -27 -20 -19 2 -18 Z";
+  const id = "lc" + Math.round(x);
+  return (
+    <g>
+      <clipPath id={id}><rect x={x - 90} y={y - 110} width={180} height={118} /></clipPath>
+      <g clipPath={`url(#${id})`}>
+        <g transform={`translate(${x} ${y + (1 - rise) * 70})`}>
+          {[1, -1].map((m) => (
+            <g key={m} transform={`scale(${m} 1) rotate(${-a} 0 -4)`}>
+              <path d={jaw} fill="#e2624b" stroke="#6f2116" strokeWidth={3} strokeLinejoin="round" />
+              <path d="M -43 -38 C -40 -20 -28 -11 -12 -8" fill="none" stroke="#ffb7a3" strokeWidth={3.5} strokeOpacity={0.75} strokeLinecap="round" />
+            </g>
+          ))}
+          <ellipse cx={0} cy={-6} rx={14} ry={10} fill="#c94c38" stroke="#6f2116" strokeWidth={2.5} />
+        </g>
+      </g>
+    </g>
+  );
+};
+
+export const Carrier: React.FC<{ x: number; rise: number }> = ({ x, rise }) => {
+  if (rise <= 0.001) return null;
+  return (
+    <g transform={`translate(${x} ${594 + (1 - rise) * 30})`} opacity={clamp(rise * 1.6)}>
+      {[-29, 29].map((dx) => (
+        <g key={dx} transform={`translate(${dx} 0)`}>
+          <rect x={-8} y={-31} width={16} height={62} rx={8} fill="#2b9b92" stroke="#0d4440" strokeWidth={3} />
+          <rect x={-4} y={-25} width={4} height={46} rx={2} fill="#9be0d8" opacity={0.75} />
+          <circle cx={0} cy={-27} r={10} fill="#37afa4" stroke="#0d4440" strokeWidth={3} />
+        </g>
+      ))}
+    </g>
+  );
+};
+
+export const LowerGate: React.FC<{ x: number; rise: number }> = ({ x, rise }) => (
+  <g opacity={clamp(rise)}>
+    {[-28, 28].map((dx) => <rect key={dx} x={x + dx - 6} y={866} width={12} height={34} rx={6} fill="#6ba59e" stroke="#1f4d49" strokeWidth={2.5} />)}
+  </g>
+);
+
+export const Pore: React.FC<{ x: number; y: number; op?: number }> = ({ x, y, op = 1 }) => (
+  <g opacity={op}>
+    <ellipse cx={x} cy={y} rx={19} ry={11} fill="#f3e3b8" stroke="#3d4a22" strokeWidth={5} />
+    <ellipse cx={x} cy={y + 2} rx={9} ry={4} fill="#57632f" />
+  </g>
+);
+
+export const Drop: React.FC<{ x: number; y: number }> = ({ x, y }) => (
+  <g transform={`translate(${x} ${y})`}>
+    <path d="M 0 -19 C 6 -9 13 -2 13 6 C 13 14 7 19 0 19 C -7 19 -13 14 -13 6 C -13 -2 -6 -9 0 -19 Z" fill="#8ecbee" stroke="#245f86" strokeWidth={3} />
+    <ellipse cx={-5} cy={5} rx={3} ry={5.5} fill="#e8f7ff" />
+  </g>
+);
+
+/** One of salt's two ions. */
+export const Ion: React.FC<{ x: number; y: number; pale: boolean }> = ({ x, y, pale }) => (
+  <circle cx={x} cy={y} r={10} fill={pale ? "#c3c4cc" : "#ffffff"} stroke="#2b2b33" strokeWidth={3.5} />
+);
+
+/** Nine glucose joined; `open` 0..1 stretches the curled chain to full length. */
+export const Starch: React.FC<{ x: number; y: number; open: number }> = ({ x, y, open }) => {
+  const step = 33 + 18 * open;
+  const pts = Array.from({ length: 9 }, (_, i) => ({ x: x + (i - 4) * step, y: y + Math.sin(i * 1.55) * (24 - 17 * open) - 7 }));
+  return (
+    <g>
+      {pts.slice(1).map((p, i) => <line key={i} x1={pts[i].x} y1={pts[i].y} x2={p.x} y2={p.y} stroke={INK} strokeWidth={8} strokeLinecap="round" />)}
+      {pts.map((p, i) => <Sugar key={i} x={p.x} y={p.y} kind="glu" />)}
+    </g>
+  );
+};
+
+const BEADS: [number, number][] = [
+  [-170, 10], [-138, 14], [-108, 4], [-104, -28], [-76, -42], [-48, -28], [-46, 4], [-18, 16], [12, 6], [16, -26], [44, -40], [74, -28], [76, 4], [102, 18], [134, 12], [138, -20], [168, -30],
+];
+const BEAD_FILL = ["#6f8f55", "#a9b873", "#8a6844", "#c0a06b"];
+export const Protein: React.FC<{ x: number; y: number }> = ({ x, y }) => (
+  <g transform={`translate(${x} ${y})`}>
+    <path d={"M " + BEADS.map((b) => b.join(" ")).join(" L ")} fill="none" stroke="#3b2c18" strokeWidth={8} strokeLinejoin="round" />
+    {BEADS.map(([a, b], i) => (
+      <g key={i}>
+        <circle cx={a} cy={b} r={18} fill={BEAD_FILL[(i * 3) % 4]} stroke="#33260f" strokeWidth={3} />
+        <circle cx={a - 6} cy={b - 6} r={4.5} fill="#fff4d6" opacity={0.55} />
+      </g>
+    ))}
+  </g>
+);
+
+export const Bubble: React.FC<{ x: number; y: number; r: number; op: number }> = ({ x, y, r, op }) => (
+  <g opacity={op}>
+    <circle cx={x} cy={y} r={r} fill="#e4f4fb" fillOpacity={0.55} stroke="#3f6f86" strokeWidth={3} />
+    <circle cx={x - r * 0.35} cy={y - r * 0.35} r={r * 0.26} fill="#ffffff" />
+  </g>
+);
+
+const frac = (v: number) => v - Math.floor(v);
+/** Red cells and soft streaks drifting right, inside the vessel only. */
+export const Blood: React.FC<{ t: number }> = ({ t }) => (
+  <g>
+    <clipPath id="vessel"><rect x={0} y={1124} width={1920} height={122} /></clipPath>
+    <g clipPath="url(#vessel)">
+      {Array.from({ length: 15 }, (_, i) => {
+        const x = frac(i * 0.0667 + t * (0.05 + (i % 3) * 0.006)) * 2100 - 90;
+        const y = 1142 + frac(i * 0.618) * 86;
+        return <ellipse key={i} cx={x} cy={y} rx={24} ry={11} fill="#c9463f" stroke="#e58074" strokeOpacity={0.55} strokeWidth={3} opacity={0.72} />;
+      })}
+      {Array.from({ length: 9 }, (_, i) => {
+        const x = frac(i * 0.111 + t * 0.085) * 2200 - 180;
+        const y = 1136 + frac(i * 0.382 + 0.2) * 100;
+        return <line key={i} x1={x} y1={y} x2={x + 110} y2={y} stroke="#ffb9ab" strokeOpacity={0.28} strokeWidth={5} strokeLinecap="round" />;
+      })}
+    </g>
+  </g>
+);
+
+// ===== experiment.tsx =====
+// s06 to s08: two windows onto the same piece of lining, identical but for the enzymes.
+import React from "react";
+import { clamp } from "../../engine/src";
+import { PAPER, type Kind } from "./art";
+import { CARRIER_X, nearestCarrier, ramp, track, type Cues, type Key, type View } from "./geom";
+import { LiningArt, type LacS, type LiningState, type PairS, type SugarS, bloodClock, story } from "./lining";
+
+const LAC_ALL = [412, 578, 699, 858, 964, 1112, 1222]; // cells D to J
+const LAC_ONE = [858];
+const COLS = [455, 645, 835, 1025, 1215];
+const START: [number, number][] = [...COLS.map((x) => [x, 427] as [number, number]), ...COLS.map((x) => [x + 14, 501] as [number, number])];
+
+interface Plan { pair: number; lac: number; cut: number; ready: number }
+// plenty: every pair is cut. little: the one enzyme cuts three.
+const PLAN_L: Plan[] = [
+  ...[[5, 412], [6, 578], [1, 699], [7, 858], [8, 964], [3, 1112], [9, 1222]].map(([pair, lac], i) => ({ pair, lac, ready: 3.3, cut: 3.75 + i * 0.12 })),
+  { pair: 0, lac: 412, ready: 5.55, cut: 5.95 },
+  { pair: 2, lac: 699, ready: 5.75, cut: 6.15 },
+  { pair: 4, lac: 964, ready: 5.95, cut: 6.35 },
+];
+const PLAN_R: Plan[] = [
+  { pair: 7, lac: 858, ready: 3.2, cut: 3.8 },
+  { pair: 2, lac: 858, ready: 4.4, cut: 4.85 },
+  { pair: 8, lac: 858, ready: 5.45, cut: 5.9 },
+];
+/** where the pairs that stay uncut wait, right window */
+const STAY: Record<number, [number, number]> = {
+  0: [420, 553], 5: [525, 553], 1: [630, 553], 6: [735, 553], 3: [965, 553], 4: [1080, 553], 9: [1195, 553],
+};
+
+const slot = (k: number): [number, number] => [392 + (k % 10) * 93, k < 10 ? 1158 : 1210];
+
+export interface Side { st: LiningState; arrived: number; uncut: number }
+
+export function side(t: number, C: Cues, right: boolean): Side {
+  const a = C.S("s06"), h = C.S("s08"), u = t - h;
+  const plan = right ? PLAN_R : PLAN_L;
+  const pairs: PairS[] = [];
+  const sugars: SugarS[] = [];
+  const drop = C.W("s06", "drink") - 0.1;
+  for (let i = 0; i < 10; i++) {
+    const [fx, fy] = START[i];
+    const t0 = drop + ((i * 3) % 10) * 0.12;
+    if (t < t0) continue;
+    const bob = Math.sin((t - a) * 2.1 + i * 1.7) * 5 * clamp((t - t0 - 0.9) / 0.5) * (1 - clamp(u / 0.5));
+    const keys: Key[] = [[t0, fx, 170], [t0 + 0.9, fx, fy]];
+    const p = plan.find((q) => q.pair === i);
+    if (p) {
+      if (u >= p.cut) continue;
+      const hover: [number, number] = right
+        ? [p.ready < 4 ? 858 : i === 2 ? 760 : 960, p.ready < 4 ? 553 : 500]
+        : p.ready < 4 ? [p.lac, 553] : [p.lac, 478];
+      keys.push([h + 1.8, fx, fy], [h + 3.1, hover[0], hover[1]], [h + p.ready - 0.45, hover[0], hover[1]], [h + p.ready, p.lac, 553]);
+    } else {
+      const [sx, sy] = STAY[i];
+      keys.push([h + 1.8, fx, fy], [h + 3.1, sx, sy]);
+    }
+    const q = track(t, keys);
+    pairs.push({ x: q.x, y: q.y + bob, s: 1 });
+  }
+
+  let n = 0;
+  plan.forEach((p) => {
+    (["glu", "gal"] as Kind[]).forEach((kind) => {
+      const j = n++;
+      if (u < p.cut) return;
+      const sgn = kind === "glu" ? -1 : 1;
+      const k = h + p.cut;
+      const x0 = p.lac + sgn * 30;
+      const cx = nearestCarrier(x0);
+      const go = h + (right ? 4.55 + j * 0.62 : 4.35 + j * 0.3);
+      const [tx, ty] = slot(j);
+      const keys: Key[] = [
+        [k, p.lac + sgn * 26, 553], [k + 0.4, x0, 528],
+        [go, x0, 528], [go + 0.6, cx, 550], [go + 0.85, cx, 604], [go + 1.45, cx, 888], [go + 1.75, cx, 1000], [go + 2.05, cx, ty], [go + 2.7, tx, ty],
+      ];
+      // a sugar waiting for its turn makes room: it goes up and along, above the fringe
+      if (go - k > 1.3) keys.splice(2, 0, [k + 1.0, cx + sgn * 4, 505 - (j % 3) * 34]);
+      const q = track(t, keys);
+      sugars.push({ x: q.x, y: q.y, kind });
+    });
+  });
+  const arrived = sugars.filter((g) => g.y >= 1134).length;
+
+  const lacX = right ? LAC_ONE : LAC_ALL;
+  const lactases: LacS[] = lacX.map((x, i) => {
+    const up = right ? C.W("s06", "only a little") : C.W("s06", "plenty") - 0.55 + i * 0.2;
+    let close = 0;
+    plan.filter((p) => p.lac === x).forEach((p) => {
+      close = Math.max(close, ramp(t, h + p.cut - 0.42, 0.35) * (1 - ramp(t, h + p.cut + 0.2, 0.3)));
+    });
+    return { x, rise: ramp(t, up, 0.7), close };
+  });
+
+  const uncut = 10 - plan.filter((p) => u >= p.cut).length;
+  return { st: { pairs, sugars, lactases, carriers: CARRIER_X.map(() => 1) }, arrived, uncut };
+}
+
+interface Win { x: number; w: number; s: number; vx: number; vy: number }
+const mix = (a: number, b: number, u: number) => a + (b - a) * u;
+
+export function windows(t: number, C: Cues): { L: Win; R: Win; split: number; lift: number } {
+  const a = C.S("s06"), h = C.S("s08");
+  const split = ramp(t, a + 1.95, 1.2);
+  const lift = 100 * ramp(t, h + 7.4, 1.7);
+  const end = (x: number): Win => ({ x, w: 940, s: 0.95, vx: 338, vy: 283 + lift / 0.95 });
+  const full: Win = { x: 0, w: 1920, s: 1, vx: 0, vy: 200 };
+  const blend = (to: Win): Win => ({
+    x: mix(full.x, to.x, split), w: mix(full.w, to.w, split), s: mix(full.s, to.s, split), vx: mix(full.vx, to.vx, split), vy: mix(full.vy, to.vy, split),
+  });
+  return { L: blend(end(0)), R: blend(end(980)), split, lift };
+}
+
+export const inWindow = (w: Win, x: number, y: number): [number, number] => [w.x + (x - w.vx) * w.s, (y - w.vy) * w.s];
+
+export const SplitSvg: React.FC<{ t: number; C: Cues; src: string }> = ({ t, C, src }) => {
+  const a = C.S("s06"), h = C.S("s08");
+  const { L, R, split } = windows(t, C);
+  // time runs back: the story is played in reverse to before anything was cut
+  const tBack = C.S("s03") + 11.0;
+  const back = ramp(t, a + 0.1, 1.85);
+  const tStory = a + (tBack - a) * back;
+  const old = story(tStory, C);
+  const leaving = ramp(t, a + 1.95, 0.9);
+  const oldSt: LiningState = { ...old, pairs: old.pairs.map((p) => ({ ...p, y: p.y - leaving * 460 })) };
+
+  const left = side(t, C, false), right = side(t, C, true);
+  if (t > a + 10 && t < h) {
+    if (left.st.pairs.length !== 10 || right.st.pairs.length !== 10) throw new Error(`not ten and ten: ${left.st.pairs.length}, ${right.st.pairs.length}`);
+  }
+  if (t > h + 13.5) {
+    if (left.arrived !== 20 || right.arrived !== 6 || right.uncut !== 7 || left.uncut !== 0) {
+      throw new Error(`expected 20 and 6 sugars, got ${left.arrived} and ${right.arrived}`);
+    }
+  }
+  const sep = t >= a + 1.95;
+  const panel = (w: Win, st: LiningState, key: string) => (
+    <g key={key}>
+      <svg x={w.x} y={0} width={w.w} height={1080} viewBox={`${w.vx} ${w.vy} ${w.w / w.s} ${1080 / w.s}`} preserveAspectRatio="none">
+        <LiningArt src={src} st={st} bloodT={bloodClock(t < a + 2 ? tStory : t, C)} />
+        {brackets(t, C)}
+      </svg>
+    </g>
+  );
+  const merged = (s: Side): LiningState => (t < a + 2.9 ? oldSt : s.st);
+  return (
+    <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+      <rect width={1920} height={1080} fill={PAPER} />
+      {sep ? [panel(L, merged(left), "L"), <rect key="gap" x={R.x - 40 * split} width={40 * split} height={1080} fill={PAPER} />, panel(R, merged(right), "R")] : panel(L, oldSt, "L")}
+    </svg>
+  );
+};
+
+/** a frame drawn around each vessel on "measure their blood sugar" */
+function brackets(t: number, C: Cues) {
+  const d = ramp(t, C.W("s06", "measure") - 0.1, 1.2);
+  const out = 1 - ramp(t, C.S("s08"), 0.5);
+  if (d <= 0 || out <= 0) return null;
+  const len = 2 * (924 + 160);
+  return <rect x={372} y={1106} width={924} height={160} rx={22} fill="none" stroke="#fcf1d6" strokeWidth={6} strokeDasharray={len} strokeDashoffset={len * (1 - d)} opacity={out} />;
+}
+
+export type { View };
+
+// ===== geom.ts =====
+import { clamp, easeInOutCubic, findPhraseTiming, type FilmTimeline } from "../../engine/src";
+
+export type Pt = [number, number];
+/** [time s, x, y, scale] */
+export type Key = [number, number, number, number?];
+
+export interface Pose { x: number; y: number; s: number }
+
+export function track(t: number, keys: Key[]): Pose {
+  if (t <= keys[0][0]) return { x: keys[0][1], y: keys[0][2], s: keys[0][3] ?? 1 };
+  for (let i = 1; i < keys.length; i++) {
+    const [t1, x1, y1, s1] = keys[i];
+    if (t <= t1) {
+      const [t0, x0, y0, s0] = keys[i - 1];
+      const u = easeInOutCubic((t - t0) / Math.max(1e-6, t1 - t0));
+      return { x: x0 + (x1 - x0) * u, y: y0 + (y1 - y0) * u, s: (s0 ?? 1) + ((s1 ?? 1) - (s0 ?? 1)) * u };
+    }
+  }
+  const k = keys[keys.length - 1];
+  return { x: k[1], y: k[2], s: k[3] ?? 1 };
+}
+
+export const ramp = (t: number, a: number, d: number) => easeInOutCubic(clamp((t - a) / d));
+/** 0..1 visibility between a and b, fading over 0.33 s. */
+export const win = (t: number, a: number, b = 1e9) => clamp((t - a) / 0.33) * clamp((b - t) / 0.33);
+
+export function makeCues(tl: FilmTimeline) {
+  const sc = (id: string) => {
+    const s = tl.scenes.find((x) => x.id === id);
+    if (!s) throw new Error("no scene " + id);
+    return s;
+  };
+  const S = (id: string) => sc(id).startFrame / 30;
+  const E = (id: string) => (sc(id).startFrame + sc(id).durationInFrames) / 30;
+  const W = (id: string, phrase: string) => {
+    const m = findPhraseTiming(sc(id).words, phrase);
+    if (!m) throw new Error(`cue "${phrase}" not in ${id}`);
+    return S(id) + m.startSec;
+  };
+  return { S, E, W };
+}
+export type Cues = ReturnType<typeof makeCues>;
+
+// ---------------------------------------------------------------- plate B, lining_tall.jpg 1920 x 1340
+export interface Cell { id: string; top: [number, number]; bot: [number, number]; green: boolean }
+export const CELLS: Cell[] = [
+  { id: "A", top: [0, 88], bot: [0, 92], green: true },
+  { id: "B", top: [92, 196], bot: [94, 198], green: true },
+  { id: "C", top: [202, 314], bot: [202, 310], green: true },
+  { id: "Y1", top: [325, 378], bot: [312, 398], green: false },
+  { id: "D", top: [382, 492], bot: [402, 514], green: true },
+  { id: "E", top: [498, 652], bot: [518, 654], green: true },
+  { id: "F", top: [658, 792], bot: [660, 786], green: true },
+  { id: "G", top: [796, 926], bot: [790, 928], green: true },
+  { id: "H", top: [932, 1048], bot: [934, 1048], green: true },
+  { id: "I", top: [1056, 1174], bot: [1050, 1172], green: true },
+  { id: "J", top: [1180, 1296], bot: [1176, 1284], green: true },
+  { id: "K", top: [1304, 1426], bot: [1288, 1398], green: true },
+  { id: "Y2", top: [1495, 1535], bot: [1478, 1560], green: false },
+  { id: "M", top: [1545, 1670], bot: [1562, 1672], green: true },
+  { id: "N", top: [1678, 1804], bot: [1674, 1804], green: true },
+  { id: "O", top: [1812, 1920], bot: [1806, 1920], green: true },
+];
+export const CELL_TOP = 600, CELL_BOT = 888;
+export const CARRIER = { D: 465, F: 753, H: 1018, J: 1252 };
+export const CARRIER_X = [CARRIER.D, CARRIER.F, CARRIER.H, CARRIER.J];
+export const nearestCarrier = (x: number) => CARRIER_X.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
+
+/** A sugar inside the cell layer must be inside one green cell. Also used to check whole paths. */
+export function assertThroughGreen(x: number, y: number, r: number, what: string) {
+  if (y < CELL_TOP || y > CELL_BOT) return;
+  const u = (y - CELL_TOP) / (CELL_BOT - CELL_TOP);
+  const ok = CELLS.some((c) => c.green && x - r >= c.top[0] + (c.bot[0] - c.top[0]) * u - 3 && x + r <= c.top[1] + (c.bot[1] - c.top[1]) * u + 3);
+  if (!ok) throw new Error(`${what} is between cells or in a yellow cell at ${x.toFixed(0)},${y.toFixed(0)}`);
+}
+export function assertPairAbove(y: number, s: number, what: string) {
+  if (y + 19 * s > 601) throw new Error(`${what}: a joined pair is below the fringe (${y.toFixed(0)})`);
+}
+
+// ---------------------------------------------------------------- plate A, gut_wide.jpg 1920 x 1080 (geo.json page x 1.2)
+const x12 = (p: number[][]): Pt[] => p.map(([a, b]) => [a * 1.2, b * 1.2] as Pt);
+export const STOMACH_HOLLOW = x12([
+  [788, 365], [801, 367], [816, 370], [831, 370], [855, 369], [873, 366], [886, 362], [902, 354], [915, 345], [928, 332], [940, 317], [950, 297], [959, 275], [966, 252], [970, 225], [973, 194], [973, 165], [971, 123], [966, 84], [959, 52], [951, 17], [939, -32], [934, -49],
+  [1085, -89], [1097, -43], [1113, 23], [1123, 79], [1129, 148], [1129, 201], [1122, 266], [1111, 311], [1093, 349], [1070, 380], [1042, 403], [1011, 421], [978, 432], [945, 436], [915, 434], [887, 428], [857, 417], [828, 403], [799, 389], [784, 383],
+]);
+export const STOMACH_WAY = x12([
+  [976, -60], [983, -33], [990, -5], [996, 22], [1003, 49], [1008, 77], [1012, 105], [1015, 133], [1016, 161], [1016, 189], [1014, 217], [1011, 245], [1005, 272], [995, 299], [982, 323], [964, 345], [942, 363], [917, 376], [890, 383], [862, 385], [834, 383], [807, 379], [786, 374],
+]);
+export const DUODENUM = x12([
+  [786, 374], [766, 368], [746, 362], [725, 358], [704, 354], [683, 353], [662, 353], [641, 356], [621, 361], [601, 368], [583, 379], [568, 393], [555, 410], [545, 428], [538, 448], [533, 469], [530, 490], [528, 511], [528, 532], [530, 560], [532, 588], [536, 615], [545, 642], [557, 667], [573, 690], [595, 709], [619, 723], [645, 734], [672, 740], [700, 744], [728, 746], [756, 747], [784, 746], [812, 744], [840, 741], [867, 736], [894, 727], [919, 715], [942, 698], [959, 677], [974, 653], [983, 626], [993, 600], [1009, 577], [1027, 567], [1048, 565], [1067, 573], [1081, 589], [1090, 615], [1093, 643], [1096, 678], [1097, 713], [1101, 755], [1106, 790], [1109, 832], [1111, 881], [1112, 930], [1112, 960],
+]);
+
+export function pathLength(p: Pt[]) {
+  let L = 0;
+  for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+  return L;
+}
+export function along(p: Pt[], d: number): { x: number; y: number; a: number } {
+  let left = Math.max(0, d);
+  for (let i = 1; i < p.length; i++) {
+    const dx = p[i][0] - p[i - 1][0], dy = p[i][1] - p[i - 1][1], l = Math.hypot(dx, dy);
+    if (left <= l || i === p.length - 1) {
+      const u = clamp(left / (l || 1));
+      return { x: p[i - 1][0] + dx * u, y: p[i - 1][1] + dy * u, a: (Math.atan2(dy, dx) * 180) / Math.PI };
+    }
+    left -= l;
+  }
+  return { x: p[0][0], y: p[0][1], a: 0 };
+}
+export const toD = (p: Pt[]) => "M " + p.map(([a, b]) => `${a.toFixed(1)} ${b.toFixed(1)}`).join(" L ");
+
+export interface Cam { s: number; cx: number; cy: number }
+export function camTrack(t: number, keys: [number, number, number, number][]): Cam {
+  const p = track(t, keys.map(([tt, s, cx, cy]) => [tt, cx, cy, s] as Key));
+  return { s: p.s, cx: p.x, cy: p.y };
+}
+export function viewOf(c: Cam, plateW: number, plateH: number) {
+  const vw = 1920 / c.s, vh = 1080 / c.s;
+  return { vx: clamp(c.cx - vw / 2, 0, plateW - vw), vy: clamp(c.cy - vh / 2, 0, plateH - vh), vw, vh, s: c.s };
+}
+export type View = ReturnType<typeof viewOf>;
+export const onScreen = (v: View, x: number, y: number): Pt => [(x - v.vx) * v.s, (y - v.vy) * v.s];
+
+// ===== gut.tsx =====
+// Plate A: the stomach and bowel (s01, the start of s02, and the start of s09).
+import React from "react";
+import { Pair } from "./art";
+import { DUODENUM, STOMACH_HOLLOW, STOMACH_WAY, along, pathLength, ramp, toD, type Cues, type Pt, type View } from "./geom";
+import { SvgImg } from "./svgimg";
+
+const MILK = "#fffcf0", MILK_EDGE = "#b99a68", MILK_SHADE = "#d9bf8c";
+const WAY_L = pathLength(STOMACH_WAY), DUO_L = pathLength(DUODENUM);
+const HOLLOW_D = toD(STOMACH_HOLLOW) + " Z";
+
+const POOL: [number, number][] = [[1066, 478], [1140, 492], [1205, 458], [1010, 466], [1120, 448], [1196, 415], [1262, 396]];
+
+const Stroke: React.FC<{ d: string; len: number; from: number; to: number; w: number }> = ({ d, len, from, to, w }) => {
+  if (to - from <= 1) return null;
+  const dash = { strokeDasharray: `${to - from} ${len * 2}`, strokeDashoffset: -from };
+  return (
+    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} {...dash} stroke={MILK_EDGE} strokeOpacity={0.75} strokeWidth={w + 8} filter="url(#soft)" />
+      <path d={d} {...dash} stroke={MILK_SHADE} strokeWidth={w} />
+      <path d={d} {...dash} stroke={MILK} strokeWidth={w * 0.68} transform={`translate(${-w * 0.07} ${-w * 0.09})`} filter="url(#soft)" />
+      <path d={d} {...dash} stroke="#ffffff" strokeWidth={w * 0.18} transform={`translate(${-w * 0.16} ${-w * 0.18})`} />
+    </g>
+  );
+};
+
+const Pool: React.FC<{ level: number; t: number }> = ({ level, t }) => {
+  const line = (dy: number, amp: number, phase: number) =>
+    Array.from({ length: 42 }, (_, i) => {
+      const x = 930 + i * 10;
+      return [x, level + dy + Math.sin(x * 0.055 - t * 2.6 + phase) * amp + Math.sin(x * 0.021 + t * 1.5 + phase) * amp * 0.7] as Pt;
+    });
+  const top = line(0, 4.5, 0);
+  const body = toD(top) + " L 1340 600 L 930 600 Z";
+  const surface = toD(top) + " L " + line(17, 3.5, 1.3).reverse().map(([x, y]) => `${x} ${y.toFixed(1)}`).join(" L ") + " Z";
+  return (
+    <g clipPath="url(#hollow)">
+      <clipPath id="milkBody"><path d={body} /></clipPath>
+      <path d={body} fill="url(#milk)" />
+      <g clipPath="url(#milkBody)">
+        <path d={HOLLOW_D} fill="none" stroke="#b7955c" strokeWidth={30} strokeOpacity={0.6} filter="url(#soft6)" />
+        <path d={surface} fill="#fffef8" />
+        {[0, 1, 2].map((k) => {
+          const x = 990 + k * 105 + Math.sin(t * 1.2 + k * 2) * 22;
+          return <ellipse key={k} cx={x} cy={level + 30 + k * 9} rx={30} ry={4} fill="#ffffff" opacity={0.8} filter="url(#soft)" />;
+        })}
+      </g>
+      <path d={toD(top)} fill="none" stroke={MILK_EDGE} strokeWidth={3} strokeLinecap="round" />
+      <path d={toD(line(17, 3.5, 1.3))} fill="none" stroke={MILK_SHADE} strokeWidth={3} strokeOpacity={0.8} />
+    </g>
+  );
+};
+
+/** s01: the stream from the top edge, the pool, then through the gate into the first bend. */
+export function firstGut(t: number, C: Cues) {
+  const a = C.S("s01"), q = C.W("s01", "When"), still = C.W("s01", "Or is it");
+  const head = WAY_L * 0.82 * ramp(t, a - 0.6, 3.0);
+  const tail = WAY_L * 0.82 * ramp(t, a + 4.3, 1.6);
+  const level = 530 - 105 * ramp(t, a + 1.3, 3.8);
+  const duo = 40 + (DUO_L * 0.36 - 40) * ramp(t, q + 0.45, 2.6);
+  const open = ramp(t, q, 0.55);
+  // the bobbing stops for "Or is it?"
+  const bt = t < still ? t : t < q ? still : still + (t - q);
+  const pairs = POOL.map(([px, py], i) => {
+    const s0 = a + 0.3 + (i === 0 ? 0 : i * 0.55);
+    if (t < s0) return null;
+    const dRide = WAY_L * 0.55 * ramp(t, s0, 1.5);
+    const ride = along(STOMACH_WAY, dRide);
+    const u = ramp(t, s0 + 1.1, 1.1);
+    let x = ride.x + (px - ride.x) * u;
+    let y = ride.y + (py - ride.y) * u + Math.sin(bt * 2.2 + i * 2) * 4 * u;
+    // out through the gate
+    const lead = [0, 3, 1][[0, 3, 1].indexOf(i)];
+    if (lead !== undefined) {
+      const order = [0, 3, 1].indexOf(i);
+      const g0 = q + 0.5 + order * 0.55;
+      const toGate = ramp(t, g0, 0.7);
+      x += (943 - x) * toGate;
+      y += (449 - y) * toGate;
+      if (t > g0 + 0.7) {
+        const p = along(DUODENUM, (DUO_L * 0.31 - order * 90) * ramp(t, g0 + 0.7, 2.0));
+        x = p.x;
+        y = p.y;
+      }
+    }
+    return <Pair key={i} x={x} y={y} s={i === 0 ? 0.68 : 0.56} followed={i === 0} />;
+  });
+  return (
+    <g>
+      <Stroke d={toD(STOMACH_WAY)} len={WAY_L} from={tail} to={head} w={44} />
+      <Pool level={level} t={bt} />
+      <Stroke d={toD(DUODENUM)} len={DUO_L} from={0} to={t > q + 0.45 ? duo : 0} w={34} />
+      {/* the gate */}
+      {[-1, 1].map((m) => (
+        <rect key={m} x={926} y={449 + m * (6 + open * 16) - 7} width={20} height={14} rx={6} fill="#9a5a3c" stroke="#4d2416" strokeWidth={2.5} opacity={1 - open * 0.6} />
+      ))}
+      {pairs}
+    </g>
+  );
+}
+
+/** s02: the whole tube fills with what was swallowed. */
+export function tube(t: number, C: Cues) {
+  const a = C.S("s02");
+  const head = DUO_L * (0.36 + 0.64 * ramp(t, a - 0.8, 6.0));
+  const pairs = Array.from({ length: 7 }, (_, i) => {
+    const d = 380 + (t - a) * 175 - i * 150;
+    if (d < 0 || d > DUO_L) return null;
+    const p = along(DUODENUM, d);
+    return <Pair key={i} x={p.x} y={p.y} rot={p.a + 180} s={i === 0 ? 0.68 : 0.56} followed={i === 0} />;
+  });
+  return (
+    <g>
+      <Pool level={425} t={t} />
+      <Stroke d={toD(DUODENUM)} len={DUO_L} from={0} to={head} w={36} />
+      {pairs}
+    </g>
+  );
+}
+
+export const GutSvg: React.FC<{ v: View; src: string; children?: React.ReactNode }> = ({ v, src, children }) => (
+  <svg width={1920} height={1080} viewBox={`${v.vx} ${v.vy} ${v.vw} ${v.vh}`} style={{ position: "absolute", inset: 0 }}>
+    <defs>
+      <clipPath id="hollow"><path d={HOLLOW_D} /></clipPath>
+      <linearGradient id="milk" gradientUnits="userSpaceOnUse" x1={0} y1={420} x2={0} y2={525}>
+        <stop offset="0" stopColor="#fffdf4" />
+        <stop offset="0.55" stopColor="#f6eacb" />
+        <stop offset="1" stopColor="#d6b983" />
+      </linearGradient>
+      <filter id="soft" filterUnits="userSpaceOnUse" x={0} y={-200} width={1920} height={1400}><feGaussianBlur stdDeviation="2.5" /></filter>
+      <filter id="soft6" filterUnits="userSpaceOnUse" x={0} y={-200} width={1920} height={1400}><feGaussianBlur stdDeviation="6" /></filter>
+    </defs>
+    <SvgImg href={src} x={0} y={0} width={1920} height={1080} />
+    {children}
+  </svg>
+);
+
+// ===== labels.tsx =====
+import React from "react";
+import { INK } from "./art";
+
+interface Props {
+  x: number;
+  y: number;
+  lines: string[];
+  op: number;
+  size?: number;
+  align?: "left" | "center" | "right";
+  tag?: boolean;
+  color?: string;
+  /** from x,y (clear of the letters) to the thing */
+  leader?: [number, number, number, number];
+}
+
+/** x is the left edge, centre or right edge by `align`; y is the middle of the text block. */
+export const Lbl: React.FC<Props> = ({ x, y, lines, op, size = 46, align = "center", tag, color = INK, leader }) => {
+  if (op <= 0.01) return null;
+  const tx = align === "left" ? "0%" : align === "right" ? "-100%" : "-50%";
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: op, pointerEvents: "none" }}>
+      {[leader].map((l, i) => l ? (
+        <svg key={i} width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+          <line x1={l[0]} y1={l[1]} x2={l[2]} y2={l[3]} stroke="#fdf3da" strokeWidth={7} strokeLinecap="round" />
+          <line x1={l[0]} y1={l[1]} x2={l[2]} y2={l[3]} stroke={INK} strokeWidth={3} strokeLinecap="round" />
+          <circle cx={l[2]} cy={l[3]} r={7} fill={INK} stroke="#fdf3da" strokeWidth={2.5} />
+        </svg>
+      ) : null)}
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translate(${tx}, -50%)`,
+          fontFamily: "'Avenir Next', 'Helvetica Neue', sans-serif",
+          fontWeight: 700,
+          fontSize: size,
+          lineHeight: 1.15,
+          color,
+          textAlign: align,
+          whiteSpace: "nowrap",
+          ...(tag ? { background: "#fcf1d6", border: "2.5px solid #8b6a43", borderRadius: 16, padding: "6px 22px" } : {}),
+        }}
+      >
+        {lines.map((l) => <div key={l}>{l}</div>)}
+      </div>
+    </div>
+  );
+};
+
+// ===== large.tsx =====
+// s09: the uncut pairs ride out of the small intestine in its tube; then a look into the large one, with the pairs in its hollow.
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { clamp } from "../../engine/src";
+import { Bubble, GOLD, GOLD_EDGE, Pair, VIOLET, VIOLET_EDGE } from "./art";
+import { DUODENUM, along, onScreen, pathLength, ramp, type Cues, type Pt, type View } from "./geom";
+import { GutSvg } from "./gut";
+import { SvgImg } from "./svgimg";
+
+const CX = 960, CY = 540;
+const mix = (a: number, b: number, u: number) => a + (b - a) * u;
+
+// ---- the seven uncut pairs
+const REST: [number, number, number][] = [
+  [70, 250, -8], [210, 60, 22], [120, 155, -18], [10, 0, 10], [-80, 130, -12], [-190, 230, 16], [-200, 30, -20],
+];
+const breakAt = (i: number) => 6.0 + [3, 1, 5, 0, 4, 6, 2][i] * 0.3;
+const TUBE_L = pathLength(DUODENUM);
+const rideD = (i: number, T: number) => 1000 - i * 140 + 200 * T + 170 * Math.max(0, T - 2.4) ** 2;
+
+/** the change of view: the small intestine dissolves, and the window onto the large one stands there with the pairs already inside it */
+const viewAt = (T: number, C: Cues) => ramp(T, C.W("s09", "large") - C.S("s09") - 0.25, 0.7);
+/** In the small intestine: always inside the tube, and out through the lower edge of the frame in it. */
+export function uncutPair(t: number, C: Cues, v: View, i: number) {
+  const T = t - C.S("s09"), d = rideD(i, T), p = along(DUODENUM, Math.min(d, TUBE_L)), over = Math.max(0, d - TUBE_L);
+  const [x, y] = onScreen(v, p.x, p.y + over);
+  return { x, y, s: 0.78 * v.s, rot: p.a + 180 };
+}
+/** In the large intestine: already inside its hollow, drifting a little. */
+function insidePair(t: number, C: Cues, i: number) {
+  const T = t - C.S("s09"), k = 1 - (1 - clamp((T - (C.W("s09", "large") - C.S("s09") - 0.25)) / 2.6)) ** 2;
+  const [rx, ry, rr] = REST[i];
+  return { x: CX + rx + Math.sin(T * 1.3 + i * 2) * 5, y: CY + ry * (0.72 + 0.28 * k) - 70 * (1 - k) + Math.cos(T * 1.1 + i) * 5, s: 1.55, rot: rr - 26 * (1 - k) + Math.sin(T * 0.9 + i) * 4 };
+}
+
+// ---- the bacteria: the first seven each take one pair apart
+const HOME: [number, number, number][] = [
+  [190, 270, 20], [295, -5, 75], [250, 195, -35], [55, -85, -10], [-15, 215, 40], [-85, 305, -5],
+  [-290, 90, 65], [-305, -20, -55], [290, 105, -70], [-200, -85, 25], [150, -80, -25], [-270, 185, 35],
+];
+
+export function bacterium(t: number, C: Cues, j: number) {
+  const T = t - C.S("s09");
+  const born = C.W("s09", "bacteria") - C.S("s09") - 0.15 + j * 0.06;
+  const [hx, hy, hr] = HOME[j];
+  const come = ramp(T, born, 0.7);
+  let x = CX + hx * mix(1.14, 1, come), y = CY + hy * mix(1.14, 1, come);
+  if (j < REST.length) {
+    const go = ramp(T, breakAt(j) - 0.7, 0.7);
+    x = mix(x, CX + REST[j][0] + 8, go);
+    y = mix(y, CY + REST[j][1] + 36, go);
+  }
+  return {
+    x: x + Math.sin(T * 1.7 + j * 2.3) * 5,
+    y: y + Math.cos(T * 1.4 + j * 1.9) * 4,
+    rot: hr + Math.sin(T * 3.1 + j) * 9,
+    op: clamp((T - born) / 0.4),
+  };
+}
+
+const Rod: React.FC<{ x: number; y: number; rot: number; op: number }> = ({ x, y, rot, op }) => (
+  <g transform={`translate(${x} ${y}) rotate(${rot})`} opacity={op}>
+    <rect x={-35} y={-13} width={70} height={26} rx={13} fill="#93a9bd" stroke="#2c3d4d" strokeWidth={3} />
+    <path d="M -23 -5 Q 0 -9 22 -5" fill="none" stroke="#dbe6ef" strokeWidth={4} strokeLinecap="round" strokeOpacity={0.8} />
+    {[[-14, 4], [3, 3], [18, 5]].map(([a, b], k) => <circle key={k} cx={a} cy={b} r={2.4} fill="#566f86" />)}
+  </g>
+);
+
+const CRUMBS: [number, number, number][] = [[-48, -14, 0], [-20, 16, 40], [-30, -30, 75], [42, -18, 20], [24, 22, 60], [56, 10, 100]];
+const Crumbs: React.FC<{ x: number; y: number; age: number; i: number }> = ({ x, y, age, i }) => {
+  if (age <= 0) return null;
+  const u = ramp(age, 0, 1.1);
+  return (
+    <g opacity={clamp(age / 0.3)}>
+      {CRUMBS.map(([a, b, r], k) => (
+        <path
+          key={k}
+          d="M -10 -3 L -2 -9 L 9 -5 L 7 7 L -5 9 Z"
+          transform={`translate(${x + a * (0.45 + 0.75 * u) + Math.sin(age + k + i) * 3} ${y + b * (0.45 + 0.75 * u) + Math.cos(age * 0.8 + k) * 3}) rotate(${r + i * 31})`}
+          fill={k < 3 ? GOLD : VIOLET}
+          stroke={k < 3 ? GOLD_EDGE : VIOLET_EDGE}
+          strokeWidth={2.5}
+          strokeLinejoin="round"
+        />
+      ))}
+    </g>
+  );
+};
+
+// ---- gas: rows fill from the top of the window down
+const SLOTS: Pt[] = [[5, -300], [8, -248], [9, -196], [10, -144]].flatMap(([n, y]) =>
+  Array.from({ length: n }, (_, k) => [CX + (k - (n - 1) / 2) * 58, CY + y] as Pt),
+);
+export const FIRST_BUBBLE = SLOTS[0];
+
+function bubbles(t: number, C: Cues) {
+  const s = C.S("s09");
+  const thick = C.W("s09", "bloated") + 0.8, slow = s + 12.5, fewer = C.W("s09", "but");
+  const out: React.ReactNode[] = [];
+  let b = C.W("s09", "gas") - 0.1;
+  for (let i = 0; i < SLOTS.length && b < t; i++) {
+    const from = bacterium(b, C, (i * 5) % HOME.length);
+    const age = t - b;
+    const u = ramp(age, 0, 1.4);
+    const [sx, sy] = SLOTS[i];
+    out.push(
+      <Bubble
+        key={i}
+        x={mix(from.x, sx, u) + Math.sin(age * 4 + i) * (9 * (1 - u) + 1.5)}
+        y={mix(from.y, sy, u) + Math.cos(age * 1.6 + i * 2) * 2 * u}
+        r={mix(8, 22 + ((i * 7) % 4) * 2, u)}
+        op={clamp(age / 0.2)}
+      />,
+    );
+    b += b < thick ? 0.22 : b < slow ? 0.32 : b < fewer ? 0.6 : 1.1;
+  }
+  return out;
+}
+
+// ---- the window into the wide bowel
+function ringD(r: number, amp: number) {
+  const pts = Array.from({ length: 121 }, (_, i) => {
+    const a = (i / 120) * Math.PI * 2;
+    const rr = r + amp * Math.sin(a * 7 + 0.6);
+    return `${(rr * Math.cos(a)).toFixed(1)} ${(rr * Math.sin(a)).toFixed(1)}`;
+  });
+  return "M " + pts.join(" L ") + " Z";
+}
+const OUTER = ringD(420, 6), INNER = ringD(368, 10);
+
+const BowelWindow: React.FC<{ y: number }> = ({ y }) => (
+  <g transform={`translate(${CX} ${y})`}>
+    <defs>
+      <radialGradient id="wall" gradientUnits="userSpaceOnUse" cx={0} cy={0} r={426}>
+        <stop offset="0.85" stopColor="#c98169" />
+        <stop offset="0.92" stopColor="#e6b096" />
+        <stop offset="1" stopColor="#c58470" />
+      </radialGradient>
+      <radialGradient id="chyme" gradientUnits="userSpaceOnUse" cx={-60} cy={-90} r={470}>
+        <stop offset="0" stopColor="#fdf1cf" />
+        <stop offset="0.65" stopColor="#f6e1b2" />
+        <stop offset="1" stopColor="#e6c58c" />
+      </radialGradient>
+      <filter id="blur9" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9" /></filter>
+      <clipPath id="lumen"><path d={INNER} /></clipPath>
+    </defs>
+    <path d={OUTER} transform="translate(0 14)" fill="#8a5a34" opacity={0.28} filter="url(#blur9)" />
+    <path d={OUTER} fill="url(#wall)" stroke="#8a4636" strokeWidth={4} strokeLinejoin="round" />
+    {Array.from({ length: 7 }, (_, k) => {
+      const a = ((1.5 * Math.PI - 0.6 + k * 2 * Math.PI) / 7) % (2 * Math.PI);
+      const deg = (a * 180) / Math.PI;
+      return <path key={k} d="M 362 -4 Q 386 8 410 -2" transform={`rotate(${deg})`} fill="none" stroke="#9c5443" strokeWidth={6} strokeOpacity={0.55} strokeLinecap="round" />;
+    })}
+    <path d="M -372 -130 A 394 394 0 0 1 -130 -372" fill="none" stroke="#ffd9c4" strokeWidth={12} strokeOpacity={0.7} strokeLinecap="round" />
+    <path d={INNER} fill="url(#chyme)" />
+    <g clipPath="url(#lumen)">
+      <path d={INNER} fill="none" stroke="#c4886a" strokeWidth={34} strokeOpacity={0.6} filter="url(#blur9)" />
+      {[[-150, 90, 70], [130, 250, 90], [200, -40, 60], [-60, 320, 80]].map(([a, b, w], k) => (
+        <ellipse key={k} cx={a} cy={b} rx={w} ry={w * 0.28} fill="#fff8de" opacity={0.45} filter="url(#blur9)" />
+      ))}
+    </g>
+    <path d={INNER} fill="none" stroke="#9c5443" strokeWidth={3} />
+  </g>
+);
+
+export const LargeScene: React.FC<{ t: number; C: Cues; v: View; src: string }> = ({ t, C, v, src }) => {
+  const T = t - C.S("s09");
+  const u = viewAt(T, C);
+  return (
+    <AbsoluteFill>
+      {u > 0 ? (
+        <svg width={1920} height={1080} viewBox="0 500 528 297" preserveAspectRatio="none" style={{ position: "absolute", inset: 0 }}>
+          <SvgImg href={src} x={0} y={0} width={1920} height={1080} />
+        </svg>
+      ) : null}
+      {u < 1 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - u }}>
+          <GutSvg v={v} src={src} />
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+            {REST.map((_, i) => { const p = uncutPair(t, C, v, i); return p.y < 1140 ? <g key={i}><Pair x={p.x} y={p.y} s={p.s} rot={p.rot} /></g> : null; })}
+          </svg>
+        </div>
+      ) : null}
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, opacity: u }}>
+        {u > 0 ? <BowelWindow y={CY} /> : null}
+        {REST.map((_, i) => {
+          const p = insidePair(t, C, i);
+          const age = T - breakAt(i);
+          return (
+            <g key={i}>
+              <Crumbs x={p.x} y={p.y} age={age} i={i} />
+              {age < 0.5 ? <g opacity={1 - clamp(age / 0.5)}><Pair x={p.x} y={p.y} s={p.s} rot={p.rot} /></g> : null}
+            </g>
+          );
+        })}
+        {HOME.map((_, j) => {
+          const b = bacterium(t, C, j);
+          return b.op > 0 ? <Rod key={j} {...b} /> : null;
+        })}
+        {bubbles(t, C)}
+      </svg>
+    </AbsoluteFill>
+  );
+};
+
+// ===== lining.tsx =====
+// Plate B: the story of the first lactose pair (s02 to s05), then s10 and s11.
+import React from "react";
+import { clamp } from "../../engine/src";
+import { Blood, Carrier, Drop, Ion, Lactase, LowerGate, PAPER, Pair, Pore, Protein, Starch, Sugar, type Kind } from "./art";
+import { CARRIER, CARRIER_X, assertPairAbove, assertThroughGreen, ramp, track, type Cues, type Key, type View } from "./geom";
+import { SvgImg } from "./svgimg";
+
+export interface PairS { x: number; y: number; s: number; followed?: boolean }
+export interface SugarS { x: number; y: number; kind: Kind; followed?: boolean }
+export interface LacS { x: number; rise: number; close: number }
+export interface LiningState {
+  pairs: PairS[];
+  sugars: SugarS[];
+  lactases: LacS[];
+  carriers: number[];
+  extra?: React.ReactNode;
+}
+
+export const LiningArt: React.FC<{ src: string; st: LiningState; bloodT: number }> = ({ src, st, bloodT }) => {
+  st.pairs.forEach((p) => assertPairAbove(p.y, p.s, "lining pair"));
+  st.sugars.forEach((g) => assertThroughGreen(g.x, g.y, 19, "sugar"));
+  return (
+    <g>
+      <rect x={-600} y={-600} width={3200} height={2600} fill={PAPER} />
+      <SvgImg href={src} x={0} y={0} width={1920} height={1340} />
+      <Blood t={bloodT} />
+      {CARRIER_X.map((x, i) => <LowerGate key={x} x={x} rise={st.carriers[i]} />)}
+      {CARRIER_X.map((x, i) => <Carrier key={x} x={x} rise={st.carriers[i]} />)}
+      {st.lactases.map((l) => <Lactase key={l.x} {...l} />)}
+      {st.extra}
+      {st.pairs.map((p, i) => <Pair key={i} x={p.x} y={p.y} s={p.s} followed={p.followed} />)}
+      {st.sugars.map((g, i) => <Sugar key={i} x={g.x} y={g.y} kind={g.kind} heavy={g.followed} s={g.followed ? 1.08 : 1} />)}
+    </g>
+  );
+};
+
+export const LiningSvg: React.FC<{ v: View; src: string; st: LiningState; bloodT: number }> = ({ v, ...rest }) => (
+  <svg width={1920} height={1080} viewBox={`${v.vx} ${v.vy} ${v.vw} ${v.vh}`} style={{ position: "absolute", inset: 0 }}>
+    <LiningArt {...rest} />
+  </svg>
+);
+
+/** The blood holds still while the first glucose crosses, so that only the glucose moves. */
+export const bloodClock = (t: number, C: Cues) => t - clamp(t - (C.S("s05") + 1.9), 0, 6.7);
+
+const FLOW = 200;
+/** A sugar through one green cell into the blood; keys end inside the vessel, then it is carried right. */
+function carried(t: number, keys: Key[]) {
+  const last = keys[keys.length - 1];
+  const p = track(t, keys);
+  return t > last[0] ? { ...p, x: last[1] + (t - last[0]) * FLOW } : p;
+}
+
+// The seven pairs. 0 is the one the film follows.
+const SLOT = [858, 578, 1112, 258, 1362, 1608, 1740];
+const FLOAT: [number, number][] = [[900, 385], [620, 330], [1300, 330], [320, 490], [1440, 500], [1668, 430], [1800, 505]];
+
+export function story(t: number, C: Cues): LiningState {
+  const a = C.S("s02"), b = C.S("s03"), c = C.S("s04"), d = C.S("s05");
+  const arrive = [a + 7.4, a + 8.4, a + 9.8, a + 12.8, b + 3.0, a + 13.6, b + 4.6];
+  // lactase rise and split times in s04
+  const order = [0, 1, 2, 3, 4, 5, 6];
+  const rise = order.map((i) => (i === 0 ? c + 0.5 : c + 6.5 + 0.5 * (i - 1)));
+  const shut = order.map((i) => (i === 0 ? c + 4.3 : rise[i] + 0.55));
+  const split = order.map((i) => (i === 0 ? C.W("s04", "splits") : rise[i] + 1.05));
+
+  const pairs: PairS[] = [];
+  order.forEach((i) => {
+    if (t < arrive[i] || t >= split[i]) return;
+    const [fx, fy] = FLOAT[i], sx = SLOT[i];
+    const keys: Key[] = [[arrive[i], fx + 40, 140], [arrive[i] + 1.6, fx, fy]];
+    if (i === 0) {
+      keys.push([b + 0.2, fx, fy, 1], [b + 2.0, 960, 445, 3.4], [b + 8.1, 960, 445, 3.4], [b + 9.4, 880, 430, 1]);
+      keys.push([b + 11.2, 880, 430], [b + 12.6, sx, 500]);
+    } else {
+      keys.push([b + 11.2 + i * 0.08, fx, fy], [b + 12.7 + i * 0.08, sx, 500]);
+    }
+    if (i === 1) keys.push([b + 13.0, sx, 500], [b + 13.55, CARRIER.F, 518], [b + 13.8, CARRIER.F, 540], [b + 13.98, CARRIER.F, 526], [b + 14.16, CARRIER.F, 540], [b + 14.9, sx, 500]);
+    if (i === 2) keys.push([b + 14.6, sx, 500], [b + 15.2, CARRIER.H, 518], [b + 15.45, CARRIER.H, 540], [b + 15.63, CARRIER.H, 526], [b + 15.81, CARRIER.H, 540], [b + 16.6, sx, 500]);
+    keys.push([b + 16.7, sx, 500], [b + 17.9, sx, 553]);
+    const p = track(t, keys);
+    pairs.push({ ...p, followed: i === 0 });
+  });
+
+  const lactases: LacS[] = order.map((i) => ({
+    x: SLOT[i],
+    rise: ramp(t, rise[i], i === 0 ? 1.1 : 0.55),
+    close: ramp(t, shut[i], i === 0 ? 0.9 : 0.4) * (1 - ramp(t, split[i] + 0.35, 0.45)),
+  }));
+
+  const sugars: SugarS[] = [];
+  // the other twelve sugars, left to right, shared among the four carriers so none hides another
+  const others = order.slice(1).flatMap((i) => [-1, 1].map((side) => SLOT[i] + side * (i >= 5 ? 40 : 50))).sort((m, n) => m - n);
+  const LOAD = [3, 2, 3, 4];
+  const queue = LOAD.flatMap((n, c) => Array.from({ length: n }, (_, q) => ({ cx: CARRIER_X[c], wait: q * 0.32 + c * 0.05 })));
+  order.forEach((i) => {
+    if (t < split[i]) return;
+    const x = SLOT[i], off = i >= 5 ? 40 : 50;
+    (["glu", "gal"] as Kind[]).forEach((kind) => {
+      const side = kind === "glu" ? -1 : 1;
+      const k = split[i];
+      const rest: Key[] = [[k, x + side * 26, 553], [k + 0.6, x + side * off, 540]];
+      let keys: Key[];
+      if (i === 0 && kind === "glu") {
+        keys = [...rest, [d + 0.6, x - off, 540], [d + 2.6, 753, 550], [d + 3.3, 753, 600], [d + 5.2, 757, 700], [d + 6.2, 755, 745], [d + 7.4, 753, 888], [d + 8.2, 766, 1000], [d + 9.0, 815, 1162]];
+      } else if (i === 0) {
+        keys = [...rest, [d + 9.1, x + off, 540], [d + 9.45, 842, 522], [d + 9.8, 753, 550], [d + 10.05, 753, 600], [d + 10.45, 757, 700], [d + 10.65, 755, 745], [d + 11.0, 753, 888], [d + 11.25, 766, 1000], [d + 11.7, 815, 1208]];
+      } else {
+        const { cx, wait } = queue[others.indexOf(x + side * off)];
+        const T = d + 10.15 + wait;
+        keys = [...rest, [T, x + side * off, 540], [T + 0.65, cx, 550], [T + 0.95, cx, 604], [T + 1.55, cx, 888], [T + 1.85, cx + 10, 1000], [T + 2.25, cx + 45, kind === "glu" ? 1162 : 1208]];
+      }
+      const p = carried(t, keys);
+      if (p.x < 2000) sugars.push({ x: p.x, y: p.y, kind, followed: i === 0 });
+    });
+  });
+
+  const carriers = CARRIER_X.map((_, i) => ramp(t, C.W("s03", "carriers") - 0.1 + i * 0.3, 0.45));
+  return { pairs, sugars, lactases, carriers };
+}
+
+// ---------------------------------------------------------------- s10 and s11
+const PORE = { water: 608, salt: 1142 };
+
+function crossing(t: number, t0: number, x: number, carrier: boolean, lane: number, spread: number) {
+  const keys: Key[] = [
+    [t0, x + spread, 462], [t0 + 0.8, x, carrier ? 552 : 575], [t0 + 1.15, x, 604], [t0 + 2.0, x, 888], [t0 + 2.35, x + 10, 1000], [t0 + 2.8, x + 45, lane],
+  ];
+  return carried(t, keys);
+}
+
+export function foods(t: number, C: Cues): LiningState {
+  const a = C.S("s10"), b = C.S("s11");
+  const extra: React.ReactNode[] = [];
+  Object.values(PORE).forEach((x) => {
+    extra.push(<Pore key={"u" + x} x={x} y={592} />, <Pore key={"l" + x} x={x} y={884} />);
+  });
+
+  // chains: come down, lie on the fringe, move on down the tube in s11
+  const sy = track(t, [[a + 2.6, 330, 120], [a + 4.8, 345, 550]]);
+  const starchX = sy.x - ramp(t, b + 0.2, 2.0) * 800;
+  const py = track(t, [[a + 3.4, 1600, 120], [a + 5.5, 1590, 529]]);
+  const protX = py.x + ramp(t, b + 0.4, 2.0) * 800;
+  if (t >= a + 2.6 && starchX > -300) extra.push(<Starch key="st" x={starchX} y={sy.y} open={ramp(t, C.W("s10", "long chains") - 0.2, 1.0)} />);
+  if (t >= a + 3.4 && protX < 2150) extra.push(<Protein key="pr" x={protX} y={py.y} />);
+
+  const sugars: SugarS[] = [];
+  const wave = (t0: number, n: number, gap: number, x: number, carrier: boolean, lane: number, draw: (x: number, y: number, k: string) => void, id: string) => {
+    for (let i = 0; i < n; i++) {
+      const s0 = t0 + i * gap;
+      if (t < s0) continue;
+      const p = crossing(t, s0, x, carrier, lane + ((i * 37) % 30) - 15, ((i % 3) - 1) * 46);
+      if (p.x < 2000) draw(p.x, p.y, id + i);
+    }
+  };
+  const water = (x: number, y: number, k: string) => extra.push(<Drop key={k} x={x} y={y} />);
+  // the two ions take turns, one after the other through the same opening
+  const salt = (x: number, y: number, k: string) => extra.push(<Ion key={k} x={x} y={y} pale={Number(k.slice(1)) % 2 === 1} />);
+  const glu = (x: number, y: number) => sugars.push({ x, y, kind: "glu" });
+  wave(C.W("s10", "water"), 6, 0.36, PORE.water, false, 1150, water, "w");
+  wave(C.W("s10", "salt"), 10, 0.22, PORE.salt, false, 1185, salt, "s");
+  wave(C.W("s10", "glucose"), 3, 0.5, CARRIER.F, true, 1215, glu, "g");
+  wave(a + 11.7, 5, 0.34, PORE.water, false, 1165, water, "W");
+  wave(a + 12.0, 8, 0.22, PORE.salt, false, 1200, salt, "S");
+  wave(a + 12.3, 3, 0.45, CARRIER.H, true, 1220, glu, "G");
+
+  // s11: the followed pair once more
+  const pairs: PairS[] = [];
+  const cut = C.W("s11", "cuts");
+  if (t >= b + 0.2 && t < cut) {
+    pairs.push({ ...track(t, [[b + 0.2, 900, 150], [b + 2.4, 858, 553]]), followed: true });
+  }
+  if (t >= cut) {
+    (["glu", "gal"] as Kind[]).forEach((kind) => {
+      const side = kind === "glu" ? -1 : 1;
+      const lag = kind === "glu" ? 0 : 0.55;
+      const ab = C.W("s11", "absorption");
+      const p = carried(t, [
+        [cut, 858 + side * 26, 553], [cut + 0.6, 858 + side * 50, 540],
+        [ab - 1.0 + lag, 858 + side * 50, 540], [ab - 0.1 + lag, 753, 552], [ab + 0.25 + lag, 753, 604],
+        [ab + 1.25 + lag, 755, 888], [ab + 1.6 + lag, 766, 1000], [ab + 2.1 + lag, 815, kind === "glu" ? 1162 : 1208],
+      ]);
+      sugars.push({ x: p.x, y: p.y, kind, followed: true });
+    });
+  }
+  const lactases: LacS[] = [{
+    x: 858,
+    rise: ramp(t, b + 2.0, 0.9),
+    close: ramp(t, cut - 0.55, 0.5) * (1 - ramp(t, cut + 0.35, 0.5)),
+  }];
+  return { pairs, sugars, lactases, carriers: CARRIER_X.map(() => 1), extra: <g>{extra}</g> };
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== world.tsx =====
+// One continuous picture: every spoken scene draws this from the film's own clock.
+import React, { useMemo } from "react";
+import { AbsoluteFill } from "remotion";
+import { CountdownRing, useScene } from "../../engine/src";
+import { INK, PAPER } from "./art";
+import { SplitSvg, inWindow, side, windows } from "./experiment";
+import { camTrack, makeCues, onScreen, ramp, viewOf, win, type Cues } from "./geom";
+import { GutSvg, firstGut, tube } from "./gut";
+import { Lbl } from "./labels";
+import { FIRST_BUBBLE, LargeScene, bacterium, uncutPair } from "./large";
+import { LiningSvg, bloodClock, foods, story, type LiningState } from "./lining";
+
+const FULL: [number, number, number] = [1, 960, 740];
+
+function gutView(t: number, C: Cues) {
+  const s1 = C.S("s01"), s2 = C.S("s02"), s9 = C.S("s09");
+  if (t < s2) {
+    return viewOf(camTrack(t, [[s1, 1.35, 1100, 400], [s1 + 4.5, 1.56, 1120, 370], [s1 + 7.4, 1.6, 1115, 370], [s1 + 10.6, 1.62, 900, 430]]), 1920, 1080);
+  }
+  if (t < s9) return viewOf(camTrack(t, [[s2 + 2.6, 1, 960, 540], [s2 + 7.2, 2.5, 640, 800]]), 1920, 1080);
+  return viewOf(camTrack(t, [[s9, 1.3, 1000, 670]]), 1920, 1080);
+}
+
+function liningView(t: number, C: Cues) {
+  const s2 = C.S("s02"), s5 = C.S("s05"), s10 = C.S("s10"), s11 = C.S("s11");
+  if (t < s5) return viewOf(camTrack(t, [[s2 + 6.2, 1.12, 900, 740], [s2 + 9.0, ...FULL]]), 1920, 1340);
+  if (t < s10) return viewOf(camTrack(t, [[s5 + 0.1, ...FULL], [s5 + 1.9, 1.35, 753, 832], [s5 + 9.4, 1.35, 753, 832], [s5 + 10.7, ...FULL]]), 1920, 1340);
+  return viewOf(camTrack(t, [[s11 + 1.6, ...FULL], [s11 + 3.4, 1.2, 900, 790], [s11 + 6.4, 1.2, 900, 790], [s11 + 8.6, ...FULL]]), 1920, 1340);
+}
+
+/** every word on screen, each with its own start and end, so none leaves in one frame at a scene join */
+function words(t: number, C: Cues): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  const s1 = C.S("s01"), s2 = C.S("s02"), s3 = C.S("s03"), s4 = C.S("s04"), s5 = C.S("s05"), s6 = C.S("s06");
+  const s8 = C.S("s08"), s9 = C.S("s09"), s10 = C.S("s10"), s11 = C.S("s11");
+
+  if (t < s2) {
+    const [tx, ty] = onScreen(gutView(t, C), 1368, 205);
+    out.push(<Lbl key="sto" lines={["Stomach"]} x={1640} y={170} op={win(t, C.W("s01", "stomach"), s1 + 9.0)} leader={[1550, 205, tx, ty]} />);
+  }
+  // s02 into s03
+  const off = s3 + 1.2;
+  out.push(<Lbl key="in" lines={["Inside the gut"]} x={110} y={140} align="left" op={win(t, C.W("s02", "this side"), off)} />);
+  out.push(<Lbl key="li" lines={["Lining"]} x={104} y={500} align="left" tag op={win(t, C.W("s02", "lining"), off)} leader={[292, 500, 440, 500]} />);
+  out.push(<Lbl key="bl" lines={["Blood"]} x={104} y={984} align="left" tag op={win(t, C.W("s02", "blood"), off)} />);
+  // s03
+  out.push(<Lbl key="lac" lines={["Lactose"]} x={960} y={100} size={60} op={win(t, C.W("s03", "lactose"), s3 + 8.1)} />);
+  out.push(<Lbl key="glu" lines={["Glucose"]} x={730} y={245} align="right" op={win(t, C.W("s03", "glucose"), s3 + 8.1)} leader={[745, 245, 806, 245]} />);
+  out.push(<Lbl key="gal" lines={["Galactose"]} x={1190} y={245} align="left" op={win(t, C.W("s03", "galactose"), s3 + 8.1)} leader={[1175, 245, 1114, 245]} />);
+  out.push(<Lbl key="car" lines={["Carrier"]} x={437} y={185} op={win(t, C.W("s03", "carriers"), s3 + 15.2)} leader={[437, 222, 436, 362]} />);
+  out.push(<Lbl key="lac2" lines={["Lactose"]} x={858} y={200} op={win(t, s3 + 15.56, s4 + 2.6)} leader={[858, 237, 858, 326]} />);
+  // s04
+  out.push(<Lbl key="ase" lines={["Lactase cuts"]} x={640} y={170} op={win(t, C.W("s04", "lactase"), s4 + 9.2)} leader={[700, 208, 846, 384]} />);
+  out.push(<Lbl key="dig" lines={["Digestion"]} x={960} y={150} size={68} op={win(t, C.W("s04", "digestion"), s5 + 0.6)} />);
+  // s05
+  if (t >= s5 && t < s6) {
+    const [cx, cy] = onScreen(liningView(t, C), 724, 570);
+    out.push(<Lbl key="car5" lines={["Carrier"]} x={930} y={80} op={win(t, C.W("s05", "carriers"), s5 + 5.4)} leader={[928, 110, cx, cy]} />);
+  }
+  out.push(<Lbl key="blo" lines={["Blood"]} x={130} y={985} align="left" tag op={win(t, C.W("s05", "blood"), s6 + 0.4)} />);
+  out.push(<Lbl key="abs" lines={["Absorption"]} x={1610} y={770} size={60} tag op={win(t, C.W("s05", "absorption"), s6 + 0.4)} />);
+
+  // s06 to s08
+  const gone = s9 + 0.35;
+  out.push(<Lbl key="h1" lines={["Plenty of lactase"]} x={470} y={84} op={win(t, C.W("s06", "plenty"), gone)} />);
+  out.push(<Lbl key="h2" lines={["Very little lactase"]} x={1450} y={84} op={win(t, C.W("s06", "very little"), gone)} />);
+  if (t >= s6 && t < s9 + 0.4) {
+    const { L, R } = windows(t, C);
+    // the unknown: a question mark in the right vessel
+    const q = win(t, C.W("s06", "person"), s8 + 0.4);
+    if (q > 0) {
+      const [qx, qy] = inWindow(R, 834, 1186);
+      out.push(
+        <div key="qd" style={{ position: "absolute", left: qx - 52, top: qy - 52, width: 104, height: 104, borderRadius: 52, background: "#fcf1d6", border: `5px solid ${INK}`, opacity: q, boxSizing: "border-box" }} />,
+      );
+      out.push(<Lbl key="qm" lines={["?"]} x={qx} y={qy} size={70} op={q} />);
+    }
+    const choices: [string, number, number][] = [
+      ["Just as much", 560, C.W("s06", "just as much")],
+      ["Even more", 960, C.W("s06", "even more")],
+      ["Much less", 1360, C.W("s06", "or much less")],
+    ];
+    choices.forEach(([label, x, at]) => {
+      const chosen = label === "Much less";
+      const op = win(t, at, gone) * (chosen ? 1 : 1 - ramp(t, s8, 0.4));
+      if (op <= 0.01) return;
+      const on = t >= s8 && chosen;
+      out.push(
+        <div key={label} style={{ position: "absolute", inset: 0, opacity: op }}>
+          <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+            <rect x={x - 175} y={956} width={350} height={68} rx={34} fill={on ? INK : "#fcf1d6"} stroke={INK} strokeWidth={3} />
+          </svg>
+          <div style={{ position: "absolute", left: x, top: 990, transform: "translate(-50%,-50%)", fontFamily: "'Avenir Next', sans-serif", fontWeight: 700, fontSize: 44, whiteSpace: "nowrap", color: on ? "#fff4da" : INK }}>{label}</div>
+        </div>,
+      );
+    });
+    for (const [w, k] of [[L, "bsL"], [R, "bsR"]] as const) {
+      const [x, y] = inWindow(w, 700, 1242);
+      out.push(<Lbl key={k} lines={["Blood sugar"]} x={x} y={880} tag op={win(t, C.W("s08", "blood sugar"), gone)} leader={[x, 846, x, y]} />);
+    }
+  }
+
+  // s09
+  if (t >= s9 && t < s9 + 3.0) {
+    const p = uncutPair(t, C, gutView(t, C), 6);
+    out.push(<Lbl key="un" lines={["Uncut", "lactose"]} x={180} y={700} op={win(t, C.W("s09", "uncut") + 0.45, s9 + 2.8)} leader={[272, 700, p.x, p.y]} />);
+  }
+  if (t >= s9 && t < s11) {
+    const end = s10 + 0.35;
+    const b = bacterium(t, C, 7);
+    out.push(<Lbl key="large" lines={["Large intestine"]} x={1450} y={300} align="left" op={win(t, s9 + 4.5, end)} leader={[1434, 300, 1262, 282]} />);
+    out.push(<Lbl key="bac" lines={["Bacteria"]} x={420} y={650} align="right" op={win(t, C.W("s09", "bacteria"), end)} leader={[434, 650, b.x, b.y]} />);
+    out.push(<Lbl key="gas" lines={["Gas"]} x={420} y={240} align="right" op={win(t, C.W("s09", "gas") + 0.9, end)} leader={[434, 240, FIRST_BUBBLE[0] - 8, FIRST_BUBBLE[1]]} />);
+  }
+
+  // s10, s11
+  const left = s11 + 0.4;
+  out.push(<Lbl key="sta" lines={["Starch"]} x={345} y={212} op={win(t, C.W("s10", "starch"), left)} />);
+  out.push(<Lbl key="pro" lines={["Protein"]} x={1590} y={212} op={win(t, C.W("s10", "protein"), left)} />);
+  out.push(<Lbl key="wat" lines={["Water"]} x={600} y={160} op={win(t, C.W("s10", "water"), left)} />);
+  out.push(<Lbl key="glc" lines={["Glucose"]} x={885} y={160} op={win(t, C.W("s10", "glucose"), left)} />);
+  out.push(<Lbl key="sal" lines={["Salt"]} x={1150} y={160} op={win(t, C.W("s10", "salt"), left)} />);
+  out.push(<Lbl key="d11" lines={["Digestion"]} x={1350} y={190} size={64} op={win(t, C.W("s11", "cuts") - 0.45, C.W("s11", "absorption"))} />);
+  out.push(<Lbl key="a11" lines={["Absorption"]} x={1560} y={790} size={64} tag op={win(t, C.W("s11", "absorption"))} />);
+  return out;
+}
+
+export const World: React.FC = () => {
+  const { timeline, globalFrame, mediaSrc, scene } = useScene();
+  const C = useMemo(() => makeCues(timeline), [timeline]);
+  const t = globalFrame / 30;
+  const gutSrc = mediaSrc("gut_wide.jpg") as string;
+  const lineSrc = mediaSrc("lining_tall.jpg") as string;
+  const id = scene.id;
+  const layers: React.ReactNode[] = [];
+  let tint = 0;
+
+  const lining = (op: number, st: LiningState) =>
+    layers.push(
+      <div key="B" style={{ position: "absolute", inset: 0, opacity: op }}>
+        <LiningSvg v={liningView(t, C)} src={lineSrc} st={st} bloodT={bloodClock(t, C)} />
+      </div>,
+    );
+  const gut = (op: number, children: React.ReactNode, key: string) =>
+    layers.push(
+      <div key={key} style={{ position: "absolute", inset: 0, opacity: op }}>
+        <GutSvg v={gutView(t, C)} src={gutSrc}>{children}</GutSvg>
+      </div>,
+    );
+
+  if (id === "s01") gut(1, firstGut(t, C), "A");
+  if (id === "s02" || id === "s03" || id === "s04" || id === "s05") {
+    const toB = ramp(t, C.S("s02") + 6.3, 0.9);
+    if (toB < 1) gut(1, tube(t, C), "A");
+    if (toB > 0) lining(toB, story(t, C));
+  }
+  if (id === "s06" || id === "s07_hold" || id === "s08") {
+    // the experiment is a new day: a slightly cooler light
+    tint = ramp(t, C.S("s06") + 1.6, 1.4);
+    layers.push(<SplitSvg key="split" t={t} C={C} src={lineSrc} />);
+  }
+  if (id === "s09") {
+    const toA = ramp(t, C.S("s09"), 0.85);
+    if (toA < 1) layers.push(<SplitSvg key="split" t={C.S("s09") - 1 / 30} C={C} src={lineSrc} />);
+    layers.push(
+      <div key="large" style={{ position: "absolute", inset: 0, opacity: toA }}>
+        <LargeScene t={t} C={C} v={gutView(t, C)} src={gutSrc} />
+      </div>,
+    );
+    tint = 1 - toA;
+  }
+  if (id === "s10" || id === "s11") {
+    const s10 = C.S("s10");
+    const toB = ramp(t, s10, 0.85);
+    if (toB < 1) layers.push(<LargeScene key="large" t={s10 - 1 / 30} C={C} v={gutView(s10 - 1 / 30, C)} src={gutSrc} />);
+    lining(toB, foods(t, C));
+  }
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAPER, overflow: "hidden" }}>
+      {layers}
+      {tint > 0 ? <div style={{ position: "absolute", inset: 0, background: "#e6e9f4", mixBlendMode: "multiply", opacity: tint * 0.7 }} /> : null}
+      {words(t, C)}
+      {id === "s07_hold" ? <CountdownRing color={INK} trackColor="rgba(47,31,22,0.22)" size={72} strokeWidth={7} /> : null}
+    </AbsoluteFill>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, useScene, type SceneMap } from "../../engine/src";
+import { World } from "./world";
+
+// Each scene draws the same world from the film's clock; the at() calls name the moments stills are taken.
+const s01: React.FC = () => {
+  const { at } = useScene();
+  at("stomach"); at("Or is it"); at("into your body");
+  return <World />;
+};
+const title_card: React.FC = () => <BrandTitle />;
+const s02: React.FC = () => {
+  const { at } = useScene();
+  at("long tube"); at("lining of the gut"); at("this side"); at("your blood", { end: true });
+  return <World />;
+};
+const s03: React.FC = () => {
+  const { at } = useScene();
+  at("galactose", { offsetSec: 0.4 }); at("carriers", { offsetSec: 1.0 }); at("join pair"); at("not get in", { end: true });
+  return <World />;
+};
+const s04: React.FC = () => {
+  const { at } = useScene();
+  at("on the surface"); at("in two"); at("digestion", { offsetSec: 0.3 });
+  return <World />;
+};
+const s05: React.FC = () => {
+  const { at } = useScene();
+  at("into the cells", { offsetSec: 0.3 }); at("blood", { offsetSec: 0.6 }); at("absorption", { offsetSec: 0.5 }); at("your body", { end: true });
+  return <World />;
+};
+const s06: React.FC = () => {
+  const { at } = useScene();
+  at("missing"); at("little of"); at("same amount", { offsetSec: 1.0 }); at("very little", { offsetSec: 0.6 }); at("much less", { end: true });
+  return <World />;
+};
+const s07_hold: React.FC = () => <World />;
+const s08: React.FC = () => {
+  const { at } = useScene();
+  at("was cut"); at("Doctors", { offsetSec: 0.2 }); at("barely rises"); at("well", { end: true });
+  return <World />;
+};
+const s09: React.FC = () => {
+  const { at } = useScene();
+  at("lactose stays", { offsetSec: 1.0 }); at("moves on", { offsetSec: 0.7 }); at("large intestine", { end: true }); at("Bacteria", { offsetSec: 1.0 }); at("bloated"); at("feel fine", { end: true });
+  return <World />;
+};
+const s10: React.FC = () => {
+  const { at } = useScene();
+  at("long chains", { end: true }); at("single sugars"); at("cross the lining", { offsetSec: 0.5 });
+  return <World />;
+};
+const s11: React.FC = () => {
+  const { at } = useScene();
+  at("tube"); at("cuts it", { offsetSec: 0.4 }); at("across the lining"); at("into you", { end: true });
+  return <World />;
+};
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = { s01, title_card, s02, s03, s04, s05, s06, s07_hold, s08, s09, s10, s11, s12_end_card };
