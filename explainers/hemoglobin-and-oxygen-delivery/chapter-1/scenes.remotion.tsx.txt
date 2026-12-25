@@ -1876,7 +1876,8 @@ import {
 } from "./curve";
 
 // =========================================================================
-// s01 — Opening & question on wide 2822x1080 lungs-to-muscle plate
+// s01 — Opening & question: the lung end of the plate alone, then a clear cut to the muscle end alone.
+// (No vessel runs from lung to muscle: the heart lies between them, so the two are never seen joined.)
 // =========================================================================
 export const s01: React.FC = () => {
   const { frame, fps, durationSec, at, mediaSrc } = useScene();
@@ -1891,15 +1892,17 @@ export const s01: React.FC = () => {
   const tHold = at("hold on to oxygen") / fps;
   const tLetGo = at("let it go") / fps;
 
-  // Followed cell moves right -> left along vessel centerline (2116 -> 459)
-  // Start near the lungs, pan left with the cell until muscle fills frame (pic x 0..1920).
-  const glideT = easeInOutCubic(progress(sec, Math.max(0.4, tCarry - 0.8), tLetGo - 0.2));
-  const cellPicX = lerp(2110, 560, glideT);
+  // The followed cell goes right to left along the vessel's middle line: a stretch of it in the lung, a stretch of it in the muscle.
+  const tCut = at("and then let") / fps;
+  const inLung = sec < tCut;
+  const cellPicX = inLung
+    ? lerp(2235, 1965, easeInOutCubic(progress(sec, Math.max(0.4, tCarry - 0.8), tCut - tCarry + 0.6)))
+    : lerp(1270, 640, easeOutCubic(progress(sec, tCut - 0.25, durationSec - tCut)));
   const cellPicY = vesselYAt(cellPicX);
   const slopeDeg = vesselSlopeDegAt(cellPicX);
 
-  // Camera pan X: start at lungs (showing pic x 902..2822 -> panX = -902), end on muscle (panX = 0)
-  const panX = -902 * (1 - easeInOutCubic(progress(sec, tCarry - 0.5, tLetGo - 0.1)));
+  // Two views of the plate, each with only one end of it in the frame: [scale, left, top]
+  const view = inLung ? [1.83, -1772 * 1.83, -215 * 1.83] : [1.25, -60 - 40 * progress(sec, tCut, durationSec - tCut), -110];
 
   // One gentle breath at the lungs around tLungs
   const breathU = progress(sec, tLungs - 0.4, 2.2);
@@ -2010,8 +2013,10 @@ export const s01: React.FC = () => {
         <div
           style={{
             position: "absolute",
-            left: panX,
-            top: 0,
+            left: view[1],
+            top: view[2],
+            transformOrigin: "0 0",
+            transform: `scale(${view[0]})`,
             width: BG_VESSEL_W,
             height: BG_VESSEL_H,
           }}
@@ -2072,7 +2077,7 @@ export const s01: React.FC = () => {
           {/* Companion smaller plain red cells moving along the vessel */}
           {companions.map((comp, i) => {
             const cx = cellPicX + comp.offset;
-            if (cx < 320 || cx > 2780) return null;
+            if (cx < 320 || cx > 2780 || (!inLung && cx > 1700)) return null;
             const cy = vesselYAt(cx) + comp.yOff;
             const cs = comp.size / 984;
             const cw = 1312 * cs;
@@ -2087,7 +2092,7 @@ export const s01: React.FC = () => {
                   top: cy - ch / 2,
                   width: cw,
                   height: ch,
-                  opacity: comp.op,
+                  opacity: comp.op * (inLung ? clamp01((2300 - cx) / 90) : 1),   // the painted branches are narrower than a cell: it shows once it is in the wide vessel
                   transform: `rotate(${(vesselSlopeDegAt(cx) * 0.35).toFixed(1)}deg)`,
                 }}
               >
