@@ -1,0 +1,1549 @@
+// ===== closeup.tsx =====
+// The close-up of one slit, drawn by code: blood at the top, two cells, sheet, end feet.
+import React from "react";
+import { rng, TRACER } from "./tracer";
+
+const YJ0 = 365, YJ1 = 430; // where the membranes touch
+const TOP = 200, BOT = 752;
+export const slitX = (y: number) => 960 + 74 * Math.sin(((y - TOP) / (BOT - TOP)) * Math.PI * 2);
+const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
+const half = (y: number, closed: number) => {
+  const inJ = y < YJ0 ? smooth((y - (YJ0 - 45)) / 45) : y > YJ1 ? smooth((YJ1 + 45 - y) / 45) : 1;
+  return 30 * (1 - closed * inJ);
+};
+
+const ys = Array.from({ length: 93 }, (_, i) => TOP - 10 + i * 6.1);
+const topEdge = (x: number) => TOP + 9 * Math.sin(x / 137) + 5 * Math.sin(x / 61 + 2);
+const botEdge = (x: number) => BOT + 8 * Math.sin(x / 119 + 1) + 4 * Math.sin(x / 47);
+const span = (a: number, b: number) => Array.from({ length: Math.ceil((b - a) / 40) + 1 }, (_, i) => Math.min(b, a + i * 40));
+
+const cellPath = (side: -1 | 1, closed: number) => {
+  const wall = ys.map((y) => [slitX(y) + side * half(y, closed), y] as const).filter(([x, y]) => y >= topEdge(x) && y <= botEdge(x));
+  const [x0, x1] = side < 0 ? [-900, wall[0][0]] : [wall[0][0], 2900];
+  const bx = wall[wall.length - 1][0];
+  const top = span(x0, x1).map((x) => [x, topEdge(x)] as const);
+  const bot = span(side < 0 ? -900 : bx, side < 0 ? bx : 2900).map((x) => [x, botEdge(x)] as const).reverse();
+  // left: top, down the slit wall, back along the bottom; right: top, back along the bottom, up the slit wall
+  const order = side < 0 ? [...top, ...wall, ...bot] : [...top, ...bot, ...[...wall].reverse()];
+  return "M" + order.map((p) => p.join(" ")).join("L") + "Z";
+};
+
+type G = [number, number, number, number];
+const make = (seed: number, n: number, f: (r: () => number) => G) => { const r = rng(seed); return Array.from({ length: n }, () => f(r)); };
+
+const TOP_LUMEN: G[] = make(71, 1100, (r) => {
+  const x = -200 + r() * 2320, rad = 6 + r() * 5;
+  return [x, r() * (topEdge(x) - rad - 6), rad, r()];
+});
+// tracer in the slit from above, never below the junction
+const TOP_SLIT: G[] = make(72, 120, (r) => {
+  const u = r(), y = TOP - 12 + u * (YJ0 - 20 - TOP + 12), rad = 5 + r() * 3;
+  return [slitX(y) + (r() - 0.5) * 2 * Math.max(0, half(y, 1) - rad), y, rad, u];
+});
+// from below: up between the two end feet, along the sheet, up the slit to the junction
+const BOTTOM: G[] = [
+  ...make(73, 150, (r) => { const u = r(), rad = 6 + r() * 4; return [960 + (r() - 0.5) * 50, 1085 - u * 250, rad, u * 0.34]; }),
+  ...make(74, 420, (r) => { const d = r(), rad = 5 + r() * 4, x = 960 + (r() < 0.5 ? -1 : 1) * d * 900; return [x, 800 + (r() - 0.5) * 48, rad, 0.34 + d * 0.5]; }),
+  ...make(75, 190, (r) => {
+    const u = r(), y = 790 - u * (790 - (YJ1 + 20)), rad = 5 + r() * 3;
+    return [slitX(Math.min(BOT, y)) + (r() - 0.5) * 2 * Math.max(0, half(y, 1) - rad), y, rad, 0.4 + u * 0.6];
+  }),
+];
+TOP_SLIT.forEach(([, y, r]) => { if (y + r > YJ0 + 2) throw new Error("close-up: tracer from the blood passed the junction"); });
+BOTTOM.forEach(([, y, r]) => { if (y - r < YJ1 - 2) throw new Error("close-up: tracer from the brain passed the junction"); });
+TOP_LUMEN.forEach(([x, y, r]) => { if (y + r > topEdge(x)) throw new Error("close-up: tracer in a cell"); });
+
+const Grains: React.FC<{ list: G[]; front: number; sec: number }> = ({ list, front, sec }) => (
+  <g fill="url(#cu-grain)">
+    {front > 0 ? list.map(([x, y, r, o], i) => {
+      const a = Math.min(1, (front * 1.06 - o) / 0.06);
+      return a > 0 ? <circle key={i} cx={x + Math.sin(sec * 1.2 + i) * 1.2} cy={y + Math.cos(sec + i * 1.7) * 1.2} r={r * 1.2} opacity={a} /> : null;
+    }) : null}
+  </g>
+);
+
+const SPECKS = make(76, 900, (r) => [-900 + r() * 3800, 225 + r() * 500, 2 + r() * 4, r()]);
+const FIBERS = make(77, 420, (r) => [-900 + r() * 3800, 778 + r() * 55, 14 + r() * 24, (r() - 0.5) * 22]);
+const MITO = make(78, 46, (r) => [-850 + r() * 3700, 925 + r() * 130, 26 + r() * 26, r() * 180]).filter(([x]) => Math.abs(x - 960) > 110);
+
+export type CloseState = {
+  closed: number; // membranes pressed together at the junction
+  gold: number;
+  red: number; straw: number;
+  lumen: number; topSlit: number; bottom: number;
+  slitLight?: number; // 0..1 light travelling down the slit
+  press?: number;
+  apart?: number; // how far each cell still is from its neighbour, px
+};
+
+export const CloseUp: React.FC<{ st: CloseState; sec: number; panX?: number; children?: React.ReactNode }> = ({ st, sec, panX = 0, children }) => {
+  const left = cellPath(-1, st.closed), right = cellPath(1, st.closed);
+  const apart = st.apart ?? 0;
+  const gy = Array.from({ length: 12 }, (_, i) => YJ0 + (i * (YJ1 - YJ0)) / 11);
+  const footTop = (x: number) => 858 + 10 * Math.sin(x / 93) + 6 * Math.sin(x / 41);
+  const foot = (a: number, b: number) =>
+    `M${a} 1120L${a} ${footTop(a) + 36}Q${a} ${footTop(a)} ${a + 40} ${footTop(a + 40)}` +
+    span(a + 80, b - 40).map((x) => `L${x} ${footTop(x)}`).join("") +
+    `Q${b} ${footTop(b)} ${b} ${footTop(b) + 36}L${b} 1120Z`;
+  return (
+    <svg data-background="true" width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0 }}>
+      <defs>
+        <linearGradient id="cu-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1d4a50" /><stop offset="1" stopColor="#0e2c33" /></linearGradient>
+        <linearGradient id="cu-cell" gradientUnits="userSpaceOnUse" x1="0" y1="190" x2="260" y2="800">
+          <stop offset="0" stopColor="#F6B698" /><stop offset="0.45" stopColor="#E9967A" /><stop offset="1" stopColor="#C46A55" />
+        </linearGradient>
+        <radialGradient id="cu-nuc" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stopColor="#B9685C" /><stop offset="1" stopColor="#84372F" /></radialGradient>
+        <linearGradient id="cu-sheet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#F6E5B0" /><stop offset="1" stopColor="#D3B874" /></linearGradient>
+        <linearGradient id="cu-foot" x1="0" y1="0" x2="0.3" y2="1"><stop offset="0" stopColor="#BCD6C6" /><stop offset="1" stopColor="#668F82" /></linearGradient>
+        <radialGradient id="cu-grain"><stop offset="0" stopColor={TRACER} /><stop offset="0.65" stopColor={TRACER} stopOpacity="0.96" /><stop offset="1" stopColor={TRACER} stopOpacity="0" /></radialGradient>
+      </defs>
+      <rect x={0} y={0} width={1920} height={1080} fill="url(#cu-bg)" />
+      <g transform={`translate(${panX} 0)`}>
+        {/* blood side */}
+        <rect x={-900} y={-20} width={3800} height={235} fill="#8E2B22" opacity={st.red} />
+        <rect x={-900} y={-20} width={3800} height={235} fill="#D9C58C" opacity={st.straw} />
+        {Array.from({ length: 26 }, (_, i) => (
+          <ellipse key={i} cx={((i * 331 + sec * (38 + (i % 5) * 9)) % 2800) - 500} cy={30 + ((i * 67) % 140)} rx={90 + (i % 4) * 30} ry={13 + (i % 3) * 6}
+            fill={st.straw > st.red ? "#F4E8C0" : "#C0503C"} opacity={0.34} style={{ filter: "blur(7px)" }} />
+        ))}
+        {/* what lies in the slit and under the cells */}
+        <rect x={-900} y={TOP + 20} width={3800} height={580} fill="#3E2A2B" />
+        <path d={"M" + ys.map((y) => `${slitX(y) - half(y, 0) - apart} ${y}`).join("L") + "L" + [...ys].reverse().map((y) => `${slitX(y) + half(y, 0) + apart} ${y}`).join("L") + "Z"} fill="#557378" />
+        {/* two cells */}
+        {([[left, -1], [right, 1]] as const).map(([d, side]) => (
+          <g key={side} transform={`translate(${side * apart} 0)`}>
+            <path d={d} fill="url(#cu-cell)" stroke="#7A2C22" strokeWidth={6} strokeLinejoin="round" />
+            <path d={d} fill="none" stroke="#FFD9C4" strokeWidth={3} opacity={0.55} transform={`translate(${side * 7} 6)`} />
+            {SPECKS.filter(([x, y]) => Math.abs(x - slitX(y)) > 75 && Math.sign(x - slitX(y)) === side).map(([x, y, r, o], i) => (
+              <circle key={i} cx={x} cy={y} r={r} fill={o > 0.5 ? "#A94F3F" : "#FFD3BC"} opacity={0.24} />
+            ))}
+            {side < 0 ? (
+              <ellipse cx={270} cy={530} rx={215} ry={82} fill="url(#cu-nuc)" stroke="#6E2A22" strokeWidth={4} transform="rotate(-6 270 530)" />
+            ) : (
+              <ellipse cx={1640} cy={520} rx={200} ry={78} fill="url(#cu-nuc)" stroke="#6E2A22" strokeWidth={4} transform="rotate(7 1640 520)" />
+            )}
+          </g>
+        ))}
+        {/* sheet */}
+        <path d={"M" + span(-900, 2900).map((x) => `${x} ${botEdge(x) + 14}`).join("L") + "L" + span(-900, 2900).reverse().map((x) => `${x} ${footTop(x) - 8}`).join("L") + "Z"}
+          fill="url(#cu-sheet)" stroke="#9B7E3E" strokeWidth={3} />
+        {FIBERS.map(([x, y, l, dy], i) => (
+          <path key={i} d={`M${x} ${y}q${l / 2} ${dy / 3} ${l} ${dy / 4}`} stroke="#A98C49" strokeWidth={3} fill="none" opacity={0.45} strokeLinecap="round" />
+        ))}
+        {/* two end feet with the gap between them */}
+        <path d={foot(-920, 918)} fill="url(#cu-foot)" stroke="#35584F" strokeWidth={5} />
+        <path d={foot(1002, 2920)} fill="url(#cu-foot)" stroke="#35584F" strokeWidth={5} />
+        {MITO.map(([x, y, w, a], i) => (
+          <ellipse key={i} cx={x} cy={y} rx={w} ry={w * 0.4} fill="#5F877A" opacity={0.42} transform={`rotate(${a} ${x} ${y})`} />
+        ))}
+        {(st.slitLight ?? 0) > 0 && st.slitLight! < 1 ? (
+          <path d={"M" + ys.map((y) => `${slitX(y)} ${y}`).join("L")} fill="none" stroke="#FFF3D6" strokeWidth={16} strokeLinecap="round" pathLength={1}
+            strokeDasharray="0.22 1.4" strokeDashoffset={0.22 - st.slitLight! * 1.22} opacity={0.8} />
+        ) : null}
+        {/* membranes where they touch */}
+        <path d={"M" + gy.map((y) => `${slitX(y)} ${y}`).join("L")} fill="none" stroke="#4A160F" strokeWidth={6} opacity={st.closed} />
+        {(st.press ?? 0) > 0 ? ([-1, 1] as const).map((d) => (
+          <path key={d} d={"M" + gy.map((y) => `${slitX(y) + d * (half(y, st.closed) + 9)} ${y}`).join("L")} fill="none" stroke="#FFF3D6" strokeWidth={7} strokeLinecap="round" opacity={st.press} />
+        )) : null}
+        {st.gold > 0 ? (
+          <path d={"M" + gy.map((y) => `${slitX(y)} ${y}`).join("L")} fill="none" stroke="#F0BC3E" strokeWidth={20} strokeLinecap="round" opacity={st.gold} />
+        ) : null}
+        <Grains list={TOP_LUMEN} front={st.lumen} sec={sec} />
+        <Grains list={TOP_SLIT} front={st.topSlit} sec={sec} />
+        <Grains list={BOTTOM} front={st.bottom} sec={sec} />
+        {children}
+      </g>
+    </svg>
+  );
+};
+
+export const closeGoldAt = (panX = 0): [number, number] => [slitX((YJ0 + YJ1) / 2) + panX, (YJ0 + YJ1) / 2];
+
+// ===== extras.tsx =====
+// Muscle vessel, what drifts in the blood, what crosses the cell, and the net of vessels.
+import React from "react";
+import { Img } from "remotion";
+import { useScene, clamp, easeInOutCubic } from "../../engine/src";
+import { LUMEN } from "./geo";
+import { path, toScreen, type Cam } from "./vessel";
+import { GrainCanvas, LUMEN_GRAINS, MUSCLE_SLIT, rng, useClefts } from "./tracer";
+
+export const Muscle: React.FC<{ cam: Cam; lumen: number; slit: number; out: number; sec: number }> = ({ cam, lumen, slit, out, sec }) => {
+  const { mediaSrc } = useScene();
+  const clefts = useClefts(mediaSrc("muscle.jpg"), "muscle");
+  const [tx, ty] = toScreen(cam, [0, 0]);
+  return (
+    <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transformOrigin: "0 0", transform: `translate(${tx}px, ${ty}px) scale(${cam.s})` }}>
+      <Img src={mediaSrc("muscle.jpg")} style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }} />
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+        <path d={path(LUMEN)} fill="#8E2B22" opacity={0.82} />
+      </svg>
+      <GrainCanvas sec={sec} layers={[{ grains: LUMEN_GRAINS, front: lumen }, { grains: MUSCLE_SLIT, front: slit }, { grains: clefts, front: out }]} />
+    </div>
+  );
+};
+
+const HEX = (r: number) => Array.from({ length: 6 }, (_, i) => `${r * Math.cos((i * Math.PI) / 3)},${r * Math.sin((i * Math.PI) / 3)}`).join(" ");
+
+export const Glucose: React.FC<{ r: number }> = ({ r }) => <polygon points={HEX(r)} fill="#FBFAF2" stroke="#5B6B78" strokeWidth={r * 0.16} strokeLinejoin="round" />;
+export const Drug: React.FC<{ r: number }> = ({ r }) => (
+  <g>
+    <rect x={-r * 1.5} y={-r * 0.72} width={r * 3} height={r * 1.44} rx={r * 0.72} fill="#9A6FDB" stroke="#4B2E7E" strokeWidth={r * 0.16} />
+    <line x1={0} y1={-r * 0.66} x2={0} y2={r * 0.66} stroke="#DCCBFA" strokeWidth={r * 0.18} />
+  </g>
+);
+
+const wrap = (v: number, a: number, b: number) => a + ((((v - a) % (b - a)) + (b - a)) % (b - a));
+
+// the mixed load of the blood, in plate coordinates, clipped to the hollow by the vessel
+export const Blood: React.FC<{ sec: number; amount: number; surge: number; cells: number }> = ({ sec, amount, surge, cells }) => {
+  const r = rng(101);
+  const items = Array.from({ length: 54 }, (_, i) => ({
+    kind: i % 5, x: 690 + r() * 540, y: 270 + r() * 500, vx: 45 + r() * 70, vy: (r() - 0.5) * 40, rot: r() * 360, spin: (r() - 0.5) * 50, o: r(),
+  }));
+  return (
+    <g>
+      {items.map((p, i) => {
+        const op = i < 24 ? amount : amount * clamp(surge * 1.6 - p.o * 0.6);
+        if (op <= 0.01) return null;
+        const x = wrap(p.x + p.vx * sec, 660, 1260), y = wrap(p.y + p.vy * sec, 250, 780);
+        return (
+          <g key={i} transform={`translate(${x} ${y}) rotate(${p.rot + p.spin * sec})`} opacity={op}>
+            {p.kind === 0 ? <Glucose r={17} /> : p.kind === 1 ? <circle r={11} fill="#F5E6A0" stroke="#8A7A30" strokeWidth={2} />
+              : p.kind === 2 ? <Drug r={13} /> : p.kind === 3 ? <circle r={15} fill="none" stroke="#A8D8E0" strokeWidth={8} />
+                : <rect x={-12} y={-12} width={24} height={24} rx={7} fill="#B8D89A" stroke="#4E6B3A" strokeWidth={3} />}
+          </g>
+        );
+      })}
+      {[0, 1, 2].map((k) => {
+        const t = (cells - k * 0.3) / 0.45;
+        if (t <= 0 || t >= 1) return null;
+        const x = 520 + 880 * t, y = [500, 420, 580][k] + Math.sin(t * 5 + k) * 30;
+        return (
+          <g key={"c" + k} transform={`translate(${x} ${y}) rotate(${-20 + 45 * t})`} opacity={amount}>
+            <ellipse rx={150} ry={128} fill="#C8453A" stroke="#6E1B15" strokeWidth={8} />
+            <ellipse rx={66} ry={54} fill="#A8332B" />
+            <ellipse cx={-48} cy={-62} rx={55} ry={22} fill="#F08A78" opacity={0.55} transform="rotate(-25 -48 -62)" />
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+// ------------------------------------------------ crossing the cell (screen coordinates, over the close-up)
+type P = [number, number];
+const through = (pts: [number, number, number][], t: number): P => {
+  if (t <= pts[0][0]) return [pts[0][1], pts[0][2]];
+  for (let i = 1; i < pts.length; i++) {
+    if (t <= pts[i][0]) {
+      const u = easeInOutCubic((t - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]));
+      return [pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u, pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * u];
+    }
+  }
+  return [pts[pts.length - 1][1], pts[pts.length - 1][2]];
+};
+
+const Carrier: React.FC<{ x: number; y: number; open: number; show: number }> = ({ x, y, open, show }) =>
+  show <= 0 ? null : (
+    <g transform={`translate(${x} ${y}) scale(${0.5 + 0.5 * show})`} opacity={show}>
+      {[-1, 1].map((d) => (
+        <path key={d} transform={`translate(${d * (6 + 16 * open)} 0) scale(${d} 1)`} d="M6 -44C34 -52 54 -30 50 0C54 30 34 52 6 44C18 22 18 -22 6 -44Z"
+          fill="#E9D3BC" stroke="#6B4636" strokeWidth={5} />
+      ))}
+    </g>
+  );
+
+export const Crossing: React.FC<{ frame: number; show: number; glucoseAt: number; fattyAt: number; drugAt: number }> = ({ frame, show, glucoseAt, fattyAt, drugAt }) => {
+  const gx = 430;
+  const glucose = Array.from({ length: 9 }, (_, i) => ({ i, t: (frame - glucoseAt - i * 44) / 62 })).filter((g) => g.t > 0);
+  const openAt = (y0: number) => Math.max(0, ...glucose.map((g) => {
+    const y = through([[0, gx, 70], [0.28, gx, 205], [0.72, gx, 748], [1, gx, 850]], g.t)[1];
+    return clamp(1 - Math.abs(y - y0) / 90);
+  }));
+  const r = rng(111);
+  return (
+    <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, opacity: 1 }}>
+      <Carrier x={gx} y={205} open={openAt(205)} show={show} />
+      <Carrier x={gx} y={748} open={openAt(748)} show={show} />
+      {glucose.map(({ i, t }) => {
+        const end: P = [gx - 170 + ((i * 97) % 340), 862 + ((i * 53) % 120)];
+        const [x, y] = through([[0, gx - 90 + ((i * 61) % 180), 65], [0.28, gx, 205], [0.72, gx, 748], [1, end[0], end[1]]], t);
+        return <g key={i} transform={`translate(${x} ${y}) rotate(${i * 23 + t * 30})`} opacity={clamp(t * 8)}><Glucose r={27} /></g>;
+      })}
+      {Array.from({ length: 18 }, (_, i) => {
+        const x = 590 + r() * 190, y0 = 40 + r() * 120, y1 = 800 + r() * 190, lag = r() * 70, dx = (r() - 0.5) * 80;
+        const t = (frame - fattyAt - lag) / 50;
+        if (t <= 0) return null;
+        const u = clamp(t);
+        return <circle key={"f" + i} cx={x + dx * u} cy={y0 + (y1 - y0) * u} r={10} fill="#F8E98E" stroke="#6E6122" strokeWidth={2.5} opacity={clamp(t * 8)} />;
+      })}
+      {show > 0 && frame >= drugAt - 18 ? (
+        <g transform="translate(920 205)" opacity={clamp((frame - drugAt + 18) / 12)}>
+          <path d="M-62 -34C-38 -52 -20 -40 -18 -18L-18 34C-30 52 -62 44 -62 20Z" fill="#C9B7A6" stroke="#4E3A30" strokeWidth={5} />
+          <path d="M62 -34C38 -52 20 -40 18 -18L18 34C30 52 62 44 62 20Z" fill="#C9B7A6" stroke="#4E3A30" strokeWidth={5} />
+        </g>
+      ) : null}
+      {Array.from({ length: 6 }, (_, i) => {
+        const t = (frame - drugAt - i * 15) / 72;
+        if (t <= 0) return null;
+        const x0 = 850 + ((i * 73) % 170), deep = 330 + ((i * 89) % 170);
+        const [x, y] = through([[0, x0, 60], [0.42, x0 - 20 + ((i * 31) % 60), deep], [0.68, 920, 250], [0.82, 920, 160], [1, 790 + ((i * 67) % 250), 55 + ((i * 41) % 100)]], t);
+        return <g key={"d" + i} transform={`translate(${x} ${y}) rotate(${i * 47 + t * 40})`} opacity={clamp(t * 8)}><Drug r={19} /></g>;
+      })}
+    </svg>
+  );
+};
+
+// ------------------------------------------------ a vessel of the few leaky brain regions: its lining has pores (fenestrations), and the tracer goes through
+const PORES = [-216, -112, -8, 96, 200];
+export const LeakyWall: React.FC<{ x: number; y: number; out: number; sec: number }> = ({ x, y, out, sec }) => {
+  const r = rng(77);
+  const inBlood = Array.from({ length: 84 }, () => [-300 + r() * 600, -292 + r() * 236, r() * 6.28]);
+  const through = Array.from({ length: 70 }, (_, i) => ({ px: PORES[i % 5], dx: (r() - 0.5) * 230, dy: 104 + r() * 180, lag: r() * 0.62, w: r() * 6.28 }));
+  return (
+    <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+      <g transform={`translate(${x} ${y}) rotate(-12)`}>
+        <rect x={-340} y={-340} width={680} height={700} fill="#21414B" />
+        <rect x={-340} y={-340} width={680} height={318} fill="#8E2B22" />
+        <rect x={-340} y={40} width={680} height={26} fill="#E4D28F" stroke="#A08A4A" strokeWidth={3} />
+        {PORES.concat(304).map((p, i) => {
+          const a = i === 0 ? -340 : PORES[i - 1] + 13, b = p - 13;
+          return <rect key={i} x={a} y={-34} width={b - a} height={62} rx={16} fill="#DD8265" stroke="#6D3626" strokeWidth={5} />;
+        })}
+        {inBlood.map(([gx, gy, w], i) => <circle key={i} cx={gx + 5 * Math.sin(sec * 0.9 + w)} cy={gy + 4 * Math.cos(sec * 0.8 + w)} r={7} fill="#2A1710" />)}
+        {through.map((g, i) => {
+          const u = clamp((out - g.lag) / 0.36);
+          if (u <= 0) return null;
+          // straight through its own pore first, then it spreads outside the vessel
+          const v = clamp(u / 0.45), k = clamp((u - 0.45) / 0.55);
+          return <circle key={"t" + i} cx={g.px + g.dx * k + 3 * Math.sin(sec + g.w)} cy={-60 + 140 * v + (g.dy - 80) * k} r={7} fill="#2A1710" />;
+        })}
+      </g>
+    </svg>
+  );
+};
+
+// ------------------------------------------------ the net of fine vessels
+// tissue cells that touch, like the painted ones: a jittered Voronoi pattern with rounded corners
+const CELLS = (() => {
+  const r = rng(121);
+  const sites: P[] = [];
+  for (let row = 0; row < 16; row++) for (let col = 0; col < 25; col++) sites.push([-220 + col * 96 + (row % 2) * 48 + (r() - 0.5) * 48, -160 + row * 92 + (r() - 0.5) * 46]);
+  return sites.map(([sx, sy]) => {
+    let poly: P[] = [[sx - 110, sy - 110], [sx + 110, sy - 110], [sx + 110, sy + 110], [sx - 110, sy + 110]];
+    for (const [ox, oy] of sites) {
+      const nx = ox - sx, ny = oy - sy, len = Math.hypot(nx, ny);
+      if (len < 1 || len > 240) continue;
+      const side = ([x, y]: P) => ((x - (sx + ox) / 2) * nx + (y - (sy + oy) / 2) * ny) / len + 4;
+      const next: P[] = [];
+      poly.forEach((a, i) => {
+        const b = poly[(i + 1) % poly.length], da = side(a), db = side(b);
+        if (da <= 0) next.push(a);
+        if (da <= 0 !== db <= 0) next.push([a[0] + ((b[0] - a[0]) * da) / (da - db), a[1] + ((b[1] - a[1]) * da) / (da - db)]);
+      });
+      poly = next;
+    }
+    const n = poly.length;
+    const mid = poly.map((p, i) => [(p[0] + poly[(i + 1) % n][0]) / 2, (p[1] + poly[(i + 1) % n][1]) / 2]);
+    let d = `M${mid[n - 1]}`;
+    poly.forEach((p, i) => { d += `Q${p} ${mid[i]}`; });
+    return { d: d + "Z", tone: Math.floor(r() * 3), bx: sx + (r() - 0.4) * 18, by: sy + (r() - 0.4) * 18, br: 14 + r() * 14, rot: r() * 180 };
+  });
+})();
+
+// [path, width, depth]
+const NET: [string, number, number][] = [
+  ["M-120 640C160 600 300 700 520 610S820 470 1010 520", 92, 0],
+  ["M1010 520C1210 575 1330 440 1530 470S1830 590 2040 540", 82, 0],
+  ["M520 610C560 450 470 360 520 230S690 80 650 -90", 62, 1],
+  ["M1010 520C1000 380 1120 330 1110 200S1230 40 1210 -90", 62, 1],
+  ["M520 610C540 760 700 790 720 900S660 1070 700 1180", 58, 1],
+  ["M1530 470C1540 620 1420 720 1470 850S1610 1020 1580 1180", 62, 1],
+  ["M520 230C400 200 320 250 220 190S60 120 -120 170", 42, 2],
+  ["M1110 200C970 200 900 110 780 150S720 250 520 230", 40, 2],
+  ["M1530 470C1610 360 1570 280 1660 210S1850 160 2040 200", 46, 2],
+  ["M720 900C860 860 950 960 1100 890S1360 800 1470 850", 44, 2],
+  ["M220 190C250 330 130 420 180 520S230 620 160 635", 34, 3],
+  ["M720 900C540 920 420 840 300 900S90 990 -120 940", 40, 3],
+  ["M1470 850C1640 830 1700 750 1810 770S1960 830 2040 820", 38, 3],
+  ["M1110 200C1250 260 1400 200 1420 100S1500 -20 1470 -90", 34, 3],
+];
+
+export const Net: React.FC<{ zoom: number; gold: number }> = ({ zoom, gold }) => (
+  <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+    <rect width={1920} height={1080} fill="#8A736F" />
+    <radialGradient id="nt-a" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stopColor="#E8D5C6" /><stop offset="1" stopColor="#C7ADA4" /></radialGradient>
+    <radialGradient id="nt-b" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stopColor="#E0CBC2" /><stop offset="1" stopColor="#BBA09D" /></radialGradient>
+    <radialGradient id="nt-c" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stopColor="#EBDCCB" /><stop offset="1" stopColor="#CDB7A8" /></radialGradient>
+    <g transform={`translate(960 540) scale(${zoom}) translate(-960 -540)`}>
+      {CELLS.map((c, i) => (
+        <g key={i}>
+          <path d={c.d} fill={`url(#nt-${"abc"[c.tone]})`} stroke="#77635F" strokeWidth={3} />
+          <ellipse cx={c.bx} cy={c.by} rx={c.br * 1.3} ry={c.br} fill="#A9827F" opacity={0.3} transform={`rotate(${c.rot} ${c.bx} ${c.by})`} />
+        </g>
+      ))}
+      <g fill="none" strokeLinecap="round">
+        {NET.map(([d, w], i) => <path key={"s" + i} d={d} stroke="#2E1A18" strokeWidth={w + 30} opacity={0.22} transform="translate(9 14)" />)}
+        {NET.map(([d, w], i) => <path key={"f" + i} d={d} stroke="#4F776B" strokeWidth={w + 26} />)}
+        {NET.map(([d, w], i) => <path key={"e" + i} d={d} stroke="#9CC0AF" strokeWidth={w + 18} />)}
+        {NET.map(([d, w], i) => <path key={"h" + i} d={d} stroke="#C9E0D2" strokeWidth={8} opacity={0.6} transform={`translate(-3 ${-(w / 2 + 3)})`} style={{ filter: "blur(3px)" }} />)}
+        {NET.map(([d, w], i) => <path key={"j" + i} d={d} stroke="#4F776B" strokeWidth={w + 18} strokeLinecap="butt" strokeDasharray={`4 ${118 + i * 9}`} />)}
+        {NET.map(([d, w], i) => <path key={"w" + i} d={d} stroke="#E39A7C" strokeWidth={w} />)}
+        {NET.map(([d, w], i) => <path key={"v" + i} d={d} stroke="#F6C3A8" strokeWidth={w * 0.82} opacity={0.6} transform="translate(-2 -4)" />)}
+        {NET.map(([d, w, depth], i) => {
+          const p = clamp((gold - depth * 0.18) / 0.46);
+          return p > 0 ? <path key={"g" + i} d={d} stroke="#F4C23F" strokeWidth={w * 0.56 + 11} pathLength={1} strokeDasharray={`${p} 1`} /> : null;
+        })}
+        {NET.map(([d, w], i) => <path key={"l" + i} d={d} stroke="#6A2620" strokeWidth={w * 0.56} />)}
+      </g>
+    </g>
+  </svg>
+);
+
+// ===== geo.ts =====
+// Copied from plates/brain-capillary-cut/geo.json (1600x900); scaled to the 1920x1080 plate here.
+export type Pt = [number, number];
+const K = 1.2;
+const P = (s: string): Pt[] => s.trim().split(/\s+/).map((p) => { const [x, y] = p.split(",").map(Number); return [x * K, y * K]; });
+
+export const LUMEN_RAW = P(`1009.2,450 1010.8,470.5 1009.4,491.1 1004.5,511.4 996.2,530.8 984.8,548.6 970.8,564.7 955,579 938,591.7 920.2,602.9 901.8,613 882.8,621.9 863.1,629.6 842.7,635.6 821.6,639.7 800,641.3 778.3,640.5 757,637.2 736.2,631.7 716.1,624.3 696.8,615.3 678.2,605 660.5,593.3 643.8,580.1 628.5,565.2 615.2,548.6 604.6,530.4 597.1,510.9 592.9,490.7 591.9,470.2 593.7,450 597.6,430.3 602.9,411.3 609.3,392.7 616.6,374.5 624.9,356.5 634.6,338.9 646.2,322 659.9,306.2 675.9,292.1 694,280.3 713.8,271 734.7,264.2 756.3,259.9 778.1,257.6 800,257.2 821.8,258.4 843.4,261.4 864.6,266.3 885.1,273.3 904.5,282.6 922.5,294.2 938.5,307.8 952.5,323 964.7,339.4 975.1,356.5 984.2,374.2 992.3,392.2 999.4,410.8 1005.2,430.1`);
+
+// the painted nucleus pushes the inner wall up at the bottom: blood and tracer stay inside the painted hollow
+// (lower edge of the hollow, measured on the painting)
+const LOW: Pt[] = [[790, 722], [820, 735], [860, 750], [900, 753], [940, 743], [980, 731], [1040, 722], [1100, 712], [1150, 696]];
+const lowAt = (x: number) => {
+  const i = LOW.findIndex(([a]) => a >= x);
+  if (i <= 0) return 1e4;
+  const [a, b] = [LOW[i - 1], LOW[i]];
+  return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
+};
+export const LUMEN: Pt[] = LUMEN_RAW.map(([x, y]) => [x, y > 640 ? Math.min(y, lowAt(x)) : y]);
+
+export const ENDO = P(`1051.6,450 1053,474.6 1050.8,499.3 1044.8,523.5 1034.9,546.7 1021.5,568.2 1005.1,587.8 986.5,605.2 966.3,620.8 945.1,634.6 923,646.9 900,657.7 876.2,666.9 851.5,674 826,678.6 800,680.5 773.9,679.5 748.2,675.5 723.1,668.9 698.8,660.1 675.6,649.3 653.3,636.7 632.1,622.4 612.2,606.3 594.2,588.2 578.5,568.2 565.9,546.4 556.8,523.1 551.5,498.8 549.8,474.3 551.3,450 555.4,426.2 561.4,403.1 569,380.6 577.9,358.6 588.2,336.9 600.3,315.9 614.7,295.7 631.5,277 651,260.4 672.8,246.3 696.5,235.2 721.6,226.9 747.5,221.5 773.7,218.6 800,218 826.2,219.4 852.2,223.1 877.7,229 902.3,237.5 925.7,248.7 947.4,262.5 966.9,278.6 984.1,296.8 999,316.4 1011.8,336.9 1023,358.2 1032.6,380.1 1040.9,402.7 1047.4,426`);
+
+export const BM = P(`1070.7,450 1071.9,476.4 1069.5,503 1063,529 1052.3,553.9 1038,577 1020.5,598.1 1000.7,617 979.1,633.9 956.3,648.9 932.5,662.2 907.8,673.9 882.1,683.6 855.5,691.2 828,696.2 800,698.2 771.9,697 744.2,692.8 717.2,685.7 691.1,676.2 666,664.5 642.1,651 619.3,635.5 598.1,618.1 578.8,598.6 562,577 548.5,553.5 538.7,528.5 532.8,502.5 530.8,476.2 532.2,450 536.4,424.4 542.8,399.5 550.8,375.2 560.4,351.4 571.7,328.1 584.9,305.5 600.5,283.9 618.8,263.9 639.8,246.1 663.3,231.1 688.8,219.1 715.7,210.2 743.5,204.3 771.7,201.1 800,200.3 828.2,201.9 856.1,205.8 883.6,212.2 910.1,221.4 935.3,233.4 958.6,248.2 979.6,265.5 998.2,285 1014.4,306 1028.3,328.1 1040.4,351 1050.8,374.7 1059.5,399 1066.3,424.1`);
+
+export const BM_MID = P(`1061.2,450 1062.4,467 1062.1,484.1 1060.2,501.1 1056.4,518 1050.9,534.4 1043.6,550.3 1034.7,565.4 1024.4,579.6 1012.8,592.9 1000.2,605.3 986.8,616.8 972.7,627.3 958.1,637.1 943.1,646.2 927.7,654.6 912,662.2 895.8,669.2 879.2,675.3 862.1,680.4 844.7,684.5 827,687.4 809,689 791,689.3 772.9,688.2 755,685.8 737.4,682.2 720.1,677.3 703.2,671.4 686.8,664.6 670.8,656.9 655.3,648.4 640.2,639.1 625.7,629 611.8,618 598.7,606.2 586.5,593.4 575.4,579.8 565.5,565.3 557.2,549.9 550.5,534 545.4,517.5 542.1,500.7 540.5,483.7 540.4,466.8 541.8,450 544.3,433.5 547.8,417.2 552.1,401.3 557.1,385.6 562.8,370.2 569.1,355 576.1,340 583.9,325.2 592.6,310.7 602.3,296.6 613.1,283.2 625.2,270.5 638.4,258.7 652.7,248.1 668,238.7 684.3,230.6 701.2,223.9 718.7,218.6 736.5,214.5 754.5,211.6 772.7,209.9 790.9,209.1 809.1,209.4 827.2,210.7 845.2,212.9 863,216.2 880.6,220.6 897.8,226.2 914.5,233 930.5,241 945.7,250.3 960,260.7 973.3,272.1 985.5,284.4 996.6,297.5 1006.7,311.2 1015.8,325.3 1024.1,339.8 1031.7,354.6 1038.5,369.7 1044.7,385.1 1050.2,400.8 1054.9,416.9 1058.6,433.3`);
+
+export const FEET: Pt[][] = [
+  P(`1143.9,558.8 1136.1,585.5 1125.1,611.4 1111,636 1094,659 1074.4,680.2 1052.6,699.5 1029,716.6 1003.8,731.6 977.4,744.5 950,755 921.9,763.3 893.3,769.3 864.4,772.9 849.2,696.6 870.5,691.4 891.3,684.6 911.4,676.6 931,667.5 950,657.3 968.4,646.1 986.1,633.8 1003,620.3 1018.9,605.6 1033.5,589.6 1046.3,572.3 1057.1,553.7 1065.6,534.1`),
+  P(`843.8,775.2 818,781.1 791.6,784.8 764.7,786.1 737.7,784.8 710.9,781 684.6,774.7 659.1,765.9 634.7,754.8 611.6,741.8 589.9,727 569.6,710.6 551,692.8 534,673.8 596,621.7 611,634.2 626.9,645.8 643.4,656.4 660.5,666.1 678.1,674.8 696.3,682.6 715,689.2 734.2,694.5 753.8,698.6 773.6,701.1 793.7,702.1 813.7,701.5 833.6,699.4`),
+  P(`521,659.6 499.3,640.1 479.6,618.4 462.6,594.6 448.8,569.1 438.6,542 432.2,514 429.6,485.5 430.7,457 435,429 442.2,401.7 451.8,375.4 463.4,350.2 476.5,326 554,355.7 546.5,374.8 539.9,394.3 534.4,414.2 530.2,434.5 527.5,455.2 526.6,476.2 527.9,497.4 531.5,518.4 537.7,538.9 546.4,558.7 557.4,577.5 570.4,595.1 585.2,611.4`),
+  P(`485.6,308.9 493.5,286.1 503.2,263.6 514.9,241.7 528.8,220.6 545.1,200.8 563.8,182.8 584.6,166.8 607.3,153.2 631.5,142.2 656.9,133.8 683,127.9 709.4,124.4 735.8,123 750.8,199.2 731.2,202.5 711.8,207.2 692.9,213.2 674.6,220.8 657.1,230 640.6,240.5 625.4,252.5 611.4,265.6 598.7,279.7 587.3,294.6 577.1,310.1 568.1,326 560,342.2`),
+  P(`755.8,121.7 780.9,117 806.5,113.9 832.5,112.6 858.7,113.4 884.8,116.3 910.5,121.7 935.6,129.4 959.6,139.6 982.2,152.1 1003.2,166.8 1022.3,183.3 1039.4,201.4 1054.6,220.6 994.6,274.7 981.4,261.6 967.1,249.5 951.7,238.6 935.3,228.8 918,220.4 900.1,213.4 881.6,207.6 862.8,203.1 843.6,199.8 824.3,197.6 804.9,196.5 785.5,196.5 766,197.6`),
+  P(`1066.3,235.2 1085,253.4 1102.2,272.9 1117.8,293.7 1131.7,315.8 1143.7,338.9 1153.7,362.9 1161.4,387.8 1166.6,413.3 1169.2,439.2 1169,465.2 1165.8,491 1159.7,516.3 1150.8,540.8 1070.1,519.9 1074.2,500.6 1076,481 1075.9,461.4 1073.9,442 1070.4,422.9 1065.5,404.3 1059.6,386.1 1052.7,368.3 1044.9,350.9 1036.3,333.8 1026.7,317.2 1015.9,301 1004,285.5`),
+];
+
+export const FOOT_SLITS: Pt[][] = [
+  P(`1154.9,556.6 1058.1,527.5`), P(`851.9,791.6 837.8,698.4`), P(`514.2,671.7 592.1,611.3`),
+  P(`461.8,304.2 554.1,344`), P(`748.1,108.4 762.2,201.6`), P(`1077.3,219.2 1001.7,282.1`),
+];
+
+export const SLITS: Pt[][] = [
+  P(`943.6,317.3 945.3,317.4 949.7,317.8 955.5,318.5 961.7,319.4 966.9,320.5 970.9,322 974.6,323.8 978.3,325.8 982.2,327.8 986.3,329.4 992.4,331.1 999.8,332.8 1006.9,334.2 1012.3,335.2 1014.4,335.6`),
+  P(`630.5,568.1 628.7,567.7 624.4,566.6 618.6,565.1 612.5,563.2 607.4,561.3 603.6,559.2 600.1,556.7 596.6,554.2 593,551.6 589.1,549.3 583.2,546.7 576.1,543.9 569.2,541.4 564,539.6 561.9,538.9`),
+];
+
+export const JUNCTIONS = P(`978.9,326.1 596.2,553.9`);
+
+// ===== parts.tsx =====
+// Labels, round windows and small code drawings.
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { useScene, clamp, easeInOutCubic, progress } from "../../engine/src";
+import { rng } from "./tracer";
+
+export const BG = "#0E2C33";
+export const FONT = "Inter, 'Avenir Next', -apple-system, system-ui, sans-serif";
+export const CREAM = "#F6EEDF";
+
+export const Stage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: BG, overflow: "hidden", fontFamily: FONT }}>
+    {children}
+  </AbsoluteFill>
+);
+
+export const ease = (frame: number, a: number, b: number) => easeInOutCubic(progress(frame, a, Math.max(1, b - a)));
+export const lin = (frame: number, a: number, b: number) => clamp((frame - a) / Math.max(1, b - a));
+// fades in at a, out at b
+export const win = (frame: number, a: number, b = 1e9) => clamp((frame - a) / 10) * clamp((b - frame) / 10);
+
+export const Label: React.FC<{
+  x: number; y: number; text: string; show: number; to?: [number, number]; side?: "left" | "right" | "top" | "bottom";
+  fixed?: string; center?: boolean;
+}> = ({ x, y, text, show, to, side = "left", fixed, center }) => {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [w, setW] = React.useState(text.length * 24 + 40);
+  React.useLayoutEffect(() => { if (ref.current) setW(ref.current.offsetWidth); }, [text]);
+  if (show <= 0.01) return null;
+  const left = center ? x - w / 2 : x, H = 76;
+  const from: [number, number] = side === "left" ? [left, y + H / 2] : side === "right" ? [left + w, y + H / 2]
+    : side === "top" ? [left + w / 2, y] : [left + w / 2, y + H];
+  return (
+    <>
+      {to ? (
+        <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, opacity: show }}>
+          <line x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} stroke="#0A2027" strokeWidth={7} strokeLinecap="round" />
+          <line x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} stroke={CREAM} strokeWidth={3} strokeLinecap="round" />
+          <circle cx={to[0]} cy={to[1]} r={8} fill={CREAM} stroke="#0A2027" strokeWidth={3} />
+        </svg>
+      ) : null}
+      <div ref={ref} data-fixed-number={fixed}
+        style={{ position: "absolute", left, top: y, height: H, lineHeight: `${H}px`, padding: "0 20px", borderRadius: 16,
+          background: "#0B2229", color: CREAM, fontSize: 46, fontWeight: 600, whiteSpace: "nowrap", opacity: show }}>
+        {text}
+      </div>
+    </>
+  );
+};
+
+// a number or a question mark standing on a ring, on its own dark disc
+export const Disc: React.FC<{ at: [number, number]; text: string; show: number; r?: number; fixed?: string; ring?: number }> = ({ at, text, show, r = 34, fixed, ring = 0 }) => {
+  if (show <= 0.01) return null;
+  return (
+    <div data-fixed-number={fixed} style={{ position: "absolute", left: at[0] - r, top: at[1] - r, width: 2 * r, height: 2 * r, borderRadius: r,
+      background: "#0B2229", border: `${3 + ring * 5}px solid ${CREAM}`, boxSizing: "border-box", color: CREAM, fontSize: Math.round(r * 1.25), fontWeight: 700,
+      display: "flex", alignItems: "center", justifyContent: "center", opacity: show, transform: `scale(${0.6 + 0.4 * show})` }}>
+      {text}
+    </div>
+  );
+};
+
+// children are placed in window coordinates, or in screen coordinates with `screen`
+export const Round: React.FC<{ cx: number; cy: number; r: number; opacity?: number; screen?: boolean; children: React.ReactNode }> = ({ cx, cy, r, opacity = 1, screen, children }) => {
+  if (opacity <= 0.005 || r < 2) return null;
+  const mask = `radial-gradient(circle closest-side, #000 ${100 - 2200 / Math.max(60, r)}%, transparent 100%)`;
+  return (
+    <div style={{ position: "absolute", left: cx - r, top: cy - r, width: 2 * r, height: 2 * r, borderRadius: "50%", overflow: "hidden", opacity,
+      WebkitMaskImage: mask, maskImage: mask }}>
+      {screen ? <div style={{ position: "absolute", left: r - cx, top: r - cy, width: 1920, height: 1080 }}>{children}</div> : children}
+    </div>
+  );
+};
+
+export const MOUSE_W = 660;
+export const Mouse: React.FC<{ left: number; top: number; width?: number; opacity?: number }> = ({ left, top, width = MOUSE_W, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  const h = (width * 140) / 348;
+  return (
+    <div style={{ position: "absolute", left, top, width, height: h, opacity }}>
+      <div style={{ position: "absolute", left: width * 0.04, top: h * 0.84, width: width * 0.68, height: h * 0.17, borderRadius: "50%", background: "#04161b", filter: "blur(14px)", opacity: 0.75 }} />
+      <Img src={mediaSrc("mouse.png")} style={{ position: "absolute", left: 0, top: 0, width, height: h }} />
+    </div>
+  );
+};
+
+// a small syringe; (x,y) is the needle tip, it points up and to the left
+export const Syringe: React.FC<{ x: number; y: number; push: number; scale?: number; opacity?: number }> = ({ x, y, push, scale = 1, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, opacity }}>
+      <g transform={`translate(${x} ${y}) rotate(28) scale(${scale})`}>
+        <line x1={0} y1={0} x2={70} y2={0} stroke="#D9E2E4" strokeWidth={5} strokeLinecap="round" />
+        <rect x={68} y={-13} width={18} height={26} rx={4} fill="#AFC0C4" />
+        <rect x={84} y={-27} width={190} height={54} rx={10} fill="#DDEBEE" opacity={0.55} stroke="#EAF4F6" strokeWidth={4} />
+        <rect x={90} y={-21} width={150 * (1 - 0.75 * push)} height={42} rx={6} fill="#2A1710" />
+        <rect x={90 + 150 * (1 - 0.75 * push)} y={-24} width={16} height={48} rx={4} fill="#6B8087" />
+        <rect x={104 + 150 * (1 - 0.75 * push)} y={-7} width={180} height={14} fill="#AFC0C4" />
+        <rect x={282 + 150 * (1 - 0.75 * push)} y={-30} width={16} height={60} rx={6} fill="#AFC0C4" />
+      </g>
+    </svg>
+  );
+};
+
+export const Dial: React.FC<{ cx: number; cy: number; r: number; turn: number; opacity: number }> = ({ cx, cy, r, turn, opacity }) => {
+  if (opacity <= 0.005) return null;
+  const a = turn * Math.PI * 2 - Math.PI / 2;
+  const big = Math.min(0.9999, Math.max(0, turn % 1));
+  const e = big * Math.PI * 2 - Math.PI / 2;
+  return (
+    <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, opacity }}>
+      <circle cx={cx} cy={cy} r={r + 14} fill="#0B2229" />
+      <circle cx={cx} cy={cy} r={r} fill="#EFE6D2" />
+      {big > 0.002 ? <path d={`M${cx} ${cy}L${cx} ${cy - r * 0.88}A${r * 0.88} ${r * 0.88} 0 ${big > 0.5 ? 1 : 0} 1 ${cx + r * 0.88 * Math.cos(e)} ${cy + r * 0.88 * Math.sin(e)}Z`} fill="#8FB5B0" opacity={0.6} /> : null}
+      {Array.from({ length: 12 }, (_, i) => {
+        const t = (i / 12) * Math.PI * 2;
+        return <line key={i} x1={cx + r * 0.78 * Math.sin(t)} y1={cy - r * 0.78 * Math.cos(t)} x2={cx + r * 0.92 * Math.sin(t)} y2={cy - r * 0.92 * Math.cos(t)} stroke="#3C4A4C" strokeWidth={6} />;
+      })}
+      <line x1={cx} y1={cy} x2={cx + r * 0.72 * Math.cos(a)} y2={cy + r * 0.72 * Math.sin(a)} stroke="#2F3638" strokeWidth={11} strokeLinecap="round" />
+      <circle cx={cx} cy={cy} r={13} fill="#2F3638" />
+    </svg>
+  );
+};
+
+// the peroxidase magnified: enzyme shapes arrive, then each leaves a dark deposit
+export const Enzymes: React.FC<{ r: number; arrive: number; deposit: number; sec: number }> = ({ r, arrive, deposit, sec }) => {
+  const R = rng(91);
+  const spots = Array.from({ length: 7 }, (_, i) => {
+    const a = i * 2.4 + 0.3, d = i === 0 ? 0 : 0.34 + 0.3 * R();
+    return { x: r + d * r * Math.cos(a), y: r + d * r * Math.sin(a), rot: R() * 360 };
+  });
+  return (
+    <svg data-background="true" width={2 * r} height={2 * r} style={{ position: "absolute", left: 0, top: 0 }}>
+      <rect width={2 * r} height={2 * r} fill="#C9C6BE" />
+      {Array.from({ length: 260 }, (_, i) => <circle key={i} cx={R() * 2 * r} cy={R() * 2 * r} r={2 + R() * 5} fill="#8E8A84" opacity={0.3} />)}
+      {spots.map((s, i) => {
+        const a = clamp(arrive * 7 - i);
+        const d = clamp(deposit * 1.6 - i * 0.09);
+        const x = s.x + (1 - a) * (i % 2 ? 140 : -140), y = s.y + Math.sin(sec * 1.4 + i) * 3;
+        return a > 0 ? (
+          <g key={i} opacity={a}>
+            {d > 0 ? Array.from({ length: 34 }, (_, k) => {
+              const G = rng(200 + i * 40 + k), t = G() * 6.28, q = Math.sqrt(G()) * 52 * d;
+              return <circle key={k} cx={x + q * Math.cos(t)} cy={y + q * Math.sin(t)} r={(5 + G() * 6) * d} fill="#2A1710" />;
+            }) : null}
+            <g transform={`translate(${x} ${y}) rotate(${s.rot})`}>
+              <path d="M-24 -6C-22 -26 2 -22 8 -16C24 -22 30 2 16 10C18 26 -8 28 -12 16C-30 18 -32 0 -24 -6Z" fill="#D89A5A" stroke="#7A4A22" strokeWidth={4} />
+              <circle cx={1} cy={1} r={6} fill="#8A4F26" />
+            </g>
+          </g>
+        ) : null;
+      })}
+    </svg>
+  );
+};
+
+// the two membranes of the junction, magnified: two double layers of fat molecules that come to touch and are stitched
+export const Membranes: React.FC<{ r: number; press: number; seal: number; sec: number }> = ({ r, press, seal, sec }) => {
+  const gap = 84 * (1 - press);
+  const sheet = (x: number, side: number) => (
+    <g>
+      <rect x={x - 52} y={0} width={104} height={460} fill="#E9967A" />
+      {Array.from({ length: 13 }, (_, i) => {
+        const y = 18 + i * 36 + Math.sin(sec * 1.5 + i + side) * 2;
+        return (
+          <g key={i}>
+            {[-1, 1].map((d) => (
+              <g key={d}>
+                <line x1={x + d * 34} y1={y - 5} x2={x + d * 5} y2={y - 8} stroke="#8A3A2C" strokeWidth={5} strokeLinecap="round" />
+                <line x1={x + d * 34} y1={y + 5} x2={x + d * 5} y2={y + 8} stroke="#8A3A2C" strokeWidth={5} strokeLinecap="round" />
+                <circle cx={x + d * 38} cy={y} r={14} fill="#F6C3A8" stroke="#7A2C22" strokeWidth={4} />
+              </g>
+            ))}
+          </g>
+        );
+      })}
+    </g>
+  );
+  return (
+    <svg data-background="true" width={2 * r} height={2 * r} viewBox="0 0 460 460" style={{ position: "absolute", left: 0, top: 0 }}>
+      <rect width={460} height={460} fill="#557378" />
+      <rect x={0} y={0} width={178 - gap} height={460} fill="#C46A55" />
+      <rect x={282 + gap} y={0} width={178} height={460} fill="#C46A55" />
+      {sheet(178 - gap, -1)}
+      {sheet(282 + gap, 1)}
+      {Array.from({ length: 5 }, (_, i) => {
+        const a = clamp(seal * 5 - i);
+        return a > 0 ? <rect key={i} x={230 - 34 * a} y={62 + i * 76} width={68 * a} height={30} rx={15} fill="#F0BC3E" stroke="#8A6412" strokeWidth={4} /> : null;
+      })}
+    </svg>
+  );
+};
+
+// a slice through the brain with its fluid spaces (ventricles) in the middle
+export const BrainSlice: React.FC<{ r: number; fill: number; spread: number; sec: number }> = ({ r, fill, spread, sec }) => {
+  const R = rng(93);
+  const vent = "M222 196C196 156 140 150 112 176C142 176 178 190 196 216C206 232 214 250 222 262C226 244 226 216 222 196ZM238 196C264 156 320 150 348 176C318 176 282 190 264 216C254 232 246 250 238 262C234 244 234 216 238 196ZM224 270C218 296 218 322 230 338C242 322 242 296 236 270Z";
+  return (
+    <svg data-background="true" width={2 * r} height={2 * r} viewBox="0 0 460 460" style={{ position: "absolute", left: 0, top: 0 }}>
+      <rect width={460} height={460} fill="#0B2229" />
+      <radialGradient id="br-g" cx="0.35" cy="0.3" r="0.9"><stop offset="0" stopColor="#EBC3B4" /><stop offset="1" stopColor="#B47B72" /></radialGradient>
+      <path d="M230 82C262 54 340 60 384 106C430 150 438 220 420 272C410 330 372 376 320 384C290 404 250 392 230 374C210 392 170 404 140 384C88 376 50 330 40 272C22 220 30 150 76 106C120 60 198 54 230 82Z" fill="url(#br-g)" stroke="#7A4640" strokeWidth={6} />
+      {Array.from({ length: 300 }, (_, i) => <circle key={i} cx={75 + R() * 310} cy={100 + R() * 260} r={2 + R() * 3} fill="#8E524C" opacity={0.3} />)}
+      <path d="M230 82C224 120 236 140 230 172" stroke="#7A4640" strokeWidth={5} fill="none" />
+      <path d={vent} fill="#EDDDA8" stroke="#7A4640" strokeWidth={4} />
+      {Array.from({ length: 700 }, (_, i) => {
+        const x = 55 + R() * 350, y = 90 + R() * 290;
+        const d = Math.hypot(x - 230, y - 225) / 175;
+        const a = ((x - 230) / 185) ** 2 + ((y - 230) / 150) ** 2 < 1 ? clamp((spread * 1.2 - d) / 0.15) : 0;
+        return a > 0 ? <circle key={"s" + i} cx={x} cy={y} r={4.5} fill="#2A1710" opacity={a * 0.9} /> : null;
+      })}
+      <clipPath id="br-v"><path d={vent} /></clipPath>
+      <g clipPath="url(#br-v)">
+        {Array.from({ length: 420 }, (_, i) => {
+          const x = 110 + R() * 240, y = 150 + R() * 195, o = Math.hypot(x - 230, y - 225) / 150;
+          const a = clamp((fill * 1.2 - o) / 0.2);
+          return a > 0 ? <circle key={i} cx={x + Math.sin(sec + i) * 1.5} cy={y} r={7} fill="#2A1710" opacity={a} /> : null;
+        })}
+      </g>
+    </svg>
+  );
+};
+
+// ===== tracer.tsx =====
+// The dark tracer: every grain is computed from geo.json or from the painted clefts, drawn on a canvas, and asserted.
+import React, { useLayoutEffect, useRef, useState, useEffect } from "react";
+import { continueRender, delayRender } from "remotion";
+import { BM_MID, FOOT_SLITS, JUNCTIONS, LUMEN, SLITS, type Pt } from "./geo";
+
+export const TRACER = "#2A1710";
+export const C: Pt = [960, 540];
+
+export const rng = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+export const inPoly = (x: number, y: number, poly: Pt[]) => {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+};
+
+const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+const along = (path: Pt[], u: number): Pt => {
+  const L = path.slice(1).map((p, i) => dist(path[i], p));
+  let d = Math.max(0, Math.min(1, u)) * L.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < L.length; i++) {
+    if (d <= L[i]) {
+      const t = L[i] ? d / L[i] : 0;
+      return [path[i][0] + (path[i + 1][0] - path[i][0]) * t, path[i][1] + (path[i + 1][1] - path[i][1]) * t];
+    }
+    d -= L[i];
+  }
+  return path[path.length - 1];
+};
+
+// g: [x, y, radius, appearance order 0..1]
+export type Grain = [number, number, number, number];
+
+export const LUMEN_GRAINS: Grain[] = (() => {
+  const r = rng(11), out: Grain[] = [];
+  while (out.length < 850) {
+    const x = 700 + r() * 520, y = 290 + r() * 490, rad = 5 + r() * 4;
+    if ([[0, 0], [rad, 0], [-rad, 0], [0, rad], [0, -rad]].every(([dx, dy]) => inPoly(x + dx, y + dy, LUMEN))) out.push([x, y, rad, r()]);
+  }
+  return out;
+})();
+
+const jitterPath = (path: Pt[], n: number, seed: number, wide: number, rad: number): Grain[] => {
+  const r = rng(seed);
+  return Array.from({ length: n }, (_, i) => {
+    const u = (i + r() * 0.8) / n, [x, y] = along(path, u);
+    return [x + (r() - 0.5) * wide, y + (r() - 0.5) * wide, rad * (0.8 + r() * 0.4), u] as Grain;
+  });
+};
+
+// Each slit is split at its junction: the blood half (lumen to junction) and the outer half (tissue to junction).
+const halves = SLITS.map((s, k) => {
+  const J = JUNCTIONS[k];
+  const mid = s.reduce((best, p, i) => (dist(p, J) < dist(s[best], J) ? i : best), 0);
+  return { blood: s.slice(0, mid + 1), outer: s.slice(mid).reverse() };
+});
+
+const rad = (p: Pt) => dist(p, C);
+
+export const SLIT_BLOOD: Grain[] = halves.flatMap((h, k) => {
+  const gs = jitterPath(h.blood, 60, 21 + k, 7, 4.2).filter(([x, y]) => dist([x, y], JUNCTIONS[k]) > 10 && rad([x, y]) < rad(JUNCTIONS[k]) - 4);
+  if (gs.length < 20 || gs.some(([x, y]) => rad([x, y]) >= rad(JUNCTIONS[k]))) throw new Error("tracer from the blood passed the junction");
+  return gs;
+});
+
+export const SLIT_OUTER: Grain[] = halves.flatMap((h, k) => {
+  const gs = jitterPath(h.outer, 60, 31 + k, 7, 4.2).filter(([x, y]) => dist([x, y], JUNCTIONS[k]) > 10 && rad([x, y]) > rad(JUNCTIONS[k]) + 4);
+  if (gs.length < 20 || gs.some(([x, y]) => rad([x, y]) <= rad(JUNCTIONS[k]) || inPoly(x, y, LUMEN))) throw new Error("tracer from the brain passed the junction");
+  return gs;
+});
+
+// muscle: the slits are open, so the grains run the whole way through and on past the sheet
+export const MUSCLE_SLIT: Grain[] = SLITS.flatMap((s, k) => {
+  const [ex, ey] = s[s.length - 1];
+  const a = Math.atan2(ey - C[1], ex - C[0]);
+  return jitterPath([...s, [C[0] + 345 * Math.cos(a), C[1] + 345 * Math.sin(a)]], 90, 81 + k, 9, 5);
+});
+
+export const FOOT_GRAINS: Grain[] = FOOT_SLITS.flatMap((s, k) => jitterPath(s, 30, 41 + k, 9, 5));
+
+export const RING_GRAINS: Grain[] = (() => {
+  const loop = [...BM_MID, BM_MID[0]];
+  const gs = jitterPath(loop, 700, 51, 13, 4.6);
+  const feeds = FOOT_SLITS.map((s) => s[1]);
+  const d = gs.map(([x, y]) => Math.min(...feeds.map((f) => dist([x, y], f))));
+  const max = Math.max(...d);
+  return gs.map(([x, y, r], i) => [x, y, r, d[i] / max] as Grain);
+})();
+
+[...FOOT_GRAINS, ...RING_GRAINS].forEach(([x, y]) => { if (inPoly(x, y, LUMEN)) throw new Error("tracer from the brain in the lumen"); });
+
+// ---------------------------------------------------------------- clefts read from the paintings
+const W = 960, H = 540;
+const cache = new Map<string, Promise<Grain[]>>();
+
+function analyse(src: string, kind: "brain" | "muscle"): Promise<Grain[]> {
+  let p = cache.get(kind);
+  if (p) return p;
+  p = new Promise<Grain[]>((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => reject(new Error("no picture " + src));
+    img.onload = () => {
+      const cv = document.createElement("canvas");
+      cv.width = W; cv.height = H;
+      const g = cv.getContext("2d", { willReadFrequently: true })!;
+      g.drawImage(img, 0, 0, W, H);
+      const px = g.getImageData(0, 0, W, H).data;
+      let mask = new Uint8Array(W * H);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x, R = px[i * 4], G = px[i * 4 + 1], B = px[i * 4 + 2], lum = 0.3 * R + 0.59 * G + 0.11 * B;
+        const X = x * 2 - 960, Y = y * 2 - 540;
+        if (kind === "brain") mask[i] = lum < 160 && R >= G - 2 && (X / 445) ** 2 + (Y / 405) ** 2 > 1 ? 1 : 0;
+        else mask[i] = lum < 95 && B > R + 8 ? 1 : 0;
+      }
+      if (kind === "brain") {
+        const m = mask.slice();
+        for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+          const i = y * W + x, X = x * 2 - 960, Y = y * 2 - 540;
+          if (!mask[i] && (mask[i - 1] || mask[i + 1] || mask[i - W] || mask[i + W]) && (X / 445) ** 2 + (Y / 405) ** 2 > 1) m[i] = 1;
+        }
+        mask = m;
+      }
+      const d = new Int32Array(W * H).fill(-1);
+      const q: number[] = [];
+      const seed = (i: number) => { if (mask[i] && d[i] < 0) { d[i] = 0; q.push(i); } };
+      if (kind === "brain") {
+        for (let x = 0; x < W; x++) for (let k = 0; k < 4; k++) { seed(k * W + x); seed((H - 1 - k) * W + x); }
+        for (let y = 0; y < H; y++) for (let k = 0; k < 4; k++) { seed(y * W + k); seed(y * W + W - 1 - k); }
+      } else {
+        // where the two open slits come out, beyond the sheet
+        for (const s of SLITS) {
+          const [ex, ey] = s[s.length - 1];
+          const a = Math.atan2(ey - C[1], ex - C[0]);
+          for (let r = 325; r < 372; r += 3) for (let o = -16; o <= 16; o += 2) {
+            const x = Math.round((C[0] + r * Math.cos(a) - o * Math.sin(a)) / 2), y = Math.round((C[1] + r * Math.sin(a) + o * Math.cos(a)) / 2);
+            seed(y * W + x);
+          }
+        }
+      }
+      let head = 0, max = 1;
+      while (head < q.length) {
+        const i = q[head++], x = i % W;
+        for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
+          if (j >= 0 && j < W * H && mask[j] && d[j] < 0) { d[j] = d[i] + 1; if (d[j] > max) max = d[j]; q.push(j); }
+        }
+      }
+      const cell = kind === "brain" ? 5 : 8;
+      const r = rng(kind === "brain" ? 61 : 62), out: Grain[] = [];
+      for (let cy = 0; cy < H; cy += cell) for (let cx = 0; cx < W; cx += cell) {
+        const found: number[] = [];
+        for (let y = cy; y < Math.min(H, cy + cell); y++) for (let x = cx; x < Math.min(W, cx + cell); x++) if (d[y * W + x] >= 0) found.push(y * W + x);
+        if (!found.length) continue;
+        const i = found[Math.floor(r() * found.length)];
+        out.push([(i % W) * 2 + 1, Math.floor(i / W) * 2 + 1, kind === "brain" ? 5 + r() * 2 : 5.5 + r() * 3, d[i] / max]);
+      }
+      if (out.length < 300) reject(new Error(`clefts not found (${kind}: ${out.length})`));
+      resolve(out);
+    };
+    img.src = src;
+  });
+  cache.set(kind, p);
+  return p;
+}
+
+export const useClefts = (src: string, kind: "brain" | "muscle"): Grain[] => {
+  const [grains, setGrains] = useState<Grain[] | null>(null);
+  const [handle] = useState(() => delayRender("clefts " + kind));
+  useEffect(() => {
+    analyse(src, kind).then(setGrains);
+  }, [src, kind]);
+  useLayoutEffect(() => {
+    if (grains) continueRender(handle);
+  }, [grains, handle]);
+  useEffect(() => () => continueRender(handle), [handle]);
+  return grains ?? [];
+};
+
+let sprite: HTMLCanvasElement | null = null;
+const getSprite = () => {
+  if (sprite) return sprite;
+  sprite = document.createElement("canvas");
+  sprite.width = sprite.height = 32;
+  const g = sprite.getContext("2d")!;
+  const rg = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  rg.addColorStop(0, "rgba(42,23,16,1)");
+  rg.addColorStop(0.62, "rgba(42,23,16,0.95)");
+  rg.addColorStop(1, "rgba(42,23,16,0)");
+  g.fillStyle = rg;
+  g.fillRect(0, 0, 32, 32);
+  return sprite;
+};
+
+export type Layer = { grains: Grain[]; front: number };
+
+// Draws every grain whose order is within its layer's front; a grain fades in as the front passes it.
+export const GrainCanvas: React.FC<{ layers: Layer[]; sec: number }> = ({ layers, sec }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const g = ref.current!.getContext("2d")!;
+    g.clearRect(0, 0, 1920, 1080);
+    const sp = getSprite();
+    for (const { grains, front } of layers) {
+      if (front <= 0) continue;
+      const f = front * 1.06;
+      for (let i = 0; i < grains.length; i++) {
+        const [x, y, r, o] = grains[i];
+        const a = Math.min(1, (f - o) / 0.06);
+        if (a <= 0) continue;
+        g.globalAlpha = a;
+        const jx = Math.sin(sec * 1.3 + i) * 0.9, jy = Math.cos(sec * 1.1 + i * 1.7) * 0.9;
+        g.drawImage(sp, x + jx - r * 1.25, y + jy - r * 1.25, r * 2.5, r * 2.5);
+      }
+    }
+    g.globalAlpha = 1;
+  });
+  return <canvas ref={ref} width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }} />;
+};
+
+// ===== vessel.tsx =====
+// The painted capillary and everything laid on it, in plate coordinates.
+import React from "react";
+import { Img } from "remotion";
+import { useScene, clamp } from "../../engine/src";
+import { BM, ENDO, FEET, JUNCTIONS, LUMEN, SLITS, type Pt } from "./geo";
+import { C, FOOT_GRAINS, GrainCanvas, LUMEN_GRAINS, RING_GRAINS, SLIT_BLOOD, SLIT_OUTER, rng, useClefts, type Layer } from "./tracer";
+
+export const path = (pts: Pt[]) => "M" + pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join("L") + "Z";
+const LUMEN_D = path(LUMEN);
+export const RING = {
+  endo: path(ENDO) + path([...LUMEN].reverse()),
+  sheet: path(BM) + path([...ENDO].reverse()),
+  feet: FEET.map(path).join(""),
+};
+const WALL_D = `M${C[0] - 440} ${C[1]}a440 400 0 1 0 880 0a440 400 0 1 0 -880 0Z` + LUMEN_D;
+
+export type Cam = { s: number; fx: number; fy: number; x: number; y: number };
+// the standard view: plate point (fx,fy) sits at screen point (x,y)
+export const V: Cam = { s: 1.23, fx: 960, fy: 540, x: 740, y: 540 };
+export const ZOOM: Cam = { s: 3.2, fx: 1175, fy: 391, x: 960, y: 395 };
+export const mixCam = (a: Cam, b: Cam, t: number): Cam => {
+  const m = (p: number, q: number) => p + (q - p) * clamp(t);
+  return { s: m(a.s, b.s), fx: m(a.fx, b.fx), fy: m(a.fy, b.fy), x: m(a.x, b.x), y: m(a.y, b.y) };
+};
+export const toScreen = (c: Cam, [px, py]: Pt): Pt => [c.x + (px - c.fx) * c.s, c.y + (py - c.fy) * c.s];
+
+const sector = (p: number) => {
+  if (p >= 1) return `M0 0H1920V1080H0Z`;
+  const a0 = -Math.PI / 2, a = a0 + Math.PI * 2 * clamp(p);
+  const pt = (t: number) => `${C[0] + 800 * Math.cos(t)} ${C[1] + 800 * Math.sin(t)}`;
+  let d = `M${C[0]} ${C[1]}L${pt(a0)}`;
+  for (let t = a0; t < a; t += 0.25) d += `L${pt(t)}`;
+  return d + `L${pt(a)}Z`;
+};
+
+export type VesselState = {
+  red?: number; straw?: number; brown?: number;
+  lumen?: number; slitBlood?: number;
+  cleft?: number; foot?: number; ring?: number; slitOuter?: number;
+  haze?: { endo: number; sheet: number; feet: number };
+  shade?: { endo: number; sheet: number; feet: number };
+  lit?: { endo: number; sheet: number; feet: number };
+  footLit?: number[];
+  wallSweep?: number;
+  gold?: number; edge?: number;
+  blur?: number; gray?: number;
+  children?: React.ReactNode; // drawn inside the lumen
+};
+
+export const Vessel: React.FC<{ cam: Cam; st: VesselState; sec: number; opacity?: number }> = ({ cam, st, sec, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const clefts = useClefts(mediaSrc("vessel.jpg"), "brain");
+  const id = React.useId().replace(/:/g, "");
+  const layers: Layer[] = [
+    { grains: LUMEN_GRAINS, front: st.lumen ?? 0 },
+    { grains: SLIT_BLOOD, front: st.slitBlood ?? 0 },
+    { grains: clefts, front: st.cleft ?? 0 },
+    { grains: FOOT_GRAINS, front: st.foot ?? 0 },
+    { grains: RING_GRAINS, front: st.ring ?? 0 },
+    { grains: SLIT_OUTER, front: st.slitOuter ?? 0 },
+  ];
+  const r = rng(5);
+  const swirls = Array.from({ length: 16 }, () => ({ a: r() * 6.28, d: 30 + r() * 190, rx: 40 + r() * 70, ry: 14 + r() * 24, w: 0.12 + r() * 0.22 }));
+  const [tx, ty] = toScreen(cam, [0, 0]);
+  const red = st.red ?? 0, straw = st.straw ?? 0;
+  const filter = st.blur || st.gray ? `blur(${st.blur ?? 0}px) grayscale(${st.gray ?? 0})` : undefined;
+  return (
+    <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, overflow: "hidden", opacity }}>
+      <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, filter }}>
+        <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transformOrigin: "0 0", transform: `translate(${tx}px, ${ty}px) scale(${cam.s})` }}>
+          <Img src={mediaSrc("vessel.jpg")} style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }} />
+          <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+            <clipPath id={id + "l"}><path d={LUMEN_D} /></clipPath>
+            <g clipPath={`url(#${id}l)`}>
+              <path d={LUMEN_D} fill="#8E2B22" opacity={red * 0.9} />
+              <path d={LUMEN_D} fill="#D9C58C" opacity={straw * 0.93} />
+              {swirls.map((w, i) => {
+                const a = w.a + sec * w.w;
+                return <ellipse key={i} cx={C[0] + w.d * Math.cos(a)} cy={C[1] - 30 + w.d * 0.85 * Math.sin(a)} rx={w.rx} ry={w.ry}
+                  transform={`rotate(${(a * 180) / Math.PI + 90} ${C[0] + w.d * Math.cos(a)} ${C[1] - 30 + w.d * 0.85 * Math.sin(a)})`}
+                  fill={straw > red ? "#F3E6BC" : "#C0503C"} opacity={0.3 * Math.max(red, straw)} style={{ filter: "blur(9px)" }} />;
+              })}
+              <path d={LUMEN_D} fill="#2A1710" opacity={(st.brown ?? 0) * 0.55} />
+              {st.children}
+              <path d={LUMEN_D} fill="none" stroke="#2b0c08" strokeWidth={22} opacity={0.4 * Math.max(red, straw)} style={{ filter: "blur(9px)" }} />
+            </g>
+          </svg>
+          <GrainCanvas layers={layers} sec={sec} />
+          <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+            {st.shade ? (["endo", "sheet", "feet"] as const).map((k) => (
+              <path key={k} d={RING[k]} fillRule="evenodd" fill="#3A211B" opacity={st.shade![k] * 0.36} style={{ mixBlendMode: "multiply" }} />
+            )) : null}
+            {st.lit ? (["endo", "sheet", "feet"] as const).map((k) => st.lit![k] > 0 ? (
+              <g key={k}>
+                <clipPath id={id + k}><path d={sector(st.lit![k])} /></clipPath>
+                <g clipPath={`url(#${id}${k})`}>
+                  <path d={RING[k]} fillRule="evenodd" fill="#FFF3D6" opacity={0.5} style={{ mixBlendMode: "soft-light" }} />
+                  <path d={RING[k]} fillRule="evenodd" fill="none" stroke="#FFF6E2" strokeWidth={4} opacity={0.85} />
+                </g>
+              </g>
+            ) : null) : null}
+            {st.footLit ? FEET.map((f, i) => (st.footLit![i] ?? 0) > 0 ? (
+              <g key={i} opacity={st.footLit![i]}>
+                <path d={path(f)} fill="#FFF3D6" opacity={0.55} style={{ mixBlendMode: "soft-light" }} />
+                <path d={path(f)} fill="none" stroke="#FFF6E2" strokeWidth={6} />
+              </g>
+            ) : null) : null}
+            {st.haze ? (
+              <g style={{ filter: "blur(13px)" }}>
+                <path d={WALL_D} fillRule="evenodd" fill="#DCE4DA" opacity={0.28 * Math.min(st.haze.endo, st.haze.sheet, st.haze.feet)} />
+                {(["endo", "sheet", "feet"] as const).map((k) => (
+                  <path key={k} d={RING[k]} fillRule="evenodd" fill="#DCE4DA" stroke="#DCE4DA" strokeWidth={k === "sheet" ? 16 : 6} opacity={0.4 * st.haze![k]} />
+                ))}
+              </g>
+            ) : null}
+            {st.wallSweep && st.wallSweep > 0 && st.wallSweep < 1.3 ? (
+              <path d={path(ENDO)} fill="none" stroke="#FFF3D6" strokeWidth={14} strokeLinecap="round" pathLength={1}
+                strokeDasharray={`${Math.min(1, st.wallSweep)} 1`} opacity={clamp((1.3 - st.wallSweep) / 0.3) * 0.75} />
+            ) : null}
+            {(st.edge ?? 0) > 0 ? (
+              <path d={LUMEN_D} fill="none" stroke="#1C0C08" strokeWidth={11} pathLength={1} strokeDasharray={`${st.edge} 1`} />
+            ) : null}
+            {(st.gold ?? 0) > 0 ? SLITS.map((s, k) => {
+              const J = JUNCTIONS[k];
+              const mid = s.reduce((b, p, i) => (Math.hypot(p[0] - J[0], p[1] - J[1]) < Math.hypot(s[b][0] - J[0], s[b][1] - J[1]) ? i : b), 0);
+              const seg = s.slice(mid - 1, mid + 2);
+              return <path key={k} d={"M" + seg.map((p) => p.join(" ")).join("L")} fill="none" stroke="#F0BC3E" strokeWidth={13} strokeLinecap="round" opacity={st.gold} />;
+            }) : null}
+          </svg>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, CountdownRing, useScene, type SceneMap } from "../../engine/src";
+import { BM, ENDO, FEET, LUMEN, type Pt } from "./geo";
+import { V, ZOOM, Vessel, mixCam, toScreen, type Cam, type VesselState } from "./vessel";
+import { CloseUp, closeGoldAt, type CloseState } from "./closeup";
+import { BG, BrainSlice, CREAM, Dial, Disc, Enzymes, Label, Membranes, Mouse, Round, Stage, Syringe, ease, lin, win } from "./parts";
+import { Blood, Crossing, Muscle, Net, LeakyWall } from "./extras";
+
+// ---------------------------------------------------------------- shared positions and states
+const mid = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+const centroid = (p: Pt[]): Pt => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length];
+const ENDO_AT = toScreen(V, mid(LUMEN[51], ENDO[51]));
+const SHEET_AT = toScreen(V, mid(ENDO[0], BM[0]));
+const FOOT_AT = toScreen(V, centroid(FEET[0]));
+const LX = 1280;
+const LY = [230, 480, 760] as const;
+const FULL = { endo: 1, sheet: 1, feet: 1 };
+
+const BLOOD_IN: VesselState = { red: 1 };
+const FILLED: VesselState = { red: 1, brown: 1, lumen: 1 };
+const HIDDEN: VesselState = { ...FILLED, haze: FULL };
+const BOTH: VesselState = { red: 1, brown: 1, lumen: 1, slitBlood: 1, cleft: 1, foot: 1, ring: 1, slitOuter: 1, gold: 1 };
+
+const FROM_BLOOD: CloseState = { closed: 1, gold: 1, red: 1, straw: 0, lumen: 1, topSlit: 1, bottom: 0 };
+const FROM_BRAIN: CloseState = { closed: 1, gold: 1, red: 1, straw: 0, lumen: 0, topSlit: 0, bottom: 1 };
+const MERGED: CloseState = { ...FROM_BLOOD, bottom: 1 };
+
+const Fade: React.FC<{ o: number; children: React.ReactNode }> = ({ o, children }) =>
+  o <= 0.005 ? null : <div style={{ position: "absolute", inset: 0, opacity: o }}>{children}</div>;
+
+const YEAR = "year of the study";
+const NUM = "names the layers";
+
+// ---------------------------------------------------------------- s01
+const WM = { x: 490, y: 480, r: 420 };
+const WB = { x: 1430, y: 480, r: 420 };
+const winCam = (cx: number, cy: number, r: number, plateR = 470): Cam => ({ s: r / plateR, fx: 960, fy: 540, x: cx, y: cy });
+
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames, sec } = useScene();
+  const fBlood = at("into the blood");
+  const fMouse = at("of a mouse");
+  const fMus = at("In muscle");
+  const fLeak = at("leaks out");
+  const fCtx = at("In the cortex");
+  const fNever = at("never reaches");
+  const fHolds = at("What holds");
+
+  const come = ease(frame, 0, fBlood);
+  const push = lin(frame, fBlood, fMouse + 4);
+  const open = ease(frame, fMouse + 4, fMus - 2);
+  const gone = lin(frame, fMouse + 8, fMouse + 24);
+  const focus = ease(frame, fNever, fNever + 42);
+
+  const m = { x: 960 + (WM.x - 960) * open - 960 * focus, y: 560 + (WM.y - 560) * open, r: 40 + (WM.r - 40) * open };
+  const b = { x: 960 + (WB.x - 960) * open + (960 - WB.x) * focus, y: 560 + (WB.y - 560) * open + 20 * focus, r: 40 + (WB.r - 40) * open + 60 * focus };
+  const lumen = ease(frame, fMus - 14, fMus + 22);
+  const zoomIn = ease(frame, fHolds, durationInFrames);
+
+  return (
+    <Stage>
+      <Mouse left={630} top={430} opacity={1 - gone} />
+      <Syringe x={1127 + 230 * (1 - come) + 90 * gone} y={628 + 130 * (1 - come) + 50 * gone} push={push} opacity={1 - gone} />
+      <Round screen cx={m.x} cy={m.y} r={m.r} opacity={win(frame, fMouse + 4) * (1 - focus)}>
+        <Muscle cam={winCam(m.x, m.y, m.r)} lumen={lumen} slit={lin(frame, fLeak - 4, fLeak + 18)} out={lin(frame, fLeak + 12, fLeak + 70)} sec={sec} />
+      </Round>
+      <Round screen cx={b.x} cy={b.y} r={b.r} opacity={win(frame, fMouse + 4)}>
+        <Vessel cam={winCam(b.x, b.y, b.r, 470 - 80 * zoomIn)} st={{ red: 1, lumen, haze: FULL }} sec={sec} />
+      </Round>
+      <Label x={WM.x} y={928} center text="Muscle" show={win(frame, fMus, fNever + 8)} />
+      <Label x={b.x - 610 * focus} y={928 - 130 * focus} center text="Brain" show={win(frame, fCtx + 6)} />
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------- s02
+const s02: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fNeur = at("Neurons work");
+  const fFluid = at("fluid around them");
+  const fBlood = at("blood does not");
+  const fChoosy = at("choosy");
+  const surge = lin(frame, fBlood, fBlood + 40);
+  return (
+    <Stage>
+      <Vessel cam={V} sec={sec} st={{ ...BLOOD_IN, wallSweep: lin(frame, fChoosy - 24, fChoosy + 30) * 1.3,
+        children: <Blood sec={sec} amount={1} surge={surge} cells={lin(frame, fNeur - 40, fChoosy)} /> }} />
+      <Label x={1372} y={150} text="Brain tissue" show={win(frame, fFluid)} side="bottom" to={[1530, 345]} />
+      <Label x={1420} y={520} text="Blood" show={win(frame, fBlood)} to={toScreen(V, [1080, 500])} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s03
+const s03: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fInside = at("Inside is");
+  const fEndo = at("the endothelium");
+  const fSheet = at("thin sheet");
+  const fBM = at("basement membrane");
+  const fOut = at("Outside that");
+  const fAstro = at("astrocytes");
+
+  // the blood carries its load on from s02 and clears as we turn to the wall
+  const leaving = 1 - ease(frame, 20, 80);
+  const onEndo = ease(frame, fInside, fInside + 14), onSheet = ease(frame, fSheet - 6, fSheet + 8), onFeet = ease(frame, fOut, fOut + 14);
+  const shade = { endo: onSheet, sheet: onEndo - onSheet + onFeet, feet: onEndo - onFeet };
+  const lit = {
+    endo: frame < fSheet ? lin(frame, fInside, fEndo + 16) : 0,
+    sheet: frame >= fSheet - 4 && frame < fOut ? lin(frame, fSheet - 4, fBM + 14) : 0,
+    feet: 0,
+  };
+  const footLit = FEET.map((_, i) => ease(frame, fAstro + i * 24, fAstro + i * 24 + 12));
+  return (
+    <Stage>
+      <Vessel cam={V} sec={sec} st={{ ...BLOOD_IN, shade, lit, footLit, wallSweep: lin(frame, 14, 76) * 1.3,
+        children: leaving > 0 ? <Blood sec={sec + 9.95} amount={leaving} surge={1} cells={0} /> : null }} />
+      <Label x={LX} y={LY[0]} text="Endothelium" show={win(frame, fEndo)} to={ENDO_AT} />
+      <Label x={LX} y={LY[1]} text="Basement membrane" show={win(frame, fBM)} to={SHEET_AT} />
+      <Label x={LX} y={LY[2]} text="Astrocyte end feet" show={win(frame, fAstro)} to={FOOT_AT} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s04
+const Q_AT: Pt[] = [toScreen(V, mid(LUMEN[30], ENDO[30])), toScreen(V, mid(ENDO[18], BM[18])), toScreen(V, centroid(FEET[5]))];
+const Vignette: React.FC<{ r: number; o: number }> = ({ r, o }) =>
+  o <= 0.005 ? null : (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity: o, background: `radial-gradient(circle at ${V.x}px ${V.y}px, rgba(6,20,24,0) ${r}px, rgba(6,20,24,0.94) ${r + 150}px)` }} />
+  );
+const BLURRED: VesselState = { ...BLOOD_IN, blur: 15, gray: 0.85 };
+
+const s04: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fCould = at("could be");
+  const fWall = at("The wall is");
+  const fMic = at("ordinary microscope");
+  const fTell = at("tell which");
+  const out = 1 - ease(frame, 0, 16);
+  const blur = ease(frame, fWall, fWall + 50);
+  return (
+    <Stage>
+      <Vessel cam={V} sec={sec} st={{ ...BLOOD_IN, blur: 15 * blur, gray: 0.85 * blur,
+        shade: { endo: out, sheet: out, feet: 0 }, footLit: FEET.map(() => out) }} />
+      <Vignette r={1300 - 760 * ease(frame, fMic - 6, fMic + 40)} o={ease(frame, fMic - 6, fMic + 20)} />
+      <Label x={LX} y={LY[0]} text="Endothelium" show={out} to={ENDO_AT} />
+      <Label x={LX} y={LY[1]} text="Basement membrane" show={out} to={SHEET_AT} />
+      <Label x={LX} y={LY[2]} text="Astrocyte end feet" show={out} to={FOOT_AT} />
+      {Q_AT.map((p, i) => <Disc key={i} at={p} text="?" r={42} show={win(frame, [fCould - 8, fCould + 14, fCould + 36][i])} />)}
+      <Label x={1400} y={500} text="Which layer?" show={win(frame, fTell - 4)} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s05
+const INS = { x: 1590, y: 460, r: 230 };
+const s05: React.FC = () => {
+  const { frame, at, sec, durationInFrames } = useScene();
+  const fTh = at("Thomas");
+  const fUsed = at("used a tracer");
+  const fEM = at("electron microscope");
+  const fEnz = at("enzyme");
+  const fPer = at("peroxidase");
+  const fChem = at("chemical reaction");
+  const fDep = at("dark deposit");
+  const fInj = at("They injected");
+  const fInto = at("into the blood");
+  const fPres = at("preserved the cortex");
+  const fFar = at("how far");
+
+  const sharp = ease(frame, fUsed, fEM + 44);
+  const early = 1 - ease(frame, 8, 30);
+  const fill = lin(frame, fInto + 12, fFar + 22);
+  const mouseOn = win(frame, fInj - 2, fPres + 14);
+  return (
+    <Stage>
+      <Vessel cam={V} sec={sec} st={{ ...BLURRED, blur: 15 * (1 - sharp), gray: 0.85 * (1 - sharp), haze: { endo: sharp, sheet: sharp, feet: sharp },
+        brown: fill, lumen: fill }} />
+      <Vignette r={540 + 900 * sharp} o={1 - ease(frame, fEM + 10, fEM + 44)} />
+      {Q_AT.map((p, i) => <Disc key={i} at={p} text="?" r={42} show={early} />)}
+      <Label x={1400} y={500} text="Which layer?" show={early} />
+
+      <Round cx={INS.x} cy={INS.y} r={INS.r * ease(frame, fEnz - 34, fEnz - 8)} opacity={win(frame, fEnz - 34, fInj)}>
+        <Enzymes r={INS.r} arrive={lin(frame, fEnz - 20, fPer + 16)} deposit={lin(frame, fChem, fDep + 30)} sec={sec} />
+      </Round>
+      <Label x={INS.x} y={130} center text="Peroxidase" show={win(frame, fPer, fInj)} side="bottom" to={[INS.x, INS.y - 24]} />
+
+      <Round screen cx={INS.x} cy={INS.y} r={250} opacity={mouseOn}>
+        <div style={{ position: "absolute", inset: 0, background: "#1B4650" }} />
+        <Mouse left={1374} top={390} width={360} />
+        <Syringe x={1646 + 34 * (1 - ease(frame, fInj, fInto))} y={498 + 22 * (1 - ease(frame, fInj, fInto))} push={lin(frame, fInto, fInto + 46)} scale={0.52} />
+      </Round>
+
+      <Dial cx={INS.x} cy={INS.y} r={180} turn={lin(frame, fPres + 8, fFar + 26)} opacity={win(frame, fPres + 8, durationInFrames - 8)} />
+      <Label x={1176} y={940} text="Reese and Karnovsky, 1967" show={win(frame, fTh)} fixed={YEAR} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s06 and the hold
+const Layers: React.FC<{ d: [number, number, number]; arrow: number; q: number; ring?: number }> = ({ d, arrow, q, ring = 0 }) => {
+  const end = toScreen(V, [520, 300]);
+  const start: Pt = [V.x + (end[0] - V.x) * 0.2, V.y + (end[1] - V.y) * 0.2];
+  const tip: Pt = [start[0] + (end[0] - start[0]) * arrow, start[1] + (end[1] - start[1]) * arrow];
+  const a = Math.atan2(end[1] - start[1], end[0] - start[0]);
+  return (
+    <>
+      {arrow > 0.02 ? (
+        <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+          <line x1={start[0]} y1={start[1]} x2={tip[0]} y2={tip[1]} stroke="#0A2027" strokeWidth={24} strokeLinecap="round" />
+          <line x1={start[0]} y1={start[1]} x2={tip[0]} y2={tip[1]} stroke={CREAM} strokeWidth={14} strokeLinecap="round" />
+          <path transform={`translate(${tip[0]} ${tip[1]}) rotate(${(a * 180) / Math.PI})`} d="M34 0L-10 -28L-10 28Z" fill={CREAM} stroke="#0A2027" strokeWidth={5} strokeLinejoin="round" />
+        </svg>
+      ) : null}
+      <Label x={LX} y={LY[0]} text="1 Endothelium" show={d[0]} to={ENDO_AT} fixed={NUM} />
+      <Label x={LX} y={LY[1]} text="2 Basement membrane" show={d[1]} to={SHEET_AT} fixed={NUM} />
+      <Label x={LX} y={LY[2]} text="3 End feet" show={d[2]} to={FOOT_AT} fixed={NUM} />
+      <Disc at={ENDO_AT} text="1" show={d[0]} r={31} fixed={NUM} ring={ring} />
+      <Disc at={SHEET_AT} text="2" show={d[1]} r={31} fixed={NUM} />
+      <Disc at={FOOT_AT} text="3" show={d[2]} r={31} fixed={NUM} />
+      <Disc at={[V.x, V.y]} text="?" show={q} r={62} />
+    </>
+  );
+};
+
+const s06: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fThree = at("Three layers");
+  const fAfter = at("one after another");
+  const fFrom = at("from the blood");
+  const fWhich = at("which one");
+  return (
+    <Stage>
+      <Vessel cam={V} sec={sec} st={HIDDEN} />
+      <Layers d={[win(frame, fThree + 4), win(frame, fAfter), win(frame, fAfter + 18)]} arrow={ease(frame, fFrom, fFrom + 34)} q={win(frame, fWhich)} />
+    </Stage>
+  );
+};
+
+const s07_hold: React.FC = () => {
+  const { sec } = useScene();
+  return (
+    <Stage>
+      <Vessel cam={V} sec={sec + 6} st={HIDDEN} />
+      <Layers d={[1, 1, 1]} arrow={1} q={1} />
+      <CountdownRing size={84} strokeWidth={8} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s08
+const s08: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fFirst = at("very first");
+  const fDep = at("The deposit");
+  const fWent = at("went no farther");
+  const fEndo = at("the endothelium");
+  const fNone1 = at("none in the basement");
+  const fNone2 = at("none around");
+  const haze = { endo: 1 - ease(frame, fDep, fDep + 40), sheet: 1 - ease(frame, fNone1, fNone1 + 30), feet: 1 - ease(frame, fNone2, fNone2 + 26) };
+  const others = 1 - ease(frame, fFirst, fFirst + 12);
+  const footLit = FEET.map((_, i) => ease(frame, fNone2 + 4 + i * 5, fNone2 + 16 + i * 5));
+  return (
+    <Stage>
+      <Vessel cam={V} sec={sec} st={{ ...FILLED, haze, edge: ease(frame, fWent, fEndo + 22), lit: { endo: 0, sheet: lin(frame, fNone1, fNone1 + 34), feet: 0 }, footLit }} />
+      <Layers d={[0, others, others]} arrow={0} q={1 - ease(frame, 0, 10)} />
+      <Label x={LX} y={LY[0]} text="1 Endothelium" show={1 - lin(frame, fEndo - 10, fEndo)} to={ENDO_AT} fixed={NUM} />
+      <Label x={LX} y={LY[0]} text="Endothelium" show={win(frame, fEndo)} to={ENDO_AT} />
+      <Disc at={ENDO_AT} text="1" show={1} r={31} fixed={NUM} ring={ease(frame, fFirst, fFirst + 12)} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s09
+const CrossedCarrier: React.FC<{ x: number; y: number; show: number }> = ({ x, y, show }) =>
+  show <= 0 ? null : (
+    <g transform={`translate(${x} ${y}) scale(${0.5 + 0.5 * show})`} opacity={show}>
+      <circle r={74} fill="#B9B4B0" stroke="#5E5956" strokeWidth={8} />
+      {[[-28, -16], [16, -30], [30, 14], [-6, 22], [-36, 24], [4, -6]].map(([a, b], i) => <circle key={i} cx={a} cy={b} r={11} fill="#57514E" />)}
+      <line x1={-68} y1={68} x2={68} y2={-68} stroke="#2F2A28" strokeWidth={11} strokeLinecap="round" />
+    </g>
+  );
+const TJ_TO = closeGoldAt();
+const EMPTY_CELLS = (a: number, b: number) => (
+  <>
+    <CrossedCarrier x={610} y={560} show={a} />
+    <CrossedCarrier x={1330} y={620} show={b} />
+  </>
+);
+
+const s09: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fCells = at("two flat cells");
+  const fRuns = at("runs between");
+  const fClosed = at("slit is closed");
+  const fMemb = at("membranes are pressed");
+  const fTJ = at("tight junction");
+  const fProb = at("probably");
+  const fAnd = at("And the cells");
+  const fFerry = at("ferry");
+
+  const cam = mixCam(V, ZOOM, ease(frame, 0, fCells + 34));
+  const close = ease(frame, fCells + 18, fCells + 42);
+  const out = 1 - ease(frame, 0, 10);
+  const press = win(frame, fClosed - 6, fTJ - 4);
+  const fPressed = at("pressed together");
+  const meet = ease(frame, fCells + 30, fRuns + 10);
+  const mag = win(frame, fMemb - 26, fAnd - 8);
+  const magR = 240 * ease(frame, fMemb - 26, fMemb - 2);
+  return (
+    <Stage>
+      {close < 1 ? <Vessel cam={cam} sec={sec} st={{ ...FILLED, edge: 1 }} /> : null}
+      <Label x={LX} y={LY[0]} text="Endothelium" show={out} to={ENDO_AT} />
+      <Disc at={ENDO_AT} text="1" show={out} r={31} fixed={NUM} ring={1} />
+      <Fade o={close}>
+        <CloseUp sec={sec} st={{ ...FROM_BLOOD, apart: 210 * (1 - meet), closed: ease(frame, fClosed - 24, fClosed + 36), gold: ease(frame, fTJ, fTJ + 14),
+          topSlit: lin(frame, fProb - 40, fProb + 36), slitLight: lin(frame, fRuns + 6, fRuns + 56), press }}>
+          {EMPTY_CELLS(win(frame, fAnd + 4), win(frame, fFerry))}
+        </CloseUp>
+      </Fade>
+      {/* the same spot, magnified */}
+      {mag > 0 ? (
+        <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, opacity: mag }}>
+          <line x1={610} y1={500} x2={TJ_TO[0] - 22} y2={TJ_TO[1] + 6} stroke={CREAM} strokeWidth={5} />
+          <circle cx={400} cy={545} r={magR + 8} fill={CREAM} />
+        </svg>
+      ) : null}
+      <Round cx={400} cy={545} r={magR} opacity={mag}>
+        <Membranes r={magR} press={ease(frame, fPressed - 6, fPressed + 30)} seal={lin(frame, fTJ - 4, fTJ + 40)} sec={sec} />
+      </Round>
+      <Label x={1170} y={286} text="Tight junction" show={win(frame, fTJ)} to={[TJ_TO[0] + 14, TJ_TO[1]]} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s10
+const s10: React.FC = () => {
+  const { frame, at, sec, durationInFrames } = useScene();
+  const fOther = at("other side");
+  const fTwo = at("Two years later");
+  const fMil = at("Milton");
+  const fTr = at("tracer went");
+  const fVen = at("ventricles");
+  const fSpread = at("It spread");
+  const fReach = at("reached the capillaries");
+
+  const closeOut = 1 - ease(frame, 4, 34);
+  const zoomIn = ease(frame, durationInFrames - 34, durationInFrames);
+  const cam = zoomIn > 0 ? mixCam(V, ZOOM, zoomIn) : mixCam(ZOOM, V, ease(frame, 4, 48));
+  const back = (a: number, b: number) => 1 - lin(frame, a, b);
+  const st: VesselState = {
+    red: 1, straw: 0, gold: 1,   // blood stays red: a second animal, no tracer in its blood
+    brown: back(48, fOther + 16), lumen: back(48, fOther + 16), slitBlood: back(36, 58), edge: back(48, fOther),
+    cleft: lin(frame, fSpread, fReach + 24), foot: lin(frame, fReach + 8, fReach + 40), ring: lin(frame, fReach + 30, fReach + 56),
+  };
+  const slice = win(frame, fMil + 24, fSpread - 6);
+  const big = ease(frame, fVen + 4, fVen + 42);
+  const sliceR = (250 + 190 * big) * ease(frame, fMil + 24, fMil + 50);
+  return (
+    <Stage>
+      <Vessel cam={cam} sec={sec} st={st} />
+      <Fade o={closeOut}>
+        <CloseUp sec={sec} st={FROM_BLOOD}>{EMPTY_CELLS(1, 1)}</CloseUp>
+      </Fade>
+      <Label x={1170} y={286} text="Tight junction" show={1 - ease(frame, 0, 8)} to={[TJ_TO[0] + 14, TJ_TO[1]]} />
+      <Dial cx={1600} cy={300} r={130} turn={1 - lin(frame, 34, fOther + 18)} opacity={win(frame, 26, fOther + 24)} />
+      <Round cx={1590 - 630 * big} cy={440 + 80 * big} r={sliceR} opacity={slice}>
+        <BrainSlice r={sliceR} fill={lin(frame, fTr, fVen + 34)} spread={lin(frame, fVen + 34, fSpread)} sec={sec} />
+      </Round>
+      <Label x={1184} y={940} text="Brightman and Reese, 1969" show={win(frame, fMil, fSpread)} fixed={YEAR} />
+      <Fade o={ease(frame, durationInFrames - 16, durationInFrames - 1)}>
+        <CloseUp sec={sec} st={{ ...FROM_BRAIN, bottom: 0 }} />
+      </Fade>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s10b: the shot, then both pictures side by side
+const PW = 900;
+const Panel: React.FC<{ left: number; width: number; shift: number; st: CloseState; sec: number; ring?: number; cutTop?: number; cutBottom?: number }> = ({ left, width, shift, st, sec, ring = 0, cutTop = 0, cutBottom = 0 }) => (
+  <div style={{ position: "absolute", left, top: 0, width, height: 1080, overflow: "hidden", borderRadius: 28 * Math.min(1, (1920 - width) / 200),
+    clipPath: cutTop || cutBottom ? `inset(${cutTop}px 0 ${cutBottom}px 0)` : undefined }}>
+    <div style={{ position: "absolute", left: shift, top: 0, width: 1920, height: 1080 }}>
+      <CloseUp sec={sec} st={st} />
+      {ring > 0 ? (
+        <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+          <ellipse cx={TJ_TO[0]} cy={TJ_TO[1]} rx={78} ry={88} fill="none" stroke={CREAM} strokeWidth={8} pathLength={1} strokeDasharray={`${ring} 1`} />
+        </svg>
+      ) : null}
+    </div>
+  </div>
+);
+const SIDE_SHIFT = PW / 2 - 985;
+
+const s10b: React.FC = () => {
+  const { frame, sec } = useScene();
+  const split = ease(frame, 40, 62);
+  return (
+    <Stage>
+      {split > 0 ? <Panel left={-PW + (PW + 40) * split} width={PW} shift={SIDE_SHIFT} st={FROM_BLOOD} sec={sec} /> : null}
+      <Panel left={980 * split} width={1920 - (1920 - PW) * split} shift={SIDE_SHIFT * split} st={{ ...FROM_BRAIN, bottom: lin(frame, 0, 36) }} sec={sec} />
+      <Label x={1170} y={286} text="Tight junction" show={win(frame, 6, 42)} to={[TJ_TO[0] + 14, TJ_TO[1]]} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s11
+const BLOOD_AT = toScreen(V, [870, 420]);
+const BRAIN_AT: Pt = [1500, 720];
+
+const s11: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fSame = at("same junctions");
+  const fSo = at("So from either");
+  // the upper half of one picture and the lower half of the other slide together at the gold line, then open out
+  const cut = ease(frame, fSo - 4, fSo + 18);
+  const move = ease(frame, fSo, fSo + 30);
+  const wide = ease(frame, fSo + 28, fSo + 44);
+  const zoomOut = ease(frame, fSo + 48, fSo + 80);
+  const ring = ease(frame, fSame, fSame + 24) * (1 - cut);
+  const cam = mixCam(ZOOM, V, zoomOut);
+  const lerp2 = (a: number, b: number, c: number) => a + (b - a) * move + (c - b) * zoomOut;
+  const SPLIT = 397;
+  return (
+    <Stage>
+      {zoomOut > 0 ? <Vessel cam={cam} sec={sec} st={BOTH} /> : null}
+      {wide < 1 ? (
+        <>
+          <Panel left={(40 + 470 * move) * (1 - wide)} width={PW + (1920 - PW) * wide} shift={SIDE_SHIFT * (1 - wide)} st={FROM_BLOOD} sec={sec} ring={ring}
+            cutBottom={(1080 - SPLIT) * cut} />
+          <Panel left={(980 - 470 * move) * (1 - wide)} width={PW + (1920 - PW) * wide} shift={SIDE_SHIFT * (1 - wide)} st={FROM_BRAIN} sec={sec} ring={ring}
+            cutTop={SPLIT * cut} />
+        </>
+      ) : (
+        <Fade o={1 - zoomOut}>
+          <CloseUp sec={sec} st={MERGED} />
+        </Fade>
+      )}
+      <Label x={lerp2(270, 120, 1372)} y={lerp2(60, 60, 230)} text="From the blood" show={win(frame, 2)} to={zoomOut > 0.98 ? BLOOD_AT : undefined} />
+      <Label x={lerp2(1210, 120, 1372)} y={lerp2(950, 950, 880)} text="From the brain" show={win(frame, 2)} to={zoomOut > 0.98 ? BRAIN_AT : undefined} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s12
+const PAN = 190;
+const s12: React.FC = () => {
+  const { frame, at, sec, durationInFrames } = useScene();
+  const fBBB = at("blood brain barrier");
+  const fDead = at("not a dead wall");
+  const fCarry = at("carry glucose");
+  const fFat = at("fatty molecules");
+  const fDrug = at("many drugs");
+  const fNot = at("not everywhere");
+  const fLeaky = at("leaky vessels");
+
+  const zoom = ease(frame, fBBB - 10, fBBB + 34);
+  const close = ease(frame, fBBB + 16, fBBB + 40);
+  const pan = PAN * ease(frame, fBBB + 34, fDead + 6);
+  const out = 1 - ease(frame, 0, 10);
+  const leak = { x: 1605, y: 440, r: 245 };
+  return (
+    <Stage>
+      {close < 1 ? <Vessel cam={mixCam(V, ZOOM, zoom)} sec={sec} st={BOTH} /> : null}
+      <Label x={1372} y={230} text="From the blood" show={out} to={BLOOD_AT} />
+      <Label x={1372} y={880} text="From the brain" show={out} to={BRAIN_AT} />
+      <Fade o={close}>
+        <CloseUp sec={sec} st={FROM_BLOOD} panX={pan} />
+        <Crossing frame={frame} show={ease(frame, fDead, fDead + 16)} glucoseAt={fCarry - 24} fattyAt={fFat - 16} drugAt={fDrug - 12} />
+      </Fade>
+      <Round screen cx={leak.x} cy={leak.y} r={leak.r * ease(frame, fNot, fNot + 20)} opacity={win(frame, fNot)}>
+        <div style={{ position: "absolute", inset: 0, background: BG }} />
+        <LeakyWall x={leak.x} y={leak.y} out={lin(frame, fNot + 24, durationInFrames - 6)} sec={sec} />
+      </Round>
+      <Label x={1336} y={66} text="Tracer" show={win(frame, fDead - 10)} to={[TJ_TO[0] + PAN - 8, 170]} />
+      <Label x={96} y={652} text="Glucose" show={win(frame, fCarry + 40)} side="bottom" to={[257, 850]} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s13
+const s13: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fSeal = at("the seal");
+  const fWall = at("inner wall");
+  const inn = ease(frame, 0, 26);
+  return (
+    <Stage>
+      {inn < 1 ? (
+        <>
+          <CloseUp sec={sec} st={FROM_BLOOD} panX={PAN} />
+          {/* the start frames s12 ended on */}
+          <Crossing frame={505 + frame} show={1} glucoseAt={124} fattyAt={214} drugAt={273} />
+        </>
+      ) : null}
+      <Fade o={inn}>
+        <Net zoom={2.3 - 1.3 * ease(frame, 0, fWall + 8)} gold={lin(frame, fSeal - 12, fWall + 20)} />
+      </Fade>
+      <Label x={110} y={76} text="Blood-brain barrier" show={win(frame, fSeal)} />
+    </Stage>
+  );
+};
+
+const s15_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01, title_card, s02, s03, s04, s05, s06, s07_hold, s08, s09, s10, s10b, s11, s12, s13, s15_end_card,
+};

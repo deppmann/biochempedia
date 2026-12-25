@@ -1,0 +1,3451 @@
+// ===== geo.ts =====
+// Exact geometry from plates/mouse-day7-and-day9/geo.json (viewBox 1600x900, scaled 1.2x to 1920x1080)
+// plus deterministic non-overlapping layouts for 24-cell ensembles.
+
+export type Pt = [number, number];
+
+export const assert = (ok: boolean, msg: string): void => {
+  if (!ok) throw new Error(`pf-origins-of-glia-2: ${msg}`);
+};
+
+/** Deterministic mulberry32 PRNG (no Math.random). */
+export function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const s12 = (pts: [number, number][]): Pt[] => pts.map(([x, y]) => [x * 1.2, y * 1.2]);
+
+// Day 7 center & crop bounds (left side of sacs.jpg)
+export const DAY7_CENTER: Pt = [396, 511];
+export const DAY7_MAX_X = 640; // strict mask so day9 never shows
+
+// Day 9 center & crop bounds (right side of sacs.jpg)
+export const DAY9_CENTER: Pt = [1308, 554.4];
+export const DAY9_MIN_X = 700; // strict mask so day7 never shows
+export const DAY9_HEART: Pt = [1088.0 * 1.2, 564.0 * 1.2]; // [1305.6, 676.8]
+export const DAY9_BRAIN_TARGET: Pt = [1012.8 * 1.2, 304.8 * 1.2]; // [1215.36, 365.76]
+
+// Exact vessel paths from geo.json × 1.2
+export const VESSEL_SAC_TO_HEART: Pt[] = s12([
+  [688.3, 556.8], [689.3, 560.4], [692.4, 570.3], [697.7, 585.3], [705.2, 603.6],
+  [714.8, 623.5], [725.5, 642.9], [743.0, 655.4], [760.4, 660.9], [777.5, 665.2],
+  [794.5, 668.5], [811.3, 670.9], [827.8, 672.4], [844.0, 673.1], [859.9, 673.1],
+  [874.2, 672.3], [888.3, 670.5], [901.9, 668.0], [915.1, 665.1], [927.9, 661.9],
+  [940.4, 658.5], [952.6, 655.2], [965.4, 651.6], [979.6, 647.2], [993.9, 642.4],
+  [1007.2, 637.8], [1018.3, 633.9], [1025.8, 630.9], [1028.4, 629.5], [1066.0, 582.0],
+]);
+
+export const VESSEL_HEART_TO_BRAIN: Pt[] = s12([
+  [1068.0, 534.0], [1066.0, 529.0], [1061.1, 516.4], [1054.4, 499.5], [1047.5, 481.7],
+  [1041.6, 466.4], [1037.2, 454.9], [1033.1, 443.6], [1029.0, 432.6], [1024.9, 421.5],
+  [1020.8, 410.4], [1016.1, 399.2], [1010.8, 387.9], [1005.7, 376.6], [1001.9, 365.4],
+  [1000.0, 354.4], [1001.0, 342.8], [1004.1, 329.6], [1008.0, 317.4], [1011.4, 308.3],
+  [1012.8, 304.8],
+]);
+
+// Combined route: sac mouth → stalk → heart → brain
+export const ROUTE_SAC_TO_BRAIN: Pt[] = [
+  ...VESSEL_SAC_TO_HEART,
+  DAY9_HEART,
+  ...VESSEL_HEART_TO_BRAIN,
+];
+
+// Precompute cumulative arc lengths for constant-speed path interpolation
+function buildArcLengths(pts: Pt[]): number[] {
+  const lens = [0];
+  for (let i = 1; i < pts.length; i++) {
+    const dx = pts[i][0] - pts[i - 1][0];
+    const dy = pts[i][1] - pts[i - 1][1];
+    lens.push(lens[i - 1] + Math.hypot(dx, dy));
+  }
+  return lens;
+}
+
+export const ROUTE_LENS = buildArcLengths(ROUTE_SAC_TO_BRAIN);
+export const ROUTE_TOTAL_LEN = ROUTE_LENS[ROUTE_LENS.length - 1];
+
+export function samplePolyline(pts: Pt[], lens: number[], u: number): Pt {
+  const total = lens[lens.length - 1];
+  const d = Math.max(0, Math.min(1, u)) * total;
+  let lo = 0;
+  let hi = lens.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (lens[mid] <= d) lo = mid;
+    else hi = mid;
+  }
+  const segLen = lens[hi] - lens[lo];
+  const t = segLen > 1e-6 ? (d - lens[lo]) / segLen : 0;
+  return [
+    pts[lo][0] + (pts[hi][0] - pts[lo][0]) * t,
+    pts[lo][1] + (pts[hi][1] - pts[lo][1]) * t,
+  ];
+}
+
+export const routeAt = (u: number): Pt => samplePolyline(ROUTE_SAC_TO_BRAIN, ROUTE_LENS, u);
+
+// Heart arc-length position on the combined route
+export const ROUTE_HEART_U = ROUTE_LENS[VESSEL_SAC_TO_HEART.length] / ROUTE_TOTAL_LEN;
+
+export function polyToSvgPath(pts: Pt[], close = false): string {
+  if (pts.length === 0) return "";
+  let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    d += ` L ${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)}`;
+  }
+  if (close) d += " Z";
+  return d;
+}
+
+export function polyPartialPath(pts: Pt[], u0: number, u1: number, steps = 40): string {
+  const lens = buildArcLengths(pts);
+  const out: Pt[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = u0 + ((u1 - u0) * i) / steps;
+    out.push(samplePolyline(pts, lens, u));
+  }
+  return polyToSvgPath(out, false);
+}
+
+// ------------------------------------------------------------ Day 7 yolk sac belt (24 cells, 8 gold)
+// Actual belt in sacs.jpg (×1.2): roughly x 268..524, y 466..540 (slightly curved downward across center)
+export interface CellSlot {
+  x: number;
+  y: number;
+  r: number;
+  rot: number;
+  gold: boolean;
+  seed: number;
+}
+
+function scatterBelt24(): CellSlot[] {
+  const r = rng(7052010);
+  // Follow the painted Day 7.5 blood-island belt:
+  // 3 cells along the LEFT cut wall, 3 along the RIGHT cut wall,
+  // and 18 in two staggered shallow curves along the FAR wall (dipping downward in the center).
+  // None float in the open middle of the cavity above or below the belt.
+  const pts: [number, number][] = [
+    // Left cut wall (indices 0..2)
+    [261, 464], [261, 496], [261, 528],
+    // Right cut wall (indices 3..5)
+    [530, 464], [530, 496], [530, 528],
+    // Far wall upper shallow curve (indices 6..14)
+    ...Array.from({ length: 9 }, (_, k): [number, number] => {
+      const x = 292 + k * 26;
+      const u = (x - 396) / 104;
+      return [x, 486 + 14 * (1 - u * u)];
+    }),
+    // Far wall lower shallow curve, staggered (indices 15..23)
+    ...Array.from({ length: 9 }, (_, k): [number, number] => {
+      const x = 300 + k * 24;
+      const u = (x - 396) / 96;
+      return [x, 514 + 10 * (1 - u * u)];
+    }),
+  ];
+  // Scattered gold indices: exactly 8 of 24 (1 left wall, 1 right wall, 3 upper far wall, 3 lower far wall)
+  const goldIdx = new Set([1, 4, 7, 10, 13, 16, 19, 22]);
+  const slots = pts.map(([bx, by], i) => ({
+    x: bx,
+    y: by,
+    r: 8.6,
+    rot: (r() - 0.5) * 360,
+    gold: goldIdx.has(i),
+    seed: 100 + i * 17,
+  }));
+  assert(slots.length === 24, "BELT_24 must have 24 cells");
+  assert(slots.filter((c) => c.gold).length === 8, "BELT_24 must have 8 gold cells");
+  for (let i = 0; i < slots.length; i++) {
+    for (let j = i + 1; j < slots.length; j++) {
+      const d = Math.hypot(slots[i].x - slots[j].x, slots[i].y - slots[j].y);
+      assert(d >= 22.5, `BELT_24 overlap between ${i} and ${j}: dist=${d.toFixed(1)}`);
+    }
+  }
+  return slots;
+}
+export const BELT_24: CellSlot[] = scatterBelt24();
+
+// ------------------------------------------------------------ Day 9 rim close-up (24 cells, 8 gold)
+// Placed in sacs.jpg WORLD coordinates directly along the exact bottom arc of day9.sac_wall_middle
+// Center = (1308, 554.4), middle wall radius = 459.6 (geo.json × 1.2)
+// Single evenly spaced arc with generous gaps so no cells ever touch (24 clearly countable!)
+function buildRim24(): CellSlot[] {
+  const r = rng(95024);
+  const cx = DAY9_CENTER[0];
+  const cy = DAY9_CENTER[1];
+  const baseR = 459.6;
+  const out: CellSlot[] = [];
+  const goldIdx = new Set([2, 5, 8, 11, 13, 16, 19, 22]);
+  for (let i = 0; i < 24; i++) {
+    const t = i / 23;
+    const ang = Math.PI / 2 - 0.88 + t * 1.76;
+    out.push({
+      x: cx + Math.cos(ang) * baseR,
+      y: cy + Math.sin(ang) * baseR,
+      r: 10.5,
+      rot: r() * 360,
+      gold: goldIdx.has(i),
+      seed: 300 + i * 23,
+    });
+  }
+  assert(out.length === 24, "RIM_24 must have 24 cells");
+  assert(out.filter((c) => c.gold).length === 8, "RIM_24 must have 8 gold cells");
+  for (let i = 0; i < out.length; i++) {
+    for (let j = i + 1; j < out.length; j++) {
+      const d = Math.hypot(out[i].x - out[j].x, out[i].y - out[j].y);
+      assert(d >= 32, `RIM_24 too close between ${i} and ${j}: dist=${d.toFixed(1)}`);
+    }
+  }
+  return out;
+}
+export const RIM_24: CellSlot[] = buildRim24();
+
+// ------------------------------------------------------------ Adult brain 24 microglia (scattered, no overlaps)
+export interface MicroSlot {
+  x: number;
+  y: number;
+  size: number; // width in px (about 155..178 px)
+  rot: number;
+  gold: boolean;
+  seed: number;
+  order: number; // ring-counting order for gold ones (0..7)
+}
+
+function buildMicroglia24(): MicroSlot[] {
+  const r = rng(24816);
+  // 24 non-overlapping organic positions keeping:
+  // - top band y < 175 clear for "Adult brain: ?" / "Adult brain: about 1 in 3"
+  // - lower-left corner (x < 500, y > 610) clear for the yolk-sac 24-cell count badge
+  // - top-right corner clear for Hex mark
+  // - right/bottom safe inside margins
+  const coords: [number, number][] = [
+    // Upper band (y 225..355)
+    [250, 265], [455, 240], [670, 255], [895, 235], [1120, 260], [1345, 240], [1565, 265], [1745, 315],
+    // Mid-upper band (y 415..555)
+    [215, 465], [420, 440], [635, 450], [855, 430], [1075, 455], [1295, 435], [1510, 460], [1710, 515],
+    // Lower band (y 640..885, staying well right of x=650 so corner label never touches a cell!)
+    [705, 675], [910, 650], [1120, 675], [1340, 650], [1565, 670],
+    [775, 865], [1125, 880], [1485, 865],
+  ];
+  // Spread the 8 gold microglia nicely across the whole brain field (left, middle, right, top, bottom)
+  const goldOrderMap: Record<number, number> = {
+    1: 0,
+    4: 1,
+    6: 2,
+    8: 3,
+    11: 4,
+    14: 5,
+    18: 6,
+    22: 7,
+  };
+  const slots = coords.map(([bx, by], i) => {
+    const jx = (r() - 0.5) * 34;
+    const jy = (r() - 0.5) * 30;
+    const size = 158 + (r() - 0.5) * 16;
+    return {
+      x: Math.max(195, Math.min(1760, bx + jx)),
+      y: Math.max(225, Math.min(905, by + jy)),
+      size,
+      rot: (r() - 0.5) * 70,
+      gold: i in goldOrderMap,
+      seed: 500 + i * 31,
+      order: i in goldOrderMap ? goldOrderMap[i] : -1,
+    };
+  });
+  // Verify exact counts and zero overlaps
+  assert(slots.length === 24, "MICROGLIA_24 must have 24 cells");
+  assert(slots.filter((m) => m.gold).length === 8, "MICROGLIA_24 must have 8 gold cells");
+  for (let i = 0; i < slots.length; i++) {
+    for (let j = i + 1; j < slots.length; j++) {
+      const d = Math.hypot(slots[i].x - slots[j].x, slots[i].y - slots[j].y);
+      assert(d >= 135, `MICROGLIA_24 overlap between ${i} and ${j}: dist=${d.toFixed(1)}`);
+    }
+  }
+  return slots;
+}
+export const MICROGLIA_24: MicroSlot[] = buildMicroglia24();
+
+// Compact shifted-up coordinates for s09 (vessel occupies y 715..985)
+export const MICROGLIA_24_UPPER: MicroSlot[] = (() => {
+  const r = rng(90924);
+  const coords: [number, number][] = [
+    [220, 210], [435, 195], [660, 215], [885, 190], [1110, 215], [1335, 195], [1560, 210], [1748, 235],
+    [215, 385], [435, 365], [665, 390], [885, 360], [1115, 390], [1345, 365], [1555, 385], [1745, 405],
+    [295, 555], [515, 540], [740, 560], [965, 540], [1190, 560], [1415, 540], [1590, 568], [1758, 578],
+  ];
+  const slots = MICROGLIA_24.map((m, i) => ({
+    ...m,
+    x: coords[i][0] + (r() - 0.5) * 14,
+    y: coords[i][1] + (r() - 0.5) * 12,
+    size: 130 + (r() - 0.5) * 10,
+  }));
+  for (let i = 0; i < slots.length; i++) {
+    for (let j = i + 1; j < slots.length; j++) {
+      const d = Math.hypot(slots[i].x - slots[j].x, slots[i].y - slots[j].y);
+      assert(d >= 120, `MICROGLIA_24_UPPER overlap between ${i} and ${j}: dist=${d.toFixed(1)}`);
+    }
+  }
+  assert(slots.filter((m) => m.gold).length === 8, "MICROGLIA_24_UPPER must have 8 gold");
+  return slots;
+})();
+
+// ------------------------------------------------------------ Yolk-sac corner badge (24 tiny cells, 8 gold)
+function buildCorner24(): CellSlot[] {
+  const r = rng(67824);
+  // Loose organic disk cluster centered at (0, 0), radius ~128 px
+  const pts: [number, number][] = [];
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < 24; i++) {
+    const rad = Math.sqrt((i + 0.6) / 24) * 116;
+    const ang = i * golden + (r() - 0.5) * 0.25;
+    pts.push([Math.cos(ang) * rad * 1.12, Math.sin(ang) * rad * 0.88]);
+  }
+  const goldIdx = new Set([0, 3, 6, 9, 13, 16, 19, 22]);
+  const out = pts.map(([x, y], i) => ({
+    x,
+    y,
+    r: 13.5,
+    rot: r() * 360,
+    gold: goldIdx.has(i),
+    seed: 700 + i * 19,
+  }));
+  assert(out.length === 24, "CORNER_24 must have 24 cells");
+  assert(out.filter((c) => c.gold).length === 8, "CORNER_24 must have 8 gold cells");
+  return out;
+}
+export const CORNER_24: CellSlot[] = buildCorner24();
+
+// ------------------------------------------------------------ s10 loose matching arrangement (same offsets above & below)
+export const CLUSTER_24: MicroSlot[] = (() => {
+  const r = rng(10248);
+  // Scattered organic cloud centered at (0, 0), spanning ~780 wide × 310 tall — NO rows!
+  const pts: [number, number][] = [
+    [-340, -108], [-210, -124], [-80, -108], [52, -126], [186, -106], [318, -94],
+    [-368, -16], [-248, -28], [-126, -14], [-4, -26], [122, -10], [250, -24], [368, -4],
+    [-306, 72], [-182, 58], [-58, 76], [70, 62], [198, 70], [326, 80],
+    [-236, 146], [-102, 152], [32, 144], [164, 154], [286, 144],
+  ];
+  // Spread 8 gold cells well across the cloud
+  const goldIdx = new Set([1, 4, 7, 10, 14, 17, 20, 22]);
+  const out = pts.map(([bx, by], i) => ({
+    x: bx + (r() - 0.5) * 20,
+    y: by + (r() - 0.5) * 14,
+    size: 86 + (r() - 0.5) * 8,
+    rot: (r() - 0.5) * 60,
+    gold: goldIdx.has(i),
+    seed: 900 + i * 29,
+    order: i,
+  }));
+  // Check spacing so zero cells overlap
+  for (let i = 0; i < out.length; i++) {
+    for (let j = i + 1; j < out.length; j++) {
+      const d = Math.hypot(out[i].x - out[j].x, out[i].y - out[j].y);
+      assert(d >= 68, `CLUSTER_24 too close: ${i},${j} dist=${d.toFixed(1)}`);
+    }
+  }
+  assert(out.length === 24, "CLUSTER_24 must have 24 items");
+  assert(out.filter((c) => c.gold).length === 8, "CLUSTER_24 must have 8 gold items");
+  return out;
+})();
+
+// ===== parts.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { clamp, easeInOutCubic, progress, useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+import { CORNER_24, DAY7_MAX_X, DAY9_MIN_X, type Pt, assert } from "./geo";
+
+// ---------------------------------------------------------------- Palette (one color, one meaning)
+export const C = {
+  bg: "#13282F", // exact sampled dark watery teal background of sacs.jpg
+  bgDeep: "#0A1B20",
+  coral: "#E2705A", // born in the yolk sac
+  coralDark: "#8F392A",
+  coralLight: "#F6A694",
+  gold: "#F2C14E", // marked (always with gold ring!)
+  goldDark: "#946B13",
+  goldBright: "#FFE184",
+  blood: "#C9959A", // dull rose white blood cell
+  bloodDark: "#7C5256",
+  bloodNucleus: "#9D656C",
+  gray: "#8D9699", // microglia before answer / unmarked adult microglia
+  grayDark: "#525A5D",
+  cream: "#F5EEE0",
+  ink: "#F6F2E8",
+  shadow: "#06151A",
+  vesselWall: "#692E32",
+  vesselInner: "#3A181B",
+};
+
+export const FONT = "Inter, 'Avenir Next', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif";
+
+// ---------------------------------------------------------------- Motion helpers
+export const seg = (f: number, a: number, b: number) => easeInOutCubic(progress(f, a, Math.max(1, b - a)));
+export const lin = (f: number, a: number, b: number) => clamp((f - a) / Math.max(1, b - a));
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+/** Fade in over `d` frames starting at `a`, optionally fade out over `d` frames ending at `b + d`. */
+export const fade = (f: number, a: number, b = 1e9, d = 10) => clamp((f - a) / d) * clamp((b - f) / d);
+
+export type Cam = { s: number; fx: number; fy: number; tx: number; ty: number };
+export const cam = (s: number, fx: number, fy: number, tx = 960, ty = 540): Cam => ({ s, fx, fy, tx, ty });
+export const camMix = (a: Cam, b: Cam, t: number): Cam => ({
+  s: mix(a.s, b.s, t),
+  fx: mix(a.fx, b.fx, t),
+  fy: mix(a.fy, b.fy, t),
+  tx: mix(a.tx, b.tx, t),
+  ty: mix(a.ty, b.ty, t),
+});
+export const camTf = (c: Cam) => `translate(${c.tx.toFixed(2)} ${c.ty.toFixed(2)}) scale(${c.s.toFixed(4)}) translate(${(-c.fx).toFixed(2)} ${(-c.fy).toFixed(2)})`;
+export const toScreen = (c: Cam, p: Pt): Pt => [c.tx + (p[0] - c.fx) * c.s, c.ty + (p[1] - c.fy) * c.s];
+
+// ---------------------------------------------------------------- Stage
+export const Stage: React.FC<{ bg?: string; children?: React.ReactNode }> = ({ bg = C.bg, children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: bg, overflow: "hidden", fontFamily: FONT }}>
+    {children}
+  </AbsoluteFill>
+);
+
+// ---------------------------------------------------------------- Painted Tissue Ground (cropped piece of tissue.jpg)
+// Director's note 3: crop x 600..1300, y 470..860, enlarged ~2.7x, slightly blurred, quiet gray-pink ground
+// Tint rule: one multiply layer and one soft-light layer, at most 55% each.
+export const TissueGround: React.FC<{ opacity?: number; blur?: number; scale?: number; panX?: number; panY?: number }> = ({
+  opacity = 1,
+  blur = 6,
+  scale = 1,
+  panX = 0,
+  panY = 0,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  // Crop 700x390 → fill 1920x1080 (~2.74x × 2.77x) using uniform 2.77x
+  const w = 1920 * 2.77 * scale;
+  const h = 1080 * 2.77 * scale;
+  const left = -600 * 2.77 * scale + panX;
+  const top = -470 * 2.77 * scale + panY;
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", opacity, backgroundColor: "#544C4F" }}>
+      <Img
+        src={mediaSrc("tissue.jpg")}
+        style={{
+          position: "absolute",
+          left,
+          top,
+          width: w,
+          height: h,
+          maxWidth: "none",
+          filter: `blur(${blur}px) saturate(0.28) brightness(0.76)`,
+        }}
+      />
+      {/* One multiply layer <= 55% */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundColor: "#2C353B",
+          mixBlendMode: "multiply",
+          opacity: 0.48,
+        }}
+      />
+      {/* One soft-light layer <= 55% */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundColor: "#485156",
+          mixBlendMode: "soft-light",
+          opacity: 0.4,
+        }}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------- Strictly masked sacs.jpg (day7 OR day9, NEVER both)
+export const SacsPlateSvg: React.FC<{ which: "day7" | "day9"; idSuffix?: string }> = ({ which, idSuffix = "" }) => {
+  const { mediaSrc } = useScene();
+  const clipId = `sacs-clip-${which}-${idSuffix}`;
+  const maskId = `sacs-mask-${which}-${idSuffix}`;
+  const blurId = `sacs-mask-blur-${which}-${idSuffix}`;
+  return (
+    <g>
+      <defs>
+        <clipPath id={clipId}>
+          {which === "day7" ? (
+            <rect x={0} y={0} width={DAY7_MAX_X} height={1080} />
+          ) : (
+            <rect x={DAY9_MIN_X} y={0} width={1920 - DAY9_MIN_X} height={1080} />
+          )}
+        </clipPath>
+        {which === "day7" ? (
+          <>
+            <filter id={blurId} x="-40%" y="-20%" width="180%" height="140%">
+              <feGaussianBlur stdDeviation="20" />
+            </filter>
+            <mask id={maskId}>
+              <rect x={0} y={0} width={DAY7_MAX_X} height={1080} fill="black" />
+              {/* Feathered capsule snug around the Day 7.5 egg cylinder (x 240..550, y 99..923) */}
+              <rect
+                x={226}
+                y={88}
+                width={338}
+                height={850}
+                rx={169}
+                ry={196}
+                fill="white"
+                filter={`url(#${blurId})`}
+              />
+            </mask>
+          </>
+        ) : (
+          <>
+            <filter id={blurId} x="-25%" y="-25%" width="150%" height="150%">
+              <feGaussianBlur stdDeviation="20" />
+            </filter>
+            <mask id={maskId}>
+              <rect x={DAY9_MIN_X} y={0} width={1920 - DAY9_MIN_X} height={1080} fill="black" />
+              {/* Feathered ellipse snug around the Day 9.5 yolk sac + placenta cap */}
+              <g filter={`url(#${blurId})`}>
+                <ellipse cx={1308} cy={558} rx={526} ry={496} fill="white" />
+                <ellipse cx={1308} cy={72} rx={248} ry={62} fill="white" />
+              </g>
+            </mask>
+          </>
+        )}
+      </defs>
+      <g clipPath={`url(#${clipId})`} mask={`url(#${maskId})`}>
+        <SvgImg href={mediaSrc("sacs.jpg")} x={0} y={0} width={1920} height={1080} />
+      </g>
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- Shading-preserving SVG color filters for microglia.png
+// Keeps painted edges, highlights, and nucleus completely crisp and visible!
+export const MicrogliaFilterDefs: React.FC = () => (
+  <defs>
+    {/* Quiet neutral gray (before answer / unmarked adult microglia) */}
+    <filter id="mg-gray" colorInterpolationFilters="sRGB">
+      <feColorMatrix type="saturate" values="0.18" result="desat" />
+      <feComponentTransfer in="desat">
+        <feFuncR type="linear" slope="0.82" intercept="0.02" />
+        <feFuncG type="linear" slope="0.85" intercept="0.03" />
+        <feFuncB type="linear" slope="0.86" intercept="0.04" />
+      </feComponentTransfer>
+    </filter>
+    {/* Born in yolk sac: warm coral tint preserving painted shading & nucleus */}
+    <filter id="mg-coral" colorInterpolationFilters="sRGB">
+      <feColorMatrix
+        type="matrix"
+        values="
+          1.05 0.10 0.00 0 0.06
+          0.12 0.56 0.04 0 -0.02
+          0.08 0.04 0.44 0 -0.03
+          0    0    0    1  0"
+      />
+    </filter>
+    {/* Marked: bright warm gold tint preserving painted shading & nucleus */}
+    <filter id="mg-gold" colorInterpolationFilters="sRGB">
+      <feColorMatrix
+        type="matrix"
+        values="
+          1.12 0.18 0.00 0 0.06
+          0.18 0.88 0.02 0 0.01
+          0.02 0.02 0.30 0 -0.03
+          0    0    0    1  0"
+      />
+    </filter>
+  </defs>
+);
+
+export type MgState = "gray" | "coral" | "gold";
+
+/** Painted microglia cutout inside SVG, centered at (cx, cy), width `size` px.
+ *  Never stretched (ratio 390/452 preserved).
+ *  Supports smooth color blend between coral→gray (or gray→coral) via `coralMix` without losing shading or nucleus!
+ */
+export const MicrogliaNode: React.FC<{
+  cx: number;
+  cy: number;
+  size: number;
+  rot?: number;
+  state: MgState;
+  ring?: number; // 0..1 gold ring visibility
+  sweep?: number; // 0..1 counting ring progress
+  sweepScale?: number; // radius multiplier for sweep ring
+  sweepStroke?: number; // stroke width multiplier for sweep ring
+  pulse?: number; // 0..1 expanding confirmation ring (0 or 1 = hidden)
+  opacity?: number;
+  coralToGray?: number; // 0 = coral, 1 = gray (used in s08 on "found")
+  filterId?: string;
+  breathe?: number; // subtle scale factor e.g. 0.985..1.015
+  dataCounted?: string;
+  showDashedEdge?: boolean;
+}> = ({
+  cx,
+  cy,
+  size,
+  rot = 0,
+  state,
+  ring = state === "gold" ? 1 : 0,
+  sweep = 0,
+  sweepScale = 0.29,
+  sweepStroke = 0.026,
+  pulse = 0,
+  opacity = 1,
+  coralToGray,
+  breathe = 1,
+  dataCounted,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  const w = size;
+  const h = (size * 452) / 390;
+  // Slightly keep cutout enlargement <= 1.9x (390 * 1.9 = 741)
+  assert(w <= 741.5, `microglia.png enlarged past 1.9x: ${w.toFixed(1)}`);
+
+  const baseFilter = state === "gold" ? "url(#mg-gold)" : state === "coral" ? "url(#mg-coral)" : "url(#mg-gray)";
+
+  return (
+    <g
+      data-counted={dataCounted}
+      transform={`translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${breathe.toFixed(4)})`}
+      opacity={opacity}
+    >
+      {/* No hard oval shadow halo behind soma — painted microglia already has its own translucent form */}
+
+      {/* Base painted microglia */}
+      {coralToGray !== undefined && state === "coral" ? (
+        <>
+          <SvgImg
+            href={mediaSrc("microglia.png")}
+            x={-w / 2}
+            y={-h / 2}
+            width={w}
+            height={h}
+            filter="url(#mg-coral)"
+            opacity={1 - coralToGray}
+          />
+          <SvgImg
+            href={mediaSrc("microglia.png")}
+            x={-w / 2}
+            y={-h / 2}
+            width={w}
+            height={h}
+            filter="url(#mg-gray)"
+            opacity={coralToGray}
+          />
+        </>
+      ) : (
+        <SvgImg href={mediaSrc("microglia.png")} x={-w / 2} y={-h / 2} width={w} height={h} filter={baseFilter} />
+      )}
+
+      {/* Bright gold soma ring for marked cells (only gold cells carry this ring!) */}
+      {ring > 0.01 ? (
+        <circle
+          cx={0}
+          cy={h * 0.015}
+          r={Math.max(14, w * 0.165)}
+          fill="none"
+          stroke={C.gold}
+          strokeWidth={Math.max(3, w * 0.028)}
+          opacity={ring}
+        />
+      ) : null}
+
+      {/* Fine counting sweep ring (s05 & s08) */}
+      {sweep > 0.005 ? (
+        <circle
+          cx={0}
+          cy={h * 0.015}
+          r={Math.max(24, w * sweepScale)}
+          fill="none"
+          stroke={C.goldBright}
+          strokeWidth={Math.max(3.5, w * sweepStroke)}
+          strokeLinecap="round"
+          pathLength={100}
+          strokeDasharray={`${Math.min(100, sweep * 100)} 110`}
+          transform={`rotate(-90 0 ${(h * 0.015).toFixed(1)})`}
+          opacity={0.95}
+        />
+      ) : null}
+
+      {/* Expanding confirmation pulse ring */}
+      {pulse > 0.01 && pulse < 0.99 ? (
+        <circle
+          cx={0}
+          cy={h * 0.015}
+          r={Math.max(24, w * sweepScale) + pulse * w * 0.24}
+          fill="none"
+          stroke={C.goldBright}
+          strokeWidth={Math.max(3, w * 0.036 * (1 - pulse * 0.65))}
+          opacity={(1 - pulse) * 0.9}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- Moist Painted-Style Cell (coral / gold / blood WBC)
+export const CellCircle: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  kind: "coral" | "gold" | "blood" | "blood-gold";
+  opacity?: number;
+  ring?: number; // gold ring visibility
+  sweep?: number; // counting ring progress 0..1
+  sweepScale?: number;
+  sweepStroke?: number;
+  pulse?: number; // 0..1 expanding confirmation ring (0 or 1 = hidden)
+  dashedEdge?: boolean; // for s10 half-clear dashed coral overlay
+  squashX?: number;
+  squashY?: number;
+  rot?: number;
+  paleOutline?: boolean;
+  dataCounted?: string;
+}> = ({
+  cx,
+  cy,
+  r,
+  kind,
+  opacity = 1,
+  ring,
+  sweep = 0,
+  sweepScale = 1.52,
+  sweepStroke = 0.15,
+  pulse = 0,
+  dashedEdge = false,
+  squashX = 1,
+  squashY = 1,
+  rot = 0,
+  paleOutline = false,
+  dataCounted,
+}) => {
+  if (opacity <= 0.005) return null;
+  const isGold = kind === "gold" || kind === "blood-gold";
+  const showRing = ring !== undefined ? ring : isGold ? 1 : 0;
+
+  const fill =
+    kind === "gold" || kind === "blood-gold"
+      ? C.gold
+      : kind === "coral"
+      ? C.coral
+      : C.blood;
+  const stroke =
+    kind === "gold" || kind === "blood-gold"
+      ? C.goldDark
+      : kind === "coral"
+      ? C.coralDark
+      : C.bloodDark;
+  const nucleus =
+    kind === "gold" || kind === "blood-gold"
+      ? "#B8851B"
+      : kind === "coral"
+      ? "#A34131"
+      : C.bloodNucleus;
+
+  return (
+    <g
+      data-counted={dataCounted}
+      transform={`translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${squashX.toFixed(3)} ${squashY.toFixed(3)})`}
+      opacity={opacity}
+    >
+      {/* Subtle grounded shadow */}
+      <circle cx={r * 0.08} cy={r * 0.14} r={r * 0.96} fill={C.shadow} opacity={dashedEdge ? 0.08 : 0.28} />
+      {/* Main cell body */}
+      <circle
+        cx={0}
+        cy={0}
+        r={r}
+        fill={fill}
+        stroke={dashedEdge ? C.coral : stroke}
+        strokeWidth={Math.max(2, r * (dashedEdge ? 0.14 : 0.11))}
+        strokeDasharray={dashedEdge ? `${Math.max(4, r * 0.38)} ${Math.max(3, r * 0.26)}` : undefined}
+      />
+      {/* Nucleus (slightly offset, softer for dashed overlay) */}
+      <circle
+        cx={r * 0.06}
+        cy={r * 0.06}
+        r={r * (kind === "blood" || kind === "blood-gold" ? 0.44 : 0.38)}
+        fill={nucleus}
+        opacity={dashedEdge ? 0.35 : 0.72}
+      />
+      {/* Upper-left moist highlight matching studio direction */}
+      {!dashedEdge ? (
+        <ellipse
+          cx={-r * 0.28}
+          cy={-r * 0.3}
+          rx={r * 0.26}
+          ry={r * 0.15}
+          transform={`rotate(-32 ${(-r * 0.28).toFixed(1)} ${(-r * 0.3).toFixed(1)})`}
+          fill="#FFFFFF"
+          opacity={0.38}
+        />
+      ) : null}
+      {/* Crisp bright gold ring (ONLY on marked cells!) */}
+      {showRing > 0.01 ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={r * 1.18}
+          fill="none"
+          stroke={C.gold}
+          strokeWidth={Math.max(2.5, r * 0.16)}
+          opacity={showRing}
+        />
+      ) : null}
+      {/* Thin pale outline so traveling cells stand out cleanly against red vessels */}
+      {paleOutline ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={showRing > 0.01 ? r * 1.3 : r * 1.11}
+          fill="none"
+          stroke="#FFF9EC"
+          strokeWidth={Math.max(2, r * 0.13)}
+          opacity={0.95}
+        />
+      ) : null}
+      {/* Counting sweep ring (s05) */}
+      {sweep > 0.005 ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={r * sweepScale}
+          fill="none"
+          stroke={C.goldBright}
+          strokeWidth={Math.max(3, r * sweepStroke)}
+          strokeLinecap="round"
+          pathLength={100}
+          strokeDasharray={`${Math.min(100, sweep * 100)} 110`}
+          transform="rotate(-90)"
+          opacity={0.95}
+        />
+      ) : null}
+      {/* Expanding confirmation pulse ring */}
+      {pulse > 0.01 && pulse < 0.99 ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={r * sweepScale + pulse * r * 1.15}
+          fill="none"
+          stroke={C.goldBright}
+          strokeWidth={Math.max(2.5, r * 0.24 * (1 - pulse * 0.65))}
+          opacity={(1 - pulse) * 0.92}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- Round Window (for s02 and s12)
+export const RoundWindow: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  opacity?: number;
+  ringColor?: string;
+  children: React.ReactNode;
+}> = ({ cx, cy, r, opacity = 1, ringColor = "#4A6E76", children }) => {
+  if (opacity <= 0.005 || r < 4) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - r,
+        top: cy - r,
+        width: 2 * r,
+        height: 2 * r,
+        borderRadius: "50%",
+        overflow: "hidden",
+        opacity,
+        boxShadow: "0 12px 34px rgba(3, 12, 16, 0.55)",
+        border: `5px solid ${ringColor}`,
+        boxSizing: "border-box",
+        backgroundColor: C.bgDeep,
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------- Labels (outside camera, >= 46 px; 38 px source line)
+export const Label: React.FC<{
+  x: number;
+  y: number;
+  text: string;
+  show: number;
+  size?: number;
+  align?: "left" | "center" | "right";
+  fixed?: string;
+  leader?: { from: Pt; to: Pt }; // leader line drawn separately so it starts clear of letters
+  bg?: boolean; // clean subtle dark pill only when sitting on painted detail
+}> = ({ x, y, text, show, size = 46, align = "left", fixed, leader, bg = false }) => {
+  if (show <= 0.01) return null;
+  const transform =
+    align === "center" ? "translateX(-50%)" : align === "right" ? "translateX(-100%)" : undefined;
+  return (
+    <>
+      {leader ? (
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: show }}
+        >
+          <line
+            x1={leader.from[0]}
+            y1={leader.from[1]}
+            x2={leader.to[0]}
+            y2={leader.to[1]}
+            stroke={C.shadow}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+          <line
+            x1={leader.from[0]}
+            y1={leader.from[1]}
+            x2={leader.to[0]}
+            y2={leader.to[1]}
+            stroke={C.ink}
+            strokeWidth={2.5}
+            strokeLinecap="round"
+          />
+          <circle cx={leader.to[0]} cy={leader.to[1]} r={7} fill={C.ink} stroke={C.shadow} strokeWidth={2.5} />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixed}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform,
+          fontFamily: FONT,
+          fontSize: size,
+          fontWeight: 600,
+          lineHeight: 1.15,
+          letterSpacing: "-0.01em",
+          color: C.ink,
+          whiteSpace: "nowrap",
+          opacity: show,
+          textAlign: align,
+          padding: bg ? "6px 18px" : undefined,
+          borderRadius: bg ? 12 : undefined,
+          backgroundColor: bg ? "rgba(9, 25, 31, 0.78)" : undefined,
+          textShadow: bg ? undefined : "0 2px 10px rgba(4, 14, 18, 0.95), 0 0 3px rgba(4, 14, 18, 0.9)",
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+// ---------------------------------------------------------------- Question Mark Disc (matches s02/s09/s12)
+export const DiscQ: React.FC<{ cx: number; cy: number; r?: number; opacity: number; strike?: number }> = ({
+  cx,
+  cy,
+  r = 34,
+  opacity,
+  strike = 0,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - r,
+        top: cy - r,
+        width: 2 * r,
+        height: 2 * r,
+        borderRadius: "50%",
+        backgroundColor: "rgba(9, 27, 33, 0.9)",
+        border: `4px solid ${C.cream}`,
+        boxSizing: "border-box",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        color: C.cream,
+        fontSize: Math.round(r * 1.25),
+        fontWeight: 700,
+        opacity,
+        transform: `scale(${0.75 + 0.25 * opacity})`,
+        pointerEvents: "none",
+      }}
+    >
+      ?
+      {strike > 0.01 ? (
+        <svg width={2 * r} height={2 * r} style={{ position: "absolute", inset: -4 }}>
+          <line
+            x1={r * 0.45}
+            y1={r * 1.55}
+            x2={r * 0.45 + r * 1.1 * strike}
+            y2={r * 1.55 - r * 1.1 * strike}
+            stroke={C.coral}
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------- Yolk-Sac Corner Count (s06, s07_hold, s08 ONLY)
+export const YolkSacCorner: React.FC<{ opacity: number; sec?: number }> = ({ opacity, sec = 0 }) => {
+  if (opacity <= 0.01) return null;
+  // Center of the 24 tiny cells in lower-left quiet zone
+  const cx = 276;
+  const cy = 838;
+  assert(CORNER_24.filter((c) => c.gold).length * 3 === CORNER_24.length, "Corner count must be 1 in 3");
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        {/* Quiet translucent painted-style rimmed oval dish */}
+        <ellipse
+          cx={cx}
+          cy={cy}
+          rx={162}
+          ry={130}
+          fill="#0C2229"
+          fillOpacity={0.86}
+          stroke="#4F6B6F"
+          strokeWidth={4}
+        />
+        {CORNER_24.map((c, i) => {
+          const dx = Math.sin(sec * 0.9 + c.seed) * 1.2;
+          const dy = Math.cos(sec * 0.8 + c.seed) * 1.2;
+          return (
+            <CellCircle
+              key={i}
+              cx={cx + c.x + dx}
+              cy={cy + c.y + dy}
+              r={c.r}
+              kind={c.gold ? "gold" : "coral"}
+            />
+          );
+        })}
+      </svg>
+      <Label
+        x={96}
+        y={628}
+        text="Yolk sac: about 1 in 3"
+        size={46}
+        align="left"
+        show={1}
+        fixed="spoken fraction matching 8 of 24"
+        bg
+      />
+    </div>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, CountdownRing, Img, easeInOutCubic, useScene, type SceneMap } from "../../engine/src";
+import {
+  BELT_24,
+  CLUSTER_24,
+  CORNER_24,
+  DAY7_CENTER,
+  DAY9_BRAIN_TARGET,
+  DAY9_CENTER,
+  DAY9_HEART,
+  MICROGLIA_24,
+  MICROGLIA_24_UPPER,
+  RIM_24,
+  ROUTE_HEART_U,
+  ROUTE_SAC_TO_BRAIN,
+  assert,
+  polyPartialPath,
+  polyToSvgPath,
+  rng,
+  routeAt,
+  type Pt,
+} from "./geo";
+import {
+  C,
+  type Cam,
+  CellCircle,
+  DiscQ,
+  Label,
+  MicrogliaFilterDefs,
+  MicrogliaNode,
+  RoundWindow,
+  SacsPlateSvg,
+  Stage,
+  TissueGround,
+  YolkSacCorner,
+  cam,
+  camMix,
+  camTf,
+  fade,
+  lin,
+  mix,
+  seg,
+  toScreen,
+} from "./parts";
+
+// ---------------------------------------------------------------- Shared cameras for seamless scene handoffs
+const S07A_END_CAM: Cam = cam(1.26, 1085, 625, 960, 560);
+const S07B_HEAD_CAM: Cam = cam(2.32, 1285, 405, 960, 540);
+
+// Six cells spread cleanly along the curved Day 9.5 yolk-sac wall near the stalk mouth (2 gold, 4 coral)
+// Radius r=23 world px -> ~58 px diameter at S07A_END_CAM (1.26x), zero overlap even with gold rings (gap >= 9 world px)
+const S07A_WALL_R = 459.6;
+const S07A_WALL_ANGS = [2.59, 2.725, 2.86, 2.995, 3.13, 3.265];
+const S07A_WALL_SLOTS: { pt: Pt; ang: number }[] = S07A_WALL_ANGS.map((ang) => ({
+  ang,
+  pt: [DAY9_CENTER[0] + Math.cos(ang) * S07A_WALL_R, DAY9_CENTER[1] + Math.sin(ang) * S07A_WALL_R],
+}));
+for (let i = 0; i < S07A_WALL_SLOTS.length; i++) {
+  for (let j = i + 1; j < S07A_WALL_SLOTS.length; j++) {
+    const d = Math.hypot(
+      S07A_WALL_SLOTS[i].pt[0] - S07A_WALL_SLOTS[j].pt[0],
+      S07A_WALL_SLOTS[i].pt[1] - S07A_WALL_SLOTS[j].pt[1]
+    );
+    assert(d >= 58, `S07A_WALL_SLOTS too close: ${i},${j} dist=${d.toFixed(1)}`);
+  }
+}
+
+// Six clusters strictly INSIDE the Day 9.5 lavender neural tube from the front tip to the hindbrain
+// (2 gold clusters -> 4 -> 8 gold!). Every daughter coordinate lies on the sampled neural-tube centerline
+// (none in the eye, pharyngeal arches, or face), derived bottom-up so 6 parents sit at the centroids
+// of their 12 children, which sit at the centroids of their 24 daughters.
+interface HeadCluster {
+  gold: boolean;
+  stagger: number;
+  seed: number;
+  daughters: [Pt, Pt, Pt, Pt]; // [pair0A, pair0B, pair1A, pair1B]
+}
+const S07B_HEAD_TREE: HeadCluster[] = [
+  // 0: coral — ventral forebrain
+  {
+    gold: false,
+    stagger: 0.0,
+    seed: 11,
+    daughters: [
+      [1097, 523],
+      [1090, 495],
+      [1086, 467],
+      [1091, 439],
+    ],
+  },
+  // 1: GOLD — upper forebrain arch
+  {
+    gold: true,
+    stagger: 0.04,
+    seed: 22,
+    daughters: [
+      [1102, 412],
+      [1115, 387],
+      [1132, 364],
+      [1151, 343],
+    ],
+  },
+  // 2: coral — forebrain/midbrain curve
+  {
+    gold: false,
+    stagger: 0.08,
+    seed: 33,
+    daughters: [
+      [1175, 327],
+      [1200, 314],
+      [1227, 304],
+      [1255, 299],
+    ],
+  },
+  // 3: coral — midbrain crown
+  {
+    gold: false,
+    stagger: 0.12,
+    seed: 44,
+    daughters: [
+      [1284, 297],
+      [1312, 300],
+      [1340, 307],
+      [1366, 319],
+    ],
+  },
+  // 4: GOLD — midbrain/hindbrain arch
+  {
+    gold: true,
+    stagger: 0.16,
+    seed: 55,
+    daughters: [
+      [1390, 334],
+      [1412, 352],
+      [1431, 374],
+      [1446, 398],
+    ],
+  },
+  // 5: coral — hindbrain
+  {
+    gold: false,
+    stagger: 0.2,
+    seed: 66,
+    daughters: [
+      [1461, 422],
+      [1473, 448],
+      [1482, 475],
+      [1490, 503],
+    ],
+  },
+];
+
+const midPt = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+
+const SIX_ORDER: { gold: boolean; stagger: number; headCenter: Pt; pairCenters: [Pt, Pt]; seed: number }[] = S07B_HEAD_TREE.map((c) => {
+  const p0 = midPt(c.daughters[0], c.daughters[1]);
+  const p1 = midPt(c.daughters[2], c.daughters[3]);
+  return {
+    gold: c.gold,
+    stagger: c.stagger,
+    headCenter: midPt(p0, p1),
+    pairCenters: [p0, p1],
+    seed: c.seed,
+  };
+});
+
+// Assert exact counts and zero overlaps for 6, 12, and 24 in the head
+assert(SIX_ORDER.length === 6 && SIX_ORDER.filter((c) => c.gold).length === 2, "SIX_ORDER must be 2 gold + 4 coral");
+{
+  const all12 = SIX_ORDER.flatMap((c) => c.pairCenters);
+  const all24 = S07B_HEAD_TREE.flatMap((c) => c.daughters);
+  assert(all12.length === 12 && all24.length === 24, "s07b head tree must have 12 and 24 slots");
+  for (let i = 0; i < all24.length; i++) {
+    for (let j = i + 1; j < all24.length; j++) {
+      const d = Math.hypot(all24[i][0] - all24[j][0], all24[i][1] - all24[j][1]);
+      assert(d >= 26, `s07b 24-cell overlap between ${i} and ${j}: dist=${d.toFixed(1)}`);
+    }
+  }
+}
+
+// Compute each cell's ending position in s07a (shared seamlessly with s07b frame 0)
+function s07aCellPos(i: number, nudge: number): Pt {
+  const slot = S07A_WALL_SLOTS[i];
+  const mouthAng = 2.89; // right at the stalk mouth along the wall
+  const curAng = mix(slot.ang, mix(slot.ang, mouthAng, 0.22), nudge);
+  return [DAY9_CENTER[0] + Math.cos(curAng) * S07A_WALL_R, DAY9_CENTER[1] + Math.sin(curAng) * S07A_WALL_R];
+}
+
+// Deterministic white blood cells for s09 (always 24 in vessel, 1 gold)
+// Staggered vertically across 3 clear lanes so cells stay distinct and readable
+const BLOOD_24 = (() => {
+  const r = rng(9241);
+  const lanes = [792, 850, 908];
+  const out = Array.from({ length: 24 }, (_, i) => ({
+    baseU: i / 24,
+    laneY: lanes[i % 3] + (r() - 0.5) * 10,
+    rad: 24 + (r() - 0.5) * 2.5,
+    speed: 0.052,
+    gold: i === 10, // exactly 1 of 24 is gold!
+    phase: r() * Math.PI * 2,
+  }));
+  assert(out.length === 24 && out.filter((b) => b.gold).length === 1, "BLOOD_24 must be 1 gold of 24");
+  return out;
+})();
+
+// Blood cells streaming in s02 left round window
+const S02_BLOOD = (() => {
+  const r = rng(2021);
+  return Array.from({ length: 16 }, (_, i) => ({
+    baseU: i / 16 + (r() - 0.5) * 0.02,
+    y: 250 + ((i % 3) - 1) * 46 + (r() - 0.5) * 18,
+    rad: 20 + (r() - 0.5) * 3,
+    phase: r() * Math.PI * 2,
+  }));
+})();
+
+// Helper for a smooth horizontal dashed path
+function quadPath(p0: Pt, cp: Pt, p1: Pt): string {
+  return `M ${p0[0].toFixed(1)} ${p0[1].toFixed(1)} Q ${cp[0].toFixed(1)} ${cp[1].toFixed(1)} ${p1[0].toFixed(1)} ${p1[1].toFixed(1)}`;
+}
+function quadAt(p0: Pt, cp: Pt, p1: Pt, t: number): Pt {
+  const mt = 1 - t;
+  return [
+    mt * mt * p0[0] + 2 * mt * t * cp[0] + t * t * p1[0],
+    mt * mt * p0[1] + 2 * mt * t * cp[1] + t * t * p1[1],
+  ];
+}
+
+// ================================================================ s01: Opening hook
+const s01: React.FC = () => {
+  const { frame, at, sec, durationInFrames } = useScene();
+  const fMicro = at("microglia");
+  const fAdult = at("adult");
+  const fShape = at("shape");
+  const fPast = at("past");
+  const fProve = at("prove");
+
+  const zoom = mix(0.95, 1.12, seg(frame, 0, durationInFrames));
+  const settle = seg(frame, 0, 32);
+  const rot = Math.sin(sec * 0.55) * 3.2;
+  const qShow = seg(frame, fPast - 10, fPast + 22);
+  const shapeHalo = fade(frame, fShape - 6, fPast + 6, 12);
+  const originArcs = seg(frame, fProve - 8, fProve + 24);
+  const feel = seg(frame, fMicro, fMicro + 32);
+
+  return (
+    <Stage bg="#242C30">
+      <TissueGround blur={7} scale={mix(1.0, 1.09, seg(frame, 0, durationInFrames))} panX={-24 * seg(frame, 0, durationInFrames)} />
+
+      {/* Out-of-focus question mark behind the hero microglial cell */}
+      <div
+        style={{
+          position: "absolute",
+          left: 1120,
+          top: 155,
+          fontSize: 640,
+          fontWeight: 700,
+          lineHeight: 1,
+          color: C.cream,
+          opacity: 0.24 * qShow,
+          filter: "blur(6px)",
+          transform: `translate(-50%, 0) scale(${mix(0.92, 1.0, qShow)})`,
+          pointerEvents: "none",
+        }}
+      >
+        ?
+      </div>
+
+      {/* Main SVG layer */}
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        <MicrogliaFilterDefs />
+
+        {/* Subtle ghostly dashed origin hints behind cell on "prove" (no answer given!) */}
+        {originArcs > 0.01 ? (
+          <g opacity={originArcs * 0.45}>
+            <path
+              d="M 280 780 Q 520 680 720 600"
+              fill="none"
+              stroke={C.cream}
+              strokeWidth={5}
+              strokeDasharray="14 14"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 1640 760 Q 1400 680 1190 600"
+              fill="none"
+              stroke={C.cream}
+              strokeWidth={5}
+              strokeDasharray="14 14"
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Subtle silhouette emphasis ring on "shape" */}
+        {shapeHalo > 0.01 ? (
+          <circle
+            cx={940}
+            cy={535}
+            r={mix(235, 315, seg(frame, fShape, fShape + 30))}
+            fill="none"
+            stroke={C.cream}
+            strokeWidth={4}
+            strokeDasharray="16 14"
+            opacity={shapeHalo * 0.42}
+          />
+        ) : null}
+
+        {/* Hero microglial cell (scale <= 1.9x: max 741px) */}
+        <g transform={`translate(940 535) scale(${(zoom * mix(0.86, 1, settle)).toFixed(4)}) translate(-940 -535)`}>
+          <MicrogliaNode
+            cx={940}
+            cy={535}
+            size={610}
+            rot={rot + (frame >= fAdult ? (frame - fAdult) * 0.02 : 0)}
+            state="gray"
+            breathe={1 + Math.sin(sec * 1.1) * 0.014 + feel * 0.02}
+            opacity={mix(0.35, 1, settle)}
+          />
+        </g>
+      </svg>
+
+      {/* Only approved label: "Microglia" */}
+      <Label
+        x={280}
+        y={235}
+        text="Microglia"
+        size={52}
+        show={fade(frame, fMicro, durationInFrames + 20, 12)}
+        leader={{ from: [530, 268], to: [770, 395] }}
+        bg
+      />
+    </Stage>
+  );
+};
+
+// ================================================================ title_card (engine brand card)
+const title_card: React.FC = () => <BrandTitle />;
+
+// ================================================================ s02: Two candidate origins
+const s02: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fBlood = at("blood");
+  const fMarrow = at("bone marrow");
+  const fImmune = at("immune cells");
+  const fEarlier = at("earlier");
+  const fYolk = at("yolk sac");
+  const fThinBag = at("thin bag");
+  const fWraps = at("wraps");
+  const fFirstBlood = at("first blood");
+
+  const leftOpen = seg(frame, 0, 26);
+  const rightOpen = seg(frame, fEarlier - 10, fYolk + 8);
+  const leftPathP = seg(frame, fMarrow, fImmune + 14);
+  const rightPathP = seg(frame, fYolk, fFirstBlood + 10);
+  const bagHighlight = fade(frame, fThinBag - 6, fFirstBlood + 60, 14) * seg(frame, fThinBag, fWraps + 12);
+
+  const LW = { cx: 380, cy: 485, r: 235 };
+  const RW = { cx: 1540, cy: 485, r: 235 };
+  const MG_POS: Pt = [960, 520];
+
+  const leftP0: Pt = [LW.cx + LW.r + 6, LW.cy + 10];
+  const leftCp: Pt = [700, 440];
+  const leftP1: Pt = [835, 495];
+
+  const rightP0: Pt = [RW.cx - RW.r - 6, RW.cy + 10];
+  const rightCp: Pt = [1220, 440];
+  const rightP1: Pt = [1085, 495];
+
+  // 3 small cells leave each side halfway along the dashed path
+  const leftTravel = seg(frame, fImmune - 16, fImmune + 38);
+  const rightTravel = seg(frame, fFirstBlood - 16, fFirstBlood + 42);
+
+  return (
+    <Stage>
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        <MicrogliaFilterDefs />
+
+        {/* Left dashed path (stops halfway with ?) */}
+        {leftPathP > 0.01 ? (
+          <path
+            d={quadPath(leftP0, leftCp, leftP1)}
+            fill="none"
+            stroke={C.blood}
+            strokeWidth={6}
+            strokeDasharray="16 14"
+            strokeLinecap="round"
+            pathLength={100}
+            strokeDashoffset={100 * (1 - leftPathP)}
+            opacity={0.85}
+          />
+        ) : null}
+
+        {/* Right dashed path (stops halfway with ?) */}
+        {rightPathP > 0.01 ? (
+          <path
+            d={quadPath(rightP0, rightCp, rightP1)}
+            fill="none"
+            stroke={C.coral}
+            strokeWidth={6}
+            strokeDasharray="16 14"
+            strokeLinecap="round"
+            pathLength={100}
+            strokeDashoffset={100 * (1 - rightPathP)}
+            opacity={0.9}
+          />
+        ) : null}
+
+        {/* 3 small blood cells setting out halfway */}
+        {[0, 1, 2].map((i) => {
+          const u = Math.min(0.68, Math.max(0, leftTravel * 0.72 - i * 0.19));
+          if (leftTravel <= 0.01 || u <= 0.01) return null;
+          const p = quadAt(leftP0, leftCp, leftP1, u);
+          return <CellCircle key={`l${i}`} cx={p[0]} cy={p[1] + (i - 1) * 4} r={14} kind="blood" opacity={Math.min(1, u * 5)} />;
+        })}
+
+        {/* 3 small coral yolk-sac cells setting out halfway */}
+        {[0, 1, 2].map((i) => {
+          const u = Math.min(0.68, Math.max(0, rightTravel * 0.72 - i * 0.19));
+          if (rightTravel <= 0.01 || u <= 0.01) return null;
+          const p = quadAt(rightP0, rightCp, rightP1, u);
+          return <CellCircle key={`r${i}`} cx={p[0]} cy={p[1] + (i - 1) * 4} r={15} kind="coral" opacity={Math.min(1, u * 5)} />;
+        })}
+
+        {/* Center gray microglial cell */}
+        <MicrogliaNode
+          cx={MG_POS[0]}
+          cy={MG_POS[1]}
+          size={285}
+          rot={Math.sin(sec * 0.5) * 2.5}
+          state="gray"
+          breathe={1 + Math.sin(sec * 1.0) * 0.015}
+        />
+      </svg>
+
+      {/* Left round window: blood vessel with streaming pale-rose WBCs */}
+      <RoundWindow cx={LW.cx} cy={LW.cy} r={LW.r * mix(0.25, 1, leftOpen)} opacity={leftOpen} ringColor="#7F4C50">
+        <svg width={500} height={500} viewBox="0 0 500 500" style={{ position: "absolute", left: -15, top: -15 }}>
+          <rect x={0} y={0} width={500} height={500} fill="#1A0E10" />
+          {/* Vessel walls top & bottom */}
+          <rect x={0} y={132} width={500} height={236} fill={C.vesselInner} />
+          <rect x={0} y={108} width={500} height={28} fill={C.vesselWall} />
+          <rect x={0} y={364} width={500} height={28} fill={C.vesselWall} />
+          <line x1={0} y1={136} x2={500} y2={136} stroke="#9B555B" strokeWidth={4} />
+          <line x1={0} y1={364} x2={500} y2={364} stroke="#9B555B" strokeWidth={4} />
+          {/* Streaming blood cells */}
+          {S02_BLOOD.map((b, i) => {
+            const speedBoost = frame >= fBlood ? 0.14 : 0.08;
+            const u = ((b.baseU + sec * speedBoost) % 1 + 1) % 1;
+            const x = -40 + u * 580;
+            const y = b.y + Math.sin(sec * 1.6 + b.phase) * 7;
+            return <CellCircle key={i} cx={x} cy={y} r={b.rad} kind="blood" />;
+          })}
+        </svg>
+      </RoundWindow>
+
+      {/* Right round window: ONLY day9 embryo wrapped in its yolk sac bag */}
+      <RoundWindow cx={RW.cx} cy={RW.cy} r={RW.r * mix(0.25, 1, rightOpen)} opacity={rightOpen} ringColor="#A06B58">
+        <svg width={470} height={470} viewBox="0 0 470 470" style={{ position: "absolute", left: 0, top: 0 }}>
+          <rect x={0} y={0} width={470} height={470} fill={C.bgDeep} />
+          <g transform={camTf(cam(0.415, DAY9_CENTER[0], DAY9_CENTER[1], 235, 235))}>
+            <SacsPlateSvg which="day9" idSuffix="s02" />
+          </g>
+          {/* Thin coral highlight wrapping the yolk sac wall on "thin bag" / "wraps" */}
+          {bagHighlight > 0.01 ? (
+            <circle
+              cx={235}
+              cy={235}
+              r={211}
+              fill="none"
+              stroke={C.coral}
+              strokeWidth={9}
+              pathLength={100}
+              strokeDasharray={`${bagHighlight * 100} 120`}
+              transform="rotate(-90 235 235)"
+              opacity={0.9}
+            />
+          ) : null}
+          {/* First blood islands glowing quietly along rim on "first blood" */}
+          {rightTravel > 0.01
+            ? [0.1, 0.25, 0.4, 0.55, 0.7, 0.85].map((t, i) => {
+                const a = t * Math.PI * 2;
+                return (
+                  <CellCircle
+                    key={i}
+                    cx={235 + Math.cos(a) * 204}
+                    cy={235 + Math.sin(a) * 204}
+                    r={9}
+                    kind="coral"
+                    opacity={rightTravel}
+                  />
+                );
+              })
+            : null}
+        </svg>
+      </RoundWindow>
+
+      {/* Question mark discs sitting at the halted tips */}
+      <DiscQ cx={730} cy={420} r={34} opacity={fade(frame, fImmune + 4, 1e9, 10)} />
+      <DiscQ cx={1190} cy={420} r={34} opacity={fade(frame, fFirstBlood + 6, 1e9, 10)} />
+
+      {/* Labels (exact strings from script.json) */}
+      <Label
+        x={LW.cx}
+        y={762}
+        text="Bone marrow and blood"
+        size={46}
+        align="center"
+        show={fade(frame, fMarrow - 4, 1e9, 12)}
+      />
+      <Label
+        x={RW.cx}
+        y={762}
+        text="Yolk sac"
+        size={46}
+        align="center"
+        show={fade(frame, fYolk - 4, 1e9, 12)}
+      />
+    </Stage>
+  );
+};
+
+// ================================================================ s03: Permanent inherited mark (4 gold vs 4 plain)
+const s03: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fWatch = at("watch");
+  const fEmbryo = at("embryo");
+  const fAdult = at("adult");
+  const fMarked = at("marked");
+  const fDNA = at("DNA");
+  const fColor = at("color");
+  const fDiv1 = at("divides") - 12;
+  const fDiv2 = at("daughters") - 8;
+
+  // Opening arrival so cells smoothly enter side-by-side
+  const arrive = seg(frame, 0, 26);
+
+  // "Nobody can watch one cell from the embryo to the adult brain"
+  const watchPathDraw = seg(frame, fWatch - 8, fAdult + 12);
+  const ghostMgIn = seg(frame, fEmbryo + 4, fAdult + 6);
+  const watchFadeOut = 1 - seg(frame, fMarked - 22, fMarked - 2);
+  const watchStrike = seg(frame, fAdult + 8, fMarked - 8);
+
+  // "but a cell can be marked" -> bold gold ring closes around left cell
+  const ringIn = seg(frame, fMarked - 12, fMarked + 10);
+  const markPulse = lin(frame, fMarked - 6, fMarked + 18);
+
+  // "The mark is a small, permanent change in its DNA" -> DNA helix inset bubble below left cell
+  const dnaBubbleIn = seg(frame, fDNA - 48, fDNA - 22);
+  const dnaBubbleOut = 1 - seg(frame, fColor - 26, fColor - 6);
+  const dnaShow = dnaBubbleIn * dnaBubbleOut;
+  const dnaNotch = seg(frame, fDNA - 16, fDNA + 8);
+  const dnaDot = seg(frame, fDNA - 8, fDNA + 10);
+
+  // "and it switches on a color" -> coral flips to gold + expanding gold confirmation halo
+  const colorGold = seg(frame, fColor - 10, fColor + 14);
+  const colorPulse = lin(frame, fColor - 8, fColor + 22);
+
+  // Two smooth divisions: 1 -> 2 -> 4 on EACH side!
+  const d1 = seg(frame, fDiv1, fDiv1 + 20);
+  const d2 = seg(frame, fDiv2, fDiv2 + 22);
+
+  const LEFT_X = 620;
+  const RIGHT_X = 1300;
+  const CY = 468;
+
+  function familyPositions(centerX: number): { x: number; y: number; r: number }[] {
+    if (d1 < 0.01) {
+      return [{ x: centerX, y: CY, r: 84 }];
+    }
+    if (d2 < 0.01) {
+      const off = d1 * 124;
+      const r = mix(84, 66, d1);
+      return [
+        { x: centerX, y: CY - off, r },
+        { x: centerX, y: CY + off, r },
+      ];
+    }
+    // 2 -> 4 arranged cleanly as an organic diamond/quad cluster
+    const offX = d2 * 108;
+    const offY = 124 + d2 * 22;
+    const r = mix(66, 56, d2);
+    return [
+      { x: centerX - offX, y: CY - offY, r },
+      { x: centerX + offX, y: CY - offY, r },
+      { x: centerX - offX, y: CY + offY, r },
+      { x: centerX + offX, y: CY + offY, r },
+    ];
+  }
+
+  const goldCells = familyPositions(LEFT_X);
+  const plainCells = familyPositions(RIGHT_X);
+
+  // Runtime assertion required by director's note 4
+  if (d2 >= 0.99) {
+    assert(goldCells.length === 4 && plainCells.length === 4, `s03 must end with 4 and 4 (got ${goldCells.length}, ${plainCells.length})`);
+  }
+
+  // Smooth coral -> gold interpolation inside the left family before division
+  const drawCell = (c: { x: number; y: number; r: number }, isGoldSide: boolean, key: string) => {
+    const breathe = Math.sin(sec * 1.4 + (isGoldSide ? 0 : 1.7)) * 2;
+    const squash = d1 > 0.05 && d1 < 0.5 ? 1 + Math.sin(d1 * Math.PI * 2) * 0.14 : 1;
+    const shiftX = isGoldSide ? mix(-180, 0, arrive) : mix(180, 0, arrive);
+    const cx = c.x + shiftX;
+    if (!isGoldSide) {
+      return (
+        <CellCircle
+          key={key}
+          cx={cx}
+          cy={c.y + breathe}
+          r={c.r}
+          kind="coral"
+          squashX={squash}
+          squashY={1 / squash}
+          opacity={mix(0.2, 1, arrive)}
+        />
+      );
+    }
+    return (
+      <g key={key} opacity={mix(0.2, 1, arrive)}>
+        {colorGold < 0.99 ? (
+          <CellCircle
+            cx={cx}
+            cy={c.y + breathe}
+            r={c.r}
+            kind="coral"
+            ring={0}
+            opacity={1 - colorGold}
+            squashX={squash}
+            squashY={1 / squash}
+          />
+        ) : null}
+        {colorGold > 0.01 ? (
+          <CellCircle
+            cx={cx}
+            cy={c.y + breathe}
+            r={c.r}
+            kind="gold"
+            ring={ringIn}
+            opacity={colorGold}
+            squashX={squash}
+            squashY={1 / squash}
+          />
+        ) : null}
+        {/* Gold ring draws first on "marked", before body fills gold on "color" */}
+        {ringIn > 0.01 && colorGold < 0.99 ? (
+          <circle
+            cx={cx}
+            cy={c.y + breathe}
+            r={c.r * 1.18}
+            fill="none"
+            stroke={C.gold}
+            strokeWidth={Math.max(6, c.r * 0.18)}
+            strokeLinecap="round"
+            pathLength={100}
+            strokeDasharray={`${Math.min(100, ringIn * 100)} 110`}
+            transform={`rotate(-90 ${cx.toFixed(1)} ${(c.y + breathe).toFixed(1)})`}
+            opacity={1}
+          />
+        ) : null}
+        {/* Expanding confirmation pulse on "marked" */}
+        {d1 < 0.01 && markPulse > 0.01 && markPulse < 0.99 ? (
+          <circle
+            cx={cx}
+            cy={c.y + breathe}
+            r={c.r * 1.2 + markPulse * 92}
+            fill="none"
+            stroke={C.goldBright}
+            strokeWidth={10 * (1 - markPulse * 0.7)}
+            opacity={(1 - markPulse) * 0.85}
+          />
+        ) : null}
+        {/* Expanding confirmation pulse on "color" */}
+        {d1 < 0.01 && colorPulse > 0.01 && colorPulse < 0.99 ? (
+          <circle
+            cx={cx}
+            cy={c.y + breathe}
+            r={c.r * 1.2 + colorPulse * 115}
+            fill="none"
+            stroke={C.gold}
+            strokeWidth={12 * (1 - colorPulse * 0.75)}
+            opacity={(1 - colorPulse) * 0.9}
+          />
+        ) : null}
+        {/* Small permanent DNA mark inside nucleus on "DNA" */}
+        {dnaDot > 0.01 && colorGold < 0.9 ? (
+          <circle
+            cx={cx + c.r * 0.06}
+            cy={c.y + breathe + c.r * 0.06}
+            r={c.r * 0.21}
+            fill={C.goldBright}
+            stroke={C.goldDark}
+            strokeWidth={3.5}
+            opacity={dnaDot}
+          />
+        ) : null}
+      </g>
+    );
+  };
+
+  // DNA double-helix inset bubble coordinates
+  const helixCx = LEFT_X;
+  const helixCy = 768;
+  const helixR = 122;
+
+  return (
+    <Stage>
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        <MicrogliaFilterDefs />
+
+        {/* Unwatchable dashed path curving from left cell toward ghostly adult microglia */}
+        {watchPathDraw > 0.01 && watchFadeOut > 0.01 ? (
+          <g opacity={watchFadeOut}>
+            <path
+              d={`M ${LEFT_X + 20} ${CY - 98} Q 1080 120 1530 235`}
+              fill="none"
+              stroke={C.cream}
+              strokeWidth={8}
+              strokeDasharray="18 14"
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDashoffset={100 * (1 - watchPathDraw)}
+              opacity={0.78}
+            />
+            {/* Crossing strike halfway along the path on "adult brain" */}
+            {watchStrike > 0.01 ? (
+              <g opacity={watchStrike}>
+                <line x1={1050} y1={170} x2={1126} y2={246} stroke={C.coral} strokeWidth={10} strokeLinecap="round" />
+                <line x1={1126} y1={170} x2={1050} y2={246} stroke={C.coral} strokeWidth={10} strokeLinecap="round" />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Ghostly adult microglia destination on "embryo to the adult brain" */}
+        {ghostMgIn > 0.01 && watchFadeOut > 0.01 ? (
+          <MicrogliaNode
+            cx={1620}
+            cy={255}
+            size={185}
+            rot={-10}
+            state="gray"
+            opacity={ghostMgIn * watchFadeOut * 0.72}
+          />
+        ) : null}
+
+        {/* Thin dividing line keeping the two families visually side by side */}
+        <line x1={960} y1={210} x2={960} y2={780} stroke="#36555E" strokeWidth={3.5} strokeDasharray="10 12" opacity={0.68} />
+
+        {goldCells.map((c, i) => drawCell(c, true, `g${i}`))}
+        {plainCells.map((c, i) => drawCell(c, false, `p${i}`))}
+
+        {/* DNA zoom-in inset bubble on "small, permanent change in its DNA" */}
+        {dnaShow > 0.01 ? (
+          <g opacity={dnaShow}>
+            {/* Two tangent leader lines from nucleus to inset bubble */}
+            <line x1={LEFT_X - 18} y1={CY + 24} x2={helixCx - helixR * 0.75} y2={helixCy - helixR * 0.64} stroke={C.cream} strokeWidth={3} strokeDasharray="8 7" opacity={0.55} />
+            <line x1={LEFT_X + 26} y1={CY + 24} x2={helixCx + helixR * 0.75} y2={helixCy - helixR * 0.64} stroke={C.cream} strokeWidth={3} strokeDasharray="8 7" opacity={0.55} />
+            <circle cx={helixCx} cy={helixCy} r={helixR} fill="#0D2229" stroke={dnaNotch > 0.2 ? C.gold : C.cream} strokeWidth={6} />
+            {/* Simple horizontal twisted DNA ribbon with 7 base-pair rungs; center rung turns permanent gold */}
+            {Array.from({ length: 7 }, (_, idx) => {
+              const t = idx / 6;
+              const x = helixCx - 80 + t * 160;
+              const phase = t * Math.PI * 2 + sec * 0.4;
+              const y1 = helixCy + Math.sin(phase) * 42;
+              const y2 = helixCy - Math.sin(phase) * 42;
+              const isMarkRung = idx === 3;
+              return (
+                <line
+                  key={`rung-${idx}`}
+                  x1={x}
+                  y1={y1}
+                  x2={x}
+                  y2={y2}
+                  stroke={isMarkRung && dnaNotch > 0.05 ? C.goldBright : "#6E9BA3"}
+                  strokeWidth={isMarkRung && dnaNotch > 0.05 ? 10 : 5}
+                  strokeLinecap="round"
+                />
+              );
+            })}
+            <path
+              d={`M ${Array.from({ length: 25 }, (_, i) => {
+                const t = i / 24;
+                const x = helixCx - 88 + t * 176;
+                const y = helixCy + Math.sin(t * Math.PI * 2 + sec * 0.4) * 42;
+                return `${x.toFixed(1)} ${y.toFixed(1)}`;
+              }).join(" L ")}`}
+              fill="none"
+              stroke={C.cream}
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            <path
+              d={`M ${Array.from({ length: 25 }, (_, i) => {
+                const t = i / 24;
+                const x = helixCx - 88 + t * 176;
+                const y = helixCy - Math.sin(t * Math.PI * 2 + sec * 0.4) * 42;
+                return `${x.toFixed(1)} ${y.toFixed(1)}`;
+              }).join(" L ")}`}
+              fill="none"
+              stroke="#B58478"
+              strokeWidth={7}
+              strokeLinecap="round"
+            />
+            {/* Bright gold click ring on the permanent DNA notch */}
+            {dnaNotch > 0.05 ? (
+              <circle
+                cx={helixCx}
+                cy={helixCy}
+                r={18 + (1 - dnaNotch) * 32}
+                fill={C.gold}
+                fillOpacity={dnaNotch * 0.9}
+                stroke={C.goldBright}
+                strokeWidth={5}
+                opacity={dnaNotch}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Only approved labels: "Mark", "Descendants" */}
+      <Label
+        x={LEFT_X}
+        y={165}
+        text="Mark"
+        size={48}
+        align="center"
+        show={fade(frame, fMarked, 1e9, 12)}
+      />
+      <Label
+        x={960}
+        y={845}
+        text="Descendants"
+        size={48}
+        align="center"
+        show={fade(frame, fDiv1 + 8, 1e9, 12)}
+      />
+    </Stage>
+  );
+};
+
+// ================================================================ s04: Day 7.5 Ginhoux 2010 pulse
+const s04: React.FC = () => {
+  const { frame, at, sec, mediaSrc } = useScene();
+  const fColl = at("colleagues");
+  const fMice = at("mice");
+  const fActive = at("active");
+  const fBlood = at("blood");
+  const fSeven = at("Seven");
+  const fYolk = at("yolk sac");
+  const fGave = at("gave");
+  const fDrug = at("drug");
+  const fMark = at("mark");
+  const fShort = at("short time");
+
+  // Keep the entire Day 7.5 egg cylinder comfortably inside the 1080p frame top and bottom
+  // Smooth continuous eased push from mice -> drug keeps the view gently alive with zero cropping
+  const c0 = cam(0.94, DAY7_CENTER[0], 510, 880, 540);
+  const c1 = cam(1.13, DAY7_CENTER[0], 510, 860, 540);
+  const activeCam = camMix(c0, c1, seg(frame, fMice, fDrug + 10));
+
+  // Mouse emblem arrives smoothly on "colleagues".."in mice", leaves smoothly on "Seven and a half days"
+  const mouseIn = seg(frame, fColl - 12, fMice + 12);
+  const mouseOut = seg(frame, fSeven - 6, fSeven + 18);
+  const mouseShow = mouseIn * (1 - mouseOut);
+  const mouseSlideX = mix(-420, 0, mouseIn) - mouseOut * 240;
+
+  // DNA gene-switch inset bubble opens in left dark teal on "They used a gene that is active"
+  // (pure neutral cream-white highlight — zero gold before the drug pulse!)
+  // On "yolk sac" it settles level with the belt, receives the brief white drug pulse on "gave a drug",
+  // clicks permanently gold on "mark", then the drug window closes on "short time only".
+  const geneIn = seg(frame, fActive - 46, fActive - 14);
+  const geneOut = seg(frame, fShort + 10, fShort + 40);
+  const geneShow = geneIn * (1 - geneOut);
+  const geneLit = seg(frame, fActive - 6, fBlood + 22);
+  const geneWaveT = lin(frame, fActive - 2, fBlood + 26);
+
+  const geneFocusP = seg(frame, fYolk - 26, fYolk + 22);
+  const geneCx = mix(360, 386, geneFocusP);
+  const geneCy = mix(432, 506, geneFocusP);
+  const geneR = mix(132, 146, geneFocusP);
+  const beltLeftScreen = toScreen(activeCam, [252, 496]);
+  const beltRightScreen = toScreen(activeCam, [540, 496]);
+
+  // Curved cream-white yolk-sac focus bracket on "sit only in the yolk sac" (no dashes, tight above/below belt)
+  const beltBracketIn = seg(frame, fYolk - 18, fYolk + 22);
+  const beltBracketOut = 1 - seg(frame, fShort + 2, fShort + 34);
+  const beltBracket = beltBracketIn * beltBracketOut;
+
+  // Brief drug pulse (pure cream-white — NO gold before fGave!)
+  const drugWindowOpen = seg(frame, fDrug - 24, fDrug + 2);
+  const drugWindowClose = seg(frame, fShort - 10, fShort + 24);
+  const drugWindowArc = drugWindowOpen * (1 - drugWindowClose);
+  const drugDropletTravel = lin(frame, fGave - 34, fShort + 12);
+
+  // Permanent gold mark inside the circular DNA inset clicks on starting at fGave / fMark
+  const insetGoldMark = seg(frame, fGave + 4, fMark + 8);
+  const insetMarkPulse = lin(frame, fGave + 4, fMark + 24);
+  const goldSignalT = lin(frame, fGave + 6, fMark + 14);
+
+  // Blood-island belt cells populate sequentially left->right around "early blood-forming cells"
+  const beltIn = seg(frame, fBlood - 46, fBlood + 26);
+
+  // Per-cell soft glow fades out smoothly around "short time" (no belt-wide wash, no dashes!)
+  const beltGlowFadeOut = 1 - seg(frame, fShort - 4, fShort + 26);
+
+  // Assign deterministic staggered switch times to the 8 gold cells — NO gold before the pulse on fGave!
+  const goldOrder = BELT_24.map((cell, i) => ({ i, x: cell.x, gold: cell.gold }))
+    .filter((x) => x.gold)
+    .sort((a, b) => a.x - b.x)
+    .map((x, rank) => ({ i: x.i, rank, pulseAt: fGave + rank * 4, atF: fGave + 8 + rank * 4 }));
+
+  const goldStartMap = new Map(goldOrder.map((g) => [g.i, g.atF]));
+  const goldPulseMap = new Map(goldOrder.map((g) => [g.i, g.pulseAt]));
+  const goldRankMap = new Map(goldOrder.map((g) => [g.i, g.rank]));
+  assert(BELT_24.length === 24 && goldOrder.length === 8, "s04 belt must be 24 cells, 8 gold");
+
+  return (
+    <Stage>
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        <defs>
+          {/* Neutral soft cream glow before the pulse (NO gold before the pulse!) */}
+          <radialGradient id="s04-cell-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity={0.85} />
+            <stop offset="58%" stopColor="#F5F2EA" stopOpacity={0.4} />
+            <stop offset="100%" stopColor="#F5F2EA" stopOpacity={0} />
+          </radialGradient>
+          <radialGradient id="s04-mark-pulse" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor={C.goldBright} stopOpacity={0.95} />
+            <stop offset="58%" stopColor={C.gold} stopOpacity={0.55} />
+            <stop offset="100%" stopColor={C.gold} stopOpacity={0} />
+          </radialGradient>
+        </defs>
+
+        {/* Strictly day7 plate ONLY (day9 masked off completely) */}
+        <g transform={camTf(activeCam)}>
+          <SacsPlateSvg which="day7" idSuffix="s04" />
+
+          {/* Tight per-cell neutral glow before the pulse + tight gold pulse on "gave a drug" */}
+          {beltIn > 0.01
+            ? BELT_24.map((cell, i) => {
+                const rank = goldRankMap.get(i);
+                if (rank === undefined) return null;
+                const drift = Math.sin(sec * 1.1 + cell.seed) * 1.2;
+                // Tight neutral cream glow rises cell by cell on "active", fades out as the pulse hits
+                const glowStart = fActive - 4 + rank * 8;
+                const glowRise = seg(frame, glowStart, glowStart + 24);
+                const glowDeepen = seg(frame, fSeven - 6 + rank * 13, fSeven + 30 + rank * 13);
+                const pulseStart = goldPulseMap.get(i) ?? fGave;
+                const glowFadeAtPulse = 1 - seg(frame, pulseStart, pulseStart + 10);
+                const glowOpacity = glowRise * (0.68 + 0.24 * glowDeepen) * beltGlowFadeOut * glowFadeAtPulse;
+                // Tight to its own cell (<= 1.48x radius -> never covers a neighbor)
+                const glowR = cell.r * (1.28 + 0.18 * glowDeepen);
+                // Single tight gold pulse touching only this cell
+                const pulseT = lin(frame, pulseStart, pulseStart + 28);
+                const pulseEnv = pulseT > 0 && pulseT < 1 ? Math.sin(pulseT * Math.PI) : 0;
+                const pulseR = cell.r * (1.16 + 0.4 * easeInOutCubic(pulseT));
+                return (
+                  <g key={`glow-${i}`}>
+                    {glowOpacity > 0.01 ? (
+                      <circle
+                        cx={cell.x + drift}
+                        cy={cell.y}
+                        r={glowR}
+                        fill="url(#s04-cell-glow)"
+                        opacity={glowOpacity}
+                      />
+                    ) : null}
+                    {pulseEnv > 0.01 ? (
+                      <>
+                        <circle
+                          cx={cell.x + drift}
+                          cy={cell.y}
+                          r={pulseR}
+                          fill="url(#s04-mark-pulse)"
+                          opacity={pulseEnv * 0.88}
+                        />
+                        <circle
+                          cx={cell.x + drift}
+                          cy={cell.y}
+                          r={cell.r * (1.1 + 0.42 * easeInOutCubic(pulseT))}
+                          fill="none"
+                          stroke={C.goldBright}
+                          strokeWidth={2.2}
+                          opacity={pulseEnv * 0.92}
+                        />
+                      </>
+                    ) : null}
+                  </g>
+                );
+              })
+            : null}
+
+          {/* 24 coral cells following the painted cut walls & far-wall shallow curve; 8 turn gold on pulse and STAY gold */}
+          {beltIn > 0.01
+            ? BELT_24.map((cell, i) => {
+                const startIn = (i / BELT_24.length) * 0.65;
+                const cellAlpha = Math.max(0, Math.min(1, (beltIn - startIn) / 0.35));
+                if (cellAlpha <= 0.01) return null;
+                const startGold = goldStartMap.get(i);
+                const gMix = startGold !== undefined ? seg(frame, startGold, startGold + 10) : 0;
+                const drift = Math.sin(sec * 1.1 + cell.seed) * 1.2;
+                return (
+                  <g key={i} opacity={cellAlpha}>
+                    {gMix < 0.99 ? (
+                      <CellCircle cx={cell.x + drift} cy={cell.y} r={cell.r} kind="coral" opacity={1 - gMix} />
+                    ) : null}
+                    {gMix > 0.01 ? (
+                      <CellCircle
+                        cx={cell.x + drift}
+                        cy={cell.y}
+                        r={cell.r}
+                        kind="gold"
+                        ring={gMix}
+                        opacity={gMix}
+                      />
+                    ) : null}
+                  </g>
+                );
+              })
+            : null}
+        </g>
+      </svg>
+
+      {/* Clean small mouse silhouette emblem on "did this in mice" (340/348 = 0.98x <= 1.9x!) */}
+      {mouseShow > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 162,
+            top: 688,
+            width: 396,
+            height: 240,
+            borderRadius: 28,
+            backgroundColor: "rgba(9, 25, 31, 0.78)",
+            border: "3px solid #5B828A",
+            boxSizing: "border-box",
+            opacity: mouseShow,
+            transform: `translateX(${mouseSlideX.toFixed(1)}px)`,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            pointerEvents: "none",
+          }}
+        >
+          <Img src={mediaSrc("mouse.png")!} style={{ width: 340, height: (340 * 140) / 348 }} />
+        </div>
+      ) : null}
+
+      {/* Neutral DNA gene-switch inset + brief drug pulse window (zero gold before fGave!) */}
+      {geneShow > 0.01 ? (
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: geneShow }}
+        >
+          {/* Thin curved cream-white focus brackets tracing the yolk-sac belt on "sit only in the yolk sac" */}
+          {beltBracket > 0.01 ? (
+            <g opacity={beltBracket * 0.85}>
+              <path
+                d={`M ${(beltLeftScreen[0] - 8).toFixed(1)} ${(beltLeftScreen[1] - 58).toFixed(1)} Q ${((beltLeftScreen[0] + beltRightScreen[0]) * 0.5).toFixed(1)} ${(beltLeftScreen[1] - 40).toFixed(1)} ${(beltRightScreen[0] + 8).toFixed(1)} ${(beltRightScreen[1] - 58).toFixed(1)}`}
+                fill="none"
+                stroke={C.cream}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+                pathLength={100}
+                strokeDasharray={`${Math.min(100, beltBracketIn * 100)} 110`}
+              />
+              <path
+                d={`M ${(beltLeftScreen[0] - 8).toFixed(1)} ${(beltLeftScreen[1] + 68).toFixed(1)} Q ${((beltLeftScreen[0] + beltRightScreen[0]) * 0.5).toFixed(1)} ${(beltLeftScreen[1] + 86).toFixed(1)} ${(beltRightScreen[0] + 8).toFixed(1)} ${(beltRightScreen[1] + 68).toFixed(1)}`}
+                fill="none"
+                stroke={C.cream}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+                pathLength={100}
+                strokeDasharray={`${Math.min(100, beltBracketIn * 100)} 110`}
+              />
+            </g>
+          ) : null}
+
+          {/* Dashed leader linking DNA inset to the blood-island belt */}
+          <line
+            x1={geneCx + geneR}
+            y1={mix(geneCy + 20, geneCy, geneFocusP)}
+            x2={beltLeftScreen[0] - 10}
+            y2={beltLeftScreen[1]}
+            stroke={insetGoldMark > 0.15 ? C.gold : C.cream}
+            strokeWidth={4.5}
+            strokeDasharray="10 10"
+            strokeLinecap="round"
+            opacity={0.45 + 0.35 * Math.max(geneLit, drugWindowArc)}
+          />
+
+          {/* Neutral white signal wave sliding from gene locus toward the belt (before drug pulse) */}
+          {geneWaveT > 0.01 && geneWaveT < 0.99 ? (
+            <circle
+              cx={mix(geneCx + geneR, beltLeftScreen[0] - 10, easeInOutCubic(geneWaveT))}
+              cy={mix(geneCy + 20, beltLeftScreen[1], easeInOutCubic(geneWaveT))}
+              r={11}
+              fill="#FFFFFF"
+              opacity={Math.sin(geneWaveT * Math.PI) * 0.95}
+            />
+          ) : null}
+
+          {/* Pale cream-white drug droplets entering from far left and sweeping through the inset into the belt */}
+          {drugDropletTravel > 0.01 && drugDropletTravel < 0.99
+            ? [0, 1, 2, 3, 4].map((di) => {
+                const localT = drugDropletTravel * 1.48 - di * 0.12;
+                if (localT <= 0.01 || localT >= 0.99) return null;
+                const env = Math.sin(localT * Math.PI) * (1 - drugWindowClose * 0.85);
+                if (env <= 0.02) return null;
+                const e = easeInOutCubic(localT);
+                const x = mix(118, beltRightScreen[0] - 18, e);
+                const arcY = Math.sin(e * Math.PI * 2 + di * 0.7) * (di % 2 === 0 ? 18 : -16);
+                const y = mix(geneCy + 6, beltLeftScreen[1] + 6, e) + arcY;
+                const rad = mix(14, 9.5, e) * (0.85 + 0.15 * env);
+                return (
+                  <g key={`drop-${di}`} opacity={env * 0.92}>
+                    <circle cx={x} cy={y} r={rad * 1.45} fill="#FFFFFF" opacity={0.22} />
+                    <circle cx={x} cy={y} r={rad} fill="#F5EEE0" stroke="#FFFFFF" strokeWidth={2.5} />
+                  </g>
+                );
+              })
+            : null}
+
+          {/* Outer short-time drug-window arc around the circular inset: opens on "gave a drug", closes on "short time only" */}
+          {drugWindowArc > 0.01 ? (
+            <circle
+              cx={geneCx}
+              cy={geneCy}
+              r={geneR + 26}
+              fill="none"
+              stroke={C.cream}
+              strokeWidth={11}
+              strokeLinecap="round"
+              pathLength={100}
+              strokeDasharray={`${Math.min(100, drugWindowArc * 100)} 110`}
+              transform={`rotate(-90 ${geneCx.toFixed(1)} ${geneCy.toFixed(1)})`}
+              opacity={0.88}
+            />
+          ) : null}
+
+          {/* Inset circle matching s03 helix aesthetic */}
+          <circle
+            cx={geneCx}
+            cy={geneCy}
+            r={geneR * mix(0.65, 1, geneIn)}
+            fill="#0B2027"
+            stroke={insetGoldMark > 0.2 ? C.gold : geneLit > 0.1 ? "#F5EEE0" : "#6F979E"}
+            strokeWidth={6.5}
+          />
+
+          {/* Soft expanding gold confirmation pulse inside inset when mark clicks on */}
+          {insetMarkPulse > 0.01 && insetMarkPulse < 0.99 ? (
+            <circle
+              cx={geneCx}
+              cy={geneCy}
+              r={mix(32, geneR * 0.94, easeInOutCubic(insetMarkPulse))}
+              fill="none"
+              stroke={C.goldBright}
+              strokeWidth={10 * (1 - insetMarkPulse * 0.72)}
+              opacity={(1 - insetMarkPulse) * 0.92}
+            />
+          ) : null}
+
+          {/* Active gene highlight band: neutral cream-white before fGave, turning permanent gold on fGave/fMark */}
+          {geneLit > 0.01 ? (
+            <>
+              <rect
+                x={geneCx - 50 * geneLit}
+                y={geneCy - 58}
+                width={100 * geneLit}
+                height={116}
+                rx={22}
+                fill="#FFFFFF"
+                fillOpacity={0.28 * geneLit * (1 - insetGoldMark)}
+                stroke="#FFFFFF"
+                strokeWidth={3.5}
+                strokeOpacity={0.75 * geneLit * (1 - insetGoldMark)}
+              />
+              {insetGoldMark > 0.01 ? (
+                <rect
+                  x={geneCx - 50}
+                  y={geneCy - 58}
+                  width={100}
+                  height={116}
+                  rx={22}
+                  fill={C.gold}
+                  fillOpacity={0.26 * insetGoldMark}
+                  stroke={C.goldBright}
+                  strokeWidth={4}
+                  strokeOpacity={0.85 * insetGoldMark}
+                />
+              ) : null}
+            </>
+          ) : null}
+
+          {/* Double-helix rungs; central gene locus turns gold only starting at fGave/fMark */}
+          {Array.from({ length: 7 }, (_, idx) => {
+            const t = idx / 6;
+            const x = geneCx - 86 + t * 172;
+            const phase = t * Math.PI * 2 + sec * 0.5;
+            const y1 = geneCy + Math.sin(phase) * 46;
+            const y2 = geneCy - Math.sin(phase) * 46;
+            const isGene = idx >= 2 && idx <= 4;
+            const isMarkRung = idx === 3;
+            const strokeColor =
+              isMarkRung && insetGoldMark > 0.08
+                ? C.goldBright
+                : isGene && geneLit > 0.05
+                ? "#FFFFFF"
+                : "#6E9BA3";
+            const sw = isMarkRung && insetGoldMark > 0.08 ? 13 : isGene && geneLit > 0.05 ? 10 : 5;
+            return (
+              <line
+                key={`g4-rung-${idx}`}
+                x1={x}
+                y1={y1}
+                x2={x}
+                y2={y2}
+                stroke={strokeColor}
+                strokeWidth={sw}
+                strokeLinecap="round"
+              />
+            );
+          })}
+          <path
+            d={`M ${Array.from({ length: 25 }, (_, i) => {
+              const t = i / 24;
+              const x = geneCx - 94 + t * 188;
+              const y = geneCy + Math.sin(t * Math.PI * 2 + sec * 0.5) * 46;
+              return `${x.toFixed(1)} ${y.toFixed(1)}`;
+            }).join(" L ")}`}
+            fill="none"
+            stroke={C.cream}
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+          <path
+            d={`M ${Array.from({ length: 25 }, (_, i) => {
+              const t = i / 24;
+              const x = geneCx - 94 + t * 188;
+              const y = geneCy - Math.sin(t * Math.PI * 2 + sec * 0.5) * 46;
+              return `${x.toFixed(1)} ${y.toFixed(1)}`;
+            }).join(" L ")}`}
+            fill="none"
+            stroke="#9BB8BD"
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+
+          {/* Gold mark notch clicking in place on the central rung on "mark" */}
+          {insetGoldMark > 0.05 ? (
+            <circle
+              cx={geneCx}
+              cy={geneCy}
+              r={18 + (1 - insetGoldMark) * 28}
+              fill={C.gold}
+              fillOpacity={insetGoldMark * 0.92}
+              stroke={C.goldBright}
+              strokeWidth={5}
+              opacity={insetGoldMark}
+            />
+          ) : null}
+
+          {/* Gold signal pulse gliding from the marked DNA inset to the yolk-sac belt */}
+          {goldSignalT > 0.01 && goldSignalT < 0.99 ? (
+            <g opacity={Math.sin(goldSignalT * Math.PI)}>
+              <circle
+                cx={mix(geneCx + geneR, beltLeftScreen[0] - 10, easeInOutCubic(goldSignalT))}
+                cy={mix(geneCy, beltLeftScreen[1], easeInOutCubic(goldSignalT))}
+                r={18}
+                fill={C.goldBright}
+                opacity={0.4}
+              />
+              <circle
+                cx={mix(geneCx + geneR, beltLeftScreen[0] - 10, easeInOutCubic(goldSignalT))}
+                cy={mix(geneCy, beltLeftScreen[1], easeInOutCubic(goldSignalT))}
+                r={10.5}
+                fill={C.gold}
+                stroke={C.goldBright}
+                strokeWidth={2.5}
+              />
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Approved labels only */}
+      <Label
+        x={1240}
+        y={255}
+        text="Day 7.5"
+        size={52}
+        show={fade(frame, fSeven - 4, 1e9, 12)}
+        fixed="embryonic day spoken in narration"
+      />
+      <Label
+        x={1240}
+        y={496}
+        text="Yolk sac"
+        size={48}
+        show={fade(frame, fYolk - 4, 1e9, 12)}
+        leader={{ from: [1222, 524], to: [1028, 524] }}
+      />
+      <Label
+        x={1824}
+        y={964}
+        text="Ginhoux and colleagues, 2010"
+        size={38}
+        align="right"
+        show={fade(frame, fColl - 6, 1e9, 12)}
+        fixed="year of the study"
+      />
+    </Stage>
+  );
+};
+
+// ================================================================ s05: Day 9 rim close-up — 8 of 24 counted
+const s05: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fLater = at("days later");
+  const fImmune = at("immune cells");
+  const fKeep = at("Keep that");
+
+  // Director's note 4: starts for 1.5 s (45 frames) on whole "day9", then moves in to a curved piece of the rim
+  const zoomP = seg(frame, 45, 110);
+  const wholeCam = cam(0.95, DAY9_CENTER[0], DAY9_CENTER[1], 960, 540);
+  // Keep sacs.jpg bottom (1080) >= screen bottom (1080): 540 + (1080 - 855) * 2.4 = 1080
+  const rimCam = cam(2.4, DAY9_CENTER[0], 855, 960, 540);
+  const activeCam = camMix(wholeCam, rimCam, zoomP);
+
+  // Cells fade in gently as we arrive close to the curved rim
+  const cellsIn = seg(frame, 88, 118);
+
+  // Sequential fine counting ring over the 8 gold cells, spanning through "carried the mark"
+  const goldIndices = RIM_24.map((c, i) => ({ i, gold: c.gold })).filter((x) => x.gold);
+  assert(RIM_24.length === 24 && goldIndices.length === 8, "s05 rim must have 24 cells, 8 gold");
+  const ringOrderMap = new Map(goldIndices.map((g, rank) => [g.i, rank]));
+
+  // Source dish in quiet bottom-left dark teal fades in ONLY as counted cells fill it (not as an empty ring!)
+  const ovalFill = seg(frame, fLater + 18, fLater + 24 + 7 * 16);
+  const dishShow = Math.min(1, ovalFill * 1.35);
+  const coralDishIn = seg(frame, fLater + 30, fKeep - 4);
+  const cornerGoldList = CORNER_24.filter((c) => c.gold);
+  const cornerCoralList = CORNER_24.filter((c) => !c.gold);
+
+  return (
+    <Stage>
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        {/* Strictly day9 plate ONLY, with the 24 cells locked strictly inside the painted curved wall! */}
+        <g transform={camTf(activeCam)}>
+          <SacsPlateSvg which="day9" idSuffix="s05" />
+          {cellsIn > 0.01
+            ? RIM_24.map((cell, i) => {
+                const rank = ringOrderMap.get(i);
+                const sweepStart = fLater + 18 + (rank ?? 0) * 16;
+                const sweep = rank !== undefined ? seg(frame, sweepStart, sweepStart + 14) : 0;
+                const pulse = rank !== undefined ? lin(frame, sweepStart, sweepStart + 24) : 0;
+                const driftX = Math.sin(sec * 0.9 + cell.seed) * 0.7;
+                const driftY = Math.cos(sec * 0.8 + cell.seed) * 0.7;
+                return (
+                  <g key={i}>
+                    {/* Soft gold highlight halo behind each counted gold rim cell (fits inside neighbor gap) */}
+                    {rank !== undefined && sweep > 0.01 ? (
+                      <circle
+                        cx={cell.x + driftX}
+                        cy={cell.y + driftY}
+                        r={cell.r * 1.56}
+                        fill={C.goldBright}
+                        opacity={0.34 * sweep}
+                      />
+                    ) : null}
+                    <CellCircle
+                      cx={cell.x + driftX}
+                      cy={cell.y + driftY}
+                      r={cell.r}
+                      kind={cell.gold ? "gold" : "coral"}
+                      opacity={cellsIn}
+                      sweep={sweep}
+                      sweepScale={1.5}
+                      sweepStroke={0.28}
+                      pulse={0}
+                    />
+                    {rank !== undefined && pulse > 0.01 && pulse < 0.99 ? (
+                      <circle
+                        cx={cell.x + driftX}
+                        cy={cell.y + driftY}
+                        r={cell.r * (1.36 + pulse * 0.56)}
+                        fill="none"
+                        stroke={C.goldBright}
+                        strokeWidth={Math.max(2.5, cell.r * 0.28 * (1 - pulse * 0.65))}
+                        opacity={(1 - pulse) * 0.92}
+                      />
+                    ) : null}
+                  </g>
+                );
+              })
+            : null}
+        </g>
+
+        {/* Quiet lower-left 24-cell source dish (NO label here; label sits in clear dark ground at bottom right!) */}
+        {dishShow > 0.01 ? (
+          <g>
+            <ellipse
+              cx={264}
+              cy={922}
+              rx={154}
+              ry={104}
+              fill="#132F38"
+              fillOpacity={0.94 * dishShow}
+              stroke="#7FA6AC"
+              strokeWidth={4.5}
+              strokeOpacity={dishShow}
+            />
+            {cornerGoldList.map((c, rank) => {
+              const flyStart = fLater + 18 + rank * 16;
+              const arriveAt = flyStart + 20;
+              const pop = seg(frame, arriveAt - 4, arriveAt + 8);
+              if (pop <= 0.01) return null;
+              return (
+                <CellCircle
+                  key={`sg${rank}`}
+                  cx={264 + c.x * 0.9}
+                  cy={922 + c.y * 0.72}
+                  r={c.r * 0.85 * mix(0.4, 1, pop)}
+                  kind="gold"
+                  opacity={pop}
+                />
+              );
+            })}
+            {coralDishIn > 0.01
+              ? cornerCoralList.map((c, idx) => {
+                  const st = (idx / cornerCoralList.length) * 0.72;
+                  const a = Math.max(0, Math.min(1, (coralDishIn - st) / 0.28));
+                  if (a <= 0.01) return null;
+                  return (
+                    <CellCircle
+                      key={`sc${idx}`}
+                      cx={264 + c.x * 0.9}
+                      cy={922 + c.y * 0.72}
+                      r={c.r * 0.85 * mix(0.45, 1, a)}
+                      kind="coral"
+                      opacity={a}
+                    />
+                  );
+                })
+              : null}
+          </g>
+        ) : null}
+
+        {/* Gold cell copies gliding from each counted rim cell straight into its corner-dish slot */}
+        {goldIndices.map((g, rank) => {
+          const flyStart = fLater + 18 + rank * 16;
+          const t = lin(frame, flyStart, flyStart + 20);
+          if (t <= 0 || t >= 1) return null;
+          const srcCell = RIM_24[g.i];
+          const srcPt = toScreen(activeCam, [srcCell.x, srcCell.y]);
+          const dstSlot = cornerGoldList[rank];
+          const dstPt: Pt = [264 + dstSlot.x * 0.9, 922 + dstSlot.y * 0.72];
+          const midPt: Pt = [(srcPt[0] + dstPt[0]) * 0.5, Math.min(srcPt[1], dstPt[1]) - 95];
+          const e = easeInOutCubic(t);
+          const bx = (1 - e) * (1 - e) * srcPt[0] + 2 * (1 - e) * e * midPt[0] + e * e * dstPt[0];
+          const by = (1 - e) * (1 - e) * srcPt[1] + 2 * (1 - e) * e * midPt[1] + e * e * dstPt[1];
+          const rad = mix(20, 12, e);
+          const trailT = Math.max(0, e - 0.18);
+          const tx = (1 - trailT) * (1 - trailT) * srcPt[0] + 2 * (1 - trailT) * trailT * midPt[0] + trailT * trailT * dstPt[0];
+          const ty = (1 - trailT) * (1 - trailT) * srcPt[1] + 2 * (1 - trailT) * trailT * midPt[1] + trailT * trailT * dstPt[1];
+          return (
+            <g key={`fly-${rank}`}>
+              <line
+                x1={tx}
+                y1={ty}
+                x2={bx}
+                y2={by}
+                stroke={C.goldBright}
+                strokeWidth={10}
+                strokeLinecap="round"
+                opacity={Math.sin(t * Math.PI) * 0.55}
+              />
+              <circle cx={bx} cy={by} r={rad * 1.45} fill={C.goldBright} opacity={0.38} />
+              <CellCircle cx={bx} cy={by} r={rad} kind="gold" ring={1} />
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Only approved label: "Yolk sac: about 1 in 3" on clear dark teal ground off the painting */}
+      <Label
+        x={1824}
+        y={932}
+        text="Yolk sac: about 1 in 3"
+        size={48}
+        align="right"
+        show={fade(frame, fImmune - 10, 1e9, 12)}
+        fixed="spoken fraction matching 8 of 24"
+      />
+    </Stage>
+  );
+};
+
+// ================================================================ s06 & s07_hold shared view
+const AdultGrayBrainView: React.FC<{
+  showBrainLabel: number;
+  cellReveal: (index: number) => number;
+  sec: number;
+  tissueOpacity?: number;
+}> = ({ showBrainLabel, cellReveal, sec, tissueOpacity = 1 }) => {
+  assert(MICROGLIA_24.length === 24, "AdultGrayBrainView must draw 24 microglia");
+  return (
+    <Stage bg="#242C30">
+      <TissueGround opacity={tissueOpacity} blur={6} />
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        <MicrogliaFilterDefs />
+        {MICROGLIA_24.map((m, i) => {
+          const rev = cellReveal(i);
+          return (
+            <MicrogliaNode
+              key={i}
+              cx={m.x}
+              cy={m.y}
+              size={m.size}
+              rot={m.rot + Math.sin(sec * 0.55 + m.seed) * 1.8}
+              state="gray"
+              ring={0}
+              breathe={1 + Math.sin(sec * 0.9 + m.seed) * 0.015}
+              opacity={rev}
+            />
+          );
+        })}
+      </svg>
+
+      {/* Yolk sac corner count (stays in s06, s07_hold, s08) */}
+      <YolkSacCorner opacity={1} sec={sec} />
+
+      {/* Adult brain question label in reserved top band */}
+      <Label
+        x={960}
+        y={64}
+        text="Adult brain: ?"
+        size={52}
+        align="center"
+        show={showBrainLabel}
+        bg
+      />
+    </Stage>
+  );
+};
+
+// ================================================================ s06: Question posed on 24 gray microglia
+const s06: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fMicro = at("microglia");
+  const fHow = at("How many");
+  const fGold = at("gold");
+
+  // Staggered arrival so something new happens across the whole scene
+  const cellReveal = (i: number) => {
+    const start = Math.floor(i * 4.2);
+    return seg(frame, start, start + 20);
+  };
+
+  return (
+    <AdultGrayBrainView
+      showBrainLabel={fade(frame, Math.min(fHow, fMicro + 40), 1e9, 12) * mix(0.92, 1, seg(frame, fGold - 10, fGold + 10))}
+      cellReveal={cellReveal}
+      sec={sec}
+    />
+  );
+};
+
+// ================================================================ s07_hold: Silent 6 s countdown
+const s07_hold: React.FC = () => {
+  const { sec } = useScene();
+  return (
+    <>
+      <AdultGrayBrainView showBrainLabel={1} cellReveal={() => 1} sec={sec + 8.425} />
+      <CountdownRing durationSec={6} startFrame={0} />
+    </>
+  );
+};
+
+// ================================================================ s07a: Day 9.5 route setup (no corner count!)
+const s07a: React.FC = () => {
+  const { frame, at, sec, durationInFrames } = useScene();
+  const fDay = at("about day");
+  const fHeart = at("beating heart");
+  const fBlood = at("blood");
+  const fBrain = at("brain");
+
+  const startCam = cam(0.97, DAY9_CENTER[0], DAY9_CENTER[1], 960, 540);
+  const activeCam = camMix(startCam, S07A_END_CAM, seg(frame, 18, durationInFrames - 10));
+
+  // Beating heart pulse from "beating heart" onward
+  const beatActive = frame >= fHeart - 8;
+  const beatWave = beatActive ? Math.pow(Math.max(0, Math.sin((sec - 3.6) * 8.2)), 4) : 0;
+
+  // Trace path subtly from mouth → heart → brain on "blood" / "brain"
+  const traceP = seg(frame, fBlood - 12, fBrain + 14);
+  const cellsIn = seg(frame, 6, 36);
+  const nudge = seg(frame, fBlood, durationInFrames - 6);
+
+  return (
+    <Stage>
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        <g transform={camTf(activeCam)}>
+          <SacsPlateSvg which="day9" idSuffix="s07a" />
+
+          {/* Subtle translucent route trace along stalk → heart → brain */}
+          {traceP > 0.01 ? (
+            <path
+              d={polyPartialPath(ROUTE_SAC_TO_BRAIN, 0, traceP, 50)}
+              fill="none"
+              stroke={C.cream}
+              strokeWidth={7}
+              strokeDasharray="16 12"
+              strokeLinecap="round"
+              opacity={0.72}
+            />
+          ) : null}
+
+          {/* Subtle heart beat ring centered on geo.json heart */}
+          {beatActive ? (
+            <circle
+              cx={DAY9_HEART[0]}
+              cy={DAY9_HEART[1]}
+              r={42 + beatWave * 22}
+              fill={C.coral}
+              fillOpacity={beatWave * 0.22}
+              stroke={C.coralLight}
+              strokeWidth={4}
+              opacity={0.55 + beatWave * 0.45}
+            />
+          ) : null}
+
+          {/* Six round cells spread cleanly along the left yolk-sac wall: 2 gold, 4 coral (>= 60 px on screen) */}
+          {SIX_ORDER.map((c, i) => {
+            const p = s07aCellPos(i, nudge);
+            const x = p[0] + Math.sin(sec * 1.3 + c.seed) * 1.1;
+            const y = p[1] + Math.cos(sec * 1.2 + c.seed) * 1.1;
+            return (
+              <CellCircle
+                key={i}
+                cx={x}
+                cy={y}
+                r={24}
+                kind={c.gold ? "gold" : "coral"}
+                paleOutline
+                opacity={cellsIn}
+              />
+            );
+          })}
+        </g>
+      </svg>
+
+      {/* Only approved label: "Day 9.5" */}
+      <Label
+        x={128}
+        y={112}
+        text="Day 9.5"
+        size={52}
+        show={fade(frame, fDay - 6, 1e9, 12)}
+        fixed="embryonic day spoken in narration"
+      />
+    </Stage>
+  );
+};
+
+// ================================================================ s07b: THE HERO SHOT (10 silent seconds!)
+const s07b: React.FC = () => {
+  const { frame, sec } = useScene();
+
+  // Phase 1 (0..108): Journey along stalk -> heart -> head (3.6 s)
+  const travelEnd = 108;
+  // Phase 2 (108..153): First division 6 -> 12
+  const div1Start = 112;
+  const div1End = 148;
+  // Phase 3 (153..204): Pause then second division 12 -> 24
+  const div2Start = 166;
+  const div2End = 200;
+  // Phase 4 (204..255): Become adult tissue + spread + unfold into 24 microglia
+  const tissueStart = 204;
+  const tissueEnd = 250;
+  const unfoldStart = 216;
+  const unfoldEnd = 254;
+  // Phase 5 (255..300): Rest 1.5 s!
+
+  const tTravel = seg(frame, 0, travelEnd);
+  const tDiv1 = seg(frame, div1Start, div1End);
+  const tDiv2 = seg(frame, div2Start, div2End);
+  const tTissue = seg(frame, tissueStart, tissueEnd);
+  const tUnfold = seg(frame, unfoldStart, unfoldEnd);
+
+  // Camera smoothly tracks the moving cells into a close view of the head (S07B_HEAD_CAM: 2.32x!)
+  const travelP = mix(lin(frame, 0, travelEnd), tTravel, 0.35);
+  const focusU = Math.min(0.95, Math.max(0.06, travelP * 1.15 - 0.1));
+  const focusPt = frame < travelEnd ? routeAt(focusU) : ([1285, 405] as Pt);
+  const followCam = camMix(
+    S07A_END_CAM,
+    S07B_HEAD_CAM,
+    seg(frame, 0, travelEnd)
+  );
+  const trackCam = cam(
+    followCam.s,
+    mix(followCam.fx, focusPt[0], 0.42 * Math.sin(tTravel * Math.PI)),
+    mix(followCam.fy, focusPt[1], 0.42 * Math.sin(tTravel * Math.PI)),
+    followCam.tx,
+    followCam.ty
+  );
+  const activeCam = frame < travelEnd ? trackCam : camMix(S07B_HEAD_CAM, cam(1.0, 960, 540, 960, 540), tTissue);
+
+  // Heart beats strongly as cells pass through it
+  const beatWave = Math.pow(Math.max(0, Math.sin(sec * 8.4)), 4);
+
+  // Compute the active round progenitor list (6 -> 12 -> 24), asserting exact counts!
+  interface Rider {
+    x: number;
+    y: number;
+    gold: boolean;
+    targetIdx: number;
+    r: number;
+  }
+
+  // Order target MICROGLIA_24 indices so 8 gold progenitors map to the 8 gold microglia!
+  const goldTargets = MICROGLIA_24.map((m, i) => ({ m, i })).filter((x) => x.m.gold).map((x) => x.i);
+  const coralTargets = MICROGLIA_24.map((m, i) => ({ m, i })).filter((x) => !x.m.gold).map((x) => x.i);
+
+  // World radius matching >= 64 px screen diameter during the entire stalk -> heart -> head journey
+  const travelWorldR = Math.max(13.8, 32 / activeCam.s);
+
+  let riders: Rider[] = [];
+  if (frame < div1Start) {
+    // 6 leave their exact s07a wall positions, ride through the stalk to the beating heart & into the head tissue!
+    riders = SIX_ORDER.map((c, i) => {
+      const startPt = s07aCellPos(i, 1);
+      const rawU = travelP * 1.38 - i * 0.075;
+      const localU = Math.min(1, Math.max(0, rawU));
+      const enterRoute = seg(frame, i * 4, i * 4 + 20);
+      const pRoute = routeAt(localU);
+      const fanOut = easeInOutCubic(Math.min(1, Math.max(0, (rawU - 0.85) / 0.15)));
+      const rx = mix(startPt[0], pRoute[0], enterRoute);
+      const ry = mix(startPt[1], pRoute[1], enterRoute);
+      const x = mix(rx, c.headCenter[0], fanOut);
+      const y = mix(ry, c.headCenter[1], fanOut);
+      const rad = mix(24, travelWorldR, seg(frame, 0, 12));
+      return { x, y, gold: c.gold, targetIdx: i, r: rad };
+    });
+    assert(riders.length === 6 && riders.filter((r) => r.gold).length === 2, "s07b phase 1 must be 6 (2 gold)");
+  } else if (frame < div2Start) {
+    // 12 cells (each of the 6 divides cleanly into 2 well-spaced same-color daughters inside the head!)
+    SIX_ORDER.forEach((c, i) => {
+      const [p0, p1] = c.pairCenters;
+      const x0 = mix(c.headCenter[0], p0[0], tDiv1);
+      const y0 = mix(c.headCenter[1], p0[1], tDiv1);
+      const x1 = mix(c.headCenter[0], p1[0], tDiv1);
+      const y1 = mix(c.headCenter[1], p1[1], tDiv1);
+      const rad = mix(13.8, 8.5, tDiv1);
+      riders.push({ x: x0, y: y0, gold: c.gold, targetIdx: i * 2, r: rad });
+      riders.push({ x: x1, y: y1, gold: c.gold, targetIdx: i * 2 + 1, r: rad });
+    });
+    assert(riders.length === 12 && riders.filter((r) => r.gold).length === 4, "s07b phase 2 must be 12 (4 gold)");
+  } else {
+    // 24 cells (each of the 12 divides cleanly into 2 well-spaced same-color daughters inside the lavender neural tube!)
+    let gPtr = 0;
+    let cPtr = 0;
+    S07B_HEAD_TREE.forEach((c, i) => {
+      const [p0, p1] = SIX_ORDER[i].pairCenters;
+      const [d0, d1, d2, d3] = c.daughters;
+      const pairs: [Pt, Pt, Pt][] = [
+        [p0, d0, d1],
+        [p1, d2, d3],
+      ];
+      pairs.forEach(([parent, childA, childB]) => {
+        const tIdxA = c.gold ? goldTargets[gPtr++] : coralTargets[cPtr++];
+        const tIdxB = c.gold ? goldTargets[gPtr++] : coralTargets[cPtr++];
+        const rad = mix(8.5, 7.5, tDiv2);
+        riders.push({
+          x: mix(parent[0], childA[0], tDiv2),
+          y: mix(parent[1], childA[1], tDiv2),
+          gold: c.gold,
+          targetIdx: tIdxA,
+          r: rad,
+        });
+        riders.push({
+          x: mix(parent[0], childB[0], tDiv2),
+          y: mix(parent[1], childB[1], tDiv2),
+          gold: c.gold,
+          targetIdx: tIdxB,
+          r: rad,
+        });
+      });
+    });
+    assert(riders.length === 24 && riders.filter((r) => r.gold).length === 8, "s07b phase 3 must be 24 (8 gold)");
+  }
+
+  return (
+    <Stage>
+      {/* Adult tissue ground fades in smoothly as cells spread out */}
+      <TissueGround opacity={tTissue} blur={6} />
+
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        <MicrogliaFilterDefs />
+
+        {/* Day 9 embryo plate dissolves out smoothly as tissue becomes adult cortex */}
+        {tTissue < 0.995 ? (
+          <g transform={camTf(activeCam)} opacity={1 - tTissue}>
+            <SacsPlateSvg which="day9" idSuffix="s07b" />
+            {/* Beating heart pulse */}
+            <circle
+              cx={DAY9_HEART[0]}
+              cy={DAY9_HEART[1]}
+              r={42 + beatWave * 24}
+              fill={C.coral}
+              fillOpacity={beatWave * 0.25}
+              stroke={C.coralLight}
+              strokeWidth={4}
+              opacity={0.55 + beatWave * 0.45}
+            />
+            {/* Faint guide route along the vessels while riding */}
+            {tTravel < 0.99 ? (
+              <path
+                d={polyToSvgPath(ROUTE_SAC_TO_BRAIN)}
+                fill="none"
+                stroke={C.cream}
+                strokeWidth={5}
+                strokeDasharray="14 12"
+                opacity={0.38 * (1 - tTravel)}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Traveling / dividing cells in screen space when unfolding, camera space before */}
+        {tUnfold < 0.01 ? (
+          <g transform={camTf(activeCam)}>
+            {riders.map((c, i) => (
+              <CellCircle
+                key={i}
+                cx={c.x}
+                cy={c.y}
+                r={c.r}
+                kind={c.gold ? "gold" : "coral"}
+                paleOutline
+              />
+            ))}
+          </g>
+        ) : (
+          // Phase 4 & 5: all 24 spread smoothly to exact MICROGLIA_24 positions & unfold branches!
+          riders.map((c, i) => {
+            const target = MICROGLIA_24[c.targetIdx];
+            // Project starting world position through the camera at unfold start
+            const startScreenX = activeCam.tx + (c.x - activeCam.fx) * activeCam.s;
+            const startScreenY = activeCam.ty + (c.y - activeCam.fy) * activeCam.s;
+            const curX = mix(startScreenX, target.x, tUnfold);
+            const curY = mix(startScreenY, target.y, tUnfold);
+            const somaOpacity = Math.max(0, 1 - tUnfold * 1.45);
+            const mgOpacity = Math.min(1, tUnfold * 1.25);
+            const mgScale = mix(0.42, 1.0, tUnfold);
+            return (
+              <g key={i}>
+                {mgOpacity > 0.01 ? (
+                  <MicrogliaNode
+                    cx={curX}
+                    cy={curY}
+                    size={target.size * mgScale}
+                    rot={target.rot + Math.sin(sec * 0.55 + target.seed) * 1.8}
+                    state={c.gold ? "gold" : "coral"}
+                    ring={c.gold ? 1 : 0}
+                    breathe={1 + Math.sin(sec * 0.9 + target.seed) * 0.015}
+                    opacity={mgOpacity}
+                  />
+                ) : null}
+                {somaOpacity > 0.01 ? (
+                  <CellCircle
+                    cx={curX}
+                    cy={curY}
+                    r={mix(23, 18, tUnfold)}
+                    kind={c.gold ? "gold" : "coral"}
+                    opacity={somaOpacity}
+                  />
+                ) : null}
+              </g>
+            );
+          })
+        )}
+      </svg>
+
+      {/* Only approved labels in s07b: "Yolk sac" near start, "Brain" on arrival */}
+      <Label
+        x={128}
+        y={112}
+        text="Yolk sac"
+        size={50}
+        show={fade(frame, 4, 52, 10)}
+      />
+      <Label
+        x={960}
+        y={74}
+        text="Brain"
+        size={50}
+        align="center"
+        show={fade(frame, 94, 198, 12)}
+        bg
+      />
+    </Stage>
+  );
+};
+
+// ================================================================ s08: Found 8 of 24 (coral fades to gray on "found")
+const s08: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fAlike = at("grow alike");
+  const fFound = at("team found");
+
+  const coralToGray = seg(frame, fFound - 8, fFound + 14);
+  const cornerBack = seg(frame, fAlike + 12, fAlike + 36);
+  const brainLabel = fade(frame, fFound - 18, 1e9, 12);
+
+  assert(MICROGLIA_24.length === 24 && MICROGLIA_24.filter((m) => m.gold).length === 8, "s08 must be 8 of 24");
+
+  return (
+    <Stage bg="#242C30">
+      <TissueGround blur={6} />
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        <MicrogliaFilterDefs />
+        {MICROGLIA_24.map((m, i) => {
+          // Bold staggered counting sweeps + expanding confirmation pulse across the 8 gold microglia (0.3s..5.8s)
+          const sweepStart = 8 + m.order * 19;
+          const sweep = m.gold ? seg(frame, sweepStart, sweepStart + 18) : 0;
+          const pulse = m.gold ? lin(frame, sweepStart, sweepStart + 26) : 0;
+          const countBounce = m.gold && pulse > 0 && pulse < 1 ? 1 + Math.sin(pulse * Math.PI) * 0.14 : 1;
+          return (
+            <MicrogliaNode
+              key={i}
+              cx={m.x}
+              cy={m.y}
+              size={m.size}
+              rot={m.rot + Math.sin(sec * 0.55 + m.seed) * 1.8}
+              state={m.gold ? "gold" : "coral"}
+              ring={m.gold ? 1 : 0}
+              sweep={sweep}
+              sweepScale={0.34}
+              sweepStroke={0.048}
+              pulse={pulse}
+              coralToGray={m.gold ? undefined : coralToGray}
+              breathe={(1 + Math.sin(sec * 0.9 + m.seed) * 0.015) * countBounce}
+            />
+          );
+        })}
+      </svg>
+
+      {/* Yolk sac corner returns showing matching 8 of 24 */}
+      <YolkSacCorner opacity={cornerBack} sec={sec} />
+
+      <Label
+        x={960}
+        y={64}
+        text="Adult brain: about 1 in 3"
+        size={52}
+        align="center"
+        show={brainLabel}
+        fixed="spoken fraction matching 8 of 24"
+        bg
+      />
+    </Stage>
+  );
+};
+
+// ================================================================ s09: Blood control — 24 WBCs, 1 gold
+const s09: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fAlmost = at("almost none");
+  const fCannot = at("cannot explain");
+
+  const pathDraw = seg(frame, 10, 48);
+  const breakP = seg(frame, fCannot - 6, fCannot + 26);
+  const breakFade = 1 - seg(frame, fCannot + 12, fCannot + 42);
+  const vesselIn = seg(frame, 0, 22);
+
+  // Path runs cleanly in the clear vertical channel at x=1078 from inside vessel lumen up toward gold microglia
+  const px = 1078;
+  const pBottomY = 744;
+  const pMidY = 590;
+  const pTopY = 442;
+  const snapGap = mix(0, 46, breakP);
+  const snapTilt = mix(0, 14, breakP);
+
+  return (
+    <Stage bg="#242C30">
+      <TissueGround blur={6} />
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        <MicrogliaFilterDefs />
+
+        {/* Upper two-thirds: same 24 adult microglia (8 gold, 16 gray) */}
+        {MICROGLIA_24_UPPER.map((m, i) => (
+          <MicrogliaNode
+            key={i}
+            cx={m.x}
+            cy={m.y}
+            size={m.size}
+            rot={m.rot + Math.sin(sec * 0.55 + m.seed) * 1.6}
+            state={m.gold ? "gold" : "gray"}
+            ring={m.gold ? 1 : 0}
+            breathe={1 + Math.sin(sec * 0.9 + m.seed) * 0.014}
+          />
+        ))}
+
+        {/* Clear dashed path from blood vessel straight up toward the gold microglia; visibly snaps in two and fades */}
+        {pathDraw > 0.01 && breakFade > 0.01 ? (
+          <g opacity={breakFade}>
+            {/* Lower half attached near vessel: tilts down and recoils on snap */}
+            <g transform={`translate(${px} ${pBottomY}) rotate(${(-snapTilt).toFixed(1)}) translate(${-px} ${-pBottomY})`}>
+              <line
+                x1={px}
+                y1={pBottomY}
+                x2={px}
+                y2={mix(pBottomY, pMidY + snapGap, Math.min(1, pathDraw * 2))}
+                stroke={C.shadow}
+                strokeWidth={11}
+                strokeDasharray="16 12"
+                strokeLinecap="round"
+                opacity={0.45}
+              />
+              <line
+                x1={px}
+                y1={pBottomY}
+                x2={px}
+                y2={mix(pBottomY, pMidY + snapGap, Math.min(1, pathDraw * 2))}
+                stroke={C.blood}
+                strokeWidth={7}
+                strokeDasharray="16 12"
+                strokeLinecap="round"
+              />
+              {/* Start dot right on the vessel edge */}
+              <circle cx={px} cy={pBottomY} r={8} fill={C.blood} stroke={C.shadow} strokeWidth={2.5} />
+            </g>
+            {/* Upper half reaching up toward microglia: tilts up and recoils on snap */}
+            {pathDraw > 0.45 ? (
+              <g transform={`translate(${px + 10} ${pTopY}) rotate(${snapTilt.toFixed(1)}) translate(${-(px + 10)} ${-pTopY})`}>
+                <line
+                  x1={px}
+                  y1={pMidY - snapGap}
+                  x2={px + 12}
+                  y2={mix(pMidY, pTopY, Math.min(1, (pathDraw - 0.45) / 0.55))}
+                  stroke={C.shadow}
+                  strokeWidth={11}
+                  strokeDasharray="16 12"
+                  strokeLinecap="round"
+                  opacity={0.45}
+                />
+                <line
+                  x1={px}
+                  y1={pMidY - snapGap}
+                  x2={px + 12}
+                  y2={mix(pMidY, pTopY, Math.min(1, (pathDraw - 0.45) / 0.55))}
+                  stroke={C.blood}
+                  strokeWidth={7}
+                  strokeDasharray="16 12"
+                  strokeLinecap="round"
+                />
+                {/* Crisp small arrowhead pointing at the gold microglia */}
+                {pathDraw > 0.9 ? (
+                  <path
+                    d={`M ${px + 1} ${pTopY + 18} L ${px + 12} ${pTopY} L ${px + 25} ${pTopY + 16}`}
+                    fill="none"
+                    stroke={C.blood}
+                    strokeWidth={6}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                ) : null}
+              </g>
+            ) : null}
+            {/* Subtle snap flash bars at the break point when the path snaps */}
+            {breakP > 0.05 && breakP < 0.85 ? (
+              <g opacity={Math.sin(breakP * Math.PI)}>
+                <line x1={px - 28} y1={pMidY - 12} x2={px - 10} y2={pMidY - 26} stroke={C.coral} strokeWidth={5} strokeLinecap="round" />
+                <line x1={px + 10} y1={pMidY + 24} x2={px + 28} y2={pMidY + 10} stroke={C.coral} strokeWidth={5} strokeLinecap="round" />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Wide blood vessel across lower third */}
+        <g opacity={vesselIn}>
+          <rect x={-10} y={718} width={1940} height={26} fill={C.vesselWall} />
+          <rect x={-10} y={744} width={1940} height={212} fill={C.vesselInner} />
+          <rect x={-10} y={956} width={1940} height={26} fill={C.vesselWall} />
+          <line x1={0} y1={744} x2={1920} y2={744} stroke="#9B555B" strokeWidth={4} />
+          <line x1={0} y1={956} x2={1920} y2={956} stroke="#9B555B" strokeWidth={4} />
+          {/* Always exactly 24 white blood cells visible across the vessel (1 gold!) */}
+          {BLOOD_24.map((b, i) => {
+            const u = ((b.baseU + sec * b.speed) % 1 + 1) % 1;
+            const x = 60 + u * 1800;
+            const y = b.laneY + Math.sin(sec * 1.4 + b.phase) * 5;
+            return <CellCircle key={i} cx={x} cy={y} r={b.rad} kind={b.gold ? "blood-gold" : "blood"} />;
+          })}
+        </g>
+      </svg>
+
+      {/* ? disc on the path, gets crossed out and fades with the snap */}
+      <DiscQ cx={px} cy={pMidY} r={30} opacity={Math.max(0, pathDraw * breakFade)} strike={breakP} />
+
+      {/* Approved label: "Adult blood: almost none" */}
+      <Label
+        x={124}
+        y={652}
+        text="Adult blood: almost none"
+        size={46}
+        show={fade(frame, fAlmost - 8, 1e9, 12)}
+        bg
+      />
+    </Stage>
+  );
+};
+
+// ================================================================ s10: Rigid overlay (Source slides onto Brain)
+const s10: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const fSource = at("source");
+  const fMin = at("minority");
+  const fSrc = at("source was");
+  const fMeans = at("means most");
+  const fAll = at("possibly all");
+
+  const SOURCE_Y = 268;
+  const BRAIN_Y = 720;
+  const CX = 960;
+
+  // Rigid group entrances (both groups move as intact units — NO individual cell moves by itself!)
+  const enterSource = seg(frame, 0, 28);
+  const enterBrain = seg(frame, 6, 34);
+
+  // Whole Source group slides straight down AS ONE RIGID BODY (no cell moves by itself!)
+  const slideP = seg(frame, fMeans - 32, fAll - 4);
+  const curSourceY = mix(SOURCE_Y, BRAIN_Y, slideP) + mix(-72, 0, enterSource);
+  const curBrainY = BRAIN_Y + mix(56, 0, enterBrain);
+  const coralGhost = seg(frame, fMeans - 18, fMeans + 18); // coral turns half clear + dashed edge as it overlays gray
+
+  // Deterministic gold-rank order (0..7) for sequential confirmation rings on each group's 8 gold items
+  const goldOrderList = CLUSTER_24.map((c, i) => ({ i, gold: c.gold })).filter((x) => x.gold);
+  const goldRankMap = new Map(goldOrderList.map((g, rank) => [g.i, rank]));
+
+  assert(CLUSTER_24.length === 24 && CLUSTER_24.filter((c) => c.gold).length === 8, "s10 must be 8 of 24");
+
+  return (
+    <Stage bg={C.bg}>
+      <TissueGround opacity={0.28} blur={8} />
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        <MicrogliaFilterDefs />
+
+        {/* Lower group: Brain (24 microglia, 8 gold + 16 gray) */}
+        <g transform={`translate(0 ${(curBrainY - BRAIN_Y).toFixed(2)})`} opacity={enterBrain}>
+          {CLUSTER_24.map((m, i) => {
+            const gRank = goldRankMap.get(i);
+            const bStart = gRank !== undefined ? fSource + 4 + gRank * 17 : 1e9;
+            const bPulse = gRank !== undefined ? lin(frame, bStart, bStart + 28) : 0;
+            const bSweep = gRank !== undefined && frame < fSrc + 12 ? seg(frame, bStart, bStart + 18) : 0;
+            const bBounce = gRank !== undefined && bPulse > 0 && bPulse < 1 ? 1 + Math.sin(bPulse * Math.PI) * 0.16 : 1;
+            return (
+              <MicrogliaNode
+                key={`b${i}`}
+                cx={CX + m.x}
+                cy={BRAIN_Y + m.y}
+                size={m.size}
+                rot={m.rot}
+                state={m.gold ? "gold" : "gray"}
+                ring={m.gold ? 1 : 0}
+                sweep={bSweep}
+                sweepScale={0.56}
+                sweepStroke={0.075}
+                pulse={bPulse}
+                breathe={(1 + Math.sin(sec * 0.7 + m.seed) * 0.008) * bBounce}
+              />
+            );
+          })}
+        </g>
+
+        {/* Upper group: Source — slides straight down as ONE rigid <g> transform! */}
+        <g transform={`translate(0 ${(curSourceY - SOURCE_Y).toFixed(2)})`} opacity={enterSource}>
+          {CLUSTER_24.map((c, i) => {
+            const gRank = goldRankMap.get(i);
+            const sStart = gRank !== undefined ? fSrc - 10 + gRank * 12 : 1e9;
+            const sPulse = gRank !== undefined ? lin(frame, sStart, sStart + 26) : 0;
+            const sSweep = gRank !== undefined && slideP < 0.15 ? seg(frame, sStart, sStart + 16) : 0;
+            return (
+              <CellCircle
+                key={`s${i}`}
+                cx={CX + c.x}
+                cy={SOURCE_Y + c.y}
+                r={c.gold ? 22 : 21}
+                kind={c.gold ? "gold" : "coral"}
+                opacity={c.gold ? 1 : mix(1, 0.48, coralGhost)}
+                dashedEdge={!c.gold && coralGhost > 0.25}
+                sweep={sSweep}
+                sweepScale={1.9}
+                sweepStroke={0.26}
+                pulse={sPulse}
+              />
+            );
+          })}
+        </g>
+      </svg>
+
+      {/* Approved labels kept on opposite sides so they never collide when Source slides down */}
+      <Label
+        x={482}
+        y={curSourceY - 26}
+        text="Source"
+        size={50}
+        align="right"
+        show={fade(frame, 4, 1e9, 12)}
+      />
+      <Label
+        x={1438}
+        y={curBrainY - 26}
+        text="Brain"
+        size={50}
+        align="left"
+        show={fade(frame, 4, 1e9, 12)}
+      />
+    </Stage>
+  );
+};
+
+// ================================================================ s12: Closing return to mouse & yolk sac
+const s12: React.FC = () => {
+  const { frame, at, sec } = useScene();
+  const { mediaSrc } = useScene();
+  const fMice = at("for mice");
+  const fAnimals = at("Other animals");
+  const fOutside = at("outside");
+  const fYolk = at("yolk sac");
+
+  // Smooth arrival of mouse
+  const mouseEnter = seg(frame, 0, 26);
+
+  // "But in the mouse, most of the brain's immune cells began outside the embryo, in its yolk sac."
+  const sacRingDraw = seg(frame, fAnimals + 6, fOutside + 4);
+  const closeP = seg(frame, fOutside - 22, fYolk + 8);
+  const arrivePulse1 = lin(frame, fYolk - 4, fYolk + 34);
+  const arrivePulse2 = lin(frame, fYolk + 8, fYolk + 46);
+
+  const P0: Pt = [1425, 760];
+  const CP: Pt = [1320, 620];
+  const P1: Pt = [1255, 495];
+  const MG_SOMA_X = 1245;
+  const MG_SOMA_Y = 355 + 420 * (452 / 390) * 0.015;
+
+  return (
+    <Stage>
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        <MicrogliaFilterDefs />
+
+        {/* Crisp coral perimeter ring drawing around yolk-sac round window */}
+        {sacRingDraw > 0.01 ? (
+          <circle
+            cx={1545}
+            cy={825}
+            r={158}
+            fill="none"
+            stroke={C.coral}
+            strokeWidth={6}
+            strokeLinecap="round"
+            pathLength={100}
+            strokeDasharray={`${(sacRingDraw * 100).toFixed(1)} 110`}
+            transform="rotate(-90 1545 825)"
+            opacity={0.92}
+          />
+        ) : null}
+
+        {/* First half of dashed path (stopped halfway, echoing s02), closes to reach microglia */}
+        <path
+          d={quadPath(P0, CP, P1)}
+          fill="none"
+          stroke={C.coral}
+          strokeWidth={7}
+          strokeDasharray="16 14"
+          strokeLinecap="round"
+          pathLength={100}
+          strokeDashoffset={100 * mix(0.5, 0, closeP)}
+          opacity={0.95}
+        />
+
+        {/* Neutral white arrival pulse when the closing path reaches the gray microglial cell */}
+        {[arrivePulse1, arrivePulse2].map((p, idx) =>
+          p > 0.01 && p < 0.99 ? (
+            <circle
+              key={`wp-${idx}`}
+              cx={MG_SOMA_X}
+              cy={MG_SOMA_Y}
+              r={46 + p * 118}
+              fill="none"
+              stroke={C.cream}
+              strokeWidth={7 * (1 - p * 0.65)}
+              opacity={(1 - p) * (idx === 0 ? 0.9 : 0.6)}
+            />
+          ) : null
+        )}
+
+        {/* Hero microglial cell from opening — stays gray (no coral tint!) */}
+        <MicrogliaNode
+          cx={1245}
+          cy={355}
+          size={420}
+          rot={Math.sin(sec * 0.5) * 2.2}
+          state="gray"
+          ring={0}
+          breathe={1 + Math.sin(sec * 1.0) * 0.015}
+        />
+      </svg>
+
+      {/* Adult mouse facing LEFT (cutout enlarged 580/348 = 1.67x <= 1.9x!) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 180 + mix(36, 0, mouseEnter),
+          top: 315,
+          width: 580,
+          height: (580 * 140) / 348,
+          opacity: mix(0.25, 1, mouseEnter),
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 24,
+            top: ((580 * 140) / 348) * 0.85,
+            width: 390,
+            height: 36,
+            borderRadius: "50%",
+            backgroundColor: C.shadow,
+            filter: "blur(12px)",
+            opacity: 0.72,
+          }}
+        />
+        <Img
+          src={mediaSrc("mouse.png")!}
+          style={{ position: "absolute", left: 0, top: 0, width: 580, height: (580 * 140) / 348 }}
+        />
+      </div>
+
+      {/* Round day9 yolk-sac emblem bottom right (keeps top-right clear & margins safe) */}
+      <RoundWindow cx={1545} cy={825} r={140} ringColor="#A06B58">
+        <svg width={280} height={280} viewBox="0 0 280 280" style={{ position: "absolute", inset: 0 }}>
+          <rect x={0} y={0} width={280} height={280} fill={C.bgDeep} />
+          <g transform={camTf(cam(0.248, DAY9_CENTER[0], DAY9_CENTER[1], 140, 140))}>
+            <SacsPlateSvg which="day9" idSuffix="s12" />
+          </g>
+        </svg>
+      </RoundWindow>
+
+      {/* Approved label only: "Mouse" */}
+      <Label
+        x={470}
+        y={605}
+        text="Mouse"
+        size={50}
+        align="center"
+        show={fade(frame, fMice - 8, 1e9, 12)}
+      />
+    </Stage>
+  );
+};
+
+// ================================================================ s14_end_card (engine brand card)
+const s14_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s07a,
+  s07b,
+  s08,
+  s09,
+  s10,
+  s12,
+  s14_end_card,
+};
