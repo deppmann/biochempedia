@@ -127,10 +127,23 @@ export const Folder: React.FC<{
 };
 
 /** A score sheet with one bar; level 0..1 is the height of the bar. */
-export const ScoreSheet: React.FC<{ x: number; y: number; w: number; h: number; level: number; o?: number }> = ({ x, y, w, h, level, o = 1 }) => {
+export const ScoreSheet: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  level: number;
+  o?: number;
+  /** Optional 0..1 rising fill of medium slate ink on the score bar. */
+  barMid?: number;
+  /** Optional 0..1 rising fill of deep ink on the score bar. */
+  barDeep?: number;
+}> = ({ x, y, w, h, level, o = 1, barMid = 0, barDeep = 0 }) => {
   if (o <= 0.005) return null;
   const base = h * 0.86;
   const bh = h * 0.72 * level;
+  const bx = w * 0.31;
+  const bw = w * 0.38;
   return (
     <svg
       data-background="true"
@@ -140,7 +153,9 @@ export const ScoreSheet: React.FC<{ x: number; y: number; w: number; h: number; 
     >
       <SvgImg href={staticFile("sheet.png")} x={0} y={0} width={w} height={h} preserveAspectRatio="none" />
       <rect x={w * 0.08} y={h * 0.07} width={w * 0.83} height={h * 0.84} fill="#F4F3EE" />
-      <rect x={w * 0.31} y={base - bh} width={w * 0.38} height={bh} rx={3} fill="#8d8c88" stroke="#5d5c59" strokeWidth={2} />
+      <rect x={bx} y={base - bh} width={bw} height={bh} rx={3} fill="#8d8c88" stroke="#5d5c59" strokeWidth={2} />
+      {barMid > 0.002 ? <rect x={bx} y={base - bh * barMid} width={bw} height={bh * barMid} rx={3} fill="#5a5651" /> : null}
+      {barDeep > 0.002 ? <rect x={bx} y={base - bh * barDeep} width={bw} height={bh * barDeep} rx={3} fill="#2b231c" /> : null}
       <path d={`M ${w * 0.14} ${base} L ${w * 0.86} ${base + 1}`} stroke="#4a4945" strokeWidth={3} strokeLinecap="round" />
     </svg>
   );
@@ -202,6 +217,21 @@ export const Chalk: React.FC<{ x0: number; x1: number; y: number; draw: number; 
   const n = 24;
   let d = `M ${x0} ${y}`;
   for (let i = 1; i <= n; i++) d += ` L ${x0 + ((x1 - x0) * i) / n} ${y + (r() - 0.5) * 7}`;
+  return (
+    <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+      <path d={d} pathLength={1} fill="none" stroke="rgba(70,45,22,0.4)" strokeWidth={width + 5} strokeLinecap="round" strokeDasharray={`${draw} 2`} />
+      <path d={d} pathLength={1} fill="none" stroke="#FCF9EF" strokeWidth={width} strokeLinecap="round" strokeDasharray={`${draw} 2`} />
+    </svg>
+  );
+};
+
+/** A vertical line of chalk drawn by hand from y0 to y1. */
+export const ChalkV: React.FC<{ x: number; y0: number; y1: number; draw: number; width?: number }> = ({ x, y0, y1, draw, width = 8 }) => {
+  if (draw <= 0.002) return null;
+  const r = mulberry32(Math.round(x * 11 + y0));
+  const n = 20;
+  let d = `M ${x} ${y0}`;
+  for (let i = 1; i <= n; i++) d += ` L ${x + (r() - 0.5) * 6} ${y0 + ((y1 - y0) * i) / n}`;
   return (
     <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
       <path d={d} pathLength={1} fill="none" stroke="rgba(70,45,22,0.4)" strokeWidth={width + 5} strokeLinecap="round" strokeDasharray={`${draw} 2`} />
@@ -282,6 +312,7 @@ import { AbsoluteFill } from "remotion";
 import { BrandEnd, BrandTitle, CountdownRing, clamp, fadeIn, fadeOut, lerp, useScene, type SceneMap } from "../../engine/src";
 import {
   Chalk,
+  ChalkV,
   Desk,
   DeskOutlines,
   Folder,
@@ -837,9 +868,13 @@ const DESK7 = { bottom: 852, w: 90 };
 interface TheoryCues {
   gap: number;
   two: number;
+  theories: number;
+  explanations: number;
+  predict: number;
   func: number;
   sorting: number;
   fit: number;
+  ready: number;
   follow: number;
   under: number;
   why: number;
@@ -850,13 +885,35 @@ const Theory: React.FC<{ f: number; c: TheoryCues }> = ({ f, c }) => {
   const lift = ease(f, c.why, 20);
   // on "fit lessons" the four highest step up, on both sides alike
   const step = (i: number) => (i < 4 ? 0 : ease(f, c.fit + (i - 4) * 5, 16) * 40);
+  const barMid = (i: number) => ease(f, c.predict + i * 3, 14);
+  const barDeep = (i: number) => (i < 4 ? 0 : ease(f, c.ready + (i - 4) * 4, 14));
+  const readyLine = ease(f, c.ready, 24);
+  const floorLine = ease(f, c.explanations, 26);
   return (
     <>
       <Floor />
+      <ChalkV x={960} y0={340} y1={895} draw={ease(f, c.theories, 24)} width={8} />
+      <Chalk x0={56} x1={928} y={872} draw={floorLine} width={8} />
+      <Chalk x0={992} x1={1864} y={872} draw={floorLine} width={8} />
+      <Chalk x0={516} x1={932} y={708} draw={readyLine} width={9} />
+      <Chalk x0={1456} x1={1872} y={708} draw={readyLine} width={9} />
+
       {Array.from({ length: 8 }, (_, i) => {
         const born = c.gap + 4 + i * 5;
         const up = LEFT_OUT.includes(i) ? lift * 30 : 0;
-        return <ScoreSheet key={`b${i}`} x={sx(490, i)} y={620 - up - step(i) - (1 - fadeIn(f, born, 10)) * 30} w={102} h={220} level={LEVEL(i)} o={fadeIn(f, born, 8)} />;
+        return (
+          <ScoreSheet
+            key={`b${i}`}
+            x={sx(490, i)}
+            y={620 - up - step(i) - (1 - fadeIn(f, born, 10)) * 30}
+            w={102}
+            h={220}
+            level={LEVEL(i)}
+            o={fadeIn(f, born, 8)}
+            barMid={barMid(i)}
+            barDeep={barDeep(i)}
+          />
+        );
       })}
       {DESKS_BEFORE.map((i, k) => (
         <Desk key={`db${i}`} x={sx(490, i)} {...DESK7} o={fadeIn(f, c.gap + 48 + k * 6, 10)} />
@@ -865,7 +922,19 @@ const Theory: React.FC<{ f: number; c: TheoryCues }> = ({ f, c }) => {
 
       {Array.from({ length: 8 }, (_, i) => {
         const born = c.two + i * 5;
-        return <ScoreSheet key={`a${i}`} x={sx(1430, i)} y={620 - step(i) - (1 - fadeIn(f, born, 10)) * 30} w={102} h={220} level={LEVEL(i)} o={fadeIn(f, born, 8)} />;
+        return (
+          <ScoreSheet
+            key={`a${i}`}
+            x={sx(1430, i)}
+            y={620 - step(i) - (1 - fadeIn(f, born, 10)) * 30}
+            w={102}
+            h={220}
+            level={LEVEL(i)}
+            o={fadeIn(f, born, 8)}
+            barMid={barMid(i)}
+            barDeep={barDeep(i)}
+          />
+        );
       })}
       <DeskOutlines
         list={DESKS_AFTER.map((i, k) => ({ x: sx(1430, i), ...DESK7, o: fadeIn(f, c.follow + k * 6, 10) * fadeOut(f, c.under + k * 7, 10) }))}
@@ -889,19 +958,36 @@ const Theory: React.FC<{ f: number; c: TheoryCues }> = ({ f, c }) => {
     </>
   );
 };
-const THEORY_END: TheoryCues = { gap: 0, two: 0, func: 0, sorting: 0, fit: 0, follow: 0, under: 0, why: 0 };
+const THEORY_END: TheoryCues = {
+  gap: 0,
+  two: 0,
+  theories: 0,
+  explanations: 0,
+  predict: 0,
+  func: 0,
+  sorting: 0,
+  fit: 0,
+  ready: 0,
+  follow: 0,
+  under: 0,
+  why: 0,
+};
 
 const s07: React.FC = () => {
   const { frame, at } = useScene();
   const c: TheoryCues = {
-    gap: at("Why was there"),
-    two: at("let two"),
+    gap: at("Under the rule"),
+    two: at("why it was"),
+    theories: at("two theories"),
+    explanations: at("two possible"),
+    predict: at("what each one"),
     func: at("Functionalism"),
-    sorting: at("job sorting"),
-    fit: at("fit lessons"),
-    follow: at("seats should"),
-    under: at("Under the rule"),
-    why: at("But why were"),
+    sorting: at("sorting helps"),
+    fit: at("fit their"),
+    ready: at("scores show"),
+    follow: at("students who score"),
+    under: at("get the seats"),
+    why: at("Before the rule"),
   };
   return (
     <Stage>
@@ -1127,8 +1213,8 @@ const s09: React.FC = () => {
 const s10: React.FC = () => {
   const { frame, at } = useScene();
   const fBoth = at("Both could");
-  const fLearn = at("learn more");
-  const fWay = at("find another");
+  const fLearn = at("So when");
+  const fWay = at("why a thing");
   const fAsk = at("ask what else");
   const cam = mixCam(TWO_WIDE, { cx: 940, cy: 540, s: 1.08 }, ease(frame, 0, 300));
   const small = fadeIn(frame, fLearn, 12);
