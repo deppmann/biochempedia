@@ -494,10 +494,13 @@ const Check: React.FC<{ d: string; solid: number }> = ({ d, solid }) => (
 );
 
 const s05: React.FC = () => {
-  const { frame, at } = useScene();
-  const fQ = at("survey question");
+  const { frame, at, mediaSrc } = useScene();
+  const fQ = at("a survey");
   // the sheet takes over the picture as the survey question is named
   const sheetIn = ease(frame, fQ - 6, fQ + 10);
+  const fCheck = at("Check its");
+  const fResearch = at("research");
+  const fOne = at("one survey");
   const fMost = at("most people");
   const fTrusted = at("be trusted");
   const fOr = at("or that");
@@ -510,6 +513,14 @@ const s05: React.FC = () => {
   const fMoney = at("real money");
   const fMet = at("met their");
   const fKnew = at("already knew");
+
+  // "Check its answers against this game": teal passed stack and amber returned coins land on the desk beside the sheet
+  const gameIn = ease(frame, fCheck - 2, fCheck + 24);
+  const gameOp = fadeIn(frame, fCheck - 2, 10);
+  // "Much research on trust uses one survey question": extra copies of the sheet fan out behind the top sheet
+  const fan2 = ease(frame, fResearch + 4, fResearch + 36);
+  const fan1 = ease(frame, fOne - 10, fOne + 22);
+  const sheetClip = "polygon(358px 237px, 907px 157px, 1020px 931px, 462px 1011px)";
 
   const first = Math.max(fadeIn(frame, fTrusted, 8) * fadeOut(frame, fOr, 10), fadeIn(frame, fStudents, 8) * fadeOut(frame, fThat, 10));
   const second = fadeIn(frame, fCare, 8) * fadeOut(frame, fAsked + 10, 10);
@@ -534,6 +545,49 @@ const s05: React.FC = () => {
       <World plate="survey.jpg" cam={SURVEY_CAM}>
         <Soft plate="survey.jpg" x={1422} y={318} rx={320} ry={135} />
         <Soft plate="survey.jpg" x={1405} y={856} rx={300} ry={130} />
+        {frame >= fResearch + 4 ? (
+          <Img
+            src={mediaSrc("survey.jpg")!}
+            style={{
+              position: "absolute", left: 0, top: 0, width: 1920, height: 1080, maxWidth: "none",
+              clipPath: sheetClip,
+              transformOrigin: "690px 580px",
+              transform: `translate(${-108 * fan2}px, ${18 * fan2}px) rotate(${-7 * fan2}deg)`,
+              filter: "drop-shadow(-6px 10px 8px rgba(45,25,10,0.42)) brightness(0.95)",
+              opacity: fadeIn(frame, fResearch + 4, 8),
+            }}
+          />
+        ) : null}
+        {frame >= fOne - 10 ? (
+          <Img
+            src={mediaSrc("survey.jpg")!}
+            style={{
+              position: "absolute", left: 0, top: 0, width: 1920, height: 1080, maxWidth: "none",
+              clipPath: sheetClip,
+              transformOrigin: "690px 580px",
+              transform: `translate(${-56 * fan1}px, ${6 * fan1}px) rotate(${-3.5 * fan1}deg)`,
+              filter: "drop-shadow(-5px 8px 7px rgba(45,25,10,0.42)) brightness(0.975)",
+              opacity: fadeIn(frame, fOne - 10, 8),
+            }}
+          />
+        ) : null}
+        {frame >= fResearch + 4 ? (
+          <Img
+            src={mediaSrc("survey.jpg")!}
+            style={{
+              position: "absolute", left: 0, top: 0, width: 1920, height: 1080, maxWidth: "none",
+              clipPath: sheetClip,
+              filter: "drop-shadow(-4px 6px 6px rgba(45,25,10,0.35))",
+            }}
+          />
+        ) : null}
+        {frame >= fCheck - 2 ? (
+          <>
+            <Stack x={lerp(1560, 1405, gameIn)} base={636} w={96} rim={TEAL} op={gameOp} />
+            <Coin x={lerp(1680, 1524, gameIn)} y={602} w={72} rim={AMBER} op={gameOp} />
+            <Coin x={lerp(1730, 1574, gameIn)} y={626} w={72} rim={AMBER} op={gameOp} />
+          </>
+        ) : null}
         <Check d={CHECKS[0]} solid={first} />
         <Check d={CHECKS[1]} solid={second} />
       </World>
@@ -805,12 +859,17 @@ const s09: React.FC = () => {
   const fPassing = at("people passing");
   const fLater = at("Later");
   const fComp = at("compared countries");
+  const fLink = at("found a link");
   const fMorePeople = at("more people");
   const fPass = at("tended to pass");
   const fBig = at("bigger share");
   const fWhat = at("what the question");
   const fValid = at("valid");
   const fSomebody = at("somebody");
+
+  const ringL = ease(frame, fComp, fComp + 26);
+  const ringR = ease(frame, fLink - 4, fLink + 22);
+  const linkLine = ease(frame, fLink + 4, fLink + 30);
 
   const many = ease(frame, fLater - 4, fLater + 14);
   const clear = fadeOut(frame, 16, 30);
@@ -852,6 +911,29 @@ const s09: React.FC = () => {
         <AbsoluteFill style={{ opacity: many }}>
           <World plate="many.jpg" cam={MANY_CAM}>
             <Soft plate="many.jpg" x={450} y={165} rx={370} ry={108} op={fadeIn(frame, fComp - 10, 14)} />
+            {/* rings marking the two compared country groups, and the link between them */}
+            <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}>
+              {ringL > 0.01 ? (
+                <g opacity={0.92}>
+                  <ellipse cx={234} cy={606} rx={136} ry={102} fill="none" stroke="rgba(255,244,222,0.9)" strokeWidth={13} pathLength={1} strokeDasharray={1} strokeDashoffset={1 - ringL} strokeLinecap="round" />
+                  <ellipse cx={234} cy={606} rx={136} ry={102} fill="none" stroke={TEAL} strokeWidth={7} pathLength={1} strokeDasharray={1} strokeDashoffset={1 - ringL} strokeLinecap="round" />
+                </g>
+              ) : null}
+              {ringR > 0.01 ? (
+                <g opacity={0.92}>
+                  <ellipse cx={1298} cy={682} rx={162} ry={108} fill="none" stroke="rgba(255,244,222,0.9)" strokeWidth={13} pathLength={1} strokeDasharray={1} strokeDashoffset={1 - ringR} strokeLinecap="round" />
+                  <ellipse cx={1298} cy={682} rx={162} ry={108} fill="none" stroke={TEAL} strokeWidth={7} pathLength={1} strokeDasharray={1} strokeDashoffset={1 - ringR} strokeLinecap="round" />
+                </g>
+              ) : null}
+              {linkLine > 0.01 ? (
+                <g opacity={0.92}>
+                  <path d="M 370 598 Q 760 470 1136 668" fill="none" stroke="rgba(255,244,222,0.9)" strokeWidth={12} pathLength={1} strokeDasharray={1} strokeDashoffset={1 - linkLine} strokeLinecap="round" />
+                  <path d="M 370 598 Q 760 470 1136 668" fill="none" stroke={TEAL} strokeWidth={6} pathLength={1} strokeDasharray={1} strokeDashoffset={1 - linkLine} strokeLinecap="round" />
+                  <circle cx={370} cy={598} r={9} fill={TEAL} stroke="rgba(255,244,222,0.9)" strokeWidth={3} opacity={fadeIn(frame, fLink + 4, 6)} />
+                  <circle cx={1136} cy={668} r={9} fill={TEAL} stroke="rgba(255,244,222,0.9)" strokeWidth={3} opacity={fadeIn(frame, fLink + 22, 6)} />
+                </g>
+              ) : null}
+            </svg>
             {notes.map((s, i) => {
               const t = ease(frame, s.start, s.start + 12);
               return <Note key={i} x={s.x} y={s.y - (1 - t) * 60} w={76} op={fadeIn(frame, s.start, 9)} />;
