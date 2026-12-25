@@ -413,14 +413,20 @@ const Plaster: React.FC<{ x: number; y: number; rot: number; k: number }> = ({ x
     </div>
   );
 
-export const Rooms: React.FC<{ cam: Cam; plasters: number[]; rings: number[]; op?: number }> = ({ cam, plasters, rings, op = 1 }) => (
+export const Rooms: React.FC<{ cam: Cam; plasters: number[]; rings: number[]; rings2?: number[]; op?: number }> = ({ cam, plasters, rings, rings2, op = 1 }) => (
   <World cam={cam} op={op}>
     <Plate file="door_group.jpg" />
     {PL_LIT.map(([x, y, r], i) => <Plaster key={i} x={x} y={y} rot={r} k={plasters[i] ?? 0} />)}
     {PL_DIM.map(([x, y, r], i) => <Plaster key={i} x={x} y={y} rot={r} k={1} />)}
     {WRISTS.map(([x, y], i) => {
       const k = rings[i] ?? 0;
-      return k > 0 ? <Ring key={i} x={x} y={y - (1 - k) * 70} w={62} op={clamp(k * 3)} /> : null;
+      const k2 = rings2?.[i] ?? 0;
+      return (
+        <React.Fragment key={i}>
+          {k > 0 ? <Ring x={x} y={y - (1 - k) * 70} w={62} op={clamp(k * 3)} /> : null}
+          {k2 > 0 ? <Ring x={x} y={y - 12 - (1 - k2) * 70} w={62} op={clamp(k2 * 3)} /> : null}
+        </React.Fragment>
+      );
     })}
   </World>
 );
@@ -640,7 +646,8 @@ const s03: React.FC = () => {
   const fSchool = at("high school");
   const fSurvey = at("who answered");
   const fOnly = at("only");
-  const fAnother = at("another survey");
+  const fAnother = at("The middle survey");
+  const fCame = at("came from");
   const fBureau = at("Census Bureau");
   const fGroup = at("this group");
   const fDose = at("report a dose", { end: true });
@@ -657,7 +664,7 @@ const s03: React.FC = () => {
         <Trays cam={FULL} op={trayOp} outlines={k(frame, fOut, 30)} placed={k(frame, fLook, fCountry - fLook + 6)} countL={countL} countR={countR} />
       ) : null}
       {census > 0 ? (
-        <Vessels cam={CENSUS} op={census} v={{ ...V02, popM: k(frame, fGroup, 26), plasters: k(frame, fGroup, 36), plastersOp: 1 - k(frame, fDose, 12) }} />
+        <Vessels cam={CENSUS} op={census} v={{ ...V02, popM: k(frame, fGroup, 36), plasters: k(frame, fCame, 60), plastersOp: 1 - k(frame, fDose, 12) }} />
       ) : null}
       <Ends02 o={1 - k(frame, 4, 8)} />
       <Label x={495} y={108} o={win(frame, fCountry - 12) * trayWords}>The country</Label>
@@ -830,18 +837,20 @@ const s08: React.FC = () => {
   const fWho = at("the people who answered");
   const fDouble = at("Double the weight");
   const fSame = at("stays exactly");
-  const fOpen = at("the same", { end: true }) - 16;
+  const fOpen = at("The tilt");
+  const fWeights = at("and neither");
 
   const plasters = [0, 1, 2, 3, 4].map((i) => easeOutCubic(k(frame, fWho + i * 14, 11)));
-  const step = Math.max(6, Math.floor((fSame - fDouble - 30) / 8));
+  const step = Math.max(6, Math.floor((fSame - fDouble - 12) / 8));
   const rings = ALL8.map((_, i) => easeOutCubic(k(frame, fDouble + i * step, 11)));
+  const rings2 = ALL8.map((_, i) => easeOutCubic(k(frame, fWeights + i * 4, 9)));
   const cam = mix(BRIGHT_CAM, FULL, k(frame, fOpen, 38));
   const cross = k(frame, 0, 20);
   const opened = k(frame, fOpen + 30);
   return (
     <Stage>
       {cross < 1 ? <Vessels cam={MIDDLE} v={V07} /> : null}
-      <Rooms cam={cam} plasters={plasters} rings={rings} op={cross} />
+      <Rooms cam={cam} plasters={plasters} rings={rings} rings2={rings2} op={cross} />
       <Middle14 n={14} o={1 - k(frame, 0, 8)} words={1} head={1 - k(frame, 0, 8)} />
       <RoomWords answered={win(frame, fWho, fOpen)} wall={opened} away={k(frame, fOpen + 30)} same={k(frame, fOpen + 40)} />
     </Stage>
@@ -879,7 +888,7 @@ const s09: React.FC = () => {
   };
   return (
     <Stage>
-      {cross < 1 ? <Rooms cam={FULL} plasters={ALL8} rings={ALL8} /> : null}
+      {cross < 1 ? <Rooms cam={FULL} plasters={ALL8} rings={ALL8} rings2={ALL8} /> : null}
       <Vessels cam={FULL} v={v} op={cross} />
       <RoomWords answered={0} wall={1 - k(frame, 0, 8)} away={1 - k(frame, 0, 8)} same={1 - k(frame, 0, 8)} />
       <MarginWords o={k(frame, fMargin + 12)} big={1} small={k(frame, fWider + 10)} cdc={k(frame, 14)} />
