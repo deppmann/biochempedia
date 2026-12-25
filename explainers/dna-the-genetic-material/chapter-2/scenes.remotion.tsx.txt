@@ -1,0 +1,1942 @@
+// ===== shared.tsx =====
+import React from "react";
+import { AbsoluteFill, Img, staticFile } from "remotion";
+import { clamp, easeInOutCubic } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+export const FONT = "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+export const IVORY = "#fff1de";
+export const INK = "#1c130d";
+
+// One colour, one meaning: blue = old (and heavy), straw = new (and light).
+export const STRAND = {
+  old: { dark: "#0B3D78", main: "#3D9EFF", light: "#A8D4FF", back: "#2670C4", arrow: "#F1F8FF" },
+  new: { dark: "#6B5A30", main: "#F1E4BC", light: "#FFFBEA", back: "#B7A77C", arrow: "#4A3C1C" },
+} as const;
+export type Age = keyof typeof STRAND;
+
+export const BASE: Record<string, string> = { A: "#E28F7B", T: "#9FC488", G: "#D296BF", C: "#DFB15F" };
+export const PARTNER: Record<string, string> = { A: "T", T: "A", G: "C", C: "G" };
+export const isPurine = (k: string) => k === "A" || k === "G";
+export const complement = (s: string) => s.split("").map((k) => PARTNER[k]).join("");
+
+export function assert(ok: boolean, msg: string): void {
+  if (!ok) throw new Error("[pf-dna-2] " + msg);
+}
+
+export const smooth = easeInOutCubic;
+/** eased 0..1 between two frames */
+export const span = (f: number, a: number, b: number) => smooth(clamp((f - a) / Math.max(1, b - a)));
+/** linear 0..1 between two frames */
+export const lin = (f: number, a: number, b: number) => clamp((f - a) / Math.max(1, b - a));
+/** label opacity: in at a, out at b (10 frames each) */
+export const vis = (f: number, a: number, b = 1e9) => clamp((f - a) / 10) * clamp((b - f) / 10);
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+export function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------------------------------------------------------------- backdrop
+export const Fluid: React.FC<{ gf: number; warm?: number }> = ({ gf, warm = 0 }) => (
+  <AbsoluteFill data-background="true" style={{ overflow: "hidden" }}>
+    <Img
+      data-background="true"
+      src={staticFile("fluid.jpg")}
+      style={{ position: "absolute", width: 1920, height: 1080, transform: `scale(${1.07 + 0.07 * clamp(gf / 4500)})` }}
+    />
+    <AbsoluteFill data-background="true" style={{ backgroundColor: "rgb(38,24,18)", opacity: 0.66, mixBlendMode: "multiply" }} />
+    <AbsoluteFill
+      data-background="true"
+      style={{ background: "radial-gradient(ellipse 75% 75% at 50% 50%, rgba(20,11,7,0) 25%, rgba(20,11,7,0.34) 65%, rgba(20,11,7,0.72) 100%)" }}
+    />
+    <AbsoluteFill data-background="true" style={{ backgroundColor: "rgb(255,176,86)", opacity: 0.08 * warm, mixBlendMode: "screen" }} />
+  </AbsoluteFill>
+);
+
+/** A full-frame painted plate, enlarged so no edge ever shows. */
+export const Plate: React.FC<{ src: string; scale?: number }> = ({ src, scale = 1.06 }) => (
+  <Img
+    data-background="true"
+    src={staticFile(src)}
+    style={{ position: "absolute", width: 1920, height: 1080, transform: `scale(${scale})` }}
+  />
+);
+
+export const Svg: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+    {children}
+  </svg>
+);
+
+// ---------------------------------------------------------------- labels
+export const Label: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  op: number;
+  size?: number;
+  align?: "left" | "center" | "right";
+  to?: [number, number];
+  from?: [number, number];
+  fixed?: string;
+  width?: number;
+}> = ({ text, x, y, op, size = 46, align = "center", to, from, fixed, width }) => {
+  if (op < 0.01) return null;
+  const h = size * 1.12 * (width ? 2 : 1);
+  let start: [number, number] = from ?? [x, y + h + 2];
+  if (!from && to && to[1] < y) start = [x, y - 2];
+  return (
+    <>
+      {to ? (
+        <Svg>
+          <g opacity={op}>
+            <line x1={start[0]} y1={start[1]} x2={to[0]} y2={to[1]} stroke={IVORY} strokeWidth={2.6} strokeLinecap="round" />
+            <circle cx={to[0]} cy={to[1]} r={6} fill={IVORY} />
+          </g>
+        </Svg>
+      ) : null}
+      <div
+        data-fixed-number={fixed}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width,
+          transform: `translateX(${align === "center" ? "-50%" : align === "right" ? "-100%" : "0"})`,
+          textAlign: align,
+          whiteSpace: width ? "normal" : "nowrap",
+          fontFamily: FONT,
+          fontSize: size,
+          fontWeight: 650,
+          lineHeight: 1.12,
+          color: IVORY,
+          opacity: op,
+          textShadow: "0 2px 10px rgba(8,5,3,0.95), 0 0 22px rgba(8,5,3,0.7)",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+/** A light that runs along a strand, shaped to show which way it goes. */
+export const Runner: React.FC<{ x: number; y: number; dir: 1 | -1; op: number }> = ({ x, y, dir, op }) =>
+  op < 0.01 ? null : (
+    <path transform={`translate(${x} ${y}) scale(${dir} 1)`} d="M-80 -15H14V-33L80 0L14 33V15H-80Z" fill={IVORY} opacity={0.92 * op} />
+  );
+
+// ---------------------------------------------------------------- bases
+/** Root at y0, reaching `len` in direction `dir`. A point fits T's notch; G's dome fits C's socket. */
+export function basePath(kind: string, x: number, y0: number, dir: number, len: number, wd: number, tip: number): string {
+  const l = x - wd / 2;
+  const r = x + wd / 2;
+  const end = y0 + dir * len;
+  const sh = y0 + dir * (len - tip);
+  if (kind === "A") return `M${l} ${y0}H${r}V${sh}L${x} ${end}L${l} ${sh}Z`;
+  if (kind === "T") return `M${l} ${y0}H${r}V${end}L${x} ${sh}L${l} ${end}Z`;
+  if (kind === "G") {
+    const c = sh + dir * tip * 1.333;
+    return `M${l} ${y0}H${r}V${sh}C${r} ${c} ${l} ${c} ${l} ${sh}Z`;
+  }
+  const c = end - dir * tip * 1.333;
+  return `M${l} ${y0}H${r}V${end}C${r} ${c} ${l} ${c} ${l} ${end}Z`;
+}
+
+export const Letter: React.FC<{ k: string; x: number; y: number; size: number; op?: number; pan?: number }> = ({
+  k,
+  x,
+  y,
+  size,
+  op = 1,
+  pan = 0,
+}) => {
+  const sx = x + pan;
+  if (op < 0.06 || sx < 125 || sx > 1795 || y < 90 || y > 990) return null;
+  return (
+    <text x={x} y={y + size * 0.355} textAnchor="middle" fontFamily={FONT} fontSize={size} fontWeight={800} fill={INK} opacity={op}>
+      {k}
+    </text>
+  );
+};
+
+/** A letter drawn as strokes, for the dense rows where the tiles themselves are what is read. */
+export const Glyph: React.FC<{ k: string; x: number; y: number; h: number }> = ({ k, x, y, h }) => {
+  const a = h / 2;
+  const c = `M${0.62 * a} ${-0.66 * a}C${0.3 * a} ${-1.12 * a} ${-0.74 * a} ${-1.14 * a} ${-0.74 * a} 0C${-0.74 * a} ${1.14 * a} ${0.3 * a} ${1.12 * a} ${0.62 * a} ${0.66 * a}`;
+  const d =
+    k === "A"
+      ? `M${-0.7 * a} ${a}L0 ${-a}L${0.7 * a} ${a}M${-0.4 * a} ${0.34 * a}H${0.4 * a}`
+      : k === "T"
+        ? `M${-0.68 * a} ${-a}H${0.68 * a}M0 ${-a}V${a}`
+        : k === "C"
+          ? c
+          : `${c}V${0.04 * a}H${0.08 * a}`;
+  return <path transform={`translate(${x} ${y})`} d={d} fill="none" stroke={INK} strokeWidth={h * 0.16} strokeLinecap="round" strokeLinejoin="round" />;
+};
+
+// ---------------------------------------------------------------- duplex (flat ladder <-> right-handed helix)
+export interface StrandSpec {
+  age: Age;
+  from: number;
+  to: number;
+  /** direction of 5' -> 3' along x */
+  dir: 1 | -1;
+  arrows?: number;
+  thick?: number;
+  /** draw the backbone in these pieces instead of from..to (pieces that are still coming together) */
+  segs?: [number, number][];
+}
+export interface BaseState {
+  dx?: number;
+  dy?: number;
+  op?: number;
+}
+export interface DuplexProps {
+  seqA: string;
+  seqB: string;
+  xs: number[];
+  cy: number;
+  R: number;
+  w?: number;
+  x0?: number;
+  pitch?: number;
+  offA?: (x: number) => number;
+  offB?: (x: number) => number;
+  tileW: number;
+  letter?: number;
+  baseA?: (i: number) => BaseState | null;
+  baseB?: (i: number) => BaseState | null;
+  bond?: (i: number) => number;
+  fill?: (kind: string) => string;
+  strandA?: StrandSpec | null;
+  strandB?: StrandSpec | null;
+  pan?: number;
+}
+
+const still: BaseState = {};
+const zero = () => 0;
+
+export function helixY(x: number, cy: number, R: number, w: number, strand: "A" | "B", x0: number, pitch = 1176): number {
+  const t = w * ((2 * Math.PI * (x - x0)) / pitch) + (strand === "B" ? Math.PI - w * ((2 * Math.PI * 40) / 360) : 0);
+  return cy - R * Math.cos(t);
+}
+
+export const Duplex: React.FC<DuplexProps> = ({
+  seqA,
+  seqB,
+  xs,
+  cy,
+  R,
+  w = 0,
+  x0 = 232,
+  pitch = 1176,
+  offA = zero,
+  offB = zero,
+  tileW,
+  letter,
+  baseA,
+  baseB,
+  bond,
+  fill,
+  strandA,
+  strandB,
+  pan = 0,
+}) => {
+  const phase = (x: number, s: "A" | "B") =>
+    w * ((2 * Math.PI * (x - x0)) / pitch) + (s === "B" ? Math.PI - w * ((2 * Math.PI * 40) / 360) : 0);
+  const y0 = (x: number, s: "A" | "B") => cy - R * Math.cos(phase(x, s));
+  const wd = mix(tileW, tileW * 0.3, w);
+
+  const strand = (spec: StrandSpec | null | undefined, s: "A" | "B", front: boolean) => {
+    if (!spec || spec.to - spec.from < 3) return null;
+    const off = s === "A" ? offA : offB;
+    const c = STRAND[spec.age];
+    const thick = spec.thick ?? 1;
+    let d = "";
+    for (const [from, to] of spec.segs ?? [[spec.from, spec.to]]) {
+      const n = Math.ceil((to - from) / 5);
+      let pen = false;
+      let prev = "";
+      for (let i = 0; i <= n; i++) {
+        const x = from + ((to - from) * i) / n;
+        const isFront = Math.sin(phase(x, s)) >= -0.002;
+        const pt = `${x.toFixed(1)} ${(y0(x, s) + off(x)).toFixed(1)}`;
+        if (isFront === front) {
+          if (!pen) d += `M${prev || pt}L${pt}`;
+          else d += `L${pt}`;
+          pen = true;
+        } else pen = false;
+        prev = pt;
+      }
+    }
+    const arrows: React.ReactNode[] = [];
+    if (spec.arrows) {
+      for (let i = 1; i < xs.length; i += 2) {
+        const x = (xs[i - 1] + xs[i]) / 2;
+        if (x < spec.from || x > spec.to) continue;
+        if (Math.sin(phase(x, s)) >= -0.002 !== front) continue;
+        const order = spec.dir === 1 ? (x - spec.from) / (spec.to - spec.from) : (spec.to - x) / (spec.to - spec.from);
+        const op = clamp((spec.arrows * 1.15 - order) / 0.1);
+        if (op < 0.02) continue;
+        const slope = (Math.atan2(y0(x + 4, s) + off(x + 4) - (y0(x - 4, s) + off(x - 4)), 8) * 180) / Math.PI;
+        arrows.push(
+          <path
+            key={i}
+            transform={`translate(${x} ${y0(x, s) + off(x)}) rotate(${slope + (spec.dir === -1 ? 180 : 0)})`}
+            d="M-6 -7L5 0L-6 7"
+            fill="none"
+            stroke={c.arrow}
+            strokeWidth={3.6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={op}
+          />,
+        );
+      }
+    }
+    return (
+      <g>
+        <path d={d} fill="none" stroke={c.dark} strokeWidth={17 * thick} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={d} fill="none" stroke={front ? c.main : c.back} strokeWidth={12 * thick} strokeLinecap="round" strokeLinejoin="round" />
+        {front ? <path d={d} fill="none" stroke={c.light} strokeWidth={3.5 * thick} strokeLinecap="round" opacity={0.8} /> : null}
+        {arrows}
+      </g>
+    );
+  };
+
+  return (
+    <g>
+      {strand(strandA, "A", false)}
+      {strand(strandB, "B", false)}
+      {xs.map((x, i) => {
+        const a0 = y0(x, "A");
+        const b0 = y0(x, "B");
+        const S = Math.abs(b0 - a0);
+        if (S < 4) return null;
+        const dir = b0 >= a0 ? 1 : -1;
+        const g = S * 0.07;
+        const tip = S * 0.1 * (1 - 0.6 * w);
+        const Lp = S * 0.6;
+        const Lq = S - Lp - g + tip;
+        const sa = baseA ? baseA(i) : strandA ? still : null;
+        const sb = baseB ? baseB(i) : strandB ? still : null;
+        const one = (kind: string, st: BaseState, root: number, d: number) => {
+          const len = isPurine(kind) ? Lp : Lq;
+          const bx = x + (st.dx ?? 0);
+          const by = root + (st.dy ?? 0);
+          const op = st.op ?? 1;
+          return (
+            <g>
+              <path d={basePath(kind, bx, by, d, len, wd, tip)} fill={fill ? fill(kind) : BASE[kind]} stroke="rgba(30,18,10,0.7)" strokeWidth={2.5} opacity={op} />
+              {letter && w < 0.3 ? <Letter k={kind} x={bx} y={by + d * ((len - tip) / 2 + (isPurine(kind) ? 5 : 0))} size={letter} op={op * (1 - w / 0.3)} pan={pan} /> : null}
+            </g>
+          );
+        };
+        const bonded = bond && sa && sb ? clamp(bond(i)) : 0;
+        if (sa && sb) assert(PARTNER[seqA[i]] === seqB[i], `column ${i}: ${seqA[i]} does not pair with ${seqB[i]}`);
+        const onA = isPurine(seqA[i]);
+        const pk = onA ? seqA[i] : seqB[i];
+        const proot = onA ? a0 + offA(x) : b0 + offB(x);
+        const pd = onA ? dir : -dir;
+        const us = seqA[i] === "A" || seqA[i] === "T" ? [-0.46, 0.46] : [-0.62, 0, 0.62];
+        return (
+          <g key={i}>
+            {sa ? one(seqA[i], sa, a0 + offA(x), dir) : null}
+            {sb ? one(seqB[i], sb, b0 + offB(x), -dir) : null}
+            {bonded > 0.02
+              ? us.map((u, k) => {
+                  const surf = pk === "A" ? Lp - tip * Math.abs(u) : Lp - tip * u * u * 0.5;
+                  return (
+                    <line
+                      key={k}
+                      x1={x + (u * wd) / 2}
+                      x2={x + (u * wd) / 2}
+                      y1={proot + pd * (surf + 2)}
+                      y2={proot + pd * (surf + g - 2)}
+                      stroke={IVORY}
+                      strokeWidth={mix(7, 3, w)}
+                      opacity={bonded}
+                    />
+                  );
+                })
+              : null}
+          </g>
+        );
+      })}
+      {strand(strandA, "A", true)}
+      {strand(strandB, "B", true)}
+    </g>
+  );
+};
+
+/** A small helix (level axis, right-handed): two strands by age. */
+export const MiniHelix: React.FC<{ x: number; y: number; a: Age; b: Age; op?: number; len?: number; R?: number }> = ({
+  x,
+  y,
+  a,
+  b,
+  op = 1,
+  len = 130,
+  R = 21,
+}) => {
+  if (op < 0.01) return null;
+  const pitch = 98;
+  const t = (px: number, s: number) => (2 * Math.PI * px) / pitch + s * ((2 * Math.PI * 140) / 360);
+  const part = (age: Age, s: number, front: boolean) => {
+    let d = "";
+    let pen = false;
+    for (let px = 0; px <= len; px += 3) {
+      const isFront = Math.sin(t(px, s)) >= 0;
+      const pt = `${x + px} ${(y - R * Math.cos(t(px, s))).toFixed(1)}`;
+      if (isFront === front) {
+        d += `${pen ? "L" : "M"}${pt}`;
+        pen = true;
+      } else {
+        if (pen) d += `L${pt}`;
+        pen = false;
+      }
+    }
+    const c = STRAND[age];
+    return (
+      <g>
+        <path d={d} fill="none" stroke={c.dark} strokeWidth={10} strokeLinecap="round" />
+        <path d={d} fill="none" stroke={front ? c.main : c.back} strokeWidth={6.5} strokeLinecap="round" />
+      </g>
+    );
+  };
+  return (
+    <g opacity={op}>
+      {part(a, 0, false)}
+      {part(b, 1, false)}
+      {Array.from({ length: 13 }, (_, i) => {
+        const px = 5 + i * ((len - 10) / 12);
+        return <line key={i} x1={x + px} x2={x + px} y1={y - R * Math.cos(t(px, 0))} y2={y - R * Math.cos(t(px, 1))} stroke="#cdbda4" strokeWidth={3} />;
+      })}
+      {part(a, 0, true)}
+      {part(b, 1, true)}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- the bacterium and its looped DNA
+/** Folds of a loosely crumpled ring, clockwise from the right, in units of the half-axes. */
+const FOLDS: [number, number][] = [
+  [0.98, 0.05], [0.87, 0.55], [0.62, 0.66], [0.38, 0.98], [0.1, 0.72], [-0.18, 0.93], [-0.45, 0.66], [-0.72, 0.82], [-0.96, 0.32],
+  [-0.86, -0.12], [-0.95, -0.56], [-0.6, -0.9], [-0.3, -0.64], [0.05, -0.98], [0.4, -0.7], [0.71, -0.87], [0.93, -0.44],
+];
+
+function spline(ph: number, u: number): [number, number] {
+  const n = FOLDS.length;
+  const t = ((((u / (2 * Math.PI)) % 1) + 1) % 1) * n;
+  const i = Math.floor(t);
+  const s = t - i;
+  const p = (k: number): [number, number] => {
+    const j = (k + n) % n;
+    return [FOLDS[j][0], FOLDS[j][1] + 0.035 * Math.sin(4 * ph + j * 1.9)];
+  };
+  const [p0, p1, p2, p3] = [p(i - 1), p(i), p(i + 1), p(i + 2)];
+  const cr = (k: 0 | 1) =>
+    0.5 * (2 * p1[k] + (p2[k] - p0[k]) * s + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * s * s + (3 * p1[k] - p0[k] - 3 * p2[k] + p3[k]) * s * s * s);
+  return [cr(0), cr(1)];
+}
+
+/** `off` moves the point that many px outward along the normal, so two strands run at an even distance. */
+export function loopPoint(cx: number, cy: number, a: number, b: number, ph: number, u: number, off = 0): [number, number] {
+  const at = (v: number): [number, number] => {
+    const [x, y] = spline(ph, v);
+    return [cx + a * x, cy + b * y];
+  };
+  const [x, y] = at(u);
+  if (!off) return [x, y];
+  const [x0, y0] = at(u - 0.002);
+  const [x1, y1] = at(u + 0.002);
+  const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+  return [x + (off * (y1 - y0)) / len, y - (off * (x1 - x0)) / len];
+}
+
+export function loopPath(cx: number, cy: number, a: number, b: number, ph: number, off = 0): string {
+  let d = "";
+  for (let i = 0; i < 340; i++) {
+    const [x, y] = loopPoint(cx, cy, a, b, ph, (2 * Math.PI * i) / 340, off);
+    d += `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
+  }
+  return d + "Z";
+}
+
+export const Thread: React.FC<{ d: string; age?: Age; draw?: number; width?: number }> = ({ d, age = "old", draw = 1, width = 8 }) => {
+  if (draw <= 0.002) return null;
+  const c = STRAND[age];
+  const dash = draw >= 0.999 ? undefined : `${draw * 100} 200`;
+  return (
+    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} stroke={c.dark} strokeWidth={width + 5} pathLength={100} strokeDasharray={dash} />
+      <path d={d} stroke={c.main} strokeWidth={width} pathLength={100} strokeDasharray={dash} />
+      <path d={d} stroke={c.light} strokeWidth={width * 0.3} pathLength={100} strokeDasharray={dash} />
+    </g>
+  );
+};
+
+/** The painted rod, its middle softly see-through. `dividing` swaps the picture in one frame. */
+export const Cell: React.FC<{ cx: number; cy: number; width: number; dividing?: boolean; stretch?: number; id: string }> = ({
+  cx,
+  cy,
+  width,
+  dividing,
+  stretch = 1,
+  id,
+}) => {
+  const k = width / 704;
+  // a rod gets longer before it divides
+  const w = (dividing ? 1042 : 704 * stretch) * k;
+  const h = (dividing ? 276 : 274) * k;
+  const centres = dividing ? [cx - w * 0.245, cx + w * 0.245] : [cx];
+  return (
+    <g>
+      <defs>
+        <radialGradient id={`${id}-hole`}>
+          <stop offset="0%" stopColor="black" stopOpacity={0.68} />
+          <stop offset="62%" stopColor="black" stopOpacity={0.55} />
+          <stop offset="100%" stopColor="black" stopOpacity={0} />
+        </radialGradient>
+        <mask id={`${id}-mask`} maskUnits="userSpaceOnUse" x={cx - w / 2} y={cy - h / 2} width={w} height={h}>
+          <rect x={cx - w / 2} y={cy - h / 2} width={w} height={h} fill="white" />
+          {centres.map((c) => (
+            <ellipse key={c} cx={c} cy={cy} rx={width * (dividing ? 0.34 : 0.47 * stretch)} ry={h * 0.43} fill={`url(#${id}-hole)`} />
+          ))}
+        </mask>
+      </defs>
+      <SvgImg
+        href={staticFile(dividing ? "cell_dividing.png" : "cell.png")}
+        preserveAspectRatio="none"
+        x={cx - w / 2}
+        y={cy - h / 2}
+        width={w}
+        height={h}
+        mask={`url(#${id}-mask)`}
+      />
+    </g>
+  );
+};
+
+/** A band of DNA in a tube: soft pale-violet ellipse. */
+export const Band: React.FC<{ cx: number; y: number; h: number; op?: number }> = ({ cx, y, h, op = 1 }) => (
+  <g opacity={op}>
+    <ellipse cx={cx} cy={y} rx={106} ry={h / 2 + 7} fill="#C9B4F2" opacity={0.2} />
+    <ellipse cx={cx} cy={y} rx={103} ry={h / 2 + 2} fill="#CDB9F4" opacity={0.45} />
+    <ellipse cx={cx} cy={y} rx={98} ry={Math.max(3, h / 2 - 3)} fill="#E6DAFF" opacity={0.9} />
+  </g>
+);
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, staticFile } from "remotion";
+import { BrandEnd, BrandTitle, CountdownRing, clamp, useScene, type SceneMap } from "../../engine/src";
+import {
+  Band,
+  BASE,
+  Cell,
+  Duplex,
+  Fluid,
+  Glyph,
+  IVORY,
+  Label,
+  Letter,
+  MiniHelix,
+  PARTNER,
+  Plate,
+  Runner,
+  Svg,
+  Thread,
+  assert,
+  basePath,
+  complement,
+  helixY,
+  isPurine,
+  lin,
+  loopPath,
+  loopPoint,
+  mix,
+  rng,
+  span,
+  vis,
+  type Age,
+} from "./shared";
+import { SvgImg } from "./svgimg";
+
+const END = 100000; // a frame far past any cue: the finished picture of a scene
+
+// The one molecule: G A T T A C sits in the middle of a 14-letter strand. SEQ reads 5' -> 3' left to right.
+const SEQ = "CCAGGATTACAGTC";
+const COMP = complement(SEQ);
+const SIX = "GATTAC";
+const ANSWER = complement(SIX);
+assert(SEQ.slice(4, 10) === SIX && ANSWER === "CTAATG", "the quiz strand");
+const XS = SEQ.split("").map((_, i) => 232 + 112 * i);
+const X6 = SIX.split("").map((_, i) => 435 + 210 * i);
+
+const Stage: React.FC<{ children?: React.ReactNode; warm?: number }> = ({ children, warm = 0 }) => {
+  const { globalFrame } = useScene();
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ overflow: "hidden", backgroundColor: "#1d120d" }}>
+      <Fluid gf={globalFrame} warm={warm} />
+      {children}
+    </AbsoluteFill>
+  );
+};
+
+const Slide: React.FC<{ x?: number; y?: number; children: React.ReactNode }> = ({ x = 0, y = 0, children }) =>
+  Math.abs(x) >= 1919 || Math.abs(y) >= 1200 ? null : (
+    <AbsoluteFill style={{ transform: `translate(${x}px, ${y}px)` }}>{children}</AbsoluteFill>
+  );
+
+// the looped DNA in the large cell: about 55 % of the cell's length and 60 % of its height
+const LOOP_A = 290;
+const LOOP_B = 127;
+/** how much longer the mother cell gets, so that two loops lie side by side in it */
+const LONG = 1280 / 1100;
+
+const Ends: React.FC<{ y: number; x1: number; x2: number; dir: 1 | -1; op: number }> = ({ y, x1, x2, dir, op }) => (
+  <>
+    <Label text={dir === 1 ? "5′" : "3′"} x={x1} y={y - 26} op={op} fixed="name of a strand end" />
+    <Label text={dir === 1 ? "3′" : "5′"} x={x2} y={y - 26} op={op} fixed="name of a strand end" />
+  </>
+);
+
+// ===================================================================== s01: the bacterium
+const s01: React.FC = () => {
+  const { frame: f, at, globalFrame } = useScene();
+  const fCopy = at("copies", { offsetSec: -0.2 });
+  const fDna = at("its DNA");
+  const fDone = at("mistakes", { end: true });
+  const fSep = at("What is", { offsetSec: -0.4 });
+  const fDiv = at("such copying");
+  const ph = 0.25 * Math.sin(globalFrame / 40);
+  const copy = lin(f, fCopy, fDone);
+  const sep = span(f, fSep, fDiv - 4);
+  const after = span(f, fDiv, fDiv + 30);
+  const divided = f >= fDiv;
+  // the dividing picture's halves are centred at 960 ± 399
+  const x1 = mix(mix(960, 655, sep), 561, after);
+  const x2 = mix(mix(978, 1265, sep), 1359, after);
+  const grow = mix(0.94, 1, span(f, 0, 45));
+  return (
+    <Stage>
+      <Svg>
+        <g transform={`translate(960 540) scale(${grow}) translate(-960 -540)`}>
+          <Cell cx={960} cy={540} width={1100} dividing={divided} stretch={mix(1, LONG, sep)} id="s01" />
+          <Thread d={loopPath(x1, 540, LOOP_A, LOOP_B, ph)} />
+          <Thread d={loopPath(x2, mix(556, 540, sep), LOOP_A, LOOP_B, ph)} draw={copy} />
+        </g>
+      </Svg>
+      <Label text="DNA" x={960} y={180} op={vis(f, fDna, fSep)} to={loopPoint(960, 540, LOOP_A, LOOP_B, ph, (2 * Math.PI * 13) / 17)} />
+    </Stage>
+  );
+};
+
+// ===================================================================== title
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===================================================================== s02: two strands, four bases, Chargaff's rows
+const H2 = "GATTACAGGCTAACGTC";
+const H2X = H2.split("").map((_, i) => 240 + 90 * i);
+const KINDS = ["A", "T", "G", "C"] as const;
+const NAMES = ["Adenine", "Thymine", "Guanine", "Cytosine"];
+const SAMPLE1 = [25, 24, 16, 16];
+const SAMPLE2 = [15, 15, 25, 24];
+assert(Math.abs(SAMPLE1[0] - SAMPLE1[1]) <= 1 && SAMPLE1[2] === SAMPLE1[3], "sample 1: A close to T, G close to C");
+assert(SAMPLE2[0] === SAMPLE2[1] && Math.abs(SAMPLE2[2] - SAMPLE2[3]) <= 1, "sample 2: A close to T, G close to C");
+const Y_FIRST = [560, 662, 784, 886];
+const Y_UP = [170, 260, 368, 458];
+const Y_SECOND = [596, 686, 794, 884];
+const SLOT = (i: number) => 412 + 52 * i;
+
+const RowTile: React.FC<{ k: string; x: number; y: number }> = ({ k, x, y }) => {
+  const len = isPurine(k) ? 82 : 66;
+  const top = y - len / 2;
+  return (
+    <g>
+      <path d={basePath(k, x, top, 1, len, 44, 11)} fill={BASE[k]} stroke="rgba(30,18,10,0.7)" strokeWidth={2} />
+      <Glyph k={k} x={x} y={y - 6} h={32} />
+    </g>
+  );
+};
+
+interface C2 {
+  wound: number;
+  up: number;
+  base: number[];
+  year: number;
+  ch: number;
+  meas: number;
+  measEnd: number;
+  mixF: number;
+  at: number;
+  gc: number;
+}
+const END2: C2 = { wound: 0, up: 0, base: [0, 0, 0, 0], year: 0, ch: 0, meas: 0, measEnd: 1, mixF: 0, at: 0, gc: 0 };
+
+const P02: React.FC<{ f: number; c: C2; gf: number }> = ({ f, c, gf }) => {
+  const up = span(f, c.up, c.up + 30);
+  const moved = span(f, c.mixF, c.mixF + 32);
+  const cy = mix(540, 270, up) - 620 * span(f, c.mixF - 6, c.mixF + 24);
+  const front = mix(200, 1730, lin(f, 2, c.wound));
+  const rows = moved;
+  const litKind = (k: string) => f >= c.base[KINDS.indexOf(k as "A")];
+  const rowY = (r: number) => mix(Y_FIRST[r], Y_UP[r], rows);
+  const srcOf = (r: number, n: number) => {
+    const cols = H2X.filter((_, i) => H2[i] === KINDS[r] || PARTNER[H2[i]] === KINDS[r]);
+    return cols[n % cols.length];
+  };
+  const bracket = (r0: number, r1: number, counts: number[], ys: number[], p: number) => {
+    if (p <= 0.01) return null;
+    const x = SLOT(Math.max(counts[r0], counts[r1]) - 1) + 40;
+    return (
+      <path
+        d={`M${x - 14} ${ys[r0]}H${x}V${ys[r1]}H${x - 14}`}
+        fill="none"
+        stroke={IVORY}
+        strokeWidth={7}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        pathLength={100}
+        strokeDasharray={`${p * 100} 200`}
+      />
+    );
+  };
+  return (
+    <AbsoluteFill>
+      <Svg>
+        {cy > -200 ? (
+          <Duplex
+            seqA={H2}
+            seqB={complement(H2)}
+            xs={H2X}
+            cy={cy}
+            R={150}
+            w={1}
+            x0={200}
+            pitch={945}
+            tileW={94}
+            baseA={(i) => (H2X[i] < front ? {} : null)}
+            baseB={(i) => (H2X[i] < front ? {} : null)}
+            fill={(k) => (litKind(k) ? BASE[k] : "#a89a88")}
+            strandA={{ age: "old", from: 196, to: 1724, dir: -1 }}
+            strandB={{ age: "old", from: 196, to: front, dir: 1 }}
+          />
+        ) : null}
+        {/* first sample: each tile leaves the thread and takes its place */}
+        {KINDS.map((k, r) =>
+          Array.from({ length: SAMPLE1[r] }, (_, i) => {
+            const t0 = i === 0 ? c.base[r] : c.meas + ((c.measEnd - c.meas - 18) * i) / 24;
+            if (f < t0) return null;
+            const p = span(f, t0, t0 + (i === 0 ? 22 : 18));
+            const sx = srcOf(r, i);
+            return <RowTile key={k + i} k={k} x={mix(sx, SLOT(i), p)} y={mix(cy, rowY(r), p)} />;
+          }),
+        )}
+        {/* second sample arrives from the side, at the same scale */}
+        {KINDS.map((k, r) =>
+          Array.from({ length: SAMPLE2[r] }, (_, i) => {
+            const t0 = c.mixF + 12 + i * 1.5;
+            if (f < t0) return null;
+            const p = span(f, t0, t0 + 18);
+            return <RowTile key={"2" + k + i} k={k} x={mix(SLOT(i) + 1650, SLOT(i), p)} y={Y_SECOND[r]} />;
+          }),
+        )}
+        {bracket(0, 1, SAMPLE1, Y_UP, span(f, c.at, c.at + 18))}
+        {bracket(0, 1, SAMPLE2, Y_SECOND, span(f, c.at + 6, c.at + 24))}
+        {bracket(2, 3, SAMPLE1, Y_UP, span(f, c.gc, c.gc + 18))}
+        {bracket(2, 3, SAMPLE2, Y_SECOND, span(f, c.gc + 6, c.gc + 24))}
+      </Svg>
+      {NAMES.map((n, r) => (
+        <Label key={n} text={n} x={112} y={rowY(r) - 26} align="left" op={vis(f, c.base[r] + 6)} />
+      ))}
+      <Label text="Chargaff" x={960} y={956} op={vis(f, c.ch, c.mixF - 6)} />
+    </AbsoluteFill>
+  );
+};
+
+const s02: React.FC = () => {
+  const { frame: f, at, globalFrame } = useScene();
+  const c: C2 = {
+    wound: at("each other", { end: true }),
+    up: at("adenine", { offsetSec: -0.9 }),
+    base: [at("adenine"), at("thymine"), at("guanine"), at("cytosine")],
+    year: at("Around"),
+    ch: at("Erwin", { offsetSec: 0.2 }),
+    meas: at("group measured"),
+    measEnd: at("The mix", { offsetSec: -0.4 }),
+    mixF: at("The mix", { offsetSec: -0.2 }),
+    at: at("close to T"),
+    gc: at("and G"),
+  };
+  return (
+    <Stage warm={span(f, c.year, c.year + 40)}>
+      <P02 f={f} c={c} gf={globalFrame} />
+    </Stage>
+  );
+};
+
+// ===================================================================== s03: the model, then the ladder
+interface C3 {
+  w: number;
+  build: number;
+  xray: number;
+  inside: number;
+  a: number;
+  g: number;
+  dir: number;
+  run: number;
+  end: number;
+}
+const END3: C3 = { w: 0, build: 0, xray: 0, inside: 0, a: 0, g: 0, dir: 0, run: 1, end: END };
+
+/** The flat parent ladder (both strands old) as it stands at the end of s03. */
+const XRay: React.FC<{ cx: number; cy: number; p: number }> = ({ cx, cy, p }) => {
+  const spots: React.ReactNode[] = [];
+  let n = 0;
+  for (let k = 1; k <= 5; k++) {
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        const on = clamp((p * 24 - n) / 2);
+        n++;
+        spots.push(
+          <ellipse key={n} cx={cx + sx * k * 22} cy={cy + sy * k * 24} rx={8 + k * 2.6} ry={6} fill="#2a2118" opacity={on * (1 - k * 0.09)} />,
+        );
+      }
+    }
+  }
+  return (
+    <g>
+      <circle cx={cx} cy={cy} r={188} fill="#cdbfa3" stroke="#3a2c1e" strokeWidth={8} />
+      {spots}
+      {[-1, 1].map((sy) => (
+        <path key={sy} d={`M${cx - 70} ${cy + sy * 158}Q${cx} ${cy + sy * 190} ${cx + 70} ${cy + sy * 158}`} fill="none" stroke="#2a2118" strokeWidth={22} strokeLinecap="round" opacity={clamp(p * 4 - 3)} />
+      ))}
+      <circle cx={cx} cy={cy} r={14} fill="#2a2118" opacity={clamp(p * 6)} />
+    </g>
+  );
+};
+
+const P03: React.FC<{ f: number; c: C3 }> = ({ f, c }) => {
+  const u = span(f, c.inside, c.inside + 32);
+  const front = mix(150, 1900, lin(f, c.a - 4, c.g + 30));
+  const zip = (x: number) => clamp((front - x) / 130);
+  const open = (x: number) => 34 * u * (1 - zip(x));
+  // already more than half there as it comes in, and still growing until "built"
+  const drawTo = mix(1000, 1744, lin(f, 2, c.build));
+  const cy = mix(700, 540, u);
+  const lightT = lin(f, c.dir + 4, c.run);
+  const lightOp = lightT > 0 && lightT < 1 ? vis(f, c.dir + 4, c.run - 10) : 0;
+  const plateY = 270 - 640 * (1 - span(f, c.xray - 14, c.xray + 8)) - 640 * span(f, c.inside - 16, c.inside + 8);
+  const ring = (i: number, op: number) =>
+    op > 0.01 ? <rect x={XS[i] - 54} y={404} width={108} height={272} rx={16} fill="none" stroke={IVORY} strokeWidth={6} opacity={op} /> : null;
+  const endOp = vis(f, c.dir, c.end);
+  return (
+    <AbsoluteFill>
+      <Svg>
+        {f >= c.xray - 14 && plateY > -200 ? <XRay cx={960} cy={plateY} p={lin(f, c.xray, c.xray + 90)} /> : null}
+        <Duplex
+          seqA={COMP}
+          seqB={SEQ}
+          xs={XS}
+          cy={cy}
+          R={125}
+          w={1 - u}
+          tileW={96}
+          letter={60}
+          offA={(x) => -open(x)}
+          offB={open}
+          baseA={(i) => {
+            const t = c.build + i * 5;
+            return f >= t ? { dy: -46 * (1 - span(f, t, t + 9)) } : null;
+          }}
+          baseB={(i) => {
+            const t = c.build + i * 5;
+            return f >= t ? { dy: 46 * (1 - span(f, t, t + 9)) } : null;
+          }}
+          bond={(i) => (u >= 1 ? zip(XS[i]) : f >= c.build + i * 5 + 8 && u <= 0 ? 1 : 0)}
+          strandA={{ age: "old", from: 176, to: drawTo, dir: -1, arrows: span(f, c.dir, c.dir + 40) }}
+          strandB={{ age: "old", from: 176, to: drawTo, dir: 1, arrows: span(f, c.dir, c.dir + 40) }}
+        />
+        {ring(2, vis(f, c.a + 12, c.dir - 4))}
+        {ring(4, vis(f, c.g + 6, c.dir - 4))}
+        <Runner x={mix(1660, 260, lightT)} y={355} dir={-1} op={lightOp} />
+        <Runner x={mix(260, 1660, lightT)} y={725} dir={1} op={lightOp} />
+      </Svg>
+      <Label text="Watson and Crick, 1953" x={112} y={84} align="left" op={vis(f, c.w, c.inside - 8)} fixed="year of the model" />
+      <Label text="A–T" x={XS[2]} y={282} op={vis(f, c.a + 12, c.dir - 4)} to={[XS[2], 401]} />
+      <Label text="G–C" x={XS[4]} y={282} op={vis(f, c.g + 6, c.dir - 4)} to={[XS[4], 401]} />
+      <Ends y={415} x1={135} x2={1790} dir={-1} op={endOp} />
+      <Ends y={665} x1={135} x2={1790} dir={1} op={endOp} />
+    </AbsoluteFill>
+  );
+};
+
+const s03: React.FC = () => {
+  const { frame: f, at, globalFrame, durationInFrames } = useScene();
+  const c: C3 = {
+    w: at("Watson", { offsetSec: -0.5 }),
+    build: at("built"),
+    xray: at("X", { offsetSec: -0.1 }),
+    inside: at("Inside"),
+    a: at("a pairs"),
+    g: at("G pairs"),
+    dir: at("two strands run"),
+    run: durationInFrames,
+    end: durationInFrames + 100,
+  };
+  const out = span(f, 2, c.w);
+  return (
+    <Stage warm={1 - span(f, 0, 40)}>
+      {out < 0.999 ? (
+        <Slide y={1150 * out}>
+          <P02 f={END} c={END2} gf={globalFrame} />
+        </Slide>
+      ) : null}
+      {/* the helix follows the leaving rows in from above, so the picture is never empty */}
+      <Slide y={-900 * (1 - out)}>
+        <P03 f={f} c={c} />
+      </Slide>
+    </Stage>
+  );
+};
+
+// ===================================================================== s04: pull them apart
+interface C4 {
+  mold: number;
+  pull: number;
+  every: number;
+  cell: number;
+  pair: number;
+  letter: number;
+  end: number;
+}
+const END4: C4 = { mold: 0, pull: 0, every: 0, cell: 0, pair: 0, letter: 10, end: END };
+
+const LooseBase: React.FC<{ k: string; x: number; y: number; pan?: number }> = ({ k, x, y, pan = 0 }) => {
+  if (x < -100 || x > 2020) return null;
+  const len = isPurine(k) ? 150 : 107.5;
+  return (
+    <g>
+      <path d={basePath(k, x, y, 1, len, 96, 25)} fill={BASE[k]} stroke="rgba(30,18,10,0.7)" strokeWidth={2.5} />
+      <Letter k={k} x={x} y={y + (len - 25) / 2 + 5} size={60} pan={pan} />
+    </g>
+  );
+};
+
+const P04: React.FC<{ f: number; c: C4; pan?: number }> = ({ f, c, pan = 0 }) => {
+  const front = mix(100, 2200, lin(f, c.pull, c.pull + 76));
+  // first they ease apart a little (each is the other's mold), then they are pulled apart from one end
+  const open = (x: number) => 36 * span(f, c.mold, c.mold + 45) + 134 * clamp((front - x) / 420);
+  const topY = (x: number) => 415 - open(x);
+  const botY = (x: number) => 665 + open(x);
+  const labelsOp = vis(f, c.mold, c.cell - 8);
+  const endOp = vis(f, -20, c.end - 14);
+  // one wrong base tries the C in column 9, then the right one (G) takes it
+  const col = 9;
+  assert(SEQ[col] === "C", "the demonstration place holds a C");
+  const wrongIn = span(f, c.cell, c.cell + 30);
+  const wrongDown = span(f, c.cell + 32, c.cell + 48) - span(f, c.cell + 70, c.cell + 84);
+  const wrongOut = span(f, c.cell + 80, c.cell + 130);
+  const shake = f > c.cell + 48 && f < c.cell + 70 ? 9 * Math.sin(f * 1.6) : 0;
+  const rightIn = span(f, c.pair, c.letter);
+  const rightDown = span(f, c.letter, c.letter + 16);
+  const drift = (t0: number, x: number) => (f >= t0 ? x - (f - t0) * 14 : 3000);
+  return (
+    <AbsoluteFill>
+      <Svg>
+        <Duplex
+          seqA={COMP}
+          seqB={SEQ}
+          xs={XS}
+          cy={540}
+          R={125}
+          tileW={96}
+          letter={60}
+          pan={pan}
+          offA={(x) => -open(x)}
+          offB={open}
+          bond={(i) => 1 - clamp(open(XS[i]) / 14)}
+          strandA={{ age: "old", from: 176, to: 1744, dir: -1, arrows: 1 }}
+          strandB={{ age: "old", from: 176, to: 1744, dir: 1, arrows: 1 }}
+        />
+        {/* each open base shows the shape it needs */}
+        {f >= c.every
+          ? XS.map((x, i) => {
+              const op = vis(f, c.every + i * 4, c.cell - 6);
+              const a = COMP[i];
+              const b = SEQ[i];
+              const len = (k: string) => (isPurine(k) ? 150 : 107.5);
+              return (
+                <g key={i} opacity={op} fill="none" stroke={IVORY} strokeWidth={3} strokeDasharray="8 7">
+                  <path d={basePath(PARTNER[a], x, topY(x) + 250, -1, len(PARTNER[a]), 90, 25)} />
+                  <path d={basePath(PARTNER[b], x, botY(x) - 250, 1, len(PARTNER[b]), 90, 25)} />
+                </g>
+              );
+            })
+          : null}
+        <LooseBase k="A" x={drift(c.cell, 1990)} y={465} pan={pan} />
+        {f >= c.cell ? (
+          <LooseBase
+            k="T"
+            x={mix(mix(2000, XS[col], wrongIn), -150, wrongOut) + shake}
+            y={mix(480, 614, clamp(wrongDown))}
+            pan={pan}
+          />
+        ) : null}
+        {f >= c.pair ? <LooseBase k={PARTNER[SEQ[col]]} x={mix(2010, XS[col], rightIn)} y={mix(480, 585, rightDown)} pan={pan} /> : null}
+        {f >= c.letter + 16
+          ? [-28, 0, 28].map((d) => (
+              <line key={d} x1={XS[col] + d} x2={XS[col] + d} y1={737} y2={750} stroke={IVORY} strokeWidth={7} opacity={vis(f, c.letter + 16)} />
+            ))
+          : null}
+      </Svg>
+      <Label text="Old strand" x={624} y={topY(624) - 132} op={labelsOp} to={[624, topY(624) - 10]} />
+      <Label text="Old strand" x={624} y={botY(624) + 72} op={labelsOp} to={[624, botY(624) + 10]} />
+      <Label text="3′" x={135} y={topY(176) - 26} op={endOp} fixed="name of a strand end" />
+      <Label text="5′" x={1790} y={topY(1744) - 26} op={endOp} fixed="name of a strand end" />
+      <Label text="5′" x={135} y={botY(176) - 26} op={endOp} fixed="name of a strand end" />
+      <Label text="3′" x={1790} y={botY(1744) - 26} op={endOp} fixed="name of a strand end" />
+    </AbsoluteFill>
+  );
+};
+
+const s04: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const c: C4 = {
+    mold: at("each strand"),
+    pull: at("Pull"),
+    every: at("Every base"),
+    cell: at("In a cell"),
+    pair: at("pairing decides"),
+    letter: at("which letter"),
+    end: durationInFrames,
+  };
+  return (
+    <Stage>
+      <P04 f={f} c={c} />
+    </Stage>
+  );
+};
+
+// ===================================================================== s05-s07: the six-letter try
+const NEW_Y = 340;
+const OLD_Y = 800;
+const QUIZ = { cy: (NEW_Y + OLD_Y) / 2, R: (OLD_Y - NEW_Y) / 2, tileW: 160, letter: 90 };
+
+/** how far a base of the six-letter piece reaches from its backbone */
+const tall = (k: string) => (isPurine(k) ? 276 : 198);
+
+const TileRing: React.FC<{ x: number; y: number; h: number; op?: number }> = ({ x, y, h, op = 1 }) => (
+  <rect x={x - 92} y={y} width={184} height={h} rx={20} fill="none" stroke={IVORY} strokeWidth={8} opacity={op} />
+);
+
+const Place: React.FC<{ i: number; op: number }> = ({ i, op }) =>
+  op < 0.01 ? null : (
+    <g opacity={op}>
+      <rect x={X6[i] - 76} y={346} width={152} height={154} rx={18} fill="none" stroke={IVORY} strokeWidth={4} strokeDasharray="12 10" />
+      <text x={X6[i]} y={455} textAnchor="middle" fontSize={90} fontWeight={700} fill={IVORY}>
+        ?
+      </text>
+    </g>
+  );
+
+const Quiz: React.FC<{ endsOp: number; places: (i: number) => number; pan?: number; children?: React.ReactNode }> = ({
+  endsOp,
+  places,
+  pan = 0,
+  children,
+}) => (
+  <AbsoluteFill>
+    <Svg>
+      {X6.map((_, i) => (
+        <Place key={i} i={i} op={places(i)} />
+      ))}
+      <Duplex
+        seqA={ANSWER}
+        seqB={SIX}
+        xs={X6}
+        {...QUIZ}
+        pan={pan}
+        strandB={{ age: "old", from: 330, to: 1590, dir: 1, arrows: 1 }}
+      />
+      {children}
+    </Svg>
+    <Ends y={OLD_Y} x1={270} x2={1650} dir={1} op={endsOp} />
+  </AbsoluteFill>
+);
+
+const s05: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const fThis = at("This old");
+  const letters = [at("G A"), at("A T"), at("T T"), at("T A"), at("A C"), at("C which")];
+  const fWhich = at("which");
+  const p = span(f, 0, 36);
+  const read = letters.reduce((n, t, i) => (f >= t ? i : n), -1);
+  return (
+    <Stage>
+      <Slide x={-1920 * p}>
+        <P04 f={END} c={END4} pan={-1920 * p} />
+      </Slide>
+      <Slide x={1920 * (1 - p)}>
+        <Quiz endsOp={vis(f, fThis)} places={(i) => vis(f, fWhich + i * 7)} pan={1920 * (1 - p)}>
+          {read >= 0 ? <TileRing x={X6[read]} y={OLD_Y - tall(SIX[read]) - 14} h={tall(SIX[read]) + 30} op={vis(f, letters[0], fWhich - 6)} /> : null}
+        </Quiz>
+      </Slide>
+    </Stage>
+  );
+};
+
+const s06_hold: React.FC = () => (
+  <Stage>
+    <Quiz endsOp={1} places={() => 1} />
+    <CountdownRing size={74} strokeWidth={6} color={IVORY} />
+  </Stage>
+);
+
+interface C7 {
+  one: number;
+  oneEnd: number;
+  drop: number[];
+  back: number;
+  backEnd: number;
+  start: number;
+  read: number[];
+}
+const END7: C7 = { one: 0, oneEnd: 1, drop: [0, 0, 0, 0, 0, 0], back: 0, backEnd: 1, start: 0, read: [0, 0, 0, 0, 0, 0] };
+
+/** The new letters drop in as single bases; only then is their backbone drawn, from its 5' end (right). */
+const P07: React.FC<{ f: number; c: C7; lift?: number; endsOp?: number; noOld?: boolean }> = ({ f, c, lift = 0, endsOp = 1, noOld }) => {
+  const from = mix(1590, 330, lin(f, c.back, c.backEnd));
+  const landed = (i: number) => span(f, c.drop[i], c.drop[i] + 9);
+  // read[0] is the rightmost base: the new strand starts there
+  const reading = c.read.reduce((n, t, k) => (f >= t ? 5 - k : n), -1);
+  return (
+    <AbsoluteFill>
+      <Svg>
+        {X6.map((_, i) => (
+          <Place key={i} i={i} op={1 - lin(f, c.drop[i], c.drop[i] + 3)} />
+        ))}
+        <g>
+          <Duplex
+            seqA={ANSWER}
+            seqB={SIX}
+            xs={X6}
+            {...QUIZ}
+            cy={QUIZ.cy + lift}
+            baseA={(i) => (f >= c.drop[i] ? { dy: -150 * (1 - landed(i)), op: clamp((f - c.drop[i]) / 4) } : null)}
+            baseB={() => null}
+            strandA={f >= c.back ? { age: "new", from, to: 1590, dir: -1, arrows: span(f, c.backEnd - 10, c.backEnd + 30) } : null}
+          />
+          {reading >= 0 ? <TileRing x={X6[reading]} y={NEW_Y - 16 + lift} h={tall(ANSWER[reading]) + 30} op={vis(f, c.read[0])} /> : null}
+        </g>
+        {noOld ? null : (
+          <Duplex
+            seqA={ANSWER}
+            seqB={SIX}
+            xs={X6}
+            {...QUIZ}
+            baseA={() => null}
+            strandB={{ age: "old", from: 330, to: 1590, dir: 1, arrows: 1 }}
+          />
+        )}
+        {/* bonds, once a base has landed */}
+        {X6.map((x, i) => {
+          const op = vis(f, c.drop[i] + 8) * clamp(1 + lift / 30);
+          const S = OLD_Y - NEW_Y;
+          const pur = isPurine(ANSWER[i]) ? ANSWER[i] : SIX[i];
+          const onTop = isPurine(ANSWER[i]);
+          const us = pur === "A" ? [-0.46, 0.46] : [-0.62, 0, 0.62];
+          return us.map((u) => {
+            const tip = S * 0.1;
+            const surf = S * 0.6 - (pur === "A" ? tip * Math.abs(u) : tip * u * u * 0.5);
+            const y = onTop ? NEW_Y + surf : OLD_Y - surf;
+            const d = onTop ? 1 : -1;
+            return <line key={i + "-" + u} x1={x + u * 80} x2={x + u * 80} y1={y + d * 2} y2={y + d * (S * 0.07 - 2)} stroke={IVORY} strokeWidth={7} opacity={op} />;
+          });
+        })}
+        {/* "one strand was enough": each old letter and the one it spelled, in turn */}
+        {vis(f, c.one, c.back - 4) > 0.01 ? (
+          <rect x={X6[Math.min(5, Math.floor(lin(f, c.one, c.oneEnd) * 6))] - 100} y={322} width={200} height={496} rx={24} fill="none" stroke={IVORY} strokeWidth={9} opacity={vis(f, c.one, c.back - 4)} />
+        ) : null}
+        {/* the two strands run opposite ways */}
+        {f > c.back && f < c.backEnd + 14 ? (
+          <>
+            <Runner x={mix(1530, 390, lin(f, c.back, c.backEnd + 14))} y={270} dir={-1} op={vis(f, c.back, c.backEnd + 4)} />
+            <Runner x={mix(390, 1530, lin(f, c.back, c.backEnd + 14))} y={872} dir={1} op={vis(f, c.back, c.backEnd + 4)} />
+          </>
+        ) : null}
+        {f >= c.start && f < c.read[0] ?<circle cx={1590} cy={NEW_Y} r={24 + 6 * Math.sin((f - c.start) / 4)} fill="none" stroke={IVORY} strokeWidth={7} /> : null}
+      </Svg>
+      <Ends y={OLD_Y} x1={270} x2={1650} dir={1} op={endsOp} />
+      <Label text="5′" x={1650} y={NEW_Y - 26} op={endsOp * vis(f, c.back)} fixed="name of a strand end" />
+      <Label text="3′" x={270} y={NEW_Y - 26} op={endsOp * vis(f, c.backEnd - 6)} fixed="name of a strand end" />
+    </AbsoluteFill>
+  );
+};
+
+const s07: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const c: C7 = {
+    one: at("One strand"),
+    oneEnd: at("the other", { end: true }),
+    drop:[at("C T"), at("T A"), at("A A"), at("A T"), at("T G"), at("G One")],
+    back: at("new strand runs"),
+    backEnd: at("So read", { offsetSec: -0.7 }),
+    start: at("starting end", { offsetSec: -0.5 }),
+    read: [at("G T"), at("T A A T C"), at("A A T C"), at("A T C"), at("T C"), at("T C", { end: true, offsetSec: -0.3 })],
+  };
+  return (
+    <Stage>
+      <P07 f={f} c={c} />
+    </Stage>
+  );
+};
+
+// ===================================================================== s08 - s09: both old strands at once
+const UP = { cy: 300, R: 125 };
+const DOWN = { cy: 770, R: 125 };
+const NEW_AT = (k: number) => 3 + k * 3.2;
+const LABEL_L = 330;
+const LABEL_R = 1343;
+
+/** Two daughters. t = frames since s08b began; before that the new strands do not exist. */
+const Daughters: React.FC<{ t: number; thickOld?: number; thickNew?: number }> = ({ t, thickOld = 1, thickNew = 1 }) => {
+  const w = span(t, 54, 92);
+  const reached = Math.floor((t - 3) / 3.2);
+  const fly = (k: number) => 1 - span(t, NEW_AT(k), NEW_AT(k) + 9);
+  // the backbone joins each base only after it has arrived
+  const grown = 112 * Math.min(14, Math.max(0, (t - NEW_AT(0) - 10) / 3.2));
+  const upTo = 176 + grown;
+  const downFrom = 1744 - grown;
+  // every finished daughter reads the same as the parent
+  if (reached >= 13) assert(complement(COMP) === SEQ && complement(SEQ) === COMP, "daughters have the parent's sequence");
+  const bonded = (k: number) => (t >= NEW_AT(k) + 9 ? 1 : 0);
+  const endsNew = (a: number) => vis(t, a) * clamp(1 - w * 4);
+  return (
+    <AbsoluteFill>
+      <Svg>
+        {/* upper: old strand on top, the new one grows rightward from its 5' end */}
+        <Duplex
+          seqA={COMP}
+          seqB={SEQ}
+          xs={XS}
+          {...UP}
+          w={w}
+          tileW={96}
+          letter={60}
+          baseB={(i) => (i <= reached ? { dy: 110 * fly(i), op: lin(t, NEW_AT(i), NEW_AT(i) + 4) } : null)}
+          bond={bonded}
+          strandA={{ age: "old", from: 176, to: 1744, dir: -1, arrows: 1, thick: thickOld }}
+          strandB={t >= 6 ? { age: "new", from: 176, to: upTo, dir: 1, arrows: 1, thick: thickNew } : null}
+        />
+        {/* lower: old strand underneath, the new one grows leftward from its 5' end */}
+        <Duplex
+          seqA={COMP}
+          seqB={SEQ}
+          xs={XS}
+          {...DOWN}
+          w={w}
+          tileW={96}
+          letter={60}
+          baseA={(i) => (13 - i <= reached ? { dy: -110 * fly(13 - i), op: lin(t, NEW_AT(13 - i), NEW_AT(13 - i) + 4) } : null)}
+          bond={(i) => bonded(13 - i)}
+          strandA={t >= 6 ? { age: "new", from: downFrom, to: 1744, dir: -1, arrows: 1, thick: thickNew } : null}
+          strandB={{ age: "old", from: 176, to: 1744, dir: 1, arrows: 1, thick: thickOld }}
+        />
+      </Svg>
+      <Ends y={175} x1={135} x2={1790} dir={-1} op={1 - clamp(w * 4)} />
+      <Ends y={895} x1={135} x2={1790} dir={1} op={1 - clamp(w * 4)} />
+      <Label text="5′" x={135} y={399} op={endsNew(8)} fixed="name of a strand end" />
+      <Label text="3′" x={1790} y={399} op={endsNew(52)} fixed="name of a strand end" />
+      <Label text="5′" x={1790} y={619} op={endsNew(8)} fixed="name of a strand end" />
+      <Label text="3′" x={135} y={619} op={endsNew(52)} fixed="name of a strand end" />
+    </AbsoluteFill>
+  );
+};
+
+const yOf = (x: number, d: typeof UP, strand: "A" | "B", w: number) => helixY(x, d.cy, d.R, w, strand, 232);
+
+const AgeLabels: React.FC<{ w: number; old: number; neu: [number, number] }> = ({ w, old, neu }) => (
+  <>
+    <Label text="Old" x={LABEL_L} y={70} op={old} to={[LABEL_L, yOf(LABEL_L, UP, "A", w) - 9]} />
+    <Label text="Old" x={LABEL_R} y={958} op={old} to={[LABEL_R, yOf(LABEL_R, DOWN, "B", w) + 9]} />
+    <Label text="New" x={LABEL_R} y={508} op={neu[0]} to={[LABEL_R, yOf(LABEL_R, UP, "B", w) + 9]} />
+    <Label text="New" x={LABEL_L} y={508} op={neu[1]} to={[LABEL_L, yOf(LABEL_L, DOWN, "A", w) - 9]} />
+  </>
+);
+
+const s08: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const fOld = at("old strands");
+  const lift = -820 * span(f, 0, 22);
+  const p = span(f, 6, 40);
+  const down = 1 - span(f, 14, 44);
+  // we pull back: the six letters stay, and the rest of their one strand comes into view at both ends
+  const gap = mix(210, 112, p);
+  const first = mix(X6[0], XS[4], p);
+  const xs = SEQ.split("").map((_, i) => first + (i - 4) * gap);
+  const left = mix(330, 176, p);
+  const right = mix(1590, 1744, p);
+  const cy = mix(QUIZ.cy, DOWN.cy, p);
+  const R = mix(QUIZ.R, DOWN.R, p);
+  return (
+    <Stage>
+      <P07 f={END} c={END7} lift={lift} endsOp={1 - lin(f, 0, 10)} noOld />
+      <Svg>
+        <Duplex
+          seqA={COMP}
+          seqB={SEQ}
+          xs={xs}
+          cy={cy}
+          R={R}
+          tileW={mix(160, 96, p)}
+          letter={mix(90, 60, p)}
+          baseA={() => null}
+          baseB={(i) => {
+            const op = i >= 4 && i <= 9 ? 1 : clamp((Math.min(xs[i] - left, right - xs[i]) - 30) / 24);
+            return op > 0 ? { op } : null;
+          }}
+          strandB={{ age: "old", from: left, to: right, dir: 1, arrows: 1 }}
+        />
+        {down < 0.999 ? (
+          <Duplex
+            seqA={COMP}
+            seqB={SEQ}
+            xs={XS}
+            cy={UP.cy - 640 * down}
+            R={UP.R}
+            tileW={96}
+            letter={60}
+            baseB={() => null}
+            strandA={{ age: "old", from: 176, to: 1744, dir: -1, arrows: 1 }}
+          />
+        ) : null}
+      </Svg>
+      <Ends y={175} x1={135} x2={1790} dir={-1} op={vis(f, 40)} />
+      <Ends y={895} x1={135} x2={1790} dir={1} op={vis(f, 36)} />
+      <AgeLabels w={0} old={vis(f, Math.max(fOld, 40))} neu={[0, 0]} />
+    </Stage>
+  );
+};
+
+const s08b: React.FC = () => {
+  const { frame: f } = useScene();
+  const w = span(f, 54, 92);
+  return (
+    <Stage>
+      <Daughters t={f} />
+      <AgeLabels w={w} old={1} neu={[vis(f, NEW_AT(10) + 6), vis(f, NEW_AT(12) + 2)]} />
+    </Stage>
+  );
+};
+
+interface C9 {
+  same: number;
+  sameEnd: number;
+  old: number;
+  neu: number;
+}
+const END9: C9 = { same: 0, sameEnd: 1, old: 0, neu: 0 };
+
+const P09: React.FC<{ f: number; t: number; c: C9; labels?: number }> = ({ f, t, c, labels = 1 }) => {
+  const s = lin(f, c.same, c.sameEnd);
+  const x = mix(XS[0], XS[13], s);
+  const sweep = vis(f, c.same - 6, c.sameEnd);
+  const thickOld = 1 + 0.45 * vis(f, c.old, c.neu);
+  const thickNew = 1 + 0.45 * vis(f, c.neu, c.neu + 30);
+  return (
+    <AbsoluteFill>
+      <Daughters t={t} thickOld={thickOld} thickNew={thickNew} />
+      {sweep > 0.01 ? (
+        <Svg>
+          {[UP, DOWN].map((d) => (
+            <rect key={d.cy} x={x - 42} y={d.cy - 152} width={84} height={304} rx={20} fill="none" stroke={IVORY} strokeWidth={7} opacity={sweep} />
+          ))}
+        </Svg>
+      ) : null}
+      <AgeLabels w={span(t, 54, 92)} old={labels} neu={[labels, labels]} />
+    </AbsoluteFill>
+  );
+};
+
+const s09: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const c: C9 = {
+    same: at("same letters", { offsetSec: -0.4 }),
+    sameEnd: at("and each"),
+    old: at("old strand"),
+    neu: at("new"),
+  };
+  return (
+    <Stage>
+      <P09 f={f} t={f + 75} c={c} />
+    </Stage>
+  );
+};
+
+// ===================================================================== s10: Meselson and Stahl
+const TUBE_X = [459, 960, 1461].map((x) => 960 + (x - 960) * 1.06);
+const BY = (y: number) => 540 + (y - 540) * 1.06;
+const LIGHT_Y = BY(480);
+const HALF_Y = BY(620);
+const HEAVY_Y = BY(760);
+assert(Math.abs(HALF_Y - LIGHT_Y - (HEAVY_Y - HALF_Y)) < 0.01, "halfway is exactly between");
+
+/** DNA spread through the salt gathers where its density matches. */
+const Gather: React.FC<{ cx: number; y: number; h: number; p: number; show: number; seed: number }> = ({ cx, y, h, p, show, seed }) => {
+  const r = rng(seed);
+  return (
+    <g>
+      {p < 1
+        ? Array.from({ length: 70 }, (_, i) => {
+            const sx = cx + (r() - 0.5) * 190;
+            const sy = BY(330) + r() * (BY(890) - BY(330));
+            const tx = cx + (r() - 0.5) * 180;
+            const ty = y + (r() - 0.5) * h * 0.7;
+            return <ellipse key={i} cx={mix(sx, tx, p)} cy={mix(sy, ty, p)} rx={9} ry={5} fill="#D9C9FA" opacity={show * 0.75 * (1 - p * p)} />;
+          })
+        : null}
+      <Band cx={cx} y={y} h={h} op={p * p * show} />
+    </g>
+  );
+};
+
+const FULL_H = 36;
+const HALF_H = 18; // same width, half the height: half the area for half the DNA
+
+const Cloud: React.FC<{ x: number; y: number; r?: number; fill: string }> = ({ x, y, r = 8, fill }) => (
+  <circle cx={x} cy={y} r={r} fill={fill} stroke="rgba(20,14,8,0.65)" strokeWidth={2} />
+);
+
+interface C10 {
+  grow: number;
+  grown: number;
+  cells: number;
+  ms: number;
+  heavy: number;
+  heavyEnd: number;
+  light: number;
+  spun: number;
+  each: number;
+  match: number;
+}
+
+/** The cotton plug cut out of flask.jpg along its own edge (plate pixels), with the wall and the empty neck behind it. */
+const PLUG_TOP = "M360 210C352 195 360 180 376 176C376 162 392 152 408 156C412 140 430 133 446 136C464 133 476 142 480 152C496 154 506 162 504 174C520 180 526 196 518 208C522 210 512 217 496 212C486 221 468 220 458 213C446 222 430 221 420 213C408 221 392 219 384 212C370 218 358 214 360 204Z";
+const PLUG_LOW = "M389 255H493C498 268 494 282 484 290C488 310 474 322 460 322C456 338 434 340 424 330C410 332 398 320 400 306C386 298 380 280 386 262Z";
+
+const Stopper: React.FC<{ lift: number }> = ({ lift }) => {
+  if (lift <= 0.001) return null;
+  const up = clamp(lift / 0.35);
+  const over = clamp((lift - 0.35) / 0.65);
+  const dx = -291 * over;
+  const dy = -130 * up + 717 * over * over;
+  // the part behind the rim tucks up under the top, so no rim line travels with the plug
+  // eased in, with the original middle held under it meanwhile, so nothing jumps as the lift starts or ends
+  const tuck = clamp(lift * 6);
+  const close = (44 + 11 * up) * tuck;
+  const pic = { href: staticFile("flask.jpg"), x: 0, y: 0, width: 1920, height: 1080 };
+  return (
+    <g transform="translate(960 540) scale(1.06) translate(-960 -540)">
+      <defs>
+        <filter id="soft4" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation={4} />
+        </filter>
+        <mask id="wall-soft" maskUnits="userSpaceOnUse" x={320} y={100} width={240} height={170}>
+          <rect x={348} y={124} width={186} height={112} fill="white" filter="url(#soft4)" />
+        </mask>
+        <linearGradient id="to-right" gradientUnits="userSpaceOnUse" x1={346} y1={0} x2={536} y2={0}>
+          <stop offset="0%" stopColor="white" stopOpacity={0} />
+          <stop offset="100%" stopColor="white" stopOpacity={1} />
+        </linearGradient>
+        <mask id="wall-blend" maskUnits="userSpaceOnUse" x={320} y={100} width={240} height={170}>
+          <rect x={320} y={100} width={240} height={170} fill="url(#to-right)" />
+        </mask>
+        <linearGradient id="neck-fade" gradientUnits="userSpaceOnUse" x1={0} y1={346} x2={0} y2={358}>
+          <stop offset="0%" stopColor="white" stopOpacity={1} />
+          <stop offset="100%" stopColor="white" stopOpacity={0} />
+        </linearGradient>
+        <mask id="neck-soft" maskUnits="userSpaceOnUse" x={364} y={236} width={156} height={122}>
+          <rect x={364} y={236} width={156} height={122} fill="url(#neck-fade)" />
+        </mask>
+        <clipPath id="plug-top">
+          <path d={PLUG_TOP} />
+        </clipPath>
+        <clipPath id="plug-low">
+          <path d={PLUG_LOW} />
+        </clipPath>
+        <clipPath id="plug-mid">
+          <rect x={386} y={205} width={109} height={53} />
+        </clipPath>
+      </defs>
+      <g>
+        {/* the wall on either side, mirrored into the gap */}
+        <g mask="url(#wall-soft)">
+          <g transform="translate(692 0) scale(-1 1)">
+            <SvgImg {...pic} />
+          </g>
+          <g mask="url(#wall-blend)">
+            <g transform="translate(1072 0) scale(-1 1)">
+              <SvgImg {...pic} />
+            </g>
+          </g>
+        </g>
+        {/* the neck just under the plug, drawn upward */}
+        <g mask="url(#neck-soft)">
+          <svg x={364} y={236} width={156} height={122} viewBox="364 356 156 30" preserveAspectRatio="none">
+            <SvgImg {...pic} />
+          </svg>
+        </g>
+        <ellipse cx={441} cy={235} rx={84} ry={11} fill="none" stroke="rgba(222,214,188,0.75)" strokeWidth={7} />
+        <ellipse cx={441} cy={235} rx={88} ry={14.5} fill="none" stroke="#3b342b" strokeWidth={2.2} />
+        <ellipse cx={441} cy={235} rx={80} ry={7.5} fill="none" stroke="#3b342b" strokeWidth={1.8} />
+      </g>
+      <ellipse cx={150} cy={870} rx={92} ry={16} fill="#120a05" opacity={0.45 * clamp((over - 0.85) / 0.15)} />
+      <g transform={`translate(${dx} ${dy})`}>
+        {tuck < 1 ? (
+          <g clipPath="url(#plug-mid)" opacity={1 - tuck}>
+            <SvgImg {...pic} />
+          </g>
+        ) : null}
+        <g transform={`translate(0 ${-close})`}>
+          <g clipPath="url(#plug-low)">
+            <SvgImg {...pic} />
+          </g>
+        </g>
+        <g clipPath="url(#plug-top)">
+          <SvgImg {...pic} />
+        </g>
+      </g>
+      {/* the front lip of the neck stays in front of the plug as it slides out */}
+      <path d="M353 235A88 14.5 0 0 0 529 235" fill="none" stroke="#3b342b" strokeWidth={2.2} opacity={1 - clamp(over * 8)} />
+      <path d="M357 235A84 11 0 0 0 525 235" fill="none" stroke="rgba(222,214,188,0.75)" strokeWidth={7} opacity={1 - clamp(over * 8)} />
+    </g>
+  );
+};
+
+const Bench: React.FC<{ f: number; c: C10; gf: number }> = ({ f, c, gf }) => {
+  const win = span(f, c.cells, c.cells + 16);
+  const blue = lin(f, c.heavy + 6, c.heavyEnd);
+  const ph = 0.25 * Math.sin(gf / 40);
+  const r = rng(11);
+  const flaskDots = Array.from({ length: 30 }, (_, i) => {
+    const v = r();
+    const y = 690 + v * 180;
+    const half = 80 + v * 100;
+    return { x: 412 + (r() - 0.5) * 2 * half * 0.85, y, t: c.heavy - 8 + i * 2 };
+  });
+  // the first pale dot leaves the beaker's lip as "they gave them" light food; the plug is off just before
+  const pour = c.light - 20;
+  const lift = span(f, pour - 34, pour - 4) - span(f, pour + 62, pour + 88);
+  const light = Array.from({ length: 22 }, (_, i) => {
+    const v = r();
+    const y = 700 + v * 165;
+    const half = 80 + v * 100;
+    return { x: 412 + (r() - 0.5) * 2 * half * 0.8, y, t: pour + i * 1.6 };
+  });
+  const winDots = Array.from({ length: 16 }, (_, i) => {
+    const a = (i / 16) * Math.PI * 2 + 0.3;
+    return { a, t: c.heavy + i * 3.4, x: 1440 + Math.cos(a) * 80 * (i % 2 ? 1 : 0.55), y: 470 + Math.sin(a) * 34 };
+  });
+  const winLight = Array.from({ length: 14 }, (_, i) => {
+    const a = (i / 14) * Math.PI * 2;
+    return { a, t: c.light + 4 + i * 3, x: 1440 + Math.cos(a) * 170, y: 470 + Math.sin(a) * (105 + 35 * (i % 2)) };
+  });
+  const out = c.spun - 4;
+  // the culture grows: more and more rods in the broth
+  const rr = rng(23);
+  const places = [[350, 455], [300, 405, 510], [295, 400, 505], [285, 390, 495], [275, 380, 485], [325, 430, 535]].flatMap((row, r) =>
+    row.map((x) => ({ x, y: 668 + r * 40 })),
+  );
+  const rods = places.map((q, i) => ({
+    x: q.x + (rr() - 0.5) * 6,
+    y: q.y + (rr() - 0.5) * 3,
+    t: c.grow + ((c.grown - c.grow) * ((i * 6) % places.length)) / places.length,
+  }));
+  return (
+    <AbsoluteFill style={{ overflow: "hidden" }}>
+      <Plate src="flask.jpg" />
+      <Svg>
+        {rods.map((d, i) =>
+          f >= d.t ? <SvgImg key={"r" + i} href={staticFile("cell.png")} x={d.x - 48} y={d.y - 19} width={96} height={37} opacity={lin(f, d.t, d.t + 6)} /> : null,
+        )}
+        {flaskDots.map((d, i) =>
+          f >= d.t ? <Cloud key={i} x={d.x} y={mix(d.y + 16, d.y, span(f, d.t, d.t + 14))} fill="#2F73E8" r={8 * span(f, d.t, d.t + 6)} /> : null,
+        )}
+        <Stopper lift={lift} />
+        {light.map((d, i) => {
+          if (f < d.t) return null;
+          // one arc from the lip into the neck, then down the neck into the broth
+          const a = lin(f, d.t, d.t + 22);
+          const b = lin(f, d.t + 22, d.t + 40);
+          const q = (p0: number, p1: number, p2: number) => (1 - a) * (1 - a) * p0 + 2 * a * (1 - a) * p1 + a * a * p2;
+          const y = a < 1 ? q(585, -40, 205) : mix(205, d.y, b);
+          const x = a < 1 ? q(676, 590, 411) : mix(411, d.x, clamp((y - 440) / (d.y - 440)));
+          return <Cloud key={"l" + i} x={x} y={y} fill="#F6EBC6" />;
+        })}
+        <g opacity={win}>
+          <path d="M470 700 L1262 270 M470 760 L1300 684" stroke={IVORY} strokeWidth={2.5} opacity={0.5} />
+          <circle cx={430} cy={730} r={48} fill="none" stroke={IVORY} strokeWidth={4} />
+          <circle cx={1440} cy={470} r={270} fill="#2b1a13" stroke={IVORY} strokeWidth={5} />
+          <Cell cx={1440} cy={470} width={450} id="s10" />
+          <Thread d={loopPath(1440, 470, 126, 53, ph)} age="new" width={6} />
+          <Thread d={loopPath(1440, 470, 126, 53, ph)} age="old" width={6} draw={blue} />
+          {winDots.map((d, i) => {
+            if (f < d.t || f > d.t + 26) return null;
+            const p = span(f, d.t, d.t + 24);
+            return <Cloud key={i} x={mix(1440 + Math.cos(d.a) * 250, d.x, p)} y={mix(470 + Math.sin(d.a) * 230, d.y, p)} fill="#2F73E8" r={9 * clamp((d.t + 26 - f) / 6)} />;
+          })}
+          {winLight.map((d, i) => {
+            if (f < d.t) return null;
+            const p = span(f, d.t, d.t + 26);
+            return <Cloud key={"w" + i} x={mix(1440 + Math.cos(d.a) * 250, d.x, p)} y={mix(470 + Math.sin(d.a) * 250, d.y, p)} fill="#F6EBC6" r={9} />;
+          })}
+        </g>
+      </Svg>
+      <Label text="Meselson and Stahl, 1958" x={880} y={82} op={vis(f, c.ms, out)} fixed="year of publication" />
+      <Label text="Heavy" x={176} y={486} op={vis(f, c.heavy, pour - 34)} to={[flaskDots[2].x, flaskDots[2].y]} />
+      <Label text="Light" x={976} y={556} align="left" op={vis(f, c.light, c.spun + 8)} to={[880, 690]} from={[970, 596]} />
+    </AbsoluteFill>
+  );
+};
+
+const ROT = { x: 492, y: 210, k: 1.3 };
+
+const Rotor: React.FC<{ f: number; c: C10 }> = ({ f, c }) => {
+  const spinStart = c.spun + 66;
+  const t = Math.max(0, f - spinStart);
+  const angle = 0.06 * t + 0.0022 * t * t;
+  const tube = (hx: number, i: number) => {
+    const x = ROT.x + hx * ROT.k;
+    const y = ROT.y + 230 * ROT.k - 190 *(1 - span(f, c.spun + 38 + i * 8, c.spun + 58 + i * 8));
+    return (
+      <g key={i} opacity={span(f, c.spun + 38 + i * 8, c.spun + 44 + i * 8)}>
+        {/* the lower part is down inside the hole: the tube ends where it enters */}
+        <path d={`M${x - 46} ${y - 140}V${y}A46 15 0 0 0 ${x + 46} ${y}V${y - 140}`} fill="rgba(190,215,230,0.34)" stroke="#e8f2f7" strokeWidth={4} />
+        <path d={`M${x - 42} ${y - 96}V${y}A42 12 0 0 0 ${x + 42} ${y}V${y - 96}Z`} fill="#C9B4F2" opacity={0.5} />
+        <ellipse cx={x} cy={y - 140} rx={46} ry={14} fill="none" stroke="#e8f2f7" strokeWidth={4} />
+      </g>
+    );
+  };
+  const arc = (a0: number) => {
+    let d = "";
+    for (let i = 0; i <= 20; i++) {
+      const a = a0 + i * 0.045;
+      d += `${i ? "L" : "M"}${(960 + 448 * Math.cos(a)).toFixed(1)} ${(562 + 330 * Math.sin(a)).toFixed(1)}`;
+    }
+    return d;
+  };
+  return (
+    <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#1c100a" }}>
+      <AbsoluteFill data-background="true" style={{ transform: "scale(4.2)", transformOrigin: "1500px 900px" }}>
+        <Plate src="flask.jpg" scale={1} />
+      </AbsoluteFill>
+      <AbsoluteFill data-background="true" style={{ background: "radial-gradient(ellipse 70% 70% at 50% 45%, rgba(12,7,4,0.35), rgba(12,7,4,0.8))" }} />
+      <Svg>
+        <defs>
+          <radialGradient id="rotor-shadow">
+            <stop offset="55%" stopColor="black" stopOpacity={0.55} />
+            <stop offset="100%" stopColor="black" stopOpacity={0} />
+          </radialGradient>
+        </defs>
+        <ellipse cx={960} cy={880} rx={600} ry={160} fill="url(#rotor-shadow)" />
+        <SvgImg href={staticFile("rotor.png")} x={ROT.x} y={ROT.y} width={720 * ROT.k} height={586 * ROT.k} />
+        {tube(164, 0)}
+        {tube(556, 1)}
+        {f >= spinStart ? (
+          <g fill="none" strokeLinecap="round">
+            {[0, Math.PI].map((o) => (
+              <path key={o} d={arc(angle + o)} stroke="#FFF6DC" strokeWidth={13} />
+            ))}
+          </g>
+        ) : null}
+      </Svg>
+    </AbsoluteFill>
+  );
+};
+
+/** The three tubes; `second` / `third` are how far those bands have gathered. */
+const Tubes: React.FC<{ first: number; firstShow?: number; second?: number; third?: number; show2?: number; show3?: number; children?: React.ReactNode }> = ({
+  first,
+  firstShow = 1,
+  second = 0,
+  third = 0,
+  show2 = 0,
+  show3 = 0,
+  children,
+}) => (
+  <AbsoluteFill style={{ overflow: "hidden" }}>
+    <Plate src="tubes.jpg" />
+    <Svg>
+      <Gather cx={TUBE_X[0]} y={HEAVY_Y} h={FULL_H} p={first} show={firstShow} seed={3} />
+      <Gather cx={TUBE_X[1]} y={HALF_Y} h={FULL_H} p={second} show={show2} seed={5} />
+      <Gather cx={TUBE_X[2]} y={HALF_Y} h={HALF_H} p={third} show={show3} seed={7} />
+      <Gather cx={TUBE_X[2]} y={LIGHT_Y} h={HALF_H} p={third} show={show3} seed={9} />
+      {children}
+    </Svg>
+  </AbsoluteFill>
+);
+
+const s10: React.FC = () => {
+  const { frame: f, at, globalFrame } = useScene();
+  const c: C10 = {
+    grow: at("In work"),
+    grown: at("Matthew", { offsetSec: 0.9 }),
+    cells: at("cells"),
+    ms: at("Matthew"),
+    heavy: at("heavy nitrogen"),
+    heavyEnd: at("was heavy", { end: true }),
+    light: at("light nitrogen"),
+    spun: at("spun"),
+    each: at("Each kind"),
+    match: at("matches", { end: true }),
+  };
+  const p1 = span(f, 0, 34);
+  // the bench stays until the plug is back in the flask
+  const p2 = span(f, c.spun + 28, c.spun + 52);
+  const p3 = span(f, c.each - 8, c.each + 22);
+  return (
+    <Stage>
+      <Slide x={-1920 * p1}>
+        <P09 f={END} t={END} c={END9} labels={1 - lin(f, 0, 9)} />
+      </Slide>
+      {p2 < 1 ? (
+        <Slide x={1920 * (1 - p1) - 1920 * p2}>
+          <Bench f={f} c={c} gf={globalFrame} />
+        </Slide>
+      ) : null}
+      {p3 < 1 && f >= c.spun + 28 ? (
+        <Slide x={1920 * (1 - p2) - 1920 * p3}>
+          <Rotor f={f} c={c} />
+        </Slide>
+      ) : null}
+      {f >= c.each - 8 ? (
+        <Slide x={1920 * (1 - p3)}>
+          <Tubes first={span(f, c.each + 24, c.match)} />
+        </Slide>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ===================================================================== s11: the bands
+interface C11 {
+  one: number;
+  r1: number;
+  half: number;
+  r2: number;
+  light: number;
+  ifF: number;
+  would: number;
+  flicker: number;
+  gone: number;
+}
+const END11: C11 = { one: 0, r1: 0, half: 0, r2: 0, light: 0, ifF: 0, would: 0, flicker: 0, gone: 0 };
+
+const HELICES: { tube: number; y: number; a: Age; b: Age }[] = [
+  { tube: 0, y: HEAVY_Y, a: "old", b: "old" },
+  { tube: 1, y: HALF_Y - 30, a: "old", b: "new" },
+  { tube: 1, y: HALF_Y + 30, a: "new", b: "old" },
+  { tube: 2, y: HALF_Y - 30, a: "old", b: "new" },
+  { tube: 2, y: HALF_Y + 30, a: "new", b: "old" },
+  { tube: 2, y: LIGHT_Y - 30, a: "new", b: "new" },
+  { tube: 2, y: LIGHT_Y + 30, a: "new", b: "new" },
+];
+for (let t = 0; t < 3; t++) {
+  const olds = HELICES.filter((h) => h.tube === t).reduce((n, h) => n + (h.a === "old" ? 1 : 0) + (h.b === "old" ? 1 : 0), 0);
+  assert(olds === 2, `tube ${t} holds exactly two old strands`);
+}
+
+const P11: React.FC<{ f: number; c: C11; labels?: number }> = ({ f, c, labels = 1 }) => {
+  const on = (t: number) => vis(f, t) * labels;
+  const enter = (i: number) => {
+    const h = HELICES[i];
+    if (h.tube === 0) return c.one;
+    if (h.tube === 1) return c.r1 + 40 + (i - 1) * 10;
+    return c.r2 + 36 + (i - 3) * 12;
+  };
+  const dashed = span(f, c.ifF, c.ifF + 16);
+  const ghost = vis(f, c.would, c.gone) * (f > c.flicker + 3 && f < c.flicker + 9 ? 0.25 : 0.75);
+  return (
+    <AbsoluteFill>
+      <Tubes first={1} second={span(f, c.r1 + 6, c.half + 6)} show2={vis(f, c.r1)} third={span(f, c.r2 + 6, c.light)} show3={vis(f, c.r2)}>
+        {HELICES.map((h, i) => {
+          const t = enter(i);
+          if (f < t) return null;
+          const p = span(f, t, t + 20);
+          return <MiniHelix key={i} x={mix(TUBE_X[h.tube] - 65, TUBE_X[h.tube] + 138, p)} y={h.y} a={h.a} b={h.b} op={vis(f, t)} />;
+        })}
+        {[1, 2].map((t) => (
+          <g key={t}>
+            <ellipse cx={TUBE_X[t]} cy={HEAVY_Y} rx={104} ry={20} fill="none" stroke={IVORY} strokeWidth={4} strokeDasharray="12 9" opacity={dashed} />
+            <Band cx={TUBE_X[t]} y={HEAVY_Y} h={HALF_H + 8} op={ghost} />
+          </g>
+        ))}
+      </Tubes>
+      <Label text="Start" x={TUBE_X[0]} y={56} op={on(c.one)} />
+      <Label text="1 round" x={TUBE_X[1]} y={56} op={on(c.r1)} fixed="name of a round of copying" />
+      <Label text="2 rounds" x={TUBE_X[2]} y={56} op={on(c.r2)} fixed="name of a round of copying" />
+      <Label text="Heavy" x={112} y={HEAVY_Y - 26} align="left" op={on(c.one + 30)} />
+      <Label text="Halfway" x={106} y={HALF_Y - 26} align="left" op={on(c.half)} />
+      <Label text="Light" x={112} y={LIGHT_Y - 26} align="left" op={on(c.light)} />
+      <Label text="No heavy band" x={(TUBE_X[1] + TUBE_X[2]) / 2} y={HEAVY_Y - 50} width={210} op={on(c.gone)} />
+      {/* at the bottom, in the quiet paint between two tubes: the tube feet reach the lower edge */}
+      <Label
+        text="Drawing: bands as seen in ultraviolet light"
+        x={(TUBE_X[0] + TUBE_X[1]) / 2}
+        y={842}
+        width={262}
+        size={38}
+        op={vis(f, c.light + 6, c.light + 100)}
+      />
+    </AbsoluteFill>
+  );
+};
+
+const s11: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const c: C11 = {
+    one: at("there was", { offsetSec: -0.6 }),
+    r1: at("After one"),
+    half: at("halfway"),
+    r2: at("After two"),
+    light: at("one light", { offsetSec: 0.2 }),
+    ifF: at("If the"),
+    would: at("would have", { offsetSec: -0.6 }),
+    flicker: at("remained"),
+    gone: at("It was", { offsetSec: -0.4 }),
+  };
+  return (
+    <Stage>
+      <P11 f={f} c={c} />
+    </Stage>
+  );
+};
+
+// ===================================================================== s12: back in the bacterium
+const s12: React.FC = () => {
+  const { frame: f, at, globalFrame } = useScene();
+  const fEvery = at("every copy");
+  const fKeeps = at("keeps one");
+  const fOld = at("old strand");
+  const fBands = at("bands say");
+  const fRule = at("rule for");
+  const fT = at("for T");
+  const fC = at("for C");
+  const fSo = at("so each");
+  const fDiv = at("carries");
+
+  const p = span(f, 0, 34);
+  const part = span(f, fEvery - 6, fKeeps + 30);
+  const partner = lin(f, fKeeps + 10, fKeeps + 100);
+  const divided = f >= fDiv;
+  const after = span(f, fDiv, fDiv + 30);
+  const ph = 0.25 * Math.sin(globalFrame / 40);
+  const xa = mix(mix(960, 655, part), 561, after);
+  const xb = mix(mix(960, 1265, part), 1359, after);
+  /** old and new strand of one molecule run this far either side of the loop's line */
+  const HALF_GAP = 5;
+  const window_ = span(f, fBands, fBands + 14) * (1 - span(f, fRule - 16, fRule - 2));
+  const strip = span(f, fRule, fRule + 20);
+  const stripXs = [810, 1110];
+  const oldK = ["A", "G"];
+  const landT = span(f, fT - 12, fT + 4);
+  const landC = span(f, fC - 12, fC + 4);
+  const back = lin(f, fSo, fSo + 30);
+  return (
+    <Stage warm={span(f, 0, 60)}>
+      <Slide x={-1920 * p}>
+        <P11 f={END} c={END11} labels={1 - lin(f, 0, 9)} />
+      </Slide>
+      <Slide x={1920 * (1 - p)}>
+        <Svg>
+          <Cell cx={960} cy={360} width={1100} dividing={divided} stretch={mix(1, LONG, part)} id="s12" />
+          {/* the two strands of one molecule run side by side, part, and each gathers a pale partner */}
+          <Thread d={loopPath(xa, 360, LOOP_A, LOOP_B, ph, -HALF_GAP)} width={6} />
+          <Thread d={loopPath(xb, 360, LOOP_A, LOOP_B, ph, HALF_GAP)} width={6} />
+          <Thread d={loopPath(xa, 360, LOOP_A, LOOP_B, ph, HALF_GAP)} age="new" width={6} draw={partner} />
+          <Thread d={loopPath(xb, 360, LOOP_A, LOOP_B, ph, -HALF_GAP)} age="new" width={6} draw={partner} />
+          {window_ > 0.01 ? (
+            <g opacity={window_}>
+              <circle cx={960} cy={808} r={180} fill="#24313a" stroke={IVORY} strokeWidth={5} />
+              <path d="M850 668V948M1070 668V948" stroke="#cfe0ea" strokeWidth={5} opacity={0.7} />
+              <Band cx={960} y={808} h={FULL_H} />
+              <text x={1230} y={840} textAnchor="middle" fontSize={96} fontWeight={700} fill={IVORY}>
+                ?
+              </text>
+            </g>
+          ) : null}
+          {strip > 0.01 ? (
+            <g>
+              <Duplex
+                seqA={"TC"}
+                seqB={"AG"}
+                xs={stripXs}
+                cy={822 + 420 * (1 - strip)}
+                R={130}
+                tileW={140}
+                letter={66}
+                baseA={(i) => {
+                  const q = i === 0 ? landT : landC;
+                  const start = i === 0 ? fT - 12 : fC - 12;
+                  return f >= start ? { dy: -40 * (1 - q), dx: (i === 0 ? -260 : 260) * (1 - q), op: clamp((f - start) / 6) } : null;
+                }}
+                bond={(i) => ((i === 0 ? landT : landC) >= 1 ? 1 : 0)}
+                strandA={f >= fSo ? { age: "new", from: 660, to: mix(660, 1260, back), dir: 1 } : null}
+                strandB={{ age: "old", from: 660, to: 1260, dir: -1 }}
+              />
+            </g>
+          ) : null}
+        </Svg>
+        <Label text="Old" x={420} y={70} op={vis(f, fOld, fRule - 12)} to={loopPoint(xa, 360, LOOP_A, LOOP_B, ph, 3.9, -HALF_GAP)} />
+        {/* below the cell, on the pale loop's lowest point, which is drawn first */}
+        <Label text="New" x={640} y={640} op={vis(f, fOld + 20, fRule - 12)} to={loopPoint(xa, 360, LOOP_A, LOOP_B, ph, Math.PI / 2, HALF_GAP + 2)} />
+        <Label text="Old" x={590} y={926} op={vis(f, fSo + 10)} to={[656, 952]} from={[636, 952]} />
+        <Label text="New" x={580} y={666} op={vis(f, fSo + 26)} to={[656, 692]} from={[636, 692]} />
+      </Slide>
+    </Stage>
+  );
+};
+
+const s13_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s08b,
+  s09,
+  s10,
+  s11,
+  s12,
+  s13_end_card,
+};

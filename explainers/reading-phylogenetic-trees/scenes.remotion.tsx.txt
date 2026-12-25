@@ -1,0 +1,1118 @@
+// ===== data.ts =====
+export type Tip = "lamprey" | "shark" | "trout" | "frog" | "human";
+export type Node = "R" | "J" | "B" | "T";
+export type Id = Tip | Node;
+
+export const TIPS: Tip[] = ["lamprey", "shark", "trout", "frog", "human"];
+export const NODES: Node[] = ["R", "J", "B", "T"];
+
+// (lamprey,(shark,(trout,(frog,human)T)B)J)R
+export const PARENT: Record<Exclude<Id, "R">, Node> = {
+  lamprey: "R", J: "R", shark: "J", B: "J", trout: "B", T: "B", frog: "T", human: "T",
+};
+
+export const NODE_X: Record<Node, number> = { R: 170, J: 480, B: 800, T: 1120 };
+export const TIP_X = 1440;
+export const WIN_X = 1515;
+export const ROWS = [140, 320, 500, 680, 860];
+export const STEM_X = 100;
+
+export const NAME: Record<Tip, string> = {
+  lamprey: "Lamprey", shark: "Shark", trout: "Trout", frog: "Frog", human: "Human",
+};
+
+export function tipsUnder(id: Id): Tip[] {
+  if ((TIPS as string[]).includes(id)) return [id as Tip];
+  return (Object.keys(PARENT) as Exclude<Id, "R">[]).filter((c) => PARENT[c] === id).flatMap(tipsUnder);
+}
+
+const same = (a: Tip[], b: Tip[]) => a.slice().sort().join() === b.slice().sort().join();
+function assertTree() {
+  if (!same(tipsUnder("T"), ["frog", "human"])) throw new Error("clade T changed");
+  if (!same(tipsUnder("B"), ["trout", "frog", "human"])) throw new Error("clade B changed");
+  if (!same(tipsUnder("J"), ["shark", "trout", "frog", "human"])) throw new Error("clade J changed");
+  if (!same(tipsUnder("R"), TIPS)) throw new Error("clade R changed");
+}
+
+export function order(flipB: boolean, flipT: boolean): Tip[] {
+  const t: Tip[] = flipT ? ["human", "frog"] : ["frog", "human"];
+  const arm: Tip[] = flipB ? [...t.slice().reverse(), "trout"] : ["trout", ...t];
+  return ["lamprey", "shark", ...arm];
+}
+
+export interface Turn { node: "B" | "T"; p: number }
+export interface Pt { x: number; y: number }
+export type Geo = Record<Id, Pt>;
+
+// Each node sits at the middle of the tips it holds, so a turn never moves the turning joint or anything left of it.
+export function geometry(flipB: boolean, flipT: boolean, turn?: Turn): Geo {
+  assertTree();
+  const ord = order(flipB, flipT);
+  const geo = {} as Geo;
+  ord.forEach((s, i) => (geo[s] = { x: TIP_X, y: ROWS[i] }));
+  for (const n of ["T", "B", "J", "R"] as Node[]) {
+    const ys = tipsUnder(n).map((s) => geo[s].y);
+    geo[n] = { x: NODE_X[n], y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+  }
+  if (turn && turn.p > 0) {
+    const c = Math.cos(Math.PI * Math.min(1, turn.p));
+    const axis = geo[turn.node].y;
+    const inside: Id[] = turn.node === "B" ? ["trout", "T", "frog", "human"] : ["frog", "human"];
+    for (const id of inside) geo[id] = { x: geo[id].x, y: axis + c * (geo[id].y - axis) };
+  }
+  if (!(geo.J.x < geo.B.x && geo.B.x < geo.T.x)) throw new Error("node order broken");
+  if (new Set(TIPS.map((s) => geo[s].x)).size !== 1) throw new Error("tips not on one line");
+  for (const [n, y] of [["R", 500], ["J", 590], ["B", 680]] as [Node, number][]) {
+    if (Math.abs(geo[n].y - y) > 0.01) throw new Error(`joint ${n} moved`);
+  }
+  return geo;
+}
+
+// A route from a tip or node up to an ancestor. Sideways distance is time: every route crosses the same
+// distance at the same moment, and every step up or down takes the same short slot.
+export const SLOT = 60;
+export interface Seg { a: Pt; b: Pt; len: number }
+export function route(geo: Geo, from: Id, to: Node): Seg[] {
+  const segs: Seg[] = [];
+  let id: Id = from;
+  let cur: Pt = { x: geo[from].x, y: geo[from].y };
+  const push = (b: Pt, len: number) => { segs.push({ a: cur, b, len }); cur = b; };
+  while (id !== to) {
+    const par: Node = PARENT[id as Exclude<Id, "R">];
+    const P = geo[par];
+    for (const n of ["T", "B", "J"] as Node[]) {
+      const x = NODE_X[n];
+      if (x < cur.x - 1 && x > P.x + 1) {
+        push({ x, y: cur.y }, cur.x - x);
+        push({ x, y: cur.y }, SLOT);
+      }
+    }
+    push({ x: P.x, y: cur.y }, cur.x - P.x);
+    push({ x: P.x, y: P.y }, SLOT);
+    id = par;
+  }
+  return segs;
+}
+
+export const reverseRoute = (s: Seg[]): Seg[] => s.slice().reverse().map((g) => ({ a: g.b, b: g.a, len: g.len }));
+
+export function between(segs: Seg[], d0: number, d1: number): Pt[] {
+  const out: Pt[] = [];
+  let d = 0;
+  const at = (g: Seg, u: number): Pt => ({ x: g.a.x + (g.b.x - g.a.x) * u, y: g.a.y + (g.b.y - g.a.y) * u });
+  for (const g of segs) {
+    const e = d + g.len;
+    if (e >= d0 && d <= d1 && g.len > 0) {
+      const u0 = Math.max(0, (d0 - d) / g.len);
+      const u1 = Math.min(1, (d1 - d) / g.len);
+      if (!out.length) out.push(at(g, u0));
+      out.push(at(g, u1));
+    }
+    d = e;
+  }
+  return out;
+}
+export const total = (segs: Seg[]) => segs.reduce((v, g) => v + g.len, 0);
+export const pathD = (pts: Pt[]) => pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
+
+// ===== hook.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { easeInOutCubic, fadeIn, fadeOut, lerp, progress, useScene } from "../../engine/src";
+import { Text } from "./world";
+
+// Only the tail fin swings, on a joint at the narrow wrist in front of it.
+const Fish: React.FC<{ src: string; natW: number; natH: number; cx: number; cy: number; t: number; phase: number; wrist: [number, number] }> = ({
+  src, natW, natH, cx, cy, t, phase, wrist,
+}) => {
+  const { mediaSrc } = useScene();
+  const W = 560;
+  const H = (W * natH) / natW;
+  const jx = wrist[0] * W;
+  const jy = wrist[1] * H;
+  const bend = 4 * Math.sin(t * 5.2 + phase);
+  const whole: React.CSSProperties = { position: "absolute", maxWidth: "none", left: 0, top: 0, width: W, height: H };
+  return (
+    <div data-background="true" style={{ position: "absolute", left: cx - W / 2, top: cy - H / 2, width: W, height: H }}>
+      <Img
+        src={mediaSrc(src) as string}
+        style={{ ...whole, clipPath: `inset(0 0 0 ${jx}px)` }}
+      />
+      <Img
+        src={mediaSrc(src) as string}
+        style={{ ...whole, clipPath: `inset(0 ${W - jx - 2}px 0 0)`, transformOrigin: `${jx}px ${jy}px`, transform: `rotate(${bend}deg)` }}
+      />
+    </div>
+  );
+};
+
+export const Hook: React.FC<{ fGills: number; fYou: number; fSo: number; fShark: number; fMe: number }> = ({
+  fGills, fYou, fSo, fShark, fMe,
+}) => {
+  const { frame, mediaSrc } = useScene();
+  const t = frame / 30;
+
+  const e1 = easeInOutCubic(progress(frame, fGills, 30));
+  const e2 = easeInOutCubic(progress(frame, fYou - 22, 28));
+  const e3 = easeInOutCubic(progress(frame, fSo - 16, 36));
+
+  const shark = { x: 720 + 38 * t, y: 545 + 6 * Math.sin(t * 1.3) };
+  const trout = { x: 640 + 40 * t, y: 775 + 6 * Math.sin(t * 1.1 + 2) };
+
+  // The camera is a rectangle of the picture (centre x, centre y, width): mixing rectangles keeps what is in both views in frame.
+  type View = [number, number, number];
+  const mix = (a: View, b: View, k: number): View => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+  const close: View = [820 + 30 * t, 640, 1920 / 1.25];
+  const gills: View = [shark.x + 110, 660, 1920 / 1.42];
+  const rock: View = [1390, 288, 1920 / 1.8];
+  const all: View = [960, 540, 1920];
+  const [cx, cy, vw] = mix(mix(mix(close, gills, e1), rock, e2), all, e3);
+  const s = 1920 / vw;
+  const X = (x: number) => (x - cx) * s + 960;
+  const Y = (y: number) => (y - cy) * s + 540;
+
+  const feet = { x: 1723, y: 247 };
+  const hH = 225;
+  const hW = (hH * 200) / 688;
+  const showLabels = e3 >= 1;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ overflow: "hidden", backgroundColor: "#2b6f80" }}>
+      <div data-background="true" style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transformOrigin: "0 0", transform: `translate(${960 - cx * s}px, ${540 - cy * s}px) scale(${s})` }}>
+        <Img src={mediaSrc("bg_under.jpg") as string} style={{ position: "absolute", maxWidth: "none", left: -57.6, top: -32.4, width: 2035.2, height: 1144.8 }} />
+        <div data-background="true" style={{ position: "absolute", left: feet.x - 46, top: feet.y - 8, width: 92, height: 18, borderRadius: "50%", background: "radial-gradient(closest-side, rgba(45,28,16,0.55), rgba(45,28,16,0))" }} />
+        <Img src={mediaSrc("human.png") as string} style={{ position: "absolute", left: feet.x - hW / 2, top: feet.y - hH, width: hW, height: hH }} />
+        <Fish src="shark.png" natW={996} natH={268} cx={shark.x} cy={shark.y} t={t} phase={0} wrist={[0.168, 0.48]} />
+        <Fish src="trout.png" natW={890} natH={296} cx={trout.x} cy={trout.y} t={t} phase={1.7} wrist={[0.128, 0.55]} />
+      </div>
+      {showLabels ? (
+        <>
+          <Text x={X(trout.x + 280) + 40} y={Y(trout.y)} op={fadeIn(frame, fSo + 20, 10)} align="left">Trout</Text>
+          <Text x={X(shark.x + 280) + 40} y={Y(shark.y)} op={fadeIn(frame, fShark, 10)} align="left">Shark</Text>
+        </>
+      ) : null}
+      <Text x={X(feet.x) - 44 * s - 20} y={Y(feet.y - 165)} op={Math.max(fadeIn(frame, fYou, 8) * fadeOut(frame, fSo - 16, 10), fadeIn(frame, fMe, 8))} align="right" color="#152339">You</Text>
+    </AbsoluteFill>
+  );
+};
+
+// ===== world.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { useScene } from "../../engine/src";
+import {
+  NAME, NODES, PARENT, STEM_X, TIPS, WIN_X, TIP_X,
+  between, geometry, pathD, reverseRoute, route, tipsUnder, total,
+  type Geo, type Id, type Node, type Pt, type Tip, type Turn,
+} from "./data";
+
+export const CREAM = "#F6EDD8";
+export const GOLD = "#F2BC45";
+export const BLUE = "#98CCF8";
+export const VIOLET = "#BBA0F5";
+export const FONT = "'Avenir Next', 'Helvetica Neue', sans-serif";
+
+export interface Trace {
+  from: Exclude<Id, "R">;
+  to: Node;
+  p: number;
+  out?: boolean;
+  color: string;
+  op?: number;
+  // Drawn in dashes, so a trace already on the same branch shows between them.
+  dash?: boolean;
+}
+export interface Ring { color: string; k: number }
+export interface Label {
+  key: string;
+  lines: string[];
+  x: number;
+  y: number;
+  op: number;
+  color?: string;
+  size?: number;
+  leader?: [Pt, Pt];
+}
+export interface TreeView {
+  flipB: boolean;
+  flipT: boolean;
+  turn?: Turn;
+  tremble?: number;
+  cam?: { s: number; tx: number; ty: number };
+  // Window positions while flying in; absent means in its slot.
+  fly?: Partial<Record<Tip, { x: number; y: number; op: number }>>;
+  winScale?: Partial<Record<Tip, number>>;
+  winRing?: Partial<Record<Tip, Ring>>;
+  names?: Partial<Record<Tip, number>>;
+  // A faint dashed copy of the tree, drawn from the root (0) out to the tips (1).
+  ghost?: number;
+  grow?:Partial<Record<Exclude<Id, "R"> | "stem", number>>;
+  growHeads?: boolean;
+  nodes?: Partial<Record<Node, number>>;
+  hi?:Partial<Record<Node, Ring>>;
+  traces?: Trace[];
+  outline?: { p: number; op: number };
+  labels?: Label[];
+  night?: { p: number; op: number };
+  arrow?: { p: number; op: number };
+}
+
+const CROP: Record<Tip, { src: string; w: number; h: number; cx: number; cy: number; k: number; bg: "water" | "sky" }> = {
+  lamprey: { src: "lamprey.png", w: 996, h: 170, cx: 868, cy: 90, k: 0.6, bg: "water" },
+  shark: { src: "shark.png", w: 996, h: 268, cx: 858, cy: 132, k: 0.55, bg: "water" },
+  trout: { src: "trout.png", w: 890, h: 296, cx: 758, cy: 165, k: 0.55, bg: "water" },
+  frog: { src: "frog.png", w: 504, h: 384, cx: 248, cy: 192, k: 0.28, bg: "sky" },
+  human: { src: "human.png", w: 200, h: 688, cx: 106, cy: 110, k: 0.7, bg: "sky" },
+};
+
+const Ghost: React.FC<{ geo: Geo; p: number }> = ({ geo, p }) => {
+  const front = STEM_X + (TIP_X - STEM_X) * p;
+  const stem = [{ x: STEM_X, y: geo.R.y }, { x: Math.min(front, geo.R.x), y: geo.R.y }];
+  const arms = (Object.keys(PARENT) as Exclude<Id, "R">[]).flatMap((id) => {
+    const a = geo[PARENT[id]];
+    const b = geo[id];
+    const u = Math.min(1, (front - a.x) / (b.x - a.x));
+    if (u <= 0) return [];
+    const corner = { x: a.x, y: b.y };
+    const segs = [{ a, b: corner, len: Math.abs(b.y - a.y) }, { a: corner, b, len: b.x - a.x }];
+    return [between(segs, 0, total(segs) * u)];
+  });
+  return (
+    <g opacity={0.35} fill="none" stroke={CREAM} strokeWidth={7} strokeDasharray="22 16">
+      {[stem, ...arms].map((pts, i) => <path key={i} d={pathD(pts)} />)}
+    </g>
+  );
+};
+
+const Window: React.FC<{ tip: Tip; x: number; y: number; scale: number; op: number; ring?: Ring }> = ({
+  tip, x, y, scale, op, ring,
+}) => {
+  const { mediaSrc } = useScene();
+  const c = CROP[tip];
+  const bg = c.bg === "water" ? { x: 620, y: 640 } : { x: 560, y: 170 };
+  const k = 0.45;
+  return (
+    <div
+      data-background="true"
+      style={{ position: "absolute", left: x - 75, top: y - 75, width: 150, height: 150, transform: `scale(${scale})`, opacity: op }}
+    >
+      <div data-background="true" style={{ position: "absolute", inset: 0, borderRadius: 75, overflow: "hidden" }}>
+        <Img
+          src={mediaSrc("bg_under.jpg") as string}
+          style={{ position: "absolute", maxWidth: "none", width: 1920 * k, height: 1080 * k, left: 75 - bg.x * k, top: 75 - bg.y * k }}
+        />
+        <Img
+          src={mediaSrc(c.src) as string}
+          style={{ position: "absolute", maxWidth: "none", width: c.w * c.k, height: c.h * c.k, left: 75 - c.cx * c.k, top: 75 - c.cy * c.k }}
+        />
+      </div>
+      <div data-background="true" style={{ position: "absolute", inset: 0, borderRadius: 75, border: `4px solid ${CREAM}` }} />
+      {ring && ring.k > 0.01 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: -13, borderRadius: 100, border: `${9 * ring.k}px solid ${ring.color}`, opacity: Math.min(1, ring.k * 2) }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+export const Text: React.FC<{ x: number; y: number; op: number; color?: string; size?: number; align?: "center" | "left" | "right"; children: React.ReactNode }> = ({
+  x, y, op, color = CREAM, size = 46, align = "center", children,
+}) =>
+  op <= 0.01 ? null : (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${align === "center" ? "-50%" : align === "right" ? "-100%" : "0"}, -50%)`,
+        fontFamily: FONT,
+        fontSize: size,
+        fontWeight: 600,
+        lineHeight: 1.2,
+        whiteSpace: "nowrap",
+        color,
+        opacity: op,
+        textShadow: color === "#152339" ? "0 0 8px rgba(255,246,226,0.9)" : "0 2px 10px rgba(3,8,18,0.95)",
+      }}
+    >
+      {children}
+    </div>
+  );
+
+const Water: React.FC<{ night?: { p: number; op: number } }> = ({ night }) => {
+  const { mediaSrc, globalFrame } = useScene();
+  const t = globalFrame / 30;
+  const edge = night ? night.p * 135 : 0;
+  const mask = `linear-gradient(90deg, #000 0%, #000 ${edge - 35}%, transparent ${edge}%)`;
+  return (
+    <AbsoluteFill data-background="true">
+      <Img
+        src={mediaSrc("bg_water.jpg") as string}
+        style={{ position: "absolute", maxWidth: "none", left: -30, top: -30, width: 2592, height: 1458 }}
+      />
+      {night && night.op > 0.01 ? (
+        <AbsoluteFill
+          data-background="true"
+          style={{
+            opacity: night.op,
+            background: "linear-gradient(90deg, rgba(3,5,24,0.78) 0%, rgba(12,14,44,0.45) 45%, rgba(120,76,70,0.22) 75%, rgba(196,120,60,0.34) 100%)",
+            WebkitMaskImage: mask,
+            maskImage: mask,
+          }}
+        />
+      ) : null}
+      <AbsoluteFill
+        data-background="true"
+        style={{ background: "radial-gradient(ellipse 340px 900px at 1720px 500px, rgba(4,10,22,0.5) 0%, rgba(4,10,22,0.3) 55%, rgba(4,10,22,0) 100%)" }}
+      />
+      <AbsoluteFill
+        data-background="true"
+        style={{
+          background: `radial-gradient(ellipse 700px 260px at ${620 + 260 * Math.sin(t * 0.37)}px ${300 + 90 * Math.sin(t * 0.23)}px, rgba(150,200,230,0.07) 0%, rgba(150,200,230,0) 100%)`,
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+const Outline: React.FC<{ geo: Geo; p: number; op: number; rot?: string }> = ({ geo, p, op, rot }) => {
+  // One hand around the arms of B: B's joint on the left, its tips and their names on the right.
+  const ys = tipsUnder("B").map((s) => geo[s].y);
+  const flat = tipsUnder("B").length === 3 ? [500, 860] : ys;
+  const top = Math.min(...flat) - 90;
+  const bottom = Math.max(...flat) + 90;
+  const left = geo.B.x - 96;
+  return (
+    <g opacity={op} transform={rot}>
+      <defs>
+        <clipPath id="clade-reveal">
+          <rect x={left - 10} y={0} width={1200 * p} height={1080} />
+        </clipPath>
+      </defs>
+      <g clipPath="url(#clade-reveal)">
+        <rect x={left} y={top} width={1822 - left} height={bottom - top} rx={70} fill="none" stroke={GOLD} strokeWidth={7} />
+      </g>
+    </g>
+  );
+};
+
+export const TreeWorld: React.FC<{ v: TreeView; children?: React.ReactNode }> = ({ v, children }) => {
+  const geo = geometry(v.flipB, v.flipT, v.turn);
+  const cam = v.cam ?? { s: 1, tx: 0, ty: 0 };
+  const X = (x: number) => x * cam.s + cam.tx;
+  const Y = (y: number) => y * cam.s + cam.ty;
+  const tr = v.tremble ?? 0;
+  const inB = (id: Id) => id === "trout" || id === "T" || id === "frog" || id === "human";
+  const rot = tr ? `rotate(${tr} ${geo.B.x} ${geo.B.y})` : undefined;
+  const turned = (p: Pt): Pt => {
+    if (!tr) return p;
+    const a = (tr * Math.PI) / 180;
+    const dx = p.x - geo.B.x;
+    const dy = p.y - geo.B.y;
+    return { x: geo.B.x + dx * Math.cos(a) - dy * Math.sin(a), y: geo.B.y + dx * Math.sin(a) + dy * Math.cos(a) };
+  };
+
+  // Windows pass each other in an arc during a turn: the middle one stays, the others bulge to the left.
+  const arc: Partial<Record<Tip, number>> = {};
+  if (v.turn && v.turn.p > 0 && v.turn.p < 1) {
+    const flat = geometry(v.flipB, v.flipT);
+    const arm = tipsUnder(v.turn.node).slice().sort((a, b) => flat[a].y - flat[b].y);
+    const offs = arm.length === 3 ? [-310, 30, -150] : [-150, 30];
+    arm.forEach((s, i) => (arc[s] = offs[i]));
+  }
+  const bulge = v.turn ? Math.sin(Math.PI * v.turn.p) : 0;
+
+  const wins = TIPS.map((s) => {
+    const f = v.fly?.[s];
+    let p: Pt = { x: WIN_X + (arc[s] ?? 0) * bulge, y: geo[s].y };
+    if (inB(s)) p = turned(p);
+    if (f) p = { x: f.x, y: f.y };
+    // A window that swings out over the lines takes its name off for the swing and brings it back after.
+    const hush = arc[s] !== undefined && arc[s]! < -100 ? Math.max(0, 1 - bulge * 4) : 1;
+    return { s, p, op: f ? f.op : 1, hush };
+  });
+  for (let i = 0; i < wins.length; i++) {
+    for (let j = i + 1; j < wins.length; j++) {
+      const a = wins[i];
+      const b = wins[j];
+      if (!v.fly?.[a.s] && !v.fly?.[b.s] && Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y) < 150) {
+        throw new Error(`windows ${a.s} and ${b.s} run into each other`);
+      }
+    }
+  }
+
+  const grow = (id: keyof NonNullable<TreeView["grow"]>) => (v.grow ? v.grow[id] ?? 0 : 1);
+  const edges = (Object.keys(PARENT) as Exclude<Id, "R">[]).map((id) => {
+    const par = PARENT[id];
+    const segs = route(geo, id, par);
+    const g = grow(id);
+    return { id, g, d: g > 0 ? pathD(between(segs, 0, total(segs) * g)) : "", head: between(segs, total(segs) * g, total(segs) * g)[0] };
+  });
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ overflow: "hidden", backgroundColor: "#122b40" }}>
+      <Water night={v.night} />
+      <svg data-background="true" width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+        <g transform={`translate(${cam.tx} ${cam.ty}) scale(${cam.s})`}>
+          {v.outline && v.outline.op > 0.01 ? <Outline geo={geo} p={v.outline.p} op={v.outline.op} rot={rot} /> : null}
+          {v.ghost ? <Ghost geo={geo} p={v.ghost} /> : null}
+          {grow("stem") > 0 ? (
+            <path d={`M${geo.R.x} ${geo.R.y} L${geo.R.x - (geo.R.x - STEM_X) * grow("stem")} ${geo.R.y}`} stroke={CREAM} strokeWidth={7} strokeLinecap="round" />
+          ) : null}
+          {edges.map((e) =>
+            e.d ? (
+              <g key={e.id} transform={inB(e.id) ? rot : undefined}>
+                <path d={e.d} fill="none" stroke={CREAM} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+                {v.growHeads && e.g < 1 && e.head ?<circle cx={e.head.x} cy={e.head.y} r={12} fill="#fff" /> : null}
+              </g>
+            ) : null
+          )}
+          {(v.traces ?? []).map((t, i) => {
+            if (t.p <= 0 || (t.op ?? 1) <= 0.01) return null;
+            let segs = route(geo, t.from, t.to);
+            if (t.out) segs = reverseRoute(segs);
+            const L = total(segs);
+            const d = L * Math.min(1, t.p);
+            const head = between(segs, d, d)[0];
+            return (
+              <g key={i} opacity={t.op ?? 1}>
+                <path d={pathD(between(segs, 0, d))} fill="none" stroke={t.color} strokeWidth={11} strokeLinecap={t.dash ? "butt" : "round"} strokeLinejoin="round" strokeDasharray={t.dash ? "34 30" : undefined} />
+                {t.p < 1 && head ? (
+                  <g>
+                    <path d={pathD(between(segs, Math.max(0, d - 130), d))} fill="none" stroke={t.color} strokeWidth={20} strokeLinecap="round" strokeLinejoin="round" />
+                    <circle cx={head.x} cy={head.y} r={19} fill="#fff" stroke={t.color} strokeWidth={6} />
+                  </g>
+                ) : null}
+              </g>
+            );
+          })}
+          {NODES.map((n) => {
+            const show = v.nodes ? v.nodes[n] ?? 0 : 0;
+            const hi = v.hi?.[n];
+            const k = hi ? hi.k : 0;
+            const c = hi && k > 0.01 ? hi.color : CREAM;
+            if (show <= 0.01) return null;
+            return (
+              <g key={n} opacity={show} transform={n === "T" ? rot : undefined}>
+                <circle cx={geo[n].x} cy={geo[n].y} r={13 + 6 * k} fill="#173247" stroke={c} strokeWidth={6 + 3 * k} />
+                {k > 0.01 ? <circle cx={geo[n].x} cy={geo[n].y} r={19 + 17 * k} fill="none" stroke={hi!.color} strokeWidth={6 * k} opacity={k} /> : null}
+              </g>
+            );
+          })}
+          {v.arrow && v.arrow.op > 0.01 && v.arrow.p > 0 ? (
+            <g opacity={v.arrow.op} stroke={CREAM} strokeWidth={6} strokeLinecap="round" fill="none">
+              <path d={`M170 1000 L${170 + 1270 * v.arrow.p} 1000`} />
+              <path d={`M${170 + 1270 * v.arrow.p - 24} 986 L${170 + 1270 * v.arrow.p} 1000 L${170 + 1270 * v.arrow.p - 24} 1014`} />
+            </g>
+          ) : null}
+          {(v.labels ?? []).map((l) =>
+            l.leader && l.op > 0.01 ? (
+              <g key={l.key} opacity={l.op}>
+                <line x1={l.leader[0].x} y1={l.leader[0].y} x2={l.leader[1].x} y2={l.leader[1].y} stroke={l.color ?? CREAM} strokeWidth={3} />
+                <circle cx={l.leader[1].x} cy={l.leader[1].y} r={6} fill={l.color ?? CREAM} />
+              </g>
+            ) : null
+          )}
+        </g>
+      </svg>
+
+      {wins.map((w) => (
+        <Window
+          key={w.s}
+          tip={w.s}
+          x={X(w.p.x)}
+          y={Y(w.p.y)}
+          scale={cam.s * (v.winScale?.[w.s] ?? 1)}
+          op={w.op}
+          ring={v.winRing?.[w.s]}
+        />
+      ))}
+
+      {wins.map((w) => {
+        const op = (v.names ? v.names[w.s] ?? 0 : 1) * w.op * w.hush;
+        const sc = cam.s * (v.winScale?.[w.s] ?? 1);
+        return (
+          <Text key={w.s} x={X(w.p.x) + 75 * sc + 23} y={Y(w.p.y)} op={op} align="left">
+            {NAME[w.s]}
+          </Text>
+        );
+      })}
+
+      {NODES.map((n) => {
+        const p = n === "T" ? turned(geo[n]) : geo[n];
+        return (
+          <Text key={n} x={X(p.x) - 48} y={Y(p.y) - 50} op={v.nodes ? v.nodes[n] ?? 0 : 0}>
+            {n}
+          </Text>
+        );
+      })}
+
+      {(v.labels ?? []).map((l) => (
+        <React.Fragment key={l.key}>
+          {l.lines.map((line, i) => (
+            <Text key={i} x={X(l.x)} y={Y(l.y) + (i - (l.lines.length - 1) / 2) * 64} op={l.op} color={l.color} size={l.size}>
+              {line}
+            </Text>
+          ))}
+        </React.Fragment>
+      ))}
+      {children}
+    </AbsoluteFill>
+  );
+};
+
+export const TIP_END = TIP_X;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd, BrandTitle, CountdownRing, easeInOutCubic, fadeIn, fadeOut, lerp, progress, useScene,
+  type SceneMap,
+} from "../../engine/src";
+import { NODE_X, ROWS, TIPS, TIP_X, WIN_X, type Node, type Tip, type Turn } from "./data";
+import { Hook } from "./hook";
+import { BLUE, CREAM, GOLD, Text,TreeWorld, VIOLET, type Label, type Ring, type Trace, type TreeView } from "./world";
+
+const WHITE = "#FFFDF4";
+const PALE_GOLD = "#FFE09A";
+
+const ramp = (f: number, start: number, sec: number) => easeInOutCubic(progress(f, start, sec * 30));
+const lin = (f: number, start: number, sec: number) => progress(f, start, sec * 30);
+const span = (f: number, inF: number, outF?: number) => fadeIn(f, inF, 10) * (outF === undefined ? 1 : fadeOut(f, outF, 10));
+
+const ALL_NODES: Record<Node, number> = { R: 1, J: 1, B: 1, T: 1 };
+const ALL_NAMES: Record<Tip, number> = { lamprey: 1, shark: 1, trout: 1, frog: 1, human: 1 };
+const rings = (tips: Tip[], color: string, k: number): Partial<Record<Tip, Ring>> =>
+  Object.fromEntries(tips.map((s) => [s, { color, k }]));
+const lights = (tips: Tip[], to: Node, p: number, color: string, extra: Partial<Trace> = {}): Trace[] =>
+  tips.map((from) => ({ from, to, p, color, ...extra }));
+const base = (rest: Partial<TreeView>): TreeView => ({ flipB: false, flipT: false, nodes: ALL_NODES, names: ALL_NAMES, ...rest });
+
+// The traces that stay once both pairs have met: the trout's own branch carries both colours side by side.
+const pairTraces = (pb: number, pg: number, op = 1): Trace[] => [
+  { from: "shark", to: "J", p: pb, color: BLUE, op },
+  { from: "trout", to: "J", p: pb, color: BLUE, op },
+  { from: "trout", to: "B", p: pg, color: GOLD, op, dash: true },
+  { from: "human", to: "B", p: pg, color: GOLD, op },
+];
+
+const turnState = (f: number, start: number, sec: number, node: "B" | "T"): { turn?: Turn; done: boolean } => {
+  const p = ramp(f, start, sec);
+  return p >= 1 ? { done: true } : p > 0 ? { turn: { node, p }, done: false } : { done: false };
+};
+
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { at } = useScene();
+  return <Hook fGills={at("with fins")} fYou={at("You have neither")} fSo={at("So is a trout")} fShark={at("the shark")} fMe={at("to you")} />;
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+const SEQ_COL = ["#E0806F", "#86BB85", "#CF97BE", "#EAE3CB"];
+const SEQ_BASE = [0, 2, 1, 3, 3, 0, 1, 2, 0, 3, 1, 0, 2, 1];
+const SEQ_CHANGE: Record<Tip, Record<number, number>> = {
+  lamprey: { 1: 0, 4: 1, 8: 2, 12: 3 }, shark: { 4: 1, 9: 2 }, trout: { 6: 3 }, frog: { 2: 0 }, human: { 2: 0, 11: 3 },
+};
+
+const s02: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const named: Record<Tip, number> = {
+    lamprey: at("lamprey"), shark: at("shark"), trout: at("trout"), frog: at("frog"), human: at("human"),
+  };
+  const fLiving = at("living species");
+  const fSit = at("sit at");
+  const fNobody = at("Nobody watched");
+  const fSeq = at("usually");
+  const fAncestry = at("ancestry");
+  const fTheLiving = at("The living");
+  const fEstimated = at("The tree is estimated");
+
+  const flights: Record<Tip, [number, number, number, number]> = {
+    shark: [-6, 1.7, -120, 200], trout: [-6, 1.7, -120, 560], human: [-6, 1.7, -120, 940],
+    lamprey: [fTheLiving, 1.6, -120, 420], frog: [fTheLiving, 1.6, -120, 760],
+  };
+  const fly: TreeView["fly"] = {};
+  TIPS.forEach((s, i) => {
+    const [start, sec, x0, y0] = flights[s];
+    const e = ramp(f, start, sec);
+    if (e < 1) fly[s] = { x: lerp(x0, WIN_X, e), y: lerp(y0, ROWS[i], e) - 60 * Math.sin(Math.PI * e), op: f >= start ? 1 : 0 };
+  });
+
+  // The lines grow leftward from the tips; `front` is how far left they have reached.
+  const front = lerp(1240, 40, lin(f, fNobody, (fEstimated - fNobody) / 30));
+  const stub = (s: Tip) => 200 * ramp(f, s === "lamprey" || s === "frog" ? named[s] : fSit, 0.8);
+  const from = (x: number, parentX: number, have = 0) => {
+    const d = f >= fNobody ? Math.max(have, x - front) : have;
+    return Math.min(1, d / (x - parentX + 60));
+  };
+  const grow: TreeView["grow"] = {
+    lamprey: from(TIP_X, NODE_X.R, stub("lamprey")),
+    shark: from(TIP_X, NODE_X.J, stub("shark")),
+    trout: from(TIP_X, NODE_X.B, stub("trout")),
+    frog: from(TIP_X, NODE_X.T, stub("frog")),
+    human: from(TIP_X, NODE_X.T, stub("human")),
+    T: from(NODE_X.T, NODE_X.B), B: from(NODE_X.B, NODE_X.J), J: from(NODE_X.J, NODE_X.R),
+    stem: f >= fNobody ? Math.min(1, Math.max(0, (NODE_X.R - front) / 70)) : 0,
+  };
+
+  const spoken = TIPS.filter((s) => f >= named[s]);
+  const winRing: TreeView["winRing"] = {};
+  (["shark", "trout", "human"] as Tip[]).forEach((s, i) => {
+    const k = ramp(f, fLiving + i * 6, 0.4) * fadeOut(f, named.lamprey - 45, 10);
+    if (k > 0) winRing[s] = { color: CREAM, k };
+  });
+  spoken.forEach((s) => (winRing[s] = { color: CREAM, k: ramp(f, named[s], 0.3) * fadeOut(f, fNobody, 12) }));
+
+  const names = Object.fromEntries(TIPS.map((s) => [s, fadeIn(f, named[s], 8)])) as Record<Tip, number>;
+  const seqOut = fadeOut(f, fSeq + 80, 10);
+  const ghost = f < fEstimated ? progress(f, 0, fAncestry) : undefined;
+
+  return (
+    <TreeWorld v={{ flipB: false, flipT: false, fly, ghost, grow, names, winRing, growHeads: f >= fNobody }}>
+      <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        {TIPS.map((s, i) => {
+          const op = fadeIn(f, fSeq + i * 6, 6) * seqOut;
+          return op > 0.01 ? (
+            <g key={s} opacity={op}>
+              {SEQ_BASE.map((c, j) =>
+                f >= fSeq + i * 6 + j * 0.8 ? (
+                  <rect key={j} x={1146 + j * 20} y={ROWS[i] + 24} width={17} height={28} rx={3} fill={SEQ_COL[SEQ_CHANGE[s][j] ?? c]} />
+                ) : null
+              )}
+            </g>
+          ) : null;
+        })}
+      </svg>
+      <Text x={1150} y={966} op={fadeIn(f, at("DNA"), 8) * seqOut}>DNA sequences</Text>
+    </TreeWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+const INFERRED: Label = { key: "inf", lines: ["Inferred", "ancestor"], x: 648, y: 450, op: 1, leader: [{ x: 556, y: 508 }, { x: 498, y: 572 }] };
+const ROOT: Label = { key: "root", lines: ["Root"], x: 310, y: 500, op: 1, leader: [{ x: 250, y: 500 }, { x: 194, y: 500 }] };
+
+const s03: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const fIt = at("It stands");
+  const fInf = at("inferred");
+  const fEvery = at("every lineage");
+  const fRoot = at("The root");
+  const fAll = at("is the ancestor of everything");
+  const pops: Record<Node, number> = { R: 8, J: 28, B: 46, T: 64 };
+
+  const nodes = Object.fromEntries(Object.entries(pops).map(([n, s]) => [n, fadeIn(f, s, 8)])) as Record<Node, number>;
+  const split: [Node, Trace["from"][]][] = [["R", ["lamprey", "J"]], ["J", ["shark", "B"]], ["B", ["trout", "T"]], ["T", ["frog", "human"]]];
+  const traces: Trace[] = split.flatMap(([n, kids]) =>
+    kids.map((from) => ({ from, to: n, out: true, p: lin(f, pops[n], 0.8), color: WHITE, op: fadeOut(f, pops[n] + 36, 12) }))
+  );
+  traces.push(...lights(["shark", "trout", "frog", "human"], "J", lin(f, fEvery, 1.6), BLUE, { out: true, op: fadeOut(f, fRoot, 12) }));
+  traces.push(...lights(TIPS, "R", lin(f, fAll, 1.9), WHITE, { out: true }));
+
+  const hi: TreeView["hi"] = {
+    J: { color: BLUE, k: ramp(f, fIt, 0.5) * fadeOut(f, fRoot, 12) },
+    R: { color: WHITE, k: ramp(f, fRoot, 0.5) },
+  };
+  return (
+    <TreeWorld v={base({ nodes, hi, traces, labels: [
+      { ...INFERRED, op: span(f, fInf, fRoot - 12) },
+      { ...ROOT, op: span(f, at("root")) },
+    ] })} />
+  );
+};
+
+// ---------------------------------------------------------------------------
+const OLDER: Label = { key: "old", lines: ["Older"], x: 230, y: 950, op: 1 };
+const TODAY: Label = { key: "today", lines: ["Today"], x: 1360, y: 950, op: 1 };
+
+const s04: React.FC = () => {
+  const { frame: f, at, durationInFrames: D } = useScene();
+  const fOut = at("out group");
+  const fAssumed = at("assumed");
+  const fRoot = at("The root");
+  const fTells = at("tells");
+  const fOlder = at("older");
+  const fTwo = at("two nodes");
+  const fOn = at("on one");
+  const fLin = at("lineage");
+  const fRecent = at("more recent");
+
+  const traces: Trace[] = [
+    ...lights(TIPS, "R", 1, WHITE, { out: true, op: fadeOut(f, 0, 15) }),
+    { from: "lamprey", to: "R", out: true, p: lin(f, 6, 1.5), color: VIOLET },
+    { from: "trout", to: "R", out: true, p: lin(f, fLin - 8, 1.8), color: WHITE },
+  ];
+  const hi: TreeView["hi"] = {
+    R: { color: WHITE, k: Math.max(fadeOut(f, 0, 15), ramp(f, fRoot, 0.4) * fadeOut(f, fTwo, 12)) },
+    J: { color: BLUE, k: 0.8 * ramp(f, fTwo, 0.4) },
+    B: { color: GOLD, k: 0.8 * ramp(f, fOn, 0.4) + 0.4 * ramp(f, fRecent, 0.4) },
+  };
+  const night = { p: lin(f, fTells, 2.1), op: 1 };
+  return (
+    <TreeWorld v={base({ traces, hi, night, arrow: night,
+      winRing: { lamprey: { color: VIOLET, k: ramp(f, fAssumed, 0.5) } },
+      labels: [
+        { ...ROOT, op: fadeOut(f, 0, 10) },
+        { key: "outg", lines: ["Outgroup"], x: 700, y: 232, op: span(f, fOut, at("So for")), leader: [{ x: 700, y: 198 }, { x: 700, y: 150 }] },
+        { ...OLDER, op: fadeIn(f, fOlder, 8) },
+        { ...TODAY, op: fadeIn(f, fOlder + 10, 8) },
+        { key: "scale", lines: ["Branch lengths not to scale"], x: 760, y: 950, op: span(f, fOlder + 24, D - 12) },
+      ],
+    })} />
+  );
+};
+
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame: f, at, durationInFrames: D } = useScene();
+  const fTrout = at("trout");
+  const fJ = at("at node J");
+  const fThen = at("Then trace");
+  const fB = at("at node B");
+
+  const old = fadeOut(f, 0, 14);
+  const pg = lin(f, fThen + 16, 2.7);
+  const traces: Trace[] = [
+    { from: "lamprey", to: "R", p: 1, out: true, color: VIOLET, op: old },
+    { from: "trout", to: "R", p: 1, out: true, color: WHITE, op: old },
+    ...pairTraces(lin(f, fTrout, 3.8), pg),
+  ];
+  const hi: TreeView["hi"] = {
+    J: { color: BLUE, k: Math.max(0.8 * old, ramp(f, fJ, 0.4)) },
+    B: { color: GOLD, k: Math.max(1.2 * old, ramp(f, fB, 0.4)) },
+  };
+  const out = fadeOut(f, D - 16, 14);
+  return (
+    <TreeWorld v={base({ traces, hi, night: { p: 1, op: out }, arrow: { p: 1, op: out },
+      winRing: { lamprey: { color: VIOLET, k: old } },
+      labels: [{ ...OLDER, op: out }, { ...TODAY, op: out }],
+    })} />
+  );
+};
+
+// ---------------------------------------------------------------------------
+const MET: TreeView["hi"] = { J: { color: BLUE, k: 0.8 }, B: { color: GOLD, k: 0.8 } };
+const MRCA: Label = { key: "mrca", lines: ["Most recent", "common ancestor"], x: 590, y: 806, op: 1, leader: [{ x: 736, y: 752 }, { x: 788, y: 694 }] };
+
+const s06: React.FC = () => {
+  const { frame: f, at, durationInFrames: D } = useScene();
+  const fDesc = at("descends from");
+  const fSo = at("so B");
+  const fMost = at("most recent");
+  const fOf = at("of trout");
+  const fLatest = at("latest");
+  const fShark = at("Shark does");
+
+  const traces: Trace[] = [
+    ...pairTraces(1, 1),
+    { from: "B", to: "J", out: true, p: lin(f, fDesc, 1.3), color: WHITE, op: fadeOut(f, fMost, 14) },
+    ...lights(["trout", "human"], "B", lin(f, fOf - 14, 2.6), PALE_GOLD, { op: fadeOut(f, fShark - 40, 12) }),
+    ...lights(["trout", "frog", "human"], "B", lin(f, fShark - 22, 2.0), PALE_GOLD, { out: true }),
+  ];
+  const kids = ramp(f, fShark + 36, 0.4);
+  const hi: TreeView["hi"] = {
+    J: { color: BLUE, k: 0.8 },
+    B: { color: GOLD, k: 0.8 + 0.3 * ramp(f, fSo, 0.4) + 0.35 * ramp(f, fLatest, 0.4) },
+  };
+  return (
+    <TreeWorld v={base({ traces, hi,
+      winRing: rings(["trout", "frog", "human"], GOLD, kids),
+      labels: [{ ...MRCA, op: span(f, fMost, D - 12) }],
+    })} />
+  );
+};
+
+// ---------------------------------------------------------------------------
+const CLADE: Label = { key: "clade", lines: ["Clade"], x: 610, y: 424, op: 1, leader: [{ x: 660, y: 456 }, { x: 716, y: 508 }] };
+
+const s07: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const fTrout = at("trout");
+  const fThan = at("than to");
+  const fEq = at("equally");
+  const fClade = at("A clade");
+  const fT = at("Trout, frog");
+  const fFr = at("frog and human");
+  const fHu = at("human form");
+
+  const traces: Trace[] = [
+    ...pairTraces(1, 1, fadeOut(f, fClade - 10, 14)),
+    ...lights(["trout", "frog", "human"], "B", 1, PALE_GOLD, { out: true, op: fadeOut(f, 0, 14) }),
+    ...lights(["trout", "human"], "B", lin(f, fTrout, 2.0), PALE_GOLD, { op: fadeOut(f, fEq - 8, 10) }),
+    ...lights(["shark"], "J", lin(f, fThan, 1.5), WHITE, { op: fadeOut(f, fEq - 8, 10) }),
+    ...lights(["trout", "frog"], "B", lin(f, fEq, 1.6), PALE_GOLD, { op: fadeOut(f, fClade - 10, 14) }),
+  ];
+  const old = fadeOut(f, 0, 12);
+  const winRing: TreeView["winRing"] = {
+    trout: { color: GOLD, k: Math.max(old, ramp(f, fT, 0.3)) },
+    frog: { color: GOLD, k: Math.max(old, ramp(f, fEq + 26, 0.3) * fadeOut(f, fClade - 10, 14), ramp(f, fFr, 0.3)) },
+    human: { color: GOLD, k: Math.max(old, ramp(f, fHu, 0.3)) },
+  };
+  return (
+    <TreeWorld v={base({ traces, winRing,
+      hi: { J: { color: BLUE, k: 0.8 }, B: MET.B! },
+      outline: { p: lin(f, fClade + 4, 2.6), op: 1 },
+      labels: [{ ...CLADE, op: span(f, at("clade")) }],
+    })} />
+  );
+};
+
+// ---------------------------------------------------------------------------
+const UNDER_B: Tip[] = ["trout", "frog", "human"];
+
+const s08: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const fSpin = at("spin");
+  const fWhere = at("where frog");
+  const fSwap = at("Frog and human swap");
+  const fEvery = at("Every clade");
+  const fNothing = at("nothing about");
+  const { turn, done } = turnState(f, fSwap - 20, 2.0, "T");
+
+  const traces: Trace[] = [
+    ...lights(["frog", "human"], "T", lin(f, fWhere, 1.8), WHITE, { op: fadeOut(f, fSwap - 30, 10) }),
+    ...lights(UNDER_B, "B", lin(f, fEvery, 1.5), PALE_GOLD, { op: fadeOut(f, fNothing, 12) }),
+    ...lights(TIPS, "R", lin(f, fNothing, 1.7), WHITE, { out: true, op: fadeOut(f, fNothing + 64, 14) }),
+  ];
+  return (
+    <TreeWorld v={base({ flipT: done, turn, traces,
+      hi: { J: { color: BLUE, k: 0.8 * fadeOut(f, 0, 14) }, B: MET.B!, T: { color: WHITE, k: ramp(f, fSpin, 0.4) * fadeOut(f, fEvery - 12, 14) } },
+      outline: { p: 1, op: 1 },
+      winRing: rings(UNDER_B, GOLD, 1),
+      labels: [{ ...CLADE, op: fadeOut(f, 0, 12) }],
+    })} />
+  );
+};
+
+// ---------------------------------------------------------------------------
+const question = (op: number): Label => ({ key: "q", lines: ["Spin B: does trout's", "closest relative change?"], x: 470, y: 862, op });
+const asked = (op: number): Label => ({ key: "qm", lines: ["?"], x: 1370, y: 444, op, size: 78 });
+
+const s09: React.FC = () => {
+  const { frame: f, at, durationInFrames: D } = useScene();
+  const fSpin = at("spin");
+  const fShark = at("Shark");
+  const fTrout = at("beside Trout");
+  const fDoes = at("Does");
+  const fClose = at("closest");
+
+  const old = fadeOut(f, 0, 14);
+  const amp = ramp(f, fSpin + 14, 0.6) * fadeOut(f, D - 16, 14);
+  const winRing: TreeView["winRing"] = {
+    ...rings(UNDER_B, GOLD, old),
+    shark: { color: CREAM, k: ramp(f, fShark, 0.4) },
+  };
+  // The ring gives way as the window grows, so it never runs into its neighbours.
+  if (f >= fTrout) winRing.trout = { color: CREAM, k: ramp(f, fTrout, 0.4) * fadeOut(f, fClose - 4, 8) };
+  return (
+    <TreeWorld v={base({ flipT: true, winRing,
+      tremble: amp * Math.sin((f / 14) * Math.PI * 2),
+      hi: { B: { color: GOLD, k: 0.8 + 0.6 * ramp(f, fSpin, 0.4) } },
+      outline: { p: 1, op: old },
+      winScale: { trout: 1 + 0.16 * ramp(f, fClose, 0.6) },
+      labels: [question(fadeIn(f, fDoes, 10)), asked(fadeIn(f, fDoes + 12, 10))],
+    })} />
+  );
+};
+
+const HELD: Partial<TreeView> = {
+  flipT: true,
+  winRing: rings(["shark"], CREAM, 1),
+  winScale: { trout: 1.16 },
+  hi: { B: { color: GOLD, k: 1.4 } },
+};
+
+const s10: React.FC = () => (
+  <TreeWorld v={base({ ...HELD, labels: [question(1), asked(1)] })}>
+    <CountdownRing />
+  </TreeWorld>
+);
+
+// ---------------------------------------------------------------------------
+const NEIGHBOR: Label = { key: "near", lines: ["Neighbors on the page"], x: 1110, y: 410, op: 1 };
+const Bracket: React.FC<{ p: number; op: number }> = ({ p, op }) =>
+  p > 0 && op > 0.01 ? (
+    <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+      <path d="M1428 345 L1396 345 L1396 475 L1428 475" fill="none" stroke={CREAM} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" opacity={op} pathLength={1} strokeDasharray={`${p} 1`} />
+    </svg>
+  ) : null;
+
+const s11: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const fTree = at("tree did not");
+  const fStill = at("Trout still");
+  const fShark = at("and shark");
+  const fTips = at("Tips");
+  const fAre = at("are not");
+  const { turn, done } = turnState(f, 22, 2.3, "B");
+
+  const old = fadeOut(f, 6, 14);
+  const pairOp = fadeOut(f, fAre - 14, 12);
+  const pb = lin(f, fShark, 1.5);
+  const pg = lin(f, fStill, 1.9);
+  const traces: Trace[] = [
+    { from: "shark", to: "J", p: pb, color: BLUE, op: pairOp },
+    { from: "trout", to: "B", p: pg, color: GOLD, op: pairOp },
+    { from: "trout", to: "J", p: pb, color: BLUE, op: pairOp, dash: true },
+    ...lights(["frog", "human"], "B", pg, GOLD, { op: pairOp }),
+    ...lights(["shark", "frog"], "J", lin(f, fAre, 2.6), BLUE),
+  ];
+  const winRing: TreeView["winRing"] = {
+    shark: { color: CREAM, k: Math.max(old, ramp(f, fTips, 0.4)) },
+    frog:{ color: CREAM, k: ramp(f, fTips + 6, 0.4) },
+  };
+  return (
+    <TreeWorld v={base({ flipT: true, flipB: done, turn, traces, winRing,
+      winScale: { trout: 1 + 0.16 * old },
+      hi: {
+        J: { color: BLUE, k: 0.9 * ramp(f, fTree, 0.4) + 0.5 * ramp(f, fAre + 74, 0.4) },
+        B: { color: GOLD, k: Math.max(1.4 * old, 1.1 * ramp(f, fTree, 0.4)) },
+      },
+      labels: [question(fadeOut(f, 6, 12)), asked(fadeOut(f, 6, 12)), { ...NEIGHBOR, op: fadeIn(f, fTips, 10) }],
+    })}>
+      <Bracket p={ramp(f, fTips, 0.6)} op={1} />
+    </TreeWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+const SINCE: Label = { key: "since", lines: ["Same time since the root"], x: 700, y: 950, op: 1 };
+const SMALL = { s: 0.675, tx: 540, ty: 160 };
+
+// A round window on the head: it enters at the left rim, so the cut end of the picture stays outside.
+const Mouth: React.FC<{ x: number; grow: number; label: number }> = ({ x, grow, label }) => {
+  const { mediaSrc } = useScene();
+  const k = 2.35 * (1 + 0.05 * grow);
+  // The mouth's centre in the picture (370 x 166), and where it sits in the 460 px frame.
+  const [mx, my, atX, atY] = [319, 117, 282, 244];
+  return (
+    <>
+      <div data-background="true" style={{ position: "absolute", left: x, top: 210, width: 460, height: 460, borderRadius: 230, overflow: "hidden" }}>
+        <Img src={mediaSrc("bg_under.jpg") as string} style={{ position: "absolute", maxWidth: "none", left: -470, top: -470, width: 1920, height: 1080 }} />
+        <Img src={mediaSrc("lamprey_mouth.png") as string} style={{ position: "absolute", maxWidth: "none", left: atX - mx * k, top: atY - my * k, width: 370 * k, height: 166 * k }} />
+      </div>
+      <div data-background="true" style={{ position: "absolute", left: x, top: 210, width: 460, height: 460, boxSizing: "border-box", borderRadius: 230, border: `6px solid ${CREAM}` }} />
+      <Text x={x + 230} y={730} op={label}>Lamprey's mouth</Text>
+    </>
+  );
+};
+
+const s12: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const fHuman = at("Human sits");
+  const fSo = at("so is");
+  const fNo = at("No");
+  const fEvery = at("Every living");
+  const fSame = at("same time");
+  const fLamp = at("Lampreys");
+  const fLack = at("lack");
+  const fNewer = at("newer");
+
+  const b = turnState(f, 9, 1.2, "B");
+  const t = b.done ? turnState(f, 45, 1.2, "T") : { done: false, turn: undefined };
+  const old = fadeOut(f, 0, 9);
+  const arrive = ramp(f, fEvery + 78, 0.4);
+  const move = ramp(f, fLamp - 20, 1.3);
+  const cam = { s: lerp(1, SMALL.s, move), tx: SMALL.tx * move, ty: SMALL.ty * move };
+
+  const traces: Trace[] = [
+    ...lights(["shark", "frog"], "J", 1, BLUE, { op: old }),
+    // The one branch being asked about, followed back to the root.
+    { from: "human", to: "R", p: lin(f, fSo - 6, 2.0), color: WHITE, op: fadeOut(f, fEvery - 14, 12) },
+    ...lights(TIPS, "R", lin(f, fEvery, 2.6), WHITE, { out: true, op: fadeOut(f, fLamp - 24, 14) }),
+    { from: "lamprey", to: "R", out: true, p: lin(f, fNewer - 8, 1.6), color: PALE_GOLD },
+  ];
+  const winRing: TreeView["winRing"] = {
+    shark: { color: CREAM, k: Math.max(old, arrive) },
+    frog: { color: CREAM, k: Math.max(old, arrive) },
+    human: { color: CREAM, k: Math.max(ramp(f, fHuman, 0.4), arrive) },
+    trout: { color: CREAM, k: arrive },
+    lamprey: { color: CREAM, k: arrive },
+  };
+  return (
+    <TreeWorld v={base({
+      flipT: !t.done, flipB: !b.done, turn: b.turn ?? t.turn, cam, traces, winRing,
+      winScale: { human: 1 + 0.14 * ramp(f, fHuman, 0.5) * fadeOut(f, fEvery - 14, 12) },
+      hi: {
+        J: { color: BLUE, k: 1.4 * old },
+        B: { color: GOLD, k: 1.1 * old },
+        R: { color: WHITE, k: ramp(f, fNo, 0.4) * fadeOut(f, fLamp - 24, 14) },
+      },
+      labels: [
+        { ...NEIGHBOR, op: old },
+        { key: "evo", lines: ["?"], x: 1380, y: 816, op: span(f, fSo, fNo), size: 70 },
+        { ...SINCE, op: fadeIn(f, fSame, 10) },
+      ],
+    })}>
+      <Bracket p={1} op={old} />
+      {f >= fLamp - 12 ? (
+        <Mouth x={lerp(-480, 90, ramp(f, fLamp - 6, 0.9))}grow={ramp(f, fNewer, 1.0)} label={fadeIn(f, fLack, 10)} />
+      ) : null}
+    </TreeWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+const s13: React.FC = () => {
+  const { frame: f, at } = useScene();
+  const fFind = at("Find the");
+  const fIgnore = at("ignore");
+
+  const t = turnState(f, 30, 1.9, "T");
+  const b = t.done ? turnState(f, 90, 1.9, "B") : { done: false, turn: undefined };
+  const back = ramp(f, 0, 0.9);
+  const old = fadeOut(f, 0, 14);
+  const cam = { s: lerp(SMALL.s, 1, back), tx: SMALL.tx * (1 - back), ty: SMALL.ty * (1 - back) };
+  const pg = lin(f, fFind + 36, 1.5);
+  const pb = lin(f, fIgnore + 14, 1.5);
+
+  const traces: Trace[] = [
+    { from: "lamprey", to: "R", out: true, p: 1, color: PALE_GOLD, op: old },
+    { from: "shark", to: "J", p: pb, color: BLUE },
+    { from: "trout", to: "B", p: pg, color: GOLD },
+    { from: "trout", to: "J", p: pb, color: BLUE, dash: true },
+    { from: "human", to: "B", p: pg, color: GOLD },
+  ];
+  const winRing: TreeView["winRing"] = {
+    ...rings(TIPS, CREAM, old),
+    trout: { color: f < fFind + 70 ? CREAM : GOLD, k: f < fFind + 70 ? old : ramp(f, fFind + 70, 0.4) },
+    human: { color: f < fFind + 70 ? CREAM : GOLD, k: f < fFind + 70 ? old : ramp(f, fFind + 70, 0.4) },
+    shark: { color: f < fIgnore + 56 ? CREAM : BLUE, k: f < fIgnore + 56 ? old : ramp(f, fIgnore + 56, 0.4) },
+  };
+  return (
+    <TreeWorld v={base({
+      flipT: t.done, flipB: b.done, turn: t.turn ?? b.turn, cam, traces, winRing,
+      hi: {
+        J: { color: BLUE, k: 0.9 * ramp(f, 24, 0.5) + 0.5 * ramp(f, fIgnore + 56, 0.4) },
+        B: { color: GOLD, k: 0.9 * ramp(f, 24, 0.5) + 0.5 * ramp(f, fFind + 70, 0.4) },
+      },
+      labels: [{ ...SINCE, op: old }],
+    })}>
+      {f < 30 ? <Mouth x={lerp(90, -500, back)}grow={1} label={old} /> : null}
+    </TreeWorld>
+  );
+};
+
+const s14_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01_hook: s01,
+  title_card,
+  s02_tree: s02,
+  s03_nodes: s03,
+  s04_outgroup: s04,
+  s05_trace: s05,
+  s06_mrca: s06,
+  s07_answer: s07,
+  s08_rotate: s08,
+  s09_predict: s09,
+  s10_hold: s10,
+  s11_reveal: s11,
+  s12_evolved: s12,
+  s13_rule: s13,
+  s14_end_card,
+};
