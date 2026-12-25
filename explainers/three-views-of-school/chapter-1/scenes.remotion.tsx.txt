@@ -454,6 +454,16 @@ const BookSet: React.FC<{ b: Books }> = ({ b }) => {
   );
 };
 
+/** A spotlight ellipse inside a painted room. */
+type Spotlight = { cx: number; cy: number; rx: number; ry: number };
+const AT_ALL: Spotlight = { cx: 960, cy: 540, rx: 2100, ry: 1500 };
+const mixSpot = (a: Spotlight, b: Spotlight, t: number): Spotlight => ({
+  cx: lerp(a.cx, b.cx, t),
+  cy: lerp(a.cy, b.cy, t),
+  rx: lerp(a.rx, b.rx, t),
+  ry: lerp(a.ry, b.ry, t),
+});
+
 /** The first-grade room with the chairs. */
 const Room1: React.FC<{
   cam: Cam;
@@ -469,6 +479,7 @@ const Room1: React.FC<{
   booksOp?: number;
   ringChair?: number;
   ringPlace?: number;
+  light?: Spotlight & { amount: number; warm?: number };
 }> = ({
   cam,
   chairs,
@@ -483,6 +494,7 @@ const Room1: React.FC<{
   booksOp = 1,
   ringChair = 0,
   ringPlace = 0,
+  light,
 }) => {
   const s = SEATS[RINGED];
   return (
@@ -516,6 +528,7 @@ const Room1: React.FC<{
           </g>
         ) : null}
       </Svg>
+      {light ? <Light {...light} /> : null}
     </World>
   );
 };
@@ -755,13 +768,20 @@ const TopLabels: React.FC<{ n: number; nOp: number; zeroOp: number; topOp: numbe
   </>
 );
 
+const S05_SHELF: Spotlight = { cx: 1185, cy: 490, rx: 280, ry: 210 };
+const S05_BOARD: Spotlight = { cx: 540, cy: 295, rx: 520, ry: 230 };
+const S05_CHAIRS: Spotlight = { cx: 960, cy: 760, rx: 540, ry: 260 };
+
 const s05: React.FC = () => {
-  const { frame, at } = useScene();
+  const { frame, at, durationInFrames } = useScene();
   const fNone = at("None");
   const fAll = at("All", { offsetSec: -0.05 });
   const fSplit = at("split went", { offsetSec: -0.25 });
-  const fHow = at("how the school", { offsetSec: -0.6 });
-  const fWays = at("good ways", { offsetSec: -0.3 });
+  const fHow = at("Why would");
+  const fWays = at("three main", { offsetSec: -0.1 });
+  const fEach = at("each one", { offsetSec: -0.1 });
+  const fAnswer = at("the answer", { offsetSec: -0.15 });
+  const fDiff = at("different place", { offsetSec: -0.15 });
   const moveAt = (i: number) => (i < 7 ? fAll + i * 9 : fSplit + (i - 7) * 6);
   const move = GROUP.map((_, i) => progress(frame, moveAt(i), 10));
   const n = move.slice(0, 7).filter((p) => p > 0.5).length;
@@ -769,6 +789,13 @@ const s05: React.FC = () => {
   const none = fadeIn(frame, fNone + 3, 10);
   // the empty place is drawn only once the seventh yellow chair is seated
   const place = fadeIn(frame, moveAt(6) + 11, 10);
+  // As the narrator says each theory looks in a different place, light moves: bookshelf, blackboard, chairs, then opens for s06.
+  let spot: Spotlight = S05_SHELF;
+  spot = mixSpot(spot, S05_BOARD, ease(frame, fAnswer, 14));
+  spot = mixSpot(spot, S05_CHAIRS, ease(frame, fDiff, 14));
+  const open = ease(frame, durationInFrames - 23, 20);
+  spot = mixSpot(spot, AT_ALL, open);
+  const lightAmt = ease(frame, fEach, 12) * (1 - open) * 0.85;
   return (
     <Stage>
       <Room1
@@ -779,6 +806,7 @@ const s05: React.FC = () => {
         qOp={fadeOut(frame, 0, 12)}
         outlines={[0, 1, 2].map((i) => ease(frame, fHow + i * 16, 18))}
         threeQ={[0, 1, 2].map((i) => progress(frame, fWays + i * 14, 14))}
+        light={{ ...spot, amount: lightAmt, warm: 0.7 }}
       />
       <GroupLabels cam={FULL} y={7} b={11} opacity={fadeOut(frame, 0, 10)} />
       <TopLabels n={n} nOp={fadeIn(frame, fAll + 5, 6)} zeroOp={none} topOp={1} placeOp={place} />
@@ -1085,17 +1113,9 @@ const s09: React.FC = () => {
 };
 
 // ---------------------------------------------------------------- s10
-type Spotlight = { cx: number; cy: number; rx: number; ry: number };
 const AT_BOOKS: Spotlight = { cx: 1112, cy: 405, rx: 210, ry: 170 };
 const AT_BOARD: Spotlight = { cx: 495, cy: 310, rx: 620, ry: 270 };
 const AT_CHAIRS: Spotlight = { cx: 940, cy: 790, rx: 520, ry: 330 };
-const AT_ALL: Spotlight = { cx: 960, cy: 540, rx: 2100, ry: 1500 };
-const mixSpot = (a: Spotlight, b: Spotlight, t: number): Spotlight => ({
-  cx: lerp(a.cx, b.cx, t),
-  cy: lerp(a.cy, b.cy, t),
-  rx: lerp(a.rx, b.rx, t),
-  ry: lerp(a.ry, b.ry, t),
-});
 
 const s10: React.FC = () => {
   const { frame, at, durationInFrames } = useScene();
