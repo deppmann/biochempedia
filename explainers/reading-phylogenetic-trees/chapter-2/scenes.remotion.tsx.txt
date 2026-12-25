@@ -540,7 +540,7 @@ export const World: React.FC<{ idle?: boolean }> = ({ idle }) => {
   const pr = (t: number, d: number) => clamp((T - t) / d);
   const ease = (t: number, d: number) => easeInOutCubic(pr(t, d));
 
-  const a = S("s02_terms"), b = S("s03_outgroup"), d = S("s04_jaws"), e = S("s05_parsimony"), f = S("s06_x"), g = S("s07_one"),
+  const a = S("s02_terms"), b = S("s03_outgroup"), d = S("s04_jaws"), e = S("s05_parsimony"), f = c("s06_x", "a harder"), g = S("s07_one"),
     h = S("s08_two"), i = S("s09_predict"), j = S("s11_reveal"), k = S("s12_tie"), m = S("s13_more"), n = S("s14_rule");
 
   // ---------------------------------------------------------------- the first tree: where it stands
@@ -568,10 +568,10 @@ export const World: React.FC<{ idle?: boolean }> = ({ idle }) => {
   const jaws1Op = off(f, 14);
 
   const s14 = (p: string, end = false) => c("s14_rule", p, end);
-  const tFit = s14("Jaws fit");
+  const tFit = s14("They fit"), tMark14 = s14("Mark each"), tCount14 = s14("then count");
   const arrive2: Partial<Record<EdgeId, number>> = { J: tFit + 22, B: tFit + 36, T: tFit + 48, trout: tFit + 58, shark: s14("sharks"), frog: s14("sharks") + 8, human: s14("humans") };
   assert(arrive2.T! <= arrive2.frog!, "colour must reach T before it reaches the frog");
-  const jaws2 = flowFrom(MARKS_JAWS.gains, MARKS_JAWS.losses, { J: tFit }, arrive2);
+  const jaws2 = flowFrom(MARKS_JAWS.gains, MARKS_JAWS.losses, { J: tFit + 10 }, arrive2);
 
   // ---------------------------------------------------------------- X, first mapping
   const s07 = (p: string, end = false) => c("s07_one", p, end);
@@ -681,7 +681,7 @@ export const World: React.FC<{ idle?: boolean }> = ({ idle }) => {
     { e: "J", f: 0.5, color: TURQ, drop: T < n ? pr(tBar1, 12) : 0, op: jaws1Op, lift: (1 - jaws1Op) * 70 },
     { e: "B", f: MARKS_X1.gains[0].f, color: GOLD, drop: pr(tGained, 11), op: xOp },
     { e: "frog", f: MARKS_X1.losses[0].f, color: CREAM, drop: pr(tLost, 11), op: xOp },
-    { e: "J", f: 0.5, color: TURQ, drop: pr(s14("onto"), 14) },
+    { e: "J", f: 0.5, color: TURQ, drop: pr(tFit - 4, 13) },
   ];
 
   // ---------------------------------------------------------------- tree B with four jaw gains (s05)
@@ -726,6 +726,7 @@ export const World: React.FC<{ idle?: boolean }> = ({ idle }) => {
   const s11 = (p: string, end = false) => c("s11_reveal", p, end);
   const jawsL: Tally[] = [{ xy: barPos(gA, "J", 0.5), op: on(s05("prefers"), 6) * off(f, 12) }];
   const jawsR: Tally[] = MARKS_JAWS4.gains.map((mk, q) => ({ xy: barPos(RIGHT, mk.e, mk.f), op: on(tb[q] + 9, 4) * off(f, 12) }));
+  const jawsEnd: Tally[] = [{ xy: barPos(gA, "J", 0.5), op: on(tCount14, 6) }];
   const xMarksL = [...MARKS_X1.gains, ...MARKS_X1.losses];
   const xTimesL = [s11("Each"), s11("Each") + 9];
   const xTimesR = [s11("two changes") + 4, s11("two changes") + 14];
@@ -873,7 +874,8 @@ export const World: React.FC<{ idle?: boolean }> = ({ idle }) => {
             <Disc xy={barMarks[0].xy} r={66} color={GOLD} op={vis(s12("one origin"), m, 9)} />
             {/* s14: the same gain again */}
             <Tint x={PA.J[0] - 8} x1={1850} y={216} y1={948} p={ease(tFit + 20, s14("humans") - tFit - 20)} op={1} color={TURQ} k={0.17} />
-            {disc(barPos(gA, "J", 0.5), s14("onto") + 8, 68, TURQ, 56)}
+            {disc(barPos(gA, "J", 0.5), tFit + 6, 68, TURQ, 50)}
+            {disc(barPos(gA, "J", 0.5), tMark14, 68, WHITE, 400)}
           </>
         }>
         {/* marks of s02 to s04 */}
@@ -989,24 +991,8 @@ export const World: React.FC<{ idle?: boolean }> = ({ idle }) => {
         {newBranch(gA, "na")}
         {newBranch(RIGHT, "nb")}
 
-        {/* s14: the gold mapping with separate gains, small beside the jaws */}
-        {T >= s14("Separate") ? (
-          <g>
-            {[690, 836].map((y) => {
-              const t0 = s14("Separate"), p = pr(t0, 18), gp = pr(s14("gains") + 8, 14);
-              const v = Math.abs(y - 763), dist = p * (v + 260);
-              const path = dist <= v ? `M 170 763 L 170 ${763 + Math.sign(y - 763) * dist}` : `M 170 763 L 170 ${y} L ${170 + dist - v} ${y}`;
-              return (
-                <g key={y}>
-                  <path d={`M 104 763 L 170 763`} stroke={CREAM} strokeWidth={7} strokeLinecap="round" fill="none" />
-                  <path d={path} stroke={CREAM} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-                  {gp > 0 ? <line x1={276} x2={276 + 154 * gp} y1={y} y2={y} stroke={GOLD} strokeWidth={12} strokeLinecap="round" /> : null}
-                  <Bar x={276} y={y - (1 - pr(s14("gains"), 10) ** 2) * 80} color={GOLD} op={clamp(pr(s14("gains"), 10) * 4)} />
-                </g>
-              );
-            })}
-          </g>
-        ) : null}
+        {/* s14: the one mark is counted, as in s05 */}
+        <Tallies name="jawsEnd" list={jawsEnd} />
         <Dot xy={sharkBack(tSo14 + 6, tHom14 + 8)} op={on(tSo14 + 6)} />
         <Dot xy={humanBackJ(tSo14 + 6, tHom14 + 8)} op={on(tSo14 + 6)} />
       </Overlay>
@@ -1121,6 +1107,7 @@ export const World: React.FC<{ idle?: boolean }> = ({ idle }) => {
 
       <Txt x={325} y={578} op={on(s14("one gain") + 2)}>One gain</Txt>
       <Txt x={1110} y={400} size={50} op={on(s14("homologous"))}>Homologous</Txt>
+      <Counter name="jawsEnd" n={counted(jawsEnd)} x={325} y={650} op={maxOp(jawsEnd)} />
     </Stage>
   );
 };
@@ -1245,7 +1232,7 @@ const s05_parsimony: React.FC = () => {
 };
 const s06_x: React.FC = () => {
   const { at } = useScene();
-  at("called X", { offsetSec: 0.8 }); at("have it", { offsetSec: 0.5 }); at("do not", { offsetSec: 0.4 });
+  at("easy"); at("called X", { offsetSec: 0.8 }); at("have it", { offsetSec: 0.5 }); at("do not", { offsetSec: 0.4 });
   return <World />;
 };
 const s07_one: React.FC = () => {
@@ -1286,7 +1273,7 @@ const s13_more: React.FC = () => {
 };
 const s14_rule: React.FC = () => {
   const { at } = useScene();
-  at("onto", { offsetSec: 0.8 }); at("humans", { offsetSec: 0.5 }); at("homologous", { offsetSec: 0.5 }); at("convergence", { offsetSec: 0.5 });
+  at("tiebreaker"); at("humans", { offsetSec: 0.5 }); at("homologous", { offsetSec: 0.5 }); at("then count", { offsetSec: 0.6 });
   return <World />;
 };
 const s15_end_card: React.FC = () => <BrandEnd />;
