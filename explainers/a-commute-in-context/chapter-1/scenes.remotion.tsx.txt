@@ -1,0 +1,3702 @@
+// ===== data.ts =====
+// Shared constants, colors, wake times, window grids, and deterministic helpers
+// for "A Tired Morning in Seattle" (pf-soc-a-commute-in-context).
+
+export const PALETTE = {
+  // Core film meanings:
+  // Gold = someone is up (warm lit window)
+  // Sleep blue = sleep (brighter than night room so it reads clearly in s04, s07, s08)
+  litGold: "#F5C25B",
+  litGlow: "rgba(255, 204, 102, 0.55)",
+  nightBlue: "#0F2044",
+  nightPane: "#0A1734",
+  nightSkyOverlay: "#08142E",
+  quiltBlue: "#4A6FC4",
+  quiltBlueTones: ["#4A6FC4", "#4265B8", "#5479CE"] as readonly string[],
+  quiltBlueEdge: "#8FB0F0",
+  quiltBlueStitch: "rgba(232, 241, 255, 0.85)",
+  quiltCream: "#F4E9D3",
+  quiltCreamTones: ["#F6EEDB", "#EDE0C5", "#E5D4B3"] as readonly string[],
+  quiltCreamEdge: "#CBB896",
+  quiltCreamStitch: "rgba(116, 92, 58, 0.42)",
+  clockFace: "#FAF3E3",
+  clockRim: "#4A3B2C",
+  clockHand: "#22242B",
+  inkLight: "#FAF5EB",
+  inkDark: "#241E18",
+  labelShadow: "0 2px 10px rgba(6, 12, 28, 0.85), 0 0 2px rgba(6, 12, 28, 0.9)",
+  pillBg: "rgba(14, 24, 48, 0.84)",
+  pillBorder: "rgba(244, 233, 211, 0.42)",
+  screenGlow: "rgba(110, 178, 255, 0.50)",
+} as const;
+
+export const FONT_SANS =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+export const toMin = (h: number, m: number): number => h * 60 + m;
+
+export interface WindowSpec {
+  /** 1-based slot index on the 4x3 grid (row-major: 0..11) */
+  slot: number;
+  row: number;
+  col: number;
+  /** Media filename inside input/pf-soc-a-commute-in-context/media/ */
+  src: string;
+  /** Usual wake time in minutes after midnight */
+  wakeMin: number;
+  /** True for her bedroom window on the 2016 wall */
+  isHer?: boolean;
+  /** Natural image aspect ratio (height / width) */
+  aspect: number;
+}
+
+// 2016 (wa) wake times required by director's page:
+// 5:40, 5:52, 6:02, 6:10, 6:17 (her!), 6:23, 6:25, 6:33, 6:42, 6:52, 7:03, 7:12
+// Scattered over the 4x3 grid (NOT left-to-right), with her window at col 2, row 2 (slot 5: row=1, col=1).
+export const WA_TIMES_SORTED = [
+  toMin(5, 40),
+  toMin(5, 52),
+  toMin(6, 2),
+  toMin(6, 10),
+  toMin(6, 17), // her
+  toMin(6, 23),
+  toMin(6, 25),
+  toMin(6, 33),
+  toMin(6, 42),
+  toMin(6, 52),
+  toMin(7, 3),
+  toMin(7, 12),
+];
+
+// 2017 (wb) wake times required by director's page:
+// 6:05, 6:22, 6:38, 6:50, 6:59, 7:07, 7:09, 7:16, 7:24, 7:33, 7:41, 7:52
+export const WB_TIMES_SORTED = [
+  toMin(6, 5),
+  toMin(6, 22),
+  toMin(6, 38),
+  toMin(6, 50),
+  toMin(6, 59),
+  toMin(7, 7),
+  toMin(7, 9),
+  toMin(7, 16),
+  toMin(7, 24),
+  toMin(7, 33),
+  toMin(7, 41),
+  toMin(7, 52),
+];
+
+const WA_ASPECTS = [
+  222 / 196, 224 / 196, 224 / 198, 224 / 196,
+  228 / 198, 228 / 196, 228 / 198, 228 / 196,
+  230 / 196, 230 / 196, 230 / 198, 230 / 198,
+];
+
+const WB_ASPECTS = [
+  273 / 240, 273 / 240, 275 / 242, 274 / 240,
+  279 / 240, 279 / 242, 279 / 242, 279 / 241,
+  282 / 241, 282 / 239, 283 / 240, 285 / 242,
+];
+
+// Scattered wake-time assignments across the 4x3 grid so lighting pops organically
+// Row 0: cols 0,1,2,3 | Row 1: cols 0,1(her),2,3 | Row 2: cols 0,1,2,3
+const WA_SLOT_WAKE_MINS: number[] = [
+  toMin(6, 42), toMin(5, 52), toMin(7, 3),  toMin(6, 10),
+  toMin(6, 52), toMin(6, 17), toMin(5, 40), toMin(6, 25),
+  toMin(6, 2),  toMin(7, 12), toMin(6, 23), toMin(6, 33),
+];
+
+const WB_SLOT_WAKE_MINS: number[] = [
+  toMin(7, 24), toMin(6, 22), toMin(7, 41), toMin(6, 50),
+  toMin(7, 33), toMin(6, 59), toMin(6, 5),  toMin(7, 9),
+  toMin(6, 38), toMin(7, 52), toMin(7, 7),  toMin(7, 16),
+];
+
+// Use wa_her.png for slot 5 (row 1, col 1: 2nd col, 2nd row); other 11 slots use wa_01..wa_12 (skip wa_06 to keep 12 unique people)
+const WA_FILES: string[] = [
+  "wa_01.png", "wa_02.png", "wa_03.png", "wa_04.png",
+  "wa_05.png", "wa_her.png", "wa_07.png", "wa_08.png",
+  "wa_09.png", "wa_10.png", "wa_11.png", "wa_12.png",
+];
+
+export const WINDOWS_2016: WindowSpec[] = WA_SLOT_WAKE_MINS.map((wakeMin, slot) => ({
+  slot,
+  row: Math.floor(slot / 4),
+  col: slot % 4,
+  src: WA_FILES[slot],
+  wakeMin,
+  isHer: slot === 5,
+  aspect: slot === 5 ? 684 / 588 : WA_ASPECTS[slot],
+}));
+
+export const WINDOWS_2017: WindowSpec[] = WB_SLOT_WAKE_MINS.map((wakeMin, slot) => ({
+  slot,
+  row: Math.floor(slot / 4),
+  col: slot % 4,
+  src: `wb_${String(slot + 1).padStart(2, "0")}.png`,
+  wakeMin,
+  aspect: WB_ASPECTS[slot],
+}));
+
+// Assert wake-time integrity immediately at module load
+function assertSameTimes(label: string, windows: WindowSpec[], expected: number[]) {
+  const actual = windows.map((w) => w.wakeMin).sort((a, b) => a - b);
+  if (actual.length !== expected.length) {
+    throw new Error(`${label}: expected ${expected.length} windows, got ${actual.length}`);
+  }
+  for (let i = 0; i < expected.length; i++) {
+    if (actual[i] !== expected[i]) {
+      throw new Error(`${label}: mismatch at index ${i}: got ${actual[i]}, expected ${expected[i]}`);
+    }
+  }
+}
+
+assertSameTimes("2016 (wa)", WINDOWS_2016, WA_TIMES_SORTED);
+assertSameTimes("2017 (wb)", WINDOWS_2017, WB_TIMES_SORTED);
+if (WINDOWS_2016.filter((w) => w.wakeMin <= toMin(6, 24)).length !== 6) {
+  throw new Error("2016 must have exactly 6 windows lit by 6:24");
+}
+if (WINDOWS_2017.filter((w) => w.wakeMin <= toMin(7, 8)).length !== 6) {
+  throw new Error("2017 must have exactly 6 windows lit by 7:08");
+}
+if (WINDOWS_2016[5].wakeMin !== toMin(6, 17) || !WINDOWS_2016[5].isHer) {
+  throw new Error("Her window must be slot 5 (col 2, row 2) with wakeMin 6:17");
+}
+
+/** Count how many windows in a list are awake at clockMin. */
+export function countAwake(windows: WindowSpec[], clockMin: number): number {
+  let n = 0;
+  for (const w of windows) {
+    if (clockMin >= w.wakeMin) n++;
+  }
+  return n;
+}
+
+/** Deterministic PRNG (mulberry32) for organic stagger & leaf scatter. */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Asset geometry constants measured directly from the PNG/JPG media files. */
+export const HOUSE_GEO = {
+  natW: 676,
+  natH: 608,
+  /** Left/right/top/bottom pixel bounds of main brick wall inside house.png */
+  brickLeft: 18 / 676,
+  brickRight: 657 / 676,
+  brickTop: 62 / 608,
+  brickBottom: 599 / 608,
+  doorLeft: 295 / 676,
+  doorRight: 382 / 676,
+  doorTop: 446 / 608,
+} as const;
+
+export const SCHOOL_GEO = {
+  natW: 1409,
+  natH: 825,
+  /** Blank white circular clock face center and radius, normalized to school.png dimensions */
+  clockCx: 712.5 / 1409,
+  clockCy: 363.1 / 825,
+  clockR: 70.5 / 1409,
+  /** Brass bell center & size normalized to school.png */
+  bellCx: 711.5 / 1409,
+  bellCy: 178 / 825,
+  bellW: 140 / 1409,
+  bellH: 135 / 825,
+  /** Bell arch opening center (for "?" inside ghost bell arch) */
+  archCx: 711.5 / 1409,
+  archCy: 184 / 825,
+  /** Bell tower cupola crop box (for s08 mask cutout) */
+  towerLeft: 568,
+  towerTop: 0,
+  towerW: 288,
+  towerH: 278,
+  /** Bottom solid foot row (so school stands flush at y=1070) */
+  footNormY: 812 / 825,
+  /** Exact 12 classroom window rects [nx, ny, nw, nh] (2 rows x 6 cols) */
+  classWindows: [
+    [0.140, 0.511, 0.064, 0.132], [0.228, 0.511, 0.072, 0.132], [0.319, 0.511, 0.064, 0.132],
+    [0.625, 0.511, 0.064, 0.132], [0.712, 0.511, 0.072, 0.132], [0.803, 0.511, 0.064, 0.132],
+    [0.145, 0.731, 0.060, 0.128], [0.228, 0.731, 0.072, 0.128], [0.320, 0.731, 0.061, 0.128],
+    [0.628, 0.731, 0.061, 0.128], [0.712, 0.731, 0.072, 0.128], [0.804, 0.731, 0.060, 0.128],
+  ] as readonly (readonly [number, number, number, number])[],
+} as const;
+
+/** Normalized inner room cutout inside wa_her.png (588 x 684) */
+export const HER_WINDOW_CUTOUT = {
+  left: 68 / 588,
+  top: 158 / 684,
+  width: (524 - 68) / 588,
+  height: (603 - 158) / 684,
+} as const;
+
+/** 1.9x enlarged asleep.jpg framing so her face is at left and broad blanket fills middle/right.
+ * Sized to ~92% and shifted lower so all 55 patches sit whole on the blanket below its top-right outline,
+ * clearing the wall, her arm, and her hand. */
+export const BED_QUILT_VIEW = {
+  scale: 1.9,
+  tx: -480,
+  ty: -800,
+  quiltLeft: 836,
+  quiltTop: 402,
+  patchSize: 83,
+} as const;
+
+export const BEDROOM_GEO = {
+  /** Alarm clock face center & ellipse radii in asleep.jpg / awake.jpg / up.jpg (1920x1080) */
+  clockCx: 502.5,
+  clockCy: 472.5,
+  clockRx: 25,
+  clockRy: 26.5,
+  /** Slight perspective tilt matching the painted clock face */
+  clockTiltDeg: -6,
+  /** Window outer bbox in asleep.jpg / awake.jpg / up.jpg */
+  winX: 1265,
+  winY: 112,
+  winW: 375,
+  winH: 372,
+  /** Exact upper pane polygon inside curtains & wooden sash (1920x1080 coords) */
+  upperPanePath:
+    "M 1320 0 L 1623 0 L 1630 30 L 1636 60 L 1642 90 L 1650 120 L 1652 150 L 1654 188 L 1277 188 L 1283 150 L 1292 120 L 1298 90 L 1304 60 L 1310 30 Z",
+  /** Exact lower pane rect inside white wooden frame (1920x1080 coords) */
+  lowerPaneRect: { x: 1267, y: 220, w: 388, h: 243 },
+  /** Pillow center in asleep.jpg */
+  pillowX: 350,
+  pillowY: 595,
+  /** Lit bedside lamp center in up.jpg */
+  lampX: 582,
+  lampY: 386,
+} as const;
+
+/** Shared sleep-length band geometry for s07 (end) and s08 so both scenes line up pixel-exact. */
+export const SLEEP_BANDS = {
+  scalePxPerMin: 3.2,
+  height: 130,
+  labelX: 118,
+  titleX: 278,
+  titleY: 342,
+  y2016: 420,
+  y2017: 600,
+  /** School-night study medians (minutes) */
+  school2016StartX: 278,
+  school2016Min: 410,
+  school2017StartDelayMin: 10,
+  school2017Min: 444,
+  /** Day-off bands: longer than school nights, about equal, both ends soft */
+  dayOffStartX: 266,
+  dayOff2016Min: 466,
+  dayOff2017Min: 468,
+} as const;
+
+// Assert sleep-band math matches the study numbers exactly
+if (SLEEP_BANDS.school2017Min - SLEEP_BANDS.school2016Min !== 34) {
+  throw new Error("School-night sleep gain must be exactly 34 minutes");
+}
+if (
+  SLEEP_BANDS.school2017StartDelayMin +
+    SLEEP_BANDS.school2017Min -
+    SLEEP_BANDS.school2016Min !==
+  44
+) {
+  throw new Error("2017 band must end exactly 44 minutes later than 2016 band");
+}
+
+/** Layout of the single brick house wall (s02, s03, s10). */
+export const SINGLE_WALL = {
+  x: 360,
+  y: 48,
+  w: 1200,
+  h: Math.round((1200 * 608) / 676), // ~1079 px; foot runs cleanly out of frame
+  clockCx: 232,
+  clockCy: 242,
+  clockSize: 216,
+  winW: 180,
+  colXs: [492, 744, 996, 1248],
+  rowYs: [175, 405, 635],
+} as const;
+
+/** Layout of the two brick house walls side by side (s07). */
+export const DUAL_WALL = {
+  leftX: 40,
+  rightX: 1000,
+  y: 292,
+  w: 880,
+  h: Math.round((880 * 608) / 676), // ~791 px; bottom lands cleanly at ~1083
+  clockCx: 960,
+  clockCy: 128,
+  clockSize: 166,
+  winW: 160,
+  // Relative offsets inside each 880 px wide house wall (4 cols, 3 rows; clean gap over front door)
+  colOffsets: [37, 211, 510, 684],
+  rowOffsets: [101, 304, 507],
+} as const;
+
+/** Clamp a center-origin camera move so the 1920x1080 image covers the entire frame at every moment. */
+export function clampCenterCamera(
+  tx: number,
+  ty: number,
+  scale: number
+): { tx: number; ty: number; scale: number } {
+  const s = Math.max(1, scale);
+  const maxX = (1920 * (s - 1)) / 2;
+  const maxY = (1080 * (s - 1)) / 2;
+  return {
+    tx: Math.max(-maxX, Math.min(maxX, tx)),
+    ty: Math.max(-maxY, Math.min(maxY, ty)),
+    scale: s,
+  };
+}
+
+/** Clamp a top-left-origin camera move (left=tx, top=ty, scale) so the 1920x1080 image covers the full frame. */
+export function clampTopLeftCamera(
+  tx: number,
+  ty: number,
+  scale: number
+): { tx: number; ty: number; scale: number } {
+  const s = Math.max(1, scale);
+  const minX = 1920 - 1920 * s;
+  const minY = 1080 - 1080 * s;
+  return {
+    tx: Math.max(minX, Math.min(0, tx)),
+    ty: Math.max(minY, Math.min(0, ty)),
+    scale: s,
+  };
+}
+
+/** Return absolute screen rect of slot 5 (her window) on the single wall. */
+export function getHerWindowRect(): { x: number; y: number; w: number; h: number } {
+  const x = SINGLE_WALL.colXs[1];
+  const y = SINGLE_WALL.rowYs[1];
+  const w = SINGLE_WALL.winW;
+  const h = Math.round(w * WINDOWS_2016[5].aspect);
+  return { x, y, w, h };
+}
+
+/** Smooth night-blue overlay opacity as a function of clock time: 5:30 darkest (~0.72), 7:30 gone (0.0). */
+export function nightOverlayOpacity(clockMin: number): number {
+  const start = toMin(5, 30);
+  const end = toMin(7, 30);
+  const t = Math.max(0, Math.min(1, (clockMin - start) / (end - start)));
+  // Smooth curve: deeper night at 5:30-6:20, steadily thinning into golden dawn by 7:30
+  return 0.72 * Math.pow(1 - t, 1.35);
+}
+
+/** Format clock minutes for fixed labels like "6:24" or "7:08". */
+export function formatTime(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = Math.floor(min % 60);
+  return `${h}:${String(m).padStart(2, "0")}`;
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== world.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeOutCubic, lerp, useScene } from "../../engine/src";
+import {
+  BEDROOM_GEO,
+  FONT_SANS,
+  HER_WINDOW_CUTOUT,
+  HOUSE_GEO,
+  PALETTE,
+  SCHOOL_GEO,
+  clampCenterCamera,
+  nightOverlayOpacity,
+  type WindowSpec,
+} from "./data";
+import { SvgImg } from "./svgimg";
+
+// ---------------------------------------------------------------------------
+// Plain painted-style clock: cream face, 12 ticks, 2 dark hands, NO digits,
+// NO amber arc, NO target ring.
+// ---------------------------------------------------------------------------
+export const WallClock: React.FC<{
+  cx: number;
+  cy: number;
+  size: number;
+  minutes: number;
+  opacity?: number;
+}> = ({ cx, cy, size, minutes, opacity = 1 }) => {
+  const r = size / 2;
+  const norm = ((minutes % 720) + 720) % 720;
+  const minuteDeg = (norm % 60) * 6;
+  const hourDeg = (norm / 60) * 30;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: cx - r,
+        top: cy - r,
+        width: size,
+        height: size,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={size} height={size} viewBox="-100 -100 200 200" style={{ overflow: "visible" }}>
+        <circle cx={0} cy={4} r={93} fill="rgba(8, 16, 36, 0.36)" />
+        <circle cx={0} cy={0} r={92} fill={PALETTE.clockRim} />
+        <circle cx={0} cy={0} r={83} fill={PALETTE.clockFace} />
+        <circle cx={0} cy={0} r={80} fill="none" stroke="rgba(74, 59, 44, 0.18)" strokeWidth={2} />
+        {Array.from({ length: 12 }, (_, i) => {
+          const deg = i * 30;
+          const major = i % 3 === 0;
+          return (
+            <line
+              key={i}
+              x1={0}
+              y1={major ? -75 : -73}
+              x2={0}
+              y2={major ? -60 : -63}
+              stroke={PALETTE.clockHand}
+              strokeWidth={major ? 5.2 : 3.2}
+              strokeLinecap="round"
+              transform={`rotate(${deg})`}
+            />
+          );
+        })}
+        {/* Hour hand */}
+        <line
+          x1={0}
+          y1={10}
+          x2={0}
+          y2={-44}
+          stroke={PALETTE.clockHand}
+          strokeWidth={8.5}
+          strokeLinecap="round"
+          transform={`rotate(${hourDeg})`}
+        />
+        {/* Minute hand */}
+        <line
+          x1={0}
+          y1={14}
+          x2={0}
+          y2={-64}
+          stroke={PALETTE.clockHand}
+          strokeWidth={5.2}
+          strokeLinecap="round"
+          transform={`rotate(${minuteDeg})`}
+        />
+        <circle cx={0} cy={0} r={6.5} fill={PALETTE.clockHand} />
+        <circle cx={0} cy={0} r={2.8} fill={PALETTE.litGold} />
+      </svg>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Two simple dark hands drawn on the blank painted alarm clock face in
+// asleep.jpg / awake.jpg / up.jpg, turned to the slant of the painted face.
+// Drawn in SVG 1920x1080 bedroom coordinate space so they stay locked in every
+// camera move, zoom, and shrink.
+// ---------------------------------------------------------------------------
+export const BedroomAlarmClockHands: React.FC<{
+  minutes: number;
+  shakeX?: number;
+  shakeY?: number;
+  opacity?: number;
+}> = ({ minutes, shakeX = 0, shakeY = 0, opacity = 1 }) => {
+  const norm = ((minutes % 720) + 720) % 720;
+  const minuteDeg = (norm % 60) * 6;
+  const hourDeg = (norm / 60) * 30;
+  return (
+    <g
+      transform={`translate(${BEDROOM_GEO.clockCx + shakeX} ${BEDROOM_GEO.clockCy + shakeY}) rotate(${BEDROOM_GEO.clockTiltDeg}) scale(${BEDROOM_GEO.clockRx / 26} ${BEDROOM_GEO.clockRy / 26})`}
+      opacity={clamp(opacity)}
+    >
+      {/* Hour hand */}
+      <line
+        x1={0}
+        y1={2.2}
+        x2={0}
+        y2={-11.5}
+        stroke="#22242B"
+        strokeWidth={3.1}
+        strokeLinecap="round"
+        transform={`rotate(${hourDeg})`}
+      />
+      {/* Minute hand */}
+      <line
+        x1={0}
+        y1={2.8}
+        x2={0}
+        y2={-17.5}
+        stroke="#22242B"
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        transform={`rotate(${minuteDeg})`}
+      />
+      <circle cx={0} cy={0} r={2.4} fill="#22242B" />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Dawn light clipped strictly to the inner panes of her bedroom window
+// (both upper and lower panes, exact curtain & wooden frame edges, ZERO seam).
+// Drawn inside a 1920x1080 bedroom SVG coordinate space so it stays locked
+// during the shrink in s10 as well.
+// ---------------------------------------------------------------------------
+export const BedroomWindowDawnLight: React.FC<{
+  opacity: number;
+  clipId: string;
+}> = ({ opacity, clipId }) => {
+  const op = clamp(opacity);
+  if (op <= 0.005) return null;
+  const lp = BEDROOM_GEO.lowerPaneRect;
+  const gradId = `${clipId}-grad`;
+  return (
+    <g opacity={op} style={{ mixBlendMode: "screen" }}>
+      <defs>
+        <clipPath id={clipId}>
+          <path d={BEDROOM_GEO.upperPanePath} />
+          <rect x={lp.x} y={lp.y} width={lp.w} height={lp.h} />
+        </clipPath>
+        <linearGradient id={gradId} x1="0%" y1="100%" x2="0%" y2="0%">
+          <stop offset="0%" stopColor="#FFC876" stopOpacity={0.86} />
+          <stop offset="38%" stopColor="#FFB87E" stopOpacity={0.58} />
+          <stop offset="72%" stopColor="#C8D6F0" stopOpacity={0.28} />
+          <stop offset="100%" stopColor="#9FC0F2" stopOpacity={0.14} />
+        </linearGradient>
+      </defs>
+      <rect
+        x={1260}
+        y={0}
+        width={402}
+        height={470}
+        fill={`url(#${gradId})`}
+        clipPath={`url(#${clipId})`}
+      />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Long stitched sleep-length cloth band used in s07 (end) and s08.
+// Supports crisp or softly blurred/faded left and right ends, and an optional
+// one-time warm glow over the extra morning section beyond 2016's end.
+// ---------------------------------------------------------------------------
+export const SleepClothBand: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Left-to-right reveal progress (0..1) */
+  reveal?: number;
+  /** Blur/fade start (left) edge softly */
+  softLeft?: boolean;
+  /** Blur/fade end (right) edge softly */
+  softRight?: boolean;
+  /** Soft cross-fade progress (0..1) between crisp and soft ends when transitioning s07 -> s08 */
+  softLeftPx?: number;
+  softRightPx?: number;
+  /** Optional x-offset (in screen px) where the "extra morning sleep" segment begins */
+  glowFromScreenX?: number;
+  /** 0..1 one-time glow intensity over [glowFromScreenX .. x+width] */
+  glowAmount?: number;
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  width,
+  height,
+  reveal = 1,
+  softLeft = false,
+  softRight = false,
+  softLeftPx,
+  softRightPx,
+  glowFromScreenX,
+  glowAmount = 0,
+  opacity = 1,
+}) => {
+  const op = clamp(opacity);
+  const rev = clamp(reveal);
+  if (op <= 0.005 || rev <= 0.005) return null;
+
+  const drawW = Math.max(2, width * rev);
+  const leftFade = softLeftPx ?? (softLeft ? 128 : 0);
+  const rightFade = softRightPx ?? (softRight ? 148 : 0);
+  const rLeft = leftFade > 8 ? 0 : 12;
+  const rRight = rightFade > 8 ? 0 : 12;
+
+  const stops: string[] = [];
+  if (leftFade > 2) {
+    stops.push(`rgba(0,0,0,0) 0px`, `rgba(0,0,0,0.45) ${Math.round(leftFade * 0.48)}px`, `rgba(0,0,0,1) ${Math.round(leftFade)}px`);
+  } else {
+    stops.push(`rgba(0,0,0,1) 0px`);
+  }
+  if (rightFade > 2) {
+    stops.push(`rgba(0,0,0,1) calc(100% - ${Math.round(rightFade)}px)`, `rgba(0,0,0,0.45) calc(100% - ${Math.round(rightFade * 0.48)}px)`, `rgba(0,0,0,0) 100%`);
+  } else {
+    stops.push(`rgba(0,0,0,1) 100%`);
+  }
+  const maskGradient = `linear-gradient(to right, ${stops.join(", ")})`;
+
+  // Hour-width seams (~192 px per hour at 3.2 px/min) for quiet cloth texture continuity
+  const hourStep = 60 * 3.2;
+  const numSeams = Math.floor(width / hourStep);
+  const glowLocalX = glowFromScreenX !== undefined ? Math.max(0, glowFromScreenX - x) : -1;
+  const glowW = glowLocalX >= 0 ? Math.max(0, drawW - glowLocalX) : 0;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: drawW,
+        height,
+        opacity: op,
+        pointerEvents: "none",
+        WebkitMaskImage: leftFade > 2 || rightFade > 2 ? maskGradient : undefined,
+        maskImage: leftFade > 2 || rightFade > 2 ? maskGradient : undefined,
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          borderRadius: `${rLeft}px ${rRight}px ${rRight}px ${rLeft}px`,
+          backgroundColor: PALETTE.quiltBlue,
+          borderTop: `2px solid ${PALETTE.quiltBlueEdge}`,
+          borderBottom: `2px solid ${PALETTE.quiltBlueEdge}`,
+          borderLeft: leftFade > 2 ? "none" : `2.5px solid ${PALETTE.quiltBlueEdge}`,
+          borderRight: rightFade > 2 ? "none" : `2.5px solid ${PALETTE.quiltBlueEdge}`,
+          boxShadow:
+            "inset 0 3px 12px rgba(180, 210, 255, 0.28), inset 0 -4px 14px rgba(16, 32, 68, 0.35), 0 6px 20px rgba(4, 10, 24, 0.45)",
+          backgroundImage:
+            "repeating-linear-gradient(0deg, rgba(255,255,255,0.055) 0px, rgba(255,255,255,0.055) 1px, transparent 1px, transparent 5px), repeating-linear-gradient(90deg, rgba(20,38,78,0.07) 0px, rgba(20,38,78,0.07) 1px, transparent 1px, transparent 5px)",
+          overflow: "hidden",
+        }}
+      >
+        {/* Subtle stitched top & bottom seams */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: 9,
+            borderTop: `2px dashed ${PALETTE.quiltBlueStitch}`,
+            opacity: 0.78,
+          }}
+        />
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: 9,
+            borderBottom: `2px dashed ${PALETTE.quiltBlueStitch}`,
+            opacity: 0.78,
+          }}
+        />
+        {/* Subtle vertical quilt stitch seams at 1-hour spacing */}
+        {Array.from({ length: numSeams }, (_, i) => {
+          const sx = (i + 1) * hourStep;
+          if (sx >= width - 18) return null;
+          return (
+            <div
+              key={i}
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: sx,
+                top: 9,
+                bottom: 9,
+                borderLeft: `1.5px dashed rgba(232, 241, 255, 0.35)`,
+              }}
+            />
+          );
+        })}
+        {/* Soft left & right blur veil inside soft edges */}
+        {leftFade > 2 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: Math.round(leftFade * 1.1),
+              background:
+                "linear-gradient(to right, rgba(8, 20, 46, 0.45) 0%, rgba(74, 111, 196, 0) 100%)",
+            }}
+          />
+        ) : null}
+        {rightFade > 2 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: Math.round(rightFade * 1.1),
+              background:
+                "linear-gradient(to left, rgba(8, 20, 46, 0.45) 0%, rgba(74, 111, 196, 0) 100%)",
+            }}
+          />
+        ) : null}
+        {/* One-time morning glow on the extra end segment beyond 2016's end */}
+        {glowAmount > 0.01 && glowW > 2 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: glowLocalX,
+              top: 0,
+              width: glowW,
+              height: "100%",
+              background: `linear-gradient(to right, rgba(255, 214, 122, ${0.42 * glowAmount}) 0%, rgba(255, 224, 146, ${0.78 * glowAmount}) 58%, rgba(255, 236, 178, ${0.9 * glowAmount}) 100%)`,
+              boxShadow: `inset 0 0 28px rgba(255, 232, 168, ${0.85 * glowAmount})`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Schoolhouse image with a code-drawn clock inside its blank round face.
+// Supports normal color, grayed-out with thin stroke through bell, or pale ghost.
+// ---------------------------------------------------------------------------
+export const SchoolFigure: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  minutes?: number;
+  showClock?: boolean;
+  /** Render monochrome desaturated gray with thin stroke through bell */
+  muted?: boolean;
+  strikeBell?: number;
+  /** Render pale ghost outline for missing comparison school */
+  ghost?: boolean;
+  opacity?: number;
+  /** Extra ambient filter brightness for time-of-day shifts */
+  filterExtra?: string;
+  /** Optional 0..1 progress lighting all 12 classroom windows (2 rows x 6 cols) */
+  litClassrooms?: number;
+  /** Optional ordered subset of classroom window indices (0..11) to light progressively */
+  litWindowIndices?: readonly number[];
+  /** Progress 0..1 along litWindowIndices */
+  litWindowProgress?: number;
+  /** Subtle warm ground contact shadow along foot */
+  groundedShadow?: boolean;
+}> = ({
+  x,
+  y,
+  width,
+  minutes = 7 * 60 + 50,
+  showClock = true,
+  muted = false,
+  strikeBell = 0,
+  ghost = false,
+  opacity = 1,
+  filterExtra = "",
+  litClassrooms = 0,
+  litWindowIndices,
+  litWindowProgress = 0,
+  groundedShadow = false,
+}) => {
+  const { mediaSrc } = useScene();
+  const height = (width * SCHOOL_GEO.natH) / SCHOOL_GEO.natW;
+  const clkCx = width * SCHOOL_GEO.clockCx;
+  const clkCy = height * SCHOOL_GEO.clockCy;
+  const clkR = width * SCHOOL_GEO.clockR;
+  const norm = ((minutes % 720) + 720) % 720;
+  const minuteDeg = (norm % 60) * 6;
+  const hourDeg = (norm / 60) * 30;
+
+  const bellCx = width * SCHOOL_GEO.bellCx;
+  const bellCy = height * SCHOOL_GEO.bellCy;
+  const bellR = width * 0.056;
+
+  const baseFilter = ghost
+    ? "grayscale(1) brightness(1.35) contrast(0.55)"
+    : muted
+      ? "grayscale(0.95) brightness(0.76) contrast(0.9)"
+      : "";
+  const fullFilter = [baseFilter, filterExtra].filter(Boolean).join(" ") || undefined;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity: opacity * (ghost ? 0.34 : 1),
+        pointerEvents: "none",
+      }}
+    >
+      {groundedShadow ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: width * 0.02,
+            right: width * 0.02,
+            bottom: 2,
+            height: Math.max(16, Math.round(height * 0.045)),
+            borderRadius: "50%",
+            background: "radial-gradient(ellipse at center, rgba(10, 14, 24, 0.55) 0%, rgba(10, 14, 24, 0) 72%)",
+          }}
+        />
+      ) : null}
+      <Img
+        src={mediaSrc("school.png")}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "block",
+          filter: fullFilter,
+        }}
+      />
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {showClock && !ghost ? (
+          <g transform={`translate(${clkCx} ${clkCy})`}>
+            <circle cx={0} cy={0} r={clkR * 0.96} fill={muted ? "#D9DCE0" : PALETTE.clockFace} />
+            {Array.from({ length: 12 }, (_, i) => {
+              const deg = i * 30;
+              const major = i % 3 === 0;
+              return (
+                <line
+                  key={i}
+                  x1={0}
+                  y1={-clkR * 0.84}
+                  x2={0}
+                  y2={-clkR * (major ? 0.64 : 0.72)}
+                  stroke={muted ? "#505660" : PALETTE.clockHand}
+                  strokeWidth={Math.max(1.5, clkR * (major ? 0.065 : 0.038))}
+                  strokeLinecap="round"
+                  transform={`rotate(${deg})`}
+                />
+              );
+            })}
+            <line
+              x1={0}
+              y1={clkR * 0.1}
+              x2={0}
+              y2={-clkR * 0.48}
+              stroke={muted ? "#3C424B" : PALETTE.clockHand}
+              strokeWidth={Math.max(2, clkR * 0.095)}
+              strokeLinecap="round"
+              transform={`rotate(${hourDeg})`}
+            />
+            <line
+              x1={0}
+              y1={clkR * 0.14}
+              x2={0}
+              y2={-clkR * 0.72}
+              stroke={muted ? "#3C424B" : PALETTE.clockHand}
+              strokeWidth={Math.max(1.5, clkR * 0.06)}
+              strokeLinecap="round"
+              transform={`rotate(${minuteDeg})`}
+            />
+            <circle cx={0} cy={0} r={Math.max(2, clkR * 0.075)} fill={muted ? "#3C424B" : PALETTE.clockHand} />
+          </g>
+        ) : null}
+        {strikeBell > 0.01 ? (
+          <line
+            x1={bellCx - bellR}
+            y1={bellCy + bellR * 0.85}
+            x2={bellCx - bellR + bellR * 2 * clamp(strikeBell)}
+            y2={bellCy + bellR * 0.85 - bellR * 1.7 * clamp(strikeBell)}
+            stroke="#EAEFF7"
+            strokeWidth={Math.max(3.5, width * 0.014)}
+            strokeLinecap="round"
+            opacity={0.95}
+          />
+        ) : null}
+        {/* Progressive classroom window lights across the 12 exact measured windows */}
+        {(litClassrooms > 0.01 || (litWindowIndices && litWindowProgress > 0.01)) && !ghost && !muted ? (
+          <>
+            {litWindowIndices && litWindowIndices.length > 0
+              ? litWindowIndices.map((winIdx, orderIdx) => {
+                  const [nx, ny, nw, nh] = SCHOOL_GEO.classWindows[winIdx];
+                  const p = clamp(litWindowProgress * litWindowIndices.length - orderIdx);
+                  if (p <= 0.01) return null;
+                  const ep = easeOutCubic(p);
+                  return (
+                    <g key={winIdx}>
+                      <rect
+                        x={width * nx}
+                        y={height * ny}
+                        width={width * nw}
+                        height={height * nh}
+                        rx={3}
+                        fill={`rgba(255, 206, 98, ${0.82 * ep})`}
+                      />
+                      <rect
+                        x={width * (nx - 0.008)}
+                        y={height * (ny - 0.008)}
+                        width={width * (nw + 0.016)}
+                        height={height * (nh + 0.016)}
+                        rx={6}
+                        fill={`rgba(255, 208, 108, ${0.38 * ep})`}
+                        style={{ mixBlendMode: "screen" }}
+                      />
+                    </g>
+                  );
+                })
+              : SCHOOL_GEO.classWindows.map(([nx, ny, nw, nh], idx) => {
+                  const p = clamp(litClassrooms * 12 - idx);
+                  if (p <= 0.01) return null;
+                  return (
+                    <rect
+                      key={idx}
+                      x={width * nx}
+                      y={height * ny}
+                      width={width * nw}
+                      height={height * nh}
+                      rx={3}
+                      fill="rgba(255, 208, 108, 0.58)"
+                      opacity={easeOutCubic(p)}
+                      style={{ mixBlendMode: "screen" }}
+                    />
+                  );
+                })}
+          </>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Bell tower cupola cut strictly from school.png via overflow crop/mask (s08).
+// Rendered gray, ~230 px wide, with ONE clean diagonal stroke through the bell.
+// ---------------------------------------------------------------------------
+export const BellTowerCutout: React.FC<{
+  cx: number;
+  top: number;
+  width: number;
+  strikeBell?: number;
+  /** 0 = original muted school color, 1 = monochrome gray (default 1) */
+  grayAmount?: number;
+  opacity?: number;
+}> = ({ cx, top, width, strikeBell = 0, grayAmount = 1, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+  const g = clamp(grayAmount);
+  const s = width / SCHOOL_GEO.towerW;
+  const height = Math.round(SCHOOL_GEO.towerH * s);
+  const fullW = SCHOOL_GEO.natW * s;
+  const fullH = SCHOOL_GEO.natH * s;
+  const offX = -SCHOOL_GEO.towerLeft * s;
+  const offY = -SCHOOL_GEO.towerTop * s;
+
+  const bx = (SCHOOL_GEO.natW * SCHOOL_GEO.bellCx - SCHOOL_GEO.towerLeft) * s;
+  const by = (SCHOOL_GEO.natH * SCHOOL_GEO.bellCy - SCHOOL_GEO.towerTop) * s;
+  const rx = width * 0.21;
+  const ry = height * 0.19;
+  const sp = clamp(strikeBell);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: cx - width / 2,
+        top,
+        width,
+        height,
+        overflow: "hidden",
+        opacity: clamp(opacity),
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={mediaSrc("school.png")}
+        style={{
+          position: "absolute",
+          left: offX,
+          top: offY,
+          width: fullW,
+          height: fullH,
+          maxWidth: "none",
+          filter: `grayscale(${(0.96 * g).toFixed(3)}) brightness(${lerp(0.94, 0.84, g).toFixed(3)}) contrast(0.96)`,
+        }}
+      />
+      {sp > 0.01 ? (
+        <svg
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <line
+            x1={bx - rx}
+            y1={by + ry}
+            x2={bx - rx + rx * 2 * sp}
+            y2={by + ry - ry * 2 * sp}
+            stroke="#FAF5EB"
+            strokeWidth={6}
+            strokeLinecap="round"
+            opacity={0.96}
+          />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Sky background with smooth time-of-day night overlay (5:30 darkest -> 7:30 gone)
+// ---------------------------------------------------------------------------
+export const SkyBackdrop: React.FC<{
+  clockMin?: number;
+  nightAlphaOverride?: number;
+  cloudShiftX?: number;
+  /** Optional 0..1 shift from cool morning sky to warm golden afternoon (s09) */
+  afternoonShift?: number;
+}> = ({ clockMin = 7 * 60 + 30, nightAlphaOverride, cloudShiftX = 0, afternoonShift = 0 }) => {
+  const { mediaSrc } = useScene();
+  const nightAlpha = nightAlphaOverride ?? nightOverlayOpacity(clockMin);
+  const skyScale = cloudShiftX !== 0 ? 1.05 : 1.0;
+  const clampedSky = clampCenterCamera(cloudShiftX, 0, skyScale);
+  const aft = clamp(afternoonShift);
+  return (
+    <div data-background="true" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <Img
+        src={mediaSrc("sky.jpg")}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          transform: cloudShiftX !== 0 ? `translateX(${clampedSky.tx}px) scale(${clampedSky.scale})` : undefined,
+          filter: aft > 0.005 ? `sepia(${aft * 0.42}) saturate(${1 + aft * 0.45}) brightness(${1 - aft * 0.08})` : undefined,
+        }}
+      />
+      {aft > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(to bottom, rgba(196, 128, 52, 0.28) 0%, rgba(235, 148, 66, 0.36) 52%, rgba(168, 92, 42, 0.46) 100%)",
+            opacity: aft,
+            mixBlendMode: "multiply",
+          }}
+        />
+      ) : null}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          backgroundColor: PALETTE.nightSkyOverlay,
+          opacity: clamp(nightAlpha),
+        }}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// One brick house wall with 12 bedroom windows.
+// Dark window = deep night-blue pane (0.93 opaque) strictly INSIDE the frame.
+// Lighting = pane fades out in 8 frames + soft warm gold glow on surrounding bricks.
+// ---------------------------------------------------------------------------
+export const BrickHouseWall: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  colXs: readonly number[];
+  rowYs: readonly number[];
+  winW: number;
+  windows: WindowSpec[];
+  /** Per-slot lighting amount in [0, 1] (0 = dark night pane, 1 = warmly lit). */
+  litAmounts: number[];
+  /** Night tint over the brick wall itself (0..0.72). */
+  nightAlpha: number;
+  /** Optional counter name (e.g. "wa" or "wb"); when provided, attaches data-counted to every window. */
+  counterName?: string;
+  /** Optional subtle highlight ring on her window or all frames. */
+  highlightHer?: number;
+  /** Optional wave progress (0..13) giving each dark window ONE short soft glow behind its pane */
+  pulseWave?: number;
+  opacity?: number;
+  /** When true, colXs / rowYs are absolute screen coords; otherwise relative to (x, y). */
+  absoluteWindows?: boolean;
+}> = ({
+  x,
+  y,
+  width,
+  colXs,
+  rowYs,
+  winW,
+  windows,
+  litAmounts,
+  nightAlpha,
+  counterName,
+  highlightHer = 0,
+  pulseWave = -1,
+  opacity = 1,
+  absoluteWindows = false,
+}) => {
+  const { mediaSrc } = useScene();
+  const height = Math.round((width * HOUSE_GEO.natH) / HOUSE_GEO.natW);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 1920,
+        height: 1080,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Brick facade */}
+      <div
+        data-background="true"
+        style={{ position: "absolute", left: x, top: y, width, height }}
+      >
+        <Img
+          src={mediaSrc("house.png")}
+          style={{ width: "100%", height: "100%", display: "block" }}
+        />
+        {/* Night blue wash clipped tightly to the exact alpha silhouette of house.png */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: PALETTE.nightSkyOverlay,
+            opacity: clamp(nightAlpha * 0.9),
+            WebkitMaskImage: `url(${mediaSrc("house.png")})`,
+            WebkitMaskSize: "100% 100%",
+            WebkitMaskRepeat: "no-repeat",
+            maskImage: `url(${mediaSrc("house.png")})`,
+            maskSize: "100% 100%",
+            maskRepeat: "no-repeat",
+            pointerEvents: "none",
+          }}
+        />
+      </div>
+
+      {/* Warm brick halos BEHIND lit window frames */}
+      {windows.map((win, idx) => {
+        const lit = clamp(litAmounts[idx] ?? 0);
+        if (lit <= 0.01) return null;
+        const wx = absoluteWindows ? colXs[win.col] : x + colXs[win.col];
+        const wy = absoluteWindows ? rowYs[win.row] : y + rowYs[win.row];
+        const wh = Math.round(winW * win.aspect);
+        const pad = Math.round(winW * 0.24);
+        return (
+          <div
+            key={`glow-${win.slot}`}
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: wx - pad,
+              top: wy - pad,
+              width: winW + pad * 2,
+              height: wh + pad * 2,
+              borderRadius: 28,
+              background: `radial-gradient(ellipse at center, rgba(255, 204, 102, ${0.48 * lit}) 0%, rgba(245, 194, 91, ${0.22 * lit}) 46%, rgba(245, 194, 91, 0) 74%)`,
+              pointerEvents: "none",
+            }}
+          />
+        );
+      })}
+
+      {/* 12 painted bedroom windows */}
+      {windows.map((win, idx) => {
+        const lit = clamp(litAmounts[idx] ?? 0);
+        const isAwake = lit >= 0.5;
+        const wx = absoluteWindows ? colXs[win.col] : x + colXs[win.col];
+        const wy = absoluteWindows ? rowYs[win.row] : y + rowYs[win.row];
+        const wh = Math.round(winW * win.aspect);
+        // Dark night-blue pane strictly INSIDE the white wooden window frame
+        const paneLeft = Math.round(winW * 0.115);
+        const paneTop = Math.round(wh * 0.085);
+        const paneW = Math.round(winW * 0.77);
+        const paneH = Math.round(wh * 0.82);
+
+        return (
+          <div
+            key={`win-${win.slot}`}
+            data-background="true"
+            {...(counterName
+              ? { "data-counted": isAwake ? counterName : `${counterName}-rest` }
+              : {})}
+            style={{
+              position: "absolute",
+              left: wx,
+              top: wy,
+              width: winW,
+              height: wh,
+            }}
+          >
+            <Img
+              src={mediaSrc(win.src)}
+              style={{
+                width: "100%",
+                height: "100%",
+                display: "block",
+                filter:
+                  nightAlpha > 0.05 && lit < 0.99
+                    ? `brightness(${0.72 + 0.28 * lit + 0.28 * (1 - nightAlpha / 0.72)})`
+                    : undefined,
+              }}
+            />
+            {/* Night blue pane inside frame ONLY — wooden frame stays visible! */}
+            {lit < 0.999 ? (
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: paneLeft,
+                  top: paneTop,
+                  width: paneW,
+                  height: paneH,
+                  backgroundColor: PALETTE.nightPane,
+                  opacity: 0.93 * (1 - lit),
+                  borderRadius: 2,
+                }}
+              />
+            ) : null}
+            {/* Short soft glow behind the dark pane as each student window is introduced (s03) */}
+            {pulseWave >= 0 && lit < 0.5 ? (() => {
+              const dist = pulseWave - idx;
+              if (dist <= 0 || dist >= 1.4) return null;
+              const pulse = Math.sin((dist / 1.4) * Math.PI);
+              return (
+                <div
+                  data-background="true"
+                  style={{
+                    position: "absolute",
+                    left: paneLeft,
+                    top: paneTop,
+                    width: paneW,
+                    height: paneH,
+                    borderRadius: 2,
+                    background: `radial-gradient(ellipse at center, rgba(255, 224, 148, ${0.72 * pulse}) 0%, rgba(245, 194, 91, ${0.34 * pulse}) 55%, rgba(245, 194, 91, 0) 92%)`,
+                    pointerEvents: "none",
+                  }}
+                />
+              );
+            })() : null}
+            {/* Subtle warm golden accent outline around her window when highlighted */}
+            {win.isHer && highlightHer > 0.01 ? (
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: -5,
+                  top: -5,
+                  width: winW + 10,
+                  height: wh + 10,
+                  borderRadius: 8,
+                  border: `3.5px solid rgba(245, 194, 91, ${highlightHer})`,
+                  boxShadow: `0 0 18px rgba(245, 194, 91, ${highlightHer * 0.55})`,
+                }}
+              />
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// FramedRoomShrink: shrinks a 100%-opaque bedroom smoothly into her window on
+// the brick wall, carrying the real painted white window frame of wa_her.png
+// around it from the first moment of the move. Lands pixel-exact on her window.
+// ---------------------------------------------------------------------------
+export const FramedRoomShrink: React.FC<{
+  her: { x: number; y: number; w: number; h: number };
+  /** 0 = full-screen bedroom (frame just outside viewport); 1 = exact match on her window */
+  shrink: number;
+  /** Optional unique mask ID per scene */
+  maskId: string;
+  children: React.ReactNode;
+}> = ({ her, shrink, maskId, children }) => {
+  const { mediaSrc } = useScene();
+  const s = clamp(shrink);
+
+  const endInnerX = her.x + her.w * HER_WINDOW_CUTOUT.left;
+  const endInnerY = her.y + her.h * HER_WINDOW_CUTOUT.top;
+  const endInnerW = her.w * HER_WINDOW_CUTOUT.width;
+  const endInnerH = her.h * HER_WINDOW_CUTOUT.height;
+
+  const innerX = lerp(0, endInnerX, s);
+  const innerY = lerp(0, endInnerY, s);
+  const innerW = lerp(1920, endInnerW, s);
+  const innerH = lerp(1080, endInnerH, s);
+
+  const frameW = innerW / HER_WINDOW_CUTOUT.width;
+  const frameH = innerH / HER_WINDOW_CUTOUT.height;
+  const frameX = innerX - frameW * HER_WINDOW_CUTOUT.left;
+  const frameY = innerY - frameH * HER_WINDOW_CUTOUT.top;
+
+  return (
+    <div data-background="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {/* Live room picture — always 100% opaque */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: innerX,
+          top: innerY,
+          width: innerW,
+          height: innerH,
+          overflow: "hidden",
+        }}
+      >
+        {children}
+      </div>
+
+      {/* Real painted white wooden window frame wrapped around it from moment 0 */}
+      <svg
+        data-background="true"
+        width={frameW}
+        height={frameH}
+        viewBox="0 0 588 684"
+        preserveAspectRatio="none"
+        style={{
+          position: "absolute",
+          left: frameX,
+          top: frameY,
+          width: frameW,
+          height: frameH,
+          pointerEvents: "none",
+          filter: s > 0.05 ? `drop-shadow(0 ${Math.round(12 * s)}px ${Math.round(28 * s)}px rgba(6, 12, 28, 0.45))` : undefined,
+        }}
+      >
+        <defs>
+          <mask id={maskId}>
+            <rect x={0} y={0} width={588} height={684} fill="white" />
+            <rect x={68} y={158} width={456} height={445} fill="black" />
+          </mask>
+        </defs>
+        <SvgImg
+          href={mediaSrc("wa_her.png")}
+          x={0}
+          y={0}
+          width={588}
+          height={684}
+          mask={`url(#${maskId})`}
+        />
+      </svg>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Stitched Quilt Patch: cream (undecided minute) or night blue (minute of sleep)
+// ---------------------------------------------------------------------------
+export const QuiltPatch: React.FC<{
+  x: number;
+  y: number;
+  size: number;
+  /** 0 = pale cream cloth, 1 = sleep blue cloth */
+  blueAmount: number;
+  /** Deterministic cloth tone index (0, 1, or 2) — applied to BOTH cream and blue! */
+  toneIdx?: number;
+  /** When true, sewn flush edge-to-edge without rounded corners or outer gaps */
+  sewn?: boolean;
+  opacity?: number;
+  scale?: number;
+  countedAttr?: string;
+}> = ({ x, y, size, blueAmount, toneIdx = 0, sewn = false, opacity = 1, scale = 1, countedAttr }) => {
+  const b = clamp(blueAmount);
+  const r = sewn ? 0 : Math.max(4, Math.round(size * 0.1));
+  const pad = sewn ? Math.max(5, Math.round(size * 0.065)) : Math.max(4, Math.round(size * 0.1));
+  const safeTone = ((toneIdx % 3) + 3) % 3;
+  const creamBg = PALETTE.quiltCreamTones[safeTone];
+  const blueBg = PALETTE.quiltBlueTones[safeTone];
+  return (
+    <div
+      data-background="true"
+      {...(countedAttr ? { "data-counted": countedAttr } : {})}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size,
+        height: size,
+        opacity,
+        transform: scale !== 1 ? `scale(${scale})` : undefined,
+        transformOrigin: "center",
+      }}
+    >
+      {/* Cream cloth base */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          borderRadius: r,
+          backgroundColor: creamBg,
+          border: `1px solid ${PALETTE.quiltCreamEdge}`,
+          boxShadow: sewn ? "inset 0 0 8px rgba(120, 96, 66, 0.12)" : "inset 0 2px 6px rgba(255,255,255,0.45), 0 2px 5px rgba(8, 16, 36, 0.22)",
+          backgroundImage:
+            "repeating-linear-gradient(0deg, rgba(130,104,68,0.06) 0px, rgba(130,104,68,0.06) 1px, transparent 1px, transparent 4px), repeating-linear-gradient(90deg, rgba(130,104,68,0.05) 0px, rgba(130,104,68,0.05) 1px, transparent 1px, transparent 4px)",
+        }}
+      >
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: pad,
+            borderRadius: sewn ? 0 : Math.max(2, r - 3),
+            border: `1.5px dashed ${PALETTE.quiltCreamStitch}`,
+          }}
+        />
+      </div>
+      {/* Sleep-blue cloth fill with identical 3-tone variation, seams, stitching & weave */}
+      {b > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            borderRadius: r,
+            opacity: b,
+            backgroundColor: blueBg,
+            border: `1px solid ${PALETTE.quiltBlueEdge}`,
+            boxShadow: sewn ? "inset 0 0 10px rgba(25, 45, 92, 0.24)" : "inset 0 2px 6px rgba(165, 198, 250, 0.3), 0 2px 5px rgba(6, 12, 28, 0.32)",
+            backgroundImage:
+              "repeating-linear-gradient(0deg, rgba(255,255,255,0.055) 0px, rgba(255,255,255,0.055) 1px, transparent 1px, transparent 4px), repeating-linear-gradient(90deg, rgba(20,38,78,0.07) 0px, rgba(20,38,78,0.07) 1px, transparent 1px, transparent 4px)",
+          }}
+        >
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: pad,
+              borderRadius: sewn ? 0 : Math.max(2, r - 3),
+              border: `1.5px dashed ${PALETTE.quiltBlueStitch}`,
+            }}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Clean label resting on quiet dark scrim/paint so typography stays crisp and
+// passes labels.py's Sobel edge check effortlessly.
+// ---------------------------------------------------------------------------
+export const QuietLabel: React.FC<{
+  x: number;
+  y: number;
+  children: React.ReactNode;
+  fontSize?: number;
+  color?: string;
+  align?: "left" | "center" | "right";
+  opacity?: number;
+  weight?: number;
+  /** Subtle quiet dark rounded pill behind text so brick/cloud edges never bleed through letters */
+  scrim?: boolean;
+  scrimBg?: string;
+  fixedNumberReason?: string;
+}> = ({
+  x,
+  y,
+  children,
+  fontSize = 46,
+  color = PALETTE.inkLight,
+  align = "left",
+  opacity = 1,
+  weight = 600,
+  scrim = false,
+  scrimBg = PALETTE.pillBg,
+  fixedNumberReason,
+}) => {
+  if (opacity <= 0.01) return null;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      {...(fixedNumberReason ? { "data-fixed-number": fixedNumberReason } : {})}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${translateX})`,
+        fontFamily: FONT_SANS,
+        fontSize,
+        fontWeight: weight,
+        lineHeight: 1.12,
+        color,
+        whiteSpace: "nowrap",
+        opacity: clamp(opacity),
+        textShadow: scrim ? undefined : PALETTE.labelShadow,
+        backgroundColor: scrim ? scrimBg : undefined,
+        padding: scrim ? "8px 20px" : undefined,
+        borderRadius: scrim ? 14 : undefined,
+        border: scrim ? `1.5px solid ${PALETTE.pillBorder}` : undefined,
+        pointerEvents: "none",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Counter badge ("N of 12 awake" or "N of 55 minutes") with exact data-counter markup.
+// ---------------------------------------------------------------------------
+export const CounterLabel: React.FC<{
+  x: number;
+  y: number;
+  counterName: string;
+  count: number;
+  total: number;
+  suffix: string;
+  align?: "left" | "center" | "right";
+  fontSize?: number;
+  numberFontSize?: number;
+  stacked?: boolean;
+  opacity?: number;
+  scrim?: boolean;
+}> = ({
+  x,
+  y,
+  counterName,
+  count,
+  total,
+  suffix,
+  align = "center",
+  fontSize = 42,
+  numberFontSize,
+  stacked = false,
+  opacity = 1,
+  scrim = true,
+}) => {
+  if (opacity <= 0.01) return null;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const numPx = numberFontSize ?? fontSize;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${translateX})`,
+        fontFamily: FONT_SANS,
+        fontSize,
+        fontWeight: 600,
+        lineHeight: stacked ? 1.08 : 1.15,
+        color: PALETTE.inkLight,
+        whiteSpace: "nowrap",
+        textAlign: align,
+        opacity: clamp(opacity),
+        backgroundColor: scrim ? PALETTE.pillBg : undefined,
+        padding: scrim ? "7px 20px" : undefined,
+        borderRadius: scrim ? 14 : undefined,
+        border: scrim ? `1.5px solid ${PALETTE.pillBorder}` : undefined,
+        textShadow: scrim ? undefined : PALETTE.labelShadow,
+        pointerEvents: "none",
+      }}
+    >
+      <span
+        data-counter={counterName}
+        data-total={String(total)}
+        style={
+          stacked
+            ? { display: "flex", flexDirection: "column", alignItems: align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start", gap: 4 }
+            : undefined
+        }
+      >
+        <span style={{ color: PALETTE.litGold, fontWeight: 700, fontSize: numPx, lineHeight: 1.0 }}>
+          {count}
+        </span>
+        <span>{stacked ? `of ${total} ${suffix}` : ` of ${total} ${suffix}`}</span>
+      </span>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Helper for computing per-window 8-frame lighting progress at clockMin.
+// ---------------------------------------------------------------------------
+export function windowLitAmount(
+  wakeMin: number,
+  clockMin: number,
+  minPerFrame = 0.25
+): number {
+  const diff = clockMin - wakeMin;
+  if (diff < 0) return 0;
+  // Light smoothly over ~8 frames equivalent
+  return easeOutCubic(clamp(diff / Math.max(0.4, minPerFrame * 8)));
+}
+
+/** Draw subtle leader line + dot inside a full-frame SVG overlay. */
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity?: number;
+  color?: string;
+}> = ({ x1, y1, x2, y2, opacity = 1, color = PALETTE.inkLight }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={2.8} strokeLinecap="round" />
+      <circle cx={x2} cy={y2} r={6} fill={color} />
+    </svg>
+  );
+};
+
+// Re-export SvgImg so scenes can import from world if needed
+export { SvgImg };
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BEDROOM_GEO,
+  BED_QUILT_VIEW,
+  DUAL_WALL,
+  FONT_SANS,
+  PALETTE,
+  SCHOOL_GEO,
+  SINGLE_WALL,
+  SLEEP_BANDS,
+  WINDOWS_2016,
+  WINDOWS_2017,
+  clampCenterCamera,
+  clampTopLeftCamera,
+  countAwake,
+  getHerWindowRect,
+  mulberry32,
+  nightOverlayOpacity,
+  toMin,
+} from "./data";
+import {
+  BedroomAlarmClockHands,
+  BedroomWindowDawnLight,
+  BellTowerCutout,
+  BrickHouseWall,
+  CounterLabel,
+  FramedRoomShrink,
+  QuiltPatch,
+  QuietLabel,
+  SchoolFigure,
+  SkyBackdrop,
+  SleepClothBand,
+  SvgImg,
+  WallClock,
+  windowLitAmount,
+} from "./world";
+
+// ===========================================================================
+// Helper: deterministic quilt grid layout for the 55 extra minutes (11 x 5)
+// ===========================================================================
+const QUILT_COLS = 11;
+const QUILT_ROWS = 5;
+const QUILT_TOTAL = 55;
+
+function quiltRects(
+  left: number,
+  top: number,
+  patchSize: number,
+  gap: number
+): { x: number; y: number; size: number; idx: number }[] {
+  const out: { x: number; y: number; size: number; idx: number }[] = [];
+  for (let i = 0; i < QUILT_TOTAL; i++) {
+    const r = Math.floor(i / QUILT_COLS);
+    const c = i % QUILT_COLS;
+    out.push({ x: left + c * (patchSize + gap), y: top + r * (patchSize + gap), size: patchSize, idx: i });
+  }
+  return out;
+}
+
+// Deterministic 3-tone cloth sequence for the 55 sewn patches
+function patchTone(idx: number): number {
+  const r = Math.floor(idx / QUILT_COLS);
+  const c = idx % QUILT_COLS;
+  return (r * 2 + c + ((r * c) % 2)) % 3;
+}
+
+// ===========================================================================
+// Helper: 1.9x enlarged asleep.jpg bed background (s05, s06_hold, s07)
+// Face sits at left, broad blanket fills middle and right; fully clamped.
+// Alarm clock hands are drawn fixed at 6:17 in the painted clock face.
+// ===========================================================================
+const BedQuiltBackdrop: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  const cam = clampTopLeftCamera(BED_QUILT_VIEW.tx, BED_QUILT_VIEW.ty, BED_QUILT_VIEW.scale);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity: clamp(opacity),
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={1920 * cam.scale}
+        height={1080 * cam.scale}
+        viewBox="0 0 1920 1080"
+        style={{
+          position: "absolute",
+          left: cam.tx,
+          top: cam.ty,
+          maxWidth: "none",
+          display: "block",
+        }}
+      >
+        <SvgImg href={mediaSrc("asleep.jpg")} x={0} y={0} width={1920} height={1080} />
+        <BedroomAlarmClockHands minutes={toMin(6, 17)} />
+      </svg>
+    </div>
+  );
+};
+
+// Multiply-blended blanket folds/light clipped strictly over the sewn quilt
+const QuiltBlanketShade: React.FC<{
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  opacity?: number;
+}> = ({ left, top, width, height, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  const cam = clampTopLeftCamera(BED_QUILT_VIEW.tx, BED_QUILT_VIEW.ty, BED_QUILT_VIEW.scale);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left,
+        top,
+        width,
+        height,
+        overflow: "hidden",
+        mixBlendMode: "multiply",
+        opacity: clamp(opacity) * 0.56,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={mediaSrc("asleep.jpg")}
+        style={{
+          position: "absolute",
+          left: cam.tx - left,
+          top: cam.ty - top,
+          width: 1920 * cam.scale,
+          height: 1080 * cam.scale,
+          maxWidth: "none",
+          display: "block",
+          filter: "grayscale(0.2) brightness(1.56) contrast(0.95)",
+        }}
+      />
+    </div>
+  );
+};
+
+// ===========================================================================
+// Helper: stitched sleep-blue cloth band with hour divisions (s04, s08)
+// ===========================================================================
+const SleepBand: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Number of 1-hour blocks (e.g. 6.833 for 6h 50m). */
+  hours: number;
+  /** Progress 0..1 of drawing left-to-right. */
+  reveal: number;
+  /** Blur/fade right edge softly so no exact length is claimed (s08). */
+  softRight?: boolean;
+  opacity?: number;
+}> = ({ x, y, width, height, hours, reveal, softRight = false, opacity = 1 }) => {
+  const numWhole = Math.floor(hours);
+  const frac = hours - numWhole;
+  const totalBlocks = frac > 0.01 ? numWhole + 1 : numWhole;
+  const gap = Math.max(4, Math.round(height * 0.07));
+  const unitW = (width - gap * (totalBlocks - 1)) / hours;
+  const drawnUnits = hours * clamp(reveal);
+
+  const blocks: { bx: number; bw: number; i: number; show: number }[] = [];
+  let cursor = x;
+  let elapsed = 0;
+  for (let i = 0; i < totalBlocks; i++) {
+    const lenHrs = i < numWhole ? 1 : frac;
+    const bw = Math.max(10, unitW * lenHrs);
+    const localP = clamp((drawnUnits - elapsed) / Math.max(0.05, lenHrs));
+    blocks.push({ bx: cursor, bw, i, show: localP });
+    cursor += bw + gap;
+    elapsed += lenHrs;
+  }
+
+  const maskStyle: React.CSSProperties = softRight
+    ? {
+        WebkitMaskImage: "linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 68%, rgba(0,0,0,0) 99%)",
+        maskImage: "linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 68%, rgba(0,0,0,0) 99%)",
+      }
+    : {};
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        pointerEvents: "none",
+        ...maskStyle,
+      }}
+    >
+      {blocks.map(({ bx, bw, i, show }) => {
+        if (show <= 0.01) return null;
+        const r = Math.max(6, Math.round(height * 0.14));
+        return (
+          <div
+            key={i}
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: bx - x,
+              top: 0,
+              width: bw * easeOutCubic(show),
+              height,
+              borderRadius: r,
+              backgroundColor: PALETTE.quiltBlue,
+              border: `2px solid ${PALETTE.quiltBlueEdge}`,
+              boxShadow:
+                "inset 0 2px 8px rgba(180, 210, 255, 0.28), 0 4px 14px rgba(5, 12, 26, 0.42)",
+              overflow: "hidden",
+              backgroundImage:
+                "repeating-linear-gradient(0deg, rgba(255,255,255,0.055) 0px, rgba(255,255,255,0.055) 1px, transparent 1px, transparent 5px), repeating-linear-gradient(90deg, rgba(20,38,78,0.07) 0px, rgba(20,38,78,0.07) 1px, transparent 1px, transparent 5px)",
+            }}
+          >
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                inset: 7,
+                borderRadius: Math.max(3, r - 4),
+                border: `2px dashed ${PALETTE.quiltBlueStitch}`,
+              }}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// ===========================================================================
+// Helper: choice pill row used in s05 and s06_hold (shared so zero jump!)
+// ===========================================================================
+const CHOICE_LABELS = ["All of it", "None of it", "Something in between"] as const;
+
+const ChoiceRow: React.FC<{ opacities: [number, number, number]; y?: number }> = ({
+  opacities,
+  y = 922,
+}) => {
+  const pillW = 490;
+  const pillH = 86;
+  const gap = 46;
+  const startX = (1920 - (pillW * 3 + gap * 2)) / 2;
+  return (
+    <>
+      {CHOICE_LABELS.map((txt, i) => {
+        const op = clamp(opacities[i]);
+        if (op <= 0.01) return null;
+        return (
+          <div
+            key={txt}
+            style={{
+              position: "absolute",
+              left: startX + i * (pillW + gap),
+              top: y,
+              width: pillW,
+              height: pillH,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 18,
+              backgroundColor: "rgba(18, 30, 58, 0.86)",
+              border: `2.5px solid rgba(244, 233, 211, 0.56)`,
+              boxShadow: "0 8px 24px rgba(6, 12, 28, 0.38)",
+              fontFamily: FONT_SANS,
+              fontSize: 42,
+              fontWeight: 600,
+              color: PALETTE.inkLight,
+              opacity: op,
+              transform: `translateY(${(1 - easeOutCubic(op)) * 14}px)`,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {txt}
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
+// ===========================================================================
+// s01 — Hook: dark bedroom, alarm shakes, drags herself up, pan to window
+// ===========================================================================
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fAlarm = at("alarm goes off");
+  const fUp = at("drags herself up");
+  const fNotMorning = at("not a morning person");
+  const fBell = at("school bell");
+
+  // Camera: slow drift in toward the clock, then after waking shift toward her window (clamped!)
+  const driftClock = easeInOutCubic(progress(frame, 0, fUp));
+  const moveWin = easeInOutCubic(progress(frame, fNotMorning - 8, fBell + 20));
+  const rawScale = lerp(lerp(1.02, 1.15, driftClock), 1.38, moveWin);
+  const rawX = lerp(lerp(0, 120, driftClock), -280, moveWin);
+  const rawY = lerp(lerp(0, 26, driftClock), 95, moveWin);
+  const cam = clampCenterCamera(rawX, rawY, rawScale);
+  const camScale = cam.scale;
+  const camX = cam.tx;
+  const camY = cam.ty;
+
+  // Alarm shakes hard on "alarm goes off" until she sits up
+  const ringing = frame >= fAlarm && frame < fUp + 2;
+  const shakeX = ringing ? Math.sin(frame * 2.7) * 9 : 0;
+  const shakeY = ringing ? Math.cos(frame * 3.4) * 5 : 0;
+  const arcPulse = ringing ? (frame - fAlarm) % 14 : 0;
+  const arcOp = ringing ? Math.max(0, 1 - arcPulse / 14) : 0;
+
+  // Swap from asleep.jpg to up.jpg in 6 frames on "drags herself up"
+  const upMix = clamp(progress(frame, fUp, 6));
+
+  // Subtle dawn tint appearing faintly through the window on "school bell"
+  const winTint = easeOutCubic(progress(frame, fNotMorning, 70)) * 0.16;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.nightSkyOverlay, overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "center",
+          transform: `translate(${camX}px, ${camY}px) scale(${camScale})`,
+        }}
+      >
+        <Img
+          src={mediaSrc("asleep.jpg")}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: 1920,
+            height: 1080,
+            transform: ringing ? `translate(${shakeX * 0.25}px, ${shakeY * 0.25}px)` : undefined,
+          }}
+        />
+        {upMix > 0.005 ? (
+          <Img
+            src={mediaSrc("up.jpg")}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: 1920,
+              height: 1080,
+              opacity: upMix,
+            }}
+          />
+        ) : null}
+
+        {/* Alarm clock hands (6:17) locked to painted face; shake with clock when ringing */}
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <BedroomAlarmClockHands
+            minutes={toMin(6, 17)}
+            shakeX={ringing ? shakeX * 0.25 : 0}
+            shakeY={ringing ? shakeY * 0.25 : 0}
+          />
+          {winTint > 0.005 ? (
+            <BedroomWindowDawnLight opacity={winTint} clipId="s01-dawn-panes" />
+          ) : null}
+        </svg>
+
+        {/* Alarm clock ring shake & two short sound arcs */}
+        {ringing ? (
+          <svg
+            data-background="true"
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <g transform={`translate(${BEDROOM_GEO.clockCx + shakeX} ${BEDROOM_GEO.clockCy + shakeY})`}>
+              {/* Inner crisp ring flash around clock rim */}
+              <circle cx={0} cy={0} r={44} fill="none" stroke={PALETTE.litGold} strokeWidth={4} opacity={0.65} />
+              {/* Left & right sound arcs */}
+              {[0, 1].map((j) => {
+                const r = 64 + j * 24 + arcPulse * 1.4;
+                const op = arcOp * (j === 0 ? 0.95 : 0.6);
+                return (
+                  <g key={j} opacity={op}>
+                    <path
+                      d={`M ${-r * 0.72} ${-r * 0.72} A ${r} ${r} 0 0 1 ${-r * 0.15} ${-r * 0.98}`}
+                      fill="none"
+                      stroke={PALETTE.litGold}
+                      strokeWidth={5.5}
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d={`M ${r * 0.15} ${-r * 0.98} A ${r} ${r} 0 0 1 ${r * 0.72} ${-r * 0.72}`}
+                      fill="none"
+                      stroke={PALETTE.litGold}
+                      strokeWidth={5.5}
+                      strokeLinecap="round"
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
+        ) : null}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// title_card — shared engine BrandTitle
+// ===========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+// s02 — One bedroom shrinks into her window on the brick wall.
+// All windows but hers stay DARK. On "everyone else" a soft glow passes behind
+// each dark pane, one after another.
+// ===========================================================================
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const fSoc = at("Sociology");
+  const fEveryone = at("everyone else");
+
+  // Shrink up.jpg cleanly (100% opaque, carrying the real painted white window frame!) into her window
+  const shrink = easeInOutCubic(progress(frame, 8, 62));
+  const her = getHerWindowRect();
+  // After landing at frame 70, cross-fade ONLY the interior up.jpg -> wa_her.png while frame stays locked
+  const showShrinkLayer = frame < 82;
+  const settleOp = 1 - easeInOutCubic(progress(frame, 70, 12));
+
+  // Wall fades in right beneath as her bedroom shrinks
+  const wallOp = easeOutCubic(progress(frame, 10, 26));
+
+  // Only HER window is lit; every other window stays dark!
+  const litAmounts = WINDOWS_2016.map((win) => (win.isHer ? 1 : 0));
+
+  // Hold the surrounding brick wall and 11 other dark windows behind a soft night veil
+  // around her lit room, then steadily open outward across "scientific study... patterns across many people"
+  const herCx = her.x + her.w / 2;
+  const herCy = her.y + her.h / 2;
+  const revealStart = 78;
+  const revealEnd = Math.max(revealStart + 100, fEveryone - 18); // ~f246
+  const revealP = clamp(progress(frame, revealStart, revealEnd - revealStart));
+  const revealInnerR = lerp(145, 920, revealP);
+  const revealOuterR = revealInnerR + 140;
+  const revealVeilOp = fadeOut(frame, revealEnd - 12, 20);
+
+  // On "everyone else", a soft glow passes behind each dark pane, one after another
+  const waveStart = Math.max(84, revealEnd - 4);
+  const waveEnd = Math.max(waveStart + 48, durationInFrames - 8);
+  const pulseWave =
+    frame >= waveStart && frame <= waveEnd + 8
+      ? progress(frame, waveStart, Math.max(1, waveEnd - waveStart)) * 13.4
+      : -1;
+
+  const nightAlpha = 0.7;
+  const socOp = fadeIn(frame, fSoc, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.nightSkyOverlay, overflow: "hidden" }}>
+      <SkyBackdrop nightAlphaOverride={nightAlpha} />
+
+      <BrickHouseWall
+        x={SINGLE_WALL.x}
+        y={SINGLE_WALL.y}
+        width={SINGLE_WALL.w}
+        colXs={SINGLE_WALL.colXs}
+        rowYs={SINGLE_WALL.rowYs}
+        winW={SINGLE_WALL.winW}
+        windows={WINDOWS_2016}
+        litAmounts={litAmounts}
+        nightAlpha={nightAlpha}
+        highlightHer={shrink > 0.65 && frame < fEveryone - 10 ? 0.75 * fadeOut(frame, fEveryone - 30, 18) : 0}
+        pulseWave={pulseWave}
+        opacity={wallOp}
+        absoluteWindows
+      />
+
+      {/* Soft outward night reveal centered on her window — opens the wall to show all 12 bedrooms */}
+      {revealVeilOp > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: PALETTE.nightSkyOverlay,
+            opacity: revealVeilOp * 0.96,
+            WebkitMaskImage: `radial-gradient(circle at ${herCx}px ${herCy}px, rgba(0,0,0,0) ${revealInnerR}px, rgba(0,0,0,1) ${revealOuterR}px)`,
+            maskImage: `radial-gradient(circle at ${herCx}px ${herCy}px, rgba(0,0,0,0) ${revealInnerR}px, rgba(0,0,0,1) ${revealOuterR}px)`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* 100%-opaque bedroom carrying the white painted window frame into her exact window, with 6:17 clock hands locked */}
+      {showShrinkLayer ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: settleOp }}>
+          <FramedRoomShrink her={her} shrink={shrink} maskId="s02-her-frame">
+            <svg
+              width="100%"
+              height="100%"
+              viewBox="0 0 1920 1080"
+              preserveAspectRatio="xMidYMid slice"
+              style={{ display: "block" }}
+            >
+              <SvgImg href={mediaSrc("up.jpg")} x={0} y={0} width={1920} height={1080} />
+              <BedroomAlarmClockHands minutes={toMin(6, 17)} />
+            </svg>
+          </FramedRoomShrink>
+        </div>
+      ) : null}
+
+      {/* "Sociology" on quiet dark sky at lower right, outside the brick edge (x=1526..1824) */}
+      <QuietLabel x={1820} y={840} align="right" fontSize={48} opacity={socOp} weight={700}>
+        Sociology
+      </QuietLabel>
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s03 — 2016 single wall: starts at 5:30, dark, morning runs FORWARD ONLY
+// to 6:24 with >= 1.5 s (2.2 s) holding half the windows lit!
+// ===========================================================================
+const s03: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fSpring = at("spring");
+  const fMonitors = at("wrist monitors");
+  const fStarts = at("Schools started at");
+  const fEach = at("each window is a student");
+  const fLights = at("lights up");
+  const fMadeUp = at("made up");
+
+  // Starts strictly at 5:30, dark, NEVER runs backward!
+  // Reach 6:24 early enough (f618 of 686) to hold half the windows lit for > 2.2 seconds!
+  const runStart = Math.max(300, fLights - 4);
+  const runEnd = Math.min(durationInFrames - 60, 622);
+  const runP = clamp(progress(frame, runStart, Math.max(1, runEnd - runStart)));
+  const clockMin = frame < runStart ? toMin(5, 30) : lerp(toMin(5, 30), toMin(6, 24), runP);
+
+  // Two gentle pane glow waves while waiting at 5:30 so each 4s stretch stays alive visually:
+  // (1) on "wrist monitors", (2) on "each window is a student"
+  const wave1Start = Math.max(110, fMonitors - 12);
+  const wave1End = wave1Start + 96;
+  const wave2Start = Math.max(wave1End + 16, fEach - 10);
+  const wave2End = Math.max(wave2Start + 44, runStart - 4);
+  const pulseWave =
+    frame >= wave1Start && frame <= wave1End + 10
+      ? progress(frame, wave1Start, Math.max(1, wave1End - wave1Start)) * 13.4
+      : frame >= wave2Start && frame <= wave2End + 10
+        ? progress(frame, wave2Start, Math.max(1, wave2End - wave2Start)) * 13.4
+        : -1;
+
+  // All 12 windows dark at 5:30, lighting one at a time forward only
+  const minPerFrame = (toMin(6, 24) - toMin(5, 30)) / Math.max(1, runEnd - runStart);
+  const litAmounts = WINDOWS_2016.map((win) =>
+    frame < runStart ? 0 : windowLitAmount(win.wakeMin, clockMin, minPerFrame)
+  );
+
+  // Count lit windows directly from the rendered array (strictly truthful!)
+  const displayedAwake = litAmounts.filter((v) => v >= 0.5).length;
+
+  const nightAlpha = nightOverlayOpacity(clockMin);
+  const yearOp = fadeIn(frame, fSpring, 12);
+  const clockOp = fadeIn(frame, 6, 16);
+  const startsLabelOp = fadeIn(frame, fStarts, 12);
+  const counterOp = fadeIn(frame, runStart - 6, 14);
+  const madeUpOp = fadeIn(frame, fMadeUp - 6, 14);
+  const hit624 = frame >= runEnd - 6;
+  const label624Op = fadeIn(frame, runEnd - 6, 10);
+
+  // Gentle cue on her window when 6:17 lights up
+  const herWin = WINDOWS_2016[5];
+  const herHighlight =
+    frame >= runStart && clockMin >= herWin.wakeMin && clockMin < toMin(6, 24) + 1
+      ? 0.85 * fadeIn(frame, runStart, 8)
+      : 0;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.nightSkyOverlay, overflow: "hidden" }}>
+      <SkyBackdrop clockMin={clockMin} />
+
+      <BrickHouseWall
+        x={SINGLE_WALL.x}
+        y={SINGLE_WALL.y}
+        width={SINGLE_WALL.w}
+        colXs={SINGLE_WALL.colXs}
+        rowYs={SINGLE_WALL.rowYs}
+        winW={SINGLE_WALL.winW}
+        windows={WINDOWS_2016}
+        litAmounts={litAmounts}
+        nightAlpha={nightAlpha}
+        counterName={frame >= runStart - 6 ? "wa" : undefined}
+        highlightHer={herHighlight}
+        pulseWave={pulseWave}
+        absoluteWindows
+      />
+
+      {/* Plain cream clock left of wall (NO amber arc, NO target ring) */}
+      <WallClock
+        cx={SINGLE_WALL.clockCx}
+        cy={SINGLE_WALL.clockCy}
+        size={SINGLE_WALL.clockSize}
+        minutes={clockMin}
+        opacity={clockOp}
+      />
+
+      {/* "6:24" directly under clock when clock reaches & stands at 6:24 */}
+      {hit624 ? (
+        <QuietLabel
+          x={228}
+          y={SINGLE_WALL.clockCy + SINGLE_WALL.clockSize / 2 + 16}
+          align="center"
+          fontSize={46}
+          weight={700}
+          color={PALETTE.litGold}
+          opacity={label624Op}
+          fixedNumberReason="study median wake time"
+        >
+          6:24
+        </QuietLabel>
+      ) : null}
+
+      {/* Running counter below clock: largest text of s03 (64 px number, 46 px words) */}
+      {counterOp > 0.01 ? (
+        <CounterLabel
+          x={228}
+          y={438}
+          counterName="wa"
+          count={displayedAwake}
+          total={12}
+          suffix="awake"
+          align="center"
+          fontSize={46}
+          numberFontSize={64}
+          stacked
+          opacity={counterOp}
+          scrim={false}
+        />
+      ) : null}
+
+      {/* Right quiet sky labels (x = 1560..1824, well clear of brick right edge 1526) */}
+      <QuietLabel
+        x={1820}
+        y={165}
+        align="right"
+        fontSize={46}
+        weight={700}
+        opacity={yearOp}
+        fixedNumberReason="school year"
+      >
+        2016
+      </QuietLabel>
+
+      {startsLabelOp > 0.01 ? (
+        <div
+          data-fixed-number="school start bell time"
+          style={{
+            position: "absolute",
+            right: 100,
+            top: 264,
+            textAlign: "right",
+            fontFamily: FONT_SANS,
+            fontSize: 42,
+            fontWeight: 600,
+            lineHeight: 1.18,
+            color: PALETTE.inkLight,
+            textShadow: PALETTE.labelShadow,
+            opacity: startsLabelOp,
+          }}
+        >
+          <div>School starts</div>
+          <div style={{ color: PALETTE.litGold }}>7:50</div>
+        </div>
+      ) : null}
+
+      {/* Clear sky centered between the two chimneys (x=502..1425, above flat roof y=140) */}
+      <QuietLabel
+        x={960}
+        y={66}
+        align="center"
+        fontSize={38}
+        weight={500}
+        color="rgba(250, 245, 235, 0.94)"
+        opacity={madeUpOp}
+      >
+        Made-up times, real halfway point
+      </QuietLabel>
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s04 — Her bedroom at night: moon in clear sky inside upper pane,
+// 6h 50m sleep quilt band + "One block, one hour",
+// soft 8-frame switch to awake.jpg on "Going to bed earlier",
+// alarm clock hands moving on through late evening.
+// ===========================================================================
+const s04: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const fHours = at("hours and");
+  const fBed = at("Going to bed earlier");
+
+  // Slow gentle drift in on bedroom
+  const camScale = lerp(1.0, 1.045, easeInOutCubic(progress(frame, 0, durationInFrames)));
+
+  // Alarm clock hands move smoothly through late evening (10:15 -> 11:55)
+  const eveningMin = lerp(toMin(10, 15), toMin(11, 55), easeInOutCubic(progress(frame, 0, durationInFrames)));
+
+  // Soft 8-frame switch from asleep.jpg to awake.jpg on "Going to bed earlier"
+  const awakeMix = clamp(progress(frame, fBed, 8));
+
+  // Moonlight patch drifting slowly left across the floor from the window
+  const moonFloorP = easeInOutCubic(progress(frame, 0, durationInFrames - 20));
+  const floorX = lerp(1120, 460, moonFloorP);
+
+  // Moon moves slowly across the CLEAR SKY inside the upper window pane ONLY (never touching sash, top, or curtains!)
+  const moonT = clamp(progress(frame, 0, durationInFrames));
+  const mx = lerp(1558, 1375, moonT);
+  const my = 96 - Math.sin(moonT * Math.PI) * 34; // spans y=62..96, far inside upper pane (y=0..188)
+
+  // Quilt band along foot of frame: 6 hours 50 minutes (6.833 hours)
+  const bandReveal = easeInOutCubic(progress(frame, fHours - 14, 96));
+  const labelOp = fadeIn(frame, fHours - 18, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.nightSkyOverlay, overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "45% 50%",
+          transform: `scale(${camScale})`,
+        }}
+      >
+        <Img src={mediaSrc("asleep.jpg")} style={{ width: 1920, height: 1080, display: "block" }} />
+        {awakeMix > 0.005 ? (
+          <Img
+            src={mediaSrc("awake.jpg")}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: 1920,
+              height: 1080,
+              display: "block",
+              opacity: awakeMix,
+            }}
+          />
+        ) : null}
+
+        {/* Alarm clock hands (late evening moving forward) + Moon strictly inside upper window sky pane */}
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <clipPath id="s04-upper-pane">
+              <path d={BEDROOM_GEO.upperPanePath} />
+            </clipPath>
+          </defs>
+          <g clipPath="url(#s04-upper-pane)">
+            <g transform={`translate(${mx} ${my})`} opacity={0.94}>
+              <circle cx={0} cy={0} r={20} fill="#F2EAD4" />
+              <circle cx={7.5} cy={-3.5} r={17.5} fill="#213A66" />
+            </g>
+          </g>
+          <BedroomAlarmClockHands minutes={eveningMin} />
+        </svg>
+
+        {/* Soft pale moonlight patch moving left across the floor/bedfoot */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: floorX,
+            top: 560,
+            width: 390,
+            height: 280,
+            background: "linear-gradient(115deg, rgba(210, 228, 255, 0.24) 0%, rgba(190, 215, 250, 0.06) 75%, transparent 100%)",
+            transform: "skewX(-24deg)",
+            borderRadius: 40,
+            filter: "blur(10px)",
+            mixBlendMode: "screen",
+            pointerEvents: "none",
+          }}
+        />
+      </div>
+
+      {/* Sleep-blue cloth band (#4A6FC4 with lighter stitched edge), 90 px high: 6 hours + 5/6 */}
+      <SleepBand
+        x={120}
+        y={900}
+        width={1680}
+        height={90}
+        hours={6 + 50 / 60}
+        reveal={bandReveal}
+      />
+
+      {/* Soft dark gradient behind the labels above the bright sleep band */}
+      {labelOp > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: 800,
+            height: 98,
+            background: "linear-gradient(to top, rgba(8, 16, 36, 0.55) 0%, rgba(8, 16, 36, 0) 100%)",
+            opacity: labelOp,
+          }}
+        />
+      ) : null}
+
+      <QuietLabel x={120} y={824} fontSize={44} opacity={labelOp} weight={600} scrim scrimBg="rgba(10, 18, 36, 0.92)">
+        Median school-night sleep
+      </QuietLabel>
+      <QuietLabel
+        x={980}
+        y={824}
+        align="center"
+        fontSize={42}
+        opacity={labelOp}
+        weight={500}
+        scrim
+        scrimBg="rgba(10, 18, 36, 0.92)"
+      >
+        One block, one hour
+      </QuietLabel>
+      <QuietLabel
+        x={1800}
+        y={824}
+        align="right"
+        fontSize={44}
+        opacity={labelOp}
+        weight={700}
+        color={PALETTE.inkLight}
+        scrim
+        scrimBg="rgba(10, 18, 36, 0.92)"
+        fixedNumberReason="study median sleep length"
+      >
+        6 hours 50 minutes
+      </QuietLabel>
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s05 — Grounded school (1000 px, foot at y 1070) sweeps 7:50 -> 8:45;
+// 55 sewn cream patches arrive beside it, then carry over onto her bed (1.9x)!
+// ===========================================================================
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const fMove = at("bell moved to", { end: true });
+  const fExtra = at("extra minutes", { end: true });
+  const fSame = at("same classes");
+  const fHow = at("How much");
+  const fAll = at("All of it");
+  const fNone = at("none of it");
+  const fMid = at("something in between");
+
+  // Clock hands sweep 7:50 -> 8:45 starting on "bell moved to"
+  // Linear pace so patches lay out steadily ("one patch, one minute") without jumping
+  const sweepEnd = Math.max(fMove + 50, fExtra);
+  const sweepP = clamp(progress(frame, fMove, sweepEnd - fMove));
+  const schoolMin = lerp(toMin(7, 50), toMin(8, 45), sweepP);
+
+  // On "How much": cross-fade sky+school -> 1.9x asleep.jpg bed; carry the sewn quilt onto her blanket!
+  const toBed = easeInOutCubic(progress(frame, fHow, 34));
+  const schoolX = lerp(36, -680, toBed);
+  const schoolW = 1000;
+  const schoolH = Math.round((schoolW * SCHOOL_GEO.natH) / SCHOOL_GEO.natW);
+  const schoolY = Math.round(1070 - schoolH * SCHOOL_GEO.footNormY);
+
+  // Patches lay down one per minute during sweep (0..55), sewn edge-to-edge (gap=0)
+  const laidFloat = sweepP * QUILT_TOTAL;
+  const laidCount = Math.round(clamp(sweepP) * QUILT_TOTAL);
+  const checkWave = progress(frame, fSame - 10, 48);
+
+  // Interpolate quilt from right beside the grounded school -> ON her blanket (11 x 5 @ 100 px)
+  const patchSize = lerp(66, BED_QUILT_VIEW.patchSize, toBed);
+  const quiltW = QUILT_COLS * patchSize;
+  const quiltH = QUILT_ROWS * patchSize;
+  const quiltLeft = lerp(1086, BED_QUILT_VIEW.quiltLeft, toBed);
+  const quiltTop = lerp(552, BED_QUILT_VIEW.quiltTop, toBed);
+  const rects = quiltRects(quiltLeft, quiltTop, patchSize, 0);
+
+  const l750Op = fadeIn(frame, 8, 12) * fadeOut(frame, fMove, 10);
+  const l845Op = fadeIn(frame, fMove + 8, 12) * fadeOut(frame, fHow, 10);
+  const minsOp = fadeIn(frame, fMove + 10, 12);
+  const keyOp = fadeIn(frame, fExtra - 20, 12) * fadeOut(frame, fHow, 10);
+  const qOp = fadeIn(frame, fHow + 22, 12);
+
+  // Classroom lights turn on progressively across the schoolhouse during "same classes"
+  const litClassrooms = easeInOutCubic(progress(frame, fExtra + 8, Math.max(1, fHow - fExtra - 12)));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.nightSkyOverlay, overflow: "hidden" }}>
+      {/* Sky + grounded schoolhouse (cross-fades smoothly into her bedroom on "How much") */}
+      <div data-background="true" style={{ position: "absolute", inset: 0, opacity: 1 - toBed }}>
+        <SkyBackdrop clockMin={toMin(7, 30)} />
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "linear-gradient(to bottom, rgba(16, 30, 58, 0.34) 0%, rgba(16, 30, 58, 0.14) 55%, rgba(16, 30, 58, 0.28) 100%)",
+          }}
+        />
+        <SchoolFigure
+          x={schoolX}
+          y={schoolY}
+          width={schoolW}
+          minutes={schoolMin}
+          litClassrooms={litClassrooms}
+          groundedShadow
+        />
+      </div>
+
+      {/* 1.9x enlarged asleep.jpg bed background fading in beneath the carried quilt */}
+      <BedQuiltBackdrop opacity={toBed} />
+
+      {/* School start time labels above the grounded school */}
+      <QuietLabel
+        x={536}
+        y={404}
+        align="center"
+        fontSize={46}
+        weight={700}
+        opacity={l750Op}
+        scrim
+        fixedNumberReason="school start bell time"
+      >
+        School starts 7:50
+      </QuietLabel>
+      <QuietLabel
+        x={536}
+        y={404}
+        align="center"
+        fontSize={46}
+        weight={700}
+        color={PALETTE.litGold}
+        opacity={l845Op}
+        scrim
+        fixedNumberReason="new school start bell time"
+      >
+        School starts 8:45
+      </QuietLabel>
+
+      {/* 55 sewn cream cloth patches (11 x 5, edge to edge, 3 close cream tones). */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+        }}
+      >
+        {rects.map(({ x, y, size, idx }) => {
+          if (idx >= laidCount) return null;
+          const enter = clamp((laidFloat - idx) / 1.2 + 0.35);
+          const waveBoost = checkWave > 0 && checkWave < 1 ? Math.max(0, 1 - Math.abs(checkWave * 55 - idx) / 4) : 0;
+          return (
+            <QuiltPatch
+              key={idx}
+              x={x}
+              y={y}
+              size={size}
+              blueAmount={0}
+              toneIdx={patchTone(idx)}
+              sewn
+              opacity={easeOutCubic(enter)}
+              scale={lerp(0.6, 1, easeOutCubic(enter)) + waveBoost * 0.05}
+              countedAttr="pool"
+            />
+          );
+        })}
+        {/* Multiply blanket shading over the quilt as it lands on her bed */}
+        <QuiltBlanketShade
+          left={quiltLeft}
+          top={quiltTop}
+          width={quiltW}
+          height={quiltH}
+          opacity={toBed}
+        />
+      </div>
+
+      {/* "55 minutes" counter climbs strictly with laid cream patches */}
+      {minsOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1086,
+            top: 474,
+            fontFamily: FONT_SANS,
+            fontSize: 48,
+            fontWeight: 700,
+            color: PALETTE.inkLight,
+            textShadow: PALETTE.labelShadow,
+            opacity: minsOp * fadeOut(frame, fHow, 10),
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span data-counter="pool" style={{ color: PALETTE.litGold }}>
+            {laidCount}
+          </span>
+          {" minutes"}
+        </div>
+      ) : null}
+
+      <QuietLabel
+        x={1086}
+        y={906}
+        fontSize={42}
+        opacity={keyOp}
+        weight={500}
+        scrim
+      >
+        One patch, one minute
+      </QuietLabel>
+
+      {/* Question mark centered above the quilt on her bed */}
+      <QuietLabel
+        x={BED_QUILT_VIEW.quiltLeft + (QUILT_COLS * BED_QUILT_VIEW.patchSize) / 2}
+        y={204}
+        align="center"
+        fontSize={78}
+        weight={700}
+        color={PALETTE.litGold}
+        opacity={qOp}
+      >
+        ?
+      </QuietLabel>
+
+      {/* Three choices in one row below the quilt (y around 922) */}
+      <ChoiceRow
+        opacities={[
+          fadeIn(frame, fAll, 10),
+          fadeIn(frame, fNone, 10),
+          fadeIn(frame, fMid, 10),
+        ]}
+        y={922}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s06_hold — Silent 5-second hold: exact same quilt on her bed + CountdownRing
+// ===========================================================================
+const s06_hold: React.FC = () => {
+  const patchSize = BED_QUILT_VIEW.patchSize;
+  const quiltW = QUILT_COLS * patchSize;
+  const quiltH = QUILT_ROWS * patchSize;
+  const rects = quiltRects(BED_QUILT_VIEW.quiltLeft, BED_QUILT_VIEW.quiltTop, patchSize, 0);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.nightSkyOverlay, overflow: "hidden" }}>
+      <BedQuiltBackdrop opacity={1} />
+
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+        }}
+      >
+        {rects.map(({ x, y, size, idx }) => (
+          <QuiltPatch
+            key={idx}
+            x={x}
+            y={y}
+            size={size}
+            blueAmount={0}
+            toneIdx={patchTone(idx)}
+            sewn
+          />
+        ))}
+        <QuiltBlanketShade
+          left={BED_QUILT_VIEW.quiltLeft}
+          top={BED_QUILT_VIEW.quiltTop}
+          width={quiltW}
+          height={quiltH}
+          opacity={1}
+        />
+      </div>
+
+      <QuietLabel
+        x={BED_QUILT_VIEW.quiltLeft + quiltW / 2}
+        y={204}
+        align="center"
+        fontSize={78}
+        weight={700}
+        color={PALETTE.litGold}
+      >
+        ?
+      </QuietLabel>
+
+      <ChoiceRow opacities={[1, 1, 1]} y={922} />
+
+      <CountdownRing size={74} strokeWidth={6} color={PALETTE.inkLight} />
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s07 — THE SHOT THAT CARRIES THE IDEA:
+// 1. Keep "?" and three choices until "Something in between" is spoken;
+//    only then do they go and the counter appears as 34 of 55 turn sleep blue.
+// 2. Two brick house walls side by side: clock runs 5:30 -> holds 1.67s at 6:24
+//    -> holds 1.67s at 7:08 (labels strictly while clock stands!).
+// 3. Houses fade back; two long bands of sleep cloth (2016 = 410 min,
+//    2017 = 444 min, +10 min soft start, +44 min crisp end); extra end glows once.
+// ===========================================================================
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const fMidEnd = at("Something in between", { end: true }); // ~f36
+  const fRoseEnd = at("rose by", { end: true }); // ~f116
+  const fSide = at("Put the two years side by side"); // ~f166
+  const fRun = at("same morning run"); // ~f233
+  const fExtraSleep = at("extra sleep"); // ~f651
+  const fMorningEnd = at("in the morning", { end: true }); // ~f691
+
+  // Phase A: Keep "?" and 3 choices until "Something in between" finishes (~f36);
+  // only then fade them out, show the counter, and turn 34 patches sleep-blue!
+  const choicesExit = fadeOut(frame, fMidEnd, 10);
+  const counterEnter = fadeIn(frame, fMidEnd + 6, 10);
+  const blueStart = fMidEnd + 8; // ~f44
+  const blueEnd = Math.min(fSide - 10, fRoseEnd + 36); // ~f152 (3.6 s for 34 patches)
+  const blueP = clamp(progress(frame, blueStart, Math.max(1, blueEnd - blueStart)));
+  const blueCount = Math.round(blueP * 34);
+  const quiltExit = easeInOutCubic(progress(frame, fSide, 26));
+  const showQuilt = quiltExit < 0.995;
+
+  const patchSize = BED_QUILT_VIEW.patchSize;
+  const quiltW = QUILT_COLS * patchSize;
+  const quiltH = QUILT_ROWS * patchSize;
+  const rects = quiltRects(BED_QUILT_VIEW.quiltLeft, BED_QUILT_VIEW.quiltTop, patchSize, 0);
+
+  // Phase B: Two brick house walls under one sky and one clock (NO amber arc/ring)
+  const wallsEnter = easeOutCubic(progress(frame, fSide + 8, 28));
+  // Explicit exact frame windows so BOTH 6:24 and 7:08 stand strictly for 50 frames (1.67 s > 1.5 s)!
+  const t624Reach = 355; // 11.83 s
+  const t624Leave = 405; // 13.50 s  (50 f = 1.67 s hold!)
+  const t708Reach = 468; // 15.60 s
+  const t708Leave = 518; // 17.27 s  (50 f = 1.67 s hold!)
+  const wallsFadeOutStart = 518;
+  const wallsExit = easeInOutCubic(progress(frame, wallsFadeOutStart, 26));
+  const showWalls = wallsEnter > 0.005 && wallsExit < 0.995;
+  const wallsOp = wallsEnter * (1 - wallsExit);
+  const wallRiseY = (1 - wallsEnter) * 140;
+
+  // Piecewise clock time with exact 1.67-second holds at 6:24 and 7:08
+  let clockMin = toMin(5, 30);
+  if (frame >= fRun && frame < t624Reach) {
+    clockMin = lerp(toMin(5, 30), toMin(6, 24), progress(frame, fRun, Math.max(1, t624Reach - fRun)));
+  } else if (frame >= t624Reach && frame < t624Leave) {
+    clockMin = toMin(6, 24);
+  } else if (frame >= t624Leave && frame < t708Reach) {
+    clockMin = lerp(toMin(6, 24), toMin(7, 8), progress(frame, t624Leave, Math.max(1, t708Reach - t624Leave)));
+  } else if (frame >= t708Reach && frame < t708Leave) {
+    clockMin = toMin(7, 8);
+  } else if (frame >= t708Leave) {
+    clockMin = lerp(toMin(7, 8), toMin(7, 18), progress(frame, t708Leave, 26));
+  }
+
+  // Labels "6:24" and "7:08" show STRICTLY while clock stands at that time, gone when clock moves on!
+  const show624 = frame >= t624Reach && frame < t624Leave ? fadeIn(frame, t624Reach, 6) * fadeOut(frame, t624Leave - 6, 6) : 0;
+  const show708 = frame >= t708Reach && frame < t708Leave ? fadeIn(frame, t708Reach, 6) * fadeOut(frame, t708Leave - 6, 6) : 0;
+  const madeUpOp = wallsOp * fadeIn(frame, fRun + 4, 14) * (1 - Math.max(show624, show708));
+
+  const nightAlpha = showWalls
+    ? lerp(0.72, nightOverlayOpacity(clockMin), wallsEnter * (1 - wallsExit))
+    : 0.72;
+  const litA = WINDOWS_2016.map((w) => windowLitAmount(w.wakeMin, clockMin, 0.35));
+  const litB = WINDOWS_2017.map((w) => windowLitAmount(w.wakeMin, clockMin, 0.35));
+
+  const countA = litA.filter((v) => v >= 0.5).length;
+  const countB = litB.filter((v) => v >= 0.5).length;
+
+  // Phase C: Two long bands of sleep cloth in the night sky (exact shared geometry with s08!)
+  const bandsStart = wallsFadeOutStart + 12; // ~f530
+  const bandsOp = fadeIn(frame, bandsStart, 22);
+  const bandsReveal = easeInOutCubic(progress(frame, bandsStart, 62));
+  const b2016X = SLEEP_BANDS.school2016StartX;
+  const b2016W = SLEEP_BANDS.school2016Min * SLEEP_BANDS.scalePxPerMin; // 410 * 3.2 = 1312 px
+  const b2017X = b2016X + SLEEP_BANDS.school2017StartDelayMin * SLEEP_BANDS.scalePxPerMin; // +32 px
+  const b2017W = SLEEP_BANDS.school2017Min * SLEEP_BANDS.scalePxPerMin; // 444 * 3.2 = 1421 px
+  const oldEndScreenX = b2016X + b2016W; // 1590 px
+  // One-time warm morning glow over the extra end chunk [1590..1731] on "in the morning"
+  const glowWindow = progress(frame, fExtraSleep, Math.max(1, fMorningEnd - fExtraSleep + 14));
+  const extraGlow = glowWindow > 0 && glowWindow < 1 ? Math.sin(clamp(glowWindow) * Math.PI) : 0;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.nightSkyOverlay, overflow: "hidden" }}>
+      <SkyBackdrop clockMin={showWalls ? clockMin : toMin(5, 30)} nightAlphaOverride={nightAlpha} />
+
+      {/* Phase A: 55-patch quilt on her 1.9x bed */}
+      {showQuilt ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: 1 - quiltExit,
+          }}
+        >
+          <BedQuiltBackdrop opacity={1} />
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+            }}
+          >
+            {rects.map(({ x, y, size, idx }) => {
+              const isBlue = idx < blueCount;
+              return (
+                <QuiltPatch
+                  key={idx}
+                  x={x}
+                  y={y}
+                  size={size}
+                  blueAmount={isBlue ? 1 : 0}
+                  toneIdx={patchTone(idx)}
+                  sewn
+                  countedAttr={frame >= fMidEnd + 6 ? (isBlue ? "mins" : "mins-rest") : undefined}
+                />
+              );
+            })}
+            <QuiltBlanketShade
+              left={BED_QUILT_VIEW.quiltLeft}
+              top={BED_QUILT_VIEW.quiltTop}
+              width={quiltW}
+              height={quiltH}
+              opacity={1}
+            />
+          </div>
+
+          {/* "?" and the three choices remain until "Something in between" is spoken */}
+          {choicesExit > 0.01 ? (
+            <>
+              <QuietLabel
+                x={BED_QUILT_VIEW.quiltLeft + quiltW / 2}
+                y={204}
+                align="center"
+                fontSize={78}
+                weight={700}
+                color={PALETTE.litGold}
+                opacity={choicesExit * (1 - quiltExit)}
+              >
+                ?
+              </QuietLabel>
+              <ChoiceRow opacities={[choicesExit * (1 - quiltExit), choicesExit * (1 - quiltExit), choicesExit * (1 - quiltExit)]} y={922} />
+            </>
+          ) : null}
+
+          {/* Only after "?" and choices go do the counter and patch key appear */}
+          {counterEnter > 0.01 ? (
+            <>
+              <CounterLabel
+                x={BED_QUILT_VIEW.quiltLeft + quiltW / 2}
+                y={216}
+                counterName="mins"
+                count={blueCount}
+                total={55}
+                suffix="minutes"
+                align="center"
+                fontSize={48}
+                opacity={counterEnter * (1 - quiltExit)}
+              />
+              <QuietLabel
+                x={BED_QUILT_VIEW.quiltLeft + quiltW / 2}
+                y={848}
+                align="center"
+                fontSize={42}
+                weight={500}
+                opacity={counterEnter * (1 - quiltExit)}
+                scrim
+              >
+                One patch, one minute
+              </QuietLabel>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Phase B: Two brick house walls side by side under ONE sky & ONE clean clock */}
+      {showWalls ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: wallsOp,
+            transform: `translateY(${wallRiseY}px)`,
+          }}
+        >
+          <BrickHouseWall
+            x={DUAL_WALL.leftX}
+            y={DUAL_WALL.y}
+            width={DUAL_WALL.w}
+            colXs={DUAL_WALL.colOffsets}
+            rowYs={DUAL_WALL.rowOffsets}
+            winW={DUAL_WALL.winW}
+            windows={WINDOWS_2016}
+            litAmounts={litA}
+            nightAlpha={nightAlpha}
+            counterName="wa"
+            highlightHer={clockMin >= WINDOWS_2016[5].wakeMin && clockMin < toMin(7, 50) ? 0.65 : 0}
+          />
+
+          <BrickHouseWall
+            x={DUAL_WALL.rightX}
+            y={DUAL_WALL.y}
+            width={DUAL_WALL.w}
+            colXs={DUAL_WALL.colOffsets}
+            rowYs={DUAL_WALL.rowOffsets}
+            winW={DUAL_WALL.winW}
+            windows={WINDOWS_2017}
+            litAmounts={litB}
+            nightAlpha={nightAlpha}
+            counterName="wb"
+          />
+
+          <WallClock
+            cx={DUAL_WALL.clockCx}
+            cy={DUAL_WALL.clockCy}
+            size={DUAL_WALL.clockSize}
+            minutes={clockMin}
+          />
+        </div>
+      ) : null}
+
+      {/* Top-sky crisp headers above each wall: 2016 / School starts 7:50 (38 px) / N of 12 awake */}
+      {showWalls ? (
+        <>
+          <QuietLabel
+            x={DUAL_WALL.leftX + DUAL_WALL.w / 2}
+            y={54}
+            align="center"
+            fontSize={56}
+            weight={700}
+            opacity={wallsOp}
+            fixedNumberReason="first school year"
+          >
+            2016
+          </QuietLabel>
+          <QuietLabel
+            x={DUAL_WALL.leftX + DUAL_WALL.w / 2}
+            y={122}
+            align="center"
+            fontSize={38}
+            weight={500}
+            color="rgba(250, 245, 235, 0.92)"
+            opacity={wallsOp}
+            fixedNumberReason="2016 school start time"
+          >
+            School starts 7:50
+          </QuietLabel>
+          <CounterLabel
+            x={DUAL_WALL.leftX + DUAL_WALL.w / 2}
+            y={170}
+            counterName="wa"
+            count={countA}
+            total={12}
+            suffix="awake"
+            align="center"
+            fontSize={46}
+            opacity={wallsOp}
+            scrim={false}
+          />
+
+          <QuietLabel
+            x={DUAL_WALL.rightX + DUAL_WALL.w / 2}
+            y={54}
+            align="center"
+            fontSize={56}
+            weight={700}
+            opacity={wallsOp}
+            fixedNumberReason="second school year"
+          >
+            2017
+          </QuietLabel>
+          <QuietLabel
+            x={DUAL_WALL.rightX + DUAL_WALL.w / 2}
+            y={122}
+            align="center"
+            fontSize={38}
+            weight={500}
+            color="rgba(250, 245, 235, 0.92)"
+            opacity={wallsOp}
+            fixedNumberReason="2017 school start time"
+          >
+            School starts 8:45
+          </QuietLabel>
+          <CounterLabel
+            x={DUAL_WALL.rightX + DUAL_WALL.w / 2}
+            y={170}
+            counterName="wb"
+            count={countB}
+            total={12}
+            suffix="awake"
+            align="center"
+            fontSize={46}
+            opacity={wallsOp}
+            scrim={false}
+          />
+
+          {/* Paused clock times — visible strictly while clock stands, completely gone when moving! */}
+          <QuietLabel
+            x={960}
+            y={236}
+            align="center"
+            fontSize={44}
+            weight={700}
+            color={PALETTE.litGold}
+            opacity={show624}
+            fixedNumberReason="2016 median wake time"
+          >
+            6:24
+          </QuietLabel>
+          <QuietLabel
+            x={960}
+            y={236}
+            align="center"
+            fontSize={44}
+            weight={700}
+            color={PALETTE.litGold}
+            opacity={show708}
+            fixedNumberReason="2017 median wake time"
+          >
+            7:08
+          </QuietLabel>
+
+          {/* Honesty label in clear sky above chimneys (y=234..292, chimneys start at y=295!) */}
+          <QuietLabel
+            x={960}
+            y={234}
+            align="center"
+            fontSize={38}
+            weight={500}
+            color="rgba(250, 245, 235, 0.94)"
+            opacity={madeUpOp}
+            scrim
+            scrimBg="rgba(10, 18, 36, 0.92)"
+          >
+            Made-up times, real halfway point
+          </QuietLabel>
+        </>
+      ) : null}
+
+      {/* Phase C: Two long sleep-length cloth bands in clear night sky */}
+      {bandsOp > 0.01 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: bandsOp }}>
+          <QuietLabel
+            x={SLEEP_BANDS.titleX}
+            y={SLEEP_BANDS.titleY}
+            fontSize={46}
+            weight={600}
+            opacity={bandsOp}
+          >
+            Sleep length
+          </QuietLabel>
+
+          <QuietLabel
+            x={SLEEP_BANDS.labelX}
+            y={SLEEP_BANDS.y2016 + 38}
+            fontSize={48}
+            weight={700}
+            opacity={bandsOp}
+            fixedNumberReason="first school year"
+          >
+            2016
+          </QuietLabel>
+          <SleepClothBand
+            x={b2016X}
+            y={SLEEP_BANDS.y2016}
+            width={b2016W}
+            height={SLEEP_BANDS.height}
+            reveal={bandsReveal}
+          />
+
+          <QuietLabel
+            x={SLEEP_BANDS.labelX}
+            y={SLEEP_BANDS.y2017 + 38}
+            fontSize={48}
+            weight={700}
+            opacity={bandsOp}
+            fixedNumberReason="second school year"
+          >
+            2017
+          </QuietLabel>
+          <SleepClothBand
+            x={b2017X}
+            y={SLEEP_BANDS.y2017}
+            width={b2017W}
+            height={SLEEP_BANDS.height}
+            reveal={bandsReveal}
+            softLeft
+            softLeftPx={116}
+            glowFromScreenX={oldEndScreenX}
+            glowAmount={extraGlow}
+          />
+
+          {/* Thin vertical dashed reference line aligning the old 2016 end against 2017 */}
+          {bandsReveal > 0.92 ? (
+            <svg
+              data-background="true"
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                opacity: fadeIn(frame, bandsStart + 56, 14) * 0.65,
+              }}
+            >
+              <line
+                x1={oldEndScreenX}
+                y1={SLEEP_BANDS.y2016 + SLEEP_BANDS.height + 4}
+                x2={oldEndScreenX}
+                y2={SLEEP_BANDS.y2017 + SLEEP_BANDS.height + 16}
+                stroke="#FAF5EB"
+                strokeWidth={2.5}
+                strokeDasharray="8 7"
+              />
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s08 — Nights before a day off: NO houses and NO windows!
+// Exact same two bands in exact same place as end of s07, now longer,
+// about equal, BOTH with soft left and right ends, under the gray bell
+// tower with its stroke above. "No clear difference".
+// ===========================================================================
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fNights = at("nights before a day off");
+  const fNoBell = at("no school bell");
+  const fDiff = at("no clear difference");
+
+  // 1) Fade out the school-night bands from s07 (and carried dashed end-line) on
+  //    "Maybe the new students just slept longer anyway" to clear the stage for the check.
+  const oldBandsOp = 1 - easeInOutCubic(progress(frame, 22, 96));
+
+  // 2) Bell tower arrives softly in muted color ("The monitors could check that"),
+  //    then turns monochrome gray and gets struck through on "no school bell".
+  const bellEnter = easeOutCubic(progress(frame, 68, 56));
+  const bellTop = lerp(24, 54, bellEnter);
+  const bellGray = easeInOutCubic(progress(frame, fNoBell - 20, 26));
+  const strikeP = easeOutCubic(progress(frame, fNoBell - 2, 22));
+
+  // 3) Unroll BOTH day-off sleep bands (about equal, both ends soft) steadily left-to-right
+  //    across "The monitors could check that... no clear difference in how long they slept".
+  const dayOffStart = 108;
+  const dayOffEnd = Math.min(durationInFrames - 88, 345);
+  const dayOffReveal = clamp(progress(frame, dayOffStart, Math.max(1, dayOffEnd - dayOffStart)));
+
+  // 4) Gentle sky lift on "That fits the bell" leading smoothly into s09's morning light.
+  const toMorningP = easeInOutCubic(progress(frame, durationInFrames - 46, 46));
+  const nightAlpha = lerp(0.72, 0.42, toMorningP);
+
+  const titleOp = fadeIn(frame, fNights - 16, 16);
+  const diffOp = fadeIn(frame, fDiff - 4, 14);
+
+  const s07_2016X = SLEEP_BANDS.school2016StartX;
+  const s07_2016W = SLEEP_BANDS.school2016Min * SLEEP_BANDS.scalePxPerMin;
+  const s07_2017X = s07_2016X + SLEEP_BANDS.school2017StartDelayMin * SLEEP_BANDS.scalePxPerMin;
+  const s07_2017W = SLEEP_BANDS.school2017Min * SLEEP_BANDS.scalePxPerMin;
+  const oldEndScreenX = s07_2016X + s07_2016W;
+
+  const off2016X = SLEEP_BANDS.dayOffStartX;
+  const off2016W = SLEEP_BANDS.dayOff2016Min * SLEEP_BANDS.scalePxPerMin; // 466 * 3.2 = 1491 px
+  const off2017X = SLEEP_BANDS.dayOffStartX;
+  const off2017W = SLEEP_BANDS.dayOff2017Min * SLEEP_BANDS.scalePxPerMin; // 468 * 3.2 = 1498 px
+
+  // Ramp soft-end mask widths proportionally while growing so both bands stay clearly visible
+  const offDrawW = off2016W * dayOffReveal;
+  const offSoftLeftPx = Math.min(140, offDrawW * 0.28);
+  const offSoftRightPx = Math.min(160, offDrawW * 0.28);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.nightSkyOverlay, overflow: "hidden" }}>
+      <SkyBackdrop clockMin={toMin(7, 30)} nightAlphaOverride={nightAlpha} />
+
+      {/* School bell tower cutout: arrives softly muted, turns gray, gets struck on "no school bell" */}
+      <BellTowerCutout
+        cx={960}
+        top={bellTop}
+        width={200}
+        grayAmount={lerp(0.25, 1, bellGray)}
+        strikeBell={strikeP}
+        opacity={bellEnter}
+      />
+
+      {/* "Nights before a day off" centered below the bell cutout */}
+      <QuietLabel x={960} y={248} align="center" fontSize={44} weight={600} opacity={titleOp}>
+        Nights before a day off
+      </QuietLabel>
+
+      {/* "Sleep length" stays at the EXACT same spot as s07 */}
+      <QuietLabel x={SLEEP_BANDS.titleX} y={SLEEP_BANDS.titleY} fontSize={46} weight={600}>
+        Sleep length
+      </QuietLabel>
+
+      {/* Exact same 2016 / 2017 labels in exact same place as end of s07 */}
+      <QuietLabel
+        x={SLEEP_BANDS.labelX}
+        y={SLEEP_BANDS.y2016 + 38}
+        fontSize={48}
+        weight={700}
+        fixedNumberReason="first school year"
+      >
+        2016
+      </QuietLabel>
+      <QuietLabel
+        x={SLEEP_BANDS.labelX}
+        y={SLEEP_BANDS.y2017 + 38}
+        fontSize={48}
+        weight={700}
+        fixedNumberReason="second school year"
+      >
+        2017
+      </QuietLabel>
+
+      {/* Carried-over school-night bands from s07 (fade out smoothly to clear for the day-off check) */}
+      {oldBandsOp > 0.01 ? (
+        <>
+          <SleepClothBand
+            x={s07_2016X}
+            y={SLEEP_BANDS.y2016}
+            width={s07_2016W}
+            height={SLEEP_BANDS.height}
+            opacity={oldBandsOp}
+          />
+          <SleepClothBand
+            x={s07_2017X}
+            y={SLEEP_BANDS.y2017}
+            width={s07_2017W}
+            height={SLEEP_BANDS.height}
+            softLeft
+            softLeftPx={116}
+            opacity={oldBandsOp}
+          />
+          <svg
+            data-background="true"
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              opacity: oldBandsOp * 0.65,
+            }}
+          >
+            <line
+              x1={oldEndScreenX}
+              y1={SLEEP_BANDS.y2016 + SLEEP_BANDS.height + 4}
+              x2={oldEndScreenX}
+              y2={SLEEP_BANDS.y2017 + SLEEP_BANDS.height + 16}
+              stroke="#FAF5EB"
+              strokeWidth={2.5}
+              strokeDasharray="8 7"
+            />
+          </svg>
+        </>
+      ) : null}
+
+      {/* Day-off sleep bands: equal length, both left & right ends softly indistinct */}
+      {dayOffReveal > 0.005 ? (
+        <>
+          <SleepClothBand
+            x={off2016X}
+            y={SLEEP_BANDS.y2016}
+            width={off2016W}
+            height={SLEEP_BANDS.height}
+            reveal={dayOffReveal}
+            softLeftPx={offSoftLeftPx}
+            softRightPx={offSoftRightPx}
+          />
+          <SleepClothBand
+            x={off2017X}
+            y={SLEEP_BANDS.y2017}
+            width={off2017W}
+            height={SLEEP_BANDS.height}
+            reveal={dayOffReveal}
+            softLeftPx={offSoftLeftPx}
+            softRightPx={offSoftRightPx}
+          />
+        </>
+      ) : null}
+
+      {/* Centered verdict in quiet sky below both bands */}
+      <QuietLabel x={960} y={810} align="center" fontSize={48} weight={700} opacity={diffOp}>
+        No clear difference
+      </QuietLabel>
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s09 — Limit: no comparison school (two grounded 820 px schools, foot y=1070).
+// No drawn cloud. On "something else": morning -> afternoon, 6 classroom
+// windows of colored school go on one by one, ghost stays untouched.
+// Larger "?" sits inside the ghost's bell arch without a leader line.
+// ===========================================================================
+const S09_LIT_ORDER = [1, 4, 6, 9, 2, 10] as const;
+
+const AUTUMN_LEAVES = (() => {
+  const rng = mulberry32(20162017);
+  return Array.from({ length: 9 }, (_, i) => ({
+    x0: 140 + rng() * 680,
+    y0: 710 + rng() * 190,
+    driftX: (rng() - 0.3) * 140,
+    fallY: 60 + rng() * 140,
+    rot: rng() * 360,
+    delay: i * 6,
+    color: i % 2 === 0 ? "#D98A36" : "#C45D3A",
+  }));
+})();
+
+const s09: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fNoComp = at("No similar school");
+  const fElse = at("something else");
+
+  // Morning -> afternoon shift on "something else"
+  const shiftP = easeInOutCubic(progress(frame, fElse - 8, Math.max(1, durationInFrames - fElse - 4)));
+  const ghostOp = fadeIn(frame, fNoComp - 8, 18);
+  const qOp = fadeIn(frame, fNoComp + 22, 14);
+  const labelOp = fadeIn(frame, fNoComp + 6, 14);
+
+  const schoolW = 820;
+  const schoolH = Math.round((schoolW * SCHOOL_GEO.natH) / SCHOOL_GEO.natW);
+  const schoolY = Math.round(1070 - schoolH * SCHOOL_GEO.footNormY); // foot sits flush at y=1070
+  const leftX = 80;
+  const rightX = 1020;
+
+  // Bell arch center of ghost school
+  const archCx = rightX + schoolW * SCHOOL_GEO.archCx;
+  const archCy = schoolY + schoolH * SCHOOL_GEO.archCy;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.nightSkyOverlay, overflow: "hidden" }}>
+      <SkyBackdrop clockMin={toMin(7, 30)} afternoonShift={shiftP} />
+      {/* Gentle cool veil that softens as warm golden afternoon arrives */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: `linear-gradient(to bottom, rgba(20, 36, 68, ${lerp(0.32, 0.14, shiftP)}) 0%, rgba(25, 42, 74, ${lerp(0.22, 0.08, shiftP)}) 60%, rgba(16, 28, 52, ${lerp(0.42, 0.24, shiftP)}) 100%)`,
+        }}
+      />
+
+      {/* Colored school grounded at left (y=1070), shifting warmly into afternoon with 6 lit classrooms */}
+      <SchoolFigure
+        x={leftX}
+        y={schoolY}
+        width={schoolW}
+        minutes={toMin(8, 45)}
+        filterExtra={`sepia(${shiftP * 0.22}) saturate(${1 + shiftP * 0.2}) brightness(${lerp(1, 0.9, shiftP)})`}
+        litWindowIndices={S09_LIT_ORDER}
+        litWindowProgress={shiftP}
+        groundedShadow
+      />
+
+      {/* Unlabeled falling leaves turning amber around colored school */}
+      {shiftP > 0.01 ? (
+        <svg
+          data-background="true"
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {AUTUMN_LEAVES.map((lf, i) => {
+            const lp = clamp(progress(frame, fElse - 6 + lf.delay, 72));
+            if (lp <= 0.01) return null;
+            const lx = lf.x0 + lf.driftX * lp;
+            const ly = lf.y0 + lf.fallY * easeInOutCubic(lp);
+            return (
+              <ellipse
+                key={i}
+                cx={lx}
+                cy={ly}
+                rx={11}
+                ry={5.5}
+                fill={lf.color}
+                opacity={Math.sin(lp * Math.PI) * 0.9}
+                transform={`rotate(${lf.rot + lp * 140} ${lx} ${ly})`}
+              />
+            );
+          })}
+        </svg>
+      ) : null}
+
+      {/* Pale gray ghost school grounded at right — stays unchanged as afternoon falls */}
+      <SchoolFigure x={rightX} y={schoolY} width={schoolW} showClock={false} ghost opacity={ghostOp} />
+
+      {/* Larger "?" centered right inside the ghost's bell arch, with NO leader line */}
+      <QuietLabel
+        x={archCx}
+        y={archCy - 44}
+        align="center"
+        fontSize={84}
+        weight={700}
+        color={PALETTE.litGold}
+        opacity={qOp}
+      >
+        ?
+      </QuietLabel>
+
+      {/* "No comparison school" in quiet sky above the ghost school */}
+      <QuietLabel
+        x={rightX + schoolW / 2}
+        y={490}
+        align="center"
+        fontSize={46}
+        weight={700}
+        opacity={labelOp}
+        scrim
+      >
+        No comparison school
+      </QuietLabel>
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s10 — Back to her room: awake.jpg -> up.jpg -> opaque shrink carrying real
+// white window frame -> ALL TWELVE windows lit in morning light!
+// NO WORDS in s10!
+// ===========================================================================
+const s10: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const fPicked = at("time that people picked");
+  const fInside = at("From inside one room");
+  const fGroup = at("look at the whole group");
+
+  // Clean one-frame swap from awake.jpg -> up.jpg (no ghostly double exposure)
+  const isUp = frame >= fPicked - 2;
+
+  // Outside the window panes only, night deepens slightly as she stays up late (no glow/smudge on her)
+  const lateNightWin = !isUp ? 0.58 * easeInOutCubic(progress(frame, 82, 32)) : 0;
+
+  // Alarm clock hands: late evening while awake ("stayed up late"), 6:17 in the morning ("up.jpg")
+  const clockMin = !isUp
+    ? lerp(toMin(11, 15), toMin(11, 48), progress(frame, 0, Math.max(1, fPicked)))
+    : toMin(6, 17);
+
+  // Pull back smoothly from her bedroom into her window on the whole wall in early morning light!
+  const pullStart = Math.max(fPicked + 32, fInside - 24);
+  const pullEnd = Math.max(pullStart + 60, fGroup - 14);
+  const shrink = easeInOutCubic(progress(frame, pullStart, pullEnd - pullStart));
+  const her = getHerWindowRect();
+
+  // Warm sunrise light grows strictly inside the inner window panes (both full screen AND while shrinking!)
+  const dawnWin = easeOutCubic(progress(frame, fPicked + 4, Math.max(1, pullStart - fPicked + 20)));
+
+  // After landing at pullEnd, gently fade ONLY the inner room image into wa_her.png
+  const showShrinkLayer = frame < pullEnd + 14;
+  const settleOp = 1 - easeInOutCubic(progress(frame, pullEnd, 14));
+
+  // ALL 12 windows light smoothly so that by > 1.3s before the end, ALL 12 are lit!
+  const litAmounts = WINDOWS_2016.map((win) => {
+    if (win.isHer) return 1;
+    const order = (win.wakeMin - toMin(5, 40)) / (toMin(7, 12) - toMin(5, 40));
+    const startF = lerp(pullStart + 10, durationInFrames - 52, order);
+    return easeOutCubic(progress(frame, startF, 12));
+  });
+
+  const morningP = easeInOutCubic(progress(frame, pullStart, Math.max(1, durationInFrames - pullStart - 16)));
+  const nightAlpha = lerp(0.56, 0.0, morningP);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.nightSkyOverlay, overflow: "hidden" }}>
+      <SkyBackdrop nightAlphaOverride={nightAlpha} />
+
+      <BrickHouseWall
+        x={SINGLE_WALL.x}
+        y={SINGLE_WALL.y}
+        width={SINGLE_WALL.w}
+        colXs={SINGLE_WALL.colXs}
+        rowYs={SINGLE_WALL.rowYs}
+        winW={SINGLE_WALL.winW}
+        windows={WINDOWS_2016}
+        litAmounts={litAmounts}
+        nightAlpha={nightAlpha}
+        opacity={clamp(shrink * 1.4)}
+        absoluteWindows
+      />
+
+      {showShrinkLayer ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: settleOp }}>
+          <FramedRoomShrink her={her} shrink={shrink} maskId="s10-her-frame">
+            <svg
+              width="100%"
+              height="100%"
+              viewBox="0 0 1920 1080"
+              preserveAspectRatio="xMidYMid slice"
+              style={{ display: "block" }}
+            >
+              <SvgImg
+                href={mediaSrc(isUp ? "up.jpg" : "awake.jpg")}
+                x={0}
+                y={0}
+                width={1920}
+                height={1080}
+              />
+              {/* Late-night darkening strictly inside the two window panes while awake (keeps awake.jpg clean) */}
+              {lateNightWin > 0.005 ? (
+                <g opacity={lateNightWin} style={{ mixBlendMode: "multiply" }}>
+                  <defs>
+                    <clipPath id="s10-night-panes">
+                      <path d={BEDROOM_GEO.upperPanePath} />
+                      <rect
+                        x={BEDROOM_GEO.lowerPaneRect.x}
+                        y={BEDROOM_GEO.lowerPaneRect.y}
+                        width={BEDROOM_GEO.lowerPaneRect.w}
+                        height={BEDROOM_GEO.lowerPaneRect.h}
+                      />
+                    </clipPath>
+                  </defs>
+                  <rect
+                    x={1260}
+                    y={0}
+                    width={402}
+                    height={470}
+                    fill={PALETTE.nightPane}
+                    clipPath="url(#s10-night-panes)"
+                  />
+                </g>
+              ) : null}
+              {/* Dawn light clipped strictly to BOTH inner window panes — pixel-locked during shrink! */}
+              <BedroomWindowDawnLight opacity={dawnWin * (1 - shrink * 0.6)} clipId="s10-dawn-panes" />
+              {/* Alarm clock hands: late evening while awake, 6:17 in the morning */}
+              <BedroomAlarmClockHands minutes={clockMin} />
+            </svg>
+          </FramedRoomShrink>
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ===========================================================================
+// s11_end_card — shared engine BrandEnd
+// ===========================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
