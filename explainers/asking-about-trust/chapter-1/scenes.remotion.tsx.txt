@@ -435,12 +435,12 @@ const s02: React.FC = () => {
     hand: at("Researchers handed"),
     many: at("more than"),
     forty: at("across"),
-    trust: at("Trust means"),
-    expect: at("expecting someone"),
-    ask: at("You could ask"),
-    theyExpect: at("what they expect"),
-    find: at("or you could"),
-    strangers: at("strangers"),
+    trust: at("How do you"),
+    expect: at("strangers are"),
+    ask: at("You can ask"),
+    theyExpect: at("or you can", { offsetSec: -0.5 }),
+    find: at("or you can"),
+    strangers: at("see what they"),
   };
   return (
     <Stage>
@@ -670,7 +670,7 @@ const View06: React.FC<{ f: number; c: C06 }> = ({ f, c }) => {
           const col = i % 10;
           const x = bx - 252 + col * 56;
           const y = 330 + r * 46;
-          const shown = O(f, c.across + 2 + r * 2, 6);
+          const shown = O(f, c.across + 1 + r * 1.1, 5);
           if (shown <= 0.004) return null;
           const full = i < counts[b];
           return (
@@ -749,16 +749,21 @@ const View07: React.FC<{ f: number; c: C07 }> = ({ f, c }) => {
   const scale = O(f, c.handed + 14, 18);
   const panel = O(f, c.experiment, 16);
   const rise = P(f, c.did, 24);
+  const shift = P(f, c.offers, 36);
   const arrow = P(f, c.offers, 30);
   const sx = (x: number) => CROP.left + (x - CROP.x) * CROP.k;
   const sy = (y: number) => CROP.top + (y - CROP.y) * CROP.k;
+  const leftDx = 34 * shift;
+  const rightDx = -24 * shift;
+  const ax1 = 810 + leftDx + 16;
+  const ax2 = 1045 + rightDx - 16;
   return (
     <>
       <Paper />
       <Wallet k={94} x={960} b={lerp(1020, 800, O(f, c.why, 22))} w={540} o={O(f, c.why, 8) * (1 - O(f, c.survey - 4, 10))} />
       {board > 0.004 ? (
         <Layer o={board}>
-          <div style={{ position: "absolute", inset: 0, transform: `translateY(${(1 - board) * 220}px)` }}>
+          <div style={{ position: "absolute", inset: 0, transform: `translate(${leftDx}px, ${(1 - board) * 220}px)` }}>
             <Pic name="clipboard.png" x={210} y={170} w={600} h={820} />
             {land > 0.004 ? <Wallet k={kind} x={430} b={lerp(720, 850, land)} w={230} o={land} /> : null}
             <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, opacity: scale }}>
@@ -771,41 +776,45 @@ const View07: React.FC<{ f: number; c: C07 }> = ({ f, c }) => {
           </div>
         </Layer>
       ) : null}
-      <Label x={510} y={90} o={O(f, c.survey + 6)}>
+      <Label x={510 + leftDx} y={90} o={O(f, c.survey + 6)}>
         Survey
       </Label>
-      <Label x={510} y={360} o={O(f, c.stealing)}>
+      <Label x={510 + leftDx} y={360} o={O(f, c.stealing)}>
         Feels like stealing?
       </Label>
       {panel > 0.004 ? (
         <Layer o={panel}>
-          <div
-            style={{
-              position: "absolute",
-              left: CROP.left,
-              top: CROP.top,
-              width: CROP.w * CROP.k,
-              height: CROP.h * CROP.k,
-              overflow: "hidden",
-              borderRadius: 36,
-              WebkitMaskImage:
-                "linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%), linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%)",
-              WebkitMaskComposite: "source-in",
-            }}
-          >
-            <Pic name="counter.jpg" x={-CROP.x * CROP.k} y={-CROP.y * CROP.k} w={1920 * CROP.k} h={1080 * CROP.k} />
+          <div style={{ position: "absolute", inset: 0, transform: `translateX(${rightDx}px)` }}>
+            <div
+              style={{
+                position: "absolute",
+                left: CROP.left,
+                top: CROP.top,
+                width: CROP.w * CROP.k,
+                height: CROP.h * CROP.k,
+                overflow: "hidden",
+                borderRadius: 36,
+                WebkitMaskImage:
+                  "linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%), linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%)",
+                WebkitMaskComposite: "source-in",
+              }}
+            >
+              <Pic name="counter.jpg" x={-CROP.x * CROP.k} y={-CROP.y * CROP.k} w={1920 * CROP.k} h={1080 * CROP.k} />
+            </div>
+            <Wallet x={sx(990)} b={sy(880)} w={130} />
+            <Envelope x={sx(990)} y={lerp(sy(830), sy(650), rise)} w={lerp(70, 112, rise)} o={O(f, c.did, 8)} />
           </div>
-          <Wallet x={sx(990)} b={sy(880)} w={130} />
-          <Envelope x={sx(990)} y={lerp(sy(830), sy(650), rise)} w={lerp(70, 112, rise)} o={O(f, c.did, 8)} />
         </Layer>
       ) : null}
-      <Label x={1428} y={90} o={O(f, c.experiment + 4)}>
+      <Label x={1428 + rightDx} y={90} o={O(f, c.experiment + 4)}>
         Experiment
       </Label>
       {arrow > 0.004 ? (
         <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
-          <line x1={826} x2={826 + 180 * arrow} y1={600} y2={600} stroke={INK} strokeWidth={18} strokeDasharray="34 18" />
-          {arrow > 0.96 ? <path d="M 996 562 L 1036 600 L 996 638" fill="none" stroke={INK} strokeWidth={16} /> : null}
+          <line x1={ax1} x2={lerp(ax1, ax2 - 14, arrow)} y1={600} y2={600} stroke={INK} strokeWidth={18} strokeDasharray="34 18" />
+          {arrow > 0.96 ? (
+            <path d={`M ${ax2 - 42} 562 L ${ax2} 600 L ${ax2 - 42} 638`} fill="none" stroke={INK} strokeWidth={16} />
+          ) : null}
         </svg>
       ) : null}
     </>
@@ -880,6 +889,8 @@ const Rim: React.FC<{ x: number; b: number }> = ({ x, b }) => (
 
 interface C08 {
   away: number;
+  safe: number;
+  never: number;
   first: number;
   email: number;
   another: number;
@@ -900,7 +911,9 @@ const View08: React.FC<{ f: number; c: C08 }> = ({ f, c }) => {
   const dim = f >= c.week - 4 && f < c.went ? 0.3 * Math.sin(Math.PI * progress(f, c.week - 4, c.went - c.week + 4)) : 0;
   const retIn = f >= c.ret ? O(f, c.ret, 8) * (1 - O(f, c.ret + 62, 8)) : 0;
   const travel = P(f, c.ret + 4, 28);
-  // the followed wallet comes in large, then goes to its own hole
+  // the followed wallet comes in large as "keep a wallet safe" is spoken, then goes to its own hole
+  const safeIn = P(f, c.safe, 24);
+  const noMailO = O(f, c.never, 10) * (1 - O(f, c.email - 12, 10));
   const away = P(f, c.away, 30);
   return (
     <>
@@ -909,10 +922,10 @@ const View08: React.FC<{ f: number; c: C08 }> = ({ f, c }) => {
         {HOLES.map((h, i) => {
           const isFirst = i === FIRST;
           const col = i % 20;
-          const t = isFirst ? c.first : fillFrom + col * 3.6 + Math.floor(i / 20) * 2;
+          const t = isFirst ? c.safe : fillFrom + col * 3.6 + Math.floor(i / 20) * 2;
           const shown = O(f, t, isFirst ? 14 : 8);
           const wx = isFirst ? lerp(960, h.x, away) : h.x;
-          const wb = isFirst ? lerp(700, h.b, away) : h.b;
+          const wb = isFirst ? lerp(lerp(1160, 700, safeIn), h.b, away) : h.b;
           const ww = isFirst ? lerp(330, WW, away) : WW;
           if (shown <= 0.004) return null;
           const gold = BACK_RANK[i] >= 0 && BACK_RANK[i] < backs;
@@ -946,6 +959,21 @@ const View08: React.FC<{ f: number; c: C08 }> = ({ f, c }) => {
             </div>
           );
         })}
+        {noMailO > 0.004 ? (
+          <Layer o={noMailO}>
+            <Pic
+              name="envelope.png"
+              x={960 - 110}
+              y={285 - 77}
+              w={220}
+              h={154}
+              style={{ filter: "grayscale(1) brightness(0.92)" }}
+            />
+            <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+              <line x1={836} y1={374} x2={1084} y2={196} stroke={INK} strokeWidth={8} strokeLinecap="round" />
+            </svg>
+          </Layer>
+        ) : null}
         <EnvOutline x={960} y={285} w={250} sw={11} color="#fff0d2" o={O(f, c.email, 8) * (1 - O(f, c.away, 10))} />
       </World>
       {dim > 0.004 ? <AbsoluteFill style={{ backgroundColor: "#1a1020", opacity: dim }} /> : null}
@@ -980,6 +1008,8 @@ const s08: React.FC = () => {
   const { frame, at } = useScene();
   const c: C08 = {
     away: at("email rate", { end: true }),
+    safe: at("keep a wallet"),
+    never: at("never write"),
     first: at("In that first"),
     email: at("China had"),
     another: at("another team"),
@@ -989,7 +1019,7 @@ const s08: React.FC = () => {
     about: at("About"),
     ret: at("had led to an email", { end: true, offsetSec: -0.8 }),
   };
-  const fade = O(frame, at("email tell"), 14);
+  const fade = O(frame, at("only one way"), 14);
   return (
     <Stage>
       {fade < 1 ? <View07 f={END} c={Z07} /> : null}
