@@ -1,0 +1,2895 @@
+// ===== WallWorld.tsx =====
+import React from "react";
+import { useScene } from "../../engine/src";
+import {
+  ALL_PHOTOS,
+  COLORS,
+  COL_BASE,
+  N_STUDENTS,
+  ORDER,
+  PHOTO_H,
+  PHOTO_W,
+  PORTRAIT_H,
+  PORTRAIT_W,
+  PORTRAIT_Y,
+  SPACING_X,
+  faceFile,
+  photoCenterY,
+  xForPos,
+  xForStudent,
+  yForCount,
+  type PhotoItem,
+} from "./graph";
+import { BrokenSlot, Plate, Snapshot, ThreadSvg } from "./components";
+
+export interface PhotoOverride {
+  /** 0 = at home column (owner, slotInOwner), 1 = in own face pile (friend, slotInOwnPile) */
+  pileT?: number;
+  /** extra arc lift in px during flight (negative = upward) */
+  arcLift?: number;
+  opacity?: number;
+  scale?: number;
+  ring?: boolean;
+  halo?: boolean;
+  showSlot?: boolean; // draw broken outline at home position while photo is away
+}
+
+export interface StudentOverride {
+  portraitOpacity?: number;
+  portraitRing?: boolean;
+  portraitHalo?: boolean;
+  portraitScale?: number;
+  /** Blue thread draw progress 0..1 */
+  blueThread?: number;
+  /** Gold thread draw progress 0..1 */
+  goldThread?: number;
+  /** Dashed average line value (in degree units) */
+  avgValue?: number | null;
+  avgOpacity?: number;
+  /** Ghost tick value showing old average before stepping */
+  ghostValue?: number | null;
+  ghostOpacity?: number;
+  /** Subtle arrow between ghostValue and avgValue */
+  showDeltaArrow?: boolean;
+}
+
+export interface WallWorldProps {
+  /** Camera transform on the wall world (1.0 = full class) */
+  camX?: number;
+  camY?: number;
+  camZoom?: number;
+  /** Subtle plate dimming (0 = normal bright watercolor, 0.25 = slightly quieter) */
+  plateDim?: number;
+  /** Per-student visual state */
+  studentState?: (id: number, pos: number) => StudentOverride;
+  /** Per-photo visual state */
+  photoState?: (photo: PhotoItem) => PhotoOverride;
+  /** Whether to attach data-counted="fewer" / "fewer-rest" / "more" attributes for counts.mjs */
+  countTags?: boolean;
+  /** Children drawn OUTSIDE the camera transform (labels, keys, counters!) */
+  children?: React.ReactNode;
+}
+
+export const WallWorld: React.FC<WallWorldProps> = ({
+  camX = 960,
+  camY = 540,
+  camZoom = 1.0,
+  plateDim = 0,
+  studentState,
+  photoState,
+  countTags = false,
+  children,
+}) => {
+  const { mediaSrc } = useScene();
+
+  // Camera transform maps (camX, camY) to screen center (960, 540)
+  // Overscan the wall background plate by >= 1.08 so edges never show even at camZoom = 1.0
+  const plateScale = Math.max(1.08, 1.08 * camZoom);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        backgroundColor: "#DDE1DA",
+      }}
+    >
+      {/* Background watercolor wall plate */}
+      <Plate src="wall.jpg" scale={plateScale} cx={camX} cy={camY} dim={plateDim} />
+
+      {/* World layer transformed by camera */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: `translate(${960 - camX * camZoom}px, ${540 - camY * camZoom}px) scale(${camZoom})`,
+          pointerEvents: "none",
+        }}
+      >
+        {/* Broken-outline awaiting slots (behind moving photos) */}
+        {ALL_PHOTOS.map((p) => {
+          const st = photoState ? photoState(p) : {};
+          if (!st.showSlot) return null;
+          const hx = xForPos(p.ownerPos);
+          const hy = photoCenterY(p.slotInOwner);
+          return <BrokenSlot key={`slot_${p.id}`} x={hx} y={hy} w={PHOTO_W} h={PHOTO_H} />;
+        })}
+
+        {/* Student average lines & ghost marks (behind friend photos so no line ever crosses a face!) */}
+        <svg
+          width={1920}
+          height={1080}
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 3,
+            overflow: "visible",
+          }}
+        >
+          {ORDER.map((id, pos) => {
+            const st = studentState ? studentState(id, pos) : {};
+            const x = xForPos(pos);
+            const halfW = 43;
+            const hasAvg = st.avgValue !== undefined && st.avgValue !== null && (st.avgOpacity ?? 1) > 0.01;
+            const hasGhost = st.ghostValue !== undefined && st.ghostValue !== null && (st.ghostOpacity ?? 0) > 0.01;
+            if (!hasAvg && !hasGhost) return null;
+            const ay = hasAvg ? yForCount(st.avgValue!) : 0;
+            const gy = hasGhost ? yForCount(st.ghostValue!) : 0;
+            const lineCol = COLORS.avgLine;
+            return (
+              <g key={`avg_${id}`}>
+                {hasGhost && (
+                  <line
+                    x1={x - halfW + 4}
+                    x2={x + halfW - 4}
+                    y1={gy}
+                    y2={gy}
+                    stroke={COLORS.ghostLine}
+                    strokeWidth={3.5}
+                    strokeDasharray="6 5"
+                    strokeLinecap="round"
+                    opacity={st.ghostOpacity ?? 0.7}
+                  />
+                )}
+                {hasAvg && (
+                  <>
+                    <line
+                      x1={x - halfW}
+                      x2={x + halfW}
+                      y1={ay}
+                      y2={ay}
+                      stroke={COLORS.paperEdge}
+                      strokeWidth={7.5}
+                      strokeLinecap="round"
+                      opacity={(st.avgOpacity ?? 1) * 0.85}
+                    />
+                    <line
+                      x1={x - halfW}
+                      x2={x + halfW}
+                      y1={ay}
+                      y2={ay}
+                      stroke={lineCol}
+                      strokeWidth={4}
+                      strokeDasharray="10 6"
+                      strokeLinecap="round"
+                      opacity={st.avgOpacity ?? 1}
+                    />
+                  </>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+
+        {/* All 62 friend photos (move smoothly between owner's column and own face pile) */}
+        {ALL_PHOTOS.map((p) => {
+          const st = photoState ? photoState(p) : {};
+          const op = st.opacity ?? 1;
+          if (op <= 0.005) return null;
+          const pileT = Math.min(1, Math.max(0, st.pileT ?? 0));
+          const hx = xForPos(p.ownerPos);
+          const hy = photoCenterY(p.slotInOwner);
+          const tx = xForPos(p.friendPos);
+          const ty = photoCenterY(p.slotInOwnPile);
+          const x = hx + (tx - hx) * pileT;
+          // Graceful parabolic arc lift during travel
+          const arc = st.arcLift ?? (pileT > 0 && pileT < 1 ? -4 * pileT * (1 - pileT) * (110 + Math.abs(tx - hx) * 0.12) : 0);
+          const y = hy + (ty - hy) * pileT + arc;
+          const rot = p.tiltHome + (p.tiltPile - p.tiltHome) * pileT;
+          const isFlying = pileT > 0.02 && pileT < 0.98;
+          const z = st.halo ? 16 : isFlying ? 14 : st.ring ? 11 : 4 + p.slotInOwner * 0.05;
+          return (
+            <Snapshot
+              key={p.id}
+              src={mediaSrc(faceFile(p.friend))}
+              x={x}
+              y={y}
+              w={PHOTO_W}
+              h={PHOTO_H}
+              rotation={rot}
+              opacity={op}
+              scale={st.scale ?? 1}
+              ring={st.ring}
+              ringColor={COLORS.ink}
+              ringWidth={3.5}
+              halo={st.halo}
+              zIndex={Math.round(z)}
+            />
+          );
+        })}
+
+        {/* Twenty student portrait snapshots along bottom wooden rail */}
+        {ORDER.map((id, pos) => {
+          const st = studentState ? studentState(id, pos) : {};
+          const x = xForPos(pos);
+          const op = st.portraitOpacity ?? 1;
+          if (op <= 0.005) return null;
+          return (
+            <Snapshot
+              key={`student_${id}`}
+              src={mediaSrc(faceFile(id))}
+              x={x}
+              y={PORTRAIT_Y}
+              w={PORTRAIT_W}
+              h={PORTRAIT_H}
+              rotation={0}
+              opacity={op}
+              scale={st.portraitScale ?? 1}
+              ring={st.portraitRing}
+              ringColor={COLORS.ink}
+              ringWidth={4}
+              halo={st.portraitHalo}
+              zIndex={st.portraitHalo ? 15 : 5}
+            />
+          );
+        })}
+
+        {/* Blue and gold threads wrapping portraits */}
+        <svg
+          width={1920}
+          height={1080}
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 9,
+            overflow: "visible",
+          }}
+        >
+          {ORDER.map((id, pos) => {
+            const st = studentState ? studentState(id, pos) : {};
+            const x = xForPos(pos);
+            return (
+              <g key={`threads_${id}`}>
+                {(st.blueThread ?? 0) > 0.005 && (
+                  <ThreadSvg
+                    cx={x}
+                    cy={PORTRAIT_Y}
+                    w={PORTRAIT_W}
+                    h={PORTRAIT_H}
+                    color={COLORS.blue}
+                    drawProgress={st.blueThread ?? 0}
+                    strokeWidth={4.5}
+                    pad={4}
+                  />
+                )}
+                {(st.goldThread ?? 0) > 0.005 && (
+                  <ThreadSvg
+                    cx={x}
+                    cy={PORTRAIT_Y}
+                    w={PORTRAIT_W}
+                    h={PORTRAIT_H}
+                    color={COLORS.gold}
+                    drawProgress={st.goldThread ?? 0}
+                    strokeWidth={4.5}
+                    pad={4}
+                  />
+                )}
+              </g>
+            );
+          })}
+        </svg>
+
+        {/* Invisible DOM anchors strictly for counts.mjs verification (synchronized with exact thread draw >= 0.5) */}
+        {countTags &&
+          ORDER.map((id, pos) => {
+            const st = studentState ? studentState(id, pos) : {};
+            const isBlue = (st.blueThread ?? 0) >= 0.5;
+            const isGold = (st.goldThread ?? 0) >= 0.5;
+            const tags: string[] = [];
+            tags.push(isBlue ? "fewer" : "fewer-rest");
+            if (isGold) tags.push("more");
+            return (
+              <div
+                key={`cnt_${id}`}
+                data-counted={tags.join(" ")}
+                style={{
+                  position: "absolute",
+                  left: xForPos(pos),
+                  top: PORTRAIT_Y,
+                  width: 1,
+                  height: 1,
+                  opacity: 1,
+                  pointerEvents: "none",
+                }}
+              />
+            );
+          })}
+
+        {/* Unused reference check helper: subtle bottom contact line behind rail */}
+        <div
+          style={{
+            position: "absolute",
+            left: xForStudent(11) - 52,
+            top: COL_BASE + 9,
+            width: N_STUDENTS * SPACING_X - SPACING_X + 104,
+            height: 0,
+            pointerEvents: "none",
+          }}
+        />
+      </div>
+
+      {/* Screen-space UI layer (labels, keys, counters never scaled by camera) */}
+      {children}
+    </div>
+  );
+};
+
+// ===== components.tsx =====
+import React from "react";
+import { Img, useScene } from "../../engine/src";
+import { COLORS } from "./graph";
+
+const FONT_STACK = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+
+/** Full-bleed painted plate with >= 1.06 overscan so rough paper edges never appear. */
+export const Plate: React.FC<{
+  src: string;
+  scale?: number;
+  cx?: number;
+  cy?: number;
+  opacity?: number;
+  dim?: number;
+  objectPosition?: string;
+}> = ({
+  src,
+  scale = 1.08,
+  cx = 960,
+  cy = 540,
+  opacity = 1,
+  dim = 0,
+  objectPosition = "center center",
+}) => {
+  const { mediaSrc } = useScene();
+  const s = Math.max(1.06, scale);
+  // Keep plate covering full 1920x1080 viewport even when panned
+  const halfW = (1920 * s) / 2;
+  const halfH = (1080 * s) / 2;
+  const tx = Math.min(halfW - 960, Math.max(960 - halfW, (960 - cx) * s));
+  const ty = Math.min(halfH - 540, Math.max(540 - halfH, (540 - cy) * s));
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={mediaSrc(src)}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+          objectPosition,
+          transform: `translate(${tx}px, ${ty}px) scale(${s})`,
+          transformOrigin: "center center",
+          filter: dim > 0 ? `brightness(${1 - dim * 0.45})` : undefined,
+        }}
+      />
+    </div>
+  );
+};
+
+/** Paper-edged snapshot framing a portrait cutout cleanly (no floating lower edge). */
+export const Snapshot: React.FC<{
+  src: string;
+  x: number; // center x
+  y: number; // center y
+  w: number;
+  h: number;
+  rotation?: number;
+  opacity?: number;
+  scale?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  ring?: boolean;
+  ringColor?: string;
+  ringWidth?: number;
+  halo?: boolean;
+  zIndex?: number;
+  innerBg?: string;
+}> = ({
+  src,
+  x,
+  y,
+  w,
+  h,
+  rotation = 0,
+  opacity = 1,
+  scale = 1,
+  borderColor = COLORS.creamBorder,
+  borderWidth = 1.5,
+  ring = false,
+  ringColor = COLORS.ink,
+  ringWidth = 4,
+  halo = false,
+  zIndex = 2,
+  innerBg = "#EAE3D4",
+}) => {
+  const padSide = Math.max(3, Math.round(w * 0.065));
+  const padBot = Math.max(5, Math.round(h * 0.085));
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - h / 2,
+        width: w,
+        height: h,
+        transform: `rotate(${rotation}deg) scale(${scale})`,
+        transformOrigin: "center center",
+        opacity,
+        zIndex,
+        backgroundColor: COLORS.paperEdge,
+        borderRadius: Math.max(5, Math.round(w * 0.09)),
+        padding: `${padSide}px ${padSide}px ${padBot}px ${padSide}px`,
+        boxSizing: "border-box",
+        border: `${borderWidth}px solid ${borderColor}`,
+        boxShadow: halo
+          ? `0 0 0 ${ringWidth + 1.5}px ${COLORS.halo}, 0 0 0 ${ringWidth + 4.5}px rgba(38, 46, 58, 0.55), 0 0 20px 6px rgba(255, 248, 214, 0.88), 0 8px 18px rgba(30, 32, 36, 0.34)`
+          : ring
+          ? `0 0 0 ${ringWidth}px ${ringColor}, 0 6px 14px rgba(30, 32, 36, 0.25)`
+          : "0 3px 8px rgba(30, 32, 36, 0.22)",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          overflow: "hidden",
+          borderRadius: Math.max(3, Math.round(w * 0.05)),
+          backgroundColor: innerBg,
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            objectPosition: "center 16%",
+            display: "block",
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
+/** Small cream paper tag for crisp dark-ink labels (46 px default; 38 px for source lines). */
+export const Tag: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  fontSize?: number;
+  opacity?: number;
+  fixedNumber?: string;
+  align?: "left" | "center" | "right";
+  bg?: string;
+  color?: string;
+  borderColor?: string;
+  paddingX?: number;
+  paddingY?: number;
+  fontWeight?: number;
+  zIndex?: number;
+}> = ({
+  text,
+  x,
+  y,
+  fontSize = 46,
+  opacity = 1,
+  fixedNumber,
+  align = "left",
+  bg = COLORS.cream,
+  color = COLORS.ink,
+  borderColor = COLORS.creamBorder,
+  paddingX = 20,
+  paddingY = 8,
+  fontWeight = 600,
+  zIndex = 20,
+}) => {
+  if (opacity <= 0.005) return null;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${translateX})`,
+        opacity,
+        zIndex,
+        backgroundColor: bg,
+        border: `2px solid ${borderColor}`,
+        borderRadius: 12,
+        padding: `${paddingY}px ${paddingX}px`,
+        boxShadow: "0 4px 14px rgba(24, 28, 34, 0.18)",
+        fontFamily: FONT_STACK,
+        fontSize,
+        fontWeight,
+        lineHeight: 1.15,
+        color,
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Thin leader line + anchor dot connecting a label tag cleanly to its subject. */
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity?: number;
+  color?: string;
+  strokeWidth?: number;
+}> = ({ x1, y1, x2, y2, opacity = 1, color = COLORS.ink, strokeWidth = 3 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        zIndex: 18,
+        pointerEvents: "none",
+      }}
+    >
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      <circle cx={x2} cy={y2} r={5.5} fill={color} />
+    </svg>
+  );
+};
+
+/** Blue or gold thread tied around a student portrait snapshot. */
+export const ThreadLoop: React.FC<{
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  color: string;
+  drawProgress: number; // 0..1
+  countedName?: string; // if present, marks data-counted when drawn >= 0.5
+  strokeWidth?: number;
+  zIndex?: number;
+}> = ({ cx, cy, w, h, color, drawProgress, countedName, strokeWidth = 5.5, zIndex = 8 }) => {
+  const pad = 7;
+  const rx = w / 2 + pad;
+  const ry = h / 2 + pad;
+  const perim = 2 * Math.PI * Math.sqrt((rx * rx + ry * ry) / 2) + 28;
+  const isDrawn = drawProgress >= 0.5;
+  const offset = perim * (1 - Math.min(1, Math.max(0, drawProgress)));
+
+  // Rounded-rect loop with tiny hand-tied tail at bottom-right
+  const left = cx - w / 2 - pad;
+  const top = cy - h / 2 - pad;
+  const bw = w + pad * 2;
+  const bh = h + pad * 2;
+  const r = 14;
+  const d = [
+    `M ${left + r} ${top}`,
+    `L ${left + bw - r} ${top}`,
+    `Q ${left + bw} ${top} ${left + bw} ${top + r}`,
+    `L ${left + bw} ${top + bh - r}`,
+    `Q ${left + bw} ${top + bh} ${left + bw - r} ${top + bh}`,
+    `L ${left + r} ${top + bh}`,
+    `Q ${left} ${top + bh} ${left} ${top + bh - r}`,
+    `L ${left} ${top + r}`,
+    `Q ${left} ${top} ${left + r} ${top}`,
+  ].join(" ");
+
+  return (
+    <div
+      data-counted={countedName}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 1920,
+        height: 1080,
+        opacity: isDrawn ? 1 : 0,
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      {drawProgress > 0.005 && (
+        <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+          <path
+            d={d}
+            fill="none"
+            stroke={color}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={perim}
+            strokeDashoffset={offset}
+          />
+          {drawProgress > 0.88 && (
+            <circle
+              cx={left + bw - 3}
+              cy={top + bh - 3}
+              r={strokeWidth * 0.85}
+              fill={color}
+              opacity={Math.min(1, (drawProgress - 0.88) / 0.12)}
+            />
+          )}
+        </svg>
+      )}
+    </div>
+  );
+};
+
+/** Wrapper specifically for crisp single-frame SVG rendering of ThreadLoop without hiding partial draw progress. */
+export const ThreadSvg: React.FC<{
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  color: string;
+  drawProgress: number; // 0..1
+  strokeWidth?: number;
+  pad?: number;
+}> = ({ cx, cy, w, h, color, drawProgress, strokeWidth = 5.5, pad = 7 }) => {
+  if (drawProgress <= 0.005) return null;
+  const left = cx - w / 2 - pad;
+  const top = cy - h / 2 - pad;
+  const bw = w + pad * 2;
+  const bh = h + pad * 2;
+  const r = 13;
+  const perim = 2 * (bw + bh) + 20;
+  const offset = perim * (1 - Math.min(1, Math.max(0, drawProgress)));
+  const d = [
+    `M ${left + r} ${top}`,
+    `L ${left + bw - r} ${top}`,
+    `Q ${left + bw} ${top} ${left + bw} ${top + r}`,
+    `L ${left + bw} ${top + bh - r}`,
+    `Q ${left + bw} ${top + bh} ${left + bw - r} ${top + bh}`,
+    `L ${left + r} ${top + bh}`,
+    `Q ${left} ${top + bh} ${left} ${top + bh - r}`,
+    `L ${left} ${top + r}`,
+    `Q ${left} ${top} ${left + r} ${top}`,
+  ].join(" ");
+
+  return (
+    <>
+      <path
+        d={d}
+        fill="none"
+        stroke={COLORS.paperEdge}
+        strokeWidth={strokeWidth + 3.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeDasharray={perim}
+        strokeDashoffset={offset}
+        opacity={0.78}
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeDasharray={perim}
+        strokeDashoffset={offset}
+      />
+      {drawProgress > 0.85 && (
+        <circle
+          cx={left + bw - 2}
+          cy={top + bh - 2}
+          r={strokeWidth * 0.9}
+          fill={color}
+          opacity={Math.min(1, (drawProgress - 0.85) / 0.15)}
+        />
+      )}
+    </>
+  );
+};
+
+/** Legend key chip with colored thread swatch and label (counter rendered separately beside it when needed). */
+export const KeyChip: React.FC<{
+  color: string;
+  label: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  align?: "left" | "right";
+  maxWidth?: number;
+}> = ({ color, label, x, y, opacity = 1, fontSize = 40, align = "left", maxWidth }) => {
+  if (opacity <= 0.005) return null;
+  const translateX = align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${translateX})`,
+        opacity,
+        zIndex: 25,
+        display: "flex",
+        alignItems: "center",
+        gap: 14,
+        backgroundColor: COLORS.cream,
+        border: `2px solid ${COLORS.creamBorder}`,
+        borderRadius: 12,
+        padding: "8px 20px",
+        boxShadow: "0 4px 14px rgba(24, 28, 34, 0.18)",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          width: 30,
+          height: 30,
+          borderRadius: 9,
+          border: `5px solid ${color}`,
+          boxSizing: "border-box",
+          flexShrink: 0,
+        }}
+      />
+      <span
+        style={{
+          fontFamily: FONT_STACK,
+          fontSize,
+          fontWeight: 600,
+          color: COLORS.ink,
+          lineHeight: 1.15,
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+          maxWidth,
+        }}
+      >
+        {label}
+      </span>
+    </div>
+  );
+};
+
+/** Standalone numeric counter badge with data-counter for counts.mjs. */
+export const CounterBadge: React.FC<{
+  name: string;
+  value: number;
+  total?: number;
+  color: string;
+  x: number;
+  y: number;
+  fontSize?: number;
+  opacity?: number;
+  bg?: string;
+  textColor?: string;
+  align?: "left" | "center" | "right";
+}> = ({
+  name,
+  value,
+  total,
+  color,
+  x,
+  y,
+  fontSize = 44,
+  opacity = 1,
+  bg = COLORS.cream,
+  textColor,
+  align = "left",
+}) => {
+  if (opacity <= 0.005) return null;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${translateX})`,
+        opacity,
+        zIndex: 25,
+        backgroundColor: bg,
+        border: `3px solid ${color}`,
+        borderRadius: 12,
+        padding: "5px 18px",
+        boxShadow: "0 4px 14px rgba(24, 28, 34, 0.2)",
+        minWidth: fontSize * 1.4,
+        textAlign: "center",
+        pointerEvents: "none",
+      }}
+    >
+      <span
+        data-counter={name}
+        data-total={total !== undefined ? String(total) : undefined}
+        style={{
+          fontFamily: FONT_STACK,
+          fontSize,
+          fontWeight: 700,
+          color: textColor ?? color,
+          lineHeight: 1.12,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {value}
+      </span>
+    </div>
+  );
+};
+
+/** Subtle dashed broken-outline slot (4 px) showing an empty awaiting space. */
+export const BrokenSlot: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity?: number;
+  zIndex?: number;
+}> = ({ x, y, w, h, opacity = 1, zIndex = 3 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - h / 2,
+        width: w,
+        height: h,
+        border: `4px dashed rgba(40, 48, 60, 0.65)`,
+        borderRadius: Math.max(5, Math.round(w * 0.09)),
+        boxSizing: "border-box",
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// ===== graph.ts =====
+import netRaw from "./net.json";
+
+export interface NetData {
+  degree: number[];
+  edges: [number, number][];
+  friend_mean: number[];
+  fewer: number[];
+  more: number[];
+}
+
+export const NET: NetData = netRaw as NetData;
+
+export const ORDER: readonly number[] = [
+  11, 3, 17, 6, 1, 13, 8, 19, 4, 15, 0, 9, 18, 2, 12, 7, 16, 5, 14, 10,
+];
+
+export const N_STUDENTS = 20;
+export const MAYA = 0;
+export const OWEN = 19;
+export const SAM = 15;
+export const FRIEND_OF_SAM = 1;
+
+// Build adjacency lists strictly from net.json edges
+export const ADJ: number[][] = Array.from({ length: N_STUDENTS }, () => []);
+for (const [u, v] of NET.edges) {
+  ADJ[u].push(v);
+  ADJ[v].push(u);
+}
+// Deterministic order for each student's friend column: put Maya first when present so Maya's slot is easy to spot
+// Actually, sort ascending by student id so every column is reproducible and Maya (0) sits cleanly at the bottom slot (or index 0)!
+for (let i = 0; i < N_STUDENTS; i++) {
+  ADJ[i].sort((a, b) => a - b);
+}
+
+export const POS_OF: number[] = Array(N_STUDENTS).fill(0);
+ORDER.forEach((id, pos) => {
+  POS_OF[id] = pos;
+});
+
+export const IS_FEWER: Set<number> = new Set(NET.fewer);
+export const IS_MORE: Set<number> = new Set(NET.more);
+
+// Mean friend degree for each student (computed directly from edges and verified against net.json)
+export const MEAN_WITH_ALL: number[] = ADJ.map(
+  (nbrs) => nbrs.reduce((sum, j) => sum + ADJ[j].length, 0) / nbrs.length
+);
+
+export const MEAN_WITHOUT_MAYA: (number | null)[] = ADJ.map((nbrs) => {
+  const rest = nbrs.filter((j) => j !== MAYA);
+  if (rest.length === 0) return null;
+  return rest.reduce((sum, j) => sum + ADJ[j].length, 0) / rest.length;
+});
+
+export const MEAN_WITHOUT_OWEN: (number | null)[] = ADJ.map((nbrs) => {
+  const rest = nbrs.filter((j) => j !== OWEN);
+  if (rest.length === 0) return null;
+  return rest.reduce((sum, j) => sum + ADJ[j].length, 0) / rest.length;
+});
+
+// Runtime assertions required by director's page
+const TOTAL_DIRECTED_PHOTOS = ADJ.reduce((s, list) => s + list.length, 0);
+if (N_STUDENTS !== NET.degree.length || ORDER.length !== N_STUDENTS) {
+  throw new Error("Expected 20 students in net.json and ORDER");
+}
+if (new Set(ORDER).size !== N_STUDENTS) {
+  throw new Error("ORDER must contain each student exactly once");
+}
+if (TOTAL_DIRECTED_PHOTOS !== 62) {
+  throw new Error(`Expected 62 directed photos, got ${TOTAL_DIRECTED_PHOTOS}`);
+}
+if (NET.fewer.length !== 15 || NET.more.length !== 5) {
+  throw new Error(`Expected 15 fewer / 5 more, got ${NET.fewer.length} / ${NET.more.length}`);
+}
+for (let i = 0; i < N_STUDENTS; i++) {
+  if (ADJ[i].length !== NET.degree[i]) {
+    throw new Error(`Degree mismatch for student ${i}: ${ADJ[i].length} vs ${NET.degree[i]}`);
+  }
+  if (Math.abs(MEAN_WITH_ALL[i] - NET.friend_mean[i]) > 0.02) {
+    throw new Error(
+      `Friend mean mismatch for student ${i}: ${MEAN_WITH_ALL[i]} vs ${NET.friend_mean[i]}`
+    );
+  }
+  if (IS_FEWER.has(i) !== (ADJ[i].length < MEAN_WITH_ALL[i])) {
+    throw new Error(`Fewer classification mismatch for student ${i}`);
+  }
+  if (IS_MORE.has(i) !== (ADJ[i].length > MEAN_WITH_ALL[i])) {
+    throw new Error(`More classification mismatch for student ${i}`);
+  }
+}
+
+export interface PhotoItem {
+  id: string;
+  owner: number; // column where this photo normally stands
+  friend: number; // face shown on the photo (= pile it flies to in s07b)
+  slotInOwner: number; // 0..degree[owner]-1
+  slotInOwnPile: number; // 0..degree[friend]-1
+  ownerPos: number; // 0..19 along wall
+  friendPos: number; // 0..19 along wall
+  tiltHome: number; // subtle deterministic tilt in degrees
+  tiltPile: number; // subtle deterministic tilt when stacked in own pile
+  isMayaFace: boolean;
+  isOwenFace: boolean;
+}
+
+// Deterministic pseudo-random helper (no Math.random)
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+const pileCursor = Array(N_STUDENTS).fill(0);
+export const ALL_PHOTOS: PhotoItem[] = [];
+for (const owner of ORDER) {
+  const nbrs = ADJ[owner];
+  nbrs.forEach((friend, slotInOwner) => {
+    const slotInOwnPile = pileCursor[friend]++;
+    const idx = ALL_PHOTOS.length;
+    ALL_PHOTOS.push({
+      id: `p_${owner}_${friend}`,
+      owner,
+      friend,
+      slotInOwner,
+      slotInOwnPile,
+      ownerPos: POS_OF[owner],
+      friendPos: POS_OF[friend],
+      tiltHome: (seeded(idx * 3.17 + 1.1) - 0.5) * 6.0,
+      tiltPile: (seeded(idx * 5.23 + 7.3) - 0.5) * 6.0,
+      isMayaFace: friend === MAYA,
+      isOwenFace: friend === OWEN,
+    });
+  });
+}
+
+if (ALL_PHOTOS.length !== 62) {
+  throw new Error(`ALL_PHOTOS length mismatch: ${ALL_PHOTOS.length}`);
+}
+
+export const MAYA_PHOTOS: PhotoItem[] = ALL_PHOTOS.filter((p) => p.isMayaFace).sort(
+  (a, b) => a.ownerPos - b.ownerPos
+);
+// Ensure Sam's Maya photo is first when flying back in s08 (director's page!)
+export const MAYA_PHOTOS_RETURN_ORDER: PhotoItem[] = [
+  ...MAYA_PHOTOS.filter((p) => p.owner === SAM),
+  ...MAYA_PHOTOS.filter((p) => p.owner !== SAM),
+];
+export const OWEN_PHOTO: PhotoItem = ALL_PHOTOS.find((p) => p.isOwenFace)!;
+export const OTHER_PHOTOS: PhotoItem[] = ALL_PHOTOS.filter((p) => !p.isMayaFace && !p.isOwenFace);
+
+if (MAYA_PHOTOS.length !== 9) {
+  throw new Error(`Expected 9 Maya photos, got ${MAYA_PHOTOS.length}`);
+}
+
+// Portrait file helper
+export function faceFile(studentId: number): string {
+  return `f${String(studentId).padStart(2, "0")}.png`;
+}
+
+// Layout constants on 1920x1080 wall canvas (fills x 60..1860, tallest col close under upper rail)
+export const SPACING_X = 90;
+export const PORTRAIT_Y = 868;
+export const PORTRAIT_W = 80;
+export const PORTRAIT_H = 98;
+
+export const COL_BASE = 806; // bottom of lowest friend photo
+export const PHOTO_W = 60;
+export const PHOTO_H = 66;
+export const PHOTO_PITCH = 73;
+
+export function xForPos(pos: number): number {
+  return 960 + (pos - 9.5) * SPACING_X;
+}
+
+export function xForStudent(studentId: number): number {
+  return xForPos(POS_OF[studentId]);
+}
+
+/** Vertical Y coordinate matching a friend count (0 sits at COL_BASE, 9 at COL_BASE - 9*PHOTO_PITCH). */
+export function yForCount(count: number): number {
+  return COL_BASE - count * PHOTO_PITCH;
+}
+
+/** Center Y of a photo sitting at vertical slot index (0 = bottom). */
+export function photoCenterY(slot: number): number {
+  return COL_BASE - slot * PHOTO_PITCH - PHOTO_PITCH / 2;
+}
+
+// Color system: ONE color, ONE meaning for the whole film
+export const COLORS = {
+  ink: "#222732",
+  inkMuted: "#4A5260",
+  cream: "#FAF5EA",
+  creamBorder: "#D7CCB8",
+  paperEdge: "#FDFBF6",
+  blue: "#2B6EA6", // fewer than their friends (threads & win_blue)
+  blueLight: "#5B9AD0",
+  gold: "#C88918", // more than their friends (threads & win_gold)
+  goldLight: "#E8B648",
+  avgLine: "#2C3542",
+  ghostLine: "rgba(44, 53, 66, 0.38)",
+  halo: "#FFFDF6",
+  nightBg: "#132238",
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  Img,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  ADJ,
+  ALL_PHOTOS,
+  COLORS,
+  FRIEND_OF_SAM,
+  IS_FEWER,
+  IS_MORE,
+  MAYA,
+  MAYA_PHOTOS,
+  MAYA_PHOTOS_RETURN_ORDER,
+  MEAN_WITHOUT_MAYA,
+  MEAN_WITHOUT_OWEN,
+  MEAN_WITH_ALL,
+  ORDER,
+  OTHER_PHOTOS,
+  OWEN,
+  OWEN_PHOTO,
+  POS_OF,
+  PORTRAIT_Y,
+  SAM,
+  faceFile,
+  xForPos,
+  xForStudent,
+} from "./graph";
+import {
+  CounterBadge,
+  KeyChip,
+  LeaderLine,
+  Plate,
+  Snapshot,
+  Tag,
+  ThreadSvg,
+} from "./components";
+import { WallWorld, type PhotoOverride, type StudentOverride } from "./WallWorld";
+
+// =============================================================================
+// Shared Night Sky plate (pure starry sky from top-left of night0.jpg, no roofs)
+// =============================================================================
+const StarSkyPlate: React.FC<{ opacity?: number; dim?: number }> = ({ opacity = 1, dim = 0 }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        backgroundColor: "#14263D",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Pure starry sky strip from top-left of night0.jpg smoothed seamlessly (no giant bokeh blobs) */}
+      <Img
+        src={mediaSrc("night0.jpg")}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+          transformOrigin: "12% 0%",
+          transform: "scale(8.2)",
+          filter: `blur(26px) brightness(${0.92 - dim * 0.25})`,
+        }}
+      />
+      {/* Gentle deep-night edge framing (keeps stars visible across center) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse 80% 75% at 50% 48%, rgba(16, 30, 50, 0.08) 0%, rgba(10, 20, 36, 0.42) 100%)",
+        }}
+      />
+    </div>
+  );
+};
+
+// =============================================================================
+// Shared 10x10 Facebook Windows field (used across s09 part B and s10 part A)
+// 93 win_blue ("fewer") + 7 win_gold ("more")
+// =============================================================================
+const WIN_COLS = 10;
+const WIN_ROWS = 10;
+const WIN_TOTAL = 100;
+const WIN_BLUE_COUNT = 93;
+const WIN_CELL = 78;
+const WIN_PITCH = 89;
+const WIN_GRID_SPAN = (WIN_COLS - 1) * WIN_PITCH + WIN_CELL;
+const WIN_X0 = 960 - WIN_GRID_SPAN / 2;
+const WIN_Y0 = 540 - WIN_GRID_SPAN / 2;
+
+const WindowField: React.FC<{
+  /** Number of blue windows currently lit (0..93) */
+  blueLit: number;
+  /** Number of gold windows currently lit (0..7) */
+  goldLit: number;
+  scale?: number;
+  dim?: number;
+  opacity?: number;
+  wavePos?: number | null; // 0..1 gentle brightness wave in s10
+  showCounter?: boolean;
+  counterOpacity?: number;
+  showCountTags?: boolean;
+  children?: React.ReactNode;
+}> = ({
+  blueLit,
+  goldLit,
+  scale = 1,
+  dim = 0,
+  opacity = 1,
+  wavePos = null,
+  showCounter = false,
+  counterOpacity = 1,
+  showCountTags = false,
+  children,
+}) => {
+  const { mediaSrc } = useScene();
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <StarSkyPlate dim={dim} />
+
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transformOrigin: "960px 540px",
+          transform: `scale(${scale})`,
+        }}
+      >
+        {Array.from({ length: WIN_TOTAL }, (_, idx) => {
+          const row = Math.floor(idx / WIN_COLS);
+          const col = idx % WIN_COLS;
+          const x = WIN_X0 + col * WIN_PITCH;
+          const y = WIN_Y0 + row * WIN_PITCH;
+          const isBlueSlot = idx < WIN_BLUE_COUNT;
+          const lit = isBlueSlot ? idx < blueLit : idx - WIN_BLUE_COUNT < goldLit;
+          const countedAttr = showCountTags
+            ? isBlueSlot && lit
+              ? "fb"
+              : "fb-rest"
+            : undefined;
+
+          // Subtle wave pulse in s10 for "Most people are in the same spot"
+          let waveBoost = 1;
+          if (wavePos !== null && lit && isBlueSlot) {
+            const dist = Math.abs((row + col * 0.3) / 12.7 - wavePos);
+            waveBoost = dist < 0.14 ? 1 + (1 - dist / 0.14) * 0.25 : 1;
+          }
+
+          return (
+            <div
+              key={idx}
+              data-counted={countedAttr}
+              style={{
+                position: "absolute",
+                left: x,
+                top: y,
+                width: WIN_CELL,
+                height: WIN_CELL,
+              }}
+            >
+              {/* Unlit window frame outline */}
+              {!lit && (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 4,
+                    border: "2px solid rgba(205, 220, 238, 0.26)",
+                    borderRadius: 6,
+                    boxSizing: "border-box",
+                    backgroundColor: "rgba(18, 34, 54, 0.45)",
+                  }}
+                />
+              )}
+              {lit && (
+                <div
+                  style={{
+                    position: "relative",
+                    width: WIN_CELL,
+                    height: WIN_CELL,
+                    borderRadius: 4,
+                    overflow: "hidden",
+                    transform: waveBoost > 1 ? `scale(${1 + (waveBoost - 1) * 0.22})` : undefined,
+                    filter: `brightness(${(1 - dim * 0.28) * waveBoost})`,
+                  }}
+                >
+                  <Img
+                    src={mediaSrc(isBlueSlot ? "win_blue.png" : "win_gold.png")}
+                    style={{
+                      width: WIN_CELL,
+                      height: WIN_CELL,
+                      display: "block",
+                      filter: isBlueSlot
+                        ? "brightness(0.95) contrast(1.14) saturate(2.2)"
+                        : "brightness(0.96) contrast(1.12) saturate(1.8)",
+                    }}
+                  />
+                  {/* Tint wash matching the thread blue (#2B6EA6) and thread gold (#C88918) */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      backgroundColor: isBlueSlot ? "#3281C4" : "#E09A1E",
+                      mixBlendMode: "multiply",
+                      opacity: isBlueSlot ? 0.86 : 0.82,
+                      pointerEvents: "none",
+                    }}
+                  />
+                  {/* Soft backlit glass glow inside panes */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: "15%",
+                      background: isBlueSlot
+                        ? "radial-gradient(circle, rgba(102, 180, 245, 0.62) 0%, rgba(43, 110, 166, 0.12) 100%)"
+                        : "radial-gradient(circle, rgba(255, 214, 102, 0.62) 0%, rgba(200, 137, 24, 0.12) 100%)",
+                      mixBlendMode: "screen",
+                      opacity: 0.72,
+                      pointerEvents: "none",
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {showCounter && (
+        <CounterBadge
+          name="fb"
+          value={blueLit}
+          total={WIN_TOTAL}
+          color={COLORS.blue}
+          x={285}
+          y={492}
+          fontSize={68}
+          opacity={counterOpacity}
+          align="center"
+        />
+      )}
+
+      {children}
+    </div>
+  );
+};
+
+// =============================================================================
+// s01 — Hook: Bedroom at night, slow push over shoulder into glowing phone
+// NO words on screen.
+// =============================================================================
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const laughF = at("all laughing");
+  const feelF = at("have more friends");
+  const mostF = at("most people");
+  const orCanF = at("Or can it");
+
+  // Smooth continuous push toward the glowing phone screen (x=909, y=545)
+  const pushT = easeInOutCubic(progress(frame, 0, durationInFrames));
+  const scale = lerp(1.07, 1.88, pushT);
+  const cx = lerp(980, 916, pushT);
+  const cy = lerp(520, 560, pushT);
+
+  // Subtle light shifts across the bedroom so the picture breathes naturally
+  // 1) Screen warmth intensifies on "all laughing"
+  const screenGlow = easeOutCubic(progress(frame, laughF - 6, 48)) * 0.28 +
+    easeInOutCubic(progress(frame, orCanF - 10, 26)) * 0.16;
+  // 2) Bedroom edges softly quiet down on "have more friends" then ease slightly on "most people"
+  const roomQuiet =
+    easeInOutCubic(progress(frame, feelF - 8, 55)) * 0.55 -
+    easeInOutCubic(progress(frame, mostF - 6, 45)) * 0.18;
+
+  // Map phone center from world space to screen space for the gentle soft glow
+  const phoneScreenX = 960 + (909 - cx) * scale;
+  const phoneScreenY = 540 + (545 - cy) * scale;
+
+  return (
+    <SceneFrame background="#141C2B">
+      <Plate src="bedroom.jpg" scale={scale} cx={cx} cy={cy} />
+
+      {/* Soft bedroom light transition (no hard edge, never grays her face) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          pointerEvents: "none",
+          background: `radial-gradient(circle ${520 - roomQuiet * 140}px at ${phoneScreenX}px ${phoneScreenY}px, rgba(255, 240, 200, ${screenGlow}) 0%, rgba(16, 22, 36, 0) 42%, rgba(10, 16, 28, ${Math.max(0, roomQuiet * 0.62)}) 100%)`,
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// title_card — Shared STEMhop opening title card
+// =============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =============================================================================
+// s02 — Twenty students arrive along the rail, then columns grow photo by photo
+// =============================================================================
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const twentyF = at("20 students");
+  const madeUpF = at("made up");
+  const colF = at("a column of photos");
+  const oneOfF = at("one of each friend");
+
+  // Portraits arrive smoothly one by one from frame 2 to ~twentyF + 24
+  const portraitEnd = Math.max(84, twentyF + 18);
+  const portraitStep = portraitEnd / ORDER.length;
+
+  // Begin close to the first faces and pull back smoothly while the others arrive
+  const camT = easeInOutCubic(progress(frame, 0, portraitEnd + 12));
+  const camZoom = lerp(2.05, 1.0, camT);
+  const camX = lerp(xForPos(4.5), 960, camT);
+  const camY = lerp(PORTRAIT_Y - 80, 540, camT);
+
+  // Friend photos grow upward photo by photo from colF - 12 through end of scene
+  const colStart = Math.max(colF - 12, portraitEnd + 8);
+  const colSpan = Math.max(70, 326 - colStart);
+
+  // Subtle glow cue on row of students during "made up" .. colStart so scene stays lively
+  const madeUpOp = fadeIn(frame, madeUpF, 12) * fadeOut(frame, colF - 6, 12);
+  const legendOp = fadeIn(frame, oneOfF - 4, 12);
+
+  const studentState = (_id: number, pos: number): StudentOverride => {
+    const start = pos === 0 ? -4 : 2 + pos * portraitStep;
+    const p = fadeIn(frame, start, 10);
+    return {
+      portraitOpacity: p,
+      portraitScale: lerp(0.84, 1, p),
+    };
+  };
+
+  // Precompute growth order: bottom row first across all columns, upward tier by tier!
+  const photoState = (p: (typeof ALL_PHOTOS)[number]): PhotoOverride => {
+    const tierDelay = p.slotInOwner * (colSpan / 9.2);
+    const posDelay = (p.ownerPos / 20) * (colSpan / 9.8);
+    const start = colStart + tierDelay + posDelay;
+    const op = fadeIn(frame, start, 9);
+    return {
+      opacity: op,
+      scale: lerp(0.76, 1, op),
+    };
+  };
+
+  return (
+    <SceneFrame background="#DDE1DA">
+      <WallWorld camX={camX} camY={camY} camZoom={camZoom} studentState={studentState} photoState={photoState}>
+        <Tag
+          text="A made-up class"
+          x={136}
+          y={144}
+          fontSize={44}
+          opacity={madeUpOp}
+        />
+        <Tag
+          text="1 photo = 1 friend's face"
+          x={1780}
+          y={144}
+          align="right"
+          fontSize={42}
+          opacity={legendOp}
+          fixedNumber="legend scale"
+        />
+      </WallWorld>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s03 — Maya (9 friends -> 9 other columns), then Owen (1 friend -> 1 column)
+// =============================================================================
+const s03: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const mayaF = at("This is Maya");
+  const nineF = at("She has nine");
+  const nineColsF = at("nine other columns");
+  const owenF = at("This is Owen");
+  const oneF = at("He has one");
+  const onlyOneF = at("only one");
+
+  const mayaX = xForStudent(MAYA); // 1003
+  const owenX = xForStudent(OWEN); // 745
+
+  // Camera smoothly zooms into Maya -> out to full wall -> into Owen -> back to show Owen + Maya
+  let camX = 960;
+  let camY = 540;
+  let camZoom = 1.0;
+
+  if (frame < nineColsF) {
+    const zIn = easeInOutCubic(progress(frame, mayaF, 28));
+    camX = lerp(960, mayaX, zIn);
+    camY = lerp(540, 535, zIn);
+    camZoom = lerp(1.0, 1.24, zIn);
+  } else if (frame < owenF) {
+    const zOut = easeInOutCubic(progress(frame, nineColsF, 26));
+    camX = lerp(mayaX, 960, zOut);
+    camY = lerp(535, 540, zOut);
+    camZoom = lerp(1.24, 1.0, zOut);
+  } else if (frame < onlyOneF) {
+    const zIn = easeInOutCubic(progress(frame, owenF, 28));
+    camX = lerp(960, owenX + 40, zIn);
+    camY = lerp(540, 680, zIn);
+    camZoom = lerp(1.0, 1.48, zIn);
+  } else {
+    const zOut = easeInOutCubic(progress(frame, onlyOneF, 28));
+    camX = lerp(owenX + 40, 880, zOut);
+    camY = lerp(680, 560, zOut);
+    camZoom = lerp(1.48, 1.0, zOut);
+  }
+
+  // Labels
+  const mayaLabelOp = fadeIn(frame, nineF - 4, 10) * fadeOut(frame, owenF - 8, 12);
+  const owenLabelOp = fadeIn(frame, oneF - 4, 10) * fadeOut(frame, durationInFrames - 10, 10);
+
+  // Determine which spotlight rings are lit right now (NEVER by fading others!)
+  const mayaOwnLit = frame >= mayaF && frame < owenF;
+  const mayaCopiesLit = frame >= nineColsF && frame < owenF;
+  const owenOwnLit = frame >= owenF;
+  const owenCopyLit = frame >= onlyOneF - 4;
+
+  const mayaCopyOrder = new Map<string, number>();
+  MAYA_PHOTOS.forEach((p, i) => mayaCopyOrder.set(p.id, i));
+
+  const studentState = (id: number): StudentOverride => {
+    const isMaya = id === MAYA;
+    const isOwen = id === OWEN;
+    return {
+      portraitHalo: (isMaya && mayaOwnLit) || (isOwen && owenOwnLit),
+      portraitScale: (isMaya && mayaOwnLit) || (isOwen && owenOwnLit) ? 1.12 : 1,
+    };
+  };
+
+  const photoState = (p: (typeof ALL_PHOTOS)[number]): PhotoOverride => {
+    // Maya's own column of 9 photos lights sequentially during "She has nine"
+    if (mayaOwnLit && !mayaCopiesLit && p.owner === MAYA) {
+      const litT = progress(frame, nineF + p.slotInOwner * 4, 10);
+      return {
+        halo: litT > 0.25,
+        scale: litT > 0.25 ? 1.08 : 1,
+      };
+    }
+    // Maya's 9 face copies in other columns light sequentially left-to-right on "nine other columns"
+    if (mayaCopiesLit && p.isMayaFace) {
+      const idx = mayaCopyOrder.get(p.id) ?? 0;
+      const litT = progress(frame, nineColsF + idx * 5, 10);
+      return {
+        halo: litT > 0.2,
+        scale: litT > 0.2 ? 1.24 : 1,
+      };
+    }
+    // Owen's own 1 photo
+    if (owenOwnLit && p.owner === OWEN) {
+      return {
+        halo: true,
+        scale: 1.18,
+      };
+    }
+    // Owen's 1 face copy inside Maya's column
+    if (owenCopyLit && p.isOwenFace) {
+      return {
+        halo: true,
+        scale: 1.28,
+      };
+    }
+    return {};
+  };
+
+  return (
+    <SceneFrame background="#DDE1DA">
+      <WallWorld camX={camX} camY={camY} camZoom={camZoom} studentState={studentState} photoState={photoState}>
+        <Tag
+          text="Maya: 9 friends"
+          x={136}
+          y={144}
+          fontSize={46}
+          opacity={mayaLabelOp}
+          fixedNumber="Maya degree"
+        />
+        <Tag
+          text="Owen: 1 friend"
+          x={100}
+          y={120}
+          fontSize={38}
+          opacity={owenLabelOp}
+          fixedNumber="Owen degree"
+        />
+      </WallWorld>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s04 — Close-up on wall.jpg:
+//   Stage 1: Owen (1) beside Maya (9), blue thread + key "Fewer than their friends"
+//   Stage 2: Sam (2) in middle -> Maya (9) left, friend 1 (6) right -> average 7.5
+// =============================================================================
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const owenFriendF = at("Owen's one friend");
+  const oneAgainstF = at("One against nine");
+  const owenShortF = at("comes up short");
+  const samF = at("Sam has two");
+  const mayaNineF = at("Maya with nine");
+  const sixF = at("another with six");
+  const halfwayF = at("Halfway between");
+  const sevenHalfF = at("seven and a half");
+  const samShortF = at("Sam comes up short");
+
+  const stage2Op = easeInOutCubic(progress(frame, samF - 14, 18));
+  const stage1Op = 1 - stage2Op;
+
+  // Shared close-up vertical geometry (one scale for all columns in s04, ~1.6x bigger!)
+  const PORT_Y = 930;
+  const PORT_W = 148;
+  const PORT_H = 170;
+  const BASE_Y = 836;
+  const PITCH = 78;
+  const PH_W = 84;
+  const PH_H = 84;
+  const yLvl = (n: number) => BASE_Y - n * PITCH;
+
+  // --- Stage 1: Owen vs Maya ---
+  const owenCX = 670;
+  const maya1CX = 1250;
+  const owenThreadP = easeInOutCubic(progress(frame, owenShortF - 12, 18));
+  const keyOp = fadeIn(frame, owenShortF - 2, 12);
+  const s1LineP = easeInOutCubic(progress(frame, oneAgainstF - 8, 22));
+  const s1LinkArcP = easeInOutCubic(progress(frame, owenFriendF - 14, 34));
+  const s1CopyP = easeInOutCubic(progress(frame, owenFriendF - 10, 38));
+  const s1OwenLink = frame >= owenFriendF - 12 && frame < samF - 8;
+  const s1MayaGrowP = progress(frame, 36, 108); // grows Maya's 9 photos upward from 1.2s to 4.8s
+
+  // --- Stage 2: Sam (center), Maya (left), friend 1 (right) ---
+  const samCX = 960;
+  const maya2CX = 560;
+  const f1CX = 1360;
+
+  const mayaTravelT = easeInOutCubic(progress(frame, mayaNineF - 6, 24));
+  const f1TravelT = easeInOutCubic(progress(frame, sixF - 6, 24));
+
+  const mayaGrowP = progress(frame, mayaNineF + 14, 34);
+  const f1GrowP = progress(frame, sixF + 14, 30);
+
+  // Two level marks leave the tops (9 and 6) and converge to 7.5 across the middle
+  const mergeT = easeInOutCubic(progress(frame, halfwayF - 2, 34));
+  const lineExpandT = easeInOutCubic(progress(frame, sevenHalfF - 8, 22));
+  const leftMarkY = lerp(yLvl(9), yLvl(7.5), mergeT);
+  const rightMarkY = lerp(yLvl(6), yLvl(7.5), mergeT);
+  const avgSpanL = lerp(maya2CX + 56, maya2CX - 58, lineExpandT);
+  const avgSpanR = lerp(f1CX - 56, f1CX + 58, lineExpandT);
+
+  const samThreadP = easeInOutCubic(progress(frame, samShortF - 6, 22));
+
+  // Sam's two friends list (from net.json)
+  const samFriends = ADJ[SAM]; // [0 (Maya), 1]
+  const mayaFriends = ADJ[MAYA]; // length 9
+  const f1Friends = ADJ[FRIEND_OF_SAM]; // length 6
+
+  return (
+    <SceneFrame background="#DDE1DA">
+      <Plate
+        src="wall.jpg"
+        scale={1.12}
+        cx={960 + stage2Op * 12}
+        cy={540}
+      />
+
+      {/* STAGE 1: Owen (1) vs Maya (9) */}
+      {stage1Op > 0.005 && (
+        <div style={{ position: "absolute", inset: 0, opacity: stage1Op, pointerEvents: "none" }}>
+          {/* Horizontal dashed reference line + linking arc */}
+          <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, zIndex: 5 }}>
+            {/* Graceful linking line from Owen's single Maya photo to Maya's portrait */}
+            {s1LinkArcP > 0.01 && (
+              <>
+                <path
+                  d={`M ${owenCX + 52} ${BASE_Y - PITCH / 2} Q ${(owenCX + maya1CX) / 2} ${BASE_Y - PITCH / 2 - 110} ${maya1CX - 84} ${PORT_Y - 14}`}
+                  fill="none"
+                  stroke={COLORS.paperEdge}
+                  strokeWidth={9}
+                  strokeLinecap="round"
+                  pathLength={1}
+                  strokeDasharray="1"
+                  strokeDashoffset={1 - s1LinkArcP}
+                  opacity={0.78}
+                />
+                <path
+                  d={`M ${owenCX + 52} ${BASE_Y - PITCH / 2} Q ${(owenCX + maya1CX) / 2} ${BASE_Y - PITCH / 2 - 110} ${maya1CX - 84} ${PORT_Y - 14}`}
+                  fill="none"
+                  stroke={COLORS.ink}
+                  strokeWidth={4}
+                  strokeDasharray="1"
+                  strokeDashoffset={1 - s1LinkArcP}
+                  pathLength={1}
+                  strokeLinecap="round"
+                  opacity={0.72}
+                />
+              </>
+            )}
+            {/* ONE level broken line at the top of Maya's nine, drawn across above Owen's one photo */}
+            {s1LineP > 0.01 && (
+              <>
+                <line
+                  x1={maya1CX - 54}
+                  x2={lerp(maya1CX - 54, owenCX - 58, s1LineP)}
+                  y1={yLvl(9)}
+                  y2={yLvl(9)}
+                  stroke={COLORS.paperEdge}
+                  strokeWidth={9}
+                  strokeLinecap="round"
+                  opacity={0.85}
+                />
+                <line
+                  x1={maya1CX - 54}
+                  x2={lerp(maya1CX - 54, owenCX - 58, s1LineP)}
+                  y1={yLvl(9)}
+                  y2={yLvl(9)}
+                  stroke={COLORS.avgLine}
+                  strokeWidth={5}
+                  strokeDasharray="14 9"
+                  strokeLinecap="round"
+                />
+              </>
+            )}
+            {/* Blue thread around Owen on "comes up short" */}
+            {owenThreadP > 0.01 && (
+              <ThreadSvg
+                cx={owenCX}
+                cy={PORT_Y}
+                w={PORT_W}
+                h={PORT_H}
+                color={COLORS.blue}
+                drawProgress={owenThreadP}
+                strokeWidth={7.5}
+              />
+            )}
+          </svg>
+
+          {/* Traveling lit copy of Maya's face along the linking arc on "Owen's one friend is Maya" */}
+          {s1CopyP > 0.02 && s1CopyP < 0.98 && (
+            <Snapshot
+              src={mediaSrc(faceFile(MAYA))}
+              x={lerp(owenCX, maya1CX, s1CopyP)}
+              y={
+                lerp(BASE_Y - PITCH / 2, PORT_Y - 14, s1CopyP) -
+                4 * s1CopyP * (1 - s1CopyP) * 110
+              }
+              w={lerp(PH_W, PORT_W * 0.78, s1CopyP)}
+              h={lerp(PH_H, PORT_H * 0.78, s1CopyP)}
+              halo={true}
+              zIndex={13}
+            />
+          )}
+
+          {/* Owen's 1 photo (Maya) */}
+          <Snapshot
+            src={mediaSrc(faceFile(MAYA))}
+            x={owenCX}
+            y={BASE_Y - PITCH / 2}
+            w={PH_W}
+            h={PH_H}
+            rotation={-2}
+            halo={s1OwenLink}
+            zIndex={8}
+          />
+
+          {/* Maya's 9 photos grow upward right as the question is asked */}
+          {mayaFriends.map((fid, k) => {
+            const p = easeOutCubic(clamp((s1MayaGrowP * 9 - k * 0.85) / 1.35));
+            if (p <= 0.01) return null;
+            return (
+              <Snapshot
+                key={`s1m_${fid}`}
+                src={mediaSrc(faceFile(fid))}
+                x={maya1CX}
+                y={BASE_Y - k * PITCH - PITCH / 2}
+                w={PH_W}
+                h={PH_H}
+                rotation={(k % 2 === 0 ? 1 : -1) * (1.2 + (k % 3) * 0.6)}
+                opacity={p}
+                scale={lerp(0.76, 1, p)}
+                zIndex={4 + k}
+              />
+            );
+          })}
+
+          {/* Portraits */}
+          <Snapshot
+            src={mediaSrc(faceFile(OWEN))}
+            x={owenCX}
+            y={PORT_Y}
+            w={PORT_W}
+            h={PORT_H}
+            zIndex={10}
+          />
+          <Snapshot
+            src={mediaSrc(faceFile(MAYA))}
+            x={maya1CX}
+            y={PORT_Y}
+            w={PORT_W}
+            h={PORT_H}
+            halo={s1OwenLink}
+            zIndex={10}
+          />
+
+          <Tag
+            text="Owen"
+            x={owenCX}
+            y={yLvl(1) - 160}
+            align="center"
+            fontSize={46}
+            opacity={fadeIn(frame, 8, 12)}
+          />
+          <LeaderLine
+            x1={owenCX}
+            y1={yLvl(1) - 96}
+            x2={owenCX}
+            y2={yLvl(1) - 12}
+            opacity={fadeIn(frame, 8, 12)}
+          />
+        </div>
+      )}
+
+      {/* STAGE 2: Sam (2) in middle, Maya (9) on left, Friend 1 (6) on right */}
+      {stage2Op > 0.005 && (
+        <div style={{ position: "absolute", inset: 0, opacity: stage2Op, pointerEvents: "none" }}>
+          <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, zIndex: 6 }}>
+            {/* Converging level marks (sink from 9, rise from 6 -> join at 7.5!) */}
+            {frame >= halfwayF - 2 && mergeT < 0.99 && (
+              <>
+                <line
+                  x1={maya2CX - 48}
+                  x2={lerp(maya2CX + 62, samCX - 6, mergeT)}
+                  y1={leftMarkY}
+                  y2={leftMarkY}
+                  stroke={COLORS.avgLine}
+                  strokeWidth={4.5}
+                  strokeDasharray="10 7"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={lerp(f1CX - 62, samCX + 6, mergeT)}
+                  x2={f1CX + 48}
+                  y1={rightMarkY}
+                  y2={rightMarkY}
+                  stroke={COLORS.avgLine}
+                  strokeWidth={4.5}
+                  strokeDasharray="10 7"
+                  strokeLinecap="round"
+                />
+              </>
+            )}
+
+            {/* Joined dashed line right across at 7.5 */}
+            {mergeT >= 0.99 && (
+              <>
+                <line
+                  x1={avgSpanL}
+                  x2={avgSpanR}
+                  y1={yLvl(7.5)}
+                  y2={yLvl(7.5)}
+                  stroke={COLORS.paperEdge}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                  opacity={0.88}
+                />
+                <line
+                  x1={avgSpanL}
+                  x2={avgSpanR}
+                  y1={yLvl(7.5)}
+                  y2={yLvl(7.5)}
+                  stroke={COLORS.avgLine}
+                  strokeWidth={4.5}
+                  strokeDasharray="12 8"
+                  strokeLinecap="round"
+                />
+              </>
+            )}
+
+            {/* Blue thread round Sam on "Sam comes up short" */}
+            {samThreadP > 0.01 && (
+              <ThreadSvg
+                cx={samCX}
+                cy={PORT_Y}
+                w={PORT_W}
+                h={PORT_H}
+                color={COLORS.blue}
+                drawProgress={samThreadP}
+                strokeWidth={7}
+              />
+            )}
+          </svg>
+
+          {/* Sam's 2 photos stay above him in the middle ALL THE TIME */}
+          {samFriends.map((fid, k) => (
+            <Snapshot
+              key={`sam_home_${fid}`}
+              src={mediaSrc(faceFile(fid))}
+              x={samCX}
+              y={BASE_Y - k * PITCH - PITCH / 2}
+              w={PH_W}
+              h={PH_H}
+              rotation={k === 0 ? -2.2 : 2.1}
+              zIndex={7 + k}
+            />
+          ))}
+
+          {/* Moving lit copy of Maya -> lands as Maya's portrait on the left */}
+          {mayaTravelT > 0.01 && (
+            <Snapshot
+              src={mediaSrc(faceFile(MAYA))}
+              x={lerp(samCX, maya2CX, mayaTravelT)}
+              y={
+                lerp(BASE_Y - PITCH / 2, PORT_Y, mayaTravelT) -
+                4 * mayaTravelT * (1 - mayaTravelT) * 90
+              }
+              w={lerp(PH_W, PORT_W, mayaTravelT)}
+              h={lerp(PH_H, PORT_H, mayaTravelT)}
+              halo={mayaTravelT < 0.96}
+              zIndex={12}
+            />
+          )}
+
+          {/* Moving lit copy of Friend 1 -> lands as Friend 1's portrait on the right */}
+          {f1TravelT > 0.01 && (
+            <Snapshot
+              src={mediaSrc(faceFile(FRIEND_OF_SAM))}
+              x={lerp(samCX, f1CX, f1TravelT)}
+              y={
+                lerp(BASE_Y - 1.5 * PITCH, PORT_Y, f1TravelT) -
+                4 * f1TravelT * (1 - f1TravelT) * 90
+              }
+              w={lerp(PH_W, PORT_W, f1TravelT)}
+              h={lerp(PH_H, PORT_H, f1TravelT)}
+              halo={f1TravelT < 0.96}
+              zIndex={12}
+            />
+          )}
+
+          {/* Maya's 9-photo column on left */}
+          {mayaFriends.map((fid, k) => {
+            const p = easeOutCubic(clamp((mayaGrowP * 9 - k * 0.85) / 1.4));
+            if (p <= 0.01) return null;
+            return (
+              <Snapshot
+                key={`s2m_${fid}`}
+                src={mediaSrc(faceFile(fid))}
+                x={maya2CX}
+                y={BASE_Y - k * PITCH - PITCH / 2}
+                w={PH_W}
+                h={PH_H}
+                rotation={(k % 2 === 0 ? -1 : 1) * (1.1 + (k % 3) * 0.5)}
+                opacity={p}
+                scale={lerp(0.75, 1, p)}
+                zIndex={4 + k}
+              />
+            );
+          })}
+
+          {/* Friend 1's 6-photo column on right */}
+          {f1Friends.map((fid, k) => {
+            const p = easeOutCubic(clamp((f1GrowP * 6 - k * 0.85) / 1.4));
+            if (p <= 0.01) return null;
+            return (
+              <Snapshot
+                key={`s2f1_${fid}`}
+                src={mediaSrc(faceFile(fid))}
+                x={f1CX}
+                y={BASE_Y - k * PITCH - PITCH / 2}
+                w={PH_W}
+                h={PH_H}
+                rotation={(k % 2 === 0 ? 1 : -1) * (1.2 + (k % 3) * 0.6)}
+                opacity={p}
+                scale={lerp(0.75, 1, p)}
+                zIndex={4 + k}
+              />
+            );
+          })}
+
+          {/* Sam's portrait */}
+          <Snapshot
+            src={mediaSrc(faceFile(SAM))}
+            x={samCX}
+            y={PORT_Y}
+            w={PORT_W}
+            h={PORT_H}
+            zIndex={10}
+          />
+
+          {/* Stage 2 labels (all 46 px, clear of large portraits & columns) */}
+          <Tag
+            text="Sam: 2 friends"
+            x={samCX}
+            y={yLvl(2) - 148}
+            align="center"
+            fontSize={46}
+            opacity={fadeIn(frame, samF, 12)}
+            fixedNumber="Sam degree"
+          />
+          <LeaderLine
+            x1={samCX}
+            y1={yLvl(2) - 82}
+            x2={samCX}
+            y2={yLvl(2) - 12}
+            opacity={fadeIn(frame, samF, 12)}
+          />
+          <Tag
+            text="9"
+            x={maya2CX - 64}
+            y={yLvl(9) - 24}
+            align="right"
+            fontSize={46}
+            opacity={fadeIn(frame, mayaNineF + 34, 10)}
+            fixedNumber="Maya friends count"
+          />
+          <Tag
+            text="6"
+            x={f1CX + 64}
+            y={yLvl(6) - 24}
+            align="left"
+            fontSize={46}
+            opacity={fadeIn(frame, sixF + 30, 10)}
+            fixedNumber="other friend count"
+          />
+          <Tag
+            text="His friends' average: 7.5"
+            x={samCX}
+            y={yLvl(7.5) - 96}
+            align="center"
+            fontSize={46}
+            opacity={fadeIn(frame, sevenHalfF - 4, 12)}
+            fixedNumber="mean of 9 and 6"
+          />
+        </div>
+      )}
+
+      {/* Persistent bottom-left key starting on Owen's blue thread (wrapped cleanly clear of Maya's portrait) */}
+      <KeyChip
+        color={COLORS.blue}
+        label="Fewer than their friends"
+        x={96}
+        y={884}
+        fontSize={38}
+        maxWidth={290}
+        opacity={keyOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s05 — Whole wall; Owen & Sam have blue threads; "20 students", "10?", "More?"
+// =============================================================================
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const twentyF = at("20 students");
+  const fewerF = at("fewer friends");
+  const halfF = at("Half of them");
+  const moreF = at("Or more");
+  const nineColsF = at("nine columns");
+
+  const mayaCopyOrder = new Map<string, number>();
+  MAYA_PHOTOS.forEach((p, i) => mayaCopyOrder.set(p.id, i));
+
+  // Subtle camera ease settling into full view
+  const camZoom = lerp(1.04, 1.0, easeOutCubic(progress(frame, 0, 34)));
+
+  // Keep Owen and Sam's already-discovered average lines smoothly drawn in from s04
+  const knownAvgOp = fadeIn(frame, fewerF - 8, 18);
+
+  const studentState = (id: number): StudentOverride => {
+    const isKnownBlue = id === OWEN || id === SAM;
+    return {
+      blueThread: isKnownBlue ? 1 : 0,
+      avgValue: isKnownBlue ? MEAN_WITH_ALL[id] : undefined,
+      avgOpacity: isKnownBlue ? knownAvgOp : 0,
+      portraitHalo: isKnownBlue && frame >= fewerF - 4 && frame < halfF - 4,
+    };
+  };
+
+  const photoState = (p: (typeof ALL_PHOTOS)[number]): PhotoOverride => {
+    if (frame >= nineColsF - 8 && p.isMayaFace) {
+      const idx = mayaCopyOrder.get(p.id) ?? 0;
+      const litT = progress(frame, nineColsF - 8 + idx * 4, 10);
+      return {
+        halo: litT > 0.15,
+        scale: litT > 0.15 ? 1.24 : 1,
+      };
+    }
+    return {};
+  };
+
+  return (
+    <SceneFrame background="#DDE1DA">
+      <WallWorld camZoom={camZoom} studentState={studentState} photoState={photoState}>
+        <Tag
+          text="20 students"
+          x={120}
+          y={152}
+          fontSize={44}
+          opacity={fadeIn(frame, Math.max(0, twentyF - 8), 12)}
+          fixedNumber="class size"
+        />
+        <Tag
+          text="10?"
+          x={880}
+          y={152}
+          align="center"
+          fontSize={48}
+          opacity={fadeIn(frame, halfF - 4, 10)}
+          fixedNumber="guess half"
+        />
+        <Tag
+          text="More?"
+          x={1240}
+          y={152}
+          align="center"
+          fontSize={48}
+          opacity={fadeIn(frame, moreF - 4, 10)}
+        />
+        <KeyChip
+          color={COLORS.blue}
+          label="Fewer than their friends"
+          x={112}
+          y={944}
+          fontSize={38}
+          opacity={1}
+        />
+      </WallWorld>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s06_hold — Silent 5 s hold (same wall, no spotlight, CountdownRing)
+// =============================================================================
+const s06_hold: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+  const studentState = (id: number): StudentOverride => {
+    const isKnownBlue = id === OWEN || id === SAM;
+    return {
+      blueThread: isKnownBlue ? 1 : 0,
+      avgValue: isKnownBlue ? MEAN_WITH_ALL[id] : undefined,
+      avgOpacity: isKnownBlue ? 1 : 0,
+    };
+  };
+
+  return (
+    <SceneFrame background="#DDE1DA">
+      <WallWorld studentState={studentState}>
+        <Tag text="20 students" x={120} y={152} fontSize={44} fixedNumber="class size" />
+        <Tag text="10?" x={880} y={152} align="center" fontSize={48} fixedNumber="guess half" />
+        <Tag text="More?" x={1240} y={152} align="center" fontSize={48} />
+        <KeyChip
+          color={COLORS.blue}
+          label="Fewer than their friends"
+          x={112}
+          y={944}
+          fontSize={38}
+        />
+        <CountdownRing
+          durationSec={durationInFrames / 30}
+          startFrame={0}
+          x={1756}
+          y={952}
+          size={66}
+          strokeWidth={6}
+          color={COLORS.ink}
+          trackColor="rgba(34, 39, 50, 0.18)"
+        />
+      </WallWorld>
+      {/* Keep unused variable silent */}
+      {frame < 0 ? null : null}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s07 — Fifteen blue threads (2 -> 15) + average lines, five gold threads (0 -> 5)
+// =============================================================================
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const fifteenF = at("Fifteen");
+  const fiveF = at("Only five");
+  const whyF = at("Why so lopsided");
+
+  // Order of the 13 NEW fewer students (Owen=19 and Sam=15 are already blue!)
+  const newFewerOrder = ORDER.filter((id) => IS_FEWER.has(id) && id !== OWEN && id !== SAM);
+  const moreOrder = ORDER.filter((id) => IS_MORE.has(id));
+
+  // Complete all 13 new blue threads within ~2.6s (78 frames) -> 6 frames apart (1 per 5-6 frames!)
+  const blueStart = Math.max(0, fifteenF);
+  const blueStep = 6.0;
+  // Five gold threads start smoothly on "Only five" (~3.96s), complete in ~1.2s
+  const goldStart = Math.max(96, fiveF - 8);
+  const goldStep = 8.0;
+
+  // Compute EXACT thread progress and live integer counts from the same functions!
+  const blueProgressMap = new Map<number, number>();
+  const goldProgressMap = new Map<number, number>();
+  let blueCount = 0;
+  let goldCount = 0;
+
+  for (const id of ORDER) {
+    let bp = 0;
+    if (id === OWEN || id === SAM) {
+      bp = 1;
+    } else {
+      const idx = newFewerOrder.indexOf(id);
+      if (idx >= 0) {
+        bp = easeInOutCubic(progress(frame, blueStart + idx * blueStep, 9));
+      }
+    }
+    blueProgressMap.set(id, bp);
+    if (bp >= 0.5) blueCount++;
+
+    let gp = 0;
+    const midx = moreOrder.indexOf(id);
+    if (midx >= 0) {
+      gp = easeInOutCubic(progress(frame, goldStart + midx * goldStep, 9));
+    }
+    goldProgressMap.set(id, gp);
+    if (gp >= 0.5) goldCount++;
+  }
+
+  const guessFade = fadeOut(frame, 0, 12);
+  const goldKeyOp = fadeIn(frame, goldStart - 2, 12);
+
+  const studentState = (id: number, pos: number): StudentOverride => {
+    const bp = blueProgressMap.get(id) ?? 0;
+    const gp = goldProgressMap.get(id) ?? 0;
+    // Average line appears cleanly left-to-right just ahead of each student's thread
+    const avgStart = id === OWEN || id === SAM ? 0 : Math.min(blueStart + pos * 3.8, goldStart - 4);
+    const avgOp = fadeIn(frame, avgStart, 8);
+    return {
+      blueThread: bp,
+      goldThread: gp,
+      avgValue: MEAN_WITH_ALL[id],
+      avgOpacity: avgOp,
+    };
+  };
+
+  // On "Why so lopsided", softly spotlight Maya's 9-photo column to tease s07b
+  const photoState = (p: (typeof ALL_PHOTOS)[number]): PhotoOverride => {
+    if (frame >= whyF - 4 && p.owner === MAYA) {
+      return { halo: true, scale: 1.08 };
+    }
+    return {};
+  };
+
+  return (
+    <SceneFrame background="#DDE1DA">
+      <WallWorld studentState={studentState} photoState={photoState} countTags={true}>
+        {/* Carry-over labels fade out smoothly */}
+        <Tag
+          text="10?"
+          x={880}
+          y={152}
+          align="center"
+          fontSize={48}
+          opacity={guessFade}
+          fixedNumber="guess half"
+        />
+        <Tag
+          text="More?"
+          x={1240}
+          y={152}
+          align="center"
+          fontSize={48}
+          opacity={guessFade}
+        />
+
+        {/* Blue key + live counter (2 -> 15, fewer + fewer-rest = 20) */}
+        <KeyChip
+          color={COLORS.blue}
+          label="Fewer than their friends"
+          x={112}
+          y={944}
+          fontSize={38}
+          opacity={1}
+        />
+        <CounterBadge
+          name="fewer"
+          value={blueCount}
+          total={20}
+          color={COLORS.blue}
+          x={652}
+          y={942}
+          fontSize={44}
+        />
+
+        {/* Gold key + live counter (0 -> 5) */}
+        <KeyChip
+          color={COLORS.gold}
+          label="More than their friends"
+          x={1686}
+          y={944}
+          fontSize={38}
+          align="right"
+          opacity={goldKeyOp}
+        />
+        <CounterBadge
+          name="more"
+          value={goldCount}
+          color={COLORS.gold}
+          x={1712}
+          y={942}
+          fontSize={44}
+          opacity={goldKeyOp}
+        />
+      </WallWorld>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s07b — SIGNATURE SHOT (first half, 5 s silent):
+//   All 62 photos leave their columns and fly in soft arcs to their OWN face.
+//   The other 53 fly first; Maya's 9 fly LAST, one by one!
+//   One quiet second at the end.
+// =============================================================================
+const s07b: React.FC = () => {
+  const { frame } = useScene();
+
+  // Average lines fade out as photos lift
+  const avgFade = fadeOut(frame, 0, 12);
+
+  // Other 53 photos fly from frame 4..76 (staggered smoothly)
+  const nonMaya = ALL_PHOTOS.filter((p) => !p.isMayaFace);
+  const nonMayaIdx = new Map<string, number>();
+  nonMaya.forEach((p, i) => nonMayaIdx.set(p.id, i));
+
+  // Maya's 9 photos fly LAST, one by one, from frame 66..118!
+  const mayaIdx = new Map<string, number>();
+  MAYA_PHOTOS.forEach((p, i) => mayaIdx.set(p.id, i));
+
+  const mayaTagOp = fadeIn(frame, 92, 12);
+  const owenTagOp = fadeIn(frame, 68, 12);
+
+  const studentState = (id: number): StudentOverride => ({
+    blueThread: IS_FEWER.has(id) ? 1 : 0,
+    goldThread: IS_MORE.has(id) ? 1 : 0,
+    avgValue: MEAN_WITH_ALL[id],
+    avgOpacity: avgFade,
+  });
+
+  const photoState = (p: (typeof ALL_PHOTOS)[number]): PhotoOverride => {
+    if (p.isMayaFace) {
+      const idx = mayaIdx.get(p.id) ?? 0;
+      const start = 66 + idx * 5.2;
+      const t = easeInOutCubic(progress(frame, start, 18));
+      const inFlight = t > 0.02 && t < 0.98;
+      return {
+        pileT: t,
+        halo: inFlight || (frame >= 112 && t >= 0.98),
+        scale: inFlight ? 1.18 : 1,
+      };
+    }
+    const idx = nonMayaIdx.get(p.id) ?? 0;
+    const start = 4 + (idx / nonMaya.length) * 44;
+    const t = easeInOutCubic(progress(frame, start, 24));
+    return {
+      pileT: t,
+      scale: t > 0.02 && t < 0.98 ? 1.08 : 1,
+    };
+  };
+
+  return (
+    <SceneFrame background="#DDE1DA">
+      <WallWorld studentState={studentState} photoState={photoState}>
+        <Tag
+          text="Maya: 9 times"
+          x={xForStudent(MAYA) + 120}
+          y={156}
+          align="left"
+          fontSize={44}
+          opacity={mayaTagOp}
+          fixedNumber="Maya copies"
+        />
+        <LeaderLine
+          x1={xForStudent(MAYA) + 118}
+          y1={188}
+          x2={xForStudent(MAYA) + 42}
+          y2={188}
+          opacity={mayaTagOp}
+        />
+        <Tag
+          text="Owen: once"
+          x={xForStudent(OWEN)}
+          y={270}
+          align="center"
+          fontSize={42}
+          opacity={owenTagOp}
+        />
+        <LeaderLine
+          x1={xForStudent(OWEN)}
+          y1={336}
+          x2={xForStudent(OWEN)}
+          y2={722}
+          opacity={owenTagOp}
+        />
+      </WallWorld>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s08 — SIGNATURE SHOT (second half, 20.2 s):
+//   Starts on piles of s07b.
+//   "counted nine times" -> Maya's pile lights. "counted once" -> Owen's lights.
+//   "That means" -> other 52 fly home, leaving broken outline slots for Maya (9) & Owen (1).
+//   Average lines come back WITHOUT Maya (Sam: 6, Owen: none) / WITHOUT Owen (Maya: 3.25).
+//   "nine students' averages" -> 1st Maya flies to Sam (6 -> 7.5), then other 8 (Owen appears at 9).
+//   "only one" -> Owen flies into Maya's column (3.25 -> 3.0).
+// =============================================================================
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const sortF = at("Sort all the photos");
+  const mayaTimesF = at("counted nine times");
+  const owenOnceF = at("counted once");
+  const thatMeansF = at("That means");
+  const goesIntoF = at("goes into");
+  const onlyOneF = at("only one");
+  const popularF = at("popular people");
+
+  // Timings
+  const otherReturnStart = thatMeansF; // ~10.14s (frame 304)
+  const otherReturnDur = 28;
+  const otherIdx = new Map<string, number>();
+  OTHER_PHOTOS.forEach((p, i) => otherIdx.set(p.id, i));
+
+  // Maya's 9 photos return: Sam FIRST (slow & clear), then the remaining 8 faster!
+  const samMayaStart = Math.max(otherReturnStart + 36, goesIntoF + 4); // ~11.8s
+  const samMayaDur = 26;
+  const restMayaStart = samMayaStart + 30;
+  const restMayaStep = 6.5;
+  const restMayaDur = 18;
+
+  // Map each Maya photo's landing progress (0 = still in Maya's pile, 1 = home in friend's column)
+  const mayaLandT = new Map<number, number>(); // owner -> 0..1 back home
+  const mayaFlyT = new Map<string, number>();
+  MAYA_PHOTOS_RETURN_ORDER.forEach((p, i) => {
+    const start = i === 0 ? samMayaStart : restMayaStart + (i - 1) * restMayaStep;
+    const dur = i === 0 ? samMayaDur : restMayaDur;
+    const returnProgress = easeInOutCubic(progress(frame, start, dur));
+    mayaFlyT.set(p.id, 1 - returnProgress); // pileT goes 1 -> 0
+    mayaLandT.set(p.owner, returnProgress);
+  });
+
+  // Owen's 1 photo flies home into Maya's column on "only one"
+  const owenReturnProgress = easeInOutCubic(progress(frame, onlyOneF - 4, 24));
+  const owenPileT = 1 - owenReturnProgress;
+
+  // When average lines return (without Maya / without Owen)
+  const avgReturnOp = fadeIn(frame, otherReturnStart + 18, 16);
+
+  // Close camera (~2x) on Sam + Maya during the first Maya landing so 6 -> 7.5 climbs clearly, then back out
+  let camX = 960;
+  let camY = 540;
+  let camZoom = 1.0;
+  if (frame >= samMayaStart - 16 && frame < restMayaStart + 10) {
+    const zIn = easeInOutCubic(progress(frame, samMayaStart - 16, 18));
+    camX = lerp(960, (xForStudent(SAM) + xForStudent(MAYA)) / 2, zIn);
+    camY = lerp(540, 505, zIn);
+    camZoom = lerp(1.0, 1.95, zIn);
+  } else if (frame >= restMayaStart + 10 && frame < popularF + 30) {
+    const zOut = easeInOutCubic(progress(frame, restMayaStart + 10, 26));
+    camX = lerp((xForStudent(SAM) + xForStudent(MAYA)) / 2, 960, zOut);
+    camY = lerp(505, 540, zOut);
+    camZoom = lerp(1.95, 1.0, zOut);
+  }
+
+  // Labels fade cleanly once photos fly home (and before camera zooms in!)
+  const mayaTagOp = fadeOut(frame, thatMeansF + 4, 14);
+  const owenTagOp = Math.min(fadeOut(frame, onlyOneF - 6, 12), fadeOut(frame, samMayaStart - 28, 12));
+
+  // Wave across piles during "Sort all the photos" so 0..3.8s feels alive
+  const sortWavePos =
+    frame >= sortF - 6 && frame < mayaTimesF - 6
+      ? progress(frame, sortF - 6, mayaTimesF - sortF)
+      : null;
+
+  const mayaNeighborSet = new Set(ADJ[MAYA]);
+
+  const studentState = (id: number, pos: number): StudentOverride => {
+    const base: StudentOverride = {
+      blueThread: IS_FEWER.has(id) ? 1 : 0,
+      goldThread: IS_MORE.has(id) ? 1 : 0,
+    };
+
+    if (sortWavePos !== null) {
+      const d = Math.abs(pos / 19 - sortWavePos);
+      if (d < 0.08) base.portraitHalo = true;
+    }
+
+    if (frame >= mayaTimesF - 4 && frame < thatMeansF && id === MAYA) {
+      base.portraitHalo = true;
+    }
+    if (frame >= owenOnceF - 4 && frame < onlyOneF && id === OWEN) {
+      base.portraitHalo = true;
+    }
+
+    // Average line logic (exact math from net.json!)
+    if (avgReturnOp > 0.01) {
+      if (mayaNeighborSet.has(id)) {
+        const before = MEAN_WITHOUT_MAYA[id]; // null for Owen!
+        const after = MEAN_WITH_ALL[id];
+        const land = mayaLandT.get(id) ?? 0;
+        const stepT = easeInOutCubic(clamp((land - 0.72) / 0.28));
+
+        if (before === null) {
+          // Owen: no average line until Maya arrives, then appears at 9!
+          base.avgValue = after;
+          base.avgOpacity = avgReturnOp * stepT;
+        } else {
+          base.avgValue = lerp(before, after, stepT);
+          base.avgOpacity = avgReturnOp;
+          if (stepT > 0.05) {
+            base.ghostValue = before;
+            base.ghostOpacity = avgReturnOp * Math.min(1, stepT * 1.4);
+          }
+        }
+      } else if (id === MAYA) {
+        // Maya: starts without Owen (3.25), sinks slightly to 3.00 when Owen lands!
+        const before = MEAN_WITHOUT_OWEN[MAYA]!;
+        const after = MEAN_WITH_ALL[MAYA];
+        const stepT = easeInOutCubic(clamp((owenReturnProgress - 0.72) / 0.28));
+        base.avgValue = lerp(before, after, stepT);
+        base.avgOpacity = avgReturnOp;
+        if (stepT > 0.05) {
+          base.ghostValue = before;
+          base.ghostOpacity = avgReturnOp * Math.min(1, stepT * 1.4);
+        }
+      } else {
+        base.avgValue = MEAN_WITH_ALL[id];
+        base.avgOpacity = avgReturnOp;
+      }
+    }
+
+    return base;
+  };
+
+  const photoState = (p: (typeof ALL_PHOTOS)[number]): PhotoOverride => {
+    // Spotlight pulse during "counted nine times"
+    if (p.isMayaFace) {
+      const pileT = mayaFlyT.get(p.id) ?? 1;
+      const inPileLit =
+        frame >= mayaTimesF - 4 &&
+        frame < thatMeansF &&
+        frame >= mayaTimesF - 4 + p.slotInOwnPile * 4;
+      const inFlight = pileT > 0.02 && pileT < 0.98;
+      const finalLit = frame >= popularF - 4 && pileT < 0.02;
+      const slotVisible = frame >= otherReturnStart + 12 && pileT > 0.02;
+      return {
+        pileT,
+        halo: inPileLit || inFlight || finalLit,
+        scale: inFlight ? 1.24 : finalLit ? 1.18 : inPileLit ? 1.08 : 1,
+        showSlot: slotVisible,
+      };
+    }
+
+    if (p.isOwenFace) {
+      const inPileLit = frame >= owenOnceF - 4 && frame < onlyOneF;
+      const inFlight = owenPileT > 0.02 && owenPileT < 0.98;
+      const slotVisible = frame >= otherReturnStart + 12 && owenPileT > 0.02;
+      return {
+        pileT: owenPileT,
+        halo: inPileLit || inFlight,
+        scale: inFlight ? 1.28 : inPileLit ? 1.16 : 1,
+        showSlot: slotVisible,
+      };
+    }
+
+    // Other 52 photos fly home cleanly on "That means"
+    const idx = otherIdx.get(p.id) ?? 0;
+    const start = otherReturnStart + (idx / OTHER_PHOTOS.length) * 18;
+    const retT = easeInOutCubic(progress(frame, start, otherReturnDur));
+    const pileT = 1 - retT;
+    const waveHalo =
+      sortWavePos !== null && Math.abs(p.friendPos / 19 - sortWavePos) < 0.08;
+    return {
+      pileT,
+      halo: waveHalo,
+      scale: pileT > 0.02 && pileT < 0.98 ? 1.06 : 1,
+    };
+  };
+
+  return (
+    <SceneFrame background="#DDE1DA">
+      <WallWorld camX={camX} camY={camY} camZoom={camZoom} studentState={studentState} photoState={photoState}>
+        <Tag
+          text="Maya: 9 times"
+          x={xForStudent(MAYA) + 120}
+          y={156}
+          align="left"
+          fontSize={44}
+          opacity={mayaTagOp}
+          fixedNumber="Maya copies"
+        />
+        <LeaderLine
+          x1={xForStudent(MAYA) + 118}
+          y1={188}
+          x2={xForStudent(MAYA) + 42}
+          y2={188}
+          opacity={mayaTagOp}
+        />
+        <Tag
+          text="Owen: once"
+          x={xForStudent(OWEN)}
+          y={270}
+          align="center"
+          fontSize={42}
+          opacity={owenTagOp}
+        />
+        <LeaderLine
+          x1={xForStudent(OWEN)}
+          y1={336}
+          x2={xForStudent(OWEN)}
+          y2={722}
+          opacity={owenTagOp}
+        />
+      </WallWorld>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s09 — hall.jpg (Scott Feld, 1991) -> starry night sky 10x10 windows (93 blue, 7 gold)
+// =============================================================================
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const feldF = at("Scott Feld");
+  const highSchoolF = at("real high schools");
+  const fbF = at("Facebook users");
+  const n93F = at("93 percent");
+
+  // Cross-fade into starry night sky right at the start of the Facebook sentence
+  const fbStart = Math.max(198, fbF - 66); // ~6.7s into s09
+  const skyOp = easeInOutCubic(progress(frame, fbStart, 14));
+  const hallOp = 1 - skyOp;
+
+  // Part A: hall.jpg light drifts smoothly from left group -> center group -> right group
+  const lightPan = easeInOutCubic(progress(frame, 0, fbStart));
+  const spotX = lerp(340, 1560, lightPan);
+  const hallScale = lerp(1.07, 1.13, lightPan);
+
+  const feldOp = fadeIn(frame, Math.max(0, feldF - 12), 12) * hallOp;
+  const hsOp = fadeIn(frame, highSchoolF - 16, 12) * hallOp;
+
+  // Part B: 10x10 windows light in rows!
+  // Blue 0..92 completes RIGHT on "93 percent" (n93F)!
+  const blueStart = fbStart + 10;
+  const blueEnd = Math.max(blueStart + 80, n93F);
+  const blueRaw = progress(frame, blueStart, blueEnd - blueStart);
+  const blueLit = Math.min(WIN_BLUE_COUNT, Math.floor(blueRaw * (WIN_BLUE_COUNT + 0.001)));
+
+  // Gold 7 windows light smoothly right after 93 completes
+  const goldRaw = progress(frame, blueEnd + 4, 34);
+  const goldLit = Math.min(7, Math.floor(goldRaw * 7.001));
+
+  const fbTagOp = fadeIn(frame, fbStart + 8, 12);
+  const r93Op = fadeIn(frame, n93F - 4, 8);
+
+  return (
+    <SceneFrame background="#14263D">
+      {/* Part A: 1950s High School Hallway */}
+      {hallOp > 0.005 && (
+        <div style={{ position: "absolute", inset: 0, opacity: hallOp }}>
+          <Plate src="hall.jpg" scale={hallScale} cx={lerp(920, 1000, lightPan)} cy={530} />
+          {/* Gentle moving light focus across student groups (soft-edged, no gray mask on faces!) */}
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              background: `radial-gradient(ellipse 520px 520px at ${spotX}px 610px, rgba(255, 248, 224, 0.18) 0%, rgba(255, 248, 224, 0) 65%, rgba(22, 26, 32, 0.18) 100%)`,
+            }}
+          />
+          <Tag
+            text="Scott Feld, 1991"
+            x={960}
+            y={74}
+            align="center"
+            fontSize={40}
+            opacity={feldOp}
+            fixedNumber="study year"
+          />
+          <Tag
+            text="1950s high school friendships"
+            x={960}
+            y={148}
+            align="center"
+            fontSize={38}
+            opacity={hsOp}
+            fixedNumber="study decade"
+          />
+        </div>
+      )}
+
+      {/* Part B: 10x10 window field on pure starry night sky */}
+      {skyOp > 0.005 && (
+        <WindowField
+          blueLit={blueLit}
+          goldLit={goldLit}
+          opacity={skyOp}
+          showCounter={skyOp > 0.5}
+          counterOpacity={fbTagOp}
+          showCountTags={true}
+        >
+          <Tag
+            text="Facebook, 2011"
+            x={285}
+            y={392}
+            align="center"
+            fontSize={40}
+            opacity={fbTagOp}
+            fixedNumber="study year"
+          />
+          <Tag
+            text="93 of every 100"
+            x={1635}
+            y={456}
+            align="center"
+            fontSize={42}
+            opacity={r93Op}
+            fixedNumber="study result"
+          />
+        </WindowField>
+      )}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s10 — Window field draws back & dims -> crosses back to class wall with Maya's 9 lit
+// NO labels on screen.
+// =============================================================================
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const wrongF = at("wrong with you");
+  const sameSpotF = at("same spot");
+  const popularF = at("popular people");
+
+  const crossT = easeInOutCubic(progress(frame, popularF - 14, 20));
+  const winOp = 1 - crossT;
+  const wallOp = crossT;
+
+  const winScale = lerp(1.0, 0.84, easeInOutCubic(progress(frame, 0, popularF)));
+  const winDim = lerp(0, 0.55, easeInOutCubic(progress(frame, wrongF - 10, 60)));
+  const wavePos =
+    frame >= wrongF - 10 && frame < popularF
+      ? progress(frame, wrongF - 10, sameSpotF - wrongF + 38)
+      : null;
+
+  const mayaCopyOrder = new Map<string, number>();
+  MAYA_PHOTOS.forEach((p, i) => mayaCopyOrder.set(p.id, i));
+
+  const studentState = (id: number): StudentOverride => ({
+    blueThread: IS_FEWER.has(id) ? 1 : 0,
+    goldThread: IS_MORE.has(id) ? 1 : 0,
+    portraitHalo: id === MAYA && frame >= popularF,
+  });
+
+  const photoState = (p: (typeof ALL_PHOTOS)[number]): PhotoOverride => {
+    if (p.isMayaFace && frame >= popularF - 8) {
+      const idx = mayaCopyOrder.get(p.id) ?? 0;
+      const litT = progress(frame, popularF - 8 + idx * 5, 10);
+      return {
+        halo: litT > 0.2,
+        scale: litT > 0.2 ? 1.24 : 1,
+      };
+    }
+    return {};
+  };
+
+  return (
+    <SceneFrame background="#14263D">
+      {wallOp > 0.005 && (
+        <div style={{ position: "absolute", inset: 0, opacity: wallOp }}>
+          <WallWorld studentState={studentState} photoState={photoState} />
+        </div>
+      )}
+      {winOp > 0.005 && (
+        <WindowField
+          blueLit={93}
+          goldLit={7}
+          scale={winScale}
+          dim={winDim}
+          opacity={winOp}
+          wavePos={wavePos}
+        />
+      )}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s11 — Two friends on a step -> phone face down in sunlit morning bedroom
+// NO labels on screen.
+// =============================================================================
+const s11: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const listenF = at("Who would listen");
+  const badDayF = at("bad day");
+
+  // Smooth cross from dusk porch step to morning sunlit room on "bad day"
+  const crossStart = Math.max(listenF + 14, badDayF - 14);
+  const morningOp = easeInOutCubic(progress(frame, crossStart, 18));
+  const stepOp = 1 - morningOp;
+
+  const stepScale = lerp(1.07, 1.18, easeInOutCubic(progress(frame, 0, crossStart + 18)));
+  const morningP = easeInOutCubic(progress(frame, crossStart, durationInFrames - crossStart));
+  const morningScale = lerp(1.07, 1.14, morningP);
+  const morningCX = lerp(960, 1140, morningP); // gentle drift toward open window on the right
+
+  return (
+    <SceneFrame background="#E6DED2">
+      {stepOp > 0.005 && (
+        <Plate src="step.jpg" scale={stepScale} cx={950} cy={510} opacity={stepOp} />
+      )}
+      {morningOp > 0.005 && (
+        <>
+          <Plate src="morning.jpg" scale={morningScale} cx={morningCX} cy={520} opacity={morningOp} />
+          {/* Subtle warm morning brightness moving gently into the open window */}
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: morningOp,
+              pointerEvents: "none",
+              background: `radial-gradient(ellipse 680px 580px at ${lerp(1480, 1560, morningP)}px 360px, rgba(255, 248, 214, ${lerp(0.06, 0.24, morningP)}) 0%, rgba(255, 248, 214, 0) 70%)`,
+            }}
+          />
+        </>
+      )}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s13_end_card — Shared STEMhop closing card
+// =============================================================================
+const s13_end_card: React.FC = () => <BrandEnd />;
+
+// Export all 14 scene IDs matching input/pf-soc-circles-of-support/script.json
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s07b,
+  s08,
+  s09,
+  s10,
+  s11,
+  s13_end_card,
+};
