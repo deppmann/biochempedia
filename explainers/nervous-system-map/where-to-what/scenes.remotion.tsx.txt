@@ -1,0 +1,2362 @@
+// ===== parts.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { clamp, easeInOutCubic, lerp, progress, useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+export const IVORY = "#F6F0DE";
+export const BLUE = "#4F8FDB";
+export const INK = "#2b1410";
+export const TEAL_BG = "#08191f";
+const SANS = "'Avenir Next', 'Helvetica Neue', sans-serif";
+
+export const assert = (ok: boolean, msg: string) => {
+  if (!ok) throw new Error("pf-nervous-system-map-3: " + msg);
+};
+
+export const rnd = (a: number, b: number, c = 0): number => {
+  let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = Math.imul(h ^ (h >>> 16), 1911520717);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+};
+
+export const ease = (f: number, a: number, dur: number) => easeInOutCubic(progress(f, a, dur));
+export const fin = (f: number, a: number, dur = 10) => clamp((f - a) / dur);
+export const fout = (f: number, a: number, dur = 10) => 1 - clamp((f - a) / dur);
+
+export const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{
+      background: "radial-gradient(ellipse at 40% 35%, #123139 0%, #0c232a 55%, #08191f 100%)",
+      overflow: "hidden",
+    }}
+  >
+    {children}
+  </AbsoluteFill>
+);
+
+export const Svg: React.FC<{ children: React.ReactNode; opacity?: number; style?: React.CSSProperties }> = ({
+  children,
+  opacity = 1,
+  style,
+}) =>
+  opacity <= 0.005 ? null : (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none", ...style }}
+    >
+      <Defs />
+      {children}
+    </svg>
+  );
+
+const Defs: React.FC = () => (
+  <defs>
+    <radialGradient id="pegBlue" cx="0.36" cy="0.30" r="0.78">
+      <stop offset="0" stopColor="#b9d8fb" />
+      <stop offset="0.45" stopColor={BLUE} />
+      <stop offset="1" stopColor="#224a7d" />
+    </radialGradient>
+    <radialGradient id="pegIvory" cx="0.36" cy="0.30" r="0.78">
+      <stop offset="0" stopColor="#fffdf6" />
+      <stop offset="0.52" stopColor="#eee3c8" />
+      <stop offset="1" stopColor="#9f9072" />
+    </radialGradient>
+    <radialGradient id="expDim" cx="0.36" cy="0.32" r="0.75">
+      <stop offset="0" stopColor="#6f8a8e" />
+      <stop offset="0.55" stopColor="#48636a" />
+      <stop offset="1" stopColor="#2c424a" />
+    </radialGradient>
+    <radialGradient id="soma" cx="0.34" cy="0.28" r="0.82">
+      <stop offset="0" stopColor="#e2a08f" />
+      <stop offset="0.52" stopColor="#a7565d" />
+      <stop offset="1" stopColor="#622a38" />
+    </radialGradient>
+    <radialGradient id="somaFire" cx="0.36" cy="0.30" r="0.82">
+      <stop offset="0" stopColor="#fffdf0" />
+      <stop offset="0.55" stopColor="#ffe29c" />
+      <stop offset="1" stopColor="#e59e4c" />
+    </radialGradient>
+    <radialGradient id="somaBlue" cx="0.36" cy="0.30" r="0.82">
+      <stop offset="0" stopColor="#eaf3ff" />
+      <stop offset="0.55" stopColor="#8ec0f7" />
+      <stop offset="1" stopColor="#3573bf" />
+    </radialGradient>
+    <radialGradient id="softMaskGrad" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stopColor="#fff" stopOpacity="1" />
+      <stop offset="0.74" stopColor="#fff" stopOpacity="1" />
+      <stop offset="0.92" stopColor="#fff" stopOpacity="0.45" />
+      <stop offset="1" stopColor="#fff" stopOpacity="0" />
+    </radialGradient>
+    <radialGradient id="screenMaskGrad" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stopColor="#fff" stopOpacity="1" />
+      <stop offset="0.80" stopColor="#fff" stopOpacity="1" />
+      <stop offset="0.95" stopColor="#fff" stopOpacity="0.45" />
+      <stop offset="1" stopColor="#fff" stopOpacity="0" />
+    </radialGradient>
+    <linearGradient id="elecShaft" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stopColor="#5a656d" />
+      <stop offset="0.35" stopColor="#c9d3d9" />
+      <stop offset="0.75" stopColor="#77848d" />
+      <stop offset="1" stopColor="#3a4349" />
+    </linearGradient>
+    <linearGradient id="elecDark" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stopColor="#262d31" />
+      <stop offset="0.4" stopColor="#465056" />
+      <stop offset="1" stopColor="#1b2124" />
+    </linearGradient>
+  </defs>
+);
+
+/* ------------------------------------------------------------ words */
+export const Label: React.FC<{
+  x: number;
+  y: number;
+  children: React.ReactNode;
+  align?: "left" | "center" | "right";
+  size?: number;
+  color?: string;
+  chip?: boolean;
+  opacity?: number;
+  fixed?: string;
+}> = ({ x, y, children, align = "left", size = 46, color = IVORY, chip, opacity = 1, fixed }) =>
+  opacity <= 0.01 ? null : (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: align === "center" ? "translateX(-50%)" : align === "right" ? "translateX(-100%)" : undefined,
+        fontFamily: SANS,
+        fontSize: size,
+        fontWeight: 600,
+        lineHeight: 1.18,
+        color,
+        whiteSpace: "nowrap",
+        opacity,
+        backgroundColor: chip ? "rgba(8, 25, 32, 0.90)" : undefined,
+        borderRadius: chip ? 14 : undefined,
+        padding: chip ? "4px 18px" : undefined,
+        textShadow: chip ? undefined : "0 2px 8px rgba(0,0,0,0.68)",
+      }}
+    >
+      {children}
+    </div>
+  );
+
+export const Leader: React.FC<{ from: [number, number]; to: [number, number]; opacity?: number }> = ({
+  from,
+  to,
+  opacity = 1,
+}) =>
+  opacity <= 0.01 ? null : (
+    <g opacity={opacity}>
+      <line x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} stroke="#0b1f25" strokeWidth={6} strokeLinecap="round" />
+      <line x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} stroke={IVORY} strokeWidth={2.6} strokeLinecap="round" />
+      <circle cx={to[0]} cy={to[1]} r={7} fill={IVORY} stroke="#0b1f25" strokeWidth={2.5} />
+    </g>
+  );
+
+export const Curve: React.FC<{
+  a: [number, number];
+  c: [number, number];
+  b: [number, number];
+  p: number;
+  color: string;
+  width: number;
+  dashed?: boolean;
+  opacity?: number;
+}> = ({ a, c, b, p, color, width, dashed, opacity = 1 }) => {
+  if (p <= 0.01 || opacity <= 0.01) return null;
+  const n = 48;
+  const pts: string[] = [];
+  for (let i = 0; i <= Math.round(n * clamp(p)); i++) {
+    const t = i / n;
+    const x = (1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0];
+    const y = (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1];
+    pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  const line = pts.join(" ");
+  const dash = dashed ? "18 16" : undefined;
+  return (
+    <g opacity={opacity} fill="none" strokeLinecap="round">
+      <polyline points={line} stroke="#0a1c22" strokeWidth={width + 5} strokeDasharray={dash} />
+      <polyline points={line} stroke={color} strokeWidth={width} strokeDasharray={dash} />
+    </g>
+  );
+};
+
+export const quad = (a: [number, number], c: [number, number], b: [number, number], t: number): [number, number] => [
+  (1 - t) * (1 - t) * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0],
+  (1 - t) * (1 - t) * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1],
+];
+
+export const Arrow: React.FC<{
+  x: number;
+  y: number;
+  angle: number;
+  len?: number;
+  color: string;
+  edge?: string;
+  opacity?: number;
+  w?: number;
+  strokeWidth?: number;
+}> = ({ x, y, angle, len = 84, color, edge = "#1c120e", opacity = 1, w = 12, strokeWidth = 3.5 }) => {
+  if (opacity <= 0.01) return null;
+  const h = len / 2;
+  const head = Math.min(28, len * 0.42);
+  const wing = Math.min(21, len * 0.30);
+  const d = `M ${-h} ${-w / 2} L ${h - head} ${-w / 2} L ${h - head - 3} ${-wing} L ${h} 0 L ${h - head - 3} ${wing} L ${h - head} ${w / 2} L ${-h} ${w / 2} Z`;
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${angle})`} opacity={opacity}>
+      <path d={d} fill={color} stroke={edge} strokeWidth={strokeWidth} strokeLinejoin="round" />
+    </g>
+  );
+};
+
+/* ------------------------------------------------------------ the dot movie */
+export interface Dot {
+  x: number;
+  y: number;
+  coh: boolean;
+}
+
+/** A true random-dot movie on a disc of radius 1: `coh` of the `n` dots drift together, the rest jump at random. */
+export function dotMovie(t: number, n: number, coh: number, angleDeg = -90, seed = 7): Dot[] {
+  const rad = (angleDeg * Math.PI) / 180;
+  const d = [Math.cos(rad), Math.sin(rad)];
+  const nv = [-d[1], d[0]];
+  const out: Dot[] = [];
+  for (let i = 0; i < n; i++) {
+    if (i < coh) {
+      const r = Math.sqrt(rnd(seed, i, 1)) * 0.94;
+      const th = rnd(seed, i, 2) * Math.PI * 2;
+      const a0 = r * Math.cos(th);
+      const b = r * Math.sin(th);
+      const h = Math.sqrt(Math.max(0.01, 1 - b * b));
+      const a = ((((a0 + t * 0.022 + h) % (2 * h)) + 2 * h) % (2 * h)) - h;
+      out.push({ x: a * d[0] + b * nv[0], y: a * d[1] + b * nv[1], coh: true });
+    } else {
+      const k = Math.floor((t + i * 5) / 6);
+      const r = Math.sqrt(rnd(seed + 11, i, k)) * 0.96;
+      const th = rnd(seed + 23, i, k) * Math.PI * 2;
+      out.push({ x: r * Math.cos(th), y: r * Math.sin(th), coh: false });
+    }
+  }
+  return out;
+}
+
+export const Dots: React.FC<{
+  cx: number;
+  cy: number;
+  R: number;
+  dots: Dot[];
+  r: number;
+  opacity?: number;
+  ringCoh?: number;
+}> = ({ cx, cy, R, dots, r, opacity = 1, ringCoh = 0 }) =>
+  opacity <= 0.01 ? null : (
+    <g opacity={opacity}>
+      {dots.map((d, i) => {
+        const soft = clamp((1 - Math.hypot(d.x, d.y)) / 0.25 + 0.25);
+        const x = cx + d.x * R;
+        const y = cy + d.y * R;
+        return (
+          <g key={i} opacity={soft}>
+            <circle cx={x} cy={y} r={r} fill={IVORY} />
+            {d.coh && ringCoh > 0.01 ? (
+              <circle cx={x} cy={y} r={r + 7} fill="none" stroke={IVORY} strokeWidth={3.2} opacity={ringCoh * 0.85} />
+            ) : null}
+          </g>
+        );
+      })}
+    </g>
+  );
+
+/** A dark round window for showing dots. */
+export const Disc: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  opacity?: number;
+  blueRing?: number;
+  rimColor?: string;
+}> = ({ cx, cy, r, opacity = 1, blueRing = 0, rimColor = "#2a4e57" }) =>
+  opacity <= 0.01 ? null : (
+    <g opacity={opacity}>
+      <circle cx={cx} cy={cy} r={r + 6} fill={rimColor} />
+      <circle cx={cx} cy={cy} r={r} fill="#081720" />
+      {blueRing > 0.01 ? (
+        <circle cx={cx} cy={cy} r={r + 6} fill="none" stroke={BLUE} strokeWidth={8} opacity={blueRing} />
+      ) : null}
+    </g>
+  );
+
+export const FixCross: React.FC<{ x: number; y: number; arm?: number; opacity?: number }> = ({
+  x,
+  y,
+  arm = 18,
+  opacity = 1,
+}) =>
+  opacity <= 0.01 ? null : (
+    <g stroke={IVORY} strokeWidth={6} strokeLinecap="round" opacity={opacity}>
+      <line x1={x - arm} y1={y} x2={x + arm} y2={y} />
+      <line x1={x} y1={y - arm} x2={x} y2={y + arm} />
+    </g>
+  );
+
+/** A ring with a dot, distinct from the moving lights. */
+export const Target: React.FC<{ x: number; y: number; r?: number; opacity?: number; lit?: number }> = ({
+  x,
+  y,
+  r = 18,
+  opacity = 1,
+  lit = 0,
+}) =>
+  opacity <= 0.01 ? null : (
+    <g opacity={opacity}>
+      <circle cx={x} cy={y} r={r} fill="none" stroke={IVORY} strokeWidth={r * 0.28} />
+      <circle cx={x} cy={y} r={r * 0.34} fill={IVORY} />
+      {lit > 0.01 ? (
+        <circle cx={x} cy={y} r={r + 12} fill="none" stroke={IVORY} strokeWidth={4.5} opacity={lit * 0.85} />
+      ) : null}
+    </g>
+  );
+
+export const Gaze: React.FC<{
+  from: [number, number];
+  to: [number, number];
+  p: number;
+  color?: string;
+  opacity?: number;
+  width?: number;
+}> = ({ from, to, p, color = IVORY, opacity = 1, width = 6 }) =>
+  p <= 0.01 || opacity <= 0.01 ? null : (
+    <line
+      x1={from[0]}
+      y1={from[1]}
+      x2={lerp(from[0], to[0], clamp(p))}
+      y2={lerp(from[1], to[1], clamp(p))}
+      stroke={color}
+      strokeWidth={width}
+      strokeLinecap="round"
+      opacity={opacity}
+    />
+  );
+
+/** Choice peg: round 44px diameter by default (r=22). Blue only when `blue` is true (preferred direction while current is on). */
+export const Peg: React.FC<{
+  x: number;
+  y: number;
+  blue?: boolean;
+  r?: number;
+  opacity?: number;
+}> = ({ x, y, blue = false, r = 22, opacity = 1 }) =>
+  opacity <= 0.01 ? null : (
+    <g opacity={opacity}>
+      <ellipse cx={x + 3} cy={y + 6} rx={r * 0.96} ry={r * 0.86} fill="#000" opacity={0.34} />
+      <circle
+        cx={x}
+        cy={y}
+        r={r}
+        fill={blue ? "url(#pegBlue)" : "url(#pegIvory)"}
+        stroke={blue ? "#1b3f6b" : "#6f644f"}
+        strokeWidth={2}
+      />
+    </g>
+  );
+
+/* ------------------------------------------------------------ camera & monkey */
+export interface Cam {
+  s: number;
+  wx: number;
+  wy: number;
+  sx: number;
+  sy: number;
+}
+export const mixCam = (a: Cam, b: Cam, t: number): Cam => ({
+  s: lerp(a.s, b.s, t),
+  wx: lerp(a.wx, b.wx, t),
+  wy: lerp(a.wy, b.wy, t),
+  sx: lerp(a.sx, b.sx, t),
+  sy: lerp(a.sy, b.sy, t),
+});
+export const proj = (c: Cam, x: number, y: number): [number, number] => [
+  (x - c.wx) * c.s + c.sx,
+  (y - c.wy) * c.s + c.sy,
+];
+export const FULL: Cam = { s: 1, wx: 960, wy: 540, sx: 960, sy: 540 };
+export const SCREEN = { x: 1371, y: 465, rx: 330, ry: 350 };
+
+export const Monkey: React.FC<{ cam: Cam; opacity?: number }> = ({ cam, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  const [x, y] = proj(cam, 0, 0);
+  const w = 1920 * cam.s;
+  const h = 1080 * cam.s;
+  const rightEdge = x + w;
+  const src = mediaSrc("monkey.jpg")!;
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          width: w,
+          height: h,
+          maxWidth: "none",
+        }}
+      />
+      {rightEdge < 1920 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: rightEdge - 1,
+            top: y,
+            width: 1921 - rightEdge,
+            height: h,
+            overflow: "hidden",
+          }}
+        >
+          <Img
+            src={src}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: w,
+              height: h,
+              maxWidth: "none",
+              transform: "scaleX(-1)",
+            }}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------ the cortex */
+export const CLUSTER_X = [235, 597, 960, 1323, 1685];
+export const CLUSTER_Y = 580;
+export const CLUSTER_DIR = [180, 0, -90, 90, -135]; // middle cluster (index 2) prefers up (-90)
+export const ARROW_Y = 815;
+export const TIP = { x: 960, y: 565 };
+
+export const NEURON_OFF: [number, number][] = [
+  [-86, -82],
+  [52, -108],
+  [92, -32],
+  [-48, -10],
+  [-92, 62],
+  [56, 48],
+  [-6, 98],
+];
+
+/** One burst every `period` frames: the body brightens and a spark runs DOWN the thin axon toward the white matter. */
+export const neuronBurst = (t: number, c: number, i: number, period: number) => {
+  const x = ((t + Math.floor(rnd(c, i, 5) * period)) % period + period) % period;
+  return {
+    level: x < 5 ? x / 5 : x < 18 ? 1 - (x - 5) / 13 : 0,
+    spark: x < 11 ? x / 11 : null,
+  };
+};
+
+/**
+ * Pyramidal neuron (~60 px body):
+ * - one thick apical thread UPWARD with fine side branches
+ * - basal side branches
+ * - one THIN axon thread from the base DOWN toward the white matter
+ * - firing = body brightens and a spark runs DOWN the thin axon!
+ */
+export const Neuron: React.FC<{
+  x: number;
+  y: number;
+  rot: number;
+  k: number;
+  level: number;
+  spark: number | null;
+  bluePulse?: number;
+  axonLen?: number;
+  dim?: number;
+}> = ({ x, y, rot, k, level, spark, bluePulse = 0, axonLen = 210, dim = 0 }) => {
+  const body = "M 0 -32 C 8 -24 20 0 28 17 C 33 27 18 29 0 25 C -18 29 -33 26 -28 17 C -20 0 -8 -24 0 -32 Z";
+  const apical =
+    "M 0 -30 C -2 -52 4 -78 0 -108 M 0 -58 C -9 -67 -16 -74 -24 -86 M 1 -74 C 10 -82 17 -88 23 -99 M -1 -92 C -7 -100 -12 -106 -18 -114 M 0 -94 C 7 -102 12 -108 17 -115";
+  const basal =
+    "M -23 20 C -34 26 -42 32 -52 42 M -34 27 C -38 36 -40 44 -42 52 M 23 20 C 34 26 42 32 52 40 M 35 27 C 40 36 42 44 43 52";
+  // Thin axon running from base DOWN toward white matter
+  const axon = `M 0 25 C 2 ${25 + axonLen * 0.25} -3 ${25 + axonLen * 0.55} 2 ${25 + axonLen}`;
+  const sparkY = spark !== null ? lerp(25, 25 + axonLen * 0.96, spark) : 0;
+  const sparkX = spark !== null ? Math.sin(spark * Math.PI * 2) * 2.5 : 0;
+  const baseStroke = dim > 0.5 ? "#694a4c" : "#8d434f";
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${rot}) scale(${k})`} opacity={1 - dim * 0.45}>
+      <path d={axon} fill="none" stroke={dim > 0.5 ? "#57393b" : "#783541"} strokeWidth={2.2} strokeLinecap="round" />
+      <path d={basal} fill="none" stroke={baseStroke} strokeWidth={3.4} strokeLinecap="round" />
+      <path d={apical} fill="none" stroke={baseStroke} strokeWidth={5.2} strokeLinecap="round" />
+      <path d={body} fill="url(#soma)" stroke="#532230" strokeWidth={2.2} />
+      {level > 0.01 ? (
+        <path
+          d={body}
+          fill={bluePulse > 0.2 ? "url(#somaBlue)" : "url(#somaFire)"}
+          stroke={bluePulse > 0.2 ? "#285a98" : "#8a3b1e"}
+          strokeWidth={2.8}
+          opacity={clamp(level)}
+        />
+      ) : null}
+      {spark !== null && level > 0.04 ? (
+        <circle
+          cx={sparkX}
+          cy={sparkY}
+          r={6.5}
+          fill={bluePulse > 0.2 ? "#dceeff" : "#fffbe6"}
+          stroke={bluePulse > 0.2 ? BLUE : "#a5521f"}
+          strokeWidth={2.2}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+export const Electrode: React.FC<{ x: number; tipY: number; topY?: number; active?: number; opacity?: number }> = ({
+  x,
+  tipY,
+  topY = -120,
+  active = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const a = clamp(active);
+  return (
+    <g opacity={opacity}>
+      <path
+        d={`M ${x - 8} ${topY} L ${x - 8} ${tipY - 52} L ${x + 8} ${tipY - 52} L ${x + 8} ${topY} Z`}
+        fill={a > 0.2 ? "url(#elecShaft)" : "url(#elecDark)"}
+        stroke="#13191c"
+        strokeWidth={2.4}
+      />
+      <path
+        d={`M ${x - 5.5} ${tipY - 52} L ${x + 5.5} ${tipY - 52} L ${x} ${tipY} Z`}
+        fill={a > 0.2 ? "#d7eefc" : "#3a444a"}
+        stroke={a > 0.2 ? "#25588f" : "#181e22"}
+        strokeWidth={2}
+      />
+      {a > 0.05 ? <circle cx={x} cy={tipY} r={8} fill={BLUE} opacity={a} /> : null}
+    </g>
+  );
+};
+
+export const Cortex: React.FC<{
+  cam: Cam;
+  t: number;
+  periods?: number[];
+  clip?: { x: number; y: number; r: number; soft?: boolean; rim?: number };
+  arrows?: number[];
+  arrowBlue?: number[];
+  envelopes?: number[];
+  electrode?: { y: number; active: number } | null;
+  currentPulse?: number;
+  opacity?: number;
+}> = ({
+  cam,
+  t,
+  periods = [90, 82, 74, 86, 94],
+  clip,
+  arrows = [],
+  arrowBlue = [0, 0, 0, 0, 0],
+  envelopes = [],
+  electrode = null,
+  currentPulse = 0,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const uid = React.useId().replace(/:/g, "");
+  if (opacity <= 0.005) return null;
+  const [ox, oy] = proj(cam, 0, 0);
+  return (
+    <Svg opacity={opacity}>
+      {clip ? (
+        clip.soft ? (
+          <mask id={uid}>
+            <circle cx={clip.x} cy={clip.y} r={clip.r} fill="url(#softMaskGrad)" />
+          </mask>
+        ) : (
+          <clipPath id={uid}>
+            <circle cx={clip.x} cy={clip.y} r={clip.r} />
+          </clipPath>
+        )
+      ) : null}
+      <g
+        clipPath={clip && !clip.soft ? `url(#${uid})` : undefined}
+        mask={clip && clip.soft ? `url(#${uid})` : undefined}
+      >
+        <g transform={`translate(${ox} ${oy}) scale(${cam.s})`}>
+          {oy > 0 ? (
+            <>
+              <clipPath id={`${uid}-topfill`}>
+                <rect x={0} y={-160} width={1920} height={162} />
+              </clipPath>
+              <g clipPath={`url(#${uid}-topfill)`}>
+                <SvgImg
+                  href={mediaSrc("cortex.jpg")!}
+                  x={0}
+                  y={0}
+                  width={1920}
+                  height={1080}
+                  transform="scale(1 -1)"
+                />
+              </g>
+            </>
+          ) : null}
+          <SvgImg href={mediaSrc("cortex.jpg")!} x={0} y={0} width={1920} height={1080} />
+          {CLUSTER_X.map((cx, c) =>
+            NEURON_OFF.map(([dx, dy], i) => {
+              const b = neuronBurst(t, c, i, periods[c]);
+              const isMid = c === 2;
+              return (
+                <Neuron
+                  key={`${c}-${i}`}
+                  x={cx + dx + (rnd(c, i, 1) - 0.5) * 14}
+                  y={CLUSTER_Y + dy + (rnd(c, i, 2) - 0.5) * 14}
+                  rot={(rnd(c, i, 3) - 0.5) * 14}
+                  k={0.9 + rnd(c, i, 4) * 0.16}
+                  level={b.level}
+                  spark={b.spark}
+                  bluePulse={isMid ? currentPulse : 0}
+                  axonLen={260 - dy * 0.4}
+                />
+              );
+            })
+          )}
+          {envelopes.map((o, c) =>
+            o > 0.01 ? (
+              <g key={c} opacity={o} fill="none" strokeDasharray="16 14" strokeLinecap="round">
+                <ellipse cx={CLUSTER_X[c]} cy={CLUSTER_Y - 12} rx={152} ry={178} stroke={INK} strokeWidth={8} />
+                <ellipse cx={CLUSTER_X[c]} cy={CLUSTER_Y - 12} rx={152} ry={178} stroke={IVORY} strokeWidth={4} />
+              </g>
+            ) : null
+          )}
+          {arrows.map((o, c) => (
+            <Arrow
+              key={c}
+              x={CLUSTER_X[c]}
+              y={ARROW_Y}
+              angle={CLUSTER_DIR[c]}
+              len={76}
+              color={arrowBlue[c] > 0.5 ? BLUE : IVORY}
+              edge={INK}
+              opacity={o}
+            />
+          ))}
+          {electrode ? (
+            <Electrode x={TIP.x} tipY={electrode.y} active={electrode.active} />
+          ) : null}
+          {currentPulse > 0.01 && electrode
+            ? [0, 1, 2].map((j) => {
+                const ph = ((t + j * 10) % 30) / 30;
+                return (
+                  <circle
+                    key={j}
+                    cx={TIP.x}
+                    cy={electrode.y}
+                    r={18 + ph * 125}
+                    fill="none"
+                    stroke={BLUE}
+                    strokeWidth={8 * (1 - ph) + 2}
+                    opacity={currentPulse * (1 - ph)}
+                  />
+                );
+              })
+            : null}
+        </g>
+      </g>
+      {clip && (clip.rim ?? 0) > 0.01 ? (
+        <circle cx={clip.x} cy={clip.y} r={clip.r + 2} fill="none" stroke="#6f949c" strokeWidth={5} opacity={clip.rim} />
+      ) : null}
+    </Svg>
+  );
+};
+
+/* ------------------------------------------------------------ the brain (mirrored right half) */
+const toCut = ([x, y]: number[]): [number, number] => [(x * 1.2 - 275.5) * 0.702, (y * 1.2 - 162) * 0.702];
+const STS = [
+  [560, 668],
+  [630, 641.7],
+  [714.9, 608.2],
+  [797.9, 570.3],
+  [880, 524],
+  [932.8, 487],
+  [957.7, 466.9],
+  [980, 446],
+  [997.7, 426.2],
+  [1013.7, 405.4],
+  [1027.8, 384.4],
+  [1040, 364],
+  [1066, 300],
+].map(toCut);
+const LUNATE = [
+  [1136, 240],
+  [1110, 320],
+  [1107.6, 370.3],
+  [1114, 420],
+  [1139.2, 479.5],
+  [1192, 536],
+].map(toCut);
+export const MT = { x: 642, y: 267 };
+
+const xAt = (line: [number, number][], y: number) => {
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1];
+    const [bx, by] = line[i];
+    if ((y - ay) * (y - by) <= 0 && ay !== by) return ax + ((bx - ax) * (y - ay)) / (by - ay);
+  }
+  return NaN;
+};
+{
+  const near = STS.map(([x, y], i) => ({ d: Math.hypot(x - MT.x, y - MT.y), i })).sort((a, b) => a.d - b.d)[0];
+  assert(near.d < 22, "MT ring is not on the superior temporal sulcus");
+  assert(near.i >= STS.length * 0.5, "MT ring is not on the upper back part of the sulcus");
+  assert(MT.x > xAt(STS, MT.y) && MT.x < xAt(LUNATE, MT.y), "MT ring is not between the long middle fold and the back fold");
+}
+
+export interface BrainBox {
+  x: number;
+  y: number;
+  s: number;
+}
+/** Screen place of a brain.png pixel; shown mirrored so it faces right like the monkey. */
+export const onBrain = (b: BrainBox, u: number, v: number): [number, number] => [b.x + (976 - u) * b.s, b.y + v * b.s];
+
+export const Brain: React.FC<{ box: BrainBox; ring?: number; open?: number; opacity?: number }> = ({
+  box,
+  ring = 0,
+  open = 0,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  const w = 976 * box.s;
+  const h = 610 * box.s;
+  const o = clamp(open);
+  return (
+    <div style={{ position: "absolute", left: box.x, top: box.y, width: w, height: h, opacity, transform: "scaleX(-1)" }}>
+      <Img src={mediaSrc("brain.png")!} style={{ position: "absolute", left: 0, top: 0, width: w, height: h, maxWidth: "none" }} />
+      <svg width={w} height={h} viewBox="0 0 976 610" style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+        {o > 0.01 ? (
+          <g>
+            <linearGradient id="backWall" x1="0.9" y1="0.9" x2="0.2" y2="0.2">
+              <stop offset="0" stopColor="#f0c7ae" />
+              <stop offset="0.6" stopColor="#d4927c" />
+              <stop offset="1" stopColor="#9c5446" />
+            </linearGradient>
+            <path
+              d={`M 606 290 C ${622 + 32 * o} ${279 + 24 * o} ${657 + 32 * o} ${252 + 14 * o} 671 214 C 652 236 628 263 606 290 Z`}
+              fill="url(#backWall)"
+              stroke="#7c3f33"
+              strokeWidth={3}
+              strokeLinejoin="round"
+            />
+            <path
+              d={`M 606 290 C 626 264 650 237 671 214 C ${658 + 4 * o} ${238 + 4 * o} ${632 + 9 * o} ${267 + 7 * o} 606 290 Z`}
+              fill="#5c261f"
+            />
+          </g>
+        ) : null}
+        {ring > 0.01 ? (
+          <g transform={`rotate(-48 ${MT.x} ${MT.y})`} fill="none" strokeLinecap="round" opacity={ring}>
+            <ellipse cx={MT.x} cy={MT.y} rx={50} ry={36} stroke={IVORY} strokeWidth={9} strokeDasharray="12 10" />
+            <ellipse cx={MT.x} cy={MT.y} rx={50} ry={36} stroke={INK} strokeWidth={4.5} strokeDasharray="12 10" />
+          </g>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------ Two-panel experiment board (s06..s08, s10) */
+export const OFF_12 = "DUDUUDDUDUDD"; // 5 U, 7 D, |U-D| never > 2
+export const ON_12 = "UUDUUUDUUUDU";  // 9 U, 3 D
+
+export const countChar = (s: string, ch: string) => {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) if (s[i] === ch) n++;
+  return n;
+};
+
+// Verify sequences at module load
+assert(OFF_12.length === 12 && ON_12.length === 12, "both panels must have 12 trials");
+assert(countChar(OFF_12, "U") === 5 && countChar(OFF_12, "D") === 7, "left panel must be 5 up, 7 down");
+assert(countChar(ON_12, "U") === 9 && countChar(ON_12, "D") === 3, "right panel must be 9 up, 3 down");
+{
+  let u = 0;
+  let d = 0;
+  for (let i = 0; i < OFF_12.length; i++) {
+    if (OFF_12[i] === "U") u++;
+    else d++;
+    assert(Math.abs(u - d) <= 2, `left panel differs by more than 2 at trial ${i + 1}`);
+  }
+}
+
+export const PANEL_W = 860;
+export const PANEL_H = 816;
+export const PANEL_Y = 122;
+export const PANEL_LX = 78;
+export const PANEL_RX = 982;
+export const PANEL_LCX = PANEL_LX + PANEL_W / 2; // 508
+export const PANEL_RCX = PANEL_RX + PANEL_W / 2; // 1412
+export const DOT_CY = 488;
+export const DOT_R = 176;
+export const ROW_UP_Y = 758;
+export const ROW_DN_Y = 866;
+
+/** Exact center of peg k in a panel's upper or lower row (r=22, pitch 66 => up to 10 pegs fit cleanly). */
+export const panelPegPos = (panelX: number, isUp: boolean, k: number): [number, number] => [
+  panelX + 166 + k * 66,
+  isUp ? ROW_UP_Y : ROW_DN_Y,
+];
+
+/** Small cortex-cluster strip at the upper edge of a panel, with the electrode (dark or blue pulsing). */
+const PanelClusterStrip: React.FC<{
+  panelX: number;
+  cx: number;
+  g: number;
+  isOn: boolean;
+  pulse: number;
+}> = ({ panelX, cx, g, isOn, pulse }) => {
+  const { mediaSrc } = useScene();
+  const uid = React.useId().replace(/:/g, "");
+  const sx = panelX + 26;
+  const sy = PANEL_Y + 18;
+  const sw = PANEL_W - 52;
+  const sh = 148;
+  const period = isOn ? (pulse > 0.3 ? 13 : 28) : 82;
+  const miniOff: [number, number][] = [
+    [-128, 12],
+    [-82, -20],
+    [-40, 22],
+    [4, -14],
+    [48, 22],
+    [92, -16],
+    [136, 14],
+  ];
+  return (
+    <g>
+      <clipPath id={uid}>
+        <rect x={sx} y={sy} width={sw} height={sh} rx={20} />
+      </clipPath>
+      <g clipPath={`url(#${uid})`}>
+        <SvgImg
+          href={mediaSrc("cortex.jpg")!}
+          x={sx - 180}
+          y={sy - 290}
+          width={1200}
+          height={675}
+        />
+        {miniOff.map(([dx, dy], i) => {
+          const b = neuronBurst(g, isOn ? 22 : 21, i, period);
+          return (
+            <Neuron
+              key={i}
+              x={cx + dx}
+              y={sy + 86 + dy}
+              rot={(rnd(i, 9) - 0.5) * 14}
+              k={0.58}
+              level={b.level}
+              spark={b.spark}
+              bluePulse={isOn ? Math.max(0.55, pulse) : 0}
+              axonLen={95}
+            />
+          );
+        })}
+        <Electrode x={cx} tipY={sy + 66} topY={sy - 6} active={isOn ? Math.max(0.7, pulse) : 0} />
+        {isOn && pulse > 0.02
+          ? [0, 1].map((j) => {
+              const ph = ((pulse + j * 0.45) % 1 + 1) % 1;
+              return (
+                <circle
+                  key={j}
+                  cx={cx}
+                  cy={sy + 66}
+                  r={12 + ph * 90}
+                  fill="none"
+                  stroke={BLUE}
+                  strokeWidth={7 * (1 - ph) + 1.5}
+                  opacity={(1 - ph) * 0.95}
+                />
+              );
+            })
+          : null}
+      </g>
+      <rect
+        x={sx}
+        y={sy}
+        width={sw}
+        height={sh}
+        rx={20}
+        fill="none"
+        stroke={isOn ? BLUE : "#41626b"}
+        strokeWidth={isOn ? 3.5 : 2.5}
+        opacity={isOn ? 0.9 : 0.75}
+      />
+      <Arrow
+        x={cx + 215}
+        y={sy + sh / 2}
+        angle={-90}
+        len={62}
+        color={isOn ? BLUE : IVORY}
+        edge={INK}
+        w={10}
+      />
+    </g>
+  );
+};
+
+export interface TwoPanelBoardProps {
+  /** Frame counter driving the dot movie & neurons */
+  g: number;
+  /** Number of trials completely landed or in flight (0..12) */
+  trialProgress: (side: 0 | 1, i: number) => { show: number; drop: number };
+  /** Blue pulse strength on the right electrode (0..1) */
+  rightPulse?: number;
+  /** Highlight sweep along upper row (0..1, -1 = off) */
+  sweepLeft?: number;
+  sweepRight?: number;
+  /** Ring around a specific peg on right side (index, opacity) */
+  ringRight?: { i: number; opacity: number } | null;
+  /** Subtle blue dashed ghost dots moving upward in right patch */
+  ghostOp?: number;
+  ghostT?: number;
+  /** Optional "?" centered between the two panels */
+  qOp?: number;
+  opacity?: number;
+  /** Labels opacity */
+  labelOp?: number;
+  noteOp?: number;
+  /** Whether the dot movie is frozen at a single frame */
+  freezeDots?: boolean;
+}
+
+export const TwoPanelBoard: React.FC<TwoPanelBoardProps> = ({
+  g,
+  trialProgress,
+  rightPulse = 0,
+  sweepLeft = -1,
+  sweepRight = -1,
+  ringRight = null,
+  ghostOp = 0,
+  ghostT = 0,
+  qOp = 0,
+  opacity = 1,
+  labelOp = 1,
+  noteOp = 0,
+}) => {
+  // Identical seeded random-dot movie on both panels — hardly any common drift (2 of 70)
+  const leftDots = dotMovie(g, 70, 2, -90, 19);
+  const rightDots = dotMovie(g, 70, 2, -90, 19);
+  assert(JSON.stringify(leftDots) === JSON.stringify(rightDots), "left and right dot movies must be identical");
+
+  // Assert on every frame that the same number of pegs are shown on left and right
+  let leftCount = 0;
+  let rightCount = 0;
+  const states: [{ show: number; drop: number }[], { show: number; drop: number }[]] = [[], []];
+  for (let i = 0; i < 12; i++) {
+    const l = trialProgress(0, i);
+    const r = trialProgress(1, i);
+    states[0].push(l);
+    states[1].push(r);
+    if (l.show > 0.01) leftCount++;
+    if (r.show > 0.01) rightCount++;
+  }
+  assert(leftCount === rightCount, `unequal pegs: left=${leftCount}, right=${rightCount}`);
+
+  const drawPanel = (side: 0 | 1) => {
+    const panelX = side === 0 ? PANEL_LX : PANEL_RX;
+    const cx = side === 0 ? PANEL_LCX : PANEL_RCX;
+    const isOn = side === 1;
+    const seq = isOn ? ON_12 : OFF_12;
+    const dots = isOn ? rightDots : leftDots;
+    const sweep = isOn ? sweepRight : sweepLeft;
+
+    let uIdx = 0;
+    let dIdx = 0;
+    const pegs = seq.split("").map((ch, i) => {
+      const isUp = ch === "U";
+      const slot = isUp ? uIdx++ : dIdx++;
+      const st = states[side][i];
+      if (st.show <= 0.01) return null;
+      const [tx, ty] = panelPegPos(panelX, isUp, slot);
+      const startY = DOT_CY + (isUp ? DOT_R - 18 : DOT_R + 12);
+      const p = clamp(st.drop);
+      const easedP = easeInOutCubic(p);
+      const x = lerp(cx, tx, easedP);
+      const y = lerp(startY, ty, easedP) - Math.sin(Math.PI * p) * 26;
+      const isRinged = isOn && ringRight && ringRight.i === i && ringRight.opacity > 0.01;
+      return (
+        <g key={i}>
+          <Peg x={x} y={y} blue={isOn && isUp} r={22} opacity={st.show} />
+          {isRinged ? (
+            <circle cx={tx} cy={ty} r={34} fill="none" stroke={IVORY} strokeWidth={5.5} opacity={ringRight.opacity} />
+          ) : null}
+        </g>
+      );
+    });
+
+    const nUp = isOn ? 9 : 5;
+    const sweepX = sweep >= 0 ? panelX + 132 + sweep * (nUp * 66 + 18) : -1000;
+
+    return (
+      <g key={side}>
+        {/* Panel card backing */}
+        <rect
+          x={panelX}
+          y={PANEL_Y}
+          width={PANEL_W}
+          height={PANEL_H}
+          rx={28}
+          fill="#0b2229"
+          stroke={isOn ? "#3a6e9e" : "#2f535c"}
+          strokeWidth={isOn ? 3.5 : 2.5}
+        />
+
+        {/* Electrode in cluster strip at upper edge */}
+        <PanelClusterStrip panelX={panelX} cx={cx} g={g} isOn={isOn} pulse={isOn ? rightPulse : 0} />
+
+        {/* Dot movie disc */}
+        <Disc
+          cx={cx}
+          cy={DOT_CY}
+          r={DOT_R}
+          blueRing={isOn ? 0.35 + rightPulse * 0.65 : 0}
+          rimColor="#24434c"
+        />
+        <Dots cx={cx} cy={DOT_CY} R={DOT_R * 0.92} dots={dots} r={6.5} />
+
+        {/* Ghost dots moving UP in right panel for s08 */}
+        {isOn && ghostOp > 0.01 ? (
+          <g opacity={ghostOp}>
+            {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => {
+              const dx = (i - 4) * 32 + (rnd(i, 31) - 0.5) * 10;
+              const chord = Math.sqrt(Math.max(16, (DOT_R - 24) * (DOT_R - 24) - dx * dx));
+              const span = chord * 2;
+              const gx = cx + dx;
+              const gy = DOT_CY + chord - ((ghostT * 3.2 + rnd(i, 32) * span) % span);
+              const dist = Math.hypot(gx - cx, gy - DOT_CY);
+              const edgeFade = clamp((DOT_R - 14 - dist) / 26);
+              if (edgeFade <= 0.02) return null;
+              const tailEnd = Math.min(DOT_CY + chord, gy + 44);
+              const tailMid = Math.min(tailEnd, gy + 28);
+              return (
+                <g key={i} opacity={edgeFade}>
+                  {tailMid > gy + 16 ? (
+                    <line
+                      x1={gx}
+                      y1={tailMid}
+                      x2={gx}
+                      y2={gy + 16}
+                      stroke="#93c6ff"
+                      strokeWidth={3.5}
+                      strokeLinecap="round"
+                      opacity={0.48}
+                    />
+                  ) : null}
+                  {tailEnd > tailMid + 2 ? (
+                    <line
+                      x1={gx}
+                      y1={tailEnd}
+                      x2={gx}
+                      y2={tailMid}
+                      stroke="#93c6ff"
+                      strokeWidth={2.5}
+                      strokeLinecap="round"
+                      opacity={0.22}
+                    />
+                  ) : null}
+                  <circle
+                    cx={gx}
+                    cy={gy}
+                    r={14}
+                    fill={BLUE}
+                    fillOpacity={0.34}
+                    stroke="#b2d6ff"
+                    strokeWidth={4.5}
+                  />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Two row rails */}
+        <rect x={panelX + 128} y={ROW_UP_Y - 34} width={PANEL_W - 158} height={68} rx={34} fill="#06171d" stroke="#1e3c45" strokeWidth={2} />
+        <rect x={panelX + 128} y={ROW_DN_Y - 34} width={PANEL_W - 158} height={68} rx={34} fill="#06171d" stroke="#1e3c45" strokeWidth={2} />
+
+        {/* Soft highlight sweep along upper row for s08 */}
+        {sweep >= 0 && sweep <= 1 ? (
+          <g opacity={Math.sin(sweep * Math.PI) * 0.85}>
+            <rect
+              x={panelX + 128}
+              y={ROW_UP_Y - 34}
+              width={nUp * 66 + 24}
+              height={68}
+              rx={34}
+              fill={isOn ? BLUE : IVORY}
+              opacity={0.22}
+            />
+            <circle cx={sweepX} cy={ROW_UP_Y} r={34} fill={isOn ? BLUE : IVORY} opacity={0.35} />
+          </g>
+        ) : null}
+
+        {/* Small row arrows */}
+        <Arrow x={panelX + 76} y={ROW_UP_Y} angle={-90} len={62} color={isOn ? BLUE : IVORY} edge={INK} w={10} />
+        <Arrow x={panelX + 76} y={ROW_DN_Y} angle={90} len={62} color={IVORY} edge={INK} w={10} />
+
+        {/* Choice pegs */}
+        {pegs}
+      </g>
+    );
+  };
+
+  return (
+    <>
+      <Svg opacity={opacity}>
+        {drawPanel(0)}
+        {drawPanel(1)}
+      </Svg>
+      <Label x={PANEL_LCX} y={56} align="center" opacity={opacity * labelOp}>
+        Current off
+      </Label>
+      <Label x={PANEL_RCX} y={56} align="center" color="#b6d6fb" opacity={opacity * labelOp}>
+        Current on
+      </Label>
+      {qOp > 0.01 ? (
+        <Label x={960} y={448} align="center" size={76} chip opacity={opacity * qOp}>
+          ?
+        </Label>
+      ) : null}
+      {noteOp > 0.01 ? (
+        <Label x={960} y={962} align="center" size={46} color="#cddae0" opacity={opacity * noteOp}>
+          Example counts, made up
+        </Label>
+      ) : null}
+    </>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, CountdownRing, clamp, lerp, useScene, type SceneMap } from "../../engine/src";
+import {
+  ARROW_Y,
+  Arrow,
+  BLUE,
+  Brain,
+  CLUSTER_DIR,
+  CLUSTER_X,
+  CLUSTER_Y,
+  Cam,
+  Cortex,
+  Curve,
+  DOT_CY,
+  DOT_R,
+  Disc,
+  Dots,
+  Electrode,
+  FULL,
+  FixCross,
+  Gaze,
+  INK,
+  IVORY,
+  Label,
+  Leader,
+  Monkey,
+  NEURON_OFF,
+  Neuron,
+  OFF_12,
+  ON_12,
+  PANEL_LCX,
+  PANEL_LX,
+  PANEL_RCX,
+  PANEL_RX,
+  PANEL_W,
+  Peg,
+  ROW_DN_Y,
+  ROW_UP_Y,
+  SCREEN,
+  Stage,
+  Svg,
+  TIP,
+  Target,
+  TwoPanelBoard,
+  assert,
+  dotMovie,
+  ease,
+  fin,
+  fout,
+  mixCam,
+  neuronBurst,
+  onBrain,
+  panelPegPos,
+  proj,
+  quad,
+  rnd,
+  type BrainBox,
+} from "./parts";
+
+/* ==========================================================================
+ * s01: Hook — monkey watches dots (left of cross), soft window over BACK of head
+ * labels: []
+ * ========================================================================== */
+const S01_INSET = { x: 392, y: 232, r: 150 }; // ~300 px diameter, over the BACK of the monkey's head
+const S01_INSET_CAM: Cam = { s: 0.92, wx: 960, wy: 575, sx: S01_INSET.x, sy: S01_INSET.y };
+const PATCH_OFFSET_X = -152; // LEFT half of what the monkey sees (right brain sees left field)
+
+const s01: React.FC = () => {
+  const { frame: f, globalFrame: g, at, durationInFrames } = useScene();
+  const uid = React.useId().replace(/:/g, "");
+  const fDec = at("decides which way");
+  const fBrain = at("In its brain");
+  const fFire = at("certain neurons fire");
+  const fHelp = at("help to make");
+  const fAlong = at("only go along");
+
+  const cam = mixCam(FULL, { s: 1.04, wx: 965, wy: 538, sx: 960, sy: 540 }, ease(f, 0, durationInFrames));
+  const C = proj(cam, SCREEN.x, SCREEN.y);
+  const P = proj(cam, SCREEN.x + PATCH_OFFSET_X, SCREEN.y);
+  const up = proj(cam, SCREEN.x + PATCH_OFFSET_X, SCREEN.y - 190);
+  const dn = proj(cam, SCREEN.x + PATCH_OFFSET_X, SCREEN.y + 190);
+
+  // Two brief looks toward targets while dots stay left of the cross
+  const t1 = fin(f, fDec + 4, 8) * fout(f, fBrain - 6, 8);
+  const t2 = fin(f, fFire + 24, 8);
+  const choose = Math.max(t1, t2);
+  const gazeP = t2 > t1 ? clamp((f - fFire - 32) / 5) : clamp((f - fDec - 12) / 5);
+  const dotsOp = 1 - clamp(choose * 1.4);
+
+  const inset = ease(f, fBrain, 14);
+  const active = f >= fFire;
+
+  return (
+    <Stage>
+      <Monkey cam={cam} />
+      <Svg>
+        <defs>
+          <mask id={`scrMask-${uid}`}>
+            <ellipse
+              cx={C[0]}
+              cy={C[1]}
+              rx={SCREEN.rx * cam.s * 0.96}
+              ry={SCREEN.ry * cam.s * 0.96}
+              fill="url(#screenMaskGrad)"
+            />
+          </mask>
+        </defs>
+        <g mask={`url(#scrMask-${uid})`}>
+          <Dots cx={P[0]} cy={P[1]} R={148 * cam.s} dots={dotMovie(g, 80, 22, -90, 11)} r={7.5} opacity={dotsOp} />
+          <FixCross x={C[0]} y={C[1]} arm={16} />
+          <g opacity={choose}>
+            <Target x={up[0]} y={up[1]} r={16} />
+            <Target x={dn[0]} y={dn[1]} r={16} />
+            <Gaze from={C} to={[up[0] + 10, up[1] + 12]} p={gazeP} color={IVORY} width={5} />
+          </g>
+        </g>
+        {/* Subtle link toward back of skull when the window opens */}
+        <Leader from={[S01_INSET.x + 122, S01_INSET.y + 62]} to={[565, 302]} opacity={inset} />
+        {/* "do they help to make it?" dashed curve from neuron window to upper target */}
+        <Curve
+          a={[S01_INSET.x + 132, S01_INSET.y - 46]}
+          c={[830, 52]}
+          b={[up[0] - 24, up[1] - 12]}
+          p={ease(f, fHelp, 24)}
+          color={IVORY}
+          width={5}
+          dashed
+        />
+      </Svg>
+
+      {/* Soft round window (~300 px) over the back of the monkey's head */}
+      <Cortex
+        cam={S01_INSET_CAM}
+        t={g}
+        periods={[92, 82, active ? 22 : 95, 86, 94]}
+        clip={{ x: S01_INSET.x, y: S01_INSET.y, r: Math.max(1, S01_INSET.r * inset), soft: true }}
+        opacity={f >= fBrain ? inset : 0}
+      />
+
+      {/* "only go along": gentle ivory rings around the window */}
+      {f >= fAlong ? (
+        <Svg>
+          {[0, 1].map((j) => {
+            const ph = ((f - fAlong + j * 14) % 28) / 28;
+            return (
+              <circle
+                key={j}
+                cx={S01_INSET.x}
+                cy={S01_INSET.y}
+                r={S01_INSET.r * 0.92 + ph * 28}
+                fill="none"
+                stroke={IVORY}
+                strokeWidth={4.5 * (1 - ph) + 1}
+                opacity={0.62 * (1 - ph)}
+              />
+            );
+          })}
+        </Svg>
+      ) : null}
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+/* ==========================================================================
+ * s02: The task — dots LEFT of cross, up/down, TWO trials dropping choice pegs
+ * labels: ["Up", "Down"]
+ * ========================================================================== */
+const S02_CAM: Cam = { s: 1.28, wx: 1295, wy: 465, sx: 1015, sy: 540 };
+const S02_ROW_X = 1585;
+const S02_UP_Y = 390;
+const S02_DN_Y = 690;
+
+const s02: React.FC = () => {
+  const { frame: f, globalFrame: g, at, durationInFrames } = useScene();
+  const uid = React.useId().replace(/:/g, "");
+  const fDrift = at("drift together");
+  const fUp = at("here up");
+  const fDown = at("or down");
+  const fCross = at("eyes on the cross");
+  const fWatch = at("monkey watches");
+  const fLooks = at("looks at");
+
+  // Move immediately in the first second after the title card
+  const cam = mixCam(FULL, S02_CAM, ease(f, 0, 26));
+  const C = proj(cam, SCREEN.x, SCREEN.y);
+  const P = proj(cam, SCREEN.x + PATCH_OFFSET_X, SCREEN.y);
+  const tUp = proj(cam, SCREEN.x + PATCH_OFFSET_X, SCREEN.y - 205);
+  const tDn = proj(cam, SCREEN.x + PATCH_OFFSET_X, SCREEN.y + 205);
+
+  // Quick second trial (down drift -> gaze down -> peg drops into LOWER row and rests ~1 s before s03)
+  const fT2Start = fLooks + 24;
+  const inT1Choice = f >= fLooks && f < fT2Start;
+  const inT2Dots = f >= fT2Start && f < fT2Start + 10;
+  const inT2Choice = f >= fT2Start + 10;
+
+  const isDownNow = (f >= fDown && f < fCross) || f >= fT2Start;
+  const coh = f < fDrift ? 2 : 20;
+  const angle = isDownNow ? 90 : -90;
+  const dotsOp = inT1Choice ? fout(f, fLooks, 5) : inT2Choice ? fout(f, fT2Start + 10, 5) : inT2Dots ? fin(f, fT2Start, 4) : 1;
+  const ringCoh = f >= fDrift && f < fLooks ? fin(f, fDrift, 10) : 0;
+
+  const targetsOp = inT1Choice ? fin(f, fLooks + 2, 4) : inT2Choice ? 1 : fout(f, fT2Start, 4);
+  const gaze1P = inT1Choice ? clamp((f - fLooks - 6) / 4) : 0;
+  const gaze2P = inT2Choice ? clamp((f - fT2Start - 12) / 4) : 0;
+
+  // Choice pegs (44 px, ivory — current is not on here!)
+  const peg1Start = fLooks + 10;
+  const peg1P = ease(f, peg1Start, 11);
+  const peg1Show = fin(f, peg1Start - 2, 4);
+
+  const peg2Start = fT2Start + 16;
+  const peg2P = ease(f, peg2Start, 12);
+  const peg2Show = fin(f, peg2Start - 2, 4);
+
+  const rowsOp = fin(f, fUp, 8);
+  const watchPulse = f >= fCross && f < fWatch + 22 ? ((f - fCross) % 24) / 24 : -1;
+  const upLit = fin(f, fUp, 8);
+  const dnLit = fin(f, fDown, 8);
+  const settle = ease(f, durationInFrames - 18, 18); // gentle settle into s03
+
+  return (
+    <Stage>
+      <Monkey cam={cam} opacity={1 - settle * 0.1} />
+      <Svg>
+        <defs>
+          <mask id={`s2Mask-${uid}`}>
+            <ellipse
+              cx={C[0]}
+              cy={C[1]}
+              rx={SCREEN.rx * cam.s * 0.96}
+              ry={SCREEN.ry * cam.s * 0.96}
+              fill="url(#screenMaskGrad)"
+            />
+          </mask>
+        </defs>
+        <g mask={`url(#s2Mask-${uid})`}>
+          <Dots
+            cx={P[0]}
+            cy={P[1]}
+            R={150 * cam.s}
+            dots={dotMovie(g, 76, coh, angle, 11)}
+            r={8}
+            opacity={dotsOp}
+            ringCoh={ringCoh}
+          />
+          <FixCross x={C[0]} y={C[1]} arm={19} />
+          {watchPulse >= 0 ? (
+            <circle cx={C[0]} cy={C[1]} r={24 + watchPulse * 46} fill="none" stroke={IVORY} strokeWidth={4} opacity={0.7 * (1 - watchPulse)} />
+          ) : null}
+          <g opacity={targetsOp}>
+            <Target x={tUp[0]} y={tUp[1]} r={22} lit={inT1Choice && gaze1P > 0.8 ? 1 : 0} />
+            <Target x={tDn[0]} y={tDn[1]} r={22} lit={inT2Choice && gaze2P > 0.8 ? 1 : 0} />
+          </g>
+          {inT1Choice ? (
+            <Gaze from={C} to={[tUp[0] + 10, tUp[1] + 14]} p={gaze1P} color={IVORY} width={6} />
+          ) : null}
+          {inT2Choice ? (
+            <Gaze from={C} to={[tDn[0] + 10, tDn[1] - 14]} p={gaze2P} color={IVORY} width={6} />
+          ) : null}
+        </g>
+
+        {/* Up / Down direction arrows near patch before targets appear */}
+        <Arrow x={P[0]} y={tUp[1]} angle={-90} len={72} color={IVORY} edge="#0a1c22" opacity={upLit * (1 - targetsOp) * dotsOp} />
+        <Arrow x={P[0]} y={tDn[1]} angle={90} len={72} color={IVORY} edge="#0a1c22" opacity={dnLit * (1 - targetsOp) * dotsOp} />
+
+        {/* Two persistent choice-peg rows on the right */}
+        <g opacity={rowsOp}>
+          <rect x={S02_ROW_X - 18} y={S02_UP_Y - 36} width={250} height={72} rx={36} fill="#081c23" stroke="#2c505a" strokeWidth={2.5} />
+          <rect x={S02_ROW_X - 18} y={S02_DN_Y - 36} width={250} height={72} rx={36} fill="#081c23" stroke="#2c505a" strokeWidth={2.5} />
+          <Arrow x={S02_ROW_X + 24} y={S02_UP_Y} angle={-90} len={56} color={IVORY} edge={INK} w={9} />
+          <Arrow x={S02_ROW_X + 24} y={S02_DN_Y} angle={90} len={56} color={IVORY} edge={INK} w={9} />
+        </g>
+
+        {/* Peg 1 drops from upper target into upper row */}
+        <Peg
+          x={lerp(tUp[0], S02_ROW_X + 102, peg1P)}
+          y={lerp(tUp[1], S02_UP_Y, peg1P) - Math.sin(Math.PI * peg1P) * 28}
+          r={22}
+          opacity={peg1Show}
+        />
+        {/* Peg 2 drops from lower target into lower row */}
+        <Peg
+          x={lerp(tDn[0], S02_ROW_X + 102, peg2P)}
+          y={lerp(tDn[1], S02_DN_Y, peg2P) + Math.sin(Math.PI * peg2P) * 28}
+          r={22}
+          opacity={peg2Show}
+        />
+      </Svg>
+
+      <Label x={S02_ROW_X + 102} y={S02_UP_Y - 98} align="center" opacity={upLit}>
+        Up
+      </Label>
+      <Label x={S02_ROW_X + 102} y={S02_DN_Y + 52} align="center" opacity={dnLit}>
+        Down
+      </Label>
+    </Stage>
+  );
+};
+
+/* ==========================================================================
+ * s03: Area MT — mirrored right brain, fold opens, 5 cortex clusters,
+ *      small dark dot window (260 px) ABOVE the pia (NEVER on tissue!)
+ * labels: ["Area MT", "Preferred direction"]
+ * ========================================================================== */
+const S03_BRAIN_BIG: BrainBox = { x: 252, y: 120, s: 1.44 };
+const S03_BRAIN_HEAD: BrainBox = { x: 562, y: 255, s: 0.2 };
+const mixBox = (a: BrainBox, b: BrainBox, t: number): BrainBox => ({
+  x: lerp(a.x, b.x, t),
+  y: lerp(a.y, b.y, t),
+  s: lerp(a.s, b.s, t),
+});
+// Shift cortex slightly DOWN so the free dark teal space above the pia holds the 260 px dot window cleanly!
+const S03_CORTEX_CAM: Cam = { s: 1.0, wx: 960, wy: 440, sx: 960, sy: 540 };
+const S03_WIN = { x: 276, y: 186, r: 128 }; // 256 px diameter, entirely in free dark space above pia (y=58..314)
+
+const s03: React.FC = () => {
+  const { frame: f, globalFrame: g, at } = useScene();
+  const fArea = at("small area");
+  const fMT = at("MT");
+  const fMost = at("Most of them");
+  const fOne = at("one direction");
+  const fPref = at("preferred direction");
+  const fNeu = at("And neurons");
+  const fClus = at("in clusters");
+
+  const toMonkey = ease(f, 0, 18);
+  const cam = mixCam(S02_CAM, FULL, toMonkey);
+  const grow = ease(f, 12, 28);
+  const zoom = ease(f, fMost - 6, 28);
+  const mtBig = onBrain(S03_BRAIN_BIG, 642, 267);
+  const zoomBox: BrainBox = {
+    s: 3.5,
+    x: 960 - (976 - 642) * 3.5,
+    y: 540 - 267 * 3.5,
+  };
+  const box = mixBox(mixBox(S03_BRAIN_HEAD, S03_BRAIN_BIG, grow), zoomBox, zoom);
+  const reveal = ease(f, fMost + 4, 24);
+  const mtNow = onBrain(box, 642, 267);
+
+  // Cycle directions in the dark round window above the pia; matching cluster fires!
+  // CLUSTER_DIR = [180 (left), 0 (right), -90 (up), 90 (down), -135]
+  const stepDur = 46;
+  const df = Math.max(0, f - (fMost + 20));
+  const dirIdx = df < stepDur ? 1 : df < stepDur * 2 ? 3 : df < stepDur * 3 ? 0 : 2;
+  const dirAngles = [180, 0, -90, 90];
+  const curDir = dirAngles[dirIdx];
+  const periods = [0, 1, 2, 3, 4].map((c) => (f >= fMost + 20 && c === dirIdx ? 18 : 96));
+
+  const areaOp = fin(f, fMT, 10) * fout(f, fMost - 8, 10);
+  const winOp = fin(f, fMost + 18, 12);
+  const arrows = [0, 1, 2, 3, 4].map((c) =>
+    c === dirIdx ? fin(f, fMost + 24, 10) : fin(f, fOne + c * 6, 10)
+  );
+  const envs = [0, 1, 2, 3, 4].map((c) => fin(f, fClus - 18 + c * 4, 10));
+
+  return (
+    <Stage>
+      <Monkey cam={cam} opacity={fout(f, 16, 22)} />
+      {reveal < 1 ? (
+        <Brain box={box} opacity={fin(f, 12, 12)} ring={fin(f, fArea, 12)} open={ease(f, fArea + 14, 28)} />
+      ) : null}
+      {reveal > 0 ? (
+        <Cortex
+          cam={S03_CORTEX_CAM}
+          t={g}
+          periods={periods}
+          clip={reveal < 1 ? { x: mtNow[0], y: mtNow[1], r: 2300 * reveal + 1, rim: 1 } : undefined}
+          arrows={arrows}
+          envelopes={envs}
+        />
+      ) : null}
+      <Svg>
+        <Leader from={[258, 152]} to={[mtBig[0] - 26, mtBig[1] - 24]} opacity={areaOp} />
+        {/* Small dark round window (~260 px) ABOVE the pia in free dark space */}
+        <g opacity={winOp}>
+          <Disc cx={S03_WIN.x} cy={S03_WIN.y} r={S03_WIN.r} rimColor="#325b65" />
+          <Dots cx={S03_WIN.x} cy={S03_WIN.y} R={S03_WIN.r * 0.9} dots={dotMovie(g, 56, 36, curDir, 13)} r={6.5} />
+          <Arrow x={S03_WIN.x + S03_WIN.r + 58} y={S03_WIN.y} angle={curDir} len={68} color={IVORY} edge="#0a1c22" w={11} />
+        </g>
+        {/* Subtle highlight ring on the matching cluster arrow */}
+        {winOp > 0.2 ? (
+          <circle
+            cx={CLUSTER_X[dirIdx]}
+            cy={ARROW_Y + 100}
+            r={44}
+            fill="none"
+            stroke={IVORY}
+            strokeWidth={3.5}
+            strokeDasharray="10 8"
+            opacity={0.7 * fin(f, fNeu - 20, 10)}
+          />
+        ) : null}
+      </Svg>
+      <Label x={96} y={76} opacity={areaOp}>
+        Area MT
+      </Label>
+      <Label x={960} y={136} align="center" chip opacity={fin(f, fPref, 10)}>
+        Preferred direction
+      </Label>
+    </Stage>
+  );
+};
+
+/* ==========================================================================
+ * s04: A match is not yet a cause — two pulse paths, dim group elsewhere,
+ *      dashed link with "?" to upper choice row
+ * labels: ["Prefers up", "Choice", "?"]
+ * ========================================================================== */
+const S04_WIN = { x: 276, y: 186, r: 128 };
+const S04_ELSE = { x: 960, y: 158, r: 88 }; // dim unnamed group in free dark space above pia crest
+const S04_CHOICE_X = 1480;
+const S04_UP_Y = 166;
+const S04_DN_Y = 246;
+
+const s04: React.FC = () => {
+  const { frame: f, globalFrame: g, at } = useScene();
+  const fPU = at("prefer up");
+  const fMatch = at("fine match");
+  const fBut = at("But a match");
+  const fCause = at("cause");
+  const fOther = at("Other neurons");
+  const fChoice = at("make the choice");
+  const fWhile = at("while these");
+
+  const cam = mixCam(S03_CORTEX_CAM, { s: 1.0, wx: 960, wy: 440, sx: 960, sy: 540 }, 1);
+  const path1A: [number, number] = [S04_WIN.x + 88, S04_WIN.y + 92];
+  const path1C: [number, number] = [660, 420];
+  const path1B: [number, number] = [CLUSTER_X[2] - 80, CLUSTER_Y + 25];
+
+  // Routed well ABOVE the small up arrow at (456, 154..218)
+  const path2A: [number, number] = [S04_WIN.x + 88, S04_WIN.y - 92];
+  const path2C: [number, number] = [612, 46];
+  const path2B: [number, number] = [S04_ELSE.x - S04_ELSE.r - 6, S04_ELSE.y - 22];
+
+  // Dim group -> upper choice row in the free dark space above the cortex
+  const path3A: [number, number] = [S04_ELSE.x + S04_ELSE.r + 4, S04_ELSE.y];
+  const path3C: [number, number] = [1258, 148];
+  const path3B: [number, number] = [S04_CHOICE_X - 24, S04_UP_Y];
+
+  const dashA: [number, number] = [CLUSTER_X[2] + 130, CLUSTER_Y - 115];
+  const dashC: [number, number] = [1290, 290];
+  const dashB: [number, number] = [S04_CHOICE_X - 20, S04_DN_Y + 6];
+
+  const elseOp = fin(f, fOther - 8, 12);
+  const choiceOp = fin(f, fBut + 4, 12);
+  const pegP = ease(f, fChoice + 4, 16);
+  const pegShow = fin(f, fChoice, 6);
+  const qFlicker = 0.65 + 0.35 * Math.sin(f * 0.28);
+
+  return (
+    <Stage>
+      <Cortex
+        cam={cam}
+        t={g}
+        periods={[96, 92, f >= fPU - 6 ? 18 : 65, 92, 96]}
+        arrows={[1, 1, 1, 1, 1]}
+        envelopes={[fout(f, 0, 12), fout(f, 0, 12), 1, fout(f, 0, 12), fout(f, 0, 12)]}
+      />
+      <Svg>
+        {/* Dot window in dark space above pia drifting UP */}
+        <Disc cx={S04_WIN.x} cy={S04_WIN.y} r={S04_WIN.r} rimColor="#325b65" />
+        <Dots cx={S04_WIN.x} cy={S04_WIN.y} R={S04_WIN.r * 0.9} dots={dotMovie(g, 56, 34, -90, 13)} r={6.5} />
+        <Arrow x={S04_WIN.x + S04_WIN.r + 52} y={S04_WIN.y} angle={-90} len={64} color={IVORY} edge="#0a1c22" w={10} />
+
+        {/* Path 1: dots -> MT cluster that prefers up */}
+        <Curve a={path1A} c={path1C} b={path1B} p={ease(f, fMatch - 16, 20)} color={IVORY} width={5.5} />
+        {f >= fMatch ? [0, 1, 2].map((j) => {
+          const spd = f >= fWhile ? 22 : 34;
+          const ph = ((f + (j * spd) / 3) % spd) / spd;
+          const [qx, qy] = quad(path1A, path1C, path1B, ph);
+          return <circle key={j} cx={qx} cy={qy} r={8} fill={IVORY} stroke="#0a1c22" strokeWidth={2.2} />;
+        }) : null}
+
+        {/* Path 2: dots -> dim unnamed group elsewhere */}
+        <Curve a={path2A} c={path2C} b={path2B} p={ease(f, fOther - 6, 20)} color="#b8c4c9" width={5} opacity={elseOp} />
+        {f >= fOther + 12 ? [0, 1, 2].map((j) => {
+          const spd = 30;
+          const ph = ((f + (j * spd) / 3) % spd) / spd;
+          const [qx, qy] = quad(path2A, path2C, path2B, ph);
+          return <circle key={j} cx={qx} cy={qy} r={7.5} fill="#d7e0e4" stroke="#0a1c22" strokeWidth={2} />;
+        }) : null}
+
+        {/* Dim, unnamed group elsewhere */}
+        <g opacity={elseOp}>
+          <circle cx={S04_ELSE.x} cy={S04_ELSE.y} r={S04_ELSE.r} fill="#0c1f26" stroke="#455f66" strokeWidth={3.5} />
+          {[[-34, -20], [24, -24], [-6, 8], [34, 18], [-32, 30]].map(([dx, dy], i) => (
+            <Neuron
+              key={i}
+              x={S04_ELSE.x + dx}
+              y={S04_ELSE.y + dy}
+              rot={(rnd(i, 7) - 0.5) * 18}
+              k={0.44}
+              level={f >= fOther + 10 ? neuronBurst(g, 8, i, 26).level * 0.6 : 0}
+              spark={null}
+              axonLen={44}
+              dim={1}
+            />
+          ))}
+        </g>
+
+        {/* Path 3: dim group -> upper choice row */}
+        <Curve a={path3A} c={path3C} b={path3B} p={ease(f, fChoice - 10, 18)} color={IVORY} width={5.5} opacity={elseOp} />
+
+        {/* Choice rows in free dark space above the cortex */}
+        <g opacity={choiceOp}>
+          <rect x={S04_CHOICE_X - 18} y={S04_UP_Y - 34} width={250} height={68} rx={34} fill="#081c23" stroke="#2c505a" strokeWidth={2.5} />
+          <rect x={S04_CHOICE_X - 18} y={S04_DN_Y - 34} width={250} height={68} rx={34} fill="#081c23" stroke="#2c505a" strokeWidth={2.5} />
+          <Arrow x={S04_CHOICE_X + 24} y={S04_UP_Y} angle={-90} len={52} color={IVORY} edge={INK} w={9} />
+          <Arrow x={S04_CHOICE_X + 24} y={S04_DN_Y} angle={90} len={52} color={IVORY} edge={INK} w={9} />
+        </g>
+
+        {/* Ivory peg drops into upper row from dim group */}
+        <Peg
+          x={lerp(path3B[0], S04_CHOICE_X + 104, pegP)}
+          y={lerp(path3B[1], S04_UP_Y, pegP)}
+          r={22}
+          opacity={pegShow}
+        />
+
+        {/* Dashed link from MT cluster to choice row — flickers with "?" */}
+        <Curve
+          a={dashA}
+          c={dashC}
+          b={dashB}
+          p={ease(f, fBut + 6, 20)}
+          color={IVORY}
+          width={6}
+          dashed
+          opacity={qFlicker}
+        />
+      </Svg>
+
+      <Label x={960} y={136} align="center" chip opacity={fout(f, 0, 10)}>
+        Preferred direction
+      </Label>
+      <Label x={CLUSTER_X[2]} y={962} align="center" chip opacity={fin(f, fPU, 10)}>
+        Prefers up
+      </Label>
+      <Label x={S04_CHOICE_X + 107} y={58} align="center" opacity={choiceOp}>
+        Choice
+      </Label>
+      <Label x={1232} y={214} align="center" size={64} chip opacity={fin(f, fCause, 10) * qFlicker}>
+        ?
+      </Label>
+    </Stage>
+  );
+};
+
+/* ==========================================================================
+ * s05: Electrode enters, blue pulse, then visibly DARK electrode while
+ *      hardest dots play and 4 pegs drop: UP, DOWN, DOWN, UP
+ * labels: ["Salzman and colleagues, 1990 and 1992", "Electrode", "Weak current"]
+ * ========================================================================== */
+const S05_WIN = { x: 1656, y: 184, r: 118 }; // wholly in dark space above pia (bottom rim y=308 vs pia 339+)
+const S05_ROW_X = 1265;
+const S05_UP_Y = 160;
+const S05_DN_Y = 238;
+const S05_SEQ = "UDDU"; // up, down, down, up while electrode is visibly dark
+
+const s05: React.FC = () => {
+  const { frame: f, globalFrame: g, at } = useScene();
+  const fFrom = at("From");
+  const fPut = at("put a fine");
+  const fElec = at("electrode");
+  const fTip = at("one cluster", { end: true });
+  const fWeak = at("weak current");
+  const fHard = at("On the hardest");
+  const fHardly = at("hardly any dots");
+
+  const cam = mixCam(S03_CORTEX_CAM, S03_CORTEX_CAM, 1);
+  const old = fout(f, 0, 14);
+
+  // Electrode slides down from above pia and stops inside the middle cluster
+  const tipY = lerp(-40, TIP.y, ease(f, fPut - 24, fTip - fPut + 24));
+  const elecShow = f >= fPut - 24;
+
+  // Blue pulse on "weak current", then fades and electrode goes visibly DARK before first peg drops!
+  const pulseOn = f >= fWeak && f < fHard + 10 ? fin(f, fWeak, 10) * fout(f, fHard - 6, 16) : 0;
+  const elecActive = pulseOn;
+
+  // Dot window beside it: first a few drifting (coh=18), then hardly any (coh=2)
+  const winOp = fin(f, fHard - 26, 12);
+  const dotCoh = f >= fHardly ? 2 : 18;
+
+  // Four pegs drop while the electrode stays visibly DARK: up, down, down, up
+  const pegStarts = [fHardly + 6, fHardly + 28, fHardly + 50, fHardly + 72];
+  const rowsOp = fin(f, fHardly - 12, 10);
+
+  let uIdx = 0;
+  let dIdx = 0;
+  const s5Pegs = S05_SEQ.split("").map((ch, i) => {
+    const isUp = ch === "U";
+    const slot = isUp ? uIdx++ : dIdx++;
+    const st = pegStarts[i];
+    const p = ease(f, st, 12);
+    const tx = S05_ROW_X + 94 + slot * 64;
+    const ty = isUp ? S05_UP_Y : S05_DN_Y;
+    return (
+      <Peg
+        key={i}
+        x={lerp(S05_WIN.x - S05_WIN.r, tx, p)}
+        y={lerp(S05_WIN.y, ty, p) - Math.sin(Math.PI * p) * 24}
+        r={22}
+        opacity={fin(f, st - 2, 4)}
+      />
+    );
+  });
+
+  return (
+    <Stage>
+      <Cortex
+        cam={cam}
+        t={g}
+        periods={[96, 92, pulseOn > 0.2 ? 14 : 62, 92, 96]}
+        arrows={[1, 1, 1, 1, 1]}
+        arrowBlue={[0, 0, pulseOn > 0.2 ? 1 : 0, 0, 0]}
+        envelopes={[0, 0, 1, 0, 0]}
+        electrode={elecShow ? { y: tipY, active: elecActive } : null}
+        currentPulse={pulseOn}
+      />
+      <Svg>
+        {/* Previous s04 window fading out */}
+        <g opacity={old}>
+          <Disc cx={S04_WIN.x} cy={S04_WIN.y} r={S04_WIN.r} rimColor="#325b65" />
+          <Dots cx={S04_WIN.x} cy={S04_WIN.y} R={S04_WIN.r * 0.9} dots={dotMovie(g, 56, 34, -90, 13)} r={6.5} />
+        </g>
+
+        {/* Hardest-trial dot window wholly in free dark space above the pia */}
+        <g opacity={winOp}>
+          <Disc cx={S05_WIN.x} cy={S05_WIN.y} r={S05_WIN.r} rimColor="#325b65" />
+          <Dots cx={S05_WIN.x} cy={S05_WIN.y} R={S05_WIN.r * 0.9} dots={dotMovie(g, 64, dotCoh, -90, 19)} r={6.5} />
+        </g>
+
+        {/* Two choice-peg rows in free dark space above the pia */}
+        <g opacity={rowsOp}>
+          <rect x={S05_ROW_X - 18} y={S05_UP_Y - 34} width={240} height={68} rx={34} fill="#081c23" stroke="#2c505a" strokeWidth={2.5} />
+          <rect x={S05_ROW_X - 18} y={S05_DN_Y - 34} width={240} height={68} rx={34} fill="#081c23" stroke="#2c505a" strokeWidth={2.5} />
+          <Arrow x={S05_ROW_X + 24} y={S05_UP_Y} angle={-90} len={52} color={IVORY} edge={INK} w={9} />
+          <Arrow x={S05_ROW_X + 24} y={S05_DN_Y} angle={90} len={52} color={IVORY} edge={INK} w={9} />
+        </g>
+        {s5Pegs}
+
+        <Leader from={[1065, 192]} to={[TIP.x + 12, 232]} opacity={fin(f, fElec, 10) * fout(f, fHard, 12)} />
+        <Leader from={[830, 316]} to={[TIP.x - 16, TIP.y + 85]} opacity={pulseOn} />
+      </Svg>
+
+      <Label x={96} y={66} size={46} opacity={fin(f, fFrom, 10)} fixed="years of the study, spoken">
+        Salzman and colleagues,{" "}
+        <br />
+        1990 and 1992
+      </Label>
+      <Label x={1075} y={148} chip opacity={fin(f, fElec, 10) * fout(f, fHard, 12)}>
+        Electrode
+      </Label>
+      <Label x={820} y={264} align="right" chip color="#b6d6fb" opacity={pulseOn}>
+        Weak current
+      </Label>
+    </Stage>
+  );
+};
+
+/* ==========================================================================
+ * s06: Setup of the two panels (both rows EMPTY)
+ * labels: ["Current off", "Current on", "Prefers up"]
+ * ========================================================================== */
+const s06: React.FC = () => {
+  const { frame: f, globalFrame: g, at } = useScene();
+  const fPref = at("prefers up");
+  const enter = fin(f, 0, 18);
+  const pulse = 0.5 + 0.5 * Math.sin(f * 0.14);
+
+  return (
+    <Stage>
+      <Cortex cam={S03_CORTEX_CAM} t={g} periods={[96, 92, 58, 92, 96]} arrows={[1, 1, 1, 1, 1]} electrode={{ y: TIP.y, active: 0 }} opacity={fout(f, 0, 16)} />
+      <TwoPanelBoard
+        g={g}
+        trialProgress={() => ({ show: 0, drop: 0 })}
+        rightPulse={pulse * 0.65}
+        opacity={enter}
+        labelOp={1}
+      />
+      <Label x={960} y={56} align="center" opacity={fin(f, fPref - 6, 12)}>
+        Prefers up
+      </Label>
+    </Stage>
+  );
+};
+
+/* ==========================================================================
+ * s07_hold: Silent 8 s prediction hold — rows EMPTY, "?" between them, ring
+ * labels: ["Current off", "Current on", "Prefers up"]
+ * ========================================================================== */
+const s07_hold: React.FC = () => {
+  const { frame: f, globalFrame: g } = useScene();
+  const pulse = 0.45 + 0.45 * Math.sin(f * 0.12);
+  return (
+    <Stage>
+      <TwoPanelBoard
+        g={g}
+        trialProgress={() => ({ show: 0, drop: 0 })}
+        rightPulse={pulse * 0.55}
+        qOp={1}
+      />
+      <Label x={960} y={56} align="center">
+        Prefers up
+      </Label>
+      <CountdownRing size={66} strokeWidth={6} color={IVORY} x={1754} y={954} />
+    </Stage>
+  );
+};
+
+/* ==========================================================================
+ * s07b: THE SHOT — 11 silent seconds, 12 trials simultaneous on both panels
+ *       First two ~1.07 s each (32 f), other ten ~0.63 s each (19 f) -> ends f260
+ *       Hold last 2.33 s (f260..329) completely still!
+ *       Left: 5 up, 7 down (ivory). Right: 9 up, 3 down (blue up, ivory down).
+ *       Blue pulse FIRST on right, then pegs drop together.
+ * labels: ["Current off", "Current on", "Example counts, made up"]
+ * ========================================================================== */
+const TRIAL_STARTS: number[] = [];
+const TRIAL_DURS: number[] = [];
+{
+  let cur = 6;
+  for (let i = 0; i < 12; i++) {
+    const dur = i < 2 ? 32 : 19; // first two ~1.07 s, next ten ~0.63 s -> ends f260 (holds last 2.33 s!)
+    TRIAL_STARTS.push(cur);
+    TRIAL_DURS.push(dur);
+    cur += dur;
+  }
+}
+
+const s07b: React.FC = () => {
+  const { frame: f, globalFrame: g } = useScene();
+
+  // Determine right electrode blue pulse (fires FIRST inside each trial before pegs drop!)
+  let rightPulse = 0;
+  for (let i = 0; i < 12; i++) {
+    const s = TRIAL_STARTS[i];
+    const d = TRIAL_DURS[i];
+    const pulseEnd = s + d * 0.52;
+    if (f >= s && f < pulseEnd) {
+      rightPulse = (f - s) / Math.max(1, pulseEnd - s);
+      break;
+    }
+  }
+
+  const trialProgress = (_side: 0 | 1, i: number) => {
+    const s = TRIAL_STARTS[i];
+    const d = TRIAL_DURS[i];
+    const dropStart = s + d * 0.42; // right pulse starts at s, pegs drop AFTER!
+    const dropDur = d * 0.55;
+    if (f < dropStart) return { show: 0, drop: 0 };
+    return { show: fin(f, dropStart, 3), drop: clamp((f - dropStart) / dropDur) };
+  };
+
+  // Freeze dots softly once the last trial finishes so the last 2+ s truly stand still
+  const dotFrame = Math.min(g, g - f + 266);
+
+  return (
+    <Stage>
+      <TwoPanelBoard
+        g={dotFrame}
+        trialProgress={trialProgress}
+        rightPulse={rightPulse}
+        qOp={fout(f, 0, 8)}
+        noteOp={fin(f, TRIAL_STARTS[0], 10)}
+      />
+      <Label x={960} y={56} align="center" opacity={fout(f, 0, 8)}>
+        Prefers up
+      </Label>
+    </Stage>
+  );
+};
+
+/* ==========================================================================
+ * s08: Finished panels, sweep upper rows (left then right), ring one down peg,
+ *      ghost dots drifting UP in right patch
+ * labels: ["Current off", "Current on", "Example counts, made up" (Ruling 25 Dec)]
+ * ========================================================================== */
+const s08: React.FC = () => {
+  const { frame: f, globalFrame: g, at } = useScene();
+  const fNot = at("not every time");
+  const fNothing = at("nothing would have changed");
+  const fAs = at("as if");
+
+  // Highlight upper row left (shorter) then right (longer)
+  const sweepLeft = f >= 4 && f < 56 ? (f - 4) / 52 : f >= fNothing - 4 && f < fNothing + 46 ? (f - fNothing + 4) / 50 : -1;
+  const sweepRight = f >= fNot + 28 && f < fNot + 82 ? (f - fNot - 28) / 54 : f >= fNothing + 30 && f < fNothing + 84 ? (f - fNothing - 30) / 54 : -1;
+
+  // Trial index 2 (3rd trial) on right is a DOWN choice (ivory peg)
+  assert(ON_12[2] === "D", "marked trial must be a down choice on right panel");
+  const ringOp = fin(f, fNot, 8) * fout(f, fNot + 48, 12);
+
+  return (
+    <Stage>
+      <TwoPanelBoard
+        g={g}
+        trialProgress={() => ({ show: 1, drop: 1 })}
+        sweepLeft={sweepLeft}
+        sweepRight={sweepRight}
+        ringRight={{ i: 2, opacity: ringOp }}
+        ghostOp={fin(f, fAs, 10)}
+        ghostT={Math.max(0, f - fAs)}
+        noteOp={1}
+      />
+    </Stage>
+  );
+};
+
+/* ==========================================================================
+ * s09: 89 two-row tallies (r=50, 100 px diameter), each with its own arrow
+ *      around the clock; 86 longer BLUE row at arrow, 3 longer IVORY row
+ *      opposite. Loose organic crowd across the left/middle/lower third +
+ *      3 set apart + fixed label "86 of 89".
+ * labels: ["86 of 89"]
+ * ========================================================================== */
+const N_SPOTS = 89;
+const TALLY_R = 50;
+const S09_LABEL_X = 1647;
+const S09_LABEL_Y = 326;
+const S09_SEP_CX = 1647;
+const S09_SEP_CY = 718;
+const S09_SEP_R = 172;
+
+interface TallySpec {
+  id: number;
+  toward: boolean; // true => 86 (longer blue row at arrow); false => 3 (longer ivory row opposite)
+  angleDeg: number;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  enterFrame: number;
+}
+
+const TALLIES: TallySpec[] = (() => {
+  // Shuffle indices deterministically so the 3 opposite aren't just the last 3 generated
+  const order = [...Array(N_SPOTS).keys()]
+    .map((v, i) => ({ v, k: rnd(42, i, 91) }))
+    .sort((a, b) => a.k - b.k)
+    .map((o) => o.v);
+  const oppositeSet = new Set(order.slice(0, 3));
+
+  // Deterministic loose organic packing (repulsion-relaxed scatter, no straight rows)
+  const XMIN = 110;
+  const XMAX = 1405;
+  const YMIN = 112;
+  const YMAX = 968;
+  const MIN_D = 107;
+  const crowdPts: { x: number; y: number }[] = [];
+  for (let i = 0; i < 86; i++) {
+    crowdPts.push({
+      x: XMIN + rnd(7, i, 1) * (XMAX - XMIN),
+      y: YMIN + rnd(7, i, 2) * (YMAX - YMIN),
+    });
+  }
+  for (let iter = 0; iter < 240; iter++) {
+    for (let i = 0; i < 86; i++) {
+      for (let j = i + 1; j < 86; j++) {
+        let dx = crowdPts[j].x - crowdPts[i].x;
+        let dy = crowdPts[j].y - crowdPts[i].y;
+        let d = Math.hypot(dx, dy);
+        if (d < 0.01) {
+          dx = 1;
+          dy = 0;
+          d = 1;
+        }
+        if (d < MIN_D) {
+          const push = (MIN_D - d) * 0.52;
+          const ux = dx / d;
+          const uy = dy / d;
+          crowdPts[i].x -= ux * push;
+          crowdPts[i].y -= uy * push;
+          crowdPts[j].x += ux * push;
+          crowdPts[j].y += uy * push;
+        }
+      }
+    }
+    for (let i = 0; i < 86; i++) {
+      if (crowdPts[i].x < XMIN) crowdPts[i].x = XMIN;
+      if (crowdPts[i].x > XMAX) crowdPts[i].x = XMAX;
+      if (crowdPts[i].y < YMIN) crowdPts[i].y = YMIN;
+      if (crowdPts[i].y > YMAX) crowdPts[i].y = YMAX;
+    }
+  }
+
+  const sepPos: [number, number][] = [
+    [1555, 650],
+    [1740, 650],
+    [1647, 815],
+  ];
+
+  const out: TallySpec[] = [];
+  let gIdx = 0;
+  let oIdx = 0;
+
+  for (let i = 0; i < N_SPOTS; i++) {
+    const toward = i === 0 ? true : !oppositeSet.has(i);
+    // All directions round the clock (not all up); tally #0 starts UP from s08's right panel!
+    const angleDeg = i === 0 ? -90 : (i * 137.508 + rnd(i, 17) * 24) % 360;
+    let endX = 0;
+    let endY = 0;
+    if (toward) {
+      endX = crowdPts[gIdx].x;
+      endY = crowdPts[gIdx].y;
+      gIdx++;
+    } else {
+      endX = sepPos[oIdx][0];
+      endY = sepPos[oIdx][1];
+      oIdx++;
+    }
+    const startX = i === 0 ? PANEL_RCX : endX + (rnd(i, 31) - 0.5) * 160;
+    const startY = i === 0 ? (ROW_UP_Y + ROW_DN_Y) / 2 : endY + (rnd(i, 32) - 0.5) * 140;
+    const enterFrame = i === 0 ? 0 : 28 + Math.floor(i * 1.45);
+    out.push({ id: i, toward, angleDeg, startX, startY, endX, endY, enterFrame });
+  }
+  return out;
+})();
+
+// Assert 86 toward, 3 opposite, zero overlap, and arrows spread round the clock
+{
+  const nToward = TALLIES.filter((t) => t.toward).length;
+  const nOpp = TALLIES.filter((t) => !t.toward).length;
+  assert(nToward === 86 && nOpp === 3, `expected 86 toward and 3 opposite, got ${nToward} and ${nOpp}`);
+  const quads = [0, 0, 0, 0];
+  for (const t of TALLIES) {
+    const a = ((t.angleDeg % 360) + 360) % 360;
+    quads[Math.floor(a / 90)]++;
+  }
+  assert(quads.every((c) => c >= 12), `tally arrows are not distributed around the clock: ${quads.join(",")}`);
+  for (let i = 0; i < TALLIES.length; i++) {
+    for (let j = i + 1; j < TALLIES.length; j++) {
+      const d = Math.hypot(TALLIES[j].endX - TALLIES[i].endX, TALLIES[j].endY - TALLIES[i].endY);
+      assert(d >= TALLY_R * 2 + 4, `tallies ${i} and ${j} too close: ${d.toFixed(1)}`);
+    }
+  }
+}
+
+const MiniTally: React.FC<{ t: TallySpec; x: number; y: number; scale: number; opacity: number }> = ({
+  t,
+  x,
+  y,
+  scale,
+  opacity,
+}) => {
+  if (opacity <= 0.01) return null;
+  // Local coords oriented so +X is the arrow direction (pointing right before rotating by angleDeg)
+  const longerColor = t.toward ? BLUE : IVORY;
+  const shorterColor = IVORY;
+  return (
+    <g transform={`translate(${x} ${y}) scale(${scale}) rotate(${t.angleDeg})`} opacity={opacity}>
+      <circle cx={0} cy={0} r={TALLY_R} fill="#0b2229" stroke={t.toward ? "#3a6e9e" : "#807a68"} strokeWidth={2.6} />
+      {/* Bold arrow pointing along +X */}
+      <path d="M 12 -6 L 24 -6 L 24 -15 L 43 0 L 24 15 L 24 6 L 12 6 Z" fill={IVORY} />
+      {/* Row on the ARROW side (x = 0) */}
+      {(t.toward ? [-31, -15.5, 0, 15.5, 31] : [-8.5, 8.5]).map((dy, k) => (
+        <circle
+          key={`a-${k}`}
+          cx={0}
+          cy={dy}
+          r={6.5}
+          fill={t.toward ? longerColor : shorterColor}
+          stroke="#081720"
+          strokeWidth={1.2}
+        />
+      ))}
+      {/* Row on the OPPOSITE side (x = -19) */}
+      {(t.toward ? [-8.5, 8.5] : [-31, -15.5, 0, 15.5, 31]).map((dy, k) => (
+        <circle
+          key={`o-${k}`}
+          cx={-19}
+          cy={dy}
+          r={6.5}
+          fill={t.toward ? shorterColor : longerColor}
+          stroke="#081720"
+          strokeWidth={1.2}
+        />
+      ))}
+    </g>
+  );
+};
+
+const s09: React.FC = () => {
+  const { frame: f, globalFrame: g, at } = useScene();
+  const fClear = at("clear difference");
+  const fMoved = at("choices moved");
+  const old = fout(f, 0, 18);
+  const labelOp = fin(f, fMoved + 28, 14);
+  const groupFade = fin(f, fClear + 40, 18);
+
+  return (
+    <Stage>
+      <TwoPanelBoard g={g} trialProgress={() => ({ show: 1, drop: 1 })} opacity={old} noteOp={old} />
+      <Svg>
+        {/* Subtle boundary separating the 3 set apart */}
+        <circle
+          cx={S09_SEP_CX}
+          cy={S09_SEP_CY}
+          r={S09_SEP_R}
+          fill="#071a20"
+          fillOpacity={0.35 * groupFade}
+          stroke="#597075"
+          strokeWidth={2.5}
+          strokeDasharray="10 10"
+          opacity={groupFade}
+        />
+        {TALLIES.map((t) => {
+          const op = fin(f, t.enterFrame, 10);
+          if (op <= 0.01) return null;
+          const move = ease(f, t.enterFrame, 28);
+          const x = lerp(t.startX, t.endX, move);
+          const y = lerp(t.startY, t.endY, move);
+          const scale = t.id === 0 ? lerp(2.0, 1, move) : lerp(0.55, 1, move);
+          return <MiniTally key={t.id} t={t} x={x} y={y} scale={scale} opacity={op} />;
+        })}
+      </Svg>
+      <Label
+        x={S09_LABEL_X}
+        y={S09_LABEL_Y}
+        align="center"
+        size={78}
+        color={IVORY}
+        opacity={labelOp}
+        fixed="study result spoken by narrator"
+      >
+        86 of 89
+      </Label>
+    </Stage>
+  );
+};
+
+/* ==========================================================================
+ * s10 (CUT round, 25 Dec): Finished panels of s07b standing still; nothing added
+ * labels: ["Current off", "Current on", "Example counts, made up"]
+ * ========================================================================== */
+const s10: React.FC = () => {
+  const { frame: f, globalFrame: g } = useScene();
+  const fade = ease(f, 0, 22);
+  const frozenG = g - f; // completely still dots
+
+  return (
+    <Stage>
+      <Svg opacity={1 - fade}>
+        <circle
+          cx={S09_SEP_CX}
+          cy={S09_SEP_CY}
+          r={S09_SEP_R}
+          fill="#071a20"
+          fillOpacity={0.35}
+          stroke="#597075"
+          strokeWidth={2.5}
+          strokeDasharray="10 10"
+        />
+        {TALLIES.map((t) => (
+          <MiniTally key={t.id} t={t} x={t.endX} y={t.endY} scale={1} opacity={1} />
+        ))}
+      </Svg>
+      <Label
+        x={S09_LABEL_X}
+        y={S09_LABEL_Y}
+        align="center"
+        size={78}
+        color={IVORY}
+        opacity={1 - fade}
+        fixed="study result spoken by narrator"
+      >
+        86 of 89
+      </Label>
+      <TwoPanelBoard
+        g={frozenG}
+        trialProgress={() => ({ show: 1, drop: 1 })}
+        opacity={fade}
+        labelOp={1}
+        noteOp={1}
+      />
+    </Stage>
+  );
+};
+
+/* ==========================================================================
+ * s11: Two moments on the SAME cluster and SAME single up peg:
+ *      1) "Watching" — cluster & ivory up peg light up AT THE SAME TIME (elec dark, arrows ivory)
+ *      2) "Changing" — blue pulse FIRST (arrows turn blue with pulse),
+ *         THEN the same single up peg turns BLUE and holds >= 1.8 s
+ * labels: ["Watching", "Changing"]
+ * ========================================================================== */
+const S11_CAM: Cam = { s: 1.0, wx: 960, wy: 440, sx: 960, sy: 540 }; // same framing as s04/s05
+const S11_ROW_X = 1480; // free dark space above the pia, as in s04
+const S11_UP_Y = 166;
+const S11_DN_Y = 246;
+const S11_PEG_X = S11_ROW_X + 104;
+
+const s11: React.FC = () => {
+  const { frame: f, globalFrame: g, at } = useScene();
+  const fWatch = at("Watching");
+  const fChange = at("Changing");
+  const isChange = f >= fChange;
+  const s11In = fin(f, 0, 14);
+  const prevBoardOut = fout(f, 0, 12);
+
+  // Moment 1: "Watching" — cluster & single ivory up peg light up simultaneously, electrode DARK, arrows IVORY
+  const watchPulse = !isChange ? Math.sin(clamp((f - fWatch - 8) / 36) * Math.PI) : 0;
+
+  // Moment 2: "Changing" — FIRST blue pulse on electrode (cf=1..6), arrows turn blue WITH the pulse,
+  // THEN the same single up peg turns BLUE at cf=9 (with a brief blue ring pulse) and holds to end!
+  const cf = Math.max(0, f - fChange);
+  const bluePulse = isChange ? fin(cf, 1, 5) : 0;
+  const arrowsBlue = bluePulse > 0.25;
+  const pegIsBlue = isChange && cf >= 9;
+  const pegBlueRing = pegIsBlue ? clamp(1 - (cf - 9) / 22) : 0;
+
+  return (
+    <Stage>
+      {prevBoardOut > 0.01 ? (
+        <TwoPanelBoard
+          g={g - f}
+          trialProgress={() => ({ show: 1, drop: 1 })}
+          opacity={prevBoardOut}
+          labelOp={1}
+          noteOp={1}
+        />
+      ) : null}
+      <Cortex
+        cam={S11_CAM}
+        t={g}
+        periods={[96, 92, arrowsBlue ? 14 : watchPulse > 0.25 ? 16 : 82, 92, 96]}
+        arrows={[0, 0, 1, 0, 0]}
+        arrowBlue={[0, 0, arrowsBlue ? 1 : 0, 0, 0]}
+        envelopes={[0, 0, 1, 0, 0]}
+        electrode={{ y: TIP.y, active: bluePulse }}
+        currentPulse={bluePulse}
+        opacity={s11In}
+      />
+      <Svg opacity={s11In}>
+        {/* Two choice-peg rows in free dark space above the pia — enter WITH the cortex */}
+        <rect x={S11_ROW_X - 18} y={S11_UP_Y - 34} width={250} height={68} rx={34} fill="#081c23" stroke={arrowsBlue ? "#3a6e9e" : "#2c505a"} strokeWidth={2.8} />
+        <rect x={S11_ROW_X - 18} y={S11_DN_Y - 34} width={250} height={68} rx={34} fill="#081c23" stroke="#2c505a" strokeWidth={2.5} />
+        <Arrow x={S11_ROW_X + 24} y={S11_UP_Y} angle={-90} len={52} color={arrowsBlue ? BLUE : IVORY} edge={INK} w={9} />
+        <Arrow x={S11_ROW_X + 24} y={S11_DN_Y} angle={90} len={52} color={IVORY} edge={INK} w={9} />
+
+        {/* Single up peg: ivory in Watching (and before the pulse), blue after the pulse in Changing */}
+        <Peg x={S11_PEG_X} y={S11_UP_Y} blue={pegIsBlue} r={22} />
+        {!isChange && watchPulse > 0.05 ? (
+          <circle
+            cx={S11_PEG_X}
+            cy={S11_UP_Y}
+            r={32 + watchPulse * 10}
+            fill="none"
+            stroke={IVORY}
+            strokeWidth={4}
+            opacity={watchPulse}
+          />
+        ) : null}
+        {pegBlueRing > 0.02 ? (
+          <circle
+            cx={S11_PEG_X}
+            cy={S11_UP_Y}
+            r={30 + (1 - pegBlueRing) * 26}
+            fill="none"
+            stroke="#b2d6ff"
+            strokeWidth={5 * pegBlueRing + 1}
+            opacity={pegBlueRing}
+          />
+        ) : null}
+      </Svg>
+
+      <Label x={96} y={76} size={58} opacity={fin(f, 0, 10) * fout(f, fChange - 4, 8)}>
+        Watching
+      </Label>
+      <Label x={96} y={76} size={58} color="#b6d6fb" opacity={fin(f, fChange + 2, 8)}>
+        Changing
+      </Label>
+    </Stage>
+  );
+};
+
+const s13_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s07b,
+  s08,
+  s09,
+  s10,
+  s11,
+  s13_end_card,
+};

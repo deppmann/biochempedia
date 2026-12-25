@@ -1,0 +1,1244 @@
+// ===== draw.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { clamp, useScene } from "../../engine/src";
+import { Axis, P, add, d, dorsal } from "./geo";
+
+export const GOLD = "#F2C14E";
+export const GOLD_EDGE = "#3b2a06";
+export const LIGHT = "#CFEAFF";
+export const INK = "#F6F2E8";
+
+export const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#10272d", overflow: "hidden" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+export const Layer: React.FC<{ op?: number; blend?: React.CSSProperties["mixBlendMode"]; children: React.ReactNode }> = ({ op = 1, blend, children }) =>
+  op <= 0.004 ? null : (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", left: 0, top: 0, opacity: clamp(op), mixBlendMode: blend, overflow: "hidden" }}
+    >
+      {children}
+    </svg>
+  );
+
+export const Fade: React.FC<{ op: number; children: React.ReactNode }> = ({ op, children }) =>
+  op <= 0.004 ? null : (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity: clamp(op) }}>
+      {children}
+    </div>
+  );
+
+/** A full-frame painting. */
+export const Plate: React.FC<{ file: string }> = ({ file }) => {
+  const { mediaSrc } = useScene();
+  return <Img data-background="true" src={mediaSrc(file)!} style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }} />;
+};
+
+/** The quiet teal of the embryo plate, enlarged, as the ground everything else lies on. */
+export const Ground: React.FC = () => {
+  const { mediaSrc } = useScene();
+  return (
+    <div data-background="true" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <Img
+        src={mediaSrc("embryo.jpg")!}
+        style={{ position: "absolute", left: -40, top: -40, width: 7600, height: 4275, maxWidth: "none", filter: "blur(6px)" }}
+      />
+    </div>
+  );
+};
+
+export const Cutout: React.FC<{ file: string; x: number; y: number; w: number; h: number }> = ({ file, x, y, w, h }) => {
+  const { mediaSrc } = useScene();
+  return <Img data-background="true" src={mediaSrc(file)!} style={{ position: "absolute", left: x, top: y, width: w, height: h, maxWidth: "none" }} />;
+};
+
+export const Shadow: React.FC<{ cx: number; cy: number; rx: number; ry: number }> = ({ cx, cy, rx, ry }) => (
+  <Layer>
+    <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="#030d10" opacity={0.55} style={{ filter: "blur(12px)" }} />
+  </Layer>
+);
+
+const arrowPts = (base: P, dir: P, len: number, w: number): P[] => {
+  const side = { x: -dir.y, y: dir.x };
+  const head = Math.min(len * 0.55, w * 2.3);
+  const hw = w * 1.5;
+  const neck = add(base, dir, len - head);
+  return [
+    add(base, side, w / 2),
+    add(neck, side, w / 2),
+    add(neck, side, hw),
+    add(base, dir, len),
+    add(neck, side, -hw),
+    add(neck, side, -w / 2),
+    add(base, side, -w / 2),
+  ];
+};
+
+export const Arrow: React.FC<{ base: P; dir: P; len: number; w: number; ghost?: boolean; op?: number }> = ({ base, dir, len, w, ghost, op = 1 }) =>
+  len < 4 || op <= 0.004 ? null : (
+    <path
+      d={d(arrowPts(base, dir, len, w * Math.min(1, 0.45 + len / (w * 6))), true)}
+      fill={ghost ? "rgba(242,193,78,0.22)" : GOLD}
+      stroke={ghost ? GOLD : GOLD_EDGE}
+      strokeWidth={ghost ? 5 : 3.5}
+      strokeDasharray={ghost ? "14 9" : undefined}
+      strokeLinejoin="round"
+      opacity={op}
+    />
+  );
+
+/** An arrow that stands on the tube: its direction comes from the axis, never from the hand. */
+export const DorsalArrow: React.FC<{ axis: Axis; s: number; off: number; len: number; w: number; grow?: number }> = ({ axis, s, off, len, w, grow = 1 }) => {
+  if (grow <= 0.01) return null;
+  const t = axis.tan(s);
+  const n = dorsal(t);
+  if (Math.abs(t.x * n.x + t.y * n.y) > 0.01) throw new Error("arrow is not at a right angle to the tube");
+  return <Arrow base={add(axis.at(s), n, off)} dir={n} len={len * grow} w={w} />;
+};
+
+export const Stripe: React.FC<{ axis: Axis; from?: number; to: number; off: number; w?: number }> = ({ axis, from = 0, to, off, w = 14 }) => {
+  if (to - from < 8) return null;
+  const path = d(axis.run(from, to, off, 160));
+  return (
+    <g fill="none" strokeLinejoin="round" strokeLinecap="round">
+      <path d={path} stroke={GOLD_EDGE} strokeWidth={w + 5} />
+      <path d={path} stroke={GOLD} strokeWidth={w} />
+    </g>
+  );
+};
+
+/** The tube itself, shown as pale blue-white light. */
+export const TubeLine: React.FC<{ pts: P[]; w: number; op?: number }> = ({ pts, w, op = 1 }) => {
+  const path = d(pts);
+  return (
+    <g fill="none" strokeLinejoin="round" strokeLinecap="round" opacity={op}>
+      <path d={path} stroke="#123247" strokeWidth={w + 7} opacity={0.75} />
+      <path d={path} stroke={LIGHT} strokeWidth={w} />
+      <path d={path} stroke="#ffffff" strokeWidth={w * 0.32} opacity={0.8} />
+    </g>
+  );
+};
+
+export const Ring: React.FC<{ c: P; r: number; draw: number; w?: number; op?: number }> = ({ c, r, draw, w = 8, op = 1 }) => {
+  if (draw <= 0.01 || op <= 0.01) return null;
+  const L = 2 * Math.PI * r;
+  return (
+    <g fill="none" strokeLinecap="round" opacity={op} transform={`rotate(-90 ${c.x} ${c.y})`}>
+      <circle cx={c.x} cy={c.y} r={r} stroke="#10303f" strokeWidth={w + 6} strokeDasharray={L} strokeDashoffset={L * (1 - clamp(draw))} />
+      <circle cx={c.x} cy={c.y} r={r} stroke={LIGHT} strokeWidth={w} strokeDasharray={L} strokeDashoffset={L * (1 - clamp(draw))} />
+    </g>
+  );
+};
+
+/** A part of the painting marked: a soft lift of the paint and a traced outline. */
+export const Mark: React.FC<{ pts: P[]; draw: number; op?: number }> = ({ pts, draw, op = 1 }) => {
+  if (draw <= 0.01 || op <= 0.01) return null;
+  const path = d(pts, true);
+  return (
+    <>
+      <Layer op={op * clamp(draw * 1.6)} blend="soft-light">
+        <path d={path} fill="#ffffff" opacity={0.55} style={{ filter: "blur(5px)" }} />
+      </Layer>
+      <Layer op={op}>
+        <path d={path} pathLength={1000} fill="none" stroke="#10303f" strokeWidth={14} strokeDasharray="1000 1000" strokeDashoffset={1000 * (1 - clamp(draw))} strokeLinejoin="round" />
+        <path d={path} pathLength={1000} fill="none" stroke={LIGHT} strokeWidth={8} strokeDasharray="1000 1000" strokeDashoffset={1000 * (1 - clamp(draw))} strokeLinejoin="round" />
+      </Layer>
+    </>
+  );
+};
+
+/** A label on quiet paint, with an optional thin leader that starts clear of the letters. */
+export const Label: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  op: number;
+  align?: "left" | "right" | "center";
+  leads?: { from: P; to: P }[];
+}> = ({ text, x, y, op, align = "left", leads = [] }) =>
+  op <= 0.01 ? null : (
+    <>
+      <Layer op={op}>
+        {leads.map((l, i) => (
+          <g key={i}>
+            <line x1={l.from.x} y1={l.from.y} x2={l.to.x} y2={l.to.y} stroke="#08191d" strokeWidth={6} strokeLinecap="round" />
+            <line x1={l.from.x} y1={l.from.y} x2={l.to.x} y2={l.to.y} stroke={INK} strokeWidth={2.5} strokeLinecap="round" />
+            <circle cx={l.to.x} cy={l.to.y} r={7} fill={INK} stroke="#08191d" strokeWidth={3} />
+          </g>
+        ))}
+      </Layer>
+      <div
+        style={{
+          position: "absolute",
+          left: align === "left" ? x : align === "center" ? x - 400 : x - 800,
+          top: y,
+          width: 800,
+          textAlign: align,
+          fontSize: 50,
+          fontWeight: 700,
+          lineHeight: 1.2,
+          color: INK,
+          opacity: clamp(op),
+          textShadow: "0 2px 8px rgba(0,0,0,0.7)",
+          whiteSpace: "nowrap",
+          pointerEvents: "none",
+        }}
+      >
+        <span>{text}</span>
+      </div>
+    </>
+  );
+
+// ===== geo.ts =====
+// Geometry of every tube in the film. One rule for "dorsal": at a right angle to the axis, on the stripe's side.
+export type P = { x: number; y: number };
+
+export const add = (a: P, b: P, k = 1): P => ({ x: a.x + b.x * k, y: a.y + b.y * k });
+export const mix = (a: P, b: P, t: number): P => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+export const dist = (a: P, b: P) => Math.hypot(a.x - b.x, a.y - b.y);
+export const unit = (v: P): P => {
+  const l = Math.hypot(v.x, v.y) || 1;
+  return { x: v.x / l, y: v.y / l };
+};
+// Axis runs front to tail; dorsal is this side of the travel direction (page up while going right, page right while going down).
+export const dorsal = (t: P): P => ({ x: t.y, y: -t.x });
+
+export class Axis {
+  pts: P[];
+  cum: number[];
+  len: number;
+  win: number;
+  constructor(pts: P[], win = 16) {
+    this.pts = pts;
+    this.cum = [0];
+    for (let i = 1; i < pts.length; i++) this.cum.push(this.cum[i - 1] + dist(pts[i - 1], pts[i]));
+    this.len = this.cum[this.cum.length - 1];
+    this.win = win;
+  }
+  at(s: number): P {
+    const v = Math.max(0, Math.min(this.len, s));
+    let i = 1;
+    while (i < this.cum.length - 1 && this.cum[i] < v) i++;
+    const seg = this.cum[i] - this.cum[i - 1] || 1;
+    return mix(this.pts[i - 1], this.pts[i], (v - this.cum[i - 1]) / seg);
+  }
+  tan(s: number): P {
+    const a = Math.max(0, Math.min(this.len - this.win, s - this.win));
+    const b = Math.min(this.len, Math.max(this.win, s + this.win));
+    const p = this.at(a);
+    const q = this.at(b);
+    return unit({ x: q.x - p.x, y: q.y - p.y });
+  }
+  norm(s: number): P {
+    return dorsal(this.tan(s));
+  }
+  nearest(p: P): number {
+    let best = 0;
+    let d = Infinity;
+    for (let s = 0; s <= this.len; s += 2) {
+      const e = dist(this.at(s), p);
+      if (e < d) {
+        d = e;
+        best = s;
+      }
+    }
+    return best;
+  }
+  sAtY(y: number): number {
+    for (let s = 0; s <= this.len; s += 2) if (this.at(s).y >= y) return s;
+    return this.len;
+  }
+  /** n+1 points between s0 and s1, moved `off` px to the dorsal side. */
+  run(s0: number, s1: number, off: number | ((s: number) => number) = 0, n = 120): P[] {
+    const out: P[] = [];
+    for (let i = 0; i <= n; i++) {
+      const s = s0 + ((s1 - s0) * i) / n;
+      const o = typeof off === "number" ? off : off(s);
+      out.push(o === 0 ? this.at(s) : add(this.at(s), this.norm(s), o));
+    }
+    return out;
+  }
+  /** Points by fraction of length, for morphs. */
+  frac(n: number, s1 = this.len): P[] {
+    return this.run(0, s1, 0, n);
+  }
+}
+
+export const d = (pts: P[], close = false) =>
+  pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ") + (close ? " Z" : "");
+
+const g = (a: number[][]): P[] => a.map(([x, y]) => ({ x: x * 1.2, y: y * 1.2 }));
+
+// plates/embryo-and-tube/geo.json, "tube_axis_front_to_tail"
+export const EMBRYO = new Axis(
+  g([[557.0,474.3],[552.1,465.0],[540.8,441.8],[528.1,411.5],[518.9,380.9],[517.5,355.1],[521.2,328.9],[528.6,302.5],[539.1,277.0],[552.0,253.6],[568.4,231.1],[588.2,209.8],[610.4,190.5],[634.1,173.9],[658.7,160.4],[685.5,149.4],[713.7,141.1],[742.3,135.9],[770.2,134.6],[797.5,137.2],[825.0,143.5],[851.9,153.0],[877.3,165.0],[901.0,179.4],[923.5,197.2],[944.5,217.7],[963.8,240.1],[981.0,263.5],[996.6,288.8],[1010.3,315.8],[1022.0,344.1],[1031.6,373.0],[1039.2,402.4],[1044.9,432.9],[1048.5,464.1],[1049.7,495.5],[1048.0,526.4],[1043.5,558.0],[1036.2,590.0],[1026.2,621.4],[1013.4,651.2],[997.3,679.2],[977.6,706.5],[954.9,732.2],[930.1,755.2],[904.2,774.4],[877.8,789.4],[849.2,802.0],[819.9,811.2],[791.3,816.1],[765.5,815.8],[740.5,811.4],[716.0,803.3],[693.9,792.5],[676.0,779.4],[663.6,762.6],[653.3,740.8],[645.9,720.2],[641.8,706.9]]),
+);
+
+// plates/head-cut-midline/geo.json
+export const HEAD = new Axis(
+  g([[560.0,330.0],[568.2,330.0],[588.9,330.0],[616.1,330.0],[644.0,330.0],[667.2,330.0],[689.2,329.4],[711.3,328.7],[732.9,328.5],[753.5,329.4],[770.9,331.2],[787.4,333.1],[803.1,335.8],[817.0,339.9],[828.0,346.0],[834.1,352.5],[838.5,360.2],[841.7,368.8],[844.3,377.9],[846.9,387.6],[848.8,398.8],[849.9,410.6],[850.6,422.9],[851.5,435.7],[853.3,450.5],[855.4,466.9],[857.6,483.8],[859.8,501.5],[862.0,520.0],[864.9,544.7],[868.0,571.4],[870.9,598.5],[873.2,624.3],[874.2,645.6],[874.2,661.2],[873.7,675.9],[873.0,690.2],[872.2,704.9],[871.5,721.2],[870.4,738.4],[869.2,755.8],[868.3,773.1],[868.0,790.0],[868.2,805.3],[868.8,820.4],[869.7,835.2],[870.9,850.1],[872.7,865.3],[875.5,884.1],[879.0,903.8],[882.1,920.2],[883.9,929.3]]),
+);
+export const BEND = { x: 842 * 1.2, y: 362 * 1.2 };
+export const S_BEND = HEAD.nearest(BEND);
+
+export const CEREBRUM = g([[500.0,336.0],[500.2,308.9],[502.6,278.7],[508.8,249.1],[520.7,221.6],[537.8,194.8],[558.7,170.3],[582.2,149.4],[609.2,131.8],[638.9,117.4],[670.0,106.0],[704.7,97.5],[741.3,92.5],[778.0,90.3],[813.2,90.0],[847.9,91.7],[882.0,96.5],[915.0,105.5],[947.9,118.9],[979.4,136.0],[1008.0,156.0],[1033.4,178.8],[1056.4,204.7],[1075.0,232.5],[1087.9,261.1],[1096.4,292.0],[1100.3,322.2],[1099.2,346.2],[1095.2,364.3],[1088.2,380.3],[1078.0,392.0],[1063.1,398.5],[1044.6,400.6],[1025.8,399.1],[1008.0,393.6],[990.3,382.8],[973.1,369.9],[956.8,358.6],[941.0,348.5],[926.0,338.2],[914.0,328.0],[908.5,321.0],[904.6,314.0],[900.1,306.6],[890.3,294.9],[876.3,279.7],[859.9,264.6],[840.9,251.7],[817.1,239.4],[791.4,229.6],[766.0,224.0],[742.5,223.2],[718.9,226.0],[696.8,231.6],[678.3,238.9],[661.4,248.2],[647.1,259.5],[637.5,272.3],[632.0,286.9],[629.6,302.7],[630.0,318.0],[633.7,332.5],[640.5,346.8],[649.0,360.0],[659.4,371.2],[673.3,380.5],[685.5,389.5],[690.8,398.8],[691.2,407.9],[688.9,416.9],[684.0,424.0],[669.8,429.4],[649.2,430.7],[626.9,430.2],[604.7,429.6],[580.3,428.2],[557.1,424.4],[539.4,417.7],[526.7,409.6],[516.1,399.5],[508.0,388.0],[502.9,374.3],[500.7,358.9],[500.1,341.9]]);
+// the whole forebrain: hemisphere, callosum, thalamus and hypothalamus, down to the midbrain (reader, 23 December: the hemisphere alone is not the forebrain)
+export const FOREBRAIN = g([[500.0,336.0],[500.2,308.9],[502.6,278.7],[508.8,249.1],[520.7,221.6],[537.8,194.8],[558.7,170.3],[582.2,149.4],[609.2,131.8],[638.9,117.4],[670.0,106.0],[704.7,97.5],[741.3,92.5],[778.0,90.3],[813.2,90.0],[847.9,91.7],[882.0,96.5],[915.0,105.5],[947.9,118.9],[979.4,136.0],[1008.0,156.0],[1033.4,178.8],[1056.4,204.7],[1075.0,232.5],[1087.9,261.1],[1096.4,292.0],[1100.3,322.2],[1099.2,346.2],[1095.2,364.3],[1088.2,380.3],[1078.0,392.0],[1063.1,398.5],[1044.6,400.6],[1025.8,399.1],[1008.0,393.6],[990.3,382.8],[973.1,369.9],[956.8,358.6],[941.0,348.5],[926.0,338.2],[914.0,328.0],[898,340],[880,334],[864,326],[846,344],[810,352],[784,374],[752,384],[730,398],[706,404],[691.2,407.9],[688.9,416.9],[684.0,424.0],[669.8,429.4],[649.2,430.7],[626.9,430.2],[604.7,429.6],[580.3,428.2],[557.1,424.4],[539.4,417.7],[526.7,409.6],[516.1,399.5],[508.0,388.0],[502.9,374.3],[500.7,358.9],[500.1,341.9]]);
+
+// Midbrain, pons and medulla of the plate, traced as one outline.
+export const BRAINSTEM = g([[812,350],[828,346],[846,344],[862,340],[876,340],[885,356],[884,368],[872,384],[857,395],[850,400],[858,412],[862,428],[865,448],[862,466],[857,471],[864,470],[872,482],[878,500],[882,519],[886,540],[891,564],[892,576],[890,584],[882,589],[859,591],[850,588],[843,567],[838,540],[827,523],[816,508],[805,492],[800,480],[785,473],[772,462],[764,449],[760,434],[763,420],[770,408],[781,400],[795,396],[789,386],[788,374],[797,361]]);
+
+/** Smooth curve through every point (centripetal Catmull-Rom). */
+export const spline = (p: P[], n = 20): P[] => {
+  const ext = [mix(p[1], p[0], 2), ...p, mix(p[p.length - 2], p[p.length - 1], 2)];
+  const l = (u: P, v: P, tu: number, tv: number, t: number) => mix(u, v, (t - tu) / (tv - tu));
+  const out: P[] = [p[0]];
+  for (let i = 1; i < ext.length - 2; i++) {
+    const [a, b, c, e] = ext.slice(i - 1, i + 3);
+    const t1 = Math.sqrt(dist(a, b));
+    const t2 = t1 + Math.sqrt(dist(b, c));
+    const t3 = t2 + Math.sqrt(dist(c, e));
+    for (let j = 1; j <= n; j++) {
+      const t = t1 + ((t2 - t1) * j) / n;
+      const a1 = l(a, b, 0, t1, t);
+      const a2 = l(b, c, t1, t2, t);
+      const a3 = l(c, e, t2, t3, t);
+      out.push(l(l(a1, a2, 0, t2, t), l(a2, a3, t1, t3, t), t1, t2, t));
+    }
+  }
+  return out;
+};
+
+const placed = (pts: number[][], left: number, top: number, k: number) => {
+  const map = (x: number, y: number): P => ({ x: left + x * k, y: top + y * k });
+  return { axis: new Axis(spline(pts.map(([x, y]) => map(x, y))), 8), map, k };
+};
+
+// The person (person_large.png, 276 x 1084): forehead, the turn at (144,119), then down the back to the waist.
+export const PERSON_W = 276;
+export const PERSON_H = 1084;
+export const PERSON_K = 1.05;
+export const PERSON_TOP = 125;
+const PERSON_AXIS = [[66,106],[99,103],[126,105],[144,119],[154,146],[158,184],[161,229],[179,284],[208,353],[221,438],[211,550],[200,630]];
+export const personAxis = (left: number) => placed(PERSON_AXIS, left, PERSON_TOP, PERSON_K);
+
+// The rat (rat_large.png, 1266 x 366): brain behind the eye, cord under the back line to the hips.
+export const RAT_W = 1266;
+export const RAT_H = 366;
+const RAT_AXIS = [[150,88],[210,84],[285,92],[400,86],[520,76],[632,68],[720,84],[785,120]];
+export const ratAxis = (left: number, top: number, k: number) => placed(RAT_AXIS, left, top, k);
+
+// The hose: 1500 px long. The left half never moves; the right half turns down over a soft curve.
+export const HOSE_LEN = 1500;
+const HOSE_ARC = (230 * Math.PI) / 2;
+export const hoseAxis = (y0: number, bend: number): Axis => {
+  const beta = (Math.PI / 2) * bend;
+  const pts: P[] = [];
+  const R = beta > 1e-4 ? HOSE_ARC / beta : 0;
+  for (let s = 0; s <= HOSE_LEN; s += 10) {
+    if (s <= 750 || !R) pts.push({ x: 210 + s, y: y0 });
+    else if (s <= 750 + HOSE_ARC) {
+      const f = (s - 750) / R;
+      pts.push({ x: 960 + R * Math.sin(f), y: y0 + R * (1 - Math.cos(f)) });
+    } else {
+      const rest = s - 750 - HOSE_ARC;
+      pts.push({ x: 960 + R * Math.sin(beta) + rest * Math.cos(beta), y: y0 + R * (1 - Math.cos(beta)) + rest * Math.sin(beta) });
+    }
+  }
+  const axis = new Axis(pts, 8);
+  if (Math.abs(axis.len - HOSE_LEN) > 2) throw new Error("hose changed length: " + axis.len);
+  if (pts.some((p, i) => i * 10 <= 750 && p.y !== y0)) throw new Error("the left half of the hose moved");
+  if (bend >= 1 && axis.norm(HOSE_LEN - 20).x < 0.99) throw new Error("hose stripe is not on the right of the hanging part");
+  return axis;
+};
+
+/** Stop the film if the forebrain part does not point up, or the part past the turn not to the back. */
+export const assertHeadDirections = () => {
+  for (let s = 0; s < S_BEND - 60; s += 20) if (HEAD.norm(s).y > -0.9) throw new Error("forebrain dorsal is not up at " + s);
+  for (let s = S_BEND + 90; s < HEAD.len; s += 20) if (HEAD.norm(s).x < 0.9) throw new Error("cord dorsal is not to the back at " + s);
+};
+assertHeadDirections();
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== worlds.tsx =====
+import React from "react";
+import { clamp, easeInOutCubic, lerp } from "../../engine/src";
+import { Axis, BRAINSTEM, FOREBRAIN, EMBRYO, HEAD, P, PERSON_H, PERSON_K, PERSON_TOP, PERSON_W, RAT_H, RAT_W, S_BEND, BEND, add, d, personAxis, ratAxis } from "./geo";
+import { Arrow, Cutout, DorsalArrow, Ground, Layer, Mark, Plate, Ring, Shadow, Stripe, TubeLine } from "./draw";
+
+// ---------------------------------------------------------------- embryo
+export const EmbryoWorld: React.FC<{ light: number; ends?: [number, number]; shut?: number; children?: React.ReactNode }> = ({ light, ends = [0, 0], shut = 0, children }) => (
+  <>
+    <Plate file="embryo.jpg" />
+    <Layer>
+      {light > 0.002 ? <TubeLine pts={EMBRYO.run(0, EMBRYO.len * clamp(light), 0, 200)} w={26} op={0.92} /> : null}
+      {[EMBRYO.at(0), EMBRYO.at(EMBRYO.len)].map((c, i) => (
+        <React.Fragment key={i}>
+          <Ring c={c} r={70} draw={ends[i]} w={12} />
+          {shut > 0.01 ? <circle cx={c.x} cy={c.y} r={21 * clamp(shut)} fill="#CFEAFF" stroke="#123247" strokeWidth={5} /> : null}
+        </React.Fragment>
+      ))}
+      {children}
+    </Layer>
+  </>
+);
+
+// ---------------------------------------------------------------- cut head
+export const HEAD_END = HEAD.sAtY(1100);
+export const HEAD_SLOT_END = HEAD.sAtY(1010);
+export const SLOTS = Array.from({ length: 16 }, (_, i) => 12 + ((HEAD_SLOT_END - 12) * i) / 15);
+export const STEM_SLOTS = SLOTS.map((s, i) => ({ s, i })).filter(({ s }) => s > S_BEND + 20 && s < S_BEND + 270).map(({ i }) => i);
+export const HEAD_OFF = 17;
+
+export const HeadWorld: React.FC<{
+  light?: number;
+  lightOp?: number;
+  redraw?: number;
+  stripeTo?: number;
+  grows?: number[];
+  arrowLen?: number;
+  turnRing?: number;
+  forebrain?: number;
+  forebrainOp?: number;
+  brainstem?: number;
+  brainstemOp?: number;
+  children?: React.ReactNode;
+}> = ({ light = 1, lightOp = 1, redraw = 0, stripeTo = 0, grows = [], arrowLen = 90, turnRing = 0, forebrain = 0, forebrainOp = 1, brainstem = 0, brainstemOp = 1, children }) => (
+  <>
+    <Plate file="head.jpg" />
+    <Mark pts={FOREBRAIN} draw={forebrain} op={forebrainOp} />
+    <Mark pts={BRAINSTEM} draw={brainstem} op={brainstemOp} />
+    <Layer>
+      {light > 0.002 ? <TubeLine pts={HEAD.run(0, HEAD_END * clamp(light), 0, 200)} w={16} op={lightOp} /> : null}
+      {redraw > 0.002 ? <TubeLine pts={HEAD.run(0, HEAD_END * clamp(redraw), 0, 200)} w={22} /> : null}
+      <Ring c={BEND} r={72} draw={turnRing} />
+      <Stripe axis={HEAD} to={stripeTo} off={HEAD_OFF} />
+      {SLOTS.map((s, i) => (
+        <DorsalArrow key={i} axis={HEAD} s={s} off={HEAD_OFF + 9} len={arrowLen} w={17} grow={grows[i] ?? 0} />
+      ))}
+      {children}
+    </Layer>
+  </>
+);
+
+// ---------------------------------------------------------------- person
+export const PLEFT = 755;
+export const PERSON = personAxis(PLEFT);
+export const CHEST = PERSON.axis.nearest(PERSON.map(215, 395));
+export const BROW = PERSON.axis.nearest(PERSON.map(82, 103));
+export const CORD_W = 16;
+if (PERSON.axis.norm(BROW).y > -0.95) throw new Error("person: forebrain dorsal is not up");
+if (PERSON.axis.norm(CHEST).x < 0.95) throw new Error("person: cord dorsal is not to the back");
+for (let s = 0; s < PERSON.axis.nearest(PERSON.map(115, 104)); s += 6)
+  if (PERSON.axis.norm(s).y > -0.95) throw new Error("person: front part is not level at " + s);
+for (let s = PERSON.axis.nearest(PERSON.map(158, 184)); s < PERSON.axis.len; s += 10)
+  if (PERSON.axis.norm(s).x < 0.85) throw new Error("person: dorsal past the turn is not to the back at " + s);
+
+export const PersonBody: React.FC<{ left?: number }> = ({ left = PLEFT }) => (
+  <Cutout file="person_large.png" x={left} y={PERSON_TOP} w={PERSON_W * PERSON_K} h={PERSON_H * PERSON_K} />
+);
+
+/** The compass needle that has not settled, or settles (angle in degrees, 0 = to the page right). */
+export const Needle: React.FC<{ pivot: P; angle: number; len: number; w: number; op?: number }> = ({ pivot, angle, len, w, op }) => {
+  const a = (angle * Math.PI) / 180;
+  return (
+    <g opacity={op}>
+      <Arrow base={pivot} dir={{ x: Math.cos(a), y: Math.sin(a) }} len={len} w={w} />
+      <circle cx={pivot.x} cy={pivot.y} r={w * 0.55} fill="#F6F2E8" stroke="#3b2a06" strokeWidth={4} />
+    </g>
+  );
+};
+/** Even swing between up (-90) and down (90) over the back: constant speed, so it never lingers anywhere. */
+export const needleAngle = (globalFrame: number) => {
+  const u = (globalFrame / 39) % 2;
+  return -90 + 180 * (u < 1 ? u : 2 - u);
+};
+
+export const PersonWorld: React.FC<{
+  cord?: number;
+  cordW?: number;
+  stripeTo?: number;
+  brow?: number;
+  needle?: { angle: number; len: number; op?: number } | null;
+  children?: React.ReactNode;
+}> = ({ cord = 1, cordW = CORD_W, stripeTo = 0, brow = 1, needle, children }) => (
+  <>
+    <Ground />
+    <PersonBody />
+    <Layer>
+      {cord > 0.002 ? <TubeLine pts={PERSON.axis.run(0, PERSON.axis.len * clamp(cord), 0, 160)} w={cordW} /> : null}
+      <Stripe axis={PERSON.axis} to={stripeTo} off={cordW / 2 + 7} w={10} />
+      <DorsalArrow axis={PERSON.axis} s={BROW} off={cordW / 2 + 12} len={190} w={32} grow={brow} />
+      {needle ? <Needle pivot={PERSON.axis.at(CHEST)} angle={needle.angle} len={needle.len} w={34} op={needle.op} /> : null}
+      {children}
+    </Layer>
+  </>
+);
+
+// ---------------------------------------------------------------- rat
+export const RAT_K = 1.25;
+export const RAT = ratAxis((1920 - RAT_W * RAT_K) / 2, 410, RAT_K);
+
+export const RatBody: React.FC<{ k?: number; left?: number; top?: number }> = ({ k = RAT_K, left = (1920 - RAT_W * RAT_K) / 2, top = 410 }) => (
+  <>
+    <Shadow cx={left + 495 * k} cy={top + 345 * k} rx={390 * k} ry={17 * k} />
+    <Cutout file="rat_large.png" x={left} y={top} w={RAT_W * k} h={RAT_H * k} />
+  </>
+);
+
+// Smooth interpolation in a table of [position along the brain 0..1, half height in rat_large px].
+const profile = (keys: number[][], u: number) => {
+  const i = keys.findIndex(([at]) => at >= u);
+  if (i <= 0) return keys[i === 0 ? 0 : keys.length - 1][1];
+  const [a, va] = keys[i - 1];
+  const [b, vb] = keys[i];
+  return lerp(va, vb, easeInOutCubic((u - a) / (b - a)));
+};
+const BRAIN = [[0, 6], [0.1, 18], [0.19, 19], [0.26, 16], [0.48, 30], [0.62, 31], [0.76, 23], [0.85, 28], [0.94, 20], [1, 8]];
+const brainEnd = (rat: ReturnType<typeof ratAxis>) => rat.axis.nearest(rat.map(285, 92));
+
+const RatBrain: React.FC<{ rat: ReturnType<typeof ratAxis>; op: number }> = ({ rat, op }) => {
+  const { axis, k } = rat;
+  const end = brainEnd(rat);
+  const at = (u: number, v: number) => add(axis.at(u * end), axis.norm(u * end), v * profile(BRAIN, u) * k);
+  const us = Array.from({ length: 49 }, (_, i) => i / 48);
+  const body = d([...us.map((u) => at(u, 1)), ...[...us].reverse().map((u) => at(u, -0.85))], true);
+  const curve = (pts: [number, number][]) => {
+    const [a, b, c] = pts.map(([u, v]) => at(u, v));
+    return `M${a.x} ${a.y} Q${b.x} ${b.y} ${c.x} ${c.y}`;
+  };
+  return (
+    <g opacity={op}>
+      <defs>
+        <linearGradient id="ratBrain" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#F4C3BA" />
+          <stop offset="0.55" stopColor="#E39C94" />
+          <stop offset="1" stopColor="#B96A68" />
+        </linearGradient>
+      </defs>
+      <path d={body} fill="url(#ratBrain)" stroke="#6e3436" strokeWidth={4} strokeLinejoin="round" />
+      <g fill="none" stroke="#9c5455" strokeWidth={3.5} strokeLinecap="round">
+        <path d={curve([[0.26, 0.85], [0.21, 0], [0.26, -0.7]])} />
+        <path d={curve([[0.76, 0.9], [0.7, 0.2], [0.75, -0.6]])} />
+        <path d={curve([[0.31, -0.25], [0.5, -0.45], [0.68, -0.2]])} opacity={0.65} />
+        <path d={curve([[0.37, 0.45], [0.47, 0.3], [0.55, 0.5]])} opacity={0.55} />
+        <path d={curve([[0.8, 0.55], [0.85, 0.4], [0.92, 0.55]])} />
+        <path d={curve([[0.79, 0.05], [0.85, -0.1], [0.93, 0.05]])} />
+      </g>
+      <path d={curve([[0.38, 0.68], [0.52, 0.86], [0.66, 0.68]])} fill="none" stroke="#FCE3DD" strokeWidth={7 * k} strokeLinecap="round" opacity={0.6} style={{ filter: "blur(3px)" }} />
+    </g>
+  );
+};
+
+export const RAT_ARROW_X = [215, 310, 400, 490, 580, 660, 728];
+export const ratOff = (rat: ReturnType<typeof ratAxis>) => (s: number) => {
+  const end = brainEnd(rat);
+  // one smooth arch over the brain, then down to the cord
+  const arch = (u: number) => (19 + 19 * Math.sin(Math.PI * 0.9 * u)) * rat.k;
+  return s <= end ? arch(s / end) : lerp(arch(1), 16, easeInOutCubic(clamp((s - end) / 70)));
+};
+
+/** The rat's tube, drawn over the cutout: brain behind the eye, cord to the hips. */
+export const RatTube: React.FC<{ rat: ReturnType<typeof ratAxis>; draw: number; stripe: number; grows: number[]; len?: number }> = ({ rat, draw, stripe, grows, len = 150 }) => {
+  const { axis, map } = rat;
+  const off = ratOff(rat);
+  const from = brainEnd(rat) - 14;
+  const to = axis.len * clamp(draw);
+  return (
+    <>
+      {draw > 0.002 && to > from ? <TubeLine pts={axis.run(from, to, 0, 120)} w={CORD_W} /> : null}
+      {draw > 0.01 ? <RatBrain rat={rat} op={clamp(draw * 5)} /> : null}
+      {stripe > 0.04 ? <Stripe axis={axis} to={axis.len * clamp(stripe)} off={off} w={11} /> : null}
+      {grows.map((g, i) => {
+        const s = axis.nearest(map(RAT_ARROW_X[i], 82));
+        if (g > 0.01 && axis.norm(s).y > -0.85) throw new Error("rat arrow is not up");
+        return <DorsalArrow key={i} axis={axis} s={s} off={off(s) + 10} len={len} w={24} grow={g} />;
+      })}
+    </>
+  );
+};
+
+// ---------------------------------------------------------------- hose
+const LIGHT_FROM = { x: -0.5, y: -0.866 };
+
+export const Hose: React.FC<{ axis: Axis; to?: number }> = ({ axis, to = 1 }) => {
+  if (to <= 0.01) return null;
+  const end = axis.len * clamp(to);
+  const side = (k: number) => (s: number) => {
+    const n = axis.norm(s);
+    return (n.x * LIGHT_FROM.x + n.y * LIGHT_FROM.y) * k;
+  };
+  const line = (k: number) => d(axis.run(0, end, side(k), 150));
+  const ribs: number[] = [];
+  for (let s = 34; s < end - 6; s += 17) ribs.push(s);
+  const a = axis.at(0);
+  const tip = axis.at(end);
+  const t = axis.tan(end);
+  const ang = (Math.atan2(t.y, t.x) * 180) / Math.PI;
+  return (
+    <g fill="none" strokeLinejoin="round">
+      <path d={d(axis.run(0, end, 0, 150))} transform="translate(14 44)" stroke="#020b0d" strokeWidth={112} opacity={0.5} style={{ filter: "blur(16px)" }} />
+      <path d={line(0)} stroke="#0d2b29" strokeWidth={122} />
+      <path d={line(5)} stroke="#1c4a45" strokeWidth={106} />
+      <path d={line(15)} stroke="#2c655e" strokeWidth={66} style={{ filter: "blur(9px)" }} />
+      {ribs.map((s) => {
+        const p = axis.at(s);
+        const n = axis.norm(s);
+        const q = add(p, n, 55);
+        const r = add(p, n, -55);
+        return <line key={s} x1={q.x} y1={q.y} x2={r.x} y2={r.y} stroke="#06201f" strokeWidth={4} opacity={0.38} />;
+      })}
+      <path d={line(30)} stroke="#a5d6ca" strokeWidth={13} opacity={0.5} style={{ filter: "blur(4px)" }} />
+      <ellipse cx={tip.x} cy={tip.y} rx={22} ry={61} fill="#163c38" stroke="#0d2b29" strokeWidth={3} transform={`rotate(${ang} ${tip.x} ${tip.y})`} />
+      <rect x={a.x - 4} y={a.y - 66} width={40} height={132} rx={10} fill="#474d52" stroke="#181b1e" strokeWidth={4} />
+      <rect x={a.x + 4} y={a.y - 60} width={8} height={120} rx={4} fill="#8a9298" opacity={0.75} />
+      <ellipse cx={a.x - 2} cy={a.y} rx={20} ry={64} fill="#575e64" stroke="#181b1e" strokeWidth={4} />
+      <ellipse cx={a.x - 2} cy={a.y} rx={11} ry={45} fill="#06181a" />
+    </g>
+  );
+};
+export const HOSE_OFF = 40;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, CountdownRing, clamp, easeInOutCubic, easeOutCubic, fadeIn, fadeWindow, lerp, progress, useScene, type SceneMap } from "../../engine/src";
+import { Axis, BEND, EMBRYO, HEAD, P, S_BEND, add, d, hoseAxis, mix, personAxis, ratAxis } from "./geo";
+import { Arrow, DorsalArrow, Fade, Ground, Label, Layer, Ring, Stage, Stripe, TubeLine } from "./draw";
+import {
+  BROW, CHEST, CORD_W, EmbryoWorld, HEAD_END, HEAD_OFF, HEAD_SLOT_END, HOSE_OFF, HeadWorld, Hose, Needle, PERSON, PersonBody, PersonWorld,
+  RAT, RAT_ARROW_X, RatBody, RatTube, SLOTS, STEM_SLOTS, needleAngle, ratOff,
+} from "./worlds";
+
+const ease = (f: number, from: number, dur: number) => easeInOutCubic(progress(f, from, dur));
+const pop = (f: number, from: number, dur = 12) => easeOutCubic(progress(f, from, dur));
+const pt = (x: number, y: number): P => ({ x, y });
+const stemGrows = (g: (i: number, k: number) => number) => SLOTS.map((_, i) => (STEM_SLOTS.includes(i) ? g(i, STEM_SLOTS.indexOf(i)) : 0));
+const ALL_ON = SLOTS.map(() => 1);
+
+// Labels that live on into the next scene, so that they leave by fading there.
+const gone = (frame: number) => 1 - ease(frame, 0, 10);
+const LabelNeural: React.FC<{ op: number }> = ({ op }) => (
+  <Label text="Neural tube" x={130} y={240} op={op} leads={[{ from: pt(450, 272), to: EMBRYO.at(EMBRYO.len * 0.09) }]} />
+);
+const LabelFew: React.FC<{ op: number }> = ({ op }) => <Label text="A few millimeters" x={1390} y={840} op={op} />;
+const LabelBrain: React.FC<{ op: number }> = ({ op }) => <Label text="Brain" x={160} y={170} op={op} leads={[{ from: pt(330, 202), to: pt(690, 270) }]} />;
+const LabelCord: React.FC<{ op: number }> = ({ op }) => (
+  <Label text="Spinal cord" x={1470} y={860} op={op} leads={[{ from: pt(1455, 894), to: HEAD.at(HEAD.sAtY(900)) }]} />
+);
+const LabelRat: React.FC<{ op: number }> = ({ op }) => (
+  <Label text="Dorsal" x={1390} y={370} op={op} leads={[{ from: pt(1375, 412), to: add(RAT.axis.at(RAT_HIP), RAT.axis.norm(RAT_HIP), ratOff(RAT)(RAT_HIP)) }]} />
+);
+// The stripe just behind the last arrow, over the hips.
+const RAT_HIP = RAT.axis.nearest(RAT.map(765, 108));
+const LabelFore: React.FC<{ op: number }> = ({ op }) => <Label text="Forebrain" x={130} y={150} op={op} leads={[{ from: pt(390, 182), to: pt(690, 250) }]} />;
+const LabelAsk: React.FC<{ op: number }> = ({ op }) => <Label text="Dorsal: ?" x={1235} y={515} op={op} />;
+const LabelStem: React.FC<{ op: number }> = ({ op }) => <Label text="Brainstem" x={1500} y={700} op={op} leads={[{ from: pt(1485, 730), to: pt(1062, 668) }]} />;
+const LabelStemDorsal: React.FC<{ op: number }> = ({ op }) => (
+  <Label text="Dorsal" x={1500} y={520} op={op} leads={[{ from: pt(1485, 552), to: add(HEAD.at(SLOTS[STEM_SLOTS[1]]), HEAD.norm(SLOTS[STEM_SLOTS[1]]), 118) }]} />
+);
+
+// ---------------------------------------------------------------- s01 hook
+const s01: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  const fFront = at("front of your brain");
+  const fTop = at("top of your head");
+  const fCord = at("spinal cord");
+  const fHow = at("How can one");
+  const fTwo = at("point two", { offsetSec: -0.1 });
+  const up = HEAD.nearest(pt(765, 396));
+  const pivot = add(HEAD.at(HEAD.sAtY(690)), pt(1, 0), 6);
+  const sway = needleAngle(globalFrame);
+  const len = 130 * pop(frame, fFront, 14) + 80 * pop(frame, fTop, 16);
+  return (
+    <Stage>
+      <HeadWorld light={0}>
+        <DorsalArrow axis={HEAD} s={up} off={4} len={len} w={40} />
+        {/* the two places, one word: a ring at the front arrow, then at the cord (no ghost arrow: it gave the answer away) */}
+        {[{ c: HEAD.at(up), f0: fHow + 4 }, { c: pivot, f0: fTwo }].map(({ c, f0 }, i) =>
+          frame >= f0 ? <circle key={i} cx={c.x} cy={c.y} r={62 * pop(frame, f0, 14)} fill="none" stroke="#EAF4FF" strokeWidth={9} /> : null
+        )}
+        {frame >= fCord ? <Needle pivot={pivot} angle={sway} len={220 * pop(frame, fCord, 14)} w={40} /> : null}
+      </HeadWorld>
+      <Label text="Dorsal" x={130} y={130} op={fadeIn(frame, at("dorsal"))} leads={[{ from: pt(320, 162), to: pt(HEAD.at(up).x - 20, 225) }]} />
+      <Label text="Dorsal: ?" x={1430} y={660}op={fadeIn(frame, fCord + 8)} />
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------- s02 the embryo's tube
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const fBack = at("Your brain and");
+  const fBackEnd = at("back", { end: true });
+  const light = frame < fBack ? 0.2 * progress(frame, 6, fBack - 6) : 0.2 + 0.8 * progress(frame, fBack, fBackEnd - fBack);
+  const ends: [number, number] = [ease(frame, at("after fertilization"), 18), ease(frame, at("both of its"), 18)];
+  const shut = pop(frame, at("closed", { offsetSec: -0.1 }), 12);
+  const fFew = at("only a few");
+  const run = progress(frame, fFew, 50);
+  return (
+    <Stage>
+      <EmbryoWorld light={light} ends={ends} shut={shut}>
+        {run > 0 && run < 1 ? <TubeLine pts={EMBRYO.run(EMBRYO.len * Math.max(0, run * 1.25 - 0.25), EMBRYO.len * Math.min(1, run * 1.25), 0, 60)} w={46} /> : null}
+      </EmbryoWorld>
+      <LabelNeural op={fadeIn(frame, at("tube"))} />
+      <LabelFew op={fadeIn(frame, fFew)} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s03 one tube, grown
+const S_NECK = HEAD.sAtY(700);
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const m = ease(frame, 10, 45);
+  const embryoOp = 1 - ease(frame, 4, 24);
+  const headOp = ease(frame, 26, 26);
+  const fRest = at("long rest");
+  const cordP = ease(frame, fRest, at("spinal cord", { end: true }) - fRest);
+  const fLarge = at("brain gets");
+  const fHard = at("hard to see", { offsetSec: -0.5 });
+  const fStill = at("still there");
+  const redraw = ease(frame, fStill, at("end to end", { end: true }) - fStill);
+  const dim = 1 - 0.82 * ease(frame, fHard, 45);
+  const a = EMBRYO.frac(160);
+  const b = HEAD.frac(160, S_NECK);
+  const morph = a.map((p, i) => mix(p, b[i], m));
+  const done = frame >= 55;
+  return (
+    <Stage>
+      <Fade op={embryoOp}>
+        <EmbryoWorld light={0} ends={[1, 1]} shut={1} />
+      </Fade>
+      <Fade op={headOp}>
+        <HeadWorld
+          light={0}
+          forebrain={ease(frame, fLarge, 45)}
+          forebrainOp={1 - ease(frame, fStill - 6, 20)}
+        />
+      </Fade>
+      <Layer>
+        {done ? (
+          <>
+            <TubeLine pts={HEAD.run(0, lerp(S_NECK, HEAD_END, cordP), 0, 200)} w={16} op={dim} />
+            {redraw > 0.002 ? <TubeLine pts={HEAD.run(0, HEAD_END * redraw, 0, 200)} w={22} /> : null}
+          </>
+        ) : (
+          <TubeLine pts={morph} w={lerp(26, 16, m)} />
+        )}
+      </Layer>
+      <LabelNeural op={gone(frame)} />
+      <LabelFew op={gone(frame)} />
+      <LabelBrain op={fadeIn(frame, Math.max(at("brain"), 40))} />
+      <LabelCord op={fadeIn(frame, at("spinal cord"))} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s04 the hose
+const HY = 600;
+const upArrows = (frame: number, from: number, to: number, n: number) => Array.from({ length: n }, (_, i) => pop(frame, from + ((to - from) * i) / (n - 1), 12));
+const HOSE_S = Array.from({ length: 9 }, (_, i) => 110 + i * 160);
+
+const HoseArrows: React.FC<{ axis: ReturnType<typeof hoseAxis>; s: number[]; grows: number[]; lens?: number[] }> = ({ axis, s, grows, lens }) => (
+  <>
+    {s.map((v, i) => (
+      <DorsalArrow key={i} axis={axis} s={v} off={HOSE_OFF + 30} len={lens?.[i] ?? 120} w={26} grow={grows[i]} />
+    ))}
+  </>
+);
+
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const axis = hoseAxis(HY, 0);
+  const headOp = 1 - ease(frame, 0, 20);
+  const lay = ease(frame, 4, at("ground", { end: true }) - 4);
+  const fStripe = at("with a stripe");
+  const stripe = ease(frame, fStripe, at("its top", { end: true }) - fStripe);
+  const fAll = at("All the way");
+  const grows = upArrows(frame, fAll, at("faces up", { end: true }) - 8, 9);
+  return (
+    <Stage>
+      <Ground />
+      <Fade op={headOp}>
+        <HeadWorld light={1} redraw={1} />
+      </Fade>
+      <Layer>
+        <Hose axis={axis} to={lay} />
+        <Stripe axis={axis} from={38} to={38 + 1462 * stripe} off={HOSE_OFF} />
+        <HoseArrows axis={axis} s={HOSE_S} grows={grows} />
+      </Layer>
+      <LabelBrain op={gone(frame)} />
+      <LabelCord op={gone(frame)} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s05 the rat
+const RAT_N = RAT_ARROW_X.length;
+const RatScene: React.FC<{ draw: number; stripe: number; grows: number[] }> = ({ draw, stripe, grows }) => (
+  <>
+    <RatBody />
+    <Layer>
+      <RatTube rat={RAT} draw={draw} stripe={stripe} grows={grows} />
+    </Layer>
+  </>
+);
+
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const hose = hoseAxis(HY, 0);
+  const ratOp = ease(frame, at("A rat") + 6, 24);
+  const fLie = at("built much");
+  const m = ease(frame, at("rat"), 46);
+  const hoseOp = 1 - ease(frame, at("A rat"), 20);
+  const fRuns = at("tube runs");
+  const draw = frame < fLie + 36 ? 0 : ease(frame, fRuns, at("hips", { end: true }) - fRuns);
+  const fSide = at("side with");
+  const stripe = ease(frame, fSide, at("called dorsal", { end: true }) - fSide);
+  const grows = upArrows(frame, at("In the rat", { offsetSec: 0.3 }), at("brain and", { offsetSec: 0.1 }), RAT_N);
+  const a = hose.frac(120);
+  const b = RAT.axis.frac(120);
+  const moving = a.map((p, i) => mix(p, b[i], m));
+  return (
+    <Stage>
+      <Ground />
+      <Fade op={ratOp}>
+        <RatBody />
+      </Fade>
+      <Fade op={hoseOp}>
+        <Layer>
+          <Hose axis={hose} />
+          <Stripe axis={hose} from={38} to={1500} off={HOSE_OFF} />
+          <HoseArrows axis={hose} s={HOSE_S} grows={HOSE_S.map(() => 1)} />
+        </Layer>
+      </Fade>
+      <Layer>
+        {m > 0.001 && draw <= 0 ? <TubeLine pts={moving} w={lerp(60, CORD_W, m)} op={clamp(m * 3)} /> : null}
+        {draw > 0 ? <TubeLine pts={b} w={CORD_W} op={0.35} /> : null}
+        <RatTube rat={RAT} draw={draw} stripe={stripe} grows={grows} />
+      </Layer>
+      <LabelRat op={fadeIn(frame, at("dorsal"))} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s06 bend the hose
+const BY = 320;
+const BEND_S = [110, 290, 470, 650, 830, 960, 1100, 1260, 1420];
+const LATE = [4, 5];
+const bentArrows = (axis: ReturnType<typeof hoseAxis>, grows: number[], far: number) => (
+  <HoseArrows axis={axis} s={BEND_S} grows={grows} lens={BEND_S.map((v) => (v > 1000 ? lerp(120, 190, far) : 120))} />
+);
+
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const back = ease(frame, 0, 22);
+  const fBend = at("bend the hose");
+  const bend = ease(frame, fBend + 4, at("same side") - fBend - 4);
+  const axis = hoseAxis(BY, bend);
+  const fStays = at("stripe stays", { offsetSec: 0.4 });
+  const grows = BEND_S.map((_, i) => (LATE.includes(i) ? pop(frame, fStays + 24 * LATE.indexOf(i), 14) : 1));
+  const far = ease(frame, at("no longer", { offsetSec: -0.3 }), 22);
+  const a = RAT.axis.frac(120);
+  const b = hoseAxis(BY, 0).frac(120);
+  return (
+    <Stage>
+      <Ground />
+      <Fade op={1 - back}>
+        <RatScene draw={1} stripe={1} grows={Array(RAT_N).fill(1)} />
+      </Fade>
+      <Fade op={clamp(back * 1.4 - 0.4)}>
+        <Layer>
+          <Hose axis={axis} />
+          <Stripe axis={axis} from={38} to={1500} off={HOSE_OFF} />
+          {bentArrows(axis, grows.map((g) => g * clamp(back * 2 - 1)), far)}
+        </Layer>
+      </Fade>
+      {back > 0 && back < 1 ? (
+        <Layer>
+          <TubeLine pts={a.map((p, i) => mix(p, b[i], back))} w={lerp(CORD_W, 40, back)} op={1 - clamp(back * 2 - 1)} />
+        </Layer>
+      ) : null}
+      <LabelRat op={gone(frame)} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s07 your own tube
+const FRONT = [1, 2, 3, 4];
+const frontGrows = (f: (k: number) => number) => SLOTS.map((_, i) => (FRONT.includes(i) ? f(FRONT.indexOf(i)) : 0));
+
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const out = ease(frame, at("like that", { offsetSec: 0.2 }), 24);
+  const fDeep = at("Deep inside");
+  const light = ease(frame, fDeep, at("right angle", { end: true }) - fDeep);
+  const fTurn = at("turns by");
+  const fFront = at("In front of");
+  const fThere = at("There");
+  const hose = hoseAxis(BY, 1);
+  const fFore = at("forebrain");
+  return (
+    <Stage>
+      <HeadWorld
+        light={light}
+        turnRing={ease(frame, fTurn + 6, 30)}
+        grows={frontGrows((k) => pop(frame, fFront + 10 * k, 12))}
+        arrowLen={90 + 55 * ease(frame, at("top of", { offsetSec: -0.3 }), 20)}
+        forebrain={ease(frame, fFore, 55)}
+        stripeTo={(S_BEND - 45) * ease(frame, fThere, 36)}
+      />
+      <Fade op={1 - out}>
+        <Ground />
+        <Layer>
+          <Hose axis={hose} />
+          <Stripe axis={hose} from={38} to={1500} off={HOSE_OFF} />
+          {bentArrows(hose, BEND_S.map(() => 1), 1)}
+        </Layer>
+      </Fade>
+      <Label text="The turn" x={1500} y={520} op={fadeWindow(frame, fTurn, fFront + 24)} leads={[{ from: pt(1485, 550), to: pt(BEND.x + 62, BEND.y + 36) }]} />
+      <LabelFore op={fadeIn(frame, fFore)} />
+    </Stage>
+  );
+};
+
+// The head as s07 leaves it.
+const Head07: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <HeadWorld light={1} turnRing={1} grows={frontGrows(() => 1)} arrowLen={145} forebrain={1} stripeTo={S_BEND - 45}>
+    {children}
+  </HeadWorld>
+);
+
+// ---------------------------------------------------------------- s08 which way in the cord
+const s08: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  const run = progress(frame, 2, at("neck", { offsetSec: -0.4 }) - 2);
+  const swap = ease(frame, at("through your", { offsetSec: -0.3 }), 18);
+  const fNeck = at("neck");
+  const cord = frame < fNeck ? 0.14 * swap : lerp(0.14, 1, ease(frame, fNeck, at("back", { end: true }) - fNeck + 10));
+  const fStand = at("stand up");
+  const fCord = at("spinal cord");
+  const cordW = CORD_W + 3 * ease(frame, fCord, 16);
+  const seg = (u: number) => S_BEND - 40 + (HEAD_END - S_BEND + 40) * u;
+  return (
+    <Stage>
+      <Fade op={1 - swap}>
+        <Head07>
+          {run > 0 && run < 1 ? <TubeLine pts={HEAD.run(seg(Math.max(0, run * 1.3 - 0.3)), seg(Math.min(1, run * 1.3)), 0, 60)} w={30} /> : null}
+        </Head07>
+      </Fade>
+      <Fade op={swap}>
+        <PersonWorld
+          cord={cord}
+          cordW={cordW}
+          needle={frame >= fStand ? { angle: needleAngle(globalFrame), len: 190 * pop(frame, fStand, 16) } : null}
+        />
+      </Fade>
+      <LabelFore op={gone(frame)} />
+      <LabelAsk op={fadeIn(frame, at("dorsal"))} />
+    </Stage>
+  );
+};
+
+const s09_hold: React.FC = () => {
+  const { globalFrame } = useScene();
+  return (
+    <Stage>
+      <PersonWorld cordW={CORD_W + 3} needle={{ angle: needleAngle(globalFrame), len: 190 }} />
+      <LabelAsk op={1} />
+      <CountdownRing size={96} strokeWidth={8} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s10 toward the back; the brainstem
+const s10: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  const settle = ease(frame, 0, 22);
+  const start = needleAngle(globalFrame - frame);
+  const angle = frame < 22 ? lerp(start, 0, settle) : 0;
+  const fStripe = at("stripe stayed", { offsetSec: -0.2 });
+  const stripe = ease(frame, fStripe, at("of the tube", { end: true }) - fStripe);
+  const fStem = at("brainstem", { offsetSec: -0.3 });
+  const swap = ease(frame, fStem, 18);
+  const fFore = at("forebrain");
+  const fCord = at("cord");
+  const fPast = at("lies past");
+  const fAlso = at("their dorsal", { offsetSec: -0.2 });
+  const cordRun = progress(frame, fCord - 4, 26);
+  return (
+    <Stage>
+      <Fade op={1 - swap}>
+        <PersonWorld cordW={CORD_W + 3} stripeTo={PERSON.axis.len * stripe} needle={{ angle, len: 190 }} />
+      </Fade>
+      <Fade op={swap}>
+        <HeadWorld
+          stripeTo={HEAD_END}
+          brainstem={ease(frame, fStem + 14, 40)}
+          forebrain={ease(frame, fFore - 4, 14)}
+          forebrainOp={1 - ease(frame, fCord + 8, 14)}
+          turnRing={ease(frame, fPast, 30)}
+          grows={stemGrows((_, k) => pop(frame, fAlso + 9 * k, 12))}
+        >
+          {cordRun > 0 && cordRun < 1 ? <TubeLine pts={HEAD.run(lerp(S_BEND + 230, HEAD_END, cordRun), Math.min(HEAD_END, lerp(S_BEND + 420, HEAD_END + 190, cordRun)), 0, 40)} w={30} /> : null}
+        </HeadWorld>
+      </Fade>
+      <LabelAsk op={gone(frame)} />
+      <Label text="Dorsal" x={1235} y={515} op={fadeIn(frame, 12) * (1 - swap)} />
+      <LabelStem op={fadeIn(frame, at("brainstem"))} />
+      <LabelStemDorsal op={fadeIn(frame, fAlso + 8)} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s10b THE SHOT
+const marchS = (f: number) => {
+  const a = S_BEND - 60;
+  const b = S_BEND + 80;
+  if (f < 15) return lerp(SLOTS[0], a, progress(f, 3, 12));
+  if (f < 42) return lerp(a, b, easeInOutCubic(progress(f, 15, 27)));
+  return lerp(b, HEAD_SLOT_END, progress(f, 42, 22));
+};
+const reached = (s: number) => {
+  for (let f = 0; f <= 75; f++) if (marchS(f) >= s - 0.5) return f;
+  return 75;
+};
+const SLOT_AT = SLOTS.map(reached);
+const DorsalHeadLabel: React.FC<{ op: number }> = ({ op }) => (
+  <Label text="Dorsal" x={1500} y={300} op={op} leads={[{ from: pt(1485, 325), to: add(HEAD.at(SLOTS[5]), HEAD.norm(SLOTS[5]), 112) }]} />
+);
+
+const s10b: React.FC = () => {
+  const { frame } = useScene();
+  const leader = marchS(frame);
+  const size = fadeWindow(frame, 0, 64, 6, 8);
+  return (
+    <Stage>
+      <HeadWorld
+        stripeTo={HEAD_END}
+        brainstem={1}
+        brainstemOp={1 - ease(frame, 0, 14)}
+        turnRing={1}
+        grows={SLOTS.map((_, i) => (STEM_SLOTS.includes(i) ? 1 : pop(frame, SLOT_AT[i], 7)))}
+      >
+        <DorsalArrow axis={HEAD} s={leader} off={HEAD_OFF + 9} len={185} w={34} grow={size} />
+      </HeadWorld>
+      <LabelStem op={gone(frame)} />
+      <LabelStemDorsal op={gone(frame)} />
+      <DorsalHeadLabel op={fadeIn(frame, 12)} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s11 rat and person
+const RAT2 = ratAxis(70, 560, 1);
+const P2_LEFT = 1420;
+const P2 = personAxis(P2_LEFT);
+const P2_BROW = P2.axis.nearest(P2.map(82, 103));
+const HeadAll: React.FC = () => (
+  <HeadWorld stripeTo={HEAD_END} turnRing={1} grows={ALL_ON} />
+);
+
+const Pair: React.FC<{ m: number }> = ({ m }) => {
+  const a = RAT2.axis.frac(160);
+  const b = P2.axis.frac(160);
+  const lift = Math.sin(Math.PI * m) * 250;
+  const ghost = a.map((p, i) => pt(lerp(p.x, b[i].x, m), lerp(p.y, b[i].y, m) - lift));
+  const moving = new Axis(ghost, 6);
+  const n = 6;
+  return (
+    <>
+      <Ground />
+      <RatBody k={1} left={70} top={560} />
+      <PersonBody left={P2_LEFT} />
+      <Layer>
+        <RatTube rat={RAT2} draw={1} stripe={1} grows={Array(RAT_N).fill(1)} len={130} />
+        {m > 0.001 ? (
+          <>
+            <TubeLine pts={ghost} w={CORD_W} />
+            <Stripe axis={moving} to={moving.len} off={lerp(16, 15, m)} w={10} />
+            {Array.from({ length: n }, (_, i) => {
+              const s = 8 + ((moving.len - 40) * i) / (n - 1);
+              return <DorsalArrow key={i} axis={moving} s={s} off={lerp(30, 20, m)} len={lerp(130, 150, m)} w={24} />;
+            })}
+          </>
+        ) : null}
+      </Layer>
+    </>
+  );
+};
+
+// The bend at the midbrain, and the one behind the ear pit where the head part passes into the cord.
+const EMB_BENDS = [EMBRYO.nearest(pt(690, 290)), EMBRYO.nearest(pt(1110, 225))].map((s) => EMBRYO.at(s));
+
+const s11: React.FC = () => {
+  const { frame, at } = useScene();
+  const fNot = at("not the room", { offsetSec: -0.5 });
+  const toPair = ease(frame, fNot, 16);
+  const m = ease(frame, fNot + 18, 48);
+  const fEmb = at("embryo's", { offsetSec: 0.6 });
+  const toEmb = ease(frame, fEmb, 16);
+  const fOther = at("other places", { offsetSec: -0.2 });
+  const fThis = at("this is the");
+  const toHead = ease(frame, at("bend that", { offsetSec: -0.1 }), 18);
+  const fChanges = at("changes where");
+  const stripe = ease(frame, fChanges, at("points", { end: true }) - fChanges);
+  return (
+    <Stage>
+      {toPair < 1 ? <HeadAll /> : null}
+      <Fade op={toPair}>
+        <Pair m={m} />
+      </Fade>
+      <Fade op={toEmb}>
+        <EmbryoWorld light={1}>
+          <Ring c={EMB_BENDS[1]} r={66} draw={ease(frame, fOther, 18)} />
+          <Ring c={EMB_BENDS[0]} r={66} draw={ease(frame, fThis - 6, 18)} />
+          <Ring c={EMB_BENDS[0]} r={100} draw={ease(frame, fThis + 8, 18)} w={12} />
+        </EmbryoWorld>
+      </Fade>
+      <Fade op={toHead}>
+        <HeadWorld turnRing={ease(frame, fChanges - 8, 20)} stripeTo={HEAD_END * stripe} />
+      </Fade>
+      <DorsalHeadLabel op={1 - ease(frame, fNot, 10)} />
+      <Label
+        text="Dorsal"
+        x={900}
+        y={250}
+        align="center"
+        op={fadeWindow(frame, fNot + 64, fEmb - 6)}
+        leads={[
+          { from: pt(820, 315), to: add(RAT2.axis.at(RAT2.axis.nearest(RAT2.map(490, 82))), RAT2.axis.norm(RAT2.axis.nearest(RAT2.map(490, 82))), 110) },
+          { from: pt(1020, 262), to: add(P2.axis.at(P2_BROW), P2.axis.norm(P2_BROW), 153) },
+        ]}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s12 find it on the tube
+const FRONT_PLACE = pt(880, 215);
+const PAST_PLACE = pt(955, 560);
+const S_UP = HEAD.nearest(pt(792, 396));
+const S_BACK = HEAD.nearest(pt(1030, PAST_PLACE.y));
+
+const Head12: React.FC<{ marker?: P; show?: number; left?: boolean; drop?: number; drop2?: number; up?: number; back?: number }> = ({
+  marker = PAST_PLACE, show = 1, left = true, drop = 1, drop2 = 1, up = 1, back = 1,
+}) => {
+  const onFront = HEAD.at(HEAD.nearest(pt(FRONT_PLACE.x, 396)));
+  const link = (from: P, to: P, k: number) =>
+    k > 0 ? <path d={d([from, mix(from, to, k)])} stroke="#CFEAFF" strokeWidth={9} strokeDasharray="14 10" fill="none" /> : null;
+  return (
+    <HeadWorld turnRing={1} stripeTo={HEAD_END}>
+      {link(FRONT_PLACE, onFront, drop)}
+      {link(PAST_PLACE, HEAD.at(S_BACK), drop2)}
+      <DorsalArrow axis={HEAD} s={S_UP} off={HEAD_OFF + 9} len={200} w={32} grow={up} />
+      <DorsalArrow axis={HEAD} s={S_BACK} off={HEAD_OFF + 9} len={200} w={32} grow={back} />
+      {left ? <circle cx={FRONT_PLACE.x} cy={FRONT_PLACE.y} r={20} fill="#CFEAFF" stroke="#123247" strokeWidth={5} /> : null}
+      <circle cx={marker.x} cy={marker.y} r={52} fill="#CFEAFF" opacity={0.3 * show} style={{ filter: "blur(9px)" }} />
+      <circle cx={marker.x} cy={marker.y} r={24} fill="#CFEAFF" stroke="#123247" strokeWidth={6} opacity={show} />
+    </HeadWorld>
+  );
+};
+
+const LabelFrontTurn: React.FC<{ op: number }> = ({ op }) => (
+  <Label text="In front of the turn" x={96} y={120} op={op} leads={[{ from: pt(540, 138), to: pt(FRONT_PLACE.x - 24, FRONT_PLACE.y - 6) }]} />
+);
+const LabelPastTurn: React.FC<{ op: number }> = ({ op }) => (
+  <Label text="Past the turn" x={1470} y={680} op={op} leads={[{ from: pt(1455, 712), to: pt(PAST_PLACE.x + 20, PAST_PLACE.y + 16) }]} />
+);
+
+const s12: React.FC = () => {
+  const { frame, at } = useScene();
+  const arrive = ease(frame, 4, at("part of", { offsetSec: 0.2 }) - 4);
+  const move = ease(frame, at("or past", { offsetSec: -0.1 }), 30);
+  const marker = move > 0 ? mix(FRONT_PLACE, PAST_PLACE, move) : mix(pt(300, 260), FRONT_PLACE, arrive);
+  const fFind = at("first find");
+  return (
+    <Stage>
+      <Head12
+        marker={marker}
+        show={clamp(arrive * 3)}
+        left={move > 0.15}
+        drop={ease(frame, fFind, at("tube", { end: true }) - fFind)}
+        drop2={ease(frame, at("past it", { end: true }), 16)}
+        up={pop(frame, at("turn", { offsetSec: -0.1 }), 18)}
+        back={pop(frame, at("which way", { offsetSec: -0.25 }), 20)}
+      />
+      <LabelFrontTurn op={fadeIn(frame, at("in front of"))} />
+      <LabelPastTurn op={fadeIn(frame, at("past"))} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s13 the tube turned
+const S_TOP_BACK = PERSON.axis.nearest(PERSON.map(159, 210));
+const s13: React.FC = () => {
+  const { frame, at } = useScene();
+  const swap = ease(frame, 8, 20);
+  const fTwo = at("point two", { offsetSec: -0.1 });
+  const chest = pop(frame, fTwo + 12, 18);
+  const fLook = at("look for");
+  const turn = PERSON.map(144, 119);
+  const fWord = at("word never", { offsetSec: -0.1 });
+  const more = [
+    { s: S_TOP_BACK, from: fWord + 4 },
+    { s: PERSON.axis.nearest(PERSON.map(210, 575)), from: fWord + 16 },
+  ];
+  // a light runs round the turn as the last sentence starts; then the picture stands
+  const run = progress(frame, at("tube turned", { offsetSec: -1.05 }), 20);
+  const off = (CORD_W + 3) / 2 + 12;
+  return (
+    <Stage>
+      {swap < 1 ? <Head12 /> : null}
+      <Fade op={swap}>
+        <PersonWorld cordW={CORD_W + 3} stripeTo={PERSON.axis.len} brow={pop(frame, fTwo, 16)} needle={null}>
+          {run > 0 && run < 1 ? <TubeLine pts={PERSON.axis.run(PERSON.axis.len * Math.max(0, run * 1.3 - 0.3), PERSON.axis.len * Math.min(1, run * 1.3), 0, 60)} w={32} /> : null}
+          <DorsalArrow axis={PERSON.axis} s={CHEST} off={off} len={190} w={32} grow={chest} />
+          <Ring c={turn} r={46} draw={ease(frame, fLook, 24)} w={7} />
+          {more.map((a) => (
+            <DorsalArrow key={a.from} axis={PERSON.axis} s={a.s} off={off} len={190} w={32} grow={pop(frame, a.from, 10)} />
+          ))}
+        </PersonWorld>
+      </Fade>
+      <LabelFrontTurn op={gone(frame)} />
+      <LabelPastTurn op={gone(frame)} />
+      <Label
+        text="Dorsal"
+        x={1290}
+        y={84}
+        op={fadeIn(frame, fWord)}
+        leads={[
+          { from: pt(1275, 115), to: add(PERSON.axis.at(BROW), PERSON.axis.norm(BROW), 150) },
+          { from: pt(1310, 155), to: add(PERSON.axis.at(S_TOP_BACK), PERSON.axis.norm(S_TOP_BACK), 172) },
+        ]}
+      />
+    </Stage>
+  );
+};
+
+const s15_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01, title_card, s02, s03, s04, s05, s06, s07, s08, s09_hold, s10, s10b, s11, s12, s13, s15_end_card,
+};
