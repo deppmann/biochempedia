@@ -123,7 +123,10 @@ export function createWorker(cfg = HOSTS) {
       const retired = page.status === 404 && (request.method === 'GET' || request.method === 'HEAD')
         && /^\/watch\/([a-z0-9-]+)(?:\/[a-z0-9-]+)?\/?$/.exec(pathname);
       if (retired) {
-        for (const path of [`/watch/${retired[1]}/`, `/watch/${retired[1]}/explainer/`]) {
+        // origins-of-glia (2026-12-25): its first film was retired and the lesson now opens with its second.
+        const RETIRED_FIRST = { 'origins-of-glia': 'marked-in-the-yolk-sac' };
+        const also = RETIRED_FIRST[retired[1]] ? [`/watch/${retired[1]}/${RETIRED_FIRST[retired[1]]}/`] : [];
+        for (const path of [`/watch/${retired[1]}/`, `/watch/${retired[1]}/explainer/`, ...also]) {
           if (path === pathname.replace(/\/?$/, '/')) continue;
           const to = new URL(path, request.url);
           const head = await env.ASSETS.fetch(new Request(to, { method: 'HEAD' }));
