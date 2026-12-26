@@ -634,19 +634,23 @@ class S00Title(TitleCard):
 
 class S01Question(Spoken):
     def construct(self):
-        cell = RoundedRectangle(width=9.8, height=6.5, corner_radius=1.1, stroke_color=GREY, stroke_width=5,
-                                fill_color=GREY, fill_opacity=0.07).move_to([-1.5, -0.1, 0])
-        Drift(self, 16, (-6.0, 3.0, -2.9, 3.0), GREY, 0.07, 5, 0.7)
-        syn = VGroup(RoundedRectangle(width=3.1, height=1.5, corner_radius=0.3, stroke_color=TEAL, stroke_width=4,
-                                      fill_color=TEAL, fill_opacity=0.3), T("ATP synthase", 32, TEXT))
-        syn[1].move_to(syn[0])
-        syn.move_to([-3.4, -0.5, 0])
-        # 26 Dec: ATP synthase sits in the inner mitochondrial membrane, its head on the matrix side (below)
-        mem = Rectangle(width=9.7, height=0.4, stroke_color=GREY, stroke_width=3, fill_color="#3a4452", fill_opacity=0.7).move_to([-1.5, 0.0, 0])
-        mem.set_z_index(3)
-        syn.set_z_index(2)
-        memlab = tag("inner mitochondrial membrane", 0.0, 0.62, 24, TEXT)
-        badge = tag("untouched", -3.4, -1.75, 28, TEAL)
+        # 26 Dec: close-up of the inner mitochondrial membrane; ATP synthase spans it, head on the matrix side (below)
+        by = 0.0
+        mem = VGroup(Rectangle(width=12.7, height=0.6, stroke_width=0, fill_color="#3a4452", fill_opacity=0.8).move_to([-1.65, by, 0]),
+                    Line([-8, by + 0.3, 0], [4.7, by + 0.3, 0], color=GREY, stroke_width=3), Line([-8, by - 0.3, 0], [4.7, by - 0.3, 0], color=GREY, stroke_width=3))
+        mem.set_z_index(-1)
+        sx = -3.4
+        ch = RoundedRectangle(width=0.9, height=0.8, corner_radius=0.15, stroke_color=TEAL, stroke_width=3,
+                              fill_color=TEAL, fill_opacity=0.4).move_to([sx, by, 0])
+        stalk = Rectangle(width=0.22, height=0.55, stroke_width=0, fill_color=TEAL, fill_opacity=0.6).move_to([sx, by - 0.55, 0])
+        head = Ellipse(width=2.2, height=1.1, stroke_color=TEAL, stroke_width=3, fill_color=TEAL, fill_opacity=0.5).move_to([sx, by - 1.2, 0])
+        syn = VGroup(ch, stalk, head)
+        syn.set_z_index(4)
+        synlab = tag("ATP synthase", sx + 2.6, by - 1.2, 28, TEAL)
+        memlab = tag("inner mitochondrial membrane (close-up)", 0.4, 0.8, 24, TEXT)
+        ims = tag("intermembrane space", -5.2, 1.45, 24, GREY)
+        mtx = tag("matrix", -5.6, -2.6, 24, GREY)
+        badge = tag("untouched", sx, -2.25, 28, TEAL)
         cy = chip("cyanide", RED, 32).move_to([-5.0, 2.6, 0])
         gx, gy, gh = 5.7, -0.3, 5.0
         lv = ValueTracker(1.0)
@@ -655,7 +659,7 @@ class S01Question(Spoken):
                                                fill_color=TEAL, fill_opacity=0.8)
                              .move_to([gx, gy - gh / 2 + max(0.01, gh * lv.get_value()) / 2, 0]))
         glab = T("ATP supply\n(schematic)", 24, TEXT, line_spacing=0.8).move_to([gx, gy + gh / 2 + 0.6, 0])
-        self.add(cell, mem, memlab, syn, frame, fill, glab, cy, tag("mitochondrion (schematic)", -3.8, -2.8, 24))
+        self.add(mem, memlab, ims, mtx, syn, synlab, frame, fill, glab, cy)
         self.at("cyanide")
         self.play(cy.animate.move_to([-0.2, 1.7, 0]), run_time=2.4, rate_func=smooth)
         self.at("machine that makes")
@@ -663,7 +667,7 @@ class S01Question(Spoken):
         self.at("supply collapses")
         self.play(lv.animate.set_value(0.07), run_time=2.6, rate_func=smooth)
         self.until(11.9)
-        q = T("?", 160, TEXT).move_to([4.55, 0.0, 0])
+        q = T("?", 160, TEXT).move_to([1.6, -1.9, 0])
         self.play(FadeIn(q, scale=0.7), run_time=0.5)
         self.finish()
 
