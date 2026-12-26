@@ -361,6 +361,223 @@ def make_block_ledger(title, rows, color, min_width=3.4, center=(0, 0, 0)):
     return card
 
 
+def make_replicated_block(label, color, orientation="v", w=0.50, h=0.44, font_size=22, stroke_w=2.3, sep=0.06):
+    """One chromosome segment block drawn as TWO thin parallel sister chromatids."""
+    if orientation == "v":
+        cw = (w - sep) / 2.0
+        ch = h
+        c1 = RoundedRectangle(
+            corner_radius=0.06, width=cw, height=ch,
+            stroke_color=color, stroke_width=stroke_w,
+            fill_color=color, fill_opacity=0.34,
+        ).move_to([-(cw + sep) / 2.0, 0, 0])
+        c2 = RoundedRectangle(
+            corner_radius=0.06, width=cw, height=ch,
+            stroke_color=color, stroke_width=stroke_w,
+            fill_color=color, fill_opacity=0.34,
+        ).move_to([(cw + sep) / 2.0, 0, 0])
+    else:
+        cw = w
+        ch = (h - sep) / 2.0
+        c1 = RoundedRectangle(
+            corner_radius=0.06, width=cw, height=ch,
+            stroke_color=color, stroke_width=stroke_w,
+            fill_color=color, fill_opacity=0.34,
+        ).move_to([0, (ch + sep) / 2.0, 0])
+        c2 = RoundedRectangle(
+            corner_radius=0.06, width=cw, height=ch,
+            stroke_color=color, stroke_width=stroke_w,
+            fill_color=color, fill_opacity=0.34,
+        ).move_to([0, -(ch + sep) / 2.0, 0])
+    txt = T(label, size=font_size, color=TEXT, weight=BOLD)
+    pill = RoundedRectangle(
+        corner_radius=0.04,
+        width=txt.width + 0.06,
+        height=txt.height + 0.03,
+        stroke_width=0,
+        fill_color=BG,
+        fill_opacity=0.78,
+    )
+    txt.move_to(ORIGIN)
+    pill.move_to(ORIGIN)
+    g = VGroup(c1, c2, pill, txt)
+    g.sisters = VGroup(c1, c2)
+    g.label = txt
+    g.seg_color = color
+    g.orientation = orientation
+    g.bw, g.bh, g.sep = w, h, sep
+    return g
+
+
+def make_centromere_dot(pos, radius=0.09):
+    """High-contrast centromere dot joining two sister chromatids."""
+    ring = Circle(radius=radius, color=TEXT, stroke_width=2.3, fill_color=BG, fill_opacity=1.0).move_to(pos)
+    core = Dot(pos, radius=radius * 0.36, color=TEXT)
+    c = VGroup(ring, core)
+    c.set_z_index(4)
+    return c
+
+
+def make_replicated_chrom(labels, colors, w=0.45, h=0.52, gap=0.06, font_size=20, centromere_after=1, sep=0.07):
+    """Horizontal chromosome carrying TWO identical parallel sister chromatids joined at one centromere."""
+    if isinstance(colors, str):
+        colors = [colors] * len(labels)
+    blocks = VGroup()
+    for lb, col in zip(labels, colors):
+        blocks.add(make_replicated_block(lb, col, orientation="h", w=w, h=h, font_size=font_size, stroke_w=2.0, sep=sep))
+    blocks.arrange(RIGHT, buff=gap)
+    ch = (h - sep) / 2.0
+    oy = (ch + sep) / 2.0
+    connectors = VGroup()
+    centromere = None
+    for i in range(len(blocks) - 1):
+        b1, b2 = blocks[i], blocks[i + 1]
+        p1, p2 = b1.get_center(), b2.get_center()
+        if i == centromere_after:
+            mid = (p1 + p2) / 2.0
+            for sy in (1.0, -1.0):
+                connectors.add(Line(p1 + RIGHT * (w / 2.0) + UP * sy * oy, mid, color=colors[i], stroke_width=2.2))
+                connectors.add(Line(mid, p2 - RIGHT * (w / 2.0) + UP * sy * oy, color=colors[i + 1], stroke_width=2.2))
+            centromere = make_centromere_dot(mid, radius=0.08)
+        else:
+            for sy in (1.0, -1.0):
+                connectors.add(Line(p1 + RIGHT * (w / 2.0) + UP * sy * oy, p2 - RIGHT * (w / 2.0) + UP * sy * oy, color=colors[i], stroke_width=2.2))
+    g = VGroup(connectors, blocks)
+    if centromere is not None:
+        g.add(centromere)
+    g.blocks = blocks
+    g.connectors = connectors
+    g.centromere = centromere
+    return g
+
+
+def make_replicated_cross_arm(labels, colors, coords, block_size=(0.50, 0.44), font_size=22, sep=0.06, centromere_after=1):
+    """Cross arm where every chromosome has TWO parallel sister chromatids joined at one centromere."""
+    if isinstance(colors, str):
+        colors = [colors] * len(labels)
+    bw, bh = block_size
+    blocks = VGroup()
+    for i, (lb, col, (x, y)) in enumerate(zip(labels, colors, coords)):
+        orient = "v" if i < 3 else "h"
+        b = make_replicated_block(lb, col, orientation=orient, w=bw, h=bh, font_size=font_size, sep=sep).move_to([x, y, 0])
+        blocks.add(b)
+    ox = ((bw - sep) / 2.0 + sep) / 2.0
+    oy = ((bh - sep) / 2.0 + sep) / 2.0
+    connectors = VGroup()
+    centromere = None
+    for i in range(len(blocks) - 1):
+        p1, p2 = blocks[i].get_center(), blocks[i + 1].get_center()
+        dv = p2 - p1
+        if abs(dv[0]) < 0.05:
+            sgn = 1.0 if p2[1] > p1[1] else -1.0
+            if i == centromere_after:
+                mid = (p1 + p2) / 2.0
+                for sx in (-1.0, 1.0):
+                    connectors.add(Line(p1 + UP * sgn * (bh / 2.0) + RIGHT * sx * ox, mid, color=colors[i], stroke_width=2.4))
+                    connectors.add(Line(mid, p2 - UP * sgn * (bh / 2.0) + RIGHT * sx * ox, color=colors[i + 1], stroke_width=2.4))
+                centromere = make_centromere_dot(mid, radius=0.088)
+            else:
+                for sx in (-1.0, 1.0):
+                    connectors.add(Line(
+                        p1 + UP * sgn * (bh / 2.0) + RIGHT * sx * ox,
+                        p2 - UP * sgn * (bh / 2.0) + RIGHT * sx * ox,
+                        color=colors[i], stroke_width=2.4,
+                    ))
+        elif abs(dv[1]) < 0.05:
+            sgn = 1.0 if p2[0] > p1[0] else -1.0
+            for sy in (-1.0, 1.0):
+                connectors.add(Line(
+                    p1 + RIGHT * sgn * (bw / 2.0) + UP * sy * oy,
+                    p2 - RIGHT * sgn * (bw / 2.0) + UP * sy * oy,
+                    color=colors[i], stroke_width=2.4,
+                ))
+        else:
+            # Corner turn between vertical block 2 (C or 3) and horizontal block 3 (D or 4).
+            # Match outer sister to outer sister and inner sister to inner sister with zero crossings.
+            sx_dir = 1.0 if p2[0] > p1[0] else -1.0  # -1 for W arms, +1 for E arms
+            sy_dir = 1.0 if p2[1] > p1[1] else -1.0  # -1 for N->W/E (going down), +1 for S->W/E (going up)
+            # Outer sister of block 2 is shifted toward sx_dir; connects to sister of block 3 shifted toward -sy_dir.
+            a_out = p1 + UP * sy_dir * (bh / 2.0) + RIGHT * sx_dir * ox
+            b_out = p2 - RIGHT * sx_dir * (bw / 2.0) - UP * sy_dir * oy
+            corner_out = np.array([a_out[0], b_out[1], 0.0])
+            elbow_out = VMobject(stroke_color=colors[i], stroke_width=2.4)
+            elbow_out.set_points_as_corners([a_out, corner_out, b_out])
+            connectors.add(elbow_out)
+
+            a_in = p1 + UP * sy_dir * (bh / 2.0) - RIGHT * sx_dir * ox
+            b_in = p2 - RIGHT * sx_dir * (bw / 2.0) + UP * sy_dir * oy
+            corner_in = np.array([a_in[0], b_in[1], 0.0])
+            elbow_in = VMobject(stroke_color=colors[i], stroke_width=2.4)
+            elbow_in.set_points_as_corners([a_in, corner_in, b_in])
+            connectors.add(elbow_in)
+
+    g = VGroup(connectors, blocks)
+    if centromere is not None:
+        g.add(centromere)
+    g.connectors = connectors
+    g.blocks = blocks
+    g.centromere = centromere
+    return g
+
+
+def build_replicated_cross(center=(0.0, 0.56), arm_gap_x=0.50, arm_gap_y=0.38, y_corner=0.80, step_y=0.56, dx_corner=0.60, step_x=0.60, block_size=(0.50, 0.44), font_size=22):
+    """Build the 4-chromosome translocation cross with TWO sister chromatids per chromosome."""
+    cx, cy = center
+    gx, gy = arm_gap_x, arm_gap_y
+
+    nw_coords = [
+        (cx - gx, cy + y_corner + 2 * step_y),      # A
+        (cx - gx, cy + y_corner + step_y),          # B
+        (cx - gx, cy + y_corner),                   # C
+        (cx - gx - dx_corner, cy + gy),             # D
+        (cx - gx - dx_corner - step_x, cy + gy),    # E
+    ]
+    nw = make_replicated_cross_arm(["A", "B", "C", "D", "E"], BLUE, nw_coords, block_size=block_size, font_size=font_size)
+
+    ne_coords = [
+        (cx + gx, cy + y_corner + 2 * step_y),      # A
+        (cx + gx, cy + y_corner + step_y),          # B
+        (cx + gx, cy + y_corner),                   # C
+        (cx + gx + dx_corner, cy + gy),             # 4
+        (cx + gx + dx_corner + step_x, cy + gy),    # 5
+    ]
+    ne = make_replicated_cross_arm(["A", "B", "C", "4", "5"], [BLUE, BLUE, BLUE, GREY, GREY], ne_coords, block_size=block_size, font_size=font_size)
+
+    se_coords = [
+        (cx + gx, cy - y_corner - 2 * step_y),      # 1
+        (cx + gx, cy - y_corner - step_y),          # 2
+        (cx + gx, cy - y_corner),                   # 3
+        (cx + gx + dx_corner, cy - gy),             # 4
+        (cx + gx + dx_corner + step_x, cy - gy),    # 5
+    ]
+    se = make_replicated_cross_arm(["1", "2", "3", "4", "5"], GREY, se_coords, block_size=block_size, font_size=font_size)
+
+    sw_coords = [
+        (cx - gx, cy - y_corner - 2 * step_y),      # 1
+        (cx - gx, cy - y_corner - step_y),          # 2
+        (cx - gx, cy - y_corner),                   # 3
+        (cx - gx - dx_corner, cy - gy),             # D
+        (cx - gx - dx_corner - step_x, cy - gy),    # E
+    ]
+    sw = make_replicated_cross_arm(["1", "2", "3", "D", "E"], [GREY, GREY, GREY, TEAL, TEAL], sw_coords, block_size=block_size, font_size=font_size)
+
+    g = VGroup(nw, ne, se, sw)
+    return g, {"NW": nw, "NE": ne, "SE": se, "SW": sw}
+
+
+def build_replicated_spindle_fibres(cross_dict, left_pole=(-6.15, 0.56, 0), right_pole=(6.15, 0.56, 0)):
+    """Curved grey spindle fibres from opposite poles attaching cleanly to each chromosome's centromere."""
+    lp = np.array(left_pole, dtype=float)
+    rp = np.array(right_pole, dtype=float)
+    f_nw = ArcBetweenPoints(lp, cross_dict["NW"].centromere.get_left() + LEFT * 0.04, angle=-0.38, color=GREY, stroke_width=2.4).set_stroke(opacity=0.8).set_fill(opacity=0)
+    f_sw = ArcBetweenPoints(lp, cross_dict["SW"].centromere.get_left() + LEFT * 0.04, angle=0.38, color=GREY, stroke_width=2.4).set_stroke(opacity=0.8).set_fill(opacity=0)
+    f_ne = ArcBetweenPoints(rp, cross_dict["NE"].centromere.get_right() + RIGHT * 0.04, angle=0.38, color=GREY, stroke_width=2.4).set_stroke(opacity=0.8).set_fill(opacity=0)
+    f_se = ArcBetweenPoints(rp, cross_dict["SE"].centromere.get_right() + RIGHT * 0.04, angle=-0.38, color=GREY, stroke_width=2.4).set_stroke(opacity=0.8).set_fill(opacity=0)
+    pole_l = Dot(lp, radius=0.09, color=GREY)
+    pole_r = Dot(rp, radius=0.09, color=GREY)
+    return VGroup(pole_l, pole_r, f_nw, f_sw, f_ne, f_se)
+
+
 # ------------------------------------------------------------------ scenes
 class S00Hook(SpokenScene):
     def construct(self):
@@ -673,63 +890,136 @@ class S04Inversion(SpokenScene):
         gold_mobs = [gold.blocks[0], gold.blocks[1], gold.blocks[2], gold.blocks[3], gold.blocks[4]]
         blue_start = [m.get_center().copy() for m in blue_mobs]
         gold_start = [m.get_center().copy() for m in gold_mobs]
+        # Store initial block scales so we can interpolate cleanly without cumulative scaling
+        for m in blue_mobs + gold_mobs:
+            m.set_z_index(2)
+
+        def _cubic_pts(p0, c1, c2, p3, n=18):
+            ts = np.linspace(0.0, 1.0, n)
+            p0, c1, c2, p3 = [np.array(p, dtype=float) for p in (p0, c1, c2, p3)]
+            return [((1 - t) ** 3) * p0 + 3 * ((1 - t) ** 2) * t * c1 + 3 * (1 - t) * (t ** 2) * c2 + (t ** 3) * p3 for t in ts]
+
+        def _line_pts(p0, p1, n=12):
+            p0, p1 = np.array(p0, dtype=float), np.array(p1, dtype=float)
+            return [(1 - t) * p0 + t * p1 for t in np.linspace(0.0, 1.0, n)]
+
+        def _ellipse_pts(cx, cy, rx, ry, t0, t1, n=40):
+            ts = np.linspace(t0, t1, n)
+            return [np.array([cx + rx * np.cos(t), cy + ry * np.sin(t), 0.0]) for t in ts]
+
+        # Inversion loop geometry:
+        #   Flanking A and E pair as straight parallel horizontal strands on left and right.
+        #   Between them, blue (A-D-C-B-E) forms the outer arch and gold (A-B-C-D-E) bends
+        #   through a teardrop loop with one clean neck crossing at (0, -1.05), so that
+        #   D faces D, C faces C, and B faces B radially with matching ~0.34 pairing gaps.
+        cx_l, cy_l = 0.0, 0.62
+        rx_out, ry_out = 2.24, 1.86
+        rx_in, ry_in = 1.00, 0.92
+        y_bf, y_gf = -0.76, -1.66
+        x_flank = 4.45
+        neck = np.array([0.0, -1.05, 0.0])
 
         blue_end = [
-            np.array([-4.1, 0.55, 0]),   # A
-            np.array([-1.7, 0.85, 0]),   # D
-            np.array([0.0, 2.35, 0]),    # C
-            np.array([1.7, 0.85, 0]),    # B
-            np.array([4.1, 0.55, 0]),    # E
+            np.array([-x_flank, y_bf, 0.0]),                # A
+            np.array([cx_l - rx_out, cy_l, 0.0]),           # D
+            np.array([cx_l, cy_l + ry_out, 0.0]),           # C
+            np.array([cx_l + rx_out, cy_l, 0.0]),           # B
+            np.array([x_flank, y_bf, 0.0]),                 # E
         ]
         gold_end = [
-            np.array([-4.1, -0.60, 0]),  # A
-            np.array([1.7, -0.35, 0]),   # B
-            np.array([0.0, 1.15, 0]),    # C
-            np.array([-1.7, -0.35, 0]),  # D
-            np.array([4.1, -0.60, 0]),   # E
+            np.array([-x_flank, y_gf, 0.0]),                # A
+            np.array([cx_l + rx_in, cy_l, 0.0]),            # B
+            np.array([cx_l, cy_l + ry_in, 0.0]),            # C
+            np.array([cx_l - rx_in, cy_l, 0.0]),            # D
+            np.array([x_flank, y_gf, 0.0]),                 # E
         ]
 
+        blue_loop_pts = (
+            _line_pts([-5.15, y_bf, 0.0], [-3.25, y_bf, 0.0], 14)
+            + _cubic_pts([-3.25, y_bf, 0.0], [-2.45, y_bf, 0.0], [-2.24, -0.05, 0.0], [cx_l - rx_out, cy_l, 0.0], 22)[1:]
+            + _ellipse_pts(cx_l, cy_l, rx_out, ry_out, PI, 0.0, 48)[1:]
+            + _cubic_pts([cx_l + rx_out, cy_l, 0.0], [2.24, -0.05, 0.0], [2.45, y_bf, 0.0], [3.25, y_bf, 0.0], 22)[1:]
+            + _line_pts([3.25, y_bf, 0.0], [5.15, y_bf, 0.0], 14)[1:]
+        )
+        gold_loop_pts = (
+            _line_pts([-5.15, y_gf, 0.0], [-2.45, y_gf, 0.0], 14)
+            + _cubic_pts([-2.45, y_gf, 0.0], [-1.45, y_gf, 0.0], [-0.65, -1.42, 0.0], neck, 14)[1:]
+            + _cubic_pts(neck, [0.65, -0.68, 0.0], [cx_l + rx_in, -0.05, 0.0], [cx_l + rx_in, cy_l, 0.0], 16)[1:]
+            + _ellipse_pts(cx_l, cy_l, rx_in, ry_in, 0.0, PI, 36)[1:]
+            + _cubic_pts([cx_l - rx_in, cy_l, 0.0], [cx_l - rx_in, -0.05, 0.0], [-0.65, -0.68, 0.0], neck, 16)[1:]
+            + _cubic_pts(neck, [0.65, -1.42, 0.0], [1.45, y_gf, 0.0], [2.45, y_gf, 0.0], 14)[1:]
+            + _line_pts([2.45, y_gf, 0.0], [5.15, y_gf, 0.0], 14)[1:]
+        )
+        blue_flat_pts = _line_pts([blue_start[0][0] - 0.56, 0.75, 0.0], [blue_start[-1][0] + 0.56, 0.75, 0.0], len(blue_loop_pts))
+        gold_flat_pts = _line_pts([gold_start[0][0] - 0.56, -0.75, 0.0], [gold_start[-1][0] + 0.56, -0.75, 0.0], len(gold_loop_pts))
+        # Short overpass segment sliced directly from gold_loop_pts around its second (exit) pass through neck
+        # Indices: 14 (flank) + 13 (entry->neck) + 15 (neck->B) + 35 (ellipse) + 15 (D->neck) -> neck at idx 91
+        overpass_pts = gold_loop_pts[86:97]
+
+        # Make clean copies of the start templates scaled smoothly during loop formation
+        blue_dims0 = [(m.width, m.height) for m in blue_mobs]
         loop_u = ValueTracker(0.0)
+        s_end = 0.80
+
+        def _smooth(t):
+            return t * t * (3.0 - 2.0 * t)
 
         def _update_blocks():
-            u = loop_u.get_value()
-            for m, s, e in zip(blue_mobs, blue_start, blue_end):
-                m.move_to((1 - u) * s + u * e)
-            for m, s, e in zip(gold_mobs, gold_start, gold_end):
-                m.move_to((1 - u) * s + u * e)
+            t = _smooth(loop_u.get_value())
+            sc = 1.0 + (s_end - 1.0) * t
+            for m, s, e, (w0, h0) in zip(blue_mobs, blue_start, blue_end, blue_dims0):
+                m.scale(sc * w0 / m.width)
+                m.move_to((1.0 - t) * s + t * e)
+            for m, s, e, (w0, h0) in zip(gold_mobs, gold_start, gold_end, blue_dims0):
+                m.scale(sc * w0 / m.width)
+                m.move_to((1.0 - t) * s + t * e)
 
-        def _connectors():
+        def _loop_strands():
             _update_blocks()
-            u = loop_u.get_value()
+            t = _smooth(loop_u.get_value())
             g = VGroup()
-            # Blue connectors (short lines between adjacent block edges)
-            for i in range(len(blue_mobs) - 1):
-                p1, p2 = blue_mobs[i].get_center(), blue_mobs[i + 1].get_center()
-                d = p2 - p1
-                n = np.linalg.norm(d)
-                if n > 1.25:
-                    uvec = d / n
-                    g.add(Line(p1 + uvec * 0.62, p2 - uvec * 0.62, color=BLUE, stroke_width=3.5))
-            # Gold connectors: A->B and D->E sweep BELOW the loop when u > 0.1 so they never cross D or B!
-            for i in range(len(gold_mobs) - 1):
-                p1, p2 = gold_mobs[i].get_center(), gold_mobs[i + 1].get_center()
-                d = p2 - p1
-                n = np.linalg.norm(d)
-                if i in (0, 3) and u > 0.12:
-                    a = p1 + DOWN * 0.38
-                    b_pt = p2 + DOWN * 0.38
-                    ang = 0.55 * u if i == 0 else 0.55 * u
-                    g.add(ArcBetweenPoints(a, b_pt, angle=ang, color=GOLD, stroke_width=3.5))
-                elif n > 1.25:
-                    uvec = d / n
-                    g.add(Line(p1 + uvec * 0.62, p2 - uvec * 0.62, color=GOLD, stroke_width=3.5))
+
+            b_pts = [(1.0 - t) * p0 + t * p1 for p0, p1 in zip(blue_flat_pts, blue_loop_pts)]
+            b_curve = VMobject(stroke_color=BLUE, stroke_width=4.2)
+            b_curve.set_points_smoothly(b_pts)
+            g.add(b_curve)
+
+            g_pts = [(1.0 - t) * p0 + t * p1 for p0, p1 in zip(gold_flat_pts, gold_loop_pts)]
+            g_curve = VMobject(stroke_color=GOLD, stroke_width=4.2)
+            g_curve.set_points_smoothly(g_pts)
+            g.add(g_curve)
+
+            # Over-under neck halo once the loop has formed so the gold curve clearly reads as a closed loop
+            if t > 0.65:
+                alpha = (t - 0.65) / 0.35
+                halo = VMobject(stroke_color=BG, stroke_width=9.5).set_stroke(opacity=alpha)
+                halo.set_points_smoothly(overpass_pts)
+                over = VMobject(stroke_color=GOLD, stroke_width=4.2).set_stroke(opacity=alpha)
+                over.set_points_smoothly(overpass_pts)
+                g.add(halo, over)
+
+                # Faint pairing ticks between adjacent homologous blocks: A-A, D-D, C-C, B-B, E-E
+                half_w = 0.5 * 1.12 * s_end
+                half_h = 0.5 * 0.72 * s_end
+                tick_pairs = [
+                    (blue_end[0] + DOWN * (half_h + 0.04), gold_end[0] + UP * (half_h + 0.04)),      # A-A
+                    (blue_end[1] + RIGHT * (half_w + 0.04), gold_end[3] + LEFT * (half_w + 0.04)),   # D-D
+                    (blue_end[2] + DOWN * (half_h + 0.04), gold_end[2] + UP * (half_h + 0.04)),      # C-C
+                    (blue_end[3] + LEFT * (half_w + 0.04), gold_end[1] + RIGHT * (half_w + 0.04)),   # B-B
+                    (blue_end[4] + DOWN * (half_h + 0.04), gold_end[4] + UP * (half_h + 0.04)),      # E-E
+                ]
+                for p1, p2 in tick_pairs:
+                    g.add(DashedLine(p1, p2, color=TEXT, stroke_width=2.0, dash_length=0.06).set_stroke(opacity=0.55 * alpha))
+
+            g.set_z_index(0)
             return g
 
-        conn = always_redraw(_connectors)
+        conn = always_redraw(_loop_strands)
         self.add(conn)
 
-        loop_cap = T("inversion loop aligns matching blocks", size=26, color=TEXT).move_to([0.0, -2.65, 0])
-        self.play(loop_u.animate.set_value(1.0), FadeIn(loop_cap), run_time=2.0)
+        loop_cap = T("inversion loop aligns matching blocks", size=26, color=TEXT).move_to([0.0, -2.75, 0])
+        loop_note = T("each line is one homolog (really two sister chromatids)", size=21, color=GREY).move_to([0.0, -3.15, 0])
+        self.play(loop_u.animate.set_value(1.0), FadeIn(loop_cap), FadeIn(loop_note), run_time=2.2)
         self.finish()
 
 
@@ -847,8 +1137,9 @@ class S06Context(SpokenScene):
 class S07Pairing(SpokenScene):
     def construct(self):
         self.at("The carrier still faces")
-        cross, cdict = build_translocation_cross(center=(0.0, 0.45), step=0.65, arm_gap=0.56)
+        cross, cdict = build_replicated_cross(center=(0.0, 0.56))
         nw, ne, se, sw = cdict["NW"], cdict["NE"], cdict["SE"], cdict["SW"]
+        sister_cap = T("each chromosome: two sister chromatids", size=22, color=TEXT).move_to([0.0, -1.92, 0])
 
         self.play(FadeIn(ne), FadeIn(sw), run_time=1.2)
 
@@ -861,14 +1152,15 @@ class S07Pairing(SpokenScene):
         self.play(
             ReplacementTransform(nw_start, nw),
             ReplacementTransform(se_start, se),
+            FadeIn(sister_cap),
             run_time=2.5,
         )
 
         self.at("The way this cross separates")
-        zones, zdict = build_gamete_zones(left_x=-4.6, right_x=4.6, y=0.60, r=1.40)
-        spindles = build_spindle_fibres(cdict, left_pole=(-6.15, 0.45, 0), right_pole=(6.15, 0.45, 0))
-        z_lab_l = T("gamete zone", size=24, color=GREY).move_to([-4.6, -1.15, 0])
-        z_lab_r = T("gamete zone", size=24, color=GREY).move_to([4.6, -1.15, 0])
+        zones, zdict = build_gamete_zones(left_x=-4.65, right_x=4.65, y=0.56, r=1.48)
+        spindles = build_replicated_spindle_fibres(cdict, left_pole=(-6.28, 0.56, 0), right_pole=(6.28, 0.56, 0))
+        z_lab_l = T("daughter cell\n(meiosis II → gametes)", size=22, color=GREY).move_to([-4.65, -1.36, 0])
+        z_lab_r = T("daughter cell\n(meiosis II → gametes)", size=22, color=GREY).move_to([4.65, -1.36, 0])
 
         self.play(FadeIn(zones), FadeIn(z_lab_l), FadeIn(z_lab_r), run_time=1.8)
         self.play(Create(spindles), run_time=3.4)
@@ -879,30 +1171,31 @@ class S07Pairing(SpokenScene):
 class S08Predict(SpokenScene):
     def construct(self):
         self.at("which separation preserves")
-        cross, cdict = build_translocation_cross(center=(0.0, 0.45), step=0.65, arm_gap=0.56)
-        zones, zdict = build_gamete_zones(left_x=-4.6, right_x=4.6, y=0.60, r=1.40)
-        spindles = build_spindle_fibres(cdict, left_pole=(-6.15, 0.45, 0), right_pole=(6.15, 0.45, 0))
+        cross, cdict = build_replicated_cross(center=(0.0, 0.56))
+        zones, zdict = build_gamete_zones(left_x=-4.65, right_x=4.65, y=0.56, r=1.48)
+        spindles = build_replicated_spindle_fibres(cdict, left_pole=(-6.28, 0.56, 0), right_pole=(6.28, 0.56, 0))
+        sister_cap = T("each chromosome: two sister chromatids", size=22, color=TEXT).move_to([0.0, -1.86, 0])
         qmarks = VGroup(*[T("?", size=48, color=GOLD, weight=BOLD).move_to(zdict[k]) for k in ("L", "R")])
 
-        self.add(cross, zones, spindles)
+        self.add(cross, zones, spindles, sister_cap)
         bob(spindles, amp=0.035, speed=1.8, seed=0)
         self.play(LaggedStart(*[FadeIn(q, scale=1.2) for q in qmarks], lag_ratio=0.35), run_time=2.4)
 
         opp_arrows, adj_arrows = build_segregation_arrows(cdict, opp_color=GOLD, adj_color=TEAL)
 
         self.at("opposite chromosomes moving")
-        opp_tag = T("opposite", size=24, color=GOLD).move_to([-2.4, 2.85, 0])
+        opp_tag = T("opposite", size=24, color=GOLD).move_to([-2.4, 3.05, 0])
         self.play(Create(opp_arrows), FadeIn(opp_tag), run_time=1.6)
 
         self.at("neighboring chromosomes moving")
-        adj_tag = T("neighbouring", size=24, color=TEAL).move_to([2.4, 2.85, 0])
+        adj_tag = T("neighbouring", size=24, color=TEAL).move_to([2.4, 3.05, 0])
         self.play(Create(adj_arrows), FadeIn(adj_tag), run_time=1.6)
 
         self.at("Look at the block ledgers")
-        l_blank = make_block_ledger("LEFT GAMETE", [("blue A-E", "?", GOLD), ("grey 1-5", "?", GOLD)], GREY, min_width=2.9, center=(-4.2, -2.80, 0))
-        r_blank = make_block_ledger("RIGHT GAMETE", [("blue A-E", "?", GOLD), ("grey 1-5", "?", GOLD)], GREY, min_width=2.9, center=(3.8, -2.80, 0))
-        qcard = question_card("Which keeps 1 copy\nof every block?", y=-3.05, size=24, max_w=4.6)
-        qcard.move_to([-0.2, -3.05, 0])
+        l_blank = make_block_ledger("LEFT GAMETE", [("blue A-E", "?", GOLD), ("grey 1-5", "?", GOLD)], GREY, min_width=2.9, center=(-4.35, -2.92, 0))
+        r_blank = make_block_ledger("RIGHT GAMETE", [("blue A-E", "?", GOLD), ("grey 1-5", "?", GOLD)], GREY, min_width=2.9, center=(3.95, -2.92, 0))
+        qcard = question_card("Which keeps 1 copy\nof every block?", y=-3.08, size=24, max_w=4.4)
+        qcard.move_to([-0.2, -3.08, 0])
         self.play(FadeIn(l_blank), FadeIn(r_blank), FadeIn(qcard), run_time=1.3)
         self.finish()
 
@@ -910,27 +1203,28 @@ class S08Predict(SpokenScene):
 class S09Pause(PredictPause):
     QUESTION = "Which keeps 1 copy\nof every block?"
     OPTIONS = ()
-    CARD = {"y": -3.05, "size": 24, "max_w": 4.6}
-    RING_AT = (6.15, -3.1, 0)
+    CARD = {"y": -3.08, "size": 24, "max_w": 4.4}
+    RING_AT = (6.18, -3.12, 0)
     SECONDS = 4.5
 
     def backdrop(self):
-        cross, cdict = build_translocation_cross(center=(0.0, 0.45), step=0.65, arm_gap=0.56)
-        zones, zdict = build_gamete_zones(left_x=-4.6, right_x=4.6, y=0.60, r=1.40)
-        spindles = build_spindle_fibres(cdict, left_pole=(-6.15, 0.45, 0), right_pole=(6.15, 0.45, 0))
+        cross, cdict = build_replicated_cross(center=(0.0, 0.56))
+        zones, zdict = build_gamete_zones(left_x=-4.65, right_x=4.65, y=0.56, r=1.48)
+        spindles = build_replicated_spindle_fibres(cdict, left_pole=(-6.28, 0.56, 0), right_pole=(6.28, 0.56, 0))
         bob(spindles, amp=0.035, speed=1.8, seed=0)
+        sister_cap = T("each chromosome: two sister chromatids", size=22, color=TEXT).move_to([0.0, -1.86, 0])
         qmarks = VGroup(*[T("?", size=48, color=GOLD, weight=BOLD).move_to(zdict[k]) for k in ("L", "R")])
         opp_arrows, adj_arrows = build_segregation_arrows(cdict, opp_color=GOLD, adj_color=TEAL)
-        opp_tag = T("opposite", size=24, color=GOLD).move_to([-2.4, 2.85, 0])
-        adj_tag = T("neighbouring", size=24, color=TEAL).move_to([2.4, 2.85, 0])
-        l_blank = make_block_ledger("LEFT GAMETE", [("blue A-E", "?", GOLD), ("grey 1-5", "?", GOLD)], GREY, min_width=2.9, center=(-4.2, -2.80, 0))
-        r_blank = make_block_ledger("RIGHT GAMETE", [("blue A-E", "?", GOLD), ("grey 1-5", "?", GOLD)], GREY, min_width=2.9, center=(3.8, -2.80, 0))
-        return VGroup(cross, zones, spindles, qmarks, opp_arrows, adj_arrows, opp_tag, adj_tag, l_blank, r_blank)
+        opp_tag = T("opposite", size=24, color=GOLD).move_to([-2.4, 3.05, 0])
+        adj_tag = T("neighbouring", size=24, color=TEAL).move_to([2.4, 3.05, 0])
+        l_blank = make_block_ledger("LEFT GAMETE", [("blue A-E", "?", GOLD), ("grey 1-5", "?", GOLD)], GREY, min_width=2.9, center=(-4.35, -2.92, 0))
+        r_blank = make_block_ledger("RIGHT GAMETE", [("blue A-E", "?", GOLD), ("grey 1-5", "?", GOLD)], GREY, min_width=2.9, center=(3.95, -2.92, 0))
+        return VGroup(cross, zones, spindles, sister_cap, qmarks, opp_arrows, adj_arrows, opp_tag, adj_tag, l_blank, r_blank)
 
     def construct(self):
         self.add(self.backdrop())
         q = question_card(self.QUESTION, self.OPTIONS, **self.CARD)
-        q.move_to([-0.2, -3.05, 0])
+        q.move_to([-0.2, -3.08, 0])
         self.add(q)
         ring, run = countdown(self.SECONDS, center=self.RING_AT)
         self.add(ring)
@@ -941,18 +1235,20 @@ class S09Pause(PredictPause):
 class S10Reveal(SpokenScene):
     def construct(self):
         self.at("Opposite partners preserve")
-        cross, cdict = build_translocation_cross(center=(0.0, 0.45), step=0.65, arm_gap=0.56)
-        zones, zdict = build_gamete_zones(left_x=-4.6, right_x=4.6, y=0.60, r=1.40)
+        cross, cdict = build_replicated_cross(center=(0.0, 0.56))
+        zones, zdict = build_gamete_zones(left_x=-4.65, right_x=4.65, y=0.56, r=1.48)
         green_arrows, red_arrows = build_segregation_arrows(cdict)
+        sister_cap = T("each chromosome: two sister chromatids", size=22, color=TEXT).move_to([0.0, -1.86, 0])
+        m2_note = T("meiosis I daughter cells · *gamete counts after meiosis II", size=22, color=GREY).move_to([0.0, -1.56, 0])
         qmarks = VGroup(*[T("?", size=48, color=GOLD, weight=BOLD).move_to(zdict[k]) for k in ("L", "R")])
-        self.add(cross, zones, green_arrows, red_arrows, qmarks)
+        self.add(cross, zones, green_arrows, red_arrows, qmarks, sister_cap)
 
         def _zone_chrom(labels, colors, pos):
-            return make_chrom(labels, colors, horizontal=True, w=0.42, h=0.46, gap=0.02, font_size=22).move_to(pos)
+            return make_replicated_chrom(labels, colors, w=0.45, h=0.52, gap=0.05, font_size=22, centromere_after=1, sep=0.06).move_to(pos)
 
         lc = zdict["L"].get_center()
         rc = zdict["R"].get_center()
-        dy = 0.36
+        dy = 0.42
 
         self.play(FadeOut(red_arrows), FadeOut(qmarks), Indicate(green_arrows, color=GREEN), run_time=0.8)
         nw_alt = _zone_chrom(["A", "B", "C", "D", "E"], BLUE, lc + UP * dy)
@@ -962,6 +1258,8 @@ class S10Reveal(SpokenScene):
         self.play(
             FadeOut(green_arrows),
             FadeOut(cross),
+            FadeOut(sister_cap),
+            FadeIn(m2_note),
             FadeIn(nw_alt, shift=LEFT * 1.2),
             FadeIn(se_alt, shift=LEFT * 1.2),
             FadeIn(ne_alt, shift=RIGHT * 1.2),
@@ -970,34 +1268,37 @@ class S10Reveal(SpokenScene):
         )
 
         self.at("alternate segregation")
-        alt_head = T("ALTERNATE SEGREGATION: BALANCED", size=28, color=GREEN, weight=BOLD).move_to([0.0, 2.95, 0])
+        alt_head = T("ALTERNATE SEGREGATION: BALANCED", size=28, color=GREEN, weight=BOLD).move_to([0.0, 3.05, 0])
         l_alt = make_block_ledger(
-            "NORMAL GAMETE",
+            "NORMAL GAMETE*",
             [("A-E (blue)", "1 copy each", GREEN), ("1-5 (grey)", "1 copy each", GREEN)],
             GREEN,
-            center=(-3.8, -2.72, 0),
+            center=(-3.8, -2.85, 0),
         )
         r_alt = make_block_ledger(
-            "BALANCED CARRIER",
+            "BALANCED CARRIER*",
             [("A-E (blue+teal)", "1 copy each", GREEN), ("1-5 (grey)", "1 copy each", GREEN)],
             GREEN,
-            center=(3.8, -2.72, 0),
+            center=(3.8, -2.85, 0),
         )
         self.play(FadeIn(alt_head), FadeIn(l_alt), FadeIn(r_alt), run_time=1.4)
 
         self.at("Neighboring partners give")
         # Reset the cross completely cleanly before animating red neighbouring arrows
-        cross2, cdict2 = build_translocation_cross(center=(0.0, 0.45), step=0.65, arm_gap=0.56)
+        cross2, cdict2 = build_replicated_cross(center=(0.0, 0.56))
         _, red_arrows2 = build_segregation_arrows(cdict2)
+        sister_cap2 = T("each chromosome: two sister chromatids", size=22, color=TEXT).move_to([0.0, -1.86, 0])
         self.play(
             FadeOut(alt_head),
             FadeOut(l_alt),
             FadeOut(r_alt),
+            FadeOut(m2_note),
             FadeOut(nw_alt),
             FadeOut(se_alt),
             FadeOut(ne_alt),
             FadeOut(sw_alt),
             FadeIn(cross2),
+            FadeIn(sister_cap2),
             run_time=1.2,
         )
         self.play(Create(red_arrows2), run_time=0.8)
@@ -1005,9 +1306,12 @@ class S10Reveal(SpokenScene):
         sw_adj = _zone_chrom(["1", "2", "3", "D", "E"], [GREY, GREY, GREY, TEAL, TEAL], lc + DOWN * dy)
         ne_adj = _zone_chrom(["A", "B", "C", "4", "5"], [BLUE, BLUE, BLUE, GREY, GREY], rc + UP * dy)
         se_adj = _zone_chrom(["1", "2", "3", "4", "5"], GREY, rc + DOWN * dy)
+        m2_note2 = T("meiosis I daughter cells · *gamete counts after meiosis II", size=22, color=GREY).move_to([0.0, -1.56, 0])
         self.play(
             FadeOut(red_arrows2),
             FadeOut(cross2),
+            FadeOut(sister_cap2),
+            FadeIn(m2_note2),
             FadeIn(nw_adj, shift=LEFT * 1.2),
             FadeIn(sw_adj, shift=LEFT * 1.2),
             FadeIn(ne_adj, shift=RIGHT * 1.2),
@@ -1016,18 +1320,18 @@ class S10Reveal(SpokenScene):
         )
 
         self.at("adjacent segregation")
-        adj_head = T("ADJACENT SEGREGATION: UNBALANCED", size=28, color=RED, weight=BOLD).move_to([0.0, 2.95, 0])
+        adj_head = T("ADJACENT SEGREGATION: UNBALANCED", size=28, color=RED, weight=BOLD).move_to([0.0, 3.05, 0])
         l_adj = make_block_ledger(
-            "UNBALANCED GAMETE",
-            [("D-E (teal)", "2 copies (extra)", RED), ("4-5 (grey end)", "0 copies (missing)", RED)],
+            "UNBALANCED GAMETE*",
+            [("D-E (teal)", "2 (extra)", RED), ("4-5 (grey)", "0 (missing)", RED)],
             RED,
-            center=(-3.5, -2.72, 0),
+            center=(-3.8, -2.85, 0),
         )
         r_adj = make_block_ledger(
-            "UNBALANCED GAMETE",
-            [("4-5 (grey end)", "2 copies (extra)", RED), ("D-E (teal)", "0 copies (missing)", RED)],
+            "UNBALANCED GAMETE*",
+            [("4-5 (grey)", "2 (extra)", RED), ("D-E (teal)", "0 (missing)", RED)],
             RED,
-            center=(3.5, -2.72, 0),
+            center=(3.8, -2.85, 0),
         )
         self.play(FadeIn(adj_head), FadeIn(l_adj), FadeIn(r_adj), run_time=1.4)
         self.finish()

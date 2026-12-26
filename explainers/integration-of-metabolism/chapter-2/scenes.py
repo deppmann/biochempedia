@@ -432,7 +432,7 @@ class S00LinkAndQuestion(SpokenScene):
         scrubber = build_scrubber(t_idx)
         blood = build_blood_tube(t_idx, flow)
         brain = build_brain_box()
-        bbar = build_brain_bar(gluc_outline_g=120.0)
+        bbar = build_brain_bar(gluc_outline_g=120.0, title_text="if only glucose\n(g/day)")
 
         g_stream = make_dot_stream([-3.15, 2.40, 0], [3.10, 2.16, 0], flow, YELLOW, n=7, radius=0.075, speed=0.48)
 
@@ -494,7 +494,7 @@ class S02Savings(SpokenScene):
         scrubber = build_scrubber(t_idx)
         blood = build_blood_tube(t_idx, flow)
         brain = build_brain_box()
-        bbar = build_brain_bar(gluc_outline_g=120.0)
+        bbar = build_brain_bar(gluc_outline_g=120.0, title_text="if only glucose\n(g/day)")
         liver = build_liver(glycogen_frac=glyc)
         g_stream = make_dot_stream([-3.15, 2.40, 0], [3.10, 2.16, 0], flow, YELLOW, n=7, radius=0.075, speed=0.48)
 
@@ -543,7 +543,7 @@ class S03RawMaterial(SpokenScene):
         scrubber = build_scrubber(t_idx)
         blood = build_blood_tube(t_idx, flow)
         brain = build_brain_box()
-        bbar = build_brain_bar(gluc_outline_g=120.0)
+        bbar = build_brain_bar(gluc_outline_g=120.0, title_text="if only glucose\n(g/day)")
         liver = build_liver(glycogen_frac=glyc, show_new_glucose=True, tank_spent=True)
         fat = build_fat()
         muscle = build_muscle(protein_frac=prot)
@@ -593,7 +593,7 @@ class S04AlanineKidney(SpokenScene):
         scrubber = build_scrubber(t_idx)
         blood = build_blood_tube(t_idx, flow)
         brain = build_brain_box()
-        bbar = build_brain_bar(gluc_outline_g=120.0)
+        bbar = build_brain_bar(gluc_outline_g=120.0, title_text="if only glucose\n(g/day)")
         liver = build_liver(glycogen_frac=glyc, show_new_glucose=True, tank_spent=True)
         fat = build_fat()
         muscle = build_muscle(protein_frac=prot)
