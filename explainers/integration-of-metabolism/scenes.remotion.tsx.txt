@@ -1,0 +1,4411 @@
+// ===== palette.ts =====
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+
+export const PALETTE = {
+  // Paper & light grounds
+  creamTop: "#F6EEDB",
+  creamBot: "#E5D4B3",
+  coolTop: "#E8ECEF",
+  coolBot: "#D6DFE4",
+  paperCard: "#FAF5E8",
+  ivoryRim: "#F6EFE0",
+
+  // Ink & linework
+  ink: "#3C3129",
+  sepia: "#4A3E35",
+  sepiaSoft: "#7A6A5B",
+  rail: "#8D7D6B",
+  railLight: "#CBBCA4",
+  carrier: "#8A7C66",
+  co2: "#8A857C",
+
+  // Semantic molecule & hormone colors (one color, one meaning, whole film)
+  glucose: "#2F7D80", // teal rounded hexagon
+  glucoseLight: "#4B9EA1", // fresh / new glucose sub-stream
+  glucoseDark: "#225D60",
+  ketone: "#D99429", // amber 4-sided droplet
+  ketoneSoft: "#E6B35D",
+  protein: "#A84438", // brick-red muscle / amino acid
+  proteinSoft: "#C56B5E",
+  fattyAcid: "#C7A252", // ochre wavy chain
+  fattyAcidDark: "#9E7C33",
+  twin2C: "#8C6F36", // two-carbon piece
+  triple3C: "#5F8F84", // three-carbon starter
+  glycerol: "#6D9B8D", // sage-teal 3-segment backbone
+  insulin: "#4F6482", // cool slate-blue pill
+
+  // Blood lanes
+  laneBase: "#C9D4DE",
+  laneBorder: "#7B8C9C",
+  laneAcidic: "#B36B6E",
+  vesselCell: "#5C748C",
+  crimsonX: "#A3362F",
+  nightWash: "#273A54",
+  morningGlow: "#FCECC8",
+
+  // Mitochondrion textbook oval matching liver_cell_mito.jpg warm ochre-tan palette
+  mitoOuter: "#C99F6D",
+  mitoOuterFill: "#DFBF94",
+  mitoInner: "#B68452",
+  mitoMatrix: "#F3E3C2",
+} as const;
+
+export const LABEL_FONT_SIZE = 46;
+export const FONT_FAMILY =
+  'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+// Organ view fixed geometry (1920 x 1080)
+export const ORGAN = {
+  // Brain ring directly above torso neck
+  brainCx: 960,
+  brainCy: 228,
+  brainR: 118, // diameter 236 px
+
+  // Central brain fuel lane: ALWAYS 96 px wide!
+  laneX: 912,
+  laneW: 96,
+  laneCx: 960,
+  laneTop: 342,
+  laneBot: 635,
+
+  // Torso (liver_silhouette.png, 861 x 1290) placed lower two-thirds
+  torsoW: 482,
+  torsoH: 722, // scale = 0.5597
+  torsoX: 960 - 241, // 719
+  torsoY: 346,
+  torsoScale: 482 / 861,
+
+  // Fat inset (left) & Muscle inset (right) — exact matching diameter & rim
+  insetR: 168, // diameter 336 px
+  fatCx: 376,
+  fatCy: 615,
+  muscleCx: 1544,
+  muscleCy: 615,
+
+  // Kidneys (BEHIND liver lobes): right kidney = viewer's left, slightly lower & smaller so clearly distinct from liver
+  kidneyRight: { cx: 888, cy: 804, w: 68, h: 98 },
+  kidneyLeft: { cx: 1034, cy: 786, w: 68, h: 98 },
+
+  // Liver center in screen coords (computed from exact pixel scan of liver_silhouette.png)
+  // Raw bbox x=218..604 (center 411), y=544..800 (center 672)
+  liverCx: 719 + 411 * (482 / 861), // ~949
+  liverCy: 346 + 672 * (482 / 861), // ~722
+  liverRightTipX: 719 + 245 * (482 / 861), // ~856
+  liverLeftTipX: 719 + 575 * (482 / 861), // ~1041
+  liverExitX: 960,
+  liverExitY: 650,
+
+  // Insulin pill position (between liver and muscle)
+  insulinCx: 1218,
+  insulinCy: 505,
+
+  // Fixed Body protein bar (right side below/beside muscle_inset)
+  proteinBarX: 1686,
+  proteinBarY: 794,
+  proteinBarW: 28,
+  proteinBarH: 168,
+
+  // Fixed Brain energy bar (left shoulder of brain ring)
+  energyBarX: 486,
+  energyBarY: 196,
+  energyBarW: 316,
+  energyBarH: 48,
+
+  // Fixed 5x Blood glucose bar (s10, right beside blood lane)
+  glucoseBarX: 1126,
+  glucoseBarY: 368,
+  glucoseBarW: 34,
+  glucoseBarH: 216,
+
+  // s03 zoom callout circle (shifted slightly right with generous clearance from torso & liver)
+  calloutCx: 1460,
+  calloutCy: 532,
+  calloutR: 296, // diameter 592 px
+
+  // Timeline rail (top, clear of top-right 120x120 brand mark and brain ring rim at y=108)
+  railX0: 240,
+  railX1: 1660,
+  railY: 72,
+} as const;
+
+// Exact scanned contour of liver inside liver_silhouette.png (861 x 1290)
+// Slightly smoothed and padded by ~1px so kidneys sit cleanly BEHIND the liver with zero halo
+const LIVER_RAW_PTS: [number, number][] = [
+  [308, 545],
+  [276, 558],
+  [256, 574],
+  [244, 592],
+  [230, 616],
+  [222, 642],
+  [217, 670],
+  [217, 702],
+  [221, 736],
+  [224, 766],
+  [231, 790],
+  [246, 801],
+  [268, 788],
+  [292, 772],
+  [318, 752],
+  [348, 730],
+  [392, 712],
+  [422, 692],
+  [478, 676],
+  [514, 658],
+  [542, 634],
+  [572, 608],
+  [603, 591],
+  [596, 578],
+  [552, 566],
+  [454, 558],
+  [408, 546],
+];
+
+export const LIVER_CLIP_PATH_D: string =
+  LIVER_RAW_PTS.map(([rx, ry], i) => {
+    const sx = ORGAN.torsoX + rx * ORGAN.torsoScale;
+    const sy = ORGAN.torsoY + ry * ORGAN.torsoScale;
+    return `${i === 0 ? "M" : "L"} ${sx.toFixed(1)} ${sy.toFixed(1)}`;
+  }).join(" ") + " Z";
+
+// Room world geometry (s01, s11) — morning_window.jpg (1920x1080) + man.png (752x1249)
+export const ROOM = {
+  manX: 540,
+  manY: 200,
+  manH: 820,
+  manW: Math.round(752 * (820 / 1249)), // 494
+  manScale: 820 / 1249,
+  // Anatomical anchors inside screen coords
+  headCx: 540 + 200 * (820 / 1249), // ~671
+  headCy: 200 + 106 * (820 / 1249), // ~270
+  neckX: 540 + 178 * (820 / 1249), // ~657
+  neckY: 200 + 245 * (820 / 1249), // ~361
+  bellyX: 540 + 215 * (820 / 1249), // ~681
+  bellyY: 200 + 530 * (820 / 1249), // ~548
+  thighX: 540 + 420 * (820 / 1249), // ~816
+  thighY: 200 + 748 * (820 / 1249), // ~691
+  // Scanned bowl coordinates from morning_window.jpg
+  bowlCx: 1626,
+  bowlCy: 816,
+  bowlRimLeftX: 1510,
+  bowlRimY: 785,
+} as const;
+
+// Liver cell world geometry (s05, s09) — liver_cell_mito.jpg (1920x1080)
+// Scanned: left membrane x~120-170, right plasma membrane x~1695-1760, blue vessel x~1760-1920
+export const CELL = {
+  leftMemX: 145,
+  rightMemX: 1715,
+  vesselLeftX: 1748,
+  vesselRightX: 1920,
+  // Code-drawn textbook mitochondrion oval (plain oval + folded inner line)
+  mitoCx: 865,
+  mitoCy: 552,
+  mitoRx: 540,
+  mitoRy: 292,
+  // Burning loop inside mitochondrion open matrix
+  loopCx: 875,
+  loopCy: 562,
+  loopR: 138,
+  // No SCOT dock on inner right-center wall (s09)
+  scotX: 1120,
+  scotY: 562,
+} as const;
+
+// Seeded deterministic pseudo-random helper (never Math.random)
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+// Quadratic Bezier point helper
+export function quadPt(
+  t: number,
+  x0: number,
+  y0: number,
+  cx: number,
+  cy: number,
+  x1: number,
+  y1: number
+): [number, number] {
+  const u = 1 - clamp(t);
+  return [
+    u * u * x0 + 2 * u * clamp(t) * cx + clamp(t) * clamp(t) * x1,
+    u * u * y0 + 2 * u * clamp(t) * cy + clamp(t) * clamp(t) * y1,
+  ];
+}
+
+// Smooth cubic Bezier point helper
+export function cubicPt(
+  t: number,
+  x0: number,
+  y0: number,
+  cx1: number,
+  cy1: number,
+  cx2: number,
+  cy2: number,
+  x1: number,
+  y1: number
+): [number, number] {
+  const c = clamp(t);
+  const u = 1 - c;
+  return [
+    u * u * u * x0 + 3 * u * u * c * cx1 + 3 * u * c * c * cx2 + c * c * c * x1,
+    u * u * u * y0 + 3 * u * u * c * cy1 + 3 * u * c * c * cy2 + c * c * c * y1,
+  ];
+}
+
+// Interpolated hex color
+export function lerpColor(hexA: string, hexB: string, t: number): string {
+  const c = clamp(t);
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const ar = (a >> 16) & 255;
+  const ag = (a >> 8) & 255;
+  const ab = a & 255;
+  const br = (b >> 16) & 255;
+  const bg = (b >> 8) & 255;
+  const bb = b & 255;
+  const r = Math.round(lerp(ar, br, c));
+  const g = Math.round(lerp(ag, bg, c));
+  const bl = Math.round(lerp(ab, bb, c));
+  return `#${((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1)}`;
+}
+
+// Smooth camera transform string around focus point (fx, fy)
+export function cameraTransform(scale: number, focusX = 960, focusY = 540): string {
+  const tx = 960 - focusX * scale;
+  const ty = 540 - focusY * scale;
+  return `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+}
+
+// Clamped camera transform so full-bleed background plates (1920x1080) never expose edge strips
+export function clampedCameraTransform(scale: number, focusX = 960, focusY = 540): string {
+  const s = Math.max(1, scale);
+  const rawTx = 960 - focusX * s;
+  const rawTy = 540 - focusY * s;
+  const minTx = 1920 - 1920 * s;
+  const minTy = 1080 - 1080 * s;
+  const tx = clamp(rawTx, minTx, 0);
+  const ty = clamp(rawTy, minTy, 0);
+  return `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${s.toFixed(4)})`;
+}
+
+// Windowed progress ease
+export function segT(frame: number, startFrame: number, endFrame: number, mode: "out" | "inout" | "linear" = "inout"): number {
+  if (endFrame <= startFrame) return frame >= startFrame ? 1 : 0;
+  const raw = clamp((frame - startFrame) / (endFrame - startFrame));
+  if (mode === "out") return easeOutCubic(raw);
+  if (mode === "inout") return easeInOutCubic(raw);
+  return raw;
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== tokens.tsx =====
+import React from "react";
+import { clamp, lerp } from "../../engine/src";
+import { FONT_FAMILY, LABEL_FONT_SIZE, ORGAN, PALETTE } from "./palette";
+
+// ---------------------------------------------------------------------------
+// Molecular & Organ Tokens (matte watercolor fills, soft 1.5-2px sepia ink)
+// ---------------------------------------------------------------------------
+
+/** Rounded teal hexagon = glucose (size ~ diameter) */
+export const GlucoseHex: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  fill?: string;
+  opacity?: number;
+  stroke?: string;
+  dashed?: boolean;
+  strokeWidth?: number;
+  scale?: number;
+}> = ({
+  x,
+  y,
+  size = 24,
+  fill = PALETTE.glucose,
+  opacity = 1,
+  stroke = PALETTE.sepia,
+  dashed = false,
+  strokeWidth = 1.8,
+  scale = 1,
+}) => {
+  const r = size / 2;
+  const pts: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const ang = (Math.PI / 3) * i - Math.PI / 6;
+    pts.push(`${(Math.cos(ang) * r).toFixed(1)},${(Math.sin(ang) * r).toFixed(1)}`);
+  }
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${scale.toFixed(3)})`} opacity={opacity}>
+      <polygon
+        points={pts.join(" ")}
+        fill={dashed ? "rgba(47,125,128,0.08)" : fill}
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        strokeLinejoin="round"
+        strokeDasharray={dashed ? "4 3" : undefined}
+      />
+      {!dashed && (
+        <ellipse
+          cx={-r * 0.22}
+          cy={-r * 0.28}
+          rx={r * 0.28}
+          ry={r * 0.14}
+          fill="#FFFFFF"
+          opacity={0.22}
+        />
+      )}
+    </g>
+  );
+};
+
+/** Rounded 4-sided amber droplet = ketone body (distinctly smaller/rounder than fatty acids) */
+export const KetoneDroplet: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  fill?: string;
+  opacity?: number;
+  angleDeg?: number;
+  scale?: number;
+}> = ({ x, y, size = 21, fill = PALETTE.ketone, opacity = 1, angleDeg = 0, scale = 1 }) => {
+  const r = size / 2;
+  // Soft rounded 4-sided teardrop silhouette
+  const d = `M 0 ${(-r * 1.15).toFixed(1)} C ${(r * 0.78).toFixed(1)} ${(-r * 0.45).toFixed(1)}, ${(r * 1.05).toFixed(1)} ${(r * 0.2).toFixed(1)}, 0 ${(r * 1.05).toFixed(1)} C ${(-r * 1.05).toFixed(1)} ${(r * 0.2).toFixed(1)}, ${(-r * 0.78).toFixed(1)} ${(-r * 0.45).toFixed(1)}, 0 ${(-r * 1.15).toFixed(1)} Z`;
+  return (
+    <g
+      transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angleDeg.toFixed(1)}) scale(${scale.toFixed(3)})`}
+      opacity={opacity}
+    >
+      <path d={d} fill={fill} stroke={PALETTE.sepia} strokeWidth={1.7} strokeLinejoin="round" />
+      <ellipse cx={-r * 0.24} cy={r * 0.05} rx={r * 0.22} ry={r * 0.16} fill="#FFF7E2" opacity={0.38} />
+    </g>
+  );
+};
+
+/** Wavy ochre ribbon = fatty acid chain (length 76–96 px) */
+export const FattyAcidRibbon: React.FC<{
+  x: number;
+  y: number;
+  length?: number;
+  angleDeg?: number;
+  phase?: number;
+  opacity?: number;
+  strokeWidth?: number;
+  color?: string;
+}> = ({
+  x,
+  y,
+  length = 80,
+  angleDeg = 0,
+  phase = 0,
+  opacity = 1,
+  strokeWidth = 7,
+  color = PALETTE.fattyAcid,
+}) => {
+  const segs = 6;
+  const dx = length / segs;
+  const pts: string[] = [];
+  for (let i = 0; i <= segs; i++) {
+    const px = -length / 2 + i * dx;
+    const py = Math.sin(i * 1.25 + phase) * 5.2;
+    pts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+  }
+  const d = pts.join(" ");
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angleDeg.toFixed(1)})`} opacity={opacity}>
+      <path d={d} fill="none" stroke={PALETTE.sepia} strokeWidth={strokeWidth + 2.4} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={d} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" />
+      {/* Tiny carboxyl head dot */}
+      <circle cx={length / 2} cy={Math.sin(segs * 1.25 + phase) * 5.2} r={strokeWidth * 0.62} fill={PALETTE.fattyAcidDark} stroke={PALETTE.sepia} strokeWidth={1.3} />
+    </g>
+  );
+};
+
+/** Sage-teal 3-segment glycerol backbone (12 x 36 px) */
+export const GlycerolBackbone: React.FC<{
+  x: number;
+  y: number;
+  angleDeg?: number;
+  opacity?: number;
+  scale?: number;
+}> = ({ x, y, angleDeg = 0, opacity = 1, scale = 1 }) => (
+  <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angleDeg.toFixed(1)}) scale(${scale.toFixed(3)})`} opacity={opacity}>
+    <rect x={-7} y={-20} width={14} height={40} rx={7} fill={PALETTE.glycerol} stroke={PALETTE.sepia} strokeWidth={1.7} />
+    <line x1={-6} y1={-6.5} x2={6} y2={-6.5} stroke={PALETTE.sepia} strokeWidth={1.2} />
+    <line x1={-6} y1={6.5} x2={6} y2={6.5} stroke={PALETTE.sepia} strokeWidth={1.2} />
+  </g>
+);
+
+/** Twin two-carbon bead (#8C6F36, two joined 12 px beads) */
+export const TwinBead: React.FC<{
+  x: number;
+  y: number;
+  angleDeg?: number;
+  opacity?: number;
+  scale?: number;
+}> = ({ x, y, angleDeg = 0, opacity = 1, scale = 1 }) => (
+  <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angleDeg.toFixed(1)}) scale(${scale.toFixed(3)})`} opacity={opacity}>
+    <circle cx={-6.5} cy={0} r={7.2} fill={PALETTE.twin2C} stroke={PALETTE.sepia} strokeWidth={1.6} />
+    <circle cx={6.5} cy={0} r={7.2} fill={PALETTE.twin2C} stroke={PALETTE.sepia} strokeWidth={1.6} />
+    <circle cx={-8.2} cy={-2.2} r={2.0} fill="#FFF2D0" opacity={0.28} />
+    <circle cx={4.8} cy={-2.2} r={2.0} fill="#FFF2D0" opacity={0.28} />
+  </g>
+);
+
+/** Three-carbon starter (three joined 12 px #5F8F84 beads) */
+export const TripleBead: React.FC<{
+  x: number;
+  y: number;
+  angleDeg?: number;
+  opacity?: number;
+  scale?: number;
+}> = ({ x, y, angleDeg = 0, opacity = 1, scale = 1 }) => (
+  <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angleDeg.toFixed(1)}) scale(${scale.toFixed(3)})`} opacity={opacity}>
+    <circle cx={-12} cy={2} r={7} fill={PALETTE.triple3C} stroke={PALETTE.sepia} strokeWidth={1.6} />
+    <circle cx={0} cy={-2} r={7} fill={PALETTE.triple3C} stroke={PALETTE.sepia} strokeWidth={1.6} />
+    <circle cx={12} cy={2} r={7} fill={PALETTE.triple3C} stroke={PALETTE.sepia} strokeWidth={1.6} />
+  </g>
+);
+
+/** Four-bead carrier (rides Burning loop; accepts twin -> 6 beads) */
+export const CarrierBeads: React.FC<{
+  x: number;
+  y: number;
+  count?: 4 | 5 | 6;
+  angleDeg?: number;
+  opacity?: number;
+  scale?: number;
+}> = ({ x, y, count = 4, angleDeg = 0, opacity = 1, scale = 1 }) => (
+  <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angleDeg.toFixed(1)}) scale(${scale.toFixed(3)})`} opacity={opacity}>
+    {Array.from({ length: count }).map((_, i) => {
+      const offset = (i - (count - 1) / 2) * 11.5;
+      const isAdded = i >= 4;
+      return (
+        <circle
+          key={i}
+          cx={offset}
+          cy={0}
+          r={6.8}
+          fill={isAdded ? PALETTE.twin2C : PALETTE.carrier}
+          stroke={PALETTE.sepia}
+          strokeWidth={1.5}
+        />
+      );
+    })}
+  </g>
+);
+
+/** Hollow grey CO₂ ring (#8A857C) */
+export const Co2Ring: React.FC<{
+  x: number;
+  y: number;
+  r?: number;
+  opacity?: number;
+}> = ({ x, y, r = 9.5, opacity = 1 }) => (
+  <circle
+    cx={x}
+    cy={y}
+    r={r}
+    fill="rgba(250,245,232,0.55)"
+    stroke={PALETTE.co2}
+    strokeWidth={3.6}
+    opacity={opacity}
+  />
+);
+
+/** Brick-red amino-acid pill (18 x 12 px) */
+export const AminoPill: React.FC<{
+  x: number;
+  y: number;
+  angleDeg?: number;
+  opacity?: number;
+  scale?: number;
+}> = ({ x, y, angleDeg = 0, opacity = 1, scale = 1 }) => (
+  <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angleDeg.toFixed(1)}) scale(${scale.toFixed(3)})`} opacity={opacity}>
+    <rect x={-9} y={-5.8} width={18} height={11.6} rx={5.8} fill={PALETTE.protein} stroke={PALETTE.sepia} strokeWidth={1.5} />
+    <ellipse cx={-2.5} cy={-2} rx={3.6} ry={1.4} fill="#FFE9E6" opacity={0.32} />
+  </g>
+);
+
+/** Cool slate-blue Insulin pill (solid fed -> 45% fasting -> hollow dashed s10) */
+export const InsulinPill: React.FC<{
+  cx: number;
+  cy: number;
+  opacity?: number;
+  hollow?: boolean;
+  scale?: number;
+}> = ({ cx, cy, opacity = 1, hollow = false, scale = 1 }) => (
+  <g transform={`translate(${cx} ${cy}) scale(${scale})`} opacity={opacity}>
+    <rect
+      x={-54}
+      y={-18}
+      width={108}
+      height={36}
+      rx={18}
+      fill={hollow ? "rgba(79,100,130,0.08)" : PALETTE.insulin}
+      stroke={hollow ? PALETTE.insulin : PALETTE.sepia}
+      strokeWidth={hollow ? 3 : 2.2}
+      strokeDasharray={hollow ? "8 6" : undefined}
+    />
+    {!hollow && (
+      <rect x={-36} y={-10} width={52} height={6} rx={3} fill="#DCE6F2" opacity={0.28} />
+    )}
+  </g>
+);
+
+/** Branched glycogen chain strictly inside the liver lobes (<=3 neighbors per node).
+ *  `remaining` in [0..1] unzips cleanly from outer tips inward. */
+export const GLYCOGEN_NODES: { x: number; y: number; parent: number | null; order: number }[] = [
+  // Core trunk at liver center (~x 940, y 698)
+  { x: 924, y: 710, parent: null, order: 0 }, // 0 stub
+  { x: 902, y: 726, parent: 0, order: 1 }, // 1 stub
+  // Right lobe upper branch (viewer's left)
+  { x: 898, y: 694, parent: 0, order: 2 },
+  { x: 878, y: 682, parent: 2, order: 4 },
+  { x: 866, y: 706, parent: 3, order: 7 },
+  { x: 878, y: 656, parent: 3, order: 8 },
+  // Right lobe lower branch
+  { x: 882, y: 744, parent: 1, order: 3 },
+  { x: 868, y: 766, parent: 6, order: 6 },
+  { x: 864, y: 734, parent: 6, order: 9 },
+  // Left lobe branch (viewer's right)
+  { x: 948, y: 698, parent: 0, order: 5 },
+  { x: 970, y: 682, parent: 9, order: 10 },
+  { x: 992, y: 672, parent: 10, order: 12 },
+  { x: 1014, y: 666, parent: 11, order: 14 },
+  { x: 966, y: 658, parent: 10, order: 11 },
+  { x: 944, y: 674, parent: 9, order: 13 },
+];
+
+export const GlycogenChain: React.FC<{
+  remaining: number; // 0..1 (1 = full 15 hexes, 0.14 = 2-hex stub)
+  opacity?: number;
+}> = ({ remaining, opacity = 1 }) => {
+  const maxOrder = GLYCOGEN_NODES.length - 1;
+  const keepCount = Math.max(2, Math.round(clamp(remaining) * GLYCOGEN_NODES.length));
+  const threshold = keepCount - 1;
+  const isKept = (n: (typeof GLYCOGEN_NODES)[number]) => n.order <= Math.min(maxOrder, threshold);
+
+  return (
+    <g opacity={opacity}>
+      {GLYCOGEN_NODES.map((n, i) => {
+        if (n.parent === null || !isKept(n)) return null;
+        const p = GLYCOGEN_NODES[n.parent];
+        if (!isKept(p)) return null;
+        return (
+          <line
+            key={`l-${i}`}
+            x1={p.x}
+            y1={p.y}
+            x2={n.x}
+            y2={n.y}
+            stroke={PALETTE.sepia}
+            strokeWidth={3.2}
+          />
+        );
+      })}
+      {GLYCOGEN_NODES.map((n, i) => {
+        if (!isKept(n)) return null;
+        return <GlucoseHex key={`h-${i}`} x={n.x} y={n.y} size={19} fill={PALETTE.glucose} strokeWidth={1.5} />;
+      })}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// 120-Unit Brain Glucose Uptake Meter (strictly counted, inside the 96px lane!)
+// ---------------------------------------------------------------------------
+export const BrainGlucoseDots: React.FC<{
+  activeCount: number; // integer 0..120
+  opacity?: number;
+  showAmberRest?: boolean;
+}> = ({ activeCount, opacity = 1, showAmberRest = false }) => {
+  const TOTAL = 120;
+  const COLS = 10;
+  const ROWS = 12;
+  const count = Math.round(clamp(activeCount, 0, TOTAL));
+  const rest = TOTAL - count;
+
+  if (count + rest !== TOTAL) {
+    throw new Error(`brain_glucose invariant broken: ${count} + ${rest} !== ${TOTAL}`);
+  }
+
+  const startX = ORGAN.laneX + 12;
+  const endX = ORGAN.laneX + ORGAN.laneW - 12;
+  const startY = 362;
+  const endY = 468;
+
+  const cells: React.ReactNode[] = [];
+  let drawnActive = 0;
+  let drawnRest = 0;
+
+  // Fill right-to-left when showAmberRest is active so active teal dots sit cleanly in the teal right sub-band
+  // and leave the left 2/3 amber ketone stream pure, solid amber carrying amber droplets.
+  for (let col = 0; col < COLS; col++) {
+    for (let row = 0; row < ROWS; row++) {
+      const idx = showAmberRest ? (COLS - 1 - col) * ROWS + row : col * ROWS + row;
+      const cx = lerp(startX, endX, col / (COLS - 1));
+      const cy = lerp(startY, endY, row / (ROWS - 1));
+      const active = idx < count;
+      if (active) drawnActive++;
+      else drawnRest++;
+
+      cells.push(
+        <circle
+          key={idx}
+          cx={cx.toFixed(1)}
+          cy={cy.toFixed(1)}
+          r={2.9}
+          data-counted={active ? "brain_glucose" : "brain_glucose-rest"}
+          fill={
+            active
+              ? PALETTE.glucoseDark
+              : showAmberRest
+                ? PALETTE.ketone
+                : "rgba(255,255,255,0.2)"
+          }
+          fillOpacity={showAmberRest ? (active ? 0.85 : 0.08) : 1}
+          stroke={active ? (showAmberRest ? "none" : "#FAF5E8") : showAmberRest ? "none" : "rgba(74,62,53,0.2)"}
+          strokeWidth={0.75}
+        />
+      );
+    }
+  }
+
+  if (drawnActive !== count || drawnRest !== rest) {
+    throw new Error(`brain_glucose DOM count mismatch: active=${drawnActive} expected=${count}`);
+  }
+
+  return (
+    <g opacity={opacity}>
+      {!showAmberRest && (
+        <rect
+          x={ORGAN.laneX + 5}
+          y={startY - 7}
+          width={ORGAN.laneW - 10}
+          height={endY - startY + 14}
+          rx={8}
+          fill="rgba(246,238,219,0.24)"
+          stroke={PALETTE.sepia}
+          strokeWidth={1.3}
+          strokeOpacity={0.55}
+        />
+      )}
+      {cells}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Meters & Bars (integrated directly in world, zero side panels!)
+// ---------------------------------------------------------------------------
+
+/** Fixed Body protein bar beside/below muscle_inset (never refills!) */
+export const BodyProteinBar: React.FC<{
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  fillFrac: number; // 0..1
+  dashed?: boolean;
+  opacity?: number;
+}> = ({ x, y, w = ORGAN.proteinBarW, h = ORGAN.proteinBarH, fillFrac, dashed = false, opacity = 1 }) => {
+  const f = clamp(fillFrac);
+  const fh = h * f;
+  const twoThirdsY = y + h * (1 - 2 / 3);
+  return (
+    <g opacity={opacity}>
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={6}
+        fill={dashed ? "rgba(246,238,219,0.35)" : PALETTE.paperCard}
+        stroke={PALETTE.sepia}
+        strokeWidth={dashed ? 2.4 : 2.2}
+        strokeDasharray={dashed ? "7 5" : undefined}
+      />
+      <rect
+        x={x + 2}
+        y={y + h - fh + 2}
+        width={Math.max(0, w - 4)}
+        height={Math.max(0, fh - 4)}
+        rx={4}
+        fill={PALETTE.protein}
+        fillOpacity={dashed ? 0.42 : 0.94}
+      />
+      {/* Unnumbered 100% and 2/3 reference ticks */}
+      <line x1={x - 6} y1={y + 1} x2={x} y2={y + 1} stroke={PALETTE.sepia} strokeWidth={2} />
+      <line x1={x - 6} y1={twoThirdsY} x2={x + w + 6} y2={twoThirdsY} stroke={PALETTE.sepia} strokeWidth={1.8} strokeDasharray="4 3" opacity={0.75} />
+    </g>
+  );
+};
+
+/** Brain energy bar hugging brain ring's left shoulder (no card box) */
+export const BrainEnergyBar: React.FC<{
+  ketoneFrac: number; // 0 -> ~0.66
+  glucoseFrac: number; // ~0.96 -> ~0.30
+  fattyFrac?: number; // ~0.04
+  showTwoThirdsBracket?: number; // 0..1
+  ketoneSweep?: number; // 0..1 luminous sweep highlighting the 2/3 ketone segment
+  glucoseSweep?: number; // 0..1 highlight bracket/sheen over the 1/3 glucose segment
+  opacity?: number;
+}> = ({
+  ketoneFrac,
+  glucoseFrac,
+  fattyFrac = 0.04,
+  showTwoThirdsBracket = 0,
+  ketoneSweep = 0,
+  glucoseSweep = 0,
+  opacity = 1,
+}) => {
+  const { energyBarX: x, energyBarY: y, energyBarW: w, energyBarH: h } = ORGAN;
+  const kW = w * clamp(ketoneFrac);
+  const gW = w * clamp(glucoseFrac);
+  const fW = Math.max(0, w - kW - gW);
+  const clipId = "brain-energy-bar-clip";
+  void fattyFrac;
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={x} y={y} width={w} height={h} rx={10} />
+        </clipPath>
+      </defs>
+      {/* Short subtle leader line to brain ring */}
+      <line x1={x + w + 4} y1={y + h / 2} x2={ORGAN.brainCx - ORGAN.brainR - 4} y2={ORGAN.brainCy} stroke={PALETTE.sepia} strokeWidth={2} strokeOpacity={0.75} />
+      <circle cx={ORGAN.brainCx - ORGAN.brainR - 4} cy={ORGAN.brainCy} r={4.5} fill={PALETTE.sepia} />
+      <rect x={x} y={y} width={w} height={h} rx={10} fill={PALETTE.paperCard} stroke={PALETTE.sepia} strokeWidth={2.4} />
+      <g clipPath={`url(#${clipId})`}>
+        {/* Amber ketone fill from left */}
+        <rect x={x} y={y} width={kW} height={h} fill={PALETTE.ketone} />
+        {/* Luminous warm highlight sweeping across amber segment when spoken */}
+        {ketoneSweep > 0.01 && (
+          <rect x={x} y={y} width={kW * clamp(ketoneSweep)} height={h} fill="#FFE2A0" fillOpacity={0.42} />
+        )}
+        {/* Teal glucose segment */}
+        <rect x={x + kW} y={y} width={gW} height={h} fill={PALETTE.glucose} />
+        {/* Teal highlight sweeping across 1/3 glucose segment when spoken */}
+        {glucoseSweep > 0.01 && (
+          <rect x={x + kW} y={y} width={gW * clamp(glucoseSweep)} height={h} fill="#8CE2E4" fillOpacity={0.48} />
+        )}
+        {/* Tiny ochre fatty acid sliver */}
+        <rect x={x + kW + gW} y={y} width={fW} height={h} fill={PALETTE.fattyAcid} />
+      </g>
+      <rect x={x} y={y} width={w} height={h} rx={10} fill="none" stroke={PALETTE.sepia} strokeWidth={2.4} />
+      {/* Subtle 2/3 bracket highlight when narrator says "two-thirds" */}
+      {showTwoThirdsBracket > 0.01 && (
+        <g opacity={showTwoThirdsBracket}>
+          <path
+            d={`M ${x} ${y - 8} L ${x} ${y - 20} L ${(x + kW).toFixed(1)} ${y - 20} L ${(x + kW).toFixed(1)} ${y - 8}`}
+            fill="none"
+            stroke={PALETTE.sepia}
+            strokeWidth={3.0}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <line
+            x1={x + w * (2 / 3)}
+            y1={y - 2}
+            x2={x + w * (2 / 3)}
+            y2={y + h + 10}
+            stroke={PALETTE.sepia}
+            strokeWidth={2.4}
+            strokeDasharray="4 3"
+          />
+        </g>
+      )}
+    </g>
+  );
+};
+
+/** 5x blood glucose vertical bar (s10 only, bottom-fifth notch = 1x overnight level) */
+export const BloodGlucoseBar: React.FC<{
+  levelFrac: number; // 0.2 = 1x overnight, 1.0 = 5x overnight
+  opacity?: number;
+}> = ({ levelFrac, opacity = 1 }) => {
+  const { glucoseBarX: x, glucoseBarY: y, glucoseBarW: w, glucoseBarH: h } = ORGAN;
+  const f = clamp(levelFrac);
+  const fh = h * f;
+  const overnightY = y + h * 0.8;
+  return (
+    <g opacity={opacity}>
+      <rect x={x} y={y} width={w} height={h} rx={7} fill={PALETTE.paperCard} stroke={PALETTE.sepia} strokeWidth={2.4} />
+      <rect x={x + 2} y={y + h - fh + 2} width={w - 4} height={Math.max(0, fh - 4)} rx={5} fill={PALETTE.glucose} />
+      {/* 5 evenly spaced unnumbered ticks; bottom fifth bolded as 1x overnight reference */}
+      {[0.2, 0.4, 0.6, 0.8].map((frac, i) => {
+        const ty = y + h * (1 - frac);
+        return (
+          <line
+            key={i}
+            x1={x - (i === 0 ? 10 : 5)}
+            y1={ty}
+            x2={i === 0 ? x + w + 8 : x}
+            y2={ty}
+            stroke={PALETTE.sepia}
+            strokeWidth={i === 0 ? 2.4 : 1.6}
+          />
+        );
+      })}
+      <circle cx={x - 10} cy={overnightY} r={3} fill={PALETTE.sepia} opacity={0.7} />
+    </g>
+  );
+};
+
+/** Timeline rail along the top (clear of top-right 120x120 brand mark) */
+export const TimelineRail: React.FC<{
+  markerT: number; // 0..1 along track
+  ghostT?: number | null; // optional dashed ghost marker (s04)
+  ghostOpacity?: number; // optional fade for ghost track
+  opacity?: number;
+}> = ({ markerT, ghostT = null, ghostOpacity = 1, opacity = 1 }) => {
+  const { railX0: x0, railX1: x1, railY: y } = ORGAN;
+  const mx = lerp(x0, x1, clamp(markerT));
+  const ticks = [0, 0.14, 0.28, 0.42, 0.72, 1];
+  return (
+    <g opacity={opacity}>
+      <line x1={x0} y1={y} x2={x1} y2={y} stroke={PALETTE.railLight} strokeWidth={6} strokeLinecap="round" />
+      <line x1={x0} y1={y} x2={mx} y2={y} stroke={PALETTE.rail} strokeWidth={6} strokeLinecap="round" />
+      {ticks.map((t, i) => {
+        const tx = lerp(x0, x1, t);
+        return (
+          <line
+            key={i}
+            x1={tx}
+            y1={y - (i === 0 || i === 5 ? 11 : 7)}
+            x2={tx}
+            y2={y + (i === 0 || i === 5 ? 11 : 7)}
+            stroke={PALETTE.rail}
+            strokeWidth={i === 0 || i === 5 ? 3 : 2}
+          />
+        );
+      })}
+      {ghostT !== null && ghostOpacity > 0.01 && (
+        <g opacity={ghostOpacity}>
+          <line
+            x1={mx}
+            y1={y}
+            x2={lerp(x0, x1, clamp(ghostT))}
+            y2={y}
+            stroke={PALETTE.protein}
+            strokeWidth={4}
+            strokeDasharray="10 8"
+            opacity={0.78}
+          />
+          <circle
+            cx={lerp(x0, x1, clamp(ghostT))}
+            cy={y}
+            r={11}
+            fill="rgba(250,245,232,0.7)"
+            stroke={PALETTE.protein}
+            strokeWidth={3.2}
+            strokeDasharray="5 3"
+          />
+        </g>
+      )}
+      <circle cx={mx} cy={y} r={11} fill={PALETTE.sepia} stroke={PALETTE.ivoryRim} strokeWidth={2.5} />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Crisp, Safe Overlay Labels (ALWAYS rendered OUTSIDE camera transform!)
+// ---------------------------------------------------------------------------
+
+export const SceneLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  align?: "left" | "center" | "right";
+  color?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  maxWidth?: number;
+  fixedNumber?: string;
+  lineHeight?: number;
+  /** Optional thin leader line pointing to target (start clear of letters!) */
+  leader?: {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    dot?: boolean;
+    dashed?: boolean;
+    color?: string;
+    outline?: string;
+  };
+  /** Optional light text halo when sitting near textured watercolor paint */
+  halo?: string;
+}> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  align = "left",
+  color = PALETTE.ink,
+  fontSize = LABEL_FONT_SIZE,
+  fontWeight = 600,
+  maxWidth,
+  fixedNumber,
+  lineHeight = 1.12,
+  leader,
+  halo = "rgba(246, 238, 219, 0.85)",
+}) => {
+  if (opacity <= 0.01) return null;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const lines = text.split("\n");
+  return (
+    <>
+      {leader && (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", opacity }}
+        >
+          {leader.outline && (
+            <line
+              x1={leader.x1}
+              y1={leader.y1}
+              x2={leader.x2}
+              y2={leader.y2}
+              stroke={leader.outline}
+              strokeWidth={5.2}
+              strokeLinecap="round"
+              strokeDasharray={leader.dashed ? "7 6" : undefined}
+            />
+          )}
+          <line
+            x1={leader.x1}
+            y1={leader.y1}
+            x2={leader.x2}
+            y2={leader.y2}
+            stroke={leader.color ?? PALETTE.sepia}
+            strokeWidth={2.4}
+            strokeLinecap="round"
+            strokeDasharray={leader.dashed ? "7 6" : undefined}
+          />
+          {leader.dot !== false && (
+            <>
+              {leader.outline && (
+                <circle cx={leader.x2} cy={leader.y2} r={6.4} fill={leader.outline} />
+              )}
+              <circle cx={leader.x2} cy={leader.y2} r={5} fill={leader.color ?? PALETTE.sepia} />
+            </>
+          )}
+        </svg>
+      )}
+      <div
+        data-fixed-number={fixedNumber}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${translateX})`,
+          maxWidth,
+          fontFamily: FONT_FAMILY,
+          fontSize,
+          fontWeight,
+          lineHeight,
+          color,
+          textAlign: align,
+          opacity,
+          whiteSpace: lines.length > 1 ? "pre-line" : maxWidth ? "normal" : "nowrap",
+          textShadow: halo
+            ? `0 0 12px ${halo}, 0 0 6px ${halo}, 0 1px 2px ${halo}`
+            : undefined,
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+/** Live counter integer element (ONLY the integer inside it, zero extra text) */
+export const CounterReadout: React.FC<{
+  name: string;
+  value: number;
+  total: number;
+  x: number;
+  y: number;
+  opacity?: number;
+  color?: string;
+  fontSize?: number;
+  halo?: string;
+}> = ({
+  name,
+  value,
+  total,
+  x,
+  y,
+  opacity = 1,
+  color = PALETTE.glucoseDark,
+  fontSize = LABEL_FONT_SIZE,
+  halo = "rgba(246, 238, 219, 0.9)",
+}) => {
+  if (opacity <= 0.01) return null;
+  const intVal = Math.round(value);
+  return (
+    <div
+      data-counter={name}
+      data-total={String(total)}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        fontFamily: FONT_FAMILY,
+        fontSize,
+        fontWeight: 700,
+        lineHeight: 1.05,
+        color,
+        opacity,
+        fontVariantNumeric: "tabular-nums",
+        textShadow: halo ? `0 0 12px ${halo}, 0 0 6px ${halo}` : undefined,
+        pointerEvents: "none",
+      }}
+    >
+      {String(intVal)}
+    </div>
+  );
+};
+
+// ===== worlds.tsx =====
+import React from "react";
+import { Img, clamp, lerp, useScene } from "../../engine/src";
+import {
+  CELL,
+  LIVER_CLIP_PATH_D,
+  ORGAN,
+  PALETTE,
+  ROOM,
+  cameraTransform,
+  clampedCameraTransform,
+  lerpColor,
+} from "./palette";
+import { SvgImg } from "./svgimg";
+
+// ---------------------------------------------------------------------------
+// 1. RoomWorld (s01, s11) — morning_window.jpg + seated man.png
+// ---------------------------------------------------------------------------
+export const RoomWorld: React.FC<{
+  cameraScale?: number;
+  cameraFocusX?: number;
+  cameraFocusY?: number;
+  nightWash?: number; // 0 = sunlit morning, 1 = night slate-blue wash
+  lightSweep?: number; // 0..1 slow cool moonlight / passing-time shaft across wall & window
+  morningGlow?: number; // 0..1 soft warm morning sheen (s11)
+  children?: React.ReactNode; // SVG overlays inside camera transform
+  overlay?: React.ReactNode; // Labels & timeline rail OUTSIDE camera transform
+}> = ({
+  cameraScale = 1,
+  cameraFocusX = 960,
+  cameraFocusY = 540,
+  nightWash = 0,
+  lightSweep = 0,
+  morningGlow = 0,
+  children,
+  overlay,
+}) => {
+  const { mediaSrc } = useScene();
+  const bgUrl = mediaSrc("morning_window.jpg") ?? "";
+  const manUrl = mediaSrc("man.png") ?? "";
+
+  return (
+    <div
+      id="stemhop-stage"
+      style={{
+        position: "relative",
+        width: 1920,
+        height: 1080,
+        overflow: "hidden",
+        backgroundColor: "#CFC69E",
+      }}
+    >
+      {/* Camera-transformed painted room layer (clamped so edge strips never show on zoom) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: clampedCameraTransform(cameraScale, cameraFocusX, cameraFocusY),
+        }}
+      >
+        <Img
+          data-background="true"
+          src={bgUrl}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            objectFit: "cover",
+          }}
+        />
+        {/* Night blue-slate wash dims window and plastered wall (s01) */}
+        {nightWash > 0.005 && (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(105deg, rgba(35,54,82,0.52) 0%, rgba(30,48,74,0.62) 60%, rgba(22,36,60,0.78) 100%)",
+              mixBlendMode: "multiply",
+              opacity: clamp(nightWash),
+            }}
+          />
+        )}
+        {/* Slow cool diagonal moonlight / passing-time band sweeping across wall & window (s01) */}
+        {lightSweep > 0.005 && (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `linear-gradient(112deg, rgba(16,28,48,0) ${Math.round(lerp(8, 36, clamp(lightSweep)))}%, rgba(210,224,242,0.28) ${Math.round(lerp(24, 56, clamp(lightSweep)))}%, rgba(16,28,48,0.44) ${Math.round(lerp(42, 78, clamp(lightSweep)))}%, rgba(14,24,42,0.52) 100%)`,
+              opacity: clamp(Math.sin(clamp(lightSweep) * Math.PI * 0.85) * 0.95 + 0.15),
+            }}
+          />
+        )}
+        {/* Soft pale morning light sheen (s11) */}
+        {morningGlow > 0.005 && (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "radial-gradient(ellipse 68% 72% at 88% 36%, rgba(255,244,210,0.42) 0%, rgba(255,244,210,0.14) 55%, rgba(255,244,210,0) 100%)",
+              opacity: clamp(morningGlow),
+            }}
+          />
+        )}
+        {/* Grounded contact shadow under chair legs + man */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+        >
+          <ellipse cx={765} cy={1012} rx={245} ry={22} fill="#3C3129" opacity={0.18} />
+        </svg>
+        {/* Seated man cutout (subtle warm shadow hides any tiny edge fringe) */}
+        <Img
+          data-background="true"
+          src={manUrl}
+          style={{
+            position: "absolute",
+            left: ROOM.manX,
+            top: ROOM.manY,
+            width: ROOM.manW,
+            height: ROOM.manH,
+            objectFit: "contain",
+            filter:
+              nightWash > 0.05
+                ? `brightness(${lerp(1, 0.84, nightWash).toFixed(3)}) contrast(1.02) drop-shadow(0 0 2px rgba(60,49,41,0.38))`
+                : "drop-shadow(0 0 1.8px rgba(60,49,41,0.34))",
+          }}
+        />
+        {/* Internal translucent body overlays (neck ribbon, head glow, amber arc, thigh beads) */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", left: 0, top: 0, overflow: "visible", pointerEvents: "none" }}
+        >
+          {children}
+        </svg>
+      </div>
+
+      {/* Labels, timeline rail, and fixed HUD strictly outside camera transform */}
+      <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>{overlay}</div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// 2. OrganWorld (s02, s03, s04, s06_hold, s07, s08, s10)
+// ---------------------------------------------------------------------------
+export interface OrganWorldProps {
+  cameraScale?: number;
+  cameraFocusX?: number;
+  cameraFocusY?: number;
+  coolGround?: number; // 0 = warm cream (#F6EEDB->#E5D4B3), 1 = cool slate (#E8ECEF->#D6DFE4)
+  paperTint?: string; // optional subtle scene-mood wash (e.g. hypothetical parchment, dawn tint)
+  paperTintOpacity?: number;
+  showKidneys?: number; // 0..1 fade in behind liver (from s03 onward)
+  // Central 96 px blood lane sub-band fractions (always sum to 1.0 -> ALWAYS 96 px wide!)
+  amberBandFrac?: number; // 0..1 portion of lane filled amber (ketones)
+  newGlucoseBandFrac?: number; // 0..1 portion of teal band that is lighter "New glucose"
+  acidicWash?: number; // 0..1 s10 lane wash souring slate -> dusty muted rose
+  showOchreBrainBranch?: number; // 0..1 thin ochre branch curving fat->brain (s03)
+  showKidneyThreads?: number; // 0..1 slim teal threads rising from kidneys behind liver (s03+)
+  showFormerLaneGhost?: number; // 0..1 faint dashed outline showing former 96px teal width (s08)
+  muscleOpacity?: number; // 0..1 fade muscle inset cleanly during s03 magnified zoom
+  worldOpacity?: number; // optional fade for smooth cross-dissolves
+  children?: React.ReactNode; // SVG tokens, callouts, bars inside camera transform
+  overlay?: React.ReactNode; // Labels, timeline rail, counters outside camera transform
+}
+
+export const OrganWorld: React.FC<OrganWorldProps> = ({
+  cameraScale = 1,
+  cameraFocusX = 960,
+  cameraFocusY = 540,
+  coolGround = 0,
+  paperTint,
+  paperTintOpacity = 0,
+  showKidneys = 0,
+  amberBandFrac = 0,
+  newGlucoseBandFrac = 0,
+  acidicWash = 0,
+  showOchreBrainBranch = 0,
+  showKidneyThreads = 0,
+  showFormerLaneGhost = 0,
+  muscleOpacity = 1,
+  worldOpacity = 1,
+  children,
+  overlay,
+}) => {
+  const { mediaSrc } = useScene();
+  const bgTop = lerpColor(PALETTE.creamTop, PALETTE.coolTop, coolGround);
+  const bgBot = lerpColor(PALETTE.creamBot, PALETTE.coolBot, coolGround);
+
+  const laneBaseColor = lerpColor(PALETTE.laneBase, PALETTE.laneAcidic, acidicWash * 0.72);
+  const laneEdgeColor = lerpColor(PALETTE.laneBorder, "#7E474A", acidicWash * 0.78);
+
+  const aFrac = clamp(amberBandFrac);
+  const gFrac = 1 - aFrac;
+  const amberW = ORGAN.laneW * aFrac;
+  const tealW = ORGAN.laneW * gFrac;
+  const ngFrac = clamp(newGlucoseBandFrac);
+  const newGlucW = tealW * ngFrac;
+  const glycW = tealW - newGlucW;
+
+  const { laneX, laneW, laneTop, laneBot } = ORGAN;
+  const laneH = laneBot - laneTop;
+
+  // Clip IDs unique and deterministic
+  const brainClip = "organ-brain-clip";
+  const fatClip = "organ-fat-clip";
+  const muscleClip = "organ-muscle-clip";
+  const liverClip = "organ-liver-clip";
+
+  const liverUrl = mediaSrc("liver_silhouette.png") ?? "";
+  const brainUrl = mediaSrc("brain_cross_section.png") ?? "";
+  const fatUrl = mediaSrc("fat_inset.png") ?? "";
+  const muscleUrl = mediaSrc("muscle_inset.png") ?? "";
+  const kidneyRUrl = mediaSrc("kidney_right.png") ?? "";
+  const kidneyLUrl = mediaSrc("kidney_left.png") ?? "";
+
+  return (
+    <div
+      id="stemhop-stage"
+      style={{
+        position: "relative",
+        width: 1920,
+        height: 1080,
+        overflow: "hidden",
+        background: `linear-gradient(180deg, ${bgTop} 0%, ${bgBot} 100%)`,
+      }}
+    >
+      {/* Subtle watercolor paper texture vignette */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            coolGround > 0.5
+              ? "radial-gradient(ellipse 80% 75% at 50% 45%, rgba(255,255,255,0.22) 0%, rgba(160,175,188,0.12) 100%)"
+              : "radial-gradient(ellipse 80% 75% at 50% 45%, rgba(255,252,242,0.34) 0%, rgba(186,162,126,0.14) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+      {paperTint && paperTintOpacity > 0.005 && (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: paperTint,
+            opacity: clamp(paperTintOpacity),
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      {/* Camera-transformed Organ SVG Stage */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: worldOpacity,
+          transformOrigin: "0 0",
+          transform: cameraTransform(cameraScale, cameraFocusX, cameraFocusY),
+        }}
+      >
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+        >
+          <defs>
+            <clipPath id={brainClip}>
+              <circle cx={ORGAN.brainCx} cy={ORGAN.brainCy} r={ORGAN.brainR - 4} />
+            </clipPath>
+            <clipPath id={fatClip}>
+              <circle cx={ORGAN.fatCx} cy={ORGAN.fatCy} r={ORGAN.insetR - 6} />
+            </clipPath>
+            <clipPath id={muscleClip}>
+              <circle cx={ORGAN.muscleCx} cy={ORGAN.muscleCy} r={ORGAN.insetR - 6} />
+            </clipPath>
+            <clipPath id={liverClip}>
+              <path d={LIVER_CLIP_PATH_D} />
+            </clipPath>
+            <filter id="organ-edge-soft" x="-6%" y="-6%" width="112%" height="112%">
+              <feDropShadow dx="0" dy="0" stdDeviation="1.4" floodColor="#4A3E35" floodOpacity="0.28" />
+            </filter>
+          </defs>
+
+          {/* LAYER 1: Organ-to-organ translucent blood lanes (zero cut ends!) */}
+          <g>
+            {/* Left side lane: fat_inset -> torso/liver */}
+            <path
+              d={`M ${ORGAN.fatCx + 120} ${ORGAN.fatCy + 16} C 640 ${ORGAN.fatCy + 35}, 740 695, ${ORGAN.liverRightTipX + 20} 695`}
+              fill="none"
+              stroke={laneBaseColor}
+              strokeWidth={44}
+              strokeLinecap="round"
+              opacity={0.78}
+            />
+            <path
+              d={`M ${ORGAN.fatCx + 120} ${ORGAN.fatCy + 16} C 640 ${ORGAN.fatCy + 35}, 740 695, ${ORGAN.liverRightTipX + 20} 695`}
+              fill="none"
+              stroke={laneEdgeColor}
+              strokeWidth={46}
+              strokeLinecap="round"
+              opacity={0.22}
+            />
+            {/* Lower curved lane: fat_inset -> muscle_inset (behind torso) */}
+            <path
+              d={`M ${ORGAN.fatCx + 100} ${ORGAN.fatCy + 112} C 690 885, 1230 885, ${ORGAN.muscleCx - 100} ${ORGAN.muscleCy + 112}`}
+              fill="none"
+              stroke={laneBaseColor}
+              strokeWidth={30}
+              strokeLinecap="round"
+              opacity={0.55}
+            />
+            {/* Right side lane: muscle_inset -> torso/liver */}
+            <path
+              d={`M ${ORGAN.muscleCx - 120} ${ORGAN.muscleCy + 16} C 1280 ${ORGAN.muscleCy + 35}, 1160 662, ${ORGAN.liverLeftTipX - 30} 662`}
+              fill="none"
+              stroke={laneBaseColor}
+              strokeWidth={44}
+              strokeLinecap="round"
+              opacity={0.78}
+            />
+            {/* Subtle ochre branch curving fat_inset -> brain ring (s03 minor brain energy) */}
+            {showOchreBrainBranch > 0.01 && (
+              <path
+                d={`M ${ORGAN.fatCx + 70} ${ORGAN.fatCy - 140} C 500 350, 710 260, ${ORGAN.brainCx - ORGAN.brainR + 12} ${ORGAN.brainCy + 36}`}
+                fill="none"
+                stroke={PALETTE.fattyAcid}
+                strokeWidth={7}
+                strokeLinecap="round"
+                opacity={0.48 * showOchreBrainBranch}
+              />
+            )}
+          </g>
+
+          {/* LAYER 2: Torso silhouette drawn behind kidneys & liver */}
+          <SvgImg
+            href={liverUrl}
+            x={ORGAN.torsoX}
+            y={ORGAN.torsoY}
+            width={ORGAN.torsoW}
+            height={ORGAN.torsoH}
+            opacity={0.94}
+            filter="url(#organ-edge-soft)"
+          />
+
+          {/* Kidneys BEHIND liver lobes (fade in from s03 onward) */}
+          {showKidneys > 0.01 && (
+            <g opacity={showKidneys}>
+              {/* Slim teal glucose threads rising behind liver into central lane */}
+              {showKidneyThreads > 0.01 && (
+                <g opacity={0.85 * showKidneyThreads}>
+                  <path
+                    d={`M ${ORGAN.kidneyRight.cx + 18} ${ORGAN.kidneyRight.cy - 22} C ${ORGAN.kidneyRight.cx + 26} 660, 938 640, 944 590`}
+                    fill="none"
+                    stroke={PALETTE.glucose}
+                    strokeWidth={8}
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d={`M ${ORGAN.kidneyLeft.cx - 18} ${ORGAN.kidneyLeft.cy - 22} C ${ORGAN.kidneyLeft.cx - 26} 650, 982 630, 976 590`}
+                    fill="none"
+                    stroke={PALETTE.glucose}
+                    strokeWidth={8}
+                    strokeLinecap="round"
+                  />
+                </g>
+              )}
+              <SvgImg
+                href={kidneyRUrl}
+                x={ORGAN.kidneyRight.cx - ORGAN.kidneyRight.w / 2}
+                y={ORGAN.kidneyRight.cy - ORGAN.kidneyRight.h / 2}
+                width={ORGAN.kidneyRight.w}
+                height={ORGAN.kidneyRight.h}
+              />
+              <SvgImg
+                href={kidneyLUrl}
+                x={ORGAN.kidneyLeft.cx - ORGAN.kidneyLeft.w / 2}
+                y={ORGAN.kidneyLeft.cy - ORGAN.kidneyLeft.h / 2}
+                width={ORGAN.kidneyLeft.w}
+                height={ORGAN.kidneyLeft.h}
+              />
+            </g>
+          )}
+
+          {/* LAYER 3: Exact opaque reddish-brown LIVER contour re-composited ON TOP of kidneys */}
+          <g clipPath={`url(#${liverClip})`}>
+            <SvgImg
+              href={liverUrl}
+              x={ORGAN.torsoX}
+              y={ORGAN.torsoY}
+              width={ORGAN.torsoW}
+              height={ORGAN.torsoH}
+            />
+          </g>
+
+          {/* CENTRAL BRAIN FUEL LANE (ALWAYS 96 px WIDE — drawn above upper torso chest/neck, emerging cleanly from liver region into brain ring!) */}
+          <g>
+            {/* Soft backing wash so lane reads unmistakably from liver straight up to brain */}
+            <rect
+              x={laneX}
+              y={laneTop}
+              width={laneW}
+              height={laneH}
+              rx={0}
+              fill={laneBaseColor}
+              fillOpacity={0.86}
+            />
+            {/* Sub-band 1: Amber ketone stream (left side of 96 px lane when ketones surge) */}
+            {amberW > 0.5 && (
+              <rect
+                x={laneX}
+                y={laneTop}
+                width={amberW}
+                height={laneH}
+                fill={PALETTE.ketone}
+                fillOpacity={0.56}
+              />
+            )}
+            {/* Sub-band 2: Glycogen teal sub-stream (deeper teal for unmistakable contrast) */}
+            {glycW > 0.5 && (
+              <rect
+                x={laneX + amberW}
+                y={laneTop}
+                width={glycW}
+                height={laneH}
+                fill="#1D666A"
+                fillOpacity={0.56}
+              />
+            )}
+            {/* Sub-band 3: Lighter New glucose sub-stream */}
+            {newGlucW > 0.5 && (
+              <rect
+                x={laneX + amberW + glycW}
+                y={laneTop}
+                width={newGlucW}
+                height={laneH}
+                fill="#73CACD"
+                fillOpacity={0.68}
+              />
+            )}
+            {/* Subtle acidic dusty-rose tint wash in s10 */}
+            {acidicWash > 0.01 && (
+              <rect
+                x={laneX}
+                y={laneTop}
+                width={laneW}
+                height={laneH}
+                fill={PALETTE.laneAcidic}
+                fillOpacity={0.36 * acidicWash}
+              />
+            )}
+            {/* Crisp lane border lines */}
+            <line x1={laneX} y1={laneTop} x2={laneX} y2={laneBot} stroke={laneEdgeColor} strokeWidth={2.6} />
+            <line x1={laneX + laneW} y1={laneTop} x2={laneX + laneW} y2={laneBot} stroke={laneEdgeColor} strokeWidth={2.6} />
+            {/* Crisp divider between glycogen & new glucose sub-streams */}
+            {glycW > 4 && newGlucW > 4 && (
+              <line
+                x1={laneX + amberW + glycW}
+                y1={laneTop}
+                x2={laneX + amberW + glycW}
+                y2={laneBot}
+                stroke="#FAF5E8"
+                strokeWidth={2.4}
+                opacity={0.78}
+              />
+            )}
+            {/* Thin divider between amber & teal sub-bands when split */}
+            {amberW > 4 && tealW > 4 && (
+              <line
+                x1={laneX + amberW}
+                y1={laneTop}
+                x2={laneX + amberW}
+                y2={laneBot}
+                stroke={PALETTE.sepia}
+                strokeWidth={2.0}
+                strokeDasharray="6 5"
+                opacity={0.62}
+              />
+            )}
+            {/* Translucent ghost showing former 96px full-teal width (s08 "down from 120") */}
+            {showFormerLaneGhost > 0.01 && (
+              <g opacity={showFormerLaneGhost}>
+                <rect
+                  x={laneX}
+                  y={laneTop + 3}
+                  width={laneW}
+                  height={laneH - 6}
+                  fill="#2F7D80"
+                  fillOpacity={0.34}
+                  stroke="#184C4F"
+                  strokeWidth={3.5}
+                  strokeDasharray="10 7"
+                />
+              </g>
+            )}
+          </g>
+
+          {/* LAYER 4: Matching ivory-rimmed organ circles (clean clip removes any fringes) */}
+          {/* Brain cross-section ring directly above neck */}
+          <g>
+            <circle cx={ORGAN.brainCx} cy={ORGAN.brainCy} r={ORGAN.brainR + 2} fill={PALETTE.ivoryRim} stroke={PALETTE.sepia} strokeWidth={3} />
+            <g clipPath={`url(#${brainClip})`}>
+              <rect x={ORGAN.brainCx - ORGAN.brainR} y={ORGAN.brainCy - ORGAN.brainR} width={ORGAN.brainR * 2} height={ORGAN.brainR * 2} fill="#EFE6D3" />
+              <SvgImg
+                href={brainUrl}
+                x={ORGAN.brainCx - 114}
+                y={ORGAN.brainCy - 98}
+                width={228}
+                height={199}
+              />
+            </g>
+            <circle cx={ORGAN.brainCx} cy={ORGAN.brainCy} r={ORGAN.brainR - 4} fill="none" stroke={PALETTE.sepia} strokeWidth={1.8} strokeOpacity={0.55} />
+          </g>
+
+          {/* Fat inset (left, exact matching rim & diameter) */}
+          <g>
+            <circle cx={ORGAN.fatCx} cy={ORGAN.fatCy} r={ORGAN.insetR + 2} fill={PALETTE.ivoryRim} stroke={PALETTE.sepia} strokeWidth={3} />
+            <g clipPath={`url(#${fatClip})`}>
+              <SvgImg
+                href={fatUrl}
+                x={ORGAN.fatCx - ORGAN.insetR}
+                y={ORGAN.fatCy - ORGAN.insetR}
+                width={ORGAN.insetR * 2}
+                height={ORGAN.insetR * 2}
+              />
+            </g>
+            <circle cx={ORGAN.fatCx} cy={ORGAN.fatCy} r={ORGAN.insetR - 6} fill="none" stroke={PALETTE.sepia} strokeWidth={1.6} strokeOpacity={0.45} />
+          </g>
+
+          {/* Muscle inset (right, exact matching rim & diameter) */}
+          <g opacity={muscleOpacity}>
+            <circle cx={ORGAN.muscleCx} cy={ORGAN.muscleCy} r={ORGAN.insetR + 2} fill={PALETTE.ivoryRim} stroke={PALETTE.sepia} strokeWidth={3} />
+            <g clipPath={`url(#${muscleClip})`}>
+              <SvgImg
+                href={muscleUrl}
+                x={ORGAN.muscleCx - ORGAN.insetR}
+                y={ORGAN.muscleCy - ORGAN.insetR}
+                width={ORGAN.insetR * 2}
+                height={ORGAN.insetR * 2}
+              />
+            </g>
+            <circle cx={ORGAN.muscleCx} cy={ORGAN.muscleCy} r={ORGAN.insetR - 6} fill="none" stroke={PALETTE.sepia} strokeWidth={1.6} strokeOpacity={0.45} />
+          </g>
+
+          {/* LAYER 5: Animated scene tokens, bars, callouts, glucose dots, choice paths */}
+          {children}
+        </svg>
+      </div>
+
+      {/* LAYER 6: Timeline rail, labels, leader lines, counters (OUTSIDE camera transform) */}
+      <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>{overlay}</div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// 3. CellWorld (s05, s09) — liver_cell_mito.jpg + textbook mitochondrion oval
+// ---------------------------------------------------------------------------
+
+/** Plain textbook mitochondrion oval with folded inner cristae line (unlabelled structure matching painting) */
+export const TextbookMitochondrion: React.FC<{
+  cx?: number;
+  cy?: number;
+  rx?: number;
+  ry?: number;
+  opacity?: number;
+}> = ({
+  cx = CELL.mitoCx,
+  cy = CELL.mitoCy,
+  rx = CELL.mitoRx,
+  ry = CELL.mitoRy,
+  opacity = 1,
+}) => {
+  // Smooth continuous inner membrane with gentle textbook cristae folds around the perimeter,
+  // leaving a wide quiet open matrix in the middle for the Burning loop & tokens!
+  const pts: string[] = [];
+  const N = 120;
+  for (let i = 0; i <= N; i++) {
+    const theta = (i / N) * Math.PI * 2;
+    // Gentle inward cristae folds around the oval (avoid deepest folds right at exit/entry)
+    const foldZone = Math.pow(Math.abs(Math.sin(theta * 2)), 0.7);
+    const wave = Math.sin(theta * 14) * 0.5 + 0.5;
+    // Suppress inward folds sharply around right side (theta~0) so exit feels open & clear
+    const exitOpen = Math.pow(Math.sin(theta / 2), 2);
+    const cristaeDepth = 18 + 30 * wave * foldZone * (0.28 + 0.72 * exitOpen);
+    const rxi = rx - 18 - cristaeDepth;
+    const ryi = ry - 18 - cristaeDepth * 0.78;
+    const px = cx + Math.cos(theta) * rxi;
+    const py = cy + Math.sin(theta) * ryi;
+    pts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+  }
+  const innerPath = pts.join(" ") + " Z";
+
+  return (
+    <g opacity={opacity}>
+      {/* Soft watercolor grounding shadow under organelle */}
+      <ellipse cx={cx + 6} cy={cy + 8} rx={rx + 4} ry={ry + 4} fill="#5C442B" opacity={0.14} />
+      {/* Outer membrane */}
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill={PALETTE.mitoOuterFill}
+        stroke={PALETTE.sepia}
+        strokeWidth={4}
+      />
+      {/* Intermembrane warm ochre rim wash */}
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx - 7}
+        ry={ry - 7}
+        fill="none"
+        stroke={PALETTE.mitoOuter}
+        strokeWidth={8}
+        opacity={0.45}
+      />
+      {/* Folded inner membrane + wide open matrix */}
+      <path
+        d={innerPath}
+        fill={PALETTE.mitoMatrix}
+        stroke={PALETTE.mitoInner}
+        strokeWidth={5}
+        strokeLinejoin="round"
+      />
+      <path
+        d={innerPath}
+        fill="none"
+        stroke={PALETTE.sepia}
+        strokeWidth={2}
+        strokeLinejoin="round"
+        opacity={0.65}
+      />
+    </g>
+  );
+};
+
+export const CellWorld: React.FC<{
+  cameraScale?: number;
+  cameraFocusX?: number;
+  cameraFocusY?: number;
+  panX?: number; // extra horizontal shift (s09 shifts left to reveal vessel branches + brain & heart!)
+  showOrgansRight?: number; // 0..1 s09 vessel branches -> brain_cross_section & heart cutouts
+  vesselAmber?: number; // 0..1 warm amber export tide inside right-hand blood vessel (s09)
+  mitoTint?: number; // 0..1 subtle cool slate tint on mitochondrion matrix when SCOT is absent
+  children?: React.ReactNode; // SVG tokens inside cell/camera coords
+  overlay?: React.ReactNode; // Labels & timeline rail OUTSIDE camera transform
+}> = ({
+  cameraScale = 1,
+  cameraFocusX = 960,
+  cameraFocusY = 540,
+  panX = 0,
+  showOrgansRight = 0,
+  vesselAmber = 0,
+  mitoTint = 0,
+  children,
+  overlay,
+}) => {
+  const { mediaSrc } = useScene();
+  const cellUrl = mediaSrc("liver_cell_mito.jpg") ?? "";
+  const brainUrl = mediaSrc("brain_cross_section.png") ?? "";
+  const heartUrl = mediaSrc("heart.png") ?? "";
+  const brainSmallClip = "cell-s09-brain-clip";
+
+  return (
+    <div
+      id="stemhop-stage"
+      style={{
+        position: "relative",
+        width: 1920,
+        height: 1080,
+        overflow: "hidden",
+        background: `linear-gradient(180deg, ${PALETTE.creamTop} 0%, ${PALETTE.creamBot} 100%)`,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: `translate(${panX.toFixed(1)}px, 0px) ${cameraTransform(cameraScale, cameraFocusX, cameraFocusY)}`,
+        }}
+      >
+        <Img
+          data-background="true"
+          src={cellUrl}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            objectFit: "cover",
+          }}
+        />
+        <svg
+          width={2400}
+          height={1080}
+          viewBox="0 0 2400 1080"
+          style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+        >
+          <defs>
+            <clipPath id={brainSmallClip}>
+              <circle cx={2090} cy={325} r={86} />
+            </clipPath>
+          </defs>
+          {/* Seamless cream right panel sitting cleanly at x=1920 behind/beside vessel (never overlapping vessel or droplets!) */}
+          <defs>
+            <linearGradient id="s09-right-panel-bg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={PALETTE.creamTop} />
+              <stop offset="100%" stopColor={PALETTE.creamBot} />
+            </linearGradient>
+          </defs>
+          <rect x={1920} y={0} width={560} height={1080} fill="url(#s09-right-panel-bg)" />
+          <line x1={1920} y1={0} x2={1920} y2={1080} stroke={PALETTE.sepia} strokeWidth={2.5} opacity={0.28} />
+
+          {/* Textbook mitochondrion oval (plain oval + folded inner line, unlabelled) */}
+          <TextbookMitochondrion />
+          {mitoTint > 0.01 && (
+            <ellipse
+              cx={CELL.mitoCx}
+              cy={CELL.mitoCy}
+              rx={CELL.mitoRx - 20}
+              ry={CELL.mitoRy - 20}
+              fill="#5D7486"
+              opacity={0.18 * clamp(mitoTint)}
+            />
+          )}
+          {/* Amber export tide rising inside the right-hand blood vessel column as ketones leave liver */}
+          {vesselAmber > 0.01 && (
+            <rect
+              x={CELL.vesselLeftX + 4}
+              y={Math.round(lerp(1080, 0, clamp(vesselAmber)))}
+              width={CELL.vesselRightX - CELL.vesselLeftX - 4}
+              height={Math.round(lerp(0, 1080, clamp(vesselAmber)))}
+              fill={PALETTE.ketone}
+              fillOpacity={0.34}
+            />
+          )}
+
+          {/* s09 vessel branches exiting right from cell blood vessel into brain & heart */}
+          {showOrgansRight > 0.01 && (
+            <g opacity={showOrgansRight}>
+              {/* Upper branch -> brain ring (x: 1850..2020) */}
+              <path
+                d="M 1848 510 C 1920 510, 1945 340, 2022 330"
+                fill="none"
+                stroke={PALETTE.vesselCell}
+                strokeWidth={34}
+                strokeLinecap="round"
+                opacity={0.78}
+              />
+              <path
+                d="M 1848 510 C 1920 510, 1945 340, 2022 330"
+                fill="none"
+                stroke="#3A4B5C"
+                strokeWidth={36}
+                strokeLinecap="round"
+                opacity={0.18}
+              />
+              {/* Lower branch -> heart (x: 1850..2020) */}
+              <path
+                d="M 1848 580 C 1920 580, 1950 745, 2020 745"
+                fill="none"
+                stroke={PALETTE.vesselCell}
+                strokeWidth={34}
+                strokeLinecap="round"
+                opacity={0.78}
+              />
+              {/* Brain cutout inside ivory-rimmed circle (diameter ~180 px) */}
+              <circle cx={2090} cy={325} r={92} fill={PALETTE.ivoryRim} stroke={PALETTE.sepia} strokeWidth={2.8} />
+              <g clipPath={`url(#${brainSmallClip})`}>
+                <rect x={2000} y={235} width={180} height={180} fill="#EFE6D3" />
+                <SvgImg href={brainUrl} x={2006} y={251} width={168} height={147} />
+              </g>
+              {/* Heart cutout (with 3rd short aortic arch branch stub matching painted style!) */}
+              <g transform="translate(2020 650)">
+                {/* Matching third aortic arch branch stub sitting clearly on arch slope (per runner note) */}
+                <path
+                  d="M 88 28 L 93 6 C 96 3, 106 4, 107 8 L 100 32 Z"
+                  fill="#C8755E"
+                  stroke={PALETTE.sepia}
+                  strokeWidth={2}
+                  strokeLinejoin="round"
+                />
+                <ellipse cx={100} cy={6.5} rx={7} ry={2.5} transform="rotate(14 100 6.5)" fill="#8E4D3E" stroke={PALETTE.sepia} strokeWidth={1.3} />
+                <SvgImg href={heartUrl} x={0} y={0} width={144} height={194} />
+              </g>
+            </g>
+          )}
+
+          {/* Scene-specific SVG tokens (fatty acids, twin beads, carriers, ketones, No SCOT dock) */}
+          {children}
+        </svg>
+      </div>
+
+      {/* Labels & timeline rail OUTSIDE camera transform */}
+      <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>{overlay}</div>
+    </div>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  CELL,
+  ORGAN,
+  PALETTE,
+  ROOM,
+  cubicPt,
+  lerpColor,
+  quadPt,
+  seeded,
+  segT,
+} from "./palette";
+import {
+  AminoPill,
+  BloodGlucoseBar,
+  BodyProteinBar,
+  BrainEnergyBar,
+  BrainGlucoseDots,
+  CarrierBeads,
+  Co2Ring,
+  CounterReadout,
+  FattyAcidRibbon,
+  GLYCOGEN_NODES,
+  GlucoseHex,
+  GlycerolBackbone,
+  GlycogenChain,
+  InsulinPill,
+  KetoneDroplet,
+  SceneLabel,
+  TimelineRail,
+  TripleBead,
+  TwinBead,
+} from "./tokens";
+import { CellWorld, OrganWorld, RoomWorld } from "./worlds";
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+const laneX = (frac: number) => ORGAN.laneX + ORGAN.laneW * clamp(frac);
+
+// ---------------------------------------------------------------------------
+// s01 — Hook (10.2 s)
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, fps, at, durationInFrames } = useScene();
+  const fNight = at("night falls");
+  const fFuel = at("needs fuel every second");
+  const fWeeks = at("no food comes for weeks");
+  const fWithout = at("without using itself up");
+
+  // Camera: gentle opening settle 1.00 -> 1.03, then calm push in 1.03 -> 1.14 toward head/torso
+  const openSettle = lerp(1.0, 1.03, segT(frame, 0, Math.round(1.4 * fps), "out"));
+  const endPush = segT(frame, fWithout + Math.round(0.4 * fps), durationInFrames - 1, "inout");
+  const camScale = lerp(openSettle, 1.14, endPush);
+  const camFx = lerp(960, 740, endPush);
+  const camFy = lerp(540, 445, endPush);
+
+  // Night slate-blue wash deepens steadily in two beats: dusk on "night falls", deep night through "weeks"
+  const nightWash =
+    lerp(0.0, 0.56, segT(frame, fNight, fNight + Math.round(1.6 * fps), "inout")) +
+    lerp(0.0, 0.44, segT(frame, fFuel + Math.round(0.4 * fps), fWeeks + Math.round(1.8 * fps), "inout"));
+  // Slow cool passing-time light shaft crosses the window & wall as "no food comes for weeks"
+  const lightSweep = segT(frame, fFuel + Math.round(0.6 * fps), durationInFrames - 8, "inout");
+  // Pale teal ribbon lights and rises inside neck into head on "needs fuel every second"
+  const ribbonOp = fadeIn(frame, fFuel, 14);
+  const ribbonDraw = segT(frame, fFuel, fFuel + 34, "out");
+  // Soft inner head/brain teal fill continues blossoming gently after ribbon arrives
+  const headFillT = segT(frame, fFuel + 12, fWeeks + 24, "inout");
+  // Subtle ochre belly reserve glow hints where body fuel lies when "no food comes for weeks"
+  const bellyGlowOp = fadeIn(frame, fWeeks - 4, 24) * lerp(0.58, 0.85, segT(frame, fWeeks, fWithout, "inout"));
+  // Timeline marker nudges gently rightward from Day 0 on "no food comes for weeks"
+  const markerT = lerp(0.0, 0.24, segT(frame, fWeeks, fWithout, "inout"));
+  // Muscle thigh highlight & two rising brick-red beads lifting straight upward from thigh highlight
+  const muscleGlowOp = fadeIn(frame, fWithout - 18, 22);
+  const beadT = segT(frame, fWithout - 10, durationInFrames - 6, "out");
+  const beadOp = fadeIn(frame, fWithout - 12, 12);
+
+  const thighBeads = [0, 1].map((i) => {
+    const startX = ROOM.thighX + (i === 0 ? -12 : 22);
+    const startY = ROOM.thighY + (i === 0 ? -2 : 4);
+    const rise = lerp(18, i === 0 ? 118 : 88, beadT);
+    const sway = (i === 0 ? -14 : -4) * beadT;
+    return [startX + sway, startY - rise] as const;
+  });
+
+  // Continuous gentle rising pulses along the teal neck ribbon
+  const pulses = [0, 1, 2].map((i) => {
+    const raw = ((frame - fFuel) / 56 + i / 3) % 1;
+    const t = clamp(raw);
+    return {
+      x: lerp(ROOM.bellyX - 12, ROOM.headCx - 2, t),
+      y: lerp(ROOM.bellyY - 20, ROOM.headCy + 14, t),
+      op: frame >= fFuel ? Math.sin(t * Math.PI) * 0.85 : 0,
+    };
+  });
+
+  const labelOp = fadeIn(frame, 10, 10);
+  const labelColor = lerpColor(PALETTE.ink, "#F4EEE0", clamp(nightWash) * 0.9);
+  const labelHalo = nightWash > 0.32 ? "rgba(22, 34, 52, 0.78)" : "rgba(246, 238, 219, 0.85)";
+
+  return (
+    <RoomWorld
+      cameraScale={camScale}
+      cameraFocusX={camFx}
+      cameraFocusY={camFy}
+      nightWash={nightWash}
+      lightSweep={lightSweep}
+      overlay={
+        <>
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0 }}>
+            <TimelineRail markerT={markerT} opacity={fadeIn(frame, 2, 10)} />
+          </svg>
+          <SceneLabel
+            text="Day 0"
+            x={240}
+            y={108}
+            opacity={labelOp}
+            color={labelColor}
+            halo={labelHalo}
+            fixedNumber="starting day anchor on timeline"
+          />
+          <SceneLabel
+            text="Empty bowl"
+            x={1240}
+            y={640}
+            align="center"
+            opacity={fadeOut(frame, fWithout, 14) * labelOp}
+            color="#FAF5E8"
+            halo="rgba(26, 30, 34, 0.78)"
+            leader={{
+              x1: 1365,
+              y1: 682,
+              x2: ROOM.bowlRimLeftX + 18,
+              y2: ROOM.bowlRimY,
+              color: "#FAF5E8",
+              outline: "rgba(26, 30, 34, 0.62)",
+            }}
+          />
+        </>
+      }
+    >
+      {/* Translucent teal fuel ribbon rising inside man's torso/neck into head */}
+      {ribbonOp > 0.01 && (
+        <g opacity={ribbonOp}>
+          <path
+            d={`M ${ROOM.bellyX - 14} ${ROOM.bellyY - 10} C ${ROOM.bellyX - 24} 460, ${ROOM.neckX - 8} 400, ${ROOM.headCx - 6} ${ROOM.headCy + 16}`}
+            fill="none"
+            stroke={PALETTE.glucoseLight}
+            strokeWidth={18}
+            strokeLinecap="round"
+            strokeOpacity={0.38}
+            strokeDasharray={320}
+            strokeDashoffset={320 * (1 - ribbonDraw)}
+          />
+          <path
+            d={`M ${ROOM.bellyX - 14} ${ROOM.bellyY - 10} C ${ROOM.bellyX - 24} 460, ${ROOM.neckX - 8} 400, ${ROOM.headCx - 6} ${ROOM.headCy + 16}`}
+            fill="none"
+            stroke={PALETTE.glucose}
+            strokeWidth={7}
+            strokeLinecap="round"
+            strokeOpacity={0.78}
+            strokeDasharray={320}
+            strokeDashoffset={320 * (1 - ribbonDraw)}
+          />
+          {/* Calm head glow (teal) */}
+          <ellipse
+            cx={ROOM.headCx - 4}
+            cy={ROOM.headCy}
+            rx={lerp(34, 54, headFillT)}
+            ry={lerp(28, 46, headFillT)}
+            fill={PALETTE.glucoseLight}
+            opacity={lerp(0.38, 0.62, headFillT) * ribbonDraw}
+          />
+          {pulses.map((p, i) => (
+            <circle key={i} cx={p.x} cy={p.y} r={5.5} fill="#E5F7F7" opacity={p.op} />
+          ))}
+        </g>
+      )}
+      {/* Subtle warm ochre belly/fat glow as "no food comes for weeks" */}
+      {bellyGlowOp > 0.01 && (
+        <ellipse
+          cx={ROOM.bellyX - 6}
+          cy={ROOM.bellyY + 12}
+          rx={lerp(24, 58, segT(frame, fWeeks - 4, fWithout, "out"))}
+          ry={lerp(18, 44, segT(frame, fWeeks - 4, fWithout, "out"))}
+          fill={PALETTE.fattyAcid}
+          opacity={0.44 * bellyGlowOp}
+        />
+      )}
+      {/* Muscle highlight + brick-red amino beads rising from thigh on "without using itself up" */}
+      {muscleGlowOp > 0.01 && (
+        <ellipse
+          cx={ROOM.thighX + 8}
+          cy={ROOM.thighY + 2}
+          rx={lerp(22, 68, segT(frame, fWithout - 18, durationInFrames - 6, "out"))}
+          ry={lerp(14, 34, segT(frame, fWithout - 18, durationInFrames - 6, "out"))}
+          fill={PALETTE.protein}
+          opacity={0.42 * muscleGlowOp}
+        />
+      )}
+      {beadOp > 0.01 && (
+        <g opacity={beadOp}>
+          {thighBeads.map((pt, i) => (
+            <AminoPill key={`s1a-${i}`} x={pt[0]} y={pt[1]} scale={1.48} angleDeg={i === 0 ? -12 : -6} />
+          ))}
+        </g>
+      )}
+    </RoomWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — shared BrandTitle (2.4 s)
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Glycogen to new glucose (19.675 s)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, fps, at, durationInFrames } = useScene();
+  const fIns = at("insulin helps muscle");
+  const fSlow = at("slows fat breakdown");
+  const fInsFall = at("As insulin falls");
+  const fGlyc = at("releases glucose from glycogen");
+  const fSugar = at("its sugar store");
+  const fMorn = at("By morning");
+  const fEqual = at("as much glucose");
+  const fTwoDays = at("Within two days");
+  const fSpent = at("glycogen is mostly spent");
+
+  // Timeline marker moves Day 0 -> Day 2
+  const markerT = lerp(0.0, 0.36, segT(frame, 0, fTwoDays + 30, "inout"));
+
+  // Insulin solid after meal -> dims smoothly to 45% opacity (stays visible!)
+  const insOp = fadeIn(frame, fIns - 4, 12) * lerp(1.0, 0.45, segT(frame, fInsFall, fInsFall + 28, "inout"));
+
+  // New glucose stream share inside the 96 px lane: 0 -> 0.5 by morning -> 0.88 by Day 2
+  const newGlucBandFrac =
+    frame < fMorn
+      ? 0
+      : frame < fTwoDays
+        ? lerp(0.15, 0.5, segT(frame, fMorn, fEqual + 26, "inout"))
+        : lerp(0.5, 0.88, segT(frame, fTwoDays - 10, fSpent + 12, "inout"));
+
+  // Subtle passing-time paper light shift (warm post-meal -> cool dawn -> soft Day 2 cream)
+  const dawnShift =
+    frame < fMorn
+      ? segT(frame, fInsFall, fMorn, "inout") * 0.14
+      : lerp(0.14, 0.0, segT(frame, fMorn, fTwoDays, "inout"));
+  // Soft inner liver glycogen reservoir highlight that visibly depletes with the glycogen chain
+  const liverGlowT = segT(frame, fGlyc, fSpent + 14, "inout");
+  // Kidneys gently begin fading in behind liver in the final ~1.8 s so s03 opens seamlessly
+  const kidneyPrep = segT(frame, fTwoDays + 18, durationInFrames - 1, "inout");
+
+  // Glycogen chain inside liver unzips cleanly from outer tips inward (1.0 -> 0.14 stub)
+  const glycRemaining =
+    frame < fGlyc
+      ? 1.0
+      : frame < fSugar
+        ? lerp(1.0, 0.72, segT(frame, fGlyc, fSugar, "inout"))
+        : frame < fMorn
+          ? lerp(0.72, 0.48, segT(frame, fSugar, fMorn + 20, "inout"))
+          : lerp(0.48, 0.14, segT(frame, fTwoDays - 12, fSpent + 16, "inout"));
+
+  // Fatty acids leaving fat_inset: slow down on "slows fat breakdown" (keep 1 stray chain!)
+  const faSlow = segT(frame, fSlow, fSlow + 25, "inout");
+  // Fresh wave of fatty acids resumes gently as fasting deepens from Day 1 to Day 2
+  const faWaveT = segT(frame, fEqual, durationInFrames - 6, "inout");
+
+  // Frame-1 already moving: 3 teal hexagons gliding upward in central lane
+  const laneHexes = [0, 1, 2, 3, 4, 5].map((i) => {
+    const t = ((frame / 68) + i / 6) % 1;
+    const isNew = newGlucBandFrac > 0.1 && i % 2 === 1;
+    const xPos =
+      newGlucBandFrac > 0.75
+        ? i === 0
+          ? laneX(0.14)
+          : laneX(0.35 + (i % 3) * 0.25)
+        : newGlucBandFrac > 0.1
+          ? isNew
+            ? laneX(0.73)
+            : laneX(0.28)
+          : laneX(0.3 + (i % 3) * 0.2);
+    return {
+      x: xPos,
+      y: lerp(ORGAN.laneBot - 24, ORGAN.laneTop + 12, t),
+      fill: isNew || (newGlucBandFrac > 0.75 && i > 0) ? PALETTE.glucoseLight : PALETTE.glucose,
+      op: Math.min(1, t * 5, (1 - t) * 5),
+    };
+  });
+
+  // Insulin-guided glucose into muscle & fat
+  const insT = segT(frame, fIns, fIns + 66, "inout");
+  const insOpHex = fadeWindow(frame, fIns, fInsFall + 12, 8, 16);
+
+  // Brick-red amino-acid beads detaching from muscle_inset toward liver from "By morning"
+  const m1T = segT(frame, fMorn + 8, fEqual + 40, "inout");
+  const m2T = segT(frame, fTwoDays - 6, durationInFrames - 4, "inout");
+  // Clear dusk->Day 2 light progress on the paper backdrop
+  const s02PaperTint = `linear-gradient(180deg, rgba(168,188,204,${(dawnShift + 0.06 * segT(frame, fEqual, durationInFrames - 1)).toFixed(3)}) 0%, rgba(214,198,166,0.0) 100%)`;
+
+  // Freed glycogen cluster breaking off at "its sugar store"
+  const freedT = segT(frame, fSugar, fSugar + 48, "inout");
+  const freedOp = fadeWindow(frame, fSugar - 2, fSugar + 52, 6, 12);
+  // Second wave of freed glycogen hexagons emptying upward as glycogen becomes mostly spent
+  const lateFreedT = segT(frame, fEqual + 10, fSpent + 18, "inout");
+  const lateFreedOp = fadeWindow(frame, fEqual + 6, fSpent + 24, 10, 12);
+
+  // Fatty acids from fat (pull back to 1 stray after "slows fat breakdown")
+  const fa1 = quadPt(((frame / 90) % 1), ORGAN.fatCx + 135, ORGAN.fatCy + 10, 660, 650, ORGAN.liverRightTipX + 20, 690);
+  const fa2 = quadPt(((frame / 90 + 0.45) % 1), ORGAN.fatCx + 135, ORGAN.fatCy + 35, 650, 740, 820, 780);
+
+  return (
+    <OrganWorld
+      newGlucoseBandFrac={newGlucBandFrac}
+      showKidneys={kidneyPrep}
+      showKidneyThreads={kidneyPrep}
+      paperTint={s02PaperTint}
+      paperTintOpacity={1}
+      overlay={
+        <>
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0 }}>
+            <TimelineRail markerT={markerT} />
+          </svg>
+          <SceneLabel
+            text="Day 0 to 2"
+            x={240}
+            y={108}
+            opacity={fadeIn(frame, 0, 8)}
+            fixedNumber="fasting day range on timeline"
+          />
+          <SceneLabel
+            text="Insulin"
+            x={ORGAN.insulinCx}
+            y={420}
+            align="center"
+            opacity={fadeIn(frame, fIns, 10) * lerp(1, 0.58, segT(frame, fInsFall, fInsFall + 28))}
+            leader={{ x1: ORGAN.insulinCx, y1: 472, x2: ORGAN.insulinCx, y2: ORGAN.insulinCy - 20, dot: false }}
+          />
+          <SceneLabel
+            text="Glycogen"
+            x={692}
+            y={366}
+            align="right"
+            opacity={fadeIn(frame, fGlyc, 10)}
+            leader={{ x1: 702, y1: 400, x2: 882, y2: 658 }}
+          />
+          <SceneLabel
+            text="New glucose"
+            x={1060}
+            y={284}
+            opacity={fadeIn(frame, fMorn, 10)}
+            leader={{ x1: 1050, y1: 310, x2: 992, y2: 392 }}
+          />
+        </>
+      }
+    >
+      {/* Translucent glycogen store glow inside liver shrinking cleanly as store empties */}
+      <ellipse
+        cx={918}
+        cy={710}
+        rx={lerp(88, 22, liverGlowT)}
+        ry={lerp(56, 14, liverGlowT)}
+        fill={PALETTE.glucoseLight}
+        opacity={lerp(0.36, 0.08, liverGlowT)}
+      />
+      {/* Branched glycogen chain inside liver lobes */}
+      <GlycogenChain remaining={glycRemaining} />
+
+      {/* Freed hexagons zipping upward from liver tip into lane (no clamping pileup!) */}
+      {freedOp > 0.01 &&
+        [0, 1, 2, 3].map((i) => {
+          const ti = freedT - i * 0.14;
+          if (ti <= 0.02) return null;
+          const p = quadPt(
+            clamp(ti),
+            GLYCOGEN_NODES[6 + i].x,
+            GLYCOGEN_NODES[6 + i].y,
+            952,
+            610,
+            laneX(0.32 + i * 0.08),
+            480
+          );
+          return <GlucoseHex key={`fr-${i}`} x={p[0]} y={p[1]} size={21} opacity={freedOp * clamp(ti / 0.14)} />;
+        })}
+
+      {/* Late wave of large fresh-glucose hexes spaced cleanly along the central lane */}
+      {lateFreedOp > 0.01 &&
+        [0, 1, 2, 3, 4].map((i) => {
+          const ti = lateFreedT - i * 0.16;
+          if (ti <= 0.02) return null;
+          const lanePosX = laneX(0.34 + (i % 3) * 0.24);
+          const p = quadPt(
+            clamp(ti),
+            lanePosX,
+            632,
+            lanePosX,
+            510,
+            lanePosX,
+            354
+          );
+          return (
+            <GlucoseHex
+              key={`lfr-${i}`}
+              x={p[0]}
+              y={p[1]}
+              size={25}
+              fill={PALETTE.glucoseLight}
+              opacity={lateFreedOp * clamp(ti / 0.16)}
+            />
+          );
+        })}
+
+      {/* Central lane glucose hexagons (already moving in frame 1!) */}
+      {laneHexes.map((h, i) => (
+        <GlucoseHex key={`lh-${i}`} x={h.x} y={h.y} size={23} fill={h.fill} opacity={h.op} />
+      ))}
+
+      {/* Insulin pill + guided glucose riding exact grey blood-vessel paths into muscle and fat */}
+      {insOp > 0.01 && <InsulinPill cx={ORGAN.insulinCx} cy={ORGAN.insulinCy} opacity={insOp} />}
+      {insOpHex > 0.01 &&
+        [0, 1, 2].map((i) => {
+          const tm = insT * 1.25 - i * 0.22;
+          if (tm <= 0.01) return null;
+          const u = clamp(tm);
+          const pm = cubicPt(
+            u,
+            ORGAN.liverLeftTipX - 30,
+            662,
+            1160,
+            662,
+            1280,
+            ORGAN.muscleCy + 35,
+            ORGAN.muscleCx - 120,
+            ORGAN.muscleCy + 16
+          );
+          const pf = cubicPt(
+            u,
+            ORGAN.liverRightTipX + 20,
+            695,
+            740,
+            695,
+            640,
+            ORGAN.fatCy + 35,
+            ORGAN.fatCx + 120,
+            ORGAN.fatCy + 16
+          );
+          return (
+            <g key={`ig-${i}`} opacity={insOpHex * clamp(tm / 0.14)}>
+              <GlucoseHex x={pm[0]} y={pm[1]} size={22} />
+              <GlucoseHex x={pf[0]} y={pf[1]} size={22} />
+            </g>
+          );
+        })}
+
+      {/* Fatty acids leaving fat_inset (slow to 1 stray chain, resume gently Day 1->2) */}
+      <FattyAcidRibbon x={fa1[0]} y={fa1[1]} length={78} phase={frame * 0.08} angleDeg={6} opacity={0.92} />
+      <FattyAcidRibbon
+        x={fa2[0]}
+        y={fa2[1]}
+        length={74}
+        phase={frame * 0.08 + 1.5}
+        angleDeg={18}
+        opacity={lerp(0.88, 0.0, faSlow)}
+      />
+      {frame >= fEqual &&
+        [0, 1, 2].map((i) => {
+          const pt = quadPt(
+            clamp(faWaveT * 1.18 - i * 0.16),
+            ORGAN.fatCx + 128,
+            ORGAN.fatCy + (i - 1) * 28,
+            640,
+            658 + (i - 1) * 24,
+            ORGAN.liverRightTipX + 24,
+            694
+          );
+          return (
+            <FattyAcidRibbon
+              key={`faw-${i}`}
+              x={pt[0]}
+              y={pt[1]}
+              length={92}
+              strokeWidth={8.5}
+              phase={frame * 0.07 + i}
+              opacity={fadeIn(frame, fEqual + i * 8, 12)}
+            />
+          );
+        })}
+
+      {/* Brick-red amino acids from muscle -> liver from morning onward */}
+      {frame >= fMorn &&
+        [0, 1, 2].map((i) => {
+          const p = quadPt(clamp(m1T - i * 0.16), ORGAN.muscleCx - 125, ORGAN.muscleCy + 18, 1280, 650, ORGAN.liverLeftTipX - 18, 668);
+          return <AminoPill key={`m1-${i}`} x={p[0]} y={p[1]} scale={1.32} opacity={fadeIn(frame, fMorn + i * 6, 8)} />;
+        })}
+      {frame >= fTwoDays - 6 &&
+        [0, 1, 2, 3].map((i) => {
+          const p = quadPt(clamp(m2T - i * 0.14), ORGAN.muscleCx - 125, ORGAN.muscleCy + (i - 1.5) * 14, 1280, 646, ORGAN.liverLeftTipX - 18, 662);
+          return <AminoPill key={`m2-${i}`} x={p[0]} y={p[1]} scale={1.38} opacity={fadeIn(frame, fTwoDays - 6 + i * 6, 8)} />;
+        })}
+    </OrganWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — One-way funnel (21.7 s)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, fps, at, durationInFrames } = useScene();
+  const fKidneys = at("kidneys");
+  const fFatty = at("Muscle and liver use fatty acids");
+  const fBrainLittle = at("The brain gets little energy");
+  const fTwoCarbon = at("two carbon pieces");
+  const fNoReturn = at("cannot go back");
+  const fThreeCarbon = at("three carbon building blocks");
+  const fLoop = at("The burning loop takes");
+  const fLosesTwo = at("loses two");
+
+  const markerT = lerp(0.36, 0.44, segT(frame, 0, Math.round(6 * fps), "inout"));
+  // Seamless handoff from s02: kidneys already emerging cleanly in frame 0 and brightening on "kidneys"
+  const showKidneys = lerp(0.65, 1.0, segT(frame, 0, fKidneys + 18, "out"));
+  const ochreBranchOp = fadeIn(frame, fBrainLittle, 14);
+
+  // Fatty acids from fat_inset -> muscle (behind torso) & liver
+  const faActive = fadeIn(frame, fFatty - 4, 10);
+  const faPaths = [0, 1, 2].map((i) => {
+    const t = ((frame - fFatty + i * 28) / 86) % 1;
+    const u = t < 0 ? t + 1 : t;
+    if (i === 1) {
+      return quadPt(u, ORGAN.fatCx + 115, ORGAN.fatCy + 112, 960, 885, ORGAN.muscleCx - 115, ORGAN.muscleCy + 112);
+    }
+    return quadPt(u, ORGAN.fatCx + 125, ORGAN.fatCy + 12 + i * 16, 650, 645 + i * 26, ORGAN.liverRightTipX + 20, 690);
+  });
+
+  // One thin ochre chain drifts slowly up toward brain ring
+  const brainOchreT = segT(frame, fBrainLittle, fBrainLittle + 100, "inout");
+  const brainOchrePt = quadPt(
+    brainOchreT,
+    ORGAN.fatCx + 70,
+    ORGAN.fatCy - 140,
+    500,
+    350,
+    ORGAN.brainCx - ORGAN.brainR + 12,
+    ORGAN.brainCy + 36
+  );
+
+  // Central lane glucose hexes flowing steadily upward
+  const laneHexes = [0, 1, 2, 3, 4].map((i) => {
+    const t = (frame / 72 + i / 5) % 1;
+    return {
+      x: laneX(0.3 + (i % 3) * 0.2),
+      y: lerp(ORGAN.laneBot - 22, ORGAN.laneTop + 12, t),
+      op: Math.min(1, t * 5, (1 - t) * 5),
+    };
+  });
+
+  // Zoom callout circle opens on "two carbon pieces", closes gently last 0.5 s
+  const calloutOp = fadeWindow(frame, fTwoCarbon - 8, durationInFrames - 16, 14, 14);
+  const { calloutCx: cx, calloutCy: cy, calloutR: cr } = ORGAN;
+  const loopCx = cx + 6;
+  const loopCy = cy + 98;
+  const loopR = 98;
+
+  // Inside callout: fatty acid snaps into twin beads
+  const snapT = segT(frame, fTwoCarbon + 2, fTwoCarbon + 32, "inout");
+  // Two 3-carbon starters slide together and click into one teal glucose hex (upper left inside callout)
+  const join1T = segT(frame, fTwoCarbon + 42, fNoReturn - 4, "inout");
+  const join2T = segT(frame, fThreeCarbon, fThreeCarbon + 34, "inout");
+  // Rejected twin darts up toward gate, bounces off, then curves down to Burning loop
+  const bounceT = segT(frame, fNoReturn - 6, fNoReturn + 34, "inout");
+  const descendT = segT(frame, fNoReturn + 34, fLoop + 10, "inout");
+  const twinX =
+    frame < fNoReturn + 34
+      ? lerp(cx + 106, cx - 20, bounceT)
+      : quadPt(descendT, cx - 20, cy - 30, cx + 92, cy - 16, loopCx, loopCy - loopR)[0];
+  const twinY =
+    frame < fNoReturn + 34
+      ? lerp(cy - 68, cy - 78, Math.sin(bounceT * Math.PI))
+      : quadPt(descendT, cx - 20, cy - 30, cx + 92, cy - 16, loopCx, loopCy - loopR)[1];
+
+  // Burning loop carrier: rotates smoothly; binds twin -> 6 beads -> sheds 2 CO2 rings -> 4 beads
+  const bindT = segT(frame, fLoop, fLoop + 26, "inout");
+  const spinT = segT(frame, fLoop + 20, fLosesTwo + 36, "inout");
+  const co2A = segT(frame, fLosesTwo, fLosesTwo + 44, "out");
+  const co2B = segT(frame, fLosesTwo + 7, fLosesTwo + 50, "out");
+  const carrierCount: 4 | 5 | 6 =
+    frame < fLoop + 10 ? 4 : frame < fLosesTwo ? 6 : frame < fLosesTwo + 7 ? 5 : 4;
+  const carrierAng = -Math.PI / 2 + spinT * Math.PI * 1.15;
+  const carX = loopCx + Math.cos(carrierAng) * loopR;
+  const carY = loopCy + Math.sin(carrierAng) * loopR;
+
+  return (
+    <OrganWorld
+      showKidneys={showKidneys}
+      showKidneyThreads={showKidneys}
+      showOchreBrainBranch={ochreBranchOp}
+      newGlucoseBandFrac={0.78}
+      muscleOpacity={1 - calloutOp}
+      overlay={
+        <>
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0 }}>
+            <TimelineRail markerT={markerT} />
+          </svg>
+          <SceneLabel
+            text="Day 1 to 2"
+            x={240}
+            y={108}
+            opacity={fadeIn(frame, 0, 10)}
+            fixedNumber="fasting day range on timeline"
+          />
+          <SceneLabel
+            text="Fatty acids"
+            x={476}
+            y={824}
+            align="center"
+            opacity={fadeIn(frame, fFatty, 10)}
+            leader={{ x1: 476, y1: 816, x2: 476, y2: 742 }}
+          />
+          <SceneLabel
+            text="Minor brain energy"
+            x={510}
+            y={236}
+            align="center"
+            opacity={fadeIn(frame, fBrainLittle, 12)}
+            leader={{ x1: 580, y1: 294, x2: 660, y2: 318 }}
+          />
+          <SceneLabel
+            text="No return"
+            x={cx}
+            y={cy - 220}
+            align="center"
+            opacity={calloutOp * fadeIn(frame, fNoReturn - 4, 8)}
+            leader={{ x1: cx - 12, y1: cy - 166, x2: cx - 18, y2: cy - 124 }}
+          />
+          <SceneLabel
+            text="Burning loop"
+            x={loopCx}
+            y={cy + cr + 14}
+            align="center"
+            opacity={calloutOp * fadeIn(frame, fLoop - 6, 10)}
+          />
+        </>
+      }
+    >
+      {/* Glycogen stub remains spent inside liver */}
+      <GlycogenChain remaining={0.14} />
+
+      {/* Central brain lane glucose */}
+      {laneHexes.map((h, i) => (
+        <GlucoseHex key={`lh-${i}`} x={h.x} y={h.y} size={23} fill={PALETTE.glucoseLight} opacity={h.op} />
+      ))}
+
+      {/* Slim glucose dots climbing kidney threads behind/beside lower liver */}
+      {showKidneys > 0.2 && (
+        <g opacity={showKidneys}>
+          <GlucoseHex x={ORGAN.kidneyRight.cx + 22} y={lerp(725, 620, (frame / 65) % 1)} size={15} />
+          <GlucoseHex x={ORGAN.kidneyLeft.cx - 22} y={lerp(712, 620, ((frame + 30) / 65) % 1)} size={15} />
+        </g>
+      )}
+
+      {/* Fatty acids to muscle & liver */}
+      {faActive > 0.01 &&
+        faPaths.map((pt, i) => (
+          <FattyAcidRibbon
+            key={`fa-${i}`}
+            x={pt[0]}
+            y={pt[1]}
+            length={74}
+            phase={frame * 0.09 + i}
+            opacity={faActive * (i === 1 ? 1 - calloutOp : 0.92)}
+          />
+        ))}
+
+      {/* One thin ochre chain slowly approaching brain ring */}
+      {ochreBranchOp > 0.01 && (
+        <FattyAcidRibbon
+          x={brainOchrePt[0]}
+          y={brainOchrePt[1]}
+          length={60}
+          angleDeg={-30}
+          phase={frame * 0.07}
+          strokeWidth={5.5}
+          opacity={ochreBranchOp}
+        />
+      )}
+
+      {/* Zoom-callout ivory circle on right half */}
+      {calloutOp > 0.01 && (
+        <g opacity={calloutOp}>
+          {/* Leader line from liver */}
+          <line
+            x1={ORGAN.liverLeftTipX - 18}
+            y1={660}
+            x2={cx - cr + 10}
+            y2={cy + 36}
+            stroke={PALETTE.sepia}
+            strokeWidth={2.4}
+            strokeDasharray="6 5"
+          />
+          <circle cx={ORGAN.liverLeftTipX - 18} cy={660} r={5} fill={PALETTE.sepia} />
+          <circle cx={cx} cy={cy} r={cr} fill={PALETTE.paperCard} stroke={PALETTE.sepia} strokeWidth={4} />
+          <circle cx={cx} cy={cy} r={cr - 8} fill="none" stroke={PALETTE.railLight} strokeWidth={1.8} />
+
+          {/* Fatty acid snapping into twin beads (upper right inside callout) */}
+          {snapT < 0.72 && (
+            <FattyAcidRibbon
+              x={cx + 126}
+              y={cy - 104}
+              length={122}
+              phase={frame * 0.08}
+              opacity={1 - snapT / 0.72}
+            />
+          )}
+          {snapT > 0.1 &&
+            [0, 1, 2].map((i) => (
+              <TwinBead
+                key={`sn-${i}`}
+                x={lerp(cx + 80 + i * 44, cx + 76 + i * 48, snapT)}
+                y={lerp(cy - 104, cy - 86 + (i % 2) * 22, snapT)}
+                opacity={clamp(snapT * 1.6)}
+                scale={1.32}
+              />
+            ))}
+
+          {/* Barred sepia "No return" gate between twin path and 3-carbon starters */}
+          <g transform={`translate(${cx - 22} ${cy - 76})`}>
+            <line x1={0} y1={-36} x2={0} y2={36} stroke={PALETTE.sepia} strokeWidth={5} strokeLinecap="round" />
+            <line x1={11} y1={-36} x2={11} y2={36} stroke={PALETTE.sepia} strokeWidth={5} strokeLinecap="round" />
+            <line x1={-9} y1={-14} x2={20} y2={14} stroke={PALETTE.crimsonX} strokeWidth={4.6} strokeLinecap="round" />
+          </g>
+
+          {/* Larger, clearly readable 3-carbon starter pairs clicking into teal glucose hexes */}
+          {join1T < 0.92 && (
+            <>
+              <TripleBead x={lerp(cx - 196, cx - 144, join1T)} y={cy - 108} scale={1.42} />
+              <TripleBead x={lerp(cx - 92, cx - 144, join1T)} y={cy - 108} scale={1.42} />
+            </>
+          )}
+          {join1T > 0.78 && (
+            <GlucoseHex x={cx - 144} y={cy - 108} size={48} scale={lerp(0.6, 1, (join1T - 0.78) / 0.22)} />
+          )}
+          {frame >= fThreeCarbon && join2T < 0.92 && (
+            <>
+              <TripleBead x={lerp(cx - 196, cx - 144, join2T)} y={cy - 34} scale={1.42} />
+              <TripleBead x={lerp(cx - 92, cx - 144, join2T)} y={cy - 34} scale={1.42} />
+            </>
+          )}
+          {join2T > 0.78 && (
+            <GlucoseHex x={cx - 144} y={cy - 34} size={48} scale={lerp(0.6, 1, (join2T - 0.78) / 0.22)} />
+          )}
+
+          {/* Rejected twin darting at gate, bouncing, and descending to Burning loop */}
+          {frame >= fNoReturn - 10 && bindT < 0.85 && (
+            <TwinBead x={twinX} y={twinY} scale={1.38} />
+          )}
+
+          {/* Burning loop ring (steady 8 px #8A7C66 stroke) */}
+          <circle cx={loopCx} cy={loopCy} r={loopR} fill="none" stroke={PALETTE.carrier} strokeWidth={8.5} />
+          {/* 4-bead carrier riding loop (4 -> 6 -> 5 -> 4) */}
+          <CarrierBeads
+            x={carX}
+            y={carY}
+            count={carrierCount}
+            angleDeg={(carrierAng * 180) / Math.PI + 90}
+            scale={1.18}
+          />
+          {/* Two hollow CO2 rings leaving loop and dissolving softly */}
+          {frame >= fLosesTwo && (
+            <Co2Ring
+              x={carX - 18 - co2A * 56}
+              y={carY - 12 - co2A * 68}
+              r={12}
+              opacity={fadeWindow(frame, fLosesTwo, fLosesTwo + 38, 4, 16)}
+            />
+          )}
+          {frame >= fLosesTwo + 7 && (
+            <Co2Ring
+              x={carX - 12 - co2B * 48}
+              y={carY + 4 - co2B * 60}
+              r={12}
+              opacity={fadeWindow(frame, fLosesTwo + 7, fLosesTwo + 44, 4, 16)}
+            />
+          )}
+        </g>
+      )}
+    </OrganWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — Counterfactual ("If the brain used only glucose", 18.675 s)
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, fps, at, durationInFrames } = useScene();
+  const f120 = at("grams of glucose");
+  const fGlycerol = at("Glycerol from fat");
+  const f20 = at("could supply about");
+  const fRest = at("Making most of the rest");
+  const f180 = at("grams of muscle protein daily");
+  const fThird = at("a third of body protein");
+
+  // Solid timeline marker stays parked at Day 2!
+  const solidMarkerT = 0.44;
+  // Dashed ghost marker races Day 2 -> 2.5 weeks during "a third of body protein"
+  const ghostRaceT = segT(frame, fThird - 6, fThird + Math.round(2.7 * fps), "inout");
+  const ghostMarkerT = frame >= fThird - 6 ? lerp(solidMarkerT, 0.88, ghostRaceT) : null;
+
+  // Solid Body protein bar holds near full (~96% -> ~95%)
+  const solidProteinFrac = lerp(0.96, 0.95, segT(frame, fRest, durationInFrames - 10));
+  // Dashed ghost Body protein bar drops by one-third (96% -> 64%)
+  const ghostProteinFrac = lerp(0.96, 0.64, ghostRaceT);
+
+  // Subtle hypothetical parchment-cool wash distinguishes "Suppose..." counterfactual from real fasting
+  const hypoWash = segT(frame, 0, Math.round(2.2 * fps), "inout") * (1 - segT(frame, durationInFrames - 18, durationInFrames - 1, "inout"));
+  // Teal 120 g/day demand fill sweeps bottom-to-top inside central lane on "needed 120 grams"
+  const laneDemandFill = segT(frame, 4, fGlycerol - 8, "out");
+  // Glycerol ~20 g/day (~1/6 height) sage-teal band enters lower lane as glycerol reaches liver
+  const glycerolBandT = segT(frame, fGlycerol + 24, f20 + 28, "out");
+  // Muscle-supplied ~100 g/day (~5/6 height) rose-teal conversion band fills above glycerol band
+  const muscleBandT = segT(frame, fRest, f180 + 36, "inout");
+
+  // Triglyceride (3-tail stored fat) inside fat_inset snaps apart at "Glycerol from fat"
+  // Glycerol (3 linked dots) sits on the RIGHT facing the liver; 3 fatty-acid tails sit on the LEFT
+  // so glycerol exits straight right along the upper glucose lane without ever crossing the fatty acids!
+  const snapT = segT(frame, fGlycerol - 8, fGlycerol + 30, "inout");
+  const glycGlideT = segT(frame, fGlycerol + 10, f20 + 28, "inout");
+  const glycFeedT = segT(frame, f20 + 18, fRest + 18, "inout");
+  const tailExitT = segT(frame, fGlycerol + 24, fRest + 48, "inout");
+  const tailExitT1 = clamp((tailExitT - 0.1) / 0.9);
+  const tailBurnT = clamp(tailExitT * 1.18);
+  const glycStartPos: [number, number] = [ORGAN.fatCx + 58 + snapT * 14, ORGAN.fatCy];
+  const glycLiverPos: [number, number] = [886, 666];
+  const glycPos =
+    glycFeedT > 0.001
+      ? quadPt(glycFeedT, glycLiverPos[0], glycLiverPos[1], 914, 650, 932, 622)
+      : quadPt(glycGlideT, glycStartPos[0], glycStartPos[1], 650, 642, glycLiverPos[0], glycLiverPos[1]);
+  const glycDotSpacing = lerp(36, 22, glycGlideT);
+  const glycDotR = lerp(12, 9.2, glycGlideT);
+  const glycRotDeg = lerp(0, 82, glycGlideT);
+  const glycPieceOp =
+    fadeWindow(frame, fGlycerol - 22, durationInFrames - 10, 14, 12) *
+    (1 - segT(frame, fRest + 6, fRest + 22, "inout"));
+  // Small burning-loop indicator tucked at lower-left tip of liver (below glucose lane)
+  const burnLoopOp = fadeWindow(frame, fGlycerol + 26, fRest + 76, 14, 16);
+  const burnLoopCx = 865;
+  const burnLoopCy = 760;
+  const burnLoopR = 15;
+  const burnLoopAng = (frame / 36) * Math.PI * 2;
+  const burnCo2Start = fGlycerol + 68;
+  const burnCo2A = segT(frame, burnCo2Start, burnCo2Start + 36, "out");
+  const burnCo2B = segT(frame, burnCo2Start + 12, burnCo2Start + 48, "out");
+  // Warm amber split highlight blooming inside fat_inset as triglyceride snaps apart
+  const fatSplitGlow = fadeWindow(frame, fGlycerol - 12, fRest + 24, 14, 24);
+
+  // Progressive wave of brick-red amino-acid pills from muscle_inset -> liver (non-identical timing!)
+  const floodActive = frame >= fRest;
+  const floodOp = fadeIn(frame, fRest - 4, 10) * fadeOut(frame, durationInFrames - 14, 12);
+  const floodWave = segT(frame, fRest, durationInFrames - 16, "linear");
+  // Hypothetical dashed 1/3 depletion band sweeping over right half of muscle_inset on "a third of body protein"
+  const muscleGhostLoss = ghostRaceT;
+
+  // Central lane glucose hexagons (120 g/day full teal width)
+  const laneHexes = [0, 1, 2, 3, 4, 5].map((i) => {
+    const t = (frame / 66 + i / 6) % 1;
+    return {
+      x: laneX(0.24 + (i % 3) * 0.26),
+      y: lerp(ORGAN.laneBot - 22, ORGAN.laneTop + 122, t),
+      op: Math.min(1, t * 5, (1 - t) * 5),
+    };
+  });
+
+  // Handover push-in toward liver during final 0.7 s
+  const exitPush = segT(frame, durationInFrames - 22, durationInFrames - 1, "inout");
+  const cfFade = fadeOut(frame, durationInFrames - 24, 14);
+  const ghostFade = fadeOut(frame, durationInFrames - 34, 12);
+
+  // Strict <= 5 labels at every frame!
+  const opHeader = fadeIn(frame, 0, 10) * cfFade;
+  const opDay2 = fadeIn(frame, 0, 10) * fadeOut(frame, f180 - 6, 10);
+  const op120 = fadeIn(frame, f120 - 6, 10) * cfFade;
+  const opGlycPiece = fadeIn(frame, fGlycerol - 2, 10) * fadeOut(frame, fRest - 12, 10);
+  const opGlyc = fadeIn(frame, fRest - 2, 10) * fadeOut(frame, fThird - 6, 10);
+  const op180 = fadeIn(frame, f180 - 4, 10) * cfFade;
+  const opWeeks = fadeIn(frame, fThird - 2, 10) * cfFade;
+  const opBodyProt = fadeIn(frame, 0, 10) * cfFade;
+
+  return (
+    <OrganWorld
+      cameraScale={lerp(1.0, 1.38, exitPush)}
+      cameraFocusX={lerp(960, ORGAN.liverCx, exitPush)}
+      cameraFocusY={lerp(540, ORGAN.liverCy, exitPush)}
+      showKidneys={1}
+      showKidneyThreads={1}
+      paperTint="linear-gradient(180deg, rgba(164,178,190,0.28) 0%, rgba(196,184,172,0.18) 100%)"
+      paperTintOpacity={hypoWash}
+      overlay={
+        <>
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0 }}>
+            <TimelineRail
+              markerT={solidMarkerT}
+              ghostT={ghostMarkerT}
+              ghostOpacity={ghostFade}
+              opacity={cfFade}
+            />
+          </svg>
+          {/* 1. Header (stays all scene — quiet left area clear of brain ring!) */}
+          <SceneLabel
+            text={"If the brain used\nonly glucose"}
+            x={124}
+            y={178}
+            align="left"
+            lineHeight={1.1}
+            opacity={opHeader}
+          />
+          {/* 2. Day 2 (leaves when 180 g protein/day arrives) */}
+          <SceneLabel
+            text="Day 2"
+            x={240}
+            y={104}
+            opacity={opDay2}
+            fixedNumber="fasting day anchor on timeline"
+          />
+          {/* 3. 120 g/day static tag beside 120-unit counter inside upper lane */}
+          <SceneLabel
+            text="120 g/day"
+            x={1048}
+            y={374}
+            opacity={op120}
+            fixedNumber="daily brain glucose requirement from lesson"
+            leader={{ x1: 1038, y1: 400, x2: 1012, y2: 400, dot: false }}
+          />
+          {/* 4a. Glycerol label tracking the 3-carbon linked-dot piece from fat to liver */}
+          <SceneLabel
+            text="Glycerol"
+            x={605}
+            y={376}
+            align="center"
+            opacity={opGlycPiece}
+            leader={{ x1: 605, y1: 442, x2: glycPos[0], y2: glycPos[1] - 24 }}
+          />
+          {/* 4b. Glucose from glycerol ~20 g/day (takes over after Glycerol arrives; leaves when About 2.5 weeks arrives) */}
+          <SceneLabel
+            text={"Glucose from glycerol\n~20 g/day"}
+            x={476}
+            y={822}
+            align="center"
+            opacity={opGlyc}
+            fixedNumber="rough glycerol glucose estimate from lesson"
+            leader={{ x1: 604, y1: 816, x2: 672, y2: 654 }}
+          />
+          {/* 5. Body protein label */}
+          <SceneLabel
+            text="Body protein"
+            x={1660}
+            y={816}
+            align="right"
+            opacity={opBodyProt}
+          />
+          {/* 6. About 180 g protein/day (replaces Day 2) */}
+          <SceneLabel
+            text={"About 180 g\nprotein/day"}
+            x={1660}
+            y={888}
+            align="right"
+            opacity={op180}
+            fixedNumber="estimated daily muscle protein cost from lesson"
+            color={PALETTE.protein}
+          />
+          {/* 7. About 2.5 weeks (replaces Glucose from glycerol, clear above brain ring!) */}
+          <SceneLabel
+            text="About 2.5 weeks"
+            x={1790}
+            y={98}
+            align="right"
+            opacity={opWeeks * ghostFade}
+            fixedNumber="counterfactual time estimate on timeline"
+            color={PALETTE.protein}
+          />
+        </>
+      }
+    >
+      {/* Spent glycogen stub */}
+      <GlycogenChain remaining={0.14} />
+
+      {/* Bold teal 120 g/day demand fill sweeping upward through central lane */}
+      {laneDemandFill > 0.01 && (
+        <rect
+          x={ORGAN.laneX + 2}
+          y={lerp(ORGAN.laneBot, ORGAN.laneTop, laneDemandFill)}
+          width={ORGAN.laneW - 4}
+          height={(ORGAN.laneBot - ORGAN.laneTop) * laneDemandFill}
+          fill={PALETTE.glucose}
+          fillOpacity={0.34}
+        />
+      )}
+      {/* Glycerol ~20 g/day share (~1/6 height) filling lower lane */}
+      {glycerolBandT > 0.01 && (
+        <rect
+          x={ORGAN.laneX + 2}
+          y={ORGAN.laneBot - 48 * glycerolBandT}
+          width={ORGAN.laneW - 4}
+          height={48 * glycerolBandT}
+          fill={PALETTE.glycerol}
+          fillOpacity={0.78}
+        />
+      )}
+      {/* Muscle-derived remaining ~100 g/day highlight filling above glycerol */}
+      {muscleBandT > 0.01 && (
+        <rect
+          x={ORGAN.laneX + 2}
+          y={ORGAN.laneBot - 48 - 142 * muscleBandT}
+          width={ORGAN.laneW - 4}
+          height={142 * muscleBandT}
+          fill={PALETTE.protein}
+          fillOpacity={0.28}
+        />
+      )}
+
+      {/* 120 discrete teal glucose uptake ticks integrated inside upper 96 px lane */}
+      {frame >= f120 - 8 && (
+        <BrainGlucoseDots activeCount={120} opacity={fadeIn(frame, f120 - 8, 12) * cfFade} />
+      )}
+
+      {/* Full-width teal glucose flow */}
+      {laneHexes.map((h, i) => (
+        <GlucoseHex key={`lh-${i}`} x={h.x} y={h.y} size={23} opacity={h.op} />
+      ))}
+
+      {/* Subtle sage-teal path guiding glycerol straight into the liver's small glucose supply */}
+      {glycGlideT > 0.05 && (
+        <path
+          d={`M ${ORGAN.fatCx + 120} ${ORGAN.fatCy + 16} Q 650 642 ${glycLiverPos[0]} ${glycLiverPos[1]} Q 914 650 936 620`}
+          fill="none"
+          stroke={PALETTE.glycerol}
+          strokeWidth={4}
+          strokeDasharray="8 7"
+          strokeLinecap="round"
+          opacity={0.72 * fadeIn(frame, fGlycerol + 10, 12) * fadeOut(frame, fThird - 6, 12)}
+        />
+      )}
+
+      {/* Small burning-loop ring at lower-left lobe of liver (receives fatty-acid chain 2 only, below glucose path) */}
+      {burnLoopOp > 0.01 && (
+        <g opacity={burnLoopOp}>
+          <circle
+            cx={burnLoopCx}
+            cy={burnLoopCy}
+            r={burnLoopR}
+            fill="rgba(250,245,232,0.32)"
+            stroke={PALETTE.carrier}
+            strokeWidth={4.5}
+          />
+          <circle
+            cx={burnLoopCx + Math.cos(burnLoopAng) * burnLoopR}
+            cy={burnLoopCy + Math.sin(burnLoopAng) * burnLoopR}
+            r={4.2}
+            fill={PALETTE.twin2C}
+            stroke={PALETTE.sepia}
+            strokeWidth={1.1}
+          />
+          {frame >= burnCo2Start && (
+            <Co2Ring
+              x={burnLoopCx - 16 - burnCo2A * 32}
+              y={burnLoopCy + 10 + burnCo2A * 28}
+              r={6.5}
+              opacity={fadeWindow(frame, burnCo2Start, burnCo2Start + 36, 4, 14)}
+            />
+          )}
+          {frame >= burnCo2Start + 12 && (
+            <Co2Ring
+              x={burnLoopCx - 10 - burnCo2B * 26}
+              y={burnLoopCy + 16 + burnCo2B * 34}
+              r={6.5}
+              opacity={fadeWindow(frame, burnCo2Start + 12, burnCo2Start + 48, 4, 14)}
+            />
+          )}
+        </g>
+      )}
+
+      {/* Three-tail stored fat molecule (scaled boldly inside 336 px fat_inset!) snapping apart */}
+      <g opacity={fadeWindow(frame, fGlycerol - 22, durationInFrames - 10, 14, 12)}>
+        {fatSplitGlow > 0.01 && (
+          <circle
+            cx={ORGAN.fatCx}
+            cy={ORGAN.fatCy}
+            r={lerp(72, 148, snapT)}
+            fill={PALETTE.fattyAcid}
+            opacity={0.32 * fatSplitGlow}
+          />
+        )}
+        {/* Three-carbon glycerol piece: three linked sage-teal dots traveling along upper lane to liver */}
+        {glycPieceOp > 0.01 && (
+          <g
+            transform={`translate(${glycPos[0].toFixed(1)} ${glycPos[1].toFixed(1)}) rotate(${glycRotDeg.toFixed(1)})`}
+            opacity={glycPieceOp}
+          >
+            <line
+              x1={0}
+              y1={-glycDotSpacing}
+              x2={0}
+              y2={glycDotSpacing}
+              stroke={PALETTE.sepia}
+              strokeWidth={8.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={0}
+              y1={-glycDotSpacing}
+              x2={0}
+              y2={glycDotSpacing}
+              stroke={PALETTE.glycerol}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+            {[-1, 0, 1].map((idx) => (
+              <g key={`gd-${idx}`}>
+                <circle
+                  cx={0}
+                  cy={idx * glycDotSpacing}
+                  r={glycDotR}
+                  fill={PALETTE.glycerol}
+                  stroke={PALETTE.sepia}
+                  strokeWidth={2.2}
+                />
+                <circle
+                  cx={-glycDotR * 0.28}
+                  cy={idx * glycDotSpacing - glycDotR * 0.28}
+                  r={glycDotR * 0.24}
+                  fill="#F3FAF8"
+                  opacity={0.35}
+                />
+              </g>
+            ))}
+          </g>
+        )}
+        {/* Long ochre fatty-acid chains exit BELOW the glucose-making path:
+            chains 0 & 1 -> muscle via lower curved lane;
+            chain 2 -> liver's lower-tip burning loop only */}
+        {[0, 1, 2].map((i) => {
+          const offsetY = (i - 1) * 36;
+          const detachedX = ORGAN.fatCx - 8 - snapT * 18;
+          const y0 = ORGAN.fatCy + offsetY;
+          let px = detachedX;
+          let py = y0;
+          let op = 1;
+          let angleDeg = 0;
+          if (i === 2 && tailExitT > 0) {
+            const p = cubicPt(tailBurnT, detachedX, y0, 520, 818, 740, 812, burnLoopCx - 12, burnLoopCy + 6);
+            px = p[0];
+            py = p[1];
+            angleDeg = lerp(22, -14, tailBurnT);
+            op = 1 - clamp((tailBurnT - 0.84) / 0.16);
+          } else if (i === 1 && tailExitT1 > 0) {
+            const p = cubicPt(tailExitT1, detachedX, y0, 560, 928, 1180, 944, ORGAN.muscleCx - 115, ORGAN.muscleCy + 106);
+            px = p[0];
+            py = p[1];
+            angleDeg = lerp(28, -22, tailExitT1);
+            op = 1 - clamp((tailExitT1 - 0.88) / 0.12);
+          } else if (i === 0 && tailExitT > 0) {
+            const p = cubicPt(tailExitT, detachedX, y0, 540, 908, 1160, 926, ORGAN.muscleCx - 115, ORGAN.muscleCy + 106);
+            px = p[0];
+            py = p[1];
+            angleDeg = lerp(30, -24, tailExitT);
+            op = 1 - clamp((tailExitT - 0.88) / 0.12);
+          }
+          const chainLen = lerp(114, 92, i === 2 ? tailBurnT : i === 1 ? tailExitT1 : tailExitT);
+          const chainW = lerp(9.5, 8.0, i === 2 ? tailBurnT : i === 1 ? tailExitT1 : tailExitT);
+          return (
+            <FattyAcidRibbon
+              key={`tg-${i}`}
+              x={px}
+              y={py}
+              length={chainLen}
+              angleDeg={angleDeg}
+              phase={frame * 0.08 + i}
+              strokeWidth={chainW}
+              opacity={op}
+            />
+          );
+        })}
+      </g>
+
+      {/* Hypothetical dashed 1/3 loss slice overlaid on top of muscle_inset (real muscle stays warm & solid!) */}
+      {muscleGhostLoss > 0.01 && (
+        <g opacity={cfFade}>
+          <defs>
+            <clipPath id="s04-muscle-ghost-clip">
+              <circle cx={ORGAN.muscleCx} cy={ORGAN.muscleCy} r={ORGAN.insetR - 6} />
+            </clipPath>
+          </defs>
+          <g clipPath="url(#s04-muscle-ghost-clip)">
+            <rect
+              x={ORGAN.muscleCx - ORGAN.insetR}
+              y={ORGAN.muscleCy - ORGAN.insetR}
+              width={ORGAN.insetR * 2}
+              height={ORGAN.insetR * 2 * (0.34 * muscleGhostLoss)}
+              fill="#FAF5E8"
+              fillOpacity={0.76}
+            />
+            <line
+              x1={ORGAN.muscleCx - ORGAN.insetR}
+              y1={ORGAN.muscleCy - ORGAN.insetR + ORGAN.insetR * 2 * (0.34 * muscleGhostLoss)}
+              x2={ORGAN.muscleCx + ORGAN.insetR}
+              y2={ORGAN.muscleCy - ORGAN.insetR + ORGAN.insetR * 2 * (0.34 * muscleGhostLoss)}
+              stroke={PALETTE.protein}
+              strokeWidth={5}
+              strokeDasharray="10 7"
+            />
+          </g>
+        </g>
+      )}
+
+      {/* Progressive dense counterfactual flood of amino-acid pills from muscle -> liver */}
+      {floodActive &&
+        Array.from({ length: 18 }).map((_, i) => {
+          const arrival = i / 18;
+          const visible = floodWave * 1.4 > arrival ? 1 : 0;
+          if (!visible) return null;
+          const t = clamp(((frame - fRest) * 0.014 - arrival * 0.55) % 1.0);
+          const u = t < 0 ? 0 : t;
+          const spread = (seeded(i * 19.3) - 0.5) * 34;
+          const pt = quadPt(u, ORGAN.muscleCx - 122, ORGAN.muscleCy + 16 + spread * 0.6, 1280, 648 + spread, ORGAN.liverLeftTipX - 24, 666 + spread * 0.4);
+          return (
+            <AminoPill
+              key={`fl-${i}`}
+              x={pt[0]}
+              y={pt[1]}
+              scale={1.38}
+              angleDeg={-6 + spread * 0.5}
+              opacity={floodOp * Math.min(1, u * 5, (1 - u) * 5)}
+            />
+          );
+        })}
+
+      {/* Solid Body protein bar (larger pair for phone clarity; solid holds near full ~95%) */}
+      <BodyProteinBar
+        x={ORGAN.proteinBarX}
+        y={ORGAN.proteinBarY}
+        w={48}
+        h={192}
+        fillFrac={solidProteinFrac}
+        opacity={cfFade}
+      />
+      {/* Adjacent dashed ghost Body protein bar (drops -1/3 to 64%!) */}
+      {frame >= f180 - 6 && (
+        <g opacity={fadeIn(frame, f180 - 6, 10) * cfFade}>
+          <BodyProteinBar
+            x={ORGAN.proteinBarX + 60}
+            y={ORGAN.proteinBarY}
+            w={48}
+            h={192}
+            fillFrac={ghostProteinFrac}
+            dashed
+          />
+          {ghostRaceT > 0.05 && (
+            <rect
+              x={ORGAN.proteinBarX + 62}
+              y={ORGAN.proteinBarY + 2}
+              width={44}
+              height={Math.max(0, 192 * (0.96 - ghostProteinFrac) - 2)}
+              fill="none"
+              stroke={PALETTE.protein}
+              strokeWidth={3.2}
+              strokeDasharray="6 4"
+            />
+          )}
+        </g>
+      )}
+    </OrganWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05 — Ketogenesis inside liver cell (21.975 s)
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fFat = at("breaking down more fat");
+  const fMito = at("mitochondria");
+  const fTwins = at("yield two carbon pieces");
+  const fFaster = at("faster than the burning loop");
+  const fDraw = at("Making glucose draws away");
+  const fNeed = at("those pieces need");
+  const fKetones = at("turns the extra pieces");
+  const fKetLabel = at("into ketone bodies");
+
+  // Subtle camera ease onto mitochondrion on "mitochondria"
+  const camZoom = segT(frame, fMito, fMito + 34, "inout") * (1 - segT(frame, durationInFrames - 60, durationInFrames - 8, "inout"));
+  const camScale = lerp(1.0, 1.05, camZoom);
+
+  // Burning loop rotation (~4 s/rev = 120 frames/rev), boldly sized inside mitochondrion
+  const loopAngle = (frame / 120) * Math.PI * 2;
+  const loopCx = 860;
+  const loopCy = 556;
+  const loopR = 176;
+
+  // Steady target anchor for newly formed amber droplet inside the matrix
+  const ketAnchorX = 1138;
+  const ketAnchorY = 648;
+  const ketScreenX = 960 + (ketAnchorX - 960) * camScale;
+  const ketScreenY = 540 + (ketAnchorY - 540) * camScale;
+
+  // Clear teal glucose target in quiet upper-left cytosol
+  const glucTargetX = 266;
+  const glucTargetY = 272;
+
+  // Fatty acids crossing right-to-left out of vessel into cytoplasm & mitochondrion
+  const faCross = [0, 1, 2, 3].map((i) => {
+    const t = ((frame - fFat + i * 24) / 88) % 1;
+    const u = t < 0 ? t + 1 : t;
+    return {
+      x: lerp(CELL.vesselLeftX + 60, CELL.mitoCx + 270, u),
+      y: 425 + i * 80 + Math.sin(u * 6 + i) * 14,
+      op: frame >= fFat ? Math.min(1, u * 5, (1 - u) * 3) : 0,
+    };
+  });
+
+  // Queue of clearly visible twin 2C beads collecting near loop's left rim
+  const queueCount = frame < fFaster ? 0 : frame < fNeed ? 4 : frame < fKetones ? 7 : 3;
+
+  // Two twin beads joining into amber ketone droplets inside matrix
+  const ketBuildT = segT(frame, fKetones, fKetLabel + 20, "inout");
+  // Continuous gentle export from the assembly zone rightward into slate-blue blood vessel
+  const ketExport = [0, 1, 2, 3].map((i) => {
+    const start = fKetLabel + 6 + i * 24;
+    const t = segT(frame, start, start + 68, "inout");
+    return {
+      x: lerp(ketAnchorX + 22, CELL.vesselLeftX + 86, t),
+      y: lerp(ketAnchorY - 12 + (i % 2) * 26, 430 + i * 68, t),
+      op: fadeIn(frame, start, 8),
+    };
+  });
+
+  // Swap Day 3 -> Blood vessel when droplets enter vessel
+  const swapVessel = frame >= fKetLabel;
+  // Visible exiting 4-bead carriers streaming from loop out to cytosol teal glucose hexagon
+  const drawActive = frame >= fDraw;
+
+  return (
+    <CellWorld
+      cameraScale={camScale}
+      cameraFocusX={960}
+      cameraFocusY={540}
+      overlay={
+        <>
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0 }}>
+            <TimelineRail markerT={0.56} opacity={fadeOut(frame, fKetLabel - 6, 12)} />
+          </svg>
+          <SceneLabel
+            text="Day 3"
+            x={240}
+            y={108}
+            opacity={fadeOut(frame, fKetLabel - 6, 12)}
+            fixedNumber="fasting day anchor on timeline"
+          />
+          <SceneLabel
+            text="Mitochondrion"
+            x={CELL.mitoCx}
+            y={132}
+            align="center"
+            opacity={fadeIn(frame, 8, 12)}
+            leader={{ x1: CELL.mitoCx, y1: 186, x2: CELL.mitoCx, y2: CELL.mitoCy - CELL.mitoRy + 4 }}
+          />
+          <SceneLabel
+            text="Fatty acids"
+            x={1450}
+            y={258}
+            align="center"
+            opacity={fadeIn(frame, fFat, 10)}
+            leader={{ x1: 1475, y1: 312, x2: 1580, y2: 422 }}
+          />
+          <SceneLabel
+            text="Ketone bodies"
+            x={1088}
+            y={892}
+            align="center"
+            opacity={fadeIn(frame, fKetLabel - 6, 10)}
+            leader={{ x1: 1106, y1: 882, x2: ketScreenX, y2: ketScreenY }}
+          />
+          <SceneLabel
+            text="Blood vessel"
+            x={1618}
+            y={148}
+            align="right"
+            opacity={swapVessel ? fadeIn(frame, fKetLabel, 10) : 0}
+            leader={{ x1: 1632, y1: 174, x2: 1812, y2: 248 }}
+          />
+        </>
+      }
+    >
+      {/* Larger, bolder Burning loop ring */}
+      <circle cx={loopCx} cy={loopCy} r={loopR} fill="none" stroke={PALETTE.carrier} strokeWidth={10} />
+
+      {/* Dashed pathway guide connecting Burning loop out across mitochondrion to cytosol glucose hexagon */}
+      {drawActive && (
+        <path
+          d={`M ${loopCx - 122} ${loopCy - 126} C 600 350, 440 315, ${glucTargetX + 34} ${glucTargetY + 12}`}
+          fill="none"
+          stroke={PALETTE.glucose}
+          strokeWidth={4}
+          strokeDasharray="10 8"
+          opacity={fadeIn(frame, fDraw, 12) * 0.62}
+        />
+      )}
+
+      {/* Steady 4-bead carriers riding the Burning loop (scaled clearly for phone viewing) */}
+      {[0, 1, 2, 3].map((i) => {
+        const ang = loopAngle + (i * Math.PI) / 2;
+        const baseX = loopCx + Math.cos(ang) * loopR;
+        const baseY = loopCy + Math.sin(ang) * loopR;
+        // Leave two visible empty slots on loop when carriers are drawn away to glucose
+        if (i >= 2 && drawActive) {
+          return (
+            <circle
+              key={`slot-${i}`}
+              cx={baseX}
+              cy={baseY}
+              r={16}
+              fill="rgba(243,227,194,0.65)"
+              stroke={PALETTE.carrier}
+              strokeWidth={3}
+              strokeDasharray="6 5"
+              opacity={fadeIn(frame, fDraw, 10)}
+            />
+          );
+        }
+        return (
+          <CarrierBeads
+            key={`c-${i}`}
+            x={baseX}
+            y={baseY}
+            count={4}
+            scale={1.42}
+            angleDeg={(ang * 180) / Math.PI + 90}
+          />
+        );
+      })}
+
+      {/* Four-bead carriers visibly exiting the loop/mitochondrion toward the cytosol teal glucose hexagon */}
+      {drawActive &&
+        [0, 1].map((i) => {
+          const cycle = ((frame - fDraw + i * 44) / 88) % 1;
+          const u = cycle < 0 ? cycle + 1 : cycle;
+          const p = cubicPt(u, loopCx - 122, loopCy - 126, 600, 350, 440, 315, glucTargetX + 34, glucTargetY + 12);
+          return (
+            <CarrierBeads
+              key={`exit-c-${i}`}
+              x={p[0]}
+              y={p[1]}
+              count={4}
+              scale={1.42}
+              angleDeg={12}
+              opacity={Math.min(1, u * 5, (1 - u) * 4)}
+            />
+          );
+        })}
+
+      {/* Clear solid teal glucose hexagon in cytosol receiving peeled 4-bead carriers */}
+      {drawActive && (
+        <GlucoseHex
+          x={glucTargetX}
+          y={glucTargetY}
+          size={62}
+          fill={PALETTE.glucose}
+          opacity={fadeIn(frame, fDraw, 12)}
+        />
+      )}
+
+      {/* Fatty acids entering from vessel */}
+      {faCross.map((fa, i) => (
+        <FattyAcidRibbon
+          key={`fa-${i}`}
+          x={fa.x}
+          y={fa.y}
+          length={108}
+          strokeWidth={9}
+          phase={frame * 0.08 + i}
+          opacity={fa.op}
+        />
+      ))}
+
+      {/* Snapped twin 2C beads streaming in from right toward loop */}
+      {frame >= fTwins &&
+        Array.from({ length: 4 }).map((_, i) => {
+          const t = ((frame - fTwins + i * 20) / 72) % 1;
+          const u = t < 0 ? t + 1 : t;
+          return (
+            <TwinBead
+              key={`tw-${i}`}
+              x={lerp(CELL.mitoCx + 280, loopCx + loopR + 36, u)}
+              y={loopCy - 86 + i * 54}
+              scale={1.55}
+              opacity={Math.min(1, u * 4)}
+            />
+          );
+        })}
+
+      {/* Visible queue along loop's left edge */}
+      {Array.from({ length: queueCount }).map((_, i) => (
+        <TwinBead
+          key={`q-${i}`}
+          x={loopCx - loopR - 44 - (i % 2) * 34}
+          y={loopCy - 102 + i * 36}
+          scale={1.58}
+          opacity={fadeIn(frame, fFaster + i * 5, 8)}
+        />
+      ))}
+
+      {/* Pairs of twin beads gliding into matrix assembly zone and clicking into amber ketone droplets */}
+      {frame >= fKetones && ketBuildT < 0.88 && (
+        <>
+          <TwinBead
+            x={lerp(loopCx - 12, ketAnchorX - 14, ketBuildT)}
+            y={lerp(loopCy + 64, ketAnchorY, ketBuildT)}
+            scale={1.52}
+          />
+          <TwinBead
+            x={lerp(loopCx + 48, ketAnchorX + 14, ketBuildT)}
+            y={lerp(loopCy + 98, ketAnchorY, ketBuildT)}
+            scale={1.52}
+          />
+        </>
+      )}
+
+      {/* Anchor amber ketone droplets visibly seated inside matrix right at the leader target */}
+      {frame >= fKetones + 14 && (
+        <>
+          <KetoneDroplet
+            x={ketAnchorX}
+            y={ketAnchorY}
+            size={46}
+            opacity={fadeIn(frame, fKetones + 14, 12)}
+          />
+          <KetoneDroplet
+            x={ketAnchorX - 42}
+            y={ketAnchorY + 34}
+            size={42}
+            opacity={fadeIn(frame, fKetLabel - 8, 12)}
+          />
+        </>
+      )}
+
+      {/* Formed amber ketone droplets gliding right into slate-blue blood vessel */}
+      {ketExport.map((k, i) => (
+        <KetoneDroplet key={`ke-${i}`} x={k.x} y={k.y} size={36} opacity={k.op} />
+      ))}
+    </CellWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold — Silent question hold (5.0 s, equal symmetric dashed paths + ?)
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  const { frame, durationSec } = useScene();
+  const bob = Math.sin(frame * 0.07) * 4;
+
+  // Steady teal glucose flowing upward (lane is still 100% teal!)
+  const laneHexes = [0, 1, 2, 3, 4].map((i) => {
+    const t = (frame / 72 + i / 5) % 1;
+    return {
+      x: laneX(0.3 + (i % 3) * 0.2),
+      y: lerp(ORGAN.laneBot - 22, ORGAN.laneTop + 122, t),
+      op: Math.min(1, t * 5, (1 - t) * 5),
+    };
+  });
+
+  return (
+    <OrganWorld
+      showKidneys={1}
+      showKidneyThreads={1}
+      amberBandFrac={0}
+      overlay={
+        <>
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0 }}>
+            <TimelineRail markerT={0.56} />
+          </svg>
+          <SceneLabel
+            text="Supply glucose"
+            x={494}
+            y={292}
+            align="center"
+            opacity={1}
+          />
+          <SceneLabel
+            text="Fuel the brain directly"
+            x={1414}
+            y={292}
+            align="center"
+            opacity={1}
+          />
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0 }}>
+            <circle cx={960} cy={494} r={28} fill={PALETTE.ivoryRim} stroke={PALETTE.sepia} strokeWidth={2.5} />
+          </svg>
+          <SceneLabel
+            text="?"
+            x={960}
+            y={460}
+            align="center"
+            fontSize={62}
+            fontWeight={700}
+            color={PALETTE.sepia}
+            halo="rgba(246,238,219,0)"
+          />
+          <CountdownRing
+            durationSec={durationSec}
+            color={PALETTE.sepia}
+            trackColor="rgba(74,62,53,0.22)"
+          />
+        </>
+      }
+    >
+      <GlycogenChain remaining={0.14} />
+      <BrainGlucoseDots activeCount={120} opacity={0.95} />
+      {laneHexes.map((h, i) => (
+        <GlucoseHex key={`lh-${i}`} x={h.x} y={h.y} size={23} opacity={h.op} />
+      ))}
+
+      {/* Known half: waiting amber ketone droplet cluster at liver exit */}
+      {[
+        { x: 932, y: 634 },
+        { x: 962, y: 642 },
+        { x: 990, y: 634 },
+        { x: 946, y: 614 },
+        { x: 978, y: 614 },
+      ].map((pt, i) => (
+        <KetoneDroplet key={`kd-${i}`} x={pt.x} y={pt.y + bob * (i % 2 === 0 ? 1 : -0.7)} size={22} />
+      ))}
+
+      {/* Unknown half: two EQUAL symmetric dashed paths branching upward */}
+      <path
+        d="M 920 604 C 760 548, 620 478, 560 408"
+        fill="none"
+        stroke={PALETTE.sepia}
+        strokeWidth={4}
+        strokeDasharray="11 9"
+        strokeLinecap="round"
+        opacity={0.78}
+      />
+      <GlucoseHex x={542} y={394} size={32} dashed />
+
+      <path
+        d="M 1000 604 C 1160 548, 1300 478, 1360 408"
+        fill="none"
+        stroke={PALETTE.sepia}
+        strokeWidth={4}
+        strokeDasharray="11 9"
+        strokeLinecap="round"
+        opacity={0.78}
+      />
+      <circle cx={1378} cy={394} r={16} fill="rgba(217,148,41,0.08)" stroke={PALETTE.sepia} strokeWidth={2.5} strokeDasharray="5 4" />
+    </OrganWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — THE SHOT THAT CARRIES THE IDEA (2.5 s silent)
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+
+  // Smooth push-in keeping BOTH brain ring & Body protein bar fully visible!
+  const camP = segT(frame, 0, durationInFrames - 1, "inout");
+  const camScale = lerp(1.0, 1.08, camP);
+  const camFx = 960;
+  const camFy = lerp(540, 520, camP);
+
+  // Timeline marker glides smoothly from Day 3 -> Weeks
+  const markerT = lerp(0.56, 0.96, segT(frame, 0, Math.round(durationInFrames * 0.85), "inout"));
+
+  // Amber ketone sub-band expands 0 -> 64 px out of 96 px lane (2/3 amber, 1/3 teal ALWAYS = 96 px!)
+  const surgeT = segT(frame, 6, Math.round(durationInFrames * 0.88), "inout");
+  const amberFrac = lerp(0.0, 2 / 3, surgeT);
+
+  // Single live counter: steps 120 -> 40 smoothly across 73 frames (max 5-frame step <= 6, zero jump!)
+  const counterT = segT(frame, 0, Math.max(1, durationInFrames - 2), "linear");
+  const activeGlucose = Math.round(lerp(120, 40, counterT));
+
+  // Brain energy bar beside brain ring: ~96% teal -> 66% amber / 30% teal / 4% ochre
+  const barT = segT(frame, 12, Math.round(durationInFrames * 0.88), "inout");
+  const ketoneBarFrac = lerp(0.0, 0.66, barT);
+  const glucoseBarFrac = lerp(0.96, 0.30, barT);
+
+  // Solid Body protein bar visibly lower than s04 (~95% -> ~86%) slowing to almost a halt
+  const proteinBarFrac = lerp(0.95, 0.86, segT(frame, 14, durationInFrames - 2, "out"));
+
+  // Choice paths fade out first 0.35 s
+  const choicesFade = fadeOut(frame, 0, 11);
+
+  // Surge of amber ketone droplets rising up amber 64px band
+  const ketones = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+    const t = clamp(surgeT * 1.35 - i * 0.1);
+    return {
+      x: laneX(0.14 + (i % 3) * 0.2),
+      y: lerp(ORGAN.laneBot - 16, ORGAN.laneTop + 16, t),
+      op: t > 0.02 ? 1 : 0,
+    };
+  });
+
+  // Remaining teal hexagons fall to 1/3 rate in narrowed teal band
+  const hexes = [0, 1, 2].map((i) => {
+    const t = (frame / 60 + i / 3) % 1;
+    return {
+      x: laneX(lerp(0.5, 0.83, surgeT)),
+      y: lerp(ORGAN.laneBot - 22, ORGAN.laneTop + 122, t),
+      op: Math.min(1, t * 5, (1 - t) * 5),
+    };
+  });
+
+  // Brick-red stream from muscle_inset thins dramatically to sparse beads (never zero!)
+  const muscleCount = Math.max(2, Math.round(lerp(7, 2, surgeT)));
+
+  return (
+    <OrganWorld
+      cameraScale={camScale}
+      cameraFocusX={camFx}
+      cameraFocusY={camFy}
+      showKidneys={1}
+      showKidneyThreads={1}
+      amberBandFrac={amberFrac}
+      overlay={
+        <>
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0 }}>
+            <TimelineRail markerT={markerT} />
+          </svg>
+          <SceneLabel text="Weeks" x={1660} y={108} align="right" opacity={fadeIn(frame, 8, 10)} />
+          <SceneLabel
+            text="Ketone bodies"
+            x={680}
+            y={336}
+            align="right"
+            opacity={fadeIn(frame, 10, 10)}
+            leader={{ x1: 690, y1: 362, x2: 910, y2: 516, dot: false }}
+          />
+          <CounterReadout name="brain_glucose" value={activeGlucose} total={120} x={1168} y={186} />
+          <SceneLabel
+            text={"Glucose uptake\n~120→~40 g/day"}
+            x={1168}
+            y={248}
+            fontSize={40}
+            lineHeight={1.08}
+            opacity={fadeIn(frame, 6, 8)}
+            fixedNumber="summary range caption beside live counter"
+            leader={{ x1: 1158, y1: 288, x2: 1018, y2: 392, dot: false }}
+          />
+          <SceneLabel text="Body protein" x={1690} y={884} align="right" opacity={1} />
+          <SceneLabel text="Muscle spared" x={1560} y={380} align="center" opacity={fadeIn(frame, 20, 12)} />
+        </>
+      }
+    >
+      <GlycogenChain remaining={0.14} />
+      <BrainGlucoseDots activeCount={activeGlucose} showAmberRest opacity={1} />
+      <BrainEnergyBar ketoneFrac={ketoneBarFrac} glucoseFrac={glucoseBarFrac} opacity={fadeIn(frame, 10, 10)} />
+
+      {/* Dissolving dashed choice paths */}
+      {choicesFade > 0.01 && (
+        <g opacity={choicesFade}>
+          <path d="M 920 604 C 760 540, 620 460, 560 390" fill="none" stroke={PALETTE.sepia} strokeWidth={4} strokeDasharray="11 9" />
+          <path d="M 1000 604 C 1160 540, 1300 460, 1360 390" fill="none" stroke={PALETTE.sepia} strokeWidth={4} strokeDasharray="11 9" />
+        </g>
+      )}
+
+      {/* Surging amber ketones */}
+      {ketones.map((k, i) => (
+        <KetoneDroplet key={`sk-${i}`} x={k.x} y={k.y} size={22} opacity={k.op} />
+      ))}
+      {/* Narrowed teal glucose */}
+      {hexes.map((h, i) => (
+        <GlucoseHex key={`sh-${i}`} x={h.x} y={h.y} size={21} opacity={h.op} />
+      ))}
+
+      {/* Tapering brick-red muscle stream (never zero!) */}
+      {Array.from({ length: muscleCount }).map((_, i) => {
+        const t = ((frame + i * 16) / 60) % 1;
+        const p = quadPt(t, ORGAN.muscleCx - 122, ORGAN.muscleCy + 16, 1280, 650, ORGAN.liverLeftTipX - 24, 666);
+        return <AminoPill key={`ms-${i}`} x={p[0]} y={p[1]} opacity={Math.min(1, t * 5, (1 - t) * 5)} />;
+      })}
+
+      {/* Solid Body protein bar (lower than s04, slowing) */}
+      <BodyProteinBar x={ORGAN.proteinBarX} y={ORGAN.proteinBarY} fillFrac={proteinBarFrac} />
+    </OrganWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Holding the payoff (15.5 s)
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fKetones = at("ketones can supply");
+  const fTwoThirds = at("thirds of its energy");
+  const f40 = at("takes up about");
+  const fDownFrom = at("down from");
+  const fMuscle = at("less glucose to make from muscle");
+
+  // Maintain exact s07 clean framing throughout s08 (brain, energy bar, counter, muscle all cleanly framed!)
+  const driftT = segT(frame, fMuscle, durationInFrames - 18, "inout");
+  const camScale = lerp(1.08, 1.09, driftT);
+  const camFx = 960;
+  const camFy = 520;
+
+  // Outer brain ring sweep (2/3 amber + 1/3 teal) growing directly from blood lane into brain!
+  const brainRingT = segT(frame, 4, fKetones - 4, "inout");
+  // Two-thirds bracket + luminous sweep on Brain energy bar on "ketones can supply about two-thirds"
+  const bracketOp = fadeIn(frame, fTwoThirds - 10, 12);
+  const ketoneSweep = segT(frame, fKetones - 6, fTwoThirds + 26, "inout") * (1 - segT(frame, f40, f40 + 18, "inout"));
+  const glucoseSweep = segT(frame, f40 - 4, fDownFrom - 4, "inout") * (1 - segT(frame, fMuscle, fMuscle + 18, "inout"));
+
+  // Subtle warm golden light shift on paper backdrop across "After weeks of fasting"
+  const warmAmberGlow = segT(frame, fKetones - 10, fTwoThirds + 28, "inout") * (1 - segT(frame, fMuscle, durationInFrames - 1, "inout") * 0.55);
+
+  // Calm protective warm-ivory halo settling over muscle_inset when narrator says "less glucose to make from muscle"
+  const muscleSparedGlow = segT(frame, fMuscle - 10, durationInFrames - 14, "inout");
+
+  // Nearly flat Body protein bar (~86% -> ~85%, never zero, never refills!)
+  const proteinBarFrac = lerp(0.86, 0.85, segT(frame, 0, durationInFrames - 1));
+
+  // Steady 2 amber : 1 teal flow into brain
+  const ketones = [0, 1, 2, 3, 4, 5].map((i) => {
+    const t = (frame / 64 + i / 6) % 1;
+    return {
+      x: laneX(0.14 + (i % 3) * 0.2),
+      y: lerp(ORGAN.laneBot - 18, ORGAN.laneTop + 14, t),
+      op: Math.min(1, t * 5, (1 - t) * 5),
+    };
+  });
+  const hexes = [0, 1, 2].map((i) => {
+    const t = (frame / 72 + i / 3) % 1;
+    return {
+      x: laneX(0.83),
+      y: lerp(ORGAN.laneBot - 20, ORGAN.laneTop + 122, t),
+      op: Math.min(1, t * 5, (1 - t) * 5),
+    };
+  });
+
+  // Fresh, slow one-way fatty-acid wave from fat_inset -> liver -> amber ketones inside liver
+  const fatWaveT = segT(frame, fKetones - 12, f40 + 48, "inout");
+  const surgeWave = fadeWindow(frame, fKetones - 4, f40, 8, 16);
+
+  // Sparse continuous brick-red stream (1-2 beads always visible in transit from muscle to liver — never zero!)
+  const sparseMuscleBeads = [0, 1].map((i) => {
+    const t = ((frame / 112) + i * 0.5) % 1;
+    const p = cubicPt(
+      t,
+      ORGAN.muscleCx - 120,
+      ORGAN.muscleCy + 16,
+      1280,
+      ORGAN.muscleCy + 35,
+      1160,
+      662,
+      ORGAN.liverLeftTipX - 30,
+      662
+    );
+    return { x: p[0], y: p[1], op: Math.min(1, t * 5, (1 - t) * 5) };
+  });
+
+  // Brain split ring arc constants (2/3 amber left arc, 1/3 teal right arc)
+  const rr = ORGAN.brainR + 10;
+  const circ = 2 * Math.PI * rr;
+
+  return (
+    <OrganWorld
+      cameraScale={camScale}
+      cameraFocusX={camFx}
+      cameraFocusY={camFy}
+      showKidneys={1}
+      showKidneyThreads={1}
+      amberBandFrac={2 / 3}
+      showFormerLaneGhost={0}
+      paperTint="radial-gradient(ellipse 68% 64% at 46% 36%, rgba(235,176,68,0.22) 0%, rgba(235,176,68,0.0) 75%)"
+      paperTintOpacity={warmAmberGlow}
+      overlay={
+        <>
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0 }}>
+            <TimelineRail markerT={0.96} />
+          </svg>
+          <SceneLabel text="Weeks" x={1660} y={108} align="right" opacity={1} />
+          <SceneLabel
+            text={"About two-thirds of\nbrain energy\nfrom ketones"}
+            x={108}
+            y={268}
+            align="left"
+            fontSize={44}
+            lineHeight={1.08}
+            opacity={fadeIn(frame, 10, 12)}
+          />
+          <CounterReadout name="brain_glucose" value={40} total={120} x={1168} y={186} />
+          <SceneLabel
+            text={"About 40 g/day\nglucose uptake"}
+            x={1168}
+            y={248}
+            fontSize={40}
+            lineHeight={1.08}
+            opacity={fadeIn(frame, f40 - 4, 10)}
+            fixedNumber="daily glucose uptake figure from lesson"
+            leader={{ x1: 1158, y1: 288, x2: 1018, y2: 392, dot: false }}
+          />
+          <SceneLabel text="Body protein" x={1690} y={884} align="right" opacity={1} />
+          <SceneLabel text="Muscle spared" x={1560} y={380} align="center" opacity={1} />
+        </>
+      }
+    >
+      <GlycogenChain remaining={0.14} />
+
+      {/* Outer split fuel ring hugging brain circle (2/3 amber ketone, 1/3 teal glucose) */}
+      <g opacity={0.94}>
+        <circle
+          cx={ORGAN.brainCx}
+          cy={ORGAN.brainCy}
+          r={rr}
+          fill="none"
+          stroke={PALETTE.ketone}
+          strokeWidth={16}
+          strokeLinecap="butt"
+          strokeDasharray={`${(circ * (2 / 3) * brainRingT).toFixed(1)} ${circ.toFixed(1)}`}
+          transform={`rotate(90 ${ORGAN.brainCx} ${ORGAN.brainCy})`}
+        />
+        <circle
+          cx={ORGAN.brainCx}
+          cy={ORGAN.brainCy}
+          r={rr}
+          fill="none"
+          stroke={PALETTE.glucose}
+          strokeWidth={16}
+          strokeLinecap="butt"
+          strokeDasharray={`${(circ * (1 / 3) * brainRingT).toFixed(1)} ${circ.toFixed(1)}`}
+          transform={`rotate(${90 + 240} ${ORGAN.brainCx} ${ORGAN.brainCy})`}
+        />
+      </g>
+
+      {/* Soft amber fuel aura brightening inside fat->liver pathway when ketones supply brain */}
+      {fatWaveT > 0.01 && (
+        <g opacity={fadeWindow(frame, fKetones - 14, fDownFrom + 16, 16, 20)}>
+          <circle cx={ORGAN.fatCx} cy={ORGAN.fatCy} r={lerp(72, 162, clamp(fatWaveT * 1.1))} fill={PALETTE.fattyAcid} opacity={0.28} />
+          <ellipse cx={ORGAN.liverCx} cy={ORGAN.liverCy} rx={lerp(36, 98, clamp(fatWaveT * 1.2))} ry={lerp(24, 60, clamp(fatWaveT * 1.2))} fill={PALETTE.ketone} opacity={0.42} />
+          {[0, 1, 2, 3].map((i) => {
+            const p = quadPt(
+              clamp(fatWaveT * 1.2 - i * 0.14),
+              ORGAN.fatCx + 124,
+              ORGAN.fatCy + (i - 1.5) * 20,
+              640,
+              656 + (i - 1.5) * 18,
+              ORGAN.liverRightTipX + 20,
+              692
+            );
+            return <FattyAcidRibbon key={`s8f-${i}`} x={p[0]} y={p[1]} length={88} strokeWidth={8.5} phase={frame * 0.07 + i} />;
+          })}
+        </g>
+      )}
+
+      {/* Calm protective ivory-warm sheen over muscle_inset when narrator says "less glucose to make from muscle" */}
+      {muscleSparedGlow > 0.01 && (
+        <circle
+          cx={ORGAN.muscleCx}
+          cy={ORGAN.muscleCy}
+          r={ORGAN.insetR + 12}
+          fill={PALETTE.morningGlow}
+          fillOpacity={0.38 * muscleSparedGlow}
+          stroke={PALETTE.ketoneSoft}
+          strokeWidth={6}
+          strokeOpacity={0.78 * muscleSparedGlow}
+        />
+      )}
+
+      <BrainGlucoseDots activeCount={40} showAmberRest opacity={1} />
+      <BrainEnergyBar
+        ketoneFrac={0.66}
+        glucoseFrac={0.30}
+        showTwoThirdsBracket={bracketOp}
+        ketoneSweep={ketoneSweep}
+        glucoseSweep={glucoseSweep}
+        opacity={1}
+      />
+
+      {ketones.map((k, i) => (
+        <KetoneDroplet key={`ok-${i}`} x={k.x} y={k.y} size={22 + surgeWave * 3} opacity={k.op} />
+      ))}
+      {hexes.map((h, i) => (
+        <GlucoseHex key={`oh-${i}`} x={h.x} y={h.y} size={21} opacity={h.op} />
+      ))}
+
+      {/* Sparse continuous brick-red amino-acid stream (1-2 beads visible in transit, never zero!) */}
+      {sparseMuscleBeads.map((b, i) => (
+        <AminoPill key={`s8m-${i}`} x={b.x} y={b.y} scale={1.25} opacity={b.op * 0.92} />
+      ))}
+
+      <BodyProteinBar x={ORGAN.proteinBarX} y={ORGAN.proteinBarY} fillFrac={proteinBarFrac} />
+    </OrganWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Liver lacks SCOT (export only, 9.45 s)
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fLacks = at("lacks SCOT");
+  const fEnzyme = at("enzyme");
+  const fBurn = at("burn its main ketone bodies");
+  const fBlood = at("sends them into the blood");
+  const fOrgans = at("fuel organs like the brain and heart");
+
+  // Pan left to reveal right vessel branches curving to brain_cross_section & heart cutouts!
+  const panP = segT(frame, fBlood + 2, fOrgans + 28, "inout");
+  const panX = lerp(0, -340, panP);
+
+  // First amber droplet approaches larger recessed dock, taps, and bounces off!
+  const tapT = segT(frame, 0, fLacks + 20, "inout");
+  const bounceT = segT(frame, fLacks + 20, fBurn + 18, "inout");
+  const d1x = frame < fLacks + 20 ? lerp(CELL.mitoCx - 160, CELL.scotX - 54, tapT) : lerp(CELL.scotX - 54, CELL.vesselLeftX + 76, bounceT);
+  const d1y = frame < fLacks + 20 ? CELL.scotY : CELL.scotY - Math.sin(bounceT * Math.PI) * 110;
+
+  // Crimson X draws across the larger No SCOT dock + soft stop ripple ring
+  const xDraw = segT(frame, fLacks - 2, fLacks + 14, "out");
+  const rippleT = segT(frame, fLacks + 16, fEnzyme + 34, "out");
+
+  // Subtle cool mood tint on unused mitochondrion enzyme region
+  const mitoTint = segT(frame, fLacks - 4, fBurn + 12, "inout") * (1 - panP * 0.4);
+  // Warm amber ketone export tide fills right-hand blood vessel column as droplets exit liver!
+  const vesselAmber = segT(frame, fBurn - 16, fBlood + 36, "inout");
+
+  // Stream of large amber droplets bouncing around blocked dock toward the blood vessel
+  const streamT = segT(frame, fBlood - 8, durationInFrames - 6, "inout");
+  const brainDrop = cubicPt(clamp(streamT * 1.15 - 0.1), 1850, 510, 1920, 510, 1945, 340, 2048, 328);
+  const heartDrop = cubicPt(clamp(streamT * 1.15 - 0.2), 1850, 580, 1920, 580, 1950, 745, 2046, 745);
+
+  return (
+    <CellWorld
+      panX={panX}
+      showOrgansRight={panP}
+      vesselAmber={vesselAmber}
+      mitoTint={mitoTint}
+      overlay={
+        <>
+          <SceneLabel
+            text="Mitochondrion"
+            x={CELL.mitoCx + panX * 0.5}
+            y={132}
+            align="center"
+            opacity={fadeIn(frame, 0, 8) * fadeOut(frame, fOrgans - 6, 12)}
+            leader={{
+              x1: CELL.mitoCx + panX * 0.5,
+              y1: 186,
+              x2: CELL.mitoCx + panX,
+              y2: CELL.mitoCy - CELL.mitoRy + 4,
+            }}
+          />
+          <SceneLabel
+            text="No SCOT"
+            x={CELL.scotX + panX}
+            y={CELL.scotY + 80}
+            align="center"
+            opacity={fadeIn(frame, fLacks, 8)}
+            color={PALETTE.crimsonX}
+          />
+          <SceneLabel
+            text="Ketones enter blood"
+            x={1610 + panX}
+            y={186}
+            align="right"
+            opacity={fadeIn(frame, fBlood, 10) * fadeOut(frame, fOrgans + 10, 12)}
+            leader={{ x1: 1622 + panX, y1: 214, x2: 1796 + panX, y2: 248 }}
+          />
+          <SceneLabel
+            text={"Brain\nand heart"}
+            x={1810}
+            y={468}
+            align="right"
+            lineHeight={1.08}
+            opacity={fadeIn(frame, fOrgans - 4, 12)}
+          />
+        </>
+      }
+    >
+      {/* Subtle quiet Burning loop ring connecting back to s05 */}
+      <circle
+        cx={740}
+        cy={562}
+        r={118}
+        fill="none"
+        stroke={PALETTE.carrier}
+        strokeWidth={7}
+        opacity={0.38}
+      />
+
+      {/* Large dashed recessed inner-membrane No SCOT dock */}
+      <g transform={`translate(${CELL.scotX} ${CELL.scotY})`}>
+        <rect
+          x={-60}
+          y={-64}
+          width={120}
+          height={128}
+          rx={18}
+          fill="rgba(163,54,47,0.14)"
+          stroke={PALETTE.sepia}
+          strokeWidth={4.2}
+          strokeDasharray="10 7"
+        />
+        {rippleT > 0.01 && rippleT < 0.99 && (
+          <circle
+            cx={0}
+            cy={0}
+            r={lerp(56, 134, rippleT)}
+            fill="none"
+            stroke={PALETTE.crimsonX}
+            strokeWidth={5}
+            opacity={(1 - rippleT) * 0.65}
+          />
+        )}
+        {xDraw > 0.01 && (
+          <g stroke={PALETTE.crimsonX} strokeWidth={10} strokeLinecap="round">
+            <line x1={-44} y1={-44} x2={lerp(-44, 44, clamp(xDraw * 2))} y2={lerp(-44, 44, clamp(xDraw * 2))} />
+            {xDraw > 0.5 && (
+              <line x1={44} y1={-44} x2={lerp(44, -44, clamp((xDraw - 0.5) * 2))} y2={lerp(-44, 44, clamp((xDraw - 0.5) * 2))} />
+            )}
+          </g>
+        )}
+      </g>
+
+      {/* Large bounced lead amber droplet */}
+      <KetoneDroplet x={d1x} y={d1y} size={48} />
+
+      {/* Procession of large amber ketone droplets curving around blocked dock into vessel */}
+      {[0, 1, 2, 3, 4, 5].map((i) => {
+        const start = fEnzyme - 6 + i * 11;
+        const t = segT(frame, start, start + 76, "inout");
+        const p = quadPt(
+          t,
+          CELL.mitoCx - 210 + (i % 2) * 34,
+          CELL.scotY + (i % 2 === 0 ? -110 : 120),
+          CELL.scotX + 95,
+          CELL.scotY + (i % 2 === 0 ? -135 : 138),
+          CELL.vesselLeftX + 86,
+          360 + i * 68
+        );
+        return <KetoneDroplet key={`s9d-${i}`} x={p[0]} y={p[1]} size={46} opacity={fadeIn(frame, start, 8)} />;
+      })}
+
+      {/* Droplets splitting cleanly into BOTH brain AND heart */}
+      {panP > 0.25 && (
+        <g opacity={clamp((panP - 0.25) / 0.35)}>
+          <KetoneDroplet x={brainDrop[0]} y={brainDrop[1]} size={34} />
+          <KetoneDroplet x={heartDrop[0]} y={heartDrop[1]} size={34} />
+        </g>
+      )}
+    </CellWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10 — Contrast: Untreated type 1 diabetes (19.0 s, cooler slate ground, NO timeline!)
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const fFatFast = at("lets fat breakdown speed up");
+  const fLessGluc = at("take up less glucose");
+  const fLiverMore = at("and the liver releases more");
+  const f5x = at("Blood glucose can reach");
+  const fOvernight = at("the overnight level");
+  const fKetFlood = at("make so many ketone bodies");
+  const fAcid = at("blood becomes dangerously acidic");
+
+  // 5x glucose vertical bar climbs smoothly 0.2 (1x) -> 1.0 (5x)
+  const barLevel = lerp(0.2, 1.0, segT(frame, f5x, fOvernight + 18, "inout"));
+  // Acidic lane wash sours slate -> dusty muted rose
+  const acidicWash = segT(frame, fAcid - 6, fAcid + 36, "inout");
+  // Amber density grows in same-width 96 px lane
+  const amberFrac = lerp(0.18, 0.56, segT(frame, fKetFlood - 4, fAcid + 16, "inout"));
+
+  // Fat breakdown dense ochre streams rushing to liver
+  const faFast = fadeIn(frame, fFatFast - 4, 10);
+  const fatStreams = [0, 1, 2, 3, 4].map((i) => {
+    const t = ((frame - fFatFast + i * 16) / 56) % 1;
+    const u = t < 0 ? t + 1 : t;
+    const spread = (i - 2) * 14;
+    return quadPt(u, ORGAN.fatCx + 124, ORGAN.fatCy + spread, 650, 660 + spread * 1.4, ORGAN.liverRightTipX + 20, 690 + spread * 0.5);
+  });
+
+  // Glucose hexagons bouncing off muscle & fat (most bounce, 1-2 slip in!)
+  const bounceT = ((frame - fLessGluc) / 68) % 1;
+  const bt = bounceT < 0 ? bounceT + 1 : bounceT;
+
+  // Packed ketone droplets inside SAME 96 px lane (never widen lane!)
+  const floodDroplets = Array.from({ length: frame >= fKetFlood ? 16 : 5 }).map((_, i) => {
+    const speed = frame >= fKetFlood ? 44 : 68;
+    const t = ((frame + i * 11) / speed) % 1;
+    return {
+      x: laneX(0.1 + (i % 4) * 0.14),
+      y: lerp(ORGAN.laneBot - 14, ORGAN.laneTop + 14, t),
+      op: Math.min(1, t * 6, (1 - t) * 6),
+    };
+  });
+
+  // Extra liver-released teal hexes rising rapidly
+  const liverHexes = [0, 1, 2, 3, 4].map((i) => {
+    const t = ((frame + i * 14) / (frame >= fLiverMore ? 44 : 68)) % 1;
+    return {
+      x: laneX(0.66 + (i % 2) * 0.18),
+      y: lerp(ORGAN.laneBot - 18, ORGAN.laneTop + 14, t),
+      op: Math.min(1, t * 5, (1 - t) * 5),
+    };
+  });
+
+  return (
+    <OrganWorld
+      coolGround={1}
+      showKidneys={1}
+      showKidneyThreads={1}
+      amberBandFrac={amberFrac}
+      acidicWash={acidicWash}
+      overlay={
+        <>
+          {/* NO timeline rail — different clinical condition! */}
+          <SceneLabel
+            text="Untreated type 1 diabetes"
+            x={960}
+            y={56}
+            align="center"
+            fixedNumber="clinical condition name"
+            halo="rgba(232,236,239,0.88)"
+          />
+          <SceneLabel
+            text="Too little insulin"
+            x={1230}
+            y={824}
+            align="left"
+            fontSize={42}
+            opacity={fadeIn(frame, 8, 10) * fadeOut(frame, fKetFlood - 14, 12)}
+            halo="rgba(232,236,239,0.88)"
+          />
+          <SceneLabel
+            text={"5× overnight\nglucose"}
+            x={ORGAN.glucoseBarX + 52}
+            y={352}
+            fontSize={40}
+            lineHeight={1.06}
+            opacity={fadeIn(frame, f5x, 10)}
+            fixedNumber="clinical blood glucose ratio from lesson"
+            halo="rgba(232,236,239,0.88)"
+          />
+          <SceneLabel
+            text="Ketone flood"
+            x={758}
+            y={236}
+            align="right"
+            opacity={fadeIn(frame, fKetFlood - 2, 10)}
+            halo="rgba(232,236,239,0.88)"
+            leader={{ x1: 770, y1: 262, x2: 912, y2: 386, dot: false }}
+          />
+          <SceneLabel
+            text={"Blood becomes\ntoo acidic"}
+            x={748}
+            y={314}
+            align="right"
+            lineHeight={1.08}
+            opacity={fadeIn(frame, fAcid - 2, 10)}
+            color="#85353A"
+            halo="rgba(232,236,239,0.9)"
+            leader={{ x1: 760, y1: 368, x2: 912, y2: 472, dot: false }}
+          />
+        </>
+      }
+    >
+      {/* Hollow dashed Insulin pill placed cleanly below muscle->liver lane, clear of forearm */}
+      <InsulinPill cx={1276} cy={790} hollow opacity={fadeIn(frame, 6, 10) * 0.85} />
+
+      {/* 5x blood glucose bar */}
+      <BloodGlucoseBar levelFrac={barLevel} opacity={fadeIn(frame, 10, 12)} />
+
+      {/* Dense fatty acids rushing to liver */}
+      {faFast > 0.01 &&
+        fatStreams.map((pt, i) => (
+          <FattyAcidRibbon
+            key={`s10f-${i}`}
+            x={pt[0]}
+            y={pt[1]}
+            length={74}
+            phase={frame * 0.1 + i}
+            opacity={faFast * 0.92}
+          />
+        ))}
+
+      {/* Glucose routed strictly along grey blood-vessel paths (most bounce, 1 slips in!) */}
+      {frame >= fLessGluc && (() => {
+        const bounceM = cubicPt(
+          Math.sin(bt * Math.PI) * 0.72,
+          ORGAN.liverLeftTipX - 30,
+          662,
+          1160,
+          662,
+          1280,
+          ORGAN.muscleCy + 35,
+          ORGAN.muscleCx - 120,
+          ORGAN.muscleCy + 16
+        );
+        const bounceF = cubicPt(
+          Math.sin(bt * Math.PI) * 0.72,
+          ORGAN.liverRightTipX + 20,
+          695,
+          740,
+          695,
+          640,
+          ORGAN.fatCy + 35,
+          ORGAN.fatCx + 120,
+          ORGAN.fatCy + 16
+        );
+        const slipM = cubicPt(
+          bt,
+          ORGAN.liverLeftTipX - 30,
+          662,
+          1160,
+          662,
+          1280,
+          ORGAN.muscleCy + 35,
+          ORGAN.muscleCx - 120,
+          ORGAN.muscleCy + 16
+        );
+        return (
+          <>
+            <GlucoseHex x={bounceM[0]} y={bounceM[1]} size={23} />
+            <GlucoseHex x={bounceF[0]} y={bounceF[1]} size={23} />
+            <GlucoseHex x={slipM[0]} y={slipM[1]} size={21} opacity={0.85} />
+          </>
+        );
+      })()}
+
+      {/* Packed ketones + extra liver glucose inside SAME 96 px lane */}
+      {floodDroplets.map((d, i) => (
+        <KetoneDroplet key={`s10k-${i}`} x={d.x} y={d.y} size={20} opacity={d.op} />
+      ))}
+      {liverHexes.map((h, i) => (
+        <GlucoseHex key={`s10g-${i}`} x={h.x} y={h.y} size={22} opacity={h.op} />
+      ))}
+    </OrganWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11 — Closing return (5.3 s, morning light, Weeks, changed picture!)
+// ---------------------------------------------------------------------------
+const s11: React.FC = () => {
+  const { frame, at } = useScene();
+  const fFatKet = at("fat becomes ketone bodies");
+  const fFeedSpare = at("feed the brain and spare muscle");
+
+  // Smooth transition: starts with teal head glow + thigh beads just like s01 ended,
+  // then belly amber arc rises to head and head glow becomes a crisp 2/3 amber / 1/3 teal split!
+  const amberArcT = segT(frame, fFatKet, fFatKet + 38, "inout");
+  const spareT = segT(frame, fFeedSpare, fFeedSpare + 30, "inout");
+
+  const glowCx = ROOM.headCx - 4;
+  const glowCy = ROOM.headCy;
+  const glowRx = 44;
+  const glowRy = 36;
+  const amberW = glowRx * 2 * (2 / 3) * amberArcT;
+
+  return (
+    <RoomWorld
+      morningGlow={0.85}
+      overlay={
+        <>
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0 }}>
+            <TimelineRail markerT={0.96} />
+          </svg>
+          <SceneLabel text="Weeks" x={1400} y={108} align="right" opacity={fadeIn(frame, 0, 8)} />
+          <SceneLabel
+            text="Ketone bodies"
+            x={476}
+            y={420}
+            align="right"
+            opacity={fadeIn(frame, fFatKet + 6, 10)}
+            leader={{ x1: 486, y1: 446, x2: ROOM.bellyX - 24, y2: ROOM.bellyY - 72 }}
+          />
+          <SceneLabel
+            text="Muscle spared"
+            x={1088}
+            y={732}
+            opacity={fadeIn(frame, fFeedSpare, 10)}
+            leader={{ x1: 1076, y1: 758, x2: ROOM.thighX + 38, y2: ROOM.thighY }}
+          />
+        </>
+      }
+    >
+      {/* Slim teal thread rising to head */}
+      <path
+        d={`M ${ROOM.bellyX - 4} ${ROOM.bellyY - 12} C ${ROOM.bellyX - 12} 460, ${ROOM.neckX + 4} 400, ${ROOM.headCx + 4} ${ROOM.headCy + 16}`}
+        fill="none"
+        stroke={PALETTE.glucoseLight}
+        strokeWidth={6}
+        strokeLinecap="round"
+        opacity={0.72}
+      />
+
+      {/* Translucent amber arc rising from belly/liver region up to head */}
+      <path
+        d={`M ${ROOM.bellyX - 16} ${ROOM.bellyY - 10} C ${ROOM.bellyX - 48} 450, ${ROOM.neckX - 24} 388, ${ROOM.headCx - 8} ${ROOM.headCy + 14}`}
+        fill="none"
+        stroke={PALETTE.ketone}
+        strokeWidth={14}
+        strokeLinecap="round"
+        opacity={0.62 * amberArcT}
+        strokeDasharray={330}
+        strokeDashoffset={330 * (1 - amberArcT)}
+      />
+
+      {/* Crisp two-zone head glow: 2/3 warm amber, 1/3 pale teal (no muddy mixing!) */}
+      <defs>
+        <clipPath id="s11-head-glow-clip">
+          <ellipse cx={glowCx} cy={glowCy} rx={glowRx} ry={glowRy} />
+        </clipPath>
+      </defs>
+      <g clipPath="url(#s11-head-glow-clip)" opacity={0.74}>
+        {/* Remaining 1/3 pale teal zone */}
+        <rect
+          x={glowCx - glowRx + amberW}
+          y={glowCy - glowRy}
+          width={Math.max(0, glowRx * 2 - amberW)}
+          height={glowRy * 2}
+          fill="#59BDC0"
+        />
+        {/* 2/3 warm amber zone */}
+        {amberW > 0.5 && (
+          <rect
+            x={glowCx - glowRx}
+            y={glowCy - glowRy}
+            width={amberW}
+            height={glowRy * 2}
+            fill="#F2A832"
+          />
+        )}
+        {/* Crisp thin dividing line when split */}
+        {amberArcT > 0.05 && (
+          <line
+            x1={glowCx - glowRx + amberW}
+            y1={glowCy - glowRy}
+            x2={glowCx - glowRx + amberW}
+            y2={glowCy + glowRy}
+            stroke="#FAF5E8"
+            strokeWidth={2}
+            opacity={0.75}
+          />
+        )}
+      </g>
+
+      {/* Warm soft highlight resting on spared thigh */}
+      <ellipse
+        cx={ROOM.thighX + 12}
+        cy={ROOM.thighY}
+        rx={62}
+        ry={26}
+        fill={PALETTE.morningGlow}
+        opacity={0.42 * spareT}
+      />
+      {/* Brick-red chip holds steady / single rare bead (never zero!) */}
+      <AminoPill x={ROOM.thighX} y={ROOM.thighY} scale={1.15} opacity={0.95} />
+      <AminoPill
+        x={ROOM.thighX + 18}
+        y={ROOM.thighY - 18}
+        scale={1.0}
+        opacity={lerp(0.9, 0.0, spareT)}
+      />
+    </RoomWorld>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s12_end_card — shared BrandEnd (3.9 s)
+// ---------------------------------------------------------------------------
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+// ---------------------------------------------------------------------------
+// Export all 13 scene IDs from script.json
+// ---------------------------------------------------------------------------
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12_end_card,
+};
