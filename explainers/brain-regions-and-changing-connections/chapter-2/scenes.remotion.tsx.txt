@@ -520,7 +520,7 @@ function buildPairBranch(
 
   for (const side of ["top", "bottom"] as const) {
     const nNew = halfNew;
-    const nLost = halfNew + extraLostPerSide; // 27 Dec: day 16 totals sit below 100 (Xu 2009 Fig 2c: about 94 per 100)
+    const nLost = halfNew + extraLostPerSide; // 26 Dec: day 16 totals sit below 100, read by eye from Xu 2009 Fig 2 and the thesis: trained about 14 gained and 20 lost per 100, controls about 9 and 16
     const nStay = 50 - nLost; // 38 for TOP, 45 for BOT
     const slots = buildEdgeSlots(nStay, nNew, nLost, rng);
     const denom = Math.max(1, slots.length - 1);
@@ -582,7 +582,7 @@ function buildPairBranch(
   return { orig, newDay1, newDay16, lostDay16Idx };
 }
 
-export const PAIR_TOP = buildPairBranch("L", 10203, 24, 11, 3); // practice (seed)
+export const PAIR_TOP = buildPairBranch("L", 10203, 14, 11, 3); // practice (seed)
 export const PAIR_BOT = buildPairBranch("R", 50911, 10, 5, 3);  // no practice (empty dish)
 
 // Keep aliases for minimal diff if referenced
@@ -597,8 +597,8 @@ if (PAIR_TOP.orig.length !== 100 || PAIR_BOT.orig.length !== 100) {
 if (PAIR_TOP.newDay1.length !== 11 || PAIR_BOT.newDay1.length !== 5) {
   throw new Error("Day 1 new spine counts must be 11 (practice) and 5 (no practice).");
 }
-if (PAIR_TOP.newDay16.length !== 24 || PAIR_TOP.lostDay16Idx.length !== 30) {
-  throw new Error("Day 16 practice branch must show 24 gained and 30 lost (94 per 100) spines.");
+if (PAIR_TOP.newDay16.length !== 14 || PAIR_TOP.lostDay16Idx.length !== 20) {
+  throw new Error("Day 16 practice branch must show 14 gained and 20 lost (94 per 100) spines.");
 }
 if (PAIR_BOT.newDay16.length !== 10 || PAIR_BOT.lostDay16Idx.length !== 16) {
   throw new Error("Day 16 no-practice branch must show 10 gained and 16 lost (94 per 100) spines.");

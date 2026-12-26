@@ -581,7 +581,7 @@ def build_replicated_spindle_fibres(cross_dict, left_pole=(-6.15, 0.56, 0), righ
 # ------------------------------------------------------------------ scenes
 class S00Hook(SpokenScene):
     def construct(self):
-        self.at("The first film")
+        self.at("Losing or gaining")
         blue_whole = RoundedRectangle(
             corner_radius=0.22, width=5.2, height=0.84, stroke_color=BLUE, stroke_width=4,
             fill_color=BLUE, fill_opacity=0.22,
