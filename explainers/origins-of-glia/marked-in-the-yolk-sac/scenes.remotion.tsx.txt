@@ -57,7 +57,7 @@ export const ROUTE_SAC_TO_BRAIN: Pt[] = [
 ];
 
 // Precompute cumulative arc lengths for constant-speed path interpolation
-function buildArcLengths(pts: Pt[]): number[] {
+export function buildArcLengths(pts: Pt[]): number[] {
   const lens = [0];
   for (let i = 1; i < pts.length; i++) {
     const dx = pts[i][0] - pts[i - 1][0];
@@ -1078,10 +1078,12 @@ import {
   ROUTE_HEART_U,
   ROUTE_SAC_TO_BRAIN,
   assert,
+  buildArcLengths,
   polyPartialPath,
   polyToSvgPath,
   rng,
   routeAt,
+  samplePolyline,
   type Pt,
 } from "./geo";
 import {
@@ -1139,80 +1141,29 @@ interface HeadCluster {
   seed: number;
   daughters: [Pt, Pt, Pt, Pt]; // [pair0A, pair0B, pair1A, pair1B]
 }
-const S07B_HEAD_TREE: HeadCluster[] = [
-  // 0: coral — ventral forebrain
-  {
-    gold: false,
-    stagger: 0.0,
-    seed: 11,
-    daughters: [
-      [1097, 523],
-      [1090, 495],
-      [1086, 467],
-      [1091, 439],
-    ],
-  },
-  // 1: GOLD — upper forebrain arch
-  {
-    gold: true,
-    stagger: 0.04,
-    seed: 22,
-    daughters: [
-      [1102, 412],
-      [1115, 387],
-      [1132, 364],
-      [1151, 343],
-    ],
-  },
-  // 2: coral — forebrain/midbrain curve
-  {
-    gold: false,
-    stagger: 0.08,
-    seed: 33,
-    daughters: [
-      [1175, 327],
-      [1200, 314],
-      [1227, 304],
-      [1255, 299],
-    ],
-  },
-  // 3: coral — midbrain crown
-  {
-    gold: false,
-    stagger: 0.12,
-    seed: 44,
-    daughters: [
-      [1284, 297],
-      [1312, 300],
-      [1340, 307],
-      [1366, 319],
-    ],
-  },
-  // 4: GOLD — midbrain/hindbrain arch
-  {
-    gold: true,
-    stagger: 0.16,
-    seed: 55,
-    daughters: [
-      [1390, 334],
-      [1412, 352],
-      [1431, 374],
-      [1446, 398],
-    ],
-  },
-  // 5: coral — hindbrain
-  {
-    gold: false,
-    stagger: 0.2,
-    seed: 66,
-    daughters: [
-      [1461, 422],
-      [1473, 448],
-      [1482, 475],
-      [1490, 503],
-    ],
-  },
+// 25 Dec fix: the 24 cells end ONLY in the head part of the tube, from the front tip to the hindbrain bend above the arches
+// (world x <= 1305 at the crest); none run down the trunk side (spinal cord). Two staggered rows across the tube keep them apart.
+const HEAD_CENTERLINE: Pt[] = [
+  [1097, 523], [1090, 495], [1086, 467], [1091, 439], [1102, 412], [1115, 387], [1132, 364],
+  [1151, 343], [1175, 327], [1200, 314], [1227, 304], [1255, 299], [1284, 297], [1305, 299],
 ];
+const HEAD_LENS = buildArcLengths(HEAD_CENTERLINE);
+const headAt = (u: number, off: number): Pt => {
+  const a = samplePolyline(HEAD_CENTERLINE, HEAD_LENS, Math.max(0, u - 0.004));
+  const b = samplePolyline(HEAD_CENTERLINE, HEAD_LENS, Math.min(1, u + 0.004));
+  const c = samplePolyline(HEAD_CENTERLINE, HEAD_LENS, u);
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const n = Math.hypot(dx, dy) || 1;
+  return [c[0] + (-dy / n) * off, c[1] + (dx / n) * off];
+};
+const HEAD_SLOTS: Pt[] = Array.from({ length: 24 }, (_, k) => headAt(k / 23, k % 2 === 0 ? -11 : 11));
+const S07B_HEAD_TREE: HeadCluster[] = [0, 1, 2, 3, 4, 5].map((k) => ({
+  gold: k === 1 || k === 4,
+  stagger: k * 0.04,
+  seed: (k + 1) * 11,
+  daughters: [HEAD_SLOTS[4 * k], HEAD_SLOTS[4 * k + 1], HEAD_SLOTS[4 * k + 2], HEAD_SLOTS[4 * k + 3]] as [Pt, Pt, Pt, Pt],
+}));
 
 const midPt = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 
@@ -2967,6 +2918,7 @@ const s07b: React.FC = () => {
         align="center"
         show={fade(frame, 94, 198, 12)}
         bg
+        leader={{ from: [930, 128], to: [693, 321] }}
       />
     </Stage>
   );
