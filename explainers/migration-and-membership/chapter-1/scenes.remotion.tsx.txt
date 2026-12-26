@@ -1,0 +1,1702 @@
+// ===== helpers.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { clamp, easeInOutCubic, lerp, useScene } from "../../engine/src";
+
+export const INK = "#2A241E";
+export const CREAM = "#F7F1E3";
+export const CREAM_EDGE = "#C9B99B";
+export const PAPER_BG = "#EDE3CF";
+// Sampled median/average paper color from media/leaflet.jpg (rgb 244, 230, 204)
+export const LEAFLET_PAPER = "#F4E6CC";
+export const LEAFLET_PAPER_EDGE = "#C8B38E";
+export const LEAFLET_INK = "#241D17";
+export const LEAFLET_INK_DIM = "#6A5E51";
+export const LEAFLET_UNDERLINE = "#4A2E1A";
+export const LABEL_FONT = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+
+export const FRAME_W = 1920;
+export const FRAME_H = 1080;
+export const MIN_PLATE_SCALE = 1.07;
+
+export const Stage: React.FC<{ bg?: string; children: React.ReactNode }> = ({
+  bg = PAPER_BG,
+  children,
+}) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    data-background="true"
+    style={{ width: FRAME_W, height: FRAME_H, backgroundColor: bg, overflow: "hidden" }}
+  >
+    {children}
+  </AbsoluteFill>
+);
+
+export function easedProgress(frame: number, start: number, duration: number): number {
+  if (duration <= 0) return frame >= start ? 1 : 0;
+  return easeInOutCubic(clamp((frame - start) / duration));
+}
+
+/**
+ * Clamp camera pan offsets so a scaled 1920x1080 painted plate (>= 1.07x) NEVER reveals an edge.
+ */
+export function clampedCameraValues(
+  scale: number,
+  focusX = 960,
+  focusY = 540,
+  targetX = 960,
+  targetY = 540,
+  panelW = FRAME_W,
+  panelH = FRAME_H
+): { s: number; tx: number; ty: number } {
+  const s = Math.max(MIN_PLATE_SCALE, scale);
+  let tx = targetX - focusX * s;
+  let ty = targetY - focusY * s;
+  const minTx = panelW - FRAME_W * s;
+  const minTy = panelH - FRAME_H * s;
+  tx = clamp(tx, minTx, 0);
+  ty = clamp(ty, minTy, 0);
+  return { s, tx, ty };
+}
+
+export const PlateLayer: React.FC<{
+  src: string;
+  scale?: number;
+  focusX?: number;
+  focusY?: number;
+  targetX?: number;
+  targetY?: number;
+  opacity?: number;
+  brightness?: number;
+  saturate?: number;
+  contrast?: number;
+  panelW?: number;
+  panelH?: number;
+  style?: React.CSSProperties;
+}> = ({
+  src,
+  scale = MIN_PLATE_SCALE,
+  focusX = 960,
+  focusY = 540,
+  targetX = 960,
+  targetY = 540,
+  opacity = 1,
+  brightness = 1,
+  saturate = 1,
+  contrast = 1,
+  panelW = FRAME_W,
+  panelH = FRAME_H,
+  style,
+}) => {
+  const { mediaSrc } = useScene();
+  const url = mediaSrc(src);
+  if (!url) {
+    throw new Error(`[PlateLayer] Missing media file: ${src}`);
+  }
+  const { s, tx, ty } = clampedCameraValues(
+    scale,
+    focusX,
+    focusY,
+    targetX,
+    targetY,
+    panelW,
+    panelH
+  );
+  const filters: string[] = [];
+  if (Math.abs(brightness - 1) > 0.004) filters.push(`brightness(${brightness.toFixed(3)})`);
+  if (Math.abs(saturate - 1) > 0.004) filters.push(`saturate(${saturate.toFixed(3)})`);
+  if (Math.abs(contrast - 1) > 0.004) filters.push(`contrast(${contrast.toFixed(3)})`);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: panelW,
+        height: panelH,
+        overflow: "hidden",
+        opacity,
+        ...style,
+      }}
+    >
+      <Img
+        src={url}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME_W,
+          height: FRAME_H,
+          maxWidth: "none",
+          transformOrigin: "0 0",
+          transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${s.toFixed(4)})`,
+          filter: filters.length > 0 ? filters.join(" ") : undefined,
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Cream paper tag label with dark ink, soft corners, subtle paper edge.
+ * Never below 46 px (phone-legible), always checked against safe margins.
+ */
+export const CreamTag: React.FC<{
+  x?: number;
+  centerX?: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  maxWidth?: number;
+  textAlign?: "left" | "center" | "right";
+  fixedNumberReason?: string;
+  children: React.ReactNode;
+}> = ({
+  x,
+  centerX,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  maxWidth,
+  textAlign = "center",
+  fixedNumberReason,
+  children,
+}) => {
+  if (opacity <= 0.005) return null;
+  const posStyle: React.CSSProperties =
+    centerX !== undefined
+      ? { left: centerX, transform: "translateX(-50%)" }
+      : { left: x ?? 96 };
+
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        top: y,
+        ...posStyle,
+        maxWidth,
+        padding: "12px 26px",
+        borderRadius: 12,
+        backgroundColor: "rgba(247, 241, 227, 0.94)",
+        border: `2px solid ${CREAM_EDGE}`,
+        boxShadow: "0 6px 20px rgba(42, 36, 30, 0.16)",
+        color: INK,
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight: 600,
+        lineHeight: 1.18,
+        letterSpacing: -0.2,
+        textAlign,
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Sixteen painted person cutouts (from sixteen.jpg) — exact native dimensions
+// ---------------------------------------------------------------------------
+export interface PersonSpec {
+  id: string;
+  file: string;
+  w: number;
+  h: number;
+  footX: number;
+  footY: number;
+  group: "before" | "newcomer";
+  row: "back" | "front";
+  walkOrder?: number;
+}
+
+export const PERSON_SCALE = 0.77;
+export const BACK_ROW_Y = 866;
+export const FRONT_ROW_Y = 996;
+
+export const PEOPLE: PersonSpec[] = [
+  // First 10 ("Before: 10") — two loose staggered rows, left-center of the square
+  { id: "p01", file: "p01.png", w: 120, h: 348, footX: 192, footY: BACK_ROW_Y, group: "before", row: "back" },
+  { id: "p02", file: "p02.png", w: 119, h: 340, footX: 402, footY: BACK_ROW_Y, group: "before", row: "back" },
+  { id: "p03", file: "p03.png", w: 116, h: 335, footX: 612, footY: BACK_ROW_Y, group: "before", row: "back" },
+  { id: "p04", file: "p04.png", w: 130, h: 352, footX: 822, footY: BACK_ROW_Y, group: "before", row: "back" },
+  { id: "p05", file: "p05.png", w: 107, h: 334, footX: 1032, footY: BACK_ROW_Y, group: "before", row: "back" },
+
+  { id: "p06", file: "p06.png", w: 121, h: 347, footX: 297, footY: FRONT_ROW_Y, group: "before", row: "front" },
+  { id: "p07", file: "p07.png", w: 112, h: 334, footX: 507, footY: FRONT_ROW_Y, group: "before", row: "front" },
+  { id: "p08", file: "p08.png", w: 118, h: 340, footX: 717, footY: FRONT_ROW_Y, group: "before", row: "front" },
+  { id: "p09", file: "p09.png", w: 131, h: 350, footX: 927, footY: FRONT_ROW_Y, group: "before", row: "front" },
+  { id: "p10", file: "p10.png", w: 111, h: 343, footX: 1137, footY: FRONT_ROW_Y, group: "before", row: "front" },
+
+  // Six newcomers ("After: about 16") — walk in single file from the right edge
+  { id: "p11", file: "p11.png", w: 123, h: 352, footX: 1242, footY: BACK_ROW_Y, group: "newcomer", row: "back", walkOrder: 0 },
+  { id: "p12", file: "p12.png", w: 104, h: 335, footX: 1347, footY: FRONT_ROW_Y, group: "newcomer", row: "front", walkOrder: 1 },
+  { id: "p13", file: "p13.png", w: 121, h: 352, footX: 1452, footY: BACK_ROW_Y, group: "newcomer", row: "back", walkOrder: 2 },
+  { id: "p14", file: "p14.png", w: 112, h: 336, footX: 1557, footY: FRONT_ROW_Y, group: "newcomer", row: "front", walkOrder: 3 },
+  { id: "p15", file: "p15.png", w: 127, h: 343, footX: 1662, footY: BACK_ROW_Y, group: "newcomer", row: "back", walkOrder: 4 },
+  { id: "p16", file: "p16.png", w: 111, h: 347, footX: 1767, footY: FRONT_ROW_Y, group: "newcomer", row: "front", walkOrder: 5 },
+];
+
+export const BEFORE_PEOPLE = PEOPLE.filter((p) => p.group === "before");
+export const NEWCOMER_PEOPLE = PEOPLE.filter((p) => p.group === "newcomer");
+
+if (BEFORE_PEOPLE.length !== 10) {
+  throw new Error(`Expected exactly 10 before people, got ${BEFORE_PEOPLE.length}`);
+}
+if (PEOPLE.length !== 16) {
+  throw new Error(`Expected exactly 16 total people, got ${PEOPLE.length}`);
+}
+
+/** Smooth position/step state for a newcomer walking in from the right edge during s07. */
+export function newcomerWalkState(person: PersonSpec, frame: number): {
+  x: number;
+  y: number;
+  lift: number;
+  tiltDeg: number;
+  walking: boolean;
+} {
+  const order = person.walkOrder ?? 0;
+  // Staggered starts so all 6 enter clearly in single file and finish before frame 166 (5.53 s)
+  const startF = 80 + order * 10;
+  const endF = 156 + order * 2;
+  const startX = 1995;
+
+  if (frame <= startF) {
+    return { x: startX, y: person.footY, lift: 0, tiltDeg: 0, walking: false };
+  }
+  if (frame >= endF) {
+    return { x: person.footX, y: person.footY, lift: 0, tiltDeg: 0, walking: false };
+  }
+
+  const rawT = clamp((frame - startF) / Math.max(1, endF - startF));
+  // Very gentle ease only in the final 20% so walking pace is steady
+  const t = rawT < 0.8 ? rawT : 0.8 + 0.2 * easeInOutCubic((rawT - 0.8) / 0.2);
+  const x = lerp(startX, person.footX, t);
+
+  // Damp step bob smoothly as they come to a stop
+  const stopFade = clamp((1 - rawT) / 0.16);
+  const startFade = clamp(rawT / 0.08);
+  const env = Math.min(startFade, stopFade);
+  const phase = (frame - startF) * 0.42 + order * 1.1;
+  const lift = Math.abs(Math.sin(phase)) * 5.0 * env;
+  const tiltDeg = Math.sin(phase) * 1.1 * env;
+
+  return { x, y: person.footY, lift, tiltDeg, walking: true };
+}
+
+/**
+ * Flat paper slip in the leaflet's own sampled paper color (#F4E6CC),
+ * thin dark ink text, soft corners, soft contact shadow.
+ */
+export const PaperSlip: React.FC<{
+  x?: number;
+  centerX?: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  minWidth?: number;
+  padding?: string;
+  countedName?: string;
+  translateY?: number;
+  children: React.ReactNode;
+}> = ({
+  x,
+  centerX,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  minWidth,
+  padding = "8px 18px",
+  countedName,
+  translateY = 0,
+  children,
+}) => {
+  if (opacity <= 0.005) return null;
+  const transforms: string[] = [];
+  if (centerX !== undefined) transforms.push("translateX(-50%)");
+  if (Math.abs(translateY) > 0.05) transforms.push(`translateY(${translateY.toFixed(1)}px)`);
+  const posStyle: React.CSSProperties =
+    centerX !== undefined ? { left: centerX } : { left: x ?? 96 };
+
+  return (
+    <div
+      data-safe-check="true"
+      data-counted={countedName}
+      style={{
+        position: "absolute",
+        top: y,
+        ...posStyle,
+        transform: transforms.length > 0 ? transforms.join(" ") : undefined,
+        minWidth,
+        padding,
+        borderRadius: 6,
+        backgroundColor: LEAFLET_PAPER,
+        border: `1.5px solid ${LEAFLET_PAPER_EDGE}`,
+        boxShadow:
+          "0 4px 12px rgba(36, 29, 23, 0.24), 0 1px 3px rgba(36, 29, 23, 0.14)",
+        color: LEAFLET_INK,
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight: 500,
+        lineHeight: 1.08,
+        letterSpacing: -0.2,
+        textAlign: "center",
+        whiteSpace: "nowrap",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+/**
+ * Flat paper letter in the leaflet's own sampled paper color (#F4E6CC),
+ * reading "No, because ..." with subtle quiet ruled lines below.
+ */
+export const PaperLetter: React.FC<{
+  centerX: number;
+  y: number;
+  width?: number;
+  opacity?: number;
+  fontSize?: number;
+  text?: string;
+}> = ({
+  centerX,
+  y,
+  width = 396,
+  opacity = 1,
+  fontSize = 46,
+  text = "No, because ...",
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: centerX,
+        top: y,
+        width,
+        transform: "translateX(-50%)",
+        padding: "16px 24px 20px",
+        borderRadius: 6,
+        backgroundColor: LEAFLET_PAPER,
+        border: `1.5px solid ${LEAFLET_PAPER_EDGE}`,
+        boxShadow:
+          "0 6px 16px rgba(36, 29, 23, 0.26), 0 1px 3px rgba(36, 29, 23, 0.14)",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          color: LEAFLET_INK,
+          fontFamily: LABEL_FONT,
+          fontSize,
+          fontWeight: 500,
+          lineHeight: 1.12,
+          letterSpacing: -0.2,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {text}
+      </div>
+      <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ height: 1.5, backgroundColor: "rgba(74, 58, 42, 0.22)", borderRadius: 1 }} />
+        <div style={{ height: 1.5, width: "86%", backgroundColor: "rgba(74, 58, 42, 0.18)", borderRadius: 1 }} />
+        <div style={{ height: 1.5, width: "64%", backgroundColor: "rgba(74, 58, 42, 0.14)", borderRadius: 1 }} />
+      </div>
+    </div>
+  );
+};
+
+export const PersonFigure: React.FC<{
+  person: PersonSpec;
+  x: number;
+  footY: number;
+  opacity?: number;
+  lift?: number;
+  tiltDeg?: number;
+  scale?: number;
+  /** Wrap with data-counted attributes for automated count verification. */
+  countTags?: boolean;
+  /** Subtle brighter silhouette edge glow (no color wash) to distinguish newcomers. */
+  highlightEdge?: boolean;
+}> = ({
+  person,
+  x,
+  footY,
+  opacity = 1,
+  lift = 0,
+  tiltDeg = 0,
+  scale = PERSON_SCALE,
+  countTags = false,
+  highlightEdge = false,
+}) => {
+  const { mediaSrc } = useScene();
+  const url = mediaSrc(person.file);
+  if (!url) {
+    throw new Error(`[PersonFigure] Missing cutout file: ${person.file}`);
+  }
+  const drawW = person.w * scale;
+  const drawH = person.h * scale;
+  const shadowOpacity = clamp(0.32 - lift * 0.025, 0.15, 0.34) * opacity;
+
+  const imgNode = (
+    <Img
+      src={url}
+      style={{
+        display: "block",
+        width: drawW,
+        height: drawH,
+        maxWidth: "none",
+        filter: highlightEdge
+          ? "drop-shadow(0 0 2px rgba(255, 255, 245, 0.98)) drop-shadow(0 0 5px rgba(255, 252, 232, 0.95)) drop-shadow(0 0 15px rgba(255, 246, 206, 0.88))"
+          : undefined,
+      }}
+    />
+  );
+
+  // For automated count verification:
+  // - first 10 have both data-counted="before" (outer) and data-counted="after" (inner)
+  // - newcomers 11..16 have data-counted="after"
+  const figureBody = countTags ? (
+    person.group === "before" ? (
+      <div data-counted="before" style={{ width: drawW, height: drawH }}>
+        <div data-counted="after" style={{ width: drawW, height: drawH }}>
+          {imgNode}
+        </div>
+      </div>
+    ) : (
+      <div data-counted="after" style={{ width: drawW, height: drawH }}>
+        {imgNode}
+      </div>
+    )
+  ) : (
+    imgNode
+  );
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - drawW / 2,
+        top: footY - drawH,
+        width: drawW,
+        height: drawH,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Soft contact shadow anchored on the cobbles under the shoes */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: drawW * 0.08,
+          bottom: -5,
+          width: drawW * 0.84,
+          height: 18,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse at center, rgba(46, 38, 30, 0.58) 0%, rgba(46, 38, 30, 0.22) 52%, rgba(46, 38, 30, 0) 78%)",
+          opacity: shadowOpacity / Math.max(0.01, opacity),
+          transform: `scaleX(${(1 - lift * 0.015).toFixed(3)})`,
+        }}
+      />
+      <div
+        style={{
+          width: drawW,
+          height: drawH,
+          transformOrigin: "50% 96%",
+          transform: `translateY(${(-lift).toFixed(2)}px) rotate(${tiltDeg.toFixed(2)}deg)`,
+        }}
+      >
+        {figureBody}
+      </div>
+    </div>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  fadeIn,
+  fadeOut,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BEFORE_PEOPLE,
+  CREAM,
+  CreamTag,
+  FRAME_H,
+  FRAME_W,
+  LABEL_FONT,
+  LEAFLET_INK,
+  LEAFLET_INK_DIM,
+  LEAFLET_PAPER,
+  LEAFLET_PAPER_EDGE,
+  LEAFLET_UNDERLINE,
+  MIN_PLATE_SCALE,
+  NEWCOMER_PEOPLE,
+  PEOPLE,
+  PaperLetter,
+  PaperSlip,
+  PersonFigure,
+  PlateLayer,
+  Stage,
+  clampedCameraValues,
+  easedProgress,
+  newcomerWalkState,
+} from "./helpers";
+
+// ---------------------------------------------------------------------------
+// s01 — Hook: Tomas in his workshop looking out toward the town & church tower
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const push = easedProgress(frame, 0, durationInFrames - 10);
+  const scale = lerp(1.07, 1.18, push);
+  const focusX = lerp(960, 760, push);
+  const focusY = lerp(520, 420, push);
+
+  // Subtle shift in light from cool dawn to warm golden morning through the window
+  const dawnToMorning = easedProgress(frame, 0, Math.round(durationInFrames * 0.65));
+  const brightness = lerp(0.95, 1.03, dawnToMorning);
+
+  const label1In = at("cupboards");
+  const label1Out = at("neighbors", { offsetSec: -0.25 });
+  const label2In = at("will they", { offsetSec: -0.15 });
+
+  const label1Alpha = clamp(fadeIn(frame, label1In, 12) * fadeOut(frame, label1Out, 12));
+  const label2Alpha = fadeIn(frame, label2In, 12);
+
+  return (
+    <Stage bg="#5E4936">
+      <PlateLayer
+        src="tomas.jpg"
+        scale={scale}
+        focusX={focusX}
+        focusY={focusY}
+        brightness={brightness}
+      />
+
+      {/* Soft morning glow entering through the left window (no hard edge) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse at 20% 42%, rgba(255, 232, 186, 0.22) 0%, rgba(255, 224, 170, 0.06) 44%, rgba(0, 0, 0, 0) 72%)",
+          opacity: dawnToMorning,
+          pointerEvents: "none",
+        }}
+      />
+
+      <CreamTag centerX={1580} y={248} maxWidth={440} opacity={label1Alpha} fontSize={46}>
+        Tomas, a made-up cabinetmaker
+      </CreamTag>
+
+      <CreamTag centerX={1580} y={248} maxWidth={420} opacity={label2Alpha} fontSize={46}>
+        Will his neighbors say yes?
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — Shared STEMhop title card (2.4 s)
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Couple reading leaflet at kitchen table -> cross-fade to voters' hall
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const leafletF = at("leaflet");
+  const votersF = at("then the voters", { offsetSec: -0.25 });
+  const ballotF = at("marked a ballot");
+  const nobodyF = at("nobody had to say");
+
+  // Push gently onto the couple and then closer onto the open leaflet
+  const p1 = easedProgress(frame, 0, Math.max(1, leafletF));
+  const p2 = easedProgress(frame, leafletF, Math.max(1, votersF - leafletF));
+
+  const leafletScale = lerp(1.07, 1.18, p1) + lerp(0, 0.34, p2);
+  const leafletFocusX = lerp(960, 985, p1) + lerp(0, 10, p2);
+  const leafletFocusY = lerp(520, 620, p1) + lerp(0, 215, p2);
+  const leafletBright = lerp(0.95, 1.03, p1);
+
+  // Cross-fade into hall.jpg over 24 frames
+  const hallFade = easedProgress(frame, votersF, 24);
+  const hallPush = easedProgress(frame, votersF, Math.max(1, durationInFrames - votersF));
+  const hallScale = lerp(1.07, 1.16, hallPush);
+  const hallFocusX = lerp(740, 1040, hallPush);
+  const hallFocusY = lerp(510, 560, hallPush);
+
+  // Soft slight dimming when narrator notes nobody had to say why they voted no
+  const dimRoom = easedProgress(frame, nobodyF, 36);
+  const hallBright = lerp(1.02, 0.91, dimRoom);
+
+  const labelAlpha = fadeIn(frame, Math.max(votersF + 14, ballotF - 10), 14);
+
+  // Paper slip reading "No" going into/over the wooden ballot box, held readable ~1.7 s
+  const slipIn = ballotF + 12; // ~340f, right on "ballot"
+  const slipOut = slipIn + 64; // ~404f (fully readable ~1.5 s: 350f..404f)
+  const slipAlpha = clamp(fadeIn(frame, slipIn, 10) * fadeOut(frame, slipOut, 14));
+  const slipDrop = lerp(-24, 18, easedProgress(frame, slipIn, 22));
+  const hallCam = clampedCameraValues(hallScale, hallFocusX, hallFocusY);
+  const slotScreenX = clamp(1120 * hallCam.s + hallCam.tx, 160, FRAME_W - 160);
+  const slotScreenY = clamp(680 * hallCam.s + hallCam.ty, 120, FRAME_H - 180);
+
+  return (
+    <Stage bg="#3B2E24">
+      {hallFade < 0.999 ? (
+        <PlateLayer
+          src="leaflet.jpg"
+          scale={leafletScale}
+          focusX={leafletFocusX}
+          focusY={leafletFocusY}
+          brightness={leafletBright}
+        />
+      ) : null}
+
+      {hallFade > 0.001 ? (
+        <PlateLayer
+          src="hall.jpg"
+          scale={hallScale}
+          focusX={hallFocusX}
+          focusY={hallFocusY}
+          brightness={hallBright}
+          opacity={hallFade}
+        />
+      ) : null}
+
+      {hallFade > 0.5 ? (
+        <PaperSlip
+          centerX={slotScreenX}
+          y={slotScreenY + 14}
+          translateY={slipDrop}
+          opacity={slipAlpha * hallFade}
+          fontSize={48}
+          minWidth={128}
+          padding="10px 26px"
+        >
+          No
+        </PaperSlip>
+      ) : null}
+
+      <CreamTag x={122} y={934} opacity={labelAlpha} fontSize={46}>
+        Voting on neighbors, Switzerland
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// Leaflet comparison card for s03 (paper color sampled from leaflet.jpg)
+const LeafletCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  minHeight: number;
+  diffLine: string;
+  emphasis: number;
+  opacity: number;
+}> = ({ x, y, width, minHeight, diffLine, emphasis, opacity }) => {
+  if (opacity <= 0.005) return null;
+  const sharedOpacity = lerp(0.92, 0.46, emphasis);
+  const diffColor = emphasis > 0.35 ? LEAFLET_INK : LEAFLET_INK_DIM;
+  const underlineScale = clamp(emphasis);
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        minHeight,
+        padding: "18px 18px 20px",
+        borderRadius: 8,
+        backgroundColor: LEAFLET_PAPER,
+        border: `1.5px solid ${LEAFLET_PAPER_EDGE}`,
+        boxShadow:
+          "0 6px 18px rgba(36, 29, 23, 0.24), 0 2px 4px rgba(36, 29, 23, 0.14)",
+        fontFamily: LABEL_FONT,
+        fontSize: 46,
+        lineHeight: 1.14,
+        letterSpacing: -0.7,
+        opacity,
+        pointerEvents: "none",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+      }}
+    >
+      <div
+        style={{
+          color: LEAFLET_INK,
+          opacity: sharedOpacity,
+          fontWeight: 500,
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+        }}
+      >
+        <div style={{ whiteSpace: "nowrap" }}>Same language skills</div>
+        <div style={{ whiteSpace: "nowrap" }}>Same kind of work</div>
+      </div>
+
+      <div
+        style={{
+          marginTop: 14,
+          paddingTop: 14,
+          borderTop: "1px solid rgba(74, 58, 42, 0.24)",
+          color: diffColor,
+          fontWeight: emphasis > 0.35 ? 600 : 500,
+          minHeight: 112,
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+        }}
+      >
+        <div style={{ position: "relative" }}>
+          <div>{diffLine}</div>
+          <div
+            data-background="true"
+            style={{
+              height: 4,
+              marginTop: 5,
+              borderRadius: 2,
+              backgroundColor: LEAFLET_UNDERLINE,
+              opacity: clamp(underlineScale * 0.92),
+              transformOrigin: "left center",
+              transform: `scaleX(${underlineScale.toFixed(3)})`,
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — Leaflet close (camera moves down lines, stops on one) -> Tomas waiting
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const langF = at("how well someone");
+  const workF = at("what work they did");
+  const matteredF = at("what mattered most");
+  const countryF = at("country they came");
+  const crossStart = at("born in", { offsetSec: -0.9 });
+  const forEveryF = at("for every");
+  const fiveF = at("five");
+  const euroF = at("richer part of europe");
+  const yugoF = at("from yugoslavia");
+  const sevenF = at("seven");
+
+  // Camera glides onto the leaflet, moves down its lines, and stops decisively on one line
+  const openIn = easedProgress(frame, 0, Math.max(1, langF));
+  const stepDown1 = easedProgress(frame, langF, Math.max(1, workF - langF));
+  const stepDown2 = easedProgress(frame, workF, Math.max(1, matteredF - workF - 18));
+
+  const leafletScale = lerp(1.48, 1.92, openIn) + lerp(0, 0.16, stepDown1) + lerp(0, 0.12, stepDown2);
+  const leafletFocusX = lerp(990, 955, openIn) + lerp(0, 55, stepDown1) + lerp(0, -25, stepDown2);
+  const leafletFocusY = lerp(740, 815, openIn) + lerp(0, 55, stepDown1) + lerp(0, 48, stepDown2);
+
+  // Label appears after "No" (right on "what mattered most"), sits top-left clear of the cards
+  const labelAlpha = clamp(
+    fadeIn(frame, matteredF, 12) * fadeOut(frame, crossStart - 12, 12)
+  );
+
+  // Cross-fade to Tomas waiting quietly by his bench as light cools toward dusk
+  const tomasFade = easedProgress(frame, crossStart, 24);
+  const tomasPush = easedProgress(frame, crossStart, Math.max(1, durationInFrames - crossStart));
+  const tomasScale = lerp(1.07, 1.2, tomasPush);
+  const tomasFocusX = lerp(840, 620, tomasPush);
+  const tomasFocusY = lerp(490, 390, tomasPush);
+  const coolShift = easedProgress(frame, euroF - 30, 90);
+  const tomasBright = lerp(0.99, 0.88, coolShift);
+
+  // Two side-by-side leaflet cards over the quiet right region (leaves Tomas's face clear)
+  const cardW = 478;
+  const cardGap = 36;
+  const leftCardX = 832;
+  const rightCardX = leftCardX + cardW + cardGap; // 1346..1824
+  const cardsCenterX = leftCardX + cardW + cardGap / 2; // 1328
+  const cardY = 164;
+  const cardMinH = 318;
+  const cardsAlpha = fadeIn(frame, matteredF, 14);
+
+  // Emphasis on the differing line:
+  // 1) Both light up at "the country they came from"
+  // 2) Left lights up again at "richer part of Europe"
+  // 3) Right lights up again at "from Yugoslavia"
+  const countryPulse = clamp(
+    easedProgress(frame, countryF, 10) * (1 - easedProgress(frame, countryF + 56, 20))
+  );
+  const euroPulse = easedProgress(frame, euroF - 2, 12) * (1 - easedProgress(frame, yugoF - 4, 16));
+  const yugoPulse = easedProgress(frame, yugoF - 2, 12);
+  const leftEmphasis = clamp(Math.max(countryPulse, euroPulse));
+  const rightEmphasis = clamp(Math.max(countryPulse, yugoPulse));
+
+  // Head label "For every" above both cards
+  const forEveryAlpha = fadeIn(frame, forEveryF, 10);
+
+  // Exactly 5 "No" slips under left card, on the beat starting at "five"
+  const leftSlipCoords = [
+    { x: leftCardX + 24, y: 526 },
+    { x: leftCardX + 186, y: 526 },
+    { x: leftCardX + 348, y: 526 },
+    { x: leftCardX + 105, y: 616 },
+    { x: leftCardX + 267, y: 616 },
+  ];
+  const leftSlipStarts = [
+    fiveF,
+    fiveF + 14,
+    fiveF + 28,
+    fiveF + 42,
+    fiveF + 56,
+  ];
+  if (leftSlipCoords.length !== 5 || leftSlipStarts.length !== 5) {
+    throw new Error(`Expected exactly 5 left No slips, got ${leftSlipCoords.length}`);
+  }
+
+  // Exactly 7 "No" slips under right card, completing cleanly on "seven"
+  const rightSlipCoords = [
+    { x: rightCardX + 24, y: 526 },
+    { x: rightCardX + 186, y: 526 },
+    { x: rightCardX + 348, y: 526 },
+    { x: rightCardX + 24, y: 616 },
+    { x: rightCardX + 186, y: 616 },
+    { x: rightCardX + 348, y: 616 },
+    { x: rightCardX + 186, y: 706 },
+  ];
+  const rightStart0 = Math.min(sevenF - 46, yugoF + 6);
+  const rightSlipStarts = [0, 1, 2, 3, 4, 5, 6].map((i) => rightStart0 + i * 6);
+  if (rightSlipCoords.length !== 7 || rightSlipStarts.length !== 7) {
+    throw new Error(`Expected exactly 7 right No slips, got ${rightSlipCoords.length}`);
+  }
+
+  const leftVisibleCount = leftSlipStarts.filter((st) => fadeIn(frame, st, 8) >= 0.05).length;
+  const rightVisibleCount = rightSlipStarts.filter((st) => fadeIn(frame, st, 8) >= 0.05).length;
+  const leftCountLabelStart = leftSlipStarts[4] + 8;
+  const rightCountLabelStart = rightSlipStarts[6] + 6;
+  const leftCountLabelAlpha = fadeIn(frame, leftCountLabelStart, 10);
+  const rightCountLabelAlpha = fadeIn(frame, rightCountLabelStart, 10);
+  if (leftCountLabelAlpha > 0.05 && leftVisibleCount !== 5) {
+    throw new Error(`s03 left counter mismatch: expected 5 visible slips, got ${leftVisibleCount}`);
+  }
+  if (rightCountLabelAlpha > 0.05 && rightVisibleCount !== 7) {
+    throw new Error(`s03 right counter mismatch: expected 7 visible slips, got ${rightVisibleCount}`);
+  }
+
+  return (
+    <Stage bg="#3B2E24">
+      {tomasFade < 0.999 ? (
+        <PlateLayer
+          src="leaflet.jpg"
+          scale={leafletScale}
+          focusX={leafletFocusX}
+          focusY={leafletFocusY}
+          brightness={0.99}
+        />
+      ) : null}
+
+      {tomasFade > 0.001 ? (
+        <PlateLayer
+          src="tomas.jpg"
+          scale={tomasScale}
+          focusX={tomasFocusX}
+          focusY={tomasFocusY}
+          brightness={tomasBright}
+          opacity={tomasFade}
+        />
+      ) : null}
+
+      {/* Subtle cool twilight tint outside window (room light shift, no mask over face) */}
+      {tomasFade > 0.001 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse at 20% 35%, rgba(164, 186, 224, 0.16) 0%, rgba(164, 186, 224, 0.03) 48%, rgba(0, 0, 0, 0) 75%)",
+            opacity: tomasFade * coolShift,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      <CreamTag x={96} y={78} maxWidth={680} textAlign="left" opacity={labelAlpha} fontSize={46}>
+        What mattered most: country of origin
+      </CreamTag>
+
+      <CreamTag centerX={cardsCenterX} y={66} opacity={forEveryAlpha} fontSize={46}>
+        For every
+      </CreamTag>
+
+      <LeafletCard
+        x={leftCardX}
+        y={cardY}
+        width={cardW}
+        minHeight={cardMinH}
+        diffLine="From a richer part of Europe"
+        emphasis={leftEmphasis}
+        opacity={cardsAlpha}
+      />
+
+      <LeafletCard
+        x={rightCardX}
+        y={cardY}
+        width={cardW}
+        minHeight={cardMinH}
+        diffLine="From Yugoslavia"
+        emphasis={rightEmphasis}
+        opacity={cardsAlpha}
+      />
+
+      {leftSlipCoords.map((pos, i) => {
+        const st = leftSlipStarts[i];
+        const op = fadeIn(frame, st, 8);
+        const drop = lerp(-12, 0, easedProgress(frame, st, 8));
+        return (
+          <PaperSlip
+            key={`lno-${i}`}
+            x={pos.x}
+            y={pos.y}
+            translateY={drop}
+            opacity={op}
+            fontSize={46}
+            minWidth={106}
+            padding="8px 16px"
+            countedName="no_left"
+          >
+            No
+          </PaperSlip>
+        );
+      })}
+
+      {rightSlipCoords.map((pos, i) => {
+        const st = rightSlipStarts[i];
+        const op = fadeIn(frame, st, 8);
+        const drop = lerp(-12, 0, easedProgress(frame, st, 8));
+        return (
+          <PaperSlip
+            key={`rno-${i}`}
+            x={pos.x}
+            y={pos.y}
+            translateY={drop}
+            opacity={op}
+            fontSize={46}
+            minWidth={106}
+            padding="8px 16px"
+            countedName="no_right"
+          >
+            No
+          </PaperSlip>
+        );
+      })}
+
+      {frame >= leftCountLabelStart ? (
+        <CreamTag centerX={leftCardX + cardW / 2} y={818} opacity={leftCountLabelAlpha} fontSize={46}>
+          <span data-counter="no_left">{leftVisibleCount}</span> no votes
+        </CreamTag>
+      ) : null}
+
+      {frame >= rightCountLabelStart ? (
+        <CreamTag centerX={rightCardX + cardW / 2} y={818} opacity={rightCountLabelAlpha} fontSize={46}>
+          about <span data-counter="no_right">{rightVisibleCount}</span>
+        </CreamTag>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — Courthouse steps: slow rise with six people climbing
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const rise = easedProgress(frame, 0, durationInFrames - 8);
+  const scale = lerp(1.08, 1.18, rise);
+  const focusX = 960;
+  const focusY = lerp(630, 445, rise);
+
+  const turnedDownF = at("turned down", { offsetSec: -0.45 });
+  const wonF = at("they won", { offsetSec: -0.45 });
+
+  // Brighten gently as the court rules in their favor
+  const sunLift = easedProgress(frame, wonF, 65);
+  const brightness = lerp(0.95, 1.05, sunLift);
+
+  // Show labels one at a time on the quiet pale stone lintel above the columns (never over people)
+  const label1Alpha = clamp(
+    fadeIn(frame, turnedDownF, 12) * fadeOut(frame, wonF - 14, 12)
+  );
+  const label2Alpha = fadeIn(frame, wonF, 12);
+
+  return (
+    <Stage bg="#D4DCE3">
+      <PlateLayer
+        src="court.jpg"
+        scale={scale}
+        focusX={focusX}
+        focusY={focusY}
+        brightness={brightness}
+      />
+
+      {/* Soft daylight warming over the courthouse doorway (no hard edges) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse at 50% 42%, rgba(255, 245, 220, 0.2) 0%, rgba(255, 245, 220, 0.05) 45%, rgba(0, 0, 0, 0) 75%)",
+          opacity: sunLift,
+          pointerEvents: "none",
+        }}
+      />
+
+      <CreamTag
+        centerX={960}
+        y={68}
+        opacity={label1Alpha}
+        fontSize={46}
+        fixedNumberReason="historical year and study count spoken by narrator"
+      >
+        Emmen, 2000: 48 turned down
+      </CreamTag>
+
+      <CreamTag
+        centerX={960}
+        y={68}
+        opacity={label2Alpha}
+        fontSize={46}
+        fixedNumberReason="historical year spoken by narrator"
+      >
+        2003: some win in court
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05 — Council room: continuous gentle drift from council faces to Tomas answering
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const councilF = at("elected council", { offsetSec: -0.2 });
+  const localPeopleF = at("local people", { offsetSec: -0.2 });
+  const explainF = at("explain it", { offsetSec: -0.4 });
+  const haveExplainF = at("have to explain");
+  const questionStartF = at("what do you think");
+  const optionsF = at("did it go down", { offsetSec: -0.15 });
+
+  // Continuous, unhurried documentary dolly:
+  // 0 -> localPeopleF: drift gently along the right council faces
+  // localPeopleF -> explainF: sweep slowly left toward Tomas
+  // explainF -> questionStartF: hold slightly closer on Tomas answering
+  // questionStartF -> optionsF: ease back to full council room (matches s06_hold exact framing)
+  const d0 = easedProgress(frame, 0, Math.max(1, localPeopleF));
+  const d1 = easedProgress(frame, localPeopleF, Math.max(1, explainF - localPeopleF));
+  const d2 = easedProgress(frame, questionStartF, Math.max(1, optionsF - questionStartF));
+
+  const scale = lerp(1.19, 1.16, d0) + lerp(0, -0.02, d1) + lerp(0, -0.05, d2); // ends at exact 1.09
+  const focusX = lerp(1340, 1140, d0) + lerp(0, -400, d1) + lerp(0, 220, d2); // ends at exact 960
+  const focusY = lerp(445, 455, d0) + lerp(0, 25, d1) + lerp(0, 30, d2); // ends at exact 510
+
+  // Gentle warm sunlight shift entering from the tall left windows as the scene unfolds
+  const lightShift = easedProgress(frame, councilF, Math.max(1, optionsF - councilF));
+  const brightness = lerp(0.96, 1.03, lightShift);
+  const glowX = lerp(24, 52, lightShift);
+
+  const label1Alpha = clamp(
+    fadeIn(frame, councilF, 12) * fadeOut(frame, questionStartF - 10, 14)
+  );
+  const label2Alpha = fadeIn(frame, optionsF, 14);
+
+  // Paper letter "No, because ..." resting on the table in front of the council
+  const letterIn = fadeIn(frame, haveExplainF, 12);
+  const letterSoften = easedProgress(frame, haveExplainF + 72, 24); // readable ~2 s, then softens faintly
+  const letterOpacity = letterIn * lerp(1, 0.4, letterSoften);
+  const councilCam = clampedCameraValues(scale, focusX, focusY);
+  const letterScreenX = clamp(1145 * councilCam.s + councilCam.tx, 260, FRAME_W - 260);
+  const letterScreenY = clamp(780 * councilCam.s + councilCam.ty, 120, FRAME_H - 220);
+
+  return (
+    <Stage bg="#C7B69B">
+      <PlateLayer
+        src="council.jpg"
+        scale={scale}
+        focusX={focusX}
+        focusY={focusY}
+        brightness={brightness}
+      />
+
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: `radial-gradient(ellipse at ${glowX.toFixed(1)}% 58%, rgba(255, 240, 200, 0.22) 0%, rgba(255, 240, 200, 0.06) 36%, rgba(0, 0, 0, 0) 64%)`,
+          pointerEvents: "none",
+        }}
+      />
+
+      <PaperLetter
+        centerX={letterScreenX}
+        y={letterScreenY}
+        width={404}
+        opacity={letterOpacity}
+        fontSize={46}
+      />
+
+      <CreamTag
+        centerX={1320}
+        y={84}
+        maxWidth={680}
+        opacity={label1Alpha}
+        fontSize={46}
+      >
+        Now a council decides, and must give reasons
+      </CreamTag>
+
+      <CreamTag centerX={1310} y={118} opacity={label2Alpha} fontSize={50}>
+        Down, the same, or up?
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold — Silent hold (5 s): same council room, only light on table moves
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+
+  const lightSweep = easedProgress(frame, 0, durationInFrames);
+  const glowX = lerp(38, 66, lightSweep);
+  const holdCam = clampedCameraValues(1.09, 960, 510);
+  const letterScreenX = clamp(1145 * holdCam.s + holdCam.tx, 260, FRAME_W - 260);
+  const letterScreenY = clamp(780 * holdCam.s + holdCam.ty, 120, FRAME_H - 220);
+
+  return (
+    <Stage bg="#C7B69B">
+      <PlateLayer
+        src="council.jpg"
+        scale={1.09}
+        focusX={960}
+        focusY={510}
+        brightness={1.0}
+      />
+
+      {/* Only soft morning light moving slowly across the papers on the wooden table */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: `radial-gradient(ellipse at ${glowX.toFixed(1)}% 72%, rgba(255, 240, 200, 0.24) 0%, rgba(255, 240, 200, 0.08) 28%, rgba(0, 0, 0, 0) 56%)`,
+          pointerEvents: "none",
+        }}
+      />
+
+      <PaperLetter
+        centerX={letterScreenX}
+        y={letterScreenY}
+        width={404}
+        opacity={0.4}
+        fontSize={46}
+      />
+
+      <CreamTag centerX={1310} y={118} opacity={1} fontSize={50}>
+        Down, the same, or up?
+      </CreamTag>
+
+      <CountdownRing
+        durationSec={5}
+        startFrame={0}
+        color={CREAM}
+        trackColor="rgba(42, 36, 30, 0.38)"
+        size={72}
+        strokeWidth={6}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — THE SHOT THAT CARRIES THE IDEA: 10 people -> 6 walk in -> 16 people
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+
+  // Ten whole people fade in together over 0.6 s (18 frames)
+  const tenAlpha = fadeIn(frame, 0, 18);
+
+  // Label "Before: 10" appears only AFTER all 10 are fully standing on the cobbles
+  const beforeLabelStart = Math.max(28, at("where", { offsetSec: -0.35 }));
+  const beforeLabelAlpha = fadeIn(frame, beforeLabelStart, 10);
+
+  // Label "After: about 16" appears right when all 16 are standing (walk finishes frame 166)
+  // Note: use "did now" instead of "about" because "about" appears twice in s07!
+  const afterLabelStart = Math.max(166, at("did now", { offsetSec: -0.68 }));
+  const afterLabelAlpha = fadeIn(frame, afterLabelStart, 10);
+
+  // Draw order: back row first, front row second so natural depth holds
+  const backPeople = PEOPLE.filter((p) => p.row === "back");
+  const frontPeople = PEOPLE.filter((p) => p.row === "front");
+  const orderedPeople = [...backPeople, ...frontPeople];
+
+  return (
+    <Stage bg="#CFE0EC">
+      <PlateLayer
+        src="square.jpg"
+        scale={MIN_PLATE_SCALE}
+        focusX={960}
+        focusY={540}
+        brightness={1.03}
+      />
+
+      {orderedPeople.map((person) => {
+        if (person.group === "before") {
+          return (
+            <PersonFigure
+              key={person.id}
+              person={person}
+              x={person.footX}
+              footY={person.footY}
+              opacity={tenAlpha}
+              countTags
+            />
+          );
+        }
+        const walk = newcomerWalkState(person, frame);
+        return (
+          <PersonFigure
+            key={person.id}
+            person={person}
+            x={walk.x}
+            footY={walk.y}
+            lift={walk.lift}
+            tiltDeg={walk.tiltDeg}
+            opacity={1}
+            countTags
+            highlightEdge
+          />
+        );
+      })}
+
+      {/* Counted label for the 10 standing before */}
+      {frame >= beforeLabelStart ? (
+        <CreamTag x={132} y={98} opacity={beforeLabelAlpha} fontSize={48}>
+          Before: <span data-counter="before">{BEFORE_PEOPLE.length}</span>
+        </CreamTag>
+      ) : null}
+
+      {/* Counted label for all 16 standing after */}
+      {frame >= afterLabelStart ? (
+        <CreamTag x={1265} y={108} opacity={afterLabelAlpha} fontSize={48}>
+          After: about <span data-counter="after">{BEFORE_PEOPLE.length + NEWCOMER_PEOPLE.length}</span>
+        </CreamTag>
+      ) : null}
+    </Stage>
+  );
+};
+
+// Shared world layer for s07 -> s08 -> s09 seamless visual continuity.
+// worldScale = 1.0 matches s07's exact resting frame (square.jpg already at MIN_PLATE_SCALE = 1.07).
+const SquareSixteenWorld: React.FC<{
+  worldScale: number;
+  focusX: number;
+  focusY: number;
+  brightness: number;
+}> = ({ worldScale, focusX, focusY, brightness }) => {
+  const s = Math.max(1, worldScale);
+  const tx = clamp(FRAME_W / 2 - focusX * s, FRAME_W - FRAME_W * s, 0);
+  const ty = clamp(FRAME_H / 2 - focusY * s, FRAME_H - FRAME_H * s, 0);
+  const backPeople = PEOPLE.filter((p) => p.row === "back");
+  const frontPeople = PEOPLE.filter((p) => p.row === "front");
+  const orderedPeople = [...backPeople, ...frontPeople];
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME_W,
+        height: FRAME_H,
+        transformOrigin: "0 0",
+        transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${s.toFixed(4)})`,
+      }}
+    >
+      <PlateLayer
+        src="square.jpg"
+        scale={MIN_PLATE_SCALE}
+        focusX={960}
+        focusY={540}
+        brightness={brightness}
+      />
+      {orderedPeople.map((person) => (
+        <PersonFigure
+          key={person.id}
+          person={person}
+          x={person.footX}
+          footY={person.footY}
+          opacity={1}
+        />
+      ))}
+    </div>
+  );
+};
+
+// Shared split panel used by s09 and s10's seamless cross-fade carry-over
+const HallCouncilSplit: React.FC<{
+  leftScale: number;
+  leftBright: number;
+  rightScale: number;
+  rightBright: number;
+  opacity?: number;
+}> = ({ leftScale, leftBright, rightScale, rightBright, opacity = 1 }) => {
+  const halfW = FRAME_W / 2;
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity }}>
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: halfW,
+          height: FRAME_H,
+          overflow: "hidden",
+        }}
+      >
+        <PlateLayer
+          src="hall.jpg"
+          scale={leftScale}
+          focusX={880}
+          focusY={520}
+          targetX={halfW / 2}
+          targetY={FRAME_H / 2}
+          panelW={halfW}
+          panelH={FRAME_H}
+          brightness={leftBright}
+        />
+      </div>
+
+      <div
+        style={{
+          position: "absolute",
+          left: halfW,
+          top: 0,
+          width: halfW,
+          height: FRAME_H,
+          overflow: "hidden",
+        }}
+      >
+        <PlateLayer
+          src="council.jpg"
+          scale={rightScale}
+          focusX={1345}
+          focusY={500}
+          targetX={halfW / 2}
+          targetY={FRAME_H / 2}
+          panelW={halfW}
+          panelH={FRAME_H}
+          brightness={rightBright}
+        />
+      </div>
+
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: halfW - 3,
+          top: 0,
+          width: 6,
+          height: FRAME_H,
+          backgroundColor: CREAM,
+        }}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Stay in the square with all sixteen; slow drift along faces
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  // Smooth carry-over from s07's exact ending frame
+  const oldLabelsAlpha = fadeOut(frame, 0, 14);
+  const termF = at("naturalization", { offsetSec: -0.15 });
+  const termAlpha = fadeIn(frame, termF, 14);
+
+  const p1 = easedProgress(frame, 0, Math.round(durationInFrames * 0.45));
+  const p2 = easedProgress(frame, Math.round(durationInFrames * 0.45), Math.round(durationInFrames * 0.55));
+  const worldScale = lerp(1.0, 1.14, p1) + lerp(0, 0.04, p2); // ends at 1.18
+  const focusX = lerp(960, 680, p1) + lerp(0, 520, p2); // ends at 1200
+  const focusY = lerp(540, 680, p1) + lerp(0, -10, p2); // ends at 670
+
+  // Subtle shift of warm morning light across the square
+  const lightWarm = easedProgress(frame, 0, durationInFrames);
+
+  return (
+    <Stage bg="#CFE0EC">
+      <SquareSixteenWorld
+        worldScale={worldScale}
+        focusX={focusX}
+        focusY={focusY}
+        brightness={lerp(1.03, 1.07, lightWarm)}
+      />
+
+      {/* Carry-over labels gently fade out over the first 14 frames */}
+      {oldLabelsAlpha > 0.01 ? (
+        <>
+          <CreamTag
+            x={132}
+            y={98}
+            opacity={oldLabelsAlpha}
+            fontSize={48}
+            fixedNumberReason="fade-out carry-over from s07"
+          >
+            Before: 10
+          </CreamTag>
+          <CreamTag
+            x={1265}
+            y={108}
+            opacity={oldLabelsAlpha}
+            fontSize={48}
+            fixedNumberReason="fade-out carry-over from s07"
+          >
+            After: about 16
+          </CreamTag>
+        </>
+      ) : null}
+
+      <CreamTag centerX={960} y={88} opacity={termAlpha} fontSize={56}>
+        Naturalization
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Voters' hall (left) and council room (right), side by side
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const enterFade = fadeIn(frame, 0, 22);
+  const decideF = at("who ought to decide");
+  const directSayF = at("everyone in town", { offsetSec: -0.25 });
+  const settleF = at("the research");
+  const choiceF = at("the choice", { offsetSec: -0.25 });
+
+  // Push left panel during "everyone in town should have a direct say", settle, then push right panel
+  const leftIn = easedProgress(frame, directSayF, 42);
+  const leftOut = easedProgress(frame, settleF - 10, 40);
+  const leftPush = clamp(leftIn - leftOut);
+
+  const rightIn = easedProgress(frame, choiceF - 12, 46);
+
+  const leftScale = lerp(1.07, 1.24, leftPush);
+  const leftBright = lerp(1.0, 0.89, rightIn);
+
+  const rightScale = lerp(1.07, 1.24, rightIn);
+  const rightBright = lerp(1.0, 0.89, leftPush);
+
+  const neighborsAlpha = fadeIn(frame, directSayF + 6, 14);
+  const councilAlpha = fadeIn(frame, choiceF + 4, 14);
+
+  // Same two papers as s02 and s05: "No" on left ballot box, "No, because ..." on right council table
+  const papersAlpha = fadeIn(frame, decideF, 12);
+
+  return (
+    <Stage bg="#CFE0EC">
+      {/* Seamless carry-over from s08's last frame */}
+      {enterFade < 0.999 ? (
+        <>
+          <SquareSixteenWorld worldScale={1.18} focusX={1200} focusY={670} brightness={1.07} />
+          <CreamTag centerX={960} y={88} opacity={1 - enterFade} fontSize={56}>
+            Naturalization
+          </CreamTag>
+        </>
+      ) : null}
+
+      <HallCouncilSplit
+        leftScale={leftScale}
+        leftBright={leftBright}
+        rightScale={rightScale}
+        rightBright={rightBright}
+        opacity={enterFade}
+      />
+
+      <PaperSlip
+        centerX={750}
+        y={742}
+        opacity={papersAlpha * enterFade}
+        fontSize={48}
+        minWidth={128}
+        padding="10px 26px"
+      >
+        No
+      </PaperSlip>
+
+      <PaperLetter
+        centerX={1290}
+        y={832}
+        width={404}
+        opacity={papersAlpha * enterFade}
+        fontSize={46}
+      />
+
+      <CreamTag centerX={480} y={912} opacity={neighborsAlpha * enterFade} fontSize={48}>
+        Neighbors?
+      </CreamTag>
+
+      <CreamTag centerX={1440} y={118} opacity={councilAlpha * enterFade} fontSize={48}>
+        A council?
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10 — Back in the workshop with Tomas (no labels)
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+
+  const enterFade = fadeIn(frame, 0, 22);
+  const push = easedProgress(frame, 0, durationInFrames - 10);
+  const scale = lerp(1.07, 1.21, push);
+  const focusX = lerp(960, 620, push);
+  const focusY = lerp(500, 390, push);
+
+  // Warm late-afternoon light echoing s01
+  const warmShift = easedProgress(frame, 0, durationInFrames);
+
+  return (
+    <Stage bg="#5E4936">
+      {/* Seamless carry-over from s09's last frame */}
+      {enterFade < 0.999 ? (
+        <>
+          <HallCouncilSplit
+            leftScale={1.07}
+            leftBright={0.89}
+            rightScale={1.24}
+            rightBright={1.0}
+          />
+          <PaperSlip
+            centerX={750}
+            y={742}
+            opacity={1 - enterFade}
+            fontSize={48}
+            minWidth={128}
+            padding="10px 26px"
+          >
+            No
+          </PaperSlip>
+          <PaperLetter
+            centerX={1290}
+            y={832}
+            width={404}
+            opacity={1 - enterFade}
+            fontSize={46}
+          />
+          <CreamTag centerX={480} y={912} opacity={1 - enterFade} fontSize={48}>
+            Neighbors?
+          </CreamTag>
+          <CreamTag centerX={1440} y={118} opacity={1 - enterFade} fontSize={48}>
+            A council?
+          </CreamTag>
+        </>
+      ) : null}
+
+      <PlateLayer
+        src="tomas.jpg"
+        scale={scale}
+        focusX={focusX}
+        focusY={focusY}
+        brightness={lerp(0.98, 1.04, warmShift)}
+        opacity={enterFade}
+      />
+
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse at 22% 38%, rgba(255, 232, 186, 0.22) 0%, rgba(255, 224, 170, 0.06) 44%, rgba(0, 0, 0, 0) 72%)",
+          opacity: enterFade * warmShift,
+          pointerEvents: "none",
+        }}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card — Shared STEMhop end card (3.9 s)
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
