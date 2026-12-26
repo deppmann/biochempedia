@@ -1,0 +1,4163 @@
+// ===== TestisArt.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, lerp } from "../../engine/src";
+import {
+  BASE_SCALE,
+  FONT_STACK,
+  LABEL_PX,
+  PAL,
+  PIT_COMP,
+  RECEPTOR,
+  STAGE_H,
+  STAGE_W,
+  TUBULE,
+  mulberry32,
+  samplePolyline,
+} from "./constants";
+
+// ---------------------------------------------------------------------------
+// Color interpolation helper (hex -> rgb)
+// ---------------------------------------------------------------------------
+function hexToRgb(hex: string): [number, number, number] {
+  const c = hex.replace("#", "");
+  return [
+    parseInt(c.slice(0, 2), 16),
+    parseInt(c.slice(2, 4), 16),
+    parseInt(c.slice(4, 6), 16),
+  ];
+}
+
+export function mixHex(a: string, b: string, t: number): string {
+  const c = clamp(t);
+  const [r1, g1, b1] = hexToRgb(a);
+  const [r2, g2, b2] = hexToRgb(b);
+  const r = Math.round(lerp(r1, r2, c));
+  const g = Math.round(lerp(g1, g2, c));
+  const bl = Math.round(lerp(b1, b2, c));
+  return `rgb(${r}, ${g}, ${bl})`;
+}
+
+// ---------------------------------------------------------------------------
+// Precomputed deterministic testosterone dot coordinates (NO Math.random!)
+// Qualitative concentration only — never counted.
+// 24 guaranteed survivors stay crisp at depleted state (16 Leydig + 8 tubule wall)
+// so depleted testis (~94% down) NEVER drains to zero or looks dimmer than blood.
+// ---------------------------------------------------------------------------
+interface TDot {
+  x: number;
+  y: number;
+  r: number;
+  survivor: boolean;
+  /** Threshold window inside perceptual [0..1] over which non-survivors fade smoothly */
+  fadeAt: number;
+  phase: number;
+  zone: "leydig" | "rim";
+}
+
+const TESTIS_DOTS: readonly TDot[] = (() => {
+  const rng = mulberry32(20261226);
+  const out: TDot[] = [];
+
+  // 1) 16 guaranteed Leydig & interstitial survivor dots (visible at depleted state!)
+  const leydigSurvivors: [number, number][] = [
+    [498, 444], [448, 496], [412, 558], [546, 560],
+    [498, 608], [434, 694], [562, 698], [588, 514],
+    [596, 622], [470, 744], [528, 486], [472, 564],
+    [522, 650], [622, 568], [450, 626], [566, 738],
+  ];
+  leydigSurvivors.forEach(([x, y], idx) => {
+    out.push({
+      x,
+      y,
+      r: 6.4 + (idx % 3) * 0.7,
+      survivor: true,
+      fadeAt: -1,
+      phase: idx * 0.7,
+      zone: "leydig",
+    });
+  });
+
+  // 2) 8 guaranteed outer/facing tubule wall survivor dots
+  const rimSurvivors: [number, number][] = [
+    [708, 422], [690, 520], [712, 626], [768, 728],
+    [795, 312], [875, 212], [870, 818], [978, 134],
+  ];
+  rimSurvivors.forEach(([x, y], idx) => {
+    out.push({
+      x,
+      y,
+      r: 6.0 + (idx % 3) * 0.65,
+      survivor: true,
+      fadeAt: -1,
+      phase: 1.4 + idx * 0.8,
+      zone: "rim",
+    });
+  });
+
+  // 3) Dense Leydig & interstitial baseline dots (fade smoothly across the 3.0s drop)
+  for (let i = 0; i < 68; i++) {
+    const cell = TUBULE.leydigCells[i % TUBULE.leydigCells.length];
+    const angle = rng() * Math.PI * 2;
+    const dist = Math.sqrt(rng()) * (i < 44 ? cell.r * 1.15 : 175);
+    const baseCx = i < 44 ? cell.x : 510;
+    const baseCy = i < 44 ? cell.y : 582;
+    const x = baseCx + Math.cos(angle) * dist;
+    const y = baseCy + Math.sin(angle) * dist * 1.12;
+    if (x < 352 || x > 690 || y < 345 || y > 815) continue;
+    out.push({
+      x,
+      y,
+      r: 5.5 + rng() * 4.0,
+      survivor: false,
+      fadeAt: 0.08 + rng() * 0.80,
+      phase: rng() * Math.PI * 2,
+      zone: "leydig",
+    });
+  }
+
+  // 4) Sertoli ring inside the seminiferous tubule wall (44 baseline dots)
+  for (let i = 0; i < 44; i++) {
+    const theta = (i / 44) * Math.PI * 2 + (rng() - 0.5) * 0.08;
+    const rad = lerp(TUBULE.innerWallR - 58, TUBULE.outerR - 14, rng());
+    const x = TUBULE.cx + Math.cos(theta) * rad;
+    const y = TUBULE.cy + Math.sin(theta) * rad;
+    out.push({
+      x,
+      y,
+      r: 5.2 + rng() * 3.6,
+      survivor: false,
+      fadeAt: 0.08 + rng() * 0.80,
+      phase: rng() * Math.PI * 2,
+      zone: "rim",
+    });
+  }
+
+  return out;
+})();
+
+// Deterministic capillary dot specs (5 sparse baseline dots, 11 elevated dots)
+const CAPILLARY_DOT_SPECS = (() => {
+  const rng = mulberry32(8842103);
+  return Array.from({ length: 11 }, (_, i) => ({
+    offset: i / 11,
+    lat: (rng() - 0.5) * 14,
+    r: 4.8 + rng() * 1.4,
+    isBase: i % 2 === 0 && i < 10, // 5 sparse baseline dots
+  }));
+})();
+
+// ---------------------------------------------------------------------------
+// Scaled plate container (guarantees scale >= 1.06 and pixel-locked overlays)
+// ---------------------------------------------------------------------------
+export const PlateStage: React.FC<{
+  scale?: number;
+  panX?: number;
+  panY?: number;
+  children: React.ReactNode;
+}> = ({ scale = BASE_SCALE, panX = 0, panY = 0, children }) => {
+  const safeScale = Math.max(BASE_SCALE, scale);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: STAGE_W,
+        height: STAGE_H,
+        overflow: "hidden",
+        backgroundColor: PAL.parchment,
+      }}
+    >
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: STAGE_W,
+          height: STAGE_H,
+          transformOrigin: "960px 540px",
+          transform: `translate(${panX}px, ${panY}px) scale(${safeScale})`,
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Full-bleed painted plate image (Remotion <Img> waits for decode)
+// ---------------------------------------------------------------------------
+export const PlateImage: React.FC<{
+  src: string | null;
+  opacity?: number;
+}> = ({ src, opacity = 1 }) => {
+  if (!src || opacity <= 0.005) return null;
+  return (
+    <Img
+      src={src}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: STAGE_W,
+        height: STAGE_H,
+        objectFit: "cover",
+        opacity,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Seamless vessel-aligned pituitary composite in upper-left quarter
+// Aligns pituitary_top.jpg descending vessel (964, 920) directly onto
+// tubule_base.jpg capillary top (570, 248) with radial feathered parchment edges.
+// ---------------------------------------------------------------------------
+export const PituitaryBlend: React.FC<{
+  src: string | null;
+  opacity?: number;
+  left?: number;
+  top?: number;
+  width?: number;
+  /** 0 = normal active, 1 = damped by feedback T-bar (soft localized dim only) */
+  dimmed?: number;
+  /** Optional subtle highlight ring on anterior lobe (0..1) */
+  highlight?: number;
+}> = ({
+  src,
+  opacity = 1,
+  left = PIT_COMP.left,
+  top = PIT_COMP.top,
+  width = PIT_COMP.width,
+  dimmed = 0,
+  highlight = 0,
+}) => {
+  if (!src || opacity <= 0.005) return null;
+  const h = (width * 1080) / 1920;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left,
+        top,
+        width,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+        WebkitMaskImage:
+          "radial-gradient(ellipse 38% 50% at 50% 49%, rgba(0,0,0,1) 54%, rgba(0,0,0,0.72) 72%, rgba(0,0,0,0) 96%)",
+        maskImage:
+          "radial-gradient(ellipse 38% 50% at 50% 49%, rgba(0,0,0,1) 54%, rgba(0,0,0,0.72) 72%, rgba(0,0,0,0) 96%)",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+        }}
+      />
+      {/* Soft warm-taupe dim strictly over the hypothalamus & pituitary gland (zero oval edge) */}
+      {dimmed > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: "20%",
+            top: "14%",
+            width: "58%",
+            height: "64%",
+            background:
+              "radial-gradient(ellipse 50% 48% at 50% 50%, rgba(78, 60, 48, 0.34) 0%, rgba(78, 60, 48, 0.16) 36%, rgba(78, 60, 48, 0) 68%)",
+            opacity: dimmed,
+            mixBlendMode: "multiply",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+      {highlight > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: "34%",
+            top: "35%",
+            width: "26%",
+            height: "34%",
+            borderRadius: "50%",
+            border: `4px solid ${PAL.lhTeal}`,
+            opacity: highlight * 0.78,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Single phone-readable T-bar brake clamp across pituitary output
+// 110 px wide x 10 px thick with 24 px vertical stem (#2B231C + 3 px #FAF3E3 halo)
+// ---------------------------------------------------------------------------
+export const BrakeBar: React.FC<{
+  x: number;
+  y: number;
+  clampProgress: number;
+  pulse?: number;
+}> = ({ x, y, clampProgress, pulse = 0 }) => {
+  const cp = clamp(clampProgress);
+  if (cp <= 0.02) return null;
+  const sc = lerp(0.84, 1.0, cp) * (1 + pulse * 0.10);
+  return (
+    <g
+      transform={`translate(${x} ${y}) scale(${sc})`}
+      opacity={cp}
+      style={{ pointerEvents: "none" }}
+    >
+      {/* 3 px cream halo (#FAF3E3) around 10 px bar -> 16 px underlying stroke */}
+      <line
+        x1={-55}
+        y1={0}
+        x2={55}
+        y2={0}
+        stroke={PAL.tagBg}
+        strokeWidth={16}
+        strokeLinecap="round"
+      />
+      <line
+        x1={0}
+        y1={0}
+        x2={0}
+        y2={24}
+        stroke={PAL.tagBg}
+        strokeWidth={16}
+        strokeLinecap="round"
+      />
+      {/* Crisp dark ink 110 px x 10 px horizontal bar + 24 px vertical stem */}
+      <line
+        x1={-55}
+        y1={0}
+        x2={55}
+        y2={0}
+        stroke={PAL.ink}
+        strokeWidth={10}
+        strokeLinecap="round"
+      />
+      <line
+        x1={0}
+        y1={0}
+        x2={0}
+        y2={24}
+        stroke={PAL.ink}
+        strokeWidth={10}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Progressive dual-hormone feedback ribbon climbing the blood vessel
+// (amber testosterone + rose-gold estradiol -> pituitary T-bar brake)
+// ---------------------------------------------------------------------------
+export const FeedbackRibbon: React.FC<{
+  /** 0..1 progressive draw up the blood vessel toward the pituitary */
+  drawProgress: number;
+  /** 0..1 rose-gold estradiol band emerging beside amber testosterone */
+  estradiolProgress?: number;
+  /** Overall opacity */
+  opacity?: number;
+  /** Optional 0..1 highlight ring pulsing around the pituitary lobes */
+  pituitaryRing?: number;
+  idSuffix: string;
+}> = ({
+  drawProgress,
+  estradiolProgress = 1,
+  opacity = 1,
+  pituitaryRing = 0,
+  idSuffix,
+}) => {
+  const dp = clamp(drawProgress);
+  const ep = clamp(estradiolProgress);
+  const op = clamp(opacity);
+  if (op <= 0.01 || (dp <= 0.01 && pituitaryRing <= 0.01)) {
+    return null;
+  }
+
+  const fbPath =
+    "M 58 1085 C 96 995, 165 918, 225 860 C 282 805, 302 745, 302 640 C 302 535, 305 462, 355 415 C 405 368, 495 360, 540 302 C 568 265, 576 244, 584 224";
+  const blurId = `fb-blur-${idSuffix}`;
+
+  return (
+    <g style={{ pointerEvents: "none" }} opacity={op}>
+      <defs>
+        <filter id={blurId} x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="8" />
+        </filter>
+      </defs>
+
+      {dp > 0.01 ? (
+        <>
+          <path
+            d={fbPath}
+            fill="none"
+            stroke={PAL.amberDeep}
+            strokeWidth={44}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - dp}
+            opacity={0.30}
+            filter={`url(#${blurId})`}
+          />
+          <path
+            d={fbPath}
+            transform="translate(9 0)"
+            fill="none"
+            stroke={PAL.amberDeep}
+            strokeWidth={13}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - dp}
+            opacity={0.80}
+          />
+        </>
+      ) : null}
+
+      {ep > 0.01 ? (
+        <>
+          <path
+            d={fbPath}
+            transform="translate(-10 0)"
+            fill="none"
+            stroke={PAL.estradiolRose}
+            strokeWidth={34}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - ep}
+            opacity={0.32}
+            filter={`url(#${blurId})`}
+          />
+          <path
+            d={fbPath}
+            transform="translate(-10 0)"
+            fill="none"
+            stroke={PAL.estradiolRose}
+            strokeWidth={12}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - ep}
+            opacity={0.86}
+          />
+        </>
+      ) : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Vessel-aligned descending LH (teal) & FSH (violet) stream ribbons
+// Strictly follow the blood vessel down from the pituitary -> short exit
+// bridge straight into Leydig cells (LH) and upper tubule Sertoli rim (FSH).
+// ---------------------------------------------------------------------------
+export const HormoneFlowRibbons: React.FC<{
+  /** 0..1 visible length/strength of descending LH teal ribbon */
+  lhLevel: number;
+  /** 0..1 visible length/strength of descending FSH violet ribbon */
+  fshLevel: number;
+  /** Optional 0..1 flat T-bar brake across top of vessel (e.g. s07 panels) */
+  topBrake?: number;
+  /** Optional 0..1 coral hCG stream climbing right-panel vessel (e.g. s07) */
+  hcgLevel?: number;
+  opacity?: number;
+  idSuffix: string;
+}> = ({
+  lhLevel,
+  fshLevel,
+  topBrake = 0,
+  hcgLevel = 0,
+  opacity = 1,
+  idSuffix,
+}) => {
+  const lh = clamp(lhLevel);
+  const fsh = clamp(fshLevel);
+  const tb = clamp(topBrake);
+  const hc = clamp(hcgLevel);
+  const op = clamp(opacity);
+  if (op <= 0.01) return null;
+
+  const lhPath =
+    "M 578 192 C 572 245, 558 282, 535 316 C 488 368, 398 378, 348 424 C 306 466, 304 522, 304 576 C 345 574, 418 566, 488 560";
+  const fshPath =
+    "M 588 192 C 580 246, 566 286, 542 322 C 498 372, 416 382, 362 426 C 448 418, 568 414, 698 408";
+  const hcgPath =
+    "M 58 1085 C 96 995, 165 918, 225 860 C 282 805, 302 745, 302 640 C 302 588, 336 566, 492 560";
+  const blurId = `hfr-blur-${idSuffix}`;
+
+  return (
+    <g style={{ pointerEvents: "none" }} opacity={op}>
+      <defs>
+        <filter id={blurId} x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="8" />
+        </filter>
+      </defs>
+
+      {/* Descending teal LH ribbon inside vessel -> short bridge into Leydig */}
+      {lh > 0.02 ? (
+        <>
+          <path
+            d={lhPath}
+            fill="none"
+            stroke={PAL.lhTeal}
+            strokeWidth={lerp(6, 34, lh)}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - lh}
+            opacity={lerp(0.14, 0.34, lh)}
+            filter={`url(#${blurId})`}
+          />
+          <path
+            d={lhPath}
+            fill="none"
+            stroke={PAL.lhTeal}
+            strokeWidth={lerp(3, 14, lh)}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - lh}
+            opacity={lerp(0.24, 0.86, lh)}
+          />
+        </>
+      ) : null}
+
+      {/* Descending violet FSH ribbon inside vessel -> short bridge into Sertoli rim */}
+      {fsh > 0.02 ? (
+        <>
+          <path
+            d={fshPath}
+            fill="none"
+            stroke={PAL.fshViolet}
+            strokeWidth={lerp(6, 30, fsh)}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - fsh}
+            opacity={lerp(0.14, 0.32, fsh)}
+            filter={`url(#${blurId})`}
+          />
+          <path
+            d={fshPath}
+            fill="none"
+            stroke={PAL.fshViolet}
+            strokeWidth={lerp(3, 12, fsh)}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - fsh}
+            opacity={lerp(0.22, 0.82, fsh)}
+          />
+        </>
+      ) : null}
+
+      {/* Optional coral hCG stream climbing right-panel blood vessel into Leydig cells */}
+      {hc > 0.02 ? (
+        <>
+          <path
+            d={hcgPath}
+            fill="none"
+            stroke={PAL.hcgCoral}
+            strokeWidth={lerp(12, 42, hc)}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - hc}
+            opacity={0.38}
+            filter={`url(#${blurId})`}
+          />
+          <path
+            d={hcgPath}
+            fill="none"
+            stroke={PAL.hcgCoral}
+            strokeWidth={lerp(5, 16, hc)}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - hc}
+            opacity={0.86}
+          />
+        </>
+      ) : null}
+
+      {/* Optional crisp flat T-bar brake at top of vessel */}
+      {tb > 0.02 ? (
+        <BrakeBar x={570} y={222} clampProgress={tb} />
+      ) : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Subtle desaturated/cooled Sertoli wedge overlay strictly inside tubule wall
+// (NO violet ring, NO milky gray ring, NO white fog!)
+// Uses a masked duplicate of tubule_base.jpg with ~15% lower saturation.
+// ---------------------------------------------------------------------------
+export const SertoliCoolOverlay: React.FC<{
+  src: string | null;
+  /** 0..1 strength of subtle Sertoli desaturation/cooling */
+  amount: number;
+  /** 0..1 clockwise angular sweep around the Sertoli wedge ring (default 1 = full ring) */
+  sweep?: number;
+}> = ({ src, amount, sweep = 1 }) => {
+  const op = clamp(amount);
+  const sw = clamp(sweep);
+  if (!src || op <= 0.01 || sw <= 0.01) return null;
+  const cx = `${(TUBULE.cx / STAGE_W) * 100}%`;
+  const cy = `${(TUBULE.cy / STAGE_H) * 100}%`;
+  const radialMask = `radial-gradient(circle at ${cx} ${cy}, transparent 0px, transparent 208px, rgba(0,0,0,1) 244px, rgba(0,0,0,1) 438px, transparent 472px)`;
+  const deg = sw * 360;
+  const feather = 26;
+  const conicMask =
+    sw < 0.995
+      ? `conic-gradient(from -90deg at ${cx} ${cy}, rgba(0,0,0,1) 0deg, rgba(0,0,0,1) ${Math.max(0, deg)}deg, rgba(0,0,0,0) ${Math.min(360, deg + feather)}deg)`
+      : undefined;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: STAGE_W,
+        height: STAGE_H,
+        WebkitMaskImage: radialMask,
+        maskImage: radialMask,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: STAGE_W,
+          height: STAGE_H,
+          objectFit: "cover",
+          opacity: op,
+          filter: "saturate(0.62) hue-rotate(10deg) brightness(0.80)",
+          WebkitMaskImage: conicMask,
+          maskImage: conicMask,
+          pointerEvents: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Direct Leydig -> Sertoli amber handoff arcs (used in s09 opening recap)
+// ---------------------------------------------------------------------------
+export const LeydigSertoliHandoff: React.FC<{
+  /** 0..1 progressive fill from Leydig cluster into Sertoli rim */
+  progress: number;
+  opacity?: number;
+  idSuffix: string;
+}> = ({ progress, opacity = 1, idSuffix }) => {
+  const p = clamp(progress);
+  const op = clamp(opacity);
+  if (p <= 0.01 || op <= 0.01) return null;
+  const blurId = `lsh-blur-${idSuffix}`;
+
+  const upperArc = "M 518 446 C 595 365, 685 322, 815 276";
+  const midArc = "M 562 565 C 620 556, 672 544, 742 522";
+  const lowerArc = "M 538 696 C 620 742, 705 768, 822 778";
+
+  return (
+    <g style={{ pointerEvents: "none" }} opacity={op}>
+      <defs>
+        <filter id={blurId} x="-25%" y="-25%" width="150%" height="150%">
+          <feGaussianBlur stdDeviation="12" />
+        </filter>
+      </defs>
+      {[upperArc, midArc, lowerArc].map((d, idx) => (
+        <g key={`lsh-${idx}`}>
+          <path
+            d={d}
+            fill="none"
+            stroke={PAL.amberDeep}
+            strokeWidth={42}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - p}
+            opacity={0.42}
+            filter={`url(#${blurId})`}
+          />
+          <path
+            d={d}
+            fill="none"
+            stroke={PAL.amberDeepCore}
+            strokeWidth={14}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - p}
+            opacity={0.68}
+          />
+        </g>
+      ))}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Capillary amber flow ribbon + qualitative testosterone dots
+// level: 0 = pale baseline blood (#E4BC7A @ ~0.16, 6 sparse dots)
+//        1 = elevated blood (#C99752 @ ~0.34, ~18 fuller dots)
+// NEVER glows brighter than depleted testis!
+// ---------------------------------------------------------------------------
+export const TubuleCapillaryAmber: React.FC<{
+  level: number;
+  frame: number;
+  idSuffix: string;
+  pathD?: string;
+  width?: number;
+  surgeProgress?: number | null;
+  haloBoost?: number;
+  fadeTop?: boolean;
+  showDots?: boolean;
+  /** Freeze motion completely (used in silent hold s05_hold) */
+  frozen?: boolean;
+  /** Custom dot polyline (defaults to TUBULE.capillaryPts) */
+  dotPts?: readonly (readonly [number, number])[];
+}> = ({
+  level,
+  frame,
+  idSuffix,
+  pathD = TUBULE.capillaryD,
+  width = 26,
+  surgeProgress = null,
+  haloBoost = 0,
+  fadeTop,
+  showDots = true,
+  frozen = false,
+  dotPts = TUBULE.capillaryPts,
+}) => {
+  const lv = clamp(level);
+  const hb = clamp(haloBoost);
+  const useTopFade = fadeTop ?? pathD === TUBULE.capillaryD;
+  const color = mixHex(PAL.amberPale, PAL.amberElevated, lv);
+  const baseOpacity = lerp(0.15, 0.30, lv);
+  const dashOffset = frozen ? 0 : -(frame * 1.8) % 96;
+  const filterId = `cap-blur-${idSuffix}`;
+  const wideBlurId = `cap-wblur-${idSuffix}`;
+  const maskId = `cap-mask-${idSuffix}`;
+  const maskGradId = `cap-grad-${idSuffix}`;
+
+  const flowT = frozen ? 0 : (frame / 195);
+
+  return (
+    <g
+      style={{ pointerEvents: "none" }}
+      mask={useTopFade ? `url(#${maskId})` : undefined}
+    >
+      <defs>
+        <filter id={filterId} x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="2.5" />
+        </filter>
+        <filter id={wideBlurId} x="-35%" y="-35%" width="170%" height="170%">
+          <feGaussianBlur stdDeviation="10" />
+        </filter>
+        {useTopFade ? (
+          <>
+            <linearGradient
+              id={maskGradId}
+              gradientUnits="userSpaceOnUse"
+              x1="0"
+              y1="280"
+              x2="0"
+              y2="215"
+            >
+              <stop offset="0%" stopColor="white" stopOpacity="1" />
+              <stop offset="100%" stopColor="white" stopOpacity="0" />
+            </linearGradient>
+            <mask
+              id={maskId}
+              maskUnits="userSpaceOnUse"
+              x="0"
+              y="0"
+              width={STAGE_W}
+              height={STAGE_H}
+            >
+              <rect
+                x="0"
+                y="0"
+                width={STAGE_W}
+                height={STAGE_H}
+                fill={`url(#${maskGradId})`}
+              />
+            </mask>
+          </>
+        ) : null}
+      </defs>
+
+      {lv > 0.02 ? (
+        <path
+          d={pathD}
+          fill="none"
+          stroke={PAL.amberElevated}
+          strokeWidth={width * lerp(1.3, 1.8, hb)}
+          strokeLinecap="round"
+          opacity={lerp(0.0, 0.20, lv) + hb * 0.14}
+          filter={`url(#${wideBlurId})`}
+        />
+      ) : null}
+
+      <path
+        d={pathD}
+        fill="none"
+        stroke={color}
+        strokeWidth={width}
+        strokeLinecap="round"
+        opacity={baseOpacity}
+        filter={`url(#${filterId})`}
+      />
+
+      <path
+        d={pathD}
+        fill="none"
+        stroke={PAL.amberPale}
+        strokeWidth={width * 0.25}
+        strokeLinecap="round"
+        strokeDasharray="24 72"
+        strokeDashoffset={dashOffset}
+        opacity={lerp(0.08, 0.15, lv)}
+      />
+
+      {/* Surge wave climbing upward from off-screen left during injection */}
+      {surgeProgress !== null && surgeProgress > 0 && surgeProgress < 1 ? (
+        <>
+          <path
+            d={pathD}
+            fill="none"
+            stroke={PAL.amberDeep}
+            strokeWidth={width * 1.9}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray={`${Math.min(0.32, surgeProgress + 0.05)} 1`}
+            strokeDashoffset={-(Math.max(0, surgeProgress - 0.16))}
+            opacity={0.38 * Math.sin(Math.PI * surgeProgress)}
+            filter={`url(#${wideBlurId})`}
+          />
+          <path
+            d={pathD}
+            fill="none"
+            stroke={PAL.amberElevated}
+            strokeWidth={width * 1.05}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray={`${Math.min(0.26, surgeProgress)} 1`}
+            strokeDashoffset={-(Math.max(0, surgeProgress - 0.13))}
+            opacity={0.48 * Math.sin(Math.PI * surgeProgress)}
+            filter={`url(#${filterId})`}
+          />
+        </>
+      ) : null}
+
+      {/* Qualitative amber testosterone dots inside the capillary lumen */}
+      {showDots && pathD === TUBULE.capillaryD
+        ? CAPILLARY_DOT_SPECS.map((sp, i) => {
+            const extraVis = sp.isBase ? 1 : clamp((lv - 0.08) / 0.65);
+            if (extraVis <= 0.02) return null;
+            const u = (sp.offset + flowT) % 0.92; // stop cleanly before top feather
+            const [bx, by] = samplePolyline(dotPts, u);
+            const fadeEdge =
+              Math.min(1, u / 0.06) * Math.min(1, (0.92 - u) / 0.1);
+            const dotColor = mixHex(PAL.amberPale, PAL.amberElevated, lv);
+            const strokeColor = mixHex("#C89B58", PAL.inkSoft, lv * 0.45);
+            return (
+              <circle
+                key={`cd-${i}`}
+                cx={bx + sp.lat * 0.55}
+                cy={by}
+                r={sp.r * lerp(0.90, 1.0, lv)}
+                fill={dotColor}
+                stroke={strokeColor}
+                strokeWidth={1.3}
+                opacity={extraVis * fadeEdge * lerp(0.68, 0.80, lv)}
+              />
+            );
+          })
+        : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Deep amber testosterone glow + dense qualitative dot cloud (tubule_base.jpg)
+// testosterone: 1.0  = baseline bright deep amber (#E8921E, core ~0.72, ~110 dots)
+//               0.08 = depleted (~94% down, #D4963F, ~16 dots, >= elevated blood!)
+// ---------------------------------------------------------------------------
+export const TubuleAmberField: React.FC<{
+  testosterone: number;
+  frame: number;
+  idSuffix: string;
+  pulseBoost?: number;
+  rimWave?: number;
+  rimFillProgress?: number;
+  leydigLit?: readonly number[];
+  haloScale?: number;
+  /** Freeze motion (for s05_hold) */
+  frozen?: boolean;
+  /** Show qualitative amber dots (default true) */
+  showDots?: boolean;
+  /** Extra faint dashed baseline ring around initial testis pool */
+  baselineRingOpacity?: number;
+}> = ({
+  testosterone,
+  frame,
+  idSuffix,
+  pulseBoost = 0,
+  rimWave = 0,
+  rimFillProgress = 1,
+  leydigLit,
+  haloScale = 1,
+  frozen = false,
+  showDots = true,
+  baselineRingOpacity = 0,
+}) => {
+  const t = clamp(testosterone, 0.08, 1.2);
+  // Linear perceptual mapping so the 3.0s drop (84.2s-87.2s) reads smoothly start to finish
+  const perceptual = clamp((t - 0.08) / 0.92);
+  const colorCore = mixHex(PAL.amberDepleted, PAL.amberDeepCore, perceptual);
+  const colorHalo = mixHex(PAL.amberDepleted, PAL.amberDeep, perceptual);
+  const breathe = frozen ? 1 : 1 + 0.02 * Math.sin(frame * 0.09);
+
+  const haloRx =
+    lerp(158, 315, perceptual) * breathe * (1 + pulseBoost * 0.08) * haloScale;
+  const haloRy =
+    lerp(196, 330, perceptual) * breathe * (1 + pulseBoost * 0.08) * haloScale;
+  const rimOp = lerp(0.0, 0.48, perceptual) * (1 + pulseBoost * 0.14);
+  const poolId = `amber-pool-${idSuffix}`;
+  const rimId = `amber-rim-${idSuffix}`;
+  const cellId = `amber-cell-${idSuffix}`;
+  const blurId = `amber-blur-${idSuffix}`;
+  const rimProg = clamp(rimFillProgress);
+
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <defs>
+        <filter id={blurId} x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="14" />
+        </filter>
+        <radialGradient id={poolId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={colorCore} stopOpacity={lerp(0.26, 0.72, perceptual)} />
+          <stop offset="52%" stopColor={colorHalo} stopOpacity={lerp(0.14, 0.50, perceptual)} />
+          <stop offset="100%" stopColor={colorHalo} stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={rimId} cx="50%" cy="50%" r="50%">
+          <stop offset="58%" stopColor={colorHalo} stopOpacity="0" />
+          <stop offset="78%" stopColor={colorHalo} stopOpacity={rimOp} />
+          <stop offset="93%" stopColor={colorCore} stopOpacity={rimOp * 0.92} />
+          <stop offset="100%" stopColor={colorHalo} stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={cellId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={colorCore} stopOpacity={lerp(0.20, 0.68, perceptual)} />
+          <stop offset="70%" stopColor={colorHalo} stopOpacity={lerp(0.08, 0.34, perceptual)} />
+          <stop offset="100%" stopColor={colorHalo} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
+      {/* Tubule interior Sertoli-layer local amber ring */}
+      {perceptual > 0.02 ? (
+        <circle
+          cx={TUBULE.cx}
+          cy={TUBULE.cy}
+          r={TUBULE.outerR + 8}
+          fill={`url(#${rimId})`}
+          opacity={rimProg * perceptual}
+          style={{ mixBlendMode: "multiply" }}
+        />
+      ) : null}
+
+      {perceptual > 0.14 && rimProg > 0.01 ? (
+        <circle
+          cx={TUBULE.cx}
+          cy={TUBULE.cy}
+          r={TUBULE.innerWallR + 10}
+          fill="none"
+          stroke={PAL.amberDeep}
+          strokeWidth={lerp(18, 56, perceptual)}
+          pathLength={1}
+          strokeDasharray={`${rimProg} 1`}
+          transform={`rotate(180 ${TUBULE.cx} ${TUBULE.cy})`}
+          opacity={lerp(0.06, 0.34, perceptual)}
+          filter={`url(#${blurId})`}
+        />
+      ) : null}
+
+      {/* Warm facing left tubule arc when depleted so it never drops below blood brightness */}
+      {perceptual < 0.75 ? (
+        <path
+          d="M 702 330 A 452 452 0 0 0 714 730"
+          fill="none"
+          stroke={PAL.amberDepleted}
+          strokeWidth={58}
+          strokeLinecap="round"
+          opacity={lerp(0.16, 0.0, clamp(perceptual / 0.75))}
+          filter={`url(#${blurId})`}
+        />
+      ) : null}
+
+      {/* Main interstitial Leydig amber halo */}
+      <ellipse
+        cx={lerp(495, TUBULE.leydigCenter.x + 16, perceptual)}
+        cy={lerp(585, TUBULE.leydigCenter.y, perceptual)}
+        rx={haloRx}
+        ry={haloRy}
+        fill={`url(#${poolId})`}
+        opacity={1}
+      />
+
+      {/* Individual Leydig cell amber cores */}
+      {TUBULE.leydigCells.map((c, idx) => {
+        const lit = leydigLit ? clamp(leydigLit[idx] ?? 1) : 1;
+        return (
+          <circle
+            key={idx}
+            cx={c.x}
+            cy={c.y}
+            r={
+              lerp(c.r * 0.95, c.r * 1.30, perceptual) *
+              lerp(0.75, 1.0, lit) *
+              (1 + pulseBoost * 0.08)
+            }
+            fill={`url(#${cellId})`}
+            opacity={lerp(0.62, 1.0, lit)}
+          />
+        );
+      })}
+
+      {/* Expanding amber wave sweeping into tubule Sertoli cells */}
+      {rimWave > 0.01 && rimWave < 0.99 ? (
+        <circle
+          cx={TUBULE.cx}
+          cy={TUBULE.cy}
+          r={lerp(TUBULE.outerR - 6, TUBULE.lumenR + 28, rimWave)}
+          fill="none"
+          stroke={PAL.amberDeep}
+          strokeWidth={46 * (1 - rimWave * 0.35)}
+          opacity={0.56 * Math.sin(Math.PI * rimWave) * lerp(0.4, 1, perceptual)}
+          filter={`url(#${blurId})`}
+        />
+      ) : null}
+
+      {/* Faint dashed baseline ring around initial dense testis pool */}
+      {baselineRingOpacity > 0.01 ? (
+        <ellipse
+          cx={522}
+          cy={582}
+          rx={162}
+          ry={218}
+          fill="none"
+          stroke={PAL.inkSoft}
+          strokeWidth={4.5}
+          strokeDasharray="15 11"
+          opacity={baselineRingOpacity}
+        />
+      ) : null}
+
+      {/* Dense qualitative amber testosterone dot cloud */}
+      {showDots
+        ? TESTIS_DOTS.map((d, i) => {
+            // 24 survivor dots stay fully crisp even when perceptual === 0 (~94% down).
+            // Non-survivor dots fade smoothly over staggered fadeAt thresholds across the 3.0s drop.
+            const vis = d.survivor
+              ? 1
+              : clamp((perceptual - d.fadeAt) / 0.14);
+            const zoneVis =
+              d.zone === "rim" ? clamp(rimProg * 1.4) : 1;
+            const op = vis * zoneVis;
+            if (op <= 0.02) return null;
+            const jitterX = frozen ? 0 : Math.sin(frame * 0.055 + d.phase) * 2.0;
+            const jitterY = frozen ? 0 : Math.cos(frame * 0.048 + d.phase * 1.3) * 2.0;
+            const litScale = d.zone === "leydig" && leydigLit ? lerp(0.65, 1.0, leydigLit[i % 5] ?? 1) : 1;
+            const dotFill = mixHex("#D98E2B", PAL.amberDeep, perceptual);
+            const dotStroke = mixHex("#8A5A1A", PAL.amberDeepCore, perceptual);
+            const baseOp = d.survivor ? lerp(0.76, 0.92, perceptual) : 0.90;
+            return (
+              <circle
+                key={`td-${i}`}
+                cx={d.x + jitterX}
+                cy={d.y + jitterY}
+                r={d.r * lerp(0.95, 1.05, perceptual) * litScale}
+                fill={dotFill}
+                stroke={dotStroke}
+                strokeWidth={d.survivor ? 1.8 : 1.5}
+                opacity={op * baseOp * litScale}
+              />
+            );
+          })
+        : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Blood-vessel hormone transport (LH teal & FSH violet DOWN vessel;
+// amber testosterone & rose-gold estradiol UP vessel to T-bar brake!)
+// NO off-vessel floating FSH arc around empty cream space!
+// ---------------------------------------------------------------------------
+export const VesselHormoneStreams: React.FC<{
+  frame: number;
+  /** 0 = off, 1 = strong pulsatile, 0.14 = thinned trickle */
+  lhStrength: number;
+  fshStrength: number;
+  /** 0..1 feedback dots traveling UP vessel to pituitary */
+  feedbackStrength?: number;
+  /** 0..1 flat T-bar brake clamped shut across pituitary output */
+  brakeClamp?: number;
+  /** Include rose-gold estradiol dots on feedback stream */
+  estradiolOn?: boolean;
+  /** Freeze dot positions (silent hold s05_hold) */
+  frozen?: boolean;
+  lhPulseRate?: number;
+  /** Subtle extra pulse on T-bar clamp */
+  barPulse?: number;
+}> = ({
+  frame,
+  lhStrength,
+  fshStrength,
+  feedbackStrength = 0,
+  brakeClamp = 0,
+  estradiolOn = true,
+  frozen = false,
+  lhPulseRate = 1,
+  barPulse = 0,
+}) => {
+  const t = frozen ? 0.38 : frame / 30;
+  const pts = TUBULE.capillaryPts;
+
+  // Descending LH exits capillary near Leydig cluster (t=0.52..0.44 -> (304, 580) into (495, 560))
+  // Descending FSH travels down capillary and exits onward across upper tubule rim (t=0.80 -> (675, 360))
+  const brakeX = PIT_COMP.brake.x;
+  const brakeY = PIT_COMP.brake.y;
+
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      {/* Faint LH dots traveling DOWN blood vessel from pituitary -> exiting to Leydig cells */}
+      {lhStrength > 0.04
+        ? [0, 1, 2, 3].map((i) => {
+            if (lhStrength < 0.3 && i > 0) return null;
+            const cyc = (t * 0.32 * lhPulseRate + i * 0.25) % 1;
+            let x: number;
+            let y: number;
+            let op: number;
+            if (cyc < 0.72) {
+              // Travel DOWN capillary from top (u=0.98) to mid-vessel opposite Leydig (u=0.45)
+              const u = lerp(0.99, 0.44, cyc / 0.72);
+              [x, y] = samplePolyline(pts, u);
+              x -= 7; // left lane inside vessel
+              op = Math.min(1, cyc / 0.08);
+            } else {
+              // Exit right into Leydig cluster
+              const e = (cyc - 0.72) / 0.28;
+              const [sx, sy] = samplePolyline(pts, 0.44);
+              x = lerp(sx - 7, 492 + (i % 2 === 0 ? -18 : 26), e);
+              y = lerp(sy, 520 + (i % 3) * 44, e);
+              op = 1 - e;
+            }
+            return (
+              <circle
+                key={`vlh-${i}`}
+                cx={x}
+                cy={y}
+                r={lerp(5.5, 9.2, clamp(lhStrength))}
+                fill={PAL.lhTeal}
+                stroke={PAL.tagBg}
+                strokeWidth={2}
+                opacity={clamp(lhStrength * 1.15) * clamp(op)}
+              />
+            );
+          })
+        : null}
+
+      {/* Soft violet FSH dots traveling DOWN blood vessel -> exiting onto Sertoli wedges */}
+      {fshStrength > 0.04
+        ? [0, 1, 2, 3].map((i) => {
+            if (fshStrength < 0.3 && i > 0) return null;
+            const cyc = (t * 0.27 + i * 0.25 + 0.12) % 1;
+            let x: number;
+            let y: number;
+            let op: number;
+            if (cyc < 0.62) {
+              // Travel DOWN capillary from top (u=0.99) to upper-mid curve (u=0.66)
+              const u = lerp(0.99, 0.66, cyc / 0.62);
+              [x, y] = samplePolyline(pts, u);
+              x += 8; // right lane inside vessel
+              op = Math.min(1, cyc / 0.08);
+            } else {
+              // Exit straight right across the tight corridor to Sertoli wedges (no empty-space top arc!)
+              const e = (cyc - 0.62) / 0.38;
+              const [sx, sy] = samplePolyline(pts, 0.66);
+              const target =
+                i % 2 === 0 ? { x: 745, y: 315 } : { x: 706, y: 455 };
+              x = lerp(sx + 8, target.x, e);
+              y = lerp(sy, target.y, e);
+              op = 1 - e;
+            }
+            return (
+              <circle
+                key={`vfsh-${i}`}
+                cx={x}
+                cy={y}
+                r={lerp(5.0, 8.6, clamp(fshStrength))}
+                fill={PAL.fshViolet}
+                stroke={PAL.tagBg}
+                strokeWidth={2}
+                opacity={clamp(fshStrength * 1.1) * clamp(op)}
+              />
+            );
+          })
+        : null}
+
+      {/* Amber testosterone & rose-gold estradiol dots rising UP the blood vessel to pituitary */}
+      {feedbackStrength > 0.04
+        ? [0, 1, 2, 3].map((i) => {
+            const isRose = estradiolOn && i % 2 === 1;
+            const cyc = (t * 0.30 + i * 0.25) % 1;
+            // Rise inside capillary from lower/mid (u=0.22) up to pituitary output (u=0.96)
+            const u = lerp(0.22, 0.96, cyc);
+            const [bx, by] = samplePolyline(pts, u);
+            const laneX = isRose ? -11 : 10;
+            const op =
+              Math.sin(Math.PI * cyc) * clamp(feedbackStrength * 1.15);
+            return (
+              <circle
+                key={`vfb-${i}`}
+                cx={bx + laneX}
+                cy={by}
+                r={isRose ? 8.2 : 8.6}
+                fill={isRose ? PAL.estradiolRose : PAL.amberDeep}
+                stroke={PAL.tagBg}
+                strokeWidth={2}
+                opacity={op}
+              />
+            );
+          })
+        : null}
+
+      {/* Single phone-readable T-bar brake clamping across pituitary descending vessel */}
+      <BrakeBar
+        x={brakeX}
+        y={brakeY}
+        clampProgress={brakeClamp}
+        pulse={barPulse}
+      />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Compact fixed cream qualitative level bars ("Blood" and "Inside testis")
+// One shared scale, NO numbers, NO running counters:
+//   Blood:         baseline ~1% sliver, after shot ~3%
+//   Inside testis: baseline 100% (full), faint full 'before' + '?' before reveal,
+//                  after reveal ~7% (~2.3x Blood, never level, never half)
+// ---------------------------------------------------------------------------
+export const QualitativeLevels: React.FC<{
+  /** 0..1 bar height on shared scale for Blood (baseline 0.01, elevated 0.03) */
+  bloodHeight: number;
+  /** 0..1 bar height on shared scale for Inside testis (baseline 1.0, depleted ~0.07) */
+  testisHeight: number;
+  /** When true, show Inside testis faint full 'before' level + '?' */
+  testisUnknown?: boolean;
+  /** Optional smooth fade for '?' -> fill reveal (1 = '?', 0 = bar fill) */
+  testisUnknownOpacity?: number;
+  /** Overall opacity */
+  opacity: number;
+  /** Screen position (bottom-right safe margin default) */
+  left?: number;
+  top?: number;
+}> = ({
+  bloodHeight,
+  testisHeight,
+  testisUnknown = false,
+  testisUnknownOpacity,
+  opacity,
+  left = 1432,
+  top = 486,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  const trackH = 390;
+  const barW = 86;
+  const bloodBaseline = 0.01;
+  const testisBaseline = 1.0;
+  const bH = clamp(bloodHeight, 0, 1);
+  const tH = clamp(testisHeight, 0, 1);
+  const unkOp = testisUnknown ? 1 : clamp(testisUnknownOpacity ?? 0);
+  const fillOp = 1 - unkOp;
+
+  // Color matches film color key: baseline testis >> depleted testis > elevated blood > baseline blood
+  const bloodCol = mixHex(PAL.amberPale, PAL.amberElevated, clamp((bH - 0.01) / 0.02));
+  const testisCol = mixHex(PAL.amberDepleted, PAL.amberDeep, clamp((tH - 0.07) / 0.93));
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left,
+        top,
+        width: 388,
+        padding: "20px 14px 16px",
+        boxSizing: "border-box",
+        backgroundColor: "rgba(250, 243, 227, 0.95)",
+        border: `2px solid ${PAL.tagBorder}`,
+        borderRadius: 16,
+        boxShadow: "0 4px 18px rgba(43, 35, 28, 0.16)",
+        display: "flex",
+        justifyContent: "space-around",
+        alignItems: "flex-end",
+        gap: 10,
+        opacity,
+        pointerEvents: "none",
+        fontFamily: FONT_STACK,
+      }}
+    >
+      {/* Blood bar */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          width: 168,
+        }}
+      >
+        <div
+          style={{
+            position: "relative",
+            width: barW,
+            height: trackH,
+            borderRadius: 10,
+            backgroundColor: "rgba(200, 184, 158, 0.22)",
+            border: `2px solid ${PAL.tagBorder}`,
+            boxSizing: "content-box",
+            overflow: "visible",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: `${bH * trackH}px`,
+              backgroundColor: bloodCol,
+              borderRadius: "2px 2px 0 0",
+              opacity: 0.95,
+              zIndex: 1,
+            }}
+          />
+          {/* Short dashed 'before' mark at ~1% */}
+          <div
+            style={{
+              position: "absolute",
+              left: -12,
+              right: -12,
+              bottom: `${bloodBaseline * trackH}px`,
+              borderTop: `3px dashed ${PAL.inkSoft}`,
+              opacity: 0.9,
+              zIndex: 2,
+            }}
+          />
+        </div>
+        <div
+          style={{
+            marginTop: 12,
+            fontSize: 40,
+            fontWeight: 600,
+            lineHeight: 1.05,
+            color: PAL.ink,
+            textAlign: "center",
+            height: 86,
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "center",
+          }}
+        >
+          Blood
+        </div>
+      </div>
+
+      {/* Inside testis bar */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          width: 172,
+        }}
+      >
+        <div
+          style={{
+            position: "relative",
+            width: barW,
+            height: trackH,
+            borderRadius: 10,
+            backgroundColor: "rgba(200, 184, 158, 0.22)",
+            border: `2px solid ${PAL.tagBorder}`,
+            boxSizing: "content-box",
+            overflow: "visible",
+          }}
+        >
+          {/* Faint full 'before' level behind '?' during the question (s04 and s05_hold) */}
+          {unkOp > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: `${testisBaseline * trackH}px`,
+                backgroundColor: PAL.amberDeep,
+                borderRadius: "8px 8px 0 0",
+                opacity: 0.22 * unkOp,
+                zIndex: 0,
+              }}
+            />
+          ) : null}
+          {fillOp > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: `${tH * trackH}px`,
+                backgroundColor: testisCol,
+                borderRadius: "2px 2px 0 0",
+                opacity: 0.94 * fillOp,
+                zIndex: 1,
+              }}
+            />
+          ) : null}
+          {unkOp > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 72,
+                fontWeight: 700,
+                color: PAL.ink,
+                opacity: unkOp,
+                zIndex: 3,
+              }}
+            >
+              ?
+            </div>
+          ) : null}
+          {/* Short dashed 'before' mark at full column (100%) */}
+          <div
+            style={{
+              position: "absolute",
+              left: -12,
+              right: -12,
+              bottom: `${testisBaseline * trackH}px`,
+              borderTop: `3px dashed ${PAL.inkSoft}`,
+              opacity: 0.9,
+              zIndex: 2,
+            }}
+          />
+        </div>
+        <div
+          style={{
+            marginTop: 12,
+            fontSize: 40,
+            fontWeight: 600,
+            lineHeight: 1.05,
+            color: PAL.ink,
+            textAlign: "center",
+            height: 86,
+            whiteSpace: "pre-line",
+          }}
+        >
+          {"Inside\ntestis"}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Receptor close-up amber field (leydig_receptor.jpg coords)
+// ---------------------------------------------------------------------------
+export const ReceptorAmberField: React.FC<{
+  testosterone: number;
+  frame: number;
+  idSuffix: string;
+  dropletPhase?: number | null;
+}> = ({ testosterone, frame, idSuffix, dropletPhase = null }) => {
+  const t = clamp(testosterone, 0.04, 1.1);
+  const p = clamp(Math.pow(clamp(t), 0.72));
+  const breathe = 1 + 0.025 * Math.sin(frame * 0.1);
+  const gid = `rec-amber-${idSuffix}`;
+
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      <defs>
+        <radialGradient id={gid} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={PAL.amberDeepCore} stopOpacity={lerp(0.22, 0.78, p)} />
+          <stop offset="52%" stopColor={PAL.amberDeep} stopOpacity={lerp(0.08, 0.56, p)} />
+          <stop offset="82%" stopColor={PAL.amberDeep} stopOpacity={lerp(0.0, 0.24, p)} />
+          <stop offset="100%" stopColor={PAL.amberDeep} stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${gid}-corridor`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={PAL.amberDeep} stopOpacity={lerp(0.0, 0.62, p)} />
+          <stop offset="58%" stopColor={PAL.amberDeep} stopOpacity={lerp(0.0, 0.34, p)} />
+          <stop offset="100%" stopColor={PAL.amberDeep} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      {RECEPTOR.cells.map((cell, i) => (
+        <circle
+          key={i}
+          cx={cell.cx}
+          cy={cell.cy}
+          r={lerp(cell.r * 0.85, cell.r * 1.48, p) * breathe}
+          fill={`url(#${gid})`}
+        />
+      ))}
+      {p > 0.15 ? (
+        <ellipse
+          cx={1330}
+          cy={505}
+          rx={260}
+          ry={410}
+          fill={`url(#${gid}-corridor)`}
+          opacity={clamp(p * 1.05)}
+        />
+      ) : null}
+      {dropletPhase !== null && dropletPhase > 0
+        ? [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+            const local = (dropletPhase * 0.55 + i * 0.125) % 1;
+            const startY = [265, 315, 455, 520, 565, 675, 725, 390][i];
+            const endY = [235, 345, 460, 515, 580, 690, 760, 410][i];
+            const startX = i === 2 || i === 3 ? 880 : 1190;
+            const x = lerp(startX, 1525, local);
+            const y = lerp(startY, endY, local) + Math.sin(local * Math.PI * 2 + i) * 14;
+            const op = Math.sin(Math.PI * local) * clamp(p * 1.1);
+            return (
+              <circle
+                key={i}
+                cx={x}
+                cy={y}
+                r={10 + (i % 3) * 3}
+                fill={PAL.amberDeep}
+                stroke={PAL.amberDeepCore}
+                strokeWidth={2}
+                opacity={op * 0.92}
+              />
+            );
+          })
+        : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s01 Hook overlay — warm amber fluid in vial & syringe, organic scalloped
+// watercolor seminiferous tubule cross-sections (NO geometric circles/rings!),
+// sweeping amber watercolor ribbons & gentle paradox reveal.
+// ---------------------------------------------------------------------------
+function organicTubulePath(
+  cx: number,
+  cy: number,
+  baseR: number,
+  wobbleAmp: number,
+  lobes: number,
+  phase = 0
+): string {
+  const n = 36;
+  const pts: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const r =
+      baseR +
+      Math.sin(a * lobes + phase) * wobbleAmp +
+      Math.cos(a * 3 - phase * 0.7) * (wobbleAmp * 0.45);
+    pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+  }
+  const mid = (p: [number, number], q: [number, number]): [number, number] => [
+    (p[0] + q[0]) / 2,
+    (p[1] + q[1]) / 2,
+  ];
+  const m0 = mid(pts[n - 1], pts[0]);
+  let d = `M ${m0[0].toFixed(1)} ${m0[1].toFixed(1)}`;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i];
+    const next = pts[(i + 1) % n];
+    const m = mid(p, next);
+    d += ` Q ${p[0].toFixed(1)} ${p[1].toFixed(1)} ${m[0].toFixed(1)} ${m[1].toFixed(1)}`;
+  }
+  return `${d} Z`;
+}
+
+const SpermSketch: React.FC<{
+  cx: number;
+  cy: number;
+  angle: number;
+  rHead: number;
+  rTail: number;
+  opacity: number;
+  color: string;
+}> = ({ cx, cy, angle, rHead, rTail, opacity, color }) => {
+  if (opacity <= 0.01) return null;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const hx = cx + cos * rHead;
+  const hy = cy + sin * rHead;
+  const mx = cx + cos * ((rHead + rTail) * 0.5) - sin * 4.5;
+  const my = cy + sin * ((rHead + rTail) * 0.5) + cos * 4.5;
+  const tx = cx + cos * rTail;
+  const ty = cy + sin * rTail;
+  const deg = (angle * 180) / Math.PI;
+  return (
+    <g opacity={opacity}>
+      <path
+        d={`M ${hx.toFixed(1)} ${hy.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+      />
+      <ellipse
+        cx={hx}
+        cy={hy}
+        rx={5.6}
+        ry={3.4}
+        fill={color}
+        transform={`rotate(${deg.toFixed(1)} ${hx.toFixed(1)} ${hy.toFixed(1)})`}
+      />
+    </g>
+  );
+};
+
+// Syringe barrel polygon matching vial_opening.jpg glass interior
+// Front stopper face: (948, 773) -> (966, 859); back flange: (1436, 669) -> (1457, 771)
+function syringeFillPoly(t: number): string {
+  const f = clamp(t);
+  const tTopX = lerp(948, 1436, f);
+  const tTopY = lerp(773, 669, f);
+  const tBotX = lerp(966, 1457, f);
+  const tBotY = lerp(859, 771, f);
+  return `M 948 773 L ${tTopX.toFixed(1)} ${tTopY.toFixed(1)} Q ${(tTopX - 10).toFixed(1)} ${((tTopY + tBotY) / 2).toFixed(1)} ${tBotX.toFixed(1)} ${tBotY.toFixed(1)} L 966 859 Q 946 816 948 773 Z`;
+}
+
+export const VialOpeningOverlay: React.FC<{
+  vialAmberP: number;      // 0..1 warm amber fill inside vial
+  vialPlumeP: number;      // 0..1 amber plume rising from vial -> top tubule
+  topTubuleP: number;      // 0..1 organic top tubule drawing in ("helps make sperm")
+  syringeFillP: number;    // 0..1 warm amber oil filling syringe barrel
+  botRibbonP: number;      // 0..1 amber ribbon rising from syringe -> bottom tubule
+  botTubuleP: number;      // 0..1 organic sparse bottom tubule ("lower sperm production")
+  qTopGlazeP: number;      // 0..1 "same hormone help make sperm" second glaze to top tubule
+  qBotGlazeP: number;      // 0..1 "reduce their production" amber ribbon -> parchment wash
+  frame: number;
+}> = ({
+  vialAmberP,
+  vialPlumeP,
+  topTubuleP,
+  syringeFillP,
+  botRibbonP,
+  botTubuleP,
+  qTopGlazeP,
+  qBotGlazeP,
+  frame,
+}) => {
+  const topCx = 1016;
+  const topCy = 222;
+  const botCx = 1016;
+  const botCy = 398;
+
+  const topOuterD = organicTubulePath(topCx, topCy, 64, 5.2, 8, 0.2);
+  const topLumenD = organicTubulePath(topCx, topCy, 23, 2.8, 6, 0.9);
+  const botOuterD = organicTubulePath(botCx, botCy, 64, 5.2, 8, 0.2);
+  const botLumenD = organicTubulePath(botCx, botCy, 23, 2.8, 6, 0.9);
+
+  // Flowing amber ribbon paths (never cross behind the right-side PaperTag text!)
+  const vialToTopD = "M 672 340 C 735 235, 835 190, 956 218";
+  const vialGlazeD = "M 738 418 C 815 320, 868 258, 958 232";
+  const syringeToBotD = "M 1118 762 C 1072 645, 982 560, 1002 456";
+  const syringeGlazeD = "M 1265 734 C 1212 608, 1118 518, 1044 448";
+
+  // Front meniscus curve for syringe amber fluid
+  const menX = lerp(956, 1446, clamp(syringeFillP));
+  const menY = lerp(816, 720, clamp(syringeFillP));
+
+  // Sperm angles (8 full in top tubule, only 2 sparse in bottom tubule)
+  const topAngles = [0.2, 0.98, 1.76, 2.55, 3.34, 4.12, 4.9, 5.68];
+  const botAngles = [0.95, 4.15];
+
+  return (
+    <svg
+      width={STAGE_W}
+      height={STAGE_H}
+      viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <filter id="s01-blur-lg" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="24" />
+        </filter>
+        <filter id="s01-blur-md" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="12" />
+        </filter>
+        <filter id="s01-blur-sm" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="5" />
+        </filter>
+
+        <linearGradient id="s01-vial-liq" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0%" stopColor={PAL.amberDeepCore} stopOpacity="0.68" />
+          <stop offset="55%" stopColor={PAL.amberDeep} stopOpacity="0.56" />
+          <stop offset="100%" stopColor={PAL.amberPale} stopOpacity="0.40" />
+        </linearGradient>
+
+        <linearGradient id="s01-syr-liq" x1="0" y1="0.8" x2="1" y2="0.2">
+          <stop offset="0%" stopColor={PAL.amberDeepCore} stopOpacity="0.66" />
+          <stop offset="65%" stopColor={PAL.amberDeep} stopOpacity="0.58" />
+          <stop offset="100%" stopColor={PAL.amberPale} stopOpacity="0.48" />
+        </linearGradient>
+
+        <radialGradient id="s01-top-halo" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={PAL.amberDeep} stopOpacity="0.52" />
+          <stop offset="62%" stopColor={PAL.amberPale} stopOpacity="0.24" />
+          <stop offset="100%" stopColor={PAL.amberPale} stopOpacity="0" />
+        </radialGradient>
+
+        <clipPath id="s01-vial-lower">
+          <path d="M 510 698 Q 646 734 782 698 L 782 746 Q 646 786 510 746 Z" />
+        </clipPath>
+        <clipPath id="s01-vial-upper">
+          <path d="M 508 404 Q 646 384 784 404 L 784 456 Q 646 488 508 456 Z" />
+        </clipPath>
+        <clipPath id="s01-top-clip">
+          <path d={topOuterD} />
+        </clipPath>
+        <clipPath id="s01-bot-clip">
+          <path d={botOuterD} />
+        </clipPath>
+      </defs>
+
+      {/* 1. Warm amber liquid glowing inside the painted glass vial */}
+      {vialAmberP > 0.01 ? (
+        <g style={{ mixBlendMode: "multiply" }} opacity={vialAmberP}>
+          {/* Lower clear glass band below cream label */}
+          <rect
+            x={504}
+            y={lerp(786, 690, clamp(vialAmberP * 1.4))}
+            width={284}
+            height={110}
+            fill="url(#s01-vial-liq)"
+            clipPath="url(#s01-vial-lower)"
+          />
+          {/* Upper clear glass band above cream label */}
+          <rect
+            x={504}
+            y={lerp(486, 392, clamp((vialAmberP - 0.15) / 0.85))}
+            width={284}
+            height={102}
+            fill="url(#s01-vial-liq)"
+            clipPath="url(#s01-vial-upper)"
+          />
+          {/* Meniscus rim tint */}
+          <ellipse
+            cx={646}
+            cy={405}
+            rx={130}
+            ry={15}
+            fill={PAL.amberDeep}
+            opacity={0.38 * clamp((vialAmberP - 0.45) / 0.55)}
+          />
+        </g>
+      ) : null}
+
+      {/* Soft warm amber watercolor bloom around the vial top & upper wall */}
+      {vialPlumeP > 0.01 ? (
+        <g opacity={0.92}>
+          <ellipse
+            cx={lerp(665, 860, vialPlumeP)}
+            cy={lerp(330, 232, vialPlumeP)}
+            rx={lerp(70, 170, vialPlumeP)}
+            ry={lerp(65, 118, vialPlumeP)}
+            fill="url(#s01-top-halo)"
+            opacity={0.78 * vialPlumeP}
+            filter="url(#s01-blur-lg)"
+          />
+          {/* Soft feathered ribbon from vial to top tubule */}
+          <path
+            d={vialToTopD}
+            fill="none"
+            stroke={PAL.amberPale}
+            strokeWidth={64}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - vialPlumeP}
+            opacity={0.56}
+            filter="url(#s01-blur-md)"
+          />
+          <path
+            d={vialToTopD}
+            fill="none"
+            stroke={PAL.amberDeep}
+            strokeWidth={18}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - vialPlumeP}
+            opacity={0.48}
+            filter="url(#s01-blur-sm)"
+          />
+          {/* Traveling amber dots along vial -> top tubule arc */}
+          {[0, 1, 2, 3, 4, 5].map((i) => {
+            const p = clamp((vialPlumeP - i * 0.11) / 0.45);
+            if (p <= 0.01 || p >= 0.99) return null;
+            const u = p;
+            const x =
+              (1 - u) ** 3 * 672 +
+              3 * (1 - u) ** 2 * u * 735 +
+              3 * (1 - u) * u ** 2 * 835 +
+              u ** 3 * 956;
+            const y =
+              (1 - u) ** 3 * 340 +
+              3 * (1 - u) ** 2 * u * 235 +
+              3 * (1 - u) * u ** 2 * 190 +
+              u ** 3 * 218;
+            return (
+              <circle
+                key={`vt-${i}`}
+                cx={x}
+                cy={y}
+                r={7 + (i % 2) * 2}
+                fill={PAL.amberDeep}
+                stroke={PAL.amberDeepCore}
+                strokeWidth={1.6}
+                opacity={Math.sin(Math.PI * p) * 0.92}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+
+      {/* 2. Question Beat A: second warm amber glaze ribbon from vial -> top tubule */}
+      {qTopGlazeP > 0.01 ? (
+        <g>
+          {/* Broad sunlit amber plaster halo behind top tubule */}
+          <ellipse
+            cx={topCx}
+            cy={topCy}
+            rx={lerp(72, 138, qTopGlazeP)}
+            ry={lerp(66, 112, qTopGlazeP)}
+            fill="url(#s01-top-halo)"
+            opacity={0.95 * qTopGlazeP}
+            filter="url(#s01-blur-lg)"
+          />
+          <path
+            d={vialGlazeD}
+            fill="none"
+            stroke={PAL.amberDeep}
+            strokeWidth={54}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - qTopGlazeP}
+            opacity={0.34}
+            filter="url(#s01-blur-md)"
+          />
+          <path
+            d={vialGlazeD}
+            fill="none"
+            stroke={PAL.amberDeepCore}
+            strokeWidth={10}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - qTopGlazeP}
+            opacity={0.55}
+            filter="url(#s01-blur-sm)"
+          />
+          {[0, 1, 2, 3, 4].map((i) => {
+            const p = clamp((qTopGlazeP - i * 0.14) / 0.42);
+            if (p <= 0.01 || p >= 0.99) return null;
+            const u = p;
+            const x =
+              (1 - u) ** 3 * 738 +
+              3 * (1 - u) ** 2 * u * 815 +
+              3 * (1 - u) * u ** 2 * 868 +
+              u ** 3 * 958;
+            const y =
+              (1 - u) ** 3 * 418 +
+              3 * (1 - u) ** 2 * u * 320 +
+              3 * (1 - u) * u ** 2 * 258 +
+              u ** 3 * 232;
+            return (
+              <circle
+                key={`vg-${i}`}
+                cx={x}
+                cy={y}
+                r={7.5}
+                fill={PAL.amberDeep}
+                stroke={PAL.amberDeepCore}
+                strokeWidth={1.8}
+                opacity={Math.sin(Math.PI * p) * 0.95}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+
+      {/* 3. Top organic seminiferous tubule cross-section ("Helps make sperm") */}
+      {topTubuleP > 0.01 ? (
+        <g opacity={clamp(topTubuleP * 1.15)}>
+          {/* Soft warm amber watercolor fill inside organic wall */}
+          <path
+            d={topOuterD}
+            fill={PAL.amberDeep}
+            opacity={lerp(0.32, 0.54, qTopGlazeP)}
+          />
+          {/* Richer outer rim glaze inside clip */}
+          <g clipPath="url(#s01-top-clip)">
+            <path
+              d={topOuterD}
+              fill="none"
+              stroke={PAL.amberDeepCore}
+              strokeWidth={28}
+              opacity={lerp(0.28, 0.48, qTopGlazeP)}
+              filter="url(#s01-blur-sm)"
+            />
+          </g>
+          {/* Quiet lighter lumen */}
+          <path
+            d={topLumenD}
+            fill={PAL.parchment}
+            opacity={0.78}
+          />
+          {/* Hand-drawn sepia outer & inner contours (progressive stroke reveal) */}
+          <path
+            d={topOuterD}
+            fill="none"
+            stroke={PAL.outlineDark}
+            strokeWidth={3.6}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - clamp(topTubuleP * 1.25)}
+            opacity={0.78}
+          />
+          <path
+            d={topLumenD}
+            fill="none"
+            stroke={PAL.inkSoft}
+            strokeWidth={2.0}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - clamp((topTubuleP - 0.18) / 0.82)}
+            opacity={0.55}
+          />
+          {/* 8 healthy developing sperm pointing inward toward lumen */}
+          {topAngles.map((ang, idx) => {
+            const sp = clamp((topTubuleP - 0.22 - idx * 0.07) / 0.25);
+            const glide = Math.sin(frame * 0.06 + idx * 0.9) * 2.2;
+            const rH = lerp(40, 31, qTopGlazeP * 0.5) + glide * 0.4;
+            return (
+              <SpermSketch
+                key={`ts-${idx}`}
+                cx={topCx}
+                cy={topCy}
+                angle={ang}
+                rHead={rH}
+                rTail={rH + 19}
+                opacity={sp * 0.88}
+                color={PAL.outlineDark}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+
+      {/* 4. Warm amber oil drawing into the clear glass syringe barrel */}
+      {syringeFillP > 0.01 ? (
+        <g>
+          {/* Hub neck tint */}
+          <polygon
+            points="780,842 948,790 956,842 784,856"
+            fill={PAL.amberDeep}
+            style={{ mixBlendMode: "multiply" }}
+            opacity={0.52 * clamp(syringeFillP * 4)}
+          />
+          {/* Main barrel fluid */}
+          <path
+            d={syringeFillPoly(syringeFillP)}
+            fill="url(#s01-syr-liq)"
+            style={{ mixBlendMode: "multiply" }}
+          />
+          {/* Soft warm amber glow hovering over syringe liquid */}
+          <path
+            d={syringeFillPoly(syringeFillP)}
+            fill={PAL.amberPale}
+            opacity={0.18}
+            filter="url(#s01-blur-sm)"
+          />
+          {/* Specular liquid meniscus ellipse advancing along barrel */}
+          <ellipse
+            cx={menX}
+            cy={menY}
+            rx={8}
+            ry={44}
+            fill={PAL.amberDeepCore}
+            opacity={0.55 * clamp(syringeFillP * 6) * clamp((1 - syringeFillP) * 4 + 0.35)}
+            transform={`rotate(-11.2 ${menX.toFixed(1)} ${menY.toFixed(1)})`}
+          />
+        </g>
+      ) : null}
+
+      {/* 5. Sweeping amber watercolor ribbon rising from syringe -> bottom sparse tubule */}
+      {botRibbonP > 0.01 ? (
+        <g>
+          <path
+            d={syringeToBotD}
+            fill="none"
+            stroke={PAL.amberPale}
+            strokeWidth={62}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - botRibbonP}
+            opacity={0.48}
+            filter="url(#s01-blur-md)"
+          />
+          <path
+            d={syringeToBotD}
+            fill="none"
+            stroke={PAL.amberDeep}
+            strokeWidth={18}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - botRibbonP}
+            opacity={0.46}
+            filter="url(#s01-blur-sm)"
+          />
+          {[0, 1, 2, 3, 4].map((i) => {
+            const p = clamp((botRibbonP - i * 0.12) / 0.48);
+            if (p <= 0.01 || p >= 0.99) return null;
+            const u = p;
+            const x =
+              (1 - u) ** 3 * 1118 +
+              3 * (1 - u) ** 2 * u * 1072 +
+              3 * (1 - u) * u ** 2 * 982 +
+              u ** 3 * 1002;
+            const y =
+              (1 - u) ** 3 * 762 +
+              3 * (1 - u) ** 2 * u * 645 +
+              3 * (1 - u) * u ** 2 * 560 +
+              u ** 3 * 456;
+            return (
+              <circle
+                key={`sb-${i}`}
+                cx={x}
+                cy={y}
+                r={7}
+                fill={PAL.amberDeep}
+                stroke={PAL.amberDeepCore}
+                strokeWidth={1.6}
+                opacity={Math.sin(Math.PI * p) * 0.92}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+
+      {/* 6. Question Beat B: broad amber ribbon from syringe + parchment depletion veil */}
+      {qBotGlazeP > 0.01 ? (
+        <g>
+          <path
+            d={syringeGlazeD}
+            fill="none"
+            stroke={PAL.amberDeep}
+            strokeWidth={50}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - qBotGlazeP}
+            opacity={0.34}
+            filter="url(#s01-blur-md)"
+          />
+          <path
+            d={syringeGlazeD}
+            fill="none"
+            stroke={PAL.amberDeepCore}
+            strokeWidth={10}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - qBotGlazeP}
+            opacity={0.52}
+            filter="url(#s01-blur-sm)"
+          />
+          {[0, 1, 2, 3].map((i) => {
+            const p = clamp((qBotGlazeP - i * 0.16) / 0.45);
+            if (p <= 0.01 || p >= 0.99) return null;
+            const u = p;
+            const x =
+              (1 - u) ** 3 * 1265 +
+              3 * (1 - u) ** 2 * u * 1212 +
+              3 * (1 - u) * u ** 2 * 1118 +
+              u ** 3 * 1044;
+            const y =
+              (1 - u) ** 3 * 734 +
+              3 * (1 - u) ** 2 * u * 608 +
+              3 * (1 - u) * u ** 2 * 518 +
+              u ** 3 * 448;
+            return (
+              <circle
+                key={`sg-${i}`}
+                cx={x}
+                cy={y}
+                r={7.5}
+                fill={PAL.amberDeep}
+                stroke={PAL.amberDeepCore}
+                strokeWidth={1.8}
+                opacity={Math.sin(Math.PI * p) * 0.92}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+
+      {/* 7. Bottom organic tubule cross-section ("Injected: fewer sperm") */}
+      {botTubuleP > 0.01 ? (
+        <g opacity={clamp(botTubuleP * 1.15)}>
+          {/* Pale depleted amber tint — visibly sparser than rich top tubule */}
+          <path
+            d={botOuterD}
+            fill={PAL.amberDepleted}
+            opacity={lerp(0.24, 0.11, qBotGlazeP)}
+          />
+          {/* Quiet parchment lumen */}
+          <path
+            d={botLumenD}
+            fill={PAL.parchment}
+            opacity={0.85}
+          />
+          {/* Feathered parchment depletion veil sweeping over bottom tubule on Beat B */}
+          {qBotGlazeP > 0.02 ? (
+            <g clipPath="url(#s01-bot-clip)">
+              <rect
+                x={lerp(botCx + 75, botCx - 75, qBotGlazeP)}
+                y={botCy - 75}
+                width={150}
+                height={150}
+                fill={PAL.parchmentWarm}
+                opacity={0.48}
+                filter="url(#s01-blur-sm)"
+              />
+            </g>
+          ) : null}
+          {/* Hand-drawn sepia outer & inner contours */}
+          <path
+            d={botOuterD}
+            fill="none"
+            stroke={PAL.outlineDark}
+            strokeWidth={3.2}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - clamp(botTubuleP * 1.25)}
+            opacity={0.62}
+          />
+          <path
+            d={botLumenD}
+            fill="none"
+            stroke={PAL.inkSoft}
+            strokeWidth={1.8}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - clamp((botTubuleP - 0.18) / 0.82)}
+            opacity={0.44}
+          />
+          {/* Only 2 sparse developing sperm (visual paradox beside 8 in top tubule) */}
+          {botAngles.map((ang, idx) => {
+            const sp = clamp((botTubuleP - 0.30 - idx * 0.18) / 0.32);
+            return (
+              <SpermSketch
+                key={`bs-${idx}`}
+                cx={botCx}
+                cy={botCy}
+                angle={ang}
+                rHead={36}
+                rTail={54}
+                opacity={sp * 0.66}
+                color={PAL.inkSoft}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Cream paper tag (46 px phone-readable, outside camera transform)
+// ---------------------------------------------------------------------------
+export const PaperTag: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity: number;
+  maxWidth?: number;
+  fontSize?: number;
+  align?: "center" | "left" | "right";
+  leaderTo?: { x: number; y: number };
+  leaderFromOffset?: { dx: number; dy: number };
+  leaderColor?: string;
+  fixedNumberReason?: string;
+  padding?: string;
+}> = ({
+  text,
+  x,
+  y,
+  opacity,
+  maxWidth = 520,
+  fontSize = LABEL_PX,
+  align = "center",
+  leaderTo,
+  leaderFromOffset,
+  leaderColor = PAL.ink,
+  fixedNumberReason,
+  padding = "10px 22px",
+}) => {
+  if (opacity <= 0.01) return null;
+
+  const transform =
+    align === "center"
+      ? "translate(-50%, -50%)"
+      : "translateY(-50%)";
+
+  const posStyle: React.CSSProperties =
+    align === "right"
+      ? { right: STAGE_W - x, top: y }
+      : { left: x, top: y };
+
+  const startX = x + (leaderFromOffset?.dx ?? 0);
+  const startY = y + (leaderFromOffset?.dy ?? 0);
+
+  return (
+    <>
+      {leaderTo ? (
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity,
+          }}
+        >
+          <line
+            x1={startX}
+            y1={startY}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke={PAL.inkSoft}
+            strokeWidth={3}
+            strokeLinecap="round"
+            opacity={0.78}
+          />
+          <circle
+            cx={leaderTo.x}
+            cy={leaderTo.y}
+            r={7}
+            fill={leaderColor}
+            stroke={PAL.tagBg}
+            strokeWidth={2.5}
+          />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixedNumberReason}
+        style={{
+          position: "absolute",
+          ...posStyle,
+          transform,
+          width: "max-content",
+          maxWidth,
+          padding,
+          backgroundColor: "rgba(250, 243, 227, 0.94)",
+          border: `2px solid ${PAL.tagBorder}`,
+          borderRadius: 12,
+          boxShadow: "0 3px 12px rgba(43, 35, 28, 0.12)",
+          fontFamily: FONT_STACK,
+          fontSize,
+          fontWeight: 600,
+          lineHeight: 1.15,
+          letterSpacing: -0.25,
+          color: PAL.ink,
+          textAlign: align,
+          whiteSpace: "pre-line",
+          opacity,
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+// ===== constants.ts =====
+// Shared color key, measured watercolor plate anchors, and deterministic helpers
+// for pf-sexual-differentiation-testis-1 ("More in Blood, Less Inside").
+
+export const STAGE_W = 1920;
+export const STAGE_H = 1080;
+export const FPS = 30;
+export const BASE_SCALE = 1.06;
+
+export const FONT_STACK = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const LABEL_PX = 46;
+
+// ---------------------------------------------------------------------------
+// One color, one meaning, entire film (STAGING.md §5)
+// Brightness & dot-density order:
+//   baseline testis >> depleted testis >= elevated blood > baseline blood
+// ---------------------------------------------------------------------------
+export const PAL = {
+  // Parchment & ink
+  parchment: "#FBE9C3",
+  parchmentWarm: "#F5E7CA",
+  tagBg: "#FAF3E3",
+  tagBorder: "#C8B89E",
+  ink: "#2B231C",
+  inkSoft: "#594838",
+  outlineDark: "#4B3A2B",
+
+  // Testosterone — amber family
+  amberDeep: "#E8921E",      // normal high local testosterone inside testis
+  amberDeepCore: "#D97B0E",  // concentrated source core on Leydig cells
+  amberDepleted: "#D4963F",  // post-injection testis testosterone (~94% down, >= blood)
+  amberElevated: "#C99752",  // raised circulating blood testosterone after shots (~0.34)
+  amberPale: "#E4BC7A",      // normal low circulating blood testosterone (~0.16)
+
+  // Signaling hormones
+  lhTeal: "#2A8C94",         // pituitary LH (pulsatile, down blood vessel)
+  fshViolet: "#7A5FA8",      // pituitary FSH (pulsatile, down blood vessel)
+  estradiolRose: "#C96F7E",  // estradiol (up vessel with amber T to flat T-bar brake)
+  hcgCoral: "#D95D48",       // hCG (binds same LH receptor pockets)
+} as const;
+
+// ---------------------------------------------------------------------------
+// Composite pituitary placement on tubule_base.jpg (native 1920x1080 space)
+// Measured via ffmpeg pixel scan:
+//   pituitary_top.jpg subject bbox x=596..1304, y=100..976; vessel bottom=(964, 920)
+//   tubule_base.jpg capillary top red=(570, 240)
+// Enlarged (~1.27x wider, ~1.6x area vs old tiny patch) so hypothalamus,
+// pituitary lobes, and the 110 px T-bar brake are unmistakably phone-readable,
+// while keeping the hypothalamus unclipped and the painted vessels joined.
+// ---------------------------------------------------------------------------
+export const PIT_COMP = {
+  width: 660,
+  height: (660 * 1080) / 1920, // 371.25
+  left: 570 - (964 / 1920) * 660, // ~238.6
+  top: 292 - (920 / 1080) * ((660 * 1080) / 1920), // ~-24.2
+  // Anterior lobe center in native tubule_base space
+  anterior: { x: 545, y: 168 },
+  // T-bar brake anchor across upper descending vessel / pituitary output
+  brake: { x: 584, y: 224 },
+  // Top-of-capillary join point (seamless handoff between plates)
+  vesselJoin: { x: 570, y: 246 },
+} as const;
+
+// ---------------------------------------------------------------------------
+// Native 1920 x 1080 plate landmarks (measured visually + ffmpeg pixel scan)
+// ---------------------------------------------------------------------------
+export const VIAL = {
+  neckX: 650,
+  neckY: 205,
+  shoulderX: 650,
+  shoulderY: 325,
+  meniscusY: 410,
+  needleTip: { x: 462, y: 912 },
+  plungerEnd: { x: 1665, y: 625 },
+  tubuleHint: { cx: 1415, cy: 255, r: 138 },
+} as const;
+
+export const TUBULE = {
+  cx: 1115,
+  cy: 515,
+  outerR: 488,
+  innerWallR: 432,
+  lumenR: 215,
+  leydigCenter: { x: 492, y: 580 },
+  leydigCells: [
+    { x: 500, y: 445, r: 72 },
+    { x: 412, y: 562, r: 68 },
+    { x: 546, y: 580, r: 76 },
+    { x: 434, y: 702, r: 68 },
+    { x: 566, y: 708, r: 68 },
+  ] as const,
+  // Curving capillary centerline running bottom-left exit -> tapering top near (570, 240)
+  capillaryD:
+    "M 58 1085 C 96 995, 165 918, 225 860 C 282 805, 302 745, 302 640 C 302 535, 305 462, 355 415 C 405 368, 495 360, 540 302 C 568 265, 570 232, 570 205",
+  // Polyline points sampled bottom -> top for exact particle travel inside the blood vessel
+  capillaryPts: [
+    [58, 1085],
+    [104, 980],
+    [176, 900],
+    [244, 820],
+    [306, 740],
+    [304, 660],
+    [304, 580],
+    [318, 500],
+    [398, 420],
+    [490, 360],
+    [538, 312],
+    [564, 272],
+    [570, 236],
+    [582, 186],
+    [586, 152],
+  ] as readonly (readonly [number, number])[],
+  // Representative Sertoli wedge inner anchors
+  sertoliAnchors: [
+    { x: 1115, y: 120 },
+    { x: 1392, y: 245 },
+    { x: 1510, y: 445 },
+    { x: 1438, y: 720 },
+    { x: 1115, y: 895 },
+    { x: 805, y: 745 },
+    { x: 705, y: 515 },
+    { x: 825, y: 265 },
+  ] as const,
+} as const;
+
+export const RECEPTOR = {
+  // Curving capillary centerline inside leydig_receptor.jpg
+  capillaryD:
+    "M 88 1085 C 122 975, 178 880, 212 775 C 236 695, 225 595, 190 520 C 155 445, 130 365, 142 280 C 156 195, 225 110, 322 25",
+  // Three Leydig cells + exact concave C-shaped LH receptor cup pocket centers
+  cells: [
+    { cx: 1050, cy: 280, r: 215, cup: { x: 853, y: 282, entryX: 770, entryY: 245 } },
+    { cx: 680, cy: 520, r: 210, cup: { x: 497, y: 468, entryX: 410, entryY: 452 } },
+    { cx: 1035, cy: 710, r: 215, cup: { x: 844, y: 719, entryX: 750, entryY: 735 } },
+  ] as const,
+  sertoliTargets: [
+    { x: 1480, y: 250 },
+    { x: 1445, y: 495 },
+    { x: 1495, y: 735 },
+  ] as const,
+  corridorX: 1310,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Transform helper: native 1920 x 1080 plate coords -> screen coords
+// Matches CSS transform: translate(panX, panY) scale(scale) with transformOrigin "960px 540px"
+// ---------------------------------------------------------------------------
+export function plateToScreen(
+  x: number,
+  y: number,
+  scale = BASE_SCALE,
+  panX = 0,
+  panY = 0
+): { x: number; y: number } {
+  return {
+    x: 960 + panX + scale * (x - 960),
+    y: 540 + panY + scale * (y - 540),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Sample a polyline at normalized parameter t in [0, 1] by arc length
+// ---------------------------------------------------------------------------
+export function samplePolyline(
+  pts: readonly (readonly [number, number])[],
+  t: number
+): [number, number] {
+  const n = pts.length;
+  if (n === 0) return [0, 0];
+  if (n === 1) return [pts[0][0], pts[0][1]];
+  const clamped = Math.max(0, Math.min(1, t));
+  let total = 0;
+  const segLens: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const dx = pts[i + 1][0] - pts[i][0];
+    const dy = pts[i + 1][1] - pts[i][1];
+    const d = Math.hypot(dx, dy);
+    segLens.push(d);
+    total += d;
+  }
+  let target = clamped * total;
+  for (let i = 0; i < n - 1; i++) {
+    if (target <= segLens[i] || i === n - 2) {
+      const f = segLens[i] > 0 ? target / segLens[i] : 0;
+      return [
+        pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f,
+        pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f,
+      ];
+    }
+    target -= segLens[i];
+  }
+  return [pts[n - 1][0], pts[n - 1][1]];
+}
+
+// ---------------------------------------------------------------------------
+// Cubic bezier evaluator for deterministic particle paths
+// ---------------------------------------------------------------------------
+export function cubicPt(
+  p0: readonly [number, number],
+  p1: readonly [number, number],
+  p2: readonly [number, number],
+  p3: readonly [number, number],
+  t: number
+): [number, number] {
+  const u = 1 - t;
+  const u2 = u * u;
+  const t2 = t * t;
+  return [
+    u2 * u * p0[0] + 3 * u2 * t * p1[0] + 3 * u * t2 * p2[0] + t2 * t * p3[0],
+    u2 * u * p0[1] + 3 * u2 * t * p1[1] + 3 * u * t2 * p2[1] + t2 * t * p3[1],
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic seeded PRNG (no Math.random!)
+// ---------------------------------------------------------------------------
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BASE_SCALE,
+  PAL,
+  PIT_COMP,
+  RECEPTOR,
+  STAGE_H,
+  STAGE_W,
+  TUBULE,
+  cubicPt,
+  plateToScreen,
+  samplePolyline,
+} from "./constants";
+import {
+  FeedbackRibbon,
+  HormoneFlowRibbons,
+  LeydigSertoliHandoff,
+  PaperTag,
+  PituitaryBlend,
+  PlateImage,
+  PlateStage,
+  QualitativeLevels,
+  ReceptorAmberField,
+  SertoliCoolOverlay,
+  TubuleAmberField,
+  TubuleCapillaryAmber,
+  VesselHormoneStreams,
+  mixHex,
+} from "./TestisArt";
+
+// Shared composite framing for s03, s04, s05_hold, s06, s09
+const COMP_SCALE = BASE_SCALE;
+const COMP_PAN_X = -14;
+const COMP_PAN_Y = 20;
+
+// ---------------------------------------------------------------------------
+// s01 — Hook: quiet still vial_opening.jpg with the two paradox labels,
+// then clean watercolor dissolve to painted tubule_base -> tubule_drained
+// showing fewer developing sperm on the closing paradox question
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, mediaSrc, at } = useScene();
+
+  const tHelps = at("helps make sperm");
+  const tLower = at("lower sperm production");
+  const tInfert = at("can cause infertility");
+  const tReduce = at("also reduce");
+
+  const span = (a: number, b: number) => progress(frame, a, Math.max(1, b - a));
+
+  // Labels (from script.json ONLY): appear on spoken words and hold together
+  const opHelps = fadeIn(frame, tHelps, 12);
+  const opLower = fadeIn(frame, tLower, 12);
+
+  // Keep vial_opening.jpg completely untouched through both labels; on
+  // "can cause infertility" dissolve smoothly into the painted tubule,
+  // then on "also reduce" dissolve in-register to tubule_drained.
+  const tubuleIn = easeInOutCubic(span(tInfert - 14, tInfert + 34));
+  const drainMix = easeInOutCubic(span(tReduce - 20, tReduce + 24));
+  const bgTop = mixHex("#FCE5BB", "#F0D5B1", drainMix);
+  const bgMid = mixHex("#FCE6BE", "#F2D8B4", drainMix);
+  const bgBot = mixHex("#FBE1B8", "#EFD2AE", drainMix);
+  const bgParchment = `linear-gradient(to bottom, ${bgTop} 0%, ${bgMid} 50%, ${bgBot} 100%)`;
+
+  // Place tubule left of the two labels with generous quiet parchment behind text
+  const tubScale = 0.8;
+  const tubW = STAGE_W * tubScale;
+  const tubH = STAGE_H * tubScale;
+  const tubLeft = 715 - TUBULE.cx * tubScale;
+  const tubTop = 540 - TUBULE.cy * tubScale;
+  const edgeMaskH =
+    "linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 85%, rgba(0,0,0,0) 98%)";
+  const edgeMaskV =
+    "linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(0,0,0,1) 2.5%, rgba(0,0,0,1) 93.5%, rgba(0,0,0,0) 100%)";
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ background: bgParchment }}>
+      <div style={{ position: "absolute", inset: 0, opacity: 1 - tubuleIn }}>
+        <PlateStage scale={BASE_SCALE} panX={0} panY={0}>
+          <PlateImage src={mediaSrc("vial_opening.jpg")} />
+        </PlateStage>
+      </div>
+
+      {tubuleIn > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: tubuleIn,
+            background: bgParchment,
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: tubLeft,
+              top: tubTop,
+              width: tubW,
+              height: tubH,
+              WebkitMaskImage: `${edgeMaskH}, ${edgeMaskV}`,
+              WebkitMaskComposite: "source-in",
+              maskImage: `${edgeMaskH}, ${edgeMaskV}`,
+              maskComposite: "intersect",
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: STAGE_W,
+                height: STAGE_H,
+                transform: `scale(${tubScale})`,
+                transformOrigin: "0 0",
+              }}
+            >
+              <PlateImage src={mediaSrc("tubule_base.jpg")} />
+              <PlateImage src={mediaSrc("tubule_drained.jpg")} opacity={drainMix} />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <PaperTag
+        text="Helps make sperm"
+        x={1465}
+        y={205}
+        opacity={opHelps}
+        maxWidth={520}
+      />
+      <PaperTag
+        text="Injected: fewer sperm"
+        x={1465}
+        y={388}
+        opacity={opLower}
+        maxWidth={560}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — shared BrandTitle component
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Baseline seminiferous tubule cutaway (tubule_base.jpg)
+// Establishes amber dots + glow = testosterone (dense inside, sparse in blood)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+
+  const tInside = at("inside the testis");
+  const tTiny = at("tiny tubes");
+  const tTubules = at("seminiferous tubules");
+  const tOutside = at("outside the tubes");
+  const tMakeT = at("make testosterone");
+  const tSertoli = at("Sertoli cells");
+  const tSupport = at("support sperm development");
+  const tLocal = at("local supply");
+  const tHigher = at("much higher");
+  const tBlood = at("than in the blood");
+
+  const span = (a: number, b: number) => progress(frame, a, Math.max(1, b - a));
+
+  const camP = easeInOutCubic(span(tInside, tBlood));
+  const scale = COMP_SCALE;
+  const panX = lerp(-36, COMP_PAN_X, camP);
+  const panY = lerp(18, COMP_PAN_Y, camP);
+
+  const outerTraceP = easeInOutCubic(span(0, tTubules + 32));
+  const traceFade = fadeOut(frame, tTubules + 46, 22);
+
+  const leydigLit = TUBULE.leydigCells.map((_, idx) =>
+    easeOutCubic(span(tOutside - 8 + idx * 14, tOutside + 16 + idx * 14))
+  );
+  const interstitialBuild = easeInOutCubic(span(tOutside - 10, tMakeT + 38));
+
+  const rimFill = easeInOutCubic(span(tMakeT + 10, tSupport + 28));
+
+  const localPeak = easeInOutCubic(span(tLocal, tHigher + 26));
+  const bloodHighlight = easeInOutCubic(span(tHigher + 8, durationInFrames - 6));
+
+  const testisLevel = lerp(0.18, 1.0, clamp(interstitialBuild * 0.68 + localPeak * 0.32));
+  const leydigPulse =
+    Math.sin(Math.PI * span(tOutside, tOutside + 42)) * 0.7 +
+    Math.sin(Math.PI * span(tLocal, tHigher + 30)) * 0.85;
+  const dropletsOn = fadeIn(frame, tMakeT, 16);
+
+  const opLeydig = fadeIn(frame, tOutside, 12);
+  const opSertoli = fadeIn(frame, tSertoli, 12);
+  const opHigher = fadeIn(frame, tHigher, 12);
+
+  const leydigTip = plateToScreen(465, 455, scale, panX, panY);
+  const sertoliTip = plateToScreen(1485, 390, scale, panX, panY);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.parchment }}>
+      <PlateStage scale={scale} panX={panX} panY={panY}>
+        <PlateImage src={mediaSrc("tubule_base.jpg")} />
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <filter id="s02-blur" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="12" />
+            </filter>
+          </defs>
+
+          {/* Sparse baseline amber dots + pale tint in blood capillary */}
+          <TubuleCapillaryAmber
+            level={0}
+            frame={frame}
+            idSuffix="s02"
+            width={lerp(30, 42, bloodHighlight * (1 - 0.35 * span(tBlood + 16, durationInFrames)))}
+          />
+
+          {bloodHighlight > 0.02 ? (
+            <path
+              d={TUBULE.capillaryD}
+              fill="none"
+              stroke={PAL.amberPale}
+              strokeWidth={68}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - bloodHighlight}
+              opacity={0.38 * bloodHighlight}
+              filter="url(#s02-blur)"
+            />
+          ) : null}
+
+          {/* Dense deep-amber dots + rich halo inside testis */}
+          <TubuleAmberField
+            testosterone={testisLevel}
+            frame={frame}
+            idSuffix="s02"
+            pulseBoost={clamp(leydigPulse)}
+            rimWave={0}
+            rimFillProgress={rimFill}
+            leydigLit={leydigLit}
+            haloScale={lerp(0.76, 1.06, localPeak)}
+          />
+
+          {outerTraceP > 0.01 && traceFade > 0.01 ? (
+            <>
+              <circle
+                cx={TUBULE.cx}
+                cy={TUBULE.cy}
+                r={TUBULE.outerR - 6}
+                fill="none"
+                stroke={PAL.amberPale}
+                strokeWidth={44}
+                pathLength={1}
+                strokeDasharray="1"
+                strokeDashoffset={1 - outerTraceP}
+                opacity={0.56 * traceFade}
+                filter="url(#s02-blur)"
+              />
+              <circle
+                cx={TUBULE.cx}
+                cy={TUBULE.cy}
+                r={TUBULE.outerR}
+                fill="none"
+                stroke={PAL.outlineDark}
+                strokeWidth={7}
+                pathLength={1}
+                strokeDasharray="1"
+                strokeDashoffset={1 - outerTraceP}
+                opacity={0.58 * traceFade}
+              />
+            </>
+          ) : null}
+
+          {dropletsOn > 0.01
+            ? [0, 1, 2, 3, 4, 5].map((i) => {
+                const start = TUBULE.leydigCells[i % 5];
+                const u = ((frame - tMakeT) / 54 + i * 0.165) % 1;
+                if (u < 0) return null;
+                const x = lerp(start.x + 25, 760 + (i % 2) * 35, u);
+                const y = lerp(start.y, 395 + i * 56, u);
+                const op = Math.sin(Math.PI * u) * dropletsOn;
+                return (
+                  <circle
+                    key={i}
+                    cx={x}
+                    cy={y}
+                    r={9.5}
+                    fill={PAL.amberDeep}
+                    stroke={PAL.amberDeepCore}
+                    strokeWidth={2}
+                    opacity={op * 0.92}
+                  />
+                );
+              })
+            : null}
+
+          {bloodHighlight > 0.1 ? (
+            <path
+              d={TUBULE.capillaryD}
+              fill="none"
+              stroke={PAL.inkSoft}
+              strokeWidth={4.5}
+              strokeDasharray="12 10"
+              opacity={0.56 * bloodHighlight}
+            />
+          ) : null}
+        </svg>
+      </PlateStage>
+
+      <PaperTag
+        text={"Leydig cells\noutside"}
+        x={255}
+        y={215}
+        opacity={opLeydig}
+        leaderTo={leydigTip}
+        leaderFromOffset={{ dx: 82, dy: 58 }}
+        leaderColor={PAL.amberDeepCore}
+      />
+      <PaperTag
+        text={"Sertoli cells\ninside"}
+        x={1680}
+        y={205}
+        opacity={opSertoli}
+        maxWidth={340}
+        leaderTo={sertoliTip}
+        leaderFromOffset={{ dx: -75, dy: 58 }}
+        leaderColor={PAL.outlineDark}
+      />
+      <PaperTag
+        text={"Testosterone:\nfar higher\ninside testis"}
+        x={1635}
+        y={868}
+        opacity={opHigher}
+        maxWidth={370}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — Brain-pituitary-testis composite (LH & FSH DOWN blood vessel;
+// amber testosterone + rose-gold estradiol UP vessel to T-bar brake!)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+
+  const tPit = at("pituitary");
+  const tLH = at("LH");
+  const tMakeT = at("make testosterone");
+  const tFSH = at("FSH");
+  const tSupport = at("support sperm development");
+  const tTandE = at("Testosterone and estradiol");
+  const tEstrMade = at("estrogen made");
+  const tSignal = at("signal the brain");
+  const tLowerLH = at("lower LH");
+  const tEstr = at("Estradiol also");
+  const tSlowsFSH = at("slows FSH release");
+
+  const span = (a: number, b: number) => progress(frame, a, Math.max(1, b - a));
+
+  const pitOp = fadeIn(frame, 0, 20);
+  const pitHi = Math.sin(Math.PI * span(tPit, tPit + 48));
+
+  const lhOn = fadeIn(frame, tLH - 4, 14);
+  const fshOn = fadeIn(frame, tFSH - 4, 14);
+  const feedbackOn = fadeIn(frame, tTandE, 22);
+  const brakeClamp = easeInOutCubic(span(tSignal - 6, tLowerLH + 16));
+  const fshDamp = easeInOutCubic(span(tEstr, tSlowsFSH + 18));
+  const lhRate = lerp(1.1, 0.72, brakeClamp);
+  const pitDim = easeInOutCubic(span(tLowerLH - 12, tSlowsFSH + 16)) * 0.34;
+  const barPulse =
+    Math.sin(Math.PI * span(tLowerLH - 4, tLowerLH + 24)) * 0.85 +
+    Math.sin(Math.PI * span(tSlowsFSH - 4, tSlowsFSH + 22)) * 0.7;
+
+  // Bold dual-hormone feedback ribbon rising up the blood vessel on "Testosterone and estradiol..."
+  const fbDraw = easeInOutCubic(span(tTandE - 22, tSignal + 10));
+  const fbEstr = easeInOutCubic(span(tEstrMade - 24, tSignal + 22));
+  const fbClamp = easeInOutCubic(span(tSignal - 8, tLowerLH + 16));
+  const fbPitRing = Math.sin(Math.PI * span(tSignal - 10, tLowerLH + 12));
+  const fbFadeEnd = fadeOut(frame, durationInFrames - 28, 24);
+
+  const leydigPulse = Math.sin(Math.PI * span(tMakeT, tMakeT + 42)) * 0.75;
+  const supportWave = span(tSupport, tSupport + 46);
+
+  const opPit = fadeIn(frame, tPit - 4, 12);
+  const opLH = fadeIn(frame, tLH, 12);
+  const opFSH = fadeIn(frame, tFSH, 12);
+  const opBrake = fadeIn(frame, tSignal + 4, 12);
+
+  const pitTip = plateToScreen(PIT_COMP.anterior.x - 10, PIT_COMP.anterior.y - 6, COMP_SCALE, COMP_PAN_X, COMP_PAN_Y);
+  const lhTip = plateToScreen(455, 705, COMP_SCALE, COMP_PAN_X, COMP_PAN_Y);
+  const fshTip = plateToScreen(1375, 235, COMP_SCALE, COMP_PAN_X, COMP_PAN_Y);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.parchment }}>
+      <PlateStage scale={COMP_SCALE} panX={COMP_PAN_X} panY={COMP_PAN_Y}>
+        <PlateImage src={mediaSrc("tubule_base.jpg")} />
+        {/* Seamless vessel-aligned pituitary in upper-left quarter */}
+        <PituitaryBlend
+          src={mediaSrc("pituitary_top.jpg")}
+          opacity={pitOp}
+          highlight={pitHi}
+          dimmed={pitDim}
+        />
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <TubuleCapillaryAmber level={0} frame={frame} idSuffix="s03" />
+          <TubuleAmberField
+            testosterone={1.0}
+            frame={frame}
+            idSuffix="s03"
+            pulseBoost={leydigPulse}
+            rimWave={supportWave > 0 && supportWave < 1 ? supportWave : 0}
+          />
+          <HormoneFlowRibbons
+            lhLevel={lhOn * lerp(0.92, 0.58, brakeClamp)}
+            fshLevel={fshOn * lerp(0.90, 0.54, fshDamp)}
+            opacity={0.72 * fbFadeEnd}
+            idSuffix="s03"
+          />
+          <FeedbackRibbon
+            drawProgress={fbDraw}
+            estradiolProgress={fbEstr}
+            pituitaryRing={fbPitRing}
+            opacity={0.94 * fbFadeEnd}
+            idSuffix="s03"
+          />
+          {/* LH & FSH travel DOWN the blood vessel; feedback dots travel UP to T-bar brake */}
+          <VesselHormoneStreams
+            frame={frame}
+            lhStrength={lhOn * lerp(1, 0.66, brakeClamp)}
+            fshStrength={fshOn * lerp(1, 0.62, fshDamp)}
+            feedbackStrength={feedbackOn}
+            brakeClamp={brakeClamp}
+            lhPulseRate={lhRate}
+            barPulse={clamp(barPulse)}
+          />
+        </svg>
+      </PlateStage>
+
+      <PaperTag
+        text={"Brain &\npituitary"}
+        x={108}
+        y={156}
+        align="left"
+        fontSize={42}
+        opacity={opPit}
+        maxWidth={260}
+        leaderTo={pitTip}
+        leaderFromOffset={{ dx: 205, dy: 0 }}
+        leaderColor={PAL.ink}
+      />
+      <PaperTag
+        text={"LH drives\nLeydig cells"}
+        x={445}
+        y={925}
+        opacity={opLH}
+        maxWidth={340}
+        leaderTo={lhTip}
+        leaderFromOffset={{ dx: 22, dy: -66 }}
+        leaderColor={PAL.lhTeal}
+      />
+      <PaperTag
+        text={"FSH supports\nSertoli cells"}
+        x={1818}
+        y={205}
+        align="right"
+        opacity={opFSH}
+        maxWidth={310}
+        leaderTo={fshTip}
+        leaderFromOffset={{ dx: -305, dy: 24 }}
+        leaderColor={PAL.fshViolet}
+      />
+      <PaperTag
+        text={"Feedback brake:\ntestosterone\nand estradiol"}
+        x={1818}
+        y={905}
+        align="right"
+        fontSize={40}
+        opacity={opBrake}
+        maxWidth={360}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — Injection raises blood amber + qualitative bars (Blood, Inside testis)
+// + broken dashed ring pulses neutrally over rise / stay same / fall
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, mediaSrc, at } = useScene();
+
+  const tInj = at("testosterone injection");
+  const tBloodRises = at("level in the blood rises");
+  const tWhat = at("What happens");
+  const tInside = at("inside the testis");
+  const tRise = at("rise");
+  const tSame = at("stay the same");
+  const tFall = at("fall");
+
+  const span = (a: number, b: number) => progress(frame, a, Math.max(1, b - a));
+
+  const surgeP = span(tInj - 8, tBloodRises + 48);
+  const bloodLevel = easeInOutCubic(span(tInj - 4, tBloodRises + 30));
+  const surgeHalo = Math.sin(Math.PI * surgeP) * 0.9;
+
+  // Shared-scale qualitative bars: Blood sliver ~1% -> ~3%; Inside testis shows only dashed 'before' + '?'
+  const bloodBarH = lerp(0.01, 0.03, bloodLevel);
+  const testisBarH = 1.0;
+  const barsOp = fadeIn(frame, tInj, 16);
+
+  // Broken 4 px dashed ring traces around Leydig pool; neutral pulse on the 3 spoken options
+  const ringTrace = easeInOutCubic(span(tWhat - 16, tInside + 26));
+  const ringPulseBright = Math.sin(Math.PI * span(tRise, tRise + 14));
+  const ringPulseSteady = Math.sin(Math.PI * span(tSame, tSame + 14));
+  const ringPulseDim = Math.sin(Math.PI * span(tFall, tFall + 14));
+  const ringStrokeW = 4 + (ringPulseBright + ringPulseSteady + ringPulseDim) * 2.2;
+  const ringColor =
+    ringPulseBright > 0.2
+      ? PAL.amberDeep
+      : ringPulseDim > 0.2
+      ? PAL.inkSoft
+      : PAL.outlineDark;
+
+  const qOp = fadeIn(frame, tInside, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.parchment }}>
+      <PlateStage scale={COMP_SCALE} panX={COMP_PAN_X} panY={COMP_PAN_Y}>
+        <PlateImage src={mediaSrc("tubule_base.jpg")} />
+        {/* Pituitary stays calm, bright, and UNBRAKED during prediction question */}
+        <PituitaryBlend
+          src={mediaSrc("pituitary_top.jpg")}
+          opacity={1}
+          dimmed={0}
+        />
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <mask
+              id="s04-ring-mask"
+              maskUnits="userSpaceOnUse"
+              x="0"
+              y="0"
+              width={STAGE_W}
+              height={STAGE_H}
+            >
+              <ellipse
+                cx={512}
+                cy={582}
+                rx={172}
+                ry={228}
+                fill="none"
+                stroke="white"
+                strokeWidth={28}
+                pathLength={1}
+                strokeDasharray="1"
+                strokeDashoffset={1 - ringTrace}
+                transform="rotate(-90 512 582)"
+              />
+            </mask>
+          </defs>
+          <TubuleCapillaryAmber
+            level={bloodLevel}
+            frame={frame}
+            idSuffix="s04"
+            surgeProgress={surgeP > 0 && surgeP < 1 ? surgeP : null}
+            haloBoost={surgeHalo}
+          />
+          <TubuleAmberField testosterone={1.0} frame={frame} idSuffix="s04" />
+          <VesselHormoneStreams
+            frame={frame}
+            lhStrength={0.82}
+            fshStrength={0.76}
+            feedbackStrength={0}
+            brakeClamp={0}
+            lhPulseRate={0.95}
+          />
+          {ringTrace > 0.01 ? (
+            <ellipse
+              cx={522}
+              cy={582}
+              rx={162}
+              ry={218}
+              fill="none"
+              stroke={ringColor}
+              strokeWidth={ringStrokeW}
+              strokeDasharray="15 11"
+              opacity={0.88 * ringTrace}
+            />
+          ) : null}
+        </svg>
+      </PlateStage>
+
+      <PaperTag
+        text={"Inside testis:\nrise, stay same,\nor fall?"}
+        x={1818}
+        y={215}
+        align="right"
+        fontSize={40}
+        opacity={qOp}
+        maxWidth={350}
+      />
+      <QualitativeLevels
+        bloodHeight={bloodBarH}
+        testisHeight={testisBarH}
+        testisUnknown
+        opacity={barsOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05_hold — Silent 5 s hold: EXACT end state of s04 + question + "?" +
+// both qualitative bars frozen + quiet CountdownRing
+// ---------------------------------------------------------------------------
+const s05_hold: React.FC = () => {
+  const { durationSec, mediaSrc } = useScene();
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.parchment }}>
+      <PlateStage scale={COMP_SCALE} panX={COMP_PAN_X} panY={COMP_PAN_Y}>
+        <PlateImage src={mediaSrc("tubule_base.jpg")} />
+        <PituitaryBlend
+          src={mediaSrc("pituitary_top.jpg")}
+          opacity={1}
+          dimmed={0}
+        />
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Frozen frame — zero hint of answer */}
+          <TubuleCapillaryAmber level={1} frame={0} idSuffix="s05" frozen />
+          <TubuleAmberField testosterone={1.0} frame={0} idSuffix="s05" frozen />
+          <VesselHormoneStreams
+            frame={0}
+            lhStrength={0.82}
+            fshStrength={0.76}
+            feedbackStrength={0}
+            brakeClamp={0}
+            frozen
+          />
+          <ellipse
+            cx={522}
+            cy={582}
+            rx={162}
+            ry={218}
+            fill="none"
+            stroke={PAL.outlineDark}
+            strokeWidth={4}
+            strokeDasharray="15 11"
+            opacity={0.88}
+          />
+        </svg>
+      </PlateStage>
+
+      <PaperTag
+        text={"Inside testis:\nrise, stay same,\nor fall?"}
+        x={1818}
+        y={215}
+        align="right"
+        fontSize={40}
+        opacity={1}
+        maxWidth={350}
+      />
+      <PaperTag
+        text="?"
+        x={445}
+        y={925}
+        opacity={1}
+        fontSize={68}
+        padding="8px 34px"
+      />
+      <QualitativeLevels bloodHeight={0.03} testisHeight={1.0} testisUnknown opacity={1} />
+      <CountdownRing
+        durationSec={durationSec}
+        size={72}
+        strokeWidth={6}
+        x={1590}
+        y={365}
+        color={PAL.ink}
+        trackColor="rgba(43, 35, 28, 0.20)"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06 — HERO SHOT: feedback climbs vessel -> T-bar clamps pituitary ->
+// LH & FSH thin to trickle -> dense testis dot cloud drops to modest amber
+// (>= elevated blood, NEVER zero!), qualitative bars update, then dissolve to
+// tubule_drained.jpg
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+
+  const tFallsEnd = at("falls steeply", { end: true });
+  const tExtraT = at("Extra testosterone");
+  const tEstr = at("estradiol");
+  const tBrain = at("brain and pituitary");
+  const tSlow = at("slow hormone release");
+  const tSignalsFall = at("LH and FSH fall");
+  const tLessLH = at("less LH");
+  const tMuchLess = at("much less testosterone");
+  const tMuchLessEnd = at("much less testosterone", { end: true });
+  const tFromBlood = at("from the blood");
+  const tReplace = at("replace that loss");
+  const tLessTFSH = at("less testosterone and FSH");
+  const tLessSupport = at("less support");
+  const tLessSupportEnd = at("less support", { end: true });
+  const tOverTime = at("Over time");
+
+  const span = (a: number, b: number) => progress(frame, a, Math.max(1, b - a));
+
+  // 2) Dual feedback ribbon climbs vessel continuously -> T-bar brake clamps ONCE (78.5s–80.5s global)
+  const feedbackStrength = easeInOutCubic(span(tExtraT, tBrain + 14));
+  const fbDraw = easeInOutCubic(span(tExtraT - 6, tBrain + 10));
+  const fbEstr = easeInOutCubic(span(tEstr - 10, tSlow + 10));
+  const fbPitRing = Math.sin(Math.PI * span(tBrain - 10, tSlow + 22));
+  const fbRibbonFade = lerp(0.95, 0.22, easeInOutCubic(span(tSignalsFall - 6, tLessLH + 16)));
+  // Single clean clamp from 78.5s (tBrain = 5.22s local) to 80.5s (7.22s local = tSlow + 20)
+  const brakeClamp = easeInOutCubic(span(tBrain, tSlow + 20));
+  const pitDim = easeInOutCubic(span(tBrain, tSlow + 22)) * 0.86;
+  const barPulse =
+    Math.sin(Math.PI * span(tSlow - 6, tSlow + 24)) * 0.85;
+
+  // 3) Downward teal LH and violet FSH ribbons visibly retract upward and thin to a trickle
+  const lhRibbon = lerp(0.96, 0.12, easeInOutCubic(span(tSlow - 8, tLessLH + 14)));
+  const fshRibbon = lerp(0.92, 0.12, easeInOutCubic(span(tSlow, tLessLH + 22)));
+  const lhLevel = lerp(0.82, 0.14, easeInOutCubic(span(tSignalsFall - 10, tLessLH + 14)));
+  const fshLevel = lerp(0.76, 0.14, easeInOutCubic(span(tSignalsFall - 10, tLessLH + 18)));
+
+  // 4) HERO DRAIN: starts smoothly at 84.2s (tLessLH) and eases down over 3.0s (84.2s–87.2s)
+  //    to depleted modest amber (0.08 — 24 crisp survivors, ALWAYS >= elevated blood!).
+  const heroDrop = easeInOutCubic(span(tLessLH + 2, tMuchLessEnd + 2));
+  const testisLevel = lerp(1.0, 0.08, heroDrop);
+
+  // Shared-scale qualitative bars: Blood holds at ~3%; Inside testis drops sharply on "It falls steeply" (0s–1.4s) from 100% to ~7% (~2.3x Blood) and stays down
+  const unknownFade = fadeOut(frame, 0, 12);
+  const barDrop = easeInOutCubic(span(0, tFallsEnd));
+  const testisBarH = lerp(1.0, 0.07, barDrop);
+
+  // 5) "Testosterone from the blood can't replace that loss":
+  //    Persistent modest capillary amber reinforcement + small spillover apron & 6 resting dots
+  //    hugging the vessel wall so the viewer sees blood T is far smaller than the empty dashed ring.
+  const bloodCompareP = easeInOutCubic(span(tFromBlood - 16, tReplace + 26));
+  const spillFrontP = easeInOutCubic(span(tFromBlood - 6, tLessTFSH + 2));
+  const diffuseOp = fadeIn(frame, tFromBlood - 10, 12);
+
+  // 6) "With less testosterone and FSH, Sertoli cells give developing sperm less support":
+  //    Clockwise sweep dims the Sertoli wedge ring gently to warm muted olive-sage (NO gray mask/fog!)
+  const sertoliSweep = easeInOutCubic(span(tLessTFSH - 12, tLessSupportEnd + 10));
+  const sertoliCool = sertoliSweep > 0.01 ? 1 : 0;
+
+  // 7) Two-stage register-locked transition to tubule_drained.jpg:
+  //    first the inner spermatid ring thins as support drops, then the full plate settles over time.
+  const innerDrainMix = easeInOutCubic(span(tLessSupport - 26, tOverTime + 22));
+  const drainMix = easeInOutCubic(span(tOverTime - 10, durationInFrames - 18));
+  const innerDrainMask = `radial-gradient(circle at ${(TUBULE.cx / STAGE_W) * 100}% ${(TUBULE.cy / STAGE_H) * 100}%, rgba(0,0,0,1) 0px, rgba(0,0,0,1) 340px, rgba(0,0,0,0) 412px)`;
+
+  // Labels (from script.json ONLY)
+  const opPit = 1;
+  const opBloodLbl = fadeIn(frame, tMuchLess, 14);
+  const opTestisLbl = fadeIn(frame, tMuchLess + 10, 14);
+
+  const pitTip = plateToScreen(PIT_COMP.anterior.x - 10, PIT_COMP.anterior.y - 6, COMP_SCALE, COMP_PAN_X, COMP_PAN_Y);
+  const capTip = plateToScreen(195, 892, COMP_SCALE, COMP_PAN_X, COMP_PAN_Y);
+  const poolTip = plateToScreen(1475, 315, COMP_SCALE, COMP_PAN_X, COMP_PAN_Y);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.parchment }}>
+      <PlateStage scale={COMP_SCALE} panX={COMP_PAN_X} panY={COMP_PAN_Y}>
+        <PlateImage src={mediaSrc("tubule_base.jpg")} opacity={1} />
+        <SertoliCoolOverlay
+          src={mediaSrc("tubule_base.jpg")}
+          amount={sertoliCool * (1 - drainMix)}
+          sweep={sertoliSweep}
+        />
+        {innerDrainMix > 0.01 && drainMix < 0.99 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: STAGE_W,
+              height: STAGE_H,
+              WebkitMaskImage: innerDrainMask,
+              maskImage: innerDrainMask,
+              pointerEvents: "none",
+            }}
+          >
+            <PlateImage src={mediaSrc("tubule_drained.jpg")} opacity={innerDrainMix} />
+          </div>
+        ) : null}
+        <PlateImage src={mediaSrc("tubule_drained.jpg")} opacity={drainMix} />
+        <PituitaryBlend
+          src={mediaSrc("pituitary_top.jpg")}
+          opacity={1}
+          dimmed={pitDim}
+        />
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <filter id="s06-spill-blur" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="14" />
+            </filter>
+          </defs>
+          {/* Blood capillary holds steady elevated amber (~0.30, unobstructed 11 dots) */}
+          <TubuleCapillaryAmber level={1} frame={frame} idSuffix="s06" width={26} />
+
+          {/* Progressive capillary comparison highlight sweeping bottom-left -> top */}
+          {bloodCompareP > 0.01 ? (
+            <path
+              d={TUBULE.capillaryD}
+              fill="none"
+              stroke={PAL.amberElevated}
+              strokeWidth={34}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - bloodCompareP}
+              opacity={0.56 * (1 - 0.3 * drainMix)}
+            />
+          ) : null}
+
+          {/* Dense testis dot cloud drains smoothly over 3.0s to modest amber (>= elevated blood) */}
+          <TubuleAmberField
+            testosterone={testisLevel}
+            frame={frame}
+            idSuffix="s06"
+            baselineRingOpacity={0}
+          />
+
+          {/* Modest persistent spillover apron + 6 dots stopping near capillary wall (cannot refill dashed ring) */}
+          {spillFrontP > 0.01 ? (
+            <g opacity={diffuseOp * (1 - 0.25 * drainMix)}>
+              <path
+                d="M 326 490 C 378 525, 392 615, 376 708 C 362 762, 336 786, 304 792"
+                fill="none"
+                stroke={PAL.amberElevated}
+                strokeWidth={lerp(18, 86, spillFrontP)}
+                strokeLinecap="round"
+                pathLength={1}
+                strokeDasharray="1"
+                strokeDashoffset={1 - spillFrontP}
+                opacity={0.44}
+                filter="url(#s06-spill-blur)"
+              />
+              {[0, 1, 2, 3, 4, 5].map((di) => {
+                const startAt = di * 0.14;
+                const localP = clamp((spillFrontP - startAt) / 0.28);
+                if (localP <= 0.01) return null;
+                const u = 0.34 + di * 0.052;
+                const [sx, sy] = samplePolyline(TUBULE.capillaryPts, u);
+                const x = lerp(sx + 8, sx + 74 + (di % 2) * 18, easeOutCubic(localP));
+                const y = sy + ((di % 2) - 0.5) * 14;
+                return (
+                  <circle
+                    key={`diff-${di}`}
+                    cx={x}
+                    cy={y}
+                    r={8.2}
+                    fill={PAL.amberElevated}
+                    stroke="#8A5A1A"
+                    strokeWidth={1.8}
+                    opacity={localP * 0.88}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Descending LH/FSH vessel ribbons that visibly retract when T-bar brake closes */}
+          <HormoneFlowRibbons
+            lhLevel={lhRibbon}
+            fshLevel={fshRibbon}
+            opacity={0.84 * (1 - 0.45 * drainMix)}
+            idSuffix="s06"
+          />
+
+          {/* Dual feedback ribbon climbing blood vessel toward pituitary */}
+          <FeedbackRibbon
+            drawProgress={fbDraw}
+            estradiolProgress={fbEstr}
+            pituitaryRing={fbPitRing}
+            opacity={fbRibbonFade}
+            idSuffix="s06"
+          />
+
+          <VesselHormoneStreams
+            frame={frame}
+            lhStrength={lhLevel}
+            fshStrength={fshLevel}
+            feedbackStrength={feedbackStrength}
+            brakeClamp={brakeClamp}
+            lhPulseRate={0.48}
+            barPulse={clamp(barPulse)}
+          />
+        </svg>
+      </PlateStage>
+
+      <PaperTag
+        text={"Brain &\npituitary"}
+        x={108}
+        y={156}
+        align="left"
+        fontSize={42}
+        opacity={opPit}
+        maxWidth={260}
+        leaderTo={pitTip}
+        leaderFromOffset={{ dx: 205, dy: 0 }}
+        leaderColor={PAL.ink}
+      />
+      <PaperTag
+        text={"Blood testosterone\nabove baseline"}
+        x={475}
+        y={942}
+        fontSize={38}
+        opacity={opBloodLbl}
+        maxWidth={430}
+        leaderTo={capTip}
+        leaderFromOffset={{ dx: -200, dy: -16 }}
+        leaderColor={PAL.amberElevated}
+      />
+      <PaperTag
+        text={"Testis testosterone\nbelow baseline"}
+        x={1818}
+        y={215}
+        align="right"
+        fontSize={38}
+        opacity={opTestisLbl}
+        maxWidth={360}
+        leaderTo={poolTip}
+        leaderFromOffset={{ dx: -290, dy: 55 }}
+        leaderColor={PAL.amberDepleted}
+      />
+      <QualitativeLevels
+        bloodHeight={0.03}
+        testisHeight={testisBarH}
+        testisUnknownOpacity={unknownFade}
+        opacity={1}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — 2005 study: IDENTICAL side-by-side whole-tubule cross-sections
+// (tubule_base.jpg in BOTH panels! NO tubule_drained.jpg, NO leydig_receptor.jpg)
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, mediaSrc, at } = useScene();
+
+  const tShots = at("testosterone shots");
+  const tPlacebo = at("placebo");
+  const tHcg = at("HCG");
+  const tImitates = at("imitates LH");
+  const tFallAll = at("LH and FSH fell");
+  const tWithPlacebo = at("With placebo");
+  const tOnAvg = at("on average");
+  const tWithHcg = at("With HCG");
+  const tNormal = at("within normal range");
+
+  const span = (a: number, b: number) => progress(frame, a, Math.max(1, b - a));
+
+  // Shared baseline condition: elevated blood vessels in BOTH panels
+  const shotSurgeP = span(tShots - 24, tShots + 46);
+  const shotHalo = Math.sin(Math.PI * shotSurgeP) * 0.8;
+  const bloodElev = easeInOutCubic(span(tShots - 18, tShots + 38));
+
+  // Panel headers appear as each group is named!
+  const opHeaderLeft = fadeIn(frame, tPlacebo - 6, 12);
+  const opHeaderRight = fadeIn(frame, tHcg - 4, 12);
+
+  // Shared LH & FSH streams falling down vessel in BOTH panels, visibly retracting on "LH and FSH fell in every group"
+  const lhFshIn = fadeIn(frame, tShots + 16, 16);
+  const lhFshThin = easeInOutCubic(span(tFallAll - 10, tFallAll + 58));
+  const sharedLhRibbon = lhFshIn * lerp(0.95, 0.12, lhFshThin);
+  const sharedFshRibbon = lhFshIn * lerp(0.90, 0.12, lhFshThin);
+  const sharedTopBrake = easeInOutCubic(span(tFallAll - 16, tFallAll + 22));
+  const sharedLh = lhFshIn * lerp(0.75, 0.14, lhFshThin);
+  const sharedFsh = lhFshIn * lerp(0.70, 0.14, lhFshThin);
+
+  // Left panel (Shots + placebo): dense orange dot cloud drops sharply (~94%), NEVER zero, NEVER dimmer than blood!
+  // NO tubule_drained.jpg cross-fade in this 3-week hormone comparison!
+  const leftDropP = easeOutCubic(span(tWithPlacebo - 12, tWithPlacebo + 78));
+  const leftTestis = lerp(1.0, 0.08, leftDropP);
+
+  // Right panel (Shots + hCG): coral hCG dots start arriving at 111.4s ("low-dose hCG") and sustain through 127.58s!
+  const hcgPreview = easeInOutCubic(span(tHcg - 6, tImitates + 24));
+  const hcgActive = frame >= tHcg - 6;
+  const hcgIn = easeInOutCubic(span(tHcg - 6, tHcg + 22));
+  const hcgRibbon = Math.max(hcgPreview * 0.85, hcgIn * 0.90);
+  const hcgPulse = Math.sin(Math.PI * span(tWithHcg + 20, tNormal + 18)) * 0.14;
+
+  // Outcome captions: left at ~121.8s, right at 124.2s (3.4s reading time before 127.58s!)
+  const opLeftCaption = fadeIn(frame, tOnAvg - 20, 14);
+  const opRightCaption = fadeIn(frame, tWithHcg + 15, 14);
+
+  // Panel geometry — exact identical scale & crop in both panels (filling nearly full frame height!)
+  const PW = 920;
+  const PH = 754;
+  const PY = 122;
+  const LX = 20;
+  const RX = 980;
+
+  // Native tubule_base.jpg crop centered on (885, 515) showing capillary + Leydig + FULL unclipped tubule
+  const pScale = 0.625;
+  const pImgLeft = PW / 2 - 885 * pScale;
+  const pImgTop = PH / 2 - 515 * pScale;
+
+  const verticalFeather =
+    "linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%)";
+
+  const renderPanelContent = (isRight: boolean, idSuffix: string) => (
+    <div
+      style={{
+        position: "absolute",
+        left: pImgLeft,
+        top: pImgTop,
+        width: STAGE_W,
+        height: STAGE_H,
+        transformOrigin: "0 0",
+        transform: `scale(${pScale})`,
+        WebkitMaskImage: verticalFeather,
+        maskImage: verticalFeather,
+      }}
+    >
+      <PlateImage src={mediaSrc("tubule_base.jpg")} />
+      <svg
+        width={STAGE_W}
+        height={STAGE_H}
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <TubuleCapillaryAmber
+          level={bloodElev}
+          frame={frame}
+          idSuffix={idSuffix}
+          width={28}
+          surgeProgress={shotSurgeP > 0 && shotSurgeP < 1 ? shotSurgeP : null}
+          haloBoost={shotHalo}
+        />
+        <TubuleAmberField
+          testosterone={isRight ? 1.0 + hcgPulse : leftTestis}
+          frame={frame}
+          idSuffix={idSuffix}
+          baselineRingOpacity={0}
+        />
+        {/* Identical retracting LH/FSH ribbons & top T-bar brake in both panels; coral hCG ribbon on right */}
+        <HormoneFlowRibbons
+          lhLevel={sharedLhRibbon}
+          fshLevel={sharedFshRibbon}
+          topBrake={sharedTopBrake}
+          hcgLevel={isRight ? hcgRibbon : 0}
+          opacity={0.92}
+          idSuffix={idSuffix}
+        />
+        {/* Identical downward LH & FSH dots thinning to a trickle in both panels */}
+        <VesselHormoneStreams
+          frame={frame}
+          lhStrength={sharedLh}
+          fshStrength={sharedFsh}
+          feedbackStrength={0}
+          brakeClamp={0}
+          lhPulseRate={0.65}
+        />
+        {/* Coral hCG dots arrive through RIGHT panel's blood vessel and exit to Leydig cells continuously */}
+        {isRight && hcgActive
+          ? [0, 1, 2, 3, 4].map((i) => {
+              const cyc = (((frame - (tHcg - 6)) / 56) + i * 0.2) % 1;
+              let x: number;
+              let y: number;
+              let op: number;
+              if (cyc < 0.65) {
+                const u = lerp(0.16, 0.46, cyc / 0.65);
+                [x, y] = samplePolyline(TUBULE.capillaryPts, u);
+                op = Math.min(1, cyc / 0.1);
+              } else {
+                const e = (cyc - 0.65) / 0.35;
+                const [sx, sy] = samplePolyline(TUBULE.capillaryPts, 0.46);
+                const cell = TUBULE.leydigCells[i];
+                x = lerp(sx, cell.x, e);
+                y = lerp(sy, cell.y, e);
+                op = 1 - e * 0.35;
+              }
+              return (
+                <circle
+                  key={`s07-hcg-${i}`}
+                  cx={x}
+                  cy={y}
+                  r={14}
+                  fill={PAL.hcgCoral}
+                  stroke={PAL.tagBg}
+                  strokeWidth={3.5}
+                  opacity={clamp(op) * hcgIn}
+                />
+              );
+            })
+          : null}
+      </svg>
+    </div>
+  );
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.parchment }}>
+      {/* Thin vertical hairline divider at x=960 */}
+      <div
+        style={{
+          position: "absolute",
+          left: 959,
+          top: 58,
+          width: 2,
+          height: 818,
+          backgroundColor: PAL.tagBorder,
+          opacity: 0.85,
+        }}
+      />
+
+      {/* Panel headers — appear as each group is named! */}
+      <PaperTag
+        text="Shots + placebo"
+        x={480}
+        y={86}
+        fontSize={40}
+        padding="4px 24px"
+        opacity={opHeaderLeft}
+        maxWidth={500}
+      />
+      <PaperTag
+        text="Shots + hCG"
+        x={1440}
+        y={86}
+        fontSize={40}
+        padding="4px 24px"
+        opacity={opHeaderRight}
+        maxWidth={500}
+      />
+
+      {/* LEFT PANEL — tubule_base.jpg */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: LX,
+          top: PY,
+          width: PW,
+          height: PH,
+          borderRadius: 16,
+          overflow: "hidden",
+          border: `2px solid ${PAL.tagBorder}`,
+          backgroundColor: PAL.parchment,
+        }}
+      >
+        {renderPanelContent(false, "s07l")}
+      </div>
+
+      {/* RIGHT PANEL — IDENTICAL tubule_base.jpg */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: RX,
+          top: PY,
+          width: PW,
+          height: PH,
+          borderRadius: 16,
+          overflow: "hidden",
+          border: `2px solid ${PAL.tagBorder}`,
+          backgroundColor: PAL.parchment,
+        }}
+      >
+        {renderPanelContent(true, "s07r")}
+      </div>
+
+      {/* Outcome captions underneath each panel (verbatim from script.json) */}
+      <PaperTag
+        text={"Average testis testosterone\ndown 94%"}
+        x={480}
+        y={952}
+        fontSize={38}
+        padding="8px 22px"
+        opacity={opLeftCaption}
+        maxWidth={860}
+        fixedNumberReason="reported average drop from Coviello 2005 three-week study"
+      />
+      <PaperTag
+        text={"Average testis testosterone\nwithin normal range"}
+        x={1440}
+        y={952}
+        fontSize={38}
+        padding="8px 22px"
+        opacity={opRightCaption}
+        maxWidth={860}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Close-up mechanism: leydig_receptor.jpg (LH exits BEFORE hCG docks)
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, mediaSrc, at } = useScene();
+
+  const tAct = at("activates LH receptors");
+  const tCont = at("testosterone production continues");
+  const tLow = at("low LH and FSH");
+  const tTracked = at("tracked hormones");
+  const tDidnt = at("didn't test");
+  const tMaintain = at("maintains sperm production");
+
+  const span = (a: number, b: number) => progress(frame, a, Math.max(1, b - a));
+
+  // Gentle zoom-in arrival from the right panel's Leydig cluster into full-frame leydig_receptor.jpg
+  const zoomP = easeOutCubic(span(0, 26));
+  const scale = lerp(1.16, BASE_SCALE, zoomP);
+  const panX = 0;
+  const panY = -12;
+
+  // Strict NO-OVERLAP rule: faint teal LH leaves cups completely BEFORE coral hCG enters
+  const lhLeave = easeInOutCubic(span(0, tAct - 8));
+  const lhOpacity = clamp(1 - lhLeave) * 0.72;
+  const hcgDock = easeInOutCubic(span(tAct, tAct + 32));
+
+  const tLevel = lerp(0.32, 1.0, easeInOutCubic(span(tCont - 6, tCont + 34)));
+  const dropletsActive = frame >= tCont - 4;
+  const fshThreadOp = fadeIn(frame, tLow - 12, 18);
+
+  const trackSweep = easeInOutCubic(span(tTracked - 14, tTracked + 50));
+  const trackFade = fadeOut(frame, tMaintain - 12, 26);
+
+  // Subtle dashed basement membrane boundary for untested note (NO gray mask, NO stalled sperm!)
+  const untestedBoundaryOp = fadeIn(frame, tDidnt - 6, 18);
+
+  const opSame = fadeIn(frame, tAct + 10, 12);
+  const opFshLow = fadeIn(frame, tLow, 12);
+  // Appear at 139.7s ("It didn't test...") -> 3.5s on screen through 143.18s!
+  const opUntested = fadeIn(frame, tDidnt - 4, 14);
+
+  const cupTip = plateToScreen(853, 282, scale, panX, panY);
+  const fshTip = plateToScreen(1455, 92, scale, panX, panY);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.parchment }}>
+      <PlateStage scale={scale} panX={panX} panY={panY}>
+        <PlateImage src={mediaSrc("leydig_receptor.jpg")} />
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <linearGradient id="s08-track-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor={PAL.amberDeep} stopOpacity={0} />
+              <stop offset="48%" stopColor={PAL.amberDeep} stopOpacity={0.20} />
+              <stop offset="100%" stopColor={PAL.amberDeep} stopOpacity={0} />
+            </linearGradient>
+          </defs>
+
+          <TubuleCapillaryAmber
+            level={1}
+            frame={frame}
+            idSuffix="s08"
+            pathD={RECEPTOR.capillaryD}
+            width={78}
+            showDots={false}
+          />
+          <ReceptorAmberField
+            testosterone={tLevel}
+            frame={frame}
+            idSuffix="s08"
+            dropletPhase={dropletsActive ? (frame - tCont) / 30 : null}
+          />
+
+          {trackSweep > 0.01 && trackFade > 0.01 ? (
+            <g opacity={trackFade}>
+              <rect
+                x={lerp(-220, 1080, trackSweep)}
+                y={0}
+                width={380}
+                height={STAGE_H}
+                fill="url(#s08-track-grad)"
+                opacity={Math.sin(Math.PI * trackSweep) * 0.9}
+              />
+            </g>
+          ) : null}
+
+          {/* Ghosted teal LH outline dots exit BEFORE hCG docks */}
+          {lhOpacity > 0.02
+            ? RECEPTOR.cells.map((cell, i) => (
+                <circle
+                  key={`s08-lh-${i}`}
+                  cx={cell.cup.x - lhLeave * 145}
+                  cy={cell.cup.y - lhLeave * 36}
+                  r={22}
+                  fill="none"
+                  stroke={PAL.lhTeal}
+                  strokeWidth={5}
+                  strokeDasharray="8 6"
+                  opacity={lhOpacity}
+                />
+              ))
+            : null}
+
+          {/* Coral hCG dots arrive and dock dead-center into the three concave cups */}
+          {hcgDock > 0.02
+            ? RECEPTOR.cells.map((cell, i) => {
+                const startX = cell.cup.entryX - 245;
+                const startY = cell.cup.entryY - 45;
+                const x = lerp(startX, cell.cup.x, hcgDock);
+                const y = lerp(startY, cell.cup.y, hcgDock);
+                return (
+                  <g key={`s08-hcg-${i}`}>
+                    <circle
+                      cx={x}
+                      cy={y}
+                      r={24}
+                      fill={PAL.hcgCoral}
+                      stroke="#FAF3E3"
+                      strokeWidth={4}
+                      opacity={0.96}
+                    />
+                  </g>
+                );
+              })
+            : null}
+
+          {/* Faint violet FSH thread lingering in upper-right margin */}
+          {fshThreadOp > 0.02 ? (
+            <g opacity={fshThreadOp}>
+              <path
+                d="M 1185 118 C 1315 88, 1455 92, 1595 128"
+                fill="none"
+                stroke={PAL.fshViolet}
+                strokeWidth={4}
+                strokeDasharray="9 10"
+                opacity={0.72}
+              />
+              {[0, 1, 2].map((fi) => {
+                const u = (((frame / 30) * 0.22) + fi * 0.33) % 1;
+                const [fx, fy] = cubicPt(
+                  [1185, 118],
+                  [1315, 88],
+                  [1455, 92],
+                  [1595, 128],
+                  u
+                );
+                return (
+                  <circle
+                    key={`s08-fsh-${fi}`}
+                    cx={fx}
+                    cy={fy}
+                    r={8}
+                    fill={PAL.fshViolet}
+                    stroke="#FAF3E3"
+                    strokeWidth={2}
+                    opacity={Math.sin(Math.PI * u) * 0.85}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Clean dashed boundary separating tested hormone zone from untested sperm side */}
+          {untestedBoundaryOp > 0.01 ? (
+            <path
+              d="M 1556 -10 C 1330 280, 1316 740, 1566 1090"
+              fill="none"
+              stroke={PAL.outlineDark}
+              strokeWidth={4}
+              strokeDasharray="16 12"
+              opacity={0.78 * untestedBoundaryOp}
+            />
+          ) : null}
+        </svg>
+      </PlateStage>
+
+      <PaperTag
+        text={"Same LH\nreceptor"}
+        x={395}
+        y={155}
+        opacity={opSame}
+        maxWidth={320}
+        leaderTo={cupTip}
+        leaderFromOffset={{ dx: 135, dy: 28 }}
+        leaderColor={PAL.hcgCoral}
+      />
+      <PaperTag
+        text={"FSH still\nlow"}
+        x={1820}
+        y={196}
+        align="right"
+        fontSize={42}
+        opacity={opFshLow}
+        maxWidth={260}
+        leaderTo={fshTip}
+        leaderFromOffset={{ dx: -225, dy: -22 }}
+        leaderColor={PAL.fshViolet}
+      />
+      <PaperTag
+        text="Sperm production during treatment untested"
+        x={960}
+        y={966}
+        fontSize={40}
+        opacity={opUntested}
+        maxWidth={1360}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Full composite recap (pituitary_top.jpg + tubule_base.jpg -> drained)
+// No labels allowed (script.json labels: []).
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc, at } = useScene();
+
+  const tDepend = at("depend on testosterone");
+  const tNearby = at("made nearby");
+  const tExtra = at("Extra testosterone");
+  const tTurnsDown = at("turns down");
+  const tLocal = at("local testosterone supply");
+  const tDrops = at("drops sharply");
+
+  const span = (a: number, b: number) => progress(frame, a, Math.max(1, b - a));
+
+  // Opening recap beat: amber supply visibly sweeps from Leydig cells around Sertoli ring
+  const handoffP = easeInOutCubic(span(0, tNearby + 24));
+  const handoffFade = fadeOut(frame, tTurnsDown - 8, 22);
+  const rimFill = easeInOutCubic(span(0, tNearby + 18));
+  const supplyWave = span(tDepend - 18, tNearby + 26);
+
+  // Start at baseline: sparse blood dots in pale amber, dense deep-amber testis dots
+  const bloodLevel = easeInOutCubic(span(tExtra - 12, tTurnsDown + 18));
+  const feedbackOn = easeInOutCubic(span(tExtra - 10, tTurnsDown + 10));
+  const fbDraw = easeInOutCubic(span(tExtra - 18, tTurnsDown + 14));
+  const fbPitRing = Math.sin(Math.PI * span(tTurnsDown - 12, tLocal + 10));
+  const brakeClamp = easeInOutCubic(span(tTurnsDown - 10, tTurnsDown + 18));
+  const pitDim = easeInOutCubic(span(tTurnsDown - 8, tLocal + 16)) * 0.86;
+
+  const lhRibbon = lerp(0.95, 0.14, easeInOutCubic(span(tTurnsDown - 8, tLocal + 12)));
+  const fshRibbon = lerp(0.90, 0.14, easeInOutCubic(span(tTurnsDown - 4, tLocal + 14)));
+  const lhStrength = lerp(0.85, 0.14, easeInOutCubic(span(tTurnsDown - 6, tLocal + 8)));
+  const fshStrength = lerp(0.75, 0.14, easeInOutCubic(span(tTurnsDown - 4, tLocal + 10)));
+
+  // Dense orange testis dot cloud collapses down to modest amber (>= elevated blood)
+  const dropP = easeInOutCubic(span(tLocal - 8, tDrops + 12));
+  const testisLevel = lerp(1.0, 0.08, dropP);
+
+  const dropletsOn = clamp(
+    fadeIn(frame, 8, 16) * fadeOut(frame, tLocal - 14, 16)
+  );
+  const drainMix = easeInOutCubic(span(tDrops - 12, durationInFrames - 18));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PAL.parchment }}>
+      <PlateStage scale={COMP_SCALE} panX={COMP_PAN_X} panY={COMP_PAN_Y}>
+        <PlateImage src={mediaSrc("tubule_base.jpg")} opacity={1} />
+        <SertoliCoolOverlay
+          src={mediaSrc("tubule_base.jpg")}
+          amount={dropP * (1 - drainMix)}
+        />
+        <PlateImage src={mediaSrc("tubule_drained.jpg")} opacity={drainMix} />
+        <PituitaryBlend
+          src={mediaSrc("pituitary_top.jpg")}
+          opacity={1}
+          dimmed={pitDim}
+        />
+        <svg
+          width={STAGE_W}
+          height={STAGE_H}
+          viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <TubuleCapillaryAmber level={bloodLevel} frame={frame} idSuffix="s09" width={26} />
+          <TubuleAmberField
+            testosterone={testisLevel}
+            frame={frame}
+            idSuffix="s09"
+            rimFillProgress={rimFill}
+            rimWave={supplyWave > 0 && supplyWave < 1 ? supplyWave : 0}
+            baselineRingOpacity={0}
+          />
+          <LeydigSertoliHandoff
+            progress={handoffP}
+            opacity={handoffFade * 0.92}
+            idSuffix="s09"
+          />
+          <HormoneFlowRibbons
+            lhLevel={lhRibbon}
+            fshLevel={fshRibbon}
+            opacity={0.78 * (1 - 0.45 * drainMix)}
+            idSuffix="s09"
+          />
+          <FeedbackRibbon
+            drawProgress={fbDraw}
+            estradiolProgress={fbDraw}
+            pituitaryRing={fbPitRing}
+            opacity={0.92}
+            idSuffix="s09"
+          />
+          {dropletsOn > 0.01
+            ? [0, 1, 2, 3, 4].map((i) => {
+                const start = TUBULE.leydigCells[i];
+                const u = ((frame - Math.max(0, tDepend - 20)) / 46 + i * 0.2) % 1;
+                if (u < 0) return null;
+                return (
+                  <circle
+                    key={i}
+                    cx={lerp(start.x + 25, 765, u)}
+                    cy={lerp(start.y, 415 + i * 62, u)}
+                    r={10}
+                    fill={PAL.amberDeep}
+                    stroke={PAL.amberDeepCore}
+                    strokeWidth={2}
+                    opacity={Math.sin(Math.PI * u) * dropletsOn * 0.92}
+                  />
+                );
+              })
+            : null}
+          <VesselHormoneStreams
+            frame={frame}
+            lhStrength={lhStrength}
+            fshStrength={fshStrength}
+            feedbackStrength={feedbackOn}
+            brakeClamp={brakeClamp}
+            lhPulseRate={0.55}
+          />
+        </svg>
+      </PlateStage>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10_end_card — shared BrandEnd component
+// ---------------------------------------------------------------------------
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10_end_card,
+};
