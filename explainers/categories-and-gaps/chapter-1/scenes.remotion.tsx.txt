@@ -1,0 +1,2120 @@
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// Shared palette (matched to the painted watercolor/gouache plates)
+const INK = "#231C16";
+const INK_SOFT = "#3B3027";
+const RULE_INK = "rgba(58, 46, 36, 0.72)";
+const PAPER_CREAM = "#F4E8D1";
+const PAPER_EDGE = "rgba(91, 73, 56, 0.45)";
+const PAPER_LEDGER = "#EEDAB9";
+const RUST_ACCENT = "#8B3E2F"; // matches Elena's 1930 cardigan; marks segregation/removal
+const GOLD_ACCENT = "#B8862D"; // warm antique gold; marks legal/paper status
+const SERIF = "Georgia, 'Times New Roman', serif";
+
+const W = 1920;
+const H = 1080;
+
+/**
+ * Clamp camera pan/zoom so a 1920x1080 painted plate never exposes an edge.
+ * Enforces scale >= 1.07 (above the 1.06 rough-paper-edge floor).
+ */
+function cameraStyle(scaleRaw: number, fx: number, fy: number): React.CSSProperties {
+  const scale = Math.max(1.07, scaleRaw);
+  const rawTx = W / 2 - fx * scale;
+  const rawTy = H / 2 - fy * scale;
+  const tx = Math.min(0, Math.max(W - W * scale, rawTx));
+  const ty = Math.min(0, Math.max(H - H * scale, rawTy));
+  return {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: W,
+    height: H,
+    transformOrigin: "0 0",
+    transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`,
+    willChange: "transform",
+  };
+}
+
+/** Smoothly interpolated camera helper returning the clamped transform style. */
+function lerpCam(
+  t: number,
+  from: [number, number, number],
+  to: [number, number, number]
+): React.CSSProperties {
+  const e = easeInOutCubic(t);
+  return cameraStyle(
+    lerp(from[0], to[0], e),
+    lerp(from[1], to[1], e),
+    lerp(from[2], to[2], e)
+  );
+}
+
+/** Painted plate base image (full 1920x1080 inside a camera world layer). */
+const Plate: React.FC<{ src: string | null; style?: React.CSSProperties }> = ({
+  src,
+  style,
+}) => {
+  if (!src) return null;
+  return (
+    <Img
+      src={src}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: W,
+        height: H,
+        objectFit: "cover",
+        display: "block",
+        ...style,
+      }}
+    />
+  );
+};
+
+/**
+ * Cream paper tag label with soft corners, dark serif ink, optional leader line + dot.
+ * Always rendered OUTSIDE the camera transform layer so font size never drops below 44-46px.
+ */
+interface PaperTagProps {
+  text: string;
+  x: number;
+  y: number;
+  opacity: number;
+  fontSize?: number;
+  maxWidth?: number;
+  textAlign?: "left" | "center";
+  leaderTo?: { x: number; y: number };
+  leaderFrom?: { x: number; y: number };
+  accentDot?: string;
+  fixedNumber?: string;
+}
+
+const PaperTag: React.FC<PaperTagProps> = ({
+  text,
+  x,
+  y,
+  opacity,
+  fontSize = 46,
+  maxWidth,
+  textAlign = "left",
+  leaderTo,
+  leaderFrom,
+  accentDot = INK,
+  fixedNumber,
+}) => {
+  if (opacity <= 0.005) return null;
+  const lineOpacity = Math.min(1, opacity * 1.05);
+  return (
+    <>
+      {leaderTo && leaderFrom ? (
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity: lineOpacity,
+          }}
+        >
+          <line
+            x1={leaderFrom.x}
+            y1={leaderFrom.y}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke={PAPER_CREAM}
+            strokeWidth={6}
+            strokeLinecap="round"
+            opacity={0.7}
+          />
+          <line
+            x1={leaderFrom.x}
+            y1={leaderFrom.y}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke={INK_SOFT}
+            strokeWidth={2.6}
+            strokeLinecap="round"
+          />
+          <circle cx={leaderTo.x} cy={leaderTo.y} r={8.5} fill={PAPER_CREAM} />
+          <circle cx={leaderTo.x} cy={leaderTo.y} r={5.5} fill={accentDot} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        {...(fixedNumber ? { "data-fixed-number": fixedNumber } : {})}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          maxWidth,
+          padding: "12px 24px",
+          backgroundColor: "rgba(244, 232, 209, 0.94)",
+          border: `2px solid ${PAPER_EDGE}`,
+          borderRadius: 12,
+          boxShadow: "0 5px 18px rgba(24, 18, 12, 0.28)",
+          color: INK,
+          fontFamily: SERIF,
+          fontSize,
+          lineHeight: 1.18,
+          fontWeight: 600,
+          letterSpacing: "0.01em",
+          textAlign,
+          opacity,
+          whiteSpace: maxWidth ? "pre-line" : "nowrap",
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+/**
+ * Hand-drawn left-to-right ink reveal for a word inside the ledger column.
+ * Never scales text below readable size; always rendered inside zoomed ledger world layer.
+ */
+const LedgerWord: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  fontSize: number;
+  reveal: number; // 0..1
+  opacity?: number;
+  fontWeight?: number;
+  strikeProgress?: number; // 0..1 gentle single horizontal line
+  underlineProgress?: number; // 0..1
+  color?: string;
+  clipId: string;
+  fixedNumber?: string;
+}> = ({
+  text,
+  x,
+  y,
+  fontSize,
+  reveal,
+  opacity = 1,
+  fontWeight = 600,
+  strikeProgress = 0,
+  underlineProgress = 0,
+  color = INK,
+  clipId,
+  fixedNumber,
+}) => {
+  if (reveal <= 0.005 || opacity <= 0.005) return null;
+  const estW = Math.max(120, text.length * fontSize * 0.62);
+  const left = x - estW / 2 - 12;
+  const clipW = (estW + 24) * easeOutCubic(reveal);
+  const strikeHalf = Math.min(138, text.length * fontSize * 0.29);
+  const lineY = y - fontSize * 0.31;
+
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={left} y={y - fontSize - 8} width={clipW} height={fontSize + 24} />
+        </clipPath>
+      </defs>
+      <text
+        x={x}
+        y={y}
+        textAnchor="middle"
+        fill={color}
+        fontFamily={SERIF}
+        fontSize={fontSize}
+        fontWeight={fontWeight}
+        clipPath={`url(#${clipId})`}
+        {...(fixedNumber ? { "data-fixed-number": fixedNumber } : {})}
+      >
+        {text}
+      </text>
+      {strikeProgress > 0.01 ? (
+        <line
+          x1={x - strikeHalf}
+          y1={lineY}
+          x2={x - strikeHalf + strikeHalf * 2 * easeOutCubic(strikeProgress)}
+          y2={lineY - 1.5 * easeOutCubic(strikeProgress)}
+          stroke={RUST_ACCENT}
+          strokeWidth={3.2}
+          strokeLinecap="round"
+        />
+      ) : null}
+      {underlineProgress > 0.01 ? (
+        <line
+          x1={x - strikeHalf}
+          y1={y + 8}
+          x2={x - strikeHalf + strikeHalf * 2 * easeOutCubic(underlineProgress)}
+          y2={y + 8}
+          stroke={INK}
+          strokeWidth={2.8}
+          strokeLinecap="round"
+        />
+      ) : null}
+    </g>
+  );
+};
+
+/**
+ * Shared painted ledger overlay: one wide ruled "Race" column integrated directly
+ * onto the right page of ledger.jpg (x=1092..1435, rows spanning 2 painted cells each).
+ */
+const LedgerRaceColumn: React.FC<{
+  headerReveal: number;
+  row1920Slot: number;
+  row1920Text: number;
+  row1920Opacity?: number;
+  row1930Slot: number;
+  row1930Text: number;
+  row1930Strike?: number;
+  row1940Slot?: number;
+  row1940Text?: number;
+  row1940Underline?: number;
+  row1940Dot?: number;
+  highlight1930?: number;
+  uid: string;
+}> = ({
+  headerReveal,
+  row1920Slot,
+  row1920Text,
+  row1920Opacity = 1,
+  row1930Slot,
+  row1930Text,
+  row1930Strike = 0,
+  row1940Slot = 0,
+  row1940Text = 0,
+  row1940Underline = 0,
+  row1940Dot = 0,
+  highlight1930 = 0,
+  uid,
+}) => {
+  // Column geometry measured directly from ledger.jpg painted grid lines
+  const colL = 1092;
+  const colR = 1435;
+  const colCX = (colL + colR) / 2; // 1263.5
+  const topY = 243;
+  const hdrBot = 294;
+  const r1Bot = 369;
+  const r2Bot = 444;
+  const r3Bot = 522;
+  const maskOp = Math.max(headerReveal, row1920Slot, row1930Slot, row1940Slot);
+
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      {/* Soft paper-tone blend strictly inside the single "Race" column so no stray grid line crosses letters */}
+      <g opacity={maskOp * 0.94}>
+        <rect x={colL + 3} y={topY + 3} width={colR - colL - 6} height={hdrBot - topY - 6} fill={PAPER_LEDGER} rx={2} />
+        <rect x={colL + 3} y={hdrBot + 3} width={colR - colL - 6} height={r1Bot - hdrBot - 6} fill="#EFDCBC" rx={2} />
+        <rect x={colL + 3} y={r1Bot + 3} width={colR - colL - 6} height={r2Bot - r1Bot - 6} fill="#F0DDBE" rx={2} />
+        <rect x={colL + 3} y={r2Bot + 3} width={colR - colL - 6} height={r3Bot - r2Bot - 6} fill="#EFDCBC" rx={2} />
+        {/* Crisp single-column ink outer frame matching the painted ledger lines */}
+        <line x1={colL} y1={topY} x2={colL} y2={r3Bot} stroke={RULE_INK} strokeWidth={2.8} />
+        <line x1={colR} y1={topY} x2={colR} y2={r3Bot} stroke={RULE_INK} strokeWidth={2.8} />
+        <line x1={colL} y1={topY} x2={colR} y2={topY} stroke={RULE_INK} strokeWidth={2.8} />
+        <line x1={colL} y1={hdrBot} x2={colR} y2={hdrBot} stroke={RULE_INK} strokeWidth={3.2} />
+        <line x1={colL} y1={r1Bot} x2={colR} y2={r1Bot} stroke={RULE_INK} strokeWidth={2} opacity={0.8} />
+        <line x1={colL} y1={r2Bot} x2={colR} y2={r2Bot} stroke={RULE_INK} strokeWidth={2} opacity={0.8} />
+        <line x1={colL} y1={r3Bot} x2={colR} y2={r3Bot} stroke={RULE_INK} strokeWidth={2} opacity={0.8} />
+      </g>
+
+      {/* Column header: Race */}
+      <LedgerWord
+        text="Race"
+        x={colCX}
+        y={280}
+        fontSize={36}
+        fontWeight={700}
+        reveal={headerReveal}
+        clipId={`${uid}-hdr`}
+      />
+
+      {/* Empty broken-line slots where rows wait to be written */}
+      {row1920Slot > 0.01 && row1920Text < 0.1 ? (
+        <rect
+          x={colL + 28}
+          y={hdrBot + 14}
+          width={colR - colL - 56}
+          height={r1Bot - hdrBot - 28}
+          rx={6}
+          fill="none"
+          stroke={INK_SOFT}
+          strokeWidth={3.4}
+          strokeDasharray="10 8"
+          opacity={row1920Slot * (1 - Math.min(1, row1920Text * 4))}
+        />
+      ) : null}
+
+      {row1930Slot > 0.01 && row1930Text < 0.1 ? (
+        <rect
+          x={colL + 24}
+          y={r1Bot + 14}
+          width={colR - colL - 48}
+          height={r2Bot - r1Bot - 28}
+          rx={6}
+          fill="none"
+          stroke={highlight1930 > 0.1 ? RUST_ACCENT : INK_SOFT}
+          strokeWidth={3.6}
+          strokeDasharray="10 8"
+          opacity={row1930Slot * (1 - Math.min(1, row1930Text * 4))}
+        />
+      ) : null}
+
+      {row1940Slot > 0.01 && row1940Text < 0.1 ? (
+        <rect
+          x={colL + 28}
+          y={r2Bot + 14}
+          width={colR - colL - 56}
+          height={r3Bot - r2Bot - 28}
+          rx={6}
+          fill="none"
+          stroke={INK_SOFT}
+          strokeWidth={3.4}
+          strokeDasharray="10 8"
+          opacity={row1940Slot * (1 - Math.min(1, row1940Text * 4))}
+        />
+      ) : null}
+
+      {/* Row entries */}
+      <LedgerWord
+        text="1920: white"
+        x={colCX}
+        y={343}
+        fontSize={31}
+        reveal={row1920Text}
+        opacity={row1920Opacity}
+        color={INK_SOFT}
+        clipId={`${uid}-r1920`}
+        fixedNumber="census year, not counted"
+      />
+      <LedgerWord
+        text="1930: Mexican"
+        x={colCX}
+        y={418}
+        fontSize={31}
+        reveal={row1930Text}
+        strikeProgress={row1930Strike}
+        clipId={`${uid}-r1930`}
+        fixedNumber="census year, not counted"
+      />
+      <LedgerWord
+        text="1940: white"
+        x={colCX}
+        y={494}
+        fontSize={31}
+        reveal={row1940Text}
+        underlineProgress={row1940Underline}
+        clipId={`${uid}-r1940`}
+        fixedNumber="census year, not counted"
+      />
+      {row1940Dot > 0.01 ? (
+        <circle
+          cx={colL + 36}
+          cy={484}
+          r={8 * easeOutCubic(row1940Dot)}
+          fill={GOLD_ACCENT}
+          stroke={INK}
+          strokeWidth={1.6}
+          opacity={row1940Dot}
+        />
+      ) : null}
+    </svg>
+  );
+};
+
+/**
+ * Corner paper card reproducing the ledger's single "Race" column outside the camera transform.
+ * Used in s03 ("1930: Mexican") and s08 (full column + "1980: her own answer" + separate Hispanic origin box).
+ */
+interface RaceCardRow {
+  text: string;
+  opacity?: number;
+  emphasis?: boolean;
+  muted?: boolean;
+  fixedNumber?: string;
+}
+
+const RaceColumnCard: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  opacity: number;
+  borderAccent?: number; // 0..1 blend toward RUST_ACCENT border
+  detachProgress?: number; // 0..1 sets single row apart from header ("set them apart")
+  riskProgress?: number; // 0..1 slight loosening tilt ("protection at risk")
+  rows: RaceCardRow[];
+  fontSize?: number;
+  headerFontSize?: number;
+  shadowStrength?: number;
+}> = ({
+  x,
+  y,
+  width,
+  opacity,
+  borderAccent = 0,
+  detachProgress = 0,
+  riskProgress = 0,
+  rows,
+  fontSize = 38,
+  headerFontSize = 40,
+  shadowStrength = 0.28,
+}) => {
+  if (opacity <= 0.005) return null;
+  const borderColor =
+    borderAccent > 0.05
+      ? `rgba(139, 62, 47, ${(0.55 + 0.45 * borderAccent).toFixed(3)})`
+      : RULE_INK;
+  const borderW = borderAccent > 0.05 ? 2.8 + borderAccent * 1.4 : 2.8;
+
+  // When a single-row card is "set apart", pull the row out leaving a dashed empty slot beneath the header
+  if (rows.length === 1 && detachProgress > 0.005) {
+    const e = easeInOutCubic(detachProgress);
+    const rk = easeInOutCubic(riskProgress);
+    const r = rows[0];
+    const headerH = Math.round(headerFontSize * 1.15 + 19);
+    const rowH = Math.round(fontSize * 1.18 + (r.emphasis ? 22 : 16));
+    const headY = y - 24 * e;
+    const slotY = headY + headerH + 6 * e;
+    const rowDx = 24 * e;
+    const rowDy = 24 * e;
+    const rowRot = -2.2 * rk;
+    const fillMix = Math.round(lerp(242, 234, e));
+    const fillG = Math.round(lerp(225, 204, e));
+    const fillB = Math.round(lerp(195, 182, e));
+
+    return (
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity,
+          pointerEvents: "none",
+        }}
+      >
+        {/* Anchored "Race" header */}
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: x,
+            top: headY,
+            width,
+            padding: "8px 18px",
+            backgroundColor: "#E8D2AE",
+            border: `${borderW.toFixed(2)}px solid ${RULE_INK}`,
+            borderRadius: e > 0.1 ? 10 : "10px 10px 0 0",
+            boxShadow: `0 6px 20px rgba(24, 18, 12, ${shadowStrength.toFixed(2)})`,
+            color: INK,
+            fontFamily: SERIF,
+            fontSize: headerFontSize,
+            lineHeight: 1.15,
+            fontWeight: 700,
+            textAlign: "center",
+            boxSizing: "border-box",
+          }}
+        >
+          Race
+        </div>
+
+        {/* Empty broken-line slot left behind in the column */}
+        <div
+          style={{
+            position: "absolute",
+            left: x,
+            top: slotY,
+            width,
+            height: rowH,
+            border: `4px dashed ${RUST_ACCENT}`,
+            borderRadius: 10,
+            backgroundColor: `rgba(244, 232, 209, ${(0.22 * e).toFixed(3)})`,
+            opacity: Math.min(1, e * 1.15),
+            boxSizing: "border-box",
+          }}
+        />
+
+        {/* Detached row card pulled apart and loosened */}
+        <div
+          data-safe-check="true"
+          {...(r.fixedNumber ? { "data-fixed-number": r.fixedNumber } : {})}
+          style={{
+            position: "absolute",
+            left: x + rowDx,
+            top: slotY + rowDy,
+            width,
+            padding: r.emphasis ? "11px 18px" : "8px 18px",
+            backgroundColor: `rgba(${fillMix}, ${fillG}, ${fillB}, 0.97)`,
+            border: `3.6px solid ${RUST_ACCENT}`,
+            borderRadius: 10,
+            boxShadow: `0 ${(6 + 8 * e).toFixed(1)}px ${(20 + 10 * e).toFixed(1)}px rgba(24, 18, 12, ${(shadowStrength + 0.14 * e).toFixed(2)})`,
+            color: r.muted ? INK_SOFT : INK,
+            fontFamily: SERIF,
+            fontSize,
+            lineHeight: 1.18,
+            fontWeight: 700,
+            textAlign: "center",
+            whiteSpace: "nowrap",
+            transformOrigin: "12% 50%",
+            transform: `rotate(${rowRot.toFixed(2)}deg)`,
+            boxSizing: "border-box",
+          }}
+        >
+          {r.text}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        backgroundColor: "rgba(240, 222, 189, 0.96)",
+        border: `${borderW.toFixed(2)}px solid ${borderColor}`,
+        borderRadius: 10,
+        boxShadow: `0 6px 20px rgba(24, 18, 12, ${shadowStrength.toFixed(2)})`,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          padding: "8px 18px",
+          backgroundColor: "#E8D2AE",
+          borderBottom: `3px solid ${RULE_INK}`,
+          color: INK,
+          fontFamily: SERIF,
+          fontSize: headerFontSize,
+          lineHeight: 1.15,
+          fontWeight: 700,
+          textAlign: "center",
+        }}
+      >
+        Race
+      </div>
+      {rows.map((r, i) => {
+        const ro = r.opacity ?? 1;
+        return (
+          <div
+            key={`${i}-${r.text}`}
+            {...(r.fixedNumber ? { "data-fixed-number": r.fixedNumber } : {})}
+            style={{
+              padding: r.emphasis ? "11px 18px" : "8px 18px",
+              backgroundColor: i % 2 === 0 ? "#F2E1C3" : "#EEDAB9",
+              borderTop: i > 0 ? "1.8px solid rgba(58, 46, 36, 0.45)" : undefined,
+              color: r.muted ? INK_SOFT : INK,
+              fontFamily: SERIF,
+              fontSize,
+              lineHeight: 1.18,
+              fontWeight: r.emphasis ? 700 : 600,
+              textAlign: "center",
+              opacity: ro,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {r.text}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/**
+ * Small cream paper answer card for s09's side-by-side sound-off comparison row.
+ */
+const AnswerCard: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  opacity: number;
+  fontSize?: number;
+  fixedNumber?: string;
+  counted?: string;
+}> = ({ text, x, y, width, height, opacity, fontSize = 40, fixedNumber, counted }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-safe-check="true"
+      {...(fixedNumber ? { "data-fixed-number": fixedNumber } : {})}
+      {...(counted ? { "data-counted": counted } : {})}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "12px 18px",
+        backgroundColor: "rgba(244, 232, 209, 0.96)",
+        border: `2.5px solid ${RULE_INK}`,
+        borderRadius: 12,
+        boxShadow: "0 6px 20px rgba(24, 18, 12, 0.30)",
+        color: INK,
+        fontFamily: SERIF,
+        fontSize,
+        lineHeight: 1.18,
+        fontWeight: 700,
+        textAlign: "center",
+        whiteSpace: "pre-line",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Perspective-aligned ruled lines and empty waiting slot drawn directly onto the open notebook
+ * in porch_1930.jpg and porch_1940.jpg (pen nib sits near x=962, y=868).
+ */
+const PorchNotebookMarks: React.FC<{
+  linesProgress: number; // blank ruled census lines on right page
+  slotProgress: number; // 4 px broken-line blank answer box under pen
+  leftDashesProgress?: number; // subtle ink marks on left page (birth facts)
+  questionProgress?: number; // "?" inside the broken-line slot
+  splitRuleProgress?: number; // s03 dividing line showing separation
+  secondRuleProgress?: number; // s03 second horizontal rule
+  lawDotProgress?: number; // s03 small gold legal-status dot
+  gapCrackProgress?: number; // s03 offset line showing law vs treatment gap
+  bracketProgress?: number; // s03 thin rust bracket setting a slot apart
+  riskStrikeProgress?: number; // s03 gold dot loses color & gets thin stroke at "protection at risk"
+}> = ({
+  linesProgress,
+  slotProgress,
+  leftDashesProgress = 0,
+  questionProgress = 0,
+  splitRuleProgress = 0,
+  secondRuleProgress = 0,
+  lawDotProgress = 0,
+  gapCrackProgress = 0,
+  bracketProgress = 0,
+  riskStrikeProgress = 0,
+}) => {
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      {/* Blank ruled census rows on the left page (under his left thumb side) */}
+      {linesProgress > 0.01 ? (
+        <g transform="translate(748 756) rotate(-5.5)" opacity={Math.min(1, linesProgress * 1.1)}>
+          {[0, 1, 2, 3, 4].map((i) => {
+            const p = progress(linesProgress, i * 0.14, 0.42);
+            return (
+              <line
+                key={i}
+                x1={0}
+                y1={i * 30}
+                x2={170 * easeOutCubic(p)}
+                y2={i * 30}
+                stroke="rgba(72, 58, 44, 0.55)"
+                strokeWidth={2.2}
+                strokeLinecap="round"
+              />
+            );
+          })}
+          {/* Vertical margin tick strictly inside the left page */}
+          <line
+            x1={46}
+            y1={-4}
+            x2={46}
+            y2={-4 + 144 * easeOutCubic(linesProgress)}
+            stroke="rgba(120, 62, 48, 0.42)"
+            strokeWidth={2}
+          />
+        </g>
+      ) : null}
+
+      {/* Short ink answer dashes on the left page (birthplace/parents beat in s01) */}
+      {leftDashesProgress > 0.01 ? (
+        <g transform="translate(804 750) rotate(-5.5)">
+          <line
+            x1={0}
+            y1={24}
+            x2={92 * easeOutCubic(progress(leftDashesProgress, 0, 0.48))}
+            y2={24}
+            stroke={INK_SOFT}
+            strokeWidth={4.2}
+            strokeLinecap="round"
+          />
+          <line
+            x1={0}
+            y1={54}
+            x2={98 * easeOutCubic(progress(leftDashesProgress, 0.42, 0.58))}
+            y2={54}
+            stroke={INK_SOFT}
+            strokeWidth={4.2}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+
+      {/* Blank answer slot sitting flat on the blank right page just left/above the pen nib */}
+      {slotProgress > 0.01 ? (
+        <g transform="translate(944 734) rotate(3.8)">
+          <rect
+            x={0}
+            y={0}
+            width={168}
+            height={52}
+            rx={7}
+            fill="none"
+            stroke={INK}
+            strokeWidth={3.8}
+            strokeDasharray="10 7"
+            opacity={slotProgress}
+          />
+          {questionProgress > 0.01 ? (
+            <text
+              x={84}
+              y={40}
+              textAnchor="middle"
+              fill={INK}
+              fontFamily={SERIF}
+              fontSize={44}
+              fontWeight={700}
+              opacity={questionProgress}
+            >
+              ?
+            </text>
+          ) : null}
+        </g>
+      ) : null}
+
+      {/* s03 notebook diagram: segregation dividing line & law-vs-treatment gap */}
+      {splitRuleProgress > 0.01 ? (
+        <g transform="translate(740 760) rotate(-5.5)">
+          <line
+            x1={104}
+            y1={-4}
+            x2={104}
+            y2={-4 + 168 * easeOutCubic(splitRuleProgress)}
+            stroke={RUST_ACCENT}
+            strokeWidth={4.2}
+            strokeLinecap="round"
+          />
+          <line
+            x1={18}
+            y1={30}
+            x2={18 + 68 * easeOutCubic(progress(splitRuleProgress, 0.2, 0.8))}
+            y2={30}
+            stroke={INK_SOFT}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+          <line
+            x1={124}
+            y1={30}
+            x2={124 + 68 * easeOutCubic(progress(splitRuleProgress, 0.35, 0.65))}
+            y2={30}
+            stroke={INK_SOFT}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+
+      {secondRuleProgress > 0.01 ? (
+        <g transform="translate(740 760) rotate(-5.5)">
+          <line
+            x1={18}
+            y1={72}
+            x2={18 + 68 * easeOutCubic(progress(secondRuleProgress, 0, 0.6))}
+            y2={72}
+            stroke={INK_SOFT}
+            strokeWidth={3.6}
+            strokeLinecap="round"
+          />
+          <line
+            x1={124}
+            y1={72}
+            x2={124 + 68 * easeOutCubic(progress(secondRuleProgress, 0.25, 0.75))}
+            y2={72}
+            stroke={INK_SOFT}
+            strokeWidth={3.6}
+            strokeLinecap="round"
+          />
+          <line
+            x1={18}
+            y1={116}
+            x2={18 + 68 * easeOutCubic(progress(secondRuleProgress, 0.45, 0.55))}
+            y2={116}
+            stroke={INK_SOFT}
+            strokeWidth={3.6}
+            strokeLinecap="round"
+          />
+          <line
+            x1={124}
+            y1={116}
+            x2={124 + 68 * easeOutCubic(progress(secondRuleProgress, 0.6, 0.4))}
+            y2={116}
+            stroke={INK_SOFT}
+            strokeWidth={3.6}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+
+      {lawDotProgress > 0.01 ? (
+        <g transform="translate(740 760) rotate(-5.5)">
+          <circle
+            cx={158}
+            cy={10}
+            r={11 * easeOutCubic(lawDotProgress)}
+            fill={riskStrikeProgress > 0.35 ? "#8C857D" : GOLD_ACCENT}
+            stroke={INK}
+            strokeWidth={2.2}
+            opacity={lawDotProgress}
+          />
+          {riskStrikeProgress > 0.01 ? (
+            <line
+              x1={143}
+              y1={24}
+              x2={143 + 30 * easeOutCubic(riskStrikeProgress)}
+              y2={24 - 28 * easeOutCubic(riskStrikeProgress)}
+              stroke={RUST_ACCENT}
+              strokeWidth={4.2}
+              strokeLinecap="round"
+            />
+          ) : null}
+        </g>
+      ) : null}
+
+      {gapCrackProgress > 0.01 ? (
+        <g transform="translate(740 760) rotate(-5.5)">
+          <line
+            x1={124}
+            y1={94}
+            x2={124 + 70 * easeOutCubic(gapCrackProgress)}
+            y2={102}
+            stroke={RUST_ACCENT}
+            strokeWidth={3.2}
+            strokeDasharray="7 6"
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+
+      {bracketProgress > 0.01 ? (
+        <g transform="translate(740 760) rotate(-5.5)" opacity={bracketProgress}>
+          <path
+            d="M 118 16 L 200 16 L 200 132 L 118 132"
+            fill="none"
+            stroke={RUST_ACCENT}
+            strokeWidth={3.6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={300}
+            strokeDashoffset={300 * (1 - easeOutCubic(bracketProgress))}
+          />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// =========================================================================
+// Scene 01 — Hook: porch_1930.jpg (17.3s)
+// =========================================================================
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const src30 = mediaSrc("porch_1930.jpg");
+
+  const fElena = at("Elena's");
+  const fCensus = at("census counts");
+  const fWrite = at("write one word");
+  const fBorn = at("born in Texas");
+  const fParents = at("parents");
+  const fWho = at("Who decides");
+
+  // Slow push from census taker's shoulder toward Elena's face
+  const camT = progress(frame, 0, 505);
+  const cam = lerpCam(camT, [1.08, 920, 560], [1.28, 1140, 460]);
+
+  const txLabel = fadeWindow(frame, at("1930") + 4, fWho - 16, 12, 10);
+  const elenaLabel = fadeWindow(frame, fElena, fBorn - 6, 12, 12);
+  const whoLabel = fadeIn(frame, fWho - 6, 12);
+
+  // Story-grounded marks arriving every ~3 s
+  const linesP = progress(frame, fCensus, 48);
+  const slotP = fadeIn(frame, fWrite, 14);
+  const leftDashesP = progress(frame, fBorn, Math.max(24, fParents + 24 - fBorn));
+  const questionP = fadeIn(frame, fWho - 6, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1f1914", overflow: "hidden" }}>
+      <div style={cam}>
+        <Plate src={src30} />
+        <PorchNotebookMarks
+          linesProgress={linesP}
+          slotProgress={slotP}
+          leftDashesProgress={leftDashesP}
+          questionProgress={questionP}
+        />
+      </div>
+
+      <PaperTag
+        text="Texas, 1930"
+        x={122}
+        y={840}
+        opacity={txLabel}
+        fontSize={46}
+        fixedNumber="historical year, not counted"
+      />
+      <PaperTag
+        text="Elena, a made-up person"
+        x={565}
+        y={104}
+        opacity={elenaLabel}
+        fontSize={44}
+        leaderFrom={{ x: 1095, y: 152 }}
+        leaderTo={{ x: 1295, y: 168 }}
+      />
+      <PaperTag text="Who decides?" x={124} y={840} opacity={whoLabel} fontSize={46} />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// Title card (2.4s)
+// =========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =========================================================================
+// Scene 02 — Ledger: ledger.jpg (16.525s)
+// =========================================================================
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const srcLedger = mediaSrc("ledger.jpg");
+
+  const fMadeUp = at("Elena is made up");
+  const fReally = at("really did");
+  const fTen = at("Ten years earlier");
+  const fWhite = at("as white");
+  const fThis = at("This year");
+  const fNewWord = at("new word");
+  const fWrites = at("He writes");
+  const fMex = at("writes Mexican");
+
+  // Push steadily into the single "Race" column
+  const cam = lerpCam(progress(frame, 0, 490), [1.62, 1265, 420], [1.96, 1265, 392]);
+
+  const headerReveal = progress(frame, 10, 26);
+  const row1920Slot = fadeIn(frame, fMadeUp, 18);
+  const row1930Slot = fadeIn(frame, Math.max(fMadeUp + 55, fThis), 16);
+  // Subtle light warm-in on "really did"
+  const sunShift = progress(frame, fReally, 55);
+  // "1920: white" appears faintly at "Ten years earlier", darkens crisply on "as white"
+  const row1920Text = progress(frame, fTen, 30);
+  const row1920Op = lerp(0.56, 1, fadeIn(frame, fWhite, 16));
+  const highlight1930 = fadeIn(frame, fNewWord, 14);
+  const row1930Text = progress(frame, Math.max(fWrites + 6, fMex - 4), 22);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#2e2318", overflow: "hidden" }}>
+      <div style={cam}>
+        <Plate src={srcLedger} />
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse 900px 640px at 66% 36%, rgba(255, 238, 198, 0.14), rgba(255, 238, 198, 0) 72%)",
+            opacity: sunShift,
+            pointerEvents: "none",
+          }}
+        />
+        <LedgerRaceColumn
+          headerReveal={headerReveal}
+          row1920Slot={row1920Slot}
+          row1920Text={row1920Text}
+          row1920Opacity={row1920Op}
+          row1930Slot={row1930Slot}
+          row1930Text={row1930Text}
+          highlight1930={highlight1930}
+          uid="s02"
+        />
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// Scene 03 — Back to porch_1930.jpg: segregation & law (21.875s)
+// =========================================================================
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const srcLedger = mediaSrc("ledger.jpg");
+  const src30 = mediaSrc("porch_1930.jpg");
+
+  const fUnjust = at("unjust laws");
+  const fTrains = at("on trains");
+  const fSeg = at("segregation");
+  const fLaw = at("counted as white");
+  const fTreated = at("weren't treated");
+  const fLabel = at("label that set them apart");
+  const fRisk = at("protection at risk");
+
+  // Smooth cross-fade from s02 ledger ending frame back into porch_1930.jpg
+  const crossIn = easeInOutCubic(progress(frame, 0, 18));
+  // Slow push on Elena while keeping the quiet left side clear for the Race column & labels
+  const porchCam = lerpCam(progress(frame, 0, 650), [1.12, 1080, 500], [1.30, 1260, 440]);
+
+  // Race column card stays in the bottom-left corner holding "1930: Mexican"
+  const raceCardOp = fadeIn(frame, 14, 14);
+  const raceCardBorder = progress(frame, fLabel - 6, 24);
+  const detachP = progress(frame, fLabel - 4, 26);
+  const riskP = progress(frame, fRisk - 6, 24);
+
+  // Three short labels ONE AFTER THE OTHER; previous leaves completely before next arrives (no overlap)
+  const label1Op = fadeWindow(frame, fUnjust, fLaw - 14, 12, 10);
+  const label2Op = fadeWindow(frame, fLaw - 2, fTreated - 14, 12, 10);
+  const label3Op = fadeIn(frame, fTreated - 2, 12);
+
+  // Gentle cloud shadow ONLY over the distant Texas yard/window (never Elena, never census taker)
+  const yardShadeBase = progress(frame, fTrains, 55);
+  const yardShadeDeep = progress(frame, fSeg, 50);
+  const yardShadeRisk = progress(frame, fRisk - 8, 28);
+  const yardCloudOpacity = Math.min(
+    1,
+    yardShadeBase * 0.40 + yardShadeDeep * 0.36 + yardShadeRisk * 0.24
+  );
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1f1914", overflow: "hidden" }}>
+      {/* Outgoing ledger tail for seamless dissolve */}
+      {crossIn < 0.999 ? (
+        <div style={{ ...cameraStyle(1.96, 1265, 392), opacity: 1 - crossIn }}>
+          <Plate src={srcLedger} />
+          <LedgerRaceColumn
+            headerReveal={1}
+            row1920Slot={1}
+            row1920Text={1}
+            row1930Slot={1}
+            row1930Text={1}
+            uid="s03-out"
+          />
+        </div>
+      ) : null}
+
+      {/* porch_1930 — clean painted book (no lines, dots, or strokes drawn in it) */}
+      <div style={{ ...porchCam, opacity: crossIn }}>
+        <Plate src={src30} />
+        {/* Seamless feathered shadow strictly inside the distant oak/barn/window background (zero edge seam, clear of people) */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 575,
+            top: 0,
+            width: 580,
+            height: 560,
+            background:
+              "radial-gradient(ellipse 46% 46% at 50% 44%, rgba(22, 28, 38, 0.30) 0%, rgba(22, 28, 38, 0.14) 55%, rgba(22, 28, 38, 0) 96%)",
+            opacity: yardCloudOpacity,
+            pointerEvents: "none",
+          }}
+        />
+      </div>
+
+      {/* Sequential labels sitting clearly above the Race column card in the quiet bottom-left */}
+      <PaperTag
+        text="Unjust laws kept Black and white people apart"
+        x={108}
+        y={524}
+        maxWidth={560}
+        opacity={label1Op}
+        fontSize={44}
+      />
+      <PaperTag text="White in law" x={108} y={598} opacity={label2Op} fontSize={46} />
+      <PaperTag
+        text="Often not treated that way"
+        x={108}
+        y={598}
+        opacity={label3Op}
+        fontSize={44}
+      />
+
+      {/* Same "Race" column card holding "1930: Mexican" */}
+      <RaceColumnCard
+        x={108}
+        y={748}
+        width={420}
+        opacity={raceCardOp}
+        borderAccent={raceCardBorder}
+        detachProgress={detachP}
+        riskProgress={riskP}
+        headerFontSize={40}
+        fontSize={42}
+        rows={[{ text: "1930: Mexican", fixedNumber: "census year, not counted" }]}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// Scene 04 — Frank Galvan's law office at night: galvan.jpg (21.925s)
+// =========================================================================
+/** Subtle painted-style stacked cream envelopes added atop the painted pile on Galvan's desk. */
+const ExtraEnvelope: React.FC<{ index: number; progressVal: number; opacity: number }> = ({
+  index,
+  progressVal,
+  opacity,
+}) => {
+  if (progressVal <= 0.01) return null;
+  const e = easeOutCubic(progressVal);
+  // Subtle alternating tilt and stack climb matching the painted envelope top at (1255,725)-(1590,730)
+  const dy = (1 - e) * -58 - index * 14.5;
+  const dx = ((index % 3) - 1) * 5;
+  const rot = ((index % 5) - 2) * 1.1;
+  return (
+    <g
+      transform={`translate(${dx - 5} ${dy - 2}) rotate(${rot} 1420 726)`}
+      opacity={opacity}
+    >
+      <polygon
+        points="1256,722 1418,682 1588,728 1435,770"
+        fill="#F0E1C6"
+        stroke="#4A3A2B"
+        strokeWidth={2.2}
+        strokeLinejoin="round"
+      />
+      <polyline
+        points="1256,722 1424,736 1588,728"
+        fill="none"
+        stroke="#6B5540"
+        strokeWidth={1.6}
+        opacity={0.72}
+      />
+      <polygon
+        points="1256,722 1435,770 1435,783 1256,735"
+        fill="#D6C2A0"
+        stroke="#4A3A2B"
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+      />
+      <polygon
+        points="1435,770 1588,728 1588,741 1435,783"
+        fill="#E3D0AF"
+        stroke="#4A3A2B"
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const src30 = mediaSrc("porch_1930.jpg");
+  const srcGalvan = mediaSrc("galvan.jpg");
+
+  const fStop = at("stop counting");
+  const fBirth = at("birth");
+  const fLawyer = at("lawyer");
+  const fMex = at("Mexican");
+  const fMany = at("Many others protested");
+  const fWeeks = at("Within weeks");
+  const fReversed = at("reversed");
+
+  const crossIn = easeInOutCubic(progress(frame, 0, 20));
+  const oldLabelExit = fadeOut(frame, 0, 14);
+  const cam = lerpCam(progress(frame, 0, 650), [1.08, 960, 560], [1.34, 1120, 665]);
+
+  const elPasoLabel = fadeWindow(frame, 18, fWeeks + 10, 12, 14);
+  const galvanLabel = fadeIn(frame, fLawyer, 12);
+
+  // Handwritten letter lines under Galvan's fountain pen
+  const letter1 = progress(frame, fStop, 48);
+  const letter2 = progress(frame, fBirth, 48);
+
+  // Six extra protest envelopes landing atop the painted stack (unnumbered: no "+1..+6" badge)
+  const envStartFrames = [fMex, fMex + 22, fMex + 44, fMany, fMany + 18, fMany + 36];
+  const envItems = envStartFrames.map((sf, idx) => {
+    const pv = progress(frame, sf, 18);
+    const op = Math.min(1, pv * 1.5);
+    return { idx, pv, op };
+  });
+
+  // Reversal ink arc drawn on his letter page when Washington reverses the change
+  const revArc = progress(frame, fReversed - 8, 28);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#14161a", overflow: "hidden" }}>
+      {crossIn < 0.999 ? (
+        <div style={{ ...cameraStyle(1.30, 1260, 440), opacity: 1 - crossIn }}>
+          <Plate src={src30} />
+        </div>
+      ) : null}
+
+      <div style={{ ...cam, opacity: crossIn }}>
+        <Plate src={srcGalvan} />
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Handwritten ink strokes appearing directly on the blank letter paper beside/below his pen nib */}
+          <g transform="translate(868 912) rotate(-5)">
+            {[0, 1, 2].map((i) => {
+              const p = progress(letter1, i * 0.25, 0.5);
+              return (
+                <line
+                  key={`a${i}`}
+                  x1={0}
+                  y1={i * 20}
+                  x2={(225 - i * 24) * easeOutCubic(p)}
+                  y2={i * 20}
+                  stroke={INK_SOFT}
+                  strokeWidth={2.8}
+                  strokeLinecap="round"
+                  opacity={0.78}
+                />
+              );
+            })}
+            {[0, 1, 2].map((i) => {
+              const p = progress(letter2, i * 0.25, 0.5);
+              return (
+                <line
+                  key={`b${i}`}
+                  x1={8}
+                  y1={70 + i * 20}
+                  x2={8 + (245 - i * 38) * easeOutCubic(p)}
+                  y2={70 + i * 20}
+                  stroke={INK_SOFT}
+                  strokeWidth={2.8}
+                  strokeLinecap="round"
+                  opacity={0.76}
+                />
+              );
+            })}
+            {revArc > 0.01 ? (
+              <g opacity={revArc}>
+                <path
+                  d="M 212 96 C 260 54, 308 54, 336 82"
+                  fill="none"
+                  stroke={GOLD_ACCENT}
+                  strokeWidth={4.2}
+                  strokeLinecap="round"
+                  strokeDasharray={190}
+                  strokeDashoffset={190 * (1 - easeOutCubic(revArc))}
+                />
+                <path
+                  d="M 322 81 L 339 85 L 333 68"
+                  fill="none"
+                  stroke={GOLD_ACCENT}
+                  strokeWidth={4.2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity={progress(revArc, 0.6, 0.4)}
+                />
+              </g>
+            ) : null}
+          </g>
+
+          {/* Growing pile of protest envelopes */}
+          {envItems.map((item) => (
+            <ExtraEnvelope
+              key={item.idx}
+              index={item.idx}
+              progressVal={item.pv}
+              opacity={item.op}
+            />
+          ))}
+        </svg>
+      </div>
+
+      {/* Labels placed strictly on quiet window / lower-left desk, clear of top-right Hex and pen */}
+      <PaperTag
+        text="El Paso, 1936"
+        x={1126}
+        y={130}
+        opacity={elPasoLabel}
+        fontSize={46}
+        fixedNumber="historical year, not counted"
+      />
+      <PaperTag text="Frank Galvan, lawyer" x={116} y={880} opacity={galvanLabel} fontSize={44} />
+
+      {/* Gentle exit of s03's closing label & Race card */}
+      <PaperTag
+        text="Often not treated that way"
+        x={108}
+        y={598}
+        opacity={oldLabelExit}
+        fontSize={44}
+      />
+      <RaceColumnCard
+        x={108}
+        y={748}
+        width={420}
+        opacity={oldLabelExit}
+        borderAccent={1}
+        detachProgress={1}
+        riskProgress={1}
+        headerFontSize={40}
+        fontSize={42}
+        rows={[{ text: "1930: Mexican", fixedNumber: "census year, not counted" }]}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// Scene 05 — Same porch, 10 years later: porch_1940.jpg (11.7s)
+// =========================================================================
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const srcGalvan = mediaSrc("galvan.jpg");
+  const src40 = mediaSrc("porch_1940.jpg");
+
+  const fCensus = at("came around again");
+  const fSame = at("same porch");
+  const fWrite = at("What does he write");
+
+  const crossIn = easeInOutCubic(progress(frame, 0, 22));
+  const cam = lerpCam(progress(frame, 0, 350), [1.08, 940, 540], [1.22, 1080, 540]);
+
+  const tx1940Label = fadeWindow(frame, fCensus, fWrite - 4, 12, 14);
+  const whatLabel = fadeIn(frame, fWrite, 12);
+
+  const linesP = progress(frame, fSame, 40);
+  const slotP = fadeIn(frame, fWrite, 14);
+  const questionP = fadeIn(frame, fWrite + 6, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1f1914", overflow: "hidden" }}>
+      {crossIn < 0.999 ? (
+        <div style={{ ...cameraStyle(1.34, 1120, 665), opacity: 1 - crossIn }}>
+          <Plate src={srcGalvan} />
+        </div>
+      ) : null}
+
+      <div style={{ ...cam, opacity: crossIn }}>
+        <Plate src={src40} />
+        <PorchNotebookMarks
+          linesProgress={linesP}
+          slotProgress={slotP}
+          questionProgress={questionP}
+        />
+      </div>
+
+      <PaperTag
+        text="Texas, 1940"
+        x={122}
+        y={840}
+        opacity={tx1940Label}
+        fontSize={46}
+        fixedNumber="census year, not counted"
+      />
+      <PaperTag text="What does he write?" x={122} y={840} opacity={whatLabel} fontSize={46} />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// Scene 06 — Silent hold: porch_1940.jpg (5.0s)
+// =========================================================================
+const s06_hold: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const src40 = mediaSrc("porch_1940.jpg");
+
+  // Exact match to end of s05 so there is zero jump!
+  const cam = cameraStyle(1.22, 1080, 540);
+  // Very subtle warm sunlit leaf-dapple breeze in the distant oak yard ONLY
+  const sway = Math.sin(frame / 18) * 10;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1f1914", overflow: "hidden" }}>
+      <div style={cam}>
+        <Plate src={src40} />
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 610 + sway,
+            top: 40,
+            width: 310,
+            height: 260,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(ellipse at center, rgba(28, 38, 22, 0.14), rgba(28, 38, 22, 0) 70%)",
+            pointerEvents: "none",
+          }}
+        />
+        <PorchNotebookMarks linesProgress={1} slotProgress={1} questionProgress={1} />
+      </div>
+
+      <PaperTag text="What does he write?" x={122} y={840} opacity={1} fontSize={46} />
+      <CountdownRing
+        durationSec={5}
+        color="#F8F0DF"
+        trackColor="rgba(35, 28, 22, 0.42)"
+        outerAccentColor="rgba(35, 28, 22, 0.52)"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// Scene 07 — Reveal "white" in ledger.jpg, then pull back street_1940.jpg (16.55s)
+// =========================================================================
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const src40 = mediaSrc("porch_1940.jpg");
+  const srcLedger = mediaSrc("ledger.jpg");
+  const srcStreet = mediaSrc("street_1940.jpg");
+
+  const fGone = at("gone from the list");
+  const fTold = at("told to write white");
+  const fWhole = at("whole group");
+  const fVanished = at("vanished");
+
+  // Full-frame soft cross-fade from porch_1940 into ledger.jpg (no inset!)
+  const ledgerIn = easeInOutCubic(progress(frame, 0, 14));
+  const streetIn = easeInOutCubic(progress(frame, fWhole, 24));
+
+  const ledgerCamT = progress(frame, 0, fWhole);
+  const ledgerCamE = easeInOutCubic(ledgerCamT);
+  const ledgerFy = lerp(420, 456, ledgerCamE);
+  const ledgerCam = cameraStyle(1.96, 1265, ledgerFy);
+  // Screen y of the "1930: Mexican" row center so the note's leader tracks cleanly outside the column border
+  const row1930ScreenY = Math.round(406.5 * 1.96 + (540 - ledgerFy * 1.96));
+
+  // Slow pull back on street_1940 revealing Elena and all her neighbors
+  const streetCam = lerpCam(
+    progress(frame, fWhole, 496 - fWhole),
+    [1.46, 520, 490],
+    [1.07, 960, 540]
+  );
+
+  const row1940Text = progress(frame, 6, 20);
+  const underline1940 = progress(frame, fTold, 26);
+  const goneNoteOp = fadeIn(frame, fGone, 14) * (1 - streetIn);
+  const tag1940 = fadeIn(frame, fVanished - 8, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#2e2318", overflow: "hidden" }}>
+      {/* Outgoing porch_1940 */}
+      {ledgerIn < 0.999 ? (
+        <div style={{ ...cameraStyle(1.22, 1080, 540), opacity: 1 - ledgerIn }}>
+          <Plate src={src40} />
+        </div>
+      ) : null}
+
+      {/* Full-frame ledger.jpg — no red strike through "1930: Mexican", no dot beside "1940: white" */}
+      {streetIn < 0.999 ? (
+        <div style={{ ...ledgerCam, opacity: ledgerIn * (1 - streetIn) }}>
+          <Plate src={srcLedger} />
+          <LedgerRaceColumn
+            headerReveal={1}
+            row1920Slot={1}
+            row1920Text={1}
+            row1930Slot={1}
+            row1930Text={1}
+            row1940Slot={1}
+            row1940Text={row1940Text}
+            row1940Underline={underline1940}
+            uid="s07"
+          />
+        </div>
+      ) : null}
+
+      {/* street_1940.jpg pull back */}
+      {streetIn > 0.001 ? (
+        <div style={{ ...streetCam, opacity: streetIn }}>
+          <Plate src={srcStreet} />
+        </div>
+      ) : null}
+
+      {/* Small paper note beside "1930: Mexican" when the voice says it is gone from the list */}
+      <PaperTag
+        text={`"Mexican" gone from the 1940 list`}
+        x={1346}
+        y={row1930ScreenY - 68}
+        maxWidth={462}
+        opacity={goneNoteOp}
+        fontSize={42}
+        leaderFrom={{ x: 1346, y: row1930ScreenY }}
+        leaderTo={{ x: 1296, y: row1930ScreenY }}
+        accentDot={RUST_ACCENT}
+        fixedNumber="census year, not counted"
+      />
+
+      <PaperTag
+        text="1940: white"
+        x={1350}
+        y={142}
+        opacity={tag1940}
+        fontSize={46}
+        fixedNumber="census year, not counted"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// Scene 08 — 1980: Elena answers for herself (porch_1980.jpg, 20.975s)
+// =========================================================================
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const srcStreet = mediaSrc("street_1940.jpg");
+  const src80 = mediaSrc("porch_1980.jpg");
+
+  const fChoose = at("choose their own race");
+  const fSeparate = at("separate question");
+  const fOne = at("One of the answers");
+  const fRace = at("one answer");
+  const fAnother = at("another");
+
+  const crossIn = easeInOutCubic(progress(frame, 0, 22));
+  // Keep left yard/porch area wide open for the Race column + separate Hispanic origin box
+  const cam = lerpCam(progress(frame, 0, 625), [1.08, 980, 540], [1.20, 1080, 510]);
+
+  const cardOp = fadeIn(frame, 18, 16);
+  const row1980Op = fadeIn(frame, fChoose - 4, 14);
+  const hispanicBoxOp = fadeIn(frame, fSeparate - 4, 14);
+  const line1 = progress(frame, fChoose, 32);
+  const line2 = progress(frame, fSeparate, 34);
+  const check2 = fadeIn(frame, fOne, 14);
+  const box1 = fadeIn(frame, fRace, 16);
+  const box2 = fadeIn(frame, fAnother, 16);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1f1914", overflow: "hidden" }}>
+      {crossIn < 0.999 ? (
+        <div style={{ ...cameraStyle(1.07, 960, 540), opacity: 1 - crossIn }}>
+          <Plate src={srcStreet} />
+        </div>
+      ) : null}
+
+      <div style={{ ...cam, opacity: crossIn }}>
+        <Plate src={src80} />
+        {/* Delicate ink form marks directly on Elena's sheet on the porch table */}
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <g transform="translate(1174 598) rotate(3) skewX(-28)">
+            {/* First question line (race) */}
+            <line
+              x1={14}
+              y1={6}
+              x2={14 + 62 * easeOutCubic(line1)}
+              y2={6}
+              stroke={INK_SOFT}
+              strokeWidth={2}
+              strokeLinecap="round"
+            />
+            {box1 > 0.01 ? (
+              <rect
+                x={0}
+                y={1}
+                width={9}
+                height={9}
+                rx={1.5}
+                fill={GOLD_ACCENT}
+                stroke={INK}
+                strokeWidth={1.5}
+                opacity={box1}
+              />
+            ) : null}
+
+            {/* Separate second question line (Hispanic origin) */}
+            <line
+              x1={14}
+              y1={20}
+              x2={14 + 62 * easeOutCubic(line2)}
+              y2={20}
+              stroke={INK_SOFT}
+              strokeWidth={2}
+              strokeLinecap="round"
+            />
+            {box2 > 0.01 ? (
+              <rect
+                x={0}
+                y={15}
+                width={9}
+                height={9}
+                rx={1.5}
+                fill="none"
+                stroke={INK}
+                strokeWidth={1.6}
+                opacity={box2}
+              />
+            ) : null}
+            {check2 > 0.01 ? (
+              <circle cx={4.5} cy={19.5} r={2.8 * easeOutCubic(check2)} fill={RUST_ACCENT} />
+            ) : null}
+          </g>
+        </svg>
+      </div>
+
+      {/* Sound-off picture part 1: the same "Race" column beside old Elena */}
+      <RaceColumnCard
+        x={104}
+        y={94}
+        width={484}
+        opacity={cardOp}
+        headerFontSize={40}
+        fontSize={38}
+        rows={[
+          { text: "1920: white", muted: true, fixedNumber: "census year, not counted" },
+          { text: "1930: Mexican", muted: true, fixedNumber: "census year, not counted" },
+          { text: "1940: white", muted: true, fixedNumber: "census year, not counted" },
+          {
+            text: "1980: her own answer",
+            opacity: row1980Op,
+            emphasis: true,
+            fixedNumber: "census year, not counted",
+          },
+        ]}
+      />
+
+      {/* Separate box below for the separate Hispanic origin question */}
+      <PaperTag
+        text={"Hispanic origin:\nher own answer"}
+        x={104}
+        y={442}
+        maxWidth={484}
+        textAlign="center"
+        opacity={hispanicBoxOp}
+        fontSize={40}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// Scene 09 — Slow cross-fades on one spot: 1930 -> 1940 -> 1980 (14.575s)
+// =========================================================================
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const src30 = mediaSrc("porch_1930.jpg");
+  const src40 = mediaSrc("porch_1940.jpg");
+  const src80 = mediaSrc("porch_1980.jpg");
+
+  const fBoxes = at("People make the boxes");
+  const fChart = at("chart says");
+  const fLives = at("Did people's lives change");
+  const fOrBoxes = at("Or did the boxes");
+
+  // Seamless opening dissolve from s08 end (1980) back to start of loop (1930)
+  const enter30 = easeInOutCubic(progress(frame, 0, 22));
+  const oldS08Exit = fadeOut(frame, 0, 14);
+  const fadeTo40 = easeInOutCubic(progress(frame, fBoxes, 40));
+  const fadeTo80 = easeInOutCubic(progress(frame, fChart, 42));
+
+  // Matched porch framing (keeps porch/window centered cleanly across all three decades)
+  const cam30 = cameraStyle(1.09, 1020, 500);
+  const cam40 = cameraStyle(1.09, 1020, 500);
+  const cam80 = cameraStyle(1.22, 1180, 460);
+
+  const livesOp = fadeIn(frame, fLives - 4, 12);
+  const orBoxesOp = fadeIn(frame, fOrBoxes - 4, 12);
+
+  // Sound-off picture part 2: four side-by-side paper cards with "Same woman" over them, lit together
+  const cardsStart = fChart + 18;
+  const sameWomanOp = fadeIn(frame, cardsStart, 14);
+  const card1Op = fadeIn(frame, cardsStart + 4, 14);
+  const card2Op = fadeIn(frame, cardsStart + 12, 14);
+  const card3Op = fadeIn(frame, cardsStart + 20, 14);
+  const card4Op = fadeIn(frame, cardsStart + 28, 14);
+  const answerOps = [card1Op, card2Op, card3Op, card4Op];
+  const answerCount = answerOps.filter((o) => o >= 0.5).length;
+  if (answerCount < 0 || answerCount > 4) {
+    throw new Error(`Invalid answers counter value: ${answerCount}`);
+  }
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1f1914", overflow: "hidden" }}>
+      {/* Outgoing tail of s08 */}
+      {enter30 < 0.999 ? (
+        <div style={{ ...cameraStyle(1.20, 1080, 510), opacity: 1 - enter30 }}>
+          <Plate src={src80} />
+        </div>
+      ) : null}
+
+      {/* Gentle exit of s08's Race column + separate Hispanic origin box */}
+      {oldS08Exit > 0.005 ? (
+        <>
+          <RaceColumnCard
+            x={104}
+            y={94}
+            width={484}
+            opacity={oldS08Exit}
+            headerFontSize={40}
+            fontSize={38}
+            rows={[
+              { text: "1920: white", muted: true, fixedNumber: "census year, not counted" },
+              { text: "1930: Mexican", muted: true, fixedNumber: "census year, not counted" },
+              { text: "1940: white", muted: true, fixedNumber: "census year, not counted" },
+              {
+                text: "1980: her own answer",
+                emphasis: true,
+                fixedNumber: "census year, not counted",
+              },
+            ]}
+          />
+          <PaperTag
+            text={"Hispanic origin:\nher own answer"}
+            x={104}
+            y={442}
+            maxWidth={484}
+            textAlign="center"
+            opacity={oldS08Exit}
+            fontSize={40}
+          />
+        </>
+      ) : null}
+
+      {/* 1930 */}
+      {fadeTo40 < 0.999 ? (
+        <div style={{ ...cam30, opacity: enter30 * (1 - fadeTo40) }}>
+          <Plate src={src30} />
+        </div>
+      ) : null}
+
+      {/* 1940 */}
+      {fadeTo40 > 0.001 && fadeTo80 < 0.999 ? (
+        <div style={{ ...cam40, opacity: fadeTo40 * (1 - fadeTo80) }}>
+          <Plate src={src40} />
+        </div>
+      ) : null}
+
+      {/* 1980 */}
+      {fadeTo80 > 0.001 ? (
+        <div style={{ ...cam80, opacity: fadeTo80 }}>
+          <Plate src={src80} />
+        </div>
+      ) : null}
+
+      <PaperTag text="Did lives change?" x={108} y={114} opacity={livesOp} fontSize={46} />
+      <PaperTag text="Or did the boxes?" x={108} y={218} opacity={orBoxesOp} fontSize={46} />
+
+      {/* Four answers side by side with "Same woman" + answer counter centered above them */}
+      {sameWomanOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 896,
+            top: 762,
+            transform: "translateX(-50%)",
+            padding: "12px 26px",
+            backgroundColor: "rgba(244, 232, 209, 0.96)",
+            border: `2px solid ${PAPER_EDGE}`,
+            borderRadius: 12,
+            boxShadow: "0 5px 18px rgba(24, 18, 12, 0.28)",
+            color: INK,
+            fontFamily: SERIF,
+            fontSize: 44,
+            lineHeight: 1.18,
+            fontWeight: 700,
+            textAlign: "center",
+            opacity: sameWomanOp,
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+          }}
+        >
+          Same woman
+        </div>
+      ) : null}
+      {card1Op > 0.005 ? (
+        <div
+          data-safe-check="true"
+          data-counter="answers"
+          style={{
+            position: "absolute",
+            left: 1126,
+            top: 762,
+            minWidth: 74,
+            padding: "12px 20px",
+            backgroundColor: "rgba(244, 232, 209, 0.96)",
+            border: `2px solid ${RUST_ACCENT}`,
+            borderRadius: 12,
+            boxShadow: "0 5px 18px rgba(24, 18, 12, 0.28)",
+            color: INK,
+            fontFamily: SERIF,
+            fontSize: 44,
+            lineHeight: 1.18,
+            fontWeight: 700,
+            textAlign: "center",
+            opacity: card1Op,
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+            boxSizing: "border-box",
+          }}
+        >
+          {answerCount}
+        </div>
+      ) : null}
+      <AnswerCard
+        text="1920: white"
+        x={132}
+        y={860}
+        width={390}
+        height={138}
+        opacity={card1Op}
+        fontSize={42}
+        fixedNumber="census year, not counted"
+        counted="answers"
+      />
+      <AnswerCard
+        text="1930: Mexican"
+        x={554}
+        y={860}
+        width={390}
+        height={138}
+        opacity={card2Op}
+        fontSize={42}
+        fixedNumber="census year, not counted"
+        counted="answers"
+      />
+      <AnswerCard
+        text="1940: white"
+        x={976}
+        y={860}
+        width={390}
+        height={138}
+        opacity={card3Op}
+        fontSize={42}
+        fixedNumber="census year, not counted"
+        counted="answers"
+      />
+      <AnswerCard
+        text={"1980:\nher own answer"}
+        x={1398}
+        y={860}
+        width={390}
+        height={138}
+        opacity={card4Op}
+        fontSize={40}
+        fixedNumber="census year, not counted"
+        counted="answers"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// Scene 10 — Quiet close: porch_1980.jpg (no labels!) (10.775s)
+// =========================================================================
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const src30 = mediaSrc("porch_1930.jpg");
+  const src80 = mediaSrc("porch_1980.jpg");
+
+  const fStranger = at("stranger with a pen");
+  const fNowElena = at("Now it's Elena");
+  const fDraws = at("draws the boxes");
+
+  // Labels fade gently off s09 end at opening of s10
+  const oldLabelFade = fadeOut(frame, 0, 14);
+
+  // Brief quiet memory dissolve to the 1930 census taker's hand on "stranger with a pen"
+  const memIn = easeInOutCubic(progress(frame, fStranger - 4, 24));
+  const memOut = easeInOutCubic(progress(frame, fNowElena - 18, 28));
+  const memAlpha = memIn * (1 - memOut) * 0.94;
+
+  // Settle softly onto Elena at the table in golden afternoon light
+  const cam80 = lerpCam(progress(frame, 0, 320), [1.22, 1180, 460], [1.28, 1210, 465]);
+  const cam30 = cameraStyle(1.38, 1020, 740);
+  const drawBox = fadeIn(frame, fDraws - 4, 18);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1f1914", overflow: "hidden" }}>
+      <div style={cam80}>
+        <Plate src={src80} />
+        {drawBox > 0.01 ? (
+          <svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <polygon
+              points="1136,605 1236,592 1288,610 1192,626"
+              fill="none"
+              stroke={INK}
+              strokeWidth={3.8}
+              strokeDasharray="9 7"
+              strokeLinejoin="round"
+              opacity={drawBox * 0.86}
+            />
+          </svg>
+        ) : null}
+      </div>
+
+      {memAlpha > 0.005 ? (
+        <div style={{ ...cam30, opacity: memAlpha }}>
+          <Plate src={src30} />
+        </div>
+      ) : null}
+
+      {/* Gentle exit of previous scene's tags and four cards (no new labels in s10!) */}
+      <PaperTag text="Did lives change?" x={108} y={114} opacity={oldLabelFade} fontSize={46} />
+      <PaperTag text="Or did the boxes?" x={108} y={218} opacity={oldLabelFade} fontSize={46} />
+      {oldLabelFade > 0.005 ? (
+        <>
+          <div
+            data-safe-check="true"
+            style={{
+              position: "absolute",
+              left: 896,
+              top: 762,
+              transform: "translateX(-50%)",
+              padding: "12px 26px",
+              backgroundColor: "rgba(244, 232, 209, 0.96)",
+              border: `2px solid ${PAPER_EDGE}`,
+              borderRadius: 12,
+              boxShadow: "0 5px 18px rgba(24, 18, 12, 0.28)",
+              color: INK,
+              fontFamily: SERIF,
+              fontSize: 44,
+              lineHeight: 1.18,
+              fontWeight: 700,
+              textAlign: "center",
+              opacity: oldLabelFade,
+              whiteSpace: "nowrap",
+              pointerEvents: "none",
+            }}
+          >
+            Same woman
+          </div>
+          <div
+            data-safe-check="true"
+            data-counter="answers"
+            style={{
+              position: "absolute",
+              left: 1126,
+              top: 762,
+              minWidth: 74,
+              padding: "12px 20px",
+              backgroundColor: "rgba(244, 232, 209, 0.96)",
+              border: `2px solid ${RUST_ACCENT}`,
+              borderRadius: 12,
+              boxShadow: "0 5px 18px rgba(24, 18, 12, 0.28)",
+              color: INK,
+              fontFamily: SERIF,
+              fontSize: 44,
+              lineHeight: 1.18,
+              fontWeight: 700,
+              textAlign: "center",
+              opacity: oldLabelFade,
+              whiteSpace: "nowrap",
+              pointerEvents: "none",
+              boxSizing: "border-box",
+            }}
+          >
+            {4}
+          </div>
+        </>
+      ) : null}
+      <AnswerCard
+        text="1920: white"
+        x={132}
+        y={860}
+        width={390}
+        height={138}
+        opacity={oldLabelFade}
+        fontSize={42}
+        fixedNumber="census year, not counted"
+        counted="answers"
+      />
+      <AnswerCard
+        text="1930: Mexican"
+        x={554}
+        y={860}
+        width={390}
+        height={138}
+        opacity={oldLabelFade}
+        fontSize={42}
+        fixedNumber="census year, not counted"
+        counted="answers"
+      />
+      <AnswerCard
+        text="1940: white"
+        x={976}
+        y={860}
+        width={390}
+        height={138}
+        opacity={oldLabelFade}
+        fontSize={42}
+        fixedNumber="census year, not counted"
+        counted="answers"
+      />
+      <AnswerCard
+        text={"1980:\nher own answer"}
+        x={1398}
+        y={860}
+        width={390}
+        height={138}
+        opacity={oldLabelFade}
+        fontSize={40}
+        fixedNumber="census year, not counted"
+        counted="answers"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// End card (3.9s)
+// =========================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
