@@ -1,0 +1,4350 @@
+// ===== common.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+// ---------------------------------------------------------------------------
+// Palette — one color, one meaning, for the whole film
+// ---------------------------------------------------------------------------
+export const PAL = {
+  // DNA (indigo — never leaves nucleus)
+  dnaRibbon: "#2C4B73",
+  dnaTile: "#406798",
+  dnaTileHi: "#517DB4",
+  dnaOtherRibbon: "#485B75",
+  dnaOtherTile: "#5A6E88",
+  // mRNA (teal — the hero the viewer follows)
+  rnaRibbon: "#2E7D68",
+  rnaTile: "#469E85",
+  rnaTileHi: "#57B99D",
+  // Helper molecule (lilac)
+  helperFill: "#EFE4F7",
+  helperStroke: "#B99BD1",
+  helperTooth: "#DECBE9",
+  // Ivory highlights, pairing dashes, brackets, clean light ink
+  ivory: "#FFF6DC",
+  ivorySoft: "rgba(255, 246, 220, 0.72)",
+  ivoryFaint: "rgba(255, 246, 220, 0.25)",
+  // Warm gold glow when ribosome snaps a peptide bond
+  goldGlow: "#FFE29A",
+  // Peptide bond / dark ink
+  inkDark: "#2F282C",
+  inkCell: "#243038",
+  inkPlum: "#FFF6DC",
+  // Amino acids — one color + one shape per amino acid across the film
+  met: "#C96A4B", // terracotta circle
+  glu: "#E4A663", // apricot rounded square
+  phe: "#C95D84", // rose-magenta hexagon
+  val: "#5BAED1", // sky-cyan circle
+  // Stop tag
+  stop: "#A8423F",
+  // Lighting pools for RBC in s11
+  warmPool: "#F7ECD4",
+  coolPool: "#C8D8E6",
+  // Quiet translucent backings where needed on busy ground
+  creamPill: "rgba(255, 246, 220, 0.94)",
+  creamStroke: "rgba(47, 40, 44, 0.26)",
+  darkPill: "rgba(38, 30, 36, 0.78)",
+} as const;
+
+export const SANS =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+// ---------------------------------------------------------------------------
+// Measured cell.jpg geometry (1920 x 1080)
+// ---------------------------------------------------------------------------
+export const CELL = {
+  nucCx: 609,
+  nucCy: 541,
+  nucRxInner: 448,
+  nucRyInner: 350,
+  nucRxOuter: 482,
+  nucRyOuter: 394,
+  // 3 o'clock nuclear pore gap between lilac segments
+  poreX: 1078,
+  poreY: 541,
+  poreHalfH: 22,
+  // Main ribosome position in the sage cell fluid (right side)
+  riboX: 1495,
+  riboY: 552,
+} as const;
+
+// ---------------------------------------------------------------------------
+// Exact sequences + compile/runtime biological invariant assertions
+// ---------------------------------------------------------------------------
+export const DNA_TEMPLATE_CODONS = ["TAC", "CTC", "CTT", "AAA", "ACT"] as const;
+export const DNA_OTHER_CODONS = ["ATG", "GAG", "GAA", "TTT", "TGA"] as const;
+export const MRNA_CODONS = ["AUG", "GAG", "GAA", "UUU", "UGA"] as const;
+export const NEW_TEMPLATE_CODONS = ["TAC", "CAC", "CTT", "AAA", "ACT"] as const;
+export const NEW_MRNA_CODONS = ["AUG", "GUG", "GAA", "UUU", "UGA"] as const;
+
+export const DNA_COMP: Record<string, string> = { A: "T", T: "A", C: "G", G: "C" };
+export const RNA_PAIR: Record<string, string> = { C: "G", G: "C", T: "A", A: "U" };
+
+export type AminoName = "Met" | "Glu" | "Phe" | "Val";
+
+export const CHAIN_NORMAL: AminoName[] = ["Met", "Glu", "Glu", "Phe"];
+export const CHAIN_NEW: AminoName[] = ["Met", "Val", "Glu", "Phe"];
+
+export const HELPER_TEETH: Record<string, string> = {
+  AUG: "UAC",
+  GAG: "CUC",
+  GAA: "CUU",
+  UUU: "AAA",
+};
+
+function assertInvariants(): void {
+  const t = DNA_TEMPLATE_CODONS.join("");
+  const o = DNA_OTHER_CODONS.join("");
+  const m = MRNA_CODONS.join("");
+  const nt = NEW_TEMPLATE_CODONS.join("");
+  const nm = NEW_MRNA_CODONS.join("");
+  if (t.length !== 15 || o.length !== 15 || m.length !== 15) {
+    throw new Error("Sequence length invariant violated (must be 15 bases)");
+  }
+  if (m.includes("T") || nm.includes("T")) {
+    throw new Error("mRNA contains T (must use U)");
+  }
+  for (let i = 0; i < 15; i++) {
+    if (DNA_COMP[t[i]] !== o[i]) {
+      throw new Error(`DNA duplex mismatch at ${i}: ${t[i]} vs ${o[i]}`);
+    }
+    if (RNA_PAIR[t[i]] !== m[i]) {
+      throw new Error(`mRNA pairing mismatch at ${i}: ${t[i]} -> ${m[i]}`);
+    }
+    if (RNA_PAIR[nt[i]] !== nm[i]) {
+      throw new Error(`New mRNA pairing mismatch at ${i}: ${nt[i]} -> ${nm[i]}`);
+    }
+  }
+  // Verify exact single-letter difference in s11
+  let dnaDiff = 0;
+  let rnaDiff = 0;
+  for (let i = 0; i < 15; i++) {
+    if (t[i] !== nt[i]) dnaDiff++;
+    if (m[i] !== nm[i]) rnaDiff++;
+  }
+  if (dnaDiff !== 1 || rnaDiff !== 1) {
+    throw new Error(`s11 single-letter invariant failed: dnaDiff=${dnaDiff}, rnaDiff=${rnaDiff}`);
+  }
+  let beadDiff = 0;
+  for (let i = 0; i < CHAIN_NORMAL.length; i++) {
+    if (CHAIN_NORMAL[i] !== CHAIN_NEW[i]) beadDiff++;
+  }
+  if (beadDiff !== 1) {
+    throw new Error(`s11 single-bead invariant failed: beadDiff=${beadDiff}`);
+  }
+}
+assertInvariants();
+
+// ---------------------------------------------------------------------------
+// Deterministic seeded pseudo-random helper (never Math.random)
+// ---------------------------------------------------------------------------
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+// ---------------------------------------------------------------------------
+// Smooth animation helpers
+// ---------------------------------------------------------------------------
+export function seg(frame: number, start: number, dur: number): number {
+  if (dur <= 0) return frame >= start ? 1 : 0;
+  return easeInOutCubic(clamp((frame - start) / dur));
+}
+
+export function segOut(frame: number, start: number, dur: number): number {
+  if (dur <= 0) return frame >= start ? 1 : 0;
+  return easeOutCubic(clamp((frame - start) / dur));
+}
+
+export function pulse(frame: number, center: number, halfWidth = 14): number {
+  const d = Math.abs(frame - center);
+  if (d >= halfWidth) return 0;
+  return Math.cos((d / halfWidth) * (Math.PI / 2)) ** 2;
+}
+
+// Fade in over 10 frames, fade out over 10 frames
+export function vis(frame: number, enter: number, exit?: number, inDur = 10, outDur = 10): number {
+  const a = segOut(frame, enter, inDur);
+  if (exit === undefined) return a;
+  const b = 1 - seg(frame, exit, outDur);
+  return clamp(a * b);
+}
+
+// ---------------------------------------------------------------------------
+// Shared SVG filter definitions to cleanly strip thin fringes on RGBA cutouts
+// ---------------------------------------------------------------------------
+export const CutoutDefs: React.FC = () => (
+  <defs>
+    {/* Erodes alpha edge ~1.6px and feathers 0.5px to hide green/white fringes */}
+    <filter id="pf-choke" x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
+      <feMorphology in="SourceAlpha" operator="erode" radius="2.2" result="eroded" />
+      <feGaussianBlur in="eroded" stdDeviation="0.65" result="softMask" />
+      <feComposite in="SourceGraphic" in2="softMask" operator="in" />
+    </filter>
+    {/* Stronger choke for red blood cells + gentle outer edge smoothing */}
+    <filter id="pf-choke-rbc" x="-6%" y="-6%" width="112%" height="112%" colorInterpolationFilters="sRGB">
+      <feMorphology in="SourceAlpha" operator="erode" radius="3.2" result="eroded" />
+      <feGaussianBlur in="eroded" stdDeviation="0.9" result="softMask" />
+      <feComposite in="SourceGraphic" in2="softMask" operator="in" />
+    </filter>
+    {/* Warm gold glow behind ribosome upper lobe during peptide bond snap */}
+    <radialGradient id="pf-gold-glow" cx="50%" cy="72%" r="54%">
+      <stop offset="0%" stopColor={PAL.goldGlow} stopOpacity="0.88" />
+      <stop offset="55%" stopColor={PAL.goldGlow} stopOpacity="0.34" />
+      <stop offset="100%" stopColor={PAL.goldGlow} stopOpacity="0" />
+    </radialGradient>
+    {/* Soft pool of light for hemoglobin / RBC beat */}
+    <radialGradient id="pf-rbc-pool-warm" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stopColor={PAL.warmPool} stopOpacity="0.96" />
+      <stop offset="68%" stopColor={PAL.warmPool} stopOpacity="0.46" />
+      <stop offset="100%" stopColor={PAL.warmPool} stopOpacity="0" />
+    </radialGradient>
+    <radialGradient id="pf-rbc-pool-cool" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stopColor={PAL.coolPool} stopOpacity="0.92" />
+      <stop offset="68%" stopColor={PAL.coolPool} stopOpacity="0.38" />
+      <stop offset="100%" stopColor={PAL.coolPool} stopOpacity="0" />
+    </radialGradient>
+    {/* Soft cell silhouette drop shadow */}
+    <filter id="pf-soft-shadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" floodColor="#181216" floodOpacity="0.34" />
+    </filter>
+  </defs>
+);
+
+// ---------------------------------------------------------------------------
+// Base-strip layout geometry (guarantees all 15 letters inside [96, 1824]
+// even when codon 0 or codon 4 is centered at x=960!)
+// ---------------------------------------------------------------------------
+export const STRIP_RIBO = {
+  baseW: 56,
+  baseGap: 4,
+  codonGap: 14,
+  codonW: 56 * 3 + 4 * 2, // 176
+  codonPitch: 56 * 3 + 4 * 2 + 14, // 190
+  tileH: 66,
+  fontSize: 36,
+} as const;
+
+export const STRIP_WIDE = {
+  baseW: 72,
+  baseGap: 8,
+  codonGap: 36,
+  codonW: 72 * 3 + 8 * 2, // 232
+  codonPitch: 72 * 3 + 8 * 2 + 36, // 268
+  tileH: 74,
+  fontSize: 38,
+} as const;
+
+export const STRIP_COMPARE = {
+  baseW: 62,
+  baseGap: 6,
+  codonGap: 24,
+  codonW: 62 * 3 + 6 * 2, // 198
+  codonPitch: 62 * 3 + 6 * 2 + 24, // 222
+  tileH: 70,
+  fontSize: 38,
+} as const;
+
+/** X center of base index i (0..14) when codon `centerCodon` (0..4) is at `originX`. */
+export function baseCenterX(
+  i: number,
+  originX: number,
+  centerCodon: number,
+  geom: { baseW: number; baseGap: number; codonPitch: number; codonW: number }
+): number {
+  const c = Math.floor(i / 3);
+  const b = i % 3;
+  const codonCx = originX + (c - centerCodon) * geom.codonPitch;
+  return codonCx + (b - 1) * (geom.baseW + geom.baseGap);
+}
+
+export function codonCenterX(
+  c: number,
+  originX: number,
+  centerCodon: number,
+  geom: { codonPitch: number }
+): number {
+  return originX + (c - centerCodon) * geom.codonPitch;
+}
+
+// ---------------------------------------------------------------------------
+// Amino acid Bead (one color + one shape per amino acid across the whole film)
+// ---------------------------------------------------------------------------
+export interface BeadProps {
+  name: AminoName;
+  cx: number;
+  cy: number;
+  size?: number; // diameter/width, default 88 so 36px label sits comfortably inside
+  opacity?: number;
+  glow?: number; // 0..1 ivory rim highlight
+  showLabel?: boolean;
+  labelSize?: number;
+  ghost?: boolean;
+}
+
+export const Bead: React.FC<BeadProps> = ({
+  name,
+  cx,
+  cy,
+  size = 94,
+  opacity = 1,
+  glow = 0,
+  showLabel = true,
+  labelSize = 36,
+  ghost = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  const r = size / 2;
+  const fill =
+    name === "Met" ? PAL.met : name === "Glu" ? PAL.glu : name === "Phe" ? PAL.phe : PAL.val;
+  const stroke = glow > 0.05 ? PAL.ivory : ghost ? "rgba(255,246,220,0.45)" : PAL.inkDark;
+  const sw = glow > 0.05 ? 4 + 3 * glow : 3;
+  const txtColor = name === "Glu" || name === "Val" ? "#231E21" : PAL.ivory;
+
+  const hexPoints = (rad: number) =>
+    Array.from({ length: 6 }, (_, k) => {
+      const a = (Math.PI / 3) * k - Math.PI / 6;
+      return `${cx + rad * Math.cos(a)},${cy + rad * Math.sin(a)}`;
+    }).join(" ");
+
+  return (
+    <g opacity={opacity}>
+      {glow > 0.05 && name !== "Glu" && name !== "Phe" ? (
+        <circle cx={cx} cy={cy} r={r + 8} fill="none" stroke={PAL.ivory} strokeWidth={4} opacity={glow * 0.7} />
+      ) : null}
+      {glow > 0.05 && name === "Glu" ? (
+        <rect
+          x={cx - r - 6}
+          y={cy - r - 6}
+          width={size + 12}
+          height={size + 12}
+          rx={22}
+          fill="none"
+          stroke={PAL.ivory}
+          strokeWidth={4}
+          opacity={glow * 0.7}
+        />
+      ) : null}
+      {glow > 0.05 && name === "Phe" ? (
+        <polygon points={hexPoints(r + 11)} fill="none" stroke={PAL.ivory} strokeWidth={4} opacity={glow * 0.7} />
+      ) : null}
+
+      {name === "Met" || name === "Val" ? (
+        <>
+          <circle cx={cx} cy={cy} r={r} fill={fill} stroke={stroke} strokeWidth={sw} />
+          <ellipse cx={cx - r * 0.14} cy={cy - r * 0.64} rx={r * 0.24} ry={r * 0.08} fill="#FFFFFF" opacity={0.16} transform={`rotate(-18 ${cx - r * 0.14} ${cy - r * 0.64})`} />
+        </>
+      ) : name === "Glu" ? (
+        <>
+          <rect x={cx - r * 0.94} y={cy - r * 0.94} width={size * 0.94} height={size * 0.94} rx={18} fill={fill} stroke={stroke} strokeWidth={sw} />
+          <rect x={cx - r * 0.56} y={cy - r * 0.78} width={size * 0.34} height={size * 0.1} rx={5} fill="#FFFFFF" opacity={0.18} />
+        </>
+      ) : (
+        <>
+          <polygon points={hexPoints(r + 4)} fill={fill} stroke={stroke} strokeWidth={sw} strokeLinejoin="round" />
+          <ellipse cx={cx - r * 0.14} cy={cy - r * 0.64} rx={r * 0.22} ry={r * 0.08} fill="#FFFFFF" opacity={0.16} transform={`rotate(-12 ${cx - r * 0.14} ${cy - r * 0.64})`} />
+        </>
+      )}
+
+      {showLabel ? (
+        <text
+          x={cx}
+          y={cy + labelSize * 0.35}
+          textAnchor="middle"
+          fontFamily={SANS}
+          fontWeight={700}
+          fontSize={labelSize}
+          fill={txtColor}
+        >
+          {name}
+        </text>
+      ) : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// STOP tag (small plain text tag — never styled like an amino acid bead)
+// ---------------------------------------------------------------------------
+export const StopTag: React.FC<{ cx: number; cy: number; opacity?: number; scale?: number }> = ({
+  cx,
+  cy,
+  opacity = 1,
+  scale = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity} transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-cx} ${-cy})`}>
+      <text
+        x={cx}
+        y={cy + 13}
+        textAnchor="middle"
+        fontFamily={SANS}
+        fontWeight={800}
+        fontSize={38}
+        letterSpacing={2}
+        fill="#F0B7B3"
+      >
+        STOP
+      </text>
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shared opaque single-letter base tile (identical style on every scene)
+// ---------------------------------------------------------------------------
+export interface BaseTileProps {
+  letter?: string | null;
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+  fill: string;
+  outline: string; // 3 px solid dark outline in the label/strand color
+  textColor: string;
+  fontSize?: number;
+  fontWeight?: number;
+  rx?: number;
+  opacity?: number;
+  textOpacity?: number;
+}
+
+export const BaseTile: React.FC<BaseTileProps> = ({
+  letter = null,
+  cx,
+  cy,
+  width,
+  height,
+  fill,
+  outline,
+  textColor,
+  fontSize = 36,
+  fontWeight = 800,
+  rx = 11,
+  opacity = 1,
+  textOpacity = 1,
+}) => (
+  <g opacity={opacity}>
+    <rect
+      x={cx - width / 2}
+      y={cy - height / 2}
+      width={width}
+      height={height}
+      rx={rx}
+      fill={fill}
+      fillOpacity={1}
+      stroke={outline}
+      strokeWidth={3}
+    />
+    {letter && textOpacity > 0.01 ? (
+      <text
+        x={cx}
+        y={cy + fontSize * 0.35}
+        textAnchor="middle"
+        fontFamily={SANS}
+        fontWeight={fontWeight}
+        fontSize={fontSize}
+        fill={textColor}
+        opacity={textOpacity}
+      >
+        {letter}
+      </text>
+    ) : null}
+  </g>
+);
+
+// ---------------------------------------------------------------------------
+// Lilac helper molecule (hairpin / key with 3 bottom teeth and top bead cradle)
+// ---------------------------------------------------------------------------
+export const HelperMolecule: React.FC<{
+  cx: number; // center X aligned to active codon
+  teethBottomY: number; // bottom tip Y of the 3 teeth
+  teeth?: string | null; // e.g. "UAC", "CUC", "CUU", or null for unlettered
+  opacity?: number;
+  dashOpacity?: number; // 3 ivory pairing dashes directly beneath teeth
+  dashY?: number;
+  highlight?: number;
+}> = ({
+  cx,
+  teethBottomY,
+  teeth = null,
+  opacity = 1,
+  dashOpacity = 0,
+  dashY,
+  highlight = 0,
+}) => {
+  if (opacity <= 0.01) return null;
+  const geom = STRIP_RIBO;
+  const toothW = geom.baseW;
+  const toothH = 68;
+  const bodyTopY = teethBottomY - toothH - 110;
+  const stemHalfW = 46;
+  const barHalfW = geom.codonW / 2 + 4;
+  const teethTopY = teethBottomY - toothH;
+
+  return (
+    <g opacity={opacity}>
+      {/* Upper stem / hairpin body with bead cradle indent */}
+      <path
+        d={`
+          M ${cx - barHalfW} ${teethTopY}
+          L ${cx + barHalfW} ${teethTopY}
+          L ${cx + barHalfW} ${teethTopY - 26}
+          Q ${cx + barHalfW} ${teethTopY - 40} ${cx + stemHalfW} ${teethTopY - 44}
+          L ${cx + stemHalfW} ${bodyTopY + 18}
+          Q ${cx + stemHalfW} ${bodyTopY - 4} ${cx + stemHalfW - 22} ${bodyTopY - 4}
+          L ${cx + 24} ${bodyTopY - 4}
+          Q ${cx} ${bodyTopY + 18} ${cx - 24} ${bodyTopY - 4}
+          L ${cx - stemHalfW + 22} ${bodyTopY - 4}
+          Q ${cx - stemHalfW} ${bodyTopY - 4} ${cx - stemHalfW} ${bodyTopY + 18}
+          L ${cx - stemHalfW} ${teethTopY - 44}
+          Q ${cx - barHalfW} ${teethTopY - 40} ${cx - barHalfW} ${teethTopY - 26}
+          Z
+        `}
+        fill={PAL.helperFill}
+        stroke={highlight > 0.05 ? PAL.ivory : PAL.helperStroke}
+        strokeWidth={highlight > 0.05 ? 4.5 : 3.5}
+        strokeLinejoin="round"
+      />
+      {/* Subtle inner fold line hinting at hairpin loop */}
+      <path
+        d={`M ${cx - 18} ${teethTopY - 38} L ${cx - 18} ${bodyTopY + 26} Q ${cx} ${bodyTopY + 42} ${cx + 18} ${bodyTopY + 26} L ${cx + 18} ${teethTopY - 38}`}
+        fill="none"
+        stroke={PAL.helperStroke}
+        strokeWidth={2.5}
+        opacity={0.5}
+        strokeLinecap="round"
+      />
+      {/* Three bottom teeth */}
+      {[0, 1, 2].map((k) => {
+        const tx = cx + (k - 1) * (toothW + geom.baseGap);
+        return (
+          <BaseTile
+            key={k}
+            letter={teeth && teeth[k] ? teeth[k] : null}
+            cx={tx}
+            cy={teethTopY + toothH / 2}
+            width={toothW}
+            height={toothH}
+            fill={PAL.helperTooth}
+            outline={highlight > 0.05 ? "#3A284A" : "#533D66"}
+            textColor={PAL.inkDark}
+            fontSize={36}
+            fontWeight={700}
+            rx={11}
+          />
+        );
+      })}
+      {/* 3 ivory pairing dashes */}
+      {dashOpacity > 0.02 && dashY !== undefined
+        ? [0, 1, 2].map((k) => {
+            const tx = cx + (k - 1) * (toothW + geom.baseGap);
+            return (
+              <line
+                key={k}
+                x1={tx}
+                x2={tx}
+                y1={dashY - 12}
+                y2={dashY + 12}
+                stroke={PAL.ivory}
+                strokeWidth={5}
+                strokeLinecap="round"
+                opacity={dashOpacity}
+              />
+            );
+          })
+        : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Ribosome cutout pair (pale matte biscuit, choked alpha edges)
+// Large: 761x495, hollow underside around y=460..489
+// Small: 684x205
+// ---------------------------------------------------------------------------
+export const RibosomeLarge: React.FC<{
+  cx: number;
+  bottomY: number; // where bottom rim sits above mRNA tunnel
+  width: number;
+  opacity?: number;
+  glow?: number; // 0..1 warm gold snap glow
+  mediaSrc: (f: string) => string;
+}> = ({ cx, bottomY, width, opacity = 1, glow = 0, mediaSrc }) => {
+  if (opacity <= 0.01) return null;
+  const h = width * (495 / 761);
+  return (
+    <g opacity={opacity}>
+      {glow > 0.02 ? (
+        <ellipse
+          cx={cx}
+          cy={bottomY - h * 0.24}
+          rx={width * 0.52}
+          ry={h * 0.56}
+          fill="url(#pf-gold-glow)"
+          opacity={glow}
+        />
+      ) : null}
+      <SvgImg
+        href={mediaSrc("ribosome_large.png")}
+        x={cx - width / 2}
+        y={bottomY - h}
+        width={width}
+        height={h}
+        filter="url(#pf-choke)"
+      />
+      {glow > 0.05 ? (
+        <ellipse
+          cx={cx}
+          cy={bottomY - h * 0.08}
+          rx={width * 0.34}
+          ry={h * 0.14}
+          fill={PAL.goldGlow}
+          opacity={glow * 0.52}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+export const RibosomeSmall: React.FC<{
+  cx: number;
+  topY: number; // top surface directly beneath mRNA strip
+  width: number;
+  opacity?: number;
+  mediaSrc: (f: string) => string;
+}> = ({ cx, topY, width, opacity = 1, mediaSrc }) => {
+  if (opacity <= 0.01) return null;
+  const h = width * (205 / 684);
+  return (
+    <g opacity={opacity}>
+      <SvgImg
+        href={mediaSrc("ribosome_small.png")}
+        x={cx - width / 2}
+        y={topY}
+        width={width}
+        height={h}
+        filter="url(#pf-choke)"
+      />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Clean label outside camera transform (46px default, optional leader line)
+// ---------------------------------------------------------------------------
+export interface FilmLabelProps {
+  text: string;
+  x: number;
+  y: number;
+  opacity: number;
+  fontSize?: number;
+  color?: string;
+  align?: "left" | "center" | "right";
+  weight?: number;
+  bg?: string; // optional translucent backing on busy paint
+  border?: string;
+  padding?: string;
+  // Optional leader line & anchor dot (SVG rendered separately or inline)
+  targetX?: number;
+  targetY?: number;
+  leaderStartX?: number;
+  leaderStartY?: number;
+  leaderColor?: string;
+}
+
+export const FilmLabel: React.FC<FilmLabelProps> = ({
+  text,
+  x,
+  y,
+  opacity,
+  fontSize = 46,
+  color = PAL.ivory,
+  align = "left",
+  weight = 700,
+  bg,
+  border,
+  padding,
+  targetX,
+  targetY,
+  leaderStartX,
+  leaderStartY,
+  leaderColor = PAL.ivory,
+}) => {
+  if (opacity <= 0.01) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const hasLeader =
+    targetX !== undefined &&
+    targetY !== undefined &&
+    leaderStartX !== undefined &&
+    leaderStartY !== undefined;
+
+  return (
+    <>
+      {hasLeader ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+        >
+          <line
+            x1={leaderStartX}
+            y1={leaderStartY}
+            x2={targetX}
+            y2={targetY}
+            stroke={leaderColor}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            opacity={0.88}
+          />
+          <circle cx={targetX} cy={targetY} r={7} fill={leaderColor} />
+        </svg>
+      ) : null}
+      <div
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translate(${tx}, -50%)`,
+          fontFamily: SANS,
+          fontSize,
+          fontWeight: weight,
+          color,
+          opacity,
+          lineHeight: 1.12,
+          whiteSpace: "nowrap",
+          backgroundColor: bg,
+          border: border,
+          borderRadius: bg ? 16 : undefined,
+          padding: padding ?? (bg ? "8px 20px" : undefined),
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Linear double-stranded indigo chromosomes inside the cell.jpg nucleus
+// Three open-ended thread-like strands with clear free ends (no closed ring!).
+// The short gene stretch on the middle strand opens locally when geneLift > 0.
+// ---------------------------------------------------------------------------
+type Pt2 = [number, number];
+type CubicSeg = [Pt2, Pt2, Pt2, Pt2];
+
+function evalCubicPt(seg: CubicSeg, t: number): Pt2 {
+  const [p0, p1, p2, p3] = seg;
+  const u = 1 - t;
+  return [
+    u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0],
+    u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1],
+  ];
+}
+
+function evalCubicTan(seg: CubicSeg, t: number): Pt2 {
+  const [p0, p1, p2, p3] = seg;
+  const u = 1 - t;
+  return [
+    3 * u * u * (p1[0] - p0[0]) + 6 * u * t * (p2[0] - p1[0]) + 3 * t * t * (p3[0] - p2[0]),
+    3 * u * u * (p1[1] - p0[1]) + 6 * u * t * (p2[1] - p1[1]) + 3 * t * t * (p3[1] - p2[1]),
+  ];
+}
+
+function sampleStrand(segs: CubicSeg[], perSeg = 36): Array<{ x: number; y: number; nx: number; ny: number; s: number; segIdx: number; t: number }> {
+  const out: Array<{ x: number; y: number; nx: number; ny: number; s: number; segIdx: number; t: number }> = [];
+  let accS = 0;
+  let prev: Pt2 | null = null;
+  for (let si = 0; si < segs.length; si++) {
+    const startI = si === 0 ? 0 : 1;
+    for (let i = startI; i <= perSeg; i++) {
+      const t = i / perSeg;
+      const p = evalCubicPt(segs[si], t);
+      const tan = evalCubicTan(segs[si], t);
+      const len = Math.hypot(tan[0], tan[1]) || 1;
+      if (prev) accS += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
+      prev = p;
+      // Normal pointing roughly "upward" (negative y) for horizontal rightward tangents
+      out.push({ x: p[0], y: p[1], nx: tan[1] / len, ny: -tan[0] / len, s: accS, segIdx: si, t });
+    }
+  }
+  return out;
+}
+
+function buildDnaThreadPaths(
+  pts: Array<{ x: number; y: number; nx: number; ny: number; s: number; segIdx: number; t: number }>,
+  twistFreq = 0.085,
+  twistAmp = 6.2,
+  phaseOffset = 0,
+  geneOpen?: { segIdx: number; lift: number }
+): { center: string; a: string; b: string; geneA: string; geneB: string; rnaGuide: string; ticks: Array<{ x1: number; y1: number; x2: number; y2: number }> } {
+  const centerPts: string[] = [];
+  const aPts: string[] = [];
+  const bPts: string[] = [];
+  const geneAPts: string[] = [];
+  const geneBPts: string[] = [];
+  const rnaPts: string[] = [];
+  const ticks: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const inGene = geneOpen && p.segIdx === geneOpen.segIdx;
+    const bubble = inGene ? Math.sin(p.t * Math.PI) ** 0.78 * geneOpen.lift : 0;
+    const braid = Math.sin(p.s * twistFreq + phaseOffset);
+    // When bubble opens, untwist into two clearly separated strands (A above, B below)
+    const closedOff = braid * twistAmp;
+    const openOff = 24 * bubble;
+    const offA = inGene ? lerp(closedOff, openOff, bubble > 0 ? Math.min(1, bubble * 1.45) : 0) : closedOff;
+    const offB = inGene ? lerp(-closedOff, -openOff, bubble > 0 ? Math.min(1, bubble * 1.45) : 0) : -closedOff;
+
+    const ax = p.x + p.nx * offA;
+    const ay = p.y + p.ny * offA;
+    const bx = p.x + p.nx * offB;
+    const by = p.y + p.ny * offB;
+    const cmd = i === 0 ? "M" : "L";
+    centerPts.push(`${cmd}${p.x.toFixed(1)},${p.y.toFixed(1)}`);
+    aPts.push(`${cmd}${ax.toFixed(1)},${ay.toFixed(1)}`);
+    bPts.push(`${cmd}${bx.toFixed(1)},${by.toFixed(1)}`);
+
+    if (inGene) {
+      const gCmd = geneAPts.length === 0 ? "M" : "L";
+      geneAPts.push(`${gCmd}${ax.toFixed(1)},${ay.toFixed(1)}`);
+      geneBPts.push(`${gCmd}${bx.toFixed(1)},${by.toFixed(1)}`);
+      if (p.t >= 0.08 && p.t <= 0.92) {
+        const rCmd = rnaPts.length === 0 ? "M" : "L";
+        // Thin teal RNA copy sits inside the opened bubble next to the lower (template) strand
+        const rx = p.x + p.nx * (offB + 11 * Math.max(0.4, bubble));
+        const ry = p.y + p.ny * (offB + 11 * Math.max(0.4, bubble));
+        rnaPts.push(`${rCmd}${rx.toFixed(1)},${ry.toFixed(1)}`);
+      }
+      if (geneOpen.lift > 0.15 && i % 4 === 0 && p.t > 0.12 && p.t < 0.88) {
+        ticks.push({
+          x1: bx,
+          y1: by,
+          x2: bx + p.nx * 8 * bubble,
+          y2: by + p.ny * 8 * bubble,
+        });
+      }
+    }
+  }
+
+  return {
+    center: centerPts.join(" "),
+    a: aPts.join(" "),
+    b: bPts.join(" "),
+    geneA: geneAPts.join(" "),
+    geneB: geneBPts.join(" "),
+    rnaGuide: rnaPts.join(" "),
+    ticks,
+  };
+}
+
+export const CoiledDnaInNucleus: React.FC<{
+  cx?: number;
+  cy?: number;
+  rx?: number;
+  ry?: number;
+  brightProgress?: number; // 0..1 gentle draw / brightness
+  geneLift?: number; // 0..1 s02 opens the short gene stretch on the middle strand
+  genePulse?: number; // 0..1 ivory pulse on the gene stretch
+  copyLine?: number; // 0..1 thin teal line appearing beside gene in s02
+  opacity?: number;
+}> = ({
+  brightProgress = 1,
+  geneLift = 0,
+  genePulse = 0,
+  copyLine = 0,
+  opacity = 1,
+}) => {
+  // Three distinct, open-ended linear chromatin strands strictly inside the nucleus ellipse
+  const upperSegs: CubicSeg[] = [
+    [[335, 410], [435, 290], [565, 315], [645, 378]],
+    [[645, 378], [725, 440], [795, 415], [865, 338]],
+  ];
+  const heroSegs: CubicSeg[] = [
+    [[292, 565], [385, 625], [475, 548], [555, 536]],
+    [[555, 536], [635, 524], [715, 548], [785, 534]], // segment 1 = the short gene stretch
+    [[785, 534], [845, 522], [888, 502], [928, 468]],
+  ];
+  const lowerSegs: CubicSeg[] = [
+    [[348, 708], [430, 775], [535, 735], [620, 695]],
+    [[620, 695], [705, 655], [770, 745], [862, 690]],
+  ];
+
+  const upper = buildDnaThreadPaths(sampleStrand(upperSegs, 30), 0.085, 6.0, 0.2);
+  const hero = buildDnaThreadPaths(sampleStrand(heroSegs, 34), 0.085, 6.4, 1.1, {
+    segIdx: 1,
+    lift: clamp(geneLift),
+  });
+  const lower = buildDnaThreadPaths(sampleStrand(lowerSegs, 30), 0.085, 6.0, 2.0);
+
+  const renderThread = (t: ReturnType<typeof buildDnaThreadPaths>, alphaScale = 1) => (
+    <g>
+      <path
+        d={t.center}
+        fill="none"
+        stroke="#1E3048"
+        strokeWidth={18}
+        strokeLinecap="round"
+        opacity={0.16 * alphaScale}
+        transform="translate(3 5)"
+      />
+      <path
+        d={t.a}
+        fill="none"
+        stroke={PAL.dnaRibbon}
+        strokeWidth={9.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.84 * brightProgress * alphaScale}
+      />
+      <path
+        d={t.b}
+        fill="none"
+        stroke="#4D74A6"
+        strokeWidth={6.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.76 * brightProgress * alphaScale}
+      />
+    </g>
+  );
+
+  return (
+    <g opacity={opacity}>
+      {/* Upper and lower linear chromosomes (quieter, open free ends) */}
+      {renderThread(upper, 0.88)}
+      {renderThread(lower, 0.88)}
+      {/* Middle hero linear chromosome carrying the short gene stretch */}
+      {renderThread(hero, 1)}
+
+      {/* Brightened (and locally opened in s02) gene segment on the hero strand */}
+      {geneLift > 0.01 || genePulse > 0.01 ? (
+        <g opacity={clamp(Math.max(geneLift, genePulse))}>
+          {genePulse > 0.01 ? (
+            <path
+              d={hero.geneA}
+              fill="none"
+              stroke={PAL.ivory}
+              strokeWidth={30}
+              strokeLinecap="round"
+              opacity={0.34 * genePulse}
+            />
+          ) : null}
+          {genePulse > 0.01 ? (
+            <path
+              d={hero.geneB}
+              fill="none"
+              stroke={PAL.ivory}
+              strokeWidth={30}
+              strokeLinecap="round"
+              opacity={0.34 * genePulse}
+            />
+          ) : null}
+          <path d={hero.geneA} fill="none" stroke={PAL.dnaTileHi} strokeWidth={11} strokeLinecap="round" />
+          <path d={hero.geneB} fill="none" stroke={PAL.ivory} strokeWidth={6.5} strokeLinecap="round" opacity={0.82} />
+          {hero.ticks.map((tk, idx) => (
+            <line
+              key={idx}
+              x1={tk.x1}
+              y1={tk.y1}
+              x2={tk.x2}
+              y2={tk.y2}
+              stroke={PAL.ivory}
+              strokeWidth={3}
+              strokeLinecap="round"
+              opacity={0.65 * clamp(geneLift)}
+            />
+          ))}
+        </g>
+      ) : null}
+
+      {/* Thin teal line appearing inside/beside the opened gene stretch in s02 */}
+      {copyLine > 0.01 ? (
+        <path
+          d={hero.rnaGuide}
+          fill="none"
+          stroke={PAL.rnaTileHi}
+          strokeWidth={8}
+          strokeLinecap="round"
+          pathLength={1}
+          strokeDasharray={`${copyLine} 1`}
+          opacity={copyLine}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Tiny faint background ribosomes in cell fluid (x > 1190, NEVER in nucleus!)
+// ---------------------------------------------------------------------------
+const TINY_RIBOS = [
+  { x: 1245, y: 395, w: 54, r: -14 },
+  { x: 1755, y: 365, w: 50, r: 18 },
+  { x: 1320, y: 795, w: 56, r: 11 },
+  { x: 1725, y: 745, w: 50, r: -12 },
+  { x: 1585, y: 855, w: 46, r: 8 },
+];
+
+export const TinyRibosomes: React.FC<{
+  opacity?: number;
+  bright?: number;
+  mediaSrc: (f: string) => string;
+}> = ({ opacity = 0.42, bright = 0, mediaSrc }) => (
+  <g opacity={clamp(opacity + bright * 0.25)}>
+    {TINY_RIBOS.map((r, i) => (
+      <g key={i} transform={`translate(${r.x} ${r.y}) rotate(${r.r})`}>
+        <RibosomeSmall cx={0} topY={4} width={r.w * 0.88} mediaSrc={mediaSrc} />
+        <RibosomeLarge cx={0} bottomY={4} width={r.w} mediaSrc={mediaSrc} />
+      </g>
+    ))}
+  </g>
+);
+
+// ---------------------------------------------------------------------------
+// Circular nucleus.jpg inset (used in s08–s11 lower-left)
+// Lilac double-membrane rim, bold indigo template triplet strictly inside!
+// ---------------------------------------------------------------------------
+export const NucleusInset: React.FC<{
+  cx?: number;
+  cy?: number;
+  r?: number;
+  opacity?: number;
+  triplet: string; // e.g. "AAA", "CTC", "CAC"
+  oldTriplet?: string; // for s11 letter swap visual
+  swapProgress?: number; // 0..1 T->A in CTC->CAC
+  highlightLetter?: number; // index 0..2 pulsing sky-cyan
+  pulseRing?: number; // 0..1 ivory rim pulse
+  mediaSrc: (f: string) => string;
+}> = ({
+  cx = 285,
+  cy = 815,
+  r = 152,
+  opacity = 1,
+  triplet,
+  oldTriplet,
+  swapProgress = 1,
+  highlightLetter,
+  pulseRing = 0,
+  mediaSrc,
+}) => {
+  if (opacity <= 0.01) return null;
+  const clipId = "pf-nuc-inset-clip";
+  const tileW = 64;
+  const gap = 8;
+  const startX = cx - (tileW * 3 + gap * 2) / 2;
+
+  return (
+    <g opacity={opacity} filter="url(#pf-soft-shadow)">
+      <defs>
+        <clipPath id={clipId}>
+          <circle cx={cx} cy={cy} r={r - 8} />
+        </clipPath>
+      </defs>
+      {/* Nucleus painted wash strictly inside circle */}
+      <g clipPath={`url(#${clipId})`}>
+        <SvgImg
+          href={mediaSrc("nucleus.jpg")}
+          x={cx - r * 1.4}
+          y={cy - r}
+          width={r * 2.8}
+          height={r * 2}
+          preserveAspectRatio="xMidYMid slice"
+        />
+        {/* Gentle dark slate inner band behind DNA ribbon */}
+        <circle cx={cx} cy={cy} r={r} fill="rgba(22, 34, 48, 0.24)" />
+        {/* Indigo template DNA backbone inside inset */}
+        <path
+          d={`M ${cx - r + 14} ${cy - 22} Q ${cx} ${cy - 30} ${cx + r - 14} ${cy - 22}`}
+          fill="none"
+          stroke={PAL.dnaRibbon}
+          strokeWidth={14}
+        />
+        {/* Three bold DNA base tiles */}
+        {[0, 1, 2].map((k) => {
+          const tx = startX + k * (tileW + gap);
+          const isSwap = highlightLetter === k && oldTriplet && oldTriplet[k] !== triplet[k];
+          const ch = isSwap && swapProgress < 0.5 ? oldTriplet[k] : triplet[k];
+          const tileFill = isSwap ? PAL.val : PAL.dnaTile;
+          const tileOutline = isSwap ? "#1C4B61" : "#1F3654";
+          const flipScale = isSwap ? Math.max(0.18, Math.abs(Math.cos(swapProgress * Math.PI))) : 1;
+          const textOpacity = isSwap ? clamp((flipScale - 0.68) / 0.14) : 1;
+          return (
+            <g
+              key={k}
+              transform={`translate(${tx + tileW / 2} ${cy + 13}) scale(${flipScale} 1) translate(${-(tx + tileW / 2)} ${-(cy + 13)})`}
+            >
+              <BaseTile
+                letter={ch}
+                cx={tx + tileW / 2}
+                cy={cy + 13}
+                width={tileW}
+                height={70}
+                fill={tileFill}
+                outline={tileOutline}
+                textColor={isSwap ? "#1E2429" : PAL.ivory}
+                fontSize={36}
+                fontWeight={800}
+                rx={11}
+                textOpacity={textOpacity}
+              />
+            </g>
+          );
+        })}
+      </g>
+      {/* Lilac double-membrane rim */}
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke="#9B8CA6" strokeWidth={12} />
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke="#DDD2E6" strokeWidth={5} />
+      <circle cx={cx} cy={cy} r={r - 10} fill="none" stroke="#53495D" strokeWidth={2.5} opacity={0.65} />
+      {/* Ivory emphasis ring */}
+      {pulseRing > 0.02 ? (
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r + 8 + 10 * pulseRing}
+          fill="none"
+          stroke={PAL.ivory}
+          strokeWidth={5}
+          opacity={pulseRing * 0.9}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Codon-key compact row (upper-right quiet zone on plum-ground)
+// ---------------------------------------------------------------------------
+export const KeyRow: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity: number;
+  accent?: string;
+  highlight?: number; // 0..1 warm gold/ivory border pulse
+  width?: number;
+  fontSize?: number;
+  padding?: string;
+}> = ({ text, x, y, opacity, accent, highlight = 0, width, fontSize = 40, padding = "8px 20px" }) => {
+  if (opacity <= 0.01) return null;
+  const borderCol = highlight > 0.05 ? PAL.ivory : accent ?? "rgba(255,246,220,0.34)";
+  const bg = highlight > 0.05 ? "rgba(80, 66, 56, 0.9)" : "rgba(42, 34, 42, 0.84)";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        transform: "translate(-100%, -50%)",
+        fontFamily: SANS,
+        fontSize,
+        fontWeight: 700,
+        color: PAL.ivory,
+        backgroundColor: bg,
+        border: `3px solid ${borderCol}`,
+        borderRadius: 14,
+        padding,
+        whiteSpace: "nowrap",
+        opacity,
+        textAlign: "right",
+        pointerEvents: "none",
+      }}
+    >
+      {accent ? (
+        <span
+          style={{
+            display: "inline-block",
+            width: 18,
+            height: 18,
+            borderRadius: "50%",
+            backgroundColor: accent,
+            marginRight: 12,
+            verticalAlign: "middle",
+          }}
+        />
+      ) : null}
+      {text}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Reusable background image wrapper (always Remotion <Img>)
+// ---------------------------------------------------------------------------
+export const Plate: React.FC<{
+  src: string;
+  opacity?: number;
+  style?: React.CSSProperties;
+}> = ({ src, opacity = 1, style }) => (
+  <Img
+    src={src}
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      objectFit: "cover",
+      opacity,
+      pointerEvents: "none",
+      ...style,
+    }}
+  />
+);
+
+// ---------------------------------------------------------------------------
+// Shared mRNA strip drawn inside SVG at exact codon positions
+// ---------------------------------------------------------------------------
+export const MrnaStrip: React.FC<{
+  codons: readonly string[];
+  originX: number; // X where `centerCodon` is centered
+  centerCodon: number;
+  y: number; // center Y of the base tiles (backbone along top/bottom)
+  geom?: { baseW: number; baseGap: number; codonPitch: number; codonW: number; tileH: number; fontSize: number };
+  teethUp?: boolean; // true in s03-s04 facing upper DNA; true in ribosome facing helper teeth above
+  activeCodon?: number | null; // 0..4 highlighted with ivory bracket
+  activeNeutral?: boolean; // neutral dim bracket when waiting for guess
+  pulseCodons?: number[]; // extra glow pulses
+  pulseStrength?: number;
+  highlightBaseIndex?: number | null; // e.g. s11 index 4 (U inside GUG)
+  highlightBaseColor?: string;
+  stopFlash?: number; // brief brick-red flash on UGA (codon 4)
+  sweepPos?: number; // -1..15 light sweep across letters (s06 "letters stay")
+  ghost?: boolean;
+  opacity?: number;
+  visibleCount?: number; // how many bases 0..15 drawn
+}> = ({
+  codons,
+  originX,
+  centerCodon,
+  y,
+  geom = STRIP_RIBO,
+  activeCodon = null,
+  activeNeutral = false,
+  pulseCodons = [],
+  pulseStrength = 0,
+  highlightBaseIndex = null,
+  highlightBaseColor = PAL.val,
+  stopFlash = 0,
+  sweepPos = -10,
+  ghost = false,
+  opacity = 1,
+  visibleCount = 15,
+}) => {
+  if (opacity <= 0.01) return null;
+  const fullLeft = codonCenterX(0, originX, centerCodon, geom) - geom.codonW / 2 - 14;
+  const fullRight = codonCenterX(4, originX, centerCodon, geom) + geom.codonW / 2 + 14;
+  const ribbonY = y + geom.tileH / 2 - 2;
+
+  return (
+    <g opacity={opacity}>
+      {/* Teal continuous mRNA backbone ribbon (sits cleanly beneath solid tiles) */}
+      <rect
+        x={fullLeft}
+        y={ribbonY}
+        width={fullRight - fullLeft}
+        height={18}
+        rx={9}
+        fill={ghost ? "#325F54" : PAL.rnaRibbon}
+        stroke={ghost ? "#426F63" : "#1E594A"}
+        strokeWidth={2}
+      />
+
+      {/* Base tiles — crisp opaque solid backing plates with generous padding */}
+      {codons.map((codon, c) =>
+        codon.split("").map((ch, b) => {
+          const i = c * 3 + b;
+          if (i >= visibleCount) return null;
+          const cx = baseCenterX(i, originX, centerCodon, geom);
+          const isPulse = pulseCodons.includes(c) && pulseStrength > 0.02;
+          const isStop = c === 4 && stopFlash > 0.02;
+          const isSweep = sweepPos >= 0 && Math.abs(i - sweepPos) < 1.8;
+          const sweepAmt = isSweep ? clamp(1 - Math.abs(i - sweepPos) / 1.8) : 0;
+          const isHiBase = highlightBaseIndex === i;
+
+          let fill: string = ghost ? "#3B7062" : PAL.rnaTile;
+          if (isHiBase) fill = highlightBaseColor;
+          else if (isStop) fill = lerpHex(PAL.rnaTile, PAL.stop, stopFlash);
+          else if (isPulse) fill = lerpHex(PAL.rnaTile, PAL.ivory, pulseStrength * 0.45);
+
+          const outline = isHiBase
+            ? "#1C4B61"
+            : isStop
+              ? "#4F2120"
+              : ghost
+                ? "#24473E"
+                : "#1B4D3F";
+          const txtFill = isHiBase ? "#1E2429" : PAL.ivory;
+
+          return (
+            <g key={i}>
+              {sweepAmt > 0.1 ? (
+                <rect
+                  x={cx - geom.baseW / 2 - 5}
+                  y={y - geom.tileH / 2 - 6}
+                  width={geom.baseW + 10}
+                  height={geom.tileH + 12}
+                  rx={14}
+                  fill="none"
+                  stroke={PAL.ivory}
+                  strokeWidth={3.5}
+                  opacity={sweepAmt * 0.85}
+                />
+              ) : null}
+              <BaseTile
+                letter={ch}
+                cx={cx}
+                cy={y}
+                width={geom.baseW}
+                height={geom.tileH}
+                fill={fill}
+                outline={outline}
+                textColor={txtFill}
+                fontSize={geom.fontSize}
+                fontWeight={800}
+                rx={11}
+              />
+            </g>
+          );
+        })
+      )}
+
+      {/* Active codon bracket */}
+      {activeCodon !== null && activeCodon >= 0 && activeCodon <= 4 ? (
+        (() => {
+          const bcx = codonCenterX(activeCodon, originX, centerCodon, geom);
+          const bw = geom.codonW + 14;
+          const bh = geom.tileH + 22;
+          return (
+            <rect
+              x={bcx - bw / 2}
+              y={y - bh / 2 + 2}
+              width={bw}
+              height={bh}
+              rx={14}
+              fill="none"
+              stroke={activeNeutral ? "rgba(255, 246, 220, 0.36)" : PAL.ivory}
+              strokeWidth={activeNeutral ? 4 : 6}
+              strokeDasharray={activeNeutral ? "10 8" : undefined}
+            />
+          );
+        })()
+      ) : null}
+    </g>
+  );
+};
+
+// Simple linear hex color blend
+export function lerpHex(a: string, b: string, t: number): string {
+  const c = clamp(t);
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const r = Math.round(lerp((pa >> 16) & 255, (pb >> 16) & 255, c));
+  const g = Math.round(lerp((pa >> 8) & 255, (pb >> 8) & 255, c));
+  const bl = Math.round(lerp(pa & 255, pb & 255, c));
+  return `#${((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Shared Ribosome Stage wrapper for s06–s10 (seamless world continuity!)
+// Renders plum-ground, lower lobe, mRNA strip, helper(s), beads, upper lobe.
+// ---------------------------------------------------------------------------
+export const RIBO_STAGE = {
+  cx: 960,
+  mrnaY: 590,
+  largeBottomY: 518, // frames helper + beads comfortably in tunnel
+  largeW: 540,
+  smallTopY: 642,
+  smallW: 485,
+  teethDockedY: 548, // right above mRNA tile top (590 - 33 = 557)
+  dashY: 553,
+  beadDockedOffset: -158, // bead sits in cradle above helper teeth (teethBottom - 158)
+} as const;
+
+export interface ChainBeadSpec {
+  name: AminoName;
+  cx: number;
+  cy: number;
+  size?: number;
+  opacity?: number;
+  glow?: number;
+}
+
+export const ChainBeads: React.FC<{
+  beads: ChainBeadSpec[];
+  bondOpacity?: number;
+  bondOpacities?: number[];
+}> = ({ beads, bondOpacity = 1, bondOpacities }) => (
+  <g>
+    {/* Dark peptide bonds drawn behind beads */}
+    {beads.map((b, i) => {
+      if (i === 0) return null;
+      const prev = beads[i - 1];
+      const thisBondOp = bondOpacities ? (bondOpacities[i - 1] ?? 1) : bondOpacity;
+      const op = Math.min(prev.opacity ?? 1, b.opacity ?? 1) * thisBondOp;
+      if (op <= 0.02) return null;
+      return (
+        <line
+          key={`bond-${i}`}
+          x1={prev.cx}
+          y1={prev.cy}
+          x2={b.cx}
+          y2={b.cy}
+          stroke={PAL.inkDark}
+          strokeWidth={11}
+          strokeLinecap="round"
+          opacity={op}
+        />
+      );
+    })}
+    {/* Beads drawn in order */}
+    {beads.map((b, i) => (
+      <Bead
+        key={`bead-${i}`}
+        name={b.name}
+        cx={b.cx}
+        cy={b.cy}
+        size={b.size ?? 94}
+        opacity={b.opacity ?? 1}
+        glow={b.glow ?? 0}
+      />
+    ))}
+  </g>
+);
+
+/**
+ * Chain arc positions growing UP and TO THE LEFT from the ribosome active codon
+ * so `Met` ends up leftmost and reads left-to-right like the message!
+ */
+export function chainArcPos(indexFromNew: number, anchorX = RIBO_STAGE.cx, anchorY = RIBO_STAGE.teethDockedY - 178): { x: number; y: number } {
+  // indexFromNew: 0 = newest bead seated in helper cradle at anchor
+  // 1 = one step up-left, 2 = two steps up-left, 3 = three steps up-left
+  const offsets = [
+    { dx: 0, dy: 0 },
+    { dx: -102, dy: -56 },
+    { dx: -206, dy: -94 },
+    { dx: -312, dy: -110 },
+  ];
+  const o = offsets[Math.min(indexFromNew, offsets.length - 1)];
+  return { x: anchorX + o.dx, y: anchorY + o.dy };
+}
+
+/** Smooth position of the wide-cell mRNA exit ribbon (used in s05 and s12). */
+export function wideMrnaPath(
+  startX: number,
+  endX: number,
+  y: number,
+  amp = 6
+): string {
+  const mx1 = lerp(startX, endX, 0.33);
+  const mx2 = lerp(startX, endX, 0.66);
+  return `M ${startX} ${y} C ${mx1} ${y - amp}, ${mx2} ${y + amp}, ${endX} ${y}`;
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BaseTile,
+  Bead,
+  CELL,
+  CHAIN_NEW,
+  CHAIN_NORMAL,
+  ChainBeads,
+  CoiledDnaInNucleus,
+  CutoutDefs,
+  DNA_OTHER_CODONS,
+  DNA_TEMPLATE_CODONS,
+  FilmLabel,
+  HELPER_TEETH,
+  HelperMolecule,
+  KeyRow,
+  MRNA_CODONS,
+  MrnaStrip,
+  NEW_MRNA_CODONS,
+  NEW_TEMPLATE_CODONS,
+  NucleusInset,
+  PAL,
+  Plate,
+  RIBO_STAGE,
+  RibosomeLarge,
+  RibosomeSmall,
+  SANS,
+  STRIP_COMPARE,
+  STRIP_RIBO,
+  STRIP_WIDE,
+  StopTag,
+  TinyRibosomes,
+  baseCenterX,
+  chainArcPos,
+  codonCenterX,
+  lerpHex,
+  pulse,
+  seeded,
+  seg,
+  segOut,
+  vis,
+} from "./common";
+import { SvgImg } from "./svgimg";
+
+// ===========================================================================
+// Helper: stage wrapper with exact 1920x1080 dimensions
+// ===========================================================================
+const Stage: React.FC<{ bg?: string; children: React.ReactNode }> = ({
+  bg = "#1E2228",
+  children,
+}) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{ backgroundColor: bg, overflow: "hidden", fontFamily: SANS }}
+  >
+    {children}
+  </AbsoluteFill>
+);
+
+// ===========================================================================
+// Helper: wide cell world shared across s01, s02, s05, s12
+// ===========================================================================
+const CellWorld: React.FC<{
+  mediaSrc: (f: string) => string;
+  camScale?: number;
+  camX?: number; // focus center in world coords
+  camY?: number;
+  nucRing?: number;
+  poreRing?: number;
+  riboRing?: number;
+  geneLift?: number;
+  genePulse?: number;
+  copyLine?: number;
+  tinyBright?: number;
+  dottedPathProgress?: number; // s01 hook question dotted path
+  floatingBeads?: number; // s01 gentle beads near ribosome
+  mrnaExitProgress?: number; // s05 0 = in nucleus, 1 = seated through ribosome
+  mrnaResting?: boolean; // s12 resting completely outside through ribosome
+  mrnaPulse?: number; // s12 ivory pulse along mRNA
+  bracketCodon?: number | null; // s12 short brackets stepping along mRNA
+  finishedChain?: number; // s12 0..1 finished 4-bead chain above ribosome
+  chainLightIdx?: number; // s12 0..3 lighting beads in sequence
+  chainLightAmt?: number;
+}> = ({
+  mediaSrc,
+  camScale = 1,
+  camX = 960,
+  camY = 540,
+  nucRing = 0,
+  poreRing = 0,
+  riboRing = 0,
+  geneLift = 0,
+  genePulse = 0,
+  copyLine = 0,
+  tinyBright = 0,
+  dottedPathProgress = 0,
+  floatingBeads = 0,
+  mrnaExitProgress = 0,
+  mrnaResting = false,
+  mrnaPulse = 0,
+  bracketCodon = null,
+  finishedChain = 0,
+  chainLightIdx = -1,
+  chainLightAmt = 0,
+}) => {
+  const tx = 960 - camX * camScale;
+  const ty = 540 - camY * camScale;
+
+  // Path from gene inside nucleus -> 3 o'clock pore (1078,541) -> main ribosome (1495,552)
+  const guideStartX = 695;
+  const guideY = 541;
+  const guideEndX = CELL.riboX - 78;
+
+  // Exiting mRNA ribbon geometry for s05 & resting mRNA for s12
+  const stripLen = 285;
+  const mrnaHeadX = mrnaResting
+    ? CELL.riboX + 128
+    : lerp(910, CELL.riboX + 128, mrnaExitProgress);
+  const mrnaTailX = mrnaHeadX - stripLen;
+  const showMrnaStrip = mrnaResting || mrnaExitProgress > 0.01;
+
+  // Resting/exiting codon positions along the strip (left -> right: AUG GAG GAA UUU UGA)
+  const codonSegW = stripLen / 5;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        transformOrigin: "0 0",
+        transform: `translate(${tx}px, ${ty}px) scale(${camScale})`,
+      }}
+    >
+      <Plate src={mediaSrc("cell.jpg")} />
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <CutoutDefs />
+        <TinyRibosomes bright={tinyBright} mediaSrc={mediaSrc} />
+
+        {/* Soft ivory ring around nuclear rim */}
+        {nucRing > 0.01 ? (
+          <ellipse
+            cx={CELL.nucCx}
+            cy={CELL.nucCy}
+            rx={CELL.nucRxOuter + 10 + 8 * nucRing}
+            ry={CELL.nucRyOuter + 10 + 8 * nucRing}
+            fill="none"
+            stroke={PAL.ivory}
+            strokeWidth={7}
+            opacity={nucRing * 0.85}
+          />
+        ) : null}
+
+        {/* Soft ivory ring highlighting 3 o'clock nuclear pore gap */}
+        {poreRing > 0.01 ? (
+          <g opacity={poreRing}>
+            <circle
+              cx={CELL.poreX}
+              cy={CELL.poreY}
+              r={44 + 8 * poreRing}
+              fill="none"
+              stroke={PAL.ivory}
+              strokeWidth={6}
+            />
+            <circle
+              cx={CELL.poreX}
+              cy={CELL.poreY}
+              r={28}
+              fill={PAL.ivory}
+              opacity={0.28 * poreRing}
+            />
+          </g>
+        ) : null}
+
+        {/* Soft ivory ring around main ribosome */}
+        {riboRing > 0.01 ? (
+          <ellipse
+            cx={CELL.riboX}
+            cy={CELL.riboY - 12}
+            rx={136 + 12 * riboRing}
+            ry={118 + 10 * riboRing}
+            fill="none"
+            stroke={PAL.ivory}
+            strokeWidth={6.5}
+            opacity={riboRing * 0.85}
+          />
+        ) : null}
+
+        {/* Coiled indigo DNA strictly inside nucleus */}
+        <CoiledDnaInNucleus
+          geneLift={geneLift}
+          genePulse={genePulse}
+          copyLine={copyLine}
+        />
+
+        {/* s01 dotted ivory path from gene -> pore -> ribosome */}
+        {dottedPathProgress > 0.01 ? (
+          <g>
+            {/* Soft wide glowing corridor revealing the question pathway */}
+            <path
+              d={`M ${guideStartX} ${guideY} L ${CELL.poreX} ${CELL.poreY} L ${guideEndX} ${CELL.riboY}`}
+              fill="none"
+              stroke={PAL.ivory}
+              strokeWidth={34}
+              strokeLinecap="round"
+              opacity={0.28 * clamp(dottedPathProgress * 1.4)}
+              style={{
+                clipPath: `inset(0 ${(1 - dottedPathProgress) * 100}% 0 0)`,
+              }}
+            />
+            <path
+              d={`M ${guideStartX} ${guideY} L ${CELL.poreX} ${CELL.poreY} L ${guideEndX} ${CELL.riboY}`}
+              fill="none"
+              stroke={PAL.ivory}
+              strokeWidth={10}
+              strokeLinecap="round"
+              strokeDasharray="16 20"
+              opacity={0.95 * clamp(dottedPathProgress * 1.4)}
+              style={{
+                clipPath: `inset(0 ${(1 - dottedPathProgress) * 100}% 0 0)`,
+              }}
+            />
+            {/* Bright traveling beacon dot at the front of the pathway */}
+            <circle
+              cx={lerp(guideStartX, guideEndX, dottedPathProgress)}
+              cy={lerp(guideY, CELL.riboY, dottedPathProgress)}
+              r={20}
+              fill={PAL.ivory}
+              opacity={0.9 * clamp(1 - (dottedPathProgress - 0.92) * 10)}
+            />
+          </g>
+        ) : null}
+
+        {/* Small ribosome lower lobe (behind mRNA seam) */}
+        <RibosomeSmall
+          cx={CELL.riboX}
+          topY={CELL.riboY + 12}
+          width={182}
+          mediaSrc={mediaSrc}
+        />
+
+        {/* Teal mRNA strip gliding through pore (s05) or resting outside (s12) */}
+        {showMrnaStrip ? (
+          <g>
+            {/* Optional ivory pulse tracing from pore along mRNA in s12 */}
+            {mrnaPulse > 0.01 ? (
+              <line
+                x1={CELL.poreX + 6}
+                y1={CELL.poreY + 6}
+                x2={mrnaHeadX}
+                y2={CELL.riboY + 6}
+                stroke={PAL.ivory}
+                strokeWidth={24}
+                strokeLinecap="round"
+                opacity={0.45 * mrnaPulse}
+              />
+            ) : null}
+            {/* Continuous teal ribbon */}
+            <path
+              d={`M ${mrnaTailX} ${CELL.riboY + 4} C ${mrnaTailX + 90} ${CELL.riboY - 6}, ${mrnaHeadX - 90} ${CELL.riboY + 14}, ${mrnaHeadX} ${CELL.riboY + 4}`}
+              fill="none"
+              stroke={PAL.rnaRibbon}
+              strokeWidth={18}
+              strokeLinecap="round"
+            />
+            {/* Five codon blocks (no tiny unreadable letters on wide view) */}
+            {[0, 1, 2, 3, 4].map((c) => {
+              const bx = mrnaTailX + c * codonSegW + 4;
+              const isBr = bracketCodon === c;
+              const isHead = !mrnaResting && c === 4;
+              return (
+                <g key={c}>
+                  <rect
+                    x={bx}
+                    y={CELL.riboY - 7}
+                    width={codonSegW - 8}
+                    height={14}
+                    rx={4}
+                    fill={isBr ? PAL.ivory : isHead ? "#8CE5CA" : PAL.rnaTileHi}
+                    stroke={isHead ? PAL.ivory : "#1E594A"}
+                    strokeWidth={isHead ? 2.5 : 2}
+                  />
+                  {isBr ? (
+                    <rect
+                      x={bx - 4}
+                      y={CELL.riboY - 14}
+                      width={codonSegW}
+                      height={28}
+                      rx={7}
+                      fill="none"
+                      stroke={PAL.ivory}
+                      strokeWidth={4}
+                    />
+                  ) : null}
+                </g>
+              );
+            })}
+            {/* Subtle bright leading cap on AUG end during s05 pore crossing */}
+            {!mrnaResting && mrnaExitProgress > 0.01 && mrnaExitProgress < 0.99 ? (
+              <circle
+                cx={mrnaHeadX}
+                cy={CELL.riboY + 4}
+                r={10}
+                fill={PAL.ivory}
+                stroke={PAL.rnaRibbon}
+                strokeWidth={3}
+                opacity={0.92}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Ribosome upper lobe (above mRNA seam) */}
+        <RibosomeLarge
+          cx={CELL.riboX}
+          bottomY={CELL.riboY - 6}
+          width={208}
+          mediaSrc={mediaSrc}
+        />
+
+        {/* s01 waiting amino acid beads drifting in toward the ribosome */}
+        {floatingBeads > 0.01 ? (
+          <g opacity={clamp(floatingBeads * 1.6)}>
+            <Bead
+              name="Met"
+              cx={lerp(1780, CELL.riboX - 124, floatingBeads)}
+              cy={lerp(290, CELL.riboY - 124, floatingBeads)}
+              size={46}
+              showLabel={false}
+            />
+            <Bead
+              name="Glu"
+              cx={lerp(1810, CELL.riboX + 136, floatingBeads)}
+              cy={lerp(360, CELL.riboY - 128, floatingBeads)}
+              size={46}
+              showLabel={false}
+            />
+            <Bead
+              name="Phe"
+              cx={lerp(1830, CELL.riboX + 168, floatingBeads)}
+              cy={lerp(660, CELL.riboY - 46, floatingBeads)}
+              size={46}
+              showLabel={false}
+            />
+            <Bead
+              name="Glu"
+              cx={lerp(1790, CELL.riboX - 142, floatingBeads)}
+              cy={lerp(820, CELL.riboY + 76, floatingBeads)}
+              size={42}
+              showLabel={false}
+            />
+          </g>
+        ) : null}
+
+        {/* s12 finished 4-bead chain floating intact above the ribosome */}
+        {finishedChain > 0.01 ? (
+          <g opacity={finishedChain}>
+            {CHAIN_NORMAL.map((name, idx) => {
+              const bx = CELL.riboX - 102 + idx * 54;
+              const by = CELL.riboY - 196 - 10 * Math.sin(idx * 0.8);
+              const prevX = CELL.riboX - 102 + (idx - 1) * 54;
+              const prevY = CELL.riboY - 196 - 10 * Math.sin((idx - 1) * 0.8);
+              const isLit = chainLightIdx === idx ? chainLightAmt : 0;
+              return (
+                <g key={idx}>
+                  {idx > 0 ? (
+                    <line
+                      x1={prevX}
+                      y1={prevY}
+                      x2={bx}
+                      y2={by}
+                      stroke={PAL.inkDark}
+                      strokeWidth={7}
+                      strokeLinecap="round"
+                    />
+                  ) : null}
+                  <Bead
+                    name={name}
+                    cx={bx}
+                    cy={by}
+                    size={42}
+                    showLabel={false}
+                    glow={isLit}
+                  />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+// ===========================================================================
+// s01 — Hook (11.30 s)
+// ===========================================================================
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const fLocked = at("stays locked");
+  const fBuild = at("build proteins");
+  const fQ = at("How do the");
+  const fQEnd = at("ribosome", { end: true });
+
+  const camScale = lerp(1.0, 1.035, seg(frame, 0, durationInFrames));
+  const dnaDraw = segOut(frame, 0, 32);
+  const nucRing = Math.max(pulse(frame, fLocked + 10, 26), vis(frame, fLocked, fBuild + 6, 12, 16) * 0.42);
+  const riboRing = Math.max(pulse(frame, fBuild + 8, 26), vis(frame, fBuild, fQ + 4, 12, 16) * 0.42);
+  const tinyBright = vis(frame, fBuild, undefined, 14);
+  const beadsIn = segOut(frame, fBuild + 4, 68);
+  const poreRing = Math.max(pulse(frame, fQ + 16, 26), segOut(frame, fQ + 12, 18) * 0.55);
+  const pathProg = seg(frame, fQ - 4, Math.max(30, fQEnd - fQ + 6));
+
+  return (
+    <Stage bg="#F2EEE6">
+      <CellWorld
+        mediaSrc={mediaSrc}
+        camScale={camScale}
+        nucRing={nucRing}
+        riboRing={riboRing}
+        poreRing={poreRing}
+        tinyBright={tinyBright}
+        floatingBeads={beadsIn * (0.85 + 0.15 * dnaDraw)}
+        dottedPathProgress={pathProg}
+      />
+      {/* Labels (max 3, all on quiet paint, 46px) */}
+      <FilmLabel
+        text="Nucleus"
+        x={445}
+        y={104}
+        align="center"
+        color={PAL.inkCell}
+        opacity={vis(frame, fLocked - 6, undefined, 12)}
+        leaderStartX={480}
+        leaderStartY={132}
+        targetX={515}
+        targetY={168}
+        leaderColor={PAL.inkCell}
+      />
+      <FilmLabel
+        text="DNA"
+        x={330}
+        y={986}
+        align="center"
+        color={PAL.inkCell}
+        opacity={vis(frame, fLocked + 6, undefined, 12)}
+        leaderStartX={355}
+        leaderStartY={956}
+        targetX={427}
+        targetY={742}
+        leaderColor={PAL.inkCell}
+      />
+      <FilmLabel
+        text="Ribosome"
+        x={1495}
+        y={742}
+        align="center"
+        color={PAL.inkCell}
+        bg="rgba(234, 240, 232, 0.72)"
+        padding="6px 18px"
+        opacity={vis(frame, fBuild - 4, undefined, 12)}
+        leaderStartX={1495}
+        leaderStartY={704}
+        targetX={1495}
+        targetY={648}
+        leaderColor={PAL.inkCell}
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// title_card (2.40 s) — Shared BrandTitle only
+// ===========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+// s02 — Term & short gene model (11.325 s)
+// ===========================================================================
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const fTerm = at("protein synthesis");
+  const fCopy = at("copies one");
+  const fSend = at("sends the copy");
+  const fShort = at("short model");
+
+  // Push smoothly toward the brightened gene loop inside the nucleus
+  const camScale =
+    frame < fShort
+      ? lerp(1.02, 1.14, seg(frame, 0, fShort))
+      : lerp(1.14, 1.46, seg(frame, fShort, durationInFrames - fShort));
+  const camX =
+    frame < fShort
+      ? lerp(960, 820, seg(frame, 0, fShort))
+      : lerp(820, 680, seg(frame, fShort, durationInFrames - fShort));
+  const camY =
+    frame < fShort
+      ? lerp(540, 535, seg(frame, 0, fShort))
+      : lerp(535, 520, seg(frame, fShort, durationInFrames - fShort));
+  const poreScreenX = 960 - camX * camScale + CELL.poreX * camScale;
+  const poreScreenY = 540 - camY * camScale + CELL.poreY * camScale;
+
+  const geneLift = seg(frame, fCopy, 24);
+  const genePulse = pulse(frame, fCopy + 14, 24) + 0.35 * geneLift;
+  const copyLine = seg(frame, fCopy + 10, 32);
+  const poreRing = Math.max(
+    pulse(frame, fSend + 10, 26),
+    vis(frame, fSend, fShort + 6, 12, 14) * 0.6
+  );
+
+  // Subtle dissolve to nucleus.jpg right at the very end for seamless handover into s03
+  const toNuc = seg(frame, durationInFrames - 18, 18);
+
+  return (
+    <Stage bg="#F2EEE6">
+      <CellWorld
+        mediaSrc={mediaSrc}
+        camScale={camScale}
+        camX={camX}
+        camY={camY}
+        geneLift={geneLift}
+        genePulse={clamp(genePulse)}
+        copyLine={copyLine}
+        poreRing={poreRing}
+      />
+      {/* Film term displayed large in quiet upper-right space */}
+      <FilmLabel
+        text="protein synthesis"
+        x={1450}
+        y={192}
+        align="center"
+        fontSize={62}
+        color={PAL.inkCell}
+        bg="rgba(255, 246, 220, 0.88)"
+        border="2px solid rgba(44, 75, 115, 0.28)"
+        padding="12px 28px"
+        opacity={vis(frame, fTerm - 4, fCopy + 10, 12, 14)}
+      />
+      {/* Labels (max 3 at once) */}
+      <FilmLabel
+        text="Gene stays inside"
+        x={132}
+        y={962}
+        color={PAL.inkCell}
+        bg="rgba(255, 246, 220, 0.88)"
+        padding="8px 20px"
+        opacity={vis(frame, fCopy + 4, fShort + 4, 12, 14)}
+      />
+      <FilmLabel
+        text="Nuclear pore"
+        x={1375}
+        y={355}
+        align="center"
+        color={PAL.inkCell}
+        bg="rgba(255, 246, 220, 0.88)"
+        padding="8px 20px"
+        opacity={vis(frame, fSend, fShort + 4, 12, 12)}
+        leaderStartX={1295}
+        leaderStartY={392}
+        targetX={poreScreenX}
+        targetY={poreScreenY}
+        leaderColor={PAL.inkCell}
+      />
+      <FilmLabel
+        text="Short model of a gene"
+        x={960}
+        y={940}
+        align="center"
+        fontSize={48}
+        color={PAL.inkCell}
+        bg="rgba(255, 246, 220, 0.92)"
+        padding="10px 24px"
+        opacity={vis(frame, fShort - 2, undefined, 12)}
+      />
+      {/* Smooth handover wash into nucleus close-up */}
+      {toNuc > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: toNuc }}>
+          <Plate src={mediaSrc("nucleus.jpg")} />
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// Shared Transcription Bubble World (s03, s04, start of s05)
+// Upper strand = TEMPLATE (TAC CTC CTT AAA ACT, bold indigo, teeth DOWN)
+// Lower strand = non-template (ATG GAG GAA TTT TGA, fainter indigo, teeth UP)
+// ===========================================================================
+const TranscriptionWorld: React.FC<{
+  mediaSrc: (f: string) => string;
+  enzCenterX: number; // X center of enzyme notch fork
+  enzOpacity?: number;
+  bubbleHalfWidth?: number; // how wide the opened region around enzCenterX is
+  bubbleOpen?: number; // 0 = closed duplex, 1 = open bubble
+  builtBases?: number; // 0..15 teal mRNA bases built so far
+  templateBright?: number; // 0..1 emphasis on upper template
+  flashPairs?: { dna: string; rna: string; amt: number } | null;
+  flashU?: number; // ivory flash on newly built U tiles
+  col0Highlight?: number; // vertical ivory column highlight on TAC / AUG (s04 end)
+  peelTail?: number; // s03 slight peel down-left for tail before full alignment
+  mrnaLift?: number; // s05 completed mRNA lifts cleanly away from zipped DNA
+  mrnaFade?: number;
+  dnaFade?: number;
+}> = ({
+  mediaSrc,
+  enzCenterX,
+  enzOpacity = 1,
+  bubbleHalfWidth = 280,
+  bubbleOpen = 1,
+  builtBases = 0,
+  templateBright = 0,
+  flashPairs = null,
+  flashU = 0,
+  col0Highlight = 0,
+  peelTail = 0,
+  mrnaLift = 0,
+  mrnaFade = 1,
+  dnaFade = 1,
+}) => {
+  const geom = STRIP_WIDE;
+  const originX = 960;
+  const centerCodon = 2; // GAA centered at 960
+
+  const closedUpperY = 392;
+  const closedLowerY = 486;
+  const openUpperY = 336;
+  const openLowerY = 678;
+  const rnaBaseY = 484;
+  const peeledRnaY = 746;
+
+  // Purely local bubble around the moving enzyme: DNA zips shut behind and stays closed ahead!
+  const flatHalf = Math.min(135, bubbleHalfWidth * 0.42);
+  const taperW = Math.max(1, bubbleHalfWidth - flatHalf);
+  const openAt = (x: number): number => {
+    if (bubbleOpen <= 0.001) return 0;
+    const d = Math.abs(x - enzCenterX);
+    if (d <= flatHalf) return bubbleOpen;
+    if (d >= bubbleHalfWidth) return 0;
+    const t = (d - flatHalf) / taperW;
+    return bubbleOpen * Math.cos(t * (Math.PI / 2)) ** 2;
+  };
+
+  // How far (0 = paired inside bubble, 1 = peeled free below closed DNA) an mRNA base at `x` has peeled
+  const peelAt = (x: number): number => {
+    if (x >= enzCenterX - flatHalf) return 0; // inside or ahead of bubble core: stays paired
+    const o = openAt(x);
+    return clamp(1 - o);
+  };
+
+  // Vertical position of an mRNA base at `x`
+  const rnaYAt = (x: number): number => {
+    const p = peelAt(x);
+    // Smooth eased dip from bubble (484) down below zipped lower DNA (746)
+    return lerp(rnaBaseY, peeledRnaY, easeInOutCubic(p)) + mrnaLift * 36;
+  };
+
+  // polymerase.png is 750x590; U-notch opens RIGHT around x=520..745, y=280 (0.475h)
+  const enzW = 410;
+  const enzH = enzW * (590 / 750);
+  const enzX = enzCenterX - enzW * 0.66;
+  const enzY = 506 - enzH * 0.48;
+
+  const leftEdge = baseCenterX(0, originX, centerCodon, geom) - 62;
+  const rightEdge = baseCenterX(14, originX, centerCodon, geom) + 62;
+
+  // Build smooth SVG backbone paths sitting cleanly outside the letter tiles
+  const upperPts: string[] = [];
+  const lowerPts: string[] = [];
+  for (let x = leftEdge; x <= rightEdge; x += 20) {
+    const o = openAt(x);
+    upperPts.push(`${x},${(lerp(closedUpperY, openUpperY, o) - 45).toFixed(1)}`);
+    lowerPts.push(`${x},${(lerp(closedLowerY, openLowerY, o) + 45).toFixed(1)}`);
+  }
+
+  // Helper to render one mRNA base item (drawn only when clearly inside bubble OR clearly peeled below closed DNA)
+  const renderMrnaBase = (ch: string, i: number) => {
+    const frac = clamp(builtBases - i);
+    const x = baseCenterX(i, originX, centerCodon, geom);
+    const p = peelAt(x);
+    const peelOffset = peelTail * (1 - i / Math.max(1, builtBases)) * 68;
+    const y = rnaYAt(x) + peelOffset + (1 - frac) * 38;
+    const upperY = lerp(closedUpperY, openUpperY, openAt(x));
+    const isPairFlash = flashPairs && flashPairs.rna === ch && p < 0.22;
+    const isU = ch === "U";
+    const uGlow = isU && flashU > 0.02 ? flashU : 0;
+    const fill = isPairFlash
+      ? lerpHex(PAL.rnaTile, PAL.ivory, flashPairs.amt * 0.6)
+      : uGlow > 0.02
+        ? lerpHex(PAL.rnaTile, PAL.ivory, uGlow * 0.72)
+        : PAL.rnaTile;
+    // Vertical pairing dash strictly inside open bubble (never after peeling away!)
+    const showDash = mrnaLift < 0.08 && p < 0.16 && openAt(x) > 0.75;
+    return (
+      <g key={`m-${i}`} opacity={clamp(frac * 2.5)}>
+        {showDash ? (
+          <line
+            x1={x}
+            x2={x}
+            y1={upperY + geom.tileH / 2 + 8}
+            y2={y - geom.tileH / 2 - 8}
+            stroke={PAL.ivory}
+            strokeWidth={isPairFlash || uGlow > 0.1 ? 5 : 3}
+            strokeDasharray="6 6"
+            opacity={(isPairFlash || uGlow > 0.1 ? 0.95 : 0.52) * clamp((0.16 - p) / 0.12)}
+          />
+        ) : null}
+        <BaseTile
+          letter={ch}
+          cx={x}
+          cy={y}
+          width={geom.baseW}
+          height={geom.tileH}
+          fill={fill}
+          outline="#1B4D3F"
+          textColor={
+            (isPairFlash && flashPairs.amt > 0.5) || uGlow > 0.55
+              ? "#1E332B"
+              : PAL.ivory
+          }
+          fontSize={geom.fontSize}
+          fontWeight={800}
+          rx={11}
+        />
+      </g>
+    );
+  };
+
+  // Precompute mRNA backbone polyline points so it curves seamlessly behind the lower DNA strand
+  const mrnaBackbonePts: string[] = [];
+  if (builtBases > 0 && mrnaFade > 0.01) {
+    const firstX = baseCenterX(0, originX, centerCodon, geom) - 24;
+    const lastI = Math.min(14, Math.floor(builtBases) - 1);
+    const lastX = baseCenterX(lastI, originX, centerCodon, geom) + 24;
+    for (let x = firstX; x <= lastX; x += 16) {
+      const tTail = clamp(1 - (x - firstX) / Math.max(1, lastX - firstX));
+      const peelOffset = peelTail * tTail * 68;
+      const by = rnaYAt(x) + peelOffset + geom.tileH / 2 + 8;
+      mrnaBackbonePts.push(`${x.toFixed(1)},${by.toFixed(1)}`);
+    }
+  }
+
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0 }}
+    >
+      <CutoutDefs />
+
+      {/* Layer 1: Enzyme sits BEHIND the DNA strands, notch opening right, never flipped */}
+      {enzOpacity > 0.01 ? (
+        <SvgImg
+          href={mediaSrc("polymerase.png")}
+          x={enzX}
+          y={enzY}
+          width={enzW}
+          height={enzH}
+          opacity={enzOpacity}
+          filter="url(#pf-choke)"
+        />
+      ) : null}
+
+      {/* Layer 1b: Continuous mRNA backbone ribbon curving cleanly behind lower DNA strand */}
+      {builtBases > 0 && mrnaFade > 0.01 && mrnaBackbonePts.length >= 2 ? (
+        <g opacity={mrnaFade}>
+          <polyline
+            points={mrnaBackbonePts.join(" ")}
+            fill="none"
+            stroke={PAL.rnaRibbon}
+            strokeWidth={14}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      ) : null}
+
+      {/* Layer 2: Lower non-template DNA strand (ATG GAG GAA TTT TGA, fainter indigo) */}
+      <g opacity={dnaFade}>
+        <polyline
+          points={lowerPts.join(" ")}
+          fill="none"
+          stroke={PAL.dnaOtherRibbon}
+          strokeWidth={14}
+          strokeLinecap="round"
+        />
+        {DNA_OTHER_CODONS.map((cod, c) =>
+          cod.split("").map((ch, b) => {
+            const i = c * 3 + b;
+            const x = baseCenterX(i, originX, centerCodon, geom);
+            const y = lerp(closedLowerY, openLowerY, openAt(x));
+            return (
+              <BaseTile
+                key={`o-${i}`}
+                letter={ch}
+                cx={x}
+                cy={y}
+                width={geom.baseW}
+                height={geom.tileH}
+                fill={PAL.dnaOtherTile}
+                outline="#2A3646"
+                textColor="#DCE4EE"
+                fontSize={geom.fontSize}
+                fontWeight={700}
+                rx={11}
+              />
+            );
+          })
+        )}
+
+        {/* Pairing dashes between closed upper & lower DNA strands (both ahead AND zipped shut behind enzyme!) */}
+        {DNA_TEMPLATE_CODONS.map((cod, c) =>
+          cod.split("").map((_, b) => {
+            const i = c * 3 + b;
+            const x = baseCenterX(i, originX, centerCodon, geom);
+            const o = openAt(x);
+            if (o > 0.22) return null;
+            const uy = lerp(closedUpperY, openUpperY, o) + geom.tileH / 2 + 4;
+            const ly = lerp(closedLowerY, openLowerY, o) - geom.tileH / 2 - 4;
+            return (
+              <line
+                key={`cp-${i}`}
+                x1={x}
+                x2={x}
+                y1={uy}
+                y2={ly}
+                stroke={PAL.ivory}
+                strokeWidth={3}
+                strokeDasharray="4 4"
+                opacity={(1 - o * 4.2) * 0.56}
+              />
+            );
+          })
+        )}
+
+        {/* Layer 3: Upper TEMPLATE DNA strand (TAC CTC CTT AAA ACT, bold indigo) */}
+        <polyline
+          points={upperPts.join(" ")}
+          fill="none"
+          stroke={PAL.dnaRibbon}
+          strokeWidth={16}
+          strokeLinecap="round"
+        />
+        {DNA_TEMPLATE_CODONS.map((cod, c) =>
+          cod.split("").map((ch, b) => {
+            const i = c * 3 + b;
+            const x = baseCenterX(i, originX, centerCodon, geom);
+            const y = lerp(closedUpperY, openUpperY, openAt(x));
+            const pairMatch =
+              flashPairs &&
+              flashPairs.dna === ch &&
+              i < builtBases &&
+              peelAt(x) < 0.22;
+            const isUFlash = flashU > 0.02 && ch === "A" && i < builtBases && peelAt(x) < 0.35;
+            const tileFill = pairMatch
+              ? lerpHex(PAL.dnaTile, PAL.ivory, flashPairs.amt * 0.55)
+              : isUFlash
+                ? lerpHex(PAL.dnaTile, PAL.ivory, flashU * 0.35)
+                : templateBright > 0.02
+                  ? lerpHex(PAL.dnaTile, PAL.dnaTileHi, templateBright)
+                  : PAL.dnaTile;
+            return (
+              <BaseTile
+                key={`t-${i}`}
+                letter={ch}
+                cx={x}
+                cy={y}
+                width={geom.baseW}
+                height={geom.tileH}
+                fill={tileFill}
+                outline="#1F3654"
+                textColor={pairMatch && flashPairs.amt > 0.5 ? "#1E2D40" : PAL.ivory}
+                fontSize={geom.fontSize}
+                fontWeight={800}
+                rx={11}
+              />
+            );
+          })
+        )}
+      </g>
+
+      {/* Column 0 highlight brackets (TAC on closed DNA above + AUG on peeled mRNA below) */}
+      {col0Highlight > 0.01 ? (() => {
+        const c0x = codonCenterX(0, originX, centerCodon, geom);
+        const bw = geom.codonW + 24;
+        const tacY = lerp(closedUpperY, openUpperY, openAt(c0x));
+        const augY = rnaYAt(c0x);
+        return (
+          <g opacity={col0Highlight}>
+            <rect
+              x={c0x - bw / 2}
+              y={tacY - geom.tileH / 2 - 12}
+              width={bw}
+              height={geom.tileH + 24}
+              rx={16}
+              fill="rgba(255, 246, 220, 0.14)"
+              stroke={PAL.ivory}
+              strokeWidth={5}
+            />
+            <rect
+              x={c0x - bw / 2}
+              y={augY - geom.tileH / 2 - 12}
+              width={bw}
+              height={geom.tileH + 24}
+              rx={16}
+              fill="rgba(255, 246, 220, 0.14)"
+              stroke={PAL.ivory}
+              strokeWidth={5}
+            />
+          </g>
+        );
+      })() : null}
+
+      {/* Layer 4: Clear paired mRNA bases (inside bubble) AND clear peeled free mRNA bases (below closed DNA) */}
+      {builtBases > 0 && mrnaFade > 0.01 ? (
+        <g opacity={mrnaFade}>
+          {MRNA_CODONS.map((cod, c) =>
+            cod.split("").map((ch, b) => {
+              const i = c * 3 + b;
+              if (i >= builtBases) return null;
+              const p = peelAt(baseCenterX(i, originX, centerCodon, geom));
+              if (p >= 0.2 && p <= 0.76) return null;
+              return renderMrnaBase(ch, i);
+            })
+          )}
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// ===========================================================================
+// s03 — Transcription opens (11.60 s)
+// ===========================================================================
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fEnz = at("An enzyme");
+  const fOpen = at("opens a stretch");
+  const fTpl = at("template");
+  const fBuild = at("build single");
+  const fMrna = at("mRNA");
+
+  const enzSlide = seg(frame, fEnz - 4, 28);
+  const enzX = lerp(220, 460, enzSlide);
+  const bubbleOpen = seg(frame, fOpen, 28);
+  const templateBright = seg(frame, fTpl - 4, 18);
+  const builtBases = lerp(0, 3, seg(frame, fBuild + 6, 48));
+  const peelTail = 0;
+
+  return (
+    <Stage bg="#53687A">
+      <Plate src={mediaSrc("nucleus.jpg")} />
+      <TranscriptionWorld
+        mediaSrc={mediaSrc}
+        enzCenterX={enzX}
+        enzOpacity={segOut(frame, fEnz - 6, 16)}
+        bubbleHalfWidth={340}
+        bubbleOpen={bubbleOpen}
+        builtBases={builtBases}
+        templateBright={templateBright}
+        peelTail={peelTail}
+      />
+      {/* Labels (max 5 floating at once; strand letters live inside tiles) */}
+      <FilmLabel
+        text="Transcription"
+        x={120}
+        y={110}
+        fontSize={56}
+        opacity={vis(frame, 0, undefined, 12)}
+      />
+      <FilmLabel
+        text="Enzyme"
+        x={330}
+        y={790}
+        align="center"
+        opacity={vis(frame, fEnz + 4, fTpl - 6, 12, 12)}
+        leaderStartX={375}
+        leaderStartY={756}
+        targetX={460}
+        targetY={665}
+      />
+      <FilmLabel
+        text="Template strand"
+        x={590}
+        y={254}
+        align="center"
+        opacity={vis(frame, fTpl - 4, undefined, 12)}
+        leaderStartX={590}
+        leaderStartY={284}
+        targetX={590}
+        targetY={324}
+      />
+      <FilmLabel
+        text="mRNA"
+        x={108}
+        y={642}
+        align="left"
+        color={PAL.ivory}
+        bg={PAL.rnaRibbon}
+        padding="6px 18px"
+        opacity={vis(frame, fMrna - 8, undefined, 12)}
+        leaderStartX={266}
+        leaderStartY={618}
+        targetX={306}
+        targetY={570}
+      />
+      <FilmLabel
+        text="Short model of a gene"
+        x={960}
+        y={940}
+        align="center"
+        fontSize={48}
+        color={PAL.inkCell}
+        bg="rgba(255, 246, 220, 0.92)"
+        padding="10px 24px"
+        opacity={Math.max(0, 1 - seg(frame, 0, 34))}
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s04 — Base pairing rules (13.25 s)
+// Aligner quirks avoided: use "pairs with RNA", "G with C", "T with A",
+// "uses U", "with U", "TAC", "in the message"
+// ===========================================================================
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const fCG = at("pairs with RNA"); // C -> G (~1.78s)
+  const fGC = at("G with C"); // ~3.24s
+  const fTA = at("T with A"); // ~4.06s
+  const fUsesU = at("uses U"); // ~5.76s
+  const fWithU = at("with U"); // ~8.26s
+  const fTAC = at("TAC"); // ~10.58s
+  const fMsg = at("in the message"); // ~12.00s
+
+  // Enzyme glides rightward across CTC, CTT, AAA, ACT (codons 1..4) in lockstep with new bases
+  const enzX =
+    frame < fCG
+      ? lerp(460, 605, seg(frame, 0, fCG))
+      : frame < fTA
+        ? lerp(605, 885, seg(frame, fCG, fTA - fCG))
+        : frame < fUsesU
+          ? lerp(885, 1145, seg(frame, fTA, fUsesU - fTA))
+          : frame < fWithU
+            ? lerp(1145, 1375, seg(frame, fUsesU, fWithU - fUsesU))
+            : frame < fTAC
+              ? lerp(1375, 1515, seg(frame, fWithU, fTAC - fWithU))
+              : lerp(1515, 1525, seg(frame, fTAC, durationInFrames - fTAC));
+
+  // Built bases advance smoothly from 3 (AUG) -> 15 (full message), staying inside the bubble core
+  const builtBases =
+    frame < fCG
+      ? 3
+      : frame < fTA
+        ? lerp(3, 6, seg(frame, fCG, fTA - fCG))
+        : frame < fUsesU
+          ? lerp(6, 9, seg(frame, fTA, fUsesU - fTA))
+          : frame < fWithU
+            ? lerp(9, 12, seg(frame, fUsesU - 2, Math.max(20, fWithU - fUsesU - 22)))
+            : lerp(12, 15, seg(frame, fWithU, Math.max(24, fTAC - fWithU - 12)));
+
+  // Active flash pair
+  const pCG = pulse(frame, fCG + 8, 22);
+  const pGC = pulse(frame, fGC + 6, 18);
+  const pTA = pulse(frame, fTA + 6, 18);
+  const flashPairs =
+    pCG >= pGC && pCG >= pTA && pCG > 0.05
+      ? { dna: "C", rna: "G", amt: pCG }
+      : pGC >= pTA && pGC > 0.05
+        ? { dna: "G", rna: "C", amt: pGC }
+        : pTA > 0.05
+          ? { dna: "T", rna: "A", amt: pTA }
+          : null;
+
+  const flashU = Math.max(
+    pulse(frame, fUsesU + 14, 22),
+    pulse(frame, fWithU + 4, 24)
+  );
+  const col0Highlight = vis(frame, fTAC - 4, undefined, 12) * Math.max(0.75, pulse(frame, fMsg, 18));
+
+  // Gentle camera drift following the enzyme rightward (1.0 -> 1.05x)
+  const camScale = lerp(1.0, 1.05, seg(frame, 0, durationInFrames));
+  const camX = lerp(930, 990, seg(frame, 0, durationInFrames));
+
+  return (
+    <Stage bg="#53687A">
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: `translate(${960 - camX * camScale}px, ${540 - 540 * camScale}px) scale(${camScale})`,
+        }}
+      >
+        <Plate src={mediaSrc("nucleus.jpg")} />
+        <TranscriptionWorld
+          mediaSrc={mediaSrc}
+          enzCenterX={enzX}
+          bubbleHalfWidth={320}
+          bubbleOpen={1}
+          builtBases={builtBases}
+          templateBright={0.35 + 0.35 * pulse(frame, 18, 22)}
+          flashPairs={flashPairs}
+          flashU={flashU}
+          col0Highlight={col0Highlight}
+          peelTail={0}
+        />
+      </div>
+
+      {/* Compact pairing key in a 2×2 grid high in the quiet upper-right sky (clear of upper DNA backbone) */}
+      <KeyRow
+        text="DNA C → RNA G"
+        x={1390}
+        y={100}
+        fontSize={38}
+        padding="6px 16px"
+        opacity={vis(frame, fCG - 6, undefined, 10)}
+        highlight={pCG}
+      />
+      <KeyRow
+        text="DNA G → RNA C"
+        x={1765}
+        y={100}
+        fontSize={38}
+        padding="6px 16px"
+        opacity={vis(frame, fGC - 4, undefined, 10)}
+        highlight={pGC}
+      />
+      <KeyRow
+        text="DNA T → RNA A"
+        x={1390}
+        y={178}
+        fontSize={38}
+        padding="6px 16px"
+        opacity={vis(frame, fTA - 4, undefined, 10)}
+        highlight={pTA}
+      />
+      <KeyRow
+        text="DNA A → RNA U"
+        x={1765}
+        y={178}
+        fontSize={38}
+        padding="6px 16px"
+        opacity={vis(frame, fUsesU - 4, undefined, 10)}
+        highlight={flashU}
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s05 — mRNA leaves through the pore (8.675 s)
+// Opens on s04 close-up, zooms smoothly back into wide cell.jpg (no hard cut)
+// ===========================================================================
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const fZip = at("zips shut");
+  const fReady = at("mRNA message");
+  const fSlips = at("slips out");
+  const fReaches = at("reaches a ribosome");
+
+  // Phase 1 (0..fReady): pick up seamlessly from s04 end (enzX=1525, codons 0-3 already zipped shut!).
+  // Slide enzyme rightward off the gene so ACT/TGA visibly zip shut behind it and UGA peels down to join the free mRNA.
+  const enzX = lerp(1525, 1940, seg(frame, Math.max(0, fZip - 8), 58));
+  const bubbleOpen = 1 - seg(frame, fZip + 40, 24);
+  const mrnaLift = seg(frame, fZip + 26, 44);
+
+  // Fade DNA/mRNA tiles off cleanly on bare nucleus.jpg before crossfading into wide cell.jpg
+  const tilesOut = 1 - seg(frame, Math.max(0, fReady - 24), 10);
+  const toCell = seg(frame, Math.max(0, fReady - 14), 22);
+  const exitRaw = clamp((frame - (fReady - 4)) / Math.max(1, durationInFrames - 22 - (fReady - 4)));
+  const mrnaExit = lerp(exitRaw, easeInOutCubic(exitRaw), 0.35);
+  const poreRing = Math.max(
+    pulse(frame, fSlips + 2, 26),
+    vis(frame, fReady + 8, fReaches + 18, 10, 14) * 0.55
+  );
+  const riboRing = pulse(frame, fReaches + 14, 24);
+
+  return (
+    <Stage bg="#53687A">
+      {/* Opening nucleus close-up fading into wide cell */}
+      {toCell < 0.99 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: 1 - toCell,
+          }}
+        >
+          <Plate src={mediaSrc("nucleus.jpg")} />
+          <TranscriptionWorld
+            mediaSrc={mediaSrc}
+            enzCenterX={enzX}
+            enzOpacity={1 - seg(frame, fZip + 44, 20)}
+            bubbleHalfWidth={320}
+            bubbleOpen={bubbleOpen}
+            builtBases={15}
+            mrnaLift={mrnaLift}
+            mrnaFade={tilesOut}
+            dnaFade={tilesOut}
+          />
+        </div>
+      ) : null}
+
+      {/* Wide cell view */}
+      {toCell > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: toCell }}>
+          <CellWorld
+            mediaSrc={mediaSrc}
+            camScale={lerp(1.16, 1.0, seg(frame, fReady + 4, 40))}
+            camX={lerp(820, 960, seg(frame, fReady + 4, 40))}
+            poreRing={poreRing}
+            riboRing={riboRing}
+            mrnaExitProgress={mrnaExit}
+            tinyBright={0.35}
+          />
+        </div>
+      ) : null}
+
+      {/* Subtle zoom into ribosome at end handing into plum-ground */}
+      {frame > durationInFrames - 18 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: seg(frame, durationInFrames - 18, 18),
+          }}
+        >
+          <Plate src={mediaSrc("plum-ground.jpg")} />
+        </div>
+      ) : null}
+
+      {/* Labels (max 3) */}
+      <FilmLabel
+        text="Gene stays in nucleus"
+        x={132}
+        y={962}
+        color={PAL.inkCell}
+        bg="rgba(255, 246, 220, 0.9)"
+        padding="8px 20px"
+        opacity={vis(frame, fReady + 18, undefined, 12)}
+      />
+      <FilmLabel
+        text="Nuclear pore"
+        x={1240}
+        y={386}
+        align="center"
+        color={PAL.inkCell}
+        bg="rgba(255, 246, 220, 0.9)"
+        padding="8px 20px"
+        opacity={vis(frame, fSlips - 2, undefined, 12)}
+        leaderStartX={1175}
+        leaderStartY={422}
+        targetX={1090}
+        targetY={514}
+        leaderColor={PAL.inkCell}
+      />
+      <FilmLabel
+        text="mRNA leaves"
+        x={1320}
+        y={722}
+        align="center"
+        color={PAL.ivory}
+        bg={PAL.rnaRibbon}
+        padding="8px 20px"
+        opacity={vis(frame, fSlips + 4, undefined, 12)}
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s06 — Translation starts at AUG (23.725 s)
+// ===========================================================================
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fTrans = at("translation");
+  const fReads = at("reads mRNA");
+  const fCodons = at("codons");
+  const fNameAA = at("name an amino acid");
+  const fStop = at("also say stop");
+  const fStarts = at("usually starts");
+  const fHelper = at("A helper");
+  const fMet = at("brings methionine");
+  const fJoins = at("ribosome joins");
+  const fStay = at("letters stay");
+
+  // Stage enters cleanly in first second
+  const stageIn = segOut(frame, 0, 18);
+  const mrnaShiftX = lerp(120, 0, stageIn);
+
+  // Smooth codon tour on "reads mRNA in groups of three letters called codons":
+  // glides the whole mRNA ribbon through the ribosome window (0 -> 1 -> 2 -> 3 -> 4 -> 0)
+  // so the motion unmistakably carries "reads in threes" AND clears still-stretch detection.
+  const tourStart = Math.max(24, fReads - 28);
+  const tourEnd = fNameAA - 4;
+  let activeCodon: number | null = 0;
+  let centerCodon = 0;
+  if (frame < tourStart) {
+    activeCodon = 0;
+    centerCodon = 0;
+  } else if (frame < tourEnd) {
+    const dt = (frame - tourStart) / Math.max(1, tourEnd - tourStart);
+    if (dt < 0.2) {
+      centerCodon = lerp(0, 1, easeInOutCubic(dt / 0.2));
+      activeCodon = dt < 0.1 ? 0 : 1;
+    } else if (dt < 0.4) {
+      centerCodon = lerp(1, 2, easeInOutCubic((dt - 0.2) / 0.2));
+      activeCodon = dt < 0.3 ? 1 : 2;
+    } else if (dt < 0.6) {
+      centerCodon = lerp(2, 3, easeInOutCubic((dt - 0.4) / 0.2));
+      activeCodon = dt < 0.5 ? 2 : 3;
+    } else if (dt < 0.8) {
+      centerCodon = lerp(3, 4, easeInOutCubic((dt - 0.6) / 0.2));
+      activeCodon = dt < 0.7 ? 3 : 4;
+    } else {
+      centerCodon = lerp(4, 0, easeInOutCubic((dt - 0.8) / 0.2));
+      activeCodon = dt < 0.9 ? 4 : 0;
+    }
+  } else {
+    activeCodon = 0;
+    centerCodon = 0;
+  }
+
+  const stopFlash = Math.max(
+    pulse(frame, fStop + 12, 26),
+    vis(frame, fStop - 8, fStarts - 8, 10, 12) * 0.85
+  );
+  const stopTagIn = vis(frame, fStop - 10, fStarts - 6, 12, 12);
+
+  // Sample 3-bead mini-chain arriving on "name an amino acid, a building block of proteins" (no extra words!)
+  const sampleIn1 = segOut(frame, fNameAA - 6, 22);
+  const sampleIn2 = segOut(frame, fNameAA + 22, 22);
+  const sampleIn3 = segOut(frame, fNameAA + 50, 22);
+  const sampleExit = 1 - seg(frame, fStop - 10, 14);
+
+  // Helper #1 (UAC + Met) drops from upper-right starting at fHelper
+  const hDrop = seg(frame, fHelper, 28);
+  const hX = lerp(RIBO_STAGE.cx + 340, RIBO_STAGE.cx, hDrop);
+  const hTeethY = lerp(120, RIBO_STAGE.teethDockedY, hDrop);
+  const dashOp =
+    frame >= fHelper + 24 ? 0.65 + 0.35 * Math.sin((frame - fHelper) * 0.28) : 0;
+
+  const riboGrip = seg(frame, fJoins - 10, 22);
+  const riboGlow = Math.max(pulse(frame, fJoins + 12, 26), seg(frame, fJoins, 14) * 0.25);
+  const sweepPos =
+    frame >= fStay - 14 ? lerp(-1, 15.5, seg(frame, fStay - 14, 52)) : -10;
+  const metGlow = pulse(frame, fMet + 6, 20);
+
+  // Helper #2 (CUC + Glu) queues up from clear upper-center-right (left of AUG → Met) for seamless cut into s07!
+  const h2Queue = seg(frame, fJoins + 6, 72);
+  const h2X = lerp(1360, RIBO_STAGE.cx + 310, h2Queue);
+  const h2Y = lerp(110, 260, h2Queue);
+
+  return (
+    <Stage bg="#3B313B">
+      <Plate src={mediaSrc("plum-ground.jpg")} />
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <CutoutDefs />
+        {/* Ribosome upper dome BEHIND helpers & chain so beads never hide! */}
+        <RibosomeLarge
+          cx={RIBO_STAGE.cx}
+          bottomY={RIBO_STAGE.largeBottomY - 108 + riboGrip * 16}
+          width={RIBO_STAGE.largeW * 0.96}
+          opacity={stageIn * 0.96}
+          glow={riboGlow}
+          mediaSrc={mediaSrc}
+        />
+        <RibosomeSmall
+          cx={RIBO_STAGE.cx}
+          topY={RIBO_STAGE.smallTopY}
+          width={RIBO_STAGE.smallW}
+          opacity={stageIn}
+          mediaSrc={mediaSrc}
+        />
+
+        {/* Wide ivory-gold reading wave sweeping behind all 15 letters on "letters stay" */}
+        {sweepPos >= -0.5 && sweepPos <= 15.2 ? (
+          <rect
+            x={baseCenterX(Math.max(0, Math.min(14, Math.floor(sweepPos))), RIBO_STAGE.cx, 0, STRIP_RIBO) - 62}
+            y={RIBO_STAGE.mrnaY - 46}
+            width={124}
+            height={92}
+            rx={18}
+            fill={PAL.goldGlow}
+            opacity={0.28}
+          />
+        ) : null}
+
+        {/* mRNA strip with all 5 codons inside safe margins */}
+        <MrnaStrip
+          codons={MRNA_CODONS}
+          originX={RIBO_STAGE.cx + mrnaShiftX}
+          centerCodon={centerCodon}
+          y={RIBO_STAGE.mrnaY}
+          activeCodon={activeCodon}
+          stopFlash={stopFlash}
+          sweepPos={sweepPos}
+          opacity={stageIn}
+        />
+
+        {/* Plain STOP text offset beneath UGA on "It can also say stop." (never above / never bead-like) */}
+        {stopTagIn > 0.01 ? (
+          <StopTag
+            cx={codonCenterX(4, RIBO_STAGE.cx, centerCodon, STRIP_RIBO)}
+            cy={RIBO_STAGE.mrnaY + 86}
+            opacity={stopTagIn}
+            scale={lerp(0.92, 1, stopTagIn)}
+          />
+        ) : null}
+
+        {/* Lilac helper #1 (teeth UAC) + terracotta Met circle */}
+        {hDrop > 0.01 ? (
+          <g>
+            <HelperMolecule
+              cx={hX}
+              teethBottomY={hTeethY}
+              teeth="UAC"
+              opacity={clamp(hDrop * 2)}
+              dashOpacity={dashOp}
+              dashY={RIBO_STAGE.dashY}
+              highlight={metGlow}
+            />
+            <Bead
+              name="Met"
+              cx={hX}
+              cy={hTeethY - 178}
+              size={94}
+              opacity={clamp(hDrop * 2)}
+              glow={Math.max(metGlow, riboGlow)}
+            />
+          </g>
+        ) : null}
+
+        {/* Queuing lilac helper #2 (teeth CUC + apricot Glu) arriving for seamless s07 start */}
+        {h2Queue > 0.01 ? (
+          <g opacity={clamp(h2Queue * 2)}>
+            <HelperMolecule
+              cx={h2X}
+              teethBottomY={h2Y}
+              teeth={HELPER_TEETH.GAG}
+              opacity={1}
+            />
+            <Bead
+              name="Glu"
+              cx={h2X}
+              cy={h2Y - 178}
+              size={94}
+              opacity={1}
+            />
+          </g>
+        ) : null}
+
+        {/* Sample amino-acid chain building in upper-right on "name an amino acid, a building block of proteins" */}
+        {sampleIn1 > 0.01 && sampleExit > 0.01 ? (
+          <g opacity={sampleExit}>
+            {sampleIn2 > 0.2 ? (
+              <line
+                x1={1340}
+                y1={355}
+                x2={lerp(1340, 1435, clamp((sampleIn2 - 0.2) / 0.8))}
+                y2={355}
+                stroke={PAL.inkDark}
+                strokeWidth={9}
+                strokeLinecap="round"
+              />
+            ) : null}
+            {sampleIn3 > 0.2 ? (
+              <line
+                x1={1435}
+                y1={355}
+                x2={lerp(1435, 1530, clamp((sampleIn3 - 0.2) / 0.8))}
+                y2={355}
+                stroke={PAL.inkDark}
+                strokeWidth={9}
+                strokeLinecap="round"
+              />
+            ) : null}
+            <Bead
+              name="Met"
+              cx={lerp(1780, 1340, sampleIn1)}
+              cy={355}
+              size={72}
+              showLabel={false}
+              opacity={clamp(sampleIn1 * 2)}
+            />
+            {sampleIn2 > 0.01 ? (
+              <Bead
+                name="Glu"
+                cx={lerp(1820, 1435, sampleIn2)}
+                cy={355}
+                size={72}
+                showLabel={false}
+                opacity={clamp(sampleIn2 * 2)}
+              />
+            ) : null}
+            {sampleIn3 > 0.01 ? (
+              <Bead
+                name="Phe"
+                cx={lerp(1850, 1530, sampleIn3)}
+                cy={355}
+                size={72}
+                showLabel={false}
+                opacity={clamp(sampleIn3 * 2)}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Labels — phased cleanly so max 5 at once */}
+      <FilmLabel
+        text="Translation"
+        x={120}
+        y={104}
+        fontSize={56}
+        opacity={vis(frame, fTrans - 2, fStarts + 4, 12, 14)}
+      />
+      <FilmLabel
+        text="Codon"
+        x={960}
+        y={816}
+        align="center"
+        opacity={vis(frame, fCodons - 6, fStarts - 4, 10, 12)}
+        leaderStartX={960}
+        leaderStartY={782}
+        targetX={960}
+        targetY={638}
+      />
+      <FilmLabel
+        text="Start: AUG"
+        x={960}
+        y={822}
+        align="center"
+        opacity={vis(frame, fStarts - 2, undefined, 10)}
+      />
+      <FilmLabel
+        text="Helper molecule"
+        x={1160}
+        y={420}
+        bg="rgba(42, 34, 42, 0.84)"
+        padding="6px 16px"
+        opacity={vis(frame, fHelper + 6, undefined, 12)}
+        leaderStartX={1145}
+        leaderStartY={420}
+        targetX={1028}
+        targetY={432}
+      />
+      {/* Active codon-key row upper-right (only row in use per STAGING.md!) */}
+      <KeyRow
+        text="AUG → Met"
+        x={1765}
+        y={165}
+        opacity={vis(frame, fStarts - 2, undefined, 12)}
+        accent={PAL.met}
+        highlight={metGlow}
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s07 — Two silent elongation cycles (6.50 s = 195 frames)
+// Chain grows UP and TO THE LEFT so Met ends up leftmost!
+// ===========================================================================
+const s07: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+
+  // Cycle 1 (0..97 f): AUG -> GAG (helper #2 CUC, Glu)
+  // Cycle 2 (97..195 f): GAG -> GAA (helper #3 CUU, Glu)
+  const inC2 = frame >= 97;
+  const f = inC2 ? frame - 97 : frame;
+
+  // mRNA smooth left step in first 25 frames of each cycle
+  const centerCodon = inC2 ? lerp(1, 2, seg(f, 0, 25)) : lerp(0, 1, seg(f, 0, 25));
+
+  // Helper drop (25..52 f), bond snap (52..72 f), empty old helper exit up-left (72..97 f)
+  const hDrop = seg(f, 25, 27);
+  const snap = seg(f, 52, 20);
+  const riboGlow = pulse(f, 62, 16);
+  const oldExit = seg(f, 70, 26);
+
+  const dashOp = f >= 46 && f < 92 ? 0.72 + 0.28 * Math.sin(f * 0.4) : 0;
+
+  // Old helper rides mRNA shift left, then arcs horizontally CLEAR of the upper lobe silhouette before rising!
+  const oldBaseX = inC2
+    ? codonCenterX(1, RIBO_STAGE.cx, centerCodon, STRIP_RIBO)
+    : codonCenterX(0, RIBO_STAGE.cx, centerCodon, STRIP_RIBO);
+  const arcCtrlX = Math.min(520, oldBaseX - 280);
+  const arcEndX = 350;
+  const arcEndY = 140;
+  const omt = 1 - oldExit;
+  const oldX = omt * omt * oldBaseX + 2 * omt * oldExit * arcCtrlX + oldExit * oldExit * arcEndX;
+  const oldY =
+    omt * omt * RIBO_STAGE.teethDockedY +
+    2 * omt * oldExit * (RIBO_STAGE.teethDockedY - 24) +
+    oldExit * oldExit * arcEndY;
+  const oldOp = 1 - seg(f, 76, 20);
+
+  // Incoming helper drops from upper-right to active codon (center = 960)
+  // Cycle 1 picks up seamlessly from helper #2 queued at (1270, 260) at the end of s06!
+  const newX = lerp(RIBO_STAGE.cx + 310, RIBO_STAGE.cx, hDrop);
+  const newY = lerp(inC2 ? 120 : 260, RIBO_STAGE.teethDockedY, hDrop);
+  const newBondOp = segOut(f, 54, 10); // strictly 0 until incoming helper finishes docking at f=52!
+
+  // Chain bead positions growing UP and TO THE LEFT
+  const p0 = chainArcPos(0);
+  const p1 = chainArcPos(1);
+  const p2 = chainArcPos(2);
+
+  const beads = !inC2
+    ? [
+        // Met starts on helper #1 moving left, then snaps onto helper #2's chain (p1)
+        {
+          name: "Met" as const,
+          cx: lerp(oldBaseX, p1.x, snap),
+          cy: lerp(RIBO_STAGE.teethDockedY - 178, p1.y, snap),
+          opacity: 1,
+          glow: riboGlow,
+        },
+        ...(!inC2 || hDrop > 0.01
+          ? [
+              {
+                name: "Glu" as const,
+                cx: newX,
+                cy: lerp(newY - 178, p0.y, snap),
+                opacity: !inC2 ? 1 : clamp(hDrop * 2),
+                glow: riboGlow,
+              },
+            ]
+          : []),
+      ]
+    : [
+        // Met + Glu1 move left with helper #2, then snap up-left onto helper #3's chain
+        {
+          name: "Met" as const,
+          cx: lerp(oldBaseX - 102, p2.x, snap),
+          cy: lerp(p1.y, p2.y, snap),
+          opacity: 1,
+        },
+        {
+          name: "Glu" as const,
+          cx: lerp(oldBaseX, p1.x, snap),
+          cy: lerp(p0.y, p1.y, snap),
+          opacity: 1,
+          glow: riboGlow * 0.5,
+        },
+        ...(!inC2 || hDrop > 0.01
+          ? [
+              {
+                name: "Glu" as const,
+                cx: newX,
+                cy: lerp(newY - 178, p0.y, snap),
+                opacity: !inC2 ? 1 : clamp(hDrop * 2),
+                glow: riboGlow,
+              },
+            ]
+          : []),
+      ];
+
+  const activeCodon = f < 14 ? (inC2 ? 1 : 0) : inC2 ? 2 : 1;
+
+  return (
+    <Stage bg="#3B313B">
+      <Plate src={mediaSrc("plum-ground.jpg")} />
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <CutoutDefs />
+        <RibosomeLarge
+          cx={RIBO_STAGE.cx}
+          bottomY={RIBO_STAGE.largeBottomY - 108}
+          width={RIBO_STAGE.largeW * 0.96}
+          opacity={0.95}
+          glow={riboGlow}
+          mediaSrc={mediaSrc}
+        />
+        <RibosomeSmall
+          cx={RIBO_STAGE.cx}
+          topY={RIBO_STAGE.smallTopY}
+          width={RIBO_STAGE.smallW}
+          mediaSrc={mediaSrc}
+        />
+
+        <MrnaStrip
+          codons={MRNA_CODONS}
+          originX={RIBO_STAGE.cx}
+          centerCodon={centerCodon}
+          y={RIBO_STAGE.mrnaY}
+          activeCodon={activeCodon}
+        />
+
+        {/* Exiting empty helper */}
+        {oldOp > 0.02 ? (
+          <HelperMolecule
+            cx={oldX}
+            teethBottomY={oldY}
+            teeth={inC2 ? HELPER_TEETH.GAG : HELPER_TEETH.AUG}
+            opacity={oldOp}
+          />
+        ) : null}
+
+        {/* Incoming helper (cycle 1 stays visible during 0..25f handover from s06!) */}
+        {!inC2 || hDrop > 0.01 ? (
+          <HelperMolecule
+            cx={newX}
+            teethBottomY={newY}
+            teeth={inC2 ? HELPER_TEETH.GAA : HELPER_TEETH.GAG}
+            opacity={inC2 ? clamp(hDrop * 2) : 1}
+            dashOpacity={dashOp}
+            dashY={RIBO_STAGE.dashY}
+            highlight={riboGlow}
+          />
+        ) : null}
+
+        {/* Growing chain (Met leftmost -> Glu -> Glu); new bond draws ONLY after docking */}
+        <ChainBeads
+          beads={beads}
+          bondOpacities={inC2 ? [1, newBondOp] : [newBondOp]}
+        />
+      </svg>
+
+      {/* Active single codon row upper-right */}
+      <KeyRow
+        text={inC2 && f >= 12 ? "GAA → Glu" : "GAG → Glu"}
+        x={1765}
+        y={165}
+        opacity={1}
+        accent={PAL.glu}
+        highlight={riboGlow}
+      />
+      <FilmLabel
+        text="Ribosome joins chain"
+        x={120}
+        y={104}
+        fontSize={48}
+        opacity={Math.max(vis(frame, 48, 86, 8, 10), vis(frame, 145, 184, 8, 10))}
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// Helper: Choice Pill (equal style before answer!)
+// ===========================================================================
+const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity: number;
+  lit?: number; // 0 = neutral cream, 1 = warm gold highlight
+}> = ({ text, x, y, opacity, lit = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const bg = lit > 0.05 ? lerpHex("#FFF6DC", "#FFE29A", lit) : PAL.creamPill;
+  const border = lit > 0.05 ? `5px solid ${PAL.ivory}` : "4px solid rgba(47, 40, 44, 0.35)";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: 390,
+        transform: "translate(-50%, -50%)",
+        fontFamily: SANS,
+        fontSize: 46,
+        fontWeight: 800,
+        color: PAL.inkDark,
+        backgroundColor: bg,
+        border,
+        borderRadius: 22,
+        padding: "18px 28px",
+        textAlign: "center",
+        boxShadow: lit > 0.05 ? "0 0 28px rgba(255,226,154,0.65)" : "0 8px 24px rgba(0,0,0,0.28)",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ===========================================================================
+// s08 — Setup for the silent guess (12.225 s)
+// ===========================================================================
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fNext = at("next spot");
+  const fDna = at("DNA has");
+  const fMrna = at("mRNA has");
+  const fWhich = at("Which amino acid");
+  const fPhe = at("phenylalanine");
+
+  // Shift mRNA smoothly from GAA (2) -> UUU (3) on "next spot"
+  const centerCodon = lerp(2, 3, seg(frame, fNext - 4, 24));
+  const pGAG = pulse(frame, 16, 18);
+  const pGAA = pulse(frame, 36, 18);
+  const pulseGlu = Math.max(pGAG, pGAA);
+
+  const insetIn = segOut(frame, fDna - 6, 18);
+  const pAAA = pulse(frame, fDna + 18, 22);
+  const pUUU = pulse(frame, fMrna + 22, 22);
+
+  // Chain stays docked on GAA (moves left with mRNA)
+  const gaaX = codonCenterX(2, RIBO_STAGE.cx, centerCodon, STRIP_RIBO);
+  const p0 = chainArcPos(0, gaaX);
+  const p1 = chainArcPos(1, gaaX);
+  const p2 = chainArcPos(2, gaaX);
+
+  const pillsIn = vis(frame, fWhich - 4, undefined, 12);
+  const keysIn = vis(frame, fPhe - 18, undefined, 12);
+
+  return (
+    <Stage bg="#3B313B">
+      <Plate src={mediaSrc("plum-ground.jpg")} />
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <CutoutDefs />
+        <NucleusInset
+          cx={275}
+          cy={825}
+          r={148}
+          opacity={insetIn}
+          triplet="AAA"
+          pulseRing={pAAA}
+          mediaSrc={mediaSrc}
+        />
+
+        <RibosomeLarge
+          cx={RIBO_STAGE.cx}
+          bottomY={RIBO_STAGE.largeBottomY - 108}
+          width={RIBO_STAGE.largeW * 0.96}
+          opacity={0.95}
+          mediaSrc={mediaSrc}
+        />
+        <RibosomeSmall
+          cx={RIBO_STAGE.cx}
+          topY={RIBO_STAGE.smallTopY}
+          width={RIBO_STAGE.smallW}
+          mediaSrc={mediaSrc}
+        />
+
+        <MrnaStrip
+          codons={MRNA_CODONS}
+          originX={RIBO_STAGE.cx}
+          centerCodon={centerCodon}
+          y={RIBO_STAGE.mrnaY}
+          activeCodon={frame >= fNext + 10 ? 3 : 2}
+          activeNeutral={frame >= fNext + 10}
+          pulseCodons={frame < fNext ? [1, 2] : [3]}
+          pulseStrength={frame < fNext ? pulseGlu : pUUU}
+        />
+
+        {/* Helper #3 still docked on GAA holding Met–Glu–Glu */}
+        <HelperMolecule
+          cx={gaaX}
+          teethBottomY={RIBO_STAGE.teethDockedY}
+          teeth={HELPER_TEETH.GAA}
+        />
+        <ChainBeads
+          beads={[
+            { name: "Met", cx: p2.x, cy: p2.y },
+            { name: "Glu", cx: p1.x, cy: p1.y, glow: pulseGlu },
+            { name: "Glu", cx: p0.x, cy: p0.y, glow: pulseGlu },
+          ]}
+        />
+      </svg>
+
+      {/* Phased labels (strictly <= 5 floating at once!) */}
+      <KeyRow
+        text="GAG, GAA → Glu"
+        x={1765}
+        y={165}
+        opacity={vis(frame, 0, fNext + 6, 10, 12)}
+        accent={PAL.glu}
+        highlight={pulseGlu}
+      />
+      <FilmLabel
+        text="DNA inside: AAA"
+        x={448}
+        y={825}
+        fontSize={44}
+        color={PAL.ivory}
+        bg="rgba(34, 52, 78, 0.92)"
+        border="3px solid #6E9AD0"
+        padding="8px 20px"
+        opacity={vis(frame, fDna - 2, fWhich - 10, 12, 10)}
+      />
+      <FilmLabel
+        text="mRNA: UUU"
+        x={1085}
+        y={822}
+        align="center"
+        fontSize={44}
+        color={PAL.ivory}
+        bg="rgba(30, 82, 68, 0.94)"
+        border="3px solid #6DD1B5"
+        padding="8px 20px"
+        opacity={vis(frame, fMrna - 10, fWhich - 10, 12, 10)}
+      />
+      {/* Two equal-style key rows upper-right */}
+      <KeyRow
+        text="UUU → Phe"
+        x={1765}
+        y={150}
+        opacity={keysIn}
+      />
+      <KeyRow
+        text="AAA → Lys"
+        x={1765}
+        y={224}
+        opacity={keysIn}
+      />
+      {/* Two identical choice pills */}
+      <ChoicePill text="Phenylalanine" x={810} y={845} opacity={pillsIn} />
+      <ChoicePill text="Lysine" x={1260} y={845} opacity={pillsIn} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s09_hold — Silent 5 s question hold (equal emphasis, zero hints!)
+// ===========================================================================
+const s09_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const gaaX = codonCenterX(2, RIBO_STAGE.cx, 3, STRIP_RIBO);
+  const p0 = chainArcPos(0, gaaX);
+  const p1 = chainArcPos(1, gaaX);
+  const p2 = chainArcPos(2, gaaX);
+
+  return (
+    <Stage bg="#3B313B">
+      <Plate src={mediaSrc("plum-ground.jpg")} />
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <CutoutDefs />
+        <NucleusInset cx={275} cy={825} r={148} triplet="AAA" mediaSrc={mediaSrc} />
+        <RibosomeLarge
+          cx={RIBO_STAGE.cx}
+          bottomY={RIBO_STAGE.largeBottomY - 108}
+          width={RIBO_STAGE.largeW * 0.96}
+          opacity={0.95}
+          mediaSrc={mediaSrc}
+        />
+        <RibosomeSmall
+          cx={RIBO_STAGE.cx}
+          topY={RIBO_STAGE.smallTopY}
+          width={RIBO_STAGE.smallW}
+          mediaSrc={mediaSrc}
+        />
+        <MrnaStrip
+          codons={MRNA_CODONS}
+          originX={RIBO_STAGE.cx}
+          centerCodon={3}
+          y={RIBO_STAGE.mrnaY}
+          activeCodon={3}
+          activeNeutral
+        />
+        <HelperMolecule
+          cx={gaaX}
+          teethBottomY={RIBO_STAGE.teethDockedY}
+          teeth={HELPER_TEETH.GAA}
+        />
+        <ChainBeads
+          beads={[
+            { name: "Met", cx: p2.x, cy: p2.y },
+            { name: "Glu", cx: p1.x, cy: p1.y },
+            { name: "Glu", cx: p0.x, cy: p0.y },
+          ]}
+        />
+      </svg>
+
+      {/* Strictly 5 label items during hold: question + 2 pills + 2 equal key rows */}
+      <FilmLabel
+        text="Which amino acid joins next?"
+        x={108}
+        y={104}
+        fontSize={44}
+        opacity={1}
+      />
+      <KeyRow text="UUU → Phe" x={1765} y={150} opacity={1} />
+      <KeyRow text="AAA → Lys" x={1765} y={224} opacity={1} />
+      <ChoicePill text="Phenylalanine" x={810} y={845} opacity={1} />
+      <ChoicePill text="Lysine" x={1260} y={845} opacity={1} />
+
+      <CountdownRing durationSec={5} color={PAL.ivory} trackColor="rgba(255,246,220,0.22)" />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s10 — Answer, STOP & THE CARRYING SHOT (15.35 s)
+// Three letters below, one bead above, in the same order!
+// Met over AUG, Glu over GAG, Glu over GAA, Phe over UUU, EMPTY over UGA.
+// ===========================================================================
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fPhe = at("Phenylalanine joins"); // 0.00s
+  const fReadsUuu = at("reads UUU"); // ~3.24s
+  const fStayed = at("stayed on the DNA"); // ~6.50s
+  const fUga = at("reaches UGA"); // ~9.18s
+  const fStop = at("stop codon"); // ~10.78s
+  const fRelease = at("lets the chain go"); // ~12.12s
+
+  // Helper #4 (UNLETTERED teeth + Phe hexagon) drops at UUU
+  const h4Drop = seg(frame, fReadsUuu - 14, 24);
+  const snapPhe = seg(frame, fReadsUuu + 16, 18);
+  const riboGlow = pulse(frame, fReadsUuu + 24, 18);
+  const h3Exit = seg(frame, fReadsUuu + 26, 26);
+
+  // Shift mRNA to UGA (4) at fUga, then to centered release (2) at fRelease
+  const shiftToUga = seg(frame, fUga - 8, 26);
+  const release = seg(frame, fRelease - 4, 48); // THE CARRYING SHOT!
+
+  const centerCodon =
+    frame < fRelease - 4 ? lerp(3, 4, shiftToUga) : lerp(4, 2, release);
+
+  // Spread ribbon cleanly to STRIP_WIDE geometry during release carrying shot
+  const geom = {
+    baseW: lerp(STRIP_RIBO.baseW, STRIP_WIDE.baseW, release),
+    baseGap: lerp(STRIP_RIBO.baseGap, STRIP_WIDE.baseGap, release),
+    codonPitch: lerp(STRIP_RIBO.codonPitch, STRIP_WIDE.codonPitch, release),
+    codonW: lerp(STRIP_RIBO.codonW, STRIP_WIDE.codonW, release),
+    tileH: lerp(STRIP_RIBO.tileH, STRIP_WIDE.tileH, release),
+    fontSize: lerp(STRIP_RIBO.fontSize, STRIP_WIDE.fontSize, release),
+  };
+
+  const mrnaY = lerp(RIBO_STAGE.mrnaY, 648, release);
+  const riboOpacity = 1 - release;
+  const h4Exit = seg(frame, fUga - 4, 26);
+
+  // Anchor coordinates for chain before release (growing UP-LEFT on helper #4)
+  const uuuX = codonCenterX(3, RIBO_STAGE.cx, centerCodon, geom);
+  const h3XBase = codonCenterX(2, RIBO_STAGE.cx, centerCodon, geom);
+  const arc0 = chainArcPos(0, uuuX);
+  const arc1 = chainArcPos(1, uuuX);
+  const arc2 = chainArcPos(2, uuuX);
+  const arc3 = chainArcPos(3, uuuX);
+
+  // Carrying shot target positions: straight ABOVE each bead's own codon!
+  const colX = [0, 1, 2, 3, 4].map((c) => codonCenterX(c, RIBO_STAGE.cx, centerCodon, geom));
+  const alignedY = 428;
+
+  const beads = [
+    {
+      name: "Met" as const,
+      cx: lerp(lerp(h3XBase - 206, arc3.x, snapPhe), colX[0], release),
+      cy: lerp(lerp(arc2.y, arc3.y, snapPhe), alignedY, release),
+      size: lerp(88, 108, release),
+    },
+    {
+      name: "Glu" as const,
+      cx: lerp(lerp(h3XBase - 102, arc2.x, snapPhe), colX[1], release),
+      cy: lerp(lerp(arc1.y, arc2.y, snapPhe), alignedY, release),
+      size: lerp(88, 108, release),
+    },
+    {
+      name: "Glu" as const,
+      cx: lerp(lerp(h3XBase, arc1.x, snapPhe), colX[2], release),
+      cy: lerp(lerp(arc0.y, arc1.y, snapPhe), alignedY, release),
+      size: lerp(88, 108, release),
+    },
+    ...(h4Drop > 0.01
+      ? [
+          {
+            name: "Phe" as const,
+            cx: lerp(lerp(uuuX + 260, uuuX, h4Drop), colX[3], release),
+            cy: lerp(lerp(130, arc0.y, h4Drop), alignedY, release),
+            size: lerp(88, 108, release),
+            opacity: clamp(h4Drop * 2),
+            glow: riboGlow,
+          },
+        ]
+      : []),
+  ];
+
+  const insetPulse = pulse(frame, fStayed + 6, 22);
+  const insetOp = 1 - seg(frame, fUga - 24, 14);
+  // Plain STOP text offset to the right of UGA only BEFORE release (column above UGA stays completely empty!)
+  const stopIn = vis(frame, fStop - 8, fRelease - 6, 10, 10);
+  const colLinesOp = seg(frame, fRelease + 10, 26);
+
+  return (
+    <Stage bg="#3B313B">
+      <Plate src={mediaSrc("plum-ground.jpg")} />
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <CutoutDefs />
+
+        {/* Faint vertical column lines in the carrying shot (4 columns + empty 5th indicator!) */}
+        {colLinesOp > 0.01 ? (
+          <g opacity={colLinesOp}>
+            {[0, 1, 2, 3].map((c) => (
+              <line
+                key={c}
+                x1={colX[c]}
+                x2={colX[c]}
+                y1={alignedY + 60}
+                y2={mrnaY - geom.tileH / 2 - 14}
+                stroke={PAL.ivory}
+                strokeWidth={3}
+                strokeDasharray="7 9"
+                opacity={0.48}
+              />
+            ))}
+          </g>
+        ) : null}
+
+        {/* Nucleus inset fades out before carrying shot so columns own the frame */}
+        <NucleusInset
+          cx={275}
+          cy={825}
+          r={148}
+          opacity={insetOp}
+          triplet="AAA"
+          pulseRing={insetPulse}
+          mediaSrc={mediaSrc}
+        />
+
+        {/* Upper ribosome lobe BEHIND helpers/chain, lifts smoothly upward and fades */}
+        <RibosomeLarge
+          cx={RIBO_STAGE.cx}
+          bottomY={RIBO_STAGE.largeBottomY - 108 - release * 280}
+          width={RIBO_STAGE.largeW * 0.96}
+          opacity={riboOpacity * 0.95}
+          glow={riboGlow}
+          mediaSrc={mediaSrc}
+        />
+
+        {/* Lower ribosome lobe drops smoothly downward and fades */}
+        <RibosomeSmall
+          cx={RIBO_STAGE.cx}
+          topY={RIBO_STAGE.smallTopY + release * 240}
+          width={RIBO_STAGE.smallW}
+          opacity={riboOpacity}
+          mediaSrc={mediaSrc}
+        />
+
+        {/* Intact teal mRNA strip — ALL 15 letters remain forever! */}
+        <MrnaStrip
+          codons={MRNA_CODONS}
+          originX={RIBO_STAGE.cx}
+          centerCodon={centerCodon}
+          y={mrnaY}
+          geom={geom}
+          activeCodon={release > 0.4 ? null : frame < fUga - 4 ? 3 : 4}
+          stopFlash={pulse(frame, fStop, 22)}
+        />
+
+        {/* Exiting helper #3 (empty) arcs clear left of the upper lobe before rising */}
+        {h3Exit < 0.99 ? (() => {
+          const omt = 1 - h3Exit;
+          const cx3 = omt * omt * h3XBase + 2 * omt * h3Exit * 480 + h3Exit * h3Exit * 340;
+          const cy3 =
+            omt * omt * RIBO_STAGE.teethDockedY +
+            2 * omt * h3Exit * (RIBO_STAGE.teethDockedY - 18) +
+            h3Exit * h3Exit * 140;
+          return (
+            <HelperMolecule
+              cx={cx3}
+              teethBottomY={cy3}
+              teeth={HELPER_TEETH.GAA}
+              opacity={1 - h3Exit}
+            />
+          );
+        })() : null}
+
+        {/* Helper #4 (teeth AAA pairing with Phe's UUU codon) arcs clear left of upper lobe on exit */}
+        {h4Drop > 0.01 && h4Exit < 0.99 ? (() => {
+          const omt = 1 - h4Exit;
+          const exitX = omt * omt * uuuX + 2 * omt * h4Exit * 460 + h4Exit * h4Exit * 340;
+          const exitY =
+            omt * omt * RIBO_STAGE.teethDockedY +
+            2 * omt * h4Exit * (RIBO_STAGE.teethDockedY - 18) +
+            h4Exit * h4Exit * 140;
+          return (
+            <HelperMolecule
+              cx={h4Exit > 0.01 ? exitX : lerp(uuuX + 260, uuuX, h4Drop)}
+              teethBottomY={h4Exit > 0.01 ? exitY : lerp(130, RIBO_STAGE.teethDockedY, h4Drop)}
+              teeth={HELPER_TEETH.UUU}
+              opacity={clamp(h4Drop * 2) * (1 - h4Exit)}
+              dashOpacity={h4Drop > 0.85 && h4Exit < 0.1 ? 0.8 : 0}
+              dashY={RIBO_STAGE.dashY}
+              highlight={riboGlow}
+            />
+          );
+        })() : null}
+
+        {/* Completed 4-bead chain (Met leftmost -> Glu -> Glu -> Phe; nothing over UGA!) */}
+        <ChainBeads beads={beads} bondOpacities={[1, 1, segOut(frame, fReadsUuu + 16, 10)]} />
+
+        {/* Small plain STOP text offset beside UGA before release — NEVER above UGA or bead-styled! */}
+        <StopTag
+          cx={colX[4] + geom.codonW / 2 + 86}
+          cy={mrnaY}
+          opacity={stopIn}
+          scale={lerp(0.95, 1, stopIn)}
+        />
+      </svg>
+
+      {/* Phased labels (max 5 at once) */}
+      <ChoicePill
+        text="Phenylalanine"
+        x={810}
+        y={845}
+        opacity={vis(frame, 0, fStayed - 14, 1, 14)}
+        lit={segOut(frame, fPhe, 14)}
+      />
+      <ChoicePill
+        text="Lysine"
+        x={1260}
+        y={845}
+        opacity={Math.max(0, 1 - seg(frame, fPhe + 4, 14))}
+      />
+      <KeyRow
+        text="UUU → Phe"
+        x={1765}
+        y={150}
+        opacity={vis(frame, 0, fUga - 6, 1, 12)}
+        accent={PAL.phe}
+        highlight={segOut(frame, fPhe, 18)}
+      />
+      <KeyRow
+        text="AAA → Lys"
+        x={1765}
+        y={224}
+        opacity={Math.max(0, 1 - seg(frame, fPhe + 4, 14))}
+      />
+      <FilmLabel
+        text="DNA inside: AAA"
+        x={448}
+        y={825}
+        fontSize={44}
+        opacity={vis(frame, fStayed - 14, fUga - 24, 12, 12)}
+      />
+      <FilmLabel
+        text="Stop: UGA"
+        x={960}
+        y={822}
+        align="center"
+        opacity={vis(frame, fUga + 4, fRelease - 6, 10, 12)}
+      />
+      <FilmLabel
+        text="No amino acid added"
+        x={1220}
+        y={820}
+        bg="rgba(42, 34, 42, 0.84)"
+        padding="6px 18px"
+        opacity={vis(frame, fStop, fRelease - 6, 10, 12)}
+      />
+      <FilmLabel
+        text="Met–Glu–Glu–Phe"
+        x={960}
+        y={240}
+        align="center"
+        fontSize={52}
+        opacity={vis(frame, fRelease + 16, undefined, 14)}
+      />
+      <FilmLabel
+        text="Real chains are much longer"
+        x={1765}
+        y={920}
+        align="right"
+        fontSize={44}
+        color={PAL.ivorySoft}
+        bg="rgba(42, 34, 42, 0.84)"
+        padding="6px 18px"
+        opacity={vis(frame, fRelease + 26, undefined, 14)}
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s11 — One DNA letter swap -> hemoglobin -> sickling (22.00 s)
+// Half 1 (0..12.6s): Old ghost row above, new CTC->CAC inset, brand-new mRNA
+//   with GUG, new 4-bead row Met–Val–Glu–Phe aligned under ghost!
+// Half 2 (12.8..22.0s): Long unlettered chain flips 6th bead apricot->cyan,
+//   curls into folded hemoglobin, drops into rbc_round.png, low oxygen cools
+//   the light pool, dots line up into 3 stiff rods inside mask, cell swaps
+//   into rbc_sickle.png hugging the rods!
+// ===========================================================================
+const s11: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fSwap = at("change one"); // ~0.50s
+  const fCtc = at("CTC"); // ~3.54s
+  const fCac = at("becomes CAC"); // ~4.04s
+  const fNewMsg = at("new message"); // ~6.00s
+  const fGug = at("GUG"); // ~6.82s
+  const fVal = at("adds valine"); // ~9.64s
+  const fHb = at("hemoglobin chain"); // ~12.92s
+  const fSameSwap = at("same swap"); // ~14.54s
+  const fLowO2 = at("low oxygen"); // ~16.12s
+  const fRods = at("stiff rods"); // ~19.12s
+  const fBend = at("bend red blood"); // ~20.24s
+
+  // ---- HALF 1: 4-bead model comparison (shifted cleanly right of CAC inset!) ----
+  const modelOut = seg(frame, fHb - 16, 20);
+  const ghostShift = seg(frame, fSwap - 6, 26);
+  const oldMrnaY = lerp(648, 392, ghostShift);
+  const oldBeadY = lerp(428, 250, ghostShift);
+  const oldOpacity = lerp(1, 0.44, ghostShift) * (1 - modelOut);
+
+  const cmpOriginX = 1100;
+  const colX = [0, 1, 2, 3, 4].map((c) => codonCenterX(c, cmpOriginX, 2, STRIP_COMPARE));
+  const insetIn = vis(frame, fSwap + 6, fHb - 16, 14, 16);
+  const ctcSwap = seg(frame, fCac - 4, 20);
+  const newMrnaIn = seg(frame, fNewMsg - 4, 26);
+  const newBeadsIn = seg(frame, fVal - 14, 34);
+  const newY = 748;
+  const newBeadY = 588;
+
+  // ---- HALF 2: Hemoglobin chain -> round RBC -> stiff rods -> sickle RBC ----
+  const half2In = seg(frame, fHb - 8, 16);
+  const chainFadeIn = segOut(frame, fHb - 6, 14);
+  // 6th bead flips apricot -> vivid sky-cyan BEFORE the chain curls into a molecule!
+  const flip6 = seg(frame, fHb + 18, 20);
+  const curl = seg(frame, fSameSwap + 4, 26);
+  const dropToCell = seg(frame, fLowO2 - 22, 22);
+  const lowO2 = seg(frame, fLowO2 - 2, 24);
+  const rodsForm = seg(frame, fRods - 28, 42);
+  const rodsExtend = seg(frame, fBend - 8, 34);
+
+  // Enlarged red blood cells filling the soft pool of light; 1-frame pose swap when bending
+  const isSickle = rodsExtend >= 0.45;
+  const cellCx = 960;
+  const cellCy = 555;
+  const roundSize = 720;
+  const sickleSize = 820;
+  // Measured mass center of rbc_sickle.png is (0.636, 0.659) inside its square image
+  const sickleImgX = cellCx - sickleSize * 0.636;
+  const sickleImgY = cellCy - sickleSize * 0.659;
+  const cellScaleX = !isSickle
+    ? lerp(1, 1.07, clamp(rodsExtend / 0.45))
+    : lerp(1.06, 1, clamp((rodsExtend - 0.45) / 0.55));
+  const cellScaleY = !isSickle
+    ? lerp(1, 0.93, clamp(rodsExtend / 0.45))
+    : lerp(0.95, 1, clamp((rodsExtend - 0.45) / 0.55));
+
+  // Long unlettered hemoglobin chain (22 beads, neutral muted tones so 6th bead apricot->cyan pops!)
+  const N_HB = 22;
+  const hbBeads = Array.from({ length: N_HB }, (_, i) => {
+    const lineX = 330 + i * 60;
+    const lineY = 500 + 22 * Math.sin(i * 0.52);
+    // Compact spiral folded molecule (6th bead kept clearly visible on upper rim!)
+    const ang = -Math.PI / 2 + (i - 5) * 0.78;
+    const rad = i === 5 ? 74 : 20 + ((i * 7) % 13) * 4.5;
+    const foldX = cellCx + rad * Math.cos(ang);
+    const foldY = lerp(500, cellCy, dropToCell) + rad * Math.sin(ang);
+    const x = lerp(lineX, foldX, curl);
+    const y = lerp(lineY, foldY, curl);
+    const scale = lerp(1, 0.34, dropToCell);
+    const isSixth = i === 5;
+    const sixthPulse = isSixth ? pulse(frame, fHb + 28, 20) : 0;
+    const col = isSixth
+      ? lerpHex(PAL.glu, PAL.val, flip6)
+      : i % 3 === 0
+        ? "#A88878"
+        : i % 3 === 1
+          ? "#927569"
+          : "#B99A88";
+    const baseR = isSixth ? 24 + 8 * sixthPulse + 4 * (1 - curl) : 19;
+    return { x, y, r: baseR * scale, col, isSixth, sixthPulse };
+  });
+
+  // 30 hemoglobin dots evenly distributed (golden-angle phyllotaxis) across enlarged round cell
+  // -> align into 3 crisp parallel straight rods along -43.0 deg spanning the sickle crescent!
+  const rodAngle = (-43.0 * Math.PI) / 180;
+  const cosA = Math.cos(rodAngle);
+  const sinA = Math.sin(rodAngle);
+  const rodCenterX = cellCx;
+  const rodCenterY = cellCy;
+  const N_DOTS = 30;
+  const hbDots = Array.from({ length: N_DOTS }, (_, i) => {
+    const row = Math.floor(i / 10); // 0, 1, 2
+    const k = i % 10; // 0..9 along each rod
+    // Even disk fill inside round RBC (radius 275px on 720px cell)
+    const gAng = i * 2.399963229728653; // golden angle
+    const gRad = Math.sqrt((i + 0.5) / N_DOTS) * 265;
+    const sx = cellCx + gRad * Math.cos(gAng);
+    const sy = cellCy + gRad * Math.sin(gAng);
+    // Straight parallel rod positions spanning and visibly bending the sickle cell
+    const along = (k - 4.5) * lerp(48, 76, rodsExtend);
+    const perp = (row - 1) * 34;
+    const tx = rodCenterX + along * cosA - perp * sinA;
+    const ty = rodCenterY + along * sinA + perp * cosA;
+    return {
+      x: lerp(sx, tx, rodsForm),
+      y: lerp(sy, ty, rodsForm),
+      row,
+      k,
+    };
+  });
+
+  const cellOpacity = segOut(frame, fSameSwap + 18, 18);
+
+  return (
+    <Stage bg="#3B313B">
+      <Plate src={mediaSrc("plum-ground.jpg")} />
+      {/* Cool slate-blue wash across stage on low oxygen */}
+      {lowO2 > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: "rgba(38, 62, 88, 0.34)",
+            opacity: lowO2,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <CutoutDefs />
+
+        {/* ---- HALF 1: 4-bead comparison ---- */}
+        {modelOut < 0.99 ? (
+          <g>
+            {/* Ghost old row (column above UGA stays completely empty!) */}
+            <g opacity={oldOpacity}>
+              {[0, 1, 2, 3].map((c) => (
+                <line
+                  key={`oc-${c}`}
+                  x1={colX[c]}
+                  x2={colX[c]}
+                  y1={oldBeadY + 46}
+                  y2={oldMrnaY - 38}
+                  stroke={PAL.ivory}
+                  strokeWidth={2.5}
+                  strokeDasharray="6 8"
+                  opacity={0.4}
+                />
+              ))}
+              <MrnaStrip
+                codons={MRNA_CODONS}
+                originX={cmpOriginX}
+                centerCodon={2}
+                y={oldMrnaY}
+                geom={STRIP_COMPARE}
+                ghost
+              />
+              {CHAIN_NORMAL.map((nm, c) => (
+                <Bead
+                  key={`ob-${c}`}
+                  name={nm}
+                  cx={colX[c]}
+                  cy={oldBeadY}
+                  size={86}
+                  ghost
+                />
+              ))}
+            </g>
+
+            {/* Circular nucleus inset showing CTC -> CAC (cleanly left of AUG!) */}
+            <NucleusInset
+              cx={228}
+              cy={825}
+              r={122}
+              opacity={insetIn}
+              triplet="CAC"
+              oldTriplet="CTC"
+              swapProgress={ctcSwap}
+              highlightLetter={1}
+              pulseRing={pulse(frame, fCac + 6, 22)}
+              mediaSrc={mediaSrc}
+            />
+
+            {/* Brand-new teal mRNA carrying GUG clipped cleanly outside the CAC inset rim */}
+            {newMrnaIn > 0.01 ? (
+              <g opacity={1 - modelOut}>
+                <defs>
+                  <clipPath id="pf-new-mrna-clip">
+                    <rect x={392} y={640} width={1440} height={200} />
+                  </clipPath>
+                </defs>
+                <g clipPath="url(#pf-new-mrna-clip)">
+                  <g transform={`translate(${lerp(-180, 0, newMrnaIn)} 0)`}>
+                    <MrnaStrip
+                      codons={NEW_MRNA_CODONS}
+                      originX={cmpOriginX}
+                      centerCodon={2}
+                      y={newY}
+                      geom={STRIP_COMPARE}
+                      highlightBaseIndex={4}
+                      highlightBaseColor={PAL.val}
+                      pulseCodons={frame >= fGug - 4 ? [1] : []}
+                      pulseStrength={pulse(frame, fGug + 6, 22)}
+                    />
+                  </g>
+                </g>
+              </g>
+            ) : null}
+
+            {/* Fresh new 4-bead row aligned straight below ghost row (column above UGA completely empty!) */}
+            {newBeadsIn > 0.01 ? (
+              <g opacity={1 - modelOut}>
+                {CHAIN_NEW.map((nm, c) => {
+                  const p = segOut(frame, fVal - 14 + c * 8, 12);
+                  return p > 0.01 ? (
+                    <g key={`nb-${c}`} opacity={p}>
+                      <line
+                        x1={colX[c]}
+                        x2={colX[c]}
+                        y1={newBeadY + 52}
+                        y2={newY - 40}
+                        stroke={c === 1 ? PAL.val : PAL.ivory}
+                        strokeWidth={c === 1 ? 4 : 3}
+                        strokeDasharray="6 8"
+                        opacity={c === 1 ? 0.9 : 0.5}
+                      />
+                      <Bead
+                        name={nm}
+                        cx={colX[c]}
+                        cy={newBeadY + (1 - p) * 28}
+                        size={100}
+                        glow={c === 1 ? Math.max(0.55, pulse(frame, fVal + 8, 22)) : 0}
+                      />
+                    </g>
+                  ) : null;
+                })}
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* ---- HALF 2: Hemoglobin chain & enlarged RBC sickling ---- */}
+        {half2In > 0.01 ? (
+          <g>
+            {/* Soft pool of light (warm -> cool slate-blue on low oxygen) */}
+            {cellOpacity > 0.01 ? (
+              <g opacity={cellOpacity}>
+                <ellipse
+                  cx={cellCx}
+                  cy={cellCy}
+                  rx={560}
+                  ry={470}
+                  fill="url(#pf-rbc-pool-warm)"
+                  opacity={1 - lowO2}
+                />
+                <ellipse
+                  cx={cellCx}
+                  cy={cellCy}
+                  rx={560}
+                  ry={470}
+                  fill="url(#pf-rbc-pool-cool)"
+                  opacity={lowO2}
+                />
+              </g>
+            ) : null}
+
+            {/* Alpha silhouette mask matching exact round OR sickle cell */}
+            <defs>
+              <mask id="pf-rbc-mask">
+                <SvgImg
+                  href={mediaSrc(isSickle ? "rbc_sickle.png" : "rbc_round.png")}
+                  x={isSickle ? sickleImgX : cellCx - roundSize / 2}
+                  y={isSickle ? sickleImgY : cellCy - roundSize / 2}
+                  width={isSickle ? sickleSize : roundSize}
+                  height={isSickle ? sickleSize : roundSize}
+                  style={{ filter: "brightness(0) invert(1)" }}
+                />
+              </mask>
+            </defs>
+
+            {/* Painted red blood cell (clean 1-frame pose swap, choked fringe) */}
+            {cellOpacity > 0.01 ? (
+              <g
+                opacity={cellOpacity}
+                transform={`translate(${cellCx} ${cellCy}) scale(${cellScaleX} ${cellScaleY}) translate(${-cellCx} ${-cellCy})`}
+              >
+                <SvgImg
+                  href={mediaSrc(isSickle ? "rbc_sickle.png" : "rbc_round.png")}
+                  x={isSickle ? sickleImgX : cellCx - roundSize / 2}
+                  y={isSickle ? sickleImgY : cellCy - roundSize / 2}
+                  width={isSickle ? sickleSize : roundSize}
+                  height={isSickle ? sickleSize : roundSize}
+                  filter="url(#pf-choke-rbc)"
+                />
+                {/* Thin subtle cell-colored rim to cover any residual speckle edges */}
+                {!isSickle ? (
+                  <circle
+                    cx={cellCx}
+                    cy={cellCy}
+                    r={roundSize * 0.486}
+                    fill="none"
+                    stroke="#8F2836"
+                    strokeWidth={7}
+                    opacity={0.72}
+                  />
+                ) : null}
+
+                {/* Hemoglobin dots & straight stiff rods clipped strictly inside cell mask */}
+                <g mask="url(#pf-rbc-mask)">
+                  {/* Straight connecting rod bars appearing as dots align */}
+                  {rodsForm > 0.35 ? (
+                    <g opacity={clamp((rodsForm - 0.35) / 0.5)}>
+                      {[0, 1, 2].map((row) => {
+                        const perp = (row - 1) * 34;
+                        const halfL = lerp(215, 390, rodsExtend);
+                        const x1 = rodCenterX - halfL * cosA - perp * sinA;
+                        const y1 = rodCenterY - halfL * sinA + perp * cosA;
+                        const x2 = rodCenterX + halfL * cosA - perp * sinA;
+                        const y2 = rodCenterY + halfL * sinA + perp * cosA;
+                        return (
+                          <line
+                            key={`rod-${row}`}
+                            x1={x1}
+                            y1={y1}
+                            x2={x2}
+                            y2={y2}
+                            stroke={PAL.val}
+                            strokeWidth={18}
+                            strokeLinecap="round"
+                            opacity={0.9}
+                          />
+                        );
+                      })}
+                    </g>
+                  ) : null}
+                  {hbDots.map((d, idx) => (
+                    <circle
+                      key={`hd-${idx}`}
+                      cx={d.x}
+                      cy={d.y}
+                      r={13.5}
+                      fill={
+                        rodsForm > 0
+                          ? idx % 3 === 0
+                            ? PAL.val
+                            : lerpHex("#E5C6BE", PAL.val, clamp(rodsForm / 0.35))
+                          : idx % 3 === 0
+                            ? PAL.val
+                            : "#E5C6BE"
+                      }
+                      stroke="#5C2029"
+                      strokeWidth={2.5}
+                      opacity={0.92}
+                    />
+                  ))}
+                </g>
+              </g>
+            ) : null}
+
+            {/* Long unlettered hemoglobin chain -> 6th bead flips apricot->cyan -> curls & drops into cell */}
+            {dropToCell < 0.99 ? (
+              <g opacity={chainFadeIn * (1 - seg(frame, fLowO2 - 2, 10))}>
+                <polyline
+                  points={hbBeads.map((b) => `${b.x.toFixed(1)},${b.y.toFixed(1)}`).join(" ")}
+                  fill="none"
+                  stroke={PAL.inkDark}
+                  strokeWidth={Math.max(3, 8 * (1 - dropToCell * 0.6))}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {hbBeads.map((b, i) => (
+                  <g key={`hbb-${i}`}>
+                    {b.isSixth && curl < 0.85 ? (
+                      <circle
+                        cx={b.x}
+                        cy={b.y}
+                        r={b.r + 12}
+                        fill="none"
+                        stroke={PAL.ivory}
+                        strokeWidth={4}
+                        opacity={0.65 * (1 - curl * 0.6)}
+                      />
+                    ) : null}
+                    <circle
+                      cx={b.x}
+                      cy={b.y}
+                      r={b.r}
+                      fill={b.col}
+                      stroke={b.isSixth ? PAL.ivory : PAL.inkDark}
+                      strokeWidth={b.isSixth ? 4.5 : 2.5}
+                    />
+                  </g>
+                ))}
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Phased labels (max 5 at once; exact script.json strings + STAGING Hemoglobin / Low oxygen) */}
+      <FilmLabel
+        text="One letter changed"
+        x={120}
+        y={104}
+        fontSize={52}
+        opacity={vis(frame, fSwap - 4, fVal - 10, 12, 12)}
+      />
+      <FilmLabel
+        text="Template: CTC → CAC"
+        x={1765}
+        y={114}
+        align="right"
+        opacity={vis(frame, fCtc - 4, fVal - 10, 12, 12)}
+      />
+      <FilmLabel
+        text="GUG in the new mRNA"
+        x={cmpOriginX}
+        y={868}
+        align="center"
+        color={PAL.val}
+        bg="rgba(42, 34, 42, 0.84)"
+        padding="6px 18px"
+        opacity={vis(frame, fNewMsg + 4, fHb - 16, 12, 14)}
+      />
+      <FilmLabel
+        text="Val replaces Glu"
+        x={1765}
+        y={114}
+        align="right"
+        color={PAL.val}
+        opacity={vis(frame, fVal - 6, fHb - 16, 12, 14)}
+      />
+      <FilmLabel
+        text="Met–Val–Glu–Phe"
+        x={cmpOriginX}
+        y={942}
+        align="center"
+        opacity={vis(frame, fVal + 14, fHb - 16, 12, 14)}
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s12 — Changed cell & close (9.975 s)
+// Exact s01 framing, NOW visibly changed: closed DNA, empty pore,
+// mRNA completely outside threading through ribosome, finished 4-bead chain!
+// ===========================================================================
+const s12: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const fGene = at("gene stayed");
+  const fMrna = at("carried the instructions");
+  const fRead = at("read the message");
+  const fChain = at("built the amino acid chain");
+
+  const genePulse = Math.max(pulse(frame, fGene + 14, 24), vis(frame, fGene, fMrna, 10, 14) * 0.4);
+  const mrnaPulse = Math.max(pulse(frame, fMrna + 14, 24), vis(frame, fMrna, fRead, 10, 14) * 0.4);
+
+  // Brief bracket step along resting mRNA codons 0..3
+  let bracketCodon: number | null = null;
+  if (frame >= fRead && frame < fChain) {
+    const t = (frame - fRead) / Math.max(1, fChain - fRead);
+    bracketCodon = Math.min(3, Math.floor(t * 4));
+  }
+
+  // Light the 4 beads sequentially on "built the amino acid chain"
+  let chainLightIdx = -1;
+  let chainLightAmt = 0;
+  if (frame >= fChain) {
+    const dt = frame - fChain;
+    const step = Math.floor(dt / 10);
+    if (step >= 0 && step < 4) {
+      chainLightIdx = step;
+      chainLightAmt = 1;
+    } else {
+      chainLightIdx = -1;
+    }
+  }
+
+  const camScale = lerp(1.0, 1.03, seg(frame, 0, durationInFrames));
+
+  return (
+    <Stage bg="#F2EEE6">
+      <CellWorld
+        mediaSrc={mediaSrc}
+        camScale={camScale}
+        genePulse={genePulse}
+        mrnaResting
+        mrnaPulse={mrnaPulse}
+        bracketCodon={bracketCodon}
+        finishedChain={1}
+        chainLightIdx={chainLightIdx}
+        chainLightAmt={chainLightAmt}
+        tinyBright={0.35}
+      />
+      {/* Labels (max 3) */}
+      <FilmLabel
+        text="Gene stays inside"
+        x={132}
+        y={962}
+        color={PAL.inkCell}
+        bg="rgba(255, 246, 220, 0.9)"
+        padding="8px 20px"
+        opacity={vis(frame, fGene - 4, undefined, 12)}
+      />
+      <FilmLabel
+        text="mRNA copy"
+        x={1290}
+        y={690}
+        align="center"
+        color={PAL.ivory}
+        bg={PAL.rnaRibbon}
+        padding="8px 20px"
+        opacity={vis(frame, fMrna - 4, undefined, 12)}
+      />
+      <FilmLabel
+        text="Amino acid chain"
+        x={1495}
+        y={236}
+        align="center"
+        color={PAL.inkCell}
+        bg="rgba(255, 246, 220, 0.9)"
+        padding="8px 20px"
+        opacity={vis(frame, fChain - 4, undefined, 12)}
+        leaderStartX={1495}
+        leaderStartY={270}
+        targetX={1475}
+        targetY={328}
+        leaderColor={PAL.inkCell}
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s13_end_card (3.90 s) — Shared BrandEnd only
+// ===========================================================================
+const s13_end_card: React.FC = () => <BrandEnd />;
+
+// ===========================================================================
+// Export complete scene map (all 14 scenes in script.json)
+// ===========================================================================
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08,
+  s09_hold,
+  s10,
+  s11,
+  s12,
+  s13_end_card,
+};

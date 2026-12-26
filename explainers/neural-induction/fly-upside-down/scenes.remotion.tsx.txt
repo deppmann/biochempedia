@@ -505,8 +505,8 @@ export const spriteXY = (a: Animal, cx: number, cy: number, k: number, p: V): V 
 const LINES: Record<Animal, string> = {
   person: "M 108 62 C 114 74 123 84 124 100 C 124 116 117 130 117 146 C 117 162 120 174 119 188",
   frog: "M 152 60 C 185 67 220 80 255 97 C 290 116 318 132 345 152 C 362 164 378 178 392 194",
-  // inside the body: head, lower third of the thorax above the leg bases, lower part of the abdomen
-  fly: "M 100 103 C 112 110 128 122 152 126 C 185 131 215 128 245 138 C 268 146 284 166 308 177 C 328 186 345 192 364 193",
+  // inside the body: from the head into the ventral thorax above the leg bases, where the adult fly's nerve cord is gathered (one fused ganglion); it does not run into the abdomen
+  fly: "M 100 103 C 112 110 128 122 152 126 C 178 130 200 130 232 134",
 };
 
 export const Sprite: React.FC<{ a: Animal; cx: number; cy: number; k: number; line?: number; op?: number; shadow?: boolean }> = ({ a, cx, cy, k, line = 0, op = 1, shadow }) => {
@@ -528,7 +528,8 @@ export const Sprite: React.FC<{ a: Animal; cx: number; cy: number; k: number; li
           ].map(([c, sw]) => (
             <path key={c} d={LINES[a]} fill="none" stroke={c as string} strokeWidth={(sw as number) / k} strokeLinecap="round" pathLength={1} strokeDasharray="1 2" strokeDashoffset={1 - line} />
           ))}
-          {a === "fly" ? <ellipse cx={100} cy={103} rx={(14 * line) / k + 3 * line} ry={(14 * line) / k + 3 * line} fill={BLUE} stroke="#0E2A4A" strokeWidth={3 / k} /> : null}
+          {a === "fly" ? <ellipse cx={100} cy={103} rx={(8 * line) / k + 2 * line} ry={(8 * line) / k + 2 * line} fill={BLUE} stroke="#0E2A4A" strokeWidth={3 / k} /> : null}
+          {a === "fly" ? <ellipse cx={205} cy={132} rx={(30 * line) / k} ry={(15 * line) / k} fill={BLUE} stroke="#0E2A4A" strokeWidth={3 / k} /> : null}
         </svg>
       ) : null}
     </div>
@@ -1375,7 +1376,7 @@ const World: React.FC = () => {
     sprites.push(<Sprite key="frog" a="frog" cx={fr[0]} cy={fr[1]} k={lerp(0.91, 1.45, t)} line={frogLine} />);
     sprites.push(<Sprite key="fly" a="fly" cx={fl[0]} cy={fl[1]} k={lerp(0.91, 1.7, t)} line={flyLine} />);
     L("nc1", "Nerve cord", 480, 250, win(g, fBoth + 14), { from: [480, 286], to: spriteXY("frog", fr[0], fr[1], 1.45, [255, 95]) });
-    L("nc2", "Nerve cord", 1370, 985, win(g, fBoth + 46), { from: [1400, 948], to: spriteXY("fly", fl[0], fl[1], 1.7, [308, 177]) });
+    L("nc2", "Nerve cord", 1370, 985, win(g, fBoth + 46), { from: [1400, 948], to: spriteXY("fly", fl[0], fl[1], 1.7, [200, 130]) });
   }
 
   // light: warm for grown animals, cool for the cut embryos
