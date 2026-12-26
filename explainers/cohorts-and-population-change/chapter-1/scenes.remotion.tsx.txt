@@ -1,0 +1,1902 @@
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// Palette matched directly to the watercolor/gouache painted plates.
+// One color, one meaning across the whole film:
+//   MORE_COLOR (sage-teal, drawn from nursery walls): more births than expected (1965, 1967)
+//   LESS_COLOR (rust-vermilion, drawn from Fire Horse scroll): fewer births than expected (1966)
+const INK = "#231C16";
+const INK_SOFT = "#3B3027";
+const PAPER_CREAM = "#F5EAD5";
+const PAPER_EDGE = "rgba(88, 70, 52, 0.48)";
+const MORE_COLOR = "#3C6E63";
+const MORE_BASE = "#86ACA0";
+const LESS_COLOR = "#9B3F30";
+const LESS_BODY = "#C0715B";
+const PAPER_SHEET = "#F7EFE0";
+const SERIF = "Georgia, 'Times New Roman', serif";
+
+// Japan total live births (Kikkawa 2025 / STAGING.md ROUND 4), drawn from zero to scale.
+// Expected line rises gently: 1,737,000 (1965) -> 1,775,000 (1966) -> 1,813,000 (1967).
+// Excess 1965 (+86,697) + excess 1967 (+122,647) = 209,344 ≈ 50.6% of 1966 shortfall (-414,026).
+const BIRTHS_1965 = 1_823_697;
+const BIRTHS_1966 = 1_360_974;
+const BIRTHS_1967 = 1_935_647;
+const EXP_1965 = 1_737_000;
+const EXP_1966 = 1_775_000;
+const EXP_1967 = 1_813_000;
+const MAX_BIRTHS = 2_080_000;
+
+const W = 1920;
+const H = 1080;
+
+// Shared camera helper: clamps pan/zoom so a 1920x1080 painted plate never shows a rough paper edge.
+// Enforces scale >= 1.07 (above the 1.06 minimum floor).
+function cameraStyle(scaleRaw: number, fx: number, fy: number): React.CSSProperties {
+  const scale = Math.max(1.07, scaleRaw);
+  const rawTx = W / 2 - fx * scale;
+  const rawTy = H / 2 - fy * scale;
+  const tx = Math.min(0, Math.max(W - W * scale, rawTx));
+  const ty = Math.min(0, Math.max(H - H * scale, rawTy));
+  return {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: W,
+    height: H,
+    transformOrigin: "0 0",
+    transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`,
+    willChange: "transform",
+  };
+}
+
+function lerpCam(
+  t: number,
+  from: [number, number, number],
+  to: [number, number, number]
+): React.CSSProperties {
+  const e = easeInOutCubic(t);
+  return cameraStyle(
+    lerp(from[0], to[0], e),
+    lerp(from[1], to[1], e),
+    lerp(from[2], to[2], e)
+  );
+}
+
+// Interpolate across keyframed camera tuples: [frame, scale, fx, fy].
+function multiCam(
+  frame: number,
+  keys: Array<[number, number, number, number]>
+): React.CSSProperties {
+  if (keys.length === 0) return cameraStyle(1.07, W / 2, H / 2);
+  if (frame <= keys[0][0]) return cameraStyle(keys[0][1], keys[0][2], keys[0][3]);
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i];
+    const b = keys[i + 1];
+    if (frame <= b[0]) {
+      const dur = Math.max(1, b[0] - a[0]);
+      const t = (frame - a[0]) / dur;
+      return lerpCam(t, [a[1], a[2], a[3]], [b[1], b[2], b[3]]);
+    }
+  }
+  const last = keys[keys.length - 1];
+  return cameraStyle(last[1], last[2], last[3]);
+}
+
+const Plate: React.FC<{ src: string | null; style?: React.CSSProperties }> = ({
+  src,
+  style,
+}) => {
+  if (!src) return null;
+  return (
+    <Img
+      src={src}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: W,
+        height: H,
+        objectFit: "cover",
+        display: "block",
+        ...style,
+      }}
+    />
+  );
+};
+
+// Small cream paper tag label with soft corners, dark serif ink, optional leader line + dot.
+// Always rendered OUTSIDE the camera layer so text never shrinks below 46 px.
+interface PaperTagProps {
+  text: string;
+  x: number;
+  y: number;
+  opacity: number;
+  fontSize?: number;
+  maxWidth?: number;
+  textAlign?: "left" | "center";
+  transformX?: string; // e.g. "-50%" to center horizontally on x
+  leaderFrom?: { x: number; y: number };
+  leaderTo?: { x: number; y: number };
+  accentDot?: string;
+  fixedNumber?: string;
+  borderColor?: string;
+  color?: string;
+  padding?: string;
+}
+
+const PaperTag: React.FC<PaperTagProps> = ({
+  text,
+  x,
+  y,
+  opacity,
+  fontSize = 46,
+  maxWidth,
+  textAlign = "left",
+  transformX,
+  leaderFrom,
+  leaderTo,
+  accentDot = INK,
+  fixedNumber,
+  borderColor = PAPER_EDGE,
+  color = INK,
+  padding = "11px 24px",
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <>
+      {leaderFrom && leaderTo ? (
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity: Math.min(1, opacity * 1.05),
+          }}
+        >
+          <line
+            x1={leaderFrom.x}
+            y1={leaderFrom.y}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke={PAPER_CREAM}
+            strokeWidth={6}
+            strokeLinecap="round"
+            opacity={0.72}
+          />
+          <line
+            x1={leaderFrom.x}
+            y1={leaderFrom.y}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke={INK_SOFT}
+            strokeWidth={2.6}
+            strokeLinecap="round"
+          />
+          <circle cx={leaderTo.x} cy={leaderTo.y} r={8.5} fill={PAPER_CREAM} />
+          <circle cx={leaderTo.x} cy={leaderTo.y} r={5.5} fill={accentDot} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        {...(fixedNumber ? { "data-fixed-number": fixedNumber } : {})}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          maxWidth,
+          transform: transformX ? `translateX(${transformX})` : undefined,
+          padding,
+          backgroundColor: "rgba(245, 234, 213, 0.95)",
+          border: `2px solid ${borderColor}`,
+          borderRadius: 12,
+          boxShadow: "0 5px 18px rgba(24, 18, 12, 0.26)",
+          color,
+          fontFamily: SERIF,
+          fontSize,
+          lineHeight: 1.16,
+          fontWeight: 600,
+          letterSpacing: "0.008em",
+          textAlign,
+          opacity,
+          whiteSpace: maxWidth ? "pre-line" : "nowrap",
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+// Shared calm Births Chart component (used full-size animated in s06 and small/finished in s08).
+// Columns ALWAYS start at ZERO and are strictly proportional to actual/expected counts.
+// ZERO digits appear anywhere except the calendar years 1965, 1966, 1967.
+interface BirthsChartProps {
+  idPrefix: string;
+  // Outer cream-paper card box (1920x1080 coords)
+  cardX: number;
+  cardY: number;
+  cardW: number;
+  cardH: number;
+  // Height of cream year band at bottom edge of card (years sit inside this band)
+  bandH: number;
+  // Full-width band flag (true in s06 to span full screen width at bottom)
+  fullWidthBand?: boolean;
+  // Inner plot layout
+  barW: number;
+  barGap: number;
+  barStartX: number; // left edge of 1965 bar
+  plotTopPad: number; // space inside top of card above maxVal
+  // Animation states (0..1)
+  cardOpacity: number;
+  bandOpacity?: number;
+  bandOffsetY?: number;
+  axisDraw: number;
+  bar65Grow: number;
+  bar66Grow: number;
+  bar67Grow: number;
+  year65Op: number;
+  year66Op: number;
+  year67Op: number;
+  expectedLineDraw: number;
+  expectedLabelOp: number;
+  estimateSubOp?: number;
+  extraHighlight65: number; // 0 = base tint, 1 = deep MORE_COLOR above dashed line
+  extraHighlight67: number;
+  moreLabel65Op: number;
+  moreLabel67Op: number;
+  gapHatchOp: number;
+  fewerLabelOp: number;
+  slide65: number; // 0 = perched on 1965, 1 = nestled in bottom of 1966 gap
+  slide67: number; // 0 = perched on 1967, 1 = stacked atop 1965 piece in 1966 gap
+  openGapFocus?: number; // 0..1 gentle frame emphasis on still-open upper half of 1966 gap
+  expectedBandFill?: number; // 0..1 calm warm-parchment band beneath dashed expected line (behind bars)
+  shutterLeft?: number; // 0..1 cream paper leaf concealing left column (1965) until uncovered
+  shutterRight?: number; // 0..1 cream paper leaf concealing right column (1967) until uncovered
+  colHighlight65?: number; // 0..1 calm sage-teal mat behind 1965 column
+  colHighlight66?: number; // 0..1 calm vermilion-cream mat behind 1966 column
+  colHighlight67?: number; // 0..1 calm sage-teal mat behind 1967 column
+  flow65?: number; // 0..1 clean curved connector from 1965 ghost slot to lower 1966 piece
+  flow67?: number; // 0..1 clean curved connector from 1967 ghost slot to upper 1966 piece
+  emph65?: number; // 0..1 subtle green border emphasis on 1965 bar (s08)
+  emph67?: number; // 0..1 subtle green border emphasis on 1967 bar (s08)
+  emphFilled?: number; // 0..1 subtle border emphasis on filled green pieces in 1966 (s08)
+  // Typography
+  yearFontSize: number;
+  moreFontSize: number;
+  expectedFontSize: number;
+  estimateFontSize?: number;
+  expectedLabelX: number;
+  expectedLabelMaxWidth?: number;
+  lineLeftPad?: number;
+  lineRightPad?: number;
+  showEstimateSub?: boolean;
+  expectedLabelTopOffset?: number;
+  showTicks?: boolean;
+}
+
+const BirthsChart: React.FC<BirthsChartProps> = ({
+  idPrefix,
+  cardX,
+  cardY,
+  cardW,
+  cardH,
+  bandH,
+  fullWidthBand = false,
+  barW,
+  barGap,
+  barStartX,
+  plotTopPad,
+  cardOpacity,
+  bandOpacity = cardOpacity,
+  bandOffsetY = 0,
+  axisDraw,
+  bar65Grow,
+  bar66Grow,
+  bar67Grow,
+  year65Op,
+  year66Op,
+  year67Op,
+  expectedLineDraw,
+  expectedLabelOp,
+  estimateSubOp = 0,
+  extraHighlight65,
+  extraHighlight67,
+  moreLabel65Op,
+  moreLabel67Op,
+  gapHatchOp,
+  fewerLabelOp,
+  slide65,
+  slide67,
+  openGapFocus = 0,
+  expectedBandFill = 0,
+  shutterLeft = 0,
+  shutterRight = 0,
+  colHighlight65 = 0,
+  colHighlight66 = 0,
+  colHighlight67 = 0,
+  flow65 = 0,
+  flow67 = 0,
+  emph65 = 0,
+  emph67 = 0,
+  emphFilled = 0,
+  yearFontSize,
+  moreFontSize,
+  expectedFontSize,
+  estimateFontSize = 36,
+  expectedLabelX,
+  expectedLabelMaxWidth,
+  lineLeftPad,
+  lineRightPad,
+  showEstimateSub = true,
+  expectedLabelTopOffset = 0,
+  showTicks = true,
+}) => {
+  const baseY = cardY + cardH - bandH;
+  const plotTopY = cardY + plotTopPad;
+  const plotH = baseY - plotTopY;
+  const yOf = (val: number) => baseY - (val / MAX_BIRTHS) * plotH;
+  const hOf = (val: number) => (val / MAX_BIRTHS) * plotH;
+
+  // Bar horizontal edges & centers
+  const x65 = barStartX;
+  const x66 = barStartX + barW + barGap;
+  const x67 = barStartX + (barW + barGap) * 2;
+  const cx65 = x65 + barW / 2;
+  const cx66 = x66 + barW / 2;
+  const cx67 = x67 + barW / 2;
+
+  // Key vertical coordinates from ZERO
+  const yAct65 = yOf(BIRTHS_1965);
+  const yExp65 = yOf(EXP_1965);
+  const hExtra65 = hOf(BIRTHS_1965 - EXP_1965);
+
+  const yAct66 = yOf(BIRTHS_1966);
+  const yExp66 = yOf(EXP_1966);
+  const hGap66 = hOf(EXP_1966 - BIRTHS_1966);
+
+  const yAct67 = yOf(BIRTHS_1967);
+  const yExp67 = yOf(EXP_1967);
+  const hExtra67 = hOf(BIRTHS_1967 - EXP_1967);
+
+  // Sanity assertion: the two extra pieces together represent ~half (48%-53%) of the 1966 gap
+  const ratio = (hExtra65 + hExtra67) / hGap66;
+  if (ratio < 0.48 || ratio > 0.53) {
+    throw new Error(`BirthsChart ratio out of range: ${ratio.toFixed(4)}`);
+  }
+
+  // Gently rising dashed expected line spanning past the outer bars
+  const lineStartX = x65 - (lineLeftPad ?? Math.round(barW * 0.28));
+  const lineEndX = x67 + barW + (lineRightPad ?? Math.round(barW * 0.34));
+  const slope = (yExp67 - yExp65) / (cx67 - cx65);
+  const lineStartY = yExp65 + slope * (lineStartX - cx65);
+  const lineEndY = yExp67 + slope * (lineEndX - cx67);
+  const lineDraw = Math.max(0, Math.min(1, expectedLineDraw));
+  const clipW = (lineEndX - lineStartX + 12) * lineDraw;
+  const sweepX = lineStartX + (lineEndX - lineStartX) * lineDraw;
+  const sweepY = lineStartY + (lineEndY - lineStartY) * lineDraw;
+
+  // Bar growing heights from ZERO (strictly clamped to actual births)
+  const h65Draw = hOf(BIRTHS_1965) * easeOutCubic(bar65Grow);
+  const y65Top = baseY - h65Draw;
+  const h65Below = Math.min(h65Draw, hOf(EXP_1965));
+  const h65Above = Math.max(0, h65Draw - hOf(EXP_1965));
+
+  const h66Draw = hOf(BIRTHS_1966) * easeOutCubic(bar66Grow);
+  const y66Top = baseY - h66Draw;
+
+  const h67Draw = hOf(BIRTHS_1967) * easeOutCubic(bar67Grow);
+  const y67Top = baseY - h67Draw;
+  const h67Below = Math.min(h67Draw, hOf(EXP_1967));
+  const h67Above = Math.max(0, h67Draw - hOf(EXP_1967));
+
+  // Sliding extra pieces (slow eased path with gentle upward arc so they glide cleanly into the gap)
+  const s65 = easeInOutCubic(slide65);
+  const p65CurX = lerp(x65, x66, s65);
+  const p65TargetY = yAct66 - hExtra65;
+  const p65ArcLift = Math.sin(s65 * Math.PI) * Math.round(hGap66 * 0.22);
+  const p65CurY = lerp(yAct65, p65TargetY, s65) - p65ArcLift;
+
+  const s67 = easeInOutCubic(slide67);
+  const p67CurX = lerp(x67, x66, s67);
+  const p67TargetY = yAct66 - hExtra65 - hExtra67;
+  const p67ArcLift = Math.sin(s67 * Math.PI) * Math.round(hGap66 * 0.16);
+  const p67CurY = lerp(yAct67, p67TargetY, s67) - p67ArcLift;
+
+  // Still-open upper portion of the 1966 gap (keeps its hatching!)
+  const yOpenBottom = p67TargetY;
+  const hOpenRemain = yOpenBottom - yExp66;
+
+  // Baseline axis span cleanly inside the chart card
+  const axisX1 = cardX + 34;
+  const axisX2 = cardX + cardW - 34;
+
+  // Hatching pattern ID unique per scene instance
+  const hatchId = `${idPrefix}-hatch`;
+  const hatchStrongId = `${idPrefix}-hatch-strong`;
+
+  // Label coordinates (all outside any SVG scaling, >= 36 px)
+  const more65Top = Math.round(yAct65 - moreFontSize - 26);
+  const more67Top = Math.round(yAct67 - moreFontSize - 26);
+  const fewer66Top = Math.round(yExp66 - moreFontSize - 26);
+  const expLabelTop = Math.round(lineEndY - expectedFontSize * 0.85 + expectedLabelTopOffset);
+
+  return (
+    <>
+      {/* Cream-paper chart card */}
+      {cardOpacity > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: cardX,
+            top: cardY,
+            width: cardW,
+            height: fullWidthBand ? baseY - cardY : cardH,
+            backgroundColor: PAPER_SHEET,
+            border: `2px solid ${PAPER_EDGE}`,
+            borderBottom: fullWidthBand ? "none" : `2px solid ${PAPER_EDGE}`,
+            borderRadius: fullWidthBand ? "10px 10px 0 0" : 12,
+            boxShadow: "0 14px 40px rgba(22, 16, 10, 0.34)",
+            opacity: cardOpacity,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Bottom cream year band (full width in s06, matching card width in s08) */}
+      {bandOpacity > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: fullWidthBand ? 0 : cardX,
+            width: fullWidthBand ? W : cardW,
+            top: baseY,
+            height: fullWidthBand ? H - baseY : bandH,
+            backgroundColor: fullWidthBand ? "#F5EAD5" : "#F2E6CF",
+            borderTop: "2px solid rgba(59, 48, 39, 0.28)",
+            borderLeft: fullWidthBand ? "none" : `2px solid ${PAPER_EDGE}`,
+            borderRight: fullWidthBand ? "none" : `2px solid ${PAPER_EDGE}`,
+            borderBottom: fullWidthBand ? "none" : `2px solid ${PAPER_EDGE}`,
+            borderRadius: fullWidthBand ? 0 : "0 0 12px 12px",
+            opacity: bandOpacity,
+            transform: `translateY(${bandOffsetY.toFixed(1)}px)`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* SVG bars, hatching, dashed expected line, sliding pieces, zero baseline & ticks */}
+      <svg
+        width={W}
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          pointerEvents: "none",
+        }}
+      >
+        <defs>
+          <pattern
+            id={hatchId}
+            width="14"
+            height="14"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <rect width="14" height="14" fill="rgba(192, 113, 91, 0.14)" />
+            <line x1="0" y1="0" x2="0" y2="14" stroke={LESS_COLOR} strokeWidth="2.8" opacity="0.68" />
+          </pattern>
+          <pattern
+            id={hatchStrongId}
+            width="14"
+            height="14"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <rect width="14" height="14" fill="rgba(155, 63, 48, 0.22)" />
+            <line x1="0" y1="0" x2="0" y2="14" stroke={LESS_COLOR} strokeWidth="3.2" opacity="0.88" />
+          </pattern>
+          <clipPath id={`${idPrefix}-band-clip`}>
+            <rect
+              x={lineStartX}
+              y={Math.min(lineStartY, lineEndY) - 4}
+              width={Math.max(0, (lineEndX - lineStartX) * lineDraw)}
+              height={baseY - Math.min(lineStartY, lineEndY) + 8}
+            />
+          </clipPath>
+          <clipPath id={`${idPrefix}-line-clip`}>
+            <rect
+              x={lineStartX - 6}
+              y={Math.min(lineStartY, lineEndY) - 24}
+              width={Math.max(0, clipW)}
+              height={Math.abs(lineEndY - lineStartY) + 48}
+            />
+          </clipPath>
+        </defs>
+
+        {/* Chart bars & overlays */}
+        <g opacity={cardOpacity}>
+          {/* Calm warm-parchment band beneath the expected line (sweeps left-to-right behind bars) */}
+          {expectedBandFill > 0.005 && lineDraw > 0.005 ? (
+            <g clipPath={`url(#${idPrefix}-band-clip)`} opacity={expectedBandFill}>
+              <polygon
+                points={`${lineStartX},${lineStartY} ${lineEndX},${lineEndY} ${lineEndX},${baseY} ${lineStartX},${baseY}`}
+                fill="#DFD1B1"
+                opacity={0.86}
+              />
+              {lineDraw > 0.015 && lineDraw < 0.985 ? (
+                <line
+                  x1={sweepX}
+                  y1={sweepY}
+                  x2={sweepX}
+                  y2={baseY}
+                  stroke={INK_SOFT}
+                  strokeWidth={2}
+                  opacity={0.35}
+                />
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Column highlight mats behind bars (strictly on the paper chart, never touching people) */}
+          {colHighlight65 > 0.005 ? (
+            <rect
+              x={x65 - 26}
+              y={cardY + 12}
+              width={barW + 52}
+              height={baseY - (cardY + 12)}
+              rx={6}
+              fill={MORE_COLOR}
+              opacity={Math.min(0.36, colHighlight65 * 0.28)}
+            />
+          ) : null}
+          {colHighlight66 > 0.005 ? (
+            <rect
+              x={x66 - 26}
+              y={cardY + 12}
+              width={barW + 52}
+              height={baseY - (cardY + 12)}
+              rx={6}
+              fill={LESS_COLOR}
+              opacity={Math.min(0.36, colHighlight66 * 0.26)}
+            />
+          ) : null}
+          {colHighlight67 > 0.005 ? (
+            <rect
+              x={x67 - 26}
+              y={cardY + 12}
+              width={barW + 52}
+              height={baseY - (cardY + 12)}
+              rx={6}
+              fill={MORE_COLOR}
+              opacity={Math.min(0.36, colHighlight67 * 0.28)}
+            />
+          ) : null}
+
+          {/* 1966 hatched shortfall gap (under dashed expected line down to actual 1966 bar) */}
+          {gapHatchOp > 0.005 ? (
+            <g opacity={gapHatchOp}>
+              <rect
+                x={x66}
+                y={yExp66}
+                width={barW}
+                height={hGap66}
+                fill={`url(#${hatchId})`}
+              />
+              {/* Keep hatching slightly richer on the still-open upper half once focus settles */}
+              {openGapFocus > 0.01 ? (
+                <rect
+                  x={x66}
+                  y={yExp66}
+                  width={barW}
+                  height={hOpenRemain}
+                  fill={`url(#${hatchStrongId})`}
+                  opacity={openGapFocus}
+                />
+              ) : null}
+              <rect
+                x={x66 + 1}
+                y={yExp66 + 1}
+                width={barW - 2}
+                height={hGap66 - 2}
+                fill="none"
+                stroke={LESS_COLOR}
+                strokeWidth={2.5}
+                strokeDasharray="8 6"
+              />
+            </g>
+          ) : null}
+
+          {/* 1965 bar: single seamless rect before sliding begins (zero hairline seam); base-only once sliding starts */}
+          {s65 < 0.005 ? (
+            h65Draw > 0.5 ? (
+              <>
+                <rect
+                  x={x65}
+                  y={y65Top}
+                  width={barW}
+                  height={h65Draw}
+                  fill={MORE_BASE}
+                  stroke={emph65 > 0.1 ? MORE_COLOR : "rgba(44, 78, 70, 0.36)"}
+                  strokeWidth={emph65 > 0.1 ? 4 : 1.5}
+                />
+                {h65Above > 0.5 && extraHighlight65 > 0.005 ? (
+                  <rect
+                    x={x65}
+                    y={y65Top}
+                    width={barW}
+                    height={h65Above}
+                    fill={MORE_COLOR}
+                    stroke={MORE_COLOR}
+                    strokeWidth={1.5}
+                    opacity={extraHighlight65}
+                  />
+                ) : null}
+              </>
+            ) : null
+          ) : h65Below > 0.5 ? (
+            <rect
+              x={x65}
+              y={baseY - h65Below}
+              width={barW}
+              height={h65Below}
+              fill={MORE_BASE}
+              stroke={emph65 > 0.1 ? MORE_COLOR : "rgba(44, 78, 70, 0.36)"}
+              strokeWidth={emph65 > 0.1 ? 4 : 1.5}
+            />
+          ) : null}
+
+          {/* 1965 ghost dashed outline left behind where the extra piece slid away */}
+          {s65 > 0.02 ? (
+            <rect
+              x={x65 + 1.5}
+              y={yAct65 + 1.5}
+              width={barW - 3}
+              height={hExtra65 - 3}
+              fill={
+                flow65 > 0.01
+                  ? `rgba(60, 110, 99, ${(0.08 + 0.26 * flow65).toFixed(3)})`
+                  : "rgba(60, 110, 99, 0.08)"
+              }
+              stroke={MORE_COLOR}
+              strokeWidth={flow65 > 0.01 ? lerp(2.2, 3.0, flow65) : 2.2}
+              strokeDasharray="7 5"
+              opacity={Math.min(0.95, s65 * 1.4)}
+            />
+          ) : null}
+
+          {/* 1966 actual bar (0 to actual births) */}
+          {h66Draw > 0.5 ? (
+            <rect
+              x={x66}
+              y={y66Top}
+              width={barW}
+              height={h66Draw}
+              fill={LESS_BODY}
+              stroke="rgba(120, 48, 36, 0.42)"
+              strokeWidth={1.5}
+            />
+          ) : null}
+
+          {/* 1967 bar: single seamless rect before sliding begins (zero hairline seam); base-only once sliding starts */}
+          {s67 < 0.005 ? (
+            h67Draw > 0.5 ? (
+              <>
+                <rect
+                  x={x67}
+                  y={y67Top}
+                  width={barW}
+                  height={h67Draw}
+                  fill={MORE_BASE}
+                  stroke={emph67 > 0.1 ? MORE_COLOR : "rgba(44, 78, 70, 0.36)"}
+                  strokeWidth={emph67 > 0.1 ? 4 : 1.5}
+                />
+                {h67Above > 0.5 && extraHighlight67 > 0.005 ? (
+                  <rect
+                    x={x67}
+                    y={y67Top}
+                    width={barW}
+                    height={h67Above}
+                    fill={MORE_COLOR}
+                    stroke={MORE_COLOR}
+                    strokeWidth={1.5}
+                    opacity={extraHighlight67}
+                  />
+                ) : null}
+              </>
+            ) : null
+          ) : h67Below > 0.5 ? (
+            <rect
+              x={x67}
+              y={baseY - h67Below}
+              width={barW}
+              height={h67Below}
+              fill={MORE_BASE}
+              stroke={emph67 > 0.1 ? MORE_COLOR : "rgba(44, 78, 70, 0.36)"}
+              strokeWidth={emph67 > 0.1 ? 4 : 1.5}
+            />
+          ) : null}
+
+          {/* 1967 ghost dashed outline left behind where the extra piece slid away */}
+          {s67 > 0.02 ? (
+            <rect
+              x={x67 + 1.5}
+              y={yAct67 + 1.5}
+              width={barW - 3}
+              height={hExtra67 - 3}
+              fill={
+                flow67 > 0.01
+                  ? `rgba(60, 110, 99, ${(0.08 + 0.26 * flow67).toFixed(3)})`
+                  : "rgba(60, 110, 99, 0.08)"
+              }
+              stroke={MORE_COLOR}
+              strokeWidth={flow67 > 0.01 ? lerp(2.2, 3.0, flow67) : 2.2}
+              strokeDasharray="7 5"
+              opacity={Math.min(0.95, s67 * 1.4)}
+            />
+          ) : null}
+
+          {/* Dashed expected births line drawn smoothly across all three years */}
+          {lineDraw > 0.005 ? (
+            <g>
+              <line
+                x1={lineStartX}
+                y1={lineStartY}
+                x2={lineEndX}
+                y2={lineEndY}
+                stroke="#F8F1E2"
+                strokeWidth={9}
+                strokeLinecap="round"
+                clipPath={`url(#${idPrefix}-line-clip)`}
+                opacity={0.82}
+              />
+              <line
+                x1={lineStartX}
+                y1={lineStartY}
+                x2={lineEndX}
+                y2={lineEndY}
+                stroke={INK}
+                strokeWidth={4.6}
+                strokeDasharray="14 9"
+                strokeLinecap="butt"
+                clipPath={`url(#${idPrefix}-line-clip)`}
+              />
+            </g>
+          ) : null}
+
+          {/* Emphasis frame strictly around the remaining open hatched half of 1966 */}
+          {openGapFocus > 0.01 ? (
+            <rect
+              x={x66 + 1}
+              y={yExp66 + 1}
+              width={barW - 2}
+              height={hOpenRemain - 2}
+              fill="none"
+              stroke={LESS_COLOR}
+              strokeWidth={4}
+              opacity={openGapFocus}
+            />
+          ) : null}
+
+          {/* Moving / settled extra pieces (1965 first, then 1967 stacked on top) */}
+          {s65 >= 0.005 ? (
+            <g>
+              {s65 < 0.99 ? (
+                <rect
+                  x={p65CurX + 3}
+                  y={p65CurY + 6}
+                  width={barW}
+                  height={hExtra65}
+                  fill="rgba(22, 16, 10, 0.2)"
+                  opacity={Math.sin(s65 * Math.PI)}
+                />
+              ) : null}
+              <rect
+                x={p65CurX}
+                y={p65CurY}
+                width={barW}
+                height={hExtra65}
+                fill={MORE_COLOR}
+                stroke={emphFilled > 0.1 ? "#24473F" : "#FAF3E4"}
+                strokeWidth={emphFilled > 0.1 ? 3.2 : 2}
+              />
+            </g>
+          ) : null}
+          {s67 >= 0.005 ? (
+            <g>
+              {s67 < 0.99 ? (
+                <rect
+                  x={p67CurX + 3}
+                  y={p67CurY + 6}
+                  width={barW}
+                  height={hExtra67}
+                  fill="rgba(22, 16, 10, 0.2)"
+                  opacity={Math.sin(s67 * Math.PI)}
+                />
+              ) : null}
+              <rect
+                x={p67CurX}
+                y={p67CurY}
+                width={barW}
+                height={hExtra67}
+                fill={MORE_COLOR}
+                stroke={emphFilled > 0.1 ? "#24473F" : "#FAF3E4"}
+                strokeWidth={emphFilled > 0.1 ? 3.2 : 2}
+              />
+            </g>
+          ) : null}
+
+          {/* Subtle dividing line between the two stacked pieces inside 1966 once both settle */}
+          {s65 > 0.96 && s67 > 0.96 ? (
+            <line
+              x1={x66 + 2}
+              y1={yAct66 - hExtra65}
+              x2={x66 + barW - 2}
+              y2={yAct66 - hExtra65}
+              stroke="rgba(250, 243, 228, 0.72)"
+              strokeWidth={1.8}
+            />
+          ) : null}
+
+          {/* Clean sage-teal transfer connectors showing where the two green pieces came from (s08) */}
+          {flow65 > 0.005 && s65 > 0.98 ? (
+            (() => {
+              const sx = x65 + barW + 2;
+              const sy = yAct65 + hExtra65 / 2;
+              const ex = x66 - 6;
+              const ey = yAct66 - hExtra65 / 2;
+              const midX = (sx + ex) / 2;
+              const d = `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${(midX + 6).toFixed(1)} ${sy.toFixed(1)}, ${(midX - 6).toFixed(1)} ${ey.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+              const headOp = Math.max(0, Math.min(1, (flow65 - 0.7) / 0.3));
+              return (
+                <g>
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke="#F7EFE0"
+                    strokeWidth={8.5}
+                    strokeLinecap="round"
+                    pathLength={1}
+                    strokeDasharray="1"
+                    strokeDashoffset={(1 - flow65).toFixed(4)}
+                    opacity={0.9}
+                  />
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={MORE_COLOR}
+                    strokeWidth={4}
+                    strokeLinecap="round"
+                    pathLength={1}
+                    strokeDasharray="1"
+                    strokeDashoffset={(1 - flow65).toFixed(4)}
+                  />
+                  <polygon
+                    points={`${ex + 6},${ey} ${ex - 7},${ey - 7} ${ex - 7},${ey + 7}`}
+                    fill={MORE_COLOR}
+                    opacity={headOp}
+                  />
+                </g>
+              );
+            })()
+          ) : null}
+          {flow67 > 0.005 && s67 > 0.98 ? (
+            (() => {
+              const sx = x67 - 2;
+              const sy = yAct67 + hExtra67 / 2;
+              const ex = x66 + barW + 6;
+              const ey = yAct66 - hExtra65 - hExtra67 / 2;
+              const midX = (sx + ex) / 2;
+              const d = `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${(midX - 6).toFixed(1)} ${sy.toFixed(1)}, ${(midX + 6).toFixed(1)} ${ey.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+              const headOp = Math.max(0, Math.min(1, (flow67 - 0.7) / 0.3));
+              return (
+                <g>
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke="#F7EFE0"
+                    strokeWidth={8.5}
+                    strokeLinecap="round"
+                    pathLength={1}
+                    strokeDasharray="1"
+                    strokeDashoffset={(1 - flow67).toFixed(4)}
+                    opacity={0.9}
+                  />
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={MORE_COLOR}
+                    strokeWidth={4}
+                    strokeLinecap="round"
+                    pathLength={1}
+                    strokeDasharray="1"
+                    strokeDashoffset={(1 - flow67).toFixed(4)}
+                  />
+                  <polygon
+                    points={`${ex - 6},${ey} ${ex + 7},${ey - 7} ${ex + 7},${ey + 7}`}
+                    fill={MORE_COLOR}
+                    opacity={headOp}
+                  />
+                </g>
+              );
+            })()
+          ) : null}
+
+          {/* Cream paper shutters that slide outward to uncover flanking years in s08 */}
+          {shutterLeft > 0.005 ? (
+            (() => {
+              const leftX = cardX + 4;
+              const leftFullW = (x66 - 26) - leftX;
+              const w = Math.max(0, leftFullW * shutterLeft);
+              return (
+                <g>
+                  <rect
+                    x={leftX}
+                    y={cardY + 4}
+                    width={w}
+                    height={baseY - cardY - 6}
+                    fill={PAPER_SHEET}
+                    opacity={1}
+                  />
+                  {w > 3 ? (
+                    <line
+                      x1={leftX + w}
+                      y1={cardY + 18}
+                      x2={leftX + w}
+                      y2={baseY - 4}
+                      stroke="rgba(88, 70, 52, 0.36)"
+                      strokeWidth={2.5}
+                    />
+                  ) : null}
+                </g>
+              );
+            })()
+          ) : null}
+          {shutterRight > 0.005 ? (
+            (() => {
+              const rightMaxX = cardX + cardW - 4;
+              const rightStartX = x66 + barW + 26;
+              const rightFullW = rightMaxX - rightStartX;
+              const w = Math.max(0, rightFullW * shutterRight);
+              const rx = rightMaxX - w;
+              return (
+                <g>
+                  <rect
+                    x={rx}
+                    y={cardY + 4}
+                    width={w}
+                    height={baseY - cardY - 6}
+                    fill={PAPER_SHEET}
+                    opacity={1}
+                  />
+                  {w > 3 ? (
+                    <line
+                      x1={rx}
+                      y1={cardY + 18}
+                      x2={rx}
+                      y2={baseY - 4}
+                      stroke="rgba(88, 70, 52, 0.36)"
+                      strokeWidth={2.5}
+                    />
+                  ) : null}
+                </g>
+              );
+            })()
+          ) : null}
+        </g>
+
+        {/* Zero baseline axis & ticks sitting on the cream year band */}
+        <g opacity={bandOpacity} transform={`translate(0, ${bandOffsetY.toFixed(1)})`}>
+          <line
+            x1={axisX1}
+            y1={baseY}
+            x2={axisX1 + (axisX2 - axisX1) * axisDraw}
+            y2={baseY}
+            stroke={INK}
+            strokeWidth={3.5}
+            strokeLinecap="square"
+          />
+          {showTicks && year65Op > 0.01 ? (
+            <g opacity={year65Op}>
+              <line x1={cx65} y1={baseY - 4} x2={cx65} y2={baseY + 11} stroke={MORE_COLOR} strokeWidth={4.5} />
+            </g>
+          ) : null}
+          {showTicks && year66Op > 0.01 ? (
+            <g opacity={year66Op}>
+              <line x1={cx66} y1={baseY - 4} x2={cx66} y2={baseY + 11} stroke={LESS_COLOR} strokeWidth={4.5} />
+            </g>
+          ) : null}
+          {showTicks && year67Op > 0.01 ? (
+            <g opacity={year67Op}>
+              <line x1={cx67} y1={baseY - 4} x2={cx67} y2={baseY + 11} stroke={MORE_COLOR} strokeWidth={4.5} />
+            </g>
+          ) : null}
+        </g>
+      </svg>
+
+      {/* "More" and "Fewer" labels above the bars (outside SVG, >= 36 px) */}
+      {moreLabel65Op > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cx65,
+            top: more65Top,
+            transform: "translateX(-50%)",
+            fontFamily: SERIF,
+            fontSize: moreFontSize,
+            fontWeight: 700,
+            lineHeight: 1.1,
+            color: MORE_COLOR,
+            whiteSpace: "nowrap",
+            opacity: moreLabel65Op * cardOpacity,
+            pointerEvents: "none",
+          }}
+        >
+          More
+        </div>
+      ) : null}
+      {fewerLabelOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cx66,
+            top: fewer66Top,
+            transform: "translateX(-50%)",
+            fontFamily: SERIF,
+            fontSize: moreFontSize,
+            fontWeight: 700,
+            lineHeight: 1.1,
+            color: LESS_COLOR,
+            whiteSpace: "nowrap",
+            opacity: fewerLabelOp * cardOpacity,
+            pointerEvents: "none",
+          }}
+        >
+          Fewer
+        </div>
+      ) : null}
+      {moreLabel67Op > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: cx67,
+            top: more67Top,
+            transform: "translateX(-50%)",
+            fontFamily: SERIF,
+            fontSize: moreFontSize,
+            fontWeight: 700,
+            lineHeight: 1.1,
+            color: MORE_COLOR,
+            whiteSpace: "nowrap",
+            opacity: moreLabel67Op * cardOpacity,
+            pointerEvents: "none",
+          }}
+        >
+          More
+        </div>
+      ) : null}
+
+      {/* "Births you'd expect" + optional "By one estimate" small beneath (stacked so wrapping never overlaps) */}
+      {expectedLabelOp > 0.005 || (showEstimateSub && estimateSubOp > 0.005) ? (
+        <div
+          style={{
+            position: "absolute",
+            left: expectedLabelX,
+            top: expLabelTop,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "flex-start",
+            gap: 18,
+            pointerEvents: "none",
+          }}
+        >
+          {expectedLabelOp > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                maxWidth: expectedLabelMaxWidth,
+                fontFamily: SERIF,
+                fontSize: expectedFontSize,
+                fontWeight: 600,
+                lineHeight: 1.15,
+                color: INK,
+                whiteSpace: expectedLabelMaxWidth ? "normal" : "nowrap",
+                opacity: expectedLabelOp * cardOpacity,
+                pointerEvents: "none",
+              }}
+            >
+              Births you'd expect
+            </div>
+          ) : null}
+          {showEstimateSub && estimateSubOp > 0.005 ? (
+            <div
+              data-safe-check="true"
+              style={{
+                maxWidth: expectedLabelMaxWidth ? expectedLabelMaxWidth + 24 : undefined,
+                fontFamily: SERIF,
+                fontSize: estimateFontSize,
+                fontWeight: 400,
+                lineHeight: 1.15,
+                color: INK_SOFT,
+                whiteSpace: expectedLabelMaxWidth ? "normal" : "nowrap",
+                opacity: estimateSubOp * cardOpacity,
+                pointerEvents: "none",
+              }}
+            >
+              By one estimate
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Year numbers centered on the cream band directly under each bar */}
+      {[
+        { text: "1965", cx: cx65, op: year65Op, col: MORE_COLOR },
+        { text: "1966", cx: cx66, op: year66Op, col: LESS_COLOR },
+        { text: "1967", cx: cx67, op: year67Op, col: MORE_COLOR },
+      ].map((item) =>
+        item.op > 0.005 ? (
+          <div
+            key={item.text}
+            data-safe-check="true"
+            data-fixed-number="calendar year number on births chart"
+            style={{
+              position: "absolute",
+              left: item.cx,
+              top: baseY + Math.round((bandH - yearFontSize * 1.1) / 2),
+              transform: `translateX(-50%) translateY(${bandOffsetY.toFixed(1)}px)`,
+              fontFamily: SERIF,
+              fontSize: yearFontSize,
+              fontWeight: 700,
+              lineHeight: 1.1,
+              color: item.col,
+              whiteSpace: "nowrap",
+              opacity: item.op * bandOpacity,
+              pointerEvents: "none",
+            }}
+          >
+            {item.text}
+          </div>
+        ) : null
+      )}
+    </>
+  );
+};
+
+// Camera end state shared between s04 and s05_hold for a seamless cut.
+const S04_END_CAM: [number, number, number] = [1.26, 910, 480];
+const S03_END_CAM: [number, number, number] = [1.14, 1020, 560];
+
+// ---------------------------------------------------------------------------
+// s01: Japan, 1965. Family room introduction. Slow push past older woman to couple.
+// Labels: "Japan, 1965", "A made-up family"
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const fam = mediaSrc("family.jpg");
+
+  const tCouple = at("Yoshiko and Kenji");
+  const tMother = at("His mother asks");
+  const tAny = at("Any year");
+  const tWrong = at("What's wrong");
+
+  const cam = multiCam(frame, [
+    [0, 1.07, 1040, 535],
+    [tCouple, 1.15, 960, 530],
+    [tMother + 18, 1.16, 1140, 530],
+    [tAny, 1.24, 830, 520],
+    [tWrong, 1.36, 760, 505],
+    [durationInFrames - 1, 1.42, 745, 500],
+  ]);
+
+  const opJapan = fadeWindow(frame, 4, durationInFrames - 1, 12, 12);
+  const opMadeUp = fadeIn(frame, tCouple, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DEC8", overflow: "hidden" }}>
+      <div style={cam}>
+        <Plate src={fam} />
+      </div>
+
+      {/* Labels on quiet upper plaster / shoji clear of all faces and top-right Hex mark */}
+      <PaperTag
+        text="Japan, 1965"
+        x={108}
+        y={68}
+        opacity={opJapan}
+        fixedNumber="year setting from narration"
+      />
+      <PaperTag
+        text="A made-up family"
+        x={108}
+        y={926}
+        opacity={opMadeUp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card (2.4 s, silent)
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02: Move to the red horse scroll on the wall, then back to Yoshiko looking down.
+// Labels: "1966: year of the Fire Horse", "An old story, and not true"
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const fam = mediaSrc("family.jpg");
+
+  const tOldCal = at("In an old calendar");
+  const tFireHorse = at("year of the fire horse");
+  const tOnce60 = at("once every");
+  const tStory = at("A story said");
+  const tNotTrue = at("It isn't true");
+  const tWhatIf = at("But what if");
+
+  const cam = multiCam(frame, [
+    [0, 1.07, 960, 540],
+    [tOldCal, 1.14, 1020, 500],
+    [tFireHorse + 10, 2.02, 1185, 405],
+    [tOnce60 + 25, 2.12, 1185, 375],
+    [tStory + 15, 1.98, 1120, 420],
+    [tNotTrue, 1.56, 670, 545],
+    [tWhatIf, 1.48, 700, 540],
+    [durationInFrames - 1, 1.38, 760, 535],
+  ]);
+
+  const opHorse = fadeWindow(frame, tFireHorse - 22, tStory + 65, 14, 14);
+  const opNotTrue = fadeIn(frame, tNotTrue, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DEC8", overflow: "hidden" }}>
+      <div style={cam}>
+        <Plate src={fam} />
+      </div>
+
+      {/* Left of the red horse scroll on quiet wall space when zoomed into alcove */}
+      <PaperTag
+        text="1966: year of the Fire Horse"
+        x={108}
+        y={140}
+        opacity={opHorse}
+        leaderFrom={{ x: 750, y: 210 }}
+        leaderTo={{ x: 845, y: 310 }}
+        accentDot={LESS_COLOR}
+        borderColor="rgba(155, 63, 48, 0.5)"
+        fixedNumber="calendar year from narration"
+      />
+
+      {/* Quiet bottom-left tatami clear of Yoshiko and Kenji */}
+      <PaperTag
+        text="An old story, and not true"
+        x={108}
+        y={926}
+        opacity={opNotTrue}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: Hospital nursery with four babies -> cross-fade to three babies & waiting cot.
+// Labels: "About half a million fewer births", "1965: four babies", "1966: about three"
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const nFour = mediaSrc("nursery_four.jpg");
+  const nThree = mediaSrc("nursery_three.jpg");
+
+  const tHalfMil = at("about half a million");
+  const tFour = at("For every four");
+  const tFadeStart = at("there were only");
+  const tAboutThree = at("about three");
+
+  const cam = multiCam(frame, [
+    [0, 1.07, 960, 540],
+    [tHalfMil + 20, 1.11, 930, 550],
+    [tFour, 1.13, 980, 555],
+    [durationInFrames - 1, S03_END_CAM[0], S03_END_CAM[1], S03_END_CAM[2]],
+  ]);
+
+  // Smooth pixel-aligned cross-fade so only the fourth baby gives way to the bright waiting cot.
+  const crossMix = easeInOutCubic(progress(frame, tFadeStart - 6, 32));
+
+  const opHalfMil = fadeIn(frame, tHalfMil, 14);
+  const op1965 = fadeWindow(frame, tFour, tFadeStart + 6, 12, 12);
+  const op1966 = fadeIn(frame, tAboutThree - 4, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#DFE4DC", overflow: "hidden" }}>
+      <div style={cam}>
+        <Plate src={nFour} />
+        <Plate src={nThree} style={{ opacity: crossMix }} />
+      </div>
+
+      {/* Serene upper plaster wall between center window and nurse's cap (never overlaps nurse) */}
+      <PaperTag
+        text="About half a million fewer births"
+        x={108}
+        y={68}
+        opacity={opHalfMil}
+        borderColor="rgba(155, 63, 48, 0.45)"
+      />
+
+      {/* Quiet wood floor lower left, clear of babies and nurse */}
+      <PaperTag
+        text="1965: four babies"
+        x={108}
+        y={926}
+        opacity={op1965}
+        borderColor="rgba(60, 110, 99, 0.5)"
+        fixedNumber="year and narration ratio on painted photo"
+      />
+      <PaperTag
+        text="1966: about three"
+        x={108}
+        y={926}
+        opacity={op1966}
+        borderColor="rgba(155, 63, 48, 0.55)"
+        fixedNumber="year and narration ratio on painted photo"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: Stay on tidy fourth cot, then cross-fade to planning.jpg (couple at table & calendar).
+// Label: "Where would you look?"
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const nThree = mediaSrc("nursery_three.jpg");
+  const plan = mediaSrc("planning.jpg");
+
+  const tCouple = at("Think about Yoshiko");
+  const tLots = at("If lots of couples");
+  const tWhere = at("where would you look");
+
+  // Seamless start matching s03's closing frame of nursery_three.jpg
+  const nurseryCam = multiCam(frame, [
+    [0, S03_END_CAM[0], S03_END_CAM[1], S03_END_CAM[2]],
+    [tCouple + 24, 1.56, 1295, 735],
+  ]);
+
+  // Smooth transition to planning.jpg
+  const planMix = easeInOutCubic(progress(frame, tCouple - 4, 30));
+
+  const planCam = multiCam(frame, [
+    [tCouple - 4, 1.09, 960, 520],
+    [tLots, 1.17, 940, 500],
+    [tWhere, 1.24, 920, 485],
+    [durationInFrames - 1, S04_END_CAM[0], S04_END_CAM[1], S04_END_CAM[2]],
+  ]);
+
+  const opWhere = fadeIn(frame, tWhere, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DEC8", overflow: "hidden" }}>
+      {planMix < 0.999 ? (
+        <div style={nurseryCam}>
+          <Plate src={nThree} />
+        </div>
+      ) : null}
+      {planMix > 0.001 ? (
+        <div style={{ ...planCam, opacity: planMix }}>
+          <Plate src={plan} />
+        </div>
+      ) : null}
+
+      <PaperTag
+        text="Where would you look?"
+        x={108}
+        y={68}
+        opacity={opWhere}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05_hold (5.0 s, silent): Kenji's hand rests on calendar; only light on left paper screens moves.
+// Label: "Where would you look?"
+// ---------------------------------------------------------------------------
+const s05_hold: React.FC = () => {
+  const { frame, durationInFrames, mediaSrc } = useScene();
+  const plan = mediaSrc("planning.jpg");
+
+  // Exact camera continuity from s04's final frame (no jump, no answer hints)
+  const cam = cameraStyle(S04_END_CAM[0], S04_END_CAM[1], S04_END_CAM[2]);
+
+  // Gentle warm sunlight shift strictly over the far-left paper shoji screens (x: 0..380 in world),
+  // well away from Yoshiko and Kenji (Yoshiko starts at x >= 410). ZERO overlay on any person!
+  const p = progress(frame, 0, Math.max(1, durationInFrames - 1));
+  const beamShift = Math.sin(p * Math.PI) * 28;
+  const beamAlpha = 0.09 + 0.06 * Math.sin(p * Math.PI * 1.4);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DEC8", overflow: "hidden" }}>
+      <div style={cam}>
+        <Plate src={plan} />
+        {/* Soft sunlit band restricted strictly to left paper shoji screens */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 40,
+            width: 390,
+            height: 760,
+            overflow: "hidden",
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 30 + beamShift,
+              top: 0,
+              width: 220,
+              height: 780,
+              transform: "skewX(-14deg)",
+              background:
+                "linear-gradient(90deg, rgba(255,244,210,0) 0%, rgba(255,244,210,1) 48%, rgba(255,244,210,0) 100%)",
+              opacity: beamAlpha,
+            }}
+          />
+        </div>
+      </div>
+
+      <PaperTag
+        text="Where would you look?"
+        x={108}
+        y={68}
+        opacity={1}
+      />
+
+      {/* Subtle cream-backed kit pause clock in lower-right 5%-safe corner */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1748,
+          top: 950,
+          width: 84,
+          height: 84,
+          borderRadius: "50%",
+          backgroundColor: "rgba(245, 234, 213, 0.88)",
+          border: "1.5px solid rgba(59, 48, 39, 0.24)",
+          boxShadow: "0 4px 12px rgba(24, 18, 12, 0.22)",
+          pointerEvents: "none",
+        }}
+      />
+      <CountdownRing
+        x={1756}
+        y={958}
+        size={68}
+        strokeWidth={5.5}
+        color={INK_SOFT}
+        trackColor="rgba(59, 48, 39, 0.18)"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06: SIGNATURE SOUND-OFF FRAME (ROUND 4 — BIRTHS CHART).
+// street.jpg opens sunny and unobstructed, then softly darkens behind a calm
+// cream-paper births chart resting flush on the full-width bottom cream year band.
+// Three wide bars from ZERO: 1965 (1,823,697), 1966 (1,360,974), 1967 (1,935,647).
+// Dashed expected line: 1,737,000 -> 1,775,000 -> 1,813,000.
+// Both pieces above the line slide slowly (~2 s each) into the 1966 hatched gap,
+// filling ~50.6% while the rest stays hatched and open.
+// Zero extra digits, zero counters, zero rings, zero overlay on visible faces.
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const street = mediaSrc("street.jpg");
+
+  // Timing cues (zero digits inside at() phrases)
+  const tYear65 = at("had a baby in", { end: true });
+  const tYear67 = at("waited until", { end: true });
+  const tSoc = at("The sociologist");
+  const tEstimated = at("estimated");
+  const tExpect = at("normally expect");
+  const tBothMore = at("both had more");
+  const tYear66 = at("had far fewer", { offsetSec: -0.6 });
+  const tFarFewer = at("had far fewer");
+  const tExtra = at("extra babies");
+  const tMakeUp = at("make up for");
+  const tRest = at("The rest of those");
+
+  // Calm slow background push on sunny street
+  const cam = multiCam(frame, [
+    [0, 1.07, 960, 495],
+    [tEstimated, 1.1, 960, 485],
+    [tBothMore, 1.12, 960, 478],
+    [durationInFrames - 1, 1.14, 960, 470],
+  ]);
+
+  // Cream year band glides up cleanly during opening sentence
+  const bandIn = easeOutCubic(progress(frame, 0, 24));
+  const axisDraw = easeInOutCubic(progress(frame, 6, 36));
+
+  // Calm cream-paper chart sheet enters cleanly right before "Some couples hurried"
+  // so the walking street families are unobstructed at the opening and never half-sliced by bars.
+  const cardIn = easeOutCubic(progress(frame, 60, 22));
+  const streetDim = lerp(1, 0.72, cardIn);
+
+  // 1965 and 1967 bars rise from zero right as the voice names each year
+  const bar65Grow = progress(frame, tYear65 - 12, 44);
+  const year65Op = fadeIn(frame, tYear65 - 4, 14);
+
+  const bar67Grow = progress(frame, tYear67 - 12, 46);
+  const year67Op = fadeIn(frame, tYear67 - 4, 14);
+
+  // Gently rising dashed expected line + calm parchment baseline band sweep smoothly across
+  // all three years as Kikkawa Tōru's estimate is introduced ("The sociologist... normally expect").
+  const expRaw = progress(frame, tSoc, Math.max(90, tExpect - tSoc + 18));
+  const expectedLineDraw = lerp(expRaw, easeInOutCubic(expRaw), 0.45);
+  const expectedBandFill = fadeIn(frame, tSoc, 12);
+  const expectedLabelOp = fadeIn(frame, tExpect - 6, 18);
+  // "By one estimate" enters right beneath "Births you'd expect" once the line is drawn
+  const estimateSubOp = fadeIn(frame, tExpect, 18);
+
+  // 1965 & 1967 caps above dashed line deepen to rich MORE green when "1965 and 1967 both had more"
+  const extraHighlight65 = progress(frame, tExpect + 30, 22);
+  const extraHighlight67 = progress(frame, tExpect + 66, 22);
+  const moreLabel65Op = fadeIn(frame, tBothMore - 4, 16);
+  const moreLabel67Op = fadeIn(frame, tBothMore, 16);
+
+  // 1966 bar rises from zero on "1966" (starts rising slightly before label, matching 1965 & 1967,
+  // and stays on screen permanently until the end of s06 and into s08); hatched shortfall gap reveals on "had far fewer".
+  const year66Op = fadeIn(frame, tYear66 - 2, 14);
+  const bar66Grow = progress(frame, tYear66 - 12, 44);
+  const gapHatchOp = fadeIn(frame, tFarFewer - 2, 24);
+  const fewerLabelOp = fadeIn(frame, tFarFewer + 4, 16);
+
+  // Two green extra pieces slide slowly (60 frames = 2.0 s each) into the 1966 gap
+  const slide65 = progress(frame, tExtra, 60);
+  const slide67 = progress(frame, tMakeUp, 60);
+
+  // Calm border emphasis settles onto the still-open upper hatched half on "The rest of those..."
+  const openGapFocus = easeInOutCubic(progress(frame, tRest + 10, 42));
+
+  // ROUND 4c: Slow eased camera push-in on the upper third of the chart (dashed line, bar tops,
+  // 1966 gap) while the two green extra pieces slide in, then pull back to the whole chart so the
+  // zero baseline and all three years are back in view at the end. Pieces stay true to scale.
+  const pushInStart = tExtra - 18;
+  const pushInDur = 48;
+  const pullBackStart = tRest + 10;
+  const pullBackDur = 54;
+  const zoomIn = easeInOutCubic(progress(frame, pushInStart, pushInDur));
+  const zoomOut = easeInOutCubic(progress(frame, pullBackStart, pullBackDur));
+  const zoomT = zoomIn * (1 - zoomOut);
+  const chartScale = lerp(1, 1.58, zoomT);
+  const chartFx = 960;
+  const chartFy = lerp(540, 395, zoomT);
+  const chartTx = W / 2 - chartFx * chartScale;
+  const chartTy = H / 2 - chartFy * chartScale;
+  const chartCam: React.CSSProperties = {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: W,
+    height: H,
+    transformOrigin: "0 0",
+    transform: `translate(${chartTx.toFixed(2)}px, ${chartTy.toFixed(2)}px) scale(${chartScale.toFixed(4)})`,
+    willChange: "transform",
+  };
+
+  // Fade peripheral labels (bottom years and right-edge expected label) smoothly just as they
+  // leave the frame on push-in, and fade them back in smoothly as the pull-back settles.
+  const edgeFadeOut = 1 - progress(frame, pushInStart, 10);
+  const edgeFadeIn = progress(frame, pullBackStart + pullBackDur - 8, 12);
+  const edgeLabelVis = frame < pullBackStart ? edgeFadeOut : edgeFadeIn;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DEC8", overflow: "hidden" }}>
+      <div style={cam}>
+        <Plate
+          src={street}
+          style={{
+            filter: `brightness(${streetDim.toFixed(3)}) saturate(${lerp(1, 0.85, cardIn).toFixed(3)})`,
+          }}
+        />
+      </div>
+
+      <div style={chartCam}>
+        <BirthsChart
+          idPrefix="s06-births"
+          cardX={108}
+          cardY={122}
+          cardW={1704}
+          cardH={912}
+          bandH={100}
+          fullWidthBand
+          barW={260}
+          barGap={100}
+          barStartX={470}
+          plotTopPad={108}
+          cardOpacity={cardIn}
+          bandOpacity={bandIn}
+          bandOffsetY={lerp(120, 0, bandIn)}
+          axisDraw={axisDraw}
+          bar65Grow={bar65Grow}
+          bar66Grow={bar66Grow}
+          bar67Grow={bar67Grow}
+          year65Op={year65Op * edgeLabelVis}
+          year66Op={year66Op * edgeLabelVis}
+          year67Op={year67Op * edgeLabelVis}
+          expectedLineDraw={expectedLineDraw}
+          expectedLabelOp={expectedLabelOp * edgeLabelVis}
+          estimateSubOp={estimateSubOp * edgeLabelVis}
+          extraHighlight65={extraHighlight65}
+          extraHighlight67={extraHighlight67}
+          moreLabel65Op={moreLabel65Op}
+          moreLabel67Op={moreLabel67Op}
+          gapHatchOp={gapHatchOp}
+          fewerLabelOp={fewerLabelOp}
+          slide65={slide65}
+          slide67={slide67}
+          openGapFocus={openGapFocus}
+          expectedBandFill={expectedBandFill}
+          yearFontSize={48}
+          moreFontSize={40}
+          expectedFontSize={40}
+          estimateFontSize={36}
+          expectedLabelX={1516}
+          expectedLabelMaxWidth={268}
+          lineLeftPad={54}
+          lineRightPad={44}
+          expectedLabelTopOffset={-20}
+          showEstimateSub
+        />
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07: planning.jpg — Kenji lifts the calendar page, they look at the next one together.
+// Label: "Many couples could plan"
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const plan = mediaSrc("planning.jpg");
+
+  const tFamilies = at("Families in Japan");
+  const tPlan = at("plan and space");
+  const tKnew = at("Many already knew");
+
+  const cam = multiCam(frame, [
+    [0, 1.08, 950, 520],
+    [tFamilies, 1.24, 980, 480],
+    [tPlan + 12, 1.46, 1080, 455],
+    [tKnew, 1.28, 960, 485],
+    [durationInFrames - 1, 1.18, 940, 500],
+  ]);
+
+  const opPlan = fadeIn(frame, tPlan, 14);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DEC8", overflow: "hidden" }}>
+      <div style={cam}>
+        <Plate src={plan} />
+      </div>
+
+      <PaperTag
+        text="Many couples could plan"
+        x={108}
+        y={68}
+        opacity={opPlan}
+        borderColor="rgba(60, 110, 99, 0.5)"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08: SMALL FINISHED BIRTHS CHART (ROUND 4).
+// Same finished chart from s06 (gap half filled, upper half hatched), SMALL,
+// centered under "Look at the years on both sides" over softly blurred street.jpg.
+// Nursery photos appear ONLY in s03.
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const street = mediaSrc("street.jpg");
+
+  const tStopped = at("stopped wanting");
+  const tMoved = at("But some may only");
+  const tBefore = at("So before you decide");
+  const tLookBefore = at("look at the year before");
+  const tAfter = at("and the year after");
+
+  // Quiet painted blurred ground behind the small chart
+  const bgScale = lerp(1.1, 1.14, progress(frame, 0, durationInFrames - 1));
+
+  // Complete chart + heading fade in together as a whole from frame 0 and fade out as a whole.
+  // No shutters, no wipes, no bar-by-bar arrival.
+  const cardIn = fadeWindow(frame, 0, durationInFrames - 1, 14, 14);
+
+  // Subtle calm mat/border emphasis on the already-complete chart (never hides or clips any bar/line)
+  const col66In = easeInOutCubic(progress(frame, tStopped - 24, 36));
+  const col66Relax = easeInOutCubic(progress(frame, tBefore, 30));
+  const colHighlight66 = col66In * (1 - col66Relax);
+  const openGapFocus = easeInOutCubic(progress(frame, tStopped - 20, 34));
+
+  const emphFilled = easeInOutCubic(progress(frame, tMoved + 16, 26));
+  const pair65 = easeInOutCubic(progress(frame, tMoved, 34));
+  const pair67 = easeInOutCubic(progress(frame, tMoved + 40, 34));
+  const flow65 = easeInOutCubic(progress(frame, tMoved + 4, 32));
+  const flow67 = easeInOutCubic(progress(frame, tMoved + 44, 32));
+  const emph65 = easeInOutCubic(progress(frame, tLookBefore, 24));
+  const emph67 = easeInOutCubic(progress(frame, tAfter, 24));
+  const colHighlight65 = 0.54 * pair65 + 0.64 * emph65;
+  const colHighlight67 = 0.54 * pair67 + 0.64 * emph67;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DEC8", overflow: "hidden" }}>
+      <div style={cameraStyle(bgScale, 960, 540)}>
+        <Plate
+          src={street}
+          style={{
+            filter: "blur(18px) saturate(0.75)",
+          }}
+        />
+      </div>
+
+      {/* Heading label sitting cleanly above the small chart */}
+      <PaperTag
+        text="Look at the years on both sides"
+        x={960}
+        y={104}
+        transformX="-50%"
+        textAlign="center"
+        opacity={cardIn}
+      />
+
+      <BirthsChart
+        idPrefix="s08-births"
+        cardX={280}
+        cardY={232}
+        cardW={1360}
+        cardH={656}
+        bandH={76}
+        fullWidthBand={false}
+        barW={168}
+        barGap={76}
+        barStartX={632}
+        plotTopPad={88}
+        cardOpacity={cardIn}
+        bandOpacity={cardIn}
+        axisDraw={1}
+        bar65Grow={1}
+        bar66Grow={1}
+        bar67Grow={1}
+        year65Op={1}
+        year66Op={1}
+        year67Op={1}
+        expectedLineDraw={1}
+        expectedLabelOp={1}
+        estimateSubOp={0}
+        extraHighlight65={1}
+        extraHighlight67={1}
+        moreLabel65Op={1}
+        moreLabel67Op={1}
+        gapHatchOp={1}
+        fewerLabelOp={1}
+        slide65={1}
+        slide67={1}
+        openGapFocus={openGapFocus}
+        expectedBandFill={1}
+        colHighlight65={colHighlight65}
+        colHighlight66={colHighlight66}
+        colHighlight67={colHighlight67}
+        flow65={flow65}
+        flow67={flow67}
+        emph65={emph65}
+        emph67={emph67}
+        emphFilled={emphFilled}
+        yearFontSize={38}
+        moreFontSize={36}
+        expectedFontSize={36}
+        expectedLabelX={1356}
+        expectedLabelMaxWidth={240}
+        lineLeftPad={48}
+        lineRightPad={48}
+        showEstimateSub={false}
+        expectedLabelTopOffset={-18}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09: spring_baby.jpg — Yoshiko holds baby, Kenji & mother lean in smiling; slow pull back.
+// Label: "Spring 1967"
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const spring = mediaSrc("spring_baby.jpg");
+
+  const tSpring = at("In the spring");
+  const tSecond = at("their second child");
+  const tCount = at("If you count");
+  const tTable = at("At this table");
+
+  const cam = multiCam(frame, [
+    [0, 1.54, 675, 560],
+    [tSpring, 1.46, 705, 550],
+    [tSecond + 20, 1.32, 795, 540],
+    [tCount, 1.18, 920, 535],
+    [tTable, 1.10, 960, 535],
+    [durationInFrames - 1, 1.07, 960, 535],
+  ]);
+
+  const opSpring = fadeIn(frame, tSpring, 16);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DEC8", overflow: "hidden" }}>
+      <div style={cam}>
+        <Plate src={spring} />
+      </div>
+
+      <PaperTag
+        text="Spring 1967"
+        x={108}
+        y={68}
+        opacity={opSpring}
+        borderColor="rgba(60, 110, 99, 0.5)"
+        fixedNumber="season and year from narration"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10_end_card (3.9 s, silent)
+// ---------------------------------------------------------------------------
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10_end_card,
+};
