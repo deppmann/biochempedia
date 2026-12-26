@@ -605,9 +605,11 @@ export const BLOCK_DARK_ORDER: Array<{ row: number; col: number }> = (() => {
   return out;
 })();
 
-export function blockDarkIndex(row: number, col: number): number {
-  if (!isBlockDarkIndex(row, col)) return -1;
-  return row * 11 + col; // 0..32
+export function blockDarkIndex(row: number, col: number, cols = 11, maxDark = 33): number {
+  // 26 Dec: Washington's block is 35 marks (12 across, last row one short); Munich's stays 33 (11 x 3)
+  if (row >= 3 || col >= cols) return -1;
+  const idx = row * cols + col;
+  return idx < maxDark ? idx : -1;
 }
 
 /** Helper to draw the sky light field with exact DOM counters (`data-counted`).
@@ -625,6 +627,8 @@ export const CityLightField: React.FC<{
   showRest?: boolean;
   /** Opacity multiplier for the built-in night-blue backdrop (set 0 when rendered separately) */
   backdropOpacity?: number;
+  blockCols?: number;
+  maxDark?: number;
 }> = ({
   name,
   originX,
@@ -636,18 +640,20 @@ export const CityLightField: React.FC<{
   opacity = 1,
   showRest = true,
   backdropOpacity = 1,
+  blockCols = 11,
+  maxDark = 33,
 }) => {
   if (opacity <= 0.01) return null;
   const cols = 50;
   const rows = 20;
-  const clampedDark = Math.max(0, Math.min(33, Math.round(darkCount)));
+  const clampedDark = Math.max(0, Math.min(maxDark, Math.round(darkCount)));
   let countedDark = 0;
   let countedRest = 0;
   const nodes: React.ReactNode[] = [];
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const idx = blockDarkIndex(r, c);
+      const idx = blockDarkIndex(r, c, blockCols, maxDark);
       const isDark = idx >= 0 && idx < clampedDark;
       if (isDark) countedDark++;
       else countedRest++;
@@ -713,9 +719,10 @@ export const CountReadout: React.FC<{
   x: number;
   y: number;
   opacity?: number;
-}> = ({ name, value, x, y, opacity = 1 }) => {
+  max?: number;
+}> = ({ name, value, x, y, opacity = 1, max = 33 }) => {
   if (opacity <= 0.01) return null;
-  const shown = Math.max(0, Math.min(33, Math.round(value)));
+  const shown = Math.max(0, Math.min(max, Math.round(value)));
   return (
     <div
       style={{
@@ -2050,7 +2057,7 @@ const s09: React.FC = () => {
 
   // Deterministic smooth counters climbing 0 -> 33 (rate <= 2.8 per 5 frames!)
   const dcDarkStart = tWash + 22;
-  const dcDarkCount = Math.round(clamp((frame - dcDarkStart) / 60) * 33);
+  const dcDarkCount = Math.round(clamp((frame - dcDarkStart) / 66) * 35); // 26 Dec: 35 per 1,000 (census), 35/66 -> 2.65 per 5 frames
   const dcDoneBox = seg(frame, tDCBlockEnd - 6, 12) * citiesOp;
 
   const muDarkStart = tMunich + 16; // reaches 33 right before "also about 33"
@@ -2065,17 +2072,18 @@ const s09: React.FC = () => {
   const muCardVis = (muMergeT > 0.01 ? 1 : 0) * citiesOp;
 
   // Selection outline on Washington's 11x3 block inside the band
-  const dcBlockW = 10 * dcDx + 18;
+  const dcBlockW = 11 * dcDx + 18; // 12 across (35 marks)
   const dcBlockH = 2 * dcDy + 18;
   const dcBlockHome = { x: dcOriginX - 9, y: dcOriginY - 9 };
 
   // Shared duplicate card geometry (same 33-ring spacing, scaled up crisply in center sky)
-  const cardW = 10 * dxHalf + 18; // 166
+  const cardW = 10 * dxHalf + 18; // 166, Munich (11 across, 33)
+  const dcCardW = 11 * dxHalf + 18; // Washington (12 across, 35)
   const cardH = 44; // generous vertical framing -> ~357 x 95 px at 2.15x
   const cardPadY = (cardH - 2 * dyHalf) / 2;
   const cardCenter = { x: 960 - cardW / 2, y: 480 - cardH / 2 };
   const dcCardHome = {
-    x: dcOriginX + 5 * dcDx - cardW / 2,
+    x: dcOriginX + 5.5 * dcDx - dcCardW / 2,
     y: dcOriginY + dcDy - cardH / 2,
   };
   const muCardHome = {
@@ -2090,6 +2098,10 @@ const s09: React.FC = () => {
   const dcTagX = lerp(960, HALF_W / 2, splitT);
   const muTagOp = vis(frame, tMunich + 10, tSouth + 6, 10, 10);
   const about33Op = vis(frame, tMergeStart + 18, tSouth + 8, 10, 10);
+  // final merged position: both blocks share their left edge (Washington's 2 extra marks stick out on the right)
+  const mergeSc = 2.15;
+  const dcMergeCx = 960;
+  const muMergeCx = dcMergeCx - (mergeSc * (dcCardW - cardW)) / 2;
 
   // Part D: Southern cities courtyard wiping left-to-right to court_clean.jpg (NO light band over roofs!)
   const courtOp = seg(frame, tSouth + 8, 16);
@@ -2153,10 +2165,13 @@ const s09: React.FC = () => {
             darkCount={dcDarkCount}
             opacity={dcGridOp}
             backdropOpacity={0}
+            blockCols={12}
+            maxDark={35}
           />
           <CountReadout
             name="dc"
             value={dcDarkCount}
+            max={35}
             x={HALF_W / 2}
             y={96}
             opacity={dcGridOp * (dcDarkCount > 0 ? 1 : 0.9)}
@@ -2221,15 +2236,15 @@ const s09: React.FC = () => {
             opacity={muGridOp * (muDarkCount > 0 ? 1 : 0.9)}
           />
 
-          {/* Duplicate night-blue 33-ring blocks: DC lifts first into center sky, then Munich joins exactly on top */}
+          {/* Duplicate night-blue blocks: Washington's 35 lifts first into center sky, then Munich's 33 joins on top (left edges level) */}
           {[
-            { vis: dcCardVis, home: dcCardHome, t: dcLiftT, startScale: dcHomeScale, z: 48 },
-            { vis: muCardVis, home: muCardHome, t: muMergeT, startScale: 1, z: 49 },
+            { vis: dcCardVis, home: dcCardHome, t: dcLiftT, startScale: dcHomeScale, z: 48, n: 35, perRow: 12, w: dcCardW, tx: dcMergeCx - dcCardW / 2 },
+            { vis: muCardVis, home: muCardHome, t: muMergeT, startScale: 1, z: 49, n: 33, perRow: 11, w: cardW, tx: muMergeCx - cardW / 2 },
           ].map((b, idx) => {
             if (b.vis <= 0.01) return null;
-            const bx = lerp(b.home.x, cardCenter.x, b.t);
+            const bx = lerp(b.home.x, b.tx, b.t);
             const by = lerp(b.home.y, cardCenter.y, b.t);
-            const sc = lerp(b.startScale, 2.15, b.t);
+            const sc = lerp(b.startScale, mergeSc, b.t);
             return (
               <div
                 key={idx}
@@ -2237,7 +2252,7 @@ const s09: React.FC = () => {
                   position: "absolute",
                   left: bx,
                   top: by,
-                  width: cardW,
+                  width: b.w,
                   height: cardH,
                   borderRadius: 6,
                   border: "2px dashed rgba(255, 240, 200, 0.92)",
@@ -2250,9 +2265,9 @@ const s09: React.FC = () => {
                   pointerEvents: "none",
                 }}
               >
-                {Array.from({ length: 33 }).map((_, k) => {
-                  const r = Math.floor(k / 11);
-                  const c = k % 11;
+                {Array.from({ length: b.n }).map((_, k) => {
+                  const r = Math.floor(k / b.perRow);
+                  const c = k % b.perRow;
                   return (
                     <div
                       key={k}
@@ -2283,14 +2298,22 @@ const s09: React.FC = () => {
             fixedNumber="historical publication year"
           />
           <CreamTag text="Washington, Black residents" x={dcTagX} y={960} fontSize={42} opacity={dcTagOp} />
-          <CreamTag text="Munich, white residents" x={RIGHT_X + HALF_W / 2} y={960} fontSize={42} opacity={muTagOp} />
+          <CreamTag text="Munich, Germany" x={RIGHT_X + HALF_W / 2} y={960} fontSize={42} opacity={muTagOp} />
+          <CreamTag
+            text="About 35 of 1,000 died a year"
+            x={dcTagX}
+            y={880}
+            fontSize={40}
+            opacity={about33Op}
+            fixedNumber="census mortality rate per 1000, Washington"
+          />
           <CreamTag
             text="About 33 of 1,000 died a year"
-            x={960}
-            y={604}
-            fontSize={44}
+            x={RIGHT_X + HALF_W / 2}
+            y={880}
+            fontSize={40}
             opacity={about33Op}
-            fixedNumber="study mortality rate per 1000"
+            fixedNumber="census mortality rate per 1000, Munich"
           />
         </div>
       ) : null}
