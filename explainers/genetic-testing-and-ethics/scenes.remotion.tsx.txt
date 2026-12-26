@@ -1,0 +1,3865 @@
+// ===== screeningData.ts =====
+// Deterministic screening model and courtyard geometry for pf-genetic-testing-and-ethics-1.
+// All counts, shares, and rounded values are derived from the lesson's made-up example parameters
+// and asserted at module load time.
+
+export const PARAMS = {
+  n: 10000,
+  prev: 0.001,
+  sens1: 0.9,
+  spec1: 0.99,
+  sens2: 0.9,
+  spec2: 0.99,
+} as const;
+
+export const COUNTS = (() => {
+  const condTotal = Math.round(PARAMS.n * PARAMS.prev);
+  const noCondTotal = PARAMS.n - condTotal;
+
+  const tp1 = Math.round(condTotal * PARAMS.sens1);
+  const fn1 = condTotal - tp1;
+  const fp1 = Math.round(noCondTotal * (1 - PARAMS.spec1));
+  const tn1 = noCondTotal - fp1;
+  const pos1 = tp1 + fp1;
+
+  const exactTp2 = tp1 * PARAMS.sens2;
+  const exactFp2 = fp1 * (1 - PARAMS.spec2);
+  const exactPpv2 = exactTp2 / (exactTp2 + exactFp2);
+
+  const tp2 = Math.round(exactTp2);
+  const fn2Inside = tp1 - tp2;
+  const fp2 = Math.round(exactFp2);
+  const tn2Inside = fp1 - fp2;
+  const pos2 = tp2 + fp2;
+
+  const ppv1 = tp1 / pos1;
+  const ppv2Rounded = tp2 / pos2;
+  const prevRatio1 = pos1 / tp1;
+
+  // Hard assertions so drawn counts can never drift from the model.
+  if (condTotal !== 10 || noCondTotal !== 9990) {
+    throw new Error(`Unexpected population split: ${condTotal}/${noCondTotal}`);
+  }
+  if (tp1 !== 9 || fn1 !== 1 || fp1 !== 100 || tn1 !== 9890 || pos1 !== 109) {
+    throw new Error(`Unexpected Test 1 counts: tp1=${tp1} fn1=${fn1} fp1=${fp1} tn1=${tn1} pos1=${pos1}`);
+  }
+  if (tp2 !== 8 || fn2Inside !== 1 || fp2 !== 1 || tn2Inside !== 99 || pos2 !== 9) {
+    throw new Error(`Unexpected Test 2 counts: tp2=${tp2} fn2=${fn2Inside} fp2=${fp2} tn2=${tn2Inside} pos2=${pos2}`);
+  }
+
+  return {
+    n: PARAMS.n,
+    condTotal,
+    noCondTotal,
+    tp1,
+    fn1,
+    fp1,
+    tn1,
+    pos1,
+    ppv1,
+    prevRatio1,
+    exactTp2,
+    exactFp2,
+    exactPpv2,
+    tp2,
+    fn2Inside,
+    fp2,
+    tn2Inside,
+    pos2,
+    ppv2Rounded,
+    totalMissed: fn1 + fn2Inside,
+  };
+})();
+
+export const PALETTE = {
+  teal: "#1B6B73",
+  tealLight: "#2C8E97",
+  tealDeep: "#124E54",
+  sand: "#E8D9BC",
+  sandLight: "#F3E8D1",
+  amber: "#D4912A",
+  amberBright: "#E8A53A",
+  amberGlow: "rgba(212, 145, 42, 0.34)",
+  slate: "#5B6773",
+  slateFill: "#9AA4AE",
+  slateSoft: "rgba(91, 103, 115, 0.72)",
+  blue: "#6BA3C7",
+  blueDeep: "#3F7AA1",
+  blueSoft: "rgba(107, 163, 199, 0.28)",
+  cream: "#F7F1E3",
+  creamBorder: "#C8BFA8",
+  ink: "#1F2428",
+  inkMuted: "#4B545C",
+} as const;
+
+export const CUTOUTS = [
+  "person_a1.png",
+  "person_a2.png",
+  "person_a3.png",
+  "person_a4.png",
+  "person_a5.png",
+  "person_a6.png",
+  "person_a7.png",
+  "person_a8.png",
+  "person_b1.png",
+  "person_b2.png",
+  "person_b3.png",
+  "person_b4.png",
+  "person_b5.png",
+  "person_b6.png",
+  "person_b7.png",
+  "person_b8.png",
+] as const;
+
+export type CutoutName = (typeof CUTOUTS)[number];
+
+// Exact natural dimensions measured from input/pf-genetic-testing-and-ethics-1/media/*.png
+export const CUTOUT_SIZE: Record<CutoutName, { w: number; h: number }> = {
+  "person_a1.png": { w: 143, h: 432 },
+  "person_a2.png": { w: 161, h: 445 },
+  "person_a3.png": { w: 160, h: 436 },
+  "person_a4.png": { w: 150, h: 441 },
+  "person_a5.png": { w: 163, h: 452 },
+  "person_a6.png": { w: 149, h: 442 },
+  "person_a7.png": { w: 166, h: 450 },
+  "person_a8.png": { w: 147, h: 443 },
+  "person_b1.png": { w: 155, h: 446 },
+  "person_b2.png": { w: 150, h: 429 },
+  "person_b3.png": { w: 161, h: 445 },
+  "person_b4.png": { w: 157, h: 446 },
+  "person_b5.png": { w: 160, h: 455 },
+  "person_b6.png": { w: 144, h: 446 },
+  "person_b7.png": { w: 165, h: 456 },
+  "person_b8.png": { w: 162, h: 447 },
+};
+
+export interface CourtyardSlot {
+  id: string;
+  index: number; // 0..108 inside, 109 for missed outside gate
+  row: number; // 0..6, or -1 for gate
+  col: number; // 0..15, or -1 for gate
+  x: number; // raw 1920x1080 plate coordinate (center of feet/tile)
+  y: number; // raw 1920x1080 plate coordinate (feet baseline)
+  tileW: number;
+  tileH: number;
+  personH: number;
+  hasCondition: boolean; // true for 9 inside + 1 outside gate
+  positiveT1: boolean; // true for all 109 inside, false for outside gate
+  positiveT2: boolean; // true for 8 teal + 1 sand (row 3, col 8)
+  isDroppedTeal: boolean; // true for row 4, col 7
+  isMissedOutside: boolean; // true for gate person
+  cutout: CutoutName;
+  plazaRow: number; // mapped cell in 100x100 plaza (for s02 visual continuity)
+  plazaCol: number;
+  t1Order: number; // deterministic 0..8 for teal, 0..99 for sand
+}
+
+// Balanced, diverse fixed casting for the 10 condition slots + 1 double-positive sand slot.
+const SPECIAL_CAST = new Map<string, CutoutName>([
+  ["2,5", "person_a5.png"],
+  ["2,6", "person_a8.png"],
+  ["2,7", "person_b6.png"],
+  ["3,5", "person_b7.png"],
+  ["3,6", "person_a1.png"],
+  ["3,7", "person_a3.png"],
+  ["4,5", "person_b2.png"],
+  ["4,6", "person_a2.png"],
+  ["4,7", "person_b4.png"], // dropped by Test 2
+  ["3,8", "person_a6.png"], // sand double-positive kept by Test 2
+  ["gate", "person_b3.png"], // missed by Test 1 outside gate
+]);
+
+// Deterministic row geometry fitted to courtyard_empty.jpg (raw 1920x1080 pixels).
+// Back step sits at y ≈ 332; row 0 heads sit at y ≈ 342 (below the step); row 6 feet sit at y = 870
+// so scaled inside CameraLayer (1.06x) captions at y >= 950 stay completely unobstructed.
+const ROW_SPECS = [
+  { row: 0, count: 16, y: 404, startX: 520, pitch: 65, tileW: 44, tileH: 20, personH: 58 },
+  { row: 1, count: 16, y: 481, startX: 480, pitch: 70, tileW: 48, tileH: 22, personH: 60 },
+  { row: 2, count: 16, y: 558, startX: 440, pitch: 75, tileW: 52, tileH: 23, personH: 62 },
+  { row: 3, count: 16, y: 635, startX: 400, pitch: 80, tileW: 56, tileH: 24, personH: 64 },
+  { row: 4, count: 16, y: 712, startX: 360, pitch: 85, tileW: 60, tileH: 25, personH: 66 },
+  { row: 5, count: 16, y: 789, startX: 320, pitch: 90, tileW: 64, tileH: 26, personH: 68 },
+  { row: 6, count: 13, y: 866, startX: 428, pitch: 95, tileW: 68, tileH: 27, personH: 70 },
+] as const;
+
+export const GATE_SLOT_POS = { x: 1735, y: 422, tileW: 46, tileH: 21, personH: 62 } as const;
+
+// Simple deterministic PRNG (mulberry32)
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function buildCourtyard(): { inside: CourtyardSlot[]; gate: CourtyardSlot } {
+  const rng = mulberry32(20261226);
+  const gridCast = new Map<string, CutoutName>();
+  for (const [k, v] of SPECIAL_CAST) {
+    if (k !== "gate") gridCast.set(k, v);
+  }
+
+  // Assign non-special slots so identical cutouts are never adjacent horizontally, vertically, or diagonally.
+  const dirs = [
+    [-1, -1], [-1, 0], [-1, 1],
+    [0, -1],           [0, 1],
+    [1, -1],  [1, 0],  [1, 1],
+  ];
+
+  // Spread sand slots evenly across the 100x100 plaza for visual honesty,
+  // strictly outside the center teal callout exclusion zone (screen x=894..1026, y=588..698
+  // at size=580, plus generous padding for enlarged sand positive squares).
+  const isInsideExclusion = (r: number, c: number) =>
+    r >= 37 && r <= 63 && c >= 35 && c <= 65;
+
+  const sandPlazaCoords: Array<[number, number]> = [];
+  for (let i = 0; i < 100; i++) {
+    let r = 4 + Math.floor(i / 10) * 9 + Math.floor(rng() * 5);
+    const c = 4 + (i % 10) * 9 + Math.floor(rng() * 5);
+    if (isInsideExclusion(r, c)) {
+      // Shift cleanly above or below the exclusion zone inside [3..96]
+      r = r < 50 ? 18 + (r % 16) : 67 + (r % 26);
+    }
+    sandPlazaCoords.push([r, c]);
+  }
+
+  // Teal plaza positions: tight cluster near center so viewer can spot all 10 instantly
+  const tealPlazaCoords: Array<[number, number]> = [
+    [47, 45], [47, 48], [47, 51],
+    [50, 45], [50, 48], [50, 51],
+    [53, 45], [53, 48], [53, 51],
+    [50, 55], // the 1 missed teal outside gate
+  ];
+
+  const inside: CourtyardSlot[] = [];
+  let idx = 0;
+  let tealIdx = 0;
+  let sandIdx = 0;
+
+  for (const spec of ROW_SPECS) {
+    for (let col = 0; col < spec.count; col++) {
+      const key = `${spec.row},${col}`;
+      const isTeal =
+        spec.row >= 2 && spec.row <= 4 && col >= 5 && col <= 7;
+      const isDroppedTeal = spec.row === 4 && col === 7;
+      const isKeptSand = spec.row === 3 && col === 8;
+      const positiveT2 = (isTeal && !isDroppedTeal) || isKeptSand;
+
+      let cutout = gridCast.get(key);
+      if (!cutout) {
+        const forbidden = new Set<string>();
+        for (const [dr, dc] of dirs) {
+          const nk = `${spec.row + dr},${col + dc}`;
+          const nb = gridCast.get(nk);
+          if (nb) forbidden.add(nb);
+        }
+        const candidates = CUTOUTS.filter((c) => !forbidden.has(c));
+        const pool = candidates.length > 0 ? candidates : [...CUTOUTS];
+        // Bias toward balanced distribution across all 16 sprites
+        const pick = pool[(idx * 7 + Math.floor(rng() * pool.length)) % pool.length];
+        cutout = pick;
+        gridCast.set(key, cutout);
+      }
+
+      const [plazaRow, plazaCol] = isTeal
+        ? tealPlazaCoords[tealIdx]
+        : sandPlazaCoords[sandIdx];
+
+      inside.push({
+        id: `slot_${spec.row}_${col}`,
+        index: idx,
+        row: spec.row,
+        col,
+        x: spec.startX + col * spec.pitch,
+        y: spec.y,
+        tileW: spec.tileW,
+        tileH: spec.tileH,
+        personH: spec.personH,
+        hasCondition: isTeal,
+        positiveT1: true,
+        positiveT2,
+        isDroppedTeal,
+        isMissedOutside: false,
+        cutout,
+        plazaRow,
+        plazaCol,
+        t1Order: isTeal ? tealIdx++ : sandIdx++,
+      });
+      idx++;
+    }
+  }
+
+  const gate: CourtyardSlot = {
+    id: "missed_gate",
+    index: idx,
+    row: -1,
+    col: -1,
+    x: GATE_SLOT_POS.x,
+    y: GATE_SLOT_POS.y,
+    tileW: GATE_SLOT_POS.tileW,
+    tileH: GATE_SLOT_POS.tileH,
+    personH: GATE_SLOT_POS.personH,
+    hasCondition: true,
+    positiveT1: false,
+    positiveT2: false,
+    isDroppedTeal: false,
+    isMissedOutside: true,
+    cutout: SPECIAL_CAST.get("gate")!,
+    plazaRow: tealPlazaCoords[9][0],
+    plazaCol: tealPlazaCoords[9][1],
+    t1Order: 9,
+  };
+
+  // Verify exact invariants matching COUNTS
+  const nTealIn = inside.filter((s) => s.hasCondition).length;
+  const nSandIn = inside.filter((s) => !s.hasCondition).length;
+  const nT2Teal = inside.filter((s) => s.hasCondition && s.positiveT2).length;
+  const nT2Sand = inside.filter((s) => !s.hasCondition && s.positiveT2).length;
+  if (inside.length !== COUNTS.pos1) {
+    throw new Error(`Courtyard slot count ${inside.length} !== ${COUNTS.pos1}`);
+  }
+  if (nTealIn !== COUNTS.tp1 || nSandIn !== COUNTS.fp1) {
+    throw new Error(`Courtyard T1 split ${nTealIn}/${nSandIn} !== ${COUNTS.tp1}/${COUNTS.fp1}`);
+  }
+  if (nT2Teal !== COUNTS.tp2 || nT2Sand !== COUNTS.fp2) {
+    throw new Error(`Courtyard T2 split ${nT2Teal}/${nT2Sand} !== ${COUNTS.tp2}/${COUNTS.fp2}`);
+  }
+
+  // Verify exact disc radius <= 0.44 * rowPitch so highlighted discs never overlap neighbors
+  for (const spec of ROW_SPECS) {
+    const rx = spec.tileW / 2;
+    const maxRx = 0.44 * spec.pitch;
+    if (rx > maxRx) {
+      throw new Error(`Row ${spec.row} disc rx=${rx} exceeds 0.44*pitch=${maxRx}`);
+    }
+  }
+
+  return { inside, gate };
+}
+
+export const COURTYARD = buildCourtyard();
+
+// Large centered 3 x 3 survivor display for s08 opening (8 teal + 1 sand bottom-right).
+// Cross-faded in place over the cleared sunlit courtyard (zero sliding!).
+// Coordinates in raw 1920x1080 plate space: cols 780, 960, 1140; y_feet 540, 690, 840;
+// tile 110 x 40 px; cutout h = 120 px (head tops 420, 570, 720 -> 30 px air gap between rows!).
+export const SURVIVOR_3X3: Array<{
+  slot: CourtyardSlot;
+  x: number;
+  y: number;
+  tileW: number;
+  tileH: number;
+  personH: number;
+  order: number;
+}> = (() => {
+  const tealSlots = COURTYARD.inside.filter((s) => s.hasCondition && s.positiveT2);
+  const sandSlot = COURTYARD.inside.find((s) => !s.hasCondition && s.positiveT2);
+  if (tealSlots.length !== 8 || !sandSlot) {
+    throw new Error(`Expected 8 teal + 1 sand survivors, got ${tealSlots.length}/${sandSlot ? 1 : 0}`);
+  }
+  const ordered = [...tealSlots, sandSlot];
+  const cols = [780, 960, 1140];
+  const rows = [540, 690, 840];
+  return ordered.map((slot, i) => ({
+    slot,
+    x: cols[i % 3],
+    y: rows[Math.floor(i / 3)],
+    tileW: 110,
+    tileH: 40,
+    personH: 120,
+    order: i,
+  }));
+})();
+
+// Clean framing path around all 109 inside people in raw 1920x1080 world coords
+// (at s=1.085, keeps >= 20 px clearance outside all 109 heads & discs, and > 100 px clear of gate person).
+export const COURTYARD_FRAME_PATH = [
+  "M 284 318",
+  "L 1584 318",
+  "Q 1600 318 1600 334",
+  "L 1600 488",
+  "Q 1600 504 1616 504",
+  "L 1705 504",
+  "Q 1721 504 1721 520",
+  "L 1721 896",
+  "Q 1721 912 1705 912",
+  "L 284 912",
+  "Q 268 912 268 896",
+  "L 268 334",
+  "Q 268 318 284 318",
+  "Z",
+].join(" ");
+
+// Compute stepped pale-blue polygon hugging the 8 lit teal + 1 lit sand in raw 1920x1080 coords,
+// stepping neatly inward to EXCLUDE dimmed teal tile row 4, col 7 (955, 712).
+// Rendered strictly BEHIND all standing cutouts on the ground-disc layer.
+export const T2_CLUSTER_PATH = (() => {
+  // Exact bounding extremes of rows 2-4 cluster:
+  // row 2: cols 5-7 -> x=815, 890, 965, y_feet=558 (disc bottom ≈ 570)
+  // row 3: cols 5-8 -> x=800, 880, 960, 1040, y_feet=635 (disc bottom ≈ 647)
+  // row 4: cols 5-6 -> x=785, 870, y_feet=712 (disc bottom ≈ 725)
+  // Excluded: row 4, col 7 -> x=955, y_feet=712
+  return [
+    "M 768 492",
+    "L 1014 492",
+    "L 1014 560",
+    "L 1094 560",
+    "L 1094 648",
+    "L 920 648",
+    "L 920 738",
+    "L 736 738",
+    "L 736 644",
+    "L 752 560",
+    "L 768 492",
+    "Z",
+  ].join(" ");
+})();
+
+// Swept x -> drop time mapping for s06/s07_filter.
+// Line starts at x=270 (screen x=212 at 1.085, cleanly left of all 109 discs),
+// reaches x=500 (end of s06), reaches x=1690 (end of s07_filter).
+export const SWEEP_X_START = 270;
+export const SWEEP_X_S06_END = 500;
+export const SWEEP_X_END = 1690;
+
+// Deterministic 10x10000 plaza spec for fast SVG rendering
+export const PLAZA_10K = {
+  size: 100,
+  tealCoords: [
+    ...COURTYARD.inside.filter((s) => s.hasCondition).map((s) => ({
+      r: s.plazaRow,
+      c: s.plazaCol,
+      caughtT1: true,
+      order: s.t1Order,
+    })),
+    {
+      r: COURTYARD.gate.plazaRow,
+      c: COURTYARD.gate.plazaCol,
+      caughtT1: false,
+      order: 9,
+    },
+  ],
+  sandPosCoords: COURTYARD.inside
+    .filter((s) => !s.hasCondition)
+    .map((s) => ({
+      r: s.plazaRow,
+      c: s.plazaCol,
+      order: s.t1Order,
+    })),
+};
+
+// Verify no collisions inside the 100x100 plaza special cells
+// and no sand positive cell falls inside the center teal callout exclusion zone.
+(() => {
+  const seen = new Set<string>();
+  for (const t of PLAZA_10K.tealCoords) {
+    const k = `${t.r},${t.c}`;
+    if (seen.has(k)) throw new Error(`Duplicate plaza teal cell ${k}`);
+    seen.add(k);
+  }
+  for (const s of PLAZA_10K.sandPosCoords) {
+    const k = `${s.r},${s.c}`;
+    if (seen.has(k)) throw new Error(`Collision in plaza cell ${k}`);
+    if (s.r >= 37 && s.r <= 63 && s.c >= 35 && s.c <= 65) {
+      throw new Error(`Sand positive cell ${k} violates center teal callout exclusion zone`);
+    }
+    seen.add(k);
+  }
+})();
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== world.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { useScene } from "../../engine/src";
+import {
+  COURTYARD,
+  CUTOUT_SIZE,
+  PALETTE,
+  PLAZA_10K,
+  SURVIVOR_3X3,
+  T2_CLUSTER_PATH,
+  type CourtyardSlot,
+} from "./screeningData";
+
+// =====================================================================
+// Camera Layer: scales painted plate + matching overlays together (>=1.06x)
+// so rough paper edges NEVER appear and overlay coordinates stay locked
+// to raw 1920x1080 plate pixels.
+// =====================================================================
+export const CameraLayer: React.FC<{
+  scale?: number;
+  tx?: number;
+  ty?: number;
+  originX?: number;
+  originY?: number;
+  children: React.ReactNode;
+}> = ({ scale = 1.06, tx = 0, ty = 0, originX = 960, originY = 540, children }) => (
+  <div
+    style={{
+      position: "absolute",
+      inset: 0,
+      overflow: "hidden",
+    }}
+  >
+    <div
+      style={{
+        position: "absolute",
+        width: 1920,
+        height: 1080,
+        transformOrigin: `${originX}px ${originY}px`,
+        transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+      }}
+    >
+      {children}
+    </div>
+  </div>
+);
+
+export const PlateImage: React.FC<{
+  src: string;
+  opacity?: number;
+  style?: React.CSSProperties;
+}> = ({ src, opacity = 1, style }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <Img
+      src={mediaSrc(src)}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 1920,
+        height: 1080,
+        objectFit: "cover",
+        opacity,
+        ...style,
+      }}
+    />
+  );
+};
+
+// =====================================================================
+// PaperLabel: cream paper slip label (dark ink on #F7F1E3, soft edge)
+// Always >= 38 px (default 46 px). Passes Sobel edge check cleanly.
+// =====================================================================
+export const PaperLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  fontSize?: number;
+  opacity?: number;
+  align?: "left" | "center" | "right";
+  fixedNumberReason?: string;
+  accentDot?: string;
+  counterName?: string;
+  counterTotal?: number;
+  counterValue?: number;
+  maxWidth?: number;
+  paddingX?: number;
+  paddingY?: number;
+}> = ({
+  text,
+  x,
+  y,
+  fontSize = 42,
+  opacity = 1,
+  align = "center",
+  fixedNumberReason,
+  accentDot,
+  counterName,
+  counterTotal,
+  counterValue,
+  maxWidth,
+  paddingX = 22,
+  paddingY = 10,
+}) => {
+  if (opacity <= 0.01) return null;
+  const transform =
+    align === "center"
+      ? "translate(-50%, -50%)"
+      : align === "right"
+        ? "translate(-100%, -50%)"
+        : "translate(0%, -50%)";
+
+  const hasCounter = typeof counterName === "string" && typeof counterValue === "number";
+
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform,
+        opacity,
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 12,
+        backgroundColor: PALETTE.cream,
+        border: `1.5px solid ${PALETTE.creamBorder}`,
+        borderRadius: 10,
+        padding: `${paddingY}px ${paddingX}px`,
+        boxShadow: "0 3px 10px rgba(31, 36, 40, 0.14)",
+        width: maxWidth ? undefined : "max-content",
+        maxWidth,
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+        textAlign: align === "center" ? "center" : align === "right" ? "right" : "left",
+        pointerEvents: "none",
+      }}
+    >
+      {accentDot ? (
+        <span
+          style={{
+            display: "inline-block",
+            width: Math.round(fontSize * 0.44),
+            height: Math.round(fontSize * 0.44),
+            borderRadius: "50%",
+            backgroundColor: accentDot,
+            border: `2px solid ${PALETTE.amber}`,
+            flexShrink: 0,
+          }}
+        />
+      ) : null}
+      {hasCounter ? (
+        <span
+          data-counter={counterName}
+          data-total={counterTotal !== undefined ? String(counterTotal) : undefined}
+          style={{
+            fontFamily: "'Avenir Next', system-ui, sans-serif",
+            fontSize,
+            fontWeight: 700,
+            lineHeight: 1.15,
+            color: PALETTE.ink,
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {counterValue}
+        </span>
+      ) : (
+        <span
+          style={{
+            fontFamily: "'Avenir Next', system-ui, sans-serif",
+            fontSize,
+            fontWeight: 600,
+            lineHeight: 1.18,
+            color: PALETTE.ink,
+            textWrap: "balance",
+          }}
+        >
+          {text}
+        </span>
+      )}
+    </div>
+  );
+};
+
+// =====================================================================
+// Thin leader line with dot (drawn in screen space outside CameraLayer)
+// =====================================================================
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color?: string;
+  opacity?: number;
+  strokeWidth?: number;
+}> = ({ x1, y1, x2, y2, color = PALETTE.ink, opacity = 1, strokeWidth = 2.5 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" />
+      <circle cx={x2} cy={y2} r={6} fill={color} />
+    </svg>
+  );
+};
+
+// =====================================================================
+// 10,000-tile Plaza Grid (100 x 100 square grid, fast crisp SVG)
+// Renders the 9,890 sand background as a crisp tiled CSS/SVG pattern
+// plus individual highlighted cells for the 10 teal + 100 sand positives.
+// =====================================================================
+export const Plaza10kGrid: React.FC<{
+  x: number;
+  y: number;
+  size: number; // total width & height in px (e.g., 680 or 520)
+  opacity?: number;
+  sandBgOpacity?: number; // 1 = all 9,890 unrimmed sand visible; 0 = faded away
+  tealReveal?: number; // 0..1 reveal of the 10 teal tiles
+  tealAmberCount?: number; // 0..9 number of teal tiles with amber rim
+  sandPosAmber?: number; // 0..1 reveal of the 100 sand positive amber rims
+  tealPulse?: number; // 0..1 gentle ring highlight on all 10 teal cells
+  tealRingMode?: boolean; // draw crisp teal halo rings so 10 specks read on a phone
+  wipeProgress?: number; // 0..1 left-to-right clear/fade wave on 9,890 unrimmed sand tiles
+  tealBoxOpacity?: number; // 0..1 subtle magnifying frame around the 10 teal specks
+  sandPosScale?: number; // scale boost for the 100 sand positive amber squares (1..1.8)
+  tealGroupHalo?: number; // 0..1 soft teal backdrop halo behind the 10 teal specks
+  amberSweepProgress?: number; // optional Test 1 amber sweep line across 10k plaza (0..1)
+  calloutOpacity?: number; // 0..1 show the centered 10-case callout box (replaces tiny dots)
+  calloutExpand?: number; // 0..1 morph between compact (104x82 screen) and expanded (260x190 screen)
+  calloutBorderPulse?: number; // 0..1 emphasize the callout inset's teal border
+}> = ({
+  x,
+  y,
+  size,
+  opacity = 1,
+  sandBgOpacity = 1,
+  tealReveal = 0,
+  tealAmberCount = 0,
+  sandPosAmber = 0,
+  tealPulse = 0,
+  tealRingMode = false,
+  wipeProgress = 0,
+  tealBoxOpacity = 0,
+  sandPosScale = 1,
+  tealGroupHalo = 0,
+  amberSweepProgress = -1,
+  calloutOpacity = 0,
+  calloutExpand = 0,
+  calloutBorderPulse = 0,
+}) => {
+  if (opacity <= 0.01) return null;
+  const step = size / 100;
+  const tile = step * 0.84;
+  const pad = (step - tile) / 2;
+  const clipId = `plaza-wipe-${Math.round(size)}-${Math.round(x)}`;
+  const wipeX = wipeProgress * size;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size,
+        height: size,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ overflow: "visible" }}>
+        <defs>
+          <pattern
+            id={`plaza-sand-${Math.round(size)}`}
+            width={step}
+            height={step}
+            patternUnits="userSpaceOnUse"
+          >
+            <rect
+              x={pad}
+              y={pad}
+              width={tile}
+              height={tile}
+              rx={0.5}
+              fill={PALETTE.sand}
+              stroke="rgba(148, 126, 92, 0.44)"
+              strokeWidth={0.55}
+            />
+          </pattern>
+          <clipPath id={clipId}>
+            <rect x={wipeX} y={0} width={Math.max(0, size - wipeX)} height={size} />
+          </clipPath>
+        </defs>
+
+        {/* Soft paper border around the 100x100 plaza */}
+        <rect
+          x={-6}
+          y={-6}
+          width={size + 12}
+          height={size + 12}
+          rx={6}
+          fill="rgba(247, 241, 227, 0.65)"
+          stroke={PALETTE.creamBorder}
+          strokeWidth={2}
+          opacity={Math.max(sandBgOpacity, 0.35)}
+        />
+
+        {/* 9,890 unrimmed sand tiles with smooth left-to-right clear wipe */}
+        <g clipPath={wipeProgress > 0.005 ? `url(#${clipId})` : undefined}>
+          <rect
+            x={0}
+            y={0}
+            width={size}
+            height={size}
+            fill={`url(#plaza-sand-${Math.round(size)})`}
+            opacity={sandBgOpacity}
+          />
+        </g>
+
+        {/* Subtle pale-slate sweeping front line during the 99-in-100 negative wipe */}
+        {wipeProgress > 0.01 && wipeProgress < 0.99 ? (
+          <line
+            x1={wipeX}
+            y1={-4}
+            x2={wipeX}
+            y2={size + 4}
+            stroke={PALETTE.slate}
+            strokeWidth={3.5}
+            strokeOpacity={0.72}
+          />
+        ) : null}
+
+        {/* Test 1 amber sweep band across 10,000-tile plaza (mirrors Test 2's pale-blue sweep!) */}
+        {amberSweepProgress >= 0.005 && amberSweepProgress <= 0.995 ? (
+          <g>
+            <rect
+              x={Math.max(0, amberSweepProgress * size - 68)}
+              y={0}
+              width={Math.min(68, amberSweepProgress * size)}
+              height={size}
+              fill="rgba(212, 145, 42, 0.28)"
+            />
+            <line
+              x1={amberSweepProgress * size}
+              y1={-6}
+              x2={amberSweepProgress * size}
+              y2={size + 6}
+              stroke={PALETTE.amber}
+              strokeWidth={4.5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Soft teal backdrop halo around the central 10 teal specks (for s02 & s08 readability) */}
+        {tealGroupHalo > 0.01 ? (
+          <rect
+            x={size * 0.415}
+            y={size * 0.435}
+            width={size * 0.17}
+            height={size * 0.13}
+            rx={12}
+            fill="rgba(27, 107, 115, 0.20)"
+            stroke="none"
+            opacity={tealGroupHalo}
+          />
+        ) : null}
+
+        {/* Clean teal highlight frame around the 10 teal specks */}
+        {tealBoxOpacity > 0.01 ? (
+          <rect
+            x={size * 0.405}
+            y={size * 0.425}
+            width={size * 0.19}
+            height={size * 0.15}
+            rx={10}
+            fill="rgba(27, 107, 115, 0.08)"
+            stroke={PALETTE.teal}
+            strokeWidth={3}
+            strokeDasharray="8 6"
+            opacity={tealBoxOpacity}
+          />
+        ) : null}
+
+        {/* 100 sand positive tiles (amber rimmed, subtly enlarged so 100 positives read on phone) */}
+        {PLAZA_10K.sandPosCoords.map((pt, i) => {
+          const threshold = i / 100;
+          const p = Math.max(0, Math.min(1, (sandPosAmber - threshold * 0.65) / 0.35));
+          if (p <= 0.01 && sandBgOpacity <= 0.01) return null;
+          const extra = (sandPosScale - 1) * tile * 0.5 * p;
+          const cx = pt.c * step + pad;
+          const cy = pt.r * step + pad;
+          return (
+            <rect
+              key={`sp_${i}`}
+              x={cx - p * 1.4 - extra}
+              y={cy - p * 1.4 - extra}
+              width={tile + p * 2.8 + extra * 2}
+              height={tile + p * 2.8 + extra * 2}
+              rx={1.4}
+              fill={p > 0.2 ? "#F2D49B" : PALETTE.sandLight}
+              stroke={PALETTE.amber}
+              strokeWidth={p * 2.8}
+              opacity={Math.max(sandBgOpacity, p)}
+            />
+          );
+        })}
+
+        {/* 10 teal condition tiles (hidden cleanly when calloutOpacity shows them enlarged) */}
+        {calloutOpacity < 0.99
+          ? PLAZA_10K.tealCoords.map((pt, i) => {
+              const cx = pt.c * step + step / 2;
+              const cy = pt.r * step + step / 2;
+              const showAmber = pt.caughtT1 && pt.order < tealAmberCount;
+              const grow = tealReveal * (1 + tealPulse * 0.25);
+              const r = Math.max(tile * 0.72, size * 0.0085) * Math.min(1, tealReveal * 1.2);
+              return (
+                <g key={`tl_${i}`} opacity={Math.min(1, tealReveal) * (1 - calloutOpacity)}>
+                  {tealRingMode || tealPulse > 0.02 ? (
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={r + 5 + tealPulse * 6}
+                      fill="none"
+                      stroke={PALETTE.teal}
+                      strokeWidth={2.2}
+                      opacity={Math.max(tealRingMode ? 0.52 : 0, tealPulse * 0.85)}
+                    />
+                  ) : null}
+                  <rect
+                    x={cx - (tile * (1 + grow * 0.6)) / 2}
+                    y={cy - (tile * (1 + grow * 0.6)) / 2}
+                    width={tile * (1 + grow * 0.6)}
+                    height={tile * (1 + grow * 0.6)}
+                    rx={1.5}
+                    fill={PALETTE.teal}
+                    stroke={showAmber ? PALETTE.amberBright : PALETTE.tealDeep}
+                    strokeWidth={showAmber ? 2.8 : 1}
+                  />
+                </g>
+              );
+            })
+          : null}
+
+        {/* Centered 10-case callout box: morphs smoothly between compact (104x82 screen)
+            and expanded (260x190 screen) with 28 px teal circles at 40 px pitch and crisp 5 px amber rims. */}
+        {calloutOpacity > 0.01 ? (() => {
+          const e = Math.max(0, Math.min(1, calloutExpand));
+          const cx0 = size / 2;
+          const cy0 = size / 2;
+          const boxW = 98 + (244 - 98) * e;
+          const boxH = 77 + (178 - 77) * e;
+          const boxRx = 8 + (14 - 8) * e;
+          const r = 4.6 + (13.15 - 4.6) * e;
+          const pitch = 15 + (37.5 - 15) * e;
+          const blockOffsetX = -26.4 + (-66 - -26.4) * e;
+          const missedOffsetX = 26.4 + (66 - 26.4) * e;
+          const amberSw = 2.2 + (4.7 - 2.2) * e;
+          const dots: Array<{ dx: number; dy: number; order: number; caught: boolean }> = [];
+          let ord = 0;
+          for (let rr = 0; rr < 3; rr++) {
+            for (let cc = 0; cc < 3; cc++) {
+              dots.push({
+                dx: blockOffsetX + cc * pitch,
+                dy: (rr - 1) * pitch,
+                order: ord++,
+                caught: true,
+              });
+            }
+          }
+          dots.push({ dx: missedOffsetX, dy: 0, order: 9, caught: false });
+          return (
+            <g opacity={calloutOpacity}>
+              {calloutBorderPulse > 0.01 ? (
+                <rect
+                  x={cx0 - boxW / 2 - 4 - calloutBorderPulse * 4}
+                  y={cy0 - boxH / 2 - 4 - calloutBorderPulse * 4}
+                  width={boxW + 8 + calloutBorderPulse * 8}
+                  height={boxH + 8 + calloutBorderPulse * 8}
+                  rx={boxRx + 4}
+                  fill="none"
+                  stroke={PALETTE.teal}
+                  strokeWidth={2.5 + calloutBorderPulse * 2.5}
+                  opacity={calloutBorderPulse * 0.9}
+                />
+              ) : null}
+              <rect
+                x={cx0 - boxW / 2}
+                y={cy0 - boxH / 2}
+                width={boxW}
+                height={boxH}
+                rx={boxRx}
+                fill="#F0F5F4"
+                stroke={PALETTE.teal}
+                strokeWidth={2.8 + calloutBorderPulse * 1.4}
+              />
+              {dots.map((d) => {
+                const isCaughtLit = d.caught && d.order < tealAmberCount;
+                const isMissedPulse = !d.caught && tealPulse > 0.02;
+                return (
+                  <g key={`co_${d.order}`}>
+                    {isMissedPulse ? (
+                      <circle
+                        cx={cx0 + d.dx}
+                        cy={cy0 + d.dy}
+                        r={r + 4 + tealPulse * 4}
+                        fill="none"
+                        stroke={PALETTE.teal}
+                        strokeWidth={2.6}
+                        strokeDasharray="6 4"
+                        opacity={tealPulse * 0.9}
+                      />
+                    ) : null}
+                    <circle
+                      cx={cx0 + d.dx}
+                      cy={cy0 + d.dy}
+                      r={r}
+                      fill={PALETTE.teal}
+                      stroke={isCaughtLit ? PALETTE.amber : PALETTE.tealDeep}
+                      strokeWidth={isCaughtLit ? amberSw : 1.2}
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          );
+        })() : null}
+      </svg>
+    </div>
+  );
+};
+
+// =====================================================================
+// Single Courtyard Standing Person + Ground Base Disc
+// People keep 100% painted colors (never tinted gray, never sliding or bobbing!).
+// When dropped to negative on Test 2:
+//   - 99 sand cutouts fade straight out to 0% opacity, leaving a faint dashed slate outline.
+//   - 1 dropped teal cutout (row 4, col 7) fades cleanly to 20% opacity on an unrimmed dashed teal outline.
+// =====================================================================
+const CourtyardFigure: React.FC<{
+  slot: CourtyardSlot;
+  opacity: number;
+  cutoutOpacity?: number; // 1 = solid standing person, 0.2 = dropped teal, 0 = faded-out negative sand
+  dashedEmptyOutline?: boolean; // faint dashed slate/teal tile outline when dropped
+  amberOn: number; // 1 = bright amber rim, 0 = cool slate (no rim)
+  tealBoost?: number; // 0..1 brighten deep teal base disc
+  sandRing?: number; // 0..1 highlight ring on sand tiles
+  pulseRing?: number; // 0..1 extra crisp outer ring (e.g., for row 3 col 8 or 2 missed teal)
+  pulseColor?: string;
+  dashedRing?: boolean;
+  footRingOpacity?: number; // 0..1 persistent outline-only ring strictly at the feet (s04/s05_hold)
+  footRingColor?: string;
+  footRingWidth?: number;
+  countTealAs?: "teal_lit" | "teal_lit-rest" | null;
+  countAmberAs?: "pos_amber" | null;
+}> = ({
+  slot,
+  opacity,
+  cutoutOpacity = 1,
+  dashedEmptyOutline = false,
+  amberOn,
+  tealBoost = 0,
+  sandRing = 0,
+  pulseRing = 0,
+  pulseColor = PALETTE.amberBright,
+  dashedRing = false,
+  footRingOpacity = 0,
+  footRingColor = PALETTE.tealDeep,
+  footRingWidth = 5,
+  countTealAs = null,
+  countAmberAs = null,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+
+  const nat = CUTOUT_SIZE[slot.cutout];
+  const h = slot.personH;
+  const w = Math.round((nat.w / nat.h) * h);
+  const rx = slot.tileW / 2;
+  const ry = slot.tileH / 2;
+
+  const isTeal = slot.hasCondition;
+  const isKeptSandHighlight = !isTeal && slot.positiveT2 && pulseRing > 0.02;
+  const discAmberHi = !isTeal ? Math.max(sandRing, isKeptSandHighlight ? pulseRing : 0) : 0;
+
+  // Determine dropped styling smoothly from amberOn / dashedEmptyOutline
+  const droppedAmt = dashedEmptyOutline ? Math.max(0, Math.min(1, 1 - amberOn)) : 0;
+  const useEmptyDash = droppedAmt > 0.05;
+
+  const fillColor = isTeal
+    ? amberOn > 0.5
+      ? tealBoost > 0.2
+        ? PALETTE.tealLight
+        : PALETTE.teal
+      : PALETTE.teal
+    : amberOn > 0.5
+      ? PALETTE.sandLight
+      : PALETTE.sandLight;
+
+  const rimColor = slot.isMissedOutside
+    ? PALETTE.tealDeep
+    : discAmberHi > 0.15
+      ? PALETTE.amber
+      : amberOn > 0.5
+        ? PALETTE.amberBright
+        : isTeal
+          ? PALETTE.teal
+          : PALETTE.slate;
+
+  const rimWidth = slot.isMissedOutside
+    ? 2.0
+    : discAmberHi > 0.02
+      ? 3.8 + 0.85 * discAmberHi
+      : amberOn > 0.5
+        ? 3.8
+        : isTeal
+          ? 2.4
+          : 1.8;
+
+  // Dashed teal ring is reserved strictly for missed teal people (never sand discs!)
+  const showTealMissedRing = dashedRing && pulseRing > 0.02 && isTeal;
+
+  // Compose space-separated data-counted tags cleanly
+  const countedTags: string[] = [];
+  if (countTealAs) countedTags.push(countTealAs);
+  if (countAmberAs && amberOn >= 0.5) countedTags.push(countAmberAs);
+
+  // Tile outline opacity: faint 15-22% dashed slate for faded-out negatives; crisp unrimmed dashed teal for dropped teal
+  const tileOpacity = useEmptyDash
+    ? isTeal
+      ? 0.72
+      : 0.15 + 0.77 * amberOn
+    : 1;
+
+  return (
+    <div
+      data-counted={countedTags.length > 0 ? countedTags.join(" ") : undefined}
+      style={{
+        position: "absolute",
+        left: slot.x - w / 2 - 16,
+        top: slot.y - h - 10,
+        width: w + 32,
+        height: h + ry + 26,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Ground base disc + contact shadow */}
+      <svg
+        width={slot.tileW + 44}
+        height={slot.tileH + 34}
+        viewBox={`${-(rx + 22)} ${-(ry + 17)} ${slot.tileW + 44} ${slot.tileH + 34}`}
+        style={{
+          position: "absolute",
+          left: (w + 32) / 2 - (rx + 22),
+          top: h + 10 - (ry + 17),
+          overflow: "visible",
+        }}
+      >
+        {/* Dashed teal outer ring ONLY for missed teal people (at the feet, no fill) */}
+        {showTealMissedRing ? (
+          <ellipse
+            cx={0}
+            cy={0}
+            rx={37}
+            ry={15}
+            fill="none"
+            stroke={pulseColor}
+            strokeWidth={3.7}
+            strokeDasharray="7 5"
+            opacity={pulseRing}
+          />
+        ) : null}
+
+        {/* Persistent outline-only foot ring (Test 2 check rings in s04 -> s05_hold; zero fill over people) */}
+        {footRingOpacity > 0.01 && amberOn > 0.05 ? (
+          <ellipse
+            cx={0}
+            cy={0}
+            rx={rx + 6.5}
+            ry={ry + 5.5}
+            fill="none"
+            stroke={footRingColor}
+            strokeWidth={footRingWidth}
+            opacity={footRingOpacity * amberOn}
+          />
+        ) : null}
+
+        {/* Base disc: solid teal/sand + amber rim when positive; empty dashed outline when dropped */}
+        <ellipse
+          cx={0}
+          cy={0}
+          rx={rx}
+          ry={ry}
+          fill={useEmptyDash && amberOn < 0.5 ? "none" : fillColor}
+          stroke={rimColor}
+          strokeWidth={rimWidth}
+          strokeDasharray={useEmptyDash && amberOn < 0.5 ? (isTeal ? "6 4" : "5 4") : undefined}
+          fillOpacity={
+            useEmptyDash && amberOn < 0.5
+              ? 0
+              : isTeal
+                ? 0.96
+                : amberOn > 0.5
+                  ? 0.92
+                  : 0.62
+          }
+          opacity={tileOpacity}
+        />
+
+        {/* Amber highlight strictly inside the sand disc footprint (35% #D4912A fill, zero overlap!) */}
+        {!isTeal && discAmberHi > 0.02 && amberOn > 0.5 ? (
+          <ellipse
+            cx={0}
+            cy={0}
+            rx={Math.max(2, rx - 1.5)}
+            ry={Math.max(2, ry - 1.5)}
+            fill={PALETTE.amber}
+            fillOpacity={0.35 * discAmberHi}
+            stroke="none"
+          />
+        ) : null}
+
+        {/* Teal inner highlight boost when named */}
+        {isTeal && tealBoost > 0.02 && amberOn > 0.2 ? (
+          <ellipse
+            cx={0}
+            cy={0}
+            rx={rx - 3}
+            ry={ry - 2}
+            fill="none"
+            stroke="#D6F4F6"
+            strokeWidth={2}
+            opacity={tealBoost * 0.85}
+          />
+        ) : null}
+
+        {/* Soft shoe contact shadow (fades with standing person) */}
+        {cutoutOpacity > 0.02 ? (
+          <ellipse
+            cx={0}
+            cy={-1}
+            rx={w * 0.42}
+            ry={3.2}
+            fill="rgba(31, 36, 40, 0.34)"
+            opacity={cutoutOpacity}
+          />
+        ) : null}
+      </svg>
+
+      {/* Standing painted cutout — full natural color, zero wash, zero bob/slide */}
+      {cutoutOpacity > 0.01 ? (
+        <Img
+          src={mediaSrc(slot.cutout)}
+          style={{
+            position: "absolute",
+            left: 16,
+            top: 10,
+            width: w,
+            height: h,
+            objectFit: "contain",
+            opacity: cutoutOpacity,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// =====================================================================
+// Full 109-Person Courtyard Layer + 1 Missed Teal Person Outside Gate
+// Used continuously across s02 -> s09 so there is NEVER a jump between scenes!
+// =====================================================================
+export const CourtyardCrowd: React.FC<{
+  opacity?: number;
+  gateOpacity?: number;
+  /** Sweep line position in raw 1920x1080 plate coords. Null = no sweep applied yet. */
+  sweepX?: number | null;
+  /** Override Test 2 state for all tiles (0 = pre-T2 all amber, 1 = post-T2 8 teal + 1 sand amber). */
+  forceT2?: number | null;
+  tealBoost?: number; // 0..1 highlight the 9 (or 8) lit teal discs
+  sandHighlight?: number; // 0..1 highlight the 100 sand tiles
+  sandWaveProgress?: number; // optional row-by-row wave across 100 sand tiles (0..1)
+  sandDoubleRing?: number; // 0..1 highlight the 1 kept sand tile (row 3, col 8)
+  missedHighlight?: number; // 0..1 highlight the unlit teal people (outside gate, and row 4 col 7 unless overridden)
+  droppedMissedHighlight?: number; // optional override for row 4 col 7 dashed teal ring (smooth fade!)
+  showDroppedMissedRing?: boolean; // false during s03 and s09 Test 1 flashback so row 4 col 7 never looks missed!
+  row4Col7TempAmber?: number; // 0..1 temporarily re-light amber on row 4 col 7 (s09 comparison)
+  clusterOutline?: number; // 0..1 pale-blue stepped outline around 8 teal + 1 sand
+  clusterOutlineDraw?: number; // 0..1 progressive stroke draw of the stepped outline
+  tealFloorMat?: number; // 0..1 soft translucent teal ground mat beneath the 3x3 cluster (never over people!)
+  tealFloorMatSweep?: number; // 0..1 progressive top-to-bottom reveal of the floor mat
+  sandFloorMat?: number; // 0..1 warm translucent amber ground mat across the 100 sand floor rows (cutout around 3x3 teal)
+  sandFloorMatSweep?: number; // 0..1 progressive left-to-right reveal of the sand floor mat
+  sandFloorMatClearX?: number; // optional left-edge clip (raw px) so Test 2 sweepX wipes strips away cleanly
+  sandFloorMatBoost?: number; // 0..1 additional amber deepening on the 100 sand floor rows (s04)
+  courtyardFrameDraw?: number; // 0..1 pale-blue perimeter stroke around all 109 people (s04, s05_hold)
+  courtyardFrameOpacity?: number;
+  courtyardOuterBandDraw?: number; // 0..1 crisp pale-blue outer floor band along courtyard perimeter (s04 suspense)
+  t2TealFootRings?: number; // 0..1 sequential outline-only deep-teal foot rings on the 9 cases (s04 -> s05_hold)
+  t2SandFootRings?: number; // 0..1 row-by-row outline-only amber foot rings on the 100 sand people (s04 -> s05_hold)
+  t2TealBracketDraw?: number; // 0..1 crisp deep-teal outer stroke around the 3x3 teal floor footprint (behind cutouts)
+  t2ClusterOnlyMat?: number; // 0..1 teal floor mat under the 8 kept teal (excludes row 4 col 7, s09)
+  missedFloorArcDraw?: number; // 0..1 ground-level teal dashed path linking row 4 col 7 to gate person (s09)
+  enableTealCounters?: boolean;
+  /** Optional progressive reveal 0..1 across row-by-row for s02 transition */
+  reveal?: number;
+}> = ({
+  opacity = 1,
+  gateOpacity = 1,
+  sweepX = null,
+  forceT2 = null,
+  tealBoost = 0,
+  sandHighlight = 0,
+  sandWaveProgress = -1,
+  sandDoubleRing = 0,
+  missedHighlight = 0,
+  droppedMissedHighlight,
+  showDroppedMissedRing = true,
+  row4Col7TempAmber = 0,
+  clusterOutline = 0,
+  clusterOutlineDraw = 1,
+  tealFloorMat = 0,
+  tealFloorMatSweep = 1,
+  sandFloorMat = 0,
+  sandFloorMatSweep = 1,
+  sandFloorMatClearX = 250,
+  sandFloorMatBoost = 0,
+  courtyardFrameDraw = 0,
+  courtyardFrameOpacity = 0,
+  courtyardOuterBandDraw = 0,
+  t2TealFootRings = 0,
+  t2SandFootRings = 0,
+  t2TealBracketDraw = 0,
+  t2ClusterOnlyMat = 0,
+  missedFloorArcDraw = 0,
+  enableTealCounters = false,
+  reveal = 1,
+}) => {
+  if (opacity <= 0.01 && gateOpacity <= 0.01) return null;
+
+  // Compute exact stone-floor tile strips strictly underneath the base discs
+  // (never touching heads, faces, or upper bodies).
+  const rowBounds = [0, 1, 2, 3, 4, 5, 6].map((r) => {
+    const slots = COURTYARD.inside.filter((s) => s.row === r);
+    const first = slots[0];
+    const last = slots[slots.length - 1];
+    const halfH = Math.round(first.tileH * 0.72) + 4;
+    const x1 = first.x - first.tileW / 2 - 12;
+    const x2 = last.x + last.tileW / 2 + 12;
+    const y1 = first.y - halfH;
+    const y2 = first.y + halfH;
+    const tealSlots = slots.filter((s) => s.hasCondition);
+    return {
+      r,
+      x1,
+      x2,
+      y1,
+      y2,
+      h: y2 - y1,
+      tealX1: tealSlots.length ? tealSlots[0].x - tealSlots[0].tileW / 2 - 10 : null,
+      tealX2: tealSlots.length ? tealSlots[tealSlots.length - 1].x + tealSlots[tealSlots.length - 1].tileW / 2 + 10 : null,
+    };
+  });
+
+  const framePathD =
+    "M 284 318 L 1584 318 Q 1600 318 1600 334 L 1600 488 Q 1600 504 1616 504 L 1705 504 Q 1721 504 1721 520 L 1721 896 Q 1721 912 1705 912 L 284 912 Q 268 912 268 896 L 268 334 Q 268 318 284 318 Z";
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {/* Ground-plane mats & framing rendered STRICTLY BEFORE all standing cutouts
+          so zero color or light is ever laid over any person. */}
+      {(tealFloorMat > 0.01 ||
+        sandFloorMat > 0.01 ||
+        courtyardFrameOpacity > 0.01 ||
+        courtyardOuterBandDraw > 0.01 ||
+        t2TealBracketDraw > 0.01 ||
+        t2ClusterOnlyMat > 0.01 ||
+        missedFloorArcDraw > 0.01 ||
+        clusterOutline > 0.01) &&
+      opacity > 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+        >
+          <defs>
+            <clipPath id="crowd-sand-sweep">
+              <rect
+                x={Math.max(250, sandFloorMatClearX)}
+                y={320}
+                width={Math.max(
+                  0,
+                  250 + 1490 * Math.max(0, Math.min(1, sandFloorMatSweep)) - Math.max(250, sandFloorMatClearX)
+                )}
+                height={620}
+              />
+            </clipPath>
+            <clipPath id="crowd-teal-sweep">
+              <rect
+                x={720}
+                y={485}
+                width={310}
+                height={265 * Math.max(0, Math.min(1, tealFloorMatSweep))}
+              />
+            </clipPath>
+            <clipPath id="crowd-t2-teal-sweep">
+              <rect
+                x={720}
+                y={485}
+                width={310}
+                height={265 * Math.max(0, Math.min(1, t2ClusterOnlyMat))}
+              />
+            </clipPath>
+          </defs>
+
+          {/* Warm amber floor strips strictly beneath the 100 false-positive base discs */}
+          {sandFloorMat > 0.01 && sandFloorMatSweep > 0.005 ? (
+            <g clipPath="url(#crowd-sand-sweep)">
+              {rowBounds.map((rb) => {
+                const fillOp = Math.min(0.46, 0.24 * sandFloorMat + 0.20 * sandFloorMatBoost);
+                const strokeOp = Math.min(0.88, 0.56 * sandFloorMat + 0.30 * sandFloorMatBoost);
+                if (rb.tealX1 !== null && rb.tealX2 !== null) {
+                  return (
+                    <g key={`sandrow_${rb.r}`}>
+                      <rect
+                        x={rb.x1}
+                        y={rb.y1}
+                        width={Math.max(0, rb.tealX1 - 6 - rb.x1)}
+                        height={rb.h}
+                        rx={8}
+                        fill={PALETTE.amber}
+                        fillOpacity={fillOp}
+                        stroke={PALETTE.amber}
+                        strokeWidth={2 + 1.5 * sandFloorMatBoost}
+                        strokeOpacity={strokeOp}
+                      />
+                      <rect
+                        x={rb.tealX2 + 6}
+                        y={rb.y1}
+                        width={Math.max(0, rb.x2 - (rb.tealX2 + 6))}
+                        height={rb.h}
+                        rx={8}
+                        fill={PALETTE.amber}
+                        fillOpacity={fillOp}
+                        stroke={PALETTE.amber}
+                        strokeWidth={2 + 1.5 * sandFloorMatBoost}
+                        strokeOpacity={strokeOp}
+                      />
+                    </g>
+                  );
+                }
+                return (
+                  <rect
+                    key={`sandrow_${rb.r}`}
+                    x={rb.x1}
+                    y={rb.y1}
+                    width={rb.x2 - rb.x1}
+                    height={rb.h}
+                    rx={8}
+                    fill={PALETTE.amber}
+                    fillOpacity={fillOp}
+                    stroke={PALETTE.amber}
+                    strokeWidth={2 + 1.5 * sandFloorMatBoost}
+                    strokeOpacity={strokeOp}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Deep teal floor mat strictly under the 3x3 teal block (rows 2-4, cols 5-7) */}
+          {tealFloorMat > 0.01 && tealFloorMatSweep > 0.005 ? (
+            <g clipPath="url(#crowd-teal-sweep)" opacity={tealFloorMat}>
+              <path
+                d="M 756 508 L 1010 508 L 1002 736 L 736 736 Z"
+                fill="rgba(27, 107, 115, 0.28)"
+                stroke={PALETTE.teal}
+                strokeWidth={3.5}
+                strokeDasharray="10 7"
+              />
+            </g>
+          ) : null}
+
+          {/* S04: Crisp outline-only deep-teal border around the 3x3 teal floor footprint (strictly behind cutouts) */}
+          {t2TealBracketDraw > 0.01 ? (
+            <path
+              d="M 748 500 L 1018 500 L 1010 744 L 728 744 Z"
+              fill="none"
+              stroke={PALETTE.tealDeep}
+              strokeWidth={6}
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - Math.max(0, Math.min(1, t2TealBracketDraw))}
+              opacity={0.95}
+            />
+          ) : null}
+
+          {/* S09: Teal floor mat strictly beneath the 8 kept teal (excludes row 4 col 7) */}
+          {t2ClusterOnlyMat > 0.01 ? (
+            <g clipPath="url(#crowd-t2-teal-sweep)">
+              <path
+                d="M 756 508 L 1010 508 L 1005 660 L 912 660 L 912 738 L 736 738 Z"
+                fill="rgba(27, 107, 115, 0.30)"
+                stroke={PALETTE.teal}
+                strokeWidth={3.8}
+              />
+            </g>
+          ) : null}
+
+          {/* S09: Ground-level teal dashed connector linking the 2 unlit missed teal people
+              strictly across open faded-out sunlit floor tiles (no solid people crossed!). */}
+          {missedFloorArcDraw > 0.01 ? (
+            <g>
+              <defs>
+                <mask id="missed-arc-reveal-mask">
+                  <path
+                    d="M 955 712 C 1220 792, 1525 718, 1735 422"
+                    fill="none"
+                    stroke="white"
+                    strokeWidth={46}
+                    strokeLinecap="round"
+                    pathLength={1}
+                    strokeDasharray="1"
+                    strokeDashoffset={1 - Math.max(0, Math.min(1, missedFloorArcDraw))}
+                  />
+                </mask>
+              </defs>
+              <g mask="url(#missed-arc-reveal-mask)">
+                <path
+                  d="M 955 712 C 1220 792, 1525 718, 1735 422"
+                  fill="none"
+                  stroke={PALETTE.teal}
+                  strokeWidth={30}
+                  strokeOpacity={0.22}
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 955 712 C 1220 792, 1525 718, 1735 422"
+                  fill="none"
+                  stroke={PALETTE.teal}
+                  strokeWidth={5.5}
+                  strokeDasharray="14 9"
+                  strokeLinecap="round"
+                  opacity={Math.min(1, missedFloorArcDraw * 1.4)}
+                />
+              </g>
+            </g>
+          ) : null}
+
+          {/* Stepped pale-blue perimeter stroke around the 8+1 cluster if requested */}
+          {clusterOutline > 0.01 ? (
+            <path
+              d={T2_CLUSTER_PATH}
+              fill="none"
+              stroke={PALETTE.blue}
+              strokeWidth={4}
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - Math.max(0, Math.min(1, clusterOutlineDraw))}
+              opacity={clusterOutline}
+            />
+          ) : null}
+
+          {/* Outer pale-blue framing ribbon around all 109 courtyard people (s04 suspense) */}
+          {courtyardOuterBandDraw > 0.01 && courtyardFrameOpacity > 0.01 ? (
+            <path
+              d={framePathD}
+              fill="none"
+              stroke={PALETTE.blue}
+              strokeWidth={22}
+              strokeOpacity={0.34}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - Math.max(0, Math.min(1, courtyardOuterBandDraw))}
+              opacity={courtyardFrameOpacity}
+            />
+          ) : null}
+
+          {/* Crisp pale-blue perimeter stroke around all 109 courtyard people */}
+          {courtyardFrameOpacity > 0.01 && courtyardFrameDraw > 0.01 ? (
+            <path
+              d={framePathD}
+              fill="none"
+              stroke={PALETTE.blueDeep}
+              strokeWidth={4.2}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - Math.max(0, Math.min(1, courtyardFrameDraw))}
+              opacity={courtyardFrameOpacity}
+            />
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Standing people back-to-front (natural painter's order). */}
+      {COURTYARD.inside.map((slot) => {
+        // Compute amber rim state and cutout fade from sweepX or forceT2.
+        // Sweep moves ~238 px/s in s07_filter -> 0.35 s fade ≈ 83 px behind scan line.
+        let amberOn = 1;
+        let cutoutOp = 1;
+        let dashedEmptyOutline = false;
+        if (forceT2 !== null) {
+          if (!slot.positiveT2) {
+            amberOn = 1 - forceT2;
+            dashedEmptyOutline = forceT2 > 0.05;
+            const targetCutout = slot.hasCondition ? 0.2 : 0.0;
+            cutoutOp = 1 - forceT2 * (1 - targetCutout);
+          }
+        } else if (sweepX !== null) {
+          if (!slot.positiveT2) {
+            const passed = sweepX - slot.x;
+            const rimFade = Math.max(0, Math.min(1, passed / 16));
+            const personFade = Math.max(0, Math.min(1, passed / 82));
+            amberOn = 1 - rimFade;
+            dashedEmptyOutline = passed > 0;
+            const targetCutout = slot.hasCondition ? 0.2 : 0.0;
+            cutoutOp = 1 - personFade * (1 - targetCutout);
+          }
+        }
+        if (slot.isDroppedTeal && row4Col7TempAmber > 0) {
+          amberOn = Math.max(amberOn, row4Col7TempAmber);
+          cutoutOp = Math.max(cutoutOp, 0.2 + 0.8 * row4Col7TempAmber);
+          if (row4Col7TempAmber > 0.8) dashedEmptyOutline = false;
+        }
+
+        const rowDelay = (slot.row / 7) * 0.45;
+        const slotOp = opacity * Math.max(0, Math.min(1, (reveal - rowDelay) / 0.55));
+        const isKeptSand = !slot.hasCondition && slot.positiveT2;
+        const effectiveDroppedHi =
+          droppedMissedHighlight !== undefined ? droppedMissedHighlight : missedHighlight;
+        const pulseRing =
+          isKeptSand && sandDoubleRing > 0.02
+            ? sandDoubleRing
+            : slot.isDroppedTeal && showDroppedMissedRing && effectiveDroppedHi > 0.02
+              ? effectiveDroppedHi
+              : 0;
+        const pulseColor =
+          isKeptSand ? PALETTE.amber : PALETTE.teal;
+
+        // Optional row-by-row wave across the 100 sand discs in s03
+        const rowWave =
+          sandWaveProgress >= 0 && !slot.hasCondition
+            ? Math.max(0, 1 - Math.abs(slot.row / 6 - sandWaveProgress) * 3.8)
+            : 0;
+
+        const countTealAs =
+          enableTealCounters && slot.hasCondition
+            ? amberOn >= 0.5
+              ? "teal_lit"
+              : "teal_lit-rest"
+            : null;
+
+        // Outline-only Test-2 check rings at the feet (s04 -> s05_hold):
+        // - 9 teal cases appear sequentially (t1Order 0..8) as the voice says "finds nine in ten"
+        // - 100 sand people appear row by row (row 0..6) as the voice explains the false-positive rate
+        let footRingOp = 0;
+        let footRingCol: string = PALETTE.tealDeep;
+        let footRingW = 6;
+        if (slot.hasCondition && t2TealFootRings > 0.001) {
+          const startT = (slot.t1Order / 9) * 0.8;
+          footRingOp = Math.max(0, Math.min(1, (t2TealFootRings - startT) / 0.2));
+          footRingCol = PALETTE.tealDeep;
+          footRingW = 6.5;
+        } else if (!slot.hasCondition && t2SandFootRings > 0.001) {
+          const rowStart = (slot.row / 7) * 0.86;
+          footRingOp = Math.max(0, Math.min(1, (t2SandFootRings - rowStart) / 0.14));
+          footRingCol = "#9C5B0E";
+          footRingW = 5.5;
+        }
+
+        return (
+          <CourtyardFigure
+            key={slot.id}
+            slot={slot}
+            opacity={slotOp}
+            cutoutOpacity={cutoutOp}
+            dashedEmptyOutline={dashedEmptyOutline}
+            amberOn={amberOn}
+            tealBoost={slot.hasCondition ? tealBoost : 0}
+            sandRing={!slot.hasCondition ? Math.max(sandHighlight, rowWave) : 0}
+            pulseRing={pulseRing}
+            pulseColor={pulseColor}
+            dashedRing={slot.isDroppedTeal && showDroppedMissedRing && effectiveDroppedHi > 0.02}
+            footRingOpacity={footRingOp}
+            footRingColor={footRingCol}
+            footRingWidth={footRingW}
+            countTealAs={countTealAs}
+          />
+        );
+      })}
+
+      {/* 1 unrimmed missed teal person outside the right iron gate */}
+      <CourtyardFigure
+        slot={COURTYARD.gate}
+        opacity={gateOpacity}
+        amberOn={0}
+        tealBoost={0}
+        pulseRing={missedHighlight}
+        pulseColor={PALETTE.teal}
+        dashedRing={missedHighlight > 0.02}
+        countTealAs={enableTealCounters ? "teal_lit-rest" : null}
+      />
+    </div>
+  );
+};
+
+// =====================================================================
+// Pale-Blue Vertical Scan Line (Test 2 sweep in s04, s06, s07_filter)
+// Crisp 4 px line with soft 18 px pale-blue trail behind it.
+// =====================================================================
+export const ScanLine: React.FC<{
+  x: number;
+  y1?: number;
+  y2?: number;
+  drawP?: number; // 0..1 vertical draw-in for s04
+  opacity?: number;
+}> = ({ x, y1 = 350, y2 = 900, drawP = 1, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const endY = y1 + (y2 - y1) * Math.max(0, Math.min(1, drawP));
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+    >
+      <defs>
+        <linearGradient id="scan-trail" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor={PALETTE.blue} stopOpacity="0" />
+          <stop offset="100%" stopColor={PALETTE.blue} stopOpacity="0.34" />
+        </linearGradient>
+      </defs>
+      <rect x={x - 24} y={y1} width={24} height={Math.max(0, endY - y1)} fill="url(#scan-trail)" />
+      <line
+        x1={x}
+        y1={y1}
+        x2={x}
+        y2={endY}
+        stroke={PALETTE.blue}
+        strokeWidth={4.5}
+        strokeLinecap="round"
+      />
+      <circle cx={x} cy={y1} r={5} fill={PALETTE.blueDeep} />
+      <circle cx={x} cy={endY} r={5} fill={PALETTE.blueDeep} />
+    </svg>
+  );
+};
+
+// =====================================================================
+// Scaled 109-Tile Schematic Courtyard Card (used in s08 right split & s09 side-by-side!)
+// Shows all 109 courtyard discs clearly on quiet cream/stone backing so 9 teal discs
+// (or 8 teal + 1 sand, or hazy uncounted amber cluster) read instantly on a phone.
+// =====================================================================
+// Irregular surrounding cluster of 30 non-teal grid slots for the s09
+// "Shared false positives" card (rows 1-5, cols 3-11, strictly excluding
+// the 9 teal-block slots in rows 2-4, cols 5-7 so zero circles touch or overlap).
+const SHARED_FP_CLUSTER = new Set<string>([
+  "1,4", "1,5", "1,6", "1,7", "1,8", "1,9",
+  "2,3", "2,4", "2,8", "2,9", "2,10",
+  "3,3", "3,4", "3,8", "3,9", "3,10", "3,11",
+  "4,3", "4,4", "4,8", "4,9", "4,10", "4,11",
+  "5,4", "5,5", "5,6", "5,7", "5,8", "5,9", "5,10",
+]);
+
+(() => {
+  if (SHARED_FP_CLUSTER.size !== 30) {
+    throw new Error(`Expected 30 shared FP cluster slots, got ${SHARED_FP_CLUSTER.size}`);
+  }
+  for (const key of SHARED_FP_CLUSTER) {
+    const [r, c] = key.split(",").map(Number);
+    if (r < 1 || r > 5 || c < 3 || c > 11) {
+      throw new Error(`Shared FP slot ${key} outside rows 1-5, cols 3-11`);
+    }
+    if (r >= 2 && r <= 4 && c >= 5 && c <= 7) {
+      throw new Error(`Shared FP slot ${key} overlaps the 9 teal-block slots`);
+    }
+  }
+})();
+
+export const MiniCourtyardPanel: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity?: number;
+  mode: "after_t1" | "after_t2_unrelated" | "after_t2_shared";
+  sweepProgress?: number; // deprecated unused sweep retained for compatibility
+  sharedClusterOpacity?: number; // 0..1 fade-in for the 30 uncounted shared false-positive sand dots
+  sharedGlow?: number; // 0..1 gentle emphasis on the 30 shared false-positive sand dots
+  ringTeal?: number; // 0..1 pulse ring on teal discs
+  tealHalo?: number; // 0..1 soft translucent teal halo behind the 9 teal discs (s08 prevalence)
+  countTeal?: boolean;
+  gridSpec?: { dx: number; dy: number; r: number };
+}> = ({
+  x,
+  y,
+  w,
+  h,
+  opacity = 1,
+  mode,
+  sharedClusterOpacity = 1,
+  sharedGlow = 0,
+  ringTeal = 0,
+  tealHalo = 0,
+  countTeal = false,
+  gridSpec,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  // Layout 109 discs cleanly inside the panel (16 cols x 6 rows + 13 in row 6)
+  const cols = 16;
+  const rows = 7;
+  const dx = gridSpec ? gridSpec.dx : (w - w * 0.14) / (cols - 1);
+  const dy = gridSpec ? gridSpec.dy : (h - h * 0.22) / (rows - 1);
+  const gridW = dx * (cols - 1);
+  const gridH = dy * (rows - 1);
+  const padX = gridSpec ? (w - gridW) / 2 : w * 0.07;
+  const padY = gridSpec ? (h - gridH) / 2 : h * 0.11;
+  const r = gridSpec ? gridSpec.r : Math.min(dx, dy) * 0.34;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        borderRadius: 16,
+        backgroundColor: "rgba(247, 241, 227, 0.90)",
+        border: `2px solid ${PALETTE.creamBorder}`,
+        boxShadow: "0 4px 16px rgba(31, 36, 40, 0.12)",
+        overflow: "hidden",
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+        {/* Soft translucent teal mat behind the 9 teal discs in s08 prevalence comparison */}
+        {tealHalo > 0.01 ? (
+          <rect
+            x={padX + 4.4 * dx}
+            y={padY + 1.4 * dy}
+            width={3.2 * dx}
+            height={3.2 * dy}
+            rx={18}
+            fill="rgba(27, 107, 115, 0.20)"
+            stroke={PALETTE.teal}
+            strokeWidth={3}
+            strokeDasharray="10 8"
+            opacity={tealHalo}
+          />
+        ) : null}
+
+        {COURTYARD.inside.map((slot) => {
+          const isLastRow = slot.row === 6;
+          const cx = isLastRow
+            ? padX + (slot.col + 1.5) * dx
+            : padX + slot.col * dx;
+          const cy = padY + slot.row * dy;
+          const isTeal = slot.hasCondition;
+          const inSharedCluster = SHARED_FP_CLUSTER.has(`${slot.row},${slot.col}`);
+
+          let isLit = true;
+          let dotOpacity = 1;
+          let isHollowDash = false;
+          let fill: string = isTeal ? PALETTE.teal : PALETTE.sand;
+          let stroke: string = PALETTE.amber;
+          let sw = isTeal ? 3.0 : 3.5;
+
+          if (mode === "after_t1") {
+            fill = isTeal ? PALETTE.teal : PALETTE.sandLight;
+            stroke = PALETTE.amberBright;
+            sw = 3.2;
+          } else if (mode === "after_t2_unrelated") {
+            isLit = slot.positiveT2;
+            if (!isLit) {
+              isHollowDash = true;
+              fill = "none";
+              stroke = isTeal ? PALETTE.teal : PALETTE.slate;
+              sw = isTeal ? 2.2 : 1.5;
+              dotOpacity = isTeal ? 0.55 : 0.15;
+            } else {
+              fill = isTeal ? PALETTE.teal : PALETTE.sand;
+              stroke = PALETTE.amber;
+              sw = isTeal ? 3.0 : 3.5;
+            }
+          } else if (mode === "after_t2_shared") {
+            // Always match the left card's exact 8 solid deep teal + 1 empty dashed teal circle,
+            // and keep outer non-cluster slots as faint hollow dashed slate rings.
+            if (slot.isDroppedTeal) {
+              isLit = false;
+              isHollowDash = true;
+              fill = "none";
+              stroke = PALETTE.teal;
+              sw = 2.2;
+              dotOpacity = 0.55;
+            } else if (isTeal) {
+              isLit = true;
+              fill = PALETTE.teal;
+              stroke = PALETTE.amber;
+              sw = 3.0;
+            } else if (inSharedCluster) {
+              isLit = true;
+              fill = PALETTE.sand;
+              stroke = PALETTE.amber;
+              sw = 3.5;
+              dotOpacity = 1;
+            } else {
+              isLit = false;
+              isHollowDash = true;
+              fill = "none";
+              stroke = PALETTE.slate;
+              sw = 1.5;
+              dotOpacity = 0.15;
+            }
+          }
+
+          if (dotOpacity <= 0.01) return null;
+
+          const tag =
+            countTeal && isTeal ? (isLit ? "teal_lit" : "teal_lit-rest") : undefined;
+
+          const isFadingSharedDot = mode === "after_t2_shared" && inSharedCluster;
+          const sharedAlpha = isFadingSharedDot ? Math.max(0, Math.min(1, sharedClusterOpacity)) : 1;
+
+          return (
+            <g key={`mini_${slot.id}`} data-counted={tag} opacity={dotOpacity}>
+              {isFadingSharedDot && sharedAlpha < 0.99 ? (
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={r}
+                  fill="none"
+                  stroke={PALETTE.slate}
+                  strokeWidth={1.5}
+                  strokeDasharray="4 3"
+                  opacity={0.15 * (1 - sharedAlpha)}
+                />
+              ) : null}
+              {isTeal && ringTeal > 0.02 ? (
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={r + 5 + ringTeal * 3}
+                  fill="none"
+                  stroke={PALETTE.teal}
+                  strokeWidth={2.2}
+                  opacity={ringTeal * 0.78}
+                />
+              ) : null}
+              {isFadingSharedDot && sharedGlow > 0.02 ? (
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={r + 4 + sharedGlow * 2}
+                  fill="none"
+                  stroke={PALETTE.amberBright}
+                  strokeWidth={2.4}
+                  opacity={sharedGlow * sharedAlpha * 0.85}
+                />
+              ) : null}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={r}
+                fill={fill}
+                stroke={stroke}
+                strokeWidth={sw}
+                strokeDasharray={isHollowDash ? "4 3" : undefined}
+                opacity={isFadingSharedDot ? sharedAlpha : 1}
+              />
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
+// =====================================================================
+// Large Centered 3 x 3 Survivor Display (s08 opening)
+// 8 solid standing people on deep teal base discs + 1 solid standing person
+// (bottom-right) on a pale sand base disc, all with vivid amber rims.
+// Unmistakable "8 in 9" countable with the sound off!
+// =====================================================================
+export const Survivor3x3: React.FC<{
+  opacity?: number;
+  tealRing?: number; // 0..1 highlight ring around the 8 teal base discs
+  tealRevealCount?: number; // 0..8 progressive highlight across the 8 teal discs
+  sandHighlight?: number; // 0..1 highlight ring around the 1 sand survivor
+  frameDraw?: number; // 0..1 pale-blue rounded border around all 9 double positives
+  frameOpacity?: number;
+}> = ({
+  opacity = 1,
+  tealRing = 0,
+  tealRevealCount = 8,
+  sandHighlight = 0,
+  frameDraw = 0,
+  frameOpacity = 0,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.01) return null;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {/* Soft pale-blue outline enclosing all 9 double positives (no translucent fill over people) */}
+      {frameOpacity > 0.01 && frameDraw > 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, opacity: frameOpacity }}
+        >
+          <rect
+            x={676}
+            y={386}
+            width={568}
+            height={506}
+            rx={28}
+            fill="none"
+            stroke={PALETTE.blue}
+            strokeWidth={4.5}
+            pathLength={1}
+            strokeDasharray="1"
+            strokeDashoffset={1 - Math.max(0, Math.min(1, frameDraw))}
+          />
+        </svg>
+      ) : null}
+
+      {SURVIVOR_3X3.map(({ slot, x, y, tileW, tileH, personH, order }) => {
+        const nat = CUTOUT_SIZE[slot.cutout];
+        const w = Math.round((nat.w / nat.h) * personH);
+        const rx = tileW / 2;
+        const ry = tileH / 2;
+        const isTeal = slot.hasCondition;
+        const showTealRing = isTeal && tealRing > 0.02 && order < tealRevealCount;
+        const showSandRing = !isTeal && sandHighlight > 0.02;
+
+        return (
+          <div
+            key={`s3x3_${slot.id}`}
+            style={{
+              position: "absolute",
+              left: x - w / 2 - 24,
+              top: y - personH - 16,
+              width: w + 48,
+              height: personH + ry + 36,
+              pointerEvents: "none",
+            }}
+          >
+            <svg
+              width={tileW + 56}
+              height={tileH + 44}
+              viewBox={`${-(rx + 28)} ${-(ry + 22)} ${tileW + 56} ${tileH + 44}`}
+              style={{
+                position: "absolute",
+                left: (w + 48) / 2 - (rx + 28),
+                top: personH + 16 - (ry + 22),
+                overflow: "visible",
+              }}
+            >
+              {showTealRing ? (
+                <ellipse
+                  cx={0}
+                  cy={0}
+                  rx={rx + 15}
+                  ry={ry + 12}
+                  fill="rgba(27, 107, 115, 0.24)"
+                  stroke={PALETTE.teal}
+                  strokeWidth={4.5}
+                  opacity={tealRing}
+                />
+              ) : null}
+              {showSandRing ? (
+                <ellipse
+                  cx={0}
+                  cy={0}
+                  rx={rx + 17}
+                  ry={ry + 13}
+                  fill="rgba(212, 145, 42, 0.30)"
+                  stroke={PALETTE.amber}
+                  strokeWidth={5}
+                  opacity={sandHighlight}
+                />
+              ) : null}
+              <ellipse
+                cx={0}
+                cy={0}
+                rx={rx}
+                ry={ry}
+                fill={isTeal ? PALETTE.teal : PALETTE.sandLight}
+                stroke={PALETTE.amberBright}
+                strokeWidth={5.2}
+              />
+              {isTeal ? (
+                <ellipse
+                  cx={0}
+                  cy={0}
+                  rx={rx - 6}
+                  ry={ry - 4}
+                  fill="none"
+                  stroke="#D6F4F6"
+                  strokeWidth={2}
+                  opacity={0.45 + 0.45 * (showTealRing ? tealRing : 0)}
+                />
+              ) : null}
+              <ellipse cx={0} cy={-2} rx={w * 0.44} ry={5} fill="rgba(31, 36, 40, 0.34)" />
+            </svg>
+
+            <Img
+              src={mediaSrc(slot.cutout)}
+              style={{
+                position: "absolute",
+                left: 24,
+                top: 16,
+                width: w,
+                height: personH,
+                objectFit: "contain",
+              }}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  COUNTS,
+  COURTYARD,
+  PALETTE,
+  SWEEP_X_END,
+  SWEEP_X_START,
+} from "./screeningData";
+import {
+  CameraLayer,
+  CourtyardCrowd,
+  LeaderLine,
+  MiniCourtyardPanel,
+  PaperLabel,
+  PlateImage,
+  Plaza10kGrid,
+  ScanLine,
+  Survivor3x3,
+} from "./world";
+
+// Helper: smooth pulse envelope peaking at 1 inside [start, end]
+const softPulse = (frame: number, start: number, rise: number, hold: number, fall: number) => {
+  if (frame < start) return 0;
+  if (frame < start + rise) return easeOutCubic((frame - start) / Math.max(1, rise));
+  if (frame < start + rise + hold) return 1;
+  if (frame < start + rise + hold + fall) {
+    return 1 - easeInOutCubic((frame - start - rise - hold) / Math.max(1, fall));
+  }
+  return 0;
+};
+
+// Persistent comparison labels carried continuously across scenes so the
+// sound-off turning point stays visible from the moment each fact is spoken.
+// Both phrases come from fact-checked labels in script.json (s03 and s08).
+const PERSIST_LEFT_TEXT = "9 of 109 first positives have it";
+const PERSIST_RIGHT_TEXT = "8 of 9 double positives have it";
+
+// =====================================================================
+// s01: Hook — Woman holds blank folded amber slip in sunlit courtyard.
+// On the open sunlit floor lower-right (clear of all people & captions),
+// flat Test 1 amber slip arrives, then hollow dashed pale-blue Test 2
+// outline is offered beside it, linked by a calm pale-blue arrow.
+// =====================================================================
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const fFirst = at("first screening");
+  const fPositive = at("positive");
+  const fSecond = at("offered a second");
+  const fToo = at("positive too");
+
+  const camP = easeInOutCubic(progress(frame, 0, durationInFrames));
+  const camScale = lerp(1.06, 1.13, camP);
+  const camTx = lerp(0, 12, camP);
+
+  // Beat 1: Flat Test 1 slip appears on open sunlit stone tiles lower-right
+  const card1In = easeOutCubic(progress(frame, Math.max(10, fFirst), 28));
+  const card1AmberSweep = easeInOutCubic(progress(frame, fPositive - 8, 34));
+
+  // Beat 2: Hollow dashed pale-blue outline for awaited Test 2 card draws clockwise
+  const card2OutlineDraw = easeInOutCubic(progress(frame, fSecond - 12, 52));
+  const card2InnerTickDraw = easeInOutCubic(progress(frame, fToo - 6, 44));
+
+  // Connector arrow between Test 1 slip and awaited Test 2 card outline
+  const arrowDraw = easeInOutCubic(progress(frame, fSecond + 20, 42));
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer scale={camScale} tx={camTx} originX={710} originY={290}>
+        <PlateImage src="woman_slip_day.jpg" />
+
+        {/* Clean flat screening test cards on open sunlit lower-right courtyard tiles
+            (zero overlap with people, zero fake envelope flaps, zero text on the hook). */}
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <clipPath id="s01-card1-fill-clip">
+              <rect
+                x={988}
+                y={668}
+                width={264 * card1AmberSweep}
+                height={164}
+              />
+            </clipPath>
+          </defs>
+
+          {/* Test 1: flat cream-to-amber positive slip (echoes slip in her hands) */}
+          {card1In > 0.01 ? (
+            <g opacity={card1In}>
+              <rect
+                x={998}
+                y={684}
+                width={244}
+                height={146}
+                rx={14}
+                fill="rgba(31, 36, 40, 0.14)"
+              />
+              <rect
+                x={992}
+                y={672}
+                width={244}
+                height={146}
+                rx={14}
+                fill={PALETTE.cream}
+                stroke={PALETTE.creamBorder}
+                strokeWidth={3}
+              />
+              {card1AmberSweep > 0.01 ? (
+                <g clipPath="url(#s01-card1-fill-clip)">
+                  <rect
+                    x={992}
+                    y={672}
+                    width={244}
+                    height={146}
+                    rx={14}
+                    fill="#F2D49B"
+                    stroke={PALETTE.amber}
+                    strokeWidth={5.5}
+                  />
+                  {/* Simple crisp folded-slip horizontal crease */}
+                  <line
+                    x1={1018}
+                    y1={745}
+                    x2={1210}
+                    y2={745}
+                    stroke={PALETTE.amber}
+                    strokeWidth={3.5}
+                    strokeOpacity={0.72}
+                    strokeLinecap="round"
+                  />
+                  {/* Positive result amber indicator dot (solid amber circle) */}
+                  <circle
+                    cx={1114}
+                    cy={712}
+                    r={14}
+                    fill={PALETTE.amber}
+                    stroke={PALETTE.amberBright}
+                    strokeWidth={3}
+                  />
+                </g>
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Horizontal pale-blue connector arrow linking Test 1 -> offered Test 2 */}
+          {arrowDraw > 0.01 ? (
+            <g opacity={Math.min(1, arrowDraw * 1.6)}>
+              <line
+                x1={1248}
+                y1={745}
+                x2={1248 + 70 * arrowDraw}
+                y2={745}
+                stroke={PALETTE.blueDeep}
+                strokeWidth={4.5}
+                strokeLinecap="round"
+              />
+              {arrowDraw > 0.7 ? (
+                <polyline
+                  points="1302,730 1320,745 1302,760"
+                  fill="none"
+                  stroke={PALETTE.blueDeep}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ) : null}
+            </g>
+          ) : null}
+
+          {/* Test 2: hollow broken-line pale-blue outline (4 px stroke — awaited, NOT filled!) */}
+          {card2OutlineDraw > 0.01 ? (
+            <g>
+              <rect
+                x={1332}
+                y={672}
+                width={244}
+                height={146}
+                rx={14}
+                fill="none"
+                stroke={PALETTE.blueDeep}
+                strokeWidth={4.5}
+                strokeDasharray="14 9"
+                pathLength={100}
+                strokeDashoffset={100 * (1 - card2OutlineDraw)}
+              />
+              {card2InnerTickDraw > 0.01 ? (
+                <g opacity={card2InnerTickDraw}>
+                  <circle
+                    cx={1454}
+                    cy={745}
+                    r={24}
+                    fill="none"
+                    stroke={PALETTE.blue}
+                    strokeWidth={4}
+                    strokeDasharray="8 6"
+                  />
+                </g>
+              ) : null}
+            </g>
+          ) : null}
+        </svg>
+      </CameraLayer>
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// title_card: Shared STEMhop brand title card (2.4 s silent)
+// =====================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =====================================================================
+// s02: 10,000-tile plaza -> 10 teal -> 9 amber teal + 1 missed teal outside gate
+//      -> 100 amber sand spark across plaza -> 9,890 sand fade away
+//      -> cross-fade in place to 109 standing people + 1 unrimmed outside gate.
+// =====================================================================
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const fTen = at("Ten of them");
+  const fFirstTest = at("first test");
+  const fFindsNine = at("finds nine");
+  const fThoseTen = at("those ten");
+  const fMistakes = at("makes mistakes");
+  const fWrongly = at("wrongly flags");
+  const fDontHave = at("who don't have");
+  const fAboutHundred = at("about a hundred");
+  const fAll = at("So in all");
+
+  const camP = easeInOutCubic(progress(frame, 0, durationInFrames));
+  const camScale = lerp(1.06, 1.075, camP);
+
+  // Phase 1: 100x100 plaza grid — every beat brings real visible change!
+  const plazaFadeIn = easeOutCubic(progress(frame, 0, 26));
+  const tealReveal = easeOutCubic(progress(frame, fTen - 4, 24));
+
+  // Centered 10-case callout box expands on "first test", lights 9 amber rims
+  // across "finds nine ... those ten", then shrinks cleanly before "wrongly flags".
+  const calloutOpacity = easeOutCubic(progress(frame, fTen - 4, 18));
+  const calloutGrow = easeInOutCubic(progress(frame, fFirstTest - 8, 20));
+  const calloutShrink = easeInOutCubic(progress(frame, fMistakes - 10, 24));
+  const calloutExpand = clamp(calloutGrow - calloutShrink, 0, 1);
+
+  // Test 1 amber sweep band glides across the 10,000-tile plaza on "first test ... makes mistakes"
+  const amberSweepP =
+    frame >= fFirstTest - 6 && frame <= fWrongly + 10
+      ? easeInOutCubic(progress(frame, fFirstTest - 6, Math.max(60, fMistakes - fFirstTest + 28)))
+      : -1;
+
+  // Light 9 amber rims sequentially across "finds nine .. those ten", leaving 10th unrimmed
+  const tealAmberCount = Math.round(
+    lerp(0, 9, easeInOutCubic(progress(frame, fFindsNine - 4, Math.max(20, fThoseTen - fFindsNine + 6))))
+  );
+
+  // Clear-wipe across the 9,890 unrimmed sand tiles starting on "makes mistakes"
+  const sandWipe = easeInOutCubic(progress(frame, fMistakes - 4, Math.max(65, fDontHave - fMistakes + 20)));
+  // 100 false-positive sand tiles spark amber across "wrongly flags .. about a hundred"
+  const sandPosAmber = easeOutCubic(progress(frame, fWrongly - 4, Math.max(55, fAboutHundred - fWrongly + 24)));
+  const sandPosScale = lerp(1.0, 1.85, easeOutCubic(progress(frame, fWrongly - 2, 42)));
+  // Unrimmed sand fades gently away once wiped
+  const sandBgOpacity = 1 - easeInOutCubic(progress(frame, fDontHave - 4, 48)) * 0.94;
+  const subtleTealPulse = softPulse(frame, fThoseTen - 4, 14, 30, 18);
+
+  // Gate person (missed teal case) fades in right on "those ten", standing visibly apart at the gate
+  const missedRingOp =
+    easeOutCubic(progress(frame, fThoseTen - 6, 18)) *
+    (1 - easeInOutCubic(progress(frame, fWrongly + 6, 22)));
+  const gateOpEarly = easeOutCubic(progress(frame, fThoseTen - 6, 22));
+
+  // Phase 2: In-place cross-fade to the 109 standing painted cutouts (ZERO sliding!)
+  const crowdCross = easeInOutCubic(progress(frame, fAll - 6, 36));
+  const plazaOpacity = plazaFadeIn * (1 - crowdCross);
+  const crowdReveal = easeOutCubic(progress(frame, fAll - 8, 46));
+  const gateOp = Math.max(gateOpEarly, easeOutCubic(progress(frame, fAll + 10, 24)));
+
+  // Labels (from script.json s02 labels verbatim)
+  const lblGroupOp =
+    fadeIn(frame, 8, 16) * (1 - easeInOutCubic(progress(frame, fAll - 18, 14)));
+  const lblT1FlagsOp =
+    fadeIn(frame, fFindsNine - 4, 16) * (1 - easeInOutCubic(progress(frame, fAll - 18, 14)));
+  const lbl109Op = fadeIn(frame, fAll + 4, 16);
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer scale={camScale}>
+        <PlateImage src="courtyard_empty.jpg" />
+
+        {/* 10,000-tile plaza centered on sunlit courtyard floor (above caption band) */}
+        <Plaza10kGrid
+          x={670}
+          y={345}
+          size={580}
+          opacity={plazaOpacity}
+          sandBgOpacity={sandBgOpacity}
+          tealReveal={tealReveal}
+          tealAmberCount={tealAmberCount}
+          sandPosAmber={sandPosAmber}
+          tealPulse={subtleTealPulse}
+          tealRingMode={false}
+          wipeProgress={sandWipe}
+          tealBoxOpacity={0}
+          sandPosScale={sandPosScale}
+          tealGroupHalo={0}
+          amberSweepProgress={amberSweepP}
+          calloutOpacity={calloutOpacity}
+          calloutExpand={calloutExpand}
+        />
+
+        {/* Cross-fade cleanly into the 109 standing people + 1 unrimmed teal outside gate */}
+        <CourtyardCrowd
+          opacity={crowdCross}
+          gateOpacity={gateOp}
+          reveal={crowdReveal}
+          forceT2={0}
+          tealBoost={0.25 * crowdCross}
+          missedHighlight={missedRingOp * 0.9}
+        />
+      </CameraLayer>
+
+      {/* Cream paper labels in quiet upper colonnade band (well spaced, clear of Hex corner) */}
+      <PaperLabel
+        text="Made-up group: 10,000 people"
+        x={520}
+        y={104}
+        fontSize={40}
+        opacity={lblGroupOp}
+        fixedNumberReason="made-up example population size"
+      />
+      <PaperLabel
+        text="Test 1 flags 9 of 10 cases"
+        x={1370}
+        y={104}
+        fontSize={40}
+        opacity={lblT1FlagsOp}
+        fixedNumberReason="expected rounded cases flagged by test 1"
+      />
+      <PaperLabel
+        text="About 109 positive after test 1"
+        x={960}
+        y={104}
+        fontSize={44}
+        opacity={lbl109Op}
+        fixedNumberReason="expected rounded positives after test 1"
+      />
+    </SceneFrame>
+  );
+};
+
+// Outline-only foot rings strictly behind standing cutouts (never over people).
+// Draws the 109 positive amber foot rings row by row (rows 0 -> 6), plus an
+// optional soft single pulse on the 9 teal rings on "only nine".
+const PositiveFootRingsOverlay: React.FC<{
+  amberProgress: number;
+  tealPulse?: number;
+}> = ({ amberProgress, tealPulse = 0 }) => {
+  const rowSpan = 1 / 7;
+  const rowCounts = [16, 16, 16, 16, 16, 16, 13];
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      {COURTYARD.inside.map((slot) => {
+        const rx = slot.tileW / 2 + 6.5;
+        const ry = slot.tileH / 2 + 5.5;
+        const colsInRow = rowCounts[slot.row] ?? 16;
+        const colFrac = colsInRow > 1 ? slot.col / (colsInRow - 1) : 0;
+        const startT = slot.row * rowSpan + colFrac * rowSpan * 0.36;
+        const drawDur = rowSpan * 0.64;
+        const p = clamp((amberProgress - startT) / drawDur, 0, 1);
+
+        return (
+          <g key={`pfr_${slot.id}`}>
+            {p > 0.01 ? (
+              <ellipse
+                cx={slot.x}
+                cy={slot.y}
+                rx={rx}
+                ry={ry}
+                fill="none"
+                stroke={PALETTE.amber}
+                strokeWidth={5.5}
+                strokeLinecap="round"
+                pathLength={1}
+                strokeDasharray="1"
+                strokeDashoffset={1 - easeOutCubic(p)}
+                opacity={0.95}
+              />
+            ) : null}
+            {slot.hasCondition && tealPulse > 0.01 ? (
+              <ellipse
+                cx={slot.x}
+                cy={slot.y}
+                rx={rx + 4 + 10 * tealPulse}
+                ry={ry + 3 + 7 * tealPulse}
+                fill="none"
+                stroke={PALETTE.tealLight}
+                strokeWidth={4.5}
+                opacity={0.88 * tealPulse}
+              />
+            ) : null}
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// =====================================================================
+// s03: Courtyard of 109 standing people holds still.
+// The 9 teal rings pulse once softly on "Only nine", while the 109 positive
+// amber foot rings draw in row by row across the stretch through "outnumber".
+// Persistent label "9 of 109 first positives have it" enters once and stays through s10.
+// =====================================================================
+const s03: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const fNine = at("Only nine");
+  const fWithout = at("without it");
+  const fOutnum = at("outnumber");
+
+  const camScale = lerp(1.075, 1.085, easeInOutCubic(progress(frame, 0, durationInFrames)));
+
+  const tealBoost =
+    0.45 +
+    0.55 * easeOutCubic(progress(frame, fNine, 24)) *
+      (1 - 0.5 * easeInOutCubic(progress(frame, fWithout - 8, 20)));
+
+  // One soft teal pulse ring on the 9 true cases right on "Only nine".
+  const tealRingPulse = softPulse(frame, fNine + 2, 16, 10, 28);
+
+  // Draw the 109 positive amber foot rings row by row (rows 0 -> 6) across s03
+  // from right after "Only nine" through "outnumber the real cases".
+  const amberRingsP = progress(frame, 12, Math.max(1, durationInFrames - 24));
+
+  // Warm amber highlights strictly on the stone floor beneath the 100 false-positive
+  // sand discs (never over people!), sweeping cleanly left-to-right starting at "without it".
+  const sandHi =
+    frame >= fWithout
+      ? easeOutCubic(progress(frame, fWithout, 36)) * 0.72 +
+        softPulse(frame, fOutnum - 4, 12, 22, 18) * 0.28
+      : 0;
+  const sandFloorMat = 0;
+  const sandFloorMatSweep =
+    frame >= fWithout - 6
+      ? easeInOutCubic(progress(frame, fWithout - 6, Math.max(96, durationInFrames - fWithout)))
+      : 0;
+  const sandFloorMatBoost =
+    frame >= fOutnum - 10
+      ? easeOutCubic(progress(frame, fOutnum - 10, Math.max(30, durationInFrames - fOutnum))) * 0.45
+      : 0;
+  const sandWave =
+    frame >= fOutnum - 10 && frame <= fOutnum + 38
+      ? easeInOutCubic(progress(frame, fOutnum - 10, 48))
+      : -1;
+
+  const lblPersistOp = fadeIn(frame, fNine + 6, 16);
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer scale={camScale}>
+        <PlateImage src="courtyard_empty.jpg" />
+
+        <PositiveFootRingsOverlay amberProgress={amberRingsP} tealPulse={tealRingPulse} />
+
+        <CourtyardCrowd
+          opacity={1}
+          gateOpacity={1}
+          forceT2={0}
+          tealBoost={tealBoost}
+          sandHighlight={sandHi}
+          sandWaveProgress={sandWave}
+          tealFloorMat={0}
+          sandFloorMat={sandFloorMat}
+          sandFloorMatSweep={sandFloorMatSweep}
+          sandFloorMatBoost={sandFloorMatBoost}
+          showDroppedMissedRing={false}
+        />
+      </CameraLayer>
+
+      {/* Persistent comparison label #1 (stays through end of s10) */}
+      <PaperLabel
+        text={PERSIST_LEFT_TEXT}
+        x={110}
+        y={204}
+        align="left"
+        fontSize={38}
+        opacity={lblPersistOp}
+        accentDot={PALETTE.amber}
+        fixedNumberReason="persistent first-test comparison label"
+      />
+    </SceneFrame>
+  );
+};
+
+// Pure-visual proportion swatches matching the three spoken choices
+// ("8%, half, or nearly 90%?") with zero added text, zero numbers, and
+// identical neutral framing so no choice is hinted.
+// Teal (#1B6B73) = has the condition; sand (#D2BC95) = without it.
+const SharePieSwatch: React.FC<{
+  share: number;
+  reveal: number;
+  size?: number;
+}> = ({ share, reveal, size = 116 }) => {
+  if (reveal <= 0.01) return null;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = 45;
+  const shown = share * easeOutCubic(clamp(reveal, 0, 1));
+  const angle = Math.min(0.9999, Math.max(0.0001, shown)) * Math.PI * 2;
+  const ex = cx + r * Math.sin(angle);
+  const ey = cy - r * Math.cos(angle);
+  const largeArc = shown > 0.5 ? 1 : 0;
+  const wedgeD = `M ${cx} ${cy} L ${cx} ${cy - r} A ${r} ${r} 0 ${largeArc} 1 ${ex.toFixed(2)} ${ey.toFixed(2)} Z`;
+
+  return (
+    <div
+      style={{
+        width: size,
+        height: size,
+        borderRadius: 16,
+        backgroundColor: PALETTE.cream,
+        border: `2.5px solid ${PALETTE.slate}`,
+        boxShadow: "0 4px 12px rgba(31, 36, 40, 0.16)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: clamp(reveal * 1.4, 0, 1),
+        transform: `translateY(${(1 - easeOutCubic(clamp(reveal, 0, 1))) * 14}px)`,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r}
+          fill="#D2BC95"
+          stroke={PALETTE.ink}
+          strokeWidth={2.5}
+        />
+        {shown > 0.002 ? (
+          <path d={wedgeD} fill={PALETTE.teal} stroke={PALETTE.ink} strokeWidth={2} strokeLinejoin="round" />
+        ) : null}
+        <circle cx={cx} cy={cy} r={r} fill="none" stroke={PALETTE.ink} strokeWidth={2.5} />
+      </svg>
+    </div>
+  );
+};
+
+const ChoiceShareSwatches: React.FC<{
+  p8: number;
+  p50: number;
+  p90: number;
+  opacity?: number;
+}> = ({ p8, p50, p90, opacity = 1 }) => {
+  if (opacity <= 0.01 || (p8 <= 0.01 && p50 <= 0.01 && p90 <= 0.01)) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 850,
+        top: 172,
+        width: 420,
+        height: 116,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <SharePieSwatch share={0.08} reveal={p8} />
+      <SharePieSwatch share={0.5} reveal={p50} />
+      <SharePieSwatch share={0.89} reveal={p90} />
+    </div>
+  );
+};
+
+// =====================================================================
+// s04: Pale-blue scan line pauses at left edge; nothing dims yet.
+// Question asks: 8%, half, or nearly 90%? (No hint!)
+// Persistent "9 of 109 first positives have it" stays in place.
+// =====================================================================
+const s04: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const fSecondStart = at("The second test");
+  const fSecond = at("second test");
+  const fFinds = at("finds nine");
+  const fWrongly = at("wrongly flags");
+  const fNothing = at("nothing to do");
+  const fFirstOnesEnd = at("first ones", { end: true });
+  const fShare = at("what share");
+  const fEightPct = at("Eight percent");
+  const fHalf = at("half");
+  const fNearlyNinety = at("nearly ninety");
+
+  // Continuous arrival from s03: the 109 amber foot rings stay in place (no color fields over crowd).
+  // Test 2 blue sweep line and trailing margin band enter slowly from the left edge
+  // right as s04 begins across the whole length of the Test 2 description
+  // ("Now, test just those hundred and nine again ... with the first ones."),
+  // ending at SWEEP_X_START (the start position of s07_filter's sweep).
+  const enterStart = 0;
+  const enterEnd = Math.max(1, fFirstOnesEnd);
+  const enterT = progress(frame, enterStart, enterEnd - enterStart);
+  const enterP = 0.85 * enterT + 0.15 * easeInOutCubic(enterT);
+  const scanX = lerp(76, SWEEP_X_START, enterP);
+  const scanLineOp = fadeIn(frame, 0, 10);
+  const leftMistOp = fadeIn(frame, 0, 14);
+  const leftBandX = lerp(76, 104, easeInOutCubic(enterP));
+  const lblRatesX = lerp(656, 960, enterP);
+
+  // Beat 3 (fFinds..fWrongly): Outline-only deep-teal foot rings appear sequentially on the 9 true cases,
+  // accompanied by a crisp deep-teal ground outline around the 3x3 teal footprint (strictly behind cutouts).
+  const t2TealFootRings = easeInOutCubic(
+    progress(frame, fFinds - 6, Math.max(76, fWrongly - fFinds + 6))
+  );
+  const t2TealBracketDraw = easeInOutCubic(
+    progress(frame, fFinds - 4, Math.max(66, fWrongly - fFinds + 2))
+  );
+
+  // Beat 4 (fWrongly..fNothing): Crisp outline-only dark-amber foot rings appear one row after another
+  // (rows 0 -> 6) across all 100 sand people (strictly at the feet!).
+  const t2SandFootRings = progress(
+    frame,
+    fWrongly - 4,
+    Math.max(168, fNothing - fWrongly + 32)
+  );
+
+  // Beat 5 (question: "what share ... eight percent, half, or nearly ninety percent?"):
+  // Calm pale-blue waiting band fills cleanly top-to-bottom strictly in the open left margin
+  // (x=104..270, zero overlap with people, zero hint) and carries straight into s05_hold!
+  const leftCurtainFill = easeInOutCubic(
+    progress(frame, fShare - 10, Math.max(110, durationInFrames - fShare - 10))
+  );
+
+  // Neutral rate emphasis at the feet (no dimming, no hint, no polygon over crowd!)
+  const tealNeutral =
+    0.25 +
+    0.35 * softPulse(frame, fSecond - 6, 14, 34, 20) +
+    0.45 * softPulse(frame, fFinds - 4, 14, 32, 20);
+  const sandRatePulse = 0.42 * softPulse(frame, fWrongly - 4, 12, 26, 18);
+
+  const lblRatesOp = fadeIn(frame, Math.max(0, fSecondStart - 4), 18) * fadeOut(frame, fShare - 16, 12);
+  const lblQOp = fadeIn(frame, fShare - 4, 14);
+  const lblQAccent = easeOutCubic(progress(frame, fHalf - 6, 14));
+
+  // Pure-visual proportion swatches for the three spoken choices (no text, no hint).
+  const swatch8P = progress(frame, fEightPct - 4, 14);
+  const swatch50P = progress(frame, fHalf - 4, 14);
+  const swatch90P = progress(frame, fNearlyNinety - 4, 14);
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer scale={1.085}>
+        <PlateImage src="courtyard_empty.jpg" />
+
+        {/* Soft pale-blue waiting band strictly in the open left margin (x=104..270, zero overlap with people) */}
+        {false && leftMistOp > 0.01 ? (
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: leftMistOp }}
+          >
+            <defs>
+              <linearGradient id="s04-left-mist" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor={PALETTE.blue} stopOpacity="0.16" />
+                <stop offset="100%" stopColor={PALETTE.blue} stopOpacity="0.58" />
+              </linearGradient>
+              <linearGradient id="s04-left-ready" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor={PALETTE.blueDeep} stopOpacity="0.48" />
+                <stop offset="100%" stopColor={PALETTE.blueDeep} stopOpacity="0.82" />
+              </linearGradient>
+              <pattern
+                id="s04-left-hatch"
+                width={20}
+                height={20}
+                patternUnits="userSpaceOnUse"
+                patternTransform="rotate(45)"
+              >
+                <line
+                  x1={0}
+                  y1={0}
+                  x2={0}
+                  y2={20}
+                  stroke={PALETTE.blueDeep}
+                  strokeWidth={2}
+                  strokeOpacity={0.22}
+                />
+              </pattern>
+            </defs>
+            <rect
+              x={leftBandX}
+              y={328}
+              width={Math.max(0, scanX - leftBandX)}
+              height={580}
+              fill="url(#s04-left-mist)"
+            />
+            {leftCurtainFill > 0.01 ? (
+              <rect
+                x={leftBandX}
+                y={328}
+                width={Math.max(0, scanX - leftBandX)}
+                height={580 * leftCurtainFill}
+                fill="url(#s04-left-ready)"
+              />
+            ) : null}
+            <rect
+              x={leftBandX}
+              y={328}
+              width={Math.max(0, scanX - leftBandX)}
+              height={580}
+              fill="url(#s04-left-hatch)"
+            />
+          </svg>
+        ) : null}
+
+        <PositiveFootRingsOverlay amberProgress={1} tealPulse={0} />
+
+        <CourtyardCrowd
+          opacity={1}
+          gateOpacity={1}
+          forceT2={0}
+          tealBoost={tealNeutral}
+          sandHighlight={sandRatePulse}
+          tealFloorMat={0}
+          sandFloorMat={0}
+          sandFloorMatSweep={1}
+          sandFloorMatBoost={0}
+          courtyardFrameDraw={0}
+          courtyardFrameOpacity={0}
+          courtyardOuterBandDraw={0}
+          t2TealFootRings={t2TealFootRings}
+          t2SandFootRings={t2SandFootRings}
+          t2TealBracketDraw={t2TealBracketDraw}
+        />
+
+        {/* Pale-blue vertical scan line enters slowly from the left and pauses clear of all 109 discs */}
+        <ScanLine x={scanX} y1={328} y2={908} drawP={1} opacity={scanLineOp} />
+      </CameraLayer>
+
+      <PaperLabel
+        text="Test 2: same rates, mistakes unrelated"
+        x={lblRatesX}
+        y={104}
+        fontSize={42}
+        opacity={lblRatesOp}
+        fixedNumberReason="test number label"
+      />
+      <PaperLabel
+        text="8%, half, or nearly 90%?"
+        x={960}
+        y={104}
+        fontSize={46}
+        opacity={lblQOp * (0.94 + 0.06 * lblQAccent)}
+        fixedNumberReason="multiple choice options before silent hold"
+      />
+
+      {/* Persistent comparison label #1 */}
+      <PaperLabel
+        text={PERSIST_LEFT_TEXT}
+        x={110}
+        y={204}
+        align="left"
+        fontSize={38}
+        opacity={1}
+        accentDot={PALETTE.amber}
+        fixedNumberReason="persistent first-test comparison label"
+      />
+
+      {/* Three neutral teal/sand proportion swatches for "8%, half, or nearly 90%?" */}
+      <ChoiceShareSwatches p8={swatch8P} p50={swatch50P} p90={swatch90P} />
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// s05_hold: 5 s silent hold. Courtyard completely still, no hint.
+// Exact continuity from end of s04. Only "?" and CountdownRing run.
+// =====================================================================
+const s05_hold: React.FC = () => (
+  <SceneFrame background="#E7DAC1">
+    <CameraLayer scale={1.085}>
+      <PlateImage src="courtyard_empty.jpg" />
+
+      {false ? (
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <linearGradient id="s05-left-ready" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor={PALETTE.blueDeep} stopOpacity="0.48" />
+            <stop offset="100%" stopColor={PALETTE.blueDeep} stopOpacity="0.82" />
+          </linearGradient>
+          <pattern
+            id="s05-left-hatch"
+            width={20}
+            height={20}
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <line
+              x1={0}
+              y1={0}
+              x2={0}
+              y2={20}
+              stroke={PALETTE.blueDeep}
+              strokeWidth={2}
+              strokeOpacity={0.22}
+            />
+          </pattern>
+        </defs>
+        <rect
+          x={104}
+          y={328}
+          width={Math.max(0, SWEEP_X_START - 104)}
+          height={580}
+          fill="url(#s05-left-ready)"
+        />
+        <rect
+          x={104}
+          y={328}
+          width={Math.max(0, SWEEP_X_START - 104)}
+          height={580}
+          fill="url(#s05-left-hatch)"
+        />
+      </svg>
+      ) : null}
+
+      <CourtyardCrowd
+        opacity={1}
+        gateOpacity={1}
+        forceT2={0}
+        tealBoost={0.25}
+        tealFloorMat={0}
+        sandFloorMat={0}
+        sandFloorMatSweep={1}
+        sandFloorMatBoost={0}
+        courtyardFrameDraw={0}
+        courtyardFrameOpacity={0}
+        courtyardOuterBandDraw={0}
+        t2TealFootRings={1}
+        t2SandFootRings={1}
+        t2TealBracketDraw={1}
+      />
+      <ScanLine x={SWEEP_X_START} y1={328} y2={908} drawP={1} opacity={1} />
+    </CameraLayer>
+
+    <PaperLabel text="?" x={960} y={104} fontSize={54} opacity={1} paddingX={28} paddingY={8} />
+
+    <PaperLabel
+      text={PERSIST_LEFT_TEXT}
+      x={110}
+      y={204}
+      align="left"
+      fontSize={38}
+      opacity={1}
+      accentDot={PALETTE.amber}
+      fixedNumberReason="persistent first-test comparison label"
+    />
+
+    <ChoiceShareSwatches p8={1} p50={1} p90={1} />
+
+    {/* Countdown ring placed cleanly on quiet upper-right plaster wall clear of frame, gate, and captions */}
+    <CountdownRing
+      durationSec={5}
+      x={1460}
+      y={180}
+      size={70}
+      strokeWidth={5.5}
+      color={PALETTE.blueDeep}
+      trackColor="rgba(31, 36, 40, 0.22)"
+      opacity={0.94}
+    />
+  </SceneFrame>
+);
+
+// =====================================================================
+// s07_filter: Merged ~15.5 s spoken scene — the shot that carries the idea.
+// Pale-blue scan line starts right on "Nearly 90 percent." and sweeps smoothly
+// left-to-right (x=270 -> 1690) across the sunlit courtyard.
+// 99 sand cutouts fade straight out to 0% in place (empty dashed slate outlines),
+// 1 dropped teal (row 4, col 7) fades to 20% on a dashed teal outline.
+// Only 8 solid teal + 1 solid sand stay bright in amber inside.
+// =====================================================================
+const s07_filter: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const fOnlyOne = at("only about one");
+  const fEightLeft = at("people left");
+
+  // Smooth linear sweep from x=270 to x=1690 over the full spoken scene
+  const sweepEndFrame = durationInFrames - 18;
+  const t = progress(frame, 0, sweepEndFrame);
+  const sweepX = lerp(SWEEP_X_START, SWEEP_X_END, t);
+
+  // Code-computed counter directly matching CourtyardCrowd's exact amberOn >= 0.5 condition
+  const tealLitCount = COURTYARD.inside.filter((slot) => {
+    if (!slot.hasCondition) return false;
+    if (slot.positiveT2) return true;
+    const passed = sweepX - slot.x;
+    const rimFade = Math.max(0, Math.min(1, passed / 16));
+    return 1 - rimFade >= 0.5;
+  }).length;
+  const tealRestCount =
+    COURTYARD.inside.filter((s) => s.hasCondition).length - tealLitCount + 1;
+  if (tealLitCount + tealRestCount !== COUNTS.condTotal) {
+    throw new Error(
+      `Teal count mismatch in s07_filter: ${tealLitCount} + ${tealRestCount} !== ${COUNTS.condTotal}`
+    );
+  }
+
+  // Scan line & perimeter frame softly fade out right after clearing the far edge
+  const lineOp = 1 - easeInOutCubic(progress(frame, durationInFrames - 20, 20));
+  const preSweepMatOp = 1 - easeInOutCubic(progress(frame, 0, 28));
+
+  // Gentle floor-disc emphasis when the narrator points to the 1 kept sand and 8 kept teal
+  const keptSandPulse = softPulse(frame, fOnlyOne - 6, 14, 34, 24);
+  const keptTealBoost = 0.35 + 0.65 * softPulse(frame, fEightLeft - 6, 14, 36, 20);
+  const lbl8in9Op = fadeIn(frame, fEightLeft - 6, 16);
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer scale={1.085}>
+        <PlateImage src="courtyard_empty.jpg" />
+        <CourtyardCrowd
+          opacity={1}
+          gateOpacity={1}
+          sweepX={sweepX}
+          tealBoost={keptTealBoost}
+          sandDoubleRing={keptSandPulse}
+          tealFloorMat={0}
+          sandFloorMat={0}
+          sandFloorMatSweep={1}
+          sandFloorMatClearX={sweepX + 52}
+          sandFloorMatBoost={0}
+          courtyardFrameDraw={0}
+          courtyardFrameOpacity={0}
+          courtyardOuterBandDraw={0}
+          t2TealFootRings={preSweepMatOp}
+          t2SandFootRings={preSweepMatOp}
+          t2TealBracketDraw={preSweepMatOp}
+        />
+        <ScanLine x={sweepX} y1={328} y2={908} drawP={1} opacity={lineOp} />
+      </CameraLayer>
+
+      <PaperLabel
+        text="Expected counts, rounded to whole people"
+        x={960}
+        y={104}
+        fontSize={42}
+        opacity={fadeIn(frame, 4, 18)}
+      />
+
+      {/* Persistent comparison pair: left stays from s03; right enters when said */}
+      <ChoiceShareSwatches p8={1} p50={1} p90={1} opacity={fadeOut(frame, 0, 16)} />
+
+      <PaperLabel
+        text={PERSIST_LEFT_TEXT}
+        x={110}
+        y={204}
+        align="left"
+        fontSize={38}
+        opacity={1}
+        accentDot={PALETTE.amber}
+        fixedNumberReason="persistent first-test comparison label"
+      />
+      <PaperLabel
+        text={PERSIST_RIGHT_TEXT}
+        x={1810}
+        y={204}
+        align="right"
+        fontSize={38}
+        opacity={lbl8in9Op}
+        accentDot={PALETTE.teal}
+        fixedNumberReason="persistent double-positive comparison label"
+      />
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// s08: Phase 1 cross-fades in place into the large centered 3 x 3 survivor display
+// (8 solid teal + 1 solid sand bottom-right, amber rims) under persistent
+// "8 of 9 double positives have it" so 8 in 9 is countable with the sound off.
+// Phase 2 cross-fades to the side-by-side prevalence comparison:
+// 10,000-tile plaza (1 in 1,000) -> arrow -> 109-tile courtyard (about 1 in 12).
+// =====================================================================
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fStronger = at("mean so much more");
+  const fDiffGroup = at("different group");
+  const fFirstTime = at("first time");
+  const fOneThousand = at("one person in a thousand");
+  const fSecondTime = at("it was about one");
+  const fOneTwelve = at("one in twelve");
+
+  const splitStart = Math.max(fFirstTime - 12, 160);
+  const camScale = lerp(1.085, 1.06, easeInOutCubic(progress(frame, 0, 26)));
+
+  // Phase 1: Cross-fade in place from cleared courtyard into large centered 3x3 survivor display
+  const survivorIn = easeInOutCubic(progress(frame, 0, 26));
+  const tealSeqCount = Math.round(
+    lerp(0, 8, easeInOutCubic(progress(frame, 18, Math.max(48, fStronger - 10))))
+  );
+  const tealRing = easeOutCubic(progress(frame, 18, 24));
+  const sandHi = easeOutCubic(progress(frame, Math.max(40, fStronger + 4), 34));
+
+  // Short pale-blue rounded border traces clockwise around all 9 double positives (the one frame in the film)
+  const frameDraw = easeInOutCubic(progress(frame, fStronger + 24, 24));
+  const frameOp =
+    easeOutCubic(progress(frame, fStronger + 24, 14)) *
+    (1 - easeInOutCubic(progress(frame, splitStart - 10, 20)));
+
+  // Phase 2: Side-by-side split ("The first time, one person in a thousand... about one in twelve.")
+  const splitIn = easeInOutCubic(progress(frame, splitStart, 30));
+  const arrowDraw = easeOutCubic(progress(frame, fOneThousand - 6, 36));
+  const funnelDraw = easeInOutCubic(progress(frame, fOneThousand - 12, 42));
+  const splitLeftGrow = easeInOutCubic(progress(frame, fFirstTime - 4, 38));
+  const splitLeftExpand = lerp(0.285, 0.58, splitLeftGrow);
+  const splitLeftBorderPulse = softPulse(frame, fOneThousand - 4, 14, 42, 20);
+  const splitTealHalo = easeOutCubic(progress(frame, fSecondTime - 8, 34));
+  const splitRightGlow = softPulse(frame, fOneTwelve - 10, 14, 36, 20);
+  const tealRingSplit =
+    0.45 +
+    0.55 * softPulse(frame, fOneTwelve - 12, 14, 42, 22) +
+    0.25 * softPulse(frame, fOneThousand - 6, 10, 20, 16);
+
+  const lblPrevOp = fadeIn(frame, splitStart + 4, 18);
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer scale={camScale}>
+        <PlateImage src="courtyard_empty.jpg" />
+
+        {/* Cleared courtyard fades smoothly out as the large 3x3 survivor display fades in */}
+        <CourtyardCrowd
+          opacity={(1 - survivorIn) * (1 - splitIn)}
+          gateOpacity={(1 - survivorIn) * (1 - splitIn)}
+          forceT2={1}
+          tealBoost={0.4}
+        />
+
+        {/* Large centered 3 x 3 survivor display (8 teal + 1 sand bottom-right) */}
+        <Survivor3x3
+          opacity={survivorIn * (1 - splitIn)}
+          tealRing={tealRing}
+          tealRevealCount={tealSeqCount}
+          sandHighlight={sandHi}
+          frameDraw={frameDraw}
+          frameOpacity={frameOp}
+        />
+
+        {/* Soft cream dimming on background courtyard during split so comparisons read crisply */}
+        {splitIn > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundColor: `rgba(247, 241, 227, ${0.44 * splitIn})`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </CameraLayer>
+
+      {/* Phase 2: Side-by-side split (screen space so everything is crisp on a phone) */}
+      {splitIn > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: splitIn, pointerEvents: "none" }}>
+          <Plaza10kGrid
+            x={150}
+            y={380}
+            size={500}
+            opacity={1}
+            sandBgOpacity={1}
+            tealReveal={1}
+            tealAmberCount={0}
+            sandPosAmber={0}
+            tealRingMode={false}
+            tealPulse={0}
+            tealGroupHalo={0}
+            tealBoxOpacity={0}
+            calloutOpacity={1}
+            calloutExpand={splitLeftExpand}
+            calloutBorderPulse={splitLeftBorderPulse}
+          />
+
+          {/* Narrowing sand band from the 10,000-tile plaza to the 109-disc courtyard panel */}
+          {funnelDraw > 0.01 ? (
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, opacity: Math.min(1, funnelDraw * 1.15) }}
+            >
+              <defs>
+                <clipPath id="s08-funnel-clip">
+                  <rect x={655} y={355} width={210 * funnelDraw} height={540} />
+                </clipPath>
+              </defs>
+              <g clipPath="url(#s08-funnel-clip)">
+                <polygon
+                  points="660,380 860,385 860,875 660,880"
+                  fill="rgba(232, 217, 188, 0.34)"
+                  stroke="rgba(148, 126, 92, 0.48)"
+                  strokeWidth={2}
+                  strokeDasharray="8 6"
+                />
+              </g>
+            </svg>
+          ) : null}
+
+          {/* Horizontal teal arrow pointing right */}
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, opacity: arrowDraw }}
+          >
+            <line
+              x1={690}
+              y1={630}
+              x2={690 + 132 * arrowDraw}
+              y2={630}
+              stroke={PALETTE.teal}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+            {arrowDraw > 0.6 ? (
+              <polyline
+                points="800,612 822,630 800,648"
+                fill="none"
+                stroke={PALETTE.teal}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ) : null}
+          </svg>
+
+          <MiniCourtyardPanel
+            x={860}
+            y={385}
+            w={910}
+            h={490}
+            mode="after_t1"
+            ringTeal={Math.min(1, tealRingSplit * 0.72)}
+            tealHalo={Math.min(1, splitTealHalo + splitRightGlow * 0.55)}
+          />
+          {splitRightGlow > 0.01 ? (
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: splitRightGlow }}
+            >
+              <rect
+                x={860}
+                y={385}
+                width={910}
+                height={490}
+                rx={16}
+                fill="none"
+                stroke={PALETTE.teal}
+                strokeWidth={5}
+              />
+            </svg>
+          ) : null}
+
+          <PaperLabel
+            text="1 in 1,000"
+            x={400}
+            y={312}
+            fontSize={40}
+            opacity={1}
+            fixedNumberReason="share with condition before test 1"
+          />
+          <PaperLabel
+            text="about 1 in 12"
+            x={1315}
+            y={312}
+            fontSize={40}
+            opacity={1}
+            fixedNumberReason="share with condition after test 1"
+          />
+        </div>
+      ) : null}
+
+      {/* Top label in Phase 2 (from script.json verbatim) */}
+      <PaperLabel
+        text="Share with it: 1 in 1,000, then about 1 in 12"
+        x={960}
+        y={104}
+        fontSize={38}
+        opacity={lblPrevOp}
+        fixedNumberReason="prevalence comparison ratios"
+      />
+
+      {/* Persistent comparison pair (equally large, side by side, stays through s10) */}
+      <PaperLabel
+        text={PERSIST_LEFT_TEXT}
+        x={110}
+        y={204}
+        align="left"
+        fontSize={38}
+        opacity={1}
+        accentDot={PALETTE.amber}
+        fixedNumberReason="persistent first-test comparison label"
+      />
+      <PaperLabel
+        text={PERSIST_RIGHT_TEXT}
+        x={1810}
+        y={204}
+        align="right"
+        fontSize={38}
+        opacity={1}
+        accentDot={PALETTE.teal}
+        fixedNumberReason="persistent double-positive comparison label"
+      />
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// s09: Two catches.
+// Phase 1: Cleared courtyard highlights 8 lit teal discs beside 2 unlit
+// missed teal people (row 4 col 7 + outside gate) under "About 8 of 10 cases found".
+// Phase 2 (~5 s): Side-by-side "Unrelated mistakes" vs "Same people wrongly flagged"
+// (tagged "Sketch, not a count"). Right persistent label hides while "About 8 of 10 cases found"
+// is shown, then fades back in after it leaves.
+// =====================================================================
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const fAsking = at("asking for two");
+  const fMisses = at("misses about one");
+  const fBoth = at("both tests");
+  const fSamePeople = at("same people");
+
+  // Start split early enough so "same people wrongly flagged" stands ~5 s
+  const splitStart = Math.min(168, Math.max(150, fBoth - 24));
+  const splitIn = easeInOutCubic(progress(frame, splitStart, 22));
+  const sharedClusterIn = easeOutCubic(progress(frame, splitStart + 6, 32));
+  const sharedPulse = softPulse(frame, fSamePeople - 6, 14, 28, 22);
+
+  // Beat 1 ("There are two catches"): teal floor mat highlights the 8 kept teal (excludes row 4 col 7).
+  const t2TealMat = easeOutCubic(progress(frame, 10, 62));
+
+  // Beat 2 ("asking for two positives misses about one more case"):
+  // Single crisp dashed teal ground ring at the feet of each missed teal person +
+  // bold ground-level teal corridor strictly across empty faded-out sunlit floor tiles.
+  const missedHi =
+    easeOutCubic(progress(frame, fAsking - 4, 24)) * (1 - splitIn);
+  const missedArcDraw = easeInOutCubic(
+    progress(frame, fAsking - 4, Math.max(66, fBoth - fAsking - 20))
+  );
+
+  const lbl8of10Op = fadeIn(frame, 12, 16) * fadeOut(frame, splitStart - 8, 12);
+  // Hide right persistent label while "About 8 of 10 cases found" is shown so two "8 of" labels never overlap in time
+  const persistRightOp = clamp(fadeOut(frame, 0, 10)); // stays hidden for the whole sketch scene; back in s10
+  const lblSplitOp = fadeIn(frame, splitStart, 16);
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer scale={1.07}>
+        <PlateImage src="courtyard_empty.jpg" />
+
+        <CourtyardCrowd
+          opacity={1 - splitIn}
+          gateOpacity={1 - splitIn}
+          forceT2={1}
+          tealBoost={0.75}
+          missedHighlight={missedHi}
+          droppedMissedHighlight={missedHi}
+          showDroppedMissedRing={missedHi > 0.01}
+          t2ClusterOnlyMat={0}
+          missedFloorArcDraw={missedArcDraw}
+        />
+
+        {splitIn > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundColor: `rgba(247, 241, 227, ${0.44 * splitIn})`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </CameraLayer>
+
+      {/* Side-by-side: Unrelated mistakes (left) vs Same people wrongly flagged (right) */}
+      {splitIn > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: splitIn, pointerEvents: "none" }}>
+          <MiniCourtyardPanel
+            x={120}
+            y={345}
+            w={800}
+            h={480}
+            mode="after_t2_unrelated"
+            gridSpec={{ dx: 44, dy: 54, r: 14 }}
+          />
+          <MiniCourtyardPanel
+            x={1000}
+            y={345}
+            w={800}
+            h={480}
+            mode="after_t2_shared"
+            sharedClusterOpacity={sharedClusterIn}
+            sharedGlow={sharedPulse}
+            gridSpec={{ dx: 44, dy: 54, r: 14 }}
+          />
+          <PaperLabel
+            text="Unrelated mistakes"
+            x={520}
+            y={294}
+            fontSize={40}
+            opacity={lblSplitOp}
+          />
+          <PaperLabel
+            text="Same people wrongly flagged"
+            x={1400}
+            y={294}
+            fontSize={40}
+            opacity={lblSplitOp}
+          />
+          <PaperLabel
+            text="Sketch, not a count"
+            x={1400}
+            y={880}
+            fontSize={38}
+            opacity={sharedClusterIn}
+          />
+        </div>
+      ) : null}
+
+      <PaperLabel
+        text="About 8 of 10 cases found"
+        x={960}
+        y={104}
+        fontSize={42}
+        opacity={lbl8of10Op}
+        fixedNumberReason="expected rounded cases caught by both tests"
+      />
+
+      {/* Persistent comparison pair (keeps text items <= 5 in both phases!) */}
+      <PaperLabel
+        text={PERSIST_LEFT_TEXT}
+        x={110}
+        y={204}
+        align="left"
+        fontSize={38}
+        opacity={1 - splitIn}
+        accentDot={PALETTE.amber}
+        fixedNumberReason="persistent first-test comparison label"
+      />
+      <PaperLabel
+        text={PERSIST_RIGHT_TEXT}
+        x={1810}
+        y={204}
+        align="right"
+        fontSize={38}
+        opacity={persistRightOp}
+        accentDot={PALETTE.teal}
+        fixedNumberReason="persistent double-positive comparison label"
+      />
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// s10: Return to the dignified woman inside the clinic colonnade.
+// No light, glow, or screen over her face/skin! Slow gentle push toward the
+// oak table & open right doorway. Closing frame shows BOTH persistent labels
+// side by side, equally large, readable with the sound off.
+// =====================================================================
+const s10: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+
+  const fOnePos = at("one positive");
+  const fTwoLikely = at("Two make it likely");
+  const fDiag = at("diagnostic test");
+
+  const camP = easeInOutCubic(progress(frame, 0, durationInFrames));
+  const camScale = lerp(1.06, 1.10, camP);
+  const camTx = 0;
+
+  // Persistent reveals (Rule 4: nothing grown shrinks, nothing done undoes itself)
+  const slipHi = lerp(
+    0.55 * easeOutCubic(progress(frame, 4, 22)),
+    1.0,
+    easeOutCubic(progress(frame, fOnePos - 6, 22))
+  );
+  const cardHi = easeOutCubic(progress(frame, fTwoLikely - 8, 22));
+  const trayRimDraw = easeInOutCubic(progress(frame, fTwoLikely - 4, 42));
+  const ribbonDraw = easeInOutCubic(progress(frame, fTwoLikely + 2, 36));
+  const doorWarm = easeInOutCubic(progress(frame, fDiag - 10, 44));
+
+  // Code-computed sound-off proportion bars anchored directly beneath each closing label
+  // (exact fractions from COUNTS: 9/109 ≈ 8.3% vs 8/9 ≈ 88.9%, same scale & height, zero extra text).
+  const BAR_W = 468;
+  const BAR_H = 46;
+  const leftTealW = Math.round(BAR_W * (COUNTS.tp1 / COUNTS.pos1));
+  const rightTealW = Math.round(BAR_W * (COUNTS.tp2 / COUNTS.pos2));
+  const leftBarDraw = easeOutCubic(progress(frame, 20, 34));
+  const leftBarDeepen = easeInOutCubic(progress(frame, 88, 34));
+  const rightBarDraw = easeOutCubic(progress(frame, Math.max(168, fTwoLikely - 10), 36));
+
+  const ribbonClipW = 336 * ribbonDraw;
+  const doorSweepY = lerp(42, 786, doorWarm);
+
+  const test2LblOp = fadeIn(frame, fTwoLikely - 6, 16);
+  const diagLblOp = fadeIn(frame, fDiag - 8, 18);
+
+  // Smooth move of the persistent pair into equal prominent closing positions
+  // flanking the woman's head cleanly with sound off!
+  const settleP = easeInOutCubic(progress(frame, Math.max(0, fTwoLikely - 18), 30));
+  const leftLblX = lerp(400, 440, settleP);
+  const rightLblX = lerp(1520, 1480, settleP);
+  const pairY = lerp(196, 190, settleP);
+  const pairSize = Math.round(lerp(38, 42, settleP));
+  const barY = 264;
+
+  // Anchor zoom near top edge (1150, 40) so top plate edge never shows
+  const ox = 1150;
+  const oy = 40;
+  const cardScreenX = ox + (1607 - ox) * camScale + camTx;
+  const cardScreenY = oy + (871 - oy) * camScale;
+
+  // Exact open doorway polygon behind the swung-open glass-pane wooden doors
+  const doorOpeningPath =
+    "M 1446 122 L 1735 42 L 1735 785 L 1660 764 L 1584 772 L 1584 152 Z";
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer scale={camScale} tx={camTx} originX={ox} originY={oy}>
+        <PlateImage src="woman_desk_followup.jpg" />
+
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible", pointerEvents: "none" }}
+        >
+          <defs>
+            <linearGradient id="s10-door-warm" x1="0.2" y1="0" x2="0.8" y2="1">
+              <stop offset="0%" stopColor="#FFF6D8" stopOpacity="0.34" />
+              <stop offset="100%" stopColor="#FFE6A8" stopOpacity="0.14" />
+            </linearGradient>
+            <linearGradient id="s10-ribbon-grad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor={PALETTE.amber} stopOpacity="0.90" />
+              <stop offset="52%" stopColor={PALETTE.amberBright} stopOpacity="0.88" />
+              <stop offset="100%" stopColor={PALETTE.blue} stopOpacity="0.92" />
+            </linearGradient>
+            <clipPath id="s10-door-clip">
+              <rect x={1440} y={40} width={305} height={Math.max(0, doorSweepY - 40)} />
+            </clipPath>
+            <clipPath id="s10-ribbon-clip">
+              <rect x={1288} y={840} width={ribbonClipW} height={150} />
+            </clipPath>
+          </defs>
+
+          {/* Soft warm daylight strictly inside the open clinic doorway (never over the woman!) */}
+          {doorWarm > 0.01 ? (
+            <g clipPath="url(#s10-door-clip)">
+              <path d={doorOpeningPath} fill="url(#s10-door-warm)" opacity={doorWarm} />
+            </g>
+          ) : null}
+
+          {/* Clean amber outline fitted tightly to the visible edges of the folded amber slip */}
+          {slipHi > 0.01 ? (
+            <g
+              fill="none"
+              stroke={PALETTE.amber}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={slipHi}
+            >
+              <path d="M 1138 899 L 1230 884" />
+              <path d="M 1255 899 L 1290 926 L 1156 948 L 1131 923" />
+            </g>
+          ) : null}
+
+          {/* Crisp pale-blue rim sweeping around the painted ceramic tray holding Test 2 */}
+          {trayRimDraw > 0.01 ? (
+            <ellipse
+              cx={1570}
+              cy={877}
+              rx={169}
+              ry={66}
+              fill="none"
+              stroke={PALETTE.blue}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - trayRimDraw}
+              opacity={0.92}
+            />
+          ) : null}
+
+          {/* Amber-to-blue curved ribbon linking Test 1 slip to Test 2 card */}
+          {ribbonClipW > 2 ? (
+            <g clipPath="url(#s10-ribbon-clip)">
+              <path
+                d="M 1292 914 C 1380 926, 1465 936, 1582 908 L 1578 895 L 1618 903 L 1588 929 L 1585 919 C 1462 949, 1378 939, 1292 930 Z"
+                fill="url(#s10-ribbon-grad)"
+                stroke="rgba(31, 36, 40, 0.30)"
+                strokeWidth={1.8}
+                strokeLinejoin="round"
+              />
+            </g>
+          ) : null}
+
+          {/* Crisp pale-blue outline hugging the exact painted corners of the follow-up card */}
+          {cardHi > 0.01 ? (
+            <polygon
+              points="1535,885 1567,843 1686,855 1654,900"
+              fill={trayRimDraw > 0.01 ? `rgba(107, 163, 199, ${0.18 * trayRimDraw})` : "none"}
+              stroke={PALETTE.blue}
+              strokeWidth={4.5}
+              strokeLinejoin="round"
+              opacity={cardHi * 0.95}
+            />
+          ) : null}
+        </svg>
+      </CameraLayer>
+
+      {/* Pure color-key proportion bars (teal = has condition, sand = no condition, amber rim = positive)
+          anchored directly beneath the closing labels, strictly clear of people and doorway text. */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <clipPath id="s10-left-bar-clip">
+            <rect
+              x={leftLblX - BAR_W / 2 - 4}
+              y={barY - 4}
+              width={(BAR_W + 8) * leftBarDraw}
+              height={BAR_H + 8}
+            />
+          </clipPath>
+          <clipPath id="s10-left-bar-shape">
+            <rect x={leftLblX - BAR_W / 2} y={barY} width={BAR_W} height={BAR_H} rx={10} />
+          </clipPath>
+          <clipPath id="s10-right-bar-clip">
+            <rect
+              x={rightLblX - BAR_W / 2 - 4}
+              y={barY - 4}
+              width={(BAR_W + 8) * rightBarDraw}
+              height={BAR_H + 8}
+            />
+          </clipPath>
+          <clipPath id="s10-right-bar-shape">
+            <rect x={rightLblX - BAR_W / 2} y={barY} width={BAR_W} height={BAR_H} rx={10} />
+          </clipPath>
+        </defs>
+
+        {/* Left bar: 9 of 109 (~8% teal, ~92% sand) */}
+        {leftBarDraw > 0.01 ? (
+          <g clipPath="url(#s10-left-bar-clip)">
+            <g clipPath="url(#s10-left-bar-shape)">
+              <rect
+                x={leftLblX - BAR_W / 2}
+                y={barY}
+                width={BAR_W}
+                height={BAR_H}
+                fill="#F3E8D1"
+              />
+              {leftBarDeepen > 0.01 ? (
+                <rect
+                  x={leftLblX - BAR_W / 2 + leftTealW}
+                  y={barY}
+                  width={BAR_W - leftTealW}
+                  height={BAR_H}
+                  fill="#CBB082"
+                  opacity={leftBarDeepen}
+                />
+              ) : null}
+              <rect
+                x={leftLblX - BAR_W / 2}
+                y={barY}
+                width={leftTealW * Math.max(0.25, leftBarDeepen)}
+                height={BAR_H}
+                fill={PALETTE.teal}
+              />
+            </g>
+            <rect
+              x={leftLblX - BAR_W / 2}
+              y={barY}
+              width={BAR_W}
+              height={BAR_H}
+              rx={10}
+              fill="none"
+              stroke={PALETTE.amber}
+              strokeWidth={4.5}
+            />
+          </g>
+        ) : null}
+
+        {/* Right bar: 8 of 9 (~89% teal, ~11% sand) */}
+        {rightBarDraw > 0.01 ? (
+          <g clipPath="url(#s10-right-bar-clip)">
+            <g clipPath="url(#s10-right-bar-shape)">
+              <rect
+                x={rightLblX - BAR_W / 2}
+                y={barY}
+                width={BAR_W}
+                height={BAR_H}
+                fill="#CBB082"
+              />
+              <rect
+                x={rightLblX - BAR_W / 2}
+                y={barY}
+                width={rightTealW}
+                height={BAR_H}
+                fill={PALETTE.teal}
+              />
+            </g>
+            <rect
+              x={rightLblX - BAR_W / 2}
+              y={barY}
+              width={BAR_W}
+              height={BAR_H}
+              rx={10}
+              fill="none"
+              stroke={PALETTE.amber}
+              strokeWidth={4.5}
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Sound-off closing pair: equally large, side by side, clear of head and Hex mark */}
+      <PaperLabel
+        text={PERSIST_LEFT_TEXT}
+        x={leftLblX}
+        y={pairY}
+        fontSize={pairSize}
+        maxWidth={470}
+        opacity={1}
+        accentDot={PALETTE.amber}
+        fixedNumberReason="closing sound-off comparison label"
+      />
+      <PaperLabel
+        text={PERSIST_RIGHT_TEXT}
+        x={rightLblX}
+        y={pairY}
+        fontSize={pairSize}
+        maxWidth={470}
+        opacity={1}
+        accentDot={PALETTE.teal}
+        fixedNumberReason="closing sound-off comparison label"
+      />
+
+      {/* Diagnostic testing label in quiet open doorway below right closing label */}
+      <PaperLabel
+        text="Diagnostic testing checks whether she has it"
+        x={1545}
+        y={516}
+        fontSize={38}
+        maxWidth={440}
+        opacity={diagLblOp}
+      />
+
+      {/* Leader line + Test 2 cream paper tag in quiet doorway margin above ceramic tray */}
+      <LeaderLine
+        x1={1648}
+        y1={752}
+        x2={cardScreenX}
+        y2={cardScreenY - 12}
+        color={PALETTE.blueDeep}
+        strokeWidth={3}
+        opacity={test2LblOp}
+      />
+      <PaperLabel
+        text="Test 2"
+        x={1648}
+        y={720}
+        fontSize={44}
+        opacity={test2LblOp}
+        fixedNumberReason="test number label on follow-up card"
+      />
+    </SceneFrame>
+  );
+};
+
+// =====================================================================
+// s12_end_card: Shared STEMhop brand end card (3.9 s silent)
+// =====================================================================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s07_filter,
+  s08,
+  s09,
+  s10,
+  s12_end_card,
+};
