@@ -1,0 +1,2946 @@
+// ===== coins.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, lerp } from "../../engine/src";
+
+// ============================================================================
+// Palette — STRICT one color, one meaning across the whole film
+// ============================================================================
+export const PAL = {
+  // Teal ring: shirt-factory labor ONLY (nothing else is ever teal)
+  teal: "#0F9D96",
+  tealDark: "#0A6E69",
+  tealBright: "#18B4AB",
+  tealSoft: "rgba(15, 157, 150, 0.16)",
+  tealWedgeFill: "rgba(15, 157, 150, 0.34)",
+  // Plain gold: a dollar of the shirt's price
+  goldHi: "#FDE387",
+  goldMid: "#D89D25",
+  goldLo: "#9A670E",
+  goldRim: "#5E3D07",
+  goldDash: "#A87012",
+  goldRule: "rgba(104, 66, 8, 0.28)",
+  // Plain copper: a cent of any other cost
+  copHi: "#E59E6E",
+  copMid: "#BA6939",
+  copLo: "#7D3E1C",
+  copRim: "#4D240E",
+  copDimHi: "#C7A78D",
+  copDimMid: "#9B7B62",
+  copDimLo: "#745842",
+  // Cream paper tag labels & ink
+  paper: "#FBF4E4",
+  paperBorder: "#9E845C",
+  ink: "#261E14",
+  inkSoft: "#4E3F2E",
+  // Shirt seam highlight (ivory-gold, NEVER teal)
+  seam: "#FFF3C4",
+  seamStroke: "#C99326",
+} as const;
+
+export const LABEL_FONT =
+  "'Avenir Next', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif";
+export const SERIF_FONT = "Georgia, 'Times New Roman', serif";
+
+// Shared grid geometry for the two 10x10 penny blocks (s06..s09_move)
+// and the seven 10x10 solid gold dollar squares (s09_move).
+// Locked pixel-for-pixel so Block 1 & its 16 teal-ringed pennies NEVER move!
+export const BLOCK_SIZE = 360;
+export const BLOCK_PAD = 10;
+export const PENNY_PITCH = 34; // 10 * 34 = 340 + 2*10 = 360
+export const PENNY_R = 13.5; // diameter 27, 7px clear gap between pennies
+export const BLOCK_GAP_X = 40;
+export const BLOCK_GAP_Y = 36;
+export const GRID_X0 = 180; // 4*360 + 3*40 = 1560 -> x=180..1740 (safe 96..1824)
+export const GRID_Y0 = 224; // 2*360 + 36 = 756 -> y=224..980 (safe 54..1026)
+
+export function slotOrigin(col: number, row: number): { x: number; y: number } {
+  return {
+    x: GRID_X0 + col * (BLOCK_SIZE + BLOCK_GAP_X),
+    y: GRID_Y0 + row * (BLOCK_SIZE + BLOCK_GAP_Y),
+  };
+}
+
+// Block 1 = (col 1, row 0), Block 2 = (col 2, row 0) -> centered in s06..s08!
+export const BLOCK1 = slotOrigin(1, 0); // x=580..940, y=224..584
+export const BLOCK2 = slotOrigin(2, 0); // x=980..1340, y=224..584
+
+// The 7 surrounding gold square slots for s09_move (exact same size!)
+export const GOLD_SQUARE_SLOTS: { x: number; y: number; col: number; row: number }[] = [
+  { ...slotOrigin(2, 0), col: 2, row: 0 }, // replaces Block 2 right next to Block 1
+  { ...slotOrigin(3, 0), col: 3, row: 0 },
+  { ...slotOrigin(0, 1), col: 0, row: 1 },
+  { ...slotOrigin(1, 1), col: 1, row: 1 },
+  { ...slotOrigin(2, 1), col: 2, row: 1 },
+  { ...slotOrigin(3, 1), col: 3, row: 1 },
+  { ...slotOrigin(0, 0), col: 0, row: 0 },
+];
+
+export function pennyCenterInBlock(blockX: number, blockY: number, index: number): { x: number; y: number } {
+  const row = Math.floor(index / 10);
+  const col = index % 10;
+  return {
+    x: blockX + BLOCK_PAD + PENNY_PITCH * (col + 0.5),
+    y: blockY + BLOCK_PAD + PENNY_PITCH * (row + 0.5),
+  };
+}
+
+// 24 trim pennies beside painted white buttons on table.jpg (8 cols x 3 rows)
+export function trimPennyPos(i: number): { x: number; y: number } {
+  const col = i % 8;
+  const row = Math.floor(i / 8);
+  return {
+    x: 1018 + col * 38,
+    y: 86 + row * 38,
+  };
+}
+
+// ============================================================================
+// Camera-safe painted plate wrapper (always scale >= 1.07, edges never show)
+// ============================================================================
+export const PaintedPlate: React.FC<{
+  src: string;
+  scale?: number;
+  /** Focus point in normalized 0..1 plate coords that tries to stay centered */
+  focusX?: number;
+  focusY?: number;
+  /** Extra clamped offset in px */
+  opacity?: number;
+  objectPosition?: string;
+  style?: React.CSSProperties;
+}> = ({ src, scale = 1.07, focusX = 0.5, focusY = 0.5, opacity = 1, style }) => {
+  const s = Math.max(1.07, scale);
+  // Maximum safe translation in px so no edge of the 1920x1080 plate ever enters viewport
+  const maxTx = ((s - 1) * 1920) / 2;
+  const maxTy = ((s - 1) * 1080) / 2;
+  const desiredTx = (0.5 - focusX) * 1920 * s;
+  const desiredTy = (0.5 - focusY) * 1080 * s;
+  const tx = clamp(desiredTx, -maxTx, maxTx);
+  const ty = clamp(desiredTy, -maxTy, maxTy);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        ...style,
+      }}
+    >
+      <Img
+        src={src}
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+          transformOrigin: "50% 50%",
+          transform: `translate(${tx}px, ${ty}px) scale(${s})`,
+        }}
+      />
+    </div>
+  );
+};
+
+// ============================================================================
+// Shared SVG Defs for coins, pennies, gold squares, and shadows
+// ============================================================================
+export const CoinDefs: React.FC = () => (
+  <defs>
+    <radialGradient id="coin-gold" cx="35%" cy="32%" r="70%">
+      <stop offset="0%" stopColor={PAL.goldHi} />
+      <stop offset="55%" stopColor={PAL.goldMid} />
+      <stop offset="100%" stopColor={PAL.goldLo} />
+    </radialGradient>
+    <radialGradient id="coin-gold-dim" cx="35%" cy="32%" r="70%">
+      <stop offset="0%" stopColor="#E6D5A1" />
+      <stop offset="60%" stopColor="#C7A65E" />
+      <stop offset="100%" stopColor="#9C7F44" />
+    </radialGradient>
+    <radialGradient id="coin-copper" cx="35%" cy="30%" r="72%">
+      <stop offset="0%" stopColor={PAL.copHi} />
+      <stop offset="52%" stopColor={PAL.copMid} />
+      <stop offset="100%" stopColor={PAL.copLo} />
+    </radialGradient>
+    <radialGradient id="coin-copper-dim" cx="35%" cy="30%" r="72%">
+      <stop offset="0%" stopColor={PAL.copDimHi} />
+      <stop offset="55%" stopColor={PAL.copDimMid} />
+      <stop offset="100%" stopColor={PAL.copDimLo} />
+    </radialGradient>
+    <linearGradient id="gold-square-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stopColor="#F9DC78" />
+      <stop offset="48%" stopColor="#E4AF38" />
+      <stop offset="100%" stopColor="#C58B19" />
+    </linearGradient>
+    <radialGradient id="mist-veil" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stopColor="rgba(251, 244, 228, 0.72)" />
+      <stop offset="62%" stopColor="rgba(251, 244, 228, 0.50)" />
+      <stop offset="100%" stopColor="rgba(251, 244, 228, 0.0)" />
+    </radialGradient>
+    <filter id="coin-shadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" floodColor="#2A1C0B" floodOpacity="0.34" />
+    </filter>
+    <filter id="soft-shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" floodColor="#1E160D" floodOpacity="0.24" />
+    </filter>
+  </defs>
+);
+
+// ============================================================================
+// Plain Gold Dollar Coin
+// ============================================================================
+export const GoldCoin: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  opacity?: number;
+  scale?: number;
+  dim?: boolean;
+  countedName?: string;
+  showDollarMark?: boolean;
+}> = ({
+  cx,
+  cy,
+  r = 36,
+  opacity = 1,
+  scale = 1,
+  dim = false,
+  countedName,
+  showDollarMark = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g
+      data-counted={countedName}
+      opacity={opacity}
+      transform={`translate(${cx} ${cy}) scale(${scale})`}
+      filter="url(#coin-shadow)"
+    >
+      <circle r={r} fill={dim ? "url(#coin-gold-dim)" : "url(#coin-gold)"} stroke={PAL.goldRim} strokeWidth={Math.max(2, r * 0.08)} />
+      <circle r={r * 0.78} fill="none" stroke={PAL.goldRim} strokeWidth={Math.max(1.2, r * 0.04)} strokeOpacity={0.38} />
+      <ellipse cx={-r * 0.22} cy={-r * 0.26} rx={r * 0.34} ry={r * 0.18} fill="#FFF7D1" opacity={dim ? 0.2 : 0.42} />
+      {showDollarMark ? (
+        <text
+          x={0}
+          y={r * 0.31}
+          textAnchor="middle"
+          fontFamily={SERIF_FONT}
+          fontWeight={700}
+          fontSize={r * 0.88}
+          fill={PAL.goldRim}
+          opacity={0.72}
+          data-background="true"
+        >
+          $
+        </text>
+      ) : null}
+    </g>
+  );
+};
+
+// ============================================================================
+// Plain Copper Penny (optional teal ring = shirt-factory labor ONLY)
+// ============================================================================
+export const CopperPenny: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  opacity?: number;
+  dim?: boolean;
+  tealRing?: number; // 0..1 ring visibility
+  countedName?: string;
+}> = ({
+  cx,
+  cy,
+  r = PENNY_R,
+  opacity = 1,
+  dim = false,
+  tealRing = 0,
+  countedName,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g data-counted={countedName} opacity={opacity} transform={`translate(${cx} ${cy})`}>
+      {tealRing > 0.01 ? (
+        <circle
+          r={r + 3.2}
+          fill="none"
+          stroke={PAL.teal}
+          strokeWidth={4.2}
+          opacity={tealRing}
+        />
+      ) : null}
+      <circle
+        r={r}
+        fill={dim ? "url(#coin-copper-dim)" : "url(#coin-copper)"}
+        stroke={dim ? "#6B523E" : PAL.copRim}
+        strokeWidth={1.6}
+      />
+      <circle
+        r={r * 0.72}
+        fill="none"
+        stroke={PAL.copRim}
+        strokeWidth={1}
+        strokeOpacity={dim ? 0.2 : 0.34}
+      />
+      <ellipse
+        cx={-r * 0.22}
+        cy={-r * 0.24}
+        rx={r * 0.3}
+        ry={r * 0.16}
+        fill="#FCE0C8"
+        opacity={dim ? 0.18 : 0.36}
+      />
+    </g>
+  );
+};
+
+// ============================================================================
+// Broken Gold Outline for a 10x10 penny block (1 dollar)
+// ============================================================================
+export const BrokenGoldSquare: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  opacity?: number;
+  dashProgress?: number;
+  fillOpacity?: number;
+}> = ({ x, y, size = BLOCK_SIZE, opacity = 1, dashProgress = 1, fillOpacity = 0.22 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <rect
+        x={x + 2}
+        y={y + 2}
+        width={size - 4}
+        height={size - 4}
+        rx={12}
+        fill={fillOpacity > 0.001 ? `rgba(251, 244, 228, ${fillOpacity})` : "none"}
+        stroke={PAL.goldDash}
+        strokeWidth={4}
+        strokeDasharray="16 10"
+        opacity={clamp(dashProgress)}
+      />
+    </g>
+  );
+};
+
+// ============================================================================
+// Solid Gold 10x10 Dollar Square (faintly ruled into 100 penny spaces)
+// ============================================================================
+export const GoldDollarSquare: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  opacity?: number;
+  countedName?: string;
+}> = ({ x, y, size = BLOCK_SIZE, opacity = 1, countedName }) => {
+  if (opacity <= 0.01) return null;
+  const inner = size - BLOCK_PAD * 2;
+  const step = inner / 10;
+  return (
+    <g data-counted={countedName} opacity={opacity} filter="url(#soft-shadow)">
+      <rect
+        x={x + 2}
+        y={y + 2}
+        width={size - 4}
+        height={size - 4}
+        rx={12}
+        fill="url(#gold-square-grad)"
+        stroke={PAL.goldRim}
+        strokeWidth={3.5}
+      />
+      {/* Faint 10x10 grid ruling 100 penny spaces */}
+      <g stroke={PAL.goldRule} strokeWidth={1.3}>
+        {Array.from({ length: 9 }, (_, i) => {
+          const p = BLOCK_PAD + (i + 1) * step;
+          return (
+            <React.Fragment key={i}>
+              <line x1={x + p} y1={y + BLOCK_PAD} x2={x + p} y2={y + size - BLOCK_PAD} />
+              <line x1={x + BLOCK_PAD} y1={y + p} x2={x + size - BLOCK_PAD} y2={y + p} />
+            </React.Fragment>
+          );
+        })}
+      </g>
+      <rect
+        x={x + BLOCK_PAD}
+        y={y + BLOCK_PAD}
+        width={inner}
+        height={inner}
+        rx={3}
+        fill="none"
+        stroke={PAL.goldRim}
+        strokeWidth={1.4}
+        strokeOpacity={0.34}
+      />
+    </g>
+  );
+};
+
+// ============================================================================
+// Dashed Gold Coin Outline (4px dashed line, no fill)
+// ============================================================================
+export const DashedGoldOutline: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  opacity?: number;
+  strokeWidth?: number;
+  wedgeFraction?: number; // 0..1 dashed-teal wedge (s12 ONLY!)
+  wedgeOpacity?: number;
+  wedgeFill?: string;
+  wedgeStrokeWidth?: number;
+}> = ({
+  cx,
+  cy,
+  r,
+  opacity = 1,
+  strokeWidth = 4,
+  wedgeFraction = 0,
+  wedgeOpacity = 0,
+  wedgeFill = PAL.tealSoft,
+  wedgeStrokeWidth = 3.5,
+}) => {
+  if (opacity <= 0.01) return null;
+  // Wedge path starting at 12 o'clock going clockwise
+  const angle = wedgeFraction * Math.PI * 2;
+  const ex = Math.sin(angle) * (r - 3);
+  const ey = -Math.cos(angle) * (r - 3);
+  const large = angle > Math.PI ? 1 : 0;
+  const wedgeD = `M 0 0 L 0 ${-(r - 3)} A ${r - 3} ${r - 3} 0 ${large} 1 ${ex.toFixed(2)} ${ey.toFixed(2)} Z`;
+
+  return (
+    <g opacity={opacity} transform={`translate(${cx} ${cy})`}>
+      <circle
+        r={r}
+        fill="none"
+        stroke={PAL.goldDash}
+        strokeWidth={strokeWidth}
+        strokeDasharray="10 7"
+      />
+      {wedgeFraction > 0.005 && wedgeOpacity > 0.01 ? (
+        <path
+          d={wedgeD}
+          fill={wedgeFill}
+          stroke={PAL.tealDark}
+          strokeWidth={wedgeStrokeWidth}
+          strokeDasharray="7 5"
+          strokeLinejoin="round"
+          opacity={wedgeOpacity}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// ============================================================================
+// Dashed Teal Coin Outline (4.5px dark teal dashed line, no fill — s12 labor doubled)
+// ============================================================================
+export const DashedTealOutline: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  opacity?: number;
+  strokeWidth?: number;
+  countedName?: string;
+}> = ({ cx, cy, r = 15, opacity = 1, strokeWidth = 4.5, countedName }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g data-counted={countedName} opacity={opacity} transform={`translate(${cx} ${cy})`}>
+      <circle
+        r={r}
+        fill="none"
+        stroke={PAL.tealDark}
+        strokeWidth={strokeWidth}
+        strokeDasharray="8 5"
+      />
+    </g>
+  );
+};
+
+// ============================================================================
+// Cream paper tag label (dark ink, soft corners, always >= 46px by default)
+// ============================================================================
+export const CreamLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  maxWidth?: number;
+  align?: "left" | "center" | "right";
+  fixedNumberReason?: string;
+  weight?: number;
+  paddingX?: number;
+  paddingY?: number;
+  style?: React.CSSProperties;
+}> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  maxWidth,
+  align = "left",
+  fixedNumberReason,
+  weight = 650,
+  paddingX = 22,
+  paddingY = 10,
+  style,
+}) => {
+  if (opacity <= 0.01) return null;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${translateX})`,
+        opacity,
+        backgroundColor: PAL.paper,
+        border: `2.5px solid ${PAL.paperBorder}`,
+        borderRadius: 12,
+        padding: `${paddingY}px ${paddingX}px`,
+        boxShadow: "0 4px 14px rgba(30, 22, 12, 0.22)",
+        color: PAL.ink,
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight: weight,
+        lineHeight: 1.12,
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+        maxWidth,
+        textAlign: align === "center" ? "center" : "left",
+        pointerEvents: "none",
+        ...style,
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ============================================================================
+// Subtle leader line + dot (clear of letters and faces)
+// ============================================================================
+export const Leader: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity?: number;
+  color?: string;
+}> = ({ x1, y1, x2, y2, opacity = 1, color = PAL.ink }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={3} strokeLinecap="round" />
+      <circle cx={x2} cy={y2} r={6.5} fill={PAL.paper} stroke={color} strokeWidth={3} />
+    </g>
+  );
+};
+
+// ============================================================================
+// Smooth camera ease helper
+// ============================================================================
+export function camLerp(a: number, b: number, t: number): number {
+  return lerp(a, b, easeInOutCubic(clamp(t)));
+}
+
+// ===== data.ts =====
+import rawCost from "./shirt_cost.json";
+import pennyCounts from "./counts.json";
+
+const roundCents = (dollars: number): number => Math.round(dollars * 100);
+const toDollars = (cents: number): number => cents / 100;
+
+function assertEq(actual: number, expected: number, msg: string): void {
+  if (actual !== expected) {
+    throw new Error(`shirt_cost assertion failed: ${msg} (got ${actual}, expected ${expected})`);
+  }
+}
+
+// Exact cents from Table 3, page 142
+const laborCents = roundCents(rawCost.labor);
+const trimCents = roundCents(rawCost.trim);
+const fabricCents = roundCents(rawCost.fabric);
+const otherCents = roundCents(rawCost.other);
+const portCents = roundCents(rawCost.portPrice);
+const freightCents = roundCents(rawCost.dutyAndFreight);
+const landedCents = roundCents(rawCost.landedPrice);
+const markupCents = roundCents(rawCost.retailMarkup);
+const storeCents = roundCents(rawCost.storePrice);
+
+assertEq(laborCents + trimCents + fabricCents + otherCents, portCents, "parts sum to port price $5.03");
+assertEq(portCents + freightCents, landedCents, "port + duty/freight sum to landed price $6.04");
+assertEq(landedCents + markupCents, storeCents, "landed + retail markup sum to store price $13.00");
+
+// Rounded on-screen display quantities (computed from Table 3, never hard-typed)
+const priceCoins = Math.round(toDollars(storeCents));
+const markupCoins = Math.round(toDollars(markupCents));
+const freightCoins = Math.round(toDollars(freightCents));
+const portCoins = Math.round(toDollars(portCents));
+const clothCoins = Math.round(toDollars(fabricCents));
+const leftCoins = Math.round(toDollars(portCents - fabricCents));
+const perDollarBlock = pennyCounts.per_dollar_block;
+const dollarBlocks = pennyCounts.dollar_blocks;
+const leftPennies = pennyCounts.total;
+const laborPennies = pennyCounts.labor;
+const trimPennies = pennyCounts.trim_and_buttons;
+// Rounded display of $1.61 matching page 141 so 16 + 24 + 160 = 200 (no spare penny)
+const otherPennies = pennyCounts.other;
+
+assertEq(leftCoins, dollarBlocks, "two remaining dollars = 2 penny blocks");
+assertEq(perDollarBlock * dollarBlocks, leftPennies, "2 blocks * 100 pennies = 200 pennies");
+assertEq(leftPennies, 200, "two dollars total must be exactly 200 pennies");
+assertEq(laborPennies, laborCents, "counts.json labor matches Table 3");
+assertEq(trimPennies, trimCents, "counts.json trim matches Table 3");
+assertEq(markupCoins + freightCoins + portCoins, priceCoins, "7 + 1 + 5 = 13 coins");
+assertEq(clothCoins + leftCoins, portCoins, "3 + 2 = 5 port coins");
+assertEq(markupCoins + freightCoins + clothCoins + leftCoins, priceCoins, "7 + 1 + 3 + 2 = 13 coins");
+assertEq(laborPennies + trimPennies + otherPennies, leftPennies, "16 + 24 + 160 = 200 pennies");
+assertEq(
+  pennyCounts.shots.s06.block1 + pennyCounts.shots.s06.block2,
+  200,
+  "s06 penny counts sum to 200"
+);
+assertEq(
+  pennyCounts.shots.s07_hold.block1 + pennyCounts.shots.s07_hold.block2,
+  200,
+  "s07_hold penny counts sum to 200"
+);
+assertEq(
+  pennyCounts.shots.s08.labor +
+    pennyCounts.shots.s08.trim_and_buttons +
+    pennyCounts.shots.s08.other_block1 +
+    pennyCounts.shots.s08.other_block2,
+  200,
+  "s08 penny counts sum to 200"
+);
+assertEq(
+  pennyCounts.shots.s09_move.labor_anchored +
+    pennyCounts.shots.s09_move.trim_fading +
+    pennyCounts.shots.s09_move.other_block1_fading +
+    pennyCounts.shots.s09_move.other_block2_fading,
+  200,
+  "s09_move starting penny counts sum to 200"
+);
+assertEq(
+  pennyCounts.shots.s13.labor +
+    pennyCounts.shots.s13.trim_and_buttons +
+    pennyCounts.shots.s13.other,
+  200,
+  "s13 closing row penny counts sum to 200"
+);
+
+// Arithmetic sum for s12 (not data, not a forecast)
+const doubledLaborPennies = laborPennies * 2;
+const doubledStorePriceCents = storeCents + laborPennies;
+assertEq(doubledLaborPennies, 32, "doubled labor is 32 cents");
+assertEq(doubledStorePriceCents, 1316, "sum is $13.16");
+
+export const COST = {
+  exact: rawCost,
+  priceCoins,
+  markupCoins,
+  freightCoins,
+  portCoins,
+  clothCoins,
+  leftCoins,
+  perDollarBlock,
+  dollarBlocks,
+  leftPennies,
+  laborPennies,
+  trimPennies,
+  otherPennies,
+  pennyCounts,
+  doubledLaborPennies,
+  doubledStorePriceCents,
+  formatDollars(cents: number): string {
+    return `$${(cents / 100).toFixed(2)}`;
+  },
+} as const;
+
+export function assertCount(actual: number, expected: number, label: string): void {
+  if (actual !== expected) {
+    throw new Error(`Count mismatch for ${label}: drew ${actual}, expected ${expected}`);
+  }
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  type SceneMap,
+  useScene,
+} from "../../engine/src";
+import {
+  BLOCK1,
+  BLOCK2,
+  BLOCK_SIZE,
+  BrokenGoldSquare,
+  camLerp,
+  CoinDefs,
+  CopperPenny,
+  CreamLabel,
+  DashedGoldOutline,
+  DashedTealOutline,
+  GOLD_SQUARE_SLOTS,
+  GoldCoin,
+  GoldDollarSquare,
+  LABEL_FONT,
+  Leader,
+  PaintedPlate,
+  PAL,
+  PENNY_R,
+  pennyCenterInBlock,
+  SERIF_FONT,
+  trimPennyPos,
+} from "./coins";
+import { assertCount, COST } from "./data";
+
+// Shared plate transform helper matching PaintedPlate so overlays lock to artwork
+function plateToScreen(
+  px: number,
+  py: number,
+  scale: number,
+  focusX = 0.5,
+  focusY = 0.5
+): { x: number; y: number } {
+  const s = Math.max(1.07, scale);
+  const maxTx = ((s - 1) * 1920) / 2;
+  const maxTy = ((s - 1) * 1080) / 2;
+  const tx = clamp((0.5 - focusX) * 1920 * s, -maxTx, maxTx);
+  const ty = clamp((0.5 - focusY) * 1080 * s, -maxTy, maxTy);
+  return {
+    x: 960 + (px - 960) * s + tx,
+    y: 540 + (py - 540) * s + ty,
+  };
+}
+
+// Consistent horizontal gold coin row positions (s02, s03)
+// Shifted slightly left so "$13" sits cleanly at the end of the row once all 13 arrive.
+const S02_ROW_Y = 900;
+const S02_COIN_R = 38;
+function s02CoinX(i: number): number {
+  return 152 + i * 115; // 0..12 => x=152..1532 (gap 39px, room on right for "$13")
+}
+
+// Shared table camera for s06..s08 (zoomT=1 => 1.35x framed on the two penny blocks;
+// zoomT=0 => exact 1.0x unzoomed s09_move identity).
+function tableCamParams(zoomT: number) {
+  const z = lerp(1.0, 1.35, zoomT);
+  const wx = 960;
+  const wy = lerp(540, 390, zoomT);
+  const sx = 960;
+  const sy = lerp(540, 516, zoomT);
+  const tx = sx - wx * z;
+  const ty = sy - wy * z;
+  return {
+    z,
+    tx,
+    ty,
+    transform: `translate(${tx}px, ${ty}px) scale(${z})`,
+    toScreen: (x: number, y: number) => ({ x: x * z + tx, y: y * z + ty }),
+  };
+}
+
+// s03 markup cluster (7 coins in store side on the wooden counter / quiet zone)
+function s03MarkupPos(i: number): { x: number; y: number } {
+  return {
+    x: 1090 + i * 102, // 0..6 => x=1090..1702
+    y: 830,
+  };
+}
+
+// s04 / s05 port & cutting sky row positions (up to 6 coins)
+function portCoinPos(i: number): { x: number; y: number } {
+  return {
+    x: 185 + i * 112, // 0..5 => x=185..745
+    y: 188,
+  };
+}
+
+// s05 cutting cloth bolts coins (3 gold coins)
+function clothCoinPos(i: number): { x: number; y: number } {
+  return {
+    x: 190 + i * 118, // 0..2 => x=190..426
+    y: 835,
+  };
+}
+
+// SVG wrapper occupying full 1920x1080 stage
+const FullSvg: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <svg
+    width={1920}
+    height={1080}
+    viewBox="0 0 1920 1080"
+    style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+  >
+    <CoinDefs />
+    {children}
+  </svg>
+);
+
+const Stage: React.FC<{ children: React.ReactNode; bg?: string }> = ({
+  children,
+  bg = "#E9DFCC",
+}) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: bg, overflow: "hidden" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+// Shirt seam paths in native shop.jpg (1920x1080) coordinates
+const SHIRT_SEAMS: string[] = [
+  // Left & right shoulder seams
+  "M 308 264 L 420 228",
+  "M 605 224 L 714 260",
+  // Collar edge
+  "M 432 238 Q 515 322 595 232",
+  // Center front placket
+  "M 510 322 L 512 978",
+  // Left pocket
+  "M 594 452 L 692 454 L 690 562 L 642 586 L 594 562 Z",
+  // Outer sleeve edges
+  "M 275 300 Q 220 600 185 920",
+  "M 744 294 Q 795 595 836 916",
+  // Curved bottom hem
+  "M 316 974 Q 515 1028 712 972",
+];
+
+// ============================================================================
+// s01 — Hook: factory woman, back to shop shirt with lit seams and "$13"
+// ============================================================================
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fSewing = at("sewing"); // ~0.82s
+  const fFamily = at("family"); // ~3.92s
+  const fShirtSells = at("shirt sells"); // ~6.14s
+  const fSellsFor = at("sells for"); // ~6.66s
+  const fHowMuch = at("How much"); // ~8.36s
+
+  // Start on shop briefly, fade into factory immediately on "Picture" (frame 0..16),
+  // then return to shop on "shirt sells"
+  const toFactory = fadeIn(frame, 0, 14);
+  const backToShop = fadeIn(frame, fShirtSells - 8, 18);
+  const factoryOpacity = clamp(toFactory * (1 - backToShop));
+  const shopOpacity = clamp(1 - factoryOpacity);
+
+  // Camera inside factory: start close on woman sewing, pull back smoothly on "family"
+  const pullP = progress(frame, fFamily - 6, 62);
+  const facScale = camLerp(1.48, 1.09, pullP);
+  const facFX = camLerp(0.37, 0.5, pullP);
+  const facFY = camLerp(0.62, 0.5, pullP);
+
+  // Camera inside shop: slight warm push-in after returning
+  const shopPush = progress(frame, fHowMuch - 4, 70);
+  const shopScale = camLerp(1.08, 1.15, shopPush);
+  const shopFX = camLerp(0.5, 0.34, shopPush);
+  const shopFY = camLerp(0.5, 0.49, shopPush);
+
+  // Transform matching shop.jpg so seams lock tightly
+  const s = Math.max(1.07, shopScale);
+  const maxTx = ((s - 1) * 1920) / 2;
+  const maxTy = ((s - 1) * 1080) / 2;
+  const tx = clamp((0.5 - shopFX) * 1920 * s, -maxTx, maxTx);
+  const ty = clamp((0.5 - shopFY) * 1080 * s, -maxTy, maxTy);
+
+  const tagScreen = plateToScreen(501, 512, shopScale, shopFX, shopFY);
+
+  // Labels (exact script.json labels only!)
+  const anExampleOp = fadeWindow(frame, fSewing, fShirtSells - 10, 12, 12);
+  const priceLabelOp = fadeIn(frame, fSellsFor + 4, 14) * backToShop;
+
+  return (
+    <Stage>
+      <PaintedPlate
+        src={mediaSrc("shop.jpg")}
+        scale={shopScale}
+        focusX={shopFX}
+        focusY={shopFY}
+        opacity={shopOpacity}
+      />
+      <PaintedPlate
+        src={mediaSrc("factory.jpg")}
+        scale={facScale}
+        focusX={facFX}
+        focusY={facFY}
+        opacity={factoryOpacity}
+      />
+      <FullSvg>
+        {/* Seams light one by one on the shirt (ivory-gold, NEVER teal) */}
+        {backToShop > 0.01 ? (
+          <g
+            transform={`translate(${960 + tx} ${540 + ty}) scale(${s}) translate(-960 -540)`}
+            opacity={backToShop}
+          >
+            {SHIRT_SEAMS.map((d, i) => {
+              const seamOp = fadeIn(frame, fShirtSells + i * 7, 14);
+              if (seamOp <= 0.01) return null;
+              return (
+                <path
+                  key={i}
+                  d={d}
+                  fill="none"
+                  stroke={PAL.seam}
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeDasharray="12 10"
+                  opacity={seamOp * 0.92}
+                />
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Leader line for "An example" -> hero woman's crown/hair edge (zero faces covered!) */}
+        <Leader
+          x1={920}
+          y1={144}
+          x2={plateToScreen(710, 350, facScale, facFX, facFY).x}
+          y2={plateToScreen(710, 350, facScale, facFX, facFY).y}
+          opacity={anExampleOp}
+        />
+
+        {/* Leader line for "$13" -> bottom edge of painted blank price tag */}
+        <Leader
+          x1={tagScreen.x}
+          y1={tagScreen.y + 78}
+          x2={tagScreen.x}
+          y2={tagScreen.y + 42}
+          opacity={priceLabelOp}
+        />
+      </FullSvg>
+
+      <CreamLabel
+        text="An example"
+        x={920}
+        y={86}
+        align="left"
+        opacity={anExampleOp}
+      />
+      <CreamLabel
+        text="$13"
+        x={tagScreen.x}
+        y={tagScreen.y + 78}
+        align="center"
+        opacity={priceLabelOp}
+        fontSize={52}
+        weight={700}
+        fixedNumberReason="shirt store price from script.json"
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// title_card — shared STEMhop opening card
+// ============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ============================================================================
+// s02 — Follow the shirt backward: 13 gold dollar coins appear one by one
+// ============================================================================
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fBackward = at("backward"); // ~1.72s
+  const fReport = at("report"); // ~3.14s
+  const fTypical = at("typical"); // ~6.58s
+  const fUS = at("United States"); // ~9.40s
+
+  // Slight eased push-in toward the row near the end
+  const camP = progress(frame, fUS - 6, 40);
+  const scale = camLerp(1.07, 1.11, camP);
+
+  // 13 coins arrive one by one across ~5.6s so motion stays lively throughout!
+  const startCoinF = fBackward; // ~52
+  const coinGapF = 13; // 12*13 = 156f => lands around frame 208 (~6.9s), well before 10.7s end!
+  let drawnCoins = 0;
+  let visiblePriceCount = 0;
+  const coins = Array.from({ length: COST.priceCoins }, (_, i) => {
+    const enterF = startCoinF + i * coinGapF;
+    const op = fadeIn(frame, enterF, 11);
+    const sc = lerp(0.82, 1, easeOutCubic(progress(frame, enterF, 11)));
+    if (op > 0.01) drawnCoins++;
+    if (op >= 0.5) visiblePriceCount++;
+    return { i, op, sc };
+  });
+  const expectedDrawn = coins.filter((c) => c.op > 0.01).length;
+  assertCount(drawnCoins, expectedDrawn, "s02 price coins");
+  assertCount(visiblePriceCount, coins.filter((c) => c.op >= 0.5).length, "s02 visible price counter");
+
+  const estOp = fadeIn(frame, fReport, 14);
+  const typOp = fadeIn(frame, fTypical, 14);
+  const all13Arrived = visiblePriceCount === COST.priceCoins;
+  const finalTotalOp = all13Arrived ? fadeIn(frame, startCoinF + (COST.priceCoins - 1) * coinGapF + 6, 12) : 0;
+
+  return (
+    <Stage>
+      <PaintedPlate src={mediaSrc("shop.jpg")} scale={scale} focusX={0.5} focusY={0.58} />
+      <FullSvg>
+        {coins.map((c) => (
+          <GoldCoin
+            key={c.i}
+            cx={s02CoinX(c.i)}
+            cy={S02_ROW_Y}
+            r={S02_COIN_R}
+            opacity={c.op}
+            scale={c.sc}
+            countedName="price"
+          />
+        ))}
+      </FullSvg>
+
+      <CreamLabel
+        text="An estimate from 2001"
+        x={960}
+        y={82}
+        align="center"
+        opacity={estOp}
+        fixedNumberReason="report year from script.json"
+      />
+      <CreamLabel
+        text="One typical shirt"
+        x={960}
+        y={748}
+        align="center"
+        opacity={typOp}
+      />
+      {all13Arrived && finalTotalOp > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1602,
+            top: 862,
+            opacity: finalTotalOp,
+            backgroundColor: PAL.paper,
+            border: `2.5px solid ${PAL.paperBorder}`,
+            borderRadius: 12,
+            padding: "10px 24px",
+            boxShadow: "0 4px 14px rgba(30, 22, 12, 0.22)",
+            color: PAL.ink,
+            fontFamily: LABEL_FONT,
+            fontSize: 48,
+            fontWeight: 700,
+            lineHeight: 1.12,
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+          }}
+        >
+          $<span data-counter="price">{visiblePriceCount}</span>
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s03 — Store markup: 7 coins framed, fade out, fade in apart; 6 remain
+// ============================================================================
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fMarkup = at("markup"); // ~1.74s
+  const fGap = at("gap"); // ~2.78s
+  const fStorePrice = at("store price"); // ~5.16s
+
+  const typFadeOut = fadeOut(frame, 0, 12);
+  const estOp = 1 - fadeIn(frame, fMarkup, 16);
+
+  // Soft dashed frame around the rightmost 7 coins before they leave the row
+  const frameIn = fadeIn(frame, fMarkup - 4, 12);
+  const frameOut = fadeOut(frame, fGap + 18, 16);
+  const groupFrameOp = frameIn * frameOut;
+
+  // 7 markup coins fade out of the bottom row and fade in apart at store end
+  const departOut = fadeOut(frame, fGap, 14);
+  const arriveIn = fadeIn(frame, fGap + 16, 16);
+  const labelOp = fadeIn(frame, fMarkup + 6, 14);
+
+  // Subtle steady rim highlight on the 7 separated coins on "store price"
+  const highlightOp = fadeIn(frame, fStorePrice, 18);
+
+  // Count check: 6 remain + 7 markup = 13 total
+  assertCount(COST.portCoins + COST.freightCoins + COST.markupCoins, COST.priceCoins, "s03 coin sum");
+
+  const remainCount = COST.priceCoins - COST.markupCoins; // 6
+
+  return (
+    <Stage>
+      <PaintedPlate src={mediaSrc("shop.jpg")} scale={1.08} focusX={0.5} focusY={0.54} />
+      <FullSvg>
+        {/* Soft shared dashed frame around store-end 7 coins */}
+        <rect
+          x={s02CoinX(6) - 52}
+          y={S02_ROW_Y - 52}
+          width={s02CoinX(12) - s02CoinX(6) + 104}
+          height={104}
+          rx={24}
+          fill="rgba(251, 244, 228, 0.18)"
+          stroke={PAL.goldDash}
+          strokeWidth={4}
+          strokeDasharray="14 10"
+          opacity={groupFrameOp}
+        />
+
+        {/* Soft highlight frame behind the 7 arrived markup coins */}
+        <rect
+          x={s03MarkupPos(0).x - 50}
+          y={s03MarkupPos(0).y - 50}
+          width={s03MarkupPos(6).x - s03MarkupPos(0).x + 100}
+          height={100}
+          rx={24}
+          fill="rgba(251, 244, 228, 0.24)"
+          stroke={PAL.goldDash}
+          strokeWidth={3.5}
+          strokeDasharray="12 9"
+          opacity={highlightOp}
+        />
+
+        {/* 6 remaining coins stay right where they stood in s02 */}
+        {Array.from({ length: remainCount }, (_, i) => (
+          <GoldCoin
+            key={`rem-${i}`}
+            cx={s02CoinX(i)}
+            cy={S02_ROW_Y}
+            r={S02_COIN_R}
+            countedName="price"
+          />
+        ))}
+
+        {/* 7 coins departing row (fade out) */}
+        {departOut > 0.01
+          ? Array.from({ length: COST.markupCoins }, (_, i) => (
+              <GoldCoin
+                key={`dep-${i}`}
+                cx={s02CoinX(remainCount + i)}
+                cy={S02_ROW_Y}
+                r={S02_COIN_R}
+                opacity={departOut}
+                countedName={typFadeOut > 0.01 ? "price markup" : "markup"}
+              />
+            ))
+          : null}
+
+        {/* 7 coins arriving apart by the store (fade in) */}
+        {arriveIn > 0.01
+          ? Array.from({ length: COST.markupCoins }, (_, i) => {
+              const p = s03MarkupPos(i);
+              return (
+                <GoldCoin
+                  key={`arr-${i}`}
+                  cx={p.x}
+                  cy={p.y}
+                  r={S02_COIN_R}
+                  opacity={arriveIn}
+                  countedName="markup"
+                />
+              );
+            })
+          : null}
+      </FullSvg>
+
+      <CreamLabel
+        text="An estimate from 2001"
+        x={960}
+        y={82}
+        align="center"
+        opacity={estOp}
+        fixedNumberReason="report year from script.json"
+      />
+      <CreamLabel
+        text="One typical shirt"
+        x={960}
+        y={748}
+        align="center"
+        opacity={typFadeOut}
+      />
+      {typFadeOut > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 1602,
+            top: 862,
+            opacity: typFadeOut,
+            backgroundColor: PAL.paper,
+            border: `2.5px solid ${PAL.paperBorder}`,
+            borderRadius: 12,
+            padding: "10px 24px",
+            boxShadow: "0 4px 14px rgba(30, 22, 12, 0.22)",
+            color: PAL.ink,
+            fontFamily: LABEL_FONT,
+            fontSize: 48,
+            fontWeight: 700,
+            lineHeight: 1.12,
+            whiteSpace: "nowrap",
+            pointerEvents: "none",
+          }}
+        >
+          $<span data-counter="price">{COST.priceCoins}</span>
+        </div>
+      ) : null}
+      <CreamLabel
+        text="Store markup: about $7"
+        x={1396}
+        y={688}
+        align="center"
+        opacity={labelOp}
+        fixedNumberReason="rounded retail markup from script.json"
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s04 — Port & ship: 6 coins stand, 1 fades beside cargo ship, 5 remain
+// ============================================================================
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fShip = at("ship"); // ~1.08s
+  const fFreight = at("Freight"); // ~2.36s
+  const fDuty = at("import duty"); // ~3.50s
+  const fMoreDollar = at("more dollar"); // ~6.86s
+
+  const toPort = fadeIn(frame, 0, 18);
+  const shipPos = { x: 842, y: 342 }; // open sky/river clear of crane boom and hanging container
+
+  const coinsIn = fadeIn(frame, 8, 16);
+  const sixthFrameOp = fadeIn(frame, fFreight, 12) * fadeOut(frame, fMoreDollar + 12, 12);
+  const outlineIn = fadeIn(frame, fDuty, 14) * fadeOut(frame, fMoreDollar + 8, 12);
+
+  const sixthDepart = fadeOut(frame, fMoreDollar - 2, 12);
+  const sixthArrive = fadeIn(frame, fMoreDollar + 8, 14);
+  const labelOp = fadeIn(frame, fDuty + 4, 14);
+
+  const remaining = COST.portCoins; // 5
+  assertCount(remaining + COST.freightCoins, 6, "s04 6 coins entering port");
+
+  return (
+    <Stage>
+      <PaintedPlate src={mediaSrc("shop.jpg")} scale={1.08} opacity={1 - toPort} />
+      <PaintedPlate src={mediaSrc("port.jpg")} scale={1.08} focusX={0.5} focusY={0.5} opacity={toPort} />
+      <FullSvg>
+        {/* Dashed frame around the 6th coin before it leaves */}
+        <circle
+          cx={portCoinPos(5).x}
+          cy={portCoinPos(5).y}
+          r={52}
+          fill="none"
+          stroke={PAL.goldDash}
+          strokeWidth={4}
+          strokeDasharray="10 8"
+          opacity={sixthFrameOp}
+        />
+
+        {/* 5 coins remain together in the bright sky */}
+        {Array.from({ length: remaining }, (_, i) => {
+          const p = portCoinPos(i);
+          return (
+            <GoldCoin
+              key={`p-${i}`}
+              cx={p.x}
+              cy={p.y}
+              r={40}
+              opacity={coinsIn}
+              countedName="port"
+            />
+          );
+        })}
+
+        {/* 6th coin departing row */}
+        {coinsIn * sixthDepart > 0.01 ? (
+          <GoldCoin
+            cx={portCoinPos(5).x}
+            cy={portCoinPos(5).y}
+            r={40}
+            opacity={coinsIn * sixthDepart}
+            countedName="freight"
+          />
+        ) : null}
+
+        {/* Awaiting broken outline beside the cargo ship */}
+        <DashedGoldOutline
+          cx={shipPos.x}
+          cy={shipPos.y}
+          r={42}
+          opacity={outlineIn}
+        />
+
+        {/* 1 shipping/duty coin arriving beside the cargo ship */}
+        <GoldCoin
+          cx={shipPos.x}
+          cy={shipPos.y}
+          r={42}
+          opacity={sixthArrive}
+          countedName="freight"
+        />
+
+        {/* Subtle leader from label to ship coin spot */}
+        <Leader
+          x1={1040}
+          y1={174}
+          x2={shipPos.x + 18}
+          y2={shipPos.y - 44}
+          opacity={labelOp}
+        />
+      </FullSvg>
+
+      <CreamLabel
+        text="Shipping and import duty: about $1"
+        x={920}
+        y={104}
+        opacity={labelOp}
+        fixedNumberReason="rounded shipping and duty from script.json"
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s05 — Port -> Cutting room: 5 coins, 3 fade to bolts of cloth, 2 remain
+// ============================================================================
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fPortWord = at("dollars at the port"); // ~2.74s
+  const fCloth = at("cloth"); // ~7.10s
+  const fThoseDollars = at("of those dollars"); // ~5.76s
+
+  // Start on port with 5 coins; crossfade cleanly to cutting around "port" ending (~4.3s)
+  const toCutting = fadeIn(frame, fPortWord + 42, 22);
+  const shipFadeOut = fadeOut(frame, 0, 12);
+
+  // 3 coins depart top row (indices 2,3,4) and fade in beside bolts of cloth
+  const departOut = fadeOut(frame, fThoseDollars - 2, 14);
+  const arrive0 = fadeIn(frame, fThoseDollars + 8, 14);
+  const arrive1 = fadeIn(frame, fThoseDollars + 16, 14);
+  const arrive2 = fadeIn(frame, fThoseDollars + 24, 14);
+  const arriveOps = [arrive0, arrive1, arrive2];
+  const labelOp = fadeIn(frame, fCloth - 16, 14);
+
+  const remain = COST.leftCoins; // 2
+  assertCount(remain + COST.clothCoins, COST.portCoins, "s05 2 + 3 = 5 port coins");
+
+  // Slight push toward bolts after the 3 coins land
+  const cutPush = progress(frame, fCloth, 40);
+  const cutScale = camLerp(1.07, 1.12, cutPush);
+
+  return (
+    <Stage>
+      <PaintedPlate src={mediaSrc("port.jpg")} scale={1.08} opacity={1 - toCutting} />
+      <PaintedPlate
+        src={mediaSrc("cutting.jpg")}
+        scale={cutScale}
+        focusX={0.44}
+        focusY={0.56}
+        opacity={toCutting}
+      />
+      <FullSvg>
+        {/* Fading out shipping coin from s04 */}
+        <GoldCoin cx={960} cy={368} r={42} opacity={shipFadeOut} />
+
+        {/* 2 remaining coins stay anchored in the row */}
+        {Array.from({ length: remain }, (_, i) => {
+          const p = portCoinPos(i);
+          return (
+            <GoldCoin
+              key={`left-${i}`}
+              cx={p.x}
+              cy={p.y}
+              r={40}
+              countedName="left"
+            />
+          );
+        })}
+
+        {/* 3 cloth coins fading out of the row */}
+        {departOut > 0.01
+          ? Array.from({ length: COST.clothCoins }, (_, i) => {
+              const p = portCoinPos(remain + i);
+              return (
+                <GoldCoin
+                  key={`cdep-${i}`}
+                  cx={p.x}
+                  cy={p.y}
+                  r={40}
+                  opacity={departOut}
+                  countedName="cloth"
+                />
+              );
+            })
+          : null}
+
+        {/* 3 cloth coins fading in beside the bolts of cloth */}
+        {Array.from({ length: COST.clothCoins }, (_, i) => {
+          const op = arriveOps[i];
+          if (op <= 0.01) return null;
+          const p = clothCoinPos(i);
+          return (
+            <GoldCoin
+              key={`carr-${i}`}
+              cx={p.x}
+              cy={p.y}
+              r={42}
+              opacity={op}
+              countedName="cloth"
+            />
+          );
+        })}
+      </FullSvg>
+
+      <CreamLabel
+        text="Imported cloth: about $3"
+        x={148}
+        y={908}
+        opacity={labelOp}
+        fixedNumberReason="rounded fabric cost from script.json"
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s06 — Wooden table: 2 coins turn in place into two 10x10 blocks of pennies
+// ============================================================================
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fButtons = at("buttons and other trim"); // ~1.66s
+  const fHowMuch = at("How much"); // ~5.66s
+
+  const toTable = fadeIn(frame, 0, 18);
+
+  // Two broken gold outlines fade in around the 2 coins
+  const outline1In = fadeIn(frame, fButtons - 2, 16);
+  const outline2In = fadeIn(frame, fButtons + 68, 16);
+
+  // The two gold coins fade out in place as their 100 pennies fill row by row
+  const coin1Out = fadeOut(frame, fButtons + 8, 22);
+  const coin2Out = fadeOut(frame, fButtons + 78, 22);
+
+  // Spread fills across ~5.8s (1.9s..7.7s) so no >4s static gap!
+  const block1Start = fButtons + 6;
+  const block2Start = fButtons + 82;
+  const blockFillDur = 90; // 3.0s each, slight overlap
+
+  const labelOp = fadeWindow(frame, 10, fHowMuch + 8, 14, 14);
+
+  let drawnPennies = 0;
+  const block1Pennies = Array.from({ length: COST.perDollarBlock }, (_, i) => {
+    const enterF = block1Start + Math.floor(i / 10) * 8 + (i % 10) * 0.8;
+    const op = fadeIn(frame, enterF, 8);
+    if (op > 0.01) drawnPennies++;
+    return { i, op, ...pennyCenterInBlock(BLOCK1.x, BLOCK1.y, i) };
+  });
+  const block2Pennies = Array.from({ length: COST.perDollarBlock }, (_, i) => {
+    const enterF = block2Start + Math.floor(i / 10) * 8 + (i % 10) * 0.8;
+    const op = fadeIn(frame, enterF, 8);
+    if (op > 0.01) drawnPennies++;
+    return { i, op, ...pennyCenterInBlock(BLOCK2.x, BLOCK2.y, i) };
+  });
+  assertCount(block1Pennies.length + block2Pennies.length, COST.leftPennies, "s06 two blocks = 200 pennies");
+
+  // Verify total pennies once complete
+  if (frame > block2Start + blockFillDur + 12) {
+    assertCount(drawnPennies, COST.leftPennies, "s06 200 pennies");
+  }
+
+  const cam = tableCamParams(1);
+
+  return (
+    <Stage>
+      <PaintedPlate src={mediaSrc("cutting.jpg")} scale={1.08} opacity={1 - toTable} />
+      {/* Zoomed 1.35x world layer locked around the two penny blocks */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: toTable,
+          transformOrigin: "0 0",
+          transform: cam.transform,
+        }}
+      >
+        <PaintedPlate
+          src={mediaSrc("table.jpg")}
+          scale={1.08}
+          focusX={0.5}
+          focusY={0.44}
+        />
+        <FullSvg>
+          <BrokenGoldSquare x={BLOCK1.x} y={BLOCK1.y} opacity={outline1In} />
+          <BrokenGoldSquare x={BLOCK2.x} y={BLOCK2.y} opacity={outline2In} />
+
+          {/* 2 gold dollar coins centered inside the future blocks */}
+          <GoldCoin
+            cx={BLOCK1.x + BLOCK_SIZE / 2}
+            cy={BLOCK1.y + BLOCK_SIZE / 2}
+            r={58}
+            opacity={coin1Out}
+            scale={lerp(1, 0.72, 1 - coin1Out)}
+            countedName="left"
+          />
+          <GoldCoin
+            cx={BLOCK2.x + BLOCK_SIZE / 2}
+            cy={BLOCK2.y + BLOCK_SIZE / 2}
+            r={58}
+            opacity={coin2Out}
+            scale={lerp(1, 0.72, 1 - coin2Out)}
+            countedName="left"
+          />
+
+          {/* Two 10x10 blocks of plain copper pennies (NO teal ring yet!) */}
+          {block1Pennies.map((p) => (
+            <CopperPenny
+              key={`b1-${p.i}`}
+              cx={p.x}
+              cy={p.y}
+              r={PENNY_R}
+              opacity={p.op}
+              countedName="left"
+            />
+          ))}
+          {block2Pennies.map((p) => (
+            <CopperPenny
+              key={`b2-${p.i}`}
+              cx={p.x}
+              cy={p.y}
+              r={PENNY_R}
+              opacity={p.op}
+              countedName="left"
+            />
+          ))}
+        </FullSvg>
+      </div>
+
+      <CreamLabel
+        text="About $2 left"
+        x={960}
+        y={824}
+        align="center"
+        opacity={labelOp}
+        fixedNumberReason="rounded remainder from script.json"
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s07_hold — Silent 5 s guess hold: nothing moves, nothing hints
+// ============================================================================
+const s07_hold: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const choicesIn = fadeIn(frame, 0, 12);
+  const cam = tableCamParams(1);
+
+  return (
+    <Stage>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: cam.transform,
+        }}
+      >
+        <PaintedPlate src={mediaSrc("table.jpg")} scale={1.08} focusX={0.5} focusY={0.44} />
+        <FullSvg>
+          <BrokenGoldSquare x={BLOCK1.x} y={BLOCK1.y} opacity={1} />
+          <BrokenGoldSquare x={BLOCK2.x} y={BLOCK2.y} opacity={1} />
+          {Array.from({ length: COST.perDollarBlock }, (_, i) => {
+            const p = pennyCenterInBlock(BLOCK1.x, BLOCK1.y, i);
+            return <CopperPenny key={`b1-${i}`} cx={p.x} cy={p.y} r={PENNY_R} countedName="left" />;
+          })}
+          {Array.from({ length: COST.perDollarBlock }, (_, i) => {
+            const p = pennyCenterInBlock(BLOCK2.x, BLOCK2.y, i);
+            return <CopperPenny key={`b2-${i}`} cx={p.x} cy={p.y} r={PENNY_R} countedName="left" />;
+          })}
+        </FullSvg>
+      </div>
+
+      {/* Three equal neutral choice pills */}
+      <CreamLabel
+        text="About $1?"
+        x={415}
+        y={826}
+        align="center"
+        opacity={choicesIn}
+        fontSize={48}
+        paddingX={34}
+        paddingY={16}
+        fixedNumberReason="multiple choice guess option"
+      />
+      <CreamLabel
+        text="About 50 cents?"
+        x={960}
+        y={826}
+        align="center"
+        opacity={choicesIn}
+        fontSize={48}
+        paddingX={34}
+        paddingY={16}
+        fixedNumberReason="multiple choice guess option"
+      />
+      <CreamLabel
+        text="Under 20 cents?"
+        x={1505}
+        y={826}
+        align="center"
+        opacity={choicesIn}
+        fontSize={48}
+        paddingX={34}
+        paddingY={16}
+        fixedNumberReason="multiple choice guess option"
+      />
+
+      <CountdownRing
+        durationSec={5}
+        startFrame={0}
+        x={1720}
+        y={916}
+        size={96}
+        strokeWidth={9}
+        color={PAL.goldMid}
+        trackColor="rgba(38, 30, 20, 0.22)"
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s08 — Reveal: 16 teal-ringed labor, 24 trim to buttons, 160 dimmed in place
+// ============================================================================
+const s08: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const fEstimated = at("estimated pay"); // ~2.44s
+  const fButtons = at("Buttons and trim"); // ~5.52s
+  const fLeaves = at("leaves about"); // ~8.70s
+  const fCompare = at("Compare factory pay"); // ~13.12s
+
+  const choicesOut = fadeOut(frame, 0, 10);
+
+  // Subtle initial dimming of non-labor pennies on "estimated pay" (2.44s)
+  const earlyDim = progress(frame, fEstimated, 24) * 0.42;
+  // Full dimming of the remaining 160 on "leaves about" (8.70s)
+  const finalDim = progress(frame, fLeaves, 26);
+
+  // 24 trim pennies fade out of Block 1 (indices 16..39) and fade in beside buttons
+  const trimDepart = fadeOut(frame, fButtons, 18);
+  const trimArrive = fadeIn(frame, fButtons + 16, 20);
+
+  // Ease back from 1.35x -> 1.0x in the last ~1.1s of s08 so s09_move opens rock-still!
+  const easeBackT = easeInOutCubic(progress(frame, durationInFrames - 36, 35));
+  const cam = tableCamParams(1 - easeBackT);
+  const b1LabelAnchor = cam.toScreen(BLOCK1.x + BLOCK_SIZE / 2, BLOCK1.y);
+
+  // Keep "Labor: 16 cents" continuously ON without a break from s08 right into s09_move!
+  const laborLabelOp = fadeIn(frame, 18, 12);
+  const trimLabelOp = fadeWindow(frame, fButtons + 22, fCompare + 12, 12, 14);
+  const otherLabelOp = fadeWindow(frame, fLeaves + 18, fCompare + 12, 12, 14);
+
+  assertCount(
+    COST.laborPennies + COST.trimPennies + COST.otherPennies,
+    COST.leftPennies,
+    "s08 16 + 24 + 160 = 200"
+  );
+  assertCount(
+    COST.perDollarBlock - COST.laborPennies - COST.trimPennies + COST.perDollarBlock,
+    COST.otherPennies,
+    "s08 other pennies across blocks = 160"
+  );
+
+  return (
+    <Stage>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: cam.transform,
+        }}
+      >
+        <PaintedPlate src={mediaSrc("table.jpg")} scale={1.08} focusX={0.5} focusY={0.44} />
+        <FullSvg>
+          <BrokenGoldSquare x={BLOCK1.x} y={BLOCK1.y} opacity={1} />
+          <BrokenGoldSquare x={BLOCK2.x} y={BLOCK2.y} opacity={1} />
+
+          {/* Block 1: indices 0..15 teal-ringed labor; 16..39 trim departing; 40..99 other dimming */}
+          {Array.from({ length: COST.perDollarBlock }, (_, i) => {
+            const p = pennyCenterInBlock(BLOCK1.x, BLOCK1.y, i);
+            if (i < COST.laborPennies) {
+              const ring = fadeIn(frame, i * 1.1, 8);
+              return (
+                <CopperPenny
+                  key={`b1-${i}`}
+                  cx={p.x}
+                  cy={p.y}
+                  r={PENNY_R}
+                  tealRing={ring}
+                  countedName="labor"
+                />
+              );
+            }
+            if (i < COST.laborPennies + COST.trimPennies) {
+              return (
+                <CopperPenny
+                  key={`b1-${i}`}
+                  cx={p.x}
+                  cy={p.y}
+                  r={PENNY_R}
+                  opacity={trimDepart}
+                  dim={earlyDim > 0.2 && trimDepart > 0.2}
+                  countedName="trim"
+                />
+              );
+            }
+            const op = lerp(1, 0.34, Math.max(earlyDim * 0.4, finalDim));
+            return (
+              <CopperPenny
+                key={`b1-${i}`}
+                cx={p.x}
+                cy={p.y}
+                r={PENNY_R}
+                opacity={op}
+                dim={finalDim > 0.25 || earlyDim > 0.2}
+                countedName="other"
+              />
+            );
+          })}
+
+          {/* Block 2: 100 other copper pennies dimming in place */}
+          {Array.from({ length: COST.perDollarBlock }, (_, i) => {
+            const p = pennyCenterInBlock(BLOCK2.x, BLOCK2.y, i);
+            const op = lerp(1, 0.34, Math.max(earlyDim * 0.4, finalDim));
+            return (
+              <CopperPenny
+                key={`b2-${i}`}
+                cx={p.x}
+                cy={p.y}
+                r={PENNY_R}
+                opacity={op}
+                dim={finalDim > 0.25 || earlyDim > 0.2}
+                countedName="other"
+              />
+            );
+          })}
+
+          {/* 24 trim pennies arriving beside the painted white buttons */}
+          {trimArrive > 0.01
+            ? Array.from({ length: COST.trimPennies }, (_, i) => {
+                const p = trimPennyPos(i);
+                return (
+                  <CopperPenny
+                    key={`trim-${i}`}
+                    cx={p.x}
+                    cy={p.y}
+                    r={14}
+                    opacity={trimArrive}
+                    countedName="trim"
+                  />
+                );
+              })
+            : null}
+        </FullSvg>
+      </div>
+
+      {/* Fading out choice pills from s07_hold */}
+      <CreamLabel text="About $1?" x={415} y={826} align="center" opacity={choicesOut} fontSize={48} paddingX={34} paddingY={16} fixedNumberReason="fading guess choice" />
+      <CreamLabel text="About 50 cents?" x={960} y={826} align="center" opacity={choicesOut} fontSize={48} paddingX={34} paddingY={16} fixedNumberReason="fading guess choice" />
+      <CreamLabel text="Under 20 cents?" x={1505} y={826} align="center" opacity={choicesOut} fontSize={48} paddingX={34} paddingY={16} fixedNumberReason="fading guess choice" />
+
+      <CreamLabel
+        text="Labor: 16 cents"
+        x={b1LabelAnchor.x}
+        y={b1LabelAnchor.y - 96}
+        align="center"
+        opacity={laborLabelOp}
+        fixedNumberReason="direct labor cost from Table 3"
+      />
+      <CreamLabel
+        text="Buttons and trim: 24 cents"
+        x={1452}
+        y={132}
+        maxWidth={364}
+        opacity={trimLabelOp}
+        fixedNumberReason="trim cost from Table 3"
+      />
+      <CreamLabel
+        text="Other: about $1.60, no breakdown"
+        x={960}
+        y={828}
+        align="center"
+        opacity={otherLabelOp}
+        fixedNumberReason="rounded indirect costs from script.json"
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s09_move — THE SHOT THAT CARRIES THE IDEA (5 s silent visual comparison!)
+// 16 teal-ringed pennies + broken outline + table + camera DO NOT MOVE 1 PX.
+// Other 184 pennies & Block 2 outline fade out; 7 solid gold 10x10 squares fade in.
+// ============================================================================
+const s09_move: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+
+  const othersOut = fadeOut(frame, 0, 24);
+  // "Labor: 16 cents" stays continuously visible straight from s08 with zero blink!
+  const laborLabelIn = 1;
+  const markupLabelIn = fadeIn(frame, 36, 16);
+
+  // Verify starting penny count = 16 + 24 + 60 + 100 = 200
+  const s09Block1OtherCount = COST.perDollarBlock - COST.laborPennies - COST.trimPennies;
+  assertCount(
+    COST.laborPennies + COST.trimPennies + s09Block1OtherCount + COST.perDollarBlock,
+    COST.leftPennies,
+    "s09_move starting pennies = 200"
+  );
+
+  return (
+    <Stage>
+      <PaintedPlate src={mediaSrc("table.jpg")} scale={1.08} focusX={0.5} focusY={0.44} />
+      <FullSvg>
+        {/* Block 1 broken gold outline: NEVER moves */}
+        <BrokenGoldSquare x={BLOCK1.x} y={BLOCK1.y} opacity={1} />
+
+        {/* Block 2 broken gold outline & 160 dimmed pennies & 24 trim pennies fade out */}
+        <BrokenGoldSquare x={BLOCK2.x} y={BLOCK2.y} opacity={othersOut} />
+
+        {othersOut > 0.01
+          ? Array.from({ length: COST.perDollarBlock }, (_, i) => {
+              if (i < COST.laborPennies + COST.trimPennies) return null;
+              const p = pennyCenterInBlock(BLOCK1.x, BLOCK1.y, i);
+              return (
+                <CopperPenny
+                  key={`b1o-${i}`}
+                  cx={p.x}
+                  cy={p.y}
+                  r={PENNY_R}
+                  opacity={othersOut * 0.34}
+                  dim
+                />
+              );
+            })
+          : null}
+        {othersOut > 0.01
+          ? Array.from({ length: COST.perDollarBlock }, (_, i) => {
+              const p = pennyCenterInBlock(BLOCK2.x, BLOCK2.y, i);
+              return (
+                <CopperPenny
+                  key={`b2o-${i}`}
+                  cx={p.x}
+                  cy={p.y}
+                  r={PENNY_R}
+                  opacity={othersOut * 0.34}
+                  dim
+                />
+              );
+            })
+          : null}
+        {othersOut > 0.01
+          ? Array.from({ length: COST.trimPennies }, (_, i) => {
+              const p = trimPennyPos(i);
+              return (
+                <CopperPenny
+                  key={`to-${i}`}
+                  cx={p.x}
+                  cy={p.y}
+                  r={14}
+                  opacity={othersOut}
+                />
+              );
+            })
+          : null}
+
+        {/* 7 solid gold 10x10 dollar squares fade in one after another (all settled by ~2.3s!) */}
+        {GOLD_SQUARE_SLOTS.map((slot, i) => {
+          const sqOp = fadeIn(frame, 14 + i * 7, 13);
+          return (
+            <GoldDollarSquare
+              key={`sq-${i}`}
+              x={slot.x}
+              y={slot.y}
+              opacity={sqOp}
+              countedName="markup"
+            />
+          );
+        })}
+
+        {/* 16 teal-ringed labor pennies stay 100% ANCHORED in Block 1! */}
+        {Array.from({ length: COST.laborPennies }, (_, i) => {
+          const p = pennyCenterInBlock(BLOCK1.x, BLOCK1.y, i);
+          return (
+            <CopperPenny
+              key={`lab-${i}`}
+              cx={p.x}
+              cy={p.y}
+              r={PENNY_R}
+              tealRing={1}
+              countedName="labor"
+            />
+          );
+        })}
+      </FullSvg>
+
+      <CreamLabel
+        text="Labor: 16 cents"
+        x={BLOCK1.x + BLOCK_SIZE / 2}
+        y={128}
+        align="center"
+        opacity={laborLabelIn}
+        fixedNumberReason="direct labor cost from Table 3"
+      />
+      <CreamLabel
+        text="Store markup: about $7"
+        x={1360}
+        y={128}
+        align="center"
+        opacity={markupLabelIn}
+        fixedNumberReason="rounded retail markup from script.json"
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s10 — Store markup is not all profit: 7 coins dim under light mist; Rent & Staff
+// ============================================================================
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fCovers = at("covers costs"); // ~1.56s
+  const fRent = at("rent"); // ~2.64s
+  const fWorkers = at("workers"); // ~3.58s
+  const fProfit = at("Any profit"); // ~5.14s
+
+  const toShop = fadeIn(frame, 0, 24);
+  const mistOp = fadeIn(frame, fCovers, 22);
+  const markupLabelOp = fadeIn(frame, fCovers + 4, 14);
+  const rentOp = fadeIn(frame, fRent, 14);
+  const staffOp = fadeIn(frame, fWorkers, 14);
+
+  // Subtle camera ease toward store interior on "Any profit"
+  const pushP = progress(frame, fProfit, 55);
+  const scale = camLerp(1.07, 1.11, pushP);
+  const fx = camLerp(0.5, 0.62, pushP);
+  const fy = camLerp(0.5, 0.44, pushP);
+
+  // Anchor spots for Rent (ceiling lights) and Staff (assistant shoulder, never face!)
+  const ceilSpot = plateToScreen(1390, 92, scale, fx, fy);
+  const staffSpot = plateToScreen(1560, 382, scale, fx, fy);
+
+  return (
+    <Stage>
+      {/* Brief outgoing gold squares crossfading smoothly to the 7 store coins */}
+      <PaintedPlate src={mediaSrc("table.jpg")} scale={1.08} focusX={0.5} focusY={0.44} opacity={1 - toShop} />
+      <PaintedPlate src={mediaSrc("shop.jpg")} scale={scale} focusX={fx} focusY={fy} opacity={toShop} />
+      <FullSvg>
+        {toShop < 0.99
+          ? GOLD_SQUARE_SLOTS.map((slot, i) => (
+              <GoldDollarSquare
+                key={`sq-out-${i}`}
+                x={slot.x}
+                y={slot.y}
+                opacity={1 - toShop}
+              />
+            ))
+          : null}
+
+        {/* 7 gold dollar coins at the store counter, dimmed lightly (~68% strength, all 7 countable) */}
+        {Array.from({ length: COST.markupCoins }, (_, i) => {
+          const p = s03MarkupPos(i);
+          return (
+            <GoldCoin
+              key={`mk-${i}`}
+              cx={p.x}
+              cy={p.y}
+              r={S02_COIN_R}
+              opacity={toShop * lerp(1, 0.68, mistOp)}
+              dim={false}
+              countedName="markup"
+            />
+          );
+        })}
+
+        {/* Whisper-light mist veil ONLY over the 7 coins (never washes them out!) */}
+        <ellipse
+          cx={1396}
+          cy={830}
+          rx={405}
+          ry={98}
+          fill="url(#mist-veil)"
+          opacity={mistOp * toShop * 0.14}
+        />
+
+        {/* Leaders clear of letters and assistant's face */}
+        <Leader
+          x1={1156}
+          y1={114}
+          x2={ceilSpot.x}
+          y2={ceilSpot.y}
+          opacity={rentOp}
+        />
+        <Leader
+          x1={1284}
+          y1={362}
+          x2={staffSpot.x}
+          y2={staffSpot.y}
+          opacity={staffOp}
+        />
+      </FullSvg>
+
+      <CreamLabel text="Rent" x={1156} y={76} align="right" opacity={rentOp} />
+      <CreamLabel text="Staff" x={1284} y={326} align="right" opacity={staffOp} />
+      <CreamLabel
+        text="Markup is not all profit"
+        x={1396}
+        y={688}
+        align="center"
+        opacity={markupLabelOp}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s11 — Big buyers & many women need work (table -> factory floor pullback)
+// ============================================================================
+const s11: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fBig = at("Big buyers"); // ~0.0s
+  const fResearchers = at("researchers"); // ~3.50s
+  const fManyWomen = at("many women"); // ~6.28s
+
+  // Big buyers order graphic visible right on "Big buyers", fades out on "researchers"
+  const orderOp = fadeWindow(frame, fBig, fResearchers + 6, 10, 18);
+  const bigLabelOp = fadeWindow(frame, fBig + 4, fResearchers + 8, 12, 16);
+
+  // Fade to bright full factory floor; keep the 16-penny panel compact & up on the ceiling/windows
+  const toFactory = fadeIn(frame, fResearchers - 4, 24);
+  const pullP = progress(frame, fResearchers + 16, 130);
+  const facScale = camLerp(1.24, 1.08, pullP);
+  const facFX = camLerp(0.45, 0.5, pullP);
+  const facFY = camLerp(0.46, 0.5, pullP);
+
+  // Smoothly tuck the 16 pennies up onto the ceiling/window band (clear of every head & hair!)
+  const panelX = 108;
+  const panelY = lerp(260, 74, easeInOutCubic(toFactory));
+  const emptyOutlineOp = 1 - toFactory;
+
+  const womenLabelOp = fadeIn(frame, fManyWomen - 8, 16);
+
+  // Subtle downward pressure animation on the dark-ink order arrow (no teal!)
+  const dropY = lerp(0, 26, easeInOutCubic(progress(frame, fBig + 20, 48)));
+
+  return (
+    <Stage>
+      <PaintedPlate src={mediaSrc("table.jpg")} scale={1.08} focusX={0.5} focusY={0.44} opacity={1 - toFactory} />
+      <PaintedPlate
+        src={mediaSrc("factory.jpg")}
+        scale={facScale}
+        focusX={facFX}
+        focusY={facFY}
+        opacity={toFactory}
+      />
+
+      <FullSvg>
+        {/* Compact cream panel strictly behind the 2 rows of 16 pennies (never covers faces or hair!) */}
+        <rect
+          x={panelX - 6}
+          y={panelY - 6}
+          width={BLOCK_SIZE + 12}
+          height={98}
+          rx={16}
+          fill={PAL.paper}
+          fillOpacity={lerp(0.18, 0.96, toFactory)}
+          stroke={PAL.paperBorder}
+          strokeWidth={2.5}
+          strokeOpacity={toFactory}
+          filter={toFactory > 0.2 ? "url(#soft-shadow)" : undefined}
+        />
+
+        {/* Lower 8 rows of the 10x10 outline remain UNFILLED and fade out as factory opens */}
+        <BrokenGoldSquare x={panelX} y={panelY} opacity={emptyOutlineOp} fillOpacity={0} />
+        {Array.from({ length: COST.laborPennies }, (_, i) => {
+          const p = pennyCenterInBlock(panelX, panelY, i);
+          return (
+            <CopperPenny
+              key={`s11-${i}`}
+              cx={p.x}
+              cy={p.y}
+              r={PENNY_R}
+              tealRing={1}
+              countedName="labor"
+            />
+          );
+        })}
+
+        {/* Large shirt order beside factory (clean dark ink, stacked shirts, downward price arrow, NEVER teal) */}
+        {orderOp > 0.01 ? (
+          <g opacity={orderOp}>
+            {/* Three stacked order sheets */}
+            {[2, 1, 0].map((k) => (
+              <rect
+                key={k}
+                x={860 - k * 14}
+                y={220 - k * 12}
+                width={540}
+                height={340}
+                rx={14}
+                fill={PAL.paper}
+                stroke={PAL.ink}
+                strokeWidth={3.5}
+                filter="url(#soft-shadow)"
+              />
+            ))}
+            {/* Simple shirt silhouettes inside order sheet (clean dark ink lines, quantity representation) */}
+            {Array.from({ length: 12 }, (_, idx) => {
+              const col = idx % 4;
+              const row = Math.floor(idx / 4);
+              const sx = 928 + col * 112;
+              const sy = 268 + row * 94;
+              return (
+                <path
+                  key={idx}
+                  d={`M ${sx - 18} ${sy} L ${sx - 34} ${sy + 14} L ${sx - 24} ${sy + 28} L ${sx - 14} ${sy + 20} L ${sx - 14} ${sy + 56} L ${sx + 14} ${sy + 56} L ${sx + 14} ${sy + 20} L ${sx + 24} ${sy + 28} L ${sx + 34} ${sy + 14} L ${sx + 18} ${sy} Q ${sx} ${sy + 10} ${sx - 18} ${sy} Z`}
+                  fill="#CBE0EE"
+                  stroke={PAL.ink}
+                  strokeWidth={2.5}
+                  strokeLinejoin="round"
+                />
+              );
+            })}
+            {/* Clean dark-ink downward arrow showing lower price offered */}
+            <g transform={`translate(1505 ${275 + dropY})`}>
+              <line x1={0} y1={0} x2={0} y2={175} stroke={PAL.ink} strokeWidth={12} strokeLinecap="round" />
+              <path d="M -34 140 L 0 185 L 34 140" fill="none" stroke={PAL.ink} strokeWidth={12} strokeLinecap="round" strokeLinejoin="round" />
+            </g>
+          </g>
+        ) : null}
+      </FullSvg>
+
+      <CreamLabel
+        text="Big buyers could push factory prices down"
+        x={1210}
+        y={658}
+        align="center"
+        maxWidth={780}
+        opacity={bigLabelOp}
+      />
+      <CreamLabel
+        text="Many women need work"
+        x={960}
+        y={892}
+        align="center"
+        opacity={womenLabelOp}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s12 — Split factory | shop over real painted wood table strip
+// Left: 16 teal-ringed + 16 bold dark-teal dashed outlines (=32)
+// Right: plain rounded rectangle with 13 gold coins (7 over 6) + 14th broken
+//        gold outline with dashed-teal ~1/6 wedge right in the 14th spot
+// Tag ticks $13.00 -> $13.16
+// ============================================================================
+const s12: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fDoubles = at("doubles"); // ~1.90s
+  const fExtra = at("extra"); // ~5.88s
+  const fHeld = at("held steady"); // ~9.52s
+  const fBecomes = at("becomes"); // ~11.50s
+  const fBuyers = at("buyers and stores"); // ~15.90s
+
+  // 16 dashed teal outlines appear in staggered rows across "doubles ... to 32 cents" (~1.9s..4.9s)
+  const outline16 = Array.from({ length: COST.laborPennies }, (_, i) =>
+    fadeIn(frame, fDoubles + i * 5.2, 12)
+  );
+
+  // 14th broken gold outline + bold dashed-teal ~1/6 wedge right in the 14th spot on "extra"
+  const coin14Outline = fadeIn(frame, fExtra + 2, 18);
+  const wedgeOp = fadeIn(frame, fExtra + 18, 22);
+  const wedgeFrac = lerp(
+    0,
+    COST.laborPennies / 100,
+    easeOutCubic(progress(frame, fExtra + 18, 42))
+  ); // 16/100 ≈ 1/6
+
+  // Tag ticks cleanly from $13.00 to $13.16 on "becomes"
+  const tickP = progress(frame, fBecomes, 34);
+  const displayedCents =
+    1300 + Math.round(COST.laborPennies * easeInOutCubic(tickP));
+  const tagText = COST.formatDollars(displayedCents);
+
+  // Slight zoom settle on top split panels on "buyers and stores"
+  const endPull = progress(frame, fBuyers, 54);
+  const leftScale = camLerp(1.12, 1.07, endPull);
+  // Right shop panel pushes gently toward the shirt price tag on "becomes" (~11.5s..14.6s),
+  // then settles back out on "buyers and stores" (~15.9s..17.7s).
+  const rightPush = progress(frame, fBecomes - 6, 78);
+  const rightScale =
+    camLerp(1.08, 1.28, rightPush) + camLerp(0, -0.21, endPull);
+  const rightFocusX =
+    camLerp(0.32, 0.27, rightPush) + camLerp(0, 0.05, endPull);
+  const rightFocusY =
+    camLerp(0.44, 0.48, rightPush) + camLerp(0, -0.04, endPull);
+
+  // Event A ("doubles"): soft teal backing band wipes left-to-right behind extra 16 outlines
+  const doubledBandW = lerp(0, 344, easeOutCubic(progress(frame, fDoubles, 78)));
+  const doubledBandOp = fadeIn(frame, fDoubles, 12);
+
+  // Event B ("extra"): transfer pill glides along wood strip from extra-16 box into 14th spot
+  const transferP = progress(frame, fExtra - 4, 68);
+  const transferOp =
+    fadeIn(frame, fExtra - 4, 10) * fadeOut(frame, fExtra + 58, 14);
+  const transferEased = easeInOutCubic(transferP);
+  const transferX = lerp(668, 1714, transferEased);
+  const transferY = 640 - Math.sin(transferEased * Math.PI) * 18;
+  const spot14TileOp = fadeIn(frame, fExtra + 28, 22);
+
+  // Event C ("held steady"): warm-gold backing wipes across the 13 steady coins (excluding spot14!)
+  const steadyFillP = easeInOutCubic(progress(frame, fHeld - 16, 56));
+  const steadyBorderOp =
+    fadeIn(frame, fHeld - 18, 20) * lerp(1, 0.78, progress(frame, fBuyers, 36));
+
+  // Event D ("becomes"): dashed-teal connector draws cleanly from 14th wedge up to below $13.16 tag
+  const tagLinkP = easeOutCubic(progress(frame, fBecomes - 4, 48));
+  const tagLinkOp =
+    fadeIn(frame, fBecomes - 4, 12) * lerp(1, 0.55, progress(frame, fBuyers, 40));
+
+  // Labels
+  const doublesLabelOp = fadeIn(frame, fDoubles + 24, 14);
+  const sumLabelOp = fadeIn(frame, fBecomes + 20, 14);
+
+  // Two neat rows of 13 gold dollar coins (7 over 6) + 14th spot on a PLAIN rectangle card
+  const rightCoinX = (col: number) => 1054 + col * 110;
+  const rightCoinY = (row: number) => 730 + row * 102;
+  const spot14 = { x: rightCoinX(6), y: rightCoinY(1), r: 46 };
+
+  // 16 labor pennies (8x2) + 16 bold dark-teal dashed outlines (8x2) inside left cream tray
+  const leftPos = (i: number, groupOffset: number) => ({
+    x: 136 + groupOffset + (i % 8) * 42,
+    y: 746 + Math.floor(i / 8) * 60,
+  });
+
+  // L-shaped clip/outline covering ONLY the 13 steady gold coins (leaving 14th spot distinct!)
+  const steadyLPath =
+    "M 982 680 L 1782 680 L 1782 778 L 1656 778 L 1656 882 L 982 882 Z";
+
+  return (
+    <Stage bg="#E6D9C0">
+      {/* Top left split: factory.jpg focused on the woman sewing */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 958,
+          height: 616,
+          overflow: "hidden",
+        }}
+      >
+        <PaintedPlate
+          src={mediaSrc("factory.jpg")}
+          scale={leftScale}
+          focusX={0.34}
+          focusY={0.56}
+          style={{ width: 1920, height: 1080, left: -120, top: -60 }}
+        />
+      </div>
+
+      {/* Top right split: shop.jpg focused on the shirt & hanging tag */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 962,
+          top: 0,
+          width: 958,
+          height: 616,
+          overflow: "hidden",
+        }}
+      >
+        <PaintedPlate
+          src={mediaSrc("shop.jpg")}
+          scale={rightScale}
+          focusX={rightFocusX}
+          focusY={rightFocusY}
+          style={{ width: 1920, height: 1080, left: -240, top: -40 }}
+        />
+      </div>
+
+      {/* Bottom wooden table strip: REAL painted table.jpg zoomed close (never a flat CSS wall!) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 618,
+          width: 1920,
+          height: 462,
+          overflow: "hidden",
+        }}
+      >
+        <PaintedPlate
+          src={mediaSrc("table.jpg")}
+          scale={1.16}
+          focusX={0.5}
+          focusY={0.78}
+          style={{ width: 1920, height: 1080, left: 0, top: -320 }}
+        />
+      </div>
+
+      <FullSvg>
+        {/* Clean cream dividers between split halves and table strip */}
+        <line x1={960} y1={0} x2={960} y2={618} stroke={PAL.paper} strokeWidth={6} />
+        <line x1={0} y1={618} x2={1920} y2={618} stroke={PAL.paper} strokeWidth={6} />
+
+        {/* Left light cream tray holding 16 teal-ringed pennies + 16 dark-teal dashed outlines */}
+        <rect
+          x={96}
+          y={666}
+          width={760}
+          height={230}
+          rx={18}
+          fill={PAL.paper}
+          fillOpacity={0.94}
+          stroke={PAL.paperBorder}
+          strokeWidth={2.5}
+          filter="url(#soft-shadow)"
+        />
+        {/* Soft-teal backing band wiping in behind the extra 16 dashed outlines */}
+        {doubledBandOp > 0.01 && doubledBandW > 2 ? (
+          <rect
+            x={498}
+            y={712}
+            width={doubledBandW}
+            height={130}
+            rx={16}
+            fill="#C7E8E6"
+            fillOpacity={doubledBandOp * 0.85}
+            stroke={PAL.tealDark}
+            strokeWidth={2.5}
+            strokeDasharray="8 6"
+            strokeOpacity={doubledBandOp * 0.65}
+          />
+        ) : null}
+        {/* 16 teal-ringed real labor pennies */}
+        {Array.from({ length: COST.laborPennies }, (_, i) => {
+          const p = leftPos(i, 0);
+          return (
+            <CopperPenny
+              key={`r16-${i}`}
+              cx={p.x}
+              cy={p.y}
+              r={15}
+              tealRing={1}
+              countedName="doubled"
+            />
+          );
+        })}
+        {/* Plus mark between 16 real and 16 outlined */}
+        <text
+          x={476}
+          y={790}
+          textAnchor="middle"
+          fontFamily={LABEL_FONT}
+          fontSize={46}
+          fontWeight={700}
+          fill={PAL.ink}
+          opacity={fadeIn(frame, fDoubles, 12)}
+          data-background="true"
+        >
+          +
+        </text>
+        {/* 16 bold dark-teal dashed outlines (4.5px stroke, same size as real pennies!) */}
+        {Array.from({ length: COST.laborPennies }, (_, i) => {
+          const p = leftPos(i, 386);
+          return (
+            <DashedTealOutline
+              key={`d16-${i}`}
+              cx={p.x}
+              cy={p.y}
+              r={15}
+              strokeWidth={4.5}
+              opacity={outline16[i]}
+              countedName="doubled"
+            />
+          );
+        })}
+
+        {/* Plain rounded rectangle card behind the 13 coins + 14th spot */}
+        <rect
+          x={960}
+          y={666}
+          width={848}
+          height={230}
+          rx={18}
+          fill={PAL.paper}
+          fillOpacity={0.94}
+          stroke={PAL.paperBorder}
+          strokeWidth={2.5}
+          filter="url(#soft-shadow)"
+        />
+        {/* Warm-gold L-shaped backing wiping across ONLY the 13 steady gold coins */}
+        {steadyFillP > 0.01 ? (
+          <g>
+            <clipPath id="s12-steady-clip">
+              <rect
+                x={980}
+                y={678}
+                width={804 * steadyFillP}
+                height={208}
+              />
+            </clipPath>
+            <path
+              d={steadyLPath}
+              fill="#F3DFA6"
+              fillOpacity={0.78}
+              clipPath="url(#s12-steady-clip)"
+            />
+          </g>
+        ) : null}
+        {steadyBorderOp > 0.01 ? (
+          <path
+            d={steadyLPath}
+            fill="none"
+            stroke={PAL.goldDash}
+            strokeWidth={3.5}
+            strokeDasharray="12 8"
+            strokeLinejoin="round"
+            opacity={steadyBorderOp * 0.88}
+          />
+        ) : null}
+        {/* Distinct soft-teal tile behind the 14th spot once the extra 16 cents arrive */}
+        {spot14TileOp > 0.01 ? (
+          <rect
+            x={1660}
+            y={780}
+            width={108}
+            height={102}
+            rx={14}
+            fill="#C7E8E6"
+            fillOpacity={spot14TileOp * 0.82}
+            stroke={PAL.tealDark}
+            strokeWidth={2.5}
+            strokeDasharray="7 5"
+            strokeOpacity={spot14TileOp * 0.72}
+          />
+        ) : null}
+
+        {/* Transfer arc + smooth moving teal ribbon pill (left extra-16 box -> 14th spot) */}
+        {transferP > 0.01 ? (
+          <path
+            d={`M 668 666 Q 1191 612 1714 666`}
+            fill="none"
+            stroke={PAL.tealDark}
+            strokeWidth={4}
+            strokeDasharray="12 8"
+            strokeLinecap="round"
+            opacity={lerp(0.85, 0.35, progress(frame, fExtra + 58, 36))}
+            pathLength={1}
+            strokeDashoffset={1 - easeInOutCubic(transferP)}
+          />
+        ) : null}
+        {transferOp > 0.01 ? (
+          <g
+            opacity={transferOp}
+            transform={`translate(${transferX} ${transferY})`}
+            filter="url(#soft-shadow)"
+          >
+            <rect
+              x={-54}
+              y={-22}
+              width={108}
+              height={44}
+              rx={22}
+              fill="#BFE6E3"
+              stroke={PAL.tealDark}
+              strokeWidth={4}
+              strokeDasharray="10 6"
+            />
+            <path
+              d="M -12 0 L 12 0 M 4 -8 L 13 0 L 4 8"
+              fill="none"
+              stroke={PAL.tealDark}
+              strokeWidth={4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Clean dashed-teal connector rising from 14th spot up to clear space below $13.16 tag */}
+        {tagLinkOp > 0.01 ? (
+          <g opacity={tagLinkOp}>
+            <path
+              d="M 1714 780 L 1714 558 L 1520 558 L 1520 468"
+              fill="none"
+              stroke={PAL.tealDark}
+              strokeWidth={4}
+              strokeDasharray="11 8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDashoffset={1 - tagLinkP}
+            />
+            {tagLinkP > 0.92 ? (
+              <circle
+                cx={1520}
+                cy={468}
+                r={7}
+                fill={PAL.paper}
+                stroke={PAL.tealDark}
+                strokeWidth={3.5}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Right: 13 gold dollar coins (7 over 6) */}
+        {Array.from({ length: COST.priceCoins }, (_, i) => {
+          const row = i < 7 ? 0 : 1;
+          const col = i < 7 ? i : i - 7;
+          return (
+            <GoldCoin
+              key={`s12g-${i}`}
+              cx={rightCoinX(col)}
+              cy={rightCoinY(row)}
+              r={42}
+              countedName="price"
+            />
+          );
+        })}
+
+        {/* 14th spot: broken gold outline (4.5px dashed) + bold dashed-teal ~1/6 wedge */}
+        <DashedGoldOutline
+          cx={spot14.x}
+          cy={spot14.y}
+          r={spot14.r}
+          strokeWidth={4.5}
+          opacity={coin14Outline}
+          wedgeFraction={wedgeFrac}
+          wedgeOpacity={wedgeOp}
+          wedgeFill={PAL.tealWedgeFill}
+          wedgeStrokeWidth={4}
+        />
+      </FullSvg>
+
+      {/* Persistent scene disclaimer (on screen for whole scene!) */}
+      <CreamLabel
+        text="A sum, not a forecast"
+        x={960}
+        y={68}
+        align="center"
+        opacity={1}
+        fontSize={46}
+      />
+
+      {/* Price tag on right shop shirt reading $13.00 -> $13.16 */}
+      <CreamLabel
+        text={tagText}
+        x={1520}
+        y={356}
+        align="center"
+        fontSize={58}
+        weight={700}
+        paddingX={30}
+        paddingY={16}
+        fixedNumberReason="arithmetic sum price tag from script.json"
+      />
+
+      <CreamLabel
+        text="Pay doubles to 32 cents"
+        x={476}
+        y={920}
+        align="center"
+        opacity={doublesLabelOp}
+        fixedNumberReason="doubled labor arithmetic sum"
+      />
+      <CreamLabel
+        text="$13.00 becomes $13.16"
+        x={1384}
+        y={920}
+        align="center"
+        opacity={sumLabelOp}
+        fixedNumberReason="store price plus doubled labor sum"
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s13 — Global value chain strip -> Made in Bangladesh label -> Woman & whole factory
+// ============================================================================
+const s13: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fCollar = at("collar label"); // ~6.96s
+  const fWhereCloth = at("where the cloth"); // ~10.38s
+  const fToLearn = at("To learn"); // ~13.72s
+
+  // Phase A: 0..fCollar — 4-stage global value chain strip
+  // Finish fading out before Phase B ramps in so coins/labels never ghost over the collar tag
+  const phaseAOut = fadeOut(frame, fCollar - 18, 12);
+
+  // Stage-by-stage reveal
+  const st1 = fadeIn(frame, 8, 16) * phaseAOut; // Cloth
+  const st2 = fadeIn(frame, 36, 16) * phaseAOut; // Factory
+  const st3 = fadeIn(frame, 64, 16) * phaseAOut; // Ship
+  const st4 = fadeIn(frame, 92, 16) * phaseAOut; // Store
+  const otherOp = fadeIn(frame, 126, 18) * phaseAOut; // 160 copper pennies
+  const arrowOp = fadeIn(frame, 154, 16) * phaseAOut; // arrows joining stages
+
+  // Phase B: Collar label beside imported cloth bolts (cutting.jpg)
+  // Visible from "collar" until Phase C enters; gentle push keeps ceiling clear & bolts visible!
+  const phaseBIn = fadeIn(frame, fCollar - 4, 14);
+  const phaseBOut = fadeOut(frame, fToLearn - 8, 18);
+  const phaseBOp = phaseBIn * phaseBOut;
+  const cutPush = progress(frame, fWhereCloth, 60);
+  const cutScale = camLerp(1.07, 1.15, cutPush);
+
+  // Phase C: Woman sewing close -> smooth pullback to whole bright row of women
+  const phaseCIn = fadeIn(frame, fToLearn - 6, 20);
+  const pullC = progress(frame, fToLearn + 18, 66);
+  const facCScale = camLerp(1.56, 1.08, pullC);
+  const facCFX = camLerp(0.36, 0.5, pullC);
+  const facCFY = camLerp(0.6, 0.5, pullC);
+  const hold16Out = fadeOut(frame, fToLearn + 44, 18);
+  const exLabelOp = fadeIn(frame, fToLearn + 10, 14);
+
+  // Strip panel dimensions (4 equal columns across x=96..1824)
+  const colW = 414;
+  const colGap = 24;
+  const colX = (i: number) => 96 + i * (colW + colGap);
+  const stripY = 160;
+  const stripH = 408;
+
+  // Verify closing row penny breakdown: 16 (labor) + 24 (trim) + 160 (other) = 200
+  const s13FactoryPennies = COST.laborPennies + COST.trimPennies;
+  assertCount(
+    s13FactoryPennies + COST.otherPennies,
+    COST.leftPennies,
+    "s13 closing row 16 + 24 + 160 = 200"
+  );
+
+  // Uniform-scale Img crops (1920x1080 source) so every thumbnail frames its whole subject cleanly!
+  // factory.jpg: hero woman head centered ~(600, 460), shoulders ~(415..780, 560..800).
+  // Scale 0.69 => 1325x745; offset left=-207, top=-152 centers source (600, 515) in 414x408!
+  const stages = [
+    { file: "cutting.jpg", op: st1, w: 1075, h: 605, left: -10, top: -185 },
+    { file: "factory.jpg", op: st2, w: 1325, h: 745, left: -207, top: -152 },
+    { file: "port.jpg", op: st3, w: 960, h: 540, left: -235, top: -85 },
+    { file: "shop.jpg", op: st4, w: 998, h: 562, left: -15, top: -50 },
+  ];
+
+  return (
+    <Stage bg="#E6D9C0">
+      {/* Pure wood background for Phase A (shifted/scaled so cloth & buttons never peek at top!) */}
+      <PaintedPlate
+        src={mediaSrc("table.jpg")}
+        scale={1.4}
+        focusX={0.5}
+        focusY={0.88}
+        opacity={phaseAOut}
+      />
+
+      {/* Four painted stage strips */}
+      {phaseAOut > 0.01
+        ? stages.map((st, idx) => (
+            <div
+              key={idx}
+              style={{
+                position: "absolute",
+                left: colX(idx),
+                top: stripY,
+                width: colW,
+                height: stripH,
+                borderRadius: 16,
+                overflow: "hidden",
+                border: `3px solid ${PAL.paper}`,
+                boxShadow: "0 6px 18px rgba(30, 22, 12, 0.25)",
+                opacity: st.op,
+              }}
+            >
+              <Img
+                src={mediaSrc(st.file)}
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: st.left,
+                  top: st.top,
+                  width: st.w,
+                  height: st.h,
+                  maxWidth: "none",
+                }}
+              />
+            </div>
+          ))
+        : null}
+
+      {/* Phase B: cutting.jpg bolts of cloth (gentle focus keeps ceiling clear & both cutters intact) */}
+      <PaintedPlate
+        src={mediaSrc("cutting.jpg")}
+        scale={cutScale}
+        focusX={0.44}
+        focusY={0.5}
+        opacity={phaseBOp}
+      />
+
+      {/* Phase C: factory.jpg close on woman -> pullback to whole bright row */}
+      <PaintedPlate
+        src={mediaSrc("factory.jpg")}
+        scale={facCScale}
+        focusX={facCFX}
+        focusY={facCFY}
+        opacity={phaseCIn}
+      />
+
+      <FullSvg>
+        {/* Connector arrows joining Cloth -> Factory -> Ship -> Store */}
+        {arrowOp > 0.01
+          ? [0, 1, 2].map((i) => {
+              const ax = colX(i) + colW + 2;
+              const ay = stripY + stripH / 2;
+              return (
+                <g key={i} opacity={arrowOp}>
+                  <path
+                    d={`M ${ax} ${ay} L ${ax + 16} ${ay} M ${ax + 10} ${ay - 9} L ${ax + 19} ${ay} L ${ax + 10} ${ay + 9}`}
+                    fill="none"
+                    stroke={PAL.paper}
+                    strokeWidth={5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              );
+            })
+          : null}
+
+        {/* Stage 1 coins: 3 gold dollar coins (Cloth) */}
+        {Array.from({ length: COST.clothCoins }, (_, i) => (
+          <GoldCoin
+            key={`s13c-${i}`}
+            cx={colX(0) + 115 + i * 92}
+            cy={662}
+            r={34}
+            opacity={st1}
+            countedName="cloth"
+          />
+        ))}
+
+        {/* Stage 2 pennies: 40 pennies (16 teal-ringed labor + 24 plain copper trim) */}
+        {Array.from({ length: s13FactoryPennies }, (_, i) => {
+          const col = i % 10;
+          const row = Math.floor(i / 10);
+          return (
+            <CopperPenny
+              key={`s13p-${i}`}
+              cx={colX(1) + 46 + col * 35}
+              cy={608 + row * 35}
+              r={13}
+              opacity={st2}
+              tealRing={i < COST.laborPennies ? 1 : 0}
+              countedName={i < COST.laborPennies ? "labor" : "trim"}
+            />
+          );
+        })}
+
+        {/* Stage 3 coin: 1 gold dollar coin (Shipping & duty) */}
+        <GoldCoin
+          cx={colX(2) + colW / 2}
+          cy={662}
+          r={34}
+          opacity={st3}
+          countedName="freight"
+        />
+
+        {/* Stage 4 coins: 7 gold dollar coins (Store markup, 4 over 3) */}
+        {Array.from({ length: COST.markupCoins }, (_, i) => {
+          const row = i < 4 ? 0 : 1;
+          const col = i < 4 ? i : i - 4;
+          const startX = row === 0 ? colX(3) + 84 : colX(3) + 125;
+          return (
+            <GoldCoin
+              key={`s13m-${i}`}
+              cx={startX + col * 82}
+              cy={626 + row * 72}
+              r={31}
+              opacity={st4}
+              countedName="markup"
+            />
+          );
+        })}
+
+        {/* 160 plain copper pennies set apart under "Other: about $1.60, no breakdown" */}
+        {otherOp > 0.01
+          ? Array.from({ length: COST.otherPennies }, (_, i) => {
+              const col = i % 32;
+              const row = Math.floor(i / 32);
+              return (
+                <CopperPenny
+                  key={`s13o-${i}`}
+                  cx={608 + col * 22}
+                  cy={876 + row * 24}
+                  r={8.5}
+                  opacity={otherOp}
+                  countedName="other"
+                />
+              );
+            })
+          : null}
+
+        {/* Phase B: 3 cloth gold dollar coins beside the bolts on "where the cloth came from" */}
+        {Array.from({ length: COST.clothCoins }, (_, i) => {
+          const clothCoinOp =
+            fadeIn(frame, fWhereCloth + i * 7, 14) * phaseBOp;
+          if (clothCoinOp <= 0.01) return null;
+          const p = clothCoinPos(i);
+          return (
+            <GoldCoin
+              key={`s13b-cloth-${i}`}
+              cx={p.x}
+              cy={p.y}
+              r={42}
+              opacity={clothCoinOp}
+              countedName="cloth"
+            />
+          );
+        })}
+
+        {/* Phase C: 16 teal-ringed pennies held briefly at lower edge */}
+        {phaseCIn * hold16Out > 0.01 ? (
+          <g opacity={phaseCIn * hold16Out}>
+            <rect
+              x={568}
+              y={888}
+              width={784}
+              height={76}
+              rx={38}
+              fill={PAL.paper}
+              fillOpacity={0.92}
+              stroke={PAL.paperBorder}
+              strokeWidth={2.5}
+              filter="url(#soft-shadow)"
+            />
+            {Array.from({ length: COST.laborPennies }, (_, i) => (
+              <CopperPenny
+                key={`s13h-${i}`}
+                cx={610 + i * 46.5}
+                cy={926}
+                r={15}
+                tealRing={1}
+                countedName="labor"
+              />
+            ))}
+          </g>
+        ) : null}
+
+        {/* Leader for "An example" in Phase C (zero faces covered!) */}
+        <Leader
+          x1={920}
+          y1={144}
+          x2={plateToScreen(710, 350, facCScale, facCFX, facCFY).x}
+          y2={plateToScreen(710, 350, facCScale, facCFX, facCFY).y}
+          opacity={exLabelOp}
+        />
+      </FullSvg>
+
+      <CreamLabel
+        text="Global value chain"
+        x={960}
+        y={64}
+        align="center"
+        opacity={phaseAOut}
+        fontSize={48}
+      />
+      <CreamLabel
+        text="Imported cloth: about $3"
+        x={colX(0) + colW / 2}
+        y={726}
+        align="center"
+        opacity={st1}
+        fontSize={46}
+        maxWidth={380}
+        paddingX={16}
+        paddingY={8}
+        style={{ boxSizing: "border-box" }}
+        fixedNumberReason="rounded fabric cost from script.json"
+      />
+      <CreamLabel
+        text="Other: about $1.60, no breakdown"
+        x={960}
+        y={768}
+        align="center"
+        opacity={otherOp}
+        fontSize={46}
+        paddingY={8}
+        fixedNumberReason="rounded indirect costs from script.json"
+      />
+      {/* Phase B: collar label text removed — not in script.json s13.labels (see ag_notes.md) */}
+      <CreamLabel
+        text="An example"
+        x={920}
+        y={86}
+        align="left"
+        opacity={exLabelOp}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s14_end_card — shared STEMhop closing card
+// ============================================================================
+const s14_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s08,
+  s09_move,
+  s10,
+  s11,
+  s12,
+  s13,
+  s14_end_card,
+};
