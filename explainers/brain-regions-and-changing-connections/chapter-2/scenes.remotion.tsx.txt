@@ -499,7 +499,8 @@ function buildPairBranch(
   prefix: string,
   seed: number,
   newCount: number,
-  day1Count: number
+  day1Count: number,
+  extraLostPerSide = 0
 ): { orig: SpineSpec[]; newDay1: SpineSpec[]; newDay16: SpineSpec[]; lostDay16Idx: number[] } {
   const rng = mulberry32(seed);
   const pad = 16;
@@ -519,7 +520,7 @@ function buildPairBranch(
 
   for (const side of ["top", "bottom"] as const) {
     const nNew = halfNew;
-    const nLost = halfNew;
+    const nLost = halfNew + extraLostPerSide; // 27 Dec: day 16 totals sit below 100 (Xu 2009 Fig 2c: about 94 per 100)
     const nStay = 50 - nLost; // 38 for TOP, 45 for BOT
     const slots = buildEdgeSlots(nStay, nNew, nLost, rng);
     const denom = Math.max(1, slots.length - 1);
@@ -581,8 +582,8 @@ function buildPairBranch(
   return { orig, newDay1, newDay16, lostDay16Idx };
 }
 
-export const PAIR_TOP = buildPairBranch("L", 10203, 24, 11); // practice (seed)
-export const PAIR_BOT = buildPairBranch("R", 50911, 10, 5);  // no practice (empty dish)
+export const PAIR_TOP = buildPairBranch("L", 10203, 24, 11, 3); // practice (seed)
+export const PAIR_BOT = buildPairBranch("R", 50911, 10, 5, 3);  // no practice (empty dish)
 
 // Keep aliases for minimal diff if referenced
 export const PAIR_LEFT = PAIR_TOP;
@@ -596,11 +597,11 @@ if (PAIR_TOP.orig.length !== 100 || PAIR_BOT.orig.length !== 100) {
 if (PAIR_TOP.newDay1.length !== 11 || PAIR_BOT.newDay1.length !== 5) {
   throw new Error("Day 1 new spine counts must be 11 (practice) and 5 (no practice).");
 }
-if (PAIR_TOP.newDay16.length !== 24 || PAIR_TOP.lostDay16Idx.length !== 24) {
-  throw new Error("Day 16 practice branch must balance 24 gained and 24 lost spines.");
+if (PAIR_TOP.newDay16.length !== 24 || PAIR_TOP.lostDay16Idx.length !== 30) {
+  throw new Error("Day 16 practice branch must show 24 gained and 30 lost (94 per 100) spines.");
 }
-if (PAIR_BOT.newDay16.length !== 10 || PAIR_BOT.lostDay16Idx.length !== 10) {
-  throw new Error("Day 16 no-practice branch must balance 10 gained and 10 lost spines.");
+if (PAIR_BOT.newDay16.length !== 10 || PAIR_BOT.lostDay16Idx.length !== 16) {
+  throw new Error("Day 16 no-practice branch must show 10 gained and 16 lost (94 per 100) spines.");
 }
 if (HERO_DUAL_TOP.orig.length !== 14 || HERO_DUAL_TOP.newSpines.length !== 5 || HERO_DUAL_TOP.lostIdx.length !== 5) {
   throw new Error("Hero dual practice branch must be 14 orig, 5 come, 5 go.");
@@ -3135,9 +3136,9 @@ const s05: React.FC = () => {
 
   const fHalf = at("only half of it");
   const fVanish = at("Older spines can also vanish");
-  const fLonger = at("followed the training for longer");
+  const fLonger = at("compared training periods");
   const fJump = at("jump ahead");
-  const fEqual = at("compare equal lengths");
+  const fEqual = at("every hundred spines");
   const fMany = at("many more spines");
   const fSame = at("about the same");
   const fFewer = at("or fewer");
@@ -3529,8 +3530,8 @@ const s07c: React.FC = () => {
   const fGained = at("gained more spines");
   const fLost = at("lost more");
   const fDay16 = at("By day");
-  const fBalanced = at("roughly balanced");
-  const fEqual = at("equal lengths");
+  const fBalanced = at("lost more spines");
+  const fEqual = at("hundred starting spines");
   const fDiff = at("The difference is");
   const fComeGone = at("come and gone");
 
@@ -3609,8 +3610,8 @@ const s07c: React.FC = () => {
   const botOrigLiving = PAIR_BOT.orig.filter((_, i) => !PAIR_BOT.lostDay16Idx.includes(i)).length;
   const topTotal = topOrigLiving + PAIR_TOP.newDay16.length;
   const botTotal = botOrigLiving + PAIR_BOT.newDay16.length;
-  if (topTotal !== 100 || botTotal !== 100) {
-    throw new Error(`Day 16 living spine counts must equal 100 (got TOP=${topTotal}, BOT=${botTotal}).`);
+  if (topTotal !== 94 || botTotal !== 94) {
+    throw new Error(`Day 16 living spine counts must equal 94 (got TOP=${topTotal}, BOT=${botTotal}).`);
   }
 
   // Brass measure equality pulse, vertical alignment calipers, and synchronized left-to-right warm lamplight sweep
@@ -3715,7 +3716,7 @@ const s07c: React.FC = () => {
           <BranchCounter
             name="trained-d16"
             value={topTotal}
-            total={100}
+            total={94}
             x={PAIR_GEO.counterX}
             y={PAIR_GEO.topCounterY}
             opacity={uiOp}
@@ -3725,7 +3726,7 @@ const s07c: React.FC = () => {
           <BranchCounter
             name="control-d16"
             value={botTotal}
-            total={100}
+            total={94}
             x={PAIR_GEO.counterX}
             y={PAIR_GEO.botCounterY}
             opacity={uiOp}
@@ -3769,7 +3770,7 @@ const s07c: React.FC = () => {
 const s08: React.FC = () => {
   const { frame, at, durationInFrames, mediaSrc } = useScene();
 
-  const fSelected = at("selected young mouse branches");
+  const fSelected = at("some branches in young mice");
   const fSignal = at("how strongly signals affect");
   const fNextCell = at("the next cell");
   const fPeople = at("what happens in people");
@@ -3866,7 +3867,7 @@ const s09: React.FC = () => {
   const fPile = at("pile up");
   const fNewForm = at("New ones can form");
   const fOldGo = at("old ones go");
-  const fDiff = at("some of the connections are different");
+  const fDiff = at("practiced mice had swapped more");
 
   const benchReach = easeInOut(seg(frame, fReach - 6, fReach + 12));
   const benchPull = easeInOut(seg(frame, fPile - 8, fPile + 16));

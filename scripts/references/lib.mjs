@@ -176,7 +176,7 @@ export function proseOf(lesson) {
   for (const v of fm.explainLevels ?? []) add('text', v.text);
   for (const t of fm.techniques ?? []) add('text', `${t.name}. ${t.blurb}`);
   for (const q of [...(fm.practiceQuestions ?? []), ...(fm.mcatQuestions ?? [])]) { add('text', q.stem); add('text', q.rationale); }
-  for (const t of [...(fm.explainer?.takeaways ?? []), ...(fm.films ?? []).flatMap((f) => f.takeaways ?? [])]) add('text', t);
+  for (const t of [...(fm.explainer?.takeaways ?? []), ...(fm.films ?? []).flatMap((f) => [...(f.takeaways ?? []), ...(f.note ? [f.note] : [])])]) add('text', t);
   for (const v of Object.values(fm.activity ?? {}).flat()) if (typeof v === 'string') add('text', v);
   for (const s of fm.scientists ?? []) add('scientist', `${s.contribution} ${s.story ?? ''} ${s.profileSourceAnchor}`);
   for (const s of fm.simulations ?? []) add('interactive', `${s.attribution} ${s.caption ?? ''}`);

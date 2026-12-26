@@ -33,6 +33,8 @@ export interface FilmEntry {
   predatesCorrection?: string;
   /** Short bullets shown under the film ("From the film"). */
   takeaways?: string[];
+  /** One small "A closer look" line shown under the take-homes. */
+  note?: string;
   /** The lesson shows molecular structures (the film credit may then say it draws none). */
   molecular: boolean;
 }
@@ -64,6 +66,7 @@ export async function allFilms(): Promise<FilmEntry[]> {
         src: f.src, captions: f.captions, poster: f.poster, title: f.title, durationSec: f.durationSec,
         narration: f.narration, factCheckedBy: f.factCheckedBy, predatesCorrection: f.predatesCorrection,
         ...(f.takeaways?.length ? { takeaways: f.takeaways } : {}),
+        ...(f.note ? { note: f.note } : {}),
       });
       return [
         ...(d.explainer ? [{ ...base, id: null, href: watchHref(d.slug), ...pick(d.explainer) }] : []),
