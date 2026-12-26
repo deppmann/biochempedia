@@ -1,0 +1,3821 @@
+// ===== components.tsx =====
+import React from "react";
+import { Img, clamp, easeInOutCubic, easeOutCubic, useScene } from "../../engine/src";
+import {
+  PALETTE,
+  clampCamera,
+  plateToScreen,
+  type CameraState,
+  type Pt,
+} from "./family";
+import { SvgImg } from "./svgimg";
+
+// =============================================================================
+// Full-bleed painted plate with edge-safe clamped camera transform
+// =============================================================================
+export const PaintedPlate: React.FC<{
+  src: string;
+  camera: CameraState;
+  opacity?: number;
+  brightness?: number;
+  warmth?: number;
+  children?: React.ReactNode;
+}> = ({ src, camera, opacity = 1, brightness = 1, warmth = 0, children }) => {
+  const { mediaSrc } = useScene();
+  const c = clampCamera(camera);
+  const tx = 960 - c.focusX * c.scale;
+  const ty = 540 - c.focusY * c.scale;
+  const filter =
+    warmth > 0
+      ? `brightness(${brightness.toFixed(3)}) sepia(${(warmth * 0.14).toFixed(3)}) saturate(${(1 + warmth * 0.12).toFixed(3)})`
+      : brightness !== 1
+        ? `brightness(${brightness.toFixed(3)})`
+        : undefined;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        backgroundColor: "#E8DCC6",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${c.scale.toFixed(4)})`,
+        }}
+      >
+        <Img
+          src={mediaSrc(src) ?? ""}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            display: "block",
+            filter,
+          }}
+        />
+        {children}
+      </div>
+    </div>
+  );
+};
+
+// =============================================================================
+// Cream paper tag (dark ink, soft rounded corners, subtle shadow — no black smudge)
+// Drawn OUTSIDE the camera transform so font size stays exact on screen.
+// =============================================================================
+export const PaperTag: React.FC<{
+  text: string;
+  /** Center X on screen (1920x1080) */
+  x: number;
+  /** Center Y on screen (1920x1080) */
+  y: number;
+  fontSize?: number;
+  opacity?: number;
+  /** Optional emphasis dim (0..1) that keeps the paper card opaque while softening text/border */
+  dim?: number;
+  swatchColor?: string;
+  swatchBorder?: string;
+  swatchDashed?: boolean;
+  swatchOpacity?: number;
+  /** Optional target dot (screen coords) connected by a thin leader line clear of letters */
+  leaderTo?: Pt;
+  leaderFromOffset?: Pt;
+  /** Optional fixed-number reason (e.g. spoken year) */
+  fixedNumberReason?: string;
+  /** Optional max width for wrapping long prompt text */
+  maxWidth?: number;
+  /** Text align inside tag */
+  textAlign?: "center" | "left";
+  /** Optional vertical padding override */
+  padY?: number;
+  /** Slightly lighter cream border accent */
+  emphasis?: "normal" | "title" | "prompt";
+}> = ({
+  text,
+  x,
+  y,
+  fontSize = 42,
+  opacity = 1,
+  dim = 1,
+  swatchColor,
+  swatchBorder,
+  swatchDashed = false,
+  swatchOpacity = 1,
+  leaderTo,
+  leaderFromOffset,
+  fixedNumberReason,
+  maxWidth,
+  textAlign = "center",
+  padY: padYProp,
+  emphasis = "normal",
+}) => {
+  if (opacity <= 0.01) return null;
+
+  const padX = emphasis === "title" ? 26 : fontSize <= 38 ? 16 : 22;
+  const padY = padYProp ?? (emphasis === "title" ? 13 : fontSize <= 38 ? 8 : 11);
+  const isPrompt = emphasis === "prompt";
+  const showSwatch = Boolean(swatchColor && swatchOpacity > 0.01);
+  const effectiveDim = clamp(dim);
+  const borderCol =
+    showSwatch && emphasis === "normal"
+      ? swatchColor
+      : emphasis === "title"
+        ? "rgba(138, 98, 22, 0.72)"
+        : isPrompt
+          ? "rgba(105, 84, 58, 0.8)"
+          : `rgba(182, 162, 128, ${(0.42 + 0.43 * effectiveDim).toFixed(3)})`;
+  const cardBg =
+    emphasis === "title"
+      ? "rgba(255, 251, 240, 0.97)"
+      : effectiveDim < 1
+        ? `rgba(251, 246, 234, ${(0.92 + 0.04 * effectiveDim).toFixed(3)})`
+        : PALETTE.paperBg;
+  const cardShadow =
+    effectiveDim < 1
+      ? `0 4px 14px rgba(32, 22, 12, ${(0.08 + 0.08 * effectiveDim).toFixed(3)}), 0 1px 3px rgba(32, 22, 12, ${(0.06 + 0.06 * effectiveDim).toFixed(3)})`
+      : "0 4px 14px rgba(32, 22, 12, 0.16), 0 1px 3px rgba(32, 22, 12, 0.12)";
+
+  const fixedProps = fixedNumberReason ? { "data-fixed-number": fixedNumberReason } : {};
+
+  return (
+    <>
+      {leaderTo ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+        >
+          <line
+            x1={x + (leaderFromOffset?.x ?? 0)}
+            y1={y + (leaderFromOffset?.y ?? 0)}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke="rgba(35, 26, 18, 0.65)"
+            strokeWidth={2.5}
+            strokeLinecap="round"
+          />
+          <circle cx={leaderTo.x} cy={leaderTo.y} r={5} fill="#FFFDF7" stroke="#231A12" strokeWidth={2} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        {...fixedProps}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: "translate(-50%, -50%)",
+          opacity,
+          backgroundColor: cardBg,
+          border: `${emphasis === "title" ? 2.5 : 1.75}px solid ${borderCol}`,
+          borderRadius: emphasis === "title" ? 14 : 10,
+          padding: `${padY}px ${padX}px`,
+          boxShadow: cardShadow,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: showSwatch ? 14 : 0,
+          maxWidth: maxWidth ?? undefined,
+          pointerEvents: "none",
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+        }}
+      >
+        {showSwatch ? (
+          <svg
+            width={34}
+            height={14}
+            viewBox="0 0 34 14"
+            style={{ flexShrink: 0, overflow: "visible", opacity: swatchOpacity * effectiveDim }}
+          >
+            <line
+              x1={1}
+              y1={7}
+              x2={33}
+              y2={7}
+              stroke={swatchBorder ?? "rgba(35,26,18,0.45)"}
+              strokeWidth={8}
+              strokeLinecap="round"
+              strokeDasharray={swatchDashed ? "7 6" : undefined}
+            />
+            <line
+              x1={1}
+              y1={7}
+              x2={33}
+              y2={7}
+              stroke={swatchColor}
+              strokeWidth={5}
+              strokeLinecap="round"
+              strokeDasharray={swatchDashed ? "7 6" : undefined}
+            />
+          </svg>
+        ) : null}
+        <span
+          style={{
+            fontFamily:
+              "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif",
+            fontSize,
+            lineHeight: 1.15,
+            fontWeight: emphasis === "title" ? 700 : fontSize <= 38 ? 600 : 650,
+            color: PALETTE.ink,
+            opacity: effectiveDim,
+            textAlign,
+            letterSpacing: emphasis === "title" ? "-0.015em" : "-0.005em",
+          }}
+        >
+          {text}
+        </span>
+      </div>
+    </>
+  );
+};
+
+// =============================================================================
+// Animated thread path drawn inside plate-coordinate SVG (tracks camera 1:1!)
+// =============================================================================
+export const ThreadPath: React.FC<{
+  d: string;
+  color: string;
+  highlightColor?: string;
+  rimColor: string;
+  /** Draw progress 0..1 */
+  drawProgress?: number;
+  opacity?: number;
+  /** Line width in plate px */
+  strokeWidth?: number;
+  /** Pulse boost 0..1 (subtle luminance + gentle swell, never neon sparkle) */
+  pulse?: number;
+  dashed?: boolean;
+}> = ({
+  d,
+  color,
+  highlightColor,
+  rimColor,
+  drawProgress = 1,
+  opacity = 1,
+  strokeWidth = 8.5,
+  pulse = 0,
+  dashed = false,
+}) => {
+  const p = clamp(drawProgress);
+  if (opacity <= 0.01 || p <= 0.005) return null;
+
+  const w = strokeWidth + pulse * 4;
+  const dashProps = dashed
+    ? { strokeDasharray: "14 10" }
+    : { pathLength: 1000, strokeDasharray: 1000, strokeDashoffset: (1 - p) * 1000 };
+
+  return (
+    <g opacity={opacity}>
+      {/* Soft natural dark edge so gold/silver/teal remain crisp against bright tiles and walls */}
+      <path
+        d={d}
+        fill="none"
+        stroke={rimColor}
+        strokeWidth={w + 4.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        {...dashProps}
+      />
+      {/* Main thread */}
+      <path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={w}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        {...dashProps}
+      />
+      {/* Subtle top sheen for tactile woven cord look */}
+      {highlightColor && !dashed ? (
+        <path
+          d={d}
+          fill="none"
+          stroke={highlightColor}
+          strokeWidth={Math.max(2, w * 0.32 + pulse * 1.4)}
+          strokeOpacity={0.62 + pulse * 0.32}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          pathLength={1000}
+          strokeDasharray={1000}
+          strokeDashoffset={(1 - p) * 1000}
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// =============================================================================
+// Short broken stub ending at a crisp perpendicular cross-bar (larger plain ink bar)
+// =============================================================================
+export const StoppedStub: React.FC<{
+  d: string;
+  barCenter: Pt;
+  barAngleDeg: number;
+  color: string;
+  rimColor: string;
+  drawProgress: number;
+  opacity?: number;
+  lineWidth?: number;
+  barLength?: number;
+  barColor?: string;
+  barRimColor?: string;
+  barStrokeWidth?: number;
+}> = ({
+  d,
+  barCenter,
+  barAngleDeg,
+  color,
+  rimColor,
+  drawProgress,
+  opacity = 1,
+  lineWidth = 10,
+  barLength = 60,
+  barColor,
+  barRimColor,
+  barStrokeWidth,
+}) => {
+  const p = clamp(drawProgress);
+  if (opacity <= 0.01 || p <= 0.01) return null;
+  const barProgress = clamp((p - 0.55) / 0.45);
+  const half = barLength / 2;
+  const finalBarColor = barColor ?? color;
+  const finalBarRim = barRimColor ?? (barColor ? "rgba(255, 253, 247, 0.85)" : rimColor);
+  const finalBarW = barStrokeWidth ?? lineWidth + 3;
+
+  return (
+    <g opacity={opacity}>
+      {/* Dark edge behind dashed stub */}
+      <path
+        d={d}
+        fill="none"
+        stroke={rimColor}
+        strokeWidth={lineWidth + 5}
+        strokeLinecap="butt"
+        strokeDasharray="13 8"
+        opacity={clamp(p / 0.55)}
+      />
+      {/* Crisp broken line */}
+      <path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={lineWidth}
+        strokeLinecap="butt"
+        strokeDasharray="13 8"
+        opacity={clamp(p / 0.55)}
+      />
+      {/* Perpendicular cross-bar */}
+      {barProgress > 0.01 ? (
+        <g
+          transform={`translate(${barCenter.x} ${barCenter.y}) rotate(${barAngleDeg}) scale(${easeOutCubic(barProgress)})`}
+        >
+          <line
+            x1={-half}
+            y1={0}
+            x2={half}
+            y2={0}
+            stroke={finalBarRim}
+            strokeWidth={finalBarW + 6}
+            strokeLinecap="round"
+          />
+          <line
+            x1={-half}
+            y1={0}
+            x2={half}
+            y2={0}
+            stroke={finalBarColor}
+            strokeWidth={finalBarW}
+            strokeLinecap="round"
+          />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// =============================================================================
+// Constant-speed SVG cubic-bezier / line path sampling for traveling gold beads
+// =============================================================================
+interface SampledPath {
+  pts: Pt[];
+  cumLen: number[];
+  totalLen: number;
+}
+
+function parseSingleSegmentPath(d: string): { p0: Pt; p1: Pt; p2: Pt; p3: Pt } {
+  const nums = d.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+  if (d.includes("C") && nums.length >= 8) {
+    return {
+      p0: { x: nums[0], y: nums[1] },
+      p1: { x: nums[2], y: nums[3] },
+      p2: { x: nums[4], y: nums[5] },
+      p3: { x: nums[6], y: nums[7] },
+    };
+  }
+  if (d.includes("L") && nums.length >= 4) {
+    const p0 = { x: nums[0], y: nums[1] };
+    const p3 = { x: nums[2], y: nums[3] };
+    return {
+      p0,
+      p1: { x: p0.x + (p3.x - p0.x) / 3, y: p0.y + (p3.y - p0.y) / 3 },
+      p2: { x: p0.x + ((p3.x - p0.x) * 2) / 3, y: p0.y + ((p3.y - p0.y) * 2) / 3 },
+      p3,
+    };
+  }
+  throw new Error(`[samplePath] Unsupported path: ${d}`);
+}
+
+export function buildSampledPaths(pathStrings: string[], stepsPerSeg = 60): SampledPath {
+  const pts: Pt[] = [];
+  const cumLen: number[] = [];
+  let acc = 0;
+
+  for (const d of pathStrings) {
+    const { p0, p1, p2, p3 } = parseSingleSegmentPath(d);
+    const startIdx = pts.length === 0 ? 0 : 1;
+    for (let i = startIdx; i <= stepsPerSeg; i++) {
+      const t = i / stepsPerSeg;
+      const u = 1 - t;
+      const x = u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x;
+      const y = u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y;
+      if (pts.length > 0) {
+        const prev = pts[pts.length - 1];
+        acc += Math.hypot(x - prev.x, y - prev.y);
+      }
+      pts.push({ x, y });
+      cumLen.push(acc);
+    }
+  }
+
+  return { pts, cumLen, totalLen: acc };
+}
+
+/**
+ * Sample a point at exact distance ratio `progress` (0..1) along a sampled path.
+ * Optional `stopShortPx` halts the bead center cleanly before an endpoint (e.g. against a bar).
+ */
+export function pointAlongPath(sp: SampledPath, progress: number, stopShortPx = 0): Pt {
+  const maxDist = Math.max(0, sp.totalLen - stopShortPx);
+  const target = clamp(progress) * maxDist;
+  if (target <= 0) return sp.pts[0];
+  if (target >= sp.totalLen) return sp.pts[sp.pts.length - 1];
+  let lo = 0;
+  let hi = sp.cumLen.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sp.cumLen[mid] <= target) lo = mid;
+    else hi = mid;
+  }
+  const d0 = sp.cumLen[lo];
+  const d1 = sp.cumLen[hi];
+  const f = d1 > d0 ? (target - d0) / (d1 - d0) : 0;
+  return {
+    x: sp.pts[lo].x + (sp.pts[hi].x - sp.pts[lo].x) * f,
+    y: sp.pts[lo].y + (sp.pts[hi].y - sp.pts[lo].y) * f,
+  };
+}
+
+export const GoldBead: React.FC<{
+  pt: Pt;
+  opacity?: number;
+  r?: number;
+}> = ({ pt, opacity = 1, r = 13.5 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity} pointerEvents="none">
+      {/* Subtle grounded shadow rim */}
+      <circle cx={pt.x} cy={pt.y + 1.5} r={r + 4} fill="rgba(48, 28, 0, 0.36)" />
+      {/* Solid outer ink edge so the bead reads immediately on bright tiles or clothes */}
+      <circle cx={pt.x} cy={pt.y} r={r + 2.5} fill={PALETTE.ink} />
+      {/* Main gold body */}
+      <circle cx={pt.x} cy={pt.y} r={r} fill={PALETTE.gold} />
+      {/* Warm specular top sheen */}
+      <circle cx={pt.x - r * 0.25} cy={pt.y - r * 0.25} r={r * 0.42} fill={PALETTE.goldLight} />
+    </g>
+  );
+};
+
+// =============================================================================
+// Counted thread knot on a person's shoulder edge (never covers any face!)
+// =============================================================================
+export const LineKnot: React.FC<{
+  pt: Pt;
+  color: string;
+  highlightColor: string;
+  rimColor: string;
+  countedName?: "mother-line" | "father-line";
+  opacity?: number;
+  pulse?: number;
+  r?: number;
+}> = ({ pt, color, highlightColor, rimColor, countedName, opacity = 1, pulse = 0, r = 9.5 }) => {
+  if (opacity <= 0.01) return null;
+  const radius = r + pulse * 4;
+  return (
+    <g opacity={opacity} data-counted={countedName}>
+      {pulse > 0.02 ? (
+        <circle
+          cx={pt.x}
+          cy={pt.y}
+          r={r + 12 + pulse * 10}
+          fill="none"
+          stroke={highlightColor}
+          strokeWidth={4}
+          strokeOpacity={pulse * 0.72}
+        />
+      ) : null}
+      <circle cx={pt.x} cy={pt.y} r={radius + 2.5} fill={rimColor} />
+      <circle cx={pt.x} cy={pt.y} r={radius} fill={color} stroke={highlightColor} strokeWidth={2.5} />
+    </g>
+  );
+};
+
+// =============================================================================
+// Soft ring around a person (head/shoulders or full body), plain white by default
+// =============================================================================
+export const PersonRing: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  color?: string;
+  rimColor?: string;
+  strokeWidth?: number;
+  opacity?: number;
+  /** Subtle breathing amplitude (0..1) */
+  breathe?: number;
+}> = ({
+  cx,
+  cy,
+  rx,
+  ry,
+  color = PALETTE.whiteRing,
+  rimColor = PALETTE.ringRim,
+  strokeWidth = 5,
+  opacity = 1,
+  breathe = 0,
+}) => {
+  if (opacity <= 0.01) return null;
+  const s = 1 + breathe * 0.04;
+  return (
+    <g opacity={opacity} transform={`translate(${cx} ${cy}) scale(${s.toFixed(4)})`}>
+      <ellipse
+        cx={0}
+        cy={0}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={rimColor}
+        strokeWidth={strokeWidth + 4}
+      />
+      <ellipse
+        cx={0}
+        cy={0}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth + breathe * 1.5}
+      />
+    </g>
+  );
+};
+
+// =============================================================================
+// Localized hoe swing overlay (rotates a tight clipped strip of the hoe shaft/blade
+// from the painted plate around the hand pivot, with soft earth patch at the rest spot)
+// =============================================================================
+export const HoeSwing: React.FC<{
+  src: string;
+  clipId: string;
+  pivot: Pt;
+  /** Polygon enclosing ONLY the hoe shaft & blade (in plate coords) */
+  hoePolygon: string;
+  /** Rest blade soil patch center & radii to softly cover the static blade during lift */
+  bladePatch: { cx: number; cy: number; rx: number; ry: number; color: string };
+  /** Swing angle in degrees (positive = CW, negative = CCW) */
+  angleDeg: number;
+  /** Optional subtle turned-earth clod burst progress (0..1) */
+  clodProgress?: number;
+  bladeTip: Pt;
+}> = ({ src, clipId, pivot, hoePolygon, bladePatch, angleDeg, clodProgress = 0, bladeTip }) => {
+  const { mediaSrc } = useScene();
+  const absAngle = Math.abs(angleDeg);
+  const showOverlay = absAngle > 0.15;
+
+  return (
+    <g>
+      {showOverlay ? (
+        <>
+          <defs>
+            <clipPath id={clipId}>
+              <polygon points={hoePolygon} />
+            </clipPath>
+            <radialGradient id={`${clipId}-earth`}>
+              <stop offset="0%" stopColor={bladePatch.color} stopOpacity={0.94} />
+              <stop offset="70%" stopColor={bladePatch.color} stopOpacity={0.78} />
+              <stop offset="100%" stopColor={bladePatch.color} stopOpacity={0} />
+            </radialGradient>
+          </defs>
+          {/* Soft earth fill over the resting blade only while lifted */}
+          <ellipse
+            cx={bladePatch.cx}
+            cy={bladePatch.cy}
+            rx={bladePatch.rx}
+            ry={bladePatch.ry}
+            fill={`url(#${clipId}-earth)`}
+            opacity={clamp(absAngle / 4.0)}
+          />
+          {/* Pivoted painted hoe cutout */}
+          <g transform={`rotate(${angleDeg.toFixed(2)} ${pivot.x} ${pivot.y})`}>
+            <SvgImg
+              href={mediaSrc(src) ?? ""}
+              x={0}
+              y={0}
+              width={1920}
+              height={1080}
+              clipPath={`url(#${clipId})`}
+            />
+          </g>
+        </>
+      ) : null}
+
+      {/* Tiny crisp soil flecks lifted right where the blade strikes the furrow */}
+      {clodProgress > 0.02 && clodProgress < 0.99 ? (
+        <g opacity={Math.sin(clodProgress * Math.PI) * 0.9}>
+          {[
+            { dx: -18, dy: -22, r: 4.5, a: 0.7 },
+            { dx: 14, dy: -28, r: 3.8, a: 0.9 },
+            { dx: -6, dy: -36, r: 3.5, a: 1.0 },
+            { dx: 24, dy: -16, r: 4.2, a: 0.8 },
+          ].map((c, i) => {
+            const arcY = c.dy * easeOutCubic(clodProgress) + 26 * clodProgress * clodProgress;
+            const arcX = c.dx * easeInOutCubic(clodProgress);
+            return (
+              <circle
+                key={i}
+                cx={bladeTip.x + arcX}
+                cy={bladeTip.y - 8 + arcY}
+                r={c.r}
+                fill={i % 2 === 0 ? "#6C4227" : "#8A5B39"}
+                opacity={c.a}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// Convenience helper: convert plate coordinates to screen coords for PaperTag leaderTo
+export function screenPt(platePt: Pt, cam: CameraState): Pt {
+  return plateToScreen(platePt, cam);
+}
+
+// Convenience helper for a smooth single hoe swing cycle (lift -> strike -> settle)
+export function hoeSwingAngle(
+  frame: number,
+  startFrame: number,
+  durationFrames: number,
+  liftDeg: number
+): { angle: number; clod: number } {
+  const t = clamp((frame - startFrame) / Math.max(1, durationFrames));
+  if (t <= 0 || t >= 1) return { angle: 0, clod: 0 };
+  // Ease lift back (0..0.48), crisp chop down slightly past 0 (0.48..0.72), settle to 0 (0.72..1.0)
+  let angle = 0;
+  if (t < 0.48) {
+    angle = liftDeg * easeInOutCubic(t / 0.48);
+  } else if (t < 0.72) {
+    const p = (t - 0.48) / 0.24;
+    angle = liftDeg * (1 - easeInOutCubic(p)) - liftDeg * 0.14 * easeOutCubic(p);
+  } else {
+    const p = (t - 0.72) / 0.28;
+    angle = -liftDeg * 0.14 * (1 - easeInOutCubic(p));
+  }
+  const clod = t >= 0.66 ? clamp((t - 0.66) / 0.34) : 0;
+  return { angle, clod };
+}
+
+// =============================================================================
+// Non-visible DOM counter for counts.mjs gate (no number shown on screen!)
+// =============================================================================
+export const CounterBadge: React.FC<{
+  name: "mother-line" | "father-line";
+  count: number;
+  expectedMax: number;
+  opacity?: number;
+}> = ({ name, count, expectedMax, opacity = 1 }) => {
+  if (!Number.isInteger(count) || count < 0 || count > expectedMax) {
+    throw new Error(`[counter:${name}] Invalid count ${count} (expected 0..${expectedMax})`);
+  }
+  if (count === 0 || opacity <= 0.01) return null;
+
+  return (
+    <span
+      data-counter={name}
+      style={{
+        position: "absolute",
+        left: 100,
+        top: 100,
+        width: 0,
+        height: 0,
+        overflow: "hidden",
+        fontSize: 0,
+        lineHeight: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {count}
+    </span>
+  );
+};
+
+// =============================================================================
+// Ground-plane spotlight oval / grouping ellipse (painted on tiles or earth —
+// never masks or dims any person!)
+// =============================================================================
+export const FloorOval: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  color?: string;
+  rimColor?: string;
+  fillColor?: string;
+  fillOpacity?: number;
+  strokeWidth?: number;
+  dashed?: boolean;
+  drawProgress?: number;
+  opacity?: number;
+}> = ({
+  cx,
+  cy,
+  rx,
+  ry,
+  color = PALETTE.whiteRing,
+  rimColor = PALETTE.ringRim,
+  fillColor,
+  fillOpacity = 0,
+  strokeWidth = 6,
+  dashed = false,
+  drawProgress = 1,
+  opacity = 1,
+}) => {
+  const p = clamp(drawProgress);
+  if (opacity <= 0.01 || p <= 0.01) return null;
+
+  const dashProps = dashed
+    ? { strokeDasharray: "18 12" }
+    : { pathLength: 1000, strokeDasharray: 1000, strokeDashoffset: (1 - p) * 1000 };
+
+  return (
+    <g opacity={opacity}>
+      {fillColor && fillOpacity > 0.005 ? (
+        <ellipse
+          cx={cx}
+          cy={cy}
+          rx={rx}
+          ry={ry}
+          fill={fillColor}
+          fillOpacity={fillOpacity * p}
+        />
+      ) : null}
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={rimColor}
+        strokeWidth={strokeWidth + 5}
+        strokeLinecap="round"
+        {...dashProps}
+      />
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        {...dashProps}
+      />
+    </g>
+  );
+};
+
+// =============================================================================
+// Animated ground-plane guide / separation arc (plain white, gold, or teal)
+// =============================================================================
+export const FloorArc: React.FC<{
+  d: string;
+  color?: string;
+  rimColor?: string;
+  strokeWidth?: number;
+  dashed?: boolean;
+  drawProgress?: number;
+  opacity?: number;
+}> = ({
+  d,
+  color = PALETTE.whiteRing,
+  rimColor = PALETTE.ringRim,
+  strokeWidth = 6,
+  dashed = true,
+  drawProgress = 1,
+  opacity = 1,
+}) => {
+  const rawId = React.useId();
+  const maskId = `arc-mask-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const p = clamp(drawProgress);
+  if (opacity <= 0.01 || p <= 0.01) return null;
+
+  return (
+    <g opacity={opacity}>
+      {dashed && p < 0.995 ? (
+        <defs>
+          <mask id={maskId}>
+            <path
+              d={d}
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth={strokeWidth + 16}
+              strokeLinecap="round"
+              pathLength={1000}
+              strokeDasharray={1000}
+              strokeDashoffset={(1 - p) * 1000}
+            />
+          </mask>
+        </defs>
+      ) : null}
+      <g mask={dashed && p < 0.995 ? `url(#${maskId})` : undefined}>
+        <path
+          d={d}
+          fill="none"
+          stroke={rimColor}
+          strokeWidth={strokeWidth + 5}
+          strokeLinecap={dashed ? "butt" : "round"}
+          strokeDasharray={dashed ? "18 12" : undefined}
+          pathLength={!dashed ? 1000 : undefined}
+          strokeDashoffset={!dashed ? (1 - p) * 1000 : undefined}
+        />
+        <path
+          d={d}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeLinecap={dashed ? "butt" : "round"}
+          strokeDasharray={dashed ? "18 12" : undefined}
+          pathLength={!dashed ? 1000 : undefined}
+          strokeDashoffset={!dashed ? (1 - p) * 1000 : undefined}
+        />
+      </g>
+    </g>
+  );
+};
+
+// =============================================================================
+// Clean iconic status medallion (SVG geometry — zero text labels!)
+// Matches the exact film palette:
+//   - "question": cream paper circle + crisp dark "?" (unknown / undecided)
+//   - "check":    solid accentColor (gold/teal) circle + cream check (in line / yes)
+//   - "blocked":  muted gray circle + dark diagonal slash (blocked / not in line)
+//   - "silver":   silver circle + dark slate rim + white check (in wife's own line)
+// =============================================================================
+export const StatusMedallion: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  variant: "question" | "check" | "blocked" | "silver";
+  accentColor?: string;
+  accentRim?: string;
+  checkColor?: string;
+  opacity?: number;
+  scale?: number;
+}> = ({
+  cx,
+  cy,
+  r = 52,
+  variant,
+  accentColor = PALETTE.gold,
+  accentRim = PALETTE.ringRim,
+  checkColor = "#FFFDF7",
+  opacity = 1,
+  scale = 1,
+}) => {
+  if (opacity <= 0.01 || scale <= 0.01) return null;
+
+  const isQuestion = variant === "question";
+  const isCheck = variant === "check";
+  const isBlocked = variant === "blocked";
+  const isSilver = variant === "silver";
+
+  const fill = isQuestion
+    ? "#FFFDF7"
+    : isCheck
+      ? accentColor
+      : isSilver
+        ? PALETTE.silver
+        : "#8F8980";
+  const border = isQuestion
+    ? accentRim
+    : isCheck
+      ? accentRim
+      : isSilver
+        ? PALETTE.silverRim
+        : "#3E3832";
+  const borderW = isQuestion && accentColor !== PALETTE.gold ? 6 : 6;
+  const s = r / 52;
+
+  return (
+    <g
+      opacity={opacity}
+      transform={`translate(${cx} ${cy}) scale(${(scale * s).toFixed(4)})`}
+    >
+      {/* Subtle grounded drop shadow */}
+      <circle cx={0} cy={4} r={54} fill="rgba(32, 22, 12, 0.22)" />
+      {/* Outer rim & body */}
+      <circle cx={0} cy={0} r={52} fill={fill} stroke={border} strokeWidth={borderW} />
+      {/* Inner crisp ring on question & silver variants */}
+      {isQuestion ? (
+        <circle cx={0} cy={0} r={43} fill="none" stroke="rgba(35, 26, 18, 0.14)" strokeWidth={2.5} />
+      ) : null}
+
+      {/* Symbol paths (pure vector geometry, instant pose swap — never ghosted!) */}
+      {isQuestion ? (
+        <>
+          <path
+            d="M -13 -13 C -13 -24, -4 -29, 4 -28 C 14 -27, 20 -20, 19 -11 C 18 -3, 10 0, 5 4 C 2 6, 0 9, 0 14"
+            fill="none"
+            stroke={accentColor === PALETTE.gold && accentRim !== PALETTE.ringRim ? accentColor : PALETTE.ink}
+            strokeWidth={9.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle
+            cx={0}
+            cy={28}
+            r={5.5}
+            fill={accentColor === PALETTE.gold && accentRim !== PALETTE.ringRim ? accentColor : PALETTE.ink}
+          />
+        </>
+      ) : null}
+
+      {isCheck ? (
+        <path
+          d="M -22 2 L -6 18 L 24 -16"
+          fill="none"
+          stroke={checkColor}
+          strokeWidth={11}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : null}
+
+      {isSilver ? (
+        <path
+          d="M -22 2 L -6 18 L 24 -16"
+          fill="none"
+          stroke="#1F2C3C"
+          strokeWidth={10.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : null}
+
+      {isBlocked ? (
+        <>
+          <circle cx={0} cy={0} r={34} fill="none" stroke="#3E3832" strokeWidth={8.5} />
+          <line
+            x1={-24}
+            y1={24}
+            x2={24}
+            y2={-24}
+            stroke="#3E3832"
+            strokeWidth={9.5}
+            strokeLinecap="round"
+          />
+        </>
+      ) : null}
+    </g>
+  );
+};
+
+// =============================================================================
+// Smooth pulse wave (0 -> 1 -> 0) over durFrames starting at startFrame
+// =============================================================================
+export function pulseWave(frame: number, startFrame: number, durFrames = 26): number {
+  const t = clamp((frame - startFrame) / Math.max(1, durFrames));
+  if (t <= 0 || t >= 1) return 0;
+  return Math.sin(t * Math.PI);
+}
+
+// ===== family.ts =====
+import familyData from "./family.json";
+
+export type PersonId =
+  | "old_woman"
+  | "old_man"
+  | "farmer"
+  | "wife"
+  | "sister"
+  | "sister_husband"
+  | "son"
+  | "daughter"
+  | "niece"
+  | "nephew";
+
+export interface FamilyPerson {
+  id: PersonId;
+  label: string;
+  motherLine: boolean;
+  fatherLine: boolean;
+}
+
+export const FAMILY_PEOPLE: FamilyPerson[] = familyData.people as FamilyPerson[];
+export const EXPECTED_COUNTS = familyData.expectedCounts;
+
+export const MOTHER_LINE_IDS: PersonId[] = FAMILY_PEOPLE.filter((p) => p.motherLine).map((p) => p.id);
+export const FATHER_LINE_IDS: PersonId[] = FAMILY_PEOPLE.filter((p) => p.fatherLine).map((p) => p.id);
+export const NEITHER_IDS: PersonId[] = FAMILY_PEOPLE.filter((p) => !p.motherLine && !p.fatherLine).map(
+  (p) => p.id
+);
+
+// Runtime assertion: refuse to render if the kinship counts diverge from family.json expectations.
+export function assertFamilyCounts(): void {
+  if (FAMILY_PEOPLE.length !== EXPECTED_COUNTS.total) {
+    throw new Error(
+      `[family] Expected ${EXPECTED_COUNTS.total} people, found ${FAMILY_PEOPLE.length}`
+    );
+  }
+  if (MOTHER_LINE_IDS.length !== EXPECTED_COUNTS.motherLine) {
+    throw new Error(
+      `[family] Expected ${EXPECTED_COUNTS.motherLine} in mother-line, found ${MOTHER_LINE_IDS.length}`
+    );
+  }
+  if (FATHER_LINE_IDS.length !== EXPECTED_COUNTS.fatherLine) {
+    throw new Error(
+      `[family] Expected ${EXPECTED_COUNTS.fatherLine} in father-line, found ${FATHER_LINE_IDS.length}`
+    );
+  }
+  if (NEITHER_IDS.length !== EXPECTED_COUNTS.neither) {
+    throw new Error(
+      `[family] Expected ${EXPECTED_COUNTS.neither} in neither line, found ${NEITHER_IDS.length}`
+    );
+  }
+}
+
+assertFamilyCounts();
+
+// One color, one meaning, first frame to last.
+export const PALETTE = {
+  gold: "#D99814",
+  goldLight: "#FBE07D",
+  goldRim: "rgba(62, 38, 0, 0.55)",
+  silver: "#CBD5E1",
+  silverLight: "#F4F8FC",
+  silverRim: "rgba(31, 44, 60, 0.72)",
+  teal: "#12948D",
+  tealLight: "#5DE0D8",
+  tealRim: "rgba(7, 54, 52, 0.55)",
+  whiteRing: "#FFFDF7",
+  ringRim: "rgba(36, 26, 18, 0.52)",
+  paperBg: "rgba(251, 246, 234, 0.96)",
+  paperBorder: "rgba(182, 162, 128, 0.85)",
+  ink: "#231A12",
+  inkMuted: "#594838",
+  cordOutline: "#FFFDF7",
+  cordDark: "rgba(44, 30, 16, 0.72)",
+} as const;
+
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+export interface CameraState {
+  scale: number;
+  /** Plate coordinate shown at center of the 1920x1080 frame */
+  focusX: number;
+  focusY: number;
+}
+
+export const DEFAULT_PLATE_SCALE = 1.07;
+
+/**
+ * Clamp a camera state so that the scaled 1920x1080 painted plate ALWAYS covers
+ * the full viewport with zero exposed rough paper edge.
+ */
+export function clampCamera(cam: CameraState): CameraState {
+  const scale = Math.max(1.06, cam.scale);
+  const halfVisW = 960 / scale;
+  const halfVisH = 540 / scale;
+  const focusX = Math.min(1920 - halfVisW, Math.max(halfVisW, cam.focusX));
+  const focusY = Math.min(1080 - halfVisH, Math.max(halfVisH, cam.focusY));
+  return { scale, focusX, focusY };
+}
+
+/**
+ * Map a native plate pixel coordinate (1920x1080) to screen coordinate (1920x1080)
+ * under a clamped camera.
+ */
+export function plateToScreen(pt: Pt, cam: CameraState): Pt {
+  const c = clampCamera(cam);
+  return {
+    x: 960 + (pt.x - c.focusX) * c.scale,
+    y: 540 + (pt.y - c.focusY) * c.scale,
+  };
+}
+
+// =============================================================================
+// Measured pixel coordinates (native 1920x1080) on porch.jpg
+// =============================================================================
+export interface PersonBox {
+  head: Pt;
+  headRadius: number;
+  chest: Pt;
+  bodyCx: number;
+  bodyCy: number;
+  bodyRx: number;
+  bodyRy: number;
+  feetY: number;
+}
+
+export const PORCH_PEOPLE: Record<PersonId, PersonBox> = {
+  old_woman: {
+    head: { x: 816, y: 214 },
+    headRadius: 56,
+    chest: { x: 816, y: 345 },
+    bodyCx: 822,
+    bodyCy: 382,
+    bodyRx: 98,
+    bodyRy: 222,
+    feetY: 612,
+  },
+  old_man: {
+    head: { x: 1110, y: 214 },
+    headRadius: 54,
+    chest: { x: 1110, y: 345 },
+    bodyCx: 1094,
+    bodyCy: 388,
+    bodyRx: 104,
+    bodyRy: 224,
+    feetY: 620,
+  },
+  wife: {
+    head: { x: 300, y: 298 },
+    headRadius: 56,
+    chest: { x: 300, y: 425 },
+    bodyCx: 300,
+    bodyCy: 505,
+    bodyRx: 90,
+    bodyRy: 266,
+    feetY: 774,
+  },
+  farmer: {
+    head: { x: 534, y: 274 },
+    headRadius: 56,
+    chest: { x: 534, y: 410 },
+    bodyCx: 534,
+    bodyCy: 486,
+    bodyRx: 94,
+    bodyRy: 264,
+    feetY: 752,
+  },
+  sister: {
+    head: { x: 1380, y: 282 },
+    headRadius: 56,
+    chest: { x: 1380, y: 420 },
+    bodyCx: 1380,
+    bodyCy: 492,
+    bodyRx: 90,
+    bodyRy: 262,
+    feetY: 756,
+  },
+  sister_husband: {
+    head: { x: 1614, y: 272 },
+    headRadius: 56,
+    chest: { x: 1614, y: 415 },
+    bodyCx: 1614,
+    bodyCy: 502,
+    bodyRx: 92,
+    bodyRy: 278,
+    feetY: 782,
+  },
+  daughter: {
+    head: { x: 420, y: 626 },
+    headRadius: 48,
+    chest: { x: 420, y: 742 },
+    bodyCx: 420,
+    bodyCy: 798,
+    bodyRx: 72,
+    bodyRy: 224,
+    feetY: 1024,
+  },
+  son: {
+    head: { x: 685, y: 608 },
+    headRadius: 50,
+    chest: { x: 685, y: 724 },
+    bodyCx: 685,
+    bodyCy: 792,
+    bodyRx: 76,
+    bodyRy: 234,
+    feetY: 1028,
+  },
+  niece: {
+    head: { x: 1240, y: 620 },
+    headRadius: 50,
+    chest: { x: 1240, y: 738 },
+    bodyCx: 1240,
+    bodyCy: 796,
+    bodyRx: 76,
+    bodyRy: 232,
+    feetY: 1028,
+  },
+  nephew: {
+    head: { x: 1506, y: 624 },
+    headRadius: 48,
+    chest: { x: 1506, y: 742 },
+    bodyCx: 1506,
+    bodyCy: 800,
+    bodyRx: 74,
+    bodyRy: 226,
+    feetY: 1028,
+  },
+};
+
+// Clean non-overlapping thread routing on porch.jpg (zero faces crossed!).
+export const PORCH_THREADS = {
+  // Mother's line (Gold)
+  motherKnot: { x: 750, y: 298 },
+  motherRightKnot: { x: 874, y: 274 },
+  farmerGoldKnot: { x: 604, y: 318 },
+  sisterGoldKnot: { x: 1314, y: 318 },
+  nieceGoldKnot: { x: 1272, y: 684 },
+  nephewGoldKnot: { x: 1474, y: 696 },
+
+  // Old woman -> Farmer (straight-gentle bridge across open gap between chair and pillar/farmer)
+  goldToFarmer: "M 748 298 C 698 294, 650 300, 604 318",
+  // Old woman -> Sister (high graceful arc over the Old Man's head!)
+  goldToSister: "M 874 274 C 960 72, 1218 76, 1314 318",
+  // Sister -> Niece (starts at sister's shoulder knot, runs cleanly along left side to niece's right shoulder)
+  goldSisterToNiece: "M 1314 318 C 1276 400, 1290 580, 1272 684",
+  // Sister -> Nephew (sister's right skirt edge across open floor to nephew's left shoulder)
+  goldSisterToNephew: "M 1446 496 C 1466 554, 1462 636, 1474 696",
+  sisterNephewStartKnot: { x: 1446, y: 496 },
+
+  // Broken stub from Farmer toward his own Son (stops cleanly at cross-bar over open floor, clear of son's head & silver thread)
+  farmerStubStartKnot: { x: 610, y: 470 },
+  farmerToSonStub: "M 610 470 C 630 482, 648 500, 662 522",
+  farmerGoldToStub: "M 604 318 C 608 370, 608 420, 610 470",
+  sisterToNephewStart: "M 1314 318 C 1368 380, 1418 432, 1446 496",
+  farmerStubBarCenter: { x: 662, y: 522 },
+  farmerStubBarAngleDeg: -32,
+
+  // Farmer's wife's own line (Silver) — routes from the wife down open floor between wife/farmer,
+  // threads cleanly beside the daughter's right edge into open floor between the two children,
+  // then branches shortly to a point beside each child (no line over anyone's body or skirt).
+  wifeKnot: { x: 380, y: 452 },
+  silverFork: { x: 548, y: 836 },
+  daughterSilverKnot: { x: 498, y: 836 },
+  sonSilverKnot: { x: 600, y: 836 },
+  // Wife -> open-floor fork between daughter and son
+  silverWifeToFork:
+    "M 380 452 C 406 452, 412 474, 412 508 L 412 552 C 412 574, 456 574, 463 604 L 463 662 C 463 672, 479 676, 479 704 L 479 768 C 479 796, 548 784, 548 836",
+  // Short branches from the open-floor fork to a point beside each child
+  silverForkToDaughter: "M 548 836 L 498 836",
+  silverForkToSon: "M 548 836 L 600 836",
+
+  // Imagined father's line (Teal) — gold/silver/stub fully gone before any teal!
+  fatherLeftKnot: { x: 1054, y: 276 },
+  fatherRightKnot: { x: 1172, y: 300 },
+  farmerTealKnot: { x: 604, y: 318 },
+  sisterTealKnot: { x: 1314, y: 318 },
+  sonTealKnot: { x: 636, y: 684 },
+  daughterTealKnot: { x: 472, y: 688 },
+  // Old man -> Farmer (high arc clearing "His mother" and "His father" tags above Old Woman's head!)
+  tealToFarmer: "M 1054 276 C 985 -15, 650 -15, 604 318",
+  // Old man -> Sister (open corridor right of chair)
+  tealToSister: "M 1172 300 C 1222 292, 1272 296, 1314 318",
+  // Farmer -> Son (clean right-down drop from farmer's right hip to son's left shoulder)
+  tealFarmerSonStartKnot: { x: 612, y: 496 },
+  tealFarmerToSon: "M 612 496 C 626 550, 622 622, 636 684",
+  // Farmer -> Daughter (clean left-down drop from farmer's left hip to daughter's right shoulder)
+  tealFarmerDaughterStartKnot: { x: 456, y: 496 },
+  tealFarmerToDaughter: "M 456 496 C 478 552, 488 624, 472 688",
+  // Broken teal stub from Sister toward her children (stops cleanly at cross-bar, clear of niece's hair)
+  sisterStubStartKnot: { x: 1304, y: 470 },
+  sisterToChildrenStub: "M 1304 470 C 1286 482, 1270 500, 1258 522",
+  sisterStubBarCenter: { x: 1258, y: 522 },
+  sisterStubBarAngleDeg: 32,
+} as const;
+
+// =============================================================================
+// Measured pixel coordinates on field.jpg
+// =============================================================================
+export const FIELD_POINTS = {
+  farmerHead: { x: 675, y: 235 },
+  farmerPivot: { x: 735, y: 625 },
+  farmerBlade: { x: 878, y: 855 },
+  sonHead: { x: 1225, y: 270 },
+  sonPivot: { x: 1205, y: 620 },
+  sonBlade: { x: 1050, y: 865 },
+} as const;
+
+// =============================================================================
+// Symmetric outer medallions beside daughter ("A girl, out") & nephew ("A boy, in")
+// Same size (r=40) and exact same relative offset (dx=±114 from head.x, y=860)
+// =============================================================================
+export const PORCH_CONTRAST_MEDALLIONS = {
+  r: 40,
+  daughter: { x: PORCH_PEOPLE.daughter.head.x - 134, y: 860 }, // (286, 860)
+  nephew: { x: PORCH_PEOPLE.nephew.head.x + 134, y: 860 }, // (1640, 860)
+} as const;
+
+// =============================================================================
+// Measured pixel coordinates (native 1920x1080) on approval.jpg and evening.jpg
+//
+// Both approval.jpg and the NEW evening.jpg share the exact same 4 relatives on the left:
+//   1. Old woman (farmer's mother, blue dress + headwrap) — IN mother's line
+//   2. Nephew (sister's son, striped shirt) — IN mother's line
+//   3. Niece (sister's daughter, coral dress) — IN mother's line
+//   4. Farmer's sister (mustard blouse + patterned skirt) — IN mother's line
+// Plus:
+//   5. Farmer (terracotta shirt) — IN mother's line (center in both plates)
+//   6. Farmer's son (olive t-shirt) — NOT in line (center-right in approval, hoeing right in evening)
+// =============================================================================
+export const APPROVAL_POINTS = {
+  oldWomanHead: { x: 125, y: 345 },
+  oldWomanKnot: { x: 125, y: 270 },
+  nephewHead: { x: 285, y: 335 },
+  nephewKnot: { x: 285, y: 266 },
+  nieceHead: { x: 448, y: 322 },
+  nieceKnot: { x: 448, y: 250 },
+  sisterHead: { x: 595, y: 302 },
+  sisterKnot: { x: 595, y: 238 },
+  farmerHead: { x: 880, y: 240 },
+  farmerKnot: { x: 880, y: 172 },
+  sonHead: { x: 1148, y: 268 },
+  // Clean non-overlapping arcs for all 5 matrilineal relatives (all above faces & hair, below approvalMark)
+  goldOldWomanToFarmer: "M 125 270 C 245 182, 660 172, 880 172",
+  goldOldWomanToSister: "M 125 270 C 205 208, 495 202, 595 238",
+  goldSisterToNiece: "M 595 238 C 548 246, 495 248, 448 250",
+  goldSisterToNephew: "M 595 238 C 505 224, 370 230, 285 266",
+  // Broken gold stub in the clear open gap at hip height between farmer and son
+  farmerToSonStub: "M 956 600 L 1018 600",
+  farmerStubBarCenter: { x: 1018, y: 600 },
+  farmerStubBarAngleDeg: 90,
+  // Corner rectangle on the painted bare earth right beside the son (inside safe viewport)
+  cornerPegs: [
+    { x: 1330, y: 945 },
+    { x: 1790, y: 945 },
+    { x: 1680, y: 690 },
+    { x: 1330, y: 690 },
+  ],
+  cornerSegments: [
+    "M 1330 690 L 1680 690",
+    "M 1680 690 L 1790 945",
+    "M 1790 945 L 1330 945",
+    "M 1330 945 L 1330 690",
+  ],
+  cornerCenter: { x: 1535, y: 818 },
+  blockedMark: { x: 1300, y: 495 },
+  // Centered in the clear space just above the four relatives' heads (x = 125..595)
+  approvalMark: { x: 356, y: 124 },
+} as const;
+
+export const EVENING_POINTS = {
+  oldWomanHead: { x: 112, y: 356 },
+  oldWomanKnot: { x: 112, y: 274 },
+  nephewHead: { x: 282, y: 342 },
+  nephewKnot: { x: 282, y: 266 },
+  nieceHead: { x: 446, y: 340 },
+  nieceKnot: { x: 446, y: 256 },
+  sisterHead: { x: 582, y: 312 },
+  sisterKnot: { x: 582, y: 242 },
+  farmerHead: { x: 954, y: 248 },
+  farmerKnot: { x: 944, y: 178 },
+  sonHead: { x: 1418, y: 392 },
+  sonPivot: { x: 1574, y: 548 },
+  sonBlade: { x: 1358, y: 928 },
+  // Measured pegs on the painted evening plot (back-left, back-right, front-left, front-right)
+  pegs: [
+    { x: 1054, y: 650 },
+    { x: 1788, y: 650 },
+    { x: 1048, y: 980 },
+    { x: 1858, y: 990 },
+  ],
+  // Clean non-overlapping arcs strictly on the 4 left relatives + farmer (never on son!)
+  goldOldWomanToFarmer: "M 112 274 C 245 180, 680 176, 944 178",
+  goldOldWomanToSister: "M 112 274 C 200 208, 480 202, 582 242",
+  goldSisterToNiece: "M 582 242 C 538 248, 492 252, 446 256",
+  goldSisterToNephew: "M 582 242 C 495 224, 370 230, 282 266",
+  // Centered in the clear space just above the four relatives' heads (x = 112..582)
+  approvalMark: { x: 356, y: 124 },
+} as const;
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  APPROVAL_POINTS,
+  DEFAULT_PLATE_SCALE,
+  EVENING_POINTS,
+  EXPECTED_COUNTS,
+  FIELD_POINTS,
+  PALETTE,
+  PORCH_CONTRAST_MEDALLIONS,
+  PORCH_PEOPLE,
+  PORCH_THREADS,
+  type CameraState,
+} from "./family";
+import {
+  CounterBadge,
+  FloorArc,
+  FloorOval,
+  GoldBead,
+  LineKnot,
+  PaintedPlate,
+  PaperTag,
+  PersonRing,
+  StatusMedallion,
+  StoppedStub,
+  ThreadPath,
+  buildSampledPaths,
+  pointAlongPath,
+  pulseWave,
+  screenPt,
+} from "./components";
+
+const PORCH_MEDALLIONS = {
+  left: { x: 550, y: 855 },
+  right: { x: 1374, y: 855 },
+} as const;
+
+// Sampled gold thread paths for constant-speed traveling beads (s05 & s06)
+const S05_BEAD_TO_SISTER = buildSampledPaths([PORCH_THREADS.goldToSister]);
+const S05_BEAD_TO_NIECE = buildSampledPaths([PORCH_THREADS.goldSisterToNiece]);
+const S05_NEPHEW_PREFIX_LEN = buildSampledPaths([PORCH_THREADS.sisterToNephewStart]).totalLen;
+const S05_BEAD_TO_NEPHEW = buildSampledPaths([
+  PORCH_THREADS.sisterToNephewStart,
+  PORCH_THREADS.goldSisterToNephew,
+]);
+const S05_NEPHEW_SPLIT_RATIO = S05_NEPHEW_PREFIX_LEN / S05_BEAD_TO_NEPHEW.totalLen;
+const S06_BEAD_TO_BAR = buildSampledPaths([
+  PORCH_THREADS.goldToFarmer,
+  PORCH_THREADS.farmerGoldToStub,
+  PORCH_THREADS.farmerToSonStub,
+]);
+
+// Smoothly dim an already-introduced tag to 35% opacity (never hide completely)
+function dimTo35(frame: number, startFadeFrame: number, dur = 12): number {
+  return lerp(1, 0.35, easeOutCubic(progress(frame, startFadeFrame, dur)));
+}
+
+// Keep a previously introduced name tag at 0.35, rising to 1.0 during a mention window
+function rest35Active(
+  frame: number,
+  activeStart: number,
+  activeEnd: number,
+  dur = 12
+): number {
+  const up = easeOutCubic(progress(frame, activeStart, dur));
+  const down = easeOutCubic(progress(frame, activeEnd, dur));
+  return 0.35 + 0.65 * Math.min(up, 1 - down);
+}
+
+// Exact counter helper matching audited.tsx's op(el) >= 0.5 threshold
+const knotOp = (p: number) => clamp((p - 0.85) / 0.15);
+
+function countMotherLine(
+  originOp: number,
+  toFarmerP: number,
+  toSisterP: number,
+  toNieceP: number,
+  toNephewP: number
+): number {
+  return [
+    originOp >= 0.5,
+    knotOp(toFarmerP) >= 0.5,
+    knotOp(toSisterP) >= 0.5,
+    knotOp(toNieceP) >= 0.5,
+    knotOp(toNephewP) >= 0.5,
+  ].filter(Boolean).length;
+}
+
+function countFatherLine(
+  originOp: number,
+  toFarmerP: number,
+  toSisterP: number,
+  toSonP: number,
+  toDaughterP: number
+): number {
+  return [
+    originOp >= 0.5,
+    knotOp(toFarmerP) >= 0.5,
+    knotOp(toSisterP) >= 0.5,
+    knotOp(toSonP) >= 0.5,
+    knotOp(toDaughterP) >= 0.5,
+  ].filter(Boolean).length;
+}
+
+// Shared porch base camera (keeps all 10 people whole & hides rough paper edges)
+// =============================================================================
+const PORCH_WIDE: CameraState = {
+  scale: DEFAULT_PLATE_SCALE, // 1.07
+  focusX: 960,
+  focusY: 540,
+};
+
+// =============================================================================
+// Porch persistent name tags (exact strings from script.json labels only!)
+// =============================================================================
+interface PorchTagOpts {
+  camera: CameraState;
+  madeUpOp?: number;
+  wifeOp?: number;
+  farmerOp?: number;
+  sisterOp?: number;
+  sisterDim?: number;
+  husbandOp?: number;
+  motherOp?: number;
+  motherSwatchOp?: number;
+  motherPosY?: number;
+  motherFontSize?: number;
+  motherPadY?: number;
+  sonOp?: number;
+  daughterOp?: number;
+  daughterPosY?: number;
+  fatherOp?: number;
+  fatherPosX?: number;
+}
+
+const PorchNameTags: React.FC<PorchTagOpts> = ({
+  camera,
+  madeUpOp = 0,
+  wifeOp = 0,
+  farmerOp = 0,
+  sisterOp = 0,
+  sisterDim = 1,
+  husbandOp = 0,
+  motherOp = 0,
+  motherSwatchOp = 1,
+  motherPosY = 130,
+  motherFontSize = 38,
+  motherPadY,
+  sonOp = 0,
+  daughterOp = 0,
+  daughterPosY = 842,
+  fatherOp = 0,
+  fatherPosX = 1110,
+}) => {
+  // All coordinates are in screen px derived cleanly from plate anchors so tags never drift
+  const p = (x: number, y: number) => screenPt({ x, y }, camera);
+  const wifePos = p(296, 198);
+  const farmerPos = p(552, 142);
+  const motherPos = p(816, motherPosY);
+  const fatherPos = p(fatherPosX, 130);
+  const sisterPos = p(1380, 166);
+  const husbandPos = p(1614, 162);
+  const sonPos = p(872, 654);
+  // Keep outer tags strictly inside safe horizontal bounds [96, 1824]
+  const daughterPos = { x: 216, y: daughterPosY };
+  const daughterLeader = p(382, daughterPosY);
+
+  return (
+    <>
+      <PaperTag
+        text="A made-up family"
+        x={256}
+        y={82}
+        fontSize={35}
+        padY={5}
+        opacity={madeUpOp}
+      />
+      <PaperTag
+        text="His wife"
+        x={wifePos.x}
+        y={wifePos.y}
+        fontSize={38}
+        opacity={wifeOp}
+      />
+      <PaperTag
+        text="Farmer"
+        x={farmerPos.x}
+        y={farmerPos.y}
+        fontSize={38}
+        opacity={farmerOp}
+      />
+      <PaperTag
+        text="His mother"
+        x={motherPos.x}
+        y={motherPos.y}
+        fontSize={motherFontSize}
+        padY={motherPadY}
+        opacity={motherOp}
+        swatchColor={motherOp > 0.01 ? PALETTE.gold : undefined}
+        swatchBorder={PALETTE.goldRim}
+        swatchOpacity={motherSwatchOp}
+      />
+      <PaperTag
+        text="His father"
+        x={fatherPos.x}
+        y={fatherPos.y}
+        fontSize={38}
+        opacity={fatherOp}
+        swatchColor={fatherOp > 0.01 ? PALETTE.teal : undefined}
+        swatchBorder={PALETTE.tealRim}
+      />
+      <PaperTag
+        text="His sister"
+        x={sisterPos.x}
+        y={sisterPos.y}
+        fontSize={38}
+        opacity={sisterOp}
+        dim={sisterDim}
+      />
+      <PaperTag
+        text="Her husband"
+        x={husbandPos.x}
+        y={husbandPos.y}
+        fontSize={38}
+        opacity={husbandOp}
+      />
+      <PaperTag
+        text="His son"
+        x={sonPos.x}
+        y={sonPos.y}
+        fontSize={38}
+        opacity={sonOp}
+        leaderTo={p(722, 668)}
+        leaderFromOffset={{ x: -78, y: 0 }}
+      />
+      <PaperTag
+        text="His daughter"
+        x={daughterPos.x}
+        y={daughterPos.y}
+        fontSize={35}
+        padY={5}
+        opacity={daughterOp}
+        leaderTo={daughterLeader}
+        leaderFromOffset={{ x: 108, y: 0 }}
+      />
+    </>
+  );
+};
+
+// =============================================================================
+// Reusable Mother's-line (Gold) layer on porch.jpg
+// =============================================================================
+const PorchGoldLayer: React.FC<{
+  opacity?: number;
+  originOp?: number;
+  toFarmerP?: number;
+  toSisterP?: number;
+  toNieceP?: number;
+  toNephewP?: number;
+  farmerPulse?: number;
+  sisterPulse?: number;
+  motherPulse?: number;
+  stubP?: number;
+  stubOp?: number;
+}> = ({
+  opacity = 1,
+  originOp = 0,
+  toFarmerP = 0,
+  toSisterP = 0,
+  toNieceP = 0,
+  toNephewP = 0,
+  farmerPulse = 0,
+  sisterPulse = 0,
+  motherPulse = 0,
+  stubP = 0,
+  stubOp = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      {/* Threads first so knots sit crisply on top */}
+      <ThreadPath
+        d={PORCH_THREADS.goldToFarmer}
+        color={PALETTE.gold}
+        highlightColor={PALETTE.goldLight}
+        rimColor={PALETTE.goldRim}
+        drawProgress={toFarmerP}
+        pulse={farmerPulse * 0.65}
+      />
+      <ThreadPath
+        d={PORCH_THREADS.goldToSister}
+        color={PALETTE.gold}
+        highlightColor={PALETTE.goldLight}
+        rimColor={PALETTE.goldRim}
+        drawProgress={toSisterP}
+        pulse={sisterPulse * 0.65}
+      />
+      <ThreadPath
+        d={PORCH_THREADS.goldSisterToNiece}
+        color={PALETTE.gold}
+        highlightColor={PALETTE.goldLight}
+        rimColor={PALETTE.goldRim}
+        drawProgress={toNieceP}
+      />
+      <ThreadPath
+        d={PORCH_THREADS.goldSisterToNephew}
+        color={PALETTE.gold}
+        highlightColor={PALETTE.goldLight}
+        rimColor={PALETTE.goldRim}
+        drawProgress={toNephewP}
+      />
+
+      {/* Stopped broken stub from Farmer toward his own Son — larger with plain ink bar */}
+      <StoppedStub
+        d={PORCH_THREADS.farmerToSonStub}
+        barCenter={PORCH_THREADS.farmerStubBarCenter}
+        barAngleDeg={PORCH_THREADS.farmerStubBarAngleDeg}
+        color={PALETTE.gold}
+        rimColor={PALETTE.goldRim}
+        drawProgress={stubP}
+        opacity={stubOp}
+        lineWidth={12}
+        barLength={64}
+        barColor={PALETTE.ink}
+        barStrokeWidth={12}
+      />
+
+      {/* Small uncounted join knots at thread/stub start points */}
+      <LineKnot
+        pt={PORCH_THREADS.sisterNephewStartKnot}
+        color={PALETTE.gold}
+        highlightColor={PALETTE.goldLight}
+        rimColor={PALETTE.goldRim}
+        opacity={clamp(toNephewP * 4)}
+        r={7.5}
+      />
+      <LineKnot
+        pt={PORCH_THREADS.farmerStubStartKnot}
+        color={PALETTE.gold}
+        highlightColor={PALETTE.goldLight}
+        rimColor={PALETTE.goldRim}
+        opacity={clamp(stubP * 4) * stubOp}
+        r={7.5}
+      />
+
+      {/* 5 counted mother-line knots (strictly matching family.json: old_woman, farmer, sister, niece, nephew) */}
+      <LineKnot
+        pt={PORCH_THREADS.motherKnot}
+        color={PALETTE.gold}
+        highlightColor={PALETTE.goldLight}
+        rimColor={PALETTE.goldRim}
+        countedName={originOp >= 0.5 ? "mother-line" : undefined}
+        opacity={originOp}
+        pulse={motherPulse}
+      />
+      <LineKnot
+        pt={PORCH_THREADS.motherRightKnot}
+        color={PALETTE.gold}
+        highlightColor={PALETTE.goldLight}
+        rimColor={PALETTE.goldRim}
+        opacity={originOp}
+        pulse={motherPulse}
+        r={8.5}
+      />
+      <LineKnot
+        pt={PORCH_THREADS.farmerGoldKnot}
+        color={PALETTE.gold}
+        highlightColor={PALETTE.goldLight}
+        rimColor={PALETTE.goldRim}
+        countedName={knotOp(toFarmerP) >= 0.5 ? "mother-line" : undefined}
+        opacity={knotOp(toFarmerP)}
+        pulse={farmerPulse}
+      />
+      <LineKnot
+        pt={PORCH_THREADS.sisterGoldKnot}
+        color={PALETTE.gold}
+        highlightColor={PALETTE.goldLight}
+        rimColor={PALETTE.goldRim}
+        countedName={knotOp(toSisterP) >= 0.5 ? "mother-line" : undefined}
+        opacity={knotOp(toSisterP)}
+        pulse={sisterPulse}
+      />
+      <LineKnot
+        pt={PORCH_THREADS.nieceGoldKnot}
+        color={PALETTE.gold}
+        highlightColor={PALETTE.goldLight}
+        rimColor={PALETTE.goldRim}
+        countedName={knotOp(toNieceP) >= 0.5 ? "mother-line" : undefined}
+        opacity={knotOp(toNieceP)}
+      />
+      <LineKnot
+        pt={PORCH_THREADS.nephewGoldKnot}
+        color={PALETTE.gold}
+        highlightColor={PALETTE.goldLight}
+        rimColor={PALETTE.goldRim}
+        countedName={knotOp(toNephewP) >= 0.5 ? "mother-line" : undefined}
+        opacity={knotOp(toNephewP)}
+      />
+    </g>
+  );
+};
+
+// =============================================================================
+// Reusable Farmer's wife's own line (Silver) layer on porch.jpg
+// =============================================================================
+const PorchSilverLayer: React.FC<{
+  opacity?: number;
+  toDaughterP?: number;
+  toSonP?: number;
+  wifePulse?: number;
+}> = ({ opacity = 1, toDaughterP = 0, toSonP = 0, wifePulse = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const maxP = Math.max(toDaughterP, toSonP);
+  const originOp = clamp(maxP * 4);
+  const trunkP = clamp(maxP / 0.7);
+  const branchDaughterP = clamp((toDaughterP - 0.65) / 0.35);
+  const branchSonP = clamp((toSonP - 0.65) / 0.35);
+
+  return (
+    <g opacity={opacity}>
+      {/* Single trunk from wife down open floor between the two children */}
+      <ThreadPath
+        d={PORCH_THREADS.silverWifeToFork}
+        color={PALETTE.silver}
+        highlightColor={PALETTE.silverLight}
+        rimColor={PALETTE.silverRim}
+        drawProgress={trunkP}
+        strokeWidth={6}
+      />
+      {/* Short horizontal branches to a point beside each child */}
+      <ThreadPath
+        d={PORCH_THREADS.silverForkToDaughter}
+        color={PALETTE.silver}
+        highlightColor={PALETTE.silverLight}
+        rimColor={PALETTE.silverRim}
+        drawProgress={branchDaughterP}
+        strokeWidth={6}
+      />
+      <ThreadPath
+        d={PORCH_THREADS.silverForkToSon}
+        color={PALETTE.silver}
+        highlightColor={PALETTE.silverLight}
+        rimColor={PALETTE.silverRim}
+        drawProgress={branchSonP}
+        strokeWidth={6}
+      />
+      <LineKnot
+        pt={PORCH_THREADS.wifeKnot}
+        color={PALETTE.silver}
+        highlightColor={PALETTE.silverLight}
+        rimColor={PALETTE.silverRim}
+        opacity={originOp}
+        pulse={wifePulse}
+        r={8.5}
+      />
+      <LineKnot
+        pt={PORCH_THREADS.silverFork}
+        color={PALETTE.silver}
+        highlightColor={PALETTE.silverLight}
+        rimColor={PALETTE.silverRim}
+        opacity={clamp((trunkP - 0.88) / 0.12)}
+        r={6.5}
+      />
+      <LineKnot
+        pt={PORCH_THREADS.daughterSilverKnot}
+        color={PALETTE.silver}
+        highlightColor={PALETTE.silverLight}
+        rimColor={PALETTE.silverRim}
+        opacity={clamp((branchDaughterP - 0.82) / 0.18)}
+        r={8.5}
+      />
+      <LineKnot
+        pt={PORCH_THREADS.sonSilverKnot}
+        color={PALETTE.silver}
+        highlightColor={PALETTE.silverLight}
+        rimColor={PALETTE.silverRim}
+        opacity={clamp((branchSonP - 0.82) / 0.18)}
+        r={8.5}
+      />
+    </g>
+  );
+};
+
+// =============================================================================
+// s01: Hook — field.jpg (father & grown son hoe in turn, move to rest on son)
+// =============================================================================
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const madeUpF = at("made");
+  const aManF = at("A man");
+  const fieldF = at("the man's field");
+  const moveStartF = at("Yet under old");
+  const couldNotF = at("could not inherit");
+  const whyNotF = at("Why not");
+
+  const camMove = easeInOutCubic(progress(frame, moveStartF, 52));
+  const camera: CameraState = {
+    scale: lerp(1.07, 1.32, camMove),
+    focusX: lerp(960, 1215, camMove),
+    focusY: lerp(540, 505, camMove),
+  };
+
+  // Plain white ring on the father when introduced (bridges to the ringed farmer opening s02),
+  // fading out as the view glides along the row to his son.
+  const fatherRingOp =
+    fadeIn(frame, aManF, 14) * fadeOut(frame, moveStartF, 16);
+
+  // Subtle white dashed lines along the central tilled furrow when "the man's field" is named,
+  // fading cleanly as the view rests on the son.
+  const furrowDrawP = easeInOutCubic(progress(frame, fieldF, 26));
+  const furrowOp = fadeOut(frame, couldNotF, 14);
+
+  // Subtle white ring resting on the son as the question lands
+  const sonRingOp = fadeIn(frame, at("this son"), 14);
+  const sonRingPulse = pulseWave(frame, whyNotF, 26);
+
+  // Labels (keep bottom-left completely clear for first 3 s for STEMhop stamp!)
+  const madeUpOp =
+    fadeIn(frame, madeUpF, 12) * fadeOut(frame, couldNotF - 10, 12);
+  const questionOp = fadeIn(frame, couldNotF, 14);
+
+  const sonScreenHead = screenPt(FIELD_POINTS.sonHead, camera);
+
+  return (
+    <SceneFrame background="#E8DCC6">
+      <PaintedPlate src="field.jpg" camera={camera}>
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Plain white dashed row lines tracing the central tilled furrow on "the man's field" */}
+          <FloorArc
+            d="M 910 865 L 996 392"
+            color={PALETTE.whiteRing}
+            rimColor={PALETTE.ringRim}
+            strokeWidth={5.5}
+            dashed
+            drawProgress={furrowDrawP}
+            opacity={furrowOp}
+          />
+          <FloorArc
+            d="M 1018 865 L 1028 392"
+            color={PALETTE.whiteRing}
+            rimColor={PALETTE.ringRim}
+            strokeWidth={5.5}
+            dashed
+            drawProgress={furrowDrawP}
+            opacity={furrowOp}
+          />
+
+          {/* Plain white ring on the father (farmer) when named */}
+          <PersonRing
+            cx={608}
+            cy={570}
+            rx={178}
+            ry={405}
+            opacity={fatherRingOp}
+            strokeWidth={5.5}
+          />
+
+          {/* Soft plain white ring resting on the grown son */}
+          <PersonRing
+            cx={1285}
+            cy={535}
+            rx={175}
+            ry={385}
+            opacity={sonRingOp}
+            breathe={sonRingPulse}
+            strokeWidth={5.5}
+          />
+        </svg>
+      </PaintedPlate>
+
+      <PaperTag
+        text="A made-up family"
+        x={318}
+        y={114}
+        fontSize={42}
+        opacity={madeUpOp}
+      />
+
+      <PaperTag
+        text="Why couldn't his son inherit it?"
+        x={Math.min(680, Math.max(580, sonScreenHead.x - 365))}
+        y={98}
+        fontSize={44}
+        opacity={questionOp}
+        emphasis="prompt"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// title_card: shared BrandTitle (2.4 s silent)
+// =============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =============================================================================
+// s02: porch.jpg — Akan context, gold gathers on mother, branches to farmer & sister
+// =============================================================================
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const akanF = at("Akan");
+  const reformF = at("inheritance reform");
+  const landF = at("man's land");
+  const whoF = at("So who is in it");
+  const oneSideF = at("one parent's side");
+  const goldThreadF = at("gold thread");
+  const onlyMothersF = at("only mothers");
+  const oldestWomanF = at("oldest woman");
+  const runsToBothF = at("runs to both");
+  const herSonF = at("her son, the farmer");
+  const herDaughterF = at("her daughter, his sister");
+
+  const porchFade = fadeIn(frame, 0, 12);
+
+  // Subtle calm camera push toward elders during explanation, returning smoothly to wide rest by end of s02
+  const driftIn = easeInOutCubic(progress(frame, oneSideF, 48));
+  const driftOut = easeInOutCubic(progress(frame, herDaughterF, 42));
+  const drift = driftIn * (1 - driftOut);
+  const camera: CameraState = {
+    scale: lerp(DEFAULT_PLATE_SCALE, 1.12, drift),
+    focusX: 960,
+    focusY: lerp(540, 485, drift),
+  };
+
+  // Bridge white ring on farmer at porch opening, then again briefly on "man's land"
+  const farmerRingStart =
+    fadeIn(frame, 4, 10) * fadeOut(frame, reformF - 8, 14);
+  const farmerRingLand =
+    fadeIn(frame, landF, 10) * fadeOut(frame, whoF + 6, 14);
+  const farmerRingOp = Math.max(farmerRingStart, farmerRingLand);
+
+  // Gold gathering on old woman, then branching equally to farmer and sister
+  const motherOriginOp = fadeIn(frame, goldThreadF, 16);
+  const motherPulse =
+    pulseWave(frame, oldestWomanF, 26) + pulseWave(frame, goldThreadF + 6, 22) * 0.6;
+  const branchP = easeInOutCubic(progress(frame, runsToBothF, 42));
+  const farmerPulse = pulseWave(frame, herSonF, 26);
+  const sisterPulse = pulseWave(frame, herDaughterF, 26);
+
+  // Context labels top-left (stay well clear of top-right Hex mark and faces)
+  const akanOp =
+    fadeIn(frame, akanF, 12) * fadeOut(frame, reformF - 14, 12);
+  const reformOp =
+    fadeIn(frame, reformF - 10, 12) * fadeOut(frame, whoF, 12);
+
+  // Gold key label on quiet open floor bottom-center
+  const goldKeyOp = fadeIn(frame, onlyMothersF, 14);
+  // Subtle opening pulse on old woman ring
+  const motherRingOp =
+    fadeIn(frame, goldThreadF, 12) * fadeOut(frame, runsToBothF + 18, 16);
+
+  return (
+    <SceneFrame background="#E8DCC6">
+      <PaintedPlate src="porch.jpg" camera={camera} opacity={porchFade}>
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Bridge white ring on farmer */}
+          <PersonRing
+            cx={PORCH_PEOPLE.farmer.bodyCx}
+            cy={PORCH_PEOPLE.farmer.bodyCy}
+            rx={PORCH_PEOPLE.farmer.bodyRx + 14}
+            ry={PORCH_PEOPLE.farmer.bodyRy + 12}
+            opacity={farmerRingOp}
+            strokeWidth={5}
+          />
+          {/* Subtle gold highlight ring on old woman as gold gathers */}
+          <PersonRing
+            cx={PORCH_PEOPLE.old_woman.bodyCx}
+            cy={PORCH_PEOPLE.old_woman.bodyCy}
+            rx={PORCH_PEOPLE.old_woman.bodyRx + 12}
+            ry={PORCH_PEOPLE.old_woman.bodyRy + 10}
+            color={PALETTE.goldLight}
+            rimColor={PALETTE.goldRim}
+            opacity={motherRingOp * 0.85}
+            breathe={motherPulse * 0.5}
+            strokeWidth={5}
+          />
+
+          <PorchGoldLayer
+            originOp={motherOriginOp}
+            toFarmerP={branchP}
+            toSisterP={branchP}
+            motherPulse={motherPulse}
+            farmerPulse={farmerPulse}
+            sisterPulse={sisterPulse}
+          />
+        </svg>
+      </PaintedPlate>
+
+      {/* Name tags — dim to 35% once their sentence passes (<= 6 active at once) */}
+      <PorchNameTags
+        camera={camera}
+        madeUpOp={porchFade * dimTo35(frame, akanF, 14)}
+        wifeOp={fadeIn(frame, 4, 12) * dimTo35(frame, akanF, 14)}
+        farmerOp={
+          fadeIn(frame, 4, 12) *
+          Math.max(dimTo35(frame, whoF, 14), rest35Active(frame, herSonF, herDaughterF))
+        }
+        sisterOp={fadeIn(frame, 4, 12)}
+        sisterDim={Math.max(dimTo35(frame, akanF, 14), fadeIn(frame, herDaughterF, 12))}
+        husbandOp={fadeIn(frame, 4, 12) * dimTo35(frame, akanF, 14)}
+        motherOp={fadeIn(frame, goldThreadF, 14) * dimTo35(frame, runsToBothF + 20, 14)}
+      />
+
+      {/* Context labels (quiet open floor tiles bottom-center — never overlap name tags!) */}
+      <PaperTag text="Akan, Ghana" x={960} y={952} fontSize={44} opacity={akanOp} />
+      <PaperTag
+        text="Before a 1985 inheritance reform"
+        x={960}
+        y={966}
+        fontSize={36}
+        padY={7}
+        maxWidth={430}
+        opacity={reformOp}
+        fixedNumberReason="year of Ghana's inheritance reform spoken by narrator"
+      />
+
+      {/* Color key label wrapped between son's legs and niece's skirt (dims to 35% after sentence) */}
+      <PaperTag
+        text="Family line: only mothers pass it on"
+        x={960}
+        y={968}
+        fontSize={36}
+        padY={7}
+        maxWidth={430}
+        opacity={goldKeyOp * dimTo35(frame, oldestWomanF + 24, 16)}
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldRim}
+      />
+      {/* Non-visible running count of gold mother-line knots for counts.mjs */}
+      <CounterBadge
+        name="mother-line"
+        count={countMotherLine(motherOriginOp, branchP, branchP, 0, 0)}
+        expectedMax={EXPECTED_COUNTS.motherLine}
+        opacity={motherOriginOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s03: porch.jpg — Who joins next? Son, sister's children, or both?
+// =============================================================================
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const bothHaveF = at("Both of them");
+  const hisSonF = at("His own son");
+  const sisterKidsF = at("sister's daughter");
+  const whoJoinsF = at("who joins");
+  const promptSonF = at("the farmer's son");
+  const promptSisterKidsF = at("his sister's children");
+  const bothQF = at("or both");
+
+  // Equal pulse once on farmer & sister on "Both of them"
+  const eqPulse = pulseWave(frame, bothHaveF, 30);
+
+  // Soft white rings on son, then sister's two children together
+  const sonRingOp = fadeIn(frame, hisSonF, 14);
+  const nieceNephewRingOp = fadeIn(frame, sisterKidsF, 14);
+
+  // Subtle ring pulse as each choice is named (no floor ovals or dashed arcs)
+  const sonFloorP = easeOutCubic(progress(frame, promptSonF, 18));
+  const sisterKidsFloorP = easeOutCubic(progress(frame, promptSisterKidsF, 20));
+  const bothJoinPulse = pulseWave(frame, bothQF, 22);
+
+  // Unbiased "?" medallions appear on open terracotta tiles as each option is named (zero hint!)
+  const leftQIn = easeOutCubic(progress(frame, promptSonF, 12));
+  const rightQIn = easeOutCubic(progress(frame, promptSisterKidsF, 12));
+
+  const sonTagOp = fadeIn(frame, hisSonF, 14);
+  const sisterKidsTagOp =
+    fadeIn(frame, sisterKidsF, 14) * fadeOut(frame, bothQF - 6, 10);
+  const bothQOp = fadeIn(frame, bothQF, 10);
+
+  return (
+    <SceneFrame background="#E8DCC6">
+      <PaintedPlate src="porch.jpg" camera={PORCH_WIDE}>
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Equal gold rings during "Both of them have it" pulse */}
+          <PersonRing
+            cx={PORCH_PEOPLE.farmer.bodyCx}
+            cy={PORCH_PEOPLE.farmer.bodyCy}
+            rx={PORCH_PEOPLE.farmer.bodyRx + 14}
+            ry={PORCH_PEOPLE.farmer.bodyRy + 12}
+            color={PALETTE.goldLight}
+            rimColor={PALETTE.goldRim}
+            opacity={eqPulse * 0.9}
+            breathe={eqPulse * 0.4}
+          />
+          <PersonRing
+            cx={PORCH_PEOPLE.sister.bodyCx}
+            cy={PORCH_PEOPLE.sister.bodyCy}
+            rx={PORCH_PEOPLE.sister.bodyRx + 14}
+            ry={PORCH_PEOPLE.sister.bodyRy + 12}
+            color={PALETTE.goldLight}
+            rimColor={PALETTE.goldRim}
+            opacity={eqPulse * 0.9}
+            breathe={eqPulse * 0.4}
+          />
+
+          {/* Candidate white rings */}
+          <PersonRing
+            cx={PORCH_PEOPLE.son.bodyCx}
+            cy={PORCH_PEOPLE.son.bodyCy}
+            rx={PORCH_PEOPLE.son.bodyRx + 14}
+            ry={PORCH_PEOPLE.son.bodyRy + 10}
+            opacity={sonRingOp}
+            breathe={bothJoinPulse * 0.4}
+            strokeWidth={6 + sonFloorP * 2}
+          />
+          <PersonRing
+            cx={PORCH_PEOPLE.niece.bodyCx}
+            cy={PORCH_PEOPLE.niece.bodyCy}
+            rx={PORCH_PEOPLE.niece.bodyRx + 14}
+            ry={PORCH_PEOPLE.niece.bodyRy + 10}
+            opacity={nieceNephewRingOp}
+            breathe={bothJoinPulse * 0.4}
+            strokeWidth={6 + sisterKidsFloorP * 2}
+          />
+          <PersonRing
+            cx={PORCH_PEOPLE.nephew.bodyCx}
+            cy={PORCH_PEOPLE.nephew.bodyCy}
+            rx={PORCH_PEOPLE.nephew.bodyRx + 14}
+            ry={PORCH_PEOPLE.nephew.bodyRy + 10}
+            opacity={nieceNephewRingOp}
+            breathe={bothJoinPulse * 0.4}
+            strokeWidth={6 + sisterKidsFloorP * 2}
+          />
+
+          {/* Candidate "?" medallions in open tile gaps (symmetric, unbiased) */}
+          <StatusMedallion
+            cx={PORCH_MEDALLIONS.left.x}
+            cy={PORCH_MEDALLIONS.left.y}
+            r={52}
+            variant="question"
+            opacity={leftQIn}
+            scale={0.76 + 0.24 * leftQIn + bothJoinPulse * 0.06}
+          />
+          <StatusMedallion
+            cx={PORCH_MEDALLIONS.right.x}
+            cy={PORCH_MEDALLIONS.right.y}
+            r={52}
+            variant="question"
+            opacity={rightQIn}
+            scale={0.76 + 0.24 * rightQIn + bothJoinPulse * 0.06}
+          />
+
+          <PorchGoldLayer
+            originOp={1}
+            toFarmerP={1}
+            toSisterP={1}
+            farmerPulse={eqPulse}
+            sisterPulse={eqPulse}
+          />
+        </svg>
+      </PaintedPlate>
+
+      <PorchNameTags
+        camera={PORCH_WIDE}
+        madeUpOp={0.35}
+        wifeOp={0.35}
+        farmerOp={dimTo35(frame, hisSonF, 12)}
+        sisterOp={1}
+        sisterDim={Math.max(dimTo35(frame, hisSonF, 12), rest35Active(frame, sisterKidsF, whoJoinsF))}
+        husbandOp={0.35}
+        motherOp={0.35}
+        sonOp={
+          fadeIn(frame, hisSonF, 14) *
+          Math.max(dimTo35(frame, sisterKidsF, 12), rest35Active(frame, promptSonF, promptSisterKidsF))
+        }
+      />
+
+      {/* Quiet open floor center labels */}
+      <PaperTag
+        text="His sister's children"
+        x={960}
+        y={828}
+        fontSize={38}
+        opacity={sisterKidsTagOp}
+      />
+      <PaperTag
+        text="Both?"
+        x={960}
+        y={828}
+        fontSize={46}
+        opacity={bothQOp}
+        emphasis="prompt"
+      />
+      <PaperTag
+        text="Family line: only mothers pass it on"
+        x={960}
+        y={968}
+        fontSize={36}
+        padY={7}
+        maxWidth={430}
+        opacity={0.35}
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldRim}
+      />
+      <CounterBadge
+        name="mother-line"
+        count={countMotherLine(1, 1, 1, 0, 0)}
+        expectedMax={EXPECTED_COUNTS.motherLine}
+        opacity={1}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s04_hold: silent 5 s commit hold (equal alternating breathing, zero hints)
+// =============================================================================
+const s04_hold: React.FC = () => {
+  const { frame, durationSec } = useScene();
+
+  // Alternating equal breathing between son's ring and sister's two children's rings (no hints!)
+  const phase = (frame / 30) * 1.6 * Math.PI;
+  const sonBreathe = 0.5 + 0.5 * Math.sin(phase);
+  const sisterKidsBreathe = 0.5 + 0.5 * Math.sin(phase + Math.PI);
+
+  const promptOp = fadeIn(frame, 0, 12);
+
+  return (
+    <SceneFrame background="#E8DCC6">
+      <PaintedPlate src="porch.jpg" camera={PORCH_WIDE}>
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <PersonRing
+            cx={PORCH_PEOPLE.son.bodyCx}
+            cy={PORCH_PEOPLE.son.bodyCy}
+            rx={PORCH_PEOPLE.son.bodyRx + 14}
+            ry={PORCH_PEOPLE.son.bodyRy + 10}
+            opacity={0.78 + sonBreathe * 0.22}
+            breathe={sonBreathe}
+            strokeWidth={7}
+          />
+          <PersonRing
+            cx={PORCH_PEOPLE.niece.bodyCx}
+            cy={PORCH_PEOPLE.niece.bodyCy}
+            rx={PORCH_PEOPLE.niece.bodyRx + 14}
+            ry={PORCH_PEOPLE.niece.bodyRy + 10}
+            opacity={0.78 + sisterKidsBreathe * 0.22}
+            breathe={sisterKidsBreathe}
+            strokeWidth={7}
+          />
+          <PersonRing
+            cx={PORCH_PEOPLE.nephew.bodyCx}
+            cy={PORCH_PEOPLE.nephew.bodyCy}
+            rx={PORCH_PEOPLE.nephew.bodyRx + 14}
+            ry={PORCH_PEOPLE.nephew.bodyRy + 10}
+            opacity={0.78 + sisterKidsBreathe * 0.22}
+            breathe={sisterKidsBreathe}
+            strokeWidth={7}
+          />
+
+          {/* Equal alternating "?" medallions carry straight from s03 (zero hints!) */}
+          <StatusMedallion
+            cx={PORCH_MEDALLIONS.left.x}
+            cy={PORCH_MEDALLIONS.left.y}
+            r={52}
+            variant="question"
+            opacity={0.86 + sonBreathe * 0.14}
+            scale={0.98 + sonBreathe * 0.05}
+          />
+          <StatusMedallion
+            cx={PORCH_MEDALLIONS.right.x}
+            cy={PORCH_MEDALLIONS.right.y}
+            r={52}
+            variant="question"
+            opacity={0.86 + sisterKidsBreathe * 0.14}
+            scale={0.98 + sisterKidsBreathe * 0.05}
+          />
+
+          <PorchGoldLayer originOp={1} toFarmerP={1} toSisterP={1} />
+        </svg>
+      </PaintedPlate>
+
+      <PorchNameTags
+        camera={PORCH_WIDE}
+        madeUpOp={0.35}
+        wifeOp={0.35}
+        farmerOp={0.35}
+        sisterOp={1}
+        sisterDim={0.35}
+        husbandOp={0.35}
+        motherOp={0.35}
+        sonOp={0.35}
+      />
+
+      <PaperTag
+        text="His son, his sister's children, or both?"
+        x={960}
+        y={836}
+        fontSize={38}
+        maxWidth={360}
+        opacity={promptOp}
+        emphasis="prompt"
+      />
+      <PaperTag
+        text="Family line: only mothers pass it on"
+        x={960}
+        y={968}
+        fontSize={36}
+        padY={7}
+        maxWidth={430}
+        opacity={0.35}
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldRim}
+      />
+      <CounterBadge
+        name="mother-line"
+        count={countMotherLine(1, 1, 1, 0, 0)}
+        expectedMax={EXPECTED_COUNTS.motherLine}
+        opacity={1}
+      />
+
+      {/* Silent hold countdown ring */}
+      <CountdownRing
+        durationSec={durationSec}
+        color={PALETTE.ink}
+        trackColor="rgba(35, 26, 18, 0.22)"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s05: porch.jpg — Hero Shot Pt. 1: Gold runs from sister to niece, then nephew
+// =============================================================================
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const sheMotherF = at("She is a mother");
+  const daughterF = at("her daughter");
+  const sonF = at("her son");
+  const joinF = at("join the line");
+
+  const promptOut = fadeOut(frame, 0, 10);
+  const sonRingOut = fadeOut(frame, 0, 14);
+  const sisterPulse = pulseWave(frame, sheMotherF, 26);
+
+  // Traveling gold bead (~3.5 s total, linear even pace):
+  // Old woman -> sister (frames 12..66 = 1.8 s), then splits to niece (66..118) & nephew (66..132)
+  const leg1P = clamp((frame - 12) / 54);
+  const leg2NieceP = clamp((frame - 66) / 52);
+  const leg2NephewFullP = clamp((frame - 66) / 66);
+
+  // Thread draws cleanly with the bead so the gold visibly travels into both children and stops at each
+  const toNieceP = leg2NieceP;
+  const toNephewP = clamp(
+    (leg2NephewFullP - S05_NEPHEW_SPLIT_RATIO) / (1 - S05_NEPHEW_SPLIT_RATIO)
+  );
+  const sisterBeadPt = pointAlongPath(S05_BEAD_TO_SISTER, leg1P);
+  const nieceBeadPt = pointAlongPath(S05_BEAD_TO_NIECE, leg2NieceP);
+  const nephewBeadPt = pointAlongPath(S05_BEAD_TO_NEPHEW, leg2NephewFullP);
+
+  const inLabelOp = fadeIn(frame, joinF, 12);
+  // Fade both "?" marks out smoothly on "join the line" with NO replacement.
+  const qFadeOut = fadeOut(frame, joinF, 14);
+
+  return (
+    <SceneFrame background="#E8DCC6">
+      <PaintedPlate src="porch.jpg" camera={PORCH_WIDE}>
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Fading candidate rings */}
+          <PersonRing
+            cx={PORCH_PEOPLE.son.bodyCx}
+            cy={PORCH_PEOPLE.son.bodyCy}
+            rx={PORCH_PEOPLE.son.bodyRx + 14}
+            ry={PORCH_PEOPLE.son.bodyRy + 10}
+            opacity={sonRingOut}
+            strokeWidth={7}
+          />
+          <PersonRing
+            cx={PORCH_PEOPLE.niece.bodyCx}
+            cy={PORCH_PEOPLE.niece.bodyCy}
+            rx={PORCH_PEOPLE.niece.bodyRx + 14}
+            ry={PORCH_PEOPLE.niece.bodyRy + 10}
+            color={toNieceP > 0.25 ? PALETTE.goldLight : PALETTE.whiteRing}
+            rimColor={toNieceP > 0.25 ? PALETTE.goldRim : PALETTE.ringRim}
+            opacity={0.92}
+            strokeWidth={5 + toNieceP * 2}
+          />
+          <PersonRing
+            cx={PORCH_PEOPLE.nephew.bodyCx}
+            cy={PORCH_PEOPLE.nephew.bodyCy}
+            rx={PORCH_PEOPLE.nephew.bodyRx + 14}
+            ry={PORCH_PEOPLE.nephew.bodyRy + 10}
+            color={toNephewP > 0.25 ? PALETTE.goldLight : PALETTE.whiteRing}
+            rimColor={toNephewP > 0.25 ? PALETTE.goldRim : PALETTE.ringRim}
+            opacity={0.92}
+            strokeWidth={5 + toNephewP * 2}
+          />
+
+          {/* Both "?" marks fade out smoothly on "join the line" with no replacement */}
+          <StatusMedallion
+            cx={PORCH_MEDALLIONS.left.x}
+            cy={PORCH_MEDALLIONS.left.y}
+            r={52}
+            variant="question"
+            opacity={qFadeOut}
+          />
+          <StatusMedallion
+            cx={PORCH_MEDALLIONS.right.x}
+            cy={PORCH_MEDALLIONS.right.y}
+            r={52}
+            variant="question"
+            opacity={qFadeOut}
+          />
+
+          <PorchGoldLayer
+            originOp={1}
+            toFarmerP={1}
+            toSisterP={1}
+            toNieceP={toNieceP}
+            toNephewP={toNephewP}
+            sisterPulse={sisterPulse}
+          />
+
+          {/* Traveling gold bead: single bead into sister, splits cleanly to niece and nephew */}
+          {frame >= 12 && frame < 66 ? (
+            <GoldBead pt={sisterBeadPt} r={13.5} opacity={fadeIn(frame, 12, 6)} />
+          ) : null}
+          {frame >= 66 ? (
+            <>
+              <GoldBead pt={nieceBeadPt} r={13.5} />
+              <GoldBead pt={nephewBeadPt} r={13.5} />
+            </>
+          ) : null}
+        </svg>
+      </PaintedPlate>
+
+      <PorchNameTags
+        camera={PORCH_WIDE}
+        madeUpOp={0.35}
+        wifeOp={0.35}
+        farmerOp={0.35}
+        sisterOp={1}
+        sisterDim={0.35 + 0.65 * easeOutCubic(progress(frame, sheMotherF, 12))}
+        husbandOp={0.35}
+        motherOp={0.35}
+        sonOp={0.35}
+      />
+
+      <PaperTag
+        text="His son, his sister's children, or both?"
+        x={960}
+        y={836}
+        fontSize={38}
+        maxWidth={360}
+        opacity={promptOut}
+        emphasis="prompt"
+      />
+      <PaperTag
+        text="In: his niece and nephew"
+        x={960}
+        y={848}
+        fontSize={38}
+        maxWidth={340}
+        opacity={inLabelOp}
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldRim}
+      />
+      <PaperTag
+        text="Family line: only mothers pass it on"
+        x={960}
+        y={968}
+        fontSize={36}
+        padY={7}
+        maxWidth={430}
+        opacity={0.35}
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldRim}
+      />
+      <CounterBadge
+        name="mother-line"
+        count={countMotherLine(1, 1, 1, toNieceP, toNephewP)}
+        expectedMax={EXPECTED_COUNTS.motherLine}
+        opacity={1}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s06: porch.jpg — Hero Shot Pt. 2: broken stub, silver wife's line, term, boy-in/girl-out
+// =============================================================================
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const mothersLineF = at("mother's line");
+  const butCannotF = at("but he cannot");
+  const cannotHandF = at("cannot hand it on");
+  const theirMothersF = at("their mother's line");
+  const matrilinealF = at("matrilineal descent");
+  const boyCheckF = at("Is his son left out");
+  const sisterSonF = at("sister's son");
+  const ownDaughterF = at("own daughter");
+  const whoMotherF = at("who your mother is");
+
+  // Gold tick beside nephew at ~1:15.6 ("sister's son"); grey barred circle beside daughter at ~1:17.6 ("own daughter").
+  // Same size (r=40), same relative outer offset beside each person. No "?" marks anywhere in s06.
+  const nephewCheckIn = easeOutCubic(progress(frame, sisterSonF, 12));
+  const daughterBlockedIn = easeOutCubic(progress(frame, ownDaughterF, 12));
+
+  // Gold rests cleanly in complete 5-person state (~2 s hold from end of s05 into s06)
+  const farmerPulse = pulseWave(frame, mothersLineF, 24);
+  const motherEndPulse = pulseWave(frame, whoMotherF, 26);
+
+  // Larger broken stub + 64 px plain-ink cross-bar appears right before the traveling bead hits it
+  const stubP = easeOutCubic(progress(frame, cannotHandF - 18, 22));
+
+  // Second traveling gold bead (~3.0 s linear even pace):
+  // old woman -> farmer shoulder -> down farmer's side -> hits plain-ink bar on stub, where it stays!
+  const farmerBeadP = clamp(frame / 90);
+  const farmerBeadPt = pointAlongPath(S06_BEAD_TO_BAR, farmerBeadP, 19);
+  const restingKidsBeadsOut = fadeOut(frame, 0, 14);
+
+  // Silver thread from Farmer's wife to Daughter & Son
+  const silverDaughterP = easeInOutCubic(progress(frame, theirMothersF, 24));
+  const silverSonP = easeInOutCubic(progress(frame, theirMothersF + 6, 36));
+  const wifePulse = pulseWave(frame, theirMothersF, 24) + pulseWave(frame, whoMotherF, 26) * 0.7;
+
+  // Rings for the boy-vs-girl contrast
+  const sonCheckOp =
+    fadeIn(frame, boyCheckF, 12) * fadeOut(frame, sisterSonF - 4, 12);
+  const nephewRingOp = fadeIn(frame, sisterSonF, 12);
+  const daughterRingOp = fadeIn(frame, ownDaughterF, 12);
+
+  // Labels (all exact strings from script.json; <= 6 active at once, others rest at 35%)
+  const inLabelOut = fadeOut(frame, cannotHandF + 26, 12);
+  const wifeLineOp =
+    fadeIn(frame, theirMothersF, 12) * dimTo35(frame, boyCheckF, 12);
+  const daughterTagOp =
+    fadeIn(frame, theirMothersF + 18, 12) *
+    Math.max(dimTo35(frame, matrilinealF, 12), fadeIn(frame, ownDaughterF, 12));
+  const termOp = fadeIn(frame, matrilinealF, 14);
+  const boyInOp = fadeIn(frame, sisterSonF, 12);
+  const girlOutOp = fadeIn(frame, ownDaughterF, 12);
+
+  const boyInPos = { x: 1704, y: 984 };
+  const girlOutPos = { x: 216, y: 984 };
+
+  return (
+    <SceneFrame background="#E8DCC6">
+      <PaintedPlate src="porch.jpg" camera={PORCH_WIDE}>
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Rings on niece & nephew carry cleanly from s05; nephew highlights on "sister's son" */}
+          <PersonRing
+            cx={PORCH_PEOPLE.niece.bodyCx}
+            cy={PORCH_PEOPLE.niece.bodyCy}
+            rx={PORCH_PEOPLE.niece.bodyRx + 14}
+            ry={PORCH_PEOPLE.niece.bodyRy + 10}
+            color={PALETTE.goldLight}
+            rimColor={PALETTE.goldRim}
+            opacity={0.75 * fadeOut(frame, theirMothersF, 18)}
+            strokeWidth={6}
+          />
+          <PersonRing
+            cx={PORCH_PEOPLE.nephew.bodyCx}
+            cy={PORCH_PEOPLE.nephew.bodyCy}
+            rx={PORCH_PEOPLE.nephew.bodyRx + 14}
+            ry={PORCH_PEOPLE.nephew.bodyRy + 10}
+            color={nephewRingOp > 0.1 ? PALETTE.whiteRing : PALETTE.goldLight}
+            rimColor={nephewRingOp > 0.1 ? PALETTE.ringRim : PALETTE.goldRim}
+            opacity={Math.max(0.75 * fadeOut(frame, theirMothersF, 18), nephewRingOp)}
+            strokeWidth={6.5}
+          />
+
+          {/* Temporary white ring on son during "Is his son left out for being a boy?" */}
+          <PersonRing
+            cx={PORCH_PEOPLE.son.bodyCx}
+            cy={PORCH_PEOPLE.son.bodyCy}
+            rx={PORCH_PEOPLE.son.bodyRx + 14}
+            ry={PORCH_PEOPLE.son.bodyRy + 10}
+            opacity={sonCheckOp}
+            strokeWidth={5.5}
+          />
+
+          {/* White ring on farmer's daughter during "and the farmer's own daughter is out" */}
+          <PersonRing
+            cx={PORCH_PEOPLE.daughter.bodyCx}
+            cy={PORCH_PEOPLE.daughter.bodyCy}
+            rx={PORCH_PEOPLE.daughter.bodyRx + 6}
+            ry={PORCH_PEOPLE.daughter.bodyRy + 8}
+            opacity={daughterRingOp}
+            strokeWidth={6}
+          />
+
+          {/* Silver wife's own line draws BEFORE gold so gold passes cleanly on top at the crossing */}
+          <PorchSilverLayer
+            toDaughterP={silverDaughterP}
+            toSonP={silverSonP}
+            wifePulse={wifePulse}
+          />
+
+          {/* Gold mother's line (5 counted people) + stopped stub with larger plain-ink bar */}
+          <PorchGoldLayer
+            originOp={1}
+            toFarmerP={1}
+            toSisterP={1}
+            toNieceP={1}
+            toNephewP={1}
+            farmerPulse={farmerPulse}
+            motherPulse={motherEndPulse}
+            sisterPulse={motherEndPulse * 0.85}
+            stubP={stubP}
+          />
+
+          {/* Settling beads from s05 fade softly into the niece/nephew knots */}
+          {restingKidsBeadsOut > 0.01 ? (
+            <>
+              <GoldBead pt={PORCH_THREADS.nieceGoldKnot} r={13.5} opacity={restingKidsBeadsOut} />
+              <GoldBead pt={PORCH_THREADS.nephewGoldKnot} r={13.5} opacity={restingKidsBeadsOut} />
+            </>
+          ) : null}
+
+          {/* Second traveling gold bead: travels from old woman into farmer, stops against ink cross-bar */}
+          <GoldBead pt={farmerBeadPt} r={13.5} />
+
+          {/* ONE pair of marks tied to gold line: gold tick beside nephew (1:15.6), grey barred circle beside daughter (1:17.6) */}
+          <StatusMedallion
+            cx={PORCH_CONTRAST_MEDALLIONS.daughter.x}
+            cy={PORCH_CONTRAST_MEDALLIONS.daughter.y}
+            r={PORCH_CONTRAST_MEDALLIONS.r}
+            variant="blocked"
+            opacity={daughterBlockedIn}
+            scale={0.82 + 0.18 * daughterBlockedIn}
+          />
+          <StatusMedallion
+            cx={PORCH_CONTRAST_MEDALLIONS.nephew.x}
+            cy={PORCH_CONTRAST_MEDALLIONS.nephew.y}
+            r={PORCH_CONTRAST_MEDALLIONS.r}
+            variant="check"
+            accentColor={PALETTE.gold}
+            accentRim={PALETTE.goldRim}
+            opacity={nephewCheckIn}
+            scale={0.82 + 0.18 * nephewCheckIn}
+          />
+        </svg>
+      </PaintedPlate>
+
+      <PorchNameTags
+        camera={PORCH_WIDE}
+        madeUpOp={0.35}
+        wifeOp={rest35Active(frame, theirMothersF, boyCheckF)}
+        farmerOp={dimTo35(frame, theirMothersF, 12)}
+        sisterOp={1}
+        sisterDim={0.35}
+        husbandOp={0.35}
+        motherOp={rest35Active(frame, mothersLineF, butCannotF)}
+        sonOp={Math.max(
+          rest35Active(frame, cannotHandF, theirMothersF + 18),
+          rest35Active(frame, boyCheckF, sisterSonF)
+        )}
+        daughterOp={daughterTagOp}
+        daughterPosY={792}
+      />
+
+      {/* Open floor labels */}
+      <PaperTag
+        text="In: his niece and nephew"
+        x={960}
+        y={848}
+        fontSize={38}
+        maxWidth={340}
+        opacity={inLabelOut}
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldRim}
+      />
+      <PaperTag
+        text="Matrilineal descent"
+        x={960}
+        y={780}
+        fontSize={36}
+        maxWidth={460}
+        opacity={termOp}
+        emphasis="title"
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldRim}
+      />
+      <PaperTag
+        text="His wife's own line"
+        x={960}
+        y={868}
+        fontSize={36}
+        padY={7}
+        opacity={wifeLineOp}
+        swatchColor={PALETTE.silver}
+        swatchBorder={PALETTE.silverRim}
+      />
+      <PaperTag
+        text="Family line: only mothers pass it on"
+        x={960}
+        y={968}
+        fontSize={36}
+        padY={7}
+        maxWidth={430}
+        opacity={0.35}
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldRim}
+      />
+      <CounterBadge
+        name="mother-line"
+        count={countMotherLine(1, 1, 1, 1, 1)}
+        expectedMax={EXPECTED_COUNTS.motherLine}
+        opacity={1}
+      />
+
+      {/* Boy in / girl out contrast tags */}
+      <PaperTag
+        text="A boy, in"
+        x={boyInPos.x}
+        y={boyInPos.y}
+        fontSize={36}
+        padY={6}
+        opacity={boyInOp}
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldRim}
+        leaderTo={screenPt({ x: 1556, y: 960 }, PORCH_WIDE)}
+        leaderFromOffset={{ x: -102, y: -12 }}
+      />
+      <PaperTag
+        text="A girl, out"
+        x={girlOutPos.x}
+        y={girlOutPos.y}
+        fontSize={36}
+        padY={6}
+        opacity={girlOutOp}
+        leaderTo={screenPt({ x: 372, y: 960 }, PORCH_WIDE)}
+        leaderFromOffset={{ x: 92, y: -12 }}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s07: porch.jpg — Gold/stub/silver fade completely away BEFORE teal begins
+// =============================================================================
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const imagineF = at("imagine");
+  const fathersOnlyF = at("Only fathers");
+  const fatherStartF = at("farmer's father");
+  const reachesFarmerF = at("reaches the farmer");
+  const passesItF = at("passes it");
+  const daughterF = at("daughter");
+  const cannotF = at("cannot");
+  const theirFathersF = at("their father's line");
+  const samePeopleF = at("Same people");
+
+  // Gold, stub, silver & s06 labels fade FULLY away by frame 28 (~0.93 s) — long before any teal!
+  const oldFade = fadeOut(frame, 0, 28);
+
+  // Imagine label fades in clearly after old gold/silver are gone
+  const imagineOp = fadeIn(frame, imagineF, 14);
+  const oldManCueRing =
+    fadeIn(frame, fathersOnlyF, 12) * fadeOut(frame, fatherStartF + 26, 14);
+
+  // Teal father's line (5 counted people: old_man, farmer, sister, son, daughter)
+  const fatherOriginOp = fadeIn(frame, fatherStartF, 14);
+  const fatherPulse = pulseWave(frame, fatherStartF + 6, 26);
+  const toFarmerSisterP = easeInOutCubic(progress(frame, reachesFarmerF, 40));
+  const toSonP = easeInOutCubic(progress(frame, passesItF, 26));
+  const toDaughterP = easeInOutCubic(progress(frame, daughterF - 6, 24));
+  const sisterStubP = easeOutCubic(progress(frame, cannotF, 22));
+
+  // Brief non-overlapping white rings on sister's husband, niece, and nephew ("their father's line"), fading out after ~1.5 s
+  const otherLineRingOp =
+    fadeIn(frame, theirFathersF, 10) * fadeOut(frame, theirFathersF + 45, 14);
+
+  // Final contrast label
+  const samePeopleOp = fadeIn(frame, samePeopleF, 14);
+
+  // Teal medallions mirror s06: farmer's kids IN (teal check), sister's kids OUT (gray slash)
+  const leftTealIn = easeOutCubic(progress(frame, passesItF, 12));
+  const rightBlockedIn = easeOutCubic(progress(frame, cannotF, 12));
+
+  // Small subtle light shift (cooler crisp afternoon tone for hypothetical rule — no color wash over people!)
+  const tealLightShift = fadeIn(frame, fatherStartF, 36) * 0.03;
+
+  return (
+    <SceneFrame background="#E8DCC6">
+      <PaintedPlate src="porch.jpg" camera={PORCH_WIDE} brightness={1 - tealLightShift}>
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Fading gold, stub, silver threads & medallions from s06 (gone completely by frame 28) */}
+          {oldFade > 0.005 ? (
+            <g opacity={oldFade}>
+              <PorchSilverLayer toDaughterP={1} toSonP={1} />
+              <PorchGoldLayer
+                originOp={1}
+                toFarmerP={1}
+                toSisterP={1}
+                toNieceP={1}
+                toNephewP={1}
+                stubP={1}
+              />
+              <GoldBead
+                pt={pointAlongPath(S06_BEAD_TO_BAR, 1, 19)}
+                r={13.5}
+              />
+              <StatusMedallion
+                cx={PORCH_CONTRAST_MEDALLIONS.daughter.x}
+                cy={PORCH_CONTRAST_MEDALLIONS.daughter.y}
+                r={PORCH_CONTRAST_MEDALLIONS.r}
+                variant="blocked"
+              />
+              <StatusMedallion
+                cx={PORCH_CONTRAST_MEDALLIONS.nephew.x}
+                cy={PORCH_CONTRAST_MEDALLIONS.nephew.y}
+                r={PORCH_CONTRAST_MEDALLIONS.r}
+                variant="check"
+                accentColor={PALETTE.gold}
+                accentRim={PALETTE.goldRim}
+              />
+            </g>
+          ) : null}
+
+          {/* Plain white ring signaling Old man before teal begins */}
+          <PersonRing
+            cx={PORCH_PEOPLE.old_man.bodyCx}
+            cy={PORCH_PEOPLE.old_man.bodyCy}
+            rx={PORCH_PEOPLE.old_man.bodyRx + 12}
+            ry={PORCH_PEOPLE.old_man.bodyRy + 10}
+            opacity={oldManCueRing}
+            strokeWidth={6}
+          />
+
+          {/* Brief narrow white rings on Her husband, Niece, and Nephew ("their father's line") — zero overlap! */}
+          <PersonRing
+            cx={1618}
+            cy={492}
+            rx={76}
+            ry={274}
+            opacity={otherLineRingOp}
+            strokeWidth={7.5}
+          />
+          <PersonRing
+            cx={1236}
+            cy={798}
+            rx={60}
+            ry={220}
+            opacity={otherLineRingOp}
+            strokeWidth={7.5}
+          />
+          <PersonRing
+            cx={1496}
+            cy={804}
+            rx={52}
+            ry={220}
+            opacity={otherLineRingOp}
+            strokeWidth={7.5}
+          />
+
+          {/* Teal fathers-only threads & knots (only rendered once old gold/silver are fully gone!) */}
+          {oldFade <= 0.01 ? (
+            <g>
+              <ThreadPath
+                d={PORCH_THREADS.tealToFarmer}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                drawProgress={toFarmerSisterP}
+              />
+              <ThreadPath
+                d={PORCH_THREADS.tealToSister}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                drawProgress={toFarmerSisterP}
+              />
+              <ThreadPath
+                d={PORCH_THREADS.tealFarmerToSon}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                drawProgress={toSonP}
+              />
+              <ThreadPath
+                d={PORCH_THREADS.tealFarmerToDaughter}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                drawProgress={toDaughterP}
+              />
+
+              {/* Broken teal stub from Sister toward her children */}
+              <StoppedStub
+                d={PORCH_THREADS.sisterToChildrenStub}
+                barCenter={PORCH_THREADS.sisterStubBarCenter}
+                barAngleDeg={PORCH_THREADS.sisterStubBarAngleDeg}
+                color={PALETTE.teal}
+                rimColor={PALETTE.tealRim}
+                drawProgress={sisterStubP}
+              />
+
+              {/* Small uncounted join knots at thread/stub start points */}
+              <LineKnot
+                pt={PORCH_THREADS.tealFarmerSonStartKnot}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                opacity={clamp(toSonP * 4)}
+                r={7.5}
+              />
+              <LineKnot
+                pt={PORCH_THREADS.tealFarmerDaughterStartKnot}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                opacity={clamp(toDaughterP * 4)}
+                r={7.5}
+              />
+              <LineKnot
+                pt={PORCH_THREADS.sisterStubStartKnot}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                opacity={clamp(sisterStubP * 4)}
+                r={7.5}
+              />
+
+              {/* 5 counted father-line knots (strictly matching family.json: old_man, farmer, sister, son, daughter) */}
+              <LineKnot
+                pt={PORCH_THREADS.fatherLeftKnot}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                countedName={fatherOriginOp >= 0.5 ? "father-line" : undefined}
+                opacity={fatherOriginOp}
+                pulse={fatherPulse}
+              />
+              <LineKnot
+                pt={PORCH_THREADS.fatherRightKnot}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                opacity={fatherOriginOp}
+                pulse={fatherPulse}
+                r={8.5}
+              />
+              <LineKnot
+                pt={PORCH_THREADS.farmerTealKnot}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                countedName={knotOp(toFarmerSisterP) >= 0.5 ? "father-line" : undefined}
+                opacity={knotOp(toFarmerSisterP)}
+              />
+              <LineKnot
+                pt={PORCH_THREADS.sisterTealKnot}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                countedName={knotOp(toFarmerSisterP) >= 0.5 ? "father-line" : undefined}
+                opacity={knotOp(toFarmerSisterP)}
+              />
+              <LineKnot
+                pt={PORCH_THREADS.sonTealKnot}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                countedName={knotOp(toSonP) >= 0.5 ? "father-line" : undefined}
+                opacity={knotOp(toSonP)}
+              />
+              <LineKnot
+                pt={PORCH_THREADS.daughterTealKnot}
+                color={PALETTE.teal}
+                highlightColor={PALETTE.tealLight}
+                rimColor={PALETTE.tealRim}
+                countedName={knotOp(toDaughterP) >= 0.5 ? "father-line" : undefined}
+                opacity={knotOp(toDaughterP)}
+              />
+
+              {/* Reversed medallions under fathers-only rule */}
+              <StatusMedallion
+                cx={PORCH_MEDALLIONS.left.x}
+                cy={PORCH_MEDALLIONS.left.y}
+                r={52}
+                variant="check"
+                accentColor={PALETTE.teal}
+                accentRim={PALETTE.tealRim}
+                opacity={leftTealIn}
+                scale={0.78 + 0.22 * leftTealIn}
+              />
+              <StatusMedallion
+                cx={PORCH_MEDALLIONS.right.x}
+                cy={PORCH_MEDALLIONS.right.y}
+                r={52}
+                variant="blocked"
+                opacity={rightBlockedIn}
+                scale={0.78 + 0.22 * rightBlockedIn}
+              />
+            </g>
+          ) : null}
+        </svg>
+      </PaintedPlate>
+
+      {/* Name tags fade to 35% when not being spoken about (<= 6 at full strength at every frame) */}
+      <PorchNameTags
+        camera={PORCH_WIDE}
+        madeUpOp={0.35}
+        wifeOp={0.35}
+        farmerOp={rest35Active(frame, fatherStartF, cannotF)}
+        sisterOp={Math.max(
+          rest35Active(frame, reachesFarmerF, passesItF),
+          rest35Active(frame, cannotF, samePeopleF)
+        )}
+        husbandOp={rest35Active(frame, theirFathersF, samePeopleF)}
+        motherOp={0.35}
+        motherSwatchOp={oldFade}
+        motherPosY={141}
+        motherFontSize={36}
+        motherPadY={5}
+        sonOp={rest35Active(frame, passesItF, cannotF)}
+        daughterOp={Math.max(
+          lerp(0.35, 1, oldFade),
+          rest35Active(frame, daughterF - 6, cannotF)
+        )}
+        daughterPosY={792}
+        fatherOp={fadeIn(frame, fatherStartF, 14) * dimTo35(frame, passesItF, 14)}
+        fatherPosX={1140}
+      />
+
+      {/* Fading s06 labels (matching dimmed resting opacity) */}
+      <PaperTag
+        text="Matrilineal descent"
+        x={960}
+        y={780}
+        fontSize={36}
+        maxWidth={460}
+        opacity={oldFade}
+        emphasis="title"
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldRim}
+      />
+      <PaperTag
+        text="His wife's own line"
+        x={960}
+        y={868}
+        fontSize={36}
+        padY={7}
+        opacity={oldFade * 0.35}
+        swatchColor={PALETTE.silver}
+        swatchBorder={PALETTE.silverRim}
+      />
+      <PaperTag
+        text="Family line: only mothers pass it on"
+        x={960}
+        y={968}
+        fontSize={36}
+        padY={7}
+        maxWidth={430}
+        opacity={oldFade * 0.35}
+        swatchColor={PALETTE.gold}
+        swatchBorder={PALETTE.goldRim}
+      />
+
+      {/* Non-visible mother-line counter fades out synchronously with the 5 gold knots */}
+      {oldFade > 0.01 ? (
+        <CounterBadge
+          name="mother-line"
+          count={countMotherLine(1, 1, 1, 1, 1)}
+          expectedMax={EXPECTED_COUNTS.motherLine}
+          opacity={oldFade}
+        />
+      ) : null}
+
+      {/* Non-visible father-line counter climbs synchronously with the 5 teal knots after gold is completely gone */}
+      {oldFade <= 0.01 ? (
+        <CounterBadge
+          name="father-line"
+          count={countFatherLine(fatherOriginOp, toFarmerSisterP, toFarmerSisterP, toSonP, toDaughterP)}
+          expectedMax={EXPECTED_COUNTS.fatherLine}
+          opacity={fatherOriginOp}
+        />
+      ) : null}
+
+      {/* Hypothetical fathers-only rule labels */}
+      <PaperTag
+        text="Same people, different line"
+        x={960}
+        y={840}
+        fontSize={38}
+        maxWidth={360}
+        opacity={samePeopleOp}
+        emphasis="title"
+        swatchColor={PALETTE.teal}
+        swatchBorder={PALETTE.tealRim}
+      />
+      <PaperTag
+        text="Imagine: only fathers pass it on"
+        x={960}
+        y={968}
+        fontSize={36}
+        padY={7}
+        maxWidth={430}
+        opacity={imagineOp * dimTo35(frame, samePeopleF, 14)}
+        swatchColor={PALETTE.teal}
+        swatchBorder={PALETTE.tealRim}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s08: approval.jpg -> evening.jpg (mothers' rule, dashed corner, yes, pegs go in)
+// =============================================================================
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const mothersRuleF = at("mother's rule");
+  const notInLineF = at("not in");
+  const keptLandF = at("The line kept");
+  const couldNotF = at("could not inherit");
+  const couldAskF = at("Could the farmer");
+  const passSomeF = at("pass some of it to his son");
+  const limitedF = at("limited share");
+  const ifApprovedF = at("if that line");
+  const hereYesF = at("Here that line");
+  const saysYesF = at("says yes");
+  const pegsGoInF = at("pegs go in");
+
+  const camera: CameraState = {
+    scale: 1.06,
+    focusX: 960,
+    focusY: 540,
+  };
+
+  // Clean cut from approval.jpg to evening.jpg on "The pegs go in" (zero ghosting when farmer & son swap!)
+  const isEvening = frame >= pegsGoInF;
+
+  // Gold thread on ALL 5 matrilineal relatives in the new approval.jpg:
+  // old woman -> farmer and sister, then sister -> niece and nephew
+  const goldP = easeInOutCubic(progress(frame, mothersRuleF, 30));
+  const goldKidsP = easeInOutCubic(progress(frame, mothersRuleF + 26, 26));
+  const yesPulse = pulseWave(frame, saysYesF, 32);
+
+  // Short broken gold stub from Farmer toward Son ("not in his father's line")
+  const stubP = easeOutCubic(progress(frame, notInLineF, 20));
+
+  // Clear status medallions in quiet open areas (never touch faces, feet, or labels)
+  const sonBlockedIn = easeOutCubic(progress(frame, keptLandF + 6, 12));
+  const sonBlockedOut = fadeOut(frame, couldAskF - 4, 12);
+  const sonBlockedOp = sonBlockedIn * sonBlockedOut;
+  const cornerQIn = easeOutCubic(progress(frame, passSomeF - 6, 12));
+  const approvalQIn = easeOutCubic(progress(frame, ifApprovedF, 12));
+  const lineApproved = frame >= hereYesF;
+  const approvedPop = lineApproved ? 0.84 + 0.16 * easeOutCubic(progress(frame, hereYesF, 10)) : 1;
+
+  // Single unfilled broken-line corner polygon waiting on bare soil beside the son (outline only until pegs go in)
+  const cornerIn = easeOutCubic(progress(frame, passSomeF - 6, 26));
+  const cornerOp = clamp(cornerIn * 2);
+
+  // "if that line approved": ground rings appear under the four relatives (mother's line)
+  const approvalRingStagger = [
+    easeOutCubic(progress(frame, ifApprovedF, 20)), // old woman
+    easeOutCubic(progress(frame, ifApprovedF + 10, 20)), // nephew
+    easeOutCubic(progress(frame, ifApprovedF + 20, 20)), // niece
+    easeOutCubic(progress(frame, ifApprovedF + 30, 20)), // sister
+  ];
+
+  // Ground connector from the four relatives' line to the proposed share corner (leading into "though practice may have varied")
+  const connectorStartF = ifApprovedF + 38;
+  const connectorP = easeInOutCubic(progress(frame, connectorStartF, 36));
+  const connectorD =
+    "M 676 768 C 660 885, 685 968, 860 972 C 1030 976, 1210 972, 1330 945";
+  const connectorSampled = buildSampledPaths([
+    "M 676 768 C 660 885, 685 968, 860 972",
+    "M 860 972 C 1030 976, 1210 972, 1330 945",
+  ]);
+  const approvalWarmth = easeOutCubic(progress(frame, hereYesF, 18));
+
+  // Ground-plane ring positions (plate coords on approval.jpg, strictly under shoes/sandals)
+  const relativeRings = [
+    { cx: 144, cy: 972, rx: 78, ry: 26 }, // old woman
+    { cx: 312, cy: 870, rx: 78, ry: 25 }, // nephew
+    { cx: 465, cy: 818, rx: 68, ry: 22 }, // niece
+    { cx: 610, cy: 764, rx: 66, ry: 20 }, // sister
+  ];
+
+  // Labels in quiet right sky (clear of gold threads on the left and Hex mark top-right)
+  const couldNotOp =
+    fadeIn(frame, couldNotF, 12) * fadeOut(frame, limitedF - 10, 12);
+  const limitedOp = fadeIn(frame, limitedF, 12);
+
+  const p = (x: number, y: number) => screenPt({ x, y }, camera);
+
+  return (
+    <SceneFrame background="#E8DCC6">
+      {/* Morning approval plate */}
+      {!isEvening ? (
+        <PaintedPlate
+          src="approval.jpg"
+          camera={camera}
+          opacity={1}
+          brightness={1}
+          warmth={0}
+        >
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, overflow: "visible" }}
+          >
+            {/* Masks for crisp butt-capped dashed share outline draw-on (no pathLength scaling dashes!) */}
+            <defs>
+              {APPROVAL_POINTS.cornerSegments.map((d, i) => (
+                <mask
+                  key={i}
+                  id={`s08-corner-mask-${i}`}
+                  maskUnits="userSpaceOnUse"
+                  x={0}
+                  y={0}
+                  width={1920}
+                  height={1080}
+                >
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth={18}
+                    strokeLinecap="butt"
+                    pathLength={1000}
+                    strokeDasharray={1000}
+                    strokeDashoffset={(1 - cornerIn) * 1000}
+                  />
+                </mask>
+              ))}
+            </defs>
+
+            {/* "if that line approved": gold ground rings under the four relatives standing in the mother's line */}
+            {relativeRings.map((ring, idx) => {
+              const rp = approvalRingStagger[idx];
+              if (rp <= 0.01) return null;
+              return (
+                <FloorOval
+                  key={idx}
+                  cx={ring.cx}
+                  cy={ring.cy}
+                  rx={ring.rx}
+                  ry={ring.ry}
+                  color={PALETTE.gold}
+                  rimColor={PALETTE.goldRim}
+                  fillColor={lineApproved ? PALETTE.goldLight : PALETTE.gold}
+                  fillOpacity={0.22 + approvalWarmth * 0.14}
+                  strokeWidth={6.5 + yesPulse * 3}
+                  drawProgress={rp}
+                  opacity={clamp(rp * 2)}
+                />
+              );
+            })}
+
+            {/* Ground cord linking the four relatives' approval directly to the proposed share corner (plain white rope, never gold) */}
+            {connectorP > 0.01 ? (
+              <g>
+                <FloorArc
+                  d={connectorD}
+                  color={PALETTE.cordOutline}
+                  rimColor={PALETTE.cordDark}
+                  strokeWidth={9}
+                  dashed={!lineApproved}
+                  drawProgress={connectorP}
+                  opacity={clamp(connectorP * 3)}
+                />
+                {(() => {
+                  const bpt = pointAlongPath(connectorSampled, connectorP);
+                  return (
+                    <g opacity={clamp(connectorP * 3)} pointerEvents="none">
+                      <circle cx={bpt.x} cy={bpt.y + 1.5} r={14} fill="rgba(32, 22, 12, 0.30)" />
+                      <circle
+                        cx={bpt.x}
+                        cy={bpt.y}
+                        r={11.5}
+                        fill={PALETTE.cordOutline}
+                        stroke={PALETTE.cordDark}
+                        strokeWidth={3.5}
+                      />
+                    </g>
+                  );
+                })()}
+              </g>
+            ) : null}
+
+            {/* Single unfilled broken-line corner outline on bare earth beside the son (clearly dashed, butt caps, outline only) */}
+            {cornerOp > 0.01 ? (
+              <g opacity={cornerOp}>
+                {APPROVAL_POINTS.cornerSegments.map((d, i) => (
+                  <g key={i} mask={cornerIn < 0.995 ? `url(#s08-corner-mask-${i})` : undefined}>
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={PALETTE.cordDark}
+                      strokeWidth={7}
+                      strokeDasharray="24 18"
+                      strokeLinecap="butt"
+                    />
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke={PALETTE.cordOutline}
+                      strokeWidth={4.5}
+                      strokeDasharray="24 18"
+                      strokeLinecap="butt"
+                    />
+                  </g>
+                ))}
+                {APPROVAL_POINTS.cornerPegs.map((pt, i) => {
+                  const pegShow = clamp((cornerIn - i * 0.2) / 0.22);
+                  if (pegShow <= 0.01) return null;
+                  return (
+                    <circle
+                      key={i}
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={13 * easeOutCubic(pegShow)}
+                      fill={PALETTE.cordOutline}
+                      stroke={PALETTE.cordDark}
+                      strokeWidth={4}
+                    />
+                  );
+                })}
+              </g>
+            ) : null}
+
+            {/* Gold mother's line on ALL 5 matrilineal relatives (old woman, nephew, niece, sister, farmer) */}
+            <ThreadPath
+              d={APPROVAL_POINTS.goldOldWomanToFarmer}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              drawProgress={goldP}
+              pulse={yesPulse * 0.65}
+            />
+            <ThreadPath
+              d={APPROVAL_POINTS.goldOldWomanToSister}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              drawProgress={goldP}
+              pulse={yesPulse * 0.85}
+            />
+            <ThreadPath
+              d={APPROVAL_POINTS.goldSisterToNiece}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              drawProgress={goldKidsP}
+              pulse={yesPulse * 0.85}
+            />
+            <ThreadPath
+              d={APPROVAL_POINTS.goldSisterToNephew}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              drawProgress={goldKidsP}
+              pulse={yesPulse * 0.85}
+            />
+
+            {/* Broken gold stub in open gap at hip height between farmer and son — larger plain-ink bar */}
+            <StoppedStub
+              d={APPROVAL_POINTS.farmerToSonStub}
+              barCenter={APPROVAL_POINTS.farmerStubBarCenter}
+              barAngleDeg={APPROVAL_POINTS.farmerStubBarAngleDeg}
+              color={PALETTE.gold}
+              rimColor={PALETTE.goldRim}
+              drawProgress={stubP}
+              opacity={1}
+              lineWidth={12}
+              barLength={64}
+              barColor={PALETTE.ink}
+              barStrokeWidth={12}
+            />
+
+            <LineKnot
+              pt={APPROVAL_POINTS.oldWomanKnot}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              opacity={clamp(goldP * 3)}
+              pulse={yesPulse}
+            />
+            <LineKnot
+              pt={APPROVAL_POINTS.sisterKnot}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              opacity={clamp((goldP - 0.85) / 0.15)}
+              pulse={yesPulse}
+            />
+            <LineKnot
+              pt={APPROVAL_POINTS.farmerKnot}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              opacity={clamp((goldP - 0.85) / 0.15)}
+              pulse={yesPulse * 0.65}
+            />
+            <LineKnot
+              pt={APPROVAL_POINTS.nieceKnot}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              opacity={clamp((goldKidsP - 0.85) / 0.15)}
+              pulse={yesPulse}
+            />
+            <LineKnot
+              pt={APPROVAL_POINTS.nephewKnot}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              opacity={clamp((goldKidsP - 0.85) / 0.15)}
+              pulse={yesPulse}
+            />
+
+            {/* Blocked mark close beside the son ("The line kept the land"), fading out before the share is asked about */}
+            <StatusMedallion
+              cx={APPROVAL_POINTS.blockedMark.x}
+              cy={APPROVAL_POINTS.blockedMark.y}
+              r={46}
+              variant="blocked"
+              opacity={sonBlockedOp}
+              scale={0.78 + 0.22 * sonBlockedIn}
+            />
+            {/* Unknown share mark on bare soil inside corner ("pass some of it to his son") — plain white (rope), never gold */}
+            <StatusMedallion
+              cx={APPROVAL_POINTS.cornerCenter.x}
+              cy={APPROVAL_POINTS.cornerCenter.y}
+              r={46}
+              variant={lineApproved ? "check" : "question"}
+              accentColor={PALETTE.cordOutline}
+              accentRim={lineApproved ? PALETTE.cordDark : PALETTE.ringRim}
+              checkColor={PALETTE.ink}
+              opacity={cornerQIn}
+              scale={(0.78 + 0.22 * cornerQIn) * approvedPop}
+            />
+            {/* Approval mark centered in clear space just above the four relatives' heads */}
+            <StatusMedallion
+              cx={APPROVAL_POINTS.approvalMark.x}
+              cy={APPROVAL_POINTS.approvalMark.y}
+              r={46}
+              variant={lineApproved ? "check" : "question"}
+              accentColor={PALETTE.gold}
+              accentRim={PALETTE.goldRim}
+              opacity={approvalQIn}
+              scale={(0.78 + 0.22 * approvalQIn) * approvedPop}
+            />
+          </svg>
+        </PaintedPlate>
+      ) : null}
+
+      {/* Golden evening plate (clean cut on "The pegs go in") */}
+      {isEvening ? (
+        <PaintedPlate src="evening.jpg" camera={camera} opacity={1}>
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0, overflow: "visible" }}
+          >
+            {/* Gold remains strictly on ALL 5 matrilineal relatives (old woman, nephew, niece, sister, farmer — never on son!) */}
+            <ThreadPath
+              d={EVENING_POINTS.goldOldWomanToFarmer}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              drawProgress={1}
+            />
+            <ThreadPath
+              d={EVENING_POINTS.goldOldWomanToSister}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              drawProgress={1}
+            />
+            <ThreadPath
+              d={EVENING_POINTS.goldSisterToNiece}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              drawProgress={1}
+            />
+            <ThreadPath
+              d={EVENING_POINTS.goldSisterToNephew}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              drawProgress={1}
+            />
+            <LineKnot
+              pt={EVENING_POINTS.oldWomanKnot}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              opacity={1}
+            />
+            <LineKnot
+              pt={EVENING_POINTS.nephewKnot}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              opacity={1}
+            />
+            <LineKnot
+              pt={EVENING_POINTS.nieceKnot}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              opacity={1}
+            />
+            <LineKnot
+              pt={EVENING_POINTS.sisterKnot}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              opacity={1}
+            />
+            <LineKnot
+              pt={EVENING_POINTS.farmerKnot}
+              color={PALETTE.gold}
+              highlightColor={PALETTE.goldLight}
+              rimColor={PALETTE.goldRim}
+              opacity={1}
+            />
+            {/* Mother's-line approval check stays centered just above the four relatives' heads */}
+            <StatusMedallion
+              cx={EVENING_POINTS.approvalMark.x}
+              cy={EVENING_POINTS.approvalMark.y}
+              r={46}
+              variant="check"
+              accentColor={PALETTE.gold}
+              accentRim={PALETTE.goldRim}
+              opacity={1}
+            />
+          </svg>
+        </PaintedPlate>
+      ) : null}
+
+      {/* "Farmer" and "His son" tags on BOTH paintings so the position swap reads immediately */}
+      {!isEvening ? (
+        <>
+          <PaperTag
+            text="Farmer"
+            x={738}
+            y={258}
+            fontSize={36}
+            padY={6}
+            opacity={1}
+            leaderTo={p(840, 345)}
+            leaderFromOffset={{ x: 64, y: 20 }}
+          />
+          <PaperTag
+            text="His son"
+            x={1402}
+            y={266}
+            fontSize={36}
+            padY={6}
+            opacity={1}
+            leaderTo={p(1204, 326)}
+            leaderFromOffset={{ x: -80, y: 0 }}
+          />
+        </>
+      ) : (
+        <>
+          <PaperTag
+            text="Farmer"
+            x={758}
+            y={258}
+            fontSize={36}
+            padY={6}
+            opacity={1}
+            leaderTo={p(884, 345)}
+            leaderFromOffset={{ x: 66, y: 20 }}
+          />
+          <PaperTag
+            text="His son"
+            x={1636}
+            y={292}
+            fontSize={36}
+            padY={6}
+            opacity={1}
+            leaderTo={p(1468, 368)}
+            leaderFromOffset={{ x: -82, y: 10 }}
+          />
+        </>
+      )}
+
+      {/* Sky labels cleanly in wide-open right sky (clear of gold arcs left and Hex mark right) */}
+      <PaperTag
+        text="Could not inherit"
+        x={1320}
+        y={94}
+        fontSize={42}
+        opacity={couldNotOp}
+      />
+      <PaperTag
+        text="Limited share, if the line approves"
+        x={1320}
+        y={94}
+        fontSize={40}
+        opacity={limitedOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s09_end_card: shared BrandEnd (3.9 s silent)
+// =============================================================================
+const s09_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04_hold,
+  s05,
+  s06,
+  s07,
+  s08,
+  s09_end_card,
+};
