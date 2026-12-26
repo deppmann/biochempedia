@@ -1,0 +1,3902 @@
+// ===== chromosomes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  PALETTE,
+  assertOrbSize,
+  type ChromColor,
+  type RingKind,
+} from "./constants";
+import { SvgImg } from "./svgimg";
+
+export interface ChromatidProps {
+  /** Center X in SVG coordinates */
+  x: number;
+  /** Center Y in SVG coordinates */
+  y: number;
+  /** Equal-length rod size along its main axis */
+  length: number;
+  /** Rod thickness perpendicular to main axis */
+  width: number;
+  /** Pinched cream waist band height along main axis */
+  waistLen?: number;
+  /** Waist pinch minimum width */
+  waistW?: number;
+  /** Ink stroke width */
+  ink?: number;
+  /** Rotation in degrees (0 = vertical upright, 90 = horizontal sideways) */
+  angle?: number;
+  /** Homolog color (strictly blue or gold) */
+  color: ChromColor;
+  /** Optional subtle highlight/pulse factor 0..1 */
+  pulse?: number;
+  /** Optional pulse factor 0..1 strictly on the centromere (pinched cream waist) */
+  waistPulse?: number;
+  /** Optional scale multiplier (e.g. 1.08 when spotlighted) */
+  scale?: number;
+  /** Optional opacity */
+  opacity?: number;
+  /** Optional data-counted identifier for live DOM count audit */
+  countedId?: string;
+}
+
+/**
+ * Rounded solid-color sister chromatid with a symmetrical pinched cream waist (centromere).
+ * Blue and gold use the exact same geometry path at every frame and scale.
+ */
+export const Chromatid: React.FC<ChromatidProps> = ({
+  x,
+  y,
+  length,
+  width,
+  waistLen,
+  waistW,
+  ink = 1.8,
+  angle = 0,
+  color,
+  pulse = 0,
+  waistPulse = 0,
+  scale = 1,
+  opacity = 1,
+  countedId,
+}) => {
+  const halfL = length / 2;
+  const halfW = width / 2;
+  const wLen = waistLen ?? length * 0.08;
+  const halfPinchW = (waistW ?? width * 0.36) / 2;
+  const pinchSpan = Math.max(wLen * 1.35, width * 0.85);
+  const capR = halfW;
+
+  // Identical symmetrical pinched-capsule SVG path centered at (0, 0), vertical axis
+  const d = [
+    `M ${-halfW} ${-halfL + capR}`,
+    `A ${capR} ${capR} 0 0 1 ${halfW} ${-halfL + capR}`,
+    `L ${halfW} ${-pinchSpan}`,
+    `C ${halfW} ${-wLen * 0.75}, ${halfPinchW} ${-wLen * 0.52}, ${halfPinchW} 0`,
+    `C ${halfPinchW} ${wLen * 0.52}, ${halfW} ${wLen * 0.75}, ${halfW} ${pinchSpan}`,
+    `L ${halfW} ${halfL - capR}`,
+    `A ${capR} ${capR} 0 0 1 ${-halfW} ${halfL - capR}`,
+    `L ${-halfW} ${pinchSpan}`,
+    `C ${-halfW} ${wLen * 0.75}, ${-halfPinchW} ${wLen * 0.52}, ${-halfPinchW} 0`,
+    `C ${-halfPinchW} ${-wLen * 0.52}, ${-halfW} ${-wLen * 0.75}, ${-halfW} ${-pinchSpan}`,
+    "Z",
+  ].join(" ");
+
+  const fill = color === "blue" ? PALETTE.blueFill : PALETTE.goldFill;
+  const spec = color === "blue" ? PALETTE.blueSpec : PALETTE.goldSpec;
+  const shade = color === "blue" ? PALETTE.blueShade : PALETTE.goldShade;
+  const stroke = color === "blue" ? PALETTE.blueInk : PALETTE.goldInk;
+  const specOp = color === "blue" ? 0.36 : 0.42;
+
+  const waistR = Math.max(3.8, (waistW ?? width * 0.36) * 0.56);
+  const waistScale = 1 + waistPulse * 0.42;
+  const effScale = scale * (1 + pulse * 0.08);
+  const brightFilter = pulse > 0.01 ? `brightness(${(1 + pulse * 0.22).toFixed(3)})` : undefined;
+  const clipId = `ch-${color}-${Math.round(length)}-${Math.round(width)}`;
+
+  return (
+    <g
+      data-counted={countedId}
+      transform={`translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${angle.toFixed(2)}) scale(${effScale.toFixed(3)})`}
+      opacity={opacity}
+      style={brightFilter ? { filter: brightFilter } : undefined}
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <path d={d} />
+        </clipPath>
+      </defs>
+      {/* Solid base fill */}
+      <path d={d} fill={fill} />
+      {/* Left specular wash & right shade inside exact capsule clip */}
+      <g clipPath={`url(#${clipId})`}>
+        <rect
+          x={-halfW}
+          y={-halfL}
+          width={width * 0.44}
+          height={length}
+          fill={spec}
+          opacity={specOp}
+        />
+        <rect
+          x={halfW * 0.32}
+          y={-halfL}
+          width={width * 0.4}
+          height={length}
+          fill={shade}
+          opacity={0.42}
+        />
+      </g>
+      {/* Crisp ink contour */}
+      <path d={d} fill="none" stroke={stroke} strokeWidth={ink} strokeLinejoin="round" />
+      {/* Optional centromere waist pulse halo */}
+      {waistPulse > 0.01 ? (
+        <ellipse
+          cx={0}
+          cy={0}
+          rx={waistR * 1.15 * (1 + waistPulse * 0.85)}
+          ry={Math.max(waistR * 0.88, wLen * 0.44) * (1 + waistPulse * 0.85)}
+          fill="none"
+          stroke={PALETTE.cream}
+          strokeWidth={2.8}
+          opacity={waistPulse * 0.9}
+        />
+      ) : null}
+      {/* Own pinched cream waist (centromere) */}
+      <ellipse
+        cx={0}
+        cy={0}
+        rx={waistR * 1.15 * waistScale}
+        ry={Math.max(waistR * 0.88, wLen * 0.44) * waistScale}
+        fill={PALETTE.cream}
+        stroke={PALETTE.inkDark}
+        strokeWidth={Math.max(1.3, ink * 0.92) + waistPulse * 1.1}
+      />
+    </g>
+  );
+};
+
+export interface HomologPairProps {
+  /** Center X of the doubled chromosome pair */
+  x: number;
+  /** Center Y of the doubled chromosome pair */
+  y: number;
+  /** Rod dimensions */
+  length: number;
+  width: number;
+  waistLen?: number;
+  waistW?: number;
+  ink?: number;
+  /** Rotation in degrees (0 = upright sisters side-by-side, 90 = sideways one up / one down) */
+  angle?: number;
+  /** Separation offset between the two sister chromatids beyond waist-touching (0 = waists touch) */
+  sep?: number;
+  /** Optional perpendicular slight shift for sister 1 / sister 2 (rarely needed) */
+  color: ChromColor;
+  pulse?: number;
+  waistPulse?: number;
+  scale?: number;
+  opacity?: number;
+  countedId?: string;
+}
+
+/**
+ * Doubled replicated homolog (two identical sister chromatids).
+ * When sep === 0, their pinched cream waists cleanly touch.
+ * When angle === 90, sister A sits upward and sister B sits downward.
+ */
+export const HomologPair: React.FC<HomologPairProps> = ({
+  x,
+  y,
+  length,
+  width,
+  waistLen,
+  waistW,
+  ink = 1.8,
+  angle = 0,
+  sep = 0,
+  color,
+  pulse = 0,
+  waistPulse = 0,
+  scale = 1,
+  opacity = 1,
+  countedId,
+}) => {
+  // When angle === 0, touching waists place rods at +/- touchHalf along local X
+  // Using slightly more than waistW so both capsules sit side by side cleanly while waists kiss
+  const touchHalf = width * 0.54;
+  const localDx = touchHalf + sep;
+
+  return (
+    <g
+      transform={`translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${angle.toFixed(2)})`}
+      opacity={opacity}
+    >
+      <Chromatid
+        x={-localDx}
+        y={0}
+        length={length}
+        width={width}
+        waistLen={waistLen}
+        waistW={waistW}
+        ink={ink}
+        angle={0}
+        color={color}
+        pulse={pulse}
+        waistPulse={waistPulse}
+        scale={scale}
+        countedId={countedId}
+      />
+      <Chromatid
+        x={localDx}
+        y={0}
+        length={length}
+        width={width}
+        waistLen={waistLen}
+        waistW={waistW}
+        ink={ink}
+        angle={0}
+        color={color}
+        pulse={pulse}
+        waistPulse={waistPulse}
+        scale={scale}
+        countedId={countedId}
+      />
+    </g>
+  );
+};
+
+/**
+ * Faint, quiet neutral-grey rods representing a cell's other chromosomes.
+ * Placed identically in both daughter cells so an empty right cell reads as
+ * "no copy of OUR chromosome, but a living cell". Never blue, gold, or counted.
+ */
+const OTHER_ROD_SPECS = [
+  { x: -118, y: -102, angle: -32, len: 44, w: 8.5 },
+  { x: 116, y: -96, angle: 28, len: 38, w: 8.5 },
+  { x: -68, y: -134, angle: 16, len: 32, w: 7.5 },
+  { x: -114, y: 100, angle: 24, len: 40, w: 8.5 },
+  { x: 118, y: 96, angle: -26, len: 46, w: 8.5 },
+  { x: 66, y: 132, angle: -18, len: 32, w: 7.5 },
+] as const;
+
+export const OtherChromosomes: React.FC<{
+  cx: number;
+  cy: number;
+  opacity?: number;
+  /** Optional vertical spread offset during horizontal membrane pinching */
+  splitSpreadY?: number;
+  scale?: number;
+  /** Optional gentle rotational drift in degrees around cell center (default 0) */
+  driftAngle?: number;
+  /** Optional gentle vertical drift offset in px (default 0) */
+  driftY?: number;
+  rodFill?: string;
+  rodStroke?: string;
+}> = ({
+  cx,
+  cy,
+  opacity = 0.36,
+  splitSpreadY = 0,
+  scale = 1,
+  driftAngle = 0,
+  driftY = 0,
+  rodFill = "#A69EA2",
+  rodStroke = "#7F757B",
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g
+      transform={`translate(${cx.toFixed(2)} ${(cy + driftY).toFixed(2)}) rotate(${driftAngle.toFixed(2)}) scale(${scale.toFixed(3)})`}
+      opacity={opacity}
+      style={{ pointerEvents: "none" }}
+    >
+      {OTHER_ROD_SPECS.map((rod, idx) => {
+        const yOff = rod.y < 0 ? -splitSpreadY : splitSpreadY;
+        const halfL = rod.len / 2;
+        const halfW = rod.w / 2;
+        return (
+          <g
+            key={idx}
+            transform={`translate(${rod.x} ${(rod.y + yOff).toFixed(1)}) rotate(${rod.angle})`}
+          >
+            <rect
+              x={-halfW}
+              y={-halfL}
+              width={rod.w}
+              height={rod.len}
+              rx={halfW}
+              ry={halfW}
+              fill={rodFill}
+              stroke={rodStroke}
+              strokeWidth={1.1}
+            />
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+/** Soft cream-rimmed circle representing an intermediate daughter cell (420 px default). */
+export const DaughterCellCircle: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  opacity?: number;
+  highlightColor?: string;
+  highlightOpacity?: number;
+  dashedRim?: boolean;
+}> = ({
+  cx,
+  cy,
+  r = 210,
+  opacity = 1,
+  highlightColor,
+  highlightOpacity = 0,
+  dashedRim = false,
+}) => (
+  <g opacity={opacity}>
+    {/* Soft outer shadow */}
+    <circle cx={cx} cy={cy + 3} r={r + 2} fill={PALETTE.cellShadow} />
+    {/* Soft cream interior matching tiny-cell.png */}
+    <circle
+      cx={cx}
+      cy={cy}
+      r={r}
+      fill={PALETTE.creamCellFill}
+      stroke={PALETTE.cellRim}
+      strokeWidth={3.2}
+      strokeDasharray={dashedRim ? "10 8" : undefined}
+    />
+    {/* Crisp warm inner highlight */}
+    <circle
+      cx={cx}
+      cy={cy}
+      r={r - 4.5}
+      fill="none"
+      stroke={PALETTE.cellInnerHi}
+      strokeWidth={1.6}
+      opacity={0.9}
+    />
+    {/* Optional subtle focus ring */}
+    {highlightColor && highlightOpacity > 0.01 ? (
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r + 6}
+        fill="none"
+        stroke={highlightColor}
+        strokeWidth={4}
+        opacity={highlightOpacity}
+      />
+    ) : null}
+  </g>
+);
+
+/**
+ * Smooth pinching membrane morphing from a single cell into two separated daughter cells
+ * along either the horizontal axis (splitAxis="x") or vertical axis (splitAxis="y").
+ * pinch: 0 = single merged oval/circle, 0.55 = deep hourglass waist, 1.0 = two separate clean circles.
+ */
+export const PinchingMembrane: React.FC<{
+  cx: number;
+  cy: number;
+  /** Final separation from center to each daughter center */
+  halfSep: number;
+  /** Radius of each final daughter cell */
+  r: number;
+  /** 0 = merged single cell, 1 = fully split into two separate circles */
+  pinch: number;
+  splitAxis: "x" | "y";
+  opacity?: number;
+}> = ({ cx, cy, halfSep, r, pinch, splitAxis, opacity = 1 }) => {
+  const p = Math.min(1, Math.max(0, pinch));
+
+  // When not pinching yet, draw exact single circle
+  if (p <= 0.02) {
+    return (
+      <g opacity={opacity}>
+        <DaughterCellCircle cx={cx} cy={cy} r={r} />
+      </g>
+    );
+  }
+
+  // When pinched apart, draw exact clean circles
+  const sep = halfSep * Math.pow(p, 0.78);
+  const lobeR = r * (1.02 - p * 0.02);
+  // k = 0 at p=0 and p=1, peaks smoothly mid-pinch so unpinched circle stays exact!
+  const k = Math.max(1, lobeR * 0.58 * Math.sin(p * Math.PI));
+  if (p >= 0.94 || sep >= lobeR * 0.98) {
+    const dx = splitAxis === "x" ? halfSep : 0;
+    const dy = splitAxis === "y" ? halfSep : 0;
+    return (
+      <g opacity={opacity}>
+        <DaughterCellCircle cx={cx - dx} cy={cy - dy} r={r} />
+        <DaughterCellCircle cx={cx + dx} cy={cy + dy} r={r} />
+      </g>
+    );
+  }
+
+  // Mathematically smooth, loop-free 2-circle membrane union using polynomial smooth-max
+  const end = sep + lobeR;
+
+  const circH = (dx: number): number => {
+    const inside = lobeR * lobeR - dx * dx;
+    return inside > 0 ? Math.sqrt(inside) : 0;
+  };
+  const smax = (a: number, b: number): number => {
+    const h = Math.max(k - Math.abs(a - b), 0) / k;
+    return Math.max(a, b) + h * h * k * 0.25;
+  };
+
+  // Sample symmetric upper contour using cosine spacing (dense near rounded poles!)
+  const samples = 48;
+  const upperPts: [number, number][] = [];
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    const x = -end * Math.cos(t * Math.PI); // strictly increasing -end .. +end
+    const y = i === 0 || i === samples ? 0 : smax(circH(x + sep), circH(x - sep));
+    upperPts.push([x, -y]);
+  }
+  const lowerPts = upperPts
+    .slice(1, -1)
+    .reverse()
+    .map(([x, y]) => [x, -y] as [number, number]);
+
+  const d =
+    `M ${upperPts[0][0].toFixed(2)} ${upperPts[0][1].toFixed(2)} ` +
+    upperPts
+      .slice(1)
+      .map(([x, y]) => `L ${x.toFixed(2)} ${y.toFixed(2)}`)
+      .join(" ") +
+    " " +
+    lowerPts.map(([x, y]) => `L ${x.toFixed(2)} ${y.toFixed(2)}`).join(" ") +
+    " Z";
+
+  const rot = splitAxis === "y" ? 90 : 0;
+
+  return (
+    <g
+      opacity={opacity}
+      transform={`translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${rot})`}
+    >
+      <path d={d} fill={PALETTE.cellShadow} transform="translate(0 3)" />
+      <path d={d} fill={PALETTE.creamCellFill} stroke={PALETTE.cellRim} strokeWidth={3.2} />
+      <path
+        d={d}
+        fill="none"
+        stroke={PALETTE.cellInnerHi}
+        strokeWidth={1.6}
+        opacity={0.8}
+        transform="scale(0.985)"
+      />
+    </g>
+  );
+};
+
+/**
+ * Finished gamete orb drawn from tiny-cell.png (never scaled > 252 px).
+ * Inset-clipped 3 px so the faint pink fringe on the PNG never shows on plum-ground.jpg.
+ * Concentric count ring sits at radius + 4 px with 4.5 px stroke.
+ */
+export const GameteOrb: React.FC<{
+  cx: number;
+  cy: number;
+  size: number;
+  href: string;
+  ring: RingKind;
+  opacity?: number;
+  scale?: number;
+  /** Optional children: drawn chromatids placed relative to (0, 0) center of orb */
+  children?: React.ReactNode;
+}> = ({ cx, cy, size, href, ring, opacity = 1, scale = 1, children }) => {
+  assertOrbSize(size, "GameteOrb");
+  const r = size / 2;
+  const clipId = `orb-clip-${Math.round(size)}-${Math.round(cx)}-${Math.round(cy)}`;
+  const ringColor =
+    ring === "normal"
+      ? PALETTE.sage
+      : ring === "wrong-zero"
+        ? "#D45232"
+        : PALETTE.terracotta;
+  const ringDash = ring === "wrong-zero" ? "15 7" : undefined;
+  const ringRadius = ring === "wrong-zero" ? r + 6 : r + 4;
+  const ringWidth = ring === "wrong-zero" ? 7.5 : 5;
+
+  return (
+    <g
+      transform={`translate(${cx.toFixed(2)} ${cy.toFixed(2)}) scale(${scale.toFixed(3)})`}
+      opacity={opacity}
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <circle cx={0} cy={0} r={r - 3.5} />
+        </clipPath>
+      </defs>
+      {/* Soft shadow behind orb */}
+      <circle cx={0} cy={3} r={r + 2} fill={PALETTE.cellShadow} />
+      {/* Painted tiny-cell.png, inset clipped to hide faint outer pink fringe */}
+      <g clipPath={`url(#${clipId})`}>
+        <SvgImg
+          href={href}
+          x={-r}
+          y={-r}
+          width={size}
+          height={size}
+          preserveAspectRatio="xMidYMid slice"
+        />
+      </g>
+      {/* Crisp subtle rim masking PNG edge */}
+      <circle
+        cx={0}
+        cy={0}
+        r={r - 2.5}
+        fill="none"
+        stroke={PALETTE.cellRim}
+        strokeWidth={2}
+      />
+      {/* Concentric meaning ring (dark backing halo on dashed 0-copy ring for clear contrast against both cream rim and plum ground) */}
+      {ring === "wrong-zero" ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={ringRadius}
+          fill="none"
+          stroke="#2A1C1F"
+          strokeWidth={ringWidth + 3.5}
+          strokeDasharray={ringDash}
+          strokeOpacity={0.72}
+        />
+      ) : null}
+      <circle
+        cx={0}
+        cy={0}
+        r={ringRadius}
+        fill="none"
+        stroke={ringColor}
+        strokeWidth={ringWidth}
+        strokeDasharray={ringDash}
+      />
+      {children}
+    </g>
+  );
+};
+
+/**
+ * Faint spindle silhouette arcs and pole dots for either horizontal (meiosis I)
+ * or vertical (meiosis II) orientation. NEVER draws broken/detached fibers.
+ */
+export const SpindleSilhouette: React.FC<{
+  cx: number;
+  cy: number;
+  /** Half distance between opposite poles */
+  halfSpan: number;
+  /** Perpendicular spread of outer quadratic arcs */
+  spread: number;
+  orientation: "horizontal" | "vertical";
+  /** "cream" or "plum" background contrast */
+  surface: "cream" | "plum";
+  opacity?: number;
+  poleRadius?: number;
+  /** Optional side emphasis (left/top brighter) */
+  emphasis?: "none" | "left" | "both";
+}> = ({
+  cx,
+  cy,
+  halfSpan,
+  spread,
+  orientation,
+  surface,
+  opacity = 1,
+  poleRadius = 7,
+  emphasis = "none",
+}) => {
+  const stroke = surface === "cream" ? PALETTE.spindleCream : PALETTE.spindlePlum;
+  const baseOp = emphasis === "both" ? 0.72 : 0.48;
+  const leftOp = emphasis === "left" ? 0.85 : baseOp;
+  const rightOp = emphasis === "left" ? 0.38 : baseOp;
+  const rot = orientation === "vertical" ? 90 : 0;
+
+  return (
+    <g
+      transform={`translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${rot})`}
+      opacity={opacity}
+    >
+      {/* Left half curves */}
+      <g opacity={leftOp} stroke={stroke} strokeWidth={2} fill="none">
+        <path d={`M ${-halfSpan} 0 Q 0 ${-spread * 1.15} ${halfSpan} 0`} strokeOpacity={0.35} />
+        <path d={`M ${-halfSpan} 0 Q 0 ${spread * 1.15} ${halfSpan} 0`} strokeOpacity={0.35} />
+        <path d={`M ${-halfSpan} 0 Q ${-halfSpan * 0.35} ${-spread * 0.6} 0 ${-spread * 0.45}`} />
+        <path d={`M ${-halfSpan} 0 Q ${-halfSpan * 0.35} ${spread * 0.6} 0 ${spread * 0.45}`} />
+      </g>
+      {/* Right half curves */}
+      <g opacity={rightOp} stroke={stroke} strokeWidth={2} fill="none">
+        <path d={`M ${halfSpan} 0 Q ${halfSpan * 0.35} ${-spread * 0.6} 0 ${-spread * 0.45}`} />
+        <path d={`M ${halfSpan} 0 Q ${halfSpan * 0.35} ${spread * 0.6} 0 ${spread * 0.45}`} />
+      </g>
+      {/* Pole dots */}
+      <circle cx={-halfSpan} cy={0} r={poleRadius} fill={PALETTE.poleDot} opacity={leftOp + 0.15} />
+      <circle cx={halfSpan} cy={0} r={poleRadius} fill={PALETTE.poleDot} opacity={rightOp + 0.15} />
+    </g>
+  );
+};
+
+/**
+ * Active pulling fiber connecting a pole directly to a drawn chromosome's waist.
+ * Only ever rendered when an actual chromosome exists at (tx, ty).
+ */
+export const PullingFiber: React.FC<{
+  px: number;
+  py: number;
+  tx: number;
+  ty: number;
+  surface: "cream" | "plum";
+  opacity?: number;
+  strokeWidth?: number;
+}> = ({ px, py, tx, ty, surface, opacity = 0.85, strokeWidth = 2.5 }) => {
+  const stroke = surface === "cream" ? PALETTE.spindleCream : PALETTE.inkPlum;
+  return (
+    <line
+      x1={px}
+      y1={py}
+      x2={tx}
+      y2={ty}
+      stroke={stroke}
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      opacity={opacity}
+    />
+  );
+};
+
+/** Subtle lineage bracket beneath a pair of daughter gametes (slots 1-2 or 3-4). */
+export const LineageBracket: React.FC<{
+  x1: number;
+  x2: number;
+  y: number;
+  depth?: number;
+  color?: string;
+  strokeWidth?: number;
+  opacity?: number;
+}> = ({
+  x1,
+  x2,
+  y,
+  depth = 14,
+  color = PALETTE.bracketSubtle,
+  strokeWidth = 1.8,
+  opacity = 1,
+}) => (
+  <path
+    d={`M ${x1} ${y} L ${x1} ${y + depth} L ${x2} ${y + depth} L ${x2} ${y}`}
+    fill="none"
+    stroke={color}
+    strokeWidth={strokeWidth}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    opacity={opacity}
+  />
+);
+
+/** Faint persistent outer ring around a daughter cell's separating pair of orbs. */
+export const PersistentOuterRing: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  orbRadius: number;
+  pad?: number;
+  opacity?: number;
+}> = ({ x1, y1, x2, y2, orbRadius, pad = 20, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const cx = (x1 + x2) / 2;
+  const cy = (y1 + y2) / 2;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const dist = Math.hypot(dx, dy);
+  const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const w = dist + orbRadius * 2 + pad * 2;
+  const h = orbRadius * 2 + pad * 2;
+  const rx = h / 2;
+
+  return (
+    <g
+      transform={`translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${angleDeg.toFixed(2)})`}
+      opacity={opacity}
+    >
+      <rect
+        x={-w / 2}
+        y={-h / 2}
+        width={w}
+        height={h}
+        rx={rx}
+        ry={rx}
+        fill="none"
+        stroke={PALETTE.outerRing}
+        strokeWidth={2.2}
+      />
+    </g>
+  );
+};
+
+/** Full-bleed painted plate background with optional lighting grade filter. */
+export const PlateBackground: React.FC<{
+  src: string;
+  opacity?: number;
+  filter?: string;
+  scale?: number;
+  tx?: number;
+  ty?: number;
+}> = ({ src, opacity = 1, filter, scale = 1, tx = 0, ty = 0 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        overflow: "hidden",
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+          filter,
+          transform:
+            scale !== 1 || tx !== 0 || ty !== 0
+              ? `translate(${tx}px, ${ty}px) scale(${scale})`
+              : undefined,
+          transformOrigin: "center center",
+        }}
+      />
+    </div>
+  );
+};
+
+/** Clean HTML label rendered outside any camera transform (>= 38 px, default 46 px). */
+export const StageLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  color?: string;
+  size?: number;
+  weight?: number;
+  opacity?: number;
+  align?: "center" | "left" | "right";
+  fixedNumberReason?: string;
+  maxWidth?: number;
+  scrim?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  color = PALETTE.cream,
+  size = 46,
+  weight = 600,
+  opacity = 1,
+  align = "center",
+  fixedNumberReason,
+  maxWidth,
+  scrim = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        fontFamily:
+          "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif",
+        fontSize: size,
+        fontWeight: weight,
+        lineHeight: 1.15,
+        color,
+        opacity,
+        textAlign: align,
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+        maxWidth,
+        pointerEvents: "none",
+        padding: scrim ? "6px 24px" : undefined,
+        borderRadius: scrim ? 999 : undefined,
+        backgroundColor: scrim ? "rgba(42, 34, 41, 0.56)" : undefined,
+        boxShadow: scrim ? "0 0 18px 8px rgba(42, 34, 41, 0.42)" : undefined,
+        textShadow: scrim
+          ? "0 1px 6px rgba(24, 18, 22, 0.45)"
+          : color === PALETTE.cream
+            ? "0 2px 10px rgba(24, 18, 22, 0.55)"
+            : "0 1px 4px rgba(251, 245, 230, 0.5)",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Count pill centered below (or beside) an orb.
+ * Uses 38 px bold text to satisfy both phone readability and the engine's 34.56 px hard floor.
+ * Wires data-counter to the exact count of chromatids rendered with data-counted={counterName}.
+ */
+export const CountPill: React.FC<{
+  count: number;
+  counterName: string;
+  x: number;
+  y: number;
+  ring?: RingKind;
+  opacity?: number;
+}> = ({ count, counterName, x, y, ring, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const borderColor =
+    ring === "normal"
+      ? PALETTE.sage
+      : ring === "wrong-two" || ring === "wrong-zero"
+        ? PALETTE.terracotta
+        : "rgba(251, 245, 230, 0.3)";
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translate(-50%, -50%)",
+        minWidth: 66,
+        height: 50,
+        padding: "0 16px",
+        borderRadius: 999,
+        backgroundColor: PALETTE.chipBg,
+        border: `2px solid ${borderColor}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        opacity,
+        pointerEvents: "none",
+        boxSizing: "border-box",
+      }}
+    >
+      <span
+        data-counter={counterName}
+        style={{
+          fontFamily:
+            "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif",
+          fontSize: 38,
+          fontWeight: 700,
+          lineHeight: 1,
+          color: PALETTE.cream,
+        }}
+      >
+        {count}
+      </span>
+    </div>
+  );
+};
+
+// ===== constants.ts =====
+// Shared geometry, palette, easing, and invariant checks for pf-chromosome-changes-1
+
+export const STAGE_W = 1920;
+export const STAGE_H = 1080;
+
+export const PALETTE = {
+  // Chromosomes (strict 1:1 color meanings)
+  blueFill: "#3D63A1",
+  blueSpec: "#7397CE",
+  blueShade: "#243F6E",
+  blueInk: "#1A2B4C",
+
+  goldFill: "#C9953B",
+  goldSpec: "#EAD089",
+  goldShade: "#8F631D",
+  goldInk: "#593C10",
+
+  // Neutrals & cell interiors
+  cream: "#FBF5E6",
+  creamCellFill: "rgba(246, 236, 218, 0.92)",
+  cellRim: "#C9B294",
+  cellInnerHi: "#FFF8EB",
+  cellShadow: "rgba(42, 34, 41, 0.25)",
+  plumBg: "#493E47",
+
+  // Meaning accents
+  terracotta: "#B85A3F",
+  sage: "#6C8E75",
+
+  // Ink & spindle
+  inkDark: "#2C2420",
+  inkPlum: "#5A4B56",
+  spindleCream: "#635664",
+  spindlePlum: "#C2B3C0",
+  poleDot: "#8A7278",
+
+  // Chips & cards
+  chipBg: "rgba(42, 34, 41, 0.84)",
+  cardBg: "rgba(251, 245, 230, 0.94)",
+  cardBorder: "#C9B294",
+  outerRing: "rgba(251, 245, 230, 0.34)",
+  bracketSubtle: "rgba(251, 245, 230, 0.58)",
+} as const;
+
+// Equal-length solid-color chromatid dimensions at each scale tier
+export const CHROM_SIZE = {
+  closeup: { length: 220, width: 38, waistLen: 16, waistW: 14, ink: 2.0 },
+  medium: { length: 150, width: 26, waistLen: 12, waistW: 10, ink: 1.6 },
+  orb: { length: 108, width: 19, waistLen: 9, waistW: 7.5, ink: 1.5 },
+  row: { length: 114, width: 20, waistLen: 9.5, waistW: 8, ink: 1.5 },
+} as const;
+
+// Native tiny-cell.png is 252x252; never scale above 252 px
+export const TINY_CELL_NATIVE = 252;
+export const ORB_SIZE = {
+  unfold: 204,
+  row: 188,
+  s02Row: 184,
+} as const;
+
+// Canonical 4-slot horizontal layout (strict crossing-free straight unfold!)
+export const SLOT_X = [470, 790, 1130, 1450] as const;
+
+// Two daughter cell centers (420 px diameter, radius 210 px)
+export const DAUGHTER_CELL_D = 420;
+export const DAUGHTER_CELL_R = 210;
+export const LEFT_CELL_X = 630;
+export const RIGHT_CELL_X = 1290;
+export const CELL_Y_HOLD = 415; // shifted slightly up for s06_hold question + cards
+
+// Exact vertical-pair orb centers before s07/s10 unfold (and target of s08 exact rewind)
+// Min distance during linear glide to SLOT_X at y=465 is ~219.3 px > 204 px orb diameter (zero overlap!)
+export const PAIR_UPPER_Y = 255;
+export const PAIR_LOWER_Y = 555;
+export const UNFOLD_ROW_Y = 465;
+
+// Exact linear unfold paths (s07, s10) and exact inverse (s08)
+export const UNFOLD_PATHS = [
+  { from: { x: LEFT_CELL_X, y: PAIR_UPPER_Y }, to: { x: SLOT_X[0], y: UNFOLD_ROW_Y } }, // slot 1: upper-left -> left-down
+  { from: { x: LEFT_CELL_X, y: PAIR_LOWER_Y }, to: { x: SLOT_X[1], y: UNFOLD_ROW_Y } }, // slot 2: lower-left -> right-up
+  { from: { x: RIGHT_CELL_X, y: PAIR_UPPER_Y }, to: { x: SLOT_X[2], y: UNFOLD_ROW_Y } }, // slot 3: upper-right -> left-down
+  { from: { x: RIGHT_CELL_X, y: PAIR_LOWER_Y }, to: { x: SLOT_X[3], y: UNFOLD_ROW_Y } }, // slot 4: lower-right -> right-up
+] as const;
+
+// Exact s03 -> s04_move handoff state (about 60 px lean left from centered 880 / 1040)
+export const S03_START = {
+  blueX: 880,
+  goldX: 1040,
+  y: 455,
+} as const;
+
+export const S03_END = {
+  blueX: 820,
+  goldX: 980,
+  y: 455,
+  tiltDeg: -3,
+} as const;
+
+// Lighting grades (Staging Rule 7)
+export const GRADE = {
+  warm: "brightness(1.0) saturate(1.02)",
+  normal: "brightness(1.01) saturate(1.01)",
+  tension: "brightness(0.95) saturate(0.94) hue-rotate(-3deg)",
+  plumHold: "brightness(0.98) saturate(0.98)",
+  reveal: "brightness(1.03) saturate(1.02)",
+  rewind: "sepia(0.14) brightness(0.98) saturate(0.95)",
+  compare: "brightness(1.04) saturate(1.03)",
+} as const;
+
+// Easing helpers
+export function clamp01(v: number): number {
+  return Math.min(1, Math.max(0, v));
+}
+
+export function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * clamp01(t);
+}
+
+export function ramp(frame: number, start: number, dur: number): number {
+  if (dur <= 0) return frame >= start ? 1 : 0;
+  return clamp01((frame - start) / dur);
+}
+
+export function easeOut(t: number): number {
+  const c = clamp01(t);
+  return 1 - Math.pow(1 - c, 3);
+}
+
+export function easeInOut(t: number): number {
+  const c = clamp01(t);
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+export function smoothPulse(frame: number, start: number, dur: number): number {
+  const t = ramp(frame, start, dur);
+  if (t <= 0 || t >= 1) return 0;
+  return Math.sin(t * Math.PI);
+}
+
+export function fadeWindow(
+  frame: number,
+  enter: number,
+  exit: number,
+  enterDur = 10,
+  exitDur = 10
+): number {
+  const a = easeOut(ramp(frame, enter, enterDur));
+  const b = 1 - easeInOut(ramp(frame, exit, exitDur));
+  return clamp01(a * b);
+}
+
+export type ChromColor = "blue" | "gold";
+export type RingKind = "normal" | "wrong-two" | "wrong-zero";
+
+export function assertOrbSize(size: number, context: string): void {
+  if (size > TINY_CELL_NATIVE) {
+    throw new Error(`[Invariant] tiny-cell.png scaled to ${size}px (> ${TINY_CELL_NATIVE}px) in ${context}`);
+  }
+}
+
+export function assertConservation(
+  orbsOrChroms: ChromColor[][],
+  context: string
+): void {
+  let blue = 0;
+  let gold = 0;
+  for (const list of orbsOrChroms) {
+    for (const c of list) {
+      if (c === "blue") blue++;
+      else gold++;
+    }
+  }
+  if (blue !== 2 || gold !== 2) {
+    throw new Error(
+      `[Invariant] Chromatid conservation violated in ${context}: blue=${blue}, gold=${gold} (expected 2 blue, 2 gold)`
+    );
+  }
+}
+
+export function ringForCount(count: number): RingKind {
+  if (count === 1) return "normal";
+  if (count === 2) return "wrong-two";
+  if (count === 0) return "wrong-zero";
+  throw new Error(`[Invariant] Unexpected gamete chromatid count: ${count}`);
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  Chromatid,
+  CountPill,
+  DaughterCellCircle,
+  GameteOrb,
+  HomologPair,
+  LineageBracket,
+  OtherChromosomes,
+  PersistentOuterRing,
+  PinchingMembrane,
+  PlateBackground,
+  PullingFiber,
+  SpindleSilhouette,
+  StageLabel,
+} from "./chromosomes";
+import {
+  CELL_Y_HOLD,
+  CHROM_SIZE,
+  DAUGHTER_CELL_R,
+  GRADE,
+  LEFT_CELL_X,
+  ORB_SIZE,
+  PAIR_LOWER_Y,
+  PAIR_UPPER_Y,
+  PALETTE,
+  RIGHT_CELL_X,
+  S03_END,
+  S03_START,
+  SLOT_X,
+  STAGE_H,
+  STAGE_W,
+  UNFOLD_PATHS,
+  UNFOLD_ROW_Y,
+  assertConservation,
+  clamp01,
+  easeInOut,
+  easeOut,
+  fadeWindow,
+  lerp,
+  ramp,
+  ringForCount,
+  smoothPulse,
+  type ChromColor,
+} from "./constants";
+
+/** Shared full-bleed SVG stage wrapper */
+const SvgStage: React.FC<{
+  children: React.ReactNode;
+  transform?: string;
+  filter?: string;
+}> = ({ children, transform, filter }) => (
+  <svg
+    width={STAGE_W}
+    height={STAGE_H}
+    viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+    style={{
+      position: "absolute",
+      inset: 0,
+      overflow: "visible",
+      filter,
+    }}
+  >
+    {transform ? <g transform={transform}>{children}</g> : children}
+  </svg>
+);
+
+const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <SceneFrame background={PALETTE.plumBg}>{children}</SceneFrame>
+);
+
+/** Render a single orb's chromatids in canonical horizontal stacked orientation (zero rotation). */
+const OrbChromatids: React.FC<{
+  chroms: ChromColor[];
+  countedId: string;
+  sizeTier: "orb" | "row";
+  pulses?: number[];
+}> = ({ chroms, countedId, sizeTier, pulses }) => {
+  const spec = CHROM_SIZE[sizeTier];
+  if (chroms.length === 0) return null;
+  if (chroms.length === 1) {
+    return (
+      <Chromatid
+        x={0}
+        y={0}
+        length={spec.length}
+        width={spec.width}
+        waistLen={spec.waistLen}
+        waistW={spec.waistW}
+        ink={spec.ink}
+        angle={90}
+        color={chroms[0]}
+        pulse={pulses?.[0] ?? 0}
+        countedId={countedId}
+      />
+    );
+  }
+  const dy = 22;
+  return (
+    <>
+      {chroms.map((c, idx) => (
+        <Chromatid
+          key={`${countedId}-${idx}-${c}`}
+          x={0}
+          y={idx === 0 ? -dy : dy}
+          length={spec.length}
+          width={spec.width}
+          waistLen={spec.waistLen}
+          waistW={spec.waistW}
+          ink={spec.ink}
+          angle={90}
+          color={c}
+          pulse={pulses?.[idx] ?? 0}
+          countedId={countedId}
+        />
+      ))}
+    </>
+  );
+};
+
+// =============================================================================
+// s01 — Hook (waist-closeup.jpg, upright blue & gold pair, Meiosis I/II preview)
+// =============================================================================
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const waistBg = mediaSrc("waist-closeup.jpg")!;
+  assertConservation([["blue", "blue"], ["gold", "gold"]], "s01");
+
+  const tDiv1 = at("one cell divides");
+  const tDiv2 = at("both daughter cells divide");
+  const tFour = at("all four products");
+  const tFail = at("fails to separate");
+  const tGametes = at("the gametes");
+  const tOneCopy = at("still get one copy");
+
+  const introP = easeOut(ramp(frame, 0, 26));
+  const settleIn = easeInOut(ramp(frame, 0, 32));
+  const line1P = easeOut(ramp(frame, tDiv1, 24));
+  const daughtersP = easeInOut(ramp(frame, tDiv1 + 8, 36));
+  const line2P = easeOut(ramp(frame, tDiv2, 18));
+  const split4P = easeInOut(ramp(frame, tDiv2 + 10, 42)); // two daughter cells visibly split into 4 products (3.0-4.4 s)
+  const trackP = easeInOut(ramp(frame, tFour - 16, 44)); // all 4 products step forward cleanly together (5.0-6.5 s)
+  const branchP = easeOut(ramp(frame, tDiv2 + 12, 34));
+
+  // Fails to separate: terracotta vertical midline draws and stays + pair pulls left together
+  const failBarP = easeOut(ramp(frame, tFail - 42, 30));
+  const failShift = easeInOut(ramp(frame, tFail - 40, 62)) * 78;
+  const failLateShift = easeInOut(ramp(frame, tOneCopy - 12, 42)) * 18;
+  const failPulse = smoothPulse(frame, tFail, 36);
+
+  // Products gently enlarge and settle cleanly on "the gametes" -> "still get one copy"
+  const expandP = easeInOut(ramp(frame, tGametes - 40, 44));
+
+  // Subtle camera breath
+  const camScale = lerp(1.0, 1.03, easeInOut(ramp(frame, 0, 460)));
+
+  // Labels (max 2 visible at once: "Meiosis I" clears before "Meiosis II" & "4 cells")
+  const opM1 = fadeWindow(frame, tDiv1, tDiv2 - 6, 12, 12);
+  const opM2 = easeOut(ramp(frame, tDiv2 + 4, 14));
+  const op4Cells = easeOut(ramp(frame, tFour + 4, 14));
+
+  const spec = CHROM_SIZE.closeup;
+  const cx = 960;
+  const cy = 385;
+  const pairOffset = lerp(136, 80, settleIn);
+  const blueX = cx - pairOffset - failShift - failLateShift;
+  const goldX = cx + pairOffset - failShift - failLateShift;
+  // Keep terracotta midline centered strictly between the intact blue & gold homologs (never inside either sister seam)
+  const midX = (blueX + goldX) / 2;
+
+  // Two schematic daughter cells beneath Meiosis I
+  const dauLeftX = lerp(cx, 780, daughtersP);
+  const dauRightX = lerp(cx, 1140, daughtersP);
+  const dauY = 696;
+
+  // 4 simple pale orb outlines aligned neatly beneath each daughter's horizontal split line (no sprawl!)
+  const originX = [780, 780, 1140, 1140];
+  const basePreviewX = [715, 845, 1075, 1205];
+  const previewX = basePreviewX.map((bx, i) => lerp(originX[i], bx, split4P));
+  const previewY = lerp(dauY, 804, split4P);
+  const previewR = lerp(lerp(24, 30, trackP), 35, expandP);
+
+  return (
+    <Stage>
+      <PlateBackground src={waistBg} filter={GRADE.warm} scale={camScale} />
+      <SvgStage transform={`translate(960 540) scale(${camScale.toFixed(4)}) translate(-960 -540)`}>
+        {/* Faint horizontal spindle arcs */}
+        <SpindleSilhouette
+          cx={cx}
+          cy={cy}
+          halfSpan={lerp(260, 440, introP)}
+          spread={150}
+          orientation="horizontal"
+          surface="cream"
+          opacity={0.78 * introP + failPulse * 0.22}
+          poleRadius={8.5}
+          emphasis={failBarP > 0.1 ? "left" : "none"}
+        />
+
+        {/* Active left pulling fibers arrive on "fails to separate" */}
+        {failBarP > 0.05 ? (
+          <>
+            <PullingFiber
+              px={cx - 440}
+              py={cy}
+              tx={blueX}
+              ty={cy}
+              surface="cream"
+              opacity={0.68 * failBarP}
+              strokeWidth={3}
+            />
+            <PullingFiber
+              px={cx - 440}
+              py={cy}
+              tx={goldX}
+              ty={cy - 8}
+              surface="cream"
+              opacity={0.52 * failBarP}
+              strokeWidth={3}
+            />
+          </>
+        ) : null}
+
+        {/* Midline terracotta barrier centered between intact blue & gold homologs */}
+        {failBarP > 0.01 ? (
+          <g>
+            <rect
+              x={midX - 14}
+              y={cy - 160}
+              width={28}
+              height={lerp(0, 320, failBarP)}
+              rx={14}
+              fill={PALETTE.terracotta}
+              opacity={0.18 + failPulse * 0.14}
+            />
+            <line
+              x1={midX}
+              y1={cy - 160}
+              x2={midX}
+              y2={lerp(cy - 160, cy + 160, failBarP)}
+              stroke={PALETTE.terracotta}
+              strokeWidth={5.5}
+              strokeDasharray="12 10"
+              strokeLinecap="round"
+              opacity={0.58 + failPulse * 0.38}
+            />
+            {failPulse > 0.01 ? (
+              <circle
+                cx={midX}
+                cy={cy}
+                r={36 + (1 - failPulse) * 68}
+                fill="none"
+                stroke={PALETTE.terracotta}
+                strokeWidth={4.5}
+                opacity={failPulse * 0.78}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Doubled blue & gold chromosomes, upright side by side */}
+        <g opacity={introP}>
+          <HomologPair
+            x={blueX}
+            y={cy}
+            length={spec.length}
+            width={spec.width}
+            waistLen={spec.waistLen}
+            waistW={spec.waistW}
+            ink={spec.ink}
+            color="blue"
+            pulse={failPulse * 0.45}
+          />
+          <HomologPair
+            x={goldX}
+            y={cy}
+            length={spec.length}
+            width={spec.width}
+            waistLen={spec.waistLen}
+            waistW={spec.waistW}
+            ink={spec.ink}
+            color="gold"
+            pulse={failPulse * 0.45}
+          />
+        </g>
+
+        {/* Below-cell schematic tree: Meiosis I vertical split line + 2 daughter circles */}
+        {line1P > 0.01 ? (
+          <line
+            x1={cx}
+            y1={618}
+            x2={cx}
+            y2={lerp(618, dauY, line1P)}
+            stroke={PALETTE.inkPlum}
+            strokeWidth={5}
+            strokeOpacity={0.72}
+            strokeLinecap="round"
+          />
+        ) : null}
+
+        {/* Two shaded daughter cell preview circles gliding left & right on "one cell divides" */}
+        {daughtersP > 0.02 ? (
+          <g opacity={easeOut(ramp(daughtersP, 0, 0.25))}>
+            <circle
+              cx={dauLeftX}
+              cy={dauY}
+              r={lerp(48, 42, split4P)}
+              fill="#BFAEA4"
+              stroke={PALETTE.inkPlum}
+              strokeWidth={4}
+            />
+            <circle
+              cx={dauRightX}
+              cy={dauY}
+              r={lerp(48, 42, split4P)}
+              fill="#BFAEA4"
+              stroke={PALETTE.inkPlum}
+              strokeWidth={4}
+            />
+          </g>
+        ) : null}
+
+        {/* Meiosis II horizontal split lines across each daughter circle */}
+        {line2P > 0.01 ? (
+          <g stroke={PALETTE.inkDark} strokeWidth={4.5} strokeOpacity={0.78} strokeLinecap="round">
+            <line x1={lerp(780, 728, line2P)} y1={dauY} x2={lerp(780, 832, line2P)} y2={dauY} />
+            <line x1={lerp(1140, 1088, line2P)} y1={dauY} x2={lerp(1140, 1192, line2P)} y2={dauY} />
+          </g>
+        ) : null}
+
+        {/* Branch stems neatly aligned beneath each daughter's horizontal split line */}
+        {branchP > 0.01 ? (
+          <g stroke={PALETTE.inkPlum} strokeWidth={2.8} strokeOpacity={0.55 * branchP} fill="none" strokeLinecap="round">
+            <path d={`M ${previewX[0]} ${dauY + 34} L ${previewX[0]} ${previewY - previewR}`} />
+            <path d={`M ${previewX[1]} ${dauY + 34} L ${previewX[1]} ${previewY - previewR}`} />
+            <path d={`M ${previewX[2]} ${dauY + 34} L ${previewX[2]} ${previewY - previewR}`} />
+            <path d={`M ${previewX[3]} ${dauY + 34} L ${previewX[3]} ${previewY - previewR}`} />
+          </g>
+        ) : null}
+
+        {/* 4 simple, crisp pale orb outlines neatly aligned beneath the split lines */}
+        {split4P > 0.02
+          ? previewX.map((ox, i) => {
+              const stepPulse = smoothPulse(frame, tOneCopy - 18 + i * 13, 22);
+              const r = previewR * (1 + stepPulse * 0.12);
+              return (
+                <g key={i} opacity={easeOut(ramp(split4P, 0, 0.25)) * 0.96}>
+                  <circle
+                    data-counted="s01-outlines"
+                    cx={ox}
+                    cy={previewY - stepPulse * 4}
+                    r={r}
+                    fill="rgba(251, 245, 230, 0.86)"
+                    stroke={PALETTE.inkPlum}
+                    strokeWidth={lerp(2.8, 3.4, trackP) + stepPulse * 0.8}
+                  />
+                  <circle
+                    cx={ox}
+                    cy={previewY - stepPulse * 4}
+                    r={Math.max(4, r - 4)}
+                    fill="none"
+                    stroke="rgba(255, 252, 245, 0.92)"
+                    strokeWidth={1.4}
+                  />
+                </g>
+              );
+            })
+          : null}
+      </SvgStage>
+
+      {/* Labels strictly from script.json, max 2 on screen at once */}
+      <StageLabel text="Meiosis I" x={960} y={824} color={PALETTE.inkDark} size={46} opacity={opM1} />
+      <StageLabel text="Meiosis II" x={960} y={592} color={PALETTE.inkDark} size={46} opacity={opM2} />
+      <StageLabel
+        text="4 cells"
+        x={960}
+        y={906}
+        color={PALETTE.inkDark}
+        size={46}
+        opacity={op4Cells}
+        fixedNumberReason="preview label for four cell outlines"
+      />
+    </Stage>
+  );
+};
+
+// =============================================================================
+// title_card — shared STEMhop BrandTitle
+// =============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =============================================================================
+// s02 — Normal Meiosis I & II + bottom reference row (1, 1, 1, 1)
+// =============================================================================
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const waistBg = mediaSrc("waist-closeup.jpg")!;
+  const tinyCell = mediaSrc("tiny-cell.png")!;
+  assertConservation([["blue", "blue"], ["gold", "gold"]], "s02");
+
+  const tFollow = at("follow the blue");
+  const tCross = at("leaving crossing over");
+  const tHomologs = at("homologs");
+  const tSisters = at("sister chromatids");
+  const tCentro = at("centromere");
+  const tM1 = at("meiosis one separates homologs");
+  const tM2 = at("meiosis two separate sisters");
+  const tEach = at("each gamete gets one");
+
+  const followPulse = smoothPulse(frame, tFollow + 8, 36);
+  const crossPulse = smoothPulse(frame, tCross + 12, 40);
+  const homologPulse = smoothPulse(frame, tHomologs - 6, 30);
+  const centroPulse = smoothPulse(frame, tCentro - 6, 36);
+
+  // Meaningful sustained beats across setup (0-17.5 s) so no stretch sits still
+  const followSettle = easeInOut(ramp(frame, tFollow, 54)); // chromosomes glide gently in from wider stance
+  const spindleGrow = easeOut(ramp(frame, tFollow + 16, 68)); // spindle arcs extend outward
+  const crossSpread = easeInOut(ramp(frame, tCross - 8, 32)); // slight space opens for crossing-over-off sketch
+  const crossOffOp = fadeWindow(frame, tCross - 4, tHomologs - 18, 12, 12);
+  const crossSlashP = easeOut(ramp(frame, tCross + 62, 24)); // thin stroke through crossed arms on "out of this model"
+  const homologLift = easeInOut(ramp(frame, tHomologs - 34, 38)); // lift smoothly & show matching-length brackets
+  const homologBracketOp = fadeWindow(frame, tHomologs - 8, tSisters - 12, 10, 10);
+  const sisterSpreadP =
+    easeInOut(ramp(frame, tSisters - 12, 22)) *
+    (1 - easeInOut(ramp(frame, tCentro - 14, 20)));
+  const sisterNudge = sisterSpreadP * 12; // nudge apart on "sister chromatids", close cleanly before "centromere"
+  const pairGapBonus = sisterSpreadP * 26; // extra breathing room between the blue pair ring and gold pair ring
+  const sisterRingOp = fadeWindow(frame, tSisters - 6, tCentro - 12, 10, 10);
+  const centroRingOp = fadeWindow(frame, tCentro - 8, tM1 + 2, 10, 10); // persistent waist rings until M1 pull
+  const preFiberDraw = easeOut(ramp(frame, tCentro + 24, 30));
+
+  // One label at a time, fading out cleanly before the next
+  const opHomologs = fadeWindow(frame, tHomologs - 4, tSisters - 12, 10, 10);
+  const opSisters = fadeWindow(frame, tSisters - 4, tCentro - 12, 10, 10);
+  const opCentro = fadeWindow(frame, tCentro - 4, tM1 - 12, 10, 10);
+
+  // Meiosis I: homologs separate left & right into 2 daughter cells
+  const m1P = easeInOut(ramp(frame, tM1 - 6, 36));
+  const cellSplitP = easeInOut(ramp(frame, tM1 + 4, 30));
+  const rowShiftUp = easeInOut(ramp(frame, tM1 - 4, 34));
+
+  // Meiosis II: each homolog rotates 90 deg sideways, separates sisters up/down, and pinches horizontally into 4 lobes
+  const m2RotP = easeInOut(ramp(frame, tM2 - 28, 20));
+  const m2SepP = easeInOut(ramp(frame, tM2 - 10, 24));
+  const m2PinchP = easeInOut(ramp(frame, tM2 - 5, 32));
+
+  // Bottom reference row (normal: B, B, G, G with sage rings and count 1) — finishes well before scene end & holds clearly
+  const arrowP = easeOut(ramp(frame, tM2 + 12, 20));
+  const rowP = easeOut(ramp(frame, tM2 + 24, 18));
+
+  // Chromatid dimensions transition smoothly from closeup -> medium during M1 -> compact lobe size during M2 pinch
+  const baseLen = lerp(CHROM_SIZE.closeup.length, CHROM_SIZE.medium.length, m1P);
+  const baseWid = lerp(CHROM_SIZE.closeup.width, CHROM_SIZE.medium.width, m1P);
+  const baseWLen = lerp(CHROM_SIZE.closeup.waistLen, CHROM_SIZE.medium.waistLen, m1P);
+  const baseWW = lerp(CHROM_SIZE.closeup.waistW, CHROM_SIZE.medium.waistW, m1P);
+  const baseInk = lerp(CHROM_SIZE.closeup.ink, CHROM_SIZE.medium.ink, m1P);
+
+  const len = lerp(baseLen, 96, m2PinchP);
+  const wid = lerp(baseWid, 18, m2PinchP);
+  const wLen = lerp(baseWLen, 8.5, m2PinchP);
+  const wW = lerp(baseWW, 7, m2PinchP);
+  const ink = lerp(baseInk, 1.45, m2PinchP);
+
+  const stageY = lerp(lerp(470, 428, homologLift), 295, rowShiftUp);
+  const crossBack = crossSpread * (1 - homologLift);
+  const startLeftX = lerp(805, 880, followSettle) - crossBack * 62;
+  const startRightX = lerp(1115, 1040, followSettle) + crossBack * 62;
+  const leftCx = lerp(startLeftX - pairGapBonus, 630, m1P);
+  const rightCx = lerp(startRightX + pairGapBonus, 1290, m1P);
+  const homologAngle = m2RotP * 90;
+  const sisterSep = lerp(m2SepP * 68, 84 - wid * 0.54, m2PinchP);
+
+  const normalRow: ChromColor[][] = [["blue"], ["blue"], ["gold"], ["gold"]];
+  assertConservation(normalRow, "s02-row");
+
+  // All 4 evenly spaced pale orb outlines fade in TOGETHER on Meiosis I (no staggered crossing-over pop-in)
+  const outlineOp = fadeWindow(frame, tM1 + 8, tM2 + 24, 18, 12) * 0.78;
+
+  return (
+    <Stage>
+      <PlateBackground src={waistBg} filter={GRADE.normal} />
+      <SvgStage>
+        {/* Faint horizontal spindle during setup & M1 */}
+        <SpindleSilhouette
+          cx={960}
+          cy={stageY}
+          halfSpan={lerp(lerp(240, 420, spindleGrow), 510, m1P)}
+          spread={lerp(150, 115, m1P)}
+          orientation="horizontal"
+          surface="cream"
+          opacity={lerp(0.62, 0.25, m2RotP)}
+          poleRadius={7.5}
+        />
+
+        {/* Two SEPARATE small rings on "Sister chromatids": one around the two blue chromatids only, one around the two gold only */}
+        {sisterRingOp > 0.01 ? (
+          <g opacity={sisterRingOp}>
+            <rect
+              x={leftCx - 64}
+              y={stageY - len / 2 - 18}
+              width={128}
+              height={len + 36}
+              rx={64}
+              ry={64}
+              fill="rgba(61, 99, 161, 0.08)"
+              stroke={PALETTE.blueFill}
+              strokeWidth={4.5}
+            />
+            <rect
+              x={rightCx - 64}
+              y={stageY - len / 2 - 18}
+              width={128}
+              height={len + 36}
+              rx={64}
+              ry={64}
+              fill="rgba(201, 149, 59, 0.09)"
+              stroke={PALETTE.goldFill}
+              strokeWidth={4.5}
+            />
+          </g>
+        ) : null}
+
+        {/* Vertical division membrane during M1 -> horizontal pinch of each daughter cell during M2 */}
+        {cellSplitP > 0.01 && m2PinchP <= 0.02 ? (
+          <PinchingMembrane
+            cx={960}
+            cy={stageY}
+            halfSep={330}
+            r={168}
+            pinch={cellSplitP}
+            splitAxis="x"
+            opacity={lerp(0, 0.96, cellSplitP)}
+          />
+        ) : null}
+        {m2PinchP > 0.02 ? (
+          <g opacity={0.96}>
+            <PinchingMembrane
+              cx={630}
+              cy={stageY}
+              halfSep={84}
+              r={lerp(168, 76, m2PinchP)}
+              pinch={m2PinchP}
+              splitAxis="y"
+            />
+            <PinchingMembrane
+              cx={1290}
+              cy={stageY}
+              halfSep={84}
+              r={lerp(168, 76, m2PinchP)}
+              pinch={m2PinchP}
+              splitAxis="y"
+            />
+          </g>
+        ) : null}
+
+        {/* Crossing-over-left-out cue: gray crossed arms with thin diagonal stroke through it */}
+        {crossOffOp > 0.01 ? (
+          <g opacity={crossOffOp} transform={`translate(960 ${stageY.toFixed(1)})`}>
+            <path
+              d="M -48 -68 C -10 -18, 10 18, 48 68"
+              fill="none"
+              stroke="#8C8388"
+              strokeWidth={14}
+              strokeLinecap="round"
+              opacity={0.72}
+            />
+            <path
+              d="M 48 -68 C 10 -18, -10 18, -48 68"
+              fill="none"
+              stroke="#8C8388"
+              strokeWidth={14}
+              strokeLinecap="round"
+              opacity={0.72}
+            />
+            <circle cx={0} cy={0} r={82} fill="none" stroke="#8C8388" strokeWidth={3.5} strokeDasharray="10 8" opacity={0.55} />
+            {crossSlashP > 0.01 ? (
+              <line
+                x1={-58}
+                y1={58}
+                x2={lerp(-58, 58, crossSlashP)}
+                y2={lerp(58, -58, crossSlashP)}
+                stroke={PALETTE.terracotta}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Matching-length partner brackets on "Homologs" */}
+        {homologBracketOp > 0.01 ? (
+          <g opacity={homologBracketOp} stroke={PALETTE.inkPlum} strokeWidth={4} fill="none" strokeLinecap="round" strokeLinejoin="round">
+            <path d={`M ${leftCx - 76} ${stageY - len / 2} L ${leftCx - 98} ${stageY - len / 2} L ${leftCx - 98} ${stageY + len / 2} L ${leftCx - 76} ${stageY + len / 2}`} />
+            <path d={`M ${rightCx + 76} ${stageY - len / 2} L ${rightCx + 98} ${stageY - len / 2} L ${rightCx + 98} ${stageY + len / 2} L ${rightCx + 76} ${stageY + len / 2}`} />
+          </g>
+        ) : null}
+
+        {/* Vertical meiosis II spindles inside each daughter cell (fade cleanly before pinch closes) */}
+        {m2RotP > 0.05 && m2PinchP < 0.88 ? (
+          <g opacity={1 - easeInOut(ramp(m2PinchP, 0.45, 0.4))}>
+            <SpindleSilhouette
+              cx={630}
+              cy={stageY}
+              halfSpan={128}
+              spread={72}
+              orientation="vertical"
+              surface="cream"
+              opacity={m2RotP * 0.72}
+              poleRadius={5.5}
+            />
+            <SpindleSilhouette
+              cx={1290}
+              cy={stageY}
+              halfSpan={128}
+              spread={72}
+              orientation="vertical"
+              surface="cream"
+              opacity={m2RotP * 0.72}
+              poleRadius={5.5}
+            />
+            {/* Active pulling fibers attached only to drawn sisters */}
+            <PullingFiber px={630} py={stageY - 128} tx={630} ty={stageY - (wid * 0.54 + sisterSep)} surface="cream" opacity={m2RotP * 0.8} />
+            <PullingFiber px={630} py={stageY + 128} tx={630} ty={stageY + (wid * 0.54 + sisterSep)} surface="cream" opacity={m2RotP * 0.8} />
+            <PullingFiber px={1290} py={stageY - 128} tx={1290} ty={stageY - (wid * 0.54 + sisterSep)} surface="cream" opacity={m2RotP * 0.8} />
+            <PullingFiber px={1290} py={stageY + 128} tx={1290} ty={stageY + (wid * 0.54 + sisterSep)} surface="cream" opacity={m2RotP * 0.8} />
+          </g>
+        ) : null}
+
+        {/* Active horizontal pulling fibers drawing in before and during M1 */}
+        {(preFiberDraw > 0.01 || m1P > 0.01) && m2RotP < 0.95 ? (
+          <>
+            <PullingFiber
+              px={440}
+              py={stageY}
+              tx={lerp(440, leftCx, preFiberDraw)}
+              ty={stageY}
+              surface="cream"
+              opacity={(1 - m2RotP) * 0.82 * Math.max(preFiberDraw, Math.min(1, m1P * 3))}
+            />
+            <PullingFiber
+              px={1480}
+              py={stageY}
+              tx={lerp(1480, rightCx, preFiberDraw)}
+              ty={stageY}
+              surface="cream"
+              opacity={(1 - m2RotP) * 0.82 * Math.max(preFiberDraw, Math.min(1, m1P * 3))}
+            />
+          </>
+        ) : null}
+
+        {/* Persistent centromere waist highlight rings & ticks on "Centromere" */}
+        {centroRingOp > 0.01 ? (
+          <g fill="none" stroke={PALETTE.inkDark} strokeWidth={4} opacity={centroRingOp * 0.88}>
+            <circle cx={leftCx} cy={stageY} r={34 + centroPulse * 10} />
+            <circle cx={rightCx} cy={stageY} r={34 + centroPulse * 10} />
+            <line x1={leftCx - 66} y1={stageY} x2={leftCx - 40} y2={stageY} strokeLinecap="round" />
+            <line x1={rightCx + 40} y1={stageY} x2={rightCx + 66} y2={stageY} strokeLinecap="round" />
+          </g>
+        ) : null}
+
+        {/* Blue doubled homolog */}
+        <HomologPair
+          x={leftCx}
+          y={stageY}
+          length={len}
+          width={wid}
+          waistLen={wLen}
+          waistW={wW}
+          ink={ink}
+          angle={homologAngle}
+          sep={sisterNudge + sisterSep}
+          color="blue"
+          pulse={Math.max(followPulse * 0.7, crossPulse * 0.5, homologPulse * 0.75)}
+          waistPulse={centroPulse}
+        />
+
+        {/* Gold doubled homolog */}
+        <HomologPair
+          x={rightCx}
+          y={stageY}
+          length={len}
+          width={wid}
+          waistLen={wLen}
+          waistW={wW}
+          ink={ink}
+          angle={homologAngle}
+          sep={sisterNudge + sisterSep}
+          color="gold"
+          pulse={Math.max(followPulse * 0.7, crossPulse * 0.5, homologPulse * 0.75)}
+          waistPulse={centroPulse}
+        />
+
+        {/* Four evenly spaced pale orb outlines fade in TOGETHER once Meiosis I begins */}
+        {outlineOp > 0.01
+          ? SLOT_X.map((sx, i) => (
+              <circle
+                key={`pre-${i}`}
+                cx={sx}
+                cy={780}
+                r={ORB_SIZE.s02Row / 2 - 4}
+                fill="rgba(251, 245, 230, 0.45)"
+                stroke={PALETTE.inkPlum}
+                strokeWidth={2.8}
+                strokeDasharray="10 8"
+                opacity={outlineOp}
+              />
+            ))
+          : null}
+
+        {/* Ghosted arrows connecting pinched daughter lobes down to normal reference row */}
+        {arrowP > 0.01 ? (
+          <g stroke={PALETTE.inkPlum} strokeWidth={3} strokeOpacity={0.55 * arrowP} fill="none" strokeLinecap="round">
+            {SLOT_X.map((sx, i) => {
+              const startX = i < 2 ? 630 : 1290;
+              const startY = 472;
+              const endY = 668;
+              const curX = lerp(startX, sx, arrowP);
+              const curY = lerp(startY, endY, arrowP);
+              return (
+                <g key={`arr-${i}`}>
+                  <line x1={startX} y1={startY} x2={curX} y2={curY} />
+                  {arrowP > 0.7 ? (
+                    <path d={`M ${curX - 8} ${curY - 10} L ${curX} ${curY} L ${curX + 8} ${curY - 10}`} />
+                  ) : null}
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Normal reference row along bottom: B, B, G, G (sage rings) */}
+        {rowP > 0.01
+          ? normalRow.map((chroms, i) => (
+              <GameteOrb
+                key={`s02-orb-${i}`}
+                cx={SLOT_X[i]}
+                cy={lerp(810, 780, rowP)}
+                size={ORB_SIZE.s02Row}
+                href={tinyCell}
+                ring={ringForCount(chroms.length)}
+                opacity={rowP}
+              >
+                <OrbChromatids chroms={chroms} countedId={`s02-orb-${i}`} sizeTier="row" />
+              </GameteOrb>
+            ))
+          : null}
+      </SvgStage>
+
+      {/* One vocabulary label at a time */}
+      <StageLabel text="Homologs" x={960} y={205} color={PALETTE.inkDark} size={48} opacity={opHomologs} />
+      <StageLabel text="Sister chromatids" x={960} y={205} color={PALETTE.inkDark} size={48} opacity={opSisters} />
+      <StageLabel text="Centromere" x={960} y={205} color={PALETTE.inkDark} size={48} opacity={opCentro} />
+
+      {/* Normal row pills & summary label */}
+      {rowP > 0.1
+        ? normalRow.map((chroms, i) => (
+            <CountPill
+              key={`s02-pill-${i}`}
+              count={chroms.length}
+              counterName={`s02-orb-${i}`}
+              x={SLOT_X[i]}
+              y={926}
+              ring={ringForCount(chroms.length)}
+              opacity={rowP}
+            />
+          ))
+        : null}
+      <StageLabel
+        text="1, 1, 1, 1"
+        x={960}
+        y={578}
+        color={PALETTE.inkDark}
+        size={46}
+        opacity={rowP}
+        fixedNumberReason="summary pattern of normal row"
+      />
+    </Stage>
+  );
+};
+
+// =============================================================================
+// s03 — Define nondisjunction, ~60 px lean left at meiosis I (no full sweep yet)
+// =============================================================================
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const waistBg = mediaSrc("waist-closeup.jpg")!;
+  assertConservation([["blue", "blue"], ["gold", "gold"]], "s03");
+
+  const tNdj = at("non-disjunction");
+  const tMiss = at("miss at meiosis");
+  const tHeadLeft = at("head left together");
+
+  const enterP = easeOut(ramp(frame, 0, 18));
+  const spindleIn = easeOut(ramp(frame, 18, 60)); // horizontal spindle arcs & pulling fibers sweep in
+  const midlineDraw = easeOut(ramp(frame, 36, 48));
+  const ndjPulse = smoothPulse(frame, tNdj - 4, 40);
+  const missPulse = smoothPulse(frame, tMiss, 40);
+
+  // Two-stage continuous lean ending at EXACT S03_END (blueX=820, goldX=980, tilt=-3 deg):
+  // Stage 1 (on "nondisjunction"): first ~28 px drift left + dim right spindle
+  // Stage 2 (on "miss at meiosis one" -> "head left together"): finish remaining ~32 px lean left
+  const lean1 = easeInOut(ramp(frame, tNdj - 26, 46));
+  const lean2 = easeInOut(ramp(frame, tMiss + 4, Math.max(24, tHeadLeft + 18 - (tMiss + 4))));
+  const leanTotal = lean1 * 0.46 + lean2 * 0.54;
+  const blueX = lerp(S03_START.blueX, S03_END.blueX, leanTotal);
+  const goldX = lerp(S03_START.goldX, S03_END.goldX, leanTotal);
+  // Keep terracotta midline centered strictly between the intact blue & gold homologs (never inside gold's sister seam)
+  const midX = (blueX + goldX) / 2;
+  const tilt = lerp(0, S03_END.tiltDeg, leanTotal);
+  const cy = S03_START.y;
+  const spec = CHROM_SIZE.closeup;
+
+  const opNdj = easeOut(ramp(frame, tNdj - 2, 12));
+  const opError = easeOut(ramp(frame, tMiss, 12));
+
+  return (
+    <Stage>
+      <PlateBackground src={waistBg} filter={GRADE.tension} />
+      <SvgStage>
+        {/* Spindle arcs & poles brighten toward left pole on miss */}
+        <SpindleSilhouette
+          cx={960}
+          cy={cy}
+          halfSpan={lerp(240, 470, spindleIn)}
+          spread={160}
+          orientation="horizontal"
+          surface="cream"
+          opacity={lerp(0.35, 0.9, enterP)}
+          poleRadius={8.5}
+          emphasis={leanTotal > 0.05 ? "left" : "none"}
+        />
+
+        {/* Subtle midline vertical terracotta band & dashed reference line kept between homologs */}
+        {midlineDraw > 0.01 ? (
+          <g>
+            <rect
+              x={midX - 14}
+              y={cy - 148}
+              width={28}
+              height={lerp(0, 316, midlineDraw)}
+              rx={14}
+              fill={PALETTE.terracotta}
+              opacity={0.14 + missPulse * 0.12}
+            />
+            <line
+              x1={midX}
+              y1={cy - 148}
+              x2={midX}
+              y2={lerp(cy - 148, cy + 168, midlineDraw)}
+              stroke={PALETTE.terracotta}
+              strokeWidth={4.5}
+              strokeDasharray="12 10"
+              strokeOpacity={0.48 + missPulse * 0.45}
+            />
+          </g>
+        ) : null}
+
+        {/* Muted terracotta midline pulse */}
+        {Math.max(ndjPulse, missPulse) > 0.01 ? (
+          <circle
+            cx={midX}
+            cy={cy}
+            r={44 + (1 - Math.max(ndjPulse, missPulse)) * 68}
+            fill="none"
+            stroke={PALETTE.terracotta}
+            strokeWidth={4.5}
+            opacity={Math.max(ndjPulse, missPulse) * 0.85}
+          />
+        ) : null}
+
+        {/* Left spindle pulling fibers (NO broken/detached fibers!) */}
+        <PullingFiber
+          px={490}
+          py={cy}
+          tx={lerp(490, blueX, spindleIn)}
+          ty={cy}
+          surface="cream"
+          opacity={0.45 + leanTotal * 0.45}
+          strokeWidth={2.5 + leanTotal * 1.2}
+        />
+        <PullingFiber
+          px={490}
+          py={cy}
+          tx={lerp(490, goldX, spindleIn)}
+          ty={cy - 8}
+          surface="cream"
+          opacity={0.3 + leanTotal * 0.5}
+          strokeWidth={2.5 + leanTotal * 1.2}
+        />
+
+        {/* Both intact doubled homologs leaning only ~60 px left */}
+        <g opacity={enterP}>
+          <HomologPair
+            x={blueX}
+            y={cy}
+            length={spec.length}
+            width={spec.width}
+            waistLen={spec.waistLen}
+            waistW={spec.waistW}
+            ink={spec.ink}
+            angle={tilt}
+            color="blue"
+            pulse={ndjPulse * 0.3}
+          />
+          <HomologPair
+            x={goldX}
+            y={cy}
+            length={spec.length}
+            width={spec.width}
+            waistLen={spec.waistLen}
+            waistW={spec.waistW}
+            ink={spec.ink}
+            angle={tilt}
+            color="gold"
+            pulse={missPulse * 0.3}
+          />
+        </g>
+      </SvgStage>
+
+      {/* Two clean stacked labels on smooth cream interior (well clear of watercolor border) */}
+      <StageLabel text="Nondisjunction" x={960} y={192} color={PALETTE.inkDark} size={50} weight={700} opacity={opNdj} />
+      <StageLabel text="Meiosis I error" x={960} y={264} color={PALETTE.terracotta} size={46} weight={600} opacity={opError} />
+    </Stage>
+  );
+};
+
+// =============================================================================
+// s04_move — THE SHOT THAT CARRIES THE IDEA (2.5 s silent, 75 frames)
+// 0.0-0.4 s (f 0-12): exact S03_END pose
+// 0.4-1.6 s (f 12-48): full continuous sweep left (~360 px), right half clears bare
+// 1.6-2.5 s (f 48-75): pull back onto plum-ground.jpg, pinch into 2x 420 px cells
+// =============================================================================
+const s04_move: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const waistBg = mediaSrc("waist-closeup.jpg")!;
+  const plumBg = mediaSrc("plum-ground.jpg")!;
+  assertConservation([["blue", "blue"], ["gold", "gold"]], "s04_move");
+
+  // 0.4 - 1.6 s full sweep
+  const sweepP = easeInOut(ramp(frame, 12, 36));
+  // 1.3 - 2.2 s smooth pullback onto plum-ground.jpg + membrane pinch
+  const pullP = easeInOut(ramp(frame, 39, 27));
+  const pinchP = easeInOut(ramp(frame, 42, 26));
+  // 2.0 - 2.4 s quiet labels fade in
+  const labelOp = easeOut(ramp(frame, 58, 12));
+
+  // During sweep (closeup), blue sweeps 820 -> 460 (-360 px), gold 980 -> 620 (-360 px)
+  const sweepBlueX = lerp(S03_END.blueX, 460, sweepP);
+  const sweepGoldX = lerp(S03_END.goldX, 620, sweepP);
+
+  // During pullback onto plum, settle precisely into left daughter cell (630, 415) at +/- 86 px
+  const blueX = lerp(sweepBlueX, LEFT_CELL_X - 86, pullP);
+  const goldX = lerp(sweepGoldX, LEFT_CELL_X + 86, pullP);
+  const cy = lerp(S03_END.y, CELL_Y_HOLD, pullP);
+  const tilt = lerp(S03_END.tiltDeg, 0, sweepP);
+
+  const len = lerp(CHROM_SIZE.closeup.length, CHROM_SIZE.medium.length, pullP);
+  const wid = lerp(CHROM_SIZE.closeup.width, CHROM_SIZE.medium.width, pullP);
+  const wLen = lerp(CHROM_SIZE.closeup.waistLen, CHROM_SIZE.medium.waistLen, pullP);
+  const wW = lerp(CHROM_SIZE.closeup.waistW, CHROM_SIZE.medium.waistW, pullP);
+  const ink = lerp(CHROM_SIZE.closeup.ink, CHROM_SIZE.medium.ink, pullP);
+
+  return (
+    <Stage>
+      <PlateBackground src={plumBg} filter={GRADE.plumHold} />
+      <PlateBackground
+        src={waistBg}
+        filter={GRADE.tension}
+        opacity={1 - pullP}
+        scale={lerp(1.0, 0.72, pullP)}
+      />
+
+      <SvgStage>
+        {/* Pinching cream-rimmed membrane closing down vertical midline into 2x 420 px daughter cells */}
+        {pullP > 0.02 ? (
+          <PinchingMembrane
+            cx={960}
+            cy={cy}
+            halfSep={(RIGHT_CELL_X - LEFT_CELL_X) / 2}
+            r={DAUGHTER_CELL_R}
+            pinch={pinchP}
+            splitAxis="x"
+            opacity={easeOut(ramp(frame, 36, 12))}
+          />
+        ) : null}
+
+        {/* Quiet faint grey rods of other chromosomes fade in inside both forming daughter cells */}
+        {pinchP > 0.4 ? (
+          <g>
+            <OtherChromosomes cx={LEFT_CELL_X} cy={cy} opacity={easeOut(ramp(pinchP, 0.4, 0.55)) * 0.36} />
+            <OtherChromosomes cx={RIGHT_CELL_X} cy={cy} opacity={easeOut(ramp(pinchP, 0.4, 0.55)) * 0.36} />
+          </g>
+        ) : null}
+
+        {/* Faint horizontal spindle silhouette fading smoothly as pullback completes */}
+        <SpindleSilhouette
+          cx={960}
+          cy={cy}
+          halfSpan={520}
+          spread={160}
+          orientation="horizontal"
+          surface={pullP > 0.5 ? "plum" : "cream"}
+          opacity={lerp(0.88, 0.14, pullP)}
+          poleRadius={8}
+          emphasis="left"
+        />
+
+        {/* Pulling fibers attached to the two drawn chromosomes during the sweep (fade out as cells close) */}
+        {pullP < 0.85 ? (
+          <>
+            <PullingFiber
+              px={440}
+              py={cy}
+              tx={blueX}
+              ty={cy}
+              surface="cream"
+              opacity={lerp(0.85, 0, pullP)}
+            />
+            <PullingFiber
+              px={440}
+              py={cy}
+              tx={goldX}
+              ty={cy - 6}
+              surface="cream"
+              opacity={lerp(0.75, 0, pullP)}
+            />
+          </>
+        ) : null}
+
+        {/* Both intact doubled homologs */}
+        <HomologPair
+          x={blueX}
+          y={cy}
+          length={len}
+          width={wid}
+          waistLen={wLen}
+          waistW={wW}
+          ink={ink}
+          angle={tilt}
+          color="blue"
+        />
+        <HomologPair
+          x={goldX}
+          y={cy}
+          length={len}
+          width={wid}
+          waistLen={wLen}
+          waistW={wW}
+          ink={ink}
+          angle={tilt}
+          color="gold"
+        />
+      </SvgStage>
+
+      <StageLabel text="Both left" x={LEFT_CELL_X} y={710} color={PALETTE.cream} size={46} opacity={labelOp} />
+      <StageLabel
+        text="0 copies"
+        x={RIGHT_CELL_X}
+        y={710}
+        color={PALETTE.cream}
+        size={46}
+        opacity={labelOp}
+        fixedNumberReason="empty cell count label"
+      />
+    </Stage>
+  );
+};
+
+// =============================================================================
+// s05 — Both homologs left / 0 copies right, rotate 90 deg sideways for M-II
+// =============================================================================
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const plumBg = mediaSrc("plum-ground.jpg")!;
+  assertConservation([["blue", "blue"], ["gold", "gold"]], "s05");
+
+  const tLeft = at("left cell holds both");
+  const tRight = at("right cell has no copy");
+  const tOther = at("other chromosomes");
+  const tRuns = at("runs normally from here");
+  const tOneCopy = at("just one copy");
+
+  const leftHi = smoothPulse(frame, tLeft, 48);
+  const rightHi = smoothPulse(frame, tRight, 52);
+
+  // Beat A (left cell focus & joined sisters): stays active until focus transfers to right cell
+  const leftHaloIn = easeOut(ramp(frame, tLeft - 8, 30));
+  const leftHaloFadeToRight = 1 - easeInOut(ramp(frame, tRight - 10, 32));
+  const leftHaloA = leftHaloIn * leftHaloFadeToRight;
+  const leftLiftP = easeInOut(ramp(frame, tLeft - 4, 48)); // lifts & separates homologs on "both homologs ... sisters still joined"
+
+  // Beat B (right cell has no copy): soft outer halo + crisp dashed terracotta ring sweeps in,
+  // then smoothly clears as focus shifts to the cell's other chromosomes
+  const rightRingSweep = easeInOut(ramp(frame, tRight - 12, 46));
+  const rightHaloFadeOut = 1 - easeInOut(ramp(frame, tRight + 40, 110));
+  const rightHaloB = rightRingSweep * rightHaloFadeOut;
+  const rightRingLen = 2 * Math.PI * (DAUGHTER_CELL_R + 12);
+
+  // Beat C (other chromosomes are still there): grey rods step forward and drift gently inside both cells
+  const otherFocusIn = easeOut(ramp(frame, tOther - 22, 40));
+  const otherFocusOut = 1 - easeInOut(ramp(frame, tRuns + 16, 46));
+  const otherFocus = otherFocusIn * otherFocusOut;
+  const otherDriftIn = easeInOut(ramp(frame, tRight + 54, 150));
+  const otherDriftReturn = 1 - easeInOut(ramp(frame, tRuns + 2, 150));
+  const otherDrift = otherDriftIn * otherDriftReturn;
+  const rightOtherOp = lerp(0.36, 0.88, Math.max(otherFocus, otherDrift * 0.48));
+  const leftOtherOp = lerp(0.36, 0.78, Math.max(otherFocus * 0.85, otherDrift * 0.3));
+  const rightOtherScale = lerp(1.0, 1.07, otherFocus);
+  const leftOtherScale = lerp(1.0, 1.05, otherFocus);
+  const rightOtherSpread = 0;
+  const leftOtherSpread = 0;
+  const rightDriftAngle = otherDrift * 18;
+  const leftDriftAngle = otherDrift * -11;
+  const rightDriftY = 0;
+  const rightSpindleGrow = easeInOut(ramp(frame, tOther - 18, 52));
+
+  // Beat D (If meiosis II runs normally from here): left homologs rotate 90 deg sideways & pulling fibers draw out from poles
+  const rotP = easeInOut(ramp(frame, tRuns - 38, 52));
+  const leftSpindleGrow = easeInOut(ramp(frame, tRuns - 20, 44));
+  const fiberDrawP = easeInOut(ramp(frame, tRuns + 6, 62));
+
+  // Beat E ("can any gamete get just one copy, or are all four wrong?"):
+  // calm sequential focus back onto the two left homologs in turn, then the empty right cell
+  const blueTurnPulse = smoothPulse(frame, tRuns + 26, 62);
+  const goldTurnPulse = smoothPulse(frame, tOneCopy + 14, 62);
+  const leftFocus2 = smoothPulse(frame, tRuns + 14, 84);
+  const rightFocus2 = smoothPulse(frame, tOneCopy + 18, 66);
+
+  const leftHaloOp = Math.max(leftHaloA, leftFocus2 * 0.92);
+  const rightHaloOp = Math.max(rightHaloB, rightFocus2 * 0.84);
+
+  const labelCross = easeInOut(ramp(frame, 8, 16));
+  const labelFadeOut = 1 - easeInOut(ramp(frame, tOneCopy + 18, 20));
+
+  const spec = CHROM_SIZE.medium;
+  const shiftLeftSettle = leftLiftP * (1 - rotP);
+  const blueX = LEFT_CELL_X - 86 - shiftLeftSettle * 24;
+  const goldX = LEFT_CELL_X + 86 + shiftLeftSettle * 24;
+  const cy = CELL_Y_HOLD;
+  const chromY = cy - shiftLeftSettle * 24;
+  const angle = rotP * 90;
+
+  return (
+    <Stage>
+      <PlateBackground src={plumBg} filter={GRADE.plumHold} />
+      <SvgStage>
+        {/* Soft spotlight outer halo bands (stay strictly above labels at y>=710, fade cleanly before s06_hold) */}
+        {leftHaloOp > 0.01 ? (
+          <circle
+            cx={LEFT_CELL_X}
+            cy={cy}
+            r={DAUGHTER_CELL_R + 18}
+            fill="none"
+            stroke={PALETTE.cream}
+            strokeWidth={26}
+            opacity={leftHaloOp * 0.28}
+          />
+        ) : null}
+        {rightHaloOp > 0.01 ? (
+          <circle
+            cx={RIGHT_CELL_X}
+            cy={cy}
+            r={DAUGHTER_CELL_R + 18}
+            fill="none"
+            stroke={PALETTE.terracotta}
+            strokeWidth={26}
+            opacity={rightHaloOp * 0.34}
+          />
+        ) : null}
+
+        {/* Left & Right 420 px daughter cells */}
+        <DaughterCellCircle
+          cx={LEFT_CELL_X}
+          cy={cy}
+          r={DAUGHTER_CELL_R}
+          highlightColor={PALETTE.cream}
+          highlightOpacity={Math.max(leftHi * 0.7, leftHaloOp * 0.85)}
+        />
+        <DaughterCellCircle
+          cx={RIGHT_CELL_X}
+          cy={cy}
+          r={DAUGHTER_CELL_R}
+          highlightColor={PALETTE.terracotta}
+          highlightOpacity={Math.max(rightHi * 0.55, rightFocus2 * 0.45)}
+        />
+
+        {/* Quiet faint grey rods of other chromosomes sit in BOTH cells (step forward and drift gently on "other chromosomes") */}
+        <OtherChromosomes
+          cx={LEFT_CELL_X}
+          cy={cy}
+          opacity={leftOtherOp}
+          scale={leftOtherScale}
+          splitSpreadY={leftOtherSpread}
+          driftAngle={leftDriftAngle}
+          rodFill={otherFocus > 0.15 ? "#786E75" : "#A69EA2"}
+          rodStroke={otherFocus > 0.15 ? "#4C434A" : "#7F757B"}
+        />
+        <OtherChromosomes
+          cx={RIGHT_CELL_X}
+          cy={cy}
+          opacity={rightOtherOp}
+          scale={rightOtherScale}
+          splitSpreadY={rightOtherSpread}
+          driftAngle={rightDriftAngle}
+          driftY={rightDriftY}
+          rodFill={otherFocus > 0.15 || otherDrift > 0.35 ? "#786E75" : "#A69EA2"}
+          rodStroke={otherFocus > 0.15 || otherDrift > 0.35 ? "#4C434A" : "#7F757B"}
+        />
+
+        {/* Progressive dashed terracotta outer ring on right cell (living cream interior, no red wash or slashed ghost-rod icon) */}
+        {rightHaloOp > 0.01 ? (
+          <circle
+            cx={RIGHT_CELL_X}
+            cy={cy}
+            r={DAUGHTER_CELL_R + 12}
+            fill="none"
+            stroke={PALETTE.terracotta}
+            strokeWidth={7}
+            strokeDasharray="18 12"
+            strokeLinecap="round"
+            opacity={rightHaloOp * 0.85}
+            transform={`rotate(-90 ${RIGHT_CELL_X} ${cy})`}
+          />
+        ) : null}
+        {rightRingSweep > 0.01 && rightRingSweep < 0.99 && rightHaloFadeOut > 0.01 ? (
+          <circle
+            cx={RIGHT_CELL_X}
+            cy={cy}
+            r={DAUGHTER_CELL_R + 12}
+            fill="none"
+            stroke={PALETTE.cream}
+            strokeWidth={5}
+            strokeDasharray={rightRingLen}
+            strokeDashoffset={rightRingLen * (1 - rightRingSweep)}
+            strokeLinecap="round"
+            opacity={rightHaloFadeOut * 0.72}
+            transform={`rotate(-90 ${RIGHT_CELL_X} ${cy})`}
+          />
+        ) : null}
+
+        {/* Dark-plum waist join rings in left cell on "sisters still joined" (fades as rotation begins) */}
+        {leftLiftP > 0.01 && rotP < 0.85 ? (
+          <g
+            fill="none"
+            stroke={PALETTE.inkDark}
+            strokeWidth={5}
+            opacity={leftLiftP * (1 - rotP * 1.15) * 0.88}
+          >
+            <circle cx={blueX} cy={chromY} r={32} />
+            <circle cx={goldX} cy={chromY} r={32} />
+            <path
+              d={`M ${blueX - 44} ${chromY + 104} L ${blueX - 44} ${chromY + 124} L ${goldX + 44} ${chromY + 124} L ${goldX + 44} ${chromY + 104}`}
+              strokeWidth={5}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Vertical spindle silhouette & pole dots in RIGHT cell growing outward from equator (NO pulling fibers) */}
+        {rightSpindleGrow > 0.01 ? (
+          <SpindleSilhouette
+            cx={RIGHT_CELL_X}
+            cy={cy}
+            halfSpan={168 * rightSpindleGrow}
+            spread={95 * (0.45 + 0.55 * rightSpindleGrow)}
+            orientation="vertical"
+            surface="cream"
+            opacity={lerp(0.18, 0.5, rightSpindleGrow)}
+            poleRadius={5 * rightSpindleGrow}
+          />
+        ) : null}
+
+        {/* Vertical spindle silhouette & progressive pulling fibers in LEFT cell */}
+        {leftSpindleGrow > 0.01 ? (
+          <SpindleSilhouette
+            cx={LEFT_CELL_X}
+            cy={cy}
+            halfSpan={168 * leftSpindleGrow}
+            spread={115 * (0.45 + 0.55 * leftSpindleGrow)}
+            orientation="vertical"
+            surface="cream"
+            opacity={lerp(0.2, 0.62, leftSpindleGrow)}
+            poleRadius={6 * leftSpindleGrow}
+          />
+        ) : null}
+        {fiberDrawP > 0.01 ? (
+          <>
+            {/* Active pulling fibers grow smoothly from poles to drawn chromosomes */}
+            <PullingFiber
+              px={LEFT_CELL_X}
+              py={cy - 168}
+              tx={lerp(LEFT_CELL_X, blueX, fiberDrawP)}
+              ty={lerp(cy - 168, cy - 14, fiberDrawP)}
+              surface="cream"
+              opacity={0.85}
+            />
+            <PullingFiber
+              px={LEFT_CELL_X}
+              py={cy + 168}
+              tx={lerp(LEFT_CELL_X, blueX, fiberDrawP)}
+              ty={lerp(cy + 168, cy + 14, fiberDrawP)}
+              surface="cream"
+              opacity={0.85}
+            />
+            <PullingFiber
+              px={LEFT_CELL_X}
+              py={cy - 168}
+              tx={lerp(LEFT_CELL_X, goldX, fiberDrawP)}
+              ty={lerp(cy - 168, cy - 14, fiberDrawP)}
+              surface="cream"
+              opacity={0.85}
+            />
+            <PullingFiber
+              px={LEFT_CELL_X}
+              py={cy + 168}
+              tx={lerp(LEFT_CELL_X, goldX, fiberDrawP)}
+              ty={lerp(cy + 168, cy + 14, fiberDrawP)}
+              surface="cream"
+              opacity={0.85}
+            />
+          </>
+        ) : null}
+
+        {/* Both doubled homologs inside left cell */}
+        <HomologPair
+          x={blueX}
+          y={chromY}
+          length={spec.length}
+          width={spec.width}
+          waistLen={spec.waistLen}
+          waistW={spec.waistW}
+          ink={spec.ink}
+          angle={angle}
+          color="blue"
+          pulse={Math.max(leftHi * 0.4, blueTurnPulse * 0.72)}
+        />
+        <HomologPair
+          x={goldX}
+          y={chromY}
+          length={spec.length}
+          width={spec.width}
+          waistLen={spec.waistLen}
+          waistW={spec.waistW}
+          ink={spec.ink}
+          angle={angle}
+          color="gold"
+          pulse={Math.max(leftHi * 0.4, goldTurnPulse * 0.72)}
+        />
+      </SvgStage>
+
+      <StageLabel text="Both left" x={LEFT_CELL_X} y={710} color={PALETTE.cream} size={46} opacity={1 - labelCross} />
+      <StageLabel text="Both homologs" x={LEFT_CELL_X} y={710} color={PALETTE.cream} size={46} opacity={labelCross * labelFadeOut} />
+      <StageLabel
+        text="0 copies"
+        x={RIGHT_CELL_X}
+        y={710}
+        color={PALETTE.cream}
+        size={46}
+        opacity={labelFadeOut}
+        fixedNumberReason="empty cell count label"
+      />
+    </Stage>
+  );
+};
+
+// =============================================================================
+// s06_hold — 5.0 s silent hold: question + 2 choice cards + CountdownRing
+// =============================================================================
+const ChoiceCards: React.FC<{
+  winnerHighlight?: number; // 0..1 highlights second card in sage, dims first to 0.4
+  opacity?: number;
+}> = ({ winnerHighlight = 0, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const leftOp = lerp(1, 0.4, winnerHighlight);
+  const rightBorder = winnerHighlight > 0.2 ? PALETTE.sage : PALETTE.cardBorder;
+  const rightBorderW = lerp(3, 5.5, winnerHighlight);
+
+  const cardStyle = (border: string, bw: number, cardOp: number): React.CSSProperties => ({
+    width: 470,
+    height: 84,
+    borderRadius: 16,
+    backgroundColor: PALETTE.cardBg,
+    border: `${bw}px solid ${border}`,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    fontFamily:
+      "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif",
+    fontSize: 42,
+    fontWeight: 600,
+    color: PALETTE.inkDark,
+    opacity: cardOp * opacity,
+    boxShadow: "0 8px 24px rgba(18, 12, 16, 0.28)",
+    boxSizing: "border-box",
+  });
+
+  return (
+    <div style={{ position: "absolute", left: 0, right: 0, top: 710, display: "flex", flexDirection: "column", alignItems: "center", pointerEvents: "none" }}>
+      <div
+        style={{
+          fontFamily:
+            "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif",
+          fontSize: 48,
+          fontWeight: 700,
+          color: PALETTE.cream,
+          opacity,
+          marginBottom: 24,
+          padding: "6px 28px",
+          borderRadius: 999,
+          backgroundColor: "rgba(42, 34, 41, 0.56)",
+          boxShadow: "0 0 18px 8px rgba(42, 34, 41, 0.42)",
+          textShadow: "0 1px 6px rgba(24, 18, 22, 0.45)",
+          whiteSpace: "nowrap",
+        }}
+      >
+        Can any get one copy?
+      </div>
+      <div style={{ display: "flex", justifyContent: "center", gap: 60 }}>
+        <div style={cardStyle(PALETTE.cardBorder, 3, leftOp)}>Two get one copy</div>
+        <div style={cardStyle(rightBorder, rightBorderW, 1)}>All four are wrong</div>
+      </div>
+    </div>
+  );
+};
+
+const s06_hold: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const plumBg = mediaSrc("plum-ground.jpg")!;
+  assertConservation([["blue", "blue"], ["gold", "gold"]], "s06_hold");
+
+  const cardIn = easeOut(ramp(frame, 0, 14));
+  const shimmer = 0.5 + 0.08 * Math.sin((frame / 30) * Math.PI * 1.1);
+  const spec = CHROM_SIZE.medium;
+  const blueX = LEFT_CELL_X - 86;
+  const goldX = LEFT_CELL_X + 86;
+  const cy = CELL_Y_HOLD;
+
+  return (
+    <Stage>
+      <PlateBackground src={plumBg} filter={GRADE.plumHold} />
+      <SvgStage>
+        <DaughterCellCircle cx={LEFT_CELL_X} cy={cy} r={DAUGHTER_CELL_R} />
+        <DaughterCellCircle cx={RIGHT_CELL_X} cy={cy} r={DAUGHTER_CELL_R} />
+
+        {/* Quiet faint grey rods of other chromosomes sit in BOTH cells all the time */}
+        <OtherChromosomes cx={LEFT_CELL_X} cy={cy} opacity={0.36} />
+        <OtherChromosomes cx={RIGHT_CELL_X} cy={cy} opacity={0.36} />
+
+        {/* Vertical spindle silhouette in both cells; pulling fibers ONLY in left cell */}
+        <SpindleSilhouette cx={LEFT_CELL_X} cy={cy} halfSpan={168} spread={115} orientation="vertical" surface="cream" opacity={shimmer + 0.12} poleRadius={6} />
+        <SpindleSilhouette cx={RIGHT_CELL_X} cy={cy} halfSpan={168} spread={95} orientation="vertical" surface="cream" opacity={shimmer} poleRadius={5} />
+        <PullingFiber px={LEFT_CELL_X} py={cy - 168} tx={blueX} ty={cy - 14} surface="cream" opacity={0.85} />
+        <PullingFiber px={LEFT_CELL_X} py={cy + 168} tx={blueX} ty={cy + 14} surface="cream" opacity={0.85} />
+        <PullingFiber px={LEFT_CELL_X} py={cy - 168} tx={goldX} ty={cy - 14} surface="cream" opacity={0.85} />
+        <PullingFiber px={LEFT_CELL_X} py={cy + 168} tx={goldX} ty={cy + 14} surface="cream" opacity={0.85} />
+
+        <HomologPair x={blueX} y={cy} length={spec.length} width={spec.width} waistLen={spec.waistLen} waistW={spec.waistW} ink={spec.ink} angle={90} color="blue" />
+        <HomologPair x={goldX} y={cy} length={spec.length} width={spec.width} waistLen={spec.waistLen} waistW={spec.waistW} ink={spec.ink} angle={90} color="gold" />
+      </SvgStage>
+
+      <ChoiceCards opacity={cardIn} />
+      <CountdownRing durationSec={5.0} size={68} strokeWidth={5} color={PALETTE.cream} trackColor="rgba(251,245,230,0.24)" />
+    </Stage>
+  );
+};
+
+// =============================================================================
+// s07 — Reveal, M-II split (left -> [B,G],[B,G]; right -> [],[]), pills in place,
+//       crossing-free straight glide into slots 1-4 (2, 2, 0, 0; 4 of 4 wrong)
+// =============================================================================
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const plumBg = mediaSrc("plum-ground.jpg")!;
+  const tinyCell = mediaSrc("tiny-cell.png")!;
+
+  const tNormal = at("normal second division");
+  const tCannot = at("cannot separate homologs");
+  const tReplace = at("replace a missing one");
+  const tLeftSplit = at("left cell splits both");
+  const tMakingLeft = at("making two gametes");
+  const tRightCell = at("right cell has no copy");
+  const tMakingRight = at("making two with none");
+
+  // Cards highlight winner immediately, then fade out cleanly
+  const winnerHi = easeOut(ramp(frame, 4, 14));
+  const cardsOp = 1 - easeInOut(ramp(frame, Math.max(42, tNormal - 8), 16));
+
+  // Pre-split visible release cue spread across "normal second division only splits joined sister chromatids"
+  const releaseP = easeInOut(ramp(frame, tNormal + 8, 92)) * 50;
+
+  // "cannot separate homologs": clear blocked-split barrier + left cell outer spotlight halo + gentle blocked nudge
+  const leftBarrierIn = easeOut(ramp(frame, tCannot - 4, 20));
+  const leftBarrierOut = 1 - easeInOut(ramp(frame, tReplace + 4, 22));
+  const noSepLine = leftBarrierIn * leftBarrierOut;
+  const blockedNudge = smoothPulse(frame, tCannot + 6, 38) * 14;
+
+  // "or replace a missing one": focus shifts cleanly to right cell via soft outer terracotta halo + dashed perimeter ring
+  const rightFocusIn = easeOut(ramp(frame, tReplace - 8, 26));
+  const rightFocusOut = 1 - easeInOut(ramp(frame, tLeftSplit + 24, 24));
+  const rightFocus = rightFocusIn * rightFocusOut;
+  const rightRingLen = 2 * Math.PI * (DAUGHTER_CELL_R + 12);
+  const emptyPulse = smoothPulse(frame, tReplace - 6, 46);
+
+  // Left cell split & horizontal pinch into 2 cream orbs (holding [B,G] and [B,G])
+  const leftSplitP = easeInOut(ramp(frame, tLeftSplit - 12, 62));
+  const leftPinchP = easeInOut(ramp(frame, tMakingLeft - 14, 42));
+  const leftPillOp = easeOut(ramp(frame, tMakingLeft + 18, 16));
+
+  // Right cell horizontal pinch into 2 blank cream orbs ([], []) — finishes early enough to unfold & hold cleanly
+  const rightPinchP = easeInOut(ramp(frame, tRightCell - 6, 32));
+  const rightPillOp = easeOut(ramp(frame, tRightCell + 20, 12));
+
+  // Unfold glide into slots 1-4 (zero rotation, zero crossing!) and clear ~2 s hold of 2,2,0,0 & "4 of 4 wrong"
+  const unfoldP = easeInOut(ramp(frame, tRightCell + 36, 34));
+  const outerRingOp = easeOut(ramp(frame, Math.min(tMakingLeft + 12, tRightCell + 10), 16)) * (1 - easeInOut(ramp(frame, tRightCell + 62, 16)));
+  const bracketOp = easeOut(ramp(frame, tRightCell + 56, 14));
+  const summaryOp = easeOut(ramp(frame, tRightCell + 64, 14));
+
+  // Fade pills cleanly out while orbs glide and back in directly beneath the landed row (zero orb-rim touch!)
+  const sidePillKeep = 1 - easeInOut(ramp(unfoldP, 0, 0.25));
+  const rowPillKeep = easeOut(ramp(unfoldP, 0.72, 0.28));
+  const pillKeep = Math.max(sidePillKeep, rowPillKeep);
+  const pillLanded = unfoldP >= 0.5;
+
+  const orbSize = ORB_SIZE.unfold;
+  const orbR = orbSize / 2;
+
+  // Interpolated orb positions along exact linear UNFOLD_PATHS
+  const orbPos = UNFOLD_PATHS.map((p) => ({
+    x: lerp(p.from.x, p.to.x, unfoldP),
+    y: lerp(p.from.y, p.to.y, unfoldP),
+  }));
+
+  // Clean non-colliding pill positions: beside vertical pairs before glide, centered below orbs after landing
+  const pillPos = pillLanded
+    ? [
+        { x: SLOT_X[0], y: UNFOLD_ROW_Y + 158 },
+        { x: SLOT_X[1], y: UNFOLD_ROW_Y + 158 },
+        { x: SLOT_X[2], y: UNFOLD_ROW_Y + 158 },
+        { x: SLOT_X[3], y: UNFOLD_ROW_Y + 158 },
+      ]
+    : [
+        { x: LEFT_CELL_X + 174, y: PAIR_UPPER_Y },
+        { x: LEFT_CELL_X + 174, y: PAIR_LOWER_Y },
+        { x: RIGHT_CELL_X - 174, y: PAIR_UPPER_Y },
+        { x: RIGHT_CELL_X - 174, y: PAIR_LOWER_Y },
+      ];
+
+  // Chromatid dimensions blend from medium -> orb during split
+  const len = lerp(CHROM_SIZE.medium.length, CHROM_SIZE.orb.length, leftSplitP);
+  const wid = lerp(CHROM_SIZE.medium.width, CHROM_SIZE.orb.width, leftSplitP);
+  const wLen = lerp(CHROM_SIZE.medium.waistLen, CHROM_SIZE.orb.waistLen, leftSplitP);
+  const wW = lerp(CHROM_SIZE.medium.waistW, CHROM_SIZE.orb.waistW, leftSplitP);
+  const ink = lerp(CHROM_SIZE.medium.ink, CHROM_SIZE.orb.ink, leftSplitP);
+
+  // Mid-split coordinates inside left cell before orb close (subtle blocked horizontal tug on "cannot separate homologs")
+  const upBlueX = lerp(LEFT_CELL_X - 86 - blockedNudge, LEFT_CELL_X, leftSplitP);
+  const upBlueY = lerp(CELL_Y_HOLD - 14 - releaseP, PAIR_UPPER_Y - 22, leftSplitP);
+  const upGoldX = lerp(LEFT_CELL_X + 86 + blockedNudge, LEFT_CELL_X, leftSplitP);
+  const upGoldY = lerp(CELL_Y_HOLD - 14 - releaseP, PAIR_UPPER_Y + 22, leftSplitP);
+  const dnBlueX = lerp(LEFT_CELL_X - 86 - blockedNudge, LEFT_CELL_X, leftSplitP);
+  const dnBlueY = lerp(CELL_Y_HOLD + 14 + releaseP, PAIR_LOWER_Y - 22, leftSplitP);
+  const dnGoldX = lerp(LEFT_CELL_X + 86 + blockedNudge, LEFT_CELL_X, leftSplitP);
+  const dnGoldY = lerp(CELL_Y_HOLD + 14 + releaseP, PAIR_LOWER_Y + 22, leftSplitP);
+
+  const leftOrbsShown = leftPinchP > 0.72;
+  const rightOrbsShown = rightPinchP > 0.72;
+  const leftOrbOp = easeOut(ramp(leftPinchP, 0.7, 0.25));
+  const rightOrbOp = easeOut(ramp(rightPinchP, 0.7, 0.25));
+
+  const finalOrbs: ChromColor[][] = [["blue", "gold"], ["blue", "gold"], [], []];
+  assertConservation(finalOrbs, "s07");
+
+  return (
+    <Stage>
+      <PlateBackground src={plumBg} filter={GRADE.reveal} />
+      <SvgStage>
+        {/* Outer focus halo bands carrying narration across "cannot separate homologs" -> "replace a missing one" */}
+        {noSepLine > 0.01 && !leftOrbsShown ? (
+          <g opacity={noSepLine}>
+            <circle
+              cx={LEFT_CELL_X}
+              cy={CELL_Y_HOLD}
+              r={DAUGHTER_CELL_R + 18}
+              fill="none"
+              stroke={PALETTE.terracotta}
+              strokeWidth={26}
+              opacity={0.34}
+            />
+            <circle
+              cx={LEFT_CELL_X}
+              cy={CELL_Y_HOLD}
+              r={DAUGHTER_CELL_R + 12}
+              fill="none"
+              stroke={PALETTE.terracotta}
+              strokeWidth={6}
+              opacity={0.82}
+            />
+          </g>
+        ) : null}
+        {rightFocus > 0.01 && !rightOrbsShown ? (
+          <g opacity={rightFocus}>
+            <circle
+              cx={RIGHT_CELL_X}
+              cy={CELL_Y_HOLD}
+              r={DAUGHTER_CELL_R + 18}
+              fill="none"
+              stroke={PALETTE.terracotta}
+              strokeWidth={26}
+              opacity={0.36}
+            />
+            <circle
+              cx={RIGHT_CELL_X}
+              cy={CELL_Y_HOLD}
+              r={DAUGHTER_CELL_R + 12}
+              fill="none"
+              stroke={PALETTE.terracotta}
+              strokeWidth={7}
+              strokeDasharray="18 12"
+              strokeLinecap="round"
+              opacity={0.88}
+              transform={`rotate(-90 ${RIGHT_CELL_X} ${CELL_Y_HOLD})`}
+            />
+            <circle
+              cx={RIGHT_CELL_X}
+              cy={CELL_Y_HOLD}
+              r={DAUGHTER_CELL_R + 12}
+              fill="none"
+              stroke={PALETTE.cream}
+              strokeWidth={5}
+              strokeDasharray={rightRingLen}
+              strokeDashoffset={rightRingLen * (1 - rightFocusIn)}
+              strokeLinecap="round"
+              opacity={0.62 * (1 - rightFocusIn * 0.4)}
+              transform={`rotate(-90 ${RIGHT_CELL_X} ${CELL_Y_HOLD})`}
+            />
+          </g>
+        ) : null}
+
+        {/* Left cell: Pinching membrane -> fades cleanly into two GameteOrbs */}
+        {!leftOrbsShown || leftOrbOp < 0.99 ? (
+          <g opacity={leftOrbsShown ? 1 - leftOrbOp : 1}>
+            <PinchingMembrane
+              cx={LEFT_CELL_X}
+              cy={lerp(CELL_Y_HOLD, (PAIR_UPPER_Y + PAIR_LOWER_Y) / 2, leftPinchP)}
+              halfSep={(PAIR_LOWER_Y - PAIR_UPPER_Y) / 2}
+              r={lerp(DAUGHTER_CELL_R, orbR, leftPinchP)}
+              pinch={leftPinchP}
+              splitAxis="y"
+            />
+          </g>
+        ) : null}
+
+        {/* Right cell: Pinching membrane -> fades cleanly into two blank GameteOrbs */}
+        {!rightOrbsShown || rightOrbOp < 0.99 ? (
+          <g opacity={rightOrbsShown ? 1 - rightOrbOp : 1}>
+            <PinchingMembrane
+              cx={RIGHT_CELL_X}
+              cy={lerp(CELL_Y_HOLD, (PAIR_UPPER_Y + PAIR_LOWER_Y) / 2, rightPinchP)}
+              halfSep={(PAIR_LOWER_Y - PAIR_UPPER_Y) / 2}
+              r={lerp(DAUGHTER_CELL_R, orbR, rightPinchP)}
+              pinch={rightPinchP}
+              splitAxis="y"
+            />
+            {emptyPulse > 0.01 ? (
+              <circle
+                cx={RIGHT_CELL_X}
+                cy={CELL_Y_HOLD}
+                r={DAUGHTER_CELL_R - 45 + (1 - emptyPulse) * 28}
+                fill="none"
+                stroke={PALETTE.terracotta}
+                strokeWidth={3.5}
+                strokeDasharray="10 8"
+                opacity={emptyPulse * 0.65}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Quiet faint grey rods of other chromosomes stay in both cells, fading smoothly as gamete orbs close */}
+        {!leftOrbsShown ? (
+          <OtherChromosomes
+            cx={LEFT_CELL_X}
+            cy={CELL_Y_HOLD}
+            opacity={0.36 * (1 - easeInOut(ramp(leftPinchP, 0.5, 0.3)))}
+            splitSpreadY={leftPinchP * 18}
+          />
+        ) : null}
+        {!rightOrbsShown ? (
+          <OtherChromosomes
+            cx={RIGHT_CELL_X}
+            cy={CELL_Y_HOLD}
+            opacity={0.36 * (1 - easeInOut(ramp(rightPinchP, 0.5, 0.3)))}
+            splitSpreadY={rightPinchP * 18}
+          />
+        ) : null}
+
+        {/* Vertical spindle silhouettes & active pulling fibers (LEFT cell only!) */}
+        {!leftOrbsShown ? (
+          <g opacity={1 - easeInOut(ramp(leftPinchP, 0.5, 0.3))}>
+            <SpindleSilhouette cx={LEFT_CELL_X} cy={CELL_Y_HOLD} halfSpan={168} spread={115} orientation="vertical" surface="cream" opacity={0.6} poleRadius={6} />
+            <PullingFiber px={LEFT_CELL_X} py={CELL_Y_HOLD - 168} tx={upBlueX} ty={upBlueY} surface="cream" opacity={0.82} />
+            <PullingFiber px={LEFT_CELL_X} py={CELL_Y_HOLD - 168} tx={upGoldX} ty={upGoldY} surface="cream" opacity={0.82} />
+            <PullingFiber px={LEFT_CELL_X} py={CELL_Y_HOLD + 168} tx={dnBlueX} ty={dnBlueY} surface="cream" opacity={0.82} />
+            <PullingFiber px={LEFT_CELL_X} py={CELL_Y_HOLD + 168} tx={dnGoldX} ty={dnGoldY} surface="cream" opacity={0.82} />
+          </g>
+        ) : null}
+
+        {/* Right cell faint spindle silhouette ONLY (NO pulling fibers!) */}
+        {!rightOrbsShown ? (
+          <g opacity={1 - easeInOut(ramp(rightPinchP, 0.5, 0.3))}>
+            <SpindleSilhouette cx={RIGHT_CELL_X} cy={CELL_Y_HOLD} halfSpan={168} spread={95} orientation="vertical" surface="cream" opacity={0.5} poleRadius={5} />
+          </g>
+        ) : null}
+
+        {/* Blocked homolog-split barrier inside left cell: "cannot separate homologs" */}
+        {noSepLine > 0.01 ? (
+          <g opacity={noSepLine}>
+            <rect
+              x={LEFT_CELL_X - 22}
+              y={CELL_Y_HOLD - 144}
+              width={44}
+              height={288}
+              rx={22}
+              fill={PALETTE.terracotta}
+              opacity={0.26}
+            />
+            <line
+              x1={LEFT_CELL_X}
+              y1={CELL_Y_HOLD - 134}
+              x2={LEFT_CELL_X}
+              y2={CELL_Y_HOLD + 134}
+              stroke={PALETTE.terracotta}
+              strokeWidth={6}
+              strokeDasharray="12 8"
+              strokeLinecap="round"
+            />
+            <circle
+              cx={LEFT_CELL_X}
+              cy={CELL_Y_HOLD}
+              r={34}
+              fill={PALETTE.cream}
+              stroke={PALETTE.terracotta}
+              strokeWidth={5.5}
+            />
+            <g stroke={PALETTE.terracotta} strokeWidth={7} strokeLinecap="round">
+              <line x1={LEFT_CELL_X - 16} y1={CELL_Y_HOLD - 16} x2={LEFT_CELL_X + 16} y2={CELL_Y_HOLD + 16} />
+              <line x1={LEFT_CELL_X + 16} y1={CELL_Y_HOLD - 16} x2={LEFT_CELL_X - 16} y2={CELL_Y_HOLD + 16} />
+            </g>
+          </g>
+        ) : null}
+
+        {/* Clean empty-center ring cue inside right cell on "replace a missing one" (no red wash or slashed ghost-rod icon) */}
+        {rightFocus > 0.01 && !rightOrbsShown ? (
+          <circle
+            cx={RIGHT_CELL_X}
+            cy={CELL_Y_HOLD}
+            r={lerp(108, 134, rightFocusIn)}
+            fill="none"
+            stroke={PALETTE.terracotta}
+            strokeWidth={4.5}
+            strokeDasharray="12 10"
+            strokeLinecap="round"
+            opacity={rightFocus * 0.58}
+          />
+        ) : null}
+
+        {/* Moving free chromatids before left orbs close */}
+        {!leftOrbsShown ? (
+          <g>
+            <Chromatid x={upBlueX} y={upBlueY} length={len} width={wid} waistLen={wLen} waistW={wW} ink={ink} angle={90} color="blue" />
+            <Chromatid x={upGoldX} y={upGoldY} length={len} width={wid} waistLen={wLen} waistW={wW} ink={ink} angle={90} color="gold" />
+            <Chromatid x={dnBlueX} y={dnBlueY} length={len} width={wid} waistLen={wLen} waistW={wW} ink={ink} angle={90} color="blue" />
+            <Chromatid x={dnGoldX} y={dnGoldY} length={len} width={wid} waistLen={wLen} waistW={wW} ink={ink} angle={90} color="gold" />
+          </g>
+        ) : null}
+
+        {/* Faint persistent outer rings around separating pairs */}
+        <PersistentOuterRing
+          x1={orbPos[0].x}
+          y1={orbPos[0].y}
+          x2={orbPos[1].x}
+          y2={orbPos[1].y}
+          orbRadius={orbR}
+          opacity={outerRingOp * leftOrbOp}
+        />
+        <PersistentOuterRing
+          x1={orbPos[2].x}
+          y1={orbPos[2].y}
+          x2={orbPos[3].x}
+          y2={orbPos[3].y}
+          orbRadius={orbR}
+          opacity={outerRingOp * rightOrbOp}
+        />
+
+        {/* Finished orbs: left pair [B,G],[B,G] solid terracotta */}
+        {leftOrbsShown
+          ? [0, 1].map((i) => (
+              <GameteOrb
+                key={`s07-orb-${i}`}
+                cx={orbPos[i].x}
+                cy={orbPos[i].y}
+                size={orbSize}
+                href={tinyCell}
+                ring={ringForCount(finalOrbs[i].length)}
+                opacity={leftOrbOp}
+              >
+                <OrbChromatids chroms={finalOrbs[i]} countedId={`s07-orb-${i}`} sizeTier="orb" />
+              </GameteOrb>
+            ))
+          : null}
+
+        {/* Finished orbs: right pair [],[] dashed terracotta */}
+        {rightOrbsShown
+          ? [2, 3].map((i) => (
+              <GameteOrb
+                key={`s07-orb-${i}`}
+                cx={orbPos[i].x}
+                cy={orbPos[i].y}
+                size={orbSize}
+                href={tinyCell}
+                ring={ringForCount(finalOrbs[i].length)}
+                opacity={rightOrbOp}
+              >
+                <OrbChromatids chroms={finalOrbs[i]} countedId={`s07-orb-${i}`} sizeTier="orb" />
+              </GameteOrb>
+            ))
+          : null}
+
+        {/* Faint lineage brackets under slots 1-2 and 3-4 */}
+        {bracketOp > 0.01 ? (
+          <>
+            <LineageBracket x1={SLOT_X[0] - 80} x2={SLOT_X[1] + 80} y={668} opacity={bracketOp} />
+            <LineageBracket x1={SLOT_X[2] - 80} x2={SLOT_X[3] + 80} y={668} opacity={bracketOp} />
+          </>
+        ) : null}
+      </SvgStage>
+
+      {/* Choice cards reveal then fade away */}
+      <ChoiceCards winnerHighlight={winnerHi} opacity={cardsOp} />
+
+      {/* Count pills fade in IN PLACE in voice order: left 2,2 then right 0,0 (clear of orb rims across unfold) */}
+      {leftOrbsShown ? (
+        <>
+          <CountPill count={2} counterName="s07-orb-0" x={pillPos[0].x} y={pillPos[0].y} ring="wrong-two" opacity={leftPillOp * pillKeep} />
+          <CountPill count={2} counterName="s07-orb-1" x={pillPos[1].x} y={pillPos[1].y} ring="wrong-two" opacity={leftPillOp * pillKeep} />
+        </>
+      ) : null}
+      {rightOrbsShown ? (
+        <>
+          <CountPill count={0} counterName="s07-orb-2" x={pillPos[2].x} y={pillPos[2].y} ring="wrong-zero" opacity={rightPillOp * pillKeep} />
+          <CountPill count={0} counterName="s07-orb-3" x={pillPos[3].x} y={pillPos[3].y} ring="wrong-zero" opacity={rightPillOp * pillKeep} />
+        </>
+      ) : null}
+
+      {/* Summary labels */}
+      <StageLabel
+        text="2, 2, 0, 0"
+        x={960}
+        y={758}
+        color={PALETTE.cream}
+        size={48}
+        weight={700}
+        opacity={summaryOp}
+        fixedNumberReason="summary pattern of meiosis I error row"
+      />
+      <StageLabel
+        text="4 of 4 wrong"
+        x={960}
+        y={836}
+        color={PALETTE.cream}
+        size={46}
+        weight={700}
+        opacity={summaryOp}
+        fixedNumberReason="summary count of wrong gametes"
+      />
+    </Stage>
+  );
+};
+
+// =============================================================================
+// s08 — Exact inverse rewind to single starting cell, then Normal Meiosis I
+// =============================================================================
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const plumBg = mediaSrc("plum-ground.jpg")!;
+  const tinyCell = mediaSrc("tiny-cell.png")!;
+
+  const tRewind = at("rewind to the same cell");
+  const tNormally = at("run normally");
+  const tBlueLeft = at("blue goes left");
+  const tGoldRight = at("gold goes right");
+
+  // Phase 1: exact inverse glide back along UNFOLD_PATHS (zero rotation!)
+  const invP = easeInOut(ramp(frame, tRewind, 48));
+  const mergeP = easeInOut(ramp(frame, tRewind + 42, 40)); // pairs reopen -> merge into single starting cell
+  const rotBackP = easeInOut(ramp(frame, tRewind + 64, 28)); // 90 deg -> 0 deg upright
+
+  // Phase 2: Normal Meiosis I — blue goes left, gold goes right, membrane stretches & pinches with them
+  const m1P = easeInOut(ramp(frame, tBlueLeft - 2, 56));
+  const pinchP = easeInOut(ramp(frame, tBlueLeft - 2, 68));
+
+  const opRewind = fadeWindow(frame, tRewind, tBlueLeft - 14, 10, 8);
+  const opNormal = easeOut(ramp(frame, tBlueLeft + 4, 12));
+
+  const orbSize = ORB_SIZE.unfold;
+  const orbR = orbSize / 2;
+
+  const finalOrbs: ChromColor[][] = [["blue", "gold"], ["blue", "gold"], [], []];
+  assertConservation(finalOrbs, "s08");
+
+  // Exact reverse of s07's linear unfold paths
+  const orbPos = UNFOLD_PATHS.map((p) => ({
+    x: lerp(p.to.x, p.from.x, invP),
+    y: lerp(p.to.y, p.from.y, invP),
+  }));
+
+  const showingOrbs = mergeP < 0.3;
+  const orbOp = 1 - easeInOut(ramp(mergeP, 0.12, 0.22));
+  const m1Active = frame >= tNormally + 10;
+
+  // Cell positions during merge (2 vertical pairs -> 2 daughter cells -> 1 starting cell)
+  const twoCellMerge = easeInOut(ramp(mergeP, 0.28, 0.72));
+  const halfSepX = m1Active
+    ? lerp(0, (RIGHT_CELL_X - LEFT_CELL_X) / 2, pinchP)
+    : lerp((RIGHT_CELL_X - LEFT_CELL_X) / 2, 0, twoCellMerge);
+
+  // Chromatid positions during normal starting cell & M1 split
+  const bluePairX = m1Active ? lerp(885, LEFT_CELL_X, m1P) : lerp(LEFT_CELL_X, 885, twoCellMerge);
+  const goldPairX = m1Active ? lerp(1035, RIGHT_CELL_X, m1P) : lerp(RIGHT_CELL_X, 1035, twoCellMerge);
+  const chromAngle = m1Active ? 0 : lerp(90, 0, rotBackP);
+  const spec = CHROM_SIZE.medium;
+  const len = lerp(CHROM_SIZE.orb.length, spec.length, twoCellMerge);
+  const wid = lerp(CHROM_SIZE.orb.width, spec.width, twoCellMerge);
+  const wLen = lerp(CHROM_SIZE.orb.waistLen, spec.waistLen, twoCellMerge);
+  const wW = lerp(CHROM_SIZE.orb.waistW, spec.waistW, twoCellMerge);
+  const ink = lerp(CHROM_SIZE.orb.ink, spec.ink, twoCellMerge);
+
+  // Lighting shifts from warm rewind tint to clear neutral normal M-I
+  const bgFilter = frame < tBlueLeft - 6 ? GRADE.rewind : GRADE.normal;
+
+  return (
+    <Stage>
+      <PlateBackground src={plumBg} filter={bgFilter} />
+      <SvgStage>
+        {/* Reopening/merging membrane during rewind, then vertical pinch during Normal Meiosis I */}
+        {mergeP > 0.08 ? (
+          <PinchingMembrane
+            cx={960}
+            cy={CELL_Y_HOLD}
+            halfSep={halfSepX}
+            r={DAUGHTER_CELL_R}
+            pinch={m1Active ? pinchP : 1 - twoCellMerge}
+            splitAxis="x"
+            opacity={easeOut(ramp(mergeP, 0.08, 0.25))}
+          />
+        ) : null}
+
+        {/* Quiet faint grey rods of other chromosomes fade back in as cells reopen and move into both daughters */}
+        {mergeP > 0.28 ? (
+          <g>
+            <OtherChromosomes
+              cx={960 - halfSepX}
+              cy={CELL_Y_HOLD}
+              opacity={easeOut(ramp(mergeP, 0.28, 0.35)) * 0.36}
+            />
+            <OtherChromosomes
+              cx={960 + halfSepX}
+              cy={CELL_Y_HOLD}
+              opacity={easeOut(ramp(mergeP, 0.28, 0.35)) * 0.36}
+            />
+          </g>
+        ) : null}
+
+        {/* Spindle silhouette & pulling fibers during Normal Meiosis I */}
+        {m1Active ? (
+          <g opacity={easeOut(ramp(frame, tBlueLeft - 10, 18))}>
+            <SpindleSilhouette cx={960} cy={CELL_Y_HOLD} halfSpan={lerp(195, 490, m1P)} spread={130} orientation="horizontal" surface="cream" opacity={0.55} poleRadius={6.5} />
+            <PullingFiber px={960 - lerp(195, 490, m1P)} py={CELL_Y_HOLD} tx={bluePairX} ty={CELL_Y_HOLD} surface="cream" opacity={0.85} />
+            <PullingFiber px={960 + lerp(195, 490, m1P)} py={CELL_Y_HOLD} tx={goldPairX} ty={CELL_Y_HOLD} surface="cream" opacity={0.85} />
+          </g>
+        ) : null}
+
+        {/* Rewinding orbs along EXACT inverse paths */}
+        {showingOrbs ? (
+          <>
+            <PersistentOuterRing x1={orbPos[0].x} y1={orbPos[0].y} x2={orbPos[1].x} y2={orbPos[1].y} orbRadius={orbR} opacity={0.85 * orbOp} />
+            <PersistentOuterRing x1={orbPos[2].x} y1={orbPos[2].y} x2={orbPos[3].x} y2={orbPos[3].y} orbRadius={orbR} opacity={0.85 * orbOp} />
+            {finalOrbs.map((chroms, i) => (
+              <GameteOrb
+                key={`s08-orb-${i}`}
+                cx={orbPos[i].x}
+                cy={orbPos[i].y}
+                size={orbSize}
+                href={tinyCell}
+                ring={ringForCount(chroms.length)}
+                opacity={orbOp}
+              >
+                <OrbChromatids chroms={chroms} countedId={`s08-orb-${i}`} sizeTier="orb" />
+              </GameteOrb>
+            ))}
+          </>
+        ) : null}
+
+        {/* Reassembled upright blue & gold doubled homologs in starting cell, then splitting cleanly left/right */}
+        {!showingOrbs ? (
+          <g>
+            <HomologPair
+              x={bluePairX}
+              y={CELL_Y_HOLD}
+              length={len}
+              width={wid}
+              waistLen={wLen}
+              waistW={wW}
+              ink={ink}
+              angle={chromAngle}
+              color="blue"
+            />
+            <HomologPair
+              x={goldPairX}
+              y={CELL_Y_HOLD}
+              length={len}
+              width={wid}
+              waistLen={wLen}
+              waistW={wW}
+              ink={ink}
+              angle={chromAngle}
+              color="gold"
+            />
+          </g>
+        ) : null}
+      </SvgStage>
+
+      <StageLabel text="Rewind" x={960} y={135} color={PALETTE.cream} size={48} weight={700} opacity={opRewind} />
+      <StageLabel text="Normal Meiosis I" x={960} y={135} color={PALETTE.cream} size={48} weight={700} opacity={opNormal} />
+    </Stage>
+  );
+};
+
+// =============================================================================
+// s09 — Both cells undergo M-II in same shot; blue sisters both move up (left);
+//       right cell gold separation dimmed briefly then restored to 100%
+// =============================================================================
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const plumBg = mediaSrc("plum-ground.jpg")!;
+  assertConservation([["blue", "blue"], ["gold", "gold"]], "s09");
+
+  const tNdj = at("non-disjunction strikes");
+  const tBothBlue = at("both blue sisters");
+  const tUpper = at("upper side");
+  const tRightCell = at("in the right cell");
+  const tGoldSplit = at("gold sisters still split");
+
+  // Rotate both doubled homologs 90 deg sideways
+  const rotP = easeInOut(ramp(frame, 10, 42));
+  const spindleP = easeOut(ramp(frame, tNdj, 24));
+
+  // Both branches undergo meiosis II in the same shot!
+  // Blue sisters move side by side upward toward PAIR_UPPER_Y (no waist flash, no sealed join!)
+  const blueMoveP = easeInOut(ramp(frame, tBothBlue - 6, Math.max(48, tUpper + 28 - (tBothBlue - 6))));
+  // Gold sisters begin moving slightly concurrently, finish cleanly when right cell restores to 100%
+  const goldMoveP = easeInOut(ramp(frame, tBothBlue + 12, Math.max(60, tGoldSplit + 18 - (tBothBlue + 12))));
+
+  // Dim right cell slightly while highlighting blue movement, then restore to 100%
+  const dimDown = easeInOut(ramp(frame, tBothBlue - 14, 18));
+  const restoreUp = easeInOut(ramp(frame, tRightCell - 6, 20));
+  const rightCellOp = lerp(1.0, 0.58, dimDown * (1 - restoreUp));
+
+  const opLeftLabel = easeOut(ramp(frame, tNdj + 6, 14));
+  const opRightLabel = easeOut(ramp(frame, tRightCell, 14));
+
+  const spec = CHROM_SIZE.medium;
+  const blueLen = lerp(spec.length, CHROM_SIZE.orb.length, blueMoveP * 0.65);
+  const blueWid = lerp(spec.width, CHROM_SIZE.orb.width, blueMoveP * 0.65);
+  const goldLen = lerp(spec.length, CHROM_SIZE.orb.length, goldMoveP * 0.65);
+  const goldWid = lerp(spec.width, CHROM_SIZE.orb.width, goldMoveP * 0.65);
+
+  // Two intact blue rods move side by side upward (separate waists, visible gap!)
+  const blue1Y = lerp(CELL_Y_HOLD - spec.width * 0.54, PAIR_UPPER_Y - 22, blueMoveP);
+  const blue2Y = lerp(CELL_Y_HOLD + spec.width * 0.54, PAIR_UPPER_Y + 22, blueMoveP);
+
+  // Two intact gold rods split cleanly to opposite poles
+  const gold1Y = lerp(CELL_Y_HOLD - spec.width * 0.54, PAIR_UPPER_Y, goldMoveP);
+  const gold2Y = lerp(CELL_Y_HOLD + spec.width * 0.54, PAIR_LOWER_Y, goldMoveP);
+
+  const angle = rotP * 90;
+
+  return (
+    <Stage>
+      <PlateBackground src={plumBg} filter={GRADE.plumHold} />
+      <SvgStage>
+        {/* LEFT cell: [B, B] */}
+        <DaughterCellCircle cx={LEFT_CELL_X} cy={CELL_Y_HOLD} r={DAUGHTER_CELL_R} />
+        <OtherChromosomes cx={LEFT_CELL_X} cy={CELL_Y_HOLD} opacity={0.36} />
+        <SpindleSilhouette
+          cx={LEFT_CELL_X}
+          cy={CELL_Y_HOLD}
+          halfSpan={168}
+          spread={115}
+          orientation="vertical"
+          surface="cream"
+          opacity={spindleP * 0.65}
+          poleRadius={6}
+        />
+        {spindleP > 0.05 ? (
+          <g opacity={spindleP * 0.85}>
+            {/* Pulling fibers connect upper pole directly to both blue waists (cause unstated, no broken fibers) */}
+            <PullingFiber px={LEFT_CELL_X} py={CELL_Y_HOLD - 168} tx={LEFT_CELL_X} ty={blue1Y} surface="cream" />
+            <PullingFiber px={LEFT_CELL_X} py={CELL_Y_HOLD - 168} tx={LEFT_CELL_X} ty={blue2Y} surface="cream" />
+          </g>
+        ) : null}
+        {rotP < 0.99 ? (
+          <HomologPair
+            x={LEFT_CELL_X}
+            y={CELL_Y_HOLD}
+            length={spec.length}
+            width={spec.width}
+            waistLen={spec.waistLen}
+            waistW={spec.waistW}
+            ink={spec.ink}
+            angle={angle}
+            color="blue"
+          />
+        ) : (
+          <>
+            <Chromatid x={LEFT_CELL_X} y={blue1Y} length={blueLen} width={blueWid} ink={1.55} angle={90} color="blue" />
+            <Chromatid x={LEFT_CELL_X} y={blue2Y} length={blueLen} width={blueWid} ink={1.55} angle={90} color="blue" />
+          </>
+        )}
+
+        {/* RIGHT cell: [G, G] — dimmed slightly during left narration, restored to 100% */}
+        <g opacity={rightCellOp}>
+          <DaughterCellCircle cx={RIGHT_CELL_X} cy={CELL_Y_HOLD} r={DAUGHTER_CELL_R} />
+          <OtherChromosomes cx={RIGHT_CELL_X} cy={CELL_Y_HOLD} opacity={0.36} />
+          <SpindleSilhouette
+            cx={RIGHT_CELL_X}
+            cy={CELL_Y_HOLD}
+            halfSpan={168}
+            spread={115}
+            orientation="vertical"
+            surface="cream"
+            opacity={spindleP * 0.65}
+            poleRadius={6}
+          />
+          {spindleP > 0.05 ? (
+            <g opacity={spindleP * 0.85}>
+              <PullingFiber px={RIGHT_CELL_X} py={CELL_Y_HOLD - 168} tx={RIGHT_CELL_X} ty={gold1Y} surface="cream" />
+              <PullingFiber px={RIGHT_CELL_X} py={CELL_Y_HOLD + 168} tx={RIGHT_CELL_X} ty={gold2Y} surface="cream" />
+            </g>
+          ) : null}
+          {rotP < 0.99 ? (
+            <HomologPair
+              x={RIGHT_CELL_X}
+              y={CELL_Y_HOLD}
+              length={spec.length}
+              width={spec.width}
+              waistLen={spec.waistLen}
+              waistW={spec.waistW}
+              ink={spec.ink}
+              angle={angle}
+              color="gold"
+            />
+          ) : (
+            <>
+              <Chromatid x={RIGHT_CELL_X} y={gold1Y} length={goldLen} width={goldWid} ink={1.55} angle={90} color="gold" />
+              <Chromatid x={RIGHT_CELL_X} y={gold2Y} length={goldLen} width={goldWid} ink={1.55} angle={90} color="gold" />
+            </>
+          )}
+        </g>
+      </SvgStage>
+
+      <StageLabel text="Meiosis II error (left)" x={LEFT_CELL_X} y={715} color={PALETTE.cream} size={46} weight={700} opacity={opLeftLabel} />
+      <StageLabel text="Normal split (right)" x={RIGHT_CELL_X} y={715} color={PALETTE.cream} size={46} weight={700} opacity={opRightLabel} />
+    </Stage>
+  );
+};
+
+// =============================================================================
+// s10 — Pinch horizontally into orbs (both blues already inside upper-left orb),
+//       voice-ordered pills: right 1,1 then left 2,0; straight crossing-free glide
+// =============================================================================
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const plumBg = mediaSrc("plum-ground.jpg")!;
+  const tinyCell = mediaSrc("tiny-cell.png")!;
+
+  const tRightMakes = at("right cell still makes");
+  const tEachGold = at("each with one gold copy");
+  const tBlueGo = at("blue sisters go");
+  const tTwoCopies = at("product gets two copies");
+  const tNone = at("other gets none");
+  const tWrong = at("are wrong");
+
+  // Independent horizontal pinches timed cleanly together in continuous motion (no stalled oval on the left!)
+  const rightPinchP = easeInOut(ramp(frame, 8, 86));
+  const leftPinchP = easeInOut(ramp(frame, 28, 96));
+
+  const rightOrbShown = rightPinchP > 0.68;
+  const leftOrbShown = leftPinchP > 0.68;
+  const rightOrbOp = easeOut(ramp(rightPinchP, 0.65, 0.25));
+  const leftOrbOp = easeOut(ramp(leftPinchP, 0.65, 0.25));
+
+  // Subtle independent-division midline rule between the two cells
+  const indepRuleOp = easeOut(ramp(frame, 20, 26)) * (1 - easeInOut(ramp(frame, tNone + 2, 16)));
+
+  // Voice-ordered pills IN PLACE: right 1,1 first -> left 2 -> left 0
+  const rightPillOp = easeOut(ramp(frame, tRightMakes + 10, 14));
+  const left2PillOp = easeOut(ramp(frame, tTwoCopies - 10, 14));
+  const left0PillOp = easeOut(ramp(frame, tNone - 10, 12));
+
+  const goldPulse = smoothPulse(frame, tEachGold, 36);
+  const goldFocus = easeOut(ramp(frame, tEachGold - 6, 18)) * (1 - easeInOut(ramp(frame, tBlueGo + 6, 20)));
+  const bluePulse = smoothPulse(frame, tBlueGo, 38);
+  const left2Pop = smoothPulse(frame, tTwoCopies - 6, 26);
+  const left2Focus = easeOut(ramp(frame, tBlueGo - 4, 16)) * (1 - easeInOut(ramp(frame, tNone - 2, 14)));
+  const left0Pop = smoothPulse(frame, tNone - 8, 22);
+  const left0Focus = easeOut(ramp(frame, tNone - 10, 12)) * (1 - easeInOut(ramp(frame, tNone + 14, 14)));
+
+  // Straight crossing-free unfold glide into slots 1-4 (finishes cleanly so "2, 0, 1, 1" & "2 of 4 wrong" hold ~1.6s!)
+  const unfoldP = easeInOut(ramp(frame, tNone + 4, 30));
+  const outerRingOp = easeOut(ramp(frame, 60, 18)) * (1 - easeInOut(ramp(frame, tNone + 28, 14)));
+  const bracketOp = easeOut(ramp(frame, tNone + 24, 12));
+  const summaryOp = easeOut(ramp(frame, tNone + 30, 12));
+
+  // Fade pills cleanly out during mid-glide and back in below landed orbs (prevents 2 & 1 from touching orb rims)
+  const sidePillKeep = 1 - easeInOut(ramp(unfoldP, 0, 0.25));
+  const rowPillKeep = easeOut(ramp(unfoldP, 0.72, 0.28));
+  const pillKeep = Math.max(sidePillKeep, rowPillKeep);
+  const pillLanded = unfoldP >= 0.5;
+
+  const orbSize = ORB_SIZE.unfold;
+  const orbR = orbSize / 2;
+
+  const orbPos = UNFOLD_PATHS.map((p) => ({
+    x: lerp(p.from.x, p.to.x, unfoldP),
+    y: lerp(p.from.y, p.to.y, unfoldP),
+  }));
+
+  const pillPos = pillLanded
+    ? [
+        { x: SLOT_X[0], y: UNFOLD_ROW_Y + 158 },
+        { x: SLOT_X[1], y: UNFOLD_ROW_Y + 158 },
+        { x: SLOT_X[2], y: UNFOLD_ROW_Y + 158 },
+        { x: SLOT_X[3], y: UNFOLD_ROW_Y + 158 },
+      ]
+    : [
+        { x: LEFT_CELL_X + 174, y: PAIR_UPPER_Y },
+        { x: LEFT_CELL_X + 174, y: PAIR_LOWER_Y },
+        { x: RIGHT_CELL_X - 174, y: PAIR_UPPER_Y },
+        { x: RIGHT_CELL_X - 174, y: PAIR_LOWER_Y },
+      ];
+
+  const finalOrbs: ChromColor[][] = [["blue", "blue"], [], ["gold"], ["gold"]];
+  assertConservation(finalOrbs, "s10");
+
+  const leftChromLen = lerp(122, CHROM_SIZE.orb.length, Math.min(1, leftPinchP * 1.3));
+  const leftChromWid = lerp(21.5, CHROM_SIZE.orb.width, Math.min(1, leftPinchP * 1.3));
+  const rightChromLen = lerp(122, CHROM_SIZE.orb.length, Math.min(1, rightPinchP * 1.3));
+  const rightChromWid = lerp(21.5, CHROM_SIZE.orb.width, Math.min(1, rightPinchP * 1.3));
+
+  return (
+    <Stage>
+      <PlateBackground src={plumBg} filter={GRADE.reveal} />
+      <SvgStage>
+        {/* Subtle vertical divider marking independent division of the two cells */}
+        {indepRuleOp > 0.01 ? (
+          <line
+            x1={960}
+            y1={145}
+            x2={960}
+            y2={lerp(145, 695, indepRuleOp)}
+            stroke={PALETTE.cream}
+            strokeWidth={3}
+            strokeDasharray="12 10"
+            opacity={indepRuleOp * 0.42}
+          />
+        ) : null}
+
+        {/* LEFT cell pinching membrane (finishes smoothly on "blue sisters go to same product") */}
+        {!leftOrbShown || leftOrbOp < 0.99 ? (
+          <g opacity={leftOrbShown ? 1 - leftOrbOp : 1}>
+            <PinchingMembrane
+              cx={LEFT_CELL_X}
+              cy={lerp(CELL_Y_HOLD, (PAIR_UPPER_Y + PAIR_LOWER_Y) / 2, leftPinchP)}
+              halfSep={(PAIR_LOWER_Y - PAIR_UPPER_Y) / 2}
+              r={lerp(DAUGHTER_CELL_R, orbR, leftPinchP)}
+              pinch={leftPinchP}
+              splitAxis="y"
+            />
+            {/* Both separate blue rods already in upper half before orb closes */}
+            <Chromatid x={LEFT_CELL_X} y={PAIR_UPPER_Y - 22} length={leftChromLen} width={leftChromWid} ink={1.5} angle={90} color="blue" />
+            <Chromatid x={LEFT_CELL_X} y={PAIR_UPPER_Y + 22} length={leftChromLen} width={leftChromWid} ink={1.5} angle={90} color="blue" />
+          </g>
+        ) : null}
+
+        {/* RIGHT cell pinching membrane (finishes first on "right cell still makes two normal gametes") */}
+        {!rightOrbShown || rightOrbOp < 0.99 ? (
+          <g opacity={rightOrbShown ? 1 - rightOrbOp : 1}>
+            <PinchingMembrane
+              cx={RIGHT_CELL_X}
+              cy={lerp(CELL_Y_HOLD, (PAIR_UPPER_Y + PAIR_LOWER_Y) / 2, rightPinchP)}
+              halfSep={(PAIR_LOWER_Y - PAIR_UPPER_Y) / 2}
+              r={lerp(DAUGHTER_CELL_R, orbR, rightPinchP)}
+              pinch={rightPinchP}
+              splitAxis="y"
+            />
+            <Chromatid x={RIGHT_CELL_X} y={PAIR_UPPER_Y} length={rightChromLen} width={rightChromWid} ink={1.5} angle={90} color="gold" />
+            <Chromatid x={RIGHT_CELL_X} y={PAIR_LOWER_Y} length={rightChromLen} width={rightChromWid} ink={1.5} angle={90} color="gold" />
+          </g>
+        ) : null}
+
+        {/* Faint persistent outer rings */}
+        <PersistentOuterRing x1={orbPos[0].x} y1={orbPos[0].y} x2={orbPos[1].x} y2={orbPos[1].y} orbRadius={orbR} opacity={outerRingOp * leftOrbOp} />
+        <PersistentOuterRing x1={orbPos[2].x} y1={orbPos[2].y} x2={orbPos[3].x} y2={orbPos[3].y} orbRadius={orbR} opacity={outerRingOp * rightOrbOp} />
+
+        {/* Subtle outer focus halos on narration cues */}
+        {goldFocus > 0.01 && rightOrbShown ? (
+          <g fill="none" stroke={PALETTE.sage} strokeWidth={4.5} opacity={goldFocus * 0.78}>
+            <circle cx={orbPos[2].x} cy={orbPos[2].y} r={orbR + 18} />
+            <circle cx={orbPos[3].x} cy={orbPos[3].y} r={orbR + 18} />
+          </g>
+        ) : null}
+        {left2Focus > 0.01 && leftOrbShown ? (
+          <circle cx={orbPos[0].x} cy={orbPos[0].y} r={orbR + 18} fill="none" stroke={PALETTE.terracotta} strokeWidth={4.5} opacity={left2Focus * 0.85} />
+        ) : null}
+        {left0Focus > 0.01 && leftOrbShown ? (
+          <circle cx={orbPos[1].x} cy={orbPos[1].y} r={orbR + 18} fill="none" stroke={PALETTE.terracotta} strokeWidth={4.5} strokeDasharray="12 8" opacity={left0Focus * 0.85} />
+        ) : null}
+
+        {/* Left finished GameteOrbs: [B,B] and [] */}
+        {leftOrbShown
+          ? [0, 1].map((i) => (
+              <GameteOrb
+                key={`s10-orb-${i}`}
+                cx={orbPos[i].x}
+                cy={orbPos[i].y}
+                size={orbSize}
+                href={tinyCell}
+                ring={ringForCount(finalOrbs[i].length)}
+                opacity={leftOrbOp}
+                scale={i === 0 ? 1 + Math.max(left2Pop * 0.06, left2Focus * 0.05) : 1 + Math.max(left0Pop * 0.05, left0Focus * 0.04)}
+              >
+                <OrbChromatids
+                  chroms={finalOrbs[i]}
+                  countedId={`s10-orb-${i}`}
+                  sizeTier="orb"
+                  pulses={i === 0 ? [bluePulse, bluePulse] : undefined}
+                />
+              </GameteOrb>
+            ))
+          : null}
+
+        {/* Right finished GameteOrbs: [G] and [G] */}
+        {rightOrbShown
+          ? [2, 3].map((i) => (
+              <GameteOrb
+                key={`s10-orb-${i}`}
+                cx={orbPos[i].x}
+                cy={orbPos[i].y}
+                size={orbSize}
+                href={tinyCell}
+                ring={ringForCount(finalOrbs[i].length)}
+                opacity={rightOrbOp}
+                scale={1 + goldFocus * 0.06}
+              >
+                <OrbChromatids
+                  chroms={finalOrbs[i]}
+                  countedId={`s10-orb-${i}`}
+                  sizeTier="orb"
+                  pulses={[goldPulse]}
+                />
+              </GameteOrb>
+            ))
+          : null}
+
+        {/* Faint lineage brackets under slots 1-2 and 3-4 */}
+        {bracketOp > 0.01 ? (
+          <>
+            <LineageBracket x1={SLOT_X[0] - 80} x2={SLOT_X[1] + 80} y={668} opacity={bracketOp} />
+            <LineageBracket x1={SLOT_X[2] - 80} x2={SLOT_X[3] + 80} y={668} opacity={bracketOp} />
+          </>
+        ) : null}
+      </SvgStage>
+
+      {/* Voice-ordered count pills IN PLACE: right 1,1 first, then left 2,0 (clear of orb rims during unfold) */}
+      {rightOrbShown ? (
+        <>
+          <CountPill count={1} counterName="s10-orb-2" x={pillPos[2].x} y={pillPos[2].y} ring="normal" opacity={rightPillOp * pillKeep} />
+          <CountPill count={1} counterName="s10-orb-3" x={pillPos[3].x} y={pillPos[3].y} ring="normal" opacity={rightPillOp * pillKeep} />
+        </>
+      ) : null}
+      {leftOrbShown ? (
+        <>
+          <CountPill count={2} counterName="s10-orb-0" x={pillPos[0].x} y={pillPos[0].y} ring="wrong-two" opacity={left2PillOp * pillKeep} />
+          <CountPill count={0} counterName="s10-orb-1" x={pillPos[1].x} y={pillPos[1].y} ring="wrong-zero" opacity={left0PillOp * pillKeep} />
+        </>
+      ) : null}
+
+      <StageLabel
+        text="2, 0, 1, 1"
+        x={960}
+        y={758}
+        color={PALETTE.cream}
+        size={48}
+        weight={700}
+        opacity={summaryOp}
+        fixedNumberReason="summary pattern of meiosis II error row"
+      />
+      <StageLabel
+        text="2 of 4 wrong"
+        x={960}
+        y={836}
+        color={PALETTE.cream}
+        size={46}
+        weight={700}
+        opacity={summaryOp}
+        fixedNumberReason="summary count of wrong gametes"
+      />
+    </Stage>
+  );
+};
+
+// =============================================================================
+// s11 — Aligned two-row comparison (M-I over M-II left error)
+//       NO origin arcs, NO join bridge!
+// =============================================================================
+const s11: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const plumBg = mediaSrc("plum-ground.jpg")!;
+  const tinyCell = mediaSrc("tiny-cell.png")!;
+
+  const topRow: ChromColor[][] = [["blue", "gold"], ["blue", "gold"], [], []];
+  const botRow: ChromColor[][] = [["blue", "blue"], [], ["gold"], ["gold"]];
+  assertConservation(topRow, "s11-top");
+  assertConservation(botRow, "s11-bot");
+
+  const tM1 = at("meiosis one miss");
+  const tBlue = at("blue and gold");
+  const tM2 = at("meiosis two miss");
+  const tTwoBlues = at("holds two blues");
+
+  // Smooth align glide from s10 ending row position (y=465) down to bottom row (y=675)
+  const alignP = easeInOut(ramp(frame, 4, 44));
+  const topY = lerp(175, 325, alignP);
+  const botY = lerp(UNFOLD_ROW_Y, 675, alignP);
+  const topOp = easeOut(ramp(frame, 4, 24));
+  const orbSz = lerp(ORB_SIZE.unfold, ORB_SIZE.row, alignP);
+
+  // Highlight switches from top row first orb -> bottom row first orb
+  const focusTop = easeOut(ramp(frame, tM1, 16)) * (1 - easeInOut(ramp(frame, tM2 - 6, 16)));
+  const focusBot = easeOut(ramp(frame, tM2, 16));
+  const bracketY = lerp(topY + 114, botY + 114, easeInOut(ramp(frame, tM2 - 6, 20)));
+  const bracketOp = easeOut(ramp(frame, tM1, 14));
+
+  // Top orb: pulse blue THEN gold in turn
+  const topBluePulse = smoothPulse(frame, tBlue - 6, 24);
+  const topGoldPulse = smoothPulse(frame, tBlue + 18, 24);
+
+  // Bottom orb: pulse BOTH separate blue rods TOGETHER (no bridge, no origin arc!)
+  const botBothBluePulse = smoothPulse(frame, tTwoBlues - 4, 34);
+
+  const topLabelOp = fadeWindow(frame, tM1, tM2 - 8, 12, 12);
+  const botLabelOp = easeOut(ramp(frame, tM2 + 2, 12));
+
+  return (
+    <Stage>
+      <PlateBackground src={plumBg} filter={GRADE.compare} />
+      <SvgStage>
+        {/* Top row: M-I miss ([B,G], [B,G], [], []) */}
+        {topRow.map((chroms, i) => (
+          <GameteOrb
+            key={`s11-top-${i}`}
+            cx={SLOT_X[i]}
+            cy={topY}
+            size={orbSz}
+            href={tinyCell}
+            ring={ringForCount(chroms.length)}
+            opacity={topOp}
+            scale={i === 0 ? 1 + focusTop * 0.08 : 1}
+          >
+            <OrbChromatids
+              chroms={chroms}
+              countedId={`s11-top-${i}`}
+              sizeTier="row"
+              pulses={i === 0 ? [topBluePulse, topGoldPulse] : undefined}
+            />
+          </GameteOrb>
+        ))}
+
+        {/* Bottom row: M-II left cell miss ([B,B], [], [G], [G]) */}
+        {botRow.map((chroms, i) => (
+          <GameteOrb
+            key={`s11-bot-${i}`}
+            cx={SLOT_X[i]}
+            cy={botY}
+            size={orbSz}
+            href={tinyCell}
+            ring={ringForCount(chroms.length)}
+            scale={i === 0 ? 1 + focusBot * 0.08 : 1}
+          >
+            <OrbChromatids
+              chroms={chroms}
+              countedId={`s11-bot-${i}`}
+              sizeTier="row"
+              pulses={i === 0 ? [botBothBluePulse, botBothBluePulse] : undefined}
+            />
+          </GameteOrb>
+        ))}
+
+        {/* Crisp ivory highlight bracket moving from top orb 1 down to bottom orb 1 */}
+        {bracketOp > 0.01 ? (
+          <LineageBracket
+            x1={SLOT_X[0] - 108}
+            x2={SLOT_X[0] + 108}
+            y={bracketY}
+            depth={14}
+            color={PALETTE.cream}
+            strokeWidth={3}
+            opacity={bracketOp}
+          />
+        ) : null}
+      </SvgStage>
+
+      {/* Top row count pills */}
+      {topRow.map((chroms, i) => (
+        <CountPill
+          key={`s11-top-pill-${i}`}
+          count={chroms.length}
+          counterName={`s11-top-${i}`}
+          x={SLOT_X[i]}
+          y={topY + 148}
+          ring={ringForCount(chroms.length)}
+          opacity={topOp * (1 - focusTop * (i === 0 ? 0 : 0))}
+        />
+      ))}
+
+      {/* Bottom row count pills */}
+      {botRow.map((chroms, i) => (
+        <CountPill
+          key={`s11-bot-pill-${i}`}
+          count={chroms.length}
+          counterName={`s11-bot-${i}`}
+          x={SLOT_X[i]}
+          y={botY + 148}
+          ring={ringForCount(chroms.length)}
+          opacity={alignP}
+        />
+      ))}
+
+      {/* Top label pair: "Different homologs" aligned directly above highlighted [B,G] orb (slot 1) */}
+      <StageLabel
+        text="Different homologs"
+        x={SLOT_X[0]}
+        y={132}
+        color={PALETTE.cream}
+        size={46}
+        weight={700}
+        opacity={topLabelOp}
+        scrim
+      />
+      <StageLabel
+        text="Meiosis I: 4 wrong"
+        x={1040}
+        y={132}
+        color={PALETTE.cream}
+        size={46}
+        weight={700}
+        opacity={topLabelOp}
+        fixedNumberReason="summary label for meiosis I error row"
+        scrim
+      />
+
+      {/* Bottom label pair */}
+      <StageLabel
+        text="Meiosis II error in one cell: 2 wrong"
+        x={690}
+        y={940}
+        color={PALETTE.cream}
+        size={44}
+        weight={700}
+        opacity={botLabelOp}
+        fixedNumberReason="summary label for meiosis II error row"
+        scrim
+      />
+      <StageLabel
+        text="Same homolog twice"
+        x={1420}
+        y={940}
+        color={PALETTE.cream}
+        size={44}
+        weight={700}
+        opacity={botLabelOp}
+        scrim
+      />
+    </Stage>
+  );
+};
+
+// =============================================================================
+// s12 — Keep BOTH outcome rows on screen (2,2,0,0 over 2,0,1,1; NO 1,1,1,1 row!).
+//       On "leaves four cells ... wrong" ring all 4 cells of 2,2,0,0 one by one;
+//       on "leaves two" ring only the 2 wrong cells of 2,0,1,1 (normal stay sage).
+// =============================================================================
+const s12: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const plumBg = mediaSrc("plum-ground.jpg")!;
+  const tinyCell = mediaSrc("tiny-cell.png")!;
+
+  const m1Row: ChromColor[][] = [["blue", "gold"], ["blue", "gold"], [], []];
+  const m2Row: ChromColor[][] = [["blue", "blue"], [], ["gold"], ["gold"]];
+  assertConservation(m1Row, "s12-m1");
+  assertConservation(m2Row, "s12-m2");
+
+  const tM1Leaves = at("leaves four cells"); // ~f74 ("leaves four cells with the wrong copy number")
+  const tM2Error = at("error in one cell");  // ~f193 ("A meiosis II error in one cell")
+  const tM2Leaves = at("leaves two");        // ~f217 ("leaves two.")
+
+  // Smoothly settle from s11 exact positions (topY=325 -> 310, botY=675 -> 672)
+  const settleP = easeInOut(ramp(frame, 0, 20));
+  const topY = lerp(325, 310, settleP);
+  const botY = lerp(675, 672, settleP);
+  const orbSz = ORB_SIZE.row;
+  const orbR = orbSz / 2;
+  const errRingR = orbR + 18;
+
+  // Sequential solid terracotta error rings on TOP row (2, 2, 0, 0): all four ringed one by one and stay lit
+  const topRingP = [0, 1, 2, 3].map((i) => easeOut(ramp(frame, tM1Leaves + i * 14, 12)));
+  const topRingPop = [0, 1, 2, 3].map((i) => smoothPulse(frame, tM1Leaves + i * 14, 18));
+
+  // Sequential solid terracotta error rings on BOTTOM row (2, 0, 1, 1): ONLY the 2 wrong left cells (normal gold stay sage!)
+  const botRingStart = Math.max(tM2Error + 4, tM2Leaves - 18); // ~f199 -> both finish by f225, held cleanly to f251
+  const botRingP = [
+    easeOut(ramp(frame, botRingStart, 12)),
+    easeOut(ramp(frame, botRingStart + 14, 12)),
+    0,
+    0,
+  ];
+  const botRingPop = [
+    smoothPulse(frame, botRingStart, 18),
+    smoothPulse(frame, botRingStart + 14, 18),
+    0,
+    0,
+  ];
+
+  // Clear emphasis on labels matching voice
+  const topLabelOp = lerp(0.84, 1.0, easeOut(ramp(frame, tM1Leaves - 8, 12)));
+  const botLabelOp = lerp(0.84, 1.0, easeOut(ramp(frame, tM2Error - 10, 12)));
+
+  return (
+    <Stage>
+      <PlateBackground src={plumBg} filter={GRADE.compare} />
+      <SvgStage>
+        {/* Top row: 2, 2, 0, 0 (Meiosis I error: all 4 wrong) */}
+        {m1Row.map((chroms, i) => {
+          const rp = topRingP[i];
+          return (
+            <g key={`s12-top-wrap-${i}`}>
+              {rp > 0.01 ? (
+                <circle
+                  cx={SLOT_X[i]}
+                  cy={topY}
+                  r={errRingR + topRingPop[i] * 5}
+                  fill="none"
+                  stroke="#E06142"
+                  strokeWidth={6.5}
+                  opacity={rp}
+                />
+              ) : null}
+              <GameteOrb
+                cx={SLOT_X[i]}
+                cy={topY}
+                size={orbSz}
+                href={tinyCell}
+                ring={ringForCount(chroms.length)}
+                scale={1 + topRingPop[i] * 0.06}
+              >
+                <OrbChromatids chroms={chroms} countedId={`s12-top-${i}`} sizeTier="row" />
+              </GameteOrb>
+            </g>
+          );
+        })}
+
+        {/* Bottom row: 2, 0, 1, 1 (Meiosis II error in one cell: ONLY left 2 wrong; right 2 stay sage!) */}
+        {m2Row.map((chroms, i) => {
+          const rp = botRingP[i];
+          return (
+            <g key={`s12-bot-wrap-${i}`}>
+              {rp > 0.01 ? (
+                <circle
+                  cx={SLOT_X[i]}
+                  cy={botY}
+                  r={errRingR + botRingPop[i] * 5}
+                  fill="none"
+                  stroke="#E06142"
+                  strokeWidth={6.5}
+                  opacity={rp}
+                />
+              ) : null}
+              <GameteOrb
+                cx={SLOT_X[i]}
+                cy={botY}
+                size={orbSz}
+                href={tinyCell}
+                ring={ringForCount(chroms.length)}
+                scale={1 + botRingPop[i] * 0.06}
+              >
+                <OrbChromatids chroms={chroms} countedId={`s12-bot-${i}`} sizeTier="row" />
+              </GameteOrb>
+            </g>
+          );
+        })}
+      </SvgStage>
+
+      {/* Top row count pills */}
+      {m1Row.map((chroms, i) => (
+        <CountPill
+          key={`s12-top-pill-${i}`}
+          count={chroms.length}
+          counterName={`s12-top-${i}`}
+          x={SLOT_X[i]}
+          y={topY + 154}
+          ring={ringForCount(chroms.length)}
+        />
+      ))}
+
+      {/* Bottom row count pills */}
+      {m2Row.map((chroms, i) => (
+        <CountPill
+          key={`s12-bot-pill-${i}`}
+          count={chroms.length}
+          counterName={`s12-bot-${i}`}
+          x={SLOT_X[i]}
+          y={botY + 154}
+          ring={ringForCount(chroms.length)}
+        />
+      ))}
+
+      {/* Top row labels (matching s11 / s07 wording) */}
+      <StageLabel
+        text="Meiosis I: 4 wrong"
+        x={700}
+        y={132}
+        color={PALETTE.cream}
+        size={46}
+        weight={700}
+        opacity={topLabelOp}
+        fixedNumberReason="summary label for meiosis I error row"
+        scrim
+      />
+      <StageLabel
+        text="2, 2, 0, 0"
+        x={1280}
+        y={132}
+        color={PALETTE.cream}
+        size={46}
+        weight={700}
+        opacity={topLabelOp}
+        fixedNumberReason="summary pattern of meiosis I error row"
+        scrim
+      />
+
+      {/* Bottom row labels (matching s11 / s10 wording) */}
+      <StageLabel
+        text="Meiosis II error in one cell: 2 wrong"
+        x={700}
+        y={940}
+        color={PALETTE.cream}
+        size={44}
+        weight={700}
+        opacity={botLabelOp}
+        fixedNumberReason="summary label for meiosis II error row"
+        scrim
+      />
+      <StageLabel
+        text="2, 0, 1, 1"
+        x={1400}
+        y={940}
+        color={PALETTE.cream}
+        size={46}
+        weight={700}
+        opacity={botLabelOp}
+        fixedNumberReason="summary pattern of meiosis II error row"
+        scrim
+      />
+    </Stage>
+  );
+};
+
+// =============================================================================
+// s13_end_card — shared STEMhop BrandEnd
+// =============================================================================
+const s13_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04_move,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12,
+  s13_end_card,
+};
