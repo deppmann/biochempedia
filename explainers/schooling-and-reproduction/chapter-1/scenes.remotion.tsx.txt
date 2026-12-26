@@ -1,0 +1,2049 @@
+// ===== components.tsx =====
+import React from "react";
+import { Img, staticFile } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic } from "../../engine/src";
+import {
+  DESKS_DATA,
+  FLAG_DESKS,
+  FONT_FAMILY,
+  LABEL_FONT,
+  PALETTE,
+  TIMER_POS,
+  assertCount,
+  clampCamera,
+  type CameraState,
+  type DeskEntry,
+} from "./data";
+import { SvgImg } from "./svgimg";
+
+// Helper to resolve media files (matches engine mediaSrc)
+export const imgSrc = (name: string): string => staticFile(name);
+
+// Camera world container: scales around (cx, cy) onto 1920x1080, clamped >= minScale (default 1.06)
+export const CameraLayer: React.FC<{
+  cam: CameraState;
+  minScale?: number;
+  children: React.ReactNode;
+}> = ({ cam, minScale, children }) => {
+  const c = clampCamera(cam, minScale);
+  const tx = 960 - c.cx * c.scale;
+  const ty = 540 - c.cy * c.scale;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 1920,
+        height: 1080,
+        transformOrigin: "0 0",
+        transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${c.scale.toFixed(4)})`,
+        pointerEvents: "none",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// Clean separate SVG shapes for a painted flag's silhouette (base ellipse + pole + finial + pennant triangle).
+// Using separate primitives avoids self-canceling winding holes where the pole meets the base!
+const FlagSilhouetteShapes: React.FC<{ d: DeskEntry; pad?: number; fill?: string; filter?: string }> = ({
+  d,
+  pad = 3,
+  fill,
+  filter,
+}) => {
+  const f = d.flag!;
+  const [p0, p1, p2] = f.pennant;
+  const pts = `${p0[0] - pad},${p0[1] - pad} ${p1[0] + pad + 2},${p1[1]} ${p2[0] - pad},${p2[1] + pad}`;
+  return (
+    <g fill={fill} filter={filter}>
+      <ellipse cx={f.baseCx} cy={f.baseCy} rx={f.baseRx + pad} ry={f.baseRy + pad} />
+      <rect
+        x={f.poleX - f.poleHalfW - pad}
+        y={f.topY + 6}
+        width={(f.poleHalfW + pad) * 2}
+        height={f.bottomY - f.topY}
+        rx={2}
+      />
+      <circle cx={f.poleX} cy={f.topY + 6} r={f.poleHalfW + pad + 1} />
+      <polygon points={pts} />
+    </g>
+  );
+};
+
+export interface ClassroomPlateProps {
+  /** 0 = room.jpg, 1 = room_flags.jpg (without flags leaking before flagReveal) */
+  roomPoseBlend?: number;
+  /** Mode: "base" (room.jpg only), "reveal" (s07 individual rising flags), "active" (room_flags.jpg with optional folding) */
+  mode: "base" | "reveal" | "active";
+  /** For mode="reveal": per-desk reveal 0..1 */
+  flagReveal?: Record<number, number>;
+  /** For mode="active": per-desk fold 0..1 (0 = upright flag, 1 = folded away revealing room.jpg desk) */
+  flagFold?: Record<number, number>;
+  /** Optional prefix so SVG clip/mask IDs stay unique if two layers mount during a transition */
+  idPrefix?: string;
+  /** Mark currently risen flags with data-counted="flags" (used in s07) */
+  markCountedFlags?: boolean;
+  /** If markCountedFlags is true, assert against this number */
+  expectedCount?: number;
+  /** Optional children drawn inside world space (e.g. WarmLight, SoftDeskRing) */
+  children?: React.ReactNode;
+}
+
+export const ClassroomPlate: React.FC<ClassroomPlateProps> = ({
+  roomPoseBlend = 0,
+  mode,
+  flagReveal = {},
+  flagFold = {},
+  idPrefix = "cr",
+  markCountedFlags = false,
+  expectedCount,
+  children,
+}) => {
+  const safeBlend = Math.max(0, Math.min(1, roomPoseBlend));
+  const roomSrc = imgSrc("room.jpg");
+  const roomFlagsSrc = imgSrc("room_flags.jpg");
+
+  // Compute drawn risen flag count when auditing
+  const risenFlags =
+    mode === "reveal"
+      ? FLAG_DESKS.filter((d) => (flagReveal[d.id] ?? 0) >= 0.08)
+      : mode === "active"
+        ? FLAG_DESKS.filter((d) => (flagFold[d.id] ?? 0) < 0.92)
+        : [];
+
+  if (markCountedFlags && expectedCount !== undefined) {
+    assertCount("flags", expectedCount, risenFlags.length);
+  }
+
+  return (
+    <div style={{ position: "absolute", inset: 0, width: 1920, height: 1080 }}>
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, display: "block" }}
+      >
+        <defs>
+          <filter id={`${idPrefix}-soft`} x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="2.4" />
+          </filter>
+
+          {/* Mask for room_flags.jpg body cross-fade: white everywhere except black over the 5 flag silhouettes */}
+          {mode === "reveal" && safeBlend > 0.001 ? (
+            <mask id={`${idPrefix}-body-noflags`} maskUnits="userSpaceOnUse" x={0} y={0} width={1920} height={1080}>
+              <rect x={0} y={0} width={1920} height={1080} fill="white" />
+              {FLAG_DESKS.map((d) => (
+                <FlagSilhouetteShapes key={d.id} d={d} pad={7} fill="black" filter={`url(#${idPrefix}-soft)`} />
+              ))}
+            </mask>
+          ) : null}
+
+          {/* Individual flag reveal masks (base -> pole rises -> pennant unfurls right) */}
+          {mode === "reveal"
+            ? FLAG_DESKS.map((d) => {
+                const f = d.flag!;
+                const r = Math.max(0, Math.min(1, flagReveal[d.id] ?? 0));
+                const baseOp = Math.max(0, Math.min(1, r / 0.22));
+                const poleP = easeOutCubic(Math.max(0, Math.min(1, (r - 0.1) / 0.45)));
+                const penP = easeOutCubic(Math.max(0, Math.min(1, (r - 0.48) / 0.52)));
+                const poleH = (f.bottomY - f.topY + 14) * poleP;
+                const penMaxW = f.pennant[1][0] - f.poleX + 14;
+                const penTopY = f.pennant[0][1] - 8;
+                const penH = f.pennant[2][1] - f.pennant[0][1] + 18;
+                return (
+                  <React.Fragment key={d.id}>
+                    <clipPath id={`${idPrefix}-fclip-${d.id}`}>
+                      <ellipse cx={f.baseCx} cy={f.baseCy} rx={f.baseRx + 2} ry={f.baseRy + 2} />
+                      <rect x={f.poleX - f.poleHalfW - 2} y={f.topY + 6} width={(f.poleHalfW + 2) * 2} height={f.bottomY - f.topY} rx={2} />
+                      <circle cx={f.poleX} cy={f.topY + 6} r={f.poleHalfW + 3} />
+                      <polygon points={`${f.pennant[0][0] - 2},${f.pennant[0][1] - 2} ${f.pennant[1][0] + 4},${f.pennant[1][1]} ${f.pennant[2][0] - 2},${f.pennant[2][1] + 2}`} />
+                    </clipPath>
+                    <mask id={`${idPrefix}-fmask-${d.id}`} maskUnits="userSpaceOnUse" x={0} y={0} width={1920} height={1080}>
+                      <rect x={0} y={0} width={1920} height={1080} fill="black" />
+                      {/* Wooden base appears first */}
+                      <ellipse
+                        cx={f.baseCx}
+                        cy={f.baseCy}
+                        rx={f.baseRx + 4}
+                        ry={f.baseRy + 4}
+                        fill="white"
+                        fillOpacity={baseOp}
+                      />
+                      {/* Pole grows upward */}
+                      {poleP > 0 ? (
+                        <rect
+                          x={f.poleX - f.poleHalfW - 4}
+                          y={f.bottomY - poleH}
+                          width={(f.poleHalfW + 4) * 2}
+                          height={poleH + 6}
+                          fill="white"
+                        />
+                      ) : null}
+                      {/* Pennant unfurls left-to-right */}
+                      {penP > 0 ? (
+                        <rect
+                          x={f.poleX - 2}
+                          y={penTopY}
+                          width={penMaxW * penP}
+                          height={penH}
+                          fill="white"
+                        />
+                      ) : null}
+                    </mask>
+                  </React.Fragment>
+                );
+              })
+            : null}
+
+          {/* Fold masks for s12/s14: restore bare room.jpg desk behind folding/folded flags */}
+          {mode === "active"
+            ? FLAG_DESKS.map((d) => {
+                const f = d.flag!;
+                const fold = Math.max(0, Math.min(1, flagFold[d.id] ?? 0));
+                if (fold <= 0.001) return null;
+                return (
+                  <React.Fragment key={d.id}>
+                    <mask id={`${idPrefix}-fold-bg-${d.id}`} maskUnits="userSpaceOnUse" x={0} y={0} width={1920} height={1080}>
+                      <rect x={0} y={0} width={1920} height={1080} fill="black" />
+                      <FlagSilhouetteShapes d={d} pad={8} fill="white" filter={`url(#${idPrefix}-soft)`} />
+                    </mask>
+                    <clipPath id={`${idPrefix}-fold-clip-${d.id}`}>
+                      <ellipse cx={f.baseCx} cy={f.baseCy} rx={f.baseRx + 2} ry={f.baseRy + 2} />
+                      <rect x={f.poleX - f.poleHalfW - 2} y={f.topY + 6} width={(f.poleHalfW + 2) * 2} height={f.bottomY - f.topY} rx={2} />
+                      <circle cx={f.poleX} cy={f.topY + 6} r={f.poleHalfW + 3} />
+                      <polygon points={`${f.pennant[0][0] - 2},${f.pennant[0][1] - 2} ${f.pennant[1][0] + 4},${f.pennant[1][1]} ${f.pennant[2][0] - 2},${f.pennant[2][1] + 2}`} />
+                    </clipPath>
+                  </React.Fragment>
+                );
+              })
+            : null}
+        </defs>
+
+        {/* Base classroom plate */}
+        {mode === "active" ? (
+          <SvgImg href={roomFlagsSrc} x={0} y={0} width={1920} height={1080} />
+        ) : (
+          <SvgImg href={roomSrc} x={0} y={0} width={1920} height={1080} />
+        )}
+
+        {/* Body cross-fade without leaking unrevealed flags in s07 */}
+        {mode === "reveal" && safeBlend > 0.001 ? (
+          <SvgImg
+            href={roomFlagsSrc}
+            x={0}
+            y={0}
+            width={1920}
+            height={1080}
+            opacity={safeBlend}
+            mask={`url(#${idPrefix}-body-noflags)`}
+          />
+        ) : null}
+
+        {/* Individually rising painted flags in s07 */}
+        {mode === "reveal"
+          ? FLAG_DESKS.map((d) => {
+              const r = Math.max(0, Math.min(1, flagReveal[d.id] ?? 0));
+              if (r < 0.08) return null;
+              return (
+                <g
+                  key={d.id}
+                  data-counted={markCountedFlags ? "flags" : undefined}
+                  clipPath={`url(#${idPrefix}-fclip-${d.id})`}
+                  mask={`url(#${idPrefix}-fmask-${d.id})`}
+                >
+                  <SvgImg href={roomFlagsSrc} x={0} y={0} width={1920} height={1080} />
+                </g>
+              );
+            })
+          : null}
+
+        {/* Folding/folded flags in s12 and s14: bare room.jpg desk replaces upright flag, painted flag folds down */}
+        {mode === "active"
+          ? FLAG_DESKS.map((d) => {
+              const f = d.flag!;
+              const fold = Math.max(0, Math.min(1, flagFold[d.id] ?? 0));
+              if (fold <= 0.001) return null;
+              const eased = easeInOutCubic(fold);
+              const scaleY = Math.max(0.01, 1 - eased);
+              const flagOp = fold < 0.65 ? 1 : Math.max(0, 1 - (fold - 0.65) / 0.35);
+              return (
+                <React.Fragment key={d.id}>
+                  {/* Seamless bare painted desk underneath from room.jpg */}
+                  <SvgImg
+                    href={roomSrc}
+                    x={0}
+                    y={0}
+                    width={1920}
+                    height={1080}
+                    mask={`url(#${idPrefix}-fold-bg-${d.id})`}
+                  />
+                  {/* Painted flag folding down into its wooden base */}
+                  {flagOp > 0.01 ? (
+                    <g
+                      transform={`translate(${f.baseCx} ${f.baseCy}) scale(1 ${scaleY.toFixed(4)}) translate(${-f.baseCx} ${-f.baseCy})`}
+                      opacity={flagOp}
+                    >
+                      <g clipPath={`url(#${idPrefix}-fold-clip-${d.id})`}>
+                        <SvgImg href={roomFlagsSrc} x={0} y={0} width={1920} height={1080} />
+                      </g>
+                    </g>
+                  ) : null}
+                </React.Fragment>
+              );
+            })
+          : null}
+      </svg>
+
+      {/* World-space overlays (WarmLight, SoftDeskRing) */}
+      {children}
+    </div>
+  );
+};
+
+// Soft-edged warm help light: NO hard edge, NO cone, NO gray wash. Means ONE thing: teacher's help is here.
+export const WarmLight: React.FC<{
+  cx: number;
+  cy: number;
+  rx?: number;
+  ry?: number;
+  intensity: number; // 0..1
+  /** When true, adds a richer warm golden glow so the light reads unmistakably over bright desks/paper */
+  strong?: boolean;
+}> = ({ cx, cy, rx = 250, ry = 175, intensity, strong = false }) => {
+  const op = Math.max(0, Math.min(1, intensity));
+  if (op <= 0.01) return null;
+  const w = rx * 2;
+  const h = ry * 2;
+  return (
+    <>
+      {strong ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: cx - rx * 1.35,
+            top: cy - ry * 1.35,
+            width: w * 1.35,
+            height: h * 1.35,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(ellipse at 50% 50%, rgba(255, 224, 128, 0.76) 0%, rgba(252, 200, 84, 0.42) 22%, rgba(248, 182, 58, 0.16) 44%, rgba(244, 170, 48, 0.04) 62%, rgba(244, 170, 48, 0) 76%)",
+            opacity: op * 0.92,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: cx - rx,
+          top: cy - ry,
+          width: w,
+          height: h,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse at 50% 50%, rgba(255, 232, 168, 0.72) 0%, rgba(250, 208, 122, 0.36) 36%, rgba(246, 196, 102, 0.11) 66%, rgba(246, 196, 102, 0) 100%)",
+          mixBlendMode: "screen",
+          opacity: op * (strong ? 0.95 : 0.72),
+          pointerEvents: "none",
+        }}
+      />
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: cx - rx * 1.15,
+          top: cy - ry * 1.15,
+          width: w * 1.15,
+          height: h * 1.15,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse at 50% 50%, rgba(255, 240, 190, 0.90) 0%, rgba(255, 222, 146, 0.42) 42%, rgba(255, 210, 120, 0) 100%)",
+          mixBlendMode: "soft-light",
+          opacity: op * 0.95,
+          pointerEvents: "none",
+        }}
+      />
+    </>
+  );
+};
+
+// Soft cream desk/hand ring (world-space)
+export const SoftRing: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  opacity: number;
+  progress?: number; // 0..1 stroke draw
+  color?: string;
+  strokeWidth?: number;
+}> = ({
+  cx,
+  cy,
+  rx,
+  ry,
+  opacity,
+  progress = 1,
+  color = PALETTE.ringCream,
+  strokeWidth = 5,
+}) => {
+  const op = Math.max(0, Math.min(1, opacity));
+  if (op <= 0.01) return null;
+  const approxCirc = Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry)));
+  const dashOff = approxCirc * (1 - Math.max(0, Math.min(1, progress)));
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity: op,
+        pointerEvents: "none",
+        overflow: "visible",
+      }}
+    >
+      {/* Subtle dark backing stroke for readability on bright wood/paper — no rotate transform so rx/ry stay horizontal! */}
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={PALETTE.ringShadow}
+        strokeWidth={strokeWidth + 4}
+        strokeDasharray={approxCirc}
+        strokeDashoffset={dashOff}
+        strokeLinecap="round"
+      />
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeDasharray={approxCirc}
+        strokeDashoffset={dashOff}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+};
+
+// Warm cream paper label tag (screen space, outside camera, always >= 46px)
+export const PaperTag: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  accentDot?: string;
+  borderColor?: string;
+  /** Render centered horizontally on x */
+  centerX?: boolean;
+  /** Optional minWidth for visual balance */
+  minWidth?: number;
+  paddingX?: number;
+  paddingY?: number;
+}> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  fontSize = LABEL_FONT,
+  accentDot,
+  borderColor = PALETTE.creamBorder,
+  centerX = false,
+  minWidth,
+  paddingX = 22,
+  paddingY = 9,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: centerX ? "translateX(-50%)" : undefined,
+        opacity,
+        backgroundColor: "rgba(251, 245, 232, 0.94)",
+        border: `2px solid ${borderColor}`,
+        borderRadius: 10,
+        boxShadow: "0 3px 10px rgba(43, 33, 24, 0.18)",
+        padding: `${paddingY}px ${paddingX}px`,
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 12,
+        minWidth,
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+      }}
+    >
+      {accentDot ? (
+        <span
+          style={{
+            width: 14,
+            height: 14,
+            borderRadius: "50%",
+            backgroundColor: accentDot,
+            flexShrink: 0,
+            display: "inline-block",
+          }}
+        />
+      ) : null}
+      <span
+        style={{
+          fontFamily: FONT_FAMILY,
+          fontSize,
+          fontWeight: 600,
+          lineHeight: 1.12,
+          color: PALETTE.ink,
+          letterSpacing: "-0.005em",
+        }}
+      >
+        {text}
+      </span>
+    </div>
+  );
+};
+
+// Broken-line empty waiting placeholder (4 px dashed outline, nothing filled in — director rule!)
+export const WaitingOutline: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity: number;
+  color?: string;
+}> = ({ x, y, w, h, opacity, color = "rgba(251, 245, 232, 0.85)" }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        border: `4px dashed ${color}`,
+        borderRadius: 10,
+        backgroundColor: "transparent",
+        boxSizing: "border-box",
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// Consistent 4-minute classroom timer ring (same place, optional size override for phone readability)
+export const TimerRing: React.FC<{
+  /** 1 = full four minutes, 0 = empty */
+  level: number;
+  opacity?: number;
+  size?: number;
+}> = ({ level, opacity = 1, size = TIMER_POS.size }) => {
+  if (opacity <= 0.01) return null;
+  const lv = Math.max(0, Math.min(1, level));
+  const { x, y } = TIMER_POS;
+  const scaleRatio = size / TIMER_POS.size;
+  const stroke = Math.round(9 * scaleRatio);
+  const r = (size - stroke * 2) / 2;
+  const circ = 2 * Math.PI * r;
+  const offset = circ * (1 - lv);
+  const c = size / 2;
+
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: size,
+        height: size,
+        opacity,
+        borderRadius: "50%",
+        backgroundColor: "rgba(251, 245, 232, 0.93)",
+        boxShadow: "0 4px 14px rgba(43, 33, 24, 0.28)",
+        border: `${Math.max(2, Math.round(2 * scaleRatio))}px solid rgba(92, 68, 46, 0.34)`,
+        boxSizing: "border-box",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <circle
+          cx={c}
+          cy={c}
+          r={r}
+          fill="none"
+          stroke={PALETTE.timerTrack}
+          strokeWidth={stroke}
+        />
+        <circle
+          cx={c}
+          cy={c}
+          r={r}
+          fill="none"
+          stroke={PALETTE.timerArc}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+          transform={`rotate(-90 ${c} ${c})`}
+        />
+        {/* Center clock hand ticking smoothly around */}
+        <line
+          x1={c}
+          y1={c}
+          x2={c + Math.sin(lv * Math.PI * 2) * (r * 0.56)}
+          y2={c - Math.cos(lv * Math.PI * 2) * (r * 0.56)}
+          stroke={PALETTE.ink}
+          strokeWidth={Math.max(3.5, 3.5 * scaleRatio)}
+          strokeLinecap="round"
+          opacity={0.82}
+        />
+        <circle cx={c} cy={c} r={Math.max(3.5, 3.5 * scaleRatio)} fill={PALETTE.ink} />
+      </svg>
+    </div>
+  );
+};
+
+// Flag counter badge (shows painted-style red-orange pennant icon + ONLY the running digit inside data-counter="flags")
+export const FlagCounterBadge: React.FC<{
+  count: number;
+  x: number;
+  y: number;
+  opacity?: number;
+}> = ({ count, x, y, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        backgroundColor: "rgba(251, 245, 232, 0.94)",
+        border: `2px solid ${PALETTE.creamBorder}`,
+        borderRadius: 10,
+        boxShadow: "0 3px 10px rgba(43, 33, 24, 0.20)",
+        padding: "8px 22px 8px 18px",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 14,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={32} height={38} viewBox="0 0 32 38" style={{ display: "block" }}>
+        <ellipse cx={8} cy={34} rx={7} ry={3.2} fill="#9C6B37" />
+        <rect x={6} y={5} width={4} height={29} rx={2} fill="#B88346" />
+        <circle cx={8} cy={5} r={3.2} fill="#C69253" />
+        <polygon points="10,7 30,15 10,23" fill={PALETTE.flagAccent} />
+      </svg>
+      <span
+        data-counter="flags"
+        style={{
+          fontFamily: FONT_FAMILY,
+          fontSize: 48,
+          fontWeight: 700,
+          lineHeight: 1.05,
+          color: PALETTE.ink,
+          fontVariantNumeric: "tabular-nums",
+          minWidth: 32,
+          textAlign: "center",
+        }}
+      >
+        {count}
+      </span>
+    </div>
+  );
+};
+
+// Re-export full-bleed <Img> helper inside CameraLayer for close-up plates
+export const PlateImage: React.FC<{
+  file: string;
+  opacity?: number;
+}> = ({ file, opacity = 1 }) => (
+  <Img
+    src={imgSrc(file)}
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      objectFit: "cover",
+      opacity,
+      display: "block",
+    }}
+  />
+);
+
+// Helper to animate fade in and optional fade out smoothly (~10 frames each)
+export function smoothFade(
+  frame: number,
+  enterAt: number,
+  exitAt?: number,
+  fadeFrames = 10
+): number {
+  const inOp = clamp((frame - enterAt) / Math.max(1, fadeFrames), 0, 1);
+  if (exitAt === undefined) return easeOutCubic(inOp);
+  const outOp = clamp((exitAt + fadeFrames - frame) / Math.max(1, fadeFrames), 0, 1);
+  return easeOutCubic(inOp) * easeInOutCubic(outOp);
+}
+
+// Helper for smooth window pulse (0 -> peak -> 0)
+export function pulseWindow(
+  frame: number,
+  startFrame: number,
+  rampIn: number,
+  hold: number,
+  rampOut: number
+): number {
+  if (frame < startFrame) return 0;
+  if (frame < startFrame + rampIn) return easeOutCubic((frame - startFrame) / Math.max(1, rampIn));
+  if (frame < startFrame + rampIn + hold) return 1;
+  if (frame < startFrame + rampIn + hold + rampOut) {
+    return 1 - easeInOutCubic((frame - startFrame - rampIn - hold) / Math.max(1, rampOut));
+  }
+  return 0;
+}
+
+// Export helper desk getter list for convenience
+export { DESKS_DATA, FLAG_DESKS };
+
+// ===== data.ts =====
+import desksRaw from "./desks.json";
+
+export interface FlagGeometry {
+  baseCx: number;
+  baseCy: number;
+  baseRx: number;
+  baseRy: number;
+  poleX: number;
+  poleHalfW: number;
+  topY: number;
+  bottomY: number;
+  pennant: [number, number][];
+  patch: [number, number, number, number]; // [x, y, w, h]
+}
+
+export interface DeskEntry {
+  id: number;
+  row: number;
+  col: number;
+  name?: string;
+  hasHand: boolean;
+  hasFlag: boolean;
+  deskCenter: [number, number];
+  deskBox: [number, number, number, number]; // [x0, y0, x1, y1]
+  faceCenter: [number, number];
+  handCenter?: [number, number];
+  flag?: FlagGeometry;
+}
+
+export interface DesksData {
+  rows: number;
+  cols: number;
+  totalDesks: number;
+  jesseDesk: number;
+  ellenDesk: number;
+  handsUp: number[];
+  flags: number[];
+  foldInS12: number[];
+  desks: DeskEntry[];
+}
+
+export const DESKS_DATA = desksRaw as DesksData;
+
+// Sanity assertions driven from desks.json
+export const FLAG_DESKS: DeskEntry[] = DESKS_DATA.desks.filter((d) => d.hasFlag);
+export const HAND_DESKS: DeskEntry[] = DESKS_DATA.desks.filter((d) => d.hasHand);
+
+if (DESKS_DATA.desks.length !== DESKS_DATA.totalDesks) {
+  throw new Error(`desks.json mismatch: ${DESKS_DATA.desks.length} desks vs totalDesks=${DESKS_DATA.totalDesks}`);
+}
+if (FLAG_DESKS.length !== DESKS_DATA.flags.length) {
+  throw new Error(`desks.json mismatch: ${FLAG_DESKS.length} flagged desks vs flags.length=${DESKS_DATA.flags.length}`);
+}
+if (HAND_DESKS.length !== DESKS_DATA.handsUp.length) {
+  throw new Error(`desks.json mismatch: ${HAND_DESKS.length} raised-hand desks vs handsUp.length=${DESKS_DATA.handsUp.length}`);
+}
+for (const d of FLAG_DESKS) {
+  if (!d.flag) {
+    throw new Error(`desks.json missing flag geometry on desk ${d.id}`);
+  }
+}
+for (const id of DESKS_DATA.foldInS12) {
+  const d = DESKS_DATA.desks.find((entry) => entry.id === id);
+  if (!d || !d.hasFlag) {
+    throw new Error(`desks.json foldInS12 contains non-flagged desk ${id}`);
+  }
+  if (id === DESKS_DATA.jesseDesk) {
+    throw new Error(`desks.json foldInS12 must leave Jesse's desk (${id}) flag up`);
+  }
+}
+
+export function getDesk(id: number): DeskEntry {
+  const found = DESKS_DATA.desks.find((d) => d.id === id);
+  if (!found) {
+    throw new Error(`Unknown desk id: ${id}`);
+  }
+  return found;
+}
+
+export function assertCount(label: string, displayed: number, drawn: number): void {
+  if (displayed !== drawn) {
+    throw new Error(`Count assertion failed for "${label}": displayed=${displayed} drawn=${drawn}`);
+  }
+}
+
+// Color system: one color, one meaning across the entire film
+export const PALETTE = {
+  ink: "#2B2118",
+  cream: "#FBF5E8",
+  creamBorder: "rgba(92, 68, 46, 0.28)",
+  warmLightCore: "rgba(255, 240, 192, 0.72)",
+  warmLightMid: "rgba(248, 212, 134, 0.36)",
+  warmLightEdge: "rgba(248, 212, 134, 0)",
+  flagAccent: "#D94E2B", // red-orange paper flag
+  timerTrack: "rgba(62, 48, 36, 0.20)",
+  timerArc: "#C76B22",
+  ringCream: "#FFF7E4",
+  ringShadow: "rgba(43, 33, 24, 0.45)",
+  dashOutline: "#3E3024",
+} as const;
+
+export const LABEL_FONT = 46;
+export const FONT_FAMILY = "'Avenir Next', 'Helvetica Neue', system-ui, sans-serif";
+
+// Camera math: ALWAYS scale >= 1.06 and clamp so no edge of a 1920x1080 plate ever shows
+export interface CameraState {
+  scale: number;
+  cx: number;
+  cy: number;
+}
+
+export const MIN_BG_SCALE = 1.06;
+
+export function clampCamera(cam: CameraState, minScale = MIN_BG_SCALE): CameraState {
+  const scale = Math.max(minScale, cam.scale);
+  const halfW = 960 / scale;
+  const halfH = 540 / scale;
+  return {
+    scale,
+    cx: Math.min(1920 - halfW, Math.max(halfW, cam.cx)),
+    cy: Math.min(1080 - halfH, Math.max(halfH, cam.cy)),
+  };
+}
+
+export function lerpCamera(a: CameraState, b: CameraState, t: number, minScale = MIN_BG_SCALE): CameraState {
+  return clampCamera(
+    {
+      scale: a.scale + (b.scale - a.scale) * t,
+      cx: a.cx + (b.cx - a.cx) * t,
+      cy: a.cy + (b.cy - a.cy) * t,
+    },
+    minScale
+  );
+}
+
+export function worldToScreen(wx: number, wy: number, cam: CameraState): [number, number] {
+  const c = clampCamera(cam);
+  return [960 + (wx - c.cx) * c.scale, 540 + (wy - c.cy) * c.scale];
+}
+
+// Default wide classroom framing: shifts gently left (cx=932) so desk 1's flag stays fully unclipped
+export const ROOM_WIDE_CAM: CameraState = clampCamera({
+  scale: 1.06,
+  cx: 932,
+  cy: 540,
+});
+
+// Consistent timer ring placement (clear of faces, hands, chalkboard labels, and top-right Hex mark)
+export const TIMER_POS = { x: 108, y: 74, size: 84 } as const;
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  CameraLayer,
+  ClassroomPlate,
+  FlagCounterBadge,
+  PaperTag,
+  PlateImage,
+  SoftRing,
+  TimerRing,
+  WaitingOutline,
+  WarmLight,
+  pulseWindow,
+  smoothFade,
+} from "./components";
+import {
+  DESKS_DATA,
+  FLAG_DESKS,
+  PALETTE,
+  ROOM_WIDE_CAM,
+  clampCamera,
+  getDesk,
+  lerpCamera,
+  type CameraState,
+} from "./data";
+
+// Helper to interpolate a continuous classroom timer from startLvl to endLvl over [f0, f1]
+function timerLevel(frame: number, f0: number, f1: number, startLvl: number, endLvl: number): number {
+  const t = clamp((frame - f0) / Math.max(1, f1 - f0), 0, 1);
+  return startLvl + (endLvl - startLvl) * t;
+}
+
+// Choice coordinates across ONE clean upper chalkboard row (clear of desk 10/11 hair and desk 10 hand!)
+const CHOICE_LAYOUT = [
+  { key: "none", text: "None?", x: 856, y: 60, w: 184, h: 70 },
+  { key: "jesse", text: "Just Jesse?", x: 1076, y: 60, w: 284, h: 70 },
+  { key: "several", text: "Several?", x: 1396, y: 60, w: 226, h: 70 },
+] as const;
+
+// ---------------------------------------------------------------------------
+// s01: Hook — wide classroom from teacher's place, 3 hands up, timer starts
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fFour = at("four minutes");
+  const fHands = at("Some hands");
+  const fWhere = at("Where do you go");
+
+  // Gentle push-in that keeps desk 10's back-row fingertips (world y=32) and desk 4's raised hand fully inside frame
+  const pushP = easeInOutCubic(clamp(frame / Math.max(1, durationInFrames - 1), 0, 1));
+  const cam: CameraState = lerpCamera(
+    { scale: 1.0, cx: 960, cy: 540 },
+    clampCamera({ scale: 1.05, cx: 970, cy: 514 }, 1.0),
+    pushP,
+    1.0
+  );
+
+  // Timer starts FULL, begins draining on "four minutes"
+  const timerLvl = timerLevel(frame, fFour, durationInFrames, 1.0, 0.8);
+
+  // Three raised hands highlighted sequentially on "Some hands are already up"
+  const handDesks = [getDesk(4), getDesk(7), getDesk(10)];
+  const wherePulse = pulseWindow(frame, fWhere, 8, 12, 16);
+
+  // Soft daylight warmth over front/middle desks as "math test" settles (motion before 4s)
+  const roomWarm = pulseWindow(frame, at("math test"), 18, 22, 26) * 0.42;
+
+  return (
+    <SceneFrame background="#1F2631">
+      <CameraLayer cam={cam} minScale={1.0}>
+        <ClassroomPlate mode="base">
+          <WarmLight cx={960} cy={620} rx={520} ry={290} intensity={roomWarm} />
+          {handDesks.map((d, i) => {
+            const start = fHands + i * 7;
+            const ringDraw = easeOutCubic(clamp((frame - start) / 14, 0, 1));
+            const ringOp = smoothFade(frame, start, undefined, 8) * (0.92 + 0.08 * wherePulse);
+            const [hx, hy] = d.handCenter!;
+            return (
+              <SoftRing
+                key={d.id}
+                cx={hx}
+                cy={hy}
+                rx={d.id === 4 ? 66 : d.id === 7 ? 56 : 52}
+                ry={d.id === 4 ? 86 : d.id === 7 ? 74 : 68}
+                progress={ringDraw}
+                opacity={ringOp}
+                strokeWidth={5 + wherePulse * 1.5}
+              />
+            );
+          })}
+        </ClassroomPlate>
+      </CameraLayer>
+
+      <TimerRing level={timerLvl} size={164} opacity={smoothFade(frame, 0, undefined, 8)} />
+
+      {/* Single clean chalkboard row: "You are the teacher" swaps cleanly to "Four minutes" (never touches hair below!) */}
+      <PaperTag
+        text="You are the teacher"
+        x={924}
+        y={66}
+        opacity={smoothFade(frame, 4, fFour - 10, 10)}
+      />
+      <PaperTag
+        text="Four minutes"
+        x={974}
+        y={66}
+        opacity={smoothFade(frame, Math.max(0, fFour - 2), durationInFrames - 12, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card: Shared STEMhop BrandTitle
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02: "Invented room", rings on Jesse (desk 1) and Ellen (desk 4)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fInv = at("invented");
+  const fJesse = at("Jesse");
+  const fEllen = at("Ellen");
+  const fCalarco = at("Jessica Calarco");
+
+  const jesse = getDesk(DESKS_DATA.jesseDesk);
+  const ellen = getDesk(DESKS_DATA.ellenDesk);
+
+  // Open wide after title card, subtle drift toward the two front desks once Calarco is named
+  const driftP = easeInOutCubic(clamp((frame - fCalarco) / Math.max(1, durationInFrames - fCalarco), 0, 1));
+  const cam = lerpCamera(
+    ROOM_WIDE_CAM,
+    clampCamera({ scale: 1.09, cx: 944, cy: 560 }),
+    driftP * 0.75 + 0.25 * easeInOutCubic(clamp(frame / durationInFrames, 0, 1))
+  );
+
+  const timerLvl = timerLevel(frame, 0, durationInFrames, 0.8, 0.56);
+
+  const jesseRingDraw = easeOutCubic(clamp((frame - fJesse) / 16, 0, 1));
+  const jesseOp = smoothFade(frame, fJesse, durationInFrames - 12, 10);
+  const ellenRingDraw = easeOutCubic(clamp((frame - fEllen) / 16, 0, 1));
+  const ellenOp = smoothFade(frame, fEllen, durationInFrames - 12, 10);
+
+  // Soft daylight brightening from the windows as "Jessica Calarco watched" speaks
+  const windowWarm = smoothFade(frame, fCalarco, durationInFrames - 10, 18) * 0.35;
+
+  return (
+    <SceneFrame background="#1F2631">
+      <CameraLayer cam={cam}>
+        <ClassroomPlate mode="base">
+          <WarmLight cx={380} cy={460} rx={580} ry={400} intensity={windowWarm} />
+          <SoftRing
+            cx={jesse.deskCenter[0]}
+            cy={jesse.deskCenter[1] - 8}
+            rx={192}
+            ry={88}
+            progress={jesseRingDraw}
+            opacity={jesseOp}
+          />
+          <SoftRing
+            cx={1654}
+            cy={962}
+            rx={138}
+            ry={70}
+            progress={ellenRingDraw}
+            opacity={ellenOp}
+          />
+        </ClassroomPlate>
+      </CameraLayer>
+
+      <TimerRing level={timerLvl} />
+
+      <PaperTag
+        text="Invented room"
+        x={964}
+        y={66}
+        opacity={smoothFade(frame, Math.max(0, fInv - 6), durationInFrames - 12, 10)}
+      />
+
+      {/* Name tags sit cleanly on the front edge of each desk, off hands & pencils */}
+      <PaperTag
+        text="Jesse"
+        x={136}
+        y={958}
+        opacity={jesseOp}
+        paddingX={18}
+        paddingY={4}
+      />
+      <PaperTag
+        text="Ellen"
+        x={1608}
+        y={958}
+        opacity={ellenOp}
+        paddingX={18}
+        paddingY={4}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: Close on Jesse (boy.jpg) — warm light arrives, fades fast, frown stays
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fStop = at("stop by Jesse");
+  const fQuiet = at("Quietly");
+  const fQuick = at("explain quickly");
+  const fMove = at("move on");
+
+  const cam = lerpCamera(
+    clampCamera({ scale: 1.06, cx: 960, cy: 540 }),
+    clampCamera({ scale: 1.12, cx: 940, cy: 560 }),
+    easeInOutCubic(clamp(frame / Math.max(1, durationInFrames - 1), 0, 1))
+  );
+
+  // Quick warm help light rises at desk, softens, fades fast on "move on"
+  const lightIn = easeOutCubic(clamp((frame - fStop) / 14, 0, 1));
+  const lightDip = 1 - 0.35 * easeInOutCubic(clamp((frame - fQuiet) / 18, 0, 1));
+  const lightOut = 1 - easeInOutCubic(clamp((frame - fMove) / 12, 0, 1));
+  const helpIntensity = lightIn * lightDip * lightOut * 0.92;
+
+  const timerLvl = timerLevel(frame, 0, durationInFrames, 0.56, 0.36);
+
+  // Seamless quick entrance fade from s02
+  const enterOp = easeOutCubic(clamp(frame / 10, 0, 1));
+
+  return (
+    <SceneFrame background="#1F2631">
+      <div style={{ position: "absolute", inset: 0, opacity: enterOp }}>
+        <CameraLayer cam={cam}>
+          <PlateImage file="boy.jpg" />
+          <WarmLight cx={930} cy={920} rx={520} ry={280} intensity={helpIntensity} />
+        </CameraLayer>
+      </div>
+
+      <TimerRing level={timerLvl} />
+
+      {/* Quiet green chalkboard upper-right, clear of top-right Hex mark and background girl */}
+      <PaperTag
+        text="A quick answer"
+        x={1360}
+        y={128}
+        opacity={smoothFade(frame, Math.max(0, fQuick - 4), durationInFrames - 10, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: Close on Ellen (girl.jpg) then back to room.jpg for the other 2 hands
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fEllen = at("Ellen");
+  const fShort = at("same short answer");
+  const fAgain = at("She asks again");
+  const fLonger = at("longer one");
+  const fOther = at("You help the other");
+  const fTimeUp = at("Time's up");
+
+  // Part A: Ellen close-up (0 .. fOther), Part B: room.jpg (fOther .. end)
+  const roomBlend = easeInOutCubic(clamp((frame - fOther) / 12, 0, 1));
+
+  const girlCam = lerpCamera(
+    clampCamera({ scale: 1.06, cx: 960, cy: 540 }),
+    clampCamera({ scale: 1.11, cx: 950, cy: 525 }),
+    easeInOutCubic(clamp(frame / Math.max(1, fOther), 0, 1))
+  );
+
+  // Ellen's warm help light: modest on first short answer -> dips -> CLEARLY brightens & expands on second question!
+  const gIn = easeOutCubic(clamp((frame - fEllen) / 14, 0, 1));
+  const gDip = 1 - 0.62 * pulseWindow(frame, fShort, 8, 22, 12);
+  const gGrow = easeInOutCubic(clamp((frame - fAgain) / 22, 0, 1));
+  const girlLightIntensity = gIn * gDip * (0.48 + 0.52 * gGrow);
+  const girlLightRx = 360 + 360 * gGrow;
+  const girlLightRy = 205 + 225 * gGrow;
+
+  // Room light AND soft desk rings visit desk 7 then desk 10, leaving all 3 raised-hand desks softly lit into s05
+  const d4 = getDesk(4);
+  const d7 = getDesk(7);
+  const d10 = getDesk(10);
+  const roomSpan = Math.max(1, fTimeUp - fOther);
+  const d4Light = 0.78;
+  const d7Peak = pulseWindow(frame, fOther + 4, 8, Math.round(roomSpan * 0.34), 14);
+  const d7Settle = easeOutCubic(clamp((frame - (fOther + 4)) / 12, 0, 1)) * 0.74;
+  const d7Light = Math.max(d7Settle, d7Peak * 0.98);
+  const d10Peak = pulseWindow(frame, fOther + Math.round(roomSpan * 0.44), 8, Math.round(roomSpan * 0.38), 16);
+  const d10Settle = easeOutCubic(clamp((frame - (fOther + Math.round(roomSpan * 0.44))) / 12, 0, 1)) * 0.74;
+  const d10Light = Math.max(d10Settle, d10Peak * 0.98);
+  const d7Ring = pulseWindow(frame, fOther + 4, 8, Math.round(roomSpan * 0.34), 10);
+  const d10Ring = pulseWindow(frame, fOther + Math.round(roomSpan * 0.44), 8, Math.round(roomSpan * 0.38), 12);
+
+  // Timer drains smoothly to 0 right at "Time's up"
+  const timerLvl = timerLevel(frame, 0, fTimeUp, 0.36, 0.0);
+
+  return (
+    <SceneFrame background="#1F2631">
+      {/* Part A: girl.jpg */}
+      {roomBlend < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - roomBlend }}>
+          <CameraLayer cam={girlCam}>
+            <PlateImage file="girl.jpg" />
+            <WarmLight cx={960} cy={910} rx={girlLightRx} ry={girlLightRy} intensity={girlLightIntensity} strong={gGrow > 0.05} />
+          </CameraLayer>
+        </div>
+      ) : null}
+
+      {/* Part B: room.jpg */}
+      {roomBlend > 0.001 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: roomBlend }}>
+          <CameraLayer cam={ROOM_WIDE_CAM}>
+            <ClassroomPlate mode="base">
+              <WarmLight cx={d4.deskCenter[0]} cy={d4.deskCenter[1] - 20} rx={270} ry={185} intensity={d4Light} />
+              <WarmLight cx={d7.deskCenter[0]} cy={d7.deskCenter[1] - 20} rx={260} ry={180} intensity={d7Light} />
+              <WarmLight cx={d10.deskCenter[0]} cy={d10.deskCenter[1] - 20} rx={230} ry={160} intensity={d10Light} />
+              <SoftRing
+                cx={d7.handCenter![0]}
+                cy={d7.handCenter![1]}
+                rx={56}
+                ry={74}
+                opacity={d7Ring * 0.92}
+                strokeWidth={5}
+              />
+              <SoftRing
+                cx={d10.handCenter![0]}
+                cy={d10.handCenter![1]}
+                rx={52}
+                ry={68}
+                opacity={d10Ring * 0.92}
+                strokeWidth={5}
+              />
+            </ClassroomPlate>
+          </CameraLayer>
+        </div>
+      ) : null}
+
+      <TimerRing level={timerLvl} />
+
+      {/* Labels on quiet upper-left green chalkboard of girl.jpg, clear of TimerRing & background girl */}
+      <PaperTag
+        text="Asks again"
+        x={234}
+        y={86}
+        opacity={smoothFade(frame, Math.max(0, fAgain - 4), fOther - 4, 10) * (1 - roomBlend)}
+      />
+      <PaperTag
+        text="A longer answer"
+        x={234}
+        y={174}
+        opacity={smoothFade(frame, Math.max(0, fLonger - 4), fOther - 4, 10) * (1 - roomBlend)}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05: Wide quiet room, timer EMPTY, NO drift toward faces, NO ring on Jesse;
+//      3 dashed empty waiting outlines appear, then fill one by one on their words
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const fHow = at("How many children");
+  const fNone = at("None");
+  const fJust = at("just Jesse");
+  const fSev = at("several");
+
+  const cueMap = [fNone, fJust, fSev];
+  // Warm lights carry over from s04 on the 3 helped desks (4, 7, 10) and dim smoothly away
+  // as the test pauses — leaving all 12 desks equally quiet with zero hint before the question.
+  const d4 = getDesk(4);
+  const d7 = getDesk(7);
+  const d10 = getDesk(10);
+  const d4Fade = 0.78 * (1 - easeInOutCubic(clamp(frame / 72, 0, 1)));
+  const d7Fade = 0.74 * (1 - easeInOutCubic(clamp((frame - 12) / 72, 0, 1)));
+  const d10Fade = 0.74 * (1 - easeInOutCubic(clamp((frame - 24) / 72, 0, 1)));
+
+  // Broken waiting outlines appear staggered at "How many children" and leave as each cream tag fills in
+  return (
+    <SceneFrame background="#1F2631">
+      <CameraLayer cam={ROOM_WIDE_CAM}>
+        <ClassroomPlate mode="base">
+          <WarmLight cx={d4.deskCenter[0]} cy={d4.deskCenter[1] - 20} rx={270} ry={185} intensity={d4Fade} />
+          <WarmLight cx={d7.deskCenter[0]} cy={d7.deskCenter[1] - 20} rx={260} ry={180} intensity={d7Fade} />
+          <WarmLight cx={d10.deskCenter[0]} cy={d10.deskCenter[1] - 20} rx={230} ry={160} intensity={d10Fade} />
+        </ClassroomPlate>
+      </CameraLayer>
+
+      <TimerRing level={0} />
+
+      {CHOICE_LAYOUT.map((c, i) => {
+        const outlineIn = smoothFade(frame, Math.max(0, fHow - 6 + i * 10), undefined, 10);
+        const tagOp = smoothFade(frame, cueMap[i], undefined, 10);
+        const dashOp = outlineIn * (1 - tagOp);
+        return (
+          <React.Fragment key={c.key}>
+            <WaitingOutline x={c.x} y={c.y} w={c.w} h={c.h} opacity={dashOp} color="#FFF8E8" />
+            <PaperTag text={c.text} x={c.x} y={c.y} opacity={tagOp} minWidth={c.w} />
+          </React.Fragment>
+        );
+      })}
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold: 5 s silent hold — NO flags, NO hint, gentle breathing light + CountdownRing
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  const { frame, durationSec } = useScene();
+  // Very slow, calm breathing of daylight (zero hint at any desk)
+  const breath = 0.08 + 0.06 * (0.5 - 0.5 * Math.cos((frame / 150) * Math.PI * 2));
+
+  return (
+    <SceneFrame background="#1F2631">
+      <CameraLayer cam={ROOM_WIDE_CAM}>
+        <ClassroomPlate mode="base">
+          <WarmLight cx={960} cy={540} rx={920} ry={520} intensity={breath} />
+        </ClassroomPlate>
+      </CameraLayer>
+
+      <TimerRing level={0} />
+
+      {CHOICE_LAYOUT.map((c) => (
+        <PaperTag key={c.key} text={c.text} x={c.x} y={c.y} minWidth={c.w} />
+      ))}
+
+      {/* High-contrast cream backing disc under CountdownRing placed on quiet left window below TimerRing (clear of Ellen's desk) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 111,
+          top: 178,
+          width: 78,
+          height: 78,
+          borderRadius: "50%",
+          backgroundColor: "rgba(251, 245, 232, 0.90)",
+          border: "2px solid rgba(92, 68, 46, 0.28)",
+          boxShadow: "0 3px 10px rgba(43, 33, 24, 0.22)",
+          boxSizing: "border-box",
+          pointerEvents: "none",
+        }}
+      />
+      <CountdownRing
+        durationSec={durationSec}
+        direction="drain"
+        size={64}
+        x={118}
+        y={185}
+        color={PALETTE.ink}
+        trackColor="rgba(43, 33, 24, 0.20)"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07: THE KEY SHOT — 5 painted flags rise one at a time via surgical masks,
+//      counter climbs 1..5 from desks.json, room gently transitions to room_flags.jpg
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fExample = at("invented example");
+  const fFive = at("five flags");
+  const fChildren = at("Those children");
+  const fStuck = at("just as stuck");
+
+  // Stagger the 5 painted flags rising one at a time: complete cleanly as "five flags rise" plays!
+  const startBase = Math.max(fExample + 10, fFive - 36);
+  const stepFrames = 11; // ~0.37s per flag — crisp, clearly countable on a phone
+  const flagReveal: Record<number, number> = {};
+  let visibleCount = 0;
+
+  FLAG_DESKS.forEach((d, idx) => {
+    const sf = startBase + idx * stepFrames;
+    const rev = clamp((frame - sf) / 14, 0, 1);
+    flagReveal[d.id] = rev;
+    if (rev >= 0.08) visibleCount++;
+  });
+
+  // Swap straight to room_flags.jpg as is when the flags start appearing (no cross-fade into calm poses)
+  const bodyBlend = frame >= startBase ? 1 : 0;
+
+  // Brief soft ring highlight on the 5 risen flags when "just as stuck" speaks
+  const stuckRingOp = pulseWindow(frame, fStuck - 4, 10, 32, 14);
+
+  // Fade out previous choices cleanly ("Several?" lingers slightly longer)
+  const noneOp = 1 - easeInOutCubic(clamp(frame / 10, 0, 1));
+  const jesseOp = 1 - easeInOutCubic(clamp(frame / 10, 0, 1));
+  const severalOp = 1 - easeInOutCubic(clamp((frame - 28) / 12, 0, 1));
+
+  // Counter appears as soon as the first flag starts rising
+  const counterOp = smoothFade(frame, startBase, undefined, 8);
+
+  return (
+    <SceneFrame background="#1F2631">
+      <CameraLayer cam={ROOM_WIDE_CAM}>
+        <ClassroomPlate
+          mode="reveal"
+          idPrefix="s07"
+          roomPoseBlend={bodyBlend}
+          flagReveal={flagReveal}
+          markCountedFlags
+          expectedCount={visibleCount}
+        >
+          {stuckRingOp > 0.01
+            ? FLAG_DESKS.map((d) => {
+                const f = d.flag!;
+                return (
+                  <SoftRing
+                    key={d.id}
+                    cx={f.baseCx + (d.row === 1 ? 34 : d.row === 2 ? 26 : 22)}
+                    cy={(f.topY + f.bottomY) / 2}
+                    rx={d.row === 1 ? 66 : d.row === 2 ? 56 : 48}
+                    ry={d.row === 1 ? 84 : d.row === 2 ? 70 : 62}
+                    opacity={stuckRingOp * 0.9}
+                    color="#FFF4DA"
+                    strokeWidth={4.5}
+                  />
+                );
+              })
+            : null}
+        </ClassroomPlate>
+      </CameraLayer>
+
+      {/* Old choice tags fade out smoothly */}
+      {noneOp > 0.01 ? (
+        <PaperTag text="None?" x={CHOICE_LAYOUT[0].x} y={CHOICE_LAYOUT[0].y} opacity={noneOp} minWidth={CHOICE_LAYOUT[0].w} />
+      ) : null}
+      {jesseOp > 0.01 ? (
+        <PaperTag text="Just Jesse?" x={CHOICE_LAYOUT[1].x} y={CHOICE_LAYOUT[1].y} opacity={jesseOp} minWidth={CHOICE_LAYOUT[1].w} />
+      ) : null}
+      {severalOp > 0.01 ? (
+        <PaperTag
+          text="Several?"
+          x={CHOICE_LAYOUT[2].x}
+          y={CHOICE_LAYOUT[2].y}
+          opacity={severalOp}
+          minWidth={CHOICE_LAYOUT[2].w}
+          borderColor={PALETTE.flagAccent}
+        />
+      ) : null}
+
+      {/* "An invented example" swaps cleanly to "Stuck, no hand up", counter badge beside it (zero hair overlap!) */}
+      <PaperTag
+        text="An invented example"
+        x={876}
+        y={60}
+        opacity={smoothFade(frame, Math.max(0, fExample - 4), fChildren - 10, 10)}
+      />
+      <PaperTag
+        text="Stuck, no hand up"
+        x={876}
+        y={60}
+        accentDot={PALETTE.flagAccent}
+        opacity={smoothFade(frame, Math.max(0, fChildren - 2), durationInFrames - 10, 10)}
+      />
+
+      {/* Running counter computed directly from risen flags (desks.json) */}
+      <FlagCounterBadge count={visibleCount} x={1418} y={59} opacity={counterOp} />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08: room_flags.jpg — warm light on Ellen (on, out, returns LARGER & stays),
+//      on Jesse (on, out); 5 flagged desks stay unlit (NO gray mask!)
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fLonger = at("longer help");
+  const fJesse = at("Jesse didn't ask");
+  const fSmarter = at("Is Ellen just");
+  const fBlamed = at("blamed himself");
+  const fSame = at("same question");
+  const fAgain = at("Asking again");
+
+  const jesse = getDesk(DESKS_DATA.jesseDesk);
+  const ellen = getDesk(DESKS_DATA.ellenDesk);
+
+  // Ellen's warm help light: compact pulse -> clearly goes OUT -> returns MUCH LARGER and stays!
+  const ellenFirst = pulseWindow(frame, 0, 8, 14, 8); // 0..30
+  const ellenReturn = easeOutCubic(clamp((frame - Math.max(44, fLonger - 6)) / 18, 0, 1));
+  const ellenBoost = easeInOutCubic(clamp((frame - fAgain) / 16, 0, 1));
+  const ellenIntensity = Math.max(ellenFirst * 0.88, ellenReturn * (0.94 + 0.06 * ellenBoost));
+  const ellenIsReturn = ellenReturn > 0.05;
+  const ellenRx = ellenIsReturn ? 210 + 145 * ellenReturn + 60 * ellenBoost : 210;
+  const ellenRy = ellenIsReturn ? 145 + 100 * ellenReturn + 40 * ellenBoost : 145;
+
+  // Jesse's warm help light: visibly comes ON on his name, then fades clearly OUT!
+  const jesseLight = pulseWindow(frame, Math.max(0, fJesse - 4), 10, 22, 16) * 1.0;
+
+  // Soft rings compare both children on "same question"
+  const compareRingOp = smoothFade(frame, Math.max(fBlamed + 20, fSame - 16), durationInFrames - 10, 12);
+
+  // Subtle calm pull-in late in scene (never exposes edges)
+  const cam = lerpCamera(
+    ROOM_WIDE_CAM,
+    clampCamera({ scale: 1.09, cx: 944, cy: 560 }),
+    easeInOutCubic(clamp((frame - fSmarter) / Math.max(1, durationInFrames - fSmarter), 0, 1))
+  );
+
+  return (
+    <SceneFrame background="#1F2631">
+      <CameraLayer cam={cam}>
+        <ClassroomPlate mode="active" idPrefix="s08">
+          <WarmLight cx={ellen.deskCenter[0]} cy={ellen.deskCenter[1] - 28} rx={ellenRx} ry={ellenRy} intensity={ellenIntensity} strong={ellenIsReturn} />
+          <WarmLight cx={jesse.deskCenter[0]} cy={jesse.deskCenter[1] - 28} rx={265} ry={185} intensity={jesseLight} strong />
+
+          <SoftRing
+            cx={jesse.deskCenter[0]}
+            cy={jesse.deskCenter[1] - 8}
+            rx={192}
+            ry={88}
+            opacity={compareRingOp}
+            progress={easeOutCubic(clamp((frame - (fSame - 16)) / 14, 0, 1))}
+          />
+          <SoftRing
+            cx={1654}
+            cy={962}
+            rx={138}
+            ry={70}
+            opacity={compareRingOp}
+            progress={easeOutCubic(clamp((frame - (fSame - 10)) / 14, 0, 1))}
+          />
+        </ClassroomPlate>
+      </CameraLayer>
+
+      <PaperTag
+        text="Same question"
+        x={966}
+        y={64}
+        opacity={smoothFade(frame, Math.max(0, fSame - 6), fAgain - 4, 6)}
+      />
+      <PaperTag
+        text="Only one asked again"
+        x={904}
+        y={64}
+        opacity={smoothFade(frame, Math.max(0, fAgain), durationInFrames - 10, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10: Two DIFFERENT families — HARD CUT between home_ask.jpg and home_wait.jpg!
+//      (NEVER cross-fade one family into the other!)
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fMiddle = at("middle");
+  const fMother = at("One mother");
+  const fUntil = at("until you ask");
+  const fCut = at("Children like Jesse") - 4; // clean hard cut!
+  const fManage = at("manage alone");
+  const fFather = at("One father");
+  const fNotAsk = at("not to ask");
+  const fReport = at("report card");
+  const fEach = at("Each parent");
+
+  const isFirstHome = frame < fCut;
+
+  if (isFirstHome) {
+    // home_ask.jpg — slow drift IN toward the mother
+    const p = easeInOutCubic(clamp(frame / Math.max(1, fCut), 0, 1));
+    const cam = lerpCamera(
+      clampCamera({ scale: 1.06, cx: 960, cy: 540 }),
+      clampCamera({ scale: 1.14, cx: 830, cy: 500 }),
+      p
+    );
+    // Warm table lamp brightening gently as scene opens and on "middle"
+    const lampWarm = 0.28 + 0.34 * smoothFade(frame, fMiddle, fCut, 18);
+
+    return (
+      <SceneFrame background="#1F2631">
+        <CameraLayer cam={cam}>
+          <PlateImage file="home_ask.jpg" />
+          <WarmLight cx={1135} cy={195} rx={360} ry={260} intensity={lampWarm} />
+        </CameraLayer>
+
+        {/* Quiet warm wood table surface at bottom-center (clear of faces, hands, mug, apples) */}
+        <PaperTag
+          text="Parents at the same school"
+          x={960}
+          y={940}
+          centerX
+          opacity={smoothFade(frame, 8, fMother - 10, 10)}
+        />
+        <PaperTag
+          text={`"No until you ask"`}
+          x={960}
+          y={940}
+          centerX
+          opacity={smoothFade(frame, fUntil - 10, fCut - 6, 10)}
+        />
+      </SceneFrame>
+    );
+  }
+
+  // home_wait.jpg — HARD CUT, slow drift IN toward the father (different family!)
+  const local = frame - fCut;
+  const span = Math.max(1, durationInFrames - fCut);
+  const p = easeInOutCubic(clamp(local / span, 0, 1));
+  const cam = lerpCamera(
+    clampCamera({ scale: 1.06, cx: 960, cy: 540 }),
+    clampCamera({ scale: 1.13, cx: 880, cy: 505 }),
+    p
+  );
+  // Same warm under-cabinet lamp warmth as first home
+  const lampWarm =
+    0.28 +
+    0.28 * smoothFade(frame, fManage, fEach, 16) +
+    0.3 * smoothFade(frame, fEach, durationInFrames, 18);
+
+  // Soft cream ring highlights the folded report card in the daughter's hands
+  const reportRingOp = smoothFade(frame, fReport, fEach - 6, 10);
+
+  return (
+    <SceneFrame background="#1F2631">
+      <CameraLayer cam={cam}>
+        <PlateImage file="home_wait.jpg" />
+        <WarmLight cx={1110} cy={290} rx={360} ry={250} intensity={lampWarm} />
+        <SoftRing
+          cx={1185}
+          cy={718}
+          rx={155}
+          ry={128}
+          opacity={reportRingOp}
+          progress={easeOutCubic(clamp((frame - fReport) / 14, 0, 1))}
+        />
+      </CameraLayer>
+
+      {/* Quiet warm upper wood cabinets (x=880..1520, y=60..220), zero faces/fridge/Hex overlap */}
+      <PaperTag
+        text="Parents at the same school"
+        x={1210}
+        y={86}
+        centerX
+        opacity={smoothFade(frame, fCut + 4, fFather - 10, 10)}
+      />
+      <PaperTag
+        text="Told not to ask"
+        x={1210}
+        y={86}
+        centerX
+        opacity={smoothFade(frame, fNotAsk - 4, fEach - 10, 10)}
+      />
+      <PaperTag
+        text="Parents at the same school"
+        x={1210}
+        y={86}
+        centerX
+        opacity={smoothFade(frame, fEach, durationInFrames - 12, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11: room_flags.jpg wide, 3 hands up, light rests there, "One school"
+// ---------------------------------------------------------------------------
+const s11: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fTeachers = at("But teachers");
+  const fWent = at("so children went");
+  const fOne = at("one school");
+  const fUnequal = at("unequal help");
+
+  const d4 = getDesk(4);
+  const d7 = getDesk(7);
+  const d10 = getDesk(10);
+
+  // Subtle calm push-in toward the room once "unequal help" speaks
+  const cam = lerpCamera(
+    ROOM_WIDE_CAM,
+    clampCamera({ scale: 1.09, cx: 944, cy: 550 }),
+    easeInOutCubic(clamp((frame - fUnequal) / Math.max(1, durationInFrames - fUnequal), 0, 1))
+  );
+
+  // "Calarco never saw a teacher scold a child for asking": warm light calmly visits desks 4 -> 7 -> 10
+  // with soft cream rings drawing on each raised hand; then rests evenly on all three asking desks as
+  // "But teachers didn't always say when questions were welcome" speaks, before shifting rings to the 5 flags.
+  const visit4 = pulseWindow(frame, 4, 12, 22, 16);
+  const visit7 = pulseWindow(frame, 42, 12, 22, 16);
+  const visit10 = pulseWindow(frame, 80, 12, 22, 16);
+  const settleAll = smoothFade(frame, fTeachers, undefined, 18);
+
+  const w4 = Math.max(0.32, 0.34 + 0.64 * visit4, 0.66 * settleAll) + 0.28 * smoothFade(frame, fUnequal, durationInFrames, 14);
+  const w7 = Math.max(0.28, 0.28 + 0.68 * visit7, 0.62 * settleAll);
+  const w10 = Math.max(0.24, 0.24 + 0.70 * visit10, 0.58 * settleAll);
+
+  // Soft rings draw on each raised hand as the warm light visits it, then fade smoothly on "But teachers"
+  const handRingOut = 1 - easeInOutCubic(clamp((frame - fTeachers) / 18, 0, 1));
+  const handRingStarts = [4, 42, 80];
+  const flagRingOp = smoothFade(frame, fWent, fOne - 6, 12);
+
+  return (
+    <SceneFrame background="#1F2631">
+      <CameraLayer cam={cam}>
+        <ClassroomPlate mode="active" idPrefix="s11">
+          <WarmLight cx={d4.deskCenter[0]} cy={d4.deskCenter[1] - 20} rx={270} ry={185} intensity={Math.min(1, w4)} />
+          <WarmLight cx={d7.deskCenter[0]} cy={d7.deskCenter[1] - 20} rx={250} ry={170} intensity={Math.min(1, w7)} />
+          <WarmLight cx={d10.deskCenter[0]} cy={d10.deskCenter[1] - 20} rx={220} ry={150} intensity={Math.min(1, w10)} />
+
+          {handRingOut > 0.01
+            ? [d4, d7, d10].map((d, idx) => {
+                const start = handRingStarts[idx];
+                const ringOp = smoothFade(frame, start, undefined, 10) * handRingOut * 0.92;
+                return (
+                  <SoftRing
+                    key={`h-${d.id}`}
+                    cx={d.handCenter![0]}
+                    cy={d.handCenter![1]}
+                    rx={d.id === 4 ? 66 : d.id === 7 ? 56 : 52}
+                    ry={d.id === 4 ? 86 : d.id === 7 ? 74 : 68}
+                    progress={easeOutCubic(clamp((frame - start) / 14, 0, 1))}
+                    opacity={ringOp}
+                    strokeWidth={5}
+                  />
+                );
+              })
+            : null}
+
+          {flagRingOp > 0.01
+            ? FLAG_DESKS.map((d, idx) => {
+                const f = d.flag!;
+                const start = fWent + idx * 7;
+                const draw = easeOutCubic(clamp((frame - start) / 14, 0, 1));
+                const op =
+                  smoothFade(frame, start, undefined, 8) *
+                  (1 - easeInOutCubic(clamp((frame - (fOne - 6)) / 14, 0, 1)));
+                if (op <= 0.01) return null;
+                const fcx = f.baseCx + (d.row === 1 ? 34 : d.row === 2 ? 26 : 22);
+                const fcy = (f.topY + f.bottomY) / 2;
+                const hr = d.row === 1 ? 105 : d.row === 2 ? 92 : 78;
+                return (
+                  <React.Fragment key={d.id}>
+                    <div
+                      data-background="true"
+                      style={{
+                        position: "absolute",
+                        left: fcx - hr,
+                        top: fcy - hr,
+                        width: hr * 2,
+                        height: hr * 2,
+                        borderRadius: "50%",
+                        background:
+                          "radial-gradient(circle at 50% 50%, rgba(217, 78, 43, 0.54) 0%, rgba(217, 78, 43, 0.28) 46%, rgba(217, 78, 43, 0) 76%)",
+                        opacity: op * 0.92,
+                        pointerEvents: "none",
+                      }}
+                    />
+                    <SoftRing
+                      cx={fcx}
+                      cy={fcy}
+                      rx={d.row === 1 ? 66 : d.row === 2 ? 58 : 50}
+                      ry={d.row === 1 ? 84 : d.row === 2 ? 74 : 64}
+                      progress={draw}
+                      opacity={op * 0.94}
+                      color="#FFF6DF"
+                      strokeWidth={5.5}
+                    />
+                  </React.Fragment>
+                );
+              })
+            : null}
+        </ClassroomPlate>
+      </CameraLayer>
+
+      <PaperTag
+        text="One school"
+        x={1012}
+        y={66}
+        opacity={smoothFade(frame, Math.max(0, fOne - 4), durationInFrames - 10, 10)}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s12: Spoken part (6.275s): timer ring FULL again (large!), light sweeps EVERY desk,
+//      flags 3, 5, 8, and 11 fold as it passes, stops at desk 1 (Jesse, flag STILL UP!).
+//      Silent tail (5.4s via holds.json): clean cross-fade onto repainted boy_hand.jpg
+//      (flag ALREADY on left corner!), warm light rises on Jesse and holds his raised hand
+//      fully visible through the silence with NO words.
+// ---------------------------------------------------------------------------
+const s12: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fSay = at("You say");
+  const fStruggleEnd = at("struggle", { end: true });
+  // Silent tail begins right after spoken words end (~188 frames = 6.27s)
+  const spokenEnd = Math.min(durationInFrames - 150, Math.max(fStruggleEnd + 8, Math.round(6.275 * 30)));
+
+  // Desk sweep waypoints: EVERY desk back -> middle -> front, folding 11, 8, 5, 3, stopping on desk 1 (Jesse)
+  const sweepDesks = [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+  const sweepStart = fSay;
+  const sweepEnd = spokenEnd - 12;
+  const sweepP = clamp((frame - sweepStart) / Math.max(1, sweepEnd - sweepStart), 0, 1);
+
+  // Smooth interpolated light position across sweepDesks
+  const idxF = sweepP * (sweepDesks.length - 1);
+  const i0 = Math.min(sweepDesks.length - 1, Math.floor(idxF));
+  const i1 = Math.min(sweepDesks.length - 1, i0 + 1);
+  const frac = easeInOutCubic(idxF - i0);
+  const p0 = getDesk(sweepDesks[i0]).deskCenter;
+  const p1 = getDesk(sweepDesks[i1]).deskCenter;
+  const lightX = p0[0] + (p1[0] - p0[0]) * frac;
+  const lightY = p0[1] + (p1[1] - p0[1]) * frac - 24;
+
+  // Flags 3, 5, 8, 11 fold smoothly as the warm light passes each one (only Jesse's desk 1 stays UP!)
+  const flagFold: Record<number, number> = {};
+  for (const deskId of DESKS_DATA.foldInS12) {
+    const passIdx = sweepDesks.indexOf(deskId);
+    const passFrame = sweepStart + ((sweepEnd - sweepStart) * passIdx) / (sweepDesks.length - 1);
+    flagFold[deskId] = clamp((frame - passFrame) / 14, 0, 1);
+  }
+
+  // Timer resets to FULL (1.0) and empties smoothly inside the sweep
+  const timerLvl = timerLevel(frame, 0, spokenEnd, 1.0, 0.14);
+
+  // Short push/shift onto repainted boy_hand.jpg (flag already visible on left corner from first close frame!)
+  const cutBlend = easeInOutCubic(clamp((frame - spokenEnd) / 16, 0, 1));
+  const roomCam = lerpCamera(
+    ROOM_WIDE_CAM,
+    clampCamera({ scale: 1.48, cx: 480, cy: 740 }),
+    cutBlend
+  );
+
+  // Full uncropped framing on boy_hand.jpg so raised fingertips (y=32) and flag base (y=1015) have air
+  const boyCam: CameraState = { scale: 1.0, cx: 960, cy: 540 };
+
+  // Warm help light arrives on Jesse's standing flag & left desk corner, then sweeps gently across the
+  // paper and settles warmly under Jesse's raised hand through the silent hold (no cover patch, no words).
+  const tailStart = spokenEnd + 16;
+  const tailEnd = durationInFrames - 1;
+  const tailSpan = Math.max(1, tailEnd - tailStart);
+  const sweepT = easeInOutCubic(clamp((frame - tailStart) / Math.max(1, tailSpan - 12), 0, 1));
+  const tailLightX = 480 + (860 - 480) * sweepT;
+  const tailLightY = 740 + (820 - 740) * sweepT;
+  const tailLightRx = 340 + 240 * sweepT;
+  const tailLightRy = 250 + 110 * sweepT;
+  const closeLight = 0.25 + 0.63 * easeOutCubic(clamp((frame - tailStart) / 36, 0, 1));
+
+  // Soft red-orange accent + cream ring highlights Jesse's standing flag ("his flag is still up"),
+  // drawing shortly after cutBlend finishes and fading smoothly before s13 rings his raised hand.
+  const flagRingStart = tailStart + 16;
+  const flagRingDraw = easeOutCubic(clamp((frame - flagRingStart) / 18, 0, 1));
+  const flagRingFadeOut = 1 - easeInOutCubic(clamp((frame - (tailEnd - 34)) / 24, 0, 1));
+  const flagRingOp = smoothFade(frame, flagRingStart, undefined, 10) * flagRingFadeOut;
+
+  return (
+    <SceneFrame background="#1F2631">
+      {/* Spoken room sweep */}
+      {cutBlend < 0.999 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - cutBlend }}>
+          <CameraLayer cam={roomCam}>
+            <ClassroomPlate mode="active" idPrefix="s12" flagFold={flagFold}>
+              <WarmLight
+                cx={lightX}
+                cy={lightY}
+                rx={frame < sweepStart ? 230 : 250}
+                ry={frame < sweepStart ? 160 : 175}
+                intensity={frame < 10 ? easeOutCubic(frame / 10) * 0.72 : 0.94}
+                strong
+              />
+            </ClassroomPlate>
+          </CameraLayer>
+
+          <TimerRing level={timerLvl} size={164} opacity={1 - cutBlend} />
+
+          <PaperTag
+            text="Same four minutes"
+            x={852}
+            y={60}
+            opacity={smoothFade(frame, 4, spokenEnd - 6, 10) * (1 - cutBlend)}
+          />
+          <PaperTag
+            text="Invented room"
+            x={1332}
+            y={60}
+            opacity={smoothFade(frame, 4, spokenEnd - 6, 10) * (1 - cutBlend)}
+          />
+        </div>
+      ) : null}
+
+      {/* Silent tail: clean cross-fade onto repainted boy_hand.jpg (flag already on left front corner!), NO cover patch, NO words */}
+      {cutBlend > 0.001 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: cutBlend }}>
+          <CameraLayer cam={boyCam} minScale={1.0}>
+            <PlateImage file="boy_hand.jpg" />
+            {flagRingOp > 0.01 ? (
+              <>
+                <div
+                  data-background="true"
+                  style={{
+                    position: "absolute",
+                    left: 488 - 175,
+                    top: 722 - 150,
+                    width: 350,
+                    height: 300,
+                    borderRadius: "50%",
+                    background:
+                      "radial-gradient(circle at 50% 50%, rgba(217, 78, 43, 0.42) 0%, rgba(217, 78, 43, 0.20) 48%, rgba(217, 78, 43, 0) 76%)",
+                    opacity: flagRingOp * 0.9,
+                    pointerEvents: "none",
+                  }}
+                />
+                <SoftRing
+                  cx={488}
+                  cy={722}
+                  rx={138}
+                  ry={110}
+                  progress={flagRingDraw}
+                  opacity={flagRingOp * 0.94}
+                  color="#FFF6DF"
+                  strokeWidth={5.5}
+                />
+              </>
+            ) : null}
+            <WarmLight cx={tailLightX} cy={tailLightY} rx={tailLightRx} ry={tailLightRy} intensity={closeLight} strong />
+          </CameraLayer>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s13: Words arrive AFTER the silent central movement — hold boy_hand.jpg uncropped!
+// ---------------------------------------------------------------------------
+const s13: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fJesse = at("children like Jesse");
+  const fWilling = at("more willing to ask");
+
+  // Seamless uncropped continuation from s12's silent tail (keeps raised fingertips at y~32 with air above)
+  const cam = lerpCamera(
+    { scale: 1.0, cx: 960, cy: 540 },
+    clampCamera({ scale: 1.018, cx: 956, cy: 530 }, 1.0),
+    easeInOutCubic(clamp(frame / Math.max(1, durationInFrames - 1), 0, 1)),
+    1.0
+  );
+
+  // Warm help light continues seamlessly from s12's end state and blooms brighter on "more willing to ask"
+  const bloom = smoothFade(frame, fWilling - 6, undefined, 16);
+  const closeLight = 0.88 + 0.12 * bloom;
+  // Soft cream ring highlights Jesse's repainted raised hand (x=704..910, y=32..270) on "children like Jesse"
+  const handRingOp = smoothFade(frame, fJesse, durationInFrames - 8, 12);
+  const handRingDraw = easeOutCubic(clamp((frame - fJesse) / 18, 0, 1));
+
+  return (
+    <SceneFrame background="#1F2631">
+      <CameraLayer cam={cam} minScale={1.0}>
+        <PlateImage file="boy_hand.jpg" />
+        <WarmLight cx={860 - 40 * bloom} cy={820 - 80 * bloom} rx={580 + 110 * bloom} ry={360 + 70 * bloom} intensity={closeLight} strong />
+        <SoftRing
+          cx={805}
+          cy={152}
+          rx={114}
+          ry={132}
+          progress={handRingDraw}
+          opacity={handRingOp * 0.92}
+          strokeWidth={5.5}
+        />
+      </CameraLayer>
+
+      <PaperTag text="Invented room" x={1360} y={128} opacity={smoothFade(frame, 0, undefined, 10)} />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s14: room_flags.jpg wide, flags 3, 5, 8 stay folded, warm light on desk 1 (Jesse)
+// ---------------------------------------------------------------------------
+const s14: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fWaits = at("waits to be asked");
+  const fTaught = at("children taught to ask");
+
+  const jesse = getDesk(DESKS_DATA.jesseDesk);
+  const ellen = getDesk(DESKS_DATA.ellenDesk);
+
+  // Flags folded in s12 remain folded here (rule 4: nothing done undoes itself!)
+  const folded: Record<number, number> = {};
+  for (const id of DESKS_DATA.foldInS12) folded[id] = 1;
+
+  // Slow calm pull-back from Jesse toward the whole room
+  const cam = lerpCamera(
+    clampCamera({ scale: 1.12, cx: 880, cy: 560 }),
+    ROOM_WIDE_CAM,
+    easeInOutCubic(clamp(frame / Math.max(1, durationInFrames - 1), 0, 1))
+  );
+
+  const ringOp = smoothFade(frame, fWaits, durationInFrames - 14, 12);
+  const ellenGlow = smoothFade(frame, fTaught, undefined, 16) * 0.72;
+  const enterOp = easeOutCubic(clamp(frame / 10, 0, 1));
+
+  return (
+    <SceneFrame background="#1F2631">
+      <div style={{ position: "absolute", inset: 0, opacity: enterOp }}>
+        <CameraLayer cam={cam}>
+          <ClassroomPlate mode="active" idPrefix="s14" flagFold={folded}>
+            <WarmLight cx={jesse.deskCenter[0]} cy={jesse.deskCenter[1] - 20} rx={270} ry={185} intensity={0.96} />
+            <WarmLight cx={ellen.deskCenter[0]} cy={ellen.deskCenter[1] - 20} rx={250} ry={170} intensity={ellenGlow} />
+            <SoftRing
+              cx={jesse.deskCenter[0]}
+              cy={jesse.deskCenter[1] - 8}
+              rx={192}
+              ry={88}
+              opacity={ringOp}
+              progress={easeOutCubic(clamp((frame - fWaits) / 14, 0, 1))}
+            />
+          </ClassroomPlate>
+        </CameraLayer>
+      </div>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s14_end_card: Shared STEMhop BrandEnd
+// ---------------------------------------------------------------------------
+const s14_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s10,
+  s11,
+  s12,
+  s13,
+  s14,
+  s14_end_card,
+};
