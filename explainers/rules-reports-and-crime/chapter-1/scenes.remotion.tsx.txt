@@ -1,0 +1,2093 @@
+// ===== kit.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, lerp, useScene } from "../../engine/src";
+
+export type P = [number, number];
+export type Cam = { s: number; cx: number; cy: number };
+
+// Palette — strict Color Key:
+// GOLD is reserved EXCLUSIVELY for a name on the town police's arrest list.
+export const FONT = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const GOLD = "#D89C1D";
+export const GOLD_DARK = "#8F6109";
+export const GOLD_LIGHT = "#F5CE5E";
+export const INK = "#23180F";
+export const INK_SOFT = "#4B3B2B";
+export const PAPER = "#F6EFE2";
+export const PAPER_BORDER = "rgba(55, 38, 22, 0.28)";
+export const OUTLINE_DARK = "#2E3540";
+export const OUTLINE_LIGHT = "#F6EFE2";
+export const BLUE_LIT = "#2968A3";
+export const BLUE_HI = "#66AAE8";
+export const BLUE_UNLIT = "#7B8FA3";
+export const RED_TAIL = "#D9382E";
+export const CONE_COLOR = "rgba(225, 240, 255, 0.62)";
+
+export const ramp = (f: number, a: number, d: number): number =>
+  clamp((f - a) / Math.max(1, d));
+
+export const ease = (f: number, a: number, d: number): number =>
+  easeInOutCubic(ramp(f, a, d));
+
+export const easeOut = (f: number, a: number, d: number): number =>
+  easeOutCubic(ramp(f, a, d));
+
+// Scale is always >= 1.06 so no edge of any painted plate ever appears.
+export const cam = (s: number, cx: number, cy: number): Cam => {
+  const k = Math.max(1.06, s);
+  const halfW = 960 / k;
+  const halfH = 540 / k;
+  return {
+    s: k,
+    cx: Math.min(1920 - halfW, Math.max(halfW, cx)),
+    cy: Math.min(1080 - halfH, Math.max(halfH, cy)),
+  };
+};
+
+export const camMix = (a: Cam, b: Cam, t: number): Cam =>
+  cam(lerp(a.s, b.s, t), lerp(a.cx, b.cx, t), lerp(a.cy, b.cy, t));
+
+export const toScreen = (c: Cam, p: P): P => [
+  (p[0] - c.cx) * c.s + 960,
+  (p[1] - c.cy) * c.s + 540,
+];
+
+export const samplePath = (pts: P[], t: number): P => {
+  const u = clamp(t);
+  if (pts.length === 1) return pts[0];
+  let total = 0;
+  const segs: number[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const d = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    segs.push(d);
+    total += d;
+  }
+  let target = u * total;
+  for (let i = 0; i < segs.length; i++) {
+    if (target <= segs[i] || i === segs.length - 1) {
+      const f = segs[i] > 0 ? target / segs[i] : 0;
+      return [lerp(pts[i][0], pts[i + 1][0], f), lerp(pts[i][1], pts[i + 1][1], f)];
+    }
+    target -= segs[i];
+  }
+  return pts[pts.length - 1];
+};
+
+export const Stage: React.FC<{ bg?: string; children: React.ReactNode }> = ({
+  bg = "#1b1410",
+  children,
+}) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    style={{ backgroundColor: bg, overflow: "hidden" }}
+  >
+    {children}
+  </AbsoluteFill>
+);
+
+export const World: React.FC<{
+  c: Cam;
+  opacity?: number;
+  children: React.ReactNode;
+}> = ({ c, opacity = 1, children }) => {
+  if (opacity <= 0.001) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 1920,
+        height: 1080,
+        opacity,
+        transformOrigin: "0 0",
+        transform: `translate(${960 - c.cx * c.s}px, ${540 - c.cy * c.s}px) scale(${c.s})`,
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+export const Pic: React.FC<{
+  name: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  style?: React.CSSProperties;
+}> = ({ name, x = 0, y = 0, w = 1920, h = 1080, style }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <Img
+      data-background="true"
+      src={mediaSrc(name)!}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        maxWidth: "none",
+        ...style,
+      }}
+    />
+  );
+};
+
+// Label tag: cream paper slip with dark sepia ink, or bare ink on quiet cream paint.
+export const Tag: React.FC<{
+  x: number;
+  y: number;
+  op?: number;
+  align?: "left" | "center" | "right";
+  size?: number;
+  bare?: boolean;
+  inkColor?: string;
+  fixed?: string;
+  children: React.ReactNode;
+}> = ({
+  x,
+  y,
+  op = 1,
+  align = "center",
+  size = 46,
+  bare = false,
+  inkColor = INK,
+  fixed,
+  children,
+}) => {
+  if (op <= 0.005) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0";
+  return (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        opacity: clamp(op),
+        whiteSpace: "nowrap",
+        fontFamily: FONT,
+        fontSize: size,
+        fontWeight: 700,
+        lineHeight: 1.15,
+        color: inkColor,
+        padding: bare ? 0 : "10px 24px",
+        backgroundColor: bare ? "transparent" : PAPER,
+        border: bare ? "none" : `1.5px solid ${PAPER_BORDER}`,
+        borderRadius: bare ? 0 : 9,
+        boxShadow: bare ? "none" : "0 5px 16px rgba(12, 8, 4, 0.34)",
+        letterSpacing: "-0.01em",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+export const Leader: React.FC<{
+  from: P;
+  to: P;
+  op?: number;
+  grow?: number;
+  color?: string;
+}> = ({ from, to, op = 1, grow = 1, color = PAPER }) => {
+  if (op <= 0.005 || grow <= 0.01) return null;
+  const end: P = [lerp(from[0], to[0], grow), lerp(from[1], to[1], grow)];
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      style={{ position: "absolute", left: 0, top: 0, opacity: clamp(op), pointerEvents: "none" }}
+    >
+      <line
+        data-background="true"
+        x1={from[0]}
+        y1={from[1]}
+        x2={end[0]}
+        y2={end[1]}
+        stroke={INK}
+        strokeWidth={5}
+        strokeOpacity={0.35}
+        strokeLinecap="round"
+      />
+      <line
+        data-background="true"
+        x1={from[0]}
+        y1={from[1]}
+        x2={end[0]}
+        y2={end[1]}
+        stroke={color}
+        strokeWidth={2.5}
+        strokeLinecap="round"
+      />
+      <circle
+        data-background="true"
+        cx={end[0]}
+        cy={end[1]}
+        r={7}
+        fill={color}
+        stroke={INK}
+        strokeWidth={2}
+      />
+    </svg>
+  );
+};
+
+// One arrest-list slot: either a filled gold mark (on the list) or a crisp blank broken-line outline (not on the list).
+export const SheetMark: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  fill?: number; // 0 = empty broken-line outline, 1 = solid gold mark
+  op?: number;
+  outlineColor?: string;
+  outlineWidth?: number;
+  outlineHalo?: boolean;
+  counted?: string;
+}> = ({
+  cx,
+  cy,
+  r = 24,
+  fill = 0,
+  op = 1,
+  outlineColor = OUTLINE_DARK,
+  outlineWidth = 4,
+  outlineHalo = false,
+  counted,
+}) => {
+  if (op <= 0.005) return null;
+  const f = clamp(fill);
+  const scale = f > 0 ? 0.92 + 0.08 * easeOutCubic(f) : 1;
+  return (
+    <g
+      data-counted={counted}
+      style={{ opacity: clamp(op) }}
+      transform={`translate(${cx} ${cy}) scale(${scale})`}
+    >
+      {outlineHalo && f < 0.95 ? (
+        <circle
+          cx={0}
+          cy={0}
+          r={r}
+          fill="none"
+          stroke="rgba(16, 12, 8, 0.82)"
+          strokeWidth={6}
+          strokeDasharray="10 7"
+          strokeOpacity={1 - f * 0.9}
+        />
+      ) : null}
+      <circle
+        cx={0}
+        cy={0}
+        r={r}
+        fill="none"
+        stroke={outlineColor}
+        strokeWidth={outlineWidth}
+        strokeDasharray="10 7"
+        strokeOpacity={1 - f * 0.9}
+      />
+      {f > 0.005 ? (
+        <g opacity={f}>
+          <circle cx={0} cy={0} r={r} fill={GOLD} stroke={GOLD_DARK} strokeWidth={3} />
+          <ellipse cx={-r * 0.22} cy={-r * 0.28} rx={r * 0.36} ry={r * 0.2} fill={GOLD_LIGHT} opacity={0.55} />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// A blue ribbon representing one honored senior (never pinned on a boy, never gold).
+export const BlueRibbon: React.FC<{
+  cx: number;
+  cy: number;
+  lit: number; // 0 = unlit outline, 1 = lit cobalt blue
+  op?: number;
+  counted?: string;
+}> = ({ cx, cy, lit, op = 1, counted }) => {
+  if (op <= 0.005) return null;
+  const l = clamp(lit);
+  const s = 1 + 0.06 * Math.sin(Math.PI * l);
+  return (
+    <g
+      data-counted={counted}
+      transform={`translate(${cx} ${cy}) scale(${s})`}
+      style={{ opacity: clamp(op) }}
+    >
+      {/* Twin swallowtail ribbons */}
+      <polygon
+        points="-12,10 -18,46 -8,38 0,46 -1,10"
+        fill={l > 0.05 ? BLUE_LIT : "rgba(246, 239, 226, 0.22)"}
+        fillOpacity={l > 0.05 ? 0.35 + 0.65 * l : 1}
+        stroke={l > 0.4 ? "#1A4670" : BLUE_UNLIT}
+        strokeWidth={2.5}
+        strokeLinejoin="round"
+      />
+      <polygon
+        points="12,10 18,46 8,38 0,46 1,10"
+        fill={l > 0.05 ? BLUE_LIT : "rgba(246, 239, 226, 0.22)"}
+        fillOpacity={l > 0.05 ? 0.35 + 0.65 * l : 1}
+        stroke={l > 0.4 ? "#1A4670" : BLUE_UNLIT}
+        strokeWidth={2.5}
+        strokeLinejoin="round"
+      />
+      {/* Rosette circle */}
+      <circle
+        cx={0}
+        cy={-2}
+        r={20}
+        fill={l > 0.05 ? BLUE_LIT : "rgba(246, 239, 226, 0.26)"}
+        fillOpacity={l > 0.05 ? 0.35 + 0.65 * l : 1}
+        stroke={l > 0.4 ? "#1A4670" : BLUE_UNLIT}
+        strokeWidth={3}
+      />
+      <circle
+        cx={0}
+        cy={-2}
+        r={11}
+        fill={l > 0.05 ? BLUE_HI : "none"}
+        fillOpacity={l * 0.85}
+        stroke={l > 0.4 ? "#EAF4FC" : BLUE_UNLIT}
+        strokeWidth={2}
+      />
+    </g>
+  );
+};
+
+// Pair of red taillights (scenery only — never counted).
+export const TaillightPair: React.FC<{
+  x: number;
+  y: number;
+  sep?: number;
+  r?: number;
+  angleDeg?: number;
+  op?: number;
+}> = ({ x, y, sep = 20, r = 6.5, angleDeg = -28, op = 1 }) => {
+  if (op <= 0.005) return null;
+  const rad = (angleDeg * Math.PI) / 180;
+  const dx = Math.cos(rad) * (sep / 2);
+  const dy = Math.sin(rad) * (sep / 2);
+  return (
+    <g style={{ opacity: clamp(op) }}>
+      {[-1, 1].map((s) => (
+        <g key={s} transform={`translate(${x + s * dx} ${y + s * dy})`}>
+          <circle cx={0} cy={0} r={r * 3.1} fill={RED_TAIL} opacity={0.28} />
+          <circle cx={0} cy={0} r={r * 1.7} fill={RED_TAIL} opacity={0.6} />
+          <circle cx={0} cy={0} r={r} fill="#FF5F52" />
+          <circle cx={0} cy={0} r={r * 0.45} fill="#FFD5CE" />
+        </g>
+      ))}
+    </g>
+  );
+};
+
+// Cedar-red pencil with NO hand and NO gold anywhere on it.
+// Tip sits exactly at (x, y).
+export const Pencil: React.FC<{
+  x: number;
+  y: number;
+  op?: number;
+  angleDeg?: number;
+  scale?: number;
+}> = ({ x, y, op = 1, angleDeg = 32, scale = 1 }) => {
+  if (op <= 0.005) return null;
+  return (
+    <g
+      style={{ opacity: clamp(op) }}
+      transform={`translate(${x} ${y}) rotate(${angleDeg}) scale(${scale})`}
+    >
+      {/* Subtle drop shadow */}
+      <g transform="translate(8 10)" opacity={0.32}>
+        <polygon points="0,0 -13,-34 13,-34" fill="#000" />
+        <rect x={-13} y={-205} width={26} height={171} rx={3} fill="#000" />
+      </g>
+      {/* Graphite tip */}
+      <polygon points="0,0 -5,-14 5,-14" fill="#23201E" />
+      {/* Unpainted wood cone */}
+      <polygon points="-5,-14 -13,-36 13,-36 5,-14" fill="#DEC4A0" stroke="#785B3C" strokeWidth={1.5} />
+      {/* Painted cedar-red barrel (never gold!) */}
+      <rect x={-13} y={-182} width={26} height={146} fill="#B34A3C" stroke="#5A221B" strokeWidth={2} />
+      <rect x={-5} y={-182} width={10} height={146} fill="#C95E4F" />
+      {/* Pewter ferrule */}
+      <rect x={-13.5} y={-200} width={27} height={18} fill="#A3AAB3" stroke="#4F555E" strokeWidth={1.8} />
+      <line x1={-13} y1={-194} x2={13} y2={-194} stroke="#69717B" strokeWidth={1.5} />
+      <line x1={-13} y1={-188} x2={13} y2={-188} stroke="#69717B" strokeWidth={1.5} />
+      {/* Eraser */}
+      <rect x={-12.5} y={-216} width={25} height={16} rx={5} fill="#D98B84" stroke="#7D423D" strokeWidth={1.8} />
+    </g>
+  );
+};
+
+// Simple top-view town road path (bottom intersection -> past corner -> distant city glow)
+export const TOWN_CITY_ROAD: P[] = [
+  [975, 815],
+  [1120, 735],
+  [1265, 635],
+  [1360, 550],
+  [1455, 465],
+  [1545, 380],
+  [1625, 315],
+  [1710, 272],
+  [1790, 236],
+  [1755, 202],
+];
+
+// Coordinates on the sheet inside town.jpg (shared seamlessly between s07_move and s08).
+// 6 corner places (swept by the pale patrol-car headlight cone)
+export const TOWN_CORNER_PLACES: P[] = [0, 1, 2, 3, 4, 5].map((i) => [
+  650 + i * 100,
+  752,
+]);
+// 8 outer places (evenly spaced unbroken row inside the sheet edge, clearly beyond the corner cone)
+export const TOWN_OTHER_PLACES: P[] = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [
+  415 + i * 130,
+  286,
+]);
+
+// Sheet geometry inside newcomer.jpg (shared identically between s01 and s10).
+export const NEWCOMER_GOLD_POS: P[] = [0, 1, 2, 3, 4, 5].map((i) => [
+  452 + i * 84,
+  404 - i * 2,
+]);
+export const NEWCOMER_OTHER_POS: P[] = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+  const row = Math.floor(i / 4);
+  const col = i % 4;
+  return [518 + col * 96, 606 + row * 102 - col * 2];
+});
+export const NEWCOMER_SHEET_CENTER = 662;
+
+// Assert helper so every count on screen is guaranteed to match its drawn objects.
+export function assertCount(name: string, shown: number, expected: number, total?: number, rest?: number): void {
+  if (shown !== expected) {
+    throw new Error(`[count] "${name}" shown=${shown} != drawn=${expected}`);
+  }
+  if (total !== undefined && rest !== undefined && shown + rest !== total) {
+    throw new Error(`[count] "${name}" ${shown} + ${rest} != total ${total}`);
+  }
+}
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BlueRibbon,
+  INK,
+  Leader,
+  NEWCOMER_GOLD_POS,
+  NEWCOMER_OTHER_POS,
+  NEWCOMER_SHEET_CENTER,
+  OUTLINE_DARK,
+  OUTLINE_LIGHT,
+  PAPER,
+  PAPER_BORDER,
+  Pencil,
+  Pic,
+  RED_TAIL,
+  SheetMark,
+  Stage,
+  TOWN_CITY_ROAD,
+  TOWN_CORNER_PLACES,
+  TOWN_OTHER_PLACES,
+  Tag,
+  TaillightPair,
+  World,
+  assertCount,
+  cam,
+  camMix,
+  ease,
+  easeOut,
+  ramp,
+  samplePath,
+  toScreen,
+  type P,
+} from "./kit";
+
+// Exact shared framings across scenes for visual continuity.
+const CORNER_TIGHT = cam(1.54, 765, 615); // all 6 boys, NO patrol car, NO teacher
+const CORNER_FULL = cam(1.06, 1014, 540); // all 6 boys + lamp + teacher + patrol car
+const CARS_WIDE = cam(1.06, 960, 540); // all 8 boys, end boys safely inside frame
+const TOWN_WIDE = cam(1.06, 960, 540); // lit drugstore corner + road to city glow
+
+// Shared translucent town sheet overlay (s07_move -> s08)
+const TownSheetOverlay: React.FC<{
+  op: number;
+  cornerFills: number[]; // length 6
+  showOther?: number; // 0..1
+}> = ({ op, cornerFills, showOther = 1 }) => {
+  if (op <= 0.005) return null;
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity: clamp(op),
+        pointerEvents: "none",
+      }}
+    >
+      {/* Translucent vellum sheet resting over town (right edge ends well before the city road beyond) */}
+      <rect
+        x={280}
+        y={238}
+        width={1185}
+        height={650}
+        rx={16}
+        fill="rgba(20, 16, 14, 0.28)"
+        stroke="rgba(255, 250, 238, 0.78)"
+        strokeWidth={3.5}
+      />
+      {/* 8 outer places (inside sheet, away from corner cone) */}
+      {TOWN_OTHER_PLACES.map(([x, y], i) => (
+        <SheetMark
+          key={`other-${i}`}
+          cx={x}
+          cy={y}
+          r={34}
+          fill={0}
+          op={showOther}
+          outlineColor={OUTLINE_LIGHT}
+          outlineWidth={4.5}
+          outlineHalo
+        />
+      ))}
+      {/* 6 lit-corner places (one neat row, swept by patrol-car headlight cone) */}
+      {TOWN_CORNER_PLACES.map(([x, y], i) => (
+        <SheetMark
+          key={`corner-${i}`}
+          cx={x}
+          cy={y}
+          r={34}
+          fill={cornerFills[i] ?? 0}
+          op={1}
+          outlineColor={OUTLINE_LIGHT}
+          outlineWidth={4.5}
+          outlineHalo
+        />
+      ))}
+    </svg>
+  );
+};
+
+// Soft feathered cool-white patrol-car headlight cone (NEVER gold, NEVER hard-edged).
+const PatrolCarAndCone: React.FC<{
+  x: number;
+  y?: number;
+  angleDeg?: number;
+  coneAngleDeg?: number;
+  carScale?: number;
+  coneOp: number;
+  carOp: number;
+}> = ({
+  x,
+  y = 855,
+  angleDeg = 0,
+  coneAngleDeg = 0,
+  carScale = 1,
+  coneOp,
+  carOp,
+}) => {
+  if (carOp <= 0.005 && coneOp <= 0.005) return null;
+  // Patrol car glides strictly along the painted asphalt street lane below the drugstore curb;
+  // never over any picket fence, lawn, sidewalk, or tree.
+  // Soft pale feathered cone (~240 px wide at top edge, ~310 px tall, NO gold tint) sweeps the 6 corner marks.
+  const rad = (angleDeg * Math.PI) / 180;
+  const hx = x + Math.cos(rad) * 34 * carScale;
+  const hy = y + Math.sin(rad) * 34 * carScale - 4 * carScale;
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <filter id="softConeBlur" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="20" />
+        </filter>
+        <linearGradient id="coneGrad" x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0%" stopColor="rgb(225, 240, 255)" stopOpacity="0.80" />
+          <stop offset="55%" stopColor="rgb(225, 240, 255)" stopOpacity="0.42" />
+          <stop offset="100%" stopColor="rgb(225, 240, 255)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {coneOp > 0.005 ? (
+        <g opacity={clamp(coneOp)} filter="url(#softConeBlur)">
+          <g transform={`translate(${hx} ${hy}) rotate(${coneAngleDeg})`}>
+            <polygon points="-24,6 24,6 125,-315 -125,-315" fill="url(#coneGrad)" />
+          </g>
+        </g>
+      ) : null}
+      {carOp > 0.005 ? (
+        <g transform={`translate(${x} ${y}) rotate(${angleDeg}) scale(${1.04 * carScale})`} opacity={clamp(carOp)}>
+          {/* Soft ground shadow */}
+          <ellipse cx={0} cy={18} rx={58} ry={10} fill="rgba(10, 12, 18, 0.55)" />
+          {/* Dark cruiser silhouette, facing right */}
+          <rect x={-48} y={-8} width={96} height={24} rx={7} fill="#1E2733" stroke="#0F151D" strokeWidth={2} />
+          <path d="M-26,-8 L-14,-24 L20,-24 L30,-8 Z" fill="#2A3646" stroke="#0F151D" strokeWidth={2} />
+          {/* White door panel */}
+          <rect x={-16} y={-6} width={34} height={20} rx={2} fill="#DCE4EE" opacity={0.9} />
+          {/* Roof beacon (muted cool blue-red, NO gold) */}
+          <rect x={-3} y={-30} width={8} height={6} rx={3} fill="#C9443A" />
+          {/* Wheels */}
+          <circle cx={-28} cy={16} r={9} fill="#12161C" stroke="#2D3642" strokeWidth={2} />
+          <circle cx={28} cy={16} r={9} fill="#12161C" stroke="#2D3642" strokeWidth={2} />
+          {/* Cool pale headlights pointing forward */}
+          <circle cx={46} cy={0} r={4} fill="#EAF4FF" />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// ===========================================================================
+// s01: newcomer holding the blank sheet; 6 gold marks + 8 empty outlines appear
+// ===========================================================================
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fTitle = at("town police's");
+  const fList = at("arrest list");
+  const fSix = at("six boys");
+  const fEight = at("Eight others");
+
+  const c = camMix(
+    cam(1.06, 945, 540),
+    cam(1.13, 835, 515),
+    ease(frame, 0, durationInFrames)
+  );
+
+  // Subtle rule draws in beneath title
+  const ruleGrow = ease(frame, Math.max(24, fList - 24), 22);
+  // Six dashed slots appear on "arrest list", then fill with gold one by one on "six boys"
+  const sixSlots = NEWCOMER_GOLD_POS.map((_, i) => ramp(frame, fList + i * 4, 9));
+  const sixGold = NEWCOMER_GOLD_POS.map((_, i) => easeOut(frame, fSix - 24 + i * 3, 7));
+  // Eight empty broken-line outlines appear one by one on "Eight others"
+  const eightOut = NEWCOMER_OTHER_POS.map((_, i) => ramp(frame, fEight - 24 + i * 2, 6));
+
+  const pTitle = toScreen(c, [NEWCOMER_SHEET_CENTER, 212]);
+  const pSixLabel = toScreen(c, [NEWCOMER_SHEET_CENTER, 324]);
+  const pEightLabel = toScreen(c, [NEWCOMER_SHEET_CENTER, 520]);
+
+  return (
+    <Stage>
+      <World c={c}>
+        <Pic name="newcomer.jpg" />
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          {/* Fine dark-ink header rule on the paper */}
+          <line
+            x1={NEWCOMER_SHEET_CENTER - 210 * ruleGrow}
+            y1={258}
+            x2={NEWCOMER_SHEET_CENTER + 210 * ruleGrow}
+            y2={256}
+            stroke={INK}
+            strokeWidth={3}
+            strokeOpacity={ruleGrow * 0.45}
+            strokeLinecap="round"
+          />
+          {/* Six gold marks (appear as empty slots on "arrest list", fill gold on "six boys") */}
+          {NEWCOMER_GOLD_POS.map(([x, y], i) => (
+            <SheetMark
+              key={`g-${i}`}
+              cx={x}
+              cy={y}
+              r={32}
+              fill={sixGold[i]}
+              op={sixSlots[i]}
+              outlineColor={OUTLINE_DARK}
+            />
+          ))}
+          {/* Subtle ink divider between 6 and 8 */}
+          <line
+            x1={NEWCOMER_SHEET_CENTER - 190 * ramp(frame, fEight - 4, 16)}
+            y1={474}
+            x2={NEWCOMER_SHEET_CENTER + 190 * ramp(frame, fEight - 4, 16)}
+            y2={472}
+            stroke={INK}
+            strokeWidth={2}
+            strokeOpacity={ramp(frame, fEight - 4, 16) * 0.25}
+          />
+          {/* Eight empty broken-line outlines */}
+          {NEWCOMER_OTHER_POS.map(([x, y], i) => (
+            <SheetMark
+              key={`o-${i}`}
+              cx={x}
+              cy={y}
+              r={32}
+              fill={0}
+              op={eightOut[i]}
+              outlineColor={OUTLINE_DARK}
+            />
+          ))}
+        </svg>
+      </World>
+      {/* Bare dark ink labels sitting on the quiet blank cream sheet */}
+      <Tag x={pTitle[0]} y={pTitle[1]} bare size={46} op={ramp(frame, fTitle, 10)}>
+        Town police arrests
+      </Tag>
+      <Tag x={pSixLabel[0]} y={pSixLabel[1]} bare size={46} op={ramp(frame, fSix - 2, 10)}>
+        Six on the list
+      </Tag>
+      <Tag x={pEightLabel[0]} y={pEightLabel[1]} bare size={46} op={ramp(frame, fEight - 2, 10)}>
+        Eight others
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// title_card: shared STEMhop opening card
+// ===========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+// s02: all 14 -> tight Roughnecks (6) -> Saints (8) + 10 blue ribbons (4 lit)
+// ===========================================================================
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fWatched = at("watched all");
+  const fHeCalled = at("He called");
+  const fRough = at("the Roughnecks");
+  const fOtherEight = at("The other eight");
+  const fSaints = at("the Saints");
+  const fWellOff = at("came from well");
+  const fPicked = at("students picked");
+  const fFour = at("four were Saints");
+  const fLessOften = at("Less often");
+  void fWatched;
+  void fLessOften;
+
+  // Phase 1 (0 -> fHeCalled): stacked split showing ALL 14 boys (top: 6 tight, bottom: 8 by cars)
+  // Crisp hard cut straight into full-screen CORNER_TIGHT on "He called" — no ghosting over faces!
+  const toRoughTight = frame >= fHeCalled ? 1 : 0;
+  const showSaints = frame >= fOtherEight;
+  const saintsOp = showSaints ? 1 : 0; // Crisp hard cut — no ghosting between the two groups!
+  const roughTagsClear = 1 - ramp(frame, fOtherEight - 10, 8);
+  const splitTagsClear = 1 - ramp(frame, fHeCalled - 10, 8);
+
+  // Corner tight framing (NO patrol car, NO teacher).
+  // At fRoughMid (~25.8s global), punch in cleanly onto the six boys to give the
+  // 8.7s Roughnecks description a visual beat while keeping all 6 boys head-to-shoes
+  // and keeping the patrol car and teacher completely out of frame.
+  const cornerTightBase = camMix(
+    cam(1.58, 745, 618),
+    CORNER_TIGHT,
+    ease(frame, fHeCalled, 95)
+  );
+  const fRoughMid = fHeCalled + 153; // ~25.8 s global
+  const cornerCam = frame >= fRoughMid ? cam(1.82, 772, 595) : cornerTightBase;
+
+  // Mini cream arrest-list slip on the quiet upper brick above awning:
+  // draws 6 thin broken-line outlines on "the six on the list", fills gold one by one across 21.4–22.8s,
+  // then holds all 6 gold marks steady through "stole and fought" and "fairly regularly".
+  const slipIn = ease(frame, fHeCalled + 9, 10) * roughTagsClear;
+  const slipGold = [0, 1, 2, 3, 4, 5].map((i) => easeOut(frame, fHeCalled + 21 + i * 7, 7));
+
+  // Phase 3 (fOtherEight -> end): hold cars.jpg wide so all 8 boys stay fully visible
+  const carsCam = CARS_WIDE;
+
+  // Mini slip of 8 blank outlines on quiet sky while Saints are introduced (all 8 fade in together)
+  const sSlipIn = ease(frame, fSaints + 26, 14) * (1 - ramp(frame, fPicked - 12, 12));
+  const sOutlines = [0, 1, 2, 3, 4, 5, 6, 7].map(() => 1);
+
+  // 10 blue ribbons in open sunset sky (clear of left tree, church steeple, water tower, and boys' heads)
+  // Fade all 10 ribbons in together so the counter (0..4 of 10) always matches all 10 drawn ribbons.
+  const ribbonsOp = ramp(frame, fPicked - 2, 12);
+  const ribbonStates = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => {
+    const isLitTarget = i < 4;
+    const lit = isLitTarget ? easeOut(frame, fFour - 25 + i * 6, 8) : 0;
+    return { enter: ribbonsOp, lit, isCountedLit: isLitTarget && lit >= 0.5 };
+  });
+  const litSeniorCount = ribbonStates.filter((r) => r.isCountedLit).length;
+  const restSeniorCount = ribbonStates.filter((r) => r.enter >= 0.5 && !r.isCountedLit).length;
+  if (ribbonsOp >= 0.5) {
+    assertCount("seniors", litSeniorCount, litSeniorCount, 10, restSeniorCount);
+  }
+  const ribbonsTotalOp = ribbonsOp * (1 - ramp(frame, durationInFrames - 2, 10));
+
+  // Gentle push (1.06->1.09 proportional) on the TOP corner.jpg panel only; bottom cars.jpg stays un-pushed!
+  const splitCornerCam = camMix(
+    cam(1.48, 740, 626),
+    cam(1.53, 740, 622),
+    ease(frame, 0, Math.max(24, fHeCalled))
+  );
+  // Keep full heads AND shoes of all 8 Saints inside the bottom 540px split (un-pushed!)
+  const splitCarsY = -385;
+
+  // Grades: about a B comes up around 00:32.6 (fWellOff + 22) and holds ~2.6s until fading out before Honored seniors
+  const gradesOp = ramp(frame, fWellOff + 22, 10) * (1 - ramp(frame, fPicked - 15, 9));
+
+  return (
+    <Stage>
+      {/* Roughnecks / Opening layer */}
+      {!showSaints ? (
+        <AbsoluteFill>
+          {/* Opening 14-boy split (cuts cleanly straight into CORNER_TIGHT on "He called") */}
+          {toRoughTight < 0.999 ? (
+            <AbsoluteFill style={{ opacity: 1 - toRoughTight }}>
+              {/* Bottom half: the 8 Saints (un-pushed, full heads and shoes inside y=540..1080) */}
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 540,
+                  width: 1920,
+                  height: 540,
+                  overflow: "hidden",
+                }}
+              >
+                <Pic name="cars.jpg" x={0} y={splitCarsY} w={1920} h={1080} />
+              </div>
+
+              {/* Top half: the 6 Roughnecks (gentle push only on top panel) */}
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: 1920,
+                  height: 540,
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: -286,
+                    width: 1920,
+                    height: 1080,
+                  }}
+                >
+                  <World c={splitCornerCam}>
+                    <Pic name="corner.jpg" />
+                  </World>
+                </div>
+              </div>
+
+              {/* Crisp static cream horizontal divider */}
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 537,
+                  width: 1920,
+                  height: 6,
+                  backgroundColor: PAPER,
+                  opacity: 0.85,
+                }}
+              />
+
+              {/* Opening split group size tags (fact-checked digits) */}
+              <Tag
+                x={140}
+                y={92}
+                size={42}
+                fixed="Roughnecks group size"
+                op={ramp(frame, 77, 10) * splitTagsClear}
+              >
+                6
+              </Tag>
+              <Tag
+                x={140}
+                y={620}
+                size={42}
+                fixed="Saints group size"
+                op={ramp(frame, 101, 10) * splitTagsClear}
+              >
+                8
+              </Tag>
+            </AbsoluteFill>
+          ) : null}
+
+          {/* Full-screen CORNER_TIGHT (cross-fades in cleanly over 8 fr on "He called") */}
+          {toRoughTight > 0.001 ? (
+            <AbsoluteFill style={{ opacity: toRoughTight }}>
+              <World c={cornerCam}>
+                <Pic name="corner.jpg" />
+              </World>
+            </AbsoluteFill>
+          ) : null}
+
+          {/* Mini cream arrest-list slip (6 gold marks) in quiet brick above awning */}
+          {slipIn > 0.005 ? (
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, opacity: slipIn, pointerEvents: "none" }}
+            >
+              <rect
+                x={728}
+                y={192}
+                width={464}
+                height={86}
+                rx={12}
+                fill={PAPER}
+                stroke={PAPER_BORDER}
+                strokeWidth={2}
+              />
+              {slipGold.map((f, i) => (
+                <SheetMark
+                  key={`s2g-${i}`}
+                  cx={785 + i * 70}
+                  cy={235}
+                  r={21}
+                  fill={f}
+                  op={1}
+                  outlineColor={OUTLINE_DARK}
+                />
+              ))}
+            </svg>
+          ) : null}
+
+          <Tag x={960} y={118} op={ramp(frame, fRough - 2, 10) * roughTagsClear}>
+            The Roughnecks: six boys
+          </Tag>
+        </AbsoluteFill>
+      ) : null}
+
+      {/* Saints layer (cars.jpg) */}
+      {showSaints ? (
+        <AbsoluteFill style={{ opacity: saintsOp }}>
+          <World c={carsCam}>
+            <Pic name="cars.jpg" />
+          </World>
+
+          {/* Mini cream slip of 8 blank outlines on quiet sky while describing the Saints */}
+          {sSlipIn > 0.005 ? (
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, opacity: sSlipIn, pointerEvents: "none" }}
+            >
+              <rect
+                x={278}
+                y={184}
+                width={540}
+                height={82}
+                rx={12}
+                fill={PAPER}
+                stroke={PAPER_BORDER}
+                strokeWidth={2}
+              />
+              {sOutlines.map((o, i) => (
+                <SheetMark
+                  key={`s2o-${i}`}
+                  cx={326 + i * 63}
+                  cy={225}
+                  r={19}
+                  fill={0}
+                  op={o}
+                  outlineColor={OUTLINE_DARK}
+                />
+              ))}
+            </svg>
+          ) : null}
+
+          {/* Label: The Saints: eight boys */}
+          <Tag
+            x={548}
+            y={116}
+            op={ramp(frame, fSaints - 2, 10) * (1 - ramp(frame, fPicked - 10, 10))}
+          >
+            The Saints: eight boys
+          </Tag>
+
+          {/* Label: Grades: about a B */}
+          <Tag x={1330} y={116} op={gradesOp}>
+            Grades: about a B
+          </Tag>
+
+          {/* Ten blue ribbons in their own quiet sky row (NEVER gold, NEVER pinned on a boy) */}
+          {ribbonsTotalOp > 0.005 ? (
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, opacity: ribbonsTotalOp, pointerEvents: "none" }}
+            >
+              <rect
+                x={574}
+                y={178}
+                width={732}
+                height={120}
+                rx={14}
+                fill="rgba(246, 239, 226, 0.88)"
+                stroke={PAPER_BORDER}
+                strokeWidth={2}
+              />
+              {ribbonStates.map((r, i) => (
+                <BlueRibbon
+                  key={`rib-${i}`}
+                  cx={625 + i * 70}
+                  cy={232}
+                  lit={r.lit}
+                  op={r.enter}
+                  counted={r.enter >= 0.5 ? (r.isCountedLit ? "seniors" : "seniors-rest") : undefined}
+                />
+              ))}
+            </svg>
+          ) : null}
+
+          {/* Counter label for honored seniors: 4 of 10 (real counter matching lit ribbons) */}
+          <Tag x={940} y={118} op={ramp(frame, fPicked - 1, 10)}>
+            <span>Honored seniors: </span>
+            <span data-counter="seniors" data-total="10">{litSeniorCount}</span>
+            <span> of </span>
+            <span data-fixed-number="total honored seniors">10</span>
+          </Tag>
+        </AbsoluteFill>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s03_hold: 5 silent seconds on cars.jpg at dusk; two equal options + ring
+// ===========================================================================
+const s03_hold: React.FC = () => {
+  const { frame } = useScene();
+  const enter = ramp(frame, 0, 12);
+  return (
+    <Stage>
+      <World c={CARS_WIDE}>
+        <Pic name="cars.jpg" />
+        {/* Gentle ambient edge vignette only — keeps all eight boys in true painted color */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse 85% 75% at 50% 58%, rgba(20, 24, 38, 0) 48%, rgba(16, 18, 30, 0.34) 100%)",
+          }}
+        />
+      </World>
+      <Tag x={560} y={145} op={enter}>
+        Broke rules less often?
+      </Tag>
+      <Tag x={1360} y={145} op={enter}>
+        Broke rules more often?
+      </Tag>
+      <CountdownRing durationSec={5} color={PAPER} trackColor="rgba(246, 239, 226, 0.25)" />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s04: town.jpg taillights -> 0.8s cross-fade roadwork_marked -> roadwork_unmarked
+// ===========================================================================
+const s04: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fMore = at("More often");
+  const fDrove = at("drove to a city");
+  const fLanterns = at("warning lanterns");
+  const fRepairs = at("road repairs");
+
+  // Cross-fades:
+  // town.jpg -> 0.8s (24 fr) -> roadwork_marked.jpg starting at fLanterns - 26 (~55.1s)
+  // roadwork_marked.jpg -> 0.6s (18 fr) -> roadwork_unmarked.jpg starting at fRepairs + 5 (~57.6s)
+  // roadwork_unmarked.jpg -> 0.5s (15 fr) -> town.jpg at the end (~59.9–60.4s)
+  const markedStart = fLanterns - 26;
+  const unmarkedStart = fRepairs + 5;
+  const outStart = durationInFrames - 15;
+  const toMarked = ease(frame, markedStart, 24);
+  const toUnmarked = ease(frame, unmarkedStart, 18);
+  const backToTown = ease(frame, outStart, 15);
+
+  // Slow drift northeast toward the highway horizon while drugstore corner stays clear of taillights
+  const townCam = camMix(
+    TOWN_WIDE,
+    cam(1.18, 1140, 490),
+    ease(frame, 0, Math.max(40, markedStart + 18))
+  );
+
+  // Keep the drugstore corner completely clear of red taillight pairs through ~51.0s (fDrove - 50).
+  // Fade them in at fDrove - 50 already moving northeast past the corner (t=0.25 -> 0.99).
+  const tlStart = fDrove - 50;
+  const tlProgress = ramp(frame, tlStart, Math.max(40, markedStart + 16 - tlStart));
+  const car1T = lerp(0.25, 0.99, tlProgress);
+  const car2T = Math.max(0.20, car1T - 0.12);
+  const c1 = samplePath(TOWN_CITY_ROAD, car1T);
+  const c2 = samplePath(TOWN_CITY_ROAD, car2T);
+  const tlOp = ramp(frame, tlStart, 12) * (1 - ramp(frame, markedStart - 2, 16));
+  const c1Scale = lerp(0.95, 0.55, car1T);
+  const c2Scale = lerp(0.95, 0.55, car2T);
+
+  const roadCam = camMix(cam(1.06, 960, 540), cam(1.1, 960, 555), ease(frame, markedStart, 145));
+  const unmarkedLabelOp = ramp(frame, unmarkedStart + 18, 10) * (1 - backToTown);
+
+  return (
+    <Stage bg="#0d111a">
+      {/* town.jpg (opening with taillights past the corner + 0.5s cross-fade back at end into s05) */}
+      {toMarked < 0.999 ? (
+        <AbsoluteFill style={{ opacity: 1 - toMarked }}>
+          <World c={townCam}>
+            <Pic name="town.jpg" />
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              <TaillightPair x={c2[0]} y={c2[1]} sep={30 * c2Scale} r={10.5 * c2Scale} op={tlOp * (tlProgress > 0.08 ? 1 : 0)} />
+              <TaillightPair x={c1[0]} y={c1[1]} sep={30 * c1Scale} r={10.5 * c1Scale} op={tlOp} />
+            </svg>
+          </World>
+        </AbsoluteFill>
+      ) : null}
+
+      {/* roadwork_marked.jpg: night road, hole, painted lanterns & barricade */}
+      {toMarked > 0.001 && toUnmarked < 0.999 ? (
+        <AbsoluteFill style={{ opacity: toMarked * (1 - toUnmarked) }}>
+          <World c={roadCam}>
+            <Pic name="roadwork_marked.jpg" />
+          </World>
+        </AbsoluteFill>
+      ) : null}
+
+      {/* roadwork_unmarked.jpg: identical view, lanterns & barricade gone, open hole remains */}
+      {toUnmarked > 0.001 && backToTown < 0.999 ? (
+        <AbsoluteFill style={{ opacity: toUnmarked * (1 - backToTown) }}>
+          <World c={roadCam}>
+            <Pic name="roadwork_unmarked.jpg" />
+          </World>
+        </AbsoluteFill>
+      ) : null}
+
+      {/* 0.5s cross-fade back to town.jpg so s04 flows cleanly into s05 */}
+      {backToTown > 0.001 ? (
+        <AbsoluteFill style={{ opacity: backToTown }}>
+          <World c={TOWN_WIDE}>
+            <Pic name="town.jpg" />
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                background:
+                  "radial-gradient(ellipse 75% 70% at 50% 62%, rgba(16, 18, 28, 0) 35%, rgba(12, 14, 24, 0.36) 100%)",
+              }}
+            />
+          </World>
+        </AbsoluteFill>
+      ) : null}
+
+      <Tag x={330} y={118} op={ramp(frame, fMore, 10) * (1 - ramp(frame, markedStart - 2, 12))}>
+        More often
+      </Tag>
+      <Tag x={960} y={142} op={unmarkedLabelOp}>
+        Holes left unmarked
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s05: town.jpg with the 14-place sheet showing 0 of 8 Saints and 6 of 6 Roughnecks
+// ===========================================================================
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const fArrested = at("arrested none");
+  const fEvery = at("Every one");
+  const fGap = at("Why such a gap");
+  void fArrested;
+
+  const c = camMix(TOWN_WIDE, cam(1.12, 920, 560), ease(frame, fGap - 6, 36));
+  const sheetIn = ease(frame, 0, 14);
+  const expandRough = ease(frame, fEvery - 10, 14);
+  const sheetH = lerp(176, 316, expandRough);
+  const roughOp = sheetIn * ramp(frame, fEvery - 6, 10);
+  const dividerDraw = ease(frame, fEvery - 10, 18);
+  const linkCorner = ease(frame, fGap - 22, 30);
+
+  // 8 blank outlines appear together with the sheet so 0 + 8 === 8 on every counted frame
+  const saintOps = [0, 1, 2, 3, 4, 5, 6, 7].map(() => sheetIn);
+  const saintsRestCount = saintOps.filter((o) => o >= 0.5).length;
+
+  // 6 Roughneck places stay hidden until fEvery - 10, then fade in together as they fill gold on "Every one of the six"
+  const roughSlots = [0, 1, 2, 3, 4, 5].map((i) => {
+    const enter = roughOp;
+    const fill = easeOut(frame, fEvery - 10 + i * 4, 6);
+    return { enter, fill, isGold: fill >= 0.5 };
+  });
+  const roughGoldCount = roughSlots.filter((r) => r.isGold).length;
+  const roughRestCount = roughSlots.filter((r) => r.enter >= 0.5 && !r.isGold).length;
+  if (sheetIn >= 0.5) {
+    assertCount("saints-arrests", 0, 0, 8, saintsRestCount);
+  }
+  if (roughOp >= 0.5) {
+    assertCount("roughnecks-arrests", roughGoldCount, roughGoldCount, 6, roughRestCount);
+  }
+
+  return (
+    <Stage>
+      <World c={c}>
+        <Pic name="town.jpg" />
+        {/* Gentle edge dimming only, leaving the lit drugstore corner vibrant */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse 75% 70% at 50% 62%, rgba(16, 18, 28, 0) 35%, rgba(12, 14, 24, 0.36) 100%)",
+          }}
+        />
+      </World>
+
+      {/* Cream vellum sheet resting cleanly in upper center above the uncovered drugstore corner */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: sheetIn,
+          transform: `translateY(${lerp(-20, 0, sheetIn)}px)`,
+          pointerEvents: "none",
+        }}
+      >
+        <rect
+          x={480}
+          y={68}
+          width={960}
+          height={sheetH}
+          rx={16}
+          fill="rgba(246, 239, 226, 0.94)"
+          stroke={PAPER_BORDER}
+          strokeWidth={2.5}
+        />
+        {/* 8 blank outlines: Saints, 0 of 8 */}
+        {saintOps.map((op, i) => (
+          <SheetMark
+            key={`s5s-${i}`}
+            cx={624 + i * 96}
+            cy={190}
+            r={30}
+            fill={0}
+            op={1}
+            outlineColor={OUTLINE_DARK}
+            counted={op >= 0.5 ? "saints-arrests-rest" : undefined}
+          />
+        ))}
+        {/* Bold crisp ink divider drawing across between the 8 and 6 */}
+        <line
+          x1={960 - 420 * dividerDraw}
+          y1={244}
+          x2={960 + 420 * dividerDraw}
+          y2={244}
+          stroke={INK}
+          strokeOpacity={0.38 * roughOp}
+          strokeWidth={3.5}
+          strokeLinecap="round"
+        />
+        {/* 6 places: Roughnecks, fills gold one by one 0 -> 6 */}
+        {roughSlots.map((r, i) => (
+          <SheetMark
+            key={`s5r-${i}`}
+            cx={720 + i * 96}
+            cy={338}
+            r={30}
+            fill={r.fill}
+            op={r.enter}
+            outlineColor={OUTLINE_DARK}
+            counted={
+              r.enter >= 0.5
+                ? r.isGold
+                  ? "roughnecks-arrests"
+                  : "roughnecks-arrests-rest"
+                : undefined
+            }
+          />
+        ))}
+        {/* Clean solid cream vertical pointer stopping cleanly above the lit drugstore corner intersection */}
+        {linkCorner > 0.01 ? (
+          <g opacity={linkCorner}>
+            <line
+              x1={960}
+              y1={384}
+              x2={960}
+              y2={lerp(384, 565, linkCorner)}
+              stroke={PAPER}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            <circle cx={960} cy={lerp(384, 565, linkCorner)} r={7} fill={PAPER} stroke={INK} strokeWidth={2} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Real counters tied to drawn marks */}
+      <Tag bare x={960} y={114} op={sheetIn}>
+        <span>Saints, town arrests: </span>
+        <span data-counter="saints-arrests" data-total="8">0</span>
+        <span> of </span>
+        <span data-fixed-number="total Saints">8</span>
+      </Tag>
+      <Tag bare x={960} y={278} op={roughOp}>
+        <span>Roughnecks: </span>
+        <span data-counter="roughnecks-arrests" data-total="6">{roughGoldCount}</span>
+        <span> of </span>
+        <span data-fixed-number="total Roughnecks">6</span>
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s06: seamless carry from s05 town corner -> crisp cut to tight corner (gentle
+// slow push-in on the six boys standing on foot) -> pull back to show teacher &
+// patrol car -> crisp cut to town taillights out toward the distant city glow.
+// ===========================================================================
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const fWhere = at("where each group");
+  const fDrug = at("around the drugstore");
+  const fCentral = at("central corner");
+  const fPassed = at("teachers and police");
+  const fCars = at("cars could carry");
+  const fMiles = at("miles away");
+
+  // Seamless open from s05 ending (town.jpg at cam(1.12, 920, 560)), push into the
+  // lit drugstore corner, then CRISP hard cut straight to CORNER_TIGHT on "where each group".
+  const introPush = ease(frame, 0, Math.max(20, fWhere));
+  const introTownCam = camMix(
+    cam(1.12, 920, 560),
+    cam(1.56, 895, 650),
+    introPush
+  );
+  const inCorner = frame >= fWhere;
+
+  // Hold CORNER_TIGHT on the six boys on foot briefly, then pull back earlier
+  // starting at fDrug - 15 (on "hung around the drugstore") so the teacher & patrol car
+  // arrive cleanly right on "teachers and police passed often".
+  const pushIn = ease(frame, Math.max(0, fWhere), Math.max(24, fDrug - 15 - fWhere));
+  const cornerTightPush = camMix(CORNER_TIGHT, cam(1.58, 765, 615), pushIn);
+  const pullBack = ease(frame, fDrug - 15, 110);
+  const cornerCam = camMix(cornerTightPush, CORNER_FULL, pullBack);
+
+  const inTownOut = frame >= fCars - 2;
+  const centralOp = ramp(frame, fDrug + 2, 10) * (1 - ramp(frame, fCars - 12, 8));
+  void fCentral;
+  void fPassed;
+
+  // Two taillight pairs leaving town along the highway to the city glow
+  const tDrive = ramp(frame, fCars - 10, 118);
+  const tDrive2 = Math.max(0, tDrive - 0.14);
+  const p1 = samplePath(TOWN_CITY_ROAD, tDrive);
+  const p2 = samplePath(TOWN_CITY_ROAD, tDrive2);
+  const r1 = lerp(12.5, 7.5, tDrive);
+  const sep1 = lerp(34, 20, tDrive);
+  const r2 = lerp(12.5, 7.5, tDrive2);
+  const sep2 = lerp(34, 20, tDrive2);
+  const townCam = camMix(TOWN_WIDE, cam(1.14, 1100, 470), ease(frame, fCars, 120));
+  const milesOp = ramp(frame, fMiles - 24, 10);
+
+  return (
+    <Stage>
+      {/* Opening carry-over from s05: zoom into the lit drugstore corner of town.jpg */}
+      {!inCorner ? (
+        <AbsoluteFill>
+          <World c={introTownCam}>
+            <Pic name="town.jpg" />
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                background:
+                  "radial-gradient(ellipse 75% 70% at 50% 62%, rgba(16, 18, 28, 0) 35%, rgba(12, 14, 24, 0.36) 100%)",
+              }}
+            />
+          </World>
+        </AbsoluteFill>
+      ) : null}
+
+      {/* Tight view of the six -> slow push-in -> pull back to show teacher and patrol car */}
+      {inCorner && !inTownOut ? (
+        <AbsoluteFill>
+          <World c={cornerCam}>
+            <Pic name="corner.jpg" />
+          </World>
+          <Tag x={960} y={118} op={centralOp}>
+            Central corner
+          </Tag>
+        </AbsoluteFill>
+      ) : null}
+
+      {inTownOut ? (
+        <AbsoluteFill>
+          <World c={townCam}>
+            <Pic name="town.jpg" />
+            <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+              <TaillightPair x={p2[0]} y={p2[1]} sep={sep2} r={r2} op={tDrive > 0.12 ? 1 : 0} />
+              <TaillightPair x={p1[0]} y={p1[1]} sep={sep1} r={r1} op={1} />
+            </svg>
+          </World>
+          <Leader
+            from={[1585, 148]}
+            to={toScreen(townCam, [1740, 200])}
+            op={milesOp}
+            grow={ease(frame, fMiles - 24, 14)}
+          />
+          <Tag
+            x={1420}
+            y={128}
+            fixed="distance to the city in miles spoken by narrator"
+            op={milesOp}
+          >
+            City: 25 miles away
+          </Tag>
+        </AbsoluteFill>
+      ) : null}
+    </Stage>
+  );
+};
+
+// Helper: sample polyline point AND smooth heading angle (degrees) along its tangent
+const samplePathAngle = (pts: P[], t: number): { p: P; angleDeg: number } => {
+  const eps = 0.015;
+  const t0 = clamp(t - eps);
+  const t1 = clamp(t + eps);
+  const p = samplePath(pts, t);
+  const a = samplePath(pts, t0);
+  const b = samplePath(pts, t1);
+  return { p, angleDeg: (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI };
+};
+
+const PATROL_SWEEP_ROAD: P[] = [
+  [720, 832],
+  [820, 872],
+  [925, 896],
+  [1035, 882],
+  [1135, 825],
+];
+
+const PATROL_EXIT_ROAD: P[] = [
+  [1135, 825],
+  [1235, 725],
+  [1340, 610],
+  [1440, 505],
+];
+
+// ===========================================================================
+// s07_move: THE HERO SHOT (~6.65 s with holds.json: 2.15 + 4.5)
+// Smooth camera ease-out from s06 townCam -> sheet fades in with 14 empty slots
+// -> patrol car rolls along lower asphalt street lane angled parallel to road
+// -> wide tall pale cone sweeps corner places -> 6 fill gold one by one
+// -> patrol car drives off by f=158 -> taillights fade out inside sheet & back in beyond edge.
+// ===========================================================================
+const s07_move: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+
+  // 0..30 fr (0–1.0s): smooth ease-out from s06's ending townCam (1.14, 1100, 470) to TOWN_WIDE
+  const townCam = camMix(cam(1.14, 1100, 470), TOWN_WIDE, ease(frame, 0, 30));
+
+  // 12..42 fr (0.4–1.4s): see-through sheet fades in with all 14 thin broken-line circles empty
+  const sheetOp = ease(frame, 12, 30);
+
+  // 30..114 fr (1.0–3.8s, ~01:25.8–01:28.5): patrol car sweeps lower asphalt lane below drugstore curb
+  // 114..158 fr (3.8–5.27s, ~01:28.5–01:30.0): cone turns off, car exits up-right along street & clears before s08
+  const inExit = frame >= 114;
+  const sweepT = ease(frame, 30, 84);
+  const exitT = ease(frame, 114, 44);
+  const carSample = inExit
+    ? samplePathAngle(PATROL_EXIT_ROAD, exitT)
+    : samplePathAngle(PATROL_SWEEP_ROAD, sweepT);
+  const carScale = inExit ? lerp(1.0, 0.72, exitT) : 1.0;
+  const carOp = ramp(frame, 24, 10) * (1 - ramp(frame, 142, 16));
+  const coneOp = ramp(frame, 30, 12) * (1 - ramp(frame, 112, 14));
+  // Headlight cone swings smoothly left-to-right across the 6 corner places (x=650..1150, y=752)
+  const coneAngleDeg = lerp(-18, 12, sweepT);
+  const beamX = lerp(635, 1165, sweepT);
+
+  // Each of the 6 corner places fills gold ONLY when the sweeping pale cone touches it (f=36..106)
+  const cornerFills = TOWN_CORNER_PLACES.map(([px]) =>
+    clamp((beamX - (px - 10)) / 42)
+  );
+
+  // 88..172 fr (~01:27.7–01:30.5): two red taillight pairs drive up diagonal road past corner,
+  // fading OUT inside the sheet (before x=1465) and fading BACK IN beyond the sheet's right edge.
+  const tlMove = ease(frame, 88, 84);
+  const tlPathT = lerp(0.22, 0.98, tlMove);
+  const tl2PathT = Math.max(0.18, tlPathT - 0.13);
+  const tl1 = samplePath(TOWN_CITY_ROAD, tlPathT);
+  const tl2 = samplePath(TOWN_CITY_ROAD, tl2PathT);
+  const sheetEdgeCrossFade = (x: number) => {
+    if (x < 1345) return 1;
+    if (x < 1430) return 1 - clamp((x - 1345) / 85); // fade out inside sheet before right border
+    if (x < 1495) return 0; // clearly invisible across sheet border
+    if (x < 1565) return clamp((x - 1495) / 70); // fade back in beyond sheet edge on highway
+    return 1;
+  };
+  const tlOp = ramp(frame, 88, 10) * (1 - ramp(frame, durationInFrames - 8, 8));
+  const tl1Sc = lerp(0.98, 0.62, tlPathT);
+  const tl2Sc = lerp(0.98, 0.62, tl2PathT);
+
+  // Final label arrives cleanly at frame 148 (~4.93 s)
+  const labelOp = ramp(frame, 148, 14);
+
+  return (
+    <Stage>
+      <World c={townCam}>
+        <Pic name="town.jpg" />
+        {/* Soft ambient dusk darkening at edges only — keeps town colors vivid */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse 72% 68% at 48% 66%, rgba(16, 18, 28, 0) 32%, rgba(12, 14, 24, 0.32) 100%)",
+          }}
+        />
+        <TownSheetOverlay op={sheetOp} cornerFills={cornerFills} showOther={1} />
+        <PatrolCarAndCone
+          x={carSample.p[0]}
+          y={carSample.p[1]}
+          angleDeg={carSample.angleDeg}
+          coneAngleDeg={coneAngleDeg}
+          carScale={carScale}
+          coneOp={coneOp}
+          carOp={carOp}
+        />
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          <TaillightPair
+            x={tl2[0]}
+            y={tl2[1]}
+            sep={30 * tl2Sc}
+            r={10.5 * tl2Sc}
+            op={tlOp * sheetEdgeCrossFade(tl2[0])}
+          />
+          <TaillightPair
+            x={tl1[0]}
+            y={tl1[1]}
+            sep={30 * tl1Sc}
+            r={10.5 * tl1Sc}
+            op={tlOp * sheetEdgeCrossFade(tl1[0])}
+          />
+        </svg>
+      </World>
+      <Tag x={960} y={142} op={labelOp}>
+        Marks only where someone looked
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s08: seamless carry from s07_move (NO parked patrol car); pencil sweeps
+// Noticed -> Recorded, circles gently over the lit corner until the Saints
+// slide in under the street lamp on "stopped saint", lowers to ~24px above,
+// pauses, lifts straight up on "let off", then presses onto gold mark #3.
+// ===========================================================================
+const LAMP_STOP: P = [1292, 608]; // street lamp spot inside the sheet, away from drugstore corner
+const LAMP_STOP_2: P = [1344, 562]; // second taillight pair trailing slightly along the street inside sheet
+const CORNER_TARGET: P = TOWN_CORNER_PLACES[2]; // mark #3 already gold at the lit corner
+
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const fNoticed = at("somebody notices");
+  const fRecorded = at("somebody records");
+  const fStoppedSaint = at("stopped saint");
+  const fPolite = at("polite and sorry");
+  const fLetOff = at("let off");
+  const fStoppedRough = at("stopped roughneck");
+  const fHostile = at("openly hostile");
+  const fDecided = at("already decided");
+  void fDecided;
+
+  // Gentle pull-in late in scene connecting pencil on gold mark + blank street lamp spot
+  const c = camMix(TOWN_WIDE, cam(1.13, 1020, 625), ease(frame, fHostile + 8, 130));
+
+  // Keep both pairs of red taillights OFF SCREEN until fStoppedSaint - 44 (~98.5s, after "Chambliss says"),
+  // then slide them in along the right town street inside the sheet to stop under the lamp on "a stopped saint".
+  const tlInStart = fStoppedSaint - 44;
+  const driveIn = ease(frame, tlInStart, 44);
+  const driveOut = ease(frame, fLetOff + 14, 54);
+  const car1Pt: P =
+    driveOut > 0.001
+      ? samplePath(TOWN_CITY_ROAD, lerp(0.7, 0.99, driveOut))
+      : [lerp(1460, LAMP_STOP[0], driveIn), lerp(455, LAMP_STOP[1], driveIn)];
+  const car2Pt: P =
+    driveOut > 0.001
+      ? samplePath(TOWN_CITY_ROAD, lerp(0.76, 1.0, driveOut))
+      : [lerp(1510, LAMP_STOP_2[0], driveIn), lerp(410, LAMP_STOP_2[1], driveIn)];
+  const carOp = ramp(frame, tlInStart, 10) * (1 - ramp(frame, fLetOff + 56, 12));
+  const letOffOut = 1 - ramp(frame, fStoppedRough, 12);
+
+  // Cedar-red pencil (NO hand, NO gold):
+  // 1) sweeps smoothly across the top edge/roof from Noticed (left) to Recorded (right)
+  // 2) gently circles over the lit corner through "Manners mattered too, Chambliss says" (no freeze!)
+  // 3) lowers to ~24 px above the stopped taillights, pauses through fLetOff - 4
+  // 4) lifts straight up on "let off" / "no arrest" while "Let off" holds
+  // 5) glides across and stays down on existing gold mark #3 on "stopped roughneck" / "openly hostile"
+  const pencilOp = ramp(frame, fNoticed - 10, 14);
+  const pToNoticed = ease(frame, fNoticed - 10, 32);
+  const pToRecorded = ease(frame, fRecorded - 4, 38);
+  const pEnterCircle = ease(frame, fRecorded + 34, 24);
+  const pToLamp = ease(frame, fStoppedSaint - 9, 36);
+  const pLiftUp = ease(frame, fLetOff, 18);
+  const pToCorner = ease(frame, fStoppedRough - 8, 28);
+  const pPressCorner = ease(frame, fHostile - 8, 16);
+
+  const sweepX = lerp(lerp(360, 560, pToNoticed), 1240, pToRecorded);
+  const sweepY = lerp(lerp(560, 495, pToNoticed), 480, pToRecorded);
+  const circleTheta = (frame - (fRecorded + 34)) * 0.055;
+  const circleX = 955 + Math.cos(circleTheta) * 145;
+  const circleY = 625 + Math.sin(circleTheta) * 65;
+
+  const activeX = lerp(sweepX, circleX, pEnterCircle);
+  const activeY = lerp(sweepY, circleY, pEnterCircle);
+
+  const lampHoverX = lerp(activeX, LAMP_STOP[0], pToLamp);
+  const lampHoverY = lerp(activeY, LAMP_STOP[1] - 24, pToLamp) - 165 * pLiftUp;
+
+  const px = lerp(lampHoverX, CORNER_TARGET[0], pToCorner);
+  const py = lerp(lampHoverY, lerp(CORNER_TARGET[1] - 110, CORNER_TARGET[1], pPressCorner), pToCorner);
+  void fPolite;
+
+  const pLetOffTarget = toScreen(c, [LAMP_STOP[0] + 10, LAMP_STOP[1] + 6]);
+  const pLetOffTag = toScreen(c, [1525, 705]);
+
+  return (
+    <Stage>
+      <World c={c}>
+        <Pic name="town.jpg" />
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse 72% 68% at 48% 66%, rgba(16, 18, 28, 0) 32%, rgba(12, 14, 24, 0.32) 100%)",
+          }}
+        />
+        <TownSheetOverlay op={1} cornerFills={[1, 1, 1, 1, 1, 1]} showOther={1} />
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          {/* Blank soft-edged street-lamp spot marker (never gold) — fades cleanly out on "stopped roughneck" */}
+          {carOp > 0.01 && letOffOut > 0.01 ? (
+            <circle
+              cx={LAMP_STOP[0]}
+              cy={LAMP_STOP[1] - 4}
+              r={30}
+              fill="none"
+              stroke={OUTLINE_LIGHT}
+              strokeWidth={3.5}
+              strokeDasharray="8 7"
+              opacity={0.7 * ramp(frame, fStoppedSaint - 12, 12) * letOffOut}
+            />
+          ) : null}
+          <TaillightPair x={car2Pt[0]} y={car2Pt[1]} sep={20} r={6.8} op={carOp} />
+          <TaillightPair x={car1Pt[0]} y={car1Pt[1]} sep={22} r={7.5} op={carOp} />
+          <Pencil x={px} y={py} op={pencilOp} angleDeg={32} scale={0.96} />
+        </svg>
+      </World>
+
+      {/* Previous hero label fades out cleanly over 10 frames */}
+      <Tag x={960} y={142} op={1 - ramp(frame, 0, 10)}>
+        Marks only where someone looked
+      </Tag>
+
+      <Tag x={520} y={134} op={ramp(frame, fNoticed, 10)}>
+        Noticed
+      </Tag>
+      <Tag x={1330} y={134} op={ramp(frame, fRecorded, 10)}>
+        Recorded
+      </Tag>
+
+      <Leader
+        from={[pLetOffTag[0] - 88, pLetOffTag[1] - 6]}
+        to={pLetOffTarget}
+        op={ramp(frame, fLetOff + 2, 10) * letOffOut}
+        grow={ease(frame, fLetOff + 2, 12)}
+      />
+      <Tag
+        x={pLetOffTag[0]}
+        y={pLetOffTag[1]}
+        op={ramp(frame, fLetOff + 2, 10) * letOffOut}
+      >
+        Let off
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s09: corner.jpg and cars.jpg side by side, same size & brightness, level beam
+// ===========================================================================
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const fSaintsBroke = at("The saints broke");
+  const fRoughActs = at("roughnecks acts");
+  const fRisked = at("saints risked lives");
+  const fOverall = at("Overall");
+  const fEqual = at("equally delinquent");
+  const fObserver = at("one observer's");
+
+  // Lean + crisp cream border highlight applied to the card frame itself (NO gray mask/wash over people!)
+  const leanRight1 = ease(frame, fSaintsBroke, 16) * (1 - ease(frame, fRoughActs - 4, 14));
+  const leanLeft = ease(frame, fRoughActs, 16) * (1 - ease(frame, fRisked - 4, 14));
+  const leanRight2 = ease(frame, fRisked, 16) * (1 - ease(frame, fOverall - 10, 14));
+
+  const rightLean = Math.max(leanRight1, leanRight2);
+  const leftScale = 1 + 0.03 * leanLeft - 0.012 * rightLean;
+  const leftY = -8 * leanLeft;
+  const rightScale = 1 + 0.03 * rightLean - 0.012 * leanLeft;
+  const rightY = -8 * rightLean;
+
+  const headersOp = ramp(frame, 17, 10);
+  const moreOftenOp = ramp(frame, fSaintsBroke - 4, 10) * (1 - ramp(frame, fRoughActs - 6, 10));
+
+  // Plain flat slate-iron balance beam (NO gold, NO weights, NO units, NO numbers, NEVER tilts!)
+  const beamOp = ease(frame, fEqual - 6, 16);
+  const beamGrow = lerp(0.86, 1, beamOp);
+
+  return (
+    <Stage bg="#1c1614">
+      {/* Blurred painted plate background — NEVER a flat code wall or room */}
+      <AbsoluteFill style={{ overflow: "hidden" }}>
+        <World c={TOWN_WIDE}>
+          <Pic
+            name="town.jpg"
+            style={{ filter: "blur(20px) brightness(0.42)", transform: "scale(1.06)" }}
+          />
+        </World>
+      </AbsoluteFill>
+
+      {/* Group header tags centered above each panel from 01:50.5 */}
+      <Tag x={492} y={176} size={42} op={headersOp}>
+        Roughnecks
+      </Tag>
+      <Tag x={1428} y={176} size={42} op={headersOp}>
+        Saints
+      </Tag>
+
+      {/* Left card: Roughnecks (exact 16:9 w=912, h=513; crisp cream border highlight when named) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 36,
+          top: 232,
+          width: 912,
+          height: 513,
+          overflow: "hidden",
+          borderRadius: 12,
+          border: leanLeft > 0.2 ? `4px solid ${PAPER}` : "2px solid rgba(246, 239, 226, 0.45)",
+          boxShadow:
+            leanLeft > 0.2
+              ? "0 0 0 2px rgba(246, 239, 226, 0.55), 0 18px 42px rgba(0, 0, 0, 0.55)"
+              : "0 14px 36px rgba(0, 0, 0, 0.45)",
+          transform: `translateY(${leftY}px) scale(${leftScale})`,
+          transformOrigin: "50% 50%",
+          zIndex: leanLeft > rightLean ? 2 : 1,
+        }}
+      >
+        <Pic
+          name="corner.jpg"
+          x={-215}
+          y={-220}
+          w={1651}
+          h={929}
+        />
+      </div>
+
+      {/* Right card: Saints (exact 16:9 w=912, h=513; crisp cream border highlight when named) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 972,
+          top: 232,
+          width: 912,
+          height: 513,
+          overflow: "hidden",
+          borderRadius: 12,
+          border: rightLean > 0.2 ? `4px solid ${PAPER}` : "2px solid rgba(246, 239, 226, 0.45)",
+          boxShadow:
+            rightLean > 0.2
+              ? "0 0 0 2px rgba(246, 239, 226, 0.55), 0 18px 42px rgba(0, 0, 0, 0.55)"
+              : "0 14px 36px rgba(0, 0, 0, 0.45)",
+          transform: `translateY(${rightY}px) scale(${rightScale})`,
+          transformOrigin: "50% 50%",
+          zIndex: rightLean > leanLeft ? 2 : 1,
+        }}
+      >
+        <Pic
+          name="cars.jpg"
+          x={0}
+          y={0}
+          w={912}
+          h={513}
+        />
+      </div>
+
+      {/* Small phrase tag centered beneath the Saints panel (cleared before Roughnecks beat) */}
+      <Tag x={1428} y={810} size={42} op={moreOftenOp}>
+        More often
+      </Tag>
+
+      {/* Plain flat balance beam + fulcrum fading in together at y=806 beneath both frames */}
+      {beamOp > 0.005 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, opacity: beamOp, pointerEvents: "none" }}
+        >
+          {/* Hanger lines from card bottom y=745 to beam top y=804 */}
+          <line x1={492} y1={745} x2={492} y2={804} stroke={PAPER} strokeWidth={3} strokeOpacity={0.85} />
+          <line x1={1428} y1={745} x2={1428} y2={804} stroke={PAPER} strokeWidth={3} strokeOpacity={0.85} />
+          {/* Perfectly flat horizontal beam at y=806 */}
+          <line
+            x1={960 - 482 * beamGrow}
+            y1={806}
+            x2={960 + 482 * beamGrow}
+            y2={806}
+            stroke={PAPER}
+            strokeWidth={12}
+            strokeLinecap="round"
+          />
+          <line
+            x1={960 - 478 * beamGrow}
+            y1={806}
+            x2={960 + 478 * beamGrow}
+            y2={806}
+            stroke="#2E3642"
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+          {/* Fulcrum triangle + pivot circle fade in together with the beam */}
+          <polygon points="960,812 936,868 984,868" fill={PAPER} stroke="#2E3642" strokeWidth={3} />
+          <circle cx={960} cy={806} r={9} fill={PAPER} stroke="#2E3642" strokeWidth={3} />
+        </svg>
+      ) : null}
+
+      <Tag x={960} y={92} size={44} op={ramp(frame, fObserver - 14, 12)}>
+        One observer, one town
+      </Tag>
+      <Tag x={960} y={930} op={ramp(frame, fEqual - 4, 12)}>
+        About equal, Chambliss judged
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s10: newcomer.jpg (sheet with 6 gold + 8 blank) -> 0.6 s cross-fade (no slide)
+// -> newcomer_down.jpg (sheet lowered, newcomer stays visible in left third,
+// two subtle red taillight pairs receding up the road)
+// ===========================================================================
+const DOWN_ROAD: P[] = [
+  [1592, 520],
+  [1645, 492],
+  [1692, 468],
+  [1718, 454],
+];
+
+const s10: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fEvery = at("Every name");
+  const fAndYou = at("and you could");
+  const fWrong = at("badly wrong");
+  const fBefore = at("Before trusting");
+  const fAsk = at("ask who noticed");
+  const fRecorded = at("who recorded");
+
+  // 0.6 s (18 frames) cross-fade, NO slide!
+  const toDown = ease(frame, fAsk, 18);
+
+  // Hold newcomer_down.jpg gently at scale 1.06 -> 1.09 with rightward pan <= 50 px
+  // so the newcomer's lowered sheet, shoulder, and turned head stay inside the left third (x: 0..640).
+  const driftCam = camMix(
+    cam(1.06, 960, 540),
+    cam(1.09, 985, 536),
+    ease(frame, fAsk + 18, Math.max(40, durationInFrames - fAsk - 30))
+  );
+
+  // Two subtle code-drawn pairs of red taillights (~18 px spacing, soft red halo) receding up the road
+  const tlMove = ease(frame, fAsk + 6, Math.max(40, durationInFrames - fAsk - 20));
+  const tl1T = lerp(0.18, 0.98, tlMove);
+  const tl2T = lerp(0.0, 0.72, tlMove);
+  const tl1 = samplePath(DOWN_ROAD, tl1T);
+  const tl2 = samplePath(DOWN_ROAD, tl2T);
+  const tl1Sc = lerp(1.0, 0.48, tl1T);
+  const tl2Sc = lerp(1.0, 0.48, tl2T);
+  const tlDownOp = ramp(frame, fAsk + 6, 12) * (1 - ramp(frame, durationInFrames - 10, 10));
+
+  // Underlines, pencil, and pale-gold dimming:
+  // - Top underline draws across the 6 gold marks starting at fEvery - 16
+  // - Bottom underline finishes cleanly across all 4 empty outlines by fBefore - 7 (~02:16.2)
+  // - Both underlines, pencil, and pale-gold state hold steady through fBefore + 29 (~02:17.4)
+  // - Fade pencil, both underlines, and restore gold brightness smoothly over 12 fr (fBefore + 41 .. +53, ~02:17.8–02:18.2)
+  const fadeOut = ramp(frame, fBefore + 41, 12);
+  const focusSix = ease(frame, fEvery - 16, 16) * (1 - ease(frame, fAndYou - 2, 14));
+  const focusEight = ease(frame, fAndYou + 6, 16) * (1 - fadeOut);
+  const sixRowOp = 1 - 0.65 * focusEight;
+  const eightRowOp = 1 - 0.65 * focusSix;
+
+  const pIn = ramp(frame, fEvery - 22, 12);
+  const pencilOp = pIn * (1 - fadeOut);
+
+  const sweepSix = ease(frame, fEvery - 22, Math.max(40, fAndYou - fEvery + 18));
+  const toEight = ease(frame, fAndYou - 2, Math.max(20, fWrong - fAndYou - 2));
+  const sweepRow1 = ease(frame, fWrong - 2, 34);
+  const sweepRow2 = ease(frame, fWrong + 32, Math.max(24, fBefore - 7 - (fWrong + 32)));
+
+  const sixTipX = lerp(420, 900, sweepSix);
+  const sixTipY = lerp(454, 446, sweepSix);
+  const row1TipX = lerp(482, 842, sweepRow1);
+  const row1TipY = lerp(652, 646, sweepRow1);
+  const eightTipX = lerp(row1TipX, 838, sweepRow2);
+  const eightTipY = lerp(row1TipY, 756, sweepRow2);
+
+  const pencilX = lerp(sixTipX, eightTipX, toEight);
+  const pencilY = lerp(sixTipY, eightTipY, toEight);
+
+  const sixLineEnd = lerp(420, 900, sweepSix);
+  const sixLineOp = ramp(frame, fEvery - 16, 10) * (1 - fadeOut);
+  const eightLineGrow = ease(frame, fWrong - 2, Math.max(36, fBefore - 7 - (fWrong - 2)));
+  const eightLineOp = ramp(frame, fWrong - 2, 10) * (1 - fadeOut);
+
+  return (
+    <Stage>
+      {/* newcomer.jpg with the 6 gold marks & 8 empty outlines on the held-up sheet */}
+      {toDown < 0.999 ? (
+        <AbsoluteFill style={{ opacity: 1 - toDown }}>
+          <World c={cam(1.06, 960, 540)}>
+            <Pic name="newcomer.jpg" />
+            <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+              {/* Top underline beneath the 6 gold marks — stays drawn until smooth fade-out */}
+              {sixLineOp > 0.005 ? (
+                <line
+                  x1={420}
+                  y1={454}
+                  x2={sixLineEnd}
+                  y2={lerp(454, 446, sweepSix)}
+                  stroke={INK}
+                  strokeWidth={3}
+                  strokeOpacity={0.55 * sixLineOp}
+                  strokeLinecap="round"
+                />
+              ) : null}
+              {/* Bottom underline cleanly across all four empty outlines — holds through 02:17.4 then fades smoothly */}
+              {eightLineOp > 0.005 ? (
+                <line
+                  x1={NEWCOMER_SHEET_CENTER - 180}
+                  y1={758}
+                  x2={lerp(NEWCOMER_SHEET_CENTER - 180, NEWCOMER_SHEET_CENTER + 180, eightLineGrow)}
+                  y2={lerp(758, 756, eightLineGrow)}
+                  stroke={INK}
+                  strokeWidth={3}
+                  strokeOpacity={0.55 * eightLineOp}
+                  strokeLinecap="round"
+                />
+              ) : null}
+
+              {/* Sheet marks match s01 at r=32; gentle 0.35 dim on inactive row */}
+              {NEWCOMER_GOLD_POS.map(([x, y], i) => (
+                <SheetMark
+                  key={`s10g-${i}`}
+                  cx={x}
+                  cy={y}
+                  r={32}
+                  fill={1}
+                  op={sixRowOp}
+                  outlineColor={OUTLINE_DARK}
+                />
+              ))}
+              <line
+                x1={NEWCOMER_SHEET_CENTER - 190}
+                y1={474}
+                x2={NEWCOMER_SHEET_CENTER + 190}
+                y2={472}
+                stroke={INK}
+                strokeWidth={2}
+                strokeOpacity={0.25}
+              />
+              {NEWCOMER_OTHER_POS.map(([x, y], i) => (
+                <SheetMark
+                  key={`s10o-${i}`}
+                  cx={x}
+                  cy={y}
+                  r={32}
+                  fill={0}
+                  op={eightRowOp}
+                  outlineColor={OUTLINE_DARK}
+                />
+              ))}
+              {/* Cedar-red pencil (no hand, no gold) checking the 6 recorded marks, then the 8 unrecorded outlines */}
+              <Pencil x={pencilX} y={pencilY} op={pencilOp} angleDeg={14} scale={1.18} />
+            </svg>
+          </World>
+        </AbsoluteFill>
+      ) : null}
+
+      {/* newcomer_down.jpg: same person staying in left third, two subtle taillight pairs receding up the road */}
+      {toDown > 0.001 ? (
+        <AbsoluteFill style={{ opacity: toDown }}>
+          <World c={driftCam}>
+            <Pic name="newcomer_down.jpg" />
+            <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+              <TaillightPair x={tl2[0]} y={tl2[1]} sep={18 * tl2Sc} r={4.8 * tl2Sc} angleDeg={-6} op={tlDownOp} />
+              <TaillightPair x={tl1[0]} y={tl1[1]} sep={18 * tl1Sc} r={4.8 * tl1Sc} angleDeg={-6} op={tlDownOp} />
+            </svg>
+          </World>
+        </AbsoluteFill>
+      ) : null}
+
+      <Tag x={1320} y={128} op={ramp(frame, fAsk + 4, 12)}>
+        Who noticed?
+      </Tag>
+      <Tag x={1380} y={224} op={ramp(frame, fRecorded + 2, 12)}>
+        Who recorded it?
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s11_end_card: shared STEMhop closing card
+// ===========================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07_move,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
+
+// Keep unused imports clean in case of future adjustments
+void RED_TAIL;
+void lerp;

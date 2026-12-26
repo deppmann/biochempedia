@@ -1,0 +1,2574 @@
+// ===== kit.tsx =====
+import React from "react";
+import { Img, staticFile } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, fadeIn, fadeOut, lerp } from "../../engine/src/motion";
+
+export const W = 1920;
+export const H = 1080;
+export const HALF_GAP = 12;
+export const HALF_W = (W - HALF_GAP) / 2; // 954
+export const RIGHT_X = HALF_W + HALF_GAP; // 966
+
+export const INK = "#241C16";
+export const CREAM = "#F4E9D2";
+export const CREAM_BORDER = "rgba(74, 56, 38, 0.34)";
+export const WOOD_DARK = "#1B140F";
+export const SERIF = "'Georgia', 'Times New Roman', serif";
+
+// Exact measured pixel coordinates on the 1920x1080 painted plates.
+export const BOOK_BOX = {
+  left: 394,
+  right: 1536,
+  top: 178,
+  mid: 540,
+  bottom: 900,
+  row1Cy: 359,
+  row2Cy: 720,
+} as const;
+
+// Aspect ratios from actual media files
+export const COIN_RATIO = 234 / 236;
+export const STACK_RATIO = 212 / 262;
+export const PAPER_RATIO = 262 / 360;
+
+// Smooth easing helper between frames
+export function seg(frame: number, start: number, dur: number, ease = easeInOutCubic): number {
+  if (dur <= 0) return frame >= start ? 1 : 0;
+  return ease(clamp((frame - start) / dur));
+}
+
+export function vis(
+  frame: number,
+  enter: number,
+  exit = Infinity,
+  enterDur = 10,
+  exitDur = 10
+): number {
+  if (frame < enter) return 0;
+  const a = fadeIn(frame, enter, enterDur);
+  const b = Number.isFinite(exit) ? fadeOut(frame, exit, exitDur) : 1;
+  return clamp(a * b);
+}
+
+/**
+ * Renders a 1920x1080 painted plate inside a viewport box (default full 1920x1080),
+ * framing source rectangle around (cx, cy) at magnification `zoom` relative to the
+ * source pixels. Clamps pan so plate edges NEVER enter the viewport, and enforces
+ * a minimum zoom so rough paper edges are always cropped out.
+ */
+export interface PlateCropProps {
+  src: string;
+  viewW?: number;
+  viewH?: number;
+  /** Source X (0..1920) to center horizontally in viewport */
+  cx?: number;
+  /** Source Y (0..1080) to center vertically in viewport */
+  cy?: number;
+  /** Scale factor applied to the 1920x1080 plate (>= minScale) */
+  scale?: number;
+  minScale?: number;
+  opacity?: number;
+  brightness?: number;
+  contrast?: number;
+  saturate?: number;
+  style?: React.CSSProperties;
+}
+
+export const PlateCrop: React.FC<PlateCropProps> = ({
+  src,
+  viewW = W,
+  viewH = H,
+  cx = W / 2,
+  cy = H / 2,
+  scale = 1.07,
+  minScale = 1.06,
+  opacity = 1,
+  brightness = 1,
+  contrast = 1,
+  saturate = 1,
+  style,
+}) => {
+  const s = Math.max(minScale, viewW / W, viewH / H, scale);
+  const imgW = W * s;
+  const imgH = H * s;
+  const rawLeft = viewW / 2 - cx * s;
+  const rawTop = viewH / 2 - cy * s;
+  // Crop out at least 2.5% from outer edges when zoomed near 1.06 so paper borders never peek in
+  const edgePadX = Math.min(28 * s, Math.max(0, (imgW - viewW) / 2));
+  const edgePadY = Math.min(24 * s, Math.max(0, (imgH - viewH) / 2));
+  const left = clamp(rawLeft, viewW - imgW + edgePadX, -edgePadX);
+  const top = clamp(rawTop, viewH - imgH + edgePadY, -edgePadY);
+
+  const filter =
+    brightness !== 1 || contrast !== 1 || saturate !== 1
+      ? `brightness(${brightness}) contrast(${contrast}) saturate(${saturate})`
+      : undefined;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "relative",
+        width: viewW,
+        height: viewH,
+        overflow: "hidden",
+        opacity,
+        ...style,
+      }}
+    >
+      <Img
+        src={staticFile(src)}
+        style={{
+          position: "absolute",
+          left,
+          top,
+          width: imgW,
+          height: imgH,
+          maxWidth: "none",
+          filter,
+        }}
+      />
+    </div>
+  );
+};
+
+/** Helper to map a source-plate point (sx, sy) to viewport coordinates inside a PlateCrop. */
+export function platePoint(
+  sx: number,
+  sy: number,
+  opts: { viewW?: number; viewH?: number; cx?: number; cy?: number; scale?: number; minScale?: number } = {}
+): { x: number; y: number } {
+  const viewW = opts.viewW ?? W;
+  const viewH = opts.viewH ?? H;
+  const cx = opts.cx ?? W / 2;
+  const cy = opts.cy ?? H / 2;
+  const minScale = opts.minScale ?? 1.06;
+  const s = Math.max(minScale, viewW / W, viewH / H, opts.scale ?? 1.07);
+  const imgW = W * s;
+  const imgH = H * s;
+  const edgePadX = Math.min(28 * s, Math.max(0, (imgW - viewW) / 2));
+  const edgePadY = Math.min(24 * s, Math.max(0, (imgH - viewH) / 2));
+  const left = clamp(viewW / 2 - cx * s, viewW - imgW + edgePadX, -edgePadX);
+  const top = clamp(viewH / 2 - cy * s, viewH - imgH + edgePadY, -edgePadY);
+  return { x: left + sx * s, y: top + sy * s };
+}
+
+/** Soft cream paper tag for on-screen labels (dark ink, soft corners, quiet paint). */
+export interface CreamTagProps {
+  text: string;
+  x: number;
+  y: number;
+  /** Anchor alignment relative to (x, y) */
+  anchor?: "center" | "left" | "right";
+  fontSize?: number;
+  opacity?: number;
+  fixedNumber?: string;
+  /** Optional subtle warm ring when emphasized (e.g. "Race decided it" on "Black adults") */
+  highlight?: number;
+  /** Use bare dark ink with no cream paper slip when sitting on already clean paper */
+  bare?: boolean;
+  /** Optional thin leader line from the tag toward a target point */
+  leaderTo?: { x: number; y: number };
+  padding?: string;
+  zIndex?: number;
+  maxWidth?: number;
+}
+
+export const CreamTag: React.FC<CreamTagProps> = ({
+  text,
+  x,
+  y,
+  anchor = "center",
+  fontSize = 44,
+  opacity = 1,
+  fixedNumber,
+  highlight = 0,
+  bare = false,
+  padding = "9px 20px",
+  zIndex = 50,
+  maxWidth,
+}) => {
+  if (opacity <= 0.01) return null;
+  const tx = anchor === "center" ? "-50%" : anchor === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+        maxWidth,
+        textAlign: "center",
+        fontFamily: SERIF,
+        fontSize,
+        fontWeight: 600,
+        lineHeight: 1.15,
+        color: INK,
+        backgroundColor: bare ? "transparent" : CREAM,
+        border: bare
+          ? undefined
+          : highlight > 0.05
+            ? `3px solid rgba(176, 62, 42, ${0.4 + 0.6 * highlight})`
+            : `2px solid ${CREAM_BORDER}`,
+        borderRadius: bare ? 0 : 7,
+        padding: bare ? 0 : padding,
+        boxShadow: bare
+          ? undefined
+          : highlight > 0.05
+            ? `0 4px 16px rgba(24, 18, 12, 0.32), 0 0 0 ${Math.round(5 * highlight)}px rgba(212, 134, 62, ${0.42 * highlight})`
+            : "0 3px 12px rgba(24, 18, 12, 0.28)",
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/** Single silver coin cutout with soft contact shadow.
+ * Use `flat` (e.g. 0.44) when the coin lies flat on a perspective tabletop;
+ * leave `flat={1}` when viewed from directly above (s01, landscape sheets in s06-s08).
+ */
+export const CoinProp: React.FC<{
+  x: number;
+  y: number;
+  size: number;
+  opacity?: number;
+  /** Drop height offset in px (0 = resting on surface) */
+  lift?: number;
+  /** Vertical perspective squash (1 = top-down circle, 0.42..0.48 = flat on perspective table) */
+  flat?: number;
+  shadowScale?: number;
+  zIndex?: number;
+}> = ({ x, y, size, opacity = 1, lift = 0, flat = 1, shadowScale = 1, zIndex = 20 }) => {
+  if (opacity <= 0.01) return null;
+  const w = size * COIN_RATIO;
+  const h = size * clamp(flat, 0.25, 1);
+  const shOpacity = clamp(0.45 * opacity * (1 - lift / 260), 0.08, 0.5);
+  const isFlat = flat < 0.85;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - h / 2,
+        width: w,
+        height: h,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Grounded contact shadow */}
+      <div
+        style={{
+          position: "absolute",
+          left: w * 0.04,
+          top: isFlat ? h * 0.26 : h * 0.84,
+          width: w * 0.92,
+          height: isFlat ? h * 0.96 : h * 0.22,
+          borderRadius: "50%",
+          background: `rgba(20, 14, 8, ${shOpacity})`,
+          filter: isFlat ? "blur(3px)" : "blur(5px)",
+          transform: `scale(${shadowScale * lerp(1, 0.82, clamp(lift / 140))})`,
+        }}
+      />
+      {/* Thin metallic edge thickness when viewed flat in perspective */}
+      {isFlat ? (
+        <div
+          style={{
+            position: "absolute",
+            left: w * 0.03,
+            top: 3 - lift,
+            width: w * 0.94,
+            height: h * 0.94,
+            borderRadius: "50%",
+            background: "linear-gradient(to right, #5B5751 0%, #8C8882 35%, #6A6660 70%, #46423D 100%)",
+          }}
+        />
+      ) : null}
+      <Img
+        src={staticFile("coin.png")}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: -lift,
+          width: w,
+          height: h,
+          maxWidth: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+/** Stack of coins cutout with soft contact shadow. Always large and grounded. */
+export const StackProp: React.FC<{
+  /** Horizontal center X */
+  x: number;
+  /** Bottom center Y (where stack rests on table/page) */
+  baseY: number;
+  height: number;
+  opacity?: number;
+  lift?: number;
+  /** Optional horizontal squish/scale */
+  scale?: number;
+  zIndex?: number;
+  shadow?: number;
+}> = ({ x, baseY, height, opacity = 1, lift = 0, scale = 1, zIndex = 22, shadow = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const h = height * scale;
+  const w = h * STACK_RATIO;
+  const shOpacity = clamp(0.44 * opacity * shadow * (1 - lift / 320), 0.06, 0.5);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: baseY - h,
+        width: w,
+        height: h,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: w * 0.04,
+          top: h * 0.89,
+          width: w * 0.92,
+          height: Math.max(10, h * 0.14),
+          borderRadius: "50%",
+          background: `rgba(18, 12, 8, ${shOpacity})`,
+          filter: "blur(6px)",
+          transform: `scaleX(${lerp(1, 0.8, clamp(lift / 160))})`,
+        }}
+      />
+      <Img
+        src={staticFile("stack.png")}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: -lift,
+          width: w,
+          height: h,
+          maxWidth: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Unfilled 4px broken outline matching the exact silhouette of stack.png.
+ * Per director's rule: NEVER filled in, always 4px thin dark broken stroke.
+ */
+export const BrokenStackOutline: React.FC<{
+  x: number;
+  baseY: number;
+  height: number;
+  opacity?: number;
+  /** 0..1 stroke draw-in progress */
+  draw?: number;
+  color?: string;
+  zIndex?: number;
+}> = ({ x, baseY, height, opacity = 1, draw = 1, color = "#2A2017", zIndex = 19 }) => {
+  if (opacity <= 0.01 || draw <= 0.01) return null;
+  const h = height;
+  const w = h * STACK_RATIO;
+  const pad = 5;
+  const svgW = w + pad * 2;
+  const svgH = h + pad * 2;
+  // Exact silhouette of a vertical stack of coins
+  const l = pad + 4;
+  const r = pad + w - 4;
+  const cx = pad + w / 2;
+  const topY = pad + h * 0.11;
+  const botY = pad + h * 0.92;
+  const rx = (r - l) / 2;
+  const ry = h * 0.085;
+  const d = [
+    `M ${l} ${topY}`,
+    `A ${rx} ${ry} 0 0 1 ${r} ${topY}`,
+    `L ${r} ${botY}`,
+    `A ${rx} ${ry} 0 0 1 ${l} ${botY}`,
+    `Z`,
+  ].join(" ");
+  const perim = Math.round(2 * (botY - topY) + 2 * Math.PI * ((rx + ry) / 2));
+
+  return (
+    <svg
+      width={svgW}
+      height={svgH}
+      viewBox={`0 0 ${svgW} ${svgH}`}
+      style={{
+        position: "absolute",
+        left: x - svgW / 2,
+        top: baseY - h - pad,
+        opacity,
+        zIndex,
+        pointerEvents: "none",
+        overflow: "visible",
+      }}
+    >
+      {/* Top oval rim dashed hint */}
+      <ellipse
+        cx={cx}
+        cy={topY}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={color}
+        strokeWidth={3.5}
+        strokeDasharray="10 8"
+        strokeOpacity={0.8 * clamp(draw * 1.4)}
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeDasharray="12 9"
+        strokeDashoffset={(1 - clamp(draw)) * perim * 0.65}
+        strokeOpacity={clamp(draw * 1.3)}
+      />
+    </svg>
+  );
+};
+
+/** Paper sheet cutout (paper.png) with soft shadow. */
+export const PaperSheet: React.FC<{
+  x: number;
+  y: number;
+  height: number;
+  rotate?: number;
+  opacity?: number;
+  zIndex?: number;
+}> = ({ x, y, height, rotate = 0, opacity = 1, zIndex = 12 }) => {
+  if (opacity <= 0.01) return null;
+  const w = height * PAPER_RATIO;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - height / 2,
+        width: w,
+        height,
+        opacity,
+        zIndex,
+        transform: `rotate(${rotate}deg)`,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: "8px 6px -6px 10px",
+          background: "rgba(18, 12, 8, 0.34)",
+          filter: "blur(9px)",
+          borderRadius: 4,
+        }}
+      />
+      <Img
+        src={staticFile("paper.png")}
+        style={{ position: "absolute", inset: 0, width: w, height, maxWidth: "none" }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Shared framing constants for the two kitchen halves (s02 end, s04 land, s09b, s10).
+ * Shows the agent's face on the left, full wooden table center, father/child/mother right.
+ */
+export const KITCHEN_SPLIT_CROP = {
+  viewW: HALF_W,
+  viewH: H,
+  cx: 900,
+  cy: 535,
+  scale: 1.06,
+  minScale: 1.06,
+} as const;
+
+/** Exact EMPTY front tabletop coordinates on kitchen_a.jpg / kitchen_b.jpg (source pixels).
+ * Keeps every stack (~60% size) standing solidly on bare wood with zero overlap on any person.
+ */
+export const KITCHEN_SOURCE_COIN = { sx: 675, sy: 765 } as const;
+export const KITCHEN_SOURCE_STACKS = [
+  { sx: 760, sy: 818 },
+  { sx: 845, sy: 792 },
+  { sx: 930, sy: 766 },
+] as const;
+
+export const KITCHEN_STACK_H_FULL = 94;
+export const KITCHEN_STACK_H_SPLIT = 88;
+export const KITCHEN_COIN_FLAT = 0.44;
+
+/** Exact table coordinates inside each 954x1080 kitchen half. */
+export function kitchenSplitTablePts() {
+  const coin = platePoint(KITCHEN_SOURCE_COIN.sx, KITCHEN_SOURCE_COIN.sy, KITCHEN_SPLIT_CROP);
+  const stacks = KITCHEN_SOURCE_STACKS.map((p) => platePoint(p.sx, p.sy, KITCHEN_SPLIT_CROP));
+  return { coin, stacks };
+}
+
+/**
+ * Shared layout constants for rebuilt s06 / s07_hold / s08:
+ * Upper 640 px: father (kitchen_b.jpg) left, white man (court_man.jpg) right,
+ * matched head sizes (~186 px tall), whole family visible left (no cropped boy).
+ * Lower 440 px: bare wood of table.jpg with two landscape paper.png sheets
+ * (one under each man), flat top-down coin left + three 145 px stack places right.
+ */
+export const S06_TOP_H = 640;
+export const S06_BOT_Y = 640;
+export const S06_BOT_H = H - S06_BOT_Y; // 440
+
+export const S06_LEFT_HALF_CROP = {
+  viewW: HALF_W,
+  viewH: S06_TOP_H,
+  cx: 1230,
+  cy: 420,
+  scale: 1.2,
+  minScale: 0.5,
+} as const;
+
+export const S06_RIGHT_HALF_CROP = {
+  viewW: HALF_W,
+  viewH: S06_TOP_H,
+  cx: 850,
+  cy: 445,
+  scale: 0.73,
+  minScale: 0.5,
+} as const;
+
+export const S06_SHEET_W = 560;
+export const S06_SHEET_H = Math.round(S06_SHEET_W * PAPER_RATIO); // 408
+export const S06_SHEET_CY = 858;
+export const S06_LEFT_SHEET_CX = 392; // x: 112..672
+export const S06_RIGHT_SHEET_CX = 1528; // x: 1248..1808
+export const S06_STACK_H = 128;
+export const S06_COIN_SIZE = 68;
+export const S06_COIN_OFFSET = 98;
+export const S06_STACK_OFFSETS = [208, 322, 436] as const;
+
+export function s06SheetPts() {
+  const leftEdge = S06_LEFT_SHEET_CX - S06_SHEET_W / 2;
+  const rightEdge = S06_RIGHT_SHEET_CX - S06_SHEET_W / 2;
+  const stackBaseY = S06_SHEET_CY + 64;
+  return {
+    leftCoin: { x: leftEdge + S06_COIN_OFFSET, y: S06_SHEET_CY },
+    leftStacks: S06_STACK_OFFSETS.map((off) => ({ x: leftEdge + off, y: stackBaseY })),
+    rightCoin: { x: rightEdge + S06_COIN_OFFSET, y: S06_SHEET_CY },
+    rightStacks: S06_STACK_OFFSETS.map((off) => ({ x: rightEdge + off, y: stackBaseY })),
+  };
+}
+
+/** Smoothly interpolated landing point for a flying stack between two points with an arc lift. */
+export function flyPos(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  tRaw: number,
+  arcHeight = 90
+): { x: number; y: number; lift: number } {
+  const t = easeInOutCubic(clamp(tRaw));
+  return {
+    x: lerp(from.x, to.x, t),
+    y: lerp(from.y, to.y, t),
+    lift: Math.sin(Math.PI * t) * arcHeight,
+  };
+}
+
+/**
+ * Deterministic 1,000-light sky field (50 x 20) used in s09 for Washington and Munich.
+ * Upper-left 11 x 3 block (33 marks) turns dark together into crisp dark rings.
+ */
+export function isBlockDarkIndex(row: number, col: number): boolean {
+  return row < 3 && col < 11;
+}
+
+/** Returns exact (row, col) order for the 33 marks turning dark (left-to-right, top-to-bottom). */
+export const BLOCK_DARK_ORDER: Array<{ row: number; col: number }> = (() => {
+  const out: Array<{ row: number; col: number }> = [];
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 11; c++) {
+      out.push({ row: r, col: c });
+    }
+  }
+  return out;
+})();
+
+export function blockDarkIndex(row: number, col: number, cols = 11, maxDark = 33): number {
+  // 26 Dec: Washington's block is 35 marks (12 across, last row one short); Munich's stays 33 (11 x 3)
+  if (row >= 3 || col >= cols) return -1;
+  const idx = row * cols + col;
+  return idx < maxDark ? idx : -1;
+}
+
+/** Helper to draw the sky light field with exact DOM counters (`data-counted`).
+ * Deep even night-blue band so bright warm-white lights and dark hollow rings read at once.
+ */
+export const CityLightField: React.FC<{
+  name: "dc" | "mu";
+  originX: number;
+  originY: number;
+  dx?: number;
+  dy?: number;
+  dotSize?: number;
+  darkCount: number;
+  opacity?: number;
+  showRest?: boolean;
+  /** Opacity multiplier for the built-in night-blue backdrop (set 0 when rendered separately) */
+  backdropOpacity?: number;
+  blockCols?: number;
+  maxDark?: number;
+}> = ({
+  name,
+  originX,
+  originY,
+  dx = 14.8,
+  dy = 8.8,
+  dotSize = 7,
+  darkCount,
+  opacity = 1,
+  showRest = true,
+  backdropOpacity = 1,
+  blockCols = 11,
+  maxDark = 33,
+}) => {
+  if (opacity <= 0.01) return null;
+  const cols = 50;
+  const rows = 20;
+  const clampedDark = Math.max(0, Math.min(maxDark, Math.round(darkCount)));
+  let countedDark = 0;
+  let countedRest = 0;
+  const nodes: React.ReactNode[] = [];
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = blockDarkIndex(r, c, blockCols, maxDark);
+      const isDark = idx >= 0 && idx < clampedDark;
+      if (isDark) countedDark++;
+      else countedRest++;
+      const cx = originX + c * dx;
+      const cy = originY + r * dy;
+      nodes.push(
+        <div
+          key={`${name}-${r}-${c}`}
+          data-counted={isDark ? name : showRest ? `${name}-rest` : undefined}
+          style={{
+            position: "absolute",
+            left: cx - dotSize / 2,
+            top: cy - dotSize / 2,
+            width: dotSize,
+            height: dotSize,
+            borderRadius: "50%",
+            boxSizing: "border-box",
+            backgroundColor: isDark ? "#0A1120" : "#FFF8E6",
+            border: isDark ? "1.8px solid rgba(255, 240, 200, 0.85)" : "none",
+            boxShadow: isDark ? "none" : "0 0 3px rgba(255, 245, 214, 0.85)",
+          }}
+        />
+      );
+    }
+  }
+
+  if (countedDark !== clampedDark) {
+    throw new Error(`CityLightField(${name}): dark count mismatch ${countedDark} !== ${clampedDark}`);
+  }
+  if (countedDark + countedRest !== 1000) {
+    throw new Error(`CityLightField(${name}): total mismatch ${countedDark + countedRest} !== 1000`);
+  }
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none", zIndex: 15 }}>
+      {/* Deep even night-blue band behind the 1,000 lights so the 33 dark hollow rings pop immediately */}
+      {backdropOpacity > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: originX - 20,
+            top: originY - 16,
+            width: (cols - 1) * dx + 40,
+            height: (rows - 1) * dy + 32,
+            borderRadius: 12,
+            backgroundColor: "rgba(18, 32, 58, 0.94)",
+            border: "1.5px solid rgba(244, 233, 210, 0.24)",
+            boxShadow: "0 4px 16px rgba(10, 14, 24, 0.45)",
+            opacity: backdropOpacity,
+          }}
+        />
+      ) : null}
+      {nodes}
+    </div>
+  );
+};
+
+/** Small running counter badge inside s09 ("dc" / "mu") — always matches drawn dark marks. */
+export const CountReadout: React.FC<{
+  name: "dc" | "mu";
+  value: number;
+  x: number;
+  y: number;
+  opacity?: number;
+  max?: number;
+}> = ({ name, value, x, y, opacity = 1, max = 33 }) => {
+  if (opacity <= 0.01) return null;
+  const shown = Math.max(0, Math.min(max, Math.round(value)));
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translate(-50%, -50%)",
+        opacity,
+        zIndex: 55,
+        backgroundColor: CREAM,
+        border: `2px solid ${CREAM_BORDER}`,
+        borderRadius: 7,
+        padding: "4px 16px",
+        boxShadow: "0 3px 12px rgba(24, 18, 12, 0.3)",
+        fontFamily: SERIF,
+        fontSize: 44,
+        fontWeight: 700,
+        lineHeight: 1.1,
+        color: INK,
+        minWidth: 74,
+        textAlign: "center",
+        pointerEvents: "none",
+      }}
+    >
+      <span data-counter={name} data-total="1000">
+        {shown}
+      </span>
+    </div>
+  );
+};
+
+/** Subtle eased drop-in helper returning lift px. */
+export function dropLift(frame: number, startFrame: number, dur = 14, height = 110): number {
+  const t = clamp((frame - startFrame) / dur);
+  return (1 - easeOutCubic(t)) * height;
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { BrandEnd, BrandTitle, useScene, type SceneMap } from "../../engine/src";
+import { CountdownRing } from "../../engine/src/components/CountdownRing";
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src/motion";
+import {
+  BOOK_BOX,
+  BrokenStackOutline,
+  CREAM,
+  CREAM_BORDER,
+  CityLightField,
+  CoinProp,
+  CountReadout,
+  CreamTag,
+  H,
+  HALF_GAP,
+  HALF_W,
+  INK,
+  KITCHEN_COIN_FLAT,
+  KITCHEN_SOURCE_COIN,
+  KITCHEN_SOURCE_STACKS,
+  KITCHEN_SPLIT_CROP,
+  KITCHEN_STACK_H_FULL,
+  KITCHEN_STACK_H_SPLIT,
+  PaperSheet,
+  PlateCrop,
+  RIGHT_X,
+  S06_BOT_H,
+  S06_BOT_Y,
+  S06_COIN_OFFSET,
+  S06_COIN_SIZE,
+  S06_LEFT_HALF_CROP,
+  S06_LEFT_SHEET_CX,
+  S06_RIGHT_HALF_CROP,
+  S06_RIGHT_SHEET_CX,
+  S06_SHEET_CY,
+  S06_SHEET_H,
+  S06_SHEET_W,
+  S06_STACK_H,
+  S06_STACK_OFFSETS,
+  S06_TOP_H,
+  SERIF,
+  StackProp,
+  W,
+  WOOD_DARK,
+  dropLift,
+  flyPos,
+  kitchenSplitTablePts,
+  platePoint,
+  s06SheetPts,
+  seg,
+  vis,
+} from "./kit";
+
+// =========================================================================
+// Shared two-kitchen split helper (s02 end, s04 land, s10)
+// =========================================================================
+const KitchenSplit: React.FC<{
+  opacity?: number;
+  leftCoinOp?: number;
+  rightCoinOp?: number;
+  leftStacksOp?: number;
+  rightStacksOp?: number;
+  rightOutlineDraw?: number;
+  /** Soft brightness highlight on agent side (s10). NEVER darkens the families. */
+  agentHighlight?: number;
+  /** Optional smooth scale on both halves */
+  extraZoom?: number;
+}> = ({
+  opacity = 1,
+  leftCoinOp = 1,
+  rightCoinOp = 1,
+  leftStacksOp = 1,
+  rightStacksOp = 1,
+  rightOutlineDraw = 1,
+  agentHighlight = 0,
+  extraZoom = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const crop = {
+    ...KITCHEN_SPLIT_CROP,
+    scale: KITCHEN_SPLIT_CROP.scale * extraZoom,
+  };
+  const coin = platePoint(KITCHEN_SOURCE_COIN.sx, KITCHEN_SOURCE_COIN.sy, crop);
+  const stacks = KITCHEN_SOURCE_STACKS.map((p) => platePoint(p.sx, p.sy, crop));
+  const stackH = KITCHEN_STACK_H_SPLIT * extraZoom;
+  const coinSz = 70 * extraZoom;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, backgroundColor: WOOD_DARK, opacity }}>
+      {/* Left: white family */}
+      <div style={{ position: "absolute", left: 0, top: 0, width: HALF_W, height: H, overflow: "hidden" }}>
+        <PlateCrop src="kitchen_a.jpg" {...crop} />
+        <CoinProp x={coin.x} y={coin.y} size={coinSz} flat={KITCHEN_COIN_FLAT} opacity={leftCoinOp} />
+        {stacks.map((pt, i) => (
+          <StackProp key={i} x={pt.x} baseY={pt.y} height={stackH} opacity={leftStacksOp} />
+        ))}
+        {agentHighlight > 0.01 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `radial-gradient(ellipse 38% 64% at 24% 38%, rgba(255,248,224,${0.22 * agentHighlight}) 0%, rgba(255,248,224,0) 68%)`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Narrow dark gap */}
+      <div
+        data-background="true"
+        style={{ position: "absolute", left: HALF_W, top: 0, width: HALF_GAP, height: H, backgroundColor: WOOD_DARK }}
+      />
+
+      {/* Right: Black family */}
+      <div style={{ position: "absolute", left: RIGHT_X, top: 0, width: HALF_W, height: H, overflow: "hidden" }}>
+        <PlateCrop src="kitchen_b.jpg" {...crop} />
+        <CoinProp x={coin.x} y={coin.y} size={coinSz} flat={KITCHEN_COIN_FLAT} opacity={rightCoinOp} />
+        <StackProp x={stacks[0].x} baseY={stacks[0].y} height={stackH} opacity={rightStacksOp} />
+        <StackProp x={stacks[1].x} baseY={stacks[1].y} height={stackH} opacity={rightStacksOp} />
+        <BrokenStackOutline
+          x={stacks[2].x}
+          baseY={stacks[2].y}
+          height={stackH}
+          draw={rightOutlineDraw}
+          opacity={rightOutlineDraw > 0.01 ? 1 : 0}
+        />
+        {agentHighlight > 0.01 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `radial-gradient(ellipse 38% 64% at 24% 38%, rgba(255,248,224,${0.22 * agentHighlight}) 0%, rgba(255,248,224,0) 68%)`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+// =========================================================================
+// Shared full-bleed Book helper (s04, s09b, s10)
+// =========================================================================
+const BOOK_STACK_XS = [935, 1145, 1355];
+const BOOK_ROW1_BASE_Y = 468;
+const BOOK_ROW2_BASE_Y = 828;
+const BOOK_STACK_H = 188;
+
+// =========================================================================
+// s01: Hook — two papers on dark wood, one coin each, 3 vs 2+outline
+// =========================================================================
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const tPapers = at("two families", { offsetSec: -0.25 });
+  const tCoin = at("same small coin");
+  const tLeftStacks = at("One family");
+  const tThirdLess = at("third less", { offsetSec: -0.2 });
+  const tQuestion = at("Where does");
+
+  // Zoomed purely into the empty wood planks between hat (x<=660) and book (x>=1010)
+  const woodZoom = lerp(4.65, 4.82, frame / Math.max(1, durationInFrames));
+  const paperEnter = seg(frame, tPapers, 20, easeOutCubic);
+  const paperY = lerp(690, 565, paperEnter);
+
+  const coinEnter = seg(frame, tCoin, 16, easeOutCubic);
+  const coinLift = (1 - coinEnter) * 140;
+
+  const ls0 = vis(frame, tLeftStacks + 0, Infinity, 8);
+  const ls1 = vis(frame, tLeftStacks + 7, Infinity, 8);
+  const ls2 = vis(frame, tLeftStacks + 14, Infinity, 8);
+
+  const rs0 = vis(frame, tThirdLess + 0, Infinity, 8);
+  const rs1 = vis(frame, tThirdLess + 7, Infinity, 8);
+  const rOut = seg(frame, tThirdLess + 10, 16, easeOutCubic);
+
+  // Labels fade away on the question
+  const yearOp = vis(frame, 0, Infinity, 12);
+  const paidOp = vis(frame, tCoin + 4, tQuestion, 10, 12);
+  const promOp = vis(frame, tLeftStacks + 6, tQuestion, 10, 12);
+
+  // Left sheet center x=540, right sheet center x=1380 (each 495x680)
+  const leftCx = 540;
+  const rightCx = 1380;
+  const stackH = 152;
+  const stackOff = 122;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ width: W, height: H, overflow: "hidden", backgroundColor: WOOD_DARK }}>
+      <PlateCrop
+        src="table.jpg"
+        cx={840}
+        cy={430}
+        scale={woodZoom}
+        brightness={0.62}
+        contrast={1.08}
+      />
+
+      {/* Two large paper sheets */}
+      <PaperSheet x={leftCx} y={paperY} height={680} rotate={-1.1} opacity={paperEnter} />
+      <PaperSheet x={rightCx} y={paperY} height={680} rotate={0.9} opacity={paperEnter} />
+
+      {/* One silver coin on each sheet */}
+      <CoinProp x={leftCx} y={paperY - 165} size={114} opacity={coinEnter} lift={coinLift} />
+      <CoinProp x={rightCx} y={paperY - 165} size={114} opacity={coinEnter} lift={coinLift} />
+
+      {/* Three stacks on the left sheet */}
+      <StackProp
+        x={leftCx - stackOff}
+        baseY={paperY + 215}
+        height={stackH}
+        opacity={ls0}
+        lift={dropLift(frame, tLeftStacks + 0, 12, 95)}
+      />
+      <StackProp
+        x={leftCx}
+        baseY={paperY + 215}
+        height={stackH}
+        opacity={ls1}
+        lift={dropLift(frame, tLeftStacks + 7, 12, 95)}
+      />
+      <StackProp
+        x={leftCx + stackOff}
+        baseY={paperY + 215}
+        height={stackH}
+        opacity={ls2}
+        lift={dropLift(frame, tLeftStacks + 14, 12, 95)}
+      />
+
+      {/* Two stacks + one 4px broken outline on the right sheet */}
+      <StackProp
+        x={rightCx - stackOff}
+        baseY={paperY + 215}
+        height={stackH}
+        opacity={rs0}
+        lift={dropLift(frame, tThirdLess + 0, 12, 95)}
+      />
+      <StackProp
+        x={rightCx}
+        baseY={paperY + 215}
+        height={stackH}
+        opacity={rs1}
+        lift={dropLift(frame, tThirdLess + 7, 12, 95)}
+      />
+      <BrokenStackOutline
+        x={rightCx + stackOff}
+        baseY={paperY + 215}
+        height={stackH}
+        draw={rOut}
+        opacity={rOut > 0.01 ? 1 : 0}
+      />
+
+      {/* Labels (all from script.json) */}
+      <CreamTag text="1881" x={960} y={120} fontSize={48} opacity={yearOp} fixedNumber="historical year" />
+      <CreamTag text="Paid each week" x={960} y={400} fontSize={44} opacity={paidOp} maxWidth={340} />
+      <CreamTag text="Promised at death" x={960} y={700} fontSize={44} opacity={promOp} maxWidth={340} />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// title_card: shared STEMhop title card (2.4 s)
+// =========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =========================================================================
+// s02: First sight of both families (agent + coin + stacks -> split end)
+// =========================================================================
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tOffer = at("The offer");
+  const tAgentA = at("An agent visits");
+  const tCoinA = at("takes their coin");
+  const tPromises = at("promises to pay");
+  const tVisitB = at("Then he visits");
+  const tCoinB = at("takes the same coin");
+  const tButSum = at("But the sum");
+  const tThird = at("third smaller");
+
+  // Full-plate table coordinates for kitchen_a / kitchen_b
+  const fullCropA = {
+    viewW: W,
+    viewH: H,
+    cx: lerp(940, 900, seg(frame, tAgentA, 60)),
+    cy: lerp(540, 560, seg(frame, tAgentA, 60)),
+    scale: lerp(1.07, 1.14, seg(frame, tAgentA, 70)),
+  };
+  const fullCropB = {
+    viewW: W,
+    viewH: H,
+    cx: 900,
+    cy: 560,
+    scale: lerp(1.08, 1.14, seg(frame, tVisitB, 70)),
+  };
+
+  const coinPtA = platePoint(KITCHEN_SOURCE_COIN.sx, KITCHEN_SOURCE_COIN.sy, fullCropA);
+  const stackPtsA = KITCHEN_SOURCE_STACKS.map((p) => platePoint(p.sx, p.sy, fullCropA));
+
+  const coinPtB = platePoint(KITCHEN_SOURCE_COIN.sx, KITCHEN_SOURCE_COIN.sy, fullCropB);
+
+  // Phase 1 (0 -> tAgentA): split open showing both families; papers land on tOffer
+  const openSplitOp = frame < tAgentA + 18 ? 1 - seg(frame, tAgentA, 18) : 0;
+  const openPaperOp = seg(frame, tOffer, 12, easeOutCubic);
+
+  // Phase 2 (tAgentA -> tVisitB): full kitchen_a
+  const fullAOp = seg(frame, tAgentA, 16) * (1 - seg(frame, tVisitB, 18));
+  const coinAOp = seg(frame, tCoinA, 12, easeOutCubic);
+  const stA0 = vis(frame, tPromises + 0, Infinity, 8);
+  const stA1 = vis(frame, tPromises + 10, Infinity, 8);
+  const stA2 = vis(frame, tPromises + 20, Infinity, 8);
+
+  // Phase 3 (tVisitB -> tButSum): full kitchen_b
+  const fullBOp = seg(frame, tVisitB, 18) * (1 - seg(frame, tButSum, 18));
+  const coinBOp = seg(frame, tCoinB, 12, easeOutCubic);
+  const sameCoinFullOp = vis(frame, tCoinB + 4, tButSum, 10, 10);
+
+  // Phase 4 (tButSum -> end): both kitchens side by side
+  const endSplitOp = seg(frame, tButSum, 18);
+  const endRightStacksOp = vis(frame, tThird - 10, Infinity, 10);
+  const endRightOut = seg(frame, tThird, 16, easeOutCubic);
+  const thirdLessLabelOp = vis(frame, tThird, Infinity, 10);
+  const sameCoinSplitOp = vis(frame, tButSum + 10, Infinity, 10);
+
+  const splitPts = kitchenSplitTablePts();
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ width: W, height: H, overflow: "hidden", backgroundColor: WOOD_DARK }}>
+      {/* Opening split showing both families */}
+      {openSplitOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: openSplitOp }}>
+          <KitchenSplit
+            leftCoinOp={0}
+            rightCoinOp={0}
+            leftStacksOp={0}
+            rightStacksOp={0}
+            rightOutlineDraw={0}
+          />
+          {openPaperOp > 0.01 ? (
+            <>
+              <PaperSheet x={splitPts.coin.x + 80} y={splitPts.coin.y + 8} height={140} rotate={-4} opacity={openPaperOp} />
+              <PaperSheet
+                x={RIGHT_X + splitPts.coin.x + 80}
+                y={splitPts.coin.y + 8}
+                height={140}
+                rotate={3}
+                opacity={openPaperOp}
+              />
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Full kitchen_a */}
+      {fullAOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: fullAOp }}>
+          <PlateCrop src="kitchen_a.jpg" {...fullCropA} />
+          <CoinProp
+            x={coinPtA.x}
+            y={coinPtA.y}
+            size={84}
+            flat={KITCHEN_COIN_FLAT}
+            opacity={coinAOp}
+            lift={dropLift(frame, tCoinA, 12, 110)}
+          />
+          <StackProp
+            x={stackPtsA[0].x}
+            baseY={stackPtsA[0].y}
+            height={KITCHEN_STACK_H_FULL}
+            opacity={stA0}
+            lift={dropLift(frame, tPromises + 0, 12, 85)}
+          />
+          <StackProp
+            x={stackPtsA[1].x}
+            baseY={stackPtsA[1].y}
+            height={KITCHEN_STACK_H_FULL}
+            opacity={stA1}
+            lift={dropLift(frame, tPromises + 10, 12, 85)}
+          />
+          <StackProp
+            x={stackPtsA[2].x}
+            baseY={stackPtsA[2].y}
+            height={KITCHEN_STACK_H_FULL}
+            opacity={stA2}
+            lift={dropLift(frame, tPromises + 20, 12, 85)}
+          />
+        </div>
+      ) : null}
+
+      {/* Full kitchen_b */}
+      {fullBOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: fullBOp }}>
+          <PlateCrop src="kitchen_b.jpg" {...fullCropB} />
+          <CoinProp
+            x={coinPtB.x}
+            y={coinPtB.y}
+            size={84}
+            flat={KITCHEN_COIN_FLAT}
+            opacity={coinBOp}
+            lift={dropLift(frame, tCoinB, 12, 110)}
+          />
+          <CreamTag text="Same coin" x={coinPtB.x + 88} y={coinPtB.y + 84} fontSize={44} opacity={sameCoinFullOp} />
+        </div>
+      ) : null}
+
+      {/* End side-by-side split */}
+      {endSplitOp > 0.01 ? (
+        <KitchenSplit
+          opacity={endSplitOp}
+          leftCoinOp={1}
+          rightCoinOp={1}
+          leftStacksOp={1}
+          rightStacksOp={endRightStacksOp}
+          rightOutlineDraw={endRightOut}
+        />
+      ) : null}
+
+      <CreamTag text="Same coin" x={960} y={98} fontSize={44} opacity={sameCoinSplitOp} />
+      <CreamTag
+        text="A third less"
+        x={RIGHT_X + splitPts.stacks[1].x}
+        y={945}
+        fontSize={44}
+        opacity={thirdLessLabelOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s03: Kinder agent, same two stacks; cross to hat & open book
+// =========================================================================
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tSwap = at("sends another");
+  const tNoChange = at("doesn't change");
+  const tCarry = at("Look at what");
+  const tChart = at("printed chart");
+
+  const crop = {
+    viewW: W,
+    viewH: H,
+    cx: 920,
+    cy: 545,
+    scale: lerp(1.09, 1.13, seg(frame, 0, tCarry)),
+  };
+  const coinPt = platePoint(KITCHEN_SOURCE_COIN.sx, KITCHEN_SOURCE_COIN.sy, crop);
+  const stackPts = KITCHEN_SOURCE_STACKS.map((p) => platePoint(p.sx, p.sy, crop));
+
+  const b2Op = seg(frame, tSwap, 18);
+  const kitchenOp = 1 - seg(frame, tCarry, 16);
+  const tableOp = seg(frame, tCarry, 16);
+
+  // Always keep broken outline visible in s03; gently pulse dash offset on "doesn't change"
+  const outDraw = frame < tNoChange ? 1 : lerp(0.82, 1, seg(frame, tNoChange, 14, easeOutCubic));
+
+  // Soft warm emphasis on the open book in table.jpg
+  const bookLight = seg(frame, tChart - 6, 18);
+  const labelOp = vis(frame, tChart - 4, Infinity, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ width: W, height: H, overflow: "hidden", backgroundColor: WOOD_DARK }}>
+      {/* Kitchen B -> Kitchen B2 (stacks stay ROCK SOLID, 60% size, on empty front wood) */}
+      {kitchenOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: kitchenOp }}>
+          <PlateCrop src="kitchen_b.jpg" {...crop} />
+          {b2Op > 0.01 ? (
+            <div style={{ position: "absolute", inset: 0, opacity: b2Op }}>
+              <PlateCrop src="kitchen_b2.jpg" {...crop} />
+            </div>
+          ) : null}
+          <CoinProp x={coinPt.x} y={coinPt.y} size={84} flat={KITCHEN_COIN_FLAT} opacity={1} />
+          <StackProp x={stackPts[0].x} baseY={stackPts[0].y} height={KITCHEN_STACK_H_FULL} opacity={1} />
+          <StackProp x={stackPts[1].x} baseY={stackPts[1].y} height={KITCHEN_STACK_H_FULL} opacity={1} />
+          <BrokenStackOutline x={stackPts[2].x} baseY={stackPts[2].y} height={KITCHEN_STACK_H_FULL} draw={outDraw} />
+        </div>
+      ) : null}
+
+      {/* Table with bowler hat and open ledger book */}
+      {tableOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: tableOp }}>
+          <PlateCrop
+            src="table.jpg"
+            cx={lerp(960, 1090, seg(frame, tCarry, 75))}
+            cy={lerp(540, 560, seg(frame, tCarry, 75))}
+            scale={lerp(1.07, 1.15, seg(frame, tCarry, 75))}
+          />
+          {/* Soft darkening outside the open book — no hard circle or triangle */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `radial-gradient(ellipse 42% 62% at 72% 54%, rgba(255,244,218,${0.14 * bookLight}) 0%, rgba(16,12,8,0) 56%, rgba(16,12,8,${0.48 * bookLight}) 100%)`,
+              pointerEvents: "none",
+            }}
+          />
+        </div>
+      ) : null}
+
+      <CreamTag text="The printed chart" x={600} y={840} fontSize={46} opacity={labelOp} />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s04: HERO SHOT — book chart 3 vs 3 -> on "In March" 3rd fades to outline ->
+//      stacks clearly lift off the page and land on both kitchen tables!
+// =========================================================================
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tPrud = at("Prudential");
+  const tEqual = at("promised black");
+  const tMarch = at("In March");
+  const tRule = at("changed its rule");
+
+  // Begin the change on "In March" so fade -> flight -> landing all happen comfortably inside s04
+  const tFadeStart = tMarch + 14; // ~5.93s (178f)
+  const tFadeDur = 28; // done fading by ~6.86s (206f), right on "changed its rule"
+  const tFlyStart = tRule + 10; // ~7.41s (222f)
+  const flyDur = 86; // ~2.87s staggered flight ending by ~10.8s (324f)
+  const revealT = seg(frame, tFlyStart, 36, easeInOutCubic);
+
+  // Per-stack staggered flight progress so every stack visibly lifts off & lands
+  const stackFly = (idx: number) => seg(frame, tFlyStart + idx * 9, flyDur - 14, easeInOutCubic);
+
+  // Subtle camera breath while on the book, then draws back to reveal both kitchens
+  const bookZoom = lerp(1.07, 1.11, seg(frame, 0, tFlyStart));
+  const bookOpacity = 1 - revealT;
+
+  const crop = { viewW: W, viewH: H, cx: 960, cy: 540, scale: bookZoom };
+  const row1Y = platePoint(960, BOOK_BOX.row1Cy, crop).y;
+  const row2Y = platePoint(960, BOOK_BOX.row2Cy, crop).y;
+  const tagX = platePoint(445, BOOK_BOX.row1Cy, crop).x;
+
+  // Initial 3+3 stacks appear sequentially so viewer sees equality first
+  const topOp = [vis(frame, 4, Infinity, 8), vis(frame, 16, Infinity, 8), vis(frame, 28, Infinity, 8)];
+  const botOp = [
+    vis(frame, tEqual + 2, Infinity, 8),
+    vis(frame, tEqual + 12, Infinity, 8),
+    vis(frame, tEqual + 22, Infinity, 8) * (1 - seg(frame, tFadeStart, tFadeDur)),
+  ];
+
+  // Outline fades in clearly under the 3rd stack of row 2 as it fades on "In March"
+  const preOutlineDraw = frame < tMarch ? 0 : seg(frame, tMarch, tFadeDur + 8, easeOutCubic);
+
+  // Source positions on the book plate
+  const bookRow1Pts = BOOK_STACK_XS.map((sx) => platePoint(sx, BOOK_ROW1_BASE_Y, crop));
+  const bookRow2Pts = BOOK_STACK_XS.map((sx) => platePoint(sx, BOOK_ROW2_BASE_Y, crop));
+
+  // Destination positions on the two kitchen tables (60% stacks along front empty wood!)
+  const kPts = kitchenSplitTablePts();
+  const destLeft = kPts.stacks;
+  const destRight = kPts.stacks.map((p) => ({ x: RIGHT_X + p.x, y: p.y }));
+
+  // Subtle focus wash around row 2 when "changed its rule" is spoken
+  const ruleDim = seg(frame, tMarch, 16) * (1 - seg(frame, tFlyStart, 12));
+  const rowRuleLine = seg(frame, tMarch + 6, 18, easeOutCubic) * (1 - revealT);
+
+  // Labels (fade cleanly before book shrinks away)
+  const dateOp = vis(frame, tFadeStart, tFlyStart - 4, 10, 10); // 25 Dec: the date appears only as the third stack fades (the rule of March 1881)
+  const rowTagOp = vis(frame, 4, tFlyStart - 4, 10, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ width: W, height: H, overflow: "hidden", backgroundColor: WOOD_DARK }}>
+      {/* Underneath: both kitchens revealed as book draws back */}
+      {revealT > 0.01 ? (
+        <KitchenSplit
+          opacity={clamp(revealT * 1.2)}
+          leftCoinOp={1}
+          rightCoinOp={1}
+          leftStacksOp={0}
+          rightStacksOp={0}
+          rightOutlineDraw={0}
+          extraZoom={lerp(1, 1.025, seg(frame, tFlyStart + 86, 80))}
+        />
+      ) : null}
+
+      {/* Printed chart book */}
+      {bookOpacity > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: bookOpacity,
+            transform: `scale(${lerp(1, 0.86, revealT)})`,
+            transformOrigin: "50% 50%",
+          }}
+        >
+          <PlateCrop src="book.jpg" {...crop} />
+          {ruleDim > 0.01 ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: `radial-gradient(ellipse 68% 66% at 50% 54%, rgba(255,244,218,0) 48%, rgba(18,12,8,${0.28 * ruleDim}) 100%)`,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+          {rowRuleLine > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: platePoint(BOOK_BOX.left + 20, 0, crop).x,
+                top: platePoint(0, BOOK_BOX.mid, crop).y - 1,
+                width: (BOOK_BOX.right - BOOK_BOX.left - 40) * crop.scale * rowRuleLine,
+                height: 3,
+                backgroundColor: "rgba(130, 52, 34, 0.56)",
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Top row: 3 stacks lift off "White adults" and land on kitchen_a table */}
+      {bookRow1Pts.map((srcPt, i) => {
+        const ft = stackFly(i);
+        const pos = flyPos(srcPt, destLeft[i], ft, 115);
+        const h = lerp(BOOK_STACK_H, KITCHEN_STACK_H_SPLIT, ft);
+        return (
+          <StackProp
+            key={`t-${i}`}
+            x={pos.x}
+            baseY={pos.y}
+            height={h}
+            opacity={topOp[i]}
+            lift={ft > 0.01 ? pos.lift : dropLift(frame, 4 + i * 12, 12, 60)}
+            zIndex={30 + i}
+          />
+        );
+      })}
+
+      {/* Bottom row: first 2 stacks lift off "Black adults" and land on kitchen_b table */}
+      {[0, 1].map((i) => {
+        const ft = stackFly(i);
+        const pos = flyPos(bookRow2Pts[i], destRight[i], ft, 115);
+        const h = lerp(BOOK_STACK_H, KITCHEN_STACK_H_SPLIT, ft);
+        return (
+          <StackProp
+            key={`b-${i}`}
+            x={pos.x}
+            baseY={pos.y}
+            height={h}
+            opacity={botOp[i]}
+            lift={ft > 0.01 ? pos.lift : dropLift(frame, tEqual + 2 + i * 10, 12, 60)}
+            zIndex={30 + i}
+          />
+        );
+      })}
+
+      {/* Bottom row 3rd stack fades into a broken outline, which ALSO travels to the right table */}
+      {(() => {
+        const ft = stackFly(2);
+        const pos = flyPos(bookRow2Pts[2], destRight[2], ft, 115);
+        const h = lerp(BOOK_STACK_H, KITCHEN_STACK_H_SPLIT, ft);
+        return (
+          <>
+            <BrokenStackOutline
+              x={pos.x}
+              baseY={pos.y}
+              height={h}
+              draw={preOutlineDraw}
+              opacity={preOutlineDraw > 0.01 ? 1 : 0}
+              zIndex={28}
+            />
+            {botOp[2] > 0.01 ? (
+              <StackProp
+                x={bookRow2Pts[2].x}
+                baseY={bookRow2Pts[2].y}
+                height={BOOK_STACK_H}
+                opacity={botOp[2]}
+                lift={dropLift(frame, tEqual + 22, 12, 60)}
+                zIndex={32}
+              />
+            ) : null}
+          </>
+        );
+      })()}
+
+      {/* Row tags on clear left paper + top date tag */}
+      <CreamTag
+        text="Prudential, March 1881"
+        x={960}
+        y={104}
+        fontSize={44}
+        opacity={dateOp}
+        fixedNumber="historical company and date"
+      />
+      <CreamTag text="White adults" x={tagX} y={row1Y} anchor="left" fontSize={46} opacity={rowTagOp} />
+      <CreamTag text="Black adults" x={tagX} y={row2Y} anchor="left" fontSize={46} opacity={rowTagOp} />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s05: Office & open ledger -> light sweeps from ledger to the window (no words)
+// =========================================================================
+const s05: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const tHigher = at("higher rate");
+  const tFair = at("does that make");
+
+  const pushT = seg(frame, 0, Math.round(durationInFrames * 0.7), easeInOutCubic);
+  const windowShift = seg(frame, tFair - 6, 36, easeInOutCubic);
+  const ledgerGlow = seg(frame, tHigher - 10, 26) * (1 - windowShift);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ width: W, height: H, overflow: "hidden", backgroundColor: WOOD_DARK }}>
+      <PlateCrop
+        src="office.jpg"
+        cx={lerp(960, 995, pushT)}
+        cy={lerp(540, 560, pushT)}
+        scale={lerp(1.07, 1.48, pushT)}
+      />
+
+      {/* Soft lighting focus on the open ledger */}
+      {ledgerGlow > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `radial-gradient(ellipse 42% 38% at 50% 62%, rgba(255,244,214,${0.2 * ledgerGlow}) 0%, rgba(20,16,12,0) 58%, rgba(16,12,8,${0.48 * ledgerGlow}) 100%)`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Soft lighting sweeps UP to the bright windows on "does that make the cut fair" */}
+      {windowShift > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `radial-gradient(ellipse 72% 40% at 50% 18%, rgba(255,248,224,${0.24 * windowShift}) 0%, rgba(20,16,12,0) 60%, rgba(16,12,8,${0.42 * windowShift}) 100%)`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// Shared s06 / s07_hold / s08 rebuilt two-band stage:
+//   Upper 640 px: father (kitchen_b.jpg) left, white man (court_man.jpg) right
+//   Lower 440 px: bare wood of table.jpg with two landscape paper.png sheets
+//   NO black half, NO darkening of the men, NO objects over any face or hands!
+// =========================================================================
+const LandscapeSheet: React.FC<{ cx: number; cy: number; opacity?: number }> = ({
+  cx,
+  cy,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  // PaperSheet takes `height` = 530 (portrait 386x530) rotated 90deg -> 530x386 landscape!
+  return <PaperSheet x={cx} y={cy} height={S06_SHEET_W} rotate={90} opacity={opacity} zIndex={12} />;
+};
+
+const TwoMenStage: React.FC<{
+  /** 0 = father spans whole upper 1920x640, 1 = side-by-side halves with man on right */
+  splitT?: number;
+  leftSheetOp?: number;
+  rightSheetOp?: number;
+  leftCoinOp?: number;
+  rightCoinOp?: number;
+  leftCoinLift?: number;
+  rightCoinLift?: number;
+  leftOutlinesDraw?: number;
+  rightOutlinesDraw?: number;
+  leftStacksOp?: number;
+  rightStacksOp?: number;
+  children?: React.ReactNode;
+}> = ({
+  splitT = 1,
+  leftSheetOp = 1,
+  rightSheetOp = 1,
+  leftCoinOp = 1,
+  rightCoinOp = 1,
+  leftCoinLift = 0,
+  rightCoinLift = 0,
+  leftOutlinesDraw = 1,
+  rightOutlinesDraw = 1,
+  leftStacksOp = 0,
+  rightStacksOp = 0,
+  children,
+}) => {
+  const pts = s06SheetPts();
+  const s = clamp(splitT);
+  const leftViewW = lerp(W, HALF_W, s);
+  const leftCx = lerp(1080, S06_LEFT_HALF_CROP.cx, s);
+  const leftScale = lerp(1.12, S06_LEFT_HALF_CROP.scale, s);
+  const rightEnterX = lerp(W, RIGHT_X, s);
+  const leftSheetCenter = lerp(W / 2, S06_LEFT_SHEET_CX, s);
+  const leftCoinX = leftSheetCenter - S06_SHEET_W / 2 + S06_COIN_OFFSET;
+  const leftStackXs = S06_STACK_OFFSETS.map((off) => leftSheetCenter - S06_SHEET_W / 2 + off);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ width: W, height: H, overflow: "hidden", backgroundColor: WOOD_DARK }}>
+      {/* Upper band (y: 0..640): Left father picture (starts full width, draws to left half) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: leftViewW,
+          height: S06_TOP_H,
+          overflow: "hidden",
+        }}
+      >
+        <PlateCrop
+          src="kitchen_b.jpg"
+          viewW={leftViewW}
+          viewH={S06_TOP_H}
+          cx={leftCx}
+          cy={S06_LEFT_HALF_CROP.cy}
+          scale={leftScale}
+          minScale={0.5}
+        />
+      </div>
+
+      {/* Center vertical seam in upper band (only once split begins) */}
+      {s > 0.02 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: leftViewW,
+            top: 0,
+            width: HALF_GAP,
+            height: S06_TOP_H,
+            backgroundColor: WOOD_DARK,
+            opacity: clamp(s * 2),
+          }}
+        />
+      ) : null}
+
+      {/* Upper band right: white man beside open sewer & pump */}
+      {s > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: rightEnterX,
+            top: 0,
+            width: HALF_W,
+            height: S06_TOP_H,
+            overflow: "hidden",
+          }}
+        >
+          <PlateCrop src="court_man.jpg" {...S06_RIGHT_HALF_CROP} />
+        </div>
+      ) : null}
+
+      {/* Lower band (y: 640..1080): bare empty wood of table.jpg across full width */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: S06_BOT_Y,
+          width: W,
+          height: S06_BOT_H,
+          overflow: "hidden",
+        }}
+      >
+        <PlateCrop
+          src="table.jpg"
+          viewW={W}
+          viewH={S06_BOT_H}
+          cx={840}
+          cy={430}
+          scale={4.65}
+          minScale={1.06}
+          brightness={0.62}
+          contrast={1.08}
+        />
+      </div>
+
+      {/* Thin horizontal dark wood divider at y=640 */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: S06_BOT_Y - 5,
+          width: W,
+          height: 10,
+          backgroundColor: WOOD_DARK,
+          zIndex: 10,
+        }}
+      />
+
+      {/* Left landscape sheet + top-down coin + 3 stack places */}
+      <LandscapeSheet cx={leftSheetCenter} cy={S06_SHEET_CY} opacity={leftSheetOp} />
+      <CoinProp x={leftCoinX} y={S06_SHEET_CY} size={S06_COIN_SIZE} opacity={leftCoinOp} lift={leftCoinLift} zIndex={22} />
+      {leftStackXs.map((sx, i) => (
+        <React.Fragment key={`ls-${i}`}>
+          <BrokenStackOutline
+            x={sx}
+            baseY={pts.leftStacks[i].y}
+            height={S06_STACK_H}
+            draw={leftOutlinesDraw}
+            opacity={leftOutlinesDraw > 0.01 && !(i < 2 && leftStacksOp > 0.5) ? 1 : 0}
+            zIndex={20}
+          />
+          {i < 2 && leftStacksOp > 0.01 ? (
+            <StackProp x={sx} baseY={pts.leftStacks[i].y} height={S06_STACK_H} opacity={leftStacksOp} zIndex={24} />
+          ) : null}
+        </React.Fragment>
+      ))}
+
+      {/* Right landscape sheet + top-down coin + 3 stack places */}
+      <LandscapeSheet cx={S06_RIGHT_SHEET_CX} cy={S06_SHEET_CY} opacity={rightSheetOp * clamp(s * 1.4)} />
+      <CoinProp
+        x={pts.rightCoin.x}
+        y={pts.rightCoin.y}
+        size={S06_COIN_SIZE}
+        opacity={rightCoinOp * clamp(s * 1.4)}
+        lift={rightCoinLift}
+        zIndex={22}
+      />
+      {pts.rightStacks.map((p, i) => (
+        <React.Fragment key={`rs-${i}`}>
+          <BrokenStackOutline
+            x={p.x}
+            baseY={p.y}
+            height={S06_STACK_H}
+            draw={rightOutlinesDraw}
+            opacity={rightOutlinesDraw > 0.01 && rightStacksOp <= 0.5 ? 1 : 0}
+            zIndex={20}
+          />
+          {rightStacksOp > 0.01 ? (
+            <StackProp x={p.x} baseY={p.y} height={S06_STACK_H} opacity={rightStacksOp} zIndex={24} />
+          ) : null}
+        </React.Fragment>
+      ))}
+
+      {children}
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s06: Father fills upper part alone -> on "The other is white" splits with
+//      man on right; coins & outlines live on the two sheets on bare wood
+// =========================================================================
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tOne = at("One is black");
+  const tOther = at("The other is white");
+  const tCoin = at("the same coin");
+  const tPromised = at("who is promised");
+
+  const splitT = seg(frame, tOther, 22, easeInOutCubic);
+  const coinOp = seg(frame, tCoin, 12, easeOutCubic);
+  const coinLift = dropLift(frame, tCoin, 14, 120);
+  const outDraw = seg(frame, tPromised - 4, 20, easeOutCubic);
+
+  const leftTagOp = vis(frame, tOne, Infinity, 10);
+  const rightTagOp = vis(frame, tOther + 12, Infinity, 10);
+  const coinTagOp = vis(frame, tCoin + 4, Infinity, 10);
+
+  const leftTagX = lerp(W / 2, HALF_W / 2, splitT);
+
+  return (
+    <TwoMenStage
+      splitT={splitT}
+      leftSheetOp={1}
+      rightSheetOp={1}
+      leftCoinOp={coinOp}
+      rightCoinOp={coinOp}
+      leftCoinLift={coinLift}
+      rightCoinLift={coinLift}
+      leftOutlinesDraw={outDraw}
+      rightOutlinesDraw={outDraw}
+    >
+      {/* Top quiet-wall name tags, single line, strictly clear of heads and inside safe margins */}
+      <CreamTag
+        text="Black, healthy, clean home"
+        x={leftTagX}
+        y={92}
+        fontSize={40}
+        opacity={leftTagOp}
+      />
+      <CreamTag
+        text="White, beside an open sewer"
+        x={RIGHT_X + HALF_W / 2}
+        y={92}
+        fontSize={40}
+        opacity={rightTagOp}
+      />
+      <CreamTag text="Same coin" x={960} y={S06_SHEET_CY} fontSize={44} opacity={coinTagOp} />
+    </TwoMenStage>
+  );
+};
+
+// =========================================================================
+// s07_hold: Silent 5 s hold — "?" centered on the wood between both sheets,
+//           CountdownRing right beneath it on bare wood
+// =========================================================================
+const s07_hold: React.FC = () => {
+  const { frame } = useScene();
+  const qOp = vis(frame, 0, Infinity, 10);
+  return (
+    <TwoMenStage
+      splitT={1}
+      leftSheetOp={1}
+      rightSheetOp={1}
+      leftCoinOp={1}
+      rightCoinOp={1}
+      leftOutlinesDraw={1}
+      rightOutlinesDraw={1}
+    >
+      <CreamTag text="Black, healthy, clean home" x={HALF_W / 2} y={92} fontSize={40} opacity={1} />
+      <CreamTag
+        text="White, beside an open sewer"
+        x={RIGHT_X + HALF_W / 2}
+        y={92}
+        fontSize={40}
+        opacity={1}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: 960,
+          top: 828,
+          transform: "translate(-50%, -50%)",
+          opacity: qOp,
+          zIndex: 60,
+          width: 112,
+          height: 112,
+          borderRadius: "50%",
+          backgroundColor: CREAM,
+          border: `3px solid ${CREAM_BORDER}`,
+          boxShadow: "0 6px 20px rgba(18, 12, 8, 0.36)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontFamily: SERIF,
+          fontSize: 78,
+          fontWeight: 700,
+          color: INK,
+        }}
+      >
+        ?
+      </div>
+      <CountdownRing durationSec={5} x={960 - 34} y={932} />
+    </TwoMenStage>
+  );
+};
+
+// =========================================================================
+// s08: Small printed chart lies on the bare wood BETWEEN the two sheets!
+//      3 stacks travel from upper row to right sheet; 2 from lower row to
+//      left sheet; 3rd place on left sheet stays a broken outline.
+//      NO darkening of either man!
+// =========================================================================
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tHealthy = at("The healthy one");
+  const tRace = at("Race decided it");
+
+  const pts = s06SheetPts();
+  const chartOp = seg(frame, tHealthy - 10, 10);
+  const cardLabelOp = vis(frame, tHealthy - 2, Infinity, 8);
+  const flyT = seg(frame, tHealthy + 16, 42, easeInOutCubic);
+  const raceHighlight = seg(frame, tRace, 12);
+
+  // Small center chart card on the bare wood between left sheet (x<=672) and right sheet (x>=1248)
+  const cardW = 524;
+  const cardH = 264;
+  const cardX = 960 - cardW / 2; // 698..1222 (26 px clear of each sheet!)
+  const cardY = S06_SHEET_CY - cardH / 2;
+  const row1Y = cardY + 68;
+  const row2Y = cardY + 196;
+  const cardStackH = 74;
+  const cardStackXs = [cardX + 332, cardX + 404, cardX + 476];
+
+  return (
+    <TwoMenStage
+      splitT={1}
+      leftSheetOp={1}
+      rightSheetOp={1}
+      leftCoinOp={1}
+      rightCoinOp={1}
+      leftOutlinesDraw={1}
+      rightOutlinesDraw={1}
+      leftStacksOp={flyT > 0.94 ? 1 : 0}
+      rightStacksOp={flyT > 0.94 ? 1 : 0}
+    >
+      {/* Small printed chart card on the bare wood between the two sheets */}
+      {chartOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: cardX,
+            top: cardY,
+            width: cardW,
+            height: cardH,
+            borderRadius: 10,
+            overflow: "hidden",
+            border: "3px solid #3C2E20",
+            boxShadow: "0 10px 30px rgba(14, 10, 6, 0.52)",
+            opacity: chartOp,
+            zIndex: 35,
+          }}
+        >
+          <PlateCrop src="book.jpg" viewW={cardW} viewH={cardH} cx={960} cy={540} scale={0.54} minScale={0.54} />
+          <div
+            style={{
+              position: "absolute",
+              left: 16,
+              right: 16,
+              top: cardH / 2 - 1,
+              height: 2,
+              backgroundColor: "rgba(56, 42, 28, 0.55)",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Ghost outlines left behind on the chart rows as stacks depart */}
+      {chartOp > 0.01 ? (
+        <>
+          {cardStackXs.map((sx, i) => (
+            <BrokenStackOutline
+              key={`gw-${i}`}
+              x={sx}
+              baseY={row1Y + 36}
+              height={cardStackH}
+              draw={flyT > 0.05 ? 1 : 0}
+              opacity={chartOp * 0.55}
+              zIndex={36}
+            />
+          ))}
+          {cardStackXs.map((sx, i) => (
+            <BrokenStackOutline
+              key={`gb-${i}`}
+              x={sx}
+              baseY={row2Y + 36}
+              height={cardStackH}
+              draw={i === 2 || flyT > 0.05 ? 1 : 0}
+              opacity={chartOp * (i === 2 ? 0.92 : 0.55)}
+              zIndex={36}
+            />
+          ))}
+        </>
+      ) : null}
+
+      {/* Row tags inside the small chart */}
+      <CreamTag
+        text="White adults"
+        x={cardX + 16}
+        y={row1Y}
+        anchor="left"
+        fontSize={38}
+        padding="5px 12px"
+        opacity={cardLabelOp}
+        zIndex={40}
+      />
+      <CreamTag
+        text="Black adults"
+        x={cardX + 16}
+        y={row2Y}
+        anchor="left"
+        fontSize={38}
+        padding="5px 12px"
+        opacity={cardLabelOp}
+        highlight={raceHighlight}
+        zIndex={40}
+      />
+
+      {/* 3 stacks fly RIGHT from "White adults" to the right sheet (white man beside sewer) */}
+      {flyT <= 0.94
+        ? cardStackXs.map((sx, i) => {
+            const pos = flyPos({ x: sx, y: row1Y + 36 }, pts.rightStacks[i], flyT, 95);
+            return (
+              <StackProp
+                key={`rw-${i}`}
+                x={pos.x}
+                baseY={pos.y}
+                height={lerp(cardStackH, S06_STACK_H, flyT)}
+                opacity={chartOp}
+                lift={pos.lift}
+                zIndex={45 + i}
+              />
+            );
+          })
+        : null}
+
+      {/* 2 stacks fly LEFT from "Black adults" to the left sheet (healthy father); 3rd stays broken outline */}
+      {flyT <= 0.94
+        ? [0, 1].map((i) => {
+            const pos = flyPos({ x: cardStackXs[i], y: row2Y + 36 }, pts.leftStacks[i], flyT, 95);
+            return (
+              <StackProp
+                key={`lb-${i}`}
+                x={pos.x}
+                baseY={pos.y}
+                height={lerp(cardStackH, S06_STACK_H, flyT)}
+                opacity={chartOp}
+                lift={pos.lift}
+                zIndex={45 + i}
+              />
+            );
+          })
+        : null}
+    </TwoMenStage>
+  );
+};
+
+// =========================================================================
+// s09: Kelly Miller (1897) — Washington fills whole frame until "In Munich",
+//      deep even night-blue band with warm-white lights & clear hollow rings,
+//      then Munich enters on right; courtyard clean with NO band over roofs!
+// =========================================================================
+const s09: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+
+  const tScholar = at("a black scholar");
+  const tMiller = at("Kelly Miller");
+  const tWash = at("In Washington");
+  const tDCBlockEnd = at("black residents");
+  const tMunich = at("In Munich");
+  const tSouth = at("And in some");
+  const tCleanStart = at("until the cities");
+  const tMillerPointed = at("Miller pointed");
+
+  // City comparison runs 0 -> tSouth + 12
+  const citiesOp = 1 - seg(frame, tSouth + 8, 16);
+
+  // Dusk settles softly across the upper sky only (clear of people & street)
+  const duskT = seg(frame, 24, 84, easeInOutCubic) * citiesOp;
+
+  // Washington stays FULL FRAME until "In Munich", then draws smoothly to left half
+  const splitT = seg(frame, tMunich, 24, easeInOutCubic);
+  const washFullW = lerp(W, HALF_W, splitT);
+  const washCx = lerp(960, 1060, splitT);
+  const munichX = lerp(W, RIGHT_X, splitT);
+
+  // Wide full-frame sky grid eases smoothly into the half-width grid when Munich enters
+  const dxFull = 24;
+  const dyFull = 12;
+  const dotFull = 10;
+  const dxHalf = 14.8;
+  const dyHalf = 8.8;
+  const dotHalf = 7;
+
+  const dcDx = lerp(dxFull, dxHalf, splitT);
+  const dcDy = lerp(dyFull, dyHalf, splitT);
+  const dcDot = lerp(dotFull, dotHalf, splitT);
+  const dcOriginX = lerp(960 - (49 * dxFull) / 2, 114, splitT);
+  const dcOriginY = lerp(160, 158, splitT);
+  const muOriginX = RIGHT_X + 114;
+  const muOriginY = 158;
+
+  // Deep night-blue band unfolds across Washington's sky as Kelly Miller is introduced
+  const bandUnfold = seg(frame, tScholar, 54, easeInOutCubic);
+  const dcBandFullW = 49 * dcDx + 40;
+  const dcBandFullH = 19 * dcDy + 32;
+  const dcBandLeft = dcOriginX - 20;
+  const dcBandTop = dcOriginY - 16;
+  const dcBandShownW = dcBandFullW * bandUnfold;
+  const dcBandShownLeft = dcBandLeft + (dcBandFullW - dcBandShownW) / 2;
+
+  const dcGridOp = seg(frame, tWash, 22, easeOutCubic) * citiesOp;
+  const muGridOp = seg(frame, tMunich + 14, 16) * citiesOp;
+
+  // Deterministic smooth counters climbing 0 -> 33 (rate <= 2.8 per 5 frames!)
+  const dcDarkStart = tWash + 22;
+  const dcDarkCount = Math.round(clamp((frame - dcDarkStart) / 66) * 35); // 26 Dec: 35 per 1,000 (census), 35/66 -> 2.65 per 5 frames
+  const dcDoneBox = seg(frame, tDCBlockEnd - 6, 12) * citiesOp;
+
+  const muDarkStart = tMunich + 16; // reaches 33 right before "also about 33"
+  const muDarkCount = Math.round(clamp((frame - muDarkStart) / 60) * 33);
+
+  // DC 33-ring block lifts out into the open center sky once DC's 33 finish counting;
+  // Munich's matching 33-ring block joins it there and lies EXACTLY on top.
+  const dcLiftT = seg(frame, tDCBlockEnd, 34, easeInOutCubic);
+  const tMergeStart = muDarkStart + 66;
+  const muMergeT = seg(frame, tMergeStart, 30, easeInOutCubic);
+  const dcCardVis = (dcLiftT > 0.01 ? 1 : 0) * citiesOp;
+  const muCardVis = (muMergeT > 0.01 ? 1 : 0) * citiesOp;
+
+  // Selection outline on Washington's 11x3 block inside the band
+  const dcBlockW = 11 * dcDx + 18; // 12 across (35 marks)
+  const dcBlockH = 2 * dcDy + 18;
+  const dcBlockHome = { x: dcOriginX - 9, y: dcOriginY - 9 };
+
+  // Shared duplicate card geometry (same 33-ring spacing, scaled up crisply in center sky)
+  const cardW = 10 * dxHalf + 18; // 166, Munich (11 across, 33)
+  const dcCardW = 11 * dxHalf + 18; // Washington (12 across, 35)
+  const cardH = 44; // generous vertical framing -> ~357 x 95 px at 2.15x
+  const cardPadY = (cardH - 2 * dyHalf) / 2;
+  const cardCenter = { x: 960 - cardW / 2, y: 480 - cardH / 2 };
+  const dcCardHome = {
+    x: dcOriginX + 5.5 * dcDx - dcCardW / 2,
+    y: dcOriginY + dcDy - cardH / 2,
+  };
+  const muCardHome = {
+    x: muOriginX - 9,
+    y: muOriginY + dyHalf - cardH / 2,
+  };
+  const dcHomeScale = dcDx / dxHalf;
+
+  // Labels during city comparison (max 5 visible at once, all clear of band & counters!)
+  const millerTagOp = vis(frame, tMiller, tSouth + 6, 10, 10);
+  const dcTagOp = vis(frame, tWash + 6, tSouth + 6, 10, 10);
+  const dcTagX = lerp(960, HALF_W / 2, splitT);
+  const muTagOp = vis(frame, tMunich + 10, tSouth + 6, 10, 10);
+  const about33Op = vis(frame, tMergeStart + 18, tSouth + 8, 10, 10);
+  // final merged position: both blocks share their left edge (Washington's 2 extra marks stick out on the right)
+  const mergeSc = 2.15;
+  const dcMergeCx = 960;
+  const muMergeCx = dcMergeCx - (mergeSc * (dcCardW - cardW)) / 2;
+
+  // Part D: Southern cities courtyard wiping left-to-right to court_clean.jpg (NO light band over roofs!)
+  const courtOp = seg(frame, tSouth + 8, 16);
+  const wipePct = seg(frame, tCleanStart, 64, easeInOutCubic) * 100;
+  const courtScale = lerp(1.07, 1.15, seg(frame, tSouth + 8, durationInFrames - (tSouth + 8)));
+  const courtLabelOp = vis(frame, tSouth + 14, tMillerPointed + 18, 10, 12);
+  const cleanWarm = seg(frame, tMillerPointed, 30);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ width: W, height: H, overflow: "hidden", backgroundColor: WOOD_DARK }}>
+      {/* Part A & B: Washington (full frame until "In Munich") then split with Munich on right */}
+      {citiesOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: citiesOp }}>
+          {/* Washington left half (starts full width W, glides left on "In Munich") */}
+          <div style={{ position: "absolute", left: 0, top: 0, width: washFullW, height: H, overflow: "hidden" }}>
+            <PlateCrop src="washington.jpg" viewW={washFullW} viewH={H} cx={washCx} cy={540} scale={1.06} />
+            {/* Dusk twilight deepens softly in the upper sky only (clear of people & faces) */}
+            {duskT > 0.01 ? (
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: "100%",
+                  height: 420,
+                  background: `linear-gradient(to bottom, rgba(16, 26, 48, ${0.62 * duskT}) 0%, rgba(16, 26, 48, ${0.34 * duskT}) 58%, rgba(16, 26, 48, 0) 100%)`,
+                  pointerEvents: "none",
+                }}
+              />
+            ) : null}
+          </div>
+
+          {/* Single deep even night-blue band unfolding across Washington's sky */}
+          {bandUnfold > 0.01 ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: dcBandShownLeft,
+                top: dcBandTop,
+                width: dcBandShownW,
+                height: dcBandFullH,
+                borderRadius: 12,
+                backgroundColor: "rgba(18, 32, 58, 0.94)",
+                border: "1.5px solid rgba(244, 233, 210, 0.24)",
+                boxShadow: "0 4px 16px rgba(10, 14, 24, 0.45)",
+                zIndex: 14,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+
+          <CityLightField
+            name="dc"
+            originX={dcOriginX}
+            originY={dcOriginY}
+            dx={dcDx}
+            dy={dcDy}
+            dotSize={dcDot}
+            darkCount={dcDarkCount}
+            opacity={dcGridOp}
+            backdropOpacity={0}
+            blockCols={12}
+            maxDark={35}
+          />
+          <CountReadout
+            name="dc"
+            value={dcDarkCount}
+            max={35}
+            x={HALF_W / 2}
+            y={96}
+            opacity={dcGridOp * (dcDarkCount > 0 ? 1 : 0.9)}
+          />
+
+          {/* Subtle warm dashed outline highlighting the finished 33-mark DC block */}
+          {dcDoneBox > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: dcBlockHome.x,
+                top: dcBlockHome.y,
+                width: dcBlockW,
+                height: dcBlockH,
+                borderRadius: 6,
+                border: "2.5px dashed rgba(255, 240, 200, 0.9)",
+                backgroundColor: "transparent",
+                opacity: dcDoneBox,
+                zIndex: 18,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+
+          {/* Dark gap */}
+          {splitT > 0.02 ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: washFullW,
+                top: 0,
+                width: HALF_GAP,
+                height: H,
+                backgroundColor: WOOD_DARK,
+                opacity: clamp(splitT * 2),
+              }}
+            />
+          ) : null}
+
+          {/* Munich right half entering on "In Munich" */}
+          {splitT > 0.01 ? (
+            <div style={{ position: "absolute", left: munichX, top: 0, width: HALF_W, height: H, overflow: "hidden" }}>
+              <PlateCrop src="munich.jpg" viewW={HALF_W} viewH={H} cx={1020} cy={540} scale={1.06} />
+            </div>
+          ) : null}
+          <CityLightField
+            name="mu"
+            originX={muOriginX}
+            originY={muOriginY}
+            dx={dxHalf}
+            dy={dyHalf}
+            dotSize={dotHalf}
+            darkCount={muDarkCount}
+            opacity={muGridOp}
+          />
+          <CountReadout
+            name="mu"
+            value={muDarkCount}
+            x={RIGHT_X + HALF_W / 2}
+            y={96}
+            opacity={muGridOp * (muDarkCount > 0 ? 1 : 0.9)}
+          />
+
+          {/* Duplicate night-blue blocks: Washington's 35 lifts first into center sky, then Munich's 33 joins on top (left edges level) */}
+          {[
+            { vis: dcCardVis, home: dcCardHome, t: dcLiftT, startScale: dcHomeScale, z: 48, n: 35, perRow: 12, w: dcCardW, tx: dcMergeCx - dcCardW / 2 },
+            { vis: muCardVis, home: muCardHome, t: muMergeT, startScale: 1, z: 49, n: 33, perRow: 11, w: cardW, tx: muMergeCx - cardW / 2 },
+          ].map((b, idx) => {
+            if (b.vis <= 0.01) return null;
+            const bx = lerp(b.home.x, b.tx, b.t);
+            const by = lerp(b.home.y, cardCenter.y, b.t);
+            const sc = lerp(b.startScale, mergeSc, b.t);
+            return (
+              <div
+                key={idx}
+                style={{
+                  position: "absolute",
+                  left: bx,
+                  top: by,
+                  width: b.w,
+                  height: cardH,
+                  borderRadius: 6,
+                  border: "2px dashed rgba(255, 240, 200, 0.92)",
+                  backgroundColor: "rgba(18, 32, 58, 0.96)",
+                  boxShadow: "0 8px 24px rgba(10, 14, 24, 0.52)",
+                  transform: `scale(${sc})`,
+                  transformOrigin: "50% 50%",
+                  opacity: b.vis,
+                  zIndex: b.z,
+                  pointerEvents: "none",
+                }}
+              >
+                {Array.from({ length: b.n }).map((_, k) => {
+                  const r = Math.floor(k / b.perRow);
+                  const c = k % b.perRow;
+                  return (
+                    <div
+                      key={k}
+                      style={{
+                        position: "absolute",
+                        left: 9 + c * dxHalf - 3.5,
+                        top: cardPadY + r * dyHalf - 3.5,
+                        width: 7,
+                        height: 7,
+                        borderRadius: "50%",
+                        boxSizing: "border-box",
+                        backgroundColor: "#0A1120",
+                        border: "1.8px solid rgba(255, 240, 200, 0.88)",
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            );
+          })}
+
+          <CreamTag
+            text="Kelly Miller, 1897"
+            x={960}
+            y={96}
+            fontSize={44}
+            opacity={millerTagOp}
+            fixedNumber="historical publication year"
+          />
+          <CreamTag text="Washington, Black residents" x={dcTagX} y={960} fontSize={42} opacity={dcTagOp} />
+          <CreamTag text="Munich, Germany" x={RIGHT_X + HALF_W / 2} y={960} fontSize={42} opacity={muTagOp} />
+          <CreamTag
+            text="About 35 of 1,000 died a year"
+            x={dcTagX}
+            y={880}
+            fontSize={40}
+            opacity={about33Op}
+            fixedNumber="census mortality rate per 1000, Washington"
+          />
+          <CreamTag
+            text="About 33 of 1,000 died a year"
+            x={RIGHT_X + HALF_W / 2}
+            y={880}
+            fontSize={40}
+            opacity={about33Op}
+            fixedNumber="census mortality rate per 1000, Munich"
+          />
+        </div>
+      ) : null}
+
+      {/* Part D: Southern cities courtyard wiping left-to-right to clean courtyard (no band over roofs) */}
+      {courtOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: courtOp }}>
+          <PlateCrop src="court.jpg" cx={960} cy={550} scale={courtScale} />
+          {wipePct > 0.1 ? (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                clipPath: `inset(0 ${100 - wipePct}% 0 0)`,
+              }}
+            >
+              <PlateCrop src="court_clean.jpg" cx={960} cy={550} scale={courtScale} brightness={1 + 0.06 * cleanWarm} />
+            </div>
+          ) : null}
+
+          {wipePct > 0.5 && wipePct < 99.5 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: `${wipePct}%`,
+                top: 0,
+                width: 3,
+                height: H,
+                backgroundColor: "rgba(255, 248, 228, 0.72)",
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+
+          <CreamTag
+            text="White residents, Southern cities"
+            x={960}
+            y={960}
+            fontSize={44}
+            opacity={courtLabelOp}
+          />
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s09b: Left printed chart NEVER moves (with row names "White adults" &
+//       "Black adults"); right swaps kitchen_b -> kitchen_b2 with 60% stacks
+//       and flat perspective coin on empty front wood.
+// =========================================================================
+const s09b: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tRule = at("made race the rule");
+  const tWhole = at("whole group");
+  const tTerm = at("institutional");
+  const tUnkind = at("unkind agent");
+
+  // Left chart framing (stacks shifted right slightly so "White adults" / "Black adults" sit cleanly on quiet left paper)
+  const bookCrop = {
+    viewW: HALF_W,
+    viewH: H,
+    cx: 960,
+    cy: 540,
+    scale: 1.06,
+    minScale: 1.06,
+  };
+  const bXs = [1040, 1175, 1310];
+  const r1Pts = bXs.map((sx) => platePoint(sx, BOOK_ROW1_BASE_Y - 10, bookCrop));
+  const r2Pts = bXs.map((sx) => platePoint(sx, BOOK_ROW2_BASE_Y - 22, bookCrop));
+  const row1Y = platePoint(0, BOOK_BOX.row1Cy, bookCrop).y;
+  const row2Y = platePoint(0, BOOK_BOX.row2Cy, bookCrop).y;
+  const bStackH = 148;
+
+  // Right half: agent changes from kitchen_b -> kitchen_b2 on "unkind agent"
+  const rCrop = { viewW: HALF_W, viewH: H, cx: 900, cy: 535, scale: 1.06, minScale: 1.06 };
+  const rPts = kitchenSplitTablePts();
+  const rCoinOp = seg(frame, tRule, 12, easeOutCubic);
+  const rSt0 = vis(frame, tRule + 2, Infinity, 10);
+  const rSt1 = vis(frame, tWhole, Infinity, 10);
+  const rOut = seg(frame, tWhole + 12, 16, easeOutCubic);
+  const b2Op = seg(frame, tUnkind - 22, 18);
+
+  const termOp = vis(frame, tTerm, Infinity, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ width: W, height: H, overflow: "hidden", backgroundColor: WOOD_DARK }}>
+      {/* Left half: UNMOVING printed chart with row names */}
+      <div style={{ position: "absolute", left: 0, top: 0, width: HALF_W, height: H, overflow: "hidden" }}>
+        <PlateCrop src="book.jpg" {...bookCrop} />
+        <CreamTag text="White adults" x={108} y={row1Y} anchor="left" fontSize={38} opacity={1} padding="6px 14px" />
+        <CreamTag text="Black adults" x={108} y={row2Y} anchor="left" fontSize={38} opacity={1} padding="6px 14px" />
+        {r1Pts.map((pt, i) => (
+          <StackProp key={`l1-${i}`} x={pt.x} baseY={pt.y} height={bStackH} opacity={1} />
+        ))}
+        <StackProp x={r2Pts[0].x} baseY={r2Pts[0].y} height={bStackH} opacity={1} />
+        <StackProp x={r2Pts[1].x} baseY={r2Pts[1].y} height={bStackH} opacity={1} />
+        <BrokenStackOutline x={r2Pts[2].x} baseY={r2Pts[2].y} height={bStackH} draw={1} />
+        <CreamTag
+          text="Institutional discrimination"
+          x={HALF_W / 2}
+          y={972}
+          fontSize={44}
+          opacity={termOp}
+          padding="8px 20px"
+        />
+      </div>
+
+      {/* Center seam */}
+      <div
+        data-background="true"
+        style={{ position: "absolute", left: HALF_W, top: 0, width: HALF_GAP, height: H, backgroundColor: WOOD_DARK }}
+      />
+
+      {/* Right half: kitchen_b -> kitchen_b2 (agent swaps, chart does not) */}
+      <div style={{ position: "absolute", left: RIGHT_X, top: 0, width: HALF_W, height: H, overflow: "hidden" }}>
+        <PlateCrop src="kitchen_b.jpg" {...rCrop} />
+        {b2Op > 0.01 ? (
+          <div style={{ position: "absolute", inset: 0, opacity: b2Op }}>
+            <PlateCrop src="kitchen_b2.jpg" {...rCrop} />
+          </div>
+        ) : null}
+        <CoinProp
+          x={rPts.coin.x}
+          y={rPts.coin.y}
+          size={70}
+          flat={KITCHEN_COIN_FLAT}
+          opacity={rCoinOp}
+          lift={dropLift(frame, tRule, 12, 95)}
+        />
+        <StackProp
+          x={rPts.stacks[0].x}
+          baseY={rPts.stacks[0].y}
+          height={KITCHEN_STACK_H_SPLIT}
+          opacity={rSt0}
+          lift={dropLift(frame, tRule + 2, 12, 85)}
+        />
+        <StackProp
+          x={rPts.stacks[1].x}
+          baseY={rPts.stacks[1].y}
+          height={KITCHEN_STACK_H_SPLIT}
+          opacity={rSt1}
+          lift={dropLift(frame, tWhole, 12, 85)}
+        />
+        <BrokenStackOutline
+          x={rPts.stacks[2].x}
+          baseY={rPts.stacks[2].y}
+          height={KITCHEN_STACK_H_SPLIT}
+          draw={rOut}
+          opacity={rOut > 0.01 ? 1 : 0}
+        />
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s10: Closing — kitchens side by side -> soft light brightens (NO gray veil!)
+//      -> dive into book.jpg with row names "White adults" / "Black adults"
+//      -> soft warm highlight only -> broken outline redraws once more
+// =========================================================================
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+
+  const tFace = at("face across");
+  const tRule = at("Look at the rule");
+  const tJudge = at("What does it judge");
+  const tLoses = at("who loses");
+
+  const agentHighlight = seg(frame, tFace - 6, 18) * (1 - seg(frame, tRule, 16));
+  const diveT = seg(frame, tRule, 34, easeInOutCubic);
+  const kitchensOp = 1 - diveT;
+  const bookOp = diveT;
+
+  const bookCrop = {
+    viewW: W,
+    viewH: H,
+    cx: 960,
+    cy: 540,
+    scale: lerp(1.06, 1.13, seg(frame, tRule, 120)),
+  };
+  const r1Pts = BOOK_STACK_XS.map((sx) => platePoint(sx, BOOK_ROW1_BASE_Y, bookCrop));
+  const r2Pts = BOOK_STACK_XS.map((sx) => platePoint(sx, BOOK_ROW2_BASE_Y, bookCrop));
+  const row1Y = platePoint(960, BOOK_BOX.row1Cy, bookCrop).y;
+  const row2Y = platePoint(960, BOOK_BOX.row2Cy, bookCrop).y;
+  const tagX = platePoint(445, BOOK_BOX.row1Cy, bookCrop).x;
+
+  const missingBright = seg(frame, tJudge - 4, 18);
+  const outlineRedraw = frame < tLoses - 10 ? 0.45 : seg(frame, tLoses - 10, 22, easeOutCubic);
+  const rowTagOp = vis(frame, tRule + 14, Infinity, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ width: W, height: H, overflow: "hidden", backgroundColor: WOOD_DARK }}>
+      {kitchensOp > 0.01 ? (
+        <KitchenSplit
+          opacity={kitchensOp}
+          agentHighlight={agentHighlight}
+          extraZoom={lerp(1, 1.08, diveT)}
+        />
+      ) : null}
+
+      {bookOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: bookOp }}>
+          <PlateCrop src="book.jpg" {...bookCrop} brightness={1 + 0.04 * missingBright} />
+          {/* Soft warm brightening only on the missing slot — NO gray or dark veil */}
+          {missingBright > 0.01 ? (
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: `radial-gradient(ellipse 30% 34% at 70% 66%, rgba(255,248,224,${0.26 * missingBright}) 0%, rgba(255,248,224,0) 72%)`,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+          <CreamTag text="White adults" x={tagX} y={row1Y} anchor="left" fontSize={46} opacity={rowTagOp} />
+          <CreamTag text="Black adults" x={tagX} y={row2Y} anchor="left" fontSize={46} opacity={rowTagOp} />
+          {r1Pts.map((pt, i) => (
+            <StackProp key={`e1-${i}`} x={pt.x} baseY={pt.y} height={BOOK_STACK_H} opacity={1} />
+          ))}
+          <StackProp x={r2Pts[0].x} baseY={r2Pts[0].y} height={BOOK_STACK_H} opacity={1} />
+          <StackProp x={r2Pts[1].x} baseY={r2Pts[1].y} height={BOOK_STACK_H} opacity={1} />
+          <BrokenStackOutline
+            x={r2Pts[2].x}
+            baseY={r2Pts[2].y}
+            height={BOOK_STACK_H}
+            draw={outlineRedraw}
+            color="#241C16"
+          />
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s12_end_card: shared STEMhop end card (3.9 s)
+// =========================================================================
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s08,
+  s09,
+  s09b,
+  s10,
+  s12_end_card,
+};

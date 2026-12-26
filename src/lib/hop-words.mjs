@@ -366,7 +366,7 @@ export function compactLine({ name, mask, here, subject }) {
 // ------------------------------------------------------------------ the same idea in another subject
 
 /** The three subjects ideas are compared across (Course.lane, src/data/courses.ts), in the order the line names them. */
-export const LANE_ORDER = ['biology', 'neuroscience', 'psychology'];
+export const LANE_ORDER = ['biology', 'neuroscience', 'psychology', 'sociology'];
 /** The longest "Also seen as" line with two subjects in it (about five lines on a 390 px phone). */
 export const ALSO_MAX = 230;
 

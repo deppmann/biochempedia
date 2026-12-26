@@ -33,6 +33,12 @@ export const SUBJECTS: Subject[] = [
     live: !['minds-together', 'brain-and-behavior', 'psychology', 'introductory-psychology'].some(courseHidden),
     note: 'Four courses are in development, from ages 5–10 through introductory college psychology.',
   },
+  {
+    key: 'sociology',
+    name: 'Sociology',
+    live: !['sociology', 'introductory-sociology'].some(courseHidden),
+    note: 'High school and introductory college sociology are in development.',
+  },
 ];
 
 export const COMING_SUBJECTS = SUBJECTS.filter((s) => !s.live);

@@ -1,0 +1,1255 @@
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FONT,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// Every view is a pure function of (frame, cues). The next scene draws the previous one at END with cues Z,
+// so each scene starts from the exact picture the last one ended on.
+const END = 100000;
+const INK = "#2a1a0c";
+const GOLD = "#f0b41e";
+
+const P = (f: number, a: number, d: number) => easeInOutCubic(progress(f, a, d));
+const O = (f: number, a: number, d = 10) => easeOutCubic(progress(f, a, d));
+
+const rng = (seed: number) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+const shuffled = (n: number, seed: number) => {
+  const r = rng(seed);
+  const a = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(r() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+
+const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ overflow: "hidden", backgroundColor: "#e9d9ba" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+const Layer: React.FC<{ o?: number; children: React.ReactNode }> = ({ o = 1, children }) =>
+  o <= 0.004 ? null : <div style={{ position: "absolute", inset: 0, opacity: o }}>{children}</div>;
+
+const Pic: React.FC<{
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  o?: number;
+  style?: React.CSSProperties;
+}> = ({ name, x, y, w, h, o = 1, style }) => {
+  const { mediaSrc } = useScene();
+  if (o <= 0.004) return null;
+  return (
+    <Img
+      src={mediaSrc(name)!}
+      style={{ position: "absolute", left: x, top: y, width: w, height: h, opacity: o, maxWidth: "none", ...style }}
+    />
+  );
+};
+
+interface Cam {
+  s: number;
+  cx: number;
+  cy: number;
+}
+const clampCam = ({ s, cx, cy }: Cam): Cam => {
+  const k = Math.max(1.06, s);
+  return { s: k, cx: clamp(cx, 960 / k + 28, 1920 - 960 / k - 28), cy: clamp(cy, 540 / k + 20, 1080 - 540 / k - 20) };
+};
+const mixCam = (a: Cam, b: Cam, t: number): Cam => ({ s: lerp(a.s, b.s, t), cx: lerp(a.cx, b.cx, t), cy: lerp(a.cy, b.cy, t) });
+const World: React.FC<{ cam: Cam; children: React.ReactNode }> = ({ cam, children }) => (
+  <div
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      transformOrigin: "0 0",
+      transform: `translate(${960 - cam.cx * cam.s}px, ${540 - cam.cy * cam.s}px) scale(${cam.s})`,
+    }}
+  >
+    {children}
+  </div>
+);
+
+// words on painted wood stand on a cream paper tag, so no grain or frame line runs under them
+const PAPER_TAG: React.CSSProperties = {
+  padding: "1px 22px",
+  borderRadius: 14,
+  border: "2px solid rgba(90,53,20,0.55)",
+  backgroundColor: "#f8efd8",
+  boxShadow: "0 3px 8px rgba(45,22,4,0.4)",
+};
+
+const Label: React.FC<{
+  x: number;
+  y: number;
+  align?: "left" | "center" | "right";
+  o?: number;
+  size?: number;
+  color?: string;
+  fixed?: string;
+  tag?: boolean;
+  children: React.ReactNode;
+}> = ({ x, y, align = "center", o = 1, size = 46, color = INK, fixed, tag, children }) =>
+  o <= 0.004 ? null : (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: align === "center" ? "translateX(-50%)" : align === "right" ? "translateX(-100%)" : undefined,
+        fontFamily: FONT.family,
+        fontSize: size,
+        fontWeight: 700,
+        lineHeight: 1,
+        color,
+        opacity: o,
+        whiteSpace: "nowrap",
+        ...(tag ? PAPER_TAG : null),
+      }}
+    >
+      {children}
+    </div>
+  );
+
+const Count: React.FC<{ name: string; n: number; rest?: string }> = ({ name, n, rest = "" }) => (
+  <>
+    <span data-counter={name} data-total="100">
+      {n}
+    </span>
+    <span data-fixed-number="the total of counted and uncounted objects">{` of 100${rest}`}</span>
+  </>
+);
+
+// ---------------------------------------------------------------- objects
+type Kind = 0 | 13 | 94;
+const WH: Record<Kind, [number, number]> = { 0: [240, 208], 13: [240, 228], 94: [242, 232] };
+const wh = (k: Kind, w: number) => (w * WH[k][1]) / WH[k][0];
+
+const Shadow: React.FC<{ x: number; y: number; w: number; o?: number }> = ({ x, y, w, o = 1 }) => (
+  <div
+    style={{
+      position: "absolute",
+      left: x - w * 0.56,
+      top: y - w * 0.09,
+      width: w * 1.12,
+      height: w * 0.18,
+      borderRadius: "50%",
+      background: "radial-gradient(closest-side, rgba(50,25,5,0.45), rgba(50,25,5,0))",
+      opacity: o,
+    }}
+  />
+);
+
+// where a wallet lies on the clerk's open hand in return.jpg, with fingertips and thumb left to see
+const PALM = { x: 573, b: 855, w: 86 };
+
+/** x = centre, b = bottom edge, lie = 0 upright to 1 lying flat on a palm. */
+const Wallet: React.FC<{ k?: Kind; x: number; b: number; w: number; o?: number; note?: number; shadow?: boolean; lie?: number }> = ({
+  k = 0,
+  x,
+  b,
+  w,
+  o = 1,
+  note = 0,
+  shadow = true,
+  lie = 0,
+}) => {
+  if (o <= 0.004) return null;
+  const h = wh(k, w);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity: o,
+        transformOrigin: `${x}px ${b - h / 2}px`,
+        transform: lie > 0 ? `rotate(${18 * lie}deg) scaleY(${1 - 0.36 * lie})` : undefined,
+      }}
+    >
+      {shadow ? <Shadow x={x} y={b} w={w} /> : null}
+      <Pic name={`wallet_${k}.png`} x={x - w / 2} y={b - h} w={w} h={h} />
+      {note > 0.01 ? (
+        <Pic
+          name={`wallet_${k}.png`}
+          x={x - w / 2}
+          y={b - h - note * w * 0.11}
+          w={w}
+          h={h}
+          // only the paper above the wallet's rim; the shift left follows its tilt
+          style={{ clipPath: "inset(0% 51% 76.5% 5%)", transform: `translateX(${-note * w * 0.02}px)` }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+const EnvOutline: React.FC<{ x: number; y: number; w: number; o?: number; sw?: number; color?: string }> = ({
+  x,
+  y,
+  w,
+  o = 1,
+  sw = 4,
+  color = INK,
+}) => {
+  if (o <= 0.004) return null;
+  const h = (w * 160) / 228;
+  return (
+    <svg
+      width={w + 8}
+      height={h + 8}
+      style={{ position: "absolute", left: x - w / 2 - 4, top: y - h / 2 - 4, opacity: o, overflow: "visible" }}
+    >
+      <g transform="translate(4 4)" fill="none" stroke={color} strokeWidth={sw} strokeDasharray={`${sw * 2.6} ${sw * 1.6}`}>
+        <rect x={0} y={0} width={w} height={h} rx={3} />
+        <path d={`M 0 0 L ${w / 2} ${h * 0.56} L ${w} 0`} />
+      </g>
+    </svg>
+  );
+};
+
+const Envelope: React.FC<{ x: number; y: number; w: number; o?: number }> = ({ x, y, w, o = 1 }) => (
+  <Pic name="envelope.png" x={x - w / 2} y={y - (w * 160) / 456} w={w} h={(w * 160) / 228} o={o} />
+);
+
+// ---------------------------------------------------------------- grounds
+const Paper: React.FC = () => (
+  <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+    <defs>
+      <filter id="grain" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.55" numOctaves={3} seed={7} />
+        <feColorMatrix type="matrix" values="0 0 0 0 0.45  0 0 0 0 0.3  0 0 0 0 0.12  0 0 0 0.16 0" />
+      </filter>
+    </defs>
+    <rect width={1920} height={1080} fill="#f4e8cf" />
+    <rect width={1920} height={1080} filter="url(#grain)" />
+  </svg>
+);
+
+const Table: React.FC = () => (
+  <Pic name="table.jpg" x={-57.6} y={-32.4} w={1920 * 1.06} h={1080 * 1.06} />
+);
+
+// ================================================================ s01 counter
+interface C01 {
+  puts: number;
+  counter: number;
+  asks: number;
+  email: number;
+  write: number;
+}
+const View01: React.FC<{ f: number; c: C01 }> = ({ f, c }) => {
+  const start: Cam = { s: 1.08, cx: 960, cy: 545 };
+  const wide = mixCam(start, { s: 1.14, cx: 980, cy: 570 }, P(f, 0, c.counter));
+  const face = mixCam(wide, { s: 1.4, cx: 780, cy: 500 }, P(f, c.asks, 44));
+  const near = mixCam(face, { s: 1.32, cx: 930, cy: 520 }, P(f, c.email - 24, 36));
+  const cam = clampCam(mixCam(near, { s: 1.12, cx: 920, cy: 545 }, P(f, c.write - 12, 30)));
+  const slide = O(f, c.puts - 30, c.counter - c.puts + 40);
+  const nudge = P(f, c.asks + 4, 30);
+  const x = 1040;
+  const b = lerp(lerp(1330, 872, slide), 842, nudge);
+  return (
+    <World cam={cam}>
+      <Pic name="counter.jpg" x={0} y={0} w={1920} h={1080} />
+      <Wallet x={x} b={b} w={220} note={P(f, c.email + 2, 26)} />
+      <EnvOutline x={x} y={b - 278} w={130} o={O(f, c.write, 8)} />
+    </World>
+  );
+};
+
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: C01 = {
+    puts: at("puts it"),
+    counter: at("bank counter", { end: true }),
+    asks: at("asks the clerk"),
+    email: at("owner's email"),
+    write: at("Will the clerk"),
+  };
+  return (
+    <Stage>
+      <View01 f={frame} c={c} />
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ================================================================ s02 desks
+const DESKS: [number, number][] = [
+  [346, 332],
+  [360, 332],
+  [351, 332],
+  [350, 326],
+  [343, 336],
+  [348, 326],
+];
+const BIG = [
+  [340, 280],
+  [950, 280],
+  [1560, 280],
+  [340, 800],
+  [950, 800],
+  [1560, 800],
+];
+const SMALL = [
+  [340, 252],
+  [950, 252],
+  [1560, 252],
+  [340, 828],
+  [950, 828],
+  [1560, 828],
+];
+const SEA = (() => {
+  const r = rng(5);
+  const out: { x: number; y: number }[] = [];
+  for (let gy = 0; gy < 14; gy++) {
+    for (let gx = 0; gx < 25; gx++) {
+      const x = 52 + gx * 76 + r() * 8 - 4;
+      const y = 68 + gy * 75 + r() * 8 - 4;
+      const onDesk = SMALL.some(([dx, dy]) => Math.abs(x - dx) < 214 && Math.abs(y - dy) < 205);
+      const onLabel = [650, 1270].some((lx) => Math.abs(x - lx) < 250 && Math.abs(y - 540) < 68);
+      if (!onDesk && !onLabel && !(x > 1760 && y < 160)) out.push({ x, y });
+    }
+  }
+  return out;
+})();
+const SEA_ORDER = shuffled(SEA.length, 11);
+
+interface C02 {
+  prop: number;
+  hand: number;
+  many: number;
+  forty: number;
+  trust: number;
+  expect: number;
+  ask: number;
+  theyExpect: number;
+  find: number;
+  strangers: number;
+}
+const Desk: React.FC<{ i: number; x: number; y: number; w: number; o: number; pop?: number }> = ({ i, x, y, w, o, pop = 1 }) => {
+  const h = (w * DESKS[i][1]) / DESKS[i][0];
+  return (
+    <Pic name={`desk_${i + 1}.png`} x={x - w / 2} y={y - h / 2} w={w} h={h} o={o} style={{ transform: `scale(${lerp(0.86, 1, pop)})` }} />
+  );
+};
+
+const View02: React.FC<{ f: number; c: C02 }> = ({ f, c }) => {
+  const appear = [0, c.prop + 8, c.hand - 4, c.hand + 14, c.hand + 30, c.many - 8];
+  const shrink = P(f, c.many + 4, 30);
+  const leave = 1 - O(f, c.ask - 10, 14);
+  const go = P(f, c.ask - 8, 30);
+  const forward = P(f, c.strangers, 22);
+  const seaFrom = c.many + 14;
+  const seaSpan = c.forty - c.many + 50;
+  const boardIn = O(f, c.ask + 8, 22);
+  return (
+    <>
+      <Paper />
+      {SEA.map((p, j) => {
+        const t = seaFrom + (SEA_ORDER[j] / SEA.length) * seaSpan;
+        const o = O(f, t, 7) * leave;
+        return o > 0.004 ? <Wallet key={j} x={p.x} b={p.y + 27} w={60} o={o} /> : null;
+      })}
+      {DESKS.map((d, i) => {
+        const w0 = lerp(480, 366, shrink);
+        const x0 = lerp(BIG[i][0], SMALL[i][0], shrink);
+        const y0 = lerp(BIG[i][1], SMALL[i][1], shrink);
+        const w = i === 0 ? lerp(w0, 720, go) : w0;
+        const x = i === 0 ? lerp(x0, 1330, go) : x0;
+        const y = i === 0 ? lerp(y0, 540, go) : y0;
+        const o = O(f, appear[i], 10) * (i === 0 ? 1 : leave);
+        if (o <= 0.004) return null;
+        const h = (w * d[1]) / d[0];
+        const bottom = y - h / 2 + 0.965 * h;
+        const land = O(f, appear[i] + 10, 12);
+        const ww = w * 0.22 * (i === 0 ? 1 + 0.45 * forward : 1);
+        return (
+          <React.Fragment key={i}>
+            <Desk i={i} x={x} y={y} w={w} o={o} pop={O(f, appear[i], 14)} />
+            <Wallet x={x - w * 0.15} b={bottom} w={ww * lerp(1.5, 1, land)} o={land * (i === 0 ? 1 : leave)} />
+            <EnvOutline
+              x={x + w * 0.17}
+              y={bottom - w * 0.085}
+              w={w * 0.2}
+              color="#fff0d2"
+              o={O(f, c.expect + i * 5, 8) * (i === 0 ? 1 : leave)}
+            />
+          </React.Fragment>
+        );
+      })}
+      {boardIn > 0.004 ? (
+        <>
+          <Pic name="clipboard.png" x={300} y={lerp(330, 240, boardIn)} w={440} h={601} o={boardIn} />
+          <EnvOutline x={520} y={600} w={230} o={O(f, c.theyExpect, 10)} />
+        </>
+      ) : null}
+      <Label
+        x={650}
+        y={517}
+        o={O(f, c.many + 14) * (1 - O(f, c.trust - 8))}
+        fixed="study total given by the narrator"
+      >
+        17,303 wallets
+      </Label>
+      <Label x={1270} y={517} o={O(f, c.forty) * (1 - O(f, c.trust - 8))} fixed="study total given by the narrator">
+        40 countries
+      </Label>
+    </>
+  );
+};
+
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: C02 = {
+    prop: at("prop"),
+    hand: at("Researchers handed"),
+    many: at("more than"),
+    forty: at("across"),
+    trust: at("How do you"),
+    expect: at("strangers are"),
+    ask: at("You can ask"),
+    theyExpect: at("or you can", { offsetSec: -0.5 }),
+    find: at("or you can"),
+    strangers: at("see what they"),
+  };
+  return (
+    <Stage>
+      <View02 f={frame} c={c} />
+    </Stage>
+  );
+};
+const Z02: C02 = { prop: 0, hand: 0, many: 0, forty: 0, trust: 0, expect: 0, ask: 0, theyExpect: 0, find: 0, strangers: 0 };
+
+// ================================================================ s03 to s05 the three wallets
+const TXT = ["No money", "$13 in buying power", "$94 in buying power"];
+const FIX = [undefined, "study amount given by the narrator", "study amount given by the narrator"];
+const DIE_X = 700;
+const DESK_X = [210, 510, 810, 1110, 1410, 1710];
+const DEAL: Kind[] = [0, 94, 13, 94, 0, 13];
+const DEAL_ORDER = [3, 0, 4, 1, 5, 2];
+
+const Three: React.FC<{ xs: number[]; bs: number[]; ws: number[]; kinds: Kind[]; labels: number[] }> = ({
+  xs,
+  bs,
+  ws,
+  kinds,
+  labels,
+}) => (
+  <>
+    {kinds.map((k, i) => (
+      <Wallet key={i} k={k} x={xs[i]} b={bs[i]} w={ws[i]} />
+    ))}
+    {TXT.map((t, i) => (
+      <Label key={t} x={xs[i]} y={bs[i] + 22} o={labels[i]} fixed={FIX[i]} tag>
+        {t}
+      </Label>
+    ))}
+  </>
+);
+
+interface C03 {
+  noMoney: number;
+  cash: number;
+  thirteen: number;
+  held: number;
+  inThree: number;
+  ninety: number;
+  chance: number;
+  place: number;
+}
+const ChanceTable: React.FC<{ f: number; c: C03; o: number }> = ({ f, c, o }) => {
+  const roll = O(f, c.chance - 4, 36);
+  const step = Math.min(8, Math.floor(Math.max(0, f - c.chance + 4) / 4));
+  return (
+    <Layer o={o}>
+      <Pic
+        name="die.png"
+        x={lerp(120, DIE_X, roll)}
+        y={520 - Math.abs(Math.sin(roll * Math.PI * 3)) * 46 * (1 - roll)}
+        w={126}
+        h={136}
+        o={O(f, c.chance - 4, 8)}
+        style={{ transform: `rotate(${(step % 4) * 90}deg)` }}
+      />
+      <Label x={860} y={565} align="left" o={O(f, c.chance)} tag>
+        Chance decides
+      </Label>
+      {DESKS.map((d, i) => {
+        const t = c.place - 6 + i * 4;
+        const h = (270 * d[1]) / d[0];
+        return (
+          <React.Fragment key={i}>
+            <Desk i={i} x={DESK_X[i]} y={680 + h / 2} w={270} o={O(f, t)} pop={O(f, t, 14)} />
+            <Wallet k={DEAL[i]} x={DESK_X[i]} b={680 + h * 0.97} w={92} o={O(f, c.place + 20 + DEAL_ORDER[i] * 14, 10)} />
+          </React.Fragment>
+        );
+      })}
+    </Layer>
+  );
+};
+
+const View03: React.FC<{ f: number; c: C03 }> = ({ f, c }) => {
+  const up = P(f, c.chance - 14, 30);
+  const xs = [370, 960, 1550];
+  const enter = [0, 1, 2].map((i) => O(f, 6 + i * 10, 22));
+  const added = [0, c.cash + 8, c.held];
+  // the wallet being talked about steps forward
+  const step = [0, P(f, c.thirteen, 18) * (1 - up), P(f, c.inThree, 18) * (1 - up)];
+  const bs = [0, 1, 2].map((i) => {
+    const bounce = i > 0 ? Math.sin(Math.PI * progress(f, added[i], 16)) * 30 : 0;
+    return lerp(lerp(1380, 700, enter[i]) + 40 * step[i], 430, up) - bounce;
+  });
+  const w = lerp(420, 330, up);
+  const kinds: Kind[] = [0, f >= added[1] ? 13 : 0, f >= added[2] ? 94 : 0];
+  return (
+    <>
+      <Table />
+      <Three
+        xs={xs}
+        bs={bs}
+        ws={step.map((q) => w * (1 + 0.12 * q))}
+        kinds={kinds}
+        labels={[O(f, c.noMoney), O(f, c.thirteen), O(f, c.ninety)]}
+      />
+      <ChanceTable f={f} c={c} o={1} />
+    </>
+  );
+};
+const Z03: C03 = { noMoney: 0, cash: 0, thirteen: 0, held: 0, inThree: 0, ninety: 0, chance: 0, place: 0 };
+
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: C03 = {
+    noMoney: at("no money"),
+    cash: at("local cash"),
+    thirteen: at("about what", { end: true }),
+    held: at("some held about"),
+    inThree: at("in three countries"),
+    ninety: at("held about", { end: true, offsetSec: 0.3 }),
+    chance: at("Chance decided"),
+    place: at("which place"),
+  };
+  const fadeIn = O(frame, 0, 12);
+  return (
+    <Stage>
+      {fadeIn < 1 ? <View02 f={END} c={Z02} /> : null}
+      <Layer o={fadeIn}>
+        <View03 f={frame} c={c} />
+      </Layer>
+    </Stage>
+  );
+};
+
+interface C04 {
+  bring: number;
+  a: number;
+  b: number;
+  d: number;
+}
+const CHOICE_X = [370, 960, 1550];
+const View04: React.FC<{ f: number; c: C04 }> = ({ f, c }) => {
+  const down = P(f, 6, 28);
+  const leave = 1 - O(f, 0, 14);
+  const fwd = [c.a, c.b, c.d].map((t) => P(f, t, 16));
+  return (
+    <>
+      <Table />
+      {leave > 0.004 ?<ChanceTable f={END} c={Z03} o={leave} /> : null}
+      <Three
+        xs={CHOICE_X}
+        bs={fwd.map((q) => lerp(lerp(430, 764, down), 800, q))}
+        ws={fwd.map((q) => lerp(lerp(330, 360, down), 420, q))}
+        kinds={[0, 13, 94]}
+        labels={[1, 1, 1]}
+      />
+      {CHOICE_X.map((x, i) => (
+        <EnvOutline key={x} x={x} y={310} w={140} o={O(f, c.bring + i * 5, 8)} />
+      ))}
+      <Label x={960} y={80} size={120} o={O(f, 24)}>
+        ?
+      </Label>
+    </>
+  );
+};
+const Z04: C04 = { bring: 0, a: 0, b: 0, d: 0 };
+
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: C04 = {
+    bring: at("bring the owner"),
+    a: at("no money"),
+    b: at("money the one with", { end: true }),
+    d: at("or the one with", { end: true }),
+  };
+  return (
+    <Stage>
+      <View04 f={frame} c={c} />
+    </Stage>
+  );
+};
+
+const s05_hold: React.FC = () => (
+  <Stage>
+    <View04 f={END} c={Z04} />
+    <CountdownRing size={84} strokeWidth={8} color={INK} trackColor="rgba(42,26,12,0.2)" />
+  </Stage>
+);
+
+// ================================================================ s06 the three blocks
+const TARGET = [46, 61, 72];
+const BLOCK_X = [372, 960, 1548];
+const NAMES = ["none46", "t61", "n72"];
+// the predicted direction: one level under each block, each lower than the one before
+const STEPS = "M 154 868 H 666 V 932 H 1254 V 996 H 1788";
+const STEP_LEN = [512, 652, 598];
+
+interface C06 {
+  most: number;
+  across: number;
+  people: number;
+  predict: number;
+  fewer: number;
+  moreCash: number;
+}
+const View06: React.FC<{ f: number; c: C06 }> = ({ f, c }) => {
+  const gone = 1 - O(f, 0, 12);
+  const most = P(f, c.most, 16);
+  const up = P(f, c.across - 20, 28);
+  const fillFrom = c.across + 14;
+  const counts = TARGET.map((t) => Math.max(0, Math.min(t, Math.floor((f - fillFrom) * 0.28))));
+  const drawn = [c.predict, c.fewer, c.moreCash].reduce((sum, t, i) => sum + STEP_LEN[i] * P(f, t, 16), 0);
+  return (
+    <>
+      <Table />
+      <Three
+        xs={BLOCK_X.map((x, i) => lerp(CHOICE_X[i], x, up))}
+        bs={[0, 1, 2].map((i) => lerp(800 - (i === 2 ? 46 * most : 0), 228, up))}
+        ws={[0, 1, 2].map((i) => lerp(i === 2 ? 420 + 40 * most : 420, 168, up))}
+        kinds={[0, 13, 94]}
+        labels={[1, 1, 1]}
+      />
+      {CHOICE_X.map((x) => (
+        <EnvOutline key={x} x={x} y={310} w={140} o={gone} />
+      ))}
+      <Label x={960} y={80} size={120} o={gone}>
+        ?
+      </Label>
+      {BLOCK_X.map((bx, b) =>
+        Array.from({ length: 100 }, (_, i) => {
+          const r = Math.floor(i / 10);
+          const col = i % 10;
+          const x = bx - 252 + col * 56;
+          const y = 330 + r * 46;
+          const shown = O(f, c.across + 1 + r * 1.1, 5);
+          if (shown <= 0.004) return null;
+          const full = i < counts[b];
+          return (
+            <div key={`${b}-${i}`} data-counted={full ? NAMES[b] : `${NAMES[b]}-rest`} style={{ opacity: full ? 1 : shown }}>
+              {full ? <Envelope x={x} y={y} w={50} /> : <EnvOutline x={x} y={y} w={48} sw={2} color="#6b4522" />}
+            </div>
+          );
+        })
+      )}
+      {BLOCK_X.map((bx, b) => (
+        <Label key={bx} x={bx} y={776} o={counts[b] > 0 ? 1 : 0} tag>
+          <Count name={NAMES[b]} n={counts[b]} />
+        </Label>
+      ))}
+      <Label x={960} y={940} o={O(f, c.across) * (1 - O(f, c.people - 12))} tag>
+        US, UK and Poland
+      </Label>
+      <Pic name="clipboard.png" x={56} y={826} w={100} h={137} o={O(f, c.people)} />
+      {drawn > 1 ? (
+        <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+          <mask id="pencil" maskUnits="userSpaceOnUse" x={0} y={0} width={1920} height={1080}>
+            <path d={STEPS} fill="none" stroke="#fff" strokeWidth={28} strokeDasharray={`${drawn} 2000`} />
+          </mask>
+          <path d={STEPS} fill="none" stroke="#3b332d" strokeWidth={18} strokeDasharray="42 16" mask="url(#pencil)" />
+          <path
+            d="M 1764 964 L 1812 996 L 1764 1028"
+            fill="none"
+            stroke="#3b332d"
+            strokeWidth={16}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={O(f, c.moreCash + 14, 8)}
+          />
+        </svg>
+      ) : null}
+    </>
+  );
+};
+const Z06: C06 = { most: 0, across: 0, people: 0, predict: 0, fewer: 0, moreCash: 0 };
+
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: C06 = {
+    most: at("most cash"),
+    across: at("Across the"),
+    people: at("Most people"),
+    predict: at("predict"),
+    fewer: at("expected fewer"),
+    moreCash: at("with more cash"),
+  };
+  return (
+    <Stage>
+      <View06 f={frame} c={c} />
+    </Stage>
+  );
+};
+
+// ================================================================ s07 survey and experiment
+interface C07 {
+  why: number;
+  survey: number;
+  handed: number;
+  cash: number;
+  more: number;
+  stealing: number;
+  experiment: number;
+  did: number;
+  offers: number;
+}
+const CROP = { x: 250, y: 70, w: 850, h: 870, k: 0.9, left: 1045, top: 190 };
+const View07: React.FC<{ f: number; c: C07 }> = ({ f, c }) => {
+  const board = O(f, c.survey, 24);
+  const land = O(f, c.handed, 16);
+  const kind: Kind = f >= c.more ? 94 : f >= c.cash ? 13 : 0;
+  const my = lerp(lerp(850, 700, P(f, c.cash, 20)), 500, P(f, c.more, 26));
+  const scale = O(f, c.handed + 14, 18);
+  const panel = O(f, c.experiment, 16);
+  const rise = P(f, c.did, 24);
+  const shift = P(f, c.offers, 36);
+  const arrow = P(f, c.offers, 30);
+  const sx = (x: number) => CROP.left + (x - CROP.x) * CROP.k;
+  const sy = (y: number) => CROP.top + (y - CROP.y) * CROP.k;
+  const leftDx = 34 * shift;
+  const rightDx = -24 * shift;
+  const ax1 = 810 + leftDx + 16;
+  const ax2 = 1045 + rightDx - 16;
+  return (
+    <>
+      <Paper />
+      <Wallet k={94} x={960} b={lerp(1020, 800, O(f, c.why, 22))} w={540} o={O(f, c.why, 8) * (1 - O(f, c.survey - 4, 10))} />
+      {board > 0.004 ? (
+        <Layer o={board}>
+          <div style={{ position: "absolute", inset: 0, transform: `translate(${leftDx}px, ${(1 - board) * 220}px)` }}>
+            <Pic name="clipboard.png" x={210} y={170} w={600} h={820} />
+            {land > 0.004 ? <Wallet k={kind} x={430} b={lerp(720, 850, land)} w={230} o={land} /> : null}
+            <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, opacity: scale }}>
+              <line x1={680} x2={680} y1={lerp(850, 470, scale)} y2={850} stroke={INK} strokeWidth={5} strokeLinecap="round" />
+              {[850, 755, 660, 565, 470].map((y) => (
+                <line key={y} x1={668} x2={692} y1={y} y2={y} stroke={INK} strokeWidth={4} />
+              ))}
+              <circle cx={680} cy={my} r={22} fill="#c4552d" stroke={INK} strokeWidth={4} />
+            </svg>
+          </div>
+        </Layer>
+      ) : null}
+      <Label x={510 + leftDx} y={90} o={O(f, c.survey + 6)}>
+        Survey
+      </Label>
+      <Label x={510 + leftDx} y={360} o={O(f, c.stealing)}>
+        Feels like stealing?
+      </Label>
+      {panel > 0.004 ? (
+        <Layer o={panel}>
+          <div style={{ position: "absolute", inset: 0, transform: `translateX(${rightDx}px)` }}>
+            <div
+              style={{
+                position: "absolute",
+                left: CROP.left,
+                top: CROP.top,
+                width: CROP.w * CROP.k,
+                height: CROP.h * CROP.k,
+                overflow: "hidden",
+                borderRadius: 36,
+                WebkitMaskImage:
+                  "linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%), linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%)",
+                WebkitMaskComposite: "source-in",
+              }}
+            >
+              <Pic name="counter.jpg" x={-CROP.x * CROP.k} y={-CROP.y * CROP.k} w={1920 * CROP.k} h={1080 * CROP.k} />
+            </div>
+            <Wallet x={sx(990)} b={sy(880)} w={130} />
+            <Envelope x={sx(990)} y={lerp(sy(830), sy(650), rise)} w={lerp(70, 112, rise)} o={O(f, c.did, 8)} />
+          </div>
+        </Layer>
+      ) : null}
+      <Label x={1428 + rightDx} y={90} o={O(f, c.experiment + 4)}>
+        Experiment
+      </Label>
+      {arrow > 0.004 ? (
+        <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+          <line x1={ax1} x2={lerp(ax1, ax2 - 14, arrow)} y1={600} y2={600} stroke={INK} strokeWidth={18} strokeDasharray="34 18" />
+          {arrow > 0.96 ? (
+            <path d={`M ${ax2 - 42} 562 L ${ax2} 600 L ${ax2 - 42} 638`} fill="none" stroke={INK} strokeWidth={16} />
+          ) : null}
+        </svg>
+      ) : null}
+    </>
+  );
+};
+const Z07: C07 = { why: 0, survey: 0, handed: 0, cash: 0, more: 0, stealing: 0, experiment: 0, did: 0, offers: 0 };
+
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: C07 = {
+    why: at("more money"),
+    survey: at("separate survey"),
+    handed: at("handed one"),
+    cash: at("more cash it held"),
+    more: at("the more they"),
+    stealing: at("feel like stealing"),
+    experiment: at("experiment shows"),
+    did: at("people did"),
+    offers: at("survey offers"),
+  };
+  const fade = O(frame, c.why - 14, 16);
+  return (
+    <Stage>
+      {fade < 1 ? <View06 f={END} c={Z06} /> : null}
+      <Layer o={fade}>
+        <View07 f={frame} c={c} />
+      </Layer>
+    </Stage>
+  );
+};
+
+// ================================================================ s08, s09 the wall of a hundred
+const COLS = [127, 216, 303, 391, 478, 565, 651, 738, 825, 915, 1004, 1092, 1179, 1266, 1353, 1441, 1528, 1614, 1702, 1790];
+const FLOORS = [262, 438, 616, 792, 968];
+const HOLES = FLOORS.flatMap((b) => COLS.map((x) => ({ x, b })));
+const FIRST = 29;
+const WW = 68;
+const WALLH = (WW * 208) / 240;
+
+const rank = (order: number[], n: number) => {
+  const r = new Array<number>(100).fill(-1);
+  order.slice(0, n).forEach((h, k) => (r[h] = k));
+  return r;
+};
+const MAIL_RANK = rank(shuffled(100, 2027), 27);
+const BACK_ORDER = shuffled(100, 78);
+const BACK_RANK = rank(BACK_ORDER, 78);
+const BACK = BACK_ORDER.slice(0, 78);
+const PICK = shuffled(78, 9);
+const BROKEN_RANK = rank(PICK.slice(0, 8).map((k) => BACK[k]), 8);
+const DONE_RANK = rank(PICK.slice(8).map((k) => BACK[k]).sort((a, b) => a - b), 70);
+const LOST_RANK = rank(BACK_ORDER.slice(78), 22);
+const tally = (r: number[], f: (k: number) => boolean) => r.filter((k) => k >= 0 && f(k)).length;
+if (tally(MAIL_RANK, () => true) !== 27 || tally(BACK_RANK, () => true) !== 78 || tally(DONE_RANK, () => true) !== 70) {
+  throw new Error("wall counts are wrong");
+}
+
+// low enough in the picture that the bottom board has room for the paper tags under the last wallets
+const SHELF_CAM: Cam = { s: 1.06, cx: 960, cy: 570 };
+const Shelf: React.FC = () => <Pic name="shelf.jpg" x={0} y={0} w={1920} h={1080} />;
+
+const Tag: React.FC<{ x: number; align?: "left" | "center" | "right"; o: number; children: React.ReactNode }> = (p) => (
+  <Label {...p} y={975} size={44} tag />
+);
+
+const Rim: React.FC<{ x: number; b: number }> = ({ x, b }) => (
+  <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+    <rect x={x - 36} y={b - WALLH - 4} width={72} height={WALLH + 7} rx={9} fill="none" stroke="#3a2408" strokeWidth={8} />
+    <rect x={x - 36} y={b - WALLH - 4} width={72} height={WALLH + 7} rx={9} fill="none" stroke={GOLD} strokeWidth={5} />
+  </svg>
+);
+
+interface C08 {
+  away: number;
+  safe: number;
+  never: number;
+  first: number;
+  email: number;
+  another: number;
+  cities: number;
+  week: number;
+  went: number;
+  about: number;
+  ret: number;
+}
+const View08: React.FC<{ f: number; c: C08 }> = ({ f, c }) => {
+  const fillFrom = c.another + 14;
+  // all 27 are in before the cut to the clerk; the 78 start once the shelf is back
+  const back = c.ret + 70;
+  const mails = f < c.about ? 0 : Math.min(27, f - c.about + 1);
+  const mailsO = 1 - O(f, back + 4, 10);
+  // 1.2 a frame: done before the scene ends, and within the count script's 6 per 5 frames
+  const backs = f < back ? 0 : Math.min(78, Math.floor((f - back) * 1.2) + 1);
+  const dim = f >= c.week - 4 && f < c.went ? 0.3 * Math.sin(Math.PI * progress(f, c.week - 4, c.went - c.week + 4)) : 0;
+  const retIn = f >= c.ret ? O(f, c.ret, 8) * (1 - O(f, c.ret + 62, 8)) : 0;
+  const travel = P(f, c.ret + 4, 28);
+  // the followed wallet comes in large as "keep a wallet safe" is spoken, then goes to its own hole
+  const safeIn = P(f, c.safe, 24);
+  const noMailO = O(f, c.never, 10) * (1 - O(f, c.email - 12, 10));
+  const away = P(f, c.away, 30);
+  return (
+    <>
+      <World cam={SHELF_CAM}>
+        <Shelf />
+        {HOLES.map((h, i) => {
+          const isFirst = i === FIRST;
+          const col = i % 20;
+          const t = isFirst ? c.safe : fillFrom + col * 3.6 + Math.floor(i / 20) * 2;
+          const shown = O(f, t, isFirst ? 14 : 8);
+          const wx = isFirst ? lerp(960, h.x, away) : h.x;
+          const wb = isFirst ? lerp(lerp(1160, 700, safeIn), h.b, away) : h.b;
+          const ww = isFirst ? lerp(330, WW, away) : WW;
+          if (shown <= 0.004) return null;
+          const gold = BACK_RANK[i] >= 0 && BACK_RANK[i] < backs;
+          const mail = MAIL_RANK[i] >= 0 && MAIL_RANK[i] < mails && mailsO > 0.004;
+          return (
+            <div
+              key={i}
+              data-counted={`${mail ? "" : "mails-rest"} ${gold ? "" : "back-rest"}`}
+              style={{ opacity: shown }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  transformOrigin: `${h.x}px ${h.b}px`,
+                  transform: `translateY(${-(1 - shown) * 40 + (gold ? 4 : 0)}px) scale(${gold ? 1.05 : 1})`,
+                }}
+              >
+                <Wallet x={wx} b={wb} w={ww} shadow={false} />
+                {gold ? (
+                  <div data-counted="back">
+                    <Rim x={h.x} b={h.b} />
+                  </div>
+                ) : null}
+              </div>
+              {mail ? (
+                <div data-counted="mails" style={{ opacity: mailsO }}>
+                  <Envelope x={h.x} y={h.b - WALLH - 4 - 15} w={46} />
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+        {noMailO > 0.004 ? (
+          <Layer o={noMailO}>
+            <Pic
+              name="envelope.png"
+              x={960 - 110}
+              y={285 - 77}
+              w={220}
+              h={154}
+              style={{ filter: "grayscale(1) brightness(0.92)" }}
+            />
+            <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+              <line x1={836} y1={374} x2={1084} y2={196} stroke={INK} strokeWidth={8} strokeLinecap="round" />
+            </svg>
+          </Layer>
+        ) : null}
+        <EnvOutline x={960} y={285} w={250} sw={11} color="#fff0d2" o={O(f, c.email, 8) * (1 - O(f, c.away, 10))} />
+      </World>
+      {dim > 0.004 ? <AbsoluteFill style={{ backgroundColor: "#1a1020", opacity: dim }} /> : null}
+      <Tag x={960} o={O(f, c.cities - 18) * (1 - O(f, c.went - 10))}>
+        Ten cities in China
+      </Tag>
+      <Tag x={110} align="left" o={mails > 0 ? mailsO * (1 - retIn) : 0}>
+        <Count name="mails" n={mails} rest=" prompted an email" />
+      </Tag>
+      <Tag x={1810} align="right" o={backs > 0 ? 1 : 0}>
+        <Count name="back" n={backs} rest=" recovered by asking" />
+      </Tag>
+      {retIn > 0.004 ? (
+        <Layer o={retIn}>
+          <World cam={clampCam(mixCam({ s: 1.24, cx: 820, cy: 560 }, { s: 1.38, cx: 725, cy: 545 }, P(f, c.ret, 66)))}>
+            <Pic name="return.jpg" x={0} y={0} w={1920} h={1080} />
+            <Wallet
+              x={lerp(1040, PALM.x, travel)}
+              b={lerp(1000, PALM.b, travel)}
+              w={lerp(170, PALM.w, travel)}
+              lie={travel}
+              shadow={false}
+            />
+          </World>
+        </Layer>
+      ) : null}
+    </>
+  );
+};
+
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: C08 = {
+    away: at("email rate", { end: true }),
+    safe: at("keep a wallet"),
+    never: at("never write"),
+    first: at("In that first"),
+    email: at("China had"),
+    another: at("another team"),
+    cities: at("Chinese cities", { end: true }),
+    week: at("week later"),
+    went: at("went back"),
+    about: at("About"),
+    ret: at("had led to an email", { end: true, offsetSec: -0.8 }),
+  };
+  const fade = O(frame, at("only one way"), 14);
+  return (
+    <Stage>
+      {fade < 1 ? <View07 f={END} c={Z07} /> : null}
+      <Layer o={fade}>
+        <View08 f={frame} c={c} />
+      </Layer>
+    </Stage>
+  );
+};
+
+interface C09 {
+  seventy: number;
+  some: number;
+  many: number;
+  without: number;
+  counting: number;
+}
+const Check: React.FC<{ x: number; y: number }> = ({ x, y }) => (
+  <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+    <circle cx={x} cy={y} r={17} fill="#fbf3df" stroke={INK} strokeWidth={3} />
+    <path d={`M ${x - 9} ${y} l 6 7 l 12 -14`} fill="none" stroke="#1f6b35" strokeWidth={5} strokeLinecap="round" />
+  </svg>
+);
+
+const KeyGone: React.FC<{ x: number; b: number; o: number }> = ({ x, b, o }) => (
+  <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, opacity: o }}>
+    <ellipse cx={x - 11} cy={b - 14} rx={19} ry={12} fill="#e4e6e4" />
+    <circle cx={x - 11} cy={b - 15} r={17} fill="none" stroke="#1d120a" strokeWidth={4} strokeDasharray="8 5.4" />
+  </svg>
+);
+
+const View09: React.FC<{ f: number; c: C09 }> = ({ f, c }) => {
+  const done = f < c.seventy ? 0 : Math.min(70, f - c.seventy + 1);
+  const oldO = 1 - O(f, 0, 10);
+  const drawer = O(f, c.many, 12);
+  const spots = [
+    [990, 735],
+    [1170, 790],
+    [1330, 862],
+  ];
+  const lands = [c.many + 14, c.without, c.without + 30];
+  return (
+    <>
+      {drawer < 1 ? (
+        <Layer o={1 - drawer}>
+          <World cam={SHELF_CAM}>
+            <Shelf />
+            {HOLES.map((h, i) => {
+              const back = BACK_RANK[i] >= 0;
+              const lost = LOST_RANK[i] >= 0 ? O(f, 2 + LOST_RANK[i], 10) : 0;
+              const checked = DONE_RANK[i] >= 0 && DONE_RANK[i] < done;
+              const broken = BROKEN_RANK[i] >= 0 ? O(f, c.some + BROKEN_RANK[i] * 5, 8) : 0;
+              return (
+                <div key={i} data-counted={`${checked ? "complete" : "complete-rest"} ${back ? "" : "back-rest"}`}>
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      transformOrigin: `${h.x}px ${h.b}px`,
+                      transform: back ? "translateY(4px) scale(1.05)" : undefined,
+                    }}
+                  >
+                    <Wallet x={h.x} b={h.b} w={WW} o={1 - lost} shadow={false} />
+                    {back ? (
+                      <div data-counted="back">
+                        <Rim x={h.x} b={h.b} />
+                      </div>
+                    ) : null}
+                    {broken > 0.004 ? <KeyGone x={h.x} b={h.b} o={broken} /> : null}
+                  </div>
+                  {lost > 0.004 ? (
+                    <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, opacity: lost }}>
+                      <rect
+                        x={h.x - 32}
+                        y={h.b - 52}
+                        width={64}
+                        height={50}
+                        rx={7}
+                        fill="none"
+                        stroke="rgba(255,236,205,0.62)"
+                        strokeWidth={3}
+                        strokeDasharray="9 7"
+                      />
+                    </svg>
+                  ) : null}
+                  {checked ? <Check x={h.x} y={h.b - WALLH - 24} /> : null}
+                </div>
+              );
+            })}
+          </World>
+          <Tag x={1810} align="right" o={oldO}>
+            <Count name="back" n={78} rest=" recovered by asking" />
+          </Tag>
+          <Tag x={110} align="left" o={done > 0 ? 1 : 0}>
+            <Count name="complete" n={done} rest=" complete" />
+          </Tag>
+        </Layer>
+      ) : null}
+      {drawer > 0.004 ? (
+        <Layer o={drawer}>
+          <World cam={clampCam(mixCam({ s: 1.06, cx: 960, cy: 540 }, { s: 1.13, cx: 1040, cy: 545 }, P(f, c.many, 90)))}>
+            <Pic name="drawer.jpg" x={0} y={0} w={1920} h={1080} />
+            {spots.map(([x, y], i) => {
+              const q = O(f, lands[i], 14);
+              return (
+                <Pic
+                  key={x}
+                  name="wallet_0.png"
+                  x={x - 66}
+                  y={y - 57 - (1 - q) * 70}
+                  w={132}
+                  h={114}
+                  o={q}
+                  style={{ transform: "rotate(17deg) skewX(12deg) scaleY(0.72)", filter: "drop-shadow(5px 7px 4px rgba(20,30,10,0.45))" }}
+                />
+              );
+            })}
+            {O(f, c.counting, 10) > 0.004 ? (
+              <Layer o={O(f, c.counting, 10)}>
+                <Pic name="envelope.png" x={1480} y={548} w={188} h={132} style={{ filter: "grayscale(1) brightness(0.92)" }} />
+                <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+                  <line x1={1466} y1={690} x2={1682} y2={538} stroke={INK} strokeWidth={6} strokeLinecap="round" />
+                </svg>
+              </Layer>
+            ) : null}
+          </World>
+        </Layer>
+      ) : null}
+    </>
+  );
+};
+const Z09: C09 = { seventy: 0, some: 0, many: 0, without: 0, counting: 0 };
+
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: C09 = {
+    seventy: at("About", { offsetSec: 0.5 }),
+    some: at("some came back"),
+    many: at("Many wallets"),
+    without: at("without anyone"),
+    counting: at("Counting emails"),
+  };
+  return (
+    <Stage>
+      <View09 f={frame} c={c} />
+    </Stage>
+  );
+};
+
+// ================================================================ s10 back at the counter
+interface C10 {
+  nobody: number;
+  ask: number;
+  survey: number;
+  experiment: number;
+  going: number;
+}
+const View10: React.FC<{ f: number; c: C10 }> = ({ f, c }) => {
+  const returned = f >= c.going;
+  const cam = clampCam(mixCam({ s: 1.12, cx: 960, cy: 570 }, { s: 1.18, cx: 880, cy: 560 }, P(f, 0, 420)));
+  const slide = O(f, 6, 36);
+  const travel = P(f, c.going + 6, 36);
+  const x = lerp(1060, PALM.x, travel);
+  const b = lerp(lerp(1300, 866, slide), PALM.b, travel);
+  const three: [number, number, Kind][] = [
+    [640, 975, 0],
+    [762, 938, 13],
+    [884, 901, 94],
+  ];
+  const board = O(f, c.survey, 14);
+  return (
+    <World cam={cam}>
+      <Pic name={returned ? "return.jpg" : "counter.jpg"} x={0} y={0} w={1920} h={1080} />
+      {board > 0.004 ? (
+        <>
+          <Shadow x={1238} y={782} w={110} o={board} />
+          <Pic
+            name="clipboard.png"
+            x={1180}
+            y={650 - (1 - board) * 70}
+            w={112}
+            h={153}
+            o={board}
+            style={{ transform: "rotate(-16deg) scaleY(0.66)" }}
+          />
+        </>
+      ) : null}
+      {three.map(([wx, wb, k], i) => {
+        const q = O(f, c.experiment + i * 13, 14);
+        return <Wallet key={wx} k={k} x={wx} b={wb - (1 - q) * 60} w={96} o={q} />;
+      })}
+      <Wallet x={x} b={b} w={lerp(180, PALM.w, travel)} lie={travel} note={P(f, c.ask, 24)} shadow={!returned} />
+      <EnvOutline x={1060} y={636} w={118} o={O(f, c.nobody, 8) * (1 - O(f, c.going - 12, 10))} />
+    </World>
+  );
+};
+
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const c: C10 = {
+    nobody: at("Nobody"),
+    ask: at("depends on how"),
+    survey: at("A survey"),
+    experiment: at("An experiment"),
+    going: at("going back to"),
+  };
+  const fade = O(frame, 0, 12);
+  return (
+    <Stage>
+      {fade < 1 ? <View09 f={END} c={Z09} /> : null}
+      <Layer o={fade}>
+        <View10 f={frame} c={c} />
+      </Layer>
+    </Stage>
+  );
+};
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

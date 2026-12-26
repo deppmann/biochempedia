@@ -1,0 +1,1928 @@
+// ===== kit.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { clamp, easeInOutCubic, lerp, useScene } from "../../engine/src";
+
+export type P = [number, number];
+export type Cam = { s: number; cx: number; cy: number };
+
+// One color, one meaning, for the entire film.
+export const TEAL = "#1F7F77"; // private form (INCLUDING, classmates won't know)
+export const TEAL_BRIGHT = "#10C2B0"; // one-time highlight on the 11 difference ticks
+export const AMBER = "#C46E0E"; // public form (EXCEPT, classmates might find out)
+export const AMBER_SOFT = "#D98A2B"; // dashed comparison outlines / paler honors arrow
+export const INK = "#26201A"; // plain warm dark ink for class headings & neutral marks
+export const INK_MUTED = "#7B7266"; // subtle grid cell outlines
+export const CREAM = "#FAF3E4"; // small cream paper label tag ground
+export const PAPER = "#FCF8EE"; // clean grid paper panel ground
+export const FONT = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+
+export const rnd = (i: number, k = 0): number => {
+  const v = Math.sin((i + 1) * 127.1 + k * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+export const ramp = (f: number, a: number, d: number): number => clamp((f - a) / Math.max(1, d));
+export const ease = (f: number, a: number, d: number): number => easeInOutCubic(ramp(f, a, d));
+
+// Rough painted paper edges: always scale >= 1.06 and clamp camera inside the painted plate.
+export const cam = (s: number, cx: number, cy: number): Cam => {
+  const k = Math.max(1.06, s);
+  const minCx = 960 / k + 8;
+  const maxCx = 1920 - 960 / k - 8;
+  const minCy = 540 / k + 8;
+  const maxCy = 1080 - 540 / k - 8;
+  return {
+    s: k,
+    cx: Math.min(maxCx, Math.max(minCx, cx)),
+    cy: Math.min(maxCy, Math.max(minCy, cy)),
+  };
+};
+
+export const camMix = (a: Cam, b: Cam, t: number): Cam =>
+  cam(lerp(a.s, b.s, t), lerp(a.cx, b.cx, t), lerp(a.cy, b.cy, t));
+
+export const toScreen = (c: Cam, p: P): P => [(p[0] - c.cx) * c.s + 960, (p[1] - c.cy) * c.s + 540];
+
+export const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1f1912", overflow: "hidden" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+export const Layer: React.FC<{ op?: number; style?: React.CSSProperties; children: React.ReactNode }> = ({
+  op = 1,
+  style,
+  children,
+}) =>
+  op <= 0.001 ? null : (
+    <AbsoluteFill data-background="true" style={{ opacity: op, overflow: "hidden", ...style }}>
+      {children}
+    </AbsoluteFill>
+  );
+
+export const World: React.FC<{ c: Cam; style?: React.CSSProperties; children: React.ReactNode }> = ({
+  c,
+  style,
+  children,
+}) => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      transformOrigin: "0 0",
+      transform: `translate(${960 - c.cx * c.s}px, ${540 - c.cy * c.s}px) scale(${c.s})`,
+      ...style,
+    }}
+  >
+    {children}
+  </div>
+);
+
+export const Pic: React.FC<{
+  name: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  style?: React.CSSProperties;
+}> = ({ name, x = 0, y = 0, w = 1920, h = 1080, style }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <Img
+      data-background="true"
+      src={mediaSrc(name)!}
+      style={{ position: "absolute", left: x, top: y, width: w, height: h, maxWidth: "none", ...style }}
+    />
+  );
+};
+
+// Soft cream paper tag or bare dark ink on quiet paint (no heavy black smudge, no card box soup).
+export const Tag: React.FC<{
+  x: number;
+  y: number;
+  op?: number;
+  align?: "left" | "center" | "right";
+  size?: number;
+  color?: string;
+  bare?: boolean;
+  borderColor?: string;
+  underlineColor?: string;
+  fixed?: string;
+  padX?: number;
+  padY?: number;
+  lineHeight?: number;
+  children: React.ReactNode;
+}> = ({
+  x,
+  y,
+  op = 1,
+  align = "center",
+  size = 46,
+  color = INK,
+  bare = false,
+  borderColor,
+  underlineColor,
+  fixed,
+  padX = 24,
+  padY = 10,
+  lineHeight = 1.15,
+  children,
+}) => {
+  if (op <= 0.001) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0";
+  return (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        opacity: clamp(op),
+        fontFamily: FONT,
+        fontSize: size,
+        fontWeight: 700,
+        lineHeight,
+        color,
+        textAlign: align,
+        whiteSpace: "nowrap",
+        padding: bare ? 0 : `${padY}px ${padX}px`,
+        backgroundColor: bare ? "transparent" : "rgba(250, 243, 228, 0.96)",
+        borderRadius: bare ? 0 : 10,
+        border: bare ? "none" : borderColor ? `2.5px solid ${borderColor}` : "1.5px solid rgba(38, 32, 26, 0.16)",
+        borderBottom: underlineColor ? `5px solid ${underlineColor}` : undefined,
+        boxShadow: bare ? "none" : "0 4px 14px rgba(24, 16, 8, 0.22)",
+        pointerEvents: "none",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+export const Leader: React.FC<{
+  from: P;
+  to: P;
+  color?: string;
+  width?: number;
+  dashed?: boolean;
+  op?: number;
+  grow?: number;
+  dot?: boolean;
+}> = ({ from, to, color = INK, width = 3, dashed = false, op = 1, grow = 1, dot = true }) => {
+  if (op <= 0.001 || grow <= 0.01) return null;
+  const end: P = [lerp(from[0], to[0], grow), lerp(from[1], to[1], grow)];
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      style={{ position: "absolute", left: 0, top: 0, opacity: clamp(op), pointerEvents: "none" }}
+    >
+      <line
+        data-background="true"
+        x1={from[0]}
+        y1={from[1]}
+        x2={end[0]}
+        y2={end[1]}
+        stroke={color}
+        strokeWidth={width}
+        strokeDasharray={dashed ? "10 8" : undefined}
+        strokeLinecap="round"
+      />
+      {dot ? (
+        <circle data-background="true" cx={end[0]} cy={end[1]} r={7} fill={color} stroke={CREAM} strokeWidth={2} />
+      ) : null}
+    </svg>
+  );
+};
+
+// Real study facts asserted in code (from film_plan.json / Bursztyn & Jensen 2015).
+export const COUNTS = {
+  totalStudents: 825,
+  nonhonorsStudents: 560,
+  honorsStudents: 265,
+  regPrivate: 72,
+  regPublic: 61,
+  regGap: 11,
+  honPrivate: 92,
+  honPublic: 93,
+} as const;
+
+if (COUNTS.nonhonorsStudents + COUNTS.honorsStudents !== COUNTS.totalStudents) {
+  throw new Error("Sample counts do not add up to 825");
+}
+if (COUNTS.regPrivate - COUNTS.regPublic !== COUNTS.regGap) {
+  throw new Error("Regular class gap count does not equal 72 - 61 = 11");
+}
+
+// ===== views.tsx =====
+import React from "react";
+import { clamp, lerp } from "../../engine/src";
+import { AMBER, AMBER_SOFT, CREAM, FONT, INK, INK_MUTED, PAPER, TEAL, TEAL_BRIGHT, type P } from "./kit";
+
+// ===========================================================================
+// desk.jpg & desk_look.jpg exact measured checkbox corners (1920x1080 plates)
+// ===========================================================================
+export const DESK_BOX = { x: 470, y: 836, w: 75, h: 58, cx: 508, cy: 865 };
+export const DESK_BOX_PTS: P[] = [
+  [477.5, 838.9],
+  [544.8, 836.2],
+  [541.3, 892.3],
+  [469.7, 894.0],
+];
+export const DESK_BOX_TOP_CENTER: P = [511.2, 837.5];
+
+export const DESK_LOOK_BOX = { x: 461, y: 941, w: 73, h: 46, cx: 498, cy: 964 };
+export const DESK_LOOK_BOX_PTS: P[] = [
+  [471.2, 942.5],
+  [533.7, 940.5],
+  [526.7, 986.7],
+  [461.0, 986.9],
+];
+export const DESK_LOOK_BOX_TOP_CENTER: P = [502.5, 941.5];
+
+const polyPts = (pts: P[]): string => pts.map((p) => `${p[0]},${p[1]}`).join(" ");
+
+// Paper outline corners on desk.jpg (top-left, top-right, bottom-right, bottom-left)
+const DESK_SHEET_PTS: P[] = [
+  [428, 682],
+  [1124, 658],
+  [1346, 1076],
+  [334, 1076],
+];
+
+// Blank ruled band across middle of sheet (between upper line 2 and lower line 3)
+const DESK_BAND_PTS: P[] = [
+  [405, 782],
+  [1155, 745],
+  [1215, 945],
+  [372, 976],
+];
+
+// Clean perspective overlay on desk.jpg: tick box highlight, ruled band glow, form outline, word flip.
+export const DeskFormOverlay: React.FC<{
+  boxGlow?: number; // 0..1 plain highlight on empty tick box (s01 / s08)
+  boxColor?: string; // stroke color for the exact 4-corner box overlay
+  bandGlow?: number; // 0..1 gentle brightening on blank ruled band (s01)
+  outlineMode?: "none" | "teal" | "amber";
+  outlineDraw?: number; // 0..1 perimeter progress
+  outlinePulse?: number; // 0..1 subtle pulse thickness/brightness (s02 "secret from them")
+  outlineColorBlend?: number; // 0 = teal, 1 = amber
+  wordMode?: "none" | "including" | "except";
+  wordOp?: number;
+  wordFlip?: number; // 0 = INCLUDING, 1 = EXCEPT (instant swap in 1 frame)
+  wordBright?: number; // 0..1 subtle emphasis brighten on EXCEPT (s08 "Why?")
+  wordFullPhrase?: boolean; // true = perspective-matched full privacy sentence in dark ink on ruled band (s02)
+}> = ({
+  boxGlow = 0,
+  boxColor = INK,
+  bandGlow = 0,
+  outlineMode = "none",
+  outlineDraw = 0,
+  outlinePulse = 0,
+  outlineColorBlend = 0,
+  wordMode = "none",
+  wordOp = 0,
+  wordFlip = 0,
+  wordBright = 0,
+  wordFullPhrase = false,
+}) => {
+  const sheetPath = `M ${DESK_SHEET_PTS.map((p) => p.join(" ")).join(" L ")} Z`;
+  const bandPath = `M ${DESK_BAND_PTS.map((p) => p.join(" ")).join(" L ")} Z`;
+  const topEdge = `M ${DESK_SHEET_PTS[0][0]} ${DESK_SHEET_PTS[0][1]} L ${DESK_SHEET_PTS[1][0]} ${DESK_SHEET_PTS[1][1]}`;
+  const isAmber = outlineMode === "amber" || outlineColorBlend >= 0.5;
+  const strokeColor = isAmber ? AMBER : TEAL;
+
+  // Perimeter length approx 2800px
+  const perim = 2850;
+  const showWord = wordMode !== "none" && wordOp > 0.001;
+  const currentWord = wordMode === "except" || wordFlip >= 0.5 ? "EXCEPT" : "INCLUDING";
+  const wordColor = currentWord === "EXCEPT" ? AMBER : TEAL;
+  const tealStrokeW = 7 + 3.5 * clamp(outlinePulse);
+
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", overflow: "visible" }}
+    >
+      {/* Shared clipPath so overlays stay cleanly left of the painted pencil hand */}
+      <defs>
+        <clipPath id="deskSheetNoHand">
+          <polygon points="0,0 1165,0 1165,730 1068,850 1185,1080 0,1080" />
+        </clipPath>
+      </defs>
+
+      {/* Subtle blank ruled band highlight (s01): plain dark ink dashed outline + warm-cream tint */}
+      {bandGlow > 0.001 ? (
+        <g clipPath="url(#deskSheetNoHand)" opacity={clamp(bandGlow)}>
+          <path d={bandPath} fill="rgba(250, 243, 228, 0.28)" />
+          <path
+            d={bandPath}
+            fill="none"
+            stroke={INK}
+            strokeWidth={4}
+            strokeOpacity={0.68}
+            strokeDasharray="14 10"
+            strokeLinejoin="round"
+          />
+        </g>
+      ) : null}
+
+      {/* Form perimeter outline: closed teal (private) or broken/opened amber (classmates may know) */}
+      {/* Clipped smoothly to the left of the pencil hand so no ink line lies across skin/knuckles */}
+      {outlineMode !== "none" && outlineDraw > 0.001 ? (
+        <g clipPath="url(#deskSheetNoHand)">
+          {isAmber ? (
+            // Open amber dashed perimeter: opens along the top edge toward the classmates!
+            <path
+              d={`M ${DESK_SHEET_PTS[1][0]} ${DESK_SHEET_PTS[1][1]} L ${DESK_SHEET_PTS[2][0]} ${DESK_SHEET_PTS[2][1]} L ${DESK_SHEET_PTS[3][0]} ${DESK_SHEET_PTS[3][1]} L ${DESK_SHEET_PTS[0][0]} ${DESK_SHEET_PTS[0][1]}`}
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={7}
+              strokeDasharray="18 14"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={clamp(outlineDraw)}
+            />
+          ) : (
+            // Closed solid teal perimeter sealing the form
+            <path
+              d={sheetPath}
+              fill="none"
+              stroke={strokeColor}
+              strokeWidth={tealStrokeW}
+              strokeLinejoin="round"
+              strokeDasharray={`${perim * clamp(outlineDraw)} ${perim}`}
+            />
+          )}
+          {/* Extra crisp top barrier when solid teal ("secret from them") */}
+          {!isAmber && outlineDraw >= 0.9 ? (
+            <path
+              d={topEdge}
+              fill="none"
+              stroke={TEAL}
+              strokeWidth={11 + 4 * clamp(outlinePulse)}
+              strokeLinecap="round"
+              opacity={clamp((outlineDraw - 0.85) / 0.15)}
+            />
+          ) : null}
+        </g>
+      ) : null}
+
+      {/* Empty tick box highlight: single 4px polygon snapped strictly to the 4 exact painted corners (zero double border) */}
+      {boxGlow > 0.001 ? (
+        <polygon
+          points={polyPts(DESK_BOX_PTS)}
+          fill="rgba(255, 253, 246, 0.2)"
+          fillOpacity={clamp(boxGlow)}
+          stroke={boxColor}
+          strokeWidth={4}
+          strokeLinejoin="round"
+          strokeOpacity={clamp(boxGlow)}
+        />
+      ) : null}
+
+      {/* Form wording on the blank ruled band beside the empty tick box, matched to the painted ruled lines */}
+      {showWord ? (
+        wordFullPhrase ? (
+          <g clipPath="url(#deskSheetNoHand)">
+            <g opacity={clamp(wordOp)} transform="translate(566, 846) rotate(-2.65) skewX(-6)">
+              <text
+                x={0}
+                y={0}
+                fontFamily={FONT}
+                fontSize={36}
+                fontWeight={600}
+                fill={INK}
+                letterSpacing="-0.015em"
+              >
+                <tspan x={0} dy={0}>
+                  private from everyone,
+                </tspan>
+                <tspan x={0} dy={50} fill={wordColor} fontWeight={800}>
+                  {currentWord}
+                </tspan>
+                <tspan>{" students here"}</tspan>
+              </text>
+            </g>
+          </g>
+        ) : (
+          <g opacity={clamp(wordOp)} transform="translate(790, 862) rotate(-2.65) skewX(-5)">
+            <rect
+              x={-158}
+              y={-37}
+              width={316}
+              height={72}
+              rx={8}
+              fill={wordBright > 0.01 ? "#FFFBF0" : CREAM}
+              fillOpacity={0.96}
+              stroke={wordColor}
+              strokeWidth={4 + 2 * clamp(wordBright)}
+            />
+            <text
+              x={0}
+              y={16}
+              textAnchor="middle"
+              fontFamily={FONT}
+              fontSize={46}
+              fontWeight={800}
+              letterSpacing="0.04em"
+              fill={wordColor}
+            >
+              {currentWord}
+            </text>
+          </g>
+        )
+      ) : null}
+    </svg>
+  );
+};
+
+// Broken amber lines fanning along the open desk surface, stopping short of sleeves, chair backs, jeans, and pencil hand
+export type SightTarget = { to: P; ctrl?: P };
+
+const DESK_SIGHT_TARGETS: SightTarget[] = [
+  { to: [295, 722] }, // left wooden desk edge, clear of dark-hoodie sleeve
+  { to: [452, 656] }, // top desk edge left of foreground boy
+  { to: [792, 646], ctrl: [540, 690] }, // arcs clear above the form wording, to top desk edge
+  { to: [1055, 642], ctrl: [600, 685] }, // arcs clear above the form wording, cleanly left of pencil shaft/knuckles
+];
+
+export const DESK_LOOK_SIGHT_TARGETS: SightTarget[] = [
+  { to: [248, 866] }, // left wooden desk surface, clear of sleeve
+  { to: [404, 822] }, // top desk edge left of paper
+  { to: [722, 822], ctrl: [622, 862] }, // top desk edge, stops short of blue chair back
+  { to: [980, 822], ctrl: [765, 864] }, // top desk edge, stops short of jeans/pencil hand
+];
+
+// De Casteljau partial quadratic Bezier from t=0 to t=u
+const quadPartial = (p0: P, p1: P, p2: P, u: number): string => {
+  const q01: P = [lerp(p0[0], p1[0], u), lerp(p0[1], p1[1], u)];
+  const q12: P = [lerp(p1[0], p2[0], u), lerp(p1[1], p2[1], u)];
+  const q012: P = [lerp(q01[0], q12[0], u), lerp(q01[1], q12[1], u)];
+  return `M ${p0[0]} ${p0[1]} Q ${q01[0]} ${q01[1]} ${q012[0]} ${q012[1]}`;
+};
+
+export const SightLines: React.FC<{
+  from?: P;
+  grow: number; // 0..1
+  op?: number;
+  width?: number;
+  halo?: boolean;
+  targets?: SightTarget[];
+}> = ({
+  from = DESK_BOX_TOP_CENTER,
+  grow,
+  op = 1,
+  width = 3,
+  halo = true,
+  targets = DESK_SIGHT_TARGETS,
+}) => {
+  if (grow <= 0.01 || op <= 0.001) return null;
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      style={{ position: "absolute", left: 0, top: 0, opacity: clamp(op), pointerEvents: "none" }}
+    >
+      <defs>
+        {targets.map((s, i) => (
+          <linearGradient
+            key={i}
+            id={`sightGrad-${i}-${Math.round(from[1])}`}
+            gradientUnits="userSpaceOnUse"
+            x1={from[0]}
+            y1={from[1]}
+            x2={s.to[0]}
+            y2={s.to[1]}
+          >
+            <stop offset="0%" stopColor={AMBER} stopOpacity="0.88" />
+            <stop offset="72%" stopColor={AMBER} stopOpacity="0.82" />
+            <stop offset="100%" stopColor={AMBER} stopOpacity="0.22" />
+          </linearGradient>
+        ))}
+      </defs>
+      {targets.map((s, i) => {
+        const localGrow = clamp((grow - i * 0.08) / 0.68);
+        if (localGrow <= 0.01) return null;
+        const gradUrl = `url(#sightGrad-${i}-${Math.round(from[1])})`;
+        if (s.ctrl) {
+          const d = quadPartial(from, s.ctrl, s.to, localGrow);
+          return (
+            <g key={i}>
+              {halo ? (
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={CREAM}
+                  strokeOpacity={0.38}
+                  strokeWidth={width + 1.5}
+                  strokeDasharray="11 9"
+                  strokeLinecap="round"
+                />
+              ) : null}
+              <path
+                d={d}
+                fill="none"
+                stroke={gradUrl}
+                strokeWidth={width}
+                strokeDasharray="11 9"
+                strokeLinecap="round"
+              />
+            </g>
+          );
+        }
+        const ex = lerp(from[0], s.to[0], localGrow);
+        const ey = lerp(from[1], s.to[1], localGrow);
+        return (
+          <g key={i}>
+            {halo ? (
+              <line
+                x1={from[0]}
+                y1={from[1]}
+                x2={ex}
+                y2={ey}
+                stroke={CREAM}
+                strokeOpacity={0.38}
+                strokeWidth={width + 1.5}
+                strokeDasharray="11 9"
+                strokeLinecap="round"
+              />
+            ) : null}
+            <line
+              x1={from[0]}
+              y1={from[1]}
+              x2={ex}
+              y2={ey}
+              stroke={gradUrl}
+              strokeWidth={width}
+              strokeDasharray="11 9"
+              strokeLinecap="round"
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// ===========================================================================
+// s03 room.jpg: alternating teal & amber dots (20-24px dia, thin 2px border) centered strictly on visible white sheets
+// ===========================================================================
+const ROOM_DESK_MARKS: { x: number; y: number; r: number; kind: "teal" | "amber" }[] = [
+  // Row 1 (front, left -> right) — measured white paper centroids (clear of hands & wooden corners)
+  { x: 152, y: 532, r: 12, kind: "teal" },
+  { x: 542, y: 598, r: 12, kind: "amber" },
+  { x: 960, y: 652, r: 12, kind: "teal" },
+  { x: 1625, y: 766, r: 12, kind: "amber" },
+  // Row 2 (mid-front, right -> left snake so forms take turns clearly!)
+  { x: 1806, y: 564, r: 11, kind: "teal" },
+  { x: 1402, y: 504, r: 11, kind: "amber" },
+  { x: 1132, y: 437, r: 11, kind: "teal" },
+  { x: 860, y: 400, r: 11, kind: "amber" },
+  { x: 417, y: 414, r: 11, kind: "teal" },
+  // Row 3 (back, left -> right; occluded far-right desk skipped)
+  { x: 612, y: 347, r: 10, kind: "amber" },
+  { x: 1012, y: 324, r: 10, kind: "teal" },
+  { x: 1250, y: 351, r: 10, kind: "amber" },
+];
+
+export const DeskMarks: React.FC<{ progress: number; op?: number }> = ({ progress, op = 1 }) => {
+  if (progress <= 0.001 || op <= 0.001) return null;
+  const n = ROOM_DESK_MARKS.length;
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      style={{ position: "absolute", left: 0, top: 0, opacity: clamp(op), pointerEvents: "none" }}
+    >
+      {ROOM_DESK_MARKS.map((m, i) => {
+        const local = clamp((progress * n - i) / 0.85);
+        if (local <= 0.01) return null;
+        const fill = m.kind === "teal" ? TEAL : AMBER;
+        const s = 0.4 + 0.6 * local;
+        return (
+          <g key={i} opacity={local} transform={`translate(${m.x}, ${m.y}) scale(${s})`}>
+            <circle cx={0} cy={0} r={m.r} fill={fill} stroke={CREAM} strokeWidth={2} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// Two small side-by-side form key icons on the empty front teacher desk in room.jpg (s03)
+export const TeacherDeskForms: React.FC<{ op: number; highlightDiff?: number }> = ({ op, highlightDiff = 0 }) => {
+  if (op <= 0.001) return null;
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      style={{ position: "absolute", left: 0, top: 0, opacity: clamp(op), pointerEvents: "none" }}
+    >
+      {[
+        { x: 185, y: 862, rot: -10, color: TEAL },
+        { x: 375, y: 862, rot: -6, color: AMBER },
+      ].map((f, idx) => (
+        <g key={idx} transform={`translate(${f.x}, ${f.y}) rotate(${f.rot}) skewX(-22) scale(0.95, 0.56)`}>
+          <rect
+            x={-48}
+            y={-58}
+            width={96}
+            height={116}
+            rx={6}
+            fill={PAPER}
+            stroke={f.color}
+            strokeWidth={highlightDiff > 0 ? 5.5 : 4}
+          />
+          <line x1={-32} y1={-34} x2={32} y2={-34} stroke={INK_MUTED} strokeWidth={2.5} />
+          <line x1={-32} y1={-18} x2={32} y2={-18} stroke={INK_MUTED} strokeWidth={2.5} />
+          <rect x={-32} y={-4} width={18} height={18} fill="none" stroke={INK} strokeWidth={2.2} />
+          <rect
+            x={-6}
+            y={-6}
+            width={40}
+            height={22}
+            rx={4}
+            fill={f.color}
+            fillOpacity={0.38 + 0.56 * clamp(highlightDiff)}
+            stroke={f.color}
+            strokeWidth={2}
+          />
+          <line x1={-32} y1={32} x2={32} y2={32} stroke={INK_MUTED} strokeWidth={2.5} />
+        </g>
+      ))}
+    </svg>
+  );
+};
+
+// ===========================================================================
+// 10x10 counted grid panel (squares for regular classes, circles for honors)
+// ===========================================================================
+export interface GridPanelProps {
+  x: number; // panel center x
+  y: number; // panel top y
+  shape: "square" | "circle";
+  accent: string; // TEAL or AMBER
+  countedName: string; // e.g. "reg-private", "reg-public", "hon-private", "hon-public"
+  filled: number; // exact integer 0..100 drawn & counted!
+  total?: number; // default 100
+  /** Number of gap outlines (indices 61..71) currently drawn (0..11). */
+  gapOutlines?: number;
+  /** Optional scale multiplier for each currently drawn gap outline box (length up to 11). */
+  gapScales?: number[];
+  /** Optional counted name on the gap outline boxes (used on right panel in s07_move). */
+  gapCountedName?: string;
+  /** 0..1 brighten highlight on the 11 ticks at indices 61..71 (left panel in s07_move). */
+  gapPulse?: number;
+  /** 0..1 soften the first 61 ticks (indices 0..60) to opacity 0.52 when gapPulse highlights the 11 extra ticks. */
+  dimBase?: number;
+  /** 0..1 calm top-to-bottom emphasis sweep over filled cells (e.g. s09 matching highlights). */
+  focusSweep?: number;
+  /** True for subtle empty dashed/solid border before right grid starts */
+  showQuestion?: boolean;
+  questionOp?: number;
+  headerOp?: number;
+  panelOp?: number;
+  /** Width/height of the panel itself (default 676 x 608) */
+  width?: number;
+  height?: number;
+  /** Vertical offset of header tag center above panel top (default 38) */
+  headerOffset?: number;
+  /** Optional exact header text mode */
+  headerPrefix: string; // "Private:" or "Classmates may know:"
+  headerQuestion?: boolean; // show "?" instead of counter
+  /** When true (and headerQuestion is false), omit the numeric count so no running number shows while filling. */
+  hideCount?: boolean;
+  /** Subtle matching bracket pulse */
+  bracketGlow?: number;
+}
+
+// Checkmark path normalized inside a 42x42 box
+const TICK_D = "M 10 22 L 18.5 30.5 L 33 12.5";
+
+export const GridPanel: React.FC<GridPanelProps> = ({
+  x,
+  y,
+  shape,
+  accent,
+  countedName,
+  filled,
+  total = 100,
+  gapOutlines = 0,
+  gapScales,
+  gapCountedName,
+  gapPulse = 0,
+  dimBase = 0,
+  focusSweep = 0,
+  showQuestion = false,
+  questionOp = 0,
+  headerOp = 1,
+  panelOp = 1,
+  width = 676,
+  height = 608,
+  headerOffset = 40,
+  headerPrefix,
+  headerQuestion = false,
+  hideCount = false,
+  bracketGlow = 0,
+}) => {
+  if (!Number.isInteger(filled) || filled < 0 || filled > total) {
+    throw new Error(`GridPanel "${countedName}" invalid filled count: ${filled}`);
+  }
+  if (!Number.isInteger(gapOutlines) || gapOutlines < 0 || gapOutlines > 11) {
+    throw new Error(`GridPanel "${countedName}" invalid gapOutlines: ${gapOutlines}`);
+  }
+
+  const cols = 10;
+  const rows = 10;
+  const pitch = 56;
+  const cell = 42;
+  const gap = pitch - cell; // 14 px between cells
+  const gridW = cols * cell + (cols - 1) * gap; // 546
+  const gridH = rows * cell + (rows - 1) * gap; // 546
+  const padX = (width - gridW) / 2;
+  const padY = (height - gridH) / 2;
+  const left = x - width / 2;
+
+  return (
+    <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, pointerEvents: "none" }}>
+      {/* Header tag cleanly above the panel, centered on panel x */}
+      {headerOp > 0.001 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: x,
+            top: y - headerOffset,
+            transform: "translate(-50%, -50%)",
+            opacity: clamp(headerOp),
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            whiteSpace: "nowrap",
+            fontFamily: FONT,
+            fontSize: 42,
+            fontWeight: 700,
+            lineHeight: 1.05,
+            color: accent,
+            padding: "6px 22px",
+            backgroundColor: "rgba(250, 243, 228, 0.97)",
+            borderRadius: 10,
+            border: `2.5px solid ${accent}`,
+            boxShadow: "0 4px 12px rgba(24, 16, 8, 0.24)",
+          }}
+        >
+          {headerQuestion ? (
+            <>
+              <span>{headerPrefix}</span>
+              <span>{"\u00A0"}</span>
+              <span>?</span>
+            </>
+          ) : hideCount ? (
+            <span>{headerPrefix.replace(/:\s*$/, "")}</span>
+          ) : (
+            <>
+              <span>{headerPrefix}</span>
+              <span>{"\u00A0"}</span>
+              <span data-counter={countedName} data-total={String(total)}>
+                {filled}
+              </span>
+              <span>{"\u00A0"}of{"\u00A0"}</span>
+              <span data-fixed-number="grid total of 100 students">{total}</span>
+            </>
+          )}
+        </div>
+      ) : null}
+
+      {/* Paper tally panel */}
+      {panelOp > 0.001 ? (
+        <div
+          style={{
+            position: "absolute",
+            left,
+            top: y,
+            width,
+            height,
+            opacity: clamp(panelOp),
+            backgroundColor: PAPER,
+            borderRadius: 14,
+            border: `${bracketGlow > 0.1 ? 5 : 3.5}px solid ${accent}`,
+            boxShadow: "0 12px 30px rgba(18, 12, 6, 0.34)",
+            boxSizing: "border-box",
+          }}
+        >
+          {/* 10x10 grid of cells; outer div holds data-counted at opacity 1 for rock-solid exact counts */}
+          {Array.from({ length: total }).map((_, i) => {
+            const col = i % cols;
+            const row = Math.floor(i / cols);
+            const cx = padX + col * pitch;
+            const cy = padY + row * pitch;
+            const isTicked = i < filled;
+            const isGapBox = i >= 61 && i < 72 && i - 61 < gapOutlines;
+            const isBright = isGapBox && isTicked && gapPulse > 0.001;
+            const isDimmedBase = isTicked && i < 61 && dimBase > 0.001;
+            const rowFocus = isTicked && focusSweep > 0.001 ? clamp((focusSweep * rows - row) / 1.2) : 0;
+            const tickStroke = isBright ? TEAL_BRIGHT : accent;
+            const bgFill = isTicked
+              ? isBright
+                ? "rgba(16, 194, 176, 0.34)"
+                : accent === TEAL
+                  ? isDimmedBase
+                    ? `rgba(31, 127, 119, ${lerp(0.14, 0.07, dimBase)})`
+                    : `rgba(31, 127, 119, ${lerp(0.14, 0.32, rowFocus)})`
+                  : `rgba(196, 110, 14, ${lerp(0.14, 0.32, rowFocus)})`
+              : "transparent";
+            const cellBorderColor = isTicked
+              ? isDimmedBase
+                ? `rgba(31, 127, 119, ${lerp(1, 0.52, dimBase)})`
+                : tickStroke
+              : INK_MUTED;
+            const cellBorderW = rowFocus > 0.001 ? lerp(1.6, 2.8, rowFocus) : 1.6;
+            const tickOpacity = isDimmedBase ? lerp(1, 0.52, dimBase) : 1;
+
+            return (
+              <div
+                key={i}
+                data-counted={isTicked ? countedName : `${countedName}-rest`}
+                style={{
+                  position: "absolute",
+                  left: cx,
+                  top: cy,
+                  width: cell,
+                  height: cell,
+                  boxSizing: "border-box",
+                  borderRadius: shape === "circle" ? "50%" : 5,
+                  border: `${cellBorderW}px solid ${cellBorderColor}`,
+                  backgroundColor: bgFill,
+                  boxShadow: isBright
+                    ? `0 0 ${7 * gapPulse}px rgba(16, 194, 176, ${0.55 * gapPulse})`
+                    : undefined,
+                }}
+              >
+                {isTicked ? (
+                  <svg
+                    width={cell}
+                    height={cell}
+                    viewBox="0 0 42 42"
+                    style={{ position: "absolute", left: -cellBorderW, top: -cellBorderW, overflow: "visible", opacity: tickOpacity }}
+                  >
+                    <path
+                      d={TICK_D}
+                      fill="none"
+                      stroke={tickStroke}
+                      strokeWidth={isBright ? 6.5 : 4.8}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                ) : null}
+              </div>
+            );
+          })}
+
+          {/* Dashed amber outlines for boxes 62..72 (indices 61..71): 5px dashed full AMBER, expanded 3px outside each cell (48x48) */}
+          {gapOutlines > 0
+            ? Array.from({ length: gapOutlines }).map((_, k) => {
+                const i = 61 + k;
+                const col = i % cols;
+                const row = Math.floor(i / cols);
+                const cx = padX + col * pitch - 3;
+                const cy = padY + row * pitch - 3;
+                const isRightGap = Boolean(gapCountedName);
+                const scale = gapScales?.[k] ?? 1;
+                return (
+                  <div
+                    key={i}
+                    data-counted={isRightGap ? gapCountedName : undefined}
+                    style={{
+                      position: "absolute",
+                      left: cx,
+                      top: cy,
+                      width: cell + 6,
+                      height: cell + 6,
+                      boxSizing: "border-box",
+                      borderRadius: shape === "circle" ? "50%" : 7,
+                      border: `4px dashed ${AMBER}`,
+                      backgroundColor: "transparent",
+                      transform: scale !== 1 ? `scale(${scale})` : undefined,
+                      transformOrigin: "center center",
+                      pointerEvents: "none",
+                    }}
+                  />
+                );
+              })
+            : null}
+
+          {/* Calm amber "?" in center of empty right grid during s04 / s05_hold */}
+          {showQuestion && questionOp > 0.001 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: width / 2,
+                top: height / 2,
+                transform: "translate(-50%, -50%)",
+                opacity: clamp(questionOp),
+                width: 152,
+                height: 152,
+                borderRadius: "50%",
+                backgroundColor: "rgba(252, 248, 238, 0.96)",
+                border: `4px dashed ${AMBER}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontFamily: FONT,
+                fontSize: 96,
+                fontWeight: 800,
+                color: AMBER,
+                lineHeight: 1,
+              }}
+            >
+              ?
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ===========================================================================
+// s10 & s11 hall.jpg overlays
+// Left door center x=601, right door center x=1316 (door top y=275, sky inside y=290..490)
+// ===========================================================================
+export const HALL_LEFT_X = 638;
+export const HALL_RIGHT_X = 1281;
+
+export const HallBlankForm: React.FC<{ x: number; y: number; op: number }> = ({ x, y, op }) => {
+  if (op <= 0.001) return null;
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      style={{ position: "absolute", left: 0, top: 0, opacity: clamp(op), pointerEvents: "none" }}
+    >
+      <g transform={`translate(${x}, ${y})`}>
+        <rect
+          x={-56}
+          y={-70}
+          width={112}
+          height={140}
+          rx={7}
+          fill={PAPER}
+          stroke={INK}
+          strokeWidth={4}
+          filter="drop-shadow(0 6px 10px rgba(24,16,8,0.28))"
+        />
+        <line x1={-37} y1={-42} x2={37} y2={-42} stroke={INK_MUTED} strokeWidth={3} />
+        <line x1={-37} y1={-23} x2={37} y2={-23} stroke={INK_MUTED} strokeWidth={3} />
+        <rect x={-37} y={-2} width={26} height={26} rx={2.5} fill="none" stroke={INK} strokeWidth={3} />
+        <line x1={-2} y1={11} x2={37} y2={11} stroke={INK_MUTED} strokeWidth={3} />
+        <line x1={-37} y1={40} x2={37} y2={40} stroke={INK_MUTED} strokeWidth={3} />
+      </g>
+    </svg>
+  );
+};
+
+// Teal baseline cleanly above the window panes (y=285) + directional amber arrows (no extra crossing bars, no dash blocks!)
+export const HallArrows: React.FC<{
+  baseGrow: number; // 0..1 horizontal teal line over each door
+  downGrow: number; // 0..1 solid amber arrow down at regular door
+  upGrow: number; // 0..1 paler amber arrow up at honors door, dissolving smoothly upward
+  leanGrow?: number; // 0..1 gentle directional extension on "Perhaps they leaned"
+  baseOp?: number;
+}> = ({ baseGrow, downGrow, upGrow, leanGrow = 0, baseOp = 1 }) => {
+  if (baseGrow <= 0.01 && downGrow <= 0.01 && upGrow <= 0.01) return null;
+  const baseY = 285;
+  const halfW = 104;
+  const lean = clamp(leanGrow);
+
+  // Regular door (left): crisp solid amber arrow down from 290 to ~472 (extends to 490 on lean, clear above seated student at y=509)
+  const downStart = baseY + 5;
+  const downLen = 175 * clamp(downGrow) + 25 * lean;
+  const downEnd = Math.min(490, downStart + downLen);
+  const downHeadLen = Math.min(46, Math.max(16, downLen * 0.36));
+  const downShaftEnd = Math.max(downStart + 2, downEnd - downHeadLen);
+  const downShaftHalf = 17;
+  const downHeadHalf = 36;
+
+  // Honors door (right): paler amber upward arrow (shaft + triangular arrowhead) fading smoothly to alpha 0 upward on quiet cream wall
+  const upStart = baseY - 5;
+  const upLen = 112 * clamp(upGrow) + 26 * lean;
+  const upEnd = Math.max(138, upStart - upLen);
+  const upHeadLen = Math.min(42, Math.max(18, upLen * 0.38));
+  const upShaftTop = Math.min(upStart - 2, upEnd + upHeadLen);
+  const upShaftHalf = 17;
+  const upHeadHalf = 36;
+
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      style={{ position: "absolute", left: 0, top: 0, opacity: clamp(baseOp), pointerEvents: "none" }}
+    >
+      <defs>
+        <linearGradient
+          id="honorsMistGrad"
+          gradientUnits="userSpaceOnUse"
+          x1={HALL_RIGHT_X}
+          y1={upStart}
+          x2={HALL_RIGHT_X}
+          y2={upEnd}
+        >
+          <stop offset="0%" stopColor={AMBER_SOFT} stopOpacity="0.92" />
+          <stop offset="45%" stopColor={AMBER_SOFT} stopOpacity="0.68" />
+          <stop offset="80%" stopColor={AMBER_SOFT} stopOpacity="0.24" />
+          <stop offset="100%" stopColor={AMBER_SOFT} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+
+      {/* Teal private baselines cleanly above the window panes on both doors */}
+      {[HALL_LEFT_X, HALL_RIGHT_X].map((cx, idx) => (
+        <g key={idx}>
+          <line
+            x1={cx - halfW * clamp(baseGrow)}
+            y1={baseY}
+            x2={cx + halfW * clamp(baseGrow)}
+            y2={baseY}
+            stroke={CREAM}
+            strokeWidth={13}
+            strokeLinecap="round"
+          />
+          <line
+            x1={cx - halfW * clamp(baseGrow)}
+            y1={baseY}
+            x2={cx + halfW * clamp(baseGrow)}
+            y2={baseY}
+            stroke={TEAL}
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+        </g>
+      ))}
+
+      {/* Regular door: single crisp solid amber downward arrow with triangular tip (no crossing bar) */}
+      {downGrow > 0.02 ? (
+        <path
+          d={`M ${HALL_LEFT_X - downShaftHalf} ${downStart} L ${HALL_LEFT_X - downShaftHalf} ${downShaftEnd} L ${HALL_LEFT_X - downHeadHalf} ${downShaftEnd} L ${HALL_LEFT_X} ${downEnd} L ${HALL_LEFT_X + downHeadHalf} ${downShaftEnd} L ${HALL_LEFT_X + downShaftHalf} ${downShaftEnd} L ${HALL_LEFT_X + downShaftHalf} ${downStart} Z`}
+          fill={AMBER}
+          stroke={CREAM}
+          strokeWidth={2.5}
+          strokeLinejoin="round"
+        />
+      ) : null}
+
+      {/* Honors door: single paler amber upward arrow whose shaft AND triangular arrowhead dissolve smoothly upward */}
+      {upGrow > 0.02 ? (
+        <path
+          d={`M ${HALL_RIGHT_X - upShaftHalf} ${upStart} L ${HALL_RIGHT_X - upShaftHalf} ${upShaftTop} L ${HALL_RIGHT_X - upHeadHalf} ${upShaftTop} L ${HALL_RIGHT_X} ${upEnd} L ${HALL_RIGHT_X + upHeadHalf} ${upShaftTop} L ${HALL_RIGHT_X + upShaftHalf} ${upShaftTop} L ${HALL_RIGHT_X + upShaftHalf} ${upStart} Z`}
+          fill="url(#honorsMistGrad)"
+        />
+      ) : null}
+    </svg>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, CountdownRing, clamp, lerp, useScene, type SceneMap } from "../../engine/src";
+import {
+  AMBER,
+  COUNTS,
+  CREAM,
+  FONT,
+  Layer,
+  Pic,
+  Stage,
+  TEAL,
+  Tag,
+  World,
+  cam,
+  camMix,
+  ease,
+  ramp,
+} from "./kit";
+import {
+  DESK_BOX,
+  DESK_BOX_TOP_CENTER,
+  DESK_LOOK_BOX_PTS,
+  DESK_LOOK_BOX_TOP_CENTER,
+  DESK_LOOK_SIGHT_TARGETS,
+  DeskFormOverlay,
+  DeskMarks,
+  GridPanel,
+  HALL_LEFT_X,
+  HALL_RIGHT_X,
+  HallArrows,
+  HallBlankForm,
+  SightLines,
+  TeacherDeskForms,
+} from "./views";
+
+// Helper: steady gentle fill counter returning an exact integer 0..target
+const fillCount = (frame: number, start: number, end: number, target: number): number =>
+  Math.round(clamp((frame - start) / Math.max(1, end - start)) * target);
+
+// ===========================================================================
+// s01: Desk POV — empty tick box lights on "tick yes", ruled band brightens on "one little word"
+// ===========================================================================
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fFree = at("free course");
+  const fTick = at("tick yes");
+  const fWord = at("one little word");
+
+  const c = camMix(cam(1.06, 960, 540), cam(1.18, 860, 625), ease(frame, 0, durationInFrames));
+  const labelOp = ramp(frame, fFree, 12);
+  const boxGlow = ease(frame, fTick - 4, 14) * (1 - 0.15 * ramp(frame, fWord, 12));
+  const bandGlow = ease(frame, fWord - 4, 18);
+
+  return (
+    <Stage>
+      <World c={c}>
+        <Pic name="desk.jpg" />
+        <DeskFormOverlay boxGlow={boxGlow} bandGlow={bandGlow} />
+      </World>
+      {/* Placed cleanly inside the quiet blank whiteboard; clear of gray-hoodie boy's head, Hex mark, and STEMhop watermark */}
+      <Tag x={1275} y={120} op={labelOp} size={46} padX={26} padY={10}>
+        <div>Free course for a</div>
+        <div>college entrance test</div>
+      </Tag>
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+// s02: Full privacy phrase on ruled band; INCLUDING -> EXCEPT flips in place; broken amber lines radiate out
+// ===========================================================================
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fPrivate = at("completely private");
+  const fIncl = at("including");
+  const fSecret = at("secret from them");
+  const fExcept = at("accept"); // aligner transcribed "except" as "accept"
+  const fFind = at("classmates might");
+
+  // Slow continuous push-in from 1.06 -> 1.11 through "secret from them" (breaks 15.6-19.7s still hold), then eases back slightly on "except"
+  const pushIn = camMix(cam(1.06, 940, 560), cam(1.11, 885, 610), ease(frame, 0, fExcept));
+  const c = camMix(pushIn, cam(1.06, 955, 535), ease(frame, fExcept - 6, durationInFrames - (fExcept - 6)));
+  const outlineDraw = Math.max(
+    0.9 * ease(frame, fPrivate - 6, 36),
+    0.9 + 0.1 * ease(frame, fSecret - 6, 18),
+  );
+  // Gentle teal pulse on "So it's secret from them." (~17.6 s)
+  const tealPulse =
+    frame >= fSecret - 6 && frame < fExcept
+      ? Math.sin(clamp((frame - (fSecret - 6)) / 52) * Math.PI)
+      : 0;
+  const isExcept = frame >= fExcept;
+  const wordOp = ramp(frame, Math.min(fPrivate - 2, fIncl - 6), 12);
+  const sightGrow = ease(frame, fFind - 4, 34);
+  const roomBright = lerp(0.95, 1.05, ease(frame, fFind - 8, 28));
+
+  return (
+    <Stage>
+      <World c={c}>
+        <Pic name="desk.jpg" style={{ filter: `brightness(${roomBright})` }} />
+        <DeskFormOverlay
+          outlineMode={isExcept ? "amber" : "teal"}
+          outlineDraw={outlineDraw}
+          outlinePulse={tealPulse}
+          outlineColorBlend={isExcept ? 1 : 0}
+          wordMode={isExcept ? "except" : "including"}
+          wordOp={wordOp}
+          wordFlip={isExcept ? 1 : 0}
+          wordFullPhrase
+        />
+        <SightLines from={DESK_BOX_TOP_CENTER} grow={sightGrow} op={ramp(frame, fFind - 4, 10)} width={3} halo={false} />
+      </World>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s03: Whole classroom — alternating teal and amber desk dots appear seat by seat
+// ===========================================================================
+const s03: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fBoth = at("both forms");
+  const f825 = at("800");
+  const fAlt = at("alternated");
+  const fTurns = at("seat by seat");
+  const fDiff = at("Only one word");
+
+  // Subtle slow push-in continues across 32-37 s so frame stays gently alive
+  const c = camMix(cam(1.06, 960, 540), cam(1.13, 960, 550), ease(frame, 0, durationInFrames));
+  const formsOp = ramp(frame, fBoth - 4, 14);
+  const label825Op = ramp(frame, f825 - 6, 12) * (1 - ramp(frame, fAlt - 12, 10));
+  const turnsOp = ramp(frame, fTurns - 4, 12);
+  const markProg = ramp(frame, fAlt - 4, 96);
+  const diffGlow = ease(frame, fDiff - 4, 18);
+
+  return (
+    <Stage>
+      <World c={c}>
+        <Pic name="room.jpg" />
+        <TeacherDeskForms op={formsOp} highlightDiff={diffGlow} />
+        <DeskMarks progress={markProg} op={ramp(frame, fAlt - 4, 8)} />
+      </World>
+      {/* Blank whiteboard upper-left region of room.jpg is completely quiet cream paint */}
+      <Tag x={370} y={168} op={label825Op} size={46} padX={24} padY={12} fixed="study sample size from paper">
+        <div>825 eleventh graders,</div>
+        <div>south Los Angeles</div>
+      </Tag>
+      <Tag x={370} y={168} op={turnsOp} size={46} padX={26} padY={12}>
+        The forms took turns
+      </Tag>
+      {/* Bottom-left key icon labels (matching TeacherDeskForms colors) */}
+      <Tag x={185} y={952} op={formsOp} size={36} color={TEAL} borderColor={TEAL} padX={16} padY={5}>
+        Private
+      </Tag>
+      <Tag x={385} y={952} op={formsOp} size={36} color={AMBER} borderColor={AMBER} padX={16} padY={5}>
+        May know
+      </Tag>
+    </Stage>
+  );
+};
+
+// Shared room dim layout for s04 -> s05_hold -> s06 -> s07_move (exact same camera & grid coordinates!)
+const REG_CAM = cam(1.06, 960, 540);
+const REG_LEFT_X = 485;
+const REG_RIGHT_X = 1435;
+const GRID_TOP_Y = 258;
+const GRID_W = 676;
+const GRID_H = 588;
+
+const RegularRoomBg: React.FC = () => (
+  <World c={REG_CAM}>
+    <Pic name="room.jpg" style={{ filter: "brightness(0.62) saturate(0.95)" }} />
+  </World>
+);
+
+// ===========================================================================
+// s04: Regular classes — left fills to 72 teal ticks, right waits empty under "?"
+// ===========================================================================
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const fArent = at("honors");
+  const fPriv = at("private form");
+  const fSignedEnd = at("signed up", { end: true });
+  const fOther = at("other form");
+  const fFind = at("find out");
+  const fSame = at("Same course");
+  const fMore = at("More yeses");
+  const fFewer = at("fewer");
+  const fAbout = at("about the same");
+
+  const leftCount = fillCount(frame, fPriv, fSignedEnd, COUNTS.regPrivate);
+  const leftDone = leftCount === COUNTS.regPrivate;
+  const bracketGlow = ease(frame, fSame - 4, 14) * (1 - ease(frame, fMore - 8, 12));
+
+  return (
+    <Stage>
+      <RegularRoomBg />
+      <Tag x={960} y={82} op={ramp(frame, 0, 10)} size={40} padX={24} padY={3} lineHeight={1.05}>
+        Regular classes
+      </Tag>
+      <GridPanel
+        x={REG_LEFT_X}
+        y={GRID_TOP_Y}
+        width={GRID_W}
+        height={GRID_H}
+        headerOffset={44}
+        shape="square"
+        accent={TEAL}
+        countedName="reg-private"
+        filled={leftCount}
+        headerPrefix="Private:"
+        hideCount={!leftDone}
+        headerOp={ramp(frame, fArent - 4, 12)}
+        panelOp={ramp(frame, 0, 12)}
+        bracketGlow={bracketGlow}
+      />
+      <GridPanel
+        x={REG_RIGHT_X}
+        y={GRID_TOP_Y}
+        width={GRID_W}
+        height={GRID_H}
+        headerOffset={44}
+        shape="square"
+        accent={AMBER}
+        countedName="reg-public"
+        filled={0}
+        headerPrefix="Classmates may know:"
+        headerQuestion
+        headerOp={ramp(frame, fOther - 4, 12)}
+        panelOp={ramp(frame, 0, 12)}
+        showQuestion
+        questionOp={ramp(frame, fFind - 4, 12)}
+        bracketGlow={bracketGlow}
+      />
+      {/* Three equal-weight choices appear as spoken */}
+      <Tag x={520} y={936} op={ramp(frame, fMore - 4, 10)} size={46} padX={28} padY={10}>
+        More
+      </Tag>
+      <Tag x={960} y={936} op={ramp(frame, fFewer - 4, 10)} size={46} padX={28} padY={10}>
+        Fewer
+      </Tag>
+      <Tag x={1400} y={936} op={ramp(frame, fAbout - 4, 10)} size={46} padX={28} padY={10}>
+        About the same
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s05_hold: 5 s silent viewer guess — nothing moves or hints, CountdownRing runs
+// ===========================================================================
+const s05_hold: React.FC = () => (
+  <Stage>
+    <RegularRoomBg />
+    <Tag x={960} y={82} size={40} padX={24} padY={3} lineHeight={1.05}>
+      Regular classes
+    </Tag>
+    <GridPanel
+      x={REG_LEFT_X}
+      y={GRID_TOP_Y}
+      width={GRID_W}
+      height={GRID_H}
+      headerOffset={44}
+      shape="square"
+      accent={TEAL}
+      countedName="reg-private"
+      filled={COUNTS.regPrivate}
+      headerPrefix="Private:"
+    />
+    <GridPanel
+      x={REG_RIGHT_X}
+      y={GRID_TOP_Y}
+      width={GRID_W}
+      height={GRID_H}
+      headerOffset={44}
+      shape="square"
+      accent={AMBER}
+      countedName="reg-public"
+      filled={0}
+      headerPrefix="Classmates may know:"
+      headerQuestion
+      showQuestion
+      questionOp={1}
+    />
+    <Tag x={520} y={936} size={46} padX={28} padY={10}>
+      More
+    </Tag>
+    <Tag x={960} y={936} size={46} padX={28} padY={10}>
+      Fewer
+    </Tag>
+    <Tag x={1400} y={936} size={46} padX={28} padY={10}>
+      About the same
+    </Tag>
+    <CountdownRing durationSec={5} x={1756} y={954} size={64} color={CREAM} />
+  </Stage>
+);
+
+// ===========================================================================
+// s06: Right grid fills tick by tick to 61 and STOPS; labels stay
+// ===========================================================================
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const fHundredEnd = at("hundred", { end: true });
+
+  const choicesFade = 1 - ramp(frame, 0, 10);
+  const qFade = 1 - ramp(frame, 0, 10);
+  const rightCount = fillCount(frame, 18, fHundredEnd, COUNTS.regPublic);
+  const rightDone = rightCount === COUNTS.regPublic;
+
+  return (
+    <Stage>
+      <RegularRoomBg />
+      <Tag x={960} y={82} size={40} padX={24} padY={3} lineHeight={1.05}>
+        Regular classes
+      </Tag>
+      <GridPanel
+        x={REG_LEFT_X}
+        y={GRID_TOP_Y}
+        width={GRID_W}
+        height={GRID_H}
+        headerOffset={44}
+        shape="square"
+        accent={TEAL}
+        countedName="reg-private"
+        filled={COUNTS.regPrivate}
+        headerPrefix="Private:"
+      />
+      <GridPanel
+        x={REG_RIGHT_X}
+        y={GRID_TOP_Y}
+        width={GRID_W}
+        height={GRID_H}
+        headerOffset={44}
+        shape="square"
+        accent={AMBER}
+        countedName="reg-public"
+        filled={rightCount}
+        headerPrefix="Classmates may know:"
+        headerQuestion={!rightDone}
+        showQuestion={qFade > 0.001}
+        questionOp={qFade}
+      />
+      <Tag x={520} y={936} op={choicesFade} size={46} padX={28} padY={10}>
+        More
+      </Tag>
+      <Tag x={960} y={936} op={choicesFade} size={46} padX={28} padY={10}>
+        Fewer
+      </Tag>
+      <Tag x={1400} y={936} op={choicesFade} size={46} padX={28} padY={10}>
+        About the same
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s07_move: 5 s central movement — 11 boxes (62..72) outlined one by one in BOTH grids;
+// 11 left teal ticks brighten once in place; "11 fewer in every 100" + "Different students, two forms"
+// ===========================================================================
+const s07_move: React.FC = () => {
+  const { frame } = useScene();
+  // One new dashed outline every 6 frames from frame 4 through frame 64 (settled by frame 70; 11 outlines total!)
+  const gapShown = Math.min(COUNTS.regGap, Math.max(0, Math.floor((frame - 4) / 6) + 1));
+  const gapScales = Array.from({ length: gapShown }, (_, k) =>
+    lerp(1.22, 1.0, ease(frame, 4 + k * 6, 6)),
+  );
+  // Hold the 11 extra left teal ticks bright and soften the other 61 from frame 72 through frame 150
+  const gapHighlight = ease(frame, 64, 8);
+
+  return (
+    <Stage>
+      <RegularRoomBg />
+      <Tag x={960} y={82} size={40} padX={24} padY={3} lineHeight={1.05}>
+        Regular classes
+      </Tag>
+      <GridPanel
+        x={REG_LEFT_X}
+        y={GRID_TOP_Y}
+        width={GRID_W}
+        height={GRID_H}
+        headerOffset={44}
+        shape="square"
+        accent={TEAL}
+        countedName="reg-private"
+        filled={COUNTS.regPrivate}
+        gapOutlines={gapShown}
+        gapScales={gapScales}
+        gapPulse={gapHighlight}
+        dimBase={gapHighlight}
+        headerPrefix="Private:"
+      />
+      <GridPanel
+        x={REG_RIGHT_X}
+        y={GRID_TOP_Y}
+        width={GRID_W}
+        height={GRID_H}
+        headerOffset={44}
+        shape="square"
+        accent={AMBER}
+        countedName="reg-public"
+        filled={COUNTS.regPublic}
+        gapOutlines={gapShown}
+        gapScales={gapScales}
+        gapCountedName="reg-gap"
+        headerPrefix="Classmates may know:"
+      />
+      {/* Counter label appears strictly once gapShown >= 1 so drawn === shown on every single frame */}
+      {gapShown >= 1 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 960,
+            top: 896,
+            transform: "translate(-50%, -50%)",
+            fontFamily: FONT_LOCAL,
+            fontSize: 42,
+            fontWeight: 800,
+            lineHeight: 1.05,
+            color: AMBER,
+            backgroundColor: "rgba(250, 243, 228, 0.97)",
+            border: `2.5px solid ${AMBER}`,
+            borderRadius: 10,
+            padding: "4px 24px",
+            boxShadow: "0 4px 12px rgba(24, 16, 8, 0.24)",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span data-counter="reg-gap">{gapShown}</span>
+          <span>{"\u00A0"}fewer in every{"\u00A0"}</span>
+          <span data-fixed-number="grid total of 100 students">100</span>
+        </div>
+      ) : null}
+      <Tag x={960} y={976} op={ramp(frame, 6, 12)} size={38} padX={22} padY={4} lineHeight={1.05}>
+        Different students, two forms
+      </Tag>
+    </Stage>
+  );
+};
+
+const FONT_LOCAL = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+
+// ===========================================================================
+// s08: Back at desk.jpg — EXCEPT on band, broken amber lines start by ~72.5s, "Peer pressure"
+// ===========================================================================
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fThink = at("researchers think");
+  const fExtra = at("extra schoolwork");
+  const fPull = at("pull to fit in");
+  const fPeer = at("peer pressure");
+
+  // Continuous slow push-in from frame 0 (70.0s) through end of scene — eliminates 70.0-74.1s still stretch
+  const c = camMix(cam(1.12, 900, 585), cam(1.06, 955, 530), ease(frame, 0, durationInFrames));
+  const outlineDraw = Math.max(0.45, ease(frame, fThink - 14, 30));
+  // Softly brighten EXCEPT on "Why?" (frame 0..34)
+  const exceptBright = Math.sin(clamp(frame / 36) * Math.PI);
+  // Start drawing dashed amber sightlines out by 72.5s (~local frame 74)
+  const sightStart = 72;
+  const sightGrow = ease(frame, sightStart, 54);
+  const boxFocus = ease(frame, fExtra - 4, 16) * (1 - 0.5 * ease(frame, fPull, 16));
+  // Lift background focus/brightness toward classmates starting around 71.8s (~local frame 53)
+  const roomBright = lerp(0.92, 1.07, ease(frame, 53, 48));
+
+  return (
+    <Stage>
+      <World c={c}>
+        <Pic name="desk.jpg" style={{ filter: `brightness(${roomBright})` }} />
+        <DeskFormOverlay
+          outlineMode="amber"
+          outlineDraw={outlineDraw}
+          outlineColorBlend={1}
+          wordMode="except"
+          wordOp={1}
+          wordFlip={1}
+          wordBright={exceptBright}
+          boxGlow={boxFocus}
+          boxColor={AMBER}
+        />
+        <SightLines from={DESK_BOX_TOP_CENTER} grow={sightGrow} op={ramp(frame, sightStart, 10)} width={3} halo={false} />
+      </World>
+      <Tag x={1285} y={118} op={ramp(frame, fPeer - 6, 6)} size={54} padX={34} padY={14} underlineColor={AMBER}>
+        Peer pressure
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s09: Honors classes (room2.jpg) — two grids of ROUND spaces (92 teal, 93 amber)
+// ===========================================================================
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const fFall = at("honors signups");
+  const fAlmost = at("Almost");
+  const f92 = at("92");
+  const f93 = at("93");
+  const f93End = at("93", { end: true });
+
+  // Both honors grids fill together, tick for tick at the same rate (1 tick/frame),
+  // finishing well before "Almost the same" (~0.97 s of rest: f135 vs f164).
+  const fillStart = Math.max(12, fAlmost - COUNTS.honPublic - 29);
+  const fillStep = Math.max(0, frame - fillStart);
+  const leftCount = Math.min(COUNTS.honPrivate, fillStep);
+  const rightCount = Math.min(COUNTS.honPublic, fillStep);
+  const leftDone = leftCount === COUNTS.honPrivate;
+  const rightDone = rightCount === COUNTS.honPublic;
+  // Calm one-way emphasis sweep across each filled set as its number is spoken
+  const leftFocus = leftDone ? ease(frame, f92, 32) : 0;
+  const rightFocus = rightDone ? ease(frame, f93, 32) : 0;
+  const noDiffOp = rightDone ? ramp(frame, f93End, 12) : 0;
+
+  return (
+    <Stage>
+      <World c={cam(1.06, 960, 540)}>
+        <Pic name="room2.jpg" style={{ filter: "brightness(0.62) saturate(0.95)" }} />
+      </World>
+      <Tag x={960} y={86} op={ramp(frame, 0, 10)} size={48} padX={28} padY={6} lineHeight={1.05}>
+        Honors classes
+      </Tag>
+      <GridPanel
+        x={448}
+        y={GRID_TOP_Y}
+        width={GRID_W}
+        height={GRID_H}
+        shape="circle"
+        accent={TEAL}
+        countedName="hon-private"
+        filled={leftCount}
+        focusSweep={leftFocus}
+        bracketGlow={leftFocus}
+        headerPrefix="Private:"
+        hideCount={!leftDone}
+        headerOp={ramp(frame, fFall - 4, 12)}
+        panelOp={ramp(frame, 0, 12)}
+      />
+      <GridPanel
+        x={1472}
+        y={GRID_TOP_Y}
+        width={GRID_W}
+        height={GRID_H}
+        shape="circle"
+        accent={AMBER}
+        countedName="hon-public"
+        filled={rightCount}
+        focusSweep={rightFocus}
+        bracketGlow={rightFocus}
+        headerPrefix="Classmates may know:"
+        hideCount={!rightDone}
+        headerOp={ramp(frame, fFall - 4, 12)}
+        panelOp={ramp(frame, 0, 12)}
+      />
+      {/* Compact plain cream tag centered in the channel over the quiet floor gap beneath the boy's desk */}
+      <Tag x={960} y={780} op={noDiffOp} size={40} padX={18} padY={9} lineHeight={1.08}>
+        <div>No clear</div>
+        <div>difference</div>
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s10: hall.jpg — two doors, gentle slow push from 93.4s, "Students with both kinds" on "compare"
+// ===========================================================================
+const s10: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fCompare = at("compare");
+  const fSome = at("Some");
+  const fOthers = at("others");
+
+  const c = camMix(cam(1.06, 960, 540), cam(1.09, 960, 538), ease(frame, 0, durationInFrames));
+  const formRegOp = ramp(frame, fSome - 4, 12);
+  const formHonOp = ramp(frame, fOthers - 10, 12);
+
+  return (
+    <Stage>
+      <World c={c}>
+        <Pic name="hall.jpg" />
+        <HallBlankForm x={HALL_LEFT_X} y={388} op={formRegOp} />
+        <HallBlankForm x={HALL_RIGHT_X} y={388} op={formHonOp} />
+      </World>
+      {/* Door headings sit cleanly on the huge quiet cream wall above each door */}
+      <Tag x={HALL_LEFT_X} y={96} op={ramp(frame, 0, 26)} size={46} bare>
+        Regular class
+      </Tag>
+      <Tag x={HALL_RIGHT_X} y={96} op={ramp(frame, 0, 26)} size={46} bare>
+        Honors class
+      </Tag>
+      {/* Centered on the plain wall between the doors; enters on "So compare" (~96.0s) */}
+      <Tag x={960} y={535} op={ramp(frame, fCompare - 8, 14)} size={44} padX={18} padY={12}>
+        <div>Students with</div>
+        <div>both kinds</div>
+        <div>of class</div>
+      </Tag>
+      {/* Quiet hallway floor beneath each open doorway (clear of shoes!) */}
+      <Tag x={HALL_LEFT_X} y={962} op={formRegOp} size={44} padX={22} padY={9}>
+        Some asked here
+      </Tag>
+      <Tag x={HALL_RIGHT_X} y={962} op={formHonOp} size={44} padX={22} padY={9}>
+        Others asked here
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s11: hall.jpg — teal baselines above windows (y=285), crisp down arrow (regular), fading up arrow (honors)
+// ===========================================================================
+const s11: React.FC = () => {
+  const { frame, at } = useScene();
+  const fFewer = at("fewer");
+  const fRegRoom = at("regular rooms");
+  const fMore = at("more may");
+  const fSimilar = at("Similar students");
+  const fPerhaps = at("Perhaps");
+
+  const leaveOld = 1 - ramp(frame, 0, 10);
+  const baseGrow = ease(frame, 8, 22);
+  const downGrow = ease(frame, fFewer - 4, 24);
+  const upGrow = ease(frame, fMore - 4, 28);
+  const leanGrow = ease(frame, fPerhaps - 4, 42);
+
+  return (
+    <Stage>
+      <World c={cam(1.06, 960, 540)}>
+        <Pic name="hall.jpg" />
+        {/* Previous scene elements exit softly over 10 frames */}
+        <HallBlankForm x={HALL_LEFT_X} y={388} op={leaveOld} />
+        <HallBlankForm x={HALL_RIGHT_X} y={388} op={leaveOld} />
+        <HallArrows baseGrow={baseGrow} downGrow={downGrow} upGrow={upGrow} leanGrow={leanGrow} />
+      </World>
+      <Tag x={HALL_LEFT_X} y={96} size={46} bare>
+        Regular class
+      </Tag>
+      <Tag x={HALL_RIGHT_X} y={96} size={46} bare>
+        Honors class
+      </Tag>
+      {/* Keep Private sign-ups clearly visible inline with the teal baselines through at least 115.6s */}
+      <Tag
+        x={960}
+        y={285}
+        op={ramp(frame, 12, 10) * (1 - ramp(frame, fPerhaps + 20, 12))}
+        size={38}
+        color={TEAL}
+        borderColor={TEAL}
+        padX={16}
+        padY={8}
+      >
+        <div>Private</div>
+        <div>sign-ups</div>
+      </Tag>
+      <Tag
+        x={960}
+        y={465}
+        op={ramp(frame, fFewer + 4, 10) * (1 - ramp(frame, fSimilar - 14, 10))}
+        size={38}
+        color={AMBER}
+        borderColor={AMBER}
+        padX={16}
+        padY={8}
+      >
+        <div>Classmates</div>
+        <div>may know</div>
+      </Tag>
+      <Tag x={HALL_LEFT_X} y={958} op={ramp(frame, fRegRoom - 4, 12)} size={38} padX={16} padY={8}>
+        <div>Regular room:</div>
+        <div>fewer signed</div>
+      </Tag>
+      <Tag x={HALL_RIGHT_X} y={958} op={ramp(frame, fMore - 4, 12)} size={38} padX={16} padY={8}>
+        <div>Honors room:</div>
+        <div>maybe more signed up</div>
+      </Tag>
+      <Tag x={960} y={640} op={ramp(frame, fSimilar - 4, 12)} size={40} padX={18} padY={10} borderColor={AMBER}>
+        <div>Same word:</div>
+        <div style={{ color: AMBER, fontWeight: 800 }}>EXCEPT</div>
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s12: folder.jpg — hands/papers/folder stay still; soft light shift on "never revealed"
+// ===========================================================================
+const s12: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fFour = at("four high");
+  const fNever = at("never revealed");
+  const fChance = at("chance that classmates");
+
+  // Slow push from 1.06 -> 1.15 toward the blank face-down stack, easing closer on "The chance that classmates"
+  const cMid = camMix(cam(1.06, 960, 540), cam(1.10, 870, 570), ease(frame, 0, fChance));
+  const c = camMix(cMid, cam(1.15, 790, 595), ease(frame, fChance, durationInFrames - fChance));
+  const softLight = lerp(1.0, 0.84, ease(frame, fNever - 6, 26));
+
+  return (
+    <Stage>
+      <World c={c}>
+        <Pic name="folder.jpg" style={{ filter: `brightness(${softLight})` }} />
+      </World>
+      <Tag x={1080} y={128} op={ramp(frame, fFour - 4, 12) * (1 - ramp(frame, fNever - 14, 10))} size={46} padX={24} padY={10}>
+        Four high schools
+      </Tag>
+      <Tag x={1080} y={128} op={ramp(frame, fNever - 2, 12)} size={46} padX={26} padY={12}>
+        No answers were revealed
+      </Tag>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s13: desk.jpg -> 0.6s cross-fade to desk_look.jpg at 130.2s, slow upward pan 130.8-133.2s, exact 4-corner box
+// ===========================================================================
+const s13: React.FC = () => {
+  const { frame, at } = useScene();
+  const fWho = at("who can");
+  const fExpect = at("what they expect");
+
+  // Smooth 0.6s (18-frame) cross-fade starting at 130.2s (local frame 11)
+  const xfade = ease(frame, 11, 18);
+  const inBlend = xfade > 0.01 && xfade < 0.99;
+  const settled = xfade >= 0.99;
+
+  // Slowly push in and lift the view upward toward the classmates (scale 1.06 -> 1.10, keeping box & EXCEPT well inside safe margins) across 130.8-133.2s (frames 29..101)
+  const c = camMix(cam(1.06, 960, 558), cam(1.1, 960, 578), ease(frame, 29, 72));
+  const sightGrow = settled ? ease(frame, 32, 38) : 0;
+
+  return (
+    <Stage>
+      <Layer op={1 - xfade}>
+        <World c={c}>
+          <Pic name="desk.jpg" />
+          {/* Hide EXCEPT pill during cross-fade blend so nothing ghosts */}
+          <DeskFormOverlay
+            outlineMode="amber"
+            outlineDraw={inBlend ? 0 : 0.9}
+            outlineColorBlend={1}
+            wordMode={inBlend ? "none" : "except"}
+            wordOp={inBlend ? 0 : 1}
+            wordFlip={1}
+          />
+        </World>
+      </Layer>
+      <Layer op={xfade}>
+        <World c={c}>
+          <Pic name="desk_look.jpg" />
+          {/* Dashed amber lines fan subtly from top-center edge of corrected checkbox onto open desk surface (stop short of chair backs/jeans/sleeves) */}
+          <SightLines
+            from={DESK_LOOK_BOX_TOP_CENTER}
+            grow={sightGrow}
+            op={settled ? 0.7 * ramp(frame, 32, 10) : 0}
+            width={2.8}
+            halo={false}
+            targets={DESK_LOOK_SIGHT_TARGETS}
+          />
+          {/* Exact 4-corner polygon stroke snapped strictly to painted desk_look.jpg checkbox (zero double border) */}
+          <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}>
+            <polygon
+              points={DESK_LOOK_BOX_PTS.map((p) => `${p[0]},${p[1]}`).join(" ")}
+              fill="none"
+              stroke={AMBER}
+              strokeWidth={4}
+              strokeLinejoin="round"
+              opacity={0.85}
+            />
+            {settled ? (
+              <g opacity={ramp(frame, 29, 10)} transform="translate(760, 962) rotate(-2.5)">
+                <rect
+                  x={-118}
+                  y={-31}
+                  width={236}
+                  height={62}
+                  rx={9}
+                  fill={CREAM}
+                  fillOpacity={0.96}
+                  stroke={AMBER}
+                  strokeWidth={3.5}
+                />
+                <text
+                  x={0}
+                  y={14}
+                  textAnchor="middle"
+                  fontFamily={FONT}
+                  fontSize={40}
+                  fontWeight={800}
+                  letterSpacing="0.04em"
+                  fill={AMBER}
+                >
+                  EXCEPT
+                </text>
+              </g>
+            ) : null}
+          </svg>
+        </World>
+      </Layer>
+      <Tag x={925} y={104} op={ramp(frame, fWho - 2, 12)} size={40} padX={18} padY={8} borderColor={AMBER}>
+        Who can see?
+      </Tag>
+      <Tag x={1335} y={104} op={ramp(frame, fExpect - 2, 12)} size={40} padX={18} padY={8}>
+        What do they expect?
+      </Tag>
+    </Stage>
+  );
+};
+
+// Keep DESK_BOX imported for clean reference sanity
+void DESK_BOX;
+
+// ===========================================================================
+// End card: shared STEMhop BrandEnd
+// ===========================================================================
+const s14_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07_move,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12,
+  s13,
+  s14_end_card,
+};

@@ -1,0 +1,537 @@
+---
+/**
+ * WhichWorld — detective interactive on the London civil-service health gradient.
+ * Students visit offices of three hidden types: J (job makes people ill),
+ * H (ill people promoted less), and B (both), and choose which ten-year study to run
+ * to tell them apart. Self-contained vanilla-TS Astro island. Original.
+ */
+import AnswerFirst from './AnswerFirst.astro';
+const uid = Math.random().toString(36).slice(2, 8);
+const studyName = `whw-study-${uid}`;
+const guessName = `whw-guess-${uid}`;
+const guessNoteId = `whw-gnote-${uid}`;
+---
+
+<figure class="whw card" data-whw>
+  <figcaption class="whw-head">
+    Which office are you in?
+    <span class="whw-chip">⚙ original · interactive</span>
+  </figcaption>
+
+  <AnswerFirst
+    name={`whw-${uid}`}
+    question="In one office, low-ranked work makes people ill. In another, people who are often ill get promoted less. You follow everybody in both offices for ten years and compare clerks with managers. What do you see?"
+    choices={[
+      {
+        text: 'A gap in the first office, none in the second.',
+        why: 'There is a gap in the second one too. People who are ill stay clerks, so the clerks are ill more often, though the work did nothing.',
+      },
+      {
+        text: 'The same kind of gap in both.',
+        why: "Clerks are ill more often in both offices, for opposite reasons. This comparison can't tell you which office you are in.",
+        ok: true,
+      },
+      {
+        text: 'A gap that grows in the first, and one that shrinks in the second.',
+        why: 'In these two offices the gap looks alike in both. You need a different comparison.',
+      },
+    ]}
+  >
+    <div class="whw-top">
+      <p class="whw-intro">You are in an office. Nobody tells you which kind.</p>
+      <span class="whw-visited" data-w-visited>Offices visited: 1</span>
+    </div>
+
+    <fieldset class="whw-fieldset">
+      <legend>Follow for ten years</legend>
+      <div class="whw-radios">
+        <label class="whw-radio">
+          <input type="radio" name={studyName} value="everybody" checked data-w-study />
+          <span>Everybody, clerks against managers</span>
+          <em class="whw-tag" data-w-tag="everybody"></em>
+        </label>
+        <label class="whw-radio">
+          <input type="radio" name={studyName} value="sameHealth" data-w-study />
+          <span>People of equal health in different jobs</span>
+          <em class="whw-tag" data-w-tag="sameHealth"></em>
+        </label>
+        <label class="whw-radio">
+          <input type="radio" name={studyName} value="sameJob" data-w-study />
+          <span>People in the same job with different health</span>
+          <em class="whw-tag" data-w-tag="sameJob"></em>
+        </label>
+      </div>
+    </fieldset>
+
+    <div class="whw-actions">
+      <button type="button" class="whw-btn whw-btn-primary" data-w-run>Run ten years</button>
+      <button type="button" class="whw-btn" data-w-next>Go to another office</button>
+    </div>
+
+    <svg
+      class="whw-svg"
+      viewBox="0 0 340 218"
+      role="img"
+      aria-label="Ten-year line chart waiting for you to run a study"
+      data-w-svg
+    ></svg>
+
+    <fieldset class="whw-fieldset" data-w-guess-box>
+      <legend>This office is one where</legend>
+      <div class="whw-radios">
+        <label class="whw-radio">
+          <input type="radio" name={guessName} value="J" disabled data-w-guess />
+          <span>The work makes people ill</span>
+        </label>
+        <label class="whw-radio">
+          <input type="radio" name={guessName} value="H" disabled data-w-guess />
+          <span>Ill people are promoted less</span>
+        </label>
+        <label class="whw-radio">
+          <input type="radio" name={guessName} value="B" disabled data-w-guess />
+          <span>Both</span>
+        </label>
+      </div>
+      <p class="whw-note" id={guessNoteId} data-w-note>Run at least one study above to turn these on.</p>
+    </fieldset>
+
+    <p class="whw-status" data-w-status role="status"></p>
+
+    <p class="whw-assume">In this sketch: the offices and rates are made up. In a real office people can't be matched this neatly, and childhood matters too.</p>
+  </AnswerFirst>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+  const GRID = '#e4e4ea';
+
+  type OfficeKind = 'J' | 'H' | 'B';
+  type StudyKind = 'everybody' | 'sameHealth' | 'sameJob';
+
+  const ORDER: OfficeKind[] = ['J', 'B', 'H', 'B', 'J', 'H'];
+  const RATE_OFFSETS = [0, 0.001, -0.001, 0.0015, -0.0005, 0.0005];
+  const EV_OFFSETS = [0, 1, -1, 0.5, -0.5, 1];
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+
+  function svgText(parent: SVGElement, text: string, attrs: Record<string, string | number>): void {
+    const t = el('text', { 'font-size': 12.5, fill: INK, ...attrs });
+    t.textContent = text;
+    parent.appendChild(t);
+  }
+
+  function simCurve(x0: number, r: number): number[] {
+    const pts = [x0];
+    let x = x0;
+    for (let y = 1; y <= 10; y++) {
+      x += (100 - x) * r;
+      pts.push(x);
+    }
+    return pts;
+  }
+
+  function lineCurve(start: number, end: number): number[] {
+    const pts: number[] = [];
+    for (let y = 0; y <= 10; y++) {
+      pts.push(start + ((end - start) * y) / 10);
+    }
+    return pts;
+  }
+
+  interface SeriesData {
+    aLabel: string;
+    bLabel: string;
+    aPts: number[];
+    bPts: number[];
+    yAxis: string;
+    yMax: number;
+  }
+
+  function getStudyData(kind: OfficeKind, officeIdx: number, study: StudyKind): SeriesData {
+    const dr = RATE_OFFSETS[officeIdx % RATE_OFFSETS.length];
+    const de = EV_OFFSETS[officeIdx % EV_OFFSETS.length];
+
+    if (study === 'everybody') {
+      return {
+        aLabel: 'Clerks',
+        bLabel: 'Managers',
+        aPts: lineCurve(20 + de, 30 + de),
+        bPts: lineCurve(10 + de, 15 + de),
+        yAxis: 'ill, percent',
+        yMax: 40,
+      };
+    }
+
+    if (study === 'sameHealth') {
+      const rClerk = (kind === 'H' ? 0.015 : 0.030) + dr;
+      const rMgr = (kind === 'H' ? 0.015 : 0.010) + dr;
+      return {
+        aLabel: 'Clerks',
+        bLabel: 'Managers',
+        aPts: simCurve(10, rClerk),
+        bPts: simCurve(10, rMgr),
+        yAxis: 'ill, percent',
+        yMax: 40,
+      };
+    }
+
+    const rIll = (kind === 'J' ? 0.040 : 0.020) + dr;
+    const rWell = (kind === 'J' ? 0.040 : 0.060) + dr;
+    return {
+      aLabel: 'Often ill',
+      bLabel: 'Well',
+      aPts: simCurve(0, rIll),
+      bPts: simCurve(0, rWell),
+      yAxis: 'promoted so far, percent',
+      yMax: 50,
+    };
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-whw]').forEach((root) => {
+    const svg = root.querySelector<SVGSVGElement>('[data-w-svg]');
+    const visitedEl = root.querySelector<HTMLElement>('[data-w-visited]');
+    const runBtn = root.querySelector<HTMLButtonElement>('[data-w-run]');
+    const nextBtn = root.querySelector<HTMLButtonElement>('[data-w-next]');
+    const noteEl = root.querySelector<HTMLElement>('[data-w-note]');
+    const statusEl = root.querySelector<HTMLElement>('[data-w-status]');
+    const studyRadios = Array.from(root.querySelectorAll<HTMLInputElement>('[data-w-study]'));
+    const guessRadios = Array.from(root.querySelectorAll<HTMLInputElement>('[data-w-guess]'));
+    const tagEls: Record<StudyKind, HTMLElement | null> = {
+      everybody: root.querySelector<HTMLElement>('[data-w-tag="everybody"]'),
+      sameHealth: root.querySelector<HTMLElement>('[data-w-tag="sameHealth"]'),
+      sameJob: root.querySelector<HTMLElement>('[data-w-tag="sameJob"]'),
+    };
+    if (!svg || !visitedEl || !runBtn || !nextBtn || !noteEl || !statusEl || studyRadios.length === 0 || guessRadios.length === 0) return;
+
+    let officeIdx = 0;
+    let ran = new Set<StudyKind>();
+    let shownStudy: StudyKind | null = null;
+    let currentGuess: OfficeKind | null = null;
+    let animFrame = 0;
+
+    const officeKind = (): OfficeKind => ORDER[officeIdx % ORDER.length];
+    const selectedStudy = (): StudyKind => {
+      const c = studyRadios.find((r) => r.checked);
+      return (c ? c.value : 'everybody') as StudyKind;
+    };
+
+    const reduceMotion = (): boolean => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function updateTags(): void {
+      (['everybody', 'sameHealth', 'sameJob'] as StudyKind[]).forEach((st) => {
+        const elTag = tagEls[st];
+        if (elTag) elTag.textContent = ran.has(st) ? '✓ run' : '';
+      });
+    }
+
+    function drawChart(study: StudyKind | null, progress: number): void {
+      const s = svg!;
+      s.replaceChildren();
+      s.appendChild(el('rect', { x: 0, y: 0, width: 340, height: 218, fill: '#ffffff' }));
+
+      if (!study) {
+        svgText(s, 'Choose a study and press', { x: 170, y: 102, 'text-anchor': 'middle', fill: GRAY });
+        svgText(s, 'Run ten years.', { x: 170, y: 122, 'text-anchor': 'middle', fill: INK, 'font-weight': 700 });
+        s.setAttribute('aria-label', 'Ten-year line chart waiting for you to run a study');
+        return;
+      }
+
+      const data = getStudyData(officeKind(), officeIdx, study);
+      const X0 = 42;
+      const X1 = 304;
+      const Y0 = 44;
+      const Y1 = 178;
+      const sx = (yr: number): number => X0 + (yr / 10) * (X1 - X0);
+      const sy = (val: number): number => Y1 - (val / data.yMax) * (Y1 - Y0);
+
+      // Legend row
+      s.appendChild(el('line', { x1: 12, y1: 14, x2: 32, y2: 14, stroke: ORANGE, 'stroke-width': 3 }));
+      svgText(s, data.aLabel, { x: 37, y: 18, fill: ORANGE, 'font-weight': 700 });
+
+      s.appendChild(el('line', { x1: 124, y1: 14, x2: 144, y2: 14, stroke: TEAL, 'stroke-width': 2.6, 'stroke-dasharray': '5 3' }));
+      svgText(s, data.bLabel, { x: 149, y: 18, fill: TEAL, 'font-weight': 700 });
+
+      // Y-axis label at top-left
+      svgText(s, data.yAxis, { x: 12, y: 36, fill: GRAY });
+
+      // Horizontal grid lines and ticks
+      const step = 10;
+      for (let v = 0; v <= data.yMax; v += step) {
+        const yy = sy(v);
+        if (v > 0) {
+          s.appendChild(el('line', { x1: X0, y1: yy, x2: X1, y2: yy, stroke: GRID, 'stroke-width': 1 }));
+        }
+        svgText(s, String(v), { x: X0 - 6, y: yy + 4.5, 'text-anchor': 'end', fill: INK });
+      }
+
+      // Axes
+      s.appendChild(el('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: INK, 'stroke-width': 1.2 }));
+      s.appendChild(el('line', { x1: X0, y1: Y1, x2: X1, y2: Y1, stroke: INK, 'stroke-width': 1.2 }));
+
+      // Year ticks
+      for (const yr of [0, 5, 10]) {
+        const xx = sx(yr);
+        s.appendChild(el('line', { x1: xx, y1: Y1, x2: xx, y2: Y1 + 5, stroke: INK, 'stroke-width': 1.2 }));
+        svgText(s, String(yr), { x: xx, y: Y1 + 19, 'text-anchor': 'middle', fill: INK });
+      }
+      svgText(s, 'Years followed', { x: (X0 + X1) / 2, y: 211, 'text-anchor': 'middle', fill: GRAY });
+
+      // Build clipped/interpolated path up to progress (0..10 years)
+      const maxYr = progress * 10;
+      function buildPath(pts: number[]): { d: string; endX: number; endY: number; endVal: number } {
+        const fullIdx = Math.floor(maxYr);
+        const frac = maxYr - fullIdx;
+        let d = `M${sx(0).toFixed(1)} ${sy(pts[0]).toFixed(1)}`;
+        for (let i = 1; i <= fullIdx && i <= 10; i++) {
+          d += ` L${sx(i).toFixed(1)} ${sy(pts[i]).toFixed(1)}`;
+        }
+        let endVal = pts[Math.min(10, fullIdx)];
+        let endYr = Math.min(10, fullIdx);
+        if (fullIdx < 10 && frac > 0) {
+          endVal = pts[fullIdx] + (pts[fullIdx + 1] - pts[fullIdx]) * frac;
+          endYr = fullIdx + frac;
+          d += ` L${sx(endYr).toFixed(1)} ${sy(endVal).toFixed(1)}`;
+        }
+        return { d, endX: sx(endYr), endY: sy(endVal), endVal };
+      }
+
+      const pA = buildPath(data.aPts);
+      const pB = buildPath(data.bPts);
+
+      // Line A (solid orange) and Line B (dashed teal so equal lines remain visibly distinct)
+      s.appendChild(el('path', { d: pA.d, fill: 'none', stroke: ORANGE, 'stroke-width': 2.8 }));
+      s.appendChild(el('path', { d: pB.d, fill: 'none', stroke: TEAL, 'stroke-width': 2.6, 'stroke-dasharray': '6 4' }));
+
+      s.appendChild(el('circle', { cx: pA.endX, cy: pA.endY, r: 4, fill: ORANGE }));
+      s.appendChild(el('circle', { cx: pB.endX, cy: pB.endY, r: 3.5, fill: TEAL }));
+
+      if (progress >= 0.999) {
+        const aEnd = Math.round(data.aPts[10]);
+        const bEnd = Math.round(data.bPts[10]);
+        if (Math.abs(aEnd - bEnd) === 0) {
+          svgText(s, `${aEnd}%`, { x: X1 + 6, y: sy(data.aPts[10]) + 4, fill: INK, 'font-weight': 700 });
+        } else {
+          let yA = sy(data.aPts[10]) + 4;
+          let yB = sy(data.bPts[10]) + 4;
+          if (Math.abs(yA - yB) < 15) {
+            if (yA < yB) { yA -= 5; yB += 5; } else { yA += 5; yB -= 5; }
+          }
+          svgText(s, `${aEnd}%`, { x: X1 + 6, y: yA, fill: ORANGE, 'font-weight': 700 });
+          svgText(s, `${bEnd}%`, { x: X1 + 6, y: yB, fill: TEAL, 'font-weight': 700 });
+        }
+      }
+
+      const studyLabel =
+        study === 'everybody'
+          ? 'Everybody, clerks against managers'
+          : study === 'sameHealth'
+          ? 'People of equal health in different jobs'
+          : 'People in the same job with different health';
+      s.setAttribute(
+        'aria-label',
+        `${studyLabel}. Over ten years, ${data.aLabel} move from ${Math.round(data.aPts[0])} to ${Math.round(data.aPts[10])} ${data.yAxis}; ${data.bLabel} move from ${Math.round(data.bPts[0])} to ${Math.round(data.bPts[10])} ${data.yAxis}.`
+      );
+    }
+
+    function updateStatus(): void {
+      const kind = officeKind();
+      const hasSH = ran.has('sameHealth');
+      const hasSJ = ran.has('sameJob');
+      const hasAny = ran.size > 0;
+
+      guessRadios.forEach((r) => { r.disabled = !hasAny; });
+      noteEl!.textContent = hasAny ? '' : 'Run at least one study above to turn these on.';
+
+      if (!currentGuess) {
+        if (!hasAny) {
+          statusEl!.textContent = 'Run a ten-year study to see what happens in this office.';
+        } else if (shownStudy === 'everybody') {
+          statusEl!.textContent = 'Clerks are ill more often than managers. That graph looks the same in every office.';
+        } else if (shownStudy === 'sameHealth') {
+          const d = getStudyData(kind, officeIdx, 'sameHealth');
+          const gap = Math.round(d.aPts[10]) - Math.round(d.bPts[10]);
+          statusEl!.textContent =
+            gap > 0
+              ? `Equal health at the start, yet after ten years ${Math.round(d.aPts[10])}% of clerks are ill and ${Math.round(d.bPts[10])}% of managers.`
+              : `Equal health at the start, and after ten years both groups are at ${Math.round(d.aPts[10])}%.`;
+        } else if (shownStudy === 'sameJob') {
+          const d = getStudyData(kind, officeIdx, 'sameJob');
+          const gap = Math.round(d.bPts[10]) - Math.round(d.aPts[10]);
+          statusEl!.textContent =
+            gap > 0
+              ? `Same job at the start, yet ${Math.round(d.aPts[10])}% of often-ill clerks were promoted and ${Math.round(d.bPts[10])}% of well clerks. Health affected promotion here.`
+              : `Same job at the start, and both groups were promoted at ${Math.round(d.aPts[10])}%. Illness did not hold people back here.`;
+        }
+        return;
+      }
+
+      // If only everybody was run
+      if (!hasSH && !hasSJ) {
+        statusEl!.textContent = 'That graph looks the same in every office. Run the equal-health or same-job study to check your guess.';
+        return;
+      }
+
+      if (currentGuess === kind) {
+        if (hasSH && hasSJ) {
+          if (kind === 'J') {
+            statusEl!.textContent = 'Right. The work makes people ill, and illness did not change promotions here.';
+          } else if (kind === 'H') {
+            statusEl!.textContent = 'Right. Ill people are promoted less, and the work did not create a gap here.';
+          } else {
+            statusEl!.textContent = 'Both at once. The two teams in London may be looking at an office like this one. Nobody has settled it.';
+          }
+        } else if (hasSH && !hasSJ) {
+          if (kind === 'H') {
+            statusEl!.textContent = "Right, by ruling out the others: people of equal health stayed equal, so the work did nothing. Run the same-job study to watch illness hold people back.";
+          } else {
+            statusEl!.textContent = "Right, but one study can't show it yet: you have shown that the work makes people ill. Run the same-job study to see whether illness also holds people back.";
+          }
+        } else {
+          if (kind === 'J') {
+            statusEl!.textContent = "Right, by ruling out the others: ill and well clerks were promoted alike, so illness held nobody back. Run the equal-health study to watch the work make people ill.";
+          } else {
+            statusEl!.textContent = "Right, but one study can't show it yet: you have shown that illness holds people back. Run the equal-health study to see whether the work also makes people ill.";
+          }
+        }
+        return;
+      }
+
+      // Wrong guess: point to the study that rules it out (or suggest running it)
+      if (currentGuess === 'J') {
+        if (kind === 'H' && hasSH) {
+          statusEl!.textContent = 'Not this one. In the equal-health study, clerks and managers stayed tied. The work did not create a gap.';
+        } else if (hasSJ) {
+          statusEl!.textContent = 'Not this one. In the same-job study, well clerks were promoted far more often than ill ones, so illness holds people back here.';
+        } else {
+          statusEl!.textContent = 'Not settled yet. Run the other study to test whether illness also changes promotions.';
+        }
+      } else if (currentGuess === 'H') {
+        if (kind === 'J' && hasSJ) {
+          statusEl!.textContent = 'Not this one. In the same-job study, ill and well clerks were promoted at the same rate.';
+        } else if (hasSH) {
+          statusEl!.textContent = 'Not this one. In the equal-health study, clerks fell behind managers in health, so the job makes people ill here.';
+        } else {
+          statusEl!.textContent = 'Not settled yet. Run the other study to test whether the job also makes people ill.';
+        }
+      } else {
+        // Guessed B (both)
+        if (kind === 'J' && hasSJ) {
+          statusEl!.textContent = 'Not both. In the same-job study, ill and well clerks were promoted at the same rate.';
+        } else if (kind === 'H' && hasSH) {
+          statusEl!.textContent = 'Not both. In the equal-health study, clerks and managers ended at the same rate of illness.';
+        } else {
+          statusEl!.textContent = 'Not settled yet. One study showed one effect; run the other study to see whether the second one happens too.';
+        }
+      }
+    }
+
+    function runStudy(study: StudyKind, animate: boolean): void {
+      if (animFrame) cancelAnimationFrame(animFrame);
+      ran.add(study);
+      shownStudy = study;
+      updateTags();
+      updateStatus();
+
+      if (!animate || reduceMotion()) {
+        drawChart(study, 1);
+        return;
+      }
+
+      const start = performance.now();
+      const duration = 360;
+      const tick = (now: number): void => {
+        const t = Math.min(1, (now - start) / duration);
+        drawChart(study, t);
+        if (t < 1) animFrame = requestAnimationFrame(tick);
+        else animFrame = 0;
+      };
+      animFrame = requestAnimationFrame(tick);
+    }
+
+    runBtn.addEventListener('click', () => {
+      runStudy(selectedStudy(), true);
+    });
+
+    studyRadios.forEach((r) => {
+      r.addEventListener('change', () => {
+        const st = selectedStudy();
+        runBtn.textContent = ran.has(st) ? 'Show ten years again' : 'Run ten years';
+        if (ran.has(st)) {
+          shownStudy = st;
+          drawChart(st, 1);
+          updateStatus();
+        }
+      });
+    });
+
+    guessRadios.forEach((r) => {
+      r.addEventListener('change', () => {
+        if (r.checked) {
+          currentGuess = r.value as OfficeKind;
+          updateStatus();
+        }
+      });
+    });
+
+    nextBtn.addEventListener('click', () => {
+      if (animFrame) {
+        cancelAnimationFrame(animFrame);
+        animFrame = 0;
+      }
+      officeIdx += 1;
+      ran = new Set<StudyKind>();
+      shownStudy = null;
+      currentGuess = null;
+      guessRadios.forEach((r) => { r.checked = false; });
+      studyRadios.forEach((r) => { r.checked = r.value === 'everybody'; });
+      runBtn.textContent = 'Run ten years';
+      visitedEl.textContent = `Offices visited: ${officeIdx + 1}`;
+      updateTags();
+      drawChart(null, 0);
+      updateStatus();
+    });
+
+    updateTags();
+    drawChart(null, 0);
+    updateStatus();
+  });
+</script>
+
+<style is:global>
+  .whw { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .whw-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
+  .whw-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .whw-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.35rem 0.75rem; margin-bottom: var(--ddp-space-2); }
+  .whw-intro { margin: 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); }
+  .whw-visited { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .whw-fieldset { border: 1px solid var(--ddp-color-line); border-radius: 6px; padding: var(--ddp-space-2) var(--ddp-space-3); margin: var(--ddp-space-2) 0 0; }
+  .whw-fieldset legend { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding: 0 0.25rem; }
+  .whw-radios { display: flex; flex-direction: column; gap: 0.2rem; margin-top: 0.2rem; }
+  .whw-radio { display: flex; align-items: center; gap: 0.45rem; min-height: 40px; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); cursor: pointer; }
+  .whw-radio input { accent-color: var(--ddp-color-accent); width: 18px; height: 18px; flex: 0 0 auto; }
+  .whw-radio input:disabled { opacity: 0.5; cursor: not-allowed; }
+  .whw-radio input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .whw-tag { margin-left: auto; font-style: normal; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); color: var(--ddp-color-verified); font-weight: 700; }
+  .whw-tag:empty { display: none; }
+  .whw-actions { display: flex; flex-wrap: wrap; gap: var(--ddp-space-2); margin: var(--ddp-space-2) 0; }
+  .whw-btn { flex: 1 1 140px; min-height: 44px; padding: 0.5rem 0.9rem; font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 8px; cursor: pointer; }
+  .whw-btn-primary { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .whw-btn:hover:not(:disabled) { border-color: var(--ddp-color-accent); }
+  .whw-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .whw-svg { display: block; width: 100%; max-width: 520px; margin: 0 auto; height: auto; background: #ffffff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .whw-note { margin: 0.2rem 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .whw-note:empty { display: none; }
+  .whw-status { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.5; }
+  .whw-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  @media (max-width: 440px) {
+    .whw-btn { flex: 1 1 100%; }
+  }
+</style>

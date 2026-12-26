@@ -69,4 +69,17 @@ export const SUBJECT_LOOKS = {
       after: 'in Biology.',
     },
   },
+  sociology: {
+    line: 'Groups, institutions and inequality, in high school and a first college course.',
+    colour: { light: '#65459a', dark: '#c9afff' },
+    glyph: '<circle cx="28" cy="13" r="5"/><circle cx="12" cy="41" r="5"/><circle cx="44" cy="41" r="5"/><path d="M25.4 17.4 14.6 36.6M30.6 17.4 41.4 36.6M17 41h22"/><circle cx="28" cy="31" r="3.2" fill="var(--subj-sociology)" stroke="none"/>',
+    depthNames: ['Middle school', 'High school', 'AP level', 'College'],
+    heroIdeas: ['conformity', 'intergroup-bias'],
+    sideHops: 'subject',
+    gaps: {
+      'college-core': 'Not built for sociology yet.',
+      'college-further': 'Not built for sociology yet.',
+      graduate: 'Not built for sociology yet.',
+    },
+  },
 };

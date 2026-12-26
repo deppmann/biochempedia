@@ -1,0 +1,2499 @@
+// ===== helpers.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+// ============================================================================
+// Palette — one color, one meaning, first frame to last
+// ============================================================================
+export const PAL = {
+  // One gold coin = one coin of money (kept clearly distinct from Lee's mustard jacket)
+  coinFill: "#F2C438",
+  coinHighlight: "#FFE680",
+  coinShade: "#C79214",
+  coinRim: "#3B2808",
+  // Empty cream ring = one coin the bill asks for
+  ringStroke: "#FFF7E2",
+  ringRim: "#3D2B16",
+  // Neutral warm cream paper tag + dark ink
+  cream: "#F7F0E1",
+  creamBorder: "rgba(45, 34, 22, 0.28)",
+  ink: "#1E2226",
+  // Unnumbered 4px broken-line loan strip & repair outline
+  loanDash: "#2D241C",
+  loanDashBg: "#FFF7E6",
+  // Subtle highlight glow (never tinted over faces)
+  glow: "#FFE9A3",
+  glowStrong: "#F4C23A",
+  // Stage ground behind scaled plates
+  stageBg: "#26201A",
+} as const;
+
+export const FONT_FAMILY =
+  "-apple-system, BlinkMacSystemFont, 'Avenir Next', 'Segoe UI', sans-serif";
+
+// Safe layout bounds (5% margin + Hex corner keepout top-right 120x120)
+export const SAFE = {
+  minX: 96,
+  maxX: 1824,
+  minY: 54,
+  maxY: 1026,
+  hexX: 1790,
+  hexY: 120,
+} as const;
+
+// ============================================================================
+// Film-wide invented coin parameters (matching director's brief)
+// ============================================================================
+export const COIN_CFG = {
+  coinsIn: 10,
+  livingCosts: 9,
+  months: 8,
+  bill: 6,
+  /** Total unnumbered notches on Dana's loan strip. Chosen so after 8 paid notches, 7 remain (unnumbered, no exact fraction implied). */
+  loanNotchesTotal: 15,
+} as const;
+
+// ============================================================================
+// Timing helpers
+// ============================================================================
+export function smoothRamp(frame: number, startFrame: number, durationFrames = 14): number {
+  if (durationFrames <= 0) return frame >= startFrame ? 1 : 0;
+  return easeInOutCubic(clamp((frame - startFrame) / durationFrames));
+}
+
+export function outRamp(frame: number, startFrame: number, durationFrames = 12): number {
+  if (durationFrames <= 0) return frame >= startFrame ? 1 : 0;
+  return easeOutCubic(clamp((frame - startFrame) / durationFrames));
+}
+
+export function fadeWindow(
+  frame: number,
+  enterFrame: number,
+  exitFrame: number,
+  enterDur = 10,
+  exitDur = 10
+): number {
+  const a = outRamp(frame, enterFrame, enterDur);
+  const b = 1 - smoothRamp(frame, exitFrame, exitDur);
+  return clamp(a * b);
+}
+
+/** Assertion helper required so displayed counter numbers always match drawn objects (>= 0.5 opacity). */
+export function assertCount(name: string, shown: number, opacities: number[]): number {
+  const actual = opacities.filter((o) => o >= 0.5).length;
+  if (shown !== actual) {
+    throw new Error(`Counter mismatch for "${name}": shown=${shown}, drawn=${actual}`);
+  }
+  return actual;
+}
+
+export function countVisible(opacities: number[]): number {
+  return opacities.filter((o) => o >= 0.5).length;
+}
+
+// ============================================================================
+// Camera transform (zoom >= 1.06 enforced so rough paper edges NEVER show)
+// ============================================================================
+export interface Cam {
+  cx: number;
+  cy: number;
+  zoom: number;
+}
+
+export function clampCam(cam: Cam): Cam {
+  const zoom = Math.max(1.06, cam.zoom);
+  const halfW = 960 / zoom;
+  const halfH = 540 / zoom;
+  return {
+    cx: clamp(cam.cx, halfW, 1920 - halfW),
+    cy: clamp(cam.cy, halfH, 1080 - halfH),
+    zoom,
+  };
+}
+
+export function lerpCam(a: Cam, b: Cam, t: number): Cam {
+  const k = clamp(t);
+  return clampCam({
+    cx: lerp(a.cx, b.cx, k),
+    cy: lerp(a.cy, b.cy, k),
+    zoom: lerp(a.zoom, b.zoom, k),
+  });
+}
+
+export function toScreen(rawCam: Cam, ix: number, iy: number): { x: number; y: number } {
+  const c = clampCam(rawCam);
+  return {
+    x: 960 + (ix - c.cx) * c.zoom,
+    y: 540 + (iy - c.cy) * c.zoom,
+  };
+}
+
+export function plateTransform(rawCam: Cam): { tx: number; ty: number; scale: number } {
+  const c = clampCam(rawCam);
+  return {
+    tx: 960 - c.cx * c.zoom,
+    ty: 540 - c.cy * c.zoom,
+    scale: c.zoom,
+  };
+}
+
+export const CAM_DEFAULT: Cam = clampCam({ cx: 960, cy: 540, zoom: 1.06 });
+
+// ============================================================================
+// Measured image-space coordinates (1920 x 1080 plates)
+// ============================================================================
+export const COORDS = {
+  counter: {
+    danaFace: { x: 485, y: 420 },
+    leeFace: { x: 815, y: 395 },
+    mechanicFace: { x: 1475, y: 390 },
+    // Two identical repair slips lying on the wooden counter
+    slipLeft: { cx: 958, cy: 852, rx: 64, ry: 34, rot: -16 },
+    slipRight: { cx: 1072, cy: 874, rx: 72, ry: 36, rot: -12 },
+    // Left white van behind the open bay (Dana's) & right van (Lee's)
+    vanLeft: { cx: 1110, cy: 530, rx: 108, ry: 92 },
+    vanRight: { cx: 1286, cy: 528, rx: 114, ry: 96 },
+  },
+  street: {
+    leeVan: { cx: 545, cy: 645 },
+    parkedVanCrop: { x: 1118, y: 432, w: 362, h: 263 },
+    danaHead: { x: 1635, y: 485 },
+    danaFigure: { cx: 1646, cy: 685, rx: 98, ry: 266 },
+    busStopSign: { cx: 1805, cy: 395 },
+    busStopArea: { cx: 1650, cy: 625 },
+  },
+  kitchens: {
+    // Dana (left) and Lee (right) mirrored around x = 960
+    danaJar: { cx: 834, cy: 398, rx: 46, ry: 72 },
+    leeJar: { cx: 1086, cy: 398, rx: 46, ry: 72 },
+    // Unnumbered 4 px broken-line loan strip beside/on Dana's door (clears doorknob)
+    danaLoanStrip: { x: 158, y: 298, w: 42, h: 334 },
+    // Coin stop right beside the Van loan strip on Dana's door
+    danaDoorCoin: { x: 230, y: 334 },
+    // Dana's 10 table coins (2 rows of 5, clear of Dana's hand ending at x=515)
+    danaTableCoins: (() => {
+      const pts: { x: number; y: number }[] = [];
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 5; col++) {
+          pts.push({ x: 572 + col * 58, y: 846 + row * 56 });
+        }
+      }
+      return pts;
+    })(),
+    // Lee's 10 table coins (mirror of Dana's, clear of Lee's hand starting at x=1410)
+    leeTableCoins: (() => {
+      const pts: { x: number; y: number }[] = [];
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 5; col++) {
+          // Leftmost-bottom is index 9 (closest to wall, level with Dana's index 9)
+          pts.push({ x: 1348 - col * 58, y: 846 + row * 56 });
+        }
+      }
+      return pts;
+    })(),
+    // 6 bill rings on each table (2 rows of 3)
+    danaBillRings: (() => {
+      const pts: { x: number; y: number }[] = [];
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 3; col++) {
+          pts.push({ x: 616 + col * 72, y: 846 + row * 56 });
+        }
+      }
+      return pts;
+    })(),
+    // 6 unpaid repair rings placed on Dana's left table in s09 (clear of Dana's hand & "Own" tag)
+    danaRepairRingsS09: (() => {
+      const pts: { x: number; y: number }[] = [];
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 3; col++) {
+          pts.push({ x: 478 + col * 62, y: 878 + row * 54 });
+        }
+      }
+      return pts;
+    })(),
+    leeBillRings: (() => {
+      const pts: { x: number; y: number }[] = [];
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 3; col++) {
+          pts.push({ x: 1160 + col * 72, y: 846 + row * 56 });
+        }
+      }
+      return pts;
+    })(),
+    // Jar coin slots (2 columns x 4 rows, bottom to top)
+    danaJarSlots: [
+      { x: 814, y: 444 },
+      { x: 854, y: 444 },
+      { x: 814, y: 407 },
+      { x: 854, y: 407 },
+      { x: 814, y: 370 },
+      { x: 854, y: 370 },
+      { x: 814, y: 333 },
+      { x: 854, y: 333 },
+    ],
+    leeJarSlots: [
+      { x: 1066, y: 444 },
+      { x: 1106, y: 444 },
+      { x: 1066, y: 407 },
+      { x: 1106, y: 407 },
+      { x: 1066, y: 370 },
+      { x: 1106, y: 370 },
+      { x: 1066, y: 333 },
+      { x: 1106, y: 333 },
+    ],
+    // Cleanly cut-out painted white vans centered in each side's clear gap (identical size!)
+    danaVan: { cx: 772, cy: 626, w: 132, h: 96 },
+    leeVan: { cx: 1152, cy: 626, w: 132, h: 96 },
+    // Extra slot for Lee's 2 coins inside Lee's expanded Wealth ring in s09 (just below van)
+    leeWealthCoins: [
+      { x: 1126, y: 718 },
+      { x: 1178, y: 718 },
+    ],
+  },
+  patHouse: {
+    doorway: { cx: 142, cy: 525, w: 155, h: 520 },
+    jar: { cx: 960, cy: 392, rx: 56, ry: 82 },
+    gardenWindow: { cx: 1305, cy: 458 },
+    billRings: (() => {
+      const pts: { x: number; y: number }[] = [];
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 3; col++) {
+          pts.push({ x: 1085 + col * 86, y: 844 + row * 58 });
+        }
+      }
+      return pts;
+    })(),
+  },
+} as const;
+
+// ============================================================================
+// Full-bleed painted plate layer (Remotion <Img> only)
+// ============================================================================
+export const PlateLayer: React.FC<{
+  src: string | null;
+  cam: Cam;
+  opacity?: number;
+  evening?: number; // 0..1 gentle evening light shift (never gray over faces)
+}> = ({ src, cam, opacity = 1, evening = 0 }) => {
+  if (!src || opacity <= 0.001) return null;
+  const { tx, ty, scale } = plateTransform(cam);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+          transformOrigin: "0 0",
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            width: 1920,
+            height: 1080,
+            display: "block",
+            objectFit: "cover",
+          }}
+        />
+      </div>
+      {evening > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            // Soft dusk light gradient strongest near upper edges & outdoor bay, gentle on rooms
+            background:
+              "radial-gradient(ellipse 68% 60% at 62% 52%, rgba(28, 38, 72, 0.08) 0%, rgba(22, 30, 62, 0.42) 100%)",
+            mixBlendMode: "multiply",
+            opacity: evening,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// ============================================================================
+// World SVG wrapper — transforms in exact lockstep with PlateLayer
+// ============================================================================
+export const WorldSvg: React.FC<{
+  cam: Cam;
+  children?: React.ReactNode;
+}> = ({ cam, children }) => {
+  const { tx, ty, scale } = plateTransform(cam);
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", overflow: "visible" }}
+    >
+      <g transform={`translate(${tx} ${ty}) scale(${scale})`}>{children}</g>
+    </svg>
+  );
+};
+
+// ============================================================================
+// Screen-space Cream Paper Tag (46 px, dark ink, soft corners, outside camera)
+// ============================================================================
+export interface CreamTagProps {
+  children: React.ReactNode;
+  x: number; // center X (unless align="left" | "right")
+  y: number; // center Y
+  opacity?: number;
+  fontSize?: number;
+  align?: "center" | "left" | "right";
+  paddingX?: number;
+  paddingY?: number;
+  minWidth?: number;
+  fixedNumber?: string;
+  accentDot?: string;
+  shadow?: boolean;
+}
+
+export const CreamTag: React.FC<CreamTagProps> = ({
+  children,
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  align = "center",
+  paddingX = 22,
+  paddingY = 8,
+  minWidth,
+  fixedNumber,
+  accentDot,
+  shadow = true,
+}) => {
+  if (opacity <= 0.01) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        opacity,
+        backgroundColor: PAL.cream,
+        border: `2.5px solid ${PAL.creamBorder}`,
+        borderRadius: 12,
+        padding: `${paddingY}px ${paddingX}px`,
+        minWidth,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 12,
+        boxShadow: shadow ? "0 6px 18px rgba(24, 18, 12, 0.22)" : undefined,
+        pointerEvents: "none",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {accentDot ? (
+        <span
+          style={{
+            width: 18,
+            height: 18,
+            borderRadius: "50%",
+            backgroundColor: accentDot,
+            border: `2.5px solid ${PAL.coinRim}`,
+            flexShrink: 0,
+            display: "inline-block",
+          }}
+        />
+      ) : null}
+      <span
+        style={{
+          fontFamily: FONT_FAMILY,
+          fontSize,
+          fontWeight: 600,
+          lineHeight: 1.12,
+          color: PAL.ink,
+          letterSpacing: "-0.01em",
+        }}
+      >
+        {children}
+      </span>
+    </div>
+  );
+};
+
+// ============================================================================
+// Leader line in screen space (thin cream line with dark halo & anchor dot)
+// ============================================================================
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity?: number;
+}> = ({ x1, y1, x2, y2, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke="rgba(30, 24, 18, 0.5)"
+        strokeWidth={6}
+        strokeLinecap="round"
+      />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={PAL.cream}
+        strokeWidth={3}
+        strokeLinecap="round"
+      />
+      <circle cx={x2} cy={y2} r={7} fill={PAL.cream} stroke={PAL.ink} strokeWidth={2.5} />
+    </g>
+  );
+};
+
+// ============================================================================
+// Gold Coin — the ONE object followed through the whole film
+// ============================================================================
+export const GoldCoin: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  opacity?: number;
+  counted?: string;
+  highlight?: number;
+}> = ({ cx, cy, r = 22, opacity = 1, counted, highlight = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const gProps: React.SVGProps<SVGGElement> = { opacity };
+  if (counted) {
+    (gProps as Record<string, unknown>)["data-counted"] = counted;
+  }
+  return (
+    <g {...gProps}>
+      {highlight > 0.02 ? (
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r + 8}
+          fill="none"
+          stroke={PAL.cream}
+          strokeWidth={4}
+          opacity={highlight * 0.9}
+        />
+      ) : null}
+      {/* Subtle contact drop shadow */}
+      <ellipse cx={cx} cy={cy + r * 0.16} rx={r * 0.95} ry={r * 0.88} fill="rgba(26, 18, 8, 0.28)" />
+      {/* Main dark rimmed gold disc */}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r}
+        fill={PAL.coinFill}
+        stroke={PAL.coinRim}
+        strokeWidth={Math.max(2.6, r * 0.16)}
+      />
+      {/* Inner coin bevel */}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r * 0.72}
+        fill="none"
+        stroke={PAL.coinShade}
+        strokeWidth={Math.max(1.8, r * 0.09)}
+      />
+      {/* Crisp painted crescent highlight */}
+      <path
+        d={`M ${cx - r * 0.52} ${cy - r * 0.22} A ${r * 0.58} ${r * 0.58} 0 0 1 ${cx + r * 0.34} ${cy - r * 0.45}`}
+        fill="none"
+        stroke={PAL.coinHighlight}
+        strokeWidth={Math.max(2, r * 0.13)}
+        strokeLinecap="round"
+        opacity={0.9}
+      />
+    </g>
+  );
+};
+
+// ============================================================================
+// Empty Cream Ring — one coin the repair bill asks for
+// ============================================================================
+export const BillRing: React.FC<{
+  cx: number;
+  cy: number;
+  r?: number;
+  opacity?: number;
+  counted?: string;
+  filledOpacity?: number;
+}> = ({ cx, cy, r = 24, opacity = 1, counted, filledOpacity = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const gProps: React.SVGProps<SVGGElement> = { opacity };
+  if (counted) {
+    (gProps as Record<string, unknown>)["data-counted"] = counted;
+  }
+  return (
+    <g {...gProps}>
+      {/* Dark edge behind cream ring so it stands out on warm wood */}
+      <circle cx={cx} cy={cy} r={r} fill="rgba(42, 32, 20, 0.22)" stroke={PAL.ringRim} strokeWidth={9.5} />
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke={PAL.ringStroke} strokeWidth={5.2} />
+      {filledOpacity > 0.01 ? (
+        <GoldCoin cx={cx} cy={cy} r={r - 3} opacity={filledOpacity} />
+      ) : null}
+    </g>
+  );
+};
+
+// ============================================================================
+// Unnumbered 4 px broken-line loan strip with notches (Dana's door)
+// No numbers or fractions claimed!
+// ============================================================================
+export const LoanStrip: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  totalNotches: number;
+  /** How many notches have been faded out so far (0..totalNotches, can be fractional for smooth fade) */
+  paidNotches: number;
+  opacity?: number;
+  glow?: number;
+}> = ({ x, y, w, h, totalNotches, paidNotches, opacity = 1, glow = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const pad = 6;
+  const innerH = h - pad * 2;
+  const step = innerH / totalNotches;
+  const notchH = Math.max(8, step - 5);
+
+  return (
+    <g opacity={opacity}>
+      {glow > 0.02 ? (
+        <rect
+          x={x - 9}
+          y={y - 9}
+          width={w + 18}
+          height={h + 18}
+          rx={10}
+          fill="none"
+          stroke={PAL.glow}
+          strokeWidth={6}
+          opacity={glow * 0.92}
+        />
+      ) : null}
+      {/* Outer 4 px broken-line outline (unfilled container) */}
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={6}
+        fill="rgba(247, 240, 225, 0.14)"
+        stroke={PAL.loanDashBg}
+        strokeWidth={7}
+        strokeDasharray="10 7"
+      />
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={6}
+        fill="none"
+        stroke={PAL.loanDash}
+        strokeWidth={4}
+        strokeDasharray="10 7"
+      />
+      {/* Unnumbered notches — top ones fade out first as months are paid */}
+      {Array.from({ length: totalNotches }).map((_, i) => {
+        const remainingOpacity = clamp(i + 1 - paidNotches);
+        if (remainingOpacity <= 0.01) return null;
+        const ny = y + pad + i * step + 2;
+        return (
+          <rect
+            key={i}
+            x={x + 7}
+            y={ny}
+            width={w - 14}
+            height={notchH}
+            rx={3}
+            fill={PAL.loanDashBg}
+            stroke={PAL.loanDash}
+            strokeWidth={2.2}
+            opacity={remainingOpacity * 0.92}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+// ============================================================================
+// Soft highlight ring / ellipse (cream with thin dark backing, unfilled)
+// ============================================================================
+export const SoftEllipse: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  opacity?: number;
+  stroke?: string;
+  strokeWidth?: number;
+  rot?: number;
+  dashed?: boolean;
+}> = ({
+  cx,
+  cy,
+  rx,
+  ry,
+  opacity = 1,
+  stroke = PAL.glow,
+  strokeWidth = 5,
+  rot = 0,
+  dashed = false,
+}) => {
+  if (opacity <= 0.01) return null;
+  const tf = rot ? `rotate(${rot} ${cx} ${cy})` : undefined;
+  return (
+    <g opacity={opacity} transform={tf}>
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke="rgba(32, 24, 14, 0.45)"
+        strokeWidth={strokeWidth + 4}
+        strokeDasharray={dashed ? "12 8" : undefined}
+      />
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        strokeDasharray={dashed ? "12 8" : undefined}
+      />
+    </g>
+  );
+};
+
+// ============================================================================
+// Persistent "An example" tag for every frame showing invented coins or rings
+// ============================================================================
+export const ExampleTag: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => (
+  <CreamTag
+    x={108}
+    y={88}
+    align="left"
+    fontSize={38}
+    paddingX={16}
+    paddingY={5}
+    opacity={opacity}
+    shadow={true}
+  >
+    An example
+  </CreamTag>
+);
+
+// ============================================================================
+// Exact silhouette path of the parked white van in street.jpg (no background!)
+// Measured on 20px grid crop (x0=1110, y0=425, w=380, h=280)
+// ============================================================================
+const VAN_SILHOUETTE_BOUNDS = { x: 1124, y: 436, w: 353, h: 256 } as const;
+const VAN_SILHOUETTE_PTS: [number, number][] = [
+  // Roof top center -> rear corner
+  [10.0, 0.55], [13.8, 0.65], [16.8, 0.90], [17.6, 1.15], [17.95, 1.75],
+  // Rear vertical edge down to rear bumper
+  [18.15, 3.0], [18.25, 5.0], [18.30, 7.0], [18.30, 8.8], [18.15, 9.75], [17.70, 10.25],
+  // Rear right wheel
+  [17.55, 10.60], [17.40, 11.40], [16.95, 11.90], [16.35, 11.90], [15.90, 11.50], [15.70, 10.95], [15.65, 10.75],
+  // Underbody rocker straight run to front right wheel
+  [11.80, 11.55],
+  // Front right wheel
+  [11.75, 12.15], [11.50, 12.90], [11.05, 13.30], [10.20, 13.30], [9.75, 12.90], [9.50, 12.10], [9.45, 11.95],
+  // Front bumper lower lip across to front left wheel
+  [6.50, 11.88], [3.90, 11.78],
+  // Front left wheel
+  [3.75, 12.35], [3.35, 12.82], [2.35, 12.82], [1.80, 12.40], [1.55, 11.65], [1.45, 11.45],
+  // Left front bumper corner & headlight
+  [1.05, 11.15], [0.75, 10.40], [0.72, 9.55], [0.95, 8.95], [1.08, 8.10], [1.22, 7.25], [1.45, 6.75],
+  // Left side mirror (outer edge)
+  [1.95, 6.20], [1.98, 5.10], [2.05, 4.78], [2.48, 4.76], [2.72, 5.05], [2.62, 5.55],
+  // A-pillar, windshield slope & front-left roof curve
+  [2.95, 4.90], [3.55, 3.60], [4.20, 2.30], [4.95, 1.35], [6.20, 0.85], [8.00, 0.62],
+];
+
+function buildVanClipPath(x: number, y: number, scaleX: number, scaleY: number): string {
+  const pts = VAN_SILHOUETTE_PTS.map(([gx, gy]) => {
+    const imgX = 1110 + gx * 20;
+    const imgY = 425 + gy * 20;
+    const px = x + (imgX - VAN_SILHOUETTE_BOUNDS.x) * scaleX;
+    const py = y + (imgY - VAN_SILHOUETTE_BOUNDS.y) * scaleY;
+    return `${px.toFixed(1)} ${py.toFixed(1)}`;
+  });
+  return `M ${pts.join(" L ")} Z`;
+}
+
+// ============================================================================
+// Cut-out painted white van from street.jpg garage bay (body only, NO box!)
+// Rendered inside WorldSvg via <SvgImg> so Remotion waits for the file.
+// ============================================================================
+export const CroppedVan: React.FC<{
+  id: string;
+  src: string | null;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  opacity?: number;
+}> = ({ id, src, cx, cy, w, h, opacity = 1 }) => {
+  if (!src || opacity <= 0.01) return null;
+  const b = VAN_SILHOUETTE_BOUNDS;
+  const scaleX = w / b.w;
+  const scaleY = h / b.h;
+  const x = cx - w / 2;
+  const y = cy - h / 2;
+  const clipId = `van-clip-${id}`;
+  const pathD = buildVanClipPath(x, y, scaleX, scaleY);
+
+  return (
+    <g opacity={opacity}>
+      <defs>
+        <clipPath id={clipId}>
+          <path d={pathD} />
+        </clipPath>
+      </defs>
+      {/* Subtle grounded shadow under the tires (no rectangular box!) */}
+      <ellipse
+        cx={cx + w * 0.02}
+        cy={y + h * 0.94}
+        rx={w * 0.44}
+        ry={h * 0.075}
+        fill="rgba(34, 24, 14, 0.28)"
+      />
+      <g clipPath={`url(#${clipId})`}>
+        <SvgImg
+          href={src}
+          x={x - b.x * scaleX}
+          y={y - b.y * scaleY}
+          width={1920 * scaleX}
+          height={1080 * scaleY}
+          preserveAspectRatio="none"
+        />
+      </g>
+    </g>
+  );
+};
+
+// ============================================================================
+// Complete closed Wealth ring in s09 (smoothly shrinks or grows in radius!)
+// Never leaves a broken gap that looks like a drawing fault.
+// ============================================================================
+export const WealthArcRing: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  refRadius?: number; // optional faint dashed starting-size ring when Dana shrinks
+  opacity?: number;
+  stroke?: string;
+}> = ({ cx, cy, r, refRadius, opacity = 1, stroke = PAL.glowStrong }) => {
+  if (opacity <= 0.01 || r <= 1) return null;
+  const showRef = refRadius !== undefined && refRadius > r + 2;
+  return (
+    <g opacity={opacity}>
+      {showRef ? (
+        <circle
+          cx={cx}
+          cy={cy}
+          r={refRadius}
+          fill="none"
+          stroke="rgba(45, 34, 22, 0.34)"
+          strokeWidth={3.5}
+          strokeDasharray="10 9"
+        />
+      ) : null}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r}
+        fill="none"
+        stroke="rgba(30, 22, 12, 0.55)"
+        strokeWidth={11}
+      />
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r}
+        fill="none"
+        stroke={stroke}
+        strokeWidth={6.5}
+      />
+    </g>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BillRing,
+  CAM_DEFAULT,
+  COIN_CFG,
+  COORDS,
+  CreamTag,
+  CroppedVan,
+  GoldCoin,
+  LeaderLine,
+  LoanStrip,
+  PAL,
+  PlateLayer,
+  SoftEllipse,
+  WealthArcRing,
+  WorldSvg,
+  assertCount,
+  clampCam,
+  countVisible,
+  fadeWindow,
+  lerpCam,
+  outRamp,
+  smoothRamp,
+  toScreen,
+  type Cam,
+} from "./helpers";
+
+// Screen-space SVG overlay (for leader lines clear of camera scaling)
+const ScreenSvg: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <svg
+    width={1920}
+    height={1080}
+    viewBox="0 0 1920 1080"
+    style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+  >
+    {children}
+  </svg>
+);
+
+// ============================================================================
+// Helper: compute opacity of a coin fading out at A and fading in at B
+// (Zero sliding — every coin vanishes here and appears there.)
+// ============================================================================
+function transferPair(
+  frame: number,
+  leaveStart: number,
+  arriveStart: number,
+  fadeFrames = 4
+): { fromOp: number; toOp: number } {
+  const fromOp = 1 - smoothRamp(frame, leaveStart, fadeFrames);
+  const toOp = outRamp(frame, arriveStart, fadeFrames);
+  return { fromOp: clamp(fromOp), toOp: clamp(toOp) };
+}
+
+// Standard kitchen camera: balanced wide view of both kitchens side by side
+const CAM_KITCHENS: Cam = CAM_DEFAULT; // cx=960, cy=540, zoom=1.06
+
+// ============================================================================
+// s01 — Hook: garage counter -> slips light -> Lee drives away -> Dana at bus stop
+// Labels: "Same pay", "Same bill"
+// ============================================================================
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const counterSrc = mediaSrc("counter.jpg");
+  const streetSrc = mediaSrc("street.jpg");
+
+  const tSamePay = at("same pay");
+  const tVans = at("vans break down");
+  const tSameBill = at("same repair bill");
+  const tDrives = at("drives home");
+  const tBus = at("takes the bus");
+
+  // Counter camera: subtle calm push toward slips before cutting to street
+  const counterCam = lerpCam(
+    clampCam({ cx: 960, cy: 540, zoom: 1.06 }),
+    clampCam({ cx: 960, cy: 565, zoom: 1.11 }),
+    smoothRamp(frame, Math.max(0, tVans - 8), Math.max(18, tDrives - tVans + 12))
+  );
+
+  // Street camera: starts wide showing Lee's van & Dana, eases smoothly to Dana on "takes the bus"
+  const streetCam = lerpCam(
+    clampCam({ cx: 960, cy: 540, zoom: 1.06 }),
+    clampCam({ cx: 1345, cy: 590, zoom: 1.24 }),
+    smoothRamp(frame, tBus - 6, 48)
+  );
+
+  const streetCross = smoothRamp(frame, tDrives - 4, 14);
+  const counterOp = 1 - streetCross;
+  const streetOp = streetCross;
+
+  // Slip highlight rings on counter (light together on "same repair bill")
+  const slipGlow =
+    fadeWindow(frame, tVans, tDrives - 2, 10, 10) * 0.45 +
+    fadeWindow(frame, tSameBill - 2, tDrives - 2, 8, 10) * 0.55;
+
+  // Labels (cleared smoothly when cutting to street)
+  const samePayOp = fadeWindow(frame, tSamePay, tDrives - 4, 10, 10);
+  const sameBillOp = fadeWindow(frame, tSameBill, tDrives - 4, 10, 10);
+
+  // Soft ring around Dana's whole standing figure (never crosses the face or bus-stop sign)
+  const danaRingOp = outRamp(frame, tBus + 4, 14) * streetOp;
+
+  const slipL = toScreen(counterCam, COORDS.counter.slipLeft.cx, COORDS.counter.slipLeft.cy);
+  const slipR = toScreen(counterCam, COORDS.counter.slipRight.cx, COORDS.counter.slipRight.cy);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={counterSrc} cam={counterCam} opacity={counterOp} />
+      <WorldSvg cam={counterCam}>
+        {counterOp > 0.01 && slipGlow > 0.01 ? (
+          <g opacity={counterOp * clamp(slipGlow)}>
+            <SoftEllipse
+              cx={(COORDS.counter.slipLeft.cx + COORDS.counter.slipRight.cx) / 2}
+              cy={(COORDS.counter.slipLeft.cy + COORDS.counter.slipRight.cy) / 2}
+              rx={136}
+              ry={58}
+              rot={-10}
+              stroke={PAL.glowStrong}
+              strokeWidth={6}
+            />
+          </g>
+        ) : null}
+      </WorldSvg>
+
+      <PlateLayer src={streetSrc} cam={streetCam} opacity={streetOp} />
+      <WorldSvg cam={streetCam}>
+        {danaRingOp > 0.01 ? (
+          <SoftEllipse
+            cx={COORDS.street.danaFigure.cx}
+            cy={COORDS.street.danaFigure.cy}
+            rx={COORDS.street.danaFigure.rx}
+            ry={COORDS.street.danaFigure.ry}
+            opacity={danaRingOp * 0.92}
+            stroke={PAL.cream}
+            strokeWidth={5.5}
+          />
+        ) : null}
+      </WorldSvg>
+
+      {/* Screen-space leader line & labels */}
+      <ScreenSvg>
+        <LeaderLine
+          x1={1155}
+          y1={962}
+          x2={(slipL.x + slipR.x) / 2 + 24}
+          y2={(slipL.y + slipR.y) / 2 + 12}
+          opacity={sameBillOp * counterOp}
+        />
+      </ScreenSvg>
+
+      <CreamTag x={660} y={180} opacity={samePayOp * counterOp}>
+        Same pay
+      </CreamTag>
+      <CreamTag x={1295} y={962} opacity={sameBillOp * counterOp}>
+        Same bill
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// title_card — shared STEMhop title card (nothing else)
+// ============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ============================================================================
+// s02 — Dana, Lee, "Made-up people", ease to the van, light turns toward evening
+// Labels: "Dana", "Lee", "Made-up people"
+// ============================================================================
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const counterSrc = mediaSrc("counter.jpg");
+
+  const tNames = at("Dana and Lee");
+  const tMadeUp = at("made up");
+  const tVan = at("that van");
+  const tBill = at("bill tonight");
+
+  // Starts moving immediately on frame 0; gentle push keeps Dana whole with face clear beside the ringed van
+  const camStart = clampCam({ cx: 960, cy: 540, zoom: 1.06 });
+  const camPeople = clampCam({ cx: 850, cy: 495, zoom: 1.13 });
+  const camVan = clampCam({ cx: 814, cy: 505, zoom: 1.2 });
+
+  let cam = lerpCam(camStart, camPeople, smoothRamp(frame, 0, Math.max(24, tMadeUp + 12)));
+  cam = lerpCam(cam, camVan, smoothRamp(frame, tVan - 12, 42));
+
+  // Evening lighting shift toward "bill tonight"
+  const evening = smoothRamp(frame, Math.max(tVan + 18, tBill - 32), Math.max(24, durationInFrames - tBill + 20)) * 0.72;
+
+  const peopleLabelOp = fadeWindow(frame, tNames - 4, tVan - 10, 10, 10);
+  const madeUpOp = fadeWindow(frame, tMadeUp - 2, tVan - 10, 10, 10);
+  const vanRingOp = outRamp(frame, tVan + 6, 14);
+
+  const danaHead = toScreen(cam, COORDS.counter.danaFace.x, COORDS.counter.danaFace.y);
+  const leeHead = toScreen(cam, COORDS.counter.leeFace.x, COORDS.counter.leeFace.y);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={counterSrc} cam={cam} evening={evening} />
+      <WorldSvg cam={cam}>
+        {vanRingOp > 0.01 ? (
+          <SoftEllipse
+            cx={COORDS.counter.vanLeft.cx}
+            cy={COORDS.counter.vanLeft.cy}
+            rx={COORDS.counter.vanLeft.rx}
+            ry={COORDS.counter.vanLeft.ry}
+            opacity={vanRingOp * 0.92}
+            stroke={PAL.cream}
+            strokeWidth={5.5}
+          />
+        ) : null}
+      </WorldSvg>
+
+      {/* Tags clear of faces, spaced generously */}
+      <CreamTag x={Math.max(190, danaHead.x - 40)} y={Math.max(190, danaHead.y - 210)} opacity={peopleLabelOp}>
+        Dana
+      </CreamTag>
+      <CreamTag x={leeHead.x + 20} y={Math.max(190, leeHead.y - 185)} opacity={peopleLabelOp}>
+        Lee
+      </CreamTag>
+      <CreamTag x={1235} y={185} opacity={madeUpOp}>
+        Made-up people
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s03 — Two kitchens, Month 1: 10 coins appear on each table, 9 fade out, 1 left
+// Labels: "Dana", "Lee", "Month 1", "10 in, 9 out"
+// ============================================================================
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const kitchensSrc = mediaSrc("kitchens.jpg");
+
+  const tNeither = at("neither has money");
+  const tTen = at("ten coins");
+  const tNine = at("Nine go");
+
+  const emptyJarRingOp = fadeWindow(frame, tNeither, tTen - 4, 10, 10);
+  const labelOp = outRamp(frame, 4, 12);
+  const tenNineLabelOp = outRamp(frame, tNine - 4, 10);
+
+  // Subtle camera ease stays steady & symmetrical (keeps both kitchens equal scale)
+  const cam = CAM_KITCHENS;
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={kitchensSrc} cam={cam} />
+      <WorldSvg cam={cam}>
+        {/* Empty-jar rings when "neither has money set aside" */}
+        <SoftEllipse
+          cx={COORDS.kitchens.danaJar.cx}
+          cy={COORDS.kitchens.danaJar.cy}
+          rx={COORDS.kitchens.danaJar.rx + 12}
+          ry={COORDS.kitchens.danaJar.ry + 8}
+          opacity={emptyJarRingOp * 0.92}
+          stroke={PAL.cream}
+          strokeWidth={5}
+        />
+        <SoftEllipse
+          cx={COORDS.kitchens.leeJar.cx}
+          cy={COORDS.kitchens.leeJar.cy}
+          rx={COORDS.kitchens.leeJar.rx + 12}
+          ry={COORDS.kitchens.leeJar.ry + 8}
+          opacity={emptyJarRingOp * 0.92}
+          stroke={PAL.cream}
+          strokeWidth={5}
+        />
+
+        {/* 10 gold coins on each table: fade in staggered on "ten coins", first 9 fade out on "Nine go" */}
+        {COORDS.kitchens.danaTableCoins.map((pt, i) => {
+          const enter = outRamp(frame, tTen - 6 + i * 1.2, 6);
+          const leave = i < 9 ? smoothRamp(frame, tNine + i * 1.8, 10) : 0;
+          const op = clamp(enter * (1 - leave));
+          const highlight = i === 9 ? outRamp(frame, tNine + 18, 12) : 0;
+          return <GoldCoin key={`d-${i}`} cx={pt.x} cy={pt.y} r={22} opacity={op} highlight={highlight} />;
+        })}
+        {COORDS.kitchens.leeTableCoins.map((pt, i) => {
+          const enter = outRamp(frame, tTen - 6 + i * 1.2, 6);
+          const leave = i < 9 ? smoothRamp(frame, tNine + i * 1.8, 10) : 0;
+          const op = clamp(enter * (1 - leave));
+          const highlight = i === 9 ? outRamp(frame, tNine + 18, 12) : 0;
+          return <GoldCoin key={`l-${i}`} cx={pt.x} cy={pt.y} r={22} opacity={op} highlight={highlight} />;
+        })}
+      </WorldSvg>
+
+      {/* Quiet cream wall pockets — zero overlap with faces, jars, or lamps */}
+      <CreamTag x={355} y={206} opacity={labelOp}>
+        Dana
+      </CreamTag>
+      <CreamTag x={1565} y={206} opacity={labelOp}>
+        Lee
+      </CreamTag>
+      <CreamTag x={960} y={120} opacity={labelOp} fixedNumber="month 1 label">
+        Month 1
+      </CreamTag>
+      <CreamTag x={960} y={710} opacity={tenNineLabelOp} fixedNumber="example monthly coins: 10 in, 9 out">
+        10 in, 9 out
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s04 — THE SHOT THAT CARRIES THE IDEA (Part 1: Month 1)
+// Dana's 10th coin leaves table -> Van loan door -> gone, 1 notch fades out.
+// Lee's 10th coin leaves table -> glass jar (coin #1).
+// Labels: "Dana", "Lee", "Month 1", "Van loan", "Jar: 1"
+// ============================================================================
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const kitchensSrc = mediaSrc("kitchens.jpg");
+
+  const tOneLeft = at("One coin is left");
+  const tDanaKit = at("Dana's kitchen");
+  const tLoan = at("loan on the van");
+  const tPaidOff = at("paid off");
+  const tDrops = at("drops into a jar");
+
+  const cam = CAM_KITCHENS;
+
+  // Unnumbered 4 px broken-line loan strip appears beside Dana's door
+  const stripOp = outRamp(frame, tDanaKit - 4, 12);
+  const vanLoanLabelOp = outRamp(frame, tDanaKit, 12);
+
+  // Dana's 10th coin: sits at table -> fades out -> appears at door -> fades out as 1st notch fades
+  const danaTableLeave = smoothRamp(frame, tLoan - 4, 6);
+  const danaTableOp = clamp(1 - danaTableLeave);
+  const danaDoorIn = outRamp(frame, tLoan + 2, 6);
+  const danaDoorOut = smoothRamp(frame, tLoan + 22, 8);
+  const danaDoorOp = clamp(danaDoorIn * (1 - danaDoorOut));
+  const paidNotches = smoothRamp(frame, tLoan + 20, 12); // 0 -> 1 (14 of 15 notches left)
+
+  // Subtle initial bloom on both 10th coins on "One coin is left"
+  const initHighlight = fadeWindow(frame, tOneLeft, tLoan - 2, 8, 8);
+
+  // Lee's 10th coin: sits at table -> fades out -> fades in inside Lee's jar (slot 0)
+  const leeTransfer = transferPair(frame, tDrops - 6, tDrops + 1, 6);
+  const leeJarOpacities = [leeTransfer.toOp];
+  const leeJarCount = countVisible(leeJarOpacities);
+  assertCount("lee_jar", leeJarCount, leeJarOpacities);
+
+  // Brief soft brightening near Lee's jar on "paid off"
+  const leeShelfGlow = fadeWindow(frame, tPaidOff - 2, tDrops + 14, 10, 10);
+
+  // "Jar: N" tag fades in once coin enters jar
+  const jarTagOp = outRamp(frame, tDrops + 2, 10);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={kitchensSrc} cam={cam} />
+      <WorldSvg cam={cam}>
+        <LoanStrip
+          x={COORDS.kitchens.danaLoanStrip.x}
+          y={COORDS.kitchens.danaLoanStrip.y}
+          w={COORDS.kitchens.danaLoanStrip.w}
+          h={COORDS.kitchens.danaLoanStrip.h}
+          totalNotches={COIN_CFG.loanNotchesTotal}
+          paidNotches={paidNotches}
+          opacity={stripOp}
+          glow={danaDoorOp * 0.9}
+        />
+
+        <SoftEllipse
+          cx={COORDS.kitchens.leeJar.cx}
+          cy={COORDS.kitchens.leeJar.cy}
+          rx={COORDS.kitchens.leeJar.rx + 12}
+          ry={COORDS.kitchens.leeJar.ry + 8}
+          opacity={leeShelfGlow * 0.9}
+          stroke={PAL.glow}
+          strokeWidth={5}
+        />
+
+        {/* Dana's 10th coin (table -> door -> gone) */}
+        <GoldCoin
+          cx={COORDS.kitchens.danaTableCoins[9].x}
+          cy={COORDS.kitchens.danaTableCoins[9].y}
+          r={22}
+          opacity={danaTableOp}
+          highlight={initHighlight}
+        />
+        <GoldCoin
+          cx={COORDS.kitchens.danaDoorCoin.x}
+          cy={COORDS.kitchens.danaDoorCoin.y}
+          r={22}
+          opacity={danaDoorOp}
+        />
+
+        {/* Lee's 10th coin (table -> jar slot 0) */}
+        <GoldCoin
+          cx={COORDS.kitchens.leeTableCoins[9].x}
+          cy={COORDS.kitchens.leeTableCoins[9].y}
+          r={22}
+          opacity={leeTransfer.fromOp}
+          highlight={initHighlight}
+        />
+        <GoldCoin
+          cx={COORDS.kitchens.leeJarSlots[0].x}
+          cy={COORDS.kitchens.leeJarSlots[0].y}
+          r={15.5}
+          opacity={leeJarOpacities[0]}
+          counted="lee_jar"
+        />
+      </WorldSvg>
+
+      <CreamTag x={355} y={206}>
+        Dana
+      </CreamTag>
+      <CreamTag x={1565} y={206}>
+        Lee
+      </CreamTag>
+      <CreamTag x={960} y={120} fixedNumber="month 1 label">
+        Month 1
+      </CreamTag>
+      <CreamTag x={108} y={736} align="left" opacity={vanLoanLabelOp}>
+        Van loan
+      </CreamTag>
+      <CreamTag x={1195} y={228} opacity={jarTagOp}>
+        Jar: <span data-counter="lee_jar">{leeJarCount}</span>
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s05 — THE SHOT THAT CARRIES THE IDEA (Part 2: Silent Months 2 to 8)
+// Runs 7 months cleanly across 120 frames (~17 frames/month), then holds ~1.0s
+// ending with 8 coins in Lee's jar, 0 in Dana's, 7 notches still on loan strip.
+// ============================================================================
+const s05: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const kitchensSrc = mediaSrc("kitchens.jpg");
+  const cam = CAM_KITCHENS;
+
+  const STEP = 19; // 7 * 19 = 133 frames (~4.43 s), leaving 17 frames hold before s06!
+  const monthIdx = Math.min(6, Math.floor(frame / STEP)); // 0..6 => Month 2..8
+  const currentMonthNum = 2 + monthIdx;
+
+  // Calculate exact state of every month m = 2..8 (index 0..6)
+  let paidNotches = 1; // from s04 Month 1
+  let activeDanaTableOp = 0;
+  let activeDanaDoorOp = 0;
+  let activeLeeTableOp = 0;
+  let newestJarIdx = -1;
+  let newestJarGlow = 0;
+  const leeJarOpacities: number[] = [1]; // Coin 1 stays from s04!
+
+  for (let i = 0; i < 7; i++) {
+    const t0 = i * STEP;
+    const local = frame - t0;
+    if (local < 0) {
+      leeJarOpacities.push(0);
+    } else if (local >= STEP) {
+      paidNotches += 1;
+      leeJarOpacities.push(1);
+    } else {
+      // Active month beat: table fade in -> fade out + door/jar fade in -> door + notch fade out
+      const tableIn = outRamp(local, 0, 3);
+      const tableOut = smoothRamp(local, 5, 4);
+      const tableOp = clamp(tableIn * (1 - tableOut));
+      const doorIn = outRamp(local, 7, 3);
+      const doorOut = smoothRamp(local, 13, 4);
+      const doorOp = clamp(doorIn * (1 - doorOut));
+      const jarIn = outRamp(local, 7, 4);
+      const notchOut = smoothRamp(local, 12, 5);
+
+      activeDanaTableOp = Math.max(activeDanaTableOp, tableOp);
+      activeLeeTableOp = Math.max(activeLeeTableOp, tableOp);
+      activeDanaDoorOp = Math.max(activeDanaDoorOp, doorOp);
+      paidNotches += notchOut;
+      leeJarOpacities.push(jarIn);
+      if (doorOp > 0.05) {
+        newestJarIdx = i + 1;
+        newestJarGlow = doorOp;
+      }
+    }
+  }
+
+  const leeJarCount = countVisible(leeJarOpacities);
+  assertCount("lee_jar", leeJarCount, leeJarOpacities);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={kitchensSrc} cam={cam} />
+      <WorldSvg cam={cam}>
+        <LoanStrip
+          x={COORDS.kitchens.danaLoanStrip.x}
+          y={COORDS.kitchens.danaLoanStrip.y}
+          w={COORDS.kitchens.danaLoanStrip.w}
+          h={COORDS.kitchens.danaLoanStrip.h}
+          totalNotches={COIN_CFG.loanNotchesTotal}
+          paidNotches={paidNotches}
+          glow={activeDanaDoorOp * 0.9}
+        />
+
+        {/* Active Month 10th coins on tables */}
+        <GoldCoin
+          cx={COORDS.kitchens.danaTableCoins[9].x}
+          cy={COORDS.kitchens.danaTableCoins[9].y}
+          r={22}
+          opacity={activeDanaTableOp}
+          highlight={activeDanaTableOp}
+        />
+        <GoldCoin
+          cx={COORDS.kitchens.leeTableCoins[9].x}
+          cy={COORDS.kitchens.leeTableCoins[9].y}
+          r={22}
+          opacity={activeLeeTableOp}
+          highlight={activeLeeTableOp}
+        />
+
+        {/* Dana's coin at the Van loan door */}
+        <GoldCoin
+          cx={COORDS.kitchens.danaDoorCoin.x}
+          cy={COORDS.kitchens.danaDoorCoin.y}
+          r={22}
+          opacity={activeDanaDoorOp}
+          highlight={activeDanaDoorOp}
+        />
+
+        {/* Lee's jar coins (slots 0..7) */}
+        {COORDS.kitchens.leeJarSlots.map((slot, idx) => (
+          <GoldCoin
+            key={idx}
+            cx={slot.x}
+            cy={slot.y}
+            r={15.5}
+            opacity={leeJarOpacities[idx] ?? 0}
+            counted="lee_jar"
+            highlight={idx === newestJarIdx ? newestJarGlow : 0}
+          />
+        ))}
+      </WorldSvg>
+
+      <CreamTag x={355} y={206}>
+        Dana
+      </CreamTag>
+      <CreamTag x={1565} y={206}>
+        Lee
+      </CreamTag>
+      <CreamTag x={960} y={120} fixedNumber="month index">
+        Month {currentMonthNum}
+      </CreamTag>
+      <CreamTag x={108} y={736} align="left">
+        Van loan
+      </CreamTag>
+      <CreamTag x={1195} y={228}>
+        Jar: <span data-counter="lee_jar">{leeJarCount}</span>
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s06 — Result after 8 months: Lee's jar has 8, Dana's jar has 0, 10 coins = Same pay
+// Labels: "Same pay", "Jar: 8", "Jar: 0"
+// ============================================================================
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const kitchensSrc = mediaSrc("kitchens.jpg");
+  const cam = CAM_KITCHENS;
+
+  const tLeeEight = at("Lee has eight coins");
+  const tDanaEmpty = at("Dana's jar is still empty");
+
+  const leeJarOpacities = Array(8).fill(1);
+  const danaJarOpacities: number[] = [];
+  const leeJarCount = countVisible(leeJarOpacities);
+  const danaJarCount = countVisible(danaJarOpacities);
+  assertCount("lee_jar", leeJarCount, leeJarOpacities);
+  assertCount("dana_jar", danaJarCount, danaJarOpacities);
+
+  // Month tag fades out at start of s06; Van loan stays quietly
+  const leeRingOp = outRamp(frame, tLeeEight - 2, 12);
+  const danaRingOp = outRamp(frame, tDanaEmpty - 2, 12);
+  const loanGlow = fadeWindow(frame, tDanaEmpty + 8, tDanaEmpty + 52, 10, 14);
+
+  // Ten coins fade in on both tables starting right at frame 0 so s05->s06 keeps fresh visual momentum
+  const tenCoinsEnter = (i: number) => outRamp(frame, 1 + i * 1.4, 7);
+  const samePayOp = outRamp(frame, 8, 10);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={kitchensSrc} cam={cam} />
+      <WorldSvg cam={cam}>
+        <LoanStrip
+          x={COORDS.kitchens.danaLoanStrip.x}
+          y={COORDS.kitchens.danaLoanStrip.y}
+          w={COORDS.kitchens.danaLoanStrip.w}
+          h={COORDS.kitchens.danaLoanStrip.h}
+          totalNotches={COIN_CFG.loanNotchesTotal}
+          paidNotches={8}
+          glow={loanGlow}
+        />
+
+        {/* Lee's 8 coins in the jar */}
+        {COORDS.kitchens.leeJarSlots.map((slot, idx) => (
+          <GoldCoin
+            key={idx}
+            cx={slot.x}
+            cy={slot.y}
+            r={15.5}
+            opacity={leeJarOpacities[idx]}
+            counted="lee_jar"
+          />
+        ))}
+
+        {/* Ring highlights */}
+        <SoftEllipse
+          cx={COORDS.kitchens.leeJar.cx}
+          cy={COORDS.kitchens.leeJar.cy}
+          rx={COORDS.kitchens.leeJar.rx + 12}
+          ry={COORDS.kitchens.leeJar.ry + 8}
+          opacity={leeRingOp * 0.94}
+          stroke={PAL.glowStrong}
+          strokeWidth={5.5}
+        />
+        <SoftEllipse
+          cx={COORDS.kitchens.danaJar.cx}
+          cy={COORDS.kitchens.danaJar.cy}
+          rx={COORDS.kitchens.danaJar.rx + 12}
+          ry={COORDS.kitchens.danaJar.ry + 8}
+          opacity={danaRingOp * 0.94}
+          stroke={PAL.cream}
+          strokeWidth={5}
+        />
+
+        {/* 10 coins on each table ("Same pay" — uncounted decorative comparison) */}
+        {COORDS.kitchens.danaTableCoins.map((pt, i) => (
+          <GoldCoin key={`ds-${i}`} cx={pt.x} cy={pt.y} r={22} opacity={tenCoinsEnter(i)} />
+        ))}
+        {COORDS.kitchens.leeTableCoins.map((pt, i) => (
+          <GoldCoin key={`ls-${i}`} cx={pt.x} cy={pt.y} r={22} opacity={tenCoinsEnter(i)} />
+        ))}
+      </WorldSvg>
+
+      <CreamTag x={355} y={206}>
+        Dana
+      </CreamTag>
+      <CreamTag x={1565} y={206}>
+        Lee
+      </CreamTag>
+      <CreamTag x={108} y={736} align="left">
+        Van loan
+      </CreamTag>
+      <CreamTag x={720} y={228} opacity={danaRingOp}>
+        Jar: <span data-counter="dana_jar">{danaJarCount}</span>
+      </CreamTag>
+      <CreamTag x={1195} y={228}>
+        Jar: <span data-counter="lee_jar">{leeJarCount}</span>
+      </CreamTag>
+      <CreamTag x={960} y={710} opacity={samePayOp}>
+        Same pay
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s07 — Repair costs 6 coins: 6 empty rings appear; 6 leave Lee's jar -> 2 left
+// Labels: "Bill: 6", "Jar: N", "Ready money"
+// ============================================================================
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const kitchensSrc = mediaSrc("kitchens.jpg");
+  const cam = CAM_KITCHENS;
+
+  const tCost = at("repair costs six coins");
+  const tPays = at("pays from the jar");
+  const tTwoLeft = at("has two left");
+
+  // Clear s06's 10-coin stacks immediately over first 10 frames
+  const oldStackOp = 1 - smoothRamp(frame, 0, 10);
+
+  // 6 bill rings fade in on each table on "repair costs six coins"
+  const ringOpacities = COORDS.kitchens.leeBillRings.map((_, i) =>
+    outRamp(frame, tCost - 6 + i * 2, 7)
+  );
+  const billCount = countVisible(ringOpacities);
+  assertCount("bill", billCount, ringOpacities);
+
+  // Lee pays top 6 coins (indices 7, 6, 5, 4, 3, 2) one by one into bill rings 0..5
+  const leeJarOpacities = [1, 1, 1, 1, 1, 1, 1, 1];
+  const leeRingFilled = [0, 0, 0, 0, 0, 0];
+
+  for (let k = 0; k < 6; k++) {
+    const jarIdx = 7 - k;
+    const tLeave = tPays + k * 5;
+    const pair = transferPair(frame, tLeave, tLeave + 3, 4);
+    leeJarOpacities[jarIdx] = pair.fromOp;
+    leeRingFilled[k] = pair.toOp;
+  }
+
+  const leeJarCount = countVisible(leeJarOpacities);
+  assertCount("lee_jar", leeJarCount, leeJarOpacities);
+
+  const billLabelOp = outRamp(frame, tCost - 2, 10);
+  const twoRingOp = outRamp(frame, tTwoLeft - 2, 12);
+  const readyOp = outRamp(frame, tTwoLeft + 2, 10);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={kitchensSrc} cam={cam} />
+      <WorldSvg cam={cam}>
+        <LoanStrip
+          x={COORDS.kitchens.danaLoanStrip.x}
+          y={COORDS.kitchens.danaLoanStrip.y}
+          w={COORDS.kitchens.danaLoanStrip.w}
+          h={COORDS.kitchens.danaLoanStrip.h}
+          totalNotches={COIN_CFG.loanNotchesTotal}
+          paidNotches={8}
+        />
+
+        {/* Clearing s06 stacks */}
+        {oldStackOp > 0.01 ? (
+          <g opacity={oldStackOp}>
+            {COORDS.kitchens.danaTableCoins.map((pt, i) => (
+              <GoldCoin key={`dc-${i}`} cx={pt.x} cy={pt.y} r={22} />
+            ))}
+            {COORDS.kitchens.leeTableCoins.map((pt, i) => (
+              <GoldCoin key={`lc-${i}`} cx={pt.x} cy={pt.y} r={22} />
+            ))}
+          </g>
+        ) : null}
+
+        {/* 6 empty bill rings on Dana's table (stay empty!) */}
+        {COORDS.kitchens.danaBillRings.map((pt, i) => (
+          <BillRing key={`dr-${i}`} cx={pt.x} cy={pt.y} r={23} opacity={ringOpacities[i]} />
+        ))}
+
+        {/* 6 bill rings on Lee's table (fill as Lee pays from jar; counted for "Bill: N") */}
+        {COORDS.kitchens.leeBillRings.map((pt, i) => (
+          <BillRing
+            key={`lr-${i}`}
+            cx={pt.x}
+            cy={pt.y}
+            r={23}
+            opacity={ringOpacities[i]}
+            filledOpacity={leeRingFilled[i]}
+            counted="bill"
+          />
+        ))}
+
+        {/* Lee's jar coins (8 -> 2) */}
+        {COORDS.kitchens.leeJarSlots.map((slot, idx) => (
+          <GoldCoin
+            key={idx}
+            cx={slot.x}
+            cy={slot.y}
+            r={15.5}
+            opacity={leeJarOpacities[idx]}
+            counted="lee_jar"
+          />
+        ))}
+
+        {/* Gentle highlight around Lee's 2 remaining coins */}
+        <SoftEllipse
+          cx={COORDS.kitchens.leeJar.cx}
+          cy={428}
+          rx={46}
+          ry={34}
+          opacity={twoRingOp * 0.95}
+          stroke={PAL.glowStrong}
+          strokeWidth={5}
+        />
+      </WorldSvg>
+
+      <CreamTag x={355} y={206}>
+        Dana
+      </CreamTag>
+      <CreamTag x={1565} y={206}>
+        Lee
+      </CreamTag>
+      <CreamTag x={108} y={736} align="left">
+        Van loan
+      </CreamTag>
+      <CreamTag x={1195} y={228}>
+        Jar: <span data-counter="lee_jar">{leeJarCount}</span>
+      </CreamTag>
+      <CreamTag x={960} y={710} opacity={billLabelOp}>
+        Bill: <span data-counter="bill">{billCount}</span>
+      </CreamTag>
+      <CreamTag x={1168} y={632} opacity={readyOp}>
+        Ready money
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s08 — Definitions: Income (10 coins over time) -> Wealth (van + jar together)
+// Labels: "Income: comes in over time", "Wealth: own minus owe"
+// ============================================================================
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const kitchensSrc = mediaSrc("kitchens.jpg");
+  const streetSrc = mediaSrc("street.jpg");
+  const cam = CAM_KITCHENS;
+
+  const tIncome = at("over time is income");
+  const tWealth = at("wealth is what you own");
+  const tOwe = at("minus what you owe");
+
+  // Clear s07 bill rings quickly
+  const oldRingOp = 1 - smoothRamp(frame, 0, 10);
+
+  // Two stacks of 10 coins arrive for "income", then clear cleanly before "wealth"
+  const incomeCoinsOp = fadeWindow(frame, 6, tWealth - 14, 12, 12);
+  const incomeLabelOp = fadeWindow(frame, Math.max(8, tIncome - 14), tWealth - 10, 10, 10);
+
+  // Cropped painted white vans appear cleanly in both kitchens on "Wealth is what you own"
+  const vanOp = outRamp(frame, tWealth - 2, 14);
+  const wealthLabelOp = outRamp(frame, tWealth - 2, 12);
+
+  // Soft ring around each side's van + jar together
+  const ownComboGlow = outRamp(frame, tWealth + 6, 14);
+  const oweGlow = fadeWindow(frame, tOwe - 2, tOwe + 42, 10, 12);
+
+  const leeJarOpacities = [1, 1];
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={kitchensSrc} cam={cam} />
+      <WorldSvg cam={cam}>
+        <LoanStrip
+          x={COORDS.kitchens.danaLoanStrip.x}
+          y={COORDS.kitchens.danaLoanStrip.y}
+          w={COORDS.kitchens.danaLoanStrip.w}
+          h={COORDS.kitchens.danaLoanStrip.h}
+          totalNotches={COIN_CFG.loanNotchesTotal}
+          paidNotches={8}
+          glow={oweGlow}
+        />
+
+        {/* Clearing s07 bill rings */}
+        {oldRingOp > 0.01 ? (
+          <g opacity={oldRingOp}>
+            {COORDS.kitchens.danaBillRings.map((pt, i) => (
+              <BillRing key={`dr0-${i}`} cx={pt.x} cy={pt.y} r={23} />
+            ))}
+            {COORDS.kitchens.leeBillRings.map((pt, i) => (
+              <BillRing key={`lr0-${i}`} cx={pt.x} cy={pt.y} r={23} filledOpacity={1} />
+            ))}
+          </g>
+        ) : null}
+
+        {/* Income: 10 coins at each table (NO month tags) */}
+        {incomeCoinsOp > 0.01 ? (
+          <g opacity={incomeCoinsOp}>
+            {COORDS.kitchens.danaTableCoins.map((pt, i) => (
+              <GoldCoin key={`di-${i}`} cx={pt.x} cy={pt.y} r={22} />
+            ))}
+            {COORDS.kitchens.leeTableCoins.map((pt, i) => (
+              <GoldCoin key={`li-${i}`} cx={pt.x} cy={pt.y} r={22} />
+            ))}
+          </g>
+        ) : null}
+
+        {/* Lee's 2 remaining coins stay in Lee's jar */}
+        {COORDS.kitchens.leeJarSlots.slice(0, 2).map((slot, idx) => (
+          <GoldCoin key={`lj-${idx}`} cx={slot.x} cy={slot.y} r={15.5} opacity={leeJarOpacities[idx]} />
+        ))}
+
+        {/* Cropped painted white vans (from street.jpg bay, zero people) */}
+        <CroppedVan
+          id="s08-dana"
+          src={streetSrc}
+          cx={COORDS.kitchens.danaVan.cx}
+          cy={COORDS.kitchens.danaVan.cy}
+          w={COORDS.kitchens.danaVan.w}
+          h={COORDS.kitchens.danaVan.h}
+          opacity={vanOp}
+        />
+        <CroppedVan
+          id="s08-lee"
+          src={streetSrc}
+          cx={COORDS.kitchens.leeVan.cx}
+          cy={COORDS.kitchens.leeVan.cy}
+          w={COORDS.kitchens.leeVan.w}
+          h={COORDS.kitchens.leeVan.h}
+          opacity={vanOp}
+        />
+
+        {/* Soft ring circling each side's van and jar together */}
+        <SoftEllipse
+          cx={778}
+          cy={524}
+          rx={128}
+          ry={234}
+          opacity={ownComboGlow * 0.85}
+          stroke={PAL.cream}
+          strokeWidth={5}
+        />
+        <SoftEllipse
+          cx={1146}
+          cy={524}
+          rx={128}
+          ry={234}
+          opacity={ownComboGlow * 0.85}
+          stroke={PAL.cream}
+          strokeWidth={5}
+        />
+      </WorldSvg>
+
+      <CreamTag x={355} y={206}>
+        Dana
+      </CreamTag>
+      <CreamTag x={1565} y={206}>
+        Lee
+      </CreamTag>
+      <CreamTag x={108} y={736} align="left">
+        Van loan
+      </CreamTag>
+      <CreamTag x={960} y={118} opacity={incomeLabelOp}>
+        Income: comes in over time
+      </CreamTag>
+      <CreamTag x={960} y={118} opacity={wealthLabelOp}>
+        Wealth: own minus owe
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s09 — Comparing wealth: both whole vans equal -> subtract Dana's loan & repair
+// Lee has no debt + 2 coins -> clearly unequal whole wealth rings side by side!
+// Labels: "Wealth: own minus owe", "Own", "Owe", "Van loan", "Bill: 6"
+// ============================================================================
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const kitchensSrc = mediaSrc("kitchens.jpg");
+  const streetSrc = mediaSrc("street.jpg");
+  const cam = CAM_KITCHENS;
+
+  const tEqual = at("vans are worth the same");
+  const tCount = at("Count each");
+  const tSub = at("Subtract what Dana");
+  const tLoan = at("the loan");
+  const tRepair = at("the repair");
+  const tLeeCoins = at("two coins");
+
+  // Dana's whole closed ring starts at r=108, shrinks to 94 on "the loan", then 79 on "the repair"
+  const drop1 = smoothRamp(frame, tLoan, 16) * 14;
+  const drop2 = smoothRamp(frame, tRepair, 16) * 15;
+  const danaRingR = 108 - drop1 - drop2;
+
+  // Lee's whole closed ring starts equal (r=108, cy=626), expands clearly around van + 2 coins on "two coins"
+  const leeGrow = smoothRamp(frame, tLeeCoins, 16);
+  const leeRingR = lerp(108, 136, leeGrow);
+  const leeRingCy = lerp(COORDS.kitchens.leeVan.cy, 650, leeGrow);
+
+  // Lee's 2 coins fade out of Lee's jar and fade in beneath Lee's van inside Lee's expanded ring
+  const leeCoinPair = transferPair(frame, tLeeCoins - 4, tLeeCoins + 2, 6);
+
+  // Repair outline (unfilled 4 px broken line around Dana's 6 unpaid empty bill rings)
+  const repairOp = outRamp(frame, tRepair - 2, 12);
+  const repairRingOpacities = COORDS.kitchens.danaRepairRingsS09.map((_, i) =>
+    outRamp(frame, tRepair - 2 + i * 1.5, 6)
+  );
+  const repairBillCount = countVisible(repairRingOpacities);
+  assertCount("bill", repairBillCount, repairRingOpacities);
+
+  // Tags (matching heights for both "Own" tags, clear of jars, coins, vans, and faces)
+  const ownTagOp = outRamp(frame, Math.max(tEqual, tCount - 12), 12);
+  const oweTagOp = fadeWindow(frame, tSub, tLoan - 4, 10, 10);
+  const vanLoanOp = outRamp(frame, tLoan - 2, 10);
+
+  const loanGlow = fadeWindow(frame, tLoan - 2, tLoan + 36, 8, 12);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={kitchensSrc} cam={cam} />
+      <WorldSvg cam={cam}>
+        <LoanStrip
+          x={COORDS.kitchens.danaLoanStrip.x}
+          y={COORDS.kitchens.danaLoanStrip.y}
+          w={COORDS.kitchens.danaLoanStrip.w}
+          h={COORDS.kitchens.danaLoanStrip.h}
+          totalNotches={COIN_CFG.loanNotchesTotal}
+          paidNotches={8}
+          glow={loanGlow}
+        />
+
+        {/* Both cut-out painted white vans stay whole, un-dimmed, same exact spot & size as s08 */}
+        <CroppedVan
+          id="s09-dana"
+          src={streetSrc}
+          cx={COORDS.kitchens.danaVan.cx}
+          cy={COORDS.kitchens.danaVan.cy}
+          w={COORDS.kitchens.danaVan.w}
+          h={COORDS.kitchens.danaVan.h}
+        />
+        <CroppedVan
+          id="s09-lee"
+          src={streetSrc}
+          cx={COORDS.kitchens.leeVan.cx}
+          cy={COORDS.kitchens.leeVan.cy}
+          w={COORDS.kitchens.leeVan.w}
+          h={COORDS.kitchens.leeVan.h}
+        />
+
+        {/* Whole closed Wealth rings — Dana shrinks in two clear steps; Lee grows around van + 2 coins */}
+        <WealthArcRing
+          cx={COORDS.kitchens.danaVan.cx}
+          cy={COORDS.kitchens.danaVan.cy}
+          r={danaRingR}
+          refRadius={108}
+          stroke={PAL.glowStrong}
+        />
+        <WealthArcRing
+          cx={COORDS.kitchens.leeVan.cx}
+          cy={leeRingCy}
+          r={leeRingR}
+          stroke={PAL.glowStrong}
+        />
+
+        {/* Lee's 2 coins: jar -> beneath van inside Lee's expanded Wealth ring */}
+        {COORDS.kitchens.leeJarSlots.slice(0, 2).map((slot, idx) => (
+          <GoldCoin key={`lj9-${idx}`} cx={slot.x} cy={slot.y} r={15.5} opacity={leeCoinPair.fromOp} />
+        ))}
+        {COORDS.kitchens.leeWealthCoins.map((slot, idx) => (
+          <GoldCoin key={`lw9-${idx}`} cx={slot.x} cy={slot.y} r={16} opacity={leeCoinPair.toOp} />
+        ))}
+
+        {/* Unpaid 6-coin repair: 4 px broken-line outline around 6 empty cream rings on Dana's left table */}
+        {repairOp > 0.01 ? (
+          <g opacity={repairOp}>
+            <rect
+              x={440}
+              y={842}
+              width={200}
+              height={126}
+              rx={14}
+              fill="rgba(247, 240, 225, 0.14)"
+              stroke={PAL.loanDashBg}
+              strokeWidth={7}
+              strokeDasharray="11 8"
+            />
+            <rect
+              x={440}
+              y={842}
+              width={200}
+              height={126}
+              rx={14}
+              fill="none"
+              stroke={PAL.loanDash}
+              strokeWidth={4}
+              strokeDasharray="11 8"
+            />
+            {COORDS.kitchens.danaRepairRingsS09.map((pt, i) => (
+              <BillRing
+                key={`dr9-${i}`}
+                cx={pt.x}
+                cy={pt.y}
+                r={19}
+                opacity={repairRingOpacities[i]}
+                counted="bill"
+              />
+            ))}
+          </g>
+        ) : null}
+      </WorldSvg>
+
+      <CreamTag x={960} y={118}>
+        Wealth: own minus owe
+      </CreamTag>
+      {/* Matching heights beneath both rings, on the counter front, clear of jars, coins, vans & faces */}
+      <CreamTag x={761} y={868} opacity={ownTagOp}>
+        Own
+      </CreamTag>
+      <CreamTag x={1164} y={868} opacity={ownTagOp}>
+        Own
+      </CreamTag>
+      <CreamTag x={108} y={736} align="left" opacity={oweTagOp}>
+        Owe
+      </CreamTag>
+      <CreamTag x={108} y={736} align="left" opacity={vanLoanOp}>
+        Van loan
+      </CreamTag>
+      <CreamTag x={108} y={912} align="left" opacity={repairOp}>
+        Bill: <span data-counter="bill">{repairBillCount}</span>
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s10 — Pay stub shows same pay; savings and debts differ
+// Labels: "Pay: the same", "Savings and debts differ"
+// ============================================================================
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const kitchensSrc = mediaSrc("kitchens.jpg");
+  const cam = CAM_KITCHENS;
+
+  const tStubs = at("pay stubs");
+  const tSame = at("same pay");
+  const tSaved = at("saved");
+  const tOwe = at("still owe");
+
+  // Lee's 2 coins fade back into Lee's jar
+  const leeJarBack = outRamp(frame, 2, 12);
+
+  // Matching pair of 10-coin stacks fade in on both tables
+  const stackIn = (i: number) => outRamp(frame, Math.max(4, tStubs - 2) + i * 1.4, 8);
+  const pairLight = fadeWindow(frame, tSame, tSaved - 6, 8, 10);
+
+  const jarRingOp = fadeWindow(frame, tSaved - 2, tOwe + 30, 10, 12);
+  const loanGlow = outRamp(frame, tOwe - 2, 12);
+
+  const payLabelOp = fadeWindow(frame, tSame - 2, tSaved + 2, 10, 10);
+  const differLabelOp = outRamp(frame, tOwe - 6, 12);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={kitchensSrc} cam={cam} />
+      <WorldSvg cam={cam}>
+        <LoanStrip
+          x={COORDS.kitchens.danaLoanStrip.x}
+          y={COORDS.kitchens.danaLoanStrip.y}
+          w={COORDS.kitchens.danaLoanStrip.w}
+          h={COORDS.kitchens.danaLoanStrip.h}
+          totalNotches={COIN_CFG.loanNotchesTotal}
+          paidNotches={8}
+          glow={loanGlow}
+        />
+
+        {/* Lee's 2 coins back inside jar */}
+        {COORDS.kitchens.leeJarSlots.slice(0, 2).map((slot, idx) => (
+          <GoldCoin key={`lj10-${idx}`} cx={slot.x} cy={slot.y} r={15.5} opacity={leeJarBack} />
+        ))}
+
+        {/* Matching 10-coin stacks on tables */}
+        {COORDS.kitchens.danaTableCoins.map((pt, i) => (
+          <GoldCoin key={`dp-${i}`} cx={pt.x} cy={pt.y} r={22} opacity={stackIn(i)} highlight={pairLight} />
+        ))}
+        {COORDS.kitchens.leeTableCoins.map((pt, i) => (
+          <GoldCoin key={`lp-${i}`} cx={pt.x} cy={pt.y} r={22} opacity={stackIn(i)} highlight={pairLight} />
+        ))}
+
+        {/* Soft rings on BOTH jars on "saved" */}
+        <SoftEllipse
+          cx={COORDS.kitchens.danaJar.cx}
+          cy={COORDS.kitchens.danaJar.cy}
+          rx={COORDS.kitchens.danaJar.rx + 12}
+          ry={COORDS.kitchens.danaJar.ry + 8}
+          opacity={jarRingOp * 0.92}
+          stroke={PAL.cream}
+          strokeWidth={5}
+        />
+        <SoftEllipse
+          cx={COORDS.kitchens.leeJar.cx}
+          cy={COORDS.kitchens.leeJar.cy}
+          rx={COORDS.kitchens.leeJar.rx + 12}
+          ry={COORDS.kitchens.leeJar.ry + 8}
+          opacity={jarRingOp * 0.92}
+          stroke={PAL.glowStrong}
+          strokeWidth={5}
+        />
+      </WorldSvg>
+
+      <CreamTag x={355} y={206}>
+        Dana
+      </CreamTag>
+      <CreamTag x={1565} y={206}>
+        Lee
+      </CreamTag>
+      <CreamTag x={108} y={736} align="left">
+        Van loan
+      </CreamTag>
+      <CreamTag x={960} y={710} opacity={payLabelOp}>
+        Pay: the same
+      </CreamTag>
+      <CreamTag x={960} y={120} opacity={differLabelOp}>
+        Savings and debts differ
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s11 — Both kitchens shown whole (so Lee isn't sliced & Lee's 2 coins stay visible):
+// Dana's loan paid off -> 1, 2, 3 coins stay in Dana's jar (no bill rings!),
+// then Dana's paid-off white van appears in a full gold ring on "next bill"
+// Labels: "Dana", "Lee", "Loan paid off", "Jar: N"
+// ============================================================================
+const s11: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const kitchensSrc = mediaSrc("kitchens.jpg");
+  const streetSrc = mediaSrc("street.jpg");
+
+  const tPaidOff = at("van loan is paid off");
+  const tSamePay = at("pay is the same");
+  const tFirst = at("a coin can stay");
+  const tSecond = at("enough months");
+  const tThird = at("next bill");
+
+  // Keep both kitchens whole (divider cannot exclude Lee without slicing Dana's head/tabletop),
+  // and dim Lee's half smoothly while Dana's side plays (no jar count on Lee's side).
+  const cam = CAM_KITCHENS;
+  const leeDim = smoothRamp(frame, 0, 18);
+
+  // Remaining 7 notches fade out cleanly as loan is paid off (8 -> 15)
+  const paidNotches = 8 + smoothRamp(frame, tPaidOff - 12, 26) * 7;
+  const stripFadeOut = 1 - smoothRamp(frame, tPaidOff + 22, 16);
+
+  // 10 coins appear on Dana's table briefly on "pay is the same", 9 fade out
+  const tenShow = outRamp(frame, tSamePay - 4, 10);
+  const nineLeave = smoothRamp(frame, tSamePay + 18, 12);
+
+  // Three coins successively enter Dana's jar (coin 1 from table, then coin 2, then coin 3)
+  const c1Pair = transferPair(frame, tFirst - 4, tFirst + 2, 6);
+  const c2Table = fadeWindow(frame, tSecond - 12, tSecond - 2, 4, 4);
+  const c2Jar = outRamp(frame, tSecond + 1, 6);
+  const c3Table = fadeWindow(frame, tThird - 10, tThird - 1, 4, 4);
+  const c3Jar = outRamp(frame, tThird + 2, 6);
+
+  const danaJarOpacities = [c1Pair.toOp, c2Jar, c3Jar];
+  const danaJarCount = countVisible(danaJarOpacities);
+  assertCount("dana_jar", danaJarCount, danaJarOpacities);
+
+  // Dana's paid-off white van fades in cleanly inside a full gold ring on "next bill"
+  const danaVanOp = outRamp(frame, tThird - 6, 14);
+  const danaVanRingR = lerp(94, 108, smoothRamp(frame, tThird - 6, 18));
+
+  const jarGlow = Math.max(
+    fadeWindow(frame, tFirst, tFirst + 26, 8, 10),
+    fadeWindow(frame, tSecond, tSecond + 24, 8, 10),
+    fadeWindow(frame, tThird, tThird + 28, 8, 10)
+  );
+
+  const loanPaidLabelOp = outRamp(frame, tPaidOff - 2, 12);
+  const jarTagOp = outRamp(frame, tFirst, 10);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={kitchensSrc} cam={cam} />
+      <WorldSvg cam={cam}>
+        <LoanStrip
+          x={COORDS.kitchens.danaLoanStrip.x}
+          y={COORDS.kitchens.danaLoanStrip.y}
+          w={COORDS.kitchens.danaLoanStrip.w}
+          h={COORDS.kitchens.danaLoanStrip.h}
+          totalNotches={COIN_CFG.loanNotchesTotal}
+          paidNotches={paidNotches}
+          opacity={stripFadeOut}
+        />
+
+        {/* Lee's 2 coins stay in Lee's jar behind the dimmed half */}
+        {COORDS.kitchens.leeJarSlots.slice(0, 2).map((slot, idx) => (
+          <GoldCoin key={`lj11-${idx}`} cx={slot.x} cy={slot.y} r={15.5} />
+        ))}
+
+        {/* Dim Lee's half (right of divider wall edge at x=996) so nothing suggests Dana ends with more saved than Lee */}
+        {leeDim > 0.005 ? (
+          <rect
+            x={996}
+            y={-60}
+            width={1020}
+            height={1200}
+            fill="rgba(24, 18, 12, 0.62)"
+            opacity={leeDim}
+          />
+        ) : null}
+
+        {/* Dana's paid-off white van in a full gold ring (no debt remaining) */}
+        <CroppedVan
+          id="s11-dana"
+          src={streetSrc}
+          cx={COORDS.kitchens.danaVan.cx}
+          cy={COORDS.kitchens.danaVan.cy}
+          w={COORDS.kitchens.danaVan.w}
+          h={COORDS.kitchens.danaVan.h}
+          opacity={danaVanOp}
+        />
+        <WealthArcRing
+          cx={COORDS.kitchens.danaVan.cx}
+          cy={COORDS.kitchens.danaVan.cy}
+          r={danaVanRingR}
+          opacity={danaVanOp}
+          stroke={PAL.glowStrong}
+        />
+
+        {/* Gentle ring highlight on Dana's jar as coins 1, 2, 3 arrive */}
+        <SoftEllipse
+          cx={COORDS.kitchens.danaJar.cx}
+          cy={COORDS.kitchens.danaJar.cy}
+          rx={COORDS.kitchens.danaJar.rx + 12}
+          ry={COORDS.kitchens.danaJar.ry + 8}
+          opacity={jarGlow * 0.92}
+          stroke={PAL.glowStrong}
+          strokeWidth={5.5}
+        />
+
+        {/* Coins 0..8 on table */}
+        {COORDS.kitchens.danaTableCoins.slice(0, 9).map((pt, i) => (
+          <GoldCoin
+            key={`d11-${i}`}
+            cx={pt.x}
+            cy={pt.y}
+            r={22}
+            opacity={clamp(tenShow * (1 - nineLeave))}
+          />
+        ))}
+        {/* 10th coin slot: Coin 1 -> leaves for jar; then Coin 2 & Coin 3 flash on table briefly */}
+        <GoldCoin
+          cx={COORDS.kitchens.danaTableCoins[9].x}
+          cy={COORDS.kitchens.danaTableCoins[9].y}
+          r={22}
+          opacity={Math.max(clamp(tenShow * c1Pair.fromOp), c2Table, c3Table)}
+        />
+
+        {/* Coins inside Dana's jar */}
+        {COORDS.kitchens.danaJarSlots.slice(0, 3).map((slot, idx) => (
+          <GoldCoin
+            key={`dj11-${idx}`}
+            cx={slot.x}
+            cy={slot.y}
+            r={15.5}
+            opacity={danaJarOpacities[idx]}
+            counted="dana_jar"
+          />
+        ))}
+      </WorldSvg>
+
+      <CreamTag x={355} y={206}>
+        Dana
+      </CreamTag>
+      <CreamTag x={1565} y={206} opacity={lerp(1, 0.42, leeDim)}>
+        Lee
+      </CreamTag>
+      <CreamTag x={108} y={736} align="left" opacity={loanPaidLabelOp}>
+        Loan paid off
+      </CreamTag>
+      <CreamTag x={720} y={228} opacity={jarTagOp}>
+        Jar: <span data-counter="dana_jar">{danaJarCount}</span>
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s12 — Meet Pat: paid-off house (widen from Pat to whole room, stairs, garden)
+// Labels: "Pat", "House: paid off"
+// ============================================================================
+const s12: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const patHouseSrc = mediaSrc("pat_house.jpg");
+
+  const tMeet = at("Meet Pat");
+  const tHouse = at("paying off a house");
+
+  // Push starts gently on Pat, widens calmly on "paid off a house" to whole house, doorway, stairs & garden
+  const camClose = clampCam({ cx: 635, cy: 525, zoom: 1.38 });
+  const camWide = clampCam({ cx: 960, cy: 540, zoom: 1.06 });
+  const cam = lerpCam(camClose, camWide, smoothRamp(frame, tHouse - 18, 56));
+
+  const patOp = outRamp(frame, Math.max(0, tMeet), 12);
+  const houseTagOp = outRamp(frame, tHouse - 2, 14);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={patHouseSrc} cam={cam} />
+
+      <CreamTag x={690} y={185} opacity={patOp}>
+        Pat
+      </CreamTag>
+      <CreamTag x={310} y={175} opacity={houseTagOp}>
+        House: paid off
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s13 — Pat has no cash, can't borrow: empty jar + 6 empty rings + 2 choices
+// Labels: "Ready money", "Bill: 6", "Drive home?", "Take the bus?"
+// ============================================================================
+const s13: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const patHouseSrc = mediaSrc("pat_house.jpg");
+
+  const tNoCash = at("no cash");
+  const tBorrow = at("can't borrow");
+  const tDrive = at("drive home");
+  const tBus = at("take the bus");
+
+  const cam = lerpCam(
+    clampCam({ cx: 960, cy: 540, zoom: 1.06 }),
+    clampCam({ cx: 1015, cy: 560, zoom: 1.14 }),
+    smoothRamp(frame, tNoCash - 4, 34)
+  );
+
+  const jarRingOp = outRamp(frame, tNoCash - 2, 12);
+  const readyOp = outRamp(frame, tNoCash, 12);
+  const noCashLabelOp = fadeWindow(frame, Math.max(0, tNoCash - 2), durationInFrames - 12, 10, 10);
+  const ringOpacities = COORDS.patHouse.billRings.map((_, i) =>
+    outRamp(frame, tBorrow - 4 + i * 2, 7)
+  );
+  const billCount = countVisible(ringOpacities);
+  assertCount("bill", billCount, ringOpacities);
+  const billLabelOp = outRamp(frame, tBorrow - 2, 10);
+
+  // Two equal choices, same size and brightness, clearly apart from "Bill: 6"
+  const driveOp = outRamp(frame, tDrive - 2, 10);
+  const busOp = outRamp(frame, tBus - 2, 10);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={patHouseSrc} cam={cam} />
+      <WorldSvg cam={cam}>
+        <SoftEllipse
+          cx={COORDS.patHouse.jar.cx}
+          cy={COORDS.patHouse.jar.cy}
+          rx={COORDS.patHouse.jar.rx + 12}
+          ry={COORDS.patHouse.jar.ry + 10}
+          opacity={jarRingOp * 0.94}
+          stroke={PAL.cream}
+          strokeWidth={5}
+        />
+        {COORDS.patHouse.billRings.map((pt, i) => (
+          <BillRing
+            key={`pb-${i}`}
+            cx={pt.x}
+            cy={pt.y}
+            r={24}
+            opacity={ringOpacities[i]}
+            counted="bill"
+          />
+        ))}
+      </WorldSvg>
+
+      <CreamTag x={960} y={195} opacity={readyOp}>
+        Ready money
+      </CreamTag>
+      <CreamTag
+        x={900}
+        y={540}
+        fontSize={38}
+        paddingX={18}
+        paddingY={6}
+        opacity={noCashLabelOp}
+      >
+        No cash to spare
+      </CreamTag>
+      <CreamTag x={1565} y={890} opacity={billLabelOp}>
+        Bill: <span data-counter="bill">{billCount}</span>
+      </CreamTag>
+      {/* Equal size, brightness, neutral cream — zero bias */}
+      <CreamTag x={1020} y={655} minWidth={330} opacity={driveOp}>
+        Drive home?
+      </CreamTag>
+      <CreamTag x={1440} y={655} minWidth={330} opacity={busOp}>
+        Take the bus?
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s14_hold — Silent 5 s guessing hold: exact continuation of s13 end frame
+// ============================================================================
+const s14_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const patHouseSrc = mediaSrc("pat_house.jpg");
+  const cam = clampCam({ cx: 1015, cy: 560, zoom: 1.14 });
+
+  const ringOpacities = COORDS.patHouse.billRings.map(() => 1);
+  const billCount = countVisible(ringOpacities);
+  assertCount("bill", billCount, ringOpacities);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={patHouseSrc} cam={cam} />
+      <WorldSvg cam={cam}>
+        <SoftEllipse
+          cx={COORDS.patHouse.jar.cx}
+          cy={COORDS.patHouse.jar.cy}
+          rx={COORDS.patHouse.jar.rx + 12}
+          ry={COORDS.patHouse.jar.ry + 10}
+          opacity={0.94}
+          stroke={PAL.cream}
+          strokeWidth={5}
+        />
+        {COORDS.patHouse.billRings.map((pt, i) => (
+          <BillRing key={`pbh-${i}`} cx={pt.x} cy={pt.y} r={24} counted="bill" />
+        ))}
+      </WorldSvg>
+
+      <CreamTag x={960} y={195}>
+        Ready money
+      </CreamTag>
+      <CreamTag x={1565} y={890}>
+        Bill: <span data-counter="bill">{billCount}</span>
+      </CreamTag>
+      <CreamTag x={1020} y={655} minWidth={330}>
+        Drive home?
+      </CreamTag>
+      <CreamTag x={1440} y={655} minWidth={330}>
+        Take the bus?
+      </CreamTag>
+
+      <CountdownRing
+        durationSec={5}
+        size={72}
+        strokeWidth={6}
+        color={PAL.cream}
+        trackColor="rgba(30, 24, 18, 0.42)"
+      />
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s15 — Pat takes the bus -> house adds to wealth vs ready money: none -> bus
+// "Ready money: none" sits beside the empty jar & holds with "Wealth: high" >= 2 s
+// Labels: "An example", "Wealth: high", "Ready money: none"
+// ============================================================================
+const s15: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const patBusSrc = mediaSrc("pat_bus.jpg");
+  const patHouseSrc = mediaSrc("pat_house.jpg");
+
+  const tHouse = at("house adds to");
+  const tNeedsReady = at("needs ready money");
+
+  // Delay return to bus so "Wealth: high" + "Ready money: none" hold together >= 2.0 s
+  const busReturnStart = Math.max(tNeedsReady + 66, durationInFrames - 25); // ~frame 208 (6.93s)
+
+  const houseEnter = smoothRamp(frame, tHouse - 2, 10);
+  const houseExit = smoothRamp(frame, busReturnStart, 10);
+  const houseOp = clamp(houseEnter * (1 - houseExit));
+  const busOp = 1 - houseOp;
+
+  const houseCam = lerpCam(
+    clampCam({ cx: 960, cy: 540, zoom: 1.06 }),
+    clampCam({ cx: 1000, cy: 560, zoom: 1.11 }),
+    smoothRamp(frame, tNeedsReady + 6, 36)
+  );
+  const busCam = lerpCam(
+    clampCam({ cx: 960, cy: 540, zoom: 1.06 }),
+    clampCam({ cx: 920, cy: 555, zoom: 1.13 }),
+    frame < tHouse
+      ? smoothRamp(frame, 0, Math.max(20, tHouse))
+      : smoothRamp(frame, busReturnStart, Math.max(18, durationInFrames - busReturnStart))
+  );
+
+  const wealthHighOp = outRamp(frame, tHouse + 2, 10) * houseOp;
+  const readyNoneOp = outRamp(frame, tNeedsReady - 4, 8) * houseOp;
+
+  const jarScreen = toScreen(houseCam, COORDS.patHouse.jar.cx, COORDS.patHouse.jar.cy);
+
+  return (
+    <SceneFrame background={PAL.stageBg}>
+      <PlateLayer src={patBusSrc} cam={busCam} opacity={busOp} />
+      <PlateLayer src={patHouseSrc} cam={houseCam} opacity={houseOp} />
+
+      <WorldSvg cam={houseCam}>
+        {houseOp > 0.01 ? (
+          <g opacity={houseOp}>
+            <SoftEllipse
+              cx={COORDS.patHouse.jar.cx}
+              cy={COORDS.patHouse.jar.cy}
+              rx={COORDS.patHouse.jar.rx + 12}
+              ry={COORDS.patHouse.jar.ry + 10}
+              opacity={readyNoneOp * 0.92}
+              stroke={PAL.cream}
+              strokeWidth={5}
+            />
+            {COORDS.patHouse.billRings.map((pt, i) => (
+              <BillRing key={`p15-${i}`} cx={pt.x} cy={pt.y} r={24} />
+            ))}
+          </g>
+        ) : null}
+      </WorldSvg>
+
+      <ScreenSvg>
+        <LeaderLine
+          x1={1084}
+          y1={282}
+          x2={jarScreen.x + 62}
+          y2={jarScreen.y - 36}
+          opacity={readyNoneOp}
+        />
+      </ScreenSvg>
+
+      <CreamTag x={340} y={215} opacity={wealthHighOp}>
+        Wealth: high
+      </CreamTag>
+      <CreamTag x={1090} y={260} align="left" opacity={readyNoneOp}>
+        Ready money: none
+      </CreamTag>
+    </SceneFrame>
+  );
+};
+
+// ============================================================================
+// s16_end_card — shared STEMhop end card (nothing else)
+// ============================================================================
+const s16_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12,
+  s13,
+  s14_hold,
+  s15,
+  s16_end_card,
+};

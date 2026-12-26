@@ -1,0 +1,1856 @@
+// ===== world.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { useScene } from "../../engine/src";
+
+export const SANS = "'Avenir Next', 'Helvetica Neue', system-ui, sans-serif";
+export const CREAM_BG = "rgba(250, 245, 232, 0.96)";
+export const INK_DARK = "#211C16";
+export const CHALK_WHITE = "#FAF6EC";
+
+export interface KidSpec {
+  id: string;
+  src: string;
+  w: number;
+  h: number;
+}
+
+// Left to right, oldest to youngest: a1..a6, b1..b6, ben1, c2 (girl), c1, c3..c7 (20 kids; c8 is spare).
+const RAW_KIDS: KidSpec[] = [
+  { id: "a1", src: "a1.png", w: 192, h: 542 },
+  { id: "a2", src: "a2.png", w: 190, h: 536 },
+  { id: "a3", src: "a3.png", w: 192, h: 530 },
+  { id: "a4", src: "a4.png", w: 182, h: 538 },
+  { id: "a5", src: "a5.png", w: 178, h: 528 },
+  { id: "a6", src: "a6.png", w: 184, h: 542 },
+  { id: "b1", src: "b1.png", w: 182, h: 528 },
+  { id: "b2", src: "b2.png", w: 190, h: 536 },
+  { id: "b3", src: "b3.png", w: 188, h: 546 },
+  { id: "b4", src: "b4.png", w: 186, h: 534 },
+  { id: "b5", src: "b5.png", w: 194, h: 528 },
+  { id: "b6", src: "b6.png", w: 188, h: 538 },
+  { id: "ben1", src: "ben1.png", w: 170, h: 512 },
+  { id: "c2", src: "c2.png", w: 144, h: 492 },
+  { id: "c1", src: "c1.png", w: 164, h: 504 },
+  { id: "c3", src: "c3.png", w: 162, h: 506 },
+  { id: "c4", src: "c4.png", w: 144, h: 490 },
+  { id: "c5", src: "c5.png", w: 148, h: 498 },
+  { id: "c6", src: "c6.png", w: 154, h: 492 },
+  { id: "c7", src: "c7.png", w: 150, h: 504 },
+];
+
+export const BEN_IDX = 12; // 0..11 left (12), Ben (12), 13..19 right (7) -> 20 total
+export const GIRL_IDX = 13; // c2
+export const ROW_FEET_Y = 842;
+
+export interface PlacedKid extends KidSpec {
+  index: number;
+  cx: number;
+  left: number;
+  top: number;
+  drawW: number;
+  drawH: number;
+  feetY: number;
+}
+
+const buildRowLayout = (): {
+  kids: PlacedKid[];
+  augLineX: number; // between b6 (11) and ben1 (12)
+  sepLineX: number; // between ben1 (12) and c2 (13)
+  ruleLineXs: number[]; // three alternate lines for s09
+} => {
+  const usableLeft = 38;
+  const usableRight = 1882;
+  const usableW = usableRight - usableLeft; // 1844
+  const gapFor = (i: number) => (i === 11 || i === 12 ? 20 : 3);
+  const totalGaps = Array.from({ length: 19 }, (_, i) => gapFor(i)).reduce((a, b) => a + b, 0);
+  const sumNorm = RAW_KIDS.reduce(
+    (acc, k, i) => acc + (k.w / k.h) * (1 - (0.08 * i) / 19),
+    0
+  );
+  const h0 = (usableW - totalGaps) / sumNorm;
+
+  const kids: PlacedKid[] = [];
+  let cursor = usableLeft;
+  for (let i = 0; i < RAW_KIDS.length; i++) {
+    const k = RAW_KIDS[i];
+    const drawH = h0 * (1 - (0.08 * i) / 19);
+    const drawW = drawH * (k.w / k.h);
+    const left = cursor;
+    const cx = left + drawW / 2;
+    const top = ROW_FEET_Y - drawH;
+    kids.push({
+      ...k,
+      index: i,
+      cx,
+      left,
+      top,
+      drawW,
+      drawH,
+      feetY: ROW_FEET_Y,
+    });
+    cursor += drawW + (i < 19 ? gapFor(i) : 0);
+  }
+  const augLineX = (kids[11].left + kids[11].drawW + kids[12].left) / 2;
+  const sepLineX = (kids[12].left + kids[12].drawW + kids[13].left) / 2;
+  const ruleLineXs = [
+    (kids[3].left + kids[3].drawW + kids[4].left) / 2,
+    (kids[7].left + kids[7].drawW + kids[8].left) / 2,
+    (kids[15].left + kids[15].drawW + kids[16].left) / 2,
+  ];
+  return { kids, augLineX, sepLineX, ruleLineXs };
+};
+
+export const ROW = buildRowLayout();
+
+// Deterministic eased math
+export const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+export const easeInOut = (t: number) => {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+};
+export const easeOut = (t: number) => {
+  const c = clamp01(t);
+  return 1 - (1 - c) * (1 - c) * (1 - c);
+};
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * clamp01(t);
+export const fadeWindow = (frame: number, enter: number, exit?: number, dur = 10) => {
+  const fi = clamp01((frame - enter) / dur);
+  const fo = exit === undefined ? 1 : 1 - clamp01((frame - exit) / dur);
+  return Math.min(fi, fo);
+};
+
+// Camera helper guaranteed never to show painted paper edges (scale always >= minScale, default 1.06)
+export interface CamState {
+  scale: number;
+  cx: number; // world point centered in viewport
+  cy: number;
+}
+
+export const camTransform = (cam: CamState, minScale = 1.0): string => {
+  const s = Math.max(minScale, cam.scale);
+  const rawTx = 960 - cam.cx * s;
+  const rawTy = 540 - cam.cy * s;
+  const minTx = 1920 - 1920 * s;
+  const minTy = 1080 - 1080 * s;
+  const tx = Math.max(minTx, Math.min(0, rawTx));
+  const ty = Math.max(minTy, Math.min(0, rawTy));
+  return `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${s.toFixed(4)})`;
+};
+
+// Map a world point through the exact same clamped camera transform so text/leaders stay sharp outside camera scaling
+export const projectPoint = (wx: number, wy: number, cam: CamState, minScale = 1.0): [number, number] => {
+  const s = Math.max(minScale, cam.scale);
+  const rawTx = 960 - cam.cx * s;
+  const rawTy = 540 - cam.cy * s;
+  const tx = Math.max(1920 - 1920 * s, Math.min(0, rawTx));
+  const ty = Math.max(1080 - 1080 * s, Math.min(0, rawTy));
+  return [wx * s + tx, wy * s + ty];
+};
+
+// Deterministic pseudo-random wobble for hand-drawn chalk strokes
+const hash = (n: number) => {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+};
+
+const jitterLinePath = (x1: number, y1: number, x2: number, y2: number, seed: number, amp = 2.6, steps = 18): string => {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const pts: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const wob = (i === 0 || i === steps ? 0.25 : 1) * (hash(seed * 31 + i * 7.3) - 0.5) * 2 * amp;
+    const px = x1 + dx * t + nx * wob;
+    const py = y1 + dy * t + ny * wob;
+    pts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+  }
+  return pts.join(" ");
+};
+
+const chalkLoopPath = (xLeft: number, xRight: number, yTop: number, yBot: number, seed: number): string => {
+  const rx = 28;
+  const ry = 22;
+  // Build rounded organic chalk perimeter running smoothly from top-left clockwise
+  const segs: [number, number][] = [];
+  const pushArc = (cx: number, cy: number, a0: number, a1: number, rX: number, rY: number, n = 6) => {
+    for (let i = 0; i <= n; i++) {
+      const a = a0 + ((a1 - a0) * i) / n;
+      segs.push([cx + Math.cos(a) * rX, cy + Math.sin(a) * rY]);
+    }
+  };
+  const pushLine = (ax: number, ay: number, bx: number, by: number, n = 14) => {
+    for (let i = 1; i <= n; i++) {
+      segs.push([ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n]);
+    }
+  };
+  pushArc(xLeft + rx, yTop + ry, Math.PI, Math.PI * 1.5, rx, ry, 5);
+  pushLine(xLeft + rx, yTop, xRight - rx, yTop, 16);
+  pushArc(xRight - rx, yTop + ry, -Math.PI * 0.5, 0, rx, ry, 5);
+  pushLine(xRight, yTop + ry, xRight, yBot - ry, 5);
+  pushArc(xRight - rx, yBot - ry, 0, Math.PI * 0.5, rx, ry, 5);
+  pushLine(xRight - rx, yBot, xLeft + rx, yBot, 16);
+  pushArc(xLeft + rx, yBot - ry, Math.PI * 0.5, Math.PI, rx, ry, 5);
+  pushLine(xLeft, yBot - ry, xLeft, yTop + ry, 5);
+
+  return segs
+    .map(([px, py], i) => {
+      const jx = (hash(seed * 19 + i * 3.1) - 0.5) * 3.0;
+      const jy = (hash(seed * 23 + i * 5.7) - 0.5) * 2.6;
+      return `${i === 0 ? "M" : "L"} ${(px + jx).toFixed(1)} ${(py + jy).toFixed(1)}`;
+    })
+    .join(" ") + " Z";
+};
+
+// Reusable chalk vertical stroke with soft chalk dust halo
+export const ChalkLine: React.FC<{
+  x: number;
+  y1: number;
+  y2: number;
+  progress: number; // 0..1 drawn (or remaining when erasing)
+  seed?: number;
+  dashed?: boolean;
+  opacity?: number;
+  strokeWidth?: number;
+  reverseErase?: boolean;
+}> = ({
+  x,
+  y1,
+  y2,
+  progress,
+  seed = 1,
+  dashed = false,
+  opacity = 1,
+  strokeWidth = 7.5,
+  reverseErase = false,
+}) => {
+  const p = clamp01(progress);
+  if (p <= 0.005 || opacity <= 0.005) return null;
+  const d = jitterLinePath(x, y1, x, y2, seed, 2.2, 20);
+  const totalLen = Math.hypot(0, y2 - y1) * 1.15;
+  const dashArr = dashed ? "14 14" : `${totalLen}`;
+  const dashOff = dashed ? 0 : reverseErase ? -totalLen * (1 - p) : totalLen * (1 - p);
+  return (
+    <g opacity={opacity * (dashed ? p : 1)}>
+      <path
+        d={d}
+        fill="none"
+        stroke={CHALK_WHITE}
+        strokeWidth={strokeWidth + 6}
+        strokeLinecap="round"
+        strokeOpacity={0.22}
+        strokeDasharray={dashArr}
+        strokeDashoffset={dashOff}
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={CHALK_WHITE}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeDasharray={dashArr}
+        strokeDashoffset={dashOff}
+      />
+    </g>
+  );
+};
+
+// Chalk loop around feet of a contiguous group of children
+export const ChalkLoop: React.FC<{
+  fromIdx: number;
+  toIdx: number;
+  progress: number; // 0..1
+  opacity?: number;
+  seed?: number;
+  reverseErase?: boolean;
+}> = ({ fromIdx, toIdx, progress, opacity = 1, seed = 7, reverseErase = false }) => {
+  const p = clamp01(progress);
+  if (p <= 0.005 || opacity <= 0.005) return null;
+  const first = ROW.kids[fromIdx];
+  const last = ROW.kids[toIdx];
+  const xL = first.left - 8;
+  const xR = last.left + last.drawW + 8;
+  const yTop = ROW_FEET_Y - 26;
+  const yBot = ROW_FEET_Y + 46;
+  const d = chalkLoopPath(xL, xR, yTop, yBot, seed);
+  const perim = (xR - xL) * 2 + (yBot - yTop) * 2 + 120;
+  const dashOff = reverseErase ? -perim * (1 - p) : perim * (1 - p);
+  return (
+    <g opacity={opacity}>
+      <path
+        d={d}
+        fill="none"
+        stroke={CHALK_WHITE}
+        strokeWidth={13}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeOpacity={0.2}
+        strokeDasharray={perim}
+        strokeDashoffset={dashOff}
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={CHALK_WHITE}
+        strokeWidth={7.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeDasharray={perim}
+        strokeDashoffset={dashOff}
+      />
+    </g>
+  );
+};
+
+// Paper slip label outside camera transform so text never scales below crisp phone size
+export const LabelTag: React.FC<{
+  text: string;
+  x: number; // center x (or left x when align="left", right x when align="right")
+  y: number; // top y
+  opacity: number;
+  align?: "center" | "left" | "right";
+  fontSize?: number;
+  darkBg?: boolean;
+  bare?: boolean;
+  fixedNumberReason?: string;
+  leaderTo?: [number, number]; // optional thin leader line & dot from edge of tag to world target
+  leaderFrom?: [number, number];
+}> = ({
+  text,
+  x,
+  y,
+  opacity,
+  align = "center",
+  fontSize = 46,
+  darkBg = false,
+  bare = false,
+  fixedNumberReason,
+  leaderTo,
+  leaderFrom,
+}) => {
+  if (opacity <= 0.01) return null;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const fg = darkBg ? "#FAF6EC" : INK_DARK;
+  const bg = bare ? "transparent" : darkBg ? "rgba(31, 41, 52, 0.90)" : CREAM_BG;
+  const border = bare ? "none" : darkBg ? "1.5px solid rgba(250, 246, 236, 0.35)" : "1.5px solid rgba(68, 56, 40, 0.28)";
+  const shadow = bare ? "none" : "0 3px 10px rgba(18, 14, 10, 0.22)";
+  const stroke = darkBg ? "rgba(250, 246, 236, 0.85)" : "rgba(250, 246, 236, 0.92)";
+
+  return (
+    <>
+      {leaderTo && leaderFrom ? (
+        <svg
+          width={1920}
+          height={1080}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+        >
+          <line
+            x1={leaderFrom[0]}
+            y1={leaderFrom[1]}
+            x2={leaderTo[0]}
+            y2={leaderTo[1]}
+            stroke={stroke}
+            strokeWidth={3}
+            strokeLinecap="round"
+          />
+          <circle cx={leaderTo[0]} cy={leaderTo[1]} r={5.5} fill={stroke} />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixedNumberReason}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${translateX})`,
+          opacity,
+          fontFamily: SANS,
+          fontSize,
+          fontWeight: 700,
+          lineHeight: 1.12,
+          color: fg,
+          backgroundColor: bg,
+          border,
+          boxShadow: shadow,
+          borderRadius: 10,
+          padding: bare ? "2px 6px" : "6px 18px",
+          whiteSpace: "nowrap",
+          pointerEvents: "none",
+          textShadow: bare && darkBg ? "0 2px 6px rgba(0,0,0,0.55)" : undefined,
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+// Soft playground backdrop (scaled >= 1.10, shifted gently up so curb sits around y=492)
+export const PlaygroundWorld: React.FC<{
+  cam?: CamState;
+  kidOpacities?: number[]; // length 20, default all 1
+  sepLine?: { progress: number; opacity?: number; reverseErase?: boolean };
+  augLine?: { progress: number; opacity?: number; reverseErase?: boolean };
+  ruleLines?: { progress: number; opacity?: number }; // 3 faint broken lines for s09
+  sepLoop?: { progress: number; opacity?: number; reverseErase?: boolean }; // a1..ben1
+  augLoop?: { progress: number; opacity?: number; reverseErase?: boolean }; // ben1..c7
+  /** x coordinate where the warm/cool ground light divides (undefined = even warm light) */
+  lightSplitX?: number;
+  lightSplitStrength?: number; // 0..1
+  /** soft warm ground light pool under a specific child center x (never over face!) */
+  spotX?: number;
+  spotStrength?: number;
+  spotWidth?: number;
+  /** second soft ground light pool (e.g. girl beside Ben) */
+  spot2X?: number;
+  spot2Strength?: number;
+  children?: React.ReactNode;
+}> = ({
+  cam = { scale: 1.0, cx: 960, cy: 540 },
+  kidOpacities,
+  sepLine,
+  augLine,
+  ruleLines,
+  sepLoop,
+  augLoop,
+  lightSplitX,
+  lightSplitStrength = 0,
+  spotX,
+  spotStrength = 0,
+  spotWidth = 115,
+  spot2X,
+  spot2Strength = 0,
+  children,
+}) => {
+  const { mediaSrc } = useScene();
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        backgroundColor: "#33312d",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: camTransform(cam, 1.0),
+        }}
+      >
+        {/* Background plate scaled 1.12 and nudged up so curb sits around y=482 -> wide quiet blacktop */}
+        <Img
+          src={mediaSrc("playground.jpg")}
+          style={{
+            position: "absolute",
+            left: -115,
+            top: -54,
+            width: 2150,
+            height: 1210,
+            objectFit: "cover",
+            pointerEvents: "none",
+          }}
+        />
+
+        {/* Soft ground illumination strictly BELOW curb and BEHIND the children (never washing faces!) */}
+        {lightSplitX !== undefined && lightSplitStrength > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 486,
+              width: 1920,
+              height: 594,
+              opacity: lightSplitStrength,
+              background: `linear-gradient(90deg, rgba(255, 240, 198, 0.22) 0px, rgba(255, 240, 198, 0.19) ${Math.max(0, lightSplitX - 55)}px, rgba(20, 28, 38, 0.04) ${lightSplitX + 20}px, rgba(16, 26, 40, 0.30) ${Math.min(1920, lightSplitX + 85)}px, rgba(16, 26, 40, 0.32) 1920px)`,
+              maskImage: "linear-gradient(180deg, transparent 0%, black 12%, black 100%)",
+              WebkitMaskImage: "linear-gradient(180deg, transparent 0%, black 12%, black 100%)",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Soft warm spotlight pools on the blacktop ground under/behind highlighted individuals */}
+        {spotX !== undefined && spotStrength > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: spotX - spotWidth,
+              top: 505,
+              width: spotWidth * 2,
+              height: 410,
+              opacity: spotStrength,
+              background:
+                "radial-gradient(ellipse 50% 48% at 50% 72%, rgba(255, 244, 206, 0.42) 0%, rgba(255, 238, 192, 0.22) 45%, rgba(255, 238, 192, 0) 78%)",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {spot2X !== undefined && spot2Strength > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: spot2X - 105,
+              top: 505,
+              width: 210,
+              height: 410,
+              opacity: spot2Strength,
+              background:
+                "radial-gradient(ellipse 50% 48% at 50% 72%, rgba(255, 244, 206, 0.42) 0%, rgba(255, 238, 192, 0.22) 45%, rgba(255, 238, 192, 0) 78%)",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Chalk marks drawn on the blacktop ground (behind children's ankles slightly or crisp across ground) */}
+        <svg
+          width={1920}
+          height={1080}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {ruleLines && ruleLines.progress > 0.005
+            ? ROW.ruleLineXs.map((rx, idx) => (
+                <ChalkLine
+                  key={`rule-${idx}`}
+                  x={rx}
+                  y1={535}
+                  y2={940}
+                  progress={ruleLines.progress}
+                  opacity={(ruleLines.opacity ?? 0.55) * 0.92}
+                  dashed
+                  strokeWidth={6}
+                  seed={20 + idx}
+                />
+              ))
+            : null}
+          {sepLine ? (
+            <ChalkLine
+              x={ROW.sepLineX}
+              y1={528}
+              y2={952}
+              progress={sepLine.progress}
+              opacity={sepLine.opacity ?? 1}
+              reverseErase={sepLine.reverseErase}
+              seed={11}
+            />
+          ) : null}
+          {augLine ? (
+            <ChalkLine
+              x={ROW.augLineX}
+              y1={528}
+              y2={952}
+              progress={augLine.progress}
+              opacity={augLine.opacity ?? 1}
+              reverseErase={augLine.reverseErase}
+              seed={13}
+            />
+          ) : null}
+          {sepLoop ? (
+            <ChalkLoop
+              fromIdx={0}
+              toIdx={BEN_IDX}
+              progress={sepLoop.progress}
+              opacity={sepLoop.opacity ?? 1}
+              reverseErase={sepLoop.reverseErase}
+              seed={31}
+            />
+          ) : null}
+          {augLoop ? (
+            <ChalkLoop
+              fromIdx={BEN_IDX}
+              toIdx={19}
+              progress={augLoop.progress}
+              opacity={augLoop.opacity ?? 1}
+              reverseErase={augLoop.reverseErase}
+              seed={37}
+            />
+          ) : null}
+        </svg>
+
+        {/* Soft contact shadows under shoes (fade with each child) */}
+        {ROW.kids.map((k) => {
+          const op = kidOpacities ? kidOpacities[k.index] : 1;
+          if (op <= 0.01) return null;
+          return (
+            <div
+              key={`sh-${k.id}`}
+              style={{
+                position: "absolute",
+                left: k.cx - k.drawW * 0.42,
+                top: k.feetY - 9,
+                width: k.drawW * 0.84,
+                height: 18,
+                borderRadius: "50%",
+                background:
+                  "radial-gradient(ellipse at center, rgba(16, 14, 12, 0.56) 0%, rgba(16, 14, 12, 0) 76%)",
+                opacity: op,
+                pointerEvents: "none",
+              }}
+            />
+          );
+        })}
+
+        {/* The 20 children standing rock-still in order of birthday */}
+        {ROW.kids.map((k) => {
+          const op = kidOpacities ? kidOpacities[k.index] : 1;
+          return (
+            <div
+              key={k.id}
+              data-counted="kids"
+              style={{
+                position: "absolute",
+                left: k.left,
+                top: k.top,
+                width: k.drawW,
+                height: k.drawH,
+                opacity: op,
+                pointerEvents: "none",
+              }}
+            >
+              <Img
+                src={mediaSrc(k.src)}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "contain",
+                  display: "block",
+                }}
+              />
+            </div>
+          );
+        })}
+      </div>
+      {children}
+    </div>
+  );
+};
+
+// Shared side-by-side classrooms for s07 & s11 (older.jpg left, younger.jpg right, one scale on Ben)
+export interface ClassroomSpot {
+  x: number;
+  y: number;
+  rx: number;
+  ry?: number;
+  opacity: number;
+}
+
+const WarmGlowPool: React.FC<{ spot?: ClassroomSpot }> = ({ spot }) => {
+  if (!spot || spot.opacity <= 0.01) return null;
+  const rx = spot.rx;
+  const ry = spot.ry ?? spot.rx;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: spot.x - rx,
+        top: spot.y - ry,
+        width: rx * 2,
+        height: ry * 2,
+        borderRadius: "50%",
+        opacity: spot.opacity,
+        // Warm golden soft-light brightening: keeps dark outlines crisp and painting colors vivid (never pale/milky)
+        background:
+          "radial-gradient(ellipse at 50% 56%, rgba(255, 248, 228, 0.55) 0%, rgba(255, 246, 222, 0.30) 48%, rgba(255, 246, 222, 0) 78%)",
+        mixBlendMode: "soft-light",
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// Warm golden sunlit pool & soft glow on the rug around/under a highlighted child (never fades or grays the child)
+const RugWarmHalo: React.FC<{ spot?: ClassroomSpot }> = ({ spot }) => {
+  if (!spot || spot.opacity <= 0.01) return null;
+  const rx = spot.rx * 0.98;
+  const ry = (spot.ry ?? spot.rx) * 0.42;
+  const yCenter = spot.y + (spot.ry ?? spot.rx) * 0.62;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: spot.x - rx,
+        top: yCenter - ry,
+        width: rx * 2,
+        height: ry * 2,
+        borderRadius: "50%",
+        opacity: spot.opacity,
+        background:
+          "radial-gradient(ellipse at center, rgba(255, 248, 230, 0.34) 0%, rgba(255, 246, 224, 0.20) 52%, rgba(255, 246, 224, 0) 80%)",
+        boxShadow: "0 0 36px 12px rgba(255, 218, 108, 0.28)",
+        mixBlendMode: "overlay",
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+export const SplitClassrooms: React.FC<{
+  leftSpot?: ClassroomSpot;
+  leftSpot2?: ClassroomSpot;
+  rightSpot?: ClassroomSpot;
+  rightSpot2?: ClassroomSpot;
+  dividerProgress?: number; // s11 chalk rule drawn along seam
+  zoom?: number;
+  children?: React.ReactNode;
+}> = ({ leftSpot, leftSpot2, rightSpot, rightSpot2, dividerProgress = 0, zoom = 1.0, children }) => {
+  const { mediaSrc } = useScene();
+  // Native 1920x1080 height (1:1 scale on both halves) cropped at x=584..1540 so Ben sits centered
+  // with two classmates wholly visible on each side of him; teacher is cropped at the edge.
+  const imgLeft = -584;
+  const imgW = 1920;
+  const imgH = 1080;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: "#2b2824" }}>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform: `scale(${zoom.toFixed(4)})`,
+          transformOrigin: "960px 540px",
+        }}
+      >
+        {/* Left half: older.jpg (Starts at 5) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 956,
+            height: 1080,
+            overflow: "hidden",
+          }}
+        >
+          <Img
+            src={mediaSrc("older.jpg")}
+            style={{
+              position: "absolute",
+              left: imgLeft,
+              top: 0,
+              width: imgW,
+              height: imgH,
+              maxWidth: "none",
+              pointerEvents: "none",
+            }}
+          />
+          <RugWarmHalo spot={leftSpot} />
+          <RugWarmHalo spot={leftSpot2} />
+          <WarmGlowPool spot={leftSpot} />
+          <WarmGlowPool spot={leftSpot2} />
+        </div>
+
+        {/* Right half: younger.jpg (Starts at 6) */}
+        <div
+          style={{
+            position: "absolute",
+            left: 964,
+            top: 0,
+            width: 956,
+            height: 1080,
+            overflow: "hidden",
+          }}
+        >
+          <Img
+            src={mediaSrc("younger.jpg")}
+            style={{
+              position: "absolute",
+              left: imgLeft,
+              top: 0,
+              width: imgW,
+              height: imgH,
+              maxWidth: "none",
+              pointerEvents: "none",
+            }}
+          />
+          <RugWarmHalo spot={rightSpot} />
+          <RugWarmHalo spot={rightSpot2} />
+          <WarmGlowPool spot={rightSpot} />
+          <WarmGlowPool spot={rightSpot2} />
+        </div>
+
+        {/* Subtle warm-slate seam between the two rooms */}
+        <div
+          style={{
+            position: "absolute",
+            left: 956,
+            top: 0,
+            width: 8,
+            height: 1080,
+            backgroundColor: "#2d2a26",
+          }}
+        />
+
+        {/* Chalk rule drawn along seam in s11 */}
+        {dividerProgress > 0.005 ? (
+          <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+            <ChalkLine x={960} y1={56} y2={1024} progress={dividerProgress} strokeWidth={9} seed={49} />
+          </svg>
+        ) : null}
+      </div>
+      {children}
+    </div>
+  );
+};
+
+// Folder grid constants for s08 (records.jpg): 8 cols x 8 rows = 64 base, plus 21 extra in same 8-col width
+export const RECORDS_LAYOUT = {
+  cols: 8,
+  folderW: 78,
+  folderH: 61,
+  gapX: 8,
+  gapY: 2,
+  augLeft: 100,
+  sepLeft: 1140,
+  startY: 224,
+  extraGapY: 12, // separates extra 21 August folders ("a little apart")
+  fieldW: 8 * 78 + 7 * 8, // 680
+};
+
+export const folderPos = (side: "aug" | "sep", idx: number): { x: number; y: number } => {
+  const { cols, folderW, folderH, gapX, gapY, augLeft, sepLeft, startY, extraGapY } = RECORDS_LAYOUT;
+  const baseX = side === "aug" ? augLeft : sepLeft;
+  const baseRows = Math.ceil(64 / cols); // 8
+  if (idx < 64) {
+    const r = Math.floor(idx / cols);
+    const c = idx % cols;
+    return {
+      x: baseX + c * (folderW + gapX),
+      y: startY + r * (folderH + gapY),
+    };
+  }
+  const e = idx - 64;
+  const r = Math.floor(e / cols);
+  const c = e % cols;
+  return {
+    x: baseX + c * (folderW + gapX),
+    y: startY + baseRows * (folderH + gapY) + extraGapY + r * (folderH + gapY),
+  };
+};
+
+// Hand-drawn chalk right-bracket framing the 21 extra August folders
+export const ChalkBracket: React.FC<{ progress: number; opacity?: number }> = ({ progress, opacity = 1 }) => {
+  const p = clamp01(progress);
+  if (p <= 0.005 || opacity <= 0.005) return null;
+  const { cols, augLeft, folderW, folderH, gapX, gapY, startY, extraGapY } = RECORDS_LAYOUT;
+  const baseRows = Math.ceil(64 / cols);
+  const extraRows = Math.ceil(21 / cols);
+  const x0 = augLeft + cols * (folderW + gapX) + 6;
+  const yTop = startY + baseRows * (folderH + gapY) + extraGapY - 4;
+  const yBot = yTop + extraRows * (folderH + gapY) - gapY + 8;
+  const yMid = (yTop + yBot) / 2;
+  const d = `M ${x0} ${yTop} Q ${x0 + 18} ${yTop} ${x0 + 18} ${yTop + 16} L ${x0 + 18} ${yMid - 12} Q ${x0 + 18} ${yMid} ${x0 + 32} ${yMid} Q ${x0 + 18} ${yMid} ${x0 + 18} ${yMid + 12} L ${x0 + 18} ${yBot - 16} Q ${x0 + 18} ${yBot} ${x0} ${yBot}`;
+  const len = 300;
+  return (
+    <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      <path
+        d={d}
+        fill="none"
+        stroke={CHALK_WHITE}
+        strokeWidth={10}
+        strokeOpacity={0.22}
+        strokeLinecap="round"
+        strokeDasharray={len}
+        strokeDashoffset={len * (1 - p)}
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={CHALK_WHITE}
+        strokeWidth={5.5}
+        strokeLinecap="round"
+        strokeDasharray={len}
+        strokeDashoffset={len * (1 - p)}
+      />
+    </svg>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { BrandEnd, BrandTitle, CountdownRing, useScene, type SceneMap } from "../../engine/src";
+import {
+  BEN_IDX,
+  CHALK_WHITE,
+  ChalkBracket,
+  GIRL_IDX,
+  LabelTag,
+  PlaygroundWorld,
+  RECORDS_LAYOUT,
+  ROW,
+  ROW_FEET_Y,
+  SANS,
+  SplitClassrooms,
+  camTransform,
+  clamp01,
+  easeInOut,
+  easeOut,
+  fadeWindow,
+  folderPos,
+  lerp,
+  projectPoint,
+} from "./world";
+
+const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#262320", overflow: "hidden" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+const BEN = ROW.kids[BEN_IDX];
+const GIRL = ROW.kids[GIRL_IDX];
+
+// ------------------------------------------------------------------ s01: Hook
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+  const fAug = at("August");
+  const fSep = at("September");
+  const fChange = at("change that");
+
+  // Camera eases smoothly in on Ben and the girl beside him, then gently opens back slightly
+  const zoomIn = easeInOut(frame / Math.max(1, fAug + 24));
+  const zoomTight = easeInOut((frame - (fAug + 45)) / 50);
+  const zoomOut = easeInOut((frame - fChange) / 36);
+  const scale = lerp(1.0, 1.18, zoomIn) + lerp(0, 0.14, zoomTight) - lerp(0, 0.14, zoomOut);
+  const cx = lerp(960, (BEN.cx + GIRL.cx) / 2, zoomIn);
+  const cy = lerp(540, 680, zoomIn);
+  const cam = { scale, cx, cy };
+
+  // Soft ground light glides from oldest child across row to Ben, then widens to girl on "September"
+  const sweepT = easeInOut(frame / Math.max(1, fAug));
+  const toGirlT = easeInOut((frame - (fSep - 28)) / 28);
+  const spotX = lerp(ROW.kids[1].cx, BEN.cx, sweepT);
+  const augOp = fadeWindow(frame, fAug - 6, undefined, 10);
+  const sepOp = fadeWindow(frame, fSep - 6, undefined, 10);
+
+  const [benHeadX, benHeadY] = projectPoint(BEN.cx, BEN.top - 10, cam);
+  const [girlHeadX, girlHeadY] = projectPoint(GIRL.cx, GIRL.top - 10, cam);
+
+  return (
+    <Stage>
+      <PlaygroundWorld
+        cam={cam}
+        spotX={spotX}
+        spotStrength={0.95}
+        spotWidth={120}
+        spot2X={GIRL.cx}
+        spot2Strength={toGirlT * 0.95}
+      >
+        <LabelTag
+          text="August"
+          x={benHeadX - 100}
+          y={Math.max(82, benHeadY - 120)}
+          opacity={augOp}
+          leaderFrom={[benHeadX - 60, Math.max(82, benHeadY - 120) + 66]}
+          leaderTo={[benHeadX, benHeadY]}
+        />
+        <LabelTag
+          text="September"
+          x={girlHeadX + 125}
+          y={Math.max(82, girlHeadY - 120)}
+          opacity={sepOp}
+          leaderFrom={[girlHeadX + 60, Math.max(82, girlHeadY - 120) + 66]}
+          leaderTo={[girlHeadX, girlHeadY]}
+        />
+      </PlaygroundWorld>
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ title_card
+const title_card: React.FC = () => <BrandTitle />;
+
+// ------------------------------------------------------------------ s02: notice.jpg
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fFocus = at("focusing");
+  const fTreat = at("treatment");
+  const fSomeone = at("someone");
+  const fWhich = at("Which children");
+
+  // Camera starts on boy's tapping foot, glides up to bird at window, pans to teacher, pulls out to room
+  const tFootToBird = easeInOut((frame - 16) / Math.max(1, fFocus + 28 - 16));
+  const tBirdToTeacher = easeInOut((frame - (fTreat + 12)) / Math.max(1, fSomeone + 28 - (fTreat + 12)));
+  const tPullOut = easeInOut((frame - (fWhich - 14)) / 52);
+
+  let cx = lerp(575, 425, tFootToBird);
+  let cy = lerp(845, 345, tFootToBird);
+  let scale = lerp(1.62, 1.56, tFootToBird);
+
+  cx = lerp(cx, 1130, tBirdToTeacher);
+  cy = lerp(cy, 445, tBirdToTeacher);
+  scale = lerp(scale, 1.52, tBirdToTeacher);
+
+  cx = lerp(cx, 960, tPullOut);
+  cy = lerp(cy, 540, tPullOut);
+  scale = lerp(scale, 1.08, tPullOut);
+
+  const labelOp = fadeWindow(frame, 0, fSomeone - 24, 12);
+
+  return (
+    <Stage>
+      <div
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: camTransform({ scale, cx, cy }, 1.08),
+        }}
+      >
+        <Img
+          src={mediaSrc("notice.jpg")}
+          style={{ width: 1920, height: 1080, objectFit: "cover", display: "block" }}
+        />
+      </div>
+      <LabelTag text="ADHD is real" x={1500} y={88} opacity={labelOp} />
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ s03: row arrives + Sept 1 line
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const fLine = at("draws a line");
+  const fOlder = at("older ones");
+  const fYounger = at("younger ones");
+  const fMade = at("made");
+  const fBirthday = at("birthday");
+
+  // 20 children fade in one by one where they stand, landing #20 right on "Here are 20" (f256)
+  const arriveStart = 10;
+  const arriveStep = 13; // 10 + 19*13 = 257 (8.57s)
+  const kidOpacities = ROW.kids.map((_, i) => clamp01((frame - (arriveStart + i * arriveStep)) / 5));
+  const kidsCount = kidOpacities.filter((op) => op >= 0.5).length;
+  if (kidsCount < 0 || kidsCount > 20) {
+    throw new Error(`Invalid kids count: ${kidsCount}`);
+  }
+
+  // Chalk line draws from back to front on "draws a line"
+  const lineProg = easeInOut((frame - fLine) / 28);
+  const splitFade = easeInOut((frame - fOlder) / 24);
+  const showRightShade = easeInOut((frame - fYounger) / 24);
+  const lightStrength = Math.max(splitFade * 0.65, showRightShade * 1.0);
+
+  // Start closer to the first children and smoothly draw back as the row fills across the ground
+  const pullBack = easeInOut((frame - 16) / 260);
+  const cam = {
+    scale: lerp(1.65, 1.0, pullBack),
+    cx: lerp(430, 960, pullBack),
+    cy: lerp(670, 540, pullBack),
+  };
+
+  // Keep the live counter clear above the first child's head as the camera pulls back to the wide shot
+  const [firstHeadX, firstHeadY] = projectPoint(ROW.kids[0].cx, ROW.kids[0].top, cam);
+  const counterLeft = lerp(Math.max(104, firstHeadX - 36), 112, pullBack);
+  const counterTop = lerp(Math.max(96, firstHeadY - 98), 486, pullBack);
+
+  // Fade the live numeric counter out smoothly as "Made-up children" transitions to rule labels
+  const counterOp = fadeWindow(frame, arriveStart + 2, fBirthday + 2, 10);
+  const madeOp = fadeWindow(frame, fMade - 4, fLine - 4, 10);
+  const oldestOp = fadeWindow(frame, fBirthday - 4, undefined, 10);
+  const sepTagOp = fadeWindow(frame, fLine + 12, undefined, 10);
+  const startOp = fadeWindow(frame, fOlder - 4, undefined, 10);
+  const waitOp = fadeWindow(frame, fYounger - 4, undefined, 10);
+
+  return (
+    <Stage>
+      <PlaygroundWorld
+        cam={cam}
+        kidOpacities={kidOpacities}
+        sepLine={{ progress: lineProg }}
+        lightSplitX={ROW.sepLineX}
+        lightSplitStrength={lightStrength}
+      >
+        {/* Running counter of arriving children (only the bare integer inside data-counter) */}
+        {counterOp > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: counterLeft,
+              top: counterTop,
+              opacity: counterOp,
+              fontFamily: SANS,
+              fontSize: 48,
+              fontWeight: 700,
+              color: "#211C16",
+              backgroundColor: "rgba(250, 245, 232, 0.96)",
+              border: "1.5px solid rgba(68, 56, 40, 0.28)",
+              boxShadow: "0 3px 10px rgba(18, 14, 10, 0.22)",
+              borderRadius: 10,
+              padding: "6px 20px",
+              pointerEvents: "none",
+            }}
+          >
+            <span data-counter="kids">{kidsCount}</span>
+          </div>
+        ) : null}
+
+        <LabelTag text="Made-up children" x={450} y={486} opacity={madeOp} />
+        <LabelTag text="Start now" x={520} y={486} opacity={startOp} />
+        <LabelTag text="Wait a year" x={1570} y={486} opacity={waitOp} />
+        <LabelTag text="Oldest" x={106} y={948} align="left" opacity={oldestOp} />
+        <LabelTag
+          text="September 1"
+          x={ROW.sepLineX}
+          y={948}
+          opacity={sepTagOp}
+          fixedNumberReason="cutoff date September 1"
+        />
+        <LabelTag text="Youngest" x={1790} y={948} align="right" opacity={oldestOp} />
+      </PlaygroundWorld>
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ s04: Ben, Ben's class, older.jpg, girl beside him
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fBen = at("Ben");
+  const fYoungest = at("youngest");
+  const fClass = at("class");
+  const fGirl = at("girl beside");
+  const fEarlySep = at("early September");
+  const fOldest = at("oldest");
+
+  // Sub-shot A (0 .. fClass+24): Playground row -> zoom to Ben -> pull back for loop
+  // Sub-shot B (fClass+24 .. fGirl-4): older.jpg push in on Ben among taller kids
+  // Sub-shot C (fGirl-4 .. end): Back to playground row, girl beside Ben lights up
+  const cutToRoom = fClass + 12;
+  const cutBack = fGirl - 2;
+  const roomOp = fadeWindow(frame, cutToRoom, cutBack - 10, 10);
+
+  // Camera A
+  const zInBen = easeInOut((frame - 4) / 36);
+  const zOutLoop = easeInOut((frame - 68) / 36);
+  const scaleA = lerp(1.0, 1.48, zInBen) - lerp(0, 0.48, zOutLoop);
+  const cxA = lerp(960, BEN.cx, zInBen - zOutLoop * 0.92);
+  const cyA = lerp(540, 695, zInBen - zOutLoop * 0.92);
+
+  // Camera C
+  const zInGirl = easeInOut((frame - cutBack) / 48);
+  const scaleC = lerp(1.0, 1.38, zInGirl);
+  const cxC = lerp(960, GIRL.cx + 15, zInGirl);
+  const cyC = lerp(540, 695, zInGirl);
+
+  const cam = frame < cutBack ? { scale: scaleA, cx: cxA, cy: cyA } : { scale: scaleC, cx: cxC, cy: cyC };
+
+  // Chalk loop draws around a1..ben1 during "just makes it, so he's the youngest in his class"
+  const loopProg = frame < cutBack ? easeInOut((frame - 82) / 50) : 1;
+
+  // Room push-in (older.jpg) centered on Ben sitting in the middle of the rug (x=1042, y=495)
+  const roomT = easeInOut((frame - cutToRoom) / Math.max(1, cutBack - cutToRoom));
+  const roomCam = {
+    scale: lerp(1.08, 1.46, roomT),
+    cx: lerp(960, 1038, roomT),
+    cy: lerp(540, 495, roomT),
+  };
+
+  // Labels
+  const benOp = fadeWindow(frame, fBen - 4, fYoungest - 14, 8);
+  const youngInClassOp = fadeWindow(frame, fYoungest - 2, cutToRoom - 4, 10);
+  const classLoopOp = frame < cutToRoom ? fadeWindow(frame, 106, cutToRoom - 4, 10) : 0;
+  const girlOp = fadeWindow(frame, fOldest - 6, undefined, 10);
+
+  const [benHeadX, benHeadY] = projectPoint(BEN.cx, BEN.top - 10, cam);
+  const [girlHeadX, girlHeadY] = projectPoint(GIRL.cx, GIRL.top - 10, cam);
+
+  return (
+    <Stage>
+      <PlaygroundWorld
+        cam={cam}
+        sepLine={{ progress: 1 }}
+        sepLoop={{ progress: loopProg }}
+        lightSplitX={ROW.sepLineX}
+        lightSplitStrength={1}
+        spotX={frame < cutBack ? BEN.cx : undefined}
+        spotStrength={frame < cutBack ? 0.9 : 0}
+        spot2X={GIRL.cx}
+        spot2Strength={frame >= cutBack ? easeInOut((frame - fEarlySep + 18) / 22) : 0}
+      >
+        {roomOp < 0.99 ? (
+          <>
+            <LabelTag
+              text="Ben"
+              x={Math.min(ROW.sepLineX - 108, benHeadX)}
+              y={Math.max(96, benHeadY - 125)}
+              opacity={benOp}
+              leaderFrom={[Math.min(ROW.sepLineX - 108, benHeadX) + 18, Math.max(96, benHeadY - 125) + 66]}
+              leaderTo={[benHeadX, benHeadY]}
+            />
+            <LabelTag
+              text="Youngest in his class"
+              x={ROW.augLineX - 24}
+              y={476}
+              align="right"
+              opacity={youngInClassOp}
+              leaderFrom={[ROW.augLineX - 24, 514]}
+              leaderTo={[benHeadX - 18, benHeadY]}
+            />
+            <LabelTag text="Ben's class" x={600} y={948} opacity={classLoopOp} />
+            <LabelTag
+              text="Among the oldest"
+              x={Math.min(1600, girlHeadX + 10)}
+              y={Math.max(96, girlHeadY - 125)}
+              opacity={girlOp}
+              leaderFrom={[girlHeadX, Math.max(96, girlHeadY - 125) + 66]}
+              leaderTo={[girlHeadX, girlHeadY]}
+            />
+          </>
+        ) : null}
+      </PlaygroundWorld>
+
+      {/* Classroom cut (older.jpg) */}
+      {roomOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: roomOp, overflow: "hidden" }}>
+          <div
+            style={{
+              position: "absolute",
+              width: 1920,
+              height: 1080,
+              transformOrigin: "0 0",
+              transform: camTransform(roomCam, 1.08),
+            }}
+          >
+            <Img
+              src={mediaSrc("older.jpg")}
+              style={{ width: 1920, height: 1080, objectFit: "cover", display: "block" }}
+            />
+          </div>
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ s05: HERO SHOT — chalk moves, kids don't!
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const fMove = at("move the line");
+  const fAug = at("August");
+  const fWaits = at("waits");
+  const fDiff = at("different");
+
+  // 1) Wipe September 1 line & old loop (fMove .. fMove+34)
+  const wipeT = easeInOut((frame - fMove) / 34);
+  const sepRemaining = 1 - wipeT;
+
+  // 2) Draw August 1 line at Ben's left (fAug-8 .. fAug+26)
+  const augProg = easeInOut((frame - (fAug - 8)) / 34);
+
+  // 3) Soft ground light slides ONE child to the left (ROW.sepLineX -> ROW.augLineX)
+  const lightT = easeInOut((frame - (fAug - 6)) / 34);
+  const lightSplitX = lerp(ROW.sepLineX, ROW.augLineX, lightT);
+
+  // 4) Draw new loop around Ben and the 7 younger kids (fWaits-18 .. fWaits+42)
+  const augLoopProg = easeInOut((frame - (fWaits - 18)) / 56);
+
+  // Very gentle subtle zoom toward Ben only AFTER everything has settled (after 8.6s)
+  const settleZoom = easeInOut((frame - fDiff) / 50);
+  const cam = {
+    scale: lerp(1.0, 1.06, settleZoom),
+    cx: lerp(960, BEN.cx, settleZoom),
+    cy: lerp(540, 660, settleZoom),
+  };
+
+  // Fixed corner labels stay put the whole scene
+  const sepTagOp = 1 - fadeWindow(frame, fMove, undefined, 14);
+  const augTagOp = fadeWindow(frame, fAug + 10, undefined, 12);
+  const oldLoopTagOp = 1 - fadeWindow(frame, fMove, undefined, 14);
+  const newLoopTagOp = fadeWindow(frame, fWaits + 22, undefined, 12);
+
+  return (
+    <Stage>
+      <PlaygroundWorld
+        cam={cam}
+        sepLine={{ progress: sepRemaining, reverseErase: true }}
+        sepLoop={{ progress: sepRemaining, reverseErase: true }}
+        augLine={{ progress: augProg }}
+        augLoop={{ progress: augLoopProg }}
+        lightSplitX={lightSplitX}
+        lightSplitStrength={1}
+        spotX={BEN.cx}
+        spotStrength={0.75}
+      >
+        <LabelTag text="Start now" x={520} y={486} opacity={1} />
+        <LabelTag text="Wait a year" x={1570} y={486} opacity={1} />
+        <LabelTag text="Oldest" x={106} y={948} align="left" opacity={1} fontSize={42} />
+        <LabelTag text="Youngest" x={1806} y={948} align="right" opacity={1} fontSize={42} />
+        <LabelTag
+          text="September 1"
+          x={ROW.sepLineX}
+          y={948}
+          opacity={sepTagOp}
+          fontSize={42}
+          fixedNumberReason="cutoff date September 1"
+        />
+        <LabelTag
+          text="August 1"
+          x={ROW.augLineX - 24}
+          y={948}
+          align="right"
+          opacity={augTagOp}
+          fontSize={42}
+          fixedNumberReason="cutoff date August 1"
+        />
+        <LabelTag text="Ben's class" x={600} y={948} opacity={oldLoopTagOp} fontSize={42} />
+        <LabelTag text="Ben's class" x={ROW.augLineX + 18} y={948} align="left" opacity={newLoopTagOp} fontSize={42} />
+      </PlaygroundWorld>
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ s06_hold: 5s silent hold
+const s06_hold: React.FC = () => {
+  const { frame } = useScene();
+  const qOp = fadeWindow(frame, 6, undefined, 12);
+
+  return (
+    <Stage>
+      <PlaygroundWorld
+        augLine={{ progress: 1 }}
+        augLoop={{ progress: 1 }}
+        lightSplitX={ROW.augLineX}
+        lightSplitStrength={1}
+        spotX={BEN.cx}
+        spotStrength={0.85}
+      >
+        <LabelTag text="Oldest" x={106} y={948} align="left" opacity={1} fontSize={42} />
+        <LabelTag text="Youngest" x={1806} y={948} align="right" opacity={1} fontSize={42} />
+        <LabelTag
+          text="August 1"
+          x={ROW.augLineX - 24}
+          y={948}
+          align="right"
+          opacity={1}
+          fontSize={42}
+          fixedNumberReason="cutoff date August 1"
+        />
+        <LabelTag
+          text="Ben's class"
+          x={ROW.augLineX + 18}
+          y={948}
+          align="left"
+          opacity={1}
+          fontSize={42}
+        />
+        <LabelTag
+          text="?"
+          x={BEN.cx}
+          y={BEN.top - 108}
+          fontSize={58}
+          opacity={qOp}
+          leaderFrom={[BEN.cx, BEN.top - 30]}
+          leaderTo={[BEN.cx, BEN.top - 8]}
+        />
+        <CountdownRing durationSec={5} x={1748} y={474} color="#FAF6EC" trackColor="rgba(33, 28, 22, 0.42)" />
+      </PlaygroundWorld>
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ s07: Two classrooms side by side
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const fStart5 = at("Starting");
+  const fRestless = at("restless");
+  const fOlder = at("older");
+  const fStandOut = at("stand out");
+  const fStart6 = fStandOut - 40; // right on "Starting at 6"
+  const fStaff = at("school staff");
+
+  // Soft warm glow sweeps across the LEFT ring (older classmates -> rests warmly on Ben at x=471 in -584 crop)
+  const sweep5 = easeInOut((frame - fStart5) / Math.max(1, fRestless - fStart5));
+  const leftSpotX = lerp(180, 471, sweep5);
+  const leftSpotY = 500;
+  const leftOp = fadeWindow(frame, fStart5 - 6, undefined, 12);
+
+  // On "older", gently warm the flanking classmates too; on "school staff", softly settle back on Ben
+  const olderHaloOp = fadeWindow(frame, fOlder - 12, fStaff + 6, 14) * 0.65;
+  const staffFocus = easeInOut((frame - fStaff) / 24);
+
+  // Soft warm glow sweeps across the RIGHT ring (younger classmates -> glides smoothly past Ben at x=456)
+  const sweep6 = clamp01((frame - fStart6) / Math.max(1, fStaff - fStart6));
+  const rightSpotX = lerp(140, 810, sweep6);
+  const rightSpotY = 492;
+  const rightOp = fadeWindow(frame, fStart6, fStaff + 12, 12) * (1 - 0.55 * easeOut((frame - (fStandOut + 10)) / 24));
+
+  const l5Op = fadeWindow(frame, fStart5, undefined, 10);
+  const l6Op = fadeWindow(frame, fStart6, undefined, 10);
+  const lOlderOp = fadeWindow(frame, fOlder - 12, undefined, 10);
+  const lYoungerOp = fadeWindow(frame, fStandOut - 4, undefined, 10);
+
+  return (
+    <Stage>
+      <SplitClassrooms
+        zoom={1.0}
+        leftSpot={{
+          x: leftSpotX,
+          y: leftSpotY,
+          rx: lerp(138, 152, staffFocus),
+          ry: lerp(185, 200, staffFocus),
+          opacity: leftOp * (0.95 + 0.05 * staffFocus),
+        }}
+        leftSpot2={{ x: 676, y: 495, rx: 145, ry: 195, opacity: olderHaloOp }}
+        rightSpot={{ x: rightSpotX, y: rightSpotY, rx: 145, ry: 185, opacity: rightOp * 0.9 }}
+      >
+        <LabelTag
+          text="Starts at 5"
+          x={478}
+          y={76}
+          opacity={l5Op}
+          fixedNumberReason="age at kindergarten start"
+        />
+        <LabelTag text="Older classmates" x={478} y={946} opacity={lOlderOp} />
+        <LabelTag
+          text="Starts at 6"
+          x={1442}
+          y={76}
+          opacity={l6Op}
+          fixedNumberReason="age at kindergarten start"
+        />
+        <LabelTag text="Younger classmates" x={1442} y={946} opacity={lYoungerOp} />
+      </SplitClassrooms>
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ s08: Records folders (0->64, then Aug 0->85)
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const f64 = at("64");
+  const f85 = at("85");
+  const fThird = at("third more");
+
+  // Fill 1..64 smoothly from frame 105 -> landing exact #64 at f64 (297): 3 frames per folder!
+  const baseStart = 105;
+  const baseStep = (f64 - baseStart) / 64;
+  // Fill August extra 21 folders (65..85) from f64+68 -> landing exact #85 at f85 (428)!
+  const extraStart = f64 + 68;
+  const extraStep = (f85 - extraStart) / 21;
+
+  const sepOps = Array.from({ length: 64 }, (_, i) => clamp01((frame - (baseStart + i * baseStep)) / 2));
+  const augOps = Array.from({ length: 85 }, (_, i) => {
+    if (i < 64) return clamp01((frame - (baseStart + i * baseStep)) / 2);
+    return clamp01((frame - (extraStart + (i - 64) * extraStep)) / 2);
+  });
+
+  const sepCount = sepOps.filter((op) => op >= 0.5).length;
+  const augCount = augOps.filter((op) => op >= 0.5).length;
+  if (sepCount < 0 || sepCount > 64 || augCount < 0 || augCount > 85) {
+    throw new Error(`Invalid folder counts: aug=${augCount}, sep=${sepCount}`);
+  }
+
+  // Gentle opening camera breath on records.jpg so frame 0..3.5s is alive
+  const bgScale = lerp(1.06, 1.12, easeInOut(frame / 180));
+
+  const titleOp = fadeWindow(frame, 8, undefined, 12);
+  const headOp = fadeWindow(frame, 70, undefined, 12);
+  const sepCounterOp = fadeWindow(frame, baseStart + 2, f64 + 4, 8);
+  const sepFixedOp = fadeWindow(frame, f64 + 6, undefined, 12);
+  const augCounterOp = fadeWindow(frame, baseStart + 2, f85 + 4, 8);
+  const augFixedOp = fadeWindow(frame, f85 + 6, undefined, 12);
+
+  const bracketProg = easeInOut((frame - (f85 + 2)) / 28);
+  const more21Op = fadeWindow(frame, f85 + 16, undefined, 12);
+  const thirdFocus = easeInOut((frame - fThird) / 24);
+
+  return (
+    <Stage>
+      {/* Background plate (records.jpg) scaled >= 1.06 */}
+      <div
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "960px 540px",
+          transform: `scale(${bgScale.toFixed(4)})`,
+        }}
+      >
+        <Img
+          src={mediaSrc("records.jpg")}
+          style={{ width: 1920, height: 1080, objectFit: "cover", display: "block" }}
+        />
+      </div>
+
+      {/* Title & Column Headers */}
+      <LabelTag text="ADHD on record" x={960} y={54} opacity={titleOp} darkBg bare fontSize={46} />
+      <LabelTag
+        text="August: youngest"
+        x={RECORDS_LAYOUT.augLeft + RECORDS_LAYOUT.fieldW / 2}
+        y={94}
+        opacity={headOp}
+        darkBg
+        bare
+        fontSize={44}
+      />
+      <LabelTag
+        text="September: oldest"
+        x={RECORDS_LAYOUT.sepLeft + RECORDS_LAYOUT.fieldW / 2}
+        y={94}
+        opacity={headOp}
+        darkBg
+        bare
+        fontSize={44}
+      />
+
+      {/* Live running counters (bare digits only inside data-counter), clear below headings */}
+      {augCounterOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: RECORDS_LAYOUT.augLeft + RECORDS_LAYOUT.fieldW / 2,
+            top: 170,
+            transform: "translateX(-50%)",
+            opacity: augCounterOp,
+            fontFamily: SANS,
+            fontSize: 46,
+            lineHeight: 1.0,
+            fontWeight: 700,
+            color: "#F4E6C3",
+            pointerEvents: "none",
+          }}
+        >
+          <span data-counter="aug">{augCount}</span>
+        </div>
+      ) : null}
+      {sepCounterOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: RECORDS_LAYOUT.sepLeft + RECORDS_LAYOUT.fieldW / 2,
+            top: 170,
+            transform: "translateX(-50%)",
+            opacity: sepCounterOp,
+            fontFamily: SANS,
+            fontSize: 46,
+            lineHeight: 1.0,
+            fontWeight: 700,
+            color: "#C9D6DE",
+            pointerEvents: "none",
+          }}
+        >
+          <span data-counter="sep">{sepCount}</span>
+        </div>
+      ) : null}
+
+      {/* August folders (cream: folder.png) — 64 base + 21 extra */}
+      {augOps.map((op, i) => {
+        if (op <= 0.01) return null;
+        const pos = folderPos("aug", i);
+        return (
+          <div
+            key={`aug-${i}`}
+            data-counted="aug"
+            style={{
+              position: "absolute",
+              left: pos.x,
+              top: pos.y,
+              width: RECORDS_LAYOUT.folderW,
+              height: RECORDS_LAYOUT.folderH,
+              opacity: op,
+              pointerEvents: "none",
+            }}
+          >
+            <Img
+              src={mediaSrc("folder.png")}
+              style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+            />
+          </div>
+        );
+      })}
+
+      {/* September folders (slate-blue: folder2.png) — 64 base */}
+      {sepOps.map((op, i) => {
+        if (op <= 0.01) return null;
+        const pos = folderPos("sep", i);
+        return (
+          <div
+            key={`sep-${i}`}
+            data-counted="sep"
+            style={{
+              position: "absolute",
+              left: pos.x,
+              top: pos.y,
+              width: RECORDS_LAYOUT.folderW,
+              height: RECORDS_LAYOUT.folderH,
+              opacity: op,
+              pointerEvents: "none",
+            }}
+          >
+            <Img
+              src={mediaSrc("folder2.png")}
+              style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+            />
+          </div>
+        );
+      })}
+
+      {/* Chalk bracket round the 21 extra August folders */}
+      <ChalkBracket progress={bracketProg} opacity={0.92 + 0.08 * thirdFocus} />
+      <LabelTag
+        text="21 more"
+        x={RECORDS_LAYOUT.augLeft + RECORDS_LAYOUT.fieldW + 76}
+        y={624}
+        align="left"
+        opacity={more21Op}
+        darkBg
+        bare
+        fontSize={46}
+        leaderFrom={[RECORDS_LAYOUT.augLeft + RECORDS_LAYOUT.fieldW + 68, 656]}
+        leaderTo={[RECORDS_LAYOUT.augLeft + RECORDS_LAYOUT.fieldW + 32, 748]}
+        fixedNumberReason="difference between 85 and 64"
+      />
+
+      {/* Study rate labels aligned evenly along the wooden counter ledge */}
+      <LabelTag
+        text="64 of every 10,000"
+        x={RECORDS_LAYOUT.sepLeft + RECORDS_LAYOUT.fieldW / 2}
+        y={948}
+        opacity={sepFixedOp}
+        fontSize={46}
+        fixedNumberReason="study rate per 10,000"
+      />
+      <LabelTag
+        text="85 of every 10,000"
+        x={RECORDS_LAYOUT.augLeft + RECORDS_LAYOUT.fieldW / 2}
+        y={948}
+        opacity={augFixedOp}
+        fontSize={46}
+        fixedNumberReason="study rate per 10,000"
+      />
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ s09: Without the September line
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const fAug = at("August");
+  const fWithout = at("without the September");
+  const fNoGap = at("no clear gap");
+
+  // Start fairly close on Ben & girl beside him, then pull smoothly back to the full row
+  const pullBack = easeInOut((frame - 70) / 56);
+  const cam = {
+    scale: lerp(1.36, 1.0, pullBack),
+    cx: lerp((BEN.cx + GIRL.cx) / 2, 960, pullBack),
+    cy: lerp(685, 540, pullBack),
+  };
+
+  // Lift/erase the September 1 line on "without the September line"
+  const sepRem = 1 - easeInOut((frame - fWithout) / 28);
+  // Three faint broken lines appear at other places
+  const rulesProg = easeInOut((frame - (fWithout + 20)) / 36);
+  // Even light on both once line is lifted
+  const splitStr = 1 - easeInOut((frame - fWithout) / 28);
+
+  const [benHeadX, benHeadY] = projectPoint(BEN.cx, BEN.top - 10, cam);
+  const [girlHeadX, girlHeadY] = projectPoint(GIRL.cx, GIRL.top - 10, cam);
+
+  const augOp = fadeWindow(frame, fAug - 18, fNoGap - 10, 10);
+  const sepOp = fadeWindow(frame, fAug - 6, fNoGap - 10, 10);
+  const rulesOp = fadeWindow(frame, fWithout + 28, undefined, 12);
+  const noGapOp = fadeWindow(frame, fNoGap - 6, undefined, 10);
+
+  return (
+    <Stage>
+      <PlaygroundWorld
+        cam={cam}
+        sepLine={{ progress: sepRem, reverseErase: true }}
+        ruleLines={{ progress: rulesProg, opacity: 0.58 }}
+        lightSplitX={ROW.sepLineX}
+        lightSplitStrength={splitStr}
+        spotX={BEN.cx}
+        spotStrength={0.75 * (1 - splitStr)}
+        spot2X={GIRL.cx}
+        spot2Strength={0.75 * (1 - splitStr)}
+      >
+        <LabelTag
+          text="August"
+          x={benHeadX - 80}
+          y={Math.max(82, benHeadY - 122)}
+          opacity={augOp}
+          leaderFrom={[benHeadX - 40, Math.max(82, benHeadY - 122) + 66]}
+          leaderTo={[benHeadX, benHeadY]}
+        />
+        <LabelTag
+          text="September"
+          x={girlHeadX + 100}
+          y={Math.max(82, girlHeadY - 122)}
+          opacity={sepOp}
+          leaderFrom={[girlHeadX + 40, Math.max(82, girlHeadY - 122) + 66]}
+          leaderTo={[girlHeadX, girlHeadY]}
+        />
+        <LabelTag text="Rules vary" x={622} y={486} opacity={rulesOp} />
+        <LabelTag text="No clear gap" x={960} y={946} opacity={noGapOp} />
+      </PlaygroundWorld>
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ s10: two.jpg (same warm light on both!)
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fAug = at("some August");
+  const fSep = at("some September");
+  const fNobody = at("nobody");
+
+  // Whole room -> push to left desk (boy+adult) -> pan to right desk (girl alone) -> back to both
+  const tLeft = easeInOut((frame - (fAug - 14)) / 38);
+  const tRight = easeInOut((frame - (fSep - 18)) / 40);
+  const tBack = easeInOut((frame - (fNobody - 24)) / 36);
+
+  let scale = lerp(1.06, 1.46, tLeft);
+  let cx = lerp(960, 520, tLeft);
+  let cy = lerp(540, 555, tLeft);
+
+  scale = lerp(scale, 1.46, tRight);
+  cx = lerp(cx, 1520, tRight);
+  cy = lerp(cy, 580, tRight);
+
+  scale = lerp(scale, 1.06, tBack);
+  cx = lerp(cx, 960, tBack);
+  cy = lerp(cy, 540, tBack);
+
+  const augLabelOp = fadeWindow(frame, fAug + 2, fSep - 12, 10);
+  const sepLabelOp = fadeWindow(frame, fSep + 2, fNobody - 24, 10);
+  const bothAugOp = fadeWindow(frame, fNobody - 6, undefined, 10);
+  const bothSepOp = fadeWindow(frame, fNobody - 6, undefined, 10);
+
+  return (
+    <Stage>
+      <div
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: camTransform({ scale, cx, cy }, 1.06),
+        }}
+      >
+        <Img
+          src={mediaSrc("two.jpg")}
+          style={{ width: 1920, height: 1080, objectFit: "cover", display: "block" }}
+        />
+      </div>
+
+      {/* Labels placed in quiet upper wall area, never over faces; NO dim/wash on either child */}
+      <LabelTag text="August: got help?" x={480} y={96} opacity={Math.max(augLabelOp, bothAugOp)} />
+      <LabelTag text="September: missed?" x={1440} y={96} opacity={Math.max(sepLabelOp, bothSepOp)} />
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ s11: Two classrooms again + chalk rule on seam
+const s11: React.FC = () => {
+  const { frame, at } = useScene();
+  const fCompared = at("compared");
+  const fRule2 = at("So a school rule");
+
+  // Soft warm glow moves to the classmates around Ben: first left room, then right room
+  const tLeft = fadeWindow(frame, 4, fCompared - 4, 14);
+  const tRight = fadeWindow(frame, fCompared - 12, fRule2 + 20, 14);
+  const chalkProg = easeInOut((frame - fRule2) / 30);
+  const labelOp = fadeWindow(frame, fCompared - 4, undefined, 12);
+
+  return (
+    <Stage>
+      <SplitClassrooms
+        zoom={1.0}
+        leftSpot={{ x: 205, y: 495, rx: 195, ry: 205, opacity: tLeft * 0.92 }}
+        leftSpot2={{ x: 755, y: 495, rx: 195, ry: 205, opacity: tLeft * 0.92 }}
+        rightSpot={{ x: 175, y: 510, rx: 190, ry: 195, opacity: tRight * 0.92 }}
+        rightSpot2={{ x: 740, y: 510, rx: 195, ry: 195, opacity: tRight * 0.92 }}
+        dividerProgress={chalkProg}
+      >
+        <LabelTag text="Who he's compared with" x={960} y={942} opacity={labelOp} />
+      </SplitClassrooms>
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ s11b: 5s silent hero replay (no words)
+const s11b: React.FC = () => {
+  const { frame } = useScene();
+  // 0..32: Sept 1 line & loop
+  // 32..60: wipe Sept 1 line & loop
+  // 62..92: draw Aug 1 line & shift light
+  // 72..114: draw new loop around Ben + 7 younger
+  // 114..150: hold cleanly
+  const wipeT = easeInOut((frame - 32) / 28);
+  const sepRem = 1 - wipeT;
+  const augProg = easeInOut((frame - 62) / 28);
+  const lightT = easeInOut((frame - 62) / 28);
+  const augLoopProg = easeInOut((frame - 72) / 40);
+
+  return (
+    <Stage>
+      <PlaygroundWorld
+        sepLine={{ progress: sepRem, reverseErase: true }}
+        sepLoop={{ progress: sepRem, reverseErase: true }}
+        augLine={{ progress: augProg }}
+        augLoop={{ progress: augLoopProg }}
+        lightSplitX={lerp(ROW.sepLineX, ROW.augLineX, lightT)}
+        lightSplitStrength={1}
+        spotX={BEN.cx}
+        spotStrength={0.78}
+      />
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ s12: Slow push to Ben (no words)
+const s12: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fLine = at("line");
+  const z = easeInOut(frame / Math.max(1, durationInFrames - 1));
+  const cam = {
+    scale: lerp(1.0, 1.48, z),
+    cx: lerp(960, BEN.cx, z),
+    cy: lerp(540, 710, z),
+  };
+  const glint = fadeWindow(frame, fLine - 4, fLine + 24, 10);
+
+  return (
+    <Stage>
+      <PlaygroundWorld
+        cam={cam}
+        augLine={{ progress: 1, opacity: 0.92 + 0.08 * glint }}
+        augLoop={{ progress: 1 }}
+        lightSplitX={ROW.augLineX}
+        lightSplitStrength={1}
+        spotX={BEN.cx}
+        spotStrength={0.85}
+      />
+    </Stage>
+  );
+};
+
+// ------------------------------------------------------------------ s14_end_card
+const s14_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11,
+  s11b,
+  s12,
+  s14_end_card,
+};

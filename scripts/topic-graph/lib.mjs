@@ -39,7 +39,7 @@ export const AREAS = [
   { id: 'development', name: 'Growth and development' },
   { id: 'methods', name: 'How we know' },
 ];
-export const SUBJECTS = ['biology', 'psychology'];
+export const SUBJECTS = ['biology', 'psychology', 'sociology'];
 export const ROLES = ['core', 'uses'];
 
 export const LIMITS = {

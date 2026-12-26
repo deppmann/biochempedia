@@ -1,0 +1,3701 @@
+// ===== World.tsx =====
+import React from "react";
+import { Img } from "../../engine/src";
+import {
+  CHAIR_ASPECT,
+  type DoorLike,
+  FONT_STACK,
+  H,
+  PALETTE,
+  SINGLE_CHAIR,
+  W,
+  type WindowMeta,
+} from "./model";
+
+export type MediaFn = (f: string) => string | null;
+
+export const needMedia = (mediaSrc: MediaFn, f: string): string => {
+  const url = mediaSrc(f);
+  if (!url) throw new Error(`[pf-soc-from-biography-to-pattern] Missing media file: ${f}`);
+  return url;
+};
+
+// Pale sunlit sidewalk strip cropped from front_nl.jpg (y 900..1000)
+export const SidewalkStrip: React.FC<{
+  mediaSrc: MediaFn;
+  y: number;
+  h: number;
+  opacity?: number;
+}> = ({ mediaSrc, y, h, opacity = 1 }) => {
+  const sy = h / 100;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: y,
+        width: W,
+        height: h,
+        opacity,
+        overflow: "hidden",
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={needMedia(mediaSrc, "front_nl.jpg")}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: -900 * sy,
+          width: W,
+          height: H * sy,
+          maxWidth: "none",
+          display: "block",
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          right: 0,
+          height: 16,
+          background: "linear-gradient(180deg, rgba(92,70,46,0.22) 0%, rgba(92,70,46,0) 100%)",
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          bottom: 0,
+          right: 0,
+          height: 6,
+          background: "linear-gradient(0deg, rgba(102,78,54,0.26) 0%, rgba(102,78,54,0) 100%)",
+        }}
+      />
+    </div>
+  );
+};
+
+// Daylight wall backdrop: pale warm sky from front_nl.jpg (x 620..1400, y 0..180), softly blurred
+export const DoorWallBackdrop: React.FC<{
+  mediaSrc: MediaFn;
+  opacity?: number;
+  strips?: readonly { y: number; h: number }[];
+}> = ({ mediaSrc, opacity = 1, strips }) => {
+  const cropW = 780;
+  const cropH = 180;
+  const scaleX = (W + 80) / cropW;
+  const scaleY = (H + 80) / cropH;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        backgroundColor: PALETTE.bgDay,
+        opacity,
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: -40,
+          top: -40,
+          width: cropW,
+          height: cropH,
+          overflow: "hidden",
+          transformOrigin: "0 0",
+          transform: `scale(${scaleX}, ${scaleY})`,
+          filter: "blur(6px)",
+        }}
+      >
+        <Img
+          src={needMedia(mediaSrc, "front_nl.jpg")}
+          style={{
+            position: "absolute",
+            left: -620,
+            top: 0,
+            width: W,
+            height: H,
+            maxWidth: "none",
+            display: "block",
+          }}
+        />
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "linear-gradient(180deg, rgba(252,249,242,0.18) 0%, rgba(242,235,220,0.22) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+      {strips?.map((s, i) => (
+        <SidewalkStrip key={i} mediaSrc={mediaSrc} y={s.y} h={s.h} />
+      ))}
+    </div>
+  );
+};
+
+// Clean floating label pill (dark scrim for street plates, light paper for daylight scenes)
+export const LabelPill: React.FC<{
+  x: number;
+  y: number;
+  text?: string;
+  children?: React.ReactNode;
+  opacity?: number;
+  fontSize?: number;
+  align?: "left" | "center" | "right";
+  color?: string;
+  bg?: string;
+  borderColor?: string;
+  dotColor?: string;
+  squareBorderColor?: string;
+  fixedNumberReason?: string;
+  weight?: number;
+  padding?: string;
+  variant?: "dark" | "paper";
+  textAlign?: "left" | "center" | "right";
+  whiteSpace?: "nowrap" | "normal";
+  maxWidth?: number;
+}> = ({
+  x,
+  y,
+  text,
+  children,
+  opacity = 1,
+  fontSize = 46,
+  align = "center",
+  color,
+  bg,
+  borderColor,
+  dotColor,
+  squareBorderColor,
+  fixedNumberReason,
+  weight = 600,
+  padding = "8px 22px",
+  variant = "dark",
+  textAlign,
+  whiteSpace = "nowrap",
+  maxWidth,
+}) => {
+  if (opacity <= 0.01) return null;
+  const isPaper = variant === "paper";
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const resolvedBg = bg ?? (isPaper ? PALETTE.paperBg : PALETTE.scrim);
+  const resolvedColor = color ?? (isPaper ? PALETTE.paperInk : PALETTE.ink);
+  const resolvedBorder =
+    borderColor !== undefined
+      ? borderColor
+      : isPaper
+        ? PALETTE.paperBorder
+        : "rgba(246,239,228,0.16)";
+  return (
+    <div
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        opacity,
+        display: "flex",
+        alignItems: "center",
+        gap: 14,
+        backgroundColor: resolvedBg,
+        border: resolvedBorder ? `2px solid ${resolvedBorder}` : "none",
+        borderRadius: 14,
+        padding,
+        color: resolvedColor,
+        fontFamily: FONT_STACK,
+        fontSize,
+        fontWeight: weight,
+        lineHeight: 1.15,
+        letterSpacing: "-0.01em",
+        whiteSpace,
+        maxWidth,
+        textAlign,
+        pointerEvents: "none",
+        boxShadow: isPaper ? "0 4px 14px rgba(56,40,24,0.12)" : undefined,
+        textShadow: isPaper ? "none" : "0 2px 8px rgba(0,0,0,0.45)",
+      }}
+    >
+      {dotColor ? (
+        <span
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: "50%",
+            backgroundColor: dotColor,
+            boxShadow: isPaper ? "0 1px 4px rgba(0,0,0,0.22)" : `0 0 12px ${dotColor}`,
+            flexShrink: 0,
+          }}
+        />
+      ) : null}
+      {squareBorderColor ? (
+        <span
+          style={{
+            width: 26,
+            height: 26,
+            borderRadius: 5,
+            border: `5px solid ${squareBorderColor}`,
+            backgroundColor: "transparent",
+            boxSizing: "border-box",
+            flexShrink: 0,
+          }}
+        />
+      ) : null}
+      {children ?? text}
+    </div>
+  );
+};
+
+// Small chair key for s07: "1 chair: lived alone" and "2 chairs: lived with others" with drawn chair_1 icons
+export const ChairKey: React.FC<{
+  mediaSrc: MediaFn;
+  x: number;
+  y: number;
+  opacity: number;
+  align?: "left" | "center";
+  padding?: string;
+  iconH?: number;
+}> = ({ mediaSrc, x, y, opacity, align = "left", padding = "8px 20px", iconH = 44 }) => {
+  if (opacity <= 0.01) return null;
+  const iconW = Math.round(iconH * (CHAIR_ASPECT[SINGLE_CHAIR] ?? 0.78));
+  const tx = align === "center" ? "-50%" : "0%";
+  return (
+    <div
+      data-fixed-number="chair key definition"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        opacity,
+        display: "flex",
+        alignItems: "center",
+        gap: 28,
+        backgroundColor: PALETTE.paperBgStrong,
+        border: `2px solid ${PALETTE.paperBorder}`,
+        borderRadius: 14,
+        padding,
+        color: PALETTE.paperInk,
+        fontFamily: FONT_STACK,
+        fontSize: 38,
+        fontWeight: 600,
+        lineHeight: 1.15,
+        whiteSpace: "nowrap",
+        boxShadow: "0 4px 14px rgba(56,40,24,0.12)",
+        pointerEvents: "none",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <Img
+          src={needMedia(mediaSrc, SINGLE_CHAIR)}
+          style={{ width: iconW, height: iconH, display: "block", flexShrink: 0 }}
+        />
+        <span>1 chair: lived alone</span>
+      </div>
+      <div style={{ width: 2, height: 34, backgroundColor: PALETTE.paperBorder }} />
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
+          <Img
+            src={needMedia(mediaSrc, SINGLE_CHAIR)}
+            style={{ width: iconW, height: iconH, display: "block" }}
+          />
+          <Img
+            src={needMedia(mediaSrc, SINGLE_CHAIR)}
+            style={{ width: iconW, height: iconH, display: "block" }}
+          />
+        </div>
+        <span>2 chairs: lived with others</span>
+      </div>
+    </div>
+  );
+};
+
+// Single painted door tile in daylight (works for door_01..16 AND city_01..12)
+// Uses ONLY chair_1.png for all chairs
+export interface DoorTileProps {
+  door: DoorLike;
+  mediaSrc: MediaFn;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity?: number;
+  lampLevel?: number; // 0..1 warm porch lamp
+  dimDoor?: number; // 0..1 makes door pale/washed
+  goldRim?: number; // 0..1 soft warm gold rim (s07 two highlight, s09 pair gold rim)
+  tealFrame?: number; // 0..1 thick teal frame (s07 went out regularly)
+  chairs?: 0 | 1 | 2;
+  chairOpacity?: number;
+  countedDoor?: string;
+  countedChairs?: string;
+  countedTeal?: string;
+  chairW?: number;
+  chairH?: number;
+  chairTopOffset?: number;
+  transformOrigin?: string;
+  scale?: number;
+  zIndex?: number;
+}
+
+export const DoorTile: React.FC<DoorTileProps> = ({
+  door,
+  mediaSrc,
+  x,
+  y,
+  w,
+  h,
+  opacity = 1,
+  lampLevel = 0,
+  dimDoor = 0,
+  goldRim = 0,
+  tealFrame = 0,
+  chairs = 0,
+  chairOpacity = 1,
+  countedDoor,
+  countedChairs,
+  countedTeal,
+  chairW,
+  chairH = 92,
+  chairTopOffset,
+  transformOrigin = "50% 50%",
+  scale = 1,
+  zIndex,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  const lx = (door.lampX / door.natW) * w;
+  const ly = (door.lampY / door.natH) * h;
+  const lampRadius = w * 0.42;
+
+  const effectiveChairH = chairH;
+  const cw = chairW ?? Math.round(effectiveChairH * (CHAIR_ASPECT[SINGLE_CHAIR] ?? 0.78));
+  const chairGap = 4;
+  const pairW = cw * 2 + chairGap;
+  const chairY = chairTopOffset ?? h + 6;
+
+  const baseShadow = "0 8px 16px rgba(68,48,28,0.22)";
+  const boxShadow =
+    goldRim > 0.03
+      ? `0 0 0 ${Math.round(6 * goldRim)}px rgba(227,168,43,${0.95 * goldRim}), 0 0 22px rgba(227,168,43,${0.48 * goldRim}), 0 12px 24px rgba(68,48,28,0.28)`
+      : baseShadow;
+
+  const imgFilter =
+    dimDoor > 0.01
+      ? `saturate(${lerpFilter(1, 0.22, dimDoor)}) opacity(${lerpFilter(1, 0.36, dimDoor)})`
+      : undefined;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        transformOrigin,
+        transform: scale !== 1 ? `scale(${scale})` : undefined,
+        zIndex,
+      }}
+    >
+      {/* Ground contact shadow under door steps */}
+      <div
+        style={{
+          position: "absolute",
+          left: w * 0.04,
+          top: h - 6,
+          width: w * 0.92,
+          height: 14,
+          borderRadius: "50%",
+          background: "rgba(74,52,32,0.24)",
+          filter: "blur(4px)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* s07 thick teal frame ("reportedly went out regularly") */}
+      {tealFrame > 0.02 ? (
+        <div
+          data-counted={countedTeal}
+          style={{
+            position: "absolute",
+            left: -5,
+            top: -5,
+            right: -5,
+            bottom: -5,
+            borderRadius: 12,
+            border: `6px solid ${PALETTE.tealFrame}`,
+            opacity: tealFrame,
+            pointerEvents: "none",
+            boxShadow: "0 3px 10px rgba(14,82,78,0.26)",
+          }}
+        />
+      ) : null}
+
+      {/* Door card container (counted element when counting doors) */}
+      <div
+        data-counted={countedDoor}
+        style={{
+          position: "absolute",
+          inset: 0,
+          borderRadius: 8,
+          overflow: "hidden",
+          boxShadow,
+          border:
+            goldRim > 0.05
+              ? "2px solid rgba(255,244,210,0.85)"
+              : "1px solid rgba(92,70,48,0.22)",
+          backgroundColor: dimDoor > 0.01 ? "rgba(244,239,229,0.55)" : undefined,
+        }}
+      >
+        <Img
+          src={needMedia(mediaSrc, door.file)}
+          style={{
+            width: "100%",
+            height: "100%",
+            display: "block",
+            filter: imgFilter,
+          }}
+        />
+
+        {lampLevel > 0.02 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: lx - lampRadius,
+              top: ly - lampRadius,
+              width: lampRadius * 2,
+              height: lampRadius * 2,
+              borderRadius: "50%",
+              background: `radial-gradient(circle, rgba(255,244,200,${0.78 * lampLevel * (1 - dimDoor * 0.85)}) 0%, rgba(245,192,86,${0.36 * lampLevel * (1 - dimDoor * 0.85)}) 26%, rgba(245,192,86,0) 70%)`,
+              mixBlendMode: "screen",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Chairs standing on the sidewalk strip BELOW each door (chair_1.png ONLY) */}
+      {chairs > 0 && chairOpacity > 0.02 ? (
+        <div
+          data-counted={countedChairs}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: chairY,
+            width: w,
+            height: effectiveChairH,
+            opacity: chairOpacity,
+            pointerEvents: "none",
+          }}
+        >
+          {chairs === 1 ? (
+            <>
+              <div
+                style={{
+                  position: "absolute",
+                  left: (w - cw * 0.92) / 2,
+                  bottom: -3,
+                  width: cw * 0.92,
+                  height: 11,
+                  borderRadius: "50%",
+                  background: "rgba(62,44,26,0.34)",
+                  filter: "blur(3px)",
+                }}
+              />
+              <Img
+                src={needMedia(mediaSrc, SINGLE_CHAIR)}
+                style={{
+                  position: "absolute",
+                  left: (w - cw) / 2,
+                  top: 0,
+                  width: cw,
+                  height: effectiveChairH,
+                  display: "block",
+                  filter: "drop-shadow(0 4px 5px rgba(52,36,20,0.28))",
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <div
+                style={{
+                  position: "absolute",
+                  left: (w - pairW * 0.96) / 2,
+                  bottom: -3,
+                  width: pairW * 0.96,
+                  height: 11,
+                  borderRadius: "50%",
+                  background: "rgba(62,44,26,0.36)",
+                  filter: "blur(3px)",
+                }}
+              />
+              <Img
+                src={needMedia(mediaSrc, SINGLE_CHAIR)}
+                style={{
+                  position: "absolute",
+                  left: (w - pairW) / 2,
+                  top: 0,
+                  width: cw,
+                  height: effectiveChairH,
+                  display: "block",
+                  filter: "drop-shadow(0 4px 5px rgba(52,36,20,0.28))",
+                }}
+              />
+              <Img
+                src={needMedia(mediaSrc, SINGLE_CHAIR)}
+                style={{
+                  position: "absolute",
+                  left: (w - pairW) / 2 + cw + chairGap,
+                  top: 0,
+                  width: cw,
+                  height: effectiveChairH,
+                  display: "block",
+                  filter: "drop-shadow(0 4px 5px rgba(52,36,20,0.28))",
+                }}
+              />
+            </>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// Resident window tile for s08 (res_01..res_24) with crisp concentric blue & amber frames
+export const WindowTile: React.FC<{
+  win: WindowMeta;
+  mediaSrc: MediaFn;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity?: number;
+  blueLevel?: number; // 0..1 inner thick blue frame ("Older and living alone")
+  amberLevel?: number; // 0..1 outer thick amber frame ("Died in the heat")
+}> = ({
+  win,
+  mediaSrc,
+  x,
+  y,
+  w,
+  h,
+  opacity = 1,
+  blueLevel = 0,
+  amberLevel = 0,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+      }}
+    >
+      {/* Outer thick amber frame */}
+      {amberLevel > 0.02 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: -11,
+            top: -11,
+            right: -11,
+            bottom: -11,
+            borderRadius: 13,
+            border: `5px solid ${PALETTE.amberFrame}`,
+            opacity: amberLevel,
+            pointerEvents: "none",
+            boxShadow: "0 4px 12px rgba(120,62,12,0.22)",
+          }}
+        />
+      ) : null}
+
+      {/* Inner thick blue frame */}
+      {blueLevel > 0.02 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: -5,
+            top: -5,
+            right: -5,
+            bottom: -5,
+            borderRadius: 9,
+            border: `5px solid ${PALETTE.blueFrame}`,
+            opacity: blueLevel,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Window card (slight scale hides thin magenta edge fringe on res_13..24) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          borderRadius: 6,
+          overflow: "hidden",
+          border: "1px solid rgba(92,70,48,0.26)",
+          boxShadow: "0 6px 14px rgba(68,48,28,0.2)",
+          backgroundColor: "#DDD6C7",
+        }}
+      >
+        <Img
+          src={needMedia(mediaSrc, win.file)}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            transform: "scale(1.05)",
+            display: "block",
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
+const lerpFilter = (a: number, b: number, t: number): string =>
+  (a + (b - a) * Math.max(0, Math.min(1, t))).toFixed(3);
+
+// ===== model.ts =====
+// Shared data model, layout geometry, color palette, and count assertions
+// for "A List of Sixteen People" (pf-soc-from-biography-to-pattern).
+
+export const W = 1920;
+export const H = 1080;
+
+export const PALETTE = {
+  bgDark: "#191411",
+  bgDay: "#EAE5D8",
+  ink: "#F6EFE4",
+  inkMuted: "#D6C9B8",
+  // Daylight paper labels (dark ink on light paper)
+  paperBg: "rgba(250, 246, 237, 0.94)",
+  paperBgStrong: "rgba(252, 249, 242, 0.97)",
+  paperInk: "#221C16",
+  paperInkMuted: "#4C4136",
+  paperBorder: "rgba(86, 66, 44, 0.24)",
+  lampGlow: "#F5C056",
+  lampCore: "#FFF2C2",
+  blueFrame: "#1E6FB8", // Older and living alone (s08)
+  amberFrame: "#D96F12", // Died in the heat (s08)
+  tealFrame: "#168A82", // Reportedly went out regularly (s07)
+  goldRim: "#E3A82B",
+  scrim: "rgba(20, 15, 11, 0.94)",
+  scrimStrong: "rgba(18, 13, 9, 0.96)",
+  hairline: "rgba(82, 66, 48, 0.45)",
+} as const;
+
+export const FONT_STACK = "'Avenir Next', 'Helvetica Neue', system-ui, sans-serif";
+
+export interface DoorLike {
+  file: string;
+  lampX: number;
+  lampY: number;
+  natW: number;
+  natH: number;
+}
+
+export interface DoorMeta extends DoorLike {
+  id: number; // 1..16
+  over65: boolean;
+  alone: boolean;
+  wentOut: boolean;
+  isHeroGreen: boolean;
+  isTwoHighlight: boolean; // over 65 AND living alone (door_03, door_12)
+  chairSrc1: string;
+  chairSrc2: string;
+}
+
+// Measured dark-lantern centroids on the 203x299 PNG plates (door_01..16)
+const LAMP_CENTERS: Record<number, [number, number]> = {
+  1: [187, 86],
+  2: [184, 94],
+  3: [180, 94],
+  4: [178, 82],
+  5: [180, 88],
+  6: [178, 94],
+  7: [176, 97],
+  8: [191, 96],
+  9: [182, 93],
+  10: [178, 101],
+  11: [178, 98],
+  12: [181, 83],
+  13: [177, 90],
+  14: [178, 96],
+  15: [190, 97],
+  16: [185, 106],
+};
+
+// Binding assignments from director's page (16 doors = 16 people who died, s05/s06_hold/s07 ONLY)
+export const OVER_65_IDS = [1, 3, 5, 6, 8, 9, 12, 13, 15, 16] as const;
+export const UNDER_65_IDS = [2, 4, 7, 10, 11, 14] as const;
+export const ALONE_IDS = [3, 12, 7, 14] as const;
+export const TWO_HIGHLIGHT_IDS = [3, 12] as const;
+export const NOT_WENT_OUT_IDS = [5, 11] as const;
+
+const OVER_65_SET = new Set<number>(OVER_65_IDS);
+const ALONE_SET = new Set<number>(ALONE_IDS);
+const TWO_SET = new Set<number>(TWO_HIGHLIGHT_IDS);
+const NOT_OUT_SET = new Set<number>(NOT_WENT_OUT_IDS);
+
+// One kind of chair only across all door scenes (chair_1.png)
+export const SINGLE_CHAIR = "chair_1.png";
+
+export const DOORS: DoorMeta[] = Array.from({ length: 16 }, (_, idx) => {
+  const id = idx + 1;
+  const [lampX, lampY] = LAMP_CENTERS[id];
+  const over65 = OVER_65_SET.has(id);
+  const alone = ALONE_SET.has(id);
+  return {
+    id,
+    file: `door_${String(id).padStart(2, "0")}.png`,
+    lampX,
+    lampY,
+    natW: 203,
+    natH: 299,
+    over65,
+    alone,
+    wentOut: !NOT_OUT_SET.has(id),
+    isHeroGreen: id === 1,
+    isTwoHighlight: TWO_SET.has(id),
+    chairSrc1: SINGLE_CHAIR,
+    chairSrc2: SINGLE_CHAIR,
+  };
+});
+
+export const WITH_OTHERS_IDS = DOORS.filter((d) => !d.alone).map((d) => d.id);
+export const WENT_OUT_IDS = DOORS.filter((d) => d.wentOut).map((d) => d.id);
+
+// Assert counts at module load time so inconsistencies fail immediately
+export function assertCount(name: string, actual: number, expected: number): void {
+  if (actual !== expected) {
+    throw new Error(`[pf-soc-from-biography-to-pattern] Count mismatch for "${name}": got ${actual}, expected ${expected}`);
+  }
+}
+
+assertCount("DOORS.length", DOORS.length, 16);
+assertCount("OVER_65_IDS", OVER_65_IDS.length, 10);
+assertCount("UNDER_65_IDS", UNDER_65_IDS.length, 6);
+assertCount("ALONE_IDS", ALONE_IDS.length, 4);
+assertCount("WITH_OTHERS_IDS", WITH_OTHERS_IDS.length, 12);
+assertCount("WENT_OUT_IDS", WENT_OUT_IDS.length, 14);
+assertCount("TWO_HIGHLIGHT_IDS", TWO_HIGHLIGHT_IDS.length, 2);
+
+// Grid geometry: 8 x 2 (s05, s06_hold) — large doors filling the width on daylight sky
+export const GRID_8X2 = {
+  cols: 8,
+  w: 204,
+  h: 300, // 203:299 aspect
+  gapX: 32,
+  x0: (W - (8 * 204 + 7 * 32)) / 2, // 32
+  rowY: [132, 560] as const,
+};
+
+export function doorPos8x2(id: number): { x: number; y: number; w: number; h: number } {
+  const idx = id - 1;
+  const col = idx % 8;
+  const row = Math.floor(idx / 8);
+  return {
+    x: GRID_8X2.x0 + col * (GRID_8X2.w + GRID_8X2.gapX),
+    y: GRID_8X2.rowY[row],
+    w: GRID_8X2.w,
+    h: GRID_8X2.h,
+  };
+}
+
+// Sorted geometry: 10 over 65 + 6 under 65 (s07)
+// Left margin >= 165 px (x0 = 248) so "Over 65" / "Under 65" sit completely clear of doors/chairs/marks
+export const GRID_SORTED = {
+  w: 152,
+  h: 224, // 203:299 aspect
+  gapX: 11,
+  x0Top: 248, // ends at 248 + 10*152 + 9*11 = 1867
+  x0Bot: 248, // ends at 248 + 6*152 + 5*11 = 1215; leaves x 1245..1824 open for big counter card
+  yTop: 128,
+  yBot: 560,
+};
+
+export function doorPosSorted(id: number): { x: number; y: number; w: number; h: number } {
+  const topIdx = (OVER_65_IDS as readonly number[]).indexOf(id);
+  if (topIdx >= 0) {
+    return {
+      x: GRID_SORTED.x0Top + topIdx * (GRID_SORTED.w + GRID_SORTED.gapX),
+      y: GRID_SORTED.yTop,
+      w: GRID_SORTED.w,
+      h: GRID_SORTED.h,
+    };
+  }
+  const botIdx = (UNDER_65_IDS as readonly number[]).indexOf(id);
+  if (botIdx >= 0) {
+    return {
+      x: GRID_SORTED.x0Bot + botIdx * (GRID_SORTED.w + GRID_SORTED.gapX),
+      y: GRID_SORTED.yBot,
+      w: GRID_SORTED.w,
+      h: GRID_SORTED.h,
+    };
+  }
+  throw new Error(`Door ${id} missing from sorted rows`);
+}
+
+// ==================================================================
+// s08: 24 resident windows (res_01..res_24), 8 cols x 3 rows
+// ==================================================================
+export interface WindowMeta {
+  id: number; // 1..24
+  file: string;
+}
+
+export const RES_WINDOWS: WindowMeta[] = Array.from({ length: 24 }, (_, idx) => {
+  const id = idx + 1;
+  return { id, file: `res_${String(id).padStart(2, "0")}.png` };
+});
+
+export const GRID_RES_8X3 = {
+  cols: 8,
+  rows: 3,
+  w: 200,
+  h: 210, // ~240:252 aspect
+  gapX: 30,
+  gapY: 34,
+  x0: (W - (8 * 200 + 7 * 30)) / 2, // 55
+  y0: 156, // rows at 156, 400, 644 -> bottom 854 (outer amber edge 865)
+};
+
+export function windowPos8x3(id: number): { x: number; y: number; w: number; h: number } {
+  const idx = id - 1;
+  const col = idx % 8;
+  const row = Math.floor(idx / 8);
+  return {
+    x: GRID_RES_8X3.x0 + col * (GRID_RES_8X3.w + GRID_RES_8X3.gapX),
+    y: GRID_RES_8X3.y0 + row * (GRID_RES_8X3.h + GRID_RES_8X3.gapY),
+    w: GRID_RES_8X3.w,
+    h: GRID_RES_8X3.h,
+  };
+}
+
+// ALWAYS 8 blue, ALWAYS 8 amber; overlap drops 7 -> 6 -> 5 -> 4 -> 3 -> 2 -> 1
+export const S08_BLUE_WINDOWS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+export const S08_AMBER_STATES: readonly (readonly number[])[] = [
+  [2, 3, 4, 5, 6, 7, 8, 9], // 7 shared
+  [3, 4, 5, 6, 7, 8, 9, 10], // 6 shared
+  [4, 5, 6, 7, 8, 9, 10, 11], // 5 shared
+  [5, 6, 7, 8, 9, 10, 11, 12], // 4 shared
+  [6, 7, 8, 9, 10, 11, 12, 13], // 3 shared
+  [7, 8, 9, 10, 11, 12, 13, 14], // 2 shared
+  [8, 9, 10, 11, 12, 13, 14, 15], // 1 shared (window 8)
+];
+
+assertCount("S08_BLUE_WINDOWS", S08_BLUE_WINDOWS.length, 8);
+S08_AMBER_STATES.forEach((st, idx) => {
+  assertCount(`S08_AMBER_STATES[${idx}]`, st.length, 8);
+  const overlap = st.filter((id) => (S08_BLUE_WINDOWS as readonly number[]).includes(id)).length;
+  assertCount(`S08_AMBER_STATES[${idx}] overlap`, overlap, 7 - idx);
+});
+
+// ==================================================================
+// s09 & s10: 6 pairs from citywide study using city_01..city_12 ONLY
+// ==================================================================
+const CITY_LAMP_CENTERS: Record<number, [number, number, number, number]> = {
+  // [lampX, lampY, natW, natH]
+  1: [202, 83, 221, 252],
+  2: [209, 81, 222, 252],
+  3: [196, 88, 222, 252],
+  4: [206, 81, 221, 252],
+  5: [195, 80, 221, 253],
+  6: [204, 88, 222, 253],
+  7: [205, 81, 222, 253],
+  8: [201, 80, 221, 253],
+  9: [197, 83, 221, 255],
+  10: [207, 84, 222, 255],
+  11: [200, 87, 222, 255],
+  12: [210, 84, 221, 255],
+};
+
+export const CITY_DOORS: DoorLike[] = Array.from({ length: 12 }, (_, idx) => {
+  const id = idx + 1;
+  const [lampX, lampY, natW, natH] = CITY_LAMP_CENTERS[id];
+  return {
+    file: `city_${String(id).padStart(2, "0")}.png`,
+    lampX,
+    lampY,
+    natW,
+    natH,
+  };
+});
+
+export interface PairSpec {
+  pairNum: number; // 1..6
+  diedIdx: number; // 0..11 in CITY_DOORS
+  survivedIdx: number; // 0..11 in CITY_DOORS
+  diedAlone: boolean;
+  survivedAlone: boolean;
+  group: "left" | "right" | "back";
+}
+
+// Binding specification from TASK.md rule 7:
+// Pairs 1 & 2: above 1 chair, below 2 -> left ("2 pairs", gold rim on top 1-chair door)
+// Pair 3: above 2 chairs, below 1 -> right ("1 pair", gold rim on bottom 1-chair door)
+// Pairs 4 & 5: 1 and 1 -> back (pale, step back)
+// Pair 6: 2 and 2 -> back (pale, step back)
+export const CITYWIDE_PAIRS: readonly PairSpec[] = [
+  { pairNum: 1, diedIdx: 0, survivedIdx: 1, diedAlone: true, survivedAlone: false, group: "left" },
+  { pairNum: 2, diedIdx: 2, survivedIdx: 3, diedAlone: true, survivedAlone: false, group: "left" },
+  { pairNum: 3, diedIdx: 4, survivedIdx: 5, diedAlone: false, survivedAlone: true, group: "right" },
+  { pairNum: 4, diedIdx: 6, survivedIdx: 7, diedAlone: true, survivedAlone: true, group: "back" },
+  { pairNum: 5, diedIdx: 8, survivedIdx: 9, diedAlone: true, survivedAlone: true, group: "back" },
+  { pairNum: 6, diedIdx: 10, survivedIdx: 11, diedAlone: false, survivedAlone: false, group: "back" },
+];
+
+assertCount("CITYWIDE_PAIRS left", CITYWIDE_PAIRS.filter((p) => p.group === "left").length, 2);
+assertCount("CITYWIDE_PAIRS right", CITYWIDE_PAIRS.filter((p) => p.group === "right").length, 1);
+assertCount("CITYWIDE_PAIRS back", CITYWIDE_PAIRS.filter((p) => p.group === "back").length, 3);
+assertCount("CITYWIDE_PAIRS died alone", CITYWIDE_PAIRS.filter((p) => p.diedAlone).length, 4);
+assertCount("CITYWIDE_PAIRS survived alone", CITYWIDE_PAIRS.filter((p) => p.survivedAlone).length, 3);
+
+export const GRID_PAIRS = {
+  w: 190,
+  h: 218, // 221:253 aspect
+  gapX: 50,
+  x0: 380, // cols end at 1770; leaves x 96..340 for "Died" / "Survived"
+  yTop: 136,
+  yBot: 544,
+};
+
+export function pairColX(col: number): number {
+  return GRID_PAIRS.x0 + col * (GRID_PAIRS.w + GRID_PAIRS.gapX);
+}
+
+// Grouped positions on "Living alone went with":
+// Left: pairs 1 & 2 (x = 390, 615) | Center-back (scale 0.78): pairs 4, 5, 6 | Right: pair 3 (x = 1420)
+export const PAIR_GROUPED_X: readonly number[] = [
+  390, // pair 1 (left)
+  615, // pair 2 (left)
+  1420, // pair 3 (right)
+  862, // pair 4 (back, width ~148 -> 862..1010)
+  1028, // pair 5 (back, 1028..1176)
+  1194, // pair 6 (back, 1194..1342)
+];
+
+// Clamp camera transform so the painted frame always covers 1920x1080 completely
+export function clampCamera(
+  scale: number,
+  focusX: number,
+  focusY: number
+): { scale: number; tx: number; ty: number } {
+  const s = Math.max(1, scale);
+  const tx = Math.min(0, Math.max(W - W * s, W / 2 - focusX * s));
+  const ty = Math.min(0, Math.max(H - H * s, H / 2 - focusY * s));
+  return { scale: s, tx, ty };
+}
+
+// Deterministic math helpers
+export const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * clamp01(t);
+export const smooth01 = (t: number): number => {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+};
+export const easeInOut = (t: number): number => {
+  const c = clamp01(t);
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+};
+export const easeOut = (t: number): number => {
+  const c = clamp01(t);
+  return 1 - Math.pow(1 - c, 3);
+};
+export const ramp = (frame: number, start: number, dur: number): number =>
+  dur <= 0 ? (frame >= start ? 1 : 0) : clamp01((frame - start) / dur);
+
+// Chair sprite aspect ratios (chair_1 used across all door/pair scenes; chair_2 only in s09 porch)
+export const CHAIR_ASPECT: Record<string, number> = {
+  "chair_1.png": 222 / 284,
+  "chair_2.png": 216 / 284,
+};
+
+// Walker sprite natural dimensions for faithful scaling (no stretching!)
+export const WALK_LV_SPECS: readonly { file: string; w: number; h: number }[] = [
+  { file: "walk_1.png", w: 152, h: 396 },
+  { file: "walk_2.png", w: 236, h: 378 },
+  { file: "walk_3.png", w: 140, h: 394 },
+  { file: "walk_4.png", w: 240, h: 366 },
+  { file: "walk_5.png", w: 134, h: 356 },
+  { file: "walk_6.png", w: 178, h: 392 },
+  { file: "walk_7.png", w: 190, h: 406 },
+];
+
+export const WALK_NL_SPECS: readonly { file: string; w: number; h: number }[] = [
+  { file: "walknl_1.png", w: 232, h: 576 },
+  { file: "walknl_2.png", w: 235, h: 482 },
+  { file: "walknl_3.png", w: 242, h: 490 },
+  { file: "walknl_4.png", w: 242, h: 496 },
+  { file: "walknl_5.png", w: 234, h: 520 },
+];
+
+// North Lawndale storefront x boundaries aligned to exact brick pillar centers in front_nl.jpg / front_nl_closed.jpg
+export const NL_SHOPS: readonly { x0: number; x1: number }[] = [
+  { x0: 395, x1: 681 },
+  { x0: 681, x1: 956 },
+  { x0: 956, x1: 1235 },
+  { x0: 1235, x1: 1525 },
+];
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  Img,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  assertCount,
+  CHAIR_ASPECT,
+  CITY_DOORS,
+  CITYWIDE_PAIRS,
+  clamp01,
+  clampCamera,
+  doorPos8x2,
+  doorPosSorted,
+  DOORS,
+  easeInOut,
+  easeOut,
+  FONT_STACK,
+  GRID_8X2,
+  GRID_PAIRS,
+  GRID_RES_8X3,
+  GRID_SORTED,
+  H,
+  lerp,
+  NL_SHOPS,
+  PAIR_GROUPED_X,
+  pairColX,
+  PALETTE,
+  ramp,
+  RES_WINDOWS,
+  S08_AMBER_STATES,
+  S08_BLUE_WINDOWS,
+  SINGLE_CHAIR,
+  smooth01,
+  W,
+  WALK_LV_SPECS,
+  WALK_NL_SPECS,
+  WENT_OUT_IDS,
+  windowPos8x3,
+  WITH_OTHERS_IDS,
+} from "./model";
+import {
+  ChairKey,
+  DoorTile,
+  DoorWallBackdrop,
+  LabelPill,
+  needMedia,
+  SidewalkStrip,
+  WindowTile,
+  type MediaFn,
+} from "./World";
+
+// ------------------------------------------------------------------
+// Shared street heat-wave overlay (s02, harder heat: paler sky + slow far-road shimmer)
+// ------------------------------------------------------------------
+const HeatShimmer: React.FC<{ sec: number; strength?: number }> = ({
+  sec,
+  strength = 1,
+}) => (
+  <svg
+    width={W}
+    height={H}
+    viewBox={`0 0 ${W} ${H}`}
+    style={{
+      position: "absolute",
+      inset: 0,
+      pointerEvents: "none",
+      opacity: strength,
+    }}
+  >
+    <defs>
+      {/* Harder bleached pale sky glare */}
+      <linearGradient id="heatSkyBleach" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#FFF8E8" stopOpacity="0.46" />
+        <stop offset="48%" stopColor="#FFF1CC" stopOpacity="0.28" />
+        <stop offset="100%" stopColor="#FFE6A8" stopOpacity="0" />
+      </linearGradient>
+      <radialGradient id="farRoadGlare" cx="59%" cy="49%" r="22%">
+        <stop offset="0%" stopColor="#FFFDF4" stopOpacity="0.48" />
+        <stop offset="55%" stopColor="#FFEAC0" stopOpacity="0.22" />
+        <stop offset="100%" stopColor="#FFEAC0" stopOpacity="0" />
+      </radialGradient>
+    </defs>
+    <rect x={0} y={0} width={W} height={560} fill="url(#heatSkyBleach)" />
+    <rect x={600} y={240} width={1080} height={520} fill="url(#farRoadGlare)" />
+    {/* Slow shimmer waves hovering over the far end of the road (x 900..1360, y 420..610) */}
+    {[0, 1, 2, 3, 4].map((i) => {
+      const baseY = 585 - i * 32;
+      const driftY = ((sec * 16 + i * 24) % 44) * 0.8;
+      const cy = baseY - driftY;
+      const sway = Math.sin(sec * 1.45 + i * 1.3) * 26;
+      const span = 220 - i * 18;
+      const alpha = (0.28 - i * 0.04) * (0.65 + 0.35 * Math.sin(sec * 1.2 + i * 0.9));
+      return (
+        <path
+          key={i}
+          d={`M ${1135 - span + sway} ${cy} Q ${1135 + sway * 0.4} ${cy - 14} ${1135 + span + sway} ${cy} Q ${1135 + sway * 0.2} ${cy + 10} ${1135 - span + sway} ${cy} Z`}
+          fill="#FFF7DF"
+          opacity={Math.max(0, alpha)}
+        />
+      );
+    })}
+  </svg>
+);
+
+// ------------------------------------------------------------------
+// Shared citywide pairs view (city_01..city_12 ONLY, chair_1 ONLY)
+// Used in s09 (with grouping + gold rims + counters) and s10 (clean compare)
+// ------------------------------------------------------------------
+const PAIRS_STRIPS = [
+  { y: GRID_PAIRS.yTop + GRID_PAIRS.h - 6, h: 122 },
+  { y: GRID_PAIRS.yBot + GRID_PAIRS.h - 6, h: 122 },
+] as const;
+
+const CitywidePairsLayer: React.FC<{
+  mediaSrc: MediaFn;
+  pairProgress: number[]; // 0..1 per column (0..5)
+  chairProgress: number[]; // 0..1 per column (0..5)
+  groupT?: number; // 0 = 6 even cols, 1 = left(1,2) / back(4,5,6 pale) / right(3)
+  leftRimT?: number; // 0..1 gold rim on pair 1 & 2 top (1-chair) doors
+  leftRimProgress?: [number, number]; // staggered 0..1 for pair 1 & pair 2
+  rightRimT?: number; // 0..1 gold rim on pair 3 bottom (1-chair) door
+  headerOpacity: number;
+  headerText?: string;
+  labelsOpacity: number;
+  similarOpacity?: number;
+  sourceOpacity: number;
+  oddsOpacity: number;
+  pairCountLabelsOpacity?: number;
+  setAsideOpacity?: number;
+  chairKeyOpacity?: number;
+  compactForKey?: boolean;
+}> = ({
+  mediaSrc,
+  pairProgress,
+  chairProgress,
+  groupT = 0,
+  leftRimT = 0,
+  leftRimProgress,
+  rightRimT = 0,
+  headerOpacity,
+  headerText = "Citywide study",
+  labelsOpacity,
+  similarOpacity = 0,
+  sourceOpacity,
+  oddsOpacity,
+  pairCountLabelsOpacity = 0,
+  setAsideOpacity = 0,
+  chairKeyOpacity = 0,
+  compactForKey = false,
+}) => {
+  const g = easeInOut(groupT);
+  const yBot = compactForKey ? 508 : GRID_PAIRS.yBot;
+  const strips = compactForKey
+    ? [
+        { y: GRID_PAIRS.yTop + GRID_PAIRS.h - 6, h: 122 },
+        { y: yBot + GRID_PAIRS.h - 6, h: 122 },
+      ]
+    : PAIRS_STRIPS;
+
+  // Per-door gold rim values for strict counting of "2 pairs" and "1 pair"
+  const p0Rim = leftRimProgress ? easeOut(leftRimProgress[0]) : leftRimT;
+  const p1Rim = leftRimProgress ? easeOut(leftRimProgress[1]) : leftRimT;
+  const p2Rim = easeOut(rightRimT);
+
+  const pairsDiedCount = (p0Rim >= 0.5 ? 1 : 0) + (p1Rim >= 0.5 ? 1 : 0);
+  const pairsSurvivedCount = p2Rim >= 0.5 ? 1 : 0;
+
+  assertCount(
+    "pairsDied",
+    pairsDiedCount,
+    [p0Rim, p1Rim].filter((v) => v >= 0.5).length
+  );
+  assertCount("pairsSurvived", pairsSurvivedCount, p2Rim >= 0.5 ? 1 : 0);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: PALETTE.bgDay }}>
+      <DoorWallBackdrop mediaSrc={mediaSrc} opacity={1} strips={strips} />
+
+      {/* Connecting vertical dashed hairlines between top and bottom door of each pair */}
+      <svg
+        width={W}
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {CITYWIDE_PAIRS.map((pair, i) => {
+          const p = easeOut(pairProgress[i] ?? 0);
+          if (p <= 0.02) return null;
+          const isBack = pair.group === "back";
+          const x = lerp(pairColX(i), PAIR_GROUPED_X[i], g);
+          const sc = isBack ? lerp(1, 0.78, g) : 1;
+          const wScaled = GRID_PAIRS.w * sc;
+          const cx = x + wScaled / 2;
+          const y1 = GRID_PAIRS.yTop + GRID_PAIRS.h + 106 * sc;
+          const y2 = yBot - 6;
+          const curY2 = lerp(y1, y2, p);
+          const op = p * (isBack ? lerp(1, 0.3, g) : 1);
+          return (
+            <g key={pair.pairNum} opacity={op}>
+              <line
+                x1={cx}
+                y1={y1}
+                x2={cx}
+                y2={curY2}
+                stroke={PALETTE.hairline}
+                strokeWidth={3}
+                strokeDasharray="6 5"
+              />
+              <circle cx={cx} cy={y1} r={4.5} fill={PALETTE.paperInkMuted} />
+              {p > 0.9 ? (
+                <circle cx={cx} cy={y2} r={4.5} fill={PALETTE.paperInkMuted} />
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+
+      {/* Doors (city_01..12) and chairs (chair_1 ONLY) */}
+      {CITYWIDE_PAIRS.map((pair, i) => {
+        const p = easeOut(pairProgress[i] ?? 0);
+        const cp = easeOut(chairProgress[i] ?? 0);
+        const isBack = pair.group === "back";
+        const x = lerp(pairColX(i), PAIR_GROUPED_X[i], g);
+        const sc = isBack ? lerp(1, 0.78, g) : 1;
+        const dim = isBack ? g * 0.85 : 0;
+        const tileOp = p * (isBack ? lerp(1, 0.42, g) : 1);
+        const diedDoor = CITY_DOORS[pair.diedIdx];
+        const survDoor = CITY_DOORS[pair.survivedIdx];
+
+        const topRim = i === 0 ? p0Rim : i === 1 ? p1Rim : 0;
+        const botRim = i === 2 ? p2Rim : 0;
+
+        // Slight step-back vertically when back pairs shrink
+        const backOffsetYTop = isBack ? g * 18 : 0;
+        const backOffsetYBot = isBack ? g * 14 : 0;
+
+        return (
+          <React.Fragment key={pair.pairNum}>
+            <DoorTile
+              door={diedDoor}
+              mediaSrc={mediaSrc}
+              x={x}
+              y={GRID_PAIRS.yTop + (1 - p) * -22 + backOffsetYTop}
+              w={GRID_PAIRS.w}
+              h={GRID_PAIRS.h}
+              scale={sc}
+              transformOrigin="0 100%"
+              opacity={tileOp}
+              lampLevel={0.28 * p * (1 - dim * 0.85)}
+              dimDoor={dim}
+              goldRim={topRim}
+              countedDoor={topRim >= 0.5 ? "pairsDied" : undefined}
+              chairs={pair.diedAlone ? 1 : 2}
+              chairH={94}
+              chairTopOffset={GRID_PAIRS.h + 6}
+              chairOpacity={cp}
+              zIndex={isBack ? 1 : 3}
+            />
+            <DoorTile
+              door={survDoor}
+              mediaSrc={mediaSrc}
+              x={x}
+              y={yBot + (1 - p) * 22 + backOffsetYBot}
+              w={GRID_PAIRS.w}
+              h={GRID_PAIRS.h}
+              scale={sc}
+              transformOrigin="0 0"
+              opacity={tileOp}
+              lampLevel={0.28 * p * (1 - dim * 0.85)}
+              dimDoor={dim}
+              goldRim={botRim}
+              countedDoor={botRim >= 0.5 ? "pairsSurvived" : undefined}
+              chairs={pair.survivedAlone ? 1 : 2}
+              chairH={94}
+              chairTopOffset={GRID_PAIRS.h + 6}
+              chairOpacity={cp}
+              zIndex={isBack ? 1 : 3}
+            />
+          </React.Fragment>
+        );
+      })}
+
+      {/* Daylight paper labels */}
+      <LabelPill
+        variant="paper"
+        x={W / 2}
+        y={88}
+        text={headerText}
+        opacity={headerOpacity}
+        fontSize={44}
+        bg={PALETTE.paperBgStrong}
+        padding="2px 22px"
+      />
+      <LabelPill
+        variant="paper"
+        x={104}
+        y={GRID_PAIRS.yTop + GRID_PAIRS.h / 2}
+        text="Died"
+        align="left"
+        opacity={labelsOpacity}
+        fontSize={46}
+        bg={PALETTE.paperBgStrong}
+      />
+      <LabelPill
+        variant="paper"
+        x={104}
+        y={yBot + GRID_PAIRS.h / 2}
+        text="Survived"
+        align="left"
+        opacity={labelsOpacity}
+        fontSize={46}
+        bg={PALETTE.paperBgStrong}
+      />
+      <LabelPill
+        variant="paper"
+        x={104}
+        y={compactForKey ? 906 : 986}
+        text="Similar age, same neighborhood"
+        align="left"
+        opacity={similarOpacity}
+        fontSize={40}
+        bg={PALETTE.paperBgStrong}
+        padding="6px 20px"
+      />
+      <LabelPill
+        variant="paper"
+        x={1816}
+        y={compactForKey ? 906 : 986}
+        text="Pairs drawn as an example"
+        align="right"
+        opacity={sourceOpacity}
+        fontSize={38}
+        color={PALETTE.paperInkMuted}
+        bg={PALETTE.paperBg}
+        padding="6px 20px"
+      />
+
+      {/* Count pills for gold-rimmed groups */}
+      {pairCountLabelsOpacity > 0.01 && pairsDiedCount > 0 ? (
+        compactForKey ? (
+          <LabelPill
+            variant="paper"
+            x={598}
+            y={898}
+            opacity={pairCountLabelsOpacity}
+            fontSize={38}
+            weight={600}
+            bg={PALETTE.paperBgStrong}
+            borderColor="rgba(227,168,43,0.82)"
+            padding="6px 18px"
+          >
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                lineHeight: 1.12,
+              }}
+            >
+              <span>Only the one who died</span>
+              <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span>lived alone:</span>
+                <span data-counter="pairsDied" style={{ fontWeight: 700 }}>
+                  {pairsDiedCount}
+                </span>
+                <span style={{ fontWeight: 700 }}>
+                  {pairsDiedCount === 1 ? "pair" : "pairs"}
+                </span>
+              </span>
+            </div>
+          </LabelPill>
+        ) : (
+          <LabelPill
+            variant="paper"
+            x={598}
+            y={904}
+            opacity={pairCountLabelsOpacity}
+            fontSize={44}
+            weight={700}
+            bg={PALETTE.paperBgStrong}
+            borderColor="rgba(227,168,43,0.82)"
+            padding="4px 22px"
+          >
+            <span data-counter="pairsDied">{pairsDiedCount}</span>
+            <span>{pairsDiedCount === 1 ? "pair" : "pairs"}</span>
+          </LabelPill>
+        )
+      ) : null}
+      {pairCountLabelsOpacity > 0.01 && pairsSurvivedCount > 0 ? (
+        compactForKey ? (
+          <LabelPill
+            variant="paper"
+            x={1515}
+            y={898}
+            opacity={pairCountLabelsOpacity}
+            fontSize={38}
+            weight={600}
+            bg={PALETTE.paperBgStrong}
+            borderColor="rgba(227,168,43,0.82)"
+            padding="6px 18px"
+          >
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                lineHeight: 1.12,
+              }}
+            >
+              <span>Only the survivor</span>
+              <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span>lived alone:</span>
+                <span data-counter="pairsSurvived" style={{ fontWeight: 700 }}>
+                  {pairsSurvivedCount}
+                </span>
+                <span style={{ fontWeight: 700 }}>pair</span>
+              </span>
+            </div>
+          </LabelPill>
+        ) : (
+          <LabelPill
+            variant="paper"
+            x={1515}
+            y={904}
+            opacity={pairCountLabelsOpacity}
+            fontSize={44}
+            weight={700}
+            bg={PALETTE.paperBgStrong}
+            borderColor="rgba(227,168,43,0.82)"
+            padding="4px 22px"
+          >
+            <span data-counter="pairsSurvived">{pairsSurvivedCount}</span>
+            <span>pair</span>
+          </LabelPill>
+        )
+      ) : null}
+
+      {setAsideOpacity > 0.01 ? (
+        <LabelPill
+          variant="paper"
+          x={1102}
+          y={898}
+          text="Same at home: set aside"
+          opacity={setAsideOpacity}
+          fontSize={38}
+          color={PALETTE.paperInkMuted}
+          bg={PALETTE.paperBgStrong}
+          padding="6px 18px"
+          whiteSpace="normal"
+          maxWidth={300}
+          textAlign="center"
+        />
+      ) : null}
+
+      {chairKeyOpacity > 0.01 ? (
+        <ChairKey
+          mediaSrc={mediaSrc}
+          x={W / 2}
+          y={996}
+          align="center"
+          padding="4px 20px"
+          iconH={40}
+          opacity={chairKeyOpacity}
+        />
+      ) : null}
+
+      <LabelPill
+        variant="paper"
+        x={W / 2}
+        y={compactForKey ? 88 : 984}
+        text="Living alone: about twice the odds"
+        opacity={oddsOpacity}
+        fontSize={compactForKey ? 44 : 46}
+        weight={700}
+        bg={PALETTE.paperBgStrong}
+        borderColor="rgba(227,168,43,0.82)"
+        padding="4px 26px"
+      />
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------
+// Shared s07 finished wall (used by s07 and held into opening of s08)
+// ------------------------------------------------------------------
+const WALL_8X2_STRIPS = [
+  { y: GRID_8X2.rowY[0] + GRID_8X2.h - 10, h: 120 },
+  { y: GRID_8X2.rowY[1] + GRID_8X2.h - 10, h: 170 },
+] as const;
+
+const S07FinishedWall: React.FC<{
+  mediaSrc: MediaFn;
+  opacity?: number;
+}> = ({ mediaSrc, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const topStripY = GRID_SORTED.yTop + GRID_SORTED.h - 6;
+  const botStripY = GRID_SORTED.yBot + GRID_SORTED.h - 6;
+  const outCount = WENT_OUT_IDS.length;
+  assertCount("S07FinishedWall out", outCount, 14);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity }}>
+      <DoorWallBackdrop mediaSrc={mediaSrc} opacity={1} />
+      <SidewalkStrip mediaSrc={mediaSrc} y={topStripY} h={132} />
+      <SidewalkStrip mediaSrc={mediaSrc} y={botStripY} h={136} />
+
+      {DOORS.map((door) => {
+        const p1 = doorPosSorted(door.id);
+        const isTwo = door.isTwoHighlight;
+        return (
+          <DoorTile
+            key={door.id}
+            door={door}
+            mediaSrc={mediaSrc}
+            x={p1.x}
+            y={p1.y}
+            w={p1.w}
+            h={p1.h}
+            opacity={1}
+            lampLevel={isTwo ? 0.68 : 0.14}
+            goldRim={0}
+            chairs={door.alone ? 1 : 2}
+            chairH={90}
+            chairTopOffset={p1.h + 8}
+            chairOpacity={1}
+            tealFrame={door.wentOut ? 1 : 0}
+            countedTeal={door.wentOut ? "out" : undefined}
+          />
+        );
+      })}
+
+      {/* Row labels in clean left margin (x 96..226, clear of x0=248) */}
+      <LabelPill
+        variant="paper"
+        x={96}
+        y={GRID_SORTED.yTop + GRID_SORTED.h / 2}
+        text="Over 65"
+        align="left"
+        fontSize={38}
+        bg={PALETTE.paperBgStrong}
+        padding="6px 12px"
+        whiteSpace="normal"
+        maxWidth={112}
+        textAlign="center"
+        fixedNumberReason="age threshold over 65"
+      />
+      <LabelPill
+        variant="paper"
+        x={96}
+        y={GRID_SORTED.yBot + GRID_SORTED.h / 2}
+        text="Under 65"
+        align="left"
+        fontSize={36}
+        bg={PALETTE.paperBgStrong}
+        padding="6px 10px"
+        whiteSpace="normal"
+        maxWidth={122}
+        textAlign="center"
+        fixedNumberReason="age threshold under 65"
+      />
+
+      {/* Chair key */}
+      <ChairKey mediaSrc={mediaSrc} x={96} y={958} opacity={1} />
+
+      {/* Teal square counter card */}
+      <div
+        style={{
+          position: "absolute",
+          left: 1534,
+          top: 700,
+          transform: "translate(-50%, -50%)",
+          backgroundColor: PALETTE.paperBgStrong,
+          border: `3px solid ${PALETTE.tealFrame}`,
+          borderRadius: 18,
+          padding: "16px 28px",
+          boxShadow: "0 4px 16px rgba(56,40,24,0.14)",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 10,
+          color: PALETTE.paperInk,
+          fontFamily: FONT_STACK,
+          pointerEvents: "none",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            fontSize: 74,
+            fontWeight: 700,
+            lineHeight: 1.05,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 6,
+              border: `6px solid ${PALETTE.tealFrame}`,
+              backgroundColor: "transparent",
+              boxSizing: "border-box",
+              flexShrink: 0,
+            }}
+          />
+          <span data-counter="out">{outCount}</span>
+          <span data-fixed-number="total list size">of 16</span>
+        </div>
+        <div
+          style={{
+            fontSize: 40,
+            fontWeight: 600,
+            lineHeight: 1.18,
+            textAlign: "center",
+            whiteSpace: "normal",
+            maxWidth: 420,
+          }}
+        >
+          reportedly went out regularly
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ==================================================================
+// s01 — Hook: Hand visible from frame 0, knocks, waits, withdraws
+// ==================================================================
+const s01: React.FC = () => {
+  const { frame, fps, durationInFrames, at, mediaSrc } = useScene();
+  const sec = frame / fps;
+
+  const knockStart = at("knocks"); // ~0.56s (frame 17)
+  const easeBackStart = at("nine years"); // ~2.62s (frame 79)
+  const storyCue = at("neighborhood story");
+  const diedCue = at("people who died");
+
+  // Camera: close-up (2.6x) on upper green door panels, eases back after hand withdraws
+  const backT = easeInOut(ramp(frame, easeBackStart - 6, Math.round(fps * 3.0)));
+  const restT = easeInOut(ramp(frame, storyCue, durationInFrames - storyCue));
+  const rawScale = lerp(2.6, 1.04, backT) + restT * 0.06;
+  const focusX = lerp(1160, 960, backT) - restT * 90;
+  const focusY = lerp(365, 540, backT) + restT * 28;
+  const { scale, tx, ty } = clampCamera(rawScale, focusX, focusY);
+
+  // Hand visible from frame 0 (no fade-in!): poised by door panel, knocks twice, waits, withdraws right
+  const handWorldW = 240;
+  const handWorldH = (handWorldW * 755) / 1374;
+  const knuckleOffsetY = handWorldH * (203.5 / 755);
+
+  const kRel = (frame - knockStart) / fps;
+  let knockShift = 0;
+  // Two crisp knocks on "knocks"
+  for (const t0 of [0.0, 0.3]) {
+    const dt = kRel - t0;
+    if (dt >= 0 && dt < 0.17) {
+      knockShift -= Math.sin((dt / 0.17) * Math.PI) * 24;
+    }
+  }
+  // Wait calmly from ~1.03s..1.85s, then clearly withdraw to the right edge (1.85s..2.75s)
+  const withdrawT = easeInOut(ramp(frame, knockStart + Math.round(fps * 1.28), Math.round(fps * 0.9)));
+  const handLeft = 1318 + knockShift + withdrawT * 320;
+  const handTop = 375 - knuckleOffsetY + Math.sin(sec * 1.6) * 0.8;
+
+  // Subtle porch light sinking on "the people who died"
+  const dusk = easeInOut(ramp(frame, diedCue - 6, 42));
+  const wallLightX = lerp(520, 1080, ramp(frame, storyCue - 20, 140));
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+        }}
+      >
+        <Img
+          src={needMedia(mediaSrc, "door.jpg")}
+          style={{
+            width: W,
+            height: H,
+            display: "block",
+            filter: `brightness(${1 - dusk * 0.22}) contrast(${1 + dusk * 0.05})`,
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `radial-gradient(ellipse 46% 80% at ${wallLightX}px 360px, rgba(255,224,158,${0.18 * (1 - dusk * 0.6)}) 0%, rgba(255,210,128,0) 70%)`,
+            mixBlendMode: "screen",
+            pointerEvents: "none",
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            left: 1685 - 120,
+            top: 245 - 120,
+            width: 240,
+            height: 240,
+            borderRadius: "50%",
+            background: `radial-gradient(circle, rgba(255,236,184,${0.18 + dusk * 0.42}) 0%, rgba(245,192,86,${0.08 + dusk * 0.2}) 35%, rgba(245,192,86,0) 70%)`,
+            mixBlendMode: "screen",
+            pointerEvents: "none",
+          }}
+        />
+        {/* Hand visible from the very first frame; withdraws off the right edge */}
+        {withdrawT < 0.99 ? (
+          <Img
+            src={needMedia(mediaSrc, "hand.png")}
+            style={{
+              position: "absolute",
+              left: handLeft,
+              top: handTop,
+              width: handWorldW,
+              height: handWorldH,
+              pointerEvents: "none",
+              filter: "drop-shadow(-8px 10px 12px rgba(0,0,0,0.45))",
+            }}
+          />
+        ) : null}
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: `radial-gradient(ellipse 80% 78% at 50% 50%, rgba(0,0,0,0) 56%, rgba(16,11,8,${0.26 + dusk * 0.34}) 100%)`,
+          pointerEvents: "none",
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+// ==================================================================
+// title_card — shared STEMhop brand card
+// ==================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ==================================================================
+// s02 — Street comparison: 10 lanterns in tidy 2x5 block on left road
+//       (x 370..865, y 700..942), 1 lantern on right road at same height;
+//       harder heat (paler sky + slow far-road shimmer)
+// ==================================================================
+const s02: React.FC = () => {
+  const { frame, fps, durationInFrames, at, mediaSrc } = useScene();
+  const sec = frame / fps;
+
+  const julyCue = at("July");
+  const twoPlacesCue = at("two Chicago neighborhoods");
+  const lvCue = at("In Little Village");
+  const fourCue = at("about four");
+  const acrossCue = at("Across the street");
+  const fortyCue = at("it was about");
+
+  // Clamped opening camera ease-out on wide street
+  const openCam = easeInOut(ramp(frame, 0, Math.round(fps * 4.5)));
+  const { scale, tx, ty } = clampCamera(lerp(1.09, 1.0, openCam), W / 2, H / 2);
+
+  // Soft warm highlight sweeping across sides when named
+  const leftGlow =
+    easeInOut(ramp(frame, twoPlacesCue, 18)) *
+      (1 - easeInOut(ramp(frame, twoPlacesCue + 52, 22))) *
+      0.24 +
+    easeInOut(ramp(frame, acrossCue, 24)) * 0.2;
+  const rightGlow =
+    easeInOut(ramp(frame, lvCue - 4, 20)) *
+      (1 - easeInOut(ramp(frame, acrossCue, 24))) *
+      0.24;
+
+  // Lanterns: 114 px high x 55 px wide — tidy 2x5 block on empty asphalt road (clear of tree, curb, grass, steps)
+  const rightLanternT = easeOut(ramp(frame, fourCue - 2, 16));
+  const lanternH = 114;
+  const lanternW = Math.round((lanternH * 134) / 280); // 55 px
+  const rowY = [700, 828] as const; // bottoms at 814 and 942; left curb at y=814 is ~x=460
+  const colX0 = 475; // all 5 sit on pure asphalt, clear of grass/curb/tree
+  const colStep = 94; // 475, 569, 663, 757, 851 -> right edge 906
+  const rightLanternX = 1360; // on empty right lane asphalt
+  const rightLanternY = rowY[1]; // exact same height as left front row (828..942)
+
+  const julyOp = easeOut(ramp(frame, julyCue - 4, 16));
+  const namesOp = easeOut(ramp(frame, twoPlacesCue, 18));
+  const legendOp = easeOut(ramp(frame, fourCue, 18));
+  const rateRightOp = easeOut(ramp(frame, fourCue + 6, 16));
+  const rateLeftOp = easeOut(ramp(frame, fortyCue + 10, 18));
+  const fadeEnd = 1 - smooth01(ramp(frame, durationInFrames - 8, 8));
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+        }}
+      >
+        <Img
+          src={needMedia(mediaSrc, "street_closed.jpg")}
+          style={{
+            width: W,
+            height: H,
+            display: "block",
+            filter: "saturate(1.04) brightness(1.02) contrast(0.98)",
+          }}
+        />
+        <HeatShimmer sec={sec} strength={1} />
+
+        {leftGlow > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 860,
+              height: H,
+              background: `linear-gradient(90deg, rgba(255,216,142,${leftGlow}) 0%, rgba(255,216,142,0) 100%)`,
+              mixBlendMode: "screen",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {rightGlow > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              right: 0,
+              top: 0,
+              width: 860,
+              height: H,
+              background: `linear-gradient(270deg, rgba(255,222,155,${rightGlow}) 0%, rgba(255,222,155,0) 100%)`,
+              mixBlendMode: "screen",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+
+        {/* Right road lantern: Little Village (same height & baseline as left front row) */}
+        {rightLanternT > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: rightLanternX,
+              top: rightLanternY - (1 - rightLanternT) * 32,
+              opacity: rightLanternT,
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                left: -4,
+                bottom: -5,
+                width: lanternW + 8,
+                height: 14,
+                borderRadius: "50%",
+                background: "rgba(24,15,7,0.56)",
+                filter: "blur(4px)",
+              }}
+            />
+            <Img
+              src={needMedia(mediaSrc, "lantern.png")}
+              style={{
+                width: lanternW,
+                height: lanternH,
+                display: "block",
+                filter: "brightness(0.82) contrast(1.1) drop-shadow(0 6px 10px rgba(0,0,0,0.38))",
+              }}
+            />
+          </div>
+        ) : null}
+
+        {/* Left road lanterns: North Lawndale (tidy 2 x 5 block on empty asphalt) */}
+        {Array.from({ length: 10 }, (_, i) => {
+          const lt = easeOut(ramp(frame, fortyCue - 4 + i * 5, 13));
+          if (lt <= 0.01) return null;
+          const row = Math.floor(i / 5);
+          const col = i % 5;
+          const lx = colX0 + col * colStep;
+          const ly = rowY[row];
+          return (
+            <div
+              key={i}
+              style={{
+                position: "absolute",
+                left: lx,
+                top: ly - (1 - lt) * 30,
+                opacity: lt,
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  left: -4,
+                  bottom: -5,
+                  width: lanternW + 8,
+                  height: 14,
+                  borderRadius: "50%",
+                  background: "rgba(24,15,7,0.58)",
+                  filter: "blur(4px)",
+                }}
+              />
+              <Img
+                src={needMedia(mediaSrc, "lantern.png")}
+                style={{
+                  width: lanternW,
+                  height: lanternH,
+                  display: "block",
+                  filter: "brightness(0.8) contrast(1.12) drop-shadow(0 6px 10px rgba(0,0,0,0.4))",
+                }}
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Labels */}
+      <LabelPill
+        x={1135}
+        y={102}
+        text="July 1995"
+        opacity={julyOp * fadeEnd}
+        fontSize={48}
+        fixedNumberReason="historical year July 1995"
+      />
+      <LabelPill
+        x={690}
+        y={236}
+        text="North Lawndale"
+        opacity={namesOp * fadeEnd}
+        fontSize={46}
+      />
+      <LabelPill
+        x={1390}
+        y={236}
+        text="Little Village"
+        opacity={namesOp * fadeEnd}
+        fontSize={46}
+      />
+      <LabelPill
+        x={690}
+        y={638}
+        text="40 per 100,000"
+        opacity={rateLeftOp * fadeEnd}
+        fontSize={52}
+        bg={PALETTE.scrimStrong}
+        padding="6px 22px"
+        fixedNumberReason="death rate per 100,000 residents"
+      />
+      <LabelPill
+        x={1388}
+        y={638}
+        text="4 per 100,000"
+        opacity={rateRightOp * fadeEnd}
+        fontSize={52}
+        bg={PALETTE.scrimStrong}
+        padding="6px 22px"
+        fixedNumberReason="death rate per 100,000 residents"
+      />
+      <LabelPill
+        x={W / 2}
+        y={990}
+        text="One lantern: 4 deaths per 100,000"
+        opacity={legendOp * fadeEnd}
+        fontSize={40}
+        color={PALETTE.inkMuted}
+        bg={PALETTE.scrimStrong}
+        padding="4px 22px"
+        fixedNumberReason="lantern legend unit"
+      />
+    </SceneFrame>
+  );
+};
+
+// ==================================================================
+// s03 — Split horizontal bands enlarged 1.2x; CAMERA pans slowly,
+//       people stand FIXED to their sidewalk and fade in/out (no sliding!).
+//       Lower band starts as July 1995 (front_nl_closed.jpg, 2 people),
+//       goes back to Years earlier (front_nl.jpg, 5 people) on "employers had left",
+//       people fade out one by one, shops close cleanly behind brick edges,
+//       returns to "July 1995".
+// ==================================================================
+interface FixedPerson {
+  specIdx: number;
+  x: number; // source x coordinate on 1920px plate (fixed to sidewalk!)
+  footY: number; // source y coordinate on 1080px plate
+  targetH: number; // height in source pixels
+}
+
+const LV_PEOPLE: readonly FixedPerson[] = [
+  { specIdx: 0, x: 280, footY: 912, targetH: 210 },
+  { specIdx: 1, x: 640, footY: 922, targetH: 214 },
+  { specIdx: 2, x: 980, footY: 908, targetH: 206 },
+  { specIdx: 3, x: 1320, footY: 920, targetH: 212 },
+  { specIdx: 4, x: 1620, footY: 914, targetH: 202 },
+  // Extra 2 fading in on "the sidewalks were busy"
+  { specIdx: 5, x: 470, footY: 924, targetH: 216 },
+  { specIdx: 6, x: 1170, footY: 924, targetH: 218 },
+];
+
+const NL_PEOPLE: readonly FixedPerson[] = [
+  { specIdx: 0, x: 520, footY: 932, targetH: 212 },
+  { specIdx: 1, x: 1090, footY: 926, targetH: 206 },
+  // Extra 3 visible only during "Years earlier"
+  { specIdx: 2, x: 760, footY: 934, targetH: 210 },
+  { specIdx: 3, x: 1360, footY: 928, targetH: 208 },
+  { specIdx: 4, x: 1640, footY: 930, targetH: 212 },
+];
+
+const s03: React.FC = () => {
+  const { frame, fps, durationInFrames, at, mediaSrc } = useScene();
+
+  const largerShareCue = at("larger share");
+  const busyCue = at("sidewalks were busy");
+  const employersCue = at("employers had left");
+  const storesClosedCue = at("many stores closed");
+  const insideCue = at("kept people inside");
+
+  const bandH = 532;
+  const gapY = 16;
+  const bandScale = 1.2; // enlarged 1.2x; image spans 2304 x 1296
+  const maxPanX = W * bandScale - W; // 384 px
+
+  // Gentle opposite slow camera pans along each sidewalk
+  const panT = easeInOut(ramp(frame, 0, durationInFrames));
+  const lvTx = lerp(0, -maxPanX, panT);
+  const nlTx = lerp(-maxPanX * 0.72, -maxPanX * 0.12, panT);
+
+  // Source vertical crop offsets inside 1920x1080 so full storefronts + sidewalk sit in 532/1.2 = 443 source px
+  const lvCropTop = 486; // shows y 486..929
+  const nlCropTop = 502; // shows y 502..945
+
+  // Lower band time shift:
+  // Starts July 1995 (closed, 2 people). On "employers had left" cross-fades to "Years earlier" (open, 5 people).
+  const toPastT = easeInOut(ramp(frame, employersCue - 12, 22));
+  const pastActive = frame >= employersCue - 12;
+
+  // After "employers had left", the 5 NL people fade out one by one
+  const nlFadeOutStart = employersCue + 10;
+
+  // Stores close one by one from left to right behind exact brick pillar edges (NO fuzzy mask!)
+  // Wait: while in July 1995 BEFORE employersCue, all 4 closed overlays are 1.0 (base is front_nl_closed.jpg).
+  // Once toPastT > 0, base becomes front_nl.jpg underneath, and closed shop slices fade in 1 by 1 on storesClosedCue!
+  const shopCloseFrames = NL_SHOPS.map((_, i) =>
+    easeInOut(ramp(frame, storesClosedCue - 10 + i * 16, 18))
+  );
+  const allClosedAgain = frame >= storesClosedCue + 54;
+
+  // Label switches: "July 1995" -> "Years earlier" -> "July 1995"
+  const yearsEarlierOp =
+    easeOut(ramp(frame, employersCue - 8, 12)) *
+    (1 - smooth01(ramp(frame, storesClosedCue + 40, 12)));
+  const julyBottomOp = allClosedAgain
+    ? easeOut(ramp(frame, storesClosedCue + 46, 14))
+    : 1 - easeOut(ramp(frame, employersCue - 12, 10));
+
+  // Stats labels on "a larger share of older people lived alone" (hold until ~11.2s, max 5 labels!)
+  const pctOp =
+    easeOut(ramp(frame, largerShareCue - 6, 16)) *
+    (1 - smooth01(ramp(frame, busyCue - 28, 14)));
+
+  // Soft interior curtain dimming in NL on "kept people inside"
+  const curtainsT = easeInOut(ramp(frame, insideCue - 12, 42));
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {/* TOP BAND: Little Village (open, busy; camera pans slowly) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: W,
+          height: bandH,
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: lvTx,
+            top: 0,
+            width: W,
+            height: H,
+            transformOrigin: "0 0",
+            transform: `scale(${bandScale})`,
+          }}
+        >
+          <Img
+            src={needMedia(mediaSrc, "front_lv.jpg")}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: -lvCropTop,
+              width: W,
+              height: H,
+              maxWidth: "none",
+              display: "block",
+            }}
+          />
+          {/* People fixed to sidewalk (NO sliding, NO bobbing; fade in/out in place) */}
+          {LV_PEOPLE.map((p, i) => {
+            const spec = WALK_LV_SPECS[p.specIdx];
+            const drawW = (p.targetH * spec.w) / spec.h;
+            let op = 1;
+            if (i < 5) {
+              // Gentle arrival/departure variation on first 5 stays lively without sliding
+              op = easeOut(ramp(frame, i * 6, 16));
+            } else {
+              // Extra 2 fade in on "the sidewalks were busy"
+              op = easeOut(ramp(frame, busyCue - 16 + (i - 5) * 10, 20));
+            }
+            if (op <= 0.01) return null;
+            return (
+              <div
+                key={i}
+                style={{
+                  position: "absolute",
+                  left: p.x - drawW / 2,
+                  top: p.footY - lvCropTop - p.targetH,
+                  width: drawW,
+                  height: p.targetH,
+                  opacity: op,
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    left: drawW * 0.14,
+                    bottom: -4,
+                    width: drawW * 0.72,
+                    height: 10,
+                    borderRadius: "50%",
+                    background: "rgba(25,18,12,0.4)",
+                    filter: "blur(3px)",
+                  }}
+                />
+                <Img
+                  src={needMedia(mediaSrc, spec.file)}
+                  style={{ width: "100%", height: "100%", display: "block" }}
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <LabelPill x={112} y={96} text="Little Village" align="left" fontSize={44} />
+        <LabelPill
+          x={1810}
+          y={434}
+          text="Older people living alone: 31%"
+          align="right"
+          opacity={pctOp}
+          fontSize={40}
+          bg={PALETTE.scrimStrong}
+          fixedNumberReason="percentage of older people living alone in Little Village"
+        />
+      </div>
+
+      {/* Thin horizontal seam between bands */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: bandH,
+          width: W,
+          height: gapY,
+          backgroundColor: "#14100C",
+        }}
+      />
+
+      {/* BOTTOM BAND: North Lawndale */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: bandH + gapY,
+          width: W,
+          height: bandH,
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: nlTx,
+            top: 0,
+            width: W,
+            height: H,
+            transformOrigin: "0 0",
+            transform: `scale(${bandScale})`,
+          }}
+        >
+          {/* Open storefronts base (fades in on "employers had left") */}
+          <Img
+            src={needMedia(mediaSrc, "front_nl.jpg")}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: -nlCropTop,
+              width: W,
+              height: H,
+              maxWidth: "none",
+              display: "block",
+            }}
+          />
+
+          {/* Initial July 1995 closed plate (shown at start, fades away on "employers had left") */}
+          {toPastT < 0.99 ? (
+            <Img
+              src={needMedia(mediaSrc, "front_nl_closed.jpg")}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: -nlCropTop,
+                width: W,
+                height: H,
+                maxWidth: "none",
+                display: "block",
+                opacity: 1 - toPastT,
+              }}
+            />
+          ) : null}
+
+          {/* Shop-by-shop clean closure behind exact brick pillar edges */}
+          {pastActive
+            ? NL_SHOPS.map((shop, i) => {
+                const shopT = shopCloseFrames[i];
+                if (shopT <= 0.01) return null;
+                const width = shop.x1 - shop.x0;
+                return (
+                  <div
+                    key={i}
+                    style={{
+                      position: "absolute",
+                      left: shop.x0,
+                      top: 0,
+                      width,
+                      height: H,
+                      opacity: shopT,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Img
+                      src={needMedia(mediaSrc, "front_nl_closed.jpg")}
+                      style={{
+                        position: "absolute",
+                        left: -shop.x0,
+                        top: -nlCropTop,
+                        width: W,
+                        height: H,
+                        maxWidth: "none",
+                        display: "block",
+                      }}
+                    />
+                  </div>
+                );
+              })
+            : null}
+
+          {/* Slight darkening on "kept people inside" */}
+          {curtainsT > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                backgroundColor: `rgba(26, 20, 16, ${curtainsT * 0.28})`,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+
+          {/* People fixed to sidewalk (2 at July 1995 start; 5 in Years earlier; fade out one by one) */}
+          {NL_PEOPLE.map((p, i) => {
+            const spec = WALK_NL_SPECS[p.specIdx];
+            const drawW = (p.targetH * spec.w) / spec.h;
+            let op = 0;
+            if (!pastActive) {
+              // Start July 1995: only 2 quiet people standing
+              op = i < 2 ? 1 : 0;
+            } else {
+              // In Years earlier: all 5 appear with cross-fade, then fade out ONE BY ONE
+              const inPast = i < 2 ? 1 : toPastT;
+              const fadeOut = 1 - smooth01(ramp(frame, nlFadeOutStart + i * 10, 16));
+              op = inPast * fadeOut;
+            }
+            if (op <= 0.01) return null;
+            return (
+              <div
+                key={i}
+                style={{
+                  position: "absolute",
+                  left: p.x - drawW / 2,
+                  top: p.footY - nlCropTop - p.targetH,
+                  width: drawW,
+                  height: p.targetH,
+                  opacity: op,
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    left: drawW * 0.14,
+                    bottom: -4,
+                    width: drawW * 0.72,
+                    height: 10,
+                    borderRadius: "50%",
+                    background: "rgba(25,18,12,0.4)",
+                    filter: "blur(3px)",
+                  }}
+                />
+                <Img
+                  src={needMedia(mediaSrc, spec.file)}
+                  style={{ width: "100%", height: "100%", display: "block" }}
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        <LabelPill x={112} y={96} text="North Lawndale" align="left" fontSize={44} />
+        <LabelPill
+          x={1810}
+          y={96}
+          text="July 1995"
+          align="right"
+          opacity={julyBottomOp}
+          fontSize={44}
+          fixedNumberReason="historical year July 1995"
+        />
+        <LabelPill
+          x={1810}
+          y={96}
+          text="Years earlier"
+          align="right"
+          opacity={yearsEarlierOp}
+          fontSize={44}
+        />
+        <LabelPill
+          x={1810}
+          y={434}
+          text="Older people living alone: 24%"
+          align="right"
+          opacity={pctOp}
+          fontSize={40}
+          bg={PALETTE.scrimStrong}
+          fixedNumberReason="percentage of older people living alone in North Lawndale"
+        />
+      </div>
+    </SceneFrame>
+  );
+};
+
+// ==================================================================
+// s04 — Return to one green door & empty chair; "?" asks about the people
+// ==================================================================
+const s04: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+
+  const oldCue = at("someone old");
+  const placeCue = at("everything so far");
+  const qCue = at("What about the people");
+
+  const drift = easeInOut(ramp(frame, 0, durationInFrames));
+  const { scale, tx, ty } = clampCamera(
+    lerp(1.04, 1.18, drift),
+    lerp(960, 880, drift),
+    lerp(540, 590, drift)
+  );
+
+  const lightX = lerp(380, 1480, ramp(frame, 0, durationInFrames));
+  const qOp = easeOut(ramp(frame, qCue - 8, 18));
+  const chairGlow =
+    easeInOut(ramp(frame, oldCue - 8, 30)) *
+    (1 - easeInOut(ramp(frame, placeCue, 30)));
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+        }}
+      >
+        <Img
+          src={needMedia(mediaSrc, "door.jpg")}
+          style={{ width: W, height: H, display: "block" }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `radial-gradient(ellipse 40% 82% at ${lightX}px 420px, rgba(255,222,155,0.22) 0%, rgba(255,212,128,0) 70%)`,
+            mixBlendMode: "screen",
+            pointerEvents: "none",
+          }}
+        />
+        {chairGlow > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 620,
+              top: 480,
+              width: 440,
+              height: 460,
+              borderRadius: "50%",
+              background: `radial-gradient(circle, rgba(255,226,162,${0.26 * chairGlow}) 0%, rgba(255,226,162,0) 70%)`,
+              mixBlendMode: "screen",
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {qOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 830,
+            top: 320 - (1 - qOp) * 18,
+            transform: "translate(-50%, -50%)",
+            opacity: qOp,
+            width: 112,
+            height: 112,
+            borderRadius: "50%",
+            backgroundColor: PALETTE.scrimStrong,
+            border: "3px solid rgba(245,192,86,0.65)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            color: PALETTE.ink,
+            fontFamily: FONT_STACK,
+            fontSize: 68,
+            fontWeight: 700,
+            boxShadow: "0 14px 30px rgba(0,0,0,0.45)",
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ==================================================================
+// s05 — Two men seen from behind at 3 FIXED positions down the sidewalk
+//       (near, middle, far, each smaller), soft cross-fades, slow push of
+//       camera, NO sliding and NO bobbing; then 16 doors arrive one by one.
+// ==================================================================
+const ASKER_POSITIONS = [
+  { a1X: 390, a2X: 525, footY: 970, scale: 0.48 }, // near (clear of left tree)
+  { a1X: 640, a2X: 722, footY: 752, scale: 0.32 }, // middle
+  { a1X: 822, a2X: 874, footY: 618, scale: 0.21 }, // far
+] as const;
+
+const s05: React.FC = () => {
+  const { frame, fps, durationInFrames, at, mediaSrc } = useScene();
+
+  const mitchellCue = at("Mitchell"); // ~3.24s
+  const listCue = at("list of"); // ~7.74s
+  const askedCue = at("asked families"); // ~10.8s
+  const wallCue = at("each door stands"); // ~14.76s
+  const qCue = at("How many were over"); // ~16.96s
+
+  const streetFade = 1 - easeInOut(ramp(frame, wallCue - 12, 22));
+  const camEase = easeInOut(clamp01(frame / Math.max(1, wallCue)));
+  const streetCam = clampCamera(
+    lerp(1.0, 1.38, camEase),
+    lerp(960, 760, camEase),
+    lerp(540, 520, camEase)
+  );
+
+  // Soft cross-fades between 3 fixed positions (no bobbing, no sliding!)
+  const xf12 = easeInOut(ramp(frame, mitchellCue - 4, 26));
+  const xf23 = easeInOut(ramp(frame, listCue - 12, 26));
+  const posOpacity = [1 - xf12, xf12 * (1 - xf23), xf23];
+
+  // Gentle warm porch light cue on "asked families"
+  const porchLightCue = easeInOut(ramp(frame, askedCue - 6, 30));
+
+  // Phase 2: 16 doors arrive one by one on daylight wall
+  const wallBgOp = easeInOut(ramp(frame, wallCue - 14, 24));
+  const startDoors = wallCue - 2;
+  const stepFrames = Math.max(3, Math.floor((qCue - startDoors - 4) / 16));
+
+  let arrivedCount = 0;
+  const doorProgress = DOORS.map((_, idx) => {
+    const t = ramp(frame, startDoors + idx * stepFrames, 12);
+    if (easeOut(t) >= 0.5) arrivedCount++;
+    return t;
+  });
+
+  const expectedDrawn = doorProgress.filter((t) => easeOut(t) >= 0.5).length;
+  assertCount("s05 people", arrivedCount, expectedDrawn);
+
+  const yearOp = easeOut(ramp(frame, 8, 16)) * streetFade;
+  const counterOp = easeOut(ramp(frame, startDoors, 12));
+  const legendOut = 1 - smooth01(ramp(frame, qCue - 18, 10));
+  const legendOp = easeOut(ramp(frame, startDoors + 10, 12)) * legendOut;
+  const qOp = easeOut(ramp(frame, qCue - 4, 14));
+  const qStay = durationInFrames - frame >= 0 ? qOp : 0;
+
+  return (
+    <SceneFrame background={PALETTE.bgDay}>
+      {streetFade > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: streetFade,
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              transformOrigin: "0 0",
+              transform: `translate(${streetCam.tx}px, ${streetCam.ty}px) scale(${streetCam.scale})`,
+            }}
+          >
+            <Img
+              src={needMedia(mediaSrc, "street_closed.jpg")}
+              style={{
+                width: W,
+                height: H,
+                display: "block",
+                filter: "brightness(0.95) saturate(1.02)",
+              }}
+            />
+            {porchLightCue > 0.01 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 340,
+                  top: 390,
+                  width: 300,
+                  height: 300,
+                  borderRadius: "50%",
+                  background: `radial-gradient(circle, rgba(255,228,158,${0.34 * porchLightCue}) 0%, rgba(255,212,128,0) 70%)`,
+                  mixBlendMode: "screen",
+                  pointerEvents: "none",
+                }}
+              />
+            ) : null}
+            {ASKER_POSITIONS.map((pos, idx) => {
+              const op = posOpacity[idx];
+              if (op <= 0.01) return null;
+              return (
+                <div key={idx} style={{ position: "absolute", inset: 0, opacity: op }}>
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: pos.a1X - (344 * pos.scale) / 2,
+                      top: pos.footY - 909 * pos.scale,
+                      width: 344 * pos.scale,
+                      height: 909 * pos.scale,
+                    }}
+                  >
+                    <div
+                      style={{
+                        position: "absolute",
+                        left: "12%",
+                        bottom: -5,
+                        width: "76%",
+                        height: 16 * pos.scale + 4,
+                        borderRadius: "50%",
+                        background: "rgba(22,16,10,0.44)",
+                        filter: "blur(4px)",
+                      }}
+                    />
+                    <Img
+                      src={needMedia(mediaSrc, "asker_1.png")}
+                      style={{ width: "100%", height: "100%", display: "block" }}
+                    />
+                  </div>
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: pos.a2X - (381 * pos.scale) / 2,
+                      top: pos.footY - 909 * pos.scale,
+                      width: 381 * pos.scale,
+                      height: 909 * pos.scale,
+                    }}
+                  >
+                    <div
+                      style={{
+                        position: "absolute",
+                        left: "12%",
+                        bottom: -5,
+                        width: "76%",
+                        height: 16 * pos.scale + 4,
+                        borderRadius: "50%",
+                        background: "rgba(22,16,10,0.44)",
+                        filter: "blur(4px)",
+                      }}
+                    />
+                    <Img
+                      src={needMedia(mediaSrc, "asker_2.png")}
+                      style={{ width: "100%", height: "100%", display: "block" }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Daylight wall of 16 doors */}
+      {wallBgOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0 }}>
+          <DoorWallBackdrop mediaSrc={mediaSrc} opacity={wallBgOp} strips={WALL_8X2_STRIPS} />
+          {DOORS.map((door, idx) => {
+            const p = easeOut(doorProgress[idx]);
+            if (p <= 0.02) return null;
+            const pos = doorPos8x2(door.id);
+            const lamp = smooth01(ramp(frame, startDoors + idx * stepFrames + 4, 10));
+            return (
+              <DoorTile
+                key={door.id}
+                door={door}
+                mediaSrc={mediaSrc}
+                x={pos.x}
+                y={pos.y + (1 - p) * 24}
+                w={pos.w}
+                h={pos.h}
+                opacity={p}
+                lampLevel={0.46 * lamp}
+                countedDoor={p >= 0.5 ? "people" : undefined}
+              />
+            );
+          })}
+        </div>
+      ) : null}
+
+      <LabelPill
+        x={1135}
+        y={102}
+        text="2004"
+        align="center"
+        opacity={yearOp}
+        fontSize={48}
+        fixedNumberReason="year 2004"
+      />
+      <LabelPill
+        variant="paper"
+        x={96}
+        y={88}
+        align="left"
+        opacity={counterOp}
+        fontSize={44}
+        bg={PALETTE.paperBgStrong}
+        padding="4px 20px"
+      >
+        <span data-counter="people">{arrivedCount}</span>
+        <span data-fixed-number="total list size">of 16 people</span>
+      </LabelPill>
+      <LabelPill
+        variant="paper"
+        x={W / 2}
+        y={948}
+        text="One door, one person"
+        opacity={legendOp}
+        fontSize={46}
+        color={PALETTE.paperInkMuted}
+        bg={PALETTE.paperBgStrong}
+      />
+      <LabelPill
+        variant="paper"
+        x={W / 2}
+        y={948}
+        opacity={qStay}
+        fontSize={46}
+        bg={PALETTE.paperBgStrong}
+        borderColor="rgba(227,168,43,0.72)"
+        fixedNumberReason="age threshold over 65"
+      >
+        <span>Over 65 and living alone</span>
+      </LabelPill>
+      <LabelPill
+        variant="paper"
+        x={1720}
+        y={88}
+        text="?"
+        opacity={qStay}
+        fontSize={46}
+        bg={PALETTE.paperBgStrong}
+        borderColor="rgba(227,168,43,0.75)"
+        padding="2px 24px"
+      />
+    </SceneFrame>
+  );
+};
+
+// ==================================================================
+// s06_hold — Silent 5-second hold on daylight wall (nothing hints)
+// ==================================================================
+const s06_hold: React.FC = () => {
+  const { frame, durationSec, mediaSrc } = useScene();
+  const breath = 0.44 + 0.06 * Math.sin((frame / 30) * 1.4);
+
+  return (
+    <SceneFrame background={PALETTE.bgDay}>
+      <DoorWallBackdrop mediaSrc={mediaSrc} opacity={1} strips={WALL_8X2_STRIPS} />
+      {DOORS.map((door) => {
+        const pos = doorPos8x2(door.id);
+        return (
+          <DoorTile
+            key={door.id}
+            door={door}
+            mediaSrc={mediaSrc}
+            x={pos.x}
+            y={pos.y}
+            w={pos.w}
+            h={pos.h}
+            opacity={1}
+            lampLevel={breath}
+          />
+        );
+      })}
+      <LabelPill
+        variant="paper"
+        x={W / 2}
+        y={88}
+        text="Over 65 and living alone"
+        fontSize={44}
+        bg={PALETTE.paperBgStrong}
+        borderColor="rgba(227,168,43,0.68)"
+        padding="4px 22px"
+        fixedNumberReason="age threshold over 65"
+      />
+      <LabelPill
+        variant="paper"
+        x={W / 2}
+        y={948}
+        text="?"
+        fontSize={58}
+        bg={PALETTE.paperBgStrong}
+        borderColor="rgba(227,168,43,0.78)"
+        padding="4px 32px"
+      />
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={1720}
+        y={892}
+        size={96}
+        strokeWidth={8}
+        color="#C28412"
+      />
+    </SceneFrame>
+  );
+};
+
+// ==================================================================
+// s07 — SIGNATURE SHOT: chair_1 only, ChairKey from first chair on,
+//       left margin >= 165px (x0=248) for Over 65 / Under 65,
+//       14 thick TEAL frames (done by end of sentence), teal square on counter.
+// ==================================================================
+const s07: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+
+  const twoCue = at("Two");
+  const othersCue = at("lived with other people");
+  const relativesCue = at("relatives"); // 7.28s (frame 218)
+
+  // 1) "Two.": 14 doors pale, 2 keep color + gold rim + 1 chair (chair_1)
+  const dimOthersT = easeInOut(ramp(frame, twoCue, 12));
+  const twoChairT = easeOut(ramp(frame, twoCue + 2, 14));
+  const twoCount = twoChairT > 0.02 ? 2 : 0;
+  const chairKeyOp = easeOut(ramp(frame, twoCue + 2, 14));
+
+  // 2) After ~2.15s stillness, doors glide to sorted 10 + 6 with left margin 248px
+  const sortStart = Math.round(fps * 2.15);
+  const sortT = easeInOut(ramp(frame, sortStart, 36));
+  const rowLabelsOp = easeOut(ramp(frame, sortStart + 18, 16));
+
+  // Remaining 2 single-chair doors (07, 14) receive their chair_1 right after sorting
+  const otherAloneT = easeOut(ramp(frame, sortStart + 30, 14));
+
+  // 3) 12 doors get TWO chair_1 chairs one by one
+  const othersStart = Math.max(sortStart + 44, othersCue - 20);
+  const othersStep = Math.max(3, Math.floor((relativesCue - othersStart - 16) / 12));
+  const othersProgress = new Map<number, number>();
+  let othersCount = 0;
+  WITH_OTHERS_IDS.forEach((id, idx) => {
+    const t = ramp(frame, othersStart + idx * othersStep, 10);
+    othersProgress.set(id, t);
+    if (easeOut(t) >= 0.5) othersCount++;
+  });
+  assertCount(
+    "s07 others count",
+    othersCount,
+    [...othersProgress.values()].filter((v) => easeOut(v) >= 0.5).length
+  );
+
+  // 4) On "Relatives or neighbors said", 14 doors get thick TEAL frame one after another,
+  //    done by end of sentence (~10.2s, frame 306) so finished view stands > 3s (into s08!)
+  const outStart = relativesCue;
+  const outStep = 6; // 13 * 6 = 78 -> last starts frame 296, finishes frame 304 (~10.13s)
+  const outProgress = new Map<number, number>();
+  let outCount = 0;
+  WENT_OUT_IDS.forEach((id, idx) => {
+    const t = ramp(frame, outStart + idx * outStep, 8);
+    outProgress.set(id, t);
+    if (easeOut(t) >= 0.5) outCount++;
+  });
+  assertCount(
+    "s07 out count",
+    outCount,
+    [...outProgress.values()].filter((v) => easeOut(v) >= 0.5).length
+  );
+
+  const twoLabelOp =
+    easeOut(ramp(frame, twoCue + 2, 10)) * (1 - smooth01(ramp(frame, sortStart - 2, 10)));
+  const othersLabelOp =
+    easeOut(ramp(frame, othersStart - 2, 10)) * (1 - smooth01(ramp(frame, outStart - 14, 10)));
+  const outLabelOp = easeOut(ramp(frame, outStart - 2, 10));
+  const goldFadeOut = smooth01(ramp(frame, outStart - 14, 12));
+
+  const topStripY = lerp(
+    GRID_8X2.rowY[0] + GRID_8X2.h - 10,
+    GRID_SORTED.yTop + GRID_SORTED.h - 6,
+    sortT
+  );
+  const topStripH = lerp(120, 132, sortT);
+  const botStripY = lerp(
+    GRID_8X2.rowY[1] + GRID_8X2.h - 10,
+    GRID_SORTED.yBot + GRID_SORTED.h - 6,
+    sortT
+  );
+  const botStripH = lerp(170, 136, sortT);
+
+  return (
+    <SceneFrame background={PALETTE.bgDay}>
+      <DoorWallBackdrop mediaSrc={mediaSrc} opacity={1} />
+      <SidewalkStrip mediaSrc={mediaSrc} y={topStripY} h={topStripH} />
+      <SidewalkStrip mediaSrc={mediaSrc} y={botStripY} h={botStripH} />
+
+      {DOORS.map((door) => {
+        const p0 = doorPos8x2(door.id);
+        const p1 = doorPosSorted(door.id);
+        const x = lerp(p0.x, p1.x, sortT);
+        const y = lerp(p0.y, p1.y, sortT);
+        const w = lerp(p0.w, p1.w, sortT);
+        const h = lerp(p0.h, p1.h, sortT);
+
+        const isTwo = door.isTwoHighlight;
+        const lampLevel = isTwo ? 0.68 : lerp(0.42, 0.14, dimOthersT * (1 - sortT));
+        const dimDoor = isTwo ? 0 : dimOthersT * (1 - sortT);
+
+        let chairs: 0 | 1 | 2 = 0;
+        let chairOpacity = 0;
+        let countedChairs: string | undefined;
+        let countedDoor: string | undefined;
+        if (isTwo) {
+          chairs = 1;
+          chairOpacity = twoChairT;
+          if (twoCount > 0) countedDoor = "twos";
+        } else if (door.alone) {
+          chairs = 1;
+          chairOpacity = otherAloneT;
+        } else {
+          const ot = othersProgress.get(door.id) ?? 0;
+          if (easeOut(ot) > 0.02) {
+            chairs = 2;
+            chairOpacity = easeOut(ot);
+            if (chairOpacity >= 0.5) countedChairs = "others";
+          }
+        }
+
+        const tt = easeOut(outProgress.get(door.id) ?? 0);
+
+        return (
+          <DoorTile
+            key={door.id}
+            door={door}
+            mediaSrc={mediaSrc}
+            x={x}
+            y={y}
+            w={w}
+            h={h}
+            opacity={1}
+            lampLevel={lampLevel}
+            dimDoor={dimDoor}
+            goldRim={isTwo ? dimOthersT * (1 - goldFadeOut) : 0}
+            chairs={chairs}
+            chairH={lerp(100, 90, sortT)}
+            chairTopOffset={h + lerp(4, 8, sortT)}
+            chairOpacity={chairOpacity}
+            countedDoor={countedDoor}
+            countedChairs={countedChairs}
+            tealFrame={tt}
+            countedTeal={tt >= 0.5 ? "out" : undefined}
+          />
+        );
+      })}
+
+      {/* Row labels cleanly in left margin >= 165px */}
+      <LabelPill
+        variant="paper"
+        x={96}
+        y={GRID_SORTED.yTop + GRID_SORTED.h / 2}
+        text="Over 65"
+        align="left"
+        opacity={rowLabelsOp}
+        fontSize={38}
+        bg={PALETTE.paperBgStrong}
+        padding="6px 12px"
+        whiteSpace="normal"
+        maxWidth={112}
+        textAlign="center"
+        fixedNumberReason="age threshold over 65"
+      />
+      <LabelPill
+        variant="paper"
+        x={96}
+        y={GRID_SORTED.yBot + GRID_SORTED.h / 2}
+        text="Under 65"
+        align="left"
+        opacity={rowLabelsOp}
+        fontSize={36}
+        bg={PALETTE.paperBgStrong}
+        padding="6px 10px"
+        whiteSpace="normal"
+        maxWidth={122}
+        textAlign="center"
+        fixedNumberReason="age threshold under 65"
+      />
+
+      {/* Chair key visible from the first chair on */}
+      <ChairKey mediaSrc={mediaSrc} x={96} y={958} opacity={chairKeyOp} />
+
+      {/* Big "2 of 16" during the 2-second stillness */}
+      <LabelPill
+        variant="paper"
+        x={1824}
+        y={958}
+        align="right"
+        opacity={twoLabelOp}
+        fontSize={64}
+        weight={700}
+        bg={PALETTE.paperBgStrong}
+        borderColor="rgba(227,168,43,0.85)"
+        padding="6px 26px"
+      >
+        <span data-counter="twos">{twoCount}</span>
+        <span data-fixed-number="total list size">of 16</span>
+      </LabelPill>
+
+      {/* "12 of 16" / "Lived with others" */}
+      {othersLabelOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1534,
+            top: 690,
+            transform: "translate(-50%, -50%)",
+            opacity: othersLabelOp,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 18,
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: PALETTE.paperBgStrong,
+              border: `2px solid ${PALETTE.paperBorder}`,
+              borderRadius: 16,
+              padding: "8px 30px",
+              color: PALETTE.paperInk,
+              fontFamily: FONT_STACK,
+              fontSize: 78,
+              fontWeight: 700,
+              lineHeight: 1.08,
+              whiteSpace: "nowrap",
+              boxShadow: "0 4px 16px rgba(56,40,24,0.14)",
+              display: "flex",
+              alignItems: "center",
+              gap: 16,
+            }}
+          >
+            <span data-counter="others">{othersCount}</span>
+            <span data-fixed-number="total list size">of 16</span>
+          </div>
+          <div
+            style={{
+              backgroundColor: PALETTE.paperBgStrong,
+              border: `2px solid ${PALETTE.paperBorder}`,
+              borderRadius: 14,
+              padding: "8px 24px",
+              color: PALETTE.paperInk,
+              fontFamily: FONT_STACK,
+              fontSize: 44,
+              fontWeight: 600,
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+              boxShadow: "0 4px 14px rgba(56,40,24,0.12)",
+            }}
+          >
+            Lived with others
+          </div>
+        </div>
+      ) : null}
+
+      {/* "14 of 16 reportedly went out regularly" with matching teal square */}
+      {outLabelOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 1534,
+            top: 700,
+            transform: "translate(-50%, -50%)",
+            opacity: outLabelOp,
+            backgroundColor: PALETTE.paperBgStrong,
+            border: `3px solid ${PALETTE.tealFrame}`,
+            borderRadius: 18,
+            padding: "16px 28px",
+            boxShadow: "0 4px 16px rgba(56,40,24,0.14)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 10,
+            color: PALETTE.paperInk,
+            fontFamily: FONT_STACK,
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+              fontSize: 74,
+              fontWeight: 700,
+              lineHeight: 1.05,
+              whiteSpace: "nowrap",
+            }}
+          >
+            <span
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 6,
+                border: `6px solid ${PALETTE.tealFrame}`,
+                backgroundColor: "transparent",
+                boxSizing: "border-box",
+                flexShrink: 0,
+              }}
+            />
+            <span data-counter="out">{outCount}</span>
+            <span data-fixed-number="total list size">of 16</span>
+          </div>
+          <div
+            style={{
+              fontSize: 40,
+              fontWeight: 600,
+              lineHeight: 1.18,
+              textAlign: "center",
+              whiteSpace: "normal",
+              maxWidth: 420,
+            }}
+          >
+            reportedly went out regularly
+          </div>
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ==================================================================
+// s08 — Holds s07 finished picture through "When you take a fact about a group",
+//       then 24 windows (res_01..24, 8x3). Always 8 blue, always 8 amber (no digits!).
+//       Starts sharing 7 windows; on "can't tell you whether they were the same people",
+//       amber frames shift one by one until only 1 is shared; hold; "Same people?".
+// ==================================================================
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const groupEndCue = at("and pin"); // ~2.16s (right after "When you take a fact about a group")
+  const termCue = at("ecological fallacy"); // ~5.78s
+  const blueCue = at("Many older people"); // ~7.92s
+  const amberCue = at("Many people there died"); // ~11.38s
+  const shiftCue = at("can't tell"); // ~13.94s
+
+  const toWindowsT = easeInOut(ramp(frame, groupEndCue - 4, 18));
+  const winStart = groupEndCue;
+
+  // 24 windows arrive smoothly over ~2.6s (keeps motion active until ~4.8s -> gap to 7.9s is 3.1s < 4s!)
+  const blueSet = new Set<number>(S08_BLUE_WINDOWS);
+
+  // Amber state shifts discretely one window at a time: 0 -> 1 -> 2 -> 3 -> 4 -> 5 -> 6 (7 shared -> 1 shared)
+  const stepFrames = 7; // 6 steps * 7 = 42 frames (13.9s .. 15.3s), holds ~1.2s to 16.475s!
+  const amberLevelForWindow = (winId: number): number => {
+    const initIdx = (S08_AMBER_STATES[0] as readonly number[]).indexOf(winId);
+    if (frame < shiftCue) {
+      return initIdx >= 0 ? easeOut(ramp(frame, amberCue - 2 + initIdx * 4, 10)) : 0;
+    }
+    const elapsed = frame - shiftCue;
+    const stepFloat = Math.min(S08_AMBER_STATES.length - 1, Math.max(0, elapsed / stepFrames));
+    const s0 = Math.floor(stepFloat);
+    const s1 = Math.min(S08_AMBER_STATES.length - 1, s0 + 1);
+    const frac = smooth01(stepFloat - s0);
+    const in0 = (S08_AMBER_STATES[s0] as readonly number[]).includes(winId) ? 1 : 0;
+    const in1 = (S08_AMBER_STATES[s1] as readonly number[]).includes(winId) ? 1 : 0;
+    return lerp(in0, in1, frac);
+  };
+
+  // Sanity check discrete counts on active state
+  const currentStep =
+    frame < shiftCue
+      ? 0
+      : Math.min(S08_AMBER_STATES.length - 1, Math.floor((frame - shiftCue) / stepFrames));
+  assertCount("s08 blue", S08_BLUE_WINDOWS.length, 8);
+  assertCount("s08 amber", S08_AMBER_STATES[currentStep].length, 8);
+
+  const termOp = easeOut(ramp(frame, termCue - 4, 16));
+  const oneWinOp =
+    easeOut(ramp(frame, winStart + 8, 14)) * (1 - smooth01(ramp(frame, blueCue - 14, 10)));
+  const exampleOp = easeOut(ramp(frame, winStart + 10, 14));
+  const blueLabelOp = easeOut(ramp(frame, blueCue - 4, 14));
+  const amberLabelOp = easeOut(ramp(frame, amberCue - 4, 14));
+  const sameOp = easeOut(ramp(frame, shiftCue + 10, 14));
+
+  return (
+    <SceneFrame background={PALETTE.bgDay}>
+      {/* Hold s07 finished picture through "When you take a fact about a group" */}
+      {toWindowsT < 0.99 ? (
+        <S07FinishedWall mediaSrc={mediaSrc} opacity={1 - toWindowsT} />
+      ) : null}
+
+      {/* New 24-window picture */}
+      {toWindowsT > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: toWindowsT }}>
+          <DoorWallBackdrop mediaSrc={mediaSrc} opacity={1} />
+          {RES_WINDOWS.map((win, idx) => {
+            const p = easeOut(ramp(frame, winStart + idx * 3, 12));
+            const pos = windowPos8x3(win.id);
+            const blueIdx = (S08_BLUE_WINDOWS as readonly number[]).indexOf(win.id);
+            const blueLevel =
+              blueSet.has(win.id) && blueIdx >= 0
+                ? easeOut(ramp(frame, blueCue - 4 + blueIdx * 4, 10))
+                : 0;
+            const amberLevel = amberLevelForWindow(win.id);
+            return (
+              <WindowTile
+                key={win.id}
+                win={win}
+                mediaSrc={mediaSrc}
+                x={pos.x}
+                y={pos.y + (1 - p) * 14}
+                w={pos.w}
+                h={pos.h}
+                opacity={p}
+                blueLevel={blueLevel}
+                amberLevel={amberLevel}
+              />
+            );
+          })}
+
+          {/* Labels (no 8 or 8 digits anywhere!) */}
+          <LabelPill
+            variant="paper"
+            x={W / 2}
+            y={90}
+            text="Ecological fallacy"
+            opacity={termOp}
+            fontSize={46}
+            bg={PALETTE.paperBgStrong}
+            padding="4px 24px"
+          />
+          <LabelPill
+            variant="paper"
+            x={W / 2}
+            y={946}
+            text="One window, one resident"
+            opacity={oneWinOp}
+            fontSize={46}
+            color={PALETTE.paperInkMuted}
+            bg={PALETTE.paperBgStrong}
+          />
+          <LabelPill
+            variant="paper"
+            x={96}
+            y={90}
+            text="An example"
+            align="left"
+            opacity={exampleOp}
+            fontSize={38}
+            color={PALETTE.paperInkMuted}
+            bg={PALETTE.paperBg}
+            padding="4px 18px"
+          />
+          <LabelPill
+            variant="paper"
+            x={96}
+            y={946}
+            text="Older and living alone"
+            align="left"
+            opacity={blueLabelOp}
+            fontSize={44}
+            dotColor={PALETTE.blueFrame}
+            bg={PALETTE.paperBgStrong}
+            borderColor="rgba(30,111,184,0.58)"
+          />
+          <LabelPill
+            variant="paper"
+            x={1824}
+            y={946}
+            text="Died in the heat"
+            align="right"
+            opacity={amberLabelOp}
+            fontSize={44}
+            dotColor={PALETTE.amberFrame}
+            bg={PALETTE.paperBgStrong}
+            borderColor="rgba(217,111,18,0.58)"
+          />
+          <LabelPill
+            variant="paper"
+            x={W / 2}
+            y={946}
+            text="Same people?"
+            opacity={sameOp}
+            fontSize={46}
+            weight={700}
+            bg={PALETTE.paperBgStrong}
+            borderColor="rgba(227,168,43,0.82)"
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ==================================================================
+// s09 — Empty second chair as clear 5 px light dashed chair outline,
+//       brief street glimpse on "neighborhoods", then 6 city_01..12 pairs.
+// ==================================================================
+const DashedChairOutline: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity: number;
+}> = ({ x, y, w, h, opacity }) => {
+  if (opacity <= 0.02) return null;
+  // Clean chair silhouette traced inside 216x284 matching chair_2.png proportions
+  const paths = [
+    // Backrest outer frame
+    "M 40 120 L 40 30 Q 40 10 62 10 L 154 10 Q 176 10 176 30 L 176 120",
+    // Backrest slat outline
+    "M 56 36 L 160 36 L 160 122 L 56 122 Z",
+    // Left armrest & leg
+    "M 38 92 L 18 98 Q 10 102 10 118 L 10 258 Q 10 272 24 272 L 42 238",
+    // Right armrest & leg
+    "M 178 92 L 198 98 Q 206 102 206 118 L 206 258 Q 206 272 192 272 L 174 238",
+    // Seat edge
+    "M 16 176 Q 108 196 200 176 L 178 134 Q 108 144 38 134 Z",
+    // Bottom sled bar
+    "M 44 232 L 172 232",
+  ];
+  return (
+    <svg
+      width={w}
+      height={h}
+      viewBox="0 0 216 284"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity,
+        overflow: "visible",
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle dark halo so the light dashed stroke reads crisply over sunlit brick on a phone */}
+      {paths.map((d, i) => (
+        <path
+          key={`b-${i}`}
+          d={d}
+          fill="none"
+          stroke="rgba(20, 14, 10, 0.58)"
+          strokeWidth={9}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeDasharray="16 12"
+        />
+      ))}
+      {/* Clear light 5 px dashed outline */}
+      {paths.map((d, i) => (
+        <path
+          key={`f-${i}`}
+          d={d}
+          fill="none"
+          stroke="#FFF8EA"
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeDasharray="16 12"
+        />
+      ))}
+    </svg>
+  );
+};
+
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const livingCue = at("living with someone"); // 2.22s
+  const notSameCue = at("isn't the same"); // 3.00s
+  const neighCue = at("about neighborhoods"); // 7.70s
+  const studyCue = at("citywide study"); // 10.70s
+  const compareCue = at("compared those who died"); // 12.44s
+  const agesCue = at("similar ages"); // 14.90s
+  const aloneCue = at("Living alone"); // 17.90s
+  const twiceCue = at("twice the odds"); // 19.14s
+
+  const streetIn = easeInOut(ramp(frame, neighCue - 12, 20));
+  const pairsFadeIn = easeInOut(ramp(frame, studyCue - 14, 22));
+  const porchOp = 1 - streetIn;
+  const streetOp = streetIn * (1 - pairsFadeIn);
+
+  const porchEase = easeInOut(ramp(frame, 0, neighCue));
+  const porchCam = clampCamera(lerp(1.0, 1.06, porchEase), W / 2, H / 2);
+  const porchLightX = lerp(420, 1380, ramp(frame, 0, neighCue));
+
+  // Second chair solid -> clear 5 px light dashed outline
+  const chair2In = easeOut(ramp(frame, livingCue - 10, 16));
+  const chair2OutlineT = easeInOut(ramp(frame, notSameCue - 2, 26));
+  const chair2SolidOp = chair2In * (1 - chair2OutlineT);
+  const chair2OutlineOp = chair2In * chair2OutlineT;
+
+  const chair2H = 440;
+  const chair2W = chair2H * (CHAIR_ASPECT["chair_2.png"] ?? 0.76);
+  const chair2X = 270;
+  const chair2Y = 558;
+
+  // Pairs arrive one by one across compareCue..agesCue+18
+  const pairProgress = CITYWIDE_PAIRS.map((_, i) =>
+    ramp(frame, compareCue - 4 + i * 11, 14)
+  );
+  // Chairs arrive across agesCue..aloneCue-6
+  const chairProgress = CITYWIDE_PAIRS.map((_, i) =>
+    ramp(frame, agesCue - 4 + i * 8, 12)
+  );
+
+  // On "Living alone went with": pairs 4,5,6 go pale & step back; 1,2 left + gold rims; 3 right + gold rim
+  const groupT = ramp(frame, aloneCue - 4, 24);
+  const leftRim0 = ramp(frame, aloneCue + 6, 10);
+  const leftRim1 = ramp(frame, aloneCue + 12, 10);
+  const rightRim = ramp(frame, aloneCue + 18, 10);
+
+  const headerOp =
+    easeOut(ramp(frame, studyCue - 4, 14)) * (1 - smooth01(ramp(frame, twiceCue - 16, 12)));
+  const labelsOp = easeOut(ramp(frame, compareCue - 4, 14));
+  const similarOp =
+    easeOut(ramp(frame, agesCue - 6, 14)) * (1 - smooth01(ramp(frame, aloneCue - 12, 10)));
+  const sourceOp =
+    easeOut(ramp(frame, compareCue + 18, 14)) * (1 - smooth01(ramp(frame, aloneCue - 12, 10)));
+  const pairCountLabelsOp = easeOut(ramp(frame, aloneCue + 6, 12));
+  const setAsideOp = easeOut(ramp(frame, aloneCue - 2, 14));
+  const chairKeyOp = easeOut(ramp(frame, agesCue - 6, 14));
+  const oddsOp = easeOut(ramp(frame, twiceCue - 8, 16));
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {/* Part 1: Porch with second chair becoming a clear 5 px light dashed outline */}
+      {porchOp > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: porchOp,
+            transformOrigin: "0 0",
+            transform: `translate(${porchCam.tx}px, ${porchCam.ty}px) scale(${porchCam.scale})`,
+          }}
+        >
+          <Img
+            src={needMedia(mediaSrc, "door.jpg")}
+            style={{ width: W, height: H, display: "block" }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `radial-gradient(ellipse 40% 78% at ${porchLightX}px 420px, rgba(255,222,155,0.2) 0%, rgba(255,212,128,0) 70%)`,
+              mixBlendMode: "screen",
+              pointerEvents: "none",
+            }}
+          />
+          {chair2SolidOp > 0.01 ? (
+            <Img
+              src={needMedia(mediaSrc, "chair_2.png")}
+              style={{
+                position: "absolute",
+                left: chair2X,
+                top: chair2Y,
+                width: chair2W,
+                height: chair2H,
+                opacity: chair2SolidOp,
+                filter: "drop-shadow(0 16px 20px rgba(0,0,0,0.45))",
+              }}
+            />
+          ) : null}
+          <DashedChairOutline
+            x={chair2X}
+            y={chair2Y}
+            w={chair2W}
+            h={chair2H}
+            opacity={chair2OutlineOp}
+          />
+        </div>
+      ) : null}
+
+      {/* Brief calm bridge on "And his claim was about neighborhoods." */}
+      {streetOp > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: streetOp,
+          }}
+        >
+          <Img
+            src={needMedia(mediaSrc, "street_closed.jpg")}
+            style={{ width: W, height: H, display: "block" }}
+          />
+        </div>
+      ) : null}
+
+      {/* Part 2: Six pairs of city_01..12 doors */}
+      {pairsFadeIn > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: pairsFadeIn }}>
+          <CitywidePairsLayer
+            mediaSrc={mediaSrc}
+            pairProgress={pairProgress}
+            chairProgress={chairProgress}
+            groupT={groupT}
+            leftRimProgress={[leftRim0, leftRim1]}
+            rightRimT={rightRim}
+            headerOpacity={headerOp}
+            labelsOpacity={labelsOp}
+            similarOpacity={similarOp}
+            sourceOpacity={sourceOp}
+            pairCountLabelsOpacity={pairCountLabelsOp}
+            setAsideOpacity={setAsideOp}
+            chairKeyOpacity={chairKeyOp}
+            compactForKey
+            oddsOpacity={oddsOp}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ==================================================================
+// s10 — Compare places (street), then Compare people (city_01..12 pairs)
+//       on "To learn who was most at risk"; ends on door.jpg in warm
+//       evening light with NO words.
+// ==================================================================
+const s10: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+
+  const whyPlaceCue = at("why one place"); // 4.66s
+  const comparePlaceCue = at("compare it with other places"); // 6.66s
+  const whoRiskCue = at("To learn who"); // 8.66s
+  const comparePeopleCue = at("compare the people"); // 10.88s
+  const closingCue = at("An answer to one"); // 14.28s
+
+  const toPairsT = smooth01(ramp(frame, whoRiskCue - 10, 22));
+  const toDoorT = smooth01(ramp(frame, closingCue - 4, 26));
+  const streetOp = 1 - toPairsT;
+  const pairsOp = toPairsT * (1 - toDoorT);
+
+  // Stagger pair doors and chairs on spoken words so s10 keeps meaningful motion (< 4s gaps)
+  const s10PairProgress = CITYWIDE_PAIRS.map((_, i) =>
+    ramp(frame, whoRiskCue - 2 + i * 7, 14)
+  );
+  const s10ChairProgress = CITYWIDE_PAIRS.map((_, i) =>
+    ramp(frame, comparePeopleCue - 2 + i * 7, 12)
+  );
+
+  const leftHighlight = easeInOut(ramp(frame, whyPlaceCue - 6, 24));
+  const rightHighlight = easeInOut(ramp(frame, comparePlaceCue - 8, 24));
+
+  const placeLabelOp =
+    easeOut(ramp(frame, whyPlaceCue - 8, 16)) * (1 - smooth01(ramp(frame, whoRiskCue - 18, 10)));
+  const peopleLabelOp =
+    easeOut(ramp(frame, whoRiskCue + 6, 12)) * (1 - smooth01(ramp(frame, closingCue - 8, 14)));
+  const pairSidesOp =
+    easeOut(ramp(frame, whoRiskCue + 8, 12)) * (1 - smooth01(ramp(frame, closingCue - 8, 14)));
+
+  // Evening warmth on closing door.jpg (NO words!)
+  const duskCalm = easeInOut(ramp(frame, closingCue, Math.max(24, durationInFrames - closingCue)));
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {/* Part 1: Whole street, comparing places */}
+      {streetOp > 0.01 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: streetOp }}>
+          <Img
+            src={needMedia(mediaSrc, "street_closed.jpg")}
+            style={{ width: W, height: H, display: "block" }}
+          />
+          {leftHighlight > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 920,
+                height: H,
+                background: `linear-gradient(90deg, rgba(255,216,142,${0.3 * leftHighlight * (1 - rightHighlight * 0.4)}) 0%, rgba(255,216,142,0) 100%)`,
+                mixBlendMode: "screen",
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+          {rightHighlight > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                right: 0,
+                top: 0,
+                width: 920,
+                height: H,
+                background: `linear-gradient(270deg, rgba(255,222,155,${0.32 * rightHighlight}) 0%, rgba(255,222,155,0) 100%)`,
+                mixBlendMode: "screen",
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+          <LabelPill
+            x={1135}
+            y={102}
+            text="Compare places"
+            opacity={placeLabelOp}
+            fontSize={50}
+            bg={PALETTE.scrimStrong}
+          />
+        </div>
+      ) : null}
+
+      {/* Part 2: Six pairs of city_01..12 doors ("Compare people") */}
+      {pairsOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: pairsOp }}>
+          <CitywidePairsLayer
+            mediaSrc={mediaSrc}
+            pairProgress={s10PairProgress}
+            chairProgress={s10ChairProgress}
+            headerOpacity={peopleLabelOp}
+            headerText="Compare people"
+            labelsOpacity={pairSidesOp}
+            sourceOpacity={0}
+            oddsOpacity={0}
+          />
+        </div>
+      ) : null}
+
+      {/* Part 3: Very last picture — door.jpg in warm evening light, NO words */}
+      {toDoorT > 0.01 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: toDoorT }}>
+          <Img
+            src={needMedia(mediaSrc, "door.jpg")}
+            style={{
+              width: W,
+              height: H,
+              display: "block",
+              filter: `brightness(${lerp(0.84, 0.72, duskCalm)}) saturate(${lerp(1.02, 0.94, duskCalm)})`,
+            }}
+          />
+          {/* Warm evening amber tint */}
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(180deg, rgba(40,34,62,0.22) 0%, rgba(210,126,56,0.14) 55%, rgba(28,18,12,0.34) 100%)",
+              pointerEvents: "none",
+            }}
+          />
+          {/* Warm porch lamp glowing softly in evening */}
+          <div
+            style={{
+              position: "absolute",
+              left: 1685 - 260,
+              top: 245 - 260,
+              width: 520,
+              height: 520,
+              borderRadius: "50%",
+              background:
+                "radial-gradient(circle, rgba(255,232,168,0.68) 0%, rgba(245,180,72,0.28) 28%, rgba(245,180,72,0) 70%)",
+              mixBlendMode: "screen",
+              pointerEvents: "none",
+            }}
+          />
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ==================================================================
+// s11_end_card — shared STEMhop closing card
+// ==================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

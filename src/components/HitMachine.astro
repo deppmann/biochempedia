@@ -1,0 +1,392 @@
+---
+/**
+ * HitMachine: deterministic Music Lab-style simulation of 100 parallel worlds
+ * with 200 listeners choosing among 12 songs. Shows how a small early lead of
+ * fake downloads snowballs when counts are visible, and does nothing when hidden.
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+import AnswerFirst from './AnswerFirst.astro';
+
+const uid = Math.random().toString(36).slice(2, 8);
+const songId = `htm-song-${uid}`;
+const fakeNoteId = `htm-fn-${uid}`;
+
+// Compute exact 100-world results at build time for AnswerFirst wording.
+const Q = [0.62, 0.55, 0.50, 0.46, 0.42, 0.38, 0.34, 0.30, 0.26, 0.22, 0.17, 0.12];
+function rng(s: number): () => number {
+  return () => {
+    s |= 0;
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function runWorlds(pushedSong: number, fake: number, shown: boolean): number[] {
+  const wins = new Array<number>(12).fill(0);
+  for (let w = 0; w < 100; w++) {
+    const r = rng(w * 7919 + 77);
+    const dl = new Array<number>(12).fill(0);
+    for (let p = 0; p < 200; p++) {
+      let totalW = 0;
+      const weights = new Array<number>(12);
+      for (let i = 0; i < 12; i++) {
+        const wt = shown ? dl[i] + (i === pushedSong ? fake : 0) + 2 : 1;
+        weights[i] = wt;
+        totalW += wt;
+      }
+      let u = r() * totalW;
+      let pick = 11;
+      for (let i = 0; i < 12; i++) {
+        u -= weights[i];
+        if (u <= 0) {
+          pick = i;
+          break;
+        }
+      }
+      if (r() < Q[pick]) dl[pick]++;
+    }
+    let best = 0;
+    for (let i = 1; i < 12; i++) if (dl[i] > dl[best]) best = i;
+    wins[best]++;
+  }
+  return wins;
+}
+
+const s6Base = runWorlds(-1, 0, true)[5];
+const s6Push5 = runWorlds(5, 5, true)[5];
+---
+
+<figure class="htm card" data-htm>
+  <figcaption class="htm-head">Five free downloads<span class="htm-chip">⚙ original · interactive</span></figcaption>
+
+  <AnswerFirst
+    name={`htm-${uid}`}
+    question={`Twelve songs nobody has heard. In a made-up world, 200 people each try one song and may download it. Song 6 is in the middle: left alone, it comes out on top in ${s6Base} ${s6Base === 1 ? 'world' : 'worlds'} of 100. Before the doors open you add five fake downloads to its counter. In how many worlds does it win now?`}
+    choices={[
+      {
+        text: 'About 5. Five downloads are lost among the real ones.',
+        why: "They would be lost at the end of the day. But everyone's counter starts at zero, so at the start five is a big lead, and people follow it.",
+      },
+      {
+        text: `About ${s6Push5}.`,
+        why: "Everyone's counter starts at zero, so five is a big lead at the start. More people try the song, some download it, and the lead feeds itself.",
+        ok: true,
+      },
+      {
+        text: 'About 95. Once a song leads, nothing stops it.',
+        why: 'A lead helps a lot, but people still have to like what they hear. Better songs often catch up.',
+      },
+    ]}
+  >
+    <p class="htm-order">Songs 1 to 12 are ordered by how often listeners who try a song download it (1 = most often, 12 = least often).</p>
+
+    <svg
+      class="htm-svg"
+      viewBox="0 0 340 238"
+      role="img"
+      aria-label="Bar chart of worlds won out of 100 for songs 1 to 12, comparing left alone with pushed counts"
+      data-plot
+    ></svg>
+
+    <div class="htm-controls">
+      <label class="htm-slabel" for={songId}>
+        <span>Song to push: <em data-out-song>Song 6</em></span>
+        <input
+          id={songId}
+          type="range"
+          min="1"
+          max="12"
+          step="1"
+          value="6"
+          data-in-song
+          aria-valuetext="Song 6, 38 percent download chance when tried"
+        />
+      </label>
+
+      <fieldset class="htm-fieldset" aria-describedby={fakeNoteId}>
+        <legend>Fake downloads</legend>
+        <div class="htm-radios">
+          <label class="htm-radio">
+            <input type="radio" name={`htm-fake-${uid}`} value="0" data-in-fake />
+            <span>None</span>
+          </label>
+          <label class="htm-radio">
+            <input type="radio" name={`htm-fake-${uid}`} value="5" data-in-fake checked />
+            <span>5</span>
+          </label>
+          <label class="htm-radio">
+            <input type="radio" name={`htm-fake-${uid}`} value="20" data-in-fake />
+            <span>20</span>
+          </label>
+        </div>
+        <p class="htm-note" id={fakeNoteId} data-fake-note></p>
+      </fieldset>
+
+      <label class="htm-check">
+        <input type="checkbox" data-in-shown checked />
+        <span>People can see the counts</span>
+      </label>
+    </div>
+
+    <p class="htm-status" data-status role="status"></p>
+    <p class="htm-real">In Going deeper, two researchers try false counts on real listeners.</p>
+    <p class="htm-assume">In this sketch: the songs, the listeners and the rule for copying are made up. Real listeners also have friends, taste and advertising.</p>
+  </AnswerFirst>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+  const GRID = '#e4e4ea';
+
+  const Q = [0.62, 0.55, 0.50, 0.46, 0.42, 0.38, 0.34, 0.30, 0.26, 0.22, 0.17, 0.12];
+
+  function rng(s: number): () => number {
+    return () => {
+      s |= 0;
+      s = (s + 0x6d2b79f5) | 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function runWorlds(pushedSong: number, fake: number, shown: boolean): number[] {
+    const wins = new Array<number>(12).fill(0);
+    for (let w = 0; w < 100; w++) {
+      const r = rng(w * 7919 + 77);
+      const dl = new Array<number>(12).fill(0);
+      for (let p = 0; p < 200; p++) {
+        let totalW = 0;
+        const weights = new Array<number>(12);
+        for (let i = 0; i < 12; i++) {
+          const wt = shown ? dl[i] + (i === pushedSong ? fake : 0) + 2 : 1;
+          weights[i] = wt;
+          totalW += wt;
+        }
+        let u = r() * totalW;
+        let pick = 11;
+        for (let i = 0; i < 12; i++) {
+          u -= weights[i];
+          if (u <= 0) {
+            pick = i;
+            break;
+          }
+        }
+        if (r() < Q[pick]) dl[pick]++;
+      }
+      let best = 0;
+      for (let i = 1; i < 12; i++) if (dl[i] > dl[best]) best = i;
+      wins[best]++;
+    }
+    return wins;
+  }
+
+  // Precompute all tables once at startup
+  const BASE_SHOWN = runWorlds(-1, 0, true);
+  const BASE_HIDDEN = runWorlds(-1, 0, false);
+  const PUSH_SHOWN: Record<number, number[][]> = {
+    0: Array.from({ length: 12 }, () => BASE_SHOWN),
+    5: Array.from({ length: 12 }, (_, s) => runWorlds(s, 5, true)),
+    20: Array.from({ length: 12 }, (_, s) => runWorlds(s, 20, true)),
+  };
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+
+  function svgText(parent: SVGElement, text: string, attrs: Record<string, string | number>): void {
+    const t = el('text', { 'font-size': 12.5, fill: INK, ...attrs });
+    t.textContent = text;
+    parent.appendChild(t);
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-htm]').forEach((root) => {
+    const plot = root.querySelector<SVGSVGElement>('[data-plot]');
+    const songIn = root.querySelector<HTMLInputElement>('[data-in-song]');
+    const songOut = root.querySelector<HTMLElement>('[data-out-song]');
+    const fakeIns = Array.from(root.querySelectorAll<HTMLInputElement>('[data-in-fake]'));
+    const fakeNote = root.querySelector<HTMLElement>('[data-fake-note]');
+    const shownIn = root.querySelector<HTMLInputElement>('[data-in-shown]');
+    const statusEl = root.querySelector<HTMLElement>('[data-status]');
+    if (!plot || !songIn || !songOut || fakeIns.length !== 3 || !fakeNote || !shownIn || !statusEl) return;
+
+    const X0 = 36;
+    const X1 = 328;
+    const Y0 = 46;
+    const Y1 = 186;
+    const SLOT = (X1 - X0) / 12;
+
+    const sy = (wins: number): number => Y1 - (wins / 100) * (Y1 - Y0);
+
+    function currentFake(): number {
+      const checked = fakeIns.find((r) => r.checked);
+      return checked ? Number(checked.value) : 5;
+    }
+
+    function render(): void {
+      const p = plot!;
+      const songIdx = Math.max(0, Math.min(11, Number(songIn!.value) - 1));
+      const shown = shownIn!.checked;
+      const fake = currentFake();
+      const base = shown ? BASE_SHOWN : BASE_HIDDEN;
+      const pushed = shown ? PUSH_SHOWN[fake][songIdx] : BASE_HIDDEN;
+
+      const pctChance = Math.round(Q[songIdx] * 100);
+      songOut!.textContent = `Song ${songIdx + 1}`;
+      songIn!.setAttribute('aria-valuetext', `Song ${songIdx + 1}, ${pctChance} percent download chance when tried`);
+
+      fakeIns.forEach((r) => {
+        r.disabled = !shown;
+      });
+      fakeNote!.textContent = shown ? '' : 'Disabled while counts are hidden because nobody sees them.';
+
+      p.replaceChildren();
+      p.appendChild(el('rect', { x: 0, y: 0, width: 340, height: 238, fill: '#ffffff' }));
+
+      // Legend
+      p.appendChild(el('rect', { x: 12, y: 9, width: 10, height: 10, fill: GRAY, rx: 1.5 }));
+      svgText(p, 'Left alone', { x: 26, y: 18, fill: GRAY });
+
+      p.appendChild(el('rect', { x: 104, y: 9, width: 10, height: 10, fill: ORANGE, rx: 1.5 }));
+      svgText(p, 'Chosen song', { x: 118, y: 18, fill: ORANGE, 'font-weight': 700 });
+
+      p.appendChild(el('rect', { x: 214, y: 9, width: 10, height: 10, fill: TEAL, rx: 1.5 }));
+      svgText(p, 'Other songs', { x: 228, y: 18, fill: TEAL });
+
+      svgText(p, 'Worlds won (of 100)', { x: 12, y: 38, fill: INK });
+
+      // Highlight column for selected song
+      const colX = X0 + songIdx * SLOT;
+      p.appendChild(el('rect', { x: colX + 0.5, y: Y0, width: SLOT - 1, height: Y1 - Y0, fill: '#fdf3eb', rx: 2 }));
+
+      // Grid lines & Y ticks
+      for (const tick of [0, 25, 50, 75, 100]) {
+        const yy = sy(tick);
+        if (tick > 0) {
+          p.appendChild(el('line', { x1: X0, y1: yy, x2: X1, y2: yy, stroke: GRID, 'stroke-width': 1 }));
+        }
+        svgText(p, String(tick), { x: X0 - 6, y: yy + 4.5, 'text-anchor': 'end', fill: INK });
+      }
+
+      // Bars for each song
+      for (let i = 0; i < 12; i++) {
+        const sx = X0 + i * SLOT;
+        const bVal = base[i];
+        const pVal = pushed[i];
+        const bh = Math.max(0, Y1 - sy(bVal));
+        const ph = Math.max(0, Y1 - sy(pVal));
+        const isSel = i === songIdx;
+
+        // Left alone bar (gray)
+        if (bh > 0) {
+          p.appendChild(el('rect', {
+            x: sx + 2,
+            y: sy(bVal),
+            width: 9,
+            height: bh,
+            fill: GRAY,
+            rx: 1,
+          }));
+        }
+
+        // With push bar (orange for selected song, teal for others)
+        if (ph > 0) {
+          p.appendChild(el('rect', {
+            x: sx + 12,
+            y: sy(pVal),
+            width: 9,
+            height: ph,
+            fill: isSel ? ORANGE : TEAL,
+            rx: 1,
+          }));
+        }
+
+        // Song number label
+        svgText(p, String(i + 1), {
+          x: sx + SLOT / 2,
+          y: Y1 + 17,
+          'text-anchor': 'middle',
+          fill: isSel ? ORANGE : INK,
+          'font-weight': isSel ? 700 : 400,
+        });
+      }
+
+      // Axes
+      p.appendChild(el('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, stroke: INK, 'stroke-width': 1.4 }));
+      p.appendChild(el('line', { x1: X0, y1: Y1, x2: X1, y2: Y1, stroke: INK, 'stroke-width': 1.4 }));
+
+      svgText(p, 'Song (1 = liked best, 12 = liked least)', { x: (X0 + X1) / 2, y: 226, 'text-anchor': 'middle', fill: INK });
+
+      // Status sentence
+      const bSel = base[songIdx];
+      const pSel = pushed[songIdx];
+      const gain = pSel - bSel;
+
+      if (!shown) {
+        const s1Wins = BASE_HIDDEN[0];
+        statusEl!.textContent = `Nobody sees the counter, so the fake downloads change nothing. Song 1 wins most often (${s1Wins} of 100), but still in fewer than half the worlds: luck also decides who tries which song.`;
+        p.setAttribute(
+          'aria-label',
+          `Bar chart of worlds won out of 100 with counts hidden. Fake downloads have no effect. Song 1 wins ${s1Wins} worlds and Song ${songIdx + 1} wins ${bSel} worlds.`
+        );
+      } else if (fake === 0) {
+        statusEl!.textContent = `Song ${songIdx + 1} with no fake downloads wins ${bSel} of 100 worlds. The 12 bars add to 100 worlds.`;
+        p.setAttribute(
+          'aria-label',
+          `Bar chart of worlds won out of 100 with counts shown and no push. Song ${songIdx + 1} wins ${bSel} worlds. Total across all 12 songs is 100.`
+        );
+      } else {
+        let msg = `Song ${songIdx + 1} with ${fake} fake downloads: wins ${pSel} of 100 worlds, left alone ${bSel} (${gain >= 0 ? '+' : ''}${gain}).`;
+        if (songIdx >= 9 && gain <= 10) {
+          msg += ` A push of ${fake} does little for a song that few people download once they hear it.`;
+        }
+        statusEl!.textContent = msg;
+        p.setAttribute(
+          'aria-label',
+          `Bar chart of worlds won out of 100 with counts shown and ${fake} fake downloads on Song ${songIdx + 1}. Song ${songIdx + 1} goes from ${bSel} to ${pSel} worlds. The 12 pushed bars add to 100.`
+        );
+      }
+    }
+
+    songIn.addEventListener('input', render);
+    fakeIns.forEach((r) => r.addEventListener('change', render));
+    shownIn.addEventListener('change', render);
+    render();
+  });
+</script>
+
+<style is:global>
+  .htm { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .htm-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
+  .htm-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .htm-order { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.4; }
+  .htm-svg { display: block; width: 100%; max-width: 520px; margin: 0 auto; height: auto; background: #ffffff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .htm-controls { display: flex; flex-direction: column; gap: var(--ddp-space-2); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+  .htm-slabel { display: flex; flex-direction: column; gap: 0.25rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
+  .htm-slabel em { font-style: normal; font-weight: 700; color: var(--ddp-color-accent); font-family: var(--ddp-font-mono); }
+  .htm-slabel input { width: 100%; min-height: 36px; accent-color: var(--ddp-color-accent); }
+  .htm-slabel input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .htm-fieldset { border: 1px solid var(--ddp-color-line); border-radius: 8px; padding: var(--ddp-space-2) var(--ddp-space-3); margin: 0; }
+  .htm-fieldset legend { font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); padding: 0 0.35rem; }
+  .htm-radios { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+  .htm-radio { display: flex; align-items: center; gap: 0.45rem; min-height: 44px; padding: 0.3rem 0.75rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; background: var(--ddp-color-surface); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); cursor: pointer; }
+  .htm-radio:has(input:checked) { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); font-weight: 600; }
+  .htm-radio:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+  .htm-radio input { width: 1.1rem; height: 1.1rem; accent-color: var(--ddp-color-accent); }
+  .htm-radio input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .htm-note { margin: 0.35rem 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.35; }
+  .htm-note:empty { display: none; }
+  .htm-check { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0.35rem 0.7rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; background: var(--ddp-color-surface); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); cursor: pointer; }
+  .htm-check input { width: 1.15rem; height: 1.15rem; accent-color: var(--ddp-color-accent); }
+  .htm-check input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .htm-status { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.5; }
+  .htm-real { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.45; }
+  .htm-assume { margin: var(--ddp-space-1) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+</style>

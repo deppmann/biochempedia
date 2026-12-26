@@ -1,0 +1,1163 @@
+// ===== world.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { FONT, clamp, easeInOutCubic, lerp, progress, useScene } from "../../engine/src";
+
+export const INK = "#22160c";
+export const IVORY = "#f6eeda";
+export const BOARD_YELLOW = "#ffe27a";
+export const BOARD_BLUE = "#b4dbff";
+export const FLOOR_YELLOW = "#5e3c00";
+export const FLOOR_BLUE = "#10346c";
+
+export type Cam = { cx: number; cy: number; s: number };
+export const FULL: Cam = { cx: 960, cy: 540, s: 1.06 };
+
+// At least 1.06 and always inside the plate, so that no rough paper edge is seen.
+export const clampCam = ({ cx, cy, s }: Cam): Cam => {
+  const k = Math.max(1.06, s);
+  return { s: k, cx: clamp(cx, 48 + 960 / k, 1872 - 960 / k), cy: clamp(cy, 27 + 540 / k, 1053 - 540 / k) };
+};
+export const camPath = (frame: number, keys: [number, Cam][]): Cam => {
+  let cam = clampCam(keys[0][1]);
+  for (let i = 1; i < keys.length; i++) {
+    const [f0] = keys[i - 1];
+    const [f1, to] = keys[i];
+    if (frame <= f0) break;
+    const t = easeInOutCubic(progress(frame, f0, Math.max(1, f1 - f0)));
+    const a = clampCam(keys[i - 1][1]);
+    const b = clampCam(to);
+    cam = { cx: lerp(a.cx, b.cx, t), cy: lerp(a.cy, b.cy, t), s: lerp(a.s, b.s, t) };
+  }
+  return clampCam(cam);
+};
+export const toScreen = (c: Cam, x: number, y: number): [number, number] => [960 + (x - c.cx) * c.s, 540 + (y - c.cy) * c.s];
+
+export const Stage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#2a1c10", overflow: "hidden" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+export const Layer: React.FC<{ opacity?: number; clip?: string; children?: React.ReactNode }> = ({ opacity = 1, clip, children }) =>
+  opacity <= 0.002 ? null : (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity: clamp(opacity), clipPath: clip }}>
+      {children}
+    </div>
+  );
+
+export const World: React.FC<{ cam: Cam; children?: React.ReactNode }> = ({ cam, children }) => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      transformOrigin: "0 0",
+      transform: `translate(${960 - cam.cx * cam.s}px, ${540 - cam.cy * cam.s}px) scale(${cam.s})`,
+    }}
+  >
+    {children}
+  </div>
+);
+
+export const Pic: React.FC<{ file: string; x?: number; y?: number; w?: number; h?: number; opacity?: number }> = ({
+  file,
+  x = 0,
+  y = 0,
+  w = 1920,
+  h = 1080,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.002) return null;
+  return <Img src={mediaSrc(file) as string} style={{ position: "absolute", left: x, top: y, width: w, height: h, opacity, maxWidth: "none" }} />;
+};
+
+export const Svg: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <svg data-background="true" width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+    {children}
+  </svg>
+);
+
+export type ChairKind = "plain" | "yellow" | "blue";
+export const chairH = (w: number) => (w * 308) / 196;
+
+/** A chair standing with its feet at (x, bottom). `behind` = y of the table edge that hides its lower part. */
+export const Chair: React.FC<{
+  kind: ChairKind;
+  x: number;
+  bottom: number;
+  w: number;
+  opacity?: number;
+  counted?: string;
+  behind?: (x: number) => number;
+}> = ({ kind, x, bottom, w, opacity = 1, counted, behind }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.002) return null;
+  const h = chairH(w);
+  const top = bottom - h;
+  const left = x - w / 2;
+  const clip = behind ? `polygon(0px 0px, ${w}px 0px, ${w}px ${behind(left + w) - top}px, 0px ${behind(left) - top}px)` : undefined;
+  return (
+    <div data-background="true" data-counted={counted} style={{ position: "absolute", left, top, width: w, height: h, opacity: clamp(opacity) }}>
+      {behind ? null : (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: -w * 0.08,
+            top: h - w * 0.13,
+            width: w * 1.16,
+            height: w * 0.24,
+            background: "radial-gradient(ellipse at center, rgba(70,38,8,0.55) 0%, rgba(70,38,8,0.3) 45%, rgba(70,38,8,0) 72%)",
+          }}
+        />
+      )}
+      <Img src={mediaSrc(`chair_${kind}.png`) as string} style={{ position: "absolute", left: 0, top: 0, width: w, height: h, clipPath: clip }} />
+    </div>
+  );
+};
+
+export const Label: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  color?: string;
+  opacity?: number;
+  fixed?: string;
+  /** A soft pale wash under dark words, for floor where painted plank lines would run through the letters. */
+  wash?: boolean;
+  children: React.ReactNode;
+}> = ({ x, y, size = 46, color = INK, opacity = 1, fixed, wash = false, children }) =>
+  opacity <= 0.002 ? null : (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translate(-50%, -50%)",
+        fontFamily: FONT.family,
+        fontSize: size,
+        fontWeight: 700,
+        lineHeight: 1.15,
+        color,
+        opacity: clamp(opacity),
+        whiteSpace: "nowrap",
+        textAlign: "center",
+        ...(wash
+          ? {
+              padding: "0 40px",
+              background: "linear-gradient(90deg, rgba(252,236,200,0) 0px, rgba(252,236,200,0.94) 40px, rgba(252,236,200,0.94) calc(100% - 40px), rgba(252,236,200,0) 100%)",
+              borderRadius: 24,
+            }
+          : null),
+      }}
+    >
+      {children}
+    </div>
+  );
+
+export const Leader: React.FC<{ from: [number, number]; to: [number, number]; color?: string; opacity?: number }> = ({
+  from,
+  to,
+  color = IVORY,
+  opacity = 1,
+}) =>
+  opacity <= 0.002 ? null : (
+    <Svg>
+      <g opacity={opacity}>
+        <line x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} stroke={color} strokeWidth={3} />
+        <circle cx={to[0]} cy={to[1]} r={7} fill={color} />
+      </g>
+    </Svg>
+  );
+
+/** A stroke that is drawn from its start as p goes 0..1. */
+export const Stroke: React.FC<{ d: string; p: number; color: string; width: number; opacity?: number }> = ({ d, p, color, width, opacity = 1 }) =>
+  p <= 0.001 || opacity <= 0.002 ? null : (
+    <path
+      d={d}
+      fill="none"
+      stroke={color}
+      strokeWidth={width}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      opacity={opacity}
+      pathLength={1}
+      strokeDasharray="1 2"
+      strokeDashoffset={1 - clamp(p)}
+    />
+  );
+
+/** Paint light: the room outside the lit ellipse is a little darker, the lit part is brightened by `warm`. */
+/** `dim={false}` only brightens: used wherever people are in the picture, so no face is darkened. */
+export const Light: React.FC<{ cx: number; cy: number; rx: number; ry: number; amount: number; dim?: boolean; warm?: number }> = ({
+  cx,
+  cy,
+  rx,
+  ry,
+  amount,
+  dim = true,
+  warm = 1,
+}) =>
+  amount <= 0.002 ? null : (
+    <>
+      {dim ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            mixBlendMode: "multiply",
+            opacity: amount,
+            background: `radial-gradient(ellipse ${Math.max(1, rx)}px ${Math.max(1, ry)}px at ${cx}px ${cy}px, rgb(255,255,255) 0%, rgb(255,255,255) 62%, rgb(196,186,174) 100%)`,
+          }}
+        />
+      ) : null}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          mixBlendMode: "soft-light",
+          opacity: amount * warm,
+          background: `radial-gradient(ellipse ${Math.max(1, rx)}px ${Math.max(1, ry)}px at ${cx}px ${cy}px, rgba(255,246,200,1) 0%, rgba(255,240,180,0.85) 55%, rgba(255,240,180,0) 100%)`,
+        }}
+      />
+    </>
+  );
+
+/** An empty speech bubble at (x, y) whose tail points back to the mouth; `tip` sets where the tail ends. */
+export const Bubble: React.FC<{ x: number; y: number; mouth: [number, number]; p: number; tip?: [number, number] }> = ({ x, y, mouth, p, tip: end }) => {
+  if (p <= 0.002) return null;
+  const rx = 58;
+  const ry = 40;
+  const a = Math.atan2((mouth[1] - y) / ry, (mouth[0] - x) / rx);
+  const at = (t: number): [number, number] => [x + rx * Math.cos(t), y + ry * Math.sin(t)];
+  const tip: [number, number] = end ?? [x + (rx + 30) * Math.cos(a), y + (ry + 28) * Math.sin(a)];
+  const p0 = at(a + 0.28);
+  const p1 = at(a - 0.28);
+  return (
+    <g opacity={clamp(p)} transform={`translate(${x} ${y}) scale(${0.7 + 0.3 * clamp(p)}) translate(${-x} ${-y})`}>
+      <path
+        d={`M ${p0[0]} ${p0[1]} A ${rx} ${ry} 0 1 1 ${p1[0]} ${p1[1]} L ${tip[0]} ${tip[1]} Z`}
+        fill="#fffaf0"
+        stroke={INK}
+        strokeWidth={4}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+/** A chalk question mark, drawn stroke by stroke. */
+export const ChalkQ: React.FC<{ x: number; y: number; h: number; p: number; opacity?: number }> = ({ x, y, h, p, opacity = 1 }) =>
+  p <= 0.001 || opacity <= 0.002 ? null : (
+    <g transform={`translate(${x} ${y}) scale(${h / 180})`} opacity={opacity}>
+      <Stroke d="M -42 -46 C -44 -100 50 -102 50 -50 C 50 -12 2 -14 2 36" p={p / 0.82} color={IVORY} width={22} />
+      {p > 0.82 ? <circle cx={2} cy={76} r={14 * clamp((p - 0.82) / 0.18)} fill={IVORY} /> : null}
+    </g>
+  );
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BOARD_BLUE,
+  BOARD_YELLOW,
+  Bubble,
+  ChalkQ,
+  Chair,
+  FLOOR_BLUE,
+  FLOOR_YELLOW,
+  FULL,
+  INK,
+  IVORY,
+  Label,
+  Layer,
+  Leader,
+  Light,
+  Pic,
+  Stage,
+  Stroke,
+  Svg,
+  World,
+  camPath,
+  chairH,
+  toScreen,
+  type Cam,
+} from "./world";
+
+const ease = (frame: number, start: number, dur: number) => easeInOutCubic(progress(frame, start, dur));
+
+// ---------------------------------------------------------------- the eighteen chairs
+type Spot = { x: number; y: number; behind?: boolean };
+const GW = 118;
+const TW = 107;
+// 0..6 yellow (sat at Table 1), 7..17 blue (sat at Tables 2 and 3), each listed left to right.
+const GROUP: Spot[] = [
+  ...[0, 1, 2, 3, 4, 5, 6].map((i) => ({ x: 255 + i * 62.5, y: i % 2 ? 830 : 925 })),
+  ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => ({ x: 1010 + i * 62.5, y: i % 2 ? 830 : 925 })),
+];
+const SEATS: Spot[] = [
+  { x: 190, y: 865 },
+  { x: 250, y: 648, behind: true },
+  { x: 305, y: 865 },
+  { x: 375, y: 648, behind: true },
+  { x: 420, y: 865 },
+  { x: 500, y: 648, behind: true },
+  { x: 535, y: 865 },
+  ...[0, 1, 2, 3, 4].map((i) => ({ x: 845 + i * 110, y: 790 })),
+  ...[0, 1, 2, 3, 4].map((i) => ({ x: 790 + i * 110, y: 885 })),
+  { x: 1500, y: 905 },
+];
+const TOP_EDGE = (x: number) => 603 - (x - 162) * 0.0793;
+const EMPTY = { x: 655, y: 865 };
+const RINGED = 14; // one blue chair in the front row of the middle table
+
+type Chairs = { appear: number[]; turned: boolean[]; move: number[] };
+const chairsFinal = (moved: boolean): Chairs => ({
+  appear: GROUP.map(() => 1),
+  turned: GROUP.map(() => true),
+  move: GROUP.map(() => (moved ? 1 : 0)),
+});
+
+const ChairSet: React.FC<{ c: Chairs }> = ({ c }) => {
+  const items: { y: number; el: React.ReactNode }[] = [];
+  GROUP.forEach((g, i) => {
+    const yellow = i < 7;
+    const colour = yellow ? "yellow" : "blue";
+    const p = c.move[i];
+    items.push({
+      y: g.y,
+      el: (
+        <Chair
+          key={`g${i}`}
+          kind={c.turned[i] ? colour : "plain"}
+          x={g.x}
+          bottom={g.y}
+          w={GW}
+          opacity={c.appear[i] * (1 - p)}
+          counted={p > 0.5 ? undefined : c.turned[i] ? `f_${colour} top_${colour}-rest` : `f_${colour}-rest`}
+        />
+      ),
+    });
+    const s = SEATS[i];
+    items.push({
+      y: s.y,
+      el: (
+        <Chair
+          key={`t${i}`}
+          kind={colour}
+          x={s.x}
+          bottom={s.y}
+          w={TW}
+          opacity={p}
+          behind={s.behind ? TOP_EDGE : undefined}
+          counted={p > 0.5 ? (yellow ? "top_yellow" : "top_blue-rest") : undefined}
+        />
+      ),
+    });
+  });
+  return <>{items.sort((a, b) => a.y - b.y).map((it) => it.el)}</>;
+};
+
+// Traced from chair_blue.png (196 x 308): outer silhouette, the top rail's lower edge, the seat's two edges.
+const CHAIR_OUTLINE = [
+  "M 23 6 Q 32 1 41 6 L 41 12 Q 98 2 155 12 L 155 6 Q 164 1 173 6 L 167 143 L 192 162 L 192 173 L 184 177 L 184 302 L 169 302 L 165 296 L 165 245 L 157 245 L 157 267 L 144 267 L 143 245 L 53 245 L 53 267 L 39 267 L 38 245 L 31 245 L 31 296 L 28 302 L 13 302 L 13 177 L 4 173 L 4 162 L 28 143 Z",
+  "M 41 46 Q 98 40 155 46",
+  "M 28 143 L 167 143",
+  "M 13 177 L 184 177",
+].map((d) => d.replace(/[\d.]+/g, (n) => ((Number(n) * TW) / 196).toFixed(1)));
+
+const EmptyPlace: React.FC<{ opacity: number }> = ({ opacity }) =>
+  opacity <= 0.002 ? null : (
+    <Svg>
+      <g opacity={opacity} transform={`translate(${EMPTY.x - TW / 2} ${EMPTY.y - chairH(TW)})`} fill="none" strokeLinejoin="round">
+        {CHAIR_OUTLINE.map((d) => (
+          <path key={d} d={d} stroke={INK} strokeWidth={6.5} strokeDasharray="12.5 5.5" strokeDashoffset={1} />
+        ))}
+        {CHAIR_OUTLINE.map((d) => (
+          <path key={d} d={d} stroke={BOARD_BLUE} strokeWidth={4} strokeDasharray="10.5 7.5" />
+        ))}
+      </g>
+    </Svg>
+  );
+/** How far above its feet the "?" stands, inside the outline's back. */
+const Q_UP = 117;
+const Q_SIZE = 62;
+
+const TABLE_TOPS = [
+  "M 162 597 L 515 569 L 615 604 L 232 655 Z",
+  "M 788 548 L 1045 523 L 1170 547 L 897 585 Z",
+  "M 1241 616 L 1420 583 L 1742 634 L 1590 690 Z",
+];
+
+/** Lines of writing on the two pages of an open book; p 0..1 runs down the left page, then the right. */
+const Writing: React.FC<{ x: number; y: number; w: number; p: number; width?: number }> = ({ x, y, w, p, width = 2 }) => {
+  const h = (w * 192) / 326;
+  return (
+    <>
+      {Array.from({ length: 10 }, (_, i) => {
+        const left = i < 5;
+        const row = i % 5;
+        const x0 = x + w * (left ? 0.13 : 0.56) + row * (left ? -1 : 1) * w * 0.008;
+        const y0 = y + h * (0.2 + row * 0.125);
+        const q = clamp(p * 10 - i);
+        return <Stroke key={i} d={`M ${x0} ${y0} q ${w * 0.08} ${-h * 0.025} ${w * 0.16} 0 t ${w * 0.15} ${h * 0.01}`} p={q} color="#3a2412" width={width} />;
+      })}
+    </>
+  );
+};
+
+type Books = { pile: number; mid: number; right: number; top: number; midP: number; rightP: number; topP: number };
+const NO_BOOKS: Books = { pile: 0, mid: 0, right: 0, top: 0, midP: 0, rightP: 0, topP: 0 };
+const ALL_BOOKS: Books = { pile: 1, mid: 1, right: 1, top: 1, midP: 1, rightP: 1, topP: 1 };
+const BookSet: React.FC<{ b: Books }> = ({ b }) => {
+  const list = [
+    { key: "mid", op: b.mid, p: b.midP, cx: 975, bottom: 592, w: 156 },
+    { key: "right", op: b.right, p: b.rightP, cx: 1490, bottom: 664, w: 164 },
+    { key: "top", op: b.top, p: b.topP, cx: 440, bottom: 646, w: 132 },
+  ];
+  return (
+    <>
+      <Pic file="books_done.png" x={252} y={645 - 92 + (1 - b.pile) * -24} w={121} h={92} opacity={b.pile} />
+      {list.map((k) => {
+        const h = (k.w * 192) / 326;
+        return (
+          <Layer key={k.key} opacity={k.op}>
+            <Pic file="book_open.png" x={k.cx - k.w / 2} y={k.bottom - h - (1 - k.op) * 24} w={k.w} h={h} />
+            <Svg>
+              <Writing x={k.cx - k.w / 2} y={k.bottom - h} w={k.w} p={k.p} />
+            </Svg>
+          </Layer>
+        );
+      })}
+    </>
+  );
+};
+
+/** A spotlight ellipse inside a painted room. */
+type Spotlight = { cx: number; cy: number; rx: number; ry: number };
+const AT_ALL: Spotlight = { cx: 960, cy: 540, rx: 2100, ry: 1500 };
+const mixSpot = (a: Spotlight, b: Spotlight, t: number): Spotlight => ({
+  cx: lerp(a.cx, b.cx, t),
+  cy: lerp(a.cy, b.cy, t),
+  rx: lerp(a.rx, b.rx, t),
+  ry: lerp(a.ry, b.ry, t),
+});
+
+/** The first-grade room with the chairs. */
+const Room1: React.FC<{
+  cam: Cam;
+  chairs?: Chairs;
+  empty?: number;
+  q?: number;
+  qOp?: number;
+  outlines?: number[];
+  outlineOp?: number;
+  threeQ?: number[];
+  threeQOp?: number;
+  books?: Books;
+  booksOp?: number;
+  ringChair?: number;
+  ringPlace?: number;
+  light?: Spotlight & { amount: number; warm?: number };
+}> = ({
+  cam,
+  chairs,
+  empty = 0,
+  q = 0,
+  qOp = 1,
+  outlines = [0, 0, 0],
+  outlineOp = 1,
+  threeQ = [0, 0, 0],
+  threeQOp = 1,
+  books = NO_BOOKS,
+  booksOp = 1,
+  ringChair = 0,
+  ringPlace = 0,
+  light,
+}) => {
+  const s = SEATS[RINGED];
+  return (
+    <World cam={cam}>
+      <Pic file="room_1.jpg" />
+      <Svg>
+        <ChalkQ x={390} y={372} h={170} p={q} opacity={qOp} />
+        {[755, 845, 935].map((x, i) => (
+          <ChalkQ key={x} x={x} y={300} h={120} p={threeQ[i]} opacity={threeQOp} />
+        ))}
+        {TABLE_TOPS.map((d, i) => (
+          <Stroke key={d} d={d} p={outlines[i]} color="#fffdf2" width={9} opacity={outlineOp} />
+        ))}
+      </Svg>
+      <EmptyPlace opacity={empty} />
+      {chairs ? <ChairSet c={chairs} /> : null}
+      <Layer opacity={booksOp}>
+        <BookSet b={books} />
+      </Layer>
+      <Svg>
+        {ringChair > 0 ? (
+          <g opacity={ringChair}>
+            <ellipse cx={s.x} cy={s.y - chairH(TW) / 2} rx={60} ry={100} fill="none" stroke={FLOOR_BLUE} strokeWidth={15} />
+            <ellipse cx={s.x} cy={s.y - chairH(TW) / 2} rx={60} ry={100} fill="none" stroke={BOARD_BLUE} strokeWidth={8} />
+          </g>
+        ) : null}
+        {ringPlace > 0 ? (
+          <g opacity={ringPlace}>
+            <ellipse cx={EMPTY.x} cy={EMPTY.y - chairH(TW) / 2} rx={68} ry={104} fill="none" stroke={INK} strokeWidth={18} />
+            <ellipse cx={EMPTY.x} cy={EMPTY.y - chairH(TW) / 2} rx={68} ry={104} fill="none" stroke="#fff6d8" strokeWidth={10} />
+          </g>
+        ) : null}
+      </Svg>
+      {light ? <Light {...light} /> : null}
+    </World>
+  );
+};
+
+/** A theory's name and its question, written large on the blackboard. */
+const TheoryName: React.FC<{ x: number; y: number; name: string; ask: string[]; nameOp: number; askOp: number }> = ({ x, y, name, ask, nameOp, askOp }) => (
+  <>
+    <Label x={x} y={y} size={60} color={IVORY} opacity={nameOp}>
+      {name}
+    </Label>
+    <Label x={x} y={y + (ask.length > 1 ? 100 : 86)} size={48} color={IVORY} opacity={askOp}>
+      {ask.map((a) => (
+        <span key={a} style={{ display: "block" }}>
+          {a}
+        </span>
+      ))}
+    </Label>
+  </>
+);
+
+const Count: React.FC<{ name: string; value: number; total: number }> = ({ name, value, total }) => (
+  <span data-counter={name} data-total={total}>
+    {value}
+  </span>
+);
+
+const assertCount = (name: string, value: number, drawn: number) => {
+  if (value !== drawn) throw new Error(`${name}: counter ${value} but ${drawn} chairs drawn`);
+};
+
+/** The two labels under the waiting group. */
+const GroupLabels: React.FC<{ cam: Cam; y: number; b: number; opacity: number }> = ({ cam, y, b, opacity }) => {
+  const [lx, ly] = toScreen(cam, 442, 968);
+  const [rx] = toScreen(cam, 1322, 968);
+  return (
+    <>
+      {y > 0 ? (
+        <Label x={lx} y={ly} color={FLOOR_YELLOW} opacity={opacity} wash>
+          <Count name="f_yellow" value={y} total={7} />
+          <span data-fixed-number="table name"> from Table 1</span>
+        </Label>
+      ) : null}
+      {b > 0 ? (
+        <Label x={rx} y={ly} color={FLOOR_BLUE} opacity={opacity} wash>
+          <Count name="f_blue" value={b} total={11} />
+          <span data-fixed-number="table names"> from Tables 2 and 3</span>
+        </Label>
+      ) : null}
+    </>
+  );
+};
+
+// ---------------------------------------------------------------- s01
+const S01_END: Cam = { cx: 900, cy: 560, s: 1.12 };
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+  const fKids = at("children permanent", { offsetSec: -0.3 });
+  const fWho = at("who sits");
+  const fLong = at("How long");
+  const cam = camPath(frame, [
+    [0, { cx: 860, cy: 800, s: 2.3 }],
+    [fKids + 18, { cx: 930, cy: 775, s: 2.05 }],
+    [fWho + 30, FULL],
+    [fLong, FULL],
+    [fLong + 66, S01_END],
+  ]);
+  const kids = ease(frame, fKids, 16);
+  const later = ease(frame, fLong, 22);
+  const sweep = ease(frame, fLong + 6, 54);
+  return (
+    <Stage>
+      <World cam={cam}>
+        <Pic file="room_k.jpg" />
+        <Pic file="room_k_class.jpg" opacity={kids} />
+        <Light cx={lerp(1650, 620, sweep)} cy={690} rx={620} ry={520} amount={later * 0.8} dim={false} />
+      </World>
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------- s02
+const TableLabels: React.FC<{ cam: Cam; op: number[] }> = ({ cam, op }) => {
+  const spots: [number, number, string, string][] = [
+    [285, 418, "Table 1", BOARD_YELLOW],
+    [868, 508, "Table 2", FLOOR_BLUE],
+    [1560, 952, "Table 3", FLOOR_BLUE],
+  ];
+  return (
+    <>
+      {spots.map(([x, y, text, color], i) => {
+        const [sx, sy] = toScreen(cam, x, y);
+        // fades out as the camera carries it to an edge, never in one frame
+        const inside = clamp((sx - 190) / 80) * clamp((1730 - sx) / 80) * clamp((sy - 90) / 50) * clamp((1000 - sy) / 20);
+        return (
+          <Label key={text} x={sx} y={sy} color={color} opacity={inside * op[i]} fixed="table name" wash={text === "Table 3"}>
+            {text}
+          </Label>
+        );
+      })}
+    </>
+  );
+};
+
+const ClassEnd: React.FC<{ lop: number }> = ({ lop }) => (
+  <>
+    <World cam={FULL}>
+      <Pic file="room_k_class.jpg" />
+    </World>
+    <TableLabels cam={FULL} op={[lop, lop, lop]} />
+  </>
+);
+
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const fPlace = at("St. Louis");
+  const fGrad = at("graduate student");
+  const fSat = at("sat in it");
+  const fWrote = at("wrote down");
+  const fTold = at("teacher told", { offsetSec: -0.3 });
+  const fOne = at("held her", { offsetSec: -0.45 });
+  const fFast = at("fast learners");
+  const fNo = at("but no test");
+  const table1: Cam = { cx: 612, cy: 610, s: 1.7 };
+  const others: Cam = { cx: 1300, cy: 620, s: 1.65 };
+  const cam = camPath(frame, [
+    [0, { cx: 640, cy: 360, s: 1.95 }],
+    [fGrad - 8, FULL],
+    [fGrad + 6, FULL],
+    [fSat - 2, { cx: 330, cy: 840, s: 2.2 }],
+    [fSat + 8, { cx: 330, cy: 840, s: 2.2 }],
+    [fWrote + 4, { cx: 250, cy: 840, s: 2.8 }],
+    [fTold - 16, { cx: 250, cy: 840, s: 2.8 }],
+    [fTold + 8, FULL],
+    [fOne - 4, FULL],
+    [fFast, table1],
+    [fNo - 4, table1],
+    [fNo + 30, others],
+    [fNo + 38, others],
+    [fNo + 68, FULL],
+  ]);
+  const chair = fadeIn(frame, fGrad, 14) * fadeOut(frame, fTold - 10, 12);
+  const book = fadeIn(frame, fSat, 12) * fadeOut(frame, fTold - 10, 12);
+  const lines = progress(frame, fWrote, 45);
+  const kids = ease(frame, fTold, 16);
+  const placeOp = fadeIn(frame, fPlace, 10) * fadeOut(frame, fGrad - 12, 10);
+  return (
+    <Stage>
+      <World cam={cam}>
+        <Pic file="room_k.jpg" />
+        <Pic file="room_k_class.jpg" opacity={kids} />
+        <Chair kind="plain" x={230} bottom={1035} w={210} opacity={chair} />
+        <Layer opacity={book}>
+          <Pic file="book_open.png" x={145} y={790 - (1 - book) * 30} w={170} h={100} />
+          <Svg>
+            <Writing x={145} y={790} w={170} p={lines} width={2} />
+          </Svg>
+        </Layer>
+      </World>
+      <Label x={520} y={300} size={60} color={IVORY} opacity={placeOp} fixed="place and year, spoken">
+        St. Louis, 1967
+      </Label>
+      <TableLabels cam={cam} op={[fadeIn(frame, fOne, 10), fadeIn(frame, fNo + 8, 10), fadeIn(frame, fNo + 28, 10)]} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s03, s04
+const NEW_TOP: [number, number] = [392, 205];
+const WaitingRoom: React.FC<{ lop?: number }> = ({ lop = 1 }) => (
+  <>
+    <Room1 cam={FULL} chairs={chairsFinal(false)} q={1} />
+    <GroupLabels cam={FULL} y={7} b={11} opacity={lop} />
+    <Label x={NEW_TOP[0]} y={NEW_TOP[1]} size={54} color={IVORY} opacity={lop}>
+      New top table
+    </Label>
+  </>
+);
+
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const fWent = at("went on", { offsetSec: -0.55 });
+  const fSeven = at("Seven of");
+  const fEleven = at("Eleven had");
+  const fAsk = at("seat at", { offsetSec: -0.25 });
+  const fTop = at("new top", { offsetSec: -0.1 });
+  const t = ease(frame, 0, 20);
+  const appear = GROUP.map((_, i) => fadeIn(frame, fWent + i * 4, 9));
+  const turnedAt = (i: number) => (i < 7 ? fSeven + i * 8 : fEleven + (i - 7) * 5);
+  const turned = GROUP.map((_, i) => frame >= turnedAt(i));
+  const ny = turned.slice(0, 7).filter(Boolean).length;
+  const nb = turned.slice(7).filter(Boolean).length;
+  assertCount("yellow", ny, GROUP.filter((_, i) => i < 7 && turned[i] && appear[i] >= 0.5).length);
+  assertCount("blue", nb, GROUP.filter((_, i) => i >= 7 && turned[i] && appear[i] >= 0.5).length);
+  return (
+    <Stage>
+      {t < 1 ? <ClassEnd lop={fadeOut(frame, 0, 10)} /> : null}
+      <Layer opacity={t}>
+        <Room1 cam={FULL} chairs={{ appear, turned, move: GROUP.map(() => 0) }} q={progress(frame, fAsk, 36)} />
+      </Layer>
+      <GroupLabels cam={FULL} y={ny} b={nb} opacity={1} />
+      <Label x={NEW_TOP[0]} y={NEW_TOP[1]} size={54} color={IVORY} opacity={fadeIn(frame, fTop, 10)}>
+        New top table
+      </Label>
+    </Stage>
+  );
+};
+
+const s04_hold: React.FC = () => (
+  <Stage>
+    <WaitingRoom />
+    <CountdownRing size={72} strokeWidth={7} color={INK} trackColor="rgba(60,35,10,0.25)" />
+  </Stage>
+);
+
+// ---------------------------------------------------------------- s05 (the shot that carries the idea)
+const L77: [number, number] = [318, 390];
+const L011: [number, number] = [650, 390];
+const TopLabels: React.FC<{ n: number; nOp: number; zeroOp: number; topOp: number; placeOp?: number }> = ({ n, nOp, zeroOp, topOp, placeOp = 1 }) => (
+  <>
+    <Leader from={[L77[0], L77[1] + 34]} to={[318, 478]} color={BOARD_YELLOW} opacity={nOp} />
+    <Leader from={[L011[0], L011[1] + 34]} to={toScreen(FULL, EMPTY.x, EMPTY.y - chairH(TW) - 6)} color={BOARD_BLUE} opacity={Math.min(zeroOp, placeOp)} />
+    <Label x={NEW_TOP[0]} y={NEW_TOP[1]} size={54} color={IVORY} opacity={topOp}>
+      New top table
+    </Label>
+    {n > 0 ? (
+      <Label x={L77[0]} y={L77[1]} size={60} color={BOARD_YELLOW} opacity={nOp}>
+        <Count name="top_yellow" value={n} total={7} />
+        <span data-fixed-number="total, checked against data-total"> of 7</span>
+      </Label>
+    ) : null}
+    <Label x={L011[0]} y={L011[1]} size={60} color={BOARD_BLUE} opacity={zeroOp}>
+      <Count name="top_blue" value={0} total={11} />
+      <span data-fixed-number="total, checked against data-total"> of 11</span>
+    </Label>
+  </>
+);
+
+const S05_SHELF: Spotlight = { cx: 1185, cy: 490, rx: 280, ry: 210 };
+const S05_BOARD: Spotlight = { cx: 540, cy: 295, rx: 520, ry: 230 };
+const S05_CHAIRS: Spotlight = { cx: 960, cy: 760, rx: 540, ry: 260 };
+
+const s05: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fNone = at("None");
+  const fAll = at("All", { offsetSec: -0.05 });
+  const fSplit = at("split went", { offsetSec: -0.25 });
+  const fHow = at("Why would");
+  const fWays = at("three main", { offsetSec: -0.1 });
+  const fEach = at("each one", { offsetSec: -0.1 });
+  const fAnswer = at("the answer", { offsetSec: -0.15 });
+  const fDiff = at("different place", { offsetSec: -0.15 });
+  const moveAt = (i: number) => (i < 7 ? fAll + i * 9 : fSplit + (i - 7) * 6);
+  const move = GROUP.map((_, i) => progress(frame, moveAt(i), 10));
+  const n = move.slice(0, 7).filter((p) => p > 0.5).length;
+  assertCount("top_yellow", n, SEATS.filter((_, i) => i < 7 && move[i] > 0.5).length);
+  const none = fadeIn(frame, fNone + 3, 10);
+  // the empty place is drawn only once the seventh yellow chair is seated
+  const place = fadeIn(frame, moveAt(6) + 11, 10);
+  // As the narrator says each theory looks in a different place, light moves: bookshelf, blackboard, chairs, then opens for s06.
+  let spot: Spotlight = S05_SHELF;
+  spot = mixSpot(spot, S05_BOARD, ease(frame, fAnswer, 14));
+  spot = mixSpot(spot, S05_CHAIRS, ease(frame, fDiff, 14));
+  const open = ease(frame, durationInFrames - 23, 20);
+  spot = mixSpot(spot, AT_ALL, open);
+  const lightAmt = ease(frame, fEach, 12) * (1 - open) * 0.85;
+  return (
+    <Stage>
+      <Room1
+        cam={FULL}
+        chairs={{ appear: GROUP.map(() => 1), turned: GROUP.map(() => true), move }}
+        empty={place}
+        q={1}
+        qOp={fadeOut(frame, 0, 12)}
+        outlines={[0, 1, 2].map((i) => ease(frame, fHow + i * 16, 18))}
+        threeQ={[0, 1, 2].map((i) => progress(frame, fWays + i * 14, 14))}
+        light={{ ...spot, amount: lightAmt, warm: 0.7 }}
+      />
+      <GroupLabels cam={FULL} y={7} b={11} opacity={fadeOut(frame, 0, 10)} />
+      <TopLabels n={n} nOp={fadeIn(frame, fAll + 5, 6)} zeroOp={none} topOp={1} placeOp={place} />
+    </Stage>
+  );
+};
+
+const SplitEnd: React.FC<{ lop: number; marks: number }> = ({ lop, marks }) => (
+  <>
+    <Room1 cam={FULL} chairs={chairsFinal(true)} empty={1} outlines={[1, 1, 1]} outlineOp={marks} threeQ={[1, 1, 1]} threeQOp={marks} />
+    <TopLabels n={7} nOp={lop} zeroOp={lop} topOp={lop} />
+  </>
+);
+
+// ---------------------------------------------------------------- s06
+const S06_END: Cam = { cx: 940, cy: 560, s: 1.1 };
+const FUNC: [number, number] = [520, 225];
+const FunctionEnd: React.FC<{ lop: number; booksOp: number; ringPlace?: number; cam?: Cam }> = ({ lop, booksOp, ringPlace = 0, cam = S06_END }) => {
+  const [qx, qy] = toScreen(cam, EMPTY.x, EMPTY.y - Q_UP);
+  return (
+    <>
+      <Room1 cam={cam} chairs={chairsFinal(true)} empty={1} books={ALL_BOOKS} booksOp={booksOp} ringChair={booksOp} ringPlace={ringPlace} />
+      <TheoryName x={FUNC[0]} y={FUNC[1]} name="Functionalism" ask={["What job does it do?"]} nameOp={lop} askOp={lop} />
+      <Label x={qx} y={qy} size={Q_SIZE} color={FLOOR_BLUE}>
+        ?
+      </Label>
+    </>
+  );
+};
+
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const fName = at("functionalism", { offsetSec: -0.1 });
+  const fJob = at("what job");
+  const fSort = at("sorting does", { offsetSec: -0.2 });
+  const fBack = at("back tables", { offsetSec: -0.3 });
+  const fUnfinished = at("finished the", { offsetSec: -0.5 });
+  const fMatch = at("match her", { offsetSec: -0.2 });
+  const fSee = at("see if", { offsetSec: -0.1 });
+  const fUp = at("move up");
+  const cam = camPath(frame, [
+    [0, FULL],
+    [fBack, FULL],
+    [fBack + 90, S06_END],
+  ]);
+  const gone = fadeOut(frame, 0, 14);
+  const half = 0.6 * ease(frame, fUnfinished, 45);
+  const rest = 0.4 * ease(frame, fMatch + 6, 45);
+  const books: Books = {
+    pile: ease(frame, fSort, 14),
+    mid: ease(frame, fBack, 12),
+    right: ease(frame, fBack + 16, 12),
+    top: ease(frame, fMatch, 12),
+    midP: half + rest,
+    rightP: half + rest,
+    topP: ease(frame, fMatch + 8, 45),
+  };
+  const [qx, qy] = toScreen(cam, EMPTY.x, EMPTY.y - Q_UP);
+  return (
+    <Stage>
+      <Room1
+        cam={cam}
+        chairs={chairsFinal(true)}
+        empty={1}
+        outlines={[1, 1, 1]}
+        outlineOp={gone}
+        threeQ={[1, 1, 1]}
+        threeQOp={gone}
+        books={books}
+        ringChair={fadeIn(frame, fSee, 10)}
+      />
+      <TopLabels n={7} nOp={gone} zeroOp={gone} topOp={gone} />
+      <TheoryName x={FUNC[0]} y={FUNC[1]} name="Functionalism" ask={["What job does it do?"]} nameOp={fadeIn(frame, fName, 10)} askOp={fadeIn(frame, fJob, 10)} />
+      <Label x={qx} y={qy} size={Q_SIZE} color={FLOOR_BLUE} opacity={fadeIn(frame, fUp, 10)}>
+        ?
+      </Label>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s07
+const MOUTH: [number, number] = [622, 322];
+const T1_BUBBLES: [number, number][] = [
+  [530, 232],
+  [405, 298],
+  [392, 196],
+  [268, 232],
+  [215, 316],
+  [110, 188],
+];
+// "sit down", "twice": to the teacher's right, one above the other, each tail ending at her mouth
+const SIT_BUBBLES: { x: number; y: number; tip: [number, number] }[] = [
+  { x: 778, y: 296, tip: [648, 332] },
+  { x: 778, y: 402, tip: [646, 343] },
+];
+const CHALK = [
+  "M 92 392 q 24 -16 48 0 t 48 0 t 48 0 t 48 0 t 48 0 t 48 0",
+  "M 96 424 q 20 -12 40 2 t 44 -2 t 40 2 t 48 -2 t 36 0 t 44 0 t 40 0",
+  "M 92 456 q 28 -14 52 0 t 44 0 t 56 0 t 40 0 t 52 0",
+];
+const BOARD_CAM: Cam = { cx: 690, cy: 440, s: 1.48 };
+
+const Kindergarten: React.FC<{ cam: Cam; t1: number[]; chalk: number[]; other: number[] }> = ({ cam, t1, chalk, other }) => (
+  <World cam={cam}>
+    <Pic file="room_k_class.jpg" />
+    <Svg>
+      {CHALK.map((d, i) => (
+        <Stroke key={d} d={d} p={chalk[i]} color="#fbf8ec" width={9} />
+      ))}
+      {T1_BUBBLES.map(([x, y], i) => (
+        <Bubble key={i} x={x} y={y} mouth={MOUTH} p={t1[i]} />
+      ))}
+      {SIT_BUBBLES.map((b, i) => (
+        <Bubble key={b.y} x={b.x} y={b.y} mouth={MOUTH} tip={b.tip} p={other[i]} />
+      ))}
+    </Svg>
+  </World>
+);
+
+const KEnd: React.FC = () => <Kindergarten cam={FULL} t1={[1, 1, 1, 1, 1, 1]} chalk={[1, 1, 1]} other={[1, 1]} />;
+
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const fName = at("conflict theory", { offsetSec: -0.1 });
+  const fPower = at("how power", { offsetSec: 0.2 });
+  const fScarce = at("something scarce", { offsetSec: -0.2 });
+  const fBackThen = at("Back in");
+  const fTime = at("got most", { offsetSec: -0.1 });
+  const fWrote = at("She wrote");
+  const fMay = at("watched in", { offsetSec: 0.1 });
+  const fAllSaid = at("all she said", { offsetSec: -1.0 });
+  const fSit = at("sit down", { offsetSec: -0.1 });
+  const fTwice = at("twice", { offsetSec: -0.05 });
+  const booksOp = fadeOut(frame, 4, 16);
+  const back = ease(frame, fBackThen, 26);
+  const cam = camPath(frame, [
+    [0, FULL],
+    [fWrote - 14, FULL],
+    [fWrote + 14, BOARD_CAM],
+    [fMay - 10, BOARD_CAM],
+    [fAllSaid + 24, FULL],
+  ]);
+  const roomCam = camPath(frame, [
+    [0, S06_END],
+    [fBackThen, FULL],
+  ]);
+  const names = fadeOut(frame, fTime - 14, 10);
+  return (
+    <Stage>
+      {back < 1 ? <FunctionEnd cam={roomCam} lop={fadeOut(frame, 0, 10)} booksOp={booksOp} ringPlace={fadeIn(frame, fScarce, 10)} /> : null}
+      {back > 0 ? (
+        <Layer clip={`inset(0px 0px 0px ${(1 - back) * 100}%)`}>
+          <Kindergarten
+            cam={cam}
+            t1={T1_BUBBLES.map((_, i) => fadeIn(frame, fTime + i * 9, 7))}
+            chalk={[0, 1, 2].map((i) => ease(frame, fWrote + 6 + i * 16, 18))}
+            other={[fadeIn(frame, fSit, 8), fadeIn(frame, fTwice, 8)]}
+          />
+        </Layer>
+      ) : null}
+      <TheoryName
+        x={305}
+        y={190}
+        name="Conflict theory"
+        ask={["Who controls", "scarce resources?"]}
+        nameOp={fadeIn(frame, fName, 10) * names}
+        askOp={fadeIn(frame, fPower, 10) * names}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s08
+const FAR_A: Cam = { cx: 1430, cy: 690, s: 2.25 };
+const FAR_B: Cam = { cx: 1290, cy: 690, s: 2.25 };
+const FarTable: React.FC<{ cam: Cam }> = ({ cam }) => (
+  <World cam={cam}>
+    <Pic file="room_k_class.jpg" />
+  </World>
+);
+
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const fName = at("symbolic interactionism", { offsetSec: -0.1 });
+  const fMean = at("how people");
+  const fBoy = at("A boy at", { offsetSec: -0.6 });
+  const fOther = at("to a boy");
+  const fSmart = at("about being", { offsetSec: 0.2 });
+  const fYear = at("By the end");
+  const fCall = at("calling one", { offsetSec: -0.2 });
+  const t = ease(frame, 0, 18);
+  const room = camPath(frame, [
+    [0, { cx: 660, cy: 420, s: 1.75 }],
+    [18, { cx: 660, cy: 420, s: 1.75 }],
+    [fBoy - 10, FULL],
+  ]);
+  const listen = camPath(frame, [
+    [fBoy, { cx: 1210, cy: 560, s: 1.5 }],
+    [fOther, { cx: 1180, cy: 550, s: 1.55 }],
+    [fOther + 45, { cx: 700, cy: 520, s: 1.55 }],
+    [fSmart, { cx: 700, cy: 520, s: 1.55 }],
+    [fSmart + 36, FULL],
+  ]);
+  const far = camPath(frame, [
+    [fCall, FAR_A],
+    [fCall + 45, FAR_B],
+  ]);
+  const toListen = ease(frame, fBoy, 14);
+  const toFar = ease(frame, fYear, 16);
+  const names = fadeOut(frame, fBoy - 8, 10);
+  return (
+    <Stage>
+      {t < 1 ? <KEnd /> : null}
+      <Layer opacity={toListen < 1 ? t : 0}>
+        <World cam={room}>
+          <Pic file="room_k.jpg" />
+        </World>
+      </Layer>
+      <Layer opacity={toFar < 1 ? toListen : 0}>
+        <World cam={listen}>
+          <Pic file="listen.jpg" />
+        </World>
+      </Layer>
+      <Layer opacity={toFar}>
+        <FarTable cam={far} />
+      </Layer>
+      <TheoryName
+        x={500}
+        y={225}
+        name="Symbolic interactionism"
+        ask={["What does it mean?"]}
+        nameOp={fadeIn(frame, fName, 10) * names}
+        askOp={fadeIn(frame, fMean, 10) * names}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s09
+const HALL_END: Cam = { cx: 900, cy: 560, s: 1.16 };
+const Hall: React.FC<{ cam: Cam; second: number; spill: number; one: number }> = ({ cam, second, spill, one }) => {
+  const [lx, ly] = toScreen(cam, 726, 342);
+  const [qx, qy] = toScreen(cam, 444, 448);
+  return (
+    <>
+      <World cam={cam}>
+        <Pic file="hallway.jpg" />
+        <Svg>
+          <g opacity={second}>
+            <defs>
+              <linearGradient id="door-light" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="#fff0c0" />
+                <stop offset="1" stopColor="#f2bc62" />
+              </linearGradient>
+            </defs>
+            <path d="M 374 296 L 514 322 L 513 596 L 374 600 Z" fill="url(#door-light)" opacity={0.93} />
+            <path d="M 347 39 L 402 55 L 402 186 L 347 174 Z" fill="url(#door-light)" opacity={0.8} />
+            <path d="M 417 60 L 468 75 L 468 201 L 417 190 Z" fill="url(#door-light)" opacity={0.8} />
+            <path d="M 483 80 L 529 93 L 529 215 L 483 204 Z" fill="url(#door-light)" opacity={0.8} />
+          </g>
+        </Svg>
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            mixBlendMode: "screen",
+            opacity: spill,
+            background: "radial-gradient(ellipse 130px 300px at 917px 460px, rgba(255,200,110,0.5) 0%, rgba(255,200,110,0.3) 50%, rgba(255,200,110,0) 100%)",
+          }}
+        />
+      </World>
+      <Leader from={[lx + 108, ly]} to={toScreen(cam, 884, 370)} color={INK} opacity={one} />
+      <Label x={lx} y={ly} opacity={one} color={INK}>
+        One class
+      </Label>
+      <Label x={qx} y={qy} size={130} color={INK} opacity={second}>
+        ?
+      </Label>
+    </>
+  );
+};
+
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const fOne = at("one group", { offsetSec: -0.2 });
+  const fNoClass = at("had no class");
+  const fCannot = at("couldnt show");
+  const fViews = at("All three");
+  const cam = camPath(frame, [
+    [0, FULL],
+    [fViews, FULL],
+    [fViews + 60, HALL_END],
+  ]);
+  const t = ease(frame, 0, 18);
+  return (
+    <Stage>
+      {t < 1 ? <FarTable cam={FAR_B} /> : null}
+      <Layer opacity={t}>
+        <Hall cam={cam} second={fadeIn(frame, fNoClass, 12) * fadeOut(frame, fCannot + 6, 14)} spill={ease(frame, fViews, 24)} one={fadeIn(frame, fOne, 10)} />
+      </Layer>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s10
+const AT_BOOKS: Spotlight = { cx: 1112, cy: 405, rx: 210, ry: 170 };
+const AT_BOARD: Spotlight = { cx: 495, cy: 310, rx: 620, ry: 270 };
+const AT_CHAIRS: Spotlight = { cx: 940, cy: 790, rx: 520, ry: 330 };
+
+const s10: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fView = at("each view");
+  const fBooks = at("lesson books", { offsetSec: -0.15 });
+  const fBoard = at("blackboard", { offsetSec: -0.15 });
+  const fSaid = at("what the children", { offsetSec: -0.1 });
+  const fAll = at("explains a pattern", { offsetSec: -0.1 });
+  const t = ease(frame, 0, 18);
+  let spot: Spotlight = { ...AT_BOOKS, rx: 1, ry: 1 };
+  spot = mixSpot(spot, AT_BOOKS, ease(frame, fBooks, 14));
+  spot = mixSpot(spot, AT_BOARD, ease(frame, fBoard, 18));
+  spot = mixSpot(spot, AT_CHAIRS, ease(frame, fSaid, 18));
+  spot = mixSpot(spot, AT_ALL, ease(frame, fAll, 54));
+  return (
+    <Stage>
+      {t < 1 ? <Hall cam={HALL_END} second={0} spill={1} one={fadeOut(frame, 0, 10)} /> : null}
+      <Layer opacity={t}>
+        <World cam={FULL}>
+          <Pic file="room_k.jpg" />
+          <Pic file="books_done.png" x={1022} y={326} w={196} h={149} />
+          {/* gone before the last second, which is the painting in its own light */}
+          <Light {...spot} amount={ease(frame, fView, 24) * (1 - ease(frame, durationInFrames - 62, 30))} warm={0.4 * (1 - ease(frame, fAll, 40))} />
+        </World>
+      </Layer>
+    </Stage>
+  );
+};
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04_hold,
+  s05,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

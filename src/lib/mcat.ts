@@ -64,6 +64,9 @@ export const CATEGORY: Record<string, string> = {
   '8A': 'Self and identity',
   '8B': 'Social thinking',
   '8C': 'Social interaction',
+  '9A': 'Social structure, institutions and culture',
+  '9B': 'Population and social change',
+  '10A': 'Social inequality',
 };
 
 export const SKILL: Record<number, string> = {
@@ -77,7 +80,7 @@ export const SKILL: Record<number, string> = {
    lesson; the other courses take one category each. */
 const BIOCHEM_1D = new Set(['metabolism-basic-concepts', 'glycolysis', 'gluconeogenesis', 'pyruvate-dehydrogenase', 'citric-acid-cycle', 'oxidative-phosphorylation', 'proton-motive-force', 'light-reactions', 'calvin-cycle', 'pentose-phosphate-pathway', 'glycogen-metabolism', 'fatty-acid-degradation', 'fatty-acid-synthesis', 'lipid-synthesis', 'protein-turnover-amino-acid-catabolism', 'amino-acid-biosynthesis', 'nucleotide-metabolism', 'integration-of-metabolism', 'digestion']);
 const BIOCHEM_5D = new Set(['water-weak-bonds', 'amino-acids', 'carbohydrates', 'lipids']);
-const BY_LESSON = new Set(['genetics', 'cell-biology', 'introductory-psychology']);
+const BY_LESSON = new Set(['genetics', 'cell-biology', 'introductory-psychology', 'introductory-sociology']);
 const BY_COURSE: Record<string, string> = {
   'ecology-evolution': '1C', 'organismal-biology': '3B', physiology: '3B',
   neuroscience: '3A', 'sensory-systems': '6A',

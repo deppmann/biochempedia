@@ -1,0 +1,664 @@
+---
+/**
+ * PollBench: two-level survey weighting and nonresponse bench.
+ * level="college": campus survey weighting exercise ("Two weights to spend").
+ * level="highschool": school nonresponse rescue plans ("Save the survey in one afternoon").
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+import AnswerFirst from './AnswerFirst.astro';
+
+interface Props {
+  level?: 'college' | 'highschool';
+}
+
+const { level = 'college' } = Astro.props;
+const uid = Math.random().toString(36).slice(2, 8);
+const legendId = `plb-leg-${uid}`;
+const limitNoteId = `plb-lim-${uid}`;
+const drawNoteId = `plb-drw-${uid}`;
+---
+
+{level === 'college' && (
+  <figure class="plb card" data-plb data-plb-level="college">
+    <figcaption class="plb-head">Two weights to spend<span class="plb-chip">⚙ original · interactive</span></figcaption>
+
+    <AnswerFirst
+      name={`plb-c-${uid}`}
+      question="A campus survey says 62 of every 100 students want the library open all night. If everyone had answered, it would be 48. Here is how the people who answered differ from the campus. You may weight on one thing first. Which brings the estimate closest to 48?"
+      choices={[
+        {
+          text: 'Age (under 21): 50% of the campus, 80% of those who answered.',
+          why: 'This is the biggest mismatch, and weighting on it moves nothing. Under-21s and older students want the same thing here, so it does not matter who answered more.',
+        },
+        {
+          text: 'Living on campus: 40% of the campus, 65% of those who answered.',
+          why: 'They answered too often, and they want the library open far more than others do. A weight needs both.',
+          ok: true,
+        },
+        {
+          text: 'No paid job: 50% of the campus, 70% of those who answered.',
+          why: 'This one helps. It takes off 6 points. One of the others takes off more.',
+        },
+        {
+          text: 'Studying science: 40% of the campus, 40% of those who answered.',
+          why: 'Science students do want longer hours, but they are already there in the right number. There is nothing to put right.',
+        },
+        {
+          text: 'From this state: 60% of the campus, 65% of those who answered.',
+          why: 'The mismatch is small, and home state has nothing to do with the answer here.',
+        },
+      ]}
+    >
+      <svg
+        class="plb-svg"
+        viewBox="0 0 340 96"
+        role="img"
+        aria-label="Number line from 40 to 70 percent comparing 48 percent for everyone, 62 percent as answered, and the current weighted estimate"
+        data-c-plot
+      ></svg>
+
+      <fieldset class="plb-fieldset" aria-describedby={limitNoteId}>
+        <legend id={legendId}>Weight on (two at most)</legend>
+        <p class="plb-limit" id={limitNoteId} data-c-limit></p>
+        <div class="plb-rows" data-c-rows>
+          <div class="plb-row" data-c-row="0">
+            <label class="plb-check">
+              <input type="checkbox" data-c-chk="0" />
+              <span class="plb-fname">Age (under 21)</span>
+            </label>
+            <div class="plb-bars" data-c-bars="0"></div>
+          </div>
+          <div class="plb-row" data-c-row="1">
+            <label class="plb-check">
+              <input type="checkbox" data-c-chk="1" />
+              <span class="plb-fname">Living on campus</span>
+            </label>
+            <div class="plb-bars" data-c-bars="1"></div>
+          </div>
+          <div class="plb-row" data-c-row="2">
+            <label class="plb-check">
+              <input type="checkbox" data-c-chk="2" />
+              <span class="plb-fname">No paid job</span>
+            </label>
+            <div class="plb-bars" data-c-bars="2"></div>
+          </div>
+          <div class="plb-row" data-c-row="3">
+            <label class="plb-check">
+              <input type="checkbox" data-c-chk="3" />
+              <span class="plb-fname">Studying science</span>
+            </label>
+            <div class="plb-bars" data-c-bars="3"></div>
+          </div>
+          <div class="plb-row" data-c-row="4">
+            <label class="plb-check">
+              <input type="checkbox" data-c-chk="4" />
+              <span class="plb-fname">From this state</span>
+            </label>
+            <div class="plb-bars" data-c-bars="4"></div>
+          </div>
+        </div>
+      </fieldset>
+
+      <p class="plb-status" data-c-status role="status"></p>
+
+      <p class="plb-assume">In this sketch: the campus is made up, and the five things are unrelated. In real life age and living on campus go together. The true figure is known only because we wrote it.</p>
+    </AnswerFirst>
+  </figure>
+)}
+
+{level === 'highschool' && (
+  <figure class="plb card" data-plb data-plb-level="highschool">
+    <figcaption class="plb-head">Save the survey in one afternoon<span class="plb-chip">⚙ original · interactive</span></figcaption>
+
+    <AnswerFirst
+      name={`plb-h-${uid}`}
+      question="A school sets out to ask all 800 students if they want a later start. 120 answer, and 90% of them say yes. You have one afternoon. Which plan gets closest to what all 800 think?"
+      choices={[
+        {
+          text: 'Remind everyone. 200 more students answer.',
+          why: 'You get 320 answers instead of 120, and the poll still says 84%. The people who answer a reminder are mostly people who care, so the new pile leans the same way.',
+        },
+        {
+          text: 'Mend the list. It left out 40 new students.',
+          why: 'Good housekeeping, and it moves the result by less than one point. The list was not what went wrong here.',
+        },
+        {
+          text: 'Pick 30 of the silent students by chance, find each one and ask.',
+          why: 'Thirty answers beat 200, because these 30 can speak for the 680 who said nothing.',
+          ok: true,
+        },
+      ]}
+    >
+      <svg
+        class="plb-svg"
+        viewBox="0 0 340 156"
+        role="img"
+        aria-label="Chart from 0 to 100 percent comparing all 800 students at 55 percent with each survey plan"
+        data-h-plot
+      ></svg>
+
+      <fieldset class="plb-fieldset">
+        <legend>Try a plan</legend>
+        <div class="plb-plans">
+          <label class="plb-plan">
+            <input type="radio" name={`plb-plan-${uid}`} value="remind" data-h-plan />
+            <span>Remind everyone (+200 answers)</span>
+          </label>
+          <label class="plb-plan">
+            <input type="radio" name={`plb-plan-${uid}`} value="list" data-h-plan />
+            <span>Mend the list (+40 left out)</span>
+          </label>
+          <label class="plb-plan">
+            <input type="radio" name={`plb-plan-${uid}`} value="sample" data-h-plan />
+            <span>Pick 30 silent students by chance</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="plb-actions">
+        <button type="button" class="plb-btn" data-h-draw aria-describedby={drawNoteId}>Pick another 30 by chance</button>
+        <span class="plb-note" id={drawNoteId} data-h-draw-note></span>
+      </div>
+
+      <div class="plb-calc" data-h-calc hidden>
+        <p data-h-sum></p>
+        <p class="plb-extra" data-h-extra></p>
+      </div>
+
+      <p class="plb-status" data-h-status role="status"></p>
+
+      <p class="plb-assume">In this sketch: the school and numbers are made up, and every student found answers. In a real school some would say no thanks. Taking part stays a free choice.</p>
+    </AnswerFirst>
+  </figure>
+)}
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+  const GRID = '#e4e4ea';
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+
+  function svgText(parent: SVGElement, text: string, attrs: Record<string, string | number>): void {
+    const t = el('text', { 'font-size': 12.5, fill: INK, ...attrs });
+    t.textContent = text;
+    parent.appendChild(t);
+  }
+
+  interface Factor {
+    label: string;
+    gapPts: number;
+    opinPts: number;
+    supportIn: number;
+    supportOut: number;
+    drop: number;
+    why: string;
+  }
+
+  const FACTORS: Factor[] = [
+    {
+      label: 'Age (under 21)',
+      gapPts: 30,
+      opinPts: 0,
+      supportIn: 48,
+      supportOut: 48,
+      drop: 0,
+      why: 'Age moved it by 0: under-21s and older students agree (48% vs 48%).',
+    },
+    {
+      label: 'Living on campus',
+      gapPts: 25,
+      opinPts: 32,
+      supportIn: 67,
+      supportOut: 35,
+      drop: 8,
+      why: 'Living on campus took off 8 points: more answered (+25 pts) and support differs (67% vs 35%).',
+    },
+    {
+      label: 'No paid job',
+      gapPts: 20,
+      opinPts: 30,
+      supportIn: 63,
+      supportOut: 33,
+      drop: 6,
+      why: 'No paid job took off 6 points: more answered (+20 pts) and support differs (63% vs 33%).',
+    },
+    {
+      label: 'Studying science',
+      gapPts: 0,
+      opinPts: 25,
+      supportIn: 63,
+      supportOut: 38,
+      drop: 0,
+      why: 'Studying science moved it by 0: they answered at their campus share (40%).',
+    },
+    {
+      label: 'From this state',
+      gapPts: 5,
+      opinPts: 0,
+      supportIn: 48,
+      supportOut: 48,
+      drop: 0,
+      why: 'From this state moved it by 0: both groups agree (48% vs 48%).',
+    },
+  ];
+
+  function initCollege(root: HTMLElement): void {
+    const plot = root.querySelector<SVGSVGElement>('[data-c-plot]');
+    const limitEl = root.querySelector<HTMLElement>('[data-c-limit]');
+    const statusEl = root.querySelector<HTMLElement>('[data-c-status]');
+    const chks = Array.from(root.querySelectorAll<HTMLInputElement>('[data-c-chk]'));
+    const barBoxes = Array.from(root.querySelectorAll<HTMLElement>('[data-c-bars]'));
+    if (!plot || !limitEl || !statusEl || chks.length !== 5 || barBoxes.length !== 5) return;
+
+    const seen = new Set<number>();
+
+    const X0 = 24;
+    const X1 = 316;
+    const MIN = 40;
+    const MAX = 70;
+    const sx = (v: number): number => X0 + ((v - MIN) / (MAX - MIN)) * (X1 - X0);
+
+    function renderBarRow(i: number): void {
+      const f = FACTORS[i];
+      const box = barBoxes[i];
+      box.replaceChildren();
+
+      const gapWrap = document.createElement('div');
+      gapWrap.className = 'plb-metric';
+      const gapLbl = document.createElement('span');
+      gapLbl.className = 'plb-mlbl';
+      gapLbl.textContent = f.gapPts ? `Too many answered: +${f.gapPts} points` : 'Too many answered: no';
+      const gapTrack = document.createElement('div');
+      gapTrack.className = 'plb-track';
+      const gapFill = document.createElement('div');
+      gapFill.className = 'plb-fill plb-fill-gap';
+      gapFill.style.width = `${Math.round((f.gapPts / 30) * 100)}%`;
+      gapTrack.appendChild(gapFill);
+      gapWrap.append(gapLbl, gapTrack);
+
+      const opWrap = document.createElement('div');
+      opWrap.className = 'plb-metric';
+      const opLbl = document.createElement('span');
+      opLbl.className = 'plb-mlbl';
+      if (seen.has(i)) {
+        opLbl.textContent = `Different opinion: ${f.opinPts} pts (${f.supportIn}% vs ${f.supportOut}%)`;
+        const opTrack = document.createElement('div');
+        opTrack.className = 'plb-track';
+        const opFill = document.createElement('div');
+        opFill.className = 'plb-fill plb-fill-op';
+        opFill.style.width = `${Math.round((f.opinPts / 32) * 100)}%`;
+        opTrack.appendChild(opFill);
+        opWrap.append(opLbl, opTrack);
+      } else {
+        opLbl.textContent = 'Different opinion: ';
+        const q = document.createElement('span');
+        q.className = 'plb-qmark';
+        q.setAttribute('aria-label', 'hidden until weighted on once');
+        q.textContent = '?';
+        opLbl.appendChild(q);
+        opWrap.appendChild(opLbl);
+      }
+
+      box.append(gapWrap, opWrap);
+    }
+
+    function render(): void {
+      const p = plot!;
+      const picked = chks
+        .map((c, i) => (c.checked ? i : -1))
+        .filter((i) => i >= 0);
+
+      const full = picked.length >= 2;
+      chks.forEach((c, i) => {
+        c.disabled = full && !c.checked;
+        const row = root.querySelector<HTMLElement>(`[data-c-row="${i}"]`);
+        if (row) {
+          row.classList.toggle('is-on', c.checked);
+          row.classList.toggle('is-off', c.disabled);
+        }
+        renderBarRow(i);
+      });
+      limitEl!.textContent = full ? 'Two weights are spent. Take one off to try another.' : '';
+
+      const drop = picked.reduce((acc, i) => acc + FACTORS[i].drop, 0);
+      const est = 62 - drop;
+
+      p.replaceChildren();
+      p.appendChild(el('rect', { x: 0, y: 0, width: 340, height: 96, fill: '#ffffff' }));
+
+      // Base line
+      p.appendChild(el('line', { x1: X0, y1: 48, x2: X1, y2: 48, stroke: INK, 'stroke-width': 2 }));
+
+      // Subtle guide ticks at 40 and 70
+      p.appendChild(el('line', { x1: X0, y1: 43, x2: X0, y2: 53, stroke: GRAY, 'stroke-width': 1.4 }));
+      svgText(p, '40%', { x: X0, y: 70, 'text-anchor': 'start', fill: GRAY });
+      p.appendChild(el('line', { x1: X1, y1: 43, x2: X1, y2: 53, stroke: GRAY, 'stroke-width': 1.4 }));
+      svgText(p, '70%', { x: X1, y: 70, 'text-anchor': 'end', fill: GRAY });
+
+      // Mark at 48 (everyone)
+      const x48 = sx(48);
+      p.appendChild(el('line', { x1: x48, y1: 36, x2: x48, y2: 56, stroke: TEAL, 'stroke-width': 2.5 }));
+      svgText(p, '48%', { x: x48, y: 70, 'text-anchor': 'middle', fill: TEAL, 'font-weight': 700 });
+      svgText(p, 'everyone', { x: x48, y: 85, 'text-anchor': 'middle', fill: TEAL });
+
+      // Mark at 62 (as answered)
+      const x62 = sx(62);
+      p.appendChild(el('line', { x1: x62, y1: 36, x2: x62, y2: 56, stroke: GRAY, 'stroke-width': 2.2, 'stroke-dasharray': '4 2' }));
+      svgText(p, '62%', { x: x62, y: 70, 'text-anchor': 'middle', fill: GRAY, 'font-weight': 700 });
+      svgText(p, 'as answered', { x: x62, y: 85, 'text-anchor': 'middle', fill: GRAY });
+
+      // Connecting span if moved
+      const xEst = sx(est);
+      if (est !== 62) {
+        p.appendChild(el('line', { x1: xEst, y1: 48, x2: x62, y2: 48, stroke: ORANGE, 'stroke-width': 4 }));
+      }
+
+      // Moving estimate marker
+      p.appendChild(el('line', { x1: xEst, y1: 27, x2: xEst, y2: 41, stroke: ORANGE, 'stroke-width': 2 }));
+      p.appendChild(el('circle', { cx: xEst, cy: 48, r: 7, fill: ORANGE, stroke: '#ffffff', 'stroke-width': 2 }));
+      const lblX = Math.max(66, Math.min(274, xEst));
+      svgText(p, `Estimate: ${est}%`, { x: lblX, y: 21, 'text-anchor': 'middle', fill: ORANGE, 'font-weight': 700 });
+
+      p.setAttribute(
+        'aria-label',
+        `Number line from 40 to 70 percent. Everyone is 48 percent, as answered is 62 percent, and your weighted estimate is ${est} percent.`
+      );
+
+      // Status text
+      const gap = est - 48;
+      if (picked.length === 0) {
+        statusEl!.textContent = 'Estimate: 62%, 14 points above 48%. Pick up to two things to weight on.';
+      } else if (picked.includes(1) && picked.includes(2)) {
+        statusEl!.textContent = 'The estimate is 48%, the true figure. In a real survey nobody would tell you that you had arrived.';
+      } else {
+        const parts = picked.map((i) => FACTORS[i].why);
+        statusEl!.textContent = `Estimate: ${est}%, ${gap} ${gap === 1 ? 'point' : 'points'} above 48%. ${parts.join(' ')}`;
+      }
+    }
+
+    chks.forEach((c, i) => {
+      c.addEventListener('change', () => {
+        if (c.checked) seen.add(i);
+        render();
+      });
+    });
+
+    render();
+  }
+
+  const DRAWS = [15, 17, 13, 16, 19, 14, 12, 16, 15, 18];
+
+  function initHighSchool(root: HTMLElement): void {
+    const plot = root.querySelector<SVGSVGElement>('[data-h-plot]');
+    const radios = Array.from(root.querySelectorAll<HTMLInputElement>('[data-h-plan]'));
+    const drawBtn = root.querySelector<HTMLButtonElement>('[data-h-draw]');
+    const drawNote = root.querySelector<HTMLElement>('[data-h-draw-note]');
+    const calcBox = root.querySelector<HTMLElement>('[data-h-calc]');
+    const sumEl = root.querySelector<HTMLElement>('[data-h-sum]');
+    const extraEl = root.querySelector<HTMLElement>('[data-h-extra]');
+    const statusEl = root.querySelector<HTMLElement>('[data-h-status]');
+    if (!plot || radios.length !== 3 || !drawBtn || !drawNote || !calcBox || !sumEl || !extraEl || !statusEl) return;
+
+    let activePlan: 'remind' | 'list' | 'sample' | null = null;
+    const tried = new Set<'remind' | 'list' | 'sample'>();
+    let drawIdx = 0;
+    const drawHistory: { x: number; pct: number }[] = [];
+
+    const X0 = 22;
+    const X1 = 318;
+    const sx = (pct: number): number => X0 + (pct / 100) * (X1 - X0);
+
+    function pctFromX(x: number): number {
+      return Math.round(((108 + (680 * x) / 30) / 800) * 100);
+    }
+
+    function takeDraw(): void {
+      const x = DRAWS[drawIdx % DRAWS.length];
+      drawIdx++;
+      drawHistory.push({ x, pct: pctFromX(x) });
+    }
+
+    function render(): void {
+      const p = plot!;
+      p.replaceChildren();
+      p.appendChild(el('rect', { x: 0, y: 0, width: 340, height: 156, fill: '#ffffff' }));
+
+      // Top reference labels (kept apart)
+      const x55 = sx(55);
+      const x90 = sx(90);
+      p.appendChild(el('line', { x1: x55, y1: 24, x2: x55, y2: 128, stroke: TEAL, 'stroke-width': 2, 'stroke-dasharray': '4 3' }));
+      svgText(p, 'all 800: 55%', { x: 162, y: 18, 'text-anchor': 'middle', fill: TEAL, 'font-weight': 700 });
+      p.appendChild(el('line', { x1: x90, y1: 24, x2: x90, y2: 128, stroke: GRID, 'stroke-width': 1.5 }));
+      svgText(p, 'first 120: 90%', { x: X1, y: 18, 'text-anchor': 'end', fill: GRAY });
+
+      // Subtle lane guides
+      const lanes: { y: number; lblY: number; label: string; key: 'remind' | 'list' | 'sample' }[] = [
+        { y: 50, lblY: 40, label: tried.has('remind') ? 'Remind: 84%' : 'Remind', key: 'remind' },
+        { y: 82, lblY: 72, label: tried.has('list') ? 'Mend list: 90%' : 'Mend list', key: 'list' },
+        { y: 114, lblY: 104, label: drawHistory.length ? `Pick 30: ${drawHistory[drawHistory.length - 1].pct}%` : 'Pick 30', key: 'sample' },
+      ];
+
+      lanes.forEach((lane) => {
+        p.appendChild(el('line', { x1: X0, y1: lane.y, x2: X1, y2: lane.y, stroke: GRID, 'stroke-width': 1.2 }));
+        svgText(p, lane.label, {
+          x: X0,
+          y: lane.lblY,
+          fill: activePlan === lane.key ? INK : GRAY,
+          'font-weight': activePlan === lane.key ? 700 : 400,
+        });
+      });
+
+      // Remind marker (268/320 = 83.75% -> 84%)
+      if (tried.has('remind')) {
+        const isOn = activePlan === 'remind';
+        p.appendChild(el('circle', {
+          cx: sx(83.75),
+          cy: 50,
+          r: isOn ? 7 : 5,
+          fill: isOn ? ORANGE : GRAY,
+          opacity: isOn ? 1 : 0.45,
+          stroke: '#ffffff',
+          'stroke-width': 1.5,
+        }));
+      }
+
+      // List marker (113/126 = 89.68% -> 90%)
+      if (tried.has('list')) {
+        const isOn = activePlan === 'list';
+        p.appendChild(el('circle', {
+          cx: sx(89.68),
+          cy: 82,
+          r: isOn ? 7 : 5,
+          fill: isOn ? ORANGE : GRAY,
+          opacity: isOn ? 1 : 0.45,
+          stroke: '#ffffff',
+          'stroke-width': 1.5,
+        }));
+      }
+
+      // Sample draws
+      if (drawHistory.length > 0) {
+        const pcts = drawHistory.map((d) => d.pct);
+        const minP = Math.min(...pcts);
+        const maxP = Math.max(...pcts);
+        if (drawHistory.length > 1) {
+          p.appendChild(el('line', {
+            x1: sx(minP),
+            y1: 114,
+            x2: sx(maxP),
+            y2: 114,
+            stroke: TEAL,
+            'stroke-width': 3,
+            opacity: activePlan === 'sample' ? 0.45 : 0.25,
+          }));
+        }
+        drawHistory.forEach((d, idx) => {
+          const isLast = idx === drawHistory.length - 1 && activePlan === 'sample';
+          p.appendChild(el('circle', {
+            cx: sx((108 + (680 * d.x) / 30) / 800 * 100),
+            cy: 114,
+            r: isLast ? 6.8 : 4.2,
+            fill: isLast ? ORANGE : TEAL,
+            opacity: isLast ? 1 : (activePlan === 'sample' ? 0.72 : 0.4),
+            stroke: '#ffffff',
+            'stroke-width': 1.2,
+          }));
+        });
+      }
+
+      // Axis
+      p.appendChild(el('line', { x1: X0, y1: 128, x2: X1, y2: 128, stroke: INK, 'stroke-width': 1.4 }));
+      for (const tick of [0, 25, 50, 75, 100]) {
+        const xx = sx(tick);
+        p.appendChild(el('line', { x1: xx, y1: 128, x2: xx, y2: 133, stroke: INK, 'stroke-width': 1.4 }));
+        const anchor = tick === 0 ? 'start' : tick === 100 ? 'end' : 'middle';
+        svgText(p, `${tick}%`, { x: xx, y: 148, 'text-anchor': anchor, fill: INK });
+      }
+
+      // Button state
+      const canDraw = activePlan === 'sample';
+      drawBtn!.disabled = !canDraw;
+      drawNote!.textContent = canDraw ? '' : 'Choose "Pick 30 silent students by chance" to draw another sample.';
+
+      // Sync radios
+      radios.forEach((r) => {
+        r.checked = r.value === activePlan;
+      });
+
+      // Sum and status
+      if (activePlan === 'remind') {
+        calcBox!.hidden = true;
+        statusEl!.textContent = '268 of 320 say yes (84%), 29 points above 55%. More answers from the same willing crowd do not fix the lean.';
+        p.setAttribute('aria-label', 'Chart from 0 to 100 percent. All 800 students are at 55 percent. Reminding everyone gives 84 percent.');
+      } else if (activePlan === 'list') {
+        calcBox!.hidden = true;
+        statusEl!.textContent = '113 of 126 say yes (90%), 35 points above 55%. Mending the list moved the share by less than one point.';
+        p.setAttribute('aria-label', 'Chart from 0 to 100 percent. All 800 students are at 55 percent. Mending the list gives 90 percent.');
+      } else if (activePlan === 'sample' && drawHistory.length > 0) {
+        const last = drawHistory[drawHistory.length - 1];
+        const silYes = Math.round((680 * last.x) / 30);
+        const totalYes = 108 + silYes;
+        const naiveYes = 108 + last.x;
+        const naivePct = Math.round((naiveYes / 150) * 100);
+        calcBox!.hidden = false;
+        if (last.x === 15) {
+          sumEl!.textContent = `15 of 30 said yes, so count half of the 680 silent students as yes: 340. Add the 108. That is 448 of 800, or 56%.`;
+        } else {
+          sumEl!.textContent = `${last.x} of 30 said yes, so count ${last.x}/30 of the 680 silent students as yes: about ${silYes}. Add the 108. That is ${totalYes} of 800, or ${last.pct}%.`;
+        }
+        extraEl!.textContent = `Throw the 30 in with the 120 and you get ${naiveYes} of 150, or ${naivePct}%. Each of the 30 has to count for about 23 students.`;
+
+        if (drawHistory.length === 1) {
+          const diff = last.pct - 55;
+          const diffTxt = diff === 0 ? 'equal to 55%' : `${Math.abs(diff)} ${Math.abs(diff) === 1 ? 'point' : 'points'} ${diff > 0 ? 'above' : 'below'} 55%`;
+          statusEl!.textContent = `Draw 1: ${last.pct}% (${last.x} of 30 said yes), ${diffTxt}. Pick another 30 to see how much a small sample moves.`;
+        } else {
+          const pcts = drawHistory.map((d) => d.pct);
+          const minP = Math.min(...pcts);
+          const maxP = Math.max(...pcts);
+          statusEl!.textContent = `Draws so far (${drawHistory.length}): lowest ${minP}%, highest ${maxP}%. Thirty is a small number, so the estimate jumps about. It does not lean.`;
+        }
+        p.setAttribute('aria-label', `Chart from 0 to 100 percent. All 800 students are at 55 percent. Latest sample of 30 gives ${last.pct} percent across ${drawHistory.length} ${drawHistory.length === 1 ? 'draw' : 'draws'}.`);
+      } else {
+        calcBox!.hidden = true;
+        statusEl!.textContent = 'Pick one of the three plans to compare its estimate with all 800 students (55%).';
+        p.setAttribute('aria-label', 'Chart from 0 to 100 percent showing all 800 students at 55 percent and the first 120 replies at 90 percent.');
+      }
+    }
+
+    function selectPlan(plan: 'remind' | 'list' | 'sample'): void {
+      activePlan = plan;
+      tried.add(plan);
+      if (plan === 'sample' && drawHistory.length === 0) takeDraw();
+      render();
+    }
+
+    radios.forEach((r) => {
+      r.addEventListener('change', () => {
+        if (r.checked && (r.value === 'remind' || r.value === 'list' || r.value === 'sample')) {
+          selectPlan(r.value);
+        }
+      });
+    });
+
+    drawBtn.addEventListener('click', () => {
+      if (activePlan !== 'sample') return;
+      takeDraw();
+      render();
+    });
+
+    root.addEventListener('af:answer', (ev) => {
+      const e = ev as CustomEvent<{ index: number; ok: boolean; first: boolean }>;
+      if (!e.detail.first) return;
+      if (e.detail.index === 0) selectPlan('remind');
+      else if (e.detail.index === 1) selectPlan('list');
+      else if (e.detail.index === 2) selectPlan('sample');
+    });
+
+    render();
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-plb]').forEach((root) => {
+    if (root.dataset.plbLevel === 'highschool') initHighSchool(root);
+    else initCollege(root);
+  });
+</script>
+
+<style is:global>
+  .plb { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .plb-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
+  .plb-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .plb-svg { display: block; width: 100%; max-width: 520px; margin: 0 auto; height: auto; background: #ffffff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .plb-fieldset { border: 1px solid var(--ddp-color-line); border-radius: 8px; padding: var(--ddp-space-2) var(--ddp-space-3) var(--ddp-space-3); margin: var(--ddp-space-3) 0 var(--ddp-space-2); }
+  .plb-fieldset legend { font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); padding: 0 0.35rem; }
+  .plb-limit { margin: 0 0 0.45rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-caution); font-weight: 600; }
+  .plb-limit:empty { display: none; }
+  .plb-rows { display: flex; flex-direction: column; gap: 0.45rem; }
+  .plb-row { display: grid; grid-template-columns: minmax(128px, 155px) 1fr; gap: 0.45rem 0.75rem; align-items: center; padding: 0.45rem 0.55rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; background: var(--ddp-color-surface); }
+  .plb-row.is-on { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .plb-row.is-off { opacity: 0.65; }
+  .plb-check { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); cursor: pointer; }
+  .plb-check input { width: 1.15rem; height: 1.15rem; flex: 0 0 auto; accent-color: var(--ddp-color-accent); cursor: pointer; }
+  .plb-check input:disabled { cursor: not-allowed; }
+  .plb-check input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .plb-fname { font-weight: 600; line-height: 1.25; }
+  .plb-bars { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+  .plb-metric { display: flex; flex-direction: column; gap: 0.12rem; }
+  .plb-mlbl { font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); line-height: 1.25; }
+  .plb-track { height: 7px; border-radius: 4px; background: var(--ddp-color-line); overflow: hidden; }
+  .plb-fill { height: 100%; border-radius: 4px; transition: width 180ms ease-out; }
+  .plb-fill-gap { background: var(--ddp-color-muted); }
+  .plb-fill-op { background: var(--ddp-color-accent); }
+  .plb-qmark { display: inline-block; min-width: 1.3em; text-align: center; font-weight: 700; font-family: var(--ddp-font-mono); color: var(--ddp-color-muted); background: var(--ddp-color-line); border-radius: 4px; padding: 0 0.25rem; }
+  .plb-plans { display: flex; flex-direction: column; gap: 0.35rem; }
+  .plb-plan { display: flex; align-items: center; gap: 0.55rem; min-height: 44px; padding: 0.35rem 0.6rem; border: 1px solid var(--ddp-color-line); border-radius: 6px; background: var(--ddp-color-surface); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); cursor: pointer; }
+  .plb-plan:has(input:checked) { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); font-weight: 600; }
+  .plb-plan input { width: 1.15rem; height: 1.15rem; flex: 0 0 auto; accent-color: var(--ddp-color-accent); }
+  .plb-plan input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .plb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: var(--ddp-space-2) 0; }
+  .plb-btn { min-height: 44px; padding: 0.55rem 0.95rem; font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 8px; cursor: pointer; }
+  .plb-btn:hover:not(:disabled) { background: var(--ddp-color-accent-soft); border-color: var(--ddp-color-accent); }
+  .plb-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .plb-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .plb-note { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.35; }
+  .plb-note:empty { display: none; }
+  .plb-calc { margin: var(--ddp-space-2) 0; padding: var(--ddp-space-2) var(--ddp-space-3); background: var(--ddp-color-accent-soft); border-radius: 6px; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.45; }
+  .plb-calc p { margin: 0; }
+  .plb-calc .plb-extra { margin-top: 0.35rem; color: var(--ddp-color-ink-soft); }
+  .plb-status { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.5; }
+  .plb-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  @media (max-width: 520px) {
+    .plb-row { grid-template-columns: 1fr; gap: 0.25rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .plb-fill { transition: none; }
+  }
+</style>

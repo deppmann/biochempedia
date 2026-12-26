@@ -1,0 +1,926 @@
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== world.tsx =====
+import React from "react";
+import { Img, staticFile } from "remotion";
+import { clamp, easeInOutCubic, lerp } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+export const INK = "#2b1f14";
+export const IVORY = "#f9f1de";
+const CDC = "#2460ae";
+const PLASTER = "#3b8ada";
+
+export interface Cam { z: number; cx: number; cy: number }
+export const FULL: Cam = { z: 1.06, cx: 960, cy: 540 };
+export const mix = (a: Cam, b: Cam, t: number): Cam => {
+  const e = easeInOutCubic(t);
+  return { z: lerp(a.z, b.z, e), cx: lerp(a.cx, b.cx, e), cy: lerp(a.cy, b.cy, e) };
+};
+export const scr = (c: Cam, x: number, y: number): [number, number] => [(x - c.cx) * c.z + 960, (y - c.cy) * c.z + 540];
+
+export const World: React.FC<{ cam: Cam; op?: number; children: React.ReactNode }> = ({ cam, op = 1, children }) =>
+  op <= 0 ? null : (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity: op, overflow: "hidden" }}>
+      <div data-background="true" style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transformOrigin: "0 0",
+        transform: `translate(${960 - cam.cx * cam.z}px, ${540 - cam.cy * cam.z}px) scale(${cam.z})` }}>
+        {children}
+      </div>
+    </div>
+  );
+
+const Plate: React.FC<{ file: string }> = ({ file }) => (
+  <Img src={staticFile(file)} style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }} />
+);
+const Pic: React.FC<{ file: string; x: number; y: number; w: number; h: number; op?: number; rot?: number; origin?: string }> = ({ file, x, y, w, h, op = 1, rot = 0, origin }) => (
+  <Img src={staticFile(file)} style={{ position: "absolute", left: x, top: y, width: w, height: h, opacity: op, transform: rot ? `rotate(${rot}deg)` : undefined, transformOrigin: origin }} />
+);
+
+// ---------------------------------------------------------------- beads in the three vessels
+export function rng(seed: number) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const PHI = 0.6180339887;
+
+export type JarId = "s" | "m" | "b";
+export interface Bead { x: number; y: number; r: number; rust: boolean; j: number }
+
+const JARS: Record<JarId, { level: number; r: number; xl: (y: number) => number; xr: (y: number) => number; floor: (x: number) => number }> = {
+  s: { level: 450, r: 7, xl: (y) => 415 + (y - 340) * 0.093, xr: (y) => 544 - (y - 340) * 0.08, floor: (x) => 470 + 9 * Math.sqrt(Math.max(0, 1 - ((x - 480) / 56) ** 2)) },
+  m: { level: 390, r: 7.5, xl: (y) => (y < 420 ? 758 : 750), xr: (y) => (y < 420 ? 1028 : 1038), floor: (x) => 697 + 25 * Math.sqrt(Math.max(0, 1 - ((x - 894) / 146) ** 2)) },
+  b: { level: 372, r: 8, xl: (y) => (y < 420 ? 1228 : 1216), xr: (y) => (y < 420 ? 1592 : 1605), floor: (x) => 798 + 29 * Math.sqrt(Math.max(0, 1 - ((x - 1410) / 197) ** 2)) },
+};
+
+function fillJar(id: JarId, seed: number): Bead[] {
+  const J = JARS[id], R = rng(seed), out: Bead[] = [];
+  let i = 0;
+  for (let k = 0; k < 60; k++) {
+    const y = J.level + J.r + k * J.r * 1.8;
+    for (let x = J.xl(y) + J.r + (k % 2) * J.r; x <= J.xr(y) - J.r + 0.5; x += J.r * 2.02) {
+      if (y + J.r > J.floor(x) + 1) continue;
+      i++;
+      out.push({ x: x + (R() - 0.5) * 1.2, y: y + (k ? (R() - 0.5) * 1.2 : 0), r: J.r, rust: (i * PHI) % 1 < 0.2, j: R() });
+    }
+  }
+  return out;
+}
+export const BEADS: Record<JarId, Bead[]> = { s: fillJar("s", 11), m: fillJar("m", 23), b: fillJar("b", 37) };
+
+/** Seconds at which each bead of a jar starts to fall: a first handful, then the rest, bottom rows first. */
+export function arrivals(id: JarId, early: [number, number], rest: [number, number]): number[] {
+  const list = BEADS[id];
+  const order = list.map((b, i) => ({ i, key: -b.y + b.j * 14 })).sort((a, b) => a.key - b.key);
+  const nEarly = Math.max(3, Math.round(list.length * 0.14));
+  const out = new Array<number>(list.length);
+  order.forEach((o, n) => {
+    out[o.i] = n < nEarly ? lerp(early[0], early[1], n / Math.max(1, nEarly - 1)) : lerp(rest[0], rest[1], (n - nEarly) / Math.max(1, list.length - nEarly - 1));
+  });
+  return out;
+}
+
+const rustRank = (id: JarId) => {
+  const m = new Map<number, number>();
+  BEADS[id].map((b, i) => ({ b, i })).filter((q) => q.b.rust).sort((p, q) => p.b.y - q.b.y || p.b.x - q.b.x).forEach((q, n, a) => m.set(q.i, n / Math.max(1, a.length - 1)));
+  return m;
+};
+const RANK: Record<JarId, Map<number, number>> = { s: rustRank("s"), m: rustRank("m"), b: rustRank("b") };
+const PLASTERED = (() => { const R = rng(91); return BEADS.m.map((b) => ({ on: R() < (b.rust ? 0.05 : 0.3), t: R() })); })();
+
+export interface VState {
+  fall?: { sec: number; at: Record<JarId, number[]> } | null;
+  light: number;
+  line: number;
+  lineW: number;
+  marks: Record<JarId, number>;
+  ringsB: number;
+  ringsM: number;
+  ringsBOp?: number;
+  plasters: number;
+  plastersOp?: number;
+  popM: number;
+  popB: number;
+  bandB: number;
+  bandS: number;
+  /** 0..1: the top rows of the big jar are drawn a second time and land at the same height. */
+  redraw?: number;
+  away: number;
+  glowS: number;
+  example?: { op: number; fill: number; drop: number; mark50: number; mark46: number } | null;
+  pencil?: number;
+}
+export const EMPTY_V: VState = { light: 0, line: 0, lineW: 5, marks: { s: 0, m: 0, b: 0 }, ringsB: 0, ringsM: 0, plasters: 0, popM: 0, popB: 0, bandB: 0, bandS: 0, away: 0, glowS: 0 };
+export const V02: VState = { ...EMPTY_V, light: 1, line: 1, marks: { s: 4, m: 0, b: 17 } };
+export const V05: VState = { ...V02, ringsB: 1 };
+export const V07: VState = { ...V02, ringsM: 1, marks: { s: 4, m: 14, b: 17 } };
+export const V09: VState = { ...V07, bandB: 1, bandS: 1, redraw: 1, away: 1, lineW: 10 };
+
+export const LINE_Y = 474;
+export const MARK_X: Record<JarId, number> = { s: 558, m: 1054, b: 1624 };
+const MARK_FROM: Record<JarId, number> = { s: 536, m: 1036, b: 1600 };
+
+const AWAY = (() => {
+  const out: { x: number; y: number }[] = [];
+  [6, 5, 4].forEach((n, row) => { for (let i = 0; i < n; i++) out.push({ x: 1646 + i * 35 + row * 17, y: 868 - row * 32 }); });
+  return out;
+})();
+
+// ---------------------------------------------------------------- the worked example: the painted small glass on its block
+const EX = { x: 80, y: 290, w: 320, h: 560 };
+const EX_FLOOR = 478;
+/** Level marks on the film's one scale: 6 px to a point. */
+export const EX_50 = 400;
+export const EX_46 = EX_50 + 4 * 6;
+const EX_BEADS = (() => {
+  const R = rng(57), r = 7, out: { x: number; y: number; rust: boolean }[] = [];
+  for (let k = 0; k < 6; k++) {
+    const y = EX_FLOOR - r - k * r * 1.8;
+    const xl = 170 + (y - 335) * 0.07, xr = 283 - (y - 335) * 0.056;
+    for (let x = xl + r + (k % 2) * r * 0.8; x <= xr - r + 0.5; x += r * 2.02) {
+      out.push({ x: x + (R() - 0.5) * 1.2, y: y + (R() - 0.5), rust: ((out.length + 1) * PHI) % 1 < 0.2 });
+    }
+  }
+  return out;
+})();
+
+const GLASS = [
+  "411,338 549,338 537,492 424,492",
+  "750,330 1038,330 1046,420 1046,700 1030,721 970,737 895,742 820,737 760,721 744,700 744,420",
+  "1220,330 1603,330 1612,420 1611,792 1588,823 1520,843 1410,850 1300,843 1232,823 1209,792 1208,420",
+].map((p) => `M${p.split(" ").join(" L")} Z`).join(" ");
+
+export const Vessels: React.FC<{ cam: Cam; v: VState; op?: number }> = ({ cam, v, op = 1 }) => {
+  const beadsOf = (id: JarId) =>
+    BEADS[id].map((b, i) => {
+      let y = b.y;
+      if (v.fall) {
+        const t = (v.fall.sec - v.fall.at[id][i]) / 0.45;
+        if (t <= 0) return null;
+        y = lerp(282 + b.j * 30, b.y, clamp(t) * clamp(t));
+      }
+      let rust = b.rust, fade = 1;
+      if (id === "b" && v.redraw && b.y < 424) {
+        const p = clamp(v.redraw * 1.6 - b.j * 0.6);
+        const lift = 1 - Math.abs(2 * p - 1);
+        y = lerp(b.y, 290 + b.j * 24, lift * lift);
+        fade = 1 - clamp((lift - 0.7) / 0.3);
+        if (p >= 0.5) rust = (i * PHI + 0.5) % 1 < 0.2;
+      }
+      const rank = RANK[id].get(i);
+      const pop = id === "m" ? v.popM : id === "b" ? v.popB : 0;
+      const r = b.r * (b.rust && pop > 0 ? 1 + 0.45 * Math.sin(Math.PI * pop) : 1);
+      const rings = id === "b" ? v.ringsB : id === "m" ? v.ringsM : 0;
+      const ringOn = rank !== undefined && rings > 0 && rank <= rings * 1.0001;
+      const pl = id === "m" && PLASTERED[i].on && v.plasters > 0 && PLASTERED[i].t <= v.plasters;
+      return (
+        <g key={i} transform={`translate(${b.x} ${y})`} opacity={fade}>
+          <circle r={r} fill={rust ? "url(#rust)" : "url(#cream)"} stroke={rust ? "#5e2414" : "#94713f"} strokeWidth={0.8} />
+          <ellipse cx={-r * 0.05} cy={-r * 0.45} rx={r * 0.24} ry={r * 0.16} fill="#4a2c18" opacity={0.75} />
+          {ringOn ? (
+            <g opacity={id === "b" ? v.ringsBOp ?? 1 : 1}>
+              <ellipse cy={1.2} rx={r * 1.02} ry={r * 0.52} fill="none" stroke="#5f430f" strokeWidth={3.8} />
+              <ellipse cy={1.2} rx={r * 1.02} ry={r * 0.52} fill="none" stroke="#f1c24b" strokeWidth={2.4} />
+            </g>
+          ) : null}
+          {pl ? (
+            <g transform="rotate(-28)" opacity={v.plastersOp ?? 1}>
+              <rect x={-6.8} y={-3.4} width={13.6} height={6.8} rx={3.4} fill={PLASTER} stroke="#174a82" strokeWidth={0.8} />
+              <rect x={-2.2} y={-2.2} width={4.4} height={4.4} rx={1} fill="#d8ecff" />
+            </g>
+          ) : null}
+        </g>
+      );
+    });
+
+  const marks = (id: JarId) => {
+    const n = v.marks[id];
+    if (n <= 0) return null;
+    const x = MARK_X[id];
+    return (
+      <g>
+        <line x1={MARK_FROM[id]} x2={x - 3}y1={LINE_Y - (id === "s" ? 24 : id === "m" ? 84 : 102)} y2={LINE_Y - (id === "s" ? 24 : id === "m" ? 84 : 102)} stroke={INK} strokeWidth={1.6} />
+        {Array.from({ length: n }, (_, i) => (
+          <rect key={i} data-counted={id === "s" ? "small" : id === "m" ? "mid" : "big"} x={x} y={LINE_Y - 6 * (i + 1) + 0.9} width={56} height={4.2} fill="#4a2e1c" />
+        ))}
+      </g>
+    );
+  };
+
+  const lineEnd = lerp(232, 1790, v.line);
+  const ex = v.example && v.example.op > 0 ? v.example : null;
+  // the line stops short of the example glass, which has no CDC estimate
+  const lineStart = lerp(232, 372, ex ? ex.op : 0);
+  return (
+    <World cam={cam} op={op}>
+      <Plate file="vessels.jpg" />
+      {ex ? (
+        <>
+          <div data-background="true" style={{ position: "absolute", left: 112, top: 817, width: 252, height: 36, borderRadius: "50%", background: "radial-gradient(closest-side, rgba(60,36,14,0.6), rgba(60,36,14,0))", opacity: ex.op }} />
+          <Pic file="glass_block.png" x={EX.x} y={EX.y} w={EX.w} h={EX.h} op={ex.op} />
+        </>
+      ) : null}
+      <svg data-background="true" width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+        <defs>
+          <radialGradient id="cream" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stopColor="#fbeed2" /><stop offset="0.7" stopColor="#e4c08a" /><stop offset="1" stopColor="#b98f58" /></radialGradient>
+          <radialGradient id="rust" cx="0.35" cy="0.3" r="0.75"><stop offset="0" stopColor="#e08a62" /><stop offset="0.65" stopColor="#b44a2a" /><stop offset="1" stopColor="#84301a" /></radialGradient>
+          <radialGradient id="springlight"><stop offset="0" stopColor="#fff6da" stopOpacity="1" /><stop offset="0.55" stopColor="#fff3d0" stopOpacity="0.6" /><stop offset="1" stopColor="#fff3d0" stopOpacity="0" /></radialGradient>
+        </defs>
+        {v.light > 0 ? <ellipse cx={330} cy={220} rx={1150} ry={720} fill="url(#springlight)" opacity={0.62 * v.light} style={{ mixBlendMode: "screen" }} /> : null}
+        {beadsOf("s")}
+        {beadsOf("m")}
+        {beadsOf("b")}
+        {v.line > 0 ? <line x1={lineStart} x2={lineEnd} y1={LINE_Y} y2={LINE_Y} stroke={CDC} strokeWidth={v.lineW} strokeLinecap="round" /> : null}
+        {ex ? (
+          <g opacity={ex.op}>
+            {EX_BEADS.map((b, i) => {
+              const t = clamp((ex.fill - (i / EX_BEADS.length) * 0.75) / 0.25);
+              if (t <= 0) return null;
+              const rest = EX_FLOOR - (EX_FLOOR - b.y) * lerp(1, (EX_FLOOR - EX_46) / (EX_FLOOR - EX_50), ex.drop);
+              return (
+                <g key={i} transform={`translate(${b.x} ${lerp(305, rest, t * t)})`} opacity={clamp(t * 4)}>
+                  <circle r={7} fill={b.rust ? "url(#rust)" : "url(#cream)"} stroke={b.rust ? "#5e2414" : "#94713f"} strokeWidth={0.8} />
+                  <ellipse cx={-0.35} cy={-3.15} rx={1.7} ry={1.1} fill="#4a2c18" opacity={0.75} />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+      </svg>
+      {/* the painted glass again, multiplied over beads and line, so both stand behind its front */}
+      <Img src={staticFile("vessels.jpg")} style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, mixBlendMode: "multiply", filter: "brightness(1.16) contrast(1.12)", clipPath: `path('${GLASS}')` }} />
+      <svg data-background="true" width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+        <defs>
+          <radialGradient id="springlight2"><stop offset="0" stopColor="#fffaea" stopOpacity="1" /><stop offset="0.55" stopColor="#fff6da" stopOpacity="0.6" /><stop offset="1" stopColor="#fff6da" stopOpacity="0" /></radialGradient>
+        </defs>
+        {/* highlights on the front of each glass */}
+        {([[436, 360, 110], [782, 420, 270], [1252, 420, 370], [1570, 440, 330]] as const).map(([x, y, h]) => (
+          <rect key={x} x={x} y={y} width={x < 500 ? 7 : 14} height={h} rx={6} fill="#fff" opacity={0.3} />
+        ))}
+        {v.bandB > 0 ? <rect x={1206} y={370} width={408 * v.bandB} height={3.6} fill="#6b3f8f" /> : null}
+        {v.bandS > 0 ? (
+          <g opacity={v.bandS}>
+            <rect x={402} y={450 - 36 * v.bandS} width={152} height={72 * v.bandS} rx={10} fill="#7a4fa0" opacity={0.3} />
+            <rect x={402} y={450 - 24 * v.bandS} width={152} height={48 * v.bandS} rx={10} fill="#7a4fa0" opacity={0.18} />
+            <line x1={232} x2={600} y1={LINE_Y} y2={LINE_Y} stroke={CDC} strokeWidth={v.lineW} />
+          </g>
+        ) : null}
+        {marks("s")}
+        {marks("m")}
+        {marks("b")}
+        {AWAY.map((p, i) => (v.away * AWAY.length > i ? (
+          <g key={i}>
+            <circle cx={p.x} cy={p.y} r={15} fill="none" stroke={IVORY} strokeWidth={7.5} strokeDasharray="10 5.7" />
+            <circle cx={p.x} cy={p.y} r={15} fill="none" stroke={INK} strokeWidth={4.5} strokeDasharray="10 5.7" />
+          </g>
+        ) : null))}
+        {v.glowS > 0 ? <ellipse cx={495} cy={420} rx={250} ry={270} fill="url(#springlight2)" opacity={0.75 * v.glowS} style={{ mixBlendMode: "screen" }} /> : null}
+        {v.pencil && v.pencil > 0 ? (
+          <g transform={`translate(${lineEnd} ${LINE_Y}) rotate(52)`} opacity={v.pencil}>
+            <polygon points="0,0 52,-21 52,21" fill="#e8c79a" stroke={INK} strokeWidth={2.5} />
+            <polygon points="0,0 17,-7 17,7" fill={CDC} />
+            <rect x={52} y={-21} width={250} height={42} fill={CDC} stroke={INK} strokeWidth={2.5} />
+            <rect x={52} y={-7} width={250} height={14} fill="#4d86cc" />
+            <rect x={302} y={-21} width={26} height={42} fill="#c9a24a" stroke={INK} strokeWidth={2.5} />
+          </g>
+        ) : null}
+        {ex ? (
+          <g opacity={ex.op}>
+            <rect x={188} y={362} width={7} height={108} rx={3.5} fill="#fff" opacity={0.3} />
+            {ex.mark50 > 0 ? <line x1={270} x2={304} y1={EX_50} y2={EX_50} stroke={INK} strokeWidth={2.2} opacity={ex.mark50} /> : null}
+            {ex.mark46 > 0 ? <line x1={270} x2={304} y1={EX_46} y2={EX_46} stroke={INK} strokeWidth={2.2} opacity={ex.mark46} /> : null}
+          </g>
+        ) : null}
+      </svg>
+    </World>
+  );
+};
+
+// ---------------------------------------------------------------- two trays of a hundred
+export const TRAY_N = 100;
+function tray(cx: number, rust: number) {
+  const chosen = new Set(Array.from({ length: TRAY_N }, (_, i) => i).sort((a, b) => ((a * PHI) % 1) - ((b * PHI) % 1)).slice(0, rust));
+  let n = 0;
+  const out = Array.from({ length: TRAY_N }, (_, i) => ({ x: cx + ((i % 10) - 4.5) * 54, y: 541 + (Math.floor(i / 10) - 4.5) * 54, rust: chosen.has(i), rank: chosen.has(i) ? n++ : -1 }));
+  if (n !== rust) throw new Error(`tray: ${n} rust beads, wanted ${rust}`);
+  return out;
+}
+const TRAYS = [{ name: "country", beads: tray(657, 39) }, { name: "survey", beads: tray(1262, 19) }];
+
+export const Trays: React.FC<{ cam: Cam; outlines: number; placed: number; countL: number; countR: number; op?: number }> = ({ cam, outlines, placed, countL, countR, op = 1 }) => (
+  <World cam={cam} op={op}>
+    <Plate file="beads.jpg" />
+    {TRAYS.map((t, side) =>
+      t.beads.map((b, i) => {
+        const count = side === 0 ? countL : countR;
+        const counted = b.rust && b.rank < count;
+        const row = Math.floor(i / 10);
+        const k = clamp((placed * 12.5 - row - (i % 10) * 0.12) / 1.5);
+        const lift = counted ? 5 : 0;
+        return (
+          <React.Fragment key={`${side}-${i}`}>
+            {k < 1 && outlines * 10 > row ? (
+              <div data-background="true" style={{ position: "absolute", left: b.x - 22, top: b.y - 22, width: 36, height: 36, borderRadius: "50%", border: "4px dashed rgba(52,36,22,0.85)" }} />
+            ) : null}
+            {k > 0 ? (
+              <div data-background="true" data-counted={counted ? t.name : `${t.name}-rest`} style={{ position: "absolute", left: b.x - 23, top: b.y - 23 - lift - (1 - k) * 34, width: 46, height: 46, opacity: clamp(k * 2.2),
+                borderRadius: "50%", boxShadow: counted ? "0 9px 7px rgba(20,12,6,0.55)" : "0 3px 4px rgba(20,12,6,0.35)" }}>
+                <Img src={staticFile(b.rust ? "bead_rust.png" : "bead_cream.png")} style={{ width: 46, height: 46, display: "block" }} />
+                {counted ? <div data-background="true" style={{ position: "absolute", left: -5, top: -5, width: 46, height: 46, borderRadius: "50%", border: "5px solid #21150c" }} /> : null}
+              </div>
+            ) : null}
+          </React.Fragment>
+        );
+      })
+    )}
+  </World>
+);
+
+// ---------------------------------------------------------------- the balance
+export const SCALE_CAM: Cam = { z: 1.75, cx: 960, cy: 660 };
+export interface SState { a: number; rust: number; cream: number; more: number; outlines: number; rings: number; big: number; bigRing: number }
+export const S04: SState = { a: 1, rust: 1, cream: 1, more: 1, outlines: 1, rings: 5, big: 1, bigRing: 1 };
+
+const Ring: React.FC<{ x: number; y: number; w: number; op?: number }> = ({ x, y, w, op = 1 }) => (
+  <Pic file="ring.png" x={x - w / 2} y={y - w * 0.318} w={w} h={w * 0.636} op={op} />
+);
+
+export const Balance: React.FC<{ cam: Cam; s: SState; op?: number }> = ({ cam, s, op = 1 }) => {
+  const dy = 178 * Math.sin((s.a * Math.PI) / 180);
+  const rustAt = (i: number) => ({ x: 712 + i * 34, y: 772 + dy });
+  const creamAt = (i: number) => (i < 5 ? { x: 1071 + i * 34, y: 772 - dy } : { x: 1088 + (i - 5) * 34, y: 743 - dy });
+  const drop = (p: number, i: number, n: number) => clamp(p * (n + 2) - i) ;
+  return (
+    <World cam={cam} op={op}>
+      <Plate file="scale_post.jpg" />
+      <Pic file="scale_panL.png" x={668} y={543 + dy} w={224} h={281} />
+      <Pic file="scale_panR.png" x={1026} y={543 - dy} w={226} h={281} />
+      <Pic file="scale_beam.png" x={754} y={496} w={412} h={58} rot={-s.a} origin="206px 30px" />
+      {Array.from({ length: 5 }, (_, i) => {
+        const k = drop(s.rust, i, 5), p = rustAt(i);
+        const gone = clamp(s.rings - i);
+        return (
+          <React.Fragment key={i}>
+            {k > 0 ? <Pic file="bead_rust.png" x={p.x - 17} y={p.y - 17 - (1 - k * k) * 190} w={34} h={34} op={clamp(k * 4)} /> : null}
+            {gone > 0 ? <Ring x={p.x} y={p.y + 3 - (1 - gone) * 40} w={46} op={clamp(gone * 3)} /> : null}
+          </React.Fragment>
+        );
+      })}
+      {Array.from({ length: 9 }, (_, i) => {
+        const k = i < 5 ? drop(s.cream, i, 5) : drop(s.more, i - 5, 4), p = creamAt(i);
+        return k > 0 ? <Pic key={i} file="bead_cream.png" x={p.x - 17} y={p.y - 17 - (1 - k * k) * 190} w={34} h={34} op={clamp(k * 4)} /> : null;
+      })}
+      {/* half as common: beside the one large bead, the place of the one that is missing */}
+      {s.outlines > 0 ? <div data-background="true" style={{ position: "absolute", left: 448, top: 792, width: 72, height: 72, borderRadius: "50%", border: "7px dashed #4a1f0e", opacity: s.outlines * (1 - s.bigRing) }} /> : null}
+      {s.big > 0 ? (
+        <div data-background="true" style={{ position: "absolute", left: 0, top: 0, opacity: s.big }}>
+          <div data-background="true" style={{ position: "absolute", left: 542, top: 866, width: 100, height: 22, borderRadius: "50%", background: "radial-gradient(closest-side, rgba(50,28,10,0.55), rgba(50,28,10,0))" }} />
+          <Pic file="bead_rust.png" x={544} y={790} w={90} h={90} />
+          {s.bigRing > 0 ? <Ring x={589} y={843 - (1 - s.bigRing) * 60} w={118} op={clamp(s.bigRing * 3)} /> : null}
+        </div>
+      ) : null}
+    </World>
+  );
+};
+
+// ---------------------------------------------------------------- the group, opened
+export const BRIGHT_CAM: Cam = { z: 1.75, cx: 561, cy: 732 };
+// [x, y, tilt] on an upper arm; the five of the eight in the lit room, the two of the eight in the dim one
+const PL_LIT: [number, number, number][] = [[236, 556, 30], [668, 562, -68], [220, 738, -70], [397, 732, -66], [772, 738, -70]];
+const PL_DIM: [number, number, number][] = [[1274, 582, 70], [1538, 738, 68]];
+const WRISTS: [number, number][] = [[216, 503], [389, 541], [553, 502], [718, 536], [95, 690], [274, 703], [456, 698], [650, 712]];
+
+const Plaster: React.FC<{ x: number; y: number; rot: number; k: number }> = ({ x, y, rot, k }) =>
+  k <= 0 ? null : (
+    <div data-background="true" style={{ position: "absolute", left: x - 21, top: y - 11 - (1 - k) * 60, width: 42, height: 22, opacity: clamp(k * 3), transform: `rotate(${rot}deg) scale(${1 + (1 - k) * 0.8})` }}>
+      <div data-background="true" style={{ position: "absolute", inset: 0, borderRadius: 11, background: PLASTER, border: "2.5px solid #123d6e", boxSizing: "border-box" }} />
+      <div data-background="true" style={{ position: "absolute", left: 14, top: 4, width: 14, height: 14, borderRadius: 3, background: "#d8ecff" }} />
+    </div>
+  );
+
+export const Rooms: React.FC<{ cam: Cam; plasters: number[]; rings: number[]; rings2?: number[]; op?: number }> = ({ cam, plasters, rings, rings2, op = 1 }) => (
+  <World cam={cam} op={op}>
+    <Plate file="door_group.jpg" />
+    {PL_LIT.map(([x, y, r], i) => <Plaster key={i} x={x} y={y} rot={r} k={plasters[i] ?? 0} />)}
+    {PL_DIM.map(([x, y, r], i) => <Plaster key={i} x={x} y={y} rot={r} k={1} />)}
+    {WRISTS.map(([x, y], i) => {
+      const k = rings[i] ?? 0;
+      const k2 = rings2?.[i] ?? 0;
+      return (
+        <React.Fragment key={i}>
+          {k > 0 ? <Ring x={x} y={y - (1 - k) * 70} w={62} op={clamp(k * 3)} /> : null}
+          {k2 > 0 ? <Ring x={x} y={y - 12 - (1 - k2) * 70} w={62} op={clamp(k2 * 3)} /> : null}
+        </React.Fragment>
+      );
+    })}
+  </World>
+);
+
+// ---------------------------------------------------------------- the street
+export interface TState { env: number[]; light: number; tablet: number }
+// [x, y, width, turn]: each envelope lying on the step or path of its house, far to near
+const DOORS: [number, number, number, number][] = [[278, 652, 52, -8], [478, 668, 54, 7], [772, 692, 58, -6], [1340, 741, 60, 5]];
+
+export const Street: React.FC<{ cam: Cam; s: TState; op?: number }> = ({ cam, s, op = 1 }) => (
+  <World cam={cam} op={op}>
+    <Plate file="mail.jpg" />
+    {s.light < 1 ? (
+      <svg data-background="true" width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", left: 0, top: 0, mixBlendMode: "multiply" }}>
+        <defs>
+          <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7" /></filter>
+          <filter id="softer" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="32" /></filter>
+        </defs>
+        <g opacity={1 - s.light}>
+          <rect x={1300} y={505} width={330} height={195} fill="#8b8fb6" opacity={0.7} filter="url(#softer)" />
+          <rect x={1512} y={516} width={86} height={116} rx={8} fill="#4c5078" filter="url(#soft)" />
+          <rect x={1378} y={530} width={74} height={165} rx={10} fill="#6a6e96" filter="url(#soft)" />
+        </g>
+      </svg>
+    ) : null}
+    {DOORS.map(([x, y, w, turn], i) => {
+      const k = s.env[i] ?? 0;
+      if (k <= 0) return null;
+      const h = (w * 190) / 272;
+      return (
+        <React.Fragment key={i}>
+          <div data-background="true" style={{ position: "absolute", left: x - w * 0.55, top: y - h * 0.22, width: w * 1.14, height: h * 0.7, borderRadius: "50%", background: "radial-gradient(closest-side, rgba(10,8,14,0.65), rgba(10,8,14,0))", opacity: k }} />
+          <Img src={staticFile("envelope.png")} style={{ position: "absolute", left: x - w / 2, top: y - h / 2 - (1 - k) * 70, width: w, height: h, opacity: clamp(k * 3), transform: `rotate(${turn - (1 - k) * 20}deg) scaleY(${lerp(1, 0.55, k)})` }} />
+        </React.Fragment>
+      );
+    })}
+    {s.tablet > 0 ? (
+      <div data-background="true" style={{ position: "absolute", left: 1327, top: 675 - (1 - s.tablet) * 70, width: 70, height: 52, opacity: clamp(s.tablet * 3), transform: `rotate(-3deg) scaleY(${lerp(1, 0.46, s.tablet)}) skewX(${-24 * s.tablet}deg)`, filter: "drop-shadow(0 4px 2px rgba(8,6,12,0.7))" }}>
+        <Img src={staticFile("tablet.png")} style={{ position: "absolute", left: 0, top: 0, width: 70, height: 52 }} />
+        <div data-background="true" style={{ position: "absolute", left: 6, top: 5, width: 58, height: 42, borderRadius: 3, background: "linear-gradient(140deg, #eaf6ff, #86b9dd)" }} />
+      </div>
+    ) : null}
+  </World>
+);
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, staticFile, Img } from "remotion";
+import { BrandEnd, BrandTitle, CountdownRing, FONT, clamp, easeOutCubic, progress, useScene, type SceneMap } from "../../engine/src";
+import {
+  Balance, BRIGHT_CAM, Cam, EMPTY_V, FULL, INK, IVORY, Rooms, S04, SCALE_CAM, Street, Trays, V02, V05, V07, V09, Vessels, World,
+  arrivals, mix, scr, type SState, type VState,
+} from "./world";
+
+const SMALL: Cam = { z: 2.6, cx: 600, cy: 440 };
+const BIG: Cam = { z: 2.6, cx: 1460, cy: 460 };
+const FACEBOOK: Cam = { z: 1.7, cx: 1322, cy: 560 };
+const CENSUS: Cam = { z: 2.1, cx: 894, cy: 490 };
+const CHOOSE: Cam = { z: 1.85, cx: 1342, cy: 575 };
+const EXAMPLE: Cam = { z: 2.2, cx: 437, cy: 430 };
+const MIDDLE: Cam = { z: 1.9, cx: 960, cy: 500 };
+
+/** 0..1 from frame a over d frames. */
+const k = (f: number, a: number, d = 10) => progress(f, a, d);
+/** visible from a (fading in) until b (fading out). */
+const win = (f: number, a: number, b = 1e9) => clamp(k(f, a)) * (1 - k(f, b));
+
+const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#efe6d4", overflow: "hidden", fontFamily: FONT.family }}>{children}</AbsoluteFill>
+);
+
+const Label: React.FC<{ x: number; y: number; o: number; size?: number; light?: boolean; fixed?: string; children: React.ReactNode }> = ({ x, y, o, size = 46, light, fixed, children }) =>
+  o <= 0 ? null : (
+    <div data-fixed-number={fixed} style={{ position: "absolute", left: x, top: y, transform: "translate(-50%,-50%)", opacity: o, fontSize: size, fontWeight: 700,
+      lineHeight: 1.16, textAlign: "center", whiteSpace: "nowrap", color: light ? IVORY : INK,
+      textShadow: light ? "0 2px 6px rgba(20,12,6,0.85)" : "0 0 10px rgba(255,249,234,0.95)" }}>
+      {children}
+    </div>
+  );
+
+const Lines: React.FC<{ items: { d: [number, number, number, number]; o: number }[] }> = ({ items }) => (
+  <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+    {items.map(({ d: [x1, y1, x2, y2], o }, i) => (o > 0 ? (
+      <g key={i} opacity={o}>
+        <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={INK} strokeWidth={2.5} />
+        <circle cx={x2} cy={y2} r={5} fill={INK} />
+      </g>
+    ) : null))}
+  </svg>
+);
+
+/** A word pinned to a point of the painting. */
+const At: React.FC<{ cam: Cam; wx: number; wy: number; o: number; size?: number; fixed?: string; children: React.ReactNode }> = ({ cam, wx, wy, ...p }) => {
+  const [x, y] = scr(cam, wx, wy);
+  return <Label x={x} y={y} {...p} />;
+};
+
+const Cdc: React.FC<{ cam: Cam; wx: number; o: number; wy?: number }> = ({ cam, wx, o, wy = 418 }) => (
+  <At cam={cam} wx={wx} wy={wy} o={o}><div>CDC</div><div>estimate</div></At>
+);
+
+const Count: React.FC<{ name: string; n: number; total?: number }> = ({ name, n, total }) => (
+  <span data-counter={name} data-total={total}>{n}</span>
+);
+
+const SPOKEN = "study value spoken by the narrator";
+const SIZES: [number, string][] = [[480, "1,000 people"], [893, "75,000 people"], [1410, "250,000 a week"]];
+
+/** The words that stand on the vessels at the end of s02. */
+const Ends02: React.FC<{ o: number }> = ({ o }) => (
+  <>
+    <At cam={FULL} wx={480} wy={280} o={o}><Count name="small" n={4} /><span> points too high</span></At>
+    <At cam={FULL} wx={1410} wy={280} o={o}><Count name="big" n={17} /><span> points too high</span></At>
+    <Cdc cam={FULL} wx={292} o={o} />
+    <Label x={250} y={100} o={o} fixed={SPOKEN}>Mid-May 2021</Label>
+  </>
+);
+
+// ---------------------------------------------------------------- s01
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const a = at("American adults") / 30;
+  const t1 = at("a thousand people") / 30;
+  const t2 = at("one from") / 30;
+  const t3 = at("and one from") / 30;
+  const fall = React.useMemo(() => ({
+    s: arrivals("s", [a, a + 0.6], [t1, t1 + 0.9]),
+    m: arrivals("m", [a + 0.5, a + 1.4], [t2 + 0.3, t2 + 1.6]),
+    b: arrivals("b", [a + 1.1, a + 2.2], [t3 + 0.3, t3 + 1.9]),
+  }), [a, t1, t2, t3]);
+  const cam = mix({ z: 1.1, cx: 960, cy: 545 }, FULL, k(frame, 0, durationInFrames));
+  return (
+    <Stage>
+      <Vessels cam={cam} v={{ ...EMPTY_V, fall: { sec: frame / 30, at: fall } }} />
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------- s02
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fSpring = at("spring");
+  const fEst = at("such an estimate");
+  const fDraw = at("because the CDC");
+  const fDone = at("first doses", { end: true });
+  const fMid = at("mid");
+  const fSmall = at("smallest survey");
+  const fFour = at("was about");
+  const fLarge = at("The largest");
+  const fSeventeen = at("largest was about", { end: true });
+  const fBack = fSeventeen + 32;
+
+  let cam = FULL;
+  if (frame >= fSmall) cam = mix(FULL, SMALL, k(frame, fSmall, 36));
+  if (frame >= fLarge) cam = mix(SMALL, BIG, k(frame, fLarge, 32));
+  if (frame >= fBack) cam = mix(BIG, FULL, k(frame, fBack, durationInFrames - 1 - fBack));
+
+  const nSmall = frame < fFour + 8 ? 0 : Math.min(4, 1 + Math.floor((frame - fFour - 8) / 5));
+  const nBig = frame < fSeventeen ? 0 : Math.min(17, 1 + Math.floor((frame - fSeventeen) / 1.7));
+  const v: VState = {
+    ...EMPTY_V,
+    light: k(frame, fSpring - 8, 20),
+    line: k(frame, fDraw, fDone - fDraw),
+    pencil: win(frame, fDraw - 8, fDone + 4),
+    marks: { s: nSmall, m: 0, b: nBig },
+  };
+
+  const sizesOut = [fBack + 400, fSmall, fLarge];
+  const sizeO = (i: number) => {
+    const inn = k(frame, fEst + i * 9);
+    if (i === 0) return inn * (1 - k(frame, fLarge, 8));
+    if (i === 1) return inn * (1 - k(frame, sizesOut[1], 8));
+    return inn * (1 - k(frame, fSmall, 8)) + win(frame, fLarge + 30, fBack);
+  };
+  const back = k(frame, durationInFrames - 8, 7);
+  const cdcFull = win(frame, fDraw + 22, fSmall);
+  return (
+    <Stage>
+      <Vessels cam={cam} v={v} />
+      {SIZES.map(([wx, t], i) => (
+        <At key={t} cam={cam} wx={wx} wy={i === 2 ? 290 : 286} o={sizeO(i)} fixed="sample size spoken by the narrator; the beads are a picture of the answers">{t}</At>
+      ))}
+      <Cdc cam={cam} wx={frame < fSmall ? 292 : 310} o={cdcFull + win(frame, fSmall + 30, fLarge)} />
+      <Cdc cam={cam} wx={1165} o={win(frame, fLarge + 30, fBack)} />
+      <Cdc cam={FULL} wx={292} o={back} />
+      {(() => {
+        const [x, y] = scr(cam, 662, 545);
+        return <Label x={x} y={y} o={nSmall > 0 ? win(frame, fFour, fLarge) : 0}>
+          <div style={{ fontSize: 72 }}><Count name="small" n={nSmall} /></div>
+          <div style={{ opacity: k(frame, fFour + 24) }}>points too high</div>
+        </Label>;
+      })()}
+      {(() => {
+        const [x, y] = scr(cam, 1724, 548);
+        return <Label x={x} y={y} o={nBig > 0 ? win(frame, fSeventeen, fBack) : 0}>
+          <div style={{ fontSize: 72 }}><Count name="big" n={nBig} /></div>
+          <div style={{ opacity: k(frame, fSeventeen + 22) }}>points</div>
+          <div style={{ opacity: k(frame, fSeventeen + 22) }}>too high</div>
+        </Label>;
+      })()}
+      <Label x={250} y={100} o={k(frame, fMid)} fixed={SPOKEN}>Mid-May 2021</Label>
+      <At cam={FULL} wx={480} wy={280} o={back}><Count name="small" n={4} /><span> points too high</span></At>
+      <At cam={FULL} wx={1410} wy={280} o={back}><Count name="big" n={17} /><span> points too high</span></At>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s03
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const fTrays = at("and about");
+  const fOut = at("it invited");
+  const fLook = at("Look at who");
+  const fCountry = at("In the country", { end: true });
+  const fSchool = at("high school");
+  const fSurvey = at("who answered");
+  const fOnly = at("only");
+  const fAnother = at("The middle survey");
+  const fCame = at("came from");
+  const fBureau = at("Census Bureau");
+  const fGroup = at("this group");
+  const fDose = at("report a dose", { end: true });
+
+  const countL = Math.min(39, Math.floor(k(frame, fCountry + 14, 105) * 39));
+  const countR = Math.min(19, Math.floor(k(frame, fOnly, 40) * 19));
+  const trayOp = k(frame, fTrays, 24);
+  const census = k(frame, fAnother, 22);
+  const trayWords = 1 - k(frame, fAnother, 8);
+  return (
+    <Stage>
+      {trayOp < 1 ? <Vessels cam={mix(FULL, FACEBOOK, k(frame, 6, fTrays))} v={V02} /> : null}
+      {census < 1 ? (
+        <Trays cam={FULL} op={trayOp} outlines={k(frame, fOut, 30)} placed={k(frame, fLook, fCountry - fLook + 6)} countL={countL} countR={countR} />
+      ) : null}
+      {census > 0 ? (
+        <Vessels cam={CENSUS} op={census} v={{ ...V02, popM: k(frame, fGroup, 36), plasters: k(frame, fCame, 60), plastersOp: 1 - k(frame, fDose, 12) }} />
+      ) : null}
+      <Ends02 o={1 - k(frame, 4, 8)} />
+      <Label x={495} y={108} o={win(frame, fCountry - 12) * trayWords}>The country</Label>
+      <Label x={795} y={108} size={54} o={countL > 0 ? trayOp * trayWords : 0}>
+        <Count name="country" n={countL} total={100} /><span data-fixed-number="the whole of this tray, checked by data-total"> of 100</span>
+      </Label>
+      <Label x={1130} y={108} o={win(frame, fSurvey) * trayWords}>The survey</Label>
+      <Label x={1435} y={108} size={54} o={countR > 0 ? trayWords : 0}>
+        <Count name="survey" n={countR} total={100} /><span data-fixed-number="the whole of this tray, checked by data-total"> of 100</span>
+      </Label>
+      {win(frame, fSchool) * trayWords > 0 ? (
+        <div style={{ position: "absolute", left: 720, top: 966, height: 58, opacity: win(frame, fSchool) * trayWords, display: "flex", alignItems: "center", gap: 18, fontSize: 46, fontWeight: 700, color: INK }}>
+          <Img src={staticFile("bead_rust.png")} style={{ width: 46, height: 46 }} />
+          <span style={{ whiteSpace: "nowrap" }}>High school or less</span>
+        </div>
+      ) : null}
+      <At cam={CENSUS} wx={894} wy={272} o={win(frame, Math.max(fBureau, fAnother + 20))} fixed="sample size of the Census survey">75,000 people</At>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s04
+const BigBeadWords: React.FC<{ o: number }> = ({ o }) => <Label x={256} y={690} o={o}><div>Counts about</div><div>twice</div></Label>;
+
+const s04: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fIn = at("repair");
+  const fWeight = at("survey weight");
+  const fHow = at("how much");
+  const fHalf = at("half as common");
+  const fLet = at("let each");
+  const fTwice = at("about twice");
+
+  const rust = k(frame, fIn, 26);
+  const cream = k(frame, fIn + 8, 24);
+  const more = k(frame, fHalf, 54);
+  const ringStart = (i: number) => fLet + 4 + i * 10;
+  let rings = 0, weighed = 0;
+  for (let i = 0; i < 5; i++) {
+    rings += k(frame, ringStart(i), 9);
+    weighed += k(frame, ringStart(i) + 6, 8);
+  }
+  // left pan weighs 5 (10 once every bead counts twice), right pan 9
+  const a = 5 * k(frame, fIn + 6, 26) + weighed - 5 * k(frame, fIn + 16, 24) - 4 * k(frame, fHalf + 6, 54);
+  const s: SState = { a, rust, cream, more, outlines: k(frame, fHalf, 10), rings, big: k(frame, fHow, 12), bigRing: k(frame, fTwice - 4, 12) };
+  const cross = k(frame, 0, 20);
+  return (
+    <Stage>
+      {cross < 1 ? <Vessels cam={CENSUS} v={V02} /> : null}
+      <Balance cam={mix({ z: 1.68, cx: 960, cy: 655 }, SCALE_CAM, k(frame, 0, durationInFrames))} s={s} op={cross} />
+      <At cam={CENSUS} wx={894} wy={272} o={1 - k(frame, 0, 8)} fixed="sample size of the Census survey">75,000 people</At>
+      <Label x={960} y={112} o={win(frame, fWeight)} size={54}>Survey weight</Label>
+      <BigBeadWords o={win(frame, fTwice)} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s05 and s06
+const Choices: React.FC<{ o: [number, number, number, number]; pick?: number }> = ({ o, pick = 0 }) => (
+  <>
+    <Label x={561} y={185} size={92} o={o[0]}>?</Label>
+    <Label x={561} y={448} size={52} o={o[1]}>Up</Label>
+    <Label x={561} y={570} size={52} o={o[2]}>Down</Label>
+    <Label x={561} y={692} size={52} o={o[3]}>No change</Label>
+    {pick > 0 ? <div data-background="true" style={{ position: "absolute", left: 463, top: 530, width: 188, height: 72, borderRadius: 40, border: `6px solid ${INK}`, opacity: pick }} /> : null}
+  </>
+);
+const CdcChoose: React.FC<{ o: number }> = ({ o }) => <Cdc cam={CHOOSE} wx={1716} wy={528} o={o} />;
+
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const fSame = at("same pattern");
+  const fGive = at("give those");
+  const fDoes = at("does the estimate");
+  const fUp = at("go up");
+  const fDown = at("go down");
+  const fStay = at("or stay");
+  const cross = k(frame, 0, 20);
+  return (
+    <Stage>
+      {cross < 1 ? <Balance cam={SCALE_CAM} s={S04} /> : null}
+      <Vessels cam={CHOOSE} op={cross} v={{ ...V02, popB: k(frame, fSame, 26), ringsB: k(frame, fGive + 6, 52) }} />
+      <Label x={960} y={112} o={1 - k(frame, 0, 8)} size={54}>Survey weight</Label>
+      <BigBeadWords o={1 - k(frame, 0, 8)} />
+      <CdcChoose o={k(frame, 14)} />
+      <Choices o={[k(frame, fDoes), k(frame, fUp), k(frame, fDown), k(frame, fStay)]} />
+    </Stage>
+  );
+};
+
+const s06_hold: React.FC = () => (
+  <Stage>
+    <Vessels cam={CHOOSE} v={V05} />
+    <CdcChoose o={1} />
+    <Choices o={[1, 1, 1, 1]} />
+    <CountdownRing size={92} strokeWidth={9} color={INK} trackColor="rgba(43,31,20,0.22)" />
+  </Stage>
+);
+
+// ---------------------------------------------------------------- s07
+const Middle14: React.FC<{ n: number; o: number; words: number; head: number }> = ({ n, o, words, head }) => (
+  <>
+    <Label x={834} y={118} o={head} fixed="sample size of the Census survey"><div>75,000 people,</div><div>weighted for schooling</div></Label>
+    <Cdc cam={MIDDLE} wx={660} wy={535} o={head} />
+    <Label x={1276} y={634} o={n > 0 ? o : 0}>
+      <div style={{ fontSize: 72 }}><Count name="mid" n={n} /></div>
+      <div style={{ opacity: words }}>points</div>
+      <div style={{ opacity: words }}>too high</div>
+    </Label>
+  </>
+);
+
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const fWorked = at("worked example");
+  const fFifty = at("estimate from", { end: true });
+  const fSix = at("percent to", { end: true });
+  const fBut = at("But the census");
+  const fUsed = at("already used weights");
+  const fFourteen = at("was still", { end: true });
+
+  let cam = mix(CHOOSE, EXAMPLE, k(frame, 18, 30));
+  if (frame >= fBut) cam = mix(EXAMPLE, MIDDLE, k(frame, fBut, 36));
+  const n = frame < fFourteen ? 0 : Math.min(14, 1 + Math.floor((frame - fFourteen) / 2));
+  const exOp = win(frame, 30, fBut);
+  const v: VState = {
+    ...V05,
+    example: {
+      op: exOp,
+      fill: progress(frame, fWorked - 6, 70),
+      drop: k(frame, fFifty + 12, Math.max(20, fSix - fFifty - 6)),
+      mark50: k(frame, fFifty),
+      mark46: k(frame, fSix),
+    },
+    ringsBOp: 1 - k(frame, 16, 12),
+    ringsM: k(frame, fUsed, 40),
+    marks: { s: 4, m: n, b: 17 },
+  };
+  const gone = 1 - k(frame, 14, 10);
+  return (
+    <Stage>
+      <Vessels cam={cam} v={v} />
+      <CdcChoose o={gone} />
+      <Choices o={[1 - k(frame, 4, 8), 1 - k(frame, 4, 8), gone, 1 - k(frame, 4, 8)]} pick={k(frame, 0, 6) * gone} />
+      <At cam={EXAMPLE} wx={312} wy={288} o={win(frame, fWorked, fBut - 6)}>Worked example</At>
+      <At cam={EXAMPLE} wx={333} wy={396} o={win(frame, fFifty, fBut - 6)} fixed="worked example">50%</At>
+      <At cam={EXAMPLE} wx={333} wy={429} o={win(frame, fSix, fBut - 6)} fixed="worked example">46%</At>
+      <Middle14 n={n} o={1} words={k(frame, fFourteen + 24)} head={win(frame, Math.max(fUsed, fBut + 32))} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s08: the shot that carries the film
+const RoomWords: React.FC<{ answered: number; wall: number; away: number; same: number }> = ({ answered, wall, away, same }) => (
+  <>
+    <At cam={BRIGHT_CAM} wx={905} wy={472} o={answered}>Answered</At>
+    <At cam={FULL} wx={640} wy={262} o={wall}>Answered</At>
+    <Label x={1416} y={246} light o={away}>Stayed away</Label>
+    {same > 0 ? (
+      <div data-background="true" style={{ position: "absolute", left: 810, top: 70, width: 300, height: 76, borderRadius: 38, background: "#f8efda", boxShadow: "0 0 18px 8px #f8efda", opacity: same }} />
+    ) : null}
+    <Lines items={[{ d: [805, 120, 668, 208], o: same }, { d: [1115, 120, 1380, 196], o: same }]} />
+    <Label x={960} y={108} o={same}>Same group</Label>
+  </>
+);
+const ALL8 = [1, 1, 1, 1, 1, 1, 1, 1];
+
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const fWho = at("the people who answered");
+  const fDouble = at("Double the weight");
+  const fSame = at("stays exactly");
+  const fOpen = at("The tilt");
+  const fWeights = at("and neither");
+
+  const plasters = [0, 1, 2, 3, 4].map((i) => easeOutCubic(k(frame, fWho + i * 14, 11)));
+  const step = Math.max(6, Math.floor((fSame - fDouble - 12) / 8));
+  const rings = ALL8.map((_, i) => easeOutCubic(k(frame, fDouble + i * step, 11)));
+  const rings2 = ALL8.map((_, i) => easeOutCubic(k(frame, fWeights + i * 4, 9)));
+  const cam = mix(BRIGHT_CAM, FULL, k(frame, fOpen, 38));
+  const cross = k(frame, 0, 20);
+  const opened = k(frame, fOpen + 30);
+  return (
+    <Stage>
+      {cross < 1 ? <Vessels cam={MIDDLE} v={V07} /> : null}
+      <Rooms cam={cam} plasters={plasters} rings={rings} rings2={rings2} op={cross} />
+      <Middle14 n={14} o={1 - k(frame, 0, 8)} words={1} head={1 - k(frame, 0, 8)} />
+      <RoomWords answered={win(frame, fWho, fOpen)} wall={opened} away={k(frame, fOpen + 30)} same={k(frame, fOpen + 40)} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s09
+const MarginWords: React.FC<{ o: number; big: number; small: number; cdc: number }> = ({ o, big, small, cdc }) => (
+  <>
+    <Lines items={[
+      { d: [1040, 205, ...scr(FULL, 1214, 368)], o: o * big },
+      { d: [755, 205, ...scr(FULL, 550, 418)], o: o * small },
+    ]} />
+    <At cam={FULL} wx={894} wy={220} o={o}>Margin of error</At>
+    <Cdc cam={FULL} wx={292} o={cdc} />
+  </>
+);
+
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const fMargin = at("narrow margin");
+  const fCovers = at("covers only");
+  const fAway = at("It says nothing");
+  const fSmall = at("small survey gave");
+  const fWider = at("wider ranges");
+  const fIncl = at("they included");
+  const cross = k(frame, 0, 20);
+  const v: VState = {
+    ...V07,
+    bandB: k(frame, fMargin, 24),
+    redraw: progress(frame, fCovers - 16, 60),
+    away: k(frame, fAway, 14),
+    bandS: easeOutCubic(k(frame, fWider, 22)),
+    lineW: 5 + 6 * k(frame, fIncl, 10),
+  };
+  return (
+    <Stage>
+      {cross < 1 ? <Rooms cam={FULL} plasters={ALL8} rings={ALL8} rings2={ALL8} /> : null}
+      <Vessels cam={FULL} v={v} op={cross} />
+      <RoomWords answered={0} wall={1 - k(frame, 0, 8)} away={1 - k(frame, 0, 8)} same={1 - k(frame, 0, 8)} />
+      <MarginWords o={k(frame, fMargin + 12)} big={1} small={k(frame, fWider + 10)} cdc={k(frame, 14)} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s10
+const s10: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fMail = at("recruited by mail");
+  const fEvery = at("nearly every address", { end: true });
+  const fTablets = at("gave tablets", { end: true });
+  const fWithout = at("to people without");
+  const fHere = at("Here");
+  const fCloser = at("came closer");
+
+  const gap = (fEvery - fMail + 20) / 3;
+  const env = [0, 1, 2, 3].map((i) => easeOutCubic(k(frame, Math.round(fMail - 26 + i * gap), 14)));
+  const cam = mix(FULL, { z: 1.24, cx: 1090, cy: 580 }, k(frame, 0, fHere + 20));
+  const street = k(frame, 0, 22);
+  const home = k(frame, fHere - 4, 14);
+  return (
+    <Stage>
+      {street < 1 ? <Vessels cam={FULL} v={V09} /> : null}
+      {home < 1 ? <Street cam={cam} op={street} s={{ env, light: k(frame, fTablets - 8, 16), tablet: easeOutCubic(k(frame, fWithout - 6, 16)) }} /> : null}
+      {home > 0 ? <Vessels cam={FULL} op={home} v={{ ...V09, glowS: k(frame, fCloser - 6, 20) }} /> : null}
+      <MarginWords o={1 - k(frame, 0, 8)} big={1} small={1} cdc={1 - k(frame, 0, 8)} />
+    </Stage>
+  );
+};
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = { s01, title_card, s02, s03, s04, s05, s06_hold, s07, s08, s09, s10, s11_end_card };

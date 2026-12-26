@@ -1,0 +1,3020 @@
+// ===== assets.d.ts =====
+declare module "*.jpg" {
+  const src: string;
+  export default src;
+}
+declare module "*.png" {
+  const src: string;
+  export default src;
+}
+
+// ===== data.ts =====
+import dataPairs from "./data_pairs.json";
+
+export const W = 1920;
+export const H = 1080;
+
+// Enforce data_pairs.json integrity at bundle/runtime
+export const N_NEITHER = dataPairs.categories.neither.drawn;
+export const N_WHITE = dataPairs.categories.white.drawn;
+export const N_HISPANIC = dataPairs.categories.hispanic.drawn;
+export const N_TOTAL = N_NEITHER + N_WHITE + N_HISPANIC;
+export const N_DIFF = N_WHITE + N_HISPANIC;
+
+if (N_TOTAL !== 100 || N_NEITHER !== 55 || N_WHITE !== 29 || N_HISPANIC !== 16 || N_DIFF !== 45) {
+  throw new Error(
+    `data_pairs.json failed assertion: neither=${N_NEITHER}, white=${N_WHITE}, hispanic=${N_HISPANIC}, total=${N_TOTAL}`
+  );
+}
+
+export const PAIR_STUDY_TOTAL = dataPairs.totalPairsInStudy; // 1775
+
+// One color, one meaning for the whole film
+export const PALETTE = {
+  ink: "#2C261F",
+  inkSoft: "#5A5045",
+  cream: "#FAF5E8",
+  creamTag: "rgba(250, 244, 230, 0.92)",
+  creamEdge: "rgba(44, 38, 31, 0.18)",
+  hook: "#5C4E3C",
+  rail: "#4D4235",
+  gold: "#C8901A",       // White tester heard about more
+  goldLight: "#F2CF73",
+  teal: "#1B8A7E",       // Hispanic tester heard about more
+  tealLight: "#76C7BC",
+  gray: "#A5A096",       // Neither ahead
+  graySoft: "#C5C0B6",
+  coinFill: "#FBF6EA",   // Neutral cream for s10 coins (NO gold/teal/gray)
+  coinStroke: "#2C261F",
+} as const;
+
+export const LABEL_FONT =
+  "'Georgia', 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif";
+export const UI_FONT =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+export const LABEL_PX = 46;
+
+export type PairOutcome = "neither" | "white" | "hispanic";
+
+// Deterministic PRNG (Mulberry32) — never Math.random
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function shuffleSeeded<T>(arr: T[], seed: number): T[] {
+  const out = [...arr];
+  const rnd = mulberry32(seed);
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export interface CameraState {
+  cx: number;
+  cy: number;
+  scale: number;
+}
+
+/** Clamp camera so painted plate edges never show (scale >= minScale). */
+export function clampCamera(cam: CameraState, minScale = 1.06): CameraState {
+  const scale = Math.max(minScale, cam.scale);
+  const halfW = W / (2 * scale);
+  const halfH = H / (2 * scale);
+  const cx = Math.min(W - halfW, Math.max(halfW, cam.cx));
+  const cy = Math.min(H - halfH, Math.max(halfH, cam.cy));
+  return { cx, cy, scale };
+}
+
+export interface PairRecord {
+  id: number;
+  row: number;
+  col: number;
+  outcome: PairOutcome;
+  // Appear order in s03 (0..99; hero pair id=10 is index 0)
+  appearRank: number;
+  // Gray turn order in s05 (0..54 for "neither", -1 otherwise)
+  grayRank: number;
+  // Rail slot index on its outcome rail (0..28 for white, 0..15 for hispanic, -1 for neither)
+  railSlot: number;
+  // Cascade sequence order in s08_move (0..44 for diff pairs, -1 for neither)
+  moveRank: number;
+  // Position in the spacious s03/s05 20x5 grid
+  wideX: number;
+  wideY: number;
+  // Position in the lifted s06..s08 15x3 waiting grid (for the 45 differing pairs; -1 for neither)
+  waitRank: number;
+  upperX: number;
+  upperY: number;
+}
+
+export const GRID_COLS = 10;
+export const GRID_ROWS = 10;
+
+// Full-wall 10x10 layout for s03 & s05 (pair center X, disc top Y)
+// Fills wall y=132..840, x=120..1800 with two 46px side-by-side tags per pair!
+const WIDE_X0 = 186;
+const WIDE_DX = (1734 - WIDE_X0) / (GRID_COLS - 1); // 172 px per pair
+const WIDE_Y0 = 148;
+const WIDE_DY = 71; // 10 rows -> y = 148..845
+
+// Waiting 3x15 layout for the 45 differing pairs in s06, s07_hold, s08_move (centered above rails!)
+export const WAIT_COLS = 15;
+const WAIT_X0 = 152;
+const WAIT_DX = (1768 - WAIT_X0) / (WAIT_COLS - 1); // 115.4 px per pair (96px pairW -> 19px gap!)
+const WAIT_Y0 = 136;
+const WAIT_DY = 96;
+
+// Hero pair spot in office_b (quiet sunlit wall paint to left of Hispanic visitor)
+export const HERO_OFFICE_POS = { x: 945, y: 54 };
+export const HERO_PAIR_ID = 4; // Row 0, Col 4 — upper center!
+
+// Build deterministic 100-pair dataset
+function buildPairs(): PairRecord[] {
+  const allIds = Array.from({ length: N_TOTAL }, (_, i) => i);
+  // Hero pair is kept as one of the 45 differing pairs (or cream -> gold/teal in s08_move)
+  const nonHeroIds = shuffleSeeded(
+    allIds.filter((id) => id !== HERO_PAIR_ID),
+    20261225
+  );
+
+  // Choose 55 neither, 29 white, 16 hispanic (hero gets white or hispanic so it stays bright in s05 & s11!)
+  const neitherIds = new Set(nonHeroIds.slice(0, N_NEITHER));
+  const whiteIds = new Set<number>([HERO_PAIR_ID, ...nonHeroIds.slice(N_NEITHER, N_NEITHER + N_WHITE - 1)]);
+  const hispanicIds = new Set(nonHeroIds.slice(N_NEITHER + N_WHITE - 1));
+
+  // Double-check exact counts
+  if (neitherIds.size !== N_NEITHER || whiteIds.size !== N_WHITE || hispanicIds.size !== N_HISPANIC) {
+    throw new Error("Pair partition count mismatch");
+  }
+
+  // Appear order in s03: hero (0), then radial wave outward from hero
+  const heroR = Math.floor(HERO_PAIR_ID / GRID_COLS);
+  const heroC = HERO_PAIR_ID % GRID_COLS;
+  const byDist = allIds
+    .filter((id) => id !== HERO_PAIR_ID)
+    .map((id) => {
+      const r = Math.floor(id / GRID_COLS);
+      const c = id % GRID_COLS;
+      const dist = Math.hypot((c - heroC) * 1.4, (r - heroR) * 1.0);
+      return { id, dist };
+    })
+    .sort((a, b) => a.dist - b.dist || a.id - b.id);
+  const appearRankMap = new Map<number, number>([[HERO_PAIR_ID, 0]]);
+  byDist.forEach((item, idx) => appearRankMap.set(item.id, idx + 1));
+
+  // Gray turn order in s05
+  const grayOrder = shuffleSeeded([...neitherIds], 55100);
+  const grayRankMap = new Map<number, number>();
+  grayOrder.forEach((id, i) => grayRankMap.set(id, i));
+
+  // Rail slots (fill left-to-right in reading/row order so movement reads smoothly)
+  const whiteOrdered = shuffleSeeded([...whiteIds], 2916);
+  const hispanicOrdered = shuffleSeeded([...hispanicIds], 1629);
+  const whiteSlotMap = new Map<number, number>();
+  whiteOrdered.forEach((id, i) => whiteSlotMap.set(id, i));
+  const hispanicSlotMap = new Map<number, number>();
+  hispanicOrdered.forEach((id, i) => hispanicSlotMap.set(id, i));
+
+  // Interleave gold & teal across s08_move so both rows build simultaneously!
+  const moveSequence: number[] = [];
+  let wi = 0;
+  let hi = 0;
+  for (let step = 0; step < N_DIFF; step++) {
+    // Proportional Bresenham interleaving keeps both rows progressing evenly
+    const wantWhite = (step + 1) * (N_WHITE / N_DIFF);
+    if (wi < N_WHITE && (hi >= N_HISPANIC || wi < wantWhite)) {
+      moveSequence.push(whiteOrdered[wi++]);
+    } else {
+      moveSequence.push(hispanicOrdered[hi++]);
+    }
+  }
+  const moveRankMap = new Map<number, number>();
+  moveSequence.forEach((id, i) => moveRankMap.set(id, i));
+
+  // Waiting order for the 45 differing pairs (row-major reading order inside the 3x15 waiting block)
+  const diffOrdered = allIds.filter((id) => !neitherIds.has(id));
+  const waitRankMap = new Map<number, number>();
+  diffOrdered.forEach((id, i) => waitRankMap.set(id, i));
+
+  return allIds.map((id) => {
+    const row = Math.floor(id / GRID_COLS);
+    const col = id % GRID_COLS;
+    const outcome: PairOutcome = neitherIds.has(id)
+      ? "neither"
+      : whiteIds.has(id)
+      ? "white"
+      : "hispanic";
+    const railSlot =
+      outcome === "white"
+        ? whiteSlotMap.get(id)!
+        : outcome === "hispanic"
+        ? hispanicSlotMap.get(id)!
+        : -1;
+    const waitRank = waitRankMap.get(id) ?? -1;
+    const wRow = waitRank >= 0 ? Math.floor(waitRank / WAIT_COLS) : 0;
+    const wCol = waitRank >= 0 ? waitRank % WAIT_COLS : 0;
+    return {
+      id,
+      row,
+      col,
+      outcome,
+      appearRank: appearRankMap.get(id)!,
+      grayRank: grayRankMap.get(id) ?? -1,
+      railSlot,
+      moveRank: moveRankMap.get(id) ?? -1,
+      wideX: WIDE_X0 + col * WIDE_DX,
+      wideY: WIDE_Y0 + row * WIDE_DY,
+      waitRank,
+      upperX: waitRank >= 0 ? WAIT_X0 + wCol * WAIT_DX : WIDE_X0 + col * WIDE_DX,
+      upperY: waitRank >= 0 ? WAIT_Y0 + wRow * WAIT_DY : WIDE_Y0 + row * WIDE_DY,
+    };
+  });
+}
+
+export const PAIRS: PairRecord[] = buildPairs();
+
+// Two equal-length rails representing 45 possible pairs so 22.5 IS the exact geometric midpoint!
+// One pair per 38 px slot -> 45 * 38 = 1710 px centered on x = 960 (x0 = 105, x1 = 1815)
+export const RAIL = {
+  x0: 105,
+  x1: 1815,
+  width: 45 * 38, // 1710
+  slots: N_DIFF, // 45
+  pitch: 38, // 38 px per pair (32px stacked pair -> 6px clear gap!)
+  midX: 105 + 22.5 * 38, // 960 px — dead center!
+  whiteY: 544,
+  hispanicY: 732,
+} as const;
+
+export function railSlotX(slot: number): number {
+  return RAIL.x0 + (slot + 0.5) * RAIL.pitch;
+}
+
+// s11 wrapped blocks on quiet sunlit wall between framed picture (x<=735) and man (x>=1135), above cabinet (y<=415)
+// Gold: 29 pairs wrapped 10, 10, 9. Teal: 16 pairs wrapped 10, 6.
+export interface OfficePairSlot {
+  x: number;
+  y: number;
+  outcome: "white" | "hispanic";
+  idx: number;
+}
+
+export function buildS11Slots(): OfficePairSlot[] {
+  const out: OfficePairSlot[] = [];
+  const x0 = 768;
+  const dx = 36; // 10 pairs -> x = 756..1104 (strictly inside 735..1145!)
+  // Gold block: 29 pairs (10, 10, 9)
+  for (let i = 0; i < N_WHITE; i++) {
+    const r = Math.floor(i / 10);
+    const c = i % 10;
+    out.push({ x: x0 + c * dx, y: 132 + r * 40, outcome: "white", idx: i });
+  }
+  // Teal block: 16 pairs (10, 6) below gold block with clear 22px gap; bottom y~350 clears cabinet papers!
+  for (let i = 0; i < N_HISPANIC; i++) {
+    const r = Math.floor(i / 10);
+    const c = i % 10;
+    out.push({ x: x0 + c * dx, y: 272 + r * 40, outcome: "hispanic", idx: i });
+  }
+  return out;
+}
+
+export const S11_SLOTS: OfficePairSlot[] = buildS11Slots();
+
+// Clean twin head-to-mid-torso crop of both visitors from office_a.jpg / office_b.jpg
+// Avoids the agent's hand/thumb (y >= 588) and the coat rack (x >= 1580) in BOTH plates
+export const VISITOR_CROP = { x: 1100, y: 68, w: 460, h: 510 } as const;
+
+// Dense deterministic coin swarm for s10 ("hundreds of fair flips") — 220 neutral coins (110 heads, 110 tails)
+// Clustered tightly around RAIL.midX (960) so visually it reads as hundreds near even, NEVER countable 26 & 25!
+export interface SwarmCoin {
+  id: number;
+  cx: number;
+  cy: number;
+  r: number;
+  side: "heads" | "tails";
+  /** 0..1 arrival rank from center outward */
+  rank: number;
+}
+
+function buildCoinSwarm(): SwarmCoin[] {
+  const rnd = mulberry32(20261226);
+  const out: SwarmCoin[] = [];
+  const half = 110;
+  const xSpan = 420; // +/- 420 px around RAIL.midX (960 -> 540..1380)
+
+  const makeBand = (side: "heads" | "tails", yTop: number, yBot: number, idBase: number) => {
+    for (let i = 0; i < half; i++) {
+      // Bell-weighted density toward the center tick (sum of 2 uniforms = triangular distribution)
+      const u = (rnd() + rnd()) * 0.5 - 0.5; // [-0.5, 0.5], peaked at 0
+      const jitterX = (rnd() - 0.5) * 60;
+      const cx = Math.max(RAIL.midX - xSpan, Math.min(RAIL.midX + xSpan, RAIL.midX + u * 2 * xSpan + jitterX));
+      // Mild organic vertical scatter so coins pack thickly like a real pile/swarm
+      const v = rnd();
+      const cy = yTop + v * (yBot - yTop);
+      const r = 10 + Math.floor(rnd() * 3); // 10..12 px
+      const distNorm = Math.min(1, Math.abs(cx - RAIL.midX) / xSpan);
+      const rank = Math.min(1, distNorm * 0.75 + rnd() * 0.25);
+      out.push({ id: idBase + i, cx, cy, r, side, rank });
+    }
+  };
+
+  makeBand("heads", 160, 228, 0);
+  makeBand("tails", 252, 320, half);
+  return out;
+}
+
+export const COIN_SWARM: SwarmCoin[] = buildCoinSwarm();
+
+// ===== parts.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import tagSm from "./assets/tag_sm.png";
+import keySm from "./assets/key_sm.png";
+import {
+  H,
+  LABEL_FONT,
+  LABEL_PX,
+  PALETTE,
+  VISITOR_CROP,
+  W,
+  clampCamera,
+  type CameraState,
+  type PairOutcome,
+} from "./data";
+
+// ---- Full-screen painted plate under a clamped camera (scale >= 1.06, never shows rough edges) ----
+export const PlateBg: React.FC<{
+  src: string;
+  cam: CameraState;
+  opacity?: number;
+  brightness?: number;
+  saturate?: number;
+  contrast?: number;
+  warmth?: number; // subtle morning vs afternoon tint (0 = none)
+  minScale?: number;
+}> = ({
+  src,
+  cam,
+  opacity = 1,
+  brightness = 1,
+  saturate = 1,
+  contrast = 1,
+  warmth = 0,
+  minScale = 1.06,
+}) => {
+  const c = clampCamera(cam, minScale);
+  const tx = W / 2 - c.cx * c.scale;
+  const ty = H / 2 - c.cy * c.scale;
+  const filters: string[] = [];
+  if (brightness !== 1) filters.push(`brightness(${brightness.toFixed(3)})`);
+  if (saturate !== 1) filters.push(`saturate(${saturate.toFixed(3)})`);
+  if (contrast !== 1) filters.push(`contrast(${contrast.toFixed(3)})`);
+  if (warmth > 0) filters.push(`sepia(${(warmth * 0.14).toFixed(3)})`);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: W,
+          height: H,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${c.scale})`,
+          filter: filters.length > 0 ? filters.join(" ") : undefined,
+        }}
+      />
+    </div>
+  );
+};
+
+// ---- One hook holding one or two identical blank cream tags (never overlapping while counted) ----
+export const TagPair: React.FC<{
+  /** Hook anchor center X in screen coordinates */
+  x: number;
+  /** Hook anchor top Y in screen coordinates */
+  y: number;
+  /** Diameter/width of ONE tag disc in px */
+  tagW: number;
+  /** Opacity of the outer wrapper (keep >= 0.5 when dataCounted is used!) */
+  opacity?: number;
+  /** Opacity of the second tag (0..1; 1 = full pair) */
+  secondOpacity?: number;
+  /** Visual state mark: null = unmarked cream, "neither" = flat pale gray recessed, "white" = gold mark, "hispanic" = teal mark */
+  mark?: PairOutcome | null;
+  /** 0..1 blend of the mark appearance */
+  markBlend?: number;
+  /** Dark ink border width around each cream tag (default 5 px for clear readability) */
+  inkBorder?: number;
+  /** Optional accent ring around the second tag only (for "slightly better finances on paper") */
+  secondAccentRing?: number;
+  /** Data attribute for counts.mjs auditor */
+  dataCounted?: string;
+  /** Slight rotation swing around the hook in degrees */
+  swingDeg?: number;
+  /** Gap between the two side-by-side tags (fraction of tagW) */
+  gapRatio?: number;
+  /** Compact disc mode (short string loop so 100 pairs fill y 148..845 cleanly with 46px+ tags!) */
+  compact?: boolean;
+  /** Visual opacity override inside the wrapper (lets flat pale gray look recessed while data-counted stays >= 0.5!) */
+  innerOpacity?: number;
+  /** Show top painted hook peg */
+  showHook?: boolean;
+}> = ({
+  x,
+  y,
+  tagW,
+  opacity = 1,
+  secondOpacity = 1,
+  mark = null,
+  markBlend = 1,
+  inkBorder = 5,
+  secondAccentRing = 0,
+  dataCounted,
+  swingDeg = 0,
+  gapRatio = 0.1,
+  compact = false,
+  innerOpacity = 1,
+  showHook = true,
+}) => {
+  if (opacity <= 0.004) return null;
+  const tagH = compact ? tagW : tagW * (280 / 204);
+  const gap = Math.max(2, tagW * gapRatio);
+  const hookH = showHook ? (compact ? 10 : Math.max(10, tagW * 0.24)) : 0;
+  const pairW = tagW * 2 + gap;
+  const totalH = hookH + tagH;
+
+  const m = markBlend > 0.01 ? mark : null;
+  const isNeither = m === "neither";
+
+  const isSingle = secondOpacity < 0.05;
+  const tag1X = isSingle ? (pairW - tagW) / 2 : 0;
+  const tag2X = tagW + gap;
+  const diskCx = tagW * 0.5;
+  const diskCy = compact ? tagH * 0.5 : tagH * 0.635;
+  const diskR = compact ? tagW * 0.5 - Math.min(3, inkBorder * 0.5) : tagW * 0.44;
+
+  const fillCol = isNeither
+    ? "#DFDBD2"
+    : m === "white"
+    ? "#F6E2A9"
+    : m === "hispanic"
+    ? "#BDE3DE"
+    : "#FCF7EA";
+  const strokeCol = isNeither
+    ? "#BDB7AC"
+    : m === "white"
+    ? PALETTE.gold
+    : m === "hispanic"
+    ? PALETTE.teal
+    : PALETTE.ink;
+  const strokeW = isNeither ? 1.5 : Math.max(2, inkBorder);
+
+  const renderOneTag = (tx: number, tagOpacity: number, isSecond: boolean) => (
+    <div
+      style={{
+        position: "absolute",
+        left: tx,
+        top: hookH,
+        width: tagW,
+        height: tagH,
+        opacity: tagOpacity,
+      }}
+    >
+      {compact ? (
+        <svg
+          width={tagW}
+          height={tagH}
+          viewBox={`0 0 ${tagW} ${tagH}`}
+          style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+        >
+          {/* Short twine connecting tag top to peg hook */}
+          {showHook && (
+            <line
+              x1={diskCx}
+              y1={-hookH + 3}
+              x2={diskCx}
+              y2={2}
+              stroke={isNeither ? "#C5C0B6" : PALETTE.hook}
+              strokeWidth={isNeither ? 1.2 : 2.2}
+              strokeLinecap="round"
+            />
+          )}
+          <circle
+            cx={diskCx}
+            cy={diskCy}
+            r={diskR}
+            fill={fillCol}
+            stroke={strokeCol}
+            strokeWidth={strokeW}
+          />
+          {!isNeither && (
+            <circle cx={diskCx} cy={diskCy - diskR + 7} r={2.2} fill={PALETTE.hook} fillOpacity={0.65} />
+          )}
+        </svg>
+      ) : (
+        <>
+          <Img
+            src={tagSm}
+            style={{
+              width: tagW,
+              height: tagH,
+              display: "block",
+              filter: isNeither
+                ? "grayscale(1) brightness(1.06) opacity(0.5)"
+                : "drop-shadow(0px 2px 3px rgba(44, 38, 31, 0.25))",
+            }}
+          />
+          <svg
+            width={tagW}
+            height={tagH}
+            viewBox={`0 0 ${tagW} ${tagH}`}
+            style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+          >
+            <circle
+              cx={diskCx}
+              cy={diskCy}
+              r={diskR}
+              fill={
+                m === "white"
+                  ? "rgba(200, 144, 26, 0.26)"
+                  : m === "hispanic"
+                  ? "rgba(27, 138, 126, 0.26)"
+                  : m === "neither"
+                  ? "rgba(190, 186, 178, 0.52)"
+                  : "none"
+              }
+              stroke={strokeCol}
+              strokeWidth={strokeW}
+            />
+            {isSecond && secondAccentRing > 0.01 && (
+              <circle
+                cx={diskCx}
+                cy={diskCy}
+                r={diskR + 7}
+                fill="none"
+                stroke={PALETTE.ink}
+                strokeWidth={5}
+                strokeOpacity={secondAccentRing}
+              />
+            )}
+          </svg>
+        </>
+      )}
+    </div>
+  );
+
+  return (
+    <div
+      data-counted={dataCounted}
+      style={{
+        position: "absolute",
+        left: x - pairW / 2,
+        top: y,
+        width: pairW,
+        height: totalH,
+        opacity,
+        transformOrigin: `${pairW / 2}px 2px`,
+        transform: swingDeg ? `rotate(${swingDeg.toFixed(2)}deg)` : undefined,
+        pointerEvents: "none",
+      }}
+    >
+      <div style={{ position: "absolute", inset: 0, opacity: innerOpacity }}>
+        {/* Hook peg / bar joining pair — connects right to top twine tips on non-compact tags! */}
+        {showHook && (
+          <svg
+            width={pairW}
+            height={hookH + 12}
+            viewBox={`0 0 ${pairW} ${hookH + 12}`}
+            style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+          >
+            {secondOpacity > 0.05 && (
+              <line
+                x1={tagW * 0.5}
+                y1={compact ? 3 : hookH + 3}
+                x2={tagW * 1.5 + gap}
+                y2={compact ? 3 : hookH + 3}
+                stroke={isNeither ? "#C5C0B6" : PALETTE.hook}
+                strokeWidth={isNeither ? 1.5 : Math.max(2.5, tagW * 0.05)}
+                strokeOpacity={secondOpacity}
+                strokeLinecap="round"
+              />
+            )}
+            <circle
+              cx={pairW / 2}
+              cy={compact ? 3 : hookH + 3}
+              r={isNeither ? 2.5 : Math.max(3.5, Math.min(8, tagW * 0.08))}
+              fill={isNeither ? "#C5C0B6" : PALETTE.hook}
+              stroke={isNeither ? "none" : PALETTE.ink}
+              strokeWidth={isNeither ? 0 : 1.5}
+            />
+          </svg>
+        )}
+
+        {/* First tag */}
+        {renderOneTag(tag1X, 1, false)}
+
+        {/* Second identical tag */}
+        {secondOpacity > 0.004 && renderOneTag(tag2X, secondOpacity, true)}
+      </div>
+    </div>
+  );
+};
+
+// ---- Stacked pair: TWO round tags stacked vertically inside a single rail slot (38 px pitch, 32 px tags!) ----
+export const StackedTagPair: React.FC<{
+  /** Center X in screen coordinates */
+  x: number;
+  /** Top Y (rail edge) in screen coordinates */
+  y: number;
+  /** Diameter of EACH circular tag disc (e.g. 30..32 px on rails, 24..26 px on s11 wall) */
+  tagD: number;
+  /** Outcome color: "white" = gold, "hispanic" = teal */
+  mark: "white" | "hispanic";
+  opacity?: number;
+  /** Vertical overlap/gap between the two stacked discs (positive = gap, negative = overlap) */
+  stackGap?: number;
+  /** Show short hook stem rising from top disc */
+  showStem?: boolean;
+  /** Subtle extra vertical shift for counting pulse/emphasis */
+  offsetY?: number;
+  /** Dark ink highlight stroke intensity (0..1) */
+  emphasis?: number;
+  /** Richer saturated fill when emphasized (0..1) */
+  richFill?: boolean;
+  /** Data attribute for counts.mjs auditor */
+  dataCounted?: string;
+}> = ({
+  x,
+  y,
+  tagD,
+  mark,
+  opacity = 1,
+  stackGap = 4,
+  showStem = true,
+  offsetY = 0,
+  emphasis = 0,
+  richFill = false,
+  dataCounted,
+}) => {
+  if (opacity <= 0.004) return null;
+  const stemH = showStem ? 8 : 0;
+  const r = tagD / 2;
+  const totalH = stemH + tagD * 2 + stackGap;
+  const strokeMain = mark === "white" ? PALETTE.gold : PALETTE.teal;
+  const fillMain = richFill
+    ? mark === "white"
+      ? PALETTE.gold
+      : PALETTE.teal
+    : mark === "white"
+    ? PALETTE.goldLight
+    : PALETTE.tealLight;
+  const sw = Math.max(2.6, emphasis > 0.1 ? 3.8 : 2.8);
+  const cy1 = stemH + r;
+  const cy2 = stemH + tagD + stackGap + r;
+
+  return (
+    <div
+      data-counted={dataCounted}
+      style={{
+        position: "absolute",
+        left: x - r,
+        top: y + offsetY,
+        width: tagD,
+        height: totalH,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={tagD}
+        height={totalH}
+        viewBox={`0 0 ${tagD} ${totalH}`}
+        style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+      >
+        {showStem && (
+          <line
+            x1={r}
+            y1={0}
+            x2={r}
+            y2={stemH + 2}
+            stroke={PALETTE.ink}
+            strokeWidth={2.4}
+            strokeLinecap="round"
+          />
+        )}
+        {/* Connecting twine between top and bottom tag */}
+        <line
+          x1={r}
+          y1={cy1 + r - 3}
+          x2={r}
+          y2={cy2 - r + 3}
+          stroke={PALETTE.ink}
+          strokeWidth={2.2}
+          strokeOpacity={0.65}
+        />
+        {/* Top tag */}
+        <circle
+          cx={r}
+          cy={cy1}
+          r={r - sw / 2}
+          fill={fillMain}
+          stroke={emphasis > 0.4 ? PALETTE.ink : strokeMain}
+          strokeWidth={sw}
+        />
+        <circle cx={r} cy={cy1 - r + 6} r={1.8} fill={PALETTE.ink} fillOpacity={0.55} />
+        {/* Bottom tag */}
+        <circle
+          cx={r}
+          cy={cy2}
+          r={r - sw / 2}
+          fill={fillMain}
+          stroke={emphasis > 0.4 ? PALETTE.ink : strokeMain}
+          strokeWidth={sw}
+        />
+        <circle cx={r} cy={cy2 - r + 6} r={1.8} fill={PALETTE.ink} fillOpacity={0.55} />
+      </svg>
+    </div>
+  );
+};
+
+// ---- Clean label: bare dark ink on quiet cream wall, or small cream paper slip on textured office paint ----
+export const Label: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+  paper?: boolean;
+  align?: "left" | "center" | "right";
+  maxWidth?: number;
+  fontSize?: number;
+  color?: string;
+  fixedNumberReason?: string;
+  children: React.ReactNode;
+}> = ({
+  x,
+  y,
+  opacity = 1,
+  paper = false,
+  align = "left",
+  maxWidth,
+  fontSize = LABEL_PX,
+  color = PALETTE.ink,
+  fixedNumberReason,
+  children,
+}) => {
+  if (opacity <= 0.01) return null;
+  const transform =
+    align === "center"
+      ? "translateX(-50%)"
+      : align === "right"
+      ? "translateX(-100%)"
+      : undefined;
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        maxWidth,
+        transform,
+        opacity,
+        fontFamily: LABEL_FONT,
+        fontSize,
+        lineHeight: 1.18,
+        fontWeight: 600,
+        color,
+        textAlign: align,
+        whiteSpace: maxWidth ? "normal" : "nowrap",
+        backgroundColor: paper ? PALETTE.creamTag : "transparent",
+        border: paper ? `1.5px solid ${PALETTE.creamEdge}` : "none",
+        borderRadius: paper ? 8 : 0,
+        padding: paper ? "6px 16px" : "0 2px",
+        boxShadow: paper ? "0 2px 6px rgba(44,38,31,0.10)" : "none",
+        pointerEvents: "none",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// ---- Minimalist cream painted wall clock (NO digits so zero uncounted numbers) ----
+export const WallClock: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  /** Hour value (e.g., 9.0 = 9:00, 11.0 = 11:00) */
+  hour: number;
+  /** Optional 2-hour wedge highlight from startHour to endHour */
+  wedgeStartHour?: number;
+  wedgeEndHour?: number;
+  wedgeOpacity?: number;
+  opacity?: number;
+}> = ({
+  cx,
+  cy,
+  r,
+  hour,
+  wedgeStartHour,
+  wedgeEndHour,
+  wedgeOpacity = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+  const hAngle = ((hour % 12) / 12) * Math.PI * 2 - Math.PI / 2;
+  const mAngle = ((hour % 1) * Math.PI * 2) - Math.PI / 2;
+
+  let wedgePath = "";
+  if (wedgeOpacity > 0.01 && wedgeStartHour !== undefined && wedgeEndHour !== undefined) {
+    const a1 = ((wedgeStartHour % 12) / 12) * Math.PI * 2 - Math.PI / 2;
+    const a2 = ((wedgeEndHour % 12) / 12) * Math.PI * 2 - Math.PI / 2;
+    const wr = r * 0.78;
+    const x1 = r + Math.cos(a1) * wr;
+    const y1 = r + Math.sin(a1) * wr;
+    const x2 = r + Math.cos(a2) * wr;
+    const y2 = r + Math.sin(a2) * wr;
+    wedgePath = `M ${r} ${r} L ${x1} ${y1} A ${wr} ${wr} 0 0 1 ${x2} ${y2} Z`;
+  }
+
+  return (
+    <svg
+      width={r * 2 + 12}
+      height={r * 2 + 12}
+      viewBox={`-6 -6 ${r * 2 + 12} ${r * 2 + 12}`}
+      style={{
+        position: "absolute",
+        left: cx - r - 6,
+        top: cy - r - 6,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle drop shadow */}
+      <circle cx={r + 2} cy={r + 4} r={r} fill="rgba(44,38,31,0.12)" />
+      {/* Cream face & dark ink rim */}
+      <circle
+        cx={r}
+        cy={r}
+        r={r}
+        fill={PALETTE.cream}
+        stroke={PALETTE.ink}
+        strokeWidth={4}
+      />
+      <circle
+        cx={r}
+        cy={r}
+        r={r - 7}
+        fill="none"
+        stroke={PALETTE.inkSoft}
+        strokeWidth={1.2}
+        strokeOpacity={0.35}
+      />
+      {/* Optional elapsed 2-hour wedge */}
+      {wedgePath && (
+        <path
+          d={wedgePath}
+          fill="rgba(44, 38, 31, 0.26)"
+          stroke={PALETTE.ink}
+          strokeWidth={3}
+          strokeDasharray="6 5"
+          opacity={wedgeOpacity}
+        />
+      )}
+      {/* 12 tick marks (no numbers!) */}
+      {Array.from({ length: 12 }, (_, i) => {
+        const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+        const isCard = i % 3 === 0;
+        const rIn = r * (isCard ? 0.72 : 0.8);
+        const rOut = r * 0.89;
+        return (
+          <line
+            key={i}
+            x1={r + Math.cos(a) * rIn}
+            y1={r + Math.sin(a) * rIn}
+            x2={r + Math.cos(a) * rOut}
+            y2={r + Math.sin(a) * rOut}
+            stroke={PALETTE.ink}
+            strokeWidth={isCard ? 3.5 : 2}
+            strokeLinecap="round"
+          />
+        );
+      })}
+      {/* Hour hand */}
+      <line
+        x1={r}
+        y1={r}
+        x2={r + Math.cos(hAngle) * r * 0.5}
+        y2={r + Math.sin(hAngle) * r * 0.5}
+        stroke={PALETTE.ink}
+        strokeWidth={5.5}
+        strokeLinecap="round"
+      />
+      {/* Minute hand */}
+      <line
+        x1={r}
+        y1={r}
+        x2={r + Math.cos(mAngle) * r * 0.72}
+        y2={r + Math.sin(mAngle) * r * 0.72}
+        stroke={PALETTE.ink}
+        strokeWidth={3.5}
+        strokeLinecap="round"
+      />
+      <circle cx={r} cy={r} r={4.5} fill={PALETTE.ink} />
+    </svg>
+  );
+};
+
+// ---- Clean minimalist apartment building icon (line art on cream; optional diagonal strike = missing/rented) ----
+export const ApartmentIcon: React.FC<{
+  cx: number;
+  cy: number;
+  size: number;
+  opacity?: number;
+  struck?: boolean;
+  strikeProgress?: number;
+  strokeWidth?: number;
+}> = ({ cx, cy, size, opacity = 1, struck = false, strikeProgress = 1, strokeWidth }) => {
+  if (opacity <= 0.01) return null;
+  const s = size;
+  const stroke = struck ? "#7E786E" : PALETTE.ink;
+  const fill = struck ? "#ECE8DF" : PALETTE.cream;
+  const sw = strokeWidth ?? Math.max(4, s * 0.032);
+  const swThin = Math.max(2.6, sw * 0.72);
+  return (
+    <svg
+      width={s + 20}
+      height={s + 20}
+      viewBox={`-10 -10 ${s + 20} ${s + 20}`}
+      style={{
+        position: "absolute",
+        left: cx - s / 2 - 10,
+        top: cy - s / 2 - 10,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Roofline & building body */}
+      <rect
+        x={s * 0.14}
+        y={s * 0.14}
+        width={s * 0.72}
+        height={s * 0.76}
+        rx={4}
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={sw}
+      />
+      {/* Cornice */}
+      <line
+        x1={s * 0.08}
+        y1={s * 0.14}
+        x2={s * 0.92}
+        y2={s * 0.14}
+        stroke={stroke}
+        strokeWidth={sw * 1.15}
+        strokeLinecap="round"
+      />
+      {/* Ground line */}
+      <line
+        x1={s * 0.06}
+        y1={s * 0.9}
+        x2={s * 0.94}
+        y2={s * 0.9}
+        stroke={stroke}
+        strokeWidth={sw}
+        strokeLinecap="round"
+      />
+      {/* 2x2 windows */}
+      {[0.26, 0.56].map((wx) =>
+        [0.25, 0.45].map((wy) => (
+          <rect
+            key={`${wx}-${wy}`}
+            x={s * wx}
+            y={s * wy}
+            width={s * 0.18}
+            height={s * 0.13}
+            rx={2}
+            fill="none"
+            stroke={stroke}
+            strokeWidth={swThin}
+          />
+        ))
+      )}
+      {/* Door */}
+      <rect
+        x={s * 0.41}
+        y={s * 0.67}
+        width={s * 0.18}
+        height={s * 0.23}
+        rx={2}
+        fill="none"
+        stroke={stroke}
+        strokeWidth={swThin}
+      />
+      {/* Thin diagonal slash when missing/unavailable */}
+      {struck && strikeProgress > 0.01 && (
+        <line
+          x1={s * 0.1}
+          y1={s * 0.92}
+          x2={s * (0.1 + 0.8 * strikeProgress)}
+          y2={s * (0.92 - 0.84 * strikeProgress)}
+          stroke="#6A6359"
+          strokeWidth={Math.max(4, s * 0.04)}
+          strokeLinecap="round"
+        />
+      )}
+    </svg>
+  );
+};
+
+// ---- Plain dark-ink outlined coin on cream (s10 ONLY: NO gold, teal, or gray fill!) ----
+export const CoinIcon: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  side: "heads" | "tails";
+  opacity?: number;
+  scale?: number;
+}> = ({ cx, cy, r, side, opacity = 1, scale = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const sw = Math.max(2, r * 0.12);
+  return (
+    <svg
+      width={r * 2 + 10}
+      height={r * 2 + 10}
+      viewBox={`-5 -5 ${r * 2 + 10} ${r * 2 + 10}`}
+      style={{
+        position: "absolute",
+        left: cx - r - 5,
+        top: cy - r - 5,
+        opacity,
+        transform: scale !== 1 ? `scale(${scale.toFixed(3)})` : undefined,
+        pointerEvents: "none",
+      }}
+    >
+      <circle
+        cx={r}
+        cy={r}
+        r={r - sw / 2}
+        fill={PALETTE.coinFill}
+        stroke={PALETTE.coinStroke}
+        strokeWidth={sw}
+      />
+      <circle
+        cx={r}
+        cy={r}
+        r={r * 0.72}
+        fill="none"
+        stroke={PALETTE.coinStroke}
+        strokeWidth={Math.max(1, sw * 0.4)}
+        strokeOpacity={0.45}
+      />
+      {side === "heads" ? (
+        /* Filled neutral dark-ink circle dot (distinct shape for heads, zero gold/teal/gray) */
+        <circle cx={r} cy={r} r={r * 0.3} fill={PALETTE.coinStroke} />
+      ) : (
+        /* Simple dark-ink horizontal bar (distinct shape for tails, zero letters) */
+        <line
+          x1={r - r * 0.36}
+          y1={r}
+          x2={r + r * 0.36}
+          y2={r}
+          stroke={PALETTE.coinStroke}
+          strokeWidth={Math.max(2, sw * 0.9)}
+          strokeLinecap="round"
+        />
+      )}
+    </svg>
+  );
+};
+
+// ---- Painted brass key cutout (extracted cleanly from media/key.jpg) ----
+export const KeySprite: React.FC<{
+  cx: number;
+  cy: number;
+  height: number;
+  rotateDeg?: number;
+  flipX?: boolean;
+  opacity?: number;
+}> = ({ cx, cy, height, rotateDeg = 0, flipX = false, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const w = height * (120 / 320);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - height / 2,
+        width: w,
+        height,
+        opacity,
+        transform: `rotate(${rotateDeg.toFixed(2)}deg) scaleX(${flipX ? -1 : 1})`,
+        filter: "drop-shadow(0px 4px 8px rgba(44, 38, 31, 0.22))",
+        pointerEvents: "none",
+      }}
+    >
+      <Img src={keySm} style={{ width: w, height, display: "block" }} />
+    </div>
+  );
+};
+
+// ---- 3D flipping neutral coin: single face at a time (swaps cleanly at cos=0, never cross-faded!) ----
+export const FlippingCoin: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  /** Flip rotation in radians; cos(angle) scales width, sign picks heads vs tails */
+  angleRad: number;
+  opacity?: number;
+}> = ({ cx, cy, r, angleRad, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const c = Math.cos(angleRad);
+  const absC = Math.abs(c);
+  const side: "heads" | "tails" = c >= 0 ? "heads" : "tails";
+  const scaleX = Math.max(0.08, absC);
+  const rimThickness = Math.max(2, (1 - absC) * 14);
+  const sw = Math.max(3, r * 0.11);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - r - 10,
+        top: cy - r - 10,
+        width: r * 2 + 20,
+        height: r * 2 + 20,
+        opacity,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          width: r * 2 + 10,
+          height: r * 2 + 10,
+          transform: `scaleX(${scaleX.toFixed(3)})`,
+          filter: "drop-shadow(0px 4px 8px rgba(44, 38, 31, 0.22))",
+          position: "relative",
+        }}
+      >
+        <svg width={r * 2 + 10} height={r * 2 + 10} viewBox={`-5 -5 ${r * 2 + 10} ${r * 2 + 10}`}>
+          {/* Coin rim thickness when turning edge-on */}
+          {absC < 0.7 && (
+            <ellipse
+              cx={r + rimThickness * 0.4}
+              cy={r}
+              rx={r - sw / 2}
+              ry={r - sw / 2}
+              fill="#D8CEBC"
+              stroke={PALETTE.coinStroke}
+              strokeWidth={sw}
+            />
+          )}
+          <circle
+            cx={r}
+            cy={r}
+            r={r - sw / 2}
+            fill={PALETTE.coinFill}
+            stroke={PALETTE.coinStroke}
+            strokeWidth={sw}
+          />
+          <circle
+            cx={r}
+            cy={r}
+            r={r * 0.72}
+            fill="none"
+            stroke={PALETTE.coinStroke}
+            strokeWidth={Math.max(1.5, sw * 0.4)}
+            strokeOpacity={0.45}
+          />
+          {side === "heads" ? (
+            <circle cx={r} cy={r} r={r * 0.3} fill={PALETTE.coinStroke} />
+          ) : (
+            <line
+              x1={r - r * 0.36}
+              y1={r}
+              x2={r + r * 0.36}
+              y2={r}
+              stroke={PALETTE.coinStroke}
+              strokeWidth={Math.max(3, sw * 0.9)}
+              strokeLinecap="round"
+            />
+          )}
+        </svg>
+      </div>
+    </div>
+  );
+};
+
+// ---- Framed painted visitor portrait (twin crop from office_a.jpg / office_b.jpg; ZERO agent hand) ----
+export const VisitorPortrait: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  width: number;
+  opacity?: number;
+  highlight?: number; // 0..1 crisp outer ring emphasis
+  brightness?: number;
+}> = ({ src, x, y, width, opacity = 1, highlight = 0, brightness = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const scale = width / VISITOR_CROP.w;
+  const height = Math.round(VISITOR_CROP.h * scale);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        borderRadius: 12,
+        overflow: "hidden",
+        border: `5px solid ${PALETTE.ink}`,
+        boxShadow:
+          highlight > 0.05
+            ? `0 0 0 ${Math.round(4 + highlight * 4)}px rgba(44, 38, 31, ${(0.28 * highlight).toFixed(2)}), 0 10px 24px rgba(44, 38, 31, 0.22)`
+            : "0 8px 20px rgba(44, 38, 31, 0.18)",
+        opacity,
+        backgroundColor: PALETTE.cream,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          width: W * scale,
+          height: H * scale,
+          left: -VISITOR_CROP.x * scale,
+          top: -VISITOR_CROP.y * scale,
+          filter: brightness !== 1 ? `brightness(${brightness.toFixed(3)})` : undefined,
+        }}
+      />
+    </div>
+  );
+};
+
+// ---- Clean crisp dark-ink matching marks (s03 Fix C — ZERO unapproved words!) ----
+export const CheckMark: React.FC<{
+  cx: number;
+  cy: number;
+  size: number;
+  progress?: number; // 0..1 stroke draw
+  opacity?: number;
+}> = ({ cx, cy, size, progress: p = 1, opacity = 1 }) => {
+  if (opacity <= 0.01 || p <= 0.01) return null;
+  const pathLen = 100;
+  const dashOffset = pathLen * (1 - Math.max(0, Math.min(1, p)));
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      style={{
+        position: "absolute",
+        left: cx - size / 2,
+        top: cy - size / 2,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <circle
+        cx={32}
+        cy={32}
+        r={26}
+        fill={PALETTE.cream}
+        stroke={PALETTE.ink}
+        strokeWidth={4}
+      />
+      <path
+        d="M 19 33 L 28 42 L 46 22"
+        fill="none"
+        stroke={PALETTE.ink}
+        strokeWidth={6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        pathLength={pathLen}
+        strokeDasharray={pathLen}
+        strokeDashoffset={dashOffset}
+      />
+    </svg>
+  );
+};
+
+export const GenderGlyph: React.FC<{
+  cx: number;
+  cy: number;
+  size: number;
+  opacity?: number;
+}> = ({ cx, cy, size, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      style={{
+        position: "absolute",
+        left: cx - size / 2,
+        top: cy - size / 2,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Crisp Mars symbol (♂) matching gender */}
+      <circle cx={26} cy={38} r={16} fill="none" stroke={PALETTE.ink} strokeWidth={5.5} />
+      <line x1={38} y1={26} x2={52} y2={12} stroke={PALETTE.ink} strokeWidth={5.5} strokeLinecap="round" />
+      <polyline points="39,12 52,12 52,25" fill="none" stroke={PALETTE.ink} strokeWidth={5.5} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+};
+
+export const AgeGauge: React.FC<{
+  cx: number;
+  cy: number;
+  width: number;
+  opacity?: number;
+}> = ({ cx, cy, width, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const h = 40;
+  return (
+    <svg
+      width={width}
+      height={h}
+      viewBox={`0 0 ${width} ${h}`}
+      style={{
+        position: "absolute",
+        left: cx - width / 2,
+        top: cy - h / 2,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Horizontal life/age scale bar with identical ticks & marker dot */}
+      <line x1={10} y1={20} x2={width - 10} y2={20} stroke={PALETTE.ink} strokeWidth={4} strokeLinecap="round" />
+      {[0.12, 0.37, 0.62, 0.88].map((t, i) => (
+        <line
+          key={i}
+          x1={10 + t * (width - 20)}
+          y1={12}
+          x2={10 + t * (width - 20)}
+          y2={28}
+          stroke={PALETTE.ink}
+          strokeWidth={3}
+          strokeLinecap="round"
+        />
+      ))}
+      <circle
+        cx={10 + 0.5 * (width - 20)}
+        cy={20}
+        r={9}
+        fill={PALETTE.ink}
+        stroke={PALETTE.cream}
+        strokeWidth={2.5}
+      />
+    </svg>
+  );
+};
+
+export const AdSheetIcon: React.FC<{
+  cx: number;
+  cy: number;
+  size: number;
+  opacity?: number;
+}> = ({ cx, cy, size, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const w = size * 0.78;
+  const h = size;
+  return (
+    <svg
+      width={w + 12}
+      height={h + 12}
+      viewBox={`-6 -6 ${w + 12} ${h + 12}`}
+      style={{
+        position: "absolute",
+        left: cx - w / 2 - 6,
+        top: cy - h / 2 - 6,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <rect
+        x={2}
+        y={2}
+        width={w - 4}
+        height={h - 4}
+        rx={5}
+        fill={PALETTE.cream}
+        stroke={PALETTE.ink}
+        strokeWidth={4}
+      />
+      {/* Tiny simple house header bar + ad lines (NO words!) */}
+      <rect x={w * 0.16} y={h * 0.16} width={w * 0.68} height={h * 0.24} rx={2} fill="#DED6C5" stroke={PALETTE.ink} strokeWidth={2.5} />
+      <line x1={w * 0.16} y1={h * 0.55} x2={w * 0.84} y2={h * 0.55} stroke={PALETTE.ink} strokeWidth={3.5} strokeLinecap="round" />
+      <line x1={w * 0.16} y1={h * 0.70} x2={w * 0.72} y2={h * 0.70} stroke={PALETTE.ink} strokeWidth={3.5} strokeLinecap="round" />
+      <line x1={w * 0.16} y1={h * 0.84} x2={w * 0.54} y2={h * 0.84} stroke={PALETTE.ink} strokeWidth={3.5} strokeLinecap="round" />
+    </svg>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  COIN_SWARM,
+  HERO_OFFICE_POS,
+  HERO_PAIR_ID,
+  N_DIFF,
+  N_HISPANIC,
+  N_NEITHER,
+  N_TOTAL,
+  N_WHITE,
+  PAIRS,
+  PALETTE,
+  LABEL_FONT,
+  RAIL,
+  S11_SLOTS,
+  railSlotX,
+  type CameraState,
+} from "./data";
+import {
+  AdSheetIcon,
+  AgeGauge,
+  ApartmentIcon,
+  CheckMark,
+  CoinIcon,
+  FlippingCoin,
+  GenderGlyph,
+  KeySprite,
+  Label,
+  PlateBg,
+  StackedTagPair,
+  TagPair,
+  VisitorPortrait,
+  WallClock,
+} from "./parts";
+
+// Shared full-room camera for BOTH office_a and office_b (same room, framing, desk, agent, and visitor scale)
+const OFFICE_FULL_CAM: CameraState = { cx: 960, cy: 540, scale: 1.08 };
+// Bare cream wall camera (scale 1.06 hides rough paper edges, keeps wall clean y 60..1000)
+const WALL_CAM: CameraState = { cx: 960, cy: 540, scale: 1.06 };
+
+// Wall grid tags: >= 46 px diameter each with crisp 5 px dark ink outline
+const WALL_TAG_D = 46;
+// Rail stacked tags: two 30 px discs stacked vertically per 38 px slot (8 px clear gap between adjacent pairs!)
+const RAIL_TAG_D = 30;
+const RAIL_STACK_GAP = 4;
+
+// Clean equal-length dark wooden rails shared across s06, s07_hold, s08_move, s09, s10
+// NO ribbons, NO bands, NO brackets, NO dotted lines crossing labels!
+const RailsLayer: React.FC<{
+  opacity: number;
+  drawProgress?: number; // 0..1 left-to-right rail draw
+  midMarkProgress: number;
+  midMarkHeight?: number; // 48 when rails empty (clears "?"!), 96 when stacked tags hang
+  whiteLabelOpacity?: number;
+  hispanicLabelOpacity?: number;
+  whiteLabelMode?: "short" | "long" | "counted";
+  hispanicLabelMode?: "short" | "long" | "counted";
+  whiteCountOpacity?: number;
+  hispanicCountOpacity?: number;
+}> = ({
+  opacity,
+  drawProgress = 1,
+  midMarkProgress,
+  midMarkHeight = 96,
+  whiteLabelOpacity = 0,
+  hispanicLabelOpacity = 0,
+  whiteLabelMode = "short",
+  hispanicLabelMode = "short",
+  whiteCountOpacity = 0,
+  hispanicCountOpacity = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+  const railW = (RAIL.width + 12) * Math.max(0, Math.min(1, drawProgress));
+  const midDraw = Math.max(0, Math.min(1, midMarkProgress));
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, overflow: "visible" }}
+      >
+        {/* Two equal-length DARK rails (only the tags carry gold or teal!) */}
+        {railW > 1 && (
+          <>
+            <rect
+              x={RAIL.x0 - 6}
+              y={RAIL.whiteY - 6}
+              width={railW}
+              height={12}
+              rx={4}
+              fill={PALETTE.rail}
+              fillOpacity={0.95}
+            />
+            <rect
+              x={RAIL.x0 - 6}
+              y={RAIL.hispanicY - 6}
+              width={railW}
+              height={12}
+              rx={4}
+              fill={PALETTE.rail}
+              fillOpacity={0.95}
+            />
+          </>
+        )}
+
+        {/* Short broken-line midpoint marks strictly across each rail (exact 22.5 slots = x 960; never crosses labels!) */}
+        {midDraw > 0.01 && (
+          <>
+            <line
+              x1={RAIL.midX}
+              y1={RAIL.whiteY - 10}
+              x2={RAIL.midX}
+              y2={RAIL.whiteY - 10 + midMarkHeight * midDraw}
+              stroke={PALETTE.ink}
+              strokeWidth={4}
+              strokeDasharray="8 6"
+              strokeLinecap="round"
+              strokeOpacity={0.85}
+            />
+            <line
+              x1={RAIL.midX}
+              y1={RAIL.hispanicY - 10}
+              x2={RAIL.midX}
+              y2={RAIL.hispanicY - 10 + midMarkHeight * midDraw}
+              stroke={PALETTE.ink}
+              strokeWidth={4}
+              strokeDasharray="8 6"
+              strokeLinecap="round"
+              strokeOpacity={0.85}
+            />
+          </>
+        )}
+      </svg>
+
+      {/* Rail labels sit cleanly on pure cream wall ABOVE each rail — zero lines ever cross them */}
+      {whiteLabelOpacity > 0.01 && (
+        <Label x={RAIL.x0} y={474} opacity={whiteLabelOpacity} fontSize={44}>
+          {whiteLabelMode === "short" ? (
+            "White tester"
+          ) : (
+            <>
+              <span>White tester heard about more</span>
+              {whiteLabelMode === "counted" && whiteCountOpacity > 0.01 && (
+                <span style={{ opacity: whiteCountOpacity }}>
+                  <span>: </span>
+                  <span data-counter="white" style={{ color: PALETTE.gold, fontWeight: 700 }}>
+                    {N_WHITE}
+                  </span>
+                </span>
+              )}
+            </>
+          )}
+        </Label>
+      )}
+      {hispanicLabelOpacity > 0.01 && (
+        <Label x={RAIL.x0} y={662} opacity={hispanicLabelOpacity} fontSize={44}>
+          {hispanicLabelMode === "short" ? (
+            "Hispanic tester"
+          ) : (
+            <>
+              <span>Hispanic tester heard about more</span>
+              {hispanicLabelMode === "counted" && hispanicCountOpacity > 0.01 && (
+                <span style={{ opacity: hispanicCountOpacity }}>
+                  <span>: </span>
+                  <span data-counter="hispanic" style={{ color: PALETTE.teal, fontWeight: 700 }}>
+                    {N_HISPANIC}
+                  </span>
+                </span>
+              )}
+            </>
+          )}
+        </Label>
+      )}
+    </div>
+  );
+};
+
+// =========================================================================
+// s01 — Same room & framing for BOTH visitors; two large apartment icons (no slashes) fade before "Two hours later"
+// =========================================================================
+const s01: React.FC = () => {
+  const { frame, fps, at, mediaSrc } = useScene();
+  const officeA = mediaSrc("office_a.jpg");
+  const officeB = mediaSrc("office_b.jpg");
+
+  const tTour = at("tour two apartments");
+  const tLater = at("Two hours later");
+  const tEmpty = at("nothing is available");
+  const tDiscrim = at("Was that discrimination");
+
+  // Cross-fade morning -> afternoon room on "Two hours later" (exact same scale & framing!)
+  const roomCross = easeInOutCubic(progress(frame, tLater + 8, 26));
+
+  // Two large apartment icons (160 px, 5 px ink) on quiet sunlit wall; fade out BEFORE "Two hours later", NO slashes
+  const aptOut = fadeOut(frame, tLater - 12, 10);
+  const apt1Op = fadeIn(frame, tTour - 6, 12) * aptOut;
+  const apt2Op = fadeIn(frame, tTour + 10, 12) * aptOut;
+
+  // Clock appears on "Two hours later" and sweeps two hours (9:00 -> 11:00) into afternoon
+  const clockOp = fadeIn(frame, tLater, 12);
+  const clockSweep = easeInOutCubic(progress(frame, tLater + 4, 62));
+  const clockHour = 9 + 2 * clockSweep;
+
+  const labelExampleOp = fadeOut(frame, Math.round(12 * fps) - 10, 10);
+  const labelLaterOp = fadeIn(frame, tLater, 10) * fadeOut(frame, tEmpty - 8, 10);
+  const labelDiscrimOp = fadeIn(frame, tDiscrim, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream, width: 1920, height: 1080 }}>
+      {/* Morning office (exact same full framing as office_b: desk, agent hand, visitor) */}
+      <PlateBg
+        src={officeA}
+        cam={OFFICE_FULL_CAM}
+        opacity={1 - roomCross}
+        brightness={1.04}
+        saturate={1.02}
+        warmth={0.22}
+      />
+      {/* Afternoon office (same room, framing, visitor scale; cooler afternoon light) */}
+      <PlateBg
+        src={officeB}
+        cam={OFFICE_FULL_CAM}
+        opacity={roomCross}
+        brightness={0.94}
+        saturate={0.93}
+      />
+
+      {/* Two large apartment icons on quiet sunlit wall (between picture x<=735 and man x>=1210, above papers y>=365) */}
+      <ApartmentIcon cx={865} cy={230} size={160} strokeWidth={5} opacity={apt1Op} />
+      <ApartmentIcon cx={1065} cy={230} size={160} strokeWidth={5} opacity={apt2Op} />
+
+      {/* Wall clock sweeps two hours across quiet sunlit wall once apartments fade away */}
+      <WallClock cx={965} cy={240} r={90} hour={clockHour} opacity={clockOp} />
+
+      {/* Large top label (0 to 12 s) with solid pale panel, clear of man, window, apartments, and clock */}
+      {labelExampleOp > 0.01 && (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 940,
+            top: 54,
+            transform: "translateX(-50%)",
+            opacity: labelExampleOp,
+            fontFamily: LABEL_FONT,
+            fontSize: 46,
+            lineHeight: 1.12,
+            fontWeight: 600,
+            color: PALETTE.ink,
+            textAlign: "center",
+            whiteSpace: "nowrap",
+            backgroundColor: PALETTE.cream,
+            border: "2px solid rgba(44, 38, 31, 0.30)",
+            borderRadius: 10,
+            padding: "6px 20px",
+            boxShadow: "0 3px 10px rgba(44,38,31,0.14)",
+            pointerEvents: "none",
+          }}
+        >
+          An example, made up
+        </div>
+      )}
+
+      {/* Labels: exact script.json strings */}
+      <Label x={118} y={880} opacity={labelLaterOp} paper fontSize={46}>
+        Two hours later
+      </Label>
+      <Label x={118} y={880} opacity={labelDiscrimOp} paper fontSize={46}>
+        Was that discrimination?
+      </Label>
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// title_card — shared BrandTitle (2.4 s silent)
+// =========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =========================================================================
+// s02 — ONE 200 px clock sweeping two hours, with a large 120 px "?" beside it (NO bar, boxes, or icons)
+// =========================================================================
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const officeB = mediaSrc("office_b.jpg");
+
+  const tRented = at("rented in those two hours");
+  const tCantTell = at("can't tell you");
+  const tEth = at("ethnicity");
+
+  // Clock sweeps two full hours crisply (9:00 -> 11:00) over 0.9 s on "rented in those two hours"
+  const clockSweep = easeInOutCubic(progress(frame, tRented - 4, 28));
+  const clockHour = 9 + 2 * clockSweep;
+
+  // Crisp elapsed 2-hour wedge inside the clock face
+  const clockCx = 910;
+  const clockCy = 220;
+  const clockR = 100; // 200 px wide!
+  const wr = 82;
+  const a1 = ((9 % 12) / 12) * Math.PI * 2 - Math.PI / 2;
+  const a2 = (((9 + 2 * Math.max(0.03, clockSweep)) % 12) / 12) * Math.PI * 2 - Math.PI / 2;
+  const wx1 = clockCx + Math.cos(a1) * wr;
+  const wy1 = clockCy + Math.sin(a1) * wr;
+  const wx2 = clockCx + Math.cos(a2) * wr;
+  const wy2 = clockCy + Math.sin(a2) * wr;
+  const wedgePath = `M ${clockCx} ${clockCy} L ${wx1} ${wy1} A ${wr} ${wr} 0 0 1 ${wx2} ${wy2} Z`;
+  const wedgeOp = fadeIn(frame, tRented - 4, 10);
+
+  // Subtle thick outer arc tracing the 2-hour sweep cleanly on "ethnicity"
+  const outerArcP = easeOutCubic(progress(frame, tEth - 6, 22));
+  const oa2 = (((9 + 2 * Math.max(0.02, outerArcP)) % 12) / 12) * Math.PI * 2 - Math.PI / 2;
+  const arcR = clockR + 12;
+  const outerArcPath = `M ${clockCx + Math.cos(a1) * arcR} ${clockCy + Math.sin(a1) * arcR} A ${arcR} ${arcR} 0 0 1 ${clockCx + Math.cos(oa2) * arcR} ${clockCy + Math.sin(oa2) * arcR}`;
+
+  const qOp = fadeIn(frame, tCantTell - 4, 10);
+  const labelOp = fadeIn(frame, tRented + 4, 12);
+
+  // Crisp natural light shifts (Rule 7: two hours passing -> warm to cooler afternoon light on spoken beats)
+  const shift1 = easeInOutCubic(progress(frame, at("Two visits alone"), 18));
+  const shift2 = easeInOutCubic(progress(frame, tEth, 18));
+  const bright = lerp(1.03, 0.87, shift1) + lerp(0, 0.08, shift2);
+  const warm = lerp(0.24, 0, shift1);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream, width: 1920, height: 1080 }}>
+      <PlateBg
+        src={officeB}
+        cam={OFFICE_FULL_CAM}
+        brightness={bright}
+        saturate={lerp(1.02, 0.90, shift1)}
+        warmth={warm}
+      />
+
+      <WallClock cx={clockCx} cy={clockCy} r={clockR} hour={clockHour} opacity={1} />
+
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {wedgeOp > 0.01 && (
+          <path
+            d={wedgePath}
+            fill={PALETTE.ink}
+            fillOpacity={0.52 * wedgeOp}
+            stroke={PALETTE.ink}
+            strokeWidth={3.5}
+            strokeOpacity={0.9 * wedgeOp}
+          />
+        )}
+        {outerArcP > 0.01 && (
+          <path
+            d={outerArcPath}
+            fill="none"
+            stroke={PALETTE.ink}
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeOpacity={0.82}
+          />
+        )}
+      </svg>
+
+      {/* Large ~120 px "?" directly beside the clock on quiet sunlit wall */}
+      <Label
+        x={1064}
+        y={144}
+        opacity={qOp}
+        fontSize={124}
+        color={PALETTE.ink}
+      >
+        ?
+      </Label>
+
+      {/* Exact script.json label */}
+      <Label x={118} y={880} opacity={labelOp} paper fontSize={46}>
+        Were the apartments rented in between?
+      </Label>
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s03 — Fix C: White & Hispanic visitors side by side with matching marks (gender, age, able to pay)
+//       ticking across both, Hispanic visitor's income mark slightly taller;
+//       Fix B: "Hispanic tester had slightly stronger finances on paper";
+//       then bare cream wall with 10x10 grid of 46 px dark-outlined tags (y 148..845) + scale legend
+// =========================================================================
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const officeA = mediaSrc("office_a.jpg");
+  const officeB = mediaSrc("office_b.jpg");
+  const wall = mediaSrc("wall.jpg");
+
+  const tTrained = at("trained testers");
+  const tManyPairs = at("many such pairs");
+  const tPair = at("one white and one Hispanic"); // ~6.50 s local = ~31.45 s film!
+  const tMatchedGender = at("matched in gender");
+  const tAge = at("and age");
+  const tBothPosed = at("Both posed");
+  const tEasily = at("easily afford");
+  const tGaveHisp = at("gave the Hispanic");
+  const tFinances = at("slightly better finances");
+  const tOnPaper = at("on paper");
+  const tBothStarted = at("Both testers started");
+  const tSameAd = at("same rental ad");
+  const tMatched = at("matched test");
+  const tPairs = at("775 pairs");
+  const tBothMet = at("both met");
+
+  // Seamless opening from office_b (end of s02) onto bare cream wall for side-by-side comparison
+  const openToWall = easeInOutCubic(progress(frame, 0, 20));
+  // Exit comparison portraits & marks right after "matched test" so the hero hook leads into the 100-pair wall
+  const compareOut = 1 - easeInOutCubic(progress(frame, tMatched - 2, 24));
+  const gridWallIn = easeInOutCubic(progress(frame, tMatched + 20, 30));
+
+  // Side-by-side painted visitor portraits enter cleanly after opening cross-fade
+  const portraitsIn = easeOutCubic(progress(frame, Math.max(6, tTrained - 12), 18));
+  const portraitsOp = portraitsIn * compareOut;
+  const slideOffset = lerp(42, 0, portraitsIn);
+
+  // Brief center cluster of paired dark-outlined hooks illustrating "In 2011 and 12, researchers sent out many such pairs"
+  // Clears smoothly before the matching marks (gender, age, income) arrive!
+  const sampleOut = fadeOut(frame, tMatchedGender - 22, 16);
+  const sampleRow1Op = fadeIn(frame, tTrained + 44, 14) * sampleOut;
+  const sampleRow2Op = fadeIn(frame, tManyPairs - 22, 14) * sampleOut;
+  const sampleRow3Op = fadeIn(frame, tManyPairs + 6, 14) * sampleOut;
+
+  // Hook + 2 large identical blank tags centered between the two portraits
+  const hookOp = fadeIn(frame, tManyPairs - 24, 12);
+  const secondTagOp = fadeIn(frame, tPair, 12);
+  const finRingP = fadeIn(frame, tGaveHisp, 16) * compareOut;
+
+  // Natural gentle swing when tag 2 arrives and on "easily afford"
+  const swing =
+    frame >= tPair && frame < tPair + 28
+      ? Math.sin(((frame - tPair) / 28) * Math.PI * 2) * 3.5 * (1 - (frame - tPair) / 28)
+      : frame >= tEasily && frame < tEasily + 28
+      ? Math.sin(((frame - tEasily) / 28) * Math.PI * 2) * 2.0 * (1 - (frame - tEasily) / 28)
+      : 0;
+
+  // Hero pair glides seamlessly from center top of comparison into its Row 0 Col 4 spot inside the 10x10 wall grid
+  const hero = PAIRS.find((p) => p.id === HERO_PAIR_ID)!;
+  const heroX = lerp(960, hero.wideX, gridWallIn);
+  const heroY = lerp(58, hero.wideY, gridWallIn);
+  const heroTagW = lerp(92, WALL_TAG_D, gridWallIn);
+
+  // Matching marks ticking across both visitors (NO unapproved extra words — crisp ink glyphs + checkmarks + income bars!)
+  const genderOp = fadeIn(frame, tMatchedGender - 4, 10) * compareOut;
+  const genderCheckP = easeOutCubic(progress(frame, tMatchedGender + 4, 14));
+  const ageOp = fadeIn(frame, tAge - 8, 10) * compareOut;
+  const ageCheckP = easeOutCubic(progress(frame, tAge + 2, 14));
+
+  // Income / able-to-pay bars: BOTH rise high above dashed rent threshold together;
+  // then Hispanic visitor's right bar grows taller (+58 px) and darkens richly on "slightly better finances"!
+  const barBaseOp = fadeIn(frame, tBothPosed - 4, 12) * compareOut;
+  const barRiseP = easeOutCubic(progress(frame, tBothPosed + 4, Math.max(30, tEasily - tBothPosed + 12)));
+  const barCheckP = easeOutCubic(progress(frame, tEasily, 14));
+  const hispBoostP = easeInOutCubic(progress(frame, tFinances - 8, 30));
+  const paperSlipP = easeOutCubic(progress(frame, tOnPaper - 6, 18)) * compareOut;
+  const baseLineY = 708;
+  const threshY = 608;
+  const leftBarH = 130 * barRiseP;
+  const rightBarH = 130 * barRiseP + 58 * hispBoostP;
+
+  // Matching rental ad sheet icons beneath both portraits starting on "Both testers started"
+  const adOp = fadeIn(frame, tBothStarted - 2, 14) * compareOut;
+  const portraitHighlight = fadeIn(frame, tSameAd - 4, 12) * compareOut;
+
+  // Finish drawing all 99 extra pairs by tPairs + 40 (~26.5 s local = ~51.5 s film)
+  const restStart = tMatched + 34;
+  const restEnd = tPairs + 40;
+  const restSpan = Math.max(48, restEnd - restStart);
+
+  // Subtle brightness settle on completed wall right on "both met a rental agent"
+  const wallSettle = easeInOutCubic(progress(frame, tBothMet - 4, 18));
+
+  // Labels in s03
+  // Item 5: "One pair, two visits" enters at ~31.5 s (tPair) beside/below the two tags and holds until the wall grid!
+  const labelPairOp = fadeIn(frame, tPair, 10) * compareOut;
+  // Fix B: exact script.json wording "Hispanic tester had stronger finances on paper"
+  const labelFinancesOp =
+    fadeIn(frame, tFinances - 18, 12) * fadeOut(frame, tBothStarted - 4, 10);
+  // Item 6: Show "1,775 pairs" and "100 pairs stand for 1,775" under grid once complete, held to end!
+  const label1775Op = fadeIn(frame, tPairs - 6, 12);
+  const labelScaleOp = fadeIn(frame, restEnd - 6, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream, width: 1920, height: 1080 }}>
+      {/* Brief continuity plate from end of s02 -> cross-fades cleanly into bare cream wall */}
+      <PlateBg
+        src={officeB}
+        cam={OFFICE_FULL_CAM}
+        opacity={1 - openToWall}
+        brightness={0.95}
+        saturate={0.90}
+      />
+      <PlateBg
+        src={wall}
+        cam={WALL_CAM}
+        opacity={openToWall}
+        brightness={lerp(1.0, 0.99, wallSettle)}
+      />
+
+      {/* Fix C: Side-by-side white & Hispanic visitor portraits (twin crops, ZERO agent hand) */}
+      <VisitorPortrait
+        src={officeA}
+        x={128 - slideOffset}
+        y={200}
+        width={440}
+        opacity={portraitsOp}
+        highlight={portraitHighlight}
+      />
+      <VisitorPortrait
+        src={officeB}
+        x={1352 + slideOffset}
+        y={200}
+        width={440}
+        opacity={portraitsOp}
+        highlight={portraitHighlight}
+      />
+
+      {/* Matching visual marks ticking across BOTH visitors (pure crisp ink glyphs, zero unapproved words!) */}
+      {compareOut > 0.01 && (
+        <>
+          {/* Sample cluster of 3x5 paired dark-outlined hooks illustrating "In 2011 and 12, researchers sent out many such pairs" */}
+          {sampleOut > 0.01 && (
+            <svg
+              width={1920}
+              height={1080}
+              viewBox="0 0 1920 1080"
+              style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+            >
+              {[
+                { y: 382, op: sampleRow1Op },
+                { y: 468, op: sampleRow2Op },
+                { y: 554, op: sampleRow3Op },
+              ].map(({ y, op }, rIdx) => {
+                if (op <= 0.01) return null;
+                return (
+                  <g key={`sample-row-${rIdx}`} opacity={op}>
+                    {Array.from({ length: 5 }, (_, cIdx) => {
+                      const cx = 704 + cIdx * 128;
+                      const d = 40;
+                      const rad = d / 2;
+                      const leftCx = cx - rad - 3;
+                      const rightCx = cx + rad + 3;
+                      return (
+                        <g key={`sp-${rIdx}-${cIdx}`}>
+                          <line x1={leftCx} y1={y - 12} x2={rightCx} y2={y - 12} stroke={PALETTE.hook} strokeWidth={4} strokeLinecap="round" />
+                          <line x1={leftCx} y1={y - 12} x2={leftCx} y2={y} stroke={PALETTE.hook} strokeWidth={3} />
+                          <line x1={rightCx} y1={y - 12} x2={rightCx} y2={y} stroke={PALETTE.hook} strokeWidth={3} />
+                          <circle cx={cx} cy={y - 12} r={5} fill={PALETTE.hook} stroke={PALETTE.ink} strokeWidth={2} />
+                          <circle cx={leftCx} cy={y + rad} r={rad - 2} fill="#CBBFA8" stroke={PALETTE.ink} strokeWidth={4} />
+                          <circle cx={rightCx} cy={y + rad} r={rad - 2} fill="#CBBFA8" stroke={PALETTE.ink} strokeWidth={4} />
+                        </g>
+                      );
+                    })}
+                  </g>
+                );
+              })}
+            </svg>
+          )}
+
+          {/* Row 1: Same gender */}
+          {genderOp > 0.01 && (
+            <div style={{ opacity: genderOp }}>
+              <CheckMark cx={668} cy={338} size={50} progress={genderCheckP} />
+              <GenderGlyph cx={784} cy={338} size={62} />
+              <svg width={60} height={30} viewBox="0 0 60 30" style={{ position: "absolute", left: 930, top: 323 }}>
+                <line x1={12} y1={10} x2={48} y2={10} stroke={PALETTE.ink} strokeWidth={5.5} strokeLinecap="round" />
+                <line x1={12} y1={22} x2={48} y2={22} stroke={PALETTE.ink} strokeWidth={5.5} strokeLinecap="round" />
+              </svg>
+              <GenderGlyph cx={1136} cy={338} size={62} />
+              <CheckMark cx={1252} cy={338} size={50} progress={genderCheckP} />
+            </div>
+          )}
+
+          {/* Row 2: Same age */}
+          {ageOp > 0.01 && (
+            <div style={{ opacity: ageOp }}>
+              <CheckMark cx={668} cy={436} size={50} progress={ageCheckP} />
+              <AgeGauge cx={800} cy={436} width={164} />
+              <svg width={60} height={30} viewBox="0 0 60 30" style={{ position: "absolute", left: 930, top: 421 }}>
+                <line x1={12} y1={10} x2={48} y2={10} stroke={PALETTE.ink} strokeWidth={5.5} strokeLinecap="round" />
+                <line x1={12} y1={22} x2={48} y2={22} stroke={PALETTE.ink} strokeWidth={5.5} strokeLinecap="round" />
+              </svg>
+              <AgeGauge cx={1120} cy={436} width={164} />
+              <CheckMark cx={1252} cy={436} size={50} progress={ageCheckP} />
+            </div>
+          )}
+
+          {/* Row 3: Both able to pay (equal bars above dashed line) + Hispanic income mark slightly taller */}
+          {barBaseOp > 0.01 && (
+            <div style={{ opacity: barBaseOp }}>
+              <svg
+                width={1920}
+                height={1080}
+                viewBox="0 0 1920 1080"
+                style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+              >
+                {/* Crisp paper finance slips behind both bars on "on paper" */}
+                {paperSlipP > 0.01 && (
+                  <g opacity={paperSlipP} transform={`translate(0, ${lerp(18, 0, paperSlipP)})`}>
+                    {[714, 1070].map((sx, idx) => (
+                      <g key={`fin-paper-${idx}`}>
+                        <rect
+                          x={sx}
+                          y={496}
+                          width={136}
+                          height={212}
+                          rx={6}
+                          fill="#ECE2CE"
+                          stroke={PALETTE.ink}
+                          strokeWidth={4}
+                        />
+                        <rect
+                          x={sx + 10}
+                          y={506}
+                          width={116}
+                          height={18}
+                          rx={2}
+                          fill="#C7BAA2"
+                          stroke={PALETTE.ink}
+                          strokeWidth={2}
+                        />
+                        <line x1={sx + 14} y1={538} x2={sx + 122} y2={538} stroke={PALETTE.inkSoft} strokeWidth={2.5} strokeOpacity={0.55} />
+                        <line x1={sx + 14} y1={554} x2={sx + 104} y2={554} stroke={PALETTE.inkSoft} strokeWidth={2.5} strokeOpacity={0.45} />
+                      </g>
+                    ))}
+                  </g>
+                )}
+                {/* Dashed affordability threshold */}
+                <line
+                  x1={636}
+                  y1={threshY}
+                  x2={1284}
+                  y2={threshY}
+                  stroke={PALETTE.inkSoft}
+                  strokeWidth={3.5}
+                  strokeDasharray="10 8"
+                  strokeLinecap="round"
+                  strokeOpacity={0.78}
+                />
+                {/* Left income bar (White visitor) */}
+                {leftBarH > 2 && (
+                  <rect
+                    x={734}
+                    y={baseLineY - leftBarH}
+                    width={96}
+                    height={leftBarH}
+                    rx={5}
+                    fill="#9A9184"
+                    stroke={PALETTE.ink}
+                    strokeWidth={4}
+                  />
+                )}
+                {/* Right income bar (Hispanic visitor — taller and darker on "slightly better finances"!) */}
+                {rightBarH > 2 && (
+                  <rect
+                    x={1090}
+                    y={baseLineY - rightBarH}
+                    width={96}
+                    height={rightBarH}
+                    rx={5}
+                    fill={hispBoostP > 0.05 ? "#4E473E" : "#9A9184"}
+                    stroke={PALETTE.ink}
+                    strokeWidth={hispBoostP > 0.05 ? 5.5 : 4}
+                  />
+                )}
+                {/* Subtle height-comparison ticks showing the taller right bar */}
+                {hispBoostP > 0.2 && (
+                  <g opacity={hispBoostP}>
+                    <line
+                      x1={834}
+                      y1={baseLineY - 130}
+                      x2={1086}
+                      y2={baseLineY - 130}
+                      stroke={PALETTE.ink}
+                      strokeWidth={3}
+                      strokeDasharray="6 6"
+                      strokeOpacity={0.72}
+                    />
+                    <line
+                      x1={960}
+                      y1={baseLineY - 130}
+                      x2={960}
+                      y2={baseLineY - rightBarH}
+                      stroke={PALETTE.ink}
+                      strokeWidth={5}
+                      strokeLinecap="round"
+                    />
+                    <polyline
+                      points={`948,${baseLineY - rightBarH + 12} 960,${baseLineY - rightBarH} 972,${baseLineY - rightBarH + 12}`}
+                      fill="none"
+                      stroke={PALETTE.ink}
+                      strokeWidth={5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                )}
+                {/* Solid baseline */}
+                <line
+                  x1={636}
+                  y1={baseLineY}
+                  x2={1284}
+                  y2={baseLineY}
+                  stroke={PALETTE.ink}
+                  strokeWidth={4.5}
+                  strokeLinecap="round"
+                />
+              </svg>
+              <CheckMark cx={668} cy={658} size={50} progress={barCheckP} />
+              <CheckMark cx={1252} cy={658} size={50} progress={barCheckP} />
+            </div>
+          )}
+
+          {/* Matching blank rental ad sheets beneath both visitors starting on "Both testers started" */}
+          {adOp > 0.01 && (
+            <>
+              <AdSheetIcon cx={348} cy={772} size={124} opacity={adOp} />
+              <AdSheetIcon cx={1572} cy={772} size={124} opacity={adOp} />
+            </>
+          )}
+        </>
+      )}
+
+      {/* 99 other identical hooked pairs fade in across the full cream wall (10x10 grid, 46px discs, 5px ink outline!) */}
+      {gridWallIn > 0.05 &&
+        PAIRS.filter((p) => p.id !== HERO_PAIR_ID).map((p) => {
+          const pStart = restStart + (p.appearRank / 99) * restSpan;
+          const pOp = fadeIn(frame, pStart, 8) * gridWallIn;
+          if (pOp <= 0.01) return null;
+          return (
+            <TagPair
+              key={p.id}
+              x={p.wideX}
+              y={p.wideY}
+              tagW={WALL_TAG_D}
+              opacity={pOp}
+              secondOpacity={1}
+              inkBorder={5}
+              compact
+            />
+          );
+        })}
+
+      {/* Hero paired hook (large painted cutout between visitors -> settles into exact 46px grid disc on wall) */}
+      <TagPair
+        x={heroX}
+        y={heroY}
+        tagW={heroTagW}
+        opacity={hookOp}
+        secondOpacity={secondTagOp}
+        gapRatio={lerp(0.12, 0.1, gridWallIn)}
+        inkBorder={5}
+        secondAccentRing={finRingP}
+        swingDeg={swing * (1 - gridWallIn)}
+        compact={gridWallIn > 0.5}
+      />
+
+      {/* Item 5: "One pair, two visits" sits cleanly right below the two tags from 31.5 s until the wall grid */}
+      <Label
+        x={960}
+        y={230}
+        align="center"
+        opacity={labelPairOp}
+        fontSize={42}
+      >
+        One pair, two visits
+      </Label>
+
+      {/* Fix B: Exact script.json wording "Hispanic tester had stronger finances on paper" */}
+      <Label
+        x={960}
+        y={878}
+        align="center"
+        opacity={labelFinancesOp}
+        fontSize={46}
+      >
+        Hispanic tester had stronger finances on paper
+      </Label>
+
+      {/* Item 6: Both "1,775 pairs" and "100 pairs stand for 1,775" held under grid to end of s03 */}
+      <Label
+        x={440}
+        y={900}
+        align="center"
+        opacity={label1775Op}
+        fontSize={48}
+        fixedNumberReason="study total pairs"
+      >
+        1,775 pairs
+      </Label>
+      <Label
+        x={1240}
+        y={900}
+        align="center"
+        opacity={labelScaleOp}
+        fontSize={48}
+        fixedNumberReason="drawn scale legend"
+      >
+        100 pairs stand for 1,775
+      </Label>
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s05 — Same 10x10 grid, NO dark rails! 55 turn flat pale gray at low contrast; 45 stay bright with 5px ink outline
+// =========================================================================
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const wall = mediaSrc("wall.jpg");
+
+  const t55 = at("55");
+  const tSame = at("same number");
+  const t45 = at("other 45");
+
+  // Smooth linear climb 0 -> 55 over 108 frames (~2.5 pairs per 5-frame sample -> zero jump!)
+  const grayCount = Math.round(N_NEITHER * progress(frame, t55, 108));
+  const brightCount = N_TOTAL - grayCount;
+  const recedeAmount = easeInOutCubic(progress(frame, tSame, 48));
+
+  const labelNeitherOp = fadeIn(frame, t55, 10);
+  const labelLeftOp = fadeIn(frame, t45, 10);
+  // Subtle aligned settle upward (-16 px) during "Let 100 pairs of tags show the results"
+  const settleUp = easeInOutCubic(progress(frame, 20, 26));
+  const yShift = lerp(0, -16, settleUp);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream, width: 1920, height: 1080 }}>
+      <PlateBg src={wall} cam={WALL_CAM} />
+
+      {PAIRS.map((p) => {
+        const isGray = p.outcome === "neither" && p.grayRank < grayCount;
+        // Keep OUTER wrapper opacity = 1 so counts.mjs counts every data-counted pair;
+        // recede visual opacity INSIDE the wrapper so the 55 genuinely look pale flat gray behind the 45!
+        const innerOp = isGray ? lerp(0.65, 0.42, recedeAmount) : 1;
+        return (
+          <TagPair
+            key={p.id}
+            x={p.wideX}
+            y={p.wideY + yShift}
+            tagW={WALL_TAG_D}
+            opacity={1}
+            innerOpacity={innerOp}
+            mark={isGray ? "neither" : null}
+            markBlend={isGray ? 1 : 0}
+            inkBorder={5}
+            compact
+            dataCounted={isGray ? "neither left-rest" : "neither-rest left"}
+          />
+        );
+      })}
+
+      {/* Live counters computed directly from drawn pair states */}
+      <Label x={250} y={900} opacity={labelNeitherOp} fontSize={48}>
+        <span>Neither ahead: </span>
+        <span data-counter="neither" data-total="100" style={{ fontWeight: 700 }}>
+          {grayCount}
+        </span>
+      </Label>
+      <Label x={1350} y={900} opacity={labelLeftOp} fontSize={48}>
+        <span>Left: </span>
+        <span data-counter="left" data-total="100" style={{ fontWeight: 700 }}>
+          {brightCount}
+        </span>
+      </Label>
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s06 — Fix D: On "Who went first was chosen by chance", a neutral coin flips between two painted brass keys;
+//       then hide 55 gray pairs; ONLY 45 dark-outlined pairs wait above two empty dark rails; keep 3 choices dark!
+// =========================================================================
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const wall = mediaSrc("wall.jpg");
+
+  const tChance = at("chosen by chance");
+  const tLuck = at("luck alone");
+  const tHalf = at("half the time");
+  const tEven = at("even");
+  const tLittle = at("little uneven");
+  const tTwoToOne = at("two to one");
+
+  // 55 gray pairs fade cleanly off wall so ONLY the 45 waiting pairs remain above the rails
+  const grayOut = fadeOut(frame, 0, 32);
+
+  // 45 dark-outlined pairs glide into 3x15 waiting block high above rails, then settle down +56px on "Was the split..."
+  const arrangeP = easeInOutCubic(progress(frame, 6, 68));
+  const settleDownP = easeInOutCubic(progress(frame, tEven - 26, 72));
+  const waitLiftOffset = lerp(-56, 0, settleDownP);
+
+  // Fix D: Two painted brass keys + tossing/flipping neutral coin during "Who went first was chosen by chance."
+  const chanceIn = fadeIn(frame, 4, 12);
+  const chanceOut = fadeOut(frame, tLuck - 14, 14);
+  const chanceOp = chanceIn * chanceOut;
+  const tossP = progress(frame, 8, Math.max(44, tChance + 28));
+  // Parabolic arc peaking cleanly between the two keys, settling back to center
+  const coinArcY = Math.sin(Math.PI * Math.min(1, tossP)) * -150;
+  // 4 full crisp flips eased smoothly to land flat (neutral cream coin, zero gold/teal hint!)
+  const flipAngle = easeOutCubic(tossP) * Math.PI * 8;
+  const shadowScale = 1 - Math.sin(Math.PI * Math.min(1, tossP)) * 0.45;
+
+  const railsOp = fadeIn(frame, tLuck, 16);
+  const railDraw = easeOutCubic(progress(frame, tLuck, 54));
+  const midMark = easeOutCubic(progress(frame, tHalf - 8, 30));
+
+  const opt1Op = fadeIn(frame, tEven, 10);
+  const opt2Op = fadeIn(frame, tLittle, 10);
+  const opt3Op = fadeIn(frame, tTwoToOne, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream, width: 1920, height: 1080 }}>
+      <PlateBg src={wall} cam={WALL_CAM} />
+
+      {/* 55 pale gray pairs fade right away so only the 45 wait above the rails */}
+      {grayOut > 0.01 &&
+        PAIRS.filter((p) => p.outcome === "neither").map((p) => (
+          <TagPair
+            key={p.id}
+            x={p.wideX}
+            y={p.wideY - 16}
+            tagW={WALL_TAG_D}
+            opacity={grayOut}
+            innerOpacity={0.42}
+            mark="neither"
+            markBlend={1}
+            inkBorder={1.5}
+            compact
+          />
+        ))}
+
+      {/* 45 bright dark-outlined pairs glide neatly into 3 rows of 15 waiting above the rails */}
+      {PAIRS.filter((p) => p.outcome !== "neither").map((p) => (
+        <TagPair
+          key={p.id}
+          x={lerp(p.wideX, p.upperX, arrangeP)}
+          y={lerp(p.wideY - 16, p.upperY + waitLiftOffset, arrangeP)}
+          tagW={WALL_TAG_D}
+          opacity={1}
+          inkBorder={5}
+          compact
+        />
+      ))}
+
+      {/* Fix D: Two painted brass keys flanking a flipping neutral coin */}
+      {chanceOp > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: chanceOp, pointerEvents: "none" }}>
+          <KeySprite cx={732} cy={650} height={252} rotateDeg={-10} />
+          <KeySprite cx={1188} cy={650} height={252} rotateDeg={10} flipX />
+          {/* Soft coin ground shadow */}
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+            <ellipse
+              cx={960}
+              cy={746}
+              rx={52 * shadowScale}
+              ry={12 * shadowScale}
+              fill="rgba(44, 38, 31, 0.16)"
+            />
+          </svg>
+          <FlippingCoin cx={960} cy={650 + coinArcY} r={60} angleRad={flipAngle} />
+        </div>
+      )}
+
+      {/* ONLY the two empty dark rails, short broken midpoint marks, and word labels (no filled bars, no hatches!) */}
+      <RailsLayer
+        opacity={railsOp}
+        drawProgress={railDraw}
+        midMarkProgress={midMark}
+        midMarkHeight={48}
+        whiteLabelOpacity={railsOp}
+        hispanicLabelOpacity={railsOp}
+        whiteLabelMode="short"
+        hispanicLabelMode="short"
+      />
+
+      {/* Item 9: Three choices moved up from bottom edge, stay FULLY DARK through s07_hold! */}
+      <Label x={340} y={868} align="center" opacity={opt1Op} fontSize={46}>
+        Even?
+      </Label>
+      <Label x={960} y={868} align="center" opacity={opt2Op} fontSize={46}>
+        A little uneven?
+      </Label>
+      <Label x={1540} y={868} align="center" opacity={opt3Op} fontSize={46}>
+        Close to two to one?
+      </Label>
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s07_hold — THE ONLY GUESS HOLD (5 s silent, CountdownRing, zero hints; all 3 choice labels stay fully dark!)
+// =========================================================================
+const s07_hold: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const wall = mediaSrc("wall.jpg");
+
+  const qOp = fadeIn(frame, 4, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream, width: 1920, height: 1080 }}>
+      <PlateBg src={wall} cam={WALL_CAM} />
+
+      {/* ONLY the 45 dark-outlined pairs wait above the two empty dark rails */}
+      {PAIRS.filter((p) => p.outcome !== "neither").map((p) => (
+        <TagPair
+          key={p.id}
+          x={p.upperX}
+          y={p.upperY}
+          tagW={WALL_TAG_D}
+          opacity={1}
+          inkBorder={5}
+          compact
+        />
+      ))}
+
+      <RailsLayer
+        opacity={1}
+        midMarkProgress={1}
+        midMarkHeight={48}
+        whiteLabelOpacity={1}
+        hispanicLabelOpacity={1}
+        whiteLabelMode="short"
+        hispanicLabelMode="short"
+      />
+
+      {/* Single calm "?" centered clearly between the two rails (zero line touching it!) */}
+      <Label x={RAIL.midX} y={606} align="center" opacity={qOp} fontSize={58}>
+        ?
+      </Label>
+
+      {/* Item 9: All three choice labels remain fully dark through the end of s07_hold */}
+      <Label x={340} y={868} align="center" opacity={1} fontSize={46}>
+        Even?
+      </Label>
+      <Label x={960} y={868} align="center" opacity={1} fontSize={46}>
+        A little uneven?
+      </Label>
+      <Label x={1540} y={868} align="center" opacity={1} fontSize={46}>
+        Close to two to one?
+      </Label>
+
+      <CountdownRing
+        durationSec={5}
+        size={58}
+        strokeWidth={5}
+        x={1762}
+        y={954}
+        color={PALETTE.ink}
+        trackColor="rgba(44, 38, 31, 0.18)"
+        opacity={0.9}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s08_move — THE ONE SHOT THAT CARRIES THE IDEA (5 s silent):
+// 45 pairs cascade onto two equal dark rails as TWO 30px TAGS STACKED VERTICALLY per 38px slot; numbers hidden
+// =========================================================================
+const s08_move: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const wall = mediaSrc("wall.jpg");
+
+  const cascadeDur = 108;
+  const fadeDur = 12;
+  const choicesOut = fadeOut(frame, 0, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream, width: 1920, height: 1080 }}>
+      <PlateBg src={wall} cam={WALL_CAM} />
+
+      {/* 45 differing pairs cascade from 3x15 waiting block onto equal rails as stacked 30px pairs */}
+      {PAIRS.filter((p) => p.outcome !== "neither").map((p) => {
+        const startF = (p.moveRank / (N_DIFF - 1)) * cascadeDur;
+        const t = progress(frame, startF, fadeDur);
+        const topOp = 1 - easeInOutCubic(t);
+        const railOp = easeOutCubic(t);
+        const railY = p.outcome === "white" ? RAIL.whiteY : RAIL.hispanicY;
+
+        return (
+          <React.Fragment key={p.id}>
+            {topOp > 0.01 && (
+              <TagPair
+                x={p.upperX}
+                y={p.upperY}
+                tagW={WALL_TAG_D}
+                opacity={topOp}
+                mark={t > 0 ? p.outcome : null}
+                markBlend={Math.min(1, t * 2.5)}
+                inkBorder={5}
+                compact
+              />
+            )}
+            {railOp > 0.01 && (
+              <StackedTagPair
+                x={railSlotX(p.railSlot)}
+                y={railY + 2}
+                tagD={RAIL_TAG_D}
+                stackGap={RAIL_STACK_GAP}
+                mark={p.outcome}
+                opacity={railOp}
+                dataCounted={p.outcome}
+              />
+            )}
+          </React.Fragment>
+        );
+      })}
+
+      {/* Dark rails, short midpoint marks, and labels (NO numbers shown!) */}
+      <RailsLayer
+        opacity={1}
+        midMarkProgress={1}
+        whiteLabelOpacity={1}
+        hispanicLabelOpacity={1}
+        whiteLabelMode="long"
+        hispanicLabelMode="long"
+      />
+
+      {/* Previous guess choice labels fade cleanly over first 12 frames */}
+      {choicesOut > 0.01 && (
+        <>
+          <Label x={340} y={868} align="center" opacity={choicesOut} fontSize={46}>
+            Even?
+          </Label>
+          <Label x={960} y={868} align="center" opacity={choicesOut} fontSize={46}>
+            A little uneven?
+          </Label>
+          <Label x={1540} y={868} align="center" opacity={choicesOut} fontSize={46}>
+            Close to two to one?
+          </Label>
+        </>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s09 — Both rails stay DARK; NO brackets or bands! Stacked 30px pairs; reveal 29 & 16 on spoken word
+// =========================================================================
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const wall = mediaSrc("wall.jpg");
+
+  const tWhite = at("white testers");
+  const t29 = at("29");
+  const tHisp = at("Hispanic testers");
+  const t16 = at("16");
+
+  const whiteCountOp = fadeIn(frame, t29, 10);
+  const hispanicCountOp = fadeIn(frame, t16, 10);
+
+  // Subtle left-to-right counting emphasis directly on the stacked pairs themselves (no extra bars/bands!)
+  const whiteScan = progress(frame, tWhite, Math.max(24, t29 - tWhite + 8));
+  const hispanicScan = progress(frame, tHisp, Math.max(20, t16 - tHisp + 8));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream, width: 1920, height: 1080 }}>
+      <PlateBg src={wall} cam={WALL_CAM} />
+
+      <RailsLayer
+        opacity={1}
+        midMarkProgress={1}
+        whiteLabelOpacity={1}
+        hispanicLabelOpacity={1}
+        whiteLabelMode="counted"
+        hispanicLabelMode="counted"
+        whiteCountOpacity={whiteCountOp}
+        hispanicCountOpacity={hispanicCountOp}
+      />
+
+      {/* 45 marked stacked pairs on dark equal rails (38 px slot pitch, 8 px gap between pairs!) */}
+      {PAIRS.filter((p) => p.outcome !== "neither").map((p) => {
+        const isWhite = p.outcome === "white";
+        const scan = isWhite ? whiteScan : hispanicScan;
+        const maxN = isWhite ? N_WHITE : N_HISPANIC;
+        const frac = (p.railSlot + 1) / maxN;
+        const reached = scan > 0 && scan >= frac;
+        const wave = reached && scan < frac + 0.14 ? Math.sin(((scan - frac) / 0.14) * Math.PI) : 0;
+        const offsetY = wave * -9 + (reached ? 2 : 0);
+
+        return (
+          <StackedTagPair
+            key={p.id}
+            x={railSlotX(p.railSlot)}
+            y={(isWhite ? RAIL.whiteY : RAIL.hispanicY) + 2}
+            tagD={RAIL_TAG_D}
+            stackGap={RAIL_STACK_GAP}
+            mark={p.outcome}
+            offsetY={offsetY}
+            emphasis={reached ? 0.85 : 0}
+            dataCounted={p.outcome}
+          />
+        );
+      })}
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s10 — Pure dark rails & stacked tags (NO bands, brackets, dotted lines, framed box, 5 squares, or attached icon)
+// Upper wall: 9 coins -> 51 coins -> "Strong evidence, not motive" -> ONE 180px apartment icon beside label
+// =========================================================================
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const wall = mediaSrc("wall.jpg");
+
+  const tNine = at("Nine fair coin flips");
+  const tSplit = at("six to three");
+  const tHundreds = at("hundreds of fair flips");
+  const tChecked = at("researchers checked");
+  const tEvidence = at("strong evidence");
+  const tAffected = at("ethnicity affected");
+  const tFive = at("Over five visits");
+  const tOneFewer = at("one fewer available");
+  const tWhiteRenter = at("white renter");
+
+  // Header label "Different counts in 45 of 100 pairs" (yields cleanly to Fix A line on "hundreds of fair flips")
+  const diffLabelOp = fadeIn(frame, 6, 12) * fadeOut(frame, tHundreds - 6, 12);
+
+  // Beat 1: 9 fair coins (6 heads, 3 tails)
+  const nineOut = fadeOut(frame, tHundreds - 6, 12);
+  const ninePitch = 96;
+  const nineX0 = RAIL.midX - 4.0 * ninePitch;
+  const nineLabelOp = fadeIn(frame, tSplit - 12, 10) * nineOut;
+
+  // Beat 2 (Fix A): Dense swarm of 220 neutral coins centered on RAIL.midX (hundreds, NOT countable 26 & 25!)
+  // Shown from "hundreds of fair flips" until coins settle and exit before "strong evidence"
+  const manyOut = fadeOut(frame, tEvidence - 14, 14);
+  const manyOp = fadeIn(frame, tHundreds - 2, 12) * manyOut;
+  const swarmReveal = progress(frame, tHundreds, 92);
+  const manyLabelOp = fadeIn(frame, tHundreds + 6, 12) * manyOut;
+
+  // Beat 3: "Strong evidence, not motive" + crisp lift & rich gold fill on the 13 extra gold pairs (slots 16..28)
+  const evidenceOp = fadeIn(frame, tEvidence, 12) * fadeOut(frame, tFive - 10, 12);
+  const extraJump = easeOutCubic(progress(frame, tEvidence - 4, 18));
+  const extraSettle = easeInOutCubic(progress(frame, tAffected, 18));
+
+  // Beat 4: ONE large apartment icon (~180 px, 5 px ink, NO slash, NOT attached to either row!) in empty upper wall
+  const aptOp = fadeIn(frame, tFive, 14);
+  const aptLabelOp = fadeIn(frame, tFive + 4, 12);
+  const aptSettle = easeOutCubic(progress(frame, tOneFewer - 8, 22));
+  const aptY = lerp(265, 225, aptSettle);
+  const aptX = lerp(1320, 1440, aptSettle);
+  // Crisp natural wall lighting shifts on key transitions (no flicker — clean calm beat pacing)
+  const lightCheck = easeInOutCubic(progress(frame, tChecked + 32, 18));
+  const lightReturn = easeInOutCubic(progress(frame, tOneFewer - 8, 22));
+  const lightEnd = easeInOutCubic(progress(frame, tWhiteRenter, 18));
+  const wallBright =
+    lerp(1.02, 0.92, lightCheck) + lerp(0, 0.09, lightReturn) + lerp(0, -0.09, lightEnd);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream, width: 1920, height: 1080 }}>
+      <PlateBg
+        src={wall}
+        cam={WALL_CAM}
+        brightness={wallBright}
+      />
+
+      {/* Pure dark rails & labels — zero lines crossing labels, zero bands, zero brackets */}
+      <RailsLayer
+        opacity={1}
+        midMarkProgress={1}
+        whiteLabelOpacity={1}
+        hispanicLabelOpacity={1}
+        whiteLabelMode="counted"
+        hispanicLabelMode="counted"
+        whiteCountOpacity={1}
+        hispanicCountOpacity={1}
+      />
+
+      {/* Unequal gold (29) and teal (16) stacked pairs */}
+      {PAIRS.filter((p) => p.outcome !== "neither").map((p) => {
+        const isWhite = p.outcome === "white";
+        // Highlight the 13 extra gold pairs beyond slot 16 during "strong evidence ... ethnicity affected"
+        const isExtra = isWhite && p.railSlot >= N_HISPANIC;
+        const activeExtra = isExtra && frame >= tEvidence - 4 && frame < tFive;
+        const offsetY = activeExtra ? -22 * extraJump + 8 * extraSettle : 0;
+
+        return (
+          <StackedTagPair
+            key={p.id}
+            x={railSlotX(p.railSlot)}
+            y={(isWhite ? RAIL.whiteY : RAIL.hispanicY) + 2}
+            tagD={RAIL_TAG_D}
+            stackGap={RAIL_STACK_GAP}
+            mark={p.outcome}
+            offsetY={offsetY}
+            emphasis={activeExtra ? 1 : 0.6}
+            richFill={activeExtra}
+            dataCounted={p.outcome}
+          />
+        );
+      })}
+
+      {/* Beat 1: 9 neutral coins (6 heads top row, 3 tails bottom row) */}
+      {nineOut > 0.01 && (
+        <>
+          {Array.from({ length: 6 }, (_, i) => (
+            <CoinIcon
+              key={`h9-${i}`}
+              cx={nineX0 + (i + 0.5) * ninePitch}
+              cy={220}
+              r={32}
+              side="heads"
+              opacity={fadeIn(frame, tNine + i * 7, 8) * nineOut}
+            />
+          ))}
+          {Array.from({ length: 3 }, (_, i) => (
+            <CoinIcon
+              key={`t9-${i}`}
+              cx={nineX0 + (i + 0.5) * ninePitch}
+              cy={312}
+              r={32}
+              side="tails"
+              opacity={fadeIn(frame, tNine + 42 + i * 8, 8) * nineOut}
+            />
+          ))}
+        </>
+      )}
+
+      {/* Beat 2 (Fix A): Dense swarm of 220 neutral coins centered symmetrically on x=960 tick mark */}
+      {manyOp > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: manyOut, pointerEvents: "none" }}>
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", inset: 0 }}
+          >
+            {COIN_SWARM.map((c) => {
+              const appearAt = c.rank * 0.78;
+              const p = Math.max(0, Math.min(1, (swarmReveal - appearAt) / 0.22));
+              if (p <= 0.01) return null;
+              const sw = 1.8;
+              return (
+                <g key={c.id} opacity={p}>
+                  <circle
+                    cx={c.cx}
+                    cy={c.cy}
+                    r={c.r}
+                    fill={PALETTE.coinFill}
+                    stroke={PALETTE.coinStroke}
+                    strokeWidth={sw}
+                  />
+                  {c.side === "heads" ? (
+                    <circle cx={c.cx} cy={c.cy} r={c.r * 0.34} fill={PALETTE.coinStroke} />
+                  ) : (
+                    <line
+                      x1={c.cx - c.r * 0.42}
+                      y1={c.cy}
+                      x2={c.cx + c.r * 0.42}
+                      y2={c.cy}
+                      stroke={PALETTE.coinStroke}
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                    />
+                  )}
+                </g>
+              );
+            })}
+            {/* Neutral center tick mark running vertically through the swarm only (clears all labels!) */}
+            <line
+              x1={RAIL.midX}
+              y1={150}
+              x2={RAIL.midX}
+              y2={332}
+              stroke={PALETTE.ink}
+              strokeWidth={4}
+              strokeDasharray="8 6"
+              strokeLinecap="round"
+              strokeOpacity={0.85 * fadeIn(frame, tHundreds, 12)}
+            />
+          </svg>
+        </div>
+      )}
+
+      {/* Beat 4: ONE large apartment icon (180 px, 5 px ink, NO slash, NOT attached to either row!) */}
+      <ApartmentIcon
+        cx={aptX}
+        cy={aptY}
+        size={180}
+        strokeWidth={5}
+        opacity={aptOp}
+      />
+
+      {/* Exact labels */}
+      <Label
+        x={RAIL.x0}
+        y={100}
+        opacity={diffLabelOp}
+        fontSize={46}
+        fixedNumberReason="summary count of differing pairs"
+      >
+        Different counts in 45 of 100 pairs
+      </Label>
+      <Label
+        x={RAIL.x0}
+        y={374}
+        opacity={nineLabelOp}
+        fontSize={46}
+        fixedNumberReason="coin flip example"
+      >
+        9 flips: 6 to 3
+      </Label>
+      <Label
+        x={RAIL.midX}
+        y={356}
+        align="center"
+        maxWidth={1450}
+        opacity={manyLabelOp}
+        fontSize={46}
+      >
+        Hundreds of fair flips usually split nearly evenly
+      </Label>
+      <Label x={RAIL.x0} y={100} opacity={evidenceOp} fontSize={46}>
+        Strong evidence, not motive
+      </Label>
+      <Label
+        x={RAIL.x0}
+        y={216}
+        opacity={aptLabelOp}
+        fontSize={46}
+        fixedNumberReason="study average per five visits"
+      >
+        5 visits, 1 fewer apartment on average
+      </Label>
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s11 — Visitor's pair stays LARGE, dark-outlined, FULL opacity 1.0!
+// NO dashed box or slashed apartments; below hero pair sit wrapped blocks:
+// Gold 29 pairs (10, 10, 9) above Teal 16 pairs (10, 6), ~26 px tags, strictly between window & man!
+// =========================================================================
+const s11: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const officeB = mediaSrc("office_b.jpg");
+
+  const tOffice = at("first office");
+  const tStill = at("still");
+  const tNothing = at("nothing was available");
+  const tAcross = at("Across many offices");
+  const tPattern = at("pattern");
+  const tLonger = at("longer list");
+
+  // Visitor's hero pair stays large, dark-outlined, FULL opacity 1.0 to the very last frame!
+  const heroOp = fadeIn(frame, tOffice - 8, 10);
+  const secondTagOp = fadeIn(frame, tNothing - 8, 12);
+  const partnerLabelOp =
+    fadeIn(frame, tNothing - 4, 12) * fadeOut(frame, tPattern - 10, 12);
+  const labelPatternOp = fadeIn(frame, tPattern + 8, 12);
+
+  // Crisp afternoon light shift returning to the office on "you still can't tell why"
+  const returnLight = easeInOutCubic(progress(frame, tStill, 18));
+  // Subtle arrival of the 29 gold + 16 teal wrapped blocks across "Across many offices ... pattern ... longer list"
+  const blockStart = tAcross;
+  const blockSpan = Math.max(54, tLonger - tAcross + 16);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.cream, width: 1920, height: 1080 }}>
+      <PlateBg
+        src={officeB}
+        cam={OFFICE_FULL_CAM}
+        brightness={lerp(0.89, 1.01, returnLight)}
+        saturate={lerp(0.90, 0.98, returnLight)}
+      />
+
+      {/* Two wrapped blocks of ~24 px stacked pairs strictly on quiet sunlit wall (x 756..1104, y 132..350):
+          Gold 29 pairs (10, 10, 9) ABOVE Teal 16 pairs (10, 6). Clear of hero, window, cabinet papers, man, and hand! */}
+      {S11_SLOTS.map((slot, idx) => {
+        const arriveF = blockStart + (idx / S11_SLOTS.length) * blockSpan;
+        const arriveOp = fadeIn(frame, arriveF, 8);
+        if (arriveOp <= 0.01) return null;
+        return (
+          <StackedTagPair
+            key={`s11-${slot.outcome}-${slot.idx}`}
+            x={slot.x}
+            y={slot.y}
+            tagD={24}
+            stackGap={-10}
+            showStem={false}
+            mark={slot.outcome}
+            opacity={arriveOp}
+            emphasis={0.65}
+          />
+        );
+      })}
+
+      {/* Visitor's hero pair: large, dark 5px ink outline, FULL opacity 1.0, never fades pale! */}
+      <TagPair
+        x={HERO_OFFICE_POS.x - 15}
+        y={HERO_OFFICE_POS.y}
+        tagW={50}
+        opacity={heroOp}
+        secondOpacity={secondTagOp}
+        gapRatio={0.14}
+        inkBorder={5}
+        compact
+      />
+
+      {/* Exact script.json labels on clear desk area */}
+      <Label
+        x={118}
+        y={880}
+        opacity={partnerLabelOp}
+        paper
+        fontSize={46}
+      >
+        The partner&apos;s visit
+      </Label>
+      <Label
+        x={118}
+        y={880}
+        opacity={labelPatternOp}
+        paper
+        fontSize={46}
+      >
+        A pattern, not this agent&apos;s reason
+      </Label>
+    </AbsoluteFill>
+  );
+};
+
+// =========================================================================
+// s11_end_card — shared BrandEnd (3.9 s silent)
+// =========================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s05,
+  s06,
+  s07_hold,
+  s08_move,
+  s09,
+  s10,
+  s11,
+  s11_end_card,
+};

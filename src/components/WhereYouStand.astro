@@ -1,0 +1,511 @@
+---
+/**
+ * WhereYouStand — two-school interactive on observation bias and exposure time.
+ * School 1: four corridors with nearly equal phone counts; you see only your own corridor in full.
+ * School 2: five days to assign across four corridors, dividing notes by days looked.
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+import AnswerFirst from './AnswerFirst.astro';
+const uid = Math.random().toString(36).slice(2, 8);
+const divId = `wys-div-${uid}`;
+---
+
+<figure class="wys card" data-wys>
+  <figcaption class="wys-head">
+    Where do you stand?
+    <span class="wys-chip">⚙ original · interactive</span>
+  </figcaption>
+
+  <div class="wys-step1" data-s1>
+    <p class="wys-prompt">
+      You are the hall monitor this week. Phones are against the rule in all four corridors. Where will you stand?
+    </p>
+    <div class="wys-corridors" role="group" aria-label="Choose a corridor to stand in">
+      <button type="button" class="wys-btn" data-stand="0" aria-pressed="false">North</button>
+      <button type="button" class="wys-btn" data-stand="1" aria-pressed="false">East</button>
+      <button type="button" class="wys-btn" data-stand="2" aria-pressed="false">South</button>
+      <button type="button" class="wys-btn" data-stand="3" aria-pressed="false">West</button>
+    </div>
+  </div>
+
+  <div class="wys-notes-wrap" data-notes-wrap hidden>
+    <p class="wys-subhead">Your notes for the week <span data-stood-label></span></p>
+    <table class="wys-table">
+      <thead>
+        <tr>
+          <th>Corridor</th>
+          <th>Phones noted</th>
+        </tr>
+      </thead>
+      <tbody data-w1-notes></tbody>
+    </table>
+  </div>
+
+  <div class="wys-step2" data-s2 hidden>
+    <AnswerFirst
+      name={`wys-${uid}`}
+      question="Everything in your notes is true. What do they tell you about the four corridors?"
+      choices={[
+        {
+          text: 'The one where I stood is the worst.',
+          why: 'It has the most notes because you were there. You saw a few in the others in passing, and missed the rest.',
+        },
+        {
+          text: 'One of the other three is probably worse.',
+          why: "Your notes can't say that either. You hardly looked there.",
+        },
+        {
+          text: 'Where I stood, and little else.',
+          why: 'Right. To compare the corridors you would have to look at each one for as long.',
+          ok: true,
+        },
+      ]}
+    >
+      <svg
+        class="wys-svg"
+        viewBox="0 0 340 246"
+        role="img"
+        aria-label="Dot chart showing phones noted in teal and missed in gray across all four corridors"
+        data-w1-svg
+      ></svg>
+
+      <p class="wys-status" data-w1-status role="status"></p>
+
+      <div class="wys-row-btns">
+        <button type="button" class="wys-btn" data-again>Try the week again from another corridor</button>
+        <button type="button" class="wys-btn wys-btn-primary" data-open-s3>A new school</button>
+      </div>
+
+      <section class="wys-step3" data-s3 hidden aria-label="A new school">
+        <h3 class="wys-s3-title">A new school</h3>
+        <p class="wys-prompt">
+          Here one corridor really does have more phones. You have five days, one corridor a day. Which one is it?
+        </p>
+
+        <p class="wys-days-left" data-days-left>Days left to assign: 5</p>
+
+        <div class="wys-plan" data-plan></div>
+
+        <table class="wys-table wys-s3-table">
+          <thead>
+            <tr>
+              <th>Corridor</th>
+              <th>Days</th>
+              <th>Notes</th>
+              <th data-rate-col hidden>Per day</th>
+            </tr>
+          </thead>
+          <tbody data-s3-body></tbody>
+        </table>
+
+        <label class="wys-check" for={divId}>
+          <input id={divId} type="checkbox" data-divide disabled />
+          <span>Divide by the days I stood there</span>
+        </label>
+
+        <fieldset class="wys-fieldset">
+          <legend>Which corridor has the most phones?</legend>
+          <div class="wys-corridors">
+            <button type="button" class="wys-btn" data-guess="0" disabled>North</button>
+            <button type="button" class="wys-btn" data-guess="1" disabled>East</button>
+            <button type="button" class="wys-btn" data-guess="2" disabled>South</button>
+            <button type="button" class="wys-btn" data-guess="3" disabled>West</button>
+          </div>
+          <p class="wys-note" data-s3-note>Assign all five days above to compare.</p>
+        </fieldset>
+
+        <p class="wys-status" data-s3-status role="status"></p>
+
+        <div class="wys-row-btns">
+          <button type="button" class="wys-btn" data-plan-reset>Forget these days and plan again</button>
+        </div>
+      </section>
+
+      <p class="wys-close">Before you compare two counts, ask how long somebody was looking.</p>
+      <p class="wys-assume">In this sketch: the schools and the numbers are made up. In the first school all four corridors are about the same.</p>
+    </AnswerFirst>
+  </div>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const GRAY = '#6a6a76';
+  const LIGHT_BG = '#f5f5f8';
+
+  const NAMES = ['North', 'East', 'South', 'West'] as const;
+  const W1_TOTAL = [23, 25, 24, 24];
+  const W1_PASSING = [2, 3, 2, 3];
+  const S3_PER_DAY = [4, 5, 9, 5];
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+
+  function svgText(parent: SVGElement, text: string, attrs: Record<string, string | number>): void {
+    const t = el('text', { 'font-size': 12.5, fill: INK, ...attrs });
+    t.textContent = text;
+    parent.appendChild(t);
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-wys]').forEach((root) => {
+    // a button that redraws, disables or hides itself passes the keyboard to the control in the same place, or the next one
+    root.addEventListener('click', (ev) => {
+      const list = () => Array.from(root.querySelectorAll<HTMLElement | SVGElement>('button, input, a[href], [role="button"]'));
+      const hit = (ev.target as Element).closest<HTMLElement>('button, [role="button"]');
+      const at = hit ? list().indexOf(hit) : -1;
+      if (at < 0) return;
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && !(now as HTMLButtonElement).disabled) return;
+        const all = list(), free = (e: HTMLElement | SVGElement) => !(e as HTMLButtonElement).disabled && e.getAttribute('aria-disabled') !== 'true' && e.getClientRects().length > 0;
+        const next = all.slice(at).find(free) ?? all.slice(0, at).reverse().find(free);
+        next?.focus({ preventScroll: true });
+      });
+    }, true);
+    const s1Btns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-stand]'));
+    const notesWrap = root.querySelector<HTMLElement>('[data-notes-wrap]');
+    const stoodLabel = root.querySelector<HTMLElement>('[data-stood-label]');
+    const w1NotesBody = root.querySelector<HTMLElement>('[data-w1-notes]');
+    const s2Wrap = root.querySelector<HTMLElement>('[data-s2]');
+    const w1Svg = root.querySelector<SVGSVGElement>('[data-w1-svg]');
+    const w1Status = root.querySelector<HTMLElement>('[data-w1-status]');
+    const againBtn = root.querySelector<HTMLButtonElement>('[data-again]');
+    const openS3Btn = root.querySelector<HTMLButtonElement>('[data-open-s3]');
+    const s3Wrap = root.querySelector<HTMLElement>('[data-s3]');
+    const daysLeftEl = root.querySelector<HTMLElement>('[data-days-left]');
+    const planEl = root.querySelector<HTMLElement>('[data-plan]');
+    const s3Body = root.querySelector<HTMLElement>('[data-s3-body]');
+    const rateColHead = root.querySelector<HTMLElement>('[data-rate-col]');
+    const divideIn = root.querySelector<HTMLInputElement>('[data-divide]');
+    const guessBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-guess]'));
+    const s3Note = root.querySelector<HTMLElement>('[data-s3-note]');
+    const s3Status = root.querySelector<HTMLElement>('[data-s3-status]');
+    const planResetBtn = root.querySelector<HTMLButtonElement>('[data-plan-reset]');
+    if (
+      s1Btns.length === 0 || !notesWrap || !stoodLabel || !w1NotesBody || !s2Wrap ||
+      !w1Svg || !w1Status || !againBtn || !openS3Btn || !s3Wrap ||
+      !daysLeftEl || !planEl || !s3Body || !rateColHead || !divideIn ||
+      guessBtns.length === 0 || !s3Note || !s3Status || !planResetBtn
+    ) return;
+
+    let stoodIdx: number | null = null;
+    let days = [0, 0, 0, 0];
+    let lastGuess: number | null = null;
+
+    function renderWeek1(): void {
+      if (stoodIdx === null) return;
+      notesWrap!.hidden = false;
+      s2Wrap!.hidden = false;
+
+      s1Btns.forEach((b, i) => {
+        b.setAttribute('aria-pressed', i === stoodIdx ? 'true' : 'false');
+        b.classList.toggle('is-active', i === stoodIdx);
+      });
+
+      stoodLabel!.textContent = `(standing in ${NAMES[stoodIdx]})`;
+
+      const seen = W1_TOTAL.map((tot, i) => (i === stoodIdx ? tot : W1_PASSING[i]));
+      const totalAll = W1_TOTAL.reduce((a, b) => a + b, 0);
+      const totalSeen = seen.reduce((a, b) => a + b, 0);
+
+      w1NotesBody!.replaceChildren();
+      NAMES.forEach((name, i) => {
+        const tr = document.createElement('tr');
+        const tdN = document.createElement('td');
+        tdN.textContent = i === stoodIdx ? `${name} (you)` : name;
+        const tdV = document.createElement('td');
+        tdV.textContent = String(seen[i]);
+        tr.append(tdN, tdV);
+        w1NotesBody!.appendChild(tr);
+      });
+
+      // Roof-off SVG
+      const s = w1Svg!;
+      s.replaceChildren();
+      s.appendChild(el('rect', { x: 0, y: 0, width: 340, height: 246, fill: '#ffffff' }));
+
+      // Legend
+      s.appendChild(el('circle', { cx: 18, cy: 14, r: 5, fill: TEAL }));
+      svgText(s, 'Written down', { x: 28, y: 18.5, fill: TEAL, 'font-weight': 700 });
+      s.appendChild(el('circle', { cx: 138, cy: 14, r: 5, fill: GRAY }));
+      svgText(s, 'Missed', { x: 148, y: 18.5, fill: GRAY });
+
+      const boxes = [
+        { x: 10, y: 30 },
+        { x: 176, y: 30 },
+        { x: 10, y: 136 },
+        { x: 176, y: 136 },
+      ];
+
+      NAMES.forEach((name, i) => {
+        const bx = boxes[i].x;
+        const by = boxes[i].y;
+        const isHere = i === stoodIdx;
+        s.appendChild(el('rect', {
+          x: bx,
+          y: by,
+          width: 154,
+          height: 94,
+          rx: 6,
+          fill: LIGHT_BG,
+          stroke: isHere ? TEAL : '#d4d4dc',
+          'stroke-width': isHere ? 2 : 1,
+        }));
+        svgText(s, `${name}: ${seen[i]} of ${W1_TOTAL[i]}`, {
+          x: bx + 10,
+          y: by + 19,
+          fill: isHere ? TEAL : INK,
+          'font-weight': 700,
+        });
+
+        // Up to 25 dots in 7 cols x 4 rows
+        const cols = 7;
+        for (let d = 0; d < W1_TOTAL[i]; d++) {
+          const col = d % cols;
+          const row = Math.floor(d / cols);
+          const cx = bx + 18 + col * 19;
+          const cy = by + 35 + row * 15;
+          const noted = d < seen[i];
+          s.appendChild(el('circle', {
+            cx,
+            cy,
+            r: 5.2,
+            fill: noted ? TEAL : GRAY,
+            opacity: noted ? 1 : 0.72,
+          }));
+        }
+      });
+
+      w1Status!.textContent = `${W1_TOTAL.join(', ')}. You wrote down ${totalSeen} of ${totalAll}.`;
+      s.setAttribute(
+        'aria-label',
+        `All four corridors with every phone shown as a dot. Standing in ${NAMES[stoodIdx]}, you wrote down ${seen[0]} of ${W1_TOTAL[0]} in North, ${seen[1]} of ${W1_TOTAL[1]} in East, ${seen[2]} of ${W1_TOTAL[2]} in South, and ${seen[3]} of ${W1_TOTAL[3]} in West, for ${totalSeen} of ${totalAll} total.`
+      );
+    }
+
+    function renderStep3(): void {
+      const used = days.reduce((a, b) => a + b, 0);
+      const left = 5 - used;
+      daysLeftEl!.textContent = `Days left to assign: ${left}`;
+
+      // Minus/plus controls
+      planEl!.replaceChildren();
+      NAMES.forEach((name, i) => {
+        const row = document.createElement('div');
+        row.className = 'wys-plan-row';
+
+        const lbl = document.createElement('span');
+        lbl.className = 'wys-plan-name';
+        lbl.textContent = name;
+
+        const minus = document.createElement('button');
+        minus.type = 'button';
+        minus.className = 'wys-step-btn';
+        minus.textContent = '−';
+        minus.disabled = days[i] === 0;
+        minus.setAttribute('aria-label', `Remove one day from ${name}`);
+        minus.addEventListener('click', () => {
+          if (days[i] > 0) {
+            days[i] -= 1;
+            lastGuess = null;
+            renderStep3();
+          }
+        });
+
+        const val = document.createElement('span');
+        val.className = 'wys-plan-val';
+        val.textContent = String(days[i]);
+
+        const plus = document.createElement('button');
+        plus.type = 'button';
+        plus.className = 'wys-step-btn';
+        plus.textContent = '+';
+        plus.disabled = left === 0;
+        plus.setAttribute('aria-label', `Add one day to ${name}`);
+        plus.addEventListener('click', () => {
+          if (left > 0) {
+            days[i] += 1;
+            lastGuess = null;
+            renderStep3();
+          }
+        });
+
+        row.append(lbl, minus, val, plus);
+        planEl!.appendChild(row);
+      });
+
+      const showRate = divideIn!.checked && used > 0;
+      divideIn!.disabled = used === 0;
+      if (used === 0) divideIn!.checked = false;
+      rateColHead!.hidden = !showRate;
+
+      const notes = days.map((d, i) => d * S3_PER_DAY[i]);
+      s3Body!.replaceChildren();
+      NAMES.forEach((name, i) => {
+        const tr = document.createElement('tr');
+        const tdN = document.createElement('td');
+        tdN.textContent = name;
+        const tdD = document.createElement('td');
+        tdD.textContent = String(days[i]);
+        const tdNotes = document.createElement('td');
+        tdNotes.textContent = String(notes[i]);
+        tr.append(tdN, tdD, tdNotes);
+        if (showRate) {
+          const tdR = document.createElement('td');
+          tdR.textContent = days[i] === 0 ? 'no days' : String(S3_PER_DAY[i]);
+          tr.appendChild(tdR);
+        }
+        s3Body!.appendChild(tr);
+      });
+
+      const ready = used === 5;
+      guessBtns.forEach((b, i) => {
+        b.disabled = !ready;
+        b.setAttribute('aria-pressed', lastGuess === i ? 'true' : 'false');
+        b.classList.toggle('is-active', lastGuess === i);
+      });
+      s3Note!.textContent = ready
+        ? ''
+        : used === 0
+        ? 'Assign all five days above to compare.'
+        : `Assign ${left} more ${left === 1 ? 'day' : 'days'} above.`;
+
+      planResetBtn!.disabled = used === 0 && !divideIn!.checked && lastGuess === null;
+
+      if (!ready) {
+        s3Status!.textContent = '';
+        return;
+      }
+
+      if (lastGuess === null) {
+        s3Status!.textContent = 'All five days are assigned. Pick the corridor you think has the most phones.';
+        return;
+      }
+
+      const g = lastGuess;
+      const gName = NAMES[g];
+      const unvisited = NAMES.filter((_, i) => days[i] === 0);
+
+      if (days[g] === 0) {
+        s3Status!.textContent = `You never stood in ${gName}, so your notes can't rule it out.`;
+        return;
+      }
+
+      if (g === 2) {
+        if (unvisited.length === 0) {
+          s3Status!.textContent = 'South, 9 a day.';
+        } else {
+          s3Status!.textContent = `South had 9 a day, the highest you saw. You never stood in ${unvisited.join(', ')}, so your notes can't rule ${unvisited.length === 1 ? 'it' : 'them'} out.`;
+        }
+        return;
+      }
+
+      const maxNotes = Math.max(...notes);
+      const southVisited = days[2] > 0;
+      if (days.every((d, i) => i === g || d < days[g]) && notes[g] === maxNotes && (!southVisited || notes[g] > notes[2])) {
+        if (southVisited) {
+          s3Status!.textContent = `It has the most notes because you gave it the most days. Per day it is ${S3_PER_DAY[g]}, and South is 9.`;
+        } else {
+          s3Status!.textContent = `It has the most notes because you gave it the most days. Per day it is ${S3_PER_DAY[g]}. You never stood in South, so your notes can't rule it out.`;
+        }
+        return;
+      }
+
+      if (unvisited.length > 0) {
+        s3Status!.textContent = `You never stood in ${unvisited.join(', ')}, so your notes can't rule ${unvisited.length === 1 ? 'it' : 'them'} out. In ${gName}, it was ${S3_PER_DAY[g]} a day.`;
+      } else {
+        s3Status!.textContent = `Not ${gName}. Per day it was ${S3_PER_DAY[g]}, while South was 9 a day.`;
+      }
+    }
+
+    s1Btns.forEach((b, i) => {
+      b.addEventListener('click', () => {
+        stoodIdx = i;
+        renderWeek1();
+      });
+    });
+
+    againBtn.addEventListener('click', () => {
+      s1Btns[0].focus();
+    });
+
+    openS3Btn.addEventListener('click', () => {
+      s3Wrap!.hidden = false;
+      openS3Btn.disabled = true;
+      renderStep3();
+    });
+
+    divideIn.addEventListener('change', renderStep3);
+
+    guessBtns.forEach((b, i) => {
+      b.addEventListener('click', () => {
+        if (days.reduce((a, c) => a + c, 0) !== 5) return;
+        lastGuess = i;
+        renderStep3();
+      });
+    });
+
+    planResetBtn.addEventListener('click', () => {
+      days = [0, 0, 0, 0];
+      lastGuess = null;
+      divideIn.checked = false;
+      renderStep3();
+    });
+
+    renderStep3();
+  });
+</script>
+
+<style is:global>
+  .wys { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .wys-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
+  .wys-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .wys-prompt { margin: 0 0 var(--ddp-space-2); font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-ink); }
+  .wys-subhead { margin: var(--ddp-space-3) 0 var(--ddp-space-1); font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); }
+  .wys-subhead span { font-weight: 400; color: var(--ddp-color-muted); }
+  .wys-corridors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--ddp-space-2); }
+  .wys-btn { min-height: 44px; padding: 0.5rem 0.6rem; font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 8px; cursor: pointer; }
+  .wys-btn-primary { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .wys-btn.is-active { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); box-shadow: inset 0 0 0 1px var(--ddp-color-accent); }
+  .wys-btn:hover:not(:disabled) { border-color: var(--ddp-color-accent); }
+  .wys-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .wys-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .wys-step2 { margin-top: var(--ddp-space-3); padding-top: var(--ddp-space-3); border-top: 1px solid var(--ddp-color-line); }
+  .wys-table { width: 100%; border-collapse: collapse; margin: var(--ddp-space-1) 0 var(--ddp-space-2); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); }
+  .wys-table th, .wys-table td { padding: 0.35rem 0.45rem; border-bottom: 1px solid var(--ddp-color-line); text-align: right; font-family: var(--ddp-font-mono); }
+  .wys-table th:first-child, .wys-table td:first-child { text-align: left; font-family: inherit; }
+  .wys-table th { font-family: inherit; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); font-weight: 600; }
+  .wys-svg { display: block; width: 100%; max-width: 520px; margin: 0 auto; height: auto; background: #ffffff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .wys-row-btns { display: flex; flex-wrap: wrap; gap: var(--ddp-space-2); margin-top: var(--ddp-space-2); }
+  .wys-row-btns .wys-btn { flex: 1 1 150px; }
+  .wys-step3 { margin-top: var(--ddp-space-3); padding-top: var(--ddp-space-3); border-top: 1px solid var(--ddp-color-line); }
+  .wys-s3-title { margin: 0 0 var(--ddp-space-1); font-size: 1rem; color: var(--ddp-color-ink); }
+  .wys-days-left { margin: 0 0 var(--ddp-space-2); font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); font-weight: 700; color: var(--ddp-color-accent); }
+  .wys-plan { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin-bottom: var(--ddp-space-2); }
+  .wys-plan-row { display: grid; grid-template-columns: 1fr 44px 28px 44px; align-items: center; gap: 0.25rem; padding: 0.25rem 0.4rem; border: 1px solid var(--ddp-color-line); border-radius: 8px; background: var(--ddp-color-surface); }
+  .wys-plan-name { font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); font-weight: 600; }
+  .wys-plan-val { text-align: center; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); font-weight: 700; color: var(--ddp-color-ink); }
+  .wys-step-btn { min-width: 44px; min-height: 44px; font: inherit; font-size: 1.1rem; font-weight: 700; color: var(--ddp-color-ink); background: var(--ddp-color-accent-soft); border: 1px solid var(--ddp-color-line); border-radius: 6px; cursor: pointer; }
+  .wys-step-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .wys-step-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .wys-check { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); cursor: pointer; margin: var(--ddp-space-1) 0; }
+  .wys-check input { accent-color: var(--ddp-color-accent); width: 18px; height: 18px; }
+  .wys-check input:disabled { opacity: 0.5; cursor: not-allowed; }
+  .wys-check input:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .wys-fieldset { border: 1px solid var(--ddp-color-line); border-radius: 6px; padding: var(--ddp-space-2) var(--ddp-space-3); margin: var(--ddp-space-2) 0 0; }
+  .wys-fieldset legend { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding: 0 0.25rem; }
+  .wys-note { margin: var(--ddp-space-1) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
+  .wys-note:empty { display: none; }
+  .wys-status { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.5; }
+  .wys-close { margin: var(--ddp-space-2) 0 0; padding: var(--ddp-space-2) var(--ddp-space-3); border-radius: 6px; background: var(--ddp-color-accent-soft); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.45; }
+  .wys-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  @media (max-width: 480px) {
+    .wys-corridors { grid-template-columns: 1fr 1fr; }
+    .wys-plan { grid-template-columns: 1fr; }
+    .wys-row-btns .wys-btn { flex: 1 1 100%; }
+  }
+</style>
