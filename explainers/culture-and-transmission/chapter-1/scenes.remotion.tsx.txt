@@ -1,0 +1,969 @@
+// ===== parts.tsx =====
+import React from "react";
+import { AbsoluteFill, Freeze, Img } from "remotion";
+import { SceneProvider, clamp, easeInOutCubic, fadeIn, fadeOut, useScene } from "../../engine/src";
+
+export const SANS = "'Avenir Next', 'Helvetica Neue', sans-serif";
+export const INK = "#2b2018";
+export const CREAM = "#f6ecd6";
+
+/** 1 between `a` and `b`, fading over `d` frames at both ends. */
+export const span = (f: number, a: number, b = 1e9, d = 10) => fadeIn(f, a, d) * fadeOut(f, b, d);
+
+export const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#241c1a", overflow: "hidden" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+/** The last picture of an earlier scene, so that a scene can start from exactly there. */
+export const Prev: React.FC<{ id: string; C: React.FC }> = ({ id, C }) => {
+  const { timeline } = useScene();
+  const from = timeline.scenes.find((s) => s.id === id);
+  if (!from) throw new Error(`no scene ${id}`);
+  return (
+    <Freeze frame={from.durationInFrames - 1}>
+      <SceneProvider scene={from} timeline={timeline}>
+        <C />
+      </SceneProvider>
+    </Freeze>
+  );
+};
+
+// ---------------------------------------------------------------- camera
+export interface Cam { cx: number; cy: number; s: number }
+/** Keeps the rough paper edge of a plate out of the frame. */
+export const clampCam = ({ cx, cy, s }: Cam): Cam => {
+  const k = Math.max(1.06, s);
+  return {
+    s: k,
+    cx: Math.min(1920 - 960 / k - 54, Math.max(960 / k + 54, cx)),
+    cy: Math.min(1080 - 540 / k - 30, Math.max(540 / k + 30, cy)),
+  };
+};
+export const keyCam = (f: number, keys: [number, number, number, number][]): Cam => {
+  let i = 0;
+  while (i < keys.length - 2 && f >= keys[i + 1][0]) i++;
+  const [f0, x0, y0, s0] = keys[i];
+  const [f1, x1, y1, s1] = keys[i + 1];
+  const t = easeInOutCubic(clamp((f - f0) / Math.max(1, f1 - f0)));
+  return clampCam({ cx: x0 + (x1 - x0) * t, cy: y0 + (y1 - y0) * t, s: s0 + (s1 - s0) * t });
+};
+export const camStyle = (c: Cam): React.CSSProperties => ({
+  position: "absolute",
+  left: 0,
+  top: 0,
+  width: 1920,
+  height: 1080,
+  transformOrigin: "0 0",
+  transform: `translate(${960 - c.cx * c.s}px, ${540 - c.cy * c.s}px) scale(${c.s})`,
+});
+export const project = (c: Cam, x: number, y: number) => ({ x: 960 + (x - c.cx) * c.s, y: 540 + (y - c.cy) * c.s });
+
+export const Plate: React.FC<{ file: string; cam: Cam; children?: React.ReactNode }> = ({ file, cam, children }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <div data-background="true" style={camStyle(cam)}>
+      <Img src={mediaSrc(file)!} style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }} />
+      {children}
+    </div>
+  );
+};
+
+/** Blurred evening trees, the quiet ground behind people and lanterns. */
+export const Dusk: React.FC = () => {
+  const { mediaSrc } = useScene();
+  return (
+    <Img
+      src={mediaSrc("dusk.jpg")!}
+      style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transform: "scale(1.06)", filter: "brightness(0.85)" }}
+    />
+  );
+};
+
+// ---------------------------------------------------------------- words
+export const Tag: React.FC<{
+  x: number;
+  y: number;
+  op: number;
+  size?: number;
+  ring?: string;
+  /** y is the top edge: a tag that gains a second line grows downward and its first line stays put. */
+  hang?: boolean;
+  children: React.ReactNode;
+}> = ({ x, y, op, size = 46, ring, hang, children }) =>
+  op <= 0.005 ? null : (
+    <div style={{ position: "absolute", left: x, top: y, width: 0, height: 0, opacity: op }}>
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          transform: hang ? "translate(-50%, 0)" : "translate(-50%, -50%)",
+          padding: "6px 20px",
+          borderRadius: 16,
+          backgroundColor: CREAM,
+          boxShadow: ring ? `0 0 0 6px ${ring}, 0 6px 16px rgba(0,0,0,0.3)` : "0 4px 14px rgba(0,0,0,0.3)",
+          color: INK,
+          fontFamily: SANS,
+          fontWeight: 600,
+          fontSize: size,
+          lineHeight: 1.18,
+          whiteSpace: "nowrap",
+          textAlign: "center",
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+
+/** A speech or thought bubble in screen pixels; the tail ends at (tx, ty), beside the mouth or head. */
+export const Bubble: React.FC<{
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  tx: number;
+  ty: number;
+  op: number;
+  mark?: "?" | "talk";
+}> = ({ x, y, rx, ry, tx, ty, op, mark = "?" }) => {
+  if (op <= 0.005) return null;
+  const a = Math.atan2(ty - y, tx - x);
+  const p = (d: number) => `${x + rx * 0.82 * Math.cos(a + d)} ${y + ry * 0.82 * Math.sin(a + d)}`;
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: op }}>
+      <svg width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+        <path d={`M ${p(-0.32)} L ${tx} ${ty} L ${p(0.32)} Z`} fill={CREAM} stroke={INK} strokeWidth={4} strokeLinejoin="round" />
+        <ellipse cx={x} cy={y} rx={rx} ry={ry} fill={CREAM} stroke={INK} strokeWidth={4} />
+        <path d={`M ${p(-0.27)} L ${x} ${y} L ${p(0.27)} Z`} fill={CREAM} />
+        {mark === "talk"
+          ? [0, 1, 2].map((i) => (
+              <path
+                key={i}
+                d={`M ${x - 30 + i * 28} ${y - 14 - i * 8} q ${18} ${14 + i * 8} 0 ${28 + i * 16}`}
+                fill="none"
+                stroke={INK}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+            ))
+          : null}
+      </svg>
+      {mark === "?" ? (
+        <div style={{ position: "absolute", left: x - rx, top: y - 34, width: rx * 2, textAlign: "center", fontFamily: SANS, fontWeight: 700, fontSize: 54, lineHeight: "68px", color: INK }}>
+          ?
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------- people
+const NATURAL: Record<number, number> = { 1: 328, 2: 354, 3: 310, 4: 352 };
+export const bustWidth = (who: number, h: number) => (NATURAL[who] * h) / 510;
+
+/** One painted person; the plain and the frowning picture lie in register and are swapped in one frame. */
+export const Bust: React.FC<{ who: 1 | 2 | 3 | 4; frown: boolean; cx: number; top: number; h: number; op?: number; crop?: number }> = ({ who, frown, cx, top, h, op = 1, crop }) => {
+  const { mediaSrc, globalFrame } = useScene();
+  if (op <= 0.005) return null;
+  const w = bustWidth(who, h);
+  const breathe = 0.8 * Math.sin(globalFrame / 17 + who * 1.7);
+  const fade = crop ? `linear-gradient(to bottom, #000 ${crop - 30}px, transparent ${crop}px)` : "linear-gradient(to bottom, #000 87%, transparent 98.5%)";
+  return (
+    <div style={{ position: "absolute", left: cx - w / 2, top, width: w, height: crop ?? h, overflow: "hidden", opacity: op, transform: `translateY(${breathe}px)`, WebkitMaskImage: fade, maskImage: fade }}>
+      {[false, true].map((f) => (
+        <Img
+          key={String(f)}
+          src={mediaSrc(`${f ? "f" : "p"}${who}.png`)!}
+          style={{ position: "absolute", left: 0, top: 0, width: w, height: h, visibility: f === frown ? "visible" : "hidden" }}
+        />
+      ))}
+    </div>
+  );
+};
+
+/** Head and shoulders: the upper 300 of the picture's 510 px, above the hands; k = 1 is about 330 px wide. */
+export const Face: React.FC<{ who: 1 | 2 | 3 | 4; frown: boolean; cx: number; top: number; k?: number; op?: number }> = ({ k = 1, ...p }) => (
+  <Bust {...p} h={510 * k} crop={300 * k} />
+);
+
+// ---------------------------------------------------------------- lanterns
+export const lanternHeight = (w: number) => (w * 214) / 180;
+
+export const Lantern: React.FC<{ x: number; y: number; w: number; on: boolean; counted?: string; op?: number; scale?: number }> = ({ x, y, w, on, counted, op = 1, scale = 1 }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <div
+      data-counted={counted}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: lanternHeight(w),
+        overflow: "hidden",
+        opacity: op,
+        transform: scale === 1 ? undefined : `scale(${scale})`,
+        filter: on ? "drop-shadow(0 0 5px rgba(255,186,66,0.95)) saturate(1.35) brightness(1.08)" : "brightness(0.82)",
+      }}
+    >
+      <Img src={mediaSrc(on ? "lantern_on.png" : "lantern_off.png")!} style={{ display: "block", width: w, marginTop: (-w * 50) / 180 }} />
+    </div>
+  );
+};
+
+export const mulberry32 = (seed: number) => () => {
+  seed |= 0;
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+/** order[k] = the cell of the field that lights k-th. */
+export const lightOrder = (seed: number) => {
+  const r = mulberry32(seed);
+  const a = Array.from({ length: 100 }, (_, i) => i);
+  for (let i = 99; i > 0; i--) {
+    const j = Math.floor(r() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+export const firstLit = (order: number[], n: number) => {
+  const lit: boolean[] = Array(100).fill(false);
+  for (let k = 0; k < n; k++) lit[order[k]] = true;
+  if (lit.filter(Boolean).length !== n) throw new Error(`lantern count: wanted ${n}`);
+  return lit;
+};
+
+export interface Grid { left: number; top: number; sx: number; sy: number; w: number }
+export const cell = (g: Grid, i: number) => ({ x: g.left + (i % 10) * g.sx, y: g.top + Math.floor(i / 10) * g.sy });
+
+export const Field: React.FC<{
+  grid: Grid;
+  lit: boolean[];
+  name?: string;
+  rowOp?: (row: number) => number;
+  pulse?: Record<number, number>;
+}> = ({ grid, lit, name, rowOp, pulse }) => (
+  <>
+    {lit.map((on, i) => {
+      const p = cell(grid, i);
+      return (
+        <Lantern
+          key={i}
+          x={p.x}
+          y={p.y}
+          w={grid.w}
+          on={on}
+          counted={name ? (on ? name : `${name}-rest`) : undefined}
+          op={rowOp ? rowOp(Math.floor(i / 10)) : 1}
+          scale={pulse?.[i] ?? 1}
+        />
+      );
+    })}
+  </>
+);
+
+/** The running number of one field, with its fixed words. */
+export const Count: React.FC<{ name: string; n: number; rest?: string }> = ({ name, n, rest = " per 100" }) => (
+  <div style={{ fontVariantNumeric: "tabular-nums" }}>
+    <span data-counter={name} data-total="100">
+      {n}
+    </span>
+    <span data-fixed-number="per hundred questions, the scale">{rest}</span>
+  </div>
+);
+
+export const Camera: React.FC<{ x: number; bottom: number; h: number; op: number }> = ({ x, bottom, h, op }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.005) return null;
+  const w = (148 * h) / 272;
+  return (
+    <div style={{ position: "absolute", left: x, top: bottom - h, width: w, height: h, opacity: op }}>
+      <div style={{ position: "absolute", left: -10, bottom: -10, width: w + 20, height: 30, borderRadius: "50%", background: "rgba(10,6,4,0.55)", filter: "blur(9px)" }} />
+      <Img src={mediaSrc("camera.png")!} style={{ position: "absolute", left: 0, top: 0, width: w, height: h }} />
+    </div>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { BrandEnd, BrandTitle, CountdownRing, clamp, easeInOutCubic, fadeIn, fadeOut, progress, useScene, type SceneMap } from "../../engine/src";
+import {
+  Bubble,
+  Bust,
+  Camera,
+  CREAM,
+  Count,
+  Dusk,
+  Face,
+  Field,
+  Lantern,
+  Plate,
+  Prev,
+  SANS,
+  Stage,
+  Tag,
+  cell,
+  firstLit,
+  keyCam,
+  lanternHeight,
+  lightOrder,
+  project,
+  span,
+  type Grid,
+} from "./parts";
+
+// ===========================================================================
+// s01  the bus: a soft light travels with the camera along the windows
+// ===========================================================================
+const S01Body: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+  const sun = 8 + 80 * easeInOutCubic(progress(frame, 0, durationInFrames));
+  const cam = keyCam(frame, [
+    [0, 900, 540, 1.08],
+    [56, 860, 530, 1.14],
+    [112, 500, 462, 2.2],
+    [320, 1150, 462, 2.2],
+  ]);
+  return (
+    <Plate file="bus.jpg" cam={cam}>
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          mixBlendMode: "soft-light",
+          background: `linear-gradient(100deg, rgba(60,60,120,0.6) ${sun - 55}%, rgba(255,226,160,0.65) ${sun}%, rgba(60,60,120,0.6) ${sun + 55}%)`,
+        }}
+      />
+    </Plate>
+  );
+};
+const s01: React.FC = () => (
+  <Stage>
+    <S01Body />
+  </Stage>
+);
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+// s02  classroom (teacher, children), then the schoolyard
+// ===========================================================================
+const YARD_REST: [number, number, number] = [960, 550, 1.1];
+
+const S02Body: React.FC = () => {
+  const { frame, at } = useScene();
+  const fMan = at("Managua");
+  const fNew = at("New school");
+  const fTeach = at("Their teachers");
+  const fSpeak = at("teach them");
+  const fLittle = at("with little");
+  const fBus = at("On the bus");
+  const cls = keyCam(frame, [
+    [0, 654, 460, 1.6],
+    [fNew - 8, 654, 470, 1.68],
+    [fNew + 80, 1280, 640, 1.6],
+    [fTeach - 4, 1300, 640, 1.64],
+    [fTeach + 40, 654, 420, 2.0],
+    [fLittle - 6, 654, 420, 2.06],
+    [fLittle + 36, 1240, 620, 1.45],
+    [fBus + 20, 1240, 620, 1.52],
+  ]);
+  const yardOp = fadeIn(frame, fBus - 4, 14);
+  const yard = keyCam(frame, [
+    [fBus, 330, 580, 2.3],
+    [fBus + 24, 330, 580, 2.25],
+    [fBus + 122, ...YARD_REST],
+  ]);
+  const mouth = project(cls, 440, 336);
+  const talk = project(cls, 610, 236);
+  const puzzled: [number, number, number, number, number][] = [
+    [1590, 405, 1592, 462, fLittle + 6],
+    [778, 462, 778, 522, fLittle + 18],
+    [1148, 458, 1146, 520, fLittle + 30],
+  ];
+  return (
+    <>
+      {yardOp < 1 ? (
+        <>
+          <Plate file="class.jpg" cam={cls} />
+          <Bubble x={talk.x} y={talk.y} rx={92} ry={62} tx={mouth.x} ty={mouth.y} op={span(frame, fSpeak, fLittle - 4)} mark="talk" />
+          {puzzled.map(([x, y, tx, ty, f0], i) => {
+            const b = project(cls, x, y);
+            const t = project(cls, tx, ty);
+            return <Bubble key={i} x={b.x} y={b.y} rx={42} ry={40} tx={t.x} ty={t.y} op={span(frame, f0)} />;
+          })}
+          <Tag x={1190} y={150} op={span(frame, fMan, fNew - 10)}>
+            <span data-fixed-number="the decade named by the narrator">Managua, late 1970s</span>
+          </Tag>
+        </>
+      ) : null}
+      {yardOp > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: yardOp }}>
+          <Plate file="yard.jpg" cam={yard} />
+        </div>
+      ) : null}
+    </>
+  );
+};
+const s02: React.FC = () => (
+  <Stage>
+    <S02Body />
+  </Stage>
+);
+
+// ===========================================================================
+// s03  schoolyard: the camera arrives at another group for each sentence
+// ===========================================================================
+const S03Body: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fNew = at("New children");
+  const fTime = at("In time");
+  const fToday = at("and today");
+  const fNsl = at("Nicaraguan");
+  const fLearn = at("Learning a");
+  const fCult = at("cultural");
+  const cam = keyCam(frame, [
+    [0, ...YARD_REST],
+    [62, 870, 620, 1.36],
+    [fNew - 4, 870, 618, 1.38],
+    [fNew + 42, 885, 548, 1.9],
+    [fTime - 2, 892, 546, 1.93],
+    [fTime + 46, 1430, 620, 2.1],
+    [fToday - 2, 1430, 618, 2.14],
+    [fToday + 44, 520, 512, 2.05],
+    [fLearn - 2, 520, 512, 2.09],
+    [fLearn + 50, 870, 620, 1.36],
+    [durationInFrames - 1, 870, 612, 1.44],
+  ]);
+  return (
+    <>
+      <Plate file="yard.jpg" cam={cam} />
+      <Tag x={700} y={972} op={span(frame, fNsl, fLearn - 6)}>
+        Nicaraguan Sign Language
+      </Tag>
+      <Tag x={390} y={972} op={span(frame, fCult)}>
+        Cultural transmission
+      </Tag>
+    </>
+  );
+};
+const s03: React.FC = () => (
+  <Stage>
+    <S03Body />
+  </Stage>
+);
+
+// ===========================================================================
+// shared layout of the four columns (s05 to s08)
+// ===========================================================================
+const COL = [330, 780, 1210, 1640];
+const PTOP = 110;
+const FTOP = 414;
+const NAME_TOP = 804;
+const grid = (cx: number, top = FTOP): Grid => ({ left: cx - 182.5, top, sx: 37, sy: 37, w: 32 });
+const ORDER = [lightOrder(5), lightOrder(23), lightOrder(41), lightOrder(67)];
+const HEARING = 11;
+const FINAL = [26, 60, 85];
+const BIG: Grid = { left: 1120, top: 240, sx: 60, sy: 62, w: 50 };
+
+// ===========================================================================
+// s04  three groups arrive, are filmed; then the hearing woman and 11 of 100
+// ===========================================================================
+const S04Body: React.FC = () => {
+  const { frame, at } = useScene();
+  const fEach = at("each new");
+  const fRes = at("Researchers");
+  const fHear = at("hearing people");
+  const fWhere = at("where do");
+  const fWhen = at("When the");
+  const fDrew = at("drew");
+  const fTog = at("together", { end: true });
+  const fEyes = at("eyebrows");
+  const fAbout = at("about");
+  const bg = fadeIn(frame, 0, 18);
+  const signersOut = fadeOut(frame, fHear - 14, 10);
+  const p1In = fadeIn(frame, fHear - 4, 10);
+  const lit = Math.max(0, Math.min(HEARING, Math.floor((frame - fAbout) / 4) + 1));
+  // the camera holds the woman and the tripod in the middle, then moves over to make room for her field
+  const dx = 360 * (1 - easeInOutCubic(progress(frame, fWhen - 16, 30)));
+  return (
+    <>
+      {bg < 1 ? <Prev id="s03" C={S03Body} /> : null}
+      <div style={{ position: "absolute", inset: 0, opacity: bg }}>
+        <Dusk />
+      </div>
+      {[2, 3, 4].map((who, i) => (
+        <Bust key={who} who={who as 2 | 3 | 4} frown={false} cx={810 + i * 415} top={180} h={480} op={fadeIn(frame, fEach + i * 23, 10) * signersOut} />
+      ))}
+      <Camera x={100 + dx} bottom={1036} h={390} op={fadeIn(frame, fRes, 10)} />
+      <Bust who={1} frown={frame >= fDrew && frame < fTog} cx={600 + dx} top={200} h={820} op={p1In} />
+      <Bubble x={945 + dx} y={350} rx={92} ry={66} tx={748 + dx} ty={500} op={span(frame, fWhere, fWhen - 18)} />
+      {frame >= fWhen ? <Field grid={BIG} lit={firstLit(ORDER[0], lit)} name="h11" rowOp={(r) => fadeIn(frame, fWhen + 14 + r * 5, 6)} /> : null}
+      <Tag x={1415} y={158} op={span(frame, fEyes)}>
+        <span data-fixed-number="per hundred questions, the scale">Brow furrows per 100 questions</span>
+      </Tag>
+      <Tag x={1415} y={888} hang op={span(frame, fWhen + 24)}>
+        <div>Hearing non-signers:</div>
+        {lit > 0 ? <Count name="h11" n={lit} rest=" per 100 questions" /> : null}
+      </Tag>
+    </>
+  );
+};
+const s04: React.FC = () => (
+  <Stage>
+    <S04Body />
+  </Stage>
+);
+
+// ===========================================================================
+// s05 / s06  three signers, three dark fields, the question
+// ===========================================================================
+const GROUPS = ["First group", "Second group", "Last group"];
+const CHOICES = ["Rarer", "The same", "More common"];
+const CHOICE_Y = [390, 520, 650];
+
+const QMark: React.FC<{ col: number; op: number }> = ({ col, op }) => (
+  <Tag x={COL[col]} y={944} op={op} size={96}>
+    <span style={{ padding: "0 14px" }}>?</span>
+  </Tag>
+);
+
+const Question: React.FC<{ fields: number[]; names: number[]; marks: number[]; choices: number[]; signers: number[] }> = ({ fields, names, marks, choices, signers }) => (
+  <>
+    <Dusk />
+    {[0, 1, 2].map((i) => (
+      <Face key={i} who={(i + 2) as 2 | 3 | 4} frown={false} cx={COL[i + 1]} top={PTOP} op={signers[i]} />
+    ))}
+    {[0, 1, 2].map((i) =>
+      fields[i] > 0.005 ? <Field key={i} grid={grid(COL[i + 1])} lit={firstLit(ORDER[i + 1], 0)} rowOp={() => fields[i]} /> : null,
+    )}
+    {[0, 1, 2].map((i) => (
+      <Tag key={i} x={COL[i + 1]} y={NAME_TOP} hang op={names[i]}>
+        {GROUPS[i]}
+      </Tag>
+    ))}
+    {[0, 1, 2].map((i) => (
+      <QMark key={i} col={i + 1} op={marks[i]} />
+    ))}
+    {CHOICES.map((c, i) => (
+      <Tag key={c} x={COL[0]} y={CHOICE_Y[i]} op={choices[i]}>
+        {c}
+      </Tag>
+    ))}
+  </>
+);
+
+const S05Body: React.FC = () => {
+  const { frame, at } = useScene();
+  const fThree = at("three");
+  const fWould = at("would that");
+  const fOut = fadeOut(frame, 0, 12);
+  const t = [fThree, fThree + 16, fThree + 32];
+  return (
+    <>
+      <Question
+        signers={[0, 1, 2].map((i) => fadeIn(frame, 12 + i * 24, 10))}
+        fields={[0, 1, 2].map((i) => fadeIn(frame, 20 + i * 24, 12))}
+        names={t.map((f) => span(frame, f, fWould + 14))}
+        marks={[0, 1, 2].map((i) => fadeIn(frame, fWould + i * 7, 8))}
+        choices={[fadeIn(frame, at("rarer"), 8), fadeIn(frame, at("stay the"), 8), fadeIn(frame, at("more common"), 8)]}
+      />
+      {fOut > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: fOut }}>
+          <Prev id="s04" C={S04Body} />
+        </div>
+      ) : null}
+    </>
+  );
+};
+const s05: React.FC = () => (
+  <Stage>
+    <S05Body />
+  </Stage>
+);
+
+const s06_hold: React.FC = () => (
+  <Stage>
+    <Question fields={[1, 1, 1]} names={[0, 0, 0]} marks={[1, 1, 1]} choices={[1, 1, 1]} signers={[1, 1, 1]} />
+    <CountdownRing size={74} strokeWidth={6} color={CREAM} />
+  </Stage>
+);
+
+// ===========================================================================
+// s07  THE SHOT: 26, 60, 85 lanterns, one face after another
+// ===========================================================================
+/** A soft brightening of the ground behind the person who has the floor. */
+const Light: React.FC<{ x: number; op: number }> = ({ x, op }) =>
+  op <= 0.005 ? null : (
+    <div
+      data-background="true"
+      style={{ position: "absolute", left: x - 300, top: -40, width: 600, height: 620, opacity: op, background: "radial-gradient(ellipse at center, rgba(255,218,150,0.55) 0%, rgba(255,218,150,0.22) 40%, rgba(255,218,150,0) 70%)" }}
+    />
+  );
+
+const S07Body: React.FC = () => {
+  const { frame, at } = useScene();
+  const fFirst = at("first group");
+  const fAbout = at("about");
+  const fSecond = at("second group");
+  const fLast = at("In the last");
+  const fHearing = at("Hearing");
+  const fHere = at("Here it");
+  const start = [fAbout, fSecond + 3, fLast + 2];
+  const rate = [0.6, 1, 1.2];
+  // the full last field gets two seconds before any new word arrives
+  const fNamed = start[2] + Math.ceil(FINAL[2] / rate[2]) + 60;
+  const face = [fFirst, fSecond, fLast];
+  const n = start.map((s, i) => Math.max(0, Math.min(FINAL[i], Math.floor((frame - s) * rate[i]))));
+  const hear = fadeIn(frame, fHearing, 12);
+  // "Here": the light comes back to all three signers together, not to the hearing woman
+  const here = fadeIn(frame, fHere, 14);
+  const floor = [span(frame, fFirst, fSecond - 4, 14), span(frame, fSecond, fLast - 4, 14), span(frame, fLast, fHearing + 4, 14)];
+  return (
+    <>
+      <Dusk />
+      {floor.map((op, i) => (
+        <Light key={i} x={COL[i + 1]} op={Math.max(op, here)} />
+      ))}
+
+      {[0, 1, 2].map((i) => (
+        <React.Fragment key={i}>
+          <Face who={(i + 2) as 2 | 3 | 4} frown={frame >= face[i]} cx={COL[i + 1]} top={PTOP} />
+          <Field grid={grid(COL[i + 1])} lit={firstLit(ORDER[i + 1], n[i])} name={["g26", "g60", "g85"][i]} />
+          <QMark col={i + 1} op={fadeOut(frame, start[i] - 10, 10)} />
+          <Tag x={COL[i + 1]} y={NAME_TOP} hang op={fadeIn(frame, face[i], 10)}>
+            <div>{GROUPS[i]}</div>
+            {n[i] > 0 ? <Count name={["g26", "g60", "g85"][i]} n={n[i]} /> : null}
+          </Tag>
+        </React.Fragment>
+      ))}
+
+      {/* slot at the left: the choices, then the key, then the hearing woman at the same scale */}
+      {CHOICES.map((c, i) => (
+        <Tag key={c} x={COL[0]} y={CHOICE_Y[i]} op={fadeOut(frame, i === 2 ? fFirst - 14 : 8, 10)} ring={i === 2 && frame >= 4 ? "#2f8f83" : undefined}>
+          {c}
+        </Tag>
+      ))}
+      {(() => {
+        const op = span(frame, fFirst - 4, fHearing - 12);
+        return op <= 0.005 ? null : (
+          <>
+            <div style={{ position: "absolute", inset: 0, opacity: op }}>
+              <Lantern x={COL[0] - 80} y={330} w={160} on />
+            </div>
+            <Tag x={COL[0]} y={620} op={op}>
+              <div>Brow furrows</div>
+              <div data-fixed-number="per hundred questions, the scale">per 100 questions</div>
+            </Tag>
+          </>
+        );
+      })()}
+      <Face who={1} frown={false} cx={COL[0]} top={PTOP} op={hear} />
+      {hear > 0.005 ? <Field grid={grid(COL[0])} lit={firstLit(ORDER[0], HEARING)} name="h11" rowOp={() => hear} /> : null}
+      <Tag x={COL[0]} y={88} op={span(frame, fNamed)}>
+        Hearing non-signers
+      </Tag>
+      <Tag x={COL[0]} y={NAME_TOP} hang op={span(frame, fNamed)}>
+        <Count name="h11" n={HEARING} />
+      </Tag>
+    </>
+  );
+};
+const s07: React.FC = () => (
+  <Stage>
+    <S07Body />
+  </Stage>
+);
+
+// ===========================================================================
+// s08  the first group's mix on the left, the last group's steady habit on the right
+// ===========================================================================
+const S08Body: React.FC = () => {
+  const { frame, at } = useScene();
+  const fMixWord = at("a mix");
+  const fExpr = at("expressions");
+  const fPick = at("picked");
+  const fReg = at("regular");
+  // the two who stay come toward the middle and grow to about 400 px wide
+  const t = easeInOutCubic(progress(frame, 6, 44));
+  const xl = COL[1] + (520 - COL[1]) * t;
+  const xr = COL[3] + (1400 - COL[3]) * t;
+  const top = PTOP - 30 * t;
+  const k = 1 + 0.2 * t;
+  const gtop = FTOP + 41 * t;
+  const gone = fadeOut(frame, 4, 12);
+  const tagsGone = fadeOut(frame, 0, 8);
+
+  // the mix: with every change of face one lantern goes out or another comes on
+  const changes = frame < fExpr ? 0 : Math.floor((frame - fExpr) / 18) + 1;
+  const left = firstLit(ORDER[1], FINAL[0]);
+  const leftPulse: Record<number, number> = {};
+  for (let k = 0; k < changes; k++) {
+    const off = k % 2 === 0;
+    const i = ORDER[1][off ? FINAL[0] - 1 - k / 2 : FINAL[0] + (k - 1) / 2];
+    left[i] = !off;
+    if (k === changes - 1) {
+      const u = clamp((frame - fExpr - k * 18) / 10);
+      leftPulse[i] = 1 + 0.5 * Math.sin(Math.PI * u);
+    }
+  }
+  const frownLeft = changes % 2 === 0;
+
+  // lanterns of the older field pass, one after another, to the same place in the younger one
+  const gl = grid(xl, gtop);
+  const gr = grid(xr, gtop);
+  const right = firstLit(ORDER[3], FINAL[2]);
+  const rightPulse: Record<number, number> = {};
+  const flights: React.ReactNode[] = [];
+  const DUR = 30;
+  for (let k = 0; fPick + k * 15 < 470; k++) {
+    const u = (frame - fPick - k * 15) / DUR;
+    const src = cell(gl, ORDER[1][k % 12]);
+    const ti = ORDER[3][(k * 7) % FINAL[2]];
+    const dst = cell(gr, ti);
+    if (u > 1 && u < 1.45) rightPulse[ti] = 1 + 0.55 * Math.sin((Math.PI * (u - 1)) / 0.45);
+    if (u <= 0 || u >= 1) continue;
+    const e = easeInOutCubic(u);
+    const w = 32 + 28 * Math.sin(Math.PI * u);
+    flights.push(
+      <Lantern key={k} x={src.x + (dst.x - src.x) * e - (w - 32) / 2} y={src.y + (dst.y - src.y) * e - 70 * Math.sin(Math.PI * u) - (lanternHeight(w) - lanternHeight(32)) / 2} w={w} on />,
+    );
+  }
+
+  return (
+    <>
+      <Dusk />
+      {[1, 2, 3].map((i) => (
+        <Light key={i} x={COL[i]} op={fadeOut(frame, 4, 14)} />
+      ))}
+      <Face who={1} frown={false} cx={COL[0]} top={PTOP} op={gone} />
+      {gone > 0.005 ? <Field grid={grid(COL[0])} lit={firstLit(ORDER[0], HEARING)} rowOp={() => gone} /> : null}
+      <Face who={3} frown cx={COL[2]} top={PTOP} op={gone} />
+      {gone > 0.005 ? <Field grid={grid(COL[2])} lit={firstLit(ORDER[2], FINAL[1])} rowOp={() => gone} /> : null}
+      <Face who={2} frown={frownLeft} cx={xl} top={top} k={k} />
+      <Field grid={gl} lit={left} pulse={leftPulse} />
+      <Face who={4} frown cx={xr} top={top} k={k} />
+      <Field grid={gr} lit={right} pulse={rightPulse} />
+      {flights}
+      {tagsGone > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: tagsGone }}>
+          <Tag x={COL[0]} y={88} op={1}>
+            Hearing non-signers
+          </Tag>
+          <Tag x={COL[0]} y={NAME_TOP} hang op={1}>
+            <span data-fixed-number="the count already shown, leaving">{HEARING} per 100</span>
+          </Tag>
+          {[0, 1, 2].map((i) => (
+            <Tag key={i} x={COL[i + 1]} y={NAME_TOP} hang op={1}>
+              <div>{GROUPS[i]}</div>
+              {/* these numbers leave with the last picture: the lanterns beside them are no longer marked as counted */}
+              <span data-fixed-number="the count already shown, leaving">{FINAL[i]} per 100</span>
+            </Tag>
+          ))}
+        </div>
+      ) : null}
+      <Tag x={xl} y={930} op={span(frame, fMixWord)}>
+        A mix
+      </Tag>
+      <Tag x={xr} y={930} op={span(frame, fReg)}>
+        Brow furrows more common
+      </Tag>
+    </>
+  );
+};
+const s08: React.FC = () => (
+  <Stage>
+    <S08Body />
+  </Stage>
+);
+
+// ===========================================================================
+// s09  one recording each; the same people twenty years on: not filmed yet
+// ===========================================================================
+// centre of each painted head in its own picture (px)
+const HEADS: [2 | 3 | 4 | 1, number, number][] = [
+  [2, 178, 138],
+  [3, 164, 142],
+  [4, 163, 128],
+  [1, 177, 140],
+];
+const SX0 = 410;
+const FW = 320;
+const FH = 250;
+const frameX = (i: number) => SX0 + 24 + i * (FW + 24);
+
+const Strip: React.FC<{ y: number; op: number }> = ({ y, op }) =>
+  op <= 0.005 ? null : (
+    <div style={{ position: "absolute", left: SX0, top: y, width: 1400, height: FH + 68, opacity: op, backgroundColor: "#5d3d26", borderRadius: 10, boxShadow: "0 8px 24px rgba(0,0,0,0.45)" }}>
+      {Array.from({ length: 34 }, (_, i) =>
+        [9, FH + 43].map((t) => <div key={`${i}-${t}`} style={{ position: "absolute", left: 14 + i * 40.8, top: t, width: 20, height: 16, borderRadius: 4, backgroundColor: "#d9c6a4" }} />),
+      )}
+    </div>
+  );
+
+const S09Body: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fStudy = at("The study");
+  const fOne = at("one recording");
+  const fLast = at("last group");
+  const fBecause = at("because they");
+  const fDoubt = at("The researchers");
+  const fChange = at("people change");
+  const fFilm = at("Film the");
+  const fTwenty = at("20 years");
+  const fBetter = at("better");
+  const old = fadeOut(frame, 0, 16);
+  const ringOp = span(frame, fLast, fDoubt);
+  return (
+    <>
+      <Dusk />
+      <Strip y={200} op={fadeIn(frame, 4, 12)} />
+      {HEADS.map(([who, hx, hy], i) => {
+        const op = fadeIn(frame, fStudy + 6 + i * 18, 10);
+        return (
+          <div key={who} style={{ position: "absolute", left: frameX(i), top: 234, width: FW, height: FH, overflow: "hidden", backgroundColor: "#efe3c8", opacity: fadeIn(frame, 4, 12) }}>
+            <Img
+              src={mediaSrc(`p${who}.png`)!}
+              style={{ position: "absolute", left: FW / 2 - hx, top: FH / 2 - hy + 4, width: [328, 354, 310, 352][who - 1], height: 510, opacity: op }}
+            />
+          </div>
+        );
+      })}
+      {ringOp > 0.005 ? (
+        <div style={{ position: "absolute", left: frameX(2) - 8, top: 226, width: FW + 16, height: FH + 16, border: "10px solid #f2b63c", borderRadius: 8, boxSizing: "border-box", opacity: ringOp }} />
+      ) : null}
+      <Tag x={1110} y={130} op={span(frame, fOne)}>
+        One recording per person
+      </Tag>
+      <Tag x={frameX(2) + FW / 2} y={574} op={ringOp}>
+        Last group
+      </Tag>
+
+      <Strip y={650} op={fadeIn(frame, fChange - 6, 10)} />
+      {[0, 1, 2, 3].map((i) => {
+        const op = fadeIn(frame, fChange + 6 + i * 16, 10);
+        return op <= 0.005 ? null : (
+          <svg key={i} width={FW} height={FH} style={{ position: "absolute", left: frameX(i), top: 684, opacity: op, backgroundColor: "#efe3c8" }}>
+            {/* the shape of the picture that does not exist yet: a head and shoulders */}
+            <path
+              d="M 62 250 C 66 190 100 172 134 164 L 134 146 C 112 130 104 108 106 84 C 108 44 130 24 160 24 C 190 24 212 44 214 84 C 216 108 208 130 186 146 L 186 164 C 220 172 254 190 258 250"
+              fill="none"
+              stroke="#4a3524"
+              strokeWidth={4}
+              strokeDasharray="14 11"
+            />
+          </svg>
+        );
+      })}
+      <Tag x={1030} y={602} op={span(frame, fTwenty)}>
+        <span data-fixed-number="the gap the narrator proposes">20 years later</span>
+      </Tag>
+      <Tag x={1260} y={602} op={span(frame, fBetter)}>
+        <span style={{ padding: "0 12px" }}>?</span>
+      </Tag>
+
+      <Camera x={115} bottom={520} h={380} op={span(frame, fBecause, fFilm - 10)} />
+      <Camera x={115} bottom={968} h={380} op={fadeIn(frame, fFilm + 4, 10)} />
+
+      {old > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: old, fontFamily: SANS }}>
+          <Prev id="s08" C={S08Body} />
+        </div>
+      ) : null}
+    </>
+  );
+};
+const s09: React.FC = () => (
+  <Stage>
+    <S09Body />
+  </Stage>
+);
+
+// ===========================================================================
+// s10  the bus at evening: windows glow one after another, the camera draws back
+// ===========================================================================
+// window openings in bus.jpg [x, y, width, height]
+const WINDOWS: [number, number, number, number][] = [
+  [218, 318, 234, 268],
+  [488, 330, 222, 244],
+  [738, 342, 180, 222],
+  [948, 354, 152, 200],
+  [1124, 362, 132, 186],
+  [1274, 372, 112, 168],
+];
+const REAR: [number, number, number, number] = [8, 336, 112, 244];
+const DOOR: [number, number, number, number] = [1406, 392, 90, 166];
+const LAMPS: [number, number][] = [
+  [52, 240],
+  [94, 248],
+  [40, 686],
+  [80, 692],
+];
+
+const S10Body: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const cam = keyCam(frame, [
+    [0, 640, 500, 2.0],
+    [durationInFrames - 8, 960, 540, 1.06],
+  ]);
+  const evening = easeInOutCubic(progress(frame, 6, 240));
+  const lightAt = [at("had a plan"), at("what these"), at("The children"), at("something else"), at("each other"), at("School brought"), at("the bus gave"), at("Culture")];
+  const fLamps = at("look different");
+  const old = fadeOut(frame, 0, 18);
+  const windows = [...WINDOWS, REAR, DOOR];
+  return (
+    <>
+      <Plate file="bus.jpg" cam={cam}>
+        <svg width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, mixBlendMode: "multiply", opacity: 0.75 * evening }}>
+          <defs>
+            <mask id="s10-outside">
+              <rect x={0} y={0} width={1920} height={1080} fill="#fff" />
+              {[...windows].map(([x, y, w, h], i) => (
+                <rect key={i} x={x} y={y} width={w} height={h} rx={16} fill="#000" opacity={0.35 + 0.65 * fadeIn(frame, lightAt[i], 14)} style={{ filter: "blur(8px)" }} />
+              ))}
+            </mask>
+          </defs>
+          <rect x={0} y={0} width={1920} height={1080} fill="#4f5590" mask="url(#s10-outside)" />
+        </svg>
+        <svg width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, mixBlendMode: "screen" }}>
+          <defs>
+            <radialGradient id="s10-glow">
+              <stop offset="0" stopColor="#ffc15a" stopOpacity={0.12} />
+              <stop offset="0.6" stopColor="#ffb547" stopOpacity={0.2} />
+              <stop offset="1" stopColor="#ffb547" stopOpacity={0} />
+            </radialGradient>
+          </defs>
+          {windows.map(([x, y, w, h], i) => (
+            <ellipse key={i} cx={x + w / 2} cy={y + h / 2} rx={w * 0.68} ry={h * 0.68} fill="url(#s10-glow)" opacity={fadeIn(frame, lightAt[i], 14)} />
+          ))}
+          {LAMPS.map(([x, y], i) => (
+            <circle key={i} cx={x} cy={y} r={30} fill="#ff4a30" opacity={0.9 * fadeIn(frame, fLamps + i * 5, 10)} style={{ filter: "blur(9px)" }} />
+          ))}
+        </svg>
+      </Plate>
+      {old > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: old }}>
+          <Prev id="s09" C={S09Body} />
+        </div>
+      ) : null}
+    </>
+  );
+};
+const s10: React.FC = () => (
+  <Stage>
+    <S10Body />
+  </Stage>
+);
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = { s01, title_card, s02, s03, s04, s05, s06_hold, s07, s08, s09, s10, s11_end_card };

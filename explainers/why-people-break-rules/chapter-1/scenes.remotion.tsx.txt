@@ -1,0 +1,3394 @@
+// ===== shared.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, fadeIn, fadeOut, lerp, progress } from "../../engine/src";
+
+export const FILM_COLORS = {
+  red: "#9E3B31",       // brick red = arrests for violence
+  blue: "#3E5B74",      // slate blue = arrests for property crimes
+  green: "#4E7A48",     // green ticket = offered a job
+  gray: "#6E7378",      // gray ticket = no offer
+  ink: "#231F1A",       // warm sepia-charcoal ink
+  parchment: "rgba(249, 243, 230, 0.94)",
+  parchmentSoft: "rgba(249, 243, 230, 0.84)",
+  gold: "#C8952F",
+};
+
+export const LABEL_FONT = "'Avenir Next', 'Helvetica Neue', system-ui, sans-serif";
+
+export interface TeenSpec {
+  id: string;
+  file: string;
+  w: number;
+  h: number;
+  group: "green" | "gray";
+}
+
+// Natural PNG dimensions. Never mirrored for those holding items (05 book, 12 backpack).
+// Balanced split (3 young women + 3 young men per side):
+// green (offered) = 01(W), 04(W), 07(W), 05(M), 08(M), 12(M)
+// gray (no offer) = 06(W), 09(W), 11(W), 02(M), 03(M), 10(M)
+export const TEENS: TeenSpec[] = [
+  { id: "01", file: "teen_01.png", w: 196, h: 644, group: "green" }, // yellow scarf girl (hero)
+  { id: "02", file: "teen_02.png", w: 202, h: 678, group: "gray" },
+  { id: "03", file: "teen_03.png", w: 208, h: 642, group: "gray" },
+  { id: "04", file: "teen_04.png", w: 184, h: 614, group: "green" },
+  { id: "05", file: "teen_05.png", w: 242, h: 668, group: "green" }, // holds book
+  { id: "06", file: "teen_06.png", w: 186, h: 618, group: "gray" },
+  { id: "07", file: "teen_07.png", w: 186, h: 630, group: "green" },
+  { id: "08", file: "teen_08.png", w: 206, h: 672, group: "green" },
+  { id: "09", file: "teen_09.png", w: 208, h: 624, group: "gray" },
+  { id: "10", file: "teen_10.png", w: 196, h: 634, group: "gray" },
+  { id: "11", file: "teen_11.png", w: 202, h: 620, group: "gray" },
+  { id: "12", file: "teen_12.png", w: 202, h: 621, group: "green" }, // backpack
+];
+
+export const TEEN_BY_ID: Record<string, TeenSpec> = Object.fromEntries(
+  TEENS.map((t) => [t.id, t])
+);
+
+export const BACK_TEENS = {
+  b1: { file: "back_1.png", w: 239, h: 803 }, // teen_01 yellow scarf girl
+  b5: { file: "back_5.png", w: 306, h: 828 }, // teen_05 sweater + book
+  b6: { file: "back_6.png", w: 258, h: 778 }, // teen_06 red cardigan + braid
+};
+
+export interface PersonPos {
+  x: number;   // center-bottom foot x
+  y: number;   // foot baseline y
+  scale: number;
+}
+
+// Mixed starting positions on yard.jpg (never in front of table x 840..1100).
+// Balanced 3 green + 3 gray on each side; teen_01 stands front-left closest to bowl.
+export const YARD_MIXED: Record<string, PersonPos> = {
+  // Left back row
+  "04": { x: 210, y: 862, scale: 0.56 },   // green (W)
+  "05": { x: 390, y: 856, scale: 0.57 },   // green (M)
+  "09": { x: 570, y: 860, scale: 0.56 },   // gray (W)
+  // Left front row
+  "02": { x: 280, y: 992, scale: 0.62 },   // gray (M)
+  "10": { x: 470, y: 988, scale: 0.61 },   // gray (M)
+  "01": { x: 675, y: 998, scale: 0.63 },   // green (W, hero yellow scarf)
+  // Right back row
+  "06": { x: 1350, y: 858, scale: 0.56 },  // gray (W)
+  "08": { x: 1530, y: 862, scale: 0.57 },  // green (M)
+  "11": { x: 1715, y: 858, scale: 0.56 },  // gray (W)
+  // Right front row
+  "07": { x: 1245, y: 994, scale: 0.62 },  // green (W)
+  "03": { x: 1445, y: 990, scale: 0.61 },  // gray (M)
+  "12": { x: 1645, y: 998, scale: 0.62 },  // green (M)
+};
+
+// Separated two-group positions:
+// Green (offered) on LEFT = 01, 04, 07, 05, 08, 12
+// Gray (no offer) on RIGHT = 06, 09, 11, 02, 03, 10
+export const YARD_GROUPS: Record<string, PersonPos> = {
+  // Green group (left side: 3W, 3M)
+  "04": { x: 215, y: 860, scale: 0.56 },
+  "05": { x: 408, y: 858, scale: 0.57 },
+  "07": { x: 600, y: 860, scale: 0.56 },
+  "12": { x: 280, y: 996, scale: 0.62 },
+  "08": { x: 482, y: 992, scale: 0.62 },
+  "01": { x: 685, y: 998, scale: 0.63 }, // hero closest to center bowl
+  // Gray group (right side: 3W, 3M)
+  "06": { x: 1320, y: 860, scale: 0.56 },
+  "03": { x: 1512, y: 858, scale: 0.56 },
+  "11": { x: 1705, y: 862, scale: 0.56 },
+  "10": { x: 1245, y: 996, scale: 0.62 },
+  "02": { x: 1445, y: 992, scale: 0.62 },
+  "09": { x: 1645, y: 996, scale: 0.62 },
+};
+
+// Alternating ticket draw order from bowl (6 green, 6 gray)
+export const DRAW_ORDER: Array<{ id: string; color: "green" | "gray" }> = [
+  { id: "01", color: "green" },
+  { id: "02", color: "gray" },
+  { id: "06", color: "gray" },
+  { id: "04", color: "green" },
+  { id: "08", color: "green" },
+  { id: "03", color: "gray" },
+  { id: "09", color: "gray" },
+  { id: "05", color: "green" },
+  { id: "10", color: "gray" },
+  { id: "07", color: "green" },
+  { id: "11", color: "gray" },
+  { id: "12", color: "green" },
+];
+
+// Fade-out / fade-in order when rearranging from YARD_MIXED -> YARD_GROUPS in s04 (~2 s total)
+export const REGROUP_ORDER: string[] = [
+  "09", "07", "03", "08", "02", "04", "10", "05", "06", "12", "11", "01",
+];
+
+export const BOWL_CENTER = { x: 968, y: 428 };
+
+/**
+ * Compute chest-height anchor point for a ticket held just in front of a person's shirt/hands.
+ * Verified on teens_sheet.png: 0.36 from top (= 0.64 up from foot baseline y).
+ */
+export function chestPos(pos: PersonPos, spec: TeenSpec): { x: number; y: number } {
+  const h = spec.h * pos.scale;
+  const xOffset = spec.id === "05" ? 6 : spec.id === "12" ? 4 : 0;
+  return {
+    x: pos.x + xOffset,
+    y: pos.y - h * 0.64,
+  };
+}
+
+/**
+ * Standing cutout sprite with contact shadow pinned to ground.
+ * No walking bob or sliding: cutouts have a single painted pose.
+ */
+export interface PersonSpriteProps {
+  src: string;
+  naturalW: number;
+  naturalH: number;
+  x: number;
+  y: number;
+  scale: number;
+  opacity?: number;
+  rotateDeg?: number;
+  zIndex?: number;
+  shadowWidthFactor?: number;
+}
+
+export const PersonSprite: React.FC<PersonSpriteProps> = ({
+  src,
+  naturalW,
+  naturalH,
+  x,
+  y,
+  scale,
+  opacity = 1,
+  rotateDeg = 0,
+  zIndex,
+  shadowWidthFactor = 0.72,
+}) => {
+  if (opacity <= 0.005) return null;
+  const w = naturalW * scale;
+  const h = naturalH * scale;
+  const shadowW = w * shadowWidthFactor;
+  const shadowH = Math.max(10, shadowW * 0.16);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - h,
+        width: w,
+        height: h,
+        opacity,
+        zIndex: zIndex ?? Math.round(y),
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: (w - shadowW) / 2,
+          bottom: -shadowH * 0.35,
+          width: shadowW,
+          height: shadowH,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse at center, rgba(35, 29, 22, 0.34) 0%, rgba(35, 29, 22, 0.12) 55%, rgba(35, 29, 22, 0) 78%)",
+        }}
+      />
+      <Img
+        src={src}
+        style={{
+          width: w,
+          height: h,
+          display: "block",
+          transform: rotateDeg ? `rotate(${rotateDeg}deg)` : undefined,
+          transformOrigin: "50% 92%",
+        }}
+      />
+    </div>
+  );
+};
+
+/** Gate rendered from gate.png split into left & right halves hinged at posts x=769 and x=1194, y=330..605 */
+export const GateOverlay: React.FC<{
+  src: string;
+  openAmount: number; // 0 = closed, 1 = open
+}> = ({ src, openAmount }) => {
+  const leftX = 769;
+  const rightX = 1194;
+  const topY = 330;
+  const h = 275;
+  const totalW = rightX - leftX;
+  const halfW = totalW / 2;
+  const open = clamp(openAmount);
+  const scaleX = lerp(1, 0.13, easeInOutCubic(open));
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: leftX,
+        top: topY,
+        width: totalW,
+        height: h,
+        pointerEvents: "none",
+        zIndex: 605,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: halfW,
+          height: h,
+          overflow: "hidden",
+          transformOrigin: "left center",
+          transform: `scaleX(${scaleX})`,
+          filter: open > 0.1 ? `brightness(${lerp(1, 0.84, open)})` : undefined,
+        }}
+      >
+        <Img
+          src={src}
+          style={{ position: "absolute", left: 0, top: 0, width: totalW, height: h }}
+        />
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          left: halfW,
+          top: 0,
+          width: halfW,
+          height: h,
+          overflow: "hidden",
+          transformOrigin: "right center",
+          transform: `scaleX(${scaleX})`,
+          filter: open > 0.1 ? `brightness(${lerp(1, 0.84, open)})` : undefined,
+        }}
+      >
+        <Img
+          src={src}
+          style={{ position: "absolute", left: -halfW, top: 0, width: totalW, height: h }}
+        />
+      </div>
+    </div>
+  );
+};
+
+export interface PaintedLabelProps {
+  children: React.ReactNode;
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  color?: string;
+  bg?: string;
+  align?: "left" | "center" | "right";
+  fixedNumber?: string;
+  nowrap?: boolean;
+  maxWidth?: number;
+  lineHeight?: number;
+}
+
+/**
+ * Watercolor-atlas style label: high contrast ink on a soft unbordered parchment wash
+ * so letters are effortlessly readable on phones and keep artwork edge bleed < 0.10.
+ */
+export const PaintedLabel: React.FC<PaintedLabelProps> = ({
+  children,
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  color = FILM_COLORS.ink,
+  bg = FILM_COLORS.parchment,
+  align = "left",
+  fixedNumber,
+  nowrap = true,
+  maxWidth,
+  lineHeight = 1.15,
+}) => {
+  if (opacity <= 0.005) return null;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${translateX})`,
+        opacity,
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight: 700,
+        lineHeight,
+        letterSpacing: "-0.01em",
+        color,
+        backgroundColor: bg,
+        padding: "8px 20px",
+        borderRadius: 14,
+        whiteSpace: nowrap ? "nowrap" : "normal",
+        maxWidth,
+        textAlign: align,
+        pointerEvents: "none",
+        zIndex: 900,
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+/** Thin leader line + small dot connecting a label to the object it names. */
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity: number;
+  color?: string;
+  drawProgress?: number;
+}> = ({ x1, y1, x2, y2, opacity, color = FILM_COLORS.ink, drawProgress = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const t = easeOutCubic(clamp(drawProgress));
+  const ex = lerp(x1, x2, t);
+  const ey = lerp(y1, y2, t);
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 880, opacity }}
+    >
+      <line
+        x1={x1}
+        y1={y1}
+        x2={ex}
+        y2={ey}
+        stroke={color}
+        strokeWidth={3}
+        strokeLinecap="round"
+        strokeOpacity={0.85}
+      />
+      {t > 0.7 ? <circle cx={x2} cy={y2} r={6} fill={color} fillOpacity={0.9} /> : null}
+    </svg>
+  );
+};
+
+/** Soft drifting watercolor mist cloud used to show uncertainty / unmeasured tops. */
+export const SoftMist: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity: number;
+  sec: number;
+  seed?: number;
+}> = ({ x, y, w, h, opacity, sec, seed = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const dx = Math.sin(sec * 0.9 + seed) * 10;
+  const dy = Math.cos(sec * 0.65 + seed * 1.3) * 5;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+        zIndex: 420,
+      }}
+    >
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ overflow: "visible" }}>
+        <defs>
+          <radialGradient id={`mist-${seed}`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#F5F0E6" stopOpacity="0.96" />
+            <stop offset="55%" stopColor="#ECE5D8" stopOpacity="0.80" />
+            <stop offset="82%" stopColor="#E4DCCE" stopOpacity="0.34" />
+            <stop offset="100%" stopColor="#E4DCCE" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <ellipse cx={w * 0.34 + dx * 0.7} cy={h * 0.56 + dy} rx={w * 0.34} ry={h * 0.42} fill={`url(#mist-${seed})`} />
+        <ellipse cx={w * 0.64 - dx * 0.6} cy={h * 0.48 - dy * 0.7} rx={w * 0.38} ry={h * 0.45} fill={`url(#mist-${seed})`} />
+        <ellipse cx={w * 0.5 + dx * 0.4} cy={h * 0.38 + dy * 0.5} rx={w * 0.36} ry={h * 0.38} fill={`url(#mist-${seed})`} />
+        <ellipse cx={w * 0.5 - dx * 0.3} cy={h * 0.62 - dy * 0.4} rx={w * 0.42} ry={h * 0.35} fill={`url(#mist-${seed})`} />
+      </svg>
+    </div>
+  );
+};
+
+/** Small painted paper ticket (~70 px wide, soft shadow, tilted slightly). */
+export const TicketSprite: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  w?: number;
+  rotateDeg?: number;
+  scaleX?: number;
+  scaleY?: number;
+  opacity?: number;
+  zIndex?: number;
+}> = ({ src, x, y, w = 70, rotateDeg = 0, scaleX = 1, scaleY = 1, opacity = 1, zIndex = 800 }) => {
+  const h = w * (214 / 273);
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - h / 2,
+        width: w,
+        height: h,
+        opacity,
+        transform: `rotate(${rotateDeg}deg) scale(${scaleX}, ${scaleY})`,
+        filter: "drop-shadow(0 3px 5px rgba(34, 28, 20, 0.32))",
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      <Img src={src} style={{ width: w, height: h, display: "block" }} />
+    </div>
+  );
+};
+
+/** Painted closed folder file (brick red = violence arrest record, slate blue = property crime arrest record). */
+export const FileSprite: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  w: number;
+  rotateDeg?: number;
+  opacity?: number;
+  counted?: string;
+  zIndex?: number;
+}> = ({ src, x, y, w, rotateDeg = 0, opacity = 1, counted, zIndex = 200 }) => {
+  const h = w * (284 / 228);
+  return (
+    <div
+      data-counted={counted}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        transform: `rotate(${rotateDeg}deg)`,
+        filter: "drop-shadow(0 5px 8px rgba(38, 28, 18, 0.30))",
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      <Img src={src} style={{ width: w, height: h, display: "block" }} />
+    </div>
+  );
+};
+
+/** Dashed outline slot representing a missing/predicted-fewer file (optionally filling soft gray on missed prediction). */
+export const FileOutlineSlot: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  color: string;
+  opacity?: number;
+  grayFill?: number; // 0 = empty pale outline, 1 = soft gray lost-bet fill
+  scale?: number;
+  counted?: string;
+  zIndex?: number;
+}> = ({ x, y, w, color, opacity = 1, grayFill = 0, scale = 1, counted, zIndex = 180 }) => {
+  const h = Math.round(w * (284 / 228));
+  const fillOpacity = lerp(0.45, 0.72, clamp(grayFill));
+  const r = Math.round(lerp(250, 146, clamp(grayFill)));
+  const g = Math.round(lerp(245, 150, clamp(grayFill)));
+  const b = Math.round(lerp(236, 154, clamp(grayFill)));
+  return (
+    <div
+      data-counted={counted}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        transform: scale !== 1 ? `scale(${scale})` : undefined,
+        pointerEvents: "none",
+        zIndex,
+      }}
+    >
+      <svg width={w} height={h}>
+        <rect
+          x={4}
+          y={4}
+          width={w - 8}
+          height={h - 8}
+          rx={8}
+          fill={`rgba(${r}, ${g}, ${b}, ${fillOpacity})`}
+          stroke={grayFill > 0.5 ? "#5D6166" : color}
+          strokeWidth={3.5}
+          strokeDasharray="10 8"
+          strokeOpacity={lerp(0.75, 0.85, clamp(grayFill))}
+        />
+      </svg>
+    </div>
+  );
+};
+
+/**
+ * Unified 4x2 pattern of eight blue property-crime files (used in s07, s08, s10 so pattern is identical everywhere).
+ * Optionally turns the last 3 into pale outlines (with optional grayFill for lost prediction in s08),
+ * or adds soft mist + "?" beside the 8th file (never sitting on a file!).
+ */
+export const PropertyEightGrid: React.FC<{
+  blueSrc: string;
+  x: number;
+  y: number;
+  fileW: number;
+  gapX?: number;
+  gapY?: number;
+  outlineLastThree?: number; // 0..1 transition from solid file to pale outline
+  grayFill?: number;         // 0..1 lost-bet soft gray fill on the 3 outlines
+  showMistQuestion?: number; // 0..1 mist + "?" on free spaces beside the last file
+  sec?: number;
+  mistSeed?: number;
+  revealCount?: number;      // 0..8 progressive reveal
+  extraFreeSlots?: boolean;  // show subtle dashed free places beside slot 7 in s07 (5+3 layout)
+  layout?: "4x2" | "5x2";
+}> = ({
+  blueSrc,
+  x,
+  y,
+  fileW,
+  gapX = 14,
+  gapY = 16,
+  outlineLastThree = 0,
+  grayFill = 0,
+  showMistQuestion = 0,
+  sec = 0,
+  mistSeed = 7,
+  revealCount = 8,
+  extraFreeSlots = false,
+  layout = "4x2",
+}) => {
+  const fileH = Math.round(fileW * (284 / 228));
+  const cols = layout === "5x2" ? 5 : 4;
+  const cellPos = (i: number) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    return {
+      cx: x + col * (fileW + gapX),
+      cy: y + row * (fileH + gapY),
+    };
+  };
+
+  // Where to place the "?" badge: cleanly in empty space BESIDE the last file, never on a file!
+  const qPos =
+    layout === "5x2"
+      ? {
+          qx: x + 3 * (fileW + gapX) + fileW * 0.92,
+          qy: y + (fileH + gapY) + fileH * 0.5,
+        }
+      : {
+          qx: x + 4 * (fileW + gapX) + 56,
+          qy: y + (fileH + gapY) + fileH * 0.5,
+        };
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+        if (i >= revealCount) return null;
+        const { cx, cy } = cellPos(i);
+        const isLastThree = i >= 5;
+        const ol = isLastThree ? clamp(outlineLastThree) : 0;
+        const rot = ((i * 7) % 5) - 2;
+        return (
+          <React.Fragment key={i}>
+            {ol < 0.99 ? (
+              <FileSprite
+                src={blueSrc}
+                x={cx}
+                y={cy}
+                w={fileW}
+                rotateDeg={rot}
+                opacity={1 - ol}
+                zIndex={200 + i}
+              />
+            ) : null}
+            {ol > 0.01 ? (
+              <FileOutlineSlot
+                x={cx}
+                y={cy}
+                w={fileW}
+                color={FILM_COLORS.blue}
+                opacity={ol}
+                grayFill={grayFill}
+                zIndex={180 + i}
+              />
+            ) : null}
+          </React.Fragment>
+        );
+      })}
+
+      {/* Subtle free spaces after file #8 in 5x2 layout so mist & "?" visibly sit beside the last file */}
+      {layout === "5x2" && extraFreeSlots
+        ? [8, 9].map((i) => {
+            const { cx, cy } = cellPos(i);
+            return (
+              <div
+                key={`free-${i}`}
+                style={{
+                  position: "absolute",
+                  left: cx,
+                  top: cy,
+                  width: fileW,
+                  height: fileH,
+                  borderRadius: 8,
+                  border: "2.5px dashed rgba(62, 91, 116, 0.25)",
+                  boxSizing: "border-box",
+                  zIndex: 150,
+                }}
+              />
+            );
+          })
+        : null}
+
+      {/* Soft mist + "?" over the end of the grid and free places after it ("?" sits beside, NOT on a file) */}
+      {showMistQuestion > 0.01 ? (
+        <>
+          <SoftMist
+            x={qPos.qx - fileW * 1.45}
+            y={qPos.qy - fileH * 0.72}
+            w={fileW * 2.4}
+            h={fileH * 1.44}
+            opacity={showMistQuestion}
+            sec={sec}
+            seed={mistSeed}
+          />
+          <QuestionBadge
+            x={qPos.qx}
+            y={qPos.qy}
+            size={Math.max(82, Math.round(fileW * 0.66))}
+            opacity={showMistQuestion}
+            color={FILM_COLORS.blue}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Closed pile of blue property-crime files seen from above:
+ * file_blue.png on top, with a thick tight stack of uncountable folder & page edges beneath it.
+ * Never countable as individual files. Supports:
+ * - sinkProgress (0..1): top file and lower edges sink smoothly into a lower, smaller pile
+ * - outlineOpacity (0..1): pale dashed outline of that lower, smaller pile drawn inside the full pile footprint
+ * - grayFill (0..1): subtle soft gray tint on the outer gap for a missed prediction (e.g. s08 / s10)
+ */
+export const ClosedBluePile: React.FC<{
+  blueSrc: string;
+  cx: number;
+  top: number;
+  w: number;
+  stackDepth?: number;
+  sinkProgress?: number;
+  outlineOpacity?: number;
+  grayFill?: number;
+  targetScale?: number;
+  targetDepthRatio?: number;
+  showOuterGhost?: boolean;
+  opacity?: number;
+  zIndex?: number;
+  seed?: number;
+}> = ({
+  blueSrc,
+  cx,
+  top,
+  w,
+  stackDepth,
+  sinkProgress = 0,
+  outlineOpacity = 0,
+  grayFill = 0,
+  targetScale = 0.78,
+  targetDepthRatio = 0.42,
+  showOuterGhost = true,
+  opacity = 1,
+  zIndex = 200,
+  seed = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const naturalRatio = 286 / 226;
+  const fullH = Math.round(w * naturalRatio);
+  const fullDepth = stackDepth ?? Math.round(w * 0.25);
+  const baseY = top + fullH + fullDepth; // desk resting baseline (never floats!)
+
+  const sP = clamp(sinkProgress);
+  const curScale = lerp(1, targetScale, sP);
+  const curW = w * curScale;
+  const curH = fullH * curScale;
+  const curDepth = lerp(fullDepth, fullDepth * targetDepthRatio, sP);
+  const curTop = baseY - curDepth - curH;
+  const curLeft = cx - curW / 2;
+
+  // Smaller target pile bounds (lower & smaller, anchored to baseY)
+  const tW = w * targetScale;
+  const tH = fullH * targetScale;
+  const tDepth = fullDepth * targetDepthRatio;
+  const tTop = baseY - tDepth - tH;
+  const tLeft = cx - tW / 2;
+
+  // Exact opaque inset inside file_blue.png (226x286 -> x: 6..219, y: 4..281)
+  const insetL = curW * (6 / 226);
+  const insetR = curW * (7 / 226);
+  const edgeW = curW - insetL - insetR;
+  const edgeX = curLeft + insetL;
+  const topBottomY = curTop + curH * (276 / 286); // tucked 5px under top folder's rounded edge
+
+  // Many tightly packed, uncountable watercolor folder & paper edges
+  const numLayers = 22;
+  const palette = [
+    "#3B5166", "#4B657C", "#D9CEB8", "#35495C", "#546F87",
+    "#E3D9C5", "#3E566C", "#486178", "#CFC3AA", "#34485A",
+  ];
+  const rx = Math.max(5, Math.round(curW * 0.035));
+  const fullInsetL = w * (6 / 226);
+  const fullInsetR = w * (7 / 226);
+  const fullRx = Math.max(6, Math.round(w * 0.038));
+
+  const tInsetL = tW * (6 / 226);
+  const tInsetR = tW * (7 / 226);
+  const tRx = Math.max(5, Math.round(tW * 0.036));
+
+  const totalLayersH = baseY - topBottomY;
+  const layerStep = totalLayersH / numLayers;
+
+  const ghostAlpha = showOuterGhost ? clamp(Math.max(sP, outlineOpacity * 0.85)) : 0;
+  const gFill = clamp(grayFill);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none", zIndex }}>
+      {/* Soft shadow cast onto the desk under the pile baseline */}
+      <div
+        style={{
+          position: "absolute",
+          left: curLeft - curW * 0.06,
+          top: baseY - 20,
+          width: curW * 1.12,
+          height: 44,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse at center, rgba(35, 25, 16, 0.36) 0%, rgba(35, 25, 16, 0.16) 52%, rgba(35, 25, 16, 0) 78%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Full original pile ghost footprint & optional missed-prediction gray tint */}
+      {ghostAlpha > 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <rect
+            x={cx - w / 2 + fullInsetL}
+            y={top + 4}
+            width={w - fullInsetL - fullInsetR}
+            height={baseY - top - 4}
+            rx={fullRx}
+            fill={
+              gFill > 0.01
+                ? `rgba(128, 134, 140, ${0.42 * gFill * ghostAlpha})`
+                : `rgba(244, 240, 232, ${0.22 * ghostAlpha})`
+            }
+            stroke={gFill > 0.5 ? "#595F65" : FILM_COLORS.blue}
+            strokeWidth={3}
+            strokeDasharray="10 9"
+            strokeOpacity={lerp(0.55, 0.72, gFill) * ghostAlpha}
+          />
+        </svg>
+      ) : null}
+
+      {/* Thick tight stack of uncountable folder & parchment edges beneath top folder */}
+      <svg
+        width={1920}
+        height={1080}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <linearGradient id={`pile-shade-${seed}`} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="rgba(22, 32, 42, 0.42)" />
+            <stop offset="30%" stopColor="rgba(22, 32, 42, 0.08)" />
+            <stop offset="85%" stopColor="rgba(22, 32, 42, 0.22)" />
+            <stop offset="100%" stopColor="rgba(22, 32, 42, 0.42)" />
+          </linearGradient>
+        </defs>
+
+        {/* Solid dark slate backing so zero desk peeks between packed edges */}
+        <rect
+          x={edgeX}
+          y={topBottomY - 10}
+          width={edgeW}
+          height={totalLayersH + 10}
+          rx={rx}
+          fill="#2E4051"
+        />
+
+        {/* 22 ultra-tight staggered folder/page rims (from bottom up) */}
+        {Array.from({ length: numLayers }, (_, idx) => {
+          const rev = numLayers - 1 - idx; // 0 = topmost just under folder, numLayers-1 = bottom resting on desk
+          const jitter = Math.sin(rev * 2.7 + seed * 1.9) * 2.4 + Math.cos(rev * 4.3 + seed) * 1.4;
+          const ry = baseY - (numLayers - rev) * layerStep;
+          const lh = Math.max(4, layerStep + 4.5);
+          const col = palette[(rev + seed * 3) % palette.length];
+          const isPaper = col.startsWith("#D") || col.startsWith("#E") || col.startsWith("#C");
+          return (
+            <g key={rev}>
+              <rect
+                x={edgeX + jitter - (isPaper ? -1.5 : 0.6)}
+                y={ry - 6}
+                width={edgeW + (isPaper ? -3 : 1.2)}
+                height={lh + 4}
+                rx={rx}
+                fill={col}
+                stroke="rgba(30, 38, 46, 0.35)"
+                strokeWidth={0.8}
+              />
+            </g>
+          );
+        })}
+
+        {/* Vertical shading across the packed stack edges for depth */}
+        <rect
+          x={edgeX - 1}
+          y={topBottomY - 8}
+          width={edgeW + 2}
+          height={totalLayersH + 8}
+          rx={rx}
+          fill={`url(#pile-shade-${seed})`}
+        />
+
+        {/* Subtle vertical twine cord wrapping down the front stack face */}
+        <line
+          x1={curLeft + curW * 0.495}
+          y1={topBottomY - 2}
+          x2={curLeft + curW * 0.495}
+          y2={baseY}
+          stroke="#7E6143"
+          strokeWidth={Math.max(4, curW * 0.018)}
+          strokeLinecap="round"
+          strokeOpacity={0.86}
+        />
+        <line
+          x1={curLeft + curW * 0.492}
+          y1={topBottomY - 2}
+          x2={curLeft + curW * 0.492}
+          y2={baseY}
+          stroke="#C2A27A"
+          strokeWidth={Math.max(1.5, curW * 0.006)}
+          strokeLinecap="round"
+          strokeOpacity={0.72}
+        />
+      </svg>
+
+      {/* Top closed blue folder (file_blue.png) */}
+      <div
+        style={{
+          position: "absolute",
+          left: curLeft,
+          top: curTop,
+          width: curW,
+          height: curH,
+          filter: "drop-shadow(0 5px 7px rgba(24, 30, 38, 0.34))",
+        }}
+      >
+        <Img src={blueSrc} style={{ width: curW, height: curH, display: "block" }} />
+      </div>
+
+      {/* Pale dashed outline of the lower, smaller pile (drawn over so it appears inside the full pile first) */}
+      {outlineOpacity > 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: outlineOpacity }}
+        >
+          <rect
+            x={tLeft + tInsetL}
+            y={tTop + 4}
+            width={tW - tInsetL - tInsetR}
+            height={baseY - tTop - 4}
+            rx={tRx}
+            fill="none"
+            stroke="rgba(34, 52, 68, 0.50)"
+            strokeWidth={6.5}
+            strokeDasharray="13 9"
+          />
+          <rect
+            x={tLeft + tInsetL}
+            y={tTop + 4}
+            width={tW - tInsetL - tInsetR}
+            height={baseY - tTop - 4}
+            rx={tRx}
+            fill="none"
+            stroke="#F4EFE3"
+            strokeWidth={3.5}
+            strokeDasharray="13 9"
+          />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+/** Question mark badge drawn cleanly on soft parchment disk so it's readable anywhere. */
+export const QuestionBadge: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  opacity: number;
+  color?: string;
+}> = ({ x, y, size = 84, opacity, color = FILM_COLORS.ink }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x - size / 2,
+        top: y - size / 2,
+        width: size,
+        height: size,
+        borderRadius: "50%",
+        backgroundColor: "rgba(249, 243, 230, 0.96)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontFamily: LABEL_FONT,
+        fontSize: Math.round(size * 0.62),
+        fontWeight: 800,
+        color,
+        opacity,
+        boxShadow: "0 2px 8px rgba(35, 31, 26, 0.16)",
+        pointerEvents: "none",
+        zIndex: 920,
+      }}
+    >
+      ?
+    </div>
+  );
+};
+
+/**
+ * Clamp a camera transform (transformOrigin: "0 0") so a 1920x1080 world layer
+ * ALWAYS completely covers the 1920x1080 frame with zero exposed background edge.
+ */
+export function cameraTransform(focusX: number, focusY: number, scale: number): string {
+  const s = Math.max(1, scale);
+  const halfW = 960 / s;
+  const halfH = 540 / s;
+  const cx = clamp(focusX, halfW, 1920 - halfW);
+  const cy = clamp(focusY, halfH, 1080 - halfH);
+  return `translate(${960 - cx * s}px, ${540 - cy * s}px) scale(${s})`;
+}
+
+/** Helper to smoothly crossfade opacity in and out. */
+export function showWindow(frame: number, enter: number, exit?: number, fade = 10): number {
+  const a = fadeIn(frame, enter, fade);
+  if (exit === undefined) return a;
+  return a * fadeOut(frame, exit, fade);
+}
+
+/** Label paired with an inline "?" badge sitting cleanly at its right end on the label's own line. */
+export const LabelWithQuestion: React.FC<{
+  children: React.ReactNode;
+  x: number;
+  y: number;
+  opacity: number;
+  questionOpacity: number;
+  align?: "left" | "center" | "right";
+  fontSize?: number;
+  maxWidth?: number;
+  width?: number;
+  nowrap?: boolean;
+  questionColor?: string;
+}> = ({
+  children,
+  x,
+  y,
+  opacity,
+  questionOpacity,
+  align = "left",
+  fontSize = 44,
+  maxWidth,
+  width,
+  nowrap = true,
+  questionColor = FILM_COLORS.ink,
+}) => {
+  if (opacity <= 0.005) return null;
+  const qSize = Math.max(56, Math.round(fontSize * 1.24));
+  const qFontSize = Math.max(38, Math.round(qSize * 0.64));
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${tx})`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 12,
+        opacity,
+        pointerEvents: "none",
+        zIndex: 910,
+      }}
+    >
+      <div
+        data-safe-check="true"
+        style={{
+          fontFamily: LABEL_FONT,
+          fontSize,
+          fontWeight: 700,
+          lineHeight: 1.16,
+          letterSpacing: "-0.01em",
+          color: FILM_COLORS.ink,
+          backgroundColor: "rgba(249, 243, 230, 0.98)",
+          padding: "8px 18px",
+          borderRadius: 14,
+          whiteSpace: nowrap ? "nowrap" : "normal",
+          maxWidth,
+          width,
+          boxSizing: "border-box",
+          flexShrink: 0,
+          textAlign: align === "center" ? "center" : "left",
+        }}
+      >
+        {children}
+      </div>
+      {questionOpacity > 0.01 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            width: qSize,
+            height: qSize,
+            flexShrink: 0,
+            borderRadius: "50%",
+            backgroundColor: "rgba(249, 243, 230, 0.98)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontFamily: LABEL_FONT,
+            fontSize: qFontSize,
+            fontWeight: 800,
+            color: questionColor,
+            opacity: questionOpacity,
+            boxShadow: "0 2px 6px rgba(35, 31, 26, 0.16)",
+          }}
+        >
+          ?
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BACK_TEENS,
+  BOWL_CENTER,
+  ClosedBluePile,
+  DRAW_ORDER,
+  FILM_COLORS,
+  FileOutlineSlot,
+  FileSprite,
+  GateOverlay,
+  LABEL_FONT,
+  LabelWithQuestion,
+  LeaderLine,
+  PaintedLabel,
+  PersonSprite,
+  QuestionBadge,
+  REGROUP_ORDER,
+  SoftMist,
+  TEENS,
+  TEEN_BY_ID,
+  TicketSprite,
+  YARD_GROUPS,
+  YARD_MIXED,
+  cameraTransform,
+  chestPos,
+  showWindow,
+} from "./shared";
+
+// Full-bleed painted plate background (uses Remotion <Img> so frames wait for load)
+const PlateBg: React.FC<{ src: string; filter?: string; opacity?: number }> = ({
+  src,
+  filter,
+  opacity = 1,
+}) => (
+  <Img
+    src={src}
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      objectFit: "cover",
+      filter,
+      opacity,
+    }}
+  />
+);
+
+// ---------------------------------------------------------------------------
+// s01: yard.jpg hook — crowd stands from frame 0 except 4 outer edge teens who
+// fade in one after another; green ticket comes out of bowl to yellow scarf girl.
+// NO labels on screen. NO sliding, NO bobbing.
+// ---------------------------------------------------------------------------
+const EDGE_FADE_IN: Record<string, number> = {
+  "04": 2,
+  "11": 18,
+  "02": 34,
+  "12": 50,
+};
+
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const yardSrc = mediaSrc("yard.jpg")!;
+  const ticketGreenSrc = mediaSrc("ticket_green.png")!;
+
+  const fLuck = at("luck decides");        // ~73
+  const fOffer = at("offered a job");      // ~98
+  const fKept = at("kept someone out");    // ~163
+
+  const heroPos = YARD_MIXED["01"];
+  const heroChest = chestPos(heroPos, TEEN_BY_ID["01"]);
+
+  // Small green ticket (~70 px wide) rises from bowl and settles at chest height in front of teen_01
+  const ticketFly = progress(frame, fLuck, 64);
+  const ticketEase = easeInOutCubic(ticketFly);
+  const tx = lerp(BOWL_CENTER.x, heroChest.x + 2, ticketEase);
+  const arcLift = Math.sin(ticketEase * Math.PI) * 165;
+  const ty = lerp(BOWL_CENTER.y, heroChest.y, ticketEase) - arcLift;
+  const ticketRot = lerp(-18, -7, easeOutCubic(ticketFly));
+
+  // Camera slowly pushes in toward the girl in the yellow scarf and her ticket
+  const camP = easeInOutCubic(progress(frame, fOffer, durationInFrames - fOffer - 6));
+  const camScale = lerp(1.0, 1.48, camP);
+  const focusX = lerp(960, heroPos.x + 55, camP);
+  const focusY = lerp(540, heroPos.y - 245, camP);
+
+  // Subtle warm afternoon sunlight sweeping softly across courtyard after ticket lands
+  const lightShift = easeInOutCubic(progress(frame, fKept - 20, durationInFrames - (fKept - 20)));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DFCE", overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: cameraTransform(focusX, focusY, camScale),
+        }}
+      >
+        <PlateBg src={yardSrc} />
+
+        {/* Subtle warm sunlight shift across the yard */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `linear-gradient(120deg, rgba(255, 232, 175, ${lerp(0.0, 0.22, lightShift)}) 0%, rgba(255, 232, 175, ${lerp(0.0, 0.08, lightShift)}) 45%, rgba(255, 232, 175, 0) 72%)`,
+            pointerEvents: "none",
+          }}
+        />
+
+        {/* Twelve teens standing in place (no sliding, no bobbing); 4 outer ones fade in staggered */}
+        {TEENS.map((spec) => {
+          const pos = YARD_MIXED[spec.id];
+          const fadeStart = EDGE_FADE_IN[spec.id];
+          const opacity = fadeStart !== undefined ? fadeIn(frame, fadeStart, 14) : 1;
+          return (
+            <PersonSprite
+              key={spec.id}
+              src={mediaSrc(spec.file)!}
+              naturalW={spec.w}
+              naturalH={spec.h}
+              x={pos.x}
+              y={pos.y}
+              scale={pos.scale}
+              opacity={opacity}
+            />
+          );
+        })}
+
+        {/* Small green ticket (~70 px) emerging from bowl and settling at chest height */}
+        {frame >= fLuck - 1 ? (
+          <TicketSprite
+            src={ticketGreenSrc}
+            x={tx}
+            y={ty}
+            w={lerp(46, 70, easeOutCubic(ticketFly))}
+            rotateDeg={ticketRot}
+            opacity={fadeIn(frame, fLuck, 8)}
+            zIndex={1100}
+          />
+        ) : null}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card: Shared BrandTitle
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02: path.jpg — three stand on the path (no bobbing): first in foreground,
+// then by soft cross-fade nearer to the gate. Gate swings shut on "mostly closed".
+// Labels: "Strain", "Goal", "Approved way"
+// ---------------------------------------------------------------------------
+const pathScale = (pxH: number, naturalH: number) => pxH / naturalH;
+
+const S02_POS_FRONT = {
+  b1: { x: 965, y: 1032, h: 430 },
+  b5: { x: 758, y: 1062, h: 438 },
+  b6: { x: 1170, y: 1072, h: 432 },
+};
+const S02_POS_MID = {
+  b1: { x: 972, y: 842, h: 318 },
+  b5: { x: 825, y: 868, h: 326 },
+  b6: { x: 1118, y: 878, h: 320 },
+};
+const S02_POS_GATE = {
+  b1: { x: 976, y: 668, h: 218 },
+  b5: { x: 886, y: 694, h: 228 },
+  b6: { x: 1072, y: 706, h: 224 },
+};
+const S03_POS_BEYOND = {
+  b1: { x: 1078, y: 454, h: 132 },
+  b5: { x: 1012, y: 472, h: 136 },
+  b6: { x: 1138, y: 484, h: 134 },
+};
+
+/** Soft cross-fade helper between discrete standing poses (zero sliding, zero bobbing). */
+const CrossFadePose: React.FC<{
+  src: string;
+  naturalW: number;
+  naturalH: number;
+  poses: Array<{ x: number; y: number; h: number; opacity: number; zIndex?: number }>;
+}> = ({ src, naturalW, naturalH, poses }) => (
+  <>
+    {poses.map((pose, i) =>
+      pose.opacity > 0.005 ? (
+        <PersonSprite
+          key={i}
+          src={src}
+          naturalW={naturalW}
+          naturalH={naturalH}
+          x={pose.x}
+          y={pose.y}
+          scale={pathScale(pose.h, naturalH)}
+          opacity={pose.opacity}
+          zIndex={pose.zIndex ?? Math.round(pose.y)}
+        />
+      ) : null
+    )}
+  </>
+);
+
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const pathSrc = mediaSrc("path.jpg")!;
+  const gateSrc = mediaSrc("gate.png")!;
+
+  const fStrain = at("called strain");       // ~176
+  const fWant = at("want something");        // ~268
+  const fApproved = at("approved ways");     // ~368
+  const fClosed = at("mostly closed");       // ~412
+
+  // Staggered soft cross-fades: Front -> Mid (around 2.5–4.8 s) -> Near Gate (around 7.0–10.0 s)
+  const midFade = (offset: number) => easeInOutCubic(progress(frame, 74 + offset, 26));
+  const gateFade = (offset: number) => easeInOutCubic(progress(frame, 206 + offset, 28));
+
+  const weights = (offset: number) => {
+    const m = midFade(offset);
+    const g = gateFade(offset);
+    return {
+      front: 1 - m,
+      mid: m * (1 - g),
+      gate: g,
+    };
+  };
+
+  const w1 = weights(0);
+  const w5 = weights(32);
+  const w6 = weights(64);
+
+  // Gate starts open, swings shut on "mostly closed"
+  const gateCloseP = progress(frame, fClosed, 22);
+  const gateOpen = 1 - easeInOutCubic(gateCloseP);
+
+  // Light cools subtly as the gate closes (Rule 7)
+  const coolShade = easeInOutCubic(gateCloseP);
+
+  // Subtle sunlight brightening across the upper shops during "Goal"
+  const shopSun = showWindow(frame, fWant - 10, fClosed, 24);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#D8D3C5", overflow: "hidden" }}>
+      <PlateBg
+        src={pathSrc}
+        filter={
+          coolShade > 0.01
+            ? `brightness(${lerp(1, 0.88, coolShade)}) saturate(${lerp(1, 0.90, coolShade)})`
+            : undefined
+        }
+      />
+
+      {/* Warm highlight gently illuminating the sunlit shops when "Goal" is spoken */}
+      {shopSun > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `radial-gradient(ellipse 36% 24% at 62% 18%, rgba(255, 236, 170, ${0.26 * shopSun}) 0%, rgba(255, 236, 170, 0) 100%)`,
+            pointerEvents: "none",
+            zIndex: 350,
+          }}
+        />
+      ) : null}
+
+      {/* Cool foreground shadow creeping across path when gate shuts */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: `linear-gradient(180deg, rgba(42, 54, 72, ${0.10 * coolShade}) 0%, rgba(42, 54, 72, ${0.22 * coolShade}) 100%)`,
+          pointerEvents: "none",
+          zIndex: 620,
+        }}
+      />
+
+      {/* Gate hinged at brick posts x=769..1194 */}
+      <GateOverlay src={gateSrc} openAmount={gateOpen} />
+
+      {/* Three teens seen from behind: standing still, cross-fading nearer the gate */}
+      <CrossFadePose
+        src={mediaSrc(BACK_TEENS.b1.file)!}
+        naturalW={BACK_TEENS.b1.w}
+        naturalH={BACK_TEENS.b1.h}
+        poses={[
+          { ...S02_POS_FRONT.b1, opacity: w1.front },
+          { ...S02_POS_MID.b1, opacity: w1.mid },
+          { ...S02_POS_GATE.b1, opacity: w1.gate },
+        ]}
+      />
+      <CrossFadePose
+        src={mediaSrc(BACK_TEENS.b5.file)!}
+        naturalW={BACK_TEENS.b5.w}
+        naturalH={BACK_TEENS.b5.h}
+        poses={[
+          { ...S02_POS_FRONT.b5, opacity: w5.front },
+          { ...S02_POS_MID.b5, opacity: w5.mid },
+          { ...S02_POS_GATE.b5, opacity: w5.gate },
+        ]}
+      />
+      <CrossFadePose
+        src={mediaSrc(BACK_TEENS.b6.file)!}
+        naturalW={BACK_TEENS.b6.w}
+        naturalH={BACK_TEENS.b6.h}
+        poses={[
+          { ...S02_POS_FRONT.b6, opacity: w6.front },
+          { ...S02_POS_MID.b6, opacity: w6.mid },
+          { ...S02_POS_GATE.b6, opacity: w6.gate },
+        ]}
+      />
+
+      {/* Labels — each on clear background, leaving smoothly as scene finishes */}
+      <PaintedLabel x={150} y={96} opacity={showWindow(frame, fStrain, durationInFrames - 12)}>
+        Strain
+      </PaintedLabel>
+
+      <LeaderLine
+        x1={1435}
+        y1={142}
+        x2={1325}
+        y2={208}
+        opacity={showWindow(frame, fWant, durationInFrames - 12)}
+        drawProgress={progress(frame, fWant, 16)}
+      />
+      <PaintedLabel x={1445} y={104} opacity={showWindow(frame, fWant, durationInFrames - 12)}>
+        Goal
+      </PaintedLabel>
+
+      <LeaderLine
+        x1={525}
+        y1={898}
+        x2={745}
+        y2={845}
+        opacity={showWindow(frame, fApproved, durationInFrames - 12)}
+        drawProgress={progress(frame, fApproved, 16)}
+      />
+      <PaintedLabel x={160} y={868} opacity={showWindow(frame, fApproved, durationInFrames - 12)}>
+        Approved way
+      </PaintedLabel>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: gate opens, three are seen beyond it by soft cross-fade; on
+// "there should be less reason to steal" cross to desk.jpg with one closed
+// pile of blue files (~330 px wide, "Strain predicts" above); on "should go down"
+// a pale dashed outline of a lower, smaller pile appears inside it and the
+// pile's edges sink into that outline. "Fewer property crime arrests".
+// ---------------------------------------------------------------------------
+const S03_PILE_W = 330;
+const S03_PILE_DEPTH = 86;
+const S03_PILE_CX = 960;
+const S03_PILE_TOP = 248;
+
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const pathSrc = mediaSrc("path.jpg")!;
+  const gateSrc = mediaSrc("gate.png")!;
+  const deskSrc = mediaSrc("desk.jpg")!;
+  const blueSrc = mediaSrc("file_blue.png")!;
+
+  const fOpen = at("Open an approved way");      // ~173
+  const fLessReason = at("there should be less"); // ~244
+  const fPaidJob = at("A paid summer job");       // ~318
+  const fDown = at("should go down");             // ~472
+
+  // Gate starts closed, swings open on "Open an approved way"
+  const gateOpen = easeInOutCubic(progress(frame, fOpen, 26));
+
+  // Subtle golden light sweeping across path before gate opens (Rule 7)
+  const sunSweep = easeInOutCubic(progress(frame, 0, Math.max(1, fOpen)));
+
+  // Small anticipation cross-fade right at the gate threshold (before gate swings)
+  const nudgeFade = easeInOutCubic(progress(frame, 82, 26));
+  // After gate opens, soft cross-fade of the three to BEYOND the gate (y < 605)
+  const beyondFade = (offset: number) =>
+    easeInOutCubic(progress(frame, fOpen + 20 + offset, 22));
+
+  const beyond1 = beyondFade(0);
+  const beyond5 = beyondFade(10);
+  const beyond6 = beyondFade(18);
+
+  // Cross-fade to desk.jpg on "there should be less reason to steal"
+  const deskOpacity = easeInOutCubic(progress(frame, fLessReason - 6, 22));
+
+  // Closed blue pile settles onto the desk smoothly, then gently tightens on "paid summer job"
+  const pileArrive = easeOutCubic(progress(frame, fLessReason + 4, 34));
+  const pileSettle = easeInOutCubic(progress(frame, fPaidJob + 24, 36));
+  const pileTop = lerp(S03_PILE_TOP - 44, S03_PILE_TOP - 8, pileArrive) + lerp(0, 8, pileSettle);
+
+  // On "should go down", pale dashed outline of lower, smaller pile appears inside it and pile sinks into it
+  const outlineP = easeOutCubic(progress(frame, fDown - 12, 12));
+  const sinkP = easeInOutCubic(progress(frame, fDown - 2, 26));
+
+  // Subtle warm desk lamp shift around the pile during "paid summer job" so scene feels alive
+  const lampP = easeInOutCubic(progress(frame, fPaidJob - 6, 60));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#D8D3C5", overflow: "hidden" }}>
+      {/* Path phase */}
+      <div style={{ position: "absolute", inset: 0, opacity: 1 - deskOpacity }}>
+        <PlateBg
+          src={pathSrc}
+          filter={`brightness(${lerp(0.88, 1.0, gateOpen)}) saturate(${lerp(0.90, 1.02, gateOpen)})`}
+        />
+
+        {/* Cool shade lifts as gate opens */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `linear-gradient(180deg, rgba(42, 54, 72, ${0.10 * (1 - gateOpen)}) 0%, rgba(42, 54, 72, ${0.22 * (1 - gateOpen)}) 100%)`,
+            pointerEvents: "none",
+            zIndex: 620,
+          }}
+        />
+
+        {/* Warm golden sunbeam warming the closed path before the gate opens */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `linear-gradient(110deg, rgba(255, 232, 168, ${lerp(0.0, 0.28, sunSweep) * (1 - gateOpen * 0.5)}) ${lerp(-20, 42, sunSweep)}%, rgba(255, 232, 168, ${lerp(0.0, 0.14, sunSweep)}) ${lerp(10, 68, sunSweep)}%, rgba(255, 232, 168, 0) ${lerp(35, 92, sunSweep)}%)`,
+            pointerEvents: "none",
+            zIndex: 625,
+          }}
+        />
+
+        {/* Gate behind beyond-gate teens and in front of threshold teens */}
+        <GateOverlay src={gateSrc} openAmount={gateOpen} />
+
+        {/* Three teens: standing before gate -> tiny cross-fade closer -> cross-fade beyond open gate */}
+        <CrossFadePose
+          src={mediaSrc(BACK_TEENS.b1.file)!}
+          naturalW={BACK_TEENS.b1.w}
+          naturalH={BACK_TEENS.b1.h}
+          poses={[
+            { ...S02_POS_GATE.b1, opacity: (1 - nudgeFade) * (1 - beyond1), zIndex: 650 },
+            {
+              x: S02_POS_GATE.b1.x,
+              y: S02_POS_GATE.b1.y - 26,
+              h: S02_POS_GATE.b1.h - 14,
+              opacity: nudgeFade * (1 - beyond1),
+              zIndex: 650,
+            },
+            { ...S03_POS_BEYOND.b1, opacity: beyond1, zIndex: 400 },
+          ]}
+        />
+        <CrossFadePose
+          src={mediaSrc(BACK_TEENS.b5.file)!}
+          naturalW={BACK_TEENS.b5.w}
+          naturalH={BACK_TEENS.b5.h}
+          poses={[
+            { ...S02_POS_GATE.b5, opacity: (1 - nudgeFade) * (1 - beyond5), zIndex: 650 },
+            {
+              x: S02_POS_GATE.b5.x + 12,
+              y: S02_POS_GATE.b5.y - 26,
+              h: S02_POS_GATE.b5.h - 14,
+              opacity: nudgeFade * (1 - beyond5),
+              zIndex: 650,
+            },
+            { ...S03_POS_BEYOND.b5, opacity: beyond5, zIndex: 400 },
+          ]}
+        />
+        <CrossFadePose
+          src={mediaSrc(BACK_TEENS.b6.file)!}
+          naturalW={BACK_TEENS.b6.w}
+          naturalH={BACK_TEENS.b6.h}
+          poses={[
+            { ...S02_POS_GATE.b6, opacity: (1 - nudgeFade) * (1 - beyond6), zIndex: 650 },
+            {
+              x: S02_POS_GATE.b6.x - 10,
+              y: S02_POS_GATE.b6.y - 26,
+              h: S02_POS_GATE.b6.h - 14,
+              opacity: nudgeFade * (1 - beyond6),
+              zIndex: 650,
+            },
+            { ...S03_POS_BEYOND.b6, opacity: beyond6, zIndex: 400 },
+          ]}
+        />
+      </div>
+
+      {/* Desk phase: one closed pile of blue files (~330 px wide), sinking into smaller dashed outline */}
+      {deskOpacity > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: deskOpacity }}>
+          <PlateBg src={deskSrc} />
+
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `radial-gradient(ellipse 46% 52% at ${lerp(42, 52, lampP)}% ${lerp(40, 50, lampP)}%, rgba(255, 240, 200, ${lerp(0.08, 0.24, lampP)}) 0%, rgba(255, 240, 200, 0) 72%)`,
+              pointerEvents: "none",
+            }}
+          />
+
+          <PaintedLabel
+            x={960}
+            y={144}
+            align="center"
+            opacity={fadeIn(frame, fLessReason + 4, 12)}
+          >
+            Strain predicts
+          </PaintedLabel>
+
+          <ClosedBluePile
+            blueSrc={blueSrc}
+            cx={S03_PILE_CX}
+            top={pileTop}
+            w={S03_PILE_W}
+            stackDepth={S03_PILE_DEPTH}
+            sinkProgress={sinkP}
+            outlineOpacity={outlineP}
+            targetScale={0.78}
+            targetDepthRatio={0.42}
+            opacity={pileArrive}
+            zIndex={220}
+            seed={3}
+          />
+
+          <PaintedLabel
+            x={960}
+            y={796}
+            align="center"
+            color={FILM_COLORS.blue}
+            opacity={fadeIn(frame, fDown - 2, 12)}
+          >
+            Fewer property crime arrests
+          </PaintedLabel>
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: yard.jpg — chance deals 6 green & 6 gray small tickets (~70 px) to chest
+// height; crowd changes from mixed to two balanced groups by staggered 8f
+// fade-out / 8f fade-in (~2 s total, zero sliding!). On "Not everyone picked
+// took part", camera zooms close on bowl & table and two extra green tickets
+// come out and stay lying on the table. Cross to garden.jpg.
+// Labels: "Offered a job", "No offer", "Chance decides"
+// ---------------------------------------------------------------------------
+const TABLE_LEFT_SPOT = { x: 874, y: 522 };
+const TABLE_RIGHT_SPOT = { x: 1068, y: 520 };
+
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const yardSrc = mediaSrc("yard.jpg")!;
+  const gardenSrc = mediaSrc("garden.jpg")!;
+  const greenTicketSrc = mediaSrc("ticket_green.png")!;
+  const grayTicketSrc = mediaSrc("ticket_gray.png")!;
+
+  const fChance = at("chance decided");        // ~84
+  const fGroups = at("two groups");            // ~319
+  const fNotAll = at("Not everyone");          // ~401
+  const fTook = at("took part");               // ~427
+  const fRes = at("Researchers used");         // ~485
+
+  // Staggered fade-out (8f) / fade-in (8f) regrouping ~2 s total (60 frames: 274..334)
+  const regroupBase = fGroups - 45; // ~274
+
+  // Camera zooms close on bowl & table for "Not everyone picked took part"
+  const bowlZoomIn = easeInOutCubic(progress(frame, fNotAll - 22, 24));
+  const camScale = lerp(1.0, 2.08, bowlZoomIn);
+  const focusX = lerp(960, 968, bowlZoomIn);
+  const focusY = lerp(540, 476, bowlZoomIn);
+
+  // Two extra green tickets emerge from the bowl onto the wooden table and stay lying there
+  const extra1P = easeInOutCubic(progress(frame, fNotAll, 24));
+  const extra2P = easeInOutCubic(progress(frame, fNotAll + 14, 24));
+
+  // Cross to garden.jpg smoothly
+  const crossStart = fTook + 44; // ~471
+  const gardenOpacity = easeInOutCubic(progress(frame, crossStart, 26));
+  const gardenZoomP = easeInOutCubic(progress(frame, fRes, durationInFrames - fRes));
+  const gardenZoom = lerp(1.0, 1.12, gardenZoomP);
+  const gardenFocusY = lerp(540, 502, gardenZoomP);
+
+  const yardLabelsOut = fadeOut(frame, fNotAll - 26, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DFCE", overflow: "hidden" }}>
+      {/* Yard phase */}
+      <div style={{ position: "absolute", inset: 0, opacity: 1 - gardenOpacity }}>
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            width: 1920,
+            height: 1080,
+            transformOrigin: "0 0",
+            transform: cameraTransform(focusX, focusY, camScale),
+          }}
+        >
+          <PlateBg src={yardSrc} />
+
+          {/* Twelve teens + small chest-height tickets; staggered fade-out/in regrouping (no sliding!) */}
+          {TEENS.map((spec) => {
+            const mPos = YARD_MIXED[spec.id];
+            const gPos = YARD_GROUPS[spec.id];
+            const drawIdx = DRAW_ORDER.findIndex((d) => d.id === spec.id);
+            const rIdx = REGROUP_ORDER.indexOf(spec.id);
+            const rStart = regroupBase + rIdx * 4; // 12 * 4 + 16 = 64f (~2.1 s total)
+            const outOp = 1 - clamp((frame - rStart) / 8);
+            const inOp = clamp((frame - (rStart + 8)) / 8);
+
+            // Ticket draw timing
+            const ticketStartF = fChance + drawIdx * 15;
+            const ticketFlyP = progress(frame, ticketStartF, 24);
+            const ticketEase = easeInOutCubic(ticketFlyP);
+            const ticketSrc = spec.group === "green" ? greenTicketSrc : grayTicketSrc;
+            const ticketTilt = drawIdx % 2 === 0 ? -9 : 8;
+
+            const mChest = chestPos(mPos, spec);
+            const gChest = chestPos(gPos, spec);
+
+            // While flying from bowl to YARD_MIXED chest
+            const flyTx = lerp(BOWL_CENTER.x, mChest.x, ticketEase);
+            const flyTy = lerp(BOWL_CENTER.y, mChest.y, ticketEase) - Math.sin(ticketEase * Math.PI) * 120;
+            const flyTw = lerp(42, 70, easeOutCubic(ticketFlyP));
+            const flyOp = fadeIn(frame, ticketStartF, 6) * outOp;
+
+            return (
+              <React.Fragment key={spec.id}>
+                {/* Standing at YARD_MIXED */}
+                {outOp > 0.005 ? (
+                  <PersonSprite
+                    src={mediaSrc(spec.file)!}
+                    naturalW={spec.w}
+                    naturalH={spec.h}
+                    x={mPos.x}
+                    y={mPos.y}
+                    scale={mPos.scale}
+                    opacity={outOp}
+                  />
+                ) : null}
+                {/* Chest-height ticket at YARD_MIXED */}
+                {frame >= ticketStartF && flyOp > 0.005 ? (
+                  <TicketSprite
+                    src={ticketSrc}
+                    x={flyTx}
+                    y={flyTy}
+                    w={flyTw}
+                    rotateDeg={lerp(-22, ticketTilt, ticketEase)}
+                    opacity={flyOp}
+                    zIndex={Math.round(mPos.y) + 45}
+                  />
+                ) : null}
+
+                {/* Fading in at YARD_GROUPS (zero sliding!) */}
+                {inOp > 0.005 ? (
+                  <PersonSprite
+                    src={mediaSrc(spec.file)!}
+                    naturalW={spec.w}
+                    naturalH={spec.h}
+                    x={gPos.x}
+                    y={gPos.y}
+                    scale={gPos.scale}
+                    opacity={inOp}
+                  />
+                ) : null}
+                {/* Chest-height ticket at YARD_GROUPS */}
+                {inOp > 0.005 ? (
+                  <TicketSprite
+                    src={ticketSrc}
+                    x={gChest.x}
+                    y={gChest.y}
+                    w={70}
+                    rotateDeg={ticketTilt}
+                    opacity={inOp}
+                    zIndex={Math.round(gPos.y) + 45}
+                  />
+                ) : null}
+              </React.Fragment>
+            );
+          })}
+
+          {/* Two extra green tickets come out of bowl and stay lying on the table, nobody takes them */}
+          {extra1P > 0.01 ? (
+            <TicketSprite
+              src={greenTicketSrc}
+              x={lerp(BOWL_CENTER.x - 10, TABLE_LEFT_SPOT.x, extra1P)}
+              y={lerp(BOWL_CENTER.y, TABLE_LEFT_SPOT.y, extra1P) - Math.sin(extra1P * Math.PI) * 58}
+              w={lerp(34, 46, extra1P)}
+              rotateDeg={lerp(-28, -14, extra1P)}
+              scaleY={lerp(1, 0.56, extra1P)}
+              opacity={fadeIn(frame, fNotAll, 6)}
+              zIndex={1200}
+            />
+          ) : null}
+          {extra2P > 0.01 ? (
+            <TicketSprite
+              src={greenTicketSrc}
+              x={lerp(BOWL_CENTER.x + 12, TABLE_RIGHT_SPOT.x, extra2P)}
+              y={lerp(BOWL_CENTER.y, TABLE_RIGHT_SPOT.y, extra2P) - Math.sin(extra2P * Math.PI) * 62}
+              w={lerp(34, 46, extra2P)}
+              rotateDeg={lerp(24, 17, extra2P)}
+              scaleY={lerp(1, 0.56, extra2P)}
+              opacity={fadeIn(frame, fNotAll + 14, 6)}
+              zIndex={1200}
+            />
+          ) : null}
+        </div>
+
+        {/* Labels outside camera transform */}
+        <PaintedLabel
+          x={960}
+          y={728}
+          align="center"
+          opacity={showWindow(frame, fChance, regroupBase - 12, 10)}
+        >
+          Chance decides
+        </PaintedLabel>
+
+        <PaintedLabel
+          x={445}
+          y={395}
+          align="center"
+          color={FILM_COLORS.green}
+          opacity={fadeIn(frame, fGroups + 14, 12) * yardLabelsOut}
+        >
+          Offered a job
+        </PaintedLabel>
+
+        <PaintedLabel
+          x={1475}
+          y={395}
+          align="center"
+          color={FILM_COLORS.gray}
+          opacity={fadeIn(frame, fGroups + 14, 12) * yardLabelsOut}
+        >
+          No offer
+        </PaintedLabel>
+      </div>
+
+      {/* Cross to garden.jpg: girl with yellow scarf working beside her mentor */}
+      {gardenOpacity > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: gardenOpacity,
+            overflow: "hidden",
+          }}
+        >
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              width: 1920,
+              height: 1080,
+              transformOrigin: "0 0",
+              transform: cameraTransform(960, gardenFocusY, gardenZoom),
+            }}
+          >
+            <PlateBg src={gardenSrc} />
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: `linear-gradient(115deg, rgba(255, 236, 176, ${lerp(0.0, 0.16, gardenZoomP)}) 0%, rgba(255, 236, 176, 0) 60%)`,
+                pointerEvents: "none",
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shared s05 / s06_hold desk layout so hold is EXACT continuation of s05
+// ---------------------------------------------------------------------------
+const S05_FILE_W = 374;
+const S05_BLUE_CENTER = 580;
+const S05_RED_CENTER = 1340;
+const S05_FILE_Y = 212;
+const S05_CHOICE_Y = 752;
+
+const S05_BLUE_OFFSETS = [
+  { dx: 0, dy: 0, rot: -2 },     // front top closed blue file
+  { dx: -28, dy: 18, rot: -7 },  // 2nd file slides UNDER it
+  { dx: 30, dy: -14, rot: 5 },   // 3rd file slides UNDER it
+];
+const S05_RED_OFFSETS = [
+  { dx: 0, dy: 0, rot: 2 },
+  { dx: -24, dy: 14, rot: -5 },
+  { dx: 26, dy: -12, rot: 6 },
+];
+
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const deskSrc = mediaSrc("desk.jpg")!;
+  const blueSrc = mediaSrc("file_blue.png")!;
+  const redSrc = mediaSrc("file_red.png")!;
+
+  const fRecords = at("records of arrests");    // ~23
+  const fPolice = at("something the police");   // ~189
+  const fOnePerson = at("one person can have"); // ~237
+  const fSeveral = at("several");               // ~268
+  const fCounts = at("two of their");           // ~311
+  const fProp = at("property crimes");          // ~370
+  const fViol = at("arrests for violence");     // ~430
+  const fWhich = at("which was lower");         // ~517
+  const fOptProp = at("program property");      // ~586
+  const fOptViol = at("violence or both");      // ~616
+  const fOptBoth = at("or both");               // ~630
+
+  // Gentle warm lamp light pool drifting across desk wood
+  const lightShift = easeInOutCubic(progress(frame, fRecords, 200));
+
+  const blueX = S05_BLUE_CENTER - S05_FILE_W / 2;
+  const redX = S05_RED_CENTER - S05_FILE_W / 2;
+
+  // 1) Start directly with the closed blue file (no blank card, no broken arcs!)
+  // Enters softly at center-left, shifts gently left onto S05_BLUE_CENTER on "police did"
+  const b0Enter = easeOutCubic(progress(frame, fRecords, 28));
+  const b0Settle = easeInOutCubic(progress(frame, fPolice - 36, 36));
+  const b0X = lerp(blueX + 120, blueX + S05_BLUE_OFFSETS[0].dx, b0Settle);
+
+  // 2) On "one person can have several", 2nd and 3rd files slide UNDER the closed blue file
+  const b1Slide = easeOutCubic(progress(frame, fOnePerson - 4, 30));
+  const b2Slide = easeOutCubic(progress(frame, fSeveral - 6, 30));
+
+  // 3) Red violence files laid down staggered between "two of their counts" and "arrests for violence"
+  const redStarts = [fCounts + 12, fProp + 12, fViol - 8];
+
+  // Small subtle neat-up nudge right before the question settles so scene stays crisp & alive
+  const tidyP = easeInOutCubic(progress(frame, fWhich - 8, 22));
+
+  // Heading fades out cleanly right before s06_hold so s06_hold matches final frame identically
+  const headingOpacity = showWindow(frame, fRecords, fWhich - 10, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#C8A16E", overflow: "hidden" }}>
+      <PlateBg src={deskSrc} />
+
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: `radial-gradient(ellipse 68% 62% at ${lerp(34, 52, lightShift)}% ${lerp(34, 48, lightShift)}%, rgba(255, 240, 200, 0.16) 0%, rgba(255, 240, 200, 0) 70%)`,
+          pointerEvents: "none",
+        }}
+      />
+
+      <PaintedLabel x={960} y={66} align="center" opacity={headingOpacity}>
+        Arrest records
+      </PaintedLabel>
+
+      {/* Blue files 2 & 3 sliding UNDER the closed top blue file (lower zIndex) */}
+      {b1Slide > 0.01 ? (
+        <FileSprite
+          src={blueSrc}
+          x={lerp(blueX - 240, blueX + S05_BLUE_OFFSETS[1].dx, b1Slide)}
+          y={lerp(S05_FILE_Y + 46, S05_FILE_Y + S05_BLUE_OFFSETS[1].dy, b1Slide)}
+          w={S05_FILE_W}
+          rotateDeg={lerp(-14, S05_BLUE_OFFSETS[1].rot, b1Slide)}
+          opacity={clamp(b1Slide * 2)}
+          zIndex={210}
+        />
+      ) : null}
+      {b2Slide > 0.01 ? (
+        <FileSprite
+          src={blueSrc}
+          x={lerp(blueX + 260, blueX + S05_BLUE_OFFSETS[2].dx, b2Slide)}
+          y={lerp(S05_FILE_Y - 40, S05_FILE_Y + S05_BLUE_OFFSETS[2].dy, b2Slide)}
+          w={S05_FILE_W}
+          rotateDeg={lerp(12, S05_BLUE_OFFSETS[2].rot, b2Slide)}
+          opacity={clamp(b2Slide * 2)}
+          zIndex={206}
+        />
+      ) : null}
+
+      {/* Closed top blue file */}
+      {b0Enter > 0.01 ? (
+        <FileSprite
+          src={blueSrc}
+          x={lerp(b0X - 180, b0X, b0Enter)}
+          y={lerp(S05_FILE_Y - 44, S05_FILE_Y + S05_BLUE_OFFSETS[0].dy, b0Enter)}
+          w={S05_FILE_W}
+          rotateDeg={lerp(-8, S05_BLUE_OFFSETS[0].rot, b0Enter)}
+          opacity={b0Enter}
+          zIndex={222}
+        />
+      ) : null}
+
+      {/* Red violence files laid flat at right */}
+      {S05_RED_OFFSETS.map((off, i) => {
+        const p = easeOutCubic(progress(frame, redStarts[i], 24));
+        if (p <= 0.01) return null;
+        return (
+          <FileSprite
+            key={`r-${i}`}
+            src={redSrc}
+            x={lerp(redX + 200 + i * 24, redX + off.dx - (1 - tidyP) * 0, p)}
+            y={lerp(S05_FILE_Y - 48, S05_FILE_Y + off.dy + (1 - tidyP) * (i === 0 ? 8 : 0), p)}
+            w={S05_FILE_W}
+            rotateDeg={lerp(off.rot + 10, off.rot, p)}
+            opacity={p}
+            zIndex={210 + i * 5}
+          />
+        );
+      })}
+
+      {/* Question mark between the two closed bundles */}
+      <QuestionBadge x={960} y={445} size={118} opacity={fadeIn(frame, fWhich, 12)} />
+
+      {/* Three choices in 54 px directly below their piles */}
+      <PaintedLabel
+        x={S05_BLUE_CENTER}
+        y={S05_CHOICE_Y}
+        fontSize={54}
+        align="center"
+        color={FILM_COLORS.blue}
+        opacity={fadeIn(frame, Math.min(fOptProp, fProp + 12), 12)}
+      >
+        Property crimes
+      </PaintedLabel>
+
+      <PaintedLabel
+        x={960}
+        y={S05_CHOICE_Y}
+        fontSize={54}
+        align="center"
+        opacity={fadeIn(frame, fOptBoth, 12)}
+      >
+        Both
+      </PaintedLabel>
+
+      <PaintedLabel
+        x={S05_RED_CENTER}
+        y={S05_CHOICE_Y}
+        fontSize={54}
+        align="center"
+        color={FILM_COLORS.red}
+        opacity={fadeIn(frame, Math.min(fOptViol, fViol + 12), 12)}
+      >
+        Violence
+      </PaintedLabel>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold: 5 s silent hold — EXACT final state of s05 + CountdownRing, NO hints!
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+  const deskSrc = mediaSrc("desk.jpg")!;
+  const blueSrc = mediaSrc("file_blue.png")!;
+  const redSrc = mediaSrc("file_red.png")!;
+  const blueX = S05_BLUE_CENTER - S05_FILE_W / 2;
+  const redX = S05_RED_CENTER - S05_FILE_W / 2;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#C8A16E", overflow: "hidden" }}>
+      <PlateBg src={deskSrc} />
+
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse 68% 62% at 52% 48%, rgba(255, 240, 200, 0.16) 0%, rgba(255, 240, 200, 0) 70%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Blue bundle (exact final state of s05) */}
+      <FileSprite
+        src={blueSrc}
+        x={blueX + S05_BLUE_OFFSETS[2].dx}
+        y={S05_FILE_Y + S05_BLUE_OFFSETS[2].dy}
+        w={S05_FILE_W}
+        rotateDeg={S05_BLUE_OFFSETS[2].rot}
+        zIndex={206}
+      />
+      <FileSprite
+        src={blueSrc}
+        x={blueX + S05_BLUE_OFFSETS[1].dx}
+        y={S05_FILE_Y + S05_BLUE_OFFSETS[1].dy}
+        w={S05_FILE_W}
+        rotateDeg={S05_BLUE_OFFSETS[1].rot}
+        zIndex={210}
+      />
+      <FileSprite
+        src={blueSrc}
+        x={blueX + S05_BLUE_OFFSETS[0].dx}
+        y={S05_FILE_Y + S05_BLUE_OFFSETS[0].dy}
+        w={S05_FILE_W}
+        rotateDeg={S05_BLUE_OFFSETS[0].rot}
+        zIndex={222}
+      />
+
+      {/* Red bundle */}
+      {S05_RED_OFFSETS.map((off, i) => (
+        <FileSprite
+          key={`r-${i}`}
+          src={redSrc}
+          x={redX + off.dx}
+          y={S05_FILE_Y + off.dy}
+          w={S05_FILE_W}
+          rotateDeg={off.rot}
+          zIndex={210 + i * 5}
+        />
+      ))}
+
+      <QuestionBadge x={960} y={445} size={118} opacity={1} />
+
+      <PaintedLabel
+        x={S05_BLUE_CENTER}
+        y={S05_CHOICE_Y}
+        fontSize={54}
+        align="center"
+        color={FILM_COLORS.blue}
+      >
+        Property crimes
+      </PaintedLabel>
+      <PaintedLabel x={960} y={S05_CHOICE_Y} fontSize={54} align="center">
+        Both
+      </PaintedLabel>
+      <PaintedLabel
+        x={S05_RED_CENTER}
+        y={S05_CHOICE_Y}
+        fontSize={54}
+        align="center"
+        color={FILM_COLORS.red}
+      >
+        Violence
+      </PaintedLabel>
+
+      <CountdownRing durationSec={5} color="#231F1A" trackColor="rgba(35, 31, 26, 0.22)" />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07: HERO SHOT — 18 red files vs 12 red files + 6 empty pale outlines.
+// While files are still being dealt the counter shows the plain number;
+// "About" fades in when the last one lies.
+// Then property part: two identical closed piles of blue files under
+// "Without the program" and "With the program"; soft mist hides the lower
+// edges of the second, with "?" beside it. "No clear change".
+// ---------------------------------------------------------------------------
+const GRID_COLS = 6;
+const FILE_W = 128;
+const FILE_H = Math.round(FILE_W * (284 / 228)); // 159
+const GAP_X = 12;
+const GAP_Y = 14;
+const LEFT_GRID_X = 90;
+const RIGHT_GRID_X = 1002;
+const GRID_W = GRID_COLS * (FILE_W + GAP_X) - GAP_X; // 828
+const GRID_Y = 326;
+
+const gridCell = (baseX: number, index: number) => {
+  const col = index % GRID_COLS;
+  const row = Math.floor(index / GRID_COLS);
+  return {
+    x: baseX + col * (FILE_W + GAP_X),
+    y: GRID_Y + row * (FILE_H + GAP_Y),
+  };
+};
+
+// Shared closed blue pile layout for s07 property part, s08 first part, and s10
+const BLUE_PILE_W = 320;
+const BLUE_PILE_DEPTH = 84;
+const BLUE_PILE_TOP = 286;
+const BLUE_PILE_LEFT_CX = 520;
+const BLUE_PILE_RIGHT_CX = 1400;
+const BLUE_MIST_X = BLUE_PILE_RIGHT_CX - 252;
+const BLUE_MIST_Y = 596;
+const BLUE_MIST_W = 504;
+const BLUE_MIST_H = 224;
+const BLUE_Q_X = 1656;
+const BLUE_Q_Y = 668;
+const BLUE_Q_SIZE = 104;
+
+const s07: React.FC = () => {
+  const { frame, sec, at, mediaSrc } = useScene();
+  const deskSrc = mediaSrc("desk.jpg")!;
+  const redSrc = mediaSrc("file_red.png")!;
+  const blueSrc = mediaSrc("file_blue.png")!;
+
+  const fHundred = at("hundred young people"); // ~67
+  const fProp = at("Arrests for property");    // ~343
+  const fNoClear = at("no clear change");      // ~394
+
+  const redLabelsFade = fadeOut(frame, fProp - 6, 8);
+  const redExitP = easeInOutCubic(progress(frame, fProp, 18));
+  const showRedLayer = redExitP < 0.995;
+
+  // Left 18 red files: dealt one by one every 6 frames (55..157 -> last lies at frame 157!)
+  const leftStartF = fHundred - 12; // ~55
+  const leftLastF = leftStartF + 17 * 6;
+  const leftFiles = Array.from({ length: 18 }, (_, i) => i).filter(
+    (i) => frame >= leftStartF + i * 6
+  );
+  const leftAboutOp = fadeIn(frame, leftLastF, 10);
+
+  // Right 12 red files: dealt one by one every 4 frames (204..248 -> last lies at frame 248!)
+  const rightStartF = 204;
+  const rightLastF = rightStartF + 11 * 4;
+  const rightFiles = Array.from({ length: 12 }, (_, i) => i).filter(
+    (i) => frame >= rightStartF + i * 4
+  );
+  const rightAboutOp = fadeIn(frame, rightLastF, 10);
+
+  // Right 6 pale outlines (row 3, slots 12..17): 254..269 -> last outline lies at frame 269!
+  const outlineStartF = 254;
+  const outlineLastF = outlineStartF + 5 * 3;
+  const outlineSlots = Array.from({ length: 6 }, (_, i) => i).filter(
+    (i) => frame >= outlineStartF + i * 3
+  );
+  const fewerAboutOp = fadeIn(frame, outlineLastF, 10);
+
+  // Sanity assertions required by TASK.md
+  if (leftFiles.length < 0 || leftFiles.length > 18) {
+    throw new Error(`Invalid without count: ${leftFiles.length}`);
+  }
+  if (rightFiles.length < 0 || rightFiles.length > 12) {
+    throw new Error(`Invalid with count: ${rightFiles.length}`);
+  }
+  if (outlineSlots.length < 0 || outlineSlots.length > 6) {
+    throw new Error(`Invalid fewer count: ${outlineSlots.length}`);
+  }
+
+  // Blue property-crimes phase fades in cleanly after fProp
+  const blueEnterP = easeOutCubic(progress(frame, fProp + 8, 22));
+  const mistP = easeInOutCubic(progress(frame, fProp + 22, 22));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#C8A16E", overflow: "hidden" }}>
+      <PlateBg src={deskSrc} />
+
+      {/* Brief fade-out of s06_hold closing badge right at start */}
+      {frame < 16 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: fadeOut(frame, 0, 14) }}>
+          <QuestionBadge x={960} y={445} size={118} opacity={1} />
+        </div>
+      ) : null}
+
+      {/* ---- PHASE 1: Arrests for violence (HERO SHOT: 18 vs 12 + 6 empty outlines) ---- */}
+      {showRedLayer ? (
+        <>
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: redLabelsFade,
+              pointerEvents: "none",
+            }}
+          >
+            <PaintedLabel
+              x={960}
+              y={58}
+              align="center"
+              color={FILM_COLORS.red}
+              opacity={fadeIn(frame, 0, 10)}
+            >
+              Arrests for violence
+            </PaintedLabel>
+
+            <PaintedLabel
+              x={LEFT_GRID_X + GRID_W / 2 + 12}
+              y={144}
+              align="center"
+              opacity={fadeIn(frame, 18, 12)}
+            >
+              Without the program
+            </PaintedLabel>
+            {leftFiles.length > 0 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: LEFT_GRID_X + GRID_W / 2,
+                  top: 230,
+                  transform: "translateX(-50%)",
+                  fontFamily: LABEL_FONT,
+                  fontSize: 48,
+                  fontWeight: 800,
+                  color: FILM_COLORS.red,
+                  backgroundColor: FILM_COLORS.parchment,
+                  padding: "6px 22px",
+                  borderRadius: 14,
+                  whiteSpace: "nowrap",
+                  opacity: fadeIn(frame, leftStartF, 6),
+                  zIndex: 900,
+                }}
+              >
+                {leftAboutOp > 0.01 ? (
+                  <span style={{ opacity: leftAboutOp }}>About </span>
+                ) : null}
+                <span data-counter="without">{leftFiles.length}</span>
+              </div>
+            ) : null}
+
+            <PaintedLabel
+              x={RIGHT_GRID_X + GRID_W / 2}
+              y={144}
+              align="center"
+              opacity={fadeIn(frame, 18, 12)}
+            >
+              With the program
+            </PaintedLabel>
+            {rightFiles.length > 0 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: RIGHT_GRID_X + GRID_W / 2,
+                  top: 230,
+                  transform: "translateX(-50%)",
+                  fontFamily: LABEL_FONT,
+                  fontSize: 48,
+                  fontWeight: 800,
+                  color: FILM_COLORS.red,
+                  backgroundColor: FILM_COLORS.parchment,
+                  padding: "6px 22px",
+                  borderRadius: 14,
+                  whiteSpace: "nowrap",
+                  opacity: fadeIn(frame, rightStartF, 6),
+                  zIndex: 900,
+                }}
+              >
+                {rightAboutOp > 0.01 ? (
+                  <span style={{ opacity: rightAboutOp }}>About </span>
+                ) : null}
+                <span data-counter="with">{rightFiles.length}</span>
+              </div>
+            ) : null}
+
+            {outlineSlots.length > 0 ? (
+              <div
+                data-safe-check="true"
+                style={{
+                  position: "absolute",
+                  left: RIGHT_GRID_X + GRID_W / 2,
+                  top: 848,
+                  transform: "translateX(-50%)",
+                  fontFamily: LABEL_FONT,
+                  fontSize: 46,
+                  fontWeight: 800,
+                  color: FILM_COLORS.ink,
+                  backgroundColor: FILM_COLORS.parchment,
+                  padding: "8px 24px",
+                  borderRadius: 14,
+                  whiteSpace: "nowrap",
+                  opacity: fadeIn(frame, outlineStartF, 8),
+                  zIndex: 900,
+                }}
+              >
+                {fewerAboutOp > 0.01 ? (
+                  <span style={{ opacity: fewerAboutOp }}>About </span>
+                ) : null}
+                <span data-counter="fewer">{outlineSlots.length}</span>
+                <span> fewer</span>
+              </div>
+            ) : null}
+
+            <PaintedLabel
+              x={96}
+              y={936}
+              fontSize={38}
+              opacity={fadeIn(frame, 42, 12)}
+              fixedNumber="rate denominator from the study, not drawn objects"
+            >
+              Estimated arrests per 100 participants
+            </PaintedLabel>
+          </div>
+
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              opacity: 1 - redExitP,
+              pointerEvents: "none",
+            }}
+          >
+            {/* Left 6x3 grid: 18 red files */}
+            {leftFiles.map((i) => {
+              const target = gridCell(LEFT_GRID_X, i);
+              const dropP = easeOutCubic(progress(frame, leftStartF + i * 6, 10));
+              return (
+                <FileSprite
+                  key={`wl-${i}`}
+                  src={redSrc}
+                  x={lerp(target.x - 14, target.x, dropP)}
+                  y={lerp(target.y - 24, target.y, dropP)}
+                  w={FILE_W}
+                  rotateDeg={((i * 7) % 5) - 2}
+                  counted="without"
+                  zIndex={200 + i}
+                />
+              );
+            })}
+
+            {/* Right 6x2 grid: 12 red files */}
+            {rightFiles.map((i) => {
+              const target = gridCell(RIGHT_GRID_X, i);
+              const dropP = easeOutCubic(progress(frame, rightStartF + i * 4, 10));
+              return (
+                <FileSprite
+                  key={`wr-${i}`}
+                  src={redSrc}
+                  x={lerp(target.x - 14, target.x, dropP)}
+                  y={lerp(target.y - 24, target.y, dropP)}
+                  w={FILE_W}
+                  rotateDeg={((i * 11) % 5) - 2}
+                  counted="with"
+                  zIndex={200 + i}
+                />
+              );
+            })}
+
+            {/* Right 3rd row: 6 pale dotted outlines showing the missing row */}
+            {outlineSlots.map((k) => {
+              const target = gridCell(RIGHT_GRID_X, 12 + k);
+              const appearP = easeOutCubic(progress(frame, outlineStartF + k * 3, 10));
+              return (
+                <FileOutlineSlot
+                  key={`miss-${k}`}
+                  x={target.x}
+                  y={target.y}
+                  w={FILE_W}
+                  color={FILM_COLORS.red}
+                  scale={lerp(0.88, 1, appearP)}
+                  counted="fewer"
+                  zIndex={180}
+                />
+              );
+            })}
+          </div>
+        </>
+      ) : null}
+
+      {/* ---- PHASE 2: Property crimes — two identical closed piles of blue files ---- */}
+      {blueEnterP > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: blueEnterP,
+          }}
+        >
+          <PaintedLabel x={960} y={76} align="center" color={FILM_COLORS.blue}>
+            Property crimes
+          </PaintedLabel>
+
+          <PaintedLabel x={BLUE_PILE_LEFT_CX} y={192} align="center">
+            Without the program
+          </PaintedLabel>
+          <PaintedLabel x={BLUE_PILE_RIGHT_CX} y={192} align="center">
+            With the program
+          </PaintedLabel>
+
+          <ClosedBluePile
+            blueSrc={blueSrc}
+            cx={BLUE_PILE_LEFT_CX}
+            top={BLUE_PILE_TOP}
+            w={BLUE_PILE_W}
+            stackDepth={BLUE_PILE_DEPTH}
+            zIndex={210}
+            seed={7}
+          />
+
+          <ClosedBluePile
+            blueSrc={blueSrc}
+            cx={BLUE_PILE_RIGHT_CX}
+            top={BLUE_PILE_TOP}
+            w={BLUE_PILE_W}
+            stackDepth={BLUE_PILE_DEPTH}
+            zIndex={210}
+            seed={7}
+          />
+
+          <SoftMist
+            x={BLUE_MIST_X}
+            y={BLUE_MIST_Y}
+            w={BLUE_MIST_W}
+            h={BLUE_MIST_H}
+            opacity={mistP}
+            sec={sec}
+            seed={7}
+          />
+          <QuestionBadge
+            x={BLUE_Q_X}
+            y={BLUE_Q_Y}
+            size={BLUE_Q_SIZE}
+            opacity={mistP}
+            color={FILM_COLORS.blue}
+          />
+
+          <PaintedLabel
+            x={BLUE_PILE_RIGHT_CX}
+            y={810}
+            align="center"
+            color={FILM_COLORS.blue}
+            opacity={fadeIn(frame, fNoClear, 12)}
+          >
+            No clear change
+          </PaintedLabel>
+        </div>
+      ) : null}
+
+      {/* "First year" stays cleanly bottom-right across both phases */}
+      <PaintedLabel
+        x={1824}
+        y={936}
+        align="right"
+        fontSize={38}
+        opacity={fadeIn(frame, 42, 12)}
+      >
+        First year
+      </PaintedLabel>
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08: desk.jpg — left "Strain predicts" (closed pile with smaller dashed
+// outline), right "What happened" (identical closed pile, mist over lower
+// edges + "?" beside, "No clear change").
+// On "prediction missed" the left pile sinks into the smaller outline; on
+// "didn't clearly fall" the missed-prediction outer gap fills soft gray.
+// On "In records from whole states" cross to path.jpg close on the shops:
+// "Whole states", doors light up one by one ("More people at work"), closed
+// pile of blue burglary files at left gets lower ("Fewer burglaries").
+// ---------------------------------------------------------------------------
+// Shop door coordinates verified on shops_grid.png (path.jpg)
+const SHOP_DOORS = [
+  { x: 1006, y: 204, w: 34, h: 52 }, // blue-awning shop door
+  { x: 1102, y: 194, w: 34, h: 56 }, // tan/yellow-awning shop door
+  { x: 1226, y: 170, w: 36, h: 66 }, // tall center-right shop door
+  { x: 1354, y: 170, w: 42, h: 72 }, // red-striped awning shop door
+];
+
+const s08: React.FC = () => {
+  const { frame, sec, at, mediaSrc, durationInFrames } = useScene();
+  const deskSrc = mediaSrc("desk.jpg")!;
+  const pathSrc = mediaSrc("path.jpg")!;
+  const blueSrc = mediaSrc("file_blue.png")!;
+
+  const fMissed = at("prediction missed");    // ~29
+  const fPaid = at("the job paid");           // ~77
+  const fDidnt = at("didn't clearly fall");   // ~152
+  const fStates = at("whole states");         // ~293
+  const fBurg = at("burglary tended to fall"); // ~328
+
+  // Both sides clearly visible from start / "the job paid"
+  const deskFadeIn = easeOutCubic(progress(frame, 0, 18));
+  // Left pile outline appears and edges sink smoothly into smaller outline
+  const leftOutlineP = easeOutCubic(progress(frame, 6, 14));
+  const leftSinkP = easeInOutCubic(progress(frame, Math.max(12, fMissed - 10), 34));
+  // On "didn't clearly fall", soft gray fills the missed-prediction outer gap at left
+  const grayFillP = easeInOutCubic(progress(frame, fDidnt - 6, 28));
+
+  // Cross to path.jpg close on the shops on "In records from whole states"
+  const shopCross = easeInOutCubic(progress(frame, fStates - 18, 24));
+  const shopCamP = easeInOutCubic(progress(frame, fStates - 18, durationInFrames - (fStates - 18)));
+  const shopScale = lerp(1.65, 1.92, shopCamP);
+  const shopFocusX = lerp(1140, 1215, shopCamP);
+  const shopFocusY = lerp(252, 232, shopCamP);
+
+  // Closed blue burglary pile at left gets lower smoothly on "burglary tended to fall"
+  const burgLowerP = easeInOutCubic(progress(frame, fBurg, 42));
+
+  const deskLabelsOut = 1 - shopCross;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#C8A16E", overflow: "hidden" }}>
+      {/* ---- DESK COMPARISON: Strain predicts vs What happened ---- */}
+      <div style={{ position: "absolute", inset: 0, opacity: 1 - shopCross }}>
+        <PlateBg src={deskSrc} />
+
+        {/* Left: Strain predicts (closed pile with smaller dashed outline; gray tint on missed prediction) */}
+        <PaintedLabel
+          x={BLUE_PILE_LEFT_CX}
+          y={176}
+          align="center"
+          opacity={deskFadeIn * deskLabelsOut}
+        >
+          Strain predicts
+        </PaintedLabel>
+
+        <ClosedBluePile
+          blueSrc={blueSrc}
+          cx={BLUE_PILE_LEFT_CX}
+          top={BLUE_PILE_TOP}
+          w={BLUE_PILE_W}
+          stackDepth={BLUE_PILE_DEPTH}
+          sinkProgress={leftSinkP}
+          outlineOpacity={leftOutlineP}
+          grayFill={grayFillP}
+          targetScale={0.78}
+          targetDepthRatio={0.42}
+          zIndex={210}
+          seed={8}
+        />
+
+        <PaintedLabel
+          x={BLUE_PILE_LEFT_CX}
+          y={810}
+          align="center"
+          color={FILM_COLORS.blue}
+          opacity={fadeIn(frame, Math.max(0, fPaid - 10), 12) * deskLabelsOut}
+        >
+          Fewer property crime arrests
+        </PaintedLabel>
+
+        {/* Right: What happened (identical closed pile + mist over lower edges & "?" beside) */}
+        <PaintedLabel
+          x={BLUE_PILE_RIGHT_CX}
+          y={176}
+          align="center"
+          opacity={deskFadeIn * deskLabelsOut}
+        >
+          What happened
+        </PaintedLabel>
+
+        <ClosedBluePile
+          blueSrc={blueSrc}
+          cx={BLUE_PILE_RIGHT_CX}
+          top={BLUE_PILE_TOP}
+          w={BLUE_PILE_W}
+          stackDepth={BLUE_PILE_DEPTH}
+          zIndex={210}
+          seed={8}
+        />
+
+        <SoftMist
+          x={BLUE_MIST_X}
+          y={BLUE_MIST_Y}
+          w={BLUE_MIST_W}
+          h={BLUE_MIST_H}
+          opacity={deskFadeIn}
+          sec={sec}
+          seed={13}
+        />
+        <QuestionBadge
+          x={BLUE_Q_X}
+          y={BLUE_Q_Y}
+          size={BLUE_Q_SIZE}
+          opacity={deskFadeIn}
+          color={FILM_COLORS.blue}
+        />
+
+        <PaintedLabel
+          x={BLUE_PILE_RIGHT_CX}
+          y={810}
+          align="center"
+          color={FILM_COLORS.blue}
+          opacity={fadeIn(frame, Math.max(0, fPaid - 4), 12) * deskLabelsOut}
+        >
+          No clear change
+        </PaintedLabel>
+      </div>
+
+      {/* ---- STREET OF SHOPS: Whole states, doors light up, blue burglary pile drops by 2 ---- */}
+      {shopCross > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: shopCross,
+            overflow: "hidden",
+          }}
+        >
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              width: 1920,
+              height: 1080,
+              transformOrigin: "0 0",
+              transform: cameraTransform(shopFocusX, shopFocusY, shopScale),
+            }}
+          >
+            <PlateBg src={pathSrc} />
+
+            {/* Shop doors light up warmly one after another */}
+            {SHOP_DOORS.map((door, idx) => {
+              const glow = easeOutCubic(progress(frame, fStates + 2 + idx * 14, 18));
+              if (glow <= 0.01) return null;
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    position: "absolute",
+                    left: door.x - 10,
+                    top: door.y - 8,
+                    width: door.w + 20,
+                    height: door.h + 16,
+                    borderRadius: 10,
+                    background:
+                      "radial-gradient(ellipse at center, rgba(255, 228, 132, 0.92) 0%, rgba(255, 200, 88, 0.56) 58%, rgba(255, 198, 88, 0) 100%)",
+                    opacity: glow,
+                    mixBlendMode: "screen",
+                    pointerEvents: "none",
+                    zIndex: 420,
+                  }}
+                />
+              );
+            })}
+          </div>
+
+          {/* Labels outside camera transform */}
+          <PaintedLabel
+            x={112}
+            y={74}
+            opacity={fadeIn(frame, fStates - 4, 12)}
+          >
+            Whole states
+          </PaintedLabel>
+
+          <PaintedLabel
+            x={1780}
+            y={128}
+            align="right"
+            opacity={fadeIn(frame, fStates + 16, 12)}
+          >
+            More people at work
+          </PaintedLabel>
+
+          {/* Closed pile of blue burglary files at the left; gets lower ("Fewer burglaries") */}
+          <ClosedBluePile
+            blueSrc={blueSrc}
+            cx={232}
+            top={588}
+            w={200}
+            stackDepth={74}
+            sinkProgress={burgLowerP}
+            outlineOpacity={0}
+            showOuterGhost={false}
+            targetScale={0.95}
+            targetDepthRatio={0.34}
+            zIndex={700}
+            seed={11}
+          />
+
+          <PaintedLabel
+            x={382}
+            y={782}
+            color={FILM_COLORS.blue}
+            opacity={fadeIn(frame, fBurg, 12)}
+          >
+            Fewer burglaries
+          </PaintedLabel>
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09: ZERO cutouts!
+// - "who you spend the day with": garden_team.jpg slow pan across the four,
+//   "The company you keep"
+// - "a mentor": garden.jpg close, "A mentor"
+// - "lessons on handling conflict": lesson_talk.jpg, "Lessons on handling conflict"
+// - "can't say which": three pictures side by side as three EQUAL cards,
+//   each with its own label and a "?" after it
+// - "By the second year": desk.jpg, two closed piles of red files that look
+//   the same, "Year two", "Arrests for violence", "Without the program",
+//   "With the program", mist drifting over top of the second pile, "No longer clear"
+// ---------------------------------------------------------------------------
+const CARD_W = 548;
+const CARD_H = Math.round(CARD_W * (9 / 16)); // 308
+const CARD_GAP = 42;
+const CARD_Y = 290;
+const CARD_XS = [96, 96 + CARD_W + CARD_GAP, 96 + 2 * (CARD_W + CARD_GAP)]; // 96, 686, 1276
+
+const s09: React.FC = () => {
+  const { frame, sec, at, mediaSrc, durationInFrames } = useScene();
+  const teamSrc = mediaSrc("garden_team.jpg")!;
+  const gardenSrc = mediaSrc("garden.jpg")!;
+  const lessonSrc = mediaSrc("lesson_talk.jpg")!;
+  const deskSrc = mediaSrc("desk.jpg")!;
+  const redSrc = mediaSrc("file_red.png")!;
+
+  const fCompany = at("who you spend the day");          // ~97
+  const fMentor = at("a mentor");                        // ~184
+  const fConflict = at("lessons on handling conflict");  // ~304
+  const fCantSay = at("can't say which");                // ~393
+  const fYear2 = at("second year");                      // ~472
+  const fNoLonger = at("no longer clear");               // ~555
+
+  // Phase windows
+  const pMentor = easeInOutCubic(progress(frame, fMentor - 18, 22));
+  const pLesson = easeInOutCubic(progress(frame, fConflict - 52, 22));
+  const pCards = easeInOutCubic(progress(frame, fCantSay - 12, 14));
+  const pDesk = easeInOutCubic(progress(frame, fYear2 - 14, 22));
+
+  // Slow pan across the four in garden_team.jpg
+  const teamPanP = easeInOutCubic(progress(frame, 0, Math.max(1, fMentor)));
+  const teamFocusX = lerp(740, 1180, teamPanP);
+
+  // Close crop on the girl & her mentor in garden.jpg
+  const mentorZoomP = easeInOutCubic(progress(frame, fMentor - 18, Math.max(1, fConflict - fMentor)));
+  const mentorScale = lerp(1.24, 1.38, mentorZoomP);
+
+  // Slow gentle drift across lesson_talk.jpg
+  const lessonPanP = easeInOutCubic(progress(frame, fConflict - 52, Math.max(1, fCantSay - (fConflict - 52))));
+  const lessonFocusX = lerp(840, 1080, lessonPanP);
+
+  // Mist drifting over the top of the second red pile on Year two
+  const mist2P = easeInOutCubic(progress(frame, fNoLonger - 36, 32));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#E8DFCE", overflow: "hidden" }}>
+      {/* 1) garden_team.jpg: "The company you keep" */}
+      {pMentor < 0.995 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - pMentor, overflow: "hidden" }}>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              width: 1920,
+              height: 1080,
+              transformOrigin: "0 0",
+              transform: cameraTransform(teamFocusX, 540, 1.24),
+            }}
+          >
+            <PlateBg src={teamSrc} />
+          </div>
+          <PaintedLabel
+            x={112}
+            y={74}
+            opacity={fadeIn(frame, fCompany - 12, 12) * (1 - pMentor)}
+          >
+            The company you keep
+          </PaintedLabel>
+        </div>
+      ) : null}
+
+      {/* 2) garden.jpg close: "A mentor" */}
+      {pMentor > 0.005 && pLesson < 0.995 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: pMentor * (1 - pLesson),
+            overflow: "hidden",
+          }}
+        >
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              width: 1920,
+              height: 1080,
+              transformOrigin: "0 0",
+              transform: cameraTransform(950, 480, mentorScale),
+            }}
+          >
+            <PlateBg src={gardenSrc} />
+          </div>
+          <PaintedLabel
+            x={112}
+            y={74}
+            opacity={fadeIn(frame, fMentor - 4, 12) * (1 - pLesson)}
+          >
+            A mentor
+          </PaintedLabel>
+        </div>
+      ) : null}
+
+      {/* 3) lesson_talk.jpg: "Lessons on handling conflict" */}
+      {pLesson > 0.005 && pCards < 0.995 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: pLesson * (1 - pCards),
+            overflow: "hidden",
+          }}
+        >
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              width: 1920,
+              height: 1080,
+              transformOrigin: "0 0",
+              transform: cameraTransform(lessonFocusX, 535, 1.18),
+            }}
+          >
+            <PlateBg src={lessonSrc} />
+          </div>
+          <PaintedLabel
+            x={112}
+            y={74}
+            opacity={fadeIn(frame, fConflict - 26, 12) * (1 - pCards)}
+          >
+            Lessons on handling conflict
+          </PaintedLabel>
+        </div>
+      ) : null}
+
+      {/* 4) Three equal cards side by side, each with its own label and a "?" after it */}
+      {pCards > 0.005 && pDesk < 0.995 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: pCards * (1 - pDesk),
+            backgroundColor: "#EFE8DA",
+          }}
+        >
+          <PlateBg src={deskSrc} />
+          {[
+            { src: teamSrc, label: "The company you keep", qDelay: 0 },
+            { src: gardenSrc, label: "A mentor", qDelay: 6 },
+            { src: lessonSrc, label: "Lessons on handling conflict", qDelay: 12 },
+          ].map((card, i) => {
+            const cx = CARD_XS[i];
+            const cardCenter = cx + CARD_W / 2;
+            const qOp = fadeIn(frame, fCantSay + card.qDelay, 10);
+            const isLong = card.label.length > 16;
+            return (
+              <React.Fragment key={card.label}>
+                <div
+                  style={{
+                    position: "absolute",
+                    left: cx,
+                    top: CARD_Y,
+                    width: CARD_W,
+                    height: CARD_H,
+                    borderRadius: 16,
+                    overflow: "hidden",
+                    boxShadow: "0 8px 22px rgba(35, 31, 26, 0.18)",
+                    border: "3px solid rgba(255, 252, 244, 0.9)",
+                    boxSizing: "border-box",
+                  }}
+                >
+                  <Img
+                    src={card.src}
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                </div>
+                <LabelWithQuestion
+                  x={cardCenter}
+                  y={CARD_Y + CARD_H + 34}
+                  align="center"
+                  fontSize={isLong ? 38 : 42}
+                  nowrap={card.label.length <= 22}
+                  maxWidth={460}
+                  opacity={1}
+                  questionOpacity={qOp}
+                >
+                  {card.label}
+                </LabelWithQuestion>
+              </React.Fragment>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* 5) Year two: desk.jpg, two closed piles of red files that look the same, mist over top of second */}
+      {pDesk > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: pDesk }}>
+          <PlateBg src={deskSrc} />
+
+          <PaintedLabel x={960} y={76} align="center" color={FILM_COLORS.red}>
+            Arrests for violence
+          </PaintedLabel>
+
+          <PaintedLabel x={600} y={208} align="center">
+            Without the program
+          </PaintedLabel>
+          <PaintedLabel x={1310} y={208} align="center">
+            With the program
+          </PaintedLabel>
+
+          {/* Left closed pile of red files */}
+          {[0, 1, 2, 3, 4].map((j) => (
+            <FileSprite
+              key={`y2l-${j}`}
+              src={redSrc}
+              x={476 + (j - 2) * 8}
+              y={356 - j * 14}
+              w={248}
+              rotateDeg={-7 + j * 3.5}
+              zIndex={200 + j}
+            />
+          ))}
+
+          {/* Right closed pile of red files (looks the same) */}
+          {[0, 1, 2, 3, 4].map((j) => (
+            <FileSprite
+              key={`y2r-${j}`}
+              src={redSrc}
+              x={1186 + (j - 2) * 8}
+              y={356 - j * 14}
+              w={248}
+              rotateDeg={6 - j * 3.2}
+              zIndex={200 + j}
+            />
+          ))}
+
+          {/* Soft mist drifting over the top of the second pile (clear of header label) */}
+          <SoftMist
+            x={1088}
+            y={272}
+            w={444}
+            h={238}
+            opacity={mist2P}
+            sec={sec}
+            seed={19}
+          />
+          <QuestionBadge
+            x={1310}
+            y={390}
+            size={112}
+            opacity={mist2P}
+            color={FILM_COLORS.red}
+          />
+
+          <PaintedLabel
+            x={1310}
+            y={732}
+            align="center"
+            color={FILM_COLORS.red}
+            opacity={fadeIn(frame, fNoLonger, 12)}
+          >
+            No longer clear
+          </PaintedLabel>
+
+          <PaintedLabel
+            x={1824}
+            y={936}
+            align="right"
+            fontSize={38}
+            opacity={fadeIn(frame, fYear2 - 4, 12)}
+          >
+            Year two
+          </PaintedLabel>
+
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `rgba(255, 240, 205, ${lerp(0, 0.08, progress(frame, fNoLonger, durationInFrames - fNoLonger))})`,
+              pointerEvents: "none",
+            }}
+          />
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10: desk.jpg — NO cream cover!
+// Left place ("Strain predicts", closed pile with smaller dashed outline) is
+// there from the start; on "it could turn out wrong", right place ("What
+// happened", closed pile, mist over lower edges, "?", "No clear change") fades
+// in complete, and both stay readable to the end of "go and look".
+// On "They ask what it predicts", the predicted empty gap extends across the
+// wood desk toward the real pile; on "go and look", a painted ink arrow and
+// crisp outline compare that projected drop against the real folder still there.
+// ---------------------------------------------------------------------------
+const S10_BAND_X1 = BLUE_PILE_LEFT_CX + Math.round(BLUE_PILE_W / 2 - BLUE_PILE_W * (7 / 226)); // ~670
+const S10_BAND_X2 = BLUE_PILE_RIGHT_CX - Math.round(BLUE_PILE_W / 2 - BLUE_PILE_W * (6 / 226)); // ~1248
+const S10_BAND_Y1 = BLUE_PILE_TOP + 4; // 290 (top of full pile footprint)
+const S10_FULL_H = Math.round(BLUE_PILE_W * (286 / 226)); // 405
+const S10_BASE_Y = BLUE_PILE_TOP + S10_FULL_H + BLUE_PILE_DEPTH; // 775
+const S10_BAND_Y2 = Math.round(S10_BASE_Y - BLUE_PILE_DEPTH * 0.42 - S10_FULL_H * 0.78 + 4); // ~428
+const S10_BAND_CY = Math.round((S10_BAND_Y1 + S10_BAND_Y2) / 2); // ~359
+
+const s10: React.FC = () => {
+  const { frame, sec, at, mediaSrc } = useScene();
+  const deskSrc = mediaSrc("desk.jpg")!;
+  const blueSrc = mediaSrc("file_blue.png")!;
+
+  const fSaid = at("said what should happen"); // ~116
+  const fCould = at("could turn out wrong");   // ~169
+  const fTest = at("test an explanation");     // ~255
+  const fAsk = at("They ask");                 // ~368
+  const fPredicts = at("what it predicts");    // ~380
+  const fGoLook = at("go and look");           // ~422
+
+  // Left pile outline appears & pile sinks smoothly on "said what should happen"
+  const leftOutlineP = easeOutCubic(progress(frame, fSaid - 14, 14));
+  const leftSinkP = easeInOutCubic(progress(frame, fSaid - 8, 38));
+
+  // Right place fades in COMPLETE on "it could turn out wrong"
+  const rightInP = easeInOutCubic(progress(frame, fCould - 3, 24));
+
+  // Missed-prediction gray tint settles gently on left gap during "test an explanation"
+  const grayFillP = easeInOutCubic(progress(frame, fTest, 38));
+
+  // On "They ask what it predicts", extend the predicted gap band across the desk to compare
+  const bandSweepP = easeInOutCubic(progress(frame, Math.max(fTest + 42, fAsk - 14), 46));
+  const bandCurW = (S10_BAND_X2 - S10_BAND_X1) * bandSweepP;
+
+  // On "go and look", draw a bold painted arrow across the band and frame the top slice still on the right pile
+  const arrowP = easeInOutCubic(progress(frame, fGoLook - 14, 24));
+  const rightSliceP = easeOutCubic(progress(frame, fGoLook - 4, 20));
+  const arrowStartX = S10_BAND_X1 + 28;
+  const arrowEndX = S10_BAND_X2 - 22;
+  const arrowHeadX = lerp(arrowStartX, arrowEndX, arrowP);
+
+  // Subtle warm light focus shifts smoothly from left ("what it predicts") to right ("go and look")
+  const leftGlow =
+    easeOutCubic(progress(frame, fPredicts - 10, 18)) *
+    (1 - easeInOutCubic(progress(frame, fGoLook - 12, 22)));
+  const rightGlow = easeOutCubic(progress(frame, fGoLook - 12, 22));
+
+  // Gentle ambient desk lamp warmth gliding slowly so frame stays softly alive while 100% readable
+  const lampShift = easeInOutCubic(progress(frame, 0, fGoLook + 20));
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#C8A16E", overflow: "hidden" }}>
+      <PlateBg src={deskSrc} />
+
+      {/* Subtle warm lamp pool gliding gently across the desk */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: `radial-gradient(ellipse 64% 58% at ${lerp(28, 70, lampShift)}% ${lerp(42, 48, lampShift)}%, rgba(255, 240, 200, 0.22) 0%, rgba(255, 240, 200, 0) 70%)`,
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Soft warm spotlight behind left pile on "ask what it predicts" */}
+      {leftGlow > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: BLUE_PILE_LEFT_CX - 340,
+            top: 210,
+            width: 680,
+            height: 610,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(ellipse at center, rgba(255, 238, 185, 0.36) 0%, rgba(255, 238, 185, 0) 72%)",
+            opacity: leftGlow,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Soft warm spotlight behind right pile on "go and look" */}
+      {rightGlow > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: BLUE_PILE_RIGHT_CX - 340,
+            top: 210,
+            width: 680,
+            height: 610,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(ellipse at center, rgba(255, 238, 185, 0.38) 0%, rgba(255, 238, 185, 0) 72%)",
+            opacity: rightGlow,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Projected prediction gap band & dashed guides extending left -> right across the open desk */}
+      {bandSweepP > 0.005 ? (
+        <svg
+          width={1920}
+          height={1080}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 205 }}
+        >
+          {/* Soft gray watercolor comparison band extending from left missed-prediction gap */}
+          <rect
+            x={S10_BAND_X1}
+            y={S10_BAND_Y1}
+            width={bandCurW}
+            height={S10_BAND_Y2 - S10_BAND_Y1}
+            fill="rgba(104, 114, 122, 0.44)"
+          />
+          {/* Top and bottom dashed reference lines projecting the predicted drop height */}
+          <line
+            x1={S10_BAND_X1}
+            y1={S10_BAND_Y1}
+            x2={S10_BAND_X1 + bandCurW}
+            y2={S10_BAND_Y1}
+            stroke="#3C454D"
+            strokeWidth={4}
+            strokeDasharray="14 10"
+            strokeOpacity={0.86}
+          />
+          <line
+            x1={S10_BAND_X1}
+            y1={S10_BAND_Y2}
+            x2={S10_BAND_X1 + bandCurW}
+            y2={S10_BAND_Y2}
+            stroke="#3C454D"
+            strokeWidth={4}
+            strokeDasharray="14 10"
+            strokeOpacity={0.86}
+          />
+          {/* Bold painted ink arrow sweeping left -> right on "go and look" */}
+          {arrowP > 0.01 ? (
+            <g opacity={clamp(arrowP * 2.5)}>
+              <line
+                x1={arrowStartX}
+                y1={S10_BAND_CY}
+                x2={Math.max(arrowStartX, arrowHeadX - 18)}
+                y2={S10_BAND_CY}
+                stroke={FILM_COLORS.ink}
+                strokeWidth={12}
+                strokeLinecap="round"
+                strokeOpacity={0.88}
+              />
+              <polygon
+                points={`${arrowHeadX},${S10_BAND_CY} ${arrowHeadX - 34},${S10_BAND_CY - 22} ${arrowHeadX - 34},${S10_BAND_CY + 22}`}
+                fill={FILM_COLORS.ink}
+                fillOpacity={0.92}
+              />
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
+      {/* Left place: present from frame 0 */}
+      <PaintedLabel x={BLUE_PILE_LEFT_CX} y={176} align="center" opacity={1}>
+        Strain predicts
+      </PaintedLabel>
+
+      <ClosedBluePile
+        blueSrc={blueSrc}
+        cx={BLUE_PILE_LEFT_CX}
+        top={BLUE_PILE_TOP}
+        w={BLUE_PILE_W}
+        stackDepth={BLUE_PILE_DEPTH}
+        sinkProgress={leftSinkP}
+        outlineOpacity={leftOutlineP}
+        grayFill={grayFillP}
+        targetScale={0.78}
+        targetDepthRatio={0.42}
+        zIndex={210}
+        seed={10}
+      />
+
+      <PaintedLabel
+        x={BLUE_PILE_LEFT_CX}
+        y={810}
+        align="center"
+        color={FILM_COLORS.blue}
+        opacity={1}
+      >
+        Fewer property crime arrests
+      </PaintedLabel>
+
+      {/* Right place: fades in complete on "it could turn out wrong", stays readable to end */}
+      {rightInP > 0.005 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: rightInP }}>
+          <PaintedLabel x={BLUE_PILE_RIGHT_CX} y={176} align="center">
+            What happened
+          </PaintedLabel>
+
+          <ClosedBluePile
+            blueSrc={blueSrc}
+            cx={BLUE_PILE_RIGHT_CX}
+            top={BLUE_PILE_TOP}
+            w={BLUE_PILE_W}
+            stackDepth={BLUE_PILE_DEPTH}
+            zIndex={210}
+            seed={10}
+          />
+
+          {/* Crisp ink outline framing the upper slice of the actual pile that stayed intact */}
+          {rightSliceP > 0.01 ? (
+            <svg
+              width={1920}
+              height={1080}
+              style={{
+                position: "absolute",
+                inset: 0,
+                pointerEvents: "none",
+                zIndex: 230,
+                opacity: rightSliceP,
+              }}
+            >
+              <rect
+                x={S10_BAND_X2 - 2}
+                y={S10_BAND_Y1 - 2}
+                width={BLUE_PILE_W - BLUE_PILE_W * (13 / 226) + 4}
+                height={S10_BAND_Y2 - S10_BAND_Y1 + 4}
+                rx={10}
+                fill="none"
+                stroke="#F4EFE3"
+                strokeWidth={11}
+                strokeOpacity={0.92}
+              />
+              <rect
+                x={S10_BAND_X2 - 2}
+                y={S10_BAND_Y1 - 2}
+                width={BLUE_PILE_W - BLUE_PILE_W * (13 / 226) + 4}
+                height={S10_BAND_Y2 - S10_BAND_Y1 + 4}
+                rx={10}
+                fill="none"
+                stroke={FILM_COLORS.blue}
+                strokeWidth={6}
+                strokeOpacity={0.96}
+              />
+            </svg>
+          ) : null}
+
+          <SoftMist
+            x={BLUE_MIST_X}
+            y={BLUE_MIST_Y}
+            w={BLUE_MIST_W}
+            h={BLUE_MIST_H}
+            opacity={1}
+            sec={sec}
+            seed={23}
+          />
+          <QuestionBadge
+            x={BLUE_Q_X}
+            y={BLUE_Q_Y}
+            size={BLUE_Q_SIZE}
+            opacity={1}
+            color={FILM_COLORS.blue}
+          />
+
+          <PaintedLabel
+            x={BLUE_PILE_RIGHT_CX}
+            y={810}
+            align="center"
+            color={FILM_COLORS.blue}
+          >
+            No clear change
+          </PaintedLabel>
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card: Shared BrandEnd
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

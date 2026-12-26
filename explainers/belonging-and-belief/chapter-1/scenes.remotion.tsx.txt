@@ -1,0 +1,2353 @@
+// ===== components.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  CHURCH_ROW,
+  DAY_TAG_PX,
+  DAYS,
+  FACTS,
+  H,
+  LABEL_FONT,
+  LABEL_PX,
+  PALETTE,
+  ROW,
+  SUN_INDEX,
+  THU_INDEX,
+  TUE_INDEX,
+  W,
+  clampCamera,
+  type CameraState,
+} from "./data";
+import { SvgImg } from "./svgimg";
+
+// ---- Full-screen painted plate under a clamped camera (scale >= 1.06, never shows plate edges) ----
+export const PlateBg: React.FC<{
+  src: string | null;
+  cam: CameraState;
+  opacity?: number;
+  blurPx?: number;
+  brightness?: number;
+  saturate?: number;
+  minScale?: number;
+}> = ({ src, cam, opacity = 1, blurPx = 0, brightness = 1, saturate = 1, minScale = 1.06 }) => {
+  if (!src) return null;
+  const c = clampCamera(cam, minScale);
+  const tx = W / 2 - c.cx * c.scale;
+  const ty = H / 2 - c.cy * c.scale;
+  const filters: string[] = [];
+  if (blurPx > 0) filters.push(`blur(${blurPx}px)`);
+  if (brightness !== 1) filters.push(`brightness(${brightness})`);
+  if (saturate !== 1) filters.push(`saturate(${saturate})`);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: W,
+          height: H,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${c.scale})`,
+          filter: filters.length > 0 ? filters.join(" ") : undefined,
+          maxWidth: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+// ---- Cream paper slip label (dark ink on warm cream paper, soft corners, subtle shadow) ----
+export type TagTone = "cream" | "gold" | "bright" | "ink";
+
+export const PaperTag: React.FC<{
+  text: string;
+  x: number; // left x (or center x if center=true)
+  y: number; // top y (or center y if center=true)
+  center?: boolean;
+  opacity?: number;
+  fontSize?: number;
+  tone?: TagTone;
+  fixedNumber?: string;
+  paddingX?: number;
+  paddingY?: number;
+  children?: React.ReactNode;
+}> = ({
+  text,
+  x,
+  y,
+  center = false,
+  opacity = 1,
+  fontSize = LABEL_PX,
+  tone = "cream",
+  fixedNumber,
+  paddingX = 24,
+  paddingY = 12,
+  children,
+}) => {
+  if (opacity <= 0.004) return null;
+  const bg =
+    tone === "gold"
+      ? PALETTE.gold
+      : tone === "bright"
+        ? PALETTE.lampWhiteSoft
+        : tone === "ink"
+          ? "rgba(32, 26, 22, 0.88)"
+          : PALETTE.paper;
+  const color = tone === "ink" ? PALETTE.ivory : PALETTE.ink;
+  const border =
+    tone === "gold"
+      ? `2px solid ${PALETTE.goldDeep}`
+      : tone === "bright"
+        ? `3px solid ${PALETTE.lampWhite}`
+        : tone === "ink"
+          ? "1.5px solid rgba(248, 242, 230, 0.25)"
+          : `1.5px solid ${PALETTE.paperEdge}`;
+  const shadow =
+    tone === "bright"
+      ? "0 4px 18px rgba(255, 250, 235, 0.45), 0 3px 10px rgba(0, 0, 0, 0.28)"
+      : tone === "gold"
+        ? "0 4px 18px rgba(232, 178, 67, 0.42), 0 3px 10px rgba(0, 0, 0, 0.30)"
+        : "0 4px 14px rgba(18, 13, 10, 0.32)";
+
+  return (
+    <div
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: center ? "translate(-50%, -50%)" : undefined,
+        opacity,
+        backgroundColor: bg,
+        color,
+        border,
+        borderRadius: 10,
+        padding: `${paddingY}px ${paddingX}px`,
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight: tone === "gold" || tone === "bright" ? 700 : 600,
+        lineHeight: 1.15,
+        letterSpacing: 0.2,
+        whiteSpace: "nowrap",
+        boxShadow: shadow,
+        pointerEvents: "none",
+      }}
+    >
+      {children ?? text}
+    </div>
+  );
+};
+
+// ---- Bare ink text directly on quiet paint (no box or smudge) ----
+export const QuietText: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  center?: boolean;
+  opacity?: number;
+  fontSize?: number;
+  color?: string;
+  weight?: number;
+  fixedNumber?: string;
+  shadow?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  center = false,
+  opacity = 1,
+  fontSize = LABEL_PX,
+  color = PALETTE.ink,
+  weight = 600,
+  fixedNumber,
+  shadow = false,
+}) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <div
+      data-fixed-number={fixedNumber}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: center ? "translate(-50%, -50%)" : undefined,
+        opacity,
+        color,
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight: weight,
+        lineHeight: 1.15,
+        letterSpacing: 0.2,
+        whiteSpace: "nowrap",
+        textShadow: shadow ? "0 2px 10px rgba(0,0,0,0.48)" : undefined,
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+// ---- Full-screen SVG overlay strictly outside camera transforms ----
+export const OverlaySvg: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <svg
+    width={W}
+    height={H}
+    viewBox={`0 0 ${W} ${H}`}
+    style={{
+      position: "absolute",
+      inset: 0,
+      pointerEvents: "none",
+      overflow: "visible",
+    }}
+  >
+    {children}
+  </svg>
+);
+
+// ---- Thin leader line + dot ----
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color?: string;
+  opacity?: number;
+  width?: number;
+}> = ({ x1, y1, x2, y2, color = PALETTE.paper, opacity = 1, width = 3 }) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <g opacity={opacity}>
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={width} strokeLinecap="round" />
+      <circle cx={x2} cy={y2} r={5.5} fill={color} />
+    </g>
+  );
+};
+
+// ---- Vintage 1890s brass oil/gas lamp glyph ----
+// state:
+//   "off"   = dark smoky unlit glass
+//   "white" = plain warm white flame (church open / Tuesday class meets)
+//   "gold"  = gold Thursday lamp (servant time off / church or class meeting Thursday)
+export const LampGlyph: React.FC<{
+  cx: number;
+  cy: number;
+  scale?: number;
+  state: "off" | "white" | "gold";
+  goldMix?: number; // 0..1 smooth blend from off/white into gold
+  litMix?: number; // 0..1 smooth blend from off into lit
+  ringOpacity?: number; // gold question ring (s03..s06_hold)
+  counted?: string;
+}> = ({ cx, cy, scale = 1, state, goldMix, litMix, ringOpacity = 0, counted }) => {
+  const isLit = state !== "off";
+  const lit = litMix ?? (isLit ? 1 : 0);
+  const gold = goldMix ?? (state === "gold" ? 1 : 0);
+
+  // Soft outer halo behind glass globe (no hard edge)
+  const haloColor = gold > 0.3 ? PALETTE.gold : PALETTE.lampWhite;
+  const globeFill =
+    gold > 0.5
+      ? PALETTE.goldLight
+      : lit > 0.5
+        ? PALETTE.lampWhiteSoft
+        : PALETTE.glassOff;
+  const globeStroke =
+    gold > 0.5
+      ? PALETTE.goldDeep
+      : lit > 0.5
+        ? "#C8B898"
+        : PALETTE.glassOffRim;
+  const globeStrokeWidth = lit > 0.5 ? 2.6 : 3.2;
+  const capFill = lit > 0.5 ? PALETTE.brass : PALETTE.brassOffCap;
+  const baseFill = lit > 0.5 ? PALETTE.brassDark : PALETTE.brassOffBase;
+
+  return (
+    <g
+      transform={`translate(${cx}, ${cy}) scale(${scale})`}
+      data-counted={counted}
+    >
+      {/* Question ring around Thursday's lamp (s03..s06_hold) */}
+      {ringOpacity > 0.004 && (
+        <circle
+          cx={0}
+          cy={0}
+          r={56}
+          fill="none"
+          stroke={PALETTE.gold}
+          strokeWidth={5.5}
+          opacity={ringOpacity}
+        />
+      )}
+
+      {/* Soft diffused glow when lit */}
+      {lit > 0.01 && (
+        <>
+          <circle
+            cx={0}
+            cy={-2}
+            r={58}
+            fill={haloColor}
+            opacity={lit * (0.14 + 0.14 * gold)}
+            style={{ filter: "blur(14px)" }}
+          />
+          <circle
+            cx={0}
+            cy={-2}
+            r={34}
+            fill={haloColor}
+            opacity={lit * (0.28 + 0.18 * gold)}
+            style={{ filter: "blur(6px)" }}
+          />
+        </>
+      )}
+
+      {/* Hanging rod / ring above cap */}
+      <circle cx={0} cy={-38} r={5} fill="none" stroke={capFill} strokeWidth={3} />
+      {/* Top brass chimney cap */}
+      <path
+        d="M -18 -24 Q 0 -36 18 -24 L 22 -18 L -22 -18 Z"
+        fill={capFill}
+        stroke={baseFill}
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+      {/* Glass globe */}
+      <ellipse
+        cx={0}
+        cy={-2}
+        rx={20}
+        ry={22}
+        fill={globeFill}
+        stroke={globeStroke}
+        strokeWidth={globeStrokeWidth}
+      />
+      {/* Unlit smoky glass shading & pale curved top-left highlight (no flame, no glow) */}
+      {lit < 0.99 && (
+        <g opacity={1 - lit}>
+          <ellipse
+            cx={0}
+            cy={-2}
+            rx={18.3}
+            ry={20.3}
+            fill={PALETTE.glassOff}
+          />
+          <path
+            d="M -10.5 -12.5 Q -14.5 -5 -10.5 3"
+            fill="none"
+            stroke="rgba(235, 228, 214, 0.58)"
+            strokeWidth={2.5}
+            strokeLinecap="round"
+          />
+        </g>
+      )}
+      {/* Inner golden or warm white flame when lit */}
+      {lit > 0.05 && (
+        <g opacity={lit}>
+          <path
+            d="M 0 -14 C 7 -4 8 6 0 11 C -8 6 -7 -4 0 -14 Z"
+            fill={gold > 0.35 ? PALETTE.gold : "#FFE9B8"}
+          />
+          <path
+            d="M 0 -6 C 3.5 -1 4 5 0 8 C -4 5 -3.5 -1 0 -6 Z"
+            fill={gold > 0.35 ? "#FFF5D6" : "#FFFFFF"}
+          />
+        </g>
+      )}
+      {/* Brass collar & base */}
+      <rect x={-14} y={17} width={28} height={8} rx={3} fill={capFill} stroke={baseFill} strokeWidth={2} />
+      <path
+        d="M -20 25 L 20 25 L 15 34 L -15 34 Z"
+        fill={baseFill}
+      />
+    </g>
+  );
+};
+
+// ---- Church front 7-lamp row (s03, s05, s06_hold, s07) ----
+export const ChurchLampRow: React.FC<{
+  rowOpacity: number;
+  litProgress: number[]; // 0..1 for each of 7 lamps
+  thuGoldMix: number; // 0..1 (turns Thursday lamp full gold in s07)
+  thuRingOpacity: number; // 0..1 gold ring in s03..s06_hold
+  tagOpacities: number[]; // 0..1 for each Mon..Sun day tag
+  thuTagGold?: boolean;
+}> = ({
+  rowOpacity,
+  litProgress,
+  thuGoldMix,
+  thuRingOpacity,
+  tagOpacities,
+  thuTagGold = false,
+}) => {
+  if (rowOpacity <= 0.004) return null;
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity: rowOpacity, pointerEvents: "none" }}>
+      {/* Soft feathered bottom dusk gradient strictly behind the 7-lamp row */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 740,
+          width: W,
+          height: H - 740,
+          background:
+            "linear-gradient(to bottom, rgba(16,14,18,0) 0%, rgba(16,14,18,0.62) 34%, rgba(16,14,18,0.82) 72%, rgba(16,14,18,0.88) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      <OverlaySvg>
+        {CHURCH_ROW.colCenters.map((cx, i) => {
+          const isThu = i === THU_INDEX;
+          const lit = litProgress[i] ?? 0;
+          const gMix = isThu ? thuGoldMix : 0;
+          const isExampleLit = FACTS.exampleWeekLit[i];
+          return (
+            <LampGlyph
+              key={i}
+              cx={cx}
+              cy={CHURCH_ROW.lampY}
+              scale={0.96}
+              state={gMix > 0.5 ? "gold" : lit > 0.05 ? "white" : "off"}
+              litMix={lit}
+              goldMix={gMix}
+              ringOpacity={isThu ? thuRingOpacity : 0}
+              counted={isExampleLit ? "example-lit" : "example-lit-rest"}
+            />
+          );
+        })}
+      </OverlaySvg>
+
+      {DAYS.map((day, i) => {
+        const isThu = i === THU_INDEX;
+        const op = tagOpacities[i] ?? 0;
+        return (
+          <PaperTag
+            key={day}
+            text={day}
+            x={CHURCH_ROW.colCenters[i]}
+            y={CHURCH_ROW.dayTagY}
+            center
+            opacity={op}
+            fontSize={DAY_TAG_PX}
+            paddingX={20}
+            paddingY={8}
+            tone={isThu && thuTagGold ? "gold" : "cream"}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+// ---- Single cropped door from door0.jpg or door1.jpg (inside SVG so zero duplicate window/woman) ----
+const CroppedDoor: React.FC<{
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  doorClosedSrc: string | null;
+  doorOpenSrc: string | null;
+  openMix?: number; // 0 = closed, 1 = open (fast 0.4 s cross-fade)
+  isSun?: boolean;
+}> = ({ id, x, y, w, h, doorClosedSrc, doorOpenSrc, openMix = 0, isSun = false }) => {
+  if (isSun) {
+    // Sunday: broken-line outline ONLY, exact shape of the door, nothing filled in
+    return (
+      <rect
+        x={x + 2}
+        y={y + 2}
+        width={w - 4}
+        height={h - 4}
+        rx={4}
+        fill="none"
+        stroke={PALETTE.paper}
+        strokeWidth={4}
+        strokeDasharray="14 10"
+        opacity={0.92}
+      />
+    );
+  }
+  if (!doorClosedSrc) return null;
+
+  // Scale full 1920x1080 plate so crop region (doorCropX..+W, doorCropY..+H) fills (x,y,w,h)
+  const sx = w / ROW.doorCropW;
+  const sy = h / ROW.doorCropH;
+  const imgX = x - ROW.doorCropX * sx;
+  const imgY = y - ROW.doorCropY * sy;
+  const imgW = W * sx;
+  const imgH = H * sy;
+
+  return (
+    <g>
+      <defs>
+        <clipPath id={id}>
+          <rect x={x} y={y} width={w} height={h} rx={4} />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${id})`}>
+        <SvgImg
+          href={doorClosedSrc}
+          x={imgX}
+          y={imgY}
+          width={imgW}
+          height={imgH}
+          preserveAspectRatio="none"
+        />
+        {openMix > 0.004 && doorOpenSrc && (
+          <g opacity={openMix}>
+            <SvgImg
+              href={doorOpenSrc}
+              x={imgX}
+              y={imgY}
+              width={imgW}
+              height={imgH}
+              preserveAspectRatio="none"
+            />
+          </g>
+        )}
+      </g>
+      {/* Crisp subtle wooden frame trim */}
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={4}
+        fill="none"
+        stroke={openMix > 0.5 ? PALETTE.gold : "rgba(246, 239, 225, 0.35)"}
+        strokeWidth={openMix > 0.5 ? 3.5 : 2}
+      />
+    </g>
+  );
+};
+
+// ---- Shared 7-column day-tagged lamps + kitchen doors (s09_walk, s11, s12, s14) ----
+export const DoorColumnRow: React.FC<{
+  doorClosedSrc: string | null;
+  doorOpenSrc: string | null;
+  idPrefix: string;
+  lampStates: ("off" | "white" | "gold")[];
+  lampLitMix?: number[];
+  lampGoldMix?: number[];
+  thuOpenMix: number; // 0..1 crisp cross-fade of Thursday's door from shut to open
+  thuGoldLineMix?: number; // 0..1 vertical gold connector from Thu's open door up to Thu's lamp
+  thuTagGold?: boolean;
+  tueTagBright?: boolean;
+  focusColIndex?: number | null; // subtle quiet rim highlight when scanning a column
+  focusOpacity?: number;
+  focusColor?: string;
+}> = ({
+  doorClosedSrc,
+  doorOpenSrc,
+  idPrefix,
+  lampStates,
+  lampLitMix,
+  lampGoldMix,
+  thuOpenMix,
+  thuGoldLineMix = 0,
+  thuTagGold = false,
+  tueTagBright = false,
+  focusColIndex = null,
+  focusOpacity = 0,
+  focusColor,
+}) => {
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+      <OverlaySvg>
+        {/* Vertical gold line from Thursday's open door up to Thursday's lamp */}
+        {thuGoldLineMix > 0.004 && (
+          <g>
+            <line
+              x1={ROW.colCenters[THU_INDEX]}
+              y1={ROW.doorTop}
+              x2={ROW.colCenters[THU_INDEX]}
+              y2={ROW.doorTop - (ROW.doorTop - (ROW.lampY + 38)) * thuGoldLineMix}
+              stroke={PALETTE.gold}
+              strokeWidth={18}
+              strokeLinecap="round"
+              opacity={0.35}
+            />
+            <line
+              x1={ROW.colCenters[THU_INDEX]}
+              y1={ROW.doorTop}
+              x2={ROW.colCenters[THU_INDEX]}
+              y2={ROW.doorTop - (ROW.doorTop - (ROW.lampY + 38)) * thuGoldLineMix}
+              stroke={PALETTE.gold}
+              strokeWidth={9}
+              strokeLinecap="round"
+            />
+          </g>
+        )}
+
+        {ROW.colCenters.map((cx, i) => {
+          const isThu = i === THU_INDEX;
+          const isSun = i === SUN_INDEX;
+          const doorX = cx - ROW.doorW / 2;
+          const isFocused = focusColIndex === i && focusOpacity > 0.01;
+
+          return (
+            <g key={i}>
+              {/* Subtle focus halo behind the currently inspected column (never a box card) */}
+              {isFocused && (
+                <rect
+                  x={doorX - 10}
+                  y={ROW.doorTop - 10}
+                  width={ROW.doorW + 20}
+                  height={ROW.doorH + 20}
+                  rx={8}
+                  fill="none"
+                  stroke={focusColor ?? (isThu ? PALETTE.gold : PALETTE.lampWhite)}
+                  strokeWidth={3.5}
+                  opacity={focusOpacity * 0.72}
+                />
+              )}
+
+              <LampGlyph
+                cx={cx}
+                cy={ROW.lampY}
+                scale={0.98}
+                state={lampStates[i]}
+                litMix={lampLitMix?.[i]}
+                goldMix={lampGoldMix?.[i]}
+              />
+
+              <CroppedDoor
+                id={`${idPrefix}-door-${i}`}
+                x={doorX}
+                y={ROW.doorTop}
+                w={ROW.doorW}
+                h={ROW.doorH}
+                doorClosedSrc={doorClosedSrc}
+                doorOpenSrc={doorOpenSrc}
+                openMix={isThu ? thuOpenMix : 0}
+                isSun={isSun}
+              />
+            </g>
+          );
+        })}
+      </OverlaySvg>
+
+      {/* Cream day tags under every column */}
+      {DAYS.map((day, i) => {
+        const isThu = i === THU_INDEX;
+        const isTue = i === TUE_INDEX;
+        const tone: TagTone = isThu && thuTagGold ? "gold" : isTue && tueTagBright ? "bright" : "cream";
+        return (
+          <PaperTag
+            key={day}
+            text={day}
+            x={ROW.colCenters[i]}
+            y={ROW.dayTagY}
+            center
+            fontSize={DAY_TAG_PX}
+            paddingX={22}
+            paddingY={9}
+            tone={tone}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+// ---- Tally strokes: 5 solid + 1 broken-line outline (for s12 under Tue & s14 on classroom wall) ----
+export const TallyStrokes: React.FC<{
+  startX: number; // left-most stroke x
+  topY: number;
+  height?: number;
+  gap?: number;
+  missGap?: number; // extra spacing setting the 6th stroke apart
+  strokeWidth?: number;
+  color?: string;
+  solidProgress: number; // 0..5 continuous (each stroke draws sequentially)
+  missOutlineOpacity: number; // 0..1 visibility of the broken-line 6th stroke
+  missSolidMix?: number; // 0..1 turns the 6th stroke solid in s14 on "takes a seat"
+  countedName?: string;
+}> = ({
+  startX,
+  topY,
+  height = 86,
+  gap = 32,
+  missGap = 54,
+  strokeWidth = 7,
+  color = PALETTE.ivory,
+  solidProgress,
+  missOutlineOpacity,
+  missSolidMix = 0,
+  countedName = "class-came",
+}) => {
+  const strokes = Array.from({ length: FACTS.madeUpClassCame }, (_, i) => {
+    const p = Math.max(0, Math.min(1, solidProgress - i));
+    const sx = startX + i * gap;
+    if (p <= 0.01) return null;
+    return (
+      <line
+        key={i}
+        data-counted={countedName}
+        x1={sx}
+        y1={topY}
+        x2={sx}
+        y2={topY + height * p}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+    );
+  });
+
+  const missX = startX + (FACTS.madeUpClassCame - 1) * gap + missGap;
+  return (
+    <g>
+      {strokes}
+      {missOutlineOpacity > 0.004 && (
+        <g opacity={missOutlineOpacity}>
+          {/* Broken-line outline while she cannot come */}
+          {missSolidMix < 0.99 && (
+            <line
+              data-counted={missSolidMix < 0.5 ? `${countedName}-rest` : undefined}
+              x1={missX}
+              y1={topY}
+              x2={missX}
+              y2={topY + height}
+              stroke={color}
+              strokeWidth={7}
+              strokeDasharray="14 14"
+              strokeLinecap="round"
+              opacity={0.85 * (1 - missSolidMix)}
+            />
+          )}
+          {/* Solid stroke once she takes a seat */}
+          {missSolidMix > 0.01 && (
+            <line
+              data-counted={missSolidMix >= 0.5 ? countedName : undefined}
+              x1={missX}
+              y1={topY}
+              x2={missX}
+              y2={topY + height}
+              stroke={color}
+              strokeWidth={strokeWidth}
+              strokeLinecap="round"
+              opacity={missSolidMix}
+            />
+          )}
+        </g>
+      )}
+    </g>
+  );
+};
+
+// ===== data.ts =====
+// Shared constants, validated facts, palette, and camera math for pf-soc-belonging-and-belief ("Why Thursday?").
+
+export const W = 1920;
+export const H = 1080;
+
+// ---- Facts from film_plan.json / Du Bois (1899), asserted at module load ----
+export const FACTS = {
+  servants1896: 211,
+  working1896: 289,
+  displayedWomen: 4,
+  displayedServants: 3,
+  // Example week of 7 church nights: invented, labeled "An example week"
+  // Mon–Sun all lit as "many nights open" (Sunday is the main day of worship)
+  exampleWeekLit: [true, true, true, true, true, true, true] as const, // 7 nights (4..7)
+  // Made-up Tuesday class tally: 5 who came + 1 who could not come
+  madeUpClassCame: 5,
+} as const;
+
+export const EXAMPLE_LIT_COUNT = FACTS.exampleWeekLit.filter(Boolean).length;
+
+// Assertions required by the director's page
+if (Math.round((FACTS.servants1896 / FACTS.working1896) * FACTS.displayedWomen) !== FACTS.displayedServants) {
+  throw new Error(
+    `Expected ${FACTS.servants1896}/${FACTS.working1896} to round to ${FACTS.displayedServants}/${FACTS.displayedWomen}`,
+  );
+}
+if (EXAMPLE_LIT_COUNT < 4 || EXAMPLE_LIT_COUNT > 7) {
+  throw new Error(`Expected example week lit lamps in [4, 7], got ${EXAMPLE_LIT_COUNT}`);
+}
+if (FACTS.madeUpClassCame !== 5) {
+  throw new Error(`Expected made-up class tally to equal 5, got ${FACTS.madeUpClassCame}`);
+}
+
+export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+export const THU_INDEX = 3;
+export const TUE_INDEX = 1;
+export const SUN_INDEX = 6;
+
+// ---- One color, one meaning ----
+export const PALETTE = {
+  // Gold ONLY for Thursday / servant time off / church or class meeting Thursday
+  gold: "#E8B243",
+  goldLight: "#F7D98A",
+  goldDeep: "#9C6E19",
+  // Plain warm white for "church open" / "Tuesday class meets" / white light on aprons
+  lampWhite: "#F8F2E4",
+  lampWhiteSoft: "#FFFBF2",
+  // Cream paper tags + dark ink
+  paper: "#F6EFE1",
+  paperEdge: "#CBBCA2",
+  ink: "#241C16",
+  inkMuted: "#5B4E42",
+  // Light ivory ink on dark paint / brick / dusk sky
+  ivory: "#F8F2E6",
+  // Unlit smoky glass (clearly legible as switched-off lantern on dark dusk/brick)
+  glassOff: "#4D4A47",
+  glassOffRim: "#C4B69E",
+  brass: "#8C6F47",
+  brassDark: "#513E25",
+  brassOffCap: "#B59462",
+  brassOffBase: "#7B603B",
+} as const;
+
+export const LABEL_FONT = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const LABEL_PX = 46;
+export const DAY_TAG_PX = 40; // short 3-letter tags inside the 7-column row (well above 34 px min)
+
+// ---- Camera math: guarantees scale >= 1.06 and never exposes a plate edge ----
+export interface CameraState {
+  scale: number;
+  cx: number; // world x (0..1920) placed at screen center (960)
+  cy: number; // world y (0..1080) placed at screen center (540)
+}
+
+export function clampCamera(cam: CameraState, minScale = 1.06): CameraState {
+  const scale = Math.max(minScale, cam.scale);
+  const halfW = W / (2 * scale);
+  const halfH = H / (2 * scale);
+  const cx = Math.max(halfW, Math.min(W - halfW, cam.cx));
+  const cy = Math.max(halfH, Math.min(H - halfH, cam.cy));
+  return { scale, cx, cy };
+}
+
+export function lerpCamera(a: CameraState, b: CameraState, t: number): CameraState {
+  const k = Math.max(0, Math.min(1, t));
+  return clampCamera({
+    scale: a.scale + (b.scale - a.scale) * k,
+    cx: a.cx + (b.cx - a.cx) * k,
+    cy: a.cy + (b.cy - a.cy) * k,
+  });
+}
+
+export function worldToScreen(wx: number, wy: number, cam: CameraState): { x: number; y: number } {
+  const c = clampCamera(cam);
+  return {
+    x: W / 2 + (wx - c.cx) * c.scale,
+    y: H / 2 + (wy - c.cy) * c.scale,
+  };
+}
+
+// ---- Exact 7-column geometry (used in s09_walk, s11, s12, s14) ----
+export const ROW = {
+  colCenters: [222, 468, 714, 960, 1206, 1452, 1698] as const,
+  lampY: 204,
+  doorTop: 340,
+  doorW: 218,
+  doorH: 404, // bottom = 744
+  dayTagY: 800,
+  // Cropped door region inside door0.jpg / door1.jpg (excludes window & woman in window)
+  doorCropX: 796,
+  doorCropY: 66,
+  doorCropW: 406,
+  doorCropH: 774,
+} as const;
+
+// ---- Church front 7-lamp row (used in s03, s05, s06_hold, s07) ----
+// Sits across the stone curb / cobblestone street along the bottom of church.jpg
+export const CHURCH_ROW = {
+  colCenters: [240, 480, 720, 960, 1200, 1440, 1680] as const,
+  lampY: 858,
+  dayTagY: 970,
+} as const;
+
+// Smooth easing helpers
+export const smooth01 = (t: number) => {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x * (3 - 2 * x);
+};
+
+export const easeOut01 = (t: number) => {
+  const x = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - x, 3);
+};
+
+export const fadeRange = (frame: number, start: number, dur = 10) =>
+  smooth01((frame - start) / Math.max(1, dur));
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  ChurchLampRow,
+  DoorColumnRow,
+  OverlaySvg,
+  PaperTag,
+  PlateBg,
+  QuietText,
+  TallyStrokes,
+} from "./components";
+import {
+  FACTS,
+  H,
+  LABEL_PX,
+  PALETTE,
+  ROW,
+  THU_INDEX,
+  TUE_INDEX,
+  clampCamera,
+  easeOut01,
+  fadeRange,
+  lerpCamera,
+  smooth01,
+  type CameraState,
+} from "./data";
+import { SvgImg } from "./svgimg";
+
+// Shared base camera for full-bleed plates (never below 1.06 so rough edges stay hidden)
+const CHURCH_WIDE_CAM: CameraState = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+
+// Blurred close-up of door0.jpg used as warm painted ground behind 7-column door rows
+const ROW_GROUND_CAM: CameraState = clampCamera({ scale: 1.18, cx: 960, cy: 480 });
+
+// =========================================================================
+// s01: Philadelphia, 1890s — low on street -> glowing windows -> "Why Thursday?"
+// =========================================================================
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const church = mediaSrc("church.jpg");
+
+  const tPattern = at("noticed a pattern");
+  const tThurs = at("On Thursdays");
+  const tWhy = at("Why Thursday");
+
+  // Camera journey: start low on cobbled street & gas lamp, rise toward windows, widen onto full church front
+  const p1 = smooth01(frame / Math.max(1, tPattern));
+  const p2 = smooth01((frame - tPattern) / Math.max(1, tThurs - tPattern));
+  const p3 = smooth01((frame - tThurs) / 60);
+
+  const camLow = clampCamera({ scale: 1.52, cx: 560, cy: 760 });
+  const camWindows = clampCamera({ scale: 1.32, cx: 880, cy: 590 });
+  const camMid = clampCamera({ scale: 1.15, cx: 960, cy: 550 });
+
+  let cam = lerpCamera(camLow, camWindows, p1);
+  cam = lerpCamera(cam, camMid, p2);
+  cam = lerpCamera(cam, CHURCH_WIDE_CAM, p3);
+
+  // Keep bottom-left corner clear for the first 3 s (engine brand mark)
+  const labelPhillyOp =
+    fadeRange(frame, at("Philadelphia"), 12) * (1 - fadeRange(frame, tThurs - 12, 14));
+  const labelWhyOp = fadeRange(frame, tWhy, 12);
+
+  return (
+    <SceneFrame background="#141923">
+      <PlateBg src={church} cam={cam} />
+
+      <PaperTag
+        text="Philadelphia, 1890s"
+        x={116}
+        y={74}
+        opacity={labelPhillyOp}
+        fixedNumber="historical decade from script"
+      />
+
+      <PaperTag
+        text="Why Thursday?"
+        x={116}
+        y={74}
+        opacity={labelWhyOp}
+        fontSize={52}
+        paddingX={30}
+        paddingY={16}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// title_card: STEMhop shared brand title card
+// =========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =========================================================================
+// s02: Inside the church hall — congregation -> newcomer -> welcoming hand
+// =========================================================================
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const hall = mediaSrc("hall.jpg");
+
+  const tCong = at("congregation");
+  const tNew = at("For someone new");
+  const tStranger = at("a stranger");
+
+  // Start wide on whole hall, zoom to newcomer by door, widen to reveal woman's outstretched hand & tables
+  const camWide = clampCamera({ scale: 1.07, cx: 960, cy: 530 });
+  const camNewcomer = clampCamera({ scale: 1.38, cx: 540, cy: 390 });
+  const camHand = clampCamera({ scale: 1.16, cx: 760, cy: 455 });
+
+  const pToNew = smooth01((frame - tNew) / 38);
+  const pToHand = smooth01((frame - tStranger) / 42);
+
+  let cam = lerpCamera(camWide, camNewcomer, pToNew);
+  cam = lerpCamera(cam, camHand, pToHand);
+
+  const congOp = fadeRange(frame, tCong, 10) * (1 - fadeRange(frame, tNew - 8, 12));
+  const newOp =
+    fadeRange(frame, tNew + 10, 12) * (1 - fadeRange(frame, durationInFrames - 20, 14));
+
+  return (
+    <SceneFrame background="#1B1612">
+      <PlateBg src={hall} cam={cam} />
+
+      {/* Quiet upper-right plaster wall right of chandelier and above singer's head */}
+      <PaperTag
+        text="Congregation"
+        x={1485}
+        y={74}
+        fontSize={42}
+        paddingX={20}
+        paddingY={9}
+        opacity={congOp}
+      />
+
+      {/* Quiet window/door left-top area when zoomed on newcomer (stays within 5% safe margin y=54) */}
+      <PaperTag
+        text="New in the city"
+        x={96}
+        y={54}
+        fontSize={40}
+        paddingX={20}
+        paddingY={8}
+        opacity={newOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s03: Hall concert -> church front with 7 lamps lighting one by one + Thu ringed
+// =========================================================================
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const hall = mediaSrc("hall.jpg");
+  const church = mediaSrc("church.jpg");
+
+  const tConcerts = at("concerts");
+  const tThu = at("But Thursday");
+
+  // Hold concert view zoomed past the foreground woman in maroon onto singer, pianist, and listeners
+  const hallCam = lerpCamera(
+    clampCamera({ scale: 1.96, cx: 1430, cy: 360 }),
+    clampCamera({ scale: 2.05, cx: 1452, cy: 340 }),
+    smooth01(frame / Math.max(1, tConcerts + 36)),
+  );
+  const crossToChurch = fadeRange(frame, tConcerts + 28, 8);
+
+  // Seven lamps light sequentially in example pattern right after switching to church
+  const lampsStart = tConcerts + 34;
+  const rowOp = fadeRange(frame, lampsStart - 6, 10);
+  const litProgress = FACTS.exampleWeekLit.map((shouldLight, i) => {
+    const start = lampsStart + i * 7;
+    return shouldLight ? fadeRange(frame, start, 6) : 0;
+  });
+  const tagOpacities = FACTS.exampleWeekLit.map((_, i) => fadeRange(frame, lampsStart + i * 7, 6));
+
+  // Crisp full-opacity gold question ring on "But Thursday" (lamp stays plain white until s07)
+  const thuRingOp = frame >= tThu ? 1 : 0;
+
+  const labelExampleOp = fadeRange(frame, lampsStart, 12);
+  const labelManyOp = fadeRange(frame, lampsStart + 8, 12);
+
+  return (
+    <SceneFrame background="#141923">
+      <PlateBg src={hall} cam={hallCam} opacity={1 - crossToChurch} />
+      <PlateBg src={church} cam={CHURCH_WIDE_CAM} opacity={crossToChurch} />
+
+      <ChurchLampRow
+        rowOpacity={rowOp}
+        litProgress={litProgress}
+        thuGoldMix={0}
+        thuRingOpacity={thuRingOp}
+        tagOpacities={tagOpacities}
+      />
+
+      <PaperTag
+        text="An example week"
+        x={116}
+        y={74}
+        opacity={labelExampleOp}
+      />
+
+      <PaperTag
+        text="Many nights open"
+        x={1330}
+        y={74}
+        opacity={labelManyOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s04: Four young women standing still; soft white light falls on the three in aprons
+// =========================================================================
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const door0 = mediaSrc("door0.jpg");
+  const w1 = mediaSrc("w1.png");
+  const w2 = mediaSrc("w2.png");
+  const w3 = mediaSrc("w3.png");
+  const w4 = mediaSrc("w4.png");
+
+  const tHood = at("In one neighborhood");
+  const tThreeInFour = at("three in four");
+  const tPaidWork = at("paid work");
+
+  // Four women stand completely still (no bobbing, no sliding, no scaling) on one shared floor line
+  // Staggered entrances carry across "Here is a clue. Where did Black girls and young women work?"
+  const floorY = 895;
+  const women = [
+    { src: w1, x: 400, h: 670, isServant: true, enter: 6, lightAt: tThreeInFour - 18, doorAt: tPaidWork - 6 },
+    { src: w2, x: 770, h: 660, isServant: true, enter: 28, lightAt: tThreeInFour - 9, doorAt: tPaidWork + 12 },
+    { src: w3, x: 1140, h: 670, isServant: true, enter: 50, lightAt: tThreeInFour, doorAt: tPaidWork + 30 },
+    { src: w4, x: 1520, h: 664, isServant: false, enter: 72, lightAt: Infinity, doorAt: Infinity },
+  ];
+
+  // Cropped shut kitchen door motif (door panel only, no window/woman) behind the three servants
+  const s04DoorW = 318;
+  const s04DoorH = 700;
+  const s04DoorTop = floorY - s04DoorH; // 195, clear of top label (~y=144) and bottom label (~y=946)
+  const s04DoorScale = s04DoorH / ROW.doorCropH;
+  const s04DoorCropCenterX = ROW.doorCropX + ROW.doorCropW / 2;
+  const s04ImgW = 1920 * s04DoorScale;
+  const s04ImgH = 1080 * s04DoorScale;
+  const s04ImgY = s04DoorTop - ROW.doorCropY * s04DoorScale;
+
+  // Count how many servant women are currently lit (computed directly from drawn objects)
+  const litServantsCount = women.filter(
+    (w) => w.isServant && frame >= w.lightAt,
+  ).length;
+  const totalWomenCount = women.length;
+
+  const topLabelOp = fadeRange(frame, tHood, 12);
+  // All 3 servant lights are on at tThreeInFour, so "About 3 in 4: servants" appears right on "three in four"
+  const ratioLabelOp = fadeRange(frame, tThreeInFour, 10);
+  // Soft wide light pool spans w1..w3 across the three light ramps
+  const lightPoolOp = fadeRange(frame, tThreeInFour - 18, 22);
+
+  if (ratioLabelOp > 0.01 && litServantsCount !== FACTS.displayedServants) {
+    throw new Error(
+      `s04 counter mismatch: expected ${FACTS.displayedServants} lit servants, got ${litServantsCount}`,
+    );
+  }
+
+  return (
+    <SceneFrame background="#2E251E">
+      {/* Single steady darkened blurred kitchen-yard ground for the entire scene */}
+      <PlateBg
+        src={door0}
+        cam={ROW_GROUND_CAM}
+        blurPx={24}
+        brightness={0.34}
+        saturate={0.78}
+      />
+
+      {/* One soft, wide feathered white light pool spanning the three in aprons, stopping cleanly short of w4 (x=1520) */}
+      {lightPoolOp > 0.004 && (
+        <div
+          style={{
+            position: "absolute",
+            left: 170,
+            top: 140,
+            width: 1160,
+            height: 790,
+            borderRadius: "50%",
+            background:
+              "radial-gradient(ellipse at 50% 48%, rgba(255,253,246,0.78) 0%, rgba(255,253,246,0.40) 44%, rgba(255,253,246,0) 72%)",
+            opacity: lightPoolOp,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      {/* Shut kitchen doors fade in softly behind the three servants on "with paid work were servants in other people's homes" */}
+      {frame >= tPaidWork - 6 && door0 && (
+        <OverlaySvg>
+          <defs>
+            {women.map((w, idx) => {
+              if (!w.isServant) return null;
+              return (
+                <clipPath key={`s04-door-clip-${idx}`} id={`s04-door-clip-${idx}`}>
+                  <rect
+                    x={w.x - s04DoorW / 2}
+                    y={s04DoorTop}
+                    width={s04DoorW}
+                    height={s04DoorH}
+                    rx={6}
+                  />
+                </clipPath>
+              );
+            })}
+          </defs>
+          {women.map((w, idx) => {
+            if (!w.isServant) return null;
+            const doorOp = fadeRange(frame, w.doorAt, 18);
+            if (doorOp <= 0.004) return null;
+            const dx = w.x - s04DoorW / 2;
+            const imgX = w.x - s04DoorCropCenterX * s04DoorScale;
+            return (
+              <g key={`s04-door-${idx}`} opacity={doorOp}>
+                <g clipPath={`url(#s04-door-clip-${idx})`} opacity={0.82}>
+                  <SvgImg
+                    href={door0}
+                    x={imgX}
+                    y={s04ImgY}
+                    width={s04ImgW}
+                    height={s04ImgH}
+                    preserveAspectRatio="none"
+                  />
+                </g>
+                <rect
+                  x={dx}
+                  y={s04DoorTop}
+                  width={s04DoorW}
+                  height={s04DoorH}
+                  rx={6}
+                  fill="none"
+                  stroke="rgba(248, 242, 228, 0.58)"
+                  strokeWidth={3}
+                />
+              </g>
+            );
+          })}
+        </OverlaySvg>
+      )}
+
+      {/* Grounded contact shadows beneath each pair of shoes */}
+      {women.map((w, idx) => {
+        const enterOp = fadeRange(frame, w.enter, 12);
+        if (enterOp <= 0.004) return null;
+        return (
+          <div
+            key={`shadow-${idx}`}
+            style={{
+              position: "absolute",
+              left: w.x - 125,
+              top: floorY - 18,
+              width: 250,
+              height: 36,
+              borderRadius: "50%",
+              background:
+                "radial-gradient(ellipse at center, rgba(14,10,6,0.70) 0%, rgba(14,10,6,0) 74%)",
+              opacity: enterOp,
+              pointerEvents: "none",
+            }}
+          />
+        );
+      })}
+
+      {/* Cutouts: standing still, full proportions, never tinted or crossed out */}
+      {women.map((w, idx) => {
+        const enterOp = fadeRange(frame, w.enter, 12);
+        const isLitServant = w.isServant && frame >= w.lightAt;
+        const litBoost = w.isServant ? fadeRange(frame, w.lightAt, 12) : 0;
+        const countedAttr = isLitServant ? "servants" : "servants-rest";
+        return (
+          <div
+            key={`woman-${idx}`}
+            data-counted={countedAttr}
+            style={{
+              position: "absolute",
+              left: w.x,
+              top: floorY,
+              transform: "translate(-50%, -100%)",
+              height: w.h,
+              opacity: enterOp,
+              pointerEvents: "none",
+            }}
+          >
+            <Img
+              src={w.src ?? ""}
+              style={{
+                height: w.h,
+                width: "auto",
+                display: "block",
+                filter: litBoost > 0.01 ? `brightness(${1 + 0.06 * litBoost})` : undefined,
+              }}
+            />
+          </div>
+        );
+      })}
+
+      {/* Top label: quiet upper wall */}
+      <PaperTag
+        text="Working Black girls and women, ages 10–20"
+        x={960}
+        y={104}
+        center
+        opacity={topLabelOp}
+        fixedNumber="age range from Du Bois 1899 p. 102"
+      />
+
+      {/* Bottom label under the three in aprons: counter matches the 3 lit objects */}
+      <PaperTag
+        text="About 3 in 4: servants"
+        x={770}
+        y={980}
+        center
+        opacity={ratioLabelOp}
+        tone="bright"
+      >
+        <span>About</span>{" "}
+        <span data-counter="servants" data-total={totalWomenCount}>{litServantsCount}</span>{" "}
+        <span>in</span>{" "}
+        <span data-fixed-number="ratio denominator matching 4 painted women">{totalWomenCount}</span>
+        <span>: servants</span>
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s05: Church front with Thursday lamp ringed + 3 identical choice tags
+// =========================================================================
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const church = mediaSrc("church.jpg");
+
+  const tHoly = at("holy day");
+  const tPay = at("payday");
+  const tTimeOff = at("time off work");
+
+  const litProgress = FACTS.exampleWeekLit.map((l) => (l ? 1 : 0));
+  const tagOpacities = FACTS.exampleWeekLit.map(() => 1);
+
+  return (
+    <SceneFrame background="#141923">
+      <PlateBg src={church} cam={CHURCH_WIDE_CAM} />
+
+      <ChurchLampRow
+        rowOpacity={1}
+        litProgress={litProgress}
+        thuGoldMix={0}
+        thuRingOpacity={1}
+        tagOpacities={tagOpacities}
+      />
+
+      {/* Three identical choices stacked cleanly on quiet deep blue sky left of bell tower */}
+      <PaperTag text="A holy day?" x={370} y={68} opacity={fadeRange(frame, tHoly, 10)} />
+      <PaperTag text="Payday?" x={370} y={158} opacity={fadeRange(frame, tPay, 10)} />
+      <PaperTag text="Time off work?" x={370} y={248} opacity={fadeRange(frame, tTimeOff, 10)} />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s06_hold: Silent 5-second hold on identical s05 frame + CountdownRing
+// =========================================================================
+const s06_hold: React.FC = () => {
+  const { durationSec, mediaSrc } = useScene();
+  const church = mediaSrc("church.jpg");
+
+  const litProgress = FACTS.exampleWeekLit.map((l) => (l ? 1 : 0));
+  const tagOpacities = FACTS.exampleWeekLit.map(() => 1);
+
+  return (
+    <SceneFrame background="#141923">
+      <PlateBg src={church} cam={CHURCH_WIDE_CAM} />
+
+      <ChurchLampRow
+        rowOpacity={1}
+        litProgress={litProgress}
+        thuGoldMix={0}
+        thuRingOpacity={1}
+        tagOpacities={tagOpacities}
+      />
+
+      <PaperTag text="A holy day?" x={370} y={68} opacity={1} />
+      <PaperTag text="Payday?" x={370} y={158} opacity={1} />
+      <PaperTag text="Time off work?" x={370} y={248} opacity={1} />
+
+      {/* Placed in quiet sky/right area well clear of hex corner mark and Sun day tag */}
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={1680}
+        y={170}
+        size={92}
+        strokeWidth={8}
+        color={PALETTE.paper}
+        trackColor="rgba(246, 239, 225, 0.25)"
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s07: Reveal — "Time off" stays, door0.jpg appears beside church on "most servants",
+// Thu lamp turns gold on "Thursday Afternoons", dusk lamp row lifts on "evenings",
+// then cross-fades to full-bleed door0.jpg matching s09_walk.
+// =========================================================================
+const s07: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const church = mediaSrc("church.jpg");
+  const door0 = mediaSrc("door0.jpg");
+
+  const tTimeOff = at("Time off");
+  const tServants = at("most servants");
+  const tThu = at("Thursday Afternoons");
+  const tFree = at("are free");
+
+  const fadeOthers = fadeRange(frame, tTimeOff + 4, 14);
+  const thuGoldMix = fadeRange(frame, tThu, 18);
+
+  // Beat 1 (on "most servants"): fade the 7-lamp row out cleanly over 12 frames BEFORE door0.jpg enters
+  // so no church lamp ever sits on top of the kitchen yard.
+  const rowFadeOut = fadeRange(frame, tServants - 12, 12);
+  // Shift church left and bring native-height door0.jpg in on the right (x=840..1920)
+  const doorSplitOp = fadeRange(frame, tServants, 18);
+  // Beat 2 (on "are free", ~1.1 s earlier than "So something"): cross-fade seamlessly into full-bleed
+  // door0.jpg matching s09_walk's opening frame, with a slow continuous push-in (1.06 -> 1.12) on the door.
+  const toFullDoor0 = fadeRange(frame, tFree, 18);
+  const doorPushT = smooth01((frame - tServants) / Math.max(1, tFree + 18 - tServants));
+  const doorSplitScale = 1.06 + 0.06 * doorPushT;
+  const fullDoorScale =
+    1.12 - 0.04 * smooth01((frame - tFree) / Math.max(1, durationInFrames - tFree));
+
+  const litProgress = FACTS.exampleWeekLit.map((l) => (l ? 1 : 0));
+  const tagOpacities = FACTS.exampleWeekLit.map(() => 1);
+
+  return (
+    <SceneFrame background="#141923">
+      {/* Left: church front cleanly inside x=0..840 (facade centers around x=420) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: H,
+          overflow: "hidden",
+          transform: `translateX(${-540 * doorSplitOp}px)`,
+          pointerEvents: "none",
+        }}
+      >
+        <PlateBg src={church} cam={CHURCH_WIDE_CAM} />
+      </div>
+
+      {/* Right: native 1920x1080 door0.jpg inside left=840, width=1080, height=1080 (zero blurred filler bands) */}
+      {doorSplitOp > 0.004 && (
+        <div
+          style={{
+            position: "absolute",
+            left: 840,
+            top: 0,
+            width: 1080,
+            height: H,
+            overflow: "hidden",
+            opacity: doorSplitOp,
+            boxShadow: "-10px 0 36px rgba(10, 8, 6, 0.55)",
+            pointerEvents: "none",
+          }}
+        >
+          <Img
+            src={door0 ?? ""}
+            style={{
+              position: "absolute",
+              left: -780,
+              top: 0,
+              width: 1920,
+              height: 1080,
+              transformOrigin: "1320px 540px",
+              transform: `scale(${doorSplitScale})`,
+              maxWidth: "none",
+            }}
+          />
+          {/* Vertical gold split seam runs full height cleanly between church and shut kitchen door */}
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 4,
+              height: H,
+              backgroundColor: PALETTE.gold,
+              opacity: 0.78,
+            }}
+          />
+        </div>
+      )}
+
+      {/* 7-lamp row fades out cleanly over 12 frames starting at tServants - 12 before door0.jpg enters */}
+      <ChurchLampRow
+        rowOpacity={1 - rowFadeOut}
+        litProgress={litProgress}
+        thuGoldMix={thuGoldMix}
+        thuRingOpacity={1 - thuGoldMix}
+        tagOpacities={tagOpacities}
+        thuTagGold={thuGoldMix > 0.3}
+      />
+
+      {/* Seamless cross-fade to full-bleed door0.jpg settling cleanly into s09_walk's opening frame */}
+      {toFullDoor0 > 0.004 && (
+        <PlateBg
+          src={door0}
+          cam={clampCamera({ scale: fullDoorScale, cx: 1080, cy: 520 })}
+          opacity={toFullDoor0}
+        />
+      )}
+
+      {/* Other choices fade out */}
+      <PaperTag text="A holy day?" x={370} y={68} opacity={1 - fadeOthers} />
+      <PaperTag text="Payday?" x={370} y={158} opacity={1 - fadeOthers} />
+
+      {/* "Time off" stays on open dusk sky from the start with no horizontal slide */}
+      <PaperTag text="Time off work?" x={370} y={248} opacity={1 - fadeOthers} />
+      <PaperTag
+        text="Time off"
+        x={116}
+        y={74}
+        opacity={fadeOthers * (1 - toFullDoor0)}
+        tone="gold"
+      />
+
+      <PaperTag
+        text="Thursday"
+        x={116}
+        y={166}
+        opacity={fadeRange(frame, tThu, 12) * (1 - toFullDoor0)}
+        tone="gold"
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s09_walk (9.0 s via holds.json): THE SHOT THAT CARRIES THE IDEA
+// Shut door -> pullback to 7 day-tagged lamps & doors -> scan Mon..Sat + Sun outline
+// -> Thu door fades open (0.4 s), gold line up to gold lamp -> hold open door LARGE 3+ s
+// -> transition to lit church
+// =========================================================================
+const s09_walk: React.FC = () => {
+  const { frame, fps, mediaSrc } = useScene();
+  const door0 = mediaSrc("door0.jpg");
+  const door1 = mediaSrc("door1.jpg");
+  const church = mediaSrc("church.jpg");
+
+  const t = frame / fps; // 0..9.0 s
+
+  // 0.0–0.95 s: hold door0.jpg large; tighten fade-out to 0.95..1.27 s
+  const toRowMix = smooth01((t - 0.95) / 0.32);
+
+  // 1.45–5.40 s: scan Mon -> Tue -> Wed -> Thu -> Fri -> Sat -> Sun outline
+  const scanSchedule = [
+    { start: 1.45, end: 1.93, col: 0 }, // Mon (shut)
+    { start: 1.93, end: 2.41, col: 1 }, // Tue (shut)
+    { start: 2.41, end: 2.89, col: 2 }, // Wed (shut)
+    { start: 2.89, end: 4.05, col: 3 }, // Thu (OPENS + gold line!)
+    { start: 4.05, end: 4.45, col: 4 }, // Fri (shut)
+    { start: 4.45, end: 4.85, col: 5 }, // Sat (shut)
+    { start: 4.85, end: 5.40, col: 6 }, // Sun (broken outline)
+  ];
+  let focusCol: number | null = null;
+  let focusOp = 0;
+  for (const s of scanSchedule) {
+    if (t >= s.start && t < s.end) {
+      focusCol = s.col;
+      focusOp = Math.sin(((t - s.start) / (s.end - s.start)) * Math.PI);
+      focusOp = Math.min(1, focusOp * 1.6);
+    }
+  }
+
+  // Crisp 0.4 s cross-fade from shut door to open door on Thursday (2.95..3.35 s)
+  const thuOpenMix = easeOut01((t - 2.95) / 0.40);
+  // Gold line shoots from top of open door up to Thu lamp (3.20..3.65 s)
+  const thuGoldLineMix = easeOut01((t - 3.20) / 0.45);
+  const thuGoldLampMix = smooth01((t - 3.45) / 0.30);
+
+  // 5.40–8.40 s (exact 3.0 seconds!): clean cut to open door (door1.jpg) LARGE
+  const toOpenDoorLarge = t >= 5.40 ? 1 : 0;
+  // 8.40–9.0 s: clean cut to lit church front (seamless handoff to s13)
+  const toChurchMix = t >= 8.4 ? 1 : 0;
+
+  const rowOpacity = toRowMix * (1 - toOpenDoorLarge);
+  const exampleLabelOp = t >= 1.45 && t < 5.40 ? 1 : 0;
+
+  const lampStates = FACTS.exampleWeekLit.map((lit, i): "off" | "white" | "gold" => {
+    if (i === THU_INDEX && thuGoldLampMix > 0.3) return "gold";
+    return lit ? "white" : "off";
+  });
+  const lampLitMix = FACTS.exampleWeekLit.map((lit, i) => {
+    if (i === THU_INDEX) return Math.max(lit ? 1 : 0, thuGoldLampMix);
+    return lit ? 1 : 0;
+  });
+  const lampGoldMix = FACTS.exampleWeekLit.map((_, i) => (i === THU_INDEX ? thuGoldLampMix : 0));
+
+  return (
+    <SceneFrame background="#1E1713">
+      {/* Darkened blurred painted brick ground reframed left so no woman sits behind Sunday's dashed outline */}
+      <PlateBg
+        src={door0}
+        cam={clampCamera({ scale: 1.32, cx: 640, cy: 520 })}
+        blurPx={28}
+        brightness={0.34}
+        saturate={0.8}
+        opacity={rowOpacity}
+      />
+
+      {/* Opening large shut kitchen door (0.0..1.65 s) */}
+      <PlateBg
+        src={door0}
+        cam={clampCamera({ scale: 1.08, cx: 1080, cy: 520 })}
+        opacity={1 - toRowMix}
+      />
+
+      {/* 7-column day-tagged lamps + cropped doors + Sun broken outline */}
+      {rowOpacity > 0.004 && (
+        <div style={{ position: "absolute", inset: 0, opacity: rowOpacity }}>
+          <DoorColumnRow
+            doorClosedSrc={door0}
+            doorOpenSrc={door1}
+            idPrefix="s09"
+            lampStates={lampStates}
+            lampLitMix={lampLitMix}
+            lampGoldMix={lampGoldMix}
+            thuOpenMix={thuOpenMix}
+            thuGoldLineMix={thuGoldLineMix}
+            thuTagGold={thuGoldLampMix > 0.3}
+            focusColIndex={focusCol}
+            focusOpacity={focusOp}
+          />
+          <PaperTag text="An example week" x={116} y={74} opacity={exampleLabelOp} />
+        </div>
+      )}
+
+      {/* Large held open door (door1.jpg): 3.0 full seconds */}
+      <PlateBg
+        src={door1}
+        cam={lerpCamera(
+          clampCamera({ scale: 1.15, cx: 1010, cy: 500 }),
+          clampCamera({ scale: 1.08, cx: 990, cy: 515 }),
+          smooth01((t - 5.40) / 3.0),
+        )}
+        opacity={toOpenDoorLarge * (1 - toChurchMix)}
+      />
+
+      {/* Transition onto lit church front leading into s13 */}
+      <PlateBg src={church} cam={CHURCH_WIDE_CAM} opacity={toChurchMix} />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s13 (comes after s09_walk, before s11): Church front -> Berean Church parlor
+// =========================================================================
+const s13: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const church = mediaSrc("church.jpg");
+  const parlor = mediaSrc("parlor.jpg");
+
+  const tBerean = at("Berean Church");
+  const tParlor = at("a parlor");
+  const tEveryThu = at("Every Thursday");
+  const tUntil = at("until");
+  const tWelcome = at("welcome them");
+  const tSocial = at("social talk");
+  const tSupper = at("supper");
+
+  // 0..4.66 s: lit church front (NOT labeled Berean!)
+  const churchCam = lerpCamera(
+    CHURCH_WIDE_CAM,
+    clampCamera({ scale: 1.18, cx: 960, cy: 580 }),
+    smooth01(frame / Math.max(1, tBerean)),
+  );
+  const toParlor = frame >= tBerean - 2 ? 1 : 0;
+
+  // Keep the warm dusk parlor clean across both s13 and s11 (no dark-blue window polygons);
+  // brass wall oil-lamp glow blooms warmly on "a parlor" and gently intensifies on "until".
+  const lampLit = smooth01((frame - tParlor) / 18);
+  const lampWarmth = smooth01((frame - tUntil) / 18);
+
+  // Parlor camera journey: begin gentle push-in/pan on "a parlor" through "welcome them",
+  // then pan back left to seated young women and settle on supper table.
+  const camWide = clampCamera({ scale: 1.07, cx: 960, cy: 530 });
+  const camGreet = clampCamera({ scale: 1.38, cx: 1470, cy: 495 });
+  const camTalk = clampCamera({ scale: 1.36, cx: 560, cy: 575 });
+  const camSupper = clampCamera({ scale: 1.48, cx: 640, cy: 695 });
+
+  let pCam = camWide;
+  pCam = lerpCamera(
+    pCam,
+    camGreet,
+    smooth01((frame - tParlor) / Math.max(1, tWelcome - tParlor)),
+  );
+  pCam = lerpCamera(pCam, camTalk, smooth01((frame - tSocial + 42) / 30));
+  pCam = lerpCamera(pCam, camSupper, smooth01((frame - tSupper + 18) / 36));
+
+  const pc = clampCamera(pCam, 1.06);
+  const ptx = 960 - pc.cx * pc.scale;
+  const pty = 540 - pc.cy * pc.scale;
+
+  const bereanOp =
+    fadeRange(frame, tBerean + 4, 12) * (1 - fadeRange(frame, tSupper - 16, 14));
+  const hoursOp =
+    fadeRange(frame, tEveryThu, 12) * (1 - fadeRange(frame, tSocial - 42, 12));
+  const supperOp = fadeRange(frame, tSupper, 12);
+
+  return (
+    <SceneFrame background="#1E1713">
+      <PlateBg src={church} cam={churchCam} opacity={1 - toParlor} />
+
+      {/* Parlor plate + world-locked twilight/night sky & brass oil-lamp glow */}
+      {toParlor > 0.004 && (
+        <div style={{ position: "absolute", inset: 0, overflow: "hidden", opacity: toParlor, pointerEvents: "none" }}>
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 1920,
+              height: 1080,
+              transformOrigin: "0 0",
+              transform: `translate(${ptx}px, ${pty}px) scale(${pc.scale})`,
+            }}
+          >
+            <Img
+              src={parlor ?? ""}
+              style={{ width: 1920, height: 1080, maxWidth: "none", display: "block" }}
+            />
+
+            {/* Warm amber glow blooms from the painted brass wall oil lamp (1032, 257) as it turns on */}
+            {lampLit > 0.004 && (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 1032 - 360,
+                  top: 257 - 340,
+                  width: 720,
+                  height: 680,
+                  borderRadius: "50%",
+                  background:
+                    "radial-gradient(ellipse at 50% 50%, rgba(255,222,148,0.42) 0%, rgba(242,188,92,0.18) 38%, rgba(242,188,92,0) 72%)",
+                  mixBlendMode: "screen",
+                  opacity: lampLit * (0.72 + 0.28 * lampWarmth),
+                  pointerEvents: "none",
+                }}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* "Berean Church" sits on the quiet cream plaster wall of the parlor (never on church front) */}
+      <PaperTag
+        text="Berean Church"
+        x={670}
+        y={60}
+        fontSize={42}
+        paddingX={20}
+        paddingY={9}
+        opacity={bereanOp}
+      />
+
+      <PaperTag
+        text="Thursdays, 4 to 10"
+        x={670}
+        y={136}
+        fontSize={42}
+        paddingX={20}
+        paddingY={9}
+        opacity={hoursOp}
+        tone="gold"
+        fixedNumber="opening hours from Du Bois 1899 p. 231"
+      />
+
+      <PaperTag
+        text="Supper: 10 cents"
+        x={116}
+        y={74}
+        opacity={supperOp}
+        fixedNumber="supper price from Du Bois 1899 p. 231"
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s11: Supper table holds -> made-up Tuesday night class (plain white lamp)
+// -> view travels to Thursday open door under a DARK lamp
+// =========================================================================
+const s11: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const parlor = mediaSrc("parlor.jpg");
+  const door0 = mediaSrc("door0.jpg");
+  const door1 = mediaSrc("door1.jpg");
+
+  const tSomeone = at("someone");
+  const tMadeUp = at("Here is a");
+  const tTuesday = at("Tuesday nights");
+  const tWelcome = at("everyone welcome");
+  const tThu = at("is Thursday");
+
+  // Clear visual beat starting ~119.2 s global (tThu + 14) without making Thursday's lamp gold:
+  // pulse an unlit ivory dashed ring around Thursday's dark lamp + gentle push-in (1.0 -> 1.045, cx=960, cy=480)
+  const tRingStart = tThu + 14;
+  const ringEnter = fadeRange(frame, tRingStart, 10);
+  const ringPulse =
+    frame >= tRingStart
+      ? 0.55 + 0.45 * Math.sin(((frame - tRingStart) / 34) * Math.PI * 2)
+      : 0;
+  const thuRingOp = ringEnter * (frame < tRingStart + 38 ? 0.35 + 0.65 * ringPulse : 0.88);
+  const pushT = smooth01(
+    (frame - tRingStart) / Math.max(1, durationInFrames - 5 - tRingStart),
+  );
+  const rowScale = 1 + 0.045 * pushT;
+
+  // On "someone who is free to eat it", bring the shut kitchen door (door0.jpg) in on the right
+  // beside the supper table — visually contrasting the warm supper with the shut door keeping her inside.
+  const doorSplitOp = fadeRange(frame, tSomeone, 14);
+  const toRow = frame >= tMadeUp - 2 ? 1 : 0;
+  const supperOp = 1 - toRow;
+  const madeUpOp = fadeRange(frame, tMadeUp + 2, 8);
+
+  // Only Tuesday's lamp lights, plain white (NOT gold!)
+  const lampStates: ("off" | "white" | "gold")[] = [
+    "off",
+    "white",
+    "off",
+    "off",
+    "off",
+    "off",
+    "off",
+  ];
+  const tueLit = fadeRange(frame, tTuesday - 6, 12);
+  const lampLitMix = [0, tueLit, 0, 0, 0, 0, 0];
+
+  // Focus moves from Tuesday (on "Tuesday nights") to Thursday (on "is Thursday")
+  const thuOpenMix = easeOut01((frame - tThu) / 12); // crisp 0.4 s
+  let focusCol: number | null = null;
+  let focusOp = 0;
+  if (frame >= tTuesday - 6 && frame < tThu - 8) {
+    focusCol = TUE_INDEX;
+    focusOp = fadeRange(frame, tTuesday - 6, 10) * (1 - fadeRange(frame, tThu - 18, 10));
+  } else if (frame >= tThu - 8) {
+    focusCol = THU_INDEX;
+    focusOp = fadeRange(frame, tThu - 8, 10);
+  }
+
+  return (
+    <SceneFrame background="#1E1713">
+      {/* Left panel: parlor table framed at scale 1.18, cx 490, cy 670 (bottom-clamped so no dark band)
+          so the left three seated women, teapot, bread, and dishes stay whole and the seam falls in the gap before the 4th woman */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: H,
+          overflow: "hidden",
+          opacity: 1 - toRow,
+          pointerEvents: "none",
+        }}
+      >
+        <Img
+          src={parlor ?? ""}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            maxWidth: "none",
+            transformOrigin: "0 0",
+            transform: `translate(${-138.2 * doorSplitOp}px, ${-488.6 + (-194.4 - -488.6) * doorSplitOp}px) scale(${1.48 + (1.18 - 1.48) * doorSplitOp})`,
+          }}
+        />
+      </div>
+
+      {/* Right panel: native 1920x1080 door0.jpg inside left=880, width=1040, height=1080 (zero blurred filler bands) */}
+      {doorSplitOp > 0.004 && toRow < 0.996 && (
+        <div
+          style={{
+            position: "absolute",
+            left: 880,
+            top: 0,
+            width: 1040,
+            height: H,
+            overflow: "hidden",
+            opacity: doorSplitOp * (1 - toRow),
+            boxShadow: "-10px 0 36px rgba(10, 8, 6, 0.55)",
+            pointerEvents: "none",
+          }}
+        >
+          <Img
+            src={door0 ?? ""}
+            style={{
+              position: "absolute",
+              left: -800,
+              top: 0,
+              width: 1920,
+              height: 1080,
+              maxWidth: "none",
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 4,
+              height: H,
+              backgroundColor: PALETTE.paperEdge,
+              opacity: 0.72,
+            }}
+          />
+        </div>
+      )}
+
+      {/* Keep "Supper: 10 cents" visible during s11's opening supper-table hold until tMadeUp - 6 */}
+      <PaperTag
+        text="Supper: 10 cents"
+        x={116}
+        y={74}
+        opacity={supperOp}
+        fixedNumber="supper price from Du Bois 1899 p. 231"
+      />
+
+      {/* Blurred painted brick ground + 7-column row + unlit Thursday dashed ring share gentle push-in */}
+      {toRow > 0.004 && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: toRow,
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              transformOrigin: "960px 480px",
+              transform: `scale(${rowScale})`,
+            }}
+          >
+            <PlateBg
+              src={door0}
+              cam={ROW_GROUND_CAM}
+              blurPx={20}
+              brightness={0.46}
+              saturate={0.8}
+            />
+
+            <DoorColumnRow
+              doorClosedSrc={door0}
+              doorOpenSrc={door1}
+              idPrefix="s11"
+              lampStates={lampStates}
+              lampLitMix={lampLitMix}
+              thuOpenMix={thuOpenMix}
+              tueTagBright={tueLit > 0.3}
+              focusColIndex={focusCol}
+              focusOpacity={focusOp}
+            />
+
+            {thuRingOp > 0.004 && (
+              <OverlaySvg>
+                <circle
+                  cx={ROW.colCenters[THU_INDEX]}
+                  cy={ROW.lampY}
+                  r={58}
+                  fill="none"
+                  stroke={PALETTE.ivory}
+                  strokeWidth={4}
+                  strokeDasharray="10 8"
+                  opacity={thuRingOp}
+                />
+              </OverlaySvg>
+            )}
+          </div>
+
+          <PaperTag text="Made-up example" x={116} y={74} opacity={madeUpOp} />
+          <PaperTag
+            text="Tuesday night class"
+            x={614}
+            y={74}
+            opacity={fadeRange(frame, tTuesday - 4, 12)}
+            tone="bright"
+          />
+          <PaperTag
+            text="Everyone welcome"
+            x={1192}
+            y={74}
+            opacity={fadeRange(frame, tWelcome - 4, 12)}
+          />
+        </div>
+      )}
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s12: Five tally strokes drawn one by one under Tuesday's door;
+// then broken-line stroke appears set apart beside the count ("Who couldn't come?")
+// =========================================================================
+const s12: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const door0 = mediaSrc("door0.jpg");
+  const door1 = mediaSrc("door1.jpg");
+
+  const tCount = at("Count only who comes");
+  const tLook = at("might look");
+  const tCannot = at("cannot show");
+
+  // 5 strokes draw sequentially from tCount over ~65 frames (~2.17 s)
+  const solidProgress = Math.max(0, Math.min(5, (frame - tCount) / 13));
+  const missOp = fadeRange(frame, tCannot - 4, 12);
+  // Broken-line ivory connector routed cleanly below day tags from Thu (960,858) -> (960,920) -> (618,920)
+  const connDraw = easeOut01((frame - (tCannot - 4)) / 18);
+
+  // Soft radial halo strictly behind Tuesday's lamp globe (cy=204, r=96, ending well above doorTop=340)
+  const tueHaloFade = 1 - smooth01((frame - tLook) / 28);
+  const tueHaloOp = frame >= tCount - 6 ? 0.20 * tueHaloFade : 0;
+
+  // Settle smoothly from s11's gentle push-in (1.045 -> 1.0) over first 16 frames
+  const settleScale = 1.045 - 0.045 * smooth01(frame / 16);
+
+  // Subtle focus rim glides from Thursday (end of s11) onto Tuesday for the count,
+  // then moves back to Thursday's step as a crisp cream rim when the narrator speaks of her.
+  const focusCol =
+    frame < 10 ? THU_INDEX : frame >= tLook + 18 ? THU_INDEX : TUE_INDEX;
+  const focusOp =
+    frame < 10
+      ? 0.72 * (1 - fadeRange(frame, 0, 10))
+      : frame >= tLook + 18
+        ? fadeRange(frame, tLook + 18, 12)
+        : fadeRange(frame, 10, 10) * 0.78;
+
+  const lampStates: ("off" | "white" | "gold")[] = [
+    "off",
+    "white",
+    "off",
+    "off",
+    "off",
+    "off",
+    "off",
+  ];
+
+  return (
+    <SceneFrame background="#1E1713">
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "960px 480px",
+          transform: `scale(${settleScale})`,
+          pointerEvents: "none",
+        }}
+      >
+        <PlateBg
+          src={door0}
+          cam={ROW_GROUND_CAM}
+          blurPx={20}
+          brightness={0.46}
+          saturate={0.8}
+        />
+
+        {/* Soft radial halo strictly behind Tuesday's lamp globe (radius 96 px, ends at y=300 < doorTop 340) */}
+        {tueHaloOp > 0.004 && (
+          <div
+            style={{
+              position: "absolute",
+              left: ROW.colCenters[TUE_INDEX] - 96,
+              top: ROW.lampY - 96,
+              width: 192,
+              height: 192,
+              borderRadius: "50%",
+              background:
+                "radial-gradient(circle at 50% 50%, rgba(255,251,240,1) 0%, rgba(255,250,236,0.35) 52%, rgba(255,250,236,0) 100%)",
+              opacity: tueHaloOp,
+              pointerEvents: "none",
+            }}
+          />
+        )}
+
+        <DoorColumnRow
+          doorClosedSrc={door0}
+          doorOpenSrc={door1}
+          idPrefix="s12"
+          lampStates={lampStates}
+          thuOpenMix={1}
+          tueTagBright
+          focusColIndex={focusCol}
+          focusOpacity={focusOp}
+          focusColor={focusCol === THU_INDEX ? PALETTE.paper : undefined}
+        />
+      </div>
+
+      {/* Tally strokes under Tuesday's door + ivory broken-line connector from Thu to 6th stroke */}
+      <OverlaySvg>
+        <TallyStrokes
+          startX={ROW.colCenters[TUE_INDEX] - 2 * 32}
+          topY={872}
+          height={96}
+          gap={32}
+          missGap={72}
+          strokeWidth={10}
+          color={PALETTE.ivory}
+          solidProgress={solidProgress}
+          missOutlineOpacity={missOp}
+        />
+
+        {connDraw > 0.004 && (
+          <g opacity={0.78}>
+            <defs>
+              <mask id="s12-thu-conn-mask">
+                <path
+                  d="M 960 858 L 960 920 L 618 920"
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeWidth={10}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  pathLength={1}
+                  strokeDasharray={1}
+                  strokeDashoffset={1 - connDraw}
+                />
+              </mask>
+            </defs>
+            <path
+              d="M 960 858 L 960 920 L 618 920"
+              fill="none"
+              stroke={PALETTE.ivory}
+              strokeWidth={4}
+              strokeDasharray="10 10"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              mask="url(#s12-thu-conn-mask)"
+            />
+          </g>
+        )}
+      </OverlaySvg>
+
+      <PaperTag text="Made-up example" x={116} y={74} opacity={1} />
+      <PaperTag
+        text="Who couldn't come?"
+        x={1240}
+        y={74}
+        opacity={fadeRange(frame, tCannot - 4, 12)}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s14 (11.275 s via holds.json):
+// Tuesday's lamp stays lit; Thursday's turns gold + gold line from her open door.
+// Cut to class-wait.jpg (made-up class table + empty chair + tally on quiet wall).
+// On "takes a seat": 0.6 s cross-fade to class-seated.jpg + broken stroke turns solid.
+// Hold >= 3 seconds with "Made-up example" & "Thursday too" on screen.
+// =========================================================================
+const s14: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const door0 = mediaSrc("door0.jpg");
+  const door1 = mediaSrc("door1.jpg");
+  const waitImg = mediaSrc("wait.jpg");
+  const seatedImg = mediaSrc("seated.jpg");
+
+  const tAsks = at("asks people");
+  const tAddsThu = at("adds a Thursday night");
+  const tCanCome = at("she can come");
+  const tTakesSeat = at("takes a seat");
+
+  // Phase 1: 7-column row (Tuesday stays lit white; Thursday turns gold + gold line draws)
+  const thuGoldMix = fadeRange(frame, tAddsThu, 16);
+  const thuGoldLineMix = easeOut01((frame - tAddsThu) / 18);
+  // Carry s12's broken-line connector and fade it off before Thursday lights gold
+  const s14ConnOp = 0.78 * (1 - fadeRange(frame, tAddsThu - 14, 14));
+
+  // Phase 2: Cut cleanly to class-wait.jpg on "she can come"
+  const toClassCut = frame >= tCanCome ? 1 : 0;
+  // 0.6 s (18 frames) cross-fade from class-wait.jpg to class-seated.jpg on "takes a seat"
+  const seatedMix = smooth01((frame - tTakesSeat) / 18);
+
+  const lampStates: ("off" | "white" | "gold")[] = [
+    "off",
+    "white",
+    "off",
+    thuGoldMix > 0.3 ? "gold" : "off",
+    "off",
+    "off",
+    "off",
+  ];
+  const lampLitMix = [0, 1, 0, thuGoldMix, 0, 0, 0];
+  const lampGoldMix = [0, 0, 0, thuGoldMix, 0, 0, 0];
+
+  const classCam = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+
+  return (
+    <SceneFrame background="#1E1713">
+      {/* Phase 1: 7-column row */}
+      <div style={{ position: "absolute", inset: 0, opacity: 1 - toClassCut }}>
+        <PlateBg
+          src={door0}
+          cam={ROW_GROUND_CAM}
+          blurPx={20}
+          brightness={0.46}
+          saturate={0.8}
+        />
+
+        <DoorColumnRow
+          doorClosedSrc={door0}
+          doorOpenSrc={door1}
+          idPrefix="s14"
+          lampStates={lampStates}
+          lampLitMix={lampLitMix}
+          lampGoldMix={lampGoldMix}
+          thuOpenMix={1}
+          thuGoldLineMix={thuGoldLineMix}
+          thuTagGold={thuGoldMix > 0.3}
+          tueTagBright
+        />
+
+        <OverlaySvg>
+          <TallyStrokes
+            startX={ROW.colCenters[TUE_INDEX] - 2 * 32}
+            topY={872}
+            height={96}
+            gap={32}
+            missGap={72}
+            strokeWidth={9}
+            color={PALETTE.ivory}
+            solidProgress={5}
+            missOutlineOpacity={1}
+          />
+          {s14ConnOp > 0.004 && (
+            <path
+              d="M 960 858 L 960 920 L 618 920"
+              fill="none"
+              stroke={PALETTE.ivory}
+              strokeWidth={4}
+              strokeDasharray="10 10"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={s14ConnOp}
+            />
+          )}
+        </OverlaySvg>
+
+        <PaperTag text="Made-up example" x={116} y={74} opacity={1} />
+        <PaperTag
+          text="Who is free then?"
+          x={1240}
+          y={74}
+          opacity={fadeRange(frame, tAsks, 12) * (1 - fadeRange(frame, tAddsThu - 4, 10))}
+        />
+        <PaperTag
+          text="Thursday too"
+          x={1240}
+          y={74}
+          opacity={fadeRange(frame, tAddsThu + 4, 12)}
+          tone="gold"
+        />
+      </div>
+
+      {/* Phase 2: Made-up class long table (wait.jpg -> seated.jpg, 0.6 s cross-fade) */}
+      {toClassCut > 0.004 && (
+        <div style={{ position: "absolute", inset: 0, opacity: toClassCut }}>
+          <PlateBg src={waitImg} cam={classCam} />
+          <PlateBg src={seatedImg} cam={classCam} opacity={seatedMix} />
+
+          {/* Tally carried over on quiet open plaster wall (upper right, clear of seated pupils) */}
+          <OverlaySvg>
+            <TallyStrokes
+              startX={1100}
+              topY={158}
+              height={104}
+              gap={36}
+              missGap={70}
+              strokeWidth={10}
+              color={PALETTE.ink}
+              solidProgress={5}
+              missOutlineOpacity={1}
+              missSolidMix={seatedMix}
+            />
+          </OverlaySvg>
+
+          {/* Bare dark ink "Made-up example" + small gold "Thursday too" tag on quiet wall */}
+          <QuietText
+            text="Made-up example"
+            x={1100}
+            y={76}
+            fontSize={LABEL_PX}
+            color={PALETTE.ink}
+            weight={700}
+          />
+
+          <PaperTag
+            text="Thursday too"
+            x={1470}
+            y={176}
+            opacity={1}
+            tone="gold"
+          />
+        </div>
+      )}
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s13_end_card: STEMhop shared brand end card
+// =========================================================================
+const s13_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s09_walk,
+  s13,
+  s11,
+  s12,
+  s14,
+  s13_end_card,
+};

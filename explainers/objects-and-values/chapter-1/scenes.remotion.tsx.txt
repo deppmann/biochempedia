@@ -1,0 +1,1338 @@
+// ===== world.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, lerp, progress, useScene } from "../../engine/src";
+
+export const SANS = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const HAND = "'Bradley Hand', 'Noteworthy', cursive";
+export const INK = "#2a1d12";
+export const IVORY = "#f7efdc";
+
+// ---------------------------------------------------------------- camera
+export type Cam = { x: number; y: number; s: number };
+/** Keeps the rough paper edge of a plate out of the frame. */
+export const clampCam = (c: Cam): Cam => {
+  const s = Math.max(1.06, c.s);
+  const mx = 26 + 960 / s;
+  const my = 26 + 540 / s;
+  return { s, x: clamp(c.x, mx, 1920 - mx), y: clamp(c.y, my, 1080 - my) };
+};
+export const C = (x: number, y: number, s: number): Cam => clampCam({ x, y, s });
+export const mixCam = (a: Cam, b: Cam, t: number): Cam =>
+  clampCam({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), s: lerp(a.s, b.s, t) });
+export const camPath = (frame: number, keys: [number, Cam][]): Cam => {
+  if (frame <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    const [f1, c1] = keys[i];
+    const [f0, c0] = keys[i - 1];
+    if (frame <= f1) return mixCam(c0, c1, easeInOutCubic(progress(frame, f0, f1 - f0)));
+  }
+  return keys[keys.length - 1][1];
+};
+export const toScreen = (c: Cam, px: number, py: number): [number, number] => [
+  (px - c.x) * c.s + 960,
+  (py - c.y) * c.s + 540,
+];
+
+export const ramp = (frame: number, a: number, b: number) => easeInOutCubic(progress(frame, a, b - a));
+/** 0 → 1 on enter, 1 → 0 after leave, about ten frames each. */
+export const span = (frame: number, enter: number, leave = 1e9, d = 10) =>
+  easeOutCubic(progress(frame, enter, d)) * (1 - easeInOutCubic(progress(frame, leave, d)));
+
+// ---------------------------------------------------------------- stage and plates
+export const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#17131a", overflow: "hidden" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+export const Layer: React.FC<{ cam: Cam; opacity?: number; filter?: string; children: React.ReactNode }> = ({
+  cam,
+  opacity = 1,
+  filter,
+  children,
+}) =>
+  opacity <= 0.003 ? null : (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity, filter }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: `translate(${960 - cam.x * cam.s}px, ${540 - cam.y * cam.s}px) scale(${cam.s})`,
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+
+export const Plate: React.FC<{ name: string; opacity?: number; filter?: string }> = ({ name, opacity = 1, filter }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.003) return null;
+  return (
+    <Img
+      data-background="true"
+      src={mediaSrc(name)!}
+      style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, opacity, filter }}
+    />
+  );
+};
+
+export const Svg: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => (
+  <svg
+    data-background="true"
+    width={1920}
+    height={1080}
+    viewBox="0 0 1920 1080"
+    style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", overflow: "visible", ...style }}
+  >
+    {children}
+  </svg>
+);
+
+// ---------------------------------------------------------------- shadows on the tiled wall
+export type Shade = { x: number; y?: number; k?: number; bend?: number; dir?: 1 | -1; sink?: number; o: number };
+
+// Outlines of the painted things that stand in front of the wall, traced on the plates.
+const BASIN =
+  "M748 665 L1176 665 Q1193 668 1197 690 L1212 735 L1254 815 L1253 862 Q1250 884 1225 891 L1150 906 Q1120 945 1000 958 L996 975 L996 1080 L925 1080 L925 958 Q830 948 780 905 L700 890 Q668 880 667 850 L668 815 L718 735 L727 684 Q730 667 748 665 Z";
+const BOX =
+  "M755 93 L1165 93 L1165 110 L1145 127 L1144 544 L1155 547 L1155 565 L765 565 L765 547 L777 544 L777 127 L755 110 Z";
+
+export const Shadows: React.FC<{ list: Shade[]; doorOpen?: boolean; strength?: number }> = ({
+  list,
+  doorOpen = false,
+  strength = 0.68,
+}) => (
+  <Svg style={{ mixBlendMode: "multiply" }}>
+    <defs>
+      <mask id="wall-only" maskUnits="userSpaceOnUse" x={0} y={0} width={1920} height={1080}>
+        <rect x={0} y={0} width={1920} height={1080} fill="#fff" />
+        <path d={BOX} fill="#000" />
+        {doorOpen ? <path d="M581 76 L796 140 L796 548 L583 575 Z" fill="#000" /> : null}
+        <path d={BASIN} fill="#000" />
+        <path d="M762 606 L773 602 L783 614 L785 630 L797 660 L789 664 L774 636 L766 630 Z" fill="#000" />
+        <path d="M776 662 Q778 655 807 655 Q838 655 838 662 L833 746 Q808 756 782 746 Z" fill="#000" />
+        <path d="M1076 646 L1096 646 L1097 700 L1108 735 L1104 744 L1065 744 L1062 732 L1075 700 Z M1127 676 L1147 676 L1149 712 L1176 730 L1170 752 L1112 752 L1108 735 L1126 712 Z" fill="#000" />
+      </mask>
+      <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+        <feGaussianBlur stdDeviation={9} />
+      </filter>
+      <linearGradient id="foot" gradientUnits="userSpaceOnUse" x1={0} y1={-240} x2={0} y2={130}>
+        <stop offset="0" stopColor="#120b12" stopOpacity={1} />
+        <stop offset="0.66" stopColor="#120b12" stopOpacity={0.95} />
+        <stop offset="1" stopColor="#120b12" stopOpacity={0} />
+      </linearGradient>
+    </defs>
+    <g mask="url(#wall-only)">
+      {list.map((s, i) => {
+        if (s.o <= 0.003) return null;
+        const bend = s.bend ?? 0;
+        const dir = s.dir ?? 1;
+        return (
+          <g
+            key={i}
+            opacity={s.o * strength}
+            transform={`translate(${s.x} ${(s.y ?? 610) + (s.sink ?? 0)}) scale(${s.k ?? 1})`}
+          >
+            <g filter="url(#soft)" transform={`rotate(${dir * bend * 15} 0 120)`}>
+              <path
+                d="M -30 -112 C -30 -92 -50 -84 -78 -76 C -120 -62 -134 -28 -136 34 L -140 130 L 140 130 L 136 34 C 134 -28 120 -62 78 -76 C 50 -84 30 -92 30 -112 Z"
+                fill="url(#foot)"
+              />
+              <ellipse
+                cx={dir * bend * 62}
+                cy={-172 + bend * 44}
+                rx={56}
+                ry={70}
+                fill="url(#foot)"
+                transform={`rotate(${dir * bend * 34} ${dir * bend * 62} ${-172 + bend * 44})`}
+              />
+              <path
+                d={`M -30 -108 L ${dir * bend * 62 - 30} ${-140 + bend * 44} L ${dir * bend * 62 + 30} ${-140 + bend * 44} L 30 -108 Z`}
+                fill="url(#foot)"
+              />
+            </g>
+          </g>
+        );
+      })}
+    </g>
+  </Svg>
+);
+
+// ---------------------------------------------------------------- water from the middle tap
+export const Water: React.FC<{ fall: number; pool: number; o?: number; soft?: boolean }> = ({ fall, pool, o = 1, soft }) => {
+  const { frame } = useScene();
+  if (fall <= 0.01 || o <= 0.003) return null;
+  const end = 739 + 54 * clamp(fall);
+  const wob = Math.sin(frame * 0.5) * 0.7;
+  if (soft) {
+    return (
+      <Svg>
+        <defs>
+          <radialGradient id="shimmer">
+            <stop offset="0" stopColor="#a9d2ea" stopOpacity={0.85} />
+            <stop offset="0.55" stopColor="#a9d2ea" stopOpacity={0.55} />
+            <stop offset="1" stopColor="#a9d2ea" stopOpacity={0} />
+          </radialGradient>
+          <radialGradient id="gleam">
+            <stop offset="0" stopColor="#f2fbff" stopOpacity={0.8} />
+            <stop offset="1" stopColor="#f2fbff" stopOpacity={0} />
+          </radialGradient>
+        </defs>
+        <g opacity={o}>
+          {pool > 0.01 ? (
+            <>
+              <ellipse cx={961} cy={793} rx={26 + 124 * pool} ry={5 + 16 * pool} fill="url(#shimmer)" />
+              {[0, 1, 2].map((i) => (
+                <ellipse
+                  key={i}
+                  cx={961 + (i - 1) * 52 * pool + Math.sin(frame / 17 + i * 2) * 9}
+                  cy={793 + (i === 1 ? 4 : -2)}
+                  rx={30 * pool}
+                  ry={4 * pool}
+                  fill="url(#gleam)"
+                  opacity={0.6 + 0.4 * Math.sin(frame / 11 + i * 2.1)}
+                />
+              ))}
+            </>
+          ) : null}
+          <path
+            d={`M 961 740 Q ${961 + wob} ${(740 + end) / 2} 961 ${end}`}
+            stroke="#b4dbf0"
+            strokeOpacity={0.85}
+            strokeWidth={3.2}
+            fill="none"
+            strokeLinecap="round"
+          />
+          <path
+            d={`M 961 742 Q ${961 + wob} ${(742 + end) / 2} 961 ${end - 2}`}
+            stroke="#fbfeff"
+            strokeOpacity={0.85}
+            strokeWidth={1.1}
+            fill="none"
+            strokeLinecap="round"
+            strokeDasharray="11 5"
+            strokeDashoffset={-frame * 2}
+          />
+        </g>
+      </Svg>
+    );
+  }
+  return (
+    <Svg>
+      <defs>
+        {/* the towel hangs in front of the bowl */}
+        <mask id="behind-towel" maskUnits="userSpaceOnUse" x={0} y={0} width={1920} height={1080}>
+          <rect x={0} y={0} width={1920} height={1080} fill="#fff" />
+          <path d="M783 822 Q800 802 830 802 L905 805 Q926 810 920 822 L910 850 L908 920 L783 915 Z" fill="#000" />
+        </mask>
+      </defs>
+      <g opacity={o} mask="url(#behind-towel)">
+        {pool > 0.01 ? (
+          <>
+            <ellipse
+              cx={961}
+              cy={793}
+              rx={20 + 100 * pool}
+              ry={3 + 10 * pool}
+              fill="rgba(160,202,224,0.55)"
+              stroke="rgba(235,247,252,0.75)"
+              strokeWidth={1.6}
+            />
+            <ellipse cx={961} cy={793} rx={10 + 40 * pool} ry={2 + 4 * pool} fill="none" stroke="rgba(245,252,255,0.7)" strokeWidth={1.2} />
+          </>
+        ) : null}
+        <path d={`M 956.5 739 Q ${958 + wob} ${(739 + end) / 2} 958.5 ${end} L 963.5 ${end} Q ${964 + wob} ${(739 + end) / 2} 965.5 739 Z`} fill="rgba(196,226,240,0.72)" stroke="rgba(92,136,164,0.8)" strokeWidth={1.2} />
+        <path d={`M 959.5 741 Q ${960 + wob * 1.6} ${(741 + end) / 2} 960 ${end - 3}`} stroke="rgba(255,255,255,0.95)" strokeWidth={1.8} fill="none" strokeLinecap="round" strokeDasharray="13 4" strokeDashoffset={-frame * 2} />
+      </g>
+    </Svg>
+  );
+};
+
+// ---------------------------------------------------------------- soft light on one thing
+export const Light: React.FC<{ x: number; y: number; rx: number; ry?: number; o: number; strength?: number }> = ({
+  x,
+  y,
+  rx,
+  ry = rx,
+  o,
+  strength = 0.5,
+}) => {
+  if (o <= 0.003) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x - rx,
+        top: y - ry,
+        width: 2 * rx,
+        height: 2 * ry,
+        opacity: o,
+        mixBlendMode: "screen",
+        background: `radial-gradient(closest-side, rgba(255,232,180,${strength}) 0%, rgba(255,232,180,${strength * 0.7}) 50%, rgba(255,232,180,0) 100%)`,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+/** A slight soft dimming of the room around one thing (screen coordinates). */
+export const RoomDim: React.FC<{ cam: Cam; x: number; y: number; r: number; o: number; strength?: number }> = ({
+  cam,
+  x,
+  y,
+  r,
+  o,
+  strength = 0.26,
+}) => {
+  if (o <= 0.003) return null;
+  const [sx, sy] = toScreen(cam, x, y);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity: o,
+        background: `radial-gradient(circle at ${sx}px ${sy}px, rgba(46,28,14,0) ${r * cam.s}px, rgba(46,28,14,${strength}) ${r * cam.s * 2.1}px)`,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// ---------------------------------------------------------------- words
+export const Label: React.FC<{
+  lines: string[];
+  x: number;
+  y: number;
+  o: number;
+  color?: string;
+  size?: number;
+  align?: "left" | "center";
+  fixed?: string;
+}> = ({ lines, x, y, o, color = INK, size = 46, align = "left", fixed }) => {
+  if (o <= 0.003) return null;
+  return (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        opacity: o,
+        transform: align === "center" ? "translateX(-50%)" : undefined,
+        textAlign: align,
+        fontFamily: SANS,
+        fontWeight: 600,
+        fontSize: size,
+        lineHeight: 1.2,
+        color,
+        whiteSpace: "nowrap",
+        textShadow: color === IVORY ? "0 2px 10px rgba(0,0,0,0.75)" : "0 0 12px rgba(255,248,232,0.8)",
+      }}
+    >
+      {lines.map((l) => (
+        <div key={l}>{l}</div>
+      ))}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------- the name on the mirror
+/** Order of the letters of "Nacirema" after k moves: each move takes the last letter to place k. */
+const ORDERS: number[][] = (() => {
+  const all = [[0, 1, 2, 3, 4, 5, 6, 7]];
+  for (let k = 0; k < 7; k++) {
+    const next = [...all[k]];
+    const last = next.pop()!;
+    next.splice(k, 0, last);
+    all.push(next);
+  }
+  return all;
+})();
+const NAME = "Nacirema".split("");
+
+let measure: CanvasRenderingContext2D | null = null;
+const width = (ch: string, px: number) => {
+  measure = measure ?? document.createElement("canvas").getContext("2d")!;
+  measure.font = `700 100px ${HAND}`;
+  return (measure.measureText(ch).width / 100) * px;
+};
+
+export const MirrorName: React.FC<{
+  cam: Cam;
+  /** 0..8: how many letters have been written. */
+  written: number;
+  /** 0..7: how many letters have changed places. */
+  turned: number;
+  o?: number;
+  q?: number;
+}> = ({ cam, written, turned, o = 1, q = 0 }) => {
+  if (o <= 0.003) return null;
+  const size = 37.5 * cam.s;
+  const [cx, cy] = toScreen(cam, 960, 316);
+  const k = Math.min(6, Math.floor(turned));
+  const t = turned >= 7 ? 1 : easeInOutCubic(turned - k);
+  const done = turned >= 7;
+  const glyph = (i: number) => (done && i === 7 ? "A" : done && i === 0 ? "n" : NAME[i]);
+  const place = (order: number[]) => {
+    const w = order.map((i) => width(glyph(i), size) + size * 0.03);
+    let x = -w.reduce((a, b) => a + b, 0) / 2;
+    const out: number[] = [];
+    order.forEach((i, n) => {
+      out[i] = x + w[n] / 2;
+      x += w[n];
+    });
+    return out;
+  };
+  const a = place(ORDERS[k]);
+  const b = place(ORDERS[k + 1]);
+  const mover = ORDERS[k][7];
+  const ink: React.CSSProperties = {
+    position: "absolute",
+    fontFamily: HAND,
+    fontWeight: 700,
+    color: IVORY,
+    lineHeight: 1.2,
+    textAlign: "center",
+    textShadow: "0 2px 8px rgba(0,0,0,0.8), 0 0 3px rgba(0,0,0,0.6)",
+  };
+  return (
+    <div style={{ position: "absolute", left: 0, top: 0, opacity: o }}>
+      {NAME.map((_, i) => {
+        const show = clamp(written - i);
+        if (show <= 0.001) return null;
+        const x = lerp(a[i], b[i], turned <= 0 ? 0 : t);
+        const lift = i === mover && turned > 0 && !done ? Math.sin(Math.PI * t) * size * 0.95 : 0;
+        const w = size * 1.1;
+        return (
+          <span
+            key={i}
+            style={{
+              ...ink,
+              left: cx + x - w / 2,
+              top: cy - size * 0.6 - lift,
+              width: w,
+              fontSize: size,
+              clipPath: show < 0.999 ? `inset(-20% ${(1 - show) * 100}% -20% -20%)` : undefined,
+            }}
+          >
+            {glyph(i)}
+          </span>
+        );
+      })}
+      {q > 0.003 ? (
+        <span style={{ ...ink, left: cx - 80, top: cy + 30 * cam.s, width: 160, fontSize: 48 * cam.s, opacity: q }}>?</span>
+      ) : null}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------- steam on the mirror (plate coords)
+const PUFFS = [
+  [880, 240, 70, 0],
+  [1030, 230, 62, 6],
+  [960, 290, 95, 12],
+  [875, 360, 80, 18],
+  [1045, 350, 82, 24],
+  [950, 410, 92, 30],
+  [880, 470, 70, 36],
+  [1035, 465, 68, 42],
+  [960, 215, 60, 48],
+  // later waves, so the glass keeps clouding while the name stands there
+  [885, 440, 84, 116],
+  [1030, 400, 78, 130],
+  [900, 250, 80, 184],
+  [1025, 300, 84, 196],
+];
+
+export const Steam: React.FC<{ t: number; drift: number; o?: number }> = ({ t, drift, o = 1 }) => {
+  if (o <= 0.003) return null;
+  return (
+    <Svg>
+      <defs>
+        <clipPath id="glass">
+          <rect x={840} y={184} width={240} height={320} />
+        </clipPath>
+        <filter id="fog" x="-60%" y="-60%" width="220%" height="220%">
+          <feGaussianBlur stdDeviation={16} />
+        </filter>
+      </defs>
+      <g clipPath="url(#glass)" opacity={o}>
+        {PUFFS.map(([x, y, r, d], i) => {
+          const g = easeOutCubic(progress(t, d, 30));
+          if (g <= 0.01) return null;
+          return (
+            <circle
+              key={i}
+              cx={x + Math.sin(drift / 40 + i) * 7}
+              cy={y + Math.cos(drift / 53 + i * 2) * 6 + (d > 100 ? 90 * (1 - g) : 0)}
+              r={r * (0.4 + 0.6 * g)}
+              fill="rgb(188,182,178)"
+              opacity={(d > 100 ? 0.24 : 0.2) * g}
+              filter="url(#fog)"
+            />
+          );
+        })}
+      </g>
+    </Svg>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  C,
+  INK as C_INK,
+  IVORY,
+  Label,
+  Layer,
+  Light,
+  MirrorName,
+  Plate,
+  RoomDim,
+  Shadows,
+  Stage,
+  Steam,
+  Svg,
+  Water,
+  camPath,
+  mixCam,
+  ramp,
+  span,
+  toScreen,
+  type Cam,
+  type Shade,
+} from "./world";
+
+// Cameras that two scenes share, so each scene opens on the picture the last one ended on.
+const WIDE = C(960, 540, 1.06);
+const S02_END = C(960, 700, 2.2);
+const TRAY = C(840, 725, 1.75);
+const MIRROR = C(960, 344, 2.4);
+const S07_END = C(1180, 600, 1.45);
+const CUP = C(808, 670, 2.3);
+
+const toggle = (frame: number, at: number) => (frame >= at ? 1 : 0);
+
+/** A shadow that comes in from the left, bows toward the box and goes. */
+const visitor = (f: number, x: number, enter: number, bow: number, leave: number): Shade => {
+  const come = ramp(f, enter, enter + 22);
+  const go = ramp(f, leave, leave + 22);
+  return {
+    x: x - 120 * (1 - come) - 130 * go,
+    o: come * (1 - go),
+    bend: ramp(f, bow, bow + 22) * (1 - 0.8 * ramp(f, leave - 6, leave + 12)),
+  };
+};
+
+// ===========================================================================
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fEach = at("Each day");
+  const fBow = at("bow");
+  const fWhat = at("What are");
+  const cam = camPath(frame, [
+    [0, WIDE],
+    [fWhat - 10, C(930, 440, 1.36)],
+    [durationInFrames - 1, C(960, 360, 1.75)],
+  ]);
+  return (
+    <Stage>
+      <Layer cam={cam}>
+        <Plate name="candle.jpg" />
+        <Shadows
+          list={[
+            visitor(frame, 570, 4, 36, fEach - 14),
+            visitor(frame, 570, fEach, fEach + 28, fBow - 26),
+            visitor(frame, 575, fBow - 24, fBow, fWhat - 8),
+          ]}
+        />
+      </Layer>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+const JARS: [number, number, number][] = [
+  [846, 232, 40], [897, 234, 38], [987, 250, 44], [1064, 236, 46],
+  [840, 374, 38], [903, 368, 50], [1026, 374, 52], [1083, 367, 36],
+  [846, 494, 44], [918, 496, 48], [1008, 516, 40], [1072, 494, 46],
+];
+
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const fDesc = at("described");
+  const fJournal = at("journal");
+  const fThink = at("They think");
+  const fWeak = at("weakness");
+  const fBox = at("The box");
+  const fFull = at("full of charms");
+  const fBelow = at("Below it");
+  const fWash = at("they wash");
+  const fHoly = at("holy water");
+
+  const cam = camPath(frame, [
+    [0, WIDE],
+    [fBox - 16, C(940, 500, 1.18)],
+    [fBox + 26, C(940, 330, 1.9)],
+    [fBelow - 6, C(940, 334, 1.95)],
+    [fBelow + 32, C(960, 660, 2.0)],
+    [fWash + 45, S02_END],
+  ]);
+  const open = ramp(frame, fFull, fFull + 18);
+  const gone = ramp(frame, fBox - 14, fBox + 6);
+  const ugly = ramp(frame, fThink + 8, fThink + 40);
+  const weak = ramp(frame, fWeak, fWeak + 34);
+  const other = ramp(frame, fThink - 6, fThink + 18);
+  const one = ramp(frame, fDesc - 4, fDesc + 18);
+  const two = ramp(frame, fJournal - 4, fJournal + 20);
+
+  return (
+    <Stage>
+      <Layer cam={cam}>
+        <Plate name="candle.jpg" />
+        <Plate name="open.jpg" opacity={open} />
+        <Shadows
+          list={[
+            { x: 565 - 110 * (1 - one), o: one * (1 - gone), bend: 0.55 * ugly + 0.45 * weak, sink: 62 * weak },
+            { x: 1315 + 110 * (1 - two) + 100 * other, o: two * (1 - other), dir: -1 },
+          ]}
+        />
+        {JARS.map(([x, y, r], i) => (
+          <Light key={i} x={x} y={y} rx={r * 1.15} ry={r * 1.35} o={span(frame, fFull + 16 + i * 3, 1e9, 8)} strength={0.55} />
+        ))}
+        <Water fall={progress(frame, fWash + 4, fHoly - fWash - 4)} pool={ramp(frame, fHoly, fHoly + 34)} />
+      </Layer>
+      <Label
+        lines={["Miner, 1956"]}
+        x={104}
+        y={190}
+        color={IVORY}
+        fixed="year of the article"
+        o={span(frame, at("Horace"), fBox - 16)}
+      />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s03 — friends leave; the brush and the powder; the visit to the dentist
+// ===========================================================================
+const BRUSH_W = 900;
+const BRUSH_H = (BRUSH_W * 132) / 298;
+type Pose = { x: number; y: number; r: number };
+
+const brushPoint = (p: Pose, lx: number, ly: number): [number, number] => {
+  const dx = lx - BRUSH_W / 2;
+  const dy = ly - BRUSH_H / 2;
+  const a = (p.r * Math.PI) / 180;
+  return [p.x + dx * Math.cos(a) - dy * Math.sin(a), p.y + dx * Math.sin(a) + dy * Math.cos(a)];
+};
+
+// Grains settle among the bristle tips, whose top rises toward the handle.
+const GRAINS = Array.from({ length: 150 }, (_, i) => {
+  const u = ((i * 67) % 150) / 150;
+  const v = ((i * 53) % 31) / 31;
+  return { lx: 18 + 206 * u, ly: 232 - 66 * u + 34 * v * v, r: 2.6 + 3.2 * (((i * 11) % 7) / 7), d: i };
+});
+
+const BrushAndPowder: React.FC<{ fUp: number; fHog: number; fPowder: number; fMove: number; o: number }> = ({
+  fUp,
+  fHog,
+  fPowder,
+  fMove,
+  o,
+}) => {
+  const { frame, mediaSrc } = useScene();
+  const rise = easeOutCubic(progress(frame, fUp, 42));
+  const near = ramp(frame, fHog - 8, fHog + 24);
+  const keys: [number, Pose][] = [
+    [fUp, { x: 1040, y: 1290, r: -22 }],
+    [fUp + 42, { x: 1010, y: 400, r: -8 }],
+    [fMove - 4, { x: 990, y: 390, r: 2 }],
+    [fMove + 16, { x: 1160, y: 370, r: -14 }],
+    [fMove + 34, { x: 870, y: 420, r: 13 }],
+    [fMove + 52, { x: 1060, y: 290, r: -27 }],
+    [fMove + 74, { x: 950, y: 440, r: 6 }],
+  ];
+  let pose = keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    const [f0, a] = keys[i - 1];
+    const [f1, b] = keys[i];
+    if (frame > f0) {
+      const t = i === 1 ? rise : easeInOutCubic(progress(frame, f0, f1 - f0));
+      pose = { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), r: lerp(a.r, b.r, t) };
+    }
+  }
+  const tin = easeOutCubic(progress(frame, fUp + 8, 16));
+  return (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity: o }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 470,
+          top: 786,
+          width: 360,
+          height: 56,
+          borderRadius: "50%",
+          background: "radial-gradient(closest-side, rgba(0,0,0,0.75), rgba(0,0,0,0))",
+          opacity: tin,
+        }}
+      />
+      <Img
+        data-background="true"
+        src={mediaSrc("powder.png")!}
+        style={{ position: "absolute", left: 480, top: 580, width: 340, height: (340 * 172) / 248, opacity: tin, filter: "brightness(0.9) sepia(0.2)" }}
+      />
+      <Img
+        data-background="true"
+        src={mediaSrc("brush.png")!}
+        style={{
+          position: "absolute",
+          left: pose.x - BRUSH_W / 2,
+          top: pose.y - BRUSH_H / 2,
+          width: BRUSH_W,
+          height: BRUSH_H,
+          transform: `rotate(${pose.r}deg) scale(${1 + 0.06 * near})`,
+          filter: "sepia(0.18) brightness(1.02) drop-shadow(0 0 34px rgba(255,190,100,0.4))",
+        }}
+      />
+      <Svg>
+        {GRAINS.map((g, i) => {
+          const start = fPowder - 14 + g.d * 0.3;
+          const t = progress(frame, start, 18);
+          if (t <= 0) return null;
+          const s = 1 + 0.06 * near;
+          const [tx, ty] = brushPoint(pose, BRUSH_W / 2 + (g.lx - BRUSH_W / 2) * s, BRUSH_H / 2 + (g.ly - BRUSH_H / 2) * s);
+          const sx = 590 + (i % 9) * 9;
+          const sy = 650 + (i % 5) * 4;
+          const x = lerp(sx, tx, t);
+          const y = lerp(sy, ty, t) - Math.sin(Math.PI * t) * (330 - (i % 7) * 12) * (t < 1 ? 1 : 0);
+          return <circle key={i} cx={x} cy={y} r={g.r} fill="#fbf6ea" stroke="rgba(150,120,85,0.55)" strokeWidth={1} />;
+        })}
+      </Svg>
+    </div>
+  );
+};
+
+const Glint: React.FC<{ cam: Cam; x: number; y: number; t: number }> = ({ cam, x, y, t }) => {
+  if (t <= 0 || t >= 1) return null;
+  const [sx, sy] = toScreen(cam, x, y);
+  const k = Math.sin(Math.PI * t);
+  const R = 92 * k;
+  return (
+    <Svg>
+      <circle cx={sx} cy={sy} r={R * 0.55} fill="rgba(255,240,200,0.42)" />
+      <path
+        d={`M ${sx - R} ${sy} Q ${sx} ${sy} ${sx} ${sy - R} Q ${sx} ${sy} ${sx + R} ${sy} Q ${sx} ${sy} ${sx} ${sy + R} Q ${sx} ${sy} ${sx - R} ${sy} Z`}
+        fill="#fffbee"
+      />
+    </Svg>
+  );
+};
+
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const fTeeth = at("teeth will");
+  const fFriends = at("friends");
+  const fSo = at("So every day");
+  const fHog = at("hog hairs");
+  const fPowder = at("magical");
+  const fMove = at("move it");
+  const fVisit = at("Once or");
+  const fSharp = at("sharp tools");
+  const fShut = 20;
+
+  const toClose = ramp(frame, fSo - 14, fSo + 12);
+  const cam =
+    frame < fSo - 14
+      ? camPath(frame, [
+          [0, S02_END],
+          [34, C(960, 540, 1.1)],
+        ])
+      : mixCam(C(960, 540, 1.1), C(960, 640, 1.4), toClose);
+  const water = 1 - ramp(frame, 6, fShut - 2);
+
+  const come = ramp(frame, fShut + 2, fShut + 20);
+  const leave = ramp(frame, fFriends, fFriends + 44);
+  const list: Shade[] = [
+    { x: 590, o: come * (1 - toClose), bend: 0.75 * ramp(frame, fTeeth, fTeeth + 24) },
+    { x: 380 - 300 * leave, o: come * (1 - ramp(frame, fFriends + 14, fFriends + 44)), dir: 1 },
+    { x: 1315 + 340 * leave, o: come * (1 - ramp(frame, fFriends + 14, fFriends + 44)), dir: -1 },
+  ];
+
+  const dent = ramp(frame, fVisit - 14, fVisit + 6);
+  const dcam = camPath(frame, [
+    [fVisit - 14, C(760, 380, 1.45)],
+    [fSharp - 34, C(820, 370, 1.6)],
+    [fSharp + 18, TRAY],
+  ]);
+  const glints: [number, number, number][] = [
+    [714, 861, fSharp + 2],
+    [786, 869, fSharp + 30],
+    [838, 856, fSharp + 58],
+    [880, 866, fSharp + 86],
+    [926, 852, fSharp + 114],
+    [760, 850, fSharp + 140],
+  ];
+
+  return (
+    <Stage>
+      {dent < 1 ? (
+        <>
+          <Layer cam={cam} filter={toClose > 0 ? `blur(${15 * toClose}px) brightness(${1 - 0.42 * toClose})` : undefined}>
+            <Plate name={frame < fShut ? "open.jpg" : "candle.jpg"} />
+            {frame < fShut ? <Water fall={1} pool={1} o={water} /> : null}
+            {JARS.map(([x, y, r], i) => (
+              <Light key={i} x={x} y={y} rx={r * 1.15} ry={r * 1.35} o={1 - ramp(frame, 0, 14)} strength={0.55} />
+            ))}
+            <Shadows list={list} />
+          </Layer>
+          {frame >= fSo - 4 ? (
+            <BrushAndPowder fUp={fSo} fHog={fHog} fPowder={fPowder} fMove={fMove} o={1} />
+          ) : null}
+        </>
+      ) : null}
+      <Layer cam={dcam} opacity={dent}>
+        <Plate name="dentist.jpg" />
+      </Layer>
+      {glints.map(([x, y, f], i) => (
+        <Glint key={i} cam={dcam} x={x} y={y} t={progress(frame, f, 22)} />
+      ))}
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s04, s05 — the name in the steam
+// ===========================================================================
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const fCalled = at("called them");
+  const fWho = at("Who are");
+  const inRoom = ramp(frame, 0, 20);
+  return (
+    <Stage>
+      {inRoom < 1 ? (
+        <Layer cam={TRAY}>
+          <Plate name="dentist.jpg" />
+        </Layer>
+      ) : null}
+      <Layer cam={MIRROR} opacity={inRoom}>
+        <Plate name="candle.jpg" />
+        <Steam t={frame - 14} drift={frame} />
+      </Layer>
+      <MirrorName cam={MIRROR} written={8 * progress(frame, fCalled + 8, 38)} turned={0} q={span(frame, fWho)} />
+    </Stage>
+  );
+};
+
+const s05_hold: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+  return (
+    <Stage>
+      <Layer cam={MIRROR}>
+        <Plate name="candle.jpg" />
+        <Steam t={233 + frame} drift={247 + frame} />
+      </Layer>
+      <MirrorName cam={MIRROR} written={8} turned={0} q={1} />
+      <CountdownRing durationSec={durationInFrames / 30} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s06 — the shot that carries the film
+// ===========================================================================
+const PANEL_W = 960;
+const PANEL_H = 1080;
+const PANEL_CAM = { x: 960, y: 525, s: 1.2 };
+
+/** The two rooms' names, on the tiles between the box and the basin, each on a soft wash that quiets the grout. */
+const RoomNames: React.FC<{ o: number }> = ({ o }) => {
+  if (o <= 0.003) return null;
+  return (
+    <>
+      {[
+        { name: "Nacirema", x: PANEL_W / 2, color: IVORY, wash: "126,92,56" },
+        { name: "American", x: PANEL_W * 1.5, color: C_INK, wash: "234,216,182" },
+      ].map((n) => (
+        <React.Fragment key={n.name}>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: n.x - 130,
+              top: 605,
+              width: 260,
+              height: 80,
+              opacity: o,
+              borderRadius: 34,
+              background: `rgb(${n.wash})`,
+              filter: "blur(7px)",
+            }}
+          />
+          <Label lines={[n.name]} x={n.x} y={613} align="center" color={n.color} size={54} o={o} />
+        </React.Fragment>
+      ))}
+    </>
+  );
+};
+
+const Panel: React.FC<{ name: string; x: number; y: number; w: number; h: number; cam: Cam; o: number }> = ({
+  name,
+  x,
+  y,
+  w,
+  h,
+  cam,
+  o,
+}) => {
+  const { mediaSrc } = useScene();
+  if (o <= 0.003) return null;
+  return (
+    <div data-background="true" style={{ position: "absolute", left: x, top: y, width: w, height: h, overflow: "hidden", opacity: o }}>
+      <Img
+        data-background="true"
+        src={mediaSrc(name)!}
+        style={{
+          position: "absolute",
+          left: w / 2 - cam.x * cam.s,
+          top: h / 2 - cam.y * cam.s,
+          width: 1920 * cam.s,
+          height: 1080 * cam.s,
+          maxWidth: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+const BRIGHT = "brightness(1.75) contrast(0.86) saturate(1.08)";
+
+const s06: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fShrine = at("The shrine");
+  const fCab = at("medicine");
+  const fBundle = at("The bundle");
+  const fBrush = at("toothbrush");
+  const fHoly = at("holy");
+  const fNothing = at("Nothing");
+  const fOnly = at("Only");
+  const fClick = fShrine - 2;
+
+  const boxCam = C(960, 330, 1.75);
+  const cupCam = C(830, 672, 2.6);
+  const cam = camPath(frame, [
+    [40, MIRROR],
+    [fClick - 4, C(960, 540, 1.1)],
+    [fCab - 22, C(960, 540, 1.1)],
+    [fCab + 8, boxCam],
+    [fBundle - 2, boxCam],
+    [fBundle + 34, cupCam],
+  ]);
+  const turned = 7 * progress(frame, 2, 34);
+  const clear = 1 - ramp(frame, 43, fClick - 6);
+  const lamp = toggle(frame, fClick);
+  const dent = ramp(frame, fHoly - 2, fHoly + 14);
+  const dcam = camPath(frame, [
+    [fHoly, C(960, 480, 1.12)],
+    [fNothing + 16, C(940, 500, 1.24)],
+  ]);
+  const split = ramp(frame, fNothing - 4, fNothing + 16);
+  const cabinet = span(frame, fCab, fBundle - 4, 12);
+  const brush = span(frame, fBrush, 1e9, 12);
+  const words = span(frame, fOnly + 4, durationInFrames);
+
+  return (
+    <Stage>
+      {split < 1 ? (
+        <>
+          <Layer cam={cam}>
+            <Plate name={lamp ? "lamp.jpg" : "candle.jpg"} />
+            <Steam t={383 + frame} drift={397 + frame} o={lamp ? 0 : clear} />
+            <Light x={960} y={330} rx={330} ry={350} o={cabinet} strength={0.34} />
+            <Light x={808} y={678} rx={140} ry={170} o={brush} strength={0.45} />
+          </Layer>
+          <RoomDim cam={cam} x={960} y={330} r={250} o={cabinet} />
+          <RoomDim cam={cam} x={808} y={678} r={105} o={brush * (1 - dent)} />
+          <MirrorName cam={cam} written={8} turned={turned} o={lamp ? 0 : clear} q={1 - ramp(frame, 0, 8)} />
+          <Layer cam={dcam} opacity={dent}>
+            <Plate name="dentist.jpg" filter={BRIGHT} />
+          </Layer>
+        </>
+      ) : null}
+      <Panel name="candle.jpg" x={0} y={0} w={PANEL_W} h={PANEL_H} cam={PANEL_CAM} o={split} />
+      <Panel name="lamp.jpg" x={PANEL_W} y={0} w={PANEL_W} h={PANEL_H} cam={PANEL_CAM} o={split} />
+      <RoomNames o={words} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s07 — the light swings, then the word "because"
+// ===========================================================================
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const fStrange = at("strange");
+  const fCruel = Math.max(at("cruel"), fStrange + 25);
+  const fSuper = Math.max(at("superstitious"), fCruel + 25);
+  const fRest = fSuper + 26;
+  const fJudge = at("Judging");
+  const fCalled = at("ethnocentrism");
+  const fBecause = at("because");
+  const fMight = at("You might");
+  const fBow = at("they bow");
+  const fMaybe = at("Maybe");
+  const fWhere = at("Where does");
+  const fHouse = at("own house");
+
+  const grow = ramp(frame, 2, 30);
+  const candle = (frame >= fStrange && frame < fCruel) || (frame >= fSuper && frame < fRest);
+  const cam = camPath(frame, [
+    [30, C(960, 540, 1.07)],
+    [fWhere - 2, C(960, 540, 1.07)],
+    [fWhere + 40, S07_END],
+  ]);
+
+  // One shadow at a time: each has gone before the next one comes.
+  const a = ramp(frame, fJudge, fJudge + 24);
+  const walk = ramp(frame, fCalled + 26, fCalled + 62);
+  const deep = ramp(frame, fBow - 4, fBow + 24);
+  const aGo = ramp(frame, fMaybe, fMaybe + 18);
+  const you = ramp(frame, fMaybe + 19, fMaybe + 43);
+  const youGo = ramp(frame, fHouse - 42, fHouse - 24);
+  const child = ramp(frame, fHouse - 23, fHouse);
+
+  const list: Shade[] = [
+    {
+      x: lerp(360 + 110 * a, 540, walk) - 130 * aGo,
+      y: lerp(640, 690, walk),
+      o: a * (1 - aGo),
+      bend: 1.35 * deep,
+    },
+    { x: 1310 + 110 * (1 - you), o: you * (1 - youGo), dir: -1 },
+    { x: 1228, y: 668, k: 0.6, o: child, dir: -1 },
+  ];
+  const labelsOff = fWhere - 14;
+
+  return (
+    <Stage>
+      {grow < 1 ? (
+        <>
+          <Panel name="candle.jpg" x={0} y={0} w={PANEL_W} h={PANEL_H} cam={PANEL_CAM} o={1} />
+          <Panel
+            name="lamp.jpg"
+            x={lerp(PANEL_W, 0, grow)}
+            y={0}
+            w={lerp(PANEL_W, 1920, grow)}
+            h={PANEL_H}
+            cam={{ x: 960, y: lerp(PANEL_CAM.y, 540, grow), s: lerp(PANEL_CAM.s, 1.07, grow) }}
+            o={1}
+          />
+          <RoomNames o={1 - ramp(frame, 0, 10)} />
+        </>
+      ) : (
+        <Layer cam={cam}>
+          <Plate name={candle ? "candle.jpg" : "lamp.jpg"} />
+          <Shadows list={list} strength={0.52} />
+          <Water fall={progress(frame, fBecause, 14)} pool={ramp(frame, fBecause + 12, fBecause + 48)} />
+        </Layer>
+      )}
+      <Label lines={["Ethnocentrism"]} x={1506} y={116} o={span(frame, fCalled, labelsOff)} />
+      <Label lines={["They're", "strange,", "because ..."]} x={100} y={120} o={span(frame, fBecause, labelsOff)} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s08 — family.jpg: the same room, with its people
+// ===========================================================================
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fTerm = at("cultural relativism");
+  const fUnder = at("understand");
+  const fMeans = at("means");
+  const fPeople = at("people who");
+  const fAsk = at("Ask someone");
+  const fBrushes = at("brushes");
+  const fTeeth = at("teeth healthy");
+  const fNot = at("That doesnt");
+  const fEvery = at("every custom");
+
+  const child = C(1294, 632, 1.6);
+  const boy = C(1500, 540, 1.9);
+  const cam = camPath(frame, [
+    [0, S07_END],
+    [28, WIDE],
+    [fAsk - 2, WIDE],
+    [fAsk + 36, child],
+    [fNot - 2, child],
+    [fNot + 36, boy],
+    [fEvery - 4, boy],
+    [fEvery + 32, CUP],
+  ]);
+  const inn = ramp(frame, 4, 22);
+  const out = 1 - ramp(frame, 0, 12);
+
+  return (
+    <Stage>
+      <Layer cam={cam}>
+        {inn < 1 ? (
+          <>
+            <Plate name="lamp.jpg" />
+            <Shadows
+              list={[{ x: 1228, y: 668, k: 0.6, o: out, dir: -1 }]}
+              strength={0.52}
+            />
+            <Water fall={1} pool={1} o={out} />
+          </>
+        ) : null}
+        <Plate name="family.jpg" opacity={inn} />
+        <Light x={808} y={676} rx={150} ry={180} o={span(frame, fUnder, fPeople - 6, 12)} strength={0.6} />
+        <Light x={1330} y={650} rx={300} ry={330} o={span(frame, fPeople, fAsk + 8, 12)} strength={0.42} />
+        <Light x={1210} y={662} rx={115} o={span(frame, fBrushes + 14, fTeeth - 6, 12)} strength={0.5} />
+        <Light x={1345} y={752} rx={120} o={span(frame, fBrushes + 46, fTeeth + 6, 12)} strength={0.5} />
+        <Light x={1252} y={650} rx={130} o={span(frame, fTeeth, fNot - 4, 12)} strength={0.55} />
+        <Light x={808} y={662} rx={130} ry={160} o={span(frame, fEvery + 30, durationInFrames, 12)} strength={0.6} />
+      </Layer>
+      <RoomDim cam={cam} x={808} y={672} r={120} o={span(frame, fUnder, fPeople - 6, 12)} strength={0.22} />
+      <RoomDim cam={cam} x={808} y={672} r={110} o={span(frame, fEvery + 30, durationInFrames, 12)} strength={0.22} />
+      <Label lines={["Cultural", "relativism"]} x={100} y={72} o={span(frame, fTerm, fAsk - 10)} />
+      <Label lines={["What does it", "mean to them?"]} x={100} y={214} o={span(frame, fMeans, fAsk - 10)} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s09 — the typewriter beside the cup
+// ===========================================================================
+const TW = { x: 330, y: 339, w: 620 };
+const LINES = [268, 214, 250, 190, 258, 232, 204, 246, 176];
+
+const TABLE_Y = Math.round(1080 * 0.76);
+
+/** The painted wood as a table top, darkening softly toward its front edge. */
+const Table: React.FC = () => {
+  const { mediaSrc } = useScene();
+  return (
+    <div
+      data-background="true"
+      style={{ position: "absolute", left: 0, top: TABLE_Y, width: 1920, height: 1080 - TABLE_Y, overflow: "hidden" }}
+    >
+      <Img
+        data-background="true"
+        src={mediaSrc("table.jpg")!}
+        style={{ position: "absolute", left: 0, top: -420, width: 1920, height: 1080 }}
+      />
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "linear-gradient(to bottom, rgba(60,32,12,0.4) 0%, rgba(60,32,12,0) 14%, rgba(60,32,12,0) 66%, rgba(45,22,8,0.45) 88%, rgba(35,16,6,0.72) 100%)",
+        }}
+      />
+    </div>
+  );
+};
+
+const ContactShadow: React.FC<{ x: number; y: number; w: number; o?: number }> = ({ x, y, w, o = 1 }) => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: x - w / 2,
+      top: y - w * 0.07,
+      width: w,
+      height: w * 0.14,
+      opacity: o,
+      borderRadius: "50%",
+      background: "radial-gradient(closest-side, rgba(30,14,4,0.75), rgba(30,14,4,0))",
+    }}
+  />
+);
+
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fStretch = at("stretched");
+  const fNo = at("no counts");
+  const fMany = at("how many");
+  const fWhat = at("What he");
+  const fDesc = at("description");
+
+  const inn = ramp(frame, 0, 18);
+  const move = ramp(frame, 6, 36);
+  const day = ramp(frame, fWhat - 22, fWhat + 28);
+  const bgFilter = `blur(11px) brightness(${lerp(0.74, 1.02, day)}) sepia(${lerp(0.62, 0, day)}) saturate(${lerp(1.35, 1, day)})`;
+  const objFilter = `brightness(${lerp(0.82, 1, day)}) sepia(${lerp(0.36, 0, day)})`;
+  const rise = 62 * ramp(frame, fStretch, fStretch + 18) + 62 * ramp(frame, fMany, fMany + 18) + 62 * ramp(frame, fDesc, fDesc + 18);
+
+  const cupH = lerp(338, 340, move);
+  const cupW = (cupH * 164) / 246;
+  const cupX = lerp(960, 1330, move);
+  const cupY = lerp(556, 920 - 170, move);
+  const tw = ramp(frame, 8, 26);
+
+  return (
+    <Stage>
+      {inn < 1 ? (
+        <Layer cam={CUP}>
+          <Plate name="family.jpg" />
+        </Layer>
+      ) : null}
+      <div data-background="true" style={{ position: "absolute", inset: 0, opacity: inn }}>
+        <Layer cam={C(960, 540, 1.16)} filter={bgFilter}>
+          <Plate name="lamp.jpg" />
+        </Layer>
+        <div data-background="true" style={{ position: "absolute", inset: 0, filter: objFilter }}>
+          <Table />
+        </div>
+      </div>
+      <div data-background="true" style={{ position: "absolute", inset: 0, filter: objFilter }}>
+        <ContactShadow x={TW.x + 310} y={918} w={640} o={tw} />
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: tw }}>
+          <Svg>
+            <rect x={507} y={354 - rise} width={317} height={60 + rise} fill="#f6f1e6" stroke="#b9ab93" strokeWidth={2} />
+          </Svg>
+          <Img
+            data-background="true"
+            src={mediaSrc("typewriter.png")!}
+            style={{ position: "absolute", left: TW.x, top: TW.y, width: TW.w, height: (TW.w * 244) / 256 }}
+          />
+          <Svg>
+            {LINES.map((len, i) => {
+              const t = progress(frame, fStretch + i * 28, 24);
+              const y = 366 - rise + i * 22;
+              if (t <= 0 || y > 500) return null;
+              return <path key={i} d={`M 527 ${y} l ${len * t} 0`} stroke="#4a3d31" strokeWidth={6} strokeLinecap="round" strokeDasharray="34 12" />;
+            })}
+          </Svg>
+        </div>
+        <ContactShadow x={cupX} y={cupY + cupH / 2 - 6} w={250} o={move} />
+        <Img
+          data-background="true"
+          src={mediaSrc("cup.png")!}
+          style={{ position: "absolute", left: cupX - cupW / 2, top: cupY - cupH / 2, width: cupW, height: cupH, opacity: inn }}
+        />
+      </div>
+      <Label lines={["No counts"]} x={1208} y={196} size={54} o={span(frame, fNo)} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s10 — evening at the sink, then the light goes out
+// ===========================================================================
+const s10: React.FC = () => {
+  const { frame, at, durationInFrames, mediaSrc } = useScene();
+  const fStand = at("Stand at");
+  const fDesc = at("describe");
+  const fAs = at("as if");
+  const fThen = at("Then listen");
+  const fSome = at("somebody");
+  const fOff = durationInFrames - 30;
+
+  const inn = ramp(frame, 0, 20);
+  const sink = C(961, 720, 2.2);
+  const cupCam = C(850, 690, 2.7);
+  const cam = camPath(frame, [
+    [0, C(960, 540, 1.1)],
+    [fStand, C(960, 540, 1.12)],
+    [fStand + 34, sink],
+    [fAs, sink],
+    [fAs + 36, cupCam],
+    [fThen - 4, cupCam],
+    [fThen + 40, C(960, 540, 1.1)],
+  ]);
+  const evening = 0.5 * progress(frame, 20, fOff - 40);
+  const out = frame >= fOff;
+  const water = 1 - ramp(frame, fOff - 16, fOff - 4);
+  const who = ramp(frame, fSome, fSome + 24);
+
+  return (
+    <Stage>
+      <Layer cam={cam}>
+        <Plate name={out ? "candle.jpg" : "lamp.jpg"} />
+        {out ? null : <Plate name="candle.jpg" opacity={evening} />}
+        <Shadows list={[{ x: 590 - 120 * (1 - who), o: who, bend: 0.3 * ramp(frame, fSome + 26, fSome + 50) }]} />
+        {out ? null : <Water soft fall={progress(frame, fDesc, 14)} pool={ramp(frame, fDesc + 10, fDesc + 50)} o={water} />}
+      </Layer>
+      {inn < 1 ? (
+        <div data-background="true" style={{ position: "absolute", inset: 0, opacity: 1 - inn }}>
+          <Layer cam={C(960, 540, 1.16)} filter="blur(11px) brightness(1.02)">
+            <Plate name="lamp.jpg" />
+          </Layer>
+          <Table />
+          <ContactShadow x={TW.x + 310} y={918} w={640} />
+          <Svg>
+            <rect x={507} y={354 - 186} width={317} height={246} fill="#f6f1e6" stroke="#b9ab93" strokeWidth={2} />
+          </Svg>
+          <Img
+            data-background="true"
+            src={mediaSrc("typewriter.png")!}
+            style={{ position: "absolute", left: TW.x, top: TW.y, width: TW.w, height: (TW.w * 244) / 256 }}
+          />
+          <Svg>
+            {LINES.map((len, i) => {
+              const y = 366 - 186 + i * 22;
+              return y > 500 ? null : (
+                <path key={i} d={`M 527 ${y} l ${len} 0`} stroke="#4a3d31" strokeWidth={6} strokeLinecap="round" strokeDasharray="34 12" />
+              );
+            })}
+          </Svg>
+          <ContactShadow x={1330} y={914} w={250} />
+          <Img
+            data-background="true"
+            src={mediaSrc("cup.png")!}
+            style={{ position: "absolute", left: 1330 - (340 * 164) / 246 / 2, top: 580, width: (340 * 164) / 246, height: 340 }}
+          />
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

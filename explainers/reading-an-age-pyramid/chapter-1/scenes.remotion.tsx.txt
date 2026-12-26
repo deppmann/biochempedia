@@ -1,0 +1,3941 @@
+// ===== PyramidWorld.tsx =====
+import React from "react";
+import { clamp, easeInOutCubic, lerp } from "../../engine/src/motion";
+import { LABELED_AGE_INDICES, MAX_PYR_POP, PYRAMID_DATA, getPyramidYear } from "./data";
+import { FONT_STACK, LeaderLine, PALETTE, PaperTag, Plate } from "./components";
+
+// Exact shared geometry for the US Age Pyramid (1960 & 1965, one fixed scale everywhere!)
+// Widest row (1965 5-9): (10.366M + 10.012M) / 10.6M * 695 = 1336 px (~1350 px)
+export const PYR = {
+  cx: 945,
+  halfW: 695,
+  topY: 118, // top of row 17 (85+)
+  rowPitch: 50, // 18 * 50 = 900 px -> bottom of row 0 (0-4) at y = 1018 (safe margin <= 1026)
+  barH: 42, // 8 px crisp gap between rows
+  ageRightX: 248, // close to widest male bar left edge (265.4 px)
+};
+
+export function popToWidth(pop: number): number {
+  return (Math.max(0, pop) / MAX_PYR_POP) * PYR.halfW;
+}
+
+/** Top Y of pyramid row `idx` (0 = bottom "0-4", 17 = top "85+"). Supports continuous float for rising! */
+export function pyrRowTopY(idx: number): number {
+  return PYR.topY + (17 - idx) * PYR.rowPitch + (PYR.rowPitch - PYR.barH) / 2;
+}
+
+export function pyrRowCenterY(idx: number): number {
+  return pyrRowTopY(idx) + PYR.barH / 2;
+}
+
+export interface PyramidProps {
+  /** Evening blue background plate darkness (0..1). */
+  evening?: number;
+  /** Render yard.jpg inside (false if parent renders shared Plate). */
+  renderYard?: boolean;
+  /** Growth of the 17 cream rows from bottom upward (0 = only gold row shown, 1 = all 18 rows). */
+  growProgress?: number;
+  /** Gold row (1960 10-14, 1965 15-19) visibility (0..1). */
+  goldRowOpacity?: number;
+  /** Highlight glow on the gold row (0..1). */
+  goldGlow?: number;
+  /** Transition progress from 1960 to 1965 (0 = settled 1960, 1 = settled 1965). */
+  riseTo1965?: number;
+  /** Opacity of fixed axis elements (center line, Male, Female, age marks). */
+  axisOpacity?: number;
+  /** Highlight on ALL fixed age marks (s09 "stay put"). */
+  ageMarksHighlight?: number;
+  /** Highlight specifically on one age mark index (e.g. 2 for 10-14, 3 for 15-19). */
+  highlightAgeIndices?: number[];
+  /** Show upright broken lines marking the ends of the shorter 15-19 row above gold in 1960 (s07). */
+  overhangLinesOpacity?: number;
+  /** Show 1960's gold bar edges as faint broken lines during s09 edge adjustment ("some die, move away, move in"). */
+  s09PrevEdgeOpacity?: number;
+  /** Show the 3 prediction broken outlines (s07 / s08_hold). */
+  outlineSameOpacity?: number;
+  outlineOneUpOpacity?: number;
+  outlineTwoUpOpacity?: number;
+  /** Label opacities for s07 / s08_hold / s09. */
+  labelSameOpacity?: number;
+  labelOneUpOpacity?: number;
+  labelTwoUpOpacity?: number;
+  /** Question mark in s08_hold. */
+  questionOpacity?: number;
+  /** Top-left titles & year tag. */
+  titleOpacity?: number;
+  countryOpacity?: number;
+  yearTagText?: string;
+  yearTagOpacity?: number;
+  yearTagDashed?: boolean;
+  yearTagHighlight?: number;
+  /** "Birth cohort" label attached to gold row (s06). */
+  cohortLabelOpacity?: number;
+  /** s06: 0..1 progress illuminating 5 single-year class bands inside the 10-14 gold bar. */
+  s06SlicesProgress?: number;
+  /** s06: 0..1 opacity of the 5-slice cutaway dividers/tint (fades cleanly into solid gold on "birth cohort"). */
+  s06SlicesOpacity?: number;
+  /** s07: 0..1 highlight tint on the two protruding overhang wings past row 15-19. */
+  s07OverhangHighlight?: number;
+  /** s09: 0..1 dashed footprint left briefly at 10-14 showing where gold climbed from. */
+  s09OriginGhostOpacity?: number;
+  /** s09: 0..1 phase for outward leaving segments ("some die, some move away"). */
+  s09OutPhase?: number;
+  /** s09: 0..1 phase for inward arriving segments ("others move in"). */
+  s09InPhase?: number;
+  /** s10: highlight row 10-14 in bright cream-ivory (NOT gold!). */
+  s10LitRowOpacity?: number;
+  /** s10: 0..1 highlight on 1965 gold 15-19 overhang wings past shorter 20-24 row above. */
+  s10OverhangOpacity?: number;
+  /** s10: 0..1 upward cohort follow path stepping from 15-19 to 20-24 & 25-29. */
+  s10FollowProgress?: number;
+  s10FollowOpacity?: number;
+  /** s10: 0..1 highlight on the target 15-19 age slot ("How many 15 to 19-year-olds..."). */
+  s10TargetSlotOpacity?: number;
+  /** s10: broken-outline projection of EVERY row rising one step ("5 years later"). 0 = none, 1 = risen 1 full row. */
+  s10FutureRise?: number;
+  s10FutureOpacity?: number;
+  /** s10: "5 years later" label opacity. */
+  s10LaterLabelOpacity?: number;
+  /** Subtle edge pulse on gold row (s06 / s09 / s10). */
+  goldEdgePulse?: number;
+}
+
+export const PyramidWorld: React.FC<PyramidProps> = ({
+  evening = 1,
+  renderYard = true,
+  growProgress = 1,
+  goldRowOpacity = 1,
+  goldGlow = 0,
+  riseTo1965 = 0,
+  axisOpacity = 1,
+  ageMarksHighlight = 0,
+  highlightAgeIndices = [],
+  overhangLinesOpacity = 0,
+  s09PrevEdgeOpacity = 0,
+  outlineSameOpacity = 0,
+  outlineOneUpOpacity = 0,
+  outlineTwoUpOpacity = 0,
+  labelSameOpacity = 0,
+  labelOneUpOpacity = 0,
+  labelTwoUpOpacity = 0,
+  questionOpacity = 0,
+  titleOpacity = 1,
+  countryOpacity = 1,
+  yearTagText = "1960",
+  yearTagOpacity = 1,
+  yearTagDashed = false,
+  yearTagHighlight = 0,
+  cohortLabelOpacity = 0,
+  s06SlicesProgress = 0,
+  s06SlicesOpacity = 0,
+  s07OverhangHighlight = 0,
+  s09OriginGhostOpacity = 0,
+  s09OutPhase = 0,
+  s09InPhase = 0,
+  s10LitRowOpacity = 0,
+  s10OverhangOpacity = 0,
+  s10FollowProgress = 0,
+  s10FollowOpacity = 0,
+  s10TargetSlotOpacity = 0,
+  s10FutureRise = 0,
+  s10FutureOpacity = 0,
+  s10LaterLabelOpacity = 0,
+  goldEdgePulse = 0,
+}) => {
+  const data60 = getPyramidYear("1960");
+  const data65 = getPyramidYear("1965");
+
+  const tRise = clamp(riseTo1965);
+  const moveT = easeInOutCubic(clamp(tRise / 0.78));
+  const lengthEase = easeInOutCubic(clamp((tRise - 0.15) / 0.85));
+
+  const clipTop = PYR.topY - 6;
+  const clipBottom = PYR.topY + 18 * PYR.rowPitch + 6;
+
+  // Compute gold row's screen vertical center for labels/highlights
+  const goldIdxFloat = 2 + moveT;
+  const goldCenterY = pyrRowCenterY(goldIdxFloat);
+  const goldLeftW = lerp(popToWidth(data60.m[2]), popToWidth(data65.m[3]), lengthEase);
+  const goldRightW = lerp(popToWidth(data60.f[2]), popToWidth(data65.f[3]), lengthEase);
+
+  // Shorter 1960 15-19 row widths (for s07 overhang broken lines)
+  const above1960LeftW = popToWidth(data60.m[3]);
+  const above1960RightW = popToWidth(data60.f[3]);
+
+  // 1960 gold widths (for s09 prev-edge broken lines)
+  const prevGoldLeftW = popToWidth(data60.m[2]);
+  const prevGoldRightW = popToWidth(data60.f[2]);
+
+  // Rows to render
+  const bars: React.ReactNode[] = [];
+  const totalCreamSlots = 17;
+
+  // Helper: bar growth opacity/scale from bottom upward in s06
+  const rowGrowth = (idx: number): number => {
+    if (growProgress >= 1) return 1;
+    // Order: bottom (0) to top (17), skipping 2 (gold already placed)
+    const span = 0.22;
+    const start = (idx / totalCreamSlots) * (1 - span);
+    return easeInOutCubic(clamp((growProgress - start) / span));
+  };
+
+  for (let i = 0; i < 18; i++) {
+    const isGold = i === 2;
+    const gScale = isGold ? goldRowOpacity : rowGrowth(i);
+    if (gScale <= 0.005) continue;
+
+    // Position and population length
+    const idxFloat = i + moveT;
+    const targetIdx = i + 1;
+    const mPop =
+      targetIdx <= 17
+        ? lerp(data60.m[i], data65.m[targetIdx], lengthEase)
+        : data60.m[i];
+    const fPop =
+      targetIdx <= 17
+        ? lerp(data60.f[i], data65.f[targetIdx], lengthEase)
+        : data60.f[i];
+
+    const mW = popToWidth(mPop) * (isGold ? 1 : gScale);
+    const fW = popToWidth(fPop) * (isGold ? 1 : gScale);
+    const topY = pyrRowTopY(idxFloat);
+
+    // Top row exits smoothly past top of chart
+    const exitFade = targetIdx > 17 ? clamp(1 - moveT * 1.15) : 1;
+    const op = exitFade * (isGold ? goldRowOpacity : clamp(gScale * 1.6));
+    if (op <= 0.005) continue;
+
+    // s10 bright ivory highlight for 1965 row 10-14 (which is i === 1 risen to slot 2!)
+    const isS10Lit = tRise >= 0.99 && i === 1 && s10LitRowOpacity > 0.01;
+    const litT = isS10Lit ? s10LitRowOpacity : 0;
+
+    const fill = isGold
+      ? "url(#pyr-gold-paper)"
+      : isS10Lit
+      ? PALETTE.ivoryBright
+      : "url(#pyr-cream-paper)";
+    const stroke = isGold
+      ? PALETTE.goldBright
+      : isS10Lit
+      ? "#FFFFFF"
+      : "rgba(90, 74, 52, 0.45)";
+    const strokeW = isGold ? 2 + goldGlow * 2.5 : isS10Lit ? 2.5 : 1;
+
+    bars.push(
+      <g key={`pyr-row-${i}`} opacity={op}>
+        {isGold && goldGlow > 0.04 ? (
+          <>
+            <rect
+              x={PYR.cx - mW - 5}
+              y={topY - 4}
+              width={mW + fW + 10}
+              height={PYR.barH + 8}
+              rx={6}
+              fill={PALETTE.goldBright}
+              opacity={0.28 * goldGlow}
+            />
+          </>
+        ) : null}
+        {isS10Lit && litT > 0.05 ? (
+          <rect
+            x={PYR.cx - mW - 5}
+            y={topY - 4}
+            width={mW + fW + 10}
+            height={PYR.barH + 8}
+            rx={6}
+            fill="#FFFFFF"
+            opacity={0.3 * litT}
+          />
+        ) : null}
+        {/* Male bar (left of center) */}
+        <rect
+          x={PYR.cx - mW}
+          y={topY}
+          width={Math.max(1, mW)}
+          height={PYR.barH}
+          rx={3}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={strokeW}
+        />
+        {/* Female bar (right of center) */}
+        <rect
+          x={PYR.cx}
+          y={topY}
+          width={Math.max(1, fW)}
+          height={PYR.barH}
+          rx={3}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={strokeW}
+        />
+      </g>
+    );
+  }
+
+  // New 1965 0-4 row rising in from below during transition
+  if (moveT > 0.005) {
+    const enterY = pyrRowTopY(moveT - 1);
+    const mW = popToWidth(data65.m[0]);
+    const fW = popToWidth(data65.f[0]);
+    const enterOp = clamp(moveT * 1.35);
+    bars.push(
+      <g key="pyr-enter-0" opacity={enterOp}>
+        <rect
+          x={PYR.cx - mW}
+          y={enterY}
+          width={mW}
+          height={PYR.barH}
+          rx={3}
+          fill="url(#pyr-cream-paper)"
+          stroke="rgba(90, 74, 52, 0.45)"
+          strokeWidth={1}
+        />
+        <rect
+          x={PYR.cx}
+          y={enterY}
+          width={fW}
+          height={PYR.barH}
+          rx={3}
+          fill="url(#pyr-cream-paper)"
+          stroke="rgba(90, 74, 52, 0.45)"
+          strokeWidth={1}
+        />
+      </g>
+    );
+  }
+
+  // s10 future projection: ONE row, ages 10-14, rises one step in broken outline
+  const futureOutlines: React.ReactNode[] = [];
+  if (s10FutureOpacity > 0.01 && s10FutureRise > 0.001) {
+    const fMove = easeInOutCubic(clamp(s10FutureRise));
+    for (let i = 2; i < 3; i++) { // only the row the voice asks about: nobody knows the others, and the oldest rows lose people
+      // i = 0..16 in 1965 rises to i + 1 (1..17)
+      const isLitRow = i === 2; // 1965's 10-14 row rising to 15-19!
+      const mW = popToWidth(data65.m[i]);
+      const fW = popToWidth(data65.f[i]);
+      const topY = pyrRowTopY(i + fMove);
+      futureOutlines.push(
+        <g
+          key={`fut-${i}`}
+          opacity={s10FutureOpacity * (isLitRow ? 1 : 0.72)}
+        >
+          <rect
+            x={PYR.cx - mW}
+            y={topY + 1}
+            width={mW + fW}
+            height={PYR.barH - 2}
+            rx={4}
+            fill="none"
+            stroke={isLitRow ? PALETTE.ivoryBright : PALETTE.cream}
+            strokeWidth={isLitRow ? 4.5 : 2.5}
+            strokeDasharray={isLitRow ? "11 6" : "8 6"}
+          />
+        </g>
+      );
+    }
+  }
+
+  // Fixed prediction outline widths (centered on 1960 gold bar's width)
+  const outlineHalfLeft = popToWidth(data60.m[2]);
+  const outlineHalfRight = popToWidth(data60.f[2]);
+
+  // Right-side staggered label positions inside safe margin x <= 1824 (>= 28 px vertical clearance)
+  const labelRightX = 1818;
+  const labelTwoUpY = 700; // points to row 4 (center 793)
+  const labelOneUpY = 788; // points to row 3 (center 843)
+  const labelSameY = 876; // points to row 2 (center 893), clear above row 5-9 (top 922)
+  const laterLabelY = 768; // s10 "5 years later", clear above row 10-14 (top 872) & right of 25-29
+
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      {renderYard ? <Plate src="yard.jpg" scale={1.08} evening={evening} /> : null}
+
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          {/* Painted-paper texture pattern for subtle tactile warmth */}
+          <filter id="paper-grain" x="0%" y="0%" width="100%" height="100%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.65"
+              numOctaves="2"
+              seed="7"
+              result="noise"
+            />
+            <feColorMatrix
+              type="matrix"
+              values="0 0 0 0 0.88  0 0 0 0 0.83  0 0 0 0 0.72  0 0 0 0.08 0"
+              in="noise"
+              result="tint"
+            />
+            <feComposite in="tint" in2="SourceGraphic" operator="atop" />
+          </filter>
+          <linearGradient id="pyr-cream-paper" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#F6EFE0" />
+            <stop offset="55%" stopColor="#EDE2CA" />
+            <stop offset="100%" stopColor="#DFD2B6" />
+          </linearGradient>
+          <linearGradient id="pyr-gold-paper" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#F7C94A" />
+            <stop offset="50%" stopColor="#E6A922" />
+            <stop offset="100%" stopColor="#CC8D14" />
+          </linearGradient>
+          <clipPath id="pyr-clip">
+            <rect x={0} y={clipTop} width={1920} height={clipBottom - clipTop} />
+          </clipPath>
+        </defs>
+
+        {/* Pyramid bars inside clipped vertical window */}
+        <g clipPath="url(#pyr-clip)">{bars}</g>
+
+        {/* s10: 1965 overhang highlight wings comparing gold 15-19 against shorter 20-24 above */}
+        {s10OverhangOpacity > 0.01 ? (
+          <g opacity={s10OverhangOpacity}>
+            {(() => {
+              const g15L = popToWidth(data65.m[3]);
+              const g15R = popToWidth(data65.f[3]);
+              const a20L = popToWidth(data65.m[4]);
+              const a20R = popToWidth(data65.f[4]);
+              const topY = pyrRowTopY(4) - 2;
+              const h = PYR.rowPitch + PYR.barH + 4;
+              return (
+                <>
+                  <rect
+                    x={PYR.cx - g15L}
+                    y={topY}
+                    width={Math.max(4, g15L - a20L)}
+                    height={h}
+                    rx={4}
+                    fill="#FFF6CC"
+                    fillOpacity={0.28}
+                    stroke="#FFF6CC"
+                    strokeWidth={2.5}
+                  />
+                  <rect
+                    x={PYR.cx + a20R}
+                    y={topY}
+                    width={Math.max(4, g15R - a20R)}
+                    height={h}
+                    rx={4}
+                    fill="#FFF6CC"
+                    fillOpacity={0.28}
+                    stroke="#FFF6CC"
+                    strokeWidth={2.5}
+                  />
+                  <line
+                    x1={PYR.cx - a20L}
+                    y1={topY - 4}
+                    x2={PYR.cx - a20L}
+                    y2={pyrRowTopY(3) + PYR.barH + 8}
+                    stroke={PALETTE.ivoryBright}
+                    strokeWidth={3.5}
+                    strokeDasharray="8 6"
+                  />
+                  <line
+                    x1={PYR.cx + a20R}
+                    y1={topY - 4}
+                    x2={PYR.cx + a20R}
+                    y2={pyrRowTopY(3) + PYR.barH + 8}
+                    stroke={PALETTE.ivoryBright}
+                    strokeWidth={3.5}
+                    strokeDasharray="8 6"
+                  />
+                </>
+              );
+            })()}
+          </g>
+        ) : null}
+
+        {/* s10: gentle stepped hollow outlines showing the cohort climbing above 15-19 */}
+        {s10FollowOpacity > 0.01 && s10FollowProgress > 0.005 ? (
+          <g opacity={s10FollowOpacity}>
+            {(() => {
+              const step1 = easeInOutCubic(clamp(s10FollowProgress * 2));
+              const step2 = easeInOutCubic(clamp((s10FollowProgress - 0.5) * 2));
+              const wL = popToWidth(data65.m[3]);
+              const wR = popToWidth(data65.f[3]);
+              return (
+                <>
+                  {step1 > 0.01 ? (
+                    <rect
+                      x={PYR.cx - wL}
+                      y={pyrRowTopY(3 + step1) + 1}
+                      width={wL + wR}
+                      height={PYR.barH - 2}
+                      rx={4}
+                      fill={PALETTE.goldBright}
+                      fillOpacity={0.2}
+                      stroke={PALETTE.goldBright}
+                      strokeWidth={3.5}
+                      strokeDasharray="10 7"
+                    />
+                  ) : null}
+                  {step2 > 0.01 ? (
+                    <rect
+                      x={PYR.cx - wL}
+                      y={pyrRowTopY(4 + step2) + 1}
+                      width={wL + wR}
+                      height={PYR.barH - 2}
+                      rx={4}
+                      fill={PALETTE.goldBright}
+                      fillOpacity={0.14}
+                      stroke={PALETTE.goldBright}
+                      strokeWidth={3}
+                      strokeDasharray="10 7"
+                    />
+                  ) : null}
+                </>
+              );
+            })()}
+          </g>
+        ) : null}
+
+        {/* s10: target 15-19 slot lane highlight ("How many 15 to 19-year-olds...") */}
+        {s10TargetSlotOpacity > 0.01 ? (
+          <g opacity={s10TargetSlotOpacity}>
+            <rect
+              x={104}
+              y={pyrRowTopY(3) - 3}
+              width={154}
+              height={PYR.barH + 6}
+              rx={8}
+              fill={PALETTE.ivoryBright}
+              fillOpacity={0.18}
+            />
+            <rect
+              x={PYR.cx - popToWidth(data65.m[2]) - 4}
+              y={pyrRowTopY(3) - 2}
+              width={popToWidth(data65.m[2]) + popToWidth(data65.f[2]) + 8}
+              height={PYR.barH + 4}
+              rx={5}
+              fill={PALETTE.ivoryBright}
+              fillOpacity={0.14}
+              stroke={PALETTE.ivoryBright}
+              strokeWidth={3}
+              strokeDasharray="10 7"
+            />
+          </g>
+        ) : null}
+
+        {/* s10 broken-outline future rows */}
+        <g clipPath="url(#pyr-clip)">{futureOutlines}</g>
+
+        {/* Subtle center vertical axis line (thin, behind highlights) */}
+        <line
+          x1={PYR.cx}
+          y1={PYR.topY - 8}
+          x2={PYR.cx}
+          y2={PYR.topY + 18 * PYR.rowPitch + 4}
+          stroke={PALETTE.ivory}
+          strokeWidth={2.5}
+          opacity={axisOpacity * 0.72}
+        />
+
+        {/* s06: 5 single-year class bands inside 10-14 gold bar ("gold and the four classes behind it") */}
+        {s06SlicesOpacity > 0.01 && s06SlicesProgress > 0.005 ? (
+          <g opacity={s06SlicesOpacity}>
+            {[0, 1, 2, 3, 4].map((bandIdx) => {
+              // bandIdx 0 = top strip (gold class), 1..4 = four classes behind it
+              const bp = easeInOutCubic(clamp((s06SlicesProgress * 5 - bandIdx)));
+              if (bp <= 0.01) return null;
+              const sliceH = PYR.barH / 5;
+              const y = pyrRowTopY(2) + bandIdx * sliceH;
+              const leftSpan = goldLeftW * bp;
+              const rightSpan = goldRightW * bp;
+              const fillColor = bandIdx === 0 ? "#FFF4C2" : bandIdx % 2 === 1 ? "#FBE7A1" : "#F3CC58";
+              return (
+                <g key={`s06-slice-${bandIdx}`}>
+                  <rect
+                    x={PYR.cx - leftSpan}
+                    y={y}
+                    width={leftSpan + rightSpan}
+                    height={sliceH}
+                    fill={fillColor}
+                    opacity={bandIdx === 0 ? 0.55 : 0.85}
+                  />
+                  {bandIdx > 0 ? (
+                    <line
+                      x1={PYR.cx - leftSpan}
+                      y1={y}
+                      x2={PYR.cx + rightSpan}
+                      y2={y}
+                      stroke="#FFFFFF"
+                      strokeWidth={1.6}
+                      opacity={0.78}
+                    />
+                  ) : null}
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* s09 subtle dashed footprint left briefly at 10-14 ("everyone in it is five years older") */}
+        {s09OriginGhostOpacity > 0.01 ? (
+          <g opacity={s09OriginGhostOpacity}>
+            <rect
+              x={PYR.cx - prevGoldLeftW}
+              y={pyrRowTopY(2) + 1}
+              width={prevGoldLeftW + prevGoldRightW}
+              height={PYR.barH - 2}
+              rx={4}
+              fill={PALETTE.goldBright}
+              fillOpacity={0.22}
+              stroke={PALETTE.goldBright}
+              strokeWidth={3}
+              strokeDasharray="10 7"
+            />
+            {[-260, -130, 0, 130, 260].map((dx) => (
+              <g key={`rise-arrow-${dx}`}>
+                <line
+                  x1={PYR.cx + dx}
+                  y1={pyrRowCenterY(2) + 9}
+                  x2={PYR.cx + dx}
+                  y2={pyrRowCenterY(2) - 14}
+                  stroke={PALETTE.ivoryBright}
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M ${PYR.cx + dx - 7} ${pyrRowCenterY(2) - 7} L ${PYR.cx + dx} ${pyrRowCenterY(2) - 15} L ${PYR.cx + dx + 7} ${pyrRowCenterY(2) - 7}`}
+                  fill="none"
+                  stroke={PALETTE.ivoryBright}
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            ))}
+          </g>
+        ) : null}
+
+        {/* s07 overhang wings & broken lines marking where shorter 15-19 row above ends on BOTH sides */}
+        {s07OverhangHighlight > 0.01 ? (
+          <g opacity={s07OverhangHighlight}>
+            <rect
+              x={PYR.cx - prevGoldLeftW}
+              y={pyrRowTopY(3) - 2}
+              width={Math.max(4, prevGoldLeftW - above1960LeftW)}
+              height={PYR.rowPitch + PYR.barH + 4}
+              rx={4}
+              fill="#FFF6CC"
+              fillOpacity={0.26}
+              stroke="#FFF6CC"
+              strokeWidth={2.5}
+            />
+            <rect
+              x={PYR.cx + above1960RightW}
+              y={pyrRowTopY(3) - 2}
+              width={Math.max(4, prevGoldRightW - above1960RightW)}
+              height={PYR.rowPitch + PYR.barH + 4}
+              rx={4}
+              fill="#FFF6CC"
+              fillOpacity={0.26}
+              stroke="#FFF6CC"
+              strokeWidth={2.5}
+            />
+          </g>
+        ) : null}
+
+        {overhangLinesOpacity > 0.01 ? (
+          <g opacity={overhangLinesOpacity}>
+            <line
+              x1={PYR.cx - above1960LeftW}
+              y1={pyrRowTopY(3) - 6}
+              x2={PYR.cx - above1960LeftW}
+              y2={pyrRowTopY(2) + PYR.barH + 8}
+              stroke={PALETTE.ivoryBright}
+              strokeWidth={4}
+              strokeDasharray="8 6"
+            />
+            <line
+              x1={PYR.cx + above1960RightW}
+              y1={pyrRowTopY(3) - 6}
+              x2={PYR.cx + above1960RightW}
+              y2={pyrRowTopY(2) + PYR.barH + 8}
+              stroke={PALETTE.ivoryBright}
+              strokeWidth={4}
+              strokeDasharray="8 6"
+            />
+          </g>
+        ) : null}
+
+        {/* s09 outward leaving edge segments ("some die, some move away") across pyramid rows */}
+        {s09OutPhase > 0.01 && s09OutPhase < 0.99 ? (
+          <g opacity={Math.sin(clamp(s09OutPhase) * Math.PI)}>
+            {(() => {
+              const e = easeInOutCubic(clamp(s09OutPhase));
+              const shift = e * 32;
+              return [3, 4, 5, 6, 8, 10].map((rowIdx) => {
+                const isGoldRow = rowIdx === 3;
+                const lW = isGoldRow ? prevGoldLeftW : popToWidth(data65.m[rowIdx]);
+                const rW = isGoldRow ? prevGoldRightW : popToWidth(data65.f[rowIdx]);
+                const segW = isGoldRow ? 42 : 34;
+                const topY = pyrRowTopY(rowIdx);
+                const cy = pyrRowCenterY(rowIdx);
+                const fill = isGoldRow ? "#F5CE62" : "#EDE2CA";
+                return (
+                  <g key={`out-${rowIdx}`} opacity={isGoldRow ? 0.95 : 0.65}>
+                    <rect
+                      x={PYR.cx - lW - segW - shift}
+                      y={topY + 4}
+                      width={segW}
+                      height={PYR.barH - 8}
+                      rx={4}
+                      fill={fill}
+                      stroke={PALETTE.ivoryBright}
+                      strokeWidth={isGoldRow ? 2.5 : 1.5}
+                    />
+                    <path
+                      d={`M ${PYR.cx - lW - 6 - shift * 0.4} ${cy} L ${PYR.cx - lW - 22 - shift} ${cy}`}
+                      stroke={PALETTE.ivoryBright}
+                      strokeWidth={isGoldRow ? 3.5 : 2.2}
+                      strokeLinecap="round"
+                    />
+                    <rect
+                      x={PYR.cx + rW + shift}
+                      y={topY + 4}
+                      width={segW}
+                      height={PYR.barH - 8}
+                      rx={4}
+                      fill={fill}
+                      stroke={PALETTE.ivoryBright}
+                      strokeWidth={isGoldRow ? 2.5 : 1.5}
+                    />
+                    <path
+                      d={`M ${PYR.cx + rW + 6 + shift * 0.4} ${cy} L ${PYR.cx + rW + 22 + shift} ${cy}`}
+                      stroke={PALETTE.ivoryBright}
+                      strokeWidth={isGoldRow ? 3.5 : 2.2}
+                      strokeLinecap="round"
+                    />
+                  </g>
+                );
+              });
+            })()}
+          </g>
+        ) : null}
+
+        {/* s09 inward arriving edge segments ("others move in") across pyramid rows */}
+        {s09InPhase > 0.01 && s09InPhase < 0.99 ? (
+          <g opacity={Math.sin(clamp(s09InPhase) * Math.PI)}>
+            {(() => {
+              const e = easeInOutCubic(clamp(s09InPhase));
+              const shift = (1 - e) * 36;
+              return [3, 4, 5, 6, 8, 10].map((rowIdx) => {
+                const isGoldRow = rowIdx === 3;
+                const lW = isGoldRow ? goldLeftW : popToWidth(data65.m[rowIdx]);
+                const rW = isGoldRow ? goldRightW : popToWidth(data65.f[rowIdx]);
+                const segW = isGoldRow ? 44 : 36;
+                const topY = pyrRowTopY(rowIdx);
+                const fill = isGoldRow ? PALETTE.goldBright : "#FFFDF6";
+                return (
+                  <g key={`in-${rowIdx}`} opacity={isGoldRow ? 0.98 : 0.7}>
+                    <rect
+                      x={PYR.cx - lW - segW - shift}
+                      y={topY + 2}
+                      width={segW}
+                      height={PYR.barH - 4}
+                      rx={4}
+                      fill={fill}
+                      stroke="#FFFFFF"
+                      strokeWidth={isGoldRow ? 2.5 : 1.5}
+                    />
+                    <rect
+                      x={PYR.cx + rW + shift}
+                      y={topY + 2}
+                      width={segW}
+                      height={PYR.barH - 4}
+                      rx={4}
+                      fill={fill}
+                      stroke="#FFFFFF"
+                      strokeWidth={isGoldRow ? 2.5 : 1.5}
+                    />
+                  </g>
+                );
+              });
+            })()}
+          </g>
+        ) : null}
+        {s09PrevEdgeOpacity > 0.01 ? (
+          <g opacity={s09PrevEdgeOpacity}>
+            <line
+              x1={PYR.cx - prevGoldLeftW}
+              y1={pyrRowTopY(3) - 6}
+              x2={PYR.cx - prevGoldLeftW}
+              y2={pyrRowTopY(3) + PYR.barH + 6}
+              stroke={PALETTE.ivoryBright}
+              strokeWidth={3.5}
+              strokeDasharray="6 5"
+            />
+            <line
+              x1={PYR.cx + prevGoldRightW}
+              y1={pyrRowTopY(3) - 6}
+              x2={PYR.cx + prevGoldRightW}
+              y2={pyrRowTopY(3) + PYR.barH + 6}
+              stroke={PALETTE.ivoryBright}
+              strokeWidth={3.5}
+              strokeDasharray="6 5"
+            />
+          </g>
+        ) : null}
+
+        {/* Subtle end ticks when narrator says "some die, some move away, others move in" or gold overhang pulse */}
+        {goldEdgePulse > 0.02 ? (
+          <g opacity={goldEdgePulse}>
+            <rect
+              x={PYR.cx - goldLeftW - 5}
+              y={goldCenterY - PYR.barH / 2 - 4}
+              width={Math.max(10, goldLeftW - above1960LeftW + 8)}
+              height={PYR.barH + 8}
+              rx={4}
+              fill="none"
+              stroke={PALETTE.ivoryBright}
+              strokeWidth={3.5}
+            />
+            <rect
+              x={PYR.cx + above1960RightW - 3}
+              y={goldCenterY - PYR.barH / 2 - 4}
+              width={Math.max(10, goldRightW - above1960RightW + 8)}
+              height={PYR.barH + 8}
+              rx={4}
+              fill="none"
+              stroke={PALETTE.ivoryBright}
+              strokeWidth={3.5}
+            />
+          </g>
+        ) : null}
+
+        {/* Three broken-line prediction outlines (4 px dashed, unfilled!) */}
+        {outlineSameOpacity > 0.01 ? (
+          <rect
+            x={PYR.cx - outlineHalfLeft - 3}
+            y={pyrRowTopY(2) - 2}
+            width={outlineHalfLeft + outlineHalfRight + 6}
+            height={PYR.barH + 4}
+            rx={5}
+            fill="none"
+            stroke={PALETTE.goldBright}
+            strokeWidth={4}
+            strokeDasharray="11 7"
+            opacity={outlineSameOpacity}
+          />
+        ) : null}
+
+        {outlineOneUpOpacity > 0.01 ? (
+          <rect
+            x={PYR.cx - outlineHalfLeft - 3}
+            y={pyrRowTopY(3) - 2}
+            width={outlineHalfLeft + outlineHalfRight + 6}
+            height={PYR.barH + 4}
+            rx={5}
+            fill="none"
+            stroke={PALETTE.goldBright}
+            strokeWidth={4}
+            strokeDasharray="11 7"
+            opacity={outlineOneUpOpacity}
+          />
+        ) : null}
+
+        {outlineTwoUpOpacity > 0.01 ? (
+          <rect
+            x={PYR.cx - outlineHalfLeft - 3}
+            y={pyrRowTopY(4) - 2}
+            width={outlineHalfLeft + outlineHalfRight + 6}
+            height={PYR.barH + 4}
+            rx={5}
+            fill="none"
+            stroke={PALETTE.goldBright}
+            strokeWidth={4}
+            strokeDasharray="11 7"
+            opacity={outlineTwoUpOpacity}
+          />
+        ) : null}
+
+        {/* Leader lines for "Birth cohort" (s06) and prediction choices (s07 / s08 / s09) */}
+        <LeaderLine
+          x1={1554}
+          y1={labelSameY}
+          x2={PYR.cx + goldRightW + 10}
+          y2={goldCenterY}
+          color={PALETTE.goldBright}
+          opacity={cohortLabelOpacity}
+        />
+
+        <LeaderLine
+          x1={1542}
+          y1={labelTwoUpY}
+          x2={PYR.cx + outlineHalfRight + 10}
+          y2={pyrRowCenterY(4)}
+          color={PALETTE.goldBright}
+          opacity={labelTwoUpOpacity}
+        />
+        <LeaderLine
+          x1={1566}
+          y1={labelOneUpY}
+          x2={PYR.cx + outlineHalfRight + 10}
+          y2={pyrRowCenterY(3)}
+          color={PALETTE.goldBright}
+          opacity={labelOneUpOpacity}
+        />
+        <LeaderLine
+          x1={1598}
+          y1={labelSameY}
+          x2={PYR.cx + outlineHalfRight + 10}
+          y2={pyrRowCenterY(2)}
+          color={PALETTE.goldBright}
+          opacity={labelSameOpacity}
+        />
+
+        {/* Leader line for s10 "5 years later" pointing to lit 15-19 outline */}
+        <LeaderLine
+          x1={1564}
+          y1={laterLabelY + 24}
+          x2={PYR.cx + popToWidth(data65.f[2]) + 10}
+          y2={pyrRowCenterY(3)}
+          color={PALETTE.ivoryBright}
+          opacity={s10LaterLabelOpacity}
+        />
+
+        {/* Crisp left-side fixed-age anchor rail, subtle wash & indicator dots (clear of label letters!) */}
+        {ageMarksHighlight > 0.02 ? (
+          <g opacity={ageMarksHighlight * axisOpacity}>
+            <rect
+              x={104}
+              y={pyrRowTopY(16) - 6}
+              width={154}
+              height={pyrRowTopY(0) + PYR.barH + 6 - (pyrRowTopY(16) - 6)}
+              rx={10}
+              fill={PALETTE.ivoryBright}
+              fillOpacity={0.16}
+            />
+            <line
+              x1={118}
+              y1={pyrRowCenterY(16) - 10}
+              x2={118}
+              y2={pyrRowCenterY(0) + 10}
+              stroke={PALETTE.ivoryBright}
+              strokeWidth={4}
+              strokeLinecap="round"
+            />
+            {Array.from(LABELED_AGE_INDICES).map((idx) => (
+              <g key={`age-rail-${idx}`}>
+                <line
+                  x1={118}
+                  y1={pyrRowCenterY(idx)}
+                  x2={130}
+                  y2={pyrRowCenterY(idx)}
+                  stroke={PALETTE.ivoryBright}
+                  strokeWidth={3.5}
+                  strokeLinecap="round"
+                />
+                <circle cx={118} cy={pyrRowCenterY(idx)} r={5.5} fill={PALETTE.ivoryBright} />
+              </g>
+            ))}
+          </g>
+        ) : null}
+
+        {highlightAgeIndices.length > 0 && ageMarksHighlight <= 0.02 ? (
+          <g opacity={axisOpacity}>
+            {highlightAgeIndices.map((idx) => (
+              <g key={`age-dot-${idx}`}>
+                <circle cx={118} cy={pyrRowCenterY(idx)} r={7} fill={PALETTE.ivoryBright} />
+                <line
+                  x1={118}
+                  y1={pyrRowCenterY(idx)}
+                  x2={130}
+                  y2={pyrRowCenterY(idx)}
+                  stroke={PALETTE.ivoryBright}
+                  strokeWidth={3.5}
+                  strokeLinecap="round"
+                />
+              </g>
+            ))}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Fixed Male / Female quiet marks at the top */}
+      <PaperTag
+        text="Male"
+        x={PYR.cx - 210}
+        y={58}
+        align="center"
+        fontSize={42}
+        bare
+        textColor={PALETTE.ivory}
+        opacity={axisOpacity * 0.92}
+        zIndex={15}
+      />
+      <PaperTag
+        text="Female"
+        x={PYR.cx + 210}
+        y={58}
+        align="center"
+        fontSize={42}
+        bare
+        textColor={PALETTE.ivory}
+        opacity={axisOpacity * 0.92}
+        zIndex={15}
+      />
+
+      {/* FIXED age band labels down the left side (never move, bare over smooth sky!) */}
+      {PYRAMID_DATA.rows.map((label, idx) => {
+        if (!LABELED_AGE_INDICES.has(idx)) return null;
+        const isLit = ageMarksHighlight > 0.05 || highlightAgeIndices.includes(idx);
+        return (
+          <PaperTag
+            key={`age-${label}`}
+            text={label}
+            x={PYR.ageRightX}
+            y={pyrRowCenterY(idx)}
+            align="right"
+            valign="center"
+            fontSize={36}
+            bare
+            textColor={isLit ? "#FFFFFF" : "#DFD8C8"}
+            opacity={axisOpacity * (isLit ? 1 : 0.9)}
+            fixedNumberReason="age band"
+            zIndex={14}
+          />
+        );
+      })}
+
+      {/* Top-left titles & year tag (placed clear right of the fixed age column) */}
+      <PaperTag
+        text="Age pyramid"
+        x={296}
+        y={66}
+        fontSize={46}
+        bare
+        textColor={PALETTE.ivoryBright}
+        opacity={titleOpacity}
+        zIndex={20}
+      />
+      <PaperTag
+        text="United States"
+        x={296}
+        y={138}
+        fontSize={44}
+        bare
+        textColor={PALETTE.cream}
+        opacity={countryOpacity}
+        zIndex={20}
+      />
+      <PaperTag
+        text={yearTagText}
+        x={296}
+        y={218}
+        fontSize={48}
+        padX={22}
+        padY={10}
+        dashed={yearTagDashed}
+        highlight={yearTagHighlight}
+        opacity={yearTagOpacity}
+        fixedNumberReason="census year"
+        zIndex={22}
+      />
+
+      {/* "Birth cohort" fixed to gold row (s06) */}
+      <PaperTag
+        text="Birth cohort"
+        x={labelRightX}
+        y={labelSameY}
+        align="right"
+        valign="center"
+        fontSize={42}
+        padX={14}
+        padY={6}
+        bgColor={PALETTE.paper}
+        borderColor={PALETTE.gold}
+        textColor={PALETTE.ink}
+        opacity={cohortLabelOpacity}
+        zIndex={24}
+      />
+
+      {/* Prediction option labels (s07, s08_hold, s09) */}
+      <PaperTag
+        text="Two rows up"
+        x={labelRightX}
+        y={labelTwoUpY}
+        align="right"
+        valign="center"
+        fontSize={42}
+        padX={14}
+        padY={6}
+        opacity={labelTwoUpOpacity}
+        zIndex={24}
+      />
+      <PaperTag
+        text="One row up"
+        x={labelRightX}
+        y={labelOneUpY}
+        align="right"
+        valign="center"
+        fontSize={42}
+        padX={14}
+        padY={6}
+        bgColor={labelSameOpacity < 0.05 && labelTwoUpOpacity < 0.05 ? PALETTE.goldBright : PALETTE.paper}
+        borderColor={labelSameOpacity < 0.05 && labelTwoUpOpacity < 0.05 ? PALETTE.goldDeep : PALETTE.gold}
+        opacity={labelOneUpOpacity}
+        zIndex={24}
+      />
+      <PaperTag
+        text="Same row"
+        x={labelRightX}
+        y={labelSameY}
+        align="right"
+        valign="center"
+        fontSize={42}
+        padX={14}
+        padY={6}
+        opacity={labelSameOpacity}
+        zIndex={24}
+      />
+
+      {/* "?" during silent hold (s08_hold) */}
+      <PaperTag
+        text="?"
+        x={1676}
+        y={590}
+        align="center"
+        valign="center"
+        fontSize={64}
+        weight={800}
+        padX={22}
+        padY={6}
+        bgColor={PALETTE.paper}
+        borderColor={PALETTE.goldBright}
+        textColor={PALETTE.ink}
+        opacity={questionOpacity}
+        zIndex={25}
+      />
+
+      {/* s10 "5 years later" label beside projected 15-19 outline */}
+      <PaperTag
+        text="5 years later"
+        x={labelRightX}
+        y={laterLabelY}
+        align="right"
+        valign="center"
+        fontSize={42}
+        padX={14}
+        padY={6}
+        bgColor={PALETTE.paper}
+        borderColor={PALETTE.ivory}
+        textColor={PALETTE.ink}
+        opacity={s10LaterLabelOpacity}
+        fixedNumberReason="time span"
+        zIndex={24}
+      />
+    </div>
+  );
+};
+
+// ===== SchoolBuildingWorld.tsx =====
+import React from "react";
+import { useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+import {
+  assertCount,
+  getDesksByYear,
+  getGoldEntry,
+  getGoldExtraDesks,
+  getGoldGrade,
+} from "./data";
+import { clamp, easeInOutCubic, lerp } from "../../engine/src/motion";
+import { FONT_STACK, PALETTE, PaperTag, Plate } from "./components";
+
+// Exact measured pixel geometry for the 12-storey school building on 1920x1080
+export const BLDG = {
+  x: 186,
+  w: 1624,
+  storeyH: 66,
+  baseY: 1014,
+  baseH: 54,
+  roofW: 1668,
+  roofH: 182,
+  // Spliced from floor.png (1144x176), vertical opaque slice y=4..170 (h=166)
+  leftSrcW: 182,
+  leftDrawnW: 73,
+  rightSrcW: 92,
+  rightDrawnW: 37,
+  midSrcX: 186,
+  midSrcW: 862,
+  floorSrcY: 4,
+  floorSrcH: 166,
+  // Desks (desk.png / desk_gold.png = 512x438) backed by strong painted blocks
+  deskAreaLeft: 271,
+  deskPitch: 37.2,
+  blockW: 35.2, // exact 2 px gap between neighboring blocks
+  blockH: 46, // strong 46 px band inside the 66 px storey
+  blockOffsetY: 11, // leaves 11 px wall above, 9 px floorboard below (11+46=57)
+  deskW: 35.2, // fills full width of block at native 512x438 ratio
+  deskH: 35.2 * (438 / 512), // 30.11 px, exact painted aspect ratio
+  deskFootOffset: 66 * 0.862, // sits squarely on floor boards
+};
+
+export interface BuildingCamera {
+  cx: number;
+  cy: number;
+  scale: number;
+}
+
+export function clampBuildingCamera(cam?: BuildingCamera): BuildingCamera {
+  const scale = Math.max(1, cam?.scale ?? 1);
+  if (scale <= 1.0005) return { cx: 960, cy: 540, scale: 1 };
+  const halfW = 960 / scale;
+  const halfH = 540 / scale;
+  const cx = clamp(cam?.cx ?? 960, halfW, 1920 - halfW);
+  const cy = clamp(cam?.cy ?? 540, halfH, 1080 - halfH);
+  return { cx, cy, scale };
+}
+
+export function worldToScreen(
+  wx: number,
+  wy: number,
+  cam?: BuildingCamera
+): { x: number; y: number } {
+  const c = clampBuildingCamera(cam);
+  return {
+    x: 960 + (wx - c.cx) * c.scale,
+    y: 540 + (wy - c.cy) * c.scale,
+  };
+}
+
+export const FLOOR12_TOP = BLDG.baseY - 12 * BLDG.storeyH; // 222 px
+export const ROOF_TOP = FLOOR12_TOP + 6 - BLDG.roofH; // 46 px
+
+/** Top Y coordinate of storey `grade` (1 = ground floor, 12 = top floor). */
+export function floorTopY(grade: number): number {
+  return BLDG.baseY - grade * BLDG.storeyH;
+}
+
+/** Vertical center Y coordinate of storey `grade` (1..12). */
+export function floorCenterY(grade: number): number {
+  return floorTopY(grade) + BLDG.storeyH / 2;
+}
+
+/** Left X of desk `index` (0..39). */
+export function deskLeftX(index: number): number {
+  return BLDG.deskAreaLeft + index * BLDG.deskPitch;
+}
+
+/** Right edge X of a row of `count` desks/blocks. */
+export function rowRightX(count: number): number {
+  if (count <= 0) return BLDG.deskAreaLeft;
+  return BLDG.deskAreaLeft + (count - 1) * BLDG.deskPitch + BLDG.blockW;
+}
+
+/** Exact X for a fractional desk count (used for exact broken lines). */
+export function fractionalRightX(count: number): number {
+  if (count <= 0) return BLDG.deskAreaLeft;
+  return BLDG.deskAreaLeft + count * BLDG.deskPitch - (BLDG.deskPitch - BLDG.blockW);
+}
+
+/**
+ * Compute continuous transition state between two consecutive or arbitrary school years.
+ * `yearFloat`: e.g. 1951, 1952, 1952.5 (halfway rising from 1952 to 1953!), ..., 1963.
+ */
+export interface BuildingProps {
+  /** Number of storeys visible (0..12, can be fractional for building-rise animation in s02). */
+  storeysBuilt?: number;
+  /** Whether roof is shown (0..1 opacity). */
+  roofOpacity?: number;
+  /** Whether base is shown (0..1 opacity). */
+  baseOpacity?: number;
+  /** Continuous school year 1951..1963. Integer = settled; fractional = rows rising together. */
+  yearFloat?: number;
+  /** Progress of 1951 rows filling in from left (0 = none, 1 = all filled). */
+  fill1951Progress?: number;
+  /** When in 1952, how many gold desks have entered on floor 1 (0..34). Overrides default full 34. */
+  goldEnterCount?: number;
+  /** Show the broken line marking where the previous year's class ended at each floor where gold has been (or current floor). */
+  showBrokenLinesUpToGrade?: number;
+  /** Specifically show broken line on floor 1 even during 1952 gold entry (for s02). */
+  showFloor1BrokenLine?: number; // 0..1 opacity
+  /** Fade/opacity of the current gold row's broken line override. */
+  currentBrokenLineOpacity?: number;
+  /** Show a traveling highlight climbing up the stairs (floor 1..12). Null = off. */
+  stairLightGrade?: number | null;
+  /** Glow strength on the gold row (0..1). */
+  goldGlow?: number;
+  /** Highlight the shrinking right end of the gold row (0..1). */
+  shrinkEndGlow?: number;
+  /** Highlight the protruding extra desks past the broken line (0..1). */
+  extraPartGlow?: number;
+  /** Whether the whole building (floors, base, roof, grade tags, brown desks) fades out (s06 transition). */
+  buildingOpacity?: number;
+  /** Show/hide the grade 1..12 left axis tags. */
+  gradeTagsOpacity?: number;
+  /** Show/hide the year tag (top-left or top-right). */
+  yearTagText?: string | null;
+  yearTagCorner?: "left" | "right";
+  yearTagOpacity?: number;
+  yearTagHighlight?: number;
+  /** Show the gold desk counter badge beside the gold row (data-counter="gold"). */
+  showGoldCounter?: boolean;
+  goldCounterOpacity?: number;
+  /** Whether to draw gold desks with data-counted="gold" for DOM verification. */
+  countGoldDesks?: boolean;
+  /** For s05: dotted forecast path rising from floor 1 to target grade (1..12). */
+  forecastPathGrade?: number; // 1 = none, 9 = up to grade 9, 12 = up to grade 12
+  forecastPathOpacity?: number;
+  /** Traveling pulse along the forecast path (grade 1..12 or null). */
+  forecastPulseGrade?: number | null;
+  /** Broken gold outlines for s05 ("Grade 9: 1960", "Grade 12: 1963"). */
+  forecastOutline9Opacity?: number;
+  forecastOutline12Opacity?: number;
+  /** s05: sweeping highlight across floor 1's 34 gold desks (0..1) and its opacity (0..1). */
+  floor1SweepProgress?: number;
+  floor1SweepOpacity?: number;
+  /** s05: climbing broken-gold forecast cohort outline (grade 1..12 or null) and opacity (0..1). */
+  forecastGhostGrade?: number | null;
+  forecastGhostOpacity?: number;
+  /** s04: comparison bracket highlighting last year's 19-desk span on floor 12 (0..1). */
+  s04PrevClassOp?: number;
+  /** s04: 0..3 count-up highlight of the 3 extra gold desks on floor 12 ("That's 300,000 extra pupils"). */
+  s04ExtraCountUp?: number;
+  /**
+   * For s06 transition: floors 5..9 lift out and press down into one horizontal gold bar.
+   * `liftT`: 0 = normal in building, 1 = lifted slightly and glowing.
+   * `compressT`: 0 = 5 separate rows stacked, 1 = pressed into ONE gold bar at `barTargetRect`.
+   */
+  s06HighlightFloors?: number; // 0..1 glow on floors 5..9
+  s06LiftT?: number;
+  s06CompressT?: number;
+  s06HideBar?: boolean;
+  /** For s04: bottom-to-top highlight sweep across the protruding extra desks on all 12 floors (0..1). */
+  s04ExcessSweep?: number;
+  /** Opacity multiplier for the s04 excess highlight (lets s05 fade it out smoothly). */
+  s04ExcessOpacity?: number;
+  /** Optional evening darkness applied to yard.jpg (0..1). */
+  evening?: number;
+  /** Optional camera zoom/pan on world layer (labels stay outside camera transform). */
+  camera?: BuildingCamera;
+  /** Optional extra SVG children (e.g., key desk in s02). */
+  children?: React.ReactNode;
+  /** Whether to render yard.jpg inside (set false if parent renders shared Plate). */
+  renderYard?: boolean;
+}
+
+export const SchoolBuildingWorld: React.FC<BuildingProps> = ({
+  storeysBuilt = 12,
+  roofOpacity = 1,
+  baseOpacity = 1,
+  yearFloat = 1952,
+  fill1951Progress = 1,
+  goldEnterCount,
+  showBrokenLinesUpToGrade = 0,
+  showFloor1BrokenLine = 0,
+  currentBrokenLineOpacity = 1,
+  stairLightGrade = null,
+  goldGlow = 0,
+  shrinkEndGlow = 0,
+  extraPartGlow = 0,
+  buildingOpacity = 1,
+  gradeTagsOpacity = 1,
+  yearTagText,
+  yearTagCorner = "left",
+  yearTagOpacity = 1,
+  yearTagHighlight = 0,
+  showGoldCounter = false,
+  goldCounterOpacity = 1,
+  countGoldDesks = false,
+  forecastPathGrade = 1,
+  forecastPathOpacity = 0,
+  forecastPulseGrade = null,
+  forecastOutline9Opacity = 0,
+  forecastOutline12Opacity = 0,
+  floor1SweepProgress = 0,
+  floor1SweepOpacity = 0,
+  forecastGhostGrade = null,
+  forecastGhostOpacity = 0,
+  s04PrevClassOp = 0,
+  s04ExtraCountUp = 0,
+  s06HighlightFloors = 0,
+  s06LiftT = 0,
+  s06CompressT = 0,
+  s06HideBar = false,
+  s04ExcessSweep = 0,
+  s04ExcessOpacity = 1,
+  evening = 0,
+  camera,
+  renderYard = true,
+  children,
+}) => {
+  const { mediaSrc } = useScene();
+  const baseUrl = mediaSrc("base.png");
+  const floorUrl = mediaSrc("floor.png");
+  const roofUrl = mediaSrc("roof.png");
+  const deskUrl = mediaSrc("desk.png");
+
+  const cam = clampBuildingCamera(camera);
+  const toScreenX = (wx: number) => 960 + (wx - cam.cx) * cam.scale;
+  const toScreenY = (wy: number) => 540 + (wy - cam.cy) * cam.scale;
+
+  const yf = clamp(yearFloat, 1951, 1963);
+  const fromYear = Math.floor(yf);
+  const frac = yf - fromYear;
+  const toYear = Math.min(1963, fromYear + 1);
+  const rising = frac > 0.0005 && toYear > fromYear;
+
+  const fromRows = getDesksByYear(fromYear);
+  const toRows = getDesksByYear(toYear);
+  const fromGoldGrade = getGoldGrade(fromYear);
+  const toGoldGrade = getGoldGrade(toYear);
+
+  // During a rise: rows move smoothly upward by 1 storey (riseEase 0..1)
+  // Leaving desks fade cleanly in place within the first ~22% of the rise (<= 10 frames);
+  // entering desks fade in crisply as the row lands.
+  const moveT = rising ? easeInOutCubic(clamp(frac / 0.78)) : 0;
+  const leaveFadeT = rising ? clamp((frac - 0.80) / 0.20) : 1; // the row keeps its length until it has landed
+  const enterFadeT = rising ? clamp((frac - 0.80) / 0.20) : 1;
+
+  // How many gold desks are actually drawn & visible (for counter assertion!)
+  const activeGoldCount = (() => {
+    if (goldEnterCount !== undefined) {
+      return Math.max(0, Math.min(34, Math.floor(goldEnterCount)));
+    }
+    const gYear = frac >= 0.78 ? toYear : fromYear;
+    const gGrade = getGoldGrade(gYear);
+    if (!gGrade) return 0;
+    return getDesksByYear(gYear)[gGrade - 1];
+  })();
+
+  let drawnGoldCount = 0;
+
+  // Target geometry for compressed gold bar in s06 (matches pyramid row 2 = "10-14")
+  // Pyramid row 2 ("10-14") 1960: centerX = 945, halfW = 695, topY = 118, rowPitch = 50, barH = 42
+  // -> mW = 564.0, fW = 545.7 -> left = 381, width = 1110, top = 872, h = 42
+  const compressTarget = { x: 381, y: 872, w: 1110, h: 42 };
+  const s06LiftActive = s06LiftT > 0.005 || s06CompressT > 0.005;
+
+  // Prepare building floor strips (drawn behind desks)
+  const floorIndices = Array.from({ length: 12 }, (_, i) => i + 1); // 1..12
+
+  // Compute year string if not overridden
+  const displayYearText =
+    yearTagText !== undefined ? yearTagText : String(Math.round(yf));
+
+  // Build rows to render inside the clipped building interior
+  interface RenderRow {
+    key: string;
+    gradeY: number; // continuous grade position (1..12, can go 0..13 during rise)
+    fromGrade?: number; // original floor during a rise so leaving desks fade in place
+    count: number;
+    prevCount?: number; // for fading single desks in/out at right end
+    leaveFadeProgress?: number; // 0 = show leaving desks solid, 1 = gone
+    enterFadeProgress?: number; // 0 = entering desks hidden, 1 = solid
+    isGold: boolean;
+    rowOpacity: number;
+    inS06Group: boolean;
+    groupGrade?: number; // 5..9
+  }
+
+  const renderRows: RenderRow[] = [];
+
+  if (fill1951Progress < 1 && !rising && fromYear === 1951) {
+    // s02 initial fill of 1951-52 brown rows from left
+    for (let g = 1; g <= 12; g++) {
+      const target = fromRows[g - 1];
+      const shown = Math.round(target * clamp(fill1951Progress));
+      renderRows.push({
+        key: `1951-g${g}`,
+        gradeY: g,
+        count: shown,
+        isGold: false,
+        rowOpacity: 1,
+        inS06Group: false,
+      });
+    }
+  } else if (!rising) {
+    // Settled year
+    for (let g = 1; g <= 12; g++) {
+      const isGold = fromGoldGrade === g;
+      let count = fromRows[g - 1];
+      if (isGold && goldEnterCount !== undefined) {
+        count = Math.max(0, Math.min(34, Math.floor(goldEnterCount)));
+      }
+      const inGroup = fromYear === 1960 && g >= 5 && g <= 9 && s06LiftActive;
+      renderRows.push({
+        key: `${fromYear}-g${g}`,
+        gradeY: g,
+        count,
+        isGold,
+        rowOpacity: 1,
+        inS06Group: inGroup,
+        groupGrade: inGroup ? g : undefined,
+      });
+    }
+  } else {
+    // Rising transition: fromYear -> toYear
+    // Every existing row rises from g to g + moveT
+    for (let g = 1; g <= 12; g++) {
+      const isGold = fromGoldGrade === g;
+      const oldCount = fromRows[g - 1];
+      const nextGrade = g + 1;
+
+      if (nextGrade <= 12) {
+        const newCount = toRows[nextGrade - 1];
+        renderRows.push({
+          key: `rise-${fromYear}-g${g}`,
+          gradeY: g + moveT,
+          fromGrade: g,
+          count: newCount,
+          prevCount: oldCount,
+          leaveFadeProgress: leaveFadeT,
+          enterFadeProgress: enterFadeT,
+          isGold,
+          rowOpacity: 1,
+          inS06Group: false,
+        });
+      } else {
+        // Top row (grade 12) rises smoothly behind the clipped roof edge
+        renderRows.push({
+          key: `exit-${fromYear}-g12`,
+          gradeY: 12 + moveT,
+          count: oldCount,
+          isGold,
+          rowOpacity: 1,
+          inS06Group: false,
+        });
+      }
+    }
+
+    // New ground-floor class rises in smoothly from below (grade 0 -> 1)
+    const enteringIsGold = toGoldGrade === 1;
+    const enteringCount =
+      enteringIsGold && goldEnterCount !== undefined
+        ? Math.max(0, Math.min(34, Math.floor(goldEnterCount)))
+        : toRows[0];
+    if (enteringCount > 0) {
+      renderRows.push({
+        key: `enter-${toYear}-g1`,
+        gradeY: moveT,
+        count: enteringCount,
+        isGold: enteringIsGold,
+        rowOpacity: clamp(moveT * 1.35),
+        inS06Group: false,
+      });
+    }
+  }
+
+  // Helper to draw a single desk row inside SVG: solid painted block + crisp larger desk
+  const drawDeskRow = (row: RenderRow, overrideOpacity = 1) => {
+    const topY = floorTopY(row.gradeY);
+    const blockY = topY + BLDG.blockOffsetY;
+    const deskY = blockY + BLDG.blockH - BLDG.deskH - 3;
+    const maxCount =
+      row.prevCount !== undefined
+        ? Math.max(row.count, row.prevCount)
+        : row.count;
+
+    // In s06, floors 5..9 turn gold smoothly (ONLY their blocks turn gold, no floor wash)
+    const s06BlockGoldT =
+      s06HighlightFloors > 0.005 &&
+      !row.isGold &&
+      Math.round(row.gradeY) >= 5 &&
+      Math.round(row.gradeY) <= 9
+        ? clamp(s06HighlightFloors)
+        : 0;
+
+    const nodes: React.ReactNode[] = [];
+    const extraDesks =
+      row.isGold && getGoldEntry(fromYear)
+        ? getGoldExtraDesks(frac >= 0.5 ? toYear : fromYear)
+        : 0;
+    const extraStartIdx =
+      row.isGold && extraDesks > 0 ? row.count - extraDesks : Infinity;
+
+    for (let i = 0; i < maxCount; i++) {
+      let deskOp = row.rowOpacity * overrideOpacity;
+      let thisBlockY = blockY;
+      let thisDeskY = deskY;
+      if (row.prevCount !== undefined) {
+        if (i >= row.count && i < row.prevCount) {
+          // Desk that leaves stays in place on its original floor and fades out within <= 10 frames
+          const lp = row.leaveFadeProgress ?? 1;
+          deskOp *= (1 - lp) * (1 - lp);
+          if (row.fromGrade !== undefined && row.count < 0) {
+            const origTopY = floorTopY(row.fromGrade);
+            thisBlockY = origTopY + BLDG.blockOffsetY;
+            thisDeskY = thisBlockY + BLDG.blockH - BLDG.deskH - 3;
+          }
+        } else if (i >= row.prevCount && i < row.count) {
+          // Entering desk fades in cleanly as the row lands
+          const ep = row.enterFadeProgress ?? 1;
+          deskOp *= ep;
+        }
+      }
+      if (deskOp <= 0.01) continue;
+
+      const lx = deskLeftX(i);
+      const isCountedGold = row.isGold && countGoldDesks && i < activeGoldCount;
+      if (isCountedGold) {
+        drawnGoldCount++;
+      }
+
+      // Highlight shrinking end (s04 "gets smaller") or protruding extra part (s04 "still beats")
+      const isExtra = row.isGold && i >= Math.floor(extraStartIdx - 0.15);
+      const nearEnd = row.isGold && i >= Math.max(0, row.count - 5);
+      const boostExtra = isExtra ? extraPartGlow : 0;
+      const boostEnd = nearEnd ? shrinkEndGlow : 0;
+      const totalBoost = Math.max(goldGlow * (row.isGold ? 0.55 : 0), boostExtra, boostEnd);
+      const isGoldLook = row.isGold || s06BlockGoldT > 0.5;
+
+      if (!deskUrl) continue;
+
+      nodes.push(
+        <g
+          key={i}
+          opacity={deskOp}
+          data-counted={isCountedGold ? "gold" : undefined}
+        >
+          {/* Solid painted block behind each desk: 2 px gap between neighbors, 46 px tall */}
+          {!row.isGold ? (
+            <rect
+              x={lx}
+              y={thisBlockY}
+              width={BLDG.blockW}
+              height={BLDG.blockH}
+              rx={4}
+              fill="url(#desk-block-brown)"
+              stroke="#4D321C"
+              strokeWidth={1.1}
+            />
+          ) : null}
+          {row.isGold || s06BlockGoldT > 0.01 ? (
+            <rect
+              x={lx}
+              y={thisBlockY}
+              width={BLDG.blockW}
+              height={BLDG.blockH}
+              rx={4}
+              fill="url(#desk-block-gold)"
+              stroke="#8A5200"
+              strokeWidth={1.3}
+              opacity={row.isGold ? 1 : s06BlockGoldT}
+            />
+          ) : null}
+          {totalBoost > 0.04 ? (
+            <rect
+              x={lx - 1.5}
+              y={thisBlockY - 2}
+              width={BLDG.blockW + 3}
+              height={BLDG.blockH + 4}
+              rx={5}
+              fill="none"
+              stroke="#FFF6C4"
+              strokeWidth={2.5}
+              opacity={0.78 * totalBoost}
+            />
+          ) : null}
+          {/* Larger crisp desk rendered with multiply blend: darker lines on brown, dark brown lines on gold */}
+          <SvgImg
+            href={deskUrl}
+            x={lx}
+            y={thisDeskY}
+            width={BLDG.deskW}
+            height={BLDG.deskH}
+            style={{
+              mixBlendMode: "multiply",
+              filter: isGoldLook
+                ? "sepia(0.58) hue-rotate(-14deg) saturate(1.45) brightness(0.68) contrast(1.55)"
+                : "brightness(0.76) contrast(1.55) saturate(1.05)",
+              opacity: isGoldLook ? 0.94 : 0.92,
+            }}
+          />
+        </g>
+      );
+    }
+
+    return <g key={row.key}>{nodes}</g>;
+  };
+
+  // Compute gold row's screen Y for counter badge
+  const currentGoldGrade = (() => {
+    if (rising) {
+      if (fromGoldGrade !== null) return fromGoldGrade + moveT;
+      if (toGoldGrade === 1) return moveT;
+      return null;
+    }
+    return fromGoldGrade;
+  })();
+
+  const currentGoldDeskCountForPos = (() => {
+    if (goldEnterCount !== undefined) return Math.max(1, Math.floor(goldEnterCount));
+    const gYear = frac >= 0.78 ? toYear : fromYear;
+    const gGrade = getGoldGrade(gYear);
+    if (!gGrade) return 0;
+    return getDesksByYear(gYear)[gGrade - 1];
+  })();
+
+  // Broken reference lines left behind by previous year's class at each grade
+  const brokenLines: React.ReactNode[] = [];
+  if (showFloor1BrokenLine > 0.01) {
+    // s02 floor 1: 1951-52 had 30 desks (exact line at 34 - 4.001 = 29.999)
+    const lx = fractionalRightX(30);
+    const ty = floorTopY(1);
+    const y1 = ty + BLDG.blockOffsetY - 6;
+    const y2 = ty + BLDG.blockOffsetY + BLDG.blockH + 5;
+    brokenLines.push(
+      <g key="bl-s02-g1" opacity={showFloor1BrokenLine}>
+        <line
+          x1={lx}
+          y1={y1}
+          x2={lx}
+          y2={y2}
+          stroke="#FFF8E2"
+          strokeWidth={7}
+          strokeDasharray="7 5"
+          opacity={0.85}
+        />
+        <line
+          x1={lx}
+          y1={y1}
+          x2={lx}
+          y2={y2}
+          stroke="#21160B"
+          strokeWidth={4.2}
+          strokeDasharray="7 5"
+        />
+      </g>
+    );
+  }
+  if (showBrokenLinesUpToGrade > 0) {
+    // Show broken lines for grades 1..showBrokenLinesUpToGrade using exact data.json gold[].extra_pupils
+    const maxG = Math.min(12, Math.floor(showBrokenLinesUpToGrade));
+    for (let g = 1; g <= maxG; g++) {
+      const yStart = 1951 + g; // grade 1 = 1952, grade 2 = 1953, ..., grade 12 = 1963
+      if (yStart > 1963) continue;
+      // Avoid duplicating s02 floor 1 line
+      if (g === 1 && showFloor1BrokenLine > 0.01) continue;
+      const gDesks = getDesksByYear(yStart)[g - 1];
+      const extra = getGoldExtraDesks(yStart);
+      const exactLineDesks = gDesks - extra;
+      const lx = fractionalRightX(exactLineDesks);
+      const ty = floorTopY(g);
+      const y1 = ty + BLDG.blockOffsetY - 6;
+      const y2 = ty + BLDG.blockOffsetY + BLDG.blockH + 5;
+      const isCurrent = Math.round(currentGoldGrade ?? -1) === g;
+      const op = isCurrent
+        ? currentBrokenLineOpacity
+        : Math.min(0.45, currentBrokenLineOpacity);
+      brokenLines.push(
+        <g key={`bl-g${g}`} opacity={op}>
+          <line
+            x1={lx}
+            y1={y1}
+            x2={lx}
+            y2={y2}
+            stroke="#FFF8E2"
+            strokeWidth={isCurrent ? 7 : 5}
+            strokeDasharray="7 5"
+            opacity={0.78}
+          />
+          <line
+            x1={lx}
+            y1={y1}
+            x2={lx}
+            y2={y2}
+            stroke="#21160B"
+            strokeWidth={isCurrent ? 4.2 : 3}
+            strokeDasharray="7 5"
+          />
+        </g>
+      );
+    }
+  }
+
+  // Lower-floor excess highlight boxes removed (only the step of the gold class at the top is marked)
+  const excessBands: React.ReactNode[] = [];
+  void s04ExcessSweep;
+  void s04ExcessOpacity;
+
+  // Forecast broken outlines in s05 ("Grade 9: 1960", "Grade 12: 1963")
+  const g9Count = getDesksByYear(1960)[8]; // 28
+  const g12Count = getDesksByYear(1963)[11]; // 22
+
+  // Compute compressed s06 gold bar rectangle
+  const s06GroupTop = floorTopY(9); // top of floor 9
+  const s06GroupBottom = floorTopY(5) + BLDG.storeyH; // bottom of floor 5
+  const s06GroupH = s06GroupBottom - s06GroupTop; // 5 * 66 = 330
+  const s06BarCenterY = lerp(
+    (s06GroupTop + s06GroupBottom) / 2,
+    compressTarget.y + compressTarget.h / 2,
+    easeInOutCubic(s06CompressT)
+  );
+  const s06BarH = lerp(s06GroupH, compressTarget.h, easeInOutCubic(s06CompressT));
+  const s06BarLeft = lerp(BLDG.deskAreaLeft, compressTarget.x, easeInOutCubic(s06CompressT));
+  const s06BarRight = lerp(
+    rowRightX(31),
+    compressTarget.x + compressTarget.w,
+    easeInOutCubic(s06CompressT)
+  );
+
+  // Actually render desk rows BEFORE asserting the gold desk count!
+  const renderedDeskRows = renderRows
+    .filter((r) => !r.inS06Group)
+    .map((r) => drawDeskRow(r, 1));
+
+  // Keep counter assertion active whenever counting!
+  if (countGoldDesks && buildingOpacity > 0.5 && goldCounterOpacity > 0.1) {
+    assertCount("gold", drawnGoldCount, activeGoldCount);
+  }
+
+  // Stair light Y position
+  const stairX = BLDG.x + 38;
+  const stairLightY =
+    stairLightGrade !== null ? floorCenterY(clamp(stairLightGrade, 1, 12)) : null;
+
+  // Forecast path points (s05) climbing just right of stairs
+  const fPathX = BLDG.x + 68;
+  const fStartY = floorCenterY(1);
+  const fEndY = floorCenterY(clamp(forecastPathGrade, 1, 12));
+
+  const worldTransform =
+    cam.scale > 1.0005
+      ? `translate(${960 - cam.cx * cam.scale}px, ${540 - cam.cy * cam.scale}px) scale(${cam.scale})`
+      : undefined;
+
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      {/* World layer moves with camera; labels stay outside so text never scales below size */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transform: worldTransform,
+          transformOrigin: "0 0",
+        }}
+      >
+      {renderYard ? <Plate src="yard.jpg" scale={1.08} evening={evening} /> : null}
+
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          {/* Painted desk block gradients */}
+          <linearGradient id="desk-block-brown" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#A67852" />
+            <stop offset="55%" stopColor="#8E6340" />
+            <stop offset="100%" stopColor="#775132" />
+          </linearGradient>
+          <linearGradient id="desk-block-gold" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#FFC733" />
+            <stop offset="52%" stopColor="#E9A820" />
+            <stop offset="100%" stopColor="#D18A0C" />
+          </linearGradient>
+          {/* Clip interior so entering/exiting rows glide cleanly through floor 1 and roof */}
+          <clipPath id="bldg-interior-clip">
+            <rect
+              x={BLDG.x + 8}
+              y={FLOOR12_TOP}
+              width={BLDG.w - 16}
+              height={12 * BLDG.storeyH}
+            />
+          </clipPath>
+          {/* Clip each floor slice from floor.png */}
+          <clipPath id="floor-left-clip">
+            <rect x={0} y={0} width={BLDG.leftDrawnW} height={BLDG.storeyH + 1} />
+          </clipPath>
+          <clipPath id="floor-mid-clip">
+            <rect
+              x={0}
+              y={0}
+              width={BLDG.w - BLDG.leftDrawnW - BLDG.rightDrawnW + 2}
+              height={BLDG.storeyH + 1}
+            />
+          </clipPath>
+          <clipPath id="floor-right-clip">
+            <rect x={0} y={0} width={BLDG.rightDrawnW} height={BLDG.storeyH + 1} />
+          </clipPath>
+        </defs>
+
+        {/* BUILDING SHELL (floors, roof, base) */}
+        <g opacity={buildingOpacity}>
+          {/* 12 spliced storeys */}
+          {floorIndices.map((g) => {
+            const built = clamp(storeysBuilt - (g - 1));
+            if (built <= 0.005) return null;
+            const y = floorTopY(g);
+            const drop = (1 - easeInOutCubic(built)) * 18;
+            const isStairLit =
+              stairLightGrade !== null &&
+              Math.abs(stairLightGrade - g) < 1.15;
+            const stairProx =
+              stairLightGrade !== null
+                ? clamp(1 - Math.abs(stairLightGrade - g) / 1.15)
+                : 0;
+            const midW = BLDG.w - BLDG.leftDrawnW - BLDG.rightDrawnW + 2;
+
+            return (
+              <g
+                key={`floor-${g}`}
+                opacity={built}
+                transform={drop > 0.1 ? `translate(0 ${drop})` : undefined}
+              >
+                <g
+                  transform={`translate(${BLDG.x} ${y})`}
+                  style={{ filter: "brightness(0.96) contrast(0.88) saturate(0.82)" }}
+                >
+                  {/* Left end: brick + stairs */}
+                  {floorUrl ? (
+                    <svg
+                      x={0}
+                      y={0}
+                      width={BLDG.leftDrawnW}
+                      height={BLDG.storeyH + 0.8}
+                      viewBox={`4 ${BLDG.floorSrcY} ${BLDG.leftSrcW} ${BLDG.floorSrcH}`}
+                      preserveAspectRatio="none"
+                    >
+                      <SvgImg href={floorUrl} x={0} y={0} width={1144} height={176} />
+                    </svg>
+                  ) : null}
+                  {/* Middle plain cream wall + floorboards stretched cleanly */}
+                  {floorUrl ? (
+                    <svg
+                      x={BLDG.leftDrawnW - 1}
+                      y={0}
+                      width={midW}
+                      height={BLDG.storeyH + 0.8}
+                      viewBox={`${BLDG.midSrcX} ${BLDG.floorSrcY} ${BLDG.midSrcW} ${BLDG.floorSrcH}`}
+                      preserveAspectRatio="none"
+                    >
+                      <SvgImg href={floorUrl} x={0} y={0} width={1144} height={176} />
+                    </svg>
+                  ) : null}
+                  {/* Right end: perspective wall + brick */}
+                  {floorUrl ? (
+                    <svg
+                      x={BLDG.w - BLDG.rightDrawnW}
+                      y={0}
+                      width={BLDG.rightDrawnW}
+                      height={BLDG.storeyH + 0.8}
+                      viewBox={`1048 ${BLDG.floorSrcY} ${BLDG.rightSrcW} ${BLDG.floorSrcH}`}
+                      preserveAspectRatio="none"
+                    >
+                      <SvgImg href={floorUrl} x={0} y={0} width={1144} height={176} />
+                    </svg>
+                  ) : null}
+                </g>
+
+                {/* Soft warm floor highlight when stair light passes (s03) */}
+                {isStairLit && stairProx > 0.02 ? (
+                  <rect
+                    x={BLDG.x + 12}
+                    y={y + 2}
+                    width={BLDG.w - 24}
+                    height={BLDG.storeyH - 4}
+                    fill="#FFF6D2"
+                    opacity={stairProx * 0.34}
+                  />
+                ) : null}
+              </g>
+            );
+          })}
+
+          {/* Stone base at bottom */}
+          {baseUrl && baseOpacity > 0.005 ? (
+            <svg
+              x={BLDG.x - 10}
+              y={BLDG.baseY - 2}
+              width={BLDG.w + 20}
+              height={BLDG.baseH}
+              viewBox="2 4 1140 86"
+              preserveAspectRatio="none"
+              opacity={baseOpacity}
+            >
+              <SvgImg href={baseUrl} x={0} y={0} width={1144} height={94} />
+            </svg>
+          ) : null}
+
+          {/* Roof gable + bell tower on top */}
+          {roofUrl && roofOpacity > 0.005 ? (
+            <svg
+              x={BLDG.x + BLDG.w / 2 - BLDG.roofW / 2}
+              y={ROOF_TOP}
+              width={BLDG.roofW}
+              height={BLDG.roofH}
+              viewBox="4 4 1180 250"
+              preserveAspectRatio="none"
+              opacity={roofOpacity}
+            >
+              <SvgImg href={roofUrl} x={0} y={0} width={1188} height={258} />
+            </svg>
+          ) : null}
+        </g>
+
+        {/* Desk rows inside clipped building interior */}
+        <g clipPath="url(#bldg-interior-clip)" opacity={buildingOpacity}>
+          {renderedDeskRows}
+        </g>
+
+        {/* Broken reference lines (previous class ends) drawn crisp OVER blocks */}
+        <g opacity={buildingOpacity}>{excessBands}{brokenLines}</g>
+
+        {/* Soft glow ring around current gold floor when highlighted */}
+        {currentGoldGrade !== null &&
+        currentGoldGrade >= 1 &&
+        currentGoldGrade <= 12 &&
+        goldGlow > 0.02 &&
+        buildingOpacity > 0.1 ? (
+          <rect
+            x={BLDG.deskAreaLeft - 5}
+            y={floorTopY(currentGoldGrade) + BLDG.blockOffsetY - 4}
+            width={Math.max(40, rowRightX(currentGoldDeskCountForPos) - BLDG.deskAreaLeft + 10)}
+            height={BLDG.blockH + 8}
+            rx={7}
+            fill="none"
+            stroke="#FFE073"
+            strokeWidth={4}
+            opacity={goldGlow * 0.9 * buildingOpacity}
+          />
+        ) : null}
+
+        {/* s06 lifted & pressed 5-row cohort -> ONE gold bar */}
+        {s06LiftActive && !s06HideBar ? (
+          <g>
+            {/* Individual rows (solid gold blocks + dark brown desks) lifting and pressing together */}
+            {s06CompressT < 0.95 ? (
+              <g opacity={1 - clamp((s06CompressT - 0.58) / 0.37)}>
+                {renderRows
+                  .filter((r) => r.inS06Group && r.groupGrade !== undefined)
+                  .map((r) => {
+                    const g = r.groupGrade!;
+                    const compE = easeInOutCubic(s06CompressT);
+                    const targetRowY = lerp(
+                      floorTopY(g),
+                      s06BarCenterY - BLDG.storeyH / 2,
+                      compE
+                    );
+                    const liftOffset = -s06LiftT * 10 * (1 - compE);
+                    const blockY = targetRowY + liftOffset + BLDG.blockOffsetY;
+                    const deskY = blockY + BLDG.blockH - BLDG.deskH - 3;
+                    const rowSpanW = rowRightX(r.count) - BLDG.deskAreaLeft;
+                    const rowScaleX = lerp(1, (s06BarRight - s06BarLeft) / Math.max(1, rowSpanW), compE);
+                    const rowShiftX = lerp(BLDG.deskAreaLeft, s06BarLeft, compE) - BLDG.deskAreaLeft * rowScaleX;
+                    const rowNodes: React.ReactNode[] = [];
+                    for (let i = 0; i < r.count; i++) {
+                      if (!deskUrl) continue;
+                      const lx = deskLeftX(i);
+                      rowNodes.push(
+                        <g key={`${r.key}-lift-${i}`}>
+                          <rect
+                            x={lx}
+                            y={blockY}
+                            width={BLDG.blockW}
+                            height={BLDG.blockH}
+                            rx={4}
+                            fill="url(#desk-block-gold)"
+                            stroke="#8A5200"
+                            strokeWidth={1.3}
+                          />
+                          <SvgImg
+                            href={deskUrl}
+                            x={lx}
+                            y={deskY}
+                            width={BLDG.deskW}
+                            height={BLDG.deskH}
+                            style={{
+                              mixBlendMode: "multiply",
+                              filter:
+                                "sepia(0.58) hue-rotate(-14deg) saturate(1.45) brightness(0.68) contrast(1.55)",
+                              opacity: 0.94,
+                            }}
+                          />
+                        </g>
+                      );
+                    }
+                    return (
+                      <g
+                        key={`${r.key}-liftgrp`}
+                        transform={`translate(${rowShiftX} 0) scale(${rowScaleX} 1)`}
+                      >
+                        {rowNodes}
+                      </g>
+                    );
+                  })}
+              </g>
+            ) : null}
+
+            {/* Solid pressed gold bar replacing the 5 compressed rows */}
+            {s06CompressT > 0.28 ? (
+              <g opacity={clamp((s06CompressT - 0.28) / 0.52)}>
+                <rect
+                  x={s06BarLeft}
+                  y={s06BarCenterY - s06BarH / 2}
+                  width={Math.max(40, s06BarRight - s06BarLeft)}
+                  height={s06BarH}
+                  rx={5}
+                  fill="url(#desk-block-gold)"
+                  stroke={PALETTE.goldBright}
+                  strokeWidth={2.5}
+                />
+              </g>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* Traveling warm stair light (s03) */}
+        {stairLightY !== null && buildingOpacity > 0.05 ? (
+          <g opacity={buildingOpacity}>
+            <circle
+              cx={stairX}
+              cy={stairLightY}
+              r={26}
+              fill={PALETTE.goldBright}
+              opacity={0.35}
+            />
+            <circle
+              cx={stairX}
+              cy={stairLightY}
+              r={11}
+              fill={PALETTE.creamLit}
+              stroke={PALETTE.gold}
+              strokeWidth={3}
+            />
+          </g>
+        ) : null}
+
+        {/* Forecast dotted path & broken gold outlines (s05) */}
+        {forecastPathOpacity > 0.01 && forecastPathGrade > 1 ? (
+          <g opacity={forecastPathOpacity * buildingOpacity}>
+            <line
+              x1={fPathX}
+              y1={fStartY}
+              x2={fPathX}
+              y2={fEndY}
+              stroke={PALETTE.goldBright}
+              strokeWidth={5}
+              strokeDasharray="10 9"
+              strokeLinecap="round"
+            />
+            {forecastPathGrade >= 9 ? (
+              <circle cx={fPathX} cy={floorCenterY(9)} r={9} fill={PALETTE.goldBright} />
+            ) : null}
+            {forecastPathGrade >= 12 ? (
+              <circle cx={fPathX} cy={floorCenterY(12)} r={9} fill={PALETTE.goldBright} />
+            ) : null}
+            {forecastPulseGrade !== null ? (
+              <circle
+                cx={fPathX}
+                cy={floorCenterY(clamp(forecastPulseGrade, 1, 12))}
+                r={13}
+                fill={PALETTE.ivoryBright}
+                stroke={PALETTE.gold}
+                strokeWidth={3}
+              />
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* s04 floor 12 comparison: bracket marking last year's 19-desk class & 1-2-3 highlight on 3 extra desks */}
+        {s04PrevClassOp > 0.01 && buildingOpacity > 0.05 ? (() => {
+          const ty = floorTopY(12);
+          const by = ty + BLDG.blockOffsetY;
+          const prevRight = fractionalRightX(getDesksByYear(1963)[11] - getGoldExtraDesks(1963));
+          const leftX = BLDG.deskAreaLeft - 3;
+          const w = Math.max(40, prevRight - leftX);
+          return (
+            <g opacity={s04PrevClassOp * buildingOpacity} pointerEvents="none">
+              <rect
+                x={leftX}
+                y={by - 4}
+                width={w}
+                height={BLDG.blockH + 8}
+                rx={5}
+                fill="#FFFDF2"
+                fillOpacity={0.14}
+                stroke="#FFFDF2"
+                strokeWidth={4}
+                strokeDasharray="12 7"
+              />
+              <line
+                x1={leftX}
+                y1={by + BLDG.blockH + 9}
+                x2={prevRight}
+                y2={by + BLDG.blockH + 9}
+                stroke="#FFFDF2"
+                strokeWidth={5}
+                strokeLinecap="round"
+              />
+            </g>
+          );
+        })() : null}
+
+        {s04ExtraCountUp > 0.01 && buildingOpacity > 0.05 ? (() => {
+          const ty = floorTopY(12);
+          const by = ty + BLDG.blockOffsetY;
+          const g12Desks = getDesksByYear(1963)[11]; // 22
+          const extraIndices = [g12Desks - 3, g12Desks - 2, g12Desks - 1]; // 19, 20, 21
+          const bracketProgress = clamp(s04ExtraCountUp / 3);
+          const bLeft = deskLeftX(extraIndices[0]) - 2;
+          const bRight = rowRightX(g12Desks) + 2;
+          return (
+            <g opacity={buildingOpacity} pointerEvents="none">
+              {extraIndices.map((idx, k) => {
+                const p = clamp(s04ExtraCountUp - k);
+                if (p <= 0.01) return null;
+                const lx = deskLeftX(idx);
+                return (
+                  <g key={`s04-extra-${idx}`} opacity={p}>
+                    <rect
+                      x={lx - 2}
+                      y={by - 5}
+                      width={BLDG.blockW + 4}
+                      height={BLDG.blockH + 10}
+                      rx={6}
+                      fill="#FFF8CF"
+                      fillOpacity={0.34}
+                      stroke="#FFFFFF"
+                      strokeWidth={4}
+                    />
+                    <rect
+                      x={lx + 2}
+                      y={by - 12}
+                      width={BLDG.blockW - 4}
+                      height={5}
+                      rx={2.5}
+                      fill="#FFF6C4"
+                    />
+                  </g>
+                );
+              })}
+              <line
+                x1={bLeft}
+                y1={by + BLDG.blockH + 9}
+                x2={lerp(bLeft, bRight, bracketProgress)}
+                y2={by + BLDG.blockH + 9}
+                stroke="#FFE36E"
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+            </g>
+          );
+        })() : null}
+
+        {/* s05 sweeping highlight across floor 1's entire 34-desk gold class ("Those children were already here.") */}
+        {floor1SweepOpacity > 0.01 && floor1SweepProgress > 0.01 && buildingOpacity > 0.05 ? (() => {
+          const ty = floorTopY(1);
+          const by = ty + BLDG.blockOffsetY;
+          const fullW = rowRightX(34) - BLDG.deskAreaLeft + 6;
+          const curW = fullW * clamp(floor1SweepProgress);
+          return (
+            <g opacity={floor1SweepOpacity * buildingOpacity} pointerEvents="none">
+              <rect
+                x={BLDG.deskAreaLeft - 3}
+                y={by - 4}
+                width={curW}
+                height={BLDG.blockH + 8}
+                rx={6}
+                fill="#FFF8D0"
+                fillOpacity={0.28}
+                stroke="#FFFDF2"
+                strokeWidth={4.5}
+              />
+            </g>
+          );
+        })() : null}
+
+        {/* s05 climbing broken-gold forecast cohort outline ("every year, everyone gets one year older.") */}
+        {forecastGhostOpacity > 0.01 && forecastGhostGrade !== null && buildingOpacity > 0.05 ? (() => {
+          const fg = clamp(forecastGhostGrade, 1, 12);
+          const gLow = Math.floor(fg);
+          const gHigh = Math.min(12, gLow + 1);
+          const fracG = fg - gLow;
+          const cLow = getDesksByYear(1951 + gLow)[gLow - 1];
+          const cHigh = getDesksByYear(1951 + gHigh)[gHigh - 1];
+          const w = lerp(rowRightX(cLow), rowRightX(cHigh), fracG) - BLDG.deskAreaLeft + 6;
+          const by = floorTopY(fg) + BLDG.blockOffsetY - 3;
+          return (
+            <g opacity={forecastGhostOpacity * buildingOpacity} pointerEvents="none">
+              <rect
+                x={BLDG.deskAreaLeft - 3}
+                y={by}
+                width={Math.max(40, w)}
+                height={BLDG.blockH + 6}
+                rx={6}
+                fill="#FFD24A"
+                fillOpacity={0.34}
+                stroke="#3B2305"
+                strokeWidth={7}
+                strokeDasharray="12 7"
+                strokeOpacity={0.45}
+              />
+              <rect
+                x={BLDG.deskAreaLeft - 3}
+                y={by}
+                width={Math.max(40, w)}
+                height={BLDG.blockH + 6}
+                rx={6}
+                fill="none"
+                stroke="#FFF8D0"
+                strokeWidth={4.5}
+                strokeDasharray="12 7"
+              />
+            </g>
+          );
+        })() : null}
+
+        {forecastOutline9Opacity > 0.01 ? (
+          <g opacity={forecastOutline9Opacity * buildingOpacity}>
+            <rect
+              x={BLDG.deskAreaLeft - 3}
+              y={floorTopY(9) + BLDG.blockOffsetY - 2}
+              width={rowRightX(g9Count) - BLDG.deskAreaLeft + 6}
+              height={BLDG.blockH + 4}
+              rx={6}
+              fill="#E9A820"
+              fillOpacity={
+                forecastGhostGrade !== null && Math.abs(forecastGhostGrade - 9) < 1.0
+                  ? 0.42
+                  : 0.14
+              }
+              stroke="#3B2305"
+              strokeWidth={6.5}
+              strokeDasharray="12 7"
+              strokeOpacity={0.55}
+            />
+            <rect
+              x={BLDG.deskAreaLeft - 3}
+              y={floorTopY(9) + BLDG.blockOffsetY - 2}
+              width={rowRightX(g9Count) - BLDG.deskAreaLeft + 6}
+              height={BLDG.blockH + 4}
+              rx={6}
+              fill="none"
+              stroke="#FFC929"
+              strokeWidth={4}
+              strokeDasharray="12 7"
+            />
+          </g>
+        ) : null}
+
+        {forecastOutline12Opacity > 0.01 ? (
+          <g opacity={forecastOutline12Opacity * buildingOpacity}>
+            <rect
+              x={BLDG.deskAreaLeft - 3}
+              y={floorTopY(12) + BLDG.blockOffsetY - 2}
+              width={rowRightX(g12Count) - BLDG.deskAreaLeft + 6}
+              height={BLDG.blockH + 4}
+              rx={6}
+              fill="#E9A820"
+              fillOpacity={
+                forecastGhostGrade !== null && Math.abs(forecastGhostGrade - 12) < 1.0
+                  ? 0.42
+                  : 0.14
+              }
+              stroke="#3B2305"
+              strokeWidth={6.5}
+              strokeDasharray="12 7"
+              strokeOpacity={0.55}
+            />
+            <rect
+              x={BLDG.deskAreaLeft - 3}
+              y={floorTopY(12) + BLDG.blockOffsetY - 2}
+              width={rowRightX(g12Count) - BLDG.deskAreaLeft + 6}
+              height={BLDG.blockH + 4}
+              rx={6}
+              fill="none"
+              stroke="#FFC929"
+              strokeWidth={4}
+              strokeDasharray="12 7"
+            />
+          </g>
+        ) : null}
+
+        {/* Extra SVG children (e.g. enlarged key desk in s02) */}
+        {children}
+      </svg>
+      </div>{/* end camera-transformed world layer */}
+
+      {/* Fixed floor numbers 1..12 on the left of each storey (outside camera so size stays crisp) */}
+      {buildingOpacity > 0.01 && gradeTagsOpacity > 0.01
+        ? floorIndices.map((g) => {
+            const built = clamp(storeysBuilt - (g - 1));
+            if (built <= 0.05) return null;
+            const sy = toScreenY(floorCenterY(g));
+            if (sy < 86 || sy > 992) return null;
+            const rawWallTagX = toScreenX(BLDG.x - 16);
+            // Hide grade tags cleanly whenever the left wall is off-screen so numbers never sit on desks
+            const wallVis = clamp((rawWallTagX - 135) / 28);
+            if (wallVis <= 0.02) return null;
+            // Clamp left tags gently so two-digit grades ("10"-"12") never clip x < 96 during transitions
+            const x = Math.max(176, rawWallTagX);
+            // Avoid overlapping top-left year tag when zoomed in
+            if (
+              yearTagCorner === "left" &&
+              displayYearText &&
+              yearTagOpacity > 0.05 &&
+              x < 310 &&
+              sy < 168
+            ) {
+              return null;
+            }
+            const isGoldHere =
+              currentGoldGrade !== null && Math.round(currentGoldGrade) === g;
+            return (
+              <PaperTag
+                key={`gtag-${g}`}
+                text={g}
+                x={x}
+                y={sy}
+                align="right"
+                valign="center"
+                fontSize={36}
+                padX={12}
+                padY={3}
+                bgColor={isGoldHere ? PALETTE.goldBright : PALETTE.paper}
+                borderColor={isGoldHere ? PALETTE.goldDeep : PALETTE.paperBorder}
+                opacity={built * buildingOpacity * gradeTagsOpacity * wallVis}
+                fixedNumberReason="grade number"
+                zIndex={12}
+              />
+            );
+          })
+        : null}
+
+      {/* Year Tag (upper right x=1700 clear of corner mark when requested, else top-left) */}
+      {displayYearText && yearTagOpacity > 0.01 && buildingOpacity > 0.01 ? (
+        <PaperTag
+          text={displayYearText}
+          x={yearTagCorner === "right" ? 1700 : 112}
+          y={72}
+          align={yearTagCorner === "right" ? "right" : "left"}
+          fontSize={48}
+          padX={22}
+          padY={10}
+          highlight={yearTagHighlight}
+          opacity={yearTagOpacity * buildingOpacity}
+          fixedNumberReason="school year"
+          zIndex={25}
+        />
+      ) : null}
+
+      {/* Optional live counter attached to the gold row (s02 & s03), screen-positioned outside camera */}
+      {showGoldCounter &&
+      currentGoldGrade !== null &&
+      goldCounterOpacity > 0.01 &&
+      buildingOpacity > 0.01 ? (
+        (() => {
+          const sx = toScreenX(rowRightX(Math.max(1, activeGoldCount))) + 16;
+          const sy = toScreenY(floorCenterY(currentGoldGrade));
+          if (sy < 60 || sy > 1020) return null;
+          return (
+            <PaperTag
+              text={activeGoldCount}
+              x={clamp(sx, 118, 1780)}
+              y={sy}
+              valign="center"
+              fontSize={42}
+              padX={14}
+              padY={4}
+              bgColor={PALETTE.goldBright}
+              borderColor={PALETTE.goldDeep}
+              textColor={PALETTE.ink}
+              opacity={goldCounterOpacity * buildingOpacity}
+              counterName="gold"
+              zIndex={24}
+            />
+          );
+        })()
+      ) : null}
+    </div>
+  );
+};
+
+// ===== components.tsx =====
+import React from "react";
+import { Img, useScene } from "../../engine/src";
+
+export const FONT_STACK = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const SERIF_STACK = "Georgia, 'Times New Roman', serif";
+
+export const PALETTE = {
+  ink: "#26221D",
+  inkMuted: "#4A433A",
+  paper: "#FBF5E6",
+  paperBorder: "#CBBCA0",
+  paperShadow: "rgba(28, 22, 14, 0.28)",
+  gold: "#E0A422",
+  goldBright: "#F5C443",
+  goldDeep: "#B87E0F",
+  goldLine: "#E8B030",
+  cream: "#F0E6D0",
+  creamLit: "#FFF9E8",
+  creamBorder: "#8C7D65",
+  ivory: "#F8F3E8",
+  ivoryBright: "#FFFDF6",
+  eveningTint: "#1C2E4C",
+  brokenDark: "#3B3126",
+  brokenLight: "#F5E8C8",
+};
+
+/**
+ * Full-bleed painted plate with >= 1.06 overscan so rough paper edges never appear.
+ * Supports smooth camera pan (cx, cy) and zoom (scale), plus evening darkening for yard.jpg.
+ */
+export const Plate: React.FC<{
+  src: string;
+  scale?: number;
+  cx?: number;
+  cy?: number;
+  opacity?: number;
+  evening?: number; // 0 = daylight yard, 1 = even evening blue
+  brighten?: number; // 0 = normal, 1 = gentle warm lift
+  filterExtra?: string;
+}> = ({
+  src,
+  scale = 1.08,
+  cx = 960,
+  cy = 540,
+  opacity = 1,
+  evening = 0,
+  brighten = 0,
+  filterExtra = "",
+}) => {
+  const { mediaSrc } = useScene();
+  const s = Math.max(1.06, scale);
+  const halfW = (1920 * s) / 2;
+  const halfH = (1080 * s) / 2;
+  const tx = Math.min(halfW - 960, Math.max(960 - halfW, (960 - cx) * s));
+  const ty = Math.min(halfH - 540, Math.max(540 - halfH, (540 - cy) * s));
+
+  const ev = Math.max(0, Math.min(1, evening));
+  const brightness = (1 - ev * 0.56) * (1 + brighten * 0.08);
+  const saturate = 1 - ev * 0.28;
+  const contrast = 1 + ev * 0.14;
+  const filter = `brightness(${brightness.toFixed(3)}) saturate(${saturate.toFixed(3)}) contrast(${contrast.toFixed(3)})${filterExtra ? " " + filterExtra : ""}`;
+
+  const url = mediaSrc(src);
+  if (!url) return null;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={url}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+          transform: `translate(${tx}px, ${ty}px) scale(${s})`,
+          transformOrigin: "center center",
+          filter,
+        }}
+      />
+      {ev > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: PALETTE.eveningTint,
+            opacity: ev * 0.68,
+            mixBlendMode: "multiply",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+      {ev > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: "#14223B",
+            opacity: ev * 0.34,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Small cream paper tag label with soft corners and dark ink.
+ * Optionally supports `dashed` (waiting outline tag) or `dark` (bare ivory on evening blue).
+ */
+export const PaperTag: React.FC<{
+  text: string | number;
+  x: number;
+  y: number;
+  fontSize?: number;
+  align?: "left" | "center" | "right";
+  valign?: "top" | "center";
+  opacity?: number;
+  weight?: number;
+  dashed?: boolean;
+  borderColor?: string;
+  bgColor?: string;
+  textColor?: string;
+  padX?: number;
+  padY?: number;
+  highlight?: number; // 0..1 soft golden ring/glow emphasis
+  fixedNumberReason?: string;
+  counterName?: string;
+  counterTotal?: number;
+  zIndex?: number;
+  bare?: boolean;
+  fontFamily?: string;
+  maxWidth?: number;
+  whiteSpace?: "nowrap" | "normal" | "pre-line";
+  textAlign?: "left" | "center" | "right";
+}> = ({
+  text,
+  x,
+  y,
+  fontSize = 46,
+  align = "left",
+  valign = "top",
+  opacity = 1,
+  weight = 700,
+  dashed = false,
+  borderColor,
+  bgColor,
+  textColor,
+  padX = 18,
+  padY = 8,
+  highlight = 0,
+  fixedNumberReason,
+  counterName,
+  counterTotal,
+  zIndex = 20,
+  bare = false,
+  fontFamily = FONT_STACK,
+  maxWidth,
+  whiteSpace = "nowrap",
+  textAlign,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const translateX = align === "center" ? "-50%" : "0%";
+  const translateY = valign === "center" ? "-50%" : "0%";
+  const hPosStyle: React.CSSProperties =
+    align === "right" ? { right: 1920 - x } : { left: x };
+
+  const hl = Math.max(0, Math.min(1, highlight));
+  const resolvedBg = bare
+    ? "transparent"
+    : bgColor ?? (dashed ? "rgba(251, 245, 230, 0.14)" : PALETTE.paper);
+  const resolvedBorder = bare
+    ? "none"
+    : dashed
+    ? `4px dashed ${borderColor ?? PALETTE.goldBright}`
+    : `2.5px solid ${borderColor ?? (hl > 0.2 ? PALETTE.gold : PALETTE.paperBorder)}`;
+  const resolvedColor = textColor ?? (bare || dashed ? PALETTE.ivory : PALETTE.ink);
+
+  const shadow = bare
+    ? "none"
+    : hl > 0.05
+    ? `0 0 0 ${Math.round(2 + hl * 2)}px rgba(245, 196, 67, ${0.65 * hl}), 0 4px 10px rgba(15, 20, 30, 0.28)`
+    : dashed
+    ? "none"
+    : `0 4px 12px ${PALETTE.paperShadow}`;
+
+  const dataAttrs: Record<string, string | number | undefined> = {};
+  if (fixedNumberReason) {
+    dataAttrs["data-fixed-number"] = fixedNumberReason;
+  }
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        ...hPosStyle,
+        top: y,
+        transform: `translate(${translateX}, ${translateY})`,
+        opacity,
+        zIndex,
+        boxSizing: "border-box",
+        padding: bare ? 0 : `${padY}px ${padX}px`,
+        borderRadius: bare ? 0 : 10,
+        backgroundColor: resolvedBg,
+        border: resolvedBorder,
+        boxShadow: shadow,
+        whiteSpace,
+        maxWidth,
+        textAlign,
+        lineHeight: 1.08,
+        fontFamily,
+        fontSize,
+        fontWeight: weight,
+        color: resolvedColor,
+        letterSpacing: fontSize >= 46 ? -0.3 : 0,
+        pointerEvents: "none",
+      }}
+      {...dataAttrs}
+    >
+      {counterName ? (
+        <span
+          data-counter={counterName}
+          data-total={counterTotal !== undefined ? String(counterTotal) : undefined}
+        >
+          {text}
+        </span>
+      ) : (
+        text
+      )}
+    </div>
+  );
+};
+
+/**
+ * Thin SVG leader line + anchor dot connecting a label clearly to its target.
+ * Start point sits clear of the label text.
+ */
+export const LeaderLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color?: string;
+  opacity?: number;
+  strokeWidth?: number;
+  dotRadius?: number;
+  progress?: number;
+  dashed?: boolean;
+}> = ({
+  x1,
+  y1,
+  x2,
+  y2,
+  color = PALETTE.ivory,
+  opacity = 1,
+  strokeWidth = 3,
+  dotRadius = 6,
+  progress = 1,
+  dashed = false,
+}) => {
+  if (opacity <= 0.005 || progress <= 0.005) return null;
+  const p = Math.max(0, Math.min(1, progress));
+  const curX = x1 + (x2 - x1) * p;
+  const curY = y1 + (y2 - y1) * p;
+  return (
+    <g opacity={opacity}>
+      <line
+        x1={x1}
+        y1={y1}
+        x2={curX}
+        y2={curY}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeDasharray={dashed ? "8 7" : undefined}
+      />
+      <circle cx={x2} cy={y2} r={dotRadius} fill={color} opacity={p > 0.85 ? 1 : p} />
+    </g>
+  );
+};
+
+// ===== data.ts =====
+import rawData from "./data.json";
+import rawPyramid from "./pyramid.json";
+
+export interface GoldEntry {
+  year: string;
+  grade: number;
+  extra_pupils: number;
+  gold_desks: number;
+}
+
+export interface SchoolData {
+  source: string;
+  pupils: Record<string, number[]>;
+  desks_of_100000: Record<string, number[]>;
+  gold: GoldEntry[];
+}
+
+export interface PyramidData {
+  source: string;
+  rows: string[];
+  "1960": { m: number[]; f: number[] };
+  "1965": { m: number[]; f: number[] };
+}
+
+export const SCHOOL_DATA = rawData as SchoolData;
+export const PYRAMID_DATA = rawPyramid as PyramidData;
+
+export const SCHOOL_YEARS = Object.keys(SCHOOL_DATA.desks_of_100000);
+// ["1951-52", "1952-53", ..., "1963-64"]
+
+export function yearKeyForStartYear(startYear: number): string {
+  const yy = String((startYear + 1) % 100).padStart(2, "0");
+  return `${startYear}-${yy}`;
+}
+
+export function getDesksByYear(startYear: number): number[] {
+  const key = yearKeyForStartYear(startYear);
+  const rows = SCHOOL_DATA.desks_of_100000[key];
+  if (!rows || rows.length !== 12) {
+    throw new Error(`Missing or invalid desks_of_100000 for ${key}`);
+  }
+  return rows;
+}
+
+export function getGoldEntry(startYear: number): GoldEntry | null {
+  const key = yearKeyForStartYear(startYear);
+  return SCHOOL_DATA.gold.find((g) => g.year === key) ?? null;
+}
+
+/**
+ * Grade (1..12) occupied by the 1952 first-grade gold cohort in a given school year.
+ * Returns null if before 1952 or after 1963.
+ */
+export function getGoldGrade(startYear: number): number | null {
+  const g = startYear - 1952 + 1;
+  if (g < 1 || g > 12) return null;
+  return g;
+}
+
+/**
+ * Exact extra desks of the gold cohort relative to the previous year's same grade,
+ * computed from raw extra_pupils / 100,000 so rounding never distorts the step.
+ */
+export function getGoldExtraDesks(startYear: number): number {
+  const entry = getGoldEntry(startYear);
+  if (!entry) return 0;
+  return entry.extra_pupils / 100000;
+}
+
+/**
+ * Verify drawn desk count matches the expected number for a counter assertion.
+ */
+export function assertCount(label: string, actual: number, expected: number): void {
+  if (actual !== expected) {
+    throw new Error(`Counter assertion failed for "${label}": drawn ${actual}, expected ${expected}`);
+  }
+}
+
+export const MAX_PYR_POP = 10_600_000;
+
+export const LABELED_AGE_INDICES = new Set([0, 1, 2, 3, 4, 6, 8, 10, 12, 14, 16]);
+// 0-4, 5-9, 10-14, 15-19, 20-24, 30-34, 40-44, 50-54, 60-64, 70-74, 80-84
+
+export function getPyramidYear(year: "1960" | "1965"): { m: number[]; f: number[] } {
+  const d = PYRAMID_DATA[year];
+  if (!d || d.m.length !== 18 || d.f.length !== 18) {
+    throw new Error(`Invalid pyramid data for ${year}`);
+  }
+  return d;
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+} from "../../engine/src/motion";
+import {
+  LeaderLine,
+  PALETTE,
+  PaperTag,
+  Plate,
+} from "./components";
+import {
+  BLDG,
+  SchoolBuildingWorld,
+  deskLeftX,
+  floorCenterY,
+  floorTopY,
+  fractionalRightX,
+  rowRightX,
+  worldToScreen,
+} from "./SchoolBuildingWorld";
+import { PyramidWorld, pyrRowCenterY } from "./PyramidWorld";
+import { getDesksByYear } from "./data";
+import { SvgImg } from "./svgimg";
+
+// ---------------------------------------------------------------------------
+// s01: shifts.jpg — slow move from the line going home (left) to longer line
+// waiting (right); rest on the open door on the question. No words.
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fCrowd = at("The crowd");
+  const fArrive = at("arrive");
+
+  // 3 gentle eased camera beats across shifts.jpg (always scale >= 1.08 so no edges)
+  const pan1 = easeInOutCubic(progress(frame, 0, fCrowd));
+  const pan2 = easeInOutCubic(progress(frame, fCrowd, Math.max(1, fArrive - fCrowd)));
+  const settle = easeInOutCubic(progress(frame, fArrive, Math.max(1, durationInFrames - fArrive)));
+
+  // Start close on left line going home -> brief wider breath showing both lines -> close on right door
+  const cx = lerp(lerp(560, 960, pan1), 1320, pan2 * 0.85 + settle * 0.15);
+  const cy = lerp(lerp(660, 560, pan1), 595, pan2);
+  const scale = lerp(lerp(1.42, 1.12, pan1), 1.38, pan2 * 0.88 + settle * 0.12);
+
+  // Subtle warm brightening as the camera rests on the open door during the question
+  const doorWarm = easeInOutCubic(progress(frame, fCrowd + 10, Math.max(1, durationInFrames - fCrowd - 10))) * 0.7;
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <Plate src="shifts.jpg" cx={cx} cy={cy} scale={scale} brighten={doorWarm} />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card: Shared STEMhop brand title card
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02: Tall school builds storey by storey; key desk; 1951 fill; 1952 jump
+// from 30 desks to 34 gold desks!
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const deskUrl = mediaSrc("desk.png");
+
+  const fFloors = at("floors"); // 4.10s
+  const fEachGrade = at("one for each grade"); // 4.90s
+  const fEveryDesk = at("Every desk"); // 6.86s
+  const f1952 = at("1952"); // 10.20s
+  const fJumps = at("first grade jumps"); // 11.50s
+  const f34 = at("34"); // 13.76s
+  const fGoldWord = at("This new class is gold"); // 15.10s
+
+  // Building rises floor by floor 1 -> 12, landing right on "floors"
+  const storeysBuilt = lerp(0, 12, easeOutCubic(progress(frame, 4, Math.max(1, fFloors - 4))));
+  const baseOpacity = fadeIn(frame, 0, 10);
+  const roofOpacity = fadeIn(frame, Math.max(0, fFloors - 8), 14);
+
+  // "Grade 1" and "Grade 12" appear cleanly when narrator says "one for each grade"
+  const grade1Op = fadeIn(frame, fEachGrade, 10) * fadeOut(frame, f1952 - 14, 12);
+  const grade12Op = fadeIn(frame, fEachGrade + 10, 10) * fadeOut(frame, f1952 - 14, 12);
+
+  // Single large key desk ("1 desk = 100,000 pupils") appears, then shrinks into floor 1 seat 0
+  const keyStart = fEveryDesk;
+  const keyHoldEnd = f1952 - 22;
+  const keyShrinkEnd = f1952 - 4;
+  const keyIn = fadeIn(frame, keyStart, 10);
+  const keyShrinkT = easeInOutCubic(progress(frame, keyHoldEnd, Math.max(1, keyShrinkEnd - keyHoldEnd)));
+  const keyVisible = frame >= keyStart && frame <= keyShrinkEnd + 2;
+  const keyLabelOp = fadeIn(frame, keyStart + 4, 10) * fadeOut(frame, keyHoldEnd - 4, 10);
+
+  const keyDeskStartX = 960 - 170;
+  const keyDeskStartY = 470 - 145;
+  const keyDeskEndX = deskLeftX(0);
+  const keyDeskEndY = floorTopY(1) + BLDG.deskFootOffset - BLDG.deskH;
+  const keyX = lerp(keyDeskStartX, keyDeskEndX, keyShrinkT);
+  const keyY = lerp(keyDeskStartY, keyDeskEndY, keyShrinkT);
+  const keyW = lerp(340, BLDG.deskW, keyShrinkT);
+  const keyH = keyW * (438 / 512);
+
+  // 1951 brown rows fill rapidly from left right as the key desk shrinks into place
+  const fill1951 = progress(frame, keyHoldEnd - 12, Math.max(1, f1952 - 8 - (keyHoldEnd - 12)));
+  const year1951Op = fadeIn(frame, keyHoldEnd - 14, 10);
+
+  // On "In 1952", EVERY brown row rises 1 floor together (leaving floor 1 clear with broken line at 30)
+  const rise1952T = progress(frame, f1952, Math.max(1, fJumps - f1952));
+  const yearFloat = 1951 + rise1952T;
+  const yearText = frame < f1952 + 8 ? "1951" : "1952";
+  const yearHl = frame >= f1952 && frame < f1952 + 28 ? 1 - progress(frame, f1952 + 8, 20) : 0;
+
+  // Floor 1 broken line stays behind at desk 30 as 1951 grade 1 leaves!
+  const floor1BrokenOp = fadeIn(frame, f1952 + 4, 10);
+
+  // Gold class enters on floor 1 desk by desk (0 -> 34), passing broken line at 30, finishing right on "34"!
+  const goldEnterT = progress(frame, fJumps, Math.max(1, f34 + 8 - fJumps));
+  const goldEnterCount = frame < fJumps ? 0 : Math.min(34, Math.round(goldEnterT * 34));
+
+  // Counter badge climbs with the gold desks (0..34)
+  const counterOp = fadeIn(frame, fJumps, 6);
+
+  // "4 more than last year" appears cleanly right after gold passes 30 and lands at 34
+  const stepLabelOp = fadeIn(frame, f34 + 4, 12);
+
+  // Warm gentle highlight on the gold row when narrator says "This new class is gold"
+  const goldGlow =
+    frame >= fGoldWord
+      ? 0.55 + 0.35 * Math.sin(((frame - fGoldWord) / 30) * Math.PI * 1.4) * fadeOut(frame, fGoldWord + 40, 20)
+      : 0;
+
+  // Pull in only so close that left floor tags (>= 96 px) AND all 34 gold desks + counter stay inside
+  const zoomInT = easeInOutCubic(
+    progress(frame, f1952 - 14, Math.max(1, fJumps - 10 - (f1952 - 14)))
+  );
+  const s02Cam = {
+    cx: lerp(960, 864, zoomInT),
+    cy: lerp(540, 602, zoomInT),
+    scale: lerp(1, 1.13, zoomInT),
+  };
+
+  // Screen-space leader target for "4 more than last year" (outside camera transform)
+  const extraMidX = (fractionalRightX(30) + rowRightX(34)) / 2;
+  const extraPt = worldToScreen(extraMidX, floorTopY(1) + BLDG.blockOffsetY + 2, s02Cam);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <SchoolBuildingWorld
+        storeysBuilt={storeysBuilt}
+        baseOpacity={baseOpacity}
+        roofOpacity={roofOpacity}
+        yearFloat={yearFloat}
+        fill1951Progress={fill1951}
+        goldEnterCount={goldEnterCount}
+        showFloor1BrokenLine={floor1BrokenOp}
+        goldGlow={goldGlow}
+        yearTagText={yearText}
+        yearTagCorner="right"
+        yearTagOpacity={year1951Op}
+        yearTagHighlight={yearHl}
+        showGoldCounter={goldEnterCount >= 1}
+        goldCounterOpacity={counterOp}
+        countGoldDesks={goldEnterCount >= 1}
+        camera={s02Cam}
+      >
+        {/* Enlarged key desk over quiet building wall (no pale card box) */}
+        {keyVisible && deskUrl ? (
+          <g opacity={keyIn}>
+            <SvgImg
+              href={deskUrl}
+              x={keyX}
+              y={keyY}
+              width={keyW}
+              height={keyH}
+            />
+          </g>
+        ) : null}
+      </SchoolBuildingWorld>
+
+      {/* Screen-space leader line for "4 more than last year" */}
+      {stepLabelOp > 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 18 }}
+        >
+          <LeaderLine
+            x1={extraPt.x}
+            y1={556}
+            x2={extraPt.x}
+            y2={extraPt.y}
+            color={PALETTE.goldDeep}
+            opacity={stepLabelOp}
+            strokeWidth={3.5}
+            dotRadius={6}
+          />
+        </svg>
+      ) : null}
+
+      {/* "Grade 1" and "Grade 12" labels on empty quiet wall before desks fill */}
+      <PaperTag
+        text="Grade 1"
+        x={380}
+        y={floorCenterY(1)}
+        valign="center"
+        fontSize={44}
+        padX={16}
+        padY={6}
+        opacity={grade1Op}
+        fixedNumberReason="grade label"
+      />
+      <PaperTag
+        text="Grade 12"
+        x={380}
+        y={floorCenterY(12)}
+        valign="center"
+        fontSize={44}
+        padX={16}
+        padY={6}
+        opacity={grade12Op}
+        fixedNumberReason="grade label"
+      />
+
+      {/* Scale key label under enlarged desk */}
+      <PaperTag
+        text="1 desk = 100,000 pupils"
+        x={960}
+        y={658}
+        align="center"
+        fontSize={46}
+        padX={22}
+        padY={10}
+        opacity={keyLabelOp}
+        fixedNumberReason="scale key"
+      />
+
+      {/* "4 more than last year" sitting on quiet empty wall right of floor 7 */}
+      <PaperTag
+        text="4 more than last year"
+        x={1790}
+        y={521}
+        align="right"
+        valign="center"
+        fontSize={46}
+        padX={16}
+        padY={6}
+        borderColor={PALETTE.gold}
+        opacity={stepLabelOp}
+        fixedNumberReason="step difference"
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: Close on the gold row, then up the stairs with the camera, floor after
+// floor, to the short row on floor 12, then back down on "Watch."
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fMoveUp = at("move up one grade"); // 1.44s
+  const fExtraBig = at("extra big"); // 6.34s
+  const fWatch = at("Watch"); // 8.90s
+
+  // Seamless open from s02 end (864, 602, 1.13); ease to 1.28 held at left edge (cx=750),
+  // climb from low (floors 1-9, cy=658) to high (floors 4-12, cy=422), then return on Watch.
+  const zoomInT = easeInOutCubic(progress(frame, 0, Math.max(24, fMoveUp - 4)));
+  const climbT = easeInOutCubic(progress(frame, Math.max(12, fMoveUp - 10), Math.max(1, fExtraBig - 14 - Math.max(12, fMoveUp - 10))));
+  const returnT = easeInOutCubic(progress(frame, fWatch - 8, Math.max(1, durationInFrames - fWatch + 4)));
+
+  const stairLightGrade =
+    frame < fWatch - 8
+      ? lerp(1, 12, climbT)
+      : lerp(12, 1, returnT);
+
+  const camCx =
+    frame < fWatch - 8
+      ? lerp(864, 750, zoomInT)
+      : lerp(750, 864, returnT);
+  const camCy =
+    frame < fWatch - 8
+      ? lerp(lerp(602, 658, zoomInT), 422, climbT)
+      : lerp(422, 602, returnT);
+  const camScale =
+    frame < fWatch - 8
+      ? lerp(1.13, 1.28, zoomInT)
+      : lerp(1.28, 1.13, returnT);
+  const s03Cam = { cx: camCx, cy: camCy, scale: camScale };
+
+  // Subtle highlight on top floor's short brown row right end during "extra big"
+  const topEndGlow =
+    frame >= fExtraBig - 10 && frame < fWatch - 4
+      ? fadeIn(frame, fExtraBig - 10, 12) * fadeOut(frame, fWatch - 16, 12)
+      : 0;
+
+  const goldGlow =
+    frame < fMoveUp + 20
+      ? 0.65
+      : frame >= fWatch - 4
+      ? fadeIn(frame, fWatch - 4, 10) * 0.85
+      : 0.25;
+
+  // Fade gold counter out smoothly while panning left off floor 1's right edge, back in on Watch.
+  const goldCounterOp =
+    frame < fWatch
+      ? fadeOut(frame, 0, 12)
+      : fadeIn(frame, Math.max(fWatch + 4, durationInFrames - 18), 10);
+
+  const g12Count = getDesksByYear(1952)[11]; // 11 desks
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <SchoolBuildingWorld
+        yearFloat={1952}
+        showFloor1BrokenLine={1}
+        stairLightGrade={stairLightGrade}
+        goldGlow={goldGlow}
+        yearTagText="1952"
+        yearTagCorner="right"
+        showGoldCounter={goldCounterOp > 0.02}
+        goldCounterOpacity={goldCounterOp}
+        countGoldDesks={goldCounterOp > 0.02}
+        camera={s03Cam}
+      >
+        {topEndGlow > 0.02 ? (
+          <rect
+            x={deskLeftX(0) - 4}
+            y={floorTopY(12) + BLDG.blockOffsetY - 3}
+            width={rowRightX(g12Count) - deskLeftX(0) + 8}
+            height={BLDG.blockH + 6}
+            rx={6}
+            fill="none"
+            stroke={PALETTE.ivoryBright}
+            strokeWidth={2.5}
+            strokeDasharray="6 4"
+            opacity={topEndGlow}
+          />
+        ) : null}
+      </SchoolBuildingWorld>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: THE SHOT THAT CARRIES THE IDEA
+// Slow rises (floors 2, 3, 4): stay close (2.2x), camera LOCKED during each
+// rise so floors stand still while rows rise, panning up AFTER each rise!
+// Fast rises: draw back to whole building to floor 12, then zoom in on
+// floors 10 to 12 for "about three desks bigger".
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const fSecond = at("Second grade"); // 0.00s
+  const fThird = at("third"); // 1.82s
+  const fFourth = at("fourth"); // 3.78s
+  const fSmaller = at("smaller"); // 5.14s
+  const fStillBeats = at("still beats"); // 7.66s
+  const fReaches = at("reaches"); // 11.74s
+  const fDesksBigger = at("desks bigger"); // 13.86s
+  const fLastYear = at("last year's class");
+  const fThats = at("That's"); // 16.48s
+  const fExtraPupils = at("extra pupils"); // 17.68s
+
+  // Piecewise rise schedule from year 1952 -> 1963 (11 rises!)
+  // Start rise 1 right after s03's counter finishes fading out (10 frames) so the badge never
+  // disagrees with leaving desks, and leave a brief gap AFTER slow rises 1 & 2 for the camera
+  // to step up while floors stand still!
+  const counterFadeDur = 10;
+  const r1Start = Math.max(fSecond + 2, counterFadeDur);
+  const r1End = Math.max(r1Start + 20, fThird - 18);
+  const r2Start = fThird;
+  const r2End = Math.max(r2Start + 20, fFourth - 22);
+  const r3Start = fFourth;
+  const r3End = Math.max(r3Start + 18, fSmaller - 2);
+
+  const schedule: Array<{ start: number; end: number; from: number; to: number }> = [
+    { start: r1Start, end: r1End, from: 1952, to: 1953 }, // slow 1st rise -> grade 2
+    { start: r2Start, end: r2End, from: 1953, to: 1954 }, // slow 2nd rise -> grade 3
+    { start: r3Start, end: r3End, from: 1954, to: 1955 }, // slow 3rd rise -> grade 4
+  ];
+  // Remaining 8 rises (1955 -> 1963) evenly paced to finish right on "reaches" (11.74..12.6s)
+  const fastStart = fSmaller + 10;
+  const fastEnd = fReaches + 22; // ~12.47s
+  const stepDur = (fastEnd - fastStart) / 8;
+  for (let i = 0; i < 8; i++) {
+    schedule.push({
+      start: fastStart + i * stepDur,
+      end: fastStart + (i + 1) * stepDur,
+      from: 1955 + i,
+      to: 1956 + i,
+    });
+  }
+
+  let yearFloat = 1952;
+  let activeYearInt = 1952;
+  for (const seg of schedule) {
+    if (frame < seg.start) break;
+    if (frame >= seg.start && frame < seg.end) {
+      yearFloat = lerp(seg.from, seg.to, progress(frame, seg.start, seg.end - seg.start));
+      activeYearInt = yearFloat - seg.from >= 0.45 ? seg.to : seg.from;
+      break;
+    }
+    yearFloat = seg.to;
+    activeYearInt = seg.to;
+  }
+
+  // Camera:
+  // 1. LOCKED at (864, 602, 1.13) during rise 1 (1->2, matches s03 end, all 34->29 gold desks visible)
+  // 2. AFTER rise 1 lands, ease to (750, 658, 1.28) held at left edge (low for floors 1-9), LOCK during rises 2 & 3
+  // 3. Draw back to whole building (960, 540, 1.0) for fast rises up to top
+  // 4. After reaching floor 12, hold at (750, 422, 1.28) high for floors 4-12 so tags, gold row end, and 46px label all fit
+  const stepInT = easeInOutCubic(progress(frame, r1End + 2, Math.max(8, r2Start - r1End - 4)));
+  const zoomOutT = easeInOutCubic(progress(frame, fSmaller - 2, 26));
+  const zoomTopT = easeInOutCubic(progress(frame, fastEnd + 6, Math.max(20, fDesksBigger - fastEnd - 12)));
+
+  let camCx = lerp(864, 750, stepInT);
+  let camCy = lerp(602, 658, stepInT);
+  let camScale = lerp(1.13, 1.28, stepInT);
+  if (zoomOutT > 0) {
+    camCx = lerp(camCx, 960, zoomOutT);
+    camCy = lerp(camCy, 540, zoomOutT);
+    camScale = lerp(camScale, 1.0, zoomOutT);
+  }
+  if (zoomTopT > 0) {
+    camCx = lerp(camCx, 750, zoomTopT);
+    camCy = lerp(camCy, 422, zoomTopT);
+    camScale = lerp(camScale, 1.28, zoomTopT);
+  }
+  const s04Cam = { cx: camCx, cy: camCy, scale: camScale };
+
+  // Broken lines stay behind on EVERY floor as gold rises through it
+  const showBrokenUpTo = Math.floor(yearFloat) - 1952 + 1;
+
+  // Fade out s03's gold counter smoothly over first 10 frames so frame stays clean for the climb
+  const counterFade = fadeOut(frame, 0, counterFadeDur);
+
+  // Highlights:
+  // "Gold gets smaller" -> warm glow on shrinking right end
+  const shrinkEndGlow =
+    frame >= fSmaller - 6 && frame < fStillBeats
+      ? fadeIn(frame, fSmaller - 6, 10) * fadeOut(frame, fStillBeats - 12, 12)
+      : 0;
+  // "still beats" -> warm glow on protruding extra desks past broken line
+  // At floor 12 ("about three desks bigger" & "300,000 extra pupils"), keep ONLY the top step highlighted!
+  const extraPartGlow =
+    frame >= fStillBeats - 4 && frame < fReaches + 10
+      ? fadeIn(frame, fStillBeats - 4, 10) * fadeOut(frame, fReaches - 2, 12)
+      : frame >= fDesksBigger - 4
+      ? fadeIn(frame, fDesksBigger - 4, 10) * (0.72 + 0.28 * Math.sin(((frame - fDesksBigger) / 18) * Math.PI))
+      : 0;
+
+  // "About 3 more than last year" shown cleanly on slow rises (grades 2-4) and at grade 12 closeup!
+  const curGrade = activeYearInt - 1952 + 1;
+  const stepLabelSlowOp =
+    frame >= r1End + 2 && frame < fSmaller - 4
+      ? fadeIn(frame, r1End + 2, 8) * fadeOut(frame, fSmaller - 16, 10)
+      : 0;
+  const stepLabelTopOp = fadeIn(frame, fDesksBigger - 6, 12);
+  const stepLabelOp = Math.max(stepLabelSlowOp, stepLabelTopOp);
+  const stepLabelGrade = frame < fSmaller ? clamp(curGrade, 2, 4) : 12;
+  const stepRowCount = getDesksByYear(
+    frame < fSmaller ? activeYearInt : 1963
+  )[stepLabelGrade - 1];
+  const stepTargetWorldX = stepLabelGrade === 12 ? rowRightX(stepRowCount) + 6 : rowRightX(stepRowCount) - 52;
+  const stepTargetWorldY =
+    stepLabelGrade === 12
+      ? floorCenterY(12)
+      : floorTopY(stepLabelGrade) + BLDG.blockOffsetY + 2;
+  const stepPt = worldToScreen(stepTargetWorldX, stepTargetWorldY, s04Cam);
+
+  const labelOnSameFloor = stepLabelGrade === 12;
+  const stepLabelBoxY = labelOnSameFloor ? 308 : 244;
+  const stepLabelRightX = 1806;
+  const leaderStartX = labelOnSameFloor ? 1430 : stepPt.x;
+  const leaderStartY = labelOnSameFloor ? stepPt.y : stepLabelBoxY + 56;
+
+  // Subtle highlight on year tag when landing on 1963
+  const yearHl =
+    frame >= fastEnd - 4 && frame < fExtraPupils
+      ? fadeIn(frame, fastEnd - 4, 10) * fadeOut(frame, fastEnd + 28, 18)
+      : 0;
+
+  // s04 floor 12 comparison: frame last year's 19-desk span, then count up 3 extra gold desks
+  const s04PrevClassOp = fadeIn(frame, fLastYear - 4, 12);
+  const s04ExtraCountUp =
+    frame < fThats - 2
+      ? 0
+      : clamp(((frame - (fThats - 2)) / Math.max(18, fExtraPupils - fThats + 4)) * 3, 0, 3);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <SchoolBuildingWorld
+        yearFloat={yearFloat}
+        showBrokenLinesUpToGrade={showBrokenUpTo}
+        currentBrokenLineOpacity={1}
+        shrinkEndGlow={shrinkEndGlow}
+        extraPartGlow={extraPartGlow}
+        yearTagText={String(activeYearInt)}
+        yearTagCorner="right"
+        yearTagHighlight={yearHl}
+        showGoldCounter={counterFade > 0.02}
+        goldCounterOpacity={counterFade}
+        countGoldDesks={counterFade > 0.02}
+        s04PrevClassOp={s04PrevClassOp}
+        s04ExtraCountUp={s04ExtraCountUp}
+        camera={s04Cam}
+      />
+
+      {/* Screen-space leader line & top-step marker */}
+      {stepLabelOp > 0.01 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 18 }}
+        >
+          <LeaderLine
+            x1={leaderStartX}
+            y1={leaderStartY}
+            x2={stepPt.x}
+            y2={stepPt.y}
+            color={PALETTE.goldDeep}
+            opacity={stepLabelOp}
+            strokeWidth={3.5}
+            dotRadius={6}
+          />
+        </svg>
+      ) : null}
+
+      <PaperTag
+        text="About 3 more than last year"
+        x={stepLabelRightX}
+        y={stepLabelBoxY}
+        align="right"
+        valign="center"
+        textAlign="left"
+        fontSize={46}
+        maxWidth={380}
+        whiteSpace="normal"
+        padX={16}
+        padY={6}
+        borderColor={PALETTE.gold}
+        opacity={stepLabelOp}
+        fixedNumberReason="step difference"
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05: Zoom out smoothly from floors 10-12 while time runs back 1963 -> 1952;
+// dotted path climbs beside stairs to Grade 9: 1960 and Grade 12: 1963 with
+// strong 4 px broken gold outlines at their true lengths.
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fBack = at("back in"); // 0.48s
+  const fGrade9 = at("grade jumps"); // 4.62s
+  const fGrade12 = at("12th"); // 6.80s
+  const fThoseChildren = at("Those children"); // 9.06s
+  const fAlready = at("already here"); // 9.96s
+  const fEveryYear = at("every year"); // 11.14s
+
+  // Run time BACK cleanly from 1963 -> 1952 while zooming smoothly out from s04's closeup!
+  const rewindDur = Math.max(24, fBack + 28);
+  const rewindT = easeInOutCubic(progress(frame, 0, rewindDur));
+  const yearFloat = lerp(1963, 1952, rewindT);
+  const displayYear = String(Math.round(yearFloat));
+  const s05Cam = {
+    cx: lerp(750, 960, rewindT),
+    cy: lerp(422, 540, rewindT),
+    scale: lerp(1.28, 1.0, rewindT),
+  };
+
+  // Dotted forecast path climbs to floor 9 then floor 12
+  const pTo9 = easeInOutCubic(progress(frame, fGrade9 - 14, 24));
+  const pTo12 = easeInOutCubic(progress(frame, fGrade12 - 14, 24));
+  const forecastGrade = frame < fGrade12 - 14 ? lerp(1, 9, pTo9) : lerp(9, 12, pTo12);
+  const forecastOp = fadeIn(frame, fGrade9 - 16, 10);
+
+  const out9Op = fadeIn(frame, fGrade9 + 4, 12);
+  const out12Op = fadeIn(frame, fGrade12 + 4, 12);
+
+  // Subtle gold pulse on floor 1 ("already here")
+  const goldGlow =
+    frame >= fAlready - 6 && frame < fEveryYear + 10
+      ? 0.5 + 0.4 * Math.sin(((frame - fAlready) / 14) * Math.PI)
+      : frame >= durationInFrames - 30
+      ? 0.55
+      : 0.25;
+
+  // Sweep highlight across floor 1's 34 gold desks ("Those children were already here.")
+  const f1SweepProgress = easeInOutCubic(
+    progress(frame, fThoseChildren - 2, Math.max(20, fEveryYear - fThoseChildren - 4))
+  );
+  const f1SweepOpacity =
+    frame >= fThoseChildren - 2
+      ? fadeIn(frame, fThoseChildren - 2, 8) * fadeOut(frame, fEveryYear + 10, 18)
+      : 0;
+
+  // Climbing broken-gold forecast cohort outline ("every year, everyone gets one year older")
+  const ghostStart = fEveryYear - 2;
+  const ghostEnd = durationInFrames - 18;
+  const ghostT = progress(frame, ghostStart, Math.max(24, ghostEnd - ghostStart));
+  const forecastGhostGrade =
+    frame >= ghostStart ? lerp(1, 12, easeInOutCubic(ghostT)) : null;
+  const forecastGhostOpacity =
+    frame >= ghostStart
+      ? fadeIn(frame, ghostStart, 8) * fadeOut(frame, durationInFrames - 14, 14)
+      : 0;
+
+  // Traveling golden pulse climbing the forecast path ("every year, everyone gets one year older")
+  const pulseT = progress(frame, fEveryYear, Math.max(1, durationInFrames - fEveryYear - 12));
+  const forecastPulseGrade =
+    frame >= fEveryYear && pulseT > 0.01 && pulseT < 0.99 ? lerp(1, 12, easeInOutCubic(pulseT)) : null;
+
+  // Smoothly fade out s04's floor-12 comparison framing over the opening of s05
+  const s04CompareFade = fadeOut(frame, 0, 12);
+
+  const g9Right = rowRightX(getDesksByYear(1960)[8]); // 28 desks
+  const g12Right = rowRightX(getDesksByYear(1963)[11]); // 22 desks
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <SchoolBuildingWorld
+        yearFloat={yearFloat}
+        showFloor1BrokenLine={rewindT > 0.92 ? fadeIn(frame, rewindDur - 6, 10) : 0}
+        goldGlow={goldGlow}
+        yearTagText={displayYear}
+        yearTagCorner="right"
+        forecastPathGrade={forecastGrade}
+        forecastPathOpacity={forecastOp}
+        forecastPulseGrade={forecastPulseGrade}
+        forecastOutline9Opacity={out9Op}
+        forecastOutline12Opacity={out12Op}
+        floor1SweepProgress={f1SweepProgress}
+        floor1SweepOpacity={f1SweepOpacity}
+        forecastGhostGrade={forecastGhostGrade}
+        forecastGhostOpacity={forecastGhostOpacity}
+        s04PrevClassOp={s04CompareFade}
+        s04ExtraCountUp={s04CompareFade > 0.01 ? 3 : 0}
+        camera={s05Cam}
+      >
+        <LeaderLine
+          x1={g9Right + 40}
+          y1={floorCenterY(9)}
+          x2={g9Right + 8}
+          y2={floorCenterY(9)}
+          color={PALETTE.goldDeep}
+          opacity={out9Op}
+          strokeWidth={3.5}
+          dotRadius={6}
+        />
+        <LeaderLine
+          x1={g12Right + 40}
+          y1={floorCenterY(12)}
+          x2={g12Right + 8}
+          y2={floorCenterY(12)}
+          color={PALETTE.goldDeep}
+          opacity={out12Op}
+          strokeWidth={3.5}
+          dotRadius={6}
+        />
+      </SchoolBuildingWorld>
+
+      <PaperTag
+        text="Grade 9: 1960"
+        x={g9Right + 48}
+        y={floorCenterY(9)}
+        valign="center"
+        fontSize={44}
+        padX={16}
+        padY={6}
+        borderColor={PALETTE.gold}
+        opacity={out9Op}
+        fixedNumberReason="forecast grade and year"
+      />
+      <PaperTag
+        text="Grade 12: 1963"
+        x={g12Right + 48}
+        y={floorCenterY(12)}
+        valign="center"
+        fontSize={44}
+        padX={16}
+        padY={6}
+        borderColor={PALETTE.gold}
+        opacity={out12Op}
+        fixedNumberReason="forecast grade and year"
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06: Building at 1960 (gold on floor 9); floors 5..9 lift out & press into
+// ONE gold bar; yard.jpg darkens evenly to evening blue; bar slides into 10-14;
+// 17 cream pyramid rows grow from bottom around it; "Birth cohort" attaches!
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const fDrawRow = at("Draw one row"); // 3.34s
+  const fYoungest = at("youngest at the bottom"); // 5.86s
+  const fMorePeople = at("More people"); // 7.54s
+  const fAgePyr = at("age pyramid"); // 10.14s
+  const f1960 = at("1960"); // 11.86s
+  const fFourClasses = at("four classes"); // 13.86s
+  const fBirthCohort = at("birth cohort"); // 18.42s
+
+  // Smooth rapid climb 1952 -> 1960 over first 1.8s (seamless handoff from s05!)
+  const climbTo1960 = easeInOutCubic(progress(frame, 0, Math.max(24, fDrawRow - 38)));
+  const yearFloat = lerp(1952, 1960, climbTo1960);
+
+  // Blocks on floors 5..9 turn gold (no floor wash), lift out & press directly into
+  // the 10-14 pyramid bar while the building dissolves into the growing pyramid (NEVER empty!)
+  const hlFloors = fadeIn(frame, fDrawRow, 18);
+  const liftT = easeInOutCubic(progress(frame, fDrawRow + 18, 24));
+  const compressStart = fDrawRow + 36;
+  const compressDur = Math.max(36, fYoungest + 12 - compressStart);
+  const compressEnd = compressStart + compressDur;
+  const compressT = easeInOutCubic(progress(frame, compressStart, compressDur));
+
+  // Evening blue darkening of yard.jpg
+  const evening = easeInOutCubic(progress(frame, fYoungest - 24, 68));
+
+  // Building shell stays visible until the pyramid is already growing around the pressed gold bar
+  const buildingOpacity = fadeOut(frame, fYoungest - 6, 48);
+
+  // Exact pixel-matched handoff of the gold bar at compressEnd (zero empty frame, zero double bar!)
+  const goldHandedOff = frame >= compressEnd;
+  const pyrActive = frame >= compressEnd - 8;
+  const axisOpacity = fadeIn(frame, compressEnd - 6, 22);
+  const growProgress = progress(frame, compressEnd - 8, Math.max(1, fAgePyr + 20 - (compressEnd - 8)));
+
+  const titleOpacity = fadeIn(frame, fAgePyr, 14);
+  const countryOpacity = fadeIn(frame, f1960 - 4, 14);
+  const yearTagOpacity = fadeIn(frame, f1960, 14);
+
+  // Warm highlight sweep on gold row on "four classes behind it roughly fill the 10 to 14 row"
+  const goldGlow =
+    frame >= fFourClasses && frame < fBirthCohort
+      ? 0.55 + 0.35 * Math.sin(((frame - fFourClasses) / 28) * Math.PI * 1.4)
+      : frame >= fBirthCohort
+      ? 0.65
+      : 0;
+  const goldEdgePulse =
+    frame >= fFourClasses + 20 && frame < fBirthCohort - 10
+      ? fadeIn(frame, fFourClasses + 20, 10) * fadeOut(frame, fBirthCohort - 26, 14)
+      : 0;
+
+  // Highlight the 5 constituent single-year classes inside 10-14 ("gold and the four classes behind it")
+  const slicesStart = Math.max(0, fFourClasses - 20); // ~13.2s
+  const slicesEnd = fBirthCohort - 30; // ~17.4s
+  const s06SlicesProgress = progress(frame, slicesStart, Math.max(1, slicesEnd - slicesStart));
+  const s06SlicesOpacity =
+    fadeIn(frame, slicesStart, 8) * fadeOut(frame, fBirthCohort + 2, 34);
+
+  const cohortLabelOp = fadeIn(frame, Math.max(0, fBirthCohort - 6), 12);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      {/* Shared yard.jpg darkening evenly from daylight to evening blue */}
+      <Plate src="yard.jpg" scale={1.08} evening={evening} />
+
+      {/* School building world (fades out cleanly right as pyramid grows around the bar) */}
+      {frame < compressEnd + 36 ? (
+        <SchoolBuildingWorld
+          renderYard={false}
+          yearFloat={yearFloat}
+          yearTagText={String(Math.round(yearFloat))}
+          yearTagCorner="right"
+          buildingOpacity={buildingOpacity}
+          gradeTagsOpacity={buildingOpacity}
+          yearTagOpacity={buildingOpacity}
+          s06HighlightFloors={hlFloors}
+          s06LiftT={liftT}
+          s06CompressT={compressT}
+          s06HideBar={goldHandedOff}
+        />
+      ) : null}
+
+      {/* US 1960 Age Pyramid world (gold bar is already seated at 10-14 exact pixel rect!) */}
+      {pyrActive ? (
+        <PyramidWorld
+          renderYard={false}
+          evening={evening}
+          growProgress={growProgress}
+          goldRowOpacity={goldHandedOff ? 1 : 0}
+          goldGlow={goldGlow}
+          goldEdgePulse={goldEdgePulse}
+          axisOpacity={axisOpacity}
+          titleOpacity={titleOpacity}
+          countryOpacity={countryOpacity}
+          yearTagText="1960"
+          yearTagOpacity={yearTagOpacity}
+          cohortLabelOpacity={cohortLabelOp}
+          s06SlicesProgress={s06SlicesProgress}
+          s06SlicesOpacity={s06SlicesOpacity}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07: Gold sticks out past 15-19; broken lines at both ends of shorter row;
+// "1965" on empty dashed year tag; three gold broken outlines ("Same row",
+// "One row up", "Two rows up"). Zero hints!
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const fSticksOut = at("sticks out"); // 0.54s
+  const fEachRow = at("each row holds"); // 2.48s
+  const fFiveYears = at("Now five years"); // 4.68s
+  const fSame = at("same row"); // 9.60s
+  const fOneUp = at("one row up"); // 10.18s
+  const fTwoUp = at("or two"); // 11.96s
+
+  // Seamless fade out of s06's "Birth cohort" label right before prediction choices start
+  const cohortOp = fadeOut(frame, Math.max(0, fFiveYears - 10), 14);
+
+  const overhangOp = fadeIn(frame, Math.max(0, fSticksOut - 6), 12);
+  const overhangHighlight = fadeIn(frame, Math.max(0, fSticksOut - 6), 16);
+  const hlAges = frame >= fEachRow && frame < fFiveYears ? [2, 3] : [];
+
+  // Year tag clears to "1965" on an empty dashed waiting frame
+  const flipTo1965 = frame >= fFiveYears + 18;
+  const yearText = flipTo1965 ? "1965" : "1960";
+  const yearDashed = flipTo1965;
+
+  // Three broken outlines appear on their exact spoken words (ALL identical!)
+  const outSameOp = fadeIn(frame, fSame - 4, 10);
+  const outOneUpOp = fadeIn(frame, fOneUp - 4, 10);
+  const outTwoUpOp = fadeIn(frame, fTwoUp - 2, 10);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <PyramidWorld
+        evening={1}
+        goldGlow={0.35}
+        overhangLinesOpacity={overhangOp}
+        s07OverhangHighlight={overhangHighlight}
+        highlightAgeIndices={hlAges}
+        yearTagText={yearText}
+        yearTagDashed={yearDashed}
+        cohortLabelOpacity={cohortOp}
+        outlineSameOpacity={outSameOp}
+        outlineOneUpOpacity={outOneUpOp}
+        outlineTwoUpOpacity={outTwoUpOp}
+        labelSameOpacity={outSameOp}
+        labelOneUpOpacity={outOneUpOp}
+        labelTwoUpOpacity={outTwoUpOp}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08_hold: Silent 5 s thinking hold. Still, with "?" and CountdownRing.
+// Nothing hints at the answer.
+// ---------------------------------------------------------------------------
+const s08_hold: React.FC = () => {
+  const { frame } = useScene();
+  const qOp = fadeIn(frame, 0, 10);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <PyramidWorld
+        evening={1}
+        goldGlow={0.35}
+        overhangLinesOpacity={1}
+        s07OverhangHighlight={1}
+        yearTagText="1965"
+        yearTagDashed
+        outlineSameOpacity={1}
+        outlineOneUpOpacity={1}
+        outlineTwoUpOpacity={1}
+        labelSameOpacity={1}
+        labelOneUpOpacity={1}
+        labelTwoUpOpacity={1}
+        questionOpacity={qOp}
+      />
+      <CountdownRing durationSec={5} startFrame={0} />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09: CAMERA LOCKED! Every row rises one step together (identical to s04!),
+// ages stand still, new 0-4 enters from below, lengths ease to 1965!
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const fEveryone = at("Everyone in it"); // 1.96s
+  const fSomeDie = at("Some die"); // 4.42s
+  const fStayPut = at("stay put"); // 8.56s
+  const fPeopleClimb = at("The people climb"); // 10.02s
+
+  // Fade out question & unchosen outlines cleanly
+  const otherFade = fadeOut(frame, 0, 10);
+
+  // Every row rises one step together (0.2s .. 1.9s) -> gold fills the middle outline!
+  const riseTo1965 = progress(frame, 4, Math.max(28, fEveryone - 6));
+
+  // Brief dashed footprint left at 10-14 showing where the gold row climbed from ("everyone in it is five years older")
+  const originGhostOp =
+    frame >= fEveryone - 2 && frame < fSomeDie + 10
+      ? fadeIn(frame, fEveryone - 2, 16) * fadeOut(frame, fSomeDie - 8, 18)
+      : 0;
+
+  // Outward leaving edge segments ("some die, some move away") & inward arriving ("others move in")
+  const outPhase = progress(frame, fSomeDie - 2, 38);
+  const inPhase = progress(frame, fSomeDie + 38, 38);
+
+  // Faint 1960 gold edges stay briefly during "Some die, some move away, others move in"
+  const prevEdgeOp =
+    frame >= fSomeDie - 6 && frame < fStayPut
+      ? fadeIn(frame, fSomeDie - 6, 12) * fadeOut(frame, fStayPut - 18, 14)
+      : 0;
+
+  // On "stay put" fixed age marks light warmly together!
+  const ageMarksHl =
+    frame >= fStayPut - 6 ? fadeIn(frame, fStayPut - 6, 12) : 0;
+
+  // On "The people climb" gold row shines strongly!
+  const goldGlow =
+    frame >= fPeopleClimb - 4
+      ? 0.95
+      : 0.45 + 0.15 * fadeIn(frame, fEveryone, 14);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <PyramidWorld
+        evening={1}
+        riseTo1965={riseTo1965}
+        goldGlow={goldGlow}
+        overhangLinesOpacity={otherFade * 0.6}
+        s07OverhangHighlight={otherFade}
+        s09OriginGhostOpacity={originGhostOp}
+        s09OutPhase={outPhase}
+        s09InPhase={inPhase}
+        s09PrevEdgeOpacity={prevEdgeOp}
+        ageMarksHighlight={ageMarksHl}
+        yearTagText="1965"
+        yearTagDashed={riseTo1965 < 0.75}
+        yearTagHighlight={riseTo1965 >= 0.75 && riseTo1965 < 1 ? 0.7 : 0}
+        outlineSameOpacity={otherFade}
+        outlineTwoUpOpacity={otherFade}
+        outlineOneUpOpacity={1 - clamp((riseTo1965 - 0.85) / 0.15)}
+        labelSameOpacity={otherFade}
+        labelTwoUpOpacity={otherFade}
+        labelOneUpOpacity={1}
+        questionOpacity={otherFade}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10: 1965 chart; on "10 to 14-year-olds today" that row lights bright cream
+// (NOT gold); EVERY row rises one step in broken outline only ("5 years later").
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const fSticksOut = at("sticks out"); // 0.82s
+  const fHowMany = at("How many"); // 4.82s
+  const fLookDown = at("Look one row down"); // 9.38s
+  const f10to14 = at("10"); // 10.86s
+
+  // Seamless fade out of s09's "One row up" label & fixed age rail wash
+  const oneUpFade = fadeOut(frame, 0, 14);
+
+  // Brief gold overhang highlight on "sticks out like this" (and fade out cleanly before "How many")
+  const overhangOp =
+    frame >= fSticksOut - 4 && frame < fHowMany + 6
+      ? fadeIn(frame, fSticksOut - 4, 12) * fadeOut(frame, fHowMany - 12, 16)
+      : 0;
+  const goldEdgePulse =
+    frame >= fSticksOut - 4 && frame < fHowMany
+      ? fadeIn(frame, fSticksOut - 4, 12) * fadeOut(frame, fHowMany - 18, 12)
+      : 0;
+
+  // Stepped cohort follow-up outlines on "you can follow those people up the chart"
+  const followStart = fSticksOut + 46; // ~2.35s
+  const followProgress = progress(frame, followStart, 46);
+  const followOp =
+    frame >= followStart && frame < fHowMany + 4
+      ? fadeIn(frame, followStart, 10) * fadeOut(frame, fHowMany - 14, 16)
+      : 0;
+
+  // Highlight target 15-19 slot lane on "How many 15 to 19-year-olds..."
+  const targetSlotOp =
+    frame >= fHowMany - 6 && frame < fLookDown + 4
+      ? fadeIn(frame, fHowMany - 6, 36) * fadeOut(frame, fLookDown - 18, 18)
+      : 0;
+
+  // Highlight age mark 15-19 on "How many 15 to 19-year-olds", then 10-14 on "Look one row down"
+  const hlAges: number[] = [];
+  if (frame >= fHowMany - 4 && frame < fLookDown - 4) hlAges.push(3);
+  if (frame >= fLookDown - 4) hlAges.push(2);
+  if (frame >= f10to14 + 4) hlAges.push(3);
+
+  // Light row 10-14 in bright cream-ivory (NOT gold!) on "Look one row down"
+  const litRowOp = fadeIn(frame, fLookDown - 4, 14);
+
+  // EVERY row rises one step together in broken outline ONLY ("5 years later")!
+  const futStart = f10to14 - 14;
+  const futDur = Math.max(24, Math.min(40, durationInFrames - futStart - 30));
+  const futRise = progress(frame, futStart, futDur);
+  const futOp = fadeIn(frame, futStart, 10);
+  const laterLabelOp = fadeIn(frame, futStart + 16, 12);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <PyramidWorld
+        evening={1}
+        riseTo1965={1}
+        goldGlow={frame < fLookDown ? 0.55 : 0.25}
+        goldEdgePulse={goldEdgePulse}
+        ageMarksHighlight={oneUpFade}
+        highlightAgeIndices={hlAges}
+        yearTagText="1965"
+        labelOneUpOpacity={oneUpFade}
+        s10OverhangOpacity={overhangOp}
+        s10FollowProgress={followProgress}
+        s10FollowOpacity={followOp}
+        s10TargetSlotOpacity={targetSlotOp}
+        s10LitRowOpacity={litRowOp}
+        s10FutureRise={futRise}
+        s10FutureOpacity={futOp}
+        s10LaterLabelOpacity={laterLabelOp}
+      />
+      {/* Optional visual cue line down from age 15-19 when narrator says "How many 15 to 19-year-olds" */}
+      {frame >= fHowMany - 4 && frame < fLookDown + 8 ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <circle
+            cx={118}
+            cy={pyrRowCenterY(3)}
+            r={9}
+            fill={PALETTE.ivoryBright}
+            opacity={fadeIn(frame, fHowMany - 4, 10) * fadeOut(frame, fLookDown - 6, 12)}
+          />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card: Shared STEMhop brand end card
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08_hold,
+  s09,
+  s10,
+  s11_end_card,
+};

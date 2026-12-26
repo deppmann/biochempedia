@@ -1,0 +1,1507 @@
+// ===== components.tsx =====
+import React from "react";
+import { Img, clamp, easeOutCubic, useScene } from "../../engine/src";
+import {
+  FRAME_H,
+  FRAME_W,
+  GRID,
+  IQ_LEVEL_LINE,
+  LABEL_FONT,
+  MINI_WALL_LAYOUT,
+  PALETTE,
+  WALL_A_LAYOUT,
+  clampCamera,
+  worldToScreen,
+  type CameraState,
+} from "./data";
+
+// Full-bleed painted plate strictly >= 1.06 scale so rough paper edges never appear.
+export const WorldPlate: React.FC<{
+  file: string;
+  cam: CameraState;
+  opacity?: number;
+}> = ({ file, cam, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const c = clampCamera(cam);
+  const tx = FRAME_W / 2 - c.cx * c.scale;
+  const ty = FRAME_H / 2 - c.cy * c.scale;
+  const src = mediaSrc(file);
+  if (!src) throw new Error(`Missing media file: ${file}`);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME_W,
+          height: FRAME_H,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${c.scale})`,
+        }}
+      />
+    </div>
+  );
+};
+
+// Soft cream paper slip label: dark sepia ink, soft corners, >= 46px text.
+export const PaperTag: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  align?: "left" | "center" | "right";
+  width?: number;
+  maxWidth?: number;
+  paddingX?: number;
+  paddingY?: number;
+  textAlign?: "left" | "center" | "right";
+  borderWidth?: number;
+  lineHeight?: number;
+  children: React.ReactNode;
+}> = ({
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  align = "left",
+  width,
+  maxWidth,
+  paddingX = 24,
+  paddingY = 10,
+  textAlign = "center",
+  borderWidth = 2,
+  lineHeight = 1.18,
+  children,
+}) => {
+  if (opacity <= 0.004) return null;
+  const translateX =
+    align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-safe-check="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${translateX})`,
+        width,
+        maxWidth,
+        padding: `${paddingY}px ${paddingX}px`,
+        backgroundColor: PALETTE.paper,
+        border: `${borderWidth}px solid ${PALETTE.paperEdge}`,
+        borderRadius: 10,
+        boxShadow: `0 4px 14px ${PALETTE.paperShadow}`,
+        color: PALETTE.ink,
+        fontFamily: LABEL_FONT,
+        fontSize,
+        fontWeight: 600,
+        lineHeight,
+        textAlign,
+        opacity,
+        whiteSpace: width || maxWidth ? "normal" : "nowrap",
+        pointerEvents: "none",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+// Full-screen overlay SVG kept outside camera transforms.
+export const OverlaySvg: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <svg
+    width={FRAME_W}
+    height={FRAME_H}
+    viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+    style={{
+      position: "absolute",
+      inset: 0,
+      pointerEvents: "none",
+      overflow: "visible",
+    }}
+  >
+    {children}
+  </svg>
+);
+
+// Thin level line on the blank plaster wall beside the door of iqroom_empty.jpg.
+export const DoorLevelLine: React.FC<{
+  cam: CameraState;
+  drawProgress: number;
+  opacity?: number;
+  tagText: React.ReactNode;
+  tagOpacity?: number;
+  tagOffsetX?: number;
+}> = ({ cam, drawProgress, opacity = 1, tagText, tagOpacity = 0, tagOffsetX = 0 }) => {
+  if (opacity <= 0.004) return null;
+  const p = clamp(drawProgress, 0, 1);
+  const left = worldToScreen(IQ_LEVEL_LINE.x1, IQ_LEVEL_LINE.y, cam);
+  const right = worldToScreen(IQ_LEVEL_LINE.x2, IQ_LEVEL_LINE.y, cam);
+  const curX = left.x + (right.x - left.x) * easeOutCubic(p);
+  const midX = (left.x + right.x) / 2 + tagOffsetX;
+  const tagY = left.y - 96;
+
+  return (
+    <>
+      <OverlaySvg>
+        <g opacity={opacity}>
+          {/* Subtle light backing line for crisp readability on painted plaster */}
+          <line
+            x1={left.x}
+            y1={left.y}
+            x2={curX}
+            y2={right.y}
+            stroke="rgba(251, 244, 228, 0.55)"
+            strokeWidth={8}
+            strokeLinecap="round"
+          />
+          <line
+            x1={left.x}
+            y1={left.y}
+            x2={curX}
+            y2={right.y}
+            stroke={PALETTE.levelLine}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+          {p > 0.02 && (
+            <line
+              x1={left.x}
+              y1={left.y - 10}
+              x2={left.x}
+              y2={left.y + 10}
+              stroke={PALETTE.levelLine}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+          )}
+          {p > 0.96 && (
+            <line
+              x1={right.x}
+              y1={right.y - 12}
+              x2={right.x}
+              y2={right.y + 12}
+              stroke={PALETTE.levelLine}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+          )}
+        </g>
+      </OverlaySvg>
+      <PaperTag
+        x={midX}
+        y={tagY}
+        align="center"
+        opacity={tagOpacity * opacity}
+        fontSize={46}
+        paddingX={22}
+        paddingY={8}
+      >
+        {tagText}
+      </PaperTag>
+    </>
+  );
+};
+
+// Soft angled late-afternoon shadow sweeping left-to-right across the corkboard plate only.
+export const LightBandShift: React.FC<{
+  progress: number; // 0 = full bright day, 1 = softer late-afternoon light across wall
+  opacity?: number;
+}> = ({ progress, opacity = 0.24 }) => {
+  const p = clamp(progress, 0, 1);
+  if (p <= 0.002) return null;
+  // Soft 560 px feathered transition sweeping smoothly from left offscreen to right offscreen
+  const gradStartX = -620 + p * 2600;
+  const gradEndX = gradStartX + 560;
+  const gradId = "cork-afternoon-shift";
+  return (
+    <OverlaySvg>
+      <defs>
+        <linearGradient
+          id={gradId}
+          x1={gradStartX}
+          y1={0}
+          x2={gradEndX}
+          y2={140}
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#3B2612" stopOpacity={opacity} />
+          <stop offset="45%" stopColor="#3B2612" stopOpacity={opacity * 0.72} />
+          <stop offset="100%" stopColor="#3B2612" stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      <rect x={0} y={0} width={FRAME_W} height={FRAME_H} fill={`url(#${gradId})`} />
+    </OverlaySvg>
+  );
+};
+
+// Large 40 x 25 = 1,000 card wall for s03, s05, s06_hold, s07.
+// Exact counting invariant: every card is either gold (data-counted={countName})
+// or plain (data-counted={countName}-rest), driven by the exact integer active set.
+export const LargeCardWall: React.FC<{
+  goldIndices: ReadonlyArray<number>;
+  ringProgressByIndex?: ReadonlyMap<number, number>;
+  recentPulseByIndex?: ReadonlyMap<number, number>;
+  sweepProgress?: number; // 0..1 sweeps plain cards in column-by-column
+  opacity?: number;
+  countName?: string;
+}> = ({
+  goldIndices,
+  ringProgressByIndex,
+  recentPulseByIndex,
+  sweepProgress = 1,
+  opacity = 1,
+  countName,
+}) => {
+  const goldSet = React.useMemo(() => new Set(goldIndices), [goldIndices]);
+  const { x, y, pitchX, pitchY, cardW, cardH, rx } = WALL_A_LAYOUT;
+
+  const goldCount = goldSet.size;
+  const restCount = GRID.total - goldCount;
+  if (goldCount + restCount !== GRID.total) {
+    throw new Error(`LargeCardWall invariant failed: ${goldCount} + ${restCount} !== ${GRID.total}`);
+  }
+
+  const cells: React.ReactNode[] = [];
+  for (let i = 0; i < GRID.total; i++) {
+    const row = Math.floor(i / GRID.cols);
+    const col = i % GRID.cols;
+    const cx = x + col * pitchX;
+    const cy = y + row * pitchY;
+
+    // Column-by-column rapid arrival during s03 opening
+    let cardOpacity = 1;
+    if (sweepProgress < 1) {
+      const colFrac = (col + row * 0.08) / (GRID.cols + 2);
+      cardOpacity = clamp((sweepProgress * 1.18 - colFrac) / 0.14, 0, 1);
+    }
+
+    const isGold = goldSet.has(i);
+    if (!isGold) {
+      cells.push(
+        <rect
+          key={i}
+          x={cx}
+          y={cy}
+          width={cardW}
+          height={cardH}
+          rx={rx}
+          fill={PALETTE.plainCardQuiet}
+          fillOpacity={0.95 * cardOpacity}
+          stroke={PALETTE.plainCardQuietEdge}
+          strokeWidth={1.1}
+          strokeOpacity={0.88 * cardOpacity}
+          data-counted={countName ? `${countName}-rest` : undefined}
+        />
+      );
+    }
+  }
+
+  // Render gold cards on top so their crisp dark rim & subtle ring are never clipped by neighbors.
+  const goldCells: React.ReactNode[] = [];
+  for (const idx of goldIndices) {
+    const row = Math.floor(idx / GRID.cols);
+    const col = idx % GRID.cols;
+    const cx = x + col * pitchX;
+    const cy = y + row * pitchY;
+    const centerX = cx + cardW / 2;
+    const centerY = cy + cardH / 2;
+    const pulse = recentPulseByIndex?.get(idx) ?? 0; // 0..1->0 subtle paper placement pop
+    const scale = 1 + pulse * 0.2;
+    const ringP = ringProgressByIndex?.get(idx) ?? 0;
+
+    goldCells.push(
+      <g
+        key={`g-${idx}`}
+        transform={
+          pulse > 0.001
+            ? `translate(${centerX} ${centerY}) scale(${scale}) translate(${-centerX} ${-centerY})`
+            : undefined
+        }
+      >
+        {ringP > 0.01 && (
+          <ellipse
+            cx={centerX}
+            cy={centerY}
+            rx={cardW / 2 + 13}
+            ry={cardH / 2 + 10}
+            fill="none"
+            stroke={PALETTE.goldRing}
+            strokeWidth={5.5}
+            strokeOpacity={0.9}
+            strokeLinecap="round"
+            pathLength={ringP < 0.999 ? 1 : undefined}
+            strokeDasharray={ringP < 0.999 ? "1" : undefined}
+            strokeDashoffset={ringP < 0.999 ? 1 - easeOutCubic(ringP) : undefined}
+          />
+        )}
+        <rect
+          x={cx}
+          y={cy}
+          width={cardW}
+          height={cardH}
+          rx={rx}
+          fill={PALETTE.goldCard}
+          stroke={PALETTE.goldCardEdge}
+          strokeWidth={2.2}
+          data-counted={countName ?? undefined}
+        />
+        <line
+          x1={cx + 3}
+          y1={cy + 3.5}
+          x2={cx + cardW - 3}
+          y2={cy + 3.5}
+          stroke={PALETTE.goldCardHighlight}
+          strokeWidth={2.4}
+          strokeLinecap="round"
+        />
+      </g>
+    );
+  }
+
+  return (
+    <OverlaySvg>
+      <g opacity={opacity}>
+        {cells}
+        {goldCells}
+      </g>
+    </OverlaySvg>
+  );
+};
+
+// Small 40 x 25 = 1,000 card wall for s09 (three cohorts side by side at one scale).
+export const MiniCardWall: React.FC<{
+  slot: 0 | 1 | 2;
+  goldIndices: ReadonlyArray<number>;
+  ringAlpha?: number;
+  ringProgressByIndex?: ReadonlyMap<number, number>;
+  sweepProgress?: number; // 0..1 sweeps plain cards in column-by-column
+  opacity?: number;
+  countName?: string;
+}> = ({
+  slot,
+  goldIndices,
+  ringAlpha = 0,
+  ringProgressByIndex,
+  sweepProgress = 1,
+  opacity = 1,
+  countName,
+}) => {
+  if (opacity <= 0.004) return null;
+  const { pitchX, pitchY, cardW, cardH, rx, y, xs, width, height } = MINI_WALL_LAYOUT;
+  const x0 = xs[slot];
+  const goldSet = React.useMemo(() => new Set(goldIndices), [goldIndices]);
+  if (goldSet.size + (GRID.total - goldSet.size) !== GRID.total) {
+    throw new Error(`MiniCardWall slot ${slot} count invariant failed`);
+  }
+
+  const plainRects: React.ReactNode[] = [];
+  for (let i = 0; i < GRID.total; i++) {
+    if (goldSet.has(i)) continue;
+    const row = Math.floor(i / GRID.cols);
+    const col = i % GRID.cols;
+    let cardOpacity = 1;
+    if (sweepProgress < 1) {
+      const colFrac = (col + row * 0.06) / (GRID.cols + 2);
+      cardOpacity = clamp((sweepProgress * 1.18 - colFrac) / 0.14, 0, 1);
+    }
+    plainRects.push(
+      <rect
+        key={i}
+        x={x0 + col * pitchX + (pitchX - cardW) / 2}
+        y={y + row * pitchY + (pitchY - cardH) / 2}
+        width={cardW}
+        height={cardH}
+        rx={rx}
+        fill={PALETTE.plainCardQuiet}
+        fillOpacity={0.94 * cardOpacity}
+        stroke={PALETTE.plainCardQuietEdge}
+        strokeWidth={0.6}
+        strokeOpacity={0.9 * cardOpacity}
+        data-counted={countName ? `${countName}-rest` : undefined}
+      />
+    );
+  }
+
+  const isMapRing = ringProgressByIndex !== undefined;
+  const goldRects: React.ReactNode[] = [];
+  for (const idx of goldIndices) {
+    const row = Math.floor(idx / GRID.cols);
+    const col = idx % GRID.cols;
+    const gx = x0 + col * pitchX + (pitchX - cardW) / 2;
+    const gy = y + row * pitchY + (pitchY - cardH) / 2;
+    const ringP = isMapRing ? (ringProgressByIndex.get(idx) ?? 0) : ringAlpha;
+    goldRects.push(
+      <g key={`mg-${idx}`}>
+        {ringP > 0.01 && (
+          <ellipse
+            cx={gx + cardW / 2}
+            cy={gy + cardH / 2}
+            rx={cardW / 2 + 5}
+            ry={cardH / 2 + 5}
+            fill="none"
+            stroke={PALETTE.goldRing}
+            strokeWidth={4.2}
+            strokeOpacity={isMapRing ? 0.9 : 0.9 * ringP}
+            strokeLinecap={isMapRing ? "round" : undefined}
+            pathLength={isMapRing && ringP < 0.999 ? 1 : undefined}
+            strokeDasharray={isMapRing && ringP < 0.999 ? "1" : undefined}
+            strokeDashoffset={isMapRing && ringP < 0.999 ? 1 - easeOutCubic(ringP) : undefined}
+          />
+        )}
+        <rect
+          x={gx}
+          y={gy}
+          width={cardW}
+          height={cardH}
+          rx={rx}
+          fill={PALETTE.goldCard}
+          stroke={PALETTE.goldCardEdge}
+          strokeWidth={1.4}
+          data-counted={countName ?? undefined}
+        />
+      </g>
+    );
+  }
+
+  return (
+    <g opacity={opacity}>
+      <rect
+        x={x0 - 8}
+        y={y - 8}
+        width={width + 16}
+        height={height + 16}
+        rx={6}
+        fill="rgba(235, 198, 138, 0.22)"
+        stroke={PALETTE.miniFrame}
+        strokeWidth={2.5}
+      />
+      {plainRects}
+      {goldRects}
+    </g>
+  );
+};
+
+// Broken-line waiting outline (4 px dark ink, unfilled) for a single missing cohort wall.
+export const WaitingWallOutline: React.FC<{
+  slot: 0 | 1 | 2;
+  opacity: number;
+  drawProgress?: number; // 0..1 traces perimeter smoothly
+}> = ({ slot, opacity, drawProgress = 1 }) => {
+  if (opacity <= 0.004) return null;
+  const { y, xs, width, height } = MINI_WALL_LAYOUT;
+  const x0 = xs[slot];
+  const rx = x0 - 8;
+  const ry = y - 8;
+  const rw = width + 16;
+  const rh = height + 16;
+  const perim = 2 * (rw + rh);
+  const clipId = `waiting-outline-clip-${slot}`;
+  const p = clamp(drawProgress, 0, 1);
+
+  return (
+    <g opacity={opacity}>
+      {p < 0.995 && (
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={rx - 6} y={ry - 6} width={(rw + 12) * p} height={rh + 12} />
+          </clipPath>
+        </defs>
+      )}
+      <rect
+        x={rx}
+        y={ry}
+        width={rw}
+        height={rh}
+        rx={6}
+        fill="none"
+        stroke={PALETTE.dashedOutline}
+        strokeWidth={4}
+        strokeDasharray="16 12"
+        strokeLinecap="round"
+        clipPath={p < 0.995 ? `url(#${clipId})` : undefined}
+        data-perim={perim}
+      />
+    </g>
+  );
+};
+
+// Small hand-inked arrow linking adjacent cohort walls in s09.
+export const WallConnector: React.FC<{
+  fromSlot: 0 | 1;
+  drawProgress: number;
+  strikeProgress?: number; // 0..1 draws a thin diagonal strike when screening is suspended
+  dashed?: boolean;
+  opacity?: number;
+}> = ({ fromSlot, drawProgress, strikeProgress = 0, dashed = false, opacity = 1 }) => {
+  const p = clamp(drawProgress, 0, 1);
+  if (opacity <= 0.004 || p <= 0.01) return null;
+  const { xs, width, y, height } = MINI_WALL_LAYOUT;
+  const x1 = xs[fromSlot] + width + 14;
+  const x2 = xs[fromSlot + 1] - 14;
+  const cy = y + height / 2;
+  const curX = x1 + (x2 - x1) * easeOutCubic(p);
+  const midX = (x1 + x2) / 2;
+  const s = clamp(strikeProgress, 0, 1);
+
+  return (
+    <g opacity={opacity}>
+      <line
+        x1={x1}
+        y1={cy}
+        x2={curX}
+        y2={cy}
+        stroke="rgba(251, 244, 228, 0.55)"
+        strokeWidth={8}
+        strokeLinecap="round"
+        strokeDasharray={dashed ? "8 6" : undefined}
+      />
+      <line
+        x1={x1}
+        y1={cy}
+        x2={curX}
+        y2={cy}
+        stroke={PALETTE.ink}
+        strokeWidth={4}
+        strokeLinecap="round"
+        strokeDasharray={dashed ? "8 6" : undefined}
+      />
+      {p > 0.85 && (
+        <polyline
+          points={`${x2 - 9},${cy - 9} ${x2},${cy} ${x2 - 9},${cy + 9}`}
+          fill="none"
+          stroke={PALETTE.ink}
+          strokeWidth={4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+      {s > 0.01 && (
+        <>
+          <line
+            x1={midX - 10}
+            y1={cy - 18}
+            x2={midX - 10 + 20 * s}
+            y2={cy - 18 + 36 * s}
+            stroke="rgba(251, 244, 228, 0.75)"
+            strokeWidth={7}
+            strokeLinecap="round"
+          />
+          <line
+            x1={midX - 10}
+            y1={cy - 18}
+            x2={midX - 10 + 20 * s}
+            y2={cy - 18 + 36 * s}
+            stroke={PALETTE.ink}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+          />
+        </>
+      )}
+    </g>
+  );
+};
+
+// ===== data.ts =====
+import countsData from "./counts.json";
+
+export interface CameraState {
+  scale: number;
+  cx: number;
+  cy: number;
+}
+
+export const FRAME_W = 1920;
+export const FRAME_H = 1080;
+
+// Enforce strict scale >= 1.06 and clamp pan so rough painted paper edges never appear.
+export function clampCamera(cam: CameraState): CameraState {
+  const scale = Math.max(1.06, cam.scale);
+  const halfW = FRAME_W / (2 * scale);
+  const halfH = FRAME_H / (2 * scale);
+  const cx = Math.min(FRAME_W - halfW, Math.max(halfW, cam.cx));
+  const cy = Math.min(FRAME_H - halfH, Math.max(halfH, cam.cy));
+  return { scale, cx, cy };
+}
+
+export function lerpCamera(a: CameraState, b: CameraState, t: number): CameraState {
+  const u = Math.max(0, Math.min(1, t));
+  return clampCamera({
+    scale: a.scale + (b.scale - a.scale) * u,
+    cx: a.cx + (b.cx - a.cx) * u,
+    cy: a.cy + (b.cy - a.cy) * u,
+  });
+}
+
+// Convert a plate pixel coordinate (1920x1080) to screen coordinate under camera.
+export function worldToScreen(wx: number, wy: number, cam: CameraState): { x: number; y: number } {
+  const c = clampCamera(cam);
+  return {
+    x: FRAME_W / 2 + (wx - c.cx) * c.scale,
+    y: FRAME_H / 2 + (wy - c.cy) * c.scale,
+  };
+}
+
+export const PALETTE = {
+  ink: "#2A1C10",
+  inkSoft: "#4E3722",
+  paper: "#FBF4E4",
+  paperEdge: "#C5AE8A",
+  paperShadow: "rgba(42, 28, 16, 0.22)",
+  plainCard: "#F5EFE0",
+  plainCardQuiet: "#E2D3B5",
+  plainCardEdge: "#C6B08E",
+  plainCardQuietEdge: "#AE956E",
+  goldCard: "#EAA400",
+  goldCardHighlight: "#FFD358",
+  goldCardEdge: "#3C2200",
+  goldRing: "#4A2A00",
+  levelLine: "#2A1C10",
+  dashedOutline: "#3E2A16",
+  miniFrame: "rgba(62, 42, 22, 0.55)",
+} as const;
+
+export const LABEL_FONT = "Georgia, 'Times New Roman', serif";
+
+// Exact level-line coordinates on iqroom_empty.jpg (blank plaster wall left of door edge x~1700)
+export const IQ_LEVEL_LINE = {
+  x1: 1205,
+  x2: 1692,
+  y: 356,
+} as const;
+
+// Measured grid geometry (40 x 25 = 1,000 cards)
+export const GRID = {
+  cols: countsData.grid.cols,
+  rows: countsData.grid.rows,
+  total: countsData.grid.total,
+} as const;
+
+// Single large Wall A geometry on wall.jpg (scaled 1.06 -> inner cork roughly x=40..1880, y=35..1040)
+export const WALL_A_LAYOUT = {
+  x: 160,
+  y: 168,
+  pitchX: 40,
+  pitchY: 26.4,
+  cardW: 34,
+  cardH: 21.5,
+  rx: 2.5,
+} as const;
+
+// Three mini-walls side by side in s09 (40 x 25 = 1,000 cards each)
+// Total width: 3 * 520 + 2 * 56 = 1672 -> centered at x = 124
+export const MINI_WALL_LAYOUT = {
+  width: 520,
+  height: 425,
+  pitchX: 13,
+  pitchY: 17,
+  cardW: 10.2,
+  cardH: 13.4,
+  rx: 1.5,
+  y: 346,
+  xs: [124, 700, 1276] as const,
+  centers: [384, 960, 1536] as const,
+} as const;
+
+// Strict runtime invariants checked at module load from counts.json
+function assertUnique(arr: number[], expectedLen: number, name: string): void {
+  if (arr.length !== expectedLen) {
+    throw new Error(`counts.json ${name}: expected ${expectedLen}, got ${arr.length}`);
+  }
+  const s = new Set(arr);
+  if (s.size !== expectedLen) {
+    throw new Error(`counts.json ${name}: duplicate indices found`);
+  }
+  for (const idx of arr) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= GRID.total) {
+      throw new Error(`counts.json ${name}: invalid index ${idx}`);
+    }
+  }
+}
+
+assertUnique(countsData.wallA.beforeIndices, 14, "wallA.beforeIndices");
+assertUnique(countsData.wallA.addedIndices, 29, "wallA.addedIndices");
+assertUnique(
+  [...countsData.wallA.beforeIndices, ...countsData.wallA.addedIndices],
+  43,
+  "wallA.before+added"
+);
+assertUnique(countsData.wallB.beforeIndices, 33, "wallB.beforeIndices");
+assertUnique(countsData.wallB.screeningIndices, 55, "wallB.screeningIndices");
+assertUnique(countsData.wallB.by2011Indices, 33, "wallB.by2011Indices");
+
+const bBeforeSet = new Set(countsData.wallB.beforeIndices);
+for (const idx of countsData.wallB.by2011Indices) {
+  if (bBeforeSet.has(idx)) {
+    throw new Error(`counts.json wallB.by2011Indices overlaps wallB.beforeIndices at ${idx}`);
+  }
+}
+
+export const COUNTS = {
+  total: GRID.total,
+  wallABefore: countsData.wallA.beforeIndices,
+  wallAAdded: countsData.wallA.addedIndices,
+  wallBBefore: countsData.wallB.beforeIndices,
+  wallBScreening: countsData.wallB.screeningIndices,
+  wallB2011: countsData.wallB.by2011Indices,
+} as const;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  COUNTS,
+  GRID,
+  MINI_WALL_LAYOUT,
+  PALETTE,
+  clampCamera,
+  lerpCamera,
+  type CameraState,
+} from "./data";
+import {
+  DoorLevelLine,
+  LargeCardWall,
+  LightBandShift,
+  MiniCardWall,
+  OverlaySvg,
+  PaperTag,
+  WaitingWallOutline,
+  WallConnector,
+  WorldPlate,
+} from "./components";
+
+function fadeWindow(frame: number, start: number, dur = 12): number {
+  return clamp((frame - start) / dur, 0, 1);
+}
+
+function fadeOutWindow(frame: number, start: number, dur = 12): number {
+  return 1 - clamp((frame - start) / dur, 0, 1);
+}
+
+// Shared choice slip positions below Wall A (used identically in s05, s06_hold, and fading out in s07)
+const CHOICE_Y = 864;
+const CHOICE_SPECS = [
+  { label: "About the same?", x: 128, w: 500 },
+  { label: "Twice as many?", x: 668, w: 500 },
+  { label: "Three times as many?", x: 1208, w: 500 },
+] as const;
+
+// Helper for crisp integer staggered card lighting (exact count matches drawn gold cards every frame)
+function countFlipped(frame: number, startFrame: number, endFrame: number, total: number): number {
+  if (frame < startFrame) return 0;
+  if (frame >= endFrame) return total;
+  const span = Math.max(1, endFrame - startFrame);
+  return Math.min(total, Math.floor(((frame - startFrame) / span) * total) + 1);
+}
+
+// Compute subtle paper-placement pulse (1 -> 0 over 10 frames) for freshly turned gold cards
+function computePulses(
+  indices: ReadonlyArray<number>,
+  frame: number,
+  startFrame: number,
+  endFrame: number
+): Map<number, number> {
+  const m = new Map<number, number>();
+  const total = indices.length;
+  const span = Math.max(1, endFrame - startFrame);
+  for (let k = 0; k < total; k++) {
+    const flipAt = startFrame + Math.floor((k / total) * span);
+    const dt = frame - flipAt;
+    if (dt >= 0 && dt <= 10) {
+      m.set(indices[k], Math.sin((dt / 10) * Math.PI));
+    }
+  }
+  return m;
+}
+
+// =============================================================================
+// s01: Hook — whole second-grade classroom; slow push onto teal-shirted boy waiting
+// =============================================================================
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const tNobody = at("Nobody");
+
+  const camWide: CameraState = clampCamera({ scale: 1.06, cx: 960, cy: 540 });
+  const camMid: CameraState = clampCamera({ scale: 1.32, cx: 930, cy: 522 });
+  const camClose: CameraState = clampCamera({ scale: 1.62, cx: 880, cy: 510 });
+
+  let cam: CameraState;
+  if (frame < tNobody) {
+    const u = easeInOutCubic(clamp(frame / Math.max(1, tNobody), 0, 1));
+    cam = lerpCamera(camWide, camMid, u);
+  } else {
+    const u = easeInOutCubic(
+      clamp((frame - tNobody) / Math.max(1, durationInFrames - tNobody), 0, 1)
+    );
+    cam = lerpCamera(camMid, camClose, u);
+  }
+
+  // Keep bottom-left clear during first 3 s for STEMhop corner mark; tag appears at 4.46 s ("Nobody")
+  const tagAlpha = fadeWindow(frame, tNobody, 14);
+
+  return (
+    <SceneFrame>
+      <WorldPlate file="classroom_old.jpg" cam={cam} />
+      <PaperTag x={960} y={56} align="center" opacity={tagAlpha} fontSize={46} paddingY={7}>
+        Nobody said no
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// title_card: Shared STEMhop title card
+// =============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =============================================================================
+// s02: Empty testing room + door level line -> cross-fade to waiting classroom
+// =============================================================================
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const tBroward = at("Broward County");
+  const tHighScore = at("high score");
+  const tButFirst = at("But first");
+  const tIfNobody = at("If nobody did");
+
+  // Testing room camera gently pans from table toward the door wall
+  const iqCam0: CameraState = clampCamera({ scale: 1.06, cx: 960, cy: 540 });
+  const iqCam1: CameraState = clampCamera({ scale: 1.15, cx: 1035, cy: 510 });
+  const iqCam = lerpCamera(
+    iqCam0,
+    iqCam1,
+    easeInOutCubic(clamp(frame / Math.max(1, tIfNobody + 24), 0, 1))
+  );
+
+  // Classroom camera after cross-fade: reveals waiting teal-shirted boy AND crouching teacher
+  const classCam0: CameraState = clampCamera({ scale: 1.06, cx: 970, cy: 540 });
+  const classCam1: CameraState = clampCamera({ scale: 1.14, cx: 965, cy: 528 });
+  const classCam = lerpCamera(
+    classCam0,
+    classCam1,
+    easeInOutCubic(clamp((frame - tIfNobody) / Math.max(1, durationInFrames - tIfNobody), 0, 1))
+  );
+
+  const crossAlpha = easeInOutCubic(clamp((frame - tIfNobody) / 26, 0, 1));
+  const lineDraw = clamp((frame - tHighScore) / 24, 0, 1);
+  const scoreTagAlpha = fadeWindow(frame, tHighScore + 4, 12);
+
+  const browardAlpha =
+    fadeWindow(frame, tBroward, 12) * fadeOutWindow(frame, tButFirst - 6, 12);
+  const adultAskAlpha = fadeWindow(frame, tButFirst, 12);
+
+  return (
+    <SceneFrame>
+      <WorldPlate file="iqroom_empty.jpg" cam={iqCam} />
+      <DoorLevelLine
+        cam={iqCam}
+        drawProgress={lineDraw}
+        opacity={1 - crossAlpha}
+        tagText="Score needed"
+        tagOpacity={scoreTagAlpha}
+      />
+      {crossAlpha > 0.004 && (
+        <WorldPlate file="classroom_old.jpg" cam={classCam} opacity={crossAlpha} />
+      )}
+      <PaperTag x={118} y={890} opacity={browardAlpha} fontSize={46}>
+        Broward County, Florida
+      </PaperTag>
+      <PaperTag
+        x={118}
+        y={66}
+        opacity={adultAskAlpha}
+        fontSize={46}
+      >
+        First, an adult asks for the test
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// Sort card indices left-to-right (by column, then row) for smooth ring sweeps
+function sortByColumn(indices: ReadonlyArray<number>): number[] {
+  return [...indices].sort((a, b) => (a % GRID.cols) - (b % GRID.cols) || a - b);
+}
+
+const WALL_A_RING_ORDER = sortByColumn(COUNTS.wallABefore);
+const WALL_B1_RING_ORDER = sortByColumn(COUNTS.wallBBefore);
+const WALL_B2_RING_ORDER = sortByColumn(COUNTS.wallBScreening);
+
+// =============================================================================
+// s03: Wall of 1,000 plain cards; 14 turn gold, spread apart across the corkboard
+// =============================================================================
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const tAbout = at("about");
+  const tChildren = at("children");
+  const tFree = at("free or cheaper");
+
+  // 0.0 - 1.15 s: all 1,000 plain cards sweep across the cork board
+  const sweep = easeOutCubic(clamp(frame / 34, 0, 1));
+
+  // 1.30 - 3.15 s: 14 cards flip gold one by one, completing right on "14" (~2.74-3.28 s)
+  const goldStart = 39;
+  const goldEnd = Math.max(goldStart + 28, tAbout + 14);
+  const nGold = countFlipped(frame, goldStart, goldEnd, COUNTS.wallABefore.length);
+  const activeGold = COUNTS.wallABefore.slice(0, nGold);
+  const pulses = computePulses(COUNTS.wallABefore, frame, goldStart, goldEnd);
+
+  // Hand-inked rings sweep briskly left-to-right across all 14 gold cards during "free or cheaper lunches"
+  const ringMap = new Map<number, number>();
+  WALL_A_RING_ORDER.forEach((idx, k) => {
+    const start = tFree + k * 1;
+    ringMap.set(idx, clamp((frame - start) / 9, 0, 1));
+  });
+
+  const studyAlpha = fadeWindow(frame, 10, 14);
+  const groupAlpha = fadeWindow(frame, tChildren, 12);
+  const counterTagAlpha = fadeWindow(frame, goldEnd, 10);
+
+  return (
+    <SceneFrame>
+      <WorldPlate file="wall.jpg" cam={{ scale: 1.06, cx: 960, cy: 540 }} />
+      <LargeCardWall
+        goldIndices={activeGold}
+        ringProgressByIndex={ringMap}
+        recentPulseByIndex={pulses}
+        sweepProgress={sweep}
+        countName="wallA"
+      />
+      <PaperTag x={160} y={62} opacity={studyAlpha} fontSize={44} paddingY={8}>
+        <span data-fixed-number="number of elementary schools in study">
+          Study of 140 larger elementary schools
+        </span>
+      </PaperTag>
+      <PaperTag x={160} y={880} opacity={groupAlpha} fontSize={46}>
+        Learning English, or free or cheaper lunches
+      </PaperTag>
+      <PaperTag x={1760} y={880} align="right" opacity={counterTagAlpha} fontSize={46}>
+        <span data-counter="wallA" data-total={String(GRID.total)}>
+          {nGold}
+        </span>{" "}
+        <span data-fixed-number="denominator of 1,000 cards">in 1,000 gifted</span>
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s04: Every child screened in classroom -> teacher still can name -> cut to empty IQ room
+// =============================================================================
+const s04: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const tSpring = at("spring");
+  const tClassroom = at("classroom");
+  const tParents = at("Parents");
+  const tAndThe = at("And the");
+  const tScoreNeeded = at("score needed");
+
+  // Classroom camera: wide -> push onto teal-shirted boy writing -> glide right to standing teacher
+  const cWide: CameraState = clampCamera({ scale: 1.06, cx: 960, cy: 540 });
+  const cBoy: CameraState = clampCamera({ scale: 1.44, cx: 880, cy: 525 });
+  const cTeacher: CameraState = clampCamera({ scale: 1.24, cx: 1210, cy: 515 });
+
+  let classCam: CameraState;
+  if (frame < tClassroom) {
+    classCam = lerpCamera(
+      cWide,
+      cBoy,
+      easeInOutCubic(clamp(frame / Math.max(1, tClassroom), 0, 1))
+    );
+  } else {
+    classCam = lerpCamera(
+      cBoy,
+      cTeacher,
+      easeInOutCubic(clamp((frame - tClassroom) / Math.max(1, tAndThe - tClassroom), 0, 1))
+    );
+  }
+
+  // Empty testing room after cut on "And the IQ score..."
+  const iqStart = tAndThe;
+  const iqCam = lerpCamera(
+    clampCamera({ scale: 1.08, cx: 1010, cy: 525 }),
+    clampCamera({ scale: 1.18, cx: 1120, cy: 495 }),
+    easeInOutCubic(clamp((frame - iqStart) / Math.max(1, durationInFrames - iqStart), 0, 1))
+  );
+
+  const showIQ = frame >= iqStart;
+  const springTagAlpha =
+    fadeWindow(frame, tSpring, 12) * fadeOutWindow(frame, tParents - 8, 12);
+  const scoreTagAlpha = fadeWindow(frame, tScoreNeeded - 6, 12);
+
+  return (
+    <SceneFrame>
+      {!showIQ ? (
+        <>
+          <WorldPlate file="classroom_test.jpg" cam={classCam} />
+          <PaperTag x={960} y={56} align="center" opacity={springTagAlpha} fontSize={44} paddingY={7}>
+            <span data-fixed-number="year 2005">Spring 2005: every second grader screened</span>
+          </PaperTag>
+        </>
+      ) : (
+        <>
+          <WorldPlate file="iqroom_empty.jpg" cam={iqCam} />
+          <DoorLevelLine
+            cam={iqCam}
+            drawProgress={1}
+            opacity={1}
+            tagText="Score needed: unchanged"
+            tagOpacity={scoreTagAlpha}
+            tagOffsetX={-68}
+          />
+        </>
+      )}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s05: Wall A still with 14 gold cards; three identical choices appear one by one
+// =============================================================================
+const s05: React.FC = () => {
+  const { frame, at } = useScene();
+  const tStill = at("still about");
+  const tTwice = at("twice that");
+  const tThree = at("three times that");
+
+  const ringMap = new Map<number, number>();
+  for (const idx of COUNTS.wallABefore) ringMap.set(idx, 1);
+
+  const alphas = [
+    fadeWindow(frame, tStill - 6, 12),
+    fadeWindow(frame, tTwice - 4, 12),
+    fadeWindow(frame, tThree - 4, 12),
+  ];
+
+  return (
+    <SceneFrame>
+      <WorldPlate file="wall.jpg" cam={{ scale: 1.06, cx: 960, cy: 540 }} />
+      <LargeCardWall goldIndices={COUNTS.wallABefore} ringProgressByIndex={ringMap} />
+      {CHOICE_SPECS.map((c, i) => (
+        <PaperTag
+          key={c.label}
+          x={c.x}
+          y={CHOICE_Y}
+          width={c.w}
+          opacity={alphas[i]}
+          fontSize={42}
+          paddingX={12}
+          paddingY={12}
+          textAlign="center"
+        >
+          {c.label}
+        </PaperTag>
+      ))}
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s06_hold: Silent 5 s hold — exact same wall & three choices, nothing hints
+// =============================================================================
+const s06_hold: React.FC = () => {
+  const ringMap = new Map<number, number>();
+  for (const idx of COUNTS.wallABefore) ringMap.set(idx, 1);
+
+  return (
+    <SceneFrame>
+      <WorldPlate file="wall.jpg" cam={{ scale: 1.06, cx: 960, cy: 540 }} />
+      <LargeCardWall goldIndices={COUNTS.wallABefore} ringProgressByIndex={ringMap} />
+      {CHOICE_SPECS.map((c) => (
+        <PaperTag
+          key={c.label}
+          x={c.x}
+          y={CHOICE_Y}
+          width={c.w}
+          opacity={1}
+          fontSize={42}
+          paddingX={12}
+          paddingY={12}
+          textAlign="center"
+        >
+          {c.label}
+        </PaperTag>
+      ))}
+      <CountdownRing
+        durationSec={5}
+        size={64}
+        x={1756}
+        y={958}
+        color={PALETTE.ink}
+        trackColor="rgba(42, 28, 16, 0.2)"
+      />
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s07: HERO SHOT — 14 gold cards stay; 29 more turn gold one by one -> 43 in 1,000
+// =============================================================================
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const tInThousand = at("in a thousand");
+
+  // Choices gently fade out right as the reveal starts
+  const choiceFadeOther = fadeOutWindow(frame, 4, 12);
+
+  // 29 new cards join the existing 14, finishing right before "in a thousand" (~5.5-6.0 s)
+  const addStart = 20;
+  const addEnd = Math.max(addStart + 90, tInThousand - 18);
+  const nAdded = countFlipped(frame, addStart, addEnd, COUNTS.wallAAdded.length);
+  const activeAdded = COUNTS.wallAAdded.slice(0, nAdded);
+  const activeGold = [...COUNTS.wallABefore, ...activeAdded];
+  const totalGold = activeGold.length;
+
+  const pulses = computePulses(COUNTS.wallAAdded, frame, addStart, addEnd);
+  const ringMap = new Map<number, number>();
+  for (const idx of COUNTS.wallABefore) ringMap.set(idx, 1);
+  activeAdded.forEach((idx, k) => {
+    const flipAt = addStart + Math.floor((k / COUNTS.wallAAdded.length) * (addEnd - addStart));
+    ringMap.set(idx, clamp((frame - flipAt) / 8, 0, 1));
+  });
+
+  const laterTagAlpha = fadeWindow(frame, 18, 14);
+  const counterTagAlpha = fadeWindow(frame, addEnd, 10);
+
+  return (
+    <SceneFrame>
+      <WorldPlate file="wall.jpg" cam={{ scale: 1.06, cx: 960, cy: 540 }} />
+      <LargeCardWall
+        goldIndices={activeGold}
+        ringProgressByIndex={ringMap}
+        recentPulseByIndex={pulses}
+        countName="wallA7"
+      />
+      <PaperTag x={160} y={62} opacity={laterTagAlpha} fontSize={46} paddingY={8}>
+        Later third graders
+      </PaperTag>
+      {CHOICE_SPECS.map((c) => (
+        <PaperTag
+          key={c.label}
+          x={c.x}
+          y={CHOICE_Y}
+          width={c.w}
+          opacity={choiceFadeOther}
+          fontSize={42}
+          paddingX={12}
+          paddingY={12}
+          textAlign="center"
+        >
+          {c.label}
+        </PaperTag>
+      ))}
+      <PaperTag x={1760} y={880} align="right" opacity={counterTagAlpha} fontSize={48}>
+        <span data-counter="wallA7" data-total={String(GRID.total)}>
+          {totalGold}
+        </span>{" "}
+        in <span data-fixed-number="denominator of 1,000 cards">1,000</span>
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s08: Classroom cross-fades in place from waiting -> everyone writing on test sheet
+// =============================================================================
+const s08: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const tClassTest = at("A class test");
+
+  // Smooth push before cross-fade, gentle pull-back after to show whole tested classroom
+  const camStart = clampCamera({ scale: 1.08, cx: 960, cy: 540 });
+  const camFocus = clampCamera({ scale: 1.24, cx: 910, cy: 525 });
+  const camEnd = clampCamera({ scale: 1.09, cx: 955, cy: 536 });
+
+  let cam: CameraState;
+  if (frame < tClassTest) {
+    cam = lerpCamera(
+      camStart,
+      camFocus,
+      easeInOutCubic(clamp(frame / Math.max(1, tClassTest), 0, 1))
+    );
+  } else {
+    cam = lerpCamera(
+      camFocus,
+      camEnd,
+      easeInOutCubic(clamp((frame - tClassTest) / Math.max(1, durationInFrames - tClassTest), 0, 1))
+    );
+  }
+
+  const crossAlpha = easeInOutCubic(clamp((frame - tClassTest) / 40, 0, 1));
+  const tagAlpha = fadeWindow(frame, tClassTest + 16, 14);
+
+  return (
+    <SceneFrame>
+      <WorldPlate file="classroom_old.jpg" cam={cam} />
+      {crossAlpha > 0.004 && (
+        <WorldPlate file="classroom_test.jpg" cam={cam} opacity={crossAlpha} />
+      )}
+      <PaperTag x={960} y={56} align="center" opacity={tagAlpha} fontSize={44} paddingY={7}>
+        What changed: who got to try
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s09: Three small walls of 1,000 cards side by side (Before 33, Screening 55, By 2011 33)
+// Different third graders: no card ever turns from gold back to plain.
+// =============================================================================
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const tGiftedShare = at("gifted share");
+  const tScreeningLifted = at("screening lifted");
+  const tWhile = at("while");
+  const tMoneyTight = at("money got tight");
+  const tDistrictCut = at("The district cut");
+  const tFallenBack = at("fallen back");
+
+  // Wall 1 (Before: 33) appears at 0.2 s, lights 33 gold cards across ~1.2 - 4.17 s
+  const w1Opacity = fadeWindow(frame, 6, 14);
+  const w1Start = 36;
+  const w1End = Math.max(w1Start + 66, tGiftedShare + 28);
+  const nB1 = countFlipped(frame, w1Start, w1End, COUNTS.wallBBefore.length);
+  const goldB1 = COUNTS.wallBBefore.slice(0, nB1);
+
+  // Wall 2 (Screening: 55) fades & sweeps in on "screening lifted", overlapping Wall 1's fill,
+  // and completes by about 5.4 s (frame 162) while "fifty-five" is spoken (5.0 - 6.1 s).
+  const w2Appear = tScreeningLifted;
+  const w2Opacity = fadeWindow(frame, w2Appear, 10);
+  const w2Sweep = easeOutCubic(clamp((frame - w2Appear) / 24, 0, 1));
+  const w2Start = w2Appear + 24;
+  const w2End = Math.max(w2Start + 42, 162);
+  const nB2 = countFlipped(frame, w2Start, w2End, COUNTS.wallBScreening.length);
+  const goldB2 = COUNTS.wallBScreening.slice(0, nB2);
+
+  // Comparison beat ("while similar schools in other districts barely moved", ~6.78 - 9.52 s):
+  // Arrow links Wall 1 -> Wall 2, then hand-inked rings sweep briskly across Wall 1 and Wall 2 on "similar schools".
+  const conn12Draw = clamp((frame - (w2End - 6)) / 22, 0, 1);
+  const w1RingStart = tWhile + 12;
+  const w1Rings = new Map<number, number>();
+  WALL_B1_RING_ORDER.forEach((idx, k) => {
+    const start = w1RingStart + (k / WALL_B1_RING_ORDER.length) * 10;
+    w1Rings.set(idx, clamp((frame - start) / 6, 0, 1));
+  });
+  const w2RingStart = tWhile + 20;
+  const w2Rings = new Map<number, number>();
+  WALL_B2_RING_ORDER.forEach((idx, k) => {
+    const start = w2RingStart + (k / WALL_B2_RING_ORDER.length) * 12;
+    w2Rings.set(idx, clamp((frame - start) / 6, 0, 1));
+  });
+
+  // Conditions/time change beat ("Then money got tight: cut IQ testing money, then suspended screening", ~10.0 - 14.8 s):
+  // Soft late-afternoon light shift across the corkboard plate behind the mini-walls (Rule 7).
+  const lightShift = clamp((frame - (tMoneyTight - 12)) / 138, 0, 1);
+
+  // Broken outline for Wall 3 traces clockwise around slot 2 when "money got tight"
+  const outlineAlpha =
+    fadeWindow(frame, tMoneyTight - 10, 12) * fadeOutWindow(frame, tDistrictCut + 96, 14);
+  const outlineDraw = easeOutCubic(clamp((frame - (tMoneyTight - 10)) / 66, 0, 1));
+
+  // Dashed connector from Wall 2 to waiting slot 2, struck through when "suspended screening"
+  const conn23Draw = clamp((frame - (tDistrictCut + 8)) / 28, 0, 1);
+  const conn23Strike = clamp((frame - (tDistrictCut + 68)) / 24, 0, 1);
+  const conn23Alpha = fadeOutWindow(frame, tDistrictCut + 104, 14);
+
+  // Policy note appears on "The district cut IQ testing money..."
+  const cutTagAlpha = fadeWindow(frame, tDistrictCut, 14);
+
+  // Wall 3 (By 2011: 33 in DIFFERENT positions) fills in after "suspended screening" (~15.0 s)
+  const w3Appear = Math.max(tDistrictCut + 92, 444);
+  const w3Opacity = fadeWindow(frame, w3Appear, 14);
+  const w3Sweep = easeOutCubic(clamp((frame - w3Appear) / 30, 0, 1));
+  const w3Start = w3Appear + 12;
+  const w3End = Math.max(w3Start + 66, tFallenBack + 8);
+  const nB3 = countFlipped(frame, w3Start, w3End, COUNTS.wallB2011.length);
+  const goldB3 = COUNTS.wallB2011.slice(0, nB3);
+
+  const headerAlpha = fadeWindow(frame, 4, 14);
+  const l1Alpha = fadeWindow(frame, w1End, 10);
+  const l2Alpha = fadeWindow(frame, w2End, 10);
+  const l3Alpha = fadeWindow(frame, w3Appear, 12);
+
+  return (
+    <SceneFrame>
+      <WorldPlate file="wall.jpg" cam={{ scale: 1.06, cx: 960, cy: 540 }} />
+      <LightBandShift progress={lightShift} opacity={0.25} />
+      <OverlaySvg>
+        <MiniCardWall
+          slot={0}
+          goldIndices={goldB1}
+          ringProgressByIndex={w1Rings}
+          opacity={w1Opacity}
+          countName="wallB1"
+        />
+        <WallConnector fromSlot={0} drawProgress={conn12Draw} />
+        <MiniCardWall
+          slot={1}
+          goldIndices={goldB2}
+          ringProgressByIndex={w2Rings}
+          sweepProgress={w2Sweep}
+          opacity={w2Opacity}
+          countName="wallB2"
+        />
+        <WallConnector
+          fromSlot={1}
+          drawProgress={conn23Draw}
+          strikeProgress={conn23Strike}
+          dashed
+          opacity={conn23Alpha}
+        />
+        <WaitingWallOutline slot={2} opacity={outlineAlpha} drawProgress={outlineDraw} />
+        <MiniCardWall
+          slot={2}
+          goldIndices={goldB3}
+          ringAlpha={nB3 === 33 ? fadeWindow(frame, w3End, 14) : 0}
+          sweepProgress={w3Sweep}
+          opacity={w3Opacity}
+        />
+      </OverlaySvg>
+
+      <PaperTag x={960} y={66} align="center" opacity={headerAlpha} fontSize={48}>
+        All third graders
+      </PaperTag>
+
+      <PaperTag
+        x={MINI_WALL_LAYOUT.centers[0]}
+        y={236}
+        align="center"
+        opacity={l1Alpha}
+        fontSize={44}
+        paddingX={18}
+        paddingY={8}
+      >
+        Before:{" "}
+        <span data-counter="wallB1" data-total={String(GRID.total)}>
+          {nB1}
+        </span>{" "}
+        <span data-fixed-number="denominator of 1,000 cards">in 1,000</span>
+      </PaperTag>
+
+      <PaperTag
+        x={MINI_WALL_LAYOUT.centers[1]}
+        y={236}
+        align="center"
+        opacity={l2Alpha}
+        fontSize={44}
+        paddingX={18}
+        paddingY={8}
+      >
+        Screening:{" "}
+        <span data-counter="wallB2" data-total={String(GRID.total)}>
+          {nB2}
+        </span>
+      </PaperTag>
+
+      <PaperTag
+        x={MINI_WALL_LAYOUT.centers[2]}
+        y={192}
+        align="center"
+        width={510}
+        opacity={l3Alpha}
+        fontSize={42}
+        paddingX={16}
+        paddingY={8}
+        lineHeight={1.15}
+      >
+        <span data-fixed-number="year 2011">By 2011: back to the earlier level</span>
+      </PaperTag>
+
+      <PaperTag x={960} y={848} align="center" opacity={cutTagAlpha} fontSize={46}>
+        Testing money cut, screening later suspended
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s10: Return to teal-shirted child writing -> Take screening away -> cross-fade to waiting
+// =============================================================================
+const s10: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const tWith = at("With screening");
+  const tTakeAway = at("Take screening away");
+  const tOnceMore = at("Once more");
+
+  const camStart = clampCamera({ scale: 1.38, cx: 880, cy: 525 });
+  const camTight = clampCamera({ scale: 1.54, cx: 878, cy: 522 });
+  const camWideEnd = clampCamera({ scale: 1.07, cx: 960, cy: 540 });
+
+  let cam: CameraState;
+  if (frame < tTakeAway) {
+    cam = lerpCamera(
+      camStart,
+      camTight,
+      easeInOutCubic(clamp(frame / Math.max(1, tTakeAway), 0, 1))
+    );
+  } else if (frame < tOnceMore) {
+    cam = camTight;
+  } else {
+    cam = lerpCamera(
+      camTight,
+      camWideEnd,
+      easeInOutCubic(clamp((frame - tOnceMore) / Math.max(1, durationInFrames - tOnceMore), 0, 1))
+    );
+  }
+
+  const crossAlpha = easeInOutCubic(clamp((frame - tTakeAway) / 36, 0, 1));
+  const withTagAlpha = fadeWindow(frame, tWith, 12) * fadeOutWindow(frame, tTakeAway - 2, 12);
+  const withoutTagAlpha = fadeWindow(frame, tTakeAway + 18, 14);
+
+  return (
+    <SceneFrame>
+      <WorldPlate file="classroom_test.jpg" cam={cam} />
+      {crossAlpha > 0.004 && (
+        <WorldPlate file="classroom_old.jpg" cam={cam} opacity={crossAlpha} />
+      )}
+      <PaperTag x={960} y={56} align="center" opacity={withTagAlpha} fontSize={44} paddingY={7}>
+        With screening
+      </PaperTag>
+      <PaperTag x={960} y={56} align="center" opacity={withoutTagAlpha} fontSize={44} paddingY={7}>
+        Without screening
+      </PaperTag>
+    </SceneFrame>
+  );
+};
+
+// =============================================================================
+// s11_end_card: Shared STEMhop end card
+// =============================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

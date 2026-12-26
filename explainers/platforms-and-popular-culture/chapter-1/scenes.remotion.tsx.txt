@@ -1,0 +1,1347 @@
+// ===== house.tsx =====
+import React from "react";
+import { clamp } from "../../engine/src";
+import { BLUE, Cam, Canvas, Disc, FIVE, GOLD, GRAY, GREEN, INK, PAPER, Plate, Portrait, RED, Ring, camT, toScreen, useMedia } from "./kit";
+import { SvgImg } from "./svgimg";
+
+// One camera for every scene in the house, so that a height always means the same thing.
+export const HC: Cam = { cx: 1110, cy: 618, s: 1.2 };
+export const NINTH = 8;
+const COL_X = [553, 960, 1366];
+const COL_L = [363, 765, 1176];
+const ROW_T = [310, 547, 785];
+export const roomCx = (i: number) => COL_X[i % 3];
+export const roomL = (i: number) => COL_L[i % 3];
+export const roomT = (i: number) => ROW_T[Math.floor(i / 3)];
+export const REC_D = 62;
+export const SLOT = [-148, -74, 0, 74, 148];
+export const LEVEL = 115;
+
+// Offsets below the room's top (smaller = higher = chosen more often). Order: gold, green, grey, blue, red.
+export const END: number[][] = [
+  [75, 40, 146, 134, 140],
+  [62, 160, 135, 46, 100],
+  [78, 62, 135, 125, 118],
+  [45, 135, 150, 95, 60],
+  [80, 60, 140, 160, 45],
+  [55, 105, 160, 145, 75],
+  [75, 50, 132, 80, 155],
+  [48, 150, 145, 55, 110],
+  [62, 82, 142, 102, 122],
+];
+for (let i = 0; i < 8; i++) {
+  if (END[i][GOLD] > 100 || END[i][GRAY] <= 100) throw new Error("gold must stay in the upper half and grey in the lower");
+}
+export const LEVELS: number[][] = END.map(() => [LEVEL, LEVEL, LEVEL, LEVEL, LEVEL]);
+export const PORTRAITS = [1, 2, 3, 4, 6, 7, 8, 9, 10];
+
+export type HouseState = {
+  rec: number[]; // per room, visibility of its records
+  off: number[][];
+  plate: number[];
+  face: number[];
+  dim: number[];
+  frame9: number;
+  hop?: number[];
+  faceHop?: number[];
+  outline?: number[];
+  ringGreen?: number; // rings on the greens of rooms 0 and 1
+  ringSecond?: number; // room 1's ring, when it is named later
+};
+
+export const fill9 = (v: number) => [v, v, v, v, v, v, v, v, v];
+export const eightOnly = (v: number, ninth = 0) => [v, v, v, v, v, v, v, v, ninth];
+
+export const recXY = (room: number, song: number, off: number[][]): [number, number] => [
+  roomCx(room) + SLOT[song],
+  roomT(room) + off[room][song],
+];
+
+/** Records, plates, faces and marks of the nine rooms, in picture px of house.jpg. */
+export const RoomContents: React.FC<{ st: HouseState; uid: string }> = ({ st, uid }) => (
+  <g>
+    {st.frame9 > 0.01 ? (
+      <g opacity={st.frame9}>
+        <rect x={1180} y={789} width={373} height={209} fill="none" stroke="#fff6dc" strokeWidth={9} />
+        <rect x={1186} y={795} width={361} height={197} fill="none" stroke="#7a5a2e" strokeWidth={2} />
+      </g>
+    ) : null}
+    {st.rec.map((_, room) => (
+      <g key={room}>
+        {st.dim[room] > 0.01 ? (
+          <rect
+            x={roomL(room) + 4}
+            y={roomT(room) + 4}
+            width={372}
+            height={208}
+            rx={14}
+            fill="#4a3c2c"
+            opacity={clamp(st.dim[room])}
+            style={{ mixBlendMode: "multiply", filter: "blur(7px)" }}
+          />
+        ) : null}
+        <Portrait
+          id={`${uid}-p${room}`}
+          n={PORTRAITS[room]}
+          x={roomL(room) + 49}
+          y={roomT(room) + 43 - (st.faceHop?.[room] ?? 0)}
+          r={35}
+          op={st.face[room]}
+        />
+        {false as boolean && st.outline ? (
+          <circle
+            cx={roomCx(room) + 110}
+            cy={roomT(room) + 46}
+            r={29}
+            fill="none"
+            stroke="#3a2a14"
+            strokeWidth={3.5}
+            strokeDasharray="12 9"
+            opacity={0}
+          />
+        ) : null}
+        {FIVE.map((file, k) => {
+          const [x, y0] = recXY(room, k, st.off);
+          const y = y0 - (st.hop?.[room] ?? 0);
+          return (
+            <g key={file}>
+              <Disc file={file} x={x} y={y} d={REC_D} op={st.rec[room]} />
+              {room !== NINTH ? <Plate x={x} y={y + 43} w={48} op={st.plate[room] * st.rec[room]} /> : null}
+            </g>
+          );
+        })}
+        {st.ringGreen && room < 2 ? (
+          <Ring x={recXY(room, GREEN, st.off)[0]} y={recXY(room, GREEN, st.off)[1]} r={33} op={room === 1 ? st.ringSecond ?? st.ringGreen : st.ringGreen} />
+        ) : null}
+      </g>
+    ))}
+  </g>
+);
+
+export const HouseView: React.FC<{ st: HouseState; uid: string; opacity?: number }> = ({ st, uid, opacity = 1 }) => {
+  const src = useMedia();
+  return (
+    <Canvas opacity={opacity}>
+      <g transform={camT(HC)}>
+        <SvgImg href={src("house.jpg")} x={0} y={0} width={1920} height={1080} />
+        <RoomContents st={st} uid={uid} />
+      </g>
+    </Canvas>
+  );
+};
+
+export const screenOf = (room: number, song: number, off: number[][]) => toScreen(HC, ...recXY(room, song, off));
+
+export const COIN_X = 1672;
+export const Coin: React.FC<{ turn: number; op: number }> = ({ turn, op }) => {
+  if (op <= 0.01) return null;
+  const c = Math.cos(turn);
+  const rx = Math.max(6, 58 * Math.abs(c));
+  return (
+    <Canvas opacity={op}>
+      <ellipse cx={COIN_X + 5} cy={222} rx={rx} ry={58} fill="rgba(60,40,10,0.25)" />
+      <ellipse cx={COIN_X} cy={215} rx={rx} ry={58} fill={c > 0 ? "#d6a84c" : "#b98a36"} stroke={INK} strokeWidth={4} />
+      <ellipse cx={COIN_X} cy={215} rx={rx * 0.72} ry={42} fill="none" stroke={PAPER} strokeWidth={4} />
+      {c > 0 ? (
+        <circle cx={COIN_X} cy={215} r={13 * Math.abs(c)} fill={PAPER} />
+      ) : (
+        <rect x={COIN_X - 13 * Math.abs(c)} y={202} width={26 * Math.abs(c)} height={26} fill={PAPER} />
+      )}
+    </Canvas>
+  );
+};
+
+export const SONGS = { GOLD, GREEN, GRAY, BLUE, RED };
+
+// ===== kit.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { clamp, easeInOutCubic, progress, useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+export const INK = "#33240f";
+export const PAPER = "#fbf3df";
+export const FONT = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+
+export type Cam = { cx: number; cy: number; s: number };
+export const camT = (c: Cam) => `translate(960 540) scale(${c.s}) translate(${-c.cx} ${-c.cy})`;
+export const toScreen = (c: Cam, x: number, y: number): [number, number] => [
+  (x - c.cx) * c.s + 960,
+  (y - c.cy) * c.s + 540,
+];
+export const mixCam = (a: Cam, b: Cam, t: number): Cam => ({
+  cx: a.cx + (b.cx - a.cx) * t,
+  cy: a.cy + (b.cy - a.cy) * t,
+  s: a.s + (b.s - a.s) * t,
+});
+
+/** eased 0..1 from frame `start` over `dur` frames */
+export const ease = (f: number, start: number, dur: number) => easeInOutCubic(progress(f, start, dur));
+
+export const useMedia = () => {
+  const { mediaSrc } = useScene();
+  return (name: string) => mediaSrc(name) as string;
+};
+
+export const Stage: React.FC<{ bg?: string; children?: React.ReactNode }> = ({ bg = "#f3ead6", children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: bg, overflow: "hidden" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+export const Canvas: React.FC<{ opacity?: number; children?: React.ReactNode }> = ({ opacity = 1, children }) => (
+  <svg
+    data-background="true"
+    width={1920}
+    height={1080}
+    viewBox="0 0 1920 1080"
+    style={{ position: "absolute", inset: 0, opacity }}
+  >
+    {children}
+  </svg>
+);
+
+/** A label: dark ink on a small slip of cream paper, centred on (x, y) in screen px. */
+export const Tag: React.FC<{
+  x: number;
+  y: number;
+  op?: number;
+  lines: React.ReactNode[];
+  size?: number;
+  fixed?: string;
+}> = ({ x, y, op = 1, lines, size = 46, fixed }) => {
+  if (op <= 0.01) return null;
+  return (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(-50%, -50%) translateY(${(1 - op) * 10}px)`,
+        opacity: clamp(op),
+        backgroundColor: PAPER,
+        borderRadius: 16,
+        boxShadow: "0 4px 12px rgba(60,40,15,0.28)",
+        padding: "6px 20px",
+        fontFamily: FONT,
+        fontSize: size,
+        fontWeight: 600,
+        lineHeight: 1.18,
+        color: INK,
+        textAlign: "center",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {lines.map((l, i) => (
+        <div key={i}>{l}</div>
+      ))}
+    </div>
+  );
+};
+
+/** Thin leader with a dot at its far end, screen px. */
+export const Leader: React.FC<{ pts: [number, number][]; op: number }> = ({ pts, op }) => {
+  if (op <= 0.01) return null;
+  const d = pts.map((p, i) => `${i ? "L" : "M"}${p[0]} ${p[1]}`).join(" ");
+  const end = pts[pts.length - 1];
+  return (
+    <Canvas opacity={op}>
+      <path d={d} fill="none" stroke={PAPER} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={d} fill="none" stroke={INK} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={end[0]} cy={end[1]} r={7} fill={INK} stroke={PAPER} strokeWidth={3} />
+    </Canvas>
+  );
+};
+
+// ---------------------------------------------------------------- records
+export const GOLD = 0, GREEN = 1, GRAY = 2, BLUE = 3, RED = 4;
+export const FIVE = ["rec_1.png", "rec_2.png", "rec_3.png", "rec_4.png", "rec_5.png"];
+
+export const Disc: React.FC<{ file: string; x: number; y: number; d: number; op?: number; counted?: string }> = ({
+  file,
+  x,
+  y,
+  d,
+  op = 1,
+  counted,
+}) => {
+  const src = useMedia();
+  if (op <= 0.01) return null;
+  return (
+    <g opacity={op} data-counted={counted}>
+      <ellipse cx={x + d * 0.05} cy={y + d * 0.07} rx={d * 0.49} ry={d * 0.49} fill="rgba(50,30,10,0.22)" />
+      <SvgImg href={src(file)} x={x - d / 2} y={y - d / 2} width={d} height={d} />
+    </g>
+  );
+};
+
+/** The number plate beside a song: three short strokes, never a digit. `missing` = grey and struck through. */
+export const Plate: React.FC<{ x: number; y: number; w: number; op?: number; missing?: boolean }> = ({
+  x,
+  y,
+  w,
+  op = 1,
+  missing = false,
+}) => {
+  if (op <= 0.01) return null;
+  const h = w * 0.36;
+  return (
+    <g opacity={op}>
+      <rect
+        x={x - w / 2}
+        y={y - h / 2}
+        width={w}
+        height={h}
+        rx={h * 0.25}
+        fill={missing ? "#c9c4ba" : PAPER}
+        stroke={missing ? "#77726a" : "#5a4020"}
+        strokeWidth={w * 0.035}
+      />
+      {[-1, 0, 1].map((i) => (
+        <line
+          key={i}
+          x1={x + i * w * 0.24 - w * 0.07}
+          x2={x + i * w * 0.24 + w * 0.07}
+          y1={y}
+          y2={y}
+          stroke={missing ? "#77726a" : INK}
+          strokeWidth={h * 0.2}
+          strokeLinecap="round"
+        />
+      ))}
+      {missing ? (
+        <line x1={x - w * 0.55} y1={y + h * 0.62} x2={x + w * 0.55} y2={y - h * 0.62} stroke="#4a453e" strokeWidth={w * 0.05} strokeLinecap="round" />
+      ) : null}
+    </g>
+  );
+};
+
+export const Ring: React.FC<{ x: number; y: number; r: number; op: number }> = ({ x, y, r, op }) =>
+  op <= 0.01 ? null : (
+    <g opacity={op}>
+      <circle cx={x} cy={y} r={r} fill="none" stroke="#fff8e4" strokeWidth={r * 0.2} />
+      <circle cx={x} cy={y} r={r + r * 0.12} fill="none" stroke="#1f6b32" strokeWidth={r * 0.1} />
+    </g>
+  );
+
+/** A listener in a small round portrait. */
+export const Portrait: React.FC<{ n: number; x: number; y: number; r: number; op: number; id: string }> = ({
+  n,
+  x,
+  y,
+  r,
+  op,
+  id,
+}) => {
+  const src = useMedia();
+  if (op <= 0.01) return null;
+  const w = r * 2.35;
+  return (
+    <g opacity={op}>
+      <clipPath id={id}>
+        <circle cx={x} cy={y} r={r} />
+      </clipPath>
+      <circle cx={x} cy={y} r={r} fill={PAPER} />
+      <g clipPath={`url(#${id})`}>
+        <SvgImg href={src(`lis_${String(n).padStart(2, "0")}.png`)} x={x - w / 2} y={y - w * 0.47} width={w} height={w * 1.1} />
+      </g>
+      <circle cx={x} cy={y} r={r} fill="none" stroke="#6b4a24" strokeWidth={r * 0.1} />
+    </g>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BLUE, Cam, Canvas, Disc, FIVE, GOLD, GRAY, GREEN, INK, Leader, PAPER, Plate, Portrait, RED, Ring, Stage, Tag,
+  camT, ease, mixCam, toScreen, useMedia,
+} from "./kit";
+import {
+  Coin, END, HC, HouseState, HouseView, LEVEL, LEVELS, NINTH, REC_D, RoomContents, SLOT, eightOnly, fill9, roomCx,
+  roomT, screenOf,
+} from "./house";
+import { SvgImg } from "./svgimg";
+
+// ===========================================================================
+// s01 — the record comes down into the light; the year runs again and the stand is left empty
+// ===========================================================================
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const src = useMedia();
+  const fRun = at("run last year");
+  const fWould = at("would the same");
+  const cam: Cam = mixCam({ cx: 960, cy: 540, s: 1.07 }, { cx: 960, cy: 470, s: 1.24 }, ease(frame, 0, durationInFrames - 30));
+
+  const arrive = ease(frame, 2, 88);
+  const sink = ease(frame, fRun + 4, 40);
+  const out = ease(frame, fRun, 46);
+  const recY = frame < fRun ? lerp(-175, 0, arrive) : sink * 52;
+  const recOp = frame < fRun ? fadeIn(frame, 0, 10) : 1 - sink;
+  const patchOp = frame < fRun ? (arrive < 0.999 ? 1 : 0) : clamp(progress(frame, fRun, 8));
+  const newLight = ease(frame, fWould - 4, at("hits") - fWould + 8);
+
+  return (
+    <Stage bg="#171425">
+      <Canvas>
+        <defs>
+          <clipPath id="s01-rec">
+            <circle cx={959.5} cy={389.5} r={53} />
+          </clipPath>
+          <clipPath id="s01-above-tray">
+            <rect x={840} y={-200} width={240} height={635} />
+          </clipPath>
+          <linearGradient id="s01-beam" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#8c7c5a" />
+            <stop offset="0.65" stopColor="#6e6248" />
+            <stop offset="1" stopColor="#54492f" />
+          </linearGradient>
+          <radialGradient id="s01-feather">
+            <stop offset="0.68" stopColor="#fff" />
+            <stop offset="1" stopColor="#000" />
+          </radialGradient>
+          <mask id="s01-soft" maskUnits="userSpaceOnUse" x={840} y={250} width={240} height={240}>
+            <circle cx={960} cy={388} r={82} fill="url(#s01-feather)" />
+          </mask>
+        </defs>
+        <g transform={camT(cam)}>
+          <SvgImg href={src("stand.jpg")} x={0} y={0} width={1920} height={1080} />
+          {patchOp > 0.01 ? (
+            <g clipPath="url(#s01-above-tray)" opacity={patchOp}>
+              <g mask="url(#s01-soft)">
+                <SvgImg href={src("stand.jpg")} x={0} y={125} width={1920} height={1080} />
+              </g>
+            </g>
+          ) : null}
+          {recOp > 0.01 ? (
+            <g transform={`translate(0 ${recY})`} opacity={recOp}>
+              <g clipPath="url(#s01-rec)">
+                <SvgImg href={src("stand.jpg")} x={0} y={0} width={1920} height={1080} />
+              </g>
+            </g>
+          ) : null}
+          {/* the old light goes out: the room dims a little and the beam dims with it */}
+          <g opacity={out} style={{ mixBlendMode: "multiply" }}>
+            <rect x={0} y={0} width={1920} height={1080} fill="#a7a3bd" />
+            <path d="M905 -60 L1015 -60 L1150 600 L770 600 Z" fill="#2c2e52" style={{ filter: "blur(38px)" }} />
+            <ellipse cx={960} cy={590} rx={190} ry={56} fill="#4a4058" style={{ filter: "blur(24px)" }} />
+          </g>
+          <g opacity={newLight} style={{ mixBlendMode: "screen" }}>
+            <path d="M953 -60 L967 -60 L1000 598 L920 598 Z" fill="url(#s01-beam)" style={{ filter: "blur(15px)" }} />
+            <ellipse cx={960} cy={598} rx={90} ry={22} fill="#80704c" style={{ filter: "blur(14px)" }} />
+          </g>
+        </g>
+      </Canvas>
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+// s02 — forty-eight records come to the pegs; listeners arrive at both sides
+// ===========================================================================
+const WALL_CAM: Cam = { cx: 960, cy: 540, s: 1.08 };
+const peg = (c: number, r: number): [number, number] => [535 + 121.1 * c, 175 + 121.6 * r];
+// (c + 3r) mod 8 gives each of the eight labels once in every row, so six of each
+const wallLabel = (c: number, r: number) => (c + 3 * r) % 8;
+const ARRIVE_ORDER = Array.from({ length: 48 }, (_, i) => (i * 29 + 5) % 48); // 29 is coprime with 48
+const ARRIVE_RANK = ARRIVE_ORDER.reduce<number[]>((a, cell, rank) => ((a[cell] = rank), a), []);
+const recStart = (cell: number) => 14 + ARRIVE_RANK[cell] * 5;
+const GREEN_CELL = { c: 2, r: 5 };
+
+// [listener, screen x, top y, width, group]
+const CROWD: [number, number, number, number, number][] = [
+  [1, 40, 468, 185, 0], [2, 232, 490, 185, 2], [3, 62, 672, 188, 1], [4, 248, 688, 176, 3], [6, 24, 884, 196, 4], [7, 232, 890, 182, 0],
+  [8, 1505, 486, 185, 1], [9, 1700, 468, 180, 3], [10, 1494, 690, 188, 0], [11, 1696, 672, 182, 2], [12, 1590, 884, 196, 4],
+];
+
+const WallPicture: React.FC<{ recOp: (cell: number) => number; recDy?: (cell: number) => number; groups: number[]; counted?: boolean }> = ({
+  recOp,
+  recDy,
+  groups,
+  counted,
+}) => {
+  const src = useMedia();
+  return (
+    <>
+      <Canvas>
+        <g transform={camT(WALL_CAM)}>
+          <SvgImg href={src("wall.jpg")} x={0} y={0} width={1920} height={1080} />
+          {Array.from({ length: 48 }, (_, cell) => {
+            const c = cell % 8;
+            const r = Math.floor(cell / 8);
+            const [x, y] = peg(c, r);
+            return (
+              <Disc
+                key={cell}
+                file={`rec_${wallLabel(c, r) + 1}.png`}
+                x={x}
+                y={y + (recDy?.(cell) ?? 0)}
+                d={108}
+                op={recOp(cell)}
+                counted={counted ? "songs" : undefined}
+              />
+            );
+          })}
+        </g>
+      </Canvas>
+      {CROWD.map(([n, x, y, w, g]) => {
+        const op = groups[g];
+        if (op <= 0.01) return null;
+        const mask = "linear-gradient(to bottom, #000 0%, #000 78%, transparent 99%)";
+        return (
+          <Img
+            key={n}
+            data-background="true"
+            src={src(`lis_${String(n).padStart(2, "0")}.png`)}
+            style={{
+              position: "absolute",
+              left: x,
+              top: y + (1 - op) * 26,
+              width: w,
+              opacity: op,
+              WebkitMaskImage: mask,
+              maskImage: mask,
+              filter: "drop-shadow(0 5px 7px rgba(60,40,10,0.3))",
+            }}
+          />
+        );
+      })}
+    </>
+  );
+};
+
+const downloadPos = (t: number): [number, number] => {
+  const [x0, y0] = peg(GREEN_CELL.c, GREEN_CELL.r);
+  const p0 = [x0, y0], p1 = [x0 - 20, 960], p2 = [470, 940];
+  const q = (i: number) => (1 - t) * (1 - t) * p0[i] + 2 * (1 - t) * t * p1[i] + t * t * p2[i];
+  return [q(0), q(1)];
+};
+
+const Note: React.FC<{ x: number; y: number; op: number }> = ({ x, y, op }) =>
+  op <= 0.01 ? null : (
+    <g transform={`translate(${x} ${y})`} opacity={op}>
+      <ellipse cx={0} cy={0} rx={15} ry={11} fill={INK} stroke={PAPER} strokeWidth={4} />
+      <path d="M13 -2 L13 -48 Q34 -38 30 -18" fill="none" stroke={INK} strokeWidth={6} strokeLinecap="round" />
+    </g>
+  );
+
+const star = (cx: number, cy: number, R: number) =>
+  Array.from({ length: 10 }, (_, i) => {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 ? R * 0.45 : R;
+    return `${i ? "L" : "M"}${cx + r * Math.cos(a)} ${cy + r * Math.sin(a)}`;
+  }).join(" ") + "Z";
+
+const DownloadCopy: React.FC<{ t: number }> = ({ t }) => {
+  if (t <= 0) return null;
+  const [x, y] = downloadPos(t);
+  return (
+    <Canvas>
+      <g transform={camT(WALL_CAM)}>
+        <Disc file={FIVE[GREEN]} x={x} y={y} d={108} />
+      </g>
+    </Canvas>
+  );
+};
+
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const fOpen = at("opened a website");
+  const fLab = at("Music Lab");
+  const fRounds = at("Over two rounds");
+  const fPart = at("took part");
+  const fTeen = at("teenagers");
+  const fPlay = at("play a song");
+  const fRate = at("rate it");
+  const fDown = at("download it");
+
+  const recOp = (cell: number) => progress(frame, recStart(cell), 10);
+  const recDy = (cell: number) => -46 * (1 - easeOutCubic(progress(frame, recStart(cell), 12)));
+  const count = Array.from({ length: 48 }, (_, i) => i).filter((i) => recOp(i) >= 0.5).length;
+
+  const groups = [fRounds + 6, fRounds + 45, fPart, fTeen, fTeen + 34].map((s) => ease(frame, s, 16));
+  const leave = fadeOut(frame, fPlay - 18, 12);
+  const [gx, gy] = peg(GREEN_CELL.c, GREEN_CELL.r);
+  const playOp = fadeIn(frame, fPlay, 8);
+  const noteT = progress(frame, fPlay, 36);
+
+  return (
+    <Stage>
+      <WallPicture recOp={recOp} recDy={recDy} groups={groups} counted />
+      <Canvas>
+        <g transform={camT(WALL_CAM)}>
+          <Ring x={gx} y={gy} r={57} op={playOp * fadeOut(frame, fDown - 4, 10)} />
+          {[0, 1, 2].map((i) => {
+            const t = clamp(noteT * 1.6 - i * 0.3);
+            return <Note key={i} x={gx - 70 - i * 34 - t * 30} y={932 - i * 6 - t * 24} op={t > 0 ? Math.sin(Math.PI * clamp(t, 0, 0.92)) : 0} />;
+          })}
+          {[0, 1, 2, 3, 4].map((i) => (
+            <path
+              key={i}
+              d={star(gx - 8 + i * 50, 884, 22)}
+              fill={i < 4 ? "#e0a92c" : PAPER}
+              stroke={INK}
+              strokeWidth={3}
+              opacity={fadeIn(frame, fRate + i * 3, 6) * fadeOut(frame, fDown - 2, 8)}
+            />
+          ))}
+        </g>
+      </Canvas>
+      <DownloadCopy t={ease(frame, fDown, 30)} />
+      <Tag x={232} y={222} lines={["Music Lab"]} op={fadeIn(frame, fLab, 10)} />
+      <Tag
+        x={960}
+        y={914}
+        op={fadeIn(frame, fOpen, 10) * leave}
+        lines={[
+          <>
+            <span data-counter="songs">{count}</span> songs
+          </>,
+        ]}
+      />
+      <Tag
+        x={960}
+        y={988}
+        size={40}
+        op={fadeIn(frame, fRounds + 24, 10) * leave}
+        fixed="study total, spoken as more than fourteen thousand"
+        lines={["14,341 people in two rounds"]}
+      />
+    </Stage>
+  );
+};
+
+/** The last picture of s02, for the dissolve into the house. */
+const WallEnd: React.FC = () => {
+  return (
+    <>
+      <WallPicture recOp={() => 1} groups={[1, 1, 1, 1, 1]} />
+      <DownloadCopy t={1} />
+      <Tag x={232} y={222} lines={["Music Lab"]} />
+    </>
+  );
+};
+
+// ===========================================================================
+// s03 — nine rooms: chance sorts listeners; numbers in eight rooms, none in the ninth
+// ===========================================================================
+const COLUMN_X = 1672;
+const FACE_ORDER = [4, 0, 7, 2, 8, 5, 1, 6, 3];
+const NoNumbers: React.FC<{ op: number }> = ({ op }) => (
+  <>
+    <Leader pts={[[1600, 778], [1482, 778]]} op={op} />
+    <Tag x={COLUMN_X} y={778} lines={["No numbers", "here"]} op={op} />
+  </>
+);
+
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const fChance = at("Chance sorted");
+  const fSome = at("Some saw");
+  const fOthers = at("The others");
+  const fEight = at("eight separate");
+  const fNumber = at("a number beside");
+
+  const st: HouseState = {
+    rec: Array.from({ length: 9 }, (_, i) =>
+      i === NINTH ? ease(frame, fSome + 8, 20) : ease(frame, fOthers + i * 8, 14)
+    ),
+    off: LEVELS,
+    plate: Array.from({ length: 9 }, (_, i) => fadeIn(frame, fNumber + 8 + i * 17, 10)),
+    face: Array.from({ length: 9 }, (_, i) => ease(frame, fChance + 4 + FACE_ORDER.indexOf(i) * 7, 12)),
+    dim: fill9(0),
+    frame9: fadeIn(frame, fSome + 8, 14),
+  };
+  const coinOut = fadeOut(frame, fNumber - 34, 14);
+  const dissolve = ease(frame, 0, 20);
+
+  return (
+    <Stage>
+      {dissolve < 1 ? <WallEnd /> : null}
+      <HouseView st={st} uid="s03" opacity={dissolve} />
+      <Coin turn={ease(frame, fChance, 66) * Math.PI * 6} op={fadeIn(frame, fChance - 10, 10) * coinOut} />
+      <Tag x={COLUMN_X} y={350} lines={["Chance", "decides"]} op={fadeIn(frame, fChance, 10) * coinOut} />
+      <Tag x={COLUMN_X} y={520} lines={["8 worlds"]} fixed="the eight rooms, spoken" op={fadeIn(frame, fEight, 10)} />
+      <NoNumbers op={fadeIn(frame, fSome + 22, 12)} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s04 / s05 — the question: all records level
+// ===========================================================================
+const WAITING: HouseState = {
+  rec: fill9(1),
+  off: LEVELS,
+  plate: eightOnly(1),
+  face: fill9(1),
+  dim: [0, 0, 0, 0, 0, 0, 0, 0, 0.42],
+  frame9: 1,
+  outline: eightOnly(1),
+};
+const CHOICES = ["Every time", "Only partly", "Not at all"];
+const QuestionMarks: React.FC<{ q: number; ops: number[] }> = ({ q, ops }) => (
+  <>
+    <Tag x={900} y={102} size={72} lines={["?"]} op={q} />
+    {CHOICES.map((c, i) => (
+      <Tag key={c} x={COLUMN_X} y={400 + i * 140} lines={[c]} op={ops[i]} />
+    ))}
+  </>
+);
+
+const bump = (f: number, start: number, h: number) => {
+  const p = progress(f, start, 16);
+  return p > 0 && p < 1 ? Math.sin(p * Math.PI) * h : 0;
+};
+
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const fSongs = at("same songs");
+  const fKind = at("same kind");
+  const fWould = at("Would the same");
+  const st: HouseState = {
+    ...WAITING,
+    dim: [0, 0, 0, 0, 0, 0, 0, 0, 0.42 * ease(frame, 8, 24)],
+    hop: Array.from({ length: 9 }, (_, i) => (i === NINTH ? 0 : bump(frame, fSongs - 6 + i * 4, 24))),
+    faceHop: Array.from({ length: 9 }, (_, i) => (i === NINTH ? 0 : bump(frame, fKind - 4 + i * 4, 18))),
+    outline: Array.from({ length: 9 }, (_, i) => (i === NINTH ? 0 : fadeIn(frame, fWould + 6 + i * 8, 8))),
+  };
+  return (
+    <Stage>
+      <HouseView st={st} uid="s04" />
+      <Tag x={COLUMN_X} y={520} lines={["8 worlds"]} fixed="the eight rooms, spoken" op={fadeOut(frame, fWould - 14, 12)} />
+      <NoNumbers op={fadeOut(frame, 6, 12)} />
+      <QuestionMarks q={fadeIn(frame, fWould, 10)} ops={["every time", "only partly", "not at all"].map((p) => fadeIn(frame, at(p), 10))} />
+    </Stage>
+  );
+};
+
+const s05_hold: React.FC = () => (
+  <Stage>
+    <HouseView st={WAITING} uid="s05" />
+    <QuestionMarks q={1} ops={[1, 1, 1]} />
+    <CountdownRing x={1636} y={860} size={84} strokeWidth={8} color={INK} trackColor="rgba(60,40,15,0.2)" />
+  </Stage>
+);
+
+// ===========================================================================
+// s06 — THE SHOT: the ninth room first, then eight worlds pull apart
+// ===========================================================================
+const SameSong: React.FC<{ op: number; second?: number }> = ({ op, second = op }) => {
+  const a = screenOf(0, GREEN, END);
+  const b = screenOf(1, GREEN, END);
+  return (
+    <>
+      <Leader pts={[[320, 100], [a[0], 100], [a[0], a[1] - 46]]} op={op} />
+      <Leader pts={[[580, 100], [b[0], 100], [b[0], b[1] - 46]]} op={second} />
+      <Tag x={450} y={100} lines={["Same song"]} op={op} />
+    </>
+  );
+};
+const SketchRight: React.FC<{ op: number }> = ({ op }) => <Tag x={COLUMN_X} y={236} lines={["A sketch,", "not data"]} op={op} />;
+
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const fMost = at("the songs that");
+  const fBadly = at("rarely did badly");
+  const fLeast = at("the ones they");
+  const fBetween = at("In between");
+  const fSame = at("The same song");
+  const fOther = at("badly in another");
+
+  const off = END.map((room, i) =>
+    room.map((to, k) => {
+      let start: number;
+      let dur: number;
+      if (i === NINTH) {
+        start = fMost + k * 3;
+        dur = 68;
+      } else if (k === GOLD) {
+        start = fBadly + i * 3;
+        dur = 30;
+      } else if (k === GRAY) {
+        start = fLeast + i * 4;
+        dur = 40;
+      } else {
+        start = fBetween + ((i * 5 + k) % 8) * 4;
+        dur = 52;
+      }
+      return lerp(LEVEL, to, ease(frame, start, dur));
+    })
+  );
+  const othersDim = 0.34 * ease(frame, 24, 24) * (1 - ease(frame, fBadly - 6, 18));
+  const st: HouseState = {
+    rec: fill9(1),
+    off,
+    plate: eightOnly(1),
+    face: fill9(1 - ease(frame, 18, 20)),
+    dim: [...Array(8).fill(othersDim), 0.42 * (1 - ease(frame, 8, 22))],
+    frame9: 1,
+    outline: eightOnly(fadeOut(frame, 10, 18)),
+    ringGreen: fadeIn(frame, fSame, 10),
+    ringSecond: fadeIn(frame, fOther, 10),
+  };
+  return (
+    <Stage>
+      <HouseView st={st} uid="s06" />
+      <QuestionMarks q={fadeOut(frame, 4, 10)} ops={[fadeOut(frame, 4, 10), fadeOut(frame, 36, 12), fadeOut(frame, 4, 10)]} />
+      <SketchRight op={fadeIn(frame, 16, 10)} />
+      <NoNumbers op={fadeIn(frame, fMost, 10) * fadeOut(frame, fLeast, 12)} />
+      <SameSong op={fadeIn(frame, fSame + 6, 10)} second={fadeIn(frame, fOther, 10)} />
+    </Stage>
+  );
+};
+
+const HOUSE_END: HouseState = {
+  rec: fill9(1),
+  off: END,
+  plate: eightOnly(1),
+  face: fill9(0),
+  dim: fill9(0),
+  frame9: 1,
+  ringGreen: 1,
+};
+
+// ===========================================================================
+// s07 / s08 — two rooms large
+// ===========================================================================
+type Rect = { x: number; y: number; w: number; h: number };
+const mixRect = (a: Rect, b: Rect, t: number): Rect => ({
+  x: lerp(a.x, b.x, t),
+  y: lerp(a.y, b.y, t),
+  w: lerp(a.w, b.w, t),
+  h: lerp(a.h, b.h, t),
+});
+const cropOf = (room: number): Rect => ({ x: roomCx(room) - 200, y: roomT(room) - 10, w: 401, h: 237 });
+const onHouse = (c: Rect): Rect => {
+  const [x, y] = toScreen(HC, c.x, c.y);
+  return { x, y, w: c.w * HC.s, h: c.h * HC.s };
+};
+const inPanel = (rect: Rect, crop: Rect, wx: number, wy: number): [number, number] => [
+  rect.x + ((wx - crop.x) / crop.w) * rect.w,
+  rect.y + ((wy - crop.y) / crop.h) * rect.h,
+];
+const BIG_L: Rect = { x: 80, y: 300, w: 860, h: 508 };
+const BIG_R: Rect = { x: 980, y: 300, w: 860, h: 508 };
+
+const Panel: React.FC<{ rect: Rect; crop: Rect; op?: number; ninth?: boolean }> = ({ rect, crop, op = 1, ninth }) => {
+  const src = useMedia();
+  if (op <= 0.01) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: rect.x,
+        top: rect.y,
+        width: rect.w,
+        height: rect.h,
+        opacity: op,
+        borderRadius: 14,
+        overflow: "hidden",
+        boxShadow: "0 14px 34px rgba(60,40,15,0.34)",
+      }}
+    >
+      <svg width={rect.w} height={rect.h} viewBox={`${crop.x} ${crop.y} ${crop.w} ${crop.h}`} preserveAspectRatio="none">
+        <SvgImg href={src("house.jpg")} x={0} y={0} width={1920} height={1080} />
+        {ninth ? (
+          <g>
+            <rect x={1180} y={789} width={373} height={209} fill="none" stroke="#fff6dc" strokeWidth={9} />
+            <rect x={1186} y={795} width={361} height={197} fill="none" stroke="#7a5a2e" strokeWidth={2} />
+          </g>
+        ) : null}
+      </svg>
+    </div>
+  );
+};
+
+/** The pale wall and floor beside the doll's house, very close and soft. */
+const Backdrop: React.FC<{ opacity?: number }> = ({ opacity = 1 }) => {
+  const src = useMedia();
+  if (opacity <= 0.01) return null;
+  return (
+    <svg
+      data-background="true"
+      width={1920}
+      height={1080}
+      viewBox="1668 200 244 860"
+      preserveAspectRatio="none"
+      style={{ position: "absolute", inset: 0, opacity, filter: "blur(5px)", transform: "scale(1.03)" }}
+    >
+      <SvgImg href={src("house.jpg")} x={0} y={0} width={1920} height={1080} />
+    </svg>
+  );
+};
+
+type Item = { x: number; y: number; d: number };
+const Items: React.FC<{ items: Item[]; plates?: number[]; plateAt?: (it: Item) => [number, number, number]; missing?: boolean; op?: number }> = ({
+  items,
+  plates,
+  plateAt,
+  missing,
+  op = 1,
+}) => (
+  <g opacity={op}>
+    {items.map((it, k) => (
+      <Disc key={k} file={FIVE[k]} x={it.x} y={it.y} d={it.d} />
+    ))}
+    {plates && plateAt
+      ? items.map((it, k) => {
+          const [x, y, w] = plateAt(it);
+          return <Plate key={k} x={x} y={y} w={w} op={plates[k]} missing={missing} />;
+        })
+      : null}
+  </g>
+);
+
+const belowPlate = (k: number) => (it: Item): [number, number, number] => [it.x, it.y + 43 * k, 48 * k];
+const rankOf = (offs: number[]) => offs.map((v) => offs.filter((o) => o < v).length);
+
+// room 2 after s07: one far up, one high, three low
+const R2_WIDE = [78, 62, 158, 152, 146];
+const R2_LEAD = [78, 40, 158, 152, 146];
+const R2 = 2;
+const R1 = 1;
+
+const roomItems = (room: number, rect: Rect, offs: number[], slotX: number[]): Item[] => {
+  const crop = cropOf(room);
+  return offs.map((o, k) => {
+    const [x, y] = inPanel(rect, crop, roomCx(room) + slotX[k], roomT(room) + o);
+    return { x, y, d: (REC_D * rect.w) / crop.w };
+  });
+};
+const stepSlots = (offs: number[], t: number) => {
+  const rank = rankOf(offs);
+  return SLOT.map((s, k) => lerp(s, SLOT[rank[k]], t));
+};
+
+const TwoRoomsLabels: React.FC<{ a: number; b: number }> = ({ a, b }) => (
+  <>
+    <Tag x={510} y={232} lines={["No numbers"]} op={a} />
+    <Tag x={1410} y={232} lines={["With numbers"]} op={a} />
+    <Tag x={1410} y={876} lines={["Less even shares"]} op={b} />
+  </>
+);
+const SketchBottom: React.FC<{ op?: number }> = ({ op = 1 }) => <Tag x={960} y={988} lines={["A sketch, not data"]} op={op} />;
+
+const S07Picture: React.FC<{ grow: number; sort: number; widen: number; lead: number; missing: number[]; backdrop: number }> = ({
+  grow,
+  sort,
+  widen,
+  lead,
+  missing,
+  backdrop,
+}) => {
+  const rl = mixRect(onHouse(cropOf(NINTH)), BIG_L, grow);
+  const rr = mixRect(onHouse(cropOf(R2)), BIG_R, grow);
+  const offR = END[R2].map((v, k) => lerp(lerp(v, R2_WIDE[k], widen), R2_LEAD[k], lead));
+  const left = roomItems(NINTH, rl, END[NINTH], stepSlots(END[NINTH], sort));
+  const right = roomItems(R2, rr, offR, stepSlots(END[R2], sort));
+  const kl = rl.w / 401;
+  const kr = rr.w / 401;
+  return (
+    <>
+      <Backdrop opacity={backdrop} />
+      <Panel rect={rl} crop={cropOf(NINTH)} ninth />
+      <Panel rect={rr} crop={cropOf(R2)} />
+      <Canvas>
+        <Items items={left} plates={missing} plateAt={belowPlate(kl)} missing />
+        <Items items={right} plates={[1, 1, 1, 1, 1]} plateAt={belowPlate(kr)} />
+      </Canvas>
+    </>
+  );
+};
+
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const fWith = at("worlds with numbers");
+  const fLess = at("spread less");
+  const fGaps = at("gaps between");
+  const fNobody = at("nobody could");
+  const fEarly = at("early lead");
+  const out = ease(frame, 4, 30);
+  return (
+    <Stage>
+      {out < 1 ? <HouseView st={{ ...HOUSE_END, ringGreen: fadeOut(frame, 0, 10) }} uid="s07" /> : null}
+      <S07Picture
+        backdrop={out}
+        grow={ease(frame, 8, 46)}
+        sort={ease(frame, fLess - 6, 50)}
+        widen={ease(frame, fGaps, 56)}
+        lead={ease(frame, fEarly + 6, 40)}
+        missing={[0, 1, 2, 3, 4].map((i) => fadeIn(frame, fNobody + i * 8, 8))}
+      />
+      {frame < 14 ? (
+        <>
+          <SketchRight op={fadeOut(frame, 0, 10)} />
+          <SameSong op={fadeOut(frame, 0, 8)} />
+        </>
+      ) : null}
+      <SketchBottom op={fadeIn(frame, 14, 10)} />
+      <TwoRoomsLabels a={fadeIn(frame, fWith + 10, 10)} b={fadeIn(frame, fLess, 10)} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s08: the rooms as charts
+const TALL_L: Rect = { x: 70, y: 120, w: 870, h: 820 };
+const TALL_R: Rect = { x: 980, y: 120, w: 870, h: 820 };
+const tallCrop = (room: number): Rect => {
+  const w = (TALL_L.w / TALL_L.h) * 237;
+  return { x: roomCx(room) - 60 - w / 2, y: roomT(room) - 10, w, h: 237 };
+};
+const CHART_Y = [215, 365, 515, 665, 815];
+const WIDE_Y = [215, 370, 580, 715, 850];
+const chartX = (r: Rect) => r.x + r.w / 2 - 165;
+
+type ChartState = { grow: number; list: number; wide: number; ahead: number };
+const chartItems = (room: number, rect: Rect, big: Rect, offs: number[], slotX: number[], s: ChartState, leadsAway: boolean): Item[] => {
+  const rank = rankOf(room === R2 ? R2_LEAD : offs);
+  const start = roomItems(room, mixRect(room === R2 ? BIG_R : BIG_L, big, s.grow), offs, slotX);
+  return start.map((it, k) => {
+    const r = rank[k];
+    let y = lerp(CHART_Y[r], WIDE_Y[r], s.wide);
+    let d = 133 + (r < 2 ? 15 * s.wide : 0);
+    if (leadsAway && r === 0) d += 22 * s.ahead;
+    if (leadsAway && r === 1) y += 56 * s.ahead;
+    return { x: lerp(it.x, chartX(big), s.list), y: lerp(it.y, y, s.list), d: lerp(it.d, d, s.list) };
+  });
+};
+const chartPlate = (room: number, rect: Rect, list: number) => (it: Item): [number, number, number] => {
+  const k = rect.w / cropOf(room).w;
+  return [it.x + lerp(0, 138, list), it.y + lerp(43 * Math.min(k, 2.145), 0, list), 104];
+};
+
+const S08Picture: React.FC<ChartState & { swapOut: number; swapIn: number; rings: number[]; face: number }> = ({
+  swapOut,
+  swapIn,
+  rings,
+  face,
+  ...s
+}) => {
+  const rl = mixRect(BIG_L, TALL_L, s.grow);
+  const rr = mixRect(BIG_R, TALL_R, s.grow);
+  const cl = mixRect(cropOf(R1), tallCrop(R1), s.grow);
+  const cr = mixRect(cropOf(R2), tallCrop(R2), s.grow);
+  const left = chartItems(R1, rl, TALL_L, END[R1], SLOT, s, false);
+  const right = chartItems(R2, rr, TALL_R, R2_LEAD, stepSlots(END[R2], 1), s, true);
+  const oldL: Rect = { ...BIG_L, x: BIG_L.x - 940 * swapOut };
+  const inX = -360 * (1 - swapIn);
+  const top = (items: Item[]) => items.reduce((a, b) => (b.y < a.y ? b : a));
+  const tl = top(left);
+  const tr = top(right);
+  const ninthItems = roomItems(NINTH, oldL, END[NINTH], stepSlots(END[NINTH], 1));
+  return (
+    <>
+      <Backdrop />
+      <Panel rect={oldL} crop={cropOf(NINTH)} ninth op={1 - swapOut} />
+      <Panel rect={{ ...rl, x: rl.x + inX }} crop={cl} op={swapIn} />
+      <Panel rect={rr} crop={cr} />
+      <Canvas>
+        {swapOut < 1 ? <Items items={ninthItems} plates={[1, 1, 1, 1, 1]} plateAt={belowPlate(2.145)} missing op={1 - swapOut} /> : null}
+        <g transform={`translate(${inX} 0)`}>
+          <Items items={left} plates={[1, 1, 1, 1, 1]} plateAt={chartPlate(R1, rl, s.list)} op={swapIn} />
+          <Ring x={tl.x} y={tl.y} r={tl.d / 2 - 6} op={rings[0]} />
+        </g>
+        <Items items={right} plates={[1, 1, 1, 1, 1]} plateAt={chartPlate(R2, rr, s.list)} />
+        <Ring x={tr.x} y={tr.y} r={tr.d / 2 - 6} op={rings[1]} />
+        <Portrait id="s08-like" n={8} x={tr.x - 172} y={tr.y + 18} r={74} op={face} />
+      </Canvas>
+    </>
+  );
+};
+
+const ChartLabels: React.FC<{ a: number; b: number }> = ({ a, b }) => (
+  <>
+    <Tag x={505} y={90} lines={["Listed like a chart"]} op={a} />
+    <Tag x={1415} y={90} lines={["Wider gaps"]} op={b} />
+  </>
+);
+
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const fRound = at("second round");
+  const fListed = at("listed the songs");
+  const fChart = at("chart does");
+  const fWider = at("gaps got wider");
+  const fWhich = at("which songs");
+  const fLike = at("people like");
+  const fAhead = at("got ahead");
+  return (
+    <Stage>
+      <S08Picture
+        swapOut={ease(frame, 4, 24)}
+        swapIn={ease(frame, fRound + 4, 24)}
+        grow={ease(frame, fRound + 26, 30)}
+        list={ease(frame, fListed, 56)}
+        wide={ease(frame, fWider, 40)}
+        ahead={ease(frame, fAhead - 4, 36)}
+        rings={[fadeIn(frame, fWhich, 8), fadeIn(frame, fWhich + 18, 8)]}
+        face={ease(frame, fLike - 6, 14)}
+      />
+      {frame < 14 ? <TwoRoomsLabels a={fadeOut(frame, 0, 10)} b={fadeOut(frame, 0, 10)} /> : null}
+      <SketchBottom />
+      <ChartLabels a={fadeIn(frame, fChart, 10)} b={fadeIn(frame, fWider, 10)} />
+    </Stage>
+  );
+};
+
+const S08End: React.FC = () => (
+  <>
+    <S08Picture swapOut={1} swapIn={1} grow={1} list={1} wide={1} ahead={1} rings={[1, 1]} face={1} />
+    <SketchBottom />
+    <ChartLabels a={1} b={1} />
+  </>
+);
+
+// ===========================================================================
+// s09 — the doll's house stands small in the square of a big city
+// ===========================================================================
+type Spot = [number, number, number];
+const BILLBOARDS: Spot[] = [
+  [205, 580, 90], [495, 500, 95], [628, 800, 110], [857, 410, 80], [1138, 417, 85], [1622, 520, 95], [1343, 228, 70], [1790, 348, 70],
+];
+const BANDS: Spot[] = [[355, 850, 170], [1735, 840, 170], [195, 462, 130], [1790, 480, 120]];
+const STREETS: Spot[] = [
+  [720, 560, 190], [1210, 570, 190], [900, 870, 210], [470, 680, 220], [1470, 690, 220], [960, 380, 200],
+  [560, 340, 220], [1350, 370, 230], [230, 770, 260], [1700, 660, 250], [160, 300, 260], [1680, 280, 260],
+  [1150, 900, 250], [640, 960, 260], [1420, 950, 260], [960, 260, 220],
+];
+const HOUSE_W = 420;
+const HK = HOUSE_W / 1380;
+const HOUSE_X = 960 - 960 * HK;
+const HOUSE_Y = 704 - 1030 * HK;
+const HOUSE_SHAPE = "272,290 962,46 1650,292 1636,322 1590,322 1590,1032 332,1032 332,322 284,322";
+
+const CityPicture: React.FC<{ cam: Cam; dim: number; boards: number[]; bands: number[]; streets: number[]; home: number }> = ({
+  cam,
+  dim,
+  boards,
+  bands,
+  streets,
+  home,
+}) => {
+  const src = useMedia();
+  const spots: [Spot, number][] = [
+    ...BILLBOARDS.map((s, i): [Spot, number] => [s, boards[i]]),
+    ...BANDS.map((s, i): [Spot, number] => [s, bands[i]]),
+    ...STREETS.map((s, i): [Spot, number] => [s, streets[i]]),
+  ];
+  return (
+    <Canvas>
+      <defs>
+        <radialGradient id="city-hole">
+          <stop offset="0.35" stopColor="#000" stopOpacity={1} />
+          <stop offset="1" stopColor="#000" stopOpacity={0} />
+        </radialGradient>
+        <radialGradient id="city-glow">
+          <stop offset="0" stopColor="#ffd98c" stopOpacity={0.55} />
+          <stop offset="1" stopColor="#ffd98c" stopOpacity={0} />
+        </radialGradient>
+        <mask id="city-dark" maskUnits="userSpaceOnUse" x={0} y={0} width={1920} height={1080}>
+          <rect width={1920} height={1080} fill="#fff" />
+          {spots.map(([[x, y, r], o], i) => (o > 0.01 ? <circle key={i} cx={x} cy={y} r={r * 1.25} fill="url(#city-hole)" opacity={o} /> : null))}
+        </mask>
+        <mask id="house-soft" maskUnits="userSpaceOnUse" x={200} y={0} width={1520} height={1080}>
+          <polygon points={HOUSE_SHAPE} fill="#fff" style={{ filter: "blur(5px)" }} />
+        </mask>
+      </defs>
+      <g transform={camT(cam)}>
+        <SvgImg href={src("city.jpg")} x={0} y={0} width={1920} height={1080} />
+        <rect width={1920} height={1080} fill="#474a80" opacity={dim} mask="url(#city-dark)" style={{ mixBlendMode: "multiply" }} />
+        {spots.map(([[x, y, r], o], i) =>
+          o > 0.01 ? (
+            <circle
+              key={i}
+              cx={x}
+              cy={y}
+              r={r}
+              fill="url(#city-glow)"
+              opacity={o * (i < BILLBOARDS.length + BANDS.length ? 0.7 : 0.14)}
+              style={{ mixBlendMode: "screen" }}
+            />
+          ) : null
+        )}
+        <circle cx={960} cy={590} r={300} fill="url(#city-glow)" opacity={home * 0.55} style={{ mixBlendMode: "screen" }} />
+        <ellipse cx={965} cy={706} rx={245} ry={24} fill="rgba(8,6,20,0.62)" style={{ filter: "blur(9px)" }} />
+        <g transform={`translate(${HOUSE_X} ${HOUSE_Y}) scale(${HK})`}>
+          <g mask="url(#house-soft)">
+            <SvgImg href={src("house.jpg")} x={0} y={0} width={1920} height={1080} />
+            <RoomContents st={{ ...HOUSE_END, ringGreen: 0 }} uid="s09" />
+          </g>
+        </g>
+      </g>
+    </Canvas>
+  );
+};
+const CITY_NEAR: Cam = { cx: 960, cy: 580, s: 2.3 };
+const CITY_FAR: Cam = { cx: 960, cy: 545, s: 1.07 };
+const CITY_END: Cam = { cx: 960, cy: 562, s: 1.16 };
+const CityLabels: React.FC<{ a: number; q: number }> = ({ a, q }) => (
+  <>
+    <Tag x={900} y={104} lines={["Popular culture"]} op={a} />
+    {q < 0 ? null : null}
+  </>
+);
+
+const s09: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fAds = at("advertisements");
+  const fFriends = at("friends");
+  const fSongs = at("songs and styles");
+  const fPop = at("popular culture");
+  const fHere = at("here you can watch");
+  const far = mixCam(CITY_NEAR, CITY_FAR, ease(frame, 12, 80));
+  const cam = mixCam(far, CITY_END, ease(frame, fHere, durationInFrames - fHere - 4));
+  const dissolve = ease(frame, 0, 20);
+  const step = (fPop + 34 - fSongs) / STREETS.length;
+  return (
+    <Stage bg="#10142c">
+      {dissolve < 1 ? <S08End /> : null}
+      <div data-background="true" style={{ position: "absolute", inset: 0, opacity: dissolve }}>
+        <CityPicture
+          cam={cam}
+          dim={0.6 * ease(frame, 20, 40)}
+          boards={BILLBOARDS.map((_, i) => ease(frame, fAds - 6 + i * 6, 14))}
+          bands={BANDS.map((_, i) => ease(frame, fFriends - 4 + i * 10, 14))}
+          streets={STREETS.map((_, i) => ease(frame, fSongs + i * step, 16))}
+          home={ease(frame, fHere, 30)}
+        />
+      </div>
+      <CityLabels a={fadeIn(frame, fPop, 10)} q={fadeIn(frame, fHere, 10)} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s10 — the light passes from phone to phone, away and back
+// ===========================================================================
+type Quad = string;
+// screen outlines, traced round the thumbs so that no hand is ever dimmed
+const FRONT: [Quad, number, number, number] = [
+  "1074,214 1096,196 1315,184 1342,196 1366,280 1392,380 1418,492 1404,501 1360,499 1326,509 1317,523 1327,551 1346,573 1380,583 1412,592 1430,603 1438,645 1466,788 1450,803 1222,838 1196,826 1166,696 1112,420 1076,232",
+  1265, 510, 260,
+];
+const LINE: [Quad, number, number, number][] = [
+  FRONT,
+  ["745,356 878,346 898,498 872,496 854,509 857,527 880,540 903,552 914,628 786,636", 828, 490, 130],
+  ["533,413 599,408 612,506 588,507 581,520 594,534 616,540 621,569 556,575", 577, 492, 80],
+  ["401,461 444,459 458,561 413,567", 429, 513, 55],
+  ["308,459 337,457 343,521 313,523", 325, 490, 40],
+  ["243,478 263,477 267,521 247,523", 255, 500, 30],
+  ["189,483 204,482 207,515 192,516", 198, 499, 25],
+  ["156,482 168,482 171,505 159,506", 163, 494, 20],
+  ["129,486 139,486 141,503 131,503", 135, 494, 17],
+  ["101,486 109,486 110,499 103,499", 106, 493, 15],
+];
+const RIGHT: [Quad, number, number, number][] = [
+  ["1434,378 1459,377 1462,431 1438,432", 1448, 405, 40],
+  ["1511,345 1559,342 1562,446 1516,449", 1537, 396, 62],
+  ["1638,320 1727,316 1761,544 1676,549", 1700, 432, 110],
+  ["1794,363 1821,362 1823,417 1798,419", 1809, 390, 34],
+];
+const PhonesPicture: React.FC<{ cam: Cam; lit: number[]; right: number[]; back: number[] }> = ({ cam, lit, right, back }) => {
+  const src = useMedia();
+  const phones = [...LINE.map((p, i) => ({ p, on: lit[i], glow: back[i] })), ...RIGHT.map((p, i) => ({ p, on: right[i], glow: 0 }))];
+  return (
+    <Canvas>
+      <defs>
+        <radialGradient id="phone-glow">
+          <stop offset="0" stopColor="#ffdf9a" stopOpacity={0.75} />
+          <stop offset="0.55" stopColor="#ffd07a" stopOpacity={0.35} />
+          <stop offset="1" stopColor="#ffd07a" stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      <g transform={camT(cam)}>
+        <SvgImg href={src("tap.jpg")} x={0} y={0} width={1920} height={1080} />
+        {phones.map(({ p: [pts, x, y, r], on, glow }, i) => (
+          <g key={i}>
+            {on < 0.99 ? (
+              <polygon points={pts} fill="#3c3a58" opacity={(1 - on) * 0.82} style={{ mixBlendMode: "multiply", filter: "blur(1.5px)" }} />
+            ) : null}
+            {on > 0.01 ? (
+              <ellipse cx={x} cy={y} rx={r * 1.15} ry={r * 1.5} fill="url(#phone-glow)" opacity={on * 0.42} style={{ mixBlendMode: "screen" }} />
+            ) : null}
+            {glow > 0.01 ? (
+              <ellipse cx={x} cy={y} rx={Math.max(46, r * 1.5)} ry={Math.max(60, r * 1.8)} fill="url(#phone-glow)" opacity={glow} style={{ mixBlendMode: "screen" }} />
+            ) : null}
+          </g>
+        ))}
+      </g>
+    </Canvas>
+  );
+};
+
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const fNum = at("number beside");
+  const fWatch = at("If you watch", { end: true });
+  const fCame = at("how much came");
+  const cam = mixCam({ cx: 1230, cy: 515, s: 1.45 }, { cx: 960, cy: 540, s: 1.07 }, ease(frame, 14, 120));
+  const dissolve = ease(frame, 0, 20);
+  const lit = LINE.map((_, i) => (i === 0 ? ease(frame, fWatch - 8, 18) : ease(frame, fWatch + 24 + (i - 1) * 8, 12)));
+  const back = LINE.map((_, i) => {
+    const start = fCame - 6 + (LINE.length - 1 - i) * 7;
+    const p = progress(frame, start, 20);
+    return i === 0 ? ease(frame, start, 16) * 0.7 : p > 0 && p < 1 ? Math.sin(p * Math.PI) : 0;
+  });
+  return (
+    <Stage bg="#14121f">
+      {dissolve < 1 ? (
+        <>
+          <CityPicture cam={CITY_END} dim={0.6}boards={BILLBOARDS.map(() => 1)} bands={BANDS.map(() => 1)} streets={STREETS.map(() => 1)} home={1} />
+          <CityLabels a={fadeOut(frame, 0, 10)} q={fadeOut(frame, 0, 10)} />
+        </>
+      ) : null}
+      <div data-background="true" style={{ position: "absolute", inset: 0, opacity: dissolve }}>
+        <PhonesPicture cam={cam} lit={lit} right={RIGHT.map((_, i) => ease(frame, fNum + 14 + i * 16, 14))} back={back} />
+      </div>
+    </Stage>
+  );
+};
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

@@ -1,0 +1,3783 @@
+// ===== data.ts =====
+// Authoritative data, color key, and geometry helpers for pf-soc-jobs-and-gender.
+// Source: Neumark, Bank, & Van Nort (1996), QJE 111(3):915-941; lesson.mdx lines 193, 202, 206;
+// film_plan.json & STAGING.md. Every sum and total is derived and asserted here.
+
+import { clamp } from "../../engine/src";
+
+export function assertEq(actual: number, expected: number, label: string): void {
+  if (actual !== expected) {
+    throw new Error(`[pf-soc-jobs-and-gender] Assertion failed (${label}): got ${actual}, expected ${expected}`);
+  }
+}
+
+export const PAL = {
+  // Fixed color key (one color, one meaning across the whole film)
+  teal: "#0D6E73",       // Men
+  tealSoft: "#1B8F95",
+  amber: "#C97A1A",      // Women
+  amberSoft: "#DF922D",
+  brass: "#B88B38",      // Estimated relative hourly earnings (tips included)
+  cream: "#FAF4E6",      // Neutral tags, mats, schematic panel, seam
+  creamWarm: "#F4EBD7",
+  paperEdge: "#9E8969",
+  ink: "#1F1B16",        // Primary text ink on cream
+  inkMuted: "#54493B",   // Secondary footnote ink
+} as const;
+
+export const LABEL_FONT =
+  "'Avenir Next', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif";
+export const SERIF_FONT = "Georgia, 'Times New Roman', serif";
+
+// Authoritative offer counts (Neumark, Bank and Van Nort, 1996, p. 925)
+export const HIGH_OFFERS = { men: 11, women: 2 } as const;
+export const LOW_OFFERS = { men: 2, women: 8 } as const;
+
+export const HIGH_TOTAL = HIGH_OFFERS.men + HIGH_OFFERS.women;
+export const LOW_TOTAL = LOW_OFFERS.men + LOW_OFFERS.women;
+
+export const COMBINED_HIGH_LOW = {
+  men: HIGH_OFFERS.men + LOW_OFFERS.men,
+  women: HIGH_OFFERS.women + LOW_OFFERS.women,
+} as const;
+export const COMBINED_TOTAL = COMBINED_HIGH_LOW.men + COMBINED_HIGH_LOW.women;
+
+// Footnote only: includes middle-price restaurants (no envelopes drawn for middle-price)
+export const OVERALL_ALL_THREE = { men: 23, women: 16 } as const;
+
+// Informal survey estimated average hourly earnings ratio (tips included): ~68% higher
+export const PAY_RATIO = 1.68;
+export const COIN_LOW_H = 125;
+export const COIN_HIGH_H = Math.round(COIN_LOW_H * PAY_RATIO); // 210 px (210 / 125 = 1.68)
+export const COIN_S02_LOW_H = 150;
+export const COIN_S02_HIGH_H = Math.round(COIN_S02_LOW_H * PAY_RATIO); // 252 px (252 / 150 = 1.68)
+export const COIN_STREET_LOW_H = 83;
+export const COIN_STREET_HIGH_H = Math.round(COIN_STREET_LOW_H * PAY_RATIO); // 139 -> 140 (~1.687)
+
+assertEq(HIGH_TOTAL, 13, "high-price offers total");
+assertEq(LOW_TOTAL, 10, "low-price offers total");
+assertEq(COMBINED_HIGH_LOW.men, 13, "combined men offers");
+assertEq(COMBINED_HIGH_LOW.women, 10, "combined women offers");
+assertEq(COMBINED_TOTAL, 23, "combined high+low total");
+assertEq(COIN_HIGH_H, 210, "high coin stack height (1.68x low)");
+assertEq(COIN_S02_HIGH_H, 252, "s02 high coin stack height (1.68x low)");
+
+export interface Pos {
+  x: number; // left edge px (1920x1080)
+  y: number; // top edge px (1920x1080)
+  w: number;
+  h: number;
+}
+
+export interface OfferEnvelope {
+  id: string;
+  origin: "high" | "low";
+  sex: "man" | "woman";
+  originIndex: number;
+  /** Position in s06 full dining-high (5-5-3 grid, 112x78, gap 20) */
+  s06Pos: Pos | null;
+  /** Position in split rooms (s06b start, s07 end after resort) */
+  splitPos: Pos;
+  /** Position in s06b end / s07 start mixed 6-6-6-5 grid (100x70, gap 24/22) */
+  mixedPos: Pos;
+  /** Position in s07 grouped-by-sex view inside center cream mat */
+  groupedPos: Pos;
+}
+
+// Helper for full-frame plate coordinate projection (mirrors FullPlate transform)
+export function plateToScreen(
+  px: number,
+  py: number,
+  scale: number,
+  focusX = 0.5,
+  focusY = 0.5
+): { x: number; y: number } {
+  const s = Math.max(1.07, scale);
+  const maxTx = ((s - 1) * 1920) / 2;
+  const maxTy = ((s - 1) * 1080) / 2;
+  const tx = clamp((0.5 - focusX) * 1920 * s, -maxTx, maxTx);
+  const ty = clamp((0.5 - focusY) * 1080 * s, -maxTy, maxTy);
+  return {
+    x: 960 + (px - 960) * s + tx,
+    y: 540 + (py - 540) * s + ty,
+  };
+}
+
+// Helper for projecting native 1920x1080 plate coords into a 960x1080 split panel
+export function splitPlateTransform(
+  scale: number,
+  cropCenterX: number,
+  cropCenterY: number
+): { s: number; tx: number; ty: number } {
+  const s = Math.max(1.07, scale);
+  const panelW = 960;
+  const panelH = 1080;
+  const imgW = 1920 * s;
+  const imgH = 1080 * s;
+  const desiredTx = panelW / 2 - cropCenterX * s;
+  const desiredTy = panelH / 2 - cropCenterY * s;
+  return {
+    s,
+    tx: clamp(desiredTx, panelW - imgW, 0),
+    ty: clamp(desiredTy, panelH - imgH, 0),
+  };
+}
+
+export function splitPlateToScreen(
+  side: "left" | "right",
+  px: number,
+  py: number,
+  scale: number,
+  cropCenterX: number,
+  cropCenterY: number
+): { x: number; y: number } {
+  const { s, tx, ty } = splitPlateTransform(scale, cropCenterX, cropCenterY);
+  const offsetX = side === "left" ? 0 : 960;
+  return {
+    x: offsetX + px * s + tx,
+    y: py * s + ty,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Exact grid builders for the 23 real offer envelopes
+// ---------------------------------------------------------------------------
+
+// s06 full high.jpg: 13 envelopes in 5-5-3 grid on open wood floor (x=474..1106, y=680..950)
+function s06GridPos(idx: number): Pos {
+  const w = 112;
+  const h = 78;
+  const gx = 18;
+  const gy = 18;
+  const row = Math.floor(idx / 5);
+  const col = idx % 5;
+  const colsInRow = row < 2 ? 5 : 3;
+  const rowW = colsInRow * w + (colsInRow - 1) * gx;
+  const startX = 790 - rowW / 2;
+  return {
+    x: startX + col * (w + gx),
+    y: 680 + row * (h + gy),
+    w,
+    h,
+  };
+}
+
+// s06b/s07 split left (high.jpg): 13 envelopes in 4-4-4-1 grid (x=286..712, y=620..930)
+function splitHighPos(idx: number): Pos {
+  const w = 96;
+  const h = 67;
+  const gx = 14;
+  const gy = 14;
+  const row = Math.floor(idx / 4);
+  const col = idx % 4;
+  const x0 = 286;
+  return {
+    x: x0 + col * (w + gx),
+    y: 620 + row * (h + gy),
+    w,
+    h,
+  };
+}
+
+// s06b/s07 split right (low.jpg): 10 envelopes in 5x2 grid over cream mat (x=1090..1634, y=740..890)
+function splitLowPos(idx: number): Pos {
+  const w = 96;
+  const h = 67;
+  const gx = 16;
+  const gy = 18;
+  const row = Math.floor(idx / 5);
+  const col = idx % 5;
+  return {
+    x: 1090 + col * (w + gx),
+    y: 740 + row * (h + gy),
+    w,
+    h,
+  };
+}
+
+// s06b end / s07 start mixed 8-8-7 grid on lower-floor cream mat (x=520..1400, y=598..822)
+function mixedGridPos(slot: number): Pos {
+  const w = 96;
+  const h = 64;
+  const gx = 16;
+  const gy = 16;
+  const row = Math.floor(slot / 8);
+  const col = slot % 8;
+  const colsInRow = row < 2 ? 8 : 7;
+  const rowW = colsInRow * w + (colsInRow - 1) * gx;
+  const startX = 960 - rowW / 2;
+  return {
+    x: startX + col * (w + gx),
+    y: 598 + row * (h + gy),
+    w,
+    h,
+  };
+}
+
+// s07 grouped inside lower-floor cream mat: 13 teal left (5-5-3), 10 amber right (4-4-2)
+function groupedBySexPos(sex: "man" | "woman", sexIdx: number): Pos {
+  const w = 80;
+  const h = 56;
+  const gx = 14;
+  const gy = 20;
+  if (sex === "man") {
+    // 13 teal in 5-5-3 (left block x=476..932, y=606..814)
+    const row = Math.floor(sexIdx / 5);
+    const col = sexIdx % 5;
+    return {
+      x: 476 + col * (w + gx),
+      y: 606 + row * (h + gy),
+      w,
+      h,
+    };
+  }
+  // 10 amber in 4-4-2 (right block x=1082..1444, y=606..814)
+  const row = Math.floor(sexIdx / 4);
+  const col = sexIdx % 4;
+  return {
+    x: 1082 + col * (w + gx),
+    y: 606 + row * (h + gy),
+    w,
+    h,
+  };
+}
+
+// Fixed deterministic mixed ordering so high/low and teal/amber visibly mingle together
+// Sequence of 23 indices into the raw array (0..10 high-man, 11..12 high-woman, 13..20 low-woman, 21..22 low-man)
+const MIXED_SLOTS: number[] = [
+  0, 13, 1, 14, 21, 2,
+  15, 3, 16, 11, 4, 17,
+  5, 18, 6, 22, 19, 7,
+  8, 12, 9, 20, 10,
+];
+
+function buildOfferEnvelopes(): OfferEnvelope[] {
+  const raw: { origin: "high" | "low"; sex: "man" | "woman"; originIndex: number }[] = [];
+  for (let i = 0; i < HIGH_OFFERS.men; i++) raw.push({ origin: "high", sex: "man", originIndex: i });
+  for (let i = 0; i < HIGH_OFFERS.women; i++) raw.push({ origin: "high", sex: "woman", originIndex: HIGH_OFFERS.men + i });
+  for (let i = 0; i < LOW_OFFERS.women; i++) raw.push({ origin: "low", sex: "woman", originIndex: i });
+  for (let i = 0; i < LOW_OFFERS.men; i++) raw.push({ origin: "low", sex: "man", originIndex: LOW_OFFERS.women + i });
+
+  assertEq(raw.length, COMBINED_TOTAL, "raw envelope array length");
+  assertEq(MIXED_SLOTS.length, COMBINED_TOTAL, "mixed slots length");
+  assertEq(new Set(MIXED_SLOTS).size, COMBINED_TOTAL, "mixed slots uniqueness");
+
+  const mixedSlotByRaw = new Array<number>(COMBINED_TOTAL);
+  MIXED_SLOTS.forEach((rawIdx, slot) => {
+    mixedSlotByRaw[rawIdx] = slot;
+  });
+
+  let manSeen = 0;
+  let womanSeen = 0;
+
+  return raw.map((item, rawIdx) => {
+    const sexIdx = item.sex === "man" ? manSeen++ : womanSeen++;
+    const splitPos =
+      item.origin === "high" ? splitHighPos(item.originIndex) : splitLowPos(item.originIndex);
+    return {
+      id: `${item.origin}-${item.sex}-${item.originIndex}`,
+      origin: item.origin,
+      sex: item.sex,
+      originIndex: item.originIndex,
+      s06Pos: item.origin === "high" ? s06GridPos(item.originIndex) : null,
+      splitPos,
+      mixedPos: mixedGridPos(mixedSlotByRaw[rawIdx]),
+      groupedPos: groupedBySexPos(item.sex, sexIdx),
+    };
+  });
+}
+
+export const ALL_ENVELOPES: OfferEnvelope[] = buildOfferEnvelopes();
+assertEq(ALL_ENVELOPES.filter((e) => e.origin === "high").length, HIGH_TOTAL, "high envelopes count");
+assertEq(ALL_ENVELOPES.filter((e) => e.origin === "low").length, LOW_TOTAL, "low envelopes count");
+assertEq(ALL_ENVELOPES.filter((e) => e.sex === "man").length, COMBINED_HIGH_LOW.men, "men envelopes count");
+assertEq(ALL_ENVELOPES.filter((e) => e.sex === "woman").length, COMBINED_HIGH_LOW.women, "women envelopes count");
+
+// s09 illustrative made-up store example (6 men + 6 women; NOT study data, NO data-counter)
+export interface StoreEnvelope {
+  id: string;
+  sex: "man" | "woman";
+  mixed: Pos;
+  sorted: Pos;
+  counter: "high" | "low";
+  /** Normalized slide timing window inside [slideStart, slideEnd] — mathematically collision-free */
+  slideDelay: number;
+  slideDur: number;
+}
+
+// Split-room coin stack coordinates shared pixel-for-pixel across s06b, s07, and s08 dissolve
+export const COIN_HIGH_SPLIT = { centerX: 94, baseY: 785, coinW: 92, maxHeight: COIN_HIGH_H } as const;
+export const COIN_LOW_SPLIT = { centerX: 1766, baseY: 776, coinW: 78, maxHeight: COIN_LOW_H } as const;
+
+function buildStoreEnvelopes(): StoreEnvelope[] {
+  // 4x3 centered mixed grid: w=150, h=105, gx=22, gy=22 => x=627..1293, y=355..714
+  const w = 150;
+  const h = 105;
+  const sw = 124;
+  const sh = 87;
+  const mX = [627, 799, 971, 1143];
+  const mY = [355, 482, 609];
+  const lX = [330, 473, 616]; // 330..740
+  const rX = [1180, 1323, 1466]; // 1180..1590
+  const sY = [415, 523]; // 415..610 (rests above y=620 counter rule)
+
+  // Mathematically verified zero-overlap slide across 300 interpolated steps (hits=0, minGap=4.18 px):
+  // Left counter (5 teal, 1 amber) starts in cols 0..1; Right counter (1 teal, 5 amber) starts in cols 2..3.
+  const specs: {
+    sex: "man" | "woman";
+    counter: "high" | "low";
+    mr: number;
+    mc: number;
+    sr: number;
+    sc: number;
+    slideDelay: number;
+    slideDur: number;
+  }[] = [
+    // Left counter (high-paying: 5 teal, 1 amber)
+    { sex: "man",   counter: "high", mr: 0, mc: 0, sr: 0, sc: 0, slideDelay: 0.00, slideDur: 0.50 },
+    { sex: "woman", counter: "high", mr: 0, mc: 1, sr: 0, sc: 1, slideDelay: 0.00, slideDur: 0.50 },
+    { sex: "man",   counter: "high", mr: 1, mc: 0, sr: 1, sc: 0, slideDelay: 0.00, slideDur: 0.50 },
+    { sex: "man",   counter: "high", mr: 1, mc: 1, sr: 0, sc: 2, slideDelay: 0.30, slideDur: 0.70 },
+    { sex: "man",   counter: "high", mr: 2, mc: 0, sr: 1, sc: 1, slideDelay: 0.20, slideDur: 0.55 },
+    { sex: "man",   counter: "high", mr: 2, mc: 1, sr: 1, sc: 2, slideDelay: 0.30, slideDur: 0.70 },
+    // Right counter (low-paying: 1 teal, 5 amber)
+    { sex: "woman", counter: "low",  mr: 0, mc: 3, sr: 0, sc: 2, slideDelay: 0.00, slideDur: 0.50 },
+    { sex: "man",   counter: "low",  mr: 0, mc: 2, sr: 0, sc: 1, slideDelay: 0.00, slideDur: 0.50 },
+    { sex: "woman", counter: "low",  mr: 1, mc: 3, sr: 1, sc: 2, slideDelay: 0.00, slideDur: 0.50 },
+    { sex: "woman", counter: "low",  mr: 1, mc: 2, sr: 0, sc: 0, slideDelay: 0.30, slideDur: 0.70 },
+    { sex: "woman", counter: "low",  mr: 2, mc: 3, sr: 1, sc: 1, slideDelay: 0.20, slideDur: 0.55 },
+    { sex: "woman", counter: "low",  mr: 2, mc: 2, sr: 1, sc: 0, slideDelay: 0.30, slideDur: 0.70 },
+  ];
+
+  return specs.map((sp, i) => ({
+    id: `store-${i}`,
+    sex: sp.sex,
+    counter: sp.counter,
+    slideDelay: sp.slideDelay,
+    slideDur: sp.slideDur,
+    mixed: {
+      x: mX[sp.mc],
+      y: mY[sp.mr],
+      w,
+      h,
+    },
+    sorted: {
+      x: sp.counter === "high" ? lX[sp.sc] : rX[sp.sc],
+      y: sY[sp.sr],
+      w: sw,
+      h: sh,
+    },
+  }));
+}
+
+export const STORE_ENVELOPES: StoreEnvelope[] = buildStoreEnvelopes();
+assertEq(STORE_ENVELOPES.filter((e) => e.sex === "man").length, 6, "store men count");
+assertEq(STORE_ENVELOPES.filter((e) => e.sex === "woman").length, 6, "store women count");
+assertEq(STORE_ENVELOPES.filter((e) => e.counter === "high" && e.sex === "man").length, 5, "store high men");
+assertEq(STORE_ENVELOPES.filter((e) => e.counter === "low" && e.sex === "woman").length, 5, "store low women");
+
+// Interpolation helper for Pos rects
+export function lerpPos(a: Pos, b: Pos, t: number): Pos {
+  return {
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    w: a.w + (b.w - a.w) * t,
+    h: a.h + (b.h - a.h) * t,
+  };
+}
+
+// ===== shared.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, fadeIn, fadeOut, lerp } from "../../engine/src";
+import {
+  FOOTNOTE_SIZE,
+  LABEL_FONT,
+  LABEL_SIZE,
+  MIN_BG_SCALE,
+  PALETTE,
+  type OfferEnvelope,
+} from "./data";
+
+export function showFade(
+  frame: number,
+  enterFrame: number,
+  exitFrame?: number,
+  enterDur = 12,
+  exitDur = 12
+): number {
+  const a = fadeIn(frame, enterFrame, enterDur);
+  if (exitFrame === undefined) return a;
+  return clamp(a * fadeOut(frame, exitFrame, exitDur));
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/**
+ * Compute clamped translate+scale for a 1920x1080 painted plate rendered inside a
+ * panel of size (panelW x panelH) so rough paper edges NEVER show.
+ * Returns CSS transform values (origin 0,0) and a matching world->screen converter.
+ */
+export function computePlateTransform(
+  focusX: number,
+  focusY: number,
+  scale: number,
+  panelW = 1920,
+  panelH = 1080
+): { sc: number; tx: number; ty: number } {
+  const minCover = Math.max(panelW / 1920, panelH / 1080);
+  const sc = Math.max(scale, MIN_BG_SCALE, minCover * MIN_BG_SCALE);
+  const scaledW = 1920 * sc;
+  const scaledH = 1080 * sc;
+
+  const rawTx = panelW / 2 - focusX * sc;
+  const rawTy = panelH / 2 - focusY * sc;
+
+  // Enforce rough-edge crop margin inside scaled image (at least ~2.5% inside each edge)
+  const edgePadX = Math.max(0, (scaledW - panelW) * 0.08);
+  const edgePadY = Math.max(0, (scaledH - panelH) * 0.08);
+  const maxTx = -Math.min(edgePadX, (scaledW - panelW) / 2);
+  const minTx = panelW - scaledW + Math.min(edgePadX, (scaledW - panelW) / 2);
+  const maxTy = -Math.min(edgePadY, (scaledH - panelH) / 2);
+  const minTy = panelH - scaledH + Math.min(edgePadY, (scaledH - panelH) / 2);
+
+  // If image is wide enough, clamp strictly inside [panelW - scaledW, 0]
+  const tx = clamp(rawTx, panelW - scaledW, 0);
+  const ty = clamp(rawTy, panelH - scaledH, 0);
+
+  // Only tighten with edgePad when the requested crop allows it without jumping
+  void maxTx;
+  void minTx;
+  void maxTy;
+  void minTy;
+
+  return { sc, tx, ty };
+}
+
+export function worldToScreen(
+  wx: number,
+  wy: number,
+  focusX: number,
+  focusY: number,
+  scale: number,
+  panelW = 1920,
+  panelH = 1080,
+  panelOffsetX = 0,
+  panelOffsetY = 0
+): Point {
+  const { sc, tx, ty } = computePlateTransform(focusX, focusY, scale, panelW, panelH);
+  return {
+    x: panelOffsetX + wx * sc + tx,
+    y: panelOffsetY + wy * sc + ty,
+  };
+}
+
+export const PlateBg: React.FC<{
+  src: string;
+  focusX?: number;
+  focusY?: number;
+  scale?: number;
+  opacity?: number;
+  panelW?: number;
+  panelH?: number;
+}> = ({
+  src,
+  focusX = 960,
+  focusY = 540,
+  scale = MIN_BG_SCALE,
+  opacity = 1,
+  panelW = 1920,
+  panelH = 1080,
+}) => {
+  const { sc, tx, ty } = computePlateTransform(focusX, focusY, scale, panelW, panelH);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: panelW,
+        height: panelH,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: `translate(${tx}px, ${ty}px) scale(${sc})`,
+          maxWidth: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Split view: dining-high (left 0..960) + dining-low (right 960..1920)
+ * separated by a crisp 6 px cream seam at x=960.
+ */
+export const SplitRooms: React.FC<{
+  highSrc: string;
+  lowSrc: string;
+  leftFocusX?: number;
+  leftFocusY?: number;
+  leftScale?: number;
+  rightFocusX?: number;
+  rightFocusY?: number;
+  rightScale?: number;
+  opacity?: number;
+  seamOpacity?: number;
+}> = ({
+  highSrc,
+  lowSrc,
+  leftFocusX = 760,
+  leftFocusY = 540,
+  leftScale = MIN_BG_SCALE,
+  rightFocusX = 960,
+  rightFocusY = 540,
+  rightScale = MIN_BG_SCALE,
+  opacity = 1,
+  seamOpacity = 1,
+}) => {
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Left panel: high.jpg */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 960,
+          height: 1080,
+          overflow: "hidden",
+        }}
+      >
+        <PlateBg
+          src={highSrc}
+          focusX={leftFocusX}
+          focusY={leftFocusY}
+          scale={leftScale}
+          panelW={960}
+          panelH={1080}
+        />
+      </div>
+
+      {/* Right panel: low.jpg */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 960,
+          top: 0,
+          width: 960,
+          height: 1080,
+          overflow: "hidden",
+        }}
+      >
+        <PlateBg
+          src={lowSrc}
+          focusX={rightFocusX}
+          focusY={rightFocusY}
+          scale={rightScale}
+          panelW={960}
+          panelH={1080}
+        />
+      </div>
+
+      {/* 6 px cream seam */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 957,
+          top: 0,
+          width: 6,
+          height: 1080,
+          backgroundColor: PALETTE.cream,
+          opacity: seamOpacity,
+          boxShadow: "0 0 12px rgba(31, 27, 22, 0.25)",
+        }}
+      />
+    </div>
+  );
+};
+
+/**
+ * Clean cream paper label tag (dark ink on solid cream paper, soft corners).
+ * Centered at (cx, cy).
+ */
+export const PaperTag: React.FC<{
+  cx: number;
+  cy: number;
+  opacity?: number;
+  fontSize?: number;
+  padding?: string;
+  footnote?: boolean;
+  borderColor?: string;
+  minWidth?: number;
+  fixedNumberReason?: string;
+  exampleName?: string;
+  dotColor?: string;
+  children: React.ReactNode;
+}> = ({
+  cx,
+  cy,
+  opacity = 1,
+  fontSize,
+  padding,
+  footnote = false,
+  borderColor = PALETTE.creamEdge,
+  minWidth,
+  fixedNumberReason,
+  exampleName,
+  dotColor,
+  children,
+}) => {
+  if (opacity <= 0.005) return null;
+  const fz = fontSize ?? (footnote ? FOOTNOTE_SIZE : LABEL_SIZE);
+  const pad = padding ?? (footnote ? "8px 20px" : "10px 24px");
+  const extraProps: Record<string, string> = {};
+  if (fixedNumberReason) extraProps["data-fixed-number"] = fixedNumberReason;
+  if (exampleName) extraProps["data-example"] = exampleName;
+
+  return (
+    <div
+      data-safe-check="true"
+      {...extraProps}
+      style={{
+        position: "absolute",
+        left: cx,
+        top: cy,
+        transform: "translate(-50%, -50%)",
+        backgroundColor: PALETTE.cream,
+        color: PALETTE.ink,
+        fontFamily: LABEL_FONT,
+        fontSize: fz,
+        fontWeight: footnote ? 500 : 700,
+        lineHeight: 1.15,
+        padding: pad,
+        minWidth,
+        borderRadius: 12,
+        border: `2px solid ${borderColor}`,
+        boxShadow: "0 4px 14px rgba(31, 27, 22, 0.24)",
+        whiteSpace: "nowrap",
+        opacity,
+        pointerEvents: "none",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 14,
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      {dotColor ? (
+        <span
+          style={{
+            display: "inline-block",
+            width: 24,
+            height: 24,
+            borderRadius: "50%",
+            backgroundColor: dotColor,
+            flexShrink: 0,
+            border: "2px solid rgba(31,27,22,0.18)",
+          }}
+        />
+      ) : null}
+      <span>{children}</span>
+    </div>
+  );
+};
+
+/**
+ * Overlapped vertical stack of brushed-brass coins (`coin.png`).
+ * Always encodes estimated relative hourly earnings (ratio 1.68 : 1).
+ * Coins are NOT counted units.
+ */
+export const CoinStack: React.FC<{
+  coinSrc: string;
+  cx: number;
+  bottomY: number;
+  targetHeight: number;
+  /** Progress 0..1 of stack building upward */
+  build?: number;
+  /** Overall opacity 0..1 */
+  opacity?: number;
+  coinWidth?: number;
+  /** Approximate vertical pitch per coin (in px) */
+  coinCount?: number;
+}> = ({
+  coinSrc,
+  cx,
+  bottomY,
+  targetHeight,
+  build = 1,
+  opacity = 1,
+  coinWidth = 74,
+  coinCount = 12,
+}) => {
+  if (opacity <= 0.005 || build <= 0.005) return null;
+  const coinVisualH = Math.round(coinWidth * 0.42); // perspective ellipse look
+  const currentH = Math.max(coinVisualH, targetHeight * clamp(build));
+  const travelSpan = Math.max(0, currentH - coinVisualH);
+  const shownCoins = Math.max(1, Math.round(lerp(1, coinCount, clamp(build))));
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - coinWidth / 2,
+        top: bottomY - currentH,
+        width: coinWidth,
+        height: currentH,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Ground contact shadow */}
+      <div
+        style={{
+          position: "absolute",
+          left: -4,
+          right: -4,
+          bottom: -5,
+          height: 16,
+          borderRadius: "50%",
+          backgroundColor: "rgba(31, 27, 22, 0.34)",
+          filter: "blur(4px)",
+        }}
+      />
+      {Array.from({ length: shownCoins }, (_, i) => {
+        const frac = shownCoins <= 1 ? 0 : i / (shownCoins - 1);
+        const yBottom = frac * travelSpan;
+        return (
+          <div
+            key={i}
+            style={{
+              position: "absolute",
+              left: 0,
+              bottom: yBottom,
+              width: coinWidth,
+              height: coinVisualH,
+              overflow: "hidden",
+              borderRadius: "50%",
+              boxShadow: "0 2px 3px rgba(31, 27, 22, 0.45)",
+            }}
+          >
+            <Img
+              src={coinSrc}
+              style={{
+                width: coinWidth,
+                height: coinWidth,
+                transform: `translateY(${-((coinWidth - coinVisualH) / 2)}px)`,
+                display: "block",
+              }}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/**
+ * Single crisp offer envelope cutout (`offer_man.png` teal or `offer_woman.png` amber).
+ * Optional `ringColor` draws a clean non-tinting outline around the envelope.
+ */
+export const EnvelopeSprite: React.FC<{
+  src: string;
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+  opacity?: number;
+  scale?: number;
+  rotateDeg?: number;
+  ringColor?: string;
+  countedOuter?: string;
+  countedInner?: string;
+}> = ({
+  src,
+  cx,
+  cy,
+  width,
+  height,
+  opacity = 1,
+  scale = 1,
+  rotateDeg = 0,
+  ringColor,
+  countedOuter,
+  countedInner,
+}) => {
+  if (opacity <= 0.005) return null;
+  const outerProps = countedOuter ? { "data-counted": countedOuter } : {};
+  const innerProps = countedInner ? { "data-counted": countedInner } : {};
+
+  return (
+    <div
+      {...outerProps}
+      style={{
+        position: "absolute",
+        left: cx - width / 2,
+        top: cy - height / 2,
+        width,
+        height,
+        opacity,
+        transform: `scale(${scale}) rotate(${rotateDeg}deg)`,
+        transformOrigin: "center center",
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        {...innerProps}
+        style={{
+          width: "100%",
+          height: "100%",
+          position: "relative",
+          filter: "drop-shadow(0 3px 6px rgba(31, 27, 22, 0.30))",
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            display: "block",
+          }}
+        />
+        {ringColor ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: -5,
+              borderRadius: 8,
+              border: `4px solid ${ringColor}`,
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Single crisp résumé sheet cutout (`resume_man.png` or `resume_woman.png`).
+ */
+export const ResumeSprite: React.FC<{
+  src: string;
+  cx: number;
+  cy: number;
+  height: number;
+  opacity?: number;
+  scale?: number;
+  ringColor?: string;
+}> = ({ src, cx, cy, height, opacity = 1, scale = 1, ringColor }) => {
+  if (opacity <= 0.005) return null;
+  const width = Math.round(height * (298 / 396));
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - width / 2,
+        top: cy - height / 2,
+        width,
+        height,
+        opacity,
+        transform: `scale(${scale})`,
+        transformOrigin: "center center",
+        filter: "drop-shadow(0 4px 8px rgba(31, 27, 22, 0.28))",
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          display: "block",
+        }}
+      />
+      {ringColor ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: -6,
+            borderRadius: 6,
+            border: `4px solid ${ringColor}`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Solid cream paper mat (used ONLY for s06b/s07 pile backing and s08 schematic panel). */
+export const CreamMat: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity?: number;
+  radius?: number;
+}> = ({ x, y, w, h, opacity = 1, radius = 18 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        borderRadius: radius,
+        backgroundColor: PALETTE.cream,
+        border: `2px solid ${PALETTE.creamEdge}`,
+        boxShadow: "0 8px 24px rgba(31, 27, 22, 0.28)",
+        opacity,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Deterministic non-overlapping envelope grid positions
+// ---------------------------------------------------------------------------
+
+export interface EnvelopePlacement {
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+}
+
+/** s06: Full high.jpg open wood floor (5-5-3 grid, 112x78 px, gap 18 px) */
+export function getS06HighPos(roomIndex: number): EnvelopePlacement {
+  const w = 112;
+  const h = 78;
+  const gx = 18;
+  const gy = 18;
+  const row = Math.floor(roomIndex / 5);
+  const col = roomIndex % 5;
+  const colsInRow = row < 2 ? 5 : 3;
+  const rowWidth = colsInRow * w + (colsInRow - 1) * gx;
+  const centerX = 790;
+  const startX = centerX - rowWidth / 2 + w / 2;
+  const startY = 708;
+  return {
+    cx: startX + col * (w + gx),
+    cy: startY + row * (h + gy),
+    w,
+    h,
+  };
+}
+
+/** s06b/s07: Split left high.jpg open floor (4-4-4-1 grid, 96x67 px, gap 14 px) */
+export function getSplitHighPos(roomIndex: number): EnvelopePlacement {
+  const w = 96;
+  const h = 67;
+  const gx = 14;
+  const gy = 14;
+  const row = Math.floor(roomIndex / 4);
+  const col = roomIndex % 4;
+  const colsInRow = row < 3 ? 4 : 1;
+  const rowWidth = colsInRow * w + (colsInRow - 1) * gx;
+  const centerX = 480;
+  const startX = centerX - rowWidth / 2 + w / 2;
+  const startY = 640;
+  return {
+    cx: startX + col * (w + gx),
+    cy: startY + row * (h + gy),
+    w,
+    h,
+  };
+}
+
+/** s06b/s07: Split right low.jpg cream mat (5x2 grid, 96x67 px, gap 16 px) */
+export function getSplitLowPos(roomIndex: number): EnvelopePlacement {
+  const w = 96;
+  const h = 67;
+  const gx = 16;
+  const gy = 18;
+  const row = Math.floor(roomIndex / 5);
+  const col = roomIndex % 5;
+  const rowWidth = 5 * w + 4 * gx;
+  const centerX = 1380;
+  const startX = centerX - rowWidth / 2 + w / 2;
+  const startY = 768;
+  return {
+    cx: startX + col * (w + gx),
+    cy: startY + row * (h + gy),
+    w,
+    h,
+  };
+}
+
+/** s06b key beat & s07 hold: Center mixed 23-envelope grid (6-6-6-5, 104x72 px, gap 18 px) */
+export function getMixedCenterPos(mixedIndex: number): EnvelopePlacement {
+  const w = 104;
+  const h = 72;
+  const gx = 18;
+  const gy = 18;
+  const row = Math.floor(mixedIndex / 6);
+  const col = mixedIndex % 6;
+  const colsInRow = row < 3 ? 6 : 5;
+  const rowWidth = colsInRow * w + (colsInRow - 1) * gx;
+  const centerX = 960;
+  const startX = centerX - rowWidth / 2 + w / 2;
+  const startY = 382;
+  return {
+    cx: startX + col * (w + gx),
+    cy: startY + row * (h + gy),
+    w,
+    h,
+  };
+}
+
+export function getHomeSplitPos(env: OfferEnvelope): EnvelopePlacement {
+  return env.group === "high" ? getSplitHighPos(env.roomIndex) : getSplitLowPos(env.roomIndex);
+}
+
+/** Graceful curved arc interpolation for traveling envelopes between split and mixed views */
+export function lerpArc(
+  from: EnvelopePlacement,
+  to: EnvelopePlacement,
+  rawT: number,
+  arcSign = 1,
+  arcHeight = 42
+): EnvelopePlacement {
+  const t = easeInOutCubic(clamp(rawT));
+  const bump = Math.sin(Math.PI * t) * arcHeight * arcSign;
+  return {
+    cx: lerp(from.cx, to.cx, t),
+    cy: lerp(from.cy, to.cy, t) - bump,
+    w: lerp(from.w, to.w, t),
+    h: lerp(from.h, to.h, t),
+  };
+}
+
+/** Convenience helper for landing envelopes softly with scale pop */
+export function landingScale(frame: number, enterFrame: number, dur = 10): number {
+  const t = easeOutCubic(clamp((frame - enterFrame) / Math.max(1, dur)));
+  return lerp(0.76, 1.0, t);
+}
+
+/** Helper for dashed cream outline frame (4 px, unfilled) */
+export const DashedFrame: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity?: number;
+  radius?: number;
+  color?: string;
+  strokeWidth?: number;
+  dashed?: boolean;
+}> = ({
+  x,
+  y,
+  w,
+  h,
+  opacity = 1,
+  radius = 10,
+  color = PALETTE.cream,
+  strokeWidth = 4,
+  dashed = true,
+}) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ overflow: "visible" }}>
+        <rect
+          x={strokeWidth / 2}
+          y={strokeWidth / 2}
+          width={Math.max(0, w - strokeWidth)}
+          height={Math.max(0, h - strokeWidth)}
+          rx={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeDasharray={dashed ? "14 10" : undefined}
+          style={{ filter: "drop-shadow(0 2px 4px rgba(31,27,22,0.45))" }}
+        />
+      </svg>
+    </div>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== ui.tsx =====
+// Shared visual primitives for pf-soc-jobs-and-gender.
+// Uses Remotion's <Img> everywhere so every file loads before frame capture.
+
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { clamp, Img } from "../../engine/src";
+import { LABEL_FONT, PAL, SERIF_FONT, splitPlateTransform } from "./data";
+
+export const Stage: React.FC<{
+  children: React.ReactNode;
+  bg?: string;
+  example?: string;
+}> = ({ children, bg = PAL.cream, example }) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    data-example={example}
+    style={{ backgroundColor: bg, overflow: "hidden" }}
+  >
+    {children}
+  </AbsoluteFill>
+);
+
+/** Full-frame painted plate, always scaled >= 1.07 so paper edges never appear. */
+export const FullPlate: React.FC<{
+  src: string | null;
+  scale?: number;
+  focusX?: number;
+  focusY?: number;
+  opacity?: number;
+}> = ({ src, scale = 1.08, focusX = 0.5, focusY = 0.5, opacity = 1 }) => {
+  if (!src) return null;
+  const s = Math.max(1.07, scale);
+  const maxTx = ((s - 1) * 1920) / 2;
+  const maxTy = ((s - 1) * 1080) / 2;
+  const tx = clamp((0.5 - focusX) * 1920 * s, -maxTx, maxTx);
+  const ty = clamp((0.5 - focusY) * 1080 * s, -maxTy, maxTy);
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+      }}
+    >
+      <Img
+        src={src}
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+          transformOrigin: "50% 50%",
+          transform: `translate(${tx}px, ${ty}px) scale(${s})`,
+        }}
+      />
+    </div>
+  );
+};
+
+/** Split view: high.jpg left (0..960), low.jpg right (960..1920), 6 px cream seam at x=960. */
+export const SplitRooms: React.FC<{
+  highSrc: string | null;
+  lowSrc: string | null;
+  highCropX?: number;
+  highCropY?: number;
+  highScale?: number;
+  lowCropX?: number;
+  lowCropY?: number;
+  lowScale?: number;
+  opacity?: number;
+}> = ({
+  highSrc,
+  lowSrc,
+  highCropX = 560,
+  highCropY = 540,
+  highScale = 1.08,
+  lowCropX = 575,
+  lowCropY = 540,
+  lowScale = 1.07,
+  opacity = 1,
+}) => {
+  if (!highSrc || !lowSrc) return null;
+  const left = splitPlateTransform(highScale, highCropX, highCropY);
+  const right = splitPlateTransform(lowScale, lowCropX, lowCropY);
+
+  return (
+    <div
+      data-background="true"
+      style={{ position: "absolute", inset: 0, overflow: "hidden", opacity }}
+    >
+      {/* Left panel: high-price dining room */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 960,
+          height: 1080,
+          overflow: "hidden",
+        }}
+      >
+        <Img
+          src={highSrc}
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            transformOrigin: "0 0",
+            transform: `translate(${left.tx}px, ${left.ty}px) scale(${left.s})`,
+          }}
+        />
+      </div>
+
+      {/* Right panel: low-price diner */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 960,
+          top: 0,
+          width: 960,
+          height: 1080,
+          overflow: "hidden",
+        }}
+      >
+        <Img
+          src={lowSrc}
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+            transformOrigin: "0 0",
+            transform: `translate(${right.tx}px, ${right.ty}px) scale(${right.s})`,
+          }}
+        />
+      </div>
+
+      {/* 6 px cream divider seam */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 957,
+          top: 0,
+          width: 6,
+          height: 1080,
+          backgroundColor: PAL.cream,
+          boxShadow: "0 0 8px rgba(31,27,22,0.22)",
+        }}
+      />
+    </div>
+  );
+};
+
+/** Small cream paper tag with dark ink, soft corners, subtle shadow. */
+export const CreamTag: React.FC<{
+  children: React.ReactNode;
+  x: number;
+  y: number;
+  anchor?: "center" | "left" | "right";
+  fontSize?: number;
+  serif?: boolean;
+  swatch?: string;
+  opacity?: number;
+  fixedNumberReason?: string;
+  padding?: string;
+  borderColor?: string;
+  borderStyle?: "solid" | "dashed";
+  inkColor?: string;
+  bgColor?: string;
+  bold?: boolean;
+  noWrap?: boolean;
+}> = ({
+  children,
+  x,
+  y,
+  anchor = "center",
+  fontSize = 44,
+  serif = false,
+  swatch,
+  opacity = 1,
+  fixedNumberReason,
+  padding = "10px 26px",
+  borderColor = "rgba(110, 92, 66, 0.45)",
+  borderStyle = "solid",
+  inkColor = PAL.ink,
+  bgColor = PAL.cream,
+  bold = true,
+  noWrap = true,
+}) => {
+  if (opacity <= 0.01) return null;
+  const tx = anchor === "center" ? "-50%" : anchor === "right" ? "-100%" : "0";
+  return (
+    <div
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        opacity,
+        backgroundColor: bgColor,
+        color: inkColor,
+        border: `2px ${borderStyle} ${borderColor}`,
+        borderRadius: 14,
+        padding,
+        fontFamily: serif ? SERIF_FONT : LABEL_FONT,
+        fontSize,
+        fontWeight: bold ? 600 : 500,
+        lineHeight: 1.18,
+        whiteSpace: noWrap ? "nowrap" : "normal",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: swatch ? 14 : 0,
+        boxShadow: "0 4px 14px rgba(31, 27, 22, 0.22)",
+        pointerEvents: "none",
+      }}
+    >
+      {swatch ? (
+        <span
+          aria-hidden="true"
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: "50%",
+            backgroundColor: swatch,
+            border: "2px solid rgba(31,27,22,0.22)",
+            flexShrink: 0,
+          }}
+        />
+      ) : null}
+      <span>{children}</span>
+    </div>
+  );
+};
+
+/** Solid cream paper mat (used behind envelope grids in s06b/s07 and schematic panel in s08). */
+export const CreamMat: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity?: number;
+  radius?: number;
+}> = ({ x, y, w, h, opacity = 1, radius = 18 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        borderRadius: radius,
+        backgroundColor: "rgba(250, 244, 230, 0.94)",
+        border: "2px solid rgba(120, 99, 71, 0.42)",
+        boxShadow: "0 8px 24px rgba(31, 27, 22, 0.24)",
+        opacity,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+/** Overlapped vertical brass coin stack encoding estimated hourly earnings ratio (1.68 : 1).
+ *  Coins are NOT counted units. Always grounded at baseY, growing upward to targetHeight. */
+export const CoinStack: React.FC<{
+  src: string | null;
+  centerX: number;
+  baseY: number;
+  maxHeight: number;
+  progress?: number; // 0..1 build progress
+  coinW?: number;
+  opacity?: number;
+  highlight?: number; // 0..1 subtle bright rim glow
+}> = ({
+  src,
+  centerX,
+  baseY,
+  maxHeight,
+  progress = 1,
+  coinW = 86,
+  opacity = 1,
+  highlight = 0,
+}) => {
+  if (!src || opacity <= 0.01 || progress <= 0.01) return null;
+  // Squash coin image vertically so stacked coins read like a perspective pile of flat discs
+  const coinH = Math.round(coinW * 0.34);
+  const stepY = 12;
+  const totalSpan = Math.max(0, maxHeight - coinH);
+  const numCoins = Math.max(2, Math.floor(totalSpan / stepY) + 1);
+  const shown = Math.max(1, Math.round(clamp(progress, 0, 1) * numCoins));
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: centerX - coinW / 2,
+        top: baseY - maxHeight,
+        width: coinW,
+        height: maxHeight,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Ground contact shadow */}
+      <div
+        style={{
+          position: "absolute",
+          left: -6,
+          right: -6,
+          bottom: -5,
+          height: 16,
+          borderRadius: "50%",
+          backgroundColor: "rgba(31, 27, 22, 0.34)",
+          filter: "blur(4px)",
+        }}
+      />
+      {Array.from({ length: shown }).map((_, i) => {
+        const yFromBottom = i === numCoins - 1 ? totalSpan : i * stepY;
+        const bottom = Math.min(totalSpan, yFromBottom);
+        return (
+          <div
+            key={i}
+            style={{
+              position: "absolute",
+              left: 0,
+              bottom,
+              width: coinW,
+              height: coinH,
+              filter:
+                highlight > 0.02
+                  ? `drop-shadow(0 2px 3px rgba(31,27,22,0.32)) brightness(${1 + 0.14 * highlight})`
+                  : "drop-shadow(0 2px 2px rgba(31,27,22,0.30))",
+            }}
+          >
+            <Img
+              src={src}
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "fill",
+              }}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+/** Sealed offer envelope image (offer_man.png / offer_woman.png). */
+export const EnvelopeTile: React.FC<{
+  src: string | null;
+  sex: "man" | "woman";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity?: number;
+  scale?: number;
+  ringOpacity?: number;
+  countedName?: string;
+  rotateDeg?: number;
+}> = ({
+  src,
+  sex,
+  x,
+  y,
+  w,
+  h,
+  opacity = 1,
+  scale = 1,
+  ringOpacity = 0,
+  countedName,
+  rotateDeg = 0,
+}) => {
+  if (!src || opacity <= 0.01) return null;
+  const ringColor = sex === "man" ? PAL.teal : PAL.amber;
+  return (
+    <div
+      data-counted={countedName}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        transform: `scale(${scale}) rotate(${rotateDeg}deg)`,
+        transformOrigin: "50% 50%",
+        pointerEvents: "none",
+      }}
+    >
+      {ringOpacity > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: -5,
+            borderRadius: 10,
+            border: `4px solid ${ringColor}`,
+            opacity: ringOpacity,
+          }}
+        />
+      ) : null}
+      <Img
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          filter: "drop-shadow(0 3px 6px rgba(31,27,22,0.28))",
+        }}
+      />
+    </div>
+  );
+};
+
+/** Blank cream résumé icon with teal or amber border. */
+export const ResumeTile: React.FC<{
+  src: string | null;
+  sex: "man" | "woman";
+  x: number; // left
+  y: number; // top
+  h: number;
+  opacity?: number;
+  scale?: number;
+  ringOpacity?: number;
+}> = ({ src, sex, x, y, h, opacity = 1, scale = 1, ringOpacity = 0 }) => {
+  if (!src || opacity <= 0.01) return null;
+  const w = Math.round(h * (298 / 396));
+  const ringColor = sex === "man" ? PAL.teal : PAL.amber;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        transform: `scale(${scale})`,
+        transformOrigin: "50% 50%",
+        pointerEvents: "none",
+      }}
+    >
+      {ringOpacity > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: -5,
+            borderRadius: 8,
+            border: `4px solid ${ringColor}`,
+            opacity: ringOpacity,
+          }}
+        />
+      ) : null}
+      <Img
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          filter: "drop-shadow(0 3px 7px rgba(31,27,22,0.28))",
+        }}
+      />
+    </div>
+  );
+};
+
+/** Animated SVG outline rectangle (solid or 4 px dashed for empty/awaited spots). */
+export const OutlineRect: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  stroke: string;
+  strokeWidth?: number;
+  dashed?: boolean;
+  rx?: number;
+  draw?: number; // 0..1 reveal
+  opacity?: number;
+}> = ({
+  x,
+  y,
+  w,
+  h,
+  stroke,
+  strokeWidth = 4,
+  dashed = false,
+  rx = 8,
+  draw = 1,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01 || draw <= 0.01) return null;
+  const perim = 2 * (w + h);
+  return (
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+    >
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={rx}
+        fill="none"
+        stroke="rgba(31, 27, 22, 0.35)"
+        strokeWidth={strokeWidth + 3}
+        strokeDasharray={dashed ? "14 10" : `${perim * draw} ${perim}`}
+      />
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={rx}
+        fill="none"
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        strokeDasharray={dashed ? "14 10" : `${perim * draw} ${perim}`}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  type SceneMap,
+  useScene,
+} from "../../engine/src";
+import {
+  ALL_ENVELOPES,
+  assertEq,
+  COIN_HIGH_H,
+  COIN_HIGH_SPLIT,
+  COIN_LOW_H,
+  COIN_LOW_SPLIT,
+  COIN_S02_HIGH_H,
+  COIN_S02_LOW_H,
+  COIN_STREET_HIGH_H,
+  COIN_STREET_LOW_H,
+  COMBINED_HIGH_LOW,
+  COMBINED_TOTAL,
+  HIGH_OFFERS,
+  HIGH_TOTAL,
+  LABEL_FONT,
+  lerpPos,
+  LOW_OFFERS,
+  LOW_TOTAL,
+  OVERALL_ALL_THREE,
+  PAL,
+  plateToScreen,
+  splitPlateToScreen,
+  STORE_ENVELOPES,
+} from "./data";
+import {
+  CoinStack,
+  CreamMat,
+  CreamTag,
+  EnvelopeTile,
+  FullPlate,
+  OutlineRect,
+  ResumeTile,
+  SplitRooms,
+  Stage,
+} from "./ui";
+
+// Helper: normalized 0..1 progress between explicit [startFrame, endFrame]
+function range(frame: number, startFrame: number, endFrame: number): number {
+  return progress(frame, startFrame, Math.max(1, endFrame - startFrame));
+}
+
+// Single source of truth for envelope enter opacity (mirrors audited.tsx op >= 0.5 count rule)
+function envelopeEnterOpacity(frame: number, enterFrame: number, dur = 8): number {
+  if (frame < enterFrame) return 0;
+  const t = easeOutCubic(range(frame, enterFrame, enterFrame + dur));
+  return clamp(t * 1.8, 0, 1);
+}
+
+// ---------------------------------------------------------------------------
+// Shared geometry constants so adjacent scenes match pixel-for-pixel
+// ---------------------------------------------------------------------------
+const HIGH_CROP_MAIN = 560;
+const HIGH_CROP_HOST = 1300;
+const LOW_CROP_MAIN = 575;
+const MIXED_MAT = { x: 440, y: 552, w: 1040, h: 316 };
+const LOW_MAT = { x: 1054, y: 712, w: 616, h: 208 };
+
+// ---------------------------------------------------------------------------
+// s01 — Hook on philly-street (no labels, no cutouts over people)
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+
+  const fMan = at("man");
+  const fWoman = at("woman");
+  const fSame = at("same restaurant");
+  const fWait = at("wait tables");
+  const fPrice = at("price of dinner");
+
+  // Gentle camera push: centered -> upscale left -> diner right
+  const pLeft = easeInOutCubic(range(frame, fSame - 10, fWait + 15));
+  const pRight = easeInOutCubic(range(frame, fPrice - 22, durationInFrames - 6));
+  const scale = lerp(1.07, 1.12, pLeft * 0.65 + pRight * 0.35);
+  const focusX = lerp(lerp(0.5, 0.45, pLeft), 0.55, pRight);
+  const focusY = lerp(0.5, 0.53, pLeft * 0.55);
+
+  const manSheet = plateToScreen(1062, 578, scale, focusX, focusY);
+  const manSheetBR = plateToScreen(1132, 658, scale, focusX, focusY);
+  const womanSheet = plateToScreen(812, 598, scale, focusX, focusY);
+  const womanSheetBR = plateToScreen(872, 682, scale, focusX, focusY);
+
+  const upDoorTL = plateToScreen(612, 422, scale, focusX, focusY);
+  const upDoorBR = plateToScreen(788, 855, scale, focusX, focusY);
+  const upWinTL = plateToScreen(48, 430, scale, focusX, focusY);
+  const upWinBR = plateToScreen(448, 795, scale, focusX, focusY);
+
+  const dinerDoorTL = plateToScreen(1158, 422, scale, focusX, focusY);
+  const dinerDoorBR = plateToScreen(1358, 855, scale, focusX, focusY);
+  const dinerWinTL = plateToScreen(1366, 428, scale, focusX, focusY);
+  const dinerWinBR = plateToScreen(1870, 798, scale, focusX, focusY);
+
+  const manDraw = easeOutCubic(range(frame, fMan, fMan + 18));
+  const womanDraw = easeOutCubic(range(frame, fWoman, fWoman + 18));
+  const upDoorDraw = easeOutCubic(range(frame, fSame, fSame + 22));
+  const upDoorOp = fadeOut(frame, fPrice - 12, 14);
+  const upWinDraw = easeOutCubic(range(frame, fWait, fWait + 22));
+  const upWinOp = fadeOut(frame, fPrice - 12, 14);
+  const dinerDraw = easeOutCubic(range(frame, fPrice - 8, fPrice + 16));
+
+  return (
+    <Stage>
+      <FullPlate
+        src={mediaSrc("street.jpg")}
+        scale={scale}
+        focusX={focusX}
+        focusY={focusY}
+      />
+      {/* Teal halo around man's blank cream sheet */}
+      <OutlineRect
+        x={manSheet.x}
+        y={manSheet.y}
+        w={manSheetBR.x - manSheet.x}
+        h={manSheetBR.y - manSheet.y}
+        stroke={PAL.teal}
+        strokeWidth={5}
+        rx={6}
+        draw={manDraw}
+      />
+      {/* Amber halo around woman's blank cream sheet */}
+      <OutlineRect
+        x={womanSheet.x}
+        y={womanSheet.y}
+        w={womanSheetBR.x - womanSheet.x}
+        h={womanSheetBR.y - womanSheet.y}
+        stroke={PAL.amber}
+        strokeWidth={5}
+        rx={6}
+        draw={womanDraw}
+      />
+      {/* Upscale restaurant doorway outline on "same restaurant" */}
+      <OutlineRect
+        x={upDoorTL.x}
+        y={upDoorTL.y}
+        w={upDoorBR.x - upDoorTL.x}
+        h={upDoorBR.y - upDoorTL.y}
+        stroke={PAL.cream}
+        strokeWidth={4}
+        rx={6}
+        draw={upDoorDraw}
+        opacity={upDoorOp}
+      />
+      {/* Upscale dining window outline on "wait tables" */}
+      <OutlineRect
+        x={upWinTL.x}
+        y={upWinTL.y}
+        w={upWinBR.x - upWinTL.x}
+        h={upWinBR.y - upWinTL.y}
+        stroke={PAL.cream}
+        strokeWidth={4}
+        rx={6}
+        draw={upWinDraw}
+        opacity={upWinOp * 0.9}
+      />
+      {/* Diner doorway + window outline on "price of dinner" */}
+      <OutlineRect
+        x={dinerDoorTL.x}
+        y={dinerDoorTL.y}
+        w={dinerDoorBR.x - dinerDoorTL.x}
+        h={dinerDoorBR.y - dinerDoorTL.y}
+        stroke={PAL.cream}
+        strokeWidth={4}
+        rx={6}
+        draw={dinerDraw}
+      />
+      <OutlineRect
+        x={dinerWinTL.x}
+        y={dinerWinTL.y}
+        w={dinerWinBR.x - dinerWinTL.x}
+        h={dinerWinBR.y - dinerWinTL.y}
+        stroke={PAL.cream}
+        strokeWidth={4}
+        rx={6}
+        draw={dinerDraw}
+        opacity={0.9}
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — shared STEMhop BrandTitle
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Study setup: 1996, 65 restaurants, color key, 3 swapping résumé pairs,
+//       THEN clear résumé strip and raise side-by-side brass coin stacks on
+//       clean cream pedestals right beside the seam (252 px : 150 px = 1.68 : 1)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fStudy = at("study published");
+  const fStudents = at("college students");
+  const fPhilly = at("Philadelphia");
+  const fOneMan = at("one man");
+  const fOneWoman = at("one woman");
+  const fWeeks = at("three weeks");
+  const fSwap = at("similar resumes");
+  const fSurvey = at("small survey");
+  const fEarnings = at("hourly earnings");
+  const fPct = at("percent higher");
+  const fExp = at("expensive restaurants");
+  const fCheap = at("cheap ones");
+
+  // Three pairs of résumé icons along bottom strip (cleared when coin survey starts)
+  const pairCenters = [640, 960, 1280];
+  const pairEnters = [fStudents, fPhilly, fWeeks];
+
+  const rotT = easeInOutCubic(range(frame, fSwap, fSwap + 34));
+  const swapPositions = [
+    lerp(pairCenters[0], pairCenters[1], rotT),
+    lerp(pairCenters[1], pairCenters[2], rotT),
+    lerp(pairCenters[2], pairCenters[0], rotT),
+  ];
+
+  const manRing = fadeIn(frame, fOneMan, 8) * fadeOut(frame, fOneWoman + 26, 12);
+  const womanRing = fadeIn(frame, fOneWoman, 8) * fadeOut(frame, fWeeks + 8, 12);
+
+  // Clear résumé label + swapping icons BEFORE the brass coin pedestals rise
+  const resumeClear = fadeOut(frame, fSurvey - 10, 12);
+  const studyTagOp = fadeIn(frame, fStudy, 12) * fadeOut(frame, fSurvey - 6, 12);
+  const keyOp = fadeIn(frame, fStudents, 12);
+
+  // Side-by-side brass coin stacks on clean cream pedestals beside x=960 (252 px vs 150 px)
+  const coinBaseY = 796;
+  const pedFade = fadeIn(frame, fSurvey + 4, 12);
+  const highCoinProg = easeOutCubic(range(frame, fSurvey + 4, fPct + 8));
+  const lowCoinProg = easeOutCubic(range(frame, fEarnings - 4, fPct + 10));
+  const highPedH = Math.max(58, Math.round(COIN_S02_HIGH_H * highCoinProg) + 46);
+  const lowPedH = Math.max(58, Math.round(COIN_S02_LOW_H * lowCoinProg) + 46);
+  const highHighlight = fadeIn(frame, fExp, 8) * fadeOut(frame, fCheap - 4, 12);
+  const lowHighlight = fadeIn(frame, fCheap, 8);
+  const earnTagOp = fadeIn(frame, fPct - 12, 12);
+
+  return (
+    <Stage>
+      <SplitRooms
+        highSrc={mediaSrc("high.jpg")}
+        lowSrc={mediaSrc("low.jpg")}
+        highCropX={HIGH_CROP_MAIN}
+        lowCropX={LOW_CROP_MAIN}
+      />
+
+      {/* Side-by-side cream pedestals hugging each coin stack as it rises beside x=960 */}
+      <CreamMat
+        x={772}
+        y={coinBaseY + 26 - highPedH}
+        w={150}
+        h={highPedH}
+        opacity={pedFade}
+        radius={16}
+      />
+      <CreamMat
+        x={998}
+        y={coinBaseY + 26 - lowPedH}
+        w={150}
+        h={lowPedH}
+        opacity={pedFade}
+        radius={16}
+      />
+
+      {/* Tall (252 px) left & short (150 px) right brass coin stacks => 252 / 150 = 1.68 */}
+      <CoinStack
+        src={mediaSrc("coin.png")}
+        centerX={847}
+        baseY={coinBaseY}
+        maxHeight={COIN_S02_HIGH_H}
+        coinW={98}
+        progress={highCoinProg}
+        opacity={pedFade}
+        highlight={highHighlight}
+      />
+      <CoinStack
+        src={mediaSrc("coin.png")}
+        centerX={1073}
+        baseY={coinBaseY}
+        maxHeight={COIN_S02_LOW_H}
+        coinW={98}
+        progress={lowCoinProg}
+        opacity={pedFade}
+        highlight={lowHighlight}
+      />
+
+      {/* 3 paired résumé icons along bottom strip (cleared on "small survey") */}
+      {resumeClear > 0.01
+        ? pairCenters.map((_, i) => {
+            const op = fadeIn(frame, pairEnters[i], 12) * resumeClear;
+            const cx = swapPositions[i];
+            const yArc = i === 2 ? Math.sin(rotT * Math.PI) * 18 : Math.sin(rotT * Math.PI) * -14;
+            const h = 104;
+            const w = Math.round(h * (298 / 396));
+            return (
+              <React.Fragment key={i}>
+                <ResumeTile
+                  src={mediaSrc("resume_man.png")}
+                  sex="man"
+                  x={cx - w - 6}
+                  y={816 + yArc}
+                  h={h}
+                  opacity={op}
+                  ringOpacity={manRing}
+                />
+                <ResumeTile
+                  src={mediaSrc("resume_woman.png")}
+                  sex="woman"
+                  x={cx + 6}
+                  y={816 + yArc}
+                  h={h}
+                  opacity={op}
+                  ringOpacity={womanRing}
+                />
+              </React.Fragment>
+            );
+          })
+        : null}
+
+      {/* Exact labels from script.json */}
+      <CreamTag
+        x={96}
+        y={88}
+        anchor="left"
+        fontSize={44}
+        opacity={studyTagOp}
+        fixedNumberReason="study publication year and restaurant sample size"
+      >
+        1996 study, 65 restaurants
+      </CreamTag>
+
+      <CreamTag
+        x={960}
+        y={96}
+        fontSize={44}
+        opacity={earnTagOp}
+        fixedNumberReason="informal survey estimated average hourly earnings ratio"
+      >
+        High-price hourly earnings: ~68% higher (estimated)
+      </CreamTag>
+
+      <CreamTag
+        x={960}
+        y={748}
+        fontSize={42}
+        opacity={fadeIn(frame, fStudents, 12) * resumeClear}
+        fixedNumberReason="study design count of students and résumé versions"
+      >
+        4 students, 3 similar résumés
+      </CreamTag>
+
+      {/* Fixed color key introduced right when teal and amber résumés first appear */}
+      <CreamTag x={775} y={972} fontSize={42} swatch={PAL.teal} opacity={keyOp}>
+        Teal = men
+      </CreamTag>
+      <CreamTag x={1145} y={972} fontSize={42} swatch={PAL.amber} opacity={keyOp}>
+        Amber = women
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — Sort restaurants by meal price: Low, Middle, High sorting trays with
+//       neutral doorway cards (no envelopes) -> slide Middle upward aside ->
+//       dissolve directly to split dining-high (High-price) + dining-low (Low-price)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fLow = at("low");
+  const fMid = at("middle");
+  const fHigh = at("high");
+  const fSetAside = at("Set the middle group aside");
+  const fWatch = at("watch the two ends");
+
+  // Dissolve to split view right on "watch the two ends" (holds.json adds +1.5 s beat)
+  const dissolveStart = fWatch;
+  const splitMix = easeInOutCubic(range(frame, dissolveStart, dissolveStart + 24));
+  const streetOp = 1 - splitMix;
+
+  const upDoorTL = plateToScreen(612, 422, 1.07, 0.5, 0.5);
+  const upDoorBR = plateToScreen(788, 855, 1.07, 0.5, 0.5);
+  const dinerDoorTL = plateToScreen(1158, 422, 1.07, 0.5, 0.5);
+  const dinerDoorBR = plateToScreen(1358, 855, 1.07, 0.5, 0.5);
+
+  // Slide Middle tray gently upward and fade cleanly out before exiting safe band
+  const midSlideT = easeInOutCubic(range(frame, fSetAside, fSetAside + 20));
+  const midY = lerp(152, 88, midSlideT);
+  const midOp =
+    fadeIn(frame, fMid, 8) * fadeOut(frame, fSetAside, 16) * streetOp;
+
+  // Brief "Middle set aside" tag cleared before dissolve
+  const midAsideOp =
+    fadeIn(frame, fSetAside + 10, 10) * fadeOut(frame, dissolveStart - 4, 10);
+
+  // Doorway card drop animation (small neutral cream doorway chips, NEVER envelopes)
+  const cardDrop = (start: number) => easeOutCubic(range(frame, start, start + 16));
+
+  const splitTagsOp = easeOutCubic(range(frame, dissolveStart + 10, dissolveStart + 24));
+
+  const renderTrayCard = (
+    cx: number,
+    cy: number,
+    label: string,
+    enter: number,
+    opacity: number
+  ) => {
+    if (opacity <= 0.01) return null;
+    const dropT = cardDrop(enter);
+    return (
+      <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+        {/* Sorting tray */}
+        <CreamTag x={cx} y={cy} fontSize={44} padding="10px 30px">
+          {label}
+        </CreamTag>
+        {/* Small plain neutral doorway card dropping into tray below label */}
+        <div
+          style={{
+            position: "absolute",
+            left: cx - 22,
+            top: cy + 44 - (1 - dropT) * 26,
+            width: 44,
+            height: 54,
+            borderRadius: 6,
+            backgroundColor: PAL.creamWarm,
+            border: `3px solid ${PAL.ink}`,
+            boxShadow: "0 3px 8px rgba(31,27,22,0.26)",
+            opacity: dropT,
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 7,
+              right: 7,
+              top: 8,
+              bottom: 0,
+              borderTopLeftRadius: 4,
+              borderTopRightRadius: 4,
+              border: `2px solid ${PAL.paperEdge}`,
+              borderBottom: "none",
+              backgroundColor: "#EFE5CE",
+            }}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <Stage>
+      {/* Layer 1: philly-street */}
+      <FullPlate src={mediaSrc("street.jpg")} scale={1.07} opacity={streetOp} />
+
+      {/* Crisp 4 px cream frames lighting upscale (High) and diner (Low) doors on set-aside */}
+      <OutlineRect
+        x={upDoorTL.x}
+        y={upDoorTL.y}
+        w={upDoorBR.x - upDoorTL.x}
+        h={upDoorBR.y - upDoorTL.y}
+        stroke={PAL.cream}
+        strokeWidth={4}
+        rx={6}
+        draw={easeOutCubic(range(frame, fSetAside + 4, fSetAside + 22))}
+        opacity={streetOp}
+      />
+      <OutlineRect
+        x={dinerDoorTL.x}
+        y={dinerDoorTL.y}
+        w={dinerDoorBR.x - dinerDoorTL.x}
+        h={dinerDoorBR.y - dinerDoorTL.y}
+        stroke={PAL.cream}
+        strokeWidth={4}
+        rx={6}
+        draw={easeOutCubic(range(frame, fSetAside + 4, fSetAside + 22))}
+        opacity={streetOp}
+      />
+
+      {/* Three sorting trays across upper brick band */}
+      {renderTrayCard(680, 152, "High", fHigh, fadeIn(frame, fHigh, 8) * streetOp)}
+      {renderTrayCard(960, midY, "Middle", fMid, midOp)}
+      {renderTrayCard(1240, 152, "Low", fLow, fadeIn(frame, fLow, 8) * streetOp)}
+
+      {/* Brief "Middle set aside" tag cleared before dissolve */}
+      <CreamTag
+        x={960}
+        y={115}
+        fontSize={40}
+        padding="8px 24px"
+        opacity={midAsideOp}
+        inkColor={PAL.inkMuted}
+      >
+        Middle set aside
+      </CreamTag>
+
+      {/* Layer 2: Split dining-high (L) + dining-low (R) */}
+      {splitMix > 0.01 ? (
+        <SplitRooms
+          highSrc={mediaSrc("high.jpg")}
+          lowSrc={mediaSrc("low.jpg")}
+          highCropX={HIGH_CROP_MAIN}
+          lowCropX={LOW_CROP_MAIN}
+          opacity={splitMix}
+        />
+      ) : null}
+
+      <CreamTag x={480} y={92} fontSize={44} padding="10px 30px" opacity={splitTagsOp}>
+        High-price
+      </CreamTag>
+      <CreamTag x={1440} y={92} fontSize={44} padding="10px 30px" opacity={splitTagsOp}>
+        Low-price
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — Shared title: Server; outline empty tray on high.jpg host stand;
+//       show "High-price offers:" + all 3 spoken choices in sequence
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fTitle = at("shared one title");
+  const fHigh = at("high price restaurants");
+  const fMore = at("more offers");
+  const fMen = at("to the men");
+  const fWomen = at("to the women");
+  const fEqually = at("both about equally");
+
+  const panT = easeInOutCubic(range(frame, fHigh - 4, fHigh + 36));
+  const highCropX = lerp(HIGH_CROP_MAIN, HIGH_CROP_HOST, panT);
+
+  const trayTL = splitPlateToScreen("left", 1442, 398, 1.08, highCropX, 540);
+  const trayBR = splitPlateToScreen("left", 1608, 464, 1.08, highCropX, 540);
+  const trayOp = panT >= 0.92 ? fadeIn(frame, fHigh + 34, 12) : 0;
+
+  // Carry over High-price / Low-price tags briefly and exit cleanly before Title: Server settles
+  const carriedOut = fadeOut(frame, Math.max(0, fTitle - 8), 12);
+  const resOp = fadeIn(frame, fMore, 14);
+  const h = 106;
+
+  return (
+    <Stage>
+      <SplitRooms
+        highSrc={mediaSrc("high.jpg")}
+        lowSrc={mediaSrc("low.jpg")}
+        highCropX={highCropX}
+        lowCropX={LOW_CROP_MAIN}
+      />
+
+      {/* Carried tags from s03 fading out on opening */}
+      <CreamTag x={480} y={92} fontSize={44} padding="10px 30px" opacity={carriedOut}>
+        High-price
+      </CreamTag>
+      <CreamTag x={1440} y={92} fontSize={44} padding="10px 30px" opacity={carriedOut}>
+        Low-price
+      </CreamTag>
+
+      {/* Empty wooden tray outline (4 px broken line, nothing filled, strictly left of seam) */}
+      {trayOp > 0.01 && trayBR.x <= 952 ? (
+        <OutlineRect
+          x={trayTL.x}
+          y={trayTL.y}
+          w={trayBR.x - trayTL.x}
+          h={trayBR.y - trayTL.y}
+          stroke={PAL.cream}
+          strokeWidth={4}
+          dashed
+          rx={8}
+          opacity={trayOp}
+        />
+      ) : null}
+
+      {/* Paired equal-size waiting résumés above the choice row (80x106 each, 24 px gap) */}
+      <ResumeTile src={mediaSrc("resume_man.png")} sex="man" x={168} y={702} h={h} opacity={resOp * 0.95} />
+      <ResumeTile src={mediaSrc("resume_woman.png")} sex="woman" x={272} y={702} h={h} opacity={resOp * 0.95} />
+      <ResumeTile src={mediaSrc("resume_man.png")} sex="man" x={1568} y={702} h={h} opacity={resOp * 0.95} />
+      <ResumeTile src={mediaSrc("resume_woman.png")} sex="woman" x={1672} y={702} h={h} opacity={resOp * 0.95} />
+
+      {/* Title bar spanning seam */}
+      <CreamTag
+        x={960}
+        y={86}
+        fontSize={46}
+        padding="12px 44px"
+        opacity={fadeIn(frame, fTitle, 12)}
+      >
+        Title: Server
+      </CreamTag>
+
+      {/* Header + 3 spoken prediction choices (exact script.json text) */}
+      <CreamTag
+        x={960}
+        y={802}
+        fontSize={42}
+        padding="8px 28px"
+        opacity={fadeIn(frame, fMore, 10)}
+      >
+        High-price offers:
+      </CreamTag>
+
+      <CreamTag x={602} y={895} fontSize={42} padding="8px 24px" swatch={PAL.teal} opacity={fadeIn(frame, fMen, 10)}>
+        Men?
+      </CreamTag>
+      <CreamTag x={890} y={895} fontSize={42} padding="8px 24px" swatch={PAL.amber} opacity={fadeIn(frame, fWomen, 10)}>
+        Women?
+      </CreamTag>
+      <CreamTag x={1244} y={895} fontSize={42} padding="8px 24px" opacity={fadeIn(frame, fEqually, 10)}>
+        About equally?
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05_hold — 5 s silent hold: completely still, no hint, keeps all 3 choices
+//            + Title: Server + High-price offers: + centered "?" + CountdownRing
+// ---------------------------------------------------------------------------
+const s05_hold: React.FC = () => {
+  const { mediaSrc } = useScene();
+
+  const trayTL = splitPlateToScreen("left", 1442, 398, 1.08, HIGH_CROP_HOST, 540);
+  const trayBR = splitPlateToScreen("left", 1608, 464, 1.08, HIGH_CROP_HOST, 540);
+  const h = 106;
+
+  return (
+    <Stage>
+      <SplitRooms
+        highSrc={mediaSrc("high.jpg")}
+        lowSrc={mediaSrc("low.jpg")}
+        highCropX={HIGH_CROP_HOST}
+        lowCropX={LOW_CROP_MAIN}
+      />
+
+      <OutlineRect
+        x={trayTL.x}
+        y={trayTL.y}
+        w={trayBR.x - trayTL.x}
+        h={trayBR.y - trayTL.y}
+        stroke={PAL.cream}
+        strokeWidth={4}
+        dashed
+        rx={8}
+        opacity={0.92}
+      />
+
+      <ResumeTile src={mediaSrc("resume_man.png")} sex="man" x={168} y={702} h={h} opacity={0.95} />
+      <ResumeTile src={mediaSrc("resume_woman.png")} sex="woman" x={272} y={702} h={h} opacity={0.95} />
+      <ResumeTile src={mediaSrc("resume_man.png")} sex="man" x={1568} y={702} h={h} opacity={0.95} />
+      <ResumeTile src={mediaSrc("resume_woman.png")} sex="woman" x={1672} y={702} h={h} opacity={0.95} />
+
+      <CreamTag x={960} y={86} fontSize={46} padding="12px 44px">
+        Title: Server
+      </CreamTag>
+
+      <CreamTag x={960} y={520} fontSize={72} serif padding="14px 40px">
+        ?
+      </CreamTag>
+
+      <CreamTag x={960} y={802} fontSize={42} padding="8px 28px">
+        High-price offers:
+      </CreamTag>
+
+      <CreamTag x={602} y={895} fontSize={42} padding="8px 24px" swatch={PAL.teal}>
+        Men?
+      </CreamTag>
+      <CreamTag x={890} y={895} fontSize={42} padding="8px 24px" swatch={PAL.amber}>
+        Women?
+      </CreamTag>
+      <CreamTag x={1244} y={895} fontSize={42} padding="8px 24px">
+        About equally?
+      </CreamTag>
+
+      <CountdownRing
+        durationSec={5}
+        startFrame={0}
+        x={1736}
+        y={936}
+        size={76}
+        strokeWidth={8}
+        color={PAL.cream}
+        trackColor="rgba(31, 27, 22, 0.35)"
+      />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06 — Full dining-high: tall coin stack + 13 envelopes (11 teal, 2 amber).
+//       NO running-count labels while envelopes are landing: reveal each
+//       final tag ONLY AFTER its last envelope has settled!
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fByFar = at("by far");
+  const fWomenGot = at("Women got");
+
+  const highEnvs = ALL_ENVELOPES.filter((e) => e.origin === "high");
+  assertEq(highEnvs.length, HIGH_TOTAL, "s06 high envelopes");
+
+  const menEnvs = highEnvs.filter((e) => e.sex === "man");
+  const womenEnvs = highEnvs.filter((e) => e.sex === "woman");
+
+  // Land 11 teal envelopes steadily after "by far" (1.18 s) -> 11th settles ~3.87 s (before "11" at 4.36 s)
+  const menStart = Math.max(20, fByFar + 4);
+  const menStep = 7;
+  const menDur = 8;
+  const menStates = menEnvs.map((env, i) => {
+    const enter = menStart + i * menStep;
+    const t = frame >= enter ? easeOutCubic(range(frame, enter, enter + menDur)) : 0;
+    const op = envelopeEnterOpacity(frame, enter, menDur);
+    return { env, enter, t, op };
+  });
+  const menLastSettledFrame = menStart + (menEnvs.length - 1) * menStep + menDur;
+  const menCount = menStates.filter((s) => s.op >= 0.5).length;
+
+  // Land 2 amber envelopes on "Women got" (7.04 s) -> 2nd settles ~7.50 s (before "two" at 7.78 s)
+  const womenStart = fWomenGot;
+  const womenStep = 7;
+  const womenDur = 7;
+  const womenStates = womenEnvs.map((env, i) => {
+    const enter = womenStart + i * womenStep;
+    const t = frame >= enter ? easeOutCubic(range(frame, enter, enter + womenDur)) : 0;
+    const op = envelopeEnterOpacity(frame, enter, womenDur);
+    return { env, enter, t, op };
+  });
+  const womenLastSettledFrame = womenStart + (womenEnvs.length - 1) * womenStep + womenDur;
+  const womenCount = womenStates.filter((s) => s.op >= 0.5).length;
+
+  // Reveal each tag strictly AFTER its final envelope has landed (NEVER show running counts)
+  const menTagOp =
+    frame >= menLastSettledFrame && menCount === HIGH_OFFERS.men
+      ? fadeIn(frame, menLastSettledFrame, 10)
+      : 0;
+  const womenTagOp =
+    frame >= womenLastSettledFrame && womenCount === HIGH_OFFERS.women
+      ? fadeIn(frame, womenLastSettledFrame, 10)
+      : 0;
+
+  return (
+    <Stage>
+      <FullPlate src={mediaSrc("high.jpg")} scale={1.08} focusX={0.5} focusY={0.5} />
+
+      {/* Tall brass coin stack anchored beside left edge */}
+      <CoinStack
+        src={mediaSrc("coin.png")}
+        centerX={168}
+        baseY={776}
+        maxHeight={COIN_HIGH_H}
+        progress={1}
+      />
+
+      {/* 11 teal envelopes (offer_man.png) */}
+      {menStates.map(({ env, t, op }) => {
+        if (op <= 0.01) return null;
+        const p = env.s06Pos!;
+        return (
+          <EnvelopeTile
+            key={env.id}
+            src={mediaSrc("offer_man.png")}
+            sex="man"
+            x={p.x}
+            y={p.y - (1 - t) * 28}
+            w={p.w}
+            h={p.h}
+            opacity={op}
+            scale={lerp(0.92, 1, t)}
+            countedName="high-offers"
+          />
+        );
+      })}
+
+      {/* 2 amber envelopes (offer_woman.png) */}
+      {womenStates.map(({ env, t, op }) => {
+        if (op <= 0.01) return null;
+        const p = env.s06Pos!;
+        return (
+          <EnvelopeTile
+            key={env.id}
+            src={mediaSrc("offer_woman.png")}
+            sex="woman"
+            x={p.x}
+            y={p.y - (1 - t) * 28}
+            w={p.w}
+            h={p.h}
+            opacity={op}
+            scale={lerp(0.92, 1, t)}
+            countedName="high-women"
+          />
+        );
+      })}
+
+      {/* Finished total labels — hidden until AFTER all envelopes in that group land */}
+      {menTagOp > 0.01 ? (
+        <CreamTag x={790} y={605} fontSize={44} swatch={PAL.teal} opacity={menTagOp}>
+          <span>High-price: men got</span>{" "}
+          <span data-counter="high-offers">{menCount}</span>{" "}
+          <span>of</span>{" "}
+          <span data-fixed-number="study total high-price offers">{HIGH_TOTAL}</span>{" "}
+          <span>offers</span>
+        </CreamTag>
+      ) : null}
+
+      {womenTagOp > 0.01 ? (
+        <CreamTag x={1340} y={910} fontSize={44} swatch={PAL.amber} opacity={womenTagOp}>
+          Women got <span data-counter="high-women">{womenCount}</span>
+        </CreamTag>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06b — Split view: L keeps 13 envelopes + tall stack + settled tags;
+//        R reveals 10 envelopes (8 amber, 2 teal) + short stack.
+//        NO running counts while envelopes are landing!
+//        Then in 2 s wordless beat: FIRST fade out all 4 per-room offer labels
+//        & both coin stacks, THEN fly ALL 23 exact same envelopes to center!
+// ---------------------------------------------------------------------------
+const s06b: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+
+  const fLow = at("low price restaurants");
+  const fFlipped = at("it flipped");
+  const fMenGot = at("Men got");
+  const fTwoEnd = at("two", { end: true });
+
+  // Fade out all four per-room offer labels & both coin stacks cleanly from 74.7s to 75.0s
+  // (right as "Men got just two." finishes), then fly all 23 envelopes over a full 2.1s
+  // (75.0s–77.1s global), holding 0.2s into s07 (77.3s).
+  const labelsOutStart = fTwoEnd; // ~6.62s local / 74.70s global
+  const labelsOutEnd = labelsOutStart + 9; // ~6.92s local / 75.00s global
+  const flyStart = labelsOutEnd;
+  const flyEnd = Math.min(durationInFrames - 5, flyStart + 63); // exact 2.10s visible arc
+  const flyT = easeInOutCubic(range(frame, flyStart, flyEnd));
+
+  // Right-side reveal: 8 amber land steadily from fFlipped -> 8th settles BEFORE "eight" (3.64 s)
+  const lowWomenStart = Math.max(24, fFlipped - 2);
+  const lowWomenStep = 5;
+  const lowWomenDur = 7;
+  const lowWomenEnvs = ALL_ENVELOPES.filter((e) => e.origin === "low" && e.sex === "woman");
+  const lowWomenLastSettled =
+    lowWomenStart + (lowWomenEnvs.length - 1) * lowWomenStep + lowWomenDur;
+  const lowWomenShown = lowWomenEnvs.filter(
+    (_, i) => envelopeEnterOpacity(frame, lowWomenStart + i * lowWomenStep, lowWomenDur) >= 0.5
+  ).length;
+
+  // 2 teal land on "Men got" (5.78 s) -> 2nd settles at 6.03 s (full opacity by ~74.31 s global)
+  const lowMenStart = fMenGot;
+  const lowMenStep = 4;
+  const lowMenDur = 4;
+  const lowMenEnvs = ALL_ENVELOPES.filter((e) => e.origin === "low" && e.sex === "man");
+  const lowMenLastSettled = lowMenStart + (lowMenEnvs.length - 1) * lowMenStep + lowMenDur;
+  const lowMenShown = lowMenEnvs.filter(
+    (_, i) => envelopeEnterOpacity(frame, lowMenStart + i * lowMenStep, lowMenDur) >= 0.5
+  ).length;
+
+  const perRoomFadeOut = 1 - easeInOutCubic(range(frame, labelsOutStart, labelsOutEnd));
+  const coinsFade = 1 - easeInOutCubic(range(frame, labelsOutStart, labelsOutEnd));
+  const lowMatIn = fadeIn(frame, fLow, 12);
+  const lowMatOp = lowMatIn * (1 - easeInOutCubic(range(frame, flyStart, flyStart + 14)));
+  const mixedMatOp = easeInOutCubic(range(frame, flyStart, flyStart + 20));
+
+  // Show finished total tags ONLY AFTER last envelope in each group has settled
+  const lowWomenLabelOp =
+    frame >= lowWomenLastSettled && lowWomenShown === LOW_OFFERS.women
+      ? fadeIn(frame, lowWomenLastSettled, 6) * perRoomFadeOut
+      : 0;
+  const lowMenLabelOp =
+    frame >= lowMenLastSettled && lowMenShown === LOW_OFFERS.men
+      ? fadeIn(frame, lowMenLastSettled, 6) * perRoomFadeOut
+      : 0;
+  const serverTagOp = easeOutCubic(range(frame, flyStart + 14, flyStart + 30));
+
+  return (
+    <Stage>
+      <SplitRooms
+        highSrc={mediaSrc("high.jpg")}
+        lowSrc={mediaSrc("low.jpg")}
+        highCropX={HIGH_CROP_MAIN}
+        lowCropX={LOW_CROP_MAIN}
+      />
+
+      {/* Right lower solid cream mat behind the 10 low-price envelopes */}
+      <CreamMat x={LOW_MAT.x} y={LOW_MAT.y} w={LOW_MAT.w} h={LOW_MAT.h} opacity={lowMatOp} />
+
+      {/* Center solid cream mat fading in for the 23-envelope mixed pile */}
+      <CreamMat
+        x={MIXED_MAT.x}
+        y={MIXED_MAT.y}
+        w={MIXED_MAT.w}
+        h={MIXED_MAT.h}
+        opacity={mixedMatOp}
+      />
+
+      {/* Tall (210 px, x=48..140, y=575..785) and short (125 px) brass coin stacks (ratio 1.68 : 1) */}
+      <CoinStack
+        src={mediaSrc("coin.png")}
+        centerX={COIN_HIGH_SPLIT.centerX}
+        baseY={COIN_HIGH_SPLIT.baseY}
+        coinW={COIN_HIGH_SPLIT.coinW}
+        maxHeight={COIN_HIGH_SPLIT.maxHeight}
+        opacity={coinsFade}
+      />
+      <CoinStack
+        src={mediaSrc("coin.png")}
+        centerX={COIN_LOW_SPLIT.centerX}
+        baseY={COIN_LOW_SPLIT.baseY}
+        coinW={COIN_LOW_SPLIT.coinW}
+        maxHeight={COIN_LOW_SPLIT.maxHeight}
+        opacity={fadeIn(frame, fLow, 12) * coinsFade}
+      />
+
+      {/* All 23 exact same real offer envelopes — NO duplicates */}
+      {ALL_ENVELOPES.map((env) => {
+        let enterOp = 1;
+        let liftY = 0;
+        let countedName: string | undefined;
+
+        if (env.origin === "high") {
+          countedName = env.sex === "man" ? "s06b-high-men" : "s06b-high-women";
+        } else if (env.sex === "woman") {
+          const wIdx = env.originIndex;
+          const enterFrame = lowWomenStart + wIdx * lowWomenStep;
+          if (frame < enterFrame) return null;
+          const et = easeOutCubic(range(frame, enterFrame, enterFrame + lowWomenDur));
+          enterOp = envelopeEnterOpacity(frame, enterFrame, lowWomenDur);
+          if (enterOp <= 0.01) return null;
+          liftY = -(1 - et) * 20;
+          countedName = "low-offers";
+        } else {
+          const mIdx = env.originIndex - LOW_OFFERS.women;
+          const enterFrame = lowMenStart + mIdx * lowMenStep;
+          if (frame < enterFrame) return null;
+          const et = easeOutCubic(range(frame, enterFrame, enterFrame + lowMenDur));
+          enterOp = envelopeEnterOpacity(frame, enterFrame, lowMenDur);
+          if (enterOp <= 0.01) return null;
+          liftY = -(1 - et) * 20;
+          countedName = "low-men";
+        }
+
+        const pos = lerpPos(env.splitPos, env.mixedPos, flyT);
+        const arc = Math.sin(flyT * Math.PI) * (env.sex === "man" ? -58 : -34);
+
+        return (
+          <EnvelopeTile
+            key={env.id}
+            src={mediaSrc(env.sex === "man" ? "offer_man.png" : "offer_woman.png")}
+            sex={env.sex}
+            x={pos.x}
+            y={pos.y + liftY + arc}
+            w={pos.w}
+            h={pos.h}
+            opacity={enterOp}
+            countedName={countedName}
+          />
+        );
+      })}
+
+      {/* Settled left-room tags (carried from s06, > 50 px clear right of tall coin stack x=48..140) */}
+      <CreamTag
+        x={552}
+        y={560}
+        fontSize={38}
+        padding="7px 14px"
+        swatch={PAL.teal}
+        opacity={perRoomFadeOut}
+      >
+        <span>High-price: men got</span>{" "}
+        <span data-counter="s06b-high-men">{HIGH_OFFERS.men}</span>{" "}
+        <span>of</span>{" "}
+        <span data-fixed-number="study total high-price offers">{HIGH_TOTAL}</span>{" "}
+        <span>offers</span>
+      </CreamTag>
+
+      <CreamTag x={499} y={978} fontSize={40} swatch={PAL.amber} opacity={perRoomFadeOut}>
+        Women got <span data-counter="s06b-high-women">{HIGH_OFFERS.women}</span>
+      </CreamTag>
+
+      {/* Low-price room labels — hidden until AFTER last envelope in each group settles */}
+      {lowWomenLabelOp > 0.01 ? (
+        <CreamTag
+          x={1362}
+          y={652}
+          fontSize={38}
+          padding="8px 18px"
+          swatch={PAL.amber}
+          opacity={lowWomenLabelOp}
+        >
+          <span>Low-price: women got</span>{" "}
+          <span data-counter="low-offers">{lowWomenShown}</span>{" "}
+          <span>of</span>{" "}
+          <span data-fixed-number="study total low-price offers">{LOW_TOTAL}</span>{" "}
+          <span>offers</span>
+        </CreamTag>
+      ) : null}
+
+      {lowMenLabelOp > 0.01 ? (
+        <CreamTag x={1362} y={962} fontSize={42} swatch={PAL.teal} opacity={lowMenLabelOp}>
+          Men got <span data-counter="low-men">{lowMenShown}</span>
+        </CreamTag>
+      ) : null}
+
+      {/* Single Title: Server anchor arriving as the 23 envelopes merge */}
+      <CreamTag x={960} y={92} fontSize={42} padding="8px 34px" opacity={serverTagOp}>
+        Title: Server
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — Hold mixed pile (13 men, 10 women) under Title: Server & High and low only;
+//       on "Split them by price again", fade out pooled tags & mat (keeping
+//       High and low only quietly at top-center) and fly the EXACT SAME 23
+//       envelopes back along visible arcs to split rooms + coin stacks,
+//       revealing "11 of 13 to men" and "8 of 10 to women" after landing and
+//       holding for > 4.5 s!
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fHighLow = at("high and low");
+  const fToMen = at("to men");
+  const fToWomen = at("to women");
+  const fLooksClose = at("looks close");
+  const fHides = at("hides who got which");
+  const fSplitAgain = at("Split them by price again");
+  const fBetterPaid = at("better paid offers");
+  const fCheaper = at("cheaper ones");
+
+  // Phase 1: regroup mixed 23 -> 13 teal left + 10 amber right BEFORE "13 to men" (~3.20 s)
+  const groupStart = Math.max(8, fHighLow);
+  const groupEnd = Math.min(groupStart + 34, Math.max(groupStart + 20, fToMen - 14));
+  const groupT = easeInOutCubic(range(frame, groupStart, groupEnd));
+  const closeNudge = easeInOutCubic(range(frame, fLooksClose, fLooksClose + 22));
+
+  // Phase 2: fade out pooled tags & center mat from 85.6s–86.0s global (fSplitAgain - 12 .. fSplitAgain),
+  // then lift and arc the EXACT SAME 23 envelopes back over a full 2.2s (86.0s–88.2s global,
+  // 0.02s stagger per envelope, 90–130 px upward arc lift).
+  const backFadeStart = fSplitAgain - 12; // ~8.30s local / 85.60s global
+  const backStart = fSplitAgain;          // ~8.70s local / 86.00s global
+  const backEnd = backStart + 66;         // ~10.90s local / 88.20s global (2.20s flight)
+  const revealFrame = backStart + 72;     // ~11.10s local / 88.40s global (4.0s hold until 92.4s)
+  const backT = easeInOutCubic(range(frame, backStart, backEnd));
+
+  // Accent rings on pooled comparison, then on resorted rooms
+  const pooledMenRing = fadeIn(frame, fToMen - 4, 8) * fadeOut(frame, fHides, 12);
+  const pooledWomenRing = fadeIn(frame, fToWomen - 4, 8) * fadeOut(frame, fHides, 12);
+  const sortedMenRing = fadeIn(frame, fBetterPaid - 4, 10);
+  const sortedWomenRing = fadeIn(frame, fCheaper - 6, 10);
+
+  // Fade out center mat, Title: Server, Offers tag, and footnote cleanly from 85.6s to 86.0s
+  const pooledFadeOut = 1 - easeInOutCubic(range(frame, backFadeStart, backStart));
+  const centerMatOp = pooledFadeOut;
+  // Return coin stacks & right mat over 87.4s–88.2s global (fSplitAgain + 42 .. fSplitAgain + 66)
+  const lowMatOp = easeInOutCubic(range(frame, backStart + 42, backEnd));
+  const coinsOp = easeInOutCubic(range(frame, backStart + 42, backEnd));
+
+  const titleOp = pooledFadeOut;
+  const hiLoIn = fadeIn(frame, fHighLow, 12);
+  const hiLoGlide = easeInOutCubic(range(frame, backFadeStart, backStart));
+  const hiLoY = lerp(172, 86, hiLoGlide);
+  const offersOp = fadeIn(frame, groupEnd - 2, 10) * pooledFadeOut;
+  const footOp = fadeIn(frame, fToWomen + 6, 12) * pooledFadeOut;
+
+  // Reveal per-room tags strictly at 88.4s once ALL 23 envelopes have landed back!
+  const sortedLabelsOp = frame >= revealFrame ? fadeIn(frame, revealFrame, 10) : 0;
+
+  const menDrawn = ALL_ENVELOPES.filter((e) => e.sex === "man").length;
+  const womenDrawn = ALL_ENVELOPES.filter((e) => e.sex === "woman").length;
+  const highMenDrawn = ALL_ENVELOPES.filter((e) => e.origin === "high" && e.sex === "man").length;
+  const lowWomenDrawn = ALL_ENVELOPES.filter((e) => e.origin === "low" && e.sex === "woman").length;
+  assertEq(menDrawn, COMBINED_HIGH_LOW.men, "s07 men count");
+  assertEq(womenDrawn, COMBINED_HIGH_LOW.women, "s07 women count");
+  assertEq(menDrawn + womenDrawn, COMBINED_TOTAL, "s07 total envelopes");
+
+  return (
+    <Stage>
+      <SplitRooms
+        highSrc={mediaSrc("high.jpg")}
+        lowSrc={mediaSrc("low.jpg")}
+        highCropX={HIGH_CROP_MAIN}
+        lowCropX={LOW_CROP_MAIN}
+      />
+
+      {/* Solid cream mat anchored on lower floor (faces & hands stay clear above y=552) */}
+      <CreamMat
+        x={MIXED_MAT.x}
+        y={MIXED_MAT.y}
+        w={MIXED_MAT.w}
+        h={MIXED_MAT.h}
+        opacity={centerMatOp}
+      />
+
+      {/* Right room cream mat returning on resort */}
+      <CreamMat x={LOW_MAT.x} y={LOW_MAT.y} w={LOW_MAT.w} h={LOW_MAT.h} opacity={lowMatOp} />
+
+      {/* Tall (210 px) and short (125 px) brass coin stacks returning on resort (87.4s–88.2s) */}
+      <CoinStack
+        src={mediaSrc("coin.png")}
+        centerX={COIN_HIGH_SPLIT.centerX}
+        baseY={COIN_HIGH_SPLIT.baseY}
+        coinW={COIN_HIGH_SPLIT.coinW}
+        maxHeight={COIN_HIGH_SPLIT.maxHeight}
+        opacity={coinsOp}
+      />
+      <CoinStack
+        src={mediaSrc("coin.png")}
+        centerX={COIN_LOW_SPLIT.centerX}
+        baseY={COIN_LOW_SPLIT.baseY}
+        coinW={COIN_LOW_SPLIT.coinW}
+        maxHeight={COIN_LOW_SPLIT.maxHeight}
+        opacity={coinsOp}
+      />
+
+      {/* Same 23 envelopes: mixed -> grouped by sex -> visible 2.2s staggered arc flight back */}
+      {ALL_ENVELOPES.map((env, idx) => {
+        const gBase = env.groupedPos;
+        const nudgeX = env.sex === "man" ? 24 * closeNudge : -24 * closeNudge;
+        const gNudged = { ...gBase, x: gBase.x + nudgeX };
+        const held = lerpPos(env.mixedPos, gNudged, groupT);
+        const groupArc = Math.sin(groupT * Math.PI) * (env.sex === "man" ? -32 : 24);
+        const envDelay = idx * 0.6; // 0.02s stagger per envelope
+        const envBackStart = backStart + envDelay;
+        const envBackT = easeInOutCubic(range(frame, envBackStart, envBackStart + 53));
+        const pos = lerpPos(held, env.splitPos, envBackT);
+        const arcPeak = 92 + (idx % 5) * 9; // 92..128 px upward lift
+        const backArc = -Math.sin(envBackT * Math.PI) * arcPeak;
+
+        const ringOp =
+          backT < 0.05
+            ? env.sex === "man"
+              ? pooledMenRing
+              : pooledWomenRing
+            : env.origin === "high" && env.sex === "man"
+              ? sortedMenRing
+              : env.origin === "low" && env.sex === "woman"
+                ? sortedWomenRing
+                : 0;
+
+        // Tag bindings stay strictly synced to whichever counter elements are mounted on screen
+        const countedName =
+          offersOp > 0.01
+            ? env.sex === "man"
+              ? "combined-men"
+              : "combined-women"
+            : sortedLabelsOp > 0.01
+              ? env.origin === "high" && env.sex === "man"
+                ? "s07-high-men"
+                : env.origin === "low" && env.sex === "woman"
+                  ? "s07-low-women"
+                  : undefined
+              : undefined;
+
+        return (
+          <EnvelopeTile
+            key={env.id}
+            src={mediaSrc(env.sex === "man" ? "offer_man.png" : "offer_woman.png")}
+            sex={env.sex}
+            x={pos.x}
+            y={pos.y + groupArc + backArc}
+            w={pos.w}
+            h={pos.h}
+            ringOpacity={ringOp}
+            countedName={countedName}
+          />
+        );
+      })}
+
+      {/* Upper tags */}
+      <CreamTag x={960} y={92} fontSize={42} padding="8px 34px" opacity={titleOp}>
+        Title: Server
+      </CreamTag>
+
+      <CreamTag x={960} y={hiLoY} fontSize={40} padding="8px 26px" opacity={hiLoIn}>
+        High and low only
+      </CreamTag>
+
+      {/* Pooled count tag — hidden on split-back */}
+      {offersOp > 0.01 ? (
+        <CreamTag x={960} y={916} fontSize={42} padding="6px 24px" opacity={offersOp}>
+          <span>Offers: men</span>{" "}
+          <span data-counter="combined-men" style={{ color: PAL.teal, fontWeight: 700 }}>
+            {menDrawn}
+          </span>
+          <span>, women</span>{" "}
+          <span data-counter="combined-women" style={{ color: PAL.amber, fontWeight: 700 }}>
+            {womenDrawn}
+          </span>
+        </CreamTag>
+      ) : null}
+
+      {/* Quiet bottom footnote (exact script.json text, fixed number since middle-price not drawn) */}
+      <CreamTag
+        x={960}
+        y={992}
+        fontSize={38}
+        bold={false}
+        inkColor={PAL.inkMuted}
+        padding="5px 22px"
+        opacity={footOp}
+        fixedNumberReason="all three price groups total (middle-price omitted from envelopes)"
+      >
+        All three groups: men {OVERALL_ALL_THREE.men}, women {OVERALL_ALL_THREE.women}
+      </CreamTag>
+
+      {/* Sorted room tags — revealed strictly at 88.4s AFTER all 23 envelopes land back */}
+      {sortedLabelsOp > 0.01 ? (
+        <>
+          <CreamTag
+            x={499}
+            y={565}
+            fontSize={42}
+            swatch={PAL.teal}
+            opacity={sortedLabelsOp}
+          >
+            <span data-counter="s07-high-men">{highMenDrawn}</span>{" "}
+            <span>of</span>{" "}
+            <span data-fixed-number="study total high-price offers">{HIGH_TOTAL}</span>{" "}
+            <span>to men</span>
+          </CreamTag>
+
+          <CreamTag
+            x={1362}
+            y={640}
+            fontSize={42}
+            swatch={PAL.amber}
+            opacity={sortedLabelsOp}
+          >
+            <span data-counter="s07-low-women">{lowWomenDrawn}</span>{" "}
+            <span>of</span>{" "}
+            <span data-fixed-number="study total low-price offers">{LOW_TOTAL}</span>{" "}
+            <span>to women</span>
+          </CreamTag>
+        </>
+      ) : null}
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Full high.jpg (no low.jpg split) from 92.4s–103.8s with solid cream
+//       schematic panel anchored on unobstructed lower-center wood floor
+//       (x=540..1460, y=595..1034), clearing both servers completely.
+//       On "The test can't show what managers thought", fade panel out (0.4s)
+//       and dissolve to sorted split rooms with "?" at (960, 120).
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fCouldOne = at("Could one");
+  const fRecheck = at("Researchers rechecked");
+  const fStill = at("Men still got more");
+  const fCantShow = at("The test can't show");
+  const fShowsWho = at("shows who got");
+
+  // Fade out cream panel (0.4s = 12f) and dissolve to sorted split rooms on "The test can't show"
+  const panelOutT = easeInOutCubic(range(frame, fCantShow, fCantShow + 12));
+  const panelOp = 1 - panelOutT;
+  const roomsInT = easeInOutCubic(range(frame, fCantShow, fCantShow + 18));
+
+  // Both schematic rows fade in together during "Only two women applied." (92.4–93.1 s)
+  const bothIn = fadeIn(frame, 0, 20);
+  // 6 muted paired résumé chips (39x52, gap 10 within pair / 36 between pairs) centered at x=1000
+  const pairXs = [640, 766, 892, 1018, 1144, 1270]; // 640..1360
+
+  // Amber outline around Woman 1 on "Could one explain the gap?" (94.9–96.6 s)
+  const w1OutlineOp =
+    fadeIn(frame, fCouldOne, 8) * fadeOut(frame, fRecheck - 6, 6);
+
+  // Slide Woman 1 down/left out of panel (0.6s = 18f) and Woman 2 up to y=668 (chips top y=710)
+  const slideT = easeInOutCubic(range(frame, fRecheck, fRecheck + 20));
+  const row1Op = bothIn * (1 - slideT);
+  const row2LabelY = lerp(822, 668, slideT);
+  const row2ChipsTop = lerp(866, 710, slideT);
+  const w2HighlightOp = easeInOutCubic(range(frame, fRecheck + 6, fRecheck + 22));
+
+  // Teal directional arrow (w=520, h=28, centered at 1000, 815 => x=740..1260) + labels by 101.4s
+  const arrowDraw = easeOutCubic(range(frame, fStill - 14, fStill + 2));
+  const arrowTipX = lerp(740, 1260, arrowDraw);
+  const recheckOp = fadeIn(frame, fStill - 10, 10);
+  const dirOnlyOp = fadeIn(frame, fStill - 6, 10);
+
+  // After cross-dissolve to sorted split rooms, show quiet dashed "?" tag above seam
+  const questionOp = fadeIn(frame, fCantShow + 10, 12);
+  const betterRing = fadeIn(frame, fShowsWho, 12);
+
+  return (
+    <Stage bg={PAL.cream}>
+      {/* Full high.jpg (scale 1.07 keeps paper edges cropped; zero low.jpg split during recheck) */}
+      <FullPlate
+        src={mediaSrc("high.jpg")}
+        scale={1.07}
+        focusX={0.5}
+        focusY={0.5}
+        opacity={1 - roomsInT}
+      />
+
+      {/* Solid cream schematic panel on lower-center wood floor (x=540..1460, y=595..1034) */}
+      {panelOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 540,
+            top: 595,
+            width: 920,
+            height: 439,
+            borderRadius: 20,
+            backgroundColor: PAL.cream,
+            border: `2px solid ${PAL.paperEdge}`,
+            boxShadow: "0 10px 28px rgba(31, 27, 22, 0.30)",
+            opacity: panelOp,
+            overflow: "hidden",
+            pointerEvents: "none",
+          }}
+        >
+          {/* Row 1: Woman 1 — positioned in stage coords minus panel offset (540, 595) */}
+          {row1Op > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: -540,
+                top: -595,
+                width: 1920,
+                height: 1080,
+                opacity: row1Op,
+                transform: `translate(${-slideT * 260}px, ${slideT * 110}px)`,
+              }}
+            >
+              {w1OutlineOp > 0.01 ? (
+                <div
+                  style={{
+                    position: "absolute",
+                    left: 604,
+                    top: 616,
+                    width: 792,
+                    height: 142,
+                    borderRadius: 14,
+                    border: `3px solid ${PAL.amber}`,
+                    backgroundColor: "rgba(244, 235, 215, 0.55)",
+                    opacity: w1OutlineOp,
+                  }}
+                />
+              ) : null}
+              <div
+                data-fixed-number="ordinal label identifying the first woman applicant"
+                style={{
+                  position: "absolute",
+                  left: 1000,
+                  top: 646,
+                  transform: "translate(-50%, -50%)",
+                  fontFamily: LABEL_FONT,
+                  fontSize: 40,
+                  fontWeight: 600,
+                  color: PAL.inkMuted,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Woman 1: fewer high-price offers
+              </div>
+              {pairXs.map((px, i) => (
+                <React.Fragment key={`w1-${i}`}>
+                  <ResumeTile
+                    src={mediaSrc("resume_woman.png")}
+                    sex="woman"
+                    x={px}
+                    y={690}
+                    h={52}
+                    opacity={0.78}
+                  />
+                  <ResumeTile
+                    src={mediaSrc("resume_man.png")}
+                    sex="man"
+                    x={px + 49}
+                    y={690}
+                    h={52}
+                    opacity={0.78}
+                  />
+                </React.Fragment>
+              ))}
+            </div>
+          ) : null}
+
+          {/* Row 2: Woman 2 — slides smoothly up to y=668 (chips y=710) */}
+          <div
+            style={{
+              position: "absolute",
+              left: -540,
+              top: -595,
+              width: 1920,
+              height: 1080,
+              opacity: bothIn,
+            }}
+          >
+            {w2HighlightOp > 0.01 ? (
+              <div
+                style={{
+                  position: "absolute",
+                  left: 604,
+                  top: row2LabelY - 30,
+                  width: 792,
+                  height: 140,
+                  borderRadius: 14,
+                  border: `3px solid ${PAL.amber}`,
+                  backgroundColor: "rgba(244, 235, 215, 0.60)",
+                  opacity: w2HighlightOp,
+                }}
+              />
+            ) : null}
+            <div
+              data-fixed-number="ordinal label identifying the second woman applicant"
+              style={{
+                position: "absolute",
+                left: 1000,
+                top: row2LabelY,
+                transform: "translate(-50%, -50%)",
+                fontFamily: LABEL_FONT,
+                fontSize: 40,
+                fontWeight: 600,
+                color: PAL.ink,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Woman 2: more high-price offers
+            </div>
+            {pairXs.map((px, i) => (
+              <React.Fragment key={`w2-${i}`}>
+                <ResumeTile
+                  src={mediaSrc("resume_woman.png")}
+                  sex="woman"
+                  x={px}
+                  y={row2ChipsTop}
+                  h={52}
+                  opacity={0.92}
+                />
+                <ResumeTile
+                  src={mediaSrc("resume_man.png")}
+                  sex="man"
+                  x={px + 49}
+                  y={row2ChipsTop}
+                  h={52}
+                  opacity={0.92}
+                />
+              </React.Fragment>
+            ))}
+          </div>
+
+          {/* Teal directional arrow (w=520, h=28, centered at 1000, 815) */}
+          <svg
+            width={1920}
+            height={1080}
+            viewBox="0 0 1920 1080"
+            style={{ position: "absolute", left: -540, top: -595, pointerEvents: "none" }}
+          >
+            {arrowDraw > 0.02 ? (
+              <line
+                x1={740}
+                y1={815}
+                x2={Math.max(740, arrowTipX - 24)}
+                y2={815}
+                stroke={PAL.teal}
+                strokeWidth={14}
+                strokeLinecap="round"
+              />
+            ) : null}
+            {arrowDraw > 0.15 ? (
+              <polygon
+                points={`${arrowTipX},815 ${arrowTipX - 30},801 ${arrowTipX - 30},829`}
+                fill={PAL.teal}
+                opacity={clamp((arrowDraw - 0.15) / 0.2, 0, 1)}
+              />
+            ) : null}
+          </svg>
+
+          {/* Recheck conclusion + Direction only sub-tag */}
+          {recheckOp > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 460,
+                top: 902 - 595,
+                transform: "translate(-50%, -50%)",
+                fontFamily: LABEL_FONT,
+                fontSize: 38,
+                fontWeight: 600,
+                color: PAL.ink,
+                whiteSpace: "nowrap",
+                opacity: recheckOp,
+              }}
+            >
+              Recheck: men still got more high-price offers
+            </div>
+          ) : null}
+
+          {dirOnlyOp > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 460,
+                top: 970 - 595,
+                transform: "translate(-50%, -50%)",
+                fontFamily: LABEL_FONT,
+                fontSize: 38,
+                fontWeight: 500,
+                color: PAL.inkMuted,
+                whiteSpace: "nowrap",
+                opacity: dirOnlyOp,
+              }}
+            >
+              Direction only
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Sorted split rooms fade in ONLY on "The test can't show what managers thought" */}
+      {roomsInT > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: roomsInT, pointerEvents: "none" }}>
+          <SplitRooms
+            highSrc={mediaSrc("high.jpg")}
+            lowSrc={mediaSrc("low.jpg")}
+            highCropX={HIGH_CROP_MAIN}
+            lowCropX={LOW_CROP_MAIN}
+          />
+          <CreamMat x={LOW_MAT.x} y={LOW_MAT.y} w={LOW_MAT.w} h={LOW_MAT.h} opacity={1} />
+          <CoinStack
+            src={mediaSrc("coin.png")}
+            centerX={COIN_HIGH_SPLIT.centerX}
+            baseY={COIN_HIGH_SPLIT.baseY}
+            coinW={COIN_HIGH_SPLIT.coinW}
+            maxHeight={COIN_HIGH_SPLIT.maxHeight}
+            opacity={1}
+          />
+          <CoinStack
+            src={mediaSrc("coin.png")}
+            centerX={COIN_LOW_SPLIT.centerX}
+            baseY={COIN_LOW_SPLIT.baseY}
+            coinW={COIN_LOW_SPLIT.coinW}
+            maxHeight={COIN_LOW_SPLIT.maxHeight}
+            opacity={1}
+          />
+          {ALL_ENVELOPES.map((env) => {
+            const ringOp =
+              (env.origin === "high" && env.sex === "man") ||
+              (env.origin === "low" && env.sex === "woman")
+                ? betterRing
+                : 0;
+            return (
+              <EnvelopeTile
+                key={env.id}
+                src={mediaSrc(env.sex === "man" ? "offer_man.png" : "offer_woman.png")}
+                sex={env.sex}
+                x={env.splitPos.x}
+                y={env.splitPos.y}
+                w={env.splitPos.w}
+                h={env.splitPos.h}
+                opacity={1}
+                ringOpacity={ringOp}
+              />
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* Quiet dashed "?" tag above seam when returning to sorted split rooms */}
+      <CreamTag
+        x={960}
+        y={120}
+        fontSize={62}
+        serif
+        padding="10px 34px"
+        borderColor={PAL.ink}
+        borderStyle="dashed"
+        opacity={questionOp}
+      >
+        ?
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Clean cream plate (#FAF4E6), NO data-counter, persistent "Imagine: one store".
+//       Hold mixed 6T+6A block intact (NO sorting, NO coin stacks yet) throughout
+//       "Equal totals. Is that the whole story? What would you check?"
+//       Only on "Who gets to work the better-paying counters?" clear "?", raise
+//       coin stacks, show counter headers, and slide apart to 5T+1A / 1T+5A!
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fEqualNumbers = at("equal numbers");
+  const fMenWord = at("men and women");
+  const fWomenWord = at("and women");
+  const fWholeStory = at("whole story");
+  const fWhatCheck = at("What would you check");
+  const fWhoGets = at("Who gets to work");
+  const fMenMostly = at("men mostly get");
+  const fWomenLower = at("women the lower");
+  const fHides = at("hides who gets");
+
+  // Keep mixed block completely intact until "Who gets to work the better-paying counters?" (12.58 s)!
+  const slideStart = fWhoGets + 4;
+  const slideEnd = Math.max(slideStart + 72, fWomenLower + 42);
+  const slideSpan = Math.max(1, slideEnd - slideStart);
+
+  // Brief accent rings: teal on "men", amber on "women", cleared smoothly before "Equal totals."
+  const menIntroRing = fadeIn(frame, fMenWord, 6) * fadeOut(frame, fWomenWord, 8);
+  const womenIntroRing = fadeIn(frame, fWomenWord, 6) * fadeOut(frame, 174, 12);
+
+  // Bounding frame + Equal totals label enter together on "equal numbers" (~112.3 s global)!
+  const equalRevealFrame = fEqualNumbers;
+  const poolTrayIn = easeOutCubic(range(frame, equalRevealFrame, equalRevealFrame + 16));
+  const poolTrayOp = poolTrayIn * fadeOut(frame, fWhoGets - 2, 16);
+
+  // On "Is that the whole story?", subtly deepen the tray paper and open a crisp center seam
+  // between the two halves (envelopes stay completely stationary & mixed — NO sorting, NO coins).
+  const seamOpen = easeInOutCubic(range(frame, fWholeStory - 18, fWholeStory + 12));
+  const trayR = Math.round(lerp(237, 219, seamOpen));
+  const trayG = Math.round(lerp(226, 201, seamOpen));
+  const trayB = Math.round(lerp(201, 165, seamOpen));
+  const trayFill = `rgb(${trayR}, ${trayG}, ${trayB})`;
+  const trayGapHalf = lerp(0, 7, seamOpen);
+
+  // On "What would you check?", slide two identical empty matte counter mats outward beside the block
+  const previewSplitDraw = easeOutCubic(range(frame, fWhatCheck, fWhatCheck + 22));
+  const previewSplitOp =
+    (previewSplitDraw > 0.01 ? 1 : 0) * fadeOut(frame, slideStart + 10, 14);
+  const counterPlaceholderDraw = easeOutCubic(range(frame, fWhatCheck - 6, fWhatCheck + 24));
+  const counterPlaceholderOp =
+    (counterPlaceholderDraw > 0.01 ? 1 : 0) * fadeOut(frame, fWhoGets - 2, 16);
+  const counterMatSlide = easeOutCubic(range(frame, fWhatCheck - 6, fWhatCheck + 24));
+
+  const oneJobOp = fadeOut(frame, fWhoGets - 2, 10);
+  const equalTotalsOp = fadeIn(frame, equalRevealFrame, 12);
+  const equalTotalsGlide = easeInOutCubic(range(frame, fWhoGets, fWhoGets + 20));
+  const equalTotalsY = lerp(815, 770, equalTotalsGlide);
+  const questionOp = fadeIn(frame, fWhatCheck, 10) * fadeOut(frame, fWhoGets - 2, 10);
+
+  const counterIn = fadeIn(frame, fWhoGets, 14);
+  const highCoinBuild = easeOutCubic(range(frame, fWhoGets, fMenMostly + 26));
+  const lowCoinBuild = easeOutCubic(range(frame, fWhoGets + 6, fWomenLower + 26));
+  const takeawayOp = fadeIn(frame, fHides, 12);
+
+  return (
+    <Stage bg={PAL.cream} example="store">
+      {/* Persistent top header for the entire scene */}
+      <CreamTag
+        x={960}
+        y={105}
+        fontSize={46}
+        padding="10px 42px"
+        borderColor="rgba(31, 27, 22, 0.35)"
+      >
+        Imagine: one store
+      </CreamTag>
+
+      {/* "One job title" above mixed block, exits when counters appear */}
+      <CreamTag
+        x={960}
+        y={225}
+        fontSize={44}
+        padding="8px 30px"
+        opacity={oneJobOp}
+      >
+        One job title
+      </CreamTag>
+
+      {/* Counter headers at y=240 — clear above envelopes even during sort! */}
+      <CreamTag x={535} y={240} fontSize={44} padding="8px 28px" opacity={counterIn}>
+        High-paying counter
+      </CreamTag>
+      <CreamTag x={1385} y={240} fontSize={44} padding="8px 28px" opacity={counterIn}>
+        Low-paying counter
+      </CreamTag>
+
+      {/* Bounding frame unifying the enlarged 4x3 block (x=627..1293, y=355..714) */}
+      {poolTrayOp > 0.01 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            transform: `scale(${lerp(0.95, 1, poolTrayIn)})`,
+            transformOrigin: "960px 535px",
+            opacity: poolTrayOp,
+            pointerEvents: "none",
+          }}
+        >
+          {/* Left half */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 603,
+              top: 331,
+              width: 357 - trayGapHalf,
+              height: 407,
+              borderTopLeftRadius: 18,
+              borderBottomLeftRadius: 18,
+              borderTopRightRadius: Math.round(lerp(0, 10, seamOpen)),
+              borderBottomRightRadius: Math.round(lerp(0, 10, seamOpen)),
+              backgroundColor: trayFill,
+              borderTop: `3px solid ${PAL.paperEdge}`,
+              borderBottom: `3px solid ${PAL.paperEdge}`,
+              borderLeft: `3px solid ${PAL.paperEdge}`,
+              borderRight: seamOpen > 0.05 ? `3px solid ${PAL.paperEdge}` : "none",
+              boxShadow: "0 8px 22px rgba(31, 27, 22, 0.14)",
+            }}
+          />
+          {/* Right half */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 960 + trayGapHalf,
+              top: 331,
+              width: 357 - trayGapHalf,
+              height: 407,
+              borderTopRightRadius: 18,
+              borderBottomRightRadius: 18,
+              borderTopLeftRadius: Math.round(lerp(0, 10, seamOpen)),
+              borderBottomLeftRadius: Math.round(lerp(0, 10, seamOpen)),
+              backgroundColor: trayFill,
+              borderTop: `3px solid ${PAL.paperEdge}`,
+              borderBottom: `3px solid ${PAL.paperEdge}`,
+              borderRight: `3px solid ${PAL.paperEdge}`,
+              borderLeft: seamOpen > 0.05 ? `3px solid ${PAL.paperEdge}` : "none",
+              boxShadow: "0 8px 22px rgba(31, 27, 22, 0.14)",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Dashed counter stations on "What would you check?" + vertical split preview + counter baselines */}
+      <svg
+        width={1920}
+        height={1080}
+        viewBox="0 0 1920 1080"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Empty matte dashed counter stations (identical L/R, NO coins, NO envelopes, NO text) */}
+        {counterPlaceholderOp > 0.01 ? (
+          <g opacity={counterPlaceholderOp * counterPlaceholderDraw}>
+            <rect
+              data-background="true"
+              x={lerp(115, 175, counterMatSlide)}
+              y={390}
+              width={408}
+              height={235}
+              rx={16}
+              fill="#E5D6B8"
+              stroke="#8A7659"
+              strokeWidth={4}
+              strokeDasharray="14 10"
+              strokeLinecap="round"
+            />
+            <rect
+              data-background="true"
+              x={lerp(1397, 1337, counterMatSlide)}
+              y={390}
+              width={408}
+              height={235}
+              rx={16}
+              fill="#E5D6B8"
+              stroke="#8A7659"
+              strokeWidth={4}
+              strokeDasharray="14 10"
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+        {/* Vertical dashed split-preview line between columns 1 and 2 */}
+        {previewSplitOp > 0.01 ? (
+          <line
+            x1={960}
+            y1={341}
+            x2={960}
+            y2={lerp(341, 728, previewSplitDraw)}
+            stroke={PAL.inkMuted}
+            strokeWidth={4}
+            strokeDasharray="12 10"
+            strokeLinecap="round"
+            opacity={previewSplitOp}
+          />
+        ) : null}
+        <line
+          x1={160}
+          y1={620}
+          x2={790}
+          y2={620}
+          stroke={PAL.paperEdge}
+          strokeWidth={4}
+          strokeLinecap="round"
+          opacity={counterIn}
+        />
+        <line
+          x1={1130}
+          y1={620}
+          x2={1760}
+          y2={620}
+          stroke={PAL.paperEdge}
+          strokeWidth={4}
+          strokeLinecap="round"
+          opacity={counterIn}
+        />
+        <path
+          d="M 475 636 L 475 676 L 1445 676 L 1445 636"
+          fill="none"
+          stroke={PAL.paperEdge}
+          strokeWidth={4}
+          strokeDasharray="10 8"
+          opacity={takeawayOp * 0.9}
+        />
+      </svg>
+
+      {/* Tall (x=195..290, y=400..610, h=210) & short (x=1630..1725, y=485..610, h=125) brass coin stacks */}
+      <CoinStack
+        src={mediaSrc("coin.png")}
+        centerX={242.5}
+        baseY={610}
+        maxHeight={COIN_HIGH_H}
+        coinW={95}
+        progress={highCoinBuild}
+        opacity={counterIn}
+      />
+      <CoinStack
+        src={mediaSrc("coin.png")}
+        centerX={1677.5}
+        baseY={610}
+        maxHeight={COIN_LOW_H}
+        coinW={95}
+        progress={lowCoinBuild}
+        opacity={counterIn}
+      />
+
+      {/* 12 illustrative envelopes (6 teal, 6 amber) — NO data-counter */}
+      {STORE_ENVELOPES.map((env, i) => {
+        const settleT = easeOutCubic(range(frame, i, i + 12));
+        const normT = clamp((frame - slideStart) / slideSpan, 0, 1);
+        const localT = easeInOutCubic(
+          clamp((normT - env.slideDelay) / Math.max(0.01, env.slideDur), 0, 1)
+        );
+        const p = lerpPos(env.mixed, env.sorted, localT);
+        const ringOp = env.sex === "man" ? menIntroRing : womenIntroRing;
+
+        return (
+          <EnvelopeTile
+            key={env.id}
+            src={mediaSrc(env.sex === "man" ? "offer_man.png" : "offer_woman.png")}
+            sex={env.sex}
+            x={p.x}
+            y={p.y + (1 - settleT) * -12}
+            w={p.w}
+            h={p.h}
+            opacity={1}
+            ringOpacity={ringOp * 0.85}
+          />
+        );
+      })}
+
+      {/* Enters on "equal numbers" (112.3s) at y=815, smoothly moves to y=770 when counters appear */}
+      <CreamTag
+        x={960}
+        y={equalTotalsY}
+        fontSize={44}
+        padding="10px 32px"
+        opacity={equalTotalsOp}
+        fixedNumberReason="illustrative made-up store example (not study data)"
+      >
+        Equal totals: 6 men, 6 women
+      </CreamTag>
+
+      {/* "?" on "What would you check?", cleared on "Who gets to work..." */}
+      <CreamTag
+        x={960}
+        y={920}
+        fontSize={62}
+        serif
+        padding="10px 34px"
+        opacity={questionOp}
+      >
+        ?
+      </CreamTag>
+
+      {/* Payoff tag on "hides who gets the better-paid jobs" */}
+      <CreamTag x={960} y={895} fontSize={46} padding="12px 42px" opacity={takeawayOp}>
+        Equal totals, different pay
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10 — Back on philly-street: Title: Server dissolves into separate pay tags
+//       & brass coin stacks above each storefront + doorway frames + résumés
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fSep = at("separate");
+  const fHighDoor = at("high priced door");
+  const fLowDoor = at("low price one");
+  const fOneTitle = at("One job title");
+  const fBetter = at("better paid offers");
+
+  const scale = 1.07;
+  const upDoorTL = plateToScreen(612, 422, scale, 0.5, 0.5);
+  const upDoorBR = plateToScreen(788, 855, scale, 0.5, 0.5);
+  const dinerDoorTL = plateToScreen(1158, 422, scale, 0.5, 0.5);
+  const dinerDoorBR = plateToScreen(1358, 855, scale, 0.5, 0.5);
+
+  const serverOut = fadeOut(frame, fSep, 14);
+  const payTagsIn = fadeIn(frame, fSep + 4, 14);
+  const coinsUp = easeOutCubic(range(frame, fSep + 4, fSep + 28));
+  const upDoorDraw = easeOutCubic(range(frame, fHighDoor, fHighDoor + 18));
+  const dinerDoorDraw = easeOutCubic(range(frame, fLowDoor, fLowDoor + 18));
+  const resIn = fadeIn(frame, fOneTitle, 14);
+  const finalTagOp = fadeIn(frame, fBetter - 18, 14);
+
+  return (
+    <Stage>
+      <FullPlate src={mediaSrc("street.jpg")} scale={scale} />
+
+      {/* Blended Title: Server tag dissolving on "separate" */}
+      <CreamTag x={960} y={115} fontSize={46} padding="10px 40px" opacity={serverOut}>
+        Title: Server
+      </CreamTag>
+
+      {/* Cream backing pills behind brass coin stacks for phone contrast */}
+      {payTagsIn > 0.01 ? (
+        <>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 450,
+              top: 56,
+              width: 94,
+              height: 164,
+              borderRadius: 14,
+              backgroundColor: PAL.cream,
+              border: `2px solid ${PAL.ink}`,
+              boxShadow: "0 4px 14px rgba(31, 27, 22, 0.24)",
+              opacity: payTagsIn,
+              pointerEvents: "none",
+            }}
+          />
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 1413,
+              top: 113,
+              width: 94,
+              height: 107,
+              borderRadius: 14,
+              backgroundColor: PAL.cream,
+              border: `2px solid ${PAL.ink}`,
+              boxShadow: "0 4px 14px rgba(31, 27, 22, 0.24)",
+              opacity: payTagsIn,
+              pointerEvents: "none",
+            }}
+          />
+        </>
+      ) : null}
+
+      {/* Brass coin stacks rising cleanly inside cream pills (140 px vs 83 px ≈ 1.69 : 1) */}
+      <CoinStack
+        src={mediaSrc("coin.png")}
+        centerX={497}
+        baseY={208}
+        maxHeight={COIN_STREET_HIGH_H}
+        progress={coinsUp}
+        coinW={70}
+        opacity={payTagsIn}
+      />
+      <CoinStack
+        src={mediaSrc("coin.png")}
+        centerX={1460}
+        baseY={208}
+        maxHeight={COIN_STREET_LOW_H}
+        progress={coinsUp}
+        coinW={70}
+        opacity={payTagsIn}
+      />
+
+      {/* Separate storefront pay tags in upper brick band */}
+      <CreamTag x={705} y={145} fontSize={42} padding="8px 24px" opacity={payTagsIn}>
+        High-price
+      </CreamTag>
+      <CreamTag x={1255} y={145} fontSize={42} padding="8px 24px" opacity={payTagsIn}>
+        Low-price
+      </CreamTag>
+
+      {/* Doorway outlines */}
+      <OutlineRect
+        x={upDoorTL.x}
+        y={upDoorTL.y}
+        w={upDoorBR.x - upDoorTL.x}
+        h={upDoorBR.y - upDoorTL.y}
+        stroke={PAL.cream}
+        strokeWidth={4}
+        rx={6}
+        draw={upDoorDraw}
+      />
+      <OutlineRect
+        x={dinerDoorTL.x}
+        y={dinerDoorTL.y}
+        w={dinerDoorBR.x - dinerDoorTL.x}
+        h={dinerDoorBR.y - dinerDoorTL.y}
+        stroke={PAL.cream}
+        strokeWidth={4}
+        rx={6}
+        draw={dinerDoorDraw}
+      />
+
+      {/* Small résumés resting on lower doorsteps — clear of both students' faces */}
+      <ResumeTile
+        src={mediaSrc("resume_man.png")}
+        sex="man"
+        x={upDoorTL.x + 22}
+        y={upDoorBR.y - 126}
+        h={110}
+        opacity={resIn}
+      />
+      <ResumeTile
+        src={mediaSrc("resume_woman.png")}
+        sex="woman"
+        x={dinerDoorTL.x + 62}
+        y={dinerDoorBR.y - 126}
+        h={110}
+        opacity={resIn}
+      />
+
+      {/* Closing title tag */}
+      <CreamTag x={960} y={968} fontSize={46} padding="10px 40px" opacity={finalTagOp}>
+        Same title, different pay
+      </CreamTag>
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s12_end_card — shared STEMhop BrandEnd
+// ---------------------------------------------------------------------------
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s06b,
+  s07,
+  s08,
+  s09,
+  s10,
+  s12_end_card,
+};

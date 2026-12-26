@@ -28,6 +28,14 @@ const ANSWER_LABELS = [
   /^work it (?:through|out)\b/i,
   /^test your prediction\b/i,
   /^(?:test, then|calculate and) check\b/i,
+  // The open questions of the sociology courses (2026-12-26): a model answer, one of several good ones.
+  /^what (?:a (?:careful|fair)|an) answer (?:sounds|looks) like\b/i,
+  /^what (?:one|each side|you) might\b/i,
+  /^what each side can use$/i,
+  /^what to (?:look for|expect when you check)$/i,
+  /^three questions that could surprise you$/i,
+  /^one (?:student['’]s answer|example)$/i,
+  /^how the two cases can sound$/i,
 ];
 
 /** True when a fold with this label answers the question above it. Anything unknown is false. */
@@ -37,7 +45,7 @@ export const isAnswerLabel = (label) => {
 };
 
 /** "One way to do it": one possible answer, not the answer. */
-const isOneWay = (label) => /^one (?:way|good|answer)\b/i.test(String(label ?? '').trim());
+const isOneWay = (label) => /^(?:one (?:way|good|answer|example|student)|what (?:a|an|one|each side|you)|three questions|how the two cases)\b/i.test(String(label ?? '').trim());
 
 /** Seconds to think before the answer: a design needs a little longer than a prediction. */
 export const thinkSeconds = (label) => (isOneWay(label) ? 10 : 6);

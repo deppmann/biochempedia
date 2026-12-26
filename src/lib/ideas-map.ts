@@ -15,7 +15,7 @@ import crossLinks from '../data/cross-links.json';
 
 /** The order subject lanes are compared in: the order "Also seen as" names them (hop-words.mjs). */
 export const LANES = LANE_ORDER as CourseLane[];
-const LANE_NAME: Record<CourseLane, string> = { biology: 'Biology', neuroscience: 'Neuroscience', psychology: 'Psychology' };
+const LANE_NAME: Record<CourseLane, string> = { biology: 'Biology', neuroscience: 'Neuroscience', psychology: 'Psychology', sociology: 'Sociology' };
 export const laneName = (l: CourseLane) => LANE_NAME[l];
 /** The subject a lane belongs to (its colour and page), read from the courses in it: neuroscience is inside biology. */
 export const laneSubject = (l: CourseLane): string => subjectOf(COURSES.find((c) => laneOf(c) === l) ?? { subject: l === 'psychology' ? 'psychology' : 'biology' });

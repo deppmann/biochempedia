@@ -1,0 +1,2696 @@
+// ===== components.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, useScene } from "../../engine/src";
+
+// Palette: blue is strictly reserved for "reached police" (clearly apart from the teal porch bike)
+export const TAG_BLUE = "#1D4ED8";
+export const TAG_BLUE_DARK = "#102B78";
+export const TAG_BLUE_LIGHT = "#6090F8";
+export const INK = "#2B2219";
+export const INK_SOFT = "#4F4030";
+export const CREAM = "#F7F0E2";
+export const CREAM_BORDER = "rgba(58, 42, 26, 0.30)";
+export const RING_PALE = "#FFF8E6";
+export const RING_HALO = "#3B2C1C";
+export const WASH_GRAY = "rgb(218, 214, 206)";
+export const FONT = "'Avenir Next', 'Helvetica Neue', system-ui, sans-serif";
+
+/** Soft-topped opaque gray wash covering only the road band (y 266..744), leaving houses and trees untouched. */
+export const RoadBandWash: React.FC<{
+  top?: number;
+  bottom?: number;
+  opacity?: number;
+}> = ({ top = 266, bottom = 744, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top,
+        width: 1920,
+        height: bottom - top,
+        opacity,
+        background:
+          "linear-gradient(180deg, rgba(218, 214, 206, 0) 0px, rgba(218, 214, 206, 0.96) 28px, rgba(218, 214, 206, 1) 42px, rgba(218, 214, 206, 1) 100%)",
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+export const smooth = (t: number): number => {
+  const c = clamp(t);
+  return c * c * (3 - 2 * c);
+};
+
+export const fadeWindow = (
+  frame: number,
+  enterFrame: number,
+  exitFrame?: number,
+  fadeFrames = 10
+): number => {
+  const fadeIn = smooth((frame - enterFrame) / Math.max(1, fadeFrames));
+  if (exitFrame === undefined) return fadeIn;
+  const fadeOut = 1 - smooth((frame - exitFrame) / Math.max(1, fadeFrames));
+  return Math.min(fadeIn, fadeOut);
+};
+
+/** Full-frame painted plate scaled >= 1.06 so rough paper edges never show. */
+export const PaintedPlate: React.FC<{
+  src: string;
+  scale?: number;
+  translateX?: number;
+  translateY?: number;
+  opacity?: number;
+  filter?: string;
+  clipRect?: { x: number; y: number; w: number; h: number };
+}> = ({ src, scale = 1.06, translateX = 0, translateY = 0, opacity = 1, filter, clipRect }) => {
+  const { mediaSrc } = useScene();
+  const safeScale = Math.max(1.06, scale);
+  const img = (
+    <Img
+      src={mediaSrc(src)}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 1920,
+        height: 1080,
+        objectFit: "cover",
+        transform: `translate(${translateX}px, ${translateY}px) scale(${safeScale})`,
+        transformOrigin: "center center",
+        filter,
+        opacity: clipRect ? 1 : opacity,
+        pointerEvents: "none",
+      }}
+    />
+  );
+
+  if (!clipRect) return img;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: clipRect.x,
+        top: clipRect.y,
+        width: clipRect.w,
+        height: clipRect.h,
+        overflow: "hidden",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={mediaSrc(src)}
+        style={{
+          position: "absolute",
+          left: -clipRect.x,
+          top: -clipRect.y,
+          width: 1920,
+          height: 1080,
+          objectFit: "cover",
+          transform: `translate(${translateX}px, ${translateY}px) scale(${safeScale})`,
+          transformOrigin: "center center",
+          filter,
+          pointerEvents: "none",
+        }}
+      />
+    </div>
+  );
+};
+
+/** Painted wooden board panel cropped from board.jpg interior (no flat CSS wood). */
+export const BoardPanel: React.FC<{
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  opacity?: number;
+  children?: React.ReactNode;
+}> = ({ x = 0, y = 744, w = 1920, h = 336, opacity = 1, children }) => {
+  const { mediaSrc } = useScene();
+  if (opacity <= 0.005) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width: w,
+        height: h,
+        opacity,
+        overflow: "hidden",
+        borderTop: "6px solid #5B3E24",
+        boxShadow: "0 -6px 18px rgba(30, 20, 10, 0.25)",
+      }}
+    >
+      {/* board.jpg inner wood spans roughly x: 295..1635, y: 80..1005 */}
+      <Img
+        src={mediaSrc("board.jpg")}
+        style={{
+          position: "absolute",
+          left: -w * 0.25,
+          top: -h * 0.35,
+          width: w * 1.5,
+          height: h * 2.2,
+          objectFit: "cover",
+          filter: "brightness(1.06) contrast(0.95)",
+          pointerEvents: "none",
+        }}
+      />
+      {/* Subtle warm top vignette inside wood lip */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "linear-gradient(180deg, rgba(45,28,14,0.18) 0%, rgba(45,28,14,0.0) 14%, rgba(255,244,225,0.06) 100%)",
+          pointerEvents: "none",
+        }}
+      />
+      {children}
+    </div>
+  );
+};
+
+/** Small cream paper label tag with dark ink and generous quiet padding. */
+export const PaperLabel: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+  fontSize?: number;
+  padding?: string;
+  align?: "left" | "center" | "right";
+  fixedNumberReason?: string;
+  leader?: { toX: number; toY: number };
+  bg?: string;
+  borderColor?: string;
+  minWidth?: number;
+  children: React.ReactNode;
+}> = ({
+  x,
+  y,
+  opacity = 1,
+  fontSize = 46,
+  padding = "10px 26px",
+  align = "left",
+  fixedNumberReason,
+  bg = CREAM,
+  borderColor = CREAM_BORDER,
+  minWidth,
+  children,
+}) => {
+  if (opacity <= 0.005) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translateX(${tx})`,
+        opacity,
+        backgroundColor: bg,
+        border: `2.5px solid ${borderColor}`,
+        borderRadius: 12,
+        padding,
+        minWidth,
+        boxShadow: "0 3px 10px rgba(32, 22, 12, 0.16)",
+        fontFamily: FONT,
+        fontSize,
+        fontWeight: 650,
+        lineHeight: 1.15,
+        color: INK,
+        whiteSpace: "nowrap",
+        letterSpacing: "-0.01em",
+        textAlign: align === "center" ? "center" : "left",
+        pointerEvents: "none",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+/** Crisp royal-blue hanging luggage tag (the single object followed throughout the film). */
+export const BlueTag: React.FC<{
+  width?: number;
+  height?: number;
+  angle?: number;
+  opacity?: number;
+  style?: React.CSSProperties;
+  countedName?: string;
+}> = ({ width = 34, height = 46, angle = 0, opacity = 1, style, countedName }) => {
+  return (
+    <div
+      data-counted={countedName}
+      style={{
+        width,
+        height,
+        opacity,
+        transform: angle ? `rotate(${angle}deg)` : undefined,
+        transformOrigin: "50% 10%",
+        pointerEvents: "none",
+        ...style,
+      }}
+    >
+      <svg
+        width={width}
+        height={height}
+        viewBox="0 0 36 50"
+        style={{ display: "block", overflow: "visible" }}
+      >
+        {/* Twine loop */}
+        <path
+          d="M18 0 Q18 6 18 10"
+          stroke={INK}
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          fill="none"
+        />
+        {/* Tag body */}
+        <path
+          d="M8 14 L18 6 L28 14 Q31 16.5 31 20 L31 44 Q31 48 27 48 L9 48 Q5 48 5 44 L5 20 Q5 16.5 8 14 Z"
+          fill={TAG_BLUE}
+          stroke={TAG_BLUE_DARK}
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+        />
+        {/* Subtle painted highlight */}
+        <path
+          d="M9 18 L9 43"
+          stroke={TAG_BLUE_LIGHT}
+          strokeWidth="2"
+          strokeOpacity="0.45"
+          strokeLinecap="round"
+        />
+        {/* Grommet hole */}
+        <circle cx="18" cy="14.5" r="3.2" fill={CREAM} stroke={TAG_BLUE_DARK} strokeWidth="1.6" />
+      </svg>
+    </div>
+  );
+};
+
+/** Broken-line outline matching the exact silhouette of a BlueTag (empty slot awaiting a tag). */
+export const TagOutlineSlot: React.FC<{
+  width?: number;
+  height?: number;
+  opacity?: number;
+  countedName?: string;
+  style?: React.CSSProperties;
+}> = ({ width = 44, height = 60, opacity = 1, countedName, style }) => (
+  <div
+    data-counted={countedName}
+    style={{
+      width,
+      height,
+      opacity,
+      pointerEvents: "none",
+      ...style,
+    }}
+  >
+    <svg width={width} height={height} viewBox="0 0 36 50" style={{ display: "block" }}>
+      <path
+        d="M8 14 L18 6 L28 14 Q31 16.5 31 20 L31 44 Q31 48 27 48 L9 48 Q5 48 5 44 L5 20 Q5 16.5 8 14 Z"
+        fill="none"
+        stroke={INK}
+        strokeWidth="3.2"
+        strokeDasharray="6 5"
+        strokeOpacity="0.62"
+        strokeLinejoin="round"
+      />
+    </svg>
+  </div>
+);
+
+/** Lit phone icon shown beside a theft spot just before its blue tag arrives (>= 45 x 75 px handset). */
+export const SmallPhone: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  size?: number;
+  opacity?: number;
+  pulse?: number;
+}> = ({ x, y, width, height, size, opacity = 1, pulse = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const w = width ?? (size ? Math.max(48, Math.round(size)) : 52);
+  const h = height ?? Math.round((w * 90) / 56);
+  const ringRx = 28 + pulse * 18;
+  const ringRy = 44 + pulse * 18;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - h / 2,
+        width: w,
+        height: h,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={w} height={h} viewBox="0 0 56 90" style={{ display: "block", overflow: "visible" }}>
+        {/* Soft call ring */}
+        <ellipse
+          cx="28"
+          cy="45"
+          rx={ringRx}
+          ry={ringRy}
+          fill="none"
+          stroke={TAG_BLUE}
+          strokeWidth="4"
+          strokeOpacity={Math.max(0, 0.72 * (1 - pulse * 0.75))}
+        />
+        {/* Subtle drop shadow */}
+        <rect x="6" y="7" width="48" height="80" rx="8" fill="rgba(20, 16, 12, 0.25)" />
+        {/* Dark-ink handset body (fills ~48 x 80 inside 56 x 90 viewBox) */}
+        <rect
+          x="4"
+          y="4"
+          width="48"
+          height="80"
+          rx="8"
+          fill="#24201C"
+          stroke="#100E0C"
+          strokeWidth="3"
+        />
+        {/* Speaker slit */}
+        <line x1="21" y1="10" x2="35" y2="10" stroke="#7A7268" strokeWidth="2.5" strokeLinecap="round" />
+        {/* Bright light screen */}
+        <rect x="9.5" y="15" width="37" height="54" rx="3" fill="#FFF9E6" stroke="#3E362E" strokeWidth="1.2" />
+        {/* Blue call indicator dot + soft arcs inside screen */}
+        <circle cx="28" cy="42" r="7.5" fill={TAG_BLUE} />
+        <circle
+          cx="28"
+          cy="42"
+          r="13"
+          fill="none"
+          stroke={TAG_BLUE}
+          strokeWidth="2.2"
+          strokeOpacity={Math.max(0.15, 0.75 * (1 - pulse * 0.6))}
+        />
+        {/* Home dot */}
+        <circle cx="28" cy="76.5" r="3" fill="#A49B8F" />
+      </svg>
+    </div>
+  );
+};
+
+/** Small pale highlight ring around your bike's cut lock (dark halo keeps it crisp on light paint). */
+export const LockRing: React.FC<{
+  cx: number;
+  cy: number;
+  r: number;
+  opacity?: number;
+  scale?: number;
+}> = ({ cx, cy, r, opacity = 1, scale = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const rad = r * scale;
+  return (
+    <svg
+      width={rad * 2 + 16}
+      height={rad * 2 + 16}
+      style={{
+        position: "absolute",
+        left: cx - rad - 8,
+        top: cy - rad - 8,
+        opacity,
+        pointerEvents: "none",
+        overflow: "visible",
+      }}
+    >
+      <circle
+        cx={rad + 8}
+        cy={rad + 8}
+        r={rad}
+        fill="none"
+        stroke={RING_HALO}
+        strokeWidth="8"
+        strokeOpacity="0.65"
+      />
+      <circle cx={rad + 8} cy={rad + 8} r={rad} fill="none" stroke={RING_PALE} strokeWidth="4" />
+    </svg>
+  );
+};
+
+/** Pure SVG question-mark badge (no text node) for the hidden street during the question and hold. */
+export const QuestionBadge: React.FC<{
+  cx: number;
+  cy: number;
+  radius?: number;
+  opacity?: number;
+}> = ({ cx, cy, radius = 64, opacity = 1 }) => {
+  if (opacity <= 0.005) return null;
+  const size = radius * 2 + 24;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx - size / 2,
+        top: cy - size / 2,
+        width: size,
+        height: size,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={size} height={size} viewBox="0 0 152 152" style={{ display: "block", overflow: "visible" }}>
+        {/* Soft parchment circle backing */}
+        <circle
+          cx="76"
+          cy="76"
+          r="64"
+          fill="rgba(247, 240, 226, 0.86)"
+          stroke={INK}
+          strokeWidth="4.5"
+          strokeDasharray="12 9"
+        />
+        {/* Crisp hand-balanced question mark path (pure SVG, no text node) */}
+        <path
+          d="M57 54 C57 40 65.5 34 76.5 34 C88 34 96 41 96 51.5 C96 62 88.5 67 81 71.5 C76.5 74.2 75 78.2 75 84 L75 88"
+          fill="none"
+          stroke={INK}
+          strokeWidth="9.5"
+          strokeLinecap="round"
+        />
+        <circle cx="75" cy="107" r="6" fill={INK} />
+      </svg>
+    </div>
+  );
+};
+
+/** Small cream survey sheet with tick boxes and zero writing (s12). */
+export const SurveySheet: React.FC<{
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  rotateDeg?: number;
+  opacity?: number;
+  checkProgress?: number;
+}> = ({ x, y, width = 150, height = 186, rotateDeg = -4, opacity = 1, checkProgress = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const rows = [0, 1, 2, 3];
+  const checkLen = 28;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        opacity,
+        transform: `rotate(${rotateDeg}deg)`,
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={width} height={height} viewBox="0 0 150 186" style={{ display: "block", overflow: "visible" }}>
+        {/* Ground shadow */}
+        <rect x="8" y="10" width="138" height="170" rx="6" fill="rgba(35,24,14,0.22)" />
+        {/* Paper sheet */}
+        <rect
+          x="4"
+          y="4"
+          width="138"
+          height="170"
+          rx="6"
+          fill="#F9F3E6"
+          stroke="#4A3826"
+          strokeWidth="2.5"
+        />
+        {/* Header bar (pure decorative rule, no words) */}
+        <line x1="22" y1="26" x2="108" y2="26" stroke="#7A6652" strokeWidth="4" strokeLinecap="round" />
+        <line x1="22" y1="36" x2="78" y2="36" stroke="#B09F8D" strokeWidth="3" strokeLinecap="round" />
+        {/* 4 tick boxes with short blank lines */}
+        {rows.map((r) => {
+          const ry = 58 + r * 28;
+          return (
+            <g key={r}>
+              <rect
+                x="22"
+                y={ry}
+                width="18"
+                height="18"
+                rx="3"
+                fill="none"
+                stroke="#3C2D1E"
+                strokeWidth="2.2"
+              />
+              <line
+                x1="50"
+                y1={ry + 9}
+                x2={r % 2 === 0 ? 118 : 104}
+                y2={ry + 9}
+                stroke="#B5A492"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+            </g>
+          );
+        })}
+        {/* Dark sepia checkmark in row 1 box */}
+        {checkProgress > 0.01 && (
+          <path
+            d="M25 94 L30.5 100 L42 84"
+            fill="none"
+            stroke={INK}
+            strokeWidth="3.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={checkLen}
+            strokeDashoffset={checkLen * (1 - clamp(checkProgress))}
+          />
+        )}
+      </svg>
+    </div>
+  );
+};
+
+// ===== data.ts =====
+import streetData from "./street.json";
+
+export type SpotFile =
+  | "spot1.png"
+  | "spot2.png"
+  | "spot3.png"
+  | "spot4.png"
+  | "spot5.png"
+  | "spot6.png"
+  | "spot7.png"
+  | "spot8.png";
+
+export interface Y1Spot {
+  id: string;
+  set: "y1";
+  row: number;
+  col: number;
+  group: number;
+  spot: SpotFile;
+  tag: boolean;
+  your_bike: boolean;
+  tag_order?: number;
+}
+
+export interface Y2Spot {
+  id: string;
+  set: "y2";
+  row: number;
+  col: number;
+  pair: number;
+  spot: SpotFile;
+  tag: boolean;
+  called_more: boolean;
+  called_order?: number;
+}
+
+export interface OtherSpot {
+  id: string;
+  set: "other";
+  row: number;
+  col: number;
+  pair: number | null;
+  spot: SpotFile;
+  tag: boolean;
+}
+
+export const Y1_SPOTS = streetData.y1 as Y1Spot[];
+export const Y2_SPOTS = streetData.y2 as Y2Spot[];
+export const OTHER_SPOTS = streetData.other as OtherSpot[];
+
+export const Y1_TAGGED_ORDERED: Y1Spot[] = Y1_SPOTS.filter((s) => s.tag).sort(
+  (a, b) => (a.tag_order ?? 0) - (b.tag_order ?? 0)
+);
+export const Y2_REGULAR_TAGS: Y2Spot[] = Y2_SPOTS.filter((s) => s.tag && !s.called_more);
+export const Y2_CALLED_ORDERED: Y2Spot[] = Y2_SPOTS.filter((s) => s.called_more).sort(
+  (a, b) => (a.called_order ?? 0) - (b.called_order ?? 0)
+);
+export const Y1_BIKE_SPOT: Y1Spot = Y1_SPOTS.find((s) => s.your_bike)!;
+
+// Runtime assertions mandated by the director's page
+function assert(cond: unknown, msg: string): asserts cond {
+  if (!cond) {
+    throw new Error(`[street.json assertion failed] ${msg}`);
+  }
+}
+
+assert(Y1_SPOTS.length === 40, `y1 must have 40 spots, got ${Y1_SPOTS.length}`);
+assert(Y1_SPOTS.filter((s) => s.tag).length === 10, "y1 must have exactly 10 tagged spots");
+assert(Y1_SPOTS.filter((s) => !s.tag).length === 30, "y1 must have exactly 30 untagged spots");
+for (let g = 0; g < 10; g++) {
+  assert(
+    Y1_SPOTS.filter((s) => s.group === g && s.tag).length === 1,
+    `y1 group ${g} must have exactly 1 tag`
+  );
+}
+assert(
+  Y1_SPOTS.filter((s) => s.your_bike).length === 1 &&
+    !Y1_BIKE_SPOT.tag &&
+    Y1_BIKE_SPOT.spot === "spot1.png",
+  "y1 must have exactly 1 untagged your_bike spot using spot1.png"
+);
+assert(
+  Math.abs(Y1_SPOTS.filter((s) => s.tag).length / Y1_SPOTS.length - 0.248) < 0.01,
+  "y1 tagged share must be near 24.8% (2023 U.S. survey other theft)"
+);
+
+assert(Y2_SPOTS.length === 40, `y2 must have 40 spots, got ${Y2_SPOTS.length}`);
+assert(Y2_SPOTS.filter((s) => s.tag).length === 20, "y2 must have exactly 20 tagged spots");
+assert(
+  Y2_SPOTS.filter((s) => s.called_more).length === 10,
+  "y2 must have exactly 10 called_more spots"
+);
+assert(
+  Y2_SPOTS.every((s) => !s.called_more || s.tag),
+  "every called_more spot must be tagged"
+);
+for (let p = 0; p < 20; p++) {
+  assert(
+    Y2_SPOTS.filter((s) => s.pair === p && s.tag).length === 1,
+    `y2 pair ${p} must have exactly 1 tag`
+  );
+}
+assert(
+  Y1_SPOTS.some((s, i) => s.spot !== Y2_SPOTS[i].spot),
+  "y2 spot order must differ from y1"
+);
+
+assert(OTHER_SPOTS.length === 80, `other must have 80 spots, got ${OTHER_SPOTS.length}`);
+assert(
+  OTHER_SPOTS.slice(0, 40).filter((s) => s.tag).length === 20,
+  "other first 40 must have 20 tags"
+);
+assert(
+  OTHER_SPOTS.slice(40).filter((s) => s.tag).length === 0,
+  "other last 40 must be bare"
+);
+for (let p = 0; p < 20; p++) {
+  assert(
+    OTHER_SPOTS.slice(0, 40).filter((s) => s.pair === p && s.tag).length === 1,
+    `other pair ${p} must have exactly 1 tag`
+  );
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  BlueTag,
+  BoardPanel,
+  INK,
+  LockRing,
+  PaintedPlate,
+  PaperLabel,
+  QuestionBadge,
+  RoadBandWash,
+  SmallPhone,
+  SurveySheet,
+  TAG_BLUE,
+  TAG_BLUE_DARK,
+  TAG_BLUE_LIGHT,
+  TagOutlineSlot,
+  fadeWindow,
+  smooth,
+} from "./components";
+import {
+  OTHER_SPOTS,
+  Y1_BIKE_SPOT,
+  Y1_SPOTS,
+  Y1_TAGGED_ORDERED,
+  Y2_CALLED_ORDERED,
+  Y2_REGULAR_TAGS,
+  Y2_SPOTS,
+  type OtherSpot,
+  type Y1Spot,
+  type Y2Spot,
+} from "./data";
+
+// ---------------------------------------------------------------------------
+// Shared geometry helpers
+// ---------------------------------------------------------------------------
+
+// Board sits across the bottom band in s03..s12
+const BOARD_Y = 744;
+const BOARD_H = 336;
+
+// Year-1 board list (left half): 1 row of 10 (room for 11th tag in s12 without shifting!)
+const Y1_LIST_X0 = 128;
+const Y1_LIST_PITCH = 72; // 11 slots => 128..898 (inside left half 96..950)
+const Y1_LIST_Y = 886;
+const LIST_TAG_W = 46;
+const LIST_TAG_H = 64;
+
+// Year-2 board list (right half): 2 rows of 10 (top row aligned with Year-1 list!)
+const Y2_LIST_X0 = 1018;
+const Y2_LIST_PITCH = 74; // 10 slots => 1018..1726 (inside right half 970..1824)
+const Y2_LIST_Y0 = 856;
+const Y2_LIST_Y1 = 934;
+
+// Centered list of 20 (s09): 2 rows of 10 right in the middle of the board
+const OTHER_LIST_X0 = 590;
+const OTHER_LIST_PITCH = 74; // 10 slots => 590..1298
+const OTHER_LIST_Y0 = 856;
+const OTHER_LIST_Y1 = 934;
+
+// Single full-width street grid for y1 (s02 full height -> s03/s06/s10 lifted above board)
+const gridY1Pos = (row: number, col: number, lifted: number) => {
+  // lifted = 0 (s02 full street) .. 1 (s03+ above board)
+  const x0 = 152;
+  const colPitch = 205;
+  const y0 = 448 + (292 - 448) * lifted;
+  const rowPitch = 102 + (86 - 102) * lifted;
+  return {
+    cx: x0 + col * colPitch + colPitch / 2 - 14,
+    cy: y0 + row * rowPitch + rowPitch / 2,
+    cellW: colPitch,
+    cellH: rowPitch,
+    left: x0 + col * colPitch,
+    top: y0 + row * rowPitch,
+  };
+};
+
+// Side-by-side two streets (s08, s08m, s08b): left = y1, right = y2 (x 40..940 and 980..1880, y 140..735)
+const TWO_PANEL_Y = 140;
+const TWO_PANEL_H = 595;
+const LEFT_PANEL = { x: 40, y: TWO_PANEL_Y, w: 900, h: TWO_PANEL_H };
+const RIGHT_PANEL = { x: 980, y: TWO_PANEL_Y, w: 900, h: TWO_PANEL_H };
+
+const gridTwoStreetPos = (panel: { x: number; y: number }, row: number, col: number) => {
+  const x0 = panel.x + 18;
+  const colPitch = 108;
+  const y0 = panel.y + 32;
+  const rowPitch = 106;
+  return {
+    cx: x0 + col * colPitch + colPitch / 2 - 14,
+    cy: y0 + row * rowPitch + rowPitch / 2,
+    cellW: colPitch,
+    cellH: rowPitch,
+  };
+};
+
+// Centered 80-spot street (s09): 8 rows of 10 over y 230..720 (upper 4 rows = 40 w/ 20 tags, lower 4 rows = 40 bare)
+const gridOtherPos = (row: number, col: number) => {
+  const x0 = 100;
+  const colPitch = 172;
+  const y0 = 230;
+  const rowPitch = 61;
+  return {
+    cx: x0 + col * colPitch + colPitch / 2 - 18,
+    cy: y0 + row * rowPitch + rowPitch / 2,
+    cellW: colPitch,
+    cellH: rowPitch,
+    left: x0 + col * colPitch,
+    top: y0 + row * rowPitch,
+  };
+};
+
+/** Plain painted road crop from street.jpg without stretching (scale=1.2 => road band y 462..960 fills 595px). */
+const PlainRoadCrop: React.FC<{ offsetX?: number }> = ({ offsetX = -520 }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <Img
+      src={mediaSrc("street.jpg")}
+      style={{
+        position: "absolute",
+        left: offsetX,
+        top: -556,
+        width: 2304,
+        height: 1296,
+        maxWidth: "none",
+        maxHeight: "none",
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+/** Renders a single painted spot cutout with optional blue tag right beside it (zero overlap). */
+const SpotSprite: React.FC<{
+  spot: Y1Spot | Y2Spot | OtherSpot;
+  cx: number;
+  cy: number;
+  maxW: number;
+  maxH: number;
+  spotOpacity: number;
+  tagOpacity?: number;
+  tagW?: number;
+  tagH?: number;
+  tagOffsetX?: number;
+  tagOffsetY?: number;
+  countedName?: string;
+  tagAngle?: number;
+}> = ({
+  spot,
+  cx,
+  cy,
+  maxW,
+  maxH,
+  spotOpacity,
+  tagOpacity = 0,
+  tagW = 28,
+  tagH = 38,
+  tagOffsetX = 46,
+  tagOffsetY = -12,
+  countedName,
+  tagAngle = 4,
+}) => {
+  const { mediaSrc } = useScene();
+  if (spotOpacity <= 0.005 && tagOpacity <= 0.005) return null;
+  return (
+    <div
+      data-counted={countedName}
+      style={{
+        position: "absolute",
+        left: cx - maxW / 2,
+        top: cy - maxH / 2,
+        width: maxW,
+        height: maxH,
+        opacity: spotOpacity,
+        pointerEvents: "none",
+      }}
+    >
+      <Img
+        src={mediaSrc(spot.spot)}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "contain",
+          filter: "drop-shadow(0 2px 3px rgba(40, 28, 16, 0.22))",
+        }}
+      />
+      {tagOpacity > 0.005 && (
+        <BlueTag
+          width={tagW}
+          height={tagH}
+          angle={tagAngle}
+          opacity={tagOpacity}
+          style={{
+            position: "absolute",
+            left: maxW / 2 + tagOffsetX - tagW / 2,
+            top: maxH / 2 + tagOffsetY - tagH / 2,
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+// Reusable Year-1 board list (left half, slots 0..9, optional 11th slot 10)
+const Y1BoardList: React.FC<{
+  slotOpacities: number[]; // length 10 or 11
+  outlineOpacity: number;
+  showExtraSlot?: boolean;
+  highlightBoxOpacity?: number;
+  countedPrefix?: string;
+  countRest?: boolean;
+}> = ({
+  slotOpacities,
+  outlineOpacity,
+  showExtraSlot = false,
+  highlightBoxOpacity = 0,
+  countedPrefix = "police-y1",
+  countRest = true,
+}) => {
+  const totalSlots = showExtraSlot ? 11 : 10;
+  return (
+    <>
+      {highlightBoxOpacity > 0.005 && (
+        <div
+          style={{
+            position: "absolute",
+            left: Y1_LIST_X0 - 16,
+            top: Y1_LIST_Y - 14 - BOARD_Y,
+            width: 10 * Y1_LIST_PITCH + 2,
+            height: LIST_TAG_H + 28,
+            border: `4px solid ${INK}`,
+            backgroundColor: "rgba(255, 248, 224, 0.28)",
+            borderRadius: 14,
+            opacity: highlightBoxOpacity,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+      {Array.from({ length: totalSlots }).map((_, i) => {
+        const tagOp = slotOpacities[i] ?? 0;
+        const left = Y1_LIST_X0 + i * Y1_LIST_PITCH;
+        const top = Y1_LIST_Y - BOARD_Y;
+        const isLit = tagOp >= 0.5;
+        return (
+          <React.Fragment key={i}>
+            {!isLit && (
+              <TagOutlineSlot
+                width={LIST_TAG_W}
+                height={LIST_TAG_H}
+                opacity={outlineOpacity}
+                countedName={countRest && i < 10 ? `${countedPrefix}-rest` : undefined}
+                style={{ position: "absolute", left, top }}
+              />
+            )}
+            {tagOp > 0.005 && (
+              <BlueTag
+                width={LIST_TAG_W}
+                height={LIST_TAG_H}
+                opacity={tagOp}
+                countedName={countedPrefix}
+                style={{ position: "absolute", left, top }}
+              />
+            )}
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+};
+
+// Reusable Year-2 board list (right half, 2 rows of 10 = 20)
+const Y2BoardList: React.FC<{
+  slotOpacities: number[]; // length 20
+  outlineOpacity: number;
+  highlightBoxOpacity?: number;
+  extraRowBracketOpacity?: number;
+  countedPrefix?: string;
+  countRest?: boolean;
+}> = ({
+  slotOpacities,
+  outlineOpacity,
+  highlightBoxOpacity = 0,
+  extraRowBracketOpacity = 0,
+  countedPrefix = "police-y2",
+  countRest = true,
+}) => (
+  <>
+    {highlightBoxOpacity > 0.005 && (
+      <div
+        style={{
+          position: "absolute",
+          left: Y2_LIST_X0 - 16,
+          top: Y2_LIST_Y0 - 12 - BOARD_Y,
+          width: 10 * Y2_LIST_PITCH + 2,
+          height: Y2_LIST_Y1 - Y2_LIST_Y0 + LIST_TAG_H + 24,
+          border: `4px solid ${INK}`,
+          backgroundColor: "rgba(255, 248, 224, 0.28)",
+          borderRadius: 14,
+          opacity: highlightBoxOpacity,
+          pointerEvents: "none",
+        }}
+      />
+    )}
+    {extraRowBracketOpacity > 0.005 && (
+      <div
+        style={{
+          position: "absolute",
+          left: Y2_LIST_X0 - 10,
+          top: Y2_LIST_Y1 - 6 - BOARD_Y,
+          width: 10 * Y2_LIST_PITCH - 10,
+          height: LIST_TAG_H + 12,
+          border: `3.5px solid ${TAG_BLUE}`,
+          borderRadius: 12,
+          opacity: extraRowBracketOpacity,
+          pointerEvents: "none",
+        }}
+      />
+    )}
+    {Array.from({ length: 20 }).map((_, i) => {
+      const r = Math.floor(i / 10);
+      const c = i % 10;
+      const left = Y2_LIST_X0 + c * Y2_LIST_PITCH;
+      const top = (r === 0 ? Y2_LIST_Y0 : Y2_LIST_Y1) - BOARD_Y;
+      const tagOp = slotOpacities[i] ?? 0;
+      const isLit = tagOp >= 0.5;
+      return (
+        <React.Fragment key={i}>
+          {!isLit && (
+            <TagOutlineSlot
+              width={LIST_TAG_W}
+              height={LIST_TAG_H}
+              opacity={outlineOpacity}
+              countedName={countRest ? `${countedPrefix}-rest` : undefined}
+              style={{ position: "absolute", left, top }}
+            />
+          )}
+          {tagOp > 0.005 && (
+            <BlueTag
+              width={LIST_TAG_W}
+              height={LIST_TAG_H}
+              opacity={tagOp}
+              countedName={countedPrefix}
+              style={{ position: "absolute", left, top }}
+            />
+          )}
+        </React.Fragment>
+      );
+    })}
+  </>
+);
+
+// Subtle vertical wood divider between y1 and y2 board lists
+const BoardDivider: React.FC<{ opacity?: number }> = ({ opacity = 1 }) =>
+  opacity <= 0.005 ? null : (
+    <div
+      style={{
+        position: "absolute",
+        left: 958,
+        top: 26,
+        width: 3,
+        height: 256,
+        backgroundColor: "rgba(58, 38, 20, 0.36)",
+        borderRadius: 2,
+        opacity,
+        pointerEvents: "none",
+      }}
+    />
+  );
+
+// ---------------------------------------------------------------------------
+// s01 — Porch hook: bike taken, blue police-count bar doubles
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+  const fTakes = at("takes");
+  const fNextYear = at("next year");
+  const fPoliceCount = at("police count");
+  const fDoubles = at("doubles");
+  const fWorried = at("worried");
+
+  // Cross-fade porch_bike -> porch_empty on "takes"
+  const emptyOp = smooth((frame - fTakes) / 14);
+  // Subtle light shift for "Next year" (morning -> slightly warmer next-year afternoon)
+  const yearShift = smooth((frame - fNextYear) / 36);
+  const lightFilter = `brightness(${1 + 0.04 * yearShift}) saturate(${1 + 0.05 * yearShift})`;
+
+  // Blue police-count bar (height 1x = 185 px, 2x = 370 px)
+  const barEnter = smooth((frame - fPoliceCount) / 14);
+  const bar1H = 185 * smooth((frame - fPoliceCount) / 20);
+  const bar2Extra = 185 * smooth((frame - fDoubles) / 22);
+  const barH = bar1H + bar2Extra;
+  const barX = 1495;
+  const barW = 112;
+  const barBaseY = 825;
+
+  const lblDoubledOp = fadeWindow(frame, fDoubles);
+  const lblWorriedOp = fadeWindow(frame, fWorried - 10, undefined, 6);
+
+  return (
+    <SceneFrame background="#E7DEC9">
+      <PaintedPlate src="porch_bike.jpg" scale={1.06} filter={lightFilter} />
+      <PaintedPlate src="porch_empty.jpg" scale={1.06} opacity={emptyOp} filter={lightFilter} />
+
+      {/* Subtle warm brightening on the porch step when next year arrives */}
+      {yearShift > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "radial-gradient(circle at 72% 45%, rgba(255,244,210,0.14), rgba(255,244,210,0) 65%)",
+            opacity: yearShift,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      {/* Blue police-count bar on clear right side (only visible once narrated) */}
+      {barEnter > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: barEnter, pointerEvents: "none" }}>
+          {/* Ground rule */}
+          <div
+            style={{
+              position: "absolute",
+              left: barX - 36,
+              top: barBaseY,
+              width: barW + 72,
+              height: 5,
+              borderRadius: 3,
+              backgroundColor: INK,
+            }}
+          />
+          {/* The single blue bar growing in place 1x -> 2x */}
+          <div
+            style={{
+              position: "absolute",
+              left: barX,
+              top: barBaseY - barH,
+              width: barW,
+              height: barH,
+              backgroundColor: TAG_BLUE,
+              border: `3.5px solid ${TAG_BLUE_DARK}`,
+              borderBottom: "none",
+              borderRadius: "8px 8px 0 0",
+              boxShadow: "0 4px 16px rgba(16, 43, 120, 0.25)",
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                left: 8,
+                top: 10,
+                bottom: 0,
+                width: 6,
+                borderRadius: 3,
+                backgroundColor: TAG_BLUE_LIGHT,
+                opacity: 0.42,
+              }}
+            />
+          </div>
+          {/* Baseline 1x hairline marker drawn over bar so doubling is unmistakable */}
+          <div
+            style={{
+              position: "absolute",
+              left: barX - 24,
+              top: barBaseY - 185,
+              width: barW + 48,
+              height: 0,
+              borderTop: `3.5px dashed rgba(247, 240, 226, 0.92)`,
+              opacity: smooth((frame - (fDoubles - 4)) / 10),
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: barX - 24,
+              top: barBaseY - 185,
+              width: 24,
+              height: 0,
+              borderTop: `3.5px solid ${INK}`,
+              opacity: smooth((frame - (fDoubles - 4)) / 10),
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: barX + barW,
+              top: barBaseY - 185,
+              width: 24,
+              height: 0,
+              borderTop: `3.5px solid ${INK}`,
+              opacity: smooth((frame - (fDoubles - 4)) / 10),
+            }}
+          />
+        </div>
+      )}
+
+      <PaperLabel x={1551} y={268} align="center" opacity={lblDoubledOp}>
+        Police count: doubled
+      </PaperLabel>
+
+      <PaperLabel x={1551} y={358} align="center" opacity={lblWorriedOp}>
+        Twice as worried?
+      </PaperLabel>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — Shared STEMhop title card
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Street plate, 40 empty spots appear in 5 rows of 8, lock ring
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const fStartSpots = at("this year"); // ~1.94 s (frame 58)
+  const fYourBike = at("your bike"); // ~4.60 s (frame 138)
+  const fEachEmpty = at("each empty"); // ~5.72 s (frame 172)
+  const fOneTheft = at("one theft"); // ~7.58 s (frame 227)
+
+  // Slow gentle settle on street plate at opening (first 2.8 s)
+  const scale = 1.06 + 0.02 * (1 - smooth(frame / 75));
+
+  // Bring in all 40 spots at 1.05 frames each starting on "this year" (all 40 in by ~14.97 s,
+  // max 5 spots cross 0.5 in any 5-frame probe window so thefts-y1 never jumps).
+  const spotOps = Y1_SPOTS.map((_, i) => smooth((frame - (fStartSpots + i * 1.05)) / 6));
+  const theftsCount = spotOps.filter((o) => o >= 0.5).length;
+
+  const bikePos = gridY1Pos(Y1_BIKE_SPOT.row, Y1_BIKE_SPOT.col, 0);
+  const ringOp = fadeWindow(frame, fYourBike);
+  const ringPulse = 1 + 0.14 * Math.sin(Math.PI * smooth((frame - fOneTheft) / 24));
+  const lblMadeUpOp = fadeWindow(frame, 8);
+  const lblCountOp = fadeWindow(frame, fStartSpots + 2);
+
+  // Subtle recessed slot frames arrive row by row on "Each empty spot is one theft, one loss for someone"
+  const rowTileOps = [0, 1, 2, 3, 4].map((r) =>
+    smooth((frame - (fEachEmpty + r * 18)) / 14)
+  );
+
+  // Subtle highlight glow around your_bike on "empty spot" so the ring feels alive
+  const bikeRingR = frame >= fEachEmpty ? 54 * ringPulse : 54;
+
+  return (
+    <SceneFrame background="#E7DEC9">
+      <PaintedPlate src="street.jpg" scale={scale} translateY={-16} />
+
+      {/* Quiet pencil-outline empty-spot frames under each theft, arriving row by row */}
+      {Y1_SPOTS.map((s) => {
+        const op = rowTileOps[s.row];
+        if (op <= 0.005) return null;
+        const pos = gridY1Pos(s.row, s.col, 0);
+        return (
+          <div
+            key={`tile-${s.id}`}
+            style={{
+              position: "absolute",
+              left: pos.cx - 64,
+              top: pos.cy - 44,
+              width: 128,
+              height: 88,
+              borderRadius: 12,
+              border: "2.5px solid rgba(58, 42, 26, 0.52)",
+              backgroundColor: s.your_bike
+                ? "rgba(255, 248, 224, 0.52)"
+                : "rgba(92, 72, 48, 0.12)",
+              opacity: op,
+              pointerEvents: "none",
+            }}
+          />
+        );
+      })}
+
+      {/* Warm sunlit backing disk around your_bike's lock when named */}
+      {ringOp > 0.005 && (
+        <div
+          style={{
+            position: "absolute",
+            left: bikePos.cx - 64,
+            top: bikePos.cy - 46,
+            width: 128,
+            height: 92,
+            borderRadius: 14,
+            backgroundColor: "rgba(255, 248, 224, 0.58)",
+            border: "3px solid rgba(58, 42, 26, 0.55)",
+            opacity: ringOp * (1 - rowTileOps[Y1_BIKE_SPOT.row] * 0.5),
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      {Y1_SPOTS.map((s, i) => {
+        const pos = gridY1Pos(s.row, s.col, 0);
+        return (
+          <SpotSprite
+            key={s.id}
+            spot={s}
+            cx={pos.cx}
+            cy={pos.cy}
+            maxW={112}
+            maxH={82}
+            spotOpacity={spotOps[i]}
+            countedName="thefts-y1"
+          />
+        );
+      })}
+
+      <LockRing cx={bikePos.cx} cy={bikePos.cy} r={bikeRingR} opacity={ringOp} />
+
+      <PaperLabel x={96} y={58} opacity={lblMadeUpOp}>
+        A made-up street
+      </PaperLabel>
+
+      <PaperLabel x={1460} y={58} opacity={lblCountOp}>
+        <span data-counter="thefts-y1">{theftsCount}</span> thefts
+      </PaperLabel>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — Board rises, 10 blue tags tie onto street & y1 list; 30 stay bare
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const fPolice = at("police count"); // 0.40 s
+  const fListsOnly = at("lists only"); // 1.18 s
+  const fByPhone = at("by phone"); // 3.14 s
+  const fSuppose = at("suppose"); // 5.64 s
+  const fTieTag = at("tie a blue tag"); // 7.46 s
+  const fOther = at("happen", { offsetSec: -0.58 }); // "The other 30" at ~9.84 s
+
+  // Smooth transition from s02 full street (0) -> lifted street + board (1)
+  const lift = smooth((frame - Math.max(0, fPolice - 6)) / 24);
+  const boardOp = smooth((frame - Math.max(0, fPolice - 2)) / 18);
+  const outlineOp = smooth((frame - fListsOnly) / 14);
+
+  // Phone icon clearly beside the first tagged spot on "by phone" (no overlap with spot or tag)
+  const firstTagSpot = Y1_TAGGED_ORDERED[0];
+  const firstTagPos = gridY1Pos(firstTagSpot.row, firstTagSpot.col, 1);
+  const phoneOp = fadeWindow(frame, fByPhone, fByPhone + 58, 8);
+  const phonePulse = smooth((frame - fByPhone) / 54);
+
+  // Tie 10 blue tags one by one from "Suppose 10" through "each of those" (~105 frames)
+  const tagStart = fSuppose;
+  const tagStep = Math.max(7, (fTieTag + 50 - fSuppose) / 10);
+  const tagOpsByOrder = Y1_TAGGED_ORDERED.map((_, order) =>
+    smooth((frame - (tagStart + order * tagStep)) / 8)
+  );
+  const policeCount = tagOpsByOrder.filter((o) => o >= 0.5).length;
+
+  const bikePos = gridY1Pos(Y1_BIKE_SPOT.row, Y1_BIKE_SPOT.col, lift);
+  const lblListOp = fadeWindow(frame, fSuppose - 4);
+  const lblNeverOp = fadeWindow(frame, fOther);
+
+  // Count the 30 bare spots directly
+  const neverCount = Y1_SPOTS.filter((s) => !s.tag).length;
+
+  return (
+    <SceneFrame background="#E7DEC9">
+      <PaintedPlate src="street.jpg" scale={1.06} translateY={-16 - 134 * lift} />
+
+      {/* Carry over empty-spot frames seamlessly from s02, lifting with each spot */}
+      {Y1_SPOTS.map((s) => {
+        const pos = gridY1Pos(s.row, s.col, lift);
+        const tw = 128 - 18 * lift;
+        const th = 88 - 14 * lift;
+        return (
+          <div
+            key={`tile-${s.id}`}
+            style={{
+              position: "absolute",
+              left: pos.cx - tw / 2,
+              top: pos.cy - th / 2,
+              width: tw,
+              height: th,
+              borderRadius: 11,
+              border: "2.5px solid rgba(58, 42, 26, 0.52)",
+              backgroundColor: s.your_bike
+                ? "rgba(255, 248, 224, 0.52)"
+                : "rgba(92, 72, 48, 0.12)",
+              pointerEvents: "none",
+            }}
+          />
+        );
+      })}
+
+      {Y1_SPOTS.map((s) => {
+        const pos = gridY1Pos(s.row, s.col, lift);
+        const tagOp = s.tag ? tagOpsByOrder[s.tag_order ?? 0] : 0;
+        const countedNames = s.tag ? "thefts-y1" : "thefts-y1 never-y1";
+        return (
+          <SpotSprite
+            key={s.id}
+            spot={s}
+            cx={pos.cx}
+            cy={pos.cy}
+            maxW={108 - 10 * lift}
+            maxH={80 - 12 * lift}
+            spotOpacity={1}
+            tagOpacity={tagOp}
+            tagW={30}
+            tagH={42}
+            tagOffsetX={42}
+            tagOffsetY={-10}
+            countedName={countedNames}
+          />
+        );
+      })}
+
+      <LockRing cx={bikePos.cx} cy={bikePos.cy} r={48 - 4 * lift} opacity={1} />
+
+      <SmallPhone
+        x={firstTagPos.cx - 88}
+        y={firstTagPos.cy - 8}
+        width={52}
+        height={84}
+        opacity={phoneOp}
+        pulse={phonePulse}
+      />
+
+      <BoardPanel y={BOARD_Y + (1 - boardOp) * 40} h={BOARD_H} opacity={boardOp}>
+        <Y1BoardList
+          slotOpacities={tagOpsByOrder}
+          outlineOpacity={outlineOp}
+          countedPrefix="police-y1"
+          countRest
+        />
+      </BoardPanel>
+
+      <PaperLabel x={96} y={58} opacity={1}>
+        A made-up street
+      </PaperLabel>
+
+      <PaperLabel x={128} y={766} opacity={lblListOp}>
+        Police list:{" "}
+        <span data-counter="police-y1" data-total="10">
+          {policeCount}
+        </span>
+      </PaperLabel>
+
+      <PaperLabel x={1020} y={856} opacity={lblNeverOp}>
+        <span data-counter="never-y1">{neverCount}</span> never reached police
+      </PaperLabel>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06 — Gray wash over street, y2 list fills to 20, three choices appear
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const fSecondYear = at("second year"); // 0.64 s
+  const fPoliceList = at("police list"); // 2.92 s
+  const fDoubles = at("doubles"); // 3.52 s
+  const fLastYear = at("last year"); // 5.42 s
+  const fHowMany = at("how many things"); // 8.52 s
+  const fTakenThis = at("taken this time"); // 9.24 s
+  const fNoWay = at("no way to know"); // 11.94 s
+
+  const fEighty = fTakenThis + Math.round(1.32 * 30); // ~10.56 s
+  const fForty = fTakenThis + Math.round(1.76 * 30); // ~11.00 s
+
+  // Wash covers only the road band (y 266..744) with a soft top edge so houses & trees stay colorful
+  const washOp = smooth((frame - fSecondYear) / 28);
+  const spotsVisible = washOp < 0.5;
+
+  // Fading out s03's "30 never reached police" cleanly; keep "Police list: 10" visible!
+  const oldNeverOp = 1 - smooth(frame / 10);
+  const oldMadeUpOp = 1 - smooth((frame - fSecondYear) / 12);
+
+  // y2 board slots: outlines appear on "police list", all 20 fill between 37.2 s and 38.4 s film time
+  const y2OutlineOp = smooth((frame - fPoliceList) / 14);
+  const y2Ops = Array.from({ length: 20 }).map((_, i) =>
+    smooth((frame - (fDoubles + 2 + i * 1.55)) / 5)
+  );
+  const y2Count = y2Ops.filter((o) => o >= 0.5).length;
+
+  // Guide the viewer's eye on "Last year..." (highlight Y1 list) and "how many things" (quiet "?" on washed street + Y2 list)
+  const y1HlOp = fadeWindow(frame, fLastYear, fHowMany - 6, 12);
+  const y2HlOp = fadeWindow(frame, fHowMany, fNoWay + 12, 12);
+  const qBadgeOp = smooth((frame - fHowMany) / 14);
+
+  const lblSecondYearOp = fadeWindow(frame, fSecondYear + 4);
+  const lblY2ListOp = fadeWindow(frame, fDoubles);
+  const choice1Op = fadeWindow(frame, fEighty);
+  const choice2Op = fadeWindow(frame, fForty);
+  const choice3Op = fadeWindow(frame, fNoWay);
+
+  return (
+    <SceneFrame background="#E7DEC9">
+      <PaintedPlate src="street.jpg" scale={1.06} translateY={-150} />
+
+      {spotsVisible &&
+        Y1_SPOTS.map((s) => {
+          const pos = gridY1Pos(s.row, s.col, 1);
+          return (
+            <React.Fragment key={s.id}>
+              <div
+                style={{
+                  position: "absolute",
+                  left: pos.cx - 55,
+                  top: pos.cy - 37,
+                  width: 110,
+                  height: 74,
+                  borderRadius: 11,
+                  border: "2.5px solid rgba(58, 42, 26, 0.52)",
+                  backgroundColor: s.your_bike
+                    ? "rgba(255, 248, 224, 0.52)"
+                    : "rgba(92, 72, 48, 0.12)",
+                  opacity: 1 - washOp,
+                  pointerEvents: "none",
+                }}
+              />
+              <SpotSprite
+                spot={s}
+                cx={pos.cx}
+                cy={pos.cy}
+                maxW={98}
+                maxH={68}
+                spotOpacity={1 - washOp}
+                tagOpacity={s.tag ? 1 - washOp : 0}
+                tagW={30}
+                tagH={42}
+                tagOffsetX={42}
+                tagOffsetY={-10}
+              />
+            </React.Fragment>
+          );
+        })}
+
+      {/* Soft-topped gray wash over only the road band (houses & trees stay in full painted color) */}
+      <RoadBandWash opacity={washOp} />
+
+      {/* Quiet dashed-outline question mark marking the unknown street (carries into s07_hold) */}
+      <QuestionBadge cx={960} cy={592} radius={64} opacity={qBadgeOp} />
+
+      <BoardPanel y={BOARD_Y} h={BOARD_H}>
+        <Y1BoardList
+          slotOpacities={Array(10).fill(1)}
+          outlineOpacity={1}
+          highlightBoxOpacity={y1HlOp}
+          countedPrefix="police-y1"
+          countRest={false}
+        />
+        <BoardDivider opacity={y2OutlineOp} />
+        <Y2BoardList
+          slotOpacities={y2Ops}
+          outlineOpacity={y2OutlineOp}
+          highlightBoxOpacity={y2HlOp}
+          countedPrefix="police-y2"
+          countRest
+        />
+      </BoardPanel>
+
+      {/* Transition labels */}
+      <PaperLabel x={96} y={58} opacity={oldMadeUpOp}>
+        A made-up street
+      </PaperLabel>
+      <PaperLabel x={96} y={58} opacity={lblSecondYearOp}>
+        Second year, made up
+      </PaperLabel>
+      <PaperLabel x={128} y={766}>
+        Police list:{" "}
+        <span data-counter="police-y1" data-total="10">
+          10
+        </span>
+      </PaperLabel>
+      <PaperLabel x={1020} y={856} opacity={oldNeverOp}>
+        <span data-fixed-number="previous label fading out">30</span> never reached police
+      </PaperLabel>
+
+      <PaperLabel x={1018} y={766} opacity={lblY2ListOp}>
+        Police list:{" "}
+        <span data-counter="police-y2" data-total="20">
+          {y2Count}
+        </span>
+      </PaperLabel>
+
+      {/* Three equal choice cards over the washed street */}
+      <PaperLabel x={420} y={356} align="center" minWidth={300} opacity={choice1Op} padding="20px 36px">
+        Eighty?
+      </PaperLabel>
+      <PaperLabel x={880} y={356} align="center" minWidth={300} opacity={choice2Op} padding="20px 36px">
+        Forty?
+      </PaperLabel>
+      <PaperLabel x={1410} y={356} align="center" minWidth={400} opacity={choice3Op} padding="20px 36px">
+        No way to know?
+      </PaperLabel>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07_hold — Silent 5 s hold: nothing moves, nothing hints
+// ---------------------------------------------------------------------------
+const s07_hold: React.FC = () => (
+  <SceneFrame background="#E7DEC9">
+    <PaintedPlate src="street.jpg" scale={1.06} translateY={-150} />
+    <RoadBandWash opacity={1} />
+    <QuestionBadge cx={960} cy={592} radius={64} opacity={1} />
+
+    <BoardPanel y={BOARD_Y} h={BOARD_H}>
+      <Y1BoardList
+        slotOpacities={Array(10).fill(1)}
+        outlineOpacity={1}
+        countedPrefix="police-y1"
+        countRest={false}
+      />
+      <BoardDivider />
+      <Y2BoardList
+        slotOpacities={Array(20).fill(1)}
+        outlineOpacity={1}
+        countedPrefix="police-y2"
+        countRest={false}
+      />
+    </BoardPanel>
+
+    <PaperLabel x={96} y={58}>
+      Second year, made up
+    </PaperLabel>
+    <PaperLabel x={128} y={766}>
+      Police list:{" "}
+      <span data-counter="police-y1" data-total="10">
+        10
+      </span>
+    </PaperLabel>
+    <PaperLabel x={1018} y={766}>
+      Police list:{" "}
+      <span data-counter="police-y2" data-total="20">
+        20
+      </span>
+    </PaperLabel>
+
+    <PaperLabel x={420} y={356} align="center" minWidth={300} padding="20px 36px">
+      Eighty?
+    </PaperLabel>
+    <PaperLabel x={880} y={356} align="center" minWidth={300} padding="20px 36px">
+      Forty?
+    </PaperLabel>
+    <PaperLabel x={1410} y={356} align="center" minWidth={400} padding="20px 36px">
+      No way to know?
+    </PaperLabel>
+
+    <CountdownRing
+      x={1736}
+      y={648}
+      size={70}
+      color={INK}
+      trackColor="rgba(43, 34, 25, 0.22)"
+    />
+  </SceneFrame>
+);
+
+// ---------------------------------------------------------------------------
+// s08 — Reveal: two streets side by side (y1 w/ 10 tags, y2 w/ 40 new spots)
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const fListAlone = at("list alone"); // 1.36 s
+  const fItWas = at("it was"); // 3.40 s
+  const fMoreNeighbors = at("more neighbors"); // 5.34 s
+  const fCalledPolice = at("called police"); // 5.90 s
+
+  // Other two choices fade out immediately; "No way to know?" lingers slightly
+  const otherChoicesOp = 1 - smooth(frame / 10);
+  const thirdChoiceOp = 1 - smooth((frame - fListAlone) / 14);
+  const oldSecondYearOp = 1 - smooth((frame - fListAlone) / 12);
+
+  // Cross-fade washed road street -> two side-by-side plain-road streets
+  const revealOp = smooth((frame - (fListAlone + 6)) / 24);
+  // y2 board list dims cleanly back to broken outlines one by one so counter follows smoothly (20 -> 0)
+  const y2ListOps = Array.from({ length: 20 }).map((_, i) => {
+    const revIdx = 19 - i;
+    return 1 - smooth((frame - (fListAlone + 2 + revIdx * 2.2)) / 8);
+  });
+  const y2BoardCount = y2ListOps.filter((o) => o >= 0.5).length;
+  const lblY2DimOp = 1 - smooth((frame - (fListAlone + 44)) / 10);
+
+  // All 40 year-two spots arrive by 55.5 s film time (3.70 s local = frame 111; "forty again" starts 55.58 s)
+  const y2Start = fListAlone + 22; // ~frame 63
+  const y2SpotOps = Y2_SPOTS.map((_, i) => smooth((frame - (y2Start + i * 1.0)) / 8));
+
+  // Focus cue on "more neighbors called police. Watch." — persists into s08m with zero flicker
+  const y2FocusOp = smooth((frame - fMoreNeighbors) / 14);
+  const cuePhoneOp = smooth((frame - fCalledPolice) / 10);
+  const cuePhonePulse = clamp((frame - fCalledPolice) / 36);
+
+  const lblY1Op = fadeWindow(frame, fListAlone + 14);
+  const lblY2Op = fadeWindow(frame, fItWas - 26);
+  const lblMadeUpOp = fadeWindow(frame, fListAlone + 14);
+
+  return (
+    <SceneFrame background="#E6DCC8">
+      {/* Street plate + road-band wash fading out cleanly so houses/trees stay visible until reveal */}
+      {revealOp < 0.995 && (
+        <div style={{ position: "absolute", inset: 0, opacity: 1 - revealOp, pointerEvents: "none" }}>
+          <PaintedPlate src="street.jpg" scale={1.06} translateY={-150} />
+          <RoadBandWash opacity={1} />
+          <QuestionBadge cx={960} cy={592} radius={64} opacity={1} />
+        </div>
+      )}
+
+      {/* Two side-by-side painted road panels */}
+      <div style={{ position: "absolute", inset: 0, opacity: revealOp }}>
+        {/* Left street panel (Year 1) */}
+        <div
+          style={{
+            position: "absolute",
+            left: LEFT_PANEL.x,
+            top: LEFT_PANEL.y,
+            width: LEFT_PANEL.w,
+            height: LEFT_PANEL.h,
+            overflow: "hidden",
+            borderRadius: 10,
+            border: "3px solid rgba(58, 42, 26, 0.35)",
+            boxShadow: "0 4px 12px rgba(32, 22, 12, 0.14)",
+          }}
+        >
+          <PlainRoadCrop offsetX={-440} />
+        </div>
+        {Y1_SPOTS.map((s) => {
+          const pos = gridTwoStreetPos(LEFT_PANEL, s.row, s.col);
+          return (
+            <SpotSprite
+              key={s.id}
+              spot={s}
+              cx={pos.cx}
+              cy={pos.cy}
+              maxW={73}
+              maxH={65}
+              spotOpacity={1}
+              tagOpacity={s.tag ? 1 : 0}
+              tagW={30}
+              tagH={43}
+              tagOffsetX={36}
+              tagOffsetY={-8}
+              countedName="thefts-y1"
+            />
+          );
+        })}
+
+        {/* Right street panel (Year 2: 40 new spots, NO tags yet) */}
+        <div
+          style={{
+            position: "absolute",
+            left: RIGHT_PANEL.x,
+            top: RIGHT_PANEL.y,
+            width: RIGHT_PANEL.w,
+            height: RIGHT_PANEL.h,
+            overflow: "hidden",
+            borderRadius: 10,
+            border: "3px solid rgba(58, 42, 26, 0.35)",
+            boxShadow: "0 4px 12px rgba(32, 22, 12, 0.14)",
+          }}
+        >
+          <PlainRoadCrop offsetX={-920} />
+          {y2FocusOp > 0.005 && (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                border: `5px solid ${INK}`,
+                borderRadius: 8,
+                backgroundColor: "rgba(255, 248, 224, 0.14)",
+                opacity: y2FocusOp,
+                pointerEvents: "none",
+              }}
+            />
+          )}
+        </div>
+        {Y2_SPOTS.map((s, i) => {
+          const pos = gridTwoStreetPos(RIGHT_PANEL, s.row, s.col);
+          return (
+            <SpotSprite
+              key={s.id}
+              spot={s}
+              cx={pos.cx}
+              cy={pos.cy}
+              maxW={73}
+              maxH={65}
+              spotOpacity={y2SpotOps[i]}
+              tagOpacity={0}
+              countedName="thefts-y2"
+            />
+          );
+        })}
+      </div>
+
+      <BoardPanel y={BOARD_Y} h={BOARD_H}>
+        <Y1BoardList
+          slotOpacities={Array(10).fill(1)}
+          outlineOpacity={1}
+          countedPrefix="police-y1"
+          countRest={false}
+        />
+        <BoardDivider />
+        <Y2BoardList
+          slotOpacities={y2ListOps}
+          outlineOpacity={1}
+          highlightBoxOpacity={y2FocusOp}
+          countedPrefix="police-y2"
+          countRest={false}
+        />
+      </BoardPanel>
+
+      {/* Cue phone over the empty Year-2 board list on "called police", handed off seamlessly into s08m */}
+      <SmallPhone
+        x={1380}
+        y={926}
+        width={68}
+        height={110}
+        opacity={cuePhoneOp}
+        pulse={cuePhonePulse}
+      />
+
+      {/* Old choice cards fading away */}
+      <PaperLabel x={96} y={58} opacity={oldSecondYearOp}>
+        Second year, made up
+      </PaperLabel>
+      <PaperLabel x={420} y={356} align="center" minWidth={300} opacity={otherChoicesOp} padding="20px 36px">
+        Eighty?
+      </PaperLabel>
+      <PaperLabel x={880} y={356} align="center" minWidth={300} opacity={otherChoicesOp} padding="20px 36px">
+        Forty?
+      </PaperLabel>
+      <PaperLabel x={1410} y={356} align="center" minWidth={400} opacity={thirdChoiceOp} padding="20px 36px">
+        No way to know?
+      </PaperLabel>
+
+      {/* New street labels (header row) */}
+      <PaperLabel x={96} y={58} fontSize={38} padding="8px 18px" opacity={lblY1Op} fixedNumberReason="year index and fixed year 1 total">
+        Year 1: 40 thefts
+      </PaperLabel>
+      <PaperLabel x={980} y={58} fontSize={38} padding="8px 18px" opacity={lblY2Op} fixedNumberReason="year index and fixed year 2 total">
+        Year 2: 40 new thefts
+      </PaperLabel>
+      <PaperLabel x={1790} y={60} align="right" fontSize={36} padding="8px 16px" opacity={lblMadeUpOp}>
+        A made-up street
+      </PaperLabel>
+
+      {/* Keep Police list: 10 above the left list until s08m */}
+      <PaperLabel x={128} y={766}>
+        Police list:{" "}
+        <span data-counter="police-y1" data-total="10">
+          10
+        </span>
+      </PaperLabel>
+      <PaperLabel x={1018} y={766} opacity={lblY2DimOp}>
+        Police list:{" "}
+        <span data-counter="police-y2">{y2BoardCount}</span>
+      </PaperLabel>
+    </SceneFrame>
+  );
+};
+
+// Shared two-street background component used by s08m and s08b (zero camera movement)
+const TwoStreetStage: React.FC<{
+  y2TagOpacity: (s: Y2Spot) => number;
+  y2ListOps: number[];
+  phoneForSpot?: (s: Y2Spot) => { opacity: number; pulse: number } | null;
+  y1Highlight?: number;
+  y2Highlight?: number;
+  y2PanelHighlight?: number;
+  y2ExtraRow?: number;
+  children?: React.ReactNode;
+}> = ({
+  y2TagOpacity,
+  y2ListOps,
+  phoneForSpot,
+  y1Highlight = 0,
+  y2Highlight = 0,
+  y2PanelHighlight = 0,
+  y2ExtraRow = 0,
+  children,
+}) => {
+  return (
+    <SceneFrame background="#E6DCC8">
+      {/* Left street panel (Year 1 — frozen, plain road) */}
+      <div
+        style={{
+          position: "absolute",
+          left: LEFT_PANEL.x,
+          top: LEFT_PANEL.y,
+          width: LEFT_PANEL.w,
+          height: LEFT_PANEL.h,
+          overflow: "hidden",
+          borderRadius: 10,
+          border: "3px solid rgba(58, 42, 26, 0.35)",
+          boxShadow: "0 4px 12px rgba(32, 22, 12, 0.14)",
+        }}
+      >
+        <PlainRoadCrop offsetX={-440} />
+      </div>
+      {Y1_SPOTS.map((s) => {
+        const pos = gridTwoStreetPos(LEFT_PANEL, s.row, s.col);
+        return (
+          <SpotSprite
+            key={s.id}
+            spot={s}
+            cx={pos.cx}
+            cy={pos.cy}
+            maxW={73}
+            maxH={65}
+            spotOpacity={1}
+            tagOpacity={s.tag ? 1 : 0}
+            tagW={30}
+            tagH={43}
+            tagOffsetX={36}
+            tagOffsetY={-8}
+            countedName="thefts-y1"
+          />
+        );
+      })}
+
+      {/* Right street panel (Year 2, plain road) */}
+      <div
+        style={{
+          position: "absolute",
+          left: RIGHT_PANEL.x,
+          top: RIGHT_PANEL.y,
+          width: RIGHT_PANEL.w,
+          height: RIGHT_PANEL.h,
+          overflow: "hidden",
+          borderRadius: 10,
+          border: "3px solid rgba(58, 42, 26, 0.35)",
+          boxShadow: "0 4px 12px rgba(32, 22, 12, 0.14)",
+        }}
+      >
+        <PlainRoadCrop offsetX={-920} />
+        {y2PanelHighlight > 0.005 && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              border: `5px solid ${INK}`,
+              borderRadius: 8,
+              backgroundColor: "rgba(255, 248, 224, 0.14)",
+              opacity: y2PanelHighlight,
+              pointerEvents: "none",
+            }}
+          />
+        )}
+      </div>
+      {Y2_SPOTS.map((s) => {
+        const pos = gridTwoStreetPos(RIGHT_PANEL, s.row, s.col);
+        const ph = phoneForSpot ? phoneForSpot(s) : null;
+        const phoneOnLeft = s.col === 7 || s.id === "y2-0-3" || s.id === "y2-1-1";
+        const phoneX = phoneOnLeft ? pos.cx - 56 : pos.cx + 50;
+        return (
+          <React.Fragment key={s.id}>
+            <SpotSprite
+              spot={s}
+              cx={pos.cx}
+              cy={pos.cy}
+              maxW={73}
+              maxH={65}
+              spotOpacity={1}
+              tagOpacity={y2TagOpacity(s)}
+              tagW={30}
+              tagH={43}
+              tagOffsetX={36}
+              tagOffsetY={-8}
+              countedName="thefts-y2"
+            />
+            {ph && ph.opacity > 0.005 && (
+              <SmallPhone
+                x={phoneX}
+                y={pos.cy - 6}
+                width={50}
+                height={82}
+                opacity={ph.opacity}
+                pulse={ph.pulse}
+              />
+            )}
+          </React.Fragment>
+        );
+      })}
+
+      <BoardPanel y={BOARD_Y} h={BOARD_H}>
+        <Y1BoardList
+          slotOpacities={Array(10).fill(1)}
+          outlineOpacity={1}
+          highlightBoxOpacity={y1Highlight}
+          countedPrefix="police-y1"
+          countRest={false}
+        />
+        <BoardDivider />
+        <Y2BoardList
+          slotOpacities={y2ListOps}
+          outlineOpacity={1}
+          highlightBoxOpacity={y2Highlight}
+          extraRowBracketOpacity={y2ExtraRow}
+          countedPrefix="police-y2"
+          countRest
+        />
+      </BoardPanel>
+
+      {children}
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08m — THE CENTRAL SHOT (5 s, wordless): 10 blue tags together, then 10 via phone
+// ---------------------------------------------------------------------------
+const s08m: React.FC = () => {
+  const { frame } = useScene();
+
+  // First 10 tags (regular) appear together at frame 10 (0.33 s)
+  const batchOp = smooth((frame - 10) / 8);
+  // Hand off s08's cue phone cleanly as the 10 regular tags land
+  const cuePhoneFade = 1 - smooth((frame - 4) / 10);
+
+  // Next 10 tags (called_more) light phone just before each tag, one by one across frames 28..136
+  const calledMap = new Map<string, number>();
+  const phoneMap = new Map<string, { opacity: number; pulse: number }>();
+
+  Y2_CALLED_ORDERED.forEach((s, order) => {
+    const start = 28 + order * 10.2;
+    const phoneOp = fadeWindow(frame, start, start + 5.5, 2.0);
+    const phonePulse = clamp((frame - start) / 7.5);
+    const tagOp = smooth((frame - (start + 4.5)) / 4);
+    calledMap.set(s.id, tagOp);
+    phoneMap.set(s.id, { opacity: phoneOp, pulse: phonePulse });
+  });
+
+  const y2ListOps = [
+    ...Y2_REGULAR_TAGS.map(() => batchOp),
+    ...Y2_CALLED_ORDERED.map((s) => calledMap.get(s.id) ?? 0),
+  ];
+  const y2Count = y2ListOps.filter((o) => o >= 0.5).length;
+
+  return (
+    <TwoStreetStage
+      y2TagOpacity={(s) =>
+        !s.tag ? 0 : s.called_more ? calledMap.get(s.id) ?? 0 : batchOp
+      }
+      y2ListOps={y2ListOps}
+      phoneForSpot={(s) => phoneMap.get(s.id) ?? null}
+      y2Highlight={1}
+      y2PanelHighlight={1}
+    >
+      <SmallPhone
+        x={1380}
+        y={926}
+        width={68}
+        height={110}
+        opacity={cuePhoneFade}
+        pulse={1}
+      />
+      <PaperLabel x={96} y={58} fontSize={38} padding="8px 18px" fixedNumberReason="year index and fixed year 1 total">
+        Year 1: 40 thefts
+      </PaperLabel>
+      <PaperLabel x={980} y={58} fontSize={38} padding="8px 18px" fixedNumberReason="year index and fixed year 2 total">
+        Year 2: 40 new thefts
+      </PaperLabel>
+      <PaperLabel x={1790} y={60} align="right" fontSize={36} padding="8px 16px">
+        A made-up street
+      </PaperLabel>
+      <PaperLabel x={128} y={766} opacity={1 - smooth(frame / 6)}>
+        Police list:{" "}
+        <span data-counter="police-y1" data-total="10">
+          10
+        </span>
+      </PaperLabel>
+      <PaperLabel x={1018} y={766} opacity={fadeWindow(frame, 4)}>
+        Police list:{" "}
+        <span data-fixed-number="year 1 baseline count">10</span>
+        , then{" "}
+        <span data-counter="police-y2" data-total="20">
+          {y2Count}
+        </span>
+      </PaperLabel>
+    </TwoStreetStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08b — Held still: 10 tags against 20 (subtle focus outlines only on spoken cues)
+// ---------------------------------------------------------------------------
+const s08b: React.FC = () => {
+  const { frame, at } = useScene();
+  const fTwenty = at("this time"); // 0.0 s
+  const fGotTags = at("got tags"); // 1.26 s
+  const fDoubled = at("police list doubled"); // 3.52 s
+
+  const y2Hl = 1 - smooth((frame - (fDoubled - 6)) / 12);
+  const y1Hl = fadeWindow(frame, fGotTags + 22, undefined, 12);
+  const y2Extra = fadeWindow(frame, fDoubled, undefined, 14);
+
+  return (
+    <TwoStreetStage
+      y2TagOpacity={(s) => (s.tag ? 1 : 0)}
+      y2ListOps={Array(20).fill(1)}
+      y1Highlight={y1Hl}
+      y2Highlight={y2Hl}
+      y2PanelHighlight={y2Hl}
+      y2ExtraRow={y2Extra}
+    >
+      <PaperLabel x={96} y={58} fontSize={38} padding="8px 18px" fixedNumberReason="year index and fixed year 1 total">
+        Year 1: 40 thefts
+      </PaperLabel>
+      <PaperLabel x={980} y={58} fontSize={38} padding="8px 18px" fixedNumberReason="year index and fixed year 2 total">
+        Year 2: 40 new thefts
+      </PaperLabel>
+      <PaperLabel x={1790} y={60} align="right" fontSize={36} padding="8px 16px">
+        A made-up street
+      </PaperLabel>
+    </TwoStreetStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — One list of 20 stays still; 40 thefts (1 in 2) -> 80 thefts (1 in 4)
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const fForty = at("forty thefts"); // 5.42 s
+  const fHalf = at("half reported"); // 6.36 s
+  const fOrEighty = at("or eighty"); // 9.50 s
+  const fLikeY1 = at("like year one"); // 11.36 s
+  const fTwiceTheft = at("twice the theft"); // 13.34 s
+  const fSameList = at("same list"); // 15.02 s
+  const fDoubledTheft = at("doubled theft"); // 19.38 s
+
+  // Smooth arrival of upper 40 spots at scene start (frames 0..38)
+  const upperOps = OTHER_SPOTS.slice(0, 40).map((_, i) => smooth((frame - i * 0.7) / 8));
+
+  // Pair outlines for the 20 pairs in rows 0..3 (fade in starting "twenty", fade out on "or eighty")
+  const pairOutlineOps = Array.from({ length: 20 }).map((_, p) => {
+    const enter = smooth((frame - (fForty - 16 + p * 3.5)) / 10);
+    const exit = 1 - smooth((frame - fOrEighty) / 16);
+    return Math.min(enter, exit);
+  });
+
+  // Lower 40 bare spots fade in quickly (< 1 s: ~22 frames) on "eighty"
+  // On "doubled theft" (~18.6..21.4 s), added 40 fade out and back in; label text does NOT change
+  const blinkOutStart = fDoubledTheft - 24; // ~18.58 s
+  const blinkInStart = fDoubledTheft + 18; // ~19.98 s
+  const lowerOps = OTHER_SPOTS.slice(40).map((s, i) => {
+    const rowDelay = (s.row - 4) * 3.5;
+    const colDelay = s.col * 0.4;
+    const initialIn = smooth((frame - (fOrEighty + rowDelay + colDelay)) / 8);
+    const fadeOut = 1 - smooth((frame - (blinkOutStart + i * 0.9)) / 10);
+    const fadeBackIn = smooth((frame - (blinkInStart + i * 0.9)) / 10);
+    if (frame < blinkOutStart) return initialIn;
+    if (frame < blinkInStart) return Math.min(initialIn, fadeOut);
+    return Math.max(fadeOut, fadeBackIn);
+  });
+
+  // Equal 40-spot block frames visually prove "twice the theft" (upper 40 on "like year one", lower 40 on "twice the theft")
+  const upperBlockOp = smooth((frame - fLikeY1) / 12);
+  const lowerBlockInitial = smooth((frame - (fTwiceTheft - 8)) / 12);
+  const lowerBlockOut = 1 - smooth((frame - blinkOutStart) / 12);
+  const lowerBlockIn = smooth((frame - blinkInStart) / 12);
+  const lowerBlockOp =
+    frame < blinkOutStart
+      ? lowerBlockInitial
+      : frame < blinkInStart
+        ? Math.min(lowerBlockInitial, lowerBlockOut)
+        : Math.max(lowerBlockOut, lowerBlockIn);
+
+  // Never count this label up: swap ONCE from "40 thefts: 1 in 2 reported" to "80 thefts: 1 in 4 reported" after the 40 arrive
+  const swapFrame = fOrEighty + 22;
+  const isEightyLabel = frame >= swapFrame;
+  const lbl40Op = isEightyLabel ? 0 : fadeWindow(frame, fForty - 8, undefined, 8);
+  const lbl80Op = isEightyLabel ? fadeWindow(frame, swapFrame, undefined, 6) : 0;
+  const listHlOp = fadeWindow(frame, fSameList, fDoubledTheft - 12, 12);
+  const lblSameListOp = fadeWindow(frame, 10);
+
+  return (
+    <SceneFrame background="#E7DEC9">
+      <PaintedPlate src="street.jpg" scale={1.06} translateY={-230} />
+
+      {/* Equal 40-spot block frames: upper 40 ("like year one") + matching lower 40 ("twice the theft") */}
+      {upperBlockOp > 0.005 && (
+        <div
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 226,
+            width: 1728,
+            height: 246,
+            borderRadius: 14,
+            border: `3.5px solid ${INK}`,
+            backgroundColor: "rgba(255, 248, 224, 0.24)",
+            opacity: upperBlockOp,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+      {lowerBlockOp > 0.005 && (
+        <div
+          style={{
+            position: "absolute",
+            left: 96,
+            top: 478,
+            width: 1728,
+            height: 246,
+            borderRadius: 14,
+            border: `3.5px dashed ${INK}`,
+            backgroundColor: "rgba(92, 72, 48, 0.14)",
+            opacity: lowerBlockOp,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      {/* Thin pair outlines on the upper 40 spots (rows 0..3, 20 pairs, 1 tag each) */}
+      {Array.from({ length: 20 }).map((_, p) => {
+        const op = pairOutlineOps[p];
+        if (op <= 0.005) return null;
+        const r = Math.floor(p / 5);
+        const pairCol = p % 5;
+        const p0 = gridOtherPos(r, pairCol * 2);
+        return (
+          <div
+            key={`pair-${p}`}
+            style={{
+              position: "absolute",
+              left: p0.left + 8,
+              top: p0.top + 3,
+              width: p0.cellW * 2 - 16,
+              height: p0.cellH - 6,
+              border: `2.8px solid ${INK}`,
+              borderRadius: 10,
+              opacity: op * 0.72,
+              pointerEvents: "none",
+            }}
+          />
+        );
+      })}
+
+      {/* Upper 40 spots (rows 0..3) with 20 tags — NEVER move or flicker */}
+      {OTHER_SPOTS.slice(0, 40).map((s, i) => {
+        const pos = gridOtherPos(s.row, s.col);
+        return (
+          <SpotSprite
+            key={s.id}
+            spot={s}
+            cx={pos.cx}
+            cy={pos.cy}
+            maxW={76}
+            maxH={55}
+            spotOpacity={upperOps[i]}
+            tagOpacity={s.tag ? upperOps[i] : 0}
+            tagW={24}
+            tagH={34}
+            tagOffsetX={42}
+            tagOffsetY={-2}
+          />
+        );
+      })}
+
+      {/* Lower 40 bare spots (rows 4..7) fading in quickly on "eighty" */}
+      {OTHER_SPOTS.slice(40).map((s, i) => {
+        const pos = gridOtherPos(s.row, s.col);
+        return (
+          <SpotSprite
+            key={s.id}
+            spot={s}
+            cx={pos.cx}
+            cy={pos.cy}
+            maxW={76}
+            maxH={55}
+            spotOpacity={lowerOps[i]}
+            tagOpacity={0}
+          />
+        );
+      })}
+
+      {/* Centered board panel: ONE list of 20 completely still throughout s09 */}
+      <BoardPanel y={BOARD_Y} h={BOARD_H}>
+        {listHlOp > 0.005 && (
+          <div
+            style={{
+              position: "absolute",
+              left: OTHER_LIST_X0 - 16,
+              top: OTHER_LIST_Y0 - 12 - BOARD_Y,
+              width: 10 * OTHER_LIST_PITCH + 2,
+              height: OTHER_LIST_Y1 - OTHER_LIST_Y0 + LIST_TAG_H + 24,
+              border: `4px solid ${INK}`,
+              backgroundColor: "rgba(255, 248, 224, 0.28)",
+              borderRadius: 14,
+              opacity: listHlOp,
+              pointerEvents: "none",
+            }}
+          />
+        )}
+        {Array.from({ length: 20 }).map((_, i) => {
+          const r = Math.floor(i / 10);
+          const c = i % 10;
+          return (
+            <BlueTag
+              key={i}
+              width={LIST_TAG_W}
+              height={LIST_TAG_H}
+              countedName="police-other"
+              style={{
+                position: "absolute",
+                left: OTHER_LIST_X0 + c * OTHER_LIST_PITCH,
+                top: (r === 0 ? OTHER_LIST_Y0 : OTHER_LIST_Y1) - BOARD_Y,
+              }}
+            />
+          );
+        })}
+      </BoardPanel>
+
+      <PaperLabel x={96} y={58}>
+        A made-up street
+      </PaperLabel>
+
+      {lbl40Op > 0.005 && (
+        <PaperLabel
+          x={1035}
+          y={58}
+          opacity={lbl40Op}
+          fixedNumberReason="fixed scenario total and reporting ratio"
+        >
+          40 thefts: 1 in 2 reported
+        </PaperLabel>
+      )}
+      {lbl80Op > 0.005 && (
+        <PaperLabel
+          x={1035}
+          y={58}
+          opacity={lbl80Op}
+          fixedNumberReason="fixed scenario total and reporting ratio"
+        >
+          80 thefts: 1 in 4 reported
+        </PaperLabel>
+      )}
+
+      {/* Subtle pause marker line between upper 40 and lower 40 once half reported lands */}
+      {frame >= fHalf && frame < fOrEighty && (
+        <div
+          style={{
+            position: "absolute",
+            left: 100,
+            top: 474,
+            width: 1720,
+            borderTop: "2.5px dashed rgba(43,34,25,0.22)",
+            opacity: fadeWindow(frame, fHalf, fOrEighty, 10),
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      <PaperLabel x={1380} y={884} opacity={lblSameListOp}>
+        Same list:{" "}
+        <span data-counter="police-other" data-total="20">
+          20
+        </span>
+      </PaperLabel>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10 — Year-1 street & list of 10 return; 10 groups of 4; 30 bare stand clear
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const fSurvey = at("survey"); // 3.84 s
+  const fPoliceLearned = at("police learned"); // 6.64 s
+  const fNotCounting = at("not counting"); // 10.62 s
+  const fThreeInFour = at("three in four"); // 14.36 s
+
+  const enterOp = smooth(frame / 18);
+
+  // 10 group-of-4 outlines appear sequentially across 5.2 s -> 8.8 s
+  const groupOps = Array.from({ length: 10 }).map((_, g) =>
+    smooth((frame - (fPoliceLearned - 40 + g * 10)) / 10)
+  );
+
+  // Tagged spots fade back smoothly so the 30 bare spots stand clear (around "not counting" -> "three in four")
+  const taggedFadeBack = 1 - 0.78 * smooth((frame - (fNotCounting + 18)) / 42);
+  // Subtle cream-halo accent on bare spots once "three in four" hits
+  const barePulse = 1 - smooth((frame - fThreeInFour) / 24);
+
+  const lblSurveyOp = fadeWindow(frame, fSurvey - 4);
+  const lblScopeOp = fadeWindow(frame, fNotCounting);
+
+  return (
+    <SceneFrame background="#E7DEC9">
+      <div style={{ position: "absolute", inset: 0, opacity: enterOp }}>
+        <PaintedPlate src="street.jpg" scale={1.06} translateY={-150} />
+
+        {/* 10 horizontal groups of 4 (each row split into cols 0..3 and cols 4..7) */}
+        {Array.from({ length: 10 }).map((_, g) => {
+          const r = Math.floor(g / 2);
+          const half = g % 2;
+          const p0 = gridY1Pos(r, half * 4, 1);
+          return (
+            <div
+              key={`grp-${g}`}
+              style={{
+                position: "absolute",
+                left: p0.left + 8,
+                top: p0.top + 4,
+                width: p0.cellW * 4 - 16,
+                height: p0.cellH - 8,
+                border: `3.2px solid ${INK}`,
+                borderRadius: 14,
+                backgroundColor: "rgba(255, 248, 232, 0.10)",
+                opacity: groupOps[g] * 0.85,
+                pointerEvents: "none",
+              }}
+            />
+          );
+        })}
+
+        {Y1_SPOTS.map((s) => {
+          const pos = gridY1Pos(s.row, s.col, 1);
+          const spotOp = s.tag ? taggedFadeBack : 1;
+          return (
+            <SpotSprite
+              key={s.id}
+              spot={s}
+              cx={pos.cx}
+              cy={pos.cy}
+              maxW={98}
+              maxH={68}
+              spotOpacity={spotOp}
+              tagOpacity={s.tag ? taggedFadeBack : 0}
+              tagW={30}
+              tagH={42}
+              tagOffsetX={42}
+              tagOffsetY={-10}
+            />
+          );
+        })}
+
+        {barePulse < 0.99 && (
+          <LockRing
+            cx={gridY1Pos(Y1_BIKE_SPOT.row, Y1_BIKE_SPOT.col, 1).cx}
+            cy={gridY1Pos(Y1_BIKE_SPOT.row, Y1_BIKE_SPOT.col, 1).cy}
+            r={44}
+            opacity={0.9 * (1 - barePulse * 0.1)}
+          />
+        )}
+
+        <BoardPanel y={BOARD_Y} h={BOARD_H}>
+          <Y1BoardList
+            slotOpacities={Array(10).fill(1)}
+            outlineOpacity={1}
+            countedPrefix="police-y1"
+            countRest={false}
+          />
+        </BoardPanel>
+      </div>
+
+      <PaperLabel x={96} y={58} opacity={enterOp}>
+        A made-up street
+      </PaperLabel>
+
+      <PaperLabel
+        x={965}
+        y={58}
+        fontSize={42}
+        padding="10px 22px"
+        opacity={lblSurveyOp}
+        fixedNumberReason="real 2023 U.S. survey finding"
+      >
+        U.S. survey, 2023: about 1 in 4
+      </PaperLabel>
+
+      <PaperLabel
+        x={965}
+        y={140}
+        fontSize={42}
+        padding="10px 22px"
+        opacity={lblScopeOp}
+      >
+        No break-in, no motor vehicle taken
+      </PaperLabel>
+
+      <PaperLabel x={128} y={766} opacity={enterOp}>
+        Police list:{" "}
+        <span data-counter="police-y1" data-total="10">
+          10
+        </span>
+      </PaperLabel>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s12 — Empty porch + board panel: survey sheet, phone, tag on lock -> list 11
+// ---------------------------------------------------------------------------
+const s12: React.FC = () => {
+  const { frame, at } = useScene();
+  const fAsk = at("ask for a count"); // 4.28 s
+  const fSurvey = at("household survey"); // 7.84 s
+  const fReportedOrNot = at("reported or not"); // 10.56 s
+  const fBackY1 = at("back in year"); // 13.08 s
+  const fPhone = at("phone the police"); // 15.00 s
+  const fTagOnLock = at("tag goes on your lock"); // 16.70 s
+  const fReadsEleven = at("list reads"); // 18.32 s
+  const fNothingMore = at("nothing more"); // 19.62 s
+
+  // Shift porch_empty slightly up at scale 1.18 so cut lock & sunlit deck sit above board
+  const porchScale = 1.18;
+  const porchTy = -95;
+  // Mapped cut-lock position on porch_empty.jpg: (785, 710) -> (753, 646)
+  const lockX = 960 + (785 - 960) * porchScale;
+  const lockY = 540 + porchTy + (705 - 540) * porchScale;
+
+  const enterOp = smooth(frame / 16);
+
+  // Survey sheet + checkmark on sunlit porch floor between door and pot, fading out with y2 list on "back in year one"
+  const sheetOp = fadeWindow(frame, fSurvey, fBackY1 - 6, 12);
+  const checkProg = smooth((frame - (fSurvey + 24)) / 18);
+  const lockRingOp = fadeWindow(frame, fReportedOrNot - 16, fBackY1 - 6, 12);
+  const y2ListOp = 1 - smooth((frame - (fBackY1 - 14)) / 18);
+
+  // Phone lights beside cut lock and fades
+  const phoneOp = fadeWindow(frame, fPhone, fPhone + 42, 8);
+  const phonePulse = clamp((frame - fPhone) / 36);
+
+  // One blue tag ties onto the cut lock, shifted right so the whole black lock body shows
+  const lockTagOp = smooth((frame - fTagOnLock) / 10);
+
+  // 11th tag joins Year-1 list on "eleven"
+  const tag11Op = smooth((frame - (fReadsEleven + 10)) / 10);
+  const y1Slots = [...Array(10).fill(1), tag11Op];
+  const y1ListCount = y1Slots.filter((o) => o >= 0.5).length;
+
+  const lblAskOp = fadeWindow(frame, fAsk, fBackY1 - 8, 12);
+  const lblSurveyOp = fadeWindow(frame, fSurvey, fBackY1 - 6, 12);
+  const lblY1ListOp = fadeWindow(frame, fBackY1 + 2);
+  const lblNoMoreOp = fadeWindow(frame, fNothingMore);
+
+  const ringCx = 960 + (756 - 960) * porchScale;
+  const ringCy = 540 + porchTy + (656 - 540) * porchScale;
+
+  return (
+    <SceneFrame background="#E7DEC9">
+      <div style={{ position: "absolute", inset: 0, opacity: enterOp }}>
+        <PaintedPlate src="porch_empty.jpg" scale={porchScale} translateY={porchTy} />
+
+        {/* Subtle warm light highlight across porch deck around lock + survey sheet */}
+        {sheetOp > 0.01 && (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 1920,
+              height: BOARD_Y,
+              background:
+                "radial-gradient(ellipse 32% 40% at 62% 78%, rgba(255,248,225,0.22), rgba(255,248,225,0) 70%)",
+              opacity: sheetOp,
+              pointerEvents: "none",
+            }}
+          />
+        )}
+
+        {/* Survey sheet on porch floor between door and flower pot (no overlap with pot or lock) */}
+        <SurveySheet
+          x={1145}
+          y={568}
+          width={116}
+          height={144}
+          rotateDeg={-2}
+          opacity={sheetOp}
+          checkProgress={checkProg}
+        />
+
+        {/* Pale ring around full cut lock loop during survey moment */}
+        <LockRing cx={ringCx} cy={ringCy} r={88} opacity={lockRingOp} />
+
+        {/* Soft brightening on the porch rail around the newly tagged lock ("tag goes on your lock") */}
+        {lockTagOp > 0.01 && (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 1920,
+              height: BOARD_Y,
+              background:
+                "radial-gradient(ellipse 20% 34% at 40% 62%, rgba(255,248,225,0.28), rgba(255,248,225,0) 70%)",
+              opacity: lockTagOp,
+              pointerEvents: "none",
+            }}
+          />
+        )}
+
+        {/* Pale ring around newly tagged cut lock */}
+        <LockRing cx={ringCx} cy={ringCy} r={92} opacity={fadeWindow(frame, fTagOnLock - 4)} />
+
+        {/* Lit phone beside cut lock on "phone the police" */}
+        <SmallPhone x={lockX + 148} y={lockY - 26} width={60} height={96} opacity={phoneOp} pulse={phonePulse} />
+
+        {/* One blue tag tied beside the cut lock (shifted right so the entire cut lock shows) */}
+        {lockTagOp > 0.005 && (
+          <BlueTag
+            width={56}
+            height={78}
+            angle={10}
+            opacity={lockTagOp}
+            style={{
+              position: "absolute",
+              left: lockX + 74,
+              top: lockY - 28,
+            }}
+          />
+        )}
+
+        <BoardPanel y={BOARD_Y} h={BOARD_H}>
+          <Y1BoardList
+            slotOpacities={y1Slots}
+            outlineOpacity={1}
+            showExtraSlot={frame >= fPhone + 10}
+            highlightBoxOpacity={0}
+            countedPrefix="police-y1"
+            countRest={false}
+          />
+          <BoardDivider opacity={y2ListOp} />
+          {y2ListOp > 0.005 && (
+            <div style={{ opacity: y2ListOp }}>
+              <Y2BoardList
+                slotOpacities={Array(20).fill(1)}
+                outlineOpacity={1}
+                countedPrefix="police-y2"
+                countRest={false}
+              />
+            </div>
+          )}
+        </BoardPanel>
+      </div>
+
+      <PaperLabel x={96} y={58} opacity={lblAskOp}>
+        Ask for another count
+      </PaperLabel>
+
+      <PaperLabel x={1278} y={482} align="right" fontSize={38} padding="8px 18px" opacity={lblSurveyOp}>
+        Household survey
+      </PaperLabel>
+
+      <PaperLabel x={128} y={766} opacity={lblY1ListOp}>
+        <span data-fixed-number="year index">Year 1 list: </span>
+        <span data-counter="police-y1">{y1ListCount}</span>
+      </PaperLabel>
+
+      <PaperLabel x={1060} y={884} opacity={lblNoMoreOp}>
+        Thefts: no more
+      </PaperLabel>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s12_end_card — Shared STEMhop end card
+// ---------------------------------------------------------------------------
+const s12_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s06,
+  s07_hold,
+  s08,
+  s08m,
+  s08b,
+  s09,
+  s10,
+  s12,
+  s12_end_card,
+};

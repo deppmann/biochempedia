@@ -1,0 +1,2420 @@
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { useScene, type SceneMap } from "../../engine/src";
+import { BrandEnd, BrandTitle, CountdownRing } from "../../engine/src/components";
+import { clamp, easeInOutCubic, easeOutCubic, fadeIn, fadeOut, fadeWindow, lerp, progress } from "../../engine/src/motion";
+import { FONT, FRAME } from "../../engine/src/theme";
+
+// ---------------------------------------------------------------------------
+// Palette (from STAGING.md section 5)
+// ---------------------------------------------------------------------------
+const C = {
+  slate: "#4E6E81",
+  slateHalo: "rgba(43, 59, 69, 0.55)",
+  gold: "#C8921F",
+  goldBright: "#E3AD34",
+  goldHalo: "rgba(59, 44, 17, 0.45)",
+  brass: "#D4A13A",
+  brassRim: "#3B2C11",
+  brassLight: "#F0C869",
+  gray: "#6B7280",
+  grayHalo: "rgba(31, 41, 55, 0.62)",
+  grayCoolRim: "rgba(229, 235, 242, 0.55)",
+  cream: "#FAF4E6",
+  ink: "#1F2428",
+} as const;
+
+// ---------------------------------------------------------------------------
+// Transform helpers (raw 1920x1080 plate coords -> screen coords)
+// Every painted background is scaled >= 1.06 so no edge ever shows.
+// ---------------------------------------------------------------------------
+interface CamSpec {
+  scale: number;
+  ox: number;
+  oy: number;
+  dx?: number;
+  dy?: number;
+}
+
+function toScreen(px: number, py: number, cam: CamSpec): { x: number; y: number } {
+  const dx = cam.dx ?? 0;
+  const dy = cam.dy ?? 0;
+  return {
+    x: cam.ox + (px - cam.ox) * cam.scale + dx,
+    y: cam.oy + (py - cam.oy) * cam.scale + dy,
+  };
+}
+
+const APT_CAM: CamSpec = { scale: 1.06, ox: 960, oy: 0 };
+const COURT_CAM: CamSpec = { scale: 1.06, ox: 960, oy: 0 };
+const FORM_CAM: CamSpec = { scale: 1.06, ox: 960, oy: 540 };
+
+// ---------------------------------------------------------------------------
+// Raw 1920x1080 coordinates measured on the painted plates
+// ---------------------------------------------------------------------------
+const APT = {
+  frame: { x: 185, y: 12, w: 1580, h: 880 }, // encloses all 3 roommates above sofa
+  lease: { x: 868, y: 586, w: 182, h: 112 },
+  sisterPin: { x: 465, y: 425 },
+  friendPin: { x: 1415, y: 465 },
+  friendHover: { x: 1415, y: 315 },
+  arcApex: { x: 940, y: 415 }, // high arc over blank lease in s05
+  siblingLine: { x1: 455, y1: 255, x2: 710, y2: 245 },
+  marriageLine: { x1: 975, y1: 308, x2: 1450, y2: 332 },
+  sisterToBrother: { x1: 465, y1: 425, x2: 705, y2: 405 },
+  friendToBrother: { x1: 1415, y1: 465, x2: 980, y2: 430 },
+  lowerArcD: "M 465 425 C 580 860, 1290 860, 1415 465",
+  lowerArcRevD: "M 1415 465 C 1290 860, 580 860, 465 425",
+} as const;
+
+const COURT = {
+  upstairsFrame: { x: 1086, y: 10, w: 456, h: 430 },
+  downstairsFrame: { x: 402, y: 402, w: 376, h: 572 },
+  bridgeStart: { x: 645, y: 520 },
+  bridgeCtrl: { x: 940, y: 418 },
+  bridgeEnd: { x: 1165, y: 295 },
+  // Delicate dashed footpath climbing the painted stairs to the upstairs table
+  footpathD: "M 695 655 C 860 760, 1110 735, 1345 500 C 1435 410, 1365 360, 1265 315",
+  footStart: { x: 695, y: 655 },
+  footC1: { x: 860, y: 760 },
+  footC2: { x: 1110, y: 735 },
+  footMid: { x: 1345, y: 500 },
+  footC3: { x: 1435, y: 410 },
+  footC4: { x: 1365, y: 360 },
+  footEnd: { x: 1265, y: 315 },
+} as const;
+
+// Measured directly from form_close.jpg ruled lines:
+// [178, 227, 273, 318, 365, 411, 457, 504, 550, 597, 643, 689, 737, 786, 836]
+const FORM = {
+  sheetOuter: { x: 682, y: 178, w: 518, h: 658 },
+  row1: { x: 682, y: 178, w: 518, h: 49 },
+  row2: { x: 682, y: 227, w: 518, h: 46 },
+  row3: { x: 682, y: 273, w: 518, h: 45 },
+  check1: { x: 712, y: 202 },
+  check2: { x: 712, y: 250 },
+  check3: { x: 712, y: 295 },
+} as const;
+
+// Fixed screen-space label slots (strictly inside [96..1824, 54..1026], clear of faces & Hex corner)
+const SLOTS = {
+  kinship: { x: 565, y: 118 },
+  notAskedLow: { x: 565, y: 350 },
+  status: { x: 1205, y: 108 },
+  marriedTag: { x: 1205, y: 234 },
+  sisterInLaw: { x: 960, y: 800 },
+  bottomCenter: { x: 960, y: 878 },
+  sofaCenter: { x: 960, y: 962 },
+  friendPinTag: { x: 1300, y: 422 },
+} as const;
+
+// ---------------------------------------------------------------------------
+// Utility math
+// ---------------------------------------------------------------------------
+function quadPt(
+  p0: { x: number; y: number },
+  p1: { x: number; y: number },
+  p2: { x: number; y: number },
+  t: number
+): { x: number; y: number } {
+  const u = 1 - t;
+  return {
+    x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
+    y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y,
+  };
+}
+
+function cubicPt(
+  p0: { x: number; y: number },
+  p1: { x: number; y: number },
+  p2: { x: number; y: number },
+  p3: { x: number; y: number },
+  t: number
+): { x: number; y: number } {
+  const u = 1 - t;
+  return {
+    x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+    y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y,
+  };
+}
+
+function footpathPt(t: number): { x: number; y: number } {
+  const k = clamp(t);
+  if (k <= 0.68) {
+    return cubicPt(COURT.footStart, COURT.footC1, COURT.footC2, COURT.footMid, k / 0.68);
+  }
+  return cubicPt(COURT.footMid, COURT.footC3, COURT.footC4, COURT.footEnd, (k - 0.68) / 0.32);
+}
+
+function mixHex(hexA: string, hexB: string, t: number): string {
+  const k = clamp(t);
+  const pa = parseInt(hexA.slice(1), 16);
+  const pb = parseInt(hexB.slice(1), 16);
+  const r = Math.round(((pa >> 16) & 255) * (1 - k) + ((pb >> 16) & 255) * k);
+  const g = Math.round(((pa >> 8) & 255) * (1 - k) + ((pb >> 8) & 255) * k);
+  const b = Math.round((pa & 255) * (1 - k) + (pb & 255) * k);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+// ---------------------------------------------------------------------------
+// Reusable visual primitives
+// ---------------------------------------------------------------------------
+const BrassStarPin: React.FC<{
+  x: number;
+  y: number;
+  size?: number;
+  opacity?: number;
+  lift?: number;
+  pulse?: number;
+}> = ({ x, y, size = 62, opacity = 1, lift = 0, pulse = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const rOuter = size * 0.52;
+  const rInner = size * 0.23;
+  const pts: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? rOuter : rInner;
+    pts.push(`${(Math.cos(ang) * r).toFixed(1)},${(Math.sin(ang) * r).toFixed(1)}`);
+  }
+  const shadowOffsetY = 5 + lift * 14;
+  const shadowOpacity = Math.max(0.18, 0.42 - lift * 0.18);
+  const scale = 1 + lift * 0.09 + pulse * 0.08;
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} opacity={opacity}>
+      <ellipse
+        cx={lift * 4}
+        cy={shadowOffsetY}
+        rx={rOuter * (0.72 + lift * 0.15)}
+        ry={rOuter * (0.38 + lift * 0.12)}
+        fill="#1F2428"
+        opacity={shadowOpacity}
+      />
+      <g transform={`scale(${scale.toFixed(3)})`}>
+        <circle cx={0} cy={0} r={rOuter * 0.92} fill={C.brass} stroke={C.brassRim} strokeWidth={4} />
+        <circle cx={0} cy={0} r={rOuter * 0.72} fill="none" stroke={C.brassLight} strokeWidth={2.5} opacity={0.85} />
+        <polygon points={pts.join(" ")} fill="#FAF4E6" stroke={C.brassRim} strokeWidth={2.5} strokeLinejoin="round" />
+      </g>
+    </g>
+  );
+};
+
+const PaperTag: React.FC<{
+  lines: string[];
+  cx: number;
+  cy: number;
+  borderColor: string;
+  opacity?: number;
+  fontSize?: number;
+  minWidth?: number;
+  padX?: number;
+  padY?: number;
+  fixedNumber?: string;
+  leaderTo?: { x: number; y: number; dotColor?: string };
+}> = ({
+  lines,
+  cx,
+  cy,
+  borderColor,
+  opacity = 1,
+  fontSize = 36,
+  minWidth = 0,
+  padX = 16,
+  padY = 8,
+  fixedNumber,
+  leaderTo,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <>
+      {leaderTo ? (
+        <svg
+          width={FRAME.width}
+          height={FRAME.height}
+          viewBox={`0 0 ${FRAME.width} ${FRAME.height}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}
+        >
+          <line
+            x1={cx}
+            y1={cy}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke="rgba(31, 36, 40, 0.45)"
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+          <line
+            x1={cx}
+            y1={cy}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke={leaderTo.dotColor ?? borderColor}
+            strokeWidth={3.5}
+            strokeLinecap="round"
+          />
+          <circle cx={leaderTo.x} cy={leaderTo.y} r={8} fill={leaderTo.dotColor ?? borderColor} stroke={C.cream} strokeWidth={2.5} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        data-fixed-number={fixedNumber}
+        style={{
+          position: "absolute",
+          left: cx,
+          top: cy,
+          transform: "translate(-50%, -50%)",
+          backgroundColor: C.cream,
+          border: `3.5px solid ${borderColor}`,
+          borderRadius: 12,
+          padding: `${padY}px ${padX}px`,
+          minWidth: minWidth > 0 ? minWidth : undefined,
+          boxShadow: "0 4px 14px rgba(20, 24, 28, 0.28)",
+          opacity,
+          pointerEvents: "none",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {lines.map((line, i) => (
+          <div
+            key={i}
+            style={{
+              fontFamily: FONT.family,
+              fontSize,
+              fontWeight: FONT.weight.bold,
+              color: C.ink,
+              lineHeight: 1.12,
+              textAlign: "center",
+            }}
+          >
+            {line}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+};
+
+const WaitingOutlineBox: React.FC<{
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  opacity?: number;
+  color?: string;
+  children?: React.ReactNode;
+}> = ({ cx, cy, w, h, opacity = 1, color = C.ink, children }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      data-safe-check={children ? "true" : undefined}
+      style={{
+        position: "absolute",
+        left: cx - w / 2,
+        top: cy - h / 2,
+        width: w,
+        height: h,
+        border: `4px dashed ${color}`,
+        borderRadius: 12,
+        backgroundColor: "transparent",
+        opacity,
+        pointerEvents: "none",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+/** Dual-stroke chalk/ink line so marks read cleanly over bright sunlight and dark wood. */
+const DrawLine: React.FC<{
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  halo?: string;
+  coolRim?: boolean;
+  width?: number;
+  draw?: number;
+  opacity?: number;
+  dashed?: string;
+}> = ({ x1, y1, x2, y2, color, halo = C.slateHalo, coolRim = false, width = 7, draw = 1, opacity = 1, dashed }) => {
+  if (draw <= 0.005 || opacity <= 0.01) return null;
+  const cx2 = lerp(x1, x2, draw);
+  const cy2 = lerp(y1, y2, draw);
+  return (
+    <g opacity={opacity}>
+      {coolRim ? (
+        <line x1={x1} y1={y1} x2={cx2} y2={cy2} stroke={C.grayCoolRim} strokeWidth={width + 10} strokeLinecap="round" strokeDasharray={dashed} />
+      ) : null}
+      <line x1={x1} y1={y1} x2={cx2} y2={cy2} stroke={halo} strokeWidth={width + 5} strokeLinecap="round" strokeDasharray={dashed} />
+      <line x1={x1} y1={y1} x2={cx2} y2={cy2} stroke={color} strokeWidth={width} strokeLinecap="round" strokeDasharray={dashed} />
+    </g>
+  );
+};
+
+const DrawPath: React.FC<{
+  d: string;
+  color: string;
+  halo?: string;
+  coolRim?: boolean;
+  width?: number;
+  draw?: number;
+  opacity?: number;
+  dashed?: string;
+}> = ({ d, color, halo = C.slateHalo, coolRim = false, width = 7, draw = 1, opacity = 1, dashed }) => {
+  if (draw <= 0.005 || opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      {coolRim ? (
+        <path
+          d={d}
+          fill="none"
+          stroke={C.grayCoolRim}
+          strokeWidth={width + 10}
+          strokeLinecap="round"
+          strokeDasharray={dashed}
+          pathLength={1}
+          strokeDashoffset={dashed ? 0 : 1 - clamp(draw)}
+          opacity={dashed ? clamp(draw) : 1}
+        />
+      ) : null}
+      <path
+        d={d}
+        fill="none"
+        stroke={halo}
+        strokeWidth={width + 5}
+        strokeLinecap="round"
+        strokeDasharray={dashed}
+        pathLength={1}
+        strokeDashoffset={dashed ? 0 : 1 - clamp(draw)}
+        opacity={dashed ? clamp(draw) : 1}
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={width}
+        strokeLinecap="round"
+        strokeDasharray={dashed}
+        pathLength={1}
+        strokeDashoffset={dashed ? 0 : 1 - clamp(draw)}
+        opacity={dashed ? clamp(draw) : 1}
+      />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shared Apartment Stage (keeps world coordinates identical across s01-s09)
+// ---------------------------------------------------------------------------
+interface AptStageProps {
+  litMix?: number; // 0 = apt_three.jpg, 1 = apt_three_lit.jpg
+  cam?: CamSpec;
+  slateDraw?: number;
+  slateOpacity?: number;
+  slateWidth?: number;
+  slateSweep?: number;
+  leaseOutline?: number;
+  leaseOutlineOpacity?: number;
+  siblingDraw?: number;
+  siblingOpacity?: number;
+  siblingWidth?: number;
+  siblingSweep?: number;
+  siblingKnots?: number;
+  siblingCapsule?: number;
+  marriageDraw?: number;
+  marriageOpacity?: number;
+  marriageKnots?: number;
+  marriageSweep?: number;
+  marriageCapsule?: number;
+  marriageRings?: number;
+  slotDots?: { sister: number; brother: number; friend: number };
+  pin?: {
+    x: number;
+    y: number;
+    opacity: number;
+    lift?: number;
+    pulse?: number;
+    ring?: number;
+  };
+  pinWaitOutline?: number;
+  sToB?: { draw: number; opacity: number; goldMix: number; width?: number; sweep?: number; band?: number; bandWide?: number };
+  fToB?: { draw: number; opacity: number; goldMix: number; width?: number; sweep?: number; band?: number; bandWide?: number };
+  arc?: { draw: number; opacity: number; reverse?: boolean; goldMix?: number; width?: number; sweep?: number; band?: number; bandDark?: number };
+  noTieMarks?: {
+    brotherDot: number;
+    brotherSlash: number;
+    sisterDot: number;
+    sisterSlash: number;
+    scale?: number;
+    outerRing?: number;
+  };
+  scanBead?: { x: number; y: number; opacity: number; color?: string };
+  children?: React.ReactNode;
+}
+
+const AptStage: React.FC<AptStageProps> = ({
+  litMix = 0,
+  cam = APT_CAM,
+  slateDraw = 1,
+  slateOpacity = 1,
+  slateWidth = 6,
+  slateSweep = 0,
+  leaseOutline = 0,
+  leaseOutlineOpacity = 1,
+  siblingDraw = 0,
+  siblingOpacity = 1,
+  siblingWidth = 8,
+  siblingSweep = 0,
+  siblingKnots = 0,
+  siblingCapsule = 0,
+  marriageDraw = 0,
+  marriageOpacity = 1,
+  marriageKnots = 0,
+  marriageSweep = 0,
+  marriageCapsule = 0,
+  marriageRings = 0,
+  slotDots,
+  pin,
+  pinWaitOutline = 0,
+  sToB,
+  fToB,
+  arc,
+  noTieMarks,
+  scanBead,
+  children,
+}) => {
+  const { mediaSrc } = useScene();
+  const baseSrc = mediaSrc("apt_three.jpg");
+  const litSrc = mediaSrc("apt_three_lit.jpg");
+  const fx = APT.frame;
+  const fPath = `M ${fx.x} ${fx.y} L ${fx.x + fx.w} ${fx.y} L ${fx.x + fx.w} ${fx.y + fx.h} L ${fx.x} ${fx.y + fx.h} Z`;
+  const lx = APT.lease;
+  const lPath = `M ${lx.x} ${lx.y} L ${lx.x + lx.w} ${lx.y} L ${lx.x + lx.w} ${lx.y + lx.h} L ${lx.x} ${lx.y + lx.h} Z`;
+
+  const sToBCol = sToB ? mixHex(C.gray, C.gold, sToB.goldMix) : C.gray;
+  const fToBCol = fToB ? mixHex(C.gray, C.gold, fToB.goldMix) : C.gray;
+  const arcGoldMix = arc?.goldMix ?? 0;
+  const arcCol = arc ? mixHex(C.gray, C.gold, arcGoldMix) : C.gray;
+  const isWarmLit = litMix > 0.25;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#2B2622", overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: `${cam.ox}px ${cam.oy}px`,
+          transform: `translate(${cam.dx ?? 0}px, ${cam.dy ?? 0}px) scale(${cam.scale})`,
+        }}
+      >
+        {baseSrc ? (
+          <Img src={baseSrc} style={{ position: "absolute", width: 1920, height: 1080, objectFit: "cover" }} />
+        ) : null}
+        {litSrc && litMix > 0.005 ? (
+          <Img
+            src={litSrc}
+            style={{ position: "absolute", width: 1920, height: 1080, objectFit: "cover", opacity: clamp(litMix) }}
+          />
+        ) : null}
+
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          {/* Slate chalk household frame */}
+          {slateDraw > 0.005 && slateOpacity > 0.01 ? (
+            <g opacity={slateOpacity}>
+              <path
+                d={fPath}
+                fill="none"
+                stroke={C.slateHalo}
+                strokeWidth={slateWidth + 6}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - clamp(slateDraw)}
+              />
+              <path
+                d={fPath}
+                fill="none"
+                stroke={C.slate}
+                strokeWidth={slateWidth}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - clamp(slateDraw)}
+              />
+            </g>
+          ) : null}
+
+          {slateSweep > 0.005 && slateSweep < 0.995 ? (
+            <path
+              d={fPath}
+              fill="none"
+              stroke="#89B2C9"
+              strokeWidth={slateWidth + 4}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray="0.18 0.82"
+              strokeDashoffset={1 - slateSweep}
+              opacity={Math.sin(slateSweep * Math.PI) * 0.95}
+            />
+          ) : null}
+
+          {/* Blank lease outline (s01 -> s02 fade) */}
+          {leaseOutline > 0.005 && leaseOutlineOpacity > 0.01 ? (
+            <g opacity={leaseOutlineOpacity}>
+              <path
+                d={lPath}
+                fill="none"
+                stroke="rgba(59, 44, 17, 0.45)"
+                strokeWidth={9}
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - clamp(leaseOutline)}
+              />
+              <path
+                d={lPath}
+                fill="none"
+                stroke={C.brass}
+                strokeWidth={5}
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - clamp(leaseOutline)}
+              />
+            </g>
+          ) : null}
+
+          {/* Upper gold sibling kinship line + optional persistent gold capsule */}
+          {siblingCapsule > 0.01 ? (
+            <g opacity={siblingCapsule * siblingOpacity}>
+              <line
+                x1={APT.siblingLine.x1}
+                y1={APT.siblingLine.y1}
+                x2={APT.siblingLine.x2}
+                y2={APT.siblingLine.y2}
+                stroke="rgba(227, 173, 52, 0.36)"
+                strokeWidth={50}
+                strokeLinecap="round"
+              />
+              <line
+                x1={APT.siblingLine.x1}
+                y1={APT.siblingLine.y1}
+                x2={APT.siblingLine.x2}
+                y2={APT.siblingLine.y2}
+                stroke="rgba(250, 244, 230, 0.52)"
+                strokeWidth={34}
+                strokeLinecap="round"
+              />
+            </g>
+          ) : null}
+          <DrawLine
+            x1={APT.siblingLine.x1}
+            y1={APT.siblingLine.y1}
+            x2={APT.siblingLine.x2}
+            y2={APT.siblingLine.y2}
+            color={C.gold}
+            halo={C.goldHalo}
+            width={siblingWidth}
+            draw={siblingDraw}
+            opacity={siblingOpacity}
+          />
+          {siblingSweep > 0.005 && siblingSweep < 0.995 ? (
+            <line
+              x1={lerp(APT.siblingLine.x1, APT.siblingLine.x2, clamp(siblingSweep - 0.18))}
+              y1={lerp(APT.siblingLine.y1, APT.siblingLine.y2, clamp(siblingSweep - 0.18))}
+              x2={lerp(APT.siblingLine.x1, APT.siblingLine.x2, clamp(siblingSweep))}
+              y2={lerp(APT.siblingLine.y1, APT.siblingLine.y2, clamp(siblingSweep))}
+              stroke="#FFF2B2"
+              strokeWidth={siblingWidth + 4}
+              strokeLinecap="round"
+              opacity={Math.sin(siblingSweep * Math.PI) * 0.95}
+            />
+          ) : null}
+          {siblingKnots > 0.01 ? (
+            <g opacity={siblingKnots * siblingOpacity}>
+              <circle cx={APT.siblingLine.x1} cy={APT.siblingLine.y1} r={15 * siblingKnots} fill={C.gold} stroke={C.cream} strokeWidth={4} />
+              <circle cx={APT.siblingLine.x2} cy={APT.siblingLine.y2} r={15 * siblingKnots} fill={C.gold} stroke={C.cream} strokeWidth={4} />
+            </g>
+          ) : null}
+
+          {/* Upper gold marriage kinship line (s08 -> faded in s09) */}
+          {marriageCapsule > 0.01 && marriageOpacity > 0.01 ? (
+            <g opacity={marriageCapsule * marriageOpacity}>
+              <line
+                x1={APT.marriageLine.x1}
+                y1={APT.marriageLine.y1}
+                x2={APT.marriageLine.x2}
+                y2={APT.marriageLine.y2}
+                stroke="rgba(227, 173, 52, 0.36)"
+                strokeWidth={46}
+                strokeLinecap="round"
+              />
+              <line
+                x1={APT.marriageLine.x1}
+                y1={APT.marriageLine.y1}
+                x2={APT.marriageLine.x2}
+                y2={APT.marriageLine.y2}
+                stroke="rgba(250, 244, 230, 0.52)"
+                strokeWidth={30}
+                strokeLinecap="round"
+              />
+            </g>
+          ) : null}
+          <DrawLine
+            x1={APT.marriageLine.x1}
+            y1={APT.marriageLine.y1}
+            x2={APT.marriageLine.x2}
+            y2={APT.marriageLine.y2}
+            color={C.gold}
+            halo={C.goldHalo}
+            width={8}
+            draw={marriageDraw}
+            opacity={marriageOpacity}
+          />
+          {marriageSweep > 0.005 && marriageSweep < 0.995 && marriageOpacity > 0.01 ? (
+            <line
+              x1={lerp(APT.marriageLine.x1, APT.marriageLine.x2, clamp(marriageSweep - 0.2))}
+              y1={lerp(APT.marriageLine.y1, APT.marriageLine.y2, clamp(marriageSweep - 0.2))}
+              x2={lerp(APT.marriageLine.x1, APT.marriageLine.x2, clamp(marriageSweep))}
+              y2={lerp(APT.marriageLine.y1, APT.marriageLine.y2, clamp(marriageSweep))}
+              stroke="#FFF2B2"
+              strokeWidth={12}
+              strokeLinecap="round"
+              opacity={Math.sin(marriageSweep * Math.PI) * 0.95 * marriageOpacity}
+            />
+          ) : null}
+          {marriageKnots > 0.01 && marriageOpacity > 0.01 ? (
+            <g opacity={marriageKnots * marriageOpacity}>
+              <circle cx={APT.marriageLine.x1} cy={APT.marriageLine.y1} r={14 * marriageKnots} fill={C.gold} stroke={C.cream} strokeWidth={4} />
+              <circle cx={APT.marriageLine.x2} cy={APT.marriageLine.y2} r={14 * marriageKnots} fill={C.gold} stroke={C.cream} strokeWidth={4} />
+            </g>
+          ) : null}
+          {marriageRings > 0.01 && marriageOpacity > 0.01 ? (
+            <g
+              opacity={marriageRings * marriageOpacity}
+              transform={`translate(${((APT.marriageLine.x1 + APT.marriageLine.x2) / 2).toFixed(1)} ${((APT.marriageLine.y1 + APT.marriageLine.y2) / 2).toFixed(1)})`}
+            >
+              <circle cx={-17} cy={0} r={26 * marriageRings} fill="rgba(250, 244, 230, 0.88)" stroke={C.gold} strokeWidth={7} />
+              <circle cx={17} cy={0} r={26 * marriageRings} fill="rgba(250, 244, 230, 0.72)" stroke={C.gold} strokeWidth={7} />
+            </g>
+          ) : null}
+
+          {/* Household resident dots (s02 only) */}
+          {slotDots ? (
+            <>
+              {slotDots.sister > 0.01 ? (
+                <circle cx={APT.sisterPin.x} cy={APT.sisterPin.y} r={14 * slotDots.sister} fill={C.slate} stroke={C.cream} strokeWidth={4} opacity={slotDots.sister} />
+              ) : null}
+              {slotDots.brother > 0.01 ? (
+                <circle cx={APT.sisterToBrother.x2} cy={APT.sisterToBrother.y2} r={14 * slotDots.brother} fill={C.slate} stroke={C.cream} strokeWidth={4} opacity={slotDots.brother} />
+              ) : null}
+              {slotDots.friend > 0.01 ? (
+                <circle cx={APT.friendPin.x} cy={APT.friendPin.y} r={14 * slotDots.friend} fill={C.slate} stroke={C.cream} strokeWidth={4} opacity={slotDots.friend} />
+              ) : null}
+            </>
+          ) : null}
+
+          {/* Lower curved survey arc between sister and friend */}
+          {arc && arc.opacity > 0.01 && arc.draw > 0.005 ? (
+            <>
+              {arc.band && arc.band > 0.01 ? (
+                <path
+                  d={arc.reverse ? APT.lowerArcRevD : APT.lowerArcD}
+                  fill="none"
+                  stroke={arcGoldMix > 0.5 ? "rgba(227, 173, 52, 0.36)" : "rgba(226, 232, 240, 0.44)"}
+                  strokeWidth={26}
+                  strokeLinecap="round"
+                  pathLength={1}
+                  strokeDasharray={1}
+                  strokeDashoffset={1 - clamp(arc.band)}
+                  opacity={arc.opacity}
+                />
+              ) : null}
+              {arc.bandDark && arc.bandDark > 0.01 ? (
+                <path
+                  d={arc.reverse ? APT.lowerArcRevD : APT.lowerArcD}
+                  fill="none"
+                  stroke="rgba(55, 65, 81, 0.44)"
+                  strokeWidth={40}
+                  strokeLinecap="round"
+                  pathLength={1}
+                  strokeDasharray={1}
+                  strokeDashoffset={1 - clamp(arc.bandDark)}
+                  opacity={arc.opacity}
+                />
+              ) : null}
+              <DrawPath
+                d={arc.reverse ? APT.lowerArcRevD : APT.lowerArcD}
+                color={arcCol}
+                halo={arcGoldMix > 0.5 ? C.goldHalo : C.grayHalo}
+                coolRim={isWarmLit && arcGoldMix < 0.25}
+                width={arc.width ?? (arcGoldMix > 0.5 ? 8 : 6.5)}
+                draw={arc.draw}
+                opacity={arc.opacity}
+              />
+              {arc.sweep && arc.sweep > 0.01 && arc.sweep < 0.99 ? (
+                <path
+                  d={arc.reverse ? APT.lowerArcRevD : APT.lowerArcD}
+                  fill="none"
+                  stroke="#FFF2B2"
+                  strokeWidth={11}
+                  strokeLinecap="round"
+                  pathLength={1}
+                  strokeDasharray="0.18 0.82"
+                  strokeDashoffset={1 - arc.sweep}
+                  opacity={Math.sin(arc.sweep * Math.PI) * 0.9 * arc.opacity}
+                />
+              ) : null}
+            </>
+          ) : null}
+
+          {/* Sister -> Brother survey line */}
+          {sToB && sToB.opacity > 0.01 && sToB.draw > 0.005 ? (
+            <>
+              {sToB.band && sToB.band > 0.01 ? (
+                <line
+                  x1={APT.sisterToBrother.x1}
+                  y1={APT.sisterToBrother.y1}
+                  x2={lerp(APT.sisterToBrother.x1, APT.sisterToBrother.x2, clamp(sToB.band))}
+                  y2={lerp(APT.sisterToBrother.y1, APT.sisterToBrother.y2, clamp(sToB.band))}
+                  stroke={sToB.goldMix > 0.5 ? "rgba(227, 173, 52, 0.38)" : "rgba(226, 232, 240, 0.44)"}
+                  strokeWidth={32}
+                  strokeLinecap="round"
+                  opacity={sToB.opacity}
+                />
+              ) : null}
+              <DrawLine
+                x1={APT.sisterToBrother.x1}
+                y1={APT.sisterToBrother.y1}
+                x2={APT.sisterToBrother.x2}
+                y2={APT.sisterToBrother.y2}
+                color={sToBCol}
+                halo={sToB.goldMix > 0.5 ? C.goldHalo : C.grayHalo}
+                coolRim={isWarmLit && sToB.goldMix < 0.25}
+                width={sToB.width ?? (sToB.goldMix > 0.5 ? 8 : 6.5)}
+                draw={sToB.draw}
+                opacity={sToB.opacity}
+              />
+              {sToB.sweep && sToB.sweep > 0.01 && sToB.sweep < 0.99 ? (
+                <line
+                  x1={lerp(APT.sisterToBrother.x1, APT.sisterToBrother.x2, clamp(sToB.sweep - 0.22))}
+                  y1={lerp(APT.sisterToBrother.y1, APT.sisterToBrother.y2, clamp(sToB.sweep - 0.22))}
+                  x2={lerp(APT.sisterToBrother.x1, APT.sisterToBrother.x2, clamp(sToB.sweep))}
+                  y2={lerp(APT.sisterToBrother.y1, APT.sisterToBrother.y2, clamp(sToB.sweep))}
+                  stroke="#FFF2B2"
+                  strokeWidth={11}
+                  strokeLinecap="round"
+                  opacity={Math.sin(sToB.sweep * Math.PI) * 0.9}
+                />
+              ) : null}
+              <circle
+                cx={APT.sisterToBrother.x2}
+                cy={APT.sisterToBrother.y2}
+                r={11}
+                fill={sToBCol}
+                stroke={C.cream}
+                strokeWidth={3}
+                opacity={sToB.opacity * clamp((sToB.draw - 0.85) / 0.15)}
+              />
+            </>
+          ) : null}
+
+          {/* Friend -> Brother survey line */}
+          {fToB && fToB.opacity > 0.01 && fToB.draw > 0.005 ? (
+            <>
+              {fToB.band && fToB.band > 0.01 ? (
+                <line
+                  x1={APT.friendToBrother.x1}
+                  y1={APT.friendToBrother.y1}
+                  x2={lerp(APT.friendToBrother.x1, APT.friendToBrother.x2, clamp(fToB.band))}
+                  y2={lerp(APT.friendToBrother.y1, APT.friendToBrother.y2, clamp(fToB.band))}
+                  stroke={fToB.goldMix > 0.5 ? "rgba(227, 173, 52, 0.38)" : "rgba(226, 232, 240, 0.44)"}
+                  strokeWidth={32}
+                  strokeLinecap="round"
+                  opacity={fToB.opacity}
+                />
+              ) : null}
+              {fToB.bandWide && fToB.bandWide > 0.01 ? (
+                <line
+                  x1={APT.friendToBrother.x1}
+                  y1={APT.friendToBrother.y1}
+                  x2={lerp(APT.friendToBrother.x1, APT.friendToBrother.x2, clamp(fToB.bandWide))}
+                  y2={lerp(APT.friendToBrother.y1, APT.friendToBrother.y2, clamp(fToB.bandWide))}
+                  stroke={fToB.goldMix > 0.5 ? "rgba(227, 173, 52, 0.44)" : "rgba(55, 65, 81, 0.44)"}
+                  strokeWidth={50}
+                  strokeLinecap="round"
+                  opacity={fToB.opacity}
+                />
+              ) : null}
+              <DrawLine
+                x1={APT.friendToBrother.x1}
+                y1={APT.friendToBrother.y1}
+                x2={APT.friendToBrother.x2}
+                y2={APT.friendToBrother.y2}
+                color={fToBCol}
+                halo={fToB.goldMix > 0.5 ? C.goldHalo : C.grayHalo}
+                coolRim={isWarmLit && fToB.goldMix < 0.25}
+                width={fToB.width ?? (fToB.goldMix > 0.5 ? 8 : 6.5)}
+                draw={fToB.draw}
+                opacity={fToB.opacity}
+              />
+              {fToB.sweep && fToB.sweep > 0.01 && fToB.sweep < 0.99 ? (
+                <line
+                  x1={lerp(APT.friendToBrother.x1, APT.friendToBrother.x2, clamp(fToB.sweep - 0.22))}
+                  y1={lerp(APT.friendToBrother.y1, APT.friendToBrother.y2, clamp(fToB.sweep - 0.22))}
+                  x2={lerp(APT.friendToBrother.x1, APT.friendToBrother.x2, clamp(fToB.sweep))}
+                  y2={lerp(APT.friendToBrother.y1, APT.friendToBrother.y2, clamp(fToB.sweep))}
+                  stroke="#FFF2B2"
+                  strokeWidth={11}
+                  strokeLinecap="round"
+                  opacity={Math.sin(fToB.sweep * Math.PI) * 0.9}
+                />
+              ) : null}
+              {fToB.goldMix > 0.3 ? (
+                <circle
+                  cx={APT.friendToBrother.x2}
+                  cy={APT.friendToBrother.y2}
+                  r={12}
+                  fill={fToBCol}
+                  stroke={C.cream}
+                  strokeWidth={3}
+                  opacity={fToB.opacity * fToB.goldMix}
+                />
+              ) : null}
+            </>
+          ) : null}
+
+          {/* "No kinship tie" slashed circles (s07 -> cleared in s08; shown again in s09 until pin moves) */}
+          {noTieMarks ? (
+            <>
+              {noTieMarks.brotherDot > 0.01 ? (
+                <g opacity={noTieMarks.brotherDot}>
+                  {noTieMarks.outerRing && noTieMarks.outerRing > 0.01 ? (
+                    <circle cx={APT.friendToBrother.x2} cy={APT.friendToBrother.y2} r={42 * noTieMarks.outerRing} fill="rgba(229, 235, 242, 0.35)" stroke={C.gray} strokeWidth={5.5} strokeDasharray="10 8" />
+                  ) : null}
+                  <circle cx={APT.friendToBrother.x2} cy={APT.friendToBrother.y2} r={22 * (noTieMarks.scale ?? 1)} fill="#F1F5F9" stroke={C.gray} strokeWidth={5} />
+                  {noTieMarks.brotherSlash > 0.01 ? (
+                    <line
+                      x1={APT.friendToBrother.x2 - 15 * (noTieMarks.scale ?? 1)}
+                      y1={APT.friendToBrother.y2 + 15 * (noTieMarks.scale ?? 1)}
+                      x2={lerp(APT.friendToBrother.x2 - 15 * (noTieMarks.scale ?? 1), APT.friendToBrother.x2 + 15 * (noTieMarks.scale ?? 1), noTieMarks.brotherSlash)}
+                      y2={lerp(APT.friendToBrother.y2 + 15 * (noTieMarks.scale ?? 1), APT.friendToBrother.y2 - 15 * (noTieMarks.scale ?? 1), noTieMarks.brotherSlash)}
+                      stroke={C.gray}
+                      strokeWidth={6}
+                      strokeLinecap="round"
+                    />
+                  ) : null}
+                </g>
+              ) : null}
+              {noTieMarks.sisterDot > 0.01 ? (
+                <g opacity={noTieMarks.sisterDot}>
+                  {noTieMarks.outerRing && noTieMarks.outerRing > 0.01 ? (
+                    <circle cx={APT.sisterPin.x} cy={APT.sisterPin.y} r={42 * noTieMarks.outerRing} fill="rgba(229, 235, 242, 0.35)" stroke={C.gray} strokeWidth={5.5} strokeDasharray="10 8" />
+                  ) : null}
+                  <circle cx={APT.sisterPin.x} cy={APT.sisterPin.y} r={22 * (noTieMarks.scale ?? 1)} fill="#F1F5F9" stroke={C.gray} strokeWidth={5} />
+                  {noTieMarks.sisterSlash > 0.01 ? (
+                    <line
+                      x1={APT.sisterPin.x - 15 * (noTieMarks.scale ?? 1)}
+                      y1={APT.sisterPin.y + 15 * (noTieMarks.scale ?? 1)}
+                      x2={lerp(APT.sisterPin.x - 15 * (noTieMarks.scale ?? 1), APT.sisterPin.x + 15 * (noTieMarks.scale ?? 1), noTieMarks.sisterSlash)}
+                      y2={lerp(APT.sisterPin.y + 15 * (noTieMarks.scale ?? 1), APT.sisterPin.y - 15 * (noTieMarks.scale ?? 1), noTieMarks.sisterSlash)}
+                      stroke={C.gray}
+                      strokeWidth={6}
+                      strokeLinecap="round"
+                    />
+                  ) : null}
+                </g>
+              ) : null}
+            </>
+          ) : null}
+
+          {/* Moving survey check bead */}
+          {scanBead && scanBead.opacity > 0.01 ? (
+            <circle
+              cx={scanBead.x}
+              cy={scanBead.y}
+              r={11}
+              fill={scanBead.color ?? C.cream}
+              stroke={C.ink}
+              strokeWidth={3.5}
+              opacity={scanBead.opacity}
+            />
+          ) : null}
+
+          {/* Waiting broken-line pin outline at hover slot (s05) */}
+          {pinWaitOutline > 0.01 ? (
+            <circle
+              cx={APT.friendHover.x}
+              cy={APT.friendHover.y}
+              r={32}
+              fill="none"
+              stroke={C.brassRim}
+              strokeWidth={4}
+              strokeDasharray="9 7"
+              opacity={pinWaitOutline * 0.85}
+            />
+          ) : null}
+
+          {/* Confirm / landing ring around pin */}
+          {pin && pin.ring && pin.ring > 0.01 && pin.ring < 0.99 ? (
+            <circle
+              cx={pin.x}
+              cy={pin.y}
+              r={30 + pin.ring * 34}
+              fill="none"
+              stroke={C.brass}
+              strokeWidth={4 * (1 - pin.ring * 0.6)}
+              opacity={(1 - pin.ring) * 0.9}
+            />
+          ) : null}
+
+          {/* Active brass star householder pin */}
+          {pin ? (
+            <BrassStarPin x={pin.x} y={pin.y} size={62} opacity={pin.opacity} lift={pin.lift ?? 0} pulse={pin.pulse ?? 0} />
+          ) : null}
+        </svg>
+      </div>
+
+      {/* Screen-space labels and HUD drawn outside camera transform */}
+      {children}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s01 — Hook (apt_three.jpg, no labels)
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, at } = useScene();
+  const leaseStart = at("one lease");
+  const familyF = at("family household");
+  const govF = at("government survey");
+
+  const slateDraw = easeInOutCubic(progress(frame, leaseStart, 120));
+  const slateBright = easeOutCubic(progress(frame, familyF, 18));
+  const leaseOutline = easeInOutCubic(progress(frame, govF, 48));
+
+  return (
+    <AptStage
+      slateDraw={slateDraw}
+      slateOpacity={lerp(0.58, 0.82, slateBright)}
+      slateWidth={lerp(6, 7.5, slateBright)}
+      slateSweep={progress(frame, familyF, 42)}
+      leaseOutline={leaseOutline}
+      leaseOutlineOpacity={fadeIn(frame, govF, 8)}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — shared STEMhop brand title card
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — Household vs Kinship (apt_three.jpg)
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const ideasF = at("ideas");
+  const houseF = at("household");
+  const allThreeF = at("All three");
+  const kinF = at("Kinship");
+  const onlySisF = at("Only the sister");
+
+  const leaseFade = fadeOut(frame, 0, 14);
+  const slateSweep = progress(frame, houseF, 68);
+  const slateBright = easeOutCubic(progress(frame, ideasF, 24));
+  const dotSis = easeOutCubic(progress(frame, allThreeF, 14));
+  const dotBro = easeOutCubic(progress(frame, allThreeF + 8, 14));
+  const dotFri = easeOutCubic(progress(frame, allThreeF + 16, 14));
+
+  const siblingDraw = easeInOutCubic(progress(frame, kinF, 56));
+  const siblingKnots = easeOutCubic(progress(frame, onlySisF, 22));
+  const siblingCapsule = easeOutCubic(progress(frame, onlySisF, 26));
+  const siblingSweep = progress(frame, onlySisF + 12, 42);
+
+  const kinMid = toScreen(
+    (APT.siblingLine.x1 + APT.siblingLine.x2) / 2,
+    (APT.siblingLine.y1 + APT.siblingLine.y2) / 2,
+    APT_CAM
+  );
+
+  return (
+    <AptStage
+      slateDraw={1}
+      slateOpacity={lerp(0.8, 1, slateBright)}
+      slateWidth={lerp(7, 8, slateBright)}
+      slateSweep={slateSweep}
+      leaseOutline={1}
+      leaseOutlineOpacity={leaseFade * 0.85}
+      slotDots={{ sister: dotSis, brother: dotBro, friend: dotFri }}
+      siblingDraw={siblingDraw}
+      siblingOpacity={1}
+      siblingKnots={siblingKnots}
+      siblingCapsule={siblingCapsule}
+      siblingSweep={siblingSweep}
+    >
+      <PaperTag
+        lines={["Household: all three"]}
+        cx={SLOTS.sofaCenter.x}
+        cy={SLOTS.sofaCenter.y}
+        borderColor={C.slate}
+        opacity={fadeIn(frame, allThreeF, 12)}
+        fontSize={38}
+      />
+      <PaperTag
+        lines={["Kinship:", "sister and brother"]}
+        cx={SLOTS.kinship.x}
+        cy={SLOTS.kinship.y}
+        borderColor={C.gold}
+        opacity={fadeIn(frame, kinF + 6, 12)}
+        fontSize={36}
+        leaderTo={{ x: kinMid.x, y: kinMid.y - 8, dotColor: C.gold }}
+      />
+    </AptStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — Family can live apart (two_apartments.jpg — TWO separate slate boxes)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const courtSrc = mediaSrc("two_apartments.jpg");
+
+  const apartF = at("apart");
+  const gfF = at("grandfather");
+  const eatsF = at("eats supper");
+  const sleepsF = at("sleeps");
+  const familyF = at("He's family");
+  const sepF = at("separate household");
+  const soUpF = at("So upstairs");
+  const twoF = at("two households");
+
+  // Early corner ticks on both doorways
+  const tickOp = fadeWindow(frame, apartF, sepF, 14, 14) * 0.88;
+  // Grandfather gold knot inside doorway
+  const gfKnot = easeOutCubic(progress(frame, gfF, 20));
+  // Delicate dashed warm-cream footpath: climbs UP on "eats supper", recedes DOWN on "sleeps"
+  const footUp = easeInOutCubic(progress(frame, eatsF, 48));
+  const footReturn = easeInOutCubic(progress(frame, sleepsF - 4, 58));
+  const footVisible = fadeWindow(frame, eatsF - 4, familyF + 6, 10, 14);
+  const footT = frame < sleepsF - 4 ? footUp : clamp(1 - footReturn);
+  const footDot = footpathPt(footT);
+  const footRibbonLen = clamp(footT);
+  // Warm gold kinship curve bridging grandfather and child/table upstairs
+  const bridgeDraw = easeInOutCubic(progress(frame, familyF, 44));
+  const bridgeBand = easeOutCubic(progress(frame, familyF + 8, 36));
+  // TWO independent slate chalk frames with a clear gap between them
+  const downFrameDraw = easeInOutCubic(progress(frame, sepF - 8, 48));
+  const upFrameDraw = easeInOutCubic(progress(frame, soUpF - 10, 48));
+  const downSweep = progress(frame, twoF - 10, 44);
+  const upSweep = progress(frame, twoF - 4, 44);
+
+  const uf = COURT.upstairsFrame;
+  const df = COURT.downstairsFrame;
+  const ufPath = `M ${uf.x} ${uf.y} L ${uf.x + uf.w} ${uf.y} L ${uf.x + uf.w} ${uf.y + uf.h} L ${uf.x} ${uf.y + uf.h} Z`;
+  const dfPath = `M ${df.x} ${df.y} L ${df.x + df.w} ${df.y} L ${df.x + df.w} ${df.y + df.h} L ${df.x} ${df.y + df.h} Z`;
+  const bridgeD = `M ${COURT.bridgeStart.x} ${COURT.bridgeStart.y} Q ${COURT.bridgeCtrl.x} ${COURT.bridgeCtrl.y} ${COURT.bridgeEnd.x} ${COURT.bridgeEnd.y}`;
+
+  const downTagPt = toScreen(590, 332, COURT_CAM);
+  const upTagPt = toScreen(1210, 488, COURT_CAM);
+  const kinTagPt = toScreen(895, 332, COURT_CAM);
+  const bridgeMidPt = toScreen(
+    quadPt(COURT.bridgeStart, COURT.bridgeCtrl, COURT.bridgeEnd, 0.45).x,
+    quadPt(COURT.bridgeStart, COURT.bridgeCtrl, COURT.bridgeEnd, 0.45).y,
+    COURT_CAM
+  );
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#2B2622", overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: `${COURT_CAM.ox}px ${COURT_CAM.oy}px`,
+          transform: `scale(${COURT_CAM.scale})`,
+        }}
+      >
+        {courtSrc ? (
+          <Img src={courtSrc} style={{ position: "absolute", width: 1920, height: 1080, objectFit: "cover" }} />
+        ) : null}
+
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          {/* Early corner ticks on both doorways */}
+          {tickOp > 0.01 ? (
+            <g opacity={tickOp} stroke={C.slate} strokeWidth={9} strokeLinecap="round" fill="none">
+              <path d={`M ${uf.x} ${uf.y + 62} L ${uf.x} ${uf.y} L ${uf.x + 62} ${uf.y}`} />
+              <path d={`M ${uf.x + uf.w - 62} ${uf.y} L ${uf.x + uf.w} ${uf.y} L ${uf.x + uf.w} ${uf.y + 62}`} />
+              <path d={`M ${uf.x} ${uf.y + uf.h - 62} L ${uf.x} ${uf.y + uf.h} L ${uf.x + 62} ${uf.y + uf.h}`} />
+              <path d={`M ${uf.x + uf.w - 62} ${uf.y + uf.h} L ${uf.x + uf.w} ${uf.y + uf.h} L ${uf.x + uf.w} ${uf.y + uf.h - 62}`} />
+              <path d={`M ${df.x} ${df.y + 62} L ${df.x} ${df.y} L ${df.x + 62} ${df.y}`} />
+              <path d={`M ${df.x + df.w - 62} ${df.y} L ${df.x + df.w} ${df.y} L ${df.x + df.w} ${df.y + 62}`} />
+            </g>
+          ) : null}
+
+          {/* Delicate dashed warm-cream footpath climbing the stairs + receding cream ribbon & return dot */}
+          {footVisible > 0.01 ? (
+            <g opacity={footVisible}>
+              {/* Wide soft cream ribbon grows UP on "eats supper" and recedes DOWN on "sleeps" */}
+              <path
+                d={COURT.footpathD}
+                fill="none"
+                stroke="rgba(250, 244, 230, 0.56)"
+                strokeWidth={30}
+                strokeLinecap="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - footRibbonLen}
+              />
+              {/* True dashed footpath (no pathLength={1}, so dashes stay crisp!) */}
+              <path
+                d={COURT.footpathD}
+                fill="none"
+                stroke="rgba(31, 36, 40, 0.42)"
+                strokeWidth={13}
+                strokeLinecap="round"
+                strokeDasharray="18 14"
+                opacity={clamp(footUp * 1.15)}
+              />
+              <path
+                d={COURT.footpathD}
+                fill="none"
+                stroke={C.cream}
+                strokeWidth={8}
+                strokeLinecap="round"
+                strokeDasharray="18 14"
+                opacity={clamp(footUp * 1.15)}
+              />
+              <circle
+                cx={footDot.x}
+                cy={footDot.y}
+                r={20}
+                fill={C.cream}
+                stroke={C.brassRim}
+                strokeWidth={5}
+              />
+            </g>
+          ) : null}
+
+          {/* Solid gold kinship curve bridging both separate households */}
+          {bridgeBand > 0.01 ? (
+            <path
+              d={bridgeD}
+              fill="none"
+              stroke="rgba(227, 173, 52, 0.34)"
+              strokeWidth={36}
+              strokeLinecap="round"
+              pathLength={1}
+              strokeDasharray={1}
+              strokeDashoffset={1 - bridgeBand}
+            />
+          ) : null}
+          <DrawPath d={bridgeD} color={C.gold} halo={C.goldHalo} width={9} draw={bridgeDraw} opacity={1} />
+          {bridgeDraw > 0.85 ? (
+            <circle cx={COURT.bridgeEnd.x} cy={COURT.bridgeEnd.y} r={14} fill={C.gold} stroke={C.cream} strokeWidth={4} />
+          ) : null}
+
+          {/* Grandfather gold knot inside doorway */}
+          {gfKnot > 0.01 ? (
+            <g opacity={gfKnot}>
+              <circle cx={COURT.bridgeStart.x} cy={COURT.bridgeStart.y} r={32 * gfKnot} fill="rgba(250, 244, 230, 0.45)" stroke={C.gold} strokeWidth={5} />
+              <circle cx={COURT.bridgeStart.x} cy={COURT.bridgeStart.y} r={14 * gfKnot} fill={C.gold} stroke={C.cream} strokeWidth={4} />
+            </g>
+          ) : null}
+
+          {/* Downstairs separate slate chalk frame */}
+          {downFrameDraw > 0.005 ? (
+            <>
+              <path
+                d={dfPath}
+                fill="none"
+                stroke={C.slateHalo}
+                strokeWidth={14}
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - clamp(downFrameDraw)}
+              />
+              <path
+                d={dfPath}
+                fill="none"
+                stroke={C.slate}
+                strokeWidth={8}
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - clamp(downFrameDraw)}
+              />
+            </>
+          ) : null}
+          {downSweep > 0.005 && downSweep < 0.995 ? (
+            <path
+              d={dfPath}
+              fill="none"
+              stroke="#89B2C9"
+              strokeWidth={11}
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray="0.22 0.78"
+              strokeDashoffset={1 - downSweep}
+              opacity={Math.sin(downSweep * Math.PI) * 0.95}
+            />
+          ) : null}
+
+          {/* Upstairs separate slate chalk frame */}
+          {upFrameDraw > 0.005 ? (
+            <>
+              <path
+                d={ufPath}
+                fill="none"
+                stroke={C.slateHalo}
+                strokeWidth={14}
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - clamp(upFrameDraw)}
+              />
+              <path
+                d={ufPath}
+                fill="none"
+                stroke={C.slate}
+                strokeWidth={8}
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - clamp(upFrameDraw)}
+              />
+            </>
+          ) : null}
+          {upSweep > 0.005 && upSweep < 0.995 ? (
+            <path
+              d={ufPath}
+              fill="none"
+              stroke="#89B2C9"
+              strokeWidth={11}
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray="0.22 0.78"
+              strokeDashoffset={1 - upSweep}
+              opacity={Math.sin(upSweep * Math.PI) * 0.95}
+            />
+          ) : null}
+        </svg>
+      </div>
+
+      {/* Labels strictly from script.json */}
+      <PaperTag
+        lines={["Downstairs", "household"]}
+        cx={downTagPt.x}
+        cy={downTagPt.y}
+        borderColor={C.slate}
+        opacity={fadeIn(frame, sepF + 4, 12)}
+        fontSize={36}
+        padX={14}
+        padY={6}
+      />
+      <PaperTag
+        lines={["Upstairs household"]}
+        cx={upTagPt.x}
+        cy={upTagPt.y}
+        borderColor={C.slate}
+        opacity={fadeIn(frame, soUpF + 4, 12)}
+        fontSize={36}
+        padX={14}
+        padY={7}
+      />
+      <PaperTag
+        lines={["Grandfather: kin"]}
+        cx={kinTagPt.x}
+        cy={kinTagPt.y}
+        borderColor={C.gold}
+        opacity={fadeIn(frame, familyF + 6, 12)}
+        fontSize={36}
+        padX={14}
+        padY={7}
+        leaderTo={{ x: bridgeMidPt.x, y: bridgeMidPt.y, dotColor: C.gold }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04 — American Community Survey (form_close.jpg -> cut to apt_three.jpg)
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const formSrc = mediaSrc("form_close.jpg");
+
+  const acsF = at("American Community Survey");
+  const usuallyF = at("usually");
+  const ownsF = at("owns");
+  const thatPersonF = at("That person");
+  const householderF = at("householder");
+  const asksF = at("asks how each");
+  const allThreeF = at("All three names");
+  const cutF = at("Sister first");
+  const broRelF = at("her brother is related");
+  const famF = at("family household");
+
+  // Part A: overhead ruled survey sheet
+  if (frame < cutF) {
+    const sheetDraw = easeInOutCubic(progress(frame, acsF, 64));
+    const row1Fill = easeInOutCubic(progress(frame, usuallyF, 36));
+    const row1Bar = easeInOutCubic(progress(frame, ownsF, 60));
+    const pinDrop = easeOutCubic(progress(frame, thatPersonF, 32));
+    const pinLift = (1 - pinDrop) * 0.9;
+    const pinX = lerp(FORM.check1.x - 148, FORM.check1.x, pinDrop);
+    const pinY = lerp(FORM.check1.y - 42, FORM.check1.y, pinDrop) - Math.sin(pinDrop * Math.PI) * 32;
+    const pinRing = progress(frame, householderF + 4, 26);
+    const row1Lock = easeInOutCubic(progress(frame, thatPersonF + 8, 30));
+
+    const rel2Draw = easeInOutCubic(progress(frame, asksF, 30));
+    const rel3Draw = easeInOutCubic(progress(frame, asksF + 20, 34));
+    const bracketDraw = easeInOutCubic(progress(frame, allThreeF, 36));
+    const allRowsSweep = progress(frame, allThreeF, 48);
+    const allRowsBand = easeOutCubic(progress(frame, allThreeF + 4, 28));
+    const arrowPulse = progress(frame, allThreeF + 18, 42);
+
+    // Clean non-overlapping text swap when all three names appear
+    const swapOut = fadeOut(frame, allThreeF - 2, 7);
+    const swapIn = fadeIn(frame, allThreeF + 6, 8);
+    const row1InitOp = fadeIn(frame, householderF, 10) * swapOut;
+    const row2InitOp = fadeIn(frame, asksF + 6, 10) * swapOut;
+    const row3InitOp = fadeIn(frame, asksF + 26, 10) * swapOut;
+
+    const so = FORM.sheetOuter;
+    const sheetPath = `M ${so.x} ${so.y} L ${so.x + so.w} ${so.y} L ${so.x + so.w} ${so.y + so.h} L ${so.x} ${so.y + so.h} Z`;
+    const r1 = FORM.row1;
+    const r1FramePath = `M ${r1.x} ${r1.y} L ${r1.x + r1.w} ${r1.y} L ${r1.x + r1.w} ${r1.y + r1.h} L ${r1.x} ${r1.y + r1.h} Z`;
+
+    // Screen-space row text anchor positions (inside clean paper rows, right of checkbox)
+    const row1TextPt = toScreen(752, 202, FORM_CAM);
+    const row2TextPt = toScreen(752, 250, FORM_CAM);
+    const row3TextPt = toScreen(752, 295, FORM_CAM);
+    const arrowTag2Pt = toScreen(1122, 250, FORM_CAM);
+    const arrowTag3Pt = toScreen(1122, 295, FORM_CAM);
+    const relQuestionPt = toScreen(940, 412, FORM_CAM);
+
+    // Curved upward cool-gray arrows on the right margin of the paper (NO arrow between row 2 and row 3)
+    const arrow2D = "M 1204 250 C 1236 250, 1236 206, 1206 206";
+    const arrow3D = "M 1204 295 C 1258 295, 1258 198, 1206 198";
+
+    return (
+      <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#5C4026", overflow: "hidden" }}>
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            transformOrigin: `${FORM_CAM.ox}px ${FORM_CAM.oy}px`,
+            transform: `scale(${FORM_CAM.scale})`,
+          }}
+        >
+          {formSrc ? (
+            <Img src={formSrc} style={{ position: "absolute", width: 1920, height: 1080, objectFit: "cover" }} />
+          ) : null}
+
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+            {sheetDraw > 0.005 ? (
+              <path
+                d={sheetPath}
+                fill="none"
+                stroke={C.slate}
+                strokeWidth={5}
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - clamp(sheetDraw)}
+                opacity={0.78}
+              />
+            ) : null}
+
+            {/* Row 1 warm gold tint */}
+            {row1Fill > 0.005 ? (
+              <rect
+                x={FORM.row1.x}
+                y={FORM.row1.y}
+                width={FORM.row1.w * row1Fill}
+                height={FORM.row1.h}
+                fill={`rgba(208, 152, 34, ${lerp(0.22, 0.42, row1Lock).toFixed(3)})`}
+              />
+            ) : null}
+            {row1Bar > 0.005 ? (
+              <line
+                x1={FORM.row1.x}
+                y1={FORM.row1.y + FORM.row1.h}
+                x2={FORM.row1.x + FORM.row1.w * row1Bar}
+                y2={FORM.row1.y + FORM.row1.h}
+                stroke={C.brass}
+                strokeWidth={4.5}
+              />
+            ) : null}
+            {row1Lock > 0.005 ? (
+              <path
+                d={r1FramePath}
+                fill="none"
+                stroke={C.gold}
+                strokeWidth={5}
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - clamp(row1Lock)}
+              />
+            ) : null}
+
+            {/* Row 2 & Row 3 soft cool gray tints + upward arrows on RIGHT side only */}
+            {rel2Draw > 0.005 ? (
+              <>
+                <rect
+                  x={FORM.row2.x}
+                  y={FORM.row2.y}
+                  width={FORM.row2.w * rel2Draw}
+                  height={FORM.row2.h}
+                  fill="rgba(107, 114, 128, 0.22)"
+                />
+                <DrawPath d={arrow2D} color={C.gray} halo="rgba(250, 244, 230, 0.7)" width={5} draw={rel2Draw} />
+                {rel2Draw > 0.85 ? (
+                  <polygon points="1202,206 1216,198 1216,214" fill={C.gray} opacity={clamp((rel2Draw - 0.85) / 0.15)} />
+                ) : null}
+              </>
+            ) : null}
+            {rel3Draw > 0.005 ? (
+              <>
+                <rect
+                  x={FORM.row3.x}
+                  y={FORM.row3.y}
+                  width={FORM.row3.w * rel3Draw}
+                  height={FORM.row3.h}
+                  fill="rgba(107, 114, 128, 0.22)"
+                />
+                <DrawPath d={arrow3D} color={C.gray} halo="rgba(250, 244, 230, 0.7)" width={5} draw={rel3Draw} />
+                {rel3Draw > 0.85 ? (
+                  <polygon points="1202,198 1216,190 1216,206" fill={C.gray} opacity={clamp((rel3Draw - 0.85) / 0.15)} />
+                ) : null}
+              </>
+            ) : null}
+
+            {/* Slate group frame & row highlight bands enclosing all three lease names */}
+            {allRowsBand > 0.005 ? (
+              <g>
+                <rect
+                  x={FORM.row1.x}
+                  y={FORM.row1.y}
+                  width={FORM.row1.w * allRowsBand}
+                  height={FORM.row1.h}
+                  fill="rgba(212, 161, 58, 0.24)"
+                />
+                <rect
+                  x={FORM.row2.x}
+                  y={FORM.row2.y}
+                  width={FORM.row2.w * allRowsBand}
+                  height={FORM.row2.h + FORM.row3.h}
+                  fill="rgba(78, 110, 129, 0.16)"
+                />
+              </g>
+            ) : null}
+            {bracketDraw > 0.005 ? (
+              <path
+                d={`M 682 ${FORM.row1.y} L 1200 ${FORM.row1.y} L 1200 ${FORM.row3.y + FORM.row3.h} L 682 ${FORM.row3.y + FORM.row3.h} Z`}
+                fill="none"
+                stroke={C.slate}
+                strokeWidth={7}
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray={1}
+                strokeDashoffset={1 - bracketDraw}
+              />
+            ) : null}
+            {allRowsSweep > 0.01 && allRowsSweep < 0.99 ? (
+              <path
+                d={`M 682 ${FORM.row1.y} L 1200 ${FORM.row1.y} L 1200 ${FORM.row3.y + FORM.row3.h} L 682 ${FORM.row3.y + FORM.row3.h} Z`}
+                fill="none"
+                stroke="#89B2C9"
+                strokeWidth={11}
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray="0.22 0.78"
+                strokeDashoffset={1 - allRowsSweep}
+                opacity={Math.sin(allRowsSweep * Math.PI) * 0.9}
+              />
+            ) : null}
+            {arrowPulse > 0.01 && arrowPulse < 0.99 ? (
+              <g opacity={Math.sin(arrowPulse * Math.PI) * 0.85}>
+                <path d={arrow2D} fill="none" stroke="#94A3B8" strokeWidth={13} strokeLinecap="round" />
+                <path d={arrow3D} fill="none" stroke="#94A3B8" strokeWidth={13} strokeLinecap="round" />
+              </g>
+            ) : null}
+
+            {/* Brass star pin settling onto checkbox 1 */}
+            {pinRing > 0.01 && pinRing < 0.99 ? (
+              <circle
+                cx={FORM.check1.x}
+                cy={FORM.check1.y}
+                r={26 + pinRing * 30}
+                fill="none"
+                stroke={C.brass}
+                strokeWidth={4 * (1 - pinRing * 0.6)}
+                opacity={1 - pinRing}
+              />
+            ) : null}
+            <BrassStarPin
+              x={pinX}
+              y={pinY}
+              size={58}
+              opacity={fadeIn(frame, thatPersonF - 4, 10)}
+              lift={pinLift}
+            />
+          </svg>
+        </div>
+
+        {/* Row 1, 2, 3 ink text drawn outside camera transform (>= 35 px for labels.py) */}
+        {row1InitOp > 0.01 ? (
+          <div
+            data-fixed-number="form line number"
+            style={{
+              position: "absolute",
+              left: row1TextPt.x,
+              top: row1TextPt.y,
+              transform: "translateY(-50%)",
+              fontFamily: FONT.family,
+              fontSize: 35,
+              fontWeight: FONT.weight.bold,
+              color: C.ink,
+              opacity: row1InitOp,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Line 1: Householder
+          </div>
+        ) : null}
+        {row2InitOp > 0.01 ? (
+          <div
+            data-fixed-number="form line number"
+            style={{
+              position: "absolute",
+              left: row2TextPt.x,
+              top: row2TextPt.y,
+              transform: "translateY(-50%)",
+              fontFamily: FONT.family,
+              fontSize: 35,
+              fontWeight: FONT.weight.bold,
+              color: C.ink,
+              opacity: row2InitOp,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Line 2
+          </div>
+        ) : null}
+        {row3InitOp > 0.01 ? (
+          <div
+            data-fixed-number="form line number"
+            style={{
+              position: "absolute",
+              left: row3TextPt.x,
+              top: row3TextPt.y,
+              transform: "translateY(-50%)",
+              fontFamily: FONT.family,
+              fontSize: 35,
+              fontWeight: FONT.weight.bold,
+              color: C.ink,
+              opacity: row3InitOp,
+              whiteSpace: "nowrap",
+            }}
+          >
+            Line 3
+          </div>
+        ) : null}
+
+        {/* Updated names when all three lease names fill the form */}
+        {swapIn > 0.01 ? (
+          <>
+            <div
+              style={{
+                position: "absolute",
+                left: row1TextPt.x,
+                top: row1TextPt.y,
+                transform: "translateY(-50%)",
+                fontFamily: FONT.family,
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: C.ink,
+                opacity: swapIn,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Sister
+            </div>
+            <div
+              style={{
+                position: "absolute",
+                left: row2TextPt.x,
+                top: row2TextPt.y,
+                transform: "translateY(-50%)",
+                fontFamily: FONT.family,
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: C.ink,
+                opacity: swapIn,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Brother
+            </div>
+            <div
+              style={{
+                position: "absolute",
+                left: row3TextPt.x,
+                top: row3TextPt.y,
+                transform: "translateY(-50%)",
+                fontFamily: FONT.family,
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: C.ink,
+                opacity: swapIn,
+                whiteSpace: "nowrap",
+              }}
+            >
+              Friend
+            </div>
+            {/* Arrow relationship tags right next to the upward arrows */}
+            <div
+              style={{
+                position: "absolute",
+                left: arrowTag2Pt.x,
+                top: arrowTag2Pt.y,
+                transform: "translate(-50%, -50%)",
+                fontFamily: FONT.family,
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: C.gray,
+                opacity: swapIn,
+                whiteSpace: "nowrap",
+              }}
+            >
+              sibling
+            </div>
+            <div
+              style={{
+                position: "absolute",
+                left: arrowTag3Pt.x,
+                top: arrowTag3Pt.y,
+                transform: "translate(-50%, -50%)",
+                fontFamily: FONT.family,
+                fontSize: 36,
+                fontWeight: FONT.weight.bold,
+                color: C.gray,
+                opacity: swapIn,
+                whiteSpace: "nowrap",
+              }}
+            >
+              friend
+            </div>
+          </>
+        ) : null}
+
+        {/* "Related to line 1?" on clean blank paper below row 3 */}
+        <PaperTag
+          lines={["Related to line 1?"]}
+          cx={relQuestionPt.x}
+          cy={relQuestionPt.y}
+          borderColor={C.gray}
+          opacity={fadeIn(frame, asksF + 14, 12)}
+          fontSize={36}
+          fixedNumber="form line number"
+        />
+
+        {/* Title tag holds from the start on quiet wood above the sheet */}
+        <PaperTag
+          lines={["American Community Survey"]}
+          cx={960}
+          cy={88}
+          borderColor={C.slate}
+          opacity={fadeIn(frame, 0, 10)}
+          fontSize={38}
+        />
+      </AbsoluteFill>
+    );
+  }
+
+  // Part B: cut back to apartment with sister as householder
+  const local = frame - cutF;
+  const lineDraw = easeInOutCubic(progress(local, 4, 24));
+  const pinRing = progress(local, 0, 24);
+  const broGoldMix = easeInOutCubic(progress(frame, broRelF, 18));
+  const broSweep = progress(frame, broRelF, 30);
+
+  return (
+    <AptStage
+      slateDraw={1}
+      slateOpacity={1}
+      slateWidth={8}
+      siblingDraw={1}
+      siblingOpacity={1}
+      pin={{ x: APT.sisterPin.x, y: APT.sisterPin.y, opacity: 1, ring: pinRing }}
+      sToB={{ draw: lineDraw, opacity: 1, goldMix: broGoldMix, sweep: broSweep }}
+      arc={{ draw: lineDraw, opacity: 1, reverse: false, goldMix: 0 }}
+    >
+      <PaperTag
+        lines={["Family", "household"]}
+        cx={SLOTS.status.x}
+        cy={SLOTS.status.y}
+        borderColor={C.gold}
+        minWidth={232}
+        opacity={fadeIn(frame, famF - 4, 10)}
+        fontSize={36}
+      />
+      <PaperTag
+        lines={["Householder: sister, line one"]}
+        cx={SLOTS.sofaCenter.x}
+        cy={SLOTS.sofaCenter.y}
+        borderColor={C.gold}
+        opacity={fadeIn(local, 0, 10)}
+        fontSize={36}
+      />
+    </AptStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05 — Moving line one to the friend (THE HERO SHOT: pin lifts and arcs!)
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const clearF = at("Nobody moves out");
+  const waitF = at("same form");
+  const arcStart = at("only the friend");
+  const askF = at("Family household");
+
+  const linesFade = fadeOut(frame, clearF - 8, 16);
+  const tagFade = fadeOut(frame, clearF - 8, 16);
+  const waitOutline = fadeWindow(frame, waitF, arcStart + 58, 14, 14);
+
+  const arcT = easeInOutCubic(progress(frame, arcStart, 60));
+  const pinPos = quadPt(APT.sisterPin, APT.arcApex, APT.friendHover, arcT);
+  const lift = Math.sin(arcT * Math.PI);
+
+  const hoverScreen = toScreen(APT.friendHover.x, APT.friendHover.y, APT_CAM);
+  // Clear "Family or nonfamily?" before s06_hold begins
+  const askOp = fadeWindow(frame, askF, durationInFrames - 12, 10, 10);
+
+  return (
+    <AptStage
+      slateDraw={1}
+      slateOpacity={1}
+      slateWidth={8}
+      siblingDraw={1}
+      siblingOpacity={1}
+      pin={{ x: pinPos.x, y: pinPos.y, opacity: 1, lift }}
+      pinWaitOutline={waitOutline}
+      sToB={{ draw: 1, opacity: linesFade, goldMix: 1 }}
+      arc={{ draw: 1, opacity: linesFade, reverse: false, goldMix: 0 }}
+    >
+      <PaperTag
+        lines={["Family", "household"]}
+        cx={SLOTS.status.x}
+        cy={SLOTS.status.y}
+        borderColor={C.gold}
+        minWidth={232}
+        opacity={tagFade}
+        fontSize={36}
+      />
+      <PaperTag
+        lines={["Householder: sister, line one"]}
+        cx={SLOTS.sofaCenter.x}
+        cy={SLOTS.sofaCenter.y}
+        borderColor={C.gold}
+        opacity={tagFade}
+        fontSize={36}
+      />
+      <WaitingOutlineBox
+        cx={SLOTS.status.x}
+        cy={SLOTS.status.y}
+        w={232}
+        h={106}
+        color={C.slate}
+        opacity={fadeIn(frame, askF - 4, 14)}
+      />
+      <PaperTag
+        lines={["Line one:", "friend"]}
+        cx={SLOTS.friendPinTag.x}
+        cy={SLOTS.friendPinTag.y}
+        borderColor={C.brass}
+        opacity={fadeIn(frame, arcStart + 36, 12)}
+        fontSize={36}
+        leaderTo={{ x: hoverScreen.x - 16, y: hoverScreen.y + 34, dotColor: C.brass }}
+      />
+      <PaperTag
+        lines={["Family or nonfamily?"]}
+        cx={SLOTS.bottomCenter.x}
+        cy={SLOTS.bottomCenter.y}
+        borderColor={C.slate}
+        opacity={askOp}
+        fontSize={38}
+      />
+    </AptStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold — Silent 5 s hold (zero hints, dead still)
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  const { frame } = useScene();
+  const hoverScreen = toScreen(APT.friendHover.x, APT.friendHover.y, APT_CAM);
+
+  return (
+    <AptStage
+      slateDraw={1}
+      slateOpacity={1}
+      slateWidth={8}
+      siblingDraw={1}
+      siblingOpacity={0.92}
+      pin={{ x: APT.friendHover.x, y: APT.friendHover.y, opacity: 1, lift: 0.25 }}
+    >
+      <PaperTag
+        lines={["Line one:", "friend"]}
+        cx={SLOTS.friendPinTag.x}
+        cy={SLOTS.friendPinTag.y}
+        borderColor={C.brass}
+        opacity={1}
+        fontSize={36}
+        leaderTo={{ x: hoverScreen.x - 16, y: hoverScreen.y + 34, dotColor: C.brass }}
+      />
+      <WaitingOutlineBox cx={SLOTS.status.x} cy={SLOTS.status.y} w={232} h={106} color={C.slate} opacity={0.95}>
+        <div
+          style={{
+            fontFamily: FONT.family,
+            fontSize: 56,
+            fontWeight: FONT.weight.bold,
+            color: C.ink,
+            backgroundColor: C.cream,
+            padding: "2px 24px",
+            borderRadius: 10,
+            lineHeight: 1.05,
+          }}
+        >
+          ?
+        </div>
+      </WaitingOutlineBox>
+      <CountdownRing durationSec={5} color={C.cream} trackColor="rgba(31, 36, 40, 0.35)" opacity={fadeIn(frame, 0, 8) * 0.94} />
+    </AptStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — Nonfamily household (pin drops, gray checks, sibling tie never asked)
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const listedF = at("listed first");
+  const needsF = at("needs another");
+  const birthF = at("birth");
+  const neitherF = at("Neither sibling");
+  const neverF = at("never asks");
+
+  const dropT = easeOutCubic(progress(frame, 0, 20));
+  const pinY = lerp(APT.friendHover.y, APT.friendPin.y, dropT);
+  const pinRing = progress(frame, 18, 28);
+
+  const knownFade = fadeOut(frame, 0, 12);
+  const fbDraw = easeInOutCubic(progress(frame, listedF - 6, 42));
+  const arcDraw = easeInOutCubic(progress(frame, listedF + 38, 48));
+
+  const broDot = easeOutCubic(progress(frame, needsF, 18));
+  const sisDot = easeOutCubic(progress(frame, needsF + 24, 18));
+  const bandReveal = easeInOutCubic(progress(frame, needsF, 40));
+
+  const scan1T = easeInOutCubic(progress(frame, birthF - 10, 38));
+  const scan2T = easeInOutCubic(progress(frame, birthF + 30, 42));
+  const fbBand = Math.max(bandReveal, easeInOutCubic(progress(frame, birthF - 10, 38)));
+  let scanBead: { x: number; y: number; opacity: number; color?: string } | undefined;
+  if (frame >= birthF - 10 && frame <= birthF + 28) {
+    scanBead = {
+      x: lerp(APT.friendToBrother.x1, APT.friendToBrother.x2, scan1T),
+      y: lerp(APT.friendToBrother.y1, APT.friendToBrother.y2, scan1T),
+      opacity: Math.sin(scan1T * Math.PI),
+      color: C.cream,
+    };
+  } else if (frame >= birthF + 30 && frame <= birthF + 72) {
+    const pt = cubicPt(APT.friendPin, { x: 1290, y: 860 }, { x: 580, y: 860 }, APT.sisterPin, scan2T);
+    scanBead = {
+      x: pt.x,
+      y: pt.y,
+      opacity: Math.sin(scan2T * Math.PI),
+      color: C.cream,
+    };
+  }
+
+  const broSlash = easeOutCubic(progress(frame, neitherF, 18));
+  const sisSlash = easeOutCubic(progress(frame, neitherF + 14, 18));
+  const markScale = 1 + easeOutCubic(progress(frame, neitherF, 18)) * 0.25;
+  const outerRing = easeOutCubic(progress(frame, neitherF, 26));
+  const darkBandArc = easeInOutCubic(progress(frame, birthF - 8, 64));
+  const darkBandFB = easeInOutCubic(progress(frame, birthF - 8, 38));
+
+  const neverPulse = easeOutCubic(progress(frame, neverF, 24));
+  const sibWidth = lerp(8, 12, neverPulse);
+  const sibCapsule = easeOutCubic(progress(frame, neverF, 24));
+  const sibSweep = progress(frame, neverF, 52);
+
+  const kinMid = toScreen(
+    (APT.siblingLine.x1 + APT.siblingLine.x2) / 2,
+    (APT.siblingLine.y1 + APT.siblingLine.y2) / 2,
+    APT_CAM
+  );
+
+  return (
+    <AptStage
+      slateDraw={1}
+      slateOpacity={1}
+      slateWidth={8}
+      siblingDraw={1}
+      siblingOpacity={1}
+      siblingWidth={sibWidth}
+      siblingCapsule={sibCapsule}
+      siblingSweep={sibSweep}
+      pin={{ x: APT.friendPin.x, y: pinY, opacity: 1, lift: (1 - dropT) * 0.25, ring: pinRing }}
+      fToB={{ draw: fbDraw, opacity: 1, goldMix: 0, band: fbBand, bandWide: darkBandFB }}
+      arc={{ draw: arcDraw, opacity: 1, reverse: true, goldMix: 0, band: bandReveal, bandDark: darkBandArc }}
+      noTieMarks={{ brotherDot: broDot, brotherSlash: broSlash, sisterDot: sisDot, sisterSlash: sisSlash, scale: markScale, outerRing }}
+      scanBead={scanBead}
+    >
+      <PaperTag
+        lines={["Line one:", "friend"]}
+        cx={SLOTS.friendPinTag.x}
+        cy={SLOTS.friendPinTag.y}
+        borderColor={C.brass}
+        opacity={knownFade}
+        fontSize={36}
+      />
+      <PaperTag
+        lines={["Nonfamily", "household"]}
+        cx={SLOTS.status.x}
+        cy={SLOTS.status.y}
+        borderColor={C.gray}
+        minWidth={232}
+        opacity={fadeIn(frame, 4, 12)}
+        fontSize={36}
+      />
+      <PaperTag
+        lines={["Not asked"]}
+        cx={SLOTS.kinship.x}
+        cy={SLOTS.kinship.y}
+        borderColor={C.gold}
+        opacity={fadeIn(frame, neverF + 4, 12)}
+        fontSize={38}
+        leaderTo={{ x: kinMid.x, y: kinMid.y - 8, dotColor: C.gold }}
+      />
+    </AptStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Change one fact: marriage ties brother (and sister-in-law) to householder
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const supposeF = at("Suppose");
+  const marriedWordF = at("married");
+  const keepF = at("Keep the friend");
+  const countsF = at("counts as a family");
+  const marriageTiesF = at("marriage ties");
+  const sameHF = at("same householder");
+  const flipsF = at("flips the label");
+
+  const notAskedFade = fadeOut(frame, 0, 12);
+  // Immediately clear gray Nonfamily tag and both slashed circles on "Suppose..."
+  const clearNonFam = fadeOut(frame, supposeF - 4, 10);
+  const sibCapFade = 1 - easeOutCubic(progress(frame, supposeF - 4, 24));
+  const marriageDraw = easeInOutCubic(progress(frame, supposeF, 42));
+  const marRings = easeOutCubic(progress(frame, marriedWordF - 8, 22));
+  const pinConfirmRing = progress(frame, keepF, 32);
+
+  // On "counts as a family household": turn BOTH friend->brother AND friend->sister arc cool gray -> gold
+  const surveyGoldMix = easeInOutCubic(progress(frame, countsF, 26));
+  const fbSweep = progress(frame, countsF, 34);
+  const arcSweep = progress(frame, countsF + 6, 40);
+  const surveyBand = easeOutCubic(progress(frame, countsF, 30));
+  const marKnots = easeOutCubic(progress(frame, marriageTiesF, 22));
+  const marCapsule = easeOutCubic(progress(frame, marriageTiesF, 28));
+  const marSweep = progress(frame, marriageTiesF, 42);
+  const pinRing2 = progress(frame, sameHF, 30);
+  const fbBandWide = easeInOutCubic(progress(frame, sameHF - 4, 34));
+  const sameHSweepFB = progress(frame, sameHF, 36);
+  const sameHSweepArc = progress(frame, sameHF + 10, 40);
+  const flipHalo = easeOutCubic(progress(frame, flipsF - 6, 20));
+  const flipSweep = progress(frame, flipsF - 4, 34);
+
+  const marMid = toScreen(
+    (APT.marriageLine.x1 + APT.marriageLine.x2) / 2,
+    (APT.marriageLine.y1 + APT.marriageLine.y2) / 2,
+    APT_CAM
+  );
+
+  return (
+    <AptStage
+      slateDraw={1}
+      slateOpacity={1}
+      slateWidth={8}
+      siblingDraw={1}
+      siblingOpacity={1}
+      siblingCapsule={sibCapFade}
+      marriageDraw={marriageDraw}
+      marriageOpacity={1}
+      marriageKnots={marKnots}
+      marriageCapsule={marCapsule}
+      marriageRings={marRings}
+      marriageSweep={frame < sameHF ? marSweep : sameHSweepFB}
+      pin={{ x: APT.friendPin.x, y: APT.friendPin.y, opacity: 1, ring: frame < sameHF ? pinConfirmRing : pinRing2 }}
+      fToB={{
+        draw: 1,
+        opacity: 1,
+        goldMix: surveyGoldMix,
+        band: surveyBand,
+        bandWide: fbBandWide,
+        sweep: frame < sameHF ? fbSweep : sameHSweepFB,
+      }}
+      arc={{
+        draw: 1,
+        opacity: 1,
+        reverse: true,
+        goldMix: surveyGoldMix,
+        band: surveyBand,
+        sweep: frame < sameHF ? arcSweep : frame < flipsF - 6 ? sameHSweepArc : flipSweep,
+      }}
+      noTieMarks={{
+        brotherDot: clearNonFam,
+        brotherSlash: clearNonFam,
+        sisterDot: clearNonFam,
+        sisterSlash: clearNonFam,
+        scale: 1.25,
+        outerRing: clearNonFam,
+      }}
+    >
+      <PaperTag
+        lines={["Not asked"]}
+        cx={SLOTS.kinship.x}
+        cy={SLOTS.kinship.y}
+        borderColor={C.gold}
+        opacity={notAskedFade}
+        fontSize={38}
+      />
+      <PaperTag
+        lines={["Married: brother", "and friend"]}
+        cx={SLOTS.marriedTag.x}
+        cy={SLOTS.marriedTag.y}
+        borderColor={C.gold}
+        opacity={fadeIn(frame, supposeF + 18, 12)}
+        fontSize={36}
+        padX={14}
+        padY={6}
+        leaderTo={{ x: marMid.x - 102, y: marMid.y - 4, dotColor: C.gold }}
+      />
+      <PaperTag
+        lines={["Sister-in-law"]}
+        cx={SLOTS.sisterInLaw.x}
+        cy={SLOTS.sisterInLaw.y}
+        borderColor={C.gold}
+        opacity={fadeIn(frame, countsF + 10, 12)}
+        fontSize={36}
+        padX={14}
+        padY={6}
+      />
+      {/* Gray Nonfamily clears immediately on "Suppose"; gold Family appears immediately on "counts as a family" */}
+      {frame < countsF ? (
+        <PaperTag
+          lines={["Nonfamily", "household"]}
+          cx={SLOTS.status.x}
+          cy={SLOTS.status.y}
+          borderColor={C.gray}
+          minWidth={232}
+          opacity={clearNonFam}
+          fontSize={36}
+        />
+      ) : (
+        <PaperTag
+          lines={["Family", "household"]}
+          cx={SLOTS.status.x}
+          cy={SLOTS.status.y}
+          borderColor={C.gold}
+          minWidth={232}
+          opacity={fadeIn(frame, countsF, 10)}
+          fontSize={36}
+        />
+      )}
+      {flipHalo > 0.01 ? (
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+          <rect
+            x={SLOTS.status.x - 140}
+            y={SLOTS.status.y - 72}
+            width={280}
+            height={144}
+            rx={22}
+            fill="none"
+            stroke="rgba(227, 173, 52, 0.56)"
+            strokeWidth={22}
+            opacity={flipHalo}
+          />
+          <circle
+            cx={SLOTS.status.x + 128}
+            cy={SLOTS.status.y - 60}
+            r={18 * flipHalo}
+            fill={C.gold}
+            stroke={C.cream}
+            strokeWidth={4}
+          />
+        </svg>
+      ) : null}
+    </AptStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Take marriage away, show blind spot, then flip line one once to sister
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const marAwayF = at("marriage away");
+  const noMarF = at("no marriage");
+  const neverStopF = at("never stopped");
+  const didNotAskF = at("did not ask");
+  const surveyChecksF = at("The survey checks");
+  const oneOnlyF = at("one person only");
+  const changeF = at("Change who goes first");
+  const flipF = at("label can flip");
+
+  // Warm late-afternoon light strictly on background plate
+  const litMix = easeInOutCubic(progress(frame, 0, 22));
+  const marriageFade = fadeOut(frame, 0, 14);
+  const marriedTagFade = fadeOut(frame, 0, 12);
+
+  // Phase 1: pin stays on friend; marriage breaks away; lines revert to cool gray #6B7280
+  const friendToGrayMix = 1 - easeInOutCubic(progress(frame, 6, 18));
+  const slashIn = easeOutCubic(progress(frame, noMarF - 6, 20));
+  const slashClear = 1 - easeOutCubic(progress(frame, changeF - 4, 12));
+  const slashOp = frame < changeF - 4 ? slashIn : slashClear;
+
+  // Gray scan bead along both friend survey lines on "The survey checks ties to one person only"
+  const scan1T = easeInOutCubic(progress(frame, surveyChecksF + 4, 34));
+  const scan2T = easeInOutCubic(progress(frame, surveyChecksF + 38, 34));
+  let scanBead: { x: number; y: number; opacity: number; color?: string } | undefined;
+  if (frame >= surveyChecksF + 4 && frame <= surveyChecksF + 38) {
+    scanBead = {
+      x: lerp(APT.friendToBrother.x1, APT.friendToBrother.x2, scan1T),
+      y: lerp(APT.friendToBrother.y1, APT.friendToBrother.y2, scan1T),
+      opacity: Math.sin(scan1T * Math.PI),
+      color: C.cream,
+    };
+  } else if (frame >= surveyChecksF + 38 && frame <= surveyChecksF + 72) {
+    const pt = cubicPt(APT.friendPin, { x: 1290, y: 860 }, { x: 580, y: 860 }, APT.sisterPin, scan2T);
+    scanBead = {
+      x: pt.x,
+      y: pt.y,
+      opacity: Math.sin(scan2T * Math.PI),
+      color: C.cream,
+    };
+  }
+
+  // Sibling line pulses alone untouched by gray
+  const sibCapsule = easeOutCubic(progress(frame, neverStopF - 4, 24));
+  const sibSweep1 = progress(frame, neverStopF - 4, 44);
+  const sibSweep2 = progress(frame, didNotAskF - 4, 40);
+
+  // Phase 2: On "Change who goes first", slide brass pin ONCE from friend to sister
+  const slideT = easeInOutCubic(progress(frame, changeF, 36));
+  const pinPos = {
+    x: lerp(APT.friendPin.x, APT.sisterPin.x, slideT),
+    y: lerp(APT.friendPin.y, APT.sisterPin.y, slideT) - Math.sin(slideT * Math.PI) * 56,
+    lift: Math.sin(slideT * Math.PI),
+    ring: progress(frame, changeF + 34, 26),
+  };
+
+  // Friend survey line fades out as pin leaves; sister->brother draws gold; sister->friend arc stays cool gray
+  const friLineOp = fadeOut(frame, changeF - 4, 14);
+  const sisLineDraw = easeInOutCubic(progress(frame, changeF + 28, 30));
+  const sisSweep = progress(frame, flipF - 2, 34);
+  const nonFamFadeOut = fadeOut(frame, changeF, 8);
+  const famFlipIn = fadeIn(frame, changeF + 28, 10);
+  const statusHalo = easeOutCubic(progress(frame, flipF + 10, 22));
+
+  const kinMid = toScreen(
+    (APT.siblingLine.x1 + APT.siblingLine.x2) / 2,
+    (APT.siblingLine.y1 + APT.siblingLine.y2) / 2,
+    APT_CAM
+  );
+
+  // "Not asked" clears immediately on "Change who goes first"
+  const notAskedOp = fadeWindow(frame, didNotAskF - 4, changeF - 2, 10, 10);
+
+  return (
+    <AptStage
+      litMix={litMix}
+      slateDraw={1}
+      slateOpacity={1}
+      slateWidth={8}
+      siblingDraw={1}
+      siblingOpacity={1}
+      siblingWidth={frame >= neverStopF - 4 ? 10 : 8}
+      siblingCapsule={sibCapsule}
+      siblingSweep={frame < didNotAskF - 4 ? sibSweep1 : sibSweep2}
+      marriageDraw={1}
+      marriageOpacity={marriageFade}
+      marriageRings={1}
+      pin={{ x: pinPos.x, y: pinPos.y, opacity: 1, lift: pinPos.lift, ring: pinPos.ring }}
+      fToB={
+        friLineOp > 0.01
+          ? { draw: 1, opacity: friLineOp, goldMix: friendToGrayMix }
+          : undefined
+      }
+      sToB={
+        sisLineDraw > 0.01
+          ? { draw: sisLineDraw, opacity: 1, goldMix: 1, band: sisLineDraw, sweep: sisSweep }
+          : undefined
+      }
+      arc={
+        frame < changeF + 20
+          ? { draw: 1, opacity: friLineOp, reverse: true, goldMix: friendToGrayMix }
+          : { draw: sisLineDraw, opacity: 1, reverse: false, goldMix: 0 }
+      }
+      noTieMarks={{
+        brotherDot: slashOp,
+        brotherSlash: slashOp,
+        sisterDot: slashOp,
+        sisterSlash: slashOp,
+        scale: 1.2,
+        outerRing: slashOp,
+      }}
+      scanBead={scanBead}
+    >
+      <PaperTag
+        lines={["Married: brother", "and friend"]}
+        cx={SLOTS.marriedTag.x}
+        cy={SLOTS.marriedTag.y}
+        borderColor={C.gold}
+        opacity={marriedTagFade}
+        fontSize={36}
+        padX={14}
+        padY={6}
+      />
+      <PaperTag
+        lines={["Sister-in-law"]}
+        cx={SLOTS.sisterInLaw.x}
+        cy={SLOTS.sisterInLaw.y}
+        borderColor={C.gold}
+        opacity={marriedTagFade}
+        fontSize={36}
+        padX={14}
+        padY={6}
+      />
+      <PaperTag
+        lines={["Still siblings"]}
+        cx={SLOTS.kinship.x}
+        cy={SLOTS.kinship.y}
+        borderColor={C.gold}
+        opacity={fadeIn(frame, neverStopF - 4, 12)}
+        fontSize={36}
+        leaderTo={{ x: kinMid.x - 24, y: kinMid.y, dotColor: C.gold }}
+      />
+      <PaperTag
+        lines={["Not asked"]}
+        cx={SLOTS.notAskedLow.x}
+        cy={SLOTS.notAskedLow.y}
+        borderColor={C.gold}
+        opacity={notAskedOp}
+        fontSize={36}
+        leaderTo={{ x: kinMid.x + 24, y: kinMid.y, dotColor: C.gold }}
+      />
+      <PaperTag
+        lines={["Ties to line one only"]}
+        cx={SLOTS.bottomCenter.x}
+        cy={SLOTS.bottomCenter.y}
+        borderColor={C.slate}
+        opacity={fadeIn(frame, oneOnlyF - 10, 12)}
+        fontSize={36}
+      />
+      {/* Top-right slot: clear Nonfamily on pin lift, leave empty in transit, bring in Family with the gold sister->brother line */}
+      {frame < marAwayF ? (
+        <PaperTag
+          lines={["Family", "household"]}
+          cx={SLOTS.status.x}
+          cy={SLOTS.status.y}
+          borderColor={C.gold}
+          minWidth={232}
+          opacity={fadeOut(frame, 0, 12)}
+          fontSize={36}
+        />
+      ) : frame < changeF + 28 ? (
+        <PaperTag
+          lines={["Nonfamily", "household"]}
+          cx={SLOTS.status.x}
+          cy={SLOTS.status.y}
+          borderColor={C.gray}
+          minWidth={232}
+          opacity={fadeIn(frame, marAwayF, 10) * nonFamFadeOut}
+          fontSize={36}
+        />
+      ) : (
+        <PaperTag
+          lines={["Family", "household"]}
+          cx={SLOTS.status.x}
+          cy={SLOTS.status.y}
+          borderColor={C.gold}
+          minWidth={232}
+          opacity={famFlipIn}
+          fontSize={36}
+        />
+      )}
+      {statusHalo > 0.01 ? (
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+          <rect
+            x={SLOTS.status.x - 140}
+            y={SLOTS.status.y - 72}
+            width={280}
+            height={144}
+            rx={22}
+            fill="none"
+            stroke="rgba(227, 173, 52, 0.56)"
+            strokeWidth={22}
+            opacity={statusHalo}
+          />
+        </svg>
+      ) : null}
+    </AptStage>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10_end_card — shared STEMhop end card
+// ---------------------------------------------------------------------------
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10_end_card,
+};

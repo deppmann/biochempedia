@@ -1,0 +1,1338 @@
+// ===== kit.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import { clamp, easeInOutCubic, lerp, useScene } from "../../engine/src";
+
+export type P = [number, number];
+export type Quad = [P, P, P, P]; // top-left, top-right, bottom-right, bottom-left
+export type Cam = { s: number; cx: number; cy: number };
+export type Kind = "plain" | "green" | "brown";
+
+export const FONT = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const IVORY = "#FBF3E2";
+export const GREEN = "#4F7A4A";
+export const BROWN = "#A0503A";
+
+export const rnd = (i: number, k = 0): number => {
+  const v = Math.sin((i + 1) * 127.1 + k * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+export const ramp = (f: number, a: number, d: number): number => clamp((f - a) / Math.max(1, d));
+export const ease = (f: number, a: number, d: number): number => easeInOutCubic(ramp(f, a, d));
+
+// The camera never shows the rough paper edge of a plate.
+export const cam = (s: number, cx: number, cy: number): Cam => {
+  const k = Math.max(1.06, s);
+  return {
+    s: k,
+    cx: Math.min(1880 - 960 / k, Math.max(40 + 960 / k, cx)),
+    cy: Math.min(1055 - 540 / k, Math.max(25 + 540 / k, cy)),
+  };
+};
+export const camMix = (a: Cam, b: Cam, t: number): Cam =>
+  cam(lerp(a.s, b.s, t), lerp(a.cx, b.cx, t), lerp(a.cy, b.cy, t));
+export const toScreen = (c: Cam, p: P): P => [(p[0] - c.cx) * c.s + 960, (p[1] - c.cy) * c.s + 540];
+
+export const World: React.FC<{ c: Cam; children: React.ReactNode }> = ({ c, children }) => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      transformOrigin: "0 0",
+      transform: `translate(${960 - c.cx * c.s}px, ${540 - c.cy * c.s}px) scale(${c.s})`,
+    }}
+  >
+    {children}
+  </div>
+);
+
+export const Layer: React.FC<{ op?: number; children: React.ReactNode }> = ({ op = 1, children }) =>
+  op <= 0.001 ? null : (
+    <AbsoluteFill data-background="true" style={{ opacity: op, overflow: "hidden" }}>
+      {children}
+    </AbsoluteFill>
+  );
+
+export const Stage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1d140e", overflow: "hidden" }}>
+    {children}
+  </AbsoluteFill>
+);
+
+export const Pic: React.FC<{
+  name: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  style?: React.CSSProperties;
+}> = ({ name, x = 0, y = 0, w = 1920, h = 1080, style }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <Img
+      data-background="true"
+      src={mediaSrc(name)!}
+      style={{ position: "absolute", left: x, top: y, width: w, height: h, maxWidth: "none", ...style }}
+    />
+  );
+};
+
+// CSS matrix3d that lays a w x h element onto a quad.
+const squareToQuad = (q: Quad) => {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+  const dx1 = x1 - x2, dx2 = x3 - x2, sx = x0 - x1 + x2 - x3;
+  const dy1 = y1 - y2, dy2 = y3 - y2, sy = y0 - y1 + y2 - y3;
+  const den = dx1 * dy2 - dx2 * dy1;
+  const g = (sx * dy2 - dx2 * sy) / den;
+  const h = (dx1 * sy - sx * dy1) / den;
+  return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h];
+};
+
+export const Card: React.FC<{
+  q: Quad;
+  kind?: Kind;
+  counted?: string;
+  shadow?: boolean;
+  glow?: number;
+  op?: number;
+  edge?: boolean;
+}> = ({ q, kind = "plain", counted, shadow = true, glow = 0, op = 1, edge = false }) => {
+  const { mediaSrc } = useScene();
+  const w = 336, h = 238;
+  const [a, b, c, d, e, f, g, i] = squareToQuad(q);
+  return (
+    <Img
+      data-background="true"
+      data-counted={counted}
+      src={mediaSrc(kind === "plain" ? "card_plain.png" : kind === "green" ? "card_green.png" : "card_brown.png")!}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: w,
+        height: h,
+        maxWidth: "none",
+        opacity: op,
+        boxSizing: "border-box",
+        // a street card is tiny on screen, so its painted rim is drawn wider
+        border: kind === "plain" ? undefined : `${edge ? 44 : 24}px solid ${kind === "green" ? GREEN : BROWN}`,
+        borderRadius: 6,
+        transformOrigin: "0 0",
+        transform: `matrix3d(${a / w},${d / w},0,${g / w},${b / h},${e / h},0,${i / h},0,0,1,0,${c},${f},0,1)`,
+        boxShadow: edge
+          ? `0 0 0 14px #5A3A20, 16px 44px 30px 8px rgba(30, 16, 6, 0.6)${glow > 0 ? `, 0 0 ${150 * glow}px ${60 * glow}px rgba(255, 201, 112, ${0.6 * glow})` : ""}`
+          : glow > 0
+            ? `0 0 ${60 * glow}px ${24 * glow}px rgba(255, 201, 112, ${0.6 * glow})`
+            : shadow ? "0 8px 14px rgba(30, 16, 6, 0.45)" : undefined,
+      }}
+    />
+  );
+};
+
+export const rect = (cx: number, cy: number, w: number, h: number, deg = 0): Quad => {
+  const r = (deg * Math.PI) / 180;
+  const co = Math.cos(r), si = Math.sin(r);
+  const p = (x: number, y: number): P => [cx + x * co - y * si, cy + x * si + y * co];
+  return [p(-w / 2, -h / 2), p(w / 2, -h / 2), p(w / 2, h / 2), p(-w / 2, h / 2)];
+};
+
+export const quadMix = (a: Quad, b: Quad, t: number, arc = 0): Quad =>
+  a.map((p, i) => [
+    lerp(p[0], b[i][0], t),
+    lerp(p[1], b[i][1], t) - Math.sin(Math.PI * clamp(t)) * arc,
+  ]) as Quad;
+
+// ---------------------------------------------------------------------------
+// The long table of sorting.jpg: v runs across (0 left edge, 1 right), u along (0 near end, 1 far).
+// ---------------------------------------------------------------------------
+const TABLE = squareToQuad([[1129, 976], [1498, 816], [470, 384], [333, 395]]);
+export const tableXY = (v: number, u: number): P => {
+  const [a, b, c, d, e, f, g, h] = TABLE;
+  const z = g * v + h * u + 1;
+  return [(a * v + b * u + c) / z, (d * v + e * u + f) / z];
+};
+export const tableUV = (x: number, y: number): { v: number; u: number } => {
+  const [a, b, c, d, e, f, g, h] = TABLE;
+  const A = a - g * x, B = b - h * x, C = x - c;
+  const D = d - g * y, E = e - h * y, F = y - f;
+  const den = A * E - B * D;
+  return { v: (C * E - B * F) / den, u: (A * F - C * D) / den };
+};
+const LEN = 6.5;
+/** A card lying on the table (or on a plane parallel to it), size in table widths. */
+export const tableCard = (v: number, u: number, deg = 0, w = 0.26, h = 0.19, lift = 0): Quad => {
+  const q = rect(v, u * LEN, w, h, deg);
+  const pts = q.map(([X, Y]) => {
+    const [x, y] = tableXY(X, Y / LEN);
+    return [x, y - lift] as P;
+  });
+  return [pts[3], pts[2], pts[1], pts[0]] as Quad;
+};
+
+// ---------------------------------------------------------------------------
+// Words: ivory on a wide soft shade with no visible edge.
+// ---------------------------------------------------------------------------
+export const Label: React.FC<{
+  x: number;
+  y: number;
+  op?: number;
+  align?: "left" | "center" | "right";
+  size?: number;
+  color?: string;
+  patch?: number;
+  fixed?: string;
+  /** over busy paint: also take the edge off the lines beneath */
+  soft?: boolean | number;
+  children: React.ReactNode;
+}> = ({ x, y, op = 1, align = "center", size = 46, color = IVORY, patch = 0.45, fixed, soft = false, children }) => {
+  if (op <= 0.001) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0";
+  return (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, -50%)`,
+        // no opacity here: it would cut the shade's blur off from the painting while a label fades
+        whiteSpace: "nowrap",
+        fontFamily: FONT,
+        fontSize: size,
+        fontWeight: 700,
+        lineHeight: 1.15,
+        color,
+        textAlign: "center",
+        textShadow: "0 2px 6px rgba(10,5,2,0.95), 0 0 14px rgba(10,5,2,0.75)",
+      }}
+    >
+      {patch > 0 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: -110,
+            right: -110,
+            top: -48,
+            bottom: -48,
+            opacity: clamp(op),
+            background: `radial-gradient(ellipse closest-side, rgba(24,14,8,${patch}) 0%, rgba(24,14,8,${patch * 0.9}) 55%, rgba(24,14,8,${patch * 0.5}) 78%, rgba(24,14,8,0) 100%)`,
+            ...(soft ? {
+              backdropFilter: `blur(${soft === true ? 4 : soft}px)`,
+              maskImage: "radial-gradient(ellipse closest-side, #000 0%, #000 68%, transparent 100%)",
+            } : null),
+          }}
+        />
+      ) : null}
+      <span style={{ position: "relative", opacity: clamp(op) }}>{children}</span>
+    </div>
+  );
+};
+
+export const Leader: React.FC<{ from: P; to: P; op?: number; grow?: number }> = ({ from, to, op = 1, grow = 1 }) => {
+  if (op <= 0.001 || grow <= 0.01) return null;
+  const end: P = [lerp(from[0], to[0], grow), lerp(from[1], to[1], grow)];
+  return (
+    <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, opacity: op }}>
+      <line data-background="true" x1={from[0]} y1={from[1]} x2={end[0]} y2={end[1]} stroke={IVORY} strokeWidth={3} />
+      <circle data-background="true" cx={end[0]} cy={end[1]} r={8} fill={IVORY} stroke="#2b1c10" strokeWidth={2} />
+    </svg>
+  );
+};
+
+// ===== views.tsx =====
+import React from "react";
+import { clamp, lerp, useScene } from "../../engine/src";
+import {
+  BROWN, Card, Cam, GREEN, IVORY, Kind, Label, Leader, Pic, Quad, World,
+  cam, ease, quadMix, ramp, rect, rnd, tableCard, tableUV, toScreen, type P,
+} from "./kit";
+
+// ===========================================================================
+// Sorting room
+// ===========================================================================
+export const Bag: React.FC<{ x: number; base: number; w: number; tip?: number }> = ({ x, base, w, tip = 0 }) => {
+  const h = (w * 306) / 268;
+  return (
+    <>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute", left: x - w * 0.55, top: base - w * 0.1, width: w * 1.1, height: w * 0.2,
+          borderRadius: "50%", background: "rgba(30,16,6,0.42)", filter: "blur(9px)",
+        }}
+      />
+      <Pic
+        name="mailbag.png" x={x - w / 2} y={base - h} w={w} h={h}
+        style={{ transformOrigin: "12% 96%", transform: `rotate(${tip}deg)` }}
+      />
+    </>
+  );
+};
+
+/** s01: cards pour out of the tipped bag until the whole table is covered. */
+const POUR = Array.from({ length: 330 }, (_, i) => {
+  const row = Math.floor(i / 5);
+  const c = i % 5;
+  return {
+    v: 0.12 + c * 0.19 + (rnd(i, 1) - 0.5) * 0.09,
+    u: 0.015 + (row / 66) * 0.955 + (rnd(i, 2) - 0.5) * 0.014,
+    deg: (rnd(i, 3) - 0.5) * 34,
+    order: row + rnd(i, 4) * 5,
+  };
+});
+export const PourCards: React.FC<{ f: number; start: number; end: number }> = ({ f, start, end }) => {
+  const mouth = rect(1052, 662, 44, 30, -30);
+  const list = POUR.map((p, i) => ({ ...p, i, t0: start + (p.order / 71) * (end - start - 18) }))
+    .filter((p) => f >= p.t0)
+    .sort((a, b) => b.u - a.u);
+  return (
+    <>
+      {list.map((p) => {
+        const t = ramp(f, p.t0, 18);
+        const q = tableCard(p.v, p.u, p.deg);
+        return <Card key={p.i} q={t >= 1 ? q : quadMix(mouth, q, t, 90)} />;
+      })}
+    </>
+  );
+};
+
+/** A closed heap on the table, centred at a picture point. */
+export const TableHeap: React.FC<{ at: P; n: number; kind: Kind; seed: number; step?: number }> = ({
+  at, n, kind, seed, step = 4.6,
+}) => {
+  const { v, u } = tableUV(at[0], at[1]);
+  const full = Math.floor(n);
+  return (
+    <>
+      {Array.from({ length: Math.ceil(n) }, (_, i) => {
+        const fall = i < full ? 1 : n - full;
+        const q = tableCard(
+          v + (rnd(i, seed) - 0.5) * 0.07, u + (rnd(i, seed + 1) - 0.5) * 0.008,
+          (rnd(i, seed + 2) - 0.5) * 22, 0.3, 0.22, i * step + (1 - fall) * 110,
+        );
+        return <Card key={i} q={q} kind={kind} />;
+      })}
+    </>
+  );
+};
+
+// ===========================================================================
+// Quilt: 8 x 6 patches, measured on quilt.jpg
+// ===========================================================================
+const QX = [318, 470, 634, 797, 961, 1124, 1284, 1447, 1606];
+const QY = [118, 255, 397, 540, 681, 822, 961];
+const GREEN_PATCHES = [6, 7];
+const PATCH_ORDER = Array.from({ length: 48 }, (_, i) => i).filter((i) => !GREEN_PATCHES.includes(i));
+export const Quilt: React.FC<{ red: number; green: number; labelOp?: number }> = ({ red, green, labelOp = 1 }) => {
+  const redSet = new Set(PATCH_ORDER.slice(0, red));
+  return (
+    <>
+      {/* a plank-only strip of the plate, stretched into the wall; the cloth hangs on it, left of the words */}
+      <Pic name="quilt.jpg" x={-40 * 17} y={-32} w={1920 * 17} h={1145} style={{ filter: "blur(5px)" }} />
+      <div data-background="true" style={{ position: "absolute", inset: 0, background: "rgba(30,16,6,0.22)" }} />
+      <div
+        data-background="true"
+        style={{
+          position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transformOrigin: "0 0",
+          transform: `translate(${80 - 232 * 1.06}px, ${540 - 540 * 1.06}px) scale(1.06)`,
+        }}
+      >
+        <Pic name="quilt.jpg" style={{ clipPath: "polygon(303px 105px, 1618px 105px, 1618px 121px, 1686px 124px, 1686px 146px, 1618px 150px, 1618px 972px, 303px 972px, 303px 150px, 234px 146px, 234px 124px, 303px 121px)" }} />
+        {Array.from({ length: 48 }, (_, i) => {
+          const c = i % 8, r = Math.floor(i / 8);
+          const isRed = redSet.has(i);
+          const gi = GREEN_PATCHES.indexOf(i);
+          const isGreen = gi >= 0 && green > gi;
+          const pop = isGreen ? clamp(green - gi) : 1;
+          return (
+            <div
+              key={i}
+              data-background="true"
+              data-counted={isRed ? "states all" : "states-rest all"}
+              style={{
+                position: "absolute",
+                left: QX[c] + 7, top: QY[r] + 7,
+                width: QX[c + 1] - QX[c] - 14, height: QY[r + 1] - QY[r] - 14,
+                borderRadius: 7,
+                backgroundColor: isRed ? BROWN : isGreen ? GREEN : "transparent",
+                mixBlendMode: "multiply",
+                transform: isGreen ? `scale(${1 + Math.sin(pop * Math.PI) * 0.18})` : undefined,
+              }}
+            />
+          );
+        })}
+      </div>
+      <Label x={1700} y={300} op={labelOp}>
+        <span data-counter="states" data-total="48" style={{ display: "block", fontSize: 80 }}>{red}</span>
+        <span style={{ display: "block" }}>Roosevelt</span>
+      </Label>
+      <Label x={1700} y={720} op={labelOp}>
+        <span data-counter="all" style={{ display: "block", fontSize: 58 }}>48</span>
+        <span style={{ display: "block" }}>states</span>
+      </Label>
+    </>
+  );
+};
+
+// ===========================================================================
+// Street
+// ===========================================================================
+export const DOOR: Record<string, P> = {
+  h1: [243, 728], h2: [540, 730], h3: [832, 732], h4: [1101, 728], h5: [1397, 732], h6: [1702, 732],
+};
+// h2 and h4 have a car beside them, h6 has none
+export const CARD_HOUSES = ["h2", "h4", "h6"] as const;
+const PANES: Record<string, [number, number, number, number][]> = {
+  h1: [[190, 696, 24, 40], [298, 696, 24, 40], [254, 612, 24, 36]],
+  h2: [[492, 697, 26, 38], [588, 697, 24, 38], [535, 613, 40, 36]],
+  h3: [[790, 698, 40, 36], [887, 698, 36, 36], [841, 611, 40, 36]],
+  h4: [[1050, 690, 38, 36], [1153, 690, 28, 36], [1100, 610, 58, 22]],
+  h5: [[1343, 698, 26, 40], [1448, 698, 22, 40], [1389, 611, 40, 38]],
+  h6: [[1650, 698, 24, 40], [1756, 698, 24, 40], [1691, 611, 40, 38]],
+};
+export const streetWide: Cam = cam(1.3, 1100, 660);
+/** Where a card lies on the porch step or front walk: centre and turn. */
+export const CARD_AT: Record<string, [number, number, number]> = {
+  h2: [506, 778, -8], h4: [1112, 773, 7], h6: [1737, 781, -6],
+};
+/** A card lying flat, 48 plate px (62 px on screen at the street camera). */
+export const doorCard = (h: string): Quad => {
+  const [x, y, deg] = CARD_AT[h];
+  const r = (deg * Math.PI) / 180;
+  return [[-19, -13], [29, -13], [19, 13], [-29, 13]].map(
+    ([dx, dy]) => [x + dx * Math.cos(r) - dy * Math.sin(r), y + dx * Math.sin(r) + dy * Math.cos(r)] as P,
+  ) as Quad;
+};
+
+export const Street: React.FC<{
+  c: Cam;
+  night?: number;
+  lamps?: Record<string, number>;
+  children?: React.ReactNode;
+}> = ({ c, night = 0, lamps = {}, children }) => (
+  <World c={c}>
+    <Pic name="street.jpg" style={{ filter: night > 0 ? `brightness(${1 - 0.46 * night})` : undefined }} />
+    {Object.entries(PANES).map(([h, panes]) => {
+      const on = lamps[h] ?? 0;
+      if (on <= 0.001) return null;
+      return (
+        <React.Fragment key={h}>
+          <div
+            data-background="true"
+            style={{
+              position: "absolute", left: DOOR[h][0] - 125, top: 620, width: 250, height: 170,
+              background: "radial-gradient(closest-side, rgba(255,194,100,0.55), rgba(255,194,100,0))",
+              mixBlendMode: "screen", opacity: on,
+            }}
+          />
+          {panes.map(([x, y, w, ht], i) => (
+            <div
+              key={i}
+              data-background="true"
+              style={{
+                position: "absolute", left: x - w / 2, top: y - ht / 2, width: w, height: ht,
+                background: "linear-gradient(90deg, transparent 45%, rgba(92,58,24,0.75) 45%, rgba(92,58,24,0.75) 55%, transparent 55%), linear-gradient(0deg, transparent 46%, rgba(92,58,24,0.75) 46%, rgba(92,58,24,0.75) 54%, transparent 54%), #FFD57E", boxShadow: "0 0 22px 9px rgba(255,190,90,0.7)", opacity: on * (0.66 + 0.28 * night),
+              }}
+            />
+          ))}
+        </React.Fragment>
+      );
+    })}
+    {children}
+  </World>
+);
+
+export const PhoneBook: React.FC<{ x: number; base: number; w: number; op?: number }> = ({ x, base, w, op = 1 }) => (
+  <Pic name="phonebook.png" x={x - w / 2} y={base - (w * 282) / 330} w={w} h={(w * 282) / 330} style={{ opacity: op }} />
+);
+
+// ===========================================================================
+// Kitchen and the choices
+// ===========================================================================
+export const kitchenWide: Cam = cam(1.06, 960, 540);
+export const kitchenNear: Cam = cam(1.25, 808, 532);
+/** A small card lying on the kitchen table, in the same slant as the painted one. */
+export const kitchenCard = (x: number, y: number, k = 0.5): Quad =>
+  [[-190, -37], [13, -76], [188, 11], [-95, 76]].map(([dx, dy]) => [x + dx * k, y + dy * k] as P) as Quad;
+
+// all inside the painted table top (front edge: y = 985 - 0.37 (x - 300))
+export const KITCHEN_HEAPS = { green: [195, 850] as P, brown: [385, 868] as P, missing: [990, 668] as P };
+export const KITCHEN_GOT = kitchenCard(872, 718, 0.36);
+export const KITCHEN_VOTE_G = kitchenCard(545, 858, 0.3);
+export const KITCHEN_VOTE_B = kitchenCard(648, 822, 0.3);
+export const MISSING = 7;
+
+export const KitchenHeap: React.FC<{ at: P; n: number; kind: Kind }> = ({ at, n, kind }) => (
+  <>
+    {Array.from({ length: Math.floor(n) }, (_, i) => (
+      <Card key={i} kind={kind} q={kitchenCard(at[0] + (rnd(i, 5) - 0.5) * 12, at[1] - i * 7, 0.4)} />
+    ))}
+  </>
+);
+
+/** The cards that never came back, imagined back: plain, one more at each step. */
+export const MissingHeap: React.FC<{ n: number }> = ({ n }) => (
+  <>
+    {Array.from({ length: Math.ceil(n) }, (_, i) => (
+      <Card
+        key={i} op={clamp(n - i)}
+        q={kitchenCard(KITCHEN_HEAPS.missing[0] + (rnd(i, 6) - 0.5) * 16, KITCHEN_HEAPS.missing[1] - i * 7, 0.34)}
+      />
+    ))}
+  </>
+);
+
+/** Everything the survey scene has put on the table by its end. */
+export const SurveyThings: React.FC = () => (
+  <>
+    <Card q={KITCHEN_GOT} />
+    <KitchenHeap at={KITCHEN_HEAPS.green} n={11} kind="green" />
+    <KitchenHeap at={KITCHEN_HEAPS.brown} n={8} kind="brown" />
+    <Card q={KITCHEN_VOTE_G} kind="green" />
+    <Card q={KITCHEN_VOTE_B} kind="brown" />
+    <MissingHeap n={MISSING} />
+  </>
+);
+
+const CHOICE_Y = [118, 236, 338, 440];
+export const Choices: React.FC<{ head: number; a: number; b: number; r: number; q: number }> = ({ head, a, b, r, q }) => (
+  <>
+    <Label x={800} y={CHOICE_Y[0]} op={head}>If everyone had answered</Label>
+    <Label x={800} y={CHOICE_Y[1]} op={a}>Landon by a lot</Label>
+    <Label x={800} y={CHOICE_Y[2]} op={b}>Landon by a little</Label>
+    <Label x={800} y={CHOICE_Y[3]} op={r}>Roosevelt</Label>
+    <Label x={1052} y={270} op={q} size={96} patch={0}>?</Label>
+  </>
+);
+
+// ===========================================================================
+// The painted table top seen from above
+// ===========================================================================
+export const Wood: React.FC = () => (
+  <World c={cam(1.06, 960, 540)}>
+    <Pic name="table.jpg" />
+  </World>
+);
+
+export const fieldSlot = (i: number): P => [555 + (i % 10) * 90, 264 + Math.floor(i / 10) * 62];
+
+export const Field: React.FC<{
+  red: number;
+  green: number;
+  ringG?: number;
+  ringR?: number;
+  labelOp?: number;
+  noteOp?: number;
+}> = ({ red, green, ringG = 0, ringR = 0, labelOp = 1, noteOp = 1 }) => {
+  if (red > 57 || green > 43) throw new Error(`field over-filled: ${red}, ${green}`);
+  const slots: number[] = [];
+  for (let i = 0; i < red; i++) slots.push(i);
+  for (let i = 0; i < green; i++) slots.push(57 + i);
+  return (
+    <>
+      <Wood />
+      {slots.map((i) => {
+        const isRed = i < 57;
+        const [x, y] = fieldSlot(i);
+        const ringed = isRed ? i < ringR : i - 57 < ringG;
+        return (
+          <React.Fragment key={i}>
+            <div data-background="true" data-counted={isRed ? "rcards" : "lcards"} style={{ position: "absolute", left: x - 39, top: y - 27, width: 78, height: 55 }}>
+              <Pic
+                name="card_plain.png" x={0} y={0} w={78} h={55}
+                style={{ boxSizing: "border-box", border: `9px solid ${isRed ? BROWN : GREEN}`, borderRadius: 5, boxShadow: "0 4px 6px rgba(30,14,4,0.55)" }}
+              />
+            </div>
+            {ringed ? (
+              <div
+                data-background="true"
+                style={{
+                  position: "absolute", left: x - 43, top: y - 31, width: 80, height: 56,
+                  border: "3px solid #FBF3E2", borderRadius: 9,
+                }}
+              />
+            ) : null}
+          </React.Fragment>
+        );
+      })}
+      <Label x={960} y={160} op={labelOp}>
+        <span data-counter="rcards">{red}</span>
+        <span data-fixed-number="the size of the estimate, out of a hundred"> of 100</span>
+        <span> Roosevelt</span>
+      </Label>
+      <Label x={960} y={917} op={labelOp}>
+        <span data-counter="lcards">{green}</span>
+        <span data-fixed-number="the size of the estimate, out of a hundred"> of 100</span>
+        <span> Landon</span>
+      </Label>
+      <Label x={960} y={992} op={noteOp}>Estimate, two main candidates</Label>
+    </>
+  );
+};
+
+/** A stack seen a little from the front, on the wood. */
+export const FlatHeap: React.FC<{ x: number; base: number; n: number; kind: Kind; seed: number; w?: number; step?: number }> = ({
+  x, base, n, kind, seed, w = 170, step = 5,
+}) => {
+  const full = Math.floor(n);
+  return (
+    <>
+      {Array.from({ length: Math.ceil(n) }, (_, i) => {
+        const fall = i < full ? 1 : n - full;
+        return (
+          <Card
+            key={i} kind={kind}
+            q={rect(x + (rnd(i, seed) - 0.5) * 16, base - i * step - (1 - fall) * 130, w, w * 0.42, (rnd(i, seed + 1) - 0.5) * 9)}
+          />
+        );
+      })}
+    </>
+  );
+};
+
+// ===========================================================================
+// Balance
+// ===========================================================================
+const PanWithThing: React.FC<{ side: "L" | "R"; dy: number; op: number; thing: React.ReactNode }> = ({ side, dy, op, thing }) => {
+  const x = side === "L" ? 522 : 1070;
+  const w = side === "L" ? 328 : 330;
+  const name = side === "L" ? "balance_panL.png" : "balance_panR.png";
+  const cx = w / 2;
+  return (
+    <div data-background="true" style={{ position: "absolute", left: x, top: 281 + dy, width: w, height: 487, opacity: op }}>
+      <Pic name={name} x={0} y={0} w={w} h={487} />
+      {thing}
+      <Pic
+        name={name} x={0} y={0} w={w} h={487}
+        style={{ clipPath: `polygon(12px 410px, 50px 427px, 100px 436px, ${cx}px 439px, ${w - 100}px 436px, ${w - 50}px 427px, ${w - 12}px 410px, ${w - 12}px 480px, 12px 480px)` }}
+      />
+    </div>
+  );
+};
+
+export const balanceCam: Cam = cam(1.1, 960, 520);
+
+export const Balance: React.FC<{
+  deg: number;
+  parts?: number;
+  book: number;
+  card: number;
+  heap?: number;
+  listOp?: number;
+  silenceOp?: number;
+  qOp?: number;
+}> = ({ deg, parts = 1, book, card, heap = 0, listOp = 0, silenceOp = 0, qOp = 0 }) => {
+  const dy = 270 * Math.sin((deg * Math.PI) / 180);
+  const left = toScreen(balanceCam, [522, 640 + dy]);
+  const right = toScreen(balanceCam, [1400, 640 - dy]);
+  return (
+    <>
+      <World c={balanceCam}>
+        <Pic name="balance_post.jpg" />
+        <PanWithThing
+          side="L" dy={dy} op={parts}
+          thing={book > 0 ? <Pic name="phonebook.png" x={164 - 95} y={431 - 162 - (1 - book) * 260} w={190} h={162} style={{ opacity: clamp(book * 4) }} /> : null}
+        />
+        <PanWithThing
+          side="R" dy={-dy} op={parts}
+          thing={card > 0 ? <Pic name="card_plain.png" x={165 - 95} y={424 - 135 - (1 - card) * 260} w={190} h={135} style={{ opacity: clamp(card * 4), transform: "rotate(-7deg)" }} /> : null}
+        />
+        <Pic name="balance_beam.png" x={648} y={234} w={622} h={72} style={{ opacity: parts, transformOrigin: `${959 - 648}px ${271 - 234}px`, transform: `rotate(${-deg}deg)` }} />
+        {Array.from({ length: Math.floor(heap) }, (_, i) => (
+          <Card
+            key={i}
+            q={rect(1232 + (rnd(i, 7) - 0.5) * 150, 905 - Math.floor(i / 12) * 6 + (rnd(i, 8) - 0.5) * 22, 46, 21, (rnd(i, 9) - 0.5) * 50)}
+          />
+        ))}
+      </World>
+      <Label x={left[0] - 40} y={left[1]} align="right" op={listOp} patch={0}>The list</Label>
+      <Label x={right[0] + 40} y={right[1]} align="left" op={silenceOp} patch={0}>The silence</Label>
+      <Label x={1180} y={130} op={qOp} size={96} patch={0}>?</Label>
+    </>
+  );
+};
+
+export { BROWN, GREEN, IVORY, Leader, cam, ease, lerp, quadMix, rect, rnd, useScene };
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, CountdownRing, clamp, lerp, useScene, type SceneMap } from "../../engine/src";
+import {
+  Card, Label, Layer, Leader, Pic, Stage, World, cam, camMix, ease, quadMix, ramp, rect, rnd,
+  tableCard, tableUV, tableXY, toScreen, type Cam, type Kind, type P, type Quad,
+} from "./kit";
+import {
+  Bag, Balance, CARD_HOUSES, Choices, DOOR, Field, FlatHeap, KITCHEN_GOT, KITCHEN_HEAPS, KITCHEN_VOTE_B,
+  KITCHEN_VOTE_G, KitchenHeap, MISSING, MissingHeap, PhoneBook, PourCards, Quilt, Street, SurveyThings, TableHeap,
+  Wood, doorCard, kitchenNear, kitchenWide, streetWide,
+} from "./views";
+
+// ===========================================================================
+// s01: the mailbag tips and the cards run along the whole table
+// ===========================================================================
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fMail = at("magazine");
+  const c = camMix(cam(1.1, 930, 570), cam(1.24, 900, 640), ease(frame, 0, durationInFrames));
+  const tip = -74 * ease(frame, fMail - 22, 28);
+  return (
+    <Stage>
+      <World c={c}>
+        <Pic name="sorting.jpg" />
+        <PourCards f={frame} start={fMail} end={durationInFrames - 34} />
+        <Bag x={1405} base={852} w={270} tip={tip} />
+      </World>
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===========================================================================
+// s02: two heaps, the radio, the quilt of states
+// ===========================================================================
+const heapCam = cam(1.5, 1150, 690);
+const GREEN_AT: P = [1045, 835];
+const BROWN_AT: P = [1310, 820];
+
+const s02: React.FC = () => {
+  const { frame, at } = useScene();
+  const fLandon = at("Landon would");
+  const fWin = at("would win", { end: true });
+  const fDays = at("Days later");
+  const fFr = at("Franklin");
+  const fEvery = at("won every");
+  const fTwo = at("except");
+
+  const nG = lerp(4, 44, ramp(frame, 0, fLandon + 4));
+  const nB = lerp(2, 33, ramp(frame, 8, fLandon + 4));
+  const radio = ease(frame, fDays - 6, 14);
+  const toQuilt = ease(frame, fFr - 4, 14);
+  const red = Math.floor(ramp(frame, fEvery - 22, fTwo - fEvery + 22) * 46);
+  const green = clamp((frame - fTwo) / 8, 0, 2);
+  const c = camMix(heapCam, cam(1.56, 1070, 670), ease(frame, fDays - 20, 40));
+  const g = toScreen(c, [GREEN_AT[0] - 105, GREEN_AT[1] - 40]);
+  const b = toScreen(c, [BROWN_AT[0] + 105, BROWN_AT[1] - 30]);
+  const glow = radio * (0.75 + 0.25 * Math.sin(frame / 4));
+  const heapsOp = 1 - toQuilt;
+
+  return (
+    <Stage>
+      {toQuilt < 1 ? (
+        <Layer>
+          <World c={c}>
+            <Pic name="sorting.jpg" />
+            <Pic
+              name="radio.png" x={720} y={430 - (1 - radio) * 60} w={300} h={238}
+              style={{ opacity: radio, filter: `drop-shadow(0 0 ${28 * glow}px rgba(255,206,120,${0.95 * glow}))` }}
+            />
+            <TableHeap at={GREEN_AT} n={nG} kind="green" seed={11} />
+            <TableHeap at={BROWN_AT} n={nB} kind="brown" seed={21} />
+          </World>
+          <Label soft x={180} y={130} op={ramp(frame, 4, 10) * (1 - ramp(frame, fDays - 10, 10))} fixed="the year of the poll">1936</Label>
+          <Label soft x={g[0]} y={g[1]} align="right" op={ramp(frame, fLandon, 10) * heapsOp}>Landon</Label>
+          <Label soft x={b[0]} y={b[1]} align="left" op={ramp(frame, fWin, 10) * heapsOp}>Roosevelt</Label>
+        </Layer>
+      ) : null}
+      <Layer op={toQuilt}>
+        <Quilt red={red} green={green} labelOp={ramp(frame, fFr + 4, 10)} />
+      </Layer>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s03: the street; cards reach the houses that are on a list
+// ===========================================================================
+const followCam = cam(2.3, 540, 700);
+const BOOK: P = [760, 975];
+const ALL_ON = { h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1 };
+const onStreet = (h: string): P => [(doorCard(h)[0][0] + doorCard(h)[1][0]) / 2, doorCard(h)[0][1]];
+
+const s03: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fChoose = at("group you");
+  const fBig = at("bigger group");
+  const fList = at("the list");
+  const fPhone = at("phone books");
+  const fCar = at("car owners");
+  const fOther = at("some from");
+  const fNeither = at("neither phone");
+  const fIf = at("If you");
+  const fNever = at("never got");
+
+  const cardAt: Record<string, number> = { h2: fPhone, h4: fCar, h6: fOther + 4 };
+  const lamps: Record<string, number> = {};
+  ["h1", "h2", "h3", "h4", "h5", "h6"].forEach((h, i) => (lamps[h] = ramp(frame, fBig - 14 + i * 7, 8)));
+
+  const c = camMix(
+    camMix(cam(1.18, 960, 610), streetWide, ease(frame, 20, fList - 20)),
+    followCam,
+    ease(frame, fNever - 4, durationInFrames - fNever),
+  );
+  const bagIn = ease(frame, fChoose - 8, 16);
+  const gone = 1 - ramp(frame, fNeither, 10);
+  const oneOp = ramp(frame, fPhone + 12, 10) * (1 - ramp(frame, fNever - 6, 10));
+  const noneOp = ramp(frame, fIf, 10) * (1 - ramp(frame, fNever - 6, 10));
+  const oneTo = toScreen(c, onStreet("h2"));
+  const noneTo = toScreen(c, [DOOR.h3[0], DOOR.h3[1]]);
+
+  return (
+    <Stage>
+      {frame < 24 ? (
+        <Layer>
+          <Quilt red={46} green={2} labelOp={1 - ramp(frame, 0, 10)} />
+        </Layer>
+      ) : null}
+      <Layer op={ramp(frame, 6, 18)}>
+        <Street c={c} lamps={lamps}>
+          {gone > 0 ? (
+            <div data-background="true" style={{ opacity: gone }}>
+              <div data-background="true" style={{ position: "absolute", left: 0, top: (1 - bagIn) * -240, opacity: bagIn }}>
+                <Bag x={940} base={985} w={130} />
+              </div>
+              <div data-background="true" style={{ position: "absolute", left: (1 - ease(frame, fList - 8, 14)) * -200, top: 0 }}>
+                <PhoneBook x={BOOK[0]} base={BOOK[1] + 30} w={170} op={ramp(frame, fList - 8, 8)} />
+              </div>
+            </div>
+          ) : null}
+          {CARD_HOUSES.map((h) => {
+            const t = ramp(frame, cardAt[h], 24);
+            if (t <= 0) return null;
+            return <Card key={h} edge q={quadMix(rect(BOOK[0], BOOK[1] - 70, 48, 34), doorCard(h), t, 170)} />;
+          })}
+        </Street>
+        <Label x={360} y={130} op={oneOp}>On one of the lists</Label>
+        <Leader from={[300, 184]} to={oneTo} op={oneOp} grow={ease(frame, fPhone + 14, 14)} />
+        <Label x={760} y={130} op={noneOp}>On none</Label>
+        <Leader from={[725, 184]} to={noneTo} op={noneOp} grow={ease(frame, fIf + 4, 14)} />
+      </Layer>
+    </Stage>
+  );
+};
+
+/** The last picture of s03: the one card we follow, on its doorstep. */
+const DoorEnd: React.FC = () => (
+  <Street c={followCam} lamps={ALL_ON}>
+    {CARD_HOUSES.map((h) => (
+      <Card key={h} edge q={doorCard(h)} />
+    ))}
+  </Street>
+);
+
+// ===========================================================================
+// s04: the kitchen, the later survey, the question
+// ===========================================================================
+const s04: React.FC = () => {
+  const { frame, at } = useScene();
+  const fBlame = at("blamed");
+  const fSpring = at("next spring");
+  const fGot = at("got one");
+  const fSent = at("sent it");
+  const fVote = at("had voted");
+  const fRes = at("A researcher");
+  const fTot = at("poll's own");
+  const fEvery = at("every card");
+  const fWho = at("Who would");
+  const fLot = at("Landon by a lot");
+  const fLit = at("Landon by a little");
+  const fR = at("or Roosevelt", { end: true }) - 12;
+
+  const c = camMix(kitchenWide, kitchenNear, ease(frame, fBlame, fSpring + 60));
+  const inK = ramp(frame, 8, 22);
+  const spring = ease(frame, fSpring, 24);
+
+  const nG = Math.floor(ramp(frame, fVote - 4, 14) * 11);
+  const nB = Math.floor(ramp(frame, fTot - 10, 14) * 8);
+  let missing = 0;
+  for (let i = 0; i < MISSING; i++) missing += ramp(frame, fEvery + i * 22, 8);
+
+  return (
+    <Stage>
+      {frame < 32 ? (
+        <Layer>
+          <DoorEnd />
+        </Layer>
+      ) : null}
+      <Layer op={inK}>
+        <World c={c}>
+          <Pic name="kitchen.jpg" />
+          {/* morning comes to the back window: the next spring */}
+          <div data-background="true" style={{
+            position: "absolute", left: 1578, top: 0, width: 98, height: 255, opacity: spring * 0.72,
+            background: "linear-gradient(180deg, #BFE0F6 0%, #FFE9B8 100%)", mixBlendMode: "screen",
+          }} />
+          <div data-background="true" style={{
+            position: "absolute", left: 1190, top: 0, width: 520, height: 640, opacity: spring * 0.3,
+            background: "radial-gradient(closest-side, rgba(255,238,200,0.9), rgba(255,238,200,0))", mixBlendMode: "screen",
+          }} />
+          {frame >= fGot ? <Card q={KITCHEN_GOT} op={ramp(frame, fGot, 10)} /> : null}
+          <KitchenHeap at={KITCHEN_HEAPS.green} n={nG} kind="green" />
+          <KitchenHeap at={KITCHEN_HEAPS.brown} n={nB} kind="brown" />
+          {frame >= fSent ? <Card kind="green" q={KITCHEN_VOTE_G} op={ramp(frame, fSent, 10)} /> : null}
+          {frame >= fRes ? <Card kind="brown" q={KITCHEN_VOTE_B} op={ramp(frame, fRes, 10)} /> : null}
+          {/* every missing card, had it come back */}
+          <MissingHeap n={missing} />
+        </World>
+        <Choices
+          head={ramp(frame, fEvery, 10)} a={ramp(frame, fLot, 8)} b={ramp(frame, fLit, 8)}
+          r={ramp(frame, fR, 8)} q={ramp(frame, fWho, 10)}
+        />
+      </Layer>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s05_hold
+// ===========================================================================
+const KitchenEnd: React.FC<{ flicker?: number }> = ({ flicker = 0 }) => (
+  <World c={kitchenNear}>
+    <Pic name="kitchen.jpg" />
+    <div data-background="true" style={{
+      position: "absolute", left: 1578, top: 0, width: 98, height: 255, opacity: 0.72,
+      background: "linear-gradient(180deg, #BFE0F6 0%, #FFE9B8 100%)", mixBlendMode: "screen",
+    }} />
+    <div data-background="true" style={{
+      position: "absolute", left: 1190, top: 0, width: 520, height: 640, opacity: 0.3,
+      background: "radial-gradient(closest-side, rgba(255,238,200,0.9), rgba(255,238,200,0))", mixBlendMode: "screen",
+    }} />
+    <div data-background="true" style={{
+      position: "absolute", left: 210, top: 300, width: 210, height: 240, opacity: flicker,
+      background: "radial-gradient(closest-side, rgba(255,214,130,0.9), rgba(255,214,130,0))", mixBlendMode: "screen",
+    }} />
+    <SurveyThings />
+  </World>
+);
+
+const s05_hold: React.FC = () => {
+  const { frame } = useScene();
+  return (
+    <Stage>
+      <KitchenEnd flicker={Math.max(0, 0.14 * Math.sin(frame / 5) + 0.08 * Math.sin(frame / 2.3))} />
+      <Choices head={1} a={1} b={1} r={1} q={1} />
+      <CountdownRing size={80} strokeWidth={7} />
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s06: the unanswered cards in their kitchens, and the imagined hundred
+// ===========================================================================
+const SKETCH: { house: string; kind: Kind }[] = [
+  { house: "h2", kind: "brown" },
+  { house: "h4", kind: "green" },
+  { house: "h6", kind: "brown" },
+];
+const REPLY_G = 26;
+const REPLY_B = 11;
+const REPLY_AT = { bag: [600, 1000] as P, green: [850, 1000] as P, brown: [1080, 1000] as P };
+
+const SketchCards: React.FC<{ on: number[] }> = ({ on }) => (
+  <>
+    {SKETCH.map((s, i) => {
+      const t = on[i];
+      // the plain card turns over to show its edge in one frame
+      if (t <= 0) return <Card key={i} edge q={doorCard(s.house)} />;
+      return <Card key={i} edge q={doorCard(s.house)} kind={s.kind} glow={t >= 1 ? 0.6 : t} />;
+    })}
+  </>
+);
+
+const Replies: React.FC<{ f: number; from: number }> = ({ f, from }) => {
+  const roofs: P[] = [[190, 540], [700, 530], [1000, 540], [1220, 560], [1660, 540]];
+  const make = (n: number, kind: Kind, to: P, gap: number, k: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const t = ramp(f, from + i * gap, 20);
+      if (t <= 0) return null;
+      const src = roofs[(i + k) % roofs.length];
+      const dest = rect(to[0] + (rnd(i, k) - 0.5) * 7, to[1] - i * 3.4, 60, 27, (rnd(i, k + 1) - 0.5) * 10);
+      return <Card key={`${kind}${i}`} kind={kind} q={quadMix(rect(src[0], src[1], 48, 34), dest, t, 90)} />;
+    });
+  return (
+    <>
+      {make(REPLY_G, "green", REPLY_AT.green, 1.8, 1)}
+      {make(REPLY_B, "brown", REPLY_AT.brown, 4.3, 3)}
+    </>
+  );
+};
+
+const replyCam = cam(1.34, 1090, 670);
+
+const s06: React.FC = () => {
+  const { frame, at } = useScene();
+  const fEst = at("estimated");
+  const fNum = at("by an estimated", { end: true });
+  const fLv = at("Landon voters");
+  const fPut = at("not enough");
+  const fMost = at("Most of the people");
+  const fNever = at("never sent");
+  const fFor = at("for Roosevelt");
+  const fSup = at("Landon supporters");
+
+  const toStreet = ramp(frame, 8, 16);
+  const onAt = [fMost + 14, fFor, fNever + 12];
+  const on = onAt.map((f0) => ramp(frame, f0, 8));
+  const lamps: Record<string, number> = {};
+  SKETCH.forEach((s, i) => (lamps[s.house] = Math.max(lamps[s.house] ?? 0, on[i])));
+
+  const tableIn = ease(frame, fEst - 2, 14);
+  const tableOut = ease(frame, fMost - 10, 18);
+  const red = Math.min(57, Math.max(0, Math.floor(frame - (fNum - 2))));
+  const green = Math.min(43, Math.max(0, Math.floor(frame - (fNum + 30))));
+  const ringG = Math.min(43, Math.max(0, Math.floor((frame - fLv) * 1.1)));
+  const ringR = Math.min(57, Math.max(0, Math.floor((frame - fPut) * 1.2)));
+
+  const c = camMix(streetWide, replyCam, ease(frame, fFor + 14, 30));
+  const bagIn = ease(frame, fSup - 24, 18);
+  const showTable = tableIn > 0 && tableOut < 1;
+
+  return (
+    <Stage>
+      {frame < 26 ? (
+        <Layer>
+          <KitchenEnd />
+          <Choices head={1 - ramp(frame, 0, 8)} a={1 - ramp(frame, 0, 8)} b={1 - ramp(frame, 0, 8)} r={1 - ramp(frame, 14, 10)} q={1 - ramp(frame, 0, 8)} />
+        </Layer>
+      ) : null}
+      <Layer op={toStreet}>
+        <Street c={c} night={1} lamps={lamps}>
+          <SketchCards on={on} />
+          {bagIn > 0 ? (
+            <div data-background="true" style={{ position: "absolute", left: (1 - bagIn) * -700, top: 0 }}>
+              <Bag x={REPLY_AT.bag[0]} base={REPLY_AT.bag[1] + 24} w={150} />
+            </div>
+          ) : null}
+          <Replies f={frame} from={fSup} />
+        </Street>
+      </Layer>
+      {showTable ? (
+        <div data-background="true" style={{ position: "absolute", left: 0, top: (1 - tableIn) * 1080 + tableOut * 1080, width: 1920, height: 1080 }}>
+          <Field
+            red={red} green={green} ringG={ringG} ringR={ringR}
+            labelOp={ramp(frame, fEst + 6, 8) * (1 - ramp(frame, fMost - 16, 8))}
+            noteOp={ramp(frame, fNum + 74, 10) * (1 - ramp(frame, fMost - 16, 8))}
+          />
+        </div>
+      ) : null}
+    </Stage>
+  );
+};
+
+/** The last picture of s06. */
+const NightEnd: React.FC = () => (
+  <Street c={replyCam} night={1} lamps={{ h2: 1, h4: 1, h6: 1 }}>
+    <SketchCards on={SKETCH.map(() => 1)} />
+    <Bag x={REPLY_AT.bag[0]} base={REPLY_AT.bag[1] + 24} w={150} />
+    <Replies f={2000} from={0} />
+  </Street>
+);
+
+// ===========================================================================
+// s07: the pile that came back, and the cards that never did
+// ===========================================================================
+const PILE_V = 0.5;
+const PILE_U = 0.28;
+const PILE_HALF = 0.165;
+const roomCam = cam(1.12, 800, 640);
+
+const OUTLINES = (() => {
+  const out: { q: Quad; key: number; d: number }[] = [];
+  const quad = [[1129, 976], [1498, 816], [470, 384], [333, 395]];
+  for (let iu = 0; iu < 26; iu++) {
+    for (let iv = -7; iv < 10; iv++) {
+      const onTable = iv >= 0 && iv < 3;
+      const v = onTable ? 0.18 + iv * 0.32 : iv < 0 ? -0.34 + (iv + 1) * 0.42 : 1.36 + (iv - 3) * 0.42;
+      const u = 0.035 + iu * 0.047 + (iv % 2 ? 0.012 : 0);
+      if (u > 0.98 && onTable) continue;
+      if (onTable && Math.abs(u - PILE_U) < PILE_HALF + 0.04) continue;
+      const [x, y] = tableXY(v, u);
+      const sx = (x - roomCam.cx) * roomCam.s + 960;
+      const sy = (y - roomCam.cy) * roomCam.s + 540;
+      if (sx < 70 || sx > 1860 || sy < 330 || sy > 1040) continue;
+      if (sx < 720 && sy > 895) continue; // quiet floor under "Cards never sent back"
+      if (!onTable) {
+        if (y < 470 || x < 160) continue;
+        if (v > 1 && y < 440 + (x - 700) * 0.33) continue;
+        // keep clear of the painted sacks and of the table itself
+        if (x < 420 && y < 560) continue;
+        const t = tableUV(x, y);
+        if (t.v > -0.2 && t.v < 1.2 && t.u < 1.05) continue;
+        if (x > quad[0][0] - 60 && x < quad[1][0] + 40 && y > 800) continue;
+        // left of the table the floor ends where the legs begin
+        const legs = 90 + Math.max(0, (y - 400) / 575) * 170;
+        if (v < 0 && x > 333 + Math.max(0, y - legs - 395) * 1.37 + 10) continue;
+      }
+      const d = Math.hypot(v - PILE_V, (u - PILE_U) * 4.5) + rnd(iu * 31 + iv, 2) * 0.3;
+      out.push({ q: tableCard(v, u, (rnd(iu, iv + 20) - 0.5) * 14, 0.25, 0.18), key: iu * 100 + iv, d });
+    }
+  }
+  return out.sort((a, b) => a.d - b.d);
+})();
+
+// a mound over the middle of the table: the height falls off toward its edges and with distance
+const pileCard = (i: number, k: number, level: number): Quad => {
+  const dv = (rnd(i, k) - 0.5) * 2, du = (rnd(i, k + 1) - 0.5) * 2;
+  const u = PILE_U + du * PILE_HALF;
+  const dome = (1 - 0.6 * dv * dv) * (1 - 0.6 * du * du);
+  const lift = level * dome * (290 / (1 + 3.6 * u));
+  return tableCard(PILE_V + dv * 0.36, u, (rnd(i, k + 2) - 0.5) * 60, 0.28, 0.2, lift);
+};
+const PILE_N = 300;
+const PILE_BASE = 110;
+const PILE = Array.from({ length: PILE_N }, (_, i) => ({
+  q: pileCard(i, 31, i / PILE_N),
+  kind: (rnd(i, 34) > 0.42 ? "green" : "brown") as Kind,
+}));
+
+const QMARK_AT: P[] = [[0.18, 0.72], [-0.76, 0.2], [0.82, 0.62]];
+
+// more of what was written back lands on the pile
+const MORE = Array.from({ length: 34 }, (_, i) => ({
+  q: pileCard(i, 41, 0.92 + (i / 34) * 0.25),
+  kind: (rnd(i, 44) > 0.42 ? "green" : "brown") as Kind,
+}));
+
+const SortingPile: React.FC<{ shown: number; more: number; full?: number }> = ({ shown, more, full = PILE_N }) => (
+  <World c={roomCam}>
+    <Pic name="sorting.jpg" />
+    <svg data-background="true" width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+      {OUTLINES.slice(0, shown).map((o) => (
+        <polygon
+          key={o.key} data-background="true" points={o.q.map((p) => p.join(",")).join(" ")}
+          fill="none" stroke="#1F1309" strokeWidth={3.6} strokeDasharray="10 7" strokeLinejoin="round"
+        />
+      ))}
+    </svg>
+    {PILE.map((p, i) => {
+      // a few cards are on their way down at once
+      const t = i < PILE_BASE ? 1 : clamp((full - i) / 12);
+      if (t <= 0) return null;
+      return <Card key={i} kind={p.kind} q={t >= 1 ? p.q : (p.q.map(([x, y]) => [x, y - (1 - t) * 90]) as Quad)} />;
+    })}
+    {MORE.map((p, i) => {
+      const t = clamp(more - i);
+      if (t <= 0) return null;
+      return <Card key={`m${i}`} kind={p.kind} q={t >= 1 ? p.q : quadMix(rect(900 + rnd(i, 45) * 200, 250, 110, 76, 25), p.q, t, 60)} />;
+    })}
+  </World>
+);
+
+const s07: React.FC = () => {
+  const { frame, at } = useScene();
+  const fCalled = at("called", { end: true });
+  const fSome = at("Someone was");
+  const fTwo = at("cards tell");
+  const fBy = at("By themselves");
+  const fOthers = at("the others");
+  const n = OUTLINES.length;
+  const shown = Math.floor(
+    n * (0.34 * ramp(frame, fSome, fTwo - fSome) + 0.33 * ramp(frame, fTwo, fBy - fTwo) + 0.33 * ramp(frame, fBy, 80)),
+  );
+  return (
+    <Stage>
+      {frame < 24 ? (
+        <Layer>
+          <NightEnd />
+        </Layer>
+      ) : null}
+      <Layer op={ramp(frame, 4, 18)}>
+        <SortingPile
+          shown={shown} more={ramp(frame, fTwo - 30, 100) * 36}
+          full={lerp(PILE_BASE, PILE_N + 12, ramp(frame, 8, fSome - 14))}
+        />
+        <Label soft={7} x={1180} y={120} op={ramp(frame, fCalled, 10)} size={60}>Nonresponse</Label>
+        <Label soft x={120} y={970} align="left" op={ramp(frame, fSome + 8, 10)}>Cards never sent back</Label>
+        {QMARK_AT.map(([v, u], i) => {
+          const s = toScreen(roomCam, tableXY(v, u));
+          return (
+            <Label key={i} x={s[0]} y={s[1] - 10} size={110} op={ramp(frame, [fBy - 8, fBy + 30, fOthers + 8][i], 8)}>?</Label>
+          );
+        })}
+      </Layer>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s08: list or silence
+// ===========================================================================
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fSurvey = at("survey");
+  const fDis = at("disagreed");
+  const fList = at("the list");
+  const fSil = at("the silence");
+  const fFew = at("people remembered");
+  const fNei = at("neither can");
+
+  const keys: [number, number][] = [
+    [0, 0], [fSurvey, 0], [fDis + 10, 3.6], [fList - 6, -3.2], [fList + 14, 3.8], [fSil + 14, -3.6],
+    [fFew, 2.8], [fFew + 56, -2.8], [fNei + 24, 0], [durationInFrames, 0],
+  ];
+  let deg = 0;
+  for (let i = 1; i < keys.length; i++) {
+    if (frame >= keys[i - 1][0] && frame < keys[i][0]) {
+      deg = lerp(keys[i - 1][1], keys[i][1], ease(frame, keys[i - 1][0], keys[i][0] - keys[i - 1][0]));
+    }
+  }
+  const clean = 1 - ramp(frame, 0, 10);
+  return (
+    <Stage>
+      {frame < 24 ? (
+        <Layer>
+          <SortingPile shown={OUTLINES.length} more={36} />
+          <Label soft={7} x={1180} y={120} op={clean} size={60}>Nonresponse</Label>
+          <Label soft x={120} y={970} align="left" op={clean}>Cards never sent back</Label>
+          {QMARK_AT.map(([v, u], i) => {
+            const s = toScreen(roomCam, tableXY(v, u));
+            return <Label key={i} x={s[0]} y={s[1] - 10} size={110} op={clean}>?</Label>;
+          })}
+        </Layer>
+      ) : null}
+      <Layer op={ramp(frame, 4, 16)}>
+        <Balance
+          deg={deg}
+          parts={ramp(frame, 14, 16)}
+          book={ease(frame, fList - 8, 16)}
+          card={ease(frame, fSil - 8, 16)}
+          heap={ramp(frame, fFew, 50) * 48}
+          listOp={ramp(frame, fList, 8)}
+          silenceOp={ramp(frame, fSil, 8)}
+          qOp={ramp(frame, fNei, 10)}
+        />
+      </Layer>
+    </Stage>
+  );
+};
+
+// ===========================================================================
+// s09: a bigger pile leans the same way; a much smaller one does not
+// ===========================================================================
+const BASE = 880;
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const fHelp = at("didn't help");
+  const fMore = at("more cards");
+  const fSame = at("get the same");
+  const fGal = at("George Gallup");
+  const fFew = at("fewer people");
+  const fRight = at("right winner");
+
+  const grow = ramp(frame, fMore, fSame - fMore);
+  const first = ramp(frame, 8, Math.max(20, fHelp + 16));
+  const nG = 30 * first + 30 * grow;
+  const nB = 22 * first + 23 * grow; // 1.29 to 0.97 million answers, as counted: 4 to 3
+  const small = ramp(frame, fGal - 4, 30);
+  const ring = ramp(frame, fRight, 10);
+  const slide = (1 - ease(frame, fGal - 10, 16)) * 700;
+
+  return (
+    <Stage>
+      {frame < 24 ? (
+        <Layer>
+          <Balance deg={0} book={1} card={1} heap={48} listOp={1 - ramp(frame, 0, 10)} silenceOp={1 - ramp(frame, 0, 10)} qOp={1 - ramp(frame, 0, 10)} />
+        </Layer>
+      ) : null}
+      <Layer op={ramp(frame, 4, 18)}>
+        <Wood />
+        <FlatHeap x={400} base={BASE} n={nG} kind="green" seed={41} w={220} />
+        <FlatHeap x={680} base={BASE} n={nB} kind="brown" seed={51} w={220} />
+        <div data-background="true" style={{ position: "absolute", left: slide, top: 0 }}>
+          <FlatHeap x={1300} base={BASE} n={7 * small} kind="green" seed={61} w={220} />
+          <FlatHeap x={1570} base={BASE} n={9 * small} kind="brown" seed={71} w={220} />
+          {ring > 0 ? (
+            <div data-background="true" style={{
+              position: "absolute", left: 1430, top: BASE - 120, width: 280, height: 180, borderRadius: "50%",
+              border: "6px solid #FFC3A8", transform: `scale(${1.3 - 0.3 * ring})`,
+            }} />
+          ) : null}
+        </div>
+        <Label x={540} y={270} op={ramp(frame, fMore + 20, 10)}>Twice as many cards</Label>
+        <Label x={1420} y={630} op={ramp(frame, fFew - 4, 10)}>Gallup: far fewer people</Label>
+      </Layer>
+    </Stage>
+  );
+};
+
+const S09End: React.FC<{ labelOp: number }> = ({ labelOp }) => (
+  <>
+    <Wood />
+    <FlatHeap x={400} base={BASE} n={60} kind="green" seed={41} w={220} />
+    <FlatHeap x={680} base={BASE} n={45} kind="brown" seed={51} w={220} />
+    <FlatHeap x={1300} base={BASE} n={7} kind="green" seed={61} w={220} />
+    <FlatHeap x={1570} base={BASE} n={9} kind="brown" seed={71} w={220} />
+    <div data-background="true" style={{
+      position: "absolute", left: 1430, top: BASE - 120, width: 280, height: 180, borderRadius: "50%", border: "6px solid #FFC3A8",
+    }} />
+    <Label x={540} y={270} op={labelOp}>Twice as many cards</Label>
+    <Label x={1420} y={630} op={labelOp}>Gallup: far fewer people</Label>
+  </>
+);
+
+// ===========================================================================
+// s10: who could have been asked, and who stayed quiet
+// ===========================================================================
+const s10: React.FC = () => {
+  const { frame, at } = useScene();
+  const fSurvey = at("survey");
+  const fMany = at("how many");
+  const fCould = at("Who could");
+  const fQuiet = at("who was asked");
+
+  const lamps: Record<string, number> = {
+    h3: ramp(frame, fCould, 8),
+    h2: ramp(frame, fQuiet + 6, 8),
+    h4: ramp(frame, fQuiet + 30, 8),
+  };
+  const c = camMix(
+    camMix(streetWide, cam(1.7, 832, 690), ease(frame, fCould - 20, 36)),
+    streetWide,
+    ease(frame, fQuiet - 6, 40),
+  );
+  const bagIn = ease(frame, fSurvey - 6, 18);
+  const sent: Record<string, number> = { h6: fMany };
+  const BAG: P = [620, 955];
+
+  return (
+    <Stage>
+      {frame < 24 ? (
+        <Layer>
+          <S09End labelOp={1 - ramp(frame, 0, 10)} />
+        </Layer>
+      ) : null}
+      <Layer op={ramp(frame, 4, 18)}>
+        <Street c={c} night={1} lamps={lamps}>
+          <div data-background="true" style={{ position: "absolute", left: (1 - bagIn) * -760, top: 0 }}>
+            <Bag x={BAG[0]} base={BAG[1] + 24} w={150} />
+          </div>
+          {CARD_HOUSES.map((h) => {
+            const t = sent[h] !== undefined ? ease(frame, sent[h], 30) : 0;
+            if (t >= 1) return null;
+            return <Card key={h} edge q={quadMix(doorCard(h), rect(BAG[0], BAG[1] - 130, 48, 30), t, 150)} glow={lamps[h] ? lamps[h] * 0.6 : 0} />;
+          })}
+          {/* the answers that did come in, from all over, stacking up beside the bag */}
+          {Array.from({ length: 18 }, (_, i) => {
+            const t = ramp(frame, fMany + i * 3, 26);
+            if (t <= 0) return null;
+            const from = rect(420 + rnd(i, 61) * 1250, 560 + rnd(i, 62) * 60, 48, 30, (rnd(i, 63) - 0.5) * 30);
+            const to = rect(BAG[0] + 150 + (rnd(i, 64) - 0.5) * 12, BAG[1] + 16 - i * 4, 62, 28, (rnd(i, 65) - 0.5) * 12);
+            return <Card key={`a${i}`} edge q={quadMix(from, to, t, 110)} />;
+          })}
+        </Street>
+      </Layer>
+    </Stage>
+  );
+};
+
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01, title_card, s02, s03, s04, s05_hold, s06, s07, s08, s09, s10, s11_end_card,
+};

@@ -1,0 +1,528 @@
+---
+/**
+ * MiddleMover — interactive line of 15 made-up apartments showing how the median
+ * (middle) rent depends on position in the sorted list, not on how many tenants pay more.
+ * Students select apartments, raise rents by $200, remove units, or add new $3,000 units.
+ * Self-contained vanilla-TS Astro island. Original.
+ */
+import AnswerFirst from './AnswerFirst.astro';
+const uid = Math.random().toString(36).slice(2, 8);
+const actionNoteId = `mdm-anote-${uid}`;
+---
+
+<figure class="mdm card" data-mdm>
+  <figcaption class="mdm-head">
+    Move the middle
+    <span class="mdm-chip">⚙ original · interactive</span>
+  </figcaption>
+
+  <AnswerFirst
+    name={`mdm-${uid}`}
+    question="A street has fifteen rented apartments. Seven of the fifteen tenants get a letter: $200 more a month. What happens to the street's middle rent?"
+    choices={[
+      {
+        text: 'It goes up. Nearly half the street pays more.',
+        why: 'The average goes up for sure. The middle is one spot in a line, and it moves only if the rent at that spot changes.',
+      },
+      {
+        text: 'It stays. The middle ignores everyone but the middle.',
+        why: 'It can stay. But raise the seven cheapest, and some of them pass the middle apartment and push it up.',
+      },
+      {
+        text: 'It depends on which seven.',
+        why: 'Raise the seven dearest and the middle stays at $1,600. Raise the seven cheapest and it jumps to $1,750.',
+        ok: true,
+      },
+    ]}
+  >
+    <div class="mdm-counters">
+      <div class="mdm-stat mdm-stat-mid">
+        <span class="mdm-stat-label">Middle rent</span>
+        <strong data-m-med>$1,600</strong>
+      </div>
+      <div class="mdm-stat">
+        <span class="mdm-stat-label">Average rent</span>
+        <strong data-m-avg>$1,737</strong>
+      </div>
+      <div class="mdm-stat mdm-stat-wide">
+        <span class="mdm-stat-label">Tenants who were here from the start and now pay more</span>
+        <strong data-m-more>0 of 15</strong>
+      </div>
+      <div class="mdm-stat mdm-stat-wide">
+        <span class="mdm-stat-label">Tenants who had to leave</span>
+        <strong data-m-left>0</strong>
+      </div>
+    </div>
+
+    <svg
+      class="mdm-svg"
+      viewBox="0 0 340 208"
+      role="img"
+      aria-label="Bar chart of apartments sorted from cheapest to most expensive, with the middle rent marked"
+      data-m-svg
+    ></svg>
+
+    <fieldset class="mdm-pick">
+      <legend>Tap apartments to select them (sorted cheapest to dearest)</legend>
+      <div class="mdm-chips" data-m-chips></div>
+    </fieldset>
+
+    <div class="mdm-quick">
+      <button type="button" class="mdm-btn" data-m-sel-low>Select the seven cheapest</button>
+      <button type="button" class="mdm-btn" data-m-sel-high>Select the seven dearest</button>
+    </div>
+
+    <div class="mdm-actions" aria-describedby={actionNoteId}>
+      <button type="button" class="mdm-btn mdm-btn-primary" data-m-raise>Raise by $200</button>
+      <button type="button" class="mdm-btn" data-m-remove>Tenant leaves, apartment is torn down</button>
+      <button type="button" class="mdm-btn" data-m-build>Build one new apartment at $3,000</button>
+      <button type="button" class="mdm-btn" data-m-reset>Start over</button>
+    </div>
+    <p class="mdm-note" id={actionNoteId} data-m-note></p>
+
+    <p class="mdm-status" data-m-status role="status"></p>
+
+    <ul class="mdm-tasks" aria-label="Tasks">
+      <li data-m-task-a>
+        <span class="mdm-mark" aria-hidden="true">○</span>
+        <span>Raise the rent of at least seven old tenants and keep the middle at $1,600.</span>
+      </li>
+      <li data-m-task-b>
+        <span class="mdm-mark" aria-hidden="true">○</span>
+        <span>Raise the middle to $1,800 or more. No old tenant pays more, and nobody has to leave.</span>
+      </li>
+    </ul>
+
+    <p class="mdm-close" data-m-close hidden>A middle rent describes the apartments that are there. To learn about the tenants, follow the tenants.</p>
+
+    <p class="mdm-assume">In this sketch: the street and the rents are made up.</p>
+  </AnswerFirst>
+</figure>
+
+<script>
+  const NS = 'http://www.w3.org/2000/svg';
+  const INK = '#2b2b33';
+  const TEAL = '#0e7c86';
+  const ORANGE = '#c25400';
+  const GRAY = '#6a6a76';
+  const GRID = '#e4e4ea';
+
+  const INITIAL_RENTS = [1100, 1200, 1250, 1300, 1400, 1450, 1550, 1600, 1800, 1900, 2000, 2150, 2300, 2450, 2600];
+  const MAX_APTS = 19;
+
+  interface Apt {
+    id: number;
+    rent: number;
+    origRent: number;
+    isNew: boolean;
+  }
+
+  function el(name: string, attrs: Record<string, string | number>): SVGElement {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    return e;
+  }
+
+  function svgText(parent: SVGElement, text: string, attrs: Record<string, string | number>): void {
+    const t = el('text', { 'font-size': 12.5, fill: INK, ...attrs });
+    t.textContent = text;
+    parent.appendChild(t);
+  }
+
+  const fmtDollar = (v: number): string => `$${Math.round(v).toLocaleString('en-US')}`;
+
+  function calcMedian(sorted: Apt[]): { value: number; indices: number[] } {
+    const n = sorted.length;
+    if (n === 0) return { value: 0, indices: [] };
+    const mid = Math.floor(n / 2);
+    if (n % 2 === 1) {
+      return { value: sorted[mid].rent, indices: [mid] };
+    }
+    return { value: (sorted[mid - 1].rent + sorted[mid].rent) / 2, indices: [mid - 1, mid] };
+  }
+
+  function calcMean(list: Apt[]): number {
+    if (list.length === 0) return 0;
+    return list.reduce((s, a) => s + a.rent, 0) / list.length;
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-mdm]').forEach((root) => {
+    // a button that redraws, disables or hides itself passes the keyboard to the control in the same place, or the next one
+    root.addEventListener('click', (ev) => {
+      const list = () => Array.from(root.querySelectorAll<HTMLElement | SVGElement>('button, input, a[href], [role="button"]'));
+      const hit = (ev.target as Element).closest<HTMLElement>('button, [role="button"]');
+      const at = hit ? list().indexOf(hit) : -1;
+      if (at < 0) return;
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && !(now as HTMLButtonElement).disabled) return;
+        const all = list(), free = (e: HTMLElement | SVGElement) => !(e as HTMLButtonElement).disabled && e.getAttribute('aria-disabled') !== 'true' && e.getClientRects().length > 0;
+        const next = all.slice(at).find(free) ?? all.slice(0, at).reverse().find(free);
+        next?.focus({ preventScroll: true });
+      });
+    }, true);
+    const svg = root.querySelector<SVGSVGElement>('[data-m-svg]');
+    const chipsEl = root.querySelector<HTMLElement>('[data-m-chips]');
+    const medEl = root.querySelector<HTMLElement>('[data-m-med]');
+    const avgEl = root.querySelector<HTMLElement>('[data-m-avg]');
+    const moreEl = root.querySelector<HTMLElement>('[data-m-more]');
+    const leftEl = root.querySelector<HTMLElement>('[data-m-left]');
+    const selLowBtn = root.querySelector<HTMLButtonElement>('[data-m-sel-low]');
+    const selHighBtn = root.querySelector<HTMLButtonElement>('[data-m-sel-high]');
+    const raiseBtn = root.querySelector<HTMLButtonElement>('[data-m-raise]');
+    const removeBtn = root.querySelector<HTMLButtonElement>('[data-m-remove]');
+    const buildBtn = root.querySelector<HTMLButtonElement>('[data-m-build]');
+    const resetBtn = root.querySelector<HTMLButtonElement>('[data-m-reset]');
+    const noteEl = root.querySelector<HTMLElement>('[data-m-note]');
+    const statusEl = root.querySelector<HTMLElement>('[data-m-status]');
+    const taskAEl = root.querySelector<HTMLElement>('[data-m-task-a]');
+    const taskBEl = root.querySelector<HTMLElement>('[data-m-task-b]');
+    const closeEl = root.querySelector<HTMLElement>('[data-m-close]');
+    if (
+      !svg || !chipsEl || !medEl || !avgEl || !moreEl || !leftEl ||
+      !selLowBtn || !selHighBtn || !raiseBtn || !removeBtn || !buildBtn || !resetBtn ||
+      !noteEl || !statusEl || !taskAEl || !taskBEl || !closeEl
+    ) return;
+
+    let nextId = 1;
+    let apts: Apt[] = [];
+    let selected = new Set<number>();
+    let leftCount = 0;
+    let dirty = false;
+    let doneA = false;
+    let doneB = false;
+    let lastAction = 'start';
+
+    function resetState(): void {
+      nextId = 1;
+      apts = INITIAL_RENTS.map((r) => ({ id: nextId++, rent: r, origRent: r, isNew: false }));
+      selected = new Set<number>();
+      leftCount = 0;
+      dirty = false;
+      lastAction = 'start';
+    }
+
+    function sortedApts(): Apt[] {
+      return [...apts].sort((a, b) => a.rent - b.rent || a.id - b.id);
+    }
+
+    function markTask(node: HTMLElement, done: boolean): void {
+      node.classList.toggle('mdm-done', done);
+      const m = node.querySelector('.mdm-mark');
+      if (m) m.textContent = done ? '✓' : '○';
+    }
+
+    function render(): void {
+      const sorted = sortedApts();
+      const { value: median, indices: midIdx } = calcMedian(sorted);
+      const mean = calcMean(sorted);
+      const oldPayingMore = apts.filter((a) => !a.isNew && a.rent > a.origRent).length;
+      const newCount = apts.filter((a) => a.isNew).length;
+
+      const hitA = oldPayingMore >= 7 && median === 1600;
+      const hitB = median >= 1800 && oldPayingMore === 0 && leftCount === 0;
+      if (hitA) doneA = true;
+      if (hitB) doneB = true;
+      markTask(taskAEl!, doneA);
+      markTask(taskBEl!, doneB);
+      closeEl!.hidden = !(doneA && doneB);
+
+      medEl!.textContent = fmtDollar(median);
+      avgEl!.textContent = fmtDollar(mean);
+      moreEl!.textContent = `${oldPayingMore} of 15`;
+      leftEl!.textContent = String(leftCount);
+
+      // Update disabled states with clear explanations
+      const selCount = selected.size;
+      const canRemove = selCount > 0 && apts.length - selCount >= 1;
+      const canBuild = apts.length < MAX_APTS;
+      selLowBtn!.disabled = sorted.length < 7;
+      selHighBtn!.disabled = sorted.length < 7;
+      raiseBtn!.disabled = selCount === 0;
+      removeBtn!.disabled = !canRemove;
+      buildBtn!.disabled = !canBuild;
+      resetBtn!.disabled = !dirty && selCount === 0;
+
+      const notes: string[] = [];
+      if (selCount === 0) {
+        notes.push('Select at least one apartment to raise or remove.');
+      } else if (!canRemove) {
+        notes.push('Keep at least one apartment on the street.');
+      }
+      if (!canBuild) {
+        notes.push('Street is full at 19 apartments.');
+      }
+      if (sorted.length < 7) {
+        notes.push('Fewer than seven apartments remain, so quick-select buttons are off.');
+      }
+      noteEl!.textContent = notes.join(' ');
+
+      // Draw SVG chart
+      const s = svg!;
+      s.replaceChildren();
+      s.appendChild(el('rect', { x: 0, y: 0, width: 340, height: 208, fill: '#ffffff' }));
+
+      // Legend
+      s.appendChild(el('rect', { x: 10, y: 8, width: 10, height: 10, rx: 1.5, fill: ORANGE }));
+      svgText(s, 'Middle', { x: 24, y: 17.5, fill: ORANGE, 'font-weight': 700 });
+      s.appendChild(el('rect', { x: 78, y: 8, width: 10, height: 10, rx: 1.5, fill: TEAL }));
+      svgText(s, 'Selected', { x: 92, y: 17.5, fill: TEAL, 'font-weight': 700 });
+      s.appendChild(el('rect', { x: 158, y: 8, width: 10, height: 10, rx: 1.5, fill: GRAY }));
+      svgText(s, 'Other', { x: 172, y: 17.5, fill: GRAY });
+      svgText(s, `${sorted.length} units`, { x: 330, y: 17.5, 'text-anchor': 'end', fill: INK });
+
+      const X0 = 46;
+      const X1 = 328;
+      const Y_TOP = 32;
+      const Y_BOT = 166;
+      const MAX_RENT = Math.max(3000, ...sorted.map((a) => a.rent));
+      const yScaleMax = Math.ceil(MAX_RENT / 500) * 500;
+      const sy = (r: number): number => Y_BOT - (r / yScaleMax) * (Y_BOT - Y_TOP);
+
+      // Horizontal grid lines
+      const step = yScaleMax <= 3500 ? 1000 : Math.ceil(yScaleMax / 3 / 500) * 500;
+      for (let r = 0; r <= yScaleMax; r += step) {
+        const yy = sy(r);
+        if (r > 0) {
+          s.appendChild(el('line', { x1: X0, y1: yy, x2: X1, y2: yy, stroke: GRID, 'stroke-width': 1 }));
+        }
+        const label = r === 0 ? '$0' : `$${(r / 1000).toFixed(r % 1000 === 0 ? 0 : 1)}k`;
+        svgText(s, label, { x: X0 - 6, y: yy + 4.5, 'text-anchor': 'end', fill: INK });
+      }
+
+      const n = sorted.length;
+      const slotW = (X1 - X0) / Math.max(1, n);
+      const barW = Math.max(8, Math.min(18, slotW - 3));
+      const midSet = new Set(midIdx);
+
+      sorted.forEach((apt, i) => {
+        const cx = X0 + i * slotW + slotW / 2;
+        const x = cx - barW / 2;
+        const y = sy(apt.rent);
+        const h = Y_BOT - y;
+        const isMid = midSet.has(i);
+        const isSel = selected.has(apt.id);
+        const isRaised = !apt.isNew && apt.rent > apt.origRent;
+
+        let fill = GRAY;
+        if (isMid) fill = ORANGE;
+        else if (isSel) fill = TEAL;
+        else if (apt.isNew) fill = INK;
+
+        s.appendChild(el('rect', {
+          x,
+          y,
+          width: barW,
+          height: Math.max(2, h),
+          rx: 1.5,
+          fill,
+          opacity: isSel && isMid ? 0.92 : 1,
+        }));
+
+        if (isSel) {
+          s.appendChild(el('rect', {
+            x: x - 1,
+            y: y - 1,
+            width: barW + 2,
+            height: Math.max(2, h) + 2,
+            rx: 2,
+            fill: 'none',
+            stroke: TEAL,
+            'stroke-width': 2,
+          }));
+        }
+
+        // Small dot above raised or new bars
+        if (isRaised) {
+          s.appendChild(el('circle', { cx, cy: Math.max(Y_TOP - 4, y - 5), r: 2.3, fill: ORANGE }));
+        } else if (apt.isNew) {
+          s.appendChild(el('rect', { x: cx - 2.3, y: Math.max(Y_TOP - 6, y - 7), width: 4.6, height: 4.6, fill: INK }));
+        }
+      });
+
+      // Median horizontal dashed line
+      const medY = sy(median);
+      s.appendChild(el('line', {
+        x1: X0,
+        y1: medY,
+        x2: X1,
+        y2: medY,
+        stroke: ORANGE,
+        'stroke-width': 1.5,
+        'stroke-dasharray': '4 3',
+      }));
+
+      // Axes
+      s.appendChild(el('line', { x1: X0, y1: Y_TOP, x2: X0, y2: Y_BOT, stroke: INK, 'stroke-width': 1.2 }));
+      s.appendChild(el('line', { x1: X0, y1: Y_BOT, x2: X1, y2: Y_BOT, stroke: INK, 'stroke-width': 1.2 }));
+      svgText(s, 'Cheapest', { x: X0 + 2, y: 183, 'text-anchor': 'start', fill: GRAY });
+      svgText(s, 'Dearest', { x: X1, y: 183, 'text-anchor': 'end', fill: GRAY });
+      svgText(
+        s,
+        midIdx.length === 2 ? `Middle: average of #${midIdx[0] + 1} & #${midIdx[1] + 1}` : `Middle: #${midIdx[0] + 1} of ${n}`,
+        { x: (X0 + X1) / 2, y: 200, 'text-anchor': 'middle', fill: ORANGE, 'font-weight': 700 }
+      );
+
+      // Rebuild selectable apartment buttons
+      chipsEl!.replaceChildren();
+      sorted.forEach((apt, i) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isSel = selected.has(apt.id);
+        const isMid = midSet.has(i);
+        const isRaised = !apt.isNew && apt.rent > apt.origRent;
+        btn.className = 'mdm-chip-btn';
+        if (isMid) btn.classList.add('is-mid');
+        if (isSel) btn.classList.add('is-sel');
+        if (apt.isNew) btn.classList.add('is-new');
+        btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+
+        const tags: string[] = [];
+        if (isMid) tags.push('middle');
+        if (apt.isNew) tags.push('new');
+        if (isRaised) tags.push('raised');
+        btn.setAttribute(
+          'aria-label',
+          `${fmtDollar(apt.rent)} apartment, position ${i + 1} of ${n}${tags.length ? `, ${tags.join(', ')}` : ''}`
+        );
+
+        const price = document.createElement('span');
+        price.textContent = fmtDollar(apt.rent);
+        btn.appendChild(price);
+
+        const sub = document.createElement('small');
+        sub.textContent = isMid ? 'mid' : apt.isNew ? 'new' : isRaised ? 'up' : `#${i + 1}`;
+        btn.appendChild(sub);
+
+        btn.addEventListener('click', () => {
+          if (selected.has(apt.id)) selected.delete(apt.id);
+          else selected.add(apt.id);
+          lastAction = 'select';
+          render();
+        });
+        chipsEl!.appendChild(btn);
+      });
+
+      // Status sentence chosen from whole state
+      let msg = '';
+      if (hitA) {
+        msg = `${oldPayingMore} ${oldPayingMore === 1 ? 'tenant pays' : 'tenants pay'} more, and the middle rent says nothing happened.`;
+      } else if (hitB && newCount === 2 && median === 1800) {
+        msg = "Two new apartments, and the street's middle rent is up $200. No old tenant's rent went up.";
+      } else if (hitB) {
+        msg = `${newCount} new ${newCount === 1 ? 'apartment' : 'apartments'}, and the middle rent is ${fmtDollar(median)}. No old tenant paid more, and nobody had to leave.`;
+      } else if (!dirty) {
+        msg = 'Middle rent is $1,600 and average is $1,737. Try selecting the seven cheapest or the seven dearest, then raise by $200.';
+      } else if (lastAction === 'raise') {
+        msg = `Middle is now ${fmtDollar(median)} and average is ${fmtDollar(mean)}. ${oldPayingMore} of 15 old tenants pay more.`;
+      } else if (lastAction === 'remove') {
+        msg = `Removed from the line. ${leftCount} ${leftCount === 1 ? 'tenant' : 'tenants'} had to leave. Middle is now ${fmtDollar(median)} across ${n} apartments.`;
+      } else if (lastAction === 'build') {
+        msg = `Added a $3,000 apartment. Middle is now ${fmtDollar(median)} and average is ${fmtDollar(mean)}.`;
+      } else if (selCount > 0) {
+        msg = `${selCount} ${selCount === 1 ? 'apartment' : 'apartments'} selected. Choose an action below.`;
+      } else {
+        msg = `Middle is ${fmtDollar(median)} and average is ${fmtDollar(mean)} across ${n} apartments.`;
+      }
+      statusEl!.textContent = msg;
+
+      s.setAttribute(
+        'aria-label',
+        `${n} apartments sorted from ${fmtDollar(sorted[0].rent)} to ${fmtDollar(sorted[n - 1].rent)}. Middle rent is ${fmtDollar(median)}, average is ${fmtDollar(mean)}. ${oldPayingMore} of 15 original tenants pay more, and ${leftCount} had to leave.`
+      );
+    }
+
+    selLowBtn.addEventListener('click', () => {
+      const s = sortedApts();
+      selected = new Set(s.slice(0, 7).map((a) => a.id));
+      lastAction = 'select';
+      render();
+    });
+
+    selHighBtn.addEventListener('click', () => {
+      const s = sortedApts();
+      selected = new Set(s.slice(Math.max(0, s.length - 7)).map((a) => a.id));
+      lastAction = 'select';
+      render();
+    });
+
+    raiseBtn.addEventListener('click', () => {
+      if (selected.size === 0) return;
+      apts.forEach((a) => {
+        if (selected.has(a.id)) a.rent += 200;
+      });
+      dirty = true;
+      lastAction = 'raise';
+      render();
+    });
+
+    removeBtn.addEventListener('click', () => {
+      if (selected.size === 0 || apts.length - selected.size < 1) return;
+      const removing = apts.filter((a) => selected.has(a.id));
+      leftCount += removing.length;
+      apts = apts.filter((a) => !selected.has(a.id));
+      selected.clear();
+      dirty = true;
+      lastAction = 'remove';
+      render();
+    });
+
+    buildBtn.addEventListener('click', () => {
+      if (apts.length >= MAX_APTS) return;
+      apts.push({ id: nextId++, rent: 3000, origRent: 3000, isNew: true });
+      dirty = true;
+      lastAction = 'build';
+      render();
+    });
+
+    resetBtn.addEventListener('click', () => {
+      resetState();
+      render();
+    });
+
+    resetState();
+    render();
+  });
+</script>
+
+<style is:global>
+  .mdm { padding: var(--ddp-space-3) var(--ddp-space-4) var(--ddp-space-4); margin: var(--ddp-space-5) 0; }
+  .mdm-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem; font-weight: 600; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); margin-bottom: var(--ddp-space-3); }
+  .mdm-chip { font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); font-weight: 400; color: var(--ddp-color-muted); }
+  .mdm-counters { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin-bottom: var(--ddp-space-2); }
+  .mdm-stat { display: flex; flex-direction: column; padding: var(--ddp-space-2) var(--ddp-space-3); border-radius: 6px; border: 1px solid var(--ddp-color-line); background: var(--ddp-color-surface); }
+  .mdm-stat-mid { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .mdm-stat-wide { grid-column: span 1; }
+  .mdm-stat-label { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.25; }
+  .mdm-stat strong { font-family: var(--ddp-font-mono); font-size: 1rem; color: var(--ddp-color-ink); margin-top: 0.1rem; }
+  .mdm-svg { display: block; width: 100%; max-width: 520px; margin: 0 auto; height: auto; background: #ffffff; border: 1px solid var(--ddp-color-line); border-radius: 6px; }
+  .mdm-pick { border: 1px solid var(--ddp-color-line); border-radius: 6px; padding: var(--ddp-space-2); margin: var(--ddp-space-2) 0 0; }
+  .mdm-pick legend + * { clear: both; }
+  .mdm-pick legend { float: left; width: 100%; margin-bottom: 0.4rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); padding: 0 0.25rem; }
+  .mdm-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 0.35rem; margin-top: 0.25rem; }
+  .mdm-chip-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 44px; padding: 0.25rem 0.2rem; font: inherit; font-size: var(--ddp-text-xs); font-family: var(--ddp-font-mono); color: var(--ddp-color-ink); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 6px; cursor: pointer; }
+  .mdm-chip-btn small { font-family: inherit; font-size: 0.68rem; color: var(--ddp-color-muted); }
+  .mdm-chip-btn.is-mid { border-color: var(--ddp-color-caution); background: var(--ddp-color-caution-soft); }
+  .mdm-chip-btn.is-sel { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); box-shadow: inset 0 0 0 1px var(--ddp-color-accent); }
+  .mdm-chip-btn.is-mid.is-sel { border-color: var(--ddp-color-accent); }
+  .mdm-chip-btn.is-new { border-style: dashed; }
+  .mdm-chip-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .mdm-quick, .mdm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ddp-space-2); margin-top: var(--ddp-space-2); }
+  .mdm-btn { flex: 1 1 140px; min-height: 44px; padding: 0.45rem 0.75rem; font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-ink); background: var(--ddp-color-surface); border: 1px solid var(--ddp-color-line); border-radius: 8px; cursor: pointer; }
+  .mdm-btn-primary { border-color: var(--ddp-color-accent); background: var(--ddp-color-accent-soft); }
+  .mdm-btn:hover:not(:disabled) { border-color: var(--ddp-color-accent); }
+  .mdm-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .mdm-btn:focus-visible { outline: 2px solid var(--ddp-color-secondary); outline-offset: 2px; }
+  .mdm-note { margin: var(--ddp-space-1) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.4; }
+  .mdm-note:empty { display: none; }
+  .mdm-status { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.5; }
+  .mdm-tasks { list-style: none; padding: 0; margin: var(--ddp-space-2) 0 0; display: flex; flex-direction: column; gap: 0.35rem; }
+  .mdm-tasks li { display: flex; align-items: baseline; gap: 0.45rem; font-size: var(--ddp-text-xs); color: var(--ddp-color-ink-soft); padding: 0.35rem 0.5rem; border-radius: 6px; border: 1px solid var(--ddp-color-line); background: var(--ddp-color-surface); }
+  .mdm-tasks li.mdm-done { border-color: var(--ddp-color-verified); background: var(--ddp-color-verified-soft); color: var(--ddp-color-ink); }
+  .mdm-mark { font-weight: 700; flex: 0 0 auto; }
+  .mdm-close { margin: var(--ddp-space-2) 0 0; padding: var(--ddp-space-2) var(--ddp-space-3); border-radius: 6px; background: var(--ddp-color-verified-soft); border: 1px solid var(--ddp-color-verified); font-size: var(--ddp-text-sm); color: var(--ddp-color-ink); line-height: 1.45; }
+  .mdm-assume { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.45; }
+  @media (max-width: 440px) {
+    .mdm-btn { flex: 1 1 100%; }
+  }
+</style>
