@@ -1,0 +1,4482 @@
+// ===== components.tsx =====
+import React, { useMemo } from "react";
+import { Img, useScene } from "../../engine/src";
+import {
+  buildCurvePath,
+  buildHillBandPath,
+  buildHillFillPath,
+  deoxBlendAtSat,
+  FONT_FAMILY,
+  FRAME_H,
+  FRAME_W,
+  HERO_DISC_CY_FROM_BOTTOM,
+  HERO_DISC_CX_OFFSET,
+  HERO_DISC_H,
+  HERO_DISC_W,
+  HERO_IMG_H,
+  HERO_IMG_W,
+  LABEL_PX,
+  mulberry32,
+  P50_MMHG,
+  PALETTE,
+  PX_PER_MMHG,
+  satAt,
+  satAtShifted,
+  SEAT_ORDER,
+  SEATS,
+  STICK_20_PX,
+  X0,
+  X1,
+  xOf,
+  Y0,
+  Y1,
+  yOf,
+} from "./curve";
+
+/** Full-frame painted sky + parchment backdrop with atmospheric lighting shifts. */
+export const CurveStageBg: React.FC<{
+  /** Extra warm amber-red acid mist from left working-muscle edge (s09, 0..1). */
+  acidMist?: number;
+  /** Cool hushed twilight tint during silent hold (s06_hold, 0..1). */
+  hushTint?: number;
+  /** Subtle faint muscle fibers from bg-lungs-to-muscle.jpg on far left (s08, 0..1). */
+  muscleEcho?: number;
+  /** Opacity of the whole backdrop (for cross-fades). */
+  opacity?: number;
+  /** Global frame for gentle atmospheric drift. */
+  globalFrame?: number;
+}> = ({ acidMist = 0, hushTint = 0, muscleEcho = 0, opacity = 1, globalFrame = 0 }) => {
+  const { mediaSrc } = useScene();
+  const stageSrc = mediaSrc("bg-curve-stage.jpg");
+  const muscleSrc = mediaSrc("bg-lungs-to-muscle.jpg");
+  const mistDrift = Math.sin(globalFrame * 0.018) * 18;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME_W,
+        height: FRAME_H,
+        overflow: "hidden",
+        opacity,
+        backgroundColor: "#f3e3c9",
+      }}
+    >
+      {stageSrc ? (
+        <Img
+          src={stageSrc}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: FRAME_W,
+            height: FRAME_H,
+            objectFit: "cover",
+            display: "block",
+          }}
+        />
+      ) : null}
+
+      {/* Faint muscle fibers from the opening picture on the far left edge (s08, max ~25% opacity) */}
+      {muscleEcho > 0.005 && muscleSrc ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 780,
+            height: Y0,
+            overflow: "hidden",
+            opacity: muscleEcho * 0.25,
+            WebkitMaskImage:
+              "linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.85) 38%, rgba(0,0,0,0) 100%)",
+            maskImage:
+              "linear-gradient(to right, rgba(0,0,0,1) 0%, rgba(0,0,0,0.85) 38%, rgba(0,0,0,0) 100%)",
+            pointerEvents: "none",
+          }}
+        >
+          <Img
+            src={muscleSrc}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 2822,
+              height: 1080,
+              display: "block",
+              filter: "saturate(0.95) brightness(0.88)",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Subtle warm sunlight bloom on right plateau */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse 46% 52% at 88% 22%, rgba(255, 245, 222, 0.28), transparent 72%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Rule 7 light shift: warm amber-rose acid & CO2 mist rising from left working-muscle edge (s09) */}
+      {acidMist > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: acidMist,
+            background: `radial-gradient(ellipse 64% 85% at ${16 + mistDrift * 0.08}% 42%, rgba(196, 62, 46, 0.42) 0%, rgba(126, 28, 40, 0.24) 48%, transparent 78%), linear-gradient(to right, rgba(168, 48, 38, 0.34) 0%, rgba(190, 88, 52, 0.14) 42%, transparent 66%)`,
+            mixBlendMode: "multiply",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+
+      {/* Cool quiet hush tint during the 5 s silent hold (s06_hold) */}
+      {hushTint > 0.005 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: hushTint,
+            background:
+              "linear-gradient(to bottom, rgba(46, 28, 42, 0.26) 0%, rgba(56, 34, 48, 0.16) 76%, rgba(86, 62, 58, 0.06) 100%)",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/** Layered painterly ground hill with brush-like bands, soft folds/tufts, darker underside & minimal axes. */
+export const HillLayer: React.FC<{
+  /** Reveal curve drawn from PO2=0 up to this PO2 (0..100, default 100). */
+  drawToPo2?: number;
+  /** Baseline axis reveal progress (0..1). */
+  baselineProgress?: number;
+  /** Vertical left axis reveal progress (0..1). */
+  yAxisProgress?: number;
+  /** Qualitative rightward shift mix for s09 (0..1). */
+  shiftMix?: number;
+  /** Opacity of the faint dashed reference curve (s09, 0..1). */
+  refDashOpacity?: number;
+  /** Optional subtle dimming of the slope left of 50 mmHg (s03, 0..1). */
+  dimLeftOf50?: number;
+  /** Subtle warm highlight glow along plateau ridge (s03/s08, 0..1). */
+  plateauGlow?: number;
+  /** Soft hill opacity (default 1). */
+  opacity?: number;
+}> = ({
+  drawToPo2 = 100,
+  baselineProgress = 1,
+  yAxisProgress = 1,
+  shiftMix = 0,
+  refDashOpacity = 0,
+  dimLeftOf50 = 0,
+  plateauGlow = 0,
+  opacity = 1,
+}) => {
+  const endPo2 = Math.max(0.5, Math.min(100, drawToPo2));
+  const showHill = drawToPo2 > 0.4;
+
+  const paths = useMemo(() => {
+    const fill = buildHillFillPath(0, endPo2, 1, shiftMix);
+    const ridge = buildCurvePath(0, endPo2, 1, shiftMix);
+    const band1 = buildHillBandPath(0, endPo2, 0.0, 0.22, shiftMix, 6, 0.4);
+    const band2 = buildHillBandPath(0, endPo2, 0.19, 0.48, shiftMix, 9, 2.1);
+    const band3 = buildHillBandPath(0, endPo2, 0.44, 0.76, shiftMix, 7, 4.3);
+    const band4 = buildHillBandPath(0, endPo2, 0.72, 1.0, shiftMix, 5, 6.2);
+    const ridgeShade = buildHillBandPath(0, endPo2, 0.0, 0.09, shiftMix, 2.2, 1.2);
+    const refDash = buildCurvePath(0, 100, 1, 0);
+    const plateauLine = buildCurvePath(75, 95, 1, shiftMix);
+    return { fill, ridge, band1, band2, band3, band4, ridgeShade, refDash, plateauLine };
+  }, [endPo2, shiftMix]);
+
+  // Painterly grass/earth tuft creases along the hill surface (shift gently with the hill!)
+  const tufts = useMemo(() => {
+    const arr: { p: number; frac: number; len: number; curve: number; shade: number }[] = [];
+    const rng = mulberry32(44109);
+    for (let i = 0; i < 24; i++) {
+      const p = 14 + rng() * 82;
+      const frac = 0.08 + rng() * 0.72;
+      arr.push({
+        p,
+        frac,
+        len: 28 + rng() * 58,
+        curve: (rng() - 0.5) * 14,
+        shade: 0.1 + rng() * 0.14,
+      });
+    }
+    return arr;
+  }, []);
+
+  const baseEndX = X0 + (X1 - X0) * Math.max(0, Math.min(1, baselineProgress));
+  const yAxisTopY = Y0 - (Y0 - Y1) * Math.max(0, Math.min(1, yAxisProgress));
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME_W}
+      height={FRAME_H}
+      viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <defs>
+        <linearGradient id="hb-hill-base" x1={X0} y1={0} x2={X1} y2={0} gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#56252f" />
+          <stop offset="22%" stopColor="#7d3840" />
+          <stop offset="44%" stopColor="#ad5c4e" />
+          <stop offset="70%" stopColor="#cf8364" />
+          <stop offset="100%" stopColor="#e2aa80" />
+        </linearGradient>
+        <linearGradient id="hb-band-top" x1={X0} y1={0} x2={X1} y2={0} gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#733440" />
+          <stop offset="30%" stopColor="#9f4e4d" />
+          <stop offset="65%" stopColor="#d98c68" />
+          <stop offset="100%" stopColor="#f0bd90" />
+        </linearGradient>
+        <linearGradient id="hb-band-mid" x1={X0} y1={0} x2={X1} y2={0} gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#602833" />
+          <stop offset="35%" stopColor="#893f43" />
+          <stop offset="72%" stopColor="#bf7056" />
+          <stop offset="100%" stopColor="#d5946e" />
+        </linearGradient>
+        <linearGradient id="hb-band-deep" x1={X0} y1={0} x2={X1} y2={0} gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#461e28" />
+          <stop offset="38%" stopColor="#6a2e36" />
+          <stop offset="75%" stopColor="#9c5545" />
+          <stop offset="100%" stopColor="#b57458" />
+        </linearGradient>
+        <linearGradient id="hb-band-foot" x1={X0} y1={0} x2={X1} y2={0} gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#35171f" stopOpacity="0.92" />
+          <stop offset="42%" stopColor="#56252c" stopOpacity="0.86" />
+          <stop offset="100%" stopColor="#8c5442" stopOpacity="0.78" />
+        </linearGradient>
+        <linearGradient id="hb-underside-wash" x1="0" y1={Y0} x2="0" y2={Y0 + 38} gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#4d2624" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#4d2624" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="hb-ridge-grad" x1={X0} y1={0} x2={X1} y2={0} gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#3a1922" />
+          <stop offset="35%" stopColor="#5c282a" />
+          <stop offset="100%" stopColor="#7f3b31" />
+        </linearGradient>
+        <linearGradient id="hb-dim-left" x1={X0} y1={0} x2={xOf(56)} y2={0} gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#331722" stopOpacity="0.46" />
+          <stop offset="72%" stopColor="#3c1b26" stopOpacity="0.32" />
+          <stop offset="100%" stopColor="#3c1b26" stopOpacity="0" />
+        </linearGradient>
+        <clipPath id="hb-hill-clip">
+          <path d={paths.fill} />
+        </clipPath>
+      </defs>
+
+      {/* Subtle shadow grounding the hill onto the warm parchment baseline */}
+      {baselineProgress > 0.05 ? (
+        <rect
+          x={X0}
+          y={Y0}
+          width={Math.max(0, baseEndX - X0)}
+          height={34}
+          fill="url(#hb-underside-wash)"
+        />
+      ) : null}
+
+      {/* Painted layered ground body */}
+      {showHill ? (
+        <g clipPath="url(#hb-hill-clip)">
+          <path d={paths.fill} fill="url(#hb-hill-base)" />
+          <path d={paths.band4} fill="url(#hb-band-foot)" />
+          <path d={paths.band3} fill="url(#hb-band-deep)" opacity={0.78} />
+          <path d={paths.band2} fill="url(#hb-band-mid)" opacity={0.76} />
+          <path d={paths.band1} fill="url(#hb-band-top)" opacity={0.86} />
+          {/* Soft sunlit ridge highlight band just below the contour */}
+          <path d={paths.ridgeShade} fill="#ffe4c4" opacity={0.22} />
+
+          {/* Painterly horizontal folds / brush creases inside the hillside */}
+          {tufts.map((t, idx) => {
+            if (t.p > endPo2 - 2) return null;
+            const factor = shiftMix > 0 ? 1 + 0.32 * shiftMix : 1;
+            const drawP = t.p * factor;
+            const s = shiftMix > 0 ? satAtShifted(drawP, shiftMix) : satAt(drawP);
+            const yt = yOf(s);
+            const h = Y0 - yt;
+            if (h < 35) return null;
+            const cx = xOf(drawP);
+            const cy = yt + h * t.frac;
+            if (cy > Y0 - 10) return null;
+            const xA = cx - t.len * 0.5;
+            const xB = cx + t.len * 0.5;
+            return (
+              <path
+                key={idx}
+                d={`M${xA.toFixed(1)},${(cy + 2).toFixed(1)} Q${cx.toFixed(1)},${(cy + t.curve).toFixed(1)} ${xB.toFixed(1)},${(cy - 1).toFixed(1)}`}
+                fill="none"
+                stroke={t.frac < 0.3 ? "#ffe7c8" : "#381822"}
+                strokeWidth={2.6}
+                strokeLinecap="round"
+                opacity={t.shade}
+              />
+            );
+          })}
+
+          {/* Optional quiet shadow over slope left of 50 (used in s03) */}
+          {dimLeftOf50 > 0.005 ? (
+            <rect
+              x={X0}
+              y={Y1 - 20}
+              width={xOf(56) - X0}
+              height={Y0 - Y1 + 30}
+              fill="url(#hb-dim-left)"
+              opacity={dimLeftOf50}
+            />
+          ) : null}
+
+          {/* Subtle darker lip right above baseline */}
+          <rect
+            x={X0}
+            y={Y0 - 18}
+            width={X1 - X0}
+            height={18}
+            fill="#2d121a"
+            opacity={0.22}
+          />
+        </g>
+      ) : null}
+
+      {/* Pale dashed reference ridge (old curve) visible when hill shifts right in s09 */}
+      {refDashOpacity > 0.005 ? (
+        <path
+          d={paths.refDash}
+          fill="none"
+          stroke={PALETTE.inkIvory}
+          strokeWidth={4}
+          strokeDasharray="14 11"
+          strokeLinecap="round"
+          opacity={refDashOpacity * 0.86}
+        />
+      ) : null}
+
+      {/* Optional subtle sunlit highlight on the flat plateau */}
+      {plateauGlow > 0.005 && showHill ? (
+        <path
+          d={paths.plateauLine}
+          fill="none"
+          stroke="#fff0cf"
+          strokeWidth={11}
+          strokeLinecap="round"
+          opacity={plateauGlow * 0.35}
+        />
+      ) : null}
+
+      {/* Crisp darker-terracotta ridge line */}
+      {showHill ? (
+        <path
+          d={paths.ridge}
+          fill="none"
+          stroke="url(#hb-ridge-grad)"
+          strokeWidth={5.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : null}
+
+      {/* Minimal left saturation axis (no gridlines!) */}
+      {yAxisProgress > 0.01 ? (
+        <line
+          x1={X0}
+          y1={Y0}
+          x2={X0}
+          y2={yAxisTopY}
+          stroke={PALETTE.inkDark}
+          strokeWidth={4}
+          strokeLinecap="round"
+          opacity={0.78}
+        />
+      ) : null}
+
+      {/* Minimal ground PO2 baseline (no gridlines!) */}
+      {baselineProgress > 0.01 ? (
+        <line
+          x1={X0}
+          y1={Y0}
+          x2={baseEndX}
+          y2={Y0}
+          stroke={PALETTE.inkDark}
+          strokeWidth={4}
+          strokeLinecap="round"
+          opacity={0.85}
+        />
+      ) : null}
+    </svg>
+  );
+};
+
+/** Single warm cedar wooden ruler stick of exact length 20 mmHg = 288 px. */
+export const RulerStick: React.FC<{
+  /** Left PO2 end of the stick (e.g. 75 for 95-75, 30 for 50-30). */
+  leftPo2: number;
+  /** Opacity (0..1). */
+  opacity?: number;
+  /** Slight vertical lift in px (negative = lifted off ground while sliding). */
+  liftY?: number;
+  /** Optional subtle golden highlight glow. */
+  highlight?: number;
+}> = ({ leftPo2, opacity = 1, liftY = 0, highlight = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const x = xOf(leftPo2);
+  const w = STICK_20_PX; // 288 px exact!
+  const h = 24;
+  const y = Y0 + 4 + liftY;
+  return (
+    <svg
+      data-background="true"
+      width={FRAME_W}
+      height={FRAME_H}
+      viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Ground contact shadow */}
+      <rect
+        x={x + 4}
+        y={Y0 + 8}
+        width={w - 8}
+        height={16}
+        rx={5}
+        fill="#3a1e18"
+        opacity={0.28 * Math.max(0.25, 1 + liftY / 28)}
+      />
+      {highlight > 0.01 ? (
+        <rect
+          x={x - 5}
+          y={y - 5}
+          width={w + 10}
+          height={h + 10}
+          rx={7}
+          fill="none"
+          stroke={PALETTE.goldBracket}
+          strokeWidth={4}
+          opacity={highlight * 0.6}
+        />
+      ) : null}
+      {/* Cedar wood body */}
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={4}
+        fill={PALETTE.woodCedar}
+        stroke={PALETTE.woodDark}
+        strokeWidth={2.5}
+      />
+      {/* Top sunlit bevel */}
+      <rect
+        x={x + 3}
+        y={y + 2}
+        width={w - 6}
+        height={6}
+        rx={2}
+        fill={PALETTE.woodLight}
+        opacity={0.72}
+      />
+      {/* Subtle wood grain lines */}
+      <line x1={x + 24} y1={y + 12} x2={x + w - 24} y2={y + 11.5} stroke={PALETTE.woodDark} strokeWidth={1.3} opacity={0.35} />
+      <line x1={x + 42} y1={y + 18} x2={x + w - 38} y2={y + 17.5} stroke={PALETTE.woodDark} strokeWidth={1.2} opacity={0.3} />
+      {/* Brass end caps */}
+      <rect x={x} y={y} width={11} height={h} rx={2} fill={PALETTE.brass} stroke={PALETTE.brassDark} strokeWidth={1.8} />
+      <rect x={x + w - 11} y={y} width={11} height={h} rx={2} fill={PALETTE.brass} stroke={PALETTE.brassDark} strokeWidth={1.8} />
+      {/* Crisp vertical end ticks touching the baseline */}
+      <line x1={x} y1={Y0 - 11} x2={x} y2={y + h + 4} stroke={PALETTE.woodDark} strokeWidth={3.2} strokeLinecap="round" />
+      <line x1={x + w} y1={Y0 - 11} x2={x + w} y2={y + h + 4} stroke={PALETTE.woodDark} strokeWidth={3.2} strokeLinecap="round" />
+      {/* Subtle mid-notch */}
+      <line x1={x + w / 2} y1={y + 1} x2={x + w / 2} y2={y + 9} stroke={PALETTE.woodDark} strokeWidth={2} opacity={0.6} />
+    </svg>
+  );
+};
+
+/** Brushed brass PO2 pressure marker pin on the baseline directly under the hero cell. */
+export const PressurePin: React.FC<{
+  po2: number;
+  /** Saturation % of the ridge directly above (for vertical guide line). */
+  sat?: number;
+  /** Opacity of the thin vertical guide line from ground up to cell. */
+  guideOpacity?: number;
+  /** Overall opacity. */
+  opacity?: number;
+  /** Slight emphasis scale/ring. */
+  emphasize?: number;
+}> = ({ po2, sat, guideOpacity = 0, opacity = 1, emphasize = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const cx = xOf(po2);
+  const topY = sat !== undefined ? yOf(sat) : Y0 - 30;
+  return (
+    <svg
+      data-background="true"
+      width={FRAME_W}
+      height={FRAME_H}
+      viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {guideOpacity > 0.005 ? (
+        <line
+          x1={cx}
+          y1={Y0}
+          x2={cx}
+          y2={topY}
+          stroke={PALETTE.inkIvory}
+          strokeWidth={3.5}
+          strokeDasharray="9 8"
+          strokeLinecap="round"
+          opacity={guideOpacity}
+        />
+      ) : null}
+      {emphasize > 0.01 ? (
+        <circle
+          cx={cx}
+          cy={Y0}
+          r={15 + emphasize * 5}
+          fill="none"
+          stroke={PALETTE.brass}
+          strokeWidth={3}
+          opacity={emphasize * 0.7}
+        />
+      ) : null}
+      {/* Brass pointer diamond/pin on the ground */}
+      <path
+        d={`M${cx},${Y0 - 15} L${cx + 10},${Y0 + 2} L${cx},${Y0 + 13} L${cx - 10},${Y0 + 2} Z`}
+        fill={PALETTE.brass}
+        stroke={PALETTE.brassDark}
+        strokeWidth={2.5}
+        strokeLinejoin="round"
+      />
+      <circle cx={cx - 2} cy={Y0 - 3} r={2.5} fill="#fff3cf" opacity={0.85} />
+    </svg>
+  );
+};
+
+/** Comparison vertical step bracket (clay for 95->75, gold for 50->30). */
+export const StepBracket: React.FC<{
+  highPo2: number;
+  lowPo2: number;
+  color: string;
+  /** Draw progress 0..1 from top down. */
+  progress?: number;
+  opacity?: number;
+  /** Subtle pulse intensity (0..1). */
+  pulse?: number;
+  /** Show faint horizontal guide ticks across the step. */
+  side?: "left" | "right";
+}> = ({ highPo2, lowPo2, color, progress = 1, opacity = 1, pulse = 0, side = "left" }) => {
+  if (opacity <= 0.005 || progress <= 0.01) return null;
+  const xHigh = xOf(highPo2);
+  const xLow = xOf(lowPo2);
+  const yHigh = yOf(satAt(highPo2));
+  const yLow = yOf(satAt(lowPo2));
+  const curY = yHigh + (yLow - yHigh) * Math.max(0, Math.min(1, progress));
+  const bx = side === "left" ? xLow - 18 : xHigh + 18;
+  const tickDir = side === "left" ? 1 : -1;
+  const sw = 6.5 + pulse * 2.5;
+  return (
+    <svg
+      data-background="true"
+      width={FRAME_W}
+      height={FRAME_H}
+      viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Subtle pale horizontal dotted guide from the high point to the bracket */}
+      <line
+        x1={xHigh}
+        y1={yHigh}
+        x2={bx}
+        y2={yHigh}
+        stroke={color}
+        strokeWidth={2.6}
+        strokeDasharray="6 6"
+        opacity={0.72}
+      />
+      {progress > 0.85 ? (
+        <line
+          x1={xLow}
+          y1={yLow}
+          x2={bx}
+          y2={yLow}
+          stroke={color}
+          strokeWidth={2.6}
+          strokeDasharray="6 6"
+          opacity={0.72 * ((progress - 0.85) / 0.15)}
+        />
+      ) : null}
+      {/* Halo glow when pulsing */}
+      {pulse > 0.02 ? (
+        <line
+          x1={bx}
+          y1={yHigh}
+          x2={bx}
+          y2={curY}
+          stroke={color}
+          strokeWidth={sw + 10}
+          strokeLinecap="round"
+          opacity={pulse * 0.28}
+        />
+      ) : null}
+      {/* Dark outline backing for readability on dark/light skies */}
+      <path
+        d={`M${bx + tickDir * 14},${yHigh} L${bx},${yHigh} L${bx},${curY}${progress > 0.9 ? ` L${bx + tickDir * 14},${curY}` : ""}`}
+        fill="none"
+        stroke="#2f171b"
+        strokeWidth={sw + 5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.58}
+      />
+      {/* Colored bracket */}
+      <path
+        d={`M${bx + tickDir * 14},${yHigh} L${bx},${yHigh} L${bx},${curY}${progress > 0.9 ? ` L${bx + tickDir * 14},${curY}` : ""}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={sw}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+};
+
+/** Small smooth painted P50 stone seated on the slope at 50% height + horizontal/vertical dashed lines. */
+export const P50Stone: React.FC<{
+  /** Shift mix matching the hill (0 for fixed 26.67 mmHg, >0 rolls right along y=50%). */
+  shiftMix?: number;
+  /** Drop-in progress 0..1 (stone settles from slightly above). */
+  dropProgress?: number;
+  /** Horizontal 50% dashed line reveal 0..1. */
+  hLineProgress?: number;
+  /** Vertical dashed pin down to ground 0..1. */
+  vPinProgress?: number;
+  /** Ghost reference marker opacity (s09). */
+  ghostRefOpacity?: number;
+  opacity?: number;
+}> = ({
+  shiftMix = 0,
+  dropProgress = 1,
+  hLineProgress = 1,
+  vPinProgress = 1,
+  ghostRefOpacity = 0,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.005) return null;
+  const factor = 1 + 0.32 * Math.max(0, Math.min(1, shiftMix));
+  const curPo2 = P50_MMHG * factor;
+  const sx = xOf(curPo2);
+  const sy = yOf(50);
+  const refX = xOf(P50_MMHG);
+  const clampedDrop = Math.max(0, Math.min(1, dropProgress));
+  // Ease out with tiny settle
+  const ease = 1 - Math.pow(1 - clampedDrop, 3);
+  const stoneY = sy - (1 - ease) * 90;
+  const hEndX = X0 + (sx - X0) * Math.max(0, Math.min(1, hLineProgress));
+  const vEndY = sy + (Y0 - sy) * Math.max(0, Math.min(1, vPinProgress));
+
+  return (
+    <svg
+      data-background="true"
+      width={FRAME_W}
+      height={FRAME_H}
+      viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Horizontal dashed 50% line */}
+      {hLineProgress > 0.01 ? (
+        <line
+          x1={X0}
+          y1={sy}
+          x2={hEndX}
+          y2={sy}
+          stroke={PALETTE.inkIvory}
+          strokeWidth={3.2}
+          strokeDasharray="10 8"
+          opacity={0.78}
+        />
+      ) : null}
+
+      {/* Ghost reference pin for s09 */}
+      {ghostRefOpacity > 0.01 ? (
+        <g opacity={ghostRefOpacity}>
+          <line
+            x1={refX}
+            y1={sy}
+            x2={refX}
+            y2={Y0}
+            stroke={PALETTE.inkIvory}
+            strokeWidth={2.8}
+            strokeDasharray="7 8"
+            opacity={0.6}
+          />
+          <ellipse
+            cx={refX}
+            cy={sy - 10}
+            rx={22}
+            ry={14}
+            fill="none"
+            stroke={PALETTE.inkIvory}
+            strokeWidth={2.8}
+            strokeDasharray="6 5"
+            opacity={0.7}
+          />
+        </g>
+      ) : null}
+
+      {/* Vertical dashed drop pin from P50 stone to baseline */}
+      {vPinProgress > 0.01 ? (
+        <g>
+          <line
+            x1={sx}
+            y1={sy}
+            x2={sx}
+            y2={vEndY}
+            stroke={PALETTE.inkIvory}
+            strokeWidth={3.2}
+            strokeDasharray="8 7"
+            opacity={0.78}
+          />
+          {vPinProgress > 0.9 ? (
+            <circle cx={sx} cy={Y0} r={6} fill={PALETTE.stoneTop} stroke={PALETTE.inkIvory} strokeWidth={2} />
+          ) : null}
+        </g>
+      ) : null}
+
+      {/* Contact shadow under stone */}
+      <ellipse
+        cx={sx}
+        cy={sy + 2}
+        rx={22 * (0.5 + 0.5 * ease)}
+        ry={7 * (0.5 + 0.5 * ease)}
+        fill="#241016"
+        opacity={0.45 * ease}
+      />
+
+      {/* Smooth painted slate-terracotta river pebble */}
+      <g transform={`translate(${sx.toFixed(1)}, ${stoneY.toFixed(1)})`}>
+        <path
+          d="M-24,-4 C-25,-19 -11,-27 3,-26 C18,-25 27,-14 25,-1 C23,8 10,11 -3,10 C-16,9 -23,4 -24,-4 Z"
+          fill={PALETTE.stoneMid}
+          stroke={PALETTE.stoneDark}
+          strokeWidth={2.8}
+        />
+        <path
+          d="M-17,-9 C-16,-19 -5,-23 6,-22 C13,-21 17,-15 15,-10 C9,-13 -7,-13 -17,-9 Z"
+          fill={PALETTE.stoneTop}
+          opacity={0.85}
+        />
+        <ellipse cx={-6} cy={-16} rx={7} ry={3.2} fill="#e8d0c4" opacity={0.48} />
+      </g>
+    </svg>
+  );
+};
+
+/** Bank of soft painted dusk mist puffs covering the slope below 50 mmHg (NOT a rectangle!). */
+export const DuskMistVeil: React.FC<{
+  /** Visibility 0..1. */
+  opacity: number;
+  /** Lift-away offset (0 = seated on slope, 1 = lifted up/dissipated). */
+  lift?: number;
+  /** Subtle idle drift frame. */
+  globalFrame?: number;
+}> = ({ opacity, lift = 0, globalFrame = 0 }) => {
+  const puffs = useMemo(() => {
+    const rng = mulberry32(55123);
+    const arr: { cx: number; cy: number; rx: number; ry: number; color: string; op: number; phase: number }[] = [];
+    // Dense layered cloud bank strictly covering x = X0..x(50)=920, y = 445..862
+    const colors = ["#572c37", "#6c3944", "#7e4650", "#49232d", "#8e555a"];
+    for (let i = 0; i < 38; i++) {
+      const u = rng();
+      const cx = X0 - 15 + u * (xOf(50) - X0 + 25);
+      // Higher toward the right edge (just below 50 mmHg ridge), settling nicely over the hidden slope
+      const cy = 505 + rng() * 345;
+      const rx = 68 + rng() * 88;
+      const ry = 46 + rng() * 62;
+      arr.push({
+        cx,
+        cy,
+        rx,
+        ry,
+        color: colors[Math.floor(rng() * colors.length)],
+        op: 0.72 + rng() * 0.24,
+        phase: rng() * Math.PI * 2,
+      });
+    }
+    // Add crisp top rim soft puffs right along the 50 -> 26 ridge lip so the drop is hidden completely
+    const rim = [
+      [885, 515, 76, 56],
+      [810, 520, 92, 62],
+      [720, 540, 96, 66],
+      [625, 565, 102, 70],
+      [525, 600, 108, 72],
+      [420, 645, 110, 74],
+      [320, 700, 105, 72],
+      [245, 760, 95, 66],
+      [830, 660, 105, 78],
+      [735, 710, 115, 84],
+      [635, 745, 120, 88],
+      [525, 770, 125, 88],
+      [410, 790, 120, 82],
+      [295, 810, 110, 76],
+    ];
+    for (const [cx, cy, rx, ry] of rim) {
+      arr.push({
+        cx,
+        cy,
+        rx,
+        ry,
+        color: "#5f303c",
+        op: 0.92,
+        phase: (cx * 0.01) % (Math.PI * 2),
+      });
+    }
+    return arr;
+  }, []);
+
+  if (opacity <= 0.005) return null;
+  const shiftY = -lift * 110;
+  return (
+    <svg
+      data-background="true"
+      width={FRAME_W}
+      height={FRAME_H}
+      viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <defs>
+        <filter id="hb-mist-blur" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="20" />
+        </filter>
+        <linearGradient id="hb-mist-bottom-mask" x1="0" y1={Y0 - 48} x2="0" y2={Y0 + 2} gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#fff" stopOpacity="1" />
+          <stop offset="78%" stopColor="#fff" stopOpacity="0.92" />
+          <stop offset="100%" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <mask id="hb-mist-soft-mask">
+          {/* Soft fade strictly along baseline so mist never spills onto parchment, NO hard left/right rectangle edges! */}
+          <rect x={0} y={0} width={FRAME_W} height={Y0 + 2} fill="url(#hb-mist-bottom-mask)" />
+        </mask>
+      </defs>
+      <g mask="url(#hb-mist-soft-mask)">
+        <g filter="url(#hb-mist-blur)" transform={`translate(0 ${shiftY.toFixed(1)})`}>
+          {puffs.map((p, idx) => {
+            const driftX = Math.sin(globalFrame * 0.022 + p.phase) * 9;
+            const driftY = Math.cos(globalFrame * 0.018 + p.phase) * 5;
+            return (
+              <ellipse
+                key={idx}
+                cx={p.cx + driftX}
+                cy={p.cy + driftY}
+                rx={p.rx}
+                ry={p.ry}
+                fill={p.color}
+                opacity={p.op}
+              />
+            );
+          })}
+        </g>
+        {/* Subtle warmer top wisp highlights so mist looks painted */}
+        <g filter="url(#hb-mist-blur)" transform={`translate(0 ${(shiftY - 10).toFixed(1)})`} opacity={0.44}>
+          <ellipse cx={760} cy={525} rx={115} ry={36} fill="#b87c76" />
+          <ellipse cx={580} cy={585} rx={130} ry={38} fill="#ab6d6c" />
+          <ellipse cx={410} cy={660} rx={125} ry={36} fill="#9e6064" />
+          <ellipse cx={700} cy={695} rx={135} ry={40} fill="#a86a6b" />
+        </g>
+      </g>
+    </svg>
+  );
+};
+
+/** Helper to compute exact hero red cell center (x, y) for a given ridge point (px, py). */
+export function heroCellCenterForRidge(ridgeX: number, ridgeY: number): { cx: number; cy: number } {
+  return { cx: ridgeX, cy: ridgeY - HERO_DISC_CY_FROM_BOTTOM };
+}
+
+/**
+ * The hero red blood cell (330 px wide, registered rbc-ox/rbc-deox pair) standing ON the hill ridge.
+ * Contains the 25x4 = 100 individual seats with exact data-counted markup.
+ */
+export const HeroRedCell: React.FC<{
+  /** Ridge X position directly under the cell's lowest point. */
+  ridgeX: number;
+  /** Ridge Y position directly under the cell's lowest point. */
+  ridgeY: number;
+  /** Number of filled coral seats (0..100). */
+  filledCount: number;
+  /** Oxygenation blend (0 = bright arterial vermilion, 1 = deep alive venous plum). */
+  deoxBlend?: number;
+  /** Optional subtle breathing scale (idle motion only). */
+  breathScale?: number;
+  /** Optional cluster highlight wave progress (-1 = off, 0..1 = sweep across 25 groups). */
+  waveProgress?: number;
+  /** Optional opacity for cross-fades. */
+  opacity?: number;
+  /** If true, omit data-counted markup (e.g. during s09 qualitative shift where counter is hidden). */
+  hideCountAttrs?: boolean;
+  /** Optional small equilibrium flicker offsets: seats to temporarily show as empty without changing count (pair with arriving). */
+  overrideSeatSet?: Set<number>;
+}> = ({
+  ridgeX,
+  ridgeY,
+  filledCount,
+  deoxBlend,
+  breathScale = 1,
+  waveProgress = -1,
+  opacity = 1,
+  hideCountAttrs = false,
+  overrideSeatSet,
+}) => {
+  const { mediaSrc } = useScene();
+  const oxSrc = mediaSrc("rbc-ox.png");
+  const deoxSrc = mediaSrc("rbc-deox.png");
+
+  const exactFilled = Math.max(0, Math.min(100, Math.round(filledCount)));
+  const blend = deoxBlend !== undefined ? deoxBlend : deoxBlendAtSat(exactFilled);
+
+  const filledSet = useMemo(() => {
+    if (overrideSeatSet) return overrideSeatSet;
+    const set = new Set<number>();
+    const emptyCount = 100 - exactFilled;
+    for (let i = emptyCount; i < 100; i++) {
+      set.add(SEAT_ORDER[i]);
+    }
+    return set;
+  }, [exactFilled, overrideSeatSet]);
+
+  if (!hideCountAttrs) {
+    const fCount = filledSet.size;
+    if (fCount !== exactFilled) {
+      throw new Error(`HeroRedCell count mismatch: filledSet=${fCount}, expected=${exactFilled}`);
+    }
+  }
+
+  if (opacity <= 0.005) return null;
+
+  const { cx, cy } = heroCellCenterForRidge(ridgeX, ridgeY);
+  const imgLeft = cx - HERO_DISC_CX_OFFSET - HERO_IMG_W / 2;
+  const imgTop = cy - HERO_DISC_CY_FROM_BOTTOM - (HERO_IMG_H - HERO_DISC_CY_FROM_BOTTOM * 2);
+  // Compute exact image box so bbox.maxY sits right on ridgeY:
+  const exactImgTop = ridgeY - (1076 / 1199) * HERO_IMG_H;
+  const exactImgLeft = ridgeX - (648 / 1312) * HERO_IMG_W;
+  void imgLeft;
+  void imgTop;
+
+  const discCenterX = ridgeX;
+  const discCenterY = ridgeY - HERO_DISC_H / 2;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME_W,
+        height: FRAME_H,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Contact shadow sitting directly on the hill ridge */}
+      <svg
+        width={FRAME_W}
+        height={FRAME_H}
+        viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+        style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+      >
+        <ellipse
+          cx={ridgeX}
+          cy={ridgeY + 2}
+          rx={72}
+          ry={12}
+          fill="#2d121a"
+          opacity={0.42}
+        />
+        <ellipse
+          cx={ridgeX}
+          cy={ridgeY + 1}
+          rx={44}
+          ry={6}
+          fill="#220c12"
+          opacity={0.48}
+        />
+      </svg>
+
+      {/* Transformed cell disc around its bottom contact point so it stays planted on the ridge */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME_W,
+          height: FRAME_H,
+          transformOrigin: `${ridgeX}px ${ridgeY}px`,
+          transform: `scale(${breathScale.toFixed(4)})`,
+        }}
+      >
+        {/* Arterial vermilion RBC */}
+        {oxSrc ? (
+          <Img
+            src={oxSrc}
+            style={{
+              position: "absolute",
+              left: exactImgLeft,
+              top: exactImgTop,
+              width: HERO_IMG_W,
+              height: HERO_IMG_H,
+              display: "block",
+            }}
+          />
+        ) : null}
+
+        {/* Registered venous plum twin blended smoothly on top (Director's Correction #9) */}
+        {deoxSrc && blend > 0.005 ? (
+          <Img
+            src={deoxSrc}
+            style={{
+              position: "absolute",
+              left: exactImgLeft,
+              top: exactImgTop,
+              width: HERO_IMG_W,
+              height: HERO_IMG_H,
+              opacity: Math.max(0, Math.min(1, blend)),
+              display: "block",
+            }}
+          />
+        ) : null}
+
+        {/* Soft darker disc under the 100 seats so lights & cream empty rings pop on BOTH red and plum */}
+        <svg
+          width={FRAME_W}
+          height={FRAME_H}
+          viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+          style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <radialGradient id="hb-seat-bed" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#260c14" stopOpacity="0.68" />
+              <stop offset="80%" stopColor="#260c14" stopOpacity="0.58" />
+              <stop offset="100%" stopColor="#260c14" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="hb-o2-seat-glow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={PALETTE.coralHalo} stopOpacity="0.72" />
+              <stop offset="60%" stopColor={PALETTE.coralHalo} stopOpacity="0.22" />
+              <stop offset="100%" stopColor={PALETTE.coralHalo} stopOpacity="0" />
+            </radialGradient>
+          </defs>
+
+          <ellipse
+            cx={discCenterX}
+            cy={discCenterY}
+            rx={HERO_DISC_W * 0.485}
+            ry={HERO_DISC_H * 0.485}
+            fill="url(#hb-seat-bed)"
+          />
+
+          {/* Subtle cluster rings during the s02 "25 hemoglobins, 4 sites each" highlight wave */}
+          {waveProgress >= 0 && waveProgress <= 1.15
+            ? Array.from({ length: 25 }, (_, g) => {
+                const s0 = SEATS[g * 4];
+                const gCx = discCenterX + s0.dx;
+                const gCy = discCenterY + s0.dy + 10.5;
+                const gPos = g / 24;
+                const dist = Math.abs(waveProgress - gPos);
+                if (dist > 0.22) return null;
+                const a = Math.max(0, 1 - dist / 0.22);
+                return (
+                  <circle
+                    key={`gw-${g}`}
+                    cx={gCx}
+                    cy={gCy}
+                    r={22}
+                    fill="none"
+                    stroke="#ffe9cf"
+                    strokeWidth={2.5}
+                    opacity={a * 0.85}
+                  />
+                );
+              })
+            : null}
+
+          {/* All 100 individual oxygen-binding seats */}
+          {SEATS.map((seat) => {
+            const sx = discCenterX + seat.dx;
+            const sy = discCenterY + seat.dy;
+            const filled = filledSet.has(seat.id);
+            if (filled) {
+              return (
+                <g key={seat.id}>
+                  <circle cx={sx} cy={sy} r={11.5} fill="url(#hb-o2-seat-glow)" />
+                  <circle
+                    cx={sx}
+                    cy={sy}
+                    r={7.4}
+                    fill={PALETTE.coralBody}
+                    stroke="#5a1f1b"
+                    strokeWidth={1.0}
+                    {...(hideCountAttrs ? {} : { "data-counted": "sites" })}
+                  />
+                  <circle cx={sx - 1.4} cy={sy - 1.6} r={3.2} fill={PALETTE.coralCore} />
+                </g>
+              );
+            }
+            return (
+              <circle
+                key={seat.id}
+                cx={sx}
+                cy={sy}
+                r={7.2}
+                fill="#2b121b"
+                fillOpacity={0.62}
+                stroke={PALETTE.emptyRing}
+                strokeOpacity={0.9}
+                strokeWidth={2.7}
+                {...(hideCountAttrs ? {} : { "data-counted": "sites-rest" })}
+              />
+            );
+          })}
+        </svg>
+      </div>
+    </div>
+  );
+};
+
+/** Single bright coral light flying outward when released (grows to r=13 px with halo). */
+export interface SparkSpec {
+  key: string;
+  startX: number;
+  startY: number;
+  vx: number;
+  vy: number;
+  /** Age in seconds since release (0 = just popped out). */
+  ageSec: number;
+  /** Flight life in seconds before fade finishes (default 1.35 s). */
+  lifeSec?: number;
+  /** Peak radius in px (Director's Correction #2: 13 px). */
+  radius?: number;
+  /** If true, keep flying straight out into the left dusk air farther. */
+  driftLeft?: number;
+}
+
+export const FlyingSparks: React.FC<{ sparks: SparkSpec[] }> = ({ sparks }) => {
+  const active = sparks.filter((s) => s.ageSec >= 0 && s.ageSec <= (s.lifeSec ?? 1.45));
+  if (active.length === 0) return null;
+  return (
+    <svg
+      data-background="true"
+      width={FRAME_W}
+      height={FRAME_H}
+      viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+      style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <radialGradient id="hb-fly-halo" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={PALETTE.coralHalo} stopOpacity="0.9" />
+          <stop offset="48%" stopColor={PALETTE.coralHalo} stopOpacity="0.38" />
+          <stop offset="100%" stopColor={PALETTE.coralHalo} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      {active.map((s) => {
+        const life = s.lifeSec ?? 1.45;
+        const u = Math.max(0, Math.min(1, s.ageSec / life));
+        // Fast initial pop, then graceful drift
+        const ease = 1 - Math.pow(1 - u, 2.2);
+        const x = s.startX + s.vx * ease - (s.driftLeft ?? 0) * u * u;
+        const y = s.startY + s.vy * ease + 26 * u * u;
+        // Grow from 8 px -> 13 px quickly, stay clear before fading at end
+        const rBase = s.radius ?? 13;
+        const r = 8 + (rBase - 8) * Math.min(1, s.ageSec / 0.14);
+        const op = u < 0.62 ? 1 : Math.max(0, 1 - (u - 0.62) / 0.38);
+        return (
+          <g key={s.key} opacity={op}>
+            <circle cx={x} cy={y} r={r * 2.35} fill="url(#hb-fly-halo)" />
+            <circle cx={x} cy={y} r={r} fill={PALETTE.coralBody} />
+            <circle cx={x - r * 0.18} cy={y - r * 0.2} r={r * 0.45} fill={PALETTE.coralCore} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+/** Clean leader-lined label placed strictly on quiet paint, NO box or background card. */
+export const CleanLabel: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  color?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  align?: "left" | "center" | "right";
+  /** Optional max width for wrapping to 2 clean lines. */
+  maxWidth?: number;
+  /** Optional thin leader line pointing from label anchor to object target. */
+  leader?: { fromX: number; fromY: number; toX: number; toY: number };
+  /** Declared fixed-number reason when the text contains any digit (for counts.mjs). */
+  fixedNumber?: string;
+  /** Optional gold underline highlight (for winning choice in s07). */
+  underlineColor?: string;
+  /** Optional subtle halo shadow behind text for crisp legibility on mid-tone sky. */
+  softShadow?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  color = PALETTE.inkDark,
+  fontSize = LABEL_PX,
+  fontWeight = 600,
+  align = "left",
+  maxWidth,
+  leader,
+  fixedNumber,
+  underlineColor,
+  softShadow = false,
+}) => {
+  if (opacity <= 0.005) return null;
+  const transformX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const isDarkInk = color === PALETTE.inkDark;
+  const shadow = softShadow
+    ? isDarkInk
+      ? "0 1px 6px rgba(255, 244, 224, 0.72)"
+      : "0 2px 8px rgba(34, 12, 18, 0.72)"
+    : "none";
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: FRAME_W,
+        height: FRAME_H,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {leader ? (
+        <svg
+          width={FRAME_W}
+          height={FRAME_H}
+          viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+          style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+        >
+          <line
+            x1={leader.fromX}
+            y1={leader.fromY}
+            x2={leader.toX}
+            y2={leader.toY}
+            stroke={color}
+            strokeWidth={2.6}
+            strokeLinecap="round"
+            opacity={0.78}
+          />
+          <circle cx={leader.toX} cy={leader.toY} r={5.5} fill={color} opacity={0.92} />
+        </svg>
+      ) : null}
+      <div
+        {...(fixedNumber ? { "data-fixed-number": fixedNumber } : {})}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translateX(${transformX})`,
+          maxWidth,
+          fontFamily: FONT_FAMILY,
+          fontSize,
+          fontWeight,
+          lineHeight: 1.12,
+          color,
+          textAlign: align,
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+          textShadow: shadow,
+          paddingBottom: underlineColor ? 6 : 0,
+          borderBottom: underlineColor ? `5px solid ${underlineColor}` : "none",
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Live site counter element for counts.mjs.
+ * Renders ONLY the integer inside `data-counter="sites" data-total="100"`.
+ */
+export const SiteCounter: React.FC<{
+  count: number;
+  x: number;
+  y: number;
+  opacity?: number;
+  color?: string;
+  fontSize?: number;
+}> = ({ count, x, y, opacity = 1, color = PALETTE.inkIvory, fontSize = 62 }) => {
+  if (opacity <= 0.005) return null;
+  const shown = Math.max(0, Math.min(100, Math.round(count)));
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translateX(-50%)",
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Tiny coral oxygen dot icon beside the live number (no extra words!) */}
+      <svg width={26} height={26} viewBox="0 0 26 26" style={{ flexShrink: 0 }}>
+        <circle cx={13} cy={13} r={12} fill={PALETTE.coralHalo} opacity={0.35} />
+        <circle cx={13} cy={13} r={8.5} fill={PALETTE.coralBody} />
+        <circle cx={11} cy={10.5} r={3.5} fill={PALETTE.coralCore} />
+      </svg>
+      <div
+        data-counter="sites"
+        data-total="100"
+        style={{
+          fontFamily: FONT_FAMILY,
+          fontSize,
+          fontWeight: 700,
+          lineHeight: 1,
+          color,
+          fontVariantNumeric: "tabular-nums",
+          textShadow:
+            color === PALETTE.inkDark
+              ? "0 1px 6px rgba(255, 244, 224, 0.7)"
+              : "0 2px 10px rgba(34, 12, 18, 0.75)",
+        }}
+      >
+        {shown}
+      </div>
+    </div>
+  );
+};
+
+// ===== curve.ts =====
+import type React from "react";
+
+// True-to-scale Severinghaus (1979) Table 1 geometry, director-corrected coordinates,
+// vessel centerline, tetramer pocket coordinates, deterministic seat ordering & PRNG.
+
+export const FRAME_W = 1920;
+export const FRAME_H = 1080;
+
+// Director's Correction #1 (22 Dec): room for the 330 px cell on the plateau.
+export const X0 = 200; // PO2 = 0 mmHg (muscle, left)
+export const X1 = 1640; // PO2 = 100 mmHg (lungs, right)
+export const PX_PER_MMHG = (X1 - X0) / 100; // 14.4 px/mmHg
+export const STICK_20_PX = 20 * PX_PER_MMHG; // 288 px exact
+
+export const Y0 = 860; // 0% saturation (ground baseline)
+export const Y1 = 430; // 100% saturation (plateau height)
+export const PX_PER_PCT = (Y0 - Y1) / 100; // 4.3 px/%
+
+export const xOf = (po2: number): number => X0 + po2 * PX_PER_MMHG;
+export const yOf = (sat: number): number => Y0 - sat * PX_PER_PCT;
+
+// Color rule (one color, one meaning, whole film)
+export const PALETTE = {
+  coralHalo: "#ff7352",
+  coralBody: "#ff9c78",
+  coralCore: "#fff0df",
+  emptyRing: "#f6dcc8", // Director's Correction #2: pale cream at 85% so seen on red & plum
+  emptyRingDark: "#361c26",
+  clayBracket: "#b97c6b", // 95 -> 75 mmHg (2 sites)
+  goldBracket: "#e5a93c", // 50 -> 30 mmHg (27 sites)
+  woodCedar: "#a76e41",
+  woodDark: "#6a4122",
+  woodLight: "#c88d59",
+  brass: "#c99c4e",
+  brassDark: "#7d5b24",
+  stoneTop: "#8f6d6c",
+  stoneMid: "#694c4e",
+  stoneDark: "#453033",
+  inkDark: "#3b2320", // parchment & light right sky
+  inkIvory: "#fff3e2", // dark left sky
+  ridgeInk: "#5e2b27",
+  mistDeep: "#4b2631",
+  mistMid: "#6b3842",
+  mistSoft: "#8e565a",
+};
+
+// Typography (phone readable)
+export const FONT_FAMILY = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const LABEL_PX = 46;
+export const SOURCE_PX = 38;
+
+// Exact Severinghaus (1979) Table 1 data points (37°C, pH 7.4, PCO2 ~40 mmHg)
+const TABLE_PTS: ReadonlyArray<[number, number]> = [
+  [0, 0.0],
+  [10, 9.58],
+  [26, 48.27],
+  [26.67, 50.0],
+  [28, 53.16],
+  [30, 57.54],
+  [40, 74.69],
+  [50, 85.08],
+  [58, 89.95],
+  [60, 90.85],
+  [70, 94.06],
+  [75, 95.1],
+  [90, 96.88],
+  [95, 97.25],
+  [100, 97.52], // smooth Severinghaus continuation past last cell stop (95)
+];
+
+// Fritsch-Carlson monotone cubic Hermite spline
+function buildMonotoneSpline(pts: ReadonlyArray<[number, number]>) {
+  const n = pts.length;
+  const dx: number[] = [];
+  const dy: number[] = [];
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    dx.push(pts[i + 1][0] - pts[i][0]);
+    dy.push(pts[i + 1][1] - pts[i][1]);
+    m.push(dy[i] / dx[i]);
+  }
+  const t: number[] = new Array(n).fill(0);
+  t[0] = m[0];
+  t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (m[i - 1] * m[i] <= 0) {
+      t[i] = 0;
+    } else {
+      t[i] = (m[i - 1] + m[i]) / 2;
+    }
+  }
+  for (let i = 0; i < n - 1; i++) {
+    if (Math.abs(m[i]) < 1e-12) {
+      t[i] = 0;
+      t[i + 1] = 0;
+    } else {
+      const a = t[i] / m[i];
+      const b = t[i + 1] / m[i];
+      const s = a * a + b * b;
+      if (s > 9) {
+        const tau = 3 / Math.sqrt(s);
+        t[i] = tau * a * m[i];
+        t[i + 1] = tau * b * m[i];
+      }
+    }
+  }
+  return (x: number): number => {
+    if (x <= pts[0][0]) return pts[0][1];
+    if (x >= pts[n - 1][0]) return pts[n - 1][1];
+    let lo = 0;
+    let hi = n - 2;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (pts[mid][0] <= x && x <= pts[mid + 1][0]) {
+        lo = mid;
+        break;
+      }
+      if (pts[mid][0] < x) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    const i = lo;
+    const h = dx[i];
+    const u = (x - pts[i][0]) / h;
+    const u2 = u * u;
+    const u3 = u2 * u;
+    const h00 = 2 * u3 - 3 * u2 + 1;
+    const h10 = u3 - 2 * u2 + u;
+    const h01 = -2 * u3 + 3 * u2;
+    const h11 = u3 - u2;
+    return h00 * pts[i][1] + h10 * h * t[i] + h01 * pts[i + 1][1] + h11 * h * t[i + 1];
+  };
+}
+
+export const satAt = buildMonotoneSpline(TABLE_PTS);
+
+// Qualitative right-shifted curve for s09 (smooth multiplicative PO2 scaling, no invented numbers displayed)
+export const SHIFT_FACTOR_MAX = 1.32; // shifts P50 from 26.67 -> ~35.2 visually
+export function satAtShifted(po2: number, shiftMix: number): number {
+  const factor = 1 + (SHIFT_FACTOR_MAX - 1) * Math.max(0, Math.min(1, shiftMix));
+  return satAt(po2 / factor);
+}
+
+// Module-load assertions per STAGING.md
+if (Math.round(satAt(95)) !== 97) throw new Error(`satAt(95) expected ~97, got ${satAt(95)}`);
+if (Math.round(satAt(75)) !== 95) throw new Error(`satAt(75) expected ~95, got ${satAt(75)}`);
+if (Math.round(satAt(50)) !== 85) throw new Error(`satAt(50) expected ~85, got ${satAt(50)}`);
+if (Math.round(satAt(30)) !== 58) throw new Error(`satAt(30) expected ~58, got ${satAt(30)}`);
+if (Math.abs(satAt(26.67) - 50) >= 0.05) throw new Error(`satAt(26.67) expected 50, got ${satAt(26.67)}`);
+for (let p = 0; p < 100; p += 0.5) {
+  if (satAt(p + 0.5) < satAt(p)) {
+    throw new Error(`satAt not strictly increasing between ${p} and ${p + 0.5}`);
+  }
+}
+
+export const P50_MMHG = 26.67;
+export const KEY_PO2 = {
+  p95: 95,
+  p75: 75,
+  p50: 50,
+  p40: 40,
+  p30: 30,
+  p50Ref: 26.67,
+};
+
+// Build SVG path string for the curve contour from po2Start to po2End
+export function buildCurvePath(
+  po2Start = 0,
+  po2End = 100,
+  step = 1,
+  shiftMix = 0
+): string {
+  const parts: string[] = [];
+  for (let p = po2Start; p < po2End; p += step) {
+    const s = shiftMix > 0 ? satAtShifted(p, shiftMix) : satAt(p);
+    parts.push(`${p === po2Start ? "M" : "L"}${xOf(p).toFixed(1)},${yOf(s).toFixed(1)}`);
+  }
+  const sEnd = shiftMix > 0 ? satAtShifted(po2End, shiftMix) : satAt(po2End);
+  parts.push(`L${xOf(po2End).toFixed(1)},${yOf(sEnd).toFixed(1)}`);
+  return parts.join(" ");
+}
+
+export function buildHillFillPath(
+  po2Start = 0,
+  po2End = 100,
+  step = 1,
+  shiftMix = 0
+): string {
+  const contour = buildCurvePath(po2Start, po2End, step, shiftMix);
+  return `${contour} L${xOf(po2End).toFixed(1)},${Y0} L${xOf(po2Start).toFixed(1)},${Y0} Z`;
+}
+
+// Compute hill band offset path (for layered painterly soil bands)
+export function buildHillBandPath(
+  po2Start: number,
+  po2End: number,
+  depthTopFrac: number,
+  depthBotFrac: number,
+  shiftMix = 0,
+  wobbleAmp = 0,
+  seed = 0
+): string {
+  const top: string[] = [];
+  const bot: string[] = [];
+  for (let p = po2Start; p <= po2End; p += 2) {
+    const s = shiftMix > 0 ? satAtShifted(p, shiftMix) : satAt(p);
+    const yTopCurve = yOf(s);
+    const h = Math.max(0, Y0 - yTopCurve);
+    const wob = wobbleAmp * Math.sin(p * 0.14 + seed) + wobbleAmp * 0.45 * Math.cos(p * 0.31 + seed * 1.7);
+    const yt = Math.min(Y0, Math.max(yTopCurve, yTopCurve + h * depthTopFrac + wob));
+    const yb = Math.min(Y0, Math.max(yt, yTopCurve + h * depthBotFrac + wob * 0.6));
+    top.push(`${p === po2Start ? "M" : "L"}${xOf(p).toFixed(1)},${yt.toFixed(1)}`);
+    bot.push(`L${xOf(p).toFixed(1)},${yb.toFixed(1)}`);
+  }
+  return `${top.join(" ")} ${bot.reverse().join(" ")} Z`;
+}
+
+// Registered PNG dimensions & measured alpha bboxes (1312 x 1199)
+export const RBC_IMG_W = 1312;
+export const RBC_IMG_H = 1199;
+export const RBC_BBOX = { minX: 156, minY: 115, maxX: 1140, maxY: 1076, cx: 648, cy: 595.5, w: 984, h: 961 };
+
+// Hero RBC on hill: Director's Correction #2 -> 330 px across, lowest point on ridge
+export const HERO_DISC_W = 330;
+export const HERO_SCALE = HERO_DISC_W / RBC_BBOX.w; // 0.335366
+export const HERO_IMG_W = RBC_IMG_W * HERO_SCALE; // 440.0 px
+export const HERO_IMG_H = RBC_IMG_H * HERO_SCALE; // 402.1 px
+export const HERO_DISC_H = RBC_BBOX.h * HERO_SCALE; // 322.3 px
+export const HERO_DISC_CX_OFFSET = (RBC_BBOX.cx - RBC_IMG_W / 2) * HERO_SCALE; // ~-2.7 px
+export const HERO_DISC_CY_FROM_BOTTOM = (RBC_BBOX.maxY - RBC_BBOX.cy) * HERO_SCALE; // ~161.1 px
+
+// Tetramer PNGs (Director's Correction #4: 850 px wide, same spot, 1-frame swap)
+export const TET_IMG_W = 1312;
+export const TET_IMG_H = 1199;
+export const TET_DRAW_W = 850;
+export const TET_SCALE = TET_DRAW_W / TET_IMG_W;
+export const TET_DRAW_H = TET_IMG_H * TET_SCALE;
+export const TET_CENTER_X = 960;
+export const TET_CENTER_Y = 515;
+export const TET_LEFT = TET_CENTER_X - TET_DRAW_W / 2;
+export const TET_TOP = TET_CENTER_Y - TET_DRAW_H / 2;
+
+export const TET_POCKETS_EMPTY = [
+  { name: "top", x: TET_LEFT + 656 * TET_SCALE, y: TET_TOP + 301 * TET_SCALE },
+  { name: "left", x: TET_LEFT + 325 * TET_SCALE, y: TET_TOP + 595 * TET_SCALE },
+  { name: "right", x: TET_LEFT + 984 * TET_SCALE, y: TET_TOP + 595 * TET_SCALE },
+  { name: "bottom", x: TET_LEFT + 648 * TET_SCALE, y: TET_TOP + 915 * TET_SCALE },
+] as const;
+
+export const TET_POCKETS_BOUND = [
+  { name: "top", x: TET_LEFT + 665 * TET_SCALE, y: TET_TOP + 325 * TET_SCALE },
+  { name: "left", x: TET_LEFT + 363 * TET_SCALE, y: TET_TOP + 611 * TET_SCALE },
+  { name: "right", x: TET_LEFT + 960 * TET_SCALE, y: TET_TOP + 613 * TET_SCALE },
+  { name: "bottom", x: TET_LEFT + 665 * TET_SCALE, y: TET_TOP + 906 * TET_SCALE },
+] as const;
+
+// Wide lungs-to-muscle plate (2822 x 1080) & vessel centerline (Director's Correction #3)
+export const BG_VESSEL_W = 2822;
+export const BG_VESSEL_H = 1080;
+const VESSEL_PTS: ReadonlyArray<[number, number]> = [
+  [459, 529],
+  [705, 452],
+  [1058, 399],
+  [1411, 388],
+  [1764, 423],
+  [2116, 529],
+];
+const vesselYSpline = buildMonotoneSpline(VESSEL_PTS);
+export function vesselYAt(picX: number): number {
+  return vesselYSpline(picX);
+}
+export function vesselSlopeDegAt(picX: number): number {
+  const dx = 10;
+  const dy = vesselYAt(picX + dx) - vesselYAt(picX - dx);
+  return (Math.atan2(dy, 2 * dx) * 180) / Math.PI;
+}
+
+// Deterministic seeded PRNG
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// 100-seat matrix inside the 330 px cell disc:
+// 25 groups of 4 in a round 5x5 field filling the cell face (coords relative to disc center).
+export interface SeatDef {
+  id: number;
+  group: number;
+  row: number;
+  col: number;
+  inGroup: number;
+  dx: number;
+  dy: number;
+  angle: number;
+  speedMul: number;
+}
+
+function buildSeats(): SeatDef[] {
+  const seats: SeatDef[] = [];
+  const rowYs = [-96, -48, 0, 48, 96];
+  const rowXScale = [0.82, 0.98, 1.0, 0.98, 0.82];
+  const baseXs = [-102, -51, 0, 51, 102];
+  const d = 12.2; // diamond half-span -> clean breathing room between filled glows and empty cream rings
+  const offsets: ReadonlyArray<[number, number]> = [
+    [0, -d],
+    [d, 0],
+    [0, d],
+    [-d, 0],
+  ];
+  const rng = mulberry32(197901);
+  let id = 0;
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 5; c++) {
+      const gx = baseXs[c] * rowXScale[r];
+      const gy = rowYs[r];
+      const group = r * 5 + c;
+      for (let k = 0; k < 4; k++) {
+        const dx = gx + offsets[k][0];
+        const dy = gy + offsets[k][1];
+        const baseAngle = Math.atan2(dy - 20, dx - 30);
+        seats.push({
+          id,
+          group,
+          row: r,
+          col: c,
+          inGroup: k,
+          dx,
+          dy,
+          angle: baseAngle + (rng() - 0.5) * 0.5,
+          speedMul: 0.78 + rng() * 0.45,
+        });
+        id++;
+      }
+    }
+  }
+  return seats;
+}
+
+export const SEATS: ReadonlyArray<SeatDef> = buildSeats();
+if (SEATS.length !== 100) throw new Error(`Expected 100 seats, got ${SEATS.length}`);
+
+// Deterministic departure order so the 3 always-empty seats at 95 mmHg sit cleanly on outer groups,
+// the 2 that leave from 95 -> 75 are easy to spot near the upper-left face,
+// the 10 that leave 75 -> 50 spread naturally across the face,
+// and the 27 that burst in s07b fan across the whole face!
+export const SEAT_ORDER: ReadonlyArray<number> = (() => {
+  const rng = mulberry32(20261222);
+  // First 3 = always empty at 95 mmHg (well-separated seats)
+  const pinnedEmpty3 = [0, 19, 92];
+  // Next 2 = leave on 95 -> 75 (visible front-left upper seats)
+  const pinnedDrop2 = [25, 42];
+  const rest: number[] = [];
+  for (let i = 0; i < 100; i++) {
+    if (!pinnedEmpty3.includes(i) && !pinnedDrop2.includes(i)) rest.push(i);
+  }
+  // Fisher-Yates shuffle
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  // Indices [0..2]: empty at 97 filled
+  // Indices [3..4]: leave 97 -> 95
+  // Indices [5..14]: leave 95 -> 85
+  // Indices [15..41]: leave 85 -> 58 (27 sites!)
+  // Indices [42..99]: remain filled (58 sites!)
+  return [...pinnedEmpty3, ...pinnedDrop2, ...rest];
+})();
+
+export function getFilledSeatSet(filledCount: number): Set<number> {
+  const clamped = Math.max(0, Math.min(100, Math.round(filledCount)));
+  const emptyCount = 100 - clamped;
+  const set = new Set<number>();
+  for (let i = emptyCount; i < 100; i++) {
+    set.add(SEAT_ORDER[i]);
+  }
+  return set;
+}
+
+export function seatIdxOf(seatId: number): number {
+  return SEAT_ORDER.indexOf(seatId);
+}
+
+// Compute oxygenation blend (0 = full arterial vermilion, 1 = deep alive venous plum)
+export function deoxBlendAtSat(sat: number): number {
+  // Subtle alive change: 97% -> 0.0, 85% -> 0.25, 58% -> 0.88, 30% -> 1.0
+  const t = (97 - sat) / (97 - 54);
+  return Math.max(0, Math.min(1, t));
+}
+
+// Rounded seat count from curve PO2 (clamped cleanly to table values at stops)
+export function filledCountAtPo2(po2: number): number {
+  if (Math.abs(po2 - 95) < 0.05) return 97;
+  if (Math.abs(po2 - 75) < 0.05) return 95;
+  if (Math.abs(po2 - 50) < 0.05) return 85;
+  if (Math.abs(po2 - 30) < 0.05) return 58;
+  return Math.max(0, Math.min(100, Math.round(satAt(po2))));
+}
+
+// Linear/cubic helper for camera transforms (clamped so background edges never expose gaps)
+export function cameraStyle(
+  cx: number,
+  cy: number,
+  scale: number
+): React.CSSProperties {
+  const s = Math.max(1, scale);
+  const rawTx = FRAME_W / 2 - cx * s;
+  const rawTy = FRAME_H / 2 - cy * s;
+  const minTx = FRAME_W - FRAME_W * s;
+  const minTy = FRAME_H - FRAME_H * s;
+  const tx = Math.max(minTx, Math.min(0, rawTx));
+  const ty = Math.max(minTy, Math.min(0, rawTy));
+  return {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: FRAME_W,
+    height: FRAME_H,
+    transformOrigin: "0 0",
+    transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${s.toFixed(4)})`,
+    willChange: "transform",
+  };
+}
+
+// ===== scenesA.tsx =====
+import React, { useMemo } from "react";
+import { BrandTitle, easeInOutCubic, easeOutCubic, fadeIn, fadeOut, fadeWindow, Img, lerp, progress, useScene } from "../../engine/src";
+import {
+  CleanLabel,
+  CurveStageBg,
+  DuskMistVeil,
+  FlyingSparks,
+  HeroRedCell,
+  heroCellCenterForRidge,
+  HillLayer,
+  P50Stone,
+  PressurePin,
+  RulerStick,
+  SiteCounter,
+  type SparkSpec,
+  StepBracket,
+} from "./components";
+import {
+  BG_VESSEL_H,
+  BG_VESSEL_W,
+  cameraStyle,
+  deoxBlendAtSat,
+  FRAME_H,
+  FRAME_W,
+  KEY_PO2,
+  LABEL_PX,
+  mulberry32,
+  PALETTE,
+  satAt,
+  SEAT_ORDER,
+  SEATS,
+  TET_DRAW_H,
+  TET_DRAW_W,
+  TET_LEFT,
+  TET_POCKETS_BOUND,
+  TET_POCKETS_EMPTY,
+  TET_TOP,
+  vesselSlopeDegAt,
+  vesselYAt,
+  xOf,
+  yOf,
+} from "./curve";
+
+// =========================================================================
+// s01 — Opening & question: the lung end of the plate alone, then a clear cut to the muscle end alone.
+// (No vessel runs from lung to muscle: the heart lies between them, so the two are never seen joined.)
+// =========================================================================
+export const s01: React.FC = () => {
+  const { frame, fps, durationSec, at, mediaSrc } = useScene();
+  const sec = frame / fps;
+  const bgSrc = mediaSrc("bg-lungs-to-muscle.jpg");
+  const oxSrc = mediaSrc("rbc-ox.png");
+  const deoxSrc = mediaSrc("rbc-deox.png");
+
+  const tCarry = at("carrying oxygen") / fps;
+  const tLungs = at("from the lungs") / fps;
+  const tMuscles = at("to the muscles") / fps;
+  const tHold = at("hold on to oxygen") / fps;
+  const tLetGo = at("let it go") / fps;
+
+  // The followed cell goes right to left along the vessel's middle line: a stretch of it in the lung, a stretch of it in the muscle.
+  const tCut = at("and then let") / fps;
+  const inLung = sec < tCut;
+  const cellPicX = inLung
+    ? lerp(2235, 1965, easeInOutCubic(progress(sec, Math.max(0.4, tCarry - 0.8), tCut - tCarry + 0.6)))
+    : lerp(1270, 640, easeOutCubic(progress(sec, tCut - 0.25, durationSec - tCut)));
+  const cellPicY = vesselYAt(cellPicX);
+  const slopeDeg = vesselSlopeDegAt(cellPicX);
+
+  // Two views of the plate, each with only one end of it in the frame: [scale, left, top]
+  const view = inLung ? [1.83, -1772 * 1.83, -215 * 1.83] : [1.25, -60 - 40 * progress(sec, tCut, durationSec - tCut), -110];
+
+  // One gentle breath at the lungs around tLungs
+  const breathU = progress(sec, tLungs - 0.4, 2.2);
+  const lungBreath = breathU > 0 && breathU < 1 ? 1 + 0.045 * Math.sin(Math.PI * breathU) : 1;
+
+  // One subtle muscle contraction around tMuscles / tLetGo
+  const contractU = progress(sec, tLetGo - 0.7, 2.0);
+  const muscleFlex = contractU > 0 && contractU < 1 ? Math.sin(Math.PI * contractU) : 0;
+
+  // Lights unloading into the muscle on "let it go" -> cell turns red to plum ONLY as lights leave
+  const unloadU = progress(sec, tLetGo - 0.1, Math.max(1.2, durationSec - tLetGo + 0.1));
+  const lightsTotal = 14;
+  // Keep about two thirds (9-10 of 14 -> 5 leave)
+  const lightsLeavingCount = 5;
+  const deoxBlend = easeInOutCubic(unloadU) * 0.86;
+
+  // 14 larger light positions around the 150 px cell face (no counter in s01!)
+  const cellLights = useMemo(() => {
+    const arr: { dx: number; dy: number; leaves: boolean; enterSec: number; outAngle: number; outDist: number }[] = [];
+    const rng = mulberry32(10101);
+    // Outer ring (10) + inner cluster (4)
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + 0.2;
+      arr.push({
+        dx: Math.cos(a) * 38,
+        dy: Math.sin(a) * 36,
+        leaves: i === 2 || i === 4 || i === 5 || i === 7 || i === 9,
+        enterSec: 0.4 + rng() * 1.4,
+        outAngle: Math.PI + (rng() - 0.5) * 1.5, // drift leftward/outward into muscle
+        outDist: 165 + rng() * 115,
+      });
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.6;
+      arr.push({
+        dx: Math.cos(a) * 16,
+        dy: Math.sin(a) * 15,
+        leaves: false,
+        enterSec: 0.5 + rng() * 1.0,
+        outAngle: Math.PI + (rng() - 0.5) * 1.1,
+        outDist: 140,
+      });
+    }
+    return arr;
+  }, []);
+
+  // Incoming coral lights from the thin red lung vessels into the vessel around the cell
+  const incomingLights = useMemo(() => {
+    const rng = mulberry32(20202);
+    return Array.from({ length: 8 }, (_, i) => ({
+      sx: 2290 + rng() * 340,
+      sy: 230 + rng() * 540,
+      startSec: 1.0 + i * 0.28,
+      dur: 1.15 + rng() * 0.4,
+    }));
+  }, []);
+
+  // Companion smaller plain cells before and behind hero cell
+  const companions = [
+    { offset: -290, size: 108, yOff: 18, op: 0.72 },
+    { offset: -165, size: 96, yOff: -22, op: 0.66 },
+    { offset: 185, size: 104, yOff: 22, op: 0.68 },
+    { offset: 320, size: 92, yOff: -14, op: 0.6 },
+  ];
+
+  // Subtle camera breath hold cue on "hold on to oxygen"
+  const holdZoom = 1 + 0.045 * Math.sin(Math.PI * progress(sec, tHold - 0.3, 1.8));
+  const cellW = 150;
+  const imgScale = cellW / 984;
+  const imgW = 1312 * imgScale;
+  const imgH = 1199 * imgScale;
+
+  // Compute departing sparks count smoothly
+  let releasedSoFar = 0;
+  cellLights.forEach((l) => {
+    if (l.leaves) {
+      releasedSoFar += 1;
+    }
+  });
+  void releasedSoFar;
+  void lightsTotal;
+  void lightsLeavingCount;
+
+  const leaveSchedule = cellLights
+    .map((l, idx) => ({ l, idx }))
+    .filter((x) => x.l.leaves)
+    .map((x, order) => ({
+      ...x,
+      leaveSec: tLetGo + order * 0.22,
+    }));
+
+  const leaveMap = new Map(leaveSchedule.map((s) => [s.idx, s.leaveSec]));
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, backgroundColor: "#3a1a22", overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: FRAME_W,
+          height: FRAME_H,
+          transformOrigin: `${FRAME_W / 2}px ${FRAME_H / 2}px`,
+          transform: `scale(${holdZoom.toFixed(4)})`,
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: view[1],
+            top: view[2],
+            transformOrigin: "0 0",
+            transform: `scale(${view[0]})`,
+            width: BG_VESSEL_W,
+            height: BG_VESSEL_H,
+          }}
+        >
+          {/* Wide lungs-to-muscle plate */}
+          {bgSrc ? (
+            <Img
+              src={bgSrc}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: BG_VESSEL_W,
+                height: BG_VESSEL_H,
+                display: "block",
+              }}
+            />
+          ) : null}
+
+          {/* Subtle lung breath warm bloom over alveolar sacs on right */}
+          {lungBreath > 1.001 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 1700,
+                top: 0,
+                width: 1122,
+                height: 1080,
+                background:
+                  "radial-gradient(ellipse 68% 72% at 62% 48%, rgba(255, 248, 224, 0.32), transparent 72%)",
+                opacity: (lungBreath - 1) / 0.045,
+                transformOrigin: "62% 48%",
+                transform: `scale(${lungBreath.toFixed(4)})`,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+
+          {/* Subtle muscle dusk contraction pulse on left */}
+          {muscleFlex > 0.01 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 980,
+                height: 1080,
+                background:
+                  "radial-gradient(ellipse 80% 78% at 32% 52%, rgba(160, 40, 48, 0.28), transparent 76%)",
+                opacity: muscleFlex,
+                transformOrigin: "0% 52%",
+                transform: `scaleX(${(1 - muscleFlex * 0.025).toFixed(4)})`,
+                pointerEvents: "none",
+              }}
+            />
+          ) : null}
+
+          {/* Companion smaller plain red cells moving along the vessel */}
+          {companions.map((comp, i) => {
+            const cx = cellPicX + comp.offset;
+            if (cx < 320 || cx > 2780 || (!inLung && cx > 1700)) return null;
+            const cy = vesselYAt(cx) + comp.yOff;
+            const cs = comp.size / 984;
+            const cw = 1312 * cs;
+            const ch = 1199 * cs;
+            const cBlend = clamp01((1050 - cx) / 560) * 0.72;
+            return (
+              <div
+                key={i}
+                style={{
+                  position: "absolute",
+                  left: cx - cw / 2,
+                  top: cy - ch / 2,
+                  width: cw,
+                  height: ch,
+                  opacity: comp.op * (inLung ? clamp01((2300 - cx) / 90) : 1),   // the painted branches are narrower than a cell: it shows once it is in the wide vessel
+                  transform: `rotate(${(vesselSlopeDegAt(cx) * 0.35).toFixed(1)}deg)`,
+                }}
+              >
+                {oxSrc ? <Img src={oxSrc} style={{ position: "absolute", inset: 0, width: cw, height: ch }} /> : null}
+                {deoxSrc && cBlend > 0.01 ? (
+                  <Img src={deoxSrc} style={{ position: "absolute", inset: 0, width: cw, height: ch, opacity: cBlend }} />
+                ) : null}
+              </div>
+            );
+          })}
+
+          {/* Followed hero red cell (150 px wide) */}
+          <div
+            style={{
+              position: "absolute",
+              left: cellPicX - imgW / 2,
+              top: cellPicY - imgH / 2,
+              width: imgW,
+              height: imgH,
+              transform: `rotate(${(slopeDeg * 0.3).toFixed(1)}deg)`,
+            }}
+          >
+            {oxSrc ? <Img src={oxSrc} style={{ position: "absolute", inset: 0, width: imgW, height: imgH }} /> : null}
+            {deoxSrc && deoxBlend > 0.01 ? (
+              <Img src={deoxSrc} style={{ position: "absolute", inset: 0, width: imgW, height: imgH, opacity: deoxBlend }} />
+            ) : null}
+          </div>
+
+          {/* Lights overlay in picture coords */}
+          <svg
+            width={BG_VESSEL_W}
+            height={BG_VESSEL_H}
+            viewBox={`0 0 ${BG_VESSEL_W} ${BG_VESSEL_H}`}
+            style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <radialGradient id="s01-o2-halo" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor={PALETTE.coralHalo} stopOpacity="0.92" />
+                <stop offset="50%" stopColor={PALETTE.coralHalo} stopOpacity="0.35" />
+                <stop offset="100%" stopColor={PALETTE.coralHalo} stopOpacity="0" />
+              </radialGradient>
+            </defs>
+
+            {/* Incoming lights from the right lung capillary vessels into the cell */}
+            {incomingLights.map((il, i) => {
+              const u = (sec - il.startSec) / il.dur;
+              if (u < 0 || u > 1) return null;
+              const e = easeInOutCubic(u);
+              const x = lerp(il.sx, cellPicX + (i % 3 - 1) * 20, e);
+              const y = lerp(il.sy, cellPicY + ((i % 2) * 2 - 1) * 16, e);
+              const op = Math.sin(u * Math.PI);
+              return (
+                <g key={`in-${i}`} opacity={op}>
+                  <circle cx={x} cy={y} r={22} fill="url(#s01-o2-halo)" />
+                  <circle cx={x} cy={y} r={9.5} fill={PALETTE.coralBody} />
+                  <circle cx={x - 2} cy={y - 2} r={4} fill={PALETTE.coralCore} />
+                </g>
+              );
+            })}
+
+            {/* The hero cell's 14 larger lights (no counter here!) */}
+            {cellLights.map((l, i) => {
+              const leaveSec = leaveMap.get(i);
+              const baseAlpha = fadeIn(frame, Math.round(l.enterSec * fps * 0.4), 10);
+              if (leaveSec !== undefined && sec >= leaveSec) {
+                const age = sec - leaveSec;
+                const u = clamp01(age / 1.45);
+                const e = 1 - Math.pow(1 - u, 2.1);
+                // Fly out through the vessel wall into the muscle fibers!
+                const x = cellPicX + l.dx + Math.cos(l.outAngle) * l.outDist * e;
+                const y = cellPicY + l.dy + Math.sin(l.outAngle) * l.outDist * e * 1.15;
+                const r = lerp(9, 13.5, clamp01(age / 0.16));
+                const op = u < 0.68 ? 1 : 1 - (u - 0.68) / 0.32;
+                return (
+                  <g key={`cl-${i}`} opacity={op}>
+                    <circle cx={x} cy={y} r={r * 2.4} fill="url(#s01-o2-halo)" />
+                    <circle cx={x} cy={y} r={r} fill={PALETTE.coralBody} />
+                    <circle cx={x - 2} cy={y - 2} r={r * 0.42} fill={PALETTE.coralCore} />
+                  </g>
+                );
+              }
+              const x = cellPicX + l.dx;
+              const y = cellPicY + l.dy;
+              return (
+                <g key={`cl-${i}`} opacity={baseAlpha}>
+                  <circle cx={x} cy={y} r={16} fill="url(#s01-o2-halo)" />
+                  <circle cx={x} cy={y} r={8.5} fill={PALETTE.coralBody} />
+                  <circle cx={x - 1.8} cy={y - 1.8} r={3.6} fill={PALETTE.coralCore} />
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+// =========================================================================
+// title_card — shared engine BrandTitle (2.4 s silent)
+// =========================================================================
+export const title_card: React.FC = () => <BrandTitle />;
+
+// =========================================================================
+// s02 — Drawing the hill & introducing saturation + 100 sites
+// =========================================================================
+export const s02: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const sec = frame / fps;
+
+  const tStart = at("Start with the oxygen pressure") / fps;
+  const tCurve = at("oxygen dissociation curve") / fps;
+  const tBalance = at("getting on") / fps;
+  const tBalEnd = at("in balance") / fps;
+  const tSat = at("saturation") / fps;
+  const tHemo = at("hemoglobins") / fps;
+  const tPlaces = at("places for oxygen") / fps;
+
+  // Baseline draws left -> right
+  const baselineProg = easeOutCubic(progress(sec, tStart, 2.2));
+
+  // Hill draws smoothly LEFT (0) -> RIGHT (100) right under the hero cell's feet!
+  const drawProg = easeInOutCubic(progress(sec, tCurve, 4.2));
+  const drawToPo2 = drawProg * 95 + (sec >= tCurve + 4.2 ? easeOutCubic(progress(sec, tCurve + 4.2, 1.0)) * 5 : 0);
+
+  // Cell climbs up along the curve as it draws, landing at 95 mmHg
+  const cellPo2 = lerp(6, KEY_PO2.p95, easeInOutCubic(progress(sec, tCurve, 4.2)));
+  const ridgeX = xOf(cellPo2);
+  const ridgeY = yOf(satAt(cellPo2));
+
+  // Vertical left axis draws on "saturation"
+  const yAxisProg = easeOutCubic(progress(sec, tSat - 0.8, 1.1));
+
+  // Counter & filled seats climb cleanly 0 -> 97 linearly over 4.6 s (max jump ~4 per 5 frames!)
+  const fillProg = progress(sec, tCurve + 0.1, 4.6);
+  const filledCount = Math.round(fillProg * 97);
+
+  // Dynamic equilibrium streams during "oxygen getting on and oxygen getting off are in balance"
+  // Distinct non-looping arcs from right lung sky into the cell and left off the cell into open air;
+  // net seats stay EXACTLY 97 (balanced on & off!).
+  const discCy = ridgeY - 161.1;
+  const eqWindowStart = tBalance - 0.6;
+  const eqWindowEnd = tBalEnd + 0.9;
+  const eqArcs = useMemo(() => {
+    const rng = mulberry32(90210);
+    return Array.from({ length: 14 }, (_, i) => ({
+      idx: i,
+      startSec: eqWindowStart + i * ((eqWindowEnd - eqWindowStart - 0.9) / 13),
+      dur: 1.55 + rng() * 0.45,
+      inYOff: -175 + rng() * 230,
+      outYOff: -165 + rng() * 220,
+      arcLift: -45 - rng() * 95,
+      r: 12 + rng() * 4,
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Math.round(eqWindowStart * 10), Math.round(eqWindowEnd * 10)]);
+  const eqGlowOp = fadeWindow(frame, Math.round(eqWindowStart * fps), Math.round((eqWindowEnd + 0.5) * fps), 14, 14);
+
+  // Saturation vertical gauge column & horizontal ridge projection ribbon on "saturation"
+  const satGaugeProg = easeOutCubic(progress(sec, tBalEnd + 0.2, 2.2));
+  const satProjProg = easeOutCubic(progress(sec, tSat - 0.7, 1.8));
+  const satGuideFade = fadeWindow(
+    frame,
+    Math.round((tBalEnd + 0.1) * fps),
+    Math.round((tHemo - 0.2) * fps),
+    10,
+    14
+  );
+
+  // Camera push-in to ~1.48x on the hero cell for "25 hemoglobins, with four sites each"
+  const zoomIn = easeInOutCubic(progress(sec, tHemo - 0.6, 1.5));
+  const camScale = lerp(1.0, 1.48, zoomIn);
+  // Clamped target keeps top edge clean and cell framed on the right with quiet sky to its left
+  const camCx = lerp(FRAME_W / 2, 1280, zoomIn);
+  const camCy = lerp(FRAME_H / 2, 365, zoomIn);
+
+  // Cluster highlight wave sweeping across the 25 tetramers on "25 hemoglobins... hundred places"
+  const waveProg = sec >= tHemo - 0.1 && sec <= tPlaces + 1.4 ? ((sec - (tHemo - 0.1)) / 3.4) % 1.25 : -1;
+
+  // Text opacities (outside camera transform!)
+  const opPO2 = fadeWindow(frame, Math.round((tStart + 0.8) * fps), Math.round((tHemo - 0.6) * fps), 12, 12);
+  const opSat = fadeWindow(frame, Math.round((tSat - 0.2) * fps), Math.round((tHemo - 0.4) * fps), 12, 10);
+  const op25 = fadeIn(frame, Math.round((tHemo - 0.1) * fps), 12);
+  const opCond = fadeIn(frame, Math.round((tPlaces - 0.8) * fps), 12);
+  const opCounter = fadeIn(frame, Math.round((tCurve + 0.15) * fps), 8);
+
+  const satTopY = yOf(satAt(KEY_PO2.p95));
+  const gaugeH = (860 - satTopY) * satGaugeProg;
+  const projStartX = xOf(KEY_PO2.p95);
+  const projCurX = lerp(projStartX, 200, satProjProg);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, backgroundColor: "#3a1a22", overflow: "hidden" }}>
+      <div style={cameraStyle(camCx, camCy, camScale)}>
+        <CurveStageBg globalFrame={globalFrame} />
+        <HillLayer
+          drawToPo2={drawToPo2}
+          baselineProgress={baselineProg}
+          yAxisProgress={yAxisProg}
+          plateauGlow={zoomIn * 0.6 + eqGlowOp * 0.45}
+        />
+        {/* Visual saturation gauge & horizontal height projection during "How full it is has a name, saturation" */}
+        {satGuideFade > 0.01 ? (
+          <svg
+            data-background="true"
+            width={FRAME_W}
+            height={FRAME_H}
+            viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+            style={{ position: "absolute", left: 0, top: 0, opacity: satGuideFade, pointerEvents: "none" }}
+          >
+            <defs>
+              <linearGradient id="s02-sat-gauge" x1="0" y1={860} x2="0" y2={satTopY} gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor={PALETTE.coralHalo} stopOpacity="0.24" />
+                <stop offset="100%" stopColor={PALETTE.coralBody} stopOpacity="0.68" />
+              </linearGradient>
+              <linearGradient id="s02-sat-proj" x1={projStartX} y1="0" x2={200} y2="0" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor={PALETTE.inkIvory} stopOpacity="0.48" />
+                <stop offset="100%" stopColor={PALETTE.coralBody} stopOpacity="0.34" />
+              </linearGradient>
+            </defs>
+            {/* Horizontal projection ribbon sweeping left from cell ridge (97%) to y-axis */}
+            {satProjProg > 0.01 ? (
+              <>
+                <rect
+                  x={projCurX}
+                  y={satTopY - 12}
+                  width={Math.max(0, projStartX - projCurX)}
+                  height={24}
+                  rx={10}
+                  fill="url(#s02-sat-proj)"
+                />
+                <line
+                  x1={projStartX}
+                  y1={satTopY}
+                  x2={projCurX}
+                  y2={satTopY}
+                  stroke={PALETTE.inkIvory}
+                  strokeWidth={3.5}
+                  strokeDasharray="11 9"
+                />
+              </>
+            ) : null}
+            {/* Vertical filled saturation gauge band rising along the left y-axis (0% -> 97%) */}
+            {satGaugeProg > 0.01 ? (
+              <rect
+                x={200 - 38}
+                y={860 - gaugeH}
+                width={34}
+                height={gaugeH}
+                rx={6}
+                fill="url(#s02-sat-gauge)"
+              />
+            ) : null}
+          </svg>
+        ) : null}
+        <PressurePin po2={cellPo2} opacity={fadeIn(frame, Math.round(tCurve * fps), 10)} />
+        <HeroRedCell
+          ridgeX={ridgeX}
+          ridgeY={ridgeY}
+          filledCount={filledCount}
+          deoxBlend={deoxBlendAtSat(satAt(cellPo2))}
+          waveProgress={waveProg}
+          breathScale={1 + Math.sin(globalFrame * 0.04) * 0.008}
+        />
+        {/* Balanced incoming & outgoing oxygen exchange streams (net filled stays exactly 97) */}
+        <svg
+          data-background="true"
+          width={FRAME_W}
+          height={FRAME_H}
+          viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+          style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+        >
+          <defs>
+            <radialGradient id="s02-eq-halo" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor={PALETTE.coralHalo} stopOpacity="0.9" />
+              <stop offset="50%" stopColor={PALETTE.coralHalo} stopOpacity="0.34" />
+              <stop offset="100%" stopColor={PALETTE.coralHalo} stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          {eqArcs.map((a) => {
+            const u = (sec - a.startSec) / a.dur;
+            if (u < 0 || u > 1) return null;
+            const eIn = easeInOutCubic(u);
+            const eOut = easeOutCubic(u);
+            const op = Math.sin(u * Math.PI);
+            // Incoming from bright right sky -> right edge of hero cell
+            const inX = lerp(1930, ridgeX + 95, eIn);
+            const inY = lerp(discCy + a.inYOff, discCy + ((a.idx % 3) - 1) * 42, eIn) + Math.sin(u * Math.PI) * a.arcLift;
+            // Outgoing from left edge of hero cell -> open left sky
+            const outX = lerp(ridgeX - 95, 760 - (a.idx % 4) * 110, eOut);
+            const outY = lerp(discCy + ((a.idx % 3) - 1) * 38, discCy + a.outYOff - 40, eOut) + Math.sin(u * Math.PI) * a.arcLift * 0.8;
+            return (
+              <g key={`eq-${a.idx}`} opacity={op}>
+                <path
+                  d={`M${(inX + 44).toFixed(1)},${(inY + 8).toFixed(1)} Q${(inX + 20).toFixed(1)},${(inY - 6).toFixed(1)} ${inX.toFixed(1)},${inY.toFixed(1)}`}
+                  fill="none"
+                  stroke={PALETTE.coralBody}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  opacity={0.45}
+                />
+                <circle cx={inX} cy={inY} r={a.r * 2.2} fill="url(#s02-eq-halo)" />
+                <circle cx={inX} cy={inY} r={a.r} fill={PALETTE.coralBody} />
+                <circle cx={inX - 2.5} cy={inY - 2.5} r={a.r * 0.42} fill={PALETTE.coralCore} />
+                <path
+                  d={`M${(outX + 42).toFixed(1)},${(outY + 6).toFixed(1)} Q${(outX + 18).toFixed(1)},${(outY - 6).toFixed(1)} ${outX.toFixed(1)},${outY.toFixed(1)}`}
+                  fill="none"
+                  stroke={PALETTE.coralBody}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  opacity={0.45}
+                />
+                <circle cx={outX} cy={outY} r={a.r * 2.2} fill="url(#s02-eq-halo)" />
+                <circle cx={outX} cy={outY} r={a.r} fill={PALETTE.coralBody} />
+                <circle cx={outX - 2.5} cy={outY - 2.5} r={a.r * 0.42} fill={PALETTE.coralCore} />
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      {/* Text & live counter outside camera so font sizes stay exact 46 px */}
+      <SiteCounter count={filledCount} x={190} y={84} opacity={opCounter} color={PALETTE.inkIvory} />
+
+      <CleanLabel
+        text="PO2 (mmHg)"
+        x={920}
+        y={900}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="axis label for oxygen pressure"
+        opacity={opPO2}
+      />
+
+      <CleanLabel
+        text="Saturation (%)"
+        x={124}
+        y={355}
+        align="left"
+        color={PALETTE.inkIvory}
+        fontSize={LABEL_PX}
+        opacity={opSat}
+        softShadow
+      />
+
+      {/* On the plateau, words stand to the LEFT of the cell (Director's Correction #5) */}
+      <CleanLabel
+        text="25 molecules, 100 sites"
+        x={1080}
+        y={255}
+        align="right"
+        color={PALETTE.inkIvory}
+        fontSize={LABEL_PX}
+        fixedNumber="model definition: 25 tetramers with 4 sites each"
+        leader={{ fromX: 1094, fromY: 280, toX: 1175, toY: 325 }}
+        opacity={op25}
+        softShadow
+      />
+
+      <CleanLabel
+        text="37°C, pH 7.4, PCO2 ~40 mmHg"
+        x={110}
+        y={964}
+        align="left"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="reference conditions from Severinghaus 1979"
+        opacity={opCond}
+      />
+    </div>
+  );
+};
+
+// =========================================================================
+// s03 — Flat top: 95 to 75 mmHg (only 2 lights let go!)
+// =========================================================================
+export const s03: React.FC = () => {
+  const { frame, globalFrame, fps, durationSec, at } = useScene();
+  const sec = frame / fps;
+
+  const tPressure = at("pressure is typically") / fps;
+  const tMm = at("millimeters") / fps;
+  const t97 = at("of the hundred") / fps;
+  const tDrop = at("now drop") / fps;
+  const tStill = at("are still filled") / fps;
+  const tOnlyTwo = at("Only two let go") / fps;
+
+  // Ease gently out of s02's 1.48x zoom back to full 1.0x view over first 1.2 s
+  const zoomOut = easeInOutCubic(progress(sec, 0, 1.2));
+  const camScale = lerp(1.48, 1.0, zoomOut);
+  const camCx = lerp(1280, FRAME_W / 2, zoomOut);
+  const camCy = lerp(365, FRAME_H / 2, zoomOut);
+
+  // Subtle dimming of slope below 50 to keep attention on flat plateau
+  const dimLeft = 0.55;
+
+  // 1) Measure PO2 = 95 mmHg along the ground + vertical brass plumb ribbon from the cell
+  const plumbProg = easeOutCubic(progress(sec, tPressure - 0.1, 2.0));
+  const measBarProg = easeInOutCubic(progress(sec, tMm - 0.9, 2.4));
+  const measFade = fadeWindow(frame, Math.round((tPressure - 0.2) * fps), Math.round((tDrop + 0.5) * fps), 10, 14);
+
+  // 2) Highlight "97 of 100 sites" with a sweeping horizontal saturation ribbon + gauge bar + cluster wave
+  const sat97Prog = easeOutCubic(progress(sec, t97 - 0.9, 2.4));
+  const sat97GaugeProg = easeOutCubic(progress(sec, t97 - 0.2, 1.8));
+  const sat97Fade = fadeWindow(frame, Math.round((t97 - 1.0) * fps), Math.round((tDrop + 0.8) * fps), 10, 14);
+  const waveProg97 = sec >= t97 - 0.8 && sec <= tDrop ? ((sec - (t97 - 0.8)) / 2.9) : -1;
+
+  // Hero cell glides left along the nearly flat plateau from 95 -> 75 mmHg (smooth unhurried 3.0 s glide)
+  const slideDur = 3.0;
+  const slideProg = easeInOutCubic(progress(sec, tDrop - 0.2, slideDur));
+  const cellPo2 = lerp(KEY_PO2.p95, KEY_PO2.p75, slideProg);
+  const ridgeX = xOf(cellPo2);
+  const ridgeY = yOf(satAt(cellPo2));
+
+  // Soft translucent terracotta curtain sweeping beneath 95 -> 75 as cell drops
+  const curtainRightX = xOf(KEY_PO2.p95);
+  const curtainCurX = xOf(cellPo2);
+  const curtainOp = fadeIn(frame, Math.round(tDrop * fps), 12) * 0.24;
+
+  // Two lights pop free cleanly on "Only two let go" (with bold visible curved comet trails!)
+  const drop1Sec = tOnlyTwo - 0.95;
+  const drop2Sec = tOnlyTwo - 0.15;
+  const dropped = (sec >= drop1Sec ? 1 : 0) + (sec >= drop2Sec ? 1 : 0);
+  const filledCount = 97 - dropped;
+
+  // Flying coral sparks for the 2 departing lights (grow to r=15 px with glowing trails!)
+  const discCy = ridgeY - 161.1;
+  const sparks: SparkSpec[] = [];
+  if (sec >= drop1Sec) {
+    const sDef = SEATS[SEAT_ORDER[3]];
+    sparks.push({
+      key: "s03-1",
+      startX: ridgeX + sDef.dx,
+      startY: discCy + sDef.dy,
+      vx: -380,
+      vy: -175,
+      ageSec: sec - drop1Sec,
+      lifeSec: 2.2,
+      radius: 15,
+      driftLeft: 180,
+    });
+  }
+  if (sec >= drop2Sec) {
+    const sDef = SEATS[SEAT_ORDER[4]];
+    sparks.push({
+      key: "s03-2",
+      startX: ridgeX + sDef.dx,
+      startY: discCy + sDef.dy,
+      vx: -290,
+      vy: -220,
+      ageSec: sec - drop2Sec,
+      lifeSec: 2.2,
+      radius: 15,
+      driftLeft: 165,
+    });
+  }
+
+  // Ruler stick lays itself flat on baseline from 75..95 (288 px exact)
+  const stickOp = fadeIn(frame, Math.round((tDrop - 0.3) * fps), 12);
+  const stickLift = -(1 - easeOutCubic(progress(sec, tDrop - 0.3, 0.55))) * 18;
+
+  // Tiny clay bracket draws between 95 and 75 + horizontal clay echo sweeping left toward y-axis
+  const bracketProg = easeOutCubic(progress(sec, tOnlyTwo - 0.8, 1.3));
+  const echo95Prog = easeOutCubic(progress(sec, tStill - 0.3, 2.5));
+  const echo95Op = fadeIn(frame, Math.round((tStill - 0.3) * fps), 10);
+
+  // Labels (all to the LEFT of the cell on plateau, pressure on parchment below y=880!)
+  const opRange = fadeIn(frame, Math.round((tDrop + 0.1) * fps), 12);
+  const op97to95 = fadeIn(frame, Math.round(tStill * fps), 12);
+  const op2sites = fadeIn(frame, Math.round(tOnlyTwo * fps), 12);
+  const fadeEnd = fadeOut(frame, Math.round((durationSec - 0.45) * fps), 12);
+
+  const y97 = yOf(satAt(KEY_PO2.p95));
+  const y95 = yOf(satAt(KEY_PO2.p75));
+  const x95 = xOf(KEY_PO2.p95);
+  const x75 = xOf(KEY_PO2.p75);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, backgroundColor: "#3a1a22", overflow: "hidden" }}>
+      <div style={cameraStyle(camCx, camCy, camScale)}>
+        <CurveStageBg globalFrame={globalFrame} />
+        <HillLayer drawToPo2={100} dimLeftOf50={dimLeft} plateauGlow={0.75} />
+
+        {/* Brass plumb ribbon + 0->95 mmHg ground measurement sweep */}
+        {measFade > 0.01 ? (
+          <svg
+            data-background="true"
+            width={FRAME_W}
+            height={FRAME_H}
+            viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+            style={{ position: "absolute", left: 0, top: 0, opacity: measFade, pointerEvents: "none" }}
+          >
+            {/* Vertical brass plumb beam dropping from ridge at 95 mmHg down to baseline */}
+            {plumbProg > 0.01 ? (
+              <>
+                <rect
+                  x={x95 - 12}
+                  y={y97}
+                  width={24}
+                  height={(860 - y97) * plumbProg}
+                  fill={PALETTE.brass}
+                  opacity={0.28}
+                />
+                <line
+                  x1={x95}
+                  y1={y97}
+                  x2={x95}
+                  y2={y97 + (860 - y97) * plumbProg}
+                  stroke={PALETTE.brass}
+                  strokeWidth={4}
+                  strokeDasharray="10 8"
+                />
+              </>
+            ) : null}
+            {/* Ground measurement bar sweeping 0 -> 95 mmHg */}
+            {measBarProg > 0.01 ? (
+              <rect
+                x={200}
+                y={864}
+                width={(x95 - 200) * measBarProg}
+                height={18}
+                rx={5}
+                fill={PALETTE.brass}
+                opacity={0.58}
+              />
+            ) : null}
+          </svg>
+        ) : null}
+
+        {/* 97% saturation projection ribbon & vertical gauge along y-axis */}
+        {sat97Fade > 0.01 ? (
+          <svg
+            data-background="true"
+            width={FRAME_W}
+            height={FRAME_H}
+            viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+            style={{ position: "absolute", left: 0, top: 0, opacity: sat97Fade, pointerEvents: "none" }}
+          >
+            <rect
+              x={lerp(x95, 200, sat97Prog)}
+              y={y97 - 11}
+              width={Math.max(0, x95 - lerp(x95, 200, sat97Prog))}
+              height={22}
+              rx={8}
+              fill={PALETTE.coralBody}
+              opacity={0.34}
+            />
+            <rect
+              x={200 - 38}
+              y={860 - (860 - y97) * sat97GaugeProg}
+              width={34}
+              height={(860 - y97) * sat97GaugeProg}
+              rx={6}
+              fill={PALETTE.coralBody}
+              opacity={0.52}
+            />
+          </svg>
+        ) : null}
+
+        {/* Soft translucent terracotta curtain under 95 -> 75 step + 95% comparison band */}
+        <svg
+          data-background="true"
+          width={FRAME_W}
+          height={FRAME_H}
+          viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+          style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+        >
+          {curtainOp > 0.005 && slideProg > 0.01 ? (
+            <rect
+              x={curtainCurX}
+              y={y97}
+              width={Math.max(0, curtainRightX - curtainCurX)}
+              height={860 - y97}
+              fill={PALETTE.clayBracket}
+              opacity={curtainOp}
+            />
+          ) : null}
+          {echo95Op > 0.01 && echo95Prog > 0.01 ? (
+            <>
+              <rect
+                x={lerp(x75, 200, echo95Prog)}
+                y={y95 - 10}
+                width={Math.max(0, x75 - lerp(x75, 200, echo95Prog))}
+                height={20}
+                rx={6}
+                fill={PALETTE.clayBracket}
+                opacity={0.4 * echo95Op}
+              />
+              <line
+                x1={x75}
+                y1={y95}
+                x2={lerp(x75, 200, echo95Prog)}
+                y2={y95}
+                stroke={PALETTE.inkIvory}
+                strokeWidth={3}
+                strokeDasharray="10 8"
+                opacity={0.75 * echo95Op}
+              />
+            </>
+          ) : null}
+        </svg>
+
+        <RulerStick leftPo2={KEY_PO2.p75} opacity={stickOp} liftY={stickLift} />
+        <PressurePin po2={cellPo2} />
+        <StepBracket
+          highPo2={KEY_PO2.p95}
+          lowPo2={KEY_PO2.p75}
+          color={PALETTE.clayBracket}
+          progress={bracketProg}
+          side="right"
+          pulse={sec > tOnlyTwo - 0.8 ? 0.5 * Math.sin((sec - (tOnlyTwo - 0.8)) * 4) ** 2 : 0}
+        />
+        <HeroRedCell
+          ridgeX={ridgeX}
+          ridgeY={ridgeY}
+          filledCount={filledCount}
+          deoxBlend={deoxBlendAtSat(satAt(cellPo2))}
+          waveProgress={waveProg97}
+          breathScale={1 + Math.sin(globalFrame * 0.04) * 0.007}
+        />
+        <FlyingSparks sparks={sparks} />
+      </div>
+
+      {/* Counter top-left ivory */}
+      <SiteCounter count={filledCount} x={190} y={84} opacity={fadeEnd} color={PALETTE.inkIvory} />
+
+      {/* Pressure label on parchment below y=880 */}
+      <CleanLabel
+        text="95 to 75 mmHg"
+        x={xOf(85)}
+        y={898}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="reference plateau pressure interval"
+        opacity={opRange * fadeEnd}
+      />
+
+      {/* Plateau words LEFT of the cell (cell at 75 spans x=1115..1445) */}
+      <CleanLabel
+        text="97 to 95 of 100"
+        x={1060}
+        y={170}
+        align="right"
+        color={PALETTE.inkIvory}
+        fontSize={LABEL_PX}
+        fixedNumber="rounded Severinghaus table saturation values"
+        opacity={op97to95 * fadeEnd}
+        softShadow
+      />
+      <CleanLabel
+        text="About 2 sites"
+        x={1060}
+        y={246}
+        align="right"
+        color={PALETTE.inkIvory}
+        fontSize={LABEL_PX}
+        fixedNumber="difference of rounded plateau values"
+        leader={{ fromX: 1076, fromY: 272, toX: 1118, toY: 272 }}
+        opacity={op2sites * fadeEnd}
+        softShadow
+      />
+
+      <CleanLabel
+        text="37°C, pH 7.4, PCO2 ~40 mmHg"
+        x={110}
+        y={964}
+        align="left"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="reference conditions from Severinghaus 1979"
+        opacity={fadeEnd}
+      />
+    </div>
+  );
+};
+
+// =========================================================================
+// s04 — Cooperative binding close-up (850 px registered twins, 1-FRAME SWAP!)
+// =========================================================================
+export const s04: React.FC = () => {
+  const { frame, fps, durationSec, at, mediaSrc } = useScene();
+  const sec = frame / fps;
+  const bgSrc = mediaSrc("bg-tetramer-closeup.jpg");
+  const emptySrc = mediaSrc("hb-tetramer-empty.png");
+  const boundSrc = mediaSrc("hb-tetramer-bound.png");
+
+  const tTogether = at("work together") / fps;
+  const tFirst = at("fills the first site") / fps;
+  const tEasily = at("take up oxygen more easily") / fps;
+  const tCoop = at("cooperative binding") / fps;
+  const tMost = at("most sites are taken") / fps;
+  const tLevels = at("levels off") / fps;
+
+  // Exact frame when oxygen #1 lands in the TOP pocket -> 1-frame pose swap!
+  const swapFrame = Math.round((tFirst + 0.65) * fps);
+  const isBound = frame >= swapFrame;
+
+  // Subtle fade in at open and fade out at end
+  const sceneOp = Math.min(fadeIn(frame, 0, 12), fadeOut(frame, Math.round((durationSec - 0.5) * fps), 12));
+
+  // Outer far-edge entry points so all 4 spheres glide steadily inward during "work together" (0.6 -> 5.0 s)
+  const farStarts = [
+    { x: 960, y: 20 }, // top edge
+    { x: 95, y: 505 }, // left edge
+    { x: 1825, y: 505 }, // right edge
+    { x: 960, y: 1055 }, // bottom edge
+  ];
+  // Waiting orbit positions around the 4 pockets
+  const hoverStarts = [
+    { x: 960, y: 130 }, // top
+    { x: 350, y: 505 }, // left
+    { x: 1570, y: 505 }, // right
+    { x: 960, y: 945 }, // bottom (stays inside safe band)
+  ];
+  // Progressive cooperative team arcs linking the 4 empty pockets around the tetramer ring
+  const arcProg = easeInOutCubic(progress(sec, Math.max(0.5, tTogether - 2.3), 3.3));
+  const arcFade = fadeWindow(frame, Math.round(0.6 * fps), Math.round((tLevels - 0.3) * fps), 14, 16);
+
+  // Arrival timings: #1 glides calmly into TOP pocket; #2, #3, #4 glide noticeably faster!
+  const landTiming = [
+    { start: tFirst - 0.45, dur: 1.1 }, // #1 top -> lands right at swapFrame
+    { start: tEasily - 0.1, dur: 0.52 }, // #2 left
+    { start: tEasily + 0.35, dur: 0.48 }, // #3 right
+    { start: tEasily + 0.78, dur: 0.45 }, // #4 bottom
+  ];
+
+  // Reversibility demonstration: light #3 (right) briefly lifts out ~95 px and returns smoothly
+  const revStart = tMost + 0.3;
+  const revDur = 1.6;
+  const revU = progress(sec, revStart, revDur);
+  const revLift = revU > 0 && revU < 1 ? Math.sin(Math.PI * revU) : 0;
+
+  // Gentle pulse when all 4 sites are full near the end
+  const fullPulseU = progress(sec, tLevels - 0.4, 1.8);
+  const fullPulse = fullPulseU > 0 && fullPulseU < 1 ? Math.sin(Math.PI * fullPulseU) : 0;
+
+  const opCoop = fadeIn(frame, Math.round((tCoop - 0.2) * fps), 12);
+  const opRev = fadeIn(frame, Math.round(revStart * fps), 12);
+  const tetEnterScale = lerp(0.84, 1.0, easeOutCubic(progress(sec, 0, Math.min(2.6, tTogether * 0.7))));
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, backgroundColor: "#e6b49d", overflow: "hidden" }}>
+      <div style={{ position: "absolute", inset: 0, opacity: sceneOp }}>
+        {/* Plain warm wash backdrop */}
+        {bgSrc ? (
+          <Img
+            data-background="true"
+            src={bgSrc}
+            style={{ position: "absolute", left: 0, top: 0, width: FRAME_W, height: FRAME_H, objectFit: "cover" }}
+          />
+        ) : null}
+
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            transformOrigin: "960px 515px",
+            transform: `scale(${tetEnterScale.toFixed(4)})`,
+          }}
+        >
+          {/* Registered 850 px tetramer pair: ONE-FRAME SWAP, never cross-faded! (Director's Correction #4) */}
+          {!isBound && emptySrc ? (
+            <Img
+              data-background="true"
+              src={emptySrc}
+              style={{
+                position: "absolute",
+                left: TET_LEFT,
+                top: TET_TOP,
+                width: TET_DRAW_W,
+                height: TET_DRAW_H,
+                display: "block",
+              }}
+            />
+          ) : null}
+          {isBound && boundSrc ? (
+            <Img
+              data-background="true"
+              src={boundSrc}
+              style={{
+                position: "absolute",
+                left: TET_LEFT,
+                top: TET_TOP,
+                width: TET_DRAW_W,
+                height: TET_DRAW_H,
+                display: "block",
+              }}
+            />
+          ) : null}
+
+          {/* 4 bright coral O2 lights (~38 px radius on screen per Director's Correction #4) */}
+          <svg
+            data-background="true"
+            width={FRAME_W}
+            height={FRAME_H}
+            viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+            style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <radialGradient id="s04-o2-halo" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor={PALETTE.coralHalo} stopOpacity="0.88" />
+                <stop offset="52%" stopColor={PALETTE.coralHalo} stopOpacity="0.32" />
+                <stop offset="100%" stopColor={PALETTE.coralHalo} stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id="s04-o2-sphere" cx="38%" cy="34%" r="64%">
+                <stop offset="0%" stopColor={PALETTE.coralCore} />
+                <stop offset="38%" stopColor={PALETTE.coralBody} />
+                <stop offset="100%" stopColor="#d94e34" />
+              </radialGradient>
+            </defs>
+
+            {arcFade > 0.01 && arcProg > 0.01 ? (
+              <circle
+                cx={960}
+                cy={515}
+                r={365}
+                fill="none"
+                stroke="#fff0cf"
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeDasharray={`${(2 * Math.PI * 365 * arcProg).toFixed(1)} 9999`}
+                transform="rotate(-90 960 515)"
+                opacity={arcFade * 0.55}
+              />
+            ) : null}
+
+            {landTiming.map((lt, idx) => {
+              const target = isBound ? TET_POCKETS_BOUND[idx] : TET_POCKETS_EMPTY[idx];
+              const approachU = easeInOutCubic(progress(sec, 0.4 + idx * 0.35, 3.3));
+              const waitX = lerp(farStarts[idx].x, hoverStarts[idx].x, approachU);
+              const waitY = lerp(farStarts[idx].y, hoverStarts[idx].y, approachU);
+              const moveU = easeInOutCubic(progress(sec, lt.start, lt.dur));
+              let x = lerp(waitX, target.x, moveU);
+              let y = lerp(waitY, target.y, moveU);
+              // Light #3 (index 2, right pocket) briefly lifts out and returns to prove reversibility
+              if (idx === 2 && revLift > 0) {
+                x += revLift * 105;
+                y -= revLift * 24;
+              }
+              const r = 38 + fullPulse * 4;
+              const fadeInBall = fadeIn(frame, Math.round(idx * 4), 10);
+              return (
+                <g key={idx} opacity={fadeInBall}>
+                  {fullPulse > 0.02 ? (
+                    <circle cx={x} cy={y} r={r + 18 + fullPulse * 12} fill="none" stroke="#fff3da" strokeWidth={4} opacity={fullPulse * 0.6} />
+                  ) : null}
+                  <circle cx={x} cy={y} r={r * 1.95} fill="url(#s04-o2-halo)" />
+                  <circle cx={x} cy={y} r={r} fill="url(#s04-o2-sphere)" stroke="#6d2218" strokeWidth={2} />
+                  <circle cx={x - 11} cy={y - 12} r={11} fill={PALETTE.coralCore} opacity={0.85} />
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+
+        {/* Labels on quiet warm wash (max 2 labels, dark ink!) */}
+        <CleanLabel
+          text="Cooperative binding"
+          x={130}
+          y={110}
+          align="left"
+          color={PALETTE.inkDark}
+          fontSize={LABEL_PX}
+          opacity={opCoop}
+        />
+        <CleanLabel
+          text="4 reversible sites"
+          x={1780}
+          y={940}
+          align="right"
+          color={PALETTE.inkDark}
+          fontSize={LABEL_PX}
+          fixedNumber="four oxygen-binding sites on one hemoglobin tetramer"
+          opacity={opRev}
+        />
+      </div>
+    </div>
+  );
+};
+
+// =========================================================================
+// s05 — Setup for steep slope: slide to 50, slide ruler stick, bank dusk mist, show 3 choices
+// =========================================================================
+export const s05: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const sec = frame / fps;
+
+  const tLower = at("Now go lower") / fps;
+  const tStill85 = at("are still filled") / fps;
+  const tSameDrop = at("Take the same drop") / fps;
+  const tDownTo30 = at("down to") / fps;
+  const tNearLungs = at("Near the lungs") / fps;
+  const tHowMany = at("How many sites") / fps;
+
+  // Hero cell rolls gently from 75 -> 50 mmHg
+  const slideProg = easeInOutCubic(progress(sec, tLower + 0.2, Math.max(2.2, tStill85 - tLower - 0.5)));
+  const cellPo2 = lerp(KEY_PO2.p75, KEY_PO2.p50, slideProg);
+  const ridgeX = xOf(cellPo2);
+  const ridgeY = yOf(satAt(cellPo2));
+
+  // 10 lights detach smoothly from 95 -> 85 during the slide
+  const dropStart = tLower + 0.3;
+  const dropSpan = Math.max(2.0, tStill85 - dropStart - 0.5);
+  const sparks: SparkSpec[] = [];
+  let dropped = 0;
+  for (let i = 0; i < 10; i++) {
+    const dSec = dropStart + (i / 10) * dropSpan;
+    if (sec >= dSec) {
+      dropped++;
+      const sDef = SEATS[SEAT_ORDER[5 + i]];
+      const po2AtDrop = lerp(KEY_PO2.p75, KEY_PO2.p50, easeInOutCubic(progress(dSec, tLower + 0.2, Math.max(2.2, tStill85 - tLower - 0.5))));
+      const rx = xOf(po2AtDrop);
+      const ry = yOf(satAt(po2AtDrop));
+      sparks.push({
+        key: `s05-${i}`,
+        startX: rx + sDef.dx,
+        startY: ry - 161.1 + sDef.dy,
+        vx: -165 - (i % 3) * 45,
+        vy: -135 - (i % 2) * 55,
+        ageSec: sec - dSec,
+        lifeSec: 1.45,
+        radius: 12.5,
+      });
+    }
+  }
+  const filledCount = 95 - dropped;
+
+  // Exact SAME wooden ruler stick slides from 75..95 left to 30..50!
+  const stickSlide = easeInOutCubic(progress(sec, tSameDrop, Math.max(1.2, tDownTo30 - tSameDrop + 0.4)));
+  const stickLeftPo2 = lerp(KEY_PO2.p75, KEY_PO2.p30, stickSlide);
+  const stickLift = -Math.sin(Math.PI * stickSlide) * 20;
+
+  // Bank of soft dusk mist puffs rolls progressively leftward across the slope below 50 mmHg!
+  const mistOp = easeOutCubic(progress(sec, tSameDrop + 0.3, 4.2));
+  const mistExpand = easeInOutCubic(progress(sec, tSameDrop + 0.3, 6.2));
+
+  // Highlight upper clay 2-drop column on "Near the lungs, that emptied 2" + echo 2-site clay bar sliding toward 50
+  const clayPulseU = progress(sec, tNearLungs, 2.2);
+  const clayPulse = clayPulseU > 0 && clayPulseU < 1 ? Math.sin(Math.PI * clayPulseU) : 0;
+  const clayColOp = fadeWindow(frame, Math.round((tNearLungs - 0.3) * fps), Math.round((tHowMany + 0.5) * fps), 12, 16);
+  const echoSlideU = easeInOutCubic(progress(sec, tNearLungs + 0.2, 2.0));
+  const echoX = lerp(xOf(KEY_PO2.p95) + 18, xOf(KEY_PO2.p50) + 18, echoSlideU);
+
+  // Neutral scanning spotlight sweeping smoothly along the veiled 50 -> 30 interval (ZERO hint at answer!)
+  const scanU = progress(sec, tHowMany - 0.2, 4.8);
+  const scanOp = fadeWindow(frame, Math.round((tHowMany - 0.2) * fps), Math.round((tHowMany + 4.9) * fps), 14, 14);
+  const scanX = lerp(xOf(KEY_PO2.p50) - 55, xOf(KEY_PO2.p30) - 55, easeInOutCubic(scanU));
+
+  // Labels swap cleanly (<= 5 text items at once!)
+  const opFirstPair = fadeWindow(frame, Math.round((tStill85 - 1.0) * fps), Math.round((tSameDrop + 0.6) * fps), 12, 12);
+  const opRange5030 = fadeIn(frame, Math.round((tDownTo30 - 0.1) * fps), 12);
+  const opChoice1 = fadeIn(frame, Math.round((tHowMany + 1.9) * fps), 10);
+  const opChoice2 = fadeIn(frame, Math.round((tHowMany + 2.7) * fps), 10);
+  const opChoice3 = fadeIn(frame, Math.round((tHowMany + 3.6) * fps), 10);
+  const opQ = fadeIn(frame, Math.round((tHowMany - 0.2) * fps), 14);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, backgroundColor: "#3a1a22", overflow: "hidden" }}>
+      <CurveStageBg globalFrame={globalFrame} />
+      <HillLayer drawToPo2={100} />
+
+      {/* Retain tiny clay 2-drop bracket on the flat top */}
+      <StepBracket
+        highPo2={KEY_PO2.p95}
+        lowPo2={KEY_PO2.p75}
+        color={PALETTE.clayBracket}
+        progress={1}
+        pulse={clayPulse}
+        side="right"
+      />
+
+      {/* Dusk mist bank hugs the slope BELOW the cell (Director's Correction #6), rolling smoothly leftward */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          opacity: mistOp,
+          clipPath: `inset(0px 0px 0px ${Math.round((1 - mistExpand) * xOf(KEY_PO2.p50))}px)`,
+          pointerEvents: "none",
+        }}
+      >
+        <DuskMistVeil opacity={1} globalFrame={globalFrame} />
+      </div>
+
+      {/* Upper 2-drop spotlight column & sliding neutral 2-site clay yardstick ("Near the lungs, that emptied 2") */}
+      <svg
+        data-background="true"
+        width={FRAME_W}
+        height={FRAME_H}
+        viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+        style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+      >
+        {clayColOp > 0.01 ? (
+          <>
+            <rect
+              x={xOf(KEY_PO2.p75)}
+              y={yOf(satAt(KEY_PO2.p95))}
+              width={xOf(KEY_PO2.p95) - xOf(KEY_PO2.p75)}
+              height={860 - yOf(satAt(KEY_PO2.p95))}
+              fill={PALETTE.clayBracket}
+              opacity={clayColOp * 0.28}
+            />
+            <line
+              x1={xOf(KEY_PO2.p75)}
+              y1={yOf(satAt(KEY_PO2.p95))}
+              x2={xOf(KEY_PO2.p75)}
+              y2={860}
+              stroke={PALETTE.clayBracket}
+              strokeWidth={3}
+              strokeDasharray="8 7"
+              opacity={clayColOp * 0.72}
+            />
+            <line
+              x1={xOf(KEY_PO2.p95)}
+              y1={yOf(satAt(KEY_PO2.p95))}
+              x2={xOf(KEY_PO2.p95)}
+              y2={860}
+              stroke={PALETTE.clayBracket}
+              strokeWidth={3}
+              strokeDasharray="8 7"
+              opacity={clayColOp * 0.72}
+            />
+            <path
+              d={`M${echoX - 12},${yOf(satAt(KEY_PO2.p95))} L${echoX},${yOf(satAt(KEY_PO2.p95))} L${echoX},${yOf(satAt(KEY_PO2.p75))} L${echoX - 12},${yOf(satAt(KEY_PO2.p75))}`}
+              fill="none"
+              stroke={PALETTE.clayBracket}
+              strokeWidth={8}
+              strokeLinecap="round"
+              opacity={clayColOp * 0.92}
+            />
+          </>
+        ) : null}
+
+        {/* Neutral sweeping curtain across the veiled 50 -> 30 interval while asking "How many?" */}
+        {scanOp > 0.01 ? (
+          <>
+            <rect
+              x={scanX}
+              y={505}
+              width={110}
+              height={352}
+              rx={28}
+              fill={PALETTE.inkIvory}
+              opacity={scanOp * 0.16}
+            />
+            <line
+              x1={xOf(KEY_PO2.p30)}
+              y1={515}
+              x2={xOf(KEY_PO2.p30)}
+              y2={860}
+              stroke={PALETTE.inkIvory}
+              strokeWidth={3}
+              strokeDasharray="9 8"
+              opacity={scanOp * 0.55}
+            />
+          </>
+        ) : null}
+      </svg>
+
+      <RulerStick leftPo2={stickLeftPo2} liftY={stickLift} />
+      <PressurePin po2={cellPo2} />
+      <HeroRedCell
+        ridgeX={ridgeX}
+        ridgeY={ridgeY}
+        filledCount={filledCount}
+        deoxBlend={deoxBlendAtSat(satAt(cellPo2))}
+        breathScale={1 + Math.sin(globalFrame * 0.04) * 0.007}
+      />
+      <FlyingSparks sparks={sparks} />
+
+      {/* Large quiet ? over the veiled slope */}
+      <CleanLabel
+        text="?"
+        x={555}
+        y={590}
+        align="center"
+        color={PALETTE.inkIvory}
+        fontSize={128}
+        fontWeight={700}
+        opacity={opQ}
+        softShadow
+      />
+
+      {/* Live counter top-left */}
+      <SiteCounter count={filledCount} x={190} y={84} color={PALETTE.inkIvory} />
+
+      {/* First pair before mist veil */}
+      <CleanLabel
+        text="50 mmHg"
+        x={xOf(KEY_PO2.p50)}
+        y={898}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="reference pressure stop"
+        opacity={opFirstPair}
+      />
+      <CleanLabel
+        text="85 of 100"
+        x={xOf(KEY_PO2.p50) - 210}
+        y={170}
+        align="right"
+        color={PALETTE.inkIvory}
+        fontSize={LABEL_PX}
+        fixedNumber="rounded Severinghaus table saturation value at 50 mmHg"
+        opacity={opFirstPair}
+        softShadow
+      />
+
+      {/* Question labels on parchment band BELOW y=880 (Director's Correction #5) */}
+      <CleanLabel
+        text="50 to 30 mmHg"
+        x={xOf(40)}
+        y={898}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="second equal 20 mmHg interval"
+        opacity={opRange5030}
+      />
+      <CleanLabel
+        text="About 2"
+        x={540}
+        y={962}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="multiple choice option"
+        opacity={opChoice1}
+      />
+      <CleanLabel
+        text="About 14"
+        x={960}
+        y={962}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="multiple choice option"
+        opacity={opChoice2}
+      />
+      <CleanLabel
+        text="About 27"
+        x={1380}
+        y={962}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="multiple choice option"
+        opacity={opChoice3}
+      />
+    </div>
+  );
+};
+
+// ===== scenesB.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+} from "../../engine/src";
+import {
+  CleanLabel,
+  CurveStageBg,
+  DuskMistVeil,
+  FlyingSparks,
+  HeroRedCell,
+  HillLayer,
+  P50Stone,
+  PressurePin,
+  RulerStick,
+  SiteCounter,
+  type SparkSpec,
+  StepBracket,
+} from "./components";
+import {
+  cameraStyle,
+  deoxBlendAtSat,
+  FRAME_H,
+  FRAME_W,
+  KEY_PO2,
+  LABEL_PX,
+  P50_MMHG,
+  PALETTE,
+  satAt,
+  satAtShifted,
+  SEAT_ORDER,
+  SEATS,
+  SOURCE_PX,
+  xOf,
+  yOf,
+} from "./curve";
+
+// Shared exact seat helper for the 27 steep-slope lights (indices 15..41 in SEAT_ORDER)
+function makeBurstSparks(
+  count: number,
+  seatStartIdx: number,
+  startSec: number,
+  spreadSec: number,
+  currentSec: number,
+  po2AtRelease: (tRel: number) => number,
+  opts?: { lifeSec?: number; radius?: number; driftLeft?: number; vxScale?: number; vyBase?: number }
+): SparkSpec[] {
+  const out: SparkSpec[] = [];
+  for (let i = 0; i < count; i++) {
+    const tRel = startSec + (i / Math.max(1, count - 1)) * spreadSec;
+    if (currentSec < tRel) continue;
+    const sDef = SEATS[SEAT_ORDER[seatStartIdx + i]];
+    const po2 = po2AtRelease(tRel);
+    const rx = xOf(po2);
+    const ry = yOf(satAt(po2));
+    const fan = ((i % 7) - 3) * 28;
+    const vx = -(175 + (i % 5) * 48) * (opts?.vxScale ?? 1) * sDef.speedMul;
+    const vy = (opts?.vyBase ?? -125) + fan - (i % 3) * 34;
+    out.push({
+      key: `bs-${seatStartIdx}-${i}`,
+      startX: rx + sDef.dx,
+      startY: ry - 161.1 + sDef.dy,
+      vx,
+      vy,
+      ageSec: currentSec - tRel,
+      lifeSec: opts?.lifeSec ?? 1.65,
+      radius: opts?.radius ?? 13.5,
+      driftLeft: opts?.driftLeft ?? 75,
+    });
+  }
+  return out;
+}
+
+// =========================================================================
+// s06_hold — Silent 5.0 s hold (hushed light, CountdownRing around ?, NO hints)
+// =========================================================================
+export const s06_hold: React.FC = () => {
+  const { frame, globalFrame, durationSec } = useScene();
+  const ridgeX = xOf(KEY_PO2.p50);
+  const ridgeY = yOf(satAt(KEY_PO2.p50));
+
+  // Gentle hush tint fades in smoothly
+  const hush = fadeIn(frame, 0, 18) * 0.9;
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, backgroundColor: "#3a1a22", overflow: "hidden" }}>
+      <CurveStageBg globalFrame={globalFrame} hushTint={hush} />
+      <HillLayer drawToPo2={100} />
+      <StepBracket
+        highPo2={KEY_PO2.p95}
+        lowPo2={KEY_PO2.p75}
+        color={PALETTE.clayBracket}
+        progress={1}
+        side="right"
+      />
+      <DuskMistVeil opacity={1} globalFrame={globalFrame} />
+      <RulerStick leftPo2={KEY_PO2.p30} />
+      <PressurePin po2={KEY_PO2.p50} />
+      <HeroRedCell
+        ridgeX={ridgeX}
+        ridgeY={ridgeY}
+        filledCount={85}
+        deoxBlend={deoxBlendAtSat(satAt(KEY_PO2.p50))}
+        breathScale={1 + Math.sin(globalFrame * 0.04) * 0.008}
+      />
+
+      {/* Large quiet ? with thin CountdownRing centered around it */}
+      <CleanLabel
+        text="?"
+        x={555}
+        y={590}
+        align="center"
+        color={PALETTE.inkIvory}
+        fontSize={128}
+        fontWeight={700}
+        softShadow
+      />
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={555 - 92}
+        y={668 - 92}
+        size={184}
+        strokeWidth={7}
+        color={PALETTE.inkIvory}
+        trackColor="rgba(255, 243, 226, 0.24)"
+        direction="fill"
+      />
+
+      <SiteCounter count={85} x={190} y={84} color={PALETTE.inkIvory} />
+
+      {/* Steady question labels on parchment band below y=880 */}
+      <CleanLabel
+        text="50 to 30 mmHg"
+        x={xOf(40)}
+        y={898}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="second equal 20 mmHg interval"
+      />
+      <CleanLabel
+        text="About 2"
+        x={540}
+        y={962}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="multiple choice option"
+      />
+      <CleanLabel
+        text="About 14"
+        x={960}
+        y={962}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="multiple choice option"
+      />
+      <CleanLabel
+        text="About 27"
+        x={1380}
+        y={962}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="multiple choice option"
+      />
+    </div>
+  );
+};
+
+// =========================================================================
+// s07 — Answer reveal ("About twenty-seven."): mist lifts, winner lights up
+// =========================================================================
+export const s07: React.FC = () => {
+  const { frame, globalFrame, fps, durationSec, at } = useScene();
+  const sec = frame / fps;
+  const tAbout = at("About") / fps;
+
+  // Dusk mist lifts cleanly away, revealing the steep slope down to 30 mmHg
+  const liftProg = easeInOutCubic(progress(sec, tAbout + 0.1, 1.05));
+  const mistOp = 1 - liftProg;
+  const qFade = fadeOut(frame, Math.round((tAbout + 0.05) * fps), 12);
+
+  // Subtle lean forward toward the steep lip
+  const cellPo2 = lerp(KEY_PO2.p50, 49.0, easeInOutCubic(progress(sec, 0.7, 0.9)));
+  const ridgeX = xOf(cellPo2);
+  const ridgeY = yOf(satAt(cellPo2));
+
+  // Choice labels soften & fade cleanly before the silent hero burst (s07b)
+  const othersFade = fadeOut(frame, Math.round((tAbout + 0.15) * fps), 14);
+  const endFade = fadeOut(frame, Math.round((durationSec - 0.38) * fps), 11);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, backgroundColor: "#3a1a22", overflow: "hidden" }}>
+      <CurveStageBg globalFrame={globalFrame} hushTint={0.9 * mistOp} />
+      <HillLayer drawToPo2={100} />
+      <StepBracket
+        highPo2={KEY_PO2.p95}
+        lowPo2={KEY_PO2.p75}
+        color={PALETTE.clayBracket}
+        progress={1}
+        side="right"
+      />
+      <DuskMistVeil opacity={mistOp} lift={liftProg} globalFrame={globalFrame} />
+      <RulerStick leftPo2={KEY_PO2.p30} highlight={easeOutCubic(progress(sec, 0.3, 0.6))} />
+      <PressurePin po2={cellPo2} />
+      <HeroRedCell
+        ridgeX={ridgeX}
+        ridgeY={ridgeY}
+        filledCount={85}
+        deoxBlend={deoxBlendAtSat(satAt(cellPo2))}
+      />
+
+      <CleanLabel
+        text="?"
+        x={555}
+        y={590}
+        align="center"
+        color={PALETTE.inkIvory}
+        fontSize={128}
+        fontWeight={700}
+        opacity={qFade}
+        softShadow
+      />
+
+      <SiteCounter count={85} x={190} y={84} color={PALETTE.inkIvory} />
+
+      <CleanLabel
+        text="50 to 30 mmHg"
+        x={xOf(40)}
+        y={898}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="second equal 20 mmHg interval"
+        opacity={endFade}
+      />
+      <CleanLabel
+        text="About 2"
+        x={540}
+        y={962}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="multiple choice option"
+        opacity={othersFade * 0.65}
+      />
+      <CleanLabel
+        text="About 14"
+        x={960}
+        y={962}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="multiple choice option"
+        opacity={othersFade * 0.65}
+      />
+      <CleanLabel
+        text="About 27"
+        x={1380}
+        y={962}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fontWeight={700}
+        underlineColor={PALETTE.goldBracket}
+        fixedNumber="correct multiple choice option"
+        opacity={endFade}
+      />
+    </div>
+  );
+};
+
+// =========================================================================
+// s07b — THE HERO SHOT (silent 2.5 s): steep plunge + 27 coral sparks burst!
+// =========================================================================
+export const s07b: React.FC = () => {
+  const { frame, globalFrame, fps } = useScene();
+  const sec = frame / fps;
+
+  // Swift dramatic plunge from 50 -> 30 mmHg (starts at 49 to match s07 seamlessly)
+  const plungeStart = 0.12;
+  const plungeDur = 1.55;
+  const plungeT = easeInOutCubic(progress(sec, plungeStart, plungeDur));
+  const cellPo2 = lerp(49.0, KEY_PO2.p30, plungeT);
+  const ridgeX = xOf(cellPo2);
+  const ridgeY = yOf(satAt(cellPo2));
+
+  // Linear release of ALL 27 lights across 1.48 s -> ~3.0 lights per 5 frames (counts.mjs safe!)
+  const burstStart = 0.16;
+  const burstSpread = 1.48;
+  const dropped = sec < burstStart ? 0 : Math.min(27, Math.floor(((sec - burstStart) / burstSpread) * 27) + 1);
+  const filledCount = 85 - dropped;
+
+  const sparks = makeBurstSparks(
+    27,
+    15,
+    burstStart,
+    burstSpread,
+    sec,
+    (tRel) => lerp(49.0, KEY_PO2.p30, easeInOutCubic(progress(tRel, plungeStart, plungeDur))),
+    { lifeSec: 1.55, radius: 13.5, driftLeft: 105, vxScale: 1.05, vyBase: -110 }
+  );
+
+  // Tall warm-gold bracket stamps straight down beside the plunge
+  const goldProg = easeOutCubic(progress(sec, plungeStart + 0.1, plungeDur * 0.92));
+
+  // Camera pushes to ~1.44x on the plunging cell (Director's Correction #2), then eases out to 1.0x for s07c
+  const zoomIn = easeInOutCubic(progress(sec, 0.0, 0.95));
+  const zoomOut = easeInOutCubic(progress(sec, 1.88, 0.62));
+  const camScale = lerp(1.0, 1.44, zoomIn * (1 - zoomOut));
+  const camCx = lerp(FRAME_W / 2, 740, zoomIn * (1 - zoomOut));
+  const camCy = lerp(FRAME_H / 2, 415, zoomIn * (1 - zoomOut));
+
+  // Faint ghost of the 2 lights up on the flat top for quiet silent visual contrast
+  const clayPulse = 0.55;
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, backgroundColor: "#3a1a22", overflow: "hidden" }}>
+      <div style={cameraStyle(camCx, camCy, camScale)}>
+        <CurveStageBg globalFrame={globalFrame} />
+        <HillLayer drawToPo2={100} />
+        {/* Tiny clay 2-drop bracket stays on the flat top */}
+        <StepBracket
+          highPo2={KEY_PO2.p95}
+          lowPo2={KEY_PO2.p75}
+          color={PALETTE.clayBracket}
+          progress={1}
+          pulse={clayPulse}
+          side="right"
+        />
+        {/* Tall gold 27-drop bracket stamps down clearly on the RIGHT side of 50->30 */}
+        <StepBracket
+          highPo2={KEY_PO2.p50}
+          lowPo2={KEY_PO2.p30}
+          color={PALETTE.goldBracket}
+          progress={goldProg}
+          pulse={0.65}
+          side="right"
+        />
+        <RulerStick leftPo2={KEY_PO2.p30} highlight={0.85} />
+        <PressurePin po2={cellPo2} />
+        <HeroRedCell
+          ridgeX={ridgeX}
+          ridgeY={ridgeY}
+          filledCount={filledCount}
+          deoxBlend={deoxBlendAtSat(satAt(cellPo2))}
+        />
+        <FlyingSparks sparks={sparks} />
+      </div>
+
+      {/* Zero new text popups during silent hero shot — only the live counter dropping 85 -> 58! */}
+      <SiteCounter count={filledCount} x={190} y={84} color={PALETTE.inkIvory} />
+    </div>
+  );
+};
+
+// =========================================================================
+// s07c — Naming the steep drop & dropping the P50 stone at 26.67 mmHg
+// =========================================================================
+export const s07c: React.FC = () => {
+  const { frame, globalFrame, fps, durationSec, at } = useScene();
+  const sec = frame / fps;
+
+  const tSteep = at("curve is steep") / fps;
+  const tFall = at("filled sites fall") / fps;
+  const tHalf = at("half the sites") / fps;
+  const tCalled = at("called") / fps;
+  const tJustBelow = at("just below") / fps;
+
+  const ridgeX = xOf(KEY_PO2.p30);
+  const ridgeY = yOf(satAt(KEY_PO2.p30));
+
+  // Subtle gold highlight pulse along tall steep bracket
+  const goldPulseU = progress(sec, tSteep - 0.1, 2.0);
+  const goldPulse = goldPulseU > 0 && goldPulseU < 1 ? Math.sin(Math.PI * goldPulseU) * 0.85 : 0.2;
+
+  // 1) Tall translucent gold drop column spanning 50 -> 30 mmHg + sliding clay 2-site echo for 1:1 comparison
+  const dropColProg = easeOutCubic(progress(sec, 0.25, 2.8));
+  const dropColOp = fadeIn(frame, Math.round(0.2 * fps), 14) * 0.34;
+  const clayEchoU = easeInOutCubic(progress(sec, 1.3, 2.2));
+  const clayEchoX = lerp(xOf(KEY_PO2.p95) + 18, xOf(KEY_PO2.p50) + 48, clayEchoU);
+  const clayEchoOp = fadeWindow(frame, Math.round(1.1 * fps), Math.round((tHalf - 0.1) * fps), 12, 16);
+
+  // 2) Projection ribbons sweeping left from 85% and 58% to the y-axis + 27-site vertical gauge band
+  const proj85Prog = easeOutCubic(progress(sec, tFall - 0.9, 1.8));
+  const proj58Prog = easeOutCubic(progress(sec, tFall - 0.2, 1.8));
+  const gauge27Prog = easeOutCubic(progress(sec, tFall + 0.1, 2.0));
+  const projFade = fadeWindow(frame, Math.round((tFall - 1.0) * fps), Math.round((tHalf + 0.6) * fps), 10, 18);
+
+  // 3) P50 horizontal dashed line, 50% amber wash filling from axis out to 26.67, stone drop, vertical pin, & "just below 30" gap
+  const hLineProg = easeOutCubic(progress(sec, tHalf - 0.8, 1.8));
+  const halfWashProg = easeInOutCubic(progress(sec, tHalf - 0.5, 2.8));
+  const dropProg = easeOutCubic(progress(sec, tCalled - 0.1, 0.85));
+  const vPinProg = easeOutCubic(progress(sec, tCalled + 0.25, 1.1));
+  const gap30Prog = easeOutCubic(progress(sec, tJustBelow - 0.8, 1.4));
+  const rippleU = progress(sec, tCalled + 0.3, 1.6);
+
+  const opRange = fadeIn(frame, Math.round(tSteep * fps), 12);
+  const op85to58 = fadeIn(frame, Math.round(tFall * fps), 12);
+  const op27 = fadeIn(frame, Math.round((tFall + 0.4) * fps), 12);
+  const opP50 = fadeIn(frame, Math.round((tJustBelow - 0.5) * fps), 12);
+  const endFade = fadeOut(frame, Math.round((durationSec - 0.45) * fps), 12);
+
+  const x30 = xOf(KEY_PO2.p30);
+  const x50 = xOf(KEY_PO2.p50);
+  const xP50 = xOf(P50_MMHG);
+  const y85 = yOf(satAt(KEY_PO2.p50));
+  const y58 = yOf(satAt(KEY_PO2.p30));
+  const y50pct = yOf(50);
+  const y97 = yOf(satAt(KEY_PO2.p95));
+  const y95 = yOf(satAt(KEY_PO2.p75));
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, backgroundColor: "#3a1a22", overflow: "hidden" }}>
+      <CurveStageBg globalFrame={globalFrame} />
+      <HillLayer drawToPo2={100} />
+
+      {/* Purposeful progressive geometric layers for s07c */}
+      <svg
+        data-background="true"
+        width={FRAME_W}
+        height={FRAME_H}
+        viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+        style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <linearGradient id="s07c-gold-col" x1="0" y1={y85} x2="0" y2={860} gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={PALETTE.goldBracket} stopOpacity="0.65" />
+            <stop offset="100%" stopColor={PALETTE.goldBracket} stopOpacity="0.12" />
+          </linearGradient>
+          <linearGradient id="s07c-half-wash" x1="200" y1={y50pct} x2={xP50} y2={y50pct} gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={PALETTE.inkIvory} stopOpacity="0.28" />
+            <stop offset="100%" stopColor={PALETTE.goldBracket} stopOpacity="0.34" />
+          </linearGradient>
+        </defs>
+
+        {/* Tall gold drop column (50 -> 30 mmHg) */}
+        {dropColOp > 0.01 ? (
+          <rect
+            x={x30}
+            y={y85}
+            width={x50 - x30}
+            height={(y58 - y85) * dropColProg}
+            fill="url(#s07c-gold-col)"
+            opacity={dropColOp * 1.4}
+          />
+        ) : null}
+
+        {/* Quiet faint clay 2-site bar sliding over beside the tall gold 27-site bar for 1:1 comparison */}
+        {clayEchoOp > 0.01 ? (
+          <path
+            d={`M${clayEchoX - 10},${y85} L${clayEchoX},${y85} L${clayEchoX},${y85 + (y95 - y97)} L${clayEchoX - 10},${y85 + (y95 - y97)}`}
+            fill="none"
+            stroke={PALETTE.clayBracket}
+            strokeWidth={9}
+            strokeLinecap="round"
+            opacity={clayEchoOp * 0.92}
+          />
+        ) : null}
+
+        {/* 85% and 58% horizontal projections to y-axis + 27-site vertical difference bar */}
+        {projFade > 0.01 ? (
+          <>
+            {proj85Prog > 0.01 ? (
+              <rect
+                x={lerp(x50, 200, proj85Prog)}
+                y={y85 - 9}
+                width={Math.max(0, x50 - lerp(x50, 200, proj85Prog))}
+                height={18}
+                rx={6}
+                fill={PALETTE.goldBracket}
+                opacity={projFade * 0.34}
+              />
+            ) : null}
+            {proj58Prog > 0.01 ? (
+              <rect
+                x={lerp(x30, 200, proj58Prog)}
+                y={y58 - 9}
+                width={Math.max(0, x30 - lerp(x30, 200, proj58Prog))}
+                height={18}
+                rx={6}
+                fill={PALETTE.goldBracket}
+                opacity={projFade * 0.34}
+              />
+            ) : null}
+            {gauge27Prog > 0.01 ? (
+              <rect
+                x={200 - 40}
+                y={y85}
+                width={36}
+                height={(y58 - y85) * gauge27Prog}
+                rx={6}
+                fill={PALETTE.goldBracket}
+                opacity={projFade * 0.85}
+              />
+            ) : null}
+          </>
+        ) : null}
+
+        {/* Half-height (50%) wash filling from y-axis out to 26.67 mmHg on "half the sites are filled" */}
+        {halfWashProg > 0.01 ? (
+          <rect
+            x={200}
+            y={y50pct}
+            width={(xP50 - 200) * halfWashProg}
+            height={860 - y50pct}
+            fill="url(#s07c-half-wash)"
+            opacity={0.78}
+          />
+        ) : null}
+
+        {/* Vertical plumb pillar under P50 stone */}
+        {vPinProg > 0.01 ? (
+          <rect
+            x={xP50 - 11}
+            y={y50pct}
+            width={22}
+            height={(860 - y50pct) * vPinProg}
+            fill={PALETTE.inkIvory}
+            opacity={0.26}
+          />
+        ) : null}
+
+        {/* Expanding landing ripple when P50 stone touches down */}
+        {rippleU > 0 && rippleU < 1 ? (
+          <ellipse
+            cx={xP50}
+            cy={y50pct + 2}
+            rx={24 + rippleU * 76}
+            ry={10 + rippleU * 26}
+            fill="none"
+            stroke={PALETTE.inkIvory}
+            strokeWidth={4}
+            opacity={(1 - rippleU) * 0.78}
+          />
+        ) : null}
+
+        {/* Baseline gap highlight between P50 (26.67) and 30 mmHg ("just below 30") */}
+        {gap30Prog > 0.01 ? (
+          <rect
+            x={xP50}
+            y={860 - 18}
+            width={(x30 - xP50) * gap30Prog}
+            height={36}
+            rx={6}
+            fill={PALETTE.goldBracket}
+            opacity={0.62}
+          />
+        ) : null}
+      </svg>
+
+      <StepBracket
+        highPo2={KEY_PO2.p95}
+        lowPo2={KEY_PO2.p75}
+        color={PALETTE.clayBracket}
+        progress={1}
+        side="right"
+      />
+      <StepBracket
+        highPo2={KEY_PO2.p50}
+        lowPo2={KEY_PO2.p30}
+        color={PALETTE.goldBracket}
+        progress={1}
+        pulse={goldPulse}
+        side="right"
+      />
+
+      <RulerStick leftPo2={KEY_PO2.p30} highlight={goldPulse * 0.6} />
+      <PressurePin po2={KEY_PO2.p30} />
+
+      {/* P50 dashed 50% line + river pebble + vertical drop pin */}
+      <P50Stone
+        shiftMix={0}
+        dropProgress={dropProg}
+        hLineProgress={hLineProg}
+        vPinProgress={vPinProg}
+        opacity={hLineProg > 0.01 ? 1 : 0}
+      />
+
+      <HeroRedCell
+        ridgeX={ridgeX}
+        ridgeY={ridgeY}
+        filledCount={58}
+        deoxBlend={deoxBlendAtSat(satAt(KEY_PO2.p30))}
+        breathScale={1 + Math.sin(globalFrame * 0.04) * 0.007}
+      />
+
+      <SiteCounter count={58} x={190} y={84} color={PALETTE.inkIvory} />
+
+      {/* Labels on quiet sky / parchment */}
+      <CleanLabel
+        text="50 to 30 mmHg"
+        x={xOf(40)}
+        y={898}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="second equal 20 mmHg interval"
+        opacity={opRange * endFade}
+      />
+      <CleanLabel
+        text="85 to 58 of 100"
+        x={1060}
+        y={170}
+        align="left"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="rounded Severinghaus table saturation values"
+        opacity={op85to58 * endFade}
+      />
+      <CleanLabel
+        text="27 sites"
+        x={1060}
+        y={246}
+        align="left"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fontWeight={700}
+        underlineColor={PALETTE.goldBracket}
+        fixedNumber="difference of rounded steep-slope values"
+        opacity={op27 * endFade}
+      />
+      <CleanLabel
+        text="Table P50: 26.67 mmHg"
+        x={116}
+        y={268}
+        align="left"
+        color={PALETTE.inkIvory}
+        fontSize={LABEL_PX}
+        maxWidth={340}
+        fixedNumber="Severinghaus 1979 compiled table P50"
+        opacity={opP50 * endFade}
+        softShadow
+      />
+      {/* Clean bent elbow leader clear of text, y-axis (x=200, y>=430), and hero cell (x>=467) */}
+      {opP50 * endFade > 0.01 ? (
+        <svg
+          width={FRAME_W}
+          height={FRAME_H}
+          viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+          style={{ position: "absolute", left: 0, top: 0, opacity: opP50 * endFade, pointerEvents: "none" }}
+        >
+          <path
+            d={`M432,330 L442,330 L442,${y50pct - 12} L${xP50 - 28},${y50pct - 12}`}
+            fill="none"
+            stroke={PALETTE.inkIvory}
+            strokeWidth={2.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={0.82}
+          />
+          <circle cx={xP50 - 28} cy={y50pct - 12} r={6} fill={PALETTE.inkIvory} opacity={0.95} />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+// =========================================================================
+// s08 — The whole way in one glide (rewind 30->95, then glide 95->30 with faint muscle fibers!)
+// =========================================================================
+export const s08: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const sec = frame / fps;
+
+  const tNear = at("Near the lungs") / fps;
+  const tFlat = at("flat part") / fps;
+  const tMuscle = at("working muscle") / fps;
+  const tFalls = at("pressure in the blood falls") / fps;
+  const tSteep = at("steep part") / fps;
+  const tMuchMore = at("lets go of much more") / fps;
+
+  // Phase 1: Rewind smoothly 30 -> 95 mmHg (58 -> 97 LINEAR so max change per 5 frames <= 4!)
+  const rewindStart = 0.08;
+  const rewindDur = 2.0;
+  const inRewind = sec < tNear;
+
+  // Phase 2: Flat top 95 -> 75 (97 -> 95)
+  const flatStart = tFlat;
+  const flatDur = 2.6;
+
+  // Phase 3: Shoulder 75 -> 50 (95 -> 85)
+  const midStart = tMuscle;
+  const midDur = Math.max(2.6, tFalls - tMuscle + 0.8);
+
+  // Phase 4: Steep drop 50 -> 30 (85 -> 58)
+  const steepStart = tSteep;
+  const steepDur = Math.max(2.2, tMuchMore - tSteep + 0.9);
+
+  let cellPo2: number;
+  let filledCount: number;
+  let sparks: SparkSpec[] = [];
+
+  if (inRewind) {
+    const u = progress(sec, rewindStart, rewindDur);
+    cellPo2 = lerp(KEY_PO2.p30, KEY_PO2.p95, easeInOutCubic(u));
+    filledCount = Math.round(lerp(58, 97, u));
+  } else if (sec < midStart) {
+    const u = progress(sec, flatStart, flatDur);
+    cellPo2 = lerp(KEY_PO2.p95, KEY_PO2.p75, easeInOutCubic(u));
+    const dropped = (sec >= flatStart + 1.0 ? 1 : 0) + (sec >= flatStart + 1.8 ? 1 : 0);
+    filledCount = 97 - dropped;
+    sparks = makeBurstSparks(
+      2,
+      3,
+      flatStart + 1.0,
+      0.8,
+      sec,
+      (tr) => lerp(KEY_PO2.p95, KEY_PO2.p75, easeInOutCubic(progress(tr, flatStart, flatDur))),
+      { lifeSec: 1.5, radius: 13, driftLeft: 80, vyBase: -135 }
+    );
+  } else if (sec < steepStart) {
+    const u = progress(sec, midStart, midDur);
+    cellPo2 = lerp(KEY_PO2.p75, KEY_PO2.p50, easeInOutCubic(u));
+    const dropped = sec < midStart + 0.15 ? 0 : Math.min(10, Math.floor(((sec - (midStart + 0.15)) / (midDur - 0.35)) * 10) + 1);
+    filledCount = 95 - dropped;
+    sparks = makeBurstSparks(
+      10,
+      5,
+      midStart + 0.15,
+      midDur - 0.35,
+      sec,
+      (tr) => lerp(KEY_PO2.p75, KEY_PO2.p50, easeInOutCubic(progress(tr, midStart, midDur))),
+      { lifeSec: 1.55, radius: 12.5, driftLeft: 140, vyBase: -110 }
+    );
+  } else {
+    const u = progress(sec, steepStart, steepDur);
+    cellPo2 = lerp(KEY_PO2.p50, KEY_PO2.p30, easeInOutCubic(u));
+    const dropped = sec < steepStart + 0.12 ? 0 : Math.min(27, Math.floor(((sec - (steepStart + 0.12)) / (steepDur - 0.35)) * 27) + 1);
+    filledCount = 85 - dropped;
+    sparks = [
+      ...makeBurstSparks(
+        10,
+        5,
+        midStart + 0.15,
+        midDur - 0.35,
+        sec,
+        (tr) => lerp(KEY_PO2.p75, KEY_PO2.p50, easeInOutCubic(progress(tr, midStart, midDur))),
+        { lifeSec: 1.55, radius: 12.5, driftLeft: 140, vyBase: -110 }
+      ),
+      ...makeBurstSparks(
+        27,
+        15,
+        steepStart + 0.12,
+        steepDur - 0.35,
+        sec,
+        (tr) => lerp(KEY_PO2.p50, KEY_PO2.p30, easeInOutCubic(progress(tr, steepStart, steepDur))),
+        { lifeSec: 1.9, radius: 13.5, driftLeft: 210, vxScale: 1.15, vyBase: -100 }
+      ),
+    ];
+  }
+
+  const ridgeX = xOf(cellPo2);
+  const ridgeY = yOf(satAt(cellPo2));
+
+  // Faint muscle fibers from opening picture appear on left edge so we see where the oxygen goes (Director's Correction #7)
+  const muscleEcho = fadeIn(frame, Math.round((tMuscle - 0.6) * fps), 24);
+
+  const opFlatLabel = fadeIn(frame, Math.round((tFlat + 0.2) * fps), 12);
+  const opSteepLabel = fadeIn(frame, Math.round((tSteep + 0.2) * fps), 12);
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, backgroundColor: "#3a1a22", overflow: "hidden" }}>
+      <CurveStageBg globalFrame={globalFrame} muscleEcho={muscleEcho} />
+      <HillLayer drawToPo2={100} />
+
+      <StepBracket
+        highPo2={KEY_PO2.p95}
+        lowPo2={KEY_PO2.p75}
+        color={PALETTE.clayBracket}
+        progress={1}
+        pulse={sec >= tNear && sec < tMuscle ? 0.65 : 0.15}
+        side="right"
+      />
+      <StepBracket
+        highPo2={KEY_PO2.p50}
+        lowPo2={KEY_PO2.p30}
+        color={PALETTE.goldBracket}
+        progress={1}
+        pulse={sec >= tSteep ? 0.85 : 0.15}
+        side="right"
+      />
+      <P50Stone shiftMix={0} dropProgress={1} hLineProgress={1} vPinProgress={1} opacity={0.75} />
+      <RulerStick leftPo2={sec >= tMuscle ? KEY_PO2.p30 : KEY_PO2.p75} />
+      <PressurePin po2={cellPo2} />
+
+      <HeroRedCell
+        ridgeX={ridgeX}
+        ridgeY={ridgeY}
+        filledCount={filledCount}
+        deoxBlend={deoxBlendAtSat(satAt(cellPo2))}
+      />
+      <FlyingSparks sparks={sparks} />
+
+      <SiteCounter count={filledCount} x={190} y={84} color={PALETTE.inkIvory} />
+
+      <CleanLabel
+        text="Steep middle: 27 sites"
+        x={xOf(40)}
+        y={946}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fontWeight={700}
+        underlineColor={PALETTE.goldBracket}
+        fixedNumber="rounded steep-slope drop"
+        opacity={opSteepLabel}
+      />
+      <CleanLabel
+        text="Flat top: 2 sites"
+        x={xOf(85)}
+        y={946}
+        align="center"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        underlineColor={PALETTE.clayBracket}
+        fixedNumber="rounded plateau drop"
+        opacity={opFlatLabel}
+      />
+    </div>
+  );
+};
+
+// =========================================================================
+// s09 — Working muscle shifts the curve right (qualitative; NO fake numbers!)
+// =========================================================================
+export const s09: React.FC = () => {
+  const { frame, globalFrame, fps, durationSec, at } = useScene();
+  const sec = frame / fps;
+
+  const tStd = at("standard curve") / fps;
+  const tWork = at("Working muscle") / fps;
+  const tCO2 = at("Carbon dioxide rises") / fps;
+  const tShift = at("shifts the curve") / fps;
+  const tUp = at("goes up") / fps;
+  const tMoreOff = at("more oxygen comes off") / fps;
+
+  // Slide smoothly from 30 -> 40 mmHg at opening, then hold X STRICTLY LOCKED at 40 mmHg!
+  const settleU = easeInOutCubic(progress(sec, 0, 1.3));
+  const cellPo2 = lerp(KEY_PO2.p30, KEY_PO2.p40, settleU);
+
+  // 1) "This is a standard curve... held fixed": traveling luminous trace along the reference curve + baseline anchor sweep
+  const traceProg = easeInOutCubic(progress(sec, 0.9, 5.8));
+  const traceFade = fadeWindow(frame, Math.round(0.8 * fps), Math.round((tWork + 0.5) * fps), 12, 16);
+  const tracePo2 = traceProg * 100;
+  const tracePts: string[] = [];
+  if (tracePo2 > 0.5) {
+    for (let p = 0; p <= tracePo2; p += 1.5) {
+      tracePts.push(`${p === 0 ? "M" : "L"}${xOf(p).toFixed(1)},${yOf(satAt(p)).toFixed(1)}`);
+    }
+    tracePts.push(`L${xOf(tracePo2).toFixed(1)},${yOf(satAt(tracePo2)).toFixed(1)}`);
+  }
+  const traceHeadX = xOf(tracePo2);
+  const traceHeadY = yOf(satAt(tracePo2));
+
+  // 2) Rule 7 light shift: warm amber-rose acid & CO2 mist sweeps steadily rightward from working muscle edge starting at tWork!
+  const acidMist = easeInOutCubic(progress(sec, tWork - 0.4, 5.8));
+  const mistReachX = lerp(240, 1280, easeInOutCubic(progress(sec, tWork - 0.4, 6.2)));
+  const plumeOp = fadeWindow(frame, Math.round((tWork - 0.2) * fps), Math.round((durationSec - 0.2) * fps), 14, 14);
+
+  // Qualitative rightward hill shift (smoothly slides right, leaving pale dashed reference ridge!)
+  const shiftMix = easeInOutCubic(progress(sec, tShift - 0.1, 2.3));
+
+  // Cell sits strictly on the live ridge directly above PO2 = 40 (drops straight DOWN as hill slides right!)
+  const curSat = shiftMix > 0 ? satAtShifted(cellPo2, shiftMix) : satAt(cellPo2);
+  const ridgeX = xOf(cellPo2);
+  const ridgeY = yOf(curSat);
+
+  // As the cell drops down at constant PO2=40, ~17 coral lights burst out into the warm acid mist (stay low/left clear of labels!)
+  const dropLightsCount = Math.round(shiftMix * 17);
+  const visualFilled = Math.max(0, 75 - dropLightsCount);
+  const shiftSparks: SparkSpec[] = [];
+  if (shiftMix > 0.02) {
+    for (let i = 0; i < 17; i++) {
+      const tRel = tShift + (i / 17) * 2.0;
+      if (sec < tRel) continue;
+      const sDef = SEATS[SEAT_ORDER[22 + i]];
+      const sAtRel = easeInOutCubic(progress(tRel, tShift - 0.1, 2.3));
+      const ry = yOf(satAtShifted(KEY_PO2.p40, sAtRel));
+      shiftSparks.push({
+        key: `s09-${i}`,
+        startX: xOf(KEY_PO2.p40) + sDef.dx,
+        startY: ry - 161.1 + sDef.dy,
+        vx: -210 - (i % 4) * 44,
+        vy: -12 + ((i % 3) - 1) * 34,
+        ageSec: sec - tRel,
+        lifeSec: 1.65,
+        radius: 13,
+        driftLeft: 120,
+      });
+    }
+  }
+
+  // Labels (<= 4 at once! Fade cleanly before s10)
+  const endFade = fadeOut(frame, Math.round((durationSec - 0.5) * fps), 12);
+  const footOff = 1 - fadeIn(frame, Math.round(tShift * fps) - 4, 14); // the footer is true of the reference curve only
+  const opSource = fadeIn(frame, Math.round(tStd * fps), 14) * footOff;
+  const opCond = fadeIn(frame, Math.round((tStd + 0.5) * fps), 14) * footOff;
+  const opHigherP50 = fadeIn(frame, Math.round((tUp - 0.25) * fps), 12);
+  const opShiftNote = fadeIn(frame, Math.round((tShift + 0.2) * fps), 12);
+
+  // Highlight vertical "same oxygen pressure" line strongly on "more oxygen comes off"
+  const guideOp = Math.max(0.42, 0.92 * fadeIn(frame, Math.round((tMoreOff - 0.4) * fps), 12));
+  const workPulse = progress(sec, tWork, 1.5);
+  void workPulse;
+  const shiftedP50X = xOf(P50_MMHG * (1 + 0.32 * shiftMix));
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, backgroundColor: "#3a1a22", overflow: "hidden" }}>
+      <CurveStageBg globalFrame={globalFrame} acidMist={acidMist} />
+
+      {/* Warm advancing CO2 & acid mist plumes rolling rightward from working muscle ("Working muscle doesn't hold them fixed... more acidic") */}
+      {plumeOp > 0.01 ? (
+        <svg
+          data-background="true"
+          width={FRAME_W}
+          height={FRAME_H}
+          viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+          style={{ position: "absolute", left: 0, top: 0, opacity: plumeOp, pointerEvents: "none" }}
+        >
+          <defs>
+            <filter id="s09-acid-blur" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="32" />
+            </filter>
+            <linearGradient id="s09-acid-sweep" x1="0" y1="0" x2={mistReachX} y2="0" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#94222c" stopOpacity="0.46" />
+              <stop offset="58%" stopColor="#c44530" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#c44530" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <rect x={0} y={0} width={mistReachX} height={860} fill="url(#s09-acid-sweep)" />
+          <g filter="url(#s09-acid-blur)">
+            {[0, 1, 2, 3, 4].map((i) => {
+              const pU = progress(sec, tWork - 0.1 + i * 0.75, 5.2);
+              if (pU <= 0) return null;
+              const cx = lerp(60 + i * 75, 560 + i * 135, easeOutCubic(pU));
+              const cy = lerp(820 - i * 40, 340 + (i % 3) * 110, easeOutCubic(pU));
+              const rx = 120 + i * 24 + pU * 90;
+              const ry = 70 + pU * 55;
+              return (
+                <ellipse
+                  key={i}
+                  cx={cx}
+                  cy={cy}
+                  rx={rx}
+                  ry={ry}
+                  fill={i % 2 === 0 ? "#b8362e" : "#d15f38"}
+                  opacity={Math.min(1, pU * 1.4) * 0.34}
+                />
+              );
+            })}
+          </g>
+        </svg>
+      ) : null}
+
+      <HillLayer
+        drawToPo2={100}
+        shiftMix={shiftMix}
+        refDashOpacity={fadeIn(frame, Math.round((tShift - 0.2) * fps), 14)}
+      />
+
+      {/* Traveling sunlit trace along the fixed standard curve + baseline anchor sweep */}
+      {traceFade > 0.01 && tracePts.length > 1 ? (
+        <svg
+          data-background="true"
+          width={FRAME_W}
+          height={FRAME_H}
+          viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+          style={{ position: "absolute", left: 0, top: 0, opacity: traceFade, pointerEvents: "none" }}
+        >
+          <rect
+            x={200}
+            y={862}
+            width={Math.max(0, traceHeadX - 200)}
+            height={18}
+            rx={5}
+            fill={PALETTE.inkIvory}
+            opacity={0.44}
+          />
+          <path
+            d={tracePts.join(" ")}
+            fill="none"
+            stroke={PALETTE.inkIvory}
+            strokeWidth={22}
+            strokeLinecap="round"
+            opacity={0.28}
+          />
+          <path
+            d={tracePts.join(" ")}
+            fill="none"
+            stroke={PALETTE.inkIvory}
+            strokeWidth={7}
+            strokeLinecap="round"
+            opacity={0.86}
+          />
+          <circle cx={traceHeadX} cy={traceHeadY} r={16} fill={PALETTE.inkIvory} opacity={0.92} />
+        </svg>
+      ) : null}
+
+      {/* P50 stone rolls right along y=50%, leaving pale dashed ghost pin */}
+      <P50Stone
+        shiftMix={shiftMix}
+        dropProgress={1}
+        hLineProgress={1}
+        vPinProgress={1}
+        ghostRefOpacity={fadeIn(frame, Math.round(tShift * fps), 14)}
+      />
+
+      {/* Thin upright line from ground to cell keeping "same oxygen pressure" readable (Director's Correction #8) */}
+      <PressurePin
+        po2={cellPo2}
+        sat={curSat}
+        guideOpacity={guideOp}
+        emphasize={sec >= tMoreOff ? 0.85 : 0.25}
+      />
+
+      {/* Hide numeric data-counted / SiteCounter during qualitative shift (honesty rule!) */}
+      <HeroRedCell
+        ridgeX={ridgeX}
+        ridgeY={ridgeY}
+        filledCount={sec < tShift ? Math.round(lerp(58, 75, settleU)) : visualFilled}
+        deoxBlend={deoxBlendAtSat(curSat)}
+        hideCountAttrs
+      />
+      <FlyingSparks sparks={shiftSparks} />
+
+      {/* Reference conditions & source line on parchment band below y=880 */}
+      <CleanLabel
+        text="37°C, pH 7.4, PCO2 ~40 mmHg"
+        x={108}
+        y={962}
+        align="left"
+        color={PALETTE.inkDark}
+        fontSize={LABEL_PX}
+        fixedNumber="reference curve conditions from Severinghaus 1979"
+        opacity={opCond * endFade}
+      />
+      <CleanLabel
+        text="Severinghaus, 1979 (compiled table)"
+        x={1812}
+        y={968}
+        align="right"
+        color={PALETTE.inkDark}
+        fontSize={SOURCE_PX}
+        fixedNumber="source citation publication year"
+        opacity={opSource * endFade}
+      />
+
+      {/* Qualitative shift note on clear upper-left sky */}
+      <CleanLabel
+        text="Illustrative right shift with higher acidity"
+        x={124}
+        y={104}
+        align="left"
+        color={PALETTE.inkIvory}
+        fontSize={LABEL_PX}
+        maxWidth={560}
+        opacity={opShiftNote * endFade}
+        softShadow
+      />
+
+      {/* Higher P50 on clear upper-left sky above y-axis (y>=430) with clean bent elbow leader clear of cell (x>=611) */}
+      <CleanLabel
+        text="Higher P50"
+        x={116}
+        y={286}
+        align="left"
+        color={PALETTE.inkIvory}
+        fontSize={LABEL_PX}
+        fixedNumber="qualitative P50 term"
+        opacity={opHigherP50 * endFade}
+        softShadow
+      />
+      {opHigherP50 * endFade > 0.01 ? (
+        <svg
+          width={FRAME_W}
+          height={FRAME_H}
+          viewBox={`0 0 ${FRAME_W} ${FRAME_H}`}
+          style={{ position: "absolute", left: 0, top: 0, opacity: opHigherP50 * endFade, pointerEvents: "none" }}
+        >
+          <path
+            d={`M382,312 L552,312 L552,${yOf(50) - 12} L${shiftedP50X - 28},${yOf(50) - 12}`}
+            fill="none"
+            stroke={PALETTE.inkIvory}
+            strokeWidth={2.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={0.82}
+          />
+          <circle cx={shiftedP50X - 28} cy={yOf(50) - 12} r={6} fill={PALETTE.inkIvory} opacity={0.95} />
+        </svg>
+      ) : null}
+    </div>
+  );
+};
+
+// =========================================================================
+// s10 — Closing sentence (calm iconic curve, NO labels, gentle rewind & release)
+// =========================================================================
+export const s10: React.FC = () => {
+  const { frame, globalFrame, fps, at } = useScene();
+  const sec = frame / fps;
+
+  const tSame = at("same hemoglobin") / fps;
+  const tHigh = at("pressure is high") / fps;
+  const tFalls = at("pressure falls") / fps;
+  const tLetGo = at("lets oxygen go") / fps;
+
+  // Ease gently back from shifted curve to fixed reference curve at opening
+  const resetMix = 1 - easeInOutCubic(progress(sec, 0, Math.max(1.2, tSame + 0.5)));
+
+  // Ride gently up to the plateau (95) on "pressure is high", then smoothly down to 30 on "pressure falls... lets oxygen go"
+  let cellPo2: number;
+  if (sec < tFalls) {
+    cellPo2 = lerp(KEY_PO2.p40, KEY_PO2.p95, easeInOutCubic(progress(sec, Math.max(0.6, tHigh - 1.2), 2.8)));
+  } else {
+    cellPo2 = lerp(KEY_PO2.p95, KEY_PO2.p30, easeInOutCubic(progress(sec, tFalls, Math.max(2.6, tLetGo - tFalls + 1.0))));
+  }
+
+  const curSat = resetMix > 0.005 ? satAtShifted(cellPo2, resetMix) : satAt(cellPo2);
+  const ridgeX = xOf(cellPo2);
+  const ridgeY = yOf(curSat);
+  const visualFilled = Math.max(0, Math.min(100, Math.round(curSat)));
+
+  // Soft final ribbon of lights drifting off in working muscle
+  const sparks =
+    sec >= tFalls + 0.4
+      ? makeBurstSparks(
+          16,
+          18,
+          tFalls + 0.5,
+          2.8,
+          sec,
+          (tr) => lerp(KEY_PO2.p95, KEY_PO2.p30, easeInOutCubic(progress(tr, tFalls, Math.max(2.6, tLetGo - tFalls + 1.0)))),
+          { lifeSec: 2.0, radius: 12.5, driftLeft: 140, vyBase: -105 }
+        )
+      : [];
+
+  return (
+    <div id="stemhop-stage" style={{ position: "absolute", inset: 0, backgroundColor: "#3a1a22", overflow: "hidden" }}>
+      <CurveStageBg globalFrame={globalFrame} acidMist={resetMix * 0.85} />
+      <HillLayer drawToPo2={100} shiftMix={resetMix} refDashOpacity={resetMix * 0.85} />
+
+      <StepBracket
+        highPo2={KEY_PO2.p95}
+        lowPo2={KEY_PO2.p75}
+        color={PALETTE.clayBracket}
+        progress={1}
+        opacity={1 - resetMix * 0.5}
+        side="right"
+      />
+      <StepBracket
+        highPo2={KEY_PO2.p50}
+        lowPo2={KEY_PO2.p30}
+        color={PALETTE.goldBracket}
+        progress={1}
+        opacity={1 - resetMix * 0.5}
+        side="right"
+      />
+      <P50Stone shiftMix={resetMix} dropProgress={1} hLineProgress={1} vPinProgress={1} opacity={0.85} />
+      <RulerStick leftPo2={KEY_PO2.p30} opacity={0.85 * (1 - resetMix)} />
+      <PressurePin po2={cellPo2} />
+
+      <HeroRedCell
+        ridgeX={ridgeX}
+        ridgeY={ridgeY}
+        filledCount={visualFilled}
+        deoxBlend={deoxBlendAtSat(curSat)}
+        hideCountAttrs
+        breathScale={1 + Math.sin(globalFrame * 0.04) * 0.007}
+      />
+      <FlyingSparks sparks={sparks} />
+    </div>
+  );
+};
+
+// =========================================================================
+// s11_end_card — shared engine BrandEnd (3.9 s silent)
+// =========================================================================
+export const s11_end_card: React.FC = () => <BrandEnd />;
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import type { SceneMap } from "../../engine/src";
+import { s01, title_card, s02, s03, s04, s05 } from "./scenesA";
+import { s06_hold, s07, s07b, s07c, s08, s09, s10, s11_end_card } from "./scenesB";
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s07b,
+  s07c,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

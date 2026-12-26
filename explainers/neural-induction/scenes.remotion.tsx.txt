@@ -1,0 +1,1821 @@
+// ===== caps.tsx =====
+import React from "react";
+import { clamp, easeInOutCubic, useScene } from "../../engine/src";
+import type { P } from "./geo";
+import { Amber, assert, C, mix, Receptor } from "./parts";
+import { SvgImg } from "./svgimg";
+
+export const RX = 450;
+export const RY = 432;
+export const LEFT: P = [490, 494];
+export const RIGHT: P = [1430, 494];
+
+const rnd = (n: number) => {
+  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+// 19 cells, the same places in both caps
+const CORNERS = [0, 2, 7, 11, 16, 18];
+export const CELLS: { x: number; y: number; row: number }[] = [3, 4, 5, 4, 3]
+  .flatMap((n, r) => Array.from({ length: n }, (_, i) => ({ x: (i - (n - 1) / 2) * 172, y: (r - 2) * 144, row: r })))
+  .map((c, i) => {
+    const k = CORNERS.includes(i) ? 0.95 : 1;
+    return { row: c.row, x: c.x * k + (rnd(i) - 0.5) * 14, y: c.y * k + (rnd(i + 40) - 0.5) * 12 };
+  });
+assert(CELLS.length === 19, "a cap has 19 cells");
+
+// ---------------------------------------------------------------- tissue: each cell presses on its neighbors
+const OUTLINE: P[] = Array.from({ length: 90 }, (_, i) => {
+  const a = (i / 90) * Math.PI * 2;
+  const w = 1 + 0.01 * Math.sin(7 * a) + 0.007 * Math.sin(13 * a + 1);
+  return [Math.cos(a) * RX * w, Math.sin(a) * RY * w];
+});
+const RIM: P[] = Array.from({ length: 44 }, (_, k) => {
+  const a = ((k + 0.5) / 44) * Math.PI * 2;
+  const r = 0.965 + 0.016 * Math.sin(k * 3.7);
+  return [Math.cos(a) * RX * r, Math.sin(a) * RY * r];
+});
+const SITES: P[] = [...CELLS.map((c): P => [c.x, c.y]), ...RIM];
+const isMain = (i: number) => i < CELLS.length;
+
+const clipHalf = (poly: P[], nx: number, ny: number, lim: number): P[] => {
+  const out: P[] = [];
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length];
+    const da = a[0] * nx + a[1] * ny - lim;
+    const db = b[0] * nx + b[1] * ny - lim;
+    if (da <= 0) out.push(a);
+    if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+      const u = da / (da - db);
+      out.push([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]);
+    }
+  });
+  return out;
+};
+
+const territory = (i: number): P[] =>
+  SITES.reduce((poly, s, j) => {
+    if (j === i) return poly;
+    const [x, y] = SITES[i];
+    const d = Math.hypot(s[0] - x, s[1] - y);
+    const nx = (s[0] - x) / d;
+    const ny = (s[1] - y) / d;
+    const inset = isMain(i) && isMain(j) ? 4.5 : isMain(i) || isMain(j) ? 4.5 : 2;
+    return clipHalf(poly, nx, ny, nx * (x + s[0]) * 0.5 + ny * (y + s[1]) * 0.5 - inset);
+  }, OUTLINE);
+
+const soften = (poly: P[], step: number, passes: number): P[] => {
+  let pts: P[] = poly.flatMap((a, i) => {
+    const b = poly[(i + 1) % poly.length];
+    const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    return Array.from({ length: n }, (_, k): P => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+  });
+  for (let q = 0; q < passes; q++) {
+    pts = pts.map((_, i): P => {
+      const near = [-2, -1, 0, 1, 2].map((d) => pts[(i + d + pts.length) % pts.length]);
+      return [near.reduce((s, p) => s + p[0], 0) / 5, near.reduce((s, p) => s + p[1], 0) / 5];
+    });
+  }
+  return pts;
+};
+
+const curve = (p: P[]) => {
+  const m = (a: P, b: P) => `${((a[0] + b[0]) / 2).toFixed(1)} ${((a[1] + b[1]) / 2).toFixed(1)}`;
+  return `M ${m(p[p.length - 1], p[0])} ` + p.map((q, i) => `Q ${q[0].toFixed(1)} ${q[1].toFixed(1)} ${m(q, p[(i + 1) % p.length])}`).join(" ") + " Z";
+};
+
+// the membrane dips where the receptors sit, so the seam has room for their arms and a dot
+const POLYS: P[][] = CELLS.map((c, i) =>
+  soften(territory(i), 8, 2).map(([x, y]): P => {
+    const u = (x - c.x) / 38;
+    return y < c.y && Math.abs(u) < 1 ? [x, y + 15 * Math.cos((u * Math.PI) / 2) ** 2] : [x, y];
+  })
+);
+const PATHS = POLYS.map(curve);
+const RIM_PATHS = RIM.map((_, k) => curve(soften(territory(CELLS.length + k), 6, 2)));
+const OUT_PATH = curve(OUTLINE);
+
+/** Where the two receptors of a cell pierce its upper membrane. */
+const ANCHOR: P[] = CELLS.map((c, i) => {
+  const ys: number[] = [];
+  POLYS[i].forEach((a, k) => {
+    const b = POLYS[i][(k + 1) % POLYS[i].length];
+    if ((a[0] - c.x) * (b[0] - c.x) <= 0 && a[0] !== b[0]) ys.push(a[1] + ((b[1] - a[1]) * (c.x - a[0])) / (b[0] - a[0]));
+  });
+  assert(ys.length > 0, `cell ${i} has no upper membrane`);
+  return [c.x, Math.min(...ys)];
+});
+const dock = (k: number): P => [ANCHOR[k][0], ANCHOR[k][1] - 29];
+
+const grain = (seed: number) =>
+  Array.from({ length: 420 }, (_, i) => {
+    const x = (rnd(seed + i) - 0.5) * 2 * RX;
+    const y = (rnd(seed + i + 900) - 0.5) * 2 * RY;
+    const r = 1.2 + rnd(seed + i + 1800) * 2.6;
+    return `M ${(x - r).toFixed(1)} ${y.toFixed(1)} a ${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 ${(2 * r).toFixed(1)} 0 a ${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 ${(-2 * r).toFixed(1)} 0`;
+  }).join(" ");
+const GRAIN_LIGHT = grain(3);
+const GRAIN_DARK = grain(5000);
+
+// who sends to cell k: a neighbor in the row above, or beside it in the top row
+const SOURCE = CELLS.map((c, k) => {
+  if (c.row === 0) return k === 0 ? 1 : k - 1;
+  const above = CELLS.map((d, j) => ({ d, j })).filter(({ d }) => d.row === c.row - 1);
+  return above.sort((a, b) => Math.abs(a.d.x - c.x) - Math.abs(b.d.x - c.x))[0].j;
+});
+export const SET_A = CELLS.map((_, i) => i).filter((i) => i % 2 === 0);
+export const SET_B = CELLS.map((_, i) => i).filter((i) => i % 2 === 1);
+
+const PERIOD = 40;
+const phaseOf = (k: number, t: number) => ((((t + k * 17) % PERIOD) + PERIOD) % PERIOD) / PERIOD;
+
+/** A dot's way out of one cell, across the seam, into another cell's receptors. */
+const passing = (from: number, to: number, u: number): P => {
+  const s = CELLS[from];
+  const b = dock(to);
+  const a: P = [mix(s.x, b[0], 0.22), mix(s.y, b[1], 0.22)];
+  const c: P = [b[0], b[1] - 20];
+  const q = 1 - u;
+  return [q * q * a[0] + 2 * q * u * c[0] + u * u * b[0], q * q * a[1] + 2 * q * u * c[1] + u * u * b[1]];
+};
+
+// the messages of s09: from the middle cell outward, each from a cell already reached
+export const CHAIN = (() => {
+  const dist = (a: number, b: number) => Math.hypot(CELLS[a].x - CELLS[b].x, CELLS[a].y - CELLS[b].y);
+  const order = CELLS.map((_, i) => i).sort((a, b) => dist(a, 9) - dist(b, 9) || a - b);
+  return order.slice(1).map((to, n) => ({ to, from: order.slice(0, n + 1).sort((a, b) => dist(a, to) - dist(b, to))[0] }));
+})();
+const HOP = 9;
+const FLY = 14;
+
+export const OpenCap: React.FC<{
+  c: P;
+  jammed?: boolean;
+  blue?: number[];
+  lit?: number[];
+  /** composition frame, for the moving dots */
+  t: number;
+  setA?: number;
+  setB?: number;
+  /** frames since the cells began telling one another */
+  chain?: number;
+  id: string;
+}> = ({ c, jammed, blue, lit, t, setA = 1, setB = 0, chain = -1, id }) => {
+  const { mediaSrc } = useScene();
+  const avg = blue ? blue.reduce((a, b) => a + b, 0) / blue.length : 0;
+  const active = [...SET_A.map((k) => ({ k, op: setA })), ...SET_B.map((k) => ({ k, op: setB }))].filter((d) => d.op > 0.01);
+  const told = CELLS.map((_, k) => {
+    if (chain < 0) return 0;
+    const n = CHAIN.findIndex((h) => h.to === k);
+    return clamp((chain - (n < 0 ? 0 : n * HOP + FLY)) / 8);
+  });
+  const glow = (k: number, op: number, key: string) => (
+    <circle key={key} clipPath={`url(#${id}-c${k})`} cx={CELLS[k].x} cy={CELLS[k].y} r={92} fill={`url(#${id}-glow)`} opacity={op} />
+  );
+  return (
+    <g transform={`translate(${c[0]} ${c[1]})`}>
+      <radialGradient id={`${id}-soft`} cx="0.34" cy="0.28" r="0.82">
+        <stop offset="0" stopColor={mixColor("#FFF4E2", "#BFE0FF", avg)} stopOpacity={0.5} />
+        <stop offset="0.45" stopColor={mixColor("#FFF4E2", "#BFE0FF", avg)} stopOpacity={0.05} />
+        <stop offset="1" stopColor={mixColor("#2A1008", "#06245C", avg)} stopOpacity={0.4} />
+      </radialGradient>
+      <radialGradient id={`${id}-shade`} cx="0.36" cy="0.3" r="0.75">
+        <stop offset="0" stopColor={mixColor("#FFF2DC", "#D5EAFF", avg)} stopOpacity={0.12} />
+        <stop offset="0.55" stopColor={mixColor("#140A06", "#041438", avg)} stopOpacity={0} />
+        <stop offset="1" stopColor={mixColor("#140A06", "#041438", avg)} stopOpacity={0.42} />
+      </radialGradient>
+      <radialGradient id={`${id}-glow`}>
+        <stop offset="0" stopColor="#FFF6E8" stopOpacity={0.95} />
+        <stop offset="0.5" stopColor="#FFD9B0" stopOpacity={0.6} />
+        <stop offset="1" stopColor="#FFD9B0" stopOpacity={0} />
+      </radialGradient>
+      <radialGradient id={`${id}-halo`}>
+        <stop offset="0.4" stopColor="#FFFFFF" stopOpacity={0.9} />
+        <stop offset="1" stopColor="#CFE8FF" stopOpacity={0} />
+      </radialGradient>
+      <clipPath id={`${id}-out`}>
+        <path d={OUT_PATH} />
+      </clipPath>
+      <clipPath id={`${id}-all`}>
+        {[...PATHS, ...RIM_PATHS].map((d, i) => (
+          <path key={i} d={d} />
+        ))}
+      </clipPath>
+      {PATHS.map((d, i) => (
+        <clipPath key={i} id={`${id}-c${i}`}>
+          <path d={d} />
+        </clipPath>
+      ))}
+
+      <g clipPath={`url(#${id}-out)`}>
+        <SvgImg href={mediaSrc("embryo.jpg")!} x={-960 * 2.4} y={-775 * 2.4} width={1920 * 2.4} height={1080 * 2.4} />
+        <path d={OUT_PATH} fill={mixColor(jammed ? "#21150C" : "#240E08", "#08172C", avg)} opacity={0.86} />
+        <path d={GRAIN_LIGHT} fill={mixColor("#C99A72", "#7FA8D8", avg)} opacity={0.22} />
+        <path d={GRAIN_DARK} fill="#000000" opacity={0.35} />
+      </g>
+
+      {RIM_PATHS.map((d, k) => {
+        const near = blue ? blue.reduce((s, b, j) => (Math.hypot(CELLS[j].x - RIM[k][0], CELLS[j].y - RIM[k][1]) < 230 ? Math.max(s, b) : s), 0) : 0;
+        const tone = rnd(k + 70);
+        const fill = mixColor(mixColor(jammed ? "#A87C52" : "#A64F30", jammed ? "#BD9166" : "#BA603C", tone), mixColor("#1F65BC", "#2F7AD2", tone), near);
+        return (
+          <g key={k}>
+            <path d={d} fill={fill} stroke={mixColor(jammed ? "#5C3E24" : "#57220F", "#173A62", near)} strokeWidth={2.5} />
+            <path d={d} fill={`url(#${id}-soft)`} />
+            <circle cx={RIM[k][0] * 0.965} cy={RIM[k][1] * 0.965} r={8} fill="#FFF0DC" opacity={0.35} />
+          </g>
+        );
+      })}
+      {PATHS.map((d, i) => {
+        const b = blue?.[i] ?? 0;
+        return (
+          <path
+            key={i}
+            d={d}
+            fill={mixColor(jammed ? "#CDA070" : "#C86842", "#3D8BE8", b)}
+            stroke={mixColor(jammed ? "#7A5433" : "#7C311A", "#1F4C82", b)}
+            strokeWidth={5}
+            strokeLinejoin="round"
+          />
+        );
+      })}
+      <g clipPath={`url(#${id}-all)`} style={{ mixBlendMode: "soft-light" }} opacity={1 - 0.45 * avg}>
+        <SvgImg href={mediaSrc("membranes.jpg")!} x={-540 * 2.2} y={-540 * 2.2} width={1920 * 2.2} height={1080 * 2.2} />
+      </g>
+      {PATHS.map((d, i) => (
+        <path key={i} d={d} fill={`url(#${id}-soft)`} />
+      ))}
+      <path d={OUT_PATH} fill={`url(#${id}-shade)`} />
+
+      {CELLS.map((cell, i) => {
+        const b = blue?.[i] ?? 0;
+        const l = lit?.[i] ?? 0;
+        const pale = mixColor(mixColor(jammed ? "#EAD0A8" : "#EBB08C", "#A3C6EE", b), "#F4FBFF", l);
+        return (
+          <g key={i}>
+            {l > 0 ? <circle cx={cell.x + 4} cy={cell.y + 17} r={50} fill={`url(#${id}-halo)`} opacity={l * 0.45} /> : null}
+            <ellipse
+              cx={cell.x + 4}
+              cy={cell.y + 17}
+              rx={30}
+              ry={26}
+              fill={mixColor(pale, "#FFF1DC", told[i])}
+              stroke={mixColor(jammed ? "#8A6238" : "#8A3A20", "#2A5A94", b)}
+              strokeWidth={3}
+            />
+            <ellipse cx={cell.x - 5} cy={cell.y + 9} rx={11} ry={8} fill="#FFFFFF" opacity={0.45} />
+          </g>
+        );
+      })}
+
+      {!jammed
+        ? active.map(({ k, op }) => {
+            const q = (phaseOf(k, t) - 0.52) / 0.38;
+            return q <= 0 || q >= 1 ? null : glow(k, op * 0.85 * Math.sin(q * Math.PI), `a${k}`);
+          })
+        : null}
+      {chain >= 0
+        ? CHAIN.map(({ to }, n) => {
+            const q = (chain - n * HOP - FLY) / 20;
+            return q <= 0 || q >= 1 ? null : glow(to, Math.sin(q * Math.PI), `h${to}`);
+          })
+        : null}
+
+      {ANCHOR.map(([x, y], i) => (
+        <g key={i}>
+          <Receptor o={[x - 13, y]} n={[0, -1]} t={[1, 0]} s={0.58} />
+          <Receptor o={[x + 13, y]} n={[0, -1]} t={[1, 0]} s={0.58} gray={jammed} />
+        </g>
+      ))}
+
+      {active.map(({ k, op }) => {
+        const p = phaseOf(k, t);
+        const [x, y] = passing(SOURCE[k], k, easeInOutCubic(clamp(p / 0.5)));
+        return <Amber key={k} x={x} y={y} r={13} op={op * clamp(p / 0.08) * clamp((1 - p) / 0.12)} />;
+      })}
+      {chain >= 0
+        ? CHAIN.map(({ from, to }, n) => {
+            const a = chain - n * HOP;
+            if (a <= 0) return null;
+            const [x, y] = passing(from, to, easeInOutCubic(clamp(a / FLY)));
+            return <Amber key={to} x={x} y={y} r={17} op={clamp(a / 4) * clamp((FLY + 14 - a) / 8)} />;
+          })
+        : null}
+    </g>
+  );
+};
+
+function mixColor(a: string, b: string, t: number): string {
+  const read = (s: string) =>
+    s.startsWith("#") ? [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)) : s.slice(4, -1).split(",").map(Number);
+  const x = read(a);
+  const y = read(b);
+  return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * clamp(t))).join(",")})`;
+}
+
+/** Ring and struck-through missing tail on the gray receptor of one cell. */
+export const Blocked: React.FC<{ c: P; k: number; op: number }> = ({ c, k, op }) => {
+  const x = c[0] + ANCHOR[k][0] + 13;
+  const y = c[1] + ANCHOR[k][1];
+  return op <= 0.01 ? null : (
+    <g opacity={op} strokeLinecap="round">
+      <line x1={x} y1={y + 19} x2={x} y2={y + 42} stroke={C.dark} strokeWidth={10} />
+      <line x1={x} y1={y + 19} x2={x} y2={y + 42} stroke={C.gray} strokeWidth={6} />
+      <line x1={x - 12} y1={y + 19} x2={x + 12} y2={y + 42} stroke={C.dark} strokeWidth={3.5} />
+      <circle cx={x - 13} cy={y + 3} r={50} fill="none" stroke="#FFFFFF" strokeWidth={4} />
+    </g>
+  );
+};
+
+// ===== geo.ts =====
+// Numbers copied from plates/frog-blastula-cut/geo.json and plates/frog-neurula-cut/geo.json (1600 x 900), drawn at 1.2.
+export type P = [number, number];
+const k = (a: number[][]): P[] => a.map(([x, y]) => [x * 1.2, y * 1.2]);
+const grow = (a: P[], c: P, d: number): P[] =>
+  a.map(([x, y]) => {
+    const r = Math.hypot(x - c[0], y - c[1]);
+    return [x + ((x - c[0]) / r) * d, y + ((y - c[1]) / r) * d];
+  });
+export const path = (a: P[], close = true) =>
+  a.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ") + (close ? " Z" : "");
+
+export const EMBRYO_C: P = [960, 547];
+
+const OUTLINE = k([[1192,456],[1187.2,516.4],[1172.8,575.3],[1149.3,631.3],[1117.1,683],[1077.2,729],[1030.4,768.4],[978,800],[921.1,823.2],[861.3,837.4],[800,842.1],[738.7,837.4],[678.9,823.2],[622,800],[569.6,768.4],[522.8,729],[482.9,683],[450.7,631.3],[427.2,575.3],[412.8,516.4],[408,456],[412.8,395.6],[427.2,336.7],[450.7,280.7],[482.9,229],[522.8,183],[569.6,143.6],[622,112],[678.9,88.8],[738.7,74.6],[800,69.9],[861.3,74.6],[921.1,88.8],[978,112],[1030.4,143.6],[1077.2,183],[1117.1,229],[1149.3,280.7],[1172.8,336.7],[1187.2,395.6]]);
+export const BLASTOCOEL = k([[512,452],[507.5,433.6],[510.3,409.8],[516.7,384.3],[524.2,357.5],[535.1,327],[549.1,296.5],[566,268],[586.5,240.7],[610.2,214.8],[636.3,191.9],[664.3,173.1],[695,157.7],[727.4,145.8],[760,138],[791.8,134.5],[824.2,134.9],[856.3,138.8],[888.1,146.2],[920.5,157.6],[951.7,172.4],[980,190],[1003.8,209.4],[1025.3,231.6],[1043.9,255.6],[1059.1,280.5],[1071.3,307.3],[1080.5,335.1],[1086,362],[1088.7,386],[1088.9,410.2],[1084.6,431.4],[1073.5,446.9],[1055.5,457.1],[1033.3,464.1],[1010,470],[980.5,475.6],[948.3,478.8],[915.7,480.9],[885.5,483],[857.1,484.6],[828.8,485.6],[800,486],[769,485.6],[737.4,484.4],[705.8,482.9],[674,481.3],[641.4,480],[609.4,478],[580,474],[557.1,470.2],[535.1,465.8],[517.7,458]]);
+const CAP_OUT = k([[457.1,268.8],[471.5,245.3],[487.5,222.9],[505.1,201.7],[524.1,181.7],[544.6,163.1],[566.3,146],[589.2,130.5],[613.2,116.6],[638.1,104.4],[663.8,93.9],[690.2,85.3],[717.2,78.6],[744.5,73.8],[772.2,70.9],[800,69.9],[827.8,70.9],[855.5,73.8],[882.8,78.6],[909.8,85.3],[936.2,93.9],[961.9,104.4],[986.8,116.6],[1010.8,130.5],[1033.7,146],[1055.4,163.1],[1075.9,181.7],[1094.9,201.7],[1112.5,222.9],[1128.5,245.3],[1142.9,268.8]]);
+const CAP_IN = k([[566,268],[581.1,247.4],[598,227.5],[616.5,208.8],[636.3,191.9],[657,177.5],[679.3,165],[703,154.4],[727.4,145.8],[751.9,139.5],[775.8,135.8],[799.9,134.3],[824.2,134.9],[848.4,137.5],[872,142],[896.2,148.7],[920.5,157.6],[944.1,168.4],[966.4,180.9],[986.1,194.6],[1003.8,209.4],[1020.2,225.8],[1035,243.4],[1048.1,261.8]]);
+const CUT_L = k([[457.1,268.8],[561.5,274.8]]);
+const CUT_R = k([[1142.9,268.8],[1055.6,274.2]]);
+
+export const CUT_LINES: [P, P][] = [[CUT_L[0], CUT_L[1]], [CUT_R[0], CUT_R[1]]];
+const capOutG = grow(CAP_OUT, EMBRYO_C, 8);
+export const CAP_POLY: P[] = [...capOutG, CUT_R[1], ...[...CAP_IN].reverse(), CUT_L[1]];
+export const CAP_OUTLINE: P[] = [...CAP_OUT, CUT_R[1], ...[...CAP_IN].reverse(), CUT_L[1]];
+export const WHOLE: P[] = grow(OUTLINE, EMBRYO_C, 8);
+// the embryo with the roof taken off: the outline below the two cuts, then the inner edge of the roof
+export const BODY: P[] = [
+  capOutG[0],
+  ...grow([...OUTLINE.slice(0, 24)].reverse(), EMBRYO_C, 8),
+  ...grow([...OUTLINE.slice(37)].reverse(), EMBRYO_C, 8),
+  capOutG[capOutG.length - 1],
+  CUT_R[1],
+  ...[...CAP_IN].reverse(),
+  CUT_L[1],
+];
+export const CAP_BOX = { cx: 960, cy: 205, w: 830 };
+export const ECTO_ARC: P[] = OUTLINE.slice(21);
+
+export const NEURULA_C: P = [960, 549];
+const N_OUTLINE = k([[800,118],[809.5,114.7],[829.4,108],[847.6,102.2],[864.8,96.5],[882.2,92.4],[899.8,92.4],[917.7,95.6],[934,102],[946.6,112.5],[957.8,125.7],[971,138.1],[986.8,149.8],[1004,161.7],[1026.1,176.8],[1052.4,193.8],[1078,214],[1105.7,242.9],[1131.5,276.3],[1152.4,312.6],[1168.6,352.9],[1179.6,395.5],[1185.1,441.8],[1184.8,491.4],[1178,540],[1164.3,586.9],[1144.3,632.1],[1119,673],[1087.9,710],[1052.4,742.5],[1014.5,768.9],[973.4,790],[930,806],[871,817.2],[814.6,822.9],[796.1,823.7],[750.2,819.7],[687.2,810.3],[640.9,795.9],[598.9,776.5],[560,752],[523.5,721.4],[490.7,685.7],[463.6,646.4],[441.7,602.3],[425.8,555.7],[416.7,507.9],[414.3,458.2],[418,410],[427.2,366.9],[441.7,325.7],[460.9,288],[485.3,253.6],[512.8,223],[538.8,200],[565.2,182.2],[590,166],[607.6,153.7],[623.9,142.1],[638.3,130],[649.7,116.8],[661.4,105],[676.6,97.4],[694.2,93.1],[712,92],[729.4,94.8],[746.7,100.3],[763.9,105.8],[784.4,112.6]]);
+export const NEURULA: P[] = grow(N_OUTLINE, NEURULA_C, 8);
+export const PLATE: P[] = k([[638,130],[651.8,114.8],[667.6,101.4],[682.3,95.3],[698.4,92.4],[714.8,92.2],[732.1,95.7],[749.5,101.3],[767.2,106.9],[787.6,113.7],[800,118],[818.9,111.5],[839.2,104.9],[856.2,99.4],[873.7,94.1],[890.7,91.9],[907,93],[922.8,96.9],[937.6,105.1],[953,119.8],[961.8,129.7],[955.7,170.1],[937.9,173.9],[922,176],[900.9,174],[878.9,171.8],[855.2,171.6],[829.5,172.9],[800,176],[777.4,173.6],[750.1,171.7],[726.3,171.6],[703.9,173.3],[682.6,176],[667.8,174.9],[651.7,171.8],[644,170]]);
+// both halves of the outer layer, from the belly midline (first point) up to the edge of the plate
+export const EPI_R: P[] = k([[800,824],[860.3,818.5],[921.9,808.2],[966.3,793],[1007.9,772.7],[1046.2,747.3],[1082.2,715.8],[1114.2,679.4],[1140.5,639.3],[1161.4,594.7],[1176.2,547.8],[1184.1,499.6],[1185.5,449.9],[1180.9,402.7],[1170.8,359.8],[1155.4,319.1],[1135.4,282.1],[1110.2,248.2],[1082.6,218.4],[1056.8,196.8],[1030.4,179.5],[1007,163.8],[981.4,146],[959.7,127.9]]);
+export const EPI_L: P[] = EPI_R.map(([x, y]) => [1920 - x, y]);
+
+export const along = (a: P[], s: number): P => {
+  const len = a.slice(1).map((p, i) => Math.hypot(p[0] - a[i][0], p[1] - a[i][1]));
+  let d = s * len.reduce((x, y) => x + y, 0);
+  for (let i = 0; i < len.length; i++) {
+    if (d <= len[i]) return [a[i][0] + ((a[i + 1][0] - a[i][0]) * d) / len[i], a[i][1] + ((a[i + 1][1] - a[i][1]) * d) / len[i]];
+    d -= len[i];
+  }
+  return a[a.length - 1];
+};
+
+// ===== membranes.tsx =====
+import React from "react";
+import { clamp, easeInOutCubic } from "../../engine/src";
+import type { P } from "./geo";
+import { Amber, assert, C, type Cam, Full, MissingTail, mix, Receptor, tf } from "./parts";
+
+export type Side = "L" | "R";
+export const IDS = ["LT", "LM", "LB", "RT", "RM", "RB"] as const;
+export type Id = (typeof IDS)[number];
+export type Kind = "amber" | "rose" | "square";
+const ROW: Record<string, number> = { T: 300, M: 520, B: 740 };
+const side = (id: Id) => id[0] as Side;
+export const rowY = (id: Id) => ROW[id[1]];
+
+// the gap-side edge of each painted membrane, and the frame (normal into the gap, tangent downward) on it
+export const memAt = (s: Side, y: number): { o: P; n: P; t: P } => {
+  const d = (y - 540) / 640;
+  const q = Math.sqrt(1 - Math.min(0.98, d * d));
+  const x = s === "L" ? 392 + 450 * q : 1549 - 470 * q;
+  const fp = ((s === "L" ? -450 : 470) * d) / 640 / q;
+  const len = Math.hypot(1, fp);
+  const n: P = s === "L" ? [1 / len, -fp / len] : [-1 / len, fp / len];
+  return { o: [x, y], n, t: [fp / len, 1 / len] };
+};
+export const memPt = (s: Side, y: number, u: number): P => {
+  const f = memAt(s, y);
+  return [f.o[0] + f.n[0] * u, f.o[1] + f.n[1] * u];
+};
+export const dockPt = (id: Id): P => memPt(side(id), rowY(id), 54);
+
+export type Gray = { appear: number; move: number };
+export type PairState = { enter: number; gray: Gray | null };
+export const pairs = (f: (id: Id) => Partial<PairState>): Record<Id, PairState> =>
+  Object.fromEntries(IDS.map((id) => [id, { enter: 1, gray: null, ...f(id) }])) as Record<Id, PairState>;
+export const JAMMED = pairs(() => ({ gray: { appear: 1, move: 1 } }));
+export const PALE = pairs(() => ({}));
+
+/** One dot: leaves the opposite cell at t0, sits in its receptor pair from t1, leaves at `off`. */
+export type Ev = { id: Id; from: number; t0: number; t1: number; off?: number; kind?: Kind };
+export type Dot = { x: number; y: number; kind: Kind; op: number };
+
+export const dotsAt = (evs: Ev[], f: number): Dot[] => {
+  const out: Dot[] = [];
+  for (const e of evs) {
+    if (f < e.t0) continue;
+    const s = side(e.id);
+    const a = memPt(s === "L" ? "R" : "L", e.from, -95);
+    const b = dockPt(e.id);
+    const c: P = [960, (e.from + rowY(e.id)) / 2 + (e.from < rowY(e.id) ? -60 : 60)];
+    const p = easeInOutCubic(clamp((f - e.t0) / Math.max(1, e.t1 - e.t0)));
+    const q = 1 - p;
+    const left = e.off === undefined ? 0 : clamp((f - e.off) / 16);
+    if (left >= 1) continue;
+    out.push({
+      x: q * q * a[0] + 2 * q * p * c[0] + p * p * b[0] + left * (960 - b[0]) * 0.7,
+      y: q * q * a[1] + 2 * q * p * c[1] + p * p * b[1],
+      kind: e.kind ?? "amber",
+      op: clamp((f - e.t0) / 8) * (1 - left),
+    });
+  }
+  return out;
+};
+
+export type Pulse = { s: Side; y: number; p: number };
+/** A pulse runs inward only from a docked amber dot on two whole receptors. */
+export const pulsesAt = (evs: Ev[], f: number, grayFrom: Partial<Record<Id, number>> = {}, grayAlready = false): Pulse[] => {
+  const whole = (id: Id, t: number) => !grayAlready && !(grayFrom[id] !== undefined && t >= grayFrom[id]!);
+  const out: Pulse[] = [];
+  for (const e of evs) {
+    if ((e.kind ?? "amber") !== "amber" || !whole(e.id, e.t1)) continue;
+    const p = (f - e.t1 - 3) / 34;
+    if (p <= 0 || p >= 1) continue;
+    assert(f >= e.t1 && whole(e.id, e.t1), `pulse from a jammed or empty pair ${e.id}`);
+    out.push({ s: side(e.id), y: rowY(e.id), p });
+  }
+  return out;
+};
+
+export const Shape: React.FC<{ d: Dot }> = ({ d }) => {
+  if (d.kind === "amber") return <Amber x={d.x} y={d.y} op={d.op} />;
+  if (d.kind === "rose")
+    return (
+      <path d={`M ${d.x} ${d.y - 22} L ${d.x + 21} ${d.y + 15} L ${d.x - 21} ${d.y + 15} Z`} fill="#E3A0AC" stroke="#6B3440" strokeWidth={3} strokeLinejoin="round" opacity={d.op} />
+    );
+  return <rect x={d.x - 17} y={d.y - 17} width={34} height={34} rx={9} fill="#C3CAD0" stroke="#3A444C" strokeWidth={3} opacity={d.op} />;
+};
+
+/** Three dots that drift in the gap; `come` brings them out of the two cells. */
+export const freeDots = (gf: number, come = 1): Dot[] =>
+  [
+    { x: 945, y: 418, s: "L" as Side },
+    { x: 975, y: 662, s: "R" as Side },
+    { x: 950, y: 872, s: "L" as Side },
+  ].map((d, i) => {
+    const from = memPt(d.s, d.y + 40, -95);
+    const p = easeInOutCubic(clamp(come * 1.6 - i * 0.3));
+    return {
+      x: mix(from[0], d.x + Math.sin(gf / 23 + i * 2) * 18, p),
+      y: mix(from[1], d.y + Math.cos(gf / 31 + i) * 22, p),
+      kind: "amber",
+      op: clamp(p * 5),
+    };
+  });
+
+const NUC: Record<Side, number> = { L: 18, R: 1901 };
+
+export const Membranes: React.FC<{
+  cam: Cam;
+  state: Record<Id, PairState>;
+  dots: Dot[];
+  pulses?: Pulse[];
+  under?: React.ReactNode;
+  missing?: { id: Id; op: number };
+  over?: React.ReactNode;
+}> = ({ cam, state, dots, pulses = [], under, missing, over }) => (
+  <g transform={tf(cam)}>
+    <Full file="membranes.jpg" />
+    {under}
+    <radialGradient id="pulse-g">
+      <stop offset="0" stopColor="#FFF3E6" stopOpacity={1} />
+      <stop offset="0.35" stopColor={C.warm} stopOpacity={0.95} />
+      <stop offset="1" stopColor={C.warm} stopOpacity={0} />
+    </radialGradient>
+    {IDS.map((id) => {
+      const st = state[id];
+      const s = side(id);
+      const y = rowY(id);
+      const g = st.gray;
+      const shove = g ? easeInOutCubic(clamp((g.move - 0.5) * 2)) : 0;
+      const pale = (yy: number) => {
+        const f = memAt(s, yy);
+        const back = (1 - st.enter) * 90;
+        return <Receptor o={[f.o[0] - f.n[0] * back, f.o[1] - f.n[1] * back]} n={f.n} t={f.t} op={clamp(st.enter * 1.5)} />;
+      };
+      let gray: React.ReactNode = null;
+      if (g) {
+        const f = memAt(s, y + 28);
+        const back = (1 - easeInOutCubic(g.move)) * 175;
+        gray = <Receptor o={[f.o[0] - f.n[0] * back, f.o[1] - f.n[1] * back]} n={f.n} t={f.t} gray op={g.appear} />;
+      }
+      return (
+        <g key={id}>
+          {pale(y - 28)}
+          {pale(y + mix(28, 112, shove))}
+          {gray}
+        </g>
+      );
+    })}
+    {missing ? (() => {
+      const f = memAt(side(missing.id), rowY(missing.id) + 28);
+      return <MissingTail o={f.o} n={f.n} t={f.t} op={missing.op} />;
+    })() : null}
+    {pulses.map((u, i) => {
+      const from = memPt(u.s, u.y, -71);
+      const to: P = [u.s === "L" ? 285 : 1634, 540 + (u.y - 540) * 0.5];
+      const e = easeInOutCubic(u.p);
+      return (
+        <g key={i}>
+          {[2, 1, 0].map((j) => {
+            const q = clamp(e - j * 0.09);
+            return (
+              <circle key={j} cx={mix(from[0], to[0], q)} cy={mix(from[1], to[1], q)} r={58 - j * 12} fill="url(#pulse-g)" opacity={clamp(u.p * 6) * clamp((1 - u.p) * 5) * (1 - j * 0.25)} />
+            );
+          })}
+          {u.p > 0.75 ? <circle cx={NUC[u.s]} cy={541} r={290} fill="none" stroke={C.warm} strokeWidth={22} opacity={Math.sin(((u.p - 0.75) / 0.25) * Math.PI) * 0.85} /> : null}
+        </g>
+      );
+    })}
+    {dots.map((d, i) => (
+      <Shape key={i} d={d} />
+    ))}
+    {over}
+  </g>
+);
+
+// ===== parts.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { clamp, easeInOutCubic, progress, useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+import type { P } from "./geo";
+
+export const C = {
+  bg: "#1D333C",
+  amber: "#F2A93B",
+  amberEdge: "#5A3A0E",
+  blue: "#4F8FDB",
+  terra: "#C4643C",
+  tan: "#D9B27C",
+  pale: "#DCE6F2",
+  gray: "#8C939B",
+  violet: "#9B6BD6",
+  warm: "#E8825A",
+  ink: "#F7F9FB",
+  dark: "#1C262E",
+};
+export const FONT = "-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif";
+
+/** Eased 0..1 between two frames. */
+export const seg = (f: number, a: number, b: number) => easeInOutCubic(progress(f, a, Math.max(1, b - a)));
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+export const fade = (f: number, a: number, b = Infinity, d = 10) => clamp((f - a) / d) * clamp(1 - (f - b) / d);
+export const rgb = (a: string, b: string, t: number) => {
+  const h = (s: string, i: number) => parseInt(s.slice(1 + 2 * i, 3 + 2 * i), 16);
+  return `rgb(${[0, 1, 2].map((i) => Math.round(mix(h(a, i), h(b, i), clamp(t)))).join(",")})`;
+};
+export const assert = (ok: boolean, msg: string) => {
+  if (!ok) throw new Error("pf-neural-induction-1: " + msg);
+};
+
+export type Cam = { s: number; fx: number; fy: number; tx: number; ty: number };
+export const cam = (s: number, fx: number, fy: number, tx = 960, ty = 540): Cam => ({ s, fx, fy, tx, ty });
+export const camMix = (a: Cam, b: Cam, t: number): Cam => ({
+  s: mix(a.s, b.s, t),
+  fx: mix(a.fx, b.fx, t),
+  fy: mix(a.fy, b.fy, t),
+  tx: mix(a.tx, b.tx, t),
+  ty: mix(a.ty, b.ty, t),
+});
+export const tf = (c: Cam) => `translate(${c.tx} ${c.ty}) scale(${c.s}) translate(${-c.fx} ${-c.fy})`;
+export const toScreen = (c: Cam, p: P): P => [c.tx + (p[0] - c.fx) * c.s, c.ty + (p[1] - c.fy) * c.s];
+
+export const Stage: React.FC<{ art: React.ReactNode; children?: React.ReactNode }> = ({ art, children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: C.bg, overflow: "hidden" }}>
+    <svg data-background="true" width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+      {art}
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+/** One label, outside every camera. y is the top of the box. `leader` runs from near the words to a dot on the object. */
+export const Label: React.FC<{
+  x: number;
+  y: number;
+  lines: string[];
+  op: number;
+  size?: number;
+  align?: "left" | "center" | "right";
+  fixed?: string;
+  leader?: [number, number, number, number];
+}> = ({ x, y, lines, op, size = 46, align = "center", fixed, leader }) => {
+  if (op <= 0.01) return null;
+  return (
+    <>
+      {leader ? (
+        <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, opacity: op }}>
+          <line x1={leader[0]} y1={leader[1]} x2={leader[2]} y2={leader[3]} stroke={C.dark} strokeWidth={6} strokeLinecap="round" />
+          <line x1={leader[0]} y1={leader[1]} x2={leader[2]} y2={leader[3]} stroke={C.ink} strokeWidth={2.5} strokeLinecap="round" />
+          <circle cx={leader[2]} cy={leader[3]} r={7} fill={C.ink} stroke={C.dark} strokeWidth={2.5} />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixed}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: align === "center" ? "translateX(-50%)" : align === "right" ? "translateX(-100%)" : undefined,
+          textAlign: align,
+          fontFamily: FONT,
+          fontSize: size,
+          fontWeight: 600,
+          lineHeight: 1.18,
+          color: C.ink,
+          textShadow: "0 2px 8px rgba(8,16,22,0.95), 0 0 3px rgba(8,16,22,0.9)",
+          whiteSpace: "nowrap",
+          opacity: op,
+        }}
+      >
+        {lines.map((l) => (
+          <div key={l}>{l}</div>
+        ))}
+      </div>
+    </>
+  );
+};
+
+/** A full frame of a painting's own quiet corner, so a clipped embryo can move over it. */
+export const Backdrop: React.FC<{ file: string; k: number }> = ({ file, k }) => {
+  const { mediaSrc } = useScene();
+  return <SvgImg href={mediaSrc(file)!} x={0} y={0} width={1920 * k} height={1080 * k} />;
+};
+
+export const Clipped: React.FC<{ file: string; id: string; d: string }> = ({ file, id, d }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <>
+      <clipPath id={id}>
+        <path d={d} />
+      </clipPath>
+      <g clipPath={`url(#${id})`}>
+        <SvgImg href={mediaSrc(file)!} x={0} y={0} width={1920} height={1080} />
+      </g>
+    </>
+  );
+};
+
+export const Full: React.FC<{ file: string }> = ({ file }) => {
+  const { mediaSrc } = useScene();
+  return <SvgImg href={mediaSrc(file)!} x={0} y={0} width={1920} height={1080} />;
+};
+
+export type CapKind = "fresh" | "skin" | "neural";
+const RATIO: Record<CapKind, number> = { fresh: 246 / 350, skin: 324 / 328, neural: 326 / 328 };
+export const TERRA_FILTER = (t: number) => `saturate(${1 + 0.45 * t}) hue-rotate(${-11 * t}deg) brightness(${1 - 0.04 * t})`;
+
+/** A painted cap, centred on (cx, cy), width w, never stretched. */
+export const Cap: React.FC<{ kind: CapKind; cx: number; cy: number; w: number; op?: number; filter?: string; round?: number; id: string }> = ({
+  kind,
+  cx,
+  cy,
+  w,
+  op = 1,
+  filter,
+  round = 0,
+  id,
+}) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.005) return null;
+  const h = w * RATIO[kind];
+  return (
+    <g opacity={op}>
+      {round > 0 ? (
+        <clipPath id={id}>
+          <ellipse cx={cx} cy={cy} rx={mix(w * 0.75, w * 0.39, round)} ry={mix(h * 0.75, h * 0.49, round)} />
+        </clipPath>
+      ) : null}
+      <g clipPath={round > 0 ? `url(#${id})` : undefined}>
+        <SvgImg href={mediaSrc(`cap_${kind}.png`)!} x={cx - w / 2} y={cy - h / 2} width={w} height={h} style={{ filter }} />
+      </g>
+    </g>
+  );
+};
+
+export const Shadow: React.FC<{ cx: number; cy: number; rx: number; op?: number }> = ({ cx, cy, rx, op = 1 }) => (
+  <g opacity={op}>
+    <radialGradient id="soft-shadow">
+      <stop offset="0" stopColor="#0C1A1E" stopOpacity={0.55} />
+      <stop offset="0.55" stopColor="#0C1A1E" stopOpacity={0.32} />
+      <stop offset="1" stopColor="#0C1A1E" stopOpacity={0} />
+    </radialGradient>
+    <ellipse cx={cx} cy={cy} rx={rx * 1.2} ry={rx * 0.26} fill="url(#soft-shadow)" />
+  </g>
+);
+
+export const Ripple: React.FC<{ cx: number; cy: number; t: number; r: number }> = ({ cx, cy, t, r }) =>
+  t > 0 && t < 1 ? (
+    <ellipse cx={cx} cy={cy} rx={r * (0.5 + t)} ry={r * (0.5 + t) * 0.3} fill="none" stroke="#EAF6F4" strokeWidth={4 * (1 - t) + 1} opacity={0.8 * (1 - t)} />
+  ) : null;
+
+export const Amber: React.FC<{ x: number; y: number; r?: number; op?: number }> = ({ x, y, r = 17, op = 1 }) =>
+  op <= 0.01 ? null : <circle cx={x} cy={y} r={r} fill={C.amber} stroke={C.amberEdge} strokeWidth={3} opacity={op} />;
+
+/** A receptor: a two-armed fork, drawn along the membrane normal n (into the gap) and tangent t. */
+export const Receptor: React.FC<{ o: P; n: P; t: P; gray?: boolean; s?: number; op?: number }> = ({ o, n, t, gray, s = 1, op = 1 }) => {
+  if (op <= 0.01) return null;
+  const d = `M ${gray ? -22 : -71} 0 L 18 0 M 52 -17 L 18 0 L 52 17`;
+  return (
+    <g transform={`matrix(${n[0] * s} ${n[1] * s} ${t[0] * s} ${t[1] * s} ${o[0]} ${o[1]})`} opacity={op} fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} stroke={C.dark} strokeWidth={17} />
+      <path d={d} stroke={gray ? C.gray : C.pale} strokeWidth={11} />
+    </g>
+  );
+};
+
+/** The missing inner part of a damaged receptor: the same shape, gray, with a thin stroke through it. */
+export const MissingTail: React.FC<{ o: P; n: P; t: P; op: number }> = ({ o, n, t, op }) =>
+  op <= 0.01 ? null : (
+    <g transform={`matrix(${n[0]} ${n[1]} ${t[0]} ${t[1]} ${o[0]} ${o[1]})`} opacity={op} strokeLinecap="round">
+      <line x1={-72} y1={0} x2={-32} y2={0} stroke={C.dark} strokeWidth={17} />
+      <line x1={-72} y1={0} x2={-32} y2={0} stroke={C.gray} strokeWidth={11} />
+      <line x1={-72} y1={-22} x2={-32} y2={22} stroke={C.dark} strokeWidth={5} />
+    </g>
+  );
+
+/** Gray dropper with a thin stroke through it: nothing was added. */
+export const CrossedDropper: React.FC<{ x: number; y: number; op: number; strike: number }> = ({ x, y, op, strike }) =>
+  op <= 0.01 ? null : (
+    <g transform={`translate(${x} ${y})`} opacity={op}>
+      <g fill={C.gray} stroke={C.dark} strokeWidth={4} strokeLinejoin="round">
+        <ellipse cx={0} cy={-58} rx={27} ry={32} />
+        <rect x={-30} y={-32} width={60} height={18} rx={6} />
+        <path d="M -17 -14 L 17 -14 L 14 42 L 4 72 L -4 72 L -14 42 Z" />
+      </g>
+      {strike > 0 ? (
+        <line x1={-55} y1={60} x2={-55 + 110 * strike} y2={60 - 130 * strike} stroke="#EDF1F4" strokeWidth={7} strokeLinecap="round" />
+      ) : null}
+    </g>
+  );
+
+/** An arc of light drawn like a clock hand going round: hours pass. */
+export const ClockArc: React.FC<{ cx: number; cy: number; r: number; t: number; op: number }> = ({ cx, cy, r, t, op }) => {
+  if (op <= 0.01 || t <= 0) return null;
+  const a = -Math.PI / 2 + t * Math.PI * 1.85;
+  const end: P = [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  return (
+    <g opacity={op}>
+      <circle cx={cx} cy={cy} r={r} fill="#0F2027" opacity={0.55} />
+      <path d={`M ${cx} ${cy - r} A ${r} ${r} 0 ${t * 1.85 > 1 ? 1 : 0} 1 ${end[0]} ${end[1]}`} fill="none" stroke="#FFE9C4" strokeWidth={12} strokeLinecap="round" />
+      <line x1={cx} y1={cy} x2={cx + r * 0.66 * Math.cos(a)} y2={cy + r * 0.66 * Math.sin(a)} stroke="#FFE9C4" strokeWidth={8} strokeLinecap="round" />
+      <circle cx={cx} cy={cy} r={8} fill="#FFE9C4" />
+    </g>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, clamp, CountdownRing, easeInOutCubic, progress, useScene, type SceneMap } from "../../engine/src";
+import { findPhraseTiming } from "../../engine/src/timing";
+import { Blocked, CELLS, LEFT, OpenCap, RIGHT, RX, RY } from "./caps";
+import { along, BLASTOCOEL, BODY, CAP_BOX, CAP_OUTLINE, CAP_POLY, CUT_LINES, ECTO_ARC, EMBRYO_C, EPI_L, EPI_R, NEURULA, NEURULA_C, path, PLATE, WHOLE, type P } from "./geo";
+import { dockPt, dotsAt, type Dot, type Ev, freeDots, type Id, IDS, JAMMED, memAt, memPt, Membranes, pairs, PALE, pulsesAt, rowY } from "./membranes";
+import {
+  Amber, assert, Backdrop, C, type Cam, cam, camMix, Cap, ClockArc, Clipped, CrossedDropper, fade, Full, Label, mix, Receptor, rgb, Ripple,
+  seg, Shadow, Stage, TERRA_FILTER, tf, toScreen,
+} from "./parts";
+
+type At = (phrase: string, opts?: { end?: boolean; offsetSec?: number }) => number;
+type Ctx = { f: number; at: At; gf: number };
+type LP = React.ComponentProps<typeof Label>;
+type View = { art: React.ReactNode; labels: LP[] };
+type Make = (c: Ctx) => View;
+
+/** The last picture of an earlier scene, so the next one can start from it. */
+const useLast = (id: string, make: Make): View => {
+  const { timeline } = useScene();
+  const s = timeline.scenes.find((x) => x.id === id)!;
+  const at: At = (phrase, o) => {
+    const m = findPhraseTiming(s.words, phrase)!;
+    return Math.round(((o?.end ? m.endSec : m.startSec) + (o?.offsetSec ?? 0)) * timeline.fps);
+  };
+  const f = s.durationInFrames - 1;
+  return make({ f, at, gf: s.startFrame + f });
+};
+
+const Labels: React.FC<{ list: LP[]; k?: number }> = ({ list, k = 1 }) => (
+  <>
+    {list.map((l) => (
+      <Label key={l.lines.join(" ")} {...l} op={l.op * k} />
+    ))}
+  </>
+);
+
+/** A scene that opens on the last picture of the one before and goes on from there. */
+const Flow: React.FC<{ prev?: View; now: View; f: number; over?: [number, number]; extra?: React.ReactNode }> = ({ prev, now, f, over = [2, 24], extra }) => {
+  const p = seg(f, over[0], over[1]);
+  return (
+    <Stage
+      art={
+        <>
+          {prev && p < 1 ? prev.art : null}
+          <g opacity={prev ? p : 1}>{now.art}</g>
+        </>
+      }
+    >
+      {prev ? <Labels list={prev.labels} k={1 - progress(f, 0, 9)} /> : null}
+      <Labels list={now.labels} />
+      {extra}
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- dishes
+const CLOSE = cam(1.95, 525, 648, 960, 580);
+const CLOSE1 = cam(2.08, 535, 595, 979, 478);
+const CLOSE3 = cam(2.0, 535, 595, 979, 512);
+const TWO = cam(1.12, 960, 648, 960, 690);
+
+const Dish: React.FC<{ c: Cam; children?: React.ReactNode }> = ({ c, children }) => (
+  <g transform={tf(c)}>
+    <Full file="dish.jpg" />
+    {children}
+  </g>
+);
+
+/** The painted cap that sinks in, curls its rim and becomes a ball of skin. */
+const FreshToSkin: React.FC<{ f: number; curl: number; turn: number; y: number; id: string }> = ({ f, curl, turn, y, id }) => {
+  const t = progress(f, turn, 25);
+  return (
+    <>
+      <Cap kind="fresh" cx={535} cy={y} w={240} op={1 - progress(f, turn + 10, 15)} round={seg(f, curl, curl + 22)} id={id} />
+      <Cap kind="skin" cx={535} cy={mix(605, 590, t)} w={mix(230, 200, easeInOutCubic(t))} op={t} filter={TERRA_FILTER(progress(f, turn + 4, 30))} id={id + "s"} />
+    </>
+  );
+};
+
+// ---------------------------------------------------------------- s01
+const embryoCam = (f: number) => cam(mix(1, 1.05, seg(f, 0, 100)), EMBRYO_C[0], EMBRYO_C[1], 960, 568);
+
+const make01: Make = ({ f, at }) => {
+  const fTop = at("top");
+  const lift = seg(f, fTop, fTop + 46);
+  const go = seg(f, 104, 148);
+  const ec = embryoCam(f);
+  const start = toScreen(ec, [CAP_BOX.cx, CAP_BOX.cy]);
+  const px = mix(start[0], 979.5, go);
+  const py = mix(start[1] - 52 * lift, 430, go);
+  const k = mix(ec.s, 0.57, clamp(go * 1.6));
+  const sink = seg(f, at("salt water"), at("salt water") + 20);
+  const fSkin = at("becomes skin");
+  const dc = camMix(CLOSE, CLOSE1, seg(f, at("What makes") - 8, at("What makes") + 44));
+  const cut = progress(f, 4, 32);
+  const inDish = go >= 1;
+  return {
+    art: (
+      <>
+        <Backdrop file="embryo.jpg" k={4.5} />
+        {go < 1 ? (
+          <g transform={`translate(${-1500 * go} 0)`} opacity={1 - go}>
+            <g transform={tf(ec)}>
+              <Clipped file="embryo.jpg" id="e01" d={path(lift > 0 ? BODY : WHOLE)} />
+              {CUT_LINES.map(([a, b], i) => (
+                <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="#FFFFFF" strokeWidth={6} strokeLinecap="round" pathLength={1} strokeDasharray={`${cut} 2`} opacity={cut > 0 ? 1 - lift : 0} />
+              ))}
+            </g>
+          </g>
+        ) : null}
+        <g opacity={seg(f, 106, 136)}>
+          <Dish c={dc}>
+            {inDish ? (
+              <>
+                <Shadow cx={535} cy={690} rx={104} op={sink} />
+                <FreshToSkin f={f} curl={fSkin - 18} turn={fSkin - 4} y={mix(605 - 34, 605, sink)} id="c01" />
+                <Ripple cx={535} cy={690} t={progress(f, at("salt water") + 6, 30)} r={130} />
+              </>
+            ) : null}
+          </Dish>
+        </g>
+        {lift > 0 && go < 0.5 ? (
+          <g transform={`translate(${px} ${py}) scale(${k}) translate(${-CAP_BOX.cx} ${-CAP_BOX.cy})`}>
+            <Clipped file="embryo.jpg" id="p01" d={path(CAP_POLY)} />
+            <path d={path(CAP_OUTLINE)} fill="none" stroke="#4A2A1E" strokeWidth={4} strokeLinejoin="round" />
+          </g>
+        ) : null}
+        {go >= 0.5 && !inDish ? <Cap kind="fresh" cx={px} cy={py} w={mix(535, 468, (go - 0.5) * 2)} id="t01" /> : null}
+      </>
+    ),
+    labels: [
+      { x: 96, y: 528, align: "left", lines: ["Frog embryo"], op: fade(f, at("frog embryo") - 4, 98), leader: [384, 555,toScreen(ec, [545, 545])[0], toScreen(ec, [545, 545])[1]] },
+    ],
+  };
+};
+
+const s01: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  at("small piece"), at("top", { offsetSec: 1.2 }), at("salt water"), at("becomes skin", { offsetSec: 1 });
+  return <Flow now={make01({ f: frame, at, gf: globalFrame })} f={frame} />;
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------- the neurula (s02, s03, s12)
+const inward = (a: P[], d: number): P[] =>
+  a.map(([x, y]) => {
+    const r = Math.hypot(x - NEURULA_C[0], y - NEURULA_C[1]);
+    return [x - ((x - NEURULA_C[0]) / r) * d, y - ((y - NEURULA_C[1]) / r) * d];
+  });
+const SKIN_L = inward(EPI_L, 11);
+const SKIN_R = inward(EPI_R, 11);
+
+const PlateLight: React.FC<{ dim: number; line: number }> = ({ dim, line }) => (
+  <>
+    <path d={path(PLATE)} fill="#10242C" opacity={dim} />
+    {line > 0 ? <path d={path(PLATE)} fill="none" stroke={C.blue} strokeWidth={11} strokeLinejoin="round" pathLength={1} strokeDasharray={`${line} 2`} /> : null}
+  </>
+);
+
+// ---------------------------------------------------------------- s02
+const make02: Make = ({ f, at }) => {
+  const fHollow = at("hollow ball");
+  const fRoof = at("the roof");
+  const fCap = at("animal cap");
+  const fEcto = at("ectoderm");
+  const fOuter = at("outer layer");
+  const fWhole = at("In the whole");
+  const fBrain = at("brain and spinal");
+  const turn = seg(f, fWhole - 4, fWhole + 34);
+  const angle = -90 * turn;
+  const ec = cam(mix(1, 1.06, seg(f, 0, 140)), EMBRYO_C[0], EMBRYO_C[1], 960, 545);
+  const hollow = progress(f, fHollow - 4, 34);
+  const roof = progress(f, fRoof - 2, 36);
+  const ecto = fade(f, fEcto - 4, fWhole - 16, 14);
+  const outer = progress(f, fOuter - 4, 30);
+  const out = 1 - progress(f, fWhole - 14, 10);
+  const skin = progress(f, fWhole + 42, at("of skin") + 14 - fWhole - 42);
+  const gone = fWhole - 16;
+  const rot = (a: number) => `rotate(${a} ${EMBRYO_C[0]} ${EMBRYO_C[1]})`;
+  const tip = (p: P) => toScreen(ec, p);
+  return {
+    art:
+      turn < 0.5 ? (
+        <>
+          <Backdrop file="embryo.jpg" k={4.5} />
+          <g transform={tf(ec)}>
+            <g transform={rot(angle)}>
+              <Clipped file="embryo.jpg" id="e02" d={path(WHOLE)} />
+              <g opacity={out}>
+                <path d={path(BLASTOCOEL)} fill="#CFE6EE" opacity={0.2 * fade(f, fHollow, fRoof + 30, 20)} />
+                {hollow > 0 ? <path d={path(BLASTOCOEL)} fill="none" stroke="#EAF6FA" strokeWidth={9} pathLength={1} strokeDasharray={`${hollow} 2`} opacity={1 - 0.6 * seg(f, fRoof, fRoof + 30)} /> : null}
+                <path d={path(CAP_OUTLINE)} fill="#FFD9B0" opacity={0.3 * ecto} />
+                {roof > 0 ? <path d={path(CAP_OUTLINE)} fill="none" stroke="#FFFFFF" strokeWidth={8} strokeLinejoin="round" pathLength={1} strokeDasharray={`${roof} 2`} /> : null}
+                {outer > 0 ? <path d={path(ECTO_ARC, false)} fill="none" stroke="#FFD9B0" strokeWidth={24} strokeLinecap="round" pathLength={1} strokeDasharray={`${outer * 0.92} 2`} strokeDashoffset={-(0.5 - outer * 0.46)} opacity={0.85} /> : null}
+              </g>
+            </g>
+          </g>
+        </>
+      ) : (
+        <>
+          <Backdrop file="neurula.jpg" k={4.6} />
+          <g transform={rot(angle + 90)}>
+            <Clipped file="neurula.jpg" id="n02" d={path(NEURULA)} />
+            {[SKIN_L, SKIN_R].map((s, i) =>
+              skin > 0 ? <path key={i} d={path(s, false)} fill="none" stroke={C.terra} strokeWidth={24} strokeLinecap="round" pathLength={1} strokeDasharray={`${skin * 0.972} 2`} opacity={0.92} /> : null
+            )}
+            <PlateLight dim={0.48 * (1 - seg(f, fBrain - 4, fBrain + 24))} line={progress(f, fBrain - 2, 30)} />
+          </g>
+        </>
+      ),
+    labels: [
+      { x: 96, y: 150, align: "left", lines: ["Animal cap"], op: fade(f, fCap - 4, gone), leader: [372, 182, tip([650, 232])[0], tip([650, 232])[1]] },
+      { x: 1520, y: 185, align: "left", lines: ["Ectoderm"], op: fade(f, fEcto - 4, gone), leader: [1504, 214, tip([1262, 214])[0], tip([1262, 214])[1]] },
+      { x: 96, y: 520, align: "left", lines: ["Epidermis"], op: fade(f, at("becomes epidermis") + 8), leader: [346, 548, 506, 552] },
+      { x: 1300, y: 80, align: "left", lines: ["Brain and spinal cord"], op: fade(f, fBrain - 2), leader: [1288, 112, 1100, 148] },
+    ],
+  };
+};
+
+const s02: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  at("hollow ball", { offsetSec: 0.8 }), at("outer layer", { offsetSec: 0.8 }), at("In the whole", { offsetSec: 0.5 }), at("brain and spinal", { offsetSec: 1 });
+  return <Flow now={make02({ f: frame, at, gf: globalFrame })} f={frame} />;
+};
+
+// ---------------------------------------------------------------- s03
+const Question: React.FC<{ x: number; y: number }> = ({ x, y }) => (
+  <g transform={`translate(${x} ${y}) scale(1.45)`} fill="none" strokeLinecap="round">
+    <path d="M -46 -52 C -52 -122 56 -124 52 -60 C 50 -20 0 -22 0 34" stroke="#0F2440" strokeWidth={40} />
+    <path d="M -46 -52 C -52 -122 56 -124 52 -60 C 50 -20 0 -22 0 34" stroke={C.blue} strokeWidth={29} />
+    <circle cx={0} cy={92} r={21} fill={C.blue} stroke="#0F2440" strokeWidth={5} />
+  </g>
+);
+
+const make03: Make = ({ f, at }) => {
+  const fSearch = at("people searched");
+  const fTurns = at("turns ectoderm");
+  const fSkin = at("So skin");
+  const fAlone = at("A cap alone");
+  const drop = seg(f, 14, 44);
+  const dc = camMix(CLOSE, CLOSE3, seg(f, fAlone - 20, fAlone + 56));
+  let qx = mix(2080, 1400, seg(f, fSearch + 4, fTurns - 6));
+  qx = mix(qx, 1660, seg(f, fTurns - 4, fTurns + 18));
+  qx = mix(qx, 1360, seg(f, fTurns + 20, fTurns + 52));
+  qx = mix(qx, 1560, seg(f, fTurns + 64, fTurns + 90));
+  qx = mix(qx, 2100, seg(f, fAlone + 16, fAlone + 50));
+  return {
+    art: (
+      <>
+        <Dish c={dc}>
+          <Shadow cx={535} cy={690} rx={104} op={drop} />
+          <FreshToSkin f={f} curl={fSkin - 10} turn={fSkin + 4} y={mix(330, 605, drop)} id="c03" />
+          <Ripple cx={535} cy={690} t={progress(f, 40, 30)} r={130} />
+        </Dish>
+        {f > fSearch ? <Question x={qx} y={500} /> : null}
+      </>
+    ),
+    labels: [{ x: 960, y: 56, lines: ["No signal?"], size: 54, op: fade(f, at("no signal") - 2) }],
+  };
+};
+
+const s03: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  at("nervous system", { offsetSec: 0.3 }), at("no signal", { offsetSec: 0.8 });
+  const prev = useLast("s02", make02);
+  return <Flow prev={prev} now={make03({ f: frame, at, gf: globalFrame })} f={frame} over={[2, 26]} />;
+};
+
+// ---------------------------------------------------------------- s04
+const MEM = cam(1.15, 960, 540);
+const sp = (c: Cam, p: P) => toScreen(c, p);
+
+const make04: Make = ({ f, at, gf }) => {
+  const fHave = at("They have");
+  const fEach = at("each cell");
+  const fCatch = at("catch a signal");
+  const order: Id[] = ["RM", "LM", "RT", "LT", "RB", "LB"];
+  const state = pairs((id) => ({ enter: progress(f, fEach - 4 + order.indexOf(id) * 7, 20) }));
+  const evs: Ev[] = [
+    { id: "RM", from: 470, t0: fCatch - 8, t1: fCatch + 30 },
+    { id: "LT", from: 380, t0: fCatch + 26, t1: fCatch + 62 },
+  ];
+  const mc = cam(mix(1.5, 1.15, seg(f, 14, 70)), 960, 540);
+  const into = seg(f, 16, 36);
+  const arm = sp(mc, memPt("R", 282, 44));
+  return {
+    art: (
+      <>
+        {into < 1 ? (
+          <Dish c={camMix(CLOSE3, cam(6.5, 535, 590), seg(f, 0, 34))}>
+            <Shadow cx={535} cy={690} rx={104} />
+            <Cap kind="skin" cx={535} cy={590} w={200} filter={TERRA_FILTER(1)} id="c04" />
+          </Dish>
+        ) : null}
+        <g opacity={into}>
+          <Membranes cam={mc} state={state} dots={[...freeDots(gf, progress(f, fHave - 4, 44)), ...dotsAt(evs, f)]} pulses={pulsesAt(evs, f)} />
+        </g>
+      </>
+    ),
+    labels: [{ x: 960, y: 74, lines: ["Receptor"], op: fade(f, at("receptors") - 2), leader: [1004, 134, arm[0], arm[1]] }],
+  };
+};
+
+const s04: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  at("receptors", { offsetSec: 0.5 }), at("pass the message", { offsetSec: 0.6 });
+  const prev = useLast("s03", make03);
+  const now = make04({ f: frame, at, gf: globalFrame });
+  return (
+    <Stage art={now.art}>
+      <Labels list={prev.labels} k={1 - progress(frame, 0, 9)} />
+      <Labels list={now.labels} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s05
+const RNA: React.FC<{ t: number }> = ({ t }) =>
+  t <= 0 ? null : (
+    <g fill="none" strokeLinecap="round">
+      {IDS.map((id, i) => {
+        const [x, y] = memPt(id[0] as "L" | "R", rowY(id) + 28, -232);
+        const d = `M ${x} ${y - 46} q 26 15 0 31 t 0 31 t 0 31`;
+        const q = clamp(t * 2 - i * 0.18);
+        return q <= 0 ? null : (
+          <g key={id}>
+            <path d={d} stroke="#4E3F63" strokeWidth={11} pathLength={1} strokeDasharray={`${q} 2`} />
+            <path d={d} stroke="#B9A6D4" strokeWidth={5} pathLength={1} strokeDasharray={`${q} 2`} />
+          </g>
+        );
+      })}
+    </g>
+  );
+
+const JOIN_ORDER: Id[] = ["RM", "LT", "RB", "LM", "RT", "LB"];
+
+const make05: Make = ({ f, at, gf }) => {
+  const fBroke = at("broke that step");
+  const fRNA = at("RNA");
+  const fDam = at("damaged receptor");
+  const fGroups = at("Receptors work");
+  const fJoin = at("join them");
+  const fPart = at("But the part");
+  const fMissing = at("missing");
+  const fJam = at("jammed");
+  const arrive = (id: Id) => Math.round(mix(fGroups + 9, fJoin, JOIN_ORDER.indexOf(id) / 5));
+  const grayFrom = Object.fromEntries(IDS.map((id) => [id, arrive(id) - 8])) as Record<Id, number>;
+  const state = pairs((id) => {
+    const i = JOIN_ORDER.indexOf(id);
+    const appear = progress(f, fDam - 14 + i * 6, 12);
+    return { gray: appear > 0 ? { appear, move: progress(f, arrive(id) - 32, 32) } : null };
+  });
+  const old = -999;
+  const E = (id: Id, from: number, t0: number, t1: number, off?: number): Ev => ({ id, from, t0, t1, off });
+  const evs: Ev[] = [
+    E("RM", 470, old, old + 30, 20), E("LT", 380, old, old + 30, 34),
+    E("LB", 700, 22, 56, 92), E("RT", 420, 50, 88, 124), E("LM", 610, 78, 114, 150), E("RB", 690, 102, 137, 172),
+    E("LT", 380, 130, 162, 200), E("RM", 450, 152, 188, 224), E("LB", 850, 182, 220, 254), E("RT", 240, 212, 248, 282), E("RM", 640, 248, 282, 300),
+    E("LT", 420, 316, 352, 396), E("RB", 660, 344, 382, 420), E("LM", 440, 372, 408, 440),
+    E("RM", 640, fPart - 12, fPart + 20),
+    E("RT", 420, fJam - 28, fJam + 4), E("LT", 250, fJam - 22, fJam + 10), E("RB", 870, fJam - 17, fJam + 16), E("LM", 660, fJam - 11, fJam + 22), E("LB", 690, fJam - 5, fJam + 28),
+  ];
+  if (f >= fJam) IDS.forEach((id) => assert(f < grayFrom[id] || state[id].gray !== null, `pair ${id} has no gray partner by the end of s05`));
+  const z = seg(f, fPart - 2, fPart + 28) * (1 - seg(f, fJam - 30, fJam));
+  const mc = camMix(MEM, cam(2.1, 1040, 528, 960, 520), z);
+  const step = fade(f, fBroke - 4, fBroke + 46, 16);
+  const part = fade(f, fPart + 16, fMissing - 22, 12);
+  const miss = progress(f, fMissing - 28, 12);
+  const gray = (id: Id) => {
+    const g = state[id].gray;
+    return sp(mc, memPt(id[0] as "L" | "R", rowY(id) + 30, 8 - 175 * (1 - easeInOutCubic(g?.move ?? 0))));
+  };
+  const gm = gray("RM");
+  const gb = gray("RB");
+  return {
+    art: (
+      <Membranes
+        cam={mc}
+        state={state}
+        // the middle drifting dot moves up out of the label's way in the close view
+        dots={[...freeDots(gf).map((d, i) => (i === 1 ? { ...d, x: d.x - 40 * z, y: d.y - 70 * z } : d)), ...dotsAt(evs, f)]}
+        pulses={pulsesAt(evs, f, grayFrom)}
+        missing={{ id: "RM", op: miss }}
+        under={
+          <>
+            <radialGradient id="halo05">
+              <stop offset="0" stopColor={C.warm} stopOpacity={0.95} />
+              <stop offset="0.6" stopColor={C.warm} stopOpacity={0.6} />
+              <stop offset="1" stopColor={C.warm} stopOpacity={0} />
+            </radialGradient>
+            {IDS.map((id) => {
+              const [x, y] = memPt(id[0] as "L" | "R", rowY(id), -52);
+              return <ellipse key={id} cx={x} cy={y} rx={70} ry={74} fill="url(#halo05)" opacity={step} />;
+            })}
+            <ellipse cx={memPt("R", rowY("RM") - 28, -52)[0]} cy={rowY("RM") - 28} rx={52} ry={34} fill="url(#halo05)" opacity={part} />
+            <RNA t={progress(f, fRNA - 22, 44)} />
+          </>
+        }
+      />
+    ),
+    labels: [
+      { x: 960, y: 66, lines: ["Hemmati-Brivanlou", "and Melton, 1994"], size: 40, fixed: "year of the study", op: fade(f, at("In", { end: true }), fDam - 24) },
+      { x: 960, y: 968, lines: ["Damaged receptor"], op: fade(f, fDam - 2, fPart - 14), leader: [990, 962, gb[0], gb[1]] },
+      // it leaves before the view moves, so it never slides across the receptors
+      { x: 790, y: 800, lines: ["Damaged receptor "], op: fade(f, fPart + 30, fJam - 42), leader: [872, 794, gm[0], gm[1]] },
+      { x: 960, y: 968, lines: [" Damaged receptor"], op: fade(f, fJam + 2), leader: [990, 962, gm[0], gm[1]] },
+    ],
+  };
+};
+
+const s05: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  at("broke that step", { offsetSec: 0.6 }), at("RNA", { offsetSec: 0.8 }), at("join them"), at("missing", { offsetSec: 0.3 }), at("jammed", { offsetSec: 1.2 });
+  const prev = useLast("s04", make04);
+  const now = make05({ f: frame, at, gf: globalFrame });
+  return (
+    <Stage art={now.art}>
+      <Labels list={prev.labels} k={1 - progress(frame, 0, 9)} />
+      <Labels list={now.labels} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s06, s07: two dishes
+/** A round close look at one receptor pair: whole, the message runs inward; jammed, it does not. */
+const Lens: React.FC<{ x: number; y: number; jammed?: boolean; op: number; gf: number; id: string }> = ({ x, y, jammed, op, gf, id }) => {
+  if (op <= 0.01) return null;
+  const rr = 135;
+  const p = (gf % 45) / 45;
+  const q = (p - 0.15) / 0.7;
+  const n: P = [0, -1];
+  const t: P = [1, 0];
+  return (
+    <g opacity={op}>
+      <line x1={x} y1={y + rr} x2={x} y2={492} stroke="#EDF3F6" strokeWidth={4} />
+      <clipPath id={id}>
+        <circle cx={x} cy={y} r={rr} />
+      </clipPath>
+      <g clipPath={`url(#${id})`}>
+        <rect x={x - rr} y={y - rr} width={2 * rr} height={2 * rr} fill="#22414C" />
+        <rect x={x - rr} y={y + 20} width={2 * rr} height={rr} fill="#E9D2A4" />
+        <rect x={x - rr} y={y + 20} width={2 * rr} height={34} fill="#F6E9CC" stroke="#8A6A45" strokeWidth={4} />
+        <Receptor o={[x - 34, y + 20]} n={n} t={t} s={1.3} />
+        <Receptor o={[x + 34, y + 20]} n={n} t={t} s={1.3} gray={jammed} />
+        {!jammed && q > 0 && q < 1 ? (
+          <>
+            <circle cx={x} cy={mix(y + 40, y + 126, q)} r={34} fill={C.warm} opacity={0.45 * Math.sin(q * Math.PI)} />
+            <circle cx={x} cy={mix(y + 40, y + 126, q)} r={18} fill="#FFF0E2" opacity={Math.sin(q * Math.PI)} />
+          </>
+        ) : null}
+        <Amber x={x} y={y - 50 + Math.sin(gf / 14) * 2} r={21} />
+      </g>
+      <circle cx={x} cy={y} r={rr} fill="none" stroke="#EDF3F6" strokeWidth={5} />
+    </g>
+  );
+};
+
+const RL: P = sp(TWO, [535, 600]);
+const RR: P = sp(TWO, [1402, 600]);
+const RING = { size: 370, sw: 5 };
+
+const TwoDishes: React.FC<{ gf: number; drop: number; round: number; neural: number; lensL: number; lensR: number; dropper: number; strike: number; ripple: number }> = (o) => (
+  <>
+    <Dish c={TWO}>
+      <Shadow cx={535} cy={722} rx={116} />
+      <Cap kind="skin" cx={535} cy={600} w={260} filter={TERRA_FILTER(1)} id="l06" />
+      <Shadow cx={1402} cy={722} rx={116} op={o.drop} />
+      <Cap kind="fresh" cx={1402} cy={mix(360, 620, o.drop)} w={270} op={clamp(o.drop * 3) * (1 - progress(o.neural, 0.6, 0.4))} round={o.round} id="r06" />
+      <Cap kind="skin" cx={1402} cy={600} w={260} op={o.neural} id="n06" />
+      <Ripple cx={1402} cy={720} t={o.ripple} r={140} />
+    </Dish>
+    <Lens x={RL[0]} y={200} op={o.lensL} gf={o.gf} id="lensL" />
+    <Lens x={RR[0]} y={200} jammed op={o.lensR} gf={o.gf} id="lensR" />
+    <CrossedDropper x={1710} y={235} op={o.dropper} strike={o.strike} />
+  </>
+);
+
+const twoLabels = (normal: number, jam: number): LP[] => [
+  { x: RL[0], y: 968, lines: ["Normal cap: skin"], op: normal },
+  { x: RR[0], y: 968, lines: ["Jammed cap: ?"], op: jam },
+];
+
+const make06: Make = ({ f, at, gf }) => {
+  const fCut = at("cut out");
+  const fBefore = at("as before");
+  const fNo = at("Nothing was added");
+  const fWhat = at("What did");
+  const ring = progress(f, fWhat, 40);
+  const r = (RING.size - RING.sw * 2) / 2;
+  return {
+    art: (
+      <>
+        <TwoDishes
+          gf={gf}
+          drop={seg(f, fCut + 4, fCut + 36)}
+          ripple={progress(f, fCut + 30, 30)}
+          round={seg(f, fBefore + 16, fBefore + 38)}
+          neural={progress(f, fBefore + 28, 26)}
+          lensL={fade(f, fBefore - 4)}
+          lensR={fade(f, at("receptors") - 8)}
+          dropper={fade(f, fNo - 4)}
+          strike={progress(f, fNo + 16, 14)}
+        />
+        {ring > 0 ? <circle cx={RR[0]} cy={RR[1]} r={r} fill="none" stroke="rgba(245,247,250,0.4)" strokeWidth={RING.sw} pathLength={1} strokeDasharray={`${ring} 2`} transform={`rotate(-90 ${RR[0]} ${RR[1]})`} /> : null}
+      </>
+    ),
+    labels: twoLabels(fade(f, fBefore + 4), fade(f, at("jammed") - 2)),
+  };
+};
+
+/** s05's last picture, for the first moments of s06. */
+const s06: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  at("as before"), at("jammed", { offsetSec: 1 });
+  const prev = useLast("s05", make05);
+  return <Flow prev={prev} now={make06({ f: frame, at, gf: globalFrame })} f={frame} over={[0, 16]} />;
+};
+
+const held = (gf: number) => (
+  <TwoDishes gf={gf} drop={1} ripple={1} round={1} neural={1} lensL={1} lensR={1} dropper={1} strike={1} />
+);
+
+const s07_hold: React.FC = () => {
+  const { globalFrame } = useScene();
+  return (
+    <Stage art={held(globalFrame)}>
+      <Labels list={twoLabels(1, 1)} />
+      <CountdownRing size={RING.size} strokeWidth={RING.sw} x={RR[0] - RING.size / 2} y={RR[1] - RING.size / 2} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s08, s08b, s09: the two caps, opened
+// cell to cell, from the left side of the cap
+const BLUE_ORDER = CELLS.map((_, i) => i).sort((a, b) => CELLS[a].x - CELLS[b].x || CELLS[a].y - CELLS[b].y);
+const rank = (i: number) => BLUE_ORDER.indexOf(i);
+
+type CapsState = { gf: number; blue: number[]; lit: number[]; a: number; b: number; chain?: number; blocked?: number; open?: number; bare?: boolean; c?: Cam };
+const Caps: React.FC<CapsState> = ({ gf, blue, lit, a, b, chain, blocked = 0, open = 1, bare, c }) => (
+  <>
+    {bare ? null : <Backdrop file="neurula.jpg" k={4.6} />}
+    <g transform={c ? tf(c) : undefined}>
+      {[LEFT, RIGHT].map((p, i) => (
+        <g key={i}>
+          {open < 1 ? (
+            <clipPath id={`open${i}`}>
+              <ellipse cx={p[0]} cy={p[1]} rx={mix(285, RX + 14, open)} ry={mix(285, RY + 14, open)} />
+            </clipPath>
+          ) : null}
+          <g clipPath={open < 1 ? `url(#open${i})` : undefined} opacity={clamp(open * 2)}>
+            <OpenCap c={p} jammed={i === 1} blue={i === 1 ? blue : undefined} lit={i === 1 ? lit : undefined} t={gf} setA={a} setB={b} chain={i === 0 ? chain : undefined} id={`cap${i}`} />
+          </g>
+        </g>
+      ))}
+      <Blocked c={RIGHT} k={9} op={blocked} />
+      <Blocked c={RIGHT} k={5} op={blocked} />
+    </g>
+  </>
+);
+const ALL_BLUE = CELLS.map(() => 1);
+const skinNeural = (op: number): LP[] => [
+  { x: LEFT[0], y: 956, lines: ["Skin"], size: 52, op },
+  { x: RIGHT[0], y: 956, lines: ["Neural"], size: 52, op },
+];
+
+const make08: Make = ({ f, at, gf }) => {
+  const fOn = at("switched on");
+  const t = seg(f, 0, 14);
+  const open = seg(f, 9, 20);
+  const blue = CELLS.map((_, i) => progress(f, 12 + rank(i) * 5, 16));
+  const lit = CELLS.map((_, i) => progress(f, fOn + rank(i) * 3.6, 10));
+  const ball = (from: P, to: P): [number, number, number] => [mix(from[0], to[0], t), mix(from[1], to[1], t), mix(291, 570, t)];
+  const l = ball(RL, LEFT);
+  const rr = ball(RR, RIGHT);
+  return {
+    art: (
+      <>
+        {t < 1 ? held(gf) : null}
+        {t < 1 ? (
+          <g opacity={t}>
+            <Backdrop file="neurula.jpg" k={4.6} />
+          </g>
+        ) : (
+          <Backdrop file="neurula.jpg" k={4.6} />
+        )}
+        {open < 1 ? (
+          <>
+            <Cap kind="skin" cx={l[0]} cy={l[1]} w={l[2]} filter={TERRA_FILTER(1)} id="bl08" />
+            <Cap kind="skin" cx={rr[0]} cy={rr[1]} w={rr[2]} id="br08" />
+          </>
+        ) : null}
+        {open > 0 ? <Caps gf={gf} blue={blue} lit={lit} a={seg(f, 18, 30)} b={0} open={open} bare /> : null}
+      </>
+    ),
+    labels: [{ x: RIGHT[0], y: 956, lines: ["Neural tissue"], size: 52, op: fade(f, 6) }],
+  };
+};
+
+const s08: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  at("neural tissue", { offsetSec: 0.4 }), at("switched on", { offsetSec: 1.5 });
+  const now = make08({ f: frame, at, gf: globalFrame });
+  return (
+    <Stage art={now.art}>
+      <Labels list={twoLabels(1, 1)} k={1 - progress(frame, 0, 6)} />
+      <Labels list={now.labels} />
+    </Stage>
+  );
+};
+
+const push = (s: number) => cam(s, 960, 520, 960, 520);
+
+const make08b: Make = ({ f, gf }) => ({
+  art: <Caps gf={gf} blue={ALL_BLUE} lit={ALL_BLUE} a={1} b={progress(f, 0, 10)} c={push(mix(1, 1.028, seg(f, 0, 74)))} />,
+  labels: skinNeural(fade(f, 8)),
+});
+
+const s08b: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  const prev = useLast("s08", make08);
+  const now = make08b({ f: frame, at, gf: globalFrame });
+  return (
+    <Stage art={now.art}>
+      <Labels list={prev.labels} k={1 - progress(frame, 0, 7)} />
+      <Labels list={now.labels} />
+    </Stage>
+  );
+};
+
+const nine = (f: number, at: At) => {
+  const fBlock = at("One had");
+  const fSo = at("So skin");
+  const z = seg(f, fBlock - 4, fBlock + 28) * (1 - seg(f, fSo + 8, fSo + 40));
+  return { fBlock, fSo, z, c: camMix(push(mix(1.028, 1, seg(f, 0, 50))), cam(2.3, RIGHT[0] + 50, RIGHT[1] - 110, 960, 520), z) };
+};
+
+const make09: Make = ({ f, at, gf }) => {
+  const { fBlock, fSo, z, c } = nine(f, at);
+  return {
+    art: (
+      <>
+        <Caps gf={gf} blue={ALL_BLUE} lit={ALL_BLUE} a={1} b={1} c={c} chain={f - fSo - 30} blocked={progress(f, fBlock + 18, 10)} />
+        <CrossedDropper x={960} y={180} op={fade(f, 4, fBlock - 18)} strike={progress(f, 18, 16)} />
+      </>
+    ),
+    labels: skinNeural(clamp(1 - z * 4)),
+  };
+};
+
+const s09: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  at("been added"), at("blocked", { offsetSec: 0.8 }), at("to become", { end: true });
+  const now = make09({ f: frame, at, gf: globalFrame });
+  return (
+    <Stage art={now.art}>
+      <Labels list={now.labels} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s10
+const MADE: { s: "L" | "R"; y: number; to: P }[] = [
+  { s: "L", y: 440, to: [990, 300] },
+  { s: "R", y: 330, to: [985, 420] },
+  { s: "R", y: 660, to: [995, 640] },
+  { s: "L", y: 650, to: [925, 690] },
+  { s: "L", y: 260, to: [995, 240] },
+  { s: "R", y: 860, to: [985, 790] },
+  { s: "L", y: 880, to: [930, 905] },
+];
+
+const NAMED: { s: "L" | "R"; to: P }[] = [
+  { s: "L", to: [945, 362] },
+  { s: "R", to: [985, 530] },
+  { s: "L", to: [945, 465] },
+  { s: "R", to: [990, 712] },
+  { s: "L", to: [935, 578] },
+  { s: "L", to: [940, 800] },
+];
+
+const make10: Make = ({ f, at, gf }) => {
+  const fBlocks = at("blocks several");
+  const fFit = at("fit best");
+  const fBMP = at("fit best", { end: true, offsetSec: 0.5 });
+  const fMore = at("morphogenetic");
+  const fEarly = at("In early");
+  const gone = fFit + 8;
+  const evs: Ev[] = [
+    { id: "LM", from: 480, t0: fBlocks - 24, t1: fBlocks + 14 },
+    { id: "LT", from: 300, t0: fBlocks - 15, t1: fBlocks + 24, kind: "rose", off: gone },
+    { id: "RM", from: 560, t0: fBlocks - 6, t1: fBlocks + 33, kind: "square", off: gone + 6 },
+    { id: "RT", from: 360, t0: fBlocks + 3, t1: fBlocks + 42 },
+    { id: "RB", from: 720, t0: fBlocks + 12, t1: fBlocks + 51, kind: "rose", off: gone + 12 },
+    { id: "LB", from: 800, t0: fBlocks + 21, t1: fBlocks + 60, kind: "square", off: gone + 18 },
+    { id: "LT", from: 250, t0: fMore - 8, t1: fMore + 30 },
+    { id: "RB", from: 850, t0: fMore + 10, t1: fMore + 48 },
+  ];
+  // BMP4 gathers as it is named; later the cells are seen making it, in small pouches that open into the gap
+  const named: Dot[] = NAMED.map((m, i) => {
+    const t0 = fMore - 6 + i * 3;
+    const p = easeInOutCubic(progress(f, t0, 26));
+    const a = memPt(m.s, m.to[1], -95);
+    return { x: mix(a[0], m.to[0], p), y: m.to[1], kind: "amber" as const, op: clamp((f - t0) / 8) };
+  });
+  const made: Dot[] = MADE.map((m, i) => {
+    const t0 = fEarly + 16 + i * 9;
+    const p = easeInOutCubic(progress(f, t0, 38));
+    const a = memPt(m.s, m.y, -210);
+    return { x: mix(a[0], m.to[0], p), y: mix(a[1], m.to[1], p), kind: "amber" as const, op: clamp((f - fEarly + 4) / 8) };
+  });
+  const pouch = progress(f, fEarly - 4, 14);
+  const mc = cam(mix(mix(1.5, 1.15, seg(f, 12, 56)), 1.22, seg(f, fFit, fFit + 40)), 960, 540);
+  const into = seg(f, 14, 34);
+  const dot = sp(mc, dockPt("LM"));
+  return {
+    art: (
+      <>
+        {into < 1 ? <Caps gf={gf} blue={ALL_BLUE} lit={ALL_BLUE} a={1} b={1} chain={9999} blocked={1} c={camMix(push(1), cam(4.6, RIGHT[0], RIGHT[1], 960, 540), seg(f, 0, 32))} /> : null}
+        <g opacity={into}>
+          <Membranes
+            cam={mc}
+            state={JAMMED}
+            dots={[...dotsAt(evs, f), ...named.filter((d) => d.op > 0), ...made.filter((d) => d.op > 0)]}
+            under={
+              pouch > 0 ? (
+                <g opacity={pouch}>
+                  {MADE.map((m, i) => {
+                    const a = memPt(m.s, m.y, -210);
+                    // each pouch is gone once its dot has left it
+                    const left = 1 - progress(f, fEarly + 30 + i * 9, 18);
+                    return <circle key={i} cx={a[0]} cy={a[1]} r={40 * (0.5 + 0.5 * pouch)} fill="#FFF0CC" stroke="#8A5A2A" strokeWidth={5} opacity={left} />;
+                  })}
+                </g>
+              ) : null
+            }
+          />
+        </g>
+      </>
+    ),
+    labels: [{ x: 960, y: 74, lines: ["BMP4"], size: 56, fixed: "part of the name BMP4", op: fade(f, fBMP - 2), leader: [944, 144, dot[0] + 4, dot[1] - 14] }],
+  };
+};
+
+const s10: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  at("Which signal", { offsetSec: 0.6 }), at("blocks several", { offsetSec: 1.8 }), at("ectoderm itself", { offsetSec: 1 });
+  const prev = useLast("s09", make09);
+  const now = make10({ f: frame, at, gf: globalFrame });
+  return (
+    <Stage art={now.art}>
+      <Labels list={prev.labels} k={1 - progress(frame, 0, 8)} />
+      <Labels list={now.labels} />
+    </Stage>
+  );
+};
+
+// ---------------------------------------------------------------- s11
+const BALL: P[] = [[-30, -96], [32, -94], [-70, -44], [-6, -46], [58, -42], [-92, 12], [-32, 8], [32, 10], [90, 14], [-52, 62], [10, 64], [66, 60]];
+// strewn over the floor of the dish, each near the side of the ball it came from
+const SPREAD: P[] = [[-150, -62], [118, -68], [-235, -12], [-12, -80], [210, -38], [-170, 45], [-72, 12], [40, -18], [160, 20], [-40, 70], [62, 58], [238, 30]];
+
+const Cells: React.FC<{ cx: number; f: number; apart: number; color: string[]; id: string }> = ({ cx, f, apart, color, id }) => {
+  assert(BALL.length === 12 && SPREAD.length === 12 && color.length === 12, "a dish holds 12 cells before and after");
+  return (
+    <g>
+      <radialGradient id={id} cx="0.36" cy="0.3" r="0.72">
+        <stop offset="0" stopColor="#FFF7EA" stopOpacity={0.7} />
+        <stop offset="0.55" stopColor="#FFF7EA" stopOpacity={0.05} />
+        <stop offset="1" stopColor="#2E170C" stopOpacity={0.4} />
+      </radialGradient>
+      <Shadow cx={cx} cy={722} rx={120} op={1 - apart} />
+      {BALL.map((b, i) => {
+        const x = cx + mix(b[0], SPREAD[i][0] + Math.sin(f / 31 + i * 2.3) * 9, apart);
+        const y = mix(608 + b[1], 612 + SPREAD[i][1] + Math.cos(f / 37 + i * 1.7) * 6, apart);
+        const r = mix(38, 31, apart);
+        return (
+          <g key={i} data-cell={id}>
+            <Shadow cx={x} cy={y + 28} rx={34} op={apart} />
+            <circle cx={x} cy={y} r={r} fill={color[i]} stroke="#4A2A1E" strokeWidth={3} />
+            <circle cx={x} cy={y} r={r} fill={`url(#${id})`} />
+            <circle cx={x + 3} cy={y + 5} r={r * 0.34} fill="#3E2418" opacity={0.45} />
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+const Pipette: React.FC<{ x: number; y: number }> = ({ x, y }) => (
+  <g transform={`translate(${x} ${y})`} stroke="#EAF4F6" strokeWidth={4} strokeLinejoin="round">
+    <ellipse cx={0} cy={-190} rx={30} ry={38} fill="#6E4A48" />
+    <path d="M -22 -156 L 22 -156 L 20 -50 L 6 0 L -6 0 L -20 -50 Z" fill="rgba(220,236,240,0.3)" />
+    <path d="M -15 -96 L 15 -96 L 14 -52 L 5 -8 L -5 -8 L -14 -52 Z" fill={C.amber} opacity={0.9} stroke="none" />
+  </g>
+);
+
+const AMB: P[] = [[-205, -68], [-158, -18], [-232, 34], [-104, 44], [-104, -44], [-72, -62], [-20, -36], [6, 14], [48, -80], [102, -18], [112, 42], [158, -46], [186, 48], [10, 74]];
+
+const make11: Make = ({ f, at }) => {
+  const fPull = at("Pull the cap");
+  const fHours = at("for hours");
+  const fGather = at("gather again");
+  const fNeural = at("turn neural");
+  const fGave = at("gave such");
+  const fBec = at("They became");
+  const out = seg(f, fPull, fPull + 34);
+  const apL = out * (1 - seg(f, fGather - 4, fGather + 26));
+  const apR = out * (1 - seg(f, fBec - 30, fBec + 4));
+  const colL = Array.from({ length: 12 }, (_, i) => rgb("#D9B27C", C.blue, progress(f, fNeural + 8 + i * 2, 16)));
+  const colR = Array.from({ length: 12 }, (_, i) => rgb("#D9B27C", C.terra, progress(f, fBec + 2 + i * 2, 18)));
+  const hrs = progress(f, fHours - 6, 36);
+  const fIn = at("In");
+  const pipY = mix(mix(-40, 390, seg(f, fIn + 8, fIn + 56)), -40, seg(f, fBec - 34, fBec - 4));
+  const gather = seg(f, fBec - 30, fBec + 4);
+  return {
+    art: (
+      <>
+        <Dish c={TWO}>
+          <Cells cx={535} f={f} apart={apL} color={colL} id="cl11" />
+          <Cells cx={1402} f={f} apart={apR} color={colR} id="cr11" />
+        </Dish>
+        <rect width={1920} height={1080} fill="#06121A" opacity={0.36 * Math.sin(progress(f, fHours - 6, 52) * Math.PI)} />
+        {[RL[0], RR[0]].map((x) => (
+          <ClockArc key={x} cx={x} cy={235} r={72} t={hrs} op={fade(f, fHours - 6, fHours + 40)} />
+        ))}
+        {f > fIn && f < fBec - 2 ? <Pipette x={1455} y={pipY} /> : null}
+        {AMB.map((a, i) => {
+          const t0 = fGave + 2 + i * 3;
+          if (f < t0) return null;
+          const p = progress(f, t0, 14);
+          const land = sp(TWO, [1402 + a[0], 622 + a[1]]);
+          const ang = (i / AMB.length) * Math.PI * 2;
+          const ring = sp(TWO, [1402 + Math.cos(ang) * 150, 592 + Math.sin(ang) * 112]);
+          return <Amber key={i} x={mix(mix(1455, land[0], p), ring[0], gather)} y={mix(mix(394, land[1], p * p), ring[1], gather)} r={15} />;
+        })}
+      </>
+    ),
+    labels: [
+      { x: 960, y: 70, lines: ["Wilson and Hemmati-Brivanlou, 1995"], size: 40, fixed: "year of the study", op: fade(f, fIn, fGave + 40) },
+      { x: RL[0], y: 968, lines: ["No BMP4 added"], fixed: "part of the name BMP4", op: fade(f, fNeural + 4) },
+      { x: RR[0], y: 968, lines: ["BMP4 added"], fixed: "part of the name BMP4", op: fade(f, at("such cells", { end: true })) },
+    ],
+  };
+};
+
+const s11: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  at("for hours", { offsetSec: 0.2 }), at("turn neural", { offsetSec: 1.2 }), at("such cells", { offsetSec: 0.8 }), at("instead", { end: true });
+  const prev = useLast("s10", make10);
+  return <Flow prev={prev} now={make11({ f: frame, at, gf: globalFrame })} f={frame} over={[0, 20]} />;
+};
+
+// ---------------------------------------------------------------- s12
+const SKIN_DOTS = Array.from({ length: 20 }, (_, i) => {
+  const u = (i + 0.5) / 20;
+  return { i, s: (1.7 - Math.sqrt(2.89 - 2.8 * u)) / 1.4 };
+});
+const SEGS = Array.from({ length: 24 }, (_, j) => j);
+const part = (a: P[], s0: number, s1: number) => path([along(a, s0), along(a, (s0 + s1) / 2), along(a, s1)], false);
+const FGF: P[] = [-55, -40, -25, -10, 5, 20, 35].map((d) => [960 + Math.cos((d * Math.PI) / 180) * 438, 547 + Math.sin((d * Math.PI) / 180) * 438]);
+
+const make12: Make = ({ f, at }) => {
+  const fBelly = at("belly side");
+  const fSkin = at("becomes skin");
+  const fBack = at("Along the back");
+  const fLow = at("kept low");
+  const fBrain = at("brain and spinal");
+  const fAway = at("there", { end: true });
+  const fEarly = at("Early on");
+  const fFgf = at("FGF");
+  const belly = seg(f, fBelly - 14, fBelly + 14) * (1 - seg(f, fSkin - 20, fSkin + 10));
+  const back = seg(f, fBack - 2, fBack + 28) * (1 - seg(f, fAway, fAway + 26));
+  const move = seg(f, fAway + 20, fAway + 62);
+  const base = cam(1, 960, 549, 960, 549);
+  const nc = camMix(camMix(camMix(base, cam(1.2, 960, 760, 960, 720), belly), cam(1.35, 960, 260, 960, 390), back), cam(0.8, 960, 549, 1420, 580), move);
+  const ex = mix(-380, 450, seg(f, fEarly - 24, fEarly + 12));
+  const arrow = progress(f, fEarly + 8, 18);
+  const fBelow = at("BMP signaling stays");
+  const bellyTip = sp(nc, [880, 975]);
+  const backTip = sp(nc, [800, 140]);
+  const violet = (p: P): P => [ex + (p[0] - 960) * 0.66, 580 + (p[1] - 547) * 0.66];
+  return {
+    art: (
+      <>
+        <Backdrop file="neurula.jpg" k={4.6} />
+        <g transform={tf(nc)}>
+          <Clipped file="neurula.jpg" id="n12" d={path(NEURULA)} />
+          {[SKIN_L, SKIN_R].map((side, k) =>
+            SEGS.map((j) => {
+              const s = j / 24;
+              const warm = progress(f, fSkin - 14 + s * 36, 16);
+              return warm > 0 ? <path key={`${k}-${j}`} d={part(side, s, (j + 1) / 24)} fill="none" stroke={C.terra} strokeWidth={26} strokeLinecap="butt" opacity={warm * (0.95 - 0.7 * s)} /> : null;
+            })
+          )}
+          <PlateLight dim={0.5 * (1 - seg(f, fBrain - 2, fBrain + 30))} line={progress(f, fBrain, 40)} />
+          {[SKIN_L, SKIN_R].map((side, k) =>
+            SKIN_DOTS.map(({ i, s }) => {
+              // first the belly, on "stays high", then up both flanks alike, on "flanks"
+              const t = progress(f, i < 11 ? fBelow - 4 + i * 2 : fBelly - 6 + (i - 11) * 3, 8);
+              const p = along(side, s);
+              return <Amber key={`${k}-${i}`} x={p[0]} y={p[1]} r={15 * (0.6 + 0.4 * t)} op={t} />;
+            })
+          )}
+        </g>
+        {move > 0 ? (
+          <g transform={`translate(${ex} 580) scale(0.66) translate(-960 -547)`}>
+            <Clipped file="embryo.jpg" id="e12" d={path(WHOLE)} />
+          </g>
+        ) : null}
+        {arrow > 0 ? (
+          <g strokeLinecap="round" strokeLinejoin="round" fill="none">
+            <path d={`M 800 580 L ${800 + 185 * arrow} 580`} stroke="#EDF3F6" strokeWidth={12} />
+            {arrow >= 1 ? <path d="M 955 548 L 995 580 L 955 612" stroke="#EDF3F6" strokeWidth={12} /> : null}
+          </g>
+        ) : null}
+        {FGF.map((p, i) => {
+          const t = progress(f, fFgf - 6 + i * 4, 8);
+          const q = violet(p);
+          return t > 0 ? <circle key={i} cx={q[0]} cy={q[1]} r={20 * (0.6 + 0.4 * t)} fill={C.violet} stroke="#2E1A52" strokeWidth={3} opacity={t} /> : null;
+        })}
+      </>
+    ),
+    labels: [
+      { x: 96, y: 940, align: "left", lines: ["High BMP signaling"], op: fade(f, fBelow + 4, fBack - 14), leader: [556, 972, bellyTip[0], bellyTip[1]] },
+      { x: 96, y: 90, align: "left", lines: ["Low BMP signaling"], op: fade(f, fLow - 2, fAway - 6), leader: [552, 122, backTip[0], backTip[1]] },
+      { x: 450, y: 140, lines: ["FGF"], size: 56, op: fade(f, fFgf - 2), leader: [514, 190, violet(FGF[0])[0], violet(FGF[0])[1]] },
+    ],
+  };
+};
+
+const s12: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  at("belly side", { offsetSec: 0.5 }), at("becomes skin", { offsetSec: 1 }), at("kept low", { offsetSec: 1.8 }), at("FGF", { offsetSec: 1 });
+  const prev = useLast("s11", make11);
+  return <Flow prev={prev} now={make12({ f: frame, at, gf: globalFrame })} f={frame} over={[2, 28]} />;
+};
+
+// ---------------------------------------------------------------- s13
+const leftCell = path([...Array.from({ length: 25 }, (_, i) => memAt("L", -40 + i * 48).o), [-60, 1112], [-60, -40]] as P[]);
+
+/** The cell's fate, stained into the paint: thin layers, so membrane and nucleus stay readable. */
+const Fate: React.FC<{ skin: number; neural: number }> = ({ skin, neural }) => {
+  const edge = mix(-0.25, 1, neural);
+  const stop = (o: number, c: string, a: number) => <stop offset={clamp(o)} stopColor={c} stopOpacity={a} />;
+  const terra = "#B5562F";
+  const blue = "#1A72FF";
+  return (
+    <>
+      <radialGradient id="skin13" gradientUnits="userSpaceOnUse" cx={18} cy={541} r={860}>
+        {stop(edge, terra, 0)}
+        {stop(edge + 0.25, terra, 1)}
+      </radialGradient>
+      <radialGradient id="neural13" gradientUnits="userSpaceOnUse" cx={18} cy={541} r={860}>
+        {stop(edge, blue, 1)}
+        {stop(edge + 0.25, blue, 0)}
+      </radialGradient>
+      <path d={leftCell} fill="url(#skin13)" opacity={0.55 * skin} style={{ mixBlendMode: "multiply" }} />
+      <path d={leftCell} fill="url(#skin13)" opacity={0.4 * skin} style={{ mixBlendMode: "soft-light" }} />
+      {neural > 0 ? (
+        <>
+          <path d={leftCell} fill="url(#neural13)" opacity={0.55} style={{ mixBlendMode: "multiply" }} />
+          <path d={leftCell} fill="url(#neural13)" opacity={0.55} style={{ mixBlendMode: "soft-light" }} />
+        </>
+      ) : null}
+    </>
+  );
+};
+
+const make13: Make = ({ f, at }) => {
+  const fSays = at("says skin");
+  const fTurn = at("Turn it down");
+  const fCan = at("can become brain");
+  const E =(id: Id, from: number, t0: number, t1: number, off: number): Ev => ({ id, from, t0, t1, off });
+  const evs: Ev[] = [
+    E("LM", 500, 8, 40, fTurn + 18), E("LT", 260, 22, 56, 90), E("LB", 820, 40, 72, 108), E("LT", 420, 70, 104, 136),
+    E("LB", 650, 100, 134, 174), E("LT", 240, 134, 172, 196), E("LB", 860, 148, fTurn + 2, fTurn + 24),
+  ];
+  const mc = cam(mix(1.45, 1.15, seg(f, 0, 44)), 960, 540);
+  const dot = sp(mc, dockPt("LM"));
+  return {
+    art: <Membranes cam={mc} state={PALE} under={<Fate skin={seg(f, 44, 104)} neural={seg(f, fCan, fCan + 26)} />} dots={dotsAt(evs, f)} pulses={pulsesAt(evs, f)} />,
+    labels: [{ x: 960, y: 74, lines: ["BMP4"], size: 56, fixed: "part of the name BMP4", op: fade(f, fSays - 6, fTurn + 8), leader: [944, 144, dot[0] + 4, dot[1] - 14] }],
+  };
+};
+
+const s13: React.FC = () => {
+  const { frame, at, globalFrame } = useScene();
+  at("says skin"), at("become brain", { end: true });
+  const prev = useLast("s12", make12);
+  return <Flow prev={prev} now={make13({ f: frame, at, gf: globalFrame })} f={frame} over={[0, 22]} />;
+};
+
+const s15_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s08,
+  s08b,
+  s09,
+  s10,
+  s11,
+  s12,
+  s13,
+  s15_end_card,
+};

@@ -1,0 +1,20 @@
+---
+/* One full reference in the Sources box, with where the lesson uses it. */
+import { authorLine, locator, saidLine, whereUsed, type Reference } from '../lib/references';
+
+interface Props {
+  r: Reference;
+  /** A film's title by its id. */
+  filmTitle: (id: string) => string | undefined;
+}
+const { r, filmTitle } = Astro.props;
+const standsAlone = ['book', 'report', 'web'].includes(r.kind) && !r.container;
+---
+<li>
+  {authorLine(r)} ({r.year}). {standsAlone ? <cite>{r.title}</cite> : r.title}{/[.?!]$/.test(r.title) ? '' : '.'}{' '}
+  {r.container && <><cite>{r.container}</cite>{locator(r) && ` ${locator(r)}`}. </>}
+  {r.publisher && <>{r.publisher}. </>}
+  <a href={r.url} target="_blank" rel="noopener">{r.doi ? `doi.org/${r.doi}` : new URL(r.url).hostname.replace(/^www\./, '')}</a>
+  {r.note && <span class="ref-note">{r.note}</span>}
+  <span class="ref-used">Used in {whereUsed(r, filmTitle)}.{r.said?.length && <> Behind the words {r.said.slice(0, 2).map((s, i) => <>{i > 0 && ' and '}“{saidLine(s)}”</>)}.</>}</span>
+</li>

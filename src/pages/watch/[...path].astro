@@ -18,9 +18,10 @@ import { SITE_ORIGIN } from '../../lib/site-host.mjs';
    src/lib/film-hops.ts (other levels and neighbours). Client: src/lib/theater-client.ts. */
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import LessonFigure from '../../components/LessonFigure.astro';
+import NewHere from '../../components/NewHere.astro';
 import CardsPrompt from '../../components/CardsPrompt.astro';
 import Ladder from '../../components/hop/Ladder.astro';
-import { idea as hopIdea } from '../../lib/hop';
+import { idea as hopIdea, lessonFacts } from '../../lib/hop';
 import { allFilms, filmClock, filmIsoDuration, type FilmEntry } from '../../lib/films';
 import { theaterFor, questionText } from '../../lib/film-theater';
 import { hopsFor, type Hop } from '../../lib/film-hops';
@@ -102,6 +103,19 @@ const side = hops ? [
   { label: 'Elsewhere on the site', items: hops.sideways.elsewhere },
 ].filter((g) => g.items.length) : [];
 
+/* The next step, under the title from the start (2026-12-23). It used to be a button at the foot of the page,
+   two to three screens down, and most people who land here from a ChatGPT answer left after the one page.
+   A later film goes to the part of the lesson it belongs to; the opening film goes to the top. The questions
+   are the lesson's own, counted. */
+const facts = (await lessonFacts()).get(film.lesson);
+const isActivity = course.tier === 'families';
+const questionCount = isActivity ? 0 : (facts?.data.practiceQuestions?.length ?? 0) + (facts?.data.mcatQuestions?.length ?? 0);
+const keepSection = film.id ? th.region.section : null;
+const keepHref = keepSection ? sectionHref(keepSection.id) : lessonHref;
+const thenQuestions = questionCount > 0 ? `, then try ${questionCount === 1 ? 'the question' : `its ${questionCount} questions`}` : '';
+const easier = hops?.simpler[0];
+const harder = hops?.deeper[0];
+
 const videoLd = {
   '@context': 'https://schema.org',
   '@type': 'VideoObject',
@@ -148,6 +162,7 @@ const videoLd = {
     {/* Before anything is drawn: with scripts on, only the part being played is shown, so a figure
         for a later part is never fetched (or seen) early. */}
     <script is:inline>(function (a) { a.classList.add('th-live'); setTimeout(function () { if (!a.classList.contains('th-ready')) a.classList.remove('th-live'); }, 4000); })(document.currentScript.parentElement);</script>
+    <NewHere />
     <p class="th-crumb"><a href="/films/">Films</a> · <a href={courseHref(course.slug)}>{course.title}</a></p>
     <p class="th-back" data-th-back hidden></p>
 
@@ -171,6 +186,16 @@ const videoLd = {
           {siblings.length > 1 ? `Film ${place + 1} of ${siblings.length} in the lesson ` : 'From the lesson '}<a href={lessonHref}>{film.lessonTitle}</a>
           <span class="th-meta-more"> · <span class={`th-chip lv-${stage?.key}`}></span>{stage?.title} · {filmClock(film.durationSec)}</span>
         </p>
+        <div class="th-keep">
+          <p class="th-keep-t">{isActivity ? 'Do it together: what to gather, and each step.' : keepSection ? <>Next: read “{sectionName(keepSection.text)}”{thenQuestions}.</> : <>Next: read the lesson{thenQuestions}.</>}</p>
+          <a class="th-keep-btn" href={keepHref} data-count="film-lesson">{isActivity ? 'Open the activity' : 'Continue in the lesson'}&nbsp;<span aria-hidden="true">→</span></a>
+        </div>
+        {(easier || harder) && (
+          <p class="th-levels">
+            {easier && <span>Too hard? <a href={hopHref(easier)} data-th-hop data-count="film-level">{easier.stageTitle}: {easier.film?.title ?? easier.lessonTitle}</a></span>}
+            {harder && <span>Want more? <a href={hopHref(harder)} data-th-hop data-count="film-level">{harder.stageTitle}: {harder.film?.title ?? harder.lessonTitle}</a></span>}
+          </p>
+        )}
         {(prevFilm || nextFilm || nextLessonFilm) && (
           <nav class="th-chap" aria-label={siblings.length > 1 ? 'Chapters' : 'Next film'}>
             {prevFilm && <a class="th-btn" href={prevFilm.href} aria-label={`Previous chapter: ${prevFilm.title}`}><span aria-hidden="true">◀</span>&nbsp;Previous chapter</a>}
@@ -369,7 +394,7 @@ const videoLd = {
       </section>
     )}
 
-    <p class="th-go"><a class="th-go-btn" href={lessonHref}>Continue in the lesson: {film.lessonTitle} →</a></p>
+    <p class="th-go"><a class="th-go-btn" href={lessonHref} data-count="film-lesson">Continue in the lesson: {film.lessonTitle} →</a></p>
     <p class="th-note">Free, with captions and a transcript. The lesson has the full text, the questions and the sources.</p>
 
     {/* The same disclosure the lesson's Sources & Integrity panel gives for this film. */}

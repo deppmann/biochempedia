@@ -1,0 +1,2278 @@
+// ===== geo.ts =====
+export type P = [number, number];
+
+export function assert(ok: boolean, msg: string): void {
+  if (!ok) throw new Error("[pf-origins-of-glia-3] " + msg);
+}
+
+/** Deterministic PRNG (Mulberry32) — never Math.random. */
+export function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------------------------------------------------------------- wall.jpg (1920x1080)
+// Measured directly from wall.jpg pixels (matches cortex-wall-radial-glia/geo.json * 1.2 within a few px).
+export const WALL_TOP_Y = 104;
+export const WALL_BOT_Y = 924;
+
+// Exact centerline of cell 3 (middle radial glia, followed throughout the film), y from top foot (120) to body (809).
+export const CELL3_FIBER: P[] = [
+  [959, 120],
+  [960, 145],
+  [962, 165],
+  [964, 185],
+  [966, 210],
+  [966, 260],
+  [964, 285],
+  [961, 310],
+  [957, 335],
+  [953, 360],
+  [951, 385],
+  [950, 410],
+  [950, 435],
+  [951, 460],
+  [953, 485],
+  [954, 510],
+  [956, 535],
+  [958, 560],
+  [959, 585],
+  [960, 610],
+  [962, 635],
+  [962, 660],
+  [963, 685],
+  [963, 710],
+  [960, 735],
+  [959, 760],
+];
+
+export const CELL3_BODY: P = [959, 809];
+export const CELL3_NUC: P = [959, 809];
+export const CELL3_TOP_FOOT: P = [959, 114];
+export const CELL3_BOT_FOOT: P = [959, 922];
+
+// Approximate positions of the other 6 radial glia bodies (used only to avoid placing labels over them).
+export const OTHER_RG_XS = [132, 405, 682, 1236, 1511, 1785];
+
+/** Interpolate x along CELL3_FIBER for a given y (clamped to endpoints). */
+export function fiberXAtY(y: number): number {
+  const pts = CELL3_FIBER;
+  if (y <= pts[0][1]) return pts[0][0];
+  if (y >= pts[pts.length - 1][1]) return pts[pts.length - 1][0];
+  for (let i = 1; i < pts.length; i++) {
+    if (y <= pts[i][1]) {
+      const t = (y - pts[i - 1][1]) / (pts[i][1] - pts[i - 1][1]);
+      return pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t;
+    }
+  }
+  return pts[pts.length - 1][0];
+}
+
+/** SVG path of CELL3_FIBER from topY to bottomY. */
+export function cell3FiberPath(topY = 120, botY = 760): string {
+  const ys: number[] = [];
+  for (let y = topY; y < botY; y += 16) ys.push(y);
+  ys.push(botY);
+  return ys
+    .map((y, i) => `${i === 0 ? "M" : "L"}${fiberXAtY(y).toFixed(1)} ${y.toFixed(1)}`)
+    .join(" ");
+}
+
+/** Closed silhouette path around cell 3 (body + foot + thread + top spread foot) in wall.jpg coordinates. */
+export function cell3BodyPath(cy = CELL3_BODY[1], showLowerFoot = true): string {
+  const cx = 959;
+  const foot = showLowerFoot
+    ? `L${cx + 15} ${cy + 74} L${cx + 18} ${cy + 112} C${cx + 18} ${cy + 118} ${cx - 18} ${cy + 118} ${cx - 18} ${cy + 112} L${cx - 15} ${cy + 74}`
+    : `C${cx + 14} ${cy + 76} ${cx - 14} ${cy + 76} ${cx - 16} ${cy + 58}`;
+  return [
+    `M${cx - 10} ${cy - 76}`,
+    `C${cx - 16} ${cy - 44} ${cx - 32} ${cy - 22} ${cx - 32} ${cy + 4}`,
+    `C${cx - 32} ${cy + 34} ${cx - 19} ${cy + 52} ${cx - 16} ${cy + 62}`,
+    foot,
+    `C${cx - 20} ${cy + 48} ${cx - 32} ${cy + 30} ${cx - 32} ${cy + 4}`,
+    // right side
+    `M${cx + 10} ${cy - 76}`,
+    `C${cx + 16} ${cy - 44} ${cx + 32} ${cy - 22} ${cx + 32} ${cy + 4}`,
+    `C${cx + 32} ${cy + 34} ${cx + 19} ${cy + 52} ${cx + 16} ${cy + 62}`,
+  ].join(" ");
+}
+
+/** Closed single-contour spindle body for clean rendering and tinting in s10 (centered at local (0,0)). */
+export function spindleBodyD(footLen = 40): string {
+  // Top neck connects seamlessly at y = -74; bottom tapers to rounded foot at y = 52 + footLen.
+  const b = 50 + footLen;
+  return [
+    `M -4.5 -74`,
+    `C -7 -48 -28 -26 -28 2`,
+    `C -28 28 -16 44 -12 58`,
+    footLen > 4
+      ? `L -15 ${b - 6} C -17 ${b + 3} 17 ${b + 3} 15 ${b - 6} L 12 58`
+      : `C -8 ${b} 8 ${b} 12 58`,
+    `C 16 44 28 28 28 2`,
+    `C 28 -26 7 -48 4.5 -74 Z`,
+  ].join(" ");
+}
+
+// ---------------------------------------------------------------- astrocyte.png (876x878)
+export const ASTRO_W = 876;
+export const ASTRO_H = 878;
+// Measured soma center and lower-right vessel endfoot center inside 876x878:
+export const ASTRO_SOMA: P = [440, 395];
+export const ASTRO_ENDFOOT: P = [766, 764];
+
+// ---------------------------------------------------------------- neuron.png (100x586)
+export const NEURON_W = 100;
+export const NEURON_H = 586;
+
+// ---------------------------------------------------------------- dish.jpg (1920x1080) & s04-s07 windows
+// Measured rim centers in dish.jpg: left cx=524, right cx=1385, dishes span y=417..879.
+export const DISH_LEFT_CX = 524;
+export const DISH_RIGHT_CX = 1385;
+export const DISH_SHIFT_Y = 235; // shifts dishes cleanly into the bottom third below the big round windows
+
+export const WIN_R = 322; // 644 px round windows — huge, unmistakable, room for two top label lines & dishes below
+export const WIN_CY = 520; // top = 198, bottom = 842 (clears Takizawa at y=54 and Day labels at y=126)
+export const WIN_LEFT_CX = 524;
+export const WIN_RIGHT_CX = 1385;
+
+export interface DishCellSpec {
+  id: number;
+  dx: number;
+  dy: number;
+  r: number;
+  angle: number; // slight organic rotation for drop/arms
+  dropAngle: number; // angle around membrane where cream drop docks (radians)
+  bushy: boolean;
+  delay: number; // stagger index 0..11
+}
+
+function makeDishCells(seed: number, bushyIndices: number[]): DishCellSpec[] {
+  const rand = rng(seed);
+  const cells: DishCellSpec[] = [];
+  const a0 = rand() * Math.PI * 2;
+  // Inner ring: 3 large cells
+  for (let i = 0; i < 3; i++) {
+    const a = a0 + i * ((Math.PI * 2) / 3) + (rand() - 0.5) * 0.22;
+    const dist = 88 + (rand() - 0.5) * 14;
+    cells.push({
+      id: i,
+      dx: dist * Math.cos(a),
+      dy: dist * Math.sin(a),
+      r: 64 + (rand() - 0.5) * 4,
+      angle: (rand() - 0.5) * 28,
+      dropAngle: -Math.PI * 0.72 + (rand() - 0.5) * 0.75,
+      bushy: bushyIndices.includes(i),
+      delay: i,
+    });
+  }
+  // Outer ring: 9 large cells
+  const b0 = a0 + Math.PI / 9;
+  for (let i = 0; i < 9; i++) {
+    const a = b0 + i * ((Math.PI * 2) / 9) + (rand() - 0.5) * 0.13;
+    const dist = 236 + (rand() - 0.5) * 18;
+    const id = i + 3;
+    cells.push({
+      id,
+      dx: dist * Math.cos(a),
+      dy: dist * Math.sin(a),
+      r: 64 + (rand() - 0.5) * 4,
+      angle: (rand() - 0.5) * 32,
+      dropAngle: -Math.PI * 0.7 + (rand() - 0.5) * 0.9,
+      bushy: bushyIndices.includes(id),
+      delay: id,
+    });
+  }
+
+  // Shuffle arrival order deterministically
+  const order = cells.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  order.forEach((cellIdx, rank) => {
+    cells[cellIdx].delay = rank;
+  });
+
+  // Strict geometric assertions
+  assert(cells.length === 12, `expected 12 dish cells, got ${cells.length}`);
+  for (let i = 0; i < cells.length; i++) {
+    const c = cells[i];
+    assert(Math.hypot(c.dx, c.dy) + c.r <= WIN_R - 8, `cell ${c.id} clips window edge`);
+    for (let j = i + 1; j < cells.length; j++) {
+      const o = cells[j];
+      const d = Math.hypot(c.dx - o.dx, c.dy - o.dy);
+      assert(d >= c.r + o.r - 4, `cells ${c.id} and ${o.id} overlap (${d.toFixed(1)})`);
+    }
+  }
+  return cells;
+}
+
+// Director: older RIGHT (Day 14.5) has 5 bushy cells, younger LEFT (Day 11.5) has 0 bushy cells.
+export const BUSHY_RIGHT_IDS = [1, 3, 6, 8, 11];
+export const LEFT_CELLS = makeDishCells(11052001, []);
+export const RIGHT_CELLS = makeDishCells(14052001, BUSHY_RIGHT_IDS);
+
+assert(LEFT_CELLS.length === 12 && RIGHT_CELLS.length === 12, "12 cells per dish");
+assert(LEFT_CELLS.filter((c) => c.bushy).length === 0, "0 bushy cells in Day 11.5 (left)");
+assert(RIGHT_CELLS.filter((c) => c.bushy).length === 5, "5 bushy cells in Day 14.5 (right)");
+
+// ===== helix.tsx =====
+import React from "react";
+import { clamp } from "../../engine/src";
+import { assert } from "./geo";
+import { COL, MethylKnob, mix } from "./parts";
+
+// Right-handed B-DNA double helix, 10.5 base pairs per turn, inspired by pf-dna-the-genetic-material-2/shared.tsx.
+const PARTNER: Record<string, string> = { A: "T", T: "A", G: "C", C: "G" };
+const BASE_COL: Record<string, string> = { A: "#D69784", T: "#91B782", G: "#BA8CAE", C: "#C9A768" };
+const BASE_SITE_COL: Record<string, string> = { A: "#F2CABD", T: "#C9E0BC", G: "#E2C3DB", C: "#EBD5A4" };
+
+// 38 base pairs covering the full frame width:
+//   pairs 0..4  : upstream flanking DNA
+//   pairs 5..13 : 9-pair STAT3 site (paler tone, exact director spec!)
+//   pairs 14..37: GFAP gene extending to the right!
+export const SEQ_A = "CAGT" + "TTCCCGGAA" + "GATCATGCAGTCAGTCAGTCAGTCG";
+export const SITE_START = 4;
+export const SITE_LEN = 9; // director rule 4: "The site = nine pairs in a paler tone."
+export const GENE_START = SITE_START + SITE_LEN; // index 13
+export const GENE_END = SEQ_A.length - 1;
+export const SEQ_B = SEQ_A.split("").map((k) => PARTNER[k]).join("");
+
+// Neighboring pairs inside the 9-pair site where the two violet methyl knobs sit (one on each strand):
+export const METHYL_A_IDX = SITE_START + 4; // index 8 (strand A)
+export const METHYL_B_IDX = SITE_START + 5; // index 9 (strand B)
+
+assert(SITE_LEN === 9, "STAT3 site must be 9 base pairs");
+assert(Math.abs(METHYL_A_IDX - METHYL_B_IDX) === 1, "violet knobs must sit on neighboring pairs");
+assert(SEQ_A.length === SEQ_B.length, "strand lengths must match");
+
+export interface HelixGeometry {
+  xStart: number;
+  bpStep: number;
+  cy: number;
+  R: number;
+  pitch: number; // EXACTLY 10.5 * bpStep (director rule 4: right-handed, 10.5 pairs a turn!)
+  siteCenterX: number;
+  methylA: [number, number];
+  methylB: [number, number];
+  geneStartX: number;
+  geneEndX: number;
+  bpX: (i: number) => number;
+  phase: (x: number, strand: "A" | "B") => number;
+  strandY: (x: number, strand: "A" | "B") => number;
+}
+
+export function makeHelixGeo(cy: number, R = 112, xStart = 128, bpStep = 45): HelixGeometry {
+  const pitch = 10.5 * bpStep; // 10.5 base pairs per full turn, exact right-handed helix!
+  // Put METHYL_A_IDX at phase = 42 deg so BOTH neighboring violet knobs sit side-by-side at the top of the helix,
+  // framed squarely between the descending open gold STAT3 jaws!
+  const x0 = xStart + METHYL_A_IDX * bpStep - (pitch * 42) / 360;
+  const bpX = (i: number) => xStart + i * bpStep;
+  // Right-handed B-DNA major groove facing viewer: strand A front when sin(phase) >= 0; strand B offset +180+40 deg.
+  const phase = (x: number, s: "A" | "B") =>
+    (2 * Math.PI * (x - x0)) / pitch + (s === "B" ? Math.PI + (2 * Math.PI * 40) / 360 : 0);
+  const strandY = (x: number, s: "A" | "B") => cy - R * Math.cos(phase(x, s));
+
+  const ax = bpX(METHYL_A_IDX);
+  const bx = bpX(METHYL_B_IDX);
+  // Site center sits right between the two neighboring methylated pairs
+  const siteCenterX = (ax + bx) / 2;
+
+  return {
+    xStart,
+    bpStep,
+    cy,
+    R,
+    pitch,
+    siteCenterX,
+    methylA: [ax, strandY(ax, "A")],
+    methylB: [bx, strandY(bx, "B")],
+    geneStartX: bpX(GENE_START),
+    geneEndX: bpX(GENE_END),
+    bpX,
+    phase,
+    strandY,
+  };
+}
+
+/**
+ * Full-width right-handed DNA helix with:
+ * - paler 9-pair STAT3 site
+ * - two optional violet methyl knobs (one on each strand, neighboring pairs)
+ * - GFAP gene light wave (clear blue-white, running end-to-end along the gene!)
+ */
+export const DnaHelix: React.FC<{
+  geo: HelixGeometry;
+  methylOp?: number;
+  methylRing?: number;
+  methylHalo?: number; // 0..1 persistent soft violet emphasis halo behind each methyl knob (s08)
+  siteHighlight?: number; // subtle highlight around the 9-pair site
+  siteSweep?: number; // 0..1 left-to-right reveal of the STAT3 site band (s08)
+  geneWave?: number; // 0 = dark, 0..1 wave runs from geneStartX to geneEndX, >=1 stays lit
+  knobR?: number;
+  strandThick?: number;
+  op?: number;
+}> = ({
+  geo,
+  methylOp = 0,
+  methylRing = 0,
+  methylHalo = 0,
+  siteHighlight = 0,
+  siteSweep = 1,
+  geneWave = 0,
+  knobR = 20,
+  strandThick = 1,
+  op = 1,
+}) => {
+  if (op <= 0.005) return null;
+  const xMin = geo.xStart - 34;
+  const xMax = geo.bpX(SEQ_A.length - 1) + 34;
+
+  // How far the clear blue-white gene light wave has traveled across the gene:
+  const waveX = mix(geo.geneStartX - 30, geo.geneEndX + 40, clamp(geneWave));
+  const waveFactor = (x: number) => {
+    if (geneWave <= 0.01 || x < geo.geneStartX - 18) return 0;
+    return clamp((waveX - x) / 140);
+  };
+  const frontWaveEdge = (x: number) => {
+    if (geneWave <= 0.01 || geneWave >= 0.99) return 0;
+    const d = Math.abs(x - waveX);
+    return clamp(1 - d / 110);
+  };
+
+  const renderStrand = (s: "A" | "B", front: boolean) => {
+    const segs: { d: string; lit: boolean; site: boolean }[] = [];
+    const step = 4;
+    let curD = "";
+    let curLit = false;
+    let curSite = false;
+    let pen = false;
+
+    const flush = () => {
+      if (curD) segs.push({ d: curD, lit: curLit, site: curSite });
+      curD = "";
+      pen = false;
+    };
+
+    for (let x = xMin; x <= xMax; x += step) {
+      const isFront = Math.sin(geo.phase(x, s)) >= -0.002;
+      const lit = waveFactor(x) > 0.35;
+      const site = x >= geo.bpX(SITE_START) - 10 && x <= geo.bpX(SITE_START + SITE_LEN - 1) + 10;
+      const pt = `${x.toFixed(1)} ${geo.strandY(x, s).toFixed(1)}`;
+      if (isFront === front) {
+        if (pen && (lit !== curLit || site !== curSite)) {
+          curD += `L${pt}`;
+          flush();
+          curD = `M${pt}`;
+          curLit = lit;
+          curSite = site;
+          pen = true;
+        } else if (!pen) {
+          curD = `M${pt}`;
+          curLit = lit;
+          curSite = site;
+          pen = true;
+        } else {
+          curD += `L${pt}`;
+        }
+      } else {
+        flush();
+      }
+    }
+    flush();
+
+    return (
+      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+        {segs.map((sg, idx) => {
+          const baseStroke = sg.lit
+            ? COL.geneLit
+            : sg.site
+              ? front
+                ? "#E5D8B8"
+                : "#B6AA8E"
+              : front
+                ? s === "A"
+                  ? "#79A8BE"
+                  : "#9EC2CE"
+                : s === "A"
+                  ? "#3F6778"
+                  : "#527885";
+          const darkStroke = sg.lit ? "#6EB8D6" : "#152B36";
+          return (
+            <g key={idx}>
+              <path d={sg.d} stroke={darkStroke} strokeWidth={18 * strandThick} />
+              <path d={sg.d} stroke={baseStroke} strokeWidth={12.5 * strandThick} />
+              {front ? (
+                <path
+                  d={sg.d}
+                  stroke={sg.lit ? COL.geneCore : "#E6F4F7"}
+                  strokeWidth={3.6 * strandThick}
+                  opacity={sg.lit ? 0.92 : 0.48}
+                />
+              ) : null}
+            </g>
+          );
+        })}
+      </g>
+    );
+  };
+
+  return (
+    <g opacity={op}>
+      {/* Soft background band under the 9-pair STAT3 site (subtle, never harsh glow!) */}
+      {siteHighlight > 0.01 ? (
+        <rect
+          x={geo.bpX(SITE_START) - 18}
+          y={geo.cy - geo.R - 22}
+          width={((SITE_LEN - 1) * geo.bpStep + 36) * clamp(siteSweep)}
+          height={(geo.R + 22) * 2}
+          rx={18}
+          fill="#E5D8B8"
+          opacity={0.18 * siteHighlight}
+          stroke="#F2E4C2"
+          strokeWidth={3}
+          strokeOpacity={0.58 * siteHighlight}
+        />
+      ) : null}
+
+      {/* Back strands */}
+      {renderStrand("A", false)}
+      {renderStrand("B", false)}
+
+      {/* Base pairs (rungs) */}
+      {SEQ_A.split("").map((kA, i) => {
+        const x = geo.bpX(i);
+        const yA = geo.strandY(x, "A");
+        const yB = geo.strandY(x, "B");
+        const span = Math.abs(yB - yA);
+        if (span < 6) return null;
+        const isSite = i >= SITE_START && i < SITE_START + SITE_LEN;
+        const lit = waveFactor(x);
+        const edge = frontWaveEdge(x);
+        const kB = SEQ_B[i];
+        const ym = (yA + yB) / 2;
+        const colA = lit > 0.2 ? COL.geneLit : isSite ? BASE_SITE_COL[kA] : BASE_COL[kA];
+        const colB = lit > 0.2 ? COL.geneCore : isSite ? BASE_SITE_COL[kB] : BASE_COL[kB];
+        return (
+          <g key={i}>
+            <line x1={x} y1={yA} x2={x} y2={ym} stroke={colA} strokeWidth={isSite ? 11 : 9} strokeLinecap="round" opacity={0.86 + 0.14 * lit} />
+            <line x1={x} y1={ym} x2={x} y2={yB} stroke={colB} strokeWidth={isSite ? 11 : 9} strokeLinecap="round" opacity={0.86 + 0.14 * lit} />
+            {edge > 0.12 ? (
+              <line x1={x} y1={yA} x2={x} y2={yB} stroke={COL.geneCore} strokeWidth={13} strokeLinecap="round" opacity={0.75 * edge} />
+            ) : null}
+          </g>
+        );
+      })}
+
+      {/* Front strands */}
+      {renderStrand("A", true)}
+      {renderStrand("B", true)}
+
+      {/* Two violet methyl knobs, one on each strand, at neighboring pairs inside the STAT3 site */}
+      {methylOp > 0.01 ? (
+        <>
+          {methylHalo > 0.01 ? (
+            <>
+              <circle cx={geo.methylA[0]} cy={geo.methylA[1]} r={mix(knobR + 4, knobR + 34, clamp(methylHalo))} fill={COL.violetLight} opacity={0.26 * clamp(methylHalo) * methylOp} />
+              <circle cx={geo.methylA[0]} cy={geo.methylA[1]} r={mix(knobR + 4, knobR + 24, clamp(methylHalo))} fill="none" stroke="#CBB2FF" strokeWidth={4} opacity={0.9 * clamp(methylHalo) * methylOp} />
+              <circle cx={geo.methylB[0]} cy={geo.methylB[1]} r={mix(knobR + 4, knobR + 34, clamp(methylHalo))} fill={COL.violetLight} opacity={0.26 * clamp(methylHalo) * methylOp} />
+              <circle cx={geo.methylB[0]} cy={geo.methylB[1]} r={mix(knobR + 4, knobR + 24, clamp(methylHalo))} fill="none" stroke="#CBB2FF" strokeWidth={4} opacity={0.9 * clamp(methylHalo) * methylOp} />
+            </>
+          ) : null}
+          <MethylKnob x={geo.methylA[0]} y={geo.methylA[1]} r={knobR} op={methylOp} ring={methylRing} />
+          <MethylKnob x={geo.methylB[0]} y={geo.methylB[1]} r={knobR} op={methylOp} ring={methylRing} />
+        </>
+      ) : null}
+    </g>
+  );
+};
+
+// ===== parts.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { clamp, easeInOutCubic, progress, useScene } from "../../engine/src";
+import { ASTRO_ENDFOOT, ASTRO_H, ASTRO_SOMA, ASTRO_W, CELL3_BODY, cell3FiberPath, NEURON_H, NEURON_W, spindleBodyD, type P } from "./geo";
+import { SvgImg } from "./svgimg";
+
+// ---------------------------------------------------------------- Palette (One color, one meaning)
+export const COL = {
+  bg: "#152831", // dark watery teal behind everything
+  bgDeep: "#0E1E26",
+  teal: "#4FB3A5", // followed cell birthplace: neural tube wall (blue-green)
+  tealDark: "#1B524B",
+  tealLight: "#8BE0D2",
+  gold: "#F2C14E", // STAT3 ONLY
+  goldLight: "#FFE49A",
+  goldDark: "#6E4B0A",
+  violet: "#6E4BB5", // methyl group ONLY
+  violetLight: "#A684E8",
+  violetDark: "#2F1B59",
+  cream: "#F6EBD4", // signal drop
+  creamEdge: "#8E7A56",
+  geneLit: "#CFEFFF", // GFAP gene clear blue-white light
+  geneCore: "#F2FBFF",
+  vessel: "#A84A4B", // soft red blood vessel
+  vesselLight: "#CF7371",
+  vesselDark: "#5E2325",
+  ink: "#F7F9FB",
+  dark: "#101B21",
+  gray: "#8E969E",
+};
+
+export const FONT = "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+// ---------------------------------------------------------------- Helpers
+export const seg = (f: number, a: number, b: number) => easeInOutCubic(progress(f, a, Math.max(1, b - a)));
+export const lin = (f: number, a: number, b: number) => clamp((f - a) / Math.max(1, b - a));
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+/** Fade in over 10 frames at `a`, out over 10 frames ending at `b`. */
+export const vis = (f: number, a: number, b = 1e9, d = 10) => clamp((f - a) / d) * clamp((b - f) / d);
+export const easeOut = (t: number) => 1 - Math.pow(1 - clamp(t), 3);
+
+export type Cam = { s: number; fx: number; fy: number; tx: number; ty: number };
+export const cam = (s: number, fx: number, fy: number, tx = 960, ty = 540): Cam => ({ s, fx, fy, tx, ty });
+export const camMix = (a: Cam, b: Cam, t: number): Cam => ({
+  s: mix(a.s, b.s, t),
+  fx: mix(a.fx, b.fx, t),
+  fy: mix(a.fy, b.fy, t),
+  tx: mix(a.tx, b.tx, t),
+  ty: mix(a.ty, b.ty, t),
+});
+export const tf = (c: Cam) => `translate(${c.tx.toFixed(2)} ${c.ty.toFixed(2)}) scale(${c.s.toFixed(4)}) translate(${(-c.fx).toFixed(2)} ${(-c.fy).toFixed(2)})`;
+export const toScreen = (c: Cam, p: P): P => [c.tx + (p[0] - c.fx) * c.s, c.ty + (p[1] - c.fy) * c.s];
+
+// ---------------------------------------------------------------- Stage & Labels
+export const Stage: React.FC<{ art: React.ReactNode; children?: React.ReactNode; bg?: string }> = ({ art, children, bg = COL.bg }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: bg, overflow: "hidden" }}>
+    <svg data-background="true" width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+      {art}
+    </svg>
+    {children}
+  </AbsoluteFill>
+);
+
+export const Label: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  op: number;
+  size?: number;
+  align?: "left" | "center" | "right";
+  fixed?: string;
+  leader?: [number, number, number, number];
+  extraDot?: [number, number];
+  color?: string;
+}> = ({ text, x, y, op, size = 46, align = "center", fixed, leader, extraDot, color = COL.ink }) => {
+  if (op <= 0.01) return null;
+  return (
+    <>
+      {leader ? (
+        <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, opacity: op, pointerEvents: "none" }}>
+          <line x1={leader[0]} y1={leader[1]} x2={leader[2]} y2={leader[3]} stroke={COL.dark} strokeWidth={6} strokeLinecap="round" opacity={0.85} />
+          <line x1={leader[0]} y1={leader[1]} x2={leader[2]} y2={leader[3]} stroke={color} strokeWidth={2.5} strokeLinecap="round" />
+          <circle cx={leader[2]} cy={leader[3]} r={6.5} fill={color} stroke={COL.dark} strokeWidth={2.2} />
+          {extraDot ? (
+            <>
+              <line x1={leader[0]} y1={leader[1]} x2={extraDot[0]} y2={extraDot[1]} stroke={COL.dark} strokeWidth={6} strokeLinecap="round" opacity={0.85} />
+              <line x1={leader[0]} y1={leader[1]} x2={extraDot[0]} y2={extraDot[1]} stroke={color} strokeWidth={2.5} strokeLinecap="round" />
+              <circle cx={extraDot[0]} cy={extraDot[1]} r={6.5} fill={color} stroke={COL.dark} strokeWidth={2.2} />
+            </>
+          ) : null}
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixed}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: align === "center" ? "translateX(-50%)" : align === "right" ? "translateX(-100%)" : undefined,
+          textAlign: align,
+          fontFamily: FONT,
+          fontSize: size,
+          fontWeight: 650,
+          lineHeight: 1.14,
+          color,
+          textShadow: "0 2px 10px rgba(4,10,14,1), 0 0 22px rgba(4,10,14,0.92), 0 1px 3px rgba(4,10,14,1)",
+          whiteSpace: "nowrap",
+          opacity: op,
+          pointerEvents: "none",
+        }}
+      >
+        {text}
+      </div>
+    </>
+  );
+};
+
+// ---------------------------------------------------------------- Filters (blue-green birthplace tint & gray outline)
+export const SharedDefs: React.FC = () => (
+  <defs>
+    {/* Shift warm peach (#d9b7a4) cleanly into luminous blue-green (#4FB3A5) while keeping watercolor texture */}
+    <filter id="teal-tint-wall" colorInterpolationFilters="sRGB">
+      <feColorMatrix type="matrix" values="0.28 0.14 0.08 0 0   0.18 0.56 0.24 0 0.02   0.16 0.44 0.42 0 0.04   0 0 0 1 0" />
+    </filter>
+    {/* Stronger blue-green tint for warm pink neuron.png so it unmistakably matches the followed cell */}
+    <filter id="teal-tint-neuron" colorInterpolationFilters="sRGB">
+      <feColorMatrix type="matrix" values="0.22 0.12 0.08 0 0.02   0.38 0.50 0.16 0 0.03   0.34 0.42 0.24 0 0.04   0 0 0 1 0" />
+    </filter>
+    {/* Subtle blue-green enrichment for astrocyte.png (already pale sea-teal) */}
+    <filter id="teal-tint-astro" colorInterpolationFilters="sRGB">
+      <feColorMatrix type="matrix" values="0.62 0.04 0.00 0 0   0.04 0.94 0.06 0 0   0.02 0.08 0.88 0 0   0 0 0 1 0" />
+    </filter>
+    {/* Desaturated gray for missing/blocked astrocyte in s07 */}
+    <filter id="gray-cell" colorInterpolationFilters="sRGB">
+      <feColorMatrix type="saturate" values="0.06" />
+      <feComponentTransfer>
+        <feFuncR type="linear" slope="0.88" intercept="0.04" />
+        <feFuncG type="linear" slope="0.90" intercept="0.04" />
+        <feFuncB type="linear" slope="0.92" intercept="0.05" />
+      </feComponentTransfer>
+    </filter>
+    <radialGradient id="signal-grad" cx="34%" cy="30%" r="65%">
+      <stop offset="0%" stopColor="#FFFFFF" />
+      <stop offset="48%" stopColor={COL.cream} />
+      <stop offset="100%" stopColor="#D7C39A" />
+    </radialGradient>
+    <linearGradient id="gold-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stopColor={COL.goldLight} />
+      <stop offset="52%" stopColor={COL.gold} />
+      <stop offset="100%" stopColor="#C89226" />
+    </linearGradient>
+    <radialGradient id="violet-grad" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stopColor={COL.violetLight} />
+      <stop offset="55%" stopColor={COL.violet} />
+      <stop offset="100%" stopColor={COL.violetDark} />
+    </radialGradient>
+    <linearGradient id="vessel-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stopColor={COL.vesselLight} />
+      <stop offset="35%" stopColor={COL.vessel} />
+      <stop offset="100%" stopColor={COL.vesselDark} />
+    </linearGradient>
+    <radialGradient id="cell-body-grad" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stopColor="#7FD3C6" stopOpacity="0.92" />
+      <stop offset="58%" stopColor="#3B8E82" stopOpacity="0.88" />
+      <stop offset="100%" stopColor="#1D4D47" stopOpacity="0.94" />
+    </radialGradient>
+    <radialGradient id="nuc-grad" cx="40%" cy="35%" r="66%">
+      <stop offset="0%" stopColor="#284A54" stopOpacity="0.96" />
+      <stop offset="68%" stopColor="#173038" stopOpacity="0.98" />
+      <stop offset="100%" stopColor="#0E2026" stopOpacity="1" />
+    </radialGradient>
+  </defs>
+);
+
+// ---------------------------------------------------------------- Wall + Followed Cell 3
+/** Soft feathered mask covering cell 3 so it can be painted cleanly on its own layer with zero ghost behind. */
+export const WallBackground: React.FC<{ late?: number; patchCell3?: boolean; id?: string }> = ({ late = 0, patchCell3 = false, id = "wb" }) => {
+  const { mediaSrc } = useScene();
+  const wall = mediaSrc("wall.jpg")!;
+  return (
+    <g>
+      <SvgImg href={wall} x={0} y={0} width={1920} height={1080} />
+      {patchCell3 ? (
+        <>
+          <defs>
+            <linearGradient id={`${id}-feather`} x1="0" x2="1" y1="0" y2="0">
+              <stop offset="0%" stopColor="black" />
+              <stop offset="28%" stopColor="white" />
+              <stop offset="72%" stopColor="white" />
+              <stop offset="100%" stopColor="black" />
+            </linearGradient>
+            <mask id={`${id}-pmask`} maskUnits="userSpaceOnUse" x={904} y={0} width={114} height={1080}>
+              <rect x={904} y={0} width={114} height={1080} fill={`url(#${id}-feather)`} />
+            </mask>
+          </defs>
+          {/* Copy clean adjacent strip x=772..874 shifted +138px right and -3px up (no stretch, no flip) */}
+          <g mask={`url(#${id}-pmask)`}>
+            <SvgImg href={wall} x={138} y={-3} width={1920} height={1080} />
+          </g>
+        </>
+      ) : null}
+      {/* Time-of-day light change (multiply + soft-light <= 55% each, director rule 7) */}
+      {late > 0.005 ? (
+        <>
+          <rect x={0} y={0} width={1920} height={1080} fill="#7B4E24" opacity={0.38 * late} style={{ mixBlendMode: "multiply" }} />
+          <rect x={0} y={0} width={1920} height={1080} fill="#F4C57A" opacity={0.34 * late} style={{ mixBlendMode: "soft-light" }} />
+        </>
+      ) : null}
+    </g>
+  );
+};
+
+/** The followed radial glia (cell 3) drawn on its own clean blue-green layer (#4FB3A5).
+ *  Supports moving the body up along its fiber, detaching its lower foot, and retracting the upper fiber (s10). */
+export const FollowedCell3: React.FC<{
+  bodyY?: number;
+  detachFoot?: number; // 0 = anchored on floor, 1 = foot retracted into body
+  retractFiber?: number; // 0 = full thread up to top foot, 1 = drawn all the way in
+  bodyOp?: number;
+  highlight?: number; // subtle luminous pulse when active
+}> = ({ bodyY = CELL3_BODY[1], detachFoot = 0, retractFiber = 0, bodyOp = 1, highlight = 0 }) => {
+  if (bodyOp <= 0.005) return null;
+  const cx = CELL3_BODY[0];
+  const topY = mix(120, bodyY - 58, clamp(retractFiber));
+  const fiberBotY = bodyY - 58;
+  const fiberShow = fiberBotY - topY > 8;
+  const footLen = mix(56, 0, clamp(detachFoot));
+  const topFootOp = 1 - clamp((retractFiber - 0.8) / 0.2);
+
+  return (
+    <g opacity={bodyOp}>
+      {/* Upper spread foot under skin */}
+      {topFootOp > 0.01 ? (
+        <g opacity={topFootOp} transform={`translate(${mix(959, cx, retractFiber)} ${mix(112, topY, retractFiber)})`}>
+          <path d="M -29 -6 C -16 -9 16 -9 29 -6 L 5 18 L -5 18 Z" fill="#2A5854" />
+          <path d="M -25 -5 C -14 -7 14 -7 25 -5 L 3 15 L -3 15 Z" fill={COL.teal} />
+          <path d="M -18 -4 C -8 -6 8 -6 18 -4 L 1 8 L -1 8 Z" fill={COL.tealLight} opacity={0.45} />
+        </g>
+      ) : null}
+
+      {/* Long living thread */}
+      {fiberShow ? (
+        <g fill="none" strokeLinecap="round">
+          <path d={cell3FiberPath(topY, fiberBotY)} stroke="#1E4D47" strokeWidth={11} />
+          <path d={cell3FiberPath(topY, fiberBotY)} stroke={COL.teal} strokeWidth={7} />
+          <path d={cell3FiberPath(topY, fiberBotY)} stroke={COL.tealLight} strokeWidth={2.2} opacity={0.55} />
+        </g>
+      ) : null}
+
+      {/* Spindle body + nucleus + short foot */}
+      <g transform={`translate(${cx} ${bodyY})`}>
+        <path d={spindleBodyD(footLen)} fill="#1D4B45" stroke="#143733" strokeWidth={4} />
+        <path d={spindleBodyD(footLen)} fill={COL.teal} stroke="#285E57" strokeWidth={2} />
+        {/* Soft upper-left watery highlight */}
+        <path d="M -16 -22 C -21 -6 -20 14 -12 34 C -10 18 -10 -4 -10 -22 Z" fill={COL.tealLight} opacity={0.34 + 0.2 * highlight} />
+        {/* Oval nucleus inside body */}
+        <ellipse cx={0} cy={2} rx={14} ry={24} fill="#183D3B" stroke="#2D6A63" strokeWidth={2} />
+        <ellipse cx={-3} cy={-4} rx={5.5} ry={10} fill="#3F7E76" opacity={0.55} />
+      </g>
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- Sprites (neuron.png & astrocyte.png)
+/** Painted neuron.png climbing UP (thick arm up!), tinted blue-green when it belongs to the followed cell. */
+export const NeuronSprite: React.FC<{
+  x: number;
+  y: number;
+  h: number;
+  op?: number;
+  tinted?: boolean;
+  rot?: number;
+}> = ({ x, y, h, op = 1, tinted = true, rot = 0 }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.005) return null;
+  const w = (NEURON_W / NEURON_H) * h;
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)})`} opacity={op}>
+      <SvgImg
+        href={mediaSrc("neuron.png")!}
+        x={-w / 2}
+        y={-h / 2}
+        width={w}
+        height={h}
+        style={tinted ? { filter: "url(#teal-tint-neuron)" } : undefined}
+      />
+    </g>
+  );
+};
+
+/** Painted astrocyte.png centered at its soma (or anchored at any point), never enlarged past 1.9x. */
+export const AstrocyteSprite: React.FC<{
+  cx: number;
+  cy: number;
+  size: number; // width in px (aspect ~1:1, max 1660)
+  op?: number;
+  rot?: number;
+  tinted?: boolean;
+  gray?: boolean;
+  anchorSoma?: boolean;
+}> = ({ cx, cy, size, op = 1, rot = 0, tinted = true, gray = false, anchorSoma = true }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.005) return null;
+  const s = size / ASTRO_W;
+  const h = ASTRO_H * s;
+  const ax = anchorSoma ? ASTRO_SOMA[0] * s : size / 2;
+  const ay = anchorSoma ? ASTRO_SOMA[1] * s : h / 2;
+  const filter = gray ? "url(#gray-cell)" : tinted ? "url(#teal-tint-astro)" : undefined;
+  return (
+    <g transform={`translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot.toFixed(1)})`} opacity={op}>
+      <SvgImg href={mediaSrc("astrocyte.png")!} x={-ax} y={-ay} width={size} height={h} style={filter ? { filter } : undefined} />
+    </g>
+  );
+};
+
+export function astroEndfootPos(cx: number, cy: number, size: number): P {
+  const s = size / ASTRO_W;
+  return [cx + (ASTRO_ENDFOOT[0] - ASTRO_SOMA[0]) * s, cy + (ASTRO_ENDFOOT[1] - ASTRO_SOMA[1]) * s];
+}
+
+// ---------------------------------------------------------------- Signal Drop (cream)
+export const SignalDrop: React.FC<{ x: number; y: number; r?: number; op?: number; pulse?: number }> = ({ x, y, r = 13, op = 1, pulse = 0 }) => {
+  if (op <= 0.005) return null;
+  const s = 1 + 0.18 * pulse;
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(3)})`} opacity={op}>
+      {pulse > 0.02 ? <circle cx={0} cy={0} r={r * (1.25 + 0.7 * pulse)} fill="none" stroke={COL.cream} strokeWidth={3} opacity={0.75 * (1 - pulse)} /> : null}
+      <circle cx={0} cy={0} r={r} fill="url(#signal-grad)" stroke={COL.creamEdge} strokeWidth={Math.max(1.8, r * 0.17)} />
+      <circle cx={-r * 0.3} cy={-r * 0.32} r={r * 0.25} fill="#FFFFFF" opacity={0.85} />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- Methyl Knob (violet)
+export const MethylKnob: React.FC<{ x: number; y: number; r?: number; op?: number; ring?: number }> = ({ x, y, r = 20, op = 1, ring = 0 }) => {
+  if (op <= 0.005) return null;
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} opacity={op}>
+      {ring > 0.02 ? <circle cx={0} cy={0} r={r + 12} fill="none" stroke={COL.violetLight} strokeWidth={4} opacity={0.9 * ring} /> : null}
+      {/* Short stem anchoring tag cleanly to the strand */}
+      <circle cx={0} cy={0} r={r} fill="url(#violet-grad)" stroke="#231244" strokeWidth={Math.max(2.5, r * 0.18)} />
+      <ellipse cx={-r * 0.28} cy={-r * 0.3} rx={r * 0.3} ry={r * 0.22} fill={COL.violetLight} opacity={0.68} />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- STAT3 Pair (gold soft pliers, ~240 px at scale=1)
+/**
+ * Two mirror halves like a pair of soft gold pliers.
+ * Origin (0, 0) sits right between the gripping jaws' midpoint so placing it at (siteX, siteY)
+ * aligns the jaws directly onto the DNA site!
+ * - `open`: 0 = shut (gripping tightly around the site), 1 = open wide
+ * - `split`: 0 = joined at the pivot, 1 = separated left/right halves (used in s03!)
+ */
+export const Stat3Pair: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+  open?: number; // 0..1
+  split?: number; // 0..1
+  rot?: number; // degrees
+  op?: number;
+  glow?: number;
+}> = ({ x, y, scale = 1, open = 1, split = 0, rot = 0, op = 1, glow = 0 }) => {
+  if (op <= 0.005) return null;
+  // open=0: jaws snugly shut (gripping DNA); open=1: jaws WIDE OPEN without crossing lobes
+  const o = clamp(open);
+  const swing = mix(5, -18, o);
+  const tx = 14 * o;
+  const sep = split * 125;
+
+  const half = (side: -1 | 1) => (
+    <g
+      key={side}
+      transform={`translate(${side * (sep + tx)} 0) translate(${side * 16} -112) rotate(${side * swing}) translate(${-side * 16} 112)`}
+    >
+      {/* Sculptural soft-plier half: rounded top shoulder lobe, smooth neck, curved gripping jaw reaching y=+22 */}
+      <g transform={`scale(${side} 1)`}>
+        <path
+          d="M 8 -195 C 48 -206 92 -184 96 -140 C 100 -104 72 -76 46 -62 C 66 -38 82 -6 72 28 C 66 48 44 58 26 52 C 14 48 16 32 28 24 C 42 14 44 -14 28 -36 C 14 -56 2 -68 2 -96 C 2 -118 8 -134 10 -152 C 12 -172 -4 -191 8 -195 Z"
+          fill="url(#gold-grad)"
+          stroke={COL.goldDark}
+          strokeWidth={5.5}
+          strokeLinejoin="round"
+        />
+        {/* Inner jaw highlight */}
+        <path
+          d="M 28 -176 C 58 -178 74 -158 72 -136 C 70 -116 54 -102 36 -90"
+          fill="none"
+          stroke={COL.goldLight}
+          strokeWidth={8}
+          strokeLinecap="round"
+          opacity={0.62}
+        />
+        <path
+          d="M 46 -28 C 56 -8 56 12 46 28"
+          fill="none"
+          stroke={COL.goldLight}
+          strokeWidth={6}
+          strokeLinecap="round"
+          opacity={0.5}
+        />
+      </g>
+    </g>
+  );
+
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${scale.toFixed(3)})`} opacity={op}>
+      {glow > 0.02 ? <ellipse cx={0} cy={-78} rx={118} ry={134} fill={COL.gold} opacity={0.18 * glow} /> : null}
+      {half(-1)}
+      {half(1)}
+      {/* Soft hinge cap once joined */}
+      {split < 0.7 ? (
+        <g opacity={1 - clamp(split / 0.7)}>
+          <circle cx={0} cy={-106} r={22} fill={COL.gold} stroke={COL.goldDark} strokeWidth={4.5} />
+          <circle cx={-5.5} cy={-112} r={6} fill={COL.goldLight} opacity={0.75} />
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- Dish Window Cell (s04-s07)
+export const DishCell: React.FC<{
+  x: number;
+  y: number;
+  r: number;
+  dropAngle: number;
+  dropT: number; // 0 = away, 1 = docked on outside membrane
+  goldT: number; // 0 = absent, 1 = gold STAT3 pair settled in nucleus
+  litT?: number; // 0..1 blue-white gene glow in nucleus for older cells turning on GFAP
+  bushyT?: number; // 0..1 unfolds into bushy astrocyte!
+  dropPulse?: number;
+  goldPulse?: number;
+  enterT?: number; // 0..1 smooth cell appearance in dish window
+  dropRingT?: number; // 0..1 persistent highlight ring locking onto docked drop
+  goldRingT?: number; // 0..1 persistent warm gold ring showing active STAT3 in nucleus
+  dropId?: string;
+}> = ({
+  x,
+  y,
+  r,
+  dropAngle,
+  dropT,
+  goldT,
+  litT = 0,
+  bushyT = 0,
+  dropPulse = 0,
+  goldPulse = 0,
+  enterT = 1,
+  dropRingT = 0,
+  goldRingT = 0,
+}) => {
+  if (enterT <= 0.005) return null;
+  const drStart = r + 38;
+  const drEnd = r + 4;
+  const dropDist = mix(drStart, drEnd, clamp(dropT));
+  const dropOp = clamp(dropT * 2.5);
+  const dx = Math.cos(dropAngle) * dropDist;
+  const dy = Math.sin(dropAngle) * dropDist;
+  // Gold pair starts slightly offset toward the drop and glides into the nucleus center
+  const gx = mix(dx * 0.52, 0, clamp(goldT));
+  const gy = mix(dy * 0.52, 14, clamp(goldT));
+  const gOp = clamp(goldT * 2.4);
+  const cellOp = 1 - clamp((bushyT - 0.5) / 0.5) * 0.45;
+  const astroSize = mix(r * 0.65, r * 2.38, easeInOutCubic(clamp(bushyT)));
+  const eScale = mix(0.25, 1, easeOut(enterT));
+  const eOp = clamp(enterT * 1.5);
+  const dropR = Math.max(8, r * 0.16);
+
+  return (
+    <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${eScale.toFixed(3)})`} opacity={eOp}>
+      {/* Bushy astrocyte unfolding behind/through the cell */}
+      {bushyT > 0.01 ? <AstrocyteSprite cx={0} cy={0} size={astroSize} op={clamp(bushyT * 1.4)} tinted /> : null}
+
+      {/* Round translucent living cell body */}
+      <g opacity={cellOp}>
+        <circle cx={0} cy={0} r={r} fill="url(#cell-body-grad)" stroke="#235751" strokeWidth={3.5} />
+        <ellipse cx={-r * 0.28} cy={-r * 0.34} rx={r * 0.36} ry={r * 0.2} fill={COL.tealLight} opacity={0.28} transform="rotate(-24)" />
+        {/* Persistent warm gold activation wash + ring when confirming STAT3 is on (s07) */}
+        {goldRingT > 0.01 ? (
+          <>
+            <circle cx={0} cy={0} r={r * mix(0.5, 0.86, clamp(goldRingT))} fill={COL.gold} opacity={0.18 * clamp(goldRingT)} />
+            <circle
+              cx={0}
+              cy={0}
+              r={r * mix(0.52, 0.72, clamp(goldRingT))}
+              fill="none"
+              stroke={COL.goldLight}
+              strokeWidth={4.5}
+              opacity={0.9 * clamp(goldRingT)}
+            />
+          </>
+        ) : null}
+        {/* Nucleus */}
+        <circle cx={0} cy={0} r={r * 0.5} fill={litT > 0.05 ? "#2B6678" : "url(#nuc-grad)"} stroke={litT > 0.05 ? COL.geneLit : goldRingT > 0.05 ? COL.gold : "#3D7370"} strokeWidth={litT > 0.05 || goldRingT > 0.05 ? 3.5 : 2.2} />
+        {litT > 0.05 ? <circle cx={0} cy={0} r={r * 0.44} fill={COL.geneLit} opacity={0.28 * litT} /> : null}
+        {goldPulse > 0.02 ? <circle cx={0} cy={0} r={r * (0.48 + 0.16 * goldPulse)} fill="none" stroke={COL.gold} strokeWidth={4} opacity={0.85 * (1 - goldPulse)} /> : null}
+      </g>
+
+      {/* Gold STAT3 pair inside nucleus */}
+      {gOp > 0.01 ? <Stat3Pair x={gx} y={gy} scale={r * 0.0029} open={goldT < 0.7 ? 1 : mix(1, 0, (goldT - 0.7) / 0.3)} op={gOp * (1 - clamp(bushyT - 0.55) * 0.35)} /> : null}
+
+      {/* Cream signal drop docked outside cell */}
+      {dropOp > 0.01 ? (
+        <>
+          {dropRingT > 0.01 ? (
+            <circle
+              cx={dx}
+              cy={dy}
+              r={dropR * mix(1.05, 1.85, clamp(dropRingT))}
+              fill={COL.cream}
+              fillOpacity={0.18 * clamp(dropRingT)}
+              stroke={COL.cream}
+              strokeWidth={3.5}
+              opacity={0.95 * clamp(dropRingT)}
+            />
+          ) : null}
+          <SignalDrop x={dx} y={dy} r={dropR} op={dropOp} pulse={dropPulse} />
+        </>
+      ) : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- Soft Painted Red Blood Vessel
+export const BloodVessel: React.FC<{ d: string; width?: number; op?: number }> = ({ d, width = 94, op = 1 }) => {
+  if (op <= 0.005) return null;
+  return (
+    <g opacity={op} fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} stroke={COL.vesselDark} strokeWidth={width + 10} />
+      <path d={d} stroke={COL.vessel} strokeWidth={width} />
+      <path d={d} stroke={COL.vesselLight} strokeWidth={width * 0.34} opacity={0.45} transform="translate(0 -12)" />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- Thin Cortical Capillary (penetrating from top pial surface)
+export const Capillary: React.FC<{ d: string; width?: number; op?: number }> = ({ d, width = 18, op = 1 }) => {
+  if (op <= 0.005) return null;
+  return (
+    <g opacity={op} fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} stroke={COL.vesselDark} strokeWidth={width + 4.5} opacity={0.85} />
+      <path d={d} stroke={COL.vessel} strokeWidth={width} />
+      <path d={d} stroke={COL.vesselLight} strokeWidth={Math.max(2, width * 0.28)} opacity={0.45} />
+    </g>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, clamp, CountdownRing, easeInOutCubic, useScene, type SceneMap } from "../../engine/src";
+import {
+  assert,
+  CELL3_BODY,
+  DISH_SHIFT_Y,
+  fiberXAtY,
+  LEFT_CELLS,
+  RIGHT_CELLS,
+  WIN_CY,
+  WIN_LEFT_CX,
+  WIN_R,
+  WIN_RIGHT_CX,
+} from "./geo";
+import { DnaHelix, makeHelixGeo, SITE_START } from "./helix";
+import {
+  astroEndfootPos,
+  AstrocyteSprite,
+  cam,
+  camMix,
+  Capillary,
+  COL,
+  DishCell,
+  FollowedCell3,
+  FONT,
+  Label,
+  lin,
+  mix,
+  NeuronSprite,
+  seg,
+  SharedDefs,
+  SignalDrop,
+  Stage,
+  Stat3Pair,
+  tf,
+  toScreen,
+  vis,
+  WallBackground,
+} from "./parts";
+import { SvgImg } from "./svgimg";
+
+// ===================================================================== Shared dish window scene (s04..s07)
+const DishWindowDefs: React.FC = () => (
+  <defs>
+    <clipPath id="dish-win-left">
+      <circle cx={WIN_LEFT_CX} cy={WIN_CY} r={WIN_R} />
+    </clipPath>
+    <clipPath id="dish-win-right">
+      <circle cx={WIN_RIGHT_CX} cy={WIN_CY} r={WIN_R} />
+    </clipPath>
+    <radialGradient id="win-bg" cx="42%" cy="35%" r="68%">
+      <stop offset="0%" stopColor="#1E3A45" />
+      <stop offset="70%" stopColor="#142931" />
+      <stop offset="100%" stopColor="#0E1E25" />
+    </radialGradient>
+    <linearGradient id="cone-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stopColor="#8ED0D6" stopOpacity="0.16" />
+      <stop offset="100%" stopColor="#8ED0D6" stopOpacity="0.03" />
+    </linearGradient>
+    <linearGradient id="dish-top-fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stopColor="black" />
+      <stop offset="100%" stopColor="white" />
+    </linearGradient>
+    <mask id="dish-top-mask" maskUnits="userSpaceOnUse" x={-400} y={DISH_SHIFT_Y} width={2720} height={1080}>
+      <rect x={-400} y={DISH_SHIFT_Y} width={2720} height={145} fill="url(#dish-top-fade)" />
+      <rect x={-400} y={DISH_SHIFT_Y + 144} width={2720} height={950} fill="white" />
+    </mask>
+  </defs>
+);
+
+const DishStage: React.FC<{
+  leftDropAt?: (rank: number) => number;
+  leftGoldAt?: (rank: number) => number;
+  leftDropPulse?: (rank: number) => number;
+  leftGoldPulse?: (rank: number) => number;
+  leftEnterAt?: (rank: number) => number;
+  leftDropRingAt?: (rank: number) => number;
+  leftGoldRingAt?: (rank: number) => number;
+  rightDropAt?: (rank: number) => number;
+  rightGoldAt?: (rank: number) => number;
+  rightLitAt?: (rank: number) => number;
+  rightBushyAt?: (rank: number) => number;
+  rightEnterAt?: (rank: number) => number;
+  leftWinOp?: number;
+  rightWinOp?: number;
+  leftGlowRim?: number;
+  rightGlowRim?: number;
+  camera?: ReturnType<typeof cam>;
+  extraSvg?: React.ReactNode;
+  children?: React.ReactNode;
+}> = ({
+  leftDropAt = () => 0,
+  leftGoldAt = () => 0,
+  leftDropPulse = () => 0,
+  leftGoldPulse = () => 0,
+  leftEnterAt = () => 1,
+  leftDropRingAt = () => 0,
+  leftGoldRingAt = () => 0,
+  rightDropAt = () => 0,
+  rightGoldAt = () => 0,
+  rightLitAt = () => 0,
+  rightBushyAt = () => 0,
+  rightEnterAt = () => 1,
+  leftWinOp = 1,
+  rightWinOp = 1,
+  leftGlowRim = 0,
+  rightGlowRim = 0,
+  camera,
+  extraSvg,
+  children,
+}) => {
+  const { mediaSrc } = useScene();
+  const c = camera ?? cam(1, 960, 540);
+  // Assert exact counts from the drawn objects on every render
+  assert(LEFT_CELLS.length === 12, "left dish must show 12 cells");
+  assert(RIGHT_CELLS.length === 12, "right dish must show 12 cells");
+  assert(LEFT_CELLS.filter((cell) => cell.bushy).length === 0, "left dish must have 0 bushy cells");
+  assert(RIGHT_CELLS.filter((cell) => cell.bushy).length === 5, "right dish must have 5 bushy cells");
+
+  return (
+    <Stage
+      bg="#162830"
+      art={
+        <>
+          <SharedDefs />
+          <DishWindowDefs />
+          <g transform={tf(c)}>
+            {/* Top dark watery teal extension above softly feathered dish.jpg (zero seam) */}
+            <rect x={-400} y={-400} width={2720} height={1600} fill="#162830" />
+            <g mask="url(#dish-top-mask)">
+              <SvgImg href={mediaSrc("dish.jpg")!} x={0} y={DISH_SHIFT_Y} width={1920} height={1080} />
+            </g>
+
+            {/* Soft translucent magnifier cones connecting each dish to its round window */}
+            {leftWinOp > 0.01 ? (
+              <polygon
+                points={`${WIN_LEFT_CX - WIN_R * 0.72},${WIN_CY + WIN_R * 0.68} ${WIN_LEFT_CX + WIN_R * 0.72},${WIN_CY + WIN_R * 0.68} ${WIN_LEFT_CX + 230},${790 + DISH_SHIFT_Y - 120} ${WIN_LEFT_CX - 230},${790 + DISH_SHIFT_Y - 120}`}
+                fill="url(#cone-grad)"
+                opacity={leftWinOp}
+              />
+            ) : null}
+            {rightWinOp > 0.01 ? (
+              <polygon
+                points={`${WIN_RIGHT_CX - WIN_R * 0.72},${WIN_CY + WIN_R * 0.68} ${WIN_RIGHT_CX + WIN_R * 0.72},${WIN_CY + WIN_R * 0.68} ${WIN_RIGHT_CX + 230},${790 + DISH_SHIFT_Y - 120} ${WIN_RIGHT_CX - 230},${790 + DISH_SHIFT_Y - 120}`}
+                fill="url(#cone-grad)"
+                opacity={rightWinOp}
+              />
+            ) : null}
+
+            {/* LEFT WINDOW — Day 11.5 (younger cells, 12 round, 0 bushy) */}
+            {leftWinOp > 0.01 ? (
+              <g opacity={leftWinOp}>
+                <circle cx={WIN_LEFT_CX} cy={WIN_CY} r={WIN_R + 7} fill="#0D1C22" />
+                <circle cx={WIN_LEFT_CX} cy={WIN_CY} r={WIN_R} fill="url(#win-bg)" />
+                <g clipPath="url(#dish-win-left)">
+                  {LEFT_CELLS.map((cell) => (
+                    <DishCell
+                      key={cell.id}
+                      x={WIN_LEFT_CX + cell.dx}
+                      y={WIN_CY + cell.dy}
+                      r={cell.r}
+                      dropAngle={cell.dropAngle}
+                      dropT={leftDropAt(cell.delay)}
+                      goldT={leftGoldAt(cell.delay)}
+                      dropPulse={leftDropPulse(cell.delay)}
+                      goldPulse={leftGoldPulse(cell.delay)}
+                      enterT={leftEnterAt(cell.delay)}
+                      dropRingT={leftDropRingAt(cell.delay)}
+                      goldRingT={leftGoldRingAt(cell.delay)}
+                    />
+                  ))}
+                </g>
+                <circle
+                  cx={WIN_LEFT_CX}
+                  cy={WIN_CY}
+                  r={WIN_R}
+                  fill="none"
+                  stroke={leftGlowRim > 0.05 ? "#9BE2DC" : "#6FA5AC"}
+                  strokeWidth={leftGlowRim > 0.05 ? 6 : 4.5}
+                  opacity={0.78 + 0.22 * leftGlowRim}
+                />
+              </g>
+            ) : null}
+
+            {/* RIGHT WINDOW — Day 14.5 (older cells, 12 total, 5 bushy) */}
+            {rightWinOp > 0.01 ? (
+              <g opacity={rightWinOp}>
+                <circle cx={WIN_RIGHT_CX} cy={WIN_CY} r={WIN_R + 7} fill="#0D1C22" />
+                <circle cx={WIN_RIGHT_CX} cy={WIN_CY} r={WIN_R} fill="url(#win-bg)" />
+                <g clipPath="url(#dish-win-right)">
+                  {/* Render round cells first, then bushy astrocytes on top so foliage reads lushly */}
+                  {RIGHT_CELLS.filter((cell) => !cell.bushy).map((cell) => (
+                    <DishCell
+                      key={cell.id}
+                      x={WIN_RIGHT_CX + cell.dx}
+                      y={WIN_CY + cell.dy}
+                      r={cell.r}
+                      dropAngle={cell.dropAngle}
+                      dropT={rightDropAt(cell.delay)}
+                      goldT={rightGoldAt(cell.delay)}
+                      enterT={rightEnterAt(cell.delay)}
+                    />
+                  ))}
+                  {RIGHT_CELLS.filter((cell) => cell.bushy).map((cell) => (
+                    <DishCell
+                      key={cell.id}
+                      x={WIN_RIGHT_CX + cell.dx}
+                      y={WIN_CY + cell.dy}
+                      r={cell.r}
+                      dropAngle={cell.dropAngle}
+                      dropT={rightDropAt(cell.delay)}
+                      goldT={rightGoldAt(cell.delay)}
+                      litT={rightLitAt(cell.delay)}
+                      bushyT={rightBushyAt(cell.delay)}
+                      enterT={rightEnterAt(cell.delay)}
+                    />
+                  ))}
+                </g>
+                <circle
+                  cx={WIN_RIGHT_CX}
+                  cy={WIN_CY}
+                  r={WIN_R}
+                  fill="none"
+                  stroke={rightGlowRim > 0.05 ? "#9BE2DC" : "#6FA5AC"}
+                  strokeWidth={rightGlowRim > 0.05 ? 6 : 4.5}
+                  opacity={0.78 + 0.22 * rightGlowRim}
+                />
+              </g>
+            ) : null}
+
+            {extraSvg}
+          </g>
+        </>
+      }
+    >
+      {children}
+    </Stage>
+  );
+};
+
+// ===================================================================== s01: Cortex wall hook
+const s01: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const fNeur = at("first make");
+  const fLater = at("and later");
+  const fAstro = at("astrocytes");
+  const fSig = at("the signals");
+
+  const c = camMix(cam(1.0, 960, 540), cam(1.08, 960, 515), seg(f, 0, durationInFrames));
+  const late = seg(f, fLater - 10, fAstro + 25);
+
+  // Three blue-green neurons leave the followed cell (cell 3) and climb UP along its fiber (thick arm UP!)
+  const nStarts = [fNeur - 12, fNeur + 18, fNeur + 48];
+  const nEnds = [225, 325, 435];
+  const neurons = nStarts.map((st, i) => {
+    const t = seg(f, st, st + 78);
+    const y = mix(760, nEnds[i], t);
+    const x = fiberXAtY(y) + (i === 1 ? 16 : i === 2 ? -14 : 0);
+    return { y, x, op: clamp((f - st) / 10) };
+  });
+
+  // Three bushy astrocytes appear in the wall beside cell 3 when "and later astrocytes" is spoken.
+  // Astro 3 sits cleanly mid-wall between fibers 4 and 5 so its foot never touches cell 5 or the ventricular zone.
+  const astros = [
+    { cx: 545, cy: 495, size: 225, st: fAstro - 18, rot: -14 },
+    { cx: 1370, cy: 425, size: 250, st: fAstro - 8, rot: 18 },
+    { cx: 1360, cy: 618, size: 185, st: fAstro + 4, rot: -18 },
+  ];
+
+  // Thin cortical capillaries entering from the outer (top, pial) surface so every astrocyte foot rests on a capillary.
+  const leftCapOp = seg(f, fAstro - 26, fAstro - 4);
+  const rightCapOp = seg(f, fAstro - 18, fAstro + 4);
+
+  // Two cream signal drops descend toward the followed cell while narrator asks "the signals they get, or the cells themselves?"
+  const d1 = seg(f, fSig - 8, fSig + 48);
+  const d2 = seg(f, fSig + 14, fSig + 66);
+
+  return (
+    <Stage
+      art={
+        <>
+          <SharedDefs />
+          <g transform={tf(c)}>
+            <WallBackground late={late} patchCell3 id="s01wb" />
+            <FollowedCell3 />
+            {/* Left thin capillary entering cleanly through the outer (top, pial) surface down under astro 1's foot (649, 567) */}
+            <Capillary
+              d="M 596 98 C 604 228 636 335 648 455 C 655 516 653 552 644 590"
+              width={13}
+              op={0.9 * leftCapOp}
+            />
+            <Capillary
+              d="M 622 292 C 584 318 548 332 518 338"
+              width={8}
+              op={0.85 * leftCapOp}
+            />
+            {/* Right thin capillary entering cleanly through the outer (top, pial) surface, branching under astro 2's foot (1426, 554) and astro 3's foot (1450, 671) */}
+            <Capillary
+              d="M 1438 98 C 1430 220 1422 365 1428 505 C 1432 560 1446 616 1456 688"
+              width={14}
+              op={0.9 * rightCapOp}
+            />
+            <Capillary
+              d="M 1426 270 C 1468 298 1510 315 1560 326"
+              width={8}
+              op={0.85 * rightCapOp}
+            />
+            {astros.map((a, i) => {
+              const t = seg(f, a.st, a.st + 32);
+              return t > 0.01 ? (
+                <AstrocyteSprite key={i} cx={a.cx} cy={a.cy} size={mix(48, a.size, t)} op={clamp(t * 1.4)} rot={a.rot} tinted={false} />
+              ) : null;
+            })}
+            {neurons.map((n, i) => (
+              <NeuronSprite key={i} x={n.x} y={n.y} h={168} op={n.op} tinted />
+            ))}
+            {d1 > 0.01 ? <SignalDrop x={mix(928, 950, d1)} y={mix(175, 735, d1)} r={15} op={clamp((f - (fSig - 8)) / 10)} /> : null}
+            {d2 > 0.01 ? <SignalDrop x={mix(998, 976, d2)} y={mix(190, 560, d2)} r={14} op={clamp((f - (fSig + 14)) / 10)} /> : null}
+          </g>
+        </>
+      }
+    >
+      <Label text="Neurons" x={1108} y={248} op={vis(f, fNeur + 18, fSig - 2)} align="center" leader={[1012, 274, 982, 260]} />
+      <Label text="Astrocytes" x={1696} y={440} op={vis(f, fAstro + 8, durationInFrames)} align="center" leader={[1576, 466, 1465, 440]} />
+    </Stage>
+  );
+};
+
+// ===================================================================== title_card
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===================================================================== s02: Radial glia -> Astrocyte (two separate pictures!)
+const s02: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const fRG = at("radial glia");
+  const fReach = at("reach across");
+  const fDay = at("Day after day");
+  const fNeur = at("make neurons");
+  const fAstro = at("turn to astrocytes", { offsetSec: -0.35 });
+  const fVessel = at("blood vessels");
+
+  // Director note 7: wall and astrocyte are TWO pictures, never one frame.
+  // Fade the wall COMPLETELY out before the astrocyte fades in (zero overlap).
+  const wallOp = 1 - seg(f, fAstro - 16, fAstro - 2);
+  const astroOp = seg(f, fAstro + 2, fAstro + 16);
+  const showWall = wallOp > 0.005;
+  const showAstro = astroOp > 0.005;
+
+  // Part A camera: close on the followed blue-green radial glia cell, gently panning upward along the whole wall
+  const wc = camMix(cam(1.38, 959, 640), cam(1.16, 959, 505), seg(f, fReach, fDay + 30));
+  const rgLabelX = 795;
+  const rgLabelY = 502;
+  const rgMidY = rgLabelY + 26;
+  const rgFiberWorldY = wc.fy + (rgMidY - wc.ty) / wc.s;
+  const rgFiberScreenX = toScreen(wc, [fiberXAtY(rgFiberWorldY), rgFiberWorldY])[0];
+  const daySweep = 0.5 + 0.5 * Math.sin(seg(f, fDay - 6, fNeur + 24) * Math.PI);
+  const neurT = seg(f, fNeur - 24, fNeur + 62);
+  const neurY = mix(760, 270, neurT);
+  const neurX = fiberXAtY(neurY);
+
+  // Part B: one bushy astrocyte fills the frame and lays its broad endfoot on a thin red vessel
+  const astroSize = 710;
+  const settle = seg(f, fVessel - 24, fVessel + 18);
+  const acx = mix(860, 895, settle);
+  const acy = mix(465, 505, settle);
+  const foot = astroEndfootPos(acx, acy, astroSize);
+
+  return (
+    <Stage
+      bg={COL.bg}
+      art={
+        <>
+          <SharedDefs />
+          {/* Picture 1: Wall & radial glia */}
+          {showWall ? (
+            <g opacity={wallOp}>
+              <g transform={tf(wc)}>
+                <WallBackground late={0.35 * daySweep} patchCell3 id="s02wb" />
+                <FollowedCell3 />
+                {neurT > 0.01 ? <NeuronSprite x={neurX} y={neurY} h={176} op={clamp((f - (fNeur - 24)) / 10)} tinted /> : null}
+              </g>
+            </g>
+          ) : null}
+
+          {/* Picture 2: Dedicated full-frame astrocyte with thin red blood vessel */}
+          {showAstro ? (
+            <g opacity={astroOp}>
+              <rect x={0} y={0} width={1920} height={1080} fill={COL.bg} />
+              {/* Soft red blood vessel running off-screen cleanly beneath the astrocyte's measured endfoot */}
+              <Capillary d={`M 590 ${foot[1] + 440} Q 860 ${foot[1] + 150} 1180 ${foot[1] + 38} T 2040 ${foot[1] - 54}`} width={96} op={1} />
+              <AstrocyteSprite cx={acx} cy={acy} size={astroSize} tinted={false} />
+            </g>
+          ) : null}
+        </>
+      }
+    >
+      <Label
+        text="Radial glia"
+        x={rgLabelX}
+        y={rgLabelY}
+        op={vis(f, fRG - 4, fAstro - 18)}
+        align="center"
+        leader={[914, rgMidY, rgFiberScreenX - 6, rgMidY]}
+      />
+      <Label text="Astrocyte" x={235} y={480} op={vis(f, fAstro + 16, durationInFrames)} align="left" leader={[465, 505, 620, 495]} />
+    </Stage>
+  );
+};
+
+// ===================================================================== s03: Signal -> STAT3 halves join -> nucleus -> DNA & GFAP gene
+const s03: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const fSig = at("signal protein");
+  const fDock = at("docks on");
+  const fHalves = at("two halves");
+  const fJoin = at("join");
+  const fStat = at("STAT3");
+  const fEnter = at("enters the nucleus");
+  const fGrip = at("grips the DNA");
+  const fGfap = at("GFAP");
+  const fMarks = at("marks astrocytes");
+
+  // Joined pair glides fully INSIDE the dark nucleus, holds calmly, THEN zooms in.
+  // Part A's pair fades strictly to 0 BEFORE Part B's pair appears — zero double/ghost pair!
+  const intoNuc = seg(f, fEnter - 16, fEnter + 6);
+  const partAOp = 1 - seg(f, fEnter + 24, fEnter + 36);
+  const dnaOp = seg(f, fEnter + 32, fEnter + 44);
+  const partBPairOp = seg(f, fEnter + 36, fEnter + 41);
+
+  // Part A: Cell cross-section
+  // Cream signal protein approaches from upper-left across the fluid and docks squarely on the receptor fork
+  const sigTravel = seg(f, 45, fDock + 8);
+  const sigX = mix(145, 576, sigTravel);
+  const sigY = mix(115, 355, sigTravel);
+  const dockRipple = lin(f, fDock + 4, fDock + 36);
+  // Cytoplasmic activation wave radiates inward from the docked receptor toward the waiting STAT3 halves
+  const cytoWave = seg(f, fDock + 4, fHalves + 42);
+
+  // Two gold STAT3 halves emerge gently from the lower cytoplasm and wait apart, then converge and snap on "join"
+  const halvesIn = seg(f, 18, 108);
+  const driftCloser = seg(f, 108, fHalves);
+  const joinT = seg(f, fJoin - 18, fJoin + 6);
+  const split = mix(mix(2.05, 1.38, driftCloser), 0, joinT);
+  const statGlow = mix(0.15 * seg(f, fHalves - 12, fHalves + 24), 1, joinT);
+  const statAX = mix(960, 995, intoNuc);
+  // Target y = 686 puts the entire gold pair (center offset ~-56 px) dead-center inside the dark nucleus (cy=630, ry=175)!
+  const statAY = mix(mix(515, 425, halvesIn), 686, intoNuc);
+  // Zoom starts strictly AFTER the pair is seated and held inside the nucleus!
+  const zoomA = camMix(cam(1, 960, 540), cam(1.62, 995, 630), seg(f, fEnter + 18, fEnter + 40));
+  // Leader dot tracks the right gold shoulder lobe cleanly in screen coordinates
+  const statLeadX = zoomA.tx + (statAX + 54 - zoomA.fx) * zoomA.s;
+  const statLeadY = zoomA.ty + (statAY - 108 - zoomA.fy) * zoomA.s;
+
+  // Part B: DNA helix fills the frame (no violet knobs here — conceptual introduction!)
+  const geo = makeHelixGeo(585, 114, 128, 45);
+  const descend = seg(f, fEnter + 40, fGrip + 22);
+  const snap = seg(f, fGrip + 18, fGrip + 34);
+  const statBX = geo.siteCenterX;
+  const statBY = mix(geo.cy - 205, geo.cy - 54, descend);
+  const geneWave = seg(f, fGfap + 6, fMarks + 36);
+
+  return (
+    <Stage
+      bg={COL.bg}
+      art={
+        <>
+          <SharedDefs />
+          {/* Part A: Blue-green radial glia cell body cross-section */}
+          {partAOp > 0.005 ? (
+            <g opacity={partAOp}>
+              <g transform={tf(zoomA)}>
+                {/* Translucent outer cell body */}
+                <defs>
+                  <clipPath id="s03-cell-clip">
+                    <ellipse cx={960} cy={555} rx={476} ry={341} />
+                  </clipPath>
+                </defs>
+                <ellipse cx={960} cy={555} rx={480} ry={345} fill="url(#cell-body-grad)" stroke="#235B54" strokeWidth={8} />
+                <ellipse cx={800} cy={385} rx={190} ry={80} fill={COL.tealLight} opacity={0.18} transform="rotate(-18 800 385)" />
+                {/* Cytoplasmic wave sweeping inward from docked receptor toward the STAT3 halves */}
+                {cytoWave > 0.01 ? (
+                  <g clipPath="url(#s03-cell-clip)">
+                    <circle
+                      cx={592}
+                      cy={372}
+                      r={mix(34, 520, cytoWave)}
+                      fill="none"
+                      stroke={COL.cream}
+                      strokeWidth={mix(22, 6, cytoWave)}
+                      opacity={0.42 * (1 - 0.65 * cytoWave)}
+                    />
+                  </g>
+                ) : null}
+
+                {/* Receptor fork on upper-left membrane */}
+                <g transform="translate(592 372) rotate(36)">
+                  <path d="M 0 -58 L 0 22 M -26 -30 L 0 -6 L 26 -30" fill="none" stroke="#13312E" strokeWidth={18} strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M 0 -58 L 0 22 M -26 -30 L 0 -6 L 26 -30" fill="none" stroke="#DCEBF0" strokeWidth={11} strokeLinecap="round" strokeLinejoin="round" />
+                </g>
+
+                {/* Nucleus inside cell body */}
+                <ellipse cx={995} cy={630} rx={245} ry={175} fill="url(#nuc-grad)" stroke="#488782" strokeWidth={6} strokeDasharray={intoNuc > 0.2 ? "22 14" : undefined} />
+
+                {/* Signal drop arriving & docking */}
+                {sigTravel > 0.01 ? <SignalDrop x={sigX} y={sigY} r={34} op={clamp((f - 42) / 10)} /> : null}
+                {dockRipple > 0.01 && dockRipple < 1 ? (
+                  <circle cx={582} cy={368} r={36 + 68 * dockRipple} fill="none" stroke={COL.cream} strokeWidth={5 * (1 - dockRipple)} opacity={0.85 * (1 - dockRipple)} />
+                ) : null}
+
+                {/* Two gold STAT3 halves joining & gliding into the nucleus */}
+                {halvesIn > 0.01 ? (
+                  <Stat3Pair x={statAX} y={statAY} scale={0.78} open={1} split={split} op={clamp(halvesIn * 1.4)} glow={statGlow} />
+                ) : null}
+              </g>
+            </g>
+          ) : null}
+
+          {/* Part B: Full-width DNA helix with GFAP gene lighting clear blue-white */}
+          {dnaOp > 0.005 ? (
+            <g opacity={dnaOp}>
+              <DnaHelix geo={geo} siteHighlight={0.65} geneWave={geneWave} />
+              {/* Bracket subtly marking the GFAP gene span */}
+              <path
+                d={`M ${geo.geneStartX} ${geo.cy + 150} L ${geo.geneStartX} ${geo.cy + 168} L ${geo.geneEndX} ${geo.cy + 168} L ${geo.geneEndX} ${geo.cy + 150}`}
+                fill="none"
+                stroke={geneWave > 0.05 ? COL.geneLit : "#7DA4B4"}
+                strokeWidth={3.5}
+                strokeLinecap="round"
+                opacity={vis(f, fGfap - 10, durationInFrames)}
+              />
+            </g>
+          ) : null}
+          {partBPairOp > 0.005 ? (
+            <Stat3Pair x={statBX} y={statBY} scale={0.96} open={1 - snap} op={partBPairOp} />
+          ) : null}
+        </>
+      }
+    >
+      <Label text="Signal" x={315} y={145} op={vis(f, fSig - 2, fEnter + 4)} align="center" leader={[360, 200, Math.min(sigX - 24, 540), Math.min(sigY - 12, 340)]} />
+      <Label text="STAT3" x={1495} y={320} op={vis(f, fStat - 4, fEnter + 4)} align="left" fixed="protein name" leader={[1480, 346, statLeadX, statLeadY]} />
+      <Label
+        text="GFAP gene"
+        x={(geo.geneStartX + geo.geneEndX) / 2}
+        y={geo.cy + 188}
+        op={vis(f, fGfap - 4, durationInFrames)}
+        align="center"
+        color={geneWave > 0.2 ? COL.geneLit : COL.ink}
+      />
+    </Stage>
+  );
+};
+
+// ===================================================================== s04: Takizawa 2001 — two dishes, older RIGHT responds (5/12 bushy)
+const s04: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const fYear = at("2001");
+  const fTwoAges = at("two ages");
+  const fSig = at("signal worked");
+  const fGfap = at("GFAP");
+  const fAstro = at("became astrocytes");
+
+  return (
+    <DishStage
+      rightWinOp={seg(f, 38, 72)}
+      rightEnterAt={(rank) => seg(f, 82 + rank * 6, 108 + rank * 6)}
+      leftWinOp={seg(f, 132, 166)}
+      leftEnterAt={(rank) => seg(f, 162 + rank * 6, 188 + rank * 6)}
+      rightGlowRim={seg(f, fSig - 24, fSig + 15) * (1 - seg(f, fAstro + 40, durationInFrames))}
+      rightDropAt={(rank) => seg(f, fSig - 62 + rank * 3, fSig - 26 + rank * 3)}
+      rightGoldAt={(rank) => seg(f, fSig - 6 + rank * 3, fSig + 24 + rank * 3)}
+      rightLitAt={(rank) => seg(f, fGfap - 10 + (rank % 4) * 4, fGfap + 14 + (rank % 4) * 4)}
+      rightBushyAt={(rank) => seg(f, fAstro - 18 + (rank % 5) * 4, fAstro + 20 + (rank % 5) * 4)}
+    >
+      <Label text="Day 11.5" x={WIN_LEFT_CX} y={126} op={vis(f, fTwoAges - 14, durationInFrames)} align="center" fixed="embryonic day" />
+      <Label text="Day 14.5" x={WIN_RIGHT_CX} y={126} op={vis(f, fTwoAges - 14, durationInFrames)} align="center" fixed="embryonic day" />
+      <Label text="Takizawa and colleagues, 2001" x={960} y={54} size={46} op={vis(f, fYear - 4, durationInFrames)} align="center" fixed="year of the study" />
+    </DishStage>
+  );
+};
+
+// ===================================================================== s05: Younger cells (LEFT) get same treatment -> STAT3 on!
+const s05: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const fTreat = at("same treatment");
+  const fStat = at("STAT3");
+  const c = camMix(cam(1, 960, 540), cam(1.03, 920, 540), seg(f, 0, durationInFrames));
+
+  return (
+    <DishStage
+      camera={c}
+      leftGlowRim={seg(f, fTreat - 6, fStat + 15)}
+      rightDropAt={() => 1}
+      rightGoldAt={() => 1}
+      rightLitAt={() => 1}
+      rightBushyAt={() => 1}
+      leftDropAt={(rank) => seg(f, fTreat - 14 + rank * 3, fTreat + 14 + rank * 3)}
+      leftGoldAt={(rank) => seg(f, fStat - 28 + rank * 3, fStat + 4 + rank * 3)}
+    >
+      <Label text="Day 11.5" x={WIN_LEFT_CX} y={126} op={1} align="center" fixed="embryonic day" />
+      <Label text="Day 14.5" x={WIN_RIGHT_CX} y={126} op={1} align="center" fixed="embryonic day" />
+      <Label
+        text="STAT3 on"
+        x={965}
+        y={240}
+        op={vis(f, fStat - 10, durationInFrames - 18)}
+        align="center"
+        fixed="protein name"
+        color={COL.goldLight}
+        leader={[846, 266, 778, 294]}
+      />
+    </DishStage>
+  );
+};
+
+// ===================================================================== s06_hold: Silent 8 s hold with "?" and CountdownRing
+const s06_hold: React.FC = () => {
+  const { frame: f, durationSec } = useScene();
+  const qOp = vis(f, 6, 1e9, 12);
+
+  return (
+    <DishStage
+      camera={cam(1.03, 920, 540)}
+      rightDropAt={() => 1}
+      rightGoldAt={() => 1}
+      rightLitAt={() => 1}
+      rightBushyAt={() => 1}
+      leftDropAt={() => 1}
+      leftGoldAt={() => 1}
+    >
+      <Label text="Day 11.5" x={WIN_LEFT_CX} y={126} op={1} align="center" fixed="embryonic day" />
+      <Label text="Day 14.5" x={WIN_RIGHT_CX} y={126} op={1} align="center" fixed="embryonic day" />
+      {/* Large "?" and CountdownRing centered in the clear dark gap between the two windows (all 24 cells stay visible!) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 955 - 80,
+          top: 295 - 80,
+          width: 160,
+          height: 160,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontFamily: FONT,
+          fontSize: 112,
+          fontWeight: 800,
+          color: "#FFF8EB",
+          opacity: qOp,
+          textShadow: "0 6px 26px rgba(5,12,16,0.96), 0 0 10px rgba(5,12,16,0.9)",
+        }}
+      >
+        ?
+      </div>
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={955 - 82}
+        y={295 - 82}
+        size={164}
+        strokeWidth={9}
+        color="#FFF8EB"
+        trackColor="rgba(255,248,235,0.22)"
+        opacity={qOp}
+      />
+    </DishStage>
+  );
+};
+
+// ===================================================================== s07: Not one — 12 round gold-lit cells, gray struck-through astrocyte
+const s07: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const fSig = at("signal had");
+  const fMess = at("messenger was");
+  const fStill = at("and still");
+  const fSilent = at("stayed silent");
+
+  const pan = seg(f, 0, 38);
+  const c = camMix(cam(1.03, 920, 540), cam(1.12, 740, 495, 760, 520), pan);
+
+  const dropPulse = (rank: number) => {
+    const t = (f - (fSig - 8 + rank * 2)) / 24;
+    return t > 0 && t < 1 ? Math.sin(t * Math.PI) : 0;
+  };
+  const goldPulse = (rank: number) => {
+    const t = (f - (fMess - 8 + rank * 2)) / 24;
+    return t > 0 && t < 1 ? Math.sin(t * Math.PI) : 0;
+  };
+  const dropRingAt = (rank: number) => seg(f, fSig - 14 + rank * 4, fSig + 12 + rank * 4);
+  const goldRingAt = (rank: number) => seg(f, fMess - 14 + rank * 4, fMess + 12 + rank * 4);
+
+  const ghostOp = vis(f, fStill - 10, durationInFrames, 20);
+  const strike = seg(f, fSilent - 28, fSilent + 4);
+
+  return (
+    <DishStage
+      camera={c}
+      rightWinOp={1 - seg(f, 6, 36)}
+      rightDropAt={() => 1}
+      rightGoldAt={() => 1}
+      rightLitAt={() => 1}
+      rightBushyAt={() => 1}
+      leftDropAt={() => 1}
+      leftGoldAt={() => 1}
+      leftDropPulse={dropPulse}
+      leftGoldPulse={goldPulse}
+      leftDropRingAt={dropRingAt}
+      leftGoldRingAt={goldRingAt}
+      extraSvg={
+        ghostOp > 0.01 ? (
+          <g transform="translate(1285 465)" opacity={ghostOp}>
+            {/* Gray bushy astrocyte struck through = missing / blocked result */}
+            <AstrocyteSprite cx={0} cy={0} size={365} gray anchorSoma={false} op={0.85} />
+            {strike > 0.01 ? (
+              <>
+                <line x1={-165} y1={165} x2={-165 + 330 * strike} y2={165 - 330 * strike} stroke={COL.dark} strokeWidth={18} strokeLinecap="round" />
+                <line x1={-165} y1={165} x2={-165 + 330 * strike} y2={165 - 330 * strike} stroke="#F2F5F7" strokeWidth={8} strokeLinecap="round" />
+              </>
+            ) : null}
+          </g>
+        ) : null
+      }
+    >
+      <Label text="No astrocytes" x={WIN_LEFT_CX} y={56} op={vis(f, fSilent - 18, durationInFrames)} align="center" />
+      <Label text="Day 11.5" x={WIN_LEFT_CX} y={126} op={1} align="center" fixed="embryonic day" />
+    </DishStage>
+  );
+};
+
+// ===================================================================== s08: Methyl group sits on DNA; STAT3 arrives and STOPS above knobs
+const s08: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const fSpot = at("very spot");
+  const fMeth = at("methyl group");
+  const fWait = at("With the tag");
+
+  const geo = makeHelixGeo(590, 114, 128, 45);
+  const enter = seg(f, 0, 26);
+  const siteSweep = seg(f, fSpot - 12, fSpot + 48);
+  const methylHalo = seg(f, fMeth - 72, fMeth + 12);
+  // Open gold pair drifts in and comes to rest a hand (~90 px) ABOVE the violet knobs — NEVER touches!
+  const approach = seg(f, fMeth - 12, fWait + 40);
+  const hover = Math.sin(f / 22) * 5 * approach;
+  const pairY = mix(geo.cy - 340, geo.cy - 208, approach) + hover;
+  const methRing = seg(f, fMeth - 8, fMeth + 14) * (1 - seg(f, fWait + 20, durationInFrames) * 0.5);
+
+  return (
+    <Stage
+      bg={COL.bg}
+      art={
+        <>
+          <SharedDefs />
+          <g opacity={enter}>
+            {/* Violet knobs are visible from the VERY FIRST FRAME (director rule 5) */}
+            <DnaHelix
+              geo={geo}
+              methylOp={1}
+              methylRing={methRing}
+              methylHalo={methylHalo}
+              siteHighlight={0.85 * seg(f, fSpot - 12, fSpot + 12)}
+              siteSweep={siteSweep}
+              knobR={21}
+            />
+            {approach > 0.01 ? (
+              <Stat3Pair x={geo.siteCenterX} y={pairY} scale={0.96} open={1} op={clamp(approach * 2.2)} />
+            ) : null}
+          </g>
+        </>
+      }
+    >
+      <Label
+        text="STAT3 site"
+        x={geo.bpX(SITE_START + 2)}
+        y={835}
+        op={vis(f, fSpot - 4, durationInFrames)}
+        align="center"
+        fixed="protein name"
+        leader={[geo.bpX(SITE_START + 2), 822, geo.bpX(SITE_START + 2), geo.cy + 136]}
+      />
+      <Label
+        text="Methyl group"
+        x={geo.methylB[0] + 120}
+        y={835}
+        op={vis(f, fMeth - 4, durationInFrames)}
+        align="left"
+        color="#D7C3FA"
+        leader={[geo.methylB[0] + 110, 858, geo.methylB[0] + 8, geo.methylB[1] + 22]}
+        extraDot={[geo.methylA[0] - 4, geo.methylA[1] + 22]}
+      />
+    </Stage>
+  );
+};
+
+// ===================================================================== s08b: THE SHOT (10 silent seconds)
+const s08b: React.FC = () => {
+  const { frame: f } = useScene();
+  // Exact same DNA sequence, two stretches one above the other
+  const geoTop = makeHelixGeo(335, 86, 128, 45);
+  const geoBot = makeHelixGeo(775, 86, 128, 45);
+
+  const lowerIn = seg(f, 0, 26);
+
+  // Simultaneous descent: 0.8 s (24 f) -> 2.4 s (72 f)
+  const drop = seg(f, 24, 72);
+  // Contact at frame 72 (2.4 s)!
+  // Upper (Day 11.5, WITH side-by-side violet knobs at top of helix):
+  //   1. Open gold pair lands SQUARELY over both violet knobs (both fully visible inside open jaws).
+  //   2. Tries to close (half-close -> hits knobs -> jolts up -> springs back open), twice (f=72..128).
+  //   3. ONLY THEN slides off left and fades out (f=130..232).
+  const hitT = f >= 72 && f < 128 ? f - 72 : -1;
+  let tryClose = 0;
+  let joltY = 0;
+  let joltRot = 0;
+  if (hitT >= 0) {
+    if (hitT < 14) {
+      // First squeeze inward until jaws strike the violet knobs
+      tryClose = Math.sin((hitT / 14) * (Math.PI / 2)) * 0.58;
+    } else if (hitT < 28) {
+      // Jolt upward and spring back wide open!
+      const t = (hitT - 14) / 14;
+      tryClose = (1 - t) * 0.58;
+      joltY = -Math.sin(t * Math.PI) * 18;
+      joltRot = Math.sin(t * Math.PI * 2) * 5;
+    } else if (hitT < 42) {
+      // Second weaker squeeze attempt
+      tryClose = Math.sin(((hitT - 28) / 14) * (Math.PI / 2)) * 0.5;
+    } else {
+      // Smaller jolt and spring back wide open before sliding off
+      const t = (hitT - 42) / 14;
+      tryClose = (1 - t) * 0.5;
+      joltY = -Math.sin(t * Math.PI) * 11;
+      joltRot = Math.sin(t * Math.PI * 2) * 3.5;
+    }
+  }
+  const impactRing = f >= 72 && f < 108 ? (f - 72) / 36 : 0;
+  const bounce = seg(f, 130, 232);
+  const topPairX = geoTop.siteCenterX - 720 * easeInOutCubic(bounce);
+  const topPairY = mix(geoTop.cy - 168, geoTop.cy - 32, drop) + joltY - 115 * bounce;
+  const topPairRot = joltRot - 26 * bounce;
+  const topPairOp = 1 - clamp((bounce - 0.65) / 0.35);
+
+  // Lower (Day 14.5, NO knobs): snaps shut snugly at frame 72 and stays locked!
+  const snap = seg(f, 72, 96);
+  const botPairX = geoBot.siteCenterX;
+  const botPairY = mix(geoBot.cy - 168, geoBot.cy - 44, drop);
+
+  // Wave of clear blue-white light runs end-to-end along the lower GFAP gene (3.4 s -> 8.0 s)
+  const geneWave = seg(f, 102, 240);
+  // Last 1.5 seconds (f = 255..300): completely STILL!
+
+  return (
+    <Stage
+      bg={COL.bg}
+      art={
+        <>
+          <SharedDefs />
+          {/* Upper stretch: Day 11.5 (blocked by two violet knobs) */}
+          <DnaHelix geo={geoTop} methylOp={1} siteHighlight={0.45} knobR={18} strandThick={0.92} />
+          {/* Visible impact rings around the two violet knobs when the upper pair tries to close on them */}
+          {impactRing > 0.01 && impactRing < 1 ? (
+            <>
+              <circle
+                cx={geoTop.methylA[0]}
+                cy={geoTop.methylA[1]}
+                r={18 + 38 * impactRing}
+                fill="none"
+                stroke="#E5D8FF"
+                strokeWidth={5 * (1 - impactRing)}
+                opacity={0.95 * (1 - impactRing)}
+              />
+              <circle
+                cx={geoTop.methylB[0]}
+                cy={geoTop.methylB[1]}
+                r={18 + 38 * impactRing}
+                fill="none"
+                stroke="#E5D8FF"
+                strokeWidth={5 * (1 - impactRing)}
+                opacity={0.95 * (1 - impactRing)}
+              />
+            </>
+          ) : null}
+          <Stat3Pair x={topPairX} y={topPairY} scale={0.78} open={1 - tryClose} rot={topPairRot} op={topPairOp} />
+
+          {/* Lower stretch: Day 14.5 (unblocked — same DNA, no knobs) */}
+          <g opacity={lowerIn}>
+            <DnaHelix geo={geoBot} methylOp={0} siteHighlight={0.45} geneWave={geneWave} strandThick={0.92} />
+            <Stat3Pair x={botPairX} y={botPairY} scale={0.78} open={1 - snap} />
+          </g>
+        </>
+      }
+    >
+      <Label text="Day 11.5" x={122} y={145} op={1} align="left" fixed="embryonic day" />
+      {/* STAT3 label tracks upper pair while it descends/jolts, then cleanly switches to lower pair as upper slides off */}
+      <Label
+        text="STAT3"
+        x={680}
+        y={128}
+        op={vis(f, 4, 130, 10)}
+        align="left"
+        fixed="protein name"
+        color={COL.goldLight}
+        leader={[666, 154, topPairX + 56, topPairY - 98]}
+      />
+      <Label
+        text="STAT3"
+        x={680}
+        y={548}
+        op={vis(f, 130, 296, 10)}
+        align="left"
+        fixed="protein name"
+        color={COL.goldLight}
+        leader={[666, 574, botPairX + 56, botPairY - 98]}
+      />
+      <Label
+        text="Methyl group"
+        x={730}
+        y={445}
+        op={vis(f, 6, 295)}
+        align="left"
+        color="#D7C3FA"
+        leader={[718, 470, geoTop.methylB[0] + 6, geoTop.methylB[1] + 22]}
+        extraDot={[geoTop.methylA[0] - 4, geoTop.methylA[1] + 22]}
+      />
+      <Label text="Day 14.5" x={122} y={592} op={lowerIn} align="left" fixed="embryonic day" />
+    </Stage>
+  );
+};
+
+// ===================================================================== s09: Upper stretch — Day 11.5 -> Day 14.5, knobs fade, pair closes
+const s09: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const fGone = at("mostly gone");
+  const fSame = at("same messenger");
+  const fHolds = at("STAT3 holds");
+  const fAns = at("gene answers");
+
+  // Flow seamlessly from the upper stretch in s08b, smoothly expanding/centering to hero size
+  const expand = seg(f, 0, 38);
+  const cy = mix(335, 575, expand);
+  const R = mix(86, 114, expand);
+  const geo = makeHelixGeo(cy, R, 128, 45);
+  const geoBotFade = makeHelixGeo(775, 86, 128, 45);
+
+  const methylOp = 1 - seg(f, fGone - 26, fGone + 16);
+  // Enter from clear OFF the left frame edge, well below "Day 14.5", at FULL solid gold (no half-transparent olive copy!)
+  const pairIn = seg(f, fSame - 28, fHolds - 6);
+  const snap = seg(f, fHolds - 4, fHolds + 14);
+  const pairX = mix(-160, geo.siteCenterX, pairIn);
+  const pairY = mix(geo.cy - 135, geo.cy - 54, pairIn);
+  // Start light wave as STAT3 finishes locking so "GFAP gene on" reaches FULL WHITE and holds > 1.8 s!
+  const geneWave = seg(f, fHolds + 14, Math.min(durationInFrames - 18, fAns + 18));
+
+  // Cross-fade label from Day 11.5 to Day 14.5 cleanly in the same region
+  const op11 = vis(f, 0, fGone - 8, 12);
+  const op14 = vis(f, fGone - 2, durationInFrames, 12);
+
+  return (
+    <Stage
+      bg={COL.bg}
+      art={
+        <>
+          <SharedDefs />
+          {/* Fading lower stretch from s08b */}
+          {expand < 0.99 ? (
+            <g opacity={1 - expand}>
+              <DnaHelix geo={geoBotFade} methylOp={0} geneWave={1} strandThick={0.92} />
+              <Stat3Pair x={geoBotFade.siteCenterX} y={geoBotFade.cy - 44} scale={0.78} open={0} />
+            </g>
+          ) : null}
+
+          {/* Upper stretch expands & centers as knobs fade away */}
+          <DnaHelix geo={geo} methylOp={methylOp} siteHighlight={0.6} geneWave={geneWave} knobR={mix(18, 21, expand)} strandThick={mix(0.92, 1, expand)} />
+          {pairIn > 0.005 ? <Stat3Pair x={pairX} y={pairY} scale={0.96} open={1 - snap} op={1} /> : null}
+        </>
+      }
+    >
+      <Label text="Day 11.5" x={128} y={145} op={op11} align="left" fixed="embryonic day" />
+      <Label text="Day 14.5" x={128} y={145} op={op14} align="left" fixed="embryonic day" />
+      <Label
+        text="GFAP gene on"
+        x={(geo.geneStartX + geo.geneEndX) / 2}
+        y={geo.cy + 165}
+        op={vis(f, fHolds + 16, 1e9, 8)}
+        align="center"
+        color="#FFFFFF"
+      />
+    </Stage>
+  );
+};
+
+// ===================================================================== Shared thin penetrating capillary for s10 & s11
+/** Enters from the OUTER (top, pial) surface, branches in mid-wall, cradles cell 3's astrocyte foot, and ends cleanly mid-wall. */
+const WallCapillary: React.FC<{ footX: number; footY: number; op: number }> = ({ footX, footY, op }) => {
+  if (op <= 0.005) return null;
+  return (
+    <g opacity={op}>
+      {/* Thin pial feeder running along the outer (top, pial) surface from the right edge */}
+      <Capillary
+        d="M 1880 94 C 1690 96 1510 96 1408 102 C 1345 106 1300 98 1245 96"
+        width={14}
+      />
+      {/* Main thin cortical capillary penetrating down from the outer (top, pial) surface */}
+      <Capillary
+        d={`M 1396 102 C 1390 218 1378 360 1356 490 C 1334 612 1260 666 ${footX} ${footY + 12} L ${footX - 78} ${footY + 16}`}
+        width={18}
+      />
+      {/* Thin side branch leaving toward the right edge */}
+      <Capillary
+        d="M 1376 340 C 1468 356 1615 392 1890 426"
+        width={10}
+      />
+      {/* Short fine upper-left capillary twig in mid-wall */}
+      <Capillary
+        d="M 1358 468 C 1320 474 1286 488 1258 504"
+        width={8.5}
+      />
+    </g>
+  );
+};
+
+// ===================================================================== s10: Back in wall — Early (1 drop, bumped) -> Late (many drops, transforms ONCE!)
+const s10: React.FC = () => {
+  const { frame: f, at, durationInFrames } = useScene();
+  const fEarly = at("early cell");
+  const fRead = at("read an order");
+  const fLater = at("later cell");
+  const fObeys = at("obeys");
+  const fComp = at("competence");
+
+  // Director rule 7: same wall, cell 3 on its own layer over a clean patched strip (no ghost!)
+  const lateLight = seg(f, fLater - 32, fLater + 18);
+
+  // Soft round nuclear window (~264 px) beside cell 3's body (no helix here!)
+  const nwX = 1330;
+  const nwY = 675;
+  const nwR = 132;
+  // Keep late nucleus window 100% OPEN while "Competence" is shown with the gold pair seated;
+  // fade both out before the cell unfolds!
+  const nwOp = vis(f, 0, fComp + 10, 10);
+
+  // Early: violet dots present -> fade BEFORE any late drop arrives!
+  const methylOp = 1 - seg(f, fLater - 32, fLater - 6);
+  // Early ONE stray drop
+  const eDrop = seg(f, 18, 86);
+  const eDropOp = vis(f, 16, fLater - 30, 10);
+  // Early gold STAT3 bumps on the two violet dots and slides away, fading COMPLETELY to 0 (no ghost!)
+  const eBump = seg(f, 88, 128);
+  const eSlide = seg(f, 128, 168);
+  // Early blue-green neuron climbs away, then fades completely out BEFORE the thread draws in!
+  const eNeur = seg(f, 14, fEarly + 30);
+  const eNeurOp = 1 - seg(f, fObeys + 8, fObeys + 32);
+
+  // Late: MANY cream signal drops arrive AFTER methyl dots vanish, absorbed into the cell BEFORE it lets go of the floor!
+  const lateDrops = [
+    { sx: 880, sy: 265, ex: 946, ey: 785, d: 0 },
+    { sx: 1035, sy: 245, ex: 972, ey: 780, d: 2 },
+    { sx: 920, sy: 215, ex: 954, ey: 765, d: 4 },
+    { sx: 1005, sy: 210, ex: 966, ey: 760, d: 6 },
+    { sx: 855, sy: 300, ex: 942, ey: 795, d: 8 },
+  ];
+  const lStart = fLater - 4;
+
+  // Late gold STAT3 enters bare pale site, snaps shut, site lights blue-white!
+  const lStat = seg(f, fLater - 4, fObeys - 6);
+  const lSnap = seg(f, fObeys - 6, fObeys + 8);
+  const siteLit = seg(f, fObeys + 2, fObeys + 20);
+
+  // THE ONE CHANGE OF CELL 3 (exact 4-step order from director rule 3!):
+  // 1. Short foot lets go of INNER surface (below)
+  // 2. Body glides UP along its own thread to mid-wall (y: 809 -> 465)
+  // 3. Thread above is drawn in (AFTER blue-green neuron fades out!)
+  // 4. AFTER Competence & nucleus window fade out, body unfolds into the bushy astrocyte
+  const detach = seg(f, fObeys + 6, fObeys + 22);
+  const glideUp = seg(f, fObeys + 20, fObeys + 54);
+  const retract = seg(f, fObeys + 41, fObeys + 69);
+  const unfold = seg(f, fComp + 6, fComp + 34);
+
+  const cellY = mix(CELL3_BODY[1], 465, glideUp);
+  const astroSize = mix(876 * 0.2, 470, unfold);
+  const astroOp = clamp(unfold * 1.6);
+  const cellOp = 1 - clamp((unfold - 0.08) / 0.35);
+  const foot = astroEndfootPos(CELL3_BODY[0], 465, 470);
+  const vesselOp = seg(f, fComp + 14, durationInFrames) * 0.45;
+
+  const c = camMix(cam(1.06, 980, 580), cam(1.12, 980, 520), glideUp);
+
+  return (
+    <Stage
+      art={
+        <>
+          <SharedDefs />
+          <g transform={tf(c)}>
+            <WallBackground late={lateLight} patchCell3 id="s10wb" />
+
+            {/* Early neuron climbing away — fades completely out BEFORE the thread draws in! */}
+            {eNeur > 0.01 && eNeurOp > 0.005 ? (
+              <NeuronSprite x={fiberXAtY(mix(745, 220, eNeur))} y={mix(745, 220, eNeur)} h={168} op={eNeurOp} tinted />
+            ) : null}
+            {lateLight > 0.05 ? (
+              <g opacity={lateLight}>
+                <NeuronSprite x={681} y={245} h={162} tinted={false} />
+                <NeuronSprite x={1244.5} y={265} h={158} tinted={false} />
+              </g>
+            ) : null}
+
+            {/* Thin penetrating capillary beginning to appear smoothly behind the unfolding astrocyte */}
+            <WallCapillary footX={foot[0]} footY={foot[1]} op={vesselOp} />
+
+            {/* Followed blue-green cell on its own layer — detaches, climbs, retracts thread, unfolds! */}
+            <FollowedCell3 bodyY={cellY} detachFoot={detach} retractFiber={retract} bodyOp={cellOp} highlight={siteLit} />
+            {unfold > 0.01 ? <AstrocyteSprite cx={CELL3_BODY[0]} cy={465} size={astroSize} op={astroOp} tinted /> : null}
+
+            {/* Early ONE stray cream drop */}
+            {eDropOp > 0.01 ? <SignalDrop x={mix(905, 945, eDrop)} y={mix(190, 745, eDrop)} r={16} op={eDropOp} /> : null}
+
+            {/* Late MANY cream drops — fade as they are taken up into the cell, completely gone before detach finishes! */}
+            {lateDrops.map((dr, i) => {
+              const st = lStart + dr.d;
+              const t = seg(f, st, st + 18);
+              const absorb = clamp((f - (st + 11)) / 9);
+              const op = clamp((f - st) / 5) * (1 - absorb);
+              return t > 0.01 && op > 0.01 ? (
+                <SignalDrop key={i} x={mix(dr.sx, dr.ex, t)} y={mix(dr.sy, dr.ey, t)} r={15} op={op} />
+              ) : null;
+            })}
+
+            {/* Soft round nuclear window (~264 px) showing pale site, 2 violet dots, and gold STAT3 pair (NO helix!) */}
+            {nwOp > 0.01 ? (
+              <g opacity={nwOp}>
+                <defs>
+                  <clipPath id="s10-nuc-clip">
+                    <circle cx={nwX} cy={nwY} r={nwR - 2} />
+                  </clipPath>
+                </defs>
+                <line x1={978} y1={cellY} x2={nwX - nwR + 6} y2={nwY} stroke="#8FD4CD" strokeWidth={3} strokeDasharray="8 6" opacity={0.7} />
+                <circle cx={nwX} cy={nwY} r={nwR + 5} fill="#0E1E24" />
+                <circle cx={nwX} cy={nwY} r={nwR} fill="#142C36" stroke="#7AC2BA" strokeWidth={4.5} />
+                <g clipPath="url(#s10-nuc-clip)">
+                  {/* Short pale DNA site bar (NO helix) */}
+                  <rect x={nwX - 88} y={nwY + 18} width={176} height={24} rx={12} fill={siteLit > 0.05 ? COL.geneLit : "#E5D8B8"} stroke={siteLit > 0.05 ? COL.geneCore : "#8B7F62"} strokeWidth={3} />
+                  {/* Two violet methyl dots on the site (fade before late drops arrive!) */}
+                  {methylOp > 0.01 ? (
+                    <>
+                      <circle cx={nwX - 18} cy={nwY + 26} r={12} fill={COL.violet} stroke={COL.violetDark} strokeWidth={2.5} opacity={methylOp} />
+                      <circle cx={nwX + 18} cy={nwY + 32} r={12} fill={COL.violet} stroke={COL.violetDark} strokeWidth={2.5} opacity={methylOp} />
+                    </>
+                  ) : null}
+                  {/* Gold STAT3 pair: early bumps, slides off & fades COMPLETELY out; late sits down cleanly! */}
+                  {f < fLater - 12 ? (
+                    <Stat3Pair
+                      x={nwX - 115 * eSlide}
+                      y={mix(nwY - 58, nwY - 8, eBump) - 52 * eSlide}
+                      scale={0.42}
+                      open={1}
+                      rot={-22 * eSlide}
+                      op={vis(f, 70, fRead + 20, 10) * (1 - clamp(eSlide * 1.15))}
+                    />
+                  ) : (
+                    <Stat3Pair x={nwX} y={mix(nwY - 56, nwY + 12, lStat)} scale={0.42} open={1 - lSnap} op={clamp(lStat * 2)} />
+                  )}
+                </g>
+              </g>
+            ) : null}
+          </g>
+        </>
+      }
+    >
+      <Label text="Early" x={135} y={175} op={vis(f, 12, fLater - 32)} align="left" />
+      <Label text="Late" x={135} y={175} op={vis(f, fLater - 20, durationInFrames)} align="left" />
+      {/* Shown while late nucleus window is 100% open with gold pair seated; fades before the cell unfolds */}
+      <Label text="Competence" x={1400} y={480} op={vis(f, fObeys + 36, fComp + 10, 10)} align="center" />
+    </Stage>
+  );
+};
+
+// ===================================================================== s11: Quiet closing — new blue-green astrocyte resting on thin penetrating capillary
+const s11: React.FC = () => {
+  const { frame: f, durationInFrames } = useScene();
+  const c = camMix(cam(1.12, 980, 520), cam(1.22, 1020, 515), seg(f, 0, durationInFrames));
+  const acx = CELL3_BODY[0];
+  const acy = 465;
+  const astroSize = 470;
+  const foot = astroEndfootPos(acx, acy, astroSize);
+  const vesselOp = mix(0.45, 0.95, seg(f, 0, 36));
+
+  return (
+    <Stage
+      art={
+        <>
+          <SharedDefs />
+          <g transform={tf(c)}>
+            <WallBackground late={1} patchCell3 id="s11wb" />
+            <NeuronSprite x={681} y={245} h={162} tinted={false} />
+            <NeuronSprite x={1244.5} y={265} h={158} tinted={false} />
+            <WallCapillary footX={foot[0]} footY={foot[1]} op={vesselOp} />
+            <AstrocyteSprite cx={acx} cy={acy} size={astroSize} tinted />
+          </g>
+        </>
+      }
+    />
+  );
+};
+
+// ===================================================================== s13_end_card
+const s13_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s08b,
+  s09,
+  s10,
+  s11,
+  s13_end_card,
+};

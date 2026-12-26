@@ -26,18 +26,6 @@ PEOPLE = YELLOW
 _PipelineSpokenScene = SpokenScene
 
 
-def _add_sweep(scene):
-    """Slow soft light band crossing the frame every ~6 s: ambient motion for long spoken holds."""
-    band = Rectangle(width=2.6, height=8.4, stroke_width=0, fill_color=TEXT, fill_opacity=.07)
-    band.move_to([-8, 0, 0]).set_z_index(-15)
-    band.t = 0.0
-    def go(m, dt):
-        m.t += dt
-        m.move_to([-8 + 16 * ((m.t / 6.0) % 1.0), 0, 0])
-    band.add_updater(go)
-    scene.add(band)
-
-
 class SpokenScene(_PipelineSpokenScene):
     def setup(self):
         super().setup()
@@ -59,7 +47,6 @@ class SpokenScene(_PipelineSpokenScene):
             motes.add(d)
         motes.set_z_index(-20)
         self.add(motes)
-        _add_sweep(self)
 
 
 def arrow(a, b, color=GREY, width=6, tip=0.24):
@@ -384,7 +371,6 @@ class S06Pause(PredictPause):
 
     def setup(self):
         super().setup()
-        _add_sweep(self)
 
     def backdrop(self):
         return population_window(wall=True, refuge=.36, labels=True)

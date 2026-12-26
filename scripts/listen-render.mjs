@@ -11,7 +11,7 @@
 //        # `git checkout src/data/listen-manifest.json` before committing.
 //
 // What it does:
-//   1. Reads every .listen/<slug>.json ([{hash, text}] in reading order, written during the build).
+//   1. Reads every .listen/<slug>.json ([{hash, text}] in reading order, written during the build; answer: true marks a folded answer).
 //   2. Keeps lessons whose frontmatter `course:` is one of POLISHED (every course since 2026-11-21),
 //      minus lessons waiting for a level-up (listen-courses.mjs) unless they are named with --only.
 //   3. Renders each paragraph that has no clip yet with Kokoro-82M voice af_heart
@@ -24,6 +24,9 @@
 //   5. Writes src/data/listen-manifest.json = { "<slug>": [hash, ...] }: the clips that are in the
 //      bucket for the lesson's CURRENT text. The player plays those and skips a paragraph with no
 //      clip (never the device voice; scripts/check-listen.mjs fails the build if one is missing). The worker serves /listen/* from R2 (run_worker_first in wrangler.jsonc).
+//   6. The two short lines the player says before a folded answer ("Here's the answer.",
+//      src/lib/listen-answers.mjs) are recorded once for the whole site, under the name "shared":
+//      listen/shared/<hash>.mp3, listed as "shared" in the manifest. Every run looks after them, --only too.
 // Env: KOKORO_PARALLEL (default and maximum 5), KOKORO_PY (default ~/.venvs/kokoro/bin/python),
 //      MEDIA_PARALLEL (uploads at once, default 8).
 import { spawn, execFile } from 'node:child_process';
@@ -35,6 +38,8 @@ import { createInterface } from 'node:readline';
 
 // Chris, 2026-11-06: never the device voice; every levelled-up course gets Kokoro. Lessons with no `course:` are Biochemistry.
 import { POLISHED, waitingForLevelUp } from './listen-courses.mjs';
+import { CUES, SHARED } from '../src/lib/listen-answers.mjs';
+import { hashOf } from '../src/lib/rehype-listen.mjs';
 const WAITING = waitingForLevelUp();
 const LISTEN_DIR = '.listen';
 const AUDIO_DIR = 'listen-audio';
@@ -69,6 +74,8 @@ const lessons = readdirSync(LISTEN_DIR)
 if (!only.length && WAITING.size) console.log(`skipping ${WAITING.size} lesson(s) waiting for their level-up (name one with --only to voice it anyway)`);
 for (const s of only) if (!lessons.some((l) => l.slug === s)) console.warn(`--only ${s}: no .listen/${s}.json for a lesson in ${[...POLISHED].join(', ')}`);
 
+if (lessons.length) lessons.push({ slug: SHARED, blocks: Object.values(CUES).map((text) => ({ hash: hashOf(text), text })) });
+
 const clipPath = (slug, hash) => join(AUDIO_DIR, slug, `${hash}.mp3`);
 const keyOf = (slug, hash) => `listen/${slug}/${hash}.mp3`;
 const media = existsSync(MEDIA_MANIFEST) ? JSON.parse(readFileSync(MEDIA_MANIFEST, 'utf8')) : {};
@@ -78,7 +85,7 @@ const media = existsSync(MEDIA_MANIFEST) ? JSON.parse(readFileSync(MEDIA_MANIFES
 const inBucket = (slug, hash) => Boolean(media[keyOf(slug, hash)]);
 const toRender = lessons.flatMap((l) => l.blocks.filter((b) => !existsSync(clipPath(l.slug, b.hash)) && !inBucket(l.slug, b.hash)).map((b) => ({ ...b, slug: l.slug })));
 const words = toRender.reduce((n, b) => n + b.text.split(/\s+/).length, 0);
-console.log(`${lessons.length} lesson(s), ${lessons.reduce((n, l) => n + l.blocks.length, 0)} paragraphs; ${toRender.length} clip(s) to render (~${words} words, ~${(words / 160).toFixed(0)} min of audio)`);
+console.log(`${lessons.filter((l) => l.slug !== SHARED).length} lesson(s), ${lessons.reduce((n, l) => n + l.blocks.length, 0)} paragraphs; ${toRender.length} clip(s) to render (~${words} words, ~${(words / 160).toFixed(0)} min of audio)`);
 
 // ---- 1. Render with Kokoro -------------------------------------------------------------------
 const run = (cmd, args) => new Promise((done, fail) => execFile(cmd, args, (err, _o, se) => (err ? fail(new Error(se || err.message)) : done())));

@@ -1,22 +1,12 @@
-/* The front door (src/pages/index.astro and src/components/home/). One global file under one class,
-   .home, because the page's script draws some of what is styled here ("Welcome back", the syllabus
-   results), which scoped styles must not target. Colours, type and space are the site's tokens, so
-   dark mode follows from them. New labels are sentence case in the body face: no new mono capitals.
-   Motion: one small rise of the hero on arrival, and pills and tiles that lift a little under the
-   reader's own pointer or focus. Nothing loops, and all of it is still under reduced motion. */
+/* Shared by the front door (src/pages/index.astro; its own layout is in front.css), the subject pages
+   ([subject].astro) and /parents/. One global file under .home, because scripts draw some of what is
+   styled here, which scoped styles must not target. Colors, type and space are the site's tokens, so
+   dark mode follows from them. Nothing loops, and all of it is still under reduced motion. */
 
 .home { padding-bottom: var(--ddp-space-10, 2.5rem); }
 .home ul, .home ol { list-style: none; margin: 0; padding: 0; }
-.home .home-anchor { display: block; height: 0; scroll-margin-top: 5.5rem; }
-.home #stage, .home #goals, .home #wip { scroll-margin-top: 5.5rem; }
 
-/* ---- Hero: the wordmark (h1), the tagline, what this is, search, who makes it, "Welcome back" ---- */
-.home-hero { padding: 2.5rem 0 0; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem 3rem; align-items: center; }
-.home-wm { margin: 0; line-height: 1; }
-.home-tagline { margin: 1.1rem 0 0; font-family: var(--ddp-font-serif); font-size: var(--ddp-text-xl); color: var(--ddp-color-accent); font-style: italic; }
-.home-lede { margin: 0; font-size: var(--ddp-text-lg); color: var(--ddp-color-ink-soft); line-height: 1.55; max-width: 46ch; }
-.home-lede strong { color: var(--ddp-color-ink); font-weight: 600; }
-.home-search { margin-top: 0.9rem; }
+/* ---- The search box and "Welcome back" ---- */
 .home-search .ss-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
 /* A field's edge must be visible on its own (3:1 against the field, light and dark). */
 .home .ss-input { border: 1px solid var(--ddp-color-muted); }
@@ -25,42 +15,9 @@
 .home-resume a { color: var(--ddp-color-accent); font-weight: 600; }
 .home-resume .home-resume-meta { color: var(--ddp-color-muted); }
 
-/* ---- The one choice: three radios drawn as pills. Each has its own edge; the chosen one is filled. ---- */
-.home-roles { border: 0; padding: 0; margin: 1.8rem 0 0; min-width: 0; }
-.home-roles legend { padding: 0; margin: 0 0 0.25rem; font-family: var(--ddp-font-serif); font-size: var(--ddp-text-lg); color: var(--ddp-color-ink); }
-.home-role-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.home-role { position: relative; display: block; cursor: pointer; }
-.home-role input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.home-role span { display: flex; align-items: center; justify-content: center; min-height: 44px; min-width: 5.4rem; box-sizing: border-box; padding: 0.4rem 1.1rem; border: 1.5px solid var(--ddp-color-muted); border-radius: 999px; background: var(--ddp-color-surface); font-size: var(--ddp-text-base); font-weight: 600; line-height: 1.2; color: var(--ddp-color-ink); }
-.home-role:hover span { border-color: var(--ddp-color-accent); }
-.home-role input:checked + span { background: var(--color-navy, #1B2A4A); border-color: var(--color-navy, #1B2A4A); color: #fff; }
-.home-role input:focus-visible + span { outline: 2px solid var(--ddp-color-accent); outline-offset: 3px; }
-/* One line is kept for the note, so nothing below moves when it appears. */
-.home-said { margin: 0.2rem 0 0; min-height: 1.5em; font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-muted); }
-.home-said [hidden] { display: none; }
-
-/* One door at a time. The radios switch doors in the stylesheet alone, so the choice works with
-   JavaScript off. A link to a door's address (/#parents) opens that door alone when JavaScript is off;
-   with it on, the page's script checks the matching radio instead. Without :has() and without
-   JavaScript all three doors stay on the page, one after another, and the choice is hidden. */
-.home-door[hidden] { display: none; }
-.home-door { padding-top: 2.2rem; scroll-margin-top: 9rem; }
-@supports selector(:has(*)) {
-  .home:has(#home-role-student:checked) .home-door:not([data-door='student']),
-  .home:has(#home-role-parent:checked) .home-door:not([data-door='parent']),
-  .home:has(#home-role-teacher:checked) .home-door:not([data-door='teacher']) { display: none; }
-  html:not([data-home-js]) .home .home-door:target { display: block !important; }
-  html:not([data-home-js]) .home:has(.home-door:target) .home-door:not(:target) { display: none !important; }
-  /* Without script the pills cannot overrule the address, so in that one state they step aside. */
-  html:not([data-home-js]) .home:has(.home-door:target) .home-roles { display: none; }
-  html:not([data-home-js]) .home:has(.home-door:target) .home-doors-nojs { display: block; }
-}
-@supports not selector(:has(*)) {
-  html:not([data-home-js]) .home-roles { display: none; }
-  html:not([data-home-js]) .home-door + .home-door { margin-top: 3rem; border-top: 1px solid var(--ddp-color-line); }
-}
-
-/* ---- Inside a door ---- */
+/* ---- Headings and text ---- */
+.home-kicker { margin: 0 0 0.4rem; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-accent); }
+.home-parents { padding-top: 2.2rem; }
 .home-h2 { margin: 0 0 0.6rem; font-family: var(--ddp-font-serif); font-weight: 500; font-size: var(--ddp-text-3xl); line-height: 1.12; letter-spacing: -0.01em; color: var(--ddp-color-primary); text-wrap: balance; }
 .home-h3 { margin: 0 0 0.4rem; font-family: var(--ddp-font-serif); font-weight: 600; font-size: var(--ddp-text-xl); line-height: 1.25; color: var(--ddp-color-primary); text-wrap: balance; }
 .home-story { margin: 0; max-width: 64ch; font-size: var(--ddp-text-base); line-height: 1.65; color: var(--ddp-color-ink); }
@@ -68,16 +25,9 @@
 .home-p + .home-p { margin-top: 0.7rem; }
 /* A link inside a sentence stays inside its own line: padding it taller made it lie over the
    links on the lines above and below. Links that stand alone get a full 44px row instead. */
-.home-p a, .home-story a, .home-small a, .home-ways a, .home-wip a, .home-act-last a { font-weight: 600; }
-.home-wip-links { display: flex; flex-wrap: wrap; gap: 0 1.2rem; margin-top: 0.2rem !important; }
-.home-wip-links a, .home-act-last a { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--ddp-text-sm); }
-.home-doors-nojs { display: none; margin: 1rem 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
-.home-doors-nojs a { font-weight: 600; }
-.home-how { margin: 0 0 0.4rem; }
-.home-maps { margin: 0.2rem 0 0.3rem !important; }
-.home-maps a { display: flex; align-items: center; min-height: 44px; font-weight: 600; }
+.home-p a, .home-story a, .home-small a, .home-act-last a { font-weight: 600; }
+.home-act-last a { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--ddp-text-sm); }
 .home-small { margin: 0.8rem 0 0; max-width: 60ch; font-size: var(--ddp-text-sm); line-height: 1.55; color: var(--ddp-color-ink-soft); }
-.home-pair { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 2rem 3rem; align-items: start; margin-top: 1.6rem; }
 
 /* A button that goes somewhere: the navy pill the site already uses. */
 .home-go { display: inline-flex; gap: 0.5rem; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0.6rem 1.15rem; border: 0; border-radius: 999px; background: var(--color-navy, #1B2A4A); color: #fff; font: inherit; font-weight: 600; font-size: var(--ddp-text-sm); text-decoration: none; cursor: pointer; }
@@ -85,7 +35,7 @@
 .home-quiet { display: inline-flex; align-items: center; gap: 0.3em; min-height: 44px; padding: 0 0.4rem; border: 0; background: none; font: inherit; font-size: var(--ddp-text-sm); font-weight: 600; color: var(--ddp-color-accent); cursor: pointer; text-decoration: none; }
 .home-quiet:hover { text-decoration: underline; }
 @media (prefers-color-scheme: dark) {
-  .home-go, .home-go:hover, .home-go:focus-visible, .home-role input:checked + span { background: var(--ddp-color-accent); border-color: var(--ddp-color-accent); color: #0f1522; }
+  .home-go, .home-go:hover, .home-go:focus-visible { background: var(--ddp-color-accent); border-color: var(--ddp-color-accent); color: #0f1522; }
 }
 
 /* ---- The rungs: one idea at each level, simplest first. A list, not a picture: no rung is marked. ---- */
@@ -94,12 +44,6 @@
 .home-rung-level { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); line-height: 1.5; }
 .home-rung-link { justify-self: start; font-weight: 600; font-size: var(--ddp-text-base); line-height: 1.35; padding: 0.75rem 0; margin: -0.6rem 0; }
 .home-rung-note { font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); line-height: 1.5; max-width: 56ch; }
-
-/* ---- "Here for one thing?" ---- */
-.home-ways { margin-top: 0.5rem !important; border-top: 1px solid var(--ddp-color-line); }
-.home-ways li { padding: 0.55rem 0; border-bottom: 1px solid var(--ddp-color-line); }
-.home-ways b { display: block; font-family: var(--ddp-font-serif); font-weight: 600; font-size: var(--ddp-text-base); color: var(--ddp-color-primary); }
-.home-ways p { margin: 0.15rem 0 0; font-size: var(--ddp-text-sm); line-height: 1.55; color: var(--ddp-color-ink-soft); }
 
 /* ---- The level rows (version A1, 2026-11-15) ---- */
 .home-levels { margin-top: 2.4rem; }
@@ -148,49 +92,17 @@
 .home-act-go { margin: 1rem 0 0; display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; align-items: center; }
 .home-act-last { margin: 0.2rem 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.4rem; }
 
-/* ---- Teachers' door ---- */
-.home-lead { margin-top: 1.4rem; }
-.home-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.8rem 2.5rem; margin-top: 1.6rem; }
-
-/* ---- Under every door: pick a subject (version A1's tiles), things to try, the work in progress ---- */
-.home-sec-h { margin: 0 0 0.75rem; font-family: var(--ddp-font-serif); font-weight: 500; font-size: var(--ddp-text-2xl); line-height: 1.2; color: var(--ddp-color-primary); }
-.home-subjects { margin-top: 3rem; padding-top: 1.6rem; border-top: 1px solid var(--ddp-color-line); }
-.home-subj-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1rem; margin-top: 0.4rem; }
-.home-bio { display: flex; flex-direction: column; gap: 0.8rem; padding: 1.4rem 1.5rem; background: var(--ddp-color-surface); border: 1.5px solid var(--ddp-color-accent); border-radius: var(--ddp-radius); box-shadow: var(--ddp-shadow); }
-.home-bio-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 0.75rem; }
-.home-bio h3 { margin: 0; font-size: var(--ddp-text-3xl); font-weight: 600; }
+/* ---- Counts on a subject's page ---- */
 .home-stats { display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; }
 .home-stats li { display: flex; flex-direction: column; min-width: 0; }
 .home-stats b { font-family: var(--ddp-font-serif); font-size: var(--ddp-text-xl); color: var(--ddp-color-primary); font-weight: 600; line-height: 1.2; }
 .home-stats span { font-size: var(--ddp-text-xs); color: var(--ddp-color-muted); }
-.home-go-arc { margin-top: auto; align-self: flex-start; max-width: 100%; }
-.home-go-arc svg { display: block; width: 26px; height: 12px; overflow: visible; }
-.home-go-arc .hop-arc { stroke: var(--ddp-color-secondary); stroke-dasharray: 1.5 3.5; stroke-width: 1.6; }
-@media (prefers-color-scheme: dark) { .home-go-arc .hop-arc { stroke: #0f1522; } }
-.home-pill-live { display: inline-block; flex: 0 1 auto; font-size: var(--ddp-text-xs); padding: 0.15rem 0.6rem; border-radius: 999px; font-weight: 600; background: color-mix(in srgb, var(--ddp-color-accent) 14%, var(--ddp-color-surface)); color: var(--ddp-color-primary); }
-/* The Methods Library beside Biology: the same card, a quieter border. */
-.home-methods { display: flex; flex-direction: column; gap: 0.8rem; padding: 1.4rem 1.5rem; background: var(--ddp-color-surface); border: 1.5px solid var(--ddp-color-line); border-radius: var(--ddp-radius); }
-.home-methods h3 { margin: 0; font-size: var(--ddp-text-2xl); font-weight: 600; }
-.home-methods p { margin: 0; color: var(--ddp-color-ink-soft); line-height: 1.5; }
-.home-methods-hex { flex: 0 0 auto; }
-.home-wip { margin-top: 1.4rem; }
-.home-wip p { margin: 0; max-width: 78ch; font-size: var(--ddp-text-sm); line-height: 1.65; color: var(--ddp-color-ink-soft); }
 
 /* ---- Tablet and phone: one column, the thing itself first ---- */
 @media (max-width: 900px) {
-  .home-hero { grid-template-columns: minmax(0, 1fr); padding-top: 0.8rem; gap: 0.6rem; }
-  .home-tagline { margin-top: 0.45rem; font-size: var(--ddp-text-lg); }
-  .home-lede { font-size: var(--ddp-text-base); line-height: 1.5; }
-  .home-search { margin-top: 0.7rem; }
-  .home-roles { margin-top: 0.7rem; }
-  .home-roles legend { font-size: var(--ddp-text-base); margin-bottom: 0.15rem; }
-  .home-role-row { gap: 0.35rem; }
-  .home-role span { min-width: 0; padding-inline: 0.85rem; }
-  .home-door { padding-top: 1rem; }
   .home-h2 { font-size: var(--ddp-text-2xl); margin-bottom: 0.4rem; }
   .home-story { font-size: 0.94em; line-height: 1.5; }
   .home-h3 { font-size: var(--ddp-text-lg); }
-  .home-pair { grid-template-columns: minmax(0, 1fr); margin-top: 0.9rem; gap: 1.4rem; }
   .home-parent-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'intro' 'act' 'rest'; gap: 1.1rem; }
   .home-activity { padding: 0.9rem 1rem 1.1rem; }
   .home-levels { margin-top: 1.6rem; }
@@ -203,23 +115,10 @@
   .home-lv-starts { border-left: 0; padding-left: 0; }
   .home-lv-start { display: block; min-height: 0; padding: 0.7rem 0; line-height: 1.35; }
   .home-lv-start small { margin-right: 0.3rem; }
-  .home-trio { grid-template-columns: minmax(0, 1fr); gap: 1.4rem; margin-top: 1.2rem; }
-  .home-subjects { margin-top: 1.6rem; padding-top: 1.1rem; }
-  .home-sec-h { font-size: var(--ddp-text-xl); margin-bottom: 0.5rem; }
-  .home-subj-grid { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
-  .home-bio, .home-methods { padding: 0.9rem 1rem 1rem; gap: 0.6rem; }
-  .home-bio h3 { font-size: var(--ddp-text-2xl); }
   .home-stats { gap: 0.25rem 1.1rem; }
   .home-stats b { font-size: var(--ddp-text-lg); }
-  /* On a phone the newest four, so the shelf stays a shelf and not a scroll. */
 }
-@media (max-width: 360px) { .home-role span { padding-inline: 0.7rem; } }
-/* ---- Arrival: the hero rises once, a little. Still under reduced motion, like every hover lift. ---- */
-@keyframes homeRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-.home-mark, .home-hero .home-lede { animation: homeRise 0.5s ease both; }
-.home-hero .home-lede { animation-delay: 0.1s; }
 @media (prefers-reduced-motion: reduce) {
-  .home-mark, .home-hero .home-lede { animation: none !important; }
   .home-bc { transition: none; }
   .home-bc:hover, .home-bc:focus-visible { transform: none !important; }
 }
@@ -227,7 +126,6 @@
 /* Windows contrast themes paint every pill alike, so the chosen one is marked with the reader's
    own highlight colours. Last in the file so the dark-mode fill above does not win over it. */
 @media (forced-colors: active) {
-  .home-role input:checked + span { background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
   .subj-opt input:checked + span { background: Highlight !important; color: HighlightText !important; forced-color-adjust: none; }
   .subj-pill { display: none; }
   .home-act-list li::before { background: CanvasText; }
@@ -235,16 +133,11 @@
 
 /* On paper: the list a parent takes to the shop, without the page's controls. */
 @media print {
-  .home-roles, .home-search, .home-resume, .home-doors-nojs, .subj-pick, .subj-showing { display: none !important; }
-  .home-go, .home-role input:checked + span { background: none; color: #000; border: 1.5px solid #000; }
+  .home-search, .home-resume, .subj-pick { display: none !important; }
+  .home-go { background: none; color: #000; border: 1.5px solid #000; }
   .home-act-list li::before { background: #000; }
   .home-activity { break-inside: auto; }
 }
-
-/* The idea picks under the homepage ladder. */
-.home-idea-picks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ddp-space-2) var(--ddp-space-3); margin-top: var(--ddp-space-4); }
-.home-idea-picks a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.9em; border: 1px solid var(--ddp-color-line); border-radius: 999px; color: var(--ddp-color-accent); text-decoration: none; }
-.home-idea-picks a[aria-current] { border-color: var(--ddp-color-primary); background: var(--ddp-color-primary); color: var(--ddp-color-surface); }
 
 /* ---- Subjects (2026-12-05): one accent per subject on its courses, the switch, gap lines ---- */
 /* Each subject's colour (--subj-<key>) and the rules that hand it to --subj come from the subject table
@@ -261,10 +154,9 @@
 html:not([data-home-subject]):not(:has(.subj-pick .subj-other:checked)) [data-pane-rest] { display: none; }
 @supports not selector(:has(*)) { html:not([data-home-subject]) [data-pane-rest] { display: none; } }
 
-/* The subject switch (2026-12-16): one radio group drawn as a pill row, right above the live ladder. Each option
+/* The subject switch (2026-12-16): one radio group drawn as a pill row, at the top of the ladder card. Each option
    is a native radio laid over its label; the chosen one is filled with its subject's colour by the stylesheet
    (so it is right before any script runs), then a pill slides under it once the script has placed it. */
-.home-zone { margin-top: 1.6rem; }
 .subj-pick { border: 0; padding: 0; margin: 0; min-width: 0; scroll-margin-top: 5.5rem; }
 .subj-row { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
 .subj-label { flex: none; font-family: var(--ddp-font-serif); font-size: var(--ddp-text-lg); color: var(--ddp-color-ink); }
@@ -285,34 +177,19 @@ html:not([data-home-subject]):not(:has(.subj-pick .subj-other:checked)) [data-pa
 .subj-pill { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 0; border-radius: 999px; background: var(--subj); transition: left 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.32s ease; }
 .subj-pick:not([data-pill]) .subj-pill { display: none; }
 /* The switch is tied to the card under it: the card's top edge takes the chosen subject's colour (HeroLadder.astro). */
-.home-zone .subj-pick ~ .hh { margin-top: 0.7rem; }
 .subj-nojs { display: none; margin: 0.4rem 0 0; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
 .subj-nojs a { font-weight: 600; }
 @supports not selector(:has(*)) {
   html:not([data-subj-js]) .subj-pick { display: none; }
   html:not([data-subj-js]) .subj-nojs { display: block; }
 }
-/* Where the switch used to be, beside "Or pick your level": a line saying whose courses these are. */
-.subj-showing { margin: 0 0 0.4rem; font-size: var(--ddp-text-sm); color: var(--ddp-color-ink-soft); }
-.subj-showing [hidden] { display: none; }
-.subj-showing a { display: inline-flex; align-items: center; gap: 0.25em; min-height: 44px; margin: -0.6rem 0; font-weight: 600; color: var(--subj); }
 @media (max-width: 760px) {
-  .home-zone { margin-top: 1.1rem; }
   .subj-row { gap: 0.55rem; }
   .subj-label { font-size: var(--ddp-text-base); }
   .subj-opt span { padding: 0 0.95rem; font-size: var(--ddp-text-sm); }
-  .home-zone .subj-pick ~ .hh { margin-top: 0.55rem; }
 }
-.home-lv { transition: opacity 0.17s ease, transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.home-lv.subj-out { opacity: 0; transform: translateX(var(--subj-dx, -24px)); }
-.home-lv.subj-instant { transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  .subj-pill, .subj-opt span, .home-lv { transition: none; }
-  .home-lv.subj-out { transform: none; }
+  .subj-pill, .subj-opt span { transition: none; }
 }
-
-/* "Here for one thing?" on its own (2026-12-01): the ladder beside it moved up to the hero, so the four
-   ways in sit in two columns instead of one long, wide one. */
-.home-goals-only { margin-top: 1.6rem; }
-.home-goals-only .home-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem 3rem; }
-@media (max-width: 760px) { .home-goals-only { margin-top: 0.9rem; } .home-goals-only .home-ways { grid-template-columns: minmax(0, 1fr); } }
+.subj-row .subj-label { display: none; }
+.subj-more { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.4rem; font-size: var(--ddp-text-sm); font-weight: 600; text-decoration: none; }

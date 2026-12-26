@@ -15,8 +15,13 @@
  *              with no clip is skipped. The device voice is never used (Chris, 2026-11-06).
  *   film       every <video data-listen-film> (LessonFilm and the opening explainer).
  *   Side Hop   each recorded card (data-sh-audio), at its place at the end of its section.
- * Boxes are never played (Chris, 2026-12-03): callouts, EquationCards, work boxes, folds, tables,
- * figures and simulations carry no data-say and are filtered here too.
+ * Boxes are never played (Chris, 2026-12-03): callouts, EquationCards, work boxes, tables, figures and
+ * simulations carry no data-say and are filtered here too. So are folds, except the ones that answer a
+ * question ("Check your prediction", "One way to do it"), read since 2026-12-22 (Chris: "go ahead and make
+ * the extra recordings"): the bar says "Think about it" and counts down 6 seconds (10 for a design), the
+ * fold opens, "Here's the answer.", and the answer is read and highlighted like any paragraph. Next, play
+ * or "Answer now" ends the wait. They are part of Narration and need no switch of their own; those inside
+ * "Going deeper" follow that switch. src/lib/listen-answers.mjs has the rule and the reasons.
  *
  * Two more switches start OFF (Chris, 2026-12-03: "skip the saying the citations by default, and maybe even
  * the extra material, unless they toggle for those things"): "Going deeper" (that section, whatever it holds)
@@ -52,6 +57,8 @@
  */
 import manifest from '../data/listen-manifest.json';
 import { listenLengthFor, lengthSentence } from '../lib/listen-length';
+import { CUES, SHARED } from '../lib/listen-answers.mjs';
+import { hashOf } from '../lib/rehype-listen.mjs';
 
 /* `playlist`: the lesson playlist page (/playlist/) uses the bar and the stage only. Its launch row is
    left hidden with no slug, and initLessonPage passes over a row with no slug; the page's own script loads
@@ -63,6 +70,8 @@ const clips: string[] = (manifest as Record<string, string[]>)[slug] ?? [];
 // The length, printed before anyone presses play (Chris, 2026-12-04); src/lib/listen-length.ts has the recipe.
 const length = playlist ? null : await listenLengthFor(slug, clips.length);
 const lengthNote = length ? lengthSentence(length) : '';
+// "Here's the answer.": one clip each for the whole site, listed under "shared" once recorded (scripts/listen-render.mjs).
+const cueSrc = (text: string) => { const h = hashOf(text); return ((manifest as Record<string, string[]>)[SHARED] ?? []).includes(h) ? `/listen/${SHARED}/${h}.mp3` : undefined; };
 ---
 <div class="bp-listen-launch" data-listen-root data-slug={slug} data-clips={clips.join(' ')} hidden>
   <button type="button" class="bp-listen-btn" data-listen-start>
@@ -71,7 +80,7 @@ const lengthNote = length ? lengthSentence(length) : '';
   <span class="bp-listen-note" data-listen-note>Press play and watch or listen, start to finish.{lengthNote && ` ${lengthNote}`}</span>
 </div>
 
-<div class="bp-listen-player" role="region" aria-label="Lesson player" data-listen-player hidden>
+<div class="bp-listen-player" role="region" aria-label="Lesson player" data-listen-player data-cue-answer={cueSrc(CUES.answer)} data-cue-way={cueSrc(CUES.way)} hidden>
   <div class="bp-lp-strip" data-lp="strip" aria-hidden="true"></div>
   <div class="bp-lp-row">
     <button type="button" class="bp-lp-btn" data-lp="prev" aria-label="Previous" title="Previous">
@@ -98,6 +107,7 @@ const lengthNote = length ? lengthSentence(length) : '';
         <input type="range" class="bp-lp-seek" data-lp="seek" min="0" max="1000" step="1" value="0" aria-label="Position in this part" />
         <span class="bp-lp-clock" data-lp="dur">0:00</span>
       </div>
+      <button type="button" class="bp-lp-answer" data-lp="answer" hidden>Answer now</button>
     </div>
     <p class="bp-lp-left" data-lp="left"></p>
     <label class="bp-lp-speed">
@@ -200,6 +210,13 @@ const lengthNote = length ? lengthSentence(length) : '';
   .bp-lp-clock { flex: none; font: var(--ddp-text-xs)/1 var(--ddp-font-mono); color: var(--ddp-color-muted); min-width: 3.2ch; }
   .bp-lp-seek { flex: 1; min-width: 0; height: 16px; margin: 0; accent-color: var(--ddp-color-accent); cursor: pointer; }
   .bp-lp-seek:focus-visible { outline: 2px solid var(--ddp-color-accent); outline-offset: 2px; }
+  /* The wait before an answer: the button takes the seek bar's place and fills as the seconds pass. */
+  .bp-lp-answer {
+    display: inline-block; margin-top: 3px; min-height: 28px; padding: 0 0.9em; white-space: nowrap; border-radius: 999px; cursor: pointer;
+    font: 600 var(--ddp-text-xs)/1 var(--ddp-font-sans); color: var(--ddp-color-ink); border: 1px solid var(--ddp-color-accent);
+    background: linear-gradient(to right, color-mix(in srgb, var(--ddp-color-accent) 24%, var(--ddp-color-surface)) calc(var(--lp-think, 0) * 100%), var(--ddp-color-surface) 0);
+  }
+  .bp-lp-answer[hidden], .bp-listen-player.is-thinking .bp-lp-pos { display: none; }
   .bp-lp-skip svg { width: 22px; height: 22px; }
   .bp-lp-skip svg text { font: 700 6.5px var(--ddp-font-sans); fill: currentColor; }
   .bp-lp-left { flex: none; margin: 0 var(--ddp-space-1); font: var(--ddp-text-xs)/1.2 var(--ddp-font-mono); color: var(--ddp-color-muted); white-space: nowrap; }
@@ -224,7 +241,7 @@ const lengthNote = length ? lengthSentence(length) : '';
   .bp-lp-dot { width: 9px; height: 9px; border-radius: 50%; opacity: 0.35; }
   .bp-lp-chip[aria-pressed='true'] .bp-lp-dot { opacity: 1; }
   .bp-lp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .bp-lp-btn:focus-visible, .bp-listen-btn:focus-visible, .bp-lp-speed select:focus-visible, .bp-lp-chip:focus-visible, .bp-th-btn:focus-visible {
+  .bp-lp-btn:focus-visible, .bp-listen-btn:focus-visible, .bp-lp-speed select:focus-visible, .bp-lp-chip:focus-visible, .bp-lp-answer:focus-visible, .bp-th-btn:focus-visible {
     outline: 2px solid var(--ddp-color-accent); outline-offset: 2px;
   }
   @media (max-width: 560px) {
@@ -236,6 +253,7 @@ const lengthNote = length ? lengthSentence(length) : '';
     .bp-lp-skip { display: none; }   /* the seek bar does the jumping on a phone; speed stays, it now drives films too */
     .bp-lp-speed select { height: 30px; padding: 0 0.2em; }
     .bp-lp-left :global(.bp-lp-soft) { display: none; }
+    .bp-listen-player.is-thinking .bp-lp-left { display: none; }   /* room for "Think about it" */
     .bp-lp-chip-opt { margin-left: 0; }
   }
 

@@ -27,15 +27,6 @@ class SpokenScene(_PipelineSpokenScene):
                           fill_color=GREY, fill_opacity=0.035).move_to([0, 0.15, 0])
         field.set_z_index(-20)
         self.add(field)
-        scanner = Rectangle(width=1.72, height=6.65, stroke_width=0,
-                            fill_color=TEAL, fill_opacity=0.18).move_to([-5.65, 0.15, 0])
-        scanner.set_z_index(-18)
-        def sweep(m, dt):
-            m.shift(RIGHT*1.33*dt)
-            if m.get_x() > 5.65:
-                m.move_to([-5.65, 0.15, 0])
-        scanner.add_updater(sweep)
-        self.add(scanner)
         motes = VGroup()
         for i in range(24):
             d = Dot(radius=0.035 + 0.012*(i % 3), color=BLUE if i % 4 == 0 else GREY)

@@ -2,7 +2,7 @@
 /**
  * The header menu: the site's own pages first, then the extras that are not lessons.
  *
- * On a wide screen the five main links (Courses, Films, Paths, Teachers, About) also sit in
+ * On a wide screen the subjects and four main links (Courses, Films, Paths, Teachers) also sit in
  * the header bar, so they are hidden from this list there (`.sitemenu-main`). On a
  * phone the bar has no room for them, so this menu is how a reader reaches them.
  * It used to be labelled "More from the Deppmann Lab", which framed the whole site as
@@ -13,6 +13,7 @@
  * should announce.
  */
 import { IDEAS_LINK } from '../data/site-flags';
+import { SUBJECT_LIMIT } from '../data/fields.mjs';
 import type { NavSubject } from '../lib/nav-subjects';
 
 interface MenuProps { subjects?: NavSubject[] }
@@ -21,14 +22,15 @@ const { subjects = [] } = Astro.props as MenuProps;
 interface Item { label: string; href: string; note?: string; external?: boolean; main?: boolean; subject?: boolean; }
 
 const items: Item[] = [
-  /* The subjects lead the menu (2026-12-16): the whole menu on a phone, and the 901-1100px "More" menu,
-     where the bar has no room for them. From 1101px they are in the bar and hidden here. */
-  ...subjects.map((s): Item => ({ label: s.name, href: s.href, note: s.line, subject: true })),
+  /* On a phone the subjects lead the menu (2026-12-16); from 901px they are in the bar's Subjects menu.
+     Past the limit the list stops there and "Every subject" goes to the catalog (2026-12-23). */
+  ...subjects.slice(0, SUBJECT_LIMIT).map((s): Item => ({ label: s.name, href: s.href, note: s.line, subject: true })),
+  ...(subjects.length > SUBJECT_LIMIT ? [{ label: `Every subject (${subjects.length})`, href: '/#map', note: 'Grouped by field', subject: true }] : []),
   { label: 'Courses', href: '/courses/', note: 'Every course, from first steps to research', main: true },
   { label: 'Films', href: '/films/', note: 'Every film, to sort and browse', main: true },
   { label: 'Paths', href: '/paths/', note: 'An order to follow for your goal', main: true },
   { label: 'Teachers', href: '/teachers/', note: 'Free for your classes', main: true },
-  { label: 'About', href: '/about/', note: 'How it is made and checked', main: true },
+  { label: 'About', href: '/about/', note: 'How it is made and checked' },
   { label: 'Methods library', href: '/methods/', note: 'One short film for every method the courses teach' },
   ...(IDEAS_LINK ? [{ label: 'Find an idea', href: '/ideas/', note: 'One idea at every level it is taught' }] : []),
   { label: 'MCAT practice', href: '/mcat/', note: 'Passages with data, a diagnostic and topic practice' },
@@ -117,12 +119,11 @@ const items: Item[] = [
     display: inline-flex;
     align-items: center;
     gap: 0.35em;
-    /* Matches .nav-link so the header reads as one system. */
-    font-family: var(--ddp-font-mono);
-    font-size: var(--ddp-text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--ddp-color-accent);
+    /* Matches .nav-link-main so the header reads as one system. */
+    font-family: inherit;
+    font-size: var(--ddp-text-sm);
+    font-weight: 500;
+    color: var(--ddp-color-primary);
     background: none;
     border: 1px solid transparent;
     border-radius: 999px;
@@ -200,13 +201,9 @@ const items: Item[] = [
   }
   /* A rule after the last subject, so the group reads apart from the five main links and the extras. */
   .sitemenu-subject-last { border-bottom: 1px solid var(--ddp-color-line); margin-bottom: var(--ddp-space-1); padding-bottom: var(--ddp-space-1); }
-  /* Wide: the main links are in the header bar, so only "More" and the extras show. */
+  /* Wide: the subjects and the main links are in the header bar, so only the extras show. */
   @media (min-width: 901px) {
-    .sitemenu-main { display: none; }
-  }
-  /* From 1101px the subjects are in the bar too. */
-  @media (min-width: 1101px) {
-    .sitemenu-subject { display: none; }
+    .sitemenu-main, .sitemenu-subject { display: none; }
   }
   /* Phone and tablet: the bar has no room for the main links; the button says "Menu". */
   @media (max-width: 900px) {

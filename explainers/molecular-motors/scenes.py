@@ -78,19 +78,6 @@ def abstract_motor(x=3.4, track_y=-1.15, color=PURPLE):
     return VGroup(foot, stem, bead)
 
 
-def shimmer(track, color=TEXT):
-    """A moving highlight tied to a track, keeping long explanatory holds alive."""
-    d = RoundedRectangle(width=1.35, height=max(.82, track.height*.82), corner_radius=.12,
-                         stroke_width=0, fill_color=color, fill_opacity=.72).move_to(track.get_left()+RIGHT*.8)
-    d.t = 0.0
-    left, width, y = track.get_left()[0]+.2, track.width-.4, track.get_center()[1]
-    def move(m, dt):
-        m.t = (m.t + dt*.12) % 1
-        m.move_to([left + width*m.t, y, 0])
-    d.add_updater(move)
-    return d
-
-
 def cycle_dial(center=(4.65, 2.15, 0), radius=1.18, size=25):
     ring = Circle(radius=radius, color=GREY, stroke_width=2).move_to(center)
     labs = VGroup(
@@ -182,8 +169,7 @@ class S01Hook(SpokenScene):
 class S02Track(SpokenScene):
     def construct(self):
         tr = microtubule(-1.2)
-        glint = shimmer(tr[0], BLUE)
-        self.add(tr, glint)
+        self.add(tr)
         self.at("road is a microtubule")
         self.play(Indicate(tr[0], color=BLUE, scale_factor=1.02), run_time=.8)
         self.at("road has a direction")
@@ -213,8 +199,7 @@ class S03Cycle(SpokenScene):
         neck = Line(foot.get_top(),[-2.55,.65,0],color=ORANGE,stroke_width=12)
         load = cargo((-2.55,1.35,0),.62)
         dial = cycle_dial((4.4,2.0,0),.8,28)
-        glint = shimmer(tr[0], BLUE)
-        self.add(tr, foot, neck, load, dial, glint)
+        self.add(tr, foot, neck, load, dial)
         self.at("Watch one foot")
         self.play(Indicate(foot, color=YELLOW), run_time=.7)
         self.at("grips the track")
@@ -238,9 +223,9 @@ class S03Cycle(SpokenScene):
 
 class S04Idea(SpokenScene):
     def construct(self):
-        tr=microtubule(-1.25); ends=polarity(-2.08); glint=shimmer(tr[0],BLUE)
+        tr=microtubule(-1.25); ends=polarity(-2.08)
         kin=two_foot_motor(-3.7,-1.25,ORANGE,.95); dial=cycle_dial((4.3,2.2,0),.8,28)
-        self.add(tr,ends,kin,dial,glint)
+        self.add(tr,ends,kin,dial)
         self.at("motor has feet")
         self.play(Indicate(kin.feet,color=YELLOW),run_time=.55)
         self.at("polar track")
@@ -264,10 +249,10 @@ def binding_ticks(y=-1.82, xs=None):
 
 class S05TwoFeet(SpokenScene):
     def construct(self):
-        tr=microtubule(-1.45,12.2,13); ticks=binding_ticks(-1.94); glint=shimmer(tr[0],BLUE)
+        tr=microtubule(-1.45,12.2,13); ticks=binding_ticks(-1.94)
         m=two_foot_motor(-3.6,-1.45,ORANGE,1.28); m.feet[0].set_color("#F6B66E"); m.feet[1].set_color(ORANGE)
         scale=T("binding sites: 8 nm apart",28,TEXT).move_to([0,-2.55,0])
-        self.add(tr,ticks,m,scale,glint)
+        self.add(tr,ticks,m,scale)
         self.at("has 2 feet")
         self.play(Indicate(m.feet,color=YELLOW),run_time=.7)
         self.at("back foot lets go")
@@ -295,8 +280,8 @@ class S05TwoFeet(SpokenScene):
 
 class S06Numbers(SpokenScene):
     def construct(self):
-        tr=microtubule(-1.45); ticks=binding_ticks(-1.94); m=two_foot_motor(-4,-1.45,ORANGE,1.12); glint=shimmer(tr[0],BLUE)
-        self.add(tr,ticks,m,glint)
+        tr=microtubule(-1.45); ticks=binding_ticks(-1.94); m=two_foot_motor(-4,-1.45,ORANGE,1.12)
+        self.add(tr,ticks,m)
         self.at("cargo rides at the hips")
         hipbr=VGroup(Line([-4.0,2.22,0],[-3.1,2.22,0],color=YELLOW,stroke_width=4),
                      Line([-4.0,2.05,0],[-4.0,2.39,0],color=YELLOW,stroke_width=4),
@@ -323,8 +308,8 @@ class S06Numbers(SpokenScene):
 
 class S07Trick(SpokenScene):
     def construct(self):
-        tr=microtubule(-1.35); m=two_foot_motor(-4.8,-1.35,ORANGE,.98); glint=shimmer(tr[0],BLUE)
-        self.add(tr,m,glint)
+        tr=microtubule(-1.35); m=two_foot_motor(-4.8,-1.35,ORANGE,.98)
+        self.add(tr,m)
         self.at("gripping foot nearly always stays on")
         note=T("nearly always one foot bound",30,ORANGE).move_to([0,2.75,0])
         self.play(FadeIn(note),Indicate(m.feet[0],color=YELLOW),run_time=.7)
@@ -356,7 +341,6 @@ class S08Predict(SpokenScene):
         self.at("Muscle myosin 2")
         tr,m,label,_=question_world()
         self.play(ReplacementTransform(blue,tr),FadeIn(m),FadeIn(label),run_time=.8)
-        self.add(shimmer(tr[0],GREEN))
         self.at("Could one molecule")
         self.play(Indicate(q,color=YELLOW),run_time=.55)
         self.at("all on its own")
@@ -369,7 +353,7 @@ class S08Predict(SpokenScene):
 class S09Hold(Scene):
     def construct(self):
         tr,m,label,q=question_world(True)
-        self.add(tr,m,label,q,shimmer(tr[0],GREEN))
+        self.add(tr,m,label,q)
         for _ in range(3):
             self.play(m.feet[0].animate.shift(UP*.12),m.feet[1].animate.shift(DOWN*.06),run_time=.7,rate_func=there_and_back)
             self.play(m.feet[1].animate.shift(UP*.12),m.feet[0].animate.shift(DOWN*.06),run_time=.7,rate_func=there_and_back)
@@ -377,7 +361,7 @@ class S09Hold(Scene):
 
 class S10Crowd(SpokenScene):
     def construct(self):
-        tr,m,label,q=question_world(); self.add(tr,m,label,q,shimmer(tr[0],GREEN))
+        tr,m,label,q=question_world(); self.add(tr,m,label,q)
         cross=VGroup(Line([2.0,2.65,0],[5.7,3.25,0],color=RED,stroke_width=8),
                      Line([2.0,3.25,0],[5.7,2.65,0],color=RED,stroke_width=8))
         self.play(Create(cross),run_time=.45)
@@ -419,7 +403,6 @@ class S11Muscle(SpokenScene):
         zl,thin,thick,heads=sarcomere(); dial=cycle_dial((2.9,2.45,0),.65,28)
         zlabs=VGroup(T("Z",28,TEXT).move_to([-6.15,2.65,0]),T("Z",28,TEXT).move_to([6.15,2.65,0]))
         self.add(zl,thin,thick,heads,zlabs,dial)
-        self.add(shimmer(thin[0],GREEN),shimmer(thin[1],GREEN))
         self.at("crowd shortens muscle")
         self.play(Indicate(thick,color=YELLOW),run_time=1.0)
         self.at("Heads grip")
@@ -443,11 +426,11 @@ class S11Muscle(SpokenScene):
 
 class S12Metre(SpokenScene):
     def construct(self):
-        tr=microtubule(-1.25); ends=polarity(-2.1); glint=shimmer(tr[0],BLUE)
+        tr=microtubule(-1.25); ends=polarity(-2.1)
         bigcargo=cargo((-4.2,1.55,0),.78)
         motors=VGroup(*[two_foot_motor(-4.7+i*.62,-1.25,ORANGE,.65,False) for i in range(3)])
         group=VGroup(bigcargo,motors)
-        self.add(tr,ends,group,glint)
+        self.add(tr,ends,group)
         self.at("Back to the meter")
         self.play(Indicate(bigcargo,color=YELLOW),run_time=.7)
         self.at("carries several motors")
@@ -473,7 +456,6 @@ class S13Rule(SpokenScene):
                       T("feet mostly off: a crowd",28,RED).move_to([2.5,-3.25,0]))
         dial=cycle_dial((-3.0,2.95,0),.4,24)
         self.add(top,bottom,divider,kin,thick,heads,labels,dial)
-        self.add(shimmer(top[0],BLUE),shimmer(bottom[0],GREEN))
         self.at("repeating one small cycle")
         self.play(Rotate(dial[2],-2*PI,about_point=dial[0].get_center()),
                   LaggedStart(*[Indicate(m,color=TEXT,scale_factor=1.15) for m in top[1]],lag_ratio=.04),

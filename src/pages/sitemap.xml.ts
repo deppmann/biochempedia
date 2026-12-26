@@ -39,7 +39,7 @@ export async function GET(context: APIContext): Promise<Response> {
   const paths = [
     '/', ...(await navSubjects()).map((s) => s.href), '/courses/', '/about/', '/updates/', '/fun/', '/play/', '/contact/', '/license/',
     '/math-toolkit/', '/privacy/', '/hex/', '/contributors/',
-    '/teachers/', '/teachers/talk-notes/', '/teachers/demo/', '/teachers/how-its-built/',
+    '/parents/', '/teachers/', '/teachers/talk-notes/', '/teachers/demo/', '/teachers/how-its-built/',
     '/teachers/do-it-yourself/', '/teachers/checklist/', '/teachers/sources/', '/teachers/talk/',
     '/teachers/life-science/', '/teachers/biology/',
     '/teach/', '/teach/privacy/',

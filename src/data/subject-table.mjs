@@ -45,7 +45,7 @@ export const SUBJECT_LOOKS = {
     colour: { light: 'var(--ddp-color-accent)', dark: 'var(--ddp-color-accent)' },
     glyph: '<ellipse cx="28" cy="28" rx="20" ry="10.5" transform="rotate(-28 28 28)"/><path d="M21 29c4 3 9 3 13 0"/><path d="M13 18l-3-2M19 12l-1-3M27 9l1-3M36 10l2-3M43 15l3-2M46 25l3-1M44 37l3 1M37 44l2 3M27 47l-1 3M18 43l-2 3M11 35l-3 2" stroke-width="1.4"/><circle cx="35" cy="22" r="2.6" fill="var(--subj-biology)" stroke="none"/>',
     depthNames: ['Life Science', 'Biology', 'AP Biology', 'College'],
-    heroIdeas: ['osmosis', 'photosynthesis', 'inheritance', 'immunity', 'natural-selection', 'cellular-respiration'],
+    heroIdeas: ['photosynthesis', 'osmosis', 'inheritance', 'immunity', 'natural-selection', 'cellular-respiration'],
     leadIdea: 'osmosis',
     sideHops: 'subject',
   },

@@ -1,0 +1,1435 @@
+// ===== geo.ts =====
+// Copied from plates/fly-embryo-cut/geo.json and neural-induction-1/plates/frog-neurula-cut/geo.json (units 1600x900, times 1.2).
+type P = [number, number];
+const pts = (s: string): P[] => s.split(" ").map((q) => q.split(",").map(Number) as P);
+
+export const FLY_BEFORE = {
+  center: [430, 452] as P,
+  lowest: pts("596,691.1 578.8,703.6 560.7,714.7 541.8,724.3 522.4,732.4 502.4,739 482,743.9 461.3,747.2 440.5,748.9 419.5,748.9 398.7,747.2 378,743.9 357.6,739 337.6,732.4 318.2,724.3 299.3,714.7 281.2,703.6 264,691.1"),
+  left: pts("247.6,677.2 232.3,662.1 218,645.8 205,628.4 193.2,610.1 182.8,590.8 173.7,570.8 166.1,550.1 159.9,528.9 155.2,507.2 152.1,485.3 150.6,463.1 150.6,440.9 152.1,418.7"),
+  upper: pts("155.2,396.8 159.9,375.1 166.1,353.9 173.7,333.2 182.8,313.2 193.2,293.9 205,275.6 218,258.2 232.3,241.9 247.6,226.8 264,212.9 281.2,200.4 299.3,189.3 318.2,179.7 337.6,171.6 357.6,165 378,160.1 398.7,156.8 419.5,155.1 440.5,155.1 461.3,156.8 482,160.1 502.4,165 522.4,171.6 541.8,179.7 560.7,189.3 578.8,200.4 596,212.9 612.4,226.8 627.7,241.9 642,258.2 655,275.6 666.8,293.9 677.2,313.2 686.3,333.2 693.9,353.9 700.1,375.1 704.8,396.8"),
+  right: pts("707.9,418.7 709.4,440.9 709.4,463.1 707.9,485.3 704.8,507.2 700.1,528.9 693.9,550.1 686.3,570.8 677.2,590.8 666.8,610.1 655,628.4 642,645.8 627.7,662.1 612.4,677.2"),
+};
+
+export const FLY_AFTER = {
+  center: [1170, 452] as P,
+  left: pts("1156.7,748.8 1130.2,746.1 1104.1,740.7 1078.5,732.8 1053.8,722.3 1030.2,709.3 1007.8,694 986.9,676.5 967.6,657 950.2,635.7 934.8,612.6 921.5,588.1 910.4,562.4 901.7,535.7"),
+  upper: pts("895.4,508.2 891.6,480.2 890.4,452 891.6,423.8 895.4,395.8 901.7,368.3 910.4,341.6 921.5,315.9 934.8,291.4 950.2,268.3 967.6,247 986.9,227.5 1007.8,210 1030.2,194.7 1053.8,181.7 1078.5,171.2 1104.1,163.3 1130.2,157.9 1156.7,155.2 1183.3,155.2 1209.8,157.9 1235.9,163.3 1261.5,171.2 1286.2,181.7 1309.8,194.7 1332.2,210 1353.1,227.5 1372.4,247 1389.8,268.3 1405.2,291.4 1418.5,315.9 1429.6,341.6 1438.3,368.3 1444.6,395.8 1448.4,423.8 1449.6,452 1448.4,480.2 1444.6,508.2"),
+  right: pts("1438.3,535.7 1429.6,562.4 1418.5,588.1 1405.2,612.6 1389.8,635.7 1372.4,657 1353.1,676.5 1332.2,694 1309.8,709.3 1286.2,722.3 1261.5,732.8 1235.9,740.7 1209.8,746.1 1183.3,748.8"),
+  tube: { center: [1170, 608.5] as P, r: 68 },
+};
+
+const need = (ok: boolean, what: string) => { if (!ok) throw new Error("fly ring: " + what); };
+need(FLY_BEFORE.lowest.length === 18, "18 lowest cells");
+need(FLY_BEFORE.left.length === 14 && FLY_BEFORE.right.length === 14, "14 cells in each band");
+need(FLY_BEFORE.upper.length === 38, "38 cells above");
+need(FLY_BEFORE.lowest.length + FLY_BEFORE.left.length + FLY_BEFORE.upper.length + FLY_BEFORE.right.length === 84, "84 cells in the ring");
+need(FLY_AFTER.left.length === 14 && FLY_AFTER.right.length === 14 && FLY_AFTER.upper.length === 38, "after: 14 + 38 + 14");
+
+export const NEURULA = {
+  outline: pts("800,118 809.5,114.7 829.4,108 847.6,102.2 864.8,96.5 882.2,92.4 899.8,92.4 917.7,95.6 934,102 946.6,112.5 957.8,125.7 971,138.1 986.8,149.8 1004,161.7 1026.1,176.8 1052.4,193.8 1078,214 1105.7,242.9 1131.5,276.3 1152.4,312.6 1168.6,352.9 1179.6,395.5 1185.1,441.8 1184.8,491.4 1178,540 1164.3,586.9 1144.3,632.1 1119,673 1087.9,710 1052.4,742.5 1014.5,768.9 973.4,790 930,806 871,817.2 814.6,822.9 796.1,823.7 750.2,819.7 687.2,810.3 640.9,795.9 598.9,776.5 560,752 523.5,721.4 490.7,685.7 463.6,646.4 441.7,602.3 425.8,555.7 416.7,507.9 414.3,458.2 418,410 427.2,366.9 441.7,325.7 460.9,288 485.3,253.6 512.8,223 538.8,200 565.2,182.2 590,166 607.6,153.7 623.9,142.1 638.3,130 649.7,116.8 661.4,105 676.6,97.4 694.2,93.1 712,92 729.4,94.8 746.7,100.3 763.9,105.8 784.4,112.6"),
+  plateOuter: pts("638,130 651.8,114.8 667.6,101.4 682.3,95.3 698.4,92.4 714.8,92.2 732.1,95.7 749.5,101.3 767.2,106.9 787.6,113.7 800,118 809.5,114.7 829.4,108 847.6,102.2 865,96.5 882.3,92.5 898.9,92.2 915.1,94.6 930,100 945.6,112.3 961.8,129.7"),
+  plateInner: pts("955.7,170.1 945.9,172.3 929.5,175.3 915,175.8 900.9,174 886.4,172.2 871,171.5 855.2,171.6 839.2,172.2 819.1,173.9 800,176 787.4,174.6 767.1,172.6 750.1,171.7 734.2,171.5 718.6,171.9 703.9,173.3 689.6,175.4 675.7,175.9 659.3,173.4 644,170"),
+  skinRight: pts("959.7,127.9 981.4,146 1007,163.8 1043.6,187.9 1082.6,218.4 1123.4,264.8 1155.4,319.1 1176.5,381.1 1185.5,449.9 1181,524.1 1161.4,594.7 1128,660 1082.2,715.8 1027.5,760.7 966.3,793 892.6,814.1 830.4,821.6 800,824"),
+};
+
+// ===== parts.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { FONT, clamp, lerp, useScene } from "../../engine/src";
+import { FLY_AFTER, FLY_BEFORE, NEURULA } from "./geo";
+import { SvgImg } from "./svgimg";
+
+export type V = [number, number];
+export const AMBER = "#F2A93B";
+export const GREEN = "#5DB34A";
+export const BLUE = "#4A9BE8";
+export const TERRA = "#C8643C";
+export const INK = "#F6F1E2";
+const DARK = "#3A2410";
+
+export const Svg: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+    {children}
+  </svg>
+);
+
+/** BMP: round amber dot. Dpp: a little darker, with a small notch. */
+export const Dot: React.FC<{ x: number; y: number; dpp?: boolean; scale?: number; op?: number }> = ({ x, y, dpp, scale = 1, op = 1 }) =>
+  op <= 0.01 ? null : (
+    <g transform={`translate(${x} ${y}) scale(${scale})`} opacity={op}>
+      {dpp ? (
+        <path d="M 5 -16.3 L 1 -5 L -5 -16.3 A 17 17 0 1 0 5 -16.3 Z" fill="#E08F22" stroke={DARK} strokeWidth={3.5} strokeLinejoin="round" />
+      ) : (
+        <circle r={17} fill={AMBER} stroke={DARK} strokeWidth={3.5} />
+      )}
+      <circle cx={-5} cy={dpp ? 0 : -5} r={4.5} fill="#FFDFA0" />
+    </g>
+  );
+
+/** Chordin: long green J round a dot. Sog: the same, thicker and shorter. */
+export const Hook: React.FC<{ x: number; y: number; sog?: boolean; scale?: number; op?: number; rot?: number; flip?: boolean }> = ({ x, y, sog, scale = 1, op = 1, rot = 0, flip }) => {
+  if (op <= 0.01) return null;
+  const d = sog ? "M -46 -26 L 0 -26 C 35 -26 35 26 0 26 C -15 26 -24 18 -27 5" : "M -64 -25 L 0 -25 C 34 -25 34 25 0 25 C -15 25 -25 17 -27 3";
+  const w = sog ? 15 : 11;
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${rot}) scale(${flip ? -scale : scale} ${scale})`} opacity={op} fill="none" strokeLinecap="round">
+      <path d={d} stroke="#173D12" strokeWidth={w + 6} />
+      <path d={d} stroke={GREEN} strokeWidth={w} />
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ labels
+export const Label: React.FC<{
+  lines: string[];
+  x: number;
+  y: number;
+  op: number;
+  size?: number;
+  leader?: { from: V; to: V };
+  fixed?: string;
+}> = ({ lines, x, y, op, size = 46, leader, fixed }) =>
+  op <= 0.01 ? null : (
+    <div style={{ position: "absolute", left: 0, top: 0, opacity: op }}>
+      <svg width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0 }}>
+        {leader ? (
+          <g>
+            <line x1={leader.from[0]} y1={leader.from[1]} x2={leader.to[0]} y2={leader.to[1]} stroke="#0C1519" strokeWidth={6} strokeLinecap="round" />
+            <line x1={leader.from[0]} y1={leader.from[1]} x2={leader.to[0]} y2={leader.to[1]} stroke={INK} strokeWidth={2.5} strokeLinecap="round" />
+            <circle cx={leader.to[0]} cy={leader.to[1]} r={6} fill={INK} stroke="#0C1519" strokeWidth={2} />
+          </g>
+        ) : null}
+      </svg>
+      <div
+        data-safe-check="true"
+        data-fixed-number={fixed}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: "translate(-50%, -50%)",
+          whiteSpace: "nowrap",
+          textAlign: "center",
+          fontFamily: FONT.family,
+          fontSize: size,
+          fontWeight: 600,
+          lineHeight: 1.15,
+          color: INK,
+          textShadow: "0 2px 6px rgba(5,12,16,0.95)",
+        }}
+      >
+        {lines.map((l) => (
+          <div key={l}>{l}</div>
+        ))}
+      </div>
+    </div>
+  );
+
+// ------------------------------------------------------------------ fly section
+const NRX = 279.4 * 1.2;
+const NRY = 296.9 * 1.2;
+export const ORX = 373;
+export const ORY = 395;
+const IN = 0.69;
+const DEG = Math.PI / 180;
+
+const theta = (p: V, c: V) => Math.atan2(((p[1] - c[1]) * 1.2) / NRY, ((p[0] - c[0]) * 1.2) / NRX) / DEG;
+const unwrap = (list: number[]) => {
+  const out: number[] = [];
+  list.forEach((a, i) => {
+    let v = a;
+    if (i > 0) while (v < out[i - 1]) v += 360;
+    out.push(v);
+  });
+  return out;
+};
+
+const TH0 = unwrap([...FLY_BEFORE.lowest, ...FLY_BEFORE.left, ...FLY_BEFORE.upper, ...FLY_BEFORE.right].map((p) => theta(p, FLY_BEFORE.center)));
+const TH1 = unwrap([...FLY_AFTER.left, ...FLY_AFTER.upper, ...FLY_AFTER.right].map((p) => theta(p, FLY_AFTER.center)));
+
+const halves = (th: number[]) =>
+  th.map((a, i) => {
+    const prev = i === 0 ? th[th.length - 1] - 360 : th[i - 1];
+    const next = i === th.length - 1 ? th[0] + 360 : th[i + 1];
+    return [(a - prev) / 2, (next - a) / 2] as V;
+  });
+const H0 = halves(TH0);
+const H1 = halves(TH1);
+
+export const LOWEST = 18;
+export const LEFT0 = 18;
+export const UPPER0 = 32;
+export const RIGHT0 = 70;
+export const RING = 84;
+if (TH0.length !== RING || TH1.length !== RING - LOWEST) throw new Error("fly ring: cell count");
+export const isBand = (i: number) => (i >= LEFT0 && i < UPPER0) || i >= RIGHT0;
+export const isUpper = (i: number) => i >= UPPER0 && i < RIGHT0;
+
+const cellGeom = (i: number, close: number) => {
+  if (i < LOWEST) return { th: TH0[i], hl: H0[i][0], hr: H0[i][1] };
+  const j = i - LOWEST;
+  return { th: lerp(TH0[i], TH1[j], close), hl: lerp(H0[i][0], H1[j][0], close), hr: lerp(H0[i][1], H1[j][1], close) };
+};
+
+const ell = (deg: number, f: number): V => [ORX * f * Math.cos(deg * DEG), ORY * f * Math.sin(deg * DEG)];
+const wedge = (a: number, b: number, r0: number, r1: number) => {
+  const pts: V[] = [];
+  for (let k = 0; k <= 3; k++) pts.push(ell(lerp(a, b, k / 3), r1));
+  for (let k = 3; k >= 0; k--) pts.push(ell(lerp(a, b, k / 3), r0));
+  return "M " + pts.map((p) => `${p[0].toFixed(2)} ${p[1].toFixed(2)}`).join(" L ") + " Z";
+};
+
+/** Point of the ring, in section-local px, of cell i (close = how far the flanks have closed). */
+export const cellPoint = (i: number, close: number, f: number): V => ell(cellGeom(i, close).th, f);
+
+// ------------------------------------------------------------------ the furrow
+// The lowest cells are one sheet hung between the lower ends of the two bands (the shoulders):
+// a circular arc that bulges out, flattens, deepens inward as the shoulders approach, and closes to the tube.
+const MID = 0.845;
+const TUBE_LEN = 2 * Math.PI * 52;
+const THETA0 = -78 * DEG;
+const shoulders = (close: number) => {
+  const l = cellGeom(LEFT0, close);
+  const r = cellGeom(RING - 1, close);
+  return { pr: ell(r.th + r.hr, MID), pl: ell(l.th - l.hl, MID) };
+};
+
+const furrow = (sink: number, close: number, lift: number) => {
+  const { pr, pl } = shoulders(close);
+  const d = Math.hypot(pl[0] - pr[0], pl[1] - pr[1]);
+  const phi = d < 0.5 ? Math.PI : Math.atan2(pl[1] - pr[1], pl[0] - pr[0]);
+  let th: number;
+  let len: number;
+  if (close <= 0) {
+    th = THETA0 * (1 - clamp(sink / 0.2));
+    len = Math.abs(th) < 1e-3 ? d : (d * (th / 2)) / Math.sin(th / 2);
+  } else {
+    const s0 = shoulders(0);
+    len = lerp(Math.hypot(s0.pl[0] - s0.pr[0], s0.pl[1] - s0.pr[1]), TUBE_LEN, close);
+    const want = Math.min(1, d / len);
+    let lo = 1e-6;
+    let hi = 2 * Math.PI;
+    for (let k = 0; k < 40; k++) {
+      const m = (lo + hi) / 2;
+      if (Math.sin(m / 2) / (m / 2) > want) lo = m;
+      else hi = m;
+    }
+    th = lo;
+  }
+  const at = (s: number) => {
+    const a0 = phi + th / 2;
+    const a = a0 - th * s;
+    const flat = Math.abs(th) < 1e-3;
+    const x = flat ? pr[0] + len * s * Math.cos(phi) : pr[0] + (len / th) * (Math.sin(a0) - Math.sin(a));
+    const y = flat ? pr[1] + len * s * Math.sin(phi) : pr[1] + (len / th) * (Math.cos(a) - Math.cos(a0));
+    return { p: [x, y - 94 * lift] as V, n: [Math.sin(a), -Math.cos(a)] as V };
+  };
+  return { th, len, at };
+};
+
+const rosePlace = (i: number, sink: number, close: number, lift: number) => {
+  const g0 = cellGeom(i, 0);
+  const c0 = ell(g0.th, MID);
+  const a0 = Math.atan2(c0[1], c0[0]);
+  const w = clamp(sink / 0.15);
+  const fur = furrow(sink, close, lift);
+  const q = fur.at((i + 0.5) / LOWEST);
+  let turn = Math.atan2(q.n[1], q.n[0]) - a0;
+  turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+  const p: V = [lerp(c0[0], q.p[0], w), lerp(c0[1], q.p[1], w)];
+  const beta = a0 + turn * w;
+  const m = lerp(1, lerp(1, 0.56, close * close), w);
+  return { g0, c0, a0, w, p, beta, m, th: fur.th, len: fur.len };
+};
+
+/** Centre of lowest cell i on its way into the tube, in section-local px. */
+export const rosePoint = (i: number, sink: number, close: number, lift: number): V => (sink <= 0 ? ell(TH0[i], MID) : rosePlace(i, sink, close, lift).p);
+
+// Each sinking cell is cut into four radial slices, so that it can narrow on one side and widen on the other.
+const SLICES = [0.67, 0.75, 0.835, 0.915, 0.992];
+
+export interface FlyState {
+  cx: number;
+  cy: number;
+  S: number;
+  rot?: number;
+  sx?: number;
+  amber?: number;
+  green?: number;
+  blue?: number;
+  sink?: number;
+  close?: number;
+  lift?: number;
+  yolk?: number;
+}
+
+export const flyXY = (f: FlyState, local: V): V => {
+  const r = (f.rot ?? 0) * DEG;
+  const x = local[0] * (f.sx ?? 1);
+  return [f.cx + f.S * (x * Math.cos(r) - local[1] * Math.sin(r)), f.cy + f.S * (x * Math.sin(r) + local[1] * Math.cos(r))];
+};
+
+const bandOrder = (i: number) => (i >= RIGHT0 ? i - RIGHT0 : UPPER0 - 1 - i); // 0 = top cell of a band
+const greenOp = (i: number, green: number) => clamp(green * 14 - bandOrder(i));
+
+const multiply: React.CSSProperties = { mixBlendMode: "multiply" };
+
+export const FlySection: React.FC<FlyState & { id: string }> = (f) => {
+  const { mediaSrc } = useScene();
+  const { id, cx, cy, S, rot = 0, sx = 1, amber = 0, green = 0, blue = 0, sink = 0, close = 0, lift = 0, yolk = 1 } = f;
+  const src = mediaSrc("fly_cut.jpg")!;
+  const moving = sink > 0 || close > 0;
+  const done = sink >= 1 && close >= 1 && lift >= 1;
+  const before = { href: src, x: -516, y: -542.4, width: 1920, height: 1080 };
+  const piece = (i: number) => {
+    const g0 = cellGeom(i, 0);
+    const g = cellGeom(i, close);
+    const k = (g.hl + g.hr) / (g0.hl + g0.hr);
+    return (
+      <g key={i} transform={`scale(${NRX} ${NRY}) rotate(${g.th}) scale(1 ${k}) rotate(${-g0.th}) scale(${1 / NRX} ${1 / NRY})`}>
+        <g clipPath={`url(#${id}-c${i})`}>
+          <SvgImg {...before} />
+        </g>
+      </g>
+    );
+  };
+  const rose = (i: number) => {
+    const r = rosePlace(i, sink, close, lift);
+    const rad = Math.hypot(r.c0[0], r.c0[1]);
+    const e: V = [Math.cos(r.a0), Math.sin(r.a0)];
+    const n: V = [Math.cos(r.beta), Math.sin(r.beta)];
+    const w0 = (r.g0.hl + r.g0.hr) * DEG * rad;
+    return SLICES.slice(1).map((r1, k) => {
+      const off = (((SLICES[k] + r1) / 2 - MID) * rad) / MID;
+      const offNow = off * r.m;
+      const width = Math.max(3, (r.len / LOWEST) * (1 - (offNow * r.th) / r.len)) / (w0 * (1 + off / rad));
+      return (
+        <g
+          key={`${i}-${k}`}
+          transform={`translate(${r.p[0] + n[0] * offNow} ${r.p[1] + n[1] * offNow}) rotate(${r.beta / DEG}) scale(${r.m} ${lerp(1, width, r.w)}) rotate(${-r.a0 / DEG}) translate(${-(r.c0[0] + e[0] * off)} ${-(r.c0[1] + e[1] * off)})`}
+        >
+          <g clipPath={`url(#${id}-c${i}-${k})`}>
+            <SvgImg {...before} />
+          </g>
+        </g>
+      );
+    });
+  };
+
+  // the open furrow is outside the embryo: no yolk is painted in it
+  let lumen = "";
+  let inside = "";
+  if (moving && !done) {
+    const fur = furrow(sink, close, lift);
+    const half = lerp(58, 33, close * close);
+    const pts: V[] = Array.from({ length: 33 }, (_, j) => {
+      const q = fur.at(j / 32);
+      return [q.p[0] + q.n[0] * half, q.p[1] + q.n[1] * half];
+    });
+    inside = "M " + pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" L ") + " Z";
+    pts.push([pts[32][0], 480], [pts[0][0], 480]);
+    lumen = "M -600 -600 H 600 V 600 H -600 Z M " + pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" L ") + " Z";
+  }
+
+  const tints: React.ReactNode[] = [];
+  for (let i = LOWEST; i < RING; i++) {
+    const g = cellGeom(i, close);
+    const a = g.th - g.hl;
+    const b = g.th + g.hr;
+    let col: string | null = null;
+    let op = 0;
+    if (isUpper(i)) {
+      const d = Math.abs(i - (UPPER0 + 18.5)) / 18.5;
+      op = clamp((amber * 1.15 - d) / 0.15);
+      col = "#FFB445";
+    } else {
+      op = greenOp(i, green);
+      col = "#72C255";
+    }
+    const bl = isBand(i) ? clamp((blue * 1.6 - (bandOrder(i) < 14 ? (13 - bandOrder(i)) / 13 : 0) * 0.6)) : 0;
+    if (op <= 0 && bl <= 0) continue;
+    // multiplied over the paint, so every painted cell, edge and nucleus stays
+    if (op > 0 && bl < 1) tints.push(<path key={i} d={wedge(a, b, lerp(IN, 1, bl), 1.004)} fill={col} opacity={op} style={multiply} />);
+    if (bl > 0) tints.push(<path key={`b${i}`} d={wedge(a, b, IN, lerp(IN, 1.004, bl))} fill="#5C9DFF" style={multiply} />);
+  }
+
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rot}) scale(${S * sx} ${S})`}>
+      <defs>
+        <clipPath id={`${id}-all`}>
+          <ellipse rx={ORX * 1.015} ry={ORY * 1.015} />
+        </clipPath>
+        <clipPath id={`${id}-yolk`}>
+          <ellipse rx={ORX * 0.7} ry={ORY * 0.7} />
+        </clipPath>
+        <clipPath id={`${id}-core`}>
+          <ellipse rx={ORX * 0.672} ry={ORY * 0.672} />
+        </clipPath>
+        <clipPath id={`${id}-ring`}>
+          <path clipRule="evenodd" d={`M ${-ORX * 1.02} 0 a ${ORX * 1.02} ${ORY * 1.02} 0 1 0 ${ORX * 2.04} 0 a ${ORX * 1.02} ${ORY * 1.02} 0 1 0 ${-ORX * 2.04} 0 Z M ${-ORX * IN} 0 a ${ORX * IN} ${ORY * IN} 0 1 0 ${ORX * 2 * IN} 0 a ${ORX * IN} ${ORY * IN} 0 1 0 ${-ORX * 2 * IN} 0 Z`} />
+        </clipPath>
+        <clipPath id={`${id}-tube`}>
+          <circle cx={0} cy={187.8} r={92} />
+        </clipPath>
+        {moving && !done
+          ? Array.from({ length: RING }, (_, i) => {
+              const g = cellGeom(i, 0);
+              if (i >= LOWEST) {
+                return (
+                  <clipPath id={`${id}-c${i}`} key={i}>
+                    <path d={wedge(g.th - g.hl - 0.3, g.th + g.hr + 0.3, IN - 0.02, 1.006)} />
+                  </clipPath>
+                );
+              }
+              return SLICES.slice(1).map((r1, k) => (
+                <clipPath id={`${id}-c${i}-${k}`} key={`${i}-${k}`}>
+                  <path d={wedge(g.th - g.hl - 0.3, g.th + g.hr + 0.3, SLICES[k] - 0.004, r1 + 0.002)} />
+                </clipPath>
+              ));
+            })
+          : null}
+        {lumen ? (
+          <clipPath id={`${id}-open`}>
+            <path d={lumen} clipRule="evenodd" />
+          </clipPath>
+        ) : null}
+      </defs>
+      {!moving ? (
+        <>
+          <g clipPath={`url(#${id}-yolk)`} opacity={yolk}>
+            <SvgImg {...before} />
+          </g>
+          <g clipPath={`url(#${id}-ring)`}>
+            <SvgImg {...before} />
+          </g>
+        </>
+      ) : done ? (
+        <>
+          <g clipPath={`url(#${id}-yolk)`} opacity={yolk}>
+            <SvgImg href={src} x={-1404} y={-542.4} width={1920} height={1080} />
+          </g>
+          <g clipPath={`url(#${id}-ring)`}>
+            <SvgImg href={src} x={-1404} y={-542.4} width={1920} height={1080} />
+          </g>
+          <g clipPath={`url(#${id}-tube)`} opacity={lerp(0.3, 1, yolk)}>
+            <SvgImg href={src} x={-1404} y={-542.4} width={1920} height={1080} />
+          </g>
+        </>
+      ) : (
+        <>
+          <g clipPath={`url(#${id}-core)`}>
+            <g clipPath={`url(#${id}-open)`}>
+              <SvgImg {...before} />
+            </g>
+          </g>
+          {Array.from({ length: RING - LOWEST }, (_, k) => piece(k + LOWEST))}
+          {/* the bands' color goes on before the folding sheet, so it never lies on the rose cells */}
+          {tints}
+          {/* once the sheet has closed to a tube, its hollow is dark, not a window onto the bands */}
+          <path d={inside} fill="#1B2E35" opacity={clamp((close - 0.9) / 0.1)} />
+          {Array.from({ length: LOWEST }, (_, k) => rose(k))}
+        </>
+      )}
+      {moving && !done ? null : <g>{tints}</g>}
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ frog neurula
+export const nLocal = (gx: number, gy: number): V => [gx * 1.2 - 960, gy * 1.2 - 549.6];
+export const frogXY = (n: { cx: number; cy: number; s: number }, l: V): V => [n.cx + n.s * l[0], n.cy + n.s * l[1]];
+
+const path = (list: V[], close = true) =>
+  "M " + list.map((p) => nLocal(p[0], p[1]).map((v) => v.toFixed(1)).join(" ")).join(" L ") + (close ? " Z" : "");
+const OUT_D = path(NEURULA.outline);
+const PLATE_D = path([...NEURULA.plateOuter, ...NEURULA.plateInner]);
+const skinPull = (p: V): V => [800 + (p[0] - 800) * 0.985, 458 + (p[1] - 458) * 0.985];
+const soft = (list: V[]) => {
+  const q = list.map((p) => nLocal(p[0], p[1]));
+  let d = `M ${q[0][0].toFixed(1)} ${q[0][1].toFixed(1)}`;
+  for (let i = 1; i < q.length - 1; i++) d += ` Q ${q[i][0].toFixed(1)} ${q[i][1].toFixed(1)} ${((q[i][0] + q[i + 1][0]) / 2).toFixed(1)} ${((q[i][1] + q[i + 1][1]) / 2).toFixed(1)}`;
+  return d + ` L ${q[q.length - 1][0].toFixed(1)} ${q[q.length - 1][1].toFixed(1)}`;
+};
+const SKIN_R = soft([...NEURULA.skinRight].reverse().map(skinPull));
+const SKIN_L = soft([...NEURULA.skinRight].reverse().map((p) => skinPull([1600 - p[0], p[1]])));
+
+export const Neurula: React.FC<{
+  id: string;
+  cx: number;
+  cy: number;
+  s: number;
+  sx?: number;
+  blue?: number;
+  skin?: number;
+  plateEdge?: number;
+  gutEdge?: number;
+}> = ({ id, cx, cy, s, sx = 1, blue = 0, skin = 0, plateEdge = 0, gutEdge = 0 }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${s * sx} ${s})`}>
+      <defs>
+        <clipPath id={`${id}-o`}>
+          <path d={OUT_D} transform="scale(1.008)" />
+        </clipPath>
+        <clipPath id={`${id}-p`}>
+          <rect x={-240 * blue} y={-500} width={480 * blue} height={200} />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${id}-o)`}>
+        <SvgImg href={mediaSrc("neurula.jpg")!} x={-960} y={-549.6} width={1920} height={1080} />
+      </g>
+      {skin > 0
+        ? [SKIN_L, SKIN_R].map((d, i) => (
+            <path key={i} d={d} fill="none" stroke="#F2885C" strokeWidth={19} strokeLinecap="butt" pathLength={1} strokeDasharray="1 2" strokeDashoffset={1 - skin} style={multiply} />
+          ))
+        : null}
+      {blue > 0 ? <path d={PLATE_D} fill="#1F7FF5" clipPath={`url(#${id}-p)`} style={{ mixBlendMode: "color" }} /> : null}
+      {plateEdge > 0 ? (
+        <path d={PLATE_D} fill="none" stroke="#9FD0FF" strokeWidth={9} strokeLinejoin="round" pathLength={1} strokeDasharray="1 2" strokeDashoffset={1 - plateEdge} />
+      ) : null}
+      {gutEdge > 0 ? (
+        <ellipse cx={0} cy={-77} rx={362} ry={140} fill="none" stroke="#F2D24E" strokeWidth={14} pathLength={1} strokeDasharray="1 2" strokeDashoffset={1 - gutEdge} />
+      ) : null}
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ animals (cutouts)
+export const NAT = { person: [176, 364], frog: [456, 364], fly: [480, 296] } as const;
+export type Animal = keyof typeof NAT;
+
+/** Point of a cutout (in its own pixels) on screen, for a cutout centred at (cx,cy) at scale k. */
+export const spriteXY = (a: Animal, cx: number, cy: number, k: number, p: V): V => [cx + (p[0] - NAT[a][0] / 2) * k, cy + (p[1] - NAT[a][1] / 2) * k];
+
+const LINES: Record<Animal, string> = {
+  person: "M 108 62 C 114 74 123 84 124 100 C 124 116 117 130 117 146 C 117 162 120 174 119 188",
+  frog: "M 152 60 C 185 67 220 80 255 97 C 290 116 318 132 345 152 C 362 164 378 178 392 194",
+  // inside the body: head, lower third of the thorax above the leg bases, lower part of the abdomen
+  fly: "M 100 103 C 112 110 128 122 152 126 C 185 131 215 128 245 138 C 268 146 284 166 308 177 C 328 186 345 192 364 193",
+};
+
+export const Sprite: React.FC<{ a: Animal; cx: number; cy: number; k: number; line?: number; op?: number; shadow?: boolean }> = ({ a, cx, cy, k, line = 0, op = 1, shadow }) => {
+  const { mediaSrc } = useScene();
+  const [w, h] = NAT[a];
+  if (op <= 0.01) return null;
+  return (
+    <>
+    {shadow ? (
+      <div data-background="true" style={{ position: "absolute", left: cx - w * k * 0.38, top: cy + (h * k) / 2 - 24, width: w * k * 0.76, height: 46, opacity: op, borderRadius: "50%", background: "radial-gradient(closest-side, rgba(2,8,12,0.75), rgba(2,8,12,0.4) 60%, rgba(2,8,12,0))" }} />
+    ) : null}
+    <div data-background="true" style={{ position: "absolute", left: cx - (w * k) / 2, top: cy - (h * k) / 2, width: w * k, height: h * k, opacity: op }}>
+      <Img src={mediaSrc(`${a}.png`)!} style={{ width: w * k, height: h * k, display: "block" }} />
+      {line > 0 ? (
+        <svg width={w * k} height={h * k} viewBox={`0 0 ${w} ${h}`} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+          {[
+            ["#0E2A4A", 19],
+            [BLUE, 13],
+          ].map(([c, sw]) => (
+            <path key={c} d={LINES[a]} fill="none" stroke={c as string} strokeWidth={(sw as number) / k} strokeLinecap="round" pathLength={1} strokeDasharray="1 2" strokeDashoffset={1 - line} />
+          ))}
+          {a === "fly" ? <ellipse cx={100} cy={103} rx={(14 * line) / k + 3 * line} ry={(14 * line) / k + 3 * line} fill={BLUE} stroke="#0E2A4A" strokeWidth={3 / k} /> : null}
+        </svg>
+      ) : null}
+    </div>
+    </>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  FONT,
+  clamp,
+  easeInOutCubic,
+  fadeIn,
+  fadeOut,
+  findPhraseTiming,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  AMBER,
+  BLUE,
+  Dot,
+  FlySection,
+  Hook,
+  INK,
+  Label,
+  Neurula,
+  ORX,
+  ORY,
+  Sprite,
+  Svg,
+  cellPoint,
+  flyXY,
+  frogXY,
+  nLocal,
+  rosePoint,
+  spriteXY,
+  type FlyState,
+  type V,
+} from "./parts";
+
+const DEG = Math.PI / 180;
+const ell = (deg: number, f: number): V => [ORX * f * Math.cos(deg * DEG), ORY * f * Math.sin(deg * DEG)];
+const ease = (g: number, a: number, b: number) => easeInOutCubic(progress(g, a, b - a));
+const mix = (p: V, q: V, t: number): V => [lerp(p[0], q[0], t), lerp(p[1], q[1], t)];
+const bez = (p0: V, p1: V, p2: V, p3: V, t: number): V => {
+  const u = 1 - t;
+  return [0, 1].map((i) => u * u * u * p0[i] + 3 * u * u * t * p1[i] + 3 * u * t * t * p2[i] + t * t * t * p3[i]) as V;
+};
+const win = (g: number, a: number, b = 1e9) => fadeIn(g, a, 10) * fadeOut(g, b, 10);
+
+// ------------------------------------------------------------------ frog neurula contents (geo px)
+const BELLY: V[] = (
+  [
+    [800, 824, 34], [730, 818, 34], [870, 818, 34], [662, 801, 34], [938, 801, 34], [760, 822, 74], [840, 822, 74], [599, 776, 34], [1001, 776, 34],
+    [680, 806, 74], [920, 806, 74], [540, 738, 34], [1060, 738, 34], [491, 686, 34], [1109, 686, 34], [452, 625, 34], [1148, 625, 34],
+    [426, 556, 34], [1174, 556, 34], [414, 480, 34], [1186, 480, 34],
+  ] as [number, number, number][]
+).map(([x, y, off]) => {
+  const l = nLocal(x, y);
+  const c = nLocal(800, 458);
+  const d = Math.hypot(l[0] - c[0], l[1] - c[1]);
+  return [l[0] + ((l[0] - c[0]) / d) * off, l[1] + ((l[1] - c[1]) / d) * off] as V;
+});
+// five Chordin hooks in the tissue under the plate, round the notochord; none in the gut
+const FHOOKS: V[] = ([[730, 187], [800, 185], [870, 187], [760, 257], [840, 257]] as V[]).map(([x, y]) => nLocal(x, y));
+// each caught dot comes from outside the right or left flank, along the outer layer, and in beside the plate
+const WAY_IN: V[] = [[1235, 345], [1150, 222], [1065, 145], [1000, 122], [968, 182], [920, 188]];
+const mirror = ([x, y]: V): V => [1600 - x, y];
+const ROUTES: V[][] = (
+  [
+    [...WAY_IN.map(mirror), [730, 187]],
+    [...WAY_IN, [870, 187], [800, 185]],
+    [...WAY_IN, [870, 187]],
+    [...WAY_IN.map(mirror), [725, 188], [759, 202], [760, 257]],
+    [...WAY_IN, [875, 188], [841, 202], [840, 257]],
+  ] as V[][]
+).map((r) => r.map(([x, y]) => nLocal(x, y)));
+const along = (pts: V[], t: number): V => {
+  const len = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]));
+  let left = t * len.reduce((s, l) => s + l, 0);
+  for (let i = 0; i < len.length; i++) {
+    if (left <= len[i] || i === len.length - 1) {
+      const u = clamp(left / len[i]);
+      return [lerp(pts[i][0], pts[i + 1][0], u), lerp(pts[i][1], pts[i + 1][1], u)];
+    }
+    left -= len[i];
+  }
+  return pts[0];
+};
+const HOOKK = 0.5; // hook size per unit of section size
+const hookAt = (n: { cx: number; cy: number; s: number }, l: V): V => {
+  const p = frogXY(n, l);
+  return [p[0] + 19 * HOOKK * n.s, p[1]];
+};
+
+interface FrogState {
+  cx: number;
+  cy: number;
+  s: number;
+  sx?: number;
+  dots: number[];
+  skin: number;
+  hooks: number;
+  caught: number[];
+  blue: number;
+  plateEdge?: number;
+  gutEdge?: number;
+  snap?: number;
+}
+
+const FULL_DOTS = BELLY.map(() => 1);
+const fullFrog = (cx: number, cy: number, s: number, caught = [1, 1, 1, 1, 1]): FrogState => ({ cx, cy, s, dots: FULL_DOTS, skin: 1, hooks: 1, caught, blue: 1 });
+
+const Frog: React.FC<FrogState & { id: string }> = (f) => {
+  const glyph = Math.min(1, Math.max(0.5, f.s / 0.9));
+  // the three hooks that have caught a dot grip it: one quick swell
+  const grip = (i: number) => (i < 3 ? 1 + 0.8 * Math.sin(Math.PI * (f.snap ?? 0)) : 1);
+  return (
+    <g>
+      <Neurula id={f.id} cx={f.cx} cy={f.cy} s={f.s} sx={f.sx} blue={f.blue} skin={f.skin} plateEdge={f.plateEdge} gutEdge={f.gutEdge} />
+      {BELLY.map((l, i) => {
+        const a = f.dots[i] ?? 0;
+        const far = 1 + 0.6 * (1 - easeInOutCubic(a));
+        const p = frogXY(f, [l[0] * far, l[1] * far]);
+        return <Dot key={i} x={p[0]} y={p[1]} scale={glyph} op={clamp(a * 3)} />;
+      })}
+      {FHOOKS.map((l, i) => {
+        const p = hookAt(f, l);
+        // each arrives large, so that it is seen, and settles into its small place
+        const up = clamp(f.hooks * 1.6 - i * 0.15);
+        return <Hook key={i} x={p[0]} y={p[1]} scale={HOOKK * f.s * lerp(2.6, 1, up) * grip(i)} op={clamp(up * 4)} />;
+      })}
+      {ROUTES.map((r, i) => {
+        const t = f.caught[i] ?? 0;
+        const q = frogXY(f, along(r, t));
+        // a dot is larger on its way in than once the small hook holds it
+        return <Dot key={i} x={q[0] + 19 * HOOKK * f.s * t} y={q[1]} scale={f.s * lerp(1.05, HOOKK, clamp(t * 3 - 2)) * grip(i)} op={clamp(t * 8)} />;
+      })}
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ fly section contents
+const TOPDOTS = [230, 240, 250, 260, 270, 280, 290, 300, 310];
+// Sog hooks just outside the upper edge of the two bands; Dpp drifts down to them from the back, outside the ring
+const FLYHOOKS = [
+  { cell: 31, from: 240, right: false },
+  { cell: 28, from: 250, right: false },
+  { cell: 70, from: 300, right: true },
+  { cell: 73, from: 290, right: true },
+];
+const HOOK_R = 1.15;
+
+interface Fly extends FlyState {
+  topDots: number[];
+  hooks: number;
+  caught: number[];
+}
+
+const Ring: React.FC<Fly & { id: string }> = (f) => {
+  const glyph = Math.min(1, Math.max(0.55, f.S / 1.0)) * ((f.sx ?? 1) > 0.9 ? 1 : (f.sx ?? 1));
+  return (
+    <g>
+      <FlySection {...f} />
+      {TOPDOTS.map((d, i) => {
+        const a = f.topDots[i] ?? 0;
+        const p = flyXY(f, ell(d, 1.12 + 0.1 * (1 - a)));
+        return <Dot key={d} x={p[0]} y={p[1]} dpp scale={glyph} op={a} />;
+      })}
+      {FLYHOOKS.map((hk, i) => {
+        const hp = cellPoint(hk.cell, f.close ?? 0, 1);
+        let to = Math.atan2(hp[1] / ORY, hp[0] / ORX) / DEG;
+        if (to < 90) to += 360;
+        if (hk.right && to > 270) to -= 360;
+        if (hk.right) to += 360;
+        const p = flyXY(f, ell(to, HOOK_R));
+        const t = f.caught[i];
+        const q = flyXY(f, ell(lerp(hk.from, to, t), lerp(1.12, HOOK_R, t) + 0.12 * Math.sin(Math.PI * t)));
+        return (
+          <g key={hk.cell}>
+            <Hook x={p[0]} y={p[1]} sog scale={glyph * 0.95} rot={f.rot} flip={hk.right} op={clamp(f.hooks * 4 - i)} />
+            <Dot x={q[0]} y={q[1]} dpp scale={glyph} op={clamp(t * 8)} />
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+const NINE = TOPDOTS.map(() => 1);
+const fullFly = (cx: number, cy: number, S: number, extra: Partial<Fly> = {}): Fly => ({
+  cx, cy, S, amber: 1, green: 1, blue: 0, sink: 0, close: 0, topDots: NINE, hooks: 0, caught: [0, 0, 0, 0], ...extra,
+});
+
+/** A wedge outline that draws itself round a part of the ring. */
+const Outline: React.FC<{ f: FlyState; a: number; b: number; t: number; color: string; r0?: number; r1?: number; op?: number; w?: number }> = ({ f, a, b, t, color, r0 = 0.69, r1 = 1.025, op = 1, w = 8 }) => {
+  if (t <= 0 || op <= 0.01) return null;
+  const pts: V[] = [];
+  for (let k = 0; k <= 30; k++) pts.push(flyXY(f, ell(lerp(a, b, k / 30), r1)));
+  for (let k = 30; k >= 0; k--) pts.push(flyXY(f, ell(lerp(a, b, k / 30), r0)));
+  const d = "M " + pts.map((p) => p.map((v) => v.toFixed(1)).join(" ")).join(" L ") + " Z";
+  return <path d={d} fill="none" stroke={color} strokeWidth={w} strokeLinejoin="round" pathLength={1} strokeDasharray="1 2" strokeDashoffset={1 - t} opacity={op} />;
+};
+
+// ------------------------------------------------------------------ young embryos, before the cut
+const Young: React.FC<{ kind: "frog" | "fly"; cx: number; cy: number; part?: "all" | "left" | "right"; sx?: number; op?: number }> = ({ kind, cx, cy, part = "all", sx = 1, op = 1 }) => {
+  const rx = kind === "frog" ? 285 : 400;
+  const ry = kind === "frog" ? 235 : 165;
+  const id = `young-${kind}-${part}`;
+  if (op <= 0.01) return null;
+  return (
+    <g transform={`translate(${cx} ${cy}) scale(${sx} 1)`} opacity={op}>
+      <defs>
+        <linearGradient id={`${id}-g`} x1="0" y1="0" x2="0" y2="1">
+          {(kind === "frog" ? ["#6E4326", "#94643D", "#DCBF8C", "#F1E2B8"] : ["#FBF5E0", "#F3E8C6", "#E8D7A8", "#D6C08E"]).map((c, i) => (
+            <stop key={c} offset={[0, 0.42, 0.62, 1][i]} stopColor={c} />
+          ))}
+        </linearGradient>
+        <radialGradient id={`${id}-l`} cx="0.33" cy="0.26" r="0.75">
+          <stop offset="0" stopColor="#FFF6E0" stopOpacity="0.55" />
+          <stop offset="0.45" stopColor="#FFF6E0" stopOpacity="0" />
+          <stop offset="1" stopColor="#1A0E04" stopOpacity="0.45" />
+        </radialGradient>
+        <clipPath id={`${id}-c`}>
+          <rect x={part === "right" ? 0 : -rx - 10} y={-ry - 10} width={part === "all" ? 2 * rx + 20 : rx + 10} height={2 * ry + 20} />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${id}-c)`}>
+        <ellipse rx={rx} ry={ry} fill={`url(#${id}-g)`} />
+        {Array.from({ length: 70 }, (_, i) => {
+          const a = i * 2.39996;
+          const r = Math.sqrt((i + 0.5) / 70) * 0.9;
+          return <circle key={i} cx={rx * r * Math.cos(a)} cy={ry * r * Math.sin(a)} r={5 + (i % 3) * 2} fill={kind === "frog" ? "#3F2514" : "#B89C66"} opacity={0.2} />;
+        })}
+        <ellipse rx={rx} ry={ry} fill={`url(#${id}-l)`} />
+        <ellipse rx={rx - 2} ry={ry - 2} fill="none" stroke={kind === "frog" ? "#4A2C17" : "#8F7747"} strokeWidth={5} />
+      </g>
+      {part !== "all" ? <line x1={0} y1={-ry} x2={0} y2={ry} stroke="#FFF4D4" strokeWidth={7} strokeLinecap="round" /> : null}
+    </g>
+  );
+};
+
+/** The knife of light, the far half slides off, the cut face turns to us. t0 = start of the sweep. */
+const Cut: React.FC<{ g: number; t0: number; kind: "frog" | "fly"; face: (sx: number) => React.ReactNode }> = ({ g, t0, kind, face }) => {
+  const ry = kind === "frog" ? 235 : 165;
+  const rx = kind === "frog" ? 285 : 400;
+  const sweep = progress(g, t0, 24);
+  const off = ease(g, t0 + 24, t0 + 44);
+  const narrow = ease(g, t0 + 40, t0 + 54);
+  const widen = ease(g, t0 + 54, t0 + 70);
+  return (
+    <g>
+      {sweep < 1 ? <Young kind={kind} cx={960} cy={545} /> : null}
+      {sweep >= 1 && narrow < 1 ? (
+        <>
+          <Young kind={kind} cx={960 + off * 380} cy={545} part="right" op={1 - off} />
+          <Young kind={kind} cx={960 + narrow * (rx / 2)} cy={545} part="left" sx={1 - 0.95 * narrow} />
+        </>
+      ) : null}
+      {narrow >= 1 ? face(lerp(0.05, 1, widen)) : null}
+      {sweep > 0 && off < 1 ? (
+        <g opacity={1 - off}>
+          {[[22, 0.16], [11, 0.4], [4, 1]].map(([w, o]) => (
+            <line key={w} x1={960} y1={545 - ry - 60} x2={960} y2={545 - ry - 60 + (2 * ry + 120) * sweep} stroke="#FFF9E6" strokeWidth={w} strokeOpacity={o} strokeLinecap="round" />
+          ))}
+        </g>
+      ) : null}
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ the common ancestor
+// the family tree of s11, which s12 starts from
+const AX = 330;
+const AY = 580;
+const AK = 1.5;
+const TRUNK = 492;
+const ROOT = 700;
+const END = 1180;
+const BR = 260;
+const SK = 0.67;
+const branch = (dir: number): [V, V, V, V] => [[ROOT, AY], [ROOT + 150, AY], [ROOT + 250, AY + dir * BR], [END, AY + dir * BR]];
+const FROG_AT: V = [1470, 320];
+const PERSON_AT: V = [1775, 330];
+const FLY_AT: V = [1480, 840];
+
+const Ancestor: React.FC<{ x: number; y: number; k: number; g: number; amber: number; green: number; cord?: number; roll?: number; op?: number }> = ({ x, y, k, g, amber, green, cord = 0, roll = 1, op = 1 }) => {
+  if (op <= 0.01) return null;
+  const w = 1 + 0.025 * Math.sin(g / 11);
+  const rx = 108 * w;
+  const ry = 176 / w;
+  return (
+    <g transform={`translate(${x} ${y}) scale(${k * (Math.abs(roll) < 0.05 ? 0.05 : roll)} ${k})`} opacity={op}>
+      <defs>
+        <radialGradient id="anc" cx="0.38" cy="0.3" r="0.8">
+          <stop offset="0" stopColor="#F6E3C8" />
+          <stop offset="1" stopColor="#B08466" />
+        </radialGradient>
+      </defs>
+      <ellipse rx={rx} ry={ry} fill="url(#anc)" stroke="#5E3F2C" strokeWidth={5} />
+      {Array.from({ length: 6 }, (_, i) => (
+        <path key={i} d={`M ${-rx * 0.45} ${-105 + i * 42} q ${rx * 0.45} 16 ${rx * 0.9} 0`} fill="none" stroke="#8A624A" strokeWidth={3} opacity={0.45} />
+      ))}
+      {cord > 0 ? (
+        <g>
+          <defs>
+            <clipPath id="cordclip">
+              <rect x={-20} y={-130} width={40} height={260 * cord} />
+            </clipPath>
+          </defs>
+          <line x1={0} y1={-125} x2={0} y2={125} stroke={BLUE} strokeWidth={16} strokeDasharray="24 20" strokeLinecap="round" clipPath="url(#cordclip)" />
+        </g>
+      ) : null}
+      {[-100, -50, 0, 50, 100].map((dy, i) => {
+        const a = clamp(amber * 5 - i);
+        return <Dot key={dy} x={-rx * Math.sqrt(1 - (dy / ry) ** 2) - 6 - (1 - a) * 200} y={dy} scale={1.2} op={clamp(a * 3)} />;
+      })}
+      {[-84, -28, 28, 84].map((dy, i) => {
+        const a = clamp(green * 4 - i);
+        return <Hook key={dy} x={rx * Math.sqrt(1 - (dy / ry) ** 2) - 12 + (1 - a) * 200} y={dy} scale={0.85} op={clamp(a * 3)} />;
+      })}
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ lobster
+const LOB_HEART = "M 930 448 C 930 420 970 405 1040 405 C 1105 405 1136 425 1136 450 C 1136 478 1100 494 1045 494 C 1000 494 975 470 930 462 Z";
+const LOB_GUT = "M 735 553 C 775 568 805 560 835 538 C 870 500 900 488 950 490 C 1000 492 1010 520 1065 519 C 1140 516 1190 478 1300 476 C 1420 478 1530 505 1640 576";
+const LOB_CORD = "M 830 574 C 880 606 950 608 1030 598 C 1110 585 1140 545 1185 536 C 1250 522 1340 522 1420 534 C 1500 546 1560 566 1606 576";
+
+const Lobster: React.FC<{ cx: number; cy: number; s: number; sy: number; op: number; heart: number; gut: number; cord: number }> = ({ cx, cy, s, sy, op, heart, gut, cord }) => {
+  const { mediaSrc } = useScene();
+  const mask = "linear-gradient(to right, transparent 0px, #000 90px, #000 1825px, transparent 1920px)";
+  const maskY = "linear-gradient(to bottom, transparent 0px, #000 200px, #000 970px, transparent 1080px)";
+  const draw = (d: string, t: number, c: string, w: number) =>
+    t > 0 ? <path d={d} fill="none" stroke={c} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray="1 2" strokeDashoffset={1 - t} /> : null;
+  return (
+    <div data-background="true" style={{ position: "absolute", left: cx - 960, top: cy - 540, width: 1920, height: 1080, opacity: op, transform: `scale(${s}, ${s * (Math.abs(sy) < 0.02 ? 0.02 : sy)})` }}>
+      <div style={{ position: "absolute", inset: 0, WebkitMaskImage: mask, maskImage: mask }}>
+        <Img src={mediaSrc("lobster.jpg")!} style={{ width: 1920, height: 1080, display: "block", WebkitMaskImage: maskY, maskImage: maskY }} />
+      </div>
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+        {draw(LOB_HEART, heart, "#FFD0DA", 9)}
+        {draw(LOB_GUT, gut, "#FFF0A0", 12)}
+        {draw(LOB_CORD, cord, BLUE, 20)}
+        {cord > 0
+          ? [[890, 603], [955, 605], [1030, 598], [1110, 570], [1190, 535], [1278, 523], [1365, 526], [1445, 538], [1525, 555]].map(([x, y], i) => (
+              <circle key={x} cx={x} cy={y} r={17} fill={BLUE} stroke="#0E2A4A" strokeWidth={3} opacity={clamp(cord * 9 - i)} />
+            ))
+          : null}
+      </svg>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ the whole film, driven by the global frame
+const World: React.FC = () => {
+  const { timeline, globalFrame: g, scene } = useScene();
+  const start = (id: string) => timeline.scenes.find((s) => s.id === id)!.startFrame;
+  const cue = (id: string, phrase: string) => {
+    const s = timeline.scenes.find((x) => x.id === id)!;
+    const m = findPhraseTiming(s.words, phrase);
+    if (!m) throw new Error(`cue "${phrase}" not in ${id}`);
+    return s.startFrame + Math.round(m.startSec * 30);
+  };
+  const id = scene.id;
+  const a = start("s02");
+  const b = start("s03");
+  const c = start("s04");
+  const d = start("s05");
+  const e = start("s07");
+  const f = start("s08");
+  const h = start("s09");
+  const i = start("s09b");
+  const j = start("s10");
+  const k = start("s11");
+  const m = start("s12");
+
+  const art: React.ReactNode[] = [];
+  const sprites: React.ReactNode[] = [];
+  const labels: React.ReactNode[] = [];
+  const top: React.ReactNode[] = [];
+  const L = (key: string, text: string | string[], x: number, y: number, op: number, leader?: { from: V; to: V }, fixed?: string, size?: number) => {
+    labels.push(<Label key={key} lines={Array.isArray(text) ? text : [text]} x={x} y={y} op={op} leader={leader} fixed={fixed} size={size} />);
+  };
+
+  if (id === "s01") {
+    const fFrog = cue("s01", "and so does");
+    const fFly = cue("s01", "A fruit fly");
+    const fAll = cue("s01", "On which");
+    const gather = ease(g, fAll - 6, fAll + 24);
+    // person
+    const px = lerp(1060, 880, g / fFrog) - ease(g, fFrog, fFrog + 26) * 1150;
+    const pLine = ease(g, cue("s01", "runs") , cue("s01", "back") + 6);
+    if (g < fFrog + 26) {
+      const bob = Math.abs(Math.sin(g * 0.3)) * 6;
+      sprites.push(<Sprite key="person" a="person" cx={px} cy={544 - bob} k={1.9} line={pLine} op={fadeOut(g, fFrog + 14, 12)} shadow />);
+      const to = spriteXY("person", px, 544, 1.9, [112, 108]);
+      L("spine-p", "Spinal cord", px + 390, 330, win(g, cue("s01", "spinal"), fFrog - 4), { from: [px + 240, 340], to });
+    }
+    // frog
+    const fx = lerp(2350, 990, ease(g, fFrog, fFrog + 30)) - progress(g, fFrog + 30, fFly - fFrog - 30) * 60 - ease(g, fFly - 3, fFly + 24) * 1460;
+    if (g >= fFrog && g < fFly + 24) {
+      sprites.push(<Sprite key="frog" a="frog" cx={fx} cy={544} k={1.9} line={ease(g, fFrog + 18, fFrog + 42)} shadow />);
+      const to = spriteXY("frog", fx, 544, 1.9, [255, 95]);
+      L("spine-f", "Spinal cord", fx + 560, 250, win(g, fFrog + 30, fFly - 8), { from: [fx + 420, 265], to });
+    }
+    // fly
+    if (g >= fFly) {
+      const solo = lerp(2450, 1000, ease(g, fFly, fFly + 28)) - progress(g, fFly + 28, fAll - fFly - 34) * 80;
+      const x = lerp(solo, 560, gather);
+      const k = lerp(1.9, 1.2, gather);
+      const y = lerp(609, 712, gather);
+      sprites.push(<Sprite key="fly" a="fly" cx={x} cy={y} k={k} shadow />);
+      const q1 = win(g, cue("s01", "nerve cord"), fAll - 12);
+      L("q1", "?", 1640, 600, q1, undefined, undefined, 130);
+      L("q2", "?", 160, 712, fadeIn(g, cue("s01", "its body"), 10), undefined, undefined, 130);
+    }
+    if (g >= fAll - 6) {
+      sprites.push(<Sprite key="person2" a="person" cx={lerp(1190, 1030, gather)} cy={672} k={1.2} line={1} op={fadeIn(g, fAll - 2, 14)} shadow />);
+      sprites.push(<Sprite key="frog2" a="frog" cx={lerp(1700, 1500, gather)} cy={672} k={1.2} line={1} op={fadeIn(g, fAll + 4, 16)} shadow />);
+    }
+  }
+
+  if (id === "s02") {
+    const t0 = a + 150;
+    const shrink = ease(g, a + 76, a + 100);
+    const fDot = cue("s02", "On the belly");
+    const fSkin = cue("s02", "and the outer");
+    const fHook = cue("s02", "On the back") + 8;
+    const fBlue = cue("s02", "There the signal") + 8;
+    const n: FrogState = {
+      cx: 960, cy: 545, s: 0.93,
+      dots: BELLY.map((_, q) => progress(g, fDot + q * 4.5, 20)),
+      skin: ease(g, fSkin, fSkin + 56),
+      hooks: ease(g, fHook, fHook + 30),
+      // three hooks catch now; the other two catch in s05, on "catcher"
+      caught: [0, 1, 2].map((q) => ease(g, fHook + 6 + q * 5, cue("s02", "catches") + q * 5)),
+      snap: progress(g, cue("s02", "catches") + 14, 24),
+      blue: ease(g, fBlue, fBlue + 66),
+    };
+    if (g < a + 100) {
+      const x = lerp(1080, 960, ease(g, a, a + 26));
+      sprites.push(<Sprite key="frog" a="frog" cx={x} cy={544} k={lerp(1.9, 1.22, shrink)} line={ease(g, a + 24, a + 66) * fadeOut(g, a + 76, 12)} />);
+    } else if (g < t0) {
+      art.push(<Young key="ball" kind="frog" cx={960} cy={545} />);
+    } else {
+      art.push(<Cut key="cut" g={g} t0={t0} kind="frog" face={(sx) => (sx < 0.999 ? <Neurula id="n2" cx={960} cy={545} s={0.93} sx={sx} /> : <Frog id="n2" {...n} />)} />);
+    }
+    // the two sides draw themselves as they are named
+    const mark = (key: string, d0: string, from: number) => {
+      const u = ease(g, from, from + 34);
+      if (u > 0) top.push(<path key={key} d={d0} fill="none" stroke={INK} strokeWidth={11} strokeLinecap="round" pathLength={1} strokeDasharray="1 2" strokeDashoffset={1 - u} opacity={fadeOut(g, fDot + 40, 14)} />);
+    };
+    mark("mback", "M 750 170 C 780 122 850 112 960 150 C 1070 112 1140 122 1170 170", cue("s02", "Its back"));
+    mark("mbelly", "M 610 850 C 720 960 850 996 960 996 C 1070 996 1200 960 1310 850", cue("s02", "its belly"));
+    L("back", "Back", 330, 165, win(g, cue("s02", "Its back") + 4), { from: [405, 165], to: [850, 170] });
+    L("belly", "Belly", 330, 940, win(g, cue("s02", "its belly") + 4), { from: [405, 940], to: [846, 940] });
+    const bd = frogXY(n, BELLY[12]);
+    L("bmp", "BMP", 1630, 900, win(g, cue("s02", "BMP")), { from: [1555, 892], to: [bd[0] + 14, bd[1] + 8] });
+    const hk = hookAt(n, FHOOKS[2]);
+    L("chd", "Chordin", 1600, 170, win(g, cue("s02", "cordon")), { from: [1485, 180], to: [hk[0] + 8, hk[1] - 6] });
+  }
+
+  // s03's picture stays for the first frames of s04 and leaves to both sides.
+  if (id === "s03" || (id === "s04" && g < c + 20)) {
+    const left: React.ReactNode[] = [];
+    const right: React.ReactNode[] = [];
+    const out = id === "s04" ? ease(g, c, c + 20) : 0;
+    const stay = id === "s04" ? fadeOut(g, c, 10) : 1;
+    const t = ease(g, b, b + 34);
+    const n = fullFrog(lerp(960, 480, t), lerp(545, 725, t), lerp(0.93, 0.61, t), [1, 1, 1, 0, 0]);
+    left.push(<Frog key="frog" id="n3" {...n} />);
+    const gone = fadeOut(g, b, 9);
+    L("s3back", "Back", 330, 165, gone, { from: [405, 165], to: [850, 170] });
+    L("s3belly", "Belly", 330, 940, gone, { from: [405, 940], to: [846, 940] });
+    const bd = frogXY(fullFrog(960, 545, 0.93), BELLY[12]);
+    L("s3bmp", "BMP", 1630, 900, gone, { from: [1555, 892], to: [bd[0] + 14, bd[1] + 8] });
+    const hk = hookAt(fullFrog(960, 545, 0.93), FHOOKS[2]);
+    L("s3chd", "Chordin", 1600, 170, gone, { from: [1485, 180], to: [hk[0] + 8, hk[1] - 6] });
+
+    // the fly embryo and the frog's pair
+    const inX = ease(g, cue("s03", "Its BMP") - 6, cue("s03", "Its BMP") + 30);
+    const fly = fullFly(lerp(2350, 1440, inX), 725, 0.675, { green: 0, topDots: TOPDOTS.map(() => 0) });
+    right.push(<Ring key="fly" id="r3" {...fly} />);
+    // Dpp comes out of the fly's back
+    TOPDOTS.forEach((deg, q) => {
+      if (!(q % 2 === 0 || q === 1)) return;
+      const u = ease(g, cue("s03", "Its BMP") + 26 + q * 6, cue("s03", "Its BMP") + 50 + q * 6);
+      if (u <= 0) return;
+      const p = flyXY(fly, ell(deg, lerp(1.0, 1.12, u)));
+      right.push(<Dot key={"top" + q} dpp x={p[0]} y={p[1]} scale={lerp(0.4, 0.8, u)} op={clamp(u * 4)} />);
+    });
+    const up = ease(g, b + 6, b + 42);
+    const d0 = mix(frogXY(fullFrog(960, 545, 0.93), BELLY[0]), [360, 250], up);
+    const h0 = mix(hookAt(fullFrog(960, 545, 0.93), FHOOKS[0]), [640, 250], up);
+    left.push(<Dot key="fd" x={d0[0]} y={d0[1]} scale={lerp(1, 2.1, up)} op={fadeIn(g, b + 4, 8)} />);
+    left.push(<Hook key="fh" x={h0[0]} y={h0[1]} scale={lerp(HOOKK * 0.93, 1.8, up)} op={fadeIn(g, b + 4, 8)} />);
+    const rel = ease(g, b + 60, b + 94);
+    right.push(<Dot key="yd" dpp x={lerp(2100, 1310, rel)} y={250} scale={2.1} />);
+    right.push(<Hook key="yh" sog x={lerp(2400, 1630, rel)} y={250} scale={1.8} />);
+    const c1 = ease(g, cue("s03", "Its cordon") - 6, cue("s03", "Its cordon") + 26);
+    const c2 = ease(g, cue("s03", "SOG") - 4, cue("s03", "SOG") + 30);
+    // each comes in large, so that the catch is seen
+    if (c1 > 0) left.push(<Dot key="c1" x={lerp(820, 640, c1)} y={lerp(-40, 250, c1)} scale={lerp(3.2, 1.7, ease(g, cue("s03", "Its cordon") + 14, cue("s03", "Its cordon") + 40))} />);
+    if (c2 > 0) right.push(<Dot key="c2" dpp x={lerp(1800, 1630, c2)} y={lerp(-40, 250, c2)} scale={lerp(3.2, 1.7, ease(g, cue("s03", "SOG") + 16, cue("s03", "SOG") + 42))} />);
+    L("s3b4", "BMP4", 360, 350, win(g, cue("s03", "Its BMP") + 4) * stay, undefined, "protein name");
+    L("s3dpp", "Dpp", 1275, 350, win(g, cue("s03", "DPP")) * stay);
+    L("s3chd2", "Chordin", 610, 350, win(g, cue("s03", "Its cordon") + 4) * stay);
+    L("s3sog", "Sog", 1610, 350, win(g, cue("s03", "SOG")) * stay);
+    L("s3holley",["Holley and colleagues,", "1995"], 960, 115, win(g, cue("s03", "Scott")) * stay, undefined, "year of the study");
+
+    // the frog's Chordin goes into the fly embryo
+    const go = (into: React.ReactNode[], from: V, to: V, t1: number, t2: number, key: string, sog: boolean, dpp: boolean, s0: number) => {
+      const u = ease(g, t1, t2);
+      if (u <= 0) return;
+      const lift = ease(g, t2, t2 + 20) * 14;
+      // both kinds travel over or between the names, and the fly's stays out of the frog's gut
+      const p = sog ? bez(from, [1100, 80], [900, 700], to, u) : bez(from, [1000, 250], [1150, 500], to, u);
+      into.push(<Hook key={key} x={p[0]} y={p[1] - (sog ? -lift : lift)} sog={sog} scale={lerp(s0, sog ? 0.75 : 0.95, u)} op={fadeIn(g, t1, 8)} />);
+      if (u >= 1) into.push(<Dot key={key + "d"} dpp={dpp} x={to[0]} y={to[1] - (sog ? -lift : lift)} scale={0.8} />);
+    };
+    const tPut = cue("s03", "In 1995") - 4;
+    const t2 = cue("s03", "It worked") - 24;
+    [1, 4, 8].forEach((q, n2) => {
+      const to = flyXY(fly, ell(TOPDOTS[q === 1 ? 1 : q], 1.12));
+      go(right, [640, 250], to, n2 === 0 ? tPut : t2 + n2 * 14, n2 === 0 ? tPut + 136 : t2 + 50 + n2 * 14, "into-fly" + q, false, true, 1.8);
+    });
+    const t3 = cue("s03", "And the") - 8;
+    [0, 1, 2].forEach((q) => {
+      const to = frogXY(n, BELLY[q + 1]);
+      go(left, [1630, 250], to, t3 + q * 24, t3 + 62 + q * 24, "into-frog" + q, true, false, 1.8);
+    });
+    art.push(
+      <g key="s3l" transform={`translate(${-out * 900} 0)`} opacity={1 - out}>
+        {left}
+      </g>,
+      <g key="s3r" transform={`translate(${out * 900} 0)`} opacity={1 - out}>
+        {right}
+      </g>,
+    );
+  }
+
+  if (id === "s04") {
+    const t0 = c + 34;
+    const fAmber = cue("s04", "DPP");
+    const fGreen = cue("s04", "SOG") + 4;
+    const fly = fullFly(960, 545, 1.08, {
+      amber: ease(g, fAmber, fAmber + 60),
+      green: progress(g, fGreen, 98),
+      topDots: TOPDOTS.map((_, q) => fadeIn(g, fAmber + 18 + [8, 6, 4, 2, 0, 1, 3, 5, 7][q] * 7, 10)),
+    });
+    if (g < t0) {
+      const slide = ease(g, c + 6, c + 30);
+      art.push(<Young key="egg" kind="fly" cx={lerp(2400, 960, slide)} cy={545} />);
+    } else {
+      art.push(
+        <Cut
+          key="cut"
+          g={g}
+          t0={t0}
+          kind="fly"
+          face={(sx) => (sx < 0.999 ? <FlySection id="r4" cx={960} cy={545} S={1.08} sx={sx} /> : <Ring id="r4" {...fly} />)}
+        />,
+      );
+    }
+    L("back", "Back", 300, 150, win(g, cue("s04", "back at") + 6), { from: [375, 150], to: flyXY(fly, ell(222, 0.98)) });
+    L("belly", "Belly", 300, 945, win(g, cue("s04", "top") + 2), { from: [375, 945], to: flyXY(fly, ell(122, 0.98)) });
+    L("dpp", "Dpp", 1620, 165, win(g, fAmber), { from: [1555, 170], to: flyXY(fly, ell(320, 0.93)) });
+    L("sog", "Sog", 1620, 800, win(g, fGreen - 2), { from: [1555, 795], to: flyXY(fly, ell(32, 0.93)) });
+  }
+
+  if (id === "s05" || id === "s06_hold" || id === "s07" || id === "s08") {
+    const side = ease(g, d, d + 30) * (1 - ease(g, d + 132, d + 168));
+    const close = ease(g, f + 160, f + 315);
+    const lift = ease(g, f + 315, f + 355);
+    const fHook = e + 165;
+    const sink = progress(g, f + 128, 150);
+    const fly = fullFly(lerp(960, 1430, side), 545, lerp(1.08, 0.96, side), {
+      blue: ease(g, e + 70, e + 168),
+      sink,
+      close,
+      lift,
+      hooks: ease(g, fHook, fHook + 24),
+      caught: [0, 1, 2, 3].map((q) => ease(g, e + 12 + q * 16, e + 205 + q * 18)),
+    });
+    art.push(<Ring key="fly" id="r4" {...fly} />);
+
+    if (g < d + 170) {
+      const inX = ease(g, d, d + 32);
+      const outX = ease(g, d + 132, d + 164);
+      const late = ease(g, cue("s05", "catcher") - 20, cue("s05", "catcher") + 36);
+      const n = fullFrog(lerp(-520, 480, inX) - outX * 1000, 545, 0.86, [1, 1, 1, late, late]);
+      n.plateEdge = ease(g, d + 40, d + 76);
+      art.push(<Frog key="frog" id="n5" {...n} />);
+      L("fr", "Frog", 170, 130, win(g, d + 22, d + 128));
+      L("fl", "Fly", 1750, 135, win(g, d + 22, d + 128));
+      const gone = fadeOut(g, d, 9);
+      L("back", "Back", 300, 150, gone, { from: [375, 150], to: flyXY(fullFly(960, 545, 1.08), ell(222, 0.98)) });
+      L("belly", "Belly", 300, 945, gone, { from: [375, 945], to: flyXY(fullFly(960, 545, 1.08), ell(122, 0.98)) });
+    }
+
+    // the two names, while they are spoken of
+    const nameOp = g < d + 100 ? fadeOut(g, d, 9) : win(g, d + 168, f - 4);
+    const at08 = g < d + 100 ? fullFly(960, 545, 1.08) : fly;
+    L("dpp", "Dpp", 1620, 165, nameOp, { from: [1555, 170], to: flyXY(at08, ell(320, 0.93)) });
+    L("sog", "Sog", 1620, 800, nameOp, { from: [1555, 795], to: flyXY(at08, ell(32, 0.93)) });
+
+    // the question goes round
+    const fQ = d + 156;
+    if (g >= fQ && g < e + 20) {
+      const ang = (270 + (g - fQ) * 3) * DEG;
+      const p = flyXY(fly, [190 * Math.cos(ang), 190 * Math.sin(ang)]);
+      top.push(
+        <text key="q" x={p[0]} y={p[1] + 44} textAnchor="middle" fontFamily={FONT.family} fontWeight={800} fontSize={130} fill="#1E3A52" opacity={fadeIn(g, fQ, 10) * fadeOut(g, e, 16)}>
+          ?
+        </text>,
+      );
+    }
+    if (g >= e && g < f) {
+      const mark = ease(g, e + 8, e + 44);
+      const mop = fadeOut(g, e + 120, 16);
+      top.push(<Outline key="ol" f={fly} a={129} b={188} t={mark} color="#E9FFE0" op={mop} />);
+      top.push(<Outline key="or" f={fly} a={-8} b={51} t={mark} color="#E9FFE0" op={mop} />);
+    }
+    // "there": the two bands stay the nervous system's
+    if (g >= e && g < f + 40) {
+      const fThere = cue("s07", "over");
+      const t = ease(g, fThere, fThere + 30);
+      top.push(<Outline key="bl" f={fly} a={129} b={188} t={t} color="#D6EBFF" op={fadeOut(g, f + 24, 14)} />);
+      top.push(<Outline key="br" f={fly} a={-8} b={51} t={t} color="#D6EBFF" op={fadeOut(g, f + 24, 14)} />);
+    }
+    // the lowest cells
+    if (g >= f && g < f + 140) {
+      top.push(<Outline key="rose" f={fly} a={52} b={128} t={ease(g, f + 14, f + 72)} color="#FFE3EA" op={fadeOut(g, f + 126, 12)} />);
+    }
+    const tissue = e + 118;
+    if (g >= e) {
+      const to = flyXY(fly, cellPoint(22, close, 0.9));
+      L("tis", "Nerve cord tissue", 300, 900, win(g, tissue), { from: [505, 900], to });
+    }
+    if (g >= f) {
+      const rose = flyXY(fly, rosePoint(4, sink, close, lift));
+      L("mus", "Future muscle", 1520, 960, win(g, cue("s08", "muscle")), { from: [1335, 962], to: rose });
+    }
+    if (id === "s06_hold") top.push(<g key="hold" />);
+  }
+
+  if (id === "s09" || id === "s09b" || (id === "s10" && g < j + 60)) {
+    const t = ease(g, h, h + 32);
+    const turn = ease(g, i, i + 66);
+    const leave = ease(g, j + 22, j + 56) * 1500;
+    const n = fullFrog(lerp(-540, 490, ease(g, h, h + 36)) - leave, 545, 0.86);
+    n.plateEdge = ease(g, h + 45, h + 78);
+    const fly = fullFly(lerp(lerp(960, 1405, t), 490, turn) - leave, 545, lerp(1.08, 1.0, t), {
+      blue: 1, sink: 1, close: 1, lift: 1, hooks: 1, caught: [1, 1, 1, 1],
+      rot: turn * 180,
+      yolk: 1 - 0.88 * ease(g, i + 26, i + 66),
+    });
+    art.push(<Frog key="frog" id="n9" {...n} />);
+    art.push(<Ring key="fly" id="r9" {...fly} />);
+    const fBlue = cue("s09", "opposite");
+    top.push(<Outline key="bl" f={fly} a={17} b={163} t={ease(g, fBlue, fBlue + 34)} color="#BFE2FF" />);
+    // both glow together
+    const glow = ease(g, i + 56, i + 74);
+    if (glow > 0) {
+      top.push(
+        <g key="glow" style={{ filter: "drop-shadow(0 0 14px rgba(190,225,255,0.95))" }}>
+          <Outline f={fly} a={17} b={163} t={1} color="#E4F3FF" op={glow} w={11} />
+        </g>,
+      );
+      top.push(
+        <g key="glowa" style={{ filter: "drop-shadow(0 0 14px rgba(255,200,90,0.95))" }}>
+          <Outline f={fly} a={171} b={369} t={ease(g, i + 60, j + 18)} color="#FFD27A" op={glow} w={11} />
+        </g>,
+      );
+    }
+    if (g < h + 12) {
+      const last = fullFly(960, 545, 1.08, { close: 1 });
+      const gone = fadeOut(g, h, 9);
+      L("tis", "Nerve cord tissue", 300, 900, gone, { from: [505, 900], to: flyXY(last, cellPoint(22, 1, 0.9)) });
+      L("mus", "Future muscle", 1520, 960, gone, { from: [1335, 962], to: flyXY(last, rosePoint(4, 1, 1, 1)) });
+    }
+    L("frog", "Frog", 170, 130, win(g, h + 24, j + 12));
+    L("fly", "Fly", 1750, 135, win(g, h + 24, i + 2));
+  }
+
+  if ((id === "s10" && g >= j + 22) || (id === "s11" && g < k + 10)) {
+    const inX = ease(g, j + 25, j + 62);
+    const fMake = cue("s10", "compared") - 4;
+    const make = ease(g, fMake, fMake + 34);
+    const fTurn = cue("s10", "proposed");
+    const turnLen = cue("s10", "share") - fTurn;
+    const turn = ease(g, fTurn, fTurn + turnLen);
+    const sy = Math.cos(Math.PI * turn);
+    const stay = fadeOut(g, k, 10);
+    const cx = lerp(lerp(2900, 960, inX), 760, make);
+    const cy = lerp(540, 560, make);
+    const s = lerp(1, 0.78, make);
+    const fHeart = cue("s10", "1822") + 4;
+    const fGut = cue("s10", "naturalist") - 2;
+    const fCord = cue("s10", "Étienne") + 24;
+    sprites.push(<Lobster key="lob" cx={cx} cy={cy} s={s} sy={sy} op={stay} heart={ease(g, fHeart, fHeart + 24)} gut={ease(g, fGut, fGut + 30)} cord={ease(g, fCord, fCord + 40)} />);
+    const scr = (u: number, v: number): V => [cx + (u - 960) * s, cy + (v - 540) * s * sy];
+    const flipped = g > fTurn + turnLen / 2;
+    const hide = fadeOut(g, fTurn - 2, 8) + fadeIn(g, fTurn + turnLen - 2, 8);
+    const lab = (key: string, text: string, from: number, lu: [number, number], tu: V, after: V) => {
+      const pos: V = flipped ? after : scr(lu[0], lu[1]);
+      const to = scr(tu[0], tu[1]);
+      const dir = to[1] > pos[1] ? 1 : -1;
+      L(key, text, pos[0], pos[1], win(g, from, k) * clamp(hide), { from: [pos[0], pos[1] + dir * 36], to });
+    };
+    // turned over, the three read from the top: nerve cord, gut, heart
+    lab("heart", "Heart", fHeart + 6, [1055, 240], [1045, 425], [830, 900]);
+    lab("gut", "Gut", fGut + 8, [1400, 250], [1420, 480], [1150, 800]);
+    lab("cord", "Nerve cord", fCord + 6, [1560, 905], [1450, 540], [1240, 305]);
+    L("geo", "Geoffroy Saint-Hilaire, 1822", 960, 95, win(g, cue("s10", "1822"), fTurn - 8), undefined, "year of the proposal");
+    const fBack = cue("s10", "with") - 4;
+    const fr = ease(g, fBack, fBack + 38);
+    if (fr > 0) {
+      const n = fullFrog(lerp(2250, 1632, fr), 560, 0.42, []);
+      n.plateEdge = ease(g, fBack + 40, fBack + 66);
+      n.gutEdge = ease(g, fBack + 62, fBack + 90);
+      n.dots = [];
+      n.hooks = 0;
+      top.push(
+        <g key="frog" opacity={stay}>
+          <Frog id="n10" {...n} />
+        </g>,
+      );
+      L("frog2", "Frog", 1632, 830, win(g, fBack + 36, k));
+    }
+  }
+
+  if (id === "s11") {
+    const fTree = cue("s11", "that the genes") - 30;
+    const tree = ease(g, fTree, fTree + 90);
+    const fAmber = cue("s11", "already");
+    const fGreen = cue("s11", "on one side") + 30;
+    const amber = progress(g, fAmber, 66);
+    const green = progress(g, fGreen, 60);
+    const fGo = cue("s11", "In their view") + 4;
+    const fRoll = cue("s11", "turned over") - 6;
+    const u = ease(g, fGo, fGo + 120);
+    const rollT = ease(g, fRoll, fRoll + 50);
+    art.push(
+      <g key="tree" fill="none" stroke="#C9D6D8" strokeLinecap="round">
+        <line x1={TRUNK} y1={AY} x2={lerp(TRUNK, ROOT, clamp(tree * 3))} y2={AY} strokeWidth={9} opacity={tree > 0 ? 1 : 0} />
+        {[-1, 1].map((dir) => {
+          const p = branch(dir);
+          const t = clamp(tree * 1.5 - 0.5);
+          return t > 0 ? (
+            <path key={dir} d={`M ${p[0]} C ${p[1]} ${p[2]} ${p[3]}`} strokeWidth={dir < 0 ? 6 : 9} opacity={dir < 0 ? 0.7 : 1} pathLength={1} strokeDasharray={dir < 0 ? undefined : "1 2"} strokeDashoffset={dir < 0 ? undefined : 1 - t} {...(dir < 0 ? { strokeDasharray: "0.05 0.025", clipPath: "url(#upclip)" } : {})} />
+          ) : null;
+        })}
+        <clipPath id="upclip">
+          <rect x={ROOT - 10} y={AY - BR - 30} width={(END - ROOT + 20) * clamp(tree * 1.5 - 0.5)} height={BR + 40} />
+        </clipPath>
+      </g>,
+    );
+    art.push(<Ancestor key="anc" x={AX} y={AY} k={AK} g={g} amber={amber} green={green} cord={ease(g, cue("s11", "Whether"), cue("s11", "Whether") + 55)} />);
+    if (g >= fGo) {
+      const pt = bez(...branch(-1), u);
+      const pb = bez(...branch(1), u);
+      art.push(<Ancestor key="up" x={pt[0]} y={pt[1]} k={SK} g={g} amber={1} green={1} roll={Math.cos(Math.PI * rollT)} op={fadeIn(g, fGo, 10)} />);
+      art.push(<Ancestor key="down" x={pb[0]} y={pb[1]} k={SK} g={g + 20} amber={1} green={1} op={fadeIn(g, fGo, 10)} />);
+    }
+    const fFly = cue("s11", "Many") - 6;
+    const fFr = cue("s11", "frogs") - 14;
+    const fPe = cue("s11", "people") - 8;
+    const flyIn = ease(g, fFly, fFly + 34);
+    const frIn = ease(g, fFr, fFr + 28);
+    const peIn = ease(g, fPe, fPe + 26);
+    if (flyIn > 0) sprites.push(<Sprite key="fly" a="fly" cx={lerp(2200, FLY_AT[0], flyIn)} cy={FLY_AT[1]} k={0.91} />);
+    if (frIn > 0) sprites.push(<Sprite key="frog" a="frog" cx={lerp(2200, FROG_AT[0], frIn)} cy={FROG_AT[1]} k={0.91} />);
+    if (peIn > 0) sprites.push(<Sprite key="person" a="person" cx={lerp(2100, PERSON_AT[0], peIn)} cy={PERSON_AT[1]} k={1.04} />);
+    // does the cord go back to one? dashed, from both ends
+    const fBack = cue("s11", "to one") - 4;
+    const back = ease(g, fBack, fBack + 48);
+    if (back > 0) {
+      top.push(
+        <g key="trace">
+          {[-1, 1].map((dir) => {
+            const p = branch(dir);
+            const n = 14;
+            return Array.from({ length: n }, (_, q) => {
+              const at = bez(...p, 0.9 - (q / n) * 0.9);
+              return <circle key={dir + "" + q} cx={at[0]} cy={at[1] - 20} r={8} fill={BLUE} stroke="#0E2A4A" strokeWidth={2} opacity={clamp(back * n - q)} />;
+            });
+          })}
+        </g>,
+      );
+    }
+    L("dr", "De Robertis and Sasai, 1996", 960, 95, win(g, k + 6), undefined, "year of the argument");
+    L("anc", "Shared ancestor", AX, 245, win(g, cue("s11", "shared")), { from: [AX, 280], to: [AX, AY - 248] });
+    L("nc", "Nerve cord?", AX, 930, win(g, cue("s11", "nerve")), { from: [AX, 894], to: [AX, AY + 170] });
+  }
+
+  if (id === "s12") {
+    const t = ease(g, m, m + 34);
+    const gone = fadeOut(g, m, 12);
+    if (gone > 0.01) {
+      art.push(
+        <g key="old" opacity={gone}>
+          <line x1={TRUNK} y1={AY} x2={ROOT} y2={AY} stroke="#C9D6D8" strokeWidth={9} strokeLinecap="round" />
+          <path d={`M ${branch(-1)[0]} C ${branch(-1).slice(1).join(" ")}`} fill="none" stroke="#C9D6D8" strokeWidth={6} strokeDasharray="22 11" opacity={0.7} />
+          <path d={`M ${branch(1)[0]} C ${branch(1).slice(1).join(" ")}`} fill="none" stroke="#C9D6D8" strokeWidth={9} />
+          <Ancestor x={AX} y={AY} k={AK} g={g} amber={1} green={1} cord={1} />
+          <Ancestor x={END} y={AY - BR} k={SK} g={g} amber={1} green={1} roll={-1} />
+          <Ancestor x={END} y={AY + BR} k={SK} g={g + 20} amber={1} green={1} />
+        </g>,
+      );
+      sprites.push(<Sprite key="person" a="person" cx={PERSON_AT[0] + t * 300} cy={PERSON_AT[1]} k={1.04} op={gone} />);
+      L("dr", "De Robertis and Sasai, 1996", 960, 95, gone, undefined, "year of the argument");
+      L("anc", "Shared ancestor", AX, 245, gone, { from: [AX, 280], to: [AX, AY - 248] });
+      L("nc", "Nerve cord?", AX, 930, gone, { from: [AX, 894], to: [AX, AY + 170] });
+    }
+    const fr: V = mix(FROG_AT, [480, 640], t);
+    const fl: V = mix(FLY_AT, [1370, 650], t);
+    const fBoth = cue("s12", "both");
+    const frogLine = ease(g, fBoth - 14, fBoth + 22);
+    const flyLine = ease(g, fBoth + 12, fBoth + 58);
+    sprites.push(<Sprite key="frog" a="frog" cx={fr[0]} cy={fr[1]} k={lerp(0.91, 1.45, t)} line={frogLine} />);
+    sprites.push(<Sprite key="fly" a="fly" cx={fl[0]} cy={fl[1]} k={lerp(0.91, 1.7, t)} line={flyLine} />);
+    L("nc1", "Nerve cord", 480, 250, win(g, fBoth + 14), { from: [480, 286], to: spriteXY("frog", fr[0], fr[1], 1.45, [255, 95]) });
+    L("nc2", "Nerve cord", 1370, 985, win(g, fBoth + 46), { from: [1400, 948], to: spriteXY("fly", fl[0], fl[1], 1.7, [308, 177]) });
+  }
+
+  // light: warm for grown animals, cool for the cut embryos
+  const cool = g < a + 76 ? 0 : g < m ? ease(g, a + 76, a + 120) * (1 - ease(g, j + 30, j + 60)) : 0;
+  // under the lobster plate the stage takes the plate's own flat teal, so its edges cannot be seen
+  const plain = 1 - ease(g, j + 4, j + 40) * (1 - ease(g, k, k + 20));
+  const lightA = (col: string, op: number) => (
+    <div data-background="true" style={{ position: "absolute", inset: 0, opacity: op, background: `radial-gradient(ellipse 1500px 1100px at 22% 8%, ${col} 0%, rgba(0,0,0,0) 100%)` }} />
+  );
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: `rgb(${lerp(22, 25, plain)}, ${lerp(37, 41, plain)}, ${lerp(46, 47, plain)})`, overflow: "hidden" }}>
+      {lightA("rgba(150,140,100,0.17)", (1 - cool) * plain)}
+      {lightA("rgba(60,130,150,0.12)", cool * plain)}
+      {(id === "s10" && g >= j + 22) || id === "s11" || id === "s12" ? null : <Svg>{art}</Svg>}
+      {sprites}
+      {id === "s10" && g >= j + 22 && g < j + 60 ? <Svg>{art}</Svg> : null}
+      {id === "s11" || id === "s12" ? <Svg>{art}</Svg> : null}
+      <Svg>{top}</Svg>
+      {labels}
+      {id === "s06_hold" ? <CountdownRing size={84} strokeWidth={7} color={INK} /> : null}
+    </AbsoluteFill>
+  );
+};
+
+const s01: React.FC = () => <World />;
+const title_card: React.FC = () => <BrandTitle />;
+const s02: React.FC = () => <World />;
+const s03: React.FC = () => <World />;
+const s04: React.FC = () => <World />;
+const s05: React.FC = () => <World />;
+const s06_hold: React.FC = () => <World />;
+const s07: React.FC = () => <World />;
+const s08: React.FC = () => <World />;
+const s09: React.FC = () => <World />;
+const s09b: React.FC = () => <World />;
+const s10: React.FC = () => <World />;
+const s11: React.FC = () => <World />;
+const s12: React.FC = () => <World />;
+const s14_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s09b,
+  s10,
+  s11,
+  s12,
+  s14_end_card,
+};

@@ -1,0 +1,88 @@
+---
+/* Every subject, every level (2026-12-23): one map in place of the level rows and the "What is here"
+   cards. The seven levels are fixed, so they are the columns; subjects are the rows, because subjects
+   are what grows. A square is a link to that subject's courses at that level, with its lesson count.
+   On a phone each subject is one line with a seven-step bar.
+
+   Past SUBJECT_LIMIT subjects the map shows fields instead (src/data/fields.mjs), each opening to its
+   subjects, so the homepage never gets longer. Everything is counted from the courses. */
+import { STAGES, stageOf } from '../../data/stages';
+import { subjectHref } from '../../data/subjects';
+import { subjectOf } from '../../data/courses';
+import { layoutSubjects } from '../../data/fields.mjs';
+import { fmt, type HomeData } from './data';
+
+interface Props { d: HomeData }
+const { d } = Astro.props;
+/* The levels' names, short enough for a column. */
+const SHORT: Record<string, string> = {
+  'ages-5-10': 'Ages 5 to 10', 'grade-7': 'Grade 7', 'high-school': 'High school', 'starting-college': 'Starting college',
+  'college-core': 'College core', 'college-further': 'Going further', graduate: 'Graduate',
+};
+const rows = d.subjects.map((s) => ({
+  key: s.key, name: s.name, href: subjectHref(s.key), lessons: s.lessons,
+  levels: STAGES.map((st) => ({
+    key: st.key,
+    n: d.cards.filter((k) => subjectOf(k.c) === s.key && stageOf(k.c) === st.key).reduce((t, k) => t + k.lessons, 0),
+    href: `/courses/?subject=${s.key}#${st.key === 'graduate' ? 'research' : `stage-${st.key}`}`,
+  })),
+}));
+const layout = layoutSubjects(rows);
+const levelWords = (r: (typeof rows)[number]) => r.levels.map((l, i) => (l.n ? SHORT[STAGES[i].key] : null)).filter(Boolean).join(', ');
+const lessonsOf = (n: number) => `${fmt(n)} ${n === 1 ? 'lesson' : 'lessons'}`;
+---
+
+<section class="fr-sec sm" id="map" aria-labelledby="map-h">
+  {/* Older links point at /#stage, /#courses and /#lessons: they land here. */}
+  <span class="fr-anchor" id="stage"></span><span class="fr-anchor" id="courses"></span><span class="fr-anchor" id="lessons"></span>
+  <h2 class="fr-h2" id="map-h">Every subject, every level</h2>
+  {layout.mode === 'subjects' ? (
+    <>
+      <p class="fr-sub">Pick a subject, or go straight to your level. The numbers count lessons.</p>
+      <table class="sm-table">
+        <thead><tr><td></td>{STAGES.map((st) => <th scope="col">{SHORT[st.key]}</th>)}</tr></thead>
+        <tbody>
+          {layout.subjects.map((r) => (
+            <tr style={`--subj: var(--subj-${r.key})`}>
+              <th scope="row"><a href={r.href}>{r.name}</a><span>{lessonsOf(r.lessons)}</span></th>
+              {r.levels.map((l, i) => (
+                <td>{l.n ? <a class="sm-cell" href={l.href} aria-label={`${r.name}, ${SHORT[STAGES[i].key]}: ${lessonsOf(l.n)}`}>{fmt(l.n)}</a> : <span class="sm-none"><span aria-hidden="true">–</span><span class="visually-hidden">Nothing at this level</span></span>}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div class="sm-lines">
+        {layout.subjects.map((r) => (
+          <a class="sm-line" href={r.href} style={`--subj: var(--subj-${r.key})`}>
+            <span class="sm-line-t"><b>{r.name}</b><span>{lessonsOf(r.lessons)}</span></span>
+            <span class="sm-pips" aria-hidden="true">{r.levels.map((l) => <i class={l.n ? 'on' : undefined}></i>)}</span>
+            <span class="visually-hidden">Levels: {levelWords(r)}</span>
+          </a>
+        ))}
+        <p class="sm-ends" aria-hidden="true"><span>Ages 5 to 10</span><span>Graduate</span></p>
+      </div>
+    </>
+  ) : (
+    <>
+      <p class="fr-sub">{layout.fields.length} fields, {rows.length} subjects. Open a field to see what is in it.</p>
+      <div class="sm-fields">
+        {layout.fields.map((f) => (
+          <details class="sm-field">
+            <summary>
+              <b>{f.name}</b>
+              <span class="sm-field-eg">{f.subjects.slice(0, 4).map((s) => s.name).join(', ')}</span>
+              <span class="sm-field-all">{f.subjects.length === 1 ? 'Open' : `All ${f.subjects.length} subjects`}</span>
+            </summary>
+            <ul role="list">
+              {f.subjects.map((r) => (
+                <li><a href={r.href} style={`--subj: var(--subj-${r.key}, var(--ddp-color-accent))`}><span>{r.name}</span><span class="sm-pips" aria-hidden="true">{r.levels.map((l) => <i class={l.n ? 'on' : undefined}></i>)}</span><span class="visually-hidden">Levels: {levelWords(r)}</span></a></li>
+              ))}
+            </ul>
+          </details>
+        ))}
+      </div>
+    </>
+  )}
+  <p class="fr-more"><a href="/courses/">See every course <span aria-hidden="true">→</span></a></p>
+</section>

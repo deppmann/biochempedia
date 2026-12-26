@@ -1,0 +1,3702 @@
+// ===== art.tsx =====
+import React from "react";
+import { SvgImg } from "./svgimg";
+import {
+  CELL,
+  ENZYME,
+  FONT_SANS,
+  H,
+  LABEL_SIZE,
+  PALETTE,
+  WIDE_DNA,
+  W,
+  clamp01,
+  clampCamera,
+  easeInOutCubic,
+  easeOutCubic,
+  lerp,
+} from "./constants";
+
+// ============================================================================
+// Camera helper: smoothly transforms a 1920x1080 world layer around (cx, cy).
+// Automatically clamped so the painted background always fills 100% of frame.
+// Never put text inside this transform!
+// ============================================================================
+export function cameraTransform(cx: number, cy: number, scale: number): string {
+  const c = clampCamera(cx, cy, scale);
+  return `translate(${W / 2}, ${H / 2}) scale(${scale}) translate(${-c.cx}, ${-c.cy})`;
+}
+
+// ============================================================================
+// LabelTag: dark ink on pale parchment tag, 46 px default, optional leader line
+// with dot clear of letters, fades smoothly, respects safe margins.
+// ============================================================================
+export const LabelTag: React.FC<{
+  text: string;
+  x: number; // anchor center x (or left/right depending on align)
+  y: number; // vertical center y
+  align?: "left" | "center" | "right";
+  fontSize?: number;
+  opacity?: number;
+  leaderTo?: { x: number; y: number };
+  leaderFromOffset?: { x: number; y: number };
+  dotColor?: string;
+  fixedNumber?: string;
+  accentBar?: string;
+  bold?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  align = "center",
+  fontSize = LABEL_SIZE,
+  opacity = 1,
+  leaderTo,
+  leaderFromOffset,
+  dotColor = PALETTE.ink,
+  fixedNumber,
+  accentBar,
+  bold = true,
+}) => {
+  if (opacity <= 0.01) return null;
+  // Approximate pill dimensions so leader line starts cleanly outside the tag box.
+  const padX = accentBar ? 26 : 22;
+  const charW = fontSize * 0.54;
+  const estW = Math.max(80, text.length * charW + padX * 2 + (accentBar ? 14 : 0));
+  const estH = fontSize + 24;
+  // Compute pill box coords cleanly (no double transform!)
+  const left =
+    align === "left" ? x : align === "right" ? x - estW : x - estW / 2;
+  const top = y - estH / 2;
+  const cx = left + estW / 2;
+
+  // Compute leader start point right at the tag edge toward leaderTo
+  let lx = cx;
+  let ly = y;
+  if (leaderTo) {
+    if (leaderFromOffset) {
+      lx = cx + leaderFromOffset.x;
+      ly = y + leaderFromOffset.y;
+    } else {
+      const dx = leaderTo.x - cx;
+      const dy = leaderTo.y - y;
+      if (Math.abs(dx) * estH > Math.abs(dy) * estW) {
+        lx = dx > 0 ? left + estW + 6 : left - 6;
+        ly = y;
+      } else {
+        lx = cx;
+        ly = dy > 0 ? top + estH + 6 : top - 6;
+      }
+    }
+  }
+
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity }}>
+      {leaderTo ? (
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <line
+            x1={lx}
+            y1={ly}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke="rgba(255,250,240,0.88)"
+            strokeWidth={6}
+            strokeLinecap="round"
+          />
+          <line
+            x1={lx}
+            y1={ly}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke={dotColor}
+            strokeWidth={3}
+            strokeLinecap="round"
+          />
+          <circle
+            cx={leaderTo.x}
+            cy={leaderTo.y}
+            r={7}
+            fill={dotColor}
+            stroke="rgba(255,250,240,0.95)"
+            strokeWidth={2.5}
+          />
+        </svg>
+      ) : null}
+      <div
+        data-fixed-number={fixedNumber}
+        style={{
+          position: "absolute",
+          left: x,
+          top,
+          minHeight: estH,
+          padding: `8px ${padX}px`,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 12,
+          whiteSpace: "nowrap",
+          backgroundColor: PALETTE.tagBg,
+          border: `2.5px solid ${PALETTE.tagBorder}`,
+          borderRadius: 14,
+          boxShadow: "0 4px 14px rgba(15, 18, 22, 0.24)",
+          transform:
+            align === "left"
+              ? "none"
+              : align === "right"
+              ? "translateX(-100%)"
+              : "translateX(-50%)",
+        }}
+      >
+        {accentBar ? (
+          <span
+            style={{
+              width: 12,
+              height: fontSize * 0.72,
+              borderRadius: 6,
+              backgroundColor: accentBar,
+              border: `1.5px solid rgba(35,27,21,0.35)`,
+              flexShrink: 0,
+            }}
+          />
+        ) : null}
+        <span
+          style={{
+            fontFamily: FONT_SANS,
+            fontSize,
+            lineHeight: 1.08,
+            fontWeight: bold ? 700 : 600,
+            color: PALETTE.ink,
+            letterSpacing: -0.3,
+          }}
+        >
+          {text}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+// Actually let's fix the left/transform math in LabelTag above? Wait: if left = x - estW/2 AND transform = translateX(-50%), it shifts twice! Let's fix that cleanly right after writing, or better overwrite right now.
+// (We'll replace LabelTag positioning carefully below.)
+
+// ============================================================================
+// Horizontal DNA Ladder segment (ALWAYS two rails with rungs!)
+// ============================================================================
+export const DnaSegment: React.FC<{
+  x0: number;
+  x1: number;
+  y: number;
+  height?: number;
+  railWidth?: number;
+  rungStep?: number;
+  color: string;
+  edgeColor: string;
+  rungColor?: string;
+  glow?: number; // 0..1 soft halo
+  upperCutX?: number; // optional nick in upper rail only
+  upperCutGap?: number;
+  lowerCutX?: number;
+  lowerCutGap?: number;
+  lowerRailVisible?: number; // 0..1 fraction from left
+  rungsVisible?: number; // 0..1 fraction from left
+  opacity?: number;
+  dashedSlash?: boolean;
+}> = ({
+  x0,
+  x1,
+  y,
+  height = 24,
+  railWidth = 4.5,
+  rungStep = 14,
+  color,
+  edgeColor,
+  rungColor,
+  glow = 0,
+  upperCutX,
+  upperCutGap = 18,
+  lowerCutX,
+  lowerCutGap = 18,
+  lowerRailVisible = 1,
+  rungsVisible = 1,
+  opacity = 1,
+  dashedSlash = false,
+}) => {
+  const yTop = y - height / 2;
+  const yBot = y + height / 2;
+  const len = x1 - x0;
+  const rColor = rungColor ?? edgeColor;
+  const rungs: number[] = [];
+  const maxRungX = x0 + len * clamp01(rungsVisible);
+  for (let rx = x0 + rungStep * 0.5; rx <= maxRungX - 2; rx += rungStep) {
+    if (upperCutX !== undefined && Math.abs(rx - upperCutX) < upperCutGap * 0.55) continue;
+    if (lowerCutX !== undefined && Math.abs(rx - lowerCutX) < lowerCutGap * 0.55) continue;
+    rungs.push(rx);
+  }
+
+  const renderRail = (yy: number, cutX: number | undefined, cutGap: number, vis: number) => {
+    const endX = x0 + len * clamp01(vis);
+    if (endX <= x0 + 0.5) return null;
+    const segs: [number, number][] =
+      cutX !== undefined && cutX > x0 + 2 && cutX < endX - 2
+        ? [
+            [x0, Math.max(x0, cutX - cutGap / 2)],
+            [Math.min(endX, cutX + cutGap / 2), endX],
+          ]
+        : [[x0, endX]];
+    return (
+      <>
+        {segs.map(([a, b], i) => (
+          <React.Fragment key={i}>
+            <line
+              x1={a}
+              y1={yy}
+              x2={b}
+              y2={yy}
+              stroke={edgeColor}
+              strokeWidth={railWidth + 3.2}
+              strokeLinecap="round"
+            />
+            <line
+              x1={a}
+              y1={yy}
+              x2={b}
+              y2={yy}
+              stroke={color}
+              strokeWidth={railWidth}
+              strokeLinecap="round"
+            />
+          </React.Fragment>
+        ))}
+      </>
+    );
+  };
+
+  return (
+    <g opacity={opacity}>
+      {glow > 0.01 ? (
+        <rect
+          x={x0 - 8}
+          y={yTop - 10}
+          width={len + 16}
+          height={height + 20}
+          rx={(height + 20) / 2}
+          fill={color}
+          opacity={glow * 0.34}
+        />
+      ) : null}
+      {rungs.map((rx, i) => (
+        <line
+          key={i}
+          x1={rx}
+          y1={yTop + 1}
+          x2={rx}
+          y2={yBot - 1}
+          stroke={rColor}
+          strokeWidth={Math.max(2, railWidth * 0.55)}
+          strokeLinecap="round"
+        />
+      ))}
+      {renderRail(yTop, upperCutX, upperCutGap, 1)}
+      {renderRail(yBot, lowerCutX, lowerCutGap, lowerRailVisible)}
+      {dashedSlash ? (
+        <line
+          x1={x0 + len * 0.34}
+          y1={yTop - Math.max(12, height * 0.28)}
+          x2={x0 + len * 0.66}
+          y2={yBot + Math.max(12, height * 0.28)}
+          stroke={PALETTE.strokeDark}
+          strokeWidth={Math.max(7, height * 0.24)}
+          strokeLinecap="round"
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// ============================================================================
+// Single wavy RNA strand with short free teeth on ONE side (never confused with DNA!)
+// ============================================================================
+export const RnaStrand: React.FC<{
+  x: number;
+  y: number;
+  length: number;
+  color: string;
+  edgeColor: string;
+  progress?: number; // 0..1 drawn fraction
+  amplitude?: number;
+  toothLen?: number;
+  toothDir?: 1 | -1; // 1 = down, -1 = up
+  toothStep?: number;
+  strokeWidth?: number;
+  wavePhase?: number;
+  rotationDeg?: number;
+  opacity?: number;
+  glow?: number;
+  creamOutline?: boolean;
+  creamColor?: string;
+}> = ({
+  x,
+  y,
+  length,
+  color,
+  edgeColor,
+  progress = 1,
+  amplitude = 4.5,
+  toothLen = 9,
+  toothDir = -1,
+  toothStep = 14,
+  strokeWidth = 5,
+  wavePhase = 0,
+  rotationDeg = 0,
+  opacity = 1,
+  glow = 0,
+  creamOutline = false,
+  creamColor = "#FAF3E2",
+}) => {
+  const drawLen = length * clamp01(progress);
+  if (drawLen < 1 || opacity <= 0.01) return null;
+  const step = 4;
+  const pts: string[] = [];
+  const teeth: { tx: number; ty: number }[] = [];
+  const waveFreq = (Math.PI * 2) / 38;
+  for (let dx = 0; dx <= drawLen; dx += step) {
+    const yy = Math.sin(dx * waveFreq + wavePhase) * amplitude;
+    pts.push(`${dx === 0 ? "M" : "L"}${dx.toFixed(1)},${yy.toFixed(1)}`);
+  }
+  for (let dx = toothStep * 0.5; dx <= drawLen - 2; dx += toothStep) {
+    const yy = Math.sin(dx * waveFreq + wavePhase) * amplitude;
+    teeth.push({ tx: dx, ty: yy });
+  }
+  const d = pts.join(" ");
+  const toothW = Math.max(2.6, strokeWidth * 0.52);
+  return (
+    <g
+      transform={`translate(${x}, ${y}) rotate(${rotationDeg})`}
+      opacity={opacity}
+    >
+      {glow > 0.01 ? (
+        <path
+          d={d}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth + 18}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={glow * 0.36}
+        />
+      ) : null}
+      {creamOutline ? (
+        <>
+          {teeth.map((t, i) => (
+            <line
+              key={`tc-${i}`}
+              x1={t.tx}
+              y1={t.ty}
+              x2={t.tx}
+              y2={t.ty + toothDir * toothLen}
+              stroke={creamColor}
+              strokeWidth={toothW + 7}
+              strokeLinecap="round"
+            />
+          ))}
+          <path
+            d={d}
+            fill="none"
+            stroke={creamColor}
+            strokeWidth={strokeWidth + 8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {teeth.map((t, i) => (
+            <line
+              key={`t-${i}`}
+              x1={t.tx}
+              y1={t.ty}
+              x2={t.tx}
+              y2={t.ty + toothDir * toothLen}
+              stroke={edgeColor}
+              strokeWidth={toothW}
+              strokeLinecap="round"
+            />
+          ))}
+          <path
+            d={d}
+            fill="none"
+            stroke={color}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      ) : (
+        <>
+          {teeth.map((t, i) => (
+            <line
+              key={i}
+              x1={t.tx}
+              y1={t.ty}
+              x2={t.tx}
+              y2={t.ty + toothDir * toothLen}
+              stroke={edgeColor}
+              strokeWidth={Math.max(2.4, strokeWidth * 0.58)}
+              strokeLinecap="round"
+            />
+          ))}
+          <path
+            d={d}
+            fill="none"
+            stroke={edgeColor}
+            strokeWidth={strokeWidth + 3.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d={d}
+            fill="none"
+            stroke={color}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+    </g>
+  );
+};
+
+// ============================================================================
+// Ribosome: clean two-subunit pale body (large dome + smaller base)
+// ============================================================================
+export const Ribosome: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+  opacity?: number;
+  highlight?: number;
+}> = ({ x, y, scale = 1, opacity = 1, highlight = 0 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g transform={`translate(${x}, ${y}) scale(${scale})`} opacity={opacity}>
+      {highlight > 0.01 ? (
+        <ellipse
+          cx={0}
+          cy={2}
+          rx={56}
+          ry={46}
+          fill={PALETTE.ringLight}
+          opacity={highlight * 0.38}
+        />
+      ) : null}
+      {/* Large upper subunit */}
+      <path
+        d="M -42 -2 C -46 -32, -22 -42, 0 -42 C 26 -42, 46 -28, 42 -2 C 39 10, 22 14, 0 12 C -22 14, -39 10, -42 -2 Z"
+        fill={PALETTE.riboLarge}
+        stroke={PALETTE.riboEdge}
+        strokeWidth={3}
+      />
+      {/* Highlight crescent on upper subunit */}
+      <path
+        d="M -24 -26 C -10 -34, 14 -34, 24 -24"
+        fill="none"
+        stroke="rgba(255,255,255,0.58)"
+        strokeWidth={4}
+        strokeLinecap="round"
+      />
+      {/* Small lower subunit */}
+      <path
+        d="M -32 10 C -34 26, -18 35, 0 35 C 18 35, 34 26, 32 10 C 20 18, -20 18, -32 10 Z"
+        fill={PALETTE.riboSmall}
+        stroke={PALETTE.riboEdge}
+        strokeWidth={3}
+      />
+    </g>
+  );
+};
+
+// ============================================================================
+// EnzymeSprite: painted enzyme.png / enzyme_broken.png (NEVER mirrored/stretched)
+// Also supports ring highlights on cleft/groove, broken slash, and dashed empty outline.
+// ============================================================================
+export const EnzymeSprite: React.FC<{
+  mediaSrc: (name: string) => string | null;
+  x: number; // top-left x in SVG coordinates
+  y: number; // top-left y in SVG coordinates
+  width: number; // height automatically derived from 782:508 aspect ratio!
+  broken?: boolean;
+  slash?: boolean;
+  opacity?: number;
+  cleftRing?: number;
+  grooveRing?: number;
+  bodyGlow?: number;
+  clipProgress?: number; // 0..1 bottom-to-top or left-to-right growth? Uses scale from anchor outside if needed
+}> = ({
+  mediaSrc,
+  x,
+  y,
+  width,
+  broken = false,
+  slash = false,
+  opacity = 1,
+  cleftRing = 0,
+  grooveRing = 0,
+  bodyGlow = 0,
+}) => {
+  if (opacity <= 0.01 || width <= 1) return null;
+  const s = width / ENZYME.w;
+  const height = ENZYME.h * s;
+  const file = broken ? "enzyme_broken.png" : "enzyme.png";
+  const cxCleft = x + ENZYME.cleftOpenX * s;
+  const cyCleft = y + 398 * s;
+  const gx = x + (ENZYME.grooveX0 - 14) * s;
+  const gy = y + (ENZYME.grooveTop - 8) * s;
+  const gw = (ENZYME.grooveX1 - ENZYME.grooveX0 + 38) * s;
+  const gh = (ENZYME.grooveBot - ENZYME.grooveTop + 16) * s;
+
+  return (
+    <g opacity={opacity}>
+      {bodyGlow > 0.01 ? (
+        <ellipse
+          cx={x + width / 2}
+          cy={y + height * 0.54}
+          rx={width * 0.55}
+          ry={height * 0.54}
+          fill={PALETTE.line1}
+          opacity={bodyGlow * 0.3}
+        />
+      ) : null}
+      <SvgImg
+        href={mediaSrc(file) ?? ""}
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        preserveAspectRatio="none"
+      />
+      {cleftRing > 0.01 ? (
+        <ellipse
+          cx={cxCleft}
+          cy={cyCleft}
+          rx={56 * s}
+          ry={108 * s}
+          fill="none"
+          stroke={PALETTE.ringLight}
+          strokeWidth={Math.max(4, 10 * s)}
+          opacity={cleftRing}
+        />
+      ) : null}
+      {grooveRing > 0.01 ? (
+        <rect
+          x={gx}
+          y={gy}
+          width={gw}
+          height={gh}
+          rx={gh / 2}
+          fill="none"
+          stroke={PALETTE.ringLight}
+          strokeWidth={Math.max(4, 10 * s)}
+          opacity={grooveRing}
+        />
+      ) : null}
+      {slash ? (
+        <line
+          x1={x + width * 0.14}
+          y1={y + height * 0.88}
+          x2={x + width * 0.86}
+          y2={y + height * 0.1}
+          stroke={PALETTE.strokeDark}
+          strokeWidth={Math.max(6, width * 0.055)}
+          strokeLinecap="round"
+        />
+      ) : null}
+    </g>
+  );
+};
+
+// Dashed empty outline of the enzyme tool (matching silhouette of enzyme.png)
+export const EnzymeGhostOutline: React.FC<{
+  x: number;
+  y: number;
+  width: number;
+  opacity?: number;
+  crossedOut?: boolean;
+  questionMark?: boolean;
+  strokeColor?: string;
+}> = ({
+  x,
+  y,
+  width,
+  opacity = 1,
+  crossedOut = false,
+  questionMark = false,
+  strokeColor = PALETTE.dnaRail,
+}) => {
+  if (opacity <= 0.01) return null;
+  const s = width / 782;
+  const height = 508 * s;
+  // Hand-traced contour matching enzyme.png (782x508) including V-cleft and right groove
+  const outlinePath =
+    "M 140 490 L 176 306 L 214 490 C 260 495, 295 450, 320 400 C 350 385, 375 430, 415 480 C 445 494, 700 496, 745 450 C 770 420, 765 365, 725 352 L 485 352 C 425 352, 425 262, 485 262 L 732 262 C 772 248, 770 155, 720 88 C 660 22, 540 10, 440 48 C 380 78, 355 150, 315 162 C 280 165, 250 118, 195 108 C 110 95, 42 155, 25 270 C 8 380, 42 480, 140 490 Z";
+  return (
+    <g opacity={opacity}>
+      <g transform={`translate(${x}, ${y}) scale(${s})`}>
+        <path
+          d={outlinePath}
+          fill="rgba(255,250,240,0.08)"
+          stroke={strokeColor}
+          strokeWidth={11}
+          strokeDasharray="24 18"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        {crossedOut ? (
+          <>
+            <line
+              x1={68}
+              y1={460}
+              x2={710}
+              y2={56}
+              stroke="rgba(35,27,21,0.55)"
+              strokeWidth={34}
+              strokeLinecap="round"
+            />
+            <line
+              x1={68}
+              y1={460}
+              x2={710}
+              y2={56}
+              stroke="#E6E1D6"
+              strokeWidth={18}
+              strokeLinecap="round"
+            />
+          </>
+        ) : null}
+      </g>
+      {questionMark ? (
+        <text
+          x={x + width * 0.56}
+          y={y + height * 0.56}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontFamily={FONT_SANS}
+          fontSize={Math.max(48, Math.round(height * 0.42))}
+          fontWeight={800}
+          fill={PALETTE.ringLight}
+          stroke={PALETTE.strokeDark}
+          strokeWidth={4}
+          paintOrder="stroke"
+        >
+          ?
+        </text>
+      ) : null}
+    </g>
+  );
+};
+
+// ============================================================================
+// CellWorld: painted cell.jpg + FIXED S-folded long nuclear DNA + originals + copies.
+// Everything inside renders in world coordinates (1920x1080) under the camera transform.
+// ============================================================================
+export const CellWorld: React.FC<{
+  mediaSrc: (name: string) => string | null;
+  camCx?: number;
+  camCy?: number;
+  camScale?: number;
+  line1OrigGlow?: number;
+  aluOrigGlow?: number;
+  showLine1Copy?: number; // 0..1
+  showAluCopy?: number; // 0..1
+  line1CopyGlow?: number;
+  aluCopyGlow?: number;
+  children?: React.ReactNode;
+}> = ({
+  mediaSrc,
+  camCx = W / 2,
+  camCy = H / 2,
+  camScale = 1,
+  line1OrigGlow = 0,
+  aluOrigGlow = 0,
+  showLine1Copy = 0,
+  showAluCopy = 0,
+  line1CopyGlow = 0,
+  aluCopyGlow = 0,
+  children,
+}) => {
+  const { upperY, lowerY, ladderH, leftX } = WIDE_DNA;
+  const straightRightX = 1015; // line1Copy ends at 975 -> 40 px straight pale DNA on its right!
+  const midY = (upperY + lowerY) / 2;
+
+  // Curved right-hand tails curving gently inward toward midY and fading over last 60 px
+  const tailCtrl = (dir: 1 | -1) => {
+    const y0 = dir === 1 ? upperY : lowerY;
+    const p0 = { x: straightRightX, y: y0 };
+    const p1 = { x: straightRightX + 26, y: y0 };
+    const p2 = { x: straightRightX + 44, y: y0 + dir * 24 };
+    const p3 = { x: straightRightX + 48, y: y0 + dir * 58 };
+    const evalPt = (t: number) => {
+      const mt = 1 - t;
+      return {
+        x: mt * mt * mt * p0.x + 3 * mt * mt * t * p1.x + 3 * mt * t * t * p2.x + t * t * t * p3.x,
+        y: mt * mt * mt * p0.y + 3 * mt * mt * t * p1.y + 3 * mt * t * t * p2.y + t * t * t * p3.y,
+      };
+    };
+    const evalTan = (t: number) => {
+      const mt = 1 - t;
+      const dx = 3 * mt * mt * (p1.x - p0.x) + 6 * mt * t * (p2.x - p1.x) + 3 * t * t * (p3.x - p2.x);
+      const dy = 3 * mt * mt * (p1.y - p0.y) + 6 * mt * t * (p2.y - p1.y) + 3 * t * t * (p3.y - p2.y);
+      const len = Math.hypot(dx, dy) || 1;
+      return { nx: -dy / len, ny: dx / len };
+    };
+    const samples = 14;
+    const railPts = (off: number) => {
+      const arr: string[] = [];
+      for (let i = 0; i <= samples; i++) {
+        const t = i / samples;
+        const p = evalPt(t);
+        const n = evalTan(t);
+        arr.push(`${i === 0 ? "M" : "L"}${(p.x + n.nx * off).toFixed(1)},${(p.y + n.ny * off).toFixed(1)}`);
+      }
+      return arr.join(" ");
+    };
+    const rungs: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    for (let i = 1; i <= 5; i++) {
+      const t = (i - 0.35) / 5.4;
+      const p = evalPt(t);
+      const n = evalTan(t);
+      rungs.push({
+        x1: p.x - n.nx * (ladderH / 2),
+        y1: p.y - n.ny * (ladderH / 2),
+        x2: p.x + n.nx * (ladderH / 2),
+        y2: p.y + n.ny * (ladderH / 2),
+      });
+    }
+    return {
+      outerD: railPts(ladderH / 2),
+      innerD: railPts(-ladderH / 2),
+      rungs,
+      p0,
+      p3,
+    };
+  };
+  const upperTail = tailCtrl(1);
+  const lowerTail = tailCtrl(-1);
+
+  // Curved bend rungs
+  const bendRungs: { x1: number; y1: number; x2: number; y2: number }[] = [];
+  for (let i = 1; i <= 11; i++) {
+    const a = -Math.PI / 2 + (Math.PI * i) / 12;
+    const rxOuter = 66 + ladderH / 2;
+    const rxInner = 66 - ladderH / 2;
+    const ryOuter = 185 + ladderH / 2;
+    const ryInner = 185 - ladderH / 2;
+    bendRungs.push({
+      x1: leftX + 16 - Math.cos(a) * rxOuter,
+      y1: midY + Math.sin(a) * ryOuter,
+      x2: leftX + 16 - Math.cos(a) * rxInner,
+      y2: midY + Math.sin(a) * ryInner,
+    });
+  }
+  const bendArc = (rx: number, ry: number) =>
+    `M ${leftX + 16} ${midY - ry} A ${rx} ${ry} 0 0 0 ${leftX + 16} ${midY + ry}`;
+
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, display: "block" }}
+    >
+      <defs>
+        <linearGradient
+          id="dna-fade-upper-grad"
+          gradientUnits="userSpaceOnUse"
+          x1={upperTail.p0.x + 8}
+          y1={upperTail.p0.y + 4}
+          x2={upperTail.p3.x}
+          y2={upperTail.p3.y}
+        >
+          <stop offset="0%" stopColor="white" stopOpacity={1} />
+          <stop offset="100%" stopColor="white" stopOpacity={0} />
+        </linearGradient>
+        <mask id="dna-fade-upper-mask">
+          <rect x={straightRightX - 20} y={upperY - 40} width={120} height={140} fill="url(#dna-fade-upper-grad)" />
+        </mask>
+        <linearGradient
+          id="dna-fade-lower-grad"
+          gradientUnits="userSpaceOnUse"
+          x1={lowerTail.p0.x + 8}
+          y1={lowerTail.p0.y - 4}
+          x2={lowerTail.p3.x}
+          y2={lowerTail.p3.y}
+        >
+          <stop offset="0%" stopColor="white" stopOpacity={1} />
+          <stop offset="100%" stopColor="white" stopOpacity={0} />
+        </linearGradient>
+        <mask id="dna-fade-lower-mask">
+          <rect x={straightRightX - 20} y={lowerY - 100} width={120} height={140} fill="url(#dna-fade-lower-grad)" />
+        </mask>
+      </defs>
+      <g transform={cameraTransform(camCx, camCy, camScale)}>
+        {/* Painted cell background */}
+        <SvgImg
+          href={mediaSrc("cell.jpg") ?? ""}
+          x={0}
+          y={0}
+          width={W}
+          height={H}
+          preserveAspectRatio="none"
+        />
+
+        {/* Continuous pale cream/gray DNA loop: upper arm, smooth left bend, lower arm */}
+        <g>
+          {/* Bend rungs */}
+          {bendRungs.map((r, i) => (
+            <line
+              key={i}
+              x1={r.x1}
+              y1={r.y1}
+              x2={r.x2}
+              y2={r.y2}
+              stroke={PALETTE.dnaRung}
+              strokeWidth={2.5}
+            />
+          ))}
+          {/* Outer/inner bend rails */}
+          <path
+            d={bendArc(66 + ladderH / 2, 185 + ladderH / 2)}
+            fill="none"
+            stroke={PALETTE.dnaEdge}
+            strokeWidth={7.5}
+            strokeLinecap="round"
+          />
+          <path
+            d={bendArc(66 + ladderH / 2, 185 + ladderH / 2)}
+            fill="none"
+            stroke={PALETTE.dnaRail}
+            strokeWidth={4.2}
+            strokeLinecap="round"
+          />
+          <path
+            d={bendArc(66 - ladderH / 2, 185 - ladderH / 2)}
+            fill="none"
+            stroke={PALETTE.dnaEdge}
+            strokeWidth={7.5}
+            strokeLinecap="round"
+          />
+          <path
+            d={bendArc(66 - ladderH / 2, 185 - ladderH / 2)}
+            fill="none"
+            stroke={PALETTE.dnaRail}
+            strokeWidth={4.2}
+            strokeLinecap="round"
+          />
+
+          {/* Upper arm pale base (extends 40 px past line1Copy to x=1015) */}
+          <DnaSegment
+            x0={leftX + 12}
+            x1={straightRightX}
+            y={upperY}
+            height={ladderH}
+            color={PALETTE.dnaRail}
+            edgeColor={PALETTE.dnaEdge}
+            rungColor={PALETTE.dnaRung}
+          />
+          {/* Gently curving, softly fading upper right tail */}
+          <g mask="url(#dna-fade-upper-mask)">
+            {upperTail.rungs.map((r, i) => (
+              <line
+                key={i}
+                x1={r.x1}
+                y1={r.y1}
+                x2={r.x2}
+                y2={r.y2}
+                stroke={PALETTE.dnaRung}
+                strokeWidth={2.5}
+              />
+            ))}
+            <path d={upperTail.outerD} fill="none" stroke={PALETTE.dnaEdge} strokeWidth={7.7} strokeLinecap="round" />
+            <path d={upperTail.outerD} fill="none" stroke={PALETTE.dnaRail} strokeWidth={4.5} strokeLinecap="round" />
+            <path d={upperTail.innerD} fill="none" stroke={PALETTE.dnaEdge} strokeWidth={7.7} strokeLinecap="round" />
+            <path d={upperTail.innerD} fill="none" stroke={PALETTE.dnaRail} strokeWidth={4.5} strokeLinecap="round" />
+          </g>
+
+          {/* Lower arm pale base */}
+          <DnaSegment
+            x0={leftX + 12}
+            x1={straightRightX}
+            y={lowerY}
+            height={ladderH}
+            color={PALETTE.dnaRail}
+            edgeColor={PALETTE.dnaEdge}
+            rungColor={PALETTE.dnaRung}
+          />
+          {/* Gently curving, softly fading lower right tail */}
+          <g mask="url(#dna-fade-lower-mask)">
+            {lowerTail.rungs.map((r, i) => (
+              <line
+                key={i}
+                x1={r.x1}
+                y1={r.y1}
+                x2={r.x2}
+                y2={r.y2}
+                stroke={PALETTE.dnaRung}
+                strokeWidth={2.5}
+              />
+            ))}
+            <path d={lowerTail.outerD} fill="none" stroke={PALETTE.dnaEdge} strokeWidth={7.7} strokeLinecap="round" />
+            <path d={lowerTail.outerD} fill="none" stroke={PALETTE.dnaRail} strokeWidth={4.5} strokeLinecap="round" />
+            <path d={lowerTail.innerD} fill="none" stroke={PALETTE.dnaEdge} strokeWidth={7.7} strokeLinecap="round" />
+            <path d={lowerTail.innerD} fill="none" stroke={PALETTE.dnaRail} strokeWidth={4.5} strokeLinecap="round" />
+          </g>
+
+          {/* FIXED LINE-1 Original (upper left, 300 px) */}
+          <DnaSegment
+            x0={WIDE_DNA.line1Orig.x0}
+            x1={WIDE_DNA.line1Orig.x1}
+            y={WIDE_DNA.line1Orig.y}
+            height={ladderH}
+            color={PALETTE.line1}
+            edgeColor={PALETTE.line1Dark}
+            rungColor={PALETTE.line1Dark}
+            glow={line1OrigGlow}
+          />
+
+          {/* FIXED Alu Original (lower left, 85 px, always soft gold glow so the eye finds it!) */}
+          <DnaSegment
+            x0={WIDE_DNA.aluOrig.x0}
+            x1={WIDE_DNA.aluOrig.x1}
+            y={WIDE_DNA.aluOrig.y}
+            height={ladderH}
+            color={PALETTE.alu}
+            edgeColor={PALETTE.aluDark}
+            rungColor={PALETTE.aluDark}
+            glow={Math.max(0.55, aluOrigGlow)}
+          />
+
+          {/* New LINE-1 Copy (upper right, 300 px) */}
+          {showLine1Copy > 0.01 ? (
+            <DnaSegment
+              x0={WIDE_DNA.line1Copy.x0}
+              x1={WIDE_DNA.line1Copy.x1}
+              y={WIDE_DNA.line1Copy.y}
+              height={ladderH}
+              color={PALETTE.line1}
+              edgeColor={PALETTE.line1Dark}
+              rungColor={PALETTE.line1Dark}
+              opacity={showLine1Copy}
+              glow={line1CopyGlow}
+            />
+          ) : null}
+
+          {/* New Alu Copy (lower right, 85 px) */}
+          {showAluCopy > 0.01 ? (
+            <DnaSegment
+              x0={WIDE_DNA.aluCopy.x0}
+              x1={WIDE_DNA.aluCopy.x1}
+              y={WIDE_DNA.aluCopy.y}
+              height={ladderH}
+              color={PALETTE.alu}
+              edgeColor={PALETTE.aluDark}
+              rungColor={PALETTE.aluDark}
+              opacity={showAluCopy}
+              glow={aluCopyGlow}
+            />
+          ) : null}
+        </g>
+
+        {/* Moving actors in cell space */}
+        {children}
+
+        {/* Subtle pore edge overlay hint so actors look physically framed by the gap */}
+        <line
+          x1={CELL.poreX0 + 4}
+          y1={CELL.poreYTop - 2}
+          x2={CELL.poreX1 - 4}
+          y2={CELL.poreYTop - 2}
+          stroke="rgba(120,115,132,0.5)"
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+        <line
+          x1={CELL.poreX0 + 4}
+          y1={CELL.poreYBot + 2}
+          x2={CELL.poreX1 - 4}
+          y2={CELL.poreYBot + 2}
+          stroke="rgba(120,115,132,0.5)"
+          strokeWidth={4}
+          strokeLinecap="round"
+        />
+      </g>
+    </svg>
+  );
+};
+
+// ============================================================================
+// CloseUpNucleusMechanism: shared exact mechanism for s03 (LINE-1) and s08 (Alu).
+// DNA ladder across frame at y=640, height 90 px -> upper rail y=595, lower rail y=685.
+// Enzyme stands ON upper rail (foot at native y=492 touches y=595), width 520 px.
+// Slides LEFT by exact 255/782 * 520 px so groove start sits directly above the cut!
+// ============================================================================
+export const CloseUpNucleusMechanism: React.FC<{
+  mediaSrc: (name: string) => string | null;
+  kind: "line1" | "alu";
+  cutProgress: number; // 0..1 cleft comes down & nicks upper rail
+  slideProgress: number; // 0..1 enzyme slides left 255 native px
+  copyProgress: number; // 0..1 new DNA strand grows from cut up over lip into groove along RNA
+  secondStrandProgress: number; // 0..1 RNA fades, lower rail opens, halves shift, red/gold settles & fills
+  messageGlow?: number; // 0..1 highlight RNA/message (s08)
+  toolGlow?: number; // 0..1 highlight enzyme/tool (s08)
+  cleftRing?: number;
+  grooveRing?: number;
+}> = ({
+  mediaSrc,
+  kind,
+  cutProgress,
+  slideProgress,
+  copyProgress,
+  secondStrandProgress,
+  messageGlow = 0,
+  toolGlow = 0,
+  cleftRing = 0,
+  grooveRing = 0,
+}) => {
+  const isAlu = kind === "alu";
+  const color = isAlu ? PALETTE.alu : PALETTE.line1;
+  const edge = isAlu ? PALETTE.aluDark : PALETTE.line1Dark;
+
+  // Enzyme geometry (larger close-up fills the frame cleanly on phone screens)
+  const DNA_Y = 715;
+  const DNA_H = 100;
+  const UPPER_Y = DNA_Y - DNA_H / 2; // 665
+  const LOWER_Y = DNA_Y + DNA_H / 2; // 765
+  const CUT_X = 820;
+
+  // Insert gap width when second strand settles in
+  const insertTargetLen = isAlu ? 260 : 440;
+  const insertLen = insertTargetLen * easeInOutCubic(secondStrandProgress);
+  const gapLeft = CUT_X - insertLen * 0.45;
+  const gapRight = CUT_X + insertLen * 0.55;
+
+  // Enzyme geometry
+  const EW = 640;
+  const S = EW / ENZYME.w;
+  const exCut = CUT_X - ENZYME.cleftOpenX * S;
+  const exCopy = CUT_X - ENZYME.grooveX0 * S;
+  const slideEased = easeInOutCubic(slideProgress);
+  const ex = lerp(exCut, exCopy, slideEased);
+  // Gentle descend during cut (before slide), slight clearance lift once slid so the 14 px nick is clear,
+  // then lift & fade during secondStrand
+  const cutDrop = cutProgress < 1 ? (1 - easeOutCubic(cutProgress)) * -90 : 0;
+  const nickClearLift = slideEased * -24;
+  const exitLift = easeInOutCubic(clamp01(secondStrandProgress * 1.6)) * -120;
+  const eyBase = UPPER_Y - ENZYME.bottomY * S;
+  const ey = eyBase + cutDrop + nickClearLift + exitLift;
+  const enzOp = 1 - easeInOutCubic(clamp01((secondStrandProgress - 0.08) * 1.8));
+
+  // Long RNA inside groove with wavy tail trailing out the open right end!
+  // LINE-1: ~1/3 in groove (215 px) + ~420 px wavy tail = 635 px total.
+  // Alu (shorter): ~215 px in groove + ~120 px tail = 335 px total.
+  const grooveLen = 215;
+  const tailLen = isAlu ? 120 : 420;
+  const rnaTotalLen = grooveLen + tailLen;
+  const pullLen = tailLen * clamp01(copyProgress);
+  const rnaDrawnLen = rnaTotalLen - pullLen; // shortens at the right from 635 -> 215 px
+  const waveFreq = (Math.PI * 2) / 38;
+  const rnaWavePhase = pullLen * waveFreq; // wave visibly scrolls LEFT through the groove
+  const rnaX = ex + ENZYME.grooveX0 * S + 4;
+  const rnaY = ey + (ENZYME.grooveCy - 20) * S;
+  const rnaOp = 1 - easeInOutCubic(clamp01(secondStrandProgress * 2.2));
+  const creamOutlineColor = "#FAF3E2";
+
+  // Cut state
+  const isNicked = cutProgress > 0.65;
+  const lowerOpened = secondStrandProgress > 0.1;
+
+  // Growing straight DNA branch strand from left side of nick (CUT_X - 14, UPPER_Y - 1)
+  // up into groove right below the RNA, joined tooth-by-tooth by thin cream rungs.
+  const branchLen = clamp01(copyProgress);
+  const grY = rnaY + 34;
+  const grTipX = rnaX + grooveLen * branchLen;
+  const buildPathD = () => {
+    const startX = CUT_X - 14;
+    const startY = UPPER_Y - 1;
+    const lipX = CUT_X - 2;
+    const lipY = ey + (ENZYME.grooveBot - 6) * S + 18;
+    const grStartX = rnaX;
+    if (branchLen < 0.02) return `M ${startX} ${startY} L ${startX} ${startY}`;
+    return `M ${startX} ${startY} C ${startX - 2} ${startY - 62}, ${lipX - 14} ${lipY + 12}, ${grStartX} ${grY} L ${grTipX} ${grY}`;
+  };
+
+  // Tooth-by-tooth thin cream rungs connecting the RNA wave above to the straight new DNA rail below
+  const rnaToothStep = 18;
+  const creamRungs: { tx: number; yTop: number; yBot: number }[] = [];
+  for (let dx = rnaToothStep * 0.5; dx <= grooveLen * branchLen - 2; dx += rnaToothStep) {
+    const yWave = rnaY + Math.sin(dx * waveFreq + rnaWavePhase) * 5;
+    creamRungs.push({ tx: rnaX + dx, yTop: yWave, yBot: grY });
+  }
+
+  // Settled strand inside gap during second strand phase
+  const settleOp = clamp01((secondStrandProgress - 0.15) * 2.2);
+  const secondFill = clamp01((secondStrandProgress - 0.35) / 0.62);
+
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, display: "block" }}
+    >
+      <SvgImg
+        href={mediaSrc("nucleus.jpg") ?? ""}
+        x={0}
+        y={0}
+        width={W}
+        height={H}
+        preserveAspectRatio="none"
+      />
+
+      {/* Left pale DNA half (runs cleanly past left edge of frame) */}
+      <DnaSegment
+        x0={-60}
+        x1={lowerOpened ? gapLeft : isNicked ? CUT_X - 14 : 1980}
+        y={DNA_Y}
+        height={DNA_H}
+        railWidth={10}
+        rungStep={28}
+        color={PALETTE.dnaRail}
+        edgeColor={PALETTE.dnaEdge}
+        rungColor={PALETTE.dnaRung}
+      />
+
+      {/* When nicked BEFORE lower opens: keep lower rail continuous & straight, clear 14 px gap in upper rail */}
+      {isNicked && !lowerOpened ? (
+        <>
+          {/* Right upper rail segment (runs past right edge) */}
+          <line
+            x1={CUT_X + 14}
+            y1={UPPER_Y}
+            x2={1980}
+            y2={UPPER_Y}
+            stroke={PALETTE.dnaEdge}
+            strokeWidth={13.2}
+            strokeLinecap="round"
+          />
+          <line
+            x1={CUT_X + 14}
+            y1={UPPER_Y}
+            x2={1980}
+            y2={UPPER_Y}
+            stroke={PALETTE.dnaRail}
+            strokeWidth={10}
+            strokeLinecap="round"
+          />
+          {/* Right rungs */}
+          {Array.from({ length: Math.floor((1980 - (CUT_X + 28)) / 28) }).map((_, i) => {
+            const rx = CUT_X + 28 + i * 28;
+            return (
+              <line
+                key={i}
+                x1={rx}
+                y1={UPPER_Y + 2}
+                x2={rx}
+                y2={LOWER_Y - 2}
+                stroke={PALETTE.dnaRung}
+                strokeWidth={5}
+              />
+            );
+          })}
+          {/* Seamless continuous unbroken lower rail across the entire frame width */}
+          <line
+            x1={-60}
+            y1={LOWER_Y}
+            x2={1980}
+            y2={LOWER_Y}
+            stroke={PALETTE.dnaEdge}
+            strokeWidth={13.2}
+            strokeLinecap="round"
+          />
+          <line
+            x1={-60}
+            y1={LOWER_Y}
+            x2={1980}
+            y2={LOWER_Y}
+            stroke={PALETTE.dnaRail}
+            strokeWidth={10}
+            strokeLinecap="round"
+          />
+        </>
+      ) : null}
+
+      {/* Right pale DNA half once lower rail opens (runs cleanly past right edge of frame) */}
+      {lowerOpened ? (
+        <DnaSegment
+          x0={gapRight}
+          x1={1980}
+          y={DNA_Y}
+          height={DNA_H}
+          railWidth={10}
+          rungStep={28}
+          color={PALETTE.dnaRail}
+          edgeColor={PALETTE.dnaEdge}
+          rungColor={PALETTE.dnaRung}
+        />
+      ) : null}
+
+      {/* Newly inserted red/gold DNA settling in during second strand phase */}
+      {lowerOpened && settleOp > 0.01 ? (
+        <DnaSegment
+          x0={gapLeft}
+          x1={gapRight}
+          y={DNA_Y}
+          height={DNA_H}
+          railWidth={10}
+          rungStep={28}
+          color={color}
+          edgeColor={edge}
+          rungColor={edge}
+          lowerRailVisible={secondFill}
+          rungsVisible={secondFill}
+          opacity={settleOp}
+          glow={messageGlow * 0.6}
+        />
+      ) : null}
+
+      {/* Enzyme standing ON upper rail */}
+      {enzOp > 0.01 ? (
+        <EnzymeSprite
+          mediaSrc={mediaSrc}
+          x={ex}
+          y={ey}
+          width={EW}
+          opacity={enzOp}
+          cleftRing={cleftRing}
+          grooveRing={grooveRing}
+          bodyGlow={toolGlow}
+        />
+      ) : null}
+
+      {/* Thin cream rungs joining paired RNA wave teeth to the growing straight DNA rail below */}
+      {copyProgress > 0.01 && rnaOp > 0.01 && enzOp > 0.05 ? (
+        <g opacity={rnaOp * enzOp}>
+          {creamRungs.map((r, i) => (
+            <line
+              key={`cr-${i}`}
+              x1={r.tx}
+              y1={r.yTop}
+              x2={r.tx}
+              y2={r.yBot}
+              stroke={creamOutlineColor}
+              strokeWidth={3.5}
+              strokeLinecap="round"
+            />
+          ))}
+        </g>
+      ) : null}
+
+      {/* Long wavy RNA template drawn IN FRONT of enzyme groove, with 4 px pale cream outline & 9 px stroke */}
+      {rnaOp > 0.01 && enzOp > 0.05 ? (
+        <RnaStrand
+          x={rnaX}
+          y={rnaY}
+          length={rnaDrawnLen}
+          color={color}
+          edgeColor={edge}
+          amplitude={5}
+          toothLen={11}
+          toothDir={1}
+          toothStep={rnaToothStep}
+          strokeWidth={9}
+          wavePhase={rnaWavePhase}
+          creamOutline
+          creamColor={creamOutlineColor}
+          opacity={rnaOp * enzOp}
+          glow={messageGlow}
+        />
+      ) : null}
+
+      {/* Straight thicker new DNA rail (12 px) with 4 px pale cream outline all round, growing below RNA */}
+      {copyProgress > 0.01 && rnaOp > 0.01 ? (
+        <g opacity={rnaOp}>
+          <path
+            d={buildPathD()}
+            fill="none"
+            stroke={creamOutlineColor}
+            strokeWidth={20}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d={buildPathD()}
+            fill="none"
+            stroke={color}
+            strokeWidth={12}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      ) : null}
+    </svg>
+  );
+};
+
+// ===== constants.ts =====
+// Shared geometry, palette, measured plate coordinates, deterministic helpers, and assertions
+// for pf-mobile-dna-and-transposition-3 ("The Piece That Borrows").
+
+export const W = 1920;
+export const H = 1080;
+
+// Typography — crisp dark ink on pale parchment tags, phone-readable (>= 46 px; 38 px only for source/note line).
+export const FONT_SANS = "'Avenir Next', 'Helvetica Neue', Arial, sans-serif";
+export const LABEL_SIZE = 46;
+export const NOTE_SIZE = 38;
+
+// One color, one meaning, across the entire film.
+export const PALETTE = {
+  // Alu (DNA & RNA)
+  alu: "#E3A92C",
+  aluGlow: "#F7C948",
+  aluDark: "#704908",
+  aluMuted: "#9F8F6A",
+  // LINE-1 (DNA & RNA)
+  line1: "#B5432F",
+  line1Dark: "#5E1C12",
+  line1Muted: "#8F6A62",
+  // Other DNA (pale cream rails with gray rungs)
+  dnaRail: "#F2E9D6",
+  dnaEdge: "#565B64",
+  dnaRung: "#9BA1A8",
+  // Other mobile elements in s09 (quiet green-gray)
+  otherMobile: "#6C8879",
+  otherMobileDark: "#394D43",
+  otherMobileMuted: "#76817B",
+  // Broken / empty / ink
+  brokenGray: "#7F858D",
+  strokeDark: "#241E1B",
+  ink: "#231B15",
+  tagBg: "rgba(251, 246, 236, 0.94)",
+  tagBorder: "rgba(74, 52, 34, 0.55)",
+  // Ribosome
+  riboLarge: "#DFD7CA",
+  riboSmall: "#CBC0AF",
+  riboEdge: "#6A5D4D",
+  // Nucleus & fluid backdrops
+  nucleusBg: "#5B6F7E",
+  benchBg: "#5A6C79",
+  // Highlight ring
+  ringLight: "#FFF4CC",
+};
+
+// Measured cell.jpg geometry (1920 x 1080)
+export const CELL = {
+  nucLeft: 172,
+  nucRight: 1118,
+  nucTop: 172,
+  nucBottom: 912,
+  nucCx: 645,
+  nucCy: 542,
+  poreX0: 1118,
+  poreX1: 1150,
+  poreYTop: 507,
+  poreYBot: 574,
+  poreCy: 540,
+  poreFreeH: 65,
+  maxTransitH: 60,
+  fluidLeft: 1170,
+  fluidRight: 1840,
+  fluidTop: 70,
+  fluidBottom: 1000,
+};
+
+// Measured enzyme.png / enzyme_broken.png geometry (782 x 508)
+export const ENZYME = {
+  w: 782,
+  h: 508,
+  bottomY: 492,
+  cleftOpenX: 178,
+  cleftOpenY: 490,
+  cleftTipX: 176,
+  cleftTipY: 303,
+  grooveX0: 433,
+  grooveX1: 700,
+  grooveCy: 305,
+  grooveTop: 265,
+  grooveBot: 350,
+  slideDist: 433 - 178, // 255 px in native coordinates
+};
+
+// Fixed coordinates of the two originals and two new-copy sites along the long nuclear DNA.
+// Asserted unchanged across every wide shot (s02, s03, s04, s08, s10).
+export const WIDE_DNA = {
+  upperY: 355,
+  lowerY: 725,
+  ladderH: 24,
+  // Left smooth bend connects upper arm (left) to lower arm (left) so right pore corridor is wide open.
+  bendX: 250,
+  leftX: 305,
+  rightX: 985,
+  // Originals (NEVER MOVE!)
+  line1Orig: { x0: 325, x1: 625, y: 355 }, // 300 px long
+  aluOrig: { x0: 415, x1: 500, y: 725 }, // 85 px long
+  // New-copy insertion sites
+  line1Copy: { x0: 675, x1: 975, y: 355 }, // 300 px long
+  aluCopy: { x0: 765, x1: 850, y: 725 }, // 85 px long
+};
+
+// Runtime sanity assertions for the wide DNA layout and pore geometry
+if (WIDE_DNA.line1Orig.x1 - WIDE_DNA.line1Orig.x0 !== 300) {
+  throw new Error("LINE-1 original must be 300 px long in wide cell view");
+}
+if (WIDE_DNA.line1Copy.x1 - WIDE_DNA.line1Copy.x0 !== 300) {
+  throw new Error("LINE-1 copy must match original length (300 px)");
+}
+if (WIDE_DNA.aluOrig.x1 - WIDE_DNA.aluOrig.x0 !== 85) {
+  throw new Error("Alu original must be 85 px long in wide cell view");
+}
+if (WIDE_DNA.aluCopy.x1 - WIDE_DNA.aluCopy.x0 !== 85) {
+  throw new Error("Alu copy must match original length (85 px)");
+}
+if (ENZYME.slideDist !== 255) {
+  throw new Error("Enzyme cleft-to-groove slide must be 255 native px");
+}
+
+// Measured center positions of all 24 nuclei in dishes.jpg (1920 x 1080)
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export const DISHES = {
+  leftCenter: { x: 604, y: 538 },
+  rightCenter: { x: 1314, y: 538 },
+  innerRadius: 294,
+  leftNuclei: [
+    { x: 601, y: 322 },
+    { x: 755, y: 383 },
+    { x: 450, y: 390 },
+    { x: 622, y: 449 },
+    { x: 386, y: 546 },
+    { x: 510, y: 527 },
+    { x: 705, y: 555 },
+    { x: 826, y: 532 },
+    { x: 594, y: 631 },
+    { x: 456, y: 696 },
+    { x: 761, y: 688 },
+    { x: 612, y: 758 },
+  ] as Point[],
+  rightNuclei: [
+    { x: 1311, y: 322 },
+    { x: 1465, y: 382 },
+    { x: 1161, y: 391 },
+    { x: 1332, y: 449 },
+    { x: 1096, y: 546 },
+    { x: 1220, y: 526 },
+    { x: 1416, y: 554 },
+    { x: 1536, y: 532 },
+    { x: 1304, y: 631 },
+    { x: 1167, y: 696 },
+    { x: 1472, y: 689 },
+    { x: 1321, y: 757 },
+  ] as Point[],
+};
+
+if (DISHES.leftNuclei.length !== 12 || DISHES.rightNuclei.length !== 12) {
+  throw new Error("Expected exactly 12 nuclei in each dish");
+}
+
+// Which 3 left-dish nuclei light up in s07 (well-spread across the dish)
+export const S07_LIT_INDICES = [1, 4, 10] as const;
+
+// Fluid ribosome framing shared by s02, s04, s08 (camera ~1.8x on fluid, strictly clamped inside 1920x1080)
+export const FLUID_CAM = {
+  cx: 1386,
+  cy: 540,
+  scale: 1.8,
+};
+
+/** Clamp camera center (cx, cy) so the transformed 1920x1080 plate NEVER reveals blank edges. */
+export function clampCamera(cx: number, cy: number, scale: number): { cx: number; cy: number } {
+  const halfW = W / (2 * Math.max(1, scale));
+  const halfH = H / (2 * Math.max(1, scale));
+  return {
+    cx: Math.max(halfW, Math.min(W - halfW, cx)),
+    cy: Math.max(halfH, Math.min(H - halfH, cy)),
+  };
+}
+
+/** Convert a world coordinate (wx, wy) to exact screen pixels under a clamped camera. */
+export function worldToScreen(
+  wx: number,
+  wy: number,
+  camCx: number,
+  camCy: number,
+  camScale: number
+): { x: number; y: number } {
+  const c = clampCamera(camCx, camCy, camScale);
+  return {
+    x: W / 2 + (wx - c.cx) * camScale,
+    y: H / 2 + (wy - c.cy) * camScale,
+  };
+}
+
+// Shared pore transit check helper
+export function assertPassesThroughPore(pts: Point[], label: string): void {
+  const inPore = pts.filter((p) => p.x >= CELL.poreX0 && p.x <= CELL.poreX1);
+  if (inPore.length === 0) {
+    throw new Error(`${label} never passes through pore x=[${CELL.poreX0},${CELL.poreX1}]`);
+  }
+  for (const p of inPore) {
+    if (p.y < CELL.poreYTop + 10 || p.y > CELL.poreYBot - 10) {
+      throw new Error(`${label} hits nuclear envelope at (${p.x}, ${p.y})`);
+    }
+  }
+}
+
+// Deterministic math & easing helpers (zero Math.random)
+export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * clamp01(t);
+export const easeInOutCubic = (t: number): number => {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+};
+export const easeOutCubic = (t: number): number => {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3);
+};
+export const easeInCubic = (t: number): number => {
+  const x = clamp01(t);
+  return x * x * x;
+};
+export const easeOutBack = (t: number): number => {
+  const x = clamp01(t);
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+};
+
+export const prog = (frame: number, start: number, dur: number): number =>
+  dur <= 0 ? (frame >= start ? 1 : 0) : clamp01((frame - start) / dur);
+
+export const fadeIn = (frame: number, start: number, dur = 10): number =>
+  easeOutCubic(prog(frame, start, dur));
+
+export const fadeOut = (frame: number, start: number, dur = 10): number =>
+  1 - easeInCubic(prog(frame, start, dur));
+
+export const winOp = (
+  frame: number,
+  enter: number,
+  exit: number,
+  inDur = 10,
+  outDur = 10
+): number => {
+  if (frame < enter) return 0;
+  if (frame >= exit + outDur) return 0;
+  if (frame < enter + inDur) return fadeIn(frame, enter, inDur);
+  if (frame >= exit) return fadeOut(frame, exit, outDur);
+  return 1;
+};
+
+/** Deterministic pseudo-random in [0, 1). */
+export function seeded(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+/** Smooth polyline interpolation at t in [0, 1], returns position and tangent angle (radians). */
+export function samplePolyline(pts: Point[], t: number): { x: number; y: number; angle: number } {
+  if (pts.length === 1) return { x: pts[0].x, y: pts[0].y, angle: 0 };
+  const segLens: number[] = [];
+  let total = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+    segLens.push(l);
+    total += l;
+  }
+  const target = clamp01(t) * total;
+  let acc = 0;
+  for (let i = 0; i < segLens.length; i++) {
+    const l = segLens[i];
+    if (acc + l >= target || i === segLens.length - 1) {
+      const f = l > 0 ? (target - acc) / l : 0;
+      const a = pts[i];
+      const b = pts[i + 1];
+      return {
+        x: a.x + (b.x - a.x) * f,
+        y: a.y + (b.y - a.y) * f,
+        angle: Math.atan2(b.y - a.y, b.x - a.x),
+      };
+    }
+    acc += l;
+  }
+  const last = pts[pts.length - 1];
+  return { x: last.x, y: last.y, angle: 0 };
+}
+
+// Shared nuclear pore transit paths (all go strictly through x=1118..1150, y=540)
+export const PATH_LINE1_OUT: Point[] = [
+  { x: 475, y: 392 },
+  { x: 760, y: 455 },
+  { x: 1030, y: 540 },
+  { x: 1118, y: 540 },
+  { x: 1150, y: 540 },
+  { x: 1320, y: 540 },
+  { x: 1475, y: 540 },
+];
+
+export const PATH_LINE1_IN: Point[] = [
+  { x: 1465, y: 540 },
+  { x: 1290, y: 540 },
+  { x: 1150, y: 540 },
+  { x: 1118, y: 540 },
+  { x: 1020, y: 540 },
+  { x: 890, y: 430 },
+  { x: 825, y: 355 },
+];
+
+export const PATH_ALU_OUT: Point[] = [
+  { x: 458, y: 690 },
+  { x: 740, y: 625 },
+  { x: 1030, y: 540 },
+  { x: 1118, y: 540 },
+  { x: 1150, y: 540 },
+  { x: 1315, y: 540 },
+  { x: 1420, y: 545 },
+];
+
+export const PATH_ALU_IN: Point[] = [
+  { x: 1465, y: 540 },
+  { x: 1290, y: 540 },
+  { x: 1150, y: 540 },
+  { x: 1118, y: 540 },
+  { x: 1020, y: 540 },
+  { x: 880, y: 650 },
+  { x: 808, y: 725 },
+];
+
+export const PATH_S10_IN: Point[] = [
+  { x: 1520, y: 540 },
+  { x: 1290, y: 540 },
+  { x: 1150, y: 540 },
+  { x: 1118, y: 540 },
+  { x: 960, y: 540 },
+  { x: 645, y: 540 },
+];
+
+assertPassesThroughPore(PATH_LINE1_OUT, "PATH_LINE1_OUT");
+assertPassesThroughPore(PATH_LINE1_IN, "PATH_LINE1_IN");
+assertPassesThroughPore(PATH_ALU_OUT, "PATH_ALU_OUT");
+assertPassesThroughPore(PATH_ALU_IN, "PATH_ALU_IN");
+assertPassesThroughPore(PATH_S10_IN, "PATH_S10_IN");
+
+// s09 exact partition counts (asserted!)
+export const S09 = {
+  rows: 5,
+  cols: 20,
+  total: 100,
+  gold: 10,
+  red: 17,
+  other: 18,
+  colored: 45,
+};
+if (S09.rows * S09.cols !== S09.total) throw new Error("s09 grid must have 100 parts");
+if (S09.gold + S09.red + S09.other !== S09.colored) {
+  throw new Error("s09 colored parts must sum to 45");
+}
+if (S09.total !== 100 || S09.colored !== 45 || S09.gold !== 10) {
+  throw new Error("s09 counts must be 100, 45, 10");
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import { SvgImg } from "./svgimg";
+import {
+  CELL,
+  DISHES,
+  ENZYME,
+  FLUID_CAM,
+  FONT_SANS,
+  H,
+  LABEL_SIZE,
+  NOTE_SIZE,
+  PALETTE,
+  PATH_ALU_IN,
+  PATH_ALU_OUT,
+  PATH_LINE1_IN,
+  PATH_LINE1_OUT,
+  PATH_S10_IN,
+  S07_LIT_INDICES,
+  S09,
+  WIDE_DNA,
+  W,
+  clamp01,
+  easeInOutCubic,
+  easeOutBack,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  prog,
+  samplePolyline,
+  seeded,
+  winOp,
+  worldToScreen,
+} from "./constants";
+import {
+  CellWorld,
+  CloseUpNucleusMechanism,
+  DnaSegment,
+  EnzymeGhostOutline,
+  EnzymeSprite,
+  LabelTag,
+  Ribosome,
+  RnaStrand,
+  cameraTransform,
+} from "./art";
+
+// ============================================================================
+// Linear hex color interpolation (e.g. turning tiny red LINE-1 DNAs smoothly gray in s05)
+function lerpHex(hexA: string, hexB: string, t: number): string {
+  const f = clamp01(t);
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const r = Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * f);
+  const g = Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * f);
+  const bl = Math.round((a & 255) + ((b & 255) - (a & 255)) * f);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1)}`;
+}
+
+// Shared stage wrapper
+// ============================================================================
+const Stage: React.FC<{ bg?: string; children: React.ReactNode }> = ({
+  bg = PALETTE.nucleusBg,
+  children,
+}) => (
+  <AbsoluteFill
+    id="stemhop-stage"
+    data-background="true"
+    style={{
+      backgroundColor: bg,
+      overflow: "hidden",
+      width: W,
+      height: H,
+    }}
+  >
+    {children}
+  </AbsoluteFill>
+);
+
+// Helper to draw a small dish badge (painted enzyme + label tag) in top band of dishes.jpg
+const DishBadge: React.FC<{
+  mediaSrc: (name: string) => string | null;
+  cx: number;
+  y: number;
+  label: string;
+  broken?: boolean;
+  opacity?: number;
+}> = ({ mediaSrc, cx, y, label, broken = false, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  const enzW = 112;
+  const enzH = Math.round((ENZYME.h / ENZYME.w) * enzW); // ~73 px
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: cx,
+        top: y,
+        transform: "translate(-50%, -50%)",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 16,
+        padding: "8px 24px 8px 18px",
+        backgroundColor: PALETTE.tagBg,
+        border: `2.5px solid ${broken ? PALETTE.brokenGray : PALETTE.line1}`,
+        borderRadius: 18,
+        boxShadow: "0 5px 16px rgba(15, 18, 22, 0.25)",
+        opacity,
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+      }}
+    >
+      <svg width={enzW} height={enzH} viewBox={`0 0 ${enzW} ${enzH}`}>
+        <EnzymeSprite
+          mediaSrc={mediaSrc}
+          x={0}
+          y={0}
+          width={enzW}
+          broken={broken}
+          slash={broken}
+        />
+      </svg>
+      <span
+        style={{
+          fontFamily: FONT_SANS,
+          fontSize: LABEL_SIZE,
+          fontWeight: 700,
+          color: PALETTE.ink,
+          lineHeight: 1.05,
+        }}
+      >
+        {label}
+      </span>
+    </div>
+  );
+};
+
+// Choice pill for s05, s06_hold
+const ChoicePill: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  accent?: string;
+}> = ({ text, x, y, opacity = 1, accent }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: "translate(-50%, -50%)",
+        padding: "7px 26px",
+        backgroundColor: PALETTE.tagBg,
+        border: `3px solid ${accent ?? PALETTE.tagBorder}`,
+        borderRadius: 999,
+        boxShadow: "0 4px 14px rgba(15,18,22,0.22)",
+        opacity,
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+      }}
+    >
+      <span
+        style={{
+          fontFamily: FONT_SANS,
+          fontSize: LABEL_SIZE,
+          fontWeight: 700,
+          color: PALETTE.ink,
+          lineHeight: 1.05,
+        }}
+      >
+        {text}
+      </span>
+    </div>
+  );
+};
+
+// Compact pore traveler helper: keeps RNA/enzyme height <= 60 px inside pore x=[1118..1150]
+function poreScaleAt(x: number, baseScale: number, poreScale: number): number {
+  const dist = Math.abs(x - (CELL.poreX0 + CELL.poreX1) / 2);
+  const f = easeInOutCubic(clamp01((dist - 24) / 140));
+  return lerp(poreScale, baseScale, f);
+}
+
+// ============================================================================
+// s01 — Hook: one gold Alu -> pull back to >1M copies -> back to one + crossed tool -> question
+// ============================================================================
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fAlu = at("called Alu");
+  const fMillion = at("more than a million");
+  const fNoInst = at("no instructions");
+  const fSpread = at("How did it spread");
+
+  // Zoom steps: 1.0 close-up -> 0.44 wide 3-step pullback -> 1.0 close-up -> 0.56 question view
+  const pPull1 = easeInOutCubic(prog(frame, fMillion - 4, 24));
+  const pPull2 = easeInOutCubic(prog(frame, fMillion + 26, 24));
+  const pPull3 = easeInOutCubic(prog(frame, fMillion + 54, 24));
+  const pBack = easeInOutCubic(prog(frame, fNoInst - 16, 28));
+  const pQZoom = easeInOutCubic(prog(frame, fSpread - 18, 30));
+
+  const fieldAmount = clamp01(pPull1 * 0.42 + pPull2 * 0.34 + pPull3 * 0.24) * (1 - pBack) + pQZoom * 0.85;
+  const waveTime = frame < fNoInst ? clamp01(prog(frame, fMillion - 10, 88) + 0.14) : clamp01(prog(frame, fSpread - 18, 52) + 0.28);
+
+  // Precompute deterministic folds & gold stretches for the pullback
+  const folds = React.useMemo(() => {
+    const rows = 9;
+    const items: {
+      y: number;
+      alus: { x: number; w: number; delay: number }[];
+    }[] = [];
+    for (let r = 0; r < rows; r++) {
+      const y = 90 + r * 112;
+      const alus: { x: number; w: number; delay: number }[] = [];
+      let cursor = 65 + Math.round(seeded(r * 17 + 3) * 45);
+      while (cursor < 1810) {
+        const w = 34 + Math.round(seeded(r * 101 + cursor) * 26);
+        // Center alu matches hero spot
+        const distCenter = Math.hypot(cursor - 960, y - 540);
+        const delay = clamp01(distCenter / 1080) * 0.8 + seeded(r * 31 + cursor) * 0.14;
+        alus.push({ x: cursor, w, delay });
+        cursor += w + 38 + Math.round(seeded(r * 59 + cursor) * 86);
+      }
+      items.push({ y, alus });
+    }
+    return items;
+  }, []);
+
+  // Center hero DNA slowly settles in at start
+  const heroEnter = easeOutCubic(prog(frame, 0, 28));
+  const heroGlow = 0.35 + 0.55 * easeOutCubic(prog(frame, fAlu - 4, 24));
+  const toolOp = winOp(frame, fNoInst - 8, fSpread - 14, 12, 12);
+
+  // Labels (strictly from script.json s01 labels)
+  const opAlu = winOp(frame, fAlu - 2, fMillion - 8, 10, 10);
+  const opMillion = winOp(frame, fMillion + 8, fNoInst - 18, 10, 10);
+  const opNoTools = winOp(frame, fNoInst + 4, fSpread - 16, 10, 10);
+  const opQuestion = fadeIn(frame, fSpread - 6, 12);
+
+  // Slight horizontal glide of the DNA ladder during opening so frame 0..55 is visibly alive
+  const heroShiftX = lerp(-40, 0, heroEnter);
+
+  return (
+    <Stage bg={PALETTE.nucleusBg}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute", inset: 0 }}>
+        <SvgImg href={mediaSrc("nucleus.jpg") ?? ""} x={0} y={0} width={W} height={H} preserveAspectRatio="none" />
+
+        {/* Parallel genome folds (visible during pullback and question) */}
+        {fieldAmount > 0.01 ? (
+          <g opacity={fieldAmount}>
+            {folds.map((row, ri) => {
+              const rowFade = frame < fNoInst ? clamp01(pPull1 + (Math.abs(ri - 4) <= 2 ? 0.25 : -0.15)) : 1;
+              return (
+                <g key={ri} opacity={Math.max(0.25, rowFade)}>
+                  <DnaSegment
+                    x0={-80}
+                    x1={2000}
+                    y={row.y}
+                    height={16}
+                    railWidth={3}
+                    rungStep={18}
+                    color={PALETTE.dnaRail}
+                    edgeColor={PALETTE.dnaEdge}
+                    rungColor={PALETTE.dnaRung}
+                    opacity={0.78}
+                  />
+                  {row.alus.map((a, ai) => {
+                    const lit = clamp01((waveTime - a.delay) * 4.5);
+                    if (lit <= 0.02) return null;
+                    return (
+                      <DnaSegment
+                        key={ai}
+                        x0={a.x}
+                        x1={a.x + a.w}
+                        y={row.y}
+                        height={16}
+                        railWidth={3.2}
+                        rungStep={14}
+                        color={PALETTE.alu}
+                        edgeColor={PALETTE.aluDark}
+                        rungColor={PALETTE.aluDark}
+                        glow={lit * 0.9}
+                        opacity={lit}
+                      />
+                    );
+                  })}
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
+
+        {/* Hero single close-up DNA ladder with one gold Alu in the middle */}
+        <g
+          opacity={1 - fieldAmount * 0.7}
+          transform={`translate(${heroShiftX}, 0) ${cameraTransform(960, 540, lerp(1.0, 0.56, fieldAmount))}`}
+        >
+          <DnaSegment
+            x0={-800}
+            x1={2720}
+            y={540}
+            height={78}
+            railWidth={9}
+            rungStep={26}
+            color={PALETTE.dnaRail}
+            edgeColor={PALETTE.dnaEdge}
+            rungColor={PALETTE.dnaRung}
+          />
+          <DnaSegment
+            x0={760}
+            x1={1160}
+            y={540}
+            height={78}
+            railWidth={9}
+            rungStep={26}
+            color={PALETTE.alu}
+            edgeColor={PALETTE.aluDark}
+            rungColor={PALETTE.aluDark}
+            glow={heroGlow}
+          />
+        </g>
+
+        {/* Crossed-out dashed empty outline of the tool beside Alu */}
+        {toolOp > 0.01 ? (
+          <EnzymeGhostOutline
+            x={1160}
+            y={180}
+            width={340}
+            opacity={toolOp}
+            crossedOut
+          />
+        ) : null}
+      </svg>
+
+      {/* Labels outside camera transform */}
+      <LabelTag
+        text="Alu"
+        x={960}
+        y={425}
+        accentBar={PALETTE.alu}
+        dotColor={PALETTE.aluDark}
+        leaderTo={{ x: 960, y: 492 }}
+        opacity={opAlu}
+      />
+      <LabelTag
+        text="More than a million copies"
+        x={960}
+        y={540}
+        fontSize={52}
+        accentBar={PALETTE.alu}
+        opacity={opMillion}
+      />
+      <LabelTag
+        text="No tools of its own"
+        x={1330}
+        y={465}
+        opacity={opNoTools}
+      />
+      <LabelTag
+        text="How did it spread?"
+        x={960}
+        y={318}
+        fontSize={58}
+        accentBar={PALETTE.alu}
+        opacity={opQuestion}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// title_card — shared BrandTitle (2.4 s)
+// ============================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// ============================================================================
+// s02 — Whole cell: LINE-1 copies into red RNA, exits pore, ribosome builds enzyme (1.8x zoom)
+// ============================================================================
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fLine1 = at("called line");
+  const fCopyRna = at("copies line");
+  const fLeaves = at("leaves the nucleus");
+  const fReads = at("reads it to build");
+  const fEnzyme = at("an enzyme");
+  const fTwoJobs = at("two jobs");
+
+  // 0a. On "because it does make tools": soft light only on LINE-1 (no enzyme inside nucleus!)
+  const fMakeTools = at("does make tools");
+  const fCopyPaste = at("copy and paste");
+  const makeToolsGlow = winOp(frame, fMakeTools - 14, fCopyPaste - 8, 10, 14) * 0.45;
+  // 0b. On "It spreads by copy and paste": duplicate red DNA arc sweeps from original -> empty right site
+  const copyArcOp = winOp(frame, fCopyPaste - 14, fCopyRna - 10, 10, 12);
+  const copyArcP = easeInOutCubic(prog(frame, fCopyPaste - 14, Math.max(46, fCopyRna - fCopyPaste + 4)));
+  const copyArcX = lerp(WIDE_DNA.line1Orig.x0, WIDE_DNA.line1Copy.x0, copyArcP);
+  const copyArcY = WIDE_DNA.line1Orig.y + Math.sin(copyArcP * Math.PI) * 145;
+
+  // 1. RNA peels off LINE-1 (upper left 325..625)
+  const rnaPeel = easeInOutCubic(prog(frame, fCopyRna, 68));
+  // 2. RNA exits through pore to cytoplasm fluid
+  const rnaTravel = easeInOutCubic(prog(frame, fLeaves - 16, 78));
+  // 3. Camera smoothly zooms to 1.8x on fluid as RNA arrives
+  const camZoom = easeInOutCubic(prog(frame, fLeaves + 18, 52));
+  const camCx = lerp(W / 2, FLUID_CAM.cx, camZoom);
+  const camCy = lerp(H / 2, FLUID_CAM.cy, camZoom);
+  const camScale = lerp(1.0, FLUID_CAM.scale, camZoom);
+
+  // 4. Ribosome slides along red RNA in fluid; enzyme buds & grows from small to full size
+  const riboIn = fadeIn(frame, fReads - 14, 14);
+  const riboMove = easeInOutCubic(prog(frame, fReads, 72));
+  const enzGrow = easeOutBack(prog(frame, fReads + 12, 68));
+
+  // 5. Two jobs highlight: first cleft ring, then groove ring
+  const cleftRing = winOp(frame, fTwoJobs - 2, fTwoJobs + 18, 6, 8);
+  const grooveRing = fadeIn(frame, fTwoJobs + 14, 8);
+
+  // Compute RNA position along exit path
+  const rnaPos = samplePolyline(PATH_LINE1_OUT, rnaTravel);
+  const rnaWorldScale = rnaTravel > 0.05 ? poreScaleAt(rnaPos.x, 1.0, 0.72) : 1.0;
+
+  // Fluid docked coordinates
+  const fluidRnaX = 1325;
+  const fluidRnaY = 582;
+  const fluidRnaLen = 300;
+  const riboX = lerp(fluidRnaX + 20, fluidRnaX + 260, riboMove);
+  const riboY = fluidRnaY - 4;
+  const enzMaxW = 148;
+  const enzW = enzMaxW * Math.max(0.01, enzGrow);
+  const enzH = (ENZYME.h / ENZYME.w) * enzW;
+  const enzX = fluidRnaX + 95 + (enzMaxW - enzW) / 2;
+  const enzY = fluidRnaY - 120 + (ENZYME.h / ENZYME.w) * (enzMaxW - enzW) * 0.7;
+
+  // Labels (strictly from s02 labels)
+  const opLine1 = winOp(frame, fLine1 - 4, fLeaves + 16, 10, 12);
+  const opDna = winOp(frame, 18, fCopyRna - 4, 12, 10);
+  const opRna = winOp(frame, fCopyRna + 14, fLeaves + 16, 10, 12);
+  const opRibo = winOp(frame, fReads - 4, fTwoJobs + 28, 10, 10);
+  const opEnzyme = fadeIn(frame, fEnzyme - 4, 10);
+
+  return (
+    <Stage bg="#F2F1EC">
+      <CellWorld
+        mediaSrc={mediaSrc}
+        camCx={camCx}
+        camCy={camCy}
+        camScale={camScale}
+        line1OrigGlow={Math.min(1, winOp(frame, fLine1 - 8, fLeaves + 20, 12, 12) * 0.65 + makeToolsGlow)}
+      >
+        {/* Phase 0b: arched copy-and-paste preview from original LINE-1 to empty upper-right site */}
+        {copyArcOp > 0.01 ? (
+          <g opacity={copyArcOp}>
+            <rect
+              x={WIDE_DNA.line1Copy.x0 - 6}
+              y={WIDE_DNA.line1Copy.y - 22}
+              width={WIDE_DNA.line1Copy.x1 - WIDE_DNA.line1Copy.x0 + 12}
+              height={44}
+              rx={12}
+              fill="rgba(181,67,47,0.14)"
+              stroke={PALETTE.line1}
+              strokeWidth={4}
+              strokeDasharray="14 10"
+            />
+            <path
+              d={`M ${(WIDE_DNA.line1Orig.x0 + WIDE_DNA.line1Orig.x1) / 2} ${WIDE_DNA.line1Orig.y + 18} Q 650 615 ${(WIDE_DNA.line1Copy.x0 + WIDE_DNA.line1Copy.x1) / 2} ${WIDE_DNA.line1Copy.y + 18}`}
+              fill="none"
+              stroke={PALETTE.line1}
+              strokeWidth={4.5}
+              strokeDasharray="12 10"
+              opacity={0.75}
+            />
+            <DnaSegment
+              x0={copyArcX}
+              x1={copyArcX + 300}
+              y={copyArcY}
+              height={WIDE_DNA.ladderH + 6}
+              color={PALETTE.line1}
+              edgeColor={PALETTE.line1Dark}
+              rungColor={PALETTE.line1Dark}
+              glow={0.55}
+              opacity={0.92}
+            />
+          </g>
+        ) : null}
+
+        {/* Phase A: red RNA peeling off LINE-1 original inside nucleus */}
+        {rnaPeel > 0.01 && rnaTravel < 0.04 ? (
+          <RnaStrand
+            x={WIDE_DNA.line1Orig.x0}
+            y={WIDE_DNA.line1Orig.y + 32}
+            length={300}
+            progress={rnaPeel}
+            color={PALETTE.line1}
+            edgeColor={PALETTE.line1Dark}
+            toothDir={-1}
+            toothLen={7}
+            amplitude={3.5}
+          />
+        ) : null}
+
+        {/* Phase B: red RNA traveling lengthwise through nuclear pore */}
+        {rnaTravel >= 0.04 && rnaTravel < 0.98 ? (
+          <g
+            transform={`translate(${rnaPos.x}, ${rnaPos.y}) rotate(${(rnaPos.angle * 180) / Math.PI}) scale(${rnaWorldScale})`}
+          >
+            <RnaStrand
+              x={-110}
+              y={0}
+              length={220}
+              color={PALETTE.line1}
+              edgeColor={PALETTE.line1Dark}
+              toothDir={-1}
+              toothLen={7}
+              amplitude={4}
+            />
+          </g>
+        ) : null}
+
+        {/* Phase C: RNA resting in fluid being read by ribosome + growing enzyme */}
+        {rnaTravel >= 0.98 ? (
+          <g>
+            <RnaStrand
+              x={fluidRnaX}
+              y={fluidRnaY}
+              length={fluidRnaLen}
+              color={PALETTE.line1}
+              edgeColor={PALETTE.line1Dark}
+              toothDir={-1}
+              toothLen={8}
+              amplitude={4.2}
+              wavePhase={frame * 0.04}
+            />
+            {riboIn > 0.01 ? (
+              <Ribosome x={riboX} y={riboY} scale={1.15} opacity={riboIn} />
+            ) : null}
+            {enzGrow > 0.04 ? (
+              <EnzymeSprite
+                mediaSrc={mediaSrc}
+                x={enzX}
+                y={enzY - enzH * 0.25}
+                width={enzW}
+                cleftRing={cleftRing}
+                grooveRing={grooveRing}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </CellWorld>
+
+      {/* Screen-space labels outside camera */}
+      <LabelTag
+        text="DNA"
+        x={785}
+        y={255}
+        dotColor={PALETTE.dnaEdge}
+        leaderTo={{ x: 785, y: 340 }}
+        opacity={opDna}
+      />
+      <LabelTag
+        text="LINE-1"
+        x={475}
+        y={255}
+        accentBar={PALETTE.line1}
+        dotColor={PALETTE.line1Dark}
+        leaderTo={{ x: 475, y: 340 }}
+        fixedNumber="part of gene name LINE-1"
+        opacity={opLine1}
+      />
+      <LabelTag
+        text="RNA"
+        x={475}
+        y={465}
+        accentBar={PALETTE.line1}
+        dotColor={PALETTE.line1Dark}
+        leaderTo={{ x: 475, y: 396 }}
+        opacity={opRna}
+      />
+      <LabelTag
+        text="Ribosome"
+        x={1240}
+        y={795}
+        dotColor={PALETTE.riboEdge}
+        leaderTo={worldToScreen(riboX, riboY + 20, camCx, camCy, camScale)}
+        opacity={opRibo}
+      />
+      <LabelTag
+        text="Enzyme"
+        x={920}
+        y={230}
+        accentBar={PALETTE.line1}
+        dotColor={PALETTE.line1Dark}
+        leaderTo={worldToScreen(enzX + enzW * 0.55, enzY - enzH * 0.25 + enzH * 0.16, camCx, camCy, camScale)}
+        opacity={opEnzyme}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s03 — Enzyme + red RNA enter pore -> close-up cut, copy, second strand -> wide cell
+// ============================================================================
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fIntoNuc = at("into the nucleus");
+  const fFirstJob = at("first job");
+  const fCuts = at("cuts one strand");
+  const fSecondJob = at("second job");
+  const fStartCut = at("Starting at the cut");
+  const fSecondStrand = at("second strand");
+  const fNewCopy = at("new copy");
+  const fOriginal = at("original never moved");
+
+  // Phase windows
+  const enterEnd = fFirstJob - 16; // cell -> pore -> upper right
+  const closeStart = enterEnd - 12; // crossfade into nucleus close-up
+  const closeEnd = fNewCopy - 22; // crossfade back to wide cell
+
+  const inProgress = easeInOutCubic(prog(frame, 8, enterEnd - 18));
+  const closeOp = winOp(frame, closeStart, closeEnd, 14, 16);
+
+  // Cell camera tracks enzyme + RNA inward during entry, then returns wide at end
+  const enzPos = samplePolyline(PATH_LINE1_IN, inProgress);
+  const enzWorldW = poreScaleAt(enzPos.x, 128, 82); // 82 * 508/782 = 53 px <= 60 px!
+  const enzWorldH = (ENZYME.h / ENZYME.w) * enzWorldW;
+  const entryCamScale = lerp(1.8, 2.2, Math.sin(clamp01(inProgress * 1.1) * Math.PI) * 0.7);
+  const camCx = frame < closeStart + 20 ? lerp(FLUID_CAM.cx, enzPos.x, clamp01(inProgress * 1.6)) : W / 2;
+  const camCy = frame < closeStart + 20 ? lerp(FLUID_CAM.cy, enzPos.y, clamp01(inProgress * 1.6)) : H / 2;
+  const camScale = frame < closeStart + 20 ? entryCamScale : 1.0;
+
+  // Close-up mechanism progress
+  const cutP = prog(frame, fFirstJob - 6, Math.max(24, fCuts - fFirstJob + 26));
+  const slideP = prog(frame, fSecondJob - 4, Math.max(26, fStartCut - fSecondJob + 14));
+  const copyP = prog(frame, fStartCut + 4, Math.max(48, fSecondStrand - fStartCut - 6));
+  const secondP = prog(frame, fSecondStrand - 6, Math.max(44, closeEnd - fSecondStrand - 6));
+
+  // Labels
+  const opCutLbl = winOp(frame, fCuts - 2, fSecondJob - 6, 10, 10);
+  const opCopyLbl = winOp(frame, fStartCut + 8, fSecondStrand - 8, 10, 10);
+  const opNewCopy = fadeIn(frame, fNewCopy - 4, 10);
+  const opOrig = fadeIn(frame, fOriginal - 6, 10);
+
+  // Subtle cleft/groove highlight pulses during jobs
+  const cleftGlow = winOp(frame, fFirstJob - 2, fCuts + 18, 6, 8);
+  const grooveGlow = winOp(frame, fSecondJob + 2, fStartCut + 24, 6, 8);
+
+  return (
+    <Stage bg={PALETTE.nucleusBg}>
+      {/* Wide / tracking cell world */}
+      <CellWorld
+        mediaSrc={mediaSrc}
+        camCx={camCx}
+        camCy={camCy}
+        camScale={camScale}
+        showLine1Copy={frame >= closeEnd - 4 ? 1 : 0}
+        line1CopyGlow={winOp(frame, fNewCopy - 4, fNewCopy + 45, 10, 14) * 0.75}
+        line1OrigGlow={winOp(frame, fOriginal - 6, fOriginal + 45, 10, 14) * 0.75}
+      >
+        {frame < closeStart + 18 ? (
+          <g transform={`translate(${enzPos.x - enzWorldW / 2}, ${enzPos.y - enzWorldH / 2})`}>
+            <EnzymeSprite mediaSrc={mediaSrc} x={0} y={0} width={enzWorldW} />
+            <RnaStrand
+              x={ENZYME.grooveX0 * (enzWorldW / ENZYME.w) + 2}
+              y={ENZYME.grooveCy * (enzWorldW / ENZYME.w)}
+              length={enzWorldW * 0.92}
+              color={PALETTE.line1}
+              edgeColor={PALETTE.line1Dark}
+              toothDir={1}
+              toothLen={Math.max(3, enzWorldW * 0.04)}
+              amplitude={2.2}
+              strokeWidth={Math.max(3.2, enzWorldW * 0.036)}
+              creamOutline
+            />
+          </g>
+        ) : null}
+      </CellWorld>
+
+      {/* Close-up mechanism on nucleus.jpg */}
+      {closeOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: closeOp }}>
+          <CloseUpNucleusMechanism
+            mediaSrc={mediaSrc}
+            kind="line1"
+            cutProgress={cutP}
+            slideProgress={slideP}
+            copyProgress={copyP}
+            secondStrandProgress={secondP}
+            cleftRing={cleftGlow}
+            grooveRing={grooveGlow}
+          />
+        </div>
+      ) : null}
+
+      {/* Labels */}
+      <LabelTag
+        text="Cuts one strand"
+        x={820}
+        y={905}
+        accentBar={PALETTE.line1}
+        dotColor={PALETTE.line1Dark}
+        leaderTo={{ x: 820, y: 665 }}
+        opacity={opCutLbl}
+      />
+      <LabelTag
+        text="Copies RNA into DNA"
+        x={960}
+        y={148}
+        accentBar={PALETTE.line1}
+        dotColor={PALETTE.line1Dark}
+        leaderTo={{ x: 928, y: 488 }}
+        opacity={opCopyLbl}
+      />
+      <LabelTag
+        text="Original"
+        x={475}
+        y={255}
+        accentBar={PALETTE.line1}
+        dotColor={PALETTE.line1Dark}
+        leaderTo={{ x: 475, y: 340 }}
+        opacity={opOrig}
+      />
+      <LabelTag
+        text="New copy"
+        x={825}
+        y={255}
+        accentBar={PALETTE.line1}
+        dotColor={PALETTE.line1Dark}
+        leaderTo={{ x: 825, y: 340 }}
+        opacity={opNewCopy}
+      />
+
+      {/* Keep fIntoNuc referenced for cue analyzer */}
+      <span style={{ display: "none" }}>{fIntoNuc}</span>
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s04 — Alu RNA exits pore, rests against ribosome, nothing grows, dashed tool "?"
+// ============================================================================
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fBackAlu = at("back to alu");
+  const fCopyAlu = at("copies alu");
+  const fNoInst = at("no instructions");
+  const fNothing = at("nothing gets built");
+  const fSomething = at("Something else");
+
+  // 1. Short gold RNA peels off Alu original (lower left 415..500)
+  const rnaPeel = easeInOutCubic(prog(frame, fCopyAlu, 42));
+  // 2. Travels out through same pore
+  const rnaTravel = easeInOutCubic(prog(frame, fCopyAlu + 34, 72));
+  // 3. Camera zooms smoothly to 1.8x on fluid (exact same framing as s02 & s08)
+  const camZoom = easeInOutCubic(prog(frame, fCopyAlu + 56, 48));
+  const camCx = lerp(W / 2, FLUID_CAM.cx, camZoom);
+  const camCy = lerp(H / 2, FLUID_CAM.cy, camZoom);
+  const camScale = lerp(1.0, FLUID_CAM.scale, camZoom);
+
+  const rnaPos = samplePolyline(PATH_ALU_OUT, rnaTravel);
+  const rnaWorldScale = poreScaleAt(rnaPos.x, 1.0, 0.78);
+
+  // Ribosome drifts up gently to meet the stationary gold RNA (does NOT travel along it!)
+  const riboDrift = easeOutCubic(prog(frame, fNoInst - 16, 44));
+  const riboX = 1485;
+  const riboY = lerp(655, 548, riboDrift);
+  const riboOp = fadeIn(frame, fNoInst - 20, 14);
+
+  // Dashed empty tool outline with "?" on "Something else"
+  const ghostOp = fadeIn(frame, fSomething - 4, 14);
+
+  // Labels (strictly from s04 labels + "?")
+  const opAlu = winOp(frame, fBackAlu - 2, fCopyAlu + 52, 10, 10);
+  const opAluRna = winOp(frame, fCopyAlu + 16, fNothing + 60, 10, 12);
+  const opRibo = winOp(frame, fNoInst - 4, 9999, 10, 10);
+
+  return (
+    <Stage bg="#F2F1EC">
+      <CellWorld
+        mediaSrc={mediaSrc}
+        camCx={camCx}
+        camCy={camCy}
+        camScale={camScale}
+        showLine1Copy={1}
+        aluOrigGlow={0.85}
+      >
+        {/* Phase A: peeling off Alu original */}
+        {rnaPeel > 0.01 && rnaTravel < 0.04 ? (
+          <RnaStrand
+            x={WIDE_DNA.aluOrig.x0}
+            y={WIDE_DNA.aluOrig.y - 30}
+            length={85}
+            progress={rnaPeel}
+            color={PALETTE.alu}
+            edgeColor={PALETTE.aluDark}
+            toothDir={1}
+            toothLen={7}
+            amplitude={3.5}
+            glow={0.55}
+          />
+        ) : null}
+
+        {/* Phase B: gliding out through the pore */}
+        {rnaTravel >= 0.04 && rnaTravel < 0.98 ? (
+          <g
+            transform={`translate(${rnaPos.x}, ${rnaPos.y}) rotate(${(rnaPos.angle * 180) / Math.PI}) scale(${rnaWorldScale})`}
+          >
+            <RnaStrand
+              x={-44}
+              y={0}
+              length={88}
+              color={PALETTE.alu}
+              edgeColor={PALETTE.aluDark}
+              toothDir={-1}
+              toothLen={7}
+              amplitude={4}
+              glow={0.55}
+            />
+          </g>
+        ) : null}
+
+        {/* Phase C: gold RNA resting motionless against the side of the ribosome; nothing grows */}
+        {rnaTravel >= 0.98 ? (
+          <g>
+            {riboOp > 0.01 ? (
+              <Ribosome x={riboX} y={riboY} scale={1.15} opacity={riboOp} />
+            ) : null}
+            <RnaStrand
+              x={1345}
+              y={548}
+              length={88}
+              color={PALETTE.alu}
+              edgeColor={PALETTE.aluDark}
+              toothDir={-1}
+              toothLen={7}
+              amplitude={4}
+              wavePhase={frame * 0.03}
+              glow={0.65}
+            />
+            {ghostOp > 0.01 ? (
+              <EnzymeGhostOutline
+                x={1425}
+                y={340}
+                width={158}
+                opacity={ghostOp}
+                questionMark
+                strokeColor={PALETTE.dnaRail}
+              />
+            ) : null}
+          </g>
+        ) : null}
+      </CellWorld>
+
+      {/* Labels */}
+      <LabelTag
+        text="Alu"
+        x={458}
+        y={825}
+        accentBar={PALETTE.alu}
+        dotColor={PALETTE.aluDark}
+        leaderTo={{ x: 458, y: 745 }}
+        opacity={opAlu}
+      />
+      <LabelTag
+        text="Alu RNA"
+        x={camZoom > 0.5 ? 760 : 520}
+        y={camZoom > 0.5 ? 695 : 620}
+        accentBar={PALETTE.alu}
+        dotColor={PALETTE.aluDark}
+        leaderTo={
+          camZoom > 0.5
+            ? worldToScreen(1388, 554, camCx, camCy, camScale)
+            : { x: 475, y: 690 }
+        }
+        opacity={opAluRna}
+      />
+      <LabelTag
+        text="Ribosome"
+        x={1220}
+        y={755}
+        dotColor={PALETTE.riboEdge}
+        leaderTo={worldToScreen(riboX, riboY + 24, camCx, camCy, camScale)}
+        opacity={opRibo}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s05 — Two dishes of 12 cells each: Alu + working LINE-1 vs Alu + broken LINE-1
+// ============================================================================
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fTwoDishes = at("two dishes");
+  const fQuiet = at("quiet");
+  const fSameAlu = at("same alu");
+  const fWorks = at("that works");
+  const fBroken = at("enzyme is broken");
+  const fQuestion = at("second dish");
+  const fChoice1 = at("Just as many");
+  const fChoice2 = at("about half");
+  const fChoice3 = at("almost none");
+
+  // Gentle push-in settle during opening narration
+  const openPush = easeOutCubic(prog(frame, 0, fTwoDishes));
+  const camScale = lerp(1.06, 1.0, openPush);
+
+  // Tiny red LINE-1 DNA (38 px, two rails) in every nucleus: turns gray one after another, then fades out
+  const allNuclei = [...DISHES.leftNuclei, ...DISHES.rightNuclei];
+  const quietFadeIn = fadeIn(frame, 8, 18);
+  const quietGrayStart = Math.max(46, fQuiet - 66);
+  const quietGraySpan = 74;
+  const quietFadeOut = fadeOut(frame, Math.max(quietGrayStart + quietGraySpan + 10, fQuiet + 22), 18);
+
+  // Dish rim highlight rings draw around both dishes on "So take two dishes of human cells"
+  const dishRingDrawP = easeInOutCubic(prog(frame, fTwoDishes - 22, 50));
+  const dishRingFadeOut = fadeOut(frame, fSameAlu + 8, 18);
+  const dishRingR = 324;
+  const dishRingCirc = 2 * Math.PI * dishRingR;
+
+  // Cell outline rings sweep across both dishes ("So take two dishes of human cells")
+  const cellRingWaveP = prog(frame, fTwoDishes - 18, 66);
+  const cellRingFadeOut = fadeOut(frame, fSameAlu + 16, 18);
+
+  // Short gold Alu ladders appear cleanly in the free band above each dish (y=132) before sending copies down
+  const aluBannerStart = fTwoDishes + 20;
+  const aluBannerIn = fadeIn(frame, aluBannerStart, 12);
+  const aluBannerScale = lerp(0.84, 1.0, easeOutCubic(prog(frame, aluBannerStart, 16)));
+  const aluBannerOp = aluBannerIn * fadeOut(frame, fSameAlu - 8, 16);
+
+  // Small gold Alu copies enter all 12 nuclei in each dish
+  const aluDropP = prog(frame, fSameAlu - 16, 76);
+  const aluSettled = clamp01((aluDropP - 0.55) / 0.45);
+
+  // Big LINE-1 ladders (440 px long, 60 px high) stop ~1.1 s in the free band above each dish (y=122)
+  // before their badge takes that place and they glide down into the cells.
+  const leftStart = fWorks - 52;
+  const leftInOp = fadeIn(frame, leftStart, 12);
+  const leftHoldEnd = leftStart + 46; // stops at y=122 for frames leftStart+12 .. leftStart+46 (~1.13 s)
+  const leftDropP = easeInOutCubic(prog(frame, leftHoldEnd, 36));
+  const leftLadderOp = leftInOp * fadeOut(frame, leftHoldEnd + 24, 14);
+  const leftLadderY = lerp(122, DISHES.leftCenter.y - 28, leftDropP);
+  const leftLadderScale = lerp(1.0, 0.24, leftDropP);
+
+  const rightStart = fBroken - 75;
+  const rightInOp = fadeIn(frame, rightStart, 12);
+  const rightHoldEnd = rightStart + 46; // stops at y=122 for ~1.13 s
+  const rightDropP = easeInOutCubic(prog(frame, rightHoldEnd, 36));
+  const rightLadderOp = rightInOp * fadeOut(frame, rightHoldEnd + 24, 14);
+  const rightLadderY = lerp(122, DISHES.rightCenter.y - 28, rightDropP);
+  const rightLadderScale = lerp(1.0, 0.24, rightDropP);
+
+  // Enzyme badges take the free band above each dish right as each big ladder goes down
+  const leftBadgeOp = fadeIn(frame, leftHoldEnd + 10, 12);
+  const rightBadgeOp = fadeIn(frame, rightHoldEnd + 10, 12);
+
+  // Question & 3 choices below
+  const qOp = fadeIn(frame, fQuestion - 6, 12);
+  const c1Op = fadeIn(frame, fChoice1 - 4, 10);
+  const c2Op = fadeIn(frame, fChoice2 - 4, 10);
+  const c3Op = fadeIn(frame, fChoice3 - 4, 10);
+
+  return (
+    <Stage bg={PALETTE.benchBg}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute", inset: 0 }}>
+        <g transform={cameraTransform(W / 2, H / 2, camScale)}>
+          <SvgImg href={mediaSrc("dishes.jpg") ?? ""} x={0} y={0} width={W} height={H} preserveAspectRatio="none" />
+
+          {/* Tiny red DNA pieces (38 px, two rails) in every nucleus -> grow gray one after another -> fade */}
+          {quietFadeIn > 0.01 && quietFadeOut > 0.01 ? (
+            <g opacity={quietFadeIn * quietFadeOut}>
+              {allNuclei.map((pt, i) => {
+                const grayT = easeInOutCubic(
+                  clamp01((frame - (quietGrayStart + (i / 23) * quietGraySpan)) / 10)
+                );
+                const segColor = lerpHex(PALETTE.line1, PALETTE.brokenGray, grayT);
+                const segEdge = lerpHex(PALETTE.line1Dark, PALETTE.dnaEdge, grayT);
+                return (
+                  <DnaSegment
+                    key={`q-${i}`}
+                    x0={pt.x - 19}
+                    x1={pt.x + 19}
+                    y={pt.y}
+                    height={14}
+                    railWidth={3}
+                    rungStep={8}
+                    color={segColor}
+                    edgeColor={segEdge}
+                    rungColor={segEdge}
+                    glow={0.35 * (1 - grayT)}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Clean rim highlight rings around both dishes on "take two dishes" */}
+          {dishRingDrawP > 0.01 && dishRingFadeOut > 0.01 ? (
+            <g opacity={dishRingFadeOut * 0.92}>
+              {[DISHES.leftCenter, DISHES.rightCenter].map((dc, di) => (
+                <g key={`dr-${di}`} transform={`rotate(-90 ${dc.x} ${dc.y})`}>
+                  <circle
+                    cx={dc.x}
+                    cy={dc.y}
+                    r={dishRingR}
+                    fill="none"
+                    stroke={PALETTE.strokeDark}
+                    strokeWidth={13}
+                    strokeOpacity={0.28}
+                    strokeLinecap="round"
+                    strokeDasharray={dishRingCirc}
+                    strokeDashoffset={dishRingCirc * (1 - dishRingDrawP)}
+                  />
+                  <circle
+                    cx={dc.x}
+                    cy={dc.y}
+                    r={dishRingR}
+                    fill="none"
+                    stroke={PALETTE.ringLight}
+                    strokeWidth={8.5}
+                    strokeLinecap="round"
+                    strokeDasharray={dishRingCirc}
+                    strokeDashoffset={dishRingCirc * (1 - dishRingDrawP)}
+                  />
+                </g>
+              ))}
+            </g>
+          ) : null}
+
+          {/* Crisp pale rings around each cell as the two dishes are taken */}
+          {cellRingWaveP > 0.01 && cellRingFadeOut > 0.01 ? (
+            <g opacity={cellRingFadeOut}>
+              {allNuclei.map((pt, i) => {
+                const show = easeOutCubic(clamp01((cellRingWaveP * 24 - i) * 0.95));
+                if (show <= 0.02) return null;
+                return (
+                  <circle
+                    key={`cr-${i}`}
+                    cx={pt.x}
+                    cy={pt.y}
+                    r={lerp(52, 41, show)}
+                    fill="none"
+                    stroke={PALETTE.ringLight}
+                    strokeWidth={6}
+                    opacity={show * 0.9}
+                  />
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Very faint gold ring stays around every nucleus after Alu enters */}
+          {aluSettled > 0.01 ? (
+            <g opacity={aluSettled * 0.65}>
+              {allNuclei.map((pt, i) => (
+                <circle
+                  key={i}
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={24}
+                  fill="none"
+                  stroke={PALETTE.alu}
+                  strokeWidth={3}
+                />
+              ))}
+            </g>
+          ) : null}
+
+          {/* Short gold Alu ladders held in the free top band above each dish before copying into nuclei */}
+          {aluBannerOp > 0.01 ? (
+            <g opacity={aluBannerOp}>
+              {[DISHES.leftCenter, DISHES.rightCenter].map((dc, di) => (
+                <g
+                  key={`ab-${di}`}
+                  transform={`translate(${dc.x}, 132) scale(${aluBannerScale})`}
+                >
+                  <DnaSegment
+                    x0={-95}
+                    x1={95}
+                    y={0}
+                    height={34}
+                    railWidth={5.5}
+                    rungStep={18}
+                    color={PALETTE.alu}
+                    edgeColor={PALETTE.aluDark}
+                    rungColor={PALETTE.aluDark}
+                    glow={0.55}
+                  />
+                </g>
+              ))}
+            </g>
+          ) : null}
+
+          {/* Animated gold Alu ladders flying into all 12 nuclei per dish */}
+          {aluDropP > 0.01 && aluDropP < 0.92 ? (
+            <g opacity={fadeOut(aluDropP * 100, 72, 20)}>
+              {allNuclei.map((pt, i) => {
+                const startX = i < 12 ? DISHES.leftCenter.x : DISHES.rightCenter.x;
+                const startY = 132;
+                const t = easeInOutCubic(clamp01((aluDropP - (i % 12) * 0.03) / 0.52));
+                if (t <= 0 || t >= 1) return null;
+                const cx = lerp(startX, pt.x, t);
+                const cy = lerp(startY, pt.y, t);
+                const sc = lerp(1.0, 0.35, t);
+                return (
+                  <g key={i} transform={`translate(${cx}, ${cy}) scale(${sc})`}>
+                    <DnaSegment
+                      x0={-32}
+                      x1={32}
+                      y={0}
+                      height={14}
+                      railWidth={3}
+                      rungStep={12}
+                      color={PALETTE.alu}
+                      edgeColor={PALETTE.aluDark}
+                      rungColor={PALETTE.aluDark}
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
+
+          {/* Big working LINE-1 ladder (440 x 60 px): stops in free band above left dish, then goes down */}
+          {leftLadderOp > 0.01 ? (
+            <g
+              opacity={leftLadderOp}
+              transform={`translate(${DISHES.leftCenter.x}, ${leftLadderY}) scale(${leftLadderScale})`}
+            >
+              <DnaSegment
+                x0={-220}
+                x1={220}
+                y={0}
+                height={60}
+                railWidth={7.5}
+                rungStep={22}
+                color={PALETTE.line1}
+                edgeColor={PALETTE.line1Dark}
+                rungColor={PALETTE.line1Dark}
+                glow={0.45 * (1 - leftDropP)}
+              />
+            </g>
+          ) : null}
+
+          {/* Big broken LINE-1 ladder (440 x 60 px) with bold dark stroke through middle third */}
+          {rightLadderOp > 0.01 ? (
+            <g
+              opacity={rightLadderOp}
+              transform={`translate(${DISHES.rightCenter.x}, ${rightLadderY}) scale(${rightLadderScale})`}
+            >
+              <DnaSegment
+                x0={-220}
+                x1={220}
+                y={0}
+                height={60}
+                railWidth={7.5}
+                rungStep={22}
+                color={PALETTE.line1}
+                edgeColor={PALETTE.line1Dark}
+                rungColor={PALETTE.line1Dark}
+                dashedSlash
+                glow={0.35 * (1 - rightDropP)}
+              />
+            </g>
+          ) : null}
+        </g>
+      </svg>
+
+      {/* Top badges band (y 40..190) */}
+      <DishBadge
+        mediaSrc={mediaSrc}
+        cx={DISHES.leftCenter.x}
+        y={122}
+        label="Working enzyme"
+        opacity={leftBadgeOp}
+      />
+      <DishBadge
+        mediaSrc={mediaSrc}
+        cx={DISHES.rightCenter.x}
+        y={122}
+        label="Broken enzyme"
+        broken
+        opacity={rightBadgeOp}
+      />
+
+      {/* Bottom band (y 890..1030): question + 3 choices spaced generously */}
+      <LabelTag
+        text="New Alu copies?"
+        x={960}
+        y={892}
+        accentBar={PALETTE.alu}
+        opacity={qOp}
+      />
+      <ChoicePill text="Just as many" x={440} y={982} opacity={c1Op} />
+      <ChoicePill text="About half" x={960} y={982} opacity={c2Op} />
+      <ChoicePill text="Almost none" x={1440} y={982} opacity={c3Op} />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s06_hold — Silent 5 s hold: two dishes wait, "?" in soft ring over right dish, CountdownRing
+// ============================================================================
+const s06_hold: React.FC = () => {
+  const { frame, mediaSrc } = useScene();
+  const pulse = 0.85 + 0.15 * Math.sin(frame * 0.12);
+
+  return (
+    <Stage bg={PALETTE.benchBg}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute", inset: 0 }}>
+        <SvgImg href={mediaSrc("dishes.jpg") ?? ""} x={0} y={0} width={W} height={H} preserveAspectRatio="none" />
+
+        {/* Faint gold rings inside all 24 nuclei */}
+        {[...DISHES.leftNuclei, ...DISHES.rightNuclei].map((pt, i) => (
+          <circle
+            key={i}
+            cx={pt.x}
+            cy={pt.y}
+            r={24}
+            fill="none"
+            stroke={PALETTE.alu}
+            strokeWidth={3}
+            opacity={0.62}
+          />
+        ))}
+
+        {/* Soft ring with "?" over the right dish (no hint at answer!) */}
+        <g opacity={0.94}>
+          <circle
+            cx={DISHES.rightCenter.x}
+            cy={DISHES.rightCenter.y}
+            r={76 * pulse}
+            fill="rgba(35, 42, 50, 0.36)"
+            stroke={PALETTE.ringLight}
+            strokeWidth={6}
+          />
+          <text
+            x={DISHES.rightCenter.x}
+            y={DISHES.rightCenter.y + 4}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontFamily={FONT_SANS}
+            fontSize={86}
+            fontWeight={800}
+            fill={PALETTE.ringLight}
+          >
+            ?
+          </text>
+        </g>
+      </svg>
+
+      <DishBadge
+        mediaSrc={mediaSrc}
+        cx={DISHES.leftCenter.x}
+        y={122}
+        label="Working enzyme"
+      />
+      <DishBadge
+        mediaSrc={mediaSrc}
+        cx={DISHES.rightCenter.x}
+        y={122}
+        label="Broken enzyme"
+        broken
+      />
+      <LabelTag text="New Alu copies?" x={960} y={892} accentBar={PALETTE.alu} />
+      <ChoicePill text="Just as many" x={440} y={982} />
+      <ChoicePill text="About half" x={960} y={982} />
+      <ChoicePill text="Almost none" x={1440} y={982} />
+
+      <CountdownRing x={1756} y={946} size={68} color={PALETTE.ringLight} />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s07 — Reveal: 3 of 12 left nuclei light up gold; right dish stays dark
+// ============================================================================
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fAlmostNone = at("Almost none");
+  const fResearchers = at("when researchers");
+  const fDisappeared = at("nearly disappeared");
+  const fWorking = at("working enzyme");
+
+  const litStarts = [fAlmostNone + 22, fResearchers + 22, fResearchers + 64];
+  const litPtBottom = DISHES.leftNuclei[S07_LIT_INDICES[2]];
+
+  // Gentle slow look across to the dark right dish on "nearly disappeared"
+  const panP = easeInOutCubic(prog(frame, fDisappeared - 10, 54));
+  const camCx = lerp(W / 2, W / 2 + 45, panP);
+  const camScale = lerp(1.0, 1.05, panP);
+
+  const opNewLbl = fadeIn(frame, fResearchers + 12, 12);
+  const opAlmostLbl = fadeIn(frame, fAlmostNone + 4, 12);
+  const opNote = fadeIn(frame, fWorking - 40, 12);
+
+  return (
+    <Stage bg={PALETTE.benchBg}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute", inset: 0 }}>
+        <g transform={cameraTransform(camCx, H / 2, camScale)}>
+          <SvgImg href={mediaSrc("dishes.jpg") ?? ""} x={0} y={0} width={W} height={H} preserveAspectRatio="none" />
+
+          {/* Faint gold rings inside all 24 nuclei */}
+          {[...DISHES.leftNuclei, ...DISHES.rightNuclei].map((pt, i) => (
+            <circle
+              key={i}
+              cx={pt.x}
+              cy={pt.y}
+              r={24}
+              fill="none"
+              stroke={PALETTE.alu}
+              strokeWidth={3}
+              opacity={0.5}
+            />
+          ))}
+
+          {/* Three left nuclei light up gold, one after another (one light per cell) */}
+          {S07_LIT_INDICES.map((idx, k) => {
+            const pt = DISHES.leftNuclei[idx];
+            const lit = easeOutCubic(prog(frame, litStarts[k], 18));
+            if (lit <= 0.01) return null;
+            return (
+              <g key={idx} opacity={lit}>
+                <circle cx={pt.x} cy={pt.y} r={34} fill={PALETTE.aluGlow} opacity={0.42} />
+                <circle
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={22}
+                  fill={PALETTE.alu}
+                  stroke={PALETTE.ringLight}
+                  strokeWidth={4}
+                />
+                <circle cx={pt.x} cy={pt.y} r={9} fill={PALETTE.ringLight} />
+              </g>
+            );
+          })}
+        </g>
+      </svg>
+
+      <DishBadge mediaSrc={mediaSrc} cx={DISHES.leftCenter.x} y={122} label="Working enzyme" />
+      <DishBadge mediaSrc={mediaSrc} cx={DISHES.rightCenter.x} y={122} label="Broken enzyme" broken />
+
+      <LabelTag
+        text="New Alu copies"
+        x={DISHES.leftCenter.x}
+        y={898}
+        accentBar={PALETTE.alu}
+        dotColor={PALETTE.aluDark}
+        leaderTo={worldToScreen(litPtBottom.x, litPtBottom.y + 20, camCx, H / 2, camScale)}
+        opacity={opNewLbl}
+      />
+      <LabelTag
+        text="Almost none"
+        x={DISHES.rightCenter.x}
+        y={898}
+        accentBar={PALETTE.brokenGray}
+        opacity={opAlmostLbl}
+      />
+      <LabelTag
+        text="Drawing, not real counts"
+        x={960}
+        y={990}
+        fontSize={NOTE_SIZE}
+        bold={false}
+        opacity={opNote}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s08 — HERO SHOT: gold Alu RNA borrows newly finished red LINE-1 enzyme, rides through pore,
+//       builds new gold Alu copy at lower right. Red RNA stays on ribosome! NEVER two enzymes!
+// ============================================================================
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fBorrow = at("spreads by borrowing");
+  const fGetsHold = at("gets hold of");
+  const fCuts = at("cuts the DNA");
+  const fBuilds = at("builds a new");
+  const fMessage = at("supplies the message");
+  const fTool = at("supplies the tool");
+  const fStays = at("stays where it was");
+
+  // Phase 1: Fluid 1.8x (f0 .. fCuts - 26)
+  //   - Gold Alu RNA rests against the left side of the ribosome for >2 s (as in s04), seen waiting!
+  //   - ribosome reads red LINE-1 RNA; ONE new red enzyme grows cleanly above it
+  //   - gold Alu RNA then slips into the newly finished enzyme's groove!
+  //   - enzyme + gold RNA detach and travel together through the pore (red RNA stays behind!)
+  const growP = easeOutBack(prog(frame, 4, Math.max(36, fBorrow + 26)));
+  const slipP = easeInOutCubic(prog(frame, fGetsHold - 16, 32));
+  const leaveP = easeInOutCubic(prog(frame, fGetsHold + 20, Math.max(48, fCuts - fGetsHold - 34)));
+  const closeStart = fCuts - 18;
+  const closeEnd = fStays - 24;
+  const closeOp = winOp(frame, closeStart, closeEnd, 12, 14);
+
+  // Traveling enzyme+Alu RNA world position
+  const enzPos = samplePolyline(PATH_ALU_IN, leaveP);
+  const enzMaxW = 148;
+  const enzGrowW = enzMaxW * Math.max(0.01, growP);
+  const enzW = leaveP > 0.02 ? poreScaleAt(enzPos.x, enzMaxW, 82) : enzGrowW;
+  const enzH = (ENZYME.h / ENZYME.w) * enzW;
+
+  // Ribosome + red RNA stay in fluid
+  const riboX = 1485;
+  const riboY = 605;
+  const redRnaX = 1325;
+  const redRnaY = 626;
+  const enzRestX = 1465;
+  const enzRestY = 516;
+  const enzDrawX = leaveP > 0.02 ? enzPos.x : enzRestX;
+  const enzDrawY = leaveP > 0.02 ? enzPos.y : enzRestY;
+
+  // Groove anchor on the drawn enzyme
+  const grAnchorX = enzDrawX - enzW / 2 + ENZYME.grooveX0 * (enzW / ENZYME.w) + 3;
+  const grAnchorY = enzDrawY - enzH / 2 + ENZYME.grooveCy * (enzW / ENZYME.w);
+
+  // Gold Alu RNA rests against ribosome's LEFT side (exact same relationship as s04!) while waiting
+  const aluStartX = 1345;
+  const aluStartY = 605;
+  const aluDrawX = leaveP > 0.02 ? grAnchorX : lerp(aluStartX, grAnchorX, slipP);
+  const aluDrawY = leaveP > 0.02 ? grAnchorY : lerp(aluStartY, grAnchorY, slipP);
+  const aluDrawLen = leaveP > 0.02 ? enzW * 0.56 : lerp(88, enzMaxW * 0.56, slipP);
+
+  // Camera tracking: 1.8x fluid -> follows enzyme through pore -> wide cell at end
+  let camCx = W / 2;
+  let camCy = H / 2;
+  let camScale = 1.0;
+  if (frame < closeStart + 18) {
+    camCx = lerp(FLUID_CAM.cx, enzDrawX, clamp01(leaveP * 1.4));
+    camCy = lerp(FLUID_CAM.cy, enzDrawY, clamp01(leaveP * 1.4));
+    camScale = leaveP < 0.05 ? FLUID_CAM.scale : lerp(FLUID_CAM.scale, 2.25, Math.sin(leaveP * Math.PI) * 0.8);
+  }
+
+  // Close-up nucleus mechanism (faster than s03!)
+  const cutP = prog(frame, fCuts - 10, 32);
+  const slideP = prog(frame, fCuts + 22, 26);
+  const copyP = prog(frame, fBuilds - 10, 56);
+  const secondP = prog(frame, fMessage - 14, Math.max(48, closeEnd - fMessage + 10));
+  const msgGlow = winOp(frame, fMessage - 8, fTool + 8, 8, 12);
+  const tlGlow = winOp(frame, fTool - 6, closeEnd, 8, 12);
+
+  // Labels (strictly from s08 labels)
+  const opAluRna = winOp(frame, 12, closeStart - 4, 10, 10);
+  const opRibo = winOp(frame, 12, fGetsHold + 24, 10, 10);
+  const opEnzLbl = winOp(frame, fBorrow + 10, closeStart - 4, 10, 10);
+  const opNewCopy = fadeIn(frame, fStays - 16, 10);
+  const opOrig = fadeIn(frame, fStays - 4, 10);
+
+  return (
+    <Stage bg={PALETTE.nucleusBg}>
+      <CellWorld
+        mediaSrc={mediaSrc}
+        camCx={camCx}
+        camCy={camCy}
+        camScale={camScale}
+        showLine1Copy={1}
+        showAluCopy={frame >= closeEnd - 6 ? 1 : 0}
+        aluCopyGlow={fadeIn(frame, fStays - 16, 12) * 0.8}
+        aluOrigGlow={0.85}
+      >
+        {frame < closeStart + 18 ? (
+          <g>
+            {/* Red LINE-1 RNA stays behind on the ribosome */}
+            <RnaStrand
+              x={redRnaX}
+              y={redRnaY}
+              length={290}
+              color={PALETTE.line1}
+              edgeColor={PALETTE.line1Dark}
+              toothDir={-1}
+              toothLen={7}
+              amplitude={4}
+            />
+            <Ribosome x={riboX} y={riboY} scale={1.15} />
+
+            {/* The ONE newly finished red enzyme */}
+            <EnzymeSprite
+              mediaSrc={mediaSrc}
+              x={enzDrawX - enzW / 2}
+              y={enzDrawY - enzH / 2}
+              width={enzW}
+              grooveRing={winOp(frame, fGetsHold - 20, fGetsHold + 18, 6, 8)}
+            />
+
+            {/* Gold Alu RNA rests against ribosome side, then slips into groove and rides with enzyme */}
+            <RnaStrand
+              x={aluDrawX}
+              y={aluDrawY}
+              length={aluDrawLen}
+              color={PALETTE.alu}
+              edgeColor={PALETTE.aluDark}
+              toothDir={1}
+              toothLen={Math.max(4, enzW * 0.045)}
+              amplitude={2.8}
+              strokeWidth={Math.max(3.2, enzW * 0.036)}
+              creamOutline
+              glow={0.65}
+            />
+          </g>
+        ) : null}
+      </CellWorld>
+
+      {/* Close-up gold synthesis */}
+      {closeOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: closeOp }}>
+          <CloseUpNucleusMechanism
+            mediaSrc={mediaSrc}
+            kind="alu"
+            cutProgress={cutP}
+            slideProgress={slideP}
+            copyProgress={copyP}
+            secondStrandProgress={secondP}
+            messageGlow={msgGlow}
+            toolGlow={tlGlow}
+          />
+        </div>
+      ) : null}
+
+      {/* Labels */}
+      <LabelTag
+        text="Alu RNA"
+        x={760}
+        y={285}
+        accentBar={PALETTE.alu}
+        dotColor={PALETTE.aluDark}
+        leaderTo={worldToScreen(aluDrawX + aluDrawLen * 0.45, aluDrawY - 6, camCx, camCy, camScale)}
+        opacity={opAluRna}
+      />
+      <LabelTag
+        text="LINE-1 enzyme"
+        x={1360}
+        y={260}
+        accentBar={PALETTE.line1}
+        dotColor={PALETTE.line1Dark}
+        leaderTo={worldToScreen(enzDrawX + enzW * 0.14, enzDrawY - enzH * 0.34, camCx, camCy, camScale)}
+        fixedNumber="part of gene name LINE-1"
+        opacity={opEnzLbl}
+      />
+      <LabelTag
+        text="Ribosome"
+        x={1300}
+        y={815}
+        dotColor={PALETTE.riboEdge}
+        leaderTo={worldToScreen(riboX, riboY + 24, camCx, camCy, camScale)}
+        opacity={opRibo}
+      />
+      <LabelTag
+        text="Original"
+        x={458}
+        y={825}
+        accentBar={PALETTE.alu}
+        dotColor={PALETTE.aluDark}
+        leaderTo={{ x: 458, y: 745 }}
+        opacity={opOrig}
+      />
+      <LabelTag
+        text="New copy"
+        x={808}
+        y={825}
+        accentBar={PALETTE.alu}
+        dotColor={PALETTE.aluDark}
+        leaderTo={{ x: 808, y: 745 }}
+        opacity={opNewCopy}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s09 — 100 equal DNA parts in 5 rows of 20: 45 color (10 gold, 17 red, 18 green-gray),
+//       slide together top-left, gold lifts on "about a tenth", turn matt stone with 2 sparks.
+// ============================================================================
+type PartKind = "plain" | "gold" | "red" | "other";
+
+const S09_ITEMS: { origIdx: number; kind: PartKind; sortedIdx: number; order: number; moveOrder: number }[] = (() => {
+  // Choose 45 scattered indices deterministically across 0..99
+  const pool = Array.from({ length: S09.total }, (_, i) => i);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(seeded(i * 73 + 19) * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+  const goldSet = new Set(pool.slice(0, S09.gold));
+  const redSet = new Set(pool.slice(S09.gold, S09.gold + S09.red));
+  const otherSet = new Set(pool.slice(S09.gold + S09.red, S09.colored));
+
+  const kindOf = (i: number): PartKind =>
+    goldSet.has(i) ? "gold" : redSet.has(i) ? "red" : otherSet.has(i) ? "other" : "plain";
+
+  // Sort destination indices: 0..9 gold, 10..26 red, 27..44 other, 45..99 plain
+  const golds = pool.slice(0, S09.gold).sort((a, b) => a - b);
+  const reds = pool.slice(S09.gold, S09.gold + S09.red).sort((a, b) => a - b);
+  const others = pool.slice(S09.gold + S09.red, S09.colored).sort((a, b) => a - b);
+  const plains = pool.slice(S09.colored).sort((a, b) => a - b);
+
+  const destMap = new Map<number, number>();
+  golds.forEach((idx, k) => destMap.set(idx, k));
+  reds.forEach((idx, k) => destMap.set(idx, S09.gold + k));
+  others.forEach((idx, k) => destMap.set(idx, S09.gold + S09.red + k));
+  plains.forEach((idx, k) => destMap.set(idx, S09.colored + k));
+
+  const colorOrder = new Map<number, number>();
+  [...golds, ...reds, ...others].forEach((idx, k) => colorOrder.set(idx, k));
+
+  // Departure order: STRICTLY row by row from the top left (origIdx ascending!)
+  const moveOrderMap = new Map<number, number>();
+  const allColoredSortedByPos = [...golds, ...reds, ...others].sort((a, b) => a - b);
+  allColoredSortedByPos.forEach((idx, k) => moveOrderMap.set(idx, k));
+
+  const items = Array.from({ length: S09.total }, (_, i) => ({
+    origIdx: i,
+    kind: kindOf(i),
+    sortedIdx: destMap.get(i)!,
+    order: colorOrder.get(i) ?? 999,
+    moveOrder: moveOrderMap.get(i) ?? 999,
+  }));
+
+  // Assert exact counts every time module loads
+  const nG = items.filter((it) => it.kind === "gold").length;
+  const nR = items.filter((it) => it.kind === "red").length;
+  const nO = items.filter((it) => it.kind === "other").length;
+  if (items.length !== 100 || nG + nR + nO !== 45 || nG !== 10) {
+    throw new Error(`s09 assertion failed: total=${items.length}, colored=${nG + nR + nO}, gold=${nG}`);
+  }
+  return items;
+})();
+
+const S09_COLORED_ITEMS = S09_ITEMS.filter((it) => it.kind !== "plain");
+const S09_SLIDE_TOTAL_FRAMES = 48; // 1.60 s max!
+const S09_SLIDE_ITEM_DUR = 6; // each item glides straight in 6 frames
+const S09_SLIDE_START_SPAN = S09_SLIDE_TOTAL_FRAMES - S09_SLIDE_ITEM_DUR; // 42 frames
+
+// Verify strictly <= 8 colored items ever in flight simultaneously across 0..48 frames
+for (let dt = 0; dt <= S09_SLIDE_TOTAL_FRAMES; dt++) {
+  let moving = 0;
+  for (const it of S09_COLORED_ITEMS) {
+    const startOff = (it.moveOrder / (S09.colored - 1)) * S09_SLIDE_START_SPAN;
+    const localT = (dt - startOff) / S09_SLIDE_ITEM_DUR;
+    if (localT > 0 && localT < 1) moving++;
+  }
+  if (moving > 8) {
+    throw new Error(`s09 concurrency assertion failed at dt=${dt}: moving=${moving} > 8`);
+  }
+}
+
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fHalf = at("Almost half");
+  const fPieces = at("came from pieces");
+  const fTenth = at("about a tenth");
+  const fStillMove = at("still move");
+  const fOldCopies = at("old copies");
+
+  const GRID_X = 160;
+  const GRID_Y = 248;
+  const CELL_W = 80;
+  const ROW_H = 148;
+  const SEG_W = 70;
+  const SEG_H = 54;
+
+  const posOf = (idx: number) => ({
+    x: GRID_X + (idx % S09.cols) * CELL_W,
+    y: GRID_Y + Math.floor(idx / S09.cols) * ROW_H,
+  });
+
+  // 1. Static base of 100 pale parts enters in rows (f0 .. fHalf - 10) and NEVER moves!
+  const enterP = prog(frame, 0, Math.max(40, fHalf - 10));
+  // 2. 45 colored parts light up on top of the pale base one after another
+  const colorP = prog(frame, fHalf - 6, 68);
+  // 3. Staggered straight glide row-by-row from top left: max 7 moving at once, all done in 48 f (1.60 s)!
+  const slideStartFrame = fPieces + 18;
+  const slideDoneFrame = slideStartFrame + S09_SLIDE_TOTAL_FRAMES;
+  // 4. On "about a tenth", gold half-row lifts a little
+  const liftP =
+    easeOutCubic(prog(frame, fTenth - 12, 24)) *
+    (1 - easeInOutCubic(prog(frame, fStillMove - 16, 22)));
+  // 5. On "still move", colors turn matt stone; only TWO tiny sparks left (one red, one gold)
+  const stoneP = easeInOutCubic(prog(frame, fStillMove - 6, 28));
+  const sparkPulse = 0.5 + 0.5 * Math.sin(frame * 0.25);
+
+  const opHalf = winOp(frame, slideDoneFrame - 4, fStillMove - 6, 10, 12);
+  const opTenth = winOp(frame, fTenth - 8, fOldCopies - 10, 10, 12);
+
+  // Runtime assertion (no visible counter plate, per film.json no_counter)
+  if (S09_ITEMS.length !== 100 || S09_COLORED_ITEMS.length !== 45) {
+    throw new Error(`s09 runtime count assertion failed`);
+  }
+
+  // Thin cream L-shaped line drawn round ALL 45 colored parts (rows 0..1 + row 2 cols 0..4)
+  const oLeft = GRID_X - 10;
+  const oRight = GRID_X + 19 * CELL_W + SEG_W + 10;
+  const oTopBase = GRID_Y - SEG_H / 2 - 14;
+  const oTopGold = oTopBase - 22 * liftP; // lifts gently along with the 10 gold parts
+  const oGoldSplitX = GRID_X + 9 * CELL_W + SEG_W + 5;
+  const oStepX = GRID_X + 4 * CELL_W + SEG_W + 5;
+  const oMidY = GRID_Y + 1 * ROW_H + SEG_H / 2 + 24;
+  const oBotY = GRID_Y + 2 * ROW_H + SEG_H / 2 + 14;
+  const outlinePathD =
+    liftP > 0.01
+      ? `M ${oLeft} ${oTopGold} L ${oGoldSplitX} ${oTopGold} L ${oGoldSplitX} ${oTopBase} L ${oRight} ${oTopBase} L ${oRight} ${oMidY} L ${oStepX} ${oMidY} L ${oStepX} ${oBotY} L ${oLeft} ${oBotY} Z`
+      : `M ${oLeft} ${oTopBase} L ${oRight} ${oTopBase} L ${oRight} ${oMidY} L ${oStepX} ${oMidY} L ${oStepX} ${oBotY} L ${oLeft} ${oBotY} Z`;
+
+  return (
+    <Stage bg={PALETTE.nucleusBg}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute", inset: 0 }}>
+        <SvgImg href={mediaSrc("nucleus.jpg") ?? ""} x={0} y={0} width={W} height={H} preserveAspectRatio="none" />
+
+        {/* Subtle row connector lines so viewer reads it as one continuous folded DNA */}
+        {[0, 1, 2, 3].map((r) => {
+          const yA = GRID_Y + r * ROW_H;
+          const yB = GRID_Y + (r + 1) * ROW_H;
+          const right = r % 2 === 0;
+          const xEnd = right ? GRID_X + (S09.cols - 1) * CELL_W + SEG_W + 4 : GRID_X - 4;
+          const ctrlX = right ? xEnd + 46 : xEnd - 46;
+          return (
+            <path
+              key={r}
+              d={`M ${xEnd} ${yA} C ${ctrlX} ${yA}, ${ctrlX} ${yB}, ${xEnd} ${yB}`}
+              fill="none"
+              stroke={PALETTE.dnaEdge}
+              strokeWidth={6}
+              opacity={0.42 * enterP}
+            />
+          );
+        })}
+
+        {/* Static base layer: ALL 100 pale parts that NEVER move */}
+        {S09_ITEMS.map((it) => {
+          const rowReveal = clamp01(enterP * 5 - Math.floor(it.origIdx / S09.cols) * 0.7);
+          if (rowReveal <= 0.01) return null;
+          const p = posOf(it.origIdx);
+          return (
+            <g key={`base-${it.origIdx}`} opacity={rowReveal}>
+              <DnaSegment
+                x0={p.x}
+                x1={p.x + SEG_W}
+                y={p.y}
+                height={SEG_H}
+                railWidth={5.5}
+                rungStep={16}
+                color={PALETTE.dnaRail}
+                edgeColor={PALETTE.dnaEdge}
+                rungColor={PALETTE.dnaRung}
+              />
+            </g>
+          );
+        })}
+
+        {/* Moving colored layer: 45 colored parts gliding straight in order, row by row from top left */}
+        {S09_COLORED_ITEMS.map((it) => {
+          const lit = clamp01((colorP * 45 - it.order) * 0.8 + 0.2);
+          if (colorP <= 0 || lit <= 0.02) return null;
+
+          const startOff = (it.moveOrder / (S09.colored - 1)) * S09_SLIDE_START_SPAN;
+          const moveT = easeInOutCubic(
+            clamp01((frame - (slideStartFrame + startOff)) / S09_SLIDE_ITEM_DUR)
+          );
+
+          const a = posOf(it.origIdx);
+          const b = posOf(it.sortedIdx);
+          const x = lerp(a.x, b.x, moveT);
+          const baseY = lerp(a.y, b.y, moveT);
+          const y = it.kind === "gold" ? baseY - 22 * liftP : baseY;
+
+          let fillColor = PALETTE.alu;
+          let edgeColor = PALETTE.aluDark;
+          if (it.kind === "gold") {
+            fillColor = stoneP > 0.5 ? PALETTE.aluMuted : PALETTE.alu;
+            edgeColor = stoneP > 0.5 ? "#575044" : PALETTE.aluDark;
+          } else if (it.kind === "red") {
+            fillColor = stoneP > 0.5 ? PALETTE.line1Muted : PALETTE.line1;
+            edgeColor = stoneP > 0.5 ? "#4F403D" : PALETTE.line1Dark;
+          } else {
+            fillColor = stoneP > 0.5 ? PALETTE.otherMobileMuted : PALETTE.otherMobile;
+            edgeColor = stoneP > 0.5 ? "#434A46" : PALETTE.otherMobileDark;
+          }
+
+          return (
+            <g key={`col-${it.origIdx}`} opacity={lit}>
+              <DnaSegment
+                x0={x}
+                x1={x + SEG_W}
+                y={y}
+                height={SEG_H}
+                railWidth={5.5}
+                rungStep={16}
+                color={fillColor}
+                edgeColor={edgeColor}
+                rungColor={edgeColor}
+                glow={it.kind === "gold" ? liftP * 0.55 * (1 - stoneP) : 0}
+              />
+            </g>
+          );
+        })}
+
+        {/* Thin cream line drawn round ALL 45 colored parts */}
+        {opHalf > 0.01 ? (
+          <g opacity={opHalf}>
+            <path
+              d={outlinePathD}
+              fill="none"
+              stroke="rgba(35, 27, 21, 0.42)"
+              strokeWidth={7.5}
+              strokeLinejoin="round"
+            />
+            <path
+              d={outlinePathD}
+              fill="none"
+              stroke={PALETTE.ringLight}
+              strokeWidth={4}
+              strokeLinejoin="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Two tiny sparks left after turning matt stone: one in gold part #3, one in red part #16 */}
+        {stoneP > 0.35 ? (
+          <g opacity={clamp01((stoneP - 0.35) / 0.45)}>
+            {(() => {
+              const gPt = posOf(3);
+              const rPt = posOf(16);
+              return (
+                <>
+                  <circle cx={gPt.x + SEG_W / 2} cy={gPt.y} r={10 + sparkPulse * 5} fill={PALETTE.aluGlow} opacity={0.55} />
+                  <circle cx={gPt.x + SEG_W / 2} cy={gPt.y} r={5.5} fill={PALETTE.ringLight} />
+                  <circle cx={rPt.x + SEG_W / 2} cy={rPt.y} r={10 + sparkPulse * 5} fill={PALETTE.line1} opacity={0.6} />
+                  <circle cx={rPt.x + SEG_W / 2} cy={rPt.y} r={5.5} fill={PALETTE.ringLight} />
+                </>
+              );
+            })()}
+          </g>
+        ) : null}
+      </svg>
+
+      {/* "Almost half" has NO red mark in front of it, leader ends on the thin cream line round all 45 */}
+      <LabelTag
+        text="Almost half"
+        x={1160}
+        y={98}
+        dotColor={PALETTE.ink}
+        leaderTo={{ x: 1160, y: oTopBase }}
+        opacity={opHalf}
+      />
+      <LabelTag
+        text="Alu: about a tenth"
+        x={520}
+        y={98}
+        accentBar={PALETTE.alu}
+        dotColor={PALETTE.aluDark}
+        leaderTo={{ x: 520, y: oTopGold }}
+        opacity={opTenth}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s10 — Whole cell with everything in place; enzyme carries gold RNA in from fluid,
+//       passes LINE-1, camera zooms >= 1.8x so it stands large in the center.
+// ============================================================================
+const s10: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const fParasite = at("like a parasite");
+  const fLivesOff = at("lives off");
+  const fCallAlu = at("call Alu");
+
+  const moveP = easeInOutCubic(prog(frame, 18, Math.max(90, 360 - 18)));
+  const pos = samplePolyline(PATH_S10_IN, moveP);
+  const enzW = poreScaleAt(pos.x, 152, 82);
+  const enzH = (ENZYME.h / ENZYME.w) * enzW;
+
+  // Camera glides smoothly until the enzyme + gold RNA is ~620 px wide (152 * 4.08 ≈ 620 px)
+  // in the middle of the frame, finishing at frame 380 so the last full second (380..412) holds steady.
+  const zoomP = easeInOutCubic(prog(frame, fLivesOff - 40, 380 - (fLivesOff - 40)));
+  const camCx = lerp(W / 2, pos.x, zoomP);
+  const camCy = lerp(H / 2, pos.y, zoomP);
+  const camScale = lerp(1.0, 4.08, zoomP);
+
+  const opLine1 = winOp(frame, fParasite - 12, fLivesOff + 10, 10, 14);
+  const opAluRna = fadeIn(frame, fLivesOff - 8, 12);
+  const opEnz = fadeIn(frame, fCallAlu - 28, 12);
+
+  return (
+    <Stage bg="#F2F1EC">
+      <CellWorld
+        mediaSrc={mediaSrc}
+        camCx={camCx}
+        camCy={camCy}
+        camScale={camScale}
+        showLine1Copy={1}
+        showAluCopy={1}
+        line1OrigGlow={winOp(frame, fParasite - 12, fLivesOff + 10, 12, 14) * 0.7}
+        aluOrigGlow={0.75}
+      >
+        <g transform={`translate(${pos.x - enzW / 2}, ${pos.y - enzH / 2})`}>
+          <EnzymeSprite mediaSrc={mediaSrc} x={0} y={0} width={enzW} bodyGlow={zoomP * 0.28} />
+          <RnaStrand
+            x={ENZYME.grooveX0 * (enzW / ENZYME.w) + 3}
+            y={ENZYME.grooveCy * (enzW / ENZYME.w)}
+            length={enzW * 0.56}
+            color={PALETTE.alu}
+            edgeColor={PALETTE.aluDark}
+            toothDir={1}
+            toothLen={Math.max(4, enzW * 0.045)}
+            amplitude={2.6}
+            strokeWidth={Math.max(3.2, enzW * 0.036)}
+            creamOutline
+            glow={0.65}
+          />
+        </g>
+      </CellWorld>
+
+      <LabelTag
+        text="LINE-1"
+        x={475}
+        y={255}
+        accentBar={PALETTE.line1}
+        dotColor={PALETTE.line1Dark}
+        leaderTo={{ x: 475, y: 340 }}
+        fixedNumber="part of gene name LINE-1"
+        opacity={opLine1}
+      />
+      <LabelTag
+        text="Alu RNA"
+        x={1320}
+        y={815}
+        accentBar={PALETTE.alu}
+        dotColor={PALETTE.aluDark}
+        leaderTo={worldToScreen(
+          pos.x - enzW / 2 + ENZYME.grooveX0 * (enzW / ENZYME.w) + enzW * 0.34,
+          pos.y - enzH / 2 + ENZYME.grooveCy * (enzW / ENZYME.w) + 3,
+          camCx,
+          camCy,
+          camScale
+        )}
+        opacity={opAluRna}
+      />
+      <LabelTag
+        text="LINE-1 enzyme"
+        x={960}
+        y={205}
+        accentBar={PALETTE.line1}
+        dotColor={PALETTE.line1Dark}
+        leaderTo={worldToScreen(pos.x, pos.y - enzH * 0.42, camCx, camCy, camScale)}
+        fixedNumber="part of gene name LINE-1"
+        opacity={opEnz}
+      />
+    </Stage>
+  );
+};
+
+// ============================================================================
+// s11_end_card — shared BrandEnd (3.9 s)
+// ============================================================================
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};

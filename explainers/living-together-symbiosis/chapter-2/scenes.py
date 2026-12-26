@@ -23,20 +23,11 @@ WATER_LEVELS = ["100%", "75%", "50%", "25%"]
 
 
 def greenhouse_light():
-    """A broad moving greenhouse reflection: the film's continuous carried background."""
-    band = Polygon([-1.8, -4.2, 0], [1.0, -4.2, 0], [2.2, 4.2, 0], [-.6, 4.2, 0],
-                   stroke_width=0, fill_color=WATER, fill_opacity=.11).move_to([-5.8, 0, 0])
-    band.set_z_index(-20)
-
-    def sweep(mob, dt):
-        mob.shift(RIGHT * 1.15 * dt)
-        if mob.get_left()[0] > 7.2:
-            mob.shift(LEFT * 17.0)
-    band.add_updater(sweep)
+    """The faint window bars of the greenhouse: the film's carried background."""
     panes = VGroup(*[Line([x, -3.7, 0], [x, 3.7, 0], color=GREY, stroke_width=1.5, stroke_opacity=.22)
                      for x in (-4.5, 0, 4.5)])
     panes.set_z_index(-21)
-    return VGroup(panes, band)
+    return VGroup(panes)
 
 
 class FilmScene(SpokenScene):

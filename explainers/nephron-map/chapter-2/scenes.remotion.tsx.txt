@@ -1,0 +1,3562 @@
+// ===== actors.tsx =====
+import React from "react";
+import { Img, clamp, easeInOutCubic, easeOutCubic, lerp, useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+import {
+  CANAL,
+  DROP_R,
+  DUAL,
+  GAP_XS,
+  GRAIN_R,
+  GRAIN_R_CLOSE,
+  H,
+  PAL,
+  ROW,
+  ROW_DROP_R,
+  ROW_GRAIN_R,
+  TUBE_GEO,
+  VESSEL_DROP_R,
+  VESSEL_SLOTS,
+  W,
+  WALL_SRC,
+  assertDualWallBalance,
+  assertLumenGroupConservation,
+  assertS06bCounts,
+  lowerDropX,
+  lowerGrainX,
+  upperDropX,
+  upperGrainX,
+} from "./geo";
+
+const FONT_SANS =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+// Relative grain offsets inside a single r=46 (92 px) drop — big, separated, countable at a glance!
+export const GRAIN_OFFSETS_2_BIG: [number, number][] = [
+  [-18, 3],
+  [18, -3],
+];
+
+export const GRAIN_OFFSETS_5_BIG: [number, number][] = [
+  [0, -23],
+  [-24, -6],
+  [24, -6],
+  [-15, 21],
+  [15, 21],
+];
+
+export const GRAIN_OFFSETS_5_BIG_SPREAD: [number, number][] = [
+  [0, -26],
+  [-26, -7],
+  [26, -7],
+  [-16, 23],
+  [16, 23],
+];
+
+// Compact offsets scaled for r=31 (62 px) bank drops when grains are still inside the drop
+export const GRAIN_OFFSETS_2_ROW: [number, number][] = [
+  [-11, 2],
+  [11, -2],
+];
+
+export const GRAIN_OFFSETS_5_ROW: [number, number][] = [
+  [0, -15],
+  [-15, -4],
+  [15, -4],
+  [-9.5, 13.5],
+  [9.5, 13.5],
+];
+
+// ------------------------------------------------------------------ Amber Grain of X
+export interface AmberGrainProps {
+  cx: number;
+  cy: number;
+  r?: number;
+  opacity?: number;
+  hollow?: boolean;
+  paleRim?: boolean;
+  upArrow?: boolean;
+  downArrow?: boolean;
+  ring?: boolean;
+  ringColor?: string;
+  counted?: string;
+}
+
+export const AmberGrain: React.FC<AmberGrainProps> = ({
+  cx,
+  cy,
+  r = GRAIN_R,
+  opacity = 1,
+  hollow = false,
+  paleRim = false,
+  upArrow = false,
+  downArrow = false,
+  ring = false,
+  ringColor = "#FFFFFF",
+  counted,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity} data-counted={counted}>
+      {ring && (
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r + 5.5}
+          fill="none"
+          stroke={ringColor}
+          strokeWidth={3}
+          strokeOpacity={0.95}
+        />
+      )}
+      {hollow ? (
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r}
+          fill={PAL.amberHollowFill}
+          stroke={PAL.amberHollowStroke}
+          strokeWidth={2.6}
+          strokeDasharray="5 3.5"
+        />
+      ) : paleRim ? (
+        <>
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r + 1.5}
+            fill="none"
+            stroke="#C27A2B"
+            strokeWidth={1.6}
+            opacity={0.75}
+          />
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill="#E58833"
+            stroke="#FFF4DA"
+            strokeWidth={3.4}
+          />
+          <circle
+            cx={cx - r * 0.28}
+            cy={cy - r * 0.28}
+            r={r * 0.25}
+            fill="#FFE29E"
+            opacity={0.95}
+          />
+        </>
+      ) : (
+        <>
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill={PAL.amberFill}
+            stroke={PAL.amberRim}
+            strokeWidth={2.2}
+          />
+          <circle
+            cx={cx - r * 0.3}
+            cy={cy - r * 0.3}
+            r={r * 0.28}
+            fill={PAL.amberHi}
+            opacity={0.92}
+          />
+        </>
+      )}
+      {upArrow && (
+        <g>
+          {/* Soft pale backing so the small upward arrow reads cleanly over cells, vessel, and lumen */}
+          <path
+            d={`M ${cx} ${cy - r - 6} L ${cx} ${cy - r - 24} M ${cx - 7.5} ${cy - r - 17} L ${cx} ${cy - r - 25} L ${cx + 7.5} ${cy - r - 17}`}
+            fill="none"
+            stroke="rgba(255,248,228,0.92)"
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d={`M ${cx} ${cy - r - 6} L ${cx} ${cy - r - 24} M ${cx - 7.5} ${cy - r - 17} L ${cx} ${cy - r - 25} L ${cx + 7.5} ${cy - r - 17}`}
+            fill="none"
+            stroke={PAL.ink}
+            strokeWidth={2.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      )}
+      {downArrow && !upArrow && (
+        <g>
+          {/* Soft pale backing so the small downward arrow reads cleanly over lumen, cells, and vessel */}
+          <path
+            d={`M ${cx} ${cy - r - 24} L ${cx} ${cy - r - 6} M ${cx - 7.5} ${cy - r - 13} L ${cx} ${cy - r - 5} L ${cx + 7.5} ${cy - r - 13}`}
+            fill="none"
+            stroke="rgba(255,248,228,0.92)"
+            strokeWidth={6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d={`M ${cx} ${cy - r - 24} L ${cx} ${cy - r - 6} M ${cx - 7.5} ${cy - r - 13} L ${cx} ${cy - r - 5} L ${cx + 7.5} ${cy - r - 13}`}
+            fill="none"
+            stroke={PAL.ink}
+            strokeWidth={2.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      )}
+    </g>
+  );
+};
+
+function lerpHex(a: string, b: string, t: number): string {
+  const p = clamp(t);
+  const parse = (hex: string) => {
+    const h = hex.replace("#", "");
+    return [
+      parseInt(h.slice(0, 2), 16),
+      parseInt(h.slice(2, 4), 16),
+      parseInt(h.slice(4, 6), 16),
+    ];
+  };
+  const [ar, ag, ab] = parse(a);
+  const [br, bg, bb] = parse(b);
+  return `rgb(${Math.round(lerp(ar, br, p))}, ${Math.round(lerp(ag, bg, p))}, ${Math.round(lerp(ab, bb, p))})`;
+}
+
+// ------------------------------------------------------------------ Water Drop (92 px inside tube/vessel, 62 px in bank rows)
+export interface WaterDropProps {
+  cx: number;
+  cy: number;
+  r?: number;
+  crowded?: boolean;
+  /** Optional 0..1 continuous blend from light pale drop to dark crowded drop (overrides `crowded` palette) */
+  crowdMix?: number;
+  grains?: number;
+  grainSpread?: number; // 0 = normal, 1 = slightly spread for counting 1..5
+  grainRing?: boolean;
+  grainOpacity?: number;
+  /** Highlight this drop with an outer ring (e.g. matching drop at the tube's end) */
+  ring?: boolean;
+  ringColor?: string;
+  opacity?: number;
+  counted?: string;
+}
+
+export const WaterDrop: React.FC<WaterDropProps> = ({
+  cx,
+  cy,
+  r = DROP_R,
+  crowded = false,
+  crowdMix,
+  grains = 0,
+  grainSpread = 0,
+  grainRing = false,
+  grainOpacity = 1,
+  ring = false,
+  ringColor = PAL.bracketDiff,
+  opacity = 1,
+  counted,
+}) => {
+  if (opacity <= 0.01) return null;
+  const cm = crowdMix !== undefined ? clamp(crowdMix) : crowded ? 1 : 0;
+  const fill = lerpHex(PAL.dropLight, PAL.dropDark, cm);
+  const fillOp = lerp(0.82, 0.94, cm);
+  const hi = lerpHex(PAL.dropLightHi, PAL.dropDarkHi, cm);
+  const rim = lerpHex(PAL.dropLightRim, PAL.dropDarkRim, cm);
+
+  const isRow = r <= 36;
+  const gR = isRow ? (grains === 5 ? 7.6 : 8.5) : GRAIN_R;
+  const twoScale = crowdMix !== undefined ? lerp(1, 0.85, cm) : 1;
+
+  const grainCoords: [number, number][] =
+    grains === 2
+      ? (isRow ? GRAIN_OFFSETS_2_ROW : GRAIN_OFFSETS_2_BIG).map(([ox, oy]) => [
+          ox * twoScale,
+          oy * twoScale,
+        ])
+      : grains === 5
+      ? isRow
+        ? GRAIN_OFFSETS_5_ROW
+        : GRAIN_OFFSETS_5_BIG.map((p, idx) => [
+            lerp(p[0], GRAIN_OFFSETS_5_BIG_SPREAD[idx][0], grainSpread),
+            lerp(p[1], GRAIN_OFFSETS_5_BIG_SPREAD[idx][1], grainSpread),
+          ])
+      : grains === 1
+      ? [[0, 0]]
+      : [];
+
+  // Crescent highlight scaled cleanly to drop radius
+  const hr = r * 0.68;
+  const hx1 = cx - hr * 0.85;
+  const hy1 = cy - hr * 0.48;
+  const hx2 = cx - hr * 0.14;
+  const hy2 = cy - hr * 0.98;
+
+  return (
+    <g opacity={opacity} data-counted={counted}>
+      {ring && (
+        <>
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r + 7.5}
+            fill="none"
+            stroke="rgba(255, 250, 235, 0.92)"
+            strokeWidth={9}
+          />
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r + 7.5}
+            fill="none"
+            stroke={ringColor}
+            strokeWidth={4.8}
+          />
+        </>
+      )}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r}
+        fill={fill}
+        fillOpacity={fillOp}
+        stroke={rim}
+        strokeWidth={r >= 40 ? 2.8 : 2.4}
+      />
+      <path
+        d={`M ${hx1} ${hy1} A ${hr} ${hr} 0 0 1 ${hx2} ${hy2}`}
+        fill="none"
+        stroke={hi}
+        strokeWidth={r >= 40 ? 4.8 : 3.6}
+        strokeLinecap="round"
+        opacity={0.85}
+      />
+      {grainCoords.map(([ox, oy], idx) => (
+        <AmberGrain
+          key={idx}
+          cx={cx + ox}
+          cy={cy + oy}
+          r={gR}
+          opacity={grainOpacity}
+          ring={grainRing}
+        />
+      ))}
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ Tiled Epithelial Wall Strip (from wall.jpg)
+const WallTileStrip: React.FC<{
+  y: number;
+  height: number;
+  flipped?: boolean;
+  topPct: number;
+  botPct: number;
+  x?: number;
+  width?: number;
+  phaseShift?: number;
+}> = ({
+  y,
+  height,
+  flipped = false,
+  topPct,
+  botPct,
+  x = -480,
+  width = W + 960,
+  phaseShift = 0,
+}) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc("wall.jpg");
+  const srcSliceH = (botPct - topPct) * WALL_SRC.h;
+  const scale = height / srcSliceH;
+  // Exact intercellular gaps in wall.jpg: 0.2129, 0.4251, 0.6380, 0.8503.
+  // Cropping to [0.2129, 0.8503] yields 3 complete cells with crisp joins on both sides.
+  const cropStart = 0.2129;
+  const cropEnd = 0.8503;
+  const fullImgW = WALL_SRC.w * scale;
+  const scaledImgH = WALL_SRC.h * scale;
+  const tileW = fullImgW * (cropEnd - cropStart);
+  const imgOffsetX = -cropStart * fullImgW;
+  const imgOffsetY = -topPct * scaledImgH;
+
+  const tiles: { tx: number; mirror: boolean }[] = [];
+  let idx = 0;
+  for (let tx = -tileW + phaseShift; tx < width + tileW; tx += tileW - 1) {
+    tiles.push({ tx, mirror: idx % 2 === 1 });
+    idx++;
+  }
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        overflow: "hidden",
+        transform: flipped ? "scaleY(-1)" : undefined,
+        transformOrigin: "center center",
+      }}
+    >
+      {tiles.map(({ tx, mirror }, i) => (
+        <div
+          key={i}
+          style={{
+            position: "absolute",
+            left: tx,
+            top: 0,
+            width: tileW,
+            height,
+            overflow: "hidden",
+            transform: mirror ? "scaleX(-1)" : undefined,
+            transformOrigin: "center center",
+          }}
+        >
+          <Img
+            src={src}
+            style={{
+              position: "absolute",
+              left: imgOffsetX,
+              top: imgOffsetY,
+              width: fullImgW,
+              height: scaledImgH,
+              maxWidth: "none",
+            }}
+          />
+        </div>
+      ))}
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Frosted Glass Pane over Middle Stretch (x 560..1360)
+// Sits slightly taller than the tube (y 299..751, tube y 315..735), rounded corners 26 px,
+// cool gray-white #dfe6e8 at 88%, fine lighter rim, one soft diagonal gloss, small shadow under it.
+// No cells across the inside of the tube, ever; single-layer top & bottom wall cells remain faintly visible behind it.
+export const FrostedGlassPane: React.FC<{
+  closeProgress: number; // 0 = off, 1 = seated flat over tube
+  liftProgress?: number; // 0 = seated, 1 = lifted off upward (30 frames at start of s06)
+  questionOpacity?: number;
+}> = ({ closeProgress, liftProgress = 0, questionOpacity = 0 }) => {
+  const cp = clamp(closeProgress);
+  const lp = clamp(liftProgress);
+  if (cp <= 0.005 || lp >= 0.998) return null;
+
+  // Lower down smoothly in s02; lift off straight upward in s06
+  const enterP = easeOutCubic(cp);
+  const liftE = easeInOutCubic(lp);
+  const translateY =
+    lp > 0.001
+      ? lerp(0, -CANAL.glassH - 360, liftE)
+      : lerp(-120, 0, enterP);
+  const opacity =
+    lp > 0.001
+      ? clamp(1 - Math.max(0, (lp - 0.55) / 0.45))
+      : clamp(cp * 1.45);
+  const shadowAlpha = lerp(0.22, 0.08, liftE) * enterP;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: CANAL.glassX,
+        top: CANAL.glassY,
+        width: CANAL.glassW,
+        height: CANAL.glassH,
+        borderRadius: CANAL.glassRx,
+        overflow: "hidden",
+        transform: `translateY(${translateY}px)`,
+        opacity,
+        backgroundColor: "rgba(223, 230, 232, 0.88)",
+        backdropFilter: "blur(10px) saturate(0.75)",
+        WebkitBackdropFilter: "blur(10px) saturate(0.75)",
+        border: "2px solid rgba(255, 255, 255, 0.85)",
+        boxShadow: [
+          "inset 0 2px 3px rgba(255, 255, 255, 0.9)",
+          "inset 0 -1px 3px rgba(95, 112, 118, 0.2)",
+          `0 ${lerp(12, 24, liftE)}px ${lerp(24, 38, liftE)}px rgba(42, 32, 20, ${shadowAlpha.toFixed(3)})`,
+          `0 3px 6px rgba(42, 32, 20, ${(shadowAlpha * 0.55).toFixed(3)})`,
+        ].join(", "),
+        pointerEvents: "none",
+      }}
+    >
+      {/* One soft diagonal gloss sweeping across the frosted glass sheet */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "linear-gradient(122deg, rgba(255,255,255,0) 20%, rgba(255,255,255,0.44) 33%, rgba(255,255,255,0.16) 40%, rgba(255,255,255,0) 50%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Crisp single "?" standing directly on the frosted glass pane during question & hold */}
+      {questionOpacity > 0.01 && cp > 0.7 && (
+        <svg
+          width={CANAL.glassW}
+          height={CANAL.glassH}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <g
+            transform={`translate(${CANAL.glassW / 2} ${CANAL.glassH / 2})`}
+            opacity={questionOpacity * clamp((cp - 0.7) / 0.3) * clamp(1 - lp * 3)}
+          >
+            <path
+              d="M -30 -36 C -30 -72 32 -72 32 -32 C 32 -4 0 6 0 30"
+              fill="none"
+              stroke="rgba(255,255,255,0.75)"
+              strokeWidth={24}
+              strokeLinecap="round"
+            />
+            <circle cx={0} cy={62} r={14} fill="rgba(255,255,255,0.75)" />
+            <path
+              d="M -30 -36 C -30 -72 32 -72 32 -32 C 32 -4 0 6 0 30"
+              fill="none"
+              stroke={PAL.ink}
+              strokeWidth={15}
+              strokeLinecap="round"
+            />
+            <circle cx={0} cy={62} r={9.5} fill={PAL.ink} />
+          </g>
+        </svg>
+      )}
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Straight Glass-Canal World
+export interface CanalWorldProps {
+  /** Subtle lighting wash tint (Rule 7: change the light when time or conditions change). */
+  lightTint?: string;
+  lightOpacity?: number;
+  /** Questioning ivory-amber rim glow along both epithelial walls (s01 only). */
+  wallGlow?: number;
+  /** Frosted glass pane coverage (0 = absent, 1 = seated over x 560..1360). */
+  frontWallClose?: number;
+  /** Upward lift-off progress for frosted glass pane (0 = seated, 1 = lifted off top). */
+  glassLiftProgress?: number;
+  /** Optional "?" drawn cleanly on frosted glass pane during question/hold. */
+  frontWallQuestion?: number;
+  /** Optional steady-state check glow sweeping cell interior (s02). */
+  steadyCheckProgress?: number;
+  /** Optional static close-up transform (used only in s06b; never drifting!). */
+  camera?: { x?: number; y?: number; scale?: number };
+  /** SVG actors drawn inside canal lumen / crossing through wall (under front wall). */
+  svgUnderWall?: React.ReactNode;
+  /** SVG actors drawn above front wall (laid-out bank rows, brackets). */
+  svgOverWall?: React.ReactNode;
+  /** Image glass props (e.g. s08 pipette tips). */
+  propsLayer?: React.ReactNode;
+}
+
+export const CanalWorld: React.FC<CanalWorldProps> = ({
+  lightTint = "transparent",
+  lightOpacity = 0,
+  wallGlow = 0,
+  frontWallClose = 0,
+  glassLiftProgress = 0,
+  frontWallQuestion = 0,
+  steadyCheckProgress = -1,
+  camera,
+  svgUnderWall,
+  svgOverWall,
+  propsLayer,
+}) => {
+  const camX = camera?.x ?? W / 2;
+  const camY = camera?.y ?? H / 2;
+  const camS = camera?.scale ?? 1;
+  const transform =
+    camS === 1 && camX === W / 2 && camY === H / 2
+      ? undefined
+      : `translate(${W / 2}px, ${H / 2}px) scale(${camS}) translate(${-camX}px, ${-camY}px)`;
+
+  const cellWallH = CANAL.topWallBot - CANAL.topWallTop; // 105 px
+  const tissueH = CANAL.tissueBot - CANAL.tissueTop;     // 40 px
+  const vesselH = CANAL.vesselBot - CANAL.vesselTop;     // 100 px
+  const extX = -480;
+  const extW = W + 960;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        backgroundColor: PAL.parchment,
+        overflow: "hidden",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transform,
+          transformOrigin: "0 0",
+        }}
+      >
+        {/* Upper calm parchment bank */}
+        <div
+          style={{
+            position: "absolute",
+            left: extX,
+            top: -240,
+            width: extW,
+            height: CANAL.upperBankBottom + 240,
+            background: `linear-gradient(180deg, #F6EBCF 0%, ${PAL.parchment} 78%, #EEDDB8 100%)`,
+          }}
+        />
+        {/* Open straight lumen channel (y 420..630, 210 px tall!) */}
+        <div
+          style={{
+            position: "absolute",
+            left: extX,
+            top: CANAL.lumenTop,
+            width: extW,
+            height: CANAL.lumenBot - CANAL.lumenTop,
+            background: `linear-gradient(180deg, #DCEAF2 0%, ${PAL.lumenBg} 24%, ${PAL.lumenHighlight} 52%, ${PAL.lumenBg} 78%, #D8E7F0 100%)`,
+          }}
+        />
+        {/* Top epithelial wall (105 px tall, flipped vertically) */}
+        <WallTileStrip
+          y={CANAL.topWallTop}
+          height={cellWallH}
+          flipped
+          topPct={WALL_SRC.cellTopPct}
+          botPct={WALL_SRC.cellBotPct}
+          x={extX}
+          width={extW}
+        />
+        {/* Bottom epithelial wall (105 px tall) */}
+        <WallTileStrip
+          y={CANAL.botWallTop}
+          height={cellWallH}
+          topPct={WALL_SRC.cellTopPct}
+          botPct={WALL_SRC.cellBotPct}
+          x={extX}
+          width={extW}
+        />
+        {/* Warm parchment tissue space beneath bottom cells (40 px) */}
+        <WallTileStrip
+          y={CANAL.tissueTop}
+          height={tissueH}
+          topPct={WALL_SRC.tissueTopPct}
+          botPct={WALL_SRC.tissueBotPct}
+          x={extX}
+          width={extW}
+        />
+        {/* Coral-terracotta blood vessel band (100 px tall — fits 92 px drop cleanly!) */}
+        <WallTileStrip
+          y={CANAL.vesselTop}
+          height={vesselH}
+          topPct={WALL_SRC.vesselTopPct}
+          botPct={WALL_SRC.vesselBotPct}
+          x={extX}
+          width={extW}
+        />
+        {/* Soft lower calm parchment bank */}
+        <div
+          style={{
+            position: "absolute",
+            left: extX,
+            top: CANAL.lowerBankTop,
+            width: extW,
+            height: H - CANAL.lowerBankTop + 240,
+            background: `linear-gradient(180deg, #EFE0BE 0%, ${PAL.parchment} 24%, #F7EDD5 100%)`,
+          }}
+        />
+
+        {/* Subtle wall edge rules for crisp canal silhouette */}
+        <svg
+          width={extW}
+          height={H}
+          viewBox={`${extX} 0 ${extW} ${H}`}
+          style={{ position: "absolute", left: extX, top: 0, pointerEvents: "none", overflow: "visible" }}
+        >
+          <line x1={extX} y1={CANAL.lumenTop} x2={extX + extW} y2={CANAL.lumenTop} stroke="#8D6C43" strokeWidth={2.5} opacity={0.45} />
+          <line x1={extX} y1={CANAL.lumenBot} x2={extX + extW} y2={CANAL.lumenBot} stroke="#8D6C43" strokeWidth={2.5} opacity={0.45} />
+          <line x1={extX} y1={CANAL.topWallTop} x2={extX + extW} y2={CANAL.topWallTop} stroke="#A8895C" strokeWidth={1.8} opacity={0.4} />
+          <line x1={extX} y1={CANAL.vesselBot} x2={extX + extW} y2={CANAL.vesselBot} stroke="#A65E4E" strokeWidth={2} opacity={0.4} />
+
+          {/* s01 questioning rim glow along epithelial walls */}
+          {wallGlow > 0.01 && (
+            <g opacity={wallGlow}>
+              <rect
+                x={120}
+                y={CANAL.topWallTop - 4}
+                width={1680}
+                height={cellWallH + 8}
+                rx={12}
+                fill="#FFDF85"
+                fillOpacity={0.22}
+                stroke="#E59819"
+                strokeWidth={5}
+                strokeOpacity={0.85}
+              />
+              <rect
+                x={120}
+                y={CANAL.botWallTop - 4}
+                width={1680}
+                height={cellWallH + 8}
+                rx={12}
+                fill="#FFDF85"
+                fillOpacity={0.22}
+                stroke="#E59819"
+                strokeWidth={5}
+                strokeOpacity={0.85}
+              />
+            </g>
+          )}
+
+          {/* Optional subtle steady-state cell sweep (s02) */}
+          {steadyCheckProgress >= 0 && steadyCheckProgress <= 1 && (
+            <rect
+              x={160 + steadyCheckProgress * 1500}
+              y={CANAL.topWallTop + 4}
+              width={130}
+              height={cellWallH - 8}
+              rx={12}
+              fill="#FFFFFF"
+              opacity={0.35 * Math.sin(steadyCheckProgress * Math.PI)}
+            />
+          )}
+        </svg>
+
+        {/* Lighting temperature wash (full extW coverage so NO orange edge stripes EVER appear!) */}
+        {lightOpacity > 0.01 && (
+          <div
+            style={{
+              position: "absolute",
+              left: extX,
+              top: -240,
+              width: extW,
+              height: H + 480,
+              backgroundColor: lightTint,
+              opacity: lightOpacity,
+              pointerEvents: "none",
+            }}
+          />
+        )}
+
+        {/* Actors inside the lumen / crossing through lower wall into vessel (under front wall) */}
+        {svgUnderWall && (
+          <svg width={W} height={H} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+            {svgUnderWall}
+          </svg>
+        )}
+
+        {/* Glass props (e.g. s08 micropipettes entering from outside frame) */}
+        {propsLayer}
+
+        {/* Frosted glass pane lying over middle stretch (x 560..1360, lifts off upward in s06) */}
+        <FrostedGlassPane
+          closeProgress={frontWallClose}
+          liftProgress={glassLiftProgress}
+          questionOpacity={frontWallQuestion}
+        />
+
+        {/* Laid-out bank rows & brackets drawn above the walls */}
+        {svgOverWall && (
+          <svg width={W} height={H} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+            {svgOverWall}
+          </svg>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ Flowing Lumen Streams (92 px drops, 24 px grains)
+export interface LumenFlowProps {
+  tSec: number;
+  wallOpen?: boolean;
+  opacity?: number;
+  /** Ring 2 amber grains inside entering drop (s02 "called X") */
+  highlightEnteringX?: boolean;
+  /** Emphasize the right-side dark trickle (s01) */
+  trickleSpeed?: number;
+  /** Optional x-range clipping (e.g. s08 glass pipette tips entering from outside) */
+  clipXMin?: number;
+  clipXMax?: number;
+  /** Kept for compatibility with callers; open-wall drops now always flow steadily and shrink/darken through the middle stretch. */
+  crowdFactor?: number;
+  /** Show soft blurred motion sliding beneath the frosted glass pane across the middle stretch */
+  underGlassBlur?: boolean;
+  /** Ring a drop at the tube's left (inflow) end while the inflow counting row populates */
+  ringLeftEnd?: boolean;
+  /** Ring a drop at the tube's right (outflow) end while the outflow counting row populates */
+  ringRightEnd?: boolean;
+  /** Uncounted single amber dots leaving steadily downward through the wall into the blood (s07 Beat 2) */
+  showWallDots?: boolean;
+  /** Opacity of wall-crossing water drops and dots below the lumen (0 when frosted card masks crossings). */
+  crossingsOpacity?: number;
+}
+
+// Unified group-of-4 stream geometry (every group = 4 nL, 8 dots -> 1 dark 5-dot drop + 3 plain water + 3 dots to blood).
+const LUMEN_FLOW_SPEED = 68;
+const LUMEN_GROUP_PERIOD = 480;
+const LUMEN_DROP_STEP = LUMEN_GROUP_PERIOD / 4; // 120 px inlet spacing -> 480 px outlet spacing (4x!)
+const LUMEN_NUM_GROUPS = 7;
+const LUMEN_SPAN = LUMEN_NUM_GROUPS * LUMEN_GROUP_PERIOD; // 3360 px
+const LUMEN_START_X = -680;
+const LUMEN_TRANS_START = 520;
+const LUMEN_TRANS_SPAN = 640; // p=0 at groupX=520, p=1 at groupX=1160
+const LUMEN_VESSEL_SPEED = 112; // leftward drift along blood vessel (prevents any drop/dot collision)
+const LUMEN_GATHER_DUR = 0.30;
+const LUMEN_LEAVING_STARTS = [0.16, 0.28, 0.40] as const; // j=0 (d2), j=1 (d1), j=2 (d0)
+const LUMEN_KEEP_DOT_DUR = 0.22;
+const LUMEN_BLOOD_DOT_DUR = 0.20;
+const LUMEN_DROP_DELAY = 0.12;
+const LUMEN_DROP_DOWN_DUR = 0.22;
+
+function getLeavingDropLumenPos(
+  groupX: number,
+  p: number,
+  j: number
+): { x: number; y: number } {
+  const gatherT = easeInOutCubic(clamp(p / LUMEN_GATHER_DUR));
+  const x = groupX + lerp((j + 1) * LUMEN_DROP_STEP, (j + 1) * 98, gatherT);
+  // d2 (j=0) and d0 (j=2) start in lower row; d1 (j=1) starts in upper row and slides to lower row before losing dots.
+  const startY = j === 1 ? CANAL.lumenMid - 51 : CANAL.lumenMid + 51;
+  const y =
+    j === 1
+      ? lerp(startY, CANAL.lumenMid + 51, easeInOutCubic(clamp(p / 0.24)))
+      : startY;
+  return { x, y };
+}
+
+export const LumenFlow: React.FC<LumenFlowProps> = ({
+  tSec,
+  opacity = 1,
+  highlightEnteringX = false,
+  clipXMin,
+  clipXMax,
+  underGlassBlur = false,
+  ringLeftEnd = false,
+  ringRightEnd = false,
+  crossingsOpacity = 1,
+}) => {
+  type LumenDropDraw = {
+    key: string;
+    x: number;
+    y: number;
+    r: number;
+    crowdMix: number;
+    ringCandidateLeft?: boolean;
+    ringCandidateRight?: boolean;
+    isVessel?: boolean;
+  };
+  type LumenDotDraw = {
+    key: string;
+    cx: number;
+    cy: number;
+    ring?: boolean;
+    isVessel?: boolean;
+  };
+
+  const lumenDrops: LumenDropDraw[] = [];
+  const vesselDrops: LumenDropDraw[] = [];
+  const lumenDots: LumenDotDraw[] = [];
+  const vesselDots: LumenDotDraw[] = [];
+
+  for (let k = 0; k < LUMEN_NUM_GROUPS; k++) {
+    const rawOffset = ((tSec * LUMEN_FLOW_SPEED + k * LUMEN_GROUP_PERIOD) % LUMEN_SPAN + LUMEN_SPAN) % LUMEN_SPAN;
+    const groupX = LUMEN_START_X + rawOffset;
+    const p = (groupX - LUMEN_TRANS_START) / LUMEN_TRANS_SPAN;
+    const pClamped = clamp(p);
+
+    // Survivor drop d3 (the 4th drop: ALWAYS r=DROP_R=46, moves right at exact constant LUMEN_FLOW_SPEED)
+    const d3Crowd = easeInOutCubic(clamp((pClamped - 0.18) / 0.52));
+    const d3Y = lerp(
+      CANAL.lumenMid - 51,
+      CANAL.lumenMid,
+      easeInOutCubic(clamp((pClamped - 0.36) / 0.44))
+    );
+    const d3X = groupX;
+    const d3Visible = d3X >= -120 && d3X <= W + 160;
+    const twoScale = lerp(1, 0.85, d3Crowd);
+    const d3DotSlide = easeInOutCubic(clamp((pClamped - 0.18) / 0.40));
+
+    let dropsInCount = 0;
+    let dropsOutCount = 0;
+    let waterToBloodCount = 0;
+    let dotsInCount = 0;
+    let dotsOutCount = 0;
+    let dotsToBloodCount = 0;
+
+    // d3 counts as 1 drop in, 1 drop out, and contributes 2 initial dots in + 2 dots staying in d3 out
+    dropsInCount += 1;
+    dropsOutCount += 1;
+    dotsInCount += 2;
+    dotsOutCount += 2;
+
+    const d3IsHighlight = highlightEnteringX && d3X > 140 && d3X < 440 && k % 2 === 0;
+    if (d3Visible) {
+      lumenDrops.push({
+        key: `g${k}-d3`,
+        x: d3X,
+        y: d3Y,
+        r: DROP_R,
+        crowdMix: d3Crowd,
+        ringCandidateLeft: pClamped === 0 && d3X >= 180 && d3X <= 540,
+        ringCandidateRight: pClamped >= 0.99 && d3X >= 1340 && d3X <= 1780,
+      });
+
+      // d3's own 2 original dots slide cleanly left->left (slot 1) and right->right (slot 2) without crossing
+      const d3TargetSlots = [GRAIN_OFFSETS_5_BIG[1], GRAIN_OFFSETS_5_BIG[2]];
+      for (let m = 0; m < 2; m++) {
+        const ox = lerp(GRAIN_OFFSETS_2_BIG[m][0] * twoScale, d3TargetSlots[m][0], d3DotSlide);
+        const oy = lerp(GRAIN_OFFSETS_2_BIG[m][1] * twoScale, d3TargetSlots[m][1], d3DotSlide);
+        lumenDots.push({
+          key: `g${k}-d3-dot${m}`,
+          cx: d3X + ox,
+          cy: d3Y + oy,
+          ring: d3IsHighlight,
+        });
+      }
+    }
+
+    // 3 leaving drops (j=0: d2, j=1: d1, j=2: d0), each starting with 2 dots:
+    //   - 1 dot moves into d3 (total kept in d3 = 2 + 3 = 5)
+    //   - 1 dot goes down through the wall into the blood (total dots to blood = 3)
+    //   - the plain blue drop (0 dots left) goes down through the wall into the blood (total water to blood = 3)
+    for (let j = 0; j < 3; j++) {
+      dropsInCount += 1;
+      waterToBloodCount += 1;
+      dotsInCount += 2;
+      dotsOutCount += 1;
+      dotsToBloodCount += 1;
+
+      const sJ = LUMEN_LEAVING_STARTS[j];
+      const keepEndP = sJ + LUMEN_KEEP_DOT_DUR;
+      const bloodDotEndP = sJ + LUMEN_BLOOD_DOT_DUR;
+      const dropStartP = sJ + LUMEN_DROP_DELAY;
+      const dropEndP = dropStartP + LUMEN_DROP_DOWN_DUR;
+
+      const curLumenPos = getLeavingDropLumenPos(groupX, pClamped, j);
+
+      // --- Plain blue water drop trajectory ---
+      if (p < dropStartP) {
+        if (curLumenPos.x >= -120 && curLumenPos.x <= W + 160) {
+          lumenDrops.push({
+            key: `g${k}-d${2 - j}`,
+            x: curLumenPos.x,
+            y: curLumenPos.y,
+            r: DROP_R,
+            crowdMix: 0,
+            ringCandidateLeft: pClamped === 0 && curLumenPos.x >= 180 && curLumenPos.x <= 540,
+          });
+        }
+      } else if (p < dropEndP) {
+        const q = easeInOutCubic((p - dropStartP) / LUMEN_DROP_DOWN_DUR);
+        const exitGroupX = LUMEN_TRANS_START + dropStartP * LUMEN_TRANS_SPAN;
+        const exitPos = getLeavingDropLumenPos(exitGroupX, dropStartP, j);
+        const cy = lerp(exitPos.y, CANAL.vesselDropY, q);
+        const shrinkT = clamp((cy - (CANAL.lumenBot - 20)) / (CANAL.vesselDropY - (CANAL.lumenBot - 20)));
+        const r = lerp(DROP_R, VESSEL_DROP_R, shrinkT);
+        const inWall = cy > CANAL.lumenBot - 18;
+        const item: LumenDropDraw = {
+          key: `g${k}-d${2 - j}`,
+          x: exitPos.x,
+          y: cy,
+          r,
+          crowdMix: 0,
+          isVessel: inWall,
+        };
+        if (inWall) {
+          vesselDrops.push(item);
+        } else {
+          lumenDrops.push(item);
+        }
+      } else {
+        const exitGroupX = LUMEN_TRANS_START + dropStartP * LUMEN_TRANS_SPAN;
+        const exitPos = getLeavingDropLumenPos(exitGroupX, dropStartP, j);
+        const elapsedAfter = ((p - dropEndP) * LUMEN_TRANS_SPAN) / LUMEN_FLOW_SPEED;
+        const vx = exitPos.x - elapsedAfter * LUMEN_VESSEL_SPEED;
+        if (vx >= -120 && vx <= W + 160) {
+          vesselDrops.push({
+            key: `g${k}-d${2 - j}`,
+            x: vx,
+            y: CANAL.vesselDropY,
+            r: VESSEL_DROP_R,
+            crowdMix: 0,
+            isVessel: true,
+          });
+        }
+      }
+
+      // --- Kept dot (rides in d_j until sJ, arcs smoothly into remaining d3 slots: 3, 0, 4) ---
+      const keptTargetSlots = [
+        GRAIN_OFFSETS_5_BIG[3], // d2 -> bottom left
+        GRAIN_OFFSETS_5_BIG[0], // d1 -> top center
+        GRAIN_OFFSETS_5_BIG[4], // d0 -> bottom right
+      ];
+      const targetSlot = keptTargetSlots[j];
+      if (p < sJ) {
+        if (curLumenPos.x >= -120 && curLumenPos.x <= W + 160) {
+          lumenDots.push({
+            key: `g${k}-d${2 - j}-keep`,
+            cx: curLumenPos.x + GRAIN_OFFSETS_2_BIG[0][0],
+            cy: curLumenPos.y + GRAIN_OFFSETS_2_BIG[0][1],
+          });
+        }
+      } else if (p < keepEndP) {
+        const kp = easeInOutCubic((p - sJ) / LUMEN_KEEP_DOT_DUR);
+        const startX = curLumenPos.x + GRAIN_OFFSETS_2_BIG[0][0];
+        const startY = curLumenPos.y + GRAIN_OFFSETS_2_BIG[0][1];
+        const endX = d3X + targetSlot[0];
+        const endY = d3Y + targetSlot[1];
+        const arcY = -28 * Math.sin(kp * Math.PI);
+        lumenDots.push({
+          key: `g${k}-d${2 - j}-keep`,
+          cx: lerp(startX, endX, kp),
+          cy: lerp(startY, endY, kp) + arcY,
+        });
+      } else if (d3Visible) {
+        lumenDots.push({
+          key: `g${k}-d${2 - j}-keep`,
+          cx: d3X + targetSlot[0],
+          cy: d3Y + targetSlot[1],
+        });
+      }
+
+      // --- Blood dot (rides in d_j until sJ, goes straight down through wall into vessel, drifts left) ---
+      if (p < sJ) {
+        if (curLumenPos.x >= -120 && curLumenPos.x <= W + 160) {
+          lumenDots.push({
+            key: `g${k}-d${2 - j}-blood`,
+            cx: curLumenPos.x + GRAIN_OFFSETS_2_BIG[1][0],
+            cy: curLumenPos.y + GRAIN_OFFSETS_2_BIG[1][1],
+          });
+        }
+      } else if (p < bloodDotEndP) {
+        const bp = easeInOutCubic((p - sJ) / LUMEN_BLOOD_DOT_DUR);
+        const exitGroupX = LUMEN_TRANS_START + sJ * LUMEN_TRANS_SPAN;
+        const exitPos = getLeavingDropLumenPos(exitGroupX, sJ, j);
+        const dotX = exitPos.x + GRAIN_OFFSETS_2_BIG[1][0];
+        const dotY = lerp(exitPos.y + GRAIN_OFFSETS_2_BIG[1][1], CANAL.vesselGrainY, bp);
+        const inWall = dotY > CANAL.lumenBot - 8;
+        const item: LumenDotDraw = {
+          key: `g${k}-d${2 - j}-blood`,
+          cx: dotX,
+          cy: dotY,
+          isVessel: inWall,
+        };
+        if (inWall) {
+          vesselDots.push(item);
+        } else {
+          lumenDots.push(item);
+        }
+      } else {
+        const exitGroupX = LUMEN_TRANS_START + sJ * LUMEN_TRANS_SPAN;
+        const exitPos = getLeavingDropLumenPos(exitGroupX, sJ, j);
+        const elapsedAfter = ((p - bloodDotEndP) * LUMEN_TRANS_SPAN) / LUMEN_FLOW_SPEED;
+        const vx = exitPos.x + GRAIN_OFFSETS_2_BIG[1][0] - elapsedAfter * LUMEN_VESSEL_SPEED;
+        if (vx >= -120 && vx <= W + 160) {
+          vesselDots.push({
+            key: `g${k}-d${2 - j}-blood`,
+            cx: vx,
+            cy: CANAL.vesselGrainY,
+            isVessel: true,
+          });
+        }
+      }
+    }
+
+    assertLumenGroupConservation({
+      dropsIn: dropsInCount,
+      dropsOut: dropsOutCount,
+      waterToBlood: waterToBloodCount,
+      dotsIn: dotsInCount,
+      dotsOut: dotsOutCount,
+      dotsToBlood: dotsToBloodCount,
+    });
+  }
+
+  // Optional single drop ring at inflow/outflow end (picks nearest whole drop inside range)
+  let ringLeftKey: string | null = null;
+  let ringLeftDist = Infinity;
+  let ringRightKey: string | null = null;
+  let ringRightDist = Infinity;
+  if (ringLeftEnd || ringRightEnd) {
+    for (const it of lumenDrops) {
+      if (ringLeftEnd && it.ringCandidateLeft) {
+        const d = Math.abs(it.x - 410);
+        if (d < ringLeftDist) {
+          ringLeftDist = d;
+          ringLeftKey = it.key;
+        }
+      }
+      if (ringRightEnd && it.ringCandidateRight) {
+        const d = Math.abs(it.x - 1520);
+        if (d < ringRightDist) {
+          ringRightDist = d;
+          ringRightKey = it.key;
+        }
+      }
+    }
+  }
+
+  const useClip = clipXMin !== undefined || clipXMax !== undefined;
+  const cMin = clipXMin ?? -400;
+  const cMax = clipXMax ?? W + 400;
+  const vOp = opacity * clamp(crossingsOpacity);
+
+  return (
+    <g>
+      {useClip && (
+        <defs>
+          <clipPath id="lumenPipetteClip">
+            <rect
+              x={cMin}
+              y={CANAL.lumenTop - 40}
+              width={Math.max(0, cMax - cMin)}
+              height={CANAL.vesselBot - CANAL.lumenTop + 100}
+            />
+          </clipPath>
+        </defs>
+      )}
+
+      {/* Optional soft blur cue stays behind FrostedGlassPane's own backdrop blur */}
+      <g clipPath={useClip ? "url(#lumenPipetteClip)" : undefined}>
+        {/* Lumen drops (always r=DROP_R=46; never fade in or out) */}
+        {lumenDrops.map((it) => (
+          <WaterDrop
+            key={it.key}
+            cx={it.x}
+            cy={it.y}
+            r={it.r}
+            crowdMix={it.crowdMix}
+            grains={0}
+            ring={it.key === ringLeftKey || it.key === ringRightKey}
+            opacity={opacity}
+          />
+        ))}
+
+        {/* Lumen dots (drawn above drops so every transferring dot stays clearly visible) */}
+        {lumenDots.map((d) => (
+          <AmberGrain
+            key={d.key}
+            cx={d.cx}
+            cy={d.cy}
+            r={GRAIN_R}
+            ring={d.ring}
+            opacity={opacity}
+          />
+        ))}
+
+        {/* Wall-crossing & vessel plain water drops + amber dots (masked only while frosted card sits over wall) */}
+        {vOp > 0.01 && (
+          <g opacity={vOp} data-under-glass-blur={underGlassBlur ? "true" : undefined}>
+            {vesselDrops.map((it) => (
+              <WaterDrop
+                key={it.key}
+                cx={it.x}
+                cy={it.y}
+                r={it.r}
+                crowdMix={0}
+                grains={0}
+                opacity={1}
+              />
+            ))}
+            {vesselDots.map((d) => (
+              <AmberGrain
+                key={d.key}
+                cx={d.cx}
+                cy={d.cy}
+                r={GRAIN_R}
+                opacity={1}
+              />
+            ))}
+          </g>
+        )}
+      </g>
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ s06b Silent Close-Up Crowding Shot (Fix 3)
+// 8 drops come in with 2 grains each (16 total). 6 grains have gone already (in the vessel at the right edge).
+// 6 plain water drops leave down through the wall one after another; the 10 staying grains gather into
+// the 2 drops that are left: 5 each. Counted & asserted in code (8, 6, 2; 16, 6, 10).
+export const CrowdingCloseUp: React.FC<{ progress01: number }> = ({ progress01 }) => {
+  const p = clamp(progress01);
+
+  const dropsLeaving = 6;
+  const dropsLeft = 2;
+  const dropsIn = dropsLeaving + dropsLeft; // 8
+  const grainsGone = 6;
+  const grainsStaying = 10;
+  const grainsIn = grainsGone + grainsStaying; // 16
+
+  assertS06bCounts({
+    dropsIn,
+    dropsLeaving,
+    dropsLeft,
+    grainsIn,
+    grainsGone,
+    grainsStaying,
+  });
+
+  // 2 staying drops start in upper lumen & drift gently closer to center as the 6 plain drops escape
+  const stayEase = easeInOutCubic(p);
+  const leftDropStart = { x: 750, y: CANAL.lumenMid - 52 };
+  const rightDropStart = { x: 1170, y: CANAL.lumenMid - 52 };
+  const leftDropEnd = { x: 892, y: CANAL.lumenMid };
+  const rightDropEnd = { x: 1028, y: CANAL.lumenMid };
+  const leftDropX = lerp(leftDropStart.x, leftDropEnd.x, stayEase);
+  const leftDropY = lerp(leftDropStart.y, leftDropEnd.y, stayEase);
+  const rightDropX = lerp(rightDropStart.x, rightDropEnd.x, stayEase);
+  const rightDropY = lerp(rightDropStart.y, rightDropEnd.y, stayEase);
+
+  // 6 leaving drops start above GAP_XS[0..5] in lower lumen and leave down one after another
+  const leavingPos = GAP_XS.map((gx, i) => {
+    const start = i * 0.085;
+    const ep = clamp((p - start) / 0.5);
+    const startY = CANAL.lumenMid + 54;
+    if (ep < 0.55) {
+      const q = easeInOutCubic(ep / 0.55);
+      return {
+        cx: gx,
+        cy: lerp(startY, CANAL.botWallBot + 16, q),
+        r: lerp(DROP_R, VESSEL_DROP_R, q * 0.65),
+        crowded: false,
+      };
+    }
+    const q = easeOutCubic((ep - 0.55) / 0.45);
+    return {
+      cx: gx + q * (72 + i * 24),
+      cy: lerp(CANAL.botWallBot + 16, CANAL.vesselDropY, q),
+      r: lerp(lerp(DROP_R, VESSEL_DROP_R, 0.65), VESSEL_DROP_R, q),
+      crowded: false,
+    };
+  });
+
+  // 6 grains already gone: clearly visible in the upper half of the vessel at the right edge
+  const goneGrains = Array.from({ length: grainsGone }, (_, i) => ({
+    cx: 1246 + i * 56,
+    cy: CANAL.vesselGrainY,
+  }));
+
+  // 10 staying grains: initially 2 on each staying drop (4) + 1 on each leaving drop (6),
+  // gathering cleanly into the 2 staying drops (5 each!) as the 6 plain water drops exit.
+  const stayingGrains = Array.from({ length: grainsStaying }, (_, idx) => {
+    const targetGroup = idx < 5 ? 0 : 1;
+    const slotInGroup = idx % 5;
+    const targetCX = targetGroup === 0 ? leftDropX : rightDropX;
+    const targetCY = targetGroup === 0 ? leftDropY : rightDropY;
+    const [ox, oy] = GRAIN_OFFSETS_5_BIG[slotInGroup];
+
+    let startX: number;
+    let startY: number;
+    let moveDelay = 0;
+
+    if (idx < 2) {
+      // Already on left staying drop
+      startX = leftDropX + GRAIN_OFFSETS_2_BIG[idx][0];
+      startY = leftDropY + GRAIN_OFFSETS_2_BIG[idx][1];
+    } else if (idx >= 5 && idx < 7) {
+      // Already on right staying drop
+      startX = rightDropX + GRAIN_OFFSETS_2_BIG[idx - 5][0];
+      startY = rightDropY + GRAIN_OFFSETS_2_BIG[idx - 5][1];
+    } else {
+      // Starts inside one of the 6 leaving drops, lifts out & gathers into its staying drop!
+      const leaveIdx =
+        idx === 2 ? 0 : idx === 3 ? 1 : idx === 4 ? 2 : idx === 7 ? 3 : idx === 8 ? 4 : 5;
+      startX = GAP_XS[leaveIdx];
+      startY = CANAL.lumenMid + 54;
+      moveDelay = leaveIdx * 0.04;
+    }
+
+    const gp = easeInOutCubic(clamp((p - moveDelay) / Math.max(0.22, 0.56 - moveDelay * 0.25)));
+    return {
+      cx: lerp(startX, targetCX + ox, gp),
+      cy: lerp(startY, targetCY + oy, gp),
+    };
+  });
+
+  return (
+    <g>
+      {/* 6 already-gone amber grains in the upper vessel at the right edge */}
+      {goneGrains.map((g, idx) => (
+        <AmberGrain key={`gone-${idx}`} cx={g.cx} cy={g.cy} r={GRAIN_R} />
+      ))}
+
+      {/* 6 plain water drops leaving downward through the wall into lower vessel lane */}
+      {leavingPos.map((d, idx) => (
+        <WaterDrop
+          key={`esc-${idx}`}
+          cx={d.cx}
+          cy={d.cy}
+          r={d.r}
+          crowded={false}
+          grains={0}
+          opacity={0.92}
+        />
+      ))}
+
+      {/* 2 staying fluid drops darkening & drawing together */}
+      <WaterDrop
+        cx={leftDropX}
+        cy={leftDropY}
+        r={DROP_R}
+        crowded={stayEase > 0.3}
+        grains={0}
+        opacity={0.92}
+      />
+      <WaterDrop
+        cx={rightDropX}
+        cy={rightDropY}
+        r={DROP_R}
+        crowded={stayEase > 0.3}
+        grains={0}
+        opacity={0.92}
+      />
+
+      {/* 10 staying amber grains gathering neatly into 5 per staying drop */}
+      {stayingGrains.map((g, idx) => (
+        <AmberGrain key={`cg-${idx}`} cx={g.cx} cy={g.cy} r={GRAIN_R} />
+      ))}
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ Crisp Unboxed Label (48 px default, safe margins)
+export interface FilmLabelProps {
+  x: number;
+  y: number;
+  opacity?: number;
+  align?: "left" | "center" | "right";
+  color?: string;
+  fontSize?: number;
+  weight?: number;
+  fixedNumber?: string;
+  leader?: { x1: number; y1: number; x2: number; y2: number; dot?: boolean };
+  children: React.ReactNode;
+}
+
+export const FilmLabel: React.FC<FilmLabelProps> = ({
+  x,
+  y,
+  opacity = 1,
+  align = "left",
+  color = PAL.ink,
+  fontSize = 48,
+  weight = 600,
+  fixedNumber,
+  leader,
+  children,
+}) => {
+  if (opacity <= 0.01) return null;
+  const transform = align === "center" ? "translateX(-50%)" : undefined;
+  const posStyle =
+    align === "right" ? { right: W - x } : { left: x };
+
+  return (
+    <>
+      {leader && (
+        <svg
+          width={W}
+          height={H}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <g opacity={opacity * 0.85}>
+            <line
+              x1={leader.x1}
+              y1={leader.y1}
+              x2={leader.x2}
+              y2={leader.y2}
+              stroke={PAL.inkSoft}
+              strokeWidth={2.5}
+              strokeLinecap="round"
+            />
+            {leader.dot !== false && (
+              <circle cx={leader.x2} cy={leader.y2} r={5} fill={PAL.inkSoft} />
+            )}
+          </g>
+        </svg>
+      )}
+      <div
+        data-safe-check="true"
+        data-fixed-number={fixedNumber}
+        style={{
+          position: "absolute",
+          ...posStyle,
+          top: y,
+          transform,
+          opacity,
+          fontFamily: FONT_SANS,
+          fontSize,
+          fontWeight: weight,
+          lineHeight: 1.12,
+          color,
+          whiteSpace: "pre",
+          pointerEvents: "none",
+          letterSpacing: "-0.01em",
+        }}
+      >
+        {children}
+      </div>
+    </>
+  );
+};
+
+// ------------------------------------------------------------------ Laid-Out Bank Rows (Note 3, Note 4, NO placeholders!)
+export interface BankRowsProps {
+  /** Number of upper inflow drops rendered & counted (0..8) */
+  dropsInCount: number;
+  /** Number of upper inflow grains rendered & counted (0..16) */
+  grainsInCount: number;
+  /** Optional 0..1 arrival progress for each upper drop emerging from the tube */
+  dropInArrivals?: number[];
+  /** Optional 0..1 arrival progress for each upper grain rising above its drop */
+  grainInArrivals?: number[];
+  /** Number of the last upper grains (indices 10..15) that turned hollow when lost in s06 (0..6) */
+  lostHollowCount?: number;
+  /** Number of lower outflow drops rendered & counted (0..2) */
+  dropsOutCount: number;
+  /** Number of lower outflow grains rendered & counted (0..10) */
+  grainsOutCount: number;
+  /** Optional 0..1 arrival progress for each lower drop arriving out of the tube */
+  dropOutArrivals?: number[];
+  /** Optional 0..1 arrival progress for each lower grain rising above its drop */
+  grainOutArrivals?: number[];
+  /** Whether to tag upper row elements with data-counted */
+  countUpper?: boolean;
+  /** Whether to tag lower row elements with data-counted */
+  countLower?: boolean;
+  /** Ring the first pair of upper grains (s03 introduction) */
+  ringFirstPair?: boolean;
+  /** Bracket the single first upper drop & its 2 grains (s03 concentration) */
+  bracketFirstDrop?: number;
+  /** Horizontal sweep highlight across all 16 upper grains (s03 0..1) */
+  sweepUpperProgress?: number;
+  /** Ring & bracket the 6 unmatched grains (indices 10..15) in the upper row (s06/s07/s09) */
+  ringUnmatched?: number;
+  /** Opacity of difference bracket spanning unmatched grains 10..15 */
+  diffBracketOpacity?: number;
+  upperOpacity?: number;
+  lowerOpacity?: number;
+  /** Show subtle faint pairing connectors between upper drops and their 2 grains */
+  pairGuides?: number;
+}
+
+export const BankRows: React.FC<BankRowsProps> = ({
+  dropsInCount,
+  grainsInCount,
+  dropInArrivals,
+  grainInArrivals,
+  lostHollowCount = 0,
+  dropsOutCount,
+  grainsOutCount,
+  dropOutArrivals,
+  grainOutArrivals,
+  countUpper = true,
+  countLower = true,
+  ringFirstPair = false,
+  bracketFirstDrop = 0,
+  sweepUpperProgress = -1,
+  ringUnmatched = 0,
+  diffBracketOpacity = 0,
+  upperOpacity = 1,
+  lowerOpacity = 1,
+  pairGuides = 0,
+}) => {
+  const dropInIndices = Array.from({ length: Math.min(8, Math.max(0, dropsInCount)) }, (_, i) => i);
+  const grainInIndices = Array.from({ length: Math.min(16, Math.max(0, grainsInCount)) }, (_, i) => i);
+  const dropOutIndices = Array.from({ length: Math.min(2, Math.max(0, dropsOutCount)) }, (_, i) => i);
+  const grainOutIndices = Array.from({ length: Math.min(10, Math.max(0, grainsOutCount)) }, (_, i) => i);
+
+  return (
+    <g>
+      {/* Upper inflow row: 8 drops (62 px) across x 120..1120, each with its own 2 grains (22 px) above it */}
+      <g opacity={upperOpacity}>
+        {pairGuides > 0.01 && (
+          <g opacity={pairGuides * 0.42} stroke={PAL.inkMuted} strokeWidth={1.8} strokeDasharray="3 3">
+            {dropInIndices.map((k) => {
+              const dx = upperDropX(k);
+              const g1x = upperGrainX(2 * k);
+              const g2x = upperGrainX(2 * k + 1);
+              return (
+                <React.Fragment key={`pg-${k}`}>
+                  <line x1={dx - 10} y1={ROW.upperDropY - ROW_DROP_R - 4} x2={g1x} y2={ROW.upperGrainY + ROW_GRAIN_R + 4} />
+                  <line x1={dx + 10} y1={ROW.upperDropY - ROW_DROP_R - 4} x2={g2x} y2={ROW.upperGrainY + ROW_GRAIN_R + 4} />
+                </React.Fragment>
+              );
+            })}
+          </g>
+        )}
+
+        {/* Single-drop concentration bracket (s03) */}
+        {bracketFirstDrop > 0.01 && (
+          <rect
+            x={upperDropX(0) - 44}
+            y={ROW.upperGrainY - 24}
+            width={88}
+            height={ROW.upperDropY + ROW_DROP_R + 12 - (ROW.upperGrainY - 24)}
+            rx={16}
+            fill="#FFF7DE"
+            fillOpacity={0.32 * bracketFirstDrop}
+            stroke={PAL.bracketDiff}
+            strokeWidth={3.4}
+            opacity={bracketFirstDrop}
+          />
+        )}
+
+        {/* Upper sweep bracket bar (s03) */}
+        {sweepUpperProgress >= 0 && sweepUpperProgress <= 1 && (
+          <line
+            x1={upperGrainX(0) - 18}
+            y1={ROW.upperGrainY - 24}
+            x2={lerp(upperGrainX(0), upperGrainX(15), easeOutCubic(sweepUpperProgress)) + 18}
+            y2={ROW.upperGrainY - 24}
+            stroke={PAL.bracket}
+            strokeWidth={4}
+            strokeLinecap="round"
+          />
+        )}
+
+        {/* 8 upper clear-blue water drops (62 px) — appear in place in their row (never cross the wall!) */}
+        {dropInIndices.map((k) => {
+          const ap = dropInArrivals ? clamp(dropInArrivals[k] ?? 1) : 1;
+          return (
+            <WaterDrop
+              key={`ud-${k}`}
+              cx={upperDropX(k)}
+              cy={ROW.upperDropY}
+              r={ROW_DROP_R}
+              crowded={false}
+              grains={0}
+              counted={countUpper ? "drops-in" : undefined}
+              opacity={ap}
+            />
+          );
+        })}
+
+        {/* 16 upper amber grains (22 px) — directly above their own drops! Last 6 turn hollow as they leave in s06. */}
+        {grainInIndices.map((i) => {
+          const ap = grainInArrivals ? easeOutCubic(clamp(grainInArrivals[i] ?? 1)) : 1;
+          const cy = lerp(ROW.upperDropY, ROW.upperGrainY, ap);
+          const isSweepLit =
+            sweepUpperProgress >= 0 && Math.abs(sweepUpperProgress * 15 - i) < 1.25;
+          const isLostHollow = i >= 10 && i < 10 + lostHollowCount;
+          const isUnmatched = i >= 10 && ringUnmatched > 0.01;
+          const isFirstPair = ringFirstPair && i < 2;
+          return (
+            <AmberGrain
+              key={`ug-${i}`}
+              cx={upperGrainX(i)}
+              cy={cy}
+              r={ROW_GRAIN_R}
+              hollow={isLostHollow}
+              ring={isFirstPair || isSweepLit || isUnmatched}
+              ringColor={isUnmatched ? PAL.bracketDiff : "#FFFFFF"}
+              counted={countUpper ? "grains-in" : undefined}
+              opacity={1}
+            />
+          );
+        })}
+      </g>
+
+      {/* Difference bracket spanning unmatched grains 10..15 (the last 3 drop pairs) */}
+      {diffBracketOpacity > 0.01 && (
+        <g opacity={diffBracketOpacity}>
+          <path
+            d={`M ${upperGrainX(10) - 20} ${ROW.upperGrainY + 22} L ${upperGrainX(10) - 20} ${ROW.upperGrainY + 34} L ${upperGrainX(15) + 20} ${ROW.upperGrainY + 34} L ${upperGrainX(15) + 20} ${ROW.upperGrainY + 22}`}
+            fill="none"
+            stroke={PAL.bracketDiff}
+            strokeWidth={3.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      )}
+
+      {/* Lower outflow row: 2 drops (62 px), each with its own 5 grains (22 px) directly above it */}
+      <g opacity={lowerOpacity}>
+        {/* 2 lower dark crowded water drops (62 px) — appear in place in their row (never cross the blood!) */}
+        {dropOutIndices.map((k) => {
+          const ap = dropOutArrivals ? clamp(dropOutArrivals[k] ?? 1) : 1;
+          return (
+            <WaterDrop
+              key={`ld-${k}`}
+              cx={lowerDropX(k)}
+              cy={ROW.lowerDropY}
+              r={ROW_DROP_R}
+              crowded
+              grains={0}
+              counted={countLower ? "drops-out" : undefined}
+              opacity={ap}
+            />
+          );
+        })}
+
+        {/* 10 lower amber grains (22 px) — 5 directly above each lower drop! */}
+        {grainOutIndices.map((i) => {
+          const ap = grainOutArrivals ? easeOutCubic(clamp(grainOutArrivals[i] ?? 1)) : 1;
+          const cy = lerp(ROW.lowerDropY, ROW.lowerGrainY, ap);
+          return (
+            <AmberGrain
+              key={`lg-${i}`}
+              cx={lowerGrainX(i)}
+              cy={cy}
+              r={ROW_GRAIN_R}
+              counted={countLower ? "grains-out" : undefined}
+              opacity={1}
+            />
+          );
+        })}
+      </g>
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ Counted Crossing Drops & Grains (s06, s06c, s09)
+// First X (6 grains alone), then plain water (6 drops with nothing on them).
+// In the vessel they NEVER touch: grains flow evenly along the UPPER half (y=795),
+// plain water drops flow evenly along the LOWER half (y=856).
+export function getCrossingGrainPos(
+  i: number,
+  rawProgress: number,
+  flowDriftPx = 0
+): { cx: number; cy: number } {
+  const rawP = clamp(rawProgress);
+  const startX: number = GAP_XS[i];
+  const targetX = Math.min(1760, VESSEL_SLOTS.grainX0 + i * VESSEL_SLOTS.step + flowDriftPx);
+  if (rawP < 0.46) {
+    const q = easeInOutCubic(rawP / 0.46);
+    return {
+      cx: startX,
+      cy: lerp(CANAL.lumenBot - 12, CANAL.vesselGrainY, q),
+    };
+  }
+  const q = easeOutCubic((rawP - 0.46) / 0.54);
+  return {
+    cx: lerp(startX, targetX, q),
+    cy: CANAL.vesselGrainY,
+  };
+}
+
+export function getCrossingDropPos(
+  i: number,
+  rawProgress: number,
+  flowDriftPx = 0
+): { cx: number; cy: number } {
+  const rawP = clamp(rawProgress);
+  const startX: number = GAP_XS[i];
+  const targetX = Math.min(1790, VESSEL_SLOTS.dropX0 + i * VESSEL_SLOTS.step + flowDriftPx);
+  if (rawP < 0.48) {
+    const q = easeInOutCubic(rawP / 0.48);
+    return {
+      cx: startX,
+      cy: lerp(CANAL.lumenBot - 18, CANAL.vesselDropY, q),
+    };
+  }
+  const q = easeOutCubic((rawP - 0.48) / 0.52);
+  return {
+    cx: lerp(startX, targetX, q),
+    cy: CANAL.vesselDropY,
+  };
+}
+
+export interface CrossingActorsProps {
+  /** 0..6 plain water drops visibly leaving through lower wall into vessel lower half */
+  waterLostCount: number;
+  /** Progress array (0..1) for each crossing water drop */
+  waterLostProgress: number[];
+  /** 0..6 amber grains visibly leaving through lower wall into vessel upper half */
+  grainsLostCount: number;
+  /** Progress array (0..1) for each crossing amber grain */
+  grainsLostProgress: number[];
+  /** Additional subtle rightward flow distance in px while inside the vessel (shared uniformly so spacing stays even!) */
+  flowDriftPx?: number;
+  counted?: boolean;
+  opacity?: number;
+}
+
+export const CrossingActors: React.FC<CrossingActorsProps> = ({
+  waterLostCount,
+  waterLostProgress,
+  grainsLostCount,
+  grainsLostProgress,
+  flowDriftPx = 0,
+  counted = true,
+  opacity = 1,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  return (
+    <g opacity={opacity}>
+      {/* 6 crossing plain water drops (NO grains on them!) flowing evenly along lower half of vessel */}
+      {Array.from({ length: Math.min(6, Math.max(0, waterLostCount)) }, (_, i) => {
+        const { cx, cy } = getCrossingDropPos(i, waterLostProgress[i] ?? 1, flowDriftPx);
+        return (
+          <WaterDrop
+            key={`wl-${i}`}
+            cx={cx}
+            cy={cy}
+            r={VESSEL_DROP_R}
+            crowded={false}
+            grains={0}
+            counted={counted ? "water-lost" : undefined}
+          />
+        );
+      })}
+
+      {/* 6 crossing amber grains flowing evenly along upper half of vessel */}
+      {Array.from({ length: Math.min(6, Math.max(0, grainsLostCount)) }, (_, i) => {
+        const { cx, cy } = getCrossingGrainPos(i, grainsLostProgress[i] ?? 1, flowDriftPx);
+        return (
+          <AmberGrain
+            key={`gl-${i}`}
+            cx={cx}
+            cy={cy}
+            r={GRAIN_R}
+            counted={counted ? "grains-lost" : undefined}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+// ------------------------------------------------------------------ s07 First Half: UNCUT tube.jpg + Cup + Soft Mist (Note 5)
+export interface TubeFogWorldProps {
+  cupEnterProgress: number; // 0..1
+  dripProgress: number;     // 0..1 first drop falling into cup
+  drip2Progress: number;    // 0..1 second drop falling into cup
+  drip3Progress?: number;   // 0..1 third drop falling into cup
+  mistProgress?: number;    // 0..1 soft edgeless mist covering nephron except cup
+  cupLevel?: number;        // 0..1 pooled dark liquid level inside glass cup
+  opacity?: number;
+}
+
+export const TubeFogWorld: React.FC<TubeFogWorldProps> = ({
+  cupEnterProgress,
+  dripProgress,
+  drip2Progress,
+  drip3Progress = 0,
+  mistProgress = 0,
+  cupLevel = 0,
+  opacity = 1,
+}) => {
+  const { mediaSrc } = useScene();
+  const tubeSrc = mediaSrc("tube.jpg");
+  const cupSrc = mediaSrc("sample-cup.png");
+
+  const cupY = lerp(TUBE_GEO.cupY + 80, TUBE_GEO.cupY, easeOutCubic(cupEnterProgress));
+  const fluidLevel = clamp(cupLevel);
+
+  // Outlet drops falling cleanly down the lower end of the green collecting duct into the cup
+  const dropYs = [dripProgress, drip2Progress, drip3Progress].map((dp) =>
+    dp > 0 && dp < 0.85
+      ? lerp(470, cupY + 235 - fluidLevel * 80, easeInOutCubic(dp / 0.85))
+      : -999
+  );
+
+  const mp = easeInOutCubic(clamp(mistProgress));
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        backgroundColor: PAL.parchment,
+        overflow: "hidden",
+        opacity,
+      }}
+    >
+      {/* Whole nephron, UNCUT, fills the frame! */}
+      <Img
+        src={tubeSrc}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: W,
+          height: H,
+        }}
+      />
+
+      {/* Soft seamless mist (NO edges, NO rectangle!) covering the nephron EXCEPT the cup */}
+      {mp > 0.005 && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: mp,
+            pointerEvents: "none",
+            background: [
+              // Broad soft mist over glomerulus & coiled tubules
+              "radial-gradient(ellipse 68% 72% at 39% 46%, rgba(235,233,224,0.92) 0%, rgba(236,232,220,0.86) 46%, rgba(240,234,218,0.45) 74%, rgba(244,236,214,0) 100%)",
+              // Soft veil drifting across the upper & mid collecting duct (stopping softly above cup at y=740)
+              "radial-gradient(ellipse 28% 48% at 70% 34%, rgba(226,230,226,0.92) 0%, rgba(232,232,224,0.72) 52%, rgba(240,236,222,0) 100%)",
+              // Gentle bottom mist over loop of Henle, fading cleanly away before the cup at x=1276
+              "radial-gradient(ellipse 36% 42% at 46% 74%, rgba(235,231,220,0.88) 0%, rgba(238,233,220,0.52) 55%, rgba(244,236,214,0) 100%)",
+            ].join(","),
+          }}
+        />
+      )}
+
+      {/* SVG layer: ONE large "?" in the mist, falling droplets, pooled dark liquid, closed glass cup */}
+      <svg width={W} height={H} style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        {/* ONE large "?" floating inside the soft mist (no round badge, no rectangle!) */}
+        {mp > 0.15 && (
+          <g
+            transform={`translate(760 465)`}
+            opacity={clamp((mp - 0.15) / 0.65) * 0.78}
+          >
+            <path
+              d="M -46 -56 C -46 -112 52 -112 52 -50 C 52 -8 0 10 0 46"
+              fill="none"
+              stroke="#3B3E3B"
+              strokeWidth={22}
+              strokeLinecap="round"
+            />
+            <circle cx={0} cy={92} r={14} fill="#3B3E3B" />
+          </g>
+        )}
+
+        {/* Pooled dark crowded liquid silhouette inside glass cup body */}
+        {cupEnterProgress > 0.01 && fluidLevel > 0.01 && (
+          <g opacity={clamp(cupEnterProgress)}>
+            <clipPath id="cupBodyClip">
+              <rect
+                x={TUBE_GEO.cupX + 18}
+                y={cupY + 114}
+                width={TUBE_GEO.cupW - 36}
+                height={156}
+                rx={14}
+              />
+            </clipPath>
+            <g clipPath="url(#cupBodyClip)">
+              <rect
+                x={TUBE_GEO.cupX + 16}
+                y={cupY + 270 - fluidLevel * 130}
+                width={TUBE_GEO.cupW - 32}
+                height={fluidLevel * 138}
+                fill="#214D6B"
+                fillOpacity={0.86}
+              />
+              <ellipse
+                cx={TUBE_GEO.cupX + TUBE_GEO.cupW / 2}
+                cy={cupY + 270 - fluidLevel * 130}
+                rx={52}
+                ry={5.5}
+                fill={PAL.dropDarkHi}
+                fillOpacity={0.48}
+              />
+              {[0.22, 0.38, 0.52, 0.66, 0.78, 0.45].map((fx, idx) => (
+                <AmberGrain
+                  key={idx}
+                  cx={TUBE_GEO.cupX + 26 + fx * (TUBE_GEO.cupW - 52)}
+                  cy={cupY + 262 - Math.min(fluidLevel * 110, 16 + ((idx * 21) % 78))}
+                  r={7.5}
+                  opacity={0.92}
+                />
+              ))}
+            </g>
+          </g>
+        )}
+
+        {/* Falling dark crowded outlet droplets straight down collecting duct into cup */}
+        {dropYs.map(
+          (dy, idx) =>
+            dy > 0 && (
+              <g key={idx}>
+                <path
+                  d={`M ${TUBE_GEO.ductCenterX - 24} ${dy} Q ${TUBE_GEO.ductCenterX - 24} ${dy + 28} ${TUBE_GEO.ductCenterX} ${dy + 28} Q ${TUBE_GEO.ductCenterX + 24} ${dy + 28} ${TUBE_GEO.ductCenterX + 24} ${dy} Q ${TUBE_GEO.ductCenterX} ${dy - 36} ${TUBE_GEO.ductCenterX - 24} ${dy} Z`}
+                  fill={PAL.dropDark}
+                  stroke={PAL.dropDarkRim}
+                  strokeWidth={2.2}
+                />
+                <AmberGrain cx={TUBE_GEO.ductCenterX} cy={dy - 6} r={5} />
+                <AmberGrain cx={TUBE_GEO.ductCenterX - 10} cy={dy + 4} r={5} />
+                <AmberGrain cx={TUBE_GEO.ductCenterX + 10} cy={dy + 4} r={5} />
+                <AmberGrain cx={TUBE_GEO.ductCenterX - 6} cy={dy + 16} r={5} />
+                <AmberGrain cx={TUBE_GEO.ductCenterX + 6} cy={dy + 16} r={5} />
+              </g>
+            )
+        )}
+
+        {/* Closed glass sample cup standing under the lower end of the collecting duct */}
+        {cupEnterProgress > 0.01 && (
+          <SvgImg
+            href={cupSrc}
+            x={TUBE_GEO.cupX}
+            y={cupY}
+            width={TUBE_GEO.cupW}
+            height={TUBE_GEO.cupH}
+            opacity={clamp(cupEnterProgress * 1.4)}
+          />
+        )}
+      </svg>
+    </div>
+  );
+};
+
+// ------------------------------------------------------------------ s08 Beat 2: Side-by-Side Equal-Scale wall.jpg Panels (Fix 5)
+// NO mini-row dot boxes above the panels!
+// Left: 6 solid amber grains move slowly DOWN into the vessel (with small down arrows).
+// Right: EXACTLY 10 amber grains move DOWN from the tube through the cells into the blood;
+// then 4 of those exact 10 dots in the blood turn pale-rimmed (with small up arrows) and go back UP
+// through the cells into the tube. At the end, 6 lie in the blood spaced identically to the left panel,
+// and 4 lie in the tube (10 - 4 = 6 asserted in code).
+// On "won't name the protein", ONE single "?" sits on the cell wall of each panel.
+export interface DualWallPanelProps {
+  leftOutProg: number;        // 0..1 slow sequential travel of 6 leaving grains
+  sameHighlight?: number;     // 0..1 subtle border emphasis on right panel when comparing
+  rightOutProg: number;       // 0..1 travel of all 10 grains DOWN into the blood
+  rightInProg: number;        // 0..1 return of 4 of those 10 grains UP back into the tube (and settle of 6 remaining)
+  proteinMarkOpacity: number; // 0..1 single "?" on cell wall of each panel
+  opacity?: number;
+}
+
+const LEFT_OUT_COUNT = 6;
+const RIGHT_DOWN_COUNT = 10;
+const RIGHT_RETURN_INDICES = [1, 3, 6, 8] as const;
+const RIGHT_STAY_INDICES = [0, 2, 4, 5, 7, 9] as const;
+
+export const DualWallPanel: React.FC<DualWallPanelProps> = ({
+  leftOutProg,
+  sameHighlight = 0,
+  rightOutProg,
+  rightInProg,
+  proteinMarkOpacity,
+  opacity = 1,
+}) => {
+  const rightReturnCount = RIGHT_RETURN_INDICES.length;
+  const rightFinalBloodCount = RIGHT_DOWN_COUNT - rightReturnCount;
+  if (
+    RIGHT_STAY_INDICES.length !== rightFinalBloodCount ||
+    RIGHT_STAY_INDICES.length + rightReturnCount !== RIGHT_DOWN_COUNT ||
+    rightFinalBloodCount !== LEFT_OUT_COUNT
+  ) {
+    throw new Error(
+      `s08 right panel count error: ${RIGHT_DOWN_COUNT} - ${rightReturnCount} = ${rightFinalBloodCount} (expected 6 matching left panel ${LEFT_OUT_COUNT})`
+    );
+  }
+  assertDualWallBalance(LEFT_OUT_COUNT, 0, RIGHT_DOWN_COUNT, rightReturnCount);
+  const { mediaSrc } = useScene();
+  const wallSrc = mediaSrc("wall.jpg");
+
+  // wall.jpg (1536x1024) scaled to panel width (834x556), centered cleanly between header & labels
+  const imgScale = DUAL.panelW / WALL_SRC.w;
+  const imgH = WALL_SRC.h * imgScale;
+  const imgY = 280;
+  const apicalY = imgY + WALL_SRC.cellTopPct * imgH;
+  const vesselY = imgY + WALL_SRC.vesselTopPct * imgH;
+  const vesselMidY = vesselY + 33;
+  const lumenStartY = imgY + 86; // clearly inside the pale lumen at top
+
+  const itemProg = (overall: number, i: number, n: number, span = 0.56) => {
+    const start = (i / Math.max(1, n)) * (1 - span);
+    return easeInOutCubic(clamp((overall - start) / span));
+  };
+
+  // Left panel: 6 solid 36 px amber grains move slowly DOWN through cell into vessel (with down arrows)
+  const leftGrains = Array.from({ length: LEFT_OUT_COUNT }, (_, i) => {
+    const p = itemProg(leftOutProg, i, LEFT_OUT_COUNT, 0.56);
+    if (p <= 0.005) return null;
+    const gx = DUAL.leftX + 120 + i * 118;
+    const gy = lerp(lumenStartY, vesselMidY, p);
+    return (
+      <AmberGrain
+        key={`l6-${i}`}
+        cx={gx}
+        cy={gy}
+        r={GRAIN_R_CLOSE}
+        downArrow={p < 0.985} // an arrow is a crossing: it goes when the dot has arrived
+        opacity={clamp(p * 4)}
+      />
+    );
+  });
+
+  // Right panel: EXACTLY 10 grains total.
+  // Phase 1 (rightOutProg): all 10 move DOWN from lumenStartY to vesselMidY with downArrow.
+  // Phase 2 (rightInProg): the 4 in RIGHT_RETURN_INDICES switch to paleRim + upArrow and rise BACK UP
+  // to lumenStartY + 18; the 6 in RIGHT_STAY_INDICES glide in the blood to match the left panel's 6 slots.
+  const returnIndexMap = new Map<number, number>(
+    RIGHT_RETURN_INDICES.map((dotIdx, order) => [dotIdx, order])
+  );
+  const staySlotMap = new Map<number, number>(
+    RIGHT_STAY_INDICES.map((dotIdx, slot) => [dotIdx, slot])
+  );
+  const settleProg = easeInOutCubic(clamp((rightInProg - 0.25) / 0.75));
+
+  const rightGrains = Array.from({ length: RIGHT_DOWN_COUNT }, (_, i) => {
+    const pDown = itemProg(rightOutProg, i, RIGHT_DOWN_COUNT, 0.54);
+    if (pDown <= 0.005) return null;
+
+    const startX = DUAL.rightX + 68 + i * 77;
+    const retOrder = returnIndexMap.get(i);
+    if (retOrder !== undefined) {
+      const pUp = itemProg(rightInProg, retOrder, rightReturnCount, 0.62);
+      const goingUp = pUp > 0.005;
+      const gy = goingUp
+        ? lerp(vesselMidY, lumenStartY + 18, pUp)
+        : lerp(lumenStartY, vesselMidY, pDown);
+      return (
+        <AmberGrain
+          key={`r10-${i}`}
+          cx={startX}
+          cy={gy}
+          r={GRAIN_R_CLOSE}
+          paleRim={goingUp}
+          upArrow={goingUp && pUp < 0.985}
+          downArrow={!goingUp && pDown < 0.985}
+          opacity={clamp(pDown * 4)}
+        />
+      );
+    }
+
+    const slot = staySlotMap.get(i) ?? 0;
+    const targetX = DUAL.rightX + 120 + slot * 118;
+    const gx = lerp(startX, targetX, settleProg);
+    const gy = lerp(lumenStartY, vesselMidY, pDown);
+    return (
+      <AmberGrain
+        key={`r10-${i}`}
+        cx={gx}
+        cy={gy}
+        r={GRAIN_R_CLOSE}
+        downArrow={pDown < 0.985}
+        opacity={clamp(pDown * 4)}
+      />
+    );
+  });
+
+  // Single crisp "?" sitting directly on the cell wall of each panel
+  const renderWallQuestion = (panelX: number) => {
+    const cx = panelX + DUAL.panelW / 2;
+    const cy = apicalY + 56;
+    return (
+      <g transform={`translate(${cx} ${cy})`} opacity={proteinMarkOpacity}>
+        <path
+          d="M -22 -26 C -22 -52 24 -52 24 -24 C 24 -2 0 5 0 22"
+          fill="none"
+          stroke="rgba(255,248,228,0.92)"
+          strokeWidth={22}
+          strokeLinecap="round"
+        />
+        <circle cx={0} cy={46} r={12} fill="rgba(255,248,228,0.92)" />
+        <path
+          d="M -22 -26 C -22 -52 24 -52 24 -24 C 24 -2 0 5 0 22"
+          fill="none"
+          stroke={PAL.ink}
+          strokeWidth={11}
+          strokeLinecap="round"
+        />
+        <circle cx={0} cy={46} r={7.2} fill={PAL.ink} />
+      </g>
+    );
+  };
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        backgroundColor: PAL.parchment,
+        overflow: "hidden",
+        opacity,
+      }}
+    >
+      {/* Left and Right wall.jpg panels clipped identically at equal scale */}
+      {[DUAL.leftX, DUAL.rightX].map((px, idx) => (
+        <div
+          key={idx}
+          style={{
+            position: "absolute",
+            left: px,
+            top: imgY,
+            width: DUAL.panelW,
+            height: imgH,
+            overflow: "hidden",
+            borderRadius: 16,
+            border: `2.5px solid ${idx === 1 && sameHighlight > 0.1 ? PAL.bracketDiff : "#B69B71"}`,
+          }}
+        >
+          <Img
+            src={wallSrc}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: DUAL.panelW,
+              height: imgH,
+            }}
+          />
+          {/* Smooth pale lumen wash above apical edge (y=50%) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: DUAL.panelW,
+              height: WALL_SRC.cellTopPct * imgH - 2,
+              background: "linear-gradient(180deg, #E8F2F7 0%, #EEF6FA 100%)",
+              opacity: 0.72,
+            }}
+          />
+        </div>
+      ))}
+
+      {/* Subtle parchment divider between panels */}
+      <div
+        style={{
+          position: "absolute",
+          left: DUAL.leftX + DUAL.panelW + 28,
+          top: imgY + 8,
+          width: 4,
+          height: imgH - 16,
+          backgroundColor: PAL.ruleDivider,
+          borderRadius: 2,
+        }}
+      />
+
+      {/* SVG overlays: slow 36 px crossing grains in both directions, single "?" on each cell wall */}
+      <svg width={W} height={H} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+        {leftGrains}
+        {rightGrains}
+        {proteinMarkOpacity > 0.01 && renderWallQuestion(DUAL.leftX)}
+        {proteinMarkOpacity > 0.01 && renderWallQuestion(DUAL.rightX)}
+      </svg>
+    </div>
+  );
+};
+
+// ===== geo.ts =====
+// Locked geometry, palette, and conservation assertions for pf-nephron-map-2 ("Fluid In, Fluid Out").
+// Every coordinate matches the measured bands of wall.jpg (1536x1024) and tube.jpg (2560x1440).
+
+export const W = 1920;
+export const H = 1080;
+
+// Visual palette matching wall.jpg (warm nephron-film parchment, honey-ochre cells, coral vessel)
+// and STAGING.md (burnt amber X grains, clear/deep sky-blue 1 nL drops).
+export const PAL = {
+  parchment: "#F4E8CC",
+  parchmentLight: "#FAF2DF",
+  parchmentEdge: "#E5D2AA",
+  lumenBg: "#EAF3F8",
+  lumenHighlight: "#F5FAFC",
+  tissueBg: "#ECD8B4",
+  vesselTint: "#D97F6C",
+  // Solute X (amber grains) — the ONE tracked thing
+  amberFill: "#D96200",
+  amberHi: "#FFAE33",
+  amberRim: "#4A1F00",
+  // Hollow inward / lost amber grain
+  amberHollowFill: "#FCE2B8",
+  amberHollowStroke: "#B85200",
+  // Water drops (1 nL boat)
+  dropLight: "#59A6D6",
+  dropLightHi: "#A8DBF7",
+  dropLightRim: "#26668F",
+  dropDark: "#2F729E",
+  dropDarkHi: "#8AC4E8",
+  dropDarkRim: "#1A435F",
+  // UI / Ink
+  ink: "#2C1D0D",
+  inkSoft: "#594228",
+  inkMuted: "#7C6447",
+  bracket: "#5C4022",
+  bracketDiff: "#B84700",
+  choiceBg: "#FFF9EC",
+  choiceBorder: "#7B6142",
+  choiceLitBg: "#FBE2B4",
+  choiceLitBorder: "#B84700",
+  ruleDivider: "#DFCCA3",
+} as const;
+
+// wall.jpg (1536 x 1024) measured percentage bands:
+//   0.0 - 43.8%: warm cream-ivory lumen wash
+//  43.8 - 50.0%: apical brush border (excluded so cells read as smooth generic cuboidal epithelium)
+//  50.0 - 79.5%: honey-ochre cuboidal epithelial cells with round russet-brown nuclei
+//  79.5 - 88.1%: warm parchment tissue space
+//  88.1 - 100.0%: coral-terracotta blood vessel band
+export const WALL_SRC = {
+  w: 1536,
+  h: 1024,
+  cellTopPct: 0.5,
+  cellBotPct: 0.795,
+  tissueTopPct: 0.795,
+  tissueBotPct: 0.881,
+  vesselTopPct: 0.881,
+  vesselBotPct: 1.0,
+} as const;
+
+// Straight glass-canal world vertical layout (1920 x 1080)
+// Note 1: lumen 210 px (y 420..630), cells above & below 105 px each, then tissue, then vessel.
+export const CANAL = {
+  upperBankBottom: 315,
+  topWallTop: 315,
+  topWallBot: 420,
+  lumenTop: 420,
+  lumenBot: 630,
+  lumenMid: 525,
+  botWallTop: 630,
+  botWallBot: 735,
+  tissueTop: 735,
+  tissueBot: 765,
+  vesselTop: 765,
+  vesselBot: 885,
+  vesselMid: 825,
+  vesselGrainY: 795, // upper half of vessel (783..807 with GRAIN_R=12)
+  vesselDropY: 856,  // lower half of vessel (832..880 with VESSEL_DROP_R=24)
+  lowerBankTop: 885,
+  // Frosted glass pane covering the middle stretch (x 560..1360, slightly taller than tube y 315..735)
+  glassX: 560,
+  glassW: 800,
+  glassY: 299,
+  glassH: 452,
+  glassRx: 26,
+} as const;
+
+// Exact intercellular seam x-positions in the lower epithelial wall (height 105 px) inside [560, 1360]
+export const GAP_XS = [651, 765, 877, 991, 1104, 1217] as const;
+
+// Fixed actor sizes (Note 1, Note 3, Note 6)
+export const DROP_R = 46;        // 92 px across inside tube
+export const VESSEL_DROP_R = 24; // 48 px across in lower half of vessel (separate from upper grain lane)
+export const GRAIN_R = 12;       // 24 px across inside tube & vessel
+export const ROW_DROP_R = 31;    // 62 px across in upper & lower bank rows
+export const ROW_GRAIN_R = 11;   // 22 px across in upper & lower bank rows
+export const GRAIN_R_CLOSE = 18; // 36 px across in s08 wall close-up panels
+
+// Settled even spacing for the 6 grains (upper lane) and 6 plain water drops (lower lane) in the vessel
+export const VESSEL_SLOTS = {
+  grainX0: 1136,
+  dropX0: 1230,
+  step: 104,
+} as const;
+
+// Laid-out bank row coordinates (Note 3):
+// Upper: 8 drops (62 px) in a clear 1000 px row starting at x=120 (x 120..1120),
+// each with its own 2 grains (22 px) directly above it.
+// Lower: 2 drops of same size, each with its own 5 grains (22 px) directly above it.
+export const ROW = {
+  x0: 120,
+  upperDropStep: 134, // 151..1089 center-to-center -> outer edges 120..1120 (1000 px!)
+  upperPairDx: 17,    // 2 grains at -17 and +17 around drop center (34 px c-to-c, 12 px gap)
+  upperGrainY: 122,
+  upperDropY: 186,
+  // Lower bank
+  lowerGrainStep: 28, // 5 grains span 4*28 + 22 = 134 px centered above each drop
+  lowerDrop0X: 187,   // quintet spans x=120..254 (aligned with upper row left edge x=120!)
+  lowerDrop1X: 383,   // quintet spans x=316..450
+  lowerGrainY: 916,
+  lowerDropY: 978,
+  // Numbers columns (48 px, Note 3)
+  upperLabelX: 1176,
+  lowerLabelX: 508,
+  crossLabelX: 1220,
+} as const;
+
+export const upperDropX = (k: number) => ROW.x0 + ROW_DROP_R + k * ROW.upperDropStep;
+export const upperGrainX = (i: number) => {
+  const k = Math.floor(i / 2);
+  const side = i % 2 === 0 ? -ROW.upperPairDx : ROW.upperPairDx;
+  return upperDropX(k) + side;
+};
+export const lowerDropX = (k: number) => (k === 0 ? ROW.lowerDrop0X : ROW.lowerDrop1X);
+export const lowerGrainX = (i: number) => {
+  const k = Math.floor(i / 5);
+  const j = i % 5;
+  return lowerDropX(k) + (j - 2) * ROW.lowerGrainStep;
+};
+
+// tube.jpg (2560 x 1440) uncut full frame at 1920 x 1080 (Note 5):
+// Measured collecting duct center at bottom = 1352 px (width 108 px: 1298..1406).
+export const TUBE_GEO = {
+  ductCenterX: 1352,
+  ductLeft: 1298,
+  ductRight: 1406,
+  cupW: 152,
+  cupH: 296,
+  cupX: 1352 - 76,
+  cupY: 784,
+} as const;
+
+// pipette-tip.png (500 x 108) geometry for s08 Beat 1 (Note 6):
+// Wide barrel starts OUTSIDE frame; thin nozzle pokes into the fluid ends.
+export const PIPETTE = {
+  w: 560,
+  h: 121,
+  y: CANAL.lumenMid - 60,
+  leftSealedX: -180,  // nozzle tip at x=380 inside fluid
+  rightSealedX: 1540, // nozzle tip at x=1540 inside fluid; barrel runs to x=2100
+} as const;
+
+// s08 side-by-side wall close-up panels (equal scale)
+export const DUAL = {
+  leftX: 96,
+  rightX: 990,
+  panelW: 834,
+  panelY: 226,
+  panelH: 678,
+} as const;
+
+// Deterministic pseudo-random helper (never Math.random!)
+export function hash01(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+// Strict conservation assertions (thrown whenever final or active model violates math).
+export function assertModelConservation(counts: {
+  dropsIn: number;
+  grainsIn: number;
+  dropsOut: number;
+  grainsOut: number;
+  grainsLost: number;
+  waterLost: number;
+}): void {
+  const { dropsIn, grainsIn, dropsOut, grainsOut, grainsLost, waterLost } = counts;
+  if (dropsIn === 8 && grainsIn === 16 && grainsIn !== 2 * dropsIn) {
+    throw new Error(`Conservation error: grainsIn (${grainsIn}) !== 2 * dropsIn (${dropsIn})`);
+  }
+  if (dropsOut === 2 && grainsOut === 10 && grainsOut !== 5 * dropsOut) {
+    throw new Error(`Conservation error: grainsOut (${grainsOut}) !== 5 * dropsOut (${dropsOut})`);
+  }
+  if (
+    dropsIn === 8 &&
+    dropsOut === 2 &&
+    waterLost === 6 &&
+    dropsOut + waterLost !== dropsIn
+  ) {
+    throw new Error(`Conservation error: dropsOut + waterLost !== dropsIn`);
+  }
+  if (
+    grainsIn === 16 &&
+    grainsOut === 10 &&
+    grainsLost === 6 &&
+    grainsOut + grainsLost !== grainsIn
+  ) {
+    throw new Error(`Conservation error: grainsOut + grainsLost !== grainsIn`);
+  }
+}
+
+export function assertDualWallBalance(leftOut: number, leftIn: number, rightOut: number, rightIn: number): void {
+  if (leftOut - leftIn !== 6 || rightOut - rightIn !== 6) {
+    throw new Error(
+      `s08 dual-wall imbalance: left=${leftOut}-${leftIn}, right=${rightOut}-${rightIn} (expected both 6)`
+    );
+  }
+}
+
+export function assertS06bCounts(counts: {
+  dropsIn: number;
+  dropsLeaving: number;
+  dropsLeft: number;
+  grainsIn: number;
+  grainsGone: number;
+  grainsStaying: number;
+}): void {
+  const { dropsIn, dropsLeaving, dropsLeft, grainsIn, grainsGone, grainsStaying } = counts;
+  if (dropsIn !== 8 || dropsLeaving !== 6 || dropsLeft !== 2 || dropsLeaving + dropsLeft !== dropsIn) {
+    throw new Error(
+      `s06b drop count error: in=${dropsIn}, leaving=${dropsLeaving}, left=${dropsLeft} (expected 8, 6, 2)`
+    );
+  }
+  if (grainsIn !== 16 || grainsGone !== 6 || grainsStaying !== 10 || grainsGone + grainsStaying !== grainsIn) {
+    throw new Error(
+      `s06b grain count error: in=${grainsIn}, gone=${grainsGone}, staying=${grainsStaying} (expected 16, 6, 10)`
+    );
+  }
+}
+
+export function assertLumenGroupConservation(counts: {
+  dropsIn: number;
+  dropsOut: number;
+  waterToBlood: number;
+  dotsIn: number;
+  dotsOut: number;
+  dotsToBlood: number;
+}): void {
+  const { dropsIn, dropsOut, waterToBlood, dotsIn, dotsOut, dotsToBlood } = counts;
+  if (dropsIn !== 4 || dropsOut !== 1 || waterToBlood !== 3 || dropsOut + waterToBlood !== dropsIn) {
+    throw new Error(
+      `Lumen group drop conservation error: in=${dropsIn}, out=${dropsOut}, toBlood=${waterToBlood} (expected 4 = 1 + 3)`
+    );
+  }
+  if (dotsIn !== 8 || dotsOut !== 5 || dotsToBlood !== 3 || dotsOut + dotsToBlood !== dotsIn) {
+    throw new Error(
+      `Lumen group dot conservation error: in=${dotsIn}, out=${dotsOut}, toBlood=${dotsToBlood} (expected 8 = 5 + 3)`
+    );
+  }
+}
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  Img,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  AmberGrain,
+  BankRows,
+  CanalWorld,
+  CrossingActors,
+  CrowdingCloseUp,
+  DualWallPanel,
+  FilmLabel,
+  LumenFlow,
+  TubeFogWorld,
+  WaterDrop,
+  getCrossingDropPos,
+  getCrossingGrainPos,
+} from "./actors";
+import {
+  CANAL,
+  DROP_R,
+  DUAL,
+  GRAIN_R,
+  PAL,
+  PIPETTE,
+  ROW,
+  ROW_DROP_R,
+  W,
+  assertModelConservation,
+} from "./geo";
+
+const FONT_SANS =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif";
+
+// Safe shared helper: discrete counter synced strictly to visible drawn items
+const stepCount = (frame: number, startFrame: number, stepFrames: number, max: number) =>
+  Math.max(0, Math.min(max, Math.floor((frame - startFrame) / Math.max(1, stepFrames)) + 1));
+
+// Shared resting position for the two waiting outflow drops in s04 & s05_hold
+const WAIT_DROP_1_X = 1118;
+const WAIT_DROP_2_X = 1200;
+const WAIT_DROP_Y = 966;
+
+// ------------------------------------------------------------------ s01: Opening hook (NO text, NO camera drift)
+const s01: React.FC = () => {
+  const { frame, sec, globalFrame, at } = useScene();
+  const tSec = globalFrame / 30;
+  const fWall = at("Did the wall");
+
+  // On "Did the wall of the tube add something?", warm questioning rim glow lights both walls
+  const wallGlow = fadeIn(frame, fWall - 8, 22) * (0.78 + 0.18 * Math.sin(sec * 3.5));
+
+  return (
+    <SceneFrame background={PAL.parchment}>
+      <CanalWorld
+        wallGlow={wallGlow}
+        lightTint="#FFF6E0"
+        lightOpacity={0.04}
+        svgUnderWall={
+          <LumenFlow
+            tSec={tSec}
+            wallOpen={false}
+            trickleSpeed={1.08}
+          />
+        }
+      />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ title_card (2.4 s silent)
+const title_card: React.FC = () => <BrandTitle />;
+
+// ------------------------------------------------------------------ s02: Setup & steady state (front wall closes!)
+const s02: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const tSec = globalFrame / 30;
+  const fStretch = at("stretch of tube");
+  const fCalledX = at("called X");
+  const fNoMake = at("doesn't make X");
+  const fBuild = at("building up");
+  const fSteady = at("steady state");
+
+  // Frosted glass pane lowers smoothly onto the middle stretch x 560..1360 on "stretch of tube"
+  const frontWallClose = easeInOutCubic(progress(frame, fStretch - 6, 28));
+  const highlightEnteringX = frame >= fCalledX - 6 && frame < fNoMake + 30;
+  const steadySweep = frame >= fBuild && frame < fBuild + 66 ? (frame - fBuild) / 66 : -1;
+
+  const labMadeUp = fadeIn(frame, fStretch, 12);
+  const labSoluteX = fadeWindow(frame, fCalledX - 6, fSteady + 10, 12, 14);
+  const labSteady = fadeIn(frame, fSteady - 6, 12);
+
+  return (
+    <SceneFrame background={PAL.parchment}>
+      <CanalWorld
+        lightTint="#DCEAF2"
+        lightOpacity={0.12}
+        frontWallClose={frontWallClose}
+        steadyCheckProgress={steadySweep}
+        svgUnderWall={
+          <LumenFlow
+            tSec={tSec}
+            wallOpen={false}
+            highlightEnteringX={highlightEnteringX}
+            underGlassBlur={frontWallClose > 0.05}
+            crossingsOpacity={1 - frontWallClose}
+          />
+        }
+        svgOverWall={
+          labSoluteX > 0.01 ? (
+            <g opacity={labSoluteX}>
+              <AmberGrain cx={250} cy={176} r={GRAIN_R} ring ringColor={PAL.bracketDiff} />
+            </g>
+          ) : undefined
+        }
+      />
+      <FilmLabel x={120} y={928} opacity={labMadeUp}>
+        Made-up example
+      </FilmLabel>
+      <FilmLabel
+        x={292}
+        y={148}
+        opacity={labSoluteX}
+        leader={{ x1: 286, y1: 176, x2: 268, y2: 176, dot: false }}
+      >
+        Solute X
+      </FilmLabel>
+      <FilmLabel x={1800} y={928} align="right" opacity={labSteady}>
+        Steady state
+      </FilmLabel>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s03: Inflow row: 8 drops (62 px), 16 grains (22 px)
+const s03: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const tSec = globalFrame / 30;
+  const fDrops = at("nanoliters of fluid");
+  const fGrains = at("Each one holds");
+  const fConc = at("concentration");
+  const fTimes = at("times two is");
+  const fEvery = at("go in every minute");
+
+  // Sequential arrivals out of the tube (NO placeholders!)
+  const dropsInCount = frame >= fDrops ? stepCount(frame, fDrops, 15, 8) : 0;
+  const dropInArrivals = Array.from({ length: 8 }, (_, k) =>
+    progress(frame, fDrops + k * 15, 16)
+  );
+  const grainsInCount = frame >= fGrains ? stepCount(frame, fGrains, 8, 16) : 0;
+  const grainInArrivals = Array.from({ length: 16 }, (_, i) =>
+    progress(frame, fGrains + i * 8, 12)
+  );
+
+  assertModelConservation({
+    dropsIn: dropsInCount,
+    grainsIn: grainsInCount,
+    dropsOut: 0,
+    grainsOut: 0,
+    grainsLost: 0,
+    waterLost: 0,
+  });
+
+  const ringFirstPair = frame >= fGrains && frame < fConc;
+  const bracketFirstDrop = fadeWindow(frame, fConc - 4, fTimes - 4, 12, 12);
+  const sweepUpper =
+    frame >= fTimes && frame <= fEvery + 12
+      ? clamp((frame - fTimes) / Math.max(1, fEvery - fTimes))
+      : -1;
+
+  // Fix 4: no running numbers — each number stands on screen ONCE, at its end value, when its row is complete.
+  const dropsDoneFrame = fDrops + 7 * 15 + 14;
+  const grainsDoneFrame = fGrains + 15 * 8 + 10;
+  const labDrops = fadeIn(frame, dropsDoneFrame, 12);
+  const labConc = fadeWindow(frame, fConc - 18, fTimes - 4, 12, 12);
+  const labGrains = fadeIn(frame, grainsDoneFrame, 12);
+
+  return (
+    <SceneFrame background={PAL.parchment}>
+      <CanalWorld
+        lightTint="#DCEAF2"
+        lightOpacity={0.12}
+        frontWallClose={1}
+        svgUnderWall={
+          <LumenFlow
+            tSec={tSec}
+            wallOpen={false}
+            underGlassBlur
+            crossingsOpacity={0}
+            ringLeftEnd={frame >= fDrops && frame < dropsDoneFrame + 6}
+          />
+        }
+        svgOverWall={
+          <BankRows
+            dropsInCount={dropsInCount}
+            grainsInCount={grainsInCount}
+            dropInArrivals={dropInArrivals}
+            grainInArrivals={grainInArrivals}
+            dropsOutCount={0}
+            grainsOutCount={0}
+            ringFirstPair={ringFirstPair}
+            bracketFirstDrop={bracketFirstDrop}
+            sweepUpperProgress={sweepUpper}
+            pairGuides={fadeIn(frame, fGrains + 20, 16)}
+          />
+        }
+      />
+
+      <FilmLabel x={120} y={928} opacity={1}>
+        Made-up example
+      </FilmLabel>
+
+      {labGrains > 0.01 && (
+        <FilmLabel x={ROW.upperLabelX} y={84} opacity={labGrains}>
+          <span data-counter="grains-in">16</span> pmol/min in
+        </FilmLabel>
+      )}
+
+      {labDrops > 0.01 && (
+        <FilmLabel x={ROW.upperLabelX} y={150} opacity={labDrops}>
+          <span data-counter="drops-in">8</span> nL/min in
+        </FilmLabel>
+      )}
+
+      {labConc > 0.01 && (
+        <FilmLabel
+          x={ROW.upperLabelX}
+          y={216}
+          opacity={labConc}
+          color={PAL.bracketDiff}
+          fixedNumber="concentration ratio (2 pmol per 1 nL drop)"
+        >
+          2 pmol/nL in
+        </FilmLabel>
+      )}
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s04: Outflow waiting: 2 drops (62 px), 5 grains each, "?"
+const s04: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const tSec = globalFrame / 30;
+  const fOut = at("nanoliters come out");
+  const fFive = at("picomoles of X");
+  const fTwice = at("twice as crowded");
+  const fCompare = at("Compared with what goes in");
+  const fAsk = at("does more X leave");
+
+  // 2 waiting darker crowded drops appear in place right in their row (never cross the blood!)
+  const drop1P = clamp(progress(frame, fOut, 18));
+  const drop2P = clamp(progress(frame, fOut + 24, 18));
+
+  // Equal-scale comparison pair (1 light 2-grain drop vs 1 dark 5-grain drop, 92 px each!)
+  const compP = fadeWindow(frame, fTwice - 6, fCompare + 22, 14, 14);
+  // Crisp single "?" appears on the frosted glass pane when asked
+  const qWallP = fadeIn(frame, fAsk - 6, 14);
+
+  const labMadeUp = fadeOut(frame, 0, 14);
+  // Fix 4: show end value "2 nL/min out" only once both drops have arrived
+  const labOutDrops = fadeIn(frame, fOut + 24 + 22, 12);
+  const labOutConc = fadeIn(frame, fFive, 12);
+
+  return (
+    <SceneFrame background={PAL.parchment}>
+      <CanalWorld
+        lightTint="#DCEAF2"
+        lightOpacity={0.12}
+        frontWallClose={1}
+        frontWallQuestion={qWallP}
+        svgUnderWall={
+          <LumenFlow
+            tSec={tSec}
+            wallOpen={false}
+            underGlassBlur
+            crossingsOpacity={0}
+            ringRightEnd={frame >= fOut && frame < fOut + 24 + 24}
+          />
+        }
+        svgOverWall={
+          <>
+            <BankRows
+              dropsInCount={8}
+              grainsInCount={16}
+              dropsOutCount={0}
+              grainsOutCount={0}
+            />
+
+            {/* Two waiting outflow drops (62 px, counted!) appearing right in their row */}
+            {frame >= fOut && (
+              <WaterDrop
+                cx={WAIT_DROP_1_X}
+                cy={WAIT_DROP_Y}
+                r={ROW_DROP_R}
+                crowded
+                grains={5}
+                counted="drops-out"
+                opacity={drop1P}
+              />
+            )}
+            {frame >= fOut + 24 && (
+              <WaterDrop
+                cx={WAIT_DROP_2_X}
+                cy={WAIT_DROP_Y}
+                r={ROW_DROP_R}
+                crowded
+                grains={5}
+                counted="drops-out"
+                opacity={drop2P}
+              />
+            )}
+
+            {/* Equal-scale comparison pair on open right upper bank (clear above frosted glass pane!) */}
+            {compP > 0.01 && (
+              <g opacity={compP}>
+                <WaterDrop cx={1310} cy={226} r={DROP_R} crowded={false} grains={2} />
+                <WaterDrop cx={1432} cy={226} r={DROP_R} crowded grains={5} grainSpread={0.5} />
+              </g>
+            )}
+          </>
+        }
+      />
+
+      <FilmLabel x={120} y={928} opacity={labMadeUp}>
+        Made-up example
+      </FilmLabel>
+
+      <FilmLabel x={ROW.upperLabelX} y={84} opacity={1}>
+        <span data-counter="grains-in">16</span> pmol/min in
+      </FilmLabel>
+
+      {labOutDrops > 0.01 && (
+        <FilmLabel x={1268} y={896} opacity={labOutDrops}>
+          <span data-counter="drops-out">2</span> nL/min out
+        </FilmLabel>
+      )}
+
+      <FilmLabel
+        x={1268}
+        y={960}
+        opacity={labOutConc}
+        color={PAL.bracketDiff}
+        fixedNumber="concentration ratio (5 pmol per 1 nL drop)"
+      >
+        5 pmol/nL out
+      </FilmLabel>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s05_hold: Silent 5-second hold
+const s05_hold: React.FC = () => {
+  const { globalFrame } = useScene();
+  const tSec = globalFrame / 30;
+  const choices = ["More leaves", "The same", "Less leaves"];
+
+  return (
+    <SceneFrame background={PAL.parchment}>
+      <CanalWorld
+        lightTint="#D2E4EF"
+        lightOpacity={0.16}
+        frontWallClose={1}
+        frontWallQuestion={1}
+        svgUnderWall={<LumenFlow tSec={tSec} wallOpen={false} underGlassBlur crossingsOpacity={0} />}
+        svgOverWall={
+          <>
+            <BankRows
+              dropsInCount={8}
+              grainsInCount={16}
+              dropsOutCount={0}
+              grainsOutCount={0}
+            />
+            {/* Exact same two waiting outflow drops held cleanly beside choices */}
+            <WaterDrop
+              cx={WAIT_DROP_1_X}
+              cy={WAIT_DROP_Y}
+              r={ROW_DROP_R}
+              crowded
+              grains={5}
+              counted="drops-out"
+            />
+            <WaterDrop
+              cx={WAIT_DROP_2_X}
+              cy={WAIT_DROP_Y}
+              r={ROW_DROP_R}
+              crowded
+              grains={5}
+              counted="drops-out"
+            />
+          </>
+        }
+      />
+
+      {/* Calm 5-second CountdownRing centered cleanly between upper drops (y<=217) and frosted glass (y>=299) */}
+      <CountdownRing
+        durationSec={5.0}
+        x={960 - 30}
+        y={228}
+        size={60}
+        strokeWidth={5.5}
+        color={PAL.bracketDiff}
+        trackColor="rgba(92, 64, 34, 0.22)"
+      />
+
+      {/* 2 outflow labels + 3 equal choices = 5 total text items */}
+      <FilmLabel x={1268} y={896} opacity={1}>
+        <span data-counter="drops-out">2</span> nL/min out
+      </FilmLabel>
+      <FilmLabel
+        x={1268}
+        y={960}
+        opacity={1}
+        color={PAL.bracketDiff}
+        fixedNumber="concentration ratio (5 pmol per 1 nL drop)"
+      >
+        5 pmol/nL out
+      </FilmLabel>
+
+      {/* Three equal choice buttons in the lower-left parchment band */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 120,
+          top: 932,
+          display: "flex",
+          gap: 26,
+        }}
+      >
+        {choices.map((label) => (
+          <div
+            key={label}
+            style={{
+              padding: "10px 30px",
+              borderRadius: 16,
+              backgroundColor: PAL.choiceBg,
+              border: `3px solid ${PAL.choiceBorder}`,
+              fontFamily: FONT_SANS,
+              fontSize: 46,
+              fontWeight: 600,
+              color: PAL.ink,
+              lineHeight: 1.1,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {label}
+          </div>
+        ))}
+      </div>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s06: HERO SHOT (frosted glass lifts off, FIRST X THEN water!)
+const s06: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const tSec = globalFrame / 30;
+  const fLess = at("Less");
+  const fTwoFive = at("Two times five");
+  const fTakeAway = at("Take away");
+  const fMinus = at("minus");
+  const fLeftWall = at("left through the wall");
+  const fWater = at("water left");
+
+  // Choices highlight then fade away cleanly
+  const choiceRowFade = fadeOut(frame, fLess + 20, 14);
+  const lessHighlight = frame >= fLess;
+
+  // Fix 1: Frosted glass pane lifts off upward over 30 frames right at the start of s06
+  const glassLiftProgress = progress(frame, 6, 30);
+
+  // Outflow drops (2) and grains (10) arrive out of the tube into aligned lower bank row
+  const dropsOutCount = frame >= fTwoFive ? stepCount(frame, fTwoFive, 12, 2) : 0;
+  const dropOutArrivals = Array.from({ length: 2 }, (_, k) =>
+    progress(frame, fTwoFive + k * 12, 16)
+  );
+  const grainsOutStart = fTwoFive + 10;
+  const grainsOutCount = frame >= grainsOutStart ? stepCount(frame, grainsOutStart, 6, 10) : 0;
+  const grainOutArrivals = Array.from({ length: 10 }, (_, i) =>
+    progress(frame, grainsOutStart + i * 6, 12)
+  );
+  const grainsOutDoneFrame = grainsOutStart + 9 * 6 + 10;
+
+  // Difference bracket lighting unmatched grains 10..15
+  const ringUnmatched = fadeIn(frame, fTakeAway, 14);
+  const diffBracket = fadeIn(frame, fMinus - 4, 14);
+
+  // Fix 2: FIRST X (6 grains alone), THEN plain water (6 drops with nothing on them), NEVER together!
+  const grainStart = fLeftWall - 10;
+  const grainStep = 14;
+  const grainDur = 54;
+  const grainsLostCount = frame >= grainStart ? stepCount(frame, grainStart, grainStep, 6) : 0;
+  const grainsLostProgress = Array.from({ length: 6 }, (_, i) =>
+    progress(frame, grainStart + i * grainStep, grainDur)
+  );
+  const grainsLostDoneFrame = grainStart + 5 * grainStep + grainDur;
+
+  const dropStart = Math.max(fWater - 6, grainsLostDoneFrame + 10);
+  const dropStep = 10;
+  const dropDur = 48;
+  const waterLostCount = frame >= dropStart ? stepCount(frame, dropStart, dropStep, 6) : 0;
+  const waterLostProgress = Array.from({ length: 6 }, (_, i) =>
+    progress(frame, dropStart + i * dropStep, dropDur)
+  );
+  const waterLostDoneFrame = dropStart + 5 * dropStep + dropDur;
+
+  // Inside the tube: fewer drops and staying grains move closer together as water leaves
+  const crowdFactor = progress(frame, dropStart, 95);
+
+  assertModelConservation({
+    dropsIn: 8,
+    grainsIn: 16,
+    dropsOut: dropsOutCount,
+    grainsOut: grainsOutCount,
+    grainsLost: grainsLostCount,
+    waterLost: waterLostCount,
+  });
+
+  // Rule 7: light warms decisively on the reveal
+  const warmReveal = glassLiftProgress;
+
+  // Fix 4: no running numbers — each number appears ONCE at its end value when its row is complete.
+  const labMinus = fadeWindow(frame, fMinus - 6, grainStart - 10, 12, 12);
+  const labGrainsOut = fadeIn(frame, grainsOutDoneFrame, 12);
+  const labNetOut = fadeIn(frame, grainsLostDoneFrame, 12);
+  const labWaterOut = fadeIn(frame, waterLostDoneFrame, 12);
+
+  // Leaders end EXACTLY on grain 0 (upper vessel lane) and drop 0 (lower vessel lane)
+  const g0 = getCrossingGrainPos(0, grainsLostProgress[0] ?? 1, 0);
+  const d0 = getCrossingDropPos(0, waterLostProgress[0] ?? 1, 0);
+
+  return (
+    <SceneFrame background={PAL.parchment}>
+      <CanalWorld
+        lightTint={warmReveal > 0.01 ? "#FFF1C8" : "#D2E4EF"}
+        lightOpacity={lerp(0.14, 0.1, warmReveal)}
+        frontWallClose={1}
+        glassLiftProgress={glassLiftProgress}
+        frontWallQuestion={1 - clamp(glassLiftProgress * 4)}
+        svgUnderWall={
+          <>
+            <LumenFlow
+              tSec={tSec}
+              wallOpen={glassLiftProgress > 0.35}
+              underGlassBlur={glassLiftProgress < 0.35}
+              crossingsOpacity={glassLiftProgress}
+              crowdFactor={crowdFactor}
+              ringRightEnd={frame >= fTwoFive && frame < fTwoFive + 30}
+            />
+            <CrossingActors
+              waterLostCount={waterLostCount}
+              waterLostProgress={waterLostProgress}
+              grainsLostCount={grainsLostCount}
+              grainsLostProgress={grainsLostProgress}
+              flowDriftPx={0}
+            />
+          </>
+        }
+        svgOverWall={
+          <BankRows
+            dropsInCount={8}
+            grainsInCount={16}
+            lostHollowCount={grainsLostCount}
+            dropsOutCount={dropsOutCount}
+            grainsOutCount={grainsOutCount}
+            dropOutArrivals={dropOutArrivals}
+            grainOutArrivals={grainOutArrivals}
+            ringUnmatched={ringUnmatched}
+            diffBracketOpacity={diffBracket}
+          />
+        }
+      />
+
+      {/* Briefly highlight "Less leaves" before fading choices away */}
+      {choiceRowFade > 0.01 && (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            left: 120,
+            top: 932,
+            display: "flex",
+            gap: 26,
+            opacity: choiceRowFade,
+          }}
+        >
+          {["More leaves", "The same", "Less leaves"].map((label) => {
+            const isWin = label === "Less leaves" && lessHighlight;
+            return (
+              <div
+                key={label}
+                style={{
+                  padding: "10px 30px",
+                  borderRadius: 16,
+                  backgroundColor: isWin ? PAL.choiceLitBg : PAL.choiceBg,
+                  border: `3px solid ${isWin ? PAL.choiceLitBorder : PAL.choiceBorder}`,
+                  fontFamily: FONT_SANS,
+                  fontSize: 46,
+                  fontWeight: isWin ? 700 : 600,
+                  color: PAL.ink,
+                  lineHeight: 1.1,
+                  whiteSpace: "nowrap",
+                  opacity: lessHighlight && !isWin ? 0.38 : 1,
+                }}
+              >
+                {label}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Upper bank counter label */}
+      <FilmLabel x={ROW.upperLabelX} y={84} opacity={1}>
+        <span data-counter="grains-in">16</span> pmol/min in
+      </FilmLabel>
+
+      {/* Brief arithmetic label (retires cleanly before crossing labels enter) */}
+      <FilmLabel
+        x={ROW.upperLabelX}
+        y={154}
+        opacity={labMinus}
+        color={PAL.bracketDiff}
+        fixedNumber="subtraction result (10 − 16)"
+      >
+        −6 pmol/min net
+      </FilmLabel>
+
+      {/* Lower left column (aligned right next to lower 2-drop/10-grain row) */}
+      {labGrainsOut > 0.01 && (
+        <>
+          <FilmLabel x={ROW.lowerLabelX} y={896} opacity={labGrainsOut}>
+            <span data-counter="grains-out">10</span> pmol/min out
+          </FilmLabel>
+          <FilmLabel x={ROW.lowerLabelX} y={958} opacity={labGrainsOut}>
+            Made-up example
+          </FilmLabel>
+        </>
+      )}
+
+      {/* Lower right column: settled end-value labels with leaders ending EXACTLY on drop 0 & grain 0 */}
+      {labWaterOut > 0.01 && (
+        <FilmLabel
+          x={1276}
+          y={896}
+          opacity={labWaterOut}
+          color={PAL.dropDarkRim}
+          leader={{ x1: 1264, y1: 920, x2: d0.cx, y2: d0.cy }}
+        >
+          <span data-counter="water-lost">6</span> nL/min water out
+        </FilmLabel>
+      )}
+
+      {labNetOut > 0.01 && (
+        <FilmLabel
+          x={1276}
+          y={958}
+          opacity={labNetOut}
+          color={PAL.bracketDiff}
+          leader={{ x1: 1264, y1: 982, x2: g0.cx, y2: g0.cy }}
+        >
+          <span data-counter="grains-lost">6</span> pmol/min net out
+        </FilmLabel>
+      )}
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s06b: Silent 2.0 s close-up crowding hold (Fix 3)
+// Slow camera move of 24 frames in and 24 frames out, no hard cut!
+const s06b: React.FC = () => {
+  const { frame, p } = useScene();
+  const zoomIn = easeInOutCubic(progress(frame, 0, 24));
+  const zoomOut = easeInOutCubic(progress(frame, 36, 24));
+  const zoom = zoomIn * (1 - zoomOut);
+  const camScale = lerp(1.0, 1.48, zoom);
+  const camY = lerp(540, 600, zoom);
+
+  // Smoothly cross-fade outer BankRows away during zoom-in and back in during zoom-out for zero hard cut
+  const rowsOpacity = clamp(1 - zoom * 1.4);
+
+  return (
+    <SceneFrame background={PAL.parchment}>
+      <CanalWorld
+        camera={{ x: 960, y: camY, scale: camScale }}
+        lightTint="#FFF1C8"
+        lightOpacity={0.1}
+        frontWallClose={0}
+        svgUnderWall={<CrowdingCloseUp progress01={p} />}
+        svgOverWall={
+          rowsOpacity > 0.01 ? (
+            <BankRows
+              dropsInCount={8}
+              grainsInCount={16}
+              lostHollowCount={6}
+              dropsOutCount={2}
+              grainsOutCount={10}
+              ringUnmatched={1}
+              diffBracketOpacity={1}
+              upperOpacity={rowsOpacity}
+              lowerOpacity={rowsOpacity}
+              countUpper={false}
+              countLower={false}
+            />
+          ) : undefined
+        }
+      />
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s06c: "The fluid shrank faster than X left it."
+const s06c: React.FC = () => {
+  const { frame, globalFrame } = useScene();
+  const tSec = globalFrame / 30;
+  // Subtle uniform downstream drift so both vessel lanes remain evenly spaced & leaders stay locked
+  const flowDriftPx = Math.min(30, frame * 0.25);
+  const g0 = getCrossingGrainPos(0, 1, flowDriftPx);
+  const d0 = getCrossingDropPos(0, 1, flowDriftPx);
+
+  return (
+    <SceneFrame background={PAL.parchment}>
+      <CanalWorld
+        lightTint="#FFF1C8"
+        lightOpacity={0.1}
+        frontWallClose={0}
+        svgUnderWall={
+          <>
+            <LumenFlow tSec={tSec} wallOpen crowdFactor={1} />
+            <CrossingActors
+              waterLostCount={6}
+              waterLostProgress={[1, 1, 1, 1, 1, 1]}
+              grainsLostCount={6}
+              grainsLostProgress={[1, 1, 1, 1, 1, 1]}
+              flowDriftPx={flowDriftPx}
+            />
+          </>
+        }
+        svgOverWall={
+          <BankRows
+            dropsInCount={8}
+            grainsInCount={16}
+            lostHollowCount={6}
+            dropsOutCount={2}
+            grainsOutCount={10}
+            ringUnmatched={1}
+            diffBracketOpacity={1}
+          />
+        }
+      />
+      <FilmLabel x={ROW.upperLabelX} y={84}>
+        <span data-counter="grains-in">16</span> pmol/min in
+      </FilmLabel>
+      <FilmLabel x={ROW.lowerLabelX} y={896}>
+        <span data-counter="grains-out">10</span> pmol/min out
+      </FilmLabel>
+      <FilmLabel x={ROW.lowerLabelX} y={958}>
+        Made-up example
+      </FilmLabel>
+      <FilmLabel
+        x={1276}
+        y={896}
+        color={PAL.dropDarkRim}
+        leader={{ x1: 1264, y1: 920, x2: d0.cx, y2: d0.cy }}
+      >
+        <span data-counter="water-lost">6</span> nL/min water out
+      </FilmLabel>
+      <FilmLabel
+        x={1276}
+        y={958}
+        color={PAL.bracketDiff}
+        leader={{ x1: 1264, y1: 982, x2: g0.cx, y2: g0.cy }}
+      >
+        <span data-counter="grains-lost">6</span> pmol/min net out
+      </FilmLabel>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s07: Uncut nephron + cup + soft mist -> straight stretch
+const s07: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const tSec = globalFrame / 30;
+  const fSample = at("sample from the very end");
+  const fHides = at("hides the flow");
+  const fMixes = at("mixes together");
+  const fFindNet = at("To find net exchange");
+  const fMult = at("multiply concentration");
+  const fSub = at("Then subtract");
+
+  const splitFade = easeInOutCubic(progress(frame, fFindNet - 10, 20));
+  const fogFade = 1 - splitFade;
+
+  const cupEnter = progress(frame, fSample - 8, 28);
+  const drip1 = progress(frame, fSample + 20, 46);
+  const drip2 = progress(frame, fHides - 12, 46);
+  const drip3 = progress(frame, fMixes + 6, 46);
+
+  // Soft edgeless mist covers the nephron (except cup!) starting on "hides the flow" (Note 5)
+  const mistProgress = progress(frame, fHides - 16, 68);
+  const cupLevel =
+    progress(frame, fSample + 46, 42) * 0.28 +
+    progress(frame, fHides + 8, 52) * 0.32 +
+    progress(frame, fMixes + 16, 64) * 0.28;
+
+  // Beat 2 rows appear cleanly in their rows on "multiply concentration" (while ends are ringed)
+  const grainsIn2 = frame >= fMult ? stepCount(frame, fMult, 3, 16) : 0;
+  const dropsIn2 = frame >= fMult ? stepCount(frame, fMult, 6, 8) : 0;
+  const dropInArr2 = Array.from({ length: 8 }, (_, k) =>
+    progress(frame, fMult + k * 6, 12)
+  );
+  const grainsOut2 = frame >= fMult + 20 ? stepCount(frame, fMult + 20, 4, 10) : 0;
+  const dropsOut2 = frame >= fMult + 20 ? stepCount(frame, fMult + 20, 12, 2) : 0;
+  const dropOutArr2 = Array.from({ length: 2 }, (_, k) =>
+    progress(frame, fMult + 20 + k * 12, 12)
+  );
+  const diffP = fadeIn(frame, fSub, 16);
+
+  return (
+    <SceneFrame background={PAL.parchment}>
+      {/* Beat 1: UNCUT tube.jpg + sample cup under green collecting duct + soft edgeless mist */}
+      {fogFade > 0.01 && (
+        <TubeFogWorld
+          cupEnterProgress={cupEnter}
+          dripProgress={drip1}
+          drip2Progress={drip2}
+          drip3Progress={drip3}
+          mistProgress={mistProgress}
+          cupLevel={cupLevel}
+          opacity={fogFade}
+        />
+      )}
+
+      {/* Beat 2: Straight canal with aligned rows */}
+      {splitFade > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: splitFade }}>
+          <CanalWorld
+            lightTint="#FFF6E2"
+            lightOpacity={0.08}
+            frontWallClose={0}
+            svgUnderWall={
+              <LumenFlow
+                tSec={tSec}
+                wallOpen
+                ringLeftEnd={frame >= fMult && frame < fMult + 60}
+                ringRightEnd={frame >= fMult + 20 && frame < fMult + 60}
+              />
+            }
+            svgOverWall={
+              <BankRows
+                dropsInCount={dropsIn2}
+                grainsInCount={grainsIn2}
+                dropInArrivals={dropInArr2}
+                lostHollowCount={diffP > 0.2 ? 6 : 0}
+                dropsOutCount={dropsOut2}
+                grainsOutCount={grainsOut2}
+                dropOutArrivals={dropOutArr2}
+                countUpper={false}
+                countLower={false}
+                ringUnmatched={diffP}
+                diffBracketOpacity={diffP}
+              />
+            }
+          />
+        </div>
+      )}
+
+      {/* Beat 1 label on calm right parchment beside the cup */}
+      <FilmLabel
+        x={1468}
+        y={874}
+        opacity={fadeIn(frame, fSample, 14) * fogFade}
+        leader={{ x1: 1456, y1: 920, x2: 1424, y2: 920 }}
+      >
+        {"Single outlet\nsample"}
+      </FilmLabel>
+
+      {/* Beat 2 labels (max 3!) */}
+      <FilmLabel x={ROW.upperLabelX} y={100} opacity={fadeIn(frame, fMult, 12) * splitFade}>
+        In: flow × concentration
+      </FilmLabel>
+      <FilmLabel x={ROW.upperLabelX} y={176} opacity={fadeIn(frame, fSub - 6, 12) * splitFade} color={PAL.bracketDiff}>
+        Net = Out − In
+      </FilmLabel>
+      <FilmLabel x={ROW.lowerLabelX} y={918} opacity={fadeIn(frame, fMult + 18, 12) * splitFade}>
+        Out: flow × concentration
+      </FilmLabel>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s08: Pipettes from outside -> dual wall panels (Note 6)
+const s08: React.FC = () => {
+  const { frame, globalFrame, at, mediaSrc } = useScene();
+  const tSec = globalFrame / 30;
+  const pipetteSrc = mediaSrc("pipette-tip.png");
+
+  const fSingle = at("single tubes");
+  const fMeasure = at("measuring both ends");
+  const fOnlyNet = at("only the net");
+  const fSix = at("picomoles leaving");
+  const fSame = at("looks the same");
+  const fTenFour = at("leaving while");
+  const fProtein = at("won't name the protein");
+
+  // Beat 1 -> Beat 2 cross-transition
+  const panelFade = easeInOutCubic(progress(frame, fOnlyNet + 10, 20));
+  const beat1Fade = 1 - panelFade;
+
+  // Pipettes slide in from OUTSIDE the frame through the ends, tips poking into the fluid!
+  const slideP = easeOutCubic(progress(frame, fSingle, 38));
+  const leftTipX = lerp(-PIPETTE.w - 40, PIPETTE.leftSealedX, slideP);
+  const rightTipX = lerp(W + 40, PIPETTE.rightSealedX, slideP);
+
+  // Beat 2: Left shows 6 down; Right shows 10 down into the blood, then 4 of them return up into the tube.
+  const leftOutProg = progress(frame, fSix - 14, 118);
+  const sameHighlight = progress(frame, fSame - 4, 28);
+  const rightOutProg = progress(frame, fTenFour - 24, 58);
+  const rightInProg = progress(frame, fTenFour + 36, 78);
+  const proteinMark = fadeIn(frame, fProtein - 8, 16);
+
+  return (
+    <SceneFrame background={PAL.parchment}>
+      {/* Beat 1: Straight canal with glass micropipettes entering from outside */}
+      {beat1Fade > 0.01 && (
+        <div style={{ position: "absolute", inset: 0, opacity: beat1Fade }}>
+          <CanalWorld
+            lightTint="#E4EEF4"
+            lightOpacity={0.1}
+            frontWallClose={0}
+            svgUnderWall={
+              <LumenFlow
+                tSec={tSec}
+                wallOpen
+                clipXMin={leftTipX + PIPETTE.w - 4}
+                clipXMax={rightTipX + 4}
+              />
+            }
+            propsLayer={
+              <>
+                <Img
+                  src={pipetteSrc}
+                  style={{
+                    position: "absolute",
+                    left: leftTipX,
+                    top: PIPETTE.y,
+                    width: PIPETTE.w,
+                    height: PIPETTE.h,
+                  }}
+                />
+                <Img
+                  src={pipetteSrc}
+                  style={{
+                    position: "absolute",
+                    left: rightTipX,
+                    top: PIPETTE.y,
+                    width: PIPETTE.w,
+                    height: PIPETTE.h,
+                    transform: "scaleX(-1)",
+                  }}
+                />
+              </>
+            }
+          />
+        </div>
+      )}
+
+      {/* Beat 2: Two side-by-side equal-scale wall.jpg close-up panels */}
+      {panelFade > 0.01 && (
+        <DualWallPanel
+          leftOutProg={leftOutProg}
+          sameHighlight={sameHighlight}
+          rightOutProg={rightOutProg}
+          rightInProg={rightInProg}
+          proteinMarkOpacity={proteinMark}
+          opacity={panelFade}
+        />
+      )}
+
+      {/* Beat 1 label */}
+      <FilmLabel
+        x={960}
+        y={104}
+        align="center"
+        opacity={fadeWindow(frame, fMeasure, fOnlyNet - 14, 12, 12) * beat1Fade}
+      >
+        Both ends measured
+      </FilmLabel>
+
+      {/* Persistent header across Beat 2 */}
+      <FilmLabel x={960} y={96} align="center" opacity={fadeIn(frame, fOnlyNet, 12)}>
+        Net exchange only
+      </FilmLabel>
+
+      {/* Beat 2 panel labels */}
+      <FilmLabel
+        x={DUAL.leftX + DUAL.panelW / 2}
+        y={920}
+        align="center"
+        opacity={fadeIn(frame, fSix - 6, 12) * panelFade}
+        fixedNumber="flux rate schematic (left panel)"
+      >
+        6 out / 0 in
+      </FilmLabel>
+      <FilmLabel
+        x={DUAL.rightX + DUAL.panelW / 2}
+        y={920}
+        align="center"
+        opacity={fadeIn(frame, fTenFour - 12, 12) * panelFade}
+        fixedNumber="flux rate schematic (right panel)"
+      >
+        10 out / 4 in
+      </FilmLabel>
+      <FilmLabel
+        x={960}
+        y={158}
+        align="center"
+        color={PAL.bracketDiff}
+        opacity={fadeIn(frame, fSix + 10, 12) * panelFade}
+        fixedNumber="shared net exchange result for both panels"
+      >
+        −6 pmol/min net
+      </FilmLabel>
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s09: First picture again, tube open, then both rows (Note 7)
+const s09: React.FC = () => {
+  const { frame, globalFrame, at } = useScene();
+  const tSec = globalFrame / 30;
+  const fNet = at("net exchange");
+
+  // First open canal picture for a moment, then both rows arrive cleanly (16 above, 10 below!)
+  const rowsFade = fadeIn(frame, 18, 22);
+  const diffP = fadeIn(frame, fNet - 6, 18);
+
+  // Fix 2: FIRST X (6 grains alone), THEN plain water (6 drops with nothing on them), never together!
+  const grainStart = 6;
+  const grainStep = 14;
+  const grainDur = 50;
+  const grainsLostCount = frame >= grainStart ? stepCount(frame, grainStart, grainStep, 6) : 0;
+  const grainsLostProgress = Array.from({ length: 6 }, (_, i) =>
+    progress(frame, grainStart + i * grainStep, grainDur)
+  );
+  const grainsLostDoneFrame = grainStart + 5 * grainStep + grainDur;
+
+  const dropStart = grainsLostDoneFrame + 10;
+  const dropStep = 12;
+  const dropDur = 48;
+  const waterLostCount = frame >= dropStart ? stepCount(frame, dropStart, dropStep, 6) : 0;
+  const waterLostProgress = Array.from({ length: 6 }, (_, i) =>
+    progress(frame, dropStart + i * dropStep, dropDur)
+  );
+  const waterLostDoneFrame = dropStart + 5 * dropStep + dropDur;
+
+  // Subtle uniform downstream drift once both rows are settled
+  const flowDriftPx = Math.min(30, Math.max(0, (frame - waterLostDoneFrame) * 0.25));
+  const g0 = getCrossingGrainPos(0, grainsLostProgress[0] ?? 1, flowDriftPx);
+
+  // Fix 4: show "6 pmol/min net out" at its end value once all 6 grains have settled
+  const labNetOut = fadeIn(frame, Math.max(grainsLostDoneFrame, fNet - 14), 16);
+
+  return (
+    <SceneFrame background={PAL.parchment}>
+      <CanalWorld
+        lightTint="#FFF3D2"
+        lightOpacity={0.08}
+        frontWallClose={0}
+        svgUnderWall={
+          <>
+            <LumenFlow tSec={tSec} wallOpen crowdFactor={0.85} />
+            <CrossingActors
+              waterLostCount={waterLostCount}
+              waterLostProgress={waterLostProgress}
+              grainsLostCount={grainsLostCount}
+              grainsLostProgress={grainsLostProgress}
+              flowDriftPx={flowDriftPx}
+              counted={true}
+            />
+          </>
+        }
+        svgOverWall={
+          <BankRows
+            dropsInCount={8}
+            grainsInCount={16}
+            lostHollowCount={grainsLostCount}
+            dropsOutCount={2}
+            grainsOutCount={10}
+            ringUnmatched={diffP}
+            diffBracketOpacity={diffP}
+            upperOpacity={rowsFade}
+            lowerOpacity={rowsFade}
+          />
+        }
+      />
+
+      <FilmLabel x={ROW.upperLabelX} y={84} opacity={rowsFade}>
+        <span data-counter="grains-in">16</span> pmol/min in
+      </FilmLabel>
+
+      <FilmLabel x={ROW.lowerLabelX} y={896} opacity={rowsFade}>
+        <span data-counter="grains-out">10</span> pmol/min out
+      </FilmLabel>
+
+      {labNetOut > 0.01 && (
+        <FilmLabel
+          x={1214}
+          y={896}
+          color={PAL.bracketDiff}
+          opacity={labNetOut}
+          leader={{ x1: 1202, y1: 920, x2: g0.cx, y2: g0.cy }}
+        >
+          <span data-counter="grains-lost">6</span> pmol/min net out
+        </FilmLabel>
+      )}
+    </SceneFrame>
+  );
+};
+
+// ------------------------------------------------------------------ s10_end_card (3.9 s silent)
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s06b,
+  s06c,
+  s07,
+  s08,
+  s09,
+  s10_end_card,
+};

@@ -1,0 +1,1925 @@
+// ===== broth.tsx =====
+// The broth: the hook's close view inside the tank (s01), and the dividing cells (s10, s11).
+import React from "react";
+import { clamp, lerp, useScene } from "../../engine/src";
+import { C, Chromosome, Cut, Plate, Ring, assert, circlePos, ramp, ringSegs } from "./kit";
+import { SvgImg } from "./svgimg";
+
+const BUBBLES: [number, number, number, number][] = [
+  [150, 11, 1.5, 100],
+  [330, 7, 1.1, 640],
+  [560, 9, 1.3, 1020],
+  [820, 6, 0.9, 330],
+  [1180, 8, 1.2, 880],
+  [1390, 12, 1.6, 420],
+  [1610, 7, 1.0, 40],
+  [1780, 10, 1.4, 700],
+];
+
+/** painted broth over the whole 1920x1080 field: light middle, darker edges, the grain of the bench wall, a few bubbles. */
+export const Broth: React.FC<{ idle: number }> = ({ idle }) => {
+  const { mediaSrc } = useScene();
+  return (
+    <g>
+      <radialGradient id="ge1-broth" cx="0.48" cy="0.46" r="0.66">
+        <stop offset="0" stopColor="#F7EEC6" />
+        <stop offset="0.55" stopColor="#E6D597" />
+        <stop offset="1" stopColor="#B89C52" />
+      </radialGradient>
+      <clipPath id="ge1-grain">
+        <rect x={0} y={0} width={1920} height={1080} />
+      </clipPath>
+      {/* colour and grain share one clipped group, or the blend has nothing under it.
+          Only the empty wall, right of the lamp and above the vial, lands inside the field. */}
+      <g clipPath="url(#ge1-grain)">
+        <rect x={0} y={0} width={1920} height={1080} fill="url(#ge1-broth)" />
+        <SvgImg href={mediaSrc("bench_1920s.jpg")!} x={-1560} y={-30} width={1920 * 1.95} height={1080 * 1.95} style={{ mixBlendMode: "soft-light", filter: "grayscale(1) contrast(2.6)" }} opacity={0.45} />
+      </g>
+      {BUBBLES.map(([x, r, v, off]) => {
+        const y = 1120 - ((idle * v * 2.2 + off) % 1160);
+        const bx = x + Math.sin(idle * 0.04 + off) * 8;
+        return (
+          <g key={x}>
+            <circle cx={bx} cy={y} r={r} fill="#FFFBEA" fillOpacity={0.3} stroke="#FFFDF2" strokeWidth={2.5} strokeOpacity={0.85} />
+            <circle cx={bx - r * 0.35} cy={y - r * 0.35} r={r * 0.22} fill="#FFFFFF" />
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+export const WINDOW = { x: 960 + (517 - 960) * 1.06, y: 540 + (636 - 540) * 1.06, r: 165 * 1.06 };
+
+/** z = 0: the whole tank; z = 1: the broth behind its window fills the frame. */
+export const TankPortal: React.FC<{ z: number; idle: number; children?: React.ReactNode; over?: React.ReactNode }> = ({ z, idle, children, over }) => {
+  const S = lerp(1.06, 2.6, z);
+  const cx = lerp(WINDOW.x, 960, z);
+  const cy = lerp(WINDOW.y, 540, z);
+  const r = lerp(WINDOW.r, 1180, z * z);
+  const k = lerp(0.17, 1, z);
+  return (
+    <>
+      <Plate src="tank.jpg" s={S} tx={cx - 517 * S} ty={cy - 636 * S} />
+      {over}
+      {z > 0.004 ? (
+        <g opacity={clamp(z * 4)}>
+          <clipPath id="ge1-window">
+            <circle cx={cx} cy={cy} r={r} />
+          </clipPath>
+          <g clipPath="url(#ge1-window)">
+            <Broth idle={idle} />
+            <g transform={`translate(${cx} ${cy}) scale(${k}) translate(-960 -540)`}>{children}</g>
+          </g>
+        </g>
+      ) : null}
+    </>
+  );
+};
+
+const SmallRing: React.FC<{ x: number; y: number; R?: number }> = ({ x, y, R = 58 }) => <Ring pos={circlePos(x, y, R)} w={Math.max(7, R * 0.17)} segs={ringSegs("promoter")} />;
+
+/** t: seconds of s10 (s11 passes a time past the end). */
+export const Division: React.FC<{ t: number; idle: number }> = ({ t, idle }) => {
+  const bob = (i: number) => Math.sin(idle * 0.045 + i * 1.9) * 5;
+  const divided = t >= 14.44;
+  const copy1 = ramp(t, 13.6, 14.3);
+  const out = ramp(t, 14.44, 15.0);
+  const copy2 = ramp(t, 15.35, 16.1);
+  const groups: [number, number, number][] = [
+    [400, 200, 16.0],
+    [1470, 225, 16.25],
+    [430, 885, 16.5],
+    [1500, 870, 16.75],
+  ];
+  return (
+    <g>
+      {!divided ? (
+        <g transform={`translate(0 ${bob(0)})`}>
+          <Cut src="cell.png" cx={960} cy={540} w={900} />
+          <Chromosome cx={960} cy={540} rx={120} ry={100} />
+          <SmallRing x={lerp(1185, 735, copy1)} y={540} R={62} />
+          <SmallRing x={1185} y={540} R={62} />
+        </g>
+      ) : (
+        <g>
+          <Cut src="cell_dividing.png" cx={960} cy={540} w={1340} />
+          {[0, 1].map((side) => {
+            const dir = side ? 1 : -1;
+            const chrom = 960 + dir * lerp(215, 245, out);
+            const ring = 960 + dir * lerp(440, 485, out);
+            return (
+              <g key={side}>
+                <Chromosome cx={chrom} cy={540} rx={100} ry={95} />
+                <SmallRing x={ring} y={lerp(540, 472, copy2)} R={62} />
+                {copy2 > 0.01 ? <SmallRing x={ring} y={lerp(540, 608, copy2)} R={62} /> : null}
+              </g>
+            );
+          })}
+        </g>
+      )}
+      {groups.map(([x, y, at], i) => {
+        const op = clamp((t - at) / 0.33);
+        if (op <= 0) return null;
+        const drift = ramp(t, at, at + 2.5) * 30;
+        const gx = x + (x < 960 ? -drift : drift);
+        const gy = y + bob(i + 1) + (y < 540 ? -drift : drift) * 0.5;
+        return (
+          <g key={i} opacity={op}>
+            <Cut src="cells_group.png" cx={gx} cy={gy} w={500} />
+            <Ring pos={circlePos(gx - 135, gy - 40, 27)} w={7} segs={ringSegs("promoter")} />
+            <Ring pos={circlePos(gx + 135, gy - 45, 27)} w={7} segs={ringSegs("promoter")} />
+            <Ring pos={circlePos(gx + 5, gy + 55, 27)} w={7} segs={ringSegs("promoter")} />
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+/** the hook's broth: one bacterium, and a human gene that stays outside it. */
+export const Hook: React.FC<{ gene: number; idle: number; children?: React.ReactNode }> = ({ gene, idle, children }) => {
+  const bob = Math.sin(idle * 0.05) * 6;
+  const gx = lerp(1990, 690, gene);
+  const gy = 235 + Math.sin(idle * 0.037) * 5;
+  const pieces: [number, number, boolean][] = [
+    [0, 110, false],
+    [110, 240, true],
+    [240, 330, false],
+    [330, 460, true],
+    [460, 560, false],
+  ];
+  assert(pieces.filter((p) => !p[2]).length === 3 && pieces.filter((p) => p[2]).length === 2, "the gene has 3 orange pieces and 2 gray");
+  return (
+    <g>
+      {[
+        [260, 190, 230, 0],
+        [240, 930, 270, 2],
+        [1660, 900, 250, 4],
+        [1680, 500, 190, 6],
+      ].map(([x, y, w, p]) => (
+        <Cut key={p} src="cell.png" cx={x + Math.sin(idle * 0.02 + p) * 26} cy={y + Math.cos(idle * 0.025 + p) * 16} w={w} />
+      ))}
+      <g transform={`translate(0 ${bob})`}>
+        <Cut src="cell.png" cx={900} cy={600} w={920} />
+        <Chromosome cx={860} cy={600} rx={200} ry={125} w={4.5} />
+      </g>
+      {gene > 0.001
+        ? pieces.map(([a, b, grey]) => (
+            <g key={a}>
+              <rect x={gx + a} y={gy - 24} width={b - a} height={13} fill={grey ? C.intron : C.insulin} stroke={grey ? C.intronEdge : C.insulinEdge} strokeWidth={3} />
+              <rect x={gx + a} y={gy + 11} width={b - a} height={13} fill={grey ? C.intron : C.insulin} stroke={grey ? C.intronEdge : C.insulinEdge} strokeWidth={3} />
+              {Array.from({ length: Math.floor((b - a) / 22) }, (_, i) => (
+                <rect key={i} x={gx + a + 8 + i * 22} y={gy - 11} width={6} height={22} fill={grey ? C.intronEdge : C.insulinEdge} />
+              ))}
+            </g>
+          ))
+        : null}
+      {children}
+    </g>
+  );
+};
+
+// ===== drop.tsx =====
+// The drop of clear fluid: the close view where ring and insulin DNA are cut and joined (s04, s05).
+import React from "react";
+import { clamp } from "../../engine/src";
+import { C, Plate, assert } from "./kit";
+
+const TOP = "GAATTC";
+const BOT = "CTTAAG";
+const PITCH = 96;
+const pairs = (a: string, b: string) => ["AT", "TA", "GC", "CG"].includes(a + b);
+TOP.split("").forEach((t, i) => assert(pairs(t, BOT[i]), "a column of the site does not pair"));
+// facing tails: ring's left (bottom row) takes the insert's left (top row); ring's right (top) takes the insert's right (bottom)
+for (let i = 1; i <= 4; i++) assert(pairs(BOT[i], TOP[i]) && (BOT[i] === "A" ? TOP[i] === "T" : TOP[i] === "A"), "sticky ends are not A with T");
+
+export const INS1 = 250;
+export const INS2 = 1190;
+
+export const WALL = { s: 2.1, tx: -1953, ty: 0 };
+
+export interface DropState {
+  /** first column of the ring's left and right cut ends */
+  xL: number;
+  xR: number;
+  ringY: number;
+  insY: number;
+  insDx: number;
+  /** 0..1: the insert's trimmed outer bits leaving */
+  trim: number;
+  /** gap in the backbone at the four nicks, px */
+  gap: [number, number, number, number];
+  /** base pair links: across the uncut sites (ring, insert) and across the joined tails */
+  ringLink: number;
+  insLink: number;
+  joinLink: number;
+  /** 0..1 outline on each of the four tails: ring left, ring right, insert left, insert right */
+  tails: [number, number, number, number];
+  /** 0..1 highlight on each facing pair, left seam then right seam */
+  marks: number[];
+  letters: number;
+}
+
+const ROW = 120;
+
+const Tile: React.FC<{ x: number; y: number; ch: string; ins: boolean; top: boolean; letters: number; mark?: number }> = ({ x, y, ch, ins, top, letters, mark = 0 }) => {
+  const col = ins ? C.insulin : C.ring;
+  const edge = ins ? C.insulinEdge : C.ringEdge;
+  const show = letters * clamp((x - 122) / 30) * clamp((1798 - x) / 30);
+  return (
+    <g>
+      <rect x={x - 5} y={top ? y - 52 : y + 34} width={10} height={20} fill={col} />
+      <rect x={x - 40} y={y - 38} width={80} height={76} rx={14} fill={ins ? C.insulinPale : C.ringPale} stroke={edge} strokeWidth={3} />
+      {mark > 0.01 ? <rect x={x - 39} y={y - 37} width={78} height={74} rx={13} fill="#FFFFFF" stroke={C.ink} strokeWidth={8} opacity={mark} /> : null}
+      {show > 0.05 ? (
+        <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={60} fontWeight={700} fill={C.ink} opacity={show}>
+          {ch}
+        </text>
+      ) : null}
+    </g>
+  );
+};
+
+const Bone: React.FC<{ d: string; ins?: boolean }> = ({ d, ins }) => (
+  <g fill="none">
+    <path d={d} stroke={ins ? C.insulinEdge : C.ringEdge} strokeWidth={26} />
+    <path d={d} stroke={ins ? C.insulin : C.ring} strokeWidth={18} />
+  </g>
+);
+
+const Ticks: React.FC<{ from: number; to: number; y: number; dir: 1 | -1; ins?: boolean }> = ({ from, to, y, dir, ins }) => {
+  const out: React.ReactNode[] = [];
+  for (let x = from + 22; x < to - 8; x += 34) out.push(<line key={x} x1={x} y1={y + dir * 10} x2={x} y2={y + dir * 32} stroke={ins ? C.insulin : C.ring} strokeWidth={6} />);
+  return <>{out}</>;
+};
+
+const Link: React.FC<{ x: number; y: number; op: number }> = ({ x, y, op }) =>
+  op <= 0.01 ? null : <line x1={x} y1={y + 40} x2={x} y2={y + ROW - 40} stroke="#51606E" strokeWidth={7} strokeDasharray="7 7" opacity={op} />;
+
+const TailBox: React.FC<{ x: number; y: number; op: number }> = ({ x, y, op }) =>
+  op <= 0.01 ? null : <rect x={x - 47} y={y - 45} width={4 * PITCH - 2} height={90} rx={20} fill="none" stroke={C.ink} strokeWidth={6} opacity={op} />;
+
+/** the drop itself, on the quiet wall */
+export const Fluid: React.FC<{ op?: number }> = ({ op = 1 }) => (
+  <g opacity={op}>
+    <Plate src="tank.jpg" {...WALL} />
+    <path d="M70 520C60 200 330 24 900 22C1560 14 1880 190 1874 520C1884 880 1520 1056 960 1050C340 1062 78 880 70 520Z" fill="#E8F0F2" stroke="#A9C4CF" strokeWidth={10} />
+    <path d="M150 700C200 850 380 955 600 992" fill="none" stroke="#FFFFFF" strokeWidth={26} strokeLinecap="round" />
+  </g>
+);
+
+export const Strands: React.FC<{ s: DropState; op?: number }> = ({ s, op = 1 }) => {
+  if (op <= 0.001) return null;
+  const { xL, xR, ringY: yT, insY } = s;
+  const yB = yT + ROW;
+  const iT = insY;
+  const iB = insY + ROW;
+  const s1 = INS1 + s.insDx;
+  const s2 = INS2 + s.insDx;
+  const g = s.gap;
+  const cx = (x0: number, i: number) => x0 + PITCH * i;
+
+  const r = 60;
+  const R = r + ROW + 116;
+  const cy = yT - 58 - r;
+  const aL = xL - 80;
+  const aR = xR + 550;
+  const ringLeftTop = `M${xL + 48 - g[0] / 2} ${yT - 58}H${aL}A${r} ${r} 0 0 1 ${aL - r} ${cy}V-120`;
+  const ringLeftBot = `M${cx(xL, 4) + 48 - g[1] / 2} ${yB + 58}H${aL}A${R} ${R} 0 0 1 ${aL - R} ${cy}V-120`;
+  const ringRightTop = `M${xR + 48 + g[2] / 2} ${yT - 58}H${aR}A${r} ${r} 0 0 0 ${aR + r} ${cy}V-120`;
+  const ringRightBot = `M${cx(xR, 4) + 48 + g[3] / 2} ${yB + 58}H${aR}A${R} ${R} 0 0 0 ${aR + R} ${cy}V-120`;
+
+  const trimOp = clamp(1.4 - s.trim * 1.4);
+  const ringSealedTiles = (
+    <>
+      <Tile x={cx(xL, 0)} y={yT} ch={TOP[0]} ins={false} top letters={s.letters} />
+      {[0, 1, 2, 3, 4].map((i) => (
+        <Tile key={i} x={cx(xL, i)} y={yB} ch={BOT[i]} ins={false} top={false} letters={s.letters} mark={i >= 1 ? s.marks[i - 1] : 0} />
+      ))}
+      {[1, 2, 3, 4, 5].map((i) => (
+        <Tile key={i} x={cx(xR, i)} y={yT} ch={TOP[i]} ins={false} top letters={s.letters} mark={i <= 4 ? s.marks[3 + i] : 0} />
+      ))}
+      <Tile x={cx(xR, 5)} y={yB} ch={BOT[5]} ins={false} top={false} letters={s.letters} />
+    </>
+  );
+
+  const tailAt: [number, number][] = [
+    [cx(xL, 1), yB],
+    [cx(xR, 1), yT],
+    [cx(s1, 1), iT],
+    [cx(s2, 1), iB],
+  ];
+
+  return (
+    <g opacity={op}>
+      {tailAt.map(([x, y], i) => (s.tails[i] > 0.01 ? <rect key={i} x={x - 47} y={y - 56} width={4 * PITCH - 2} height={112} rx={20} fill="#FFD95E" opacity={s.tails[i]} /> : null))}
+      {/* ring */}
+      <Bone d={ringLeftTop} />
+      <Bone d={ringLeftBot} />
+      <Bone d={ringRightTop} />
+      <Bone d={ringRightBot} />
+      <Ticks from={aL} to={xL - 46} y={yT - 58} dir={1} />
+      <Ticks from={aL} to={xL - 46} y={yB + 58} dir={-1} />
+      <Ticks from={cx(xR, 5) + 46} to={aR} y={yT - 58} dir={1} />
+      <Ticks from={cx(xR, 5) + 46} to={aR} y={yB + 58} dir={-1} />
+      <Link x={cx(xL, 0)} y={yT} op={1} />
+      <Link x={cx(xR, 5)} y={yT} op={1} />
+      {[1, 2, 3, 4].map((i) => (
+        <Link key={i} x={cx(xL, i)} y={yT} op={s.ringLink} />
+      ))}
+      {ringSealedTiles}
+
+      {/* insert */}
+      <Bone ins d={`M${s1 + 48 + g[0] / 2} ${iT - 58}H${s2 + 48 - g[2] / 2}`} />
+      <Bone ins d={`M${cx(s1, 4) + 48 + g[1] / 2} ${iB + 58}H${cx(s2, 4) + 48 - g[3] / 2}`} />
+      <Ticks ins from={cx(s1, 5) + 44} to={s2 - 44} y={iT - 58} dir={1} />
+      <Ticks ins from={cx(s1, 5) + 44} to={s2 - 44} y={iB + 58} dir={-1} />
+      <Link x={cx(s1, 5)} y={iT} op={1} />
+      <Link x={cx(s2, 0)} y={iT} op={1} />
+      {[1, 2, 3, 4].map((i) => (
+        <React.Fragment key={i}>
+          <Link x={cx(s1, i)} y={iT} op={Math.max(s.insLink, s.joinLink)} />
+          <Link x={cx(s2, i)} y={iT} op={Math.max(s.insLink, s.joinLink)} />
+        </React.Fragment>
+      ))}
+      {[1, 2, 3, 4, 5].map((i) => (
+        <Tile key={"a" + i} x={cx(s1, i)} y={iT} ch={TOP[i]} ins top letters={s.letters} mark={i <= 4 ? s.marks[i - 1] : 0} />
+      ))}
+      <Tile x={cx(s1, 5)} y={iB} ch={BOT[5]} ins top={false} letters={s.letters} />
+      <Tile x={cx(s2, 0)} y={iT} ch={TOP[0]} ins top letters={s.letters} />
+      {[0, 1, 2, 3, 4].map((i) => (
+        <Tile key={"b" + i} x={cx(s2, i)} y={iB} ch={BOT[i]} ins top={false} letters={s.letters} mark={i >= 1 ? s.marks[3 + i] : 0} />
+      ))}
+
+      {/* the insert's outer bits, which leave after the cut */}
+      {trimOp > 0.001 ? (
+        <>
+          <g transform={`translate(${-620 * s.trim} ${230 * s.trim})`} opacity={trimOp}>
+            <Bone ins d={`M110 ${iT - 58}H${s1 + 48}`} />
+            <Bone ins d={`M110 ${iB + 58}H${cx(s1, 4) + 48}`} />
+            <Link x={cx(s1, 0)} y={iT} op={1} />
+            <Tile x={cx(s1, 0)} y={iT} ch={TOP[0]} ins top letters={s.letters * (1 - clamp(s.trim * 3))} />
+            {[0, 1, 2, 3, 4].map((i) => (
+              <Tile key={i} x={cx(s1, i)} y={iB} ch={BOT[i]} ins top={false} letters={s.letters * (1 - clamp(s.trim * 3))} />
+            ))}
+          </g>
+          <g transform={`translate(${620 * s.trim} ${230 * s.trim})`} opacity={trimOp}>
+            <Bone ins d={`M${s2 + 48} ${iT - 58}H1810`} />
+            <Bone ins d={`M${cx(s2, 4) + 48} ${iB + 58}H1810`} />
+            <Link x={cx(s2, 5)} y={iT} op={1} />
+            {[1, 2, 3, 4, 5].map((i) => (
+              <Tile key={i} x={cx(s2, i)} y={iT} ch={TOP[i]} ins top letters={s.letters * (1 - clamp(s.trim * 3))} />
+            ))}
+            <Tile x={cx(s2, 5)} y={iB} ch={BOT[5]} ins top={false} letters={s.letters * (1 - clamp(s.trim * 3))} />
+          </g>
+        </>
+      ) : null}
+
+      <TailBox x={cx(xL, 1)} y={yB} op={s.tails[0]} />
+      <TailBox x={cx(xR, 1)} y={yT} op={s.tails[1]} />
+      <TailBox x={cx(s1, 1)} y={iT} op={s.tails[2]} />
+      <TailBox x={cx(s2, 1)} y={iB} op={s.tails[3]} />
+    </g>
+  );
+};
+
+/** the drop's picture at the end of s04: cut, ends apart, insert waiting below. */
+export const CUT_STATE: DropState = {
+  xL: 560,
+  xR: 880,
+  ringY: 300,
+  insY: 690,
+  insDx: 0,
+  trim: 1,
+  gap: [0, 0, 0, 0],
+  ringLink: 0,
+  insLink: 0,
+  joinLink: 0,
+  tails: [1, 1, 1, 1],
+  marks: [0, 0, 0, 0, 0, 0, 0, 0],
+  letters: 1,
+};
+
+// ===== kit.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { FONT, clamp, easeInOutCubic, lerp, useScene } from "../../engine/src";
+import { SvgImg } from "./svgimg";
+
+export const C = {
+  insulin: "#F28C28",
+  insulinEdge: "#5A2A00",
+  insulinPale: "#FCD6A8",
+  ring: "#3F7FD9",
+  ringEdge: "#17386B",
+  ringPale: "#CBDDF8",
+  promoter: "#7CC4FF",
+  promoterEdge: "#FFFFFF",
+  promoterPale: "#E4F4FF",
+  human: "#E8668F",
+  humanEdge: "#7A2440",
+  humanPale: "#FBD5E0",
+  intron: "#B4B4B8",
+  intronEdge: "#55555C",
+  rna: "#B5304A",
+  rnaPale: "#F7DCD8",
+  cream: "#F3E7C9",
+  bead: "#FFF1D2",
+  beadEdge: "#4A3B22",
+  reader: "#E3DED2",
+  readerEdge: "#6F6A5F",
+  ribosome: "#D3A873",
+  ribosomeEdge: "#6E4A27",
+  cutter: "#A38BCB",
+  cutterEdge: "#54407C",
+  ligase: "#7B8AA6",
+  ligaseEdge: "#37435C",
+  ivory: "#FBF5E6",
+  ink: "#17202B",
+  paper: "#F2EEE1",
+  broth: "#E6D9A8",
+};
+
+export const assert = (ok: boolean, what: string) => {
+  if (!ok) throw new Error("pf-genetic-engineering-1: " + what);
+};
+
+/** 0..1 eased, between two times in seconds. */
+export const ramp = (t: number, a: number, b: number) => easeInOutCubic(clamp((t - a) / (b - a)));
+/** fades in at a, out at b (10 frames each). */
+export const span = (t: number, a: number, b = 1e9) => clamp((t - a) / 0.33) * clamp((b + 0.33 - t) / 0.33);
+
+/** piecewise eased path through keyframes [time, x, y]. */
+export const track = (t: number, k: [number, number, number][]) => {
+  if (t <= k[0][0]) return { x: k[0][1], y: k[0][2] };
+  for (let i = 1; i < k.length; i++) {
+    if (t <= k[i][0]) {
+      const u = easeInOutCubic((t - k[i - 1][0]) / (k[i][0] - k[i - 1][0]));
+      return { x: lerp(k[i - 1][1], k[i][1], u), y: lerp(k[i - 1][2], k[i][2], u) };
+    }
+  }
+  const z = k[k.length - 1];
+  return { x: z[1], y: z[2] };
+};
+
+// ---------------------------------------------------------------- stage, plates, words
+export const Stage: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1c2330", overflow: "hidden", fontFamily: FONT.family }}>
+    {children}
+  </AbsoluteFill>
+);
+
+export const Art: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <svg data-background="true" width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+    {children}
+  </svg>
+);
+
+/** a painted background: uniformly enlarged, never uncovering an edge. */
+export const Plate: React.FC<{ src: string; s: number; tx: number; ty: number; op?: number }> = ({ src, s, tx, ty, op = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.001) return null;
+  assert(s >= 1.059 && tx <= 0.5 && ty <= 0.5 && tx + 1920 * s >= 1919.5 && ty + 1080 * s >= 1079.5, `plate ${src} uncovers an edge (${s}, ${tx}, ${ty})`);
+  return <SvgImg href={mediaSrc(src)!} x={tx} y={ty} width={1920 * s} height={1080 * s} opacity={op} />;
+};
+export const centred = (s: number) => ({ s, tx: 960 * (1 - s), ty: 540 * (1 - s) });
+export const BASE = centred(1.06);
+
+const NAT: Record<string, [number, number]> = { "cell.png": [704, 274], "cell_dividing.png": [1042, 276], "cells_group.png": [450, 210] };
+export const Cut: React.FC<{ src: keyof typeof NAT; cx: number; cy: number; w: number; op?: number }> = ({ src, cx, cy, w, op = 1 }) => {
+  const { mediaSrc } = useScene();
+  if (op <= 0.001) return null;
+  const h = (w * NAT[src][1]) / NAT[src][0];
+  return <SvgImg href={mediaSrc(src as string)!} x={cx - w / 2} y={cy - h / 2} width={w} height={h} opacity={op} />;
+};
+
+export const Label: React.FC<{
+  x: number;
+  y: number;
+  text: string;
+  op?: number;
+  align?: "left" | "center" | "right";
+  size?: number;
+  ink?: boolean;
+  fixed?: string;
+}> = ({ x, y, text, op = 1, align = "center", size = 46, ink = false, fixed }) =>
+  op <= 0.01 ? null : (
+    <div
+      data-fixed-number={fixed}
+      style={{
+        position: "absolute",
+        left: align === "center" ? x - 450 : align === "right" ? x - 900 : x,
+        top: y,
+        width: 900,
+        display: "flex",
+        justifyContent: align === "center" ? "center" : align === "right" ? "flex-end" : "flex-start",
+        pointerEvents: "none",
+      }}
+    >
+      <span
+        style={{
+          fontSize: size,
+          fontWeight: 700,
+          lineHeight: 1.2,
+          whiteSpace: "nowrap",
+          color: ink ? C.ink : C.ivory,
+          opacity: op,
+          textShadow: ink ? "none" : "0 2px 10px rgba(10,20,14,0.85), 0 0 3px rgba(10,20,14,0.9)",
+        }}
+      >
+        {text}
+      </span>
+    </div>
+  );
+
+export const Leader: React.FC<{ from: [number, number]; to: [number, number]; op?: number; ink?: boolean }> = ({ from, to, op = 1, ink = false }) =>
+  op <= 0.01 ? null : (
+    <g opacity={op}>
+      <line x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} stroke={ink ? C.ink : C.ivory} strokeWidth={3} />
+      <circle cx={to[0]} cy={to[1]} r={6} fill={ink ? C.ink : C.ivory} />
+    </g>
+  );
+
+// ---------------------------------------------------------------- the ring (true double line with base ticks)
+export type Pos = (u: number) => [number, number];
+export const UA = -0.1625;
+export const UP = -0.0875;
+export const UB = 0.1625;
+
+export const circlePos = (cx: number, cy: number, R: number): Pos => (u) => {
+  const a = Math.PI / 2 - u * 2 * Math.PI;
+  return [cx + R * Math.cos(a), cy + R * Math.sin(a)];
+};
+
+/** the close view: start signal and insulin DNA run level from x 310 to 1610, the rest curves up out of the frame. */
+const BEND = 140;
+export const levelPos = (Y: number): Pos => (u) => {
+  if (u >= UA && u <= UB) return [310 + ((u - UA) / (UB - UA)) * 1300, Y];
+  const right = u > UB;
+  const q = right ? (u - UB) / (0.5 - UB) : (UA - u) / (UA + 0.5);
+  const r = BEND;
+  const L1 = (Math.PI / 2) * r;
+  const L2 = Y - r + 700;
+  const s = q * (L1 + L2 + 820);
+  let x: number;
+  let y: number;
+  if (s < L1) {
+    x = 1610 + r * Math.sin(s / r);
+    y = Y - r * (1 - Math.cos(s / r));
+  } else if (s < L1 + L2) {
+    x = 1610 + r;
+    y = Y - r - (s - L1);
+  } else {
+    x = 1610 + r - (s - L1 - L2);
+    y = -700;
+  }
+  return [right ? x : 1920 - x, y];
+};
+
+export const morphPos = (a: Pos, b: Pos, m: number): Pos => (u) => {
+  const p = a(u);
+  const q = b(u);
+  return [lerp(p[0], q[0], m), lerp(p[1], q[1], m)];
+};
+
+export type Kind = "ring" | "human" | "insulin" | "promoter";
+/** b is the partner base of each pair, seen once the strand is drawn large. */
+const LOOK: Record<Kind, { c: string; e: string; p: string; b: string }> = {
+  ring: { c: C.ring, e: C.ringEdge, p: C.ringPale, b: "#24508F" },
+  human: { c: C.human, e: C.humanEdge, p: C.humanPale, b: "#9E3459" },
+  insulin: { c: C.insulin, e: C.insulinEdge, p: C.insulinPale, b: "#A8540C" },
+  promoter: { c: C.promoter, e: C.promoterEdge, p: C.promoterPale, b: "#2F77B8" },
+};
+export interface Seg {
+  a: number;
+  b: number;
+  kind: Kind;
+}
+
+/** segments of the finished ring: `start` is what stands in front of the insulin DNA ("gap": nothing). */
+export const ringSegs = (start: Kind | "gap"): Seg[] => {
+  const s: Seg[] = [
+    { a: -0.5, b: UA, kind: "ring" },
+    { a: UP, b: UB, kind: "insulin" },
+    { a: UB, b: 0.5, kind: "ring" },
+  ];
+  if (start !== "gap") s.push({ a: UA, b: UP, kind: start });
+  return s;
+};
+export const PLAIN: Seg[] = [{ a: -0.5, b: 0.5, kind: "ring" }];
+
+const pts = (pos: Pos, a: number, b: number) => {
+  const n = Math.max(3, Math.ceil((b - a) * 420));
+  let d = "";
+  for (let i = 0; i <= n; i++) {
+    const [x, y] = pos(a + ((b - a) * i) / n);
+    d += `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
+  }
+  return d;
+};
+
+export const Ring: React.FC<{ pos: Pos; w: number; segs: Seg[]; op?: number; reveal?: number }> = ({ pos, w, segs, op = 1, reveal = 1 }) => {
+  if (op <= 0.001 || reveal <= 0.001) return null;
+  const lim = -0.5 + reveal;
+  const live = segs.map((s) => ({ ...s, b: Math.min(s.b, lim) })).filter((s) => s.b - s.a > 0.001);
+  const ticks: React.ReactNode[] = [];
+  // large strands: 12 px backbones, and each rung shows as a pair of bases
+  const big = clamp((w - 30) / 28);
+  const pale = lerp(0.46, (w - 24) / w, big);
+  for (let k = -84; k < 85; k++) {
+    const u = k / 170;
+    const s = live.find((q) => u >= q.a && u < q.b);
+    if (!s) continue;
+    const [x, y] = pos(u);
+    if (x < -40 || x > 1960 || y < -40 || y > 1120) continue;
+    const [x1, y1] = pos(u - 0.001);
+    const [x2, y2] = pos(u + 0.001);
+    const l = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const nx = -(y2 - y1) / l;
+    const ny = (x2 - x1) / l;
+    const h = w * 0.3;
+    const g = 1.8 * big;
+    const tw = Math.max(2, w * 0.14);
+    ticks.push(<line key={k} x1={x - nx * h} y1={y - ny * h} x2={x - nx * g} y2={y - ny * g} stroke={LOOK[s.kind].c} strokeWidth={tw} />);
+    ticks.push(<line key={"b" + k} x1={x + nx * g} y1={y + ny * g} x2={x + nx * h} y2={y + ny * h} stroke={LOOK[s.kind].c} strokeWidth={tw} />);
+    if (big > 0) ticks.push(<line key={"d" + k} x1={x + nx * g} y1={y + ny * g} x2={x + nx * h} y2={y + ny * h} stroke={LOOK[s.kind].b} strokeWidth={tw} opacity={big} />);
+  }
+  return (
+    <g opacity={op} fill="none">
+      {live.map((s, i) => (
+        <path key={"e" + i} d={pts(pos, s.a, s.b)} stroke={LOOK[s.kind].e} strokeWidth={w + (s.kind === "promoter" ? 9 : 6)} />
+      ))}
+      {live.map((s, i) => (
+        <path key={"c" + i} d={pts(pos, s.a, s.b)} stroke={LOOK[s.kind].c} strokeWidth={w} />
+      ))}
+      {live.map((s, i) => (
+        <path key={"p" + i} d={pts(pos, s.a, s.b)} stroke={LOOK[s.kind].p} strokeWidth={w * pale} />
+      ))}
+      {ticks}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- a straight double strand
+export const Duplex: React.FC<{ x0: number; x1: number; y: number; kind: Kind | "intron"; op?: number; h?: number }> = ({ x0, x1, y, kind, op = 1, h = 40 }) => {
+  if (op <= 0.001 || x1 - x0 < 2) return null;
+  const k = kind === "intron" ? { c: C.intron, e: C.intronEdge } : LOOK[kind];
+  const rail = h * 0.26;
+  const rungs: React.ReactNode[] = [];
+  for (let x = x0 + 12; x < x1 - 6; x += 22) rungs.push(<rect key={x} x={x - 3} y={y - h / 2 + rail - 1} width={6} height={h - 2 * rail + 2} fill={k.c} />);
+  return (
+    <g opacity={op}>
+      {rungs}
+      {[y - h / 2, y + h / 2 - rail].map((yy) => (
+        <rect key={yy} x={x0} y={yy} width={x1 - x0} height={rail} rx={3} fill={k.c} stroke={k.e} strokeWidth={2.5} />
+      ))}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- reader, ribosome, beads, RNA
+export const Reader: React.FC<{ x: number; y: number; k?: number; op?: number }> = ({ x, y, k = 1, op = 1 }) => (
+  <g transform={`translate(${x} ${y}) scale(${k})`} opacity={op}>
+    <path d="M-118 4C-120 -52 -72 -84 -14 -80C28 -77 44 -92 80 -70C122 -44 128 14 102 48C72 86 14 82 -30 80C-84 77 -116 50 -118 4Z" fill={C.reader} stroke={C.readerEdge} strokeWidth={5} />
+    <path d="M-86 -28C-70 -60 -30 -66 4 -62" fill="none" stroke="#FFFFFF" strokeWidth={9} strokeLinecap="round" opacity={0.8} />
+  </g>
+);
+
+export const Ribosome: React.FC<{ x: number; y: number; k?: number; op?: number }> = ({ x, y, k = 1, op = 1 }) => (
+  <g transform={`translate(${x} ${y}) scale(${k})`} opacity={op}>
+    <ellipse cx={0} cy={27} rx={66} ry={42} fill={C.ribosome} stroke={C.ribosomeEdge} strokeWidth={4} />
+    <ellipse cx={0} cy={-25} rx={49} ry={25} fill="#E0BC8C" stroke={C.ribosomeEdge} strokeWidth={4} />
+  </g>
+);
+
+export const Bead: React.FC<{ x: number; y: number; r?: number; op?: number }> = ({ x, y, r = 13, op = 1 }) => (
+  <circle cx={x} cy={y} r={r} fill={C.bead} stroke={C.beadEdge} strokeWidth={Math.max(1.5, r * 0.17)} opacity={op} />
+);
+
+/** size of the reader and the ribosomes in the close view of the ring. */
+export const BIG = 1.7;
+export const bigChainAt = (x: number, y: number, i: number): [number, number] => [x + Math.sin(i * 1.15) * 14, y + 124 + 19.5 * i];
+export const BigChain: React.FC<{ x: number; y: number; n: number }> = ({ x, y, n }) => (
+  <g>
+    {Array.from({ length: n }, (_, i) => {
+      const [bx, by] = bigChainAt(x, y, i);
+      return <Bead key={i} x={bx} y={by} r={11} />;
+    })}
+  </g>
+);
+
+/** a chain hanging under a ribosome at (x, y). Bead 0 is at the ribosome. */
+export const chainAt = (x: number, y: number, i: number, k: number): [number, number] => [x + Math.sin(i * 1.15) * 17 * k, y + (72 + 22 * i) * k];
+export const Chain: React.FC<{ x: number; y: number; n: number; k?: number }> = ({ x, y, n, k = 1 }) => (
+  <g>
+    {Array.from({ length: n }, (_, i) => {
+      const [bx, by] = chainAt(x, y, i, k);
+      return <Bead key={i} x={bx} y={by} r={13 * k} />;
+    })}
+  </g>
+);
+
+export const RnaLine: React.FC<{ d: string; w?: number; op?: number }> = ({ d, w = 9, op = 1 }) => (
+  <g fill="none" strokeLinejoin="round" opacity={op}>
+    <path d={d} stroke={C.rnaPale} strokeWidth={w + 4} />
+    <path d={d} stroke={C.rna} strokeWidth={w} strokeLinecap="round" />
+  </g>
+);
+
+// ---------------------------------------------------------------- enzymes (one smooth shape each)
+export const Cutter: React.FC<{ x: number; y: number; rx: number; ry: number; op?: number; blocked?: boolean; fill?: string; edge?: string }> = ({ x, y, rx, ry, op = 1, blocked = false, fill = C.cutter, edge = C.cutterEdge }) => {
+  if (op <= 0.001) return null;
+  const d = `M${x - rx} ${y}C${x - rx} ${y - ry * 1.05} ${x - rx * 0.35} ${y - ry} ${x} ${y - ry * 0.82}C${x + rx * 0.35} ${y - ry} ${x + rx} ${y - ry * 1.05} ${x + rx} ${y}C${x + rx} ${y + ry * 1.05} ${x + rx * 0.35} ${y + ry} ${x} ${y + ry * 0.82}C${x - rx * 0.35} ${y + ry} ${x - rx} ${y + ry * 1.05} ${x - rx} ${y}Z`;
+  return (
+    <g opacity={op}>
+      <path d={d} fill={blocked ? "#9A9AA0" : fill} stroke={blocked ? "#4A4A52" : edge} strokeWidth={5} />
+      {blocked ? <line x1={x - rx * 1.2} y1={y + ry * 1.2} x2={x + rx * 1.2} y2={y - ry * 1.2} stroke={C.ivory} strokeWidth={7} /> : null}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------- a bacterium's chromosome, drawn small
+/** the folds of the thread, in turn, on a unit disc. */
+const FOLDS: [number, number][] = [
+  [-0.98, 0.05], [-0.74, -0.48], [-0.38, -0.42], [-0.34, -0.02], [-0.08, 0.06], [-0.02, -0.52],
+  [0.28, -0.84], [0.58, -0.6], [0.32, -0.18], [0.56, 0.02], [0.9, -0.24], [1.02, 0.26],
+  [0.72, 0.62], [0.36, 0.36], [0.08, 0.42], [0.2, 0.78], [-0.14, 0.94], [-0.36, 0.56],
+  [-0.22, 0.28], [-0.46, 0.18], [-0.7, 0.62], [-0.96, 0.46],
+];
+export const Chromosome: React.FC<{ cx: number; cy: number; rx: number; ry: number; w?: number }> = ({ cx, cy, rx, ry, w = 3.5 }) => {
+  const n = FOLDS.length;
+  const p = FOLDS.map(([x, y]) => [cx + rx * x, cy + ry * y]);
+  const f = (v: number) => v.toFixed(1);
+  let d = `M${f(p[0][0])} ${f(p[0][1])}`;
+  for (let i = 0; i < n; i++) {
+    const [a, b, c, e] = [p[(i + n - 1) % n], p[i], p[(i + 1) % n], p[(i + 2) % n]];
+    d += `C${f(b[0] + (c[0] - a[0]) / 5)} ${f(b[1] + (c[1] - a[1]) / 5)} ${f(c[0] - (e[0] - b[0]) / 5)} ${f(c[1] - (e[1] - b[1]) / 5)} ${f(c[0])} ${f(c[1])}`;
+  }
+  d += "Z";
+  return (
+    <g fill="none" strokeLinejoin="round">
+      <path d={d} stroke="#5B5076" strokeWidth={w + 2} />
+      <path d={d} stroke="#B7ADD0" strokeWidth={w} />
+    </g>
+  );
+};
+
+// ===== reading.tsx =====
+// The shot that carries the idea (s09b into s10). One clock, tau, in seconds from the start of s09b.
+import React from "react";
+import { clamp, easeInOutCubic, lerp } from "../../engine/src";
+import { BIG, BigChain, Reader, Ribosome, RnaLine, assert } from "./kit";
+
+export const Y = 420;
+export const WAIT: [number, number] = [1400, 790];
+const RUN: [number, number][] = [
+  [0.9, 460],
+  [2.5, 860],
+  [8.5, 1360],
+  [12.0, 1610],
+];
+// each starts when the RNA is long enough to hold it
+const START = [1.4, 2.45, 5.45];
+const WALK = [145, 130, 110];
+
+const runX = (tau: number) => {
+  if (tau <= RUN[0][0]) return RUN[0][1];
+  for (let i = 1; i < RUN.length; i++) if (tau <= RUN[i][0]) return lerp(RUN[i - 1][1], RUN[i][1], (tau - RUN[i - 1][0]) / (RUN[i][0] - RUN[i - 1][0]));
+  return RUN[RUN.length - 1][1];
+};
+
+export const readState = (tau: number, from: [number, number] = [-300, 840]) => {
+  const land = easeInOutCubic(clamp(tau / 0.75));
+  const rx = tau < 0.9 ? lerp(from[0], 460, land) : runX(tau);
+  const ry = tau < 0.9 ? lerp(from[1], Y, land) : Y;
+  const len = tau < 0.9 ? 0 : rx - 400;
+  const at = (d: number): [number, number] => [rx - 0.92 * d, Y + 80 + 170 * (1 - Math.exp(-d / 100)) + 8 * Math.sin((len - d) / 55)];
+  const ribs: { x: number; y: number; n: number; arrive: number }[] = [];
+  let ahead = Infinity;
+  START.forEach((t0, i) => {
+    const cap = len - 185 - 260 * i;
+    // never closer than one ribosome's width behind the one ahead
+    const e = Math.min(WALK[i] * (tau - t0), cap, ahead - 260);
+    ahead = e;
+    if (tau < t0 || e < 0) return;
+    const [x, y] = at(len - e);
+    const n = e < 30 ? 0 : Math.max(1, Math.min(12, Math.floor(12 * Math.pow(e / 1150, 0.7))));
+    ribs.push({ x, y, n, arrive: easeInOutCubic(clamp((tau - t0) / 0.45)) });
+  });
+  for (let i = 1; i < ribs.length; i++) assert(ribs[i].n < ribs[i - 1].n, `the chain must be longest nearest the reader (tau ${tau}: ${ribs.map((r) => r.n)})`);
+  return { rx, ry, len, at, ribs };
+};
+
+export const Reading: React.FC<{ tau: number; idle: number }> = ({ tau, idle }) => {
+  const s = readState(tau);
+  let d = "";
+  if (s.len > 4) {
+    for (let k = 0; k <= 90; k++) {
+      const [x, y] = s.at((s.len * k) / 90);
+      d += `${k ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
+    }
+  }
+  return (
+    <g>
+      {d ? <RnaLine d={d} w={9} /> : null}
+      {/* the ribosome that has been waiting is the first to catch on */}
+      {s.ribs.length === 0 ? <Ribosome x={WAIT[0]} y={WAIT[1] + Math.sin(idle * 0.07) * 4} k={BIG} /> : null}
+      {s.ribs.map((r, i) => {
+        const from: [number, number] = i === 0 ? WAIT : [r.x - 150, r.y + 170];
+        const x = lerp(from[0], r.x, r.arrive);
+        const y = lerp(from[1], r.y, r.arrive);
+        return (
+          <g key={i} opacity={i === 0 ? 1 : clamp(r.arrive * 2.5)}>
+            <BigChain x={x} y={y} n={r.n} />
+            <Ribosome x={x} y={y} k={BIG} />
+          </g>
+        );
+      })}
+      <Reader x={s.rx} y={s.ry} k={BIG} />
+    </g>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { BrandEnd, BrandTitle, CountdownRing, clamp, lerp, useScene, type SceneMap } from "../../engine/src";
+import {
+  Art,
+  BASE,
+  BIG,
+  Bead,
+  C,
+  Chain,
+  Cut,
+  Cutter,
+  Duplex,
+  Label,
+  Leader,
+  Plate,
+  Reader,
+  Ribosome,
+  Ring,
+  RnaLine,
+  Stage,
+  UA,
+  UB,
+  UP,
+  assert,
+  bigChainAt,
+  circlePos,
+  levelPos,
+  morphPos,
+  ramp,
+  ringSegs,
+  span,
+  track,
+} from "./kit";
+import { Broth, Division, Hook, TankPortal, WINDOW } from "./broth";
+import { CUT_STATE, Fluid, INS1, INS2, Strands, WALL, type DropState } from "./drop";
+import { Reading, WAIT, Y, readState } from "./reading";
+import { SvgImg } from "./svgimg";
+
+const useT = () => {
+  const s = useScene();
+  return { ...s, t: s.frame / s.fps, idle: s.globalFrame };
+};
+
+// ===================================================================== s01: the tank, the broth, one bacterium
+const VIAL_X = 1678;
+const s01: React.FC = () => {
+  const { t, idle, at, fps } = useT();
+  const tCarry = at("carry") / fps;
+  const tYet = at("Yet") / fps - 0.4;
+  const tMake = at("make insulin") / fps - 0.4;
+  const tName = at("insulin for") / fps;
+  const tHow = at("How can") / fps;
+  const tBack = tHow - 1.2;
+  const z = t < tYet ? ramp(t, 0.05, 1.7) : t < tBack ? 1 - ramp(t, tYet, tYet + 1.6) : ramp(t, tBack, tBack + 1.5);
+  const gene = ramp(t, tCarry, tCarry + 1.8);
+  const near = ramp(t, tHow + 0.2, tHow + 2.4);
+  const beads = Array.from({ length: 14 }, (_, i) => {
+    const u = clamp((t - tMake - i * 0.16) / 1.1);
+    if (u <= 0 || t >= tBack + 0.5) return null;
+    const restX = VIAL_X - 40 + (i % 5) * 20;
+    const restY = 958 - Math.floor(i / 5) * 19;
+    const fly = clamp(u / 0.75);
+    const fall = clamp((u - 0.75) / 0.25);
+    const x = fall > 0 ? lerp(VIAL_X, restX, fall) : lerp(WINDOW.x, VIAL_X, fly);
+    const y = fall > 0 ? lerp(668, restY, fall) : lerp(WINDOW.y, 668, fly) - 330 * Math.sin(Math.PI * fly);
+    return <Bead key={i} x={x} y={y} r={10} />;
+  });
+  const lab = span(t, tName, tBack - 0.2);
+  return (
+    <Stage>
+      <Art>
+        <TankPortal z={z} idle={idle} over={<g opacity={1 - clamp((t - tBack) / 0.5)}>{beads}</g>}>
+          <Hook gene={gene} idle={idle}>
+            {near > 0 ? <Reader x={lerp(2100, 1440, near)} y={lerp(420, 255, near)} k={0.72} /> : null}
+          </Hook>
+        </TankPortal>
+        <Leader from={[1570, 650]} to={[1650, 748]} op={lab} />
+      </Art>
+      <Label x={1560} y={606} align="right" text="Insulin" op={lab} />
+      <Label x={1660} y={140} text="?" size={130} ink op={span(t, at("human instruction") / fps)} />
+    </Stage>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+// ===================================================================== s02: the bench, then 1982
+const CLOSE = { s: 1.9, tx: -1710, ty: -920 };
+
+const Lamp: React.FC<{ x: number; y: number; r: number; op: number }> = ({ x, y, r, op }) => (
+  <g opacity={op}>
+    <radialGradient id="ge1-lamp" gradientUnits="userSpaceOnUse" cx={x} cy={y} r={r}>
+      <stop offset="0.4" stopColor="#160d06" stopOpacity={0} />
+      <stop offset="1" stopColor="#160d06" stopOpacity={0.56} />
+    </radialGradient>
+    <rect width={1920} height={1080} fill="url(#ge1-lamp)" />
+  </g>
+);
+
+/** a picture beside the main one: a round window with a cream rim. */
+const RoundRim: React.FC<{ cx: number; cy: number; r: number; op?: number }> = ({ cx, cy, r, op = 1 }) => (
+  <g opacity={op} fill="none">
+    <circle cx={cx} cy={cy + 8} r={r + 8} stroke="#06090d" strokeWidth={14} opacity={0.3} />
+    <circle cx={cx} cy={cy} r={r} stroke={C.cream} strokeWidth={16} />
+    <circle cx={cx} cy={cy} r={r + 9} stroke="#5A4B33" strokeWidth={3} />
+    <circle cx={cx} cy={cy} r={r - 9} stroke="#5A4B33" strokeWidth={3} />
+  </g>
+);
+
+/** tank close on the vial, with a window onto the broth whose bacteria make what fills it. */
+const WIN = { x: 480, y: 420, r: 215 };
+const VialScene: React.FC<{ t: number; idle: number; op: number; come?: number; give?: number }> = ({ t, idle, op, come = 0, give = 0 }) => {
+  const cells: [number, number, number][] = [
+    [405, 340, come + 0.2],
+    [560, 430, come + 0.55],
+    [430, 535, come + 0.9],
+  ];
+  const win = clamp((t - come) / 0.33);
+  const line = ramp(t, come + 0.5, come + 1.3);
+  const s = (2 * WIN.r) / 1080;
+  return (
+    <g opacity={op}>
+      {win > 0 ? (
+        <g opacity={win}>
+          <clipPath id="ge1-bacteria">
+            <circle cx={WIN.x} cy={WIN.y} r={WIN.r} />
+          </clipPath>
+          <g clipPath="url(#ge1-bacteria)">
+            <g transform={`translate(${WIN.x} ${WIN.y}) scale(${s}) translate(-960 -540)`}>
+              <Broth idle={idle} />
+            </g>
+            {cells.map(([x, y, at], i) => {
+              const p = ramp(t, at, at + 1.3);
+              return p > 0 ? <Cut key={i} src="cell.png" cx={lerp(WIN.x - 330, x, p)} cy={y + Math.sin(idle * 0.05 + i * 2) * 5} w={170} /> : null;
+            })}
+          </g>
+          <RoundRim cx={WIN.x} cy={WIN.y} r={WIN.r} />
+          {line > 0 ? <Leader from={[687, 478]} to={[lerp(687, 1272, line), lerp(478, 640, line)]} /> : null}
+        </g>
+      ) : null}
+      {Array.from({ length: 12 }, (_, i) => {
+        const c = cells[i % 3];
+        const u = clamp((t - give - i * 0.09) / 0.9);
+        if (u <= 0) return null;
+        const restX = 1360 + (i % 4) * 27;
+        const restY = 852 - Math.floor(i / 4) * 25;
+        const fly = clamp(u / 0.65);
+        const fall = clamp((u - 0.65) / 0.35);
+        const x = fall > 0 ? lerp(1400, restX, fall) : lerp(c[0], 1400, fly);
+        const y = fall > 0 ? lerp(345, restY, fall) : lerp(c[1], 345, fly) - 70 * Math.sin(Math.PI * fly);
+        return <Bead key={i} x={x} y={y} r={12} />;
+      })}
+    </g>
+  );
+};
+
+const s02: React.FC = () => {
+  const { t, idle, at, fps } = useT();
+  const tFrom = at("came from") / fps;
+  const tCattle = at("cattle") / fps;
+  const tThen = at("Then") / fps;
+  const tFda = at("FDA") / fps;
+  const tMade = at("made by") / fps;
+  const light = track(t, [
+    [0, 1500, 500],
+    [2.2, 650, 800],
+    [tFrom + 0.3, 650, 800],
+    [tFrom + 1.7, 1083, 720],
+  ]);
+  const r = t < tFrom + 0.3 ? lerp(1500, 640, ramp(t, 0, 2.2)) : lerp(640, 520, ramp(t, tFrom + 0.3, tFrom + 1.7));
+  const turn = ramp(t, tThen - 0.1, tThen + 0.9);
+  const lab1 = span(t, tCattle, tThen - 0.4);
+  const lab2 = span(t, tThen + 0.6);
+  return (
+    <Stage>
+      <Art>
+        <Plate src="bench_1920s.jpg" {...BASE} />
+        <Lamp x={light.x} y={light.y} r={r} op={1} />
+        {Array.from({ length: 16 }, (_, i) => {
+          const u = clamp((t - tFrom - 0.1 - i * 0.15) / 1.0);
+          if (u <= 0) return null;
+          const restX = 1056 + (i % 4) * 18;
+          const restY = 818 - Math.floor(i / 4) * 17;
+          const fly = clamp(u / 0.7);
+          const fall = clamp((u - 0.7) / 0.3);
+          const x = fall > 0 ? lerp(1083, restX, fall) : lerp(560 + (i % 5) * 45, 1083, fly);
+          const y = fall > 0 ? lerp(606, restY, fall) : lerp(815, 606, fly) - 130 * Math.sin(Math.PI * fly);
+          return <Bead key={i} x={x} y={y} r={8.5} />;
+        })}
+        <Plate src="tank.jpg" {...CLOSE} op={turn} />
+        <VialScene t={t} idle={idle} op={turn} come={tFda} give={tMade - 0.3} />
+      </Art>
+      <Label x={1450} y={390} text="From cattle and pigs" op={lab1} />
+      <Label x={990} y={130} text="Human insulin, 1982" op={lab2} fixed="year of approval, spoken" />
+    </Stage>
+  );
+};
+
+// ===================================================================== s03: the long human gene and the short insulin DNA
+// the same proportions as the small gene in the hook
+const GENE: [number, number, boolean][] = [
+  [110, 444, false],
+  [444, 839, true],
+  [839, 1112, false],
+  [1112, 1507, true],
+  [1507, 1810, false],
+];
+const EXONS = GENE.filter((g) => !g[2]);
+const INTRONS = GENE.filter((g) => g[2]);
+assert(EXONS.length === 3 && INTRONS.length === 2, "the gene has 3 orange pieces and 2 gray");
+const SHORT0 = 505;
+const SHORT = EXONS.map((e, i) => SHORT0 + EXONS.slice(0, i).reduce((s, q) => s + q[1] - q[0], 0));
+assert(SHORT[2] + EXONS[2][1] - EXONS[2][0] === 1920 - SHORT0, "the short insulin DNA is the three pieces end to end");
+const GY = 330;
+const IntronLeaders: React.FC<{ op: number }> = ({ op }) => (
+  <>
+    <Leader from={[850, 232]} to={[(INTRONS[0][0] + INTRONS[0][1]) / 2, 306]} op={op} />
+    <Leader from={[1100, 232]} to={[(INTRONS[1][0] + INTRONS[1][1]) / 2, 306]} op={op} />
+  </>
+);
+
+const Gene: React.FC<{ upto: number; mark: number }> = ({ upto, mark }) => (
+  <g>
+    {GENE.map(([a, b, grey]) => (
+      <Duplex key={a} x0={a} x1={Math.min(b, upto)} y={GY} kind={grey ? "intron" : "insulin"} h={46} />
+    ))}
+    {mark > 0
+      ? INTRONS.map(([a, b]) => <rect key={a} x={a - 4} y={GY - 36} width={b - a + 8} height={72} rx={18} fill="none" stroke={C.ivory} strokeWidth={5} pathLength={100} strokeDasharray={`${mark * 100} 100`} />)
+      : null}
+  </g>
+);
+
+const CodeTile: React.FC<{ x: number; y: number; ch: string }> = ({ x, y, ch }) => (
+  <g>
+    <rect x={x - 34} y={y - 34} width={68} height={68} rx={12} fill={C.ivory} stroke={C.ink} strokeWidth={3} />
+    <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={46} fontWeight={700} fill={C.ink}>
+      {ch}
+    </text>
+  </g>
+);
+
+const RY = 480;
+const s03: React.FC = () => {
+  const { t, idle, at, fps } = useT();
+  const tAll = at("nearly all") / fps;
+  const tCode = at("same genetic") / fps;
+  const tBut = at("But most") / fps;
+  const tIntrons = at("introns") / fps;
+  const tStretch = at("stretches") / fps;
+  const tCut = at("cut out") / fps;
+  const tBac = at("Bacteria") / fps;
+  const tSo = at("So scientists") / fps;
+  const tDna = at("insulin DNA") / fps;
+  const pan = ramp(t, 0, 1.2);
+  const plate = { s: lerp(CLOSE.s, WALL.s, pan), tx: lerp(CLOSE.tx, WALL.tx, pan), ty: lerp(CLOSE.ty, WALL.ty, pan) };
+  const upto = lerp(100, 1820, ramp(t, 0.6, 2.6));
+  const old = 1 - clamp(t / 0.33);
+
+  // the same three letters give the same bead, in a human gene and in a bacterium
+  const code = span(t, tAll - 0.1, tBut - 0.45);
+  const tiles = span(t, tCode - 0.25, tBut - 0.45);
+  const bead = ramp(t, tCode + 0.3, tCode + 1.15);
+
+  // human cells cut the gray stretches out of the RNA copy
+  const copyTo = lerp(100, 1820, ramp(t, tStretch, tStretch + 1.2));
+  const cutAt = [tCut, tCut + 0.55];
+  const join = ramp(t, tCut + 1.1, tCut + 1.8);
+  const leave = ramp(t, tBac - 0.9, tBac - 0.1);
+  const cutterPos = track(t, [
+    [tCut - 0.7, 641, 820],
+    [tCut - 0.05, 641, 525],
+    [tCut + 0.2, 641, 525],
+    [tCut + 0.5, 1310, 525],
+    [tCut + 0.9, 1310, 525],
+    [tCut + 1.6, 1900, 800],
+  ]);
+
+  // a bacterium gets the copy and cannot cut it
+  const bac = ramp(t, tBac - 0.6, tBac + 0.3);
+  const bacOut = 1 - clamp((t - tSo + 0.2) / 0.35);
+  const starts = [tSo + 0.25, tSo + 1.2, tSo + 2.15];
+
+  const loop = (a: number, b: number) => `M${a} ${RY}C${a + 70} ${RY + 20} ${a - 10} ${RY + 130} ${(a + b) / 2} ${RY + 130}C${b + 10} ${RY + 130} ${b - 70} ${RY + 20} ${b} ${RY}`;
+  const uncutY = lerp(0, 60, ramp(t, tBac + 0.1, tBac + 0.9));
+
+  return (
+    <Stage>
+      <Art>
+        <Plate src="tank.jpg" {...plate} />
+        {old > 0 ? (
+          <g opacity={old}>
+            <VialScene t={14} idle={idle} op={1} come={9.5} give={11} />
+          </g>
+        ) : null}
+        <Gene upto={upto} mark={ramp(t, tIntrons, tIntrons + 0.9)} />
+
+        {code > 0.01 ? (
+          <g opacity={code}>
+            <Cut src="cell.png" cx={1390} cy={lerp(1250, 835, ramp(t, tAll - 0.1, tAll + 1.0))} w={560} />
+            <Duplex x0={lerp(1950, 1110, ramp(t, tAll + 0.2, tAll + 1.3))} x1={lerp(2510, 1670, ramp(t, tAll + 0.2, tAll + 1.3))} y={600} kind="ring" h={46} />
+          </g>
+        ) : null}
+        {tiles > 0.01 ? (
+          <g opacity={tiles}>
+            {["G", "C", "A"].map((ch, i) => (
+              <React.Fragment key={ch}>
+                <CodeTile x={170 + i * 84} y={420} ch={ch} />
+                <CodeTile x={1170 + i * 84} y={672} ch={ch} />
+              </React.Fragment>
+            ))}
+            {bead > 0 ? (
+              <>
+                <Bead x={lerp(338, 480, bead)} y={420} r={32 * bead} />
+                <Bead x={lerp(1338, 1480, bead)} y={672} r={32 * bead} />
+              </>
+            ) : null}
+          </g>
+        ) : null}
+
+        {/* the human cell's copy */}
+        {t > tStretch && leave < 1 ? (
+          <g transform={`translate(${1700 * leave} 0)`}>
+            <clipPath id="ge1-copy">
+              <rect x={0} y={0} width={copyTo} height={1080} />
+            </clipPath>
+            <g clipPath="url(#ge1-copy)">
+              {EXONS.map(([a, b], i) => {
+                const x = lerp(a, SHORT[i], join);
+                return <RnaLine key={a} d={`M${x} ${RY}H${x + b - a}`} w={11} />;
+              })}
+              {INTRONS.map(([a, b], i) => {
+                const d = ramp(t, cutAt[i], cutAt[i] + 0.6);
+                return d < 1 ? (
+                  <g key={a} transform={`translate(0 ${260 * d})`} opacity={1 - d}>
+                    <RnaLine d={loop(a, b)} w={11} />
+                  </g>
+                ) : null;
+              })}
+            </g>
+            {t > tCut - 0.7 ? <Cutter x={cutterPos.x} y={cutterPos.y} rx={54} ry={38} fill="#4FA3A8" edge="#1F5459" op={1 - clamp((t - tCut - 1.4) / 0.33)} /> : null}
+          </g>
+        ) : null}
+
+        {/* the bacterium's copy stays whole */}
+        {t > tBac - 0.6 && bacOut > 0 ? (
+          <g opacity={bacOut}>
+            <Cut src="cell.png" cx={lerp(-400, 860, bac)} cy={880} w={620} />
+            <g transform={`translate(${lerp(-1800, 0, bac)} ${uncutY})`}>
+              {EXONS.map(([a, b]) => (
+                <RnaLine key={a} d={`M${a} ${RY}H${b}`} w={11} />
+              ))}
+              {INTRONS.map(([a, b]) => (
+                <RnaLine key={a} d={loop(a, b)} w={11} />
+              ))}
+            </g>
+            <Cutter x={1520} y={lerp(1180, 850, ramp(t, tBac + 0.4, tBac + 1.2))} rx={64} ry={46} blocked />
+          </g>
+        ) : null}
+
+        {/* the short insulin DNA, built piece by piece; the long gene stays whole */}
+        {EXONS.map(([a, b], i) => {
+          const p = ramp(t, starts[i], starts[i] + 0.6);
+          if (p <= 0) return null;
+          const x = lerp(a, SHORT[i], p);
+          return <Duplex key={a} x0={x} x1={x + b - a} y={lerp(GY, 640, p)} kind="insulin" h={46} />;
+        })}
+        <IntronLeaders op={span(t, tIntrons)} />
+      </Art>
+      {old > 0 ? <Label x={990} y={130} text="Human insulin, 1982" op={old} fixed="year of approval, spoken" /> : null}
+      <Label x={975} y={198} text="Introns" op={span(t, tIntrons)} />
+      <Label x={960} y={700} text="Insulin DNA" op={span(t, tDna)} />
+    </Stage>
+  );
+};
+
+// ===================================================================== s04: ring and chromosome, then the cut in a drop
+const Shade: React.FC<{ x: number; y: number; r: number; op?: number }> = ({ x, y, r, op = 1 }) => (
+  <g opacity={op}>
+    <radialGradient id="ge1-shade" gradientUnits="userSpaceOnUse" cx={x} cy={y} r={r}>
+      <stop offset="0" stopColor="#0c1f14" stopOpacity={0.34} />
+      <stop offset="0.6" stopColor="#0c1f14" stopOpacity={0.22} />
+      <stop offset="1" stopColor="#0c1f14" stopOpacity={0} />
+    </radialGradient>
+    <rect width={1920} height={1080} fill="url(#ge1-shade)" />
+  </g>
+);
+const PLAINSEG = [{ a: -0.5, b: 0.5, kind: "ring" as const }];
+
+const s04: React.FC = () => {
+  const { t, at, fps } = useT();
+  const tUse = at("they use a") / fps;
+  const tPlasmid = at("plasmid") / fps;
+  const tCopies = at("copies separately") / fps;
+  const tChrom = at("main chromosome") / fps;
+  const tRestr = at("A restriction") / fps;
+  const tCuts = at("cuts the ring") / fps;
+  const tAndIns = at("the insulin DNA") / fps;
+  const tShort = at("one short sequence") / fps;
+  const tTails = at("single") / fps;
+  const tSticky = at("sticky") / fps;
+  const tLetters = at("Their letters") / fps;
+  const tCellGo = tChrom + 1.1;
+  const old = 1 - clamp(t / 0.33);
+  const cellIn = ramp(t, 0.4, 1.4);
+  const split = ramp(t, tCopies - 0.3, tCopies + 1.0);
+  const a = { x: lerp(1360, 1180, split), y: lerp(540, 650, split) };
+  const b = { x: lerp(1360, 1620, split), y: lerp(540, 390, split) };
+  const toDrop = ramp(t, tRestr - 0.6, tRestr + 0.4);
+  const fly = ramp(t, tRestr - 0.6, tRestr + 0.3);
+  const strandsIn = clamp((t - tRestr) / 0.45);
+  const sep = ramp(t, tShort + 0.3, tShort + 1.7);
+  const link = 1 - ramp(t, tShort + 0.2, tShort + 0.6);
+  const mark = (k: number) => ramp(t, tLetters + 0.6 + k * 0.35, tLetters + 0.9 + k * 0.35);
+  const s: DropState = {
+    xL: lerp(720, CUT_STATE.xL, sep),
+    xR: lerp(720, CUT_STATE.xR, sep),
+    ringY: 300,
+    insY: 690,
+    insDx: lerp(1000, 0, ramp(t, tRestr + 0.5, tRestr + 1.6)),
+    trim: ramp(t, tShort + 1.1, tShort + 2.9),
+    gap: [0, 0, 0, 0],
+    ringLink: link,
+    insLink: link,
+    joinLink: 0,
+    tails: [0, 1, 2, 3].map((k) => ramp(t, tTails - 0.1 + k * 0.4, tTails + 0.2 + k * 0.4)) as DropState["tails"],
+    marks: [0, 1, 2, 3, 0, 1, 2, 3].map(mark),
+    letters: strandsIn,
+  };
+  const away = ramp(t, tShort + 1.7, tShort + 2.6);
+  const enz = ramp(t, tCuts - 0.3, tCuts + 0.4);
+  const enz2 = ramp(t, tAndIns, tAndIns + 0.7);
+  return (
+    <Stage>
+      <Art>
+        {cellIn < 1 ? (
+          <>
+            <Plate src="tank.jpg" {...WALL} />
+            <g opacity={old > 0 ? 1 : 1 - clamp((t - 0.3) / 0.7)}>
+              <Gene upto={1820} mark={1} />
+              <IntronLeaders op={old} />
+            </g>
+          </>
+        ) : null}
+        <g opacity={cellIn}>
+          {toDrop < 1 ? (
+            <>
+              <Plate src="inside.jpg" {...BASE} />
+              <Shade x={1400} y={540} r={720} />
+              <Ring pos={circlePos(a.x, a.y, 180)} w={20} segs={PLAINSEG} reveal={ramp(t, tUse - 0.2, tUse + 1.9)} />
+            </>
+          ) : null}
+        </g>
+        {/* the insulin DNA goes on to wait off to the right */}
+        {t < 1.6 ? (
+          <g transform={`translate(${1500 * ramp(t, 0.3, 1.4)} 0)`}>
+            {EXONS.map(([p, q], i) => (
+              <Duplex key={p} x0={SHORT[i]} x1={SHORT[i] + q - p} y={640} kind="insulin" h={46} />
+            ))}
+          </g>
+        ) : null}
+        {toDrop > 0 ? <Fluid op={toDrop} /> : null}
+        {split > 0 && strandsIn < 1 ? <Ring pos={circlePos(lerp(b.x, 960, fly), lerp(b.y, 360, fly), lerp(180, 430, fly))} w={20} segs={PLAINSEG} op={1 - strandsIn} /> : null}
+        {strandsIn > 0 ? (
+          <>
+            {enz > 0 && away < 1 ? <Cutter x={960} y={lerp(320, 360, enz)} rx={330} ry={190} op={enz * (1 - away)} /> : null}
+            {enz2 > 0 && away < 1 ? (
+              <>
+                <Cutter x={INS1 + 240} y={lerp(775, 750, enz2)} rx={285} ry={150} op={enz2 * (1 - away)} />
+                <Cutter x={INS2 + 240} y={lerp(775, 750, enz2)} rx={285} ry={150} op={enz2 * (1 - away)} />
+              </>
+            ) : null}
+            <Strands s={s} op={strandsIn} />
+          </>
+        ) : null}
+        <Leader from={[a.x, a.y + 206]} to={[a.x, a.y + 184]} op={span(t, tPlasmid, tCellGo)} />
+        <Leader from={[905, 222]} to={[730, 262]} op={span(t, tChrom, tCellGo)} />
+        <Leader from={[1140, 545]} to={[925, 468]} op={span(t, tSticky)} ink />
+      </Art>
+      {old > 0 ? (
+        <>
+          <Label x={975} y={198} text="Introns" op={old} />
+          <Label x={960} y={700} text="Insulin DNA" op={old} />
+        </>
+      ) : null}
+      <Label x={a.x} y={a.y + 208} text="Plasmid" op={span(t, tPlasmid, tCellGo)} />
+      <Label x={915} y={186} align="left" text="Chromosome" op={span(t, tChrom, tCellGo)} />
+      <Label x={1600} y={920} text="Not to scale" size={38} op={span(t, tPlasmid + 1.0, tCellGo)} />
+      <Label x={960} y={88} text="Restriction enzyme" ink op={span(t, tRestr + 0.3, tShort + 2.2)} />
+      <Label x={1290} y={517} text="Sticky ends" ink op={span(t, tSticky)} />
+    </Stage>
+  );
+};
+
+// ===================================================================== s05: join, seal, take up
+const IN_CELL = { x: 1380, y: 540, r: 240 };
+
+const s05: React.FC = () => {
+  const { t, at, fps } = useT();
+  const tInto = at("into the ring") / fps;
+  const tEnz = at("an enzyme") / fps;
+  const tLig = at("DNA ligase") / fps;
+  const tFrom = at("DNA from") / fps;
+  const tRec = at("recombinant") / fps;
+  const tBact = at("A bacterium") / fps;
+  const tTakes = at("takes up") / fps;
+  const meet = tInto - 0.3;
+  const out = ramp(t, 0.1, 0.8);
+  const back = ramp(t, meet, meet + 0.85);
+  const down = ramp(t, 0.1, 0.9);
+  const rise = ramp(t, 0.6, meet);
+  const xL = t < meet ? lerp(CUT_STATE.xL, -140, out) : lerp(-140, INS1, back);
+  const xR = t < meet ? lerp(CUT_STATE.xR, 1580, out) : lerp(1580, INS2, back);
+  if (t >= meet + 0.85) assert(xL === INS1 && xR === INS2, "the ends must meet the insert exactly");
+  const open = ramp(t, 0.2, 0.8);
+  // nicks: top left, bottom left, top right, bottom right; the ligase goes along the top, round the end, back along the bottom
+  const close = [tLig + 0.35, tLig + 2.1, tLig + 0.95, tLig + 1.55];
+  const gap = close.map((c) => 22 * open * (1 - ramp(t, c - 0.2, c))) as DropState["gap"];
+  const fade = 1 - clamp(t / 0.4);
+  const s: DropState = {
+    ...CUT_STATE,
+    xL,
+    xR,
+    ringY: lerp(300, 440, down),
+    insY: lerp(690, 440, rise),
+    gap,
+    joinLink: ramp(t, meet + 0.8, meet + 1.15),
+    tails: [fade, fade, fade, fade],
+    marks: Array(8).fill(fade),
+    letters: 1 - clamp((t - tFrom + 0.2) / 0.4),
+  };
+  const lig = track(t, [
+    [tEnz, -120, 60],
+    [tLig - 0.1, 298, 352],
+    [tLig + 0.4, 298, 352],
+    [tLig + 0.85, 1238, 352],
+    [tLig + 1.0, 1238, 352],
+    [tLig + 1.18, 1800, 390],
+    [tLig + 1.32, 1800, 620],
+    [tLig + 1.45, 1622, 648],
+    [tLig + 1.6, 1622, 648],
+    [tLig + 2.0, 682, 648],
+    [tLig + 2.2, 682, 648],
+    [tLig + 2.95, 682, 1200],
+  ]);
+  const toRing = clamp((t - tFrom) / 0.6);
+  const curl = ramp(t, tFrom + 0.55, tFrom + 2.25);
+  const pull = ramp(t, tBact - 0.35, tBact + 0.4);
+  const enter = ramp(t, tTakes - 0.25, tTakes + 0.55);
+  const dive = ramp(t, tTakes + 0.65, tTakes + 1.3);
+  let c = { x: 960, y: 500, r: 300 };
+  if (pull > 0) c = { x: lerp(960, 1650, pull), y: lerp(500, 560, pull), r: lerp(300, 80, pull) };
+  if (enter > 0) c = { x: lerp(1650, 1040, enter), y: 560, r: 80 };
+  if (dive > 0) c = { x: lerp(1040, IN_CELL.x, dive), y: lerp(560, IN_CELL.y, dive), r: lerp(80, IN_CELL.r, dive) };
+  const ringPos = morphPos(circlePos(c.x, c.y, c.r), levelPos(500), 1 - curl);
+  const w = curl < 1 ? lerp(22, 28, curl) : Math.max(11, c.r * 0.075 + 0.5);
+  const lab = span(t, tLig, tLig + 2.3);
+  const above = lig.y < 500;
+  return (
+    <Stage>
+      <Art>
+        {dive < 1 ? (
+          <>
+            {pull < 1 ? <Fluid /> : null}
+            <rect width={1920} height={1080} fill={C.paper} opacity={pull} />
+            {pull > 0 ? <Cut src="cell.png" cx={780} cy={560} w={920 * lerp(1, 1.5, dive)} op={pull * (1 - dive)} /> : null}
+          </>
+        ) : null}
+        {dive > 0 ? (
+          <g opacity={dive}>
+            <Plate src="inside.jpg" {...BASE} />
+            <Shade x={IN_CELL.x} y={IN_CELL.y} r={720} />
+          </g>
+        ) : null}
+        {toRing < 1 ? (
+          <>
+            <Strands s={s} op={1 - toRing} />
+            {t > tEnz && t < tLig + 2.95 ? (
+              <g>
+                <circle cx={lig.x} cy={lig.y} r={58} fill={C.ligase} stroke={C.ligaseEdge} strokeWidth={5} />
+                <path d={`M${lig.x - 34} ${lig.y - 16}C${lig.x - 24} ${lig.y - 38} ${lig.x} ${lig.y - 42} ${lig.x + 14} ${lig.y - 38}`} fill="none" stroke="#FFFFFF" strokeWidth={7} strokeLinecap="round" opacity={0.8} />
+              </g>
+            ) : null}
+          </>
+        ) : null}
+        <Ring pos={ringPos} w={w} segs={ringSegs("ring")} op={toRing} />
+      </Art>
+      <Label x={clamp(lig.x, 240, 1680)} y={above ? lig.y - 132 : lig.y + 70} text="DNA ligase" ink op={lab} />
+      <Label x={960} y={470} text="Recombinant DNA" ink op={span(t, tRec, tBact - 0.65)} />
+    </Stage>
+  );
+};
+
+// ===================================================================== s06 to s10: the ring in the cell
+const CLOSEUP = { s: 2.0, tx: -1920, ty: -540 };
+const Inside: React.FC<{ m?: number }> = ({ m = 1 }) => (
+  <>
+    <Plate src="inside.jpg" s={lerp(BASE.s, CLOSEUP.s, m)} tx={lerp(BASE.tx, CLOSEUP.tx, m)} ty={lerp(BASE.ty, CLOSEUP.ty, m)} />
+    <Shade x={lerp(IN_CELL.x, 960, m)} y={lerp(IN_CELL.y, 540, m)} r={lerp(720, 1500, m)} />
+  </>
+);
+const LEVEL = levelPos(Y);
+/** 64 px across with its dark edge: two 12 px backbones and the base pairs between. */
+const RW = 58;
+/** the labels of the close view end 46 px above the strand. */
+const LY = Y - 134;
+const LEAD = LY + 62;
+
+/** the start signal as a separate piece, so that it can be lifted out. */
+const Piece: React.FC<{ kind: "human" | "promoter"; dy?: number; op?: number }> = ({ kind, dy = 0, op = 1 }) => (
+  <g transform={`translate(0 ${dy})`} opacity={op}>
+    <Ring pos={LEVEL} w={RW} segs={[{ a: UA, b: UP, kind }]} />
+  </g>
+);
+
+const Question: React.FC<{ op: number }> = ({ op }) => (
+  <>
+    <Label x={1110} y={545} text="?" size={140} op={op} />
+    <Label x={960} y={925} text="Will it make insulin?" op={op} />
+  </>
+);
+
+const Waiting: React.FC<{ idle: number }> = ({ idle }) => <Ribosome x={WAIT[0]} y={WAIT[1] + Math.sin(idle * 0.07) * 4} k={BIG} />;
+
+const Outline: React.FC<{ p: number; op?: number }> = ({ p, op = 1 }) =>
+  p <= 0 || op <= 0 ? null : <rect x={294} y={Y - 46} width={318} height={92} rx={28} fill="none" stroke={C.ivory} strokeWidth={5} pathLength={100} strokeDasharray={`${p * 100} 100`} opacity={op} />;
+
+const Bracket: React.FC<{ p: number; op?: number }> = ({ p, op = 1 }) => {
+  if (p <= 0 || op <= 0) return null;
+  const x1 = 618 + 986 * p;
+  return <path d={`M618 ${Y + 50}V${Y + 76}H${x1}V${Y + 50}`} fill="none" stroke={C.ivory} strokeWidth={6} strokeLinejoin="round" opacity={op} />;
+};
+
+const StartLabels: React.FC<{ human: number; insulin: number }> = ({ human, insulin }) => (
+  <>
+    <Label x={470} y={LY} text="Human start signal" op={human} />
+    <Label x={1110} y={LY} text="Insulin DNA" op={insulin} />
+  </>
+);
+const StartLeaders: React.FC<{ human: number; insulin: number }> = ({ human, insulin }) => (
+  <>
+    <Leader from={[460, LEAD]} to={[460, Y - 18]} op={human} />
+    <Leader from={[1110, LEAD]} to={[1110, Y - 18]} op={insulin} />
+  </>
+);
+
+const s06: React.FC = () => {
+  const { t, idle, at, fps } = useT();
+  const tThis = at("This ring") / fps;
+  const tHuman = at("human start signal") / fps;
+  const tInstr = at("The insulin instruction") / fps;
+  const m = ramp(t, 0.2, 2.3);
+  const pos = morphPos(circlePos(IN_CELL.x, IN_CELL.y, IN_CELL.r), LEVEL, m);
+  const w = lerp(Math.max(11, IN_CELL.r * 0.075 + 0.5), RW, m);
+  const rose = ramp(t, 0.6, 2.2);
+  const rib = ramp(t, tThis, tThis + 2.6);
+  const insulin = span(t, Math.max(2.3, at("insulin DNA") / fps));
+  const human = span(t, tHuman);
+  return (
+    <Stage>
+      <Art>
+        <Inside m={m} />
+        <Ring pos={pos} w={w} segs={ringSegs("ring")} />
+        <Ring pos={pos} w={w} segs={[{ a: UA, b: UP, kind: "human" }]} op={rose} />
+        <Outline p={ramp(t, tHuman + 0.5, tHuman + 1.7)} />
+        <Bracket p={ramp(t, tInstr + 0.15, tInstr + 2.35)} />
+        {rib < 1 ? <Ribosome x={lerp(2100, WAIT[0], rib)} y={lerp(930, WAIT[1] + Math.sin(idle * 0.07) * 4, rib)} k={BIG} /> : <Waiting idle={idle} />}
+        <StartLeaders human={human} insulin={insulin} />
+      </Art>
+      <StartLabels human={human} insulin={insulin} />
+      <Question op={span(t, at("Will this") / fps)} />
+    </Stage>
+  );
+};
+
+const s07_hold: React.FC = () => {
+  const { idle } = useT();
+  return (
+    <Stage>
+      <Art>
+        <Inside />
+        <Ring pos={LEVEL} w={RW} segs={ringSegs("human")} />
+        <Outline p={1} />
+        <Bracket p={1} />
+        <Waiting idle={idle} />
+        <StartLeaders human={1} insulin={1} />
+      </Art>
+      <StartLabels human={1} insulin={1} />
+      <Question op={1} />
+      <CountdownRing color={C.ivory} />
+    </Stage>
+  );
+};
+
+const READER_END: [number, number] = [250, 810];
+/** where the reader touches the strand from below. */
+const TOUCH = Y + 160;
+const s08: React.FC = () => {
+  const { t, idle, at, fps } = useT();
+  const tReads = at("reads it") / fps;
+  const tReading = at("Reading starts") / fps;
+  const tProm = at("promoter") / fps;
+  const tRec = at("recognize") / fps;
+  const gone = 1 - clamp(t / 0.33);
+  const r = track(t, [
+    [0.3, -300, 840],
+    [tReads - 1.6, 270, 750],
+    [tReads, 455, TOUCH],
+    [tReads + 0.45, 455, TOUCH],
+    [tReading + 0.25, 340, 790],
+    [tProm + 0.3, 640, 760],
+    [tRec - 0.2, 470, TOUCH],
+    [tRec + 0.25, 470, TOUCH],
+    [tRec + 1.4, READER_END[0], READER_END[1]],
+  ]);
+  const human = 1 - clamp((t - tReading + 0.15) / 0.33);
+  const prom = span(t, tProm);
+  return (
+    <Stage>
+      <Art>
+        <Inside />
+        <Ring pos={LEVEL} w={RW} segs={ringSegs("human")} />
+        <Outline p={1} op={gone} />
+        <Bracket p={1} op={gone} />
+        <Waiting idle={idle} />
+        <Reader x={r.x} y={r.y} k={BIG} />
+        <StartLeaders human={human} insulin={1} />
+        <Leader from={[460, LEAD]} to={[460, Y - 18]} op={prom} />
+      </Art>
+      <StartLabels human={human} insulin={1} />
+      <Label x={470} y={LY} text="Promoter" op={prom} />
+      <Question op={gone} />
+    </Stage>
+  );
+};
+
+const s09: React.FC = () => {
+  const { t, idle, at, fps } = useT();
+  const tSci = at("scientists") / fps;
+  const tBacP = at("bacterial promoter") / fps;
+  const lift = ramp(t, tSci - 0.05, tSci + 1.0);
+  const slide = ramp(t, tBacP, tBacP + 1.1);
+  const old = 1 - clamp(t / 0.33);
+  const lab = span(t, tBacP + 1.0);
+  const leave = ramp(t, 0, 1.2);
+  return (
+    <Stage>
+      <Art>
+        <Inside />
+        <Ring pos={LEVEL} w={RW} segs={ringSegs("gap")} />
+        {lift < 1 ? <Piece kind="human" dy={-600 * lift} op={1 - clamp((lift - 0.6) / 0.4)} /> : null}
+        {slide > 0 ? <Piece kind="promoter" dy={-600 * (1 - slide)} op={clamp(slide * 3)} /> : null}
+        <Waiting idle={idle} />
+        {leave < 1 ? <Reader x={lerp(READER_END[0], -300, leave)} y={lerp(READER_END[1], 880, leave)} k={BIG} /> : null}
+        <Leader from={[460, LEAD]} to={[460, Y - 18]} op={Math.max(old, lab)} />
+        <Leader from={[1110, LEAD]} to={[1110, Y - 18]} />
+      </Art>
+      <Label x={470} y={LY} text="Promoter" op={old} />
+      <Label x={470} y={LY} text="Bacterial promoter" op={lab} />
+      <Label x={1110} y={LY} text="Insulin DNA" />
+    </Stage>
+  );
+};
+
+const s09b: React.FC = () => {
+  const { t, idle } = useT();
+  const old = 1 - clamp(t / 0.33);
+  return (
+    <Stage>
+      <Art>
+        <Inside />
+        <Ring pos={LEVEL} w={RW} segs={ringSegs("promoter")} />
+        <Reading tau={t} idle={idle} />
+        <StartLeaders human={old} insulin={old} />
+      </Art>
+      <Label x={470} y={LY} text="Bacterial promoter" op={old} />
+      <Label x={1110} y={LY} text="Insulin DNA" op={old} />
+    </Stage>
+  );
+};
+
+const s10: React.FC = () => {
+  const { t, idle, at, fps } = useT();
+  const tEach = at("Each time") / fps;
+  const tDiv = at("divides") / fps;
+  const tau = 2.5 + t;
+  const st = readState(tau);
+  const out = ramp(t, tEach - 1.3, tEach - 0.3);
+  const gone = tEach - 1.7;
+  const rna = span(t, at("RNA") / fps, gone);
+  const rib = span(t, at("Ribosomes") / fps, gone);
+  const aa = span(t, at("amino acids") / fps, gone);
+  const dt = t - tDiv + 14.44;
+  const r3 = st.ribs[2] ?? st.ribs[0];
+  const free = st.at(Math.max(0, st.len - 60));
+  const bead = r3 ? bigChainAt(r3.x, r3.y, Math.max(0, r3.n - 3)) : [0, 0];
+  return (
+    <Stage>
+      <Art>
+        {out < 1 ? (
+          <>
+            <Inside />
+            <Ring pos={LEVEL} w={RW} segs={ringSegs("promoter")} />
+            <Reading tau={tau} idle={idle} />
+            <Leader from={[320, 790]} to={free} op={rna} />
+            {r3 ? <Leader from={[r3.x, 560]} to={[r3.x, r3.y - 80]} op={rib} /> : null}
+            {r3 ? <Leader from={[r3.x - 118, 908]} to={[bead[0] - 8, bead[1]]} op={aa} /> : null}
+          </>
+        ) : null}
+        {out > 0 ? (
+          <g opacity={out}>
+            <Broth idle={idle} />
+            <Division t={dt} idle={idle} />
+          </g>
+        ) : null}
+      </Art>
+      <Label x={180} y={796} align="left" text="RNA copy" op={rna} />
+      {r3 ? <Label x={r3.x} y={498} text="Ribosome" op={rib} /> : null}
+      {r3 ? <Label x={r3.x - 130} y={880} align="right" text="Amino acid chain" op={aa} /> : null}
+    </Stage>
+  );
+};
+
+// ===================================================================== s11: fold, cut, purify
+const NB = 30;
+const NC = 35;
+const NA = 21;
+type P = [number, number];
+const unfolded = (i: number): P => {
+  const row = Math.floor(i / 29);
+  const col = i % 29;
+  return [945 + 29 * (row === 1 ? 28 - col : col), 200 + 120 * row + Math.sin(i * 0.9) * 16];
+};
+const bChain = (i: number): P => [945 + 28 * i, 500 + 14 * Math.sin(i * 0.7)];
+const aChain = (j: number): P => [945 + 28 * j, 350 + 14 * Math.sin(j * 0.7)];
+const folded = (i: number): P => {
+  if (i < NB) return bChain(i);
+  if (i >= NB + NC) return aChain(i - NB - NC);
+  const u = (i - NB + 1) / (NC + 1);
+  const p0 = bChain(NB - 1);
+  const p3 = aChain(0);
+  const p1: P = [1845, 100];
+  const p2: P = [920, 50];
+  const v = 1 - u;
+  return [0, 1].map((k) => v * v * v * p0[k] + 3 * v * v * u * p1[k] + 3 * v * u * u * p2[k] + u * u * u * p3[k]) as P;
+};
+const BONDS: [number, number][] = [
+  [6, 6],
+  [19, 18],
+];
+
+interface Steps {
+  fold: number;
+  cut: number;
+  drop: number;
+}
+const Insulin: React.FC<{ t: number; k: Steps }> = ({ t, k }) => {
+  const fold = ramp(t, k.fold, k.fold + 0.7);
+  const split = Math.max(k.cut, k.fold + 0.75);
+  const cut = ramp(t, split, split + 1.0);
+  const total = NB + NC + NA;
+  const beads = Array.from({ length: total }, (_, i) => {
+    const u = ramp(t, 0.5 + i * 0.045, 1.0 + i * 0.045);
+    const a = unfolded(i);
+    const b = folded(i);
+    const middle = i >= NB && i < NB + NC;
+    const x = lerp(WINDOW.x, lerp(a[0], b[0], fold), u) + (middle ? 130 * cut : 0);
+    const y = lerp(WINDOW.y, lerp(a[1], b[1], fold), u) - (middle ? 240 * cut : 0);
+    return { x, y, show: u > 0, middle };
+  });
+  const bCount = beads.filter((_, i) => i < NB).length;
+  const aCount = beads.filter((_, i) => i >= NB + NC).length;
+  assert(bCount === 30 && aCount === 21, "insulin is a chain of 30 and a chain of 21");
+  const midOp = 1 - clamp((t - split - 0.6) / 0.45);
+  const line = (from: number, to: number) =>
+    beads
+      .slice(from, to)
+      .filter((q) => q.show)
+      .map((q, i) => `${i ? "L" : "M"}${q.x.toFixed(1)} ${q.y.toFixed(1)}`)
+      .join("");
+  const whole = t < split;
+  const draw = (from: number, to: number, key: string, op: number) => (
+    <g key={key} opacity={op}>
+      <path d={line(from, to)} fill="none" stroke={C.beadEdge} strokeWidth={5} />
+      {beads.slice(from, to).map((q, i) => (q.show ? <Bead key={i} x={q.x} y={q.y} r={15} /> : null))}
+    </g>
+  );
+  return (
+    <g>
+      {whole
+        ? draw(0, total, "all", 1)
+        : [draw(0, NB, "b", 1), midOp > 0 ? draw(NB, NB + NC, "c", midOp) : null, draw(NB + NC, total, "a", 1)]}
+      {BONDS.map(([a, b]) => {
+        const p = ramp(t, split - 0.35, split);
+        if (p <= 0) return null;
+        const top = beads[NB + NC + a];
+        const bot = beads[b];
+        return (
+          <g key={a}>
+            <line x1={top.x} y1={top.y + 16} x2={bot.x} y2={lerp(top.y + 16, bot.y - 16, p)} stroke={C.ink} strokeWidth={13} />
+            <line x1={top.x} y1={top.y + 16} x2={bot.x} y2={lerp(top.y + 16, bot.y - 16, p)} stroke="#F2C14E" strokeWidth={7} />
+          </g>
+        );
+      })}
+    </g>
+  );
+};
+
+/** the tank, the finished insulin, and the drop that goes into the vial. */
+const Purified: React.FC<{ t: number; k: Steps }> = ({ t, k }) => {
+  const drop = track(t, [
+    [k.drop, 1700, 505],
+    [k.drop + 0.5, VIAL_X, 660],
+    [k.drop + 0.9, VIAL_X, 815],
+  ]);
+  const rise = ramp(t, k.drop + 0.8, k.drop + 1.15);
+  return (
+    <g>
+      <Insulin t={t} k={k} />
+      {rise > 0 ? <rect x={1617} y={800 - 26 * rise} width={122} height={26 * rise + 2} rx={3} fill="#F4F8FA" opacity={0.62} /> : null}
+      {t > k.drop && t < k.drop + 0.95 ? <path d={`M${drop.x} ${drop.y - 34}C${drop.x + 6} ${drop.y - 14} ${drop.x + 20} ${drop.y - 4} ${drop.x + 20} ${drop.y + 8}A20 20 0 0 1 ${drop.x - 20} ${drop.y + 8}C${drop.x - 20} ${drop.y - 4} ${drop.x - 6} ${drop.y - 14} ${drop.x} ${drop.y - 34}Z`} fill="#EAF6FB" stroke="#5C8799" strokeWidth={4} /> : null}
+    </g>
+  );
+};
+
+const DONE: Steps = { fold: 1, cut: 2, drop: 3 };
+const s11: React.FC = () => {
+  const { t, idle, at, fps } = useT();
+  const k: Steps = { fold: at("fold") / fps, cut: at("cut it") / fps, drop: at("purify") / fps - 0.1 };
+  const z = 1 - ramp(t, 0.05, 1.4);
+  const lab = span(t, at("insulin") / fps);
+  return (
+    <Stage>
+      <Art>
+        <TankPortal z={z} idle={idle}>
+          <Division t={18 + t} idle={idle} />
+        </TankPortal>
+        <Purified t={t} k={k} />
+        <Leader from={[1253, 578]} to={[1253, 528]} op={lab} />
+      </Art>
+      <Label x={1253} y={586} text="Insulin" op={lab} />
+    </Stage>
+  );
+};
+
+// ===================================================================== s12: the answer, in one picture
+const RING12 = { x: 1340, y: 430, r: 240 };
+
+/** s11's picture closes like an iris into a round window of its own, with the vial in it. */
+const VialWindow: React.FC<{ p: number }> = ({ p }) => {
+  const { mediaSrc } = useScene();
+  const cx = lerp(960, 1718, p);
+  const cy = lerp(540, 872, p);
+  const r = lerp(1200, 165, p);
+  // the vial's middle in tank.jpg, and where it goes
+  const s = lerp(BASE.s, 0.88, p);
+  const px = lerp(BASE.tx + 1637 * BASE.s, cx, p);
+  const py = lerp(BASE.ty + 805 * BASE.s, cy, p);
+  return (
+    <g>
+      <clipPath id="ge1-vial">
+        <circle cx={cx} cy={cy} r={r} />
+      </clipPath>
+      <g clipPath="url(#ge1-vial)">
+        <rect width={1920} height={1080} fill="#586A78" />
+        <SvgImg href={mediaSrc("tank.jpg")!} x={px - 1637 * s} y={py - 805 * s} width={1920 * s} height={1080 * s} />
+        <rect x={px - 57 * s} y={py - 44 * s} width={115 * s} height={26 * s} rx={3} fill="#F4F8FA" opacity={0.62} />
+      </g>
+      <RoundRim cx={cx} cy={cy} r={r} op={clamp(p * 4)} />
+    </g>
+  );
+};
+
+/** a reader running along the ring's stretch, its RNA behind it, ribosomes and chains on the RNA. */
+const Running: React.FC<{ t: number; land: number; go: number; end: number; uEnd: number; ribs: number[]; hang: number }> = ({ t, land, go, end, uEnd, ribs, hang }) => {
+  if (t < land) return null;
+  const pos = circlePos(RING12.x, RING12.y, RING12.r);
+  const u0 = -0.125;
+  const u = lerp(u0, uEnd, clamp((t - go) / (end - go)));
+  const p = pos(u);
+  const onto = ramp(t, land, land + 0.7);
+  const rx = lerp(1000, p[0], onto);
+  const ry = lerp(960, p[1], onto);
+  const len = (u - u0) * 2 * Math.PI * RING12.r;
+  const at = (d: number): [number, number] => [rx - 0.9 * d, ry + 34 + (hang - ry - 34) * (1 - Math.exp(-d / 55)) + 5 * Math.sin((len - d) / 30)];
+  let d = "";
+  if (len > 4)
+    for (let k = 0; k <= 60; k++) {
+      const [x, y] = at((len * k) / 60);
+      d += `${k ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
+    }
+  // the one that started first is nearest the reader and has the longest chain
+  const riding: { t0: number; e: number; n: number }[] = [];
+  let ahead = Infinity;
+  ribs.forEach((t0, i) => {
+    const e = Math.min(45 * (t - t0), len - 50 - 110 * i, ahead - 40);
+    ahead = e;
+    if (t >= t0 && e >= 0) riding.push({ t0, e, n: Math.floor(e / 30) });
+  });
+  riding.forEach((r, i) => assert(i === 0 || r.n < riding[i - 1].n, "the chain must be longest nearest the reader"));
+  return (
+    <g>
+      {d ? <RnaLine d={d} w={7} /> : null}
+      {riding.map(({ t0, e, n }, i) => {
+        const [x, y] = at(len - e);
+        return (
+          <g key={i} opacity={clamp((t - t0) / 0.33)}>
+            <Chain x={x} y={y} n={n} k={0.56} />
+            <Ribosome x={x} y={y} k={0.55} />
+          </g>
+        );
+      })}
+      <Reader x={rx} y={ry} k={0.55} />
+    </g>
+  );
+};
+
+const s12: React.FC = () => {
+  const { t, at, fps } = useT();
+  const tAnd = at("and a bacterial") / fps;
+  const iris = ramp(t, 0, 0.9);
+  const plas = span(t, at("plasmid") / fps);
+  const prom = span(t, at("tells") / fps);
+  const pos = circlePos(RING12.x, RING12.y, RING12.r);
+  return (
+    <Stage>
+      <Art>
+        <Plate src="inside.jpg" {...BASE} />
+        <Shade x={RING12.x} y={RING12.y} r={760} />
+        <Ring pos={pos} w={24} segs={ringSegs("promoter")} />
+        <Running t={t} land={0.3} go={1.0} end={9.0} uEnd={UB} ribs={[1.9, 3.6, 5.6]} hang={800} />
+        <Running t={t} land={tAnd} go={tAnd + 0.7} end={tAnd + 2.5} uEnd={0.05} ribs={[]} hang={745} />
+        <VialWindow p={iris} />
+        {/* the finished insulin leaves with the closing picture */}
+        {iris < 1 ? (
+          <g opacity={1 - clamp(t / 0.45)}>
+            <Insulin t={20} k={DONE} />
+          </g>
+        ) : null}
+        <Leader from={[1253, 578]} to={[1253, 528]} op={1 - clamp(t / 0.33)} />
+        <Leader from={[1340, 160]} to={[1340, 182]} op={plas} />
+        <Leader from={[1098, 550]} to={[1154, 583]} op={prom} />
+      </Art>
+      <Label x={1253} y={586} text="Insulin" op={1 - clamp(t / 0.33)} />
+      <Label x={1340} y={98} text="Plasmid" op={plas} />
+      <Label x={1090} y={520} align="right" text="Promoter" op={prom} />
+    </Stage>
+  );
+};
+
+const s13_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07_hold,
+  s08,
+  s09,
+  s09b,
+  s10,
+  s11,
+  s12,
+  s13_end_card,
+};
