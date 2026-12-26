@@ -136,7 +136,7 @@ class S01Question(SpokenScene):
         self.play(FadeIn(q, scale=0.5), FadeIn(what), run_time=0.6)
         self.at("keeps its own time")
         self.play(Indicate(net, color=YELLOW, scale_factor=1.08), run_time=0.9)
-        self.at("branched cells")
+        self.at("branch")
         self.play(*[Indicate(m, color=YELLOW, scale_factor=1.35) for m in net[1:]], run_time=0.9)
         newlbl = T("interstitial cells of Cajal (ICC)", 28, YELLOW).move_to([-3.2, -1.3, 0])
         self.at("interstitial cells")
@@ -188,22 +188,19 @@ class S02Slowwave(SpokenScene):
         self.play(FadeIn(axA), FadeIn(chipA), Create(trA, rate_func=linear), run_time=2.0)
         self.play(FadeIn(isoA), FadeIn(isoB), run_time=0.5)
 
-        # --- paired recording: passive spread, shrinking ---------------------------------------
+        # --- separate recordings: passive spread, shrinking ---------------------------------------
         trB_small = trace(X0, X1, yB, 0.6, N, color=BLUE)
-        self.at("In paired recordings")
+        self.at("In separate recordings")
         self.play(FadeOut(isoA), FadeOut(isoB), run_time=0.4)
         self.at("larger in")
         self.play(Indicate(trA, color=YELLOW, scale_factor=1.0), run_time=0.8)
         arrs = VGroup(*[arr([wave_x(X0, X1, N, k, 0.3) + 0.2, yA - 0.2, 0], [wave_x(X0, X1, N, k, 0.3) + 0.2, yB + 0.95, 0], YELLOW, 4, 0.2)
                         for k in (0, 1, 2, 3)])
         shr = T("passive spread,\nshrinking", 24, GREY).move_to([-4.6, -0.45, 0])
-        self.at("They reached the muscle")
+        self.at("The results suggest")
         self.play(LaggedStart(*[GrowArrow(a) for a in arrs], lag_ratio=0.15), Transform(trB_flat, trB_small), run_time=1.6)
-        self.at("shrinking as they spread")
+        self.at("shrinking as they go")
         self.play(FadeIn(shr), run_time=0.5)
-        nore = T("smooth muscle cannot regenerate them", 26, RED).move_to([1.7, yB - 0.65, 0])
-        self.at("cannot regenerate")
-        self.play(FadeIn(nore), run_time=0.5)
         self.finish()
 
 
