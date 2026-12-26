@@ -9,7 +9,7 @@
  */
 import FilmTranscript from './FilmTranscript.astro';
 interface Props {
-  film: { src: string; captions: string; poster: string; title: string; durationSec: number; id?: string; predatesCorrection?: string; takeaways?: string[] };
+  film: { src: string; captions: string; poster: string; title: string; durationSec: number; id?: string; predatesCorrection?: string; note?: string; takeaways?: string[] };
   /** Leave out the transcript fold (the play-in-order page swaps films in this player and links
    *  each film's own page for its transcript). */
   transcript?: boolean;
@@ -39,6 +39,7 @@ const len = `${Math.floor(film.durationSec / 60)}:${String(Math.round(film.durat
   <div class="lf-takeaways" aria-label="Key points from the film">
     <p class="lf-takeaways-h">From the film</p>
     <ul>{film.takeaways.map((t) => <li>{t}</li>)}</ul>
+    {film.note && <p class="lf-note"><strong>A closer look.</strong> {film.note}</p>}
   </div>
 )}
 
@@ -52,5 +53,6 @@ const len = `${Math.floor(film.durationSec / 60)}:${String(Math.round(film.durat
   .lf-takeaways-h { margin: 0 0 var(--ddp-space-1); font-family: var(--ddp-font-mono); font-size: var(--ddp-text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ddp-color-primary); }
   .lf-takeaways ul { margin: 0; padding-left: 1.2rem; list-style: disc; line-height: 1.55; }
   .lf-takeaways li + li { margin-top: 0.25rem; }
+  .lf-note { margin: var(--ddp-space-2) 0 0; font-size: var(--ddp-text-sm); line-height: 1.5; color: var(--ddp-color-muted, inherit); }
   .lf-len { white-space: nowrap; font-family: var(--ddp-font-mono); font-size: var(--ddp-text-sm); color: var(--ddp-color-muted); }
 </style>

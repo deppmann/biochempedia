@@ -246,6 +246,9 @@ const explainer = z.object({
   /** The film's take-home points (2026-11-10), shown as bullets under the film and always visible,
    *  so the lesson text need not re-tell what the film shows. Short, one idea each, 3 to 5. */
   takeaways: z.array(z.string().min(1)).max(6).optional(),
+  /** An optional short caveat shown as one small line, "A closer look", under the take-homes
+   *  (2026-12-26). Nothing shows when it is absent. Up to three plain sentences. */
+  note: z.string().min(1).optional(),
 });
 
 export const lessonSchema = z.object({
