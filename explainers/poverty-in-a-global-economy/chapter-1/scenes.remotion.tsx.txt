@@ -1,0 +1,1839 @@
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// ---------------------------------------------------------------------------
+// Constants & Palette (one color, one meaning for the whole film)
+// ---------------------------------------------------------------------------
+const W = 1920;
+const H = 1080;
+
+const INK = "#231C16";
+const INK_SOFT = "#3F342A";
+const CREAM = "#F4E8D1";
+const CREAM_TAG = "rgba(246, 236, 217, 0.96)";
+const CREAM_EDGE = "rgba(92, 74, 56, 0.48)";
+const SERIF = "Georgia, 'Times New Roman', serif";
+
+// Film-wide semantic colors:
+// - First line ($3, absolute/extreme poverty) = deep slate-teal
+// - Marta's family ($6) = olive green (matches Marta's shirt in every painting)
+// - Second line (almost $9, relative/higher line) = warm terracotta/rust
+const LINE1_COLOR = "#2C6975";
+const MARTA_COLOR = "#4E6E3B";
+const LINE2_COLOR = "#B85A2A";
+const HALO_GOLD = "#E29B32";
+
+// Dollar ruler exact mathematical thirds across x=[112..1808] (span 1696 px)
+// Taller flat cream strip holds baseline + ticks + >=35px numbers + "Marta" above "$6",
+// keeping all text boxes strictly inside y <= 1026 (5% safe margin).
+const RULER_TOP = 904;
+const RULER_HEIGHT = 176;
+const RULER_BASELINE_Y = 964;
+const RULER_X0 = 112;
+const RULER_X9 = 1808;
+const RULER_SPAN = RULER_X9 - RULER_X0; // 1696
+const RULER_X3 = RULER_X0 + RULER_SPAN / 3; // 677.33 ($3)
+const RULER_X6 = RULER_X0 + (RULER_SPAN * 2) / 3; // 1242.67 ($6)
+
+// Twenty Brazilian townspeople (natural aspect ratios from PNG dimensions)
+interface PersonSpec {
+  id: string;
+  file: string;
+  w: number;
+  h: number;
+  footX: number;
+  footY: number;
+  scale: number; // height multiplier so everyone feels proportionate on the plaza
+}
+
+const RAW_CUTOUTS: Array<{ id: string; w: number; h: number }> = [
+  { id: "q01", w: 97, h: 182 },
+  { id: "q02", w: 69, h: 184 },
+  { id: "q03", w: 63, h: 177 },
+  { id: "q04", w: 61, h: 182 },
+  { id: "q05", w: 68, h: 184 },
+  { id: "q06", w: 69, h: 186 },
+  { id: "q07", w: 58, h: 177 },
+  { id: "q08", w: 66, h: 183 },
+  { id: "q09", w: 62, h: 182 },
+  { id: "q10", w: 66, h: 186 },
+  { id: "q11", w: 65, h: 183 },
+  { id: "q12", w: 74, h: 181 },
+  { id: "q13", w: 59, h: 180 },
+  { id: "q14", w: 68, h: 187 },
+  { id: "q15", w: 64, h: 181 },
+  { id: "q16", w: 64, h: 186 },
+  { id: "q17", w: 66, h: 182 },
+  { id: "q18", w: 61, h: 183 },
+  { id: "q19", w: 66, h: 186 },
+  { id: "q20", w: 60, h: 181 },
+];
+
+// Two clean, non-overlapping rows in square.jpg above the taller bottom ruler:
+// Back row (q01..q10): feet at y=612, target height 186px (heads ~426px)
+// Front row (q11..q20): feet at y=850, target height 210px (heads ~640px -> 28px clear gap below back row shoes!)
+// Spans x=[270..1650] so all 20 people stay cleanly framed and above y=904 during every slow camera move.
+const SQUARE_PEOPLE: PersonSpec[] = RAW_CUTOUTS.map((c, idx) => {
+  const isBack = idx < 10;
+  const col = isBack ? idx : idx - 10;
+  const xStart = isBack ? 280 : 270;
+  const xEnd = isBack ? 1640 : 1650;
+  const footX = xStart + ((xEnd - xStart) * col) / 9;
+  const targetH = isBack ? 186 : 210;
+  const footY = isBack ? 612 : 850;
+  return {
+    id: c.id,
+    file: `${c.id}.png`,
+    w: c.w,
+    h: c.h,
+    footX,
+    footY,
+    scale: targetH / c.h,
+  };
+});
+
+// ---------------------------------------------------------------------------
+// Camera & Plate Helpers
+// ---------------------------------------------------------------------------
+/**
+ * Clamped camera transform ensuring painted plates (1920x1080) stay >= 1.07x
+ * and never expose rough paper edges.
+ */
+function cameraStyle(
+  scaleRaw: number,
+  fx: number,
+  fy: number
+): React.CSSProperties {
+  const scale = Math.max(1.07, scaleRaw);
+  const rawTx = W / 2 - fx * scale;
+  const rawTy = H / 2 - fy * scale;
+  const tx = Math.min(0, Math.max(W - W * scale, rawTx));
+  const ty = Math.min(0, Math.max(H - H * scale, rawTy));
+  return {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: W,
+    height: H,
+    transformOrigin: "0 0",
+    transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`,
+    willChange: "transform",
+  };
+}
+
+function lerpCam(
+  t: number,
+  from: [number, number, number],
+  to: [number, number, number]
+): React.CSSProperties {
+  const e = easeInOutCubic(t);
+  return cameraStyle(
+    lerp(from[0], to[0], e),
+    lerp(from[1], to[1], e),
+    lerp(from[2], to[2], e)
+  );
+}
+
+const Plate: React.FC<{
+  src: string;
+  opacity?: number;
+  style?: React.CSSProperties;
+}> = ({ src, opacity = 1, style }) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <Img
+      src={src}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: W,
+        height: H,
+        objectFit: "cover",
+        display: "block",
+        opacity,
+        ...style,
+      }}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Cream Paper Tag Label (always outside camera transform, >= 40px)
+// ---------------------------------------------------------------------------
+interface PaperTagProps {
+  text: string;
+  node?: React.ReactNode;
+  x?: number; // left edge (unless centerX is set)
+  centerX?: number; // horizontally center on this X
+  y: number;
+  opacity: number;
+  fontSize?: number;
+  textAlign?: "left" | "center";
+  accentColor?: string;
+  fixedNumber?: string;
+  stemTo?: { x: number; y: number };
+  stemFrom?: { x: number; y: number };
+  maxWidth?: number;
+}
+
+const PaperTag: React.FC<PaperTagProps> = ({
+  text,
+  node,
+  x = 0,
+  centerX,
+  y,
+  opacity,
+  fontSize = 44,
+  textAlign = "left",
+  accentColor,
+  fixedNumber,
+  stemTo,
+  stemFrom,
+  maxWidth,
+}) => {
+  if (opacity <= 0.005) return null;
+  const posStyle: React.CSSProperties =
+    centerX !== undefined
+      ? {
+          left: centerX,
+          transform: "translateX(-50%)",
+        }
+      : {
+          left: x,
+        };
+
+  return (
+    <>
+      {stemTo && stemFrom ? (
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity: Math.min(1, opacity),
+          }}
+        >
+          <line
+            x1={stemFrom.x}
+            y1={stemFrom.y}
+            x2={stemTo.x}
+            y2={stemTo.y}
+            stroke={CREAM}
+            strokeWidth={6}
+            strokeLinecap="round"
+            opacity={0.78}
+          />
+          <line
+            x1={stemFrom.x}
+            y1={stemFrom.y}
+            x2={stemTo.x}
+            y2={stemTo.y}
+            stroke={accentColor ?? INK_SOFT}
+            strokeWidth={3}
+            strokeLinecap="round"
+          />
+          <circle cx={stemTo.x} cy={stemTo.y} r={8.5} fill={CREAM} />
+          <circle
+            cx={stemTo.x}
+            cy={stemTo.y}
+            r={5.5}
+            fill={accentColor ?? INK}
+          />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        {...(fixedNumber ? { "data-fixed-number": fixedNumber } : {})}
+        style={{
+          position: "absolute",
+          top: y,
+          ...posStyle,
+          maxWidth,
+          padding: "11px 24px",
+          backgroundColor: CREAM_TAG,
+          border: `2px solid ${accentColor ?? CREAM_EDGE}`,
+          borderRadius: 12,
+          boxShadow: "0 5px 16px rgba(24, 18, 12, 0.24)",
+          color: INK,
+          fontFamily: SERIF,
+          fontSize,
+          lineHeight: 1.18,
+          fontWeight: 600,
+          letterSpacing: "0.005em",
+          textAlign,
+          whiteSpace: text.includes("\n") || maxWidth ? "pre-line" : "nowrap",
+          opacity,
+          pointerEvents: "none",
+        }}
+      >
+        {node ?? text}
+      </div>
+    </>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// The Film's Signature Visual: THE DOLLAR RULER
+// Flat cream strip across full bottom edge, square ends, slightly transparent.
+// Thin DARK ink line with DARK ticks — NO colored bars, NO diamonds, NO teal/orange.
+// Exact thirds: $0 (left), $3 (1/3), Marta $6 (2/3), almost $9 (right end).
+// ---------------------------------------------------------------------------
+interface DollarRulerProps {
+  opacity?: number;
+  lineDrawProgress?: number; // 0..1 drawing left-to-right from RULER_X0 to RULER_X9
+  label0Opacity?: number; // "$0" left end (defaults to lineDrawProgress fade)
+  tick3Progress?: number; // 0..1 ($3 line tick + "$3" number grow in)
+  tick6Progress?: number; // 0..1 (Marta's $6 tick + "Marta" + "$6" grow in)
+  tick9Progress?: number; // 0..1 (almost-$9 tick + "almost $9" grow in)
+  tick3Lit?: number; // 0..1 emphasizes $3 tick in bold dark ink
+  tick9Lit?: number; // 0..1 emphasizes right-end (~$9) tick in bold dark ink
+  tick3Pulse?: number; // 0..1 expanding dark ink echo ring at $3 tick
+  tick9Pulse?: number; // 0..1 expanding dark ink echo ring at ~$9 tick
+  litMode?: boolean; // s09 / late s07 softly lit cream strip with thicker dark ink
+  sweepProgress?: number | null; // 0..1 gliding dark ink measuring needle ($3 -> ~$9)
+  martaPulse?: number; // 0..1 gentle dark ink ring pulse around Marta's mark
+}
+
+const DollarRuler: React.FC<DollarRulerProps> = ({
+  opacity = 1,
+  lineDrawProgress = 1,
+  label0Opacity,
+  tick3Progress = 0,
+  tick6Progress = 0,
+  tick9Progress = 0,
+  tick3Lit = 0,
+  tick9Lit = 0,
+  tick3Pulse = 0,
+  tick9Pulse = 0,
+  litMode = false,
+  sweepProgress = null,
+  martaPulse = 0,
+}) => {
+  if (opacity <= 0.005) return null;
+
+  const baseEnd = RULER_X0 + RULER_SPAN * easeInOutCubic(lineDrawProgress);
+  const stripTop = litMode ? RULER_TOP - 4 : RULER_TOP;
+  const stripH = litMode ? RULER_HEIGHT + 4 : RULER_HEIGHT;
+  const baseColor = litMode ? "#1A140F" : "rgba(35, 28, 22, 0.86)";
+  const tick3Weight = lerp(litMode ? 5.5 : 3.6, 6.8, tick3Lit);
+  const tick9Weight = lerp(litMode ? 5.5 : 3.6, 6.8, tick9Lit);
+  const lbl0Vis = label0Opacity !== undefined ? label0Opacity : easeOutCubic(Math.min(1, lineDrawProgress * 2.5));
+  const lbl3Vis = easeOutCubic(tick3Progress);
+  const lbl6Vis = easeOutCubic(tick6Progress);
+  const lbl9Vis = easeOutCubic(tick9Progress);
+
+  const sweepX =
+    sweepProgress !== null
+      ? lerp(RULER_X3, RULER_X9, easeInOutCubic(sweepProgress))
+      : null;
+
+  const numStyleBase: React.CSSProperties = {
+    position: "absolute",
+    top: 982 - stripTop,
+    fontFamily: SERIF,
+    fontSize: 38,
+    lineHeight: 1,
+    fontWeight: 700,
+    color: litMode ? "#1A140F" : INK,
+    whiteSpace: "nowrap",
+    pointerEvents: "none",
+  };
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: stripTop,
+        width: W,
+        height: stripH,
+        borderRadius: 0,
+        backgroundColor: litMode
+          ? "rgba(251, 245, 233, 0.96)"
+          : "rgba(246, 238, 222, 0.90)",
+        borderTop: litMode
+          ? "3px solid rgba(35, 28, 22, 0.62)"
+          : "2px solid rgba(58, 46, 36, 0.36)",
+        boxShadow: litMode
+          ? "0 -6px 24px rgba(24, 18, 12, 0.22)"
+          : "0 -3px 14px rgba(24, 18, 12, 0.14)",
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={W}
+        height={stripH}
+        viewBox={`0 ${stripTop} ${W} ${stripH}`}
+        style={{ display: "block", overflow: "visible" }}
+      >
+        {/* Subtle parchment highlight zones strictly behind lit dark ticks (NO color!) */}
+        {tick3Lit > 0.01 ? (
+          <rect
+            x={RULER_X3 - 26}
+            y={stripTop + 2}
+            width={52}
+            height={stripH - 4}
+            fill="rgba(255, 251, 242, 0.88)"
+            opacity={tick3Lit * 0.78}
+          />
+        ) : null}
+        {tick9Lit > 0.01 ? (
+          <rect
+            x={RULER_X9 - 26}
+            y={stripTop + 2}
+            width={52}
+            height={stripH - 4}
+            fill="rgba(255, 251, 242, 0.88)"
+            opacity={tick9Lit * 0.78}
+          />
+        ) : null}
+
+        {/* Thin dark ruler baseline */}
+        <line
+          x1={RULER_X0}
+          y1={RULER_BASELINE_Y}
+          x2={baseEnd}
+          y2={RULER_BASELINE_Y}
+          stroke={baseColor}
+          strokeWidth={litMode ? 4.2 : 2.6}
+          strokeLinecap="square"
+        />
+
+        {/* Zero anchor tick at left end */}
+        {lineDrawProgress > 0.02 ? (
+          <line
+            x1={RULER_X0}
+            y1={RULER_BASELINE_Y - 11}
+            x2={RULER_X0}
+            y2={RULER_BASELINE_Y + 11}
+            stroke={baseColor}
+            strokeWidth={litMode ? 3.6 : 2.6}
+            strokeLinecap="square"
+          />
+        ) : null}
+
+        {/* Fine minor dark reference notches (1,2,4,5,7,8 — no numbers) */}
+        {lineDrawProgress >= 0.99 ? (
+          <>
+            {[1, 2, 4, 5, 7, 8].map((step) => {
+              const mx = RULER_X0 + (RULER_SPAN * step) / 9;
+              return (
+                <line
+                  key={step}
+                  x1={mx}
+                  y1={RULER_BASELINE_Y - 6}
+                  x2={mx}
+                  y2={RULER_BASELINE_Y + 6}
+                  stroke="rgba(35, 28, 22, 0.36)"
+                  strokeWidth={2}
+                />
+              );
+            })}
+          </>
+        ) : null}
+
+        {/* Tick 1: $3 extreme poverty line (1/3) — crisp dark ink vertical tick */}
+        {tick3Progress > 0.005 ? (
+          <g opacity={lbl3Vis}>
+            {tick3Pulse > 0.01 && tick3Pulse < 0.99 ? (
+              <circle
+                cx={RULER_X3}
+                cy={RULER_BASELINE_Y}
+                r={9 + tick3Pulse * 18}
+                fill="none"
+                stroke={INK}
+                strokeWidth={2.8}
+                opacity={(1 - tick3Pulse) * 0.68}
+              />
+            ) : null}
+            <line
+              x1={RULER_X3}
+              y1={RULER_BASELINE_Y + 12}
+              x2={RULER_X3}
+              y2={lerp(
+                RULER_BASELINE_Y,
+                RULER_BASELINE_Y - (litMode || tick3Lit > 0.2 ? 14 : 11),
+                lbl3Vis
+              )}
+              stroke={litMode || tick3Lit > 0.2 ? "#1A140F" : INK}
+              strokeWidth={tick3Weight}
+              strokeLinecap="square"
+            />
+          </g>
+        ) : null}
+
+        {/* Tick 2: Marta's family $6 (2/3) — dark ink tick with dark dot (no diamond!) */}
+        {tick6Progress > 0.005 ? (
+          <g opacity={lbl6Vis}>
+            {martaPulse > 0.01 && martaPulse < 0.99 ? (
+              <circle
+                cx={RULER_X6}
+                cy={RULER_BASELINE_Y}
+                r={9 + martaPulse * 18}
+                fill="none"
+                stroke={INK}
+                strokeWidth={2.8}
+                opacity={(1 - martaPulse) * 0.72}
+              />
+            ) : null}
+            <line
+              x1={RULER_X6}
+              y1={RULER_BASELINE_Y + 12}
+              x2={RULER_X6}
+              y2={lerp(
+                RULER_BASELINE_Y,
+                RULER_BASELINE_Y - 12,
+                lbl6Vis
+              )}
+              stroke={INK}
+              strokeWidth={litMode ? 4.8 : 3.8}
+              strokeLinecap="square"
+            />
+            <circle cx={RULER_X6} cy={RULER_BASELINE_Y} r={5.5} fill={INK} />
+          </g>
+        ) : null}
+
+        {/* Tick 3: Almost $9 relative/higher line (right end) — crisp dark ink vertical tick */}
+        {tick9Progress > 0.005 ? (
+          <g opacity={lbl9Vis}>
+            {tick9Pulse > 0.01 && tick9Pulse < 0.99 ? (
+              <circle
+                cx={RULER_X9}
+                cy={RULER_BASELINE_Y}
+                r={9 + tick9Pulse * 18}
+                fill="none"
+                stroke={INK}
+                strokeWidth={2.8}
+                opacity={(1 - tick9Pulse) * 0.68}
+              />
+            ) : null}
+            <line
+              x1={RULER_X9}
+              y1={RULER_BASELINE_Y + 12}
+              x2={RULER_X9}
+              y2={lerp(
+                RULER_BASELINE_Y,
+                RULER_BASELINE_Y - (litMode || tick9Lit > 0.2 ? 14 : 11),
+                lbl9Vis
+              )}
+              stroke={litMode || tick9Lit > 0.2 ? "#1A140F" : INK}
+              strokeWidth={tick9Weight}
+              strokeLinecap="square"
+            />
+          </g>
+        ) : null}
+
+        {/* Dark ink measuring cursor sliding smoothly from $3 to almost $9 (NO color!) */}
+        {sweepX !== null && sweepProgress !== null && sweepProgress > 0.005 && sweepProgress < 0.995 ? (
+          <g>
+            <line
+              x1={sweepX}
+              y1={RULER_BASELINE_Y - 15}
+              x2={sweepX}
+              y2={RULER_BASELINE_Y + 15}
+              stroke={INK}
+              strokeWidth={3.5}
+              strokeLinecap="square"
+            />
+            <circle cx={sweepX} cy={RULER_BASELINE_Y} r={5} fill={INK} />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Ruler numbers (all >= 35px, fixed values, strictly inside safe margins x:96..1824, y<=1026) */}
+      {lbl0Vis > 0.01 ? (
+        <div
+          data-fixed-number="Dollar ruler zero anchor"
+          style={{
+            ...numStyleBase,
+            left: RULER_X0 - 12,
+            opacity: lbl0Vis,
+          }}
+        >
+          $0
+        </div>
+      ) : null}
+
+      {lbl3Vis > 0.01 ? (
+        <div
+          data-fixed-number="World Bank extreme poverty line of 3 dollars a day"
+          style={{
+            ...numStyleBase,
+            left: RULER_X3,
+            transform: "translateX(-50%)",
+            opacity: lbl3Vis,
+          }}
+        >
+          $3
+        </div>
+      ) : null}
+
+      {lbl6Vis > 0.01 ? (
+        <>
+          <div
+            style={{
+              position: "absolute",
+              top: 909 - stripTop,
+              left: RULER_X6,
+              transform: "translateX(-50%)",
+              fontFamily: SERIF,
+              fontSize: 35,
+              lineHeight: 1,
+              fontWeight: 500,
+              color: INK_SOFT,
+              whiteSpace: "nowrap",
+              opacity: lbl6Vis,
+              pointerEvents: "none",
+            }}
+          >
+            Marta
+          </div>
+          <div
+            data-fixed-number="Marta's fictional household income of 6 dollars a day"
+            style={{
+              ...numStyleBase,
+              left: RULER_X6,
+              transform: "translateX(-50%)",
+              opacity: lbl6Vis,
+            }}
+          >
+            $6
+          </div>
+        </>
+      ) : null}
+
+      {lbl9Vis > 0.01 ? (
+        <div
+          data-fixed-number="World Bank upper-middle-income line of almost 9 dollars a day"
+          style={{
+            ...numStyleBase,
+            right: W - 1820,
+            textAlign: "right",
+            opacity: lbl9Vis,
+          }}
+        >
+          almost $9
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Twenty Cutout People in the Square (shared by s05, s06_hold, s07)
+// CRITICAL: NO light, glow, white or screen overlay on ANY face/skin/body!
+// NO ground bars, boxes, ellipses, or dashed row lines!
+// Thin soft warm halo follows ONLY each lit figure's outer contour, behind the PNG.
+// ---------------------------------------------------------------------------
+interface SquareCrowdProps {
+  mediaSrc: (file: string) => string | null;
+  appearProgress: (idx: number) => number; // 0..1 fade in per person
+  haloProgress: (idx: number) => number; // 0..1 outer-outline halo behind person
+  haloBreath?: (idx: number) => number; // gentle 0.78..1.0 breathing multiplier
+}
+
+const SquareCrowd: React.FC<SquareCrowdProps> = ({
+  mediaSrc,
+  appearProgress,
+  haloProgress,
+  haloBreath,
+}) => {
+  return (
+    <>
+      {SQUARE_PEOPLE.map((p, idx) => {
+        const src = mediaSrc(p.file);
+        if (!src) return null;
+        const vis = appearProgress(idx);
+        if (vis <= 0.004) return null;
+
+        const drawW = p.w * p.scale;
+        const drawH = p.h * p.scale;
+        const left = p.footX - drawW / 2;
+        const top = p.footY - drawH;
+        const halo = haloProgress(idx);
+        const breath = haloBreath ? haloBreath(idx) : 1;
+
+        return (
+          <React.Fragment key={p.id}>
+            {/* Soft contact shadow on the stone cobblestones under shoes */}
+            <div
+              data-background="true"
+              style={{
+                position: "absolute",
+                left: p.footX - drawW * 0.42,
+                top: p.footY - 9,
+                width: drawW * 0.84,
+                height: 16,
+                borderRadius: "50%",
+                background:
+                  "radial-gradient(ellipse at center, rgba(44, 34, 24, 0.34) 0%, rgba(44, 34, 24, 0) 74%)",
+                opacity: vis,
+                pointerEvents: "none",
+              }}
+            />
+
+            {/* Thin soft warm halo STRICTLY along the figure's outer contour, behind the untouched PNG */}
+            {halo > 0.01 ? (
+              <Img
+                src={src}
+                style={{
+                  position: "absolute",
+                  left,
+                  top,
+                  width: drawW,
+                  height: drawH,
+                  objectFit: "contain",
+                  pointerEvents: "none",
+                  opacity: vis * easeOutCubic(halo) * breath,
+                  filter:
+                    "brightness(0) saturate(100%) invert(78%) sepia(65%) saturate(620%) hue-rotate(356deg) brightness(104%) drop-shadow(0 0 2.5px #F4B947) drop-shadow(0 0 5px #E59A28) drop-shadow(0 0 9px rgba(242, 181, 68, 0.72))",
+                }}
+              />
+            ) : null}
+
+            {/* Completely UNTOUCHED original painted cutout (zero tint/filter/overlay!) */}
+            <Img
+              src={src}
+              data-counted={halo >= 0.5 ? "lit" : "lit-rest"}
+              style={{
+                position: "absolute",
+                left,
+                top,
+                width: drawW,
+                height: drawH,
+                objectFit: "contain",
+                pointerEvents: "none",
+                opacity: vis,
+              }}
+            />
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Subtle painted steam curl helper (for kitchen pot in s01 — physical motion)
+// ---------------------------------------------------------------------------
+const PotSteam: React.FC<{ sec: number; opacity: number }> = ({
+  sec,
+  opacity,
+}) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        opacity,
+      }}
+    >
+      {[0, 1, 2].map((i) => {
+        const cycle = (sec * 0.42 + i * 0.33) % 1;
+        const baseX = 995 + i * 38;
+        const y0 = 665 - cycle * 115;
+        const drift = Math.sin((cycle + i * 0.4) * Math.PI * 2) * 14;
+        const alpha = Math.sin(cycle * Math.PI) * 0.42;
+        return (
+          <path
+            key={i}
+            d={`M ${baseX} ${y0 + 36} Q ${baseX + drift} ${y0 + 18} ${baseX - drift * 0.5} ${y0}`}
+            fill="none"
+            stroke="#FAF2E4"
+            strokeWidth={7 - i}
+            strokeLinecap="round"
+            opacity={alpha}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s01: Evening kitchen -> cross-fade -> shop window job notice
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, durationInFrames, sec, at, mediaSrc } = useScene();
+  const kitchenSrc = mediaSrc("kitchen.jpg");
+  const noticeSrc = mediaSrc("notice.jpg");
+
+  const crossStart = at("job she wants", { offsetSec: -0.45 });
+  const noticeAlpha = easeInOutCubic(progress(frame, crossStart, 22));
+  const kitchenAlpha = 1 - noticeAlpha;
+
+  // Kitchen slow push toward Marta and steaming dinner pot
+  const kitchenCam = lerpCam(
+    progress(frame, 0, Math.max(1, crossStart + 22)),
+    [1.07, 940, 500],
+    [1.26, 980, 520]
+  );
+
+  // Notice slow push framing job notice, Marta, and passers-by with phones
+  const phoneCue = at("no phone");
+  const noticeCam =
+    frame < phoneCue
+      ? lerpCam(
+          progress(frame, crossStart, Math.max(1, phoneCue - crossStart)),
+          [1.07, 920, 520],
+          [1.14, 960, 510]
+        )
+      : lerpCam(
+          progress(frame, phoneCue, Math.max(1, durationInFrames - phoneCue)),
+          [1.14, 960, 510],
+          [1.19, 1080, 535]
+        );
+
+  // Subtle ink bracket framing the job notice paper on the glass (clear of Marta!)
+  const bracketProg = easeOutCubic(
+    progress(frame, at("job she wants") + 10, 18)
+  );
+  const bracketOut = fadeOut(frame, at("no phone") - 6, 12);
+
+  // Labels (ONLY script.json labels for s01)
+  const martaLabelAlpha = fadeWindow(
+    frame,
+    at("Marta lives"),
+    crossStart + 2,
+    10,
+    12
+  );
+  const askLabelAlpha = fadeIn(frame, at("Is Marta poor", { offsetSec: -0.15 }), 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1D1712" }}>
+      {/* Kitchen world layer */}
+      {kitchenSrc && kitchenAlpha > 0.004 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, opacity: kitchenAlpha }}
+        >
+          <div style={kitchenCam}>
+            <Plate src={kitchenSrc} />
+            <PotSteam sec={sec} opacity={0.85} />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Notice world layer */}
+      {noticeSrc && noticeAlpha > 0.004 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, opacity: noticeAlpha }}
+        >
+          <div style={noticeCam}>
+            <Plate src={noticeSrc} />
+            {/* Thin dark-ink corner frame gently tracing the job notice sheet on window */}
+            {bracketProg > 0.01 && bracketOut > 0.01 ? (
+              <svg
+                width={W}
+                height={H}
+                viewBox={`0 0 ${W} ${H}`}
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  pointerEvents: "none",
+                  opacity: bracketOut,
+                }}
+              >
+                <rect
+                  x={519}
+                  y={272}
+                  width={160}
+                  height={222}
+                  rx={6}
+                  fill="none"
+                  stroke={LINE2_COLOR}
+                  strokeWidth={5}
+                  strokeDasharray={764}
+                  strokeDashoffset={764 * (1 - bracketProg)}
+                />
+              </svg>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Labels rendered outside camera so size never shrinks */}
+      <PaperTag
+        text="Marta, a made-up person"
+        x={110}
+        y={84}
+        opacity={martaLabelAlpha}
+        fontSize={46}
+      />
+
+      <PaperTag
+        text="Is she poor?"
+        x={1175}
+        y={135}
+        opacity={askLabelAlpha}
+        fontSize={48}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card: Shared STEMhop BrandTitle
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02: Market stall — rice, beans, child's shirt -> absolute poverty
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const marketSrc = mediaSrc("market.jpg");
+
+  const tFood = at("food");
+  const tClothes = at("clothes");
+  const tPlace = at("place to live");
+  const tAbs = at("absolute poverty");
+
+  // Camera choreographs smoothly across the market stall items (always moving immediately after title card!)
+  let cam: React.CSSProperties;
+  if (frame < tFood) {
+    cam = lerpCam(
+      progress(frame, 0, Math.max(1, tFood)),
+      [1.07, 960, 520],
+      [1.26, 1080, 620]
+    );
+  } else if (frame < tClothes) {
+    cam = lerpCam(
+      progress(frame, tFood, Math.max(1, tClothes - tFood)),
+      [1.26, 1080, 620],
+      [1.42, 1140, 690]
+    );
+  } else if (frame < tPlace) {
+    cam = lerpCam(
+      progress(frame, tClothes, Math.max(1, tPlace - tClothes)),
+      [1.42, 1140, 690],
+      [1.42, 1210, 710]
+    );
+  } else {
+    cam = lerpCam(
+      progress(frame, tPlace, Math.max(1, durationInFrames - tPlace)),
+      [1.42, 1210, 710],
+      [1.08, 1020, 540]
+    );
+  }
+
+  // Label (ONLY script.json label for s02 — no colored rings around basket items!)
+  const absLabelAlpha = fadeIn(frame, tAbs - 8, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1D1712" }}>
+      <div data-background="true" style={cam}>
+        {marketSrc ? <Plate src={marketSrc} /> : null}
+      </div>
+
+      <PaperTag
+        text="Absolute poverty: too little for basic needs"
+        centerX={960}
+        y={926}
+        opacity={absLabelAlpha}
+        fontSize={44}
+        accentColor={LINE1_COLOR}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: Market -> Doorway + DOLLAR RULER ($3 line vs Marta's $6)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const marketSrc = mediaSrc("market.jpg");
+  const doorSrc = mediaSrc("door.jpg");
+
+  const tDraw = at("draws a line");
+  const tThree = at("less than");
+  const tSix = at("Marta's family");
+  const tNotPoor = at("isn't poor");
+
+  // Cross-fade from market.jpg to door.jpg as the line is drawn
+  const doorAlpha = easeInOutCubic(progress(frame, tDraw - 10, 26));
+  const marketAlpha = 1 - doorAlpha;
+
+  const marketCam = lerpCam(
+    progress(frame, 0, Math.max(1, tDraw + 16)),
+    [1.08, 1020, 540],
+    [1.16, 980, 500]
+  );
+
+  const doorCam = lerpCam(
+    progress(frame, tDraw - 10, Math.max(1, durationInFrames - (tDraw - 10))),
+    [1.07, 830, 585],
+    [1.14, 780, 610]
+  );
+
+  // Dollar ruler animation (grows quietly from s03 and stays!)
+  const rulerAlpha = fadeIn(frame, tDraw - 6, 16);
+  const lineDraw = progress(frame, tDraw - 4, 34);
+  const tick3 = progress(frame, tThree, 20);
+  const tick3Lit = progress(frame, tThree, 16);
+  const tick3Pulse = frame >= tThree ? progress(frame, tThree, 28) : 0;
+  const tick6 = progress(frame, tSix, 22);
+  const martaPulse =
+    frame >= tNotPoor ? progress(frame, tNotPoor, 28) : 0;
+
+  // Labels (ONLY script.json labels for s03, formatted cleanly on two lines to avoid overlap!)
+  const lbl3Alpha = fadeIn(frame, tThree + 4, 12);
+  const lbl6Alpha = fadeIn(frame, tSix + 6, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1D1712" }}>
+      {marketSrc && marketAlpha > 0.004 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, opacity: marketAlpha }}
+        >
+          <div style={marketCam}>
+            <Plate src={marketSrc} />
+          </div>
+        </div>
+      ) : null}
+
+      {doorSrc && doorAlpha > 0.004 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, opacity: doorAlpha }}
+        >
+          <div style={doorCam}>
+            <Plate src={doorSrc} />
+          </div>
+        </div>
+      ) : null}
+
+      <DollarRuler
+        opacity={rulerAlpha}
+        lineDrawProgress={lineDraw}
+        tick3Progress={tick3}
+        tick3Lit={tick3Lit}
+        tick3Pulse={tick3Pulse}
+        tick6Progress={tick6}
+        martaPulse={martaPulse}
+      />
+
+      {/* Tick label 1: $3 a day (centered on x=677, clear above taller ruler strip!) */}
+      <PaperTag
+        text={"The line:\n$3 a day for each person"}
+        centerX={RULER_X3}
+        y={754}
+        opacity={lbl3Alpha}
+        fontSize={40}
+        textAlign="center"
+        fixedNumber="World Bank extreme poverty line of 3 dollars a day"
+        stemFrom={{ x: RULER_X3, y: 874 }}
+        stemTo={{ x: RULER_X3, y: 906 }}
+      />
+
+      {/* Tick label 2: Marta's family $6 a day (centered on x=1243, clear above taller ruler strip!) */}
+      <PaperTag
+        text={"Marta's family:\n$6 a day each"}
+        centerX={RULER_X6}
+        y={754}
+        opacity={lbl6Alpha}
+        fontSize={40}
+        textAlign="center"
+        fixedNumber="Marta's fictional household income of 6 dollars a day"
+        stemFrom={{ x: RULER_X6, y: 874 }}
+        stemTo={{ x: RULER_X6, y: 906 }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: Shop window — Marta vs passing people with phones (relative poverty)
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const doorSrc = mediaSrc("door.jpg");
+  const noticeSrc = mediaSrc("notice.jpg");
+
+  const tWork = at("look for work");
+  const tHarder = at("much harder");
+  const tAround = at("people around you");
+  const tMiddle = at("person in the middle");
+  const tRel = at("relative poverty");
+
+  // Seamless cross-fade from s03 doorway to notice window
+  const noticeAlpha = easeInOutCubic(progress(frame, 0, 22));
+  const doorAlpha = 1 - noticeAlpha;
+
+  let noticeCam: React.CSSProperties;
+  if (frame < tWork) {
+    noticeCam = lerpCam(
+      progress(frame, 0, Math.max(1, tWork)),
+      [1.07, 940, 520],
+      [1.14, 800, 480]
+    );
+  } else if (frame < tHarder) {
+    noticeCam = lerpCam(
+      progress(frame, tWork, Math.max(1, tHarder - tWork)),
+      [1.14, 800, 480],
+      [1.22, 690, 440]
+    );
+  } else if (frame < tAround) {
+    noticeCam = lerpCam(
+      progress(frame, tHarder, Math.max(1, tAround - tHarder)),
+      [1.22, 690, 440],
+      [1.20, 1280, 540]
+    );
+  } else {
+    noticeCam = lerpCam(
+      progress(frame, tAround, Math.max(1, durationInFrames - tAround)),
+      [1.20, 1280, 540],
+      [1.08, 1020, 595]
+    );
+  }
+
+  // Notice paper highlight during "look for work"
+  const noteHi = fadeWindow(frame, tWork - 4, tHarder + 12, 12, 14);
+  const martaPulse =
+    frame >= tMiddle ? progress(frame, tMiddle, 30) : 0;
+
+  // Label (ONLY script.json label for s04, placed on quiet upper-right sky clear of Hex!)
+  const relLabelAlpha = fadeIn(frame, tRel - 8, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1D1712" }}>
+      {doorSrc && doorAlpha > 0.004 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, opacity: doorAlpha }}
+        >
+          <div style={cameraStyle(1.14, 780, 610)}>
+            <Plate src={doorSrc} />
+          </div>
+        </div>
+      ) : null}
+
+      {noticeSrc && noticeAlpha > 0.004 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, opacity: noticeAlpha }}
+        >
+          <div style={noticeCam}>
+            <Plate src={noticeSrc} />
+            {noteHi > 0.01 ? (
+              <svg
+                width={W}
+                height={H}
+                viewBox={`0 0 ${W} ${H}`}
+                data-background="true"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  pointerEvents: "none",
+                  opacity: noteHi,
+                }}
+              >
+                <rect
+                  x={516}
+                  y={274}
+                  width={158}
+                  height={216}
+                  rx={6}
+                  fill="none"
+                  stroke={LINE2_COLOR}
+                  strokeWidth={5}
+                />
+              </svg>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Ruler persists quietly from s03 (no stale s03 labels, no colored bars) */}
+      <DollarRuler
+        opacity={1}
+        lineDrawProgress={1}
+        tick3Progress={1}
+        tick6Progress={1}
+        martaPulse={martaPulse}
+      />
+
+      <PaperTag
+        text={"Relative poverty:\ntoo little compared with\npeople around you"}
+        x={1160}
+        y={84}
+        opacity={relLabelAlpha}
+        fontSize={42}
+        accentColor={LINE2_COLOR}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05: Town square with 20 people — 1 lit by thin outer warm halo (no hint of 5!)
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, durationInFrames, sec, at, mediaSrc } = useScene();
+  const noticeSrc = mediaSrc("notice.jpg");
+  const squareSrc = mediaSrc("square.jpg");
+
+  const tBrazil = at("In Brazil");
+  const tAlmost = at("almost");
+  const tImagine = at("imagine Brazil");
+  const tFirstLine = at("by the first line");
+  const tPeopleBr = at("people in Brazil");
+  const tSecondLine = at("second line");
+  const tYearBeat = Math.max(tImagine + 45, tFirstLine - 38); // ~"In 2022," without numeric cue
+
+  // Hold notice.jpg seamlessly from s04, then cross-fade into sunny square.jpg on "In Brazil"
+  const crossStart = tBrazil - 18;
+  const squareAlpha = easeInOutCubic(progress(frame, crossStart, 34));
+  const noticeAlpha = 1 - squareAlpha;
+
+  // Slow continuous camera moves inside square.jpg + planted crowd (all 20 stay inside safe margins!)
+  // Covers the post-arrival stretch through "In 2022, by the first line" with steady visual movement.
+  let squareCam: React.CSSProperties;
+  if (frame < tImagine) {
+    squareCam = cameraStyle(1.07, 960, 540);
+  } else if (frame < tFirstLine) {
+    squareCam = lerpCam(
+      progress(frame, tImagine, Math.max(1, tFirstLine - tImagine)),
+      [1.07, 960, 540],
+      [1.125, 935, 590]
+    );
+  } else {
+    squareCam = lerpCam(
+      progress(frame, tFirstLine, Math.max(1, durationInFrames - tFirstLine)),
+      [1.125, 935, 590],
+      [1.075, 960, 545]
+    );
+  }
+
+  // Dollar ruler ticks light in dark ink (NO colored bars, NO diamonds, NO teal/orange)
+  const tick9 = progress(frame, tAlmost - 4, 24);
+  const tick9PulseEarly = frame >= tAlmost ? progress(frame, tAlmost, 28) : 0;
+  const tick3Lit = progress(frame, tYearBeat, 20);
+  const tick3Pulse = frame >= tYearBeat ? progress(frame, tYearBeat, 30) : 0;
+  const tick9Lit =
+    frame >= tSecondLine - 8
+      ? progress(frame, tSecondLine - 8, 22)
+      : progress(frame, tAlmost, 20) * 0.45;
+  const tick9Pulse =
+    frame >= tSecondLine - 8 ? progress(frame, tSecondLine - 8, 30) : tick9PulseEarly;
+  const sweepProg =
+    frame >= tSecondLine - 8 ? progress(frame, tSecondLine - 8, 42) : null;
+
+  // All 20 people fade in smoothly starting on "imagine Brazil" so ALL 20 stand when "20" is spoken
+  const appearProgress = (idx: number) => {
+    const start = tImagine - 4 + idx * 1.1;
+    return fadeIn(frame, start, 10);
+  };
+
+  // ONLY person 1 (q11, front-left, index 10) gets the warm outer halo in s05!
+  const haloProgress = (idx: number) => {
+    if (idx !== 10) return 0;
+    return progress(frame, tFirstLine + 6, 22);
+  };
+
+  // Soft breathing on the one lit person's outer halo (never touches the cutout face/body)
+  const haloBreath = () => 0.84 + 0.16 * (0.5 + 0.5 * Math.sin(sec * Math.PI * 1.1));
+
+  // Verify drawn halo count matches narration
+  const litCount = SQUARE_PEOPLE.filter((_, i) => haloProgress(i) >= 0.5).length;
+  if (frame >= tFirstLine + 30 && litCount !== 1) {
+    throw new Error(`s05 halo mismatch: expected 1 lit person, got ${litCount}`);
+  }
+
+  // Labels (ONLY script.json labels for s05 — neutral cream paper tags carry the numbers!)
+  const lbl1Alpha = fadeIn(frame, tPeopleBr - 18, 12);
+  const lbl2Alpha = fadeIn(frame, tSecondLine - 4, 12);
+
+  if (lbl1Alpha >= 0.5 && litCount !== 1) {
+    throw new Error(
+      `s05 label counter mismatch: expected 1 lit person when label visible, got ${litCount}`
+    );
+  }
+
+  // Subtle notice camera carry-over so s04 -> s05 flows smoothly
+  const noticeCam = lerpCam(
+    progress(frame, 0, Math.max(1, crossStart + 34)),
+    [1.08, 1020, 595],
+    [1.14, 1060, 560]
+  );
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1D1712" }}>
+      {/* Square world + 20 townspeople move together under one camera transform */}
+      <div data-background="true" style={squareCam}>
+        {squareSrc ? <Plate src={squareSrc} /> : null}
+        <SquareCrowd
+          mediaSrc={mediaSrc}
+          appearProgress={appearProgress}
+          haloProgress={haloProgress}
+          haloBreath={haloBreath}
+        />
+      </div>
+
+      {/* Smooth cross-fade from s04 notice.jpg into s05 square.jpg on "In Brazil" */}
+      {noticeSrc && noticeAlpha > 0.004 ? (
+        <div
+          data-background="true"
+          style={{ position: "absolute", inset: 0, opacity: noticeAlpha }}
+        >
+          <div style={noticeCam}>
+            <Plate src={noticeSrc} />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Flat cream dollar ruler persists with new 3rd tick at far right end (no text yet!) */}
+      <DollarRuler
+        opacity={1}
+        lineDrawProgress={1}
+        tick3Progress={1}
+        tick3Lit={tick3Lit}
+        tick3Pulse={tick3Pulse}
+        tick6Progress={1}
+        tick9Progress={tick9}
+        tick9Lit={tick9Lit}
+        tick9Pulse={tick9Pulse}
+        sweepProgress={sweepProg}
+      />
+
+      <PaperTag
+        text="First line: about 1 in 20"
+        node={
+          <>
+            <span>{"First line: about "}</span>
+            <span data-counter="lit" data-total="20">
+              {litCount}
+            </span>
+            <span data-fixed-number="World Bank 20-person sample denominator for Brazil 2022">
+              {" in 20"}
+            </span>
+          </>
+        }
+        x={124}
+        y={86}
+        opacity={lbl1Alpha}
+        fontSize={44}
+      />
+
+      <PaperTag
+        text="Second line: how many?"
+        x={1150}
+        y={86}
+        opacity={lbl2Alpha}
+        fontSize={44}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold: Silent 5 s hold — slow push, 1 lit halo breathing, CountdownRing
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  const { frame, durationInFrames, sec, mediaSrc } = useScene();
+  const squareSrc = mediaSrc("square.jpg");
+
+  // Seamless hold: starts from exact s05 ending camera and pushes gently inward
+  const holdCam = lerpCam(
+    progress(frame, 0, Math.max(1, durationInFrames)),
+    [1.075, 960, 545],
+    [1.105, 945, 565]
+  );
+
+  // Soft breathing on the ONE lit person's outer halo (NO hint of the other 4!)
+  const haloBreath = () => 0.82 + 0.18 * (0.5 + 0.5 * Math.sin(sec * Math.PI * 1.15));
+
+  const qAlpha = fadeIn(frame, 4, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1D1712" }}>
+      <div data-background="true" style={holdCam}>
+        {squareSrc ? <Plate src={squareSrc} /> : null}
+        <SquareCrowd
+          mediaSrc={mediaSrc}
+          appearProgress={() => 1}
+          haloProgress={(idx) => (idx === 10 ? 1 : 0)}
+          haloBreath={haloBreath}
+        />
+      </div>
+
+      <DollarRuler
+        opacity={1}
+        lineDrawProgress={1}
+        tick3Progress={1}
+        tick3Lit={0.65}
+        tick6Progress={1}
+        tick9Progress={1}
+        tick9Lit={0.65}
+      />
+
+      <PaperTag
+        text="How many?"
+        centerX={960}
+        y={86}
+        opacity={qAlpha}
+        fontSize={48}
+      />
+
+      {/* CountdownRing clearly set on calm pale blue sky beside the question */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 1472,
+          top: 82,
+          width: 82,
+          height: 82,
+          borderRadius: "50%",
+          backgroundColor: "rgba(246, 236, 217, 0.88)",
+          boxShadow: "0 4px 14px rgba(24, 18, 12, 0.18)",
+          pointerEvents: "none",
+        }}
+      />
+      <CountdownRing
+        x={1479}
+        y={89}
+        size={68}
+        strokeWidth={6}
+        color={INK_SOFT}
+        trackColor="rgba(58, 46, 36, 0.22)"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07: Reveal — halo spreads one by one from 1 person to 5 of 20 (q11..q15)
+// NO yellow band, NO yellow boxes, NO dashed lines across square, NO counters!
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, durationInFrames, sec, at, mediaSrc } = useScene();
+  const squareSrc = mediaSrc("square.jpg");
+
+  const tFive = at("five");
+  const tAllOf = at("In all of Brazil");
+  const tSameCountry = at("same country");
+  const tNobody = at("Nobody lost");
+  const tChanged = at("only thing that changed");
+  const tEnough = at("counted as enough");
+
+  // Halos arrive cleanly one at a time across q12..q15 on the beat of "about five of the twenty"
+  const haloProgress = (idx: number) => {
+    if (idx === 10) return 1;
+    if (idx >= 11 && idx <= 14) {
+      const order = idx - 11; // 0..3 -> spaced ~0.53s apart
+      return progress(frame, tFive + order * 16, 14);
+    }
+    return 0;
+  };
+
+  // Gentle phase-offset breathing on the outer halos only (cutouts stay completely untouched!)
+  const haloBreath = (idx: number) =>
+    0.84 + 0.16 * (0.5 + 0.5 * Math.sin(sec * Math.PI * 1.1 + idx * 0.55));
+
+  // Verify drawn halo count matches narration
+  const litCount = SQUARE_PEOPLE.filter((_, i) => haloProgress(i) >= 0.5).length;
+  if (frame >= tFive + 68 && litCount !== 5) {
+    throw new Error(`s07 halo mismatch: expected 5 lit people, got ${litCount}`);
+  }
+
+  // Continuous slow camera choreography covering all of s07 (no still stretches!)
+  // Starts from exact s06_hold end [1.105, 945, 565].
+  let squareCam: React.CSSProperties;
+  const tWide = tAllOf + 20;
+  if (frame < tWide) {
+    squareCam = lerpCam(
+      progress(frame, 0, Math.max(1, tWide)),
+      [1.105, 945, 565],
+      [1.13, 920, 590]
+    );
+  } else if (frame < tSameCountry) {
+    squareCam = lerpCam(
+      progress(frame, tWide, Math.max(1, tSameCountry - tWide)),
+      [1.13, 920, 590],
+      [1.072, 960, 540]
+    );
+  } else if (frame < tNobody) {
+    squareCam = lerpCam(
+      progress(frame, tSameCountry, Math.max(1, tNobody - tSameCountry)),
+      [1.072, 960, 540],
+      [1.115, 975, 575]
+    );
+  } else {
+    squareCam = lerpCam(
+      progress(frame, tNobody, Math.max(1, durationInFrames - tNobody)),
+      [1.115, 975, 575],
+      [1.07, 960, 540]
+    );
+  }
+
+  // On "same country, same year, same people", gently dim the SURROUNDING square.jpg ONLY
+  // (NEVER touch any cutout person's face, skin, hands, or clothes!)
+  const bgDim = easeInOutCubic(
+    progress(frame, tSameCountry - 4, Math.max(1, tNobody - tSameCountry + 6))
+  );
+  const bgBrightness = lerp(1.0, 0.74, bgDim);
+
+  // Ruler strip lights its $3 tick at "Nobody lost any money", then its right end (~$9)
+  // at "what we counted as enough" with a crisp dark ink measuring needle gliding across!
+  const rulerLit = frame >= tNobody + 6;
+  const tick3Lit = progress(frame, tNobody - 4, 20);
+  const tick3Pulse = frame >= tNobody - 4 ? progress(frame, tNobody - 4, 30) : 0;
+  const sweepProg =
+    frame >= tChanged - 6
+      ? progress(frame, tChanged - 6, Math.max(1, tEnough - tChanged + 20))
+      : null;
+  const tick9Lit = progress(frame, tEnough - 14, 24);
+  const tick9Pulse = frame >= tEnough - 10 ? progress(frame, tEnough - 10, 32) : 0;
+
+  // Label (ONLY script.json label for s07)
+  const lblAlpha = fadeIn(frame, tFive + 4, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1D1712" }}>
+      {/* Surroundings + untouched cutouts share one slow camera transform; brightness applies ONLY to Plate */}
+      <div data-background="true" style={squareCam}>
+        {squareSrc ? (
+          <Plate
+            src={squareSrc}
+            style={{ filter: `brightness(${bgBrightness.toFixed(3)})` }}
+          />
+        ) : null}
+
+        <SquareCrowd
+          mediaSrc={mediaSrc}
+          appearProgress={() => 1}
+          haloProgress={haloProgress}
+          haloBreath={haloBreath}
+        />
+      </div>
+
+      <DollarRuler
+        opacity={1}
+        litMode={rulerLit}
+        lineDrawProgress={1}
+        tick3Progress={1}
+        tick3Lit={tick3Lit}
+        tick3Pulse={tick3Pulse}
+        tick6Progress={1}
+        tick9Progress={1}
+        tick9Lit={tick9Lit}
+        tick9Pulse={tick9Pulse}
+        sweepProgress={sweepProg}
+      />
+
+      <PaperTag
+        text="Second line: more than 1 in 4"
+        centerX={960}
+        y={86}
+        opacity={lblAlpha}
+        fontSize={46}
+        fixedNumber="World Bank upper-middle-income poverty rate in Brazil 2022"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08: Side-by-side comparison — kitchen.jpg vs notice.jpg at exact same size
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const kitchenSrc = mediaSrc("kitchen.jpg");
+  const noticeSrc = mediaSrc("notice.jpg");
+  const doorSrc = mediaSrc("door.jpg"); // blurred painted plate ground — never flat code!
+
+  const tFirst = at("first asks");
+  const tBasic = at("basic needs");
+  const tSecond = at("second asks");
+  const tPart = at("take part");
+
+  const enter = easeOutCubic(progress(frame, 0, 20));
+  const leftLit = easeOutCubic(progress(frame, tFirst, 16));
+  const rightLit = easeOutCubic(progress(frame, tSecond, 16));
+
+  // Subtle internal scale drift for each framed panel
+  const leftInnerScale = lerp(1.06, 1.13, easeInOutCubic(progress(frame, tFirst, Math.max(1, durationInFrames - tFirst))));
+  const rightInnerScale = lerp(1.06, 1.13, easeInOutCubic(progress(frame, tSecond, Math.max(1, durationInFrames - tSecond))));
+
+  // Labels (ONLY script.json labels for s08)
+  const lblLeftAlpha = fadeIn(frame, tBasic - 14, 12);
+  const lblRightAlpha = fadeIn(frame, tPart - 14, 12);
+
+  // Exact matching sizes (840 x 590, 48px gap -> x: 96..936 and 984..1824)
+  // Raised cleanly so labels sit comfortably above the taller ruler strip (RULER_TOP = 904).
+  const panelW = 840;
+  const panelH = 590;
+  const panelTop = 128;
+  const leftX = 96;
+  const rightX = 984;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#2C231B" }}>
+      {/* Softly blurred painted ground */}
+      {doorSrc ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            overflow: "hidden",
+          }}
+        >
+          <Img
+            src={doorSrc}
+            style={{
+              width: W,
+              height: H,
+              objectFit: "cover",
+              transform: "scale(1.16)",
+              filter: "blur(22px) brightness(0.78)",
+            }}
+          />
+        </div>
+      ) : null}
+
+      {/* Left panel: kitchen.jpg (basic needs) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: leftX,
+          top: panelTop,
+          width: panelW,
+          height: panelH,
+          borderRadius: 16,
+          overflow: "hidden",
+          border: `${lerp(3, 6, leftLit)}px solid ${leftLit > 0.15 ? LINE1_COLOR : CREAM_EDGE}`,
+          boxShadow: "0 14px 36px rgba(18, 12, 8, 0.38)",
+          opacity: enter,
+          transform: `translateY(${lerp(24, 0, enter)}px)`,
+        }}
+      >
+        {kitchenSrc ? (
+          <Img
+            src={kitchenSrc}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              objectPosition: "52% 52%",
+              transform: `scale(${leftInnerScale.toFixed(4)})`,
+              display: "block",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Right panel: notice.jpg (take part) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: rightX,
+          top: panelTop,
+          width: panelW,
+          height: panelH,
+          borderRadius: 16,
+          overflow: "hidden",
+          border: `${lerp(3, 6, rightLit)}px solid ${rightLit > 0.15 ? LINE2_COLOR : CREAM_EDGE}`,
+          boxShadow: "0 14px 36px rgba(18, 12, 8, 0.38)",
+          opacity: enter,
+          transform: `translateY(${lerp(24, 0, enter)}px)`,
+        }}
+      >
+        {noticeSrc ? (
+          <Img
+            src={noticeSrc}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              objectPosition: "48% 42%",
+              transform: `scale(${rightInnerScale.toFixed(4)})`,
+              display: "block",
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Flat cream dollar ruler persists quietly along bottom edge (no colored bars) */}
+      <DollarRuler
+        opacity={1}
+        lineDrawProgress={1}
+        tick3Progress={1}
+        tick6Progress={1}
+        tick9Progress={1}
+      />
+
+      <PaperTag
+        text="Can you meet basic needs?"
+        centerX={leftX + panelW / 2}
+        y={758}
+        opacity={lblLeftAlpha}
+        fontSize={44}
+        accentColor={LINE1_COLOR}
+      />
+
+      <PaperTag
+        text="Can you take part?"
+        centerX={rightX + panelW / 2}
+        y={758}
+        opacity={lblRightAlpha}
+        fontSize={44}
+        accentColor={LINE2_COLOR}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09: Marta in blue doorway + FULL LIT DOLLAR RULER (sound-off film picture!)
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, durationInFrames, at, mediaSrc } = useScene();
+  const doorSrc = mediaSrc("door.jpg");
+
+  const tFirst = at("first line");
+  const tSecond = at("By the second");
+  const tDinner = at("dinner on her table");
+  const tHear = at("when you hear");
+  const tEnough = at("counted as enough");
+
+  // Slow calm push inward then gently settle wide to frame Marta above the lit ruler
+  let doorCam: React.CSSProperties;
+  if (frame < tHear) {
+    doorCam = lerpCam(
+      progress(frame, 0, Math.max(1, tHear)),
+      [1.07, 810, 565],
+      [1.13, 780, 595]
+    );
+  } else {
+    doorCam = lerpCam(
+      progress(frame, tHear, Math.max(1, durationInFrames - tHear)),
+      [1.13, 780, 595],
+      [1.08, 820, 570]
+    );
+  }
+
+  // Marta's $6 mark pulses softly on "dinner on her table"
+  const martaPulse =
+    frame >= tDinner ? progress(frame, tDinner, 30) : 0;
+  const tick3Pulse =
+    frame >= tFirst ? progress(frame, tFirst, 28) : 0;
+  const tick9Pulse =
+    frame >= tSecond ? progress(frame, tSecond, 28) : 0;
+
+  // Dark ink measuring needle glides smoothly across the ruler at closing sentence
+  const sweepProg =
+    frame >= tHear
+      ? progress(frame, tHear, Math.max(1, tEnough - tHear + 16))
+      : null;
+
+  // Labels (ONLY script.json labels for s09)
+  const lbl3Alpha = fadeIn(frame, tFirst, 12);
+  const lbl9Alpha = fadeIn(frame, tSecond, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1D1712" }}>
+      <div data-background="true" style={doorCam}>
+        {doorSrc ? <Plate src={doorSrc} /> : null}
+      </div>
+
+      {/* FULL LIT CREAM DOLLAR RULER — dark ink, thicker line, Marta between $3 and almost $9! */}
+      <DollarRuler
+        opacity={1}
+        litMode={true}
+        lineDrawProgress={1}
+        tick3Progress={1}
+        tick3Lit={1}
+        tick3Pulse={tick3Pulse}
+        tick6Progress={1}
+        tick9Progress={1}
+        tick9Lit={1}
+        tick9Pulse={tick9Pulse}
+        martaPulse={martaPulse}
+        sweepProgress={sweepProg}
+      />
+
+      {/* Left tick label: "By the $3 line: not poor" (from script.json) */}
+      <PaperTag
+        text="By the $3 line: not poor"
+        centerX={RULER_X3}
+        y={798}
+        opacity={lbl3Alpha}
+        fontSize={42}
+        fixedNumber="World Bank 3 dollar extreme poverty line label"
+        stemFrom={{ x: RULER_X3, y: 874 }}
+        stemTo={{ x: RULER_X3, y: 902 }}
+      />
+
+      {/* Right tick label: "By the almost $9 line: poor" (from script.json, right edge <= 1824) */}
+      <PaperTag
+        text="By the almost $9 line: poor"
+        x={1182}
+        y={798}
+        opacity={lbl9Alpha}
+        fontSize={42}
+        fixedNumber="World Bank almost 9 dollar upper-middle-income line label"
+        stemFrom={{ x: 1806, y: 874 }}
+        stemTo={{ x: RULER_X9, y: 902 }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10_end_card: Shared STEMhop BrandEnd
+// ---------------------------------------------------------------------------
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+// ---------------------------------------------------------------------------
+// Export Scene Map (every scene ID in script.json)
+// ---------------------------------------------------------------------------
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10_end_card,
+};

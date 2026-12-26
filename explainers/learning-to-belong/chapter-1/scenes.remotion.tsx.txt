@@ -1,0 +1,1312 @@
+// ===== helpers.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+
+export const W = 1920;
+export const H = 1080;
+
+export const INK = "#2B2118";
+export const INK_SOFT = "rgba(58, 44, 32, 0.72)";
+export const PAPER_BG = "rgba(251, 245, 232, 0.97)";
+export const PAPER_BORDER = "rgba(92, 71, 48, 0.28)";
+export const SOUND_INK = "#7D5236";
+export const GRAPHITE = "#48423D";
+
+export interface CamState {
+  cx: number;
+  cy: number;
+  scale: number;
+}
+
+/**
+ * Guarantees scale >= 1.06 (hiding rough paper edges) and clamps the center
+ * so the painted plate always covers the full 1920x1080 viewport.
+ */
+export function clampCam(cam: CamState): CamState {
+  const scale = Math.max(1.06, cam.scale);
+  const halfW = W / (2 * scale);
+  const halfH = H / (2 * scale);
+  const cx = clamp(cam.cx, halfW, W - halfW);
+  const cy = clamp(cam.cy, halfH, H - halfH);
+  return { cx, cy, scale };
+}
+
+export function lerpCam(a: CamState, b: CamState, t: number): CamState {
+  const e = easeInOutCubic(t);
+  return clampCam({
+    cx: lerp(a.cx, b.cx, e),
+    cy: lerp(a.cy, b.cy, e),
+    scale: lerp(a.scale, b.scale, e),
+  });
+}
+
+export interface CamKeyframe {
+  frame: number;
+  cam: CamState;
+}
+
+export function evalCam(frame: number, keys: CamKeyframe[]): CamState {
+  if (keys.length === 0) return clampCam({ cx: 960, cy: 540, scale: 1.06 });
+  if (frame <= keys[0].frame) return clampCam(keys[0].cam);
+  for (let i = 0; i < keys.length - 1; i++) {
+    const k0 = keys[i];
+    const k1 = keys[i + 1];
+    if (frame <= k1.frame) {
+      const span = Math.max(1, k1.frame - k0.frame);
+      return lerpCam(k0.cam, k1.cam, (frame - k0.frame) / span);
+    }
+  }
+  return clampCam(keys[keys.length - 1].cam);
+}
+
+/** Map a point in 1920x1080 plate coordinates to screen coordinates under cam. */
+export function toScreen(px: number, py: number, cam: CamState): { x: number; y: number } {
+  const c = clampCam(cam);
+  return {
+    x: W / 2 + (px - c.cx) * c.scale,
+    y: H / 2 + (py - c.cy) * c.scale,
+  };
+}
+
+export function camTransform(cam: CamState): string {
+  const c = clampCam(cam);
+  const tx = W / 2 - c.cx * c.scale;
+  const ty = H / 2 - c.cy * c.scale;
+  return `translate(${tx}px, ${ty}px) scale(${c.scale})`;
+}
+
+export const CameraLayer: React.FC<{
+  cam: CamState;
+  brightness?: number;
+  saturate?: number;
+  children: React.ReactNode;
+}> = ({ cam, brightness = 1, saturate = 1, children }) => (
+  <div
+    data-background="true"
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: W,
+      height: H,
+      transformOrigin: "0 0",
+      transform: camTransform(cam),
+      filter:
+        brightness !== 1 || saturate !== 1
+          ? `brightness(${brightness}) saturate(${saturate})`
+          : undefined,
+      willChange: "transform",
+    }}
+  >
+    {children}
+  </div>
+);
+
+export const Plate: React.FC<{
+  src: string;
+  opacity?: number;
+}> = ({ src, opacity = 1 }) => {
+  if (opacity <= 0.002) return null;
+  return (
+    <Img
+      data-background="true"
+      src={src}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: W,
+        height: H,
+        objectFit: "cover",
+        opacity: clamp(opacity),
+      }}
+    />
+  );
+};
+
+/**
+ * Subtle ambient room dimming only (no bright white/yellow wash over people).
+ * Preserves the exact skin tones and painted colors of every face in every scene.
+ */
+export const RoomLight: React.FC<{
+  kind: "morning" | "afternoon" | "quiet-dim";
+  strength: number;
+}> = ({ kind, strength }) => {
+  const s = clamp(strength);
+  if (s <= 0.005 || kind !== "quiet-dim") return null;
+  const bg = `radial-gradient(ellipse 100% 100% at 50% 50%, rgba(44, 38, 34, ${0.06 * s}) 0%, rgba(36, 30, 26, ${0.14 * s}) 100%)`;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        background: bg,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+/**
+ * Small cream paper tag label, drawn OUTSIDE the camera layer so text never
+ * scales below size. Always inside safe margins (x 96-1824, y 54-1026).
+ */
+export const PaperTag: React.FC<{
+  text: string;
+  x: number;
+  y: number;
+  opacity: number;
+  maxWidth?: number;
+  fontSize?: number;
+  align?: "left" | "center" | "right";
+  fixedNumberReason?: string;
+  /** Optional bare-ink style for writing directly on quiet painted paper (e.g. notepad). */
+  bare?: boolean;
+}> = ({
+  text,
+  x,
+  y,
+  opacity,
+  maxWidth = 860,
+  fontSize = 46,
+  align = "center",
+  fixedNumberReason,
+  bare = false,
+}) => {
+  const o = clamp(opacity);
+  if (o <= 0.004) return null;
+  const shiftY = (1 - easeOutCubic(o)) * 6;
+  const translateX = align === "center" ? "-50%" : align === "right" ? "-100%" : "0";
+  const extraProps = fixedNumberReason
+    ? { "data-fixed-number": fixedNumberReason }
+    : {};
+  return (
+    <div
+      data-safe-check="true"
+      {...extraProps}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        maxWidth,
+        transform: `translate(${translateX}, ${shiftY}px)`,
+        opacity: o,
+        backgroundColor: bare ? "transparent" : PAPER_BG,
+        border: bare ? "none" : `1.5px solid ${PAPER_BORDER}`,
+        borderRadius: bare ? 0 : 12,
+        padding: bare ? "0px" : "12px 26px",
+        boxShadow: bare ? "none" : "0 6px 20px rgba(48, 34, 20, 0.14)",
+        color: INK,
+        fontFamily: "Georgia, 'Times New Roman', serif",
+        fontSize,
+        fontWeight: 600,
+        lineHeight: 1.18,
+        textAlign: align,
+        letterSpacing: 0.15,
+        whiteSpace: "normal",
+        pointerEvents: "none",
+      }}
+    >
+      {text}
+    </div>
+  );
+};
+
+/**
+ * Faint warm light strictly on the empty chair (never on people).
+ * Soft warm golden tint with normal blending — no white, no soft-light, no screen.
+ */
+export const ChairWarmLight: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  opacity: number;
+}> = ({ cx, cy, rx, ry, opacity }) => {
+  const o = clamp(opacity);
+  if (o <= 0.004) return null;
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: cx - rx,
+        top: cy - ry,
+        width: rx * 2,
+        height: ry * 2,
+        background: `radial-gradient(ellipse 50% 50% at 50% 50%, rgba(255, 224, 152, ${0.22 * o}) 0%, rgba(255, 214, 132, ${0.11 * o}) 48%, rgba(255, 208, 120, 0) 100%)`,
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+/**
+ * Subtle hand-drawn curved acoustic ripples for humming (larger) or whispering (smaller).
+ * Appears strictly next to faces, never crossing eyes/mouths.
+ */
+export const SoundRipples: React.FC<{
+  x: number;
+  y: number;
+  angleDeg: number;
+  progress: number;
+  opacity: number;
+  scale?: number;
+  arcs?: number;
+}> = ({ x, y, angleDeg, progress, opacity, scale = 1, arcs = 3 }) => {
+  const o = clamp(opacity);
+  const p = clamp(progress);
+  if (o <= 0.004 || p <= 0.004) return null;
+
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, overflow: "visible", pointerEvents: "none", opacity: o }}
+    >
+      <g transform={`translate(${x} ${y}) rotate(${angleDeg}) scale(${scale})`}>
+        {Array.from({ length: arcs }, (_, i) => {
+          const start = i * 0.24;
+          const local = clamp((p - start) / 0.55);
+          if (local <= 0.01) return null;
+          const r = 18 + i * 20;
+          const arcOp = easeOutCubic(local) * (0.78 - i * 0.14);
+          return (
+            <path
+              key={i}
+              d={`M ${r * 0.55} ${-r * 0.72} Q ${r * 1.15} 0 ${r * 0.55} ${r * 0.72}`}
+              fill="none"
+              stroke={SOUND_INK}
+              strokeWidth={3.6 - i * 0.45}
+              strokeLinecap="round"
+              opacity={arcOp}
+            />
+          );
+        })}
+      </g>
+    </svg>
+  );
+};
+
+/**
+ * Very faint, natural warm steam wisps rising softly from a lunch cup.
+ */
+export const CupSteam: React.FC<{
+  x: number;
+  y: number;
+  frame: number;
+  opacity?: number;
+  seed?: number;
+  height?: number;
+}> = ({ x, y, frame, opacity = 0.42, seed = 0, height = 108 }) => {
+  const o = clamp(opacity);
+  if (o <= 0.01) return null;
+  const wisps = [0, 1, 2];
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, overflow: "visible", pointerEvents: "none", opacity: o }}
+    >
+      {wisps.map((w) => {
+        const t = ((frame * 0.011 + w * 0.33 + seed * 0.19) % 1);
+        const rise = t * height;
+        const sway1 = Math.sin(t * Math.PI * 2 + w * 1.7 + seed) * 9;
+        const sway2 = Math.sin(t * Math.PI * 2.4 + w * 2.3 + seed + 1.1) * 12;
+        const fade = Math.sin(t * Math.PI);
+        const bx = x + (w - 1) * 11;
+        const by = y - rise * 0.28;
+        const d = `M ${bx} ${by} C ${bx + sway1} ${by - 28}, ${bx - sway2} ${by - 58}, ${bx + sway1 * 0.7} ${by - 88}`;
+        return (
+          <path
+            key={w}
+            d={d}
+            fill="none"
+            stroke="#FAF4E8"
+            strokeWidth={4.5 - w * 0.5}
+            strokeLinecap="round"
+            opacity={fade * 0.55}
+            style={{ filter: "blur(2.5px)" }}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
+interface StrokeDef {
+  d: string;
+  start: number;
+  dur: number;
+  w?: number;
+}
+
+/**
+ * Progressive graphite observation strokes drawn directly onto the blank
+ * notepad page in observer.jpg (no words, no invented numbers).
+ * Center vertical divider in observer.jpg runs roughly from (978, 442) to (1025, 1070).
+ */
+const NOTEPAD_STROKES: StrokeDef[] = [
+  // Column 1 (left of vertical line) — gentle handwritten note squiggles & tallies
+  { d: "M 642 544 C 662 538, 678 548, 702 540 C 724 534, 742 544, 768 536 C 790 532, 808 539, 826 532", start: 0.0, dur: 0.08, w: 2.9 },
+  { d: "M 852 530 L 856 560 M 870 528 L 874 558 M 888 527 L 892 557", start: 0.07, dur: 0.08, w: 2.9 },
+
+  { d: "M 646 602 C 668 594, 688 604, 718 596 C 744 590, 770 600, 802 592 C 826 588, 846 594, 868 588", start: 0.16, dur: 0.08, w: 2.8 },
+  { d: "M 650 644 C 670 638, 690 647, 716 640 C 742 635, 766 643, 796 634", start: 0.24, dur: 0.07, w: 2.7 },
+  { d: "M 855 612 L 859 644 M 873 610 L 877 642 M 891 609 L 895 641 M 846 634 L 906 616", start: 0.30, dur: 0.09, w: 2.9 },
+
+  { d: "M 654 704 C 680 696, 704 706, 734 698 C 760 692, 788 700, 818 693 C 838 689, 854 694, 868 688", start: 0.42, dur: 0.08, w: 2.8 },
+  { d: "M 658 750 C 682 744, 706 752, 734 745 C 762 740, 790 747, 818 738", start: 0.50, dur: 0.08, w: 2.7 },
+
+  // Column 2 (right of vertical line, finishing right near the painted pencil tip at 1232,628)
+  { d: "M 1034 522 C 1054 516, 1076 525, 1102 517 C 1130 512, 1154 520, 1180 512 C 1194 509, 1202 513, 1210 509", start: 0.12, dur: 0.08, w: 2.8 },
+  { d: "M 1038 572 C 1062 565, 1084 574, 1112 566 C 1138 561, 1164 569, 1192 562 C 1200 560, 1205 562, 1210 559", start: 0.36, dur: 0.08, w: 2.8 },
+  { d: "M 1044 632 C 1068 625, 1094 634, 1122 626 C 1150 621, 1178 629, 1210 623 C 1218 622, 1224 624, 1228 623", start: 0.58, dur: 0.09, w: 3.0 },
+  { d: "M 1048 686 C 1074 679, 1100 688, 1132 680 C 1160 675, 1188 682, 1218 674", start: 0.68, dur: 0.09, w: 2.9 },
+  { d: "M 1238 668 L 1242 700 M 1256 666 L 1260 698 M 1274 665 L 1278 697", start: 0.77, dur: 0.08, w: 2.9 },
+  { d: "M 1054 744 C 1080 737, 1108 746, 1138 738 C 1168 732, 1198 739, 1242 728", start: 0.85, dur: 0.09, w: 2.8 },
+  { d: "M 1058 796 C 1084 790, 1110 798, 1140 790 C 1168 785, 1196 791, 1226 783", start: 0.92, dur: 0.08, w: 2.8 },
+];
+
+export const NotepadStrokes: React.FC<{
+  progress: number;
+  opacity?: number;
+}> = ({ progress, opacity = 0.72 }) => {
+  const p = clamp(progress);
+  const o = clamp(opacity);
+  if (p <= 0.002 || o <= 0.004) return null;
+
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, overflow: "visible", pointerEvents: "none", opacity: o }}
+    >
+      <g>
+        {NOTEPAD_STROKES.map((s, idx) => {
+          const sp = clamp((p - s.start) / s.dur);
+          if (sp <= 0.005) return null;
+          return (
+            <path
+              key={idx}
+              d={s.d}
+              fill="none"
+              stroke={GRAPHITE}
+              strokeWidth={s.w ?? 3}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray="1 1"
+              strokeDashoffset={1 - easeOutCubic(sp)}
+              opacity={0.78}
+            />
+          );
+        })}
+      </g>
+    </svg>
+  );
+};
+
+const MONTH_SLOTS: { x: number; tilt: number; bend: number }[] = [
+  { x: 604, tilt: -1.2, bend: 1.0 },
+  { x: 621, tilt: 0.9, bend: -0.8 },
+  { x: 638, tilt: -0.8, bend: 0.9 },
+  { x: 655, tilt: 1.1, bend: -0.9 },
+  { x: 681, tilt: -1.0, bend: 0.8 },
+  { x: 698, tilt: 0.8, bend: -1.0 },
+  { x: 715, tilt: -1.0, bend: 0.9 },
+  { x: 732, tilt: 1.0, bend: -0.7 },
+];
+
+export const TOTAL_STUDY_MONTHS = MONTH_SLOTS.length;
+
+/**
+ * Side-by-side comparison of two cropped plates at identical scale, framed as
+ * two cream-paper-edged watercolor prints with a thin gap between them over
+ * a softly blurred, slightly darkened copy of the current plate.
+ */
+export interface PlateCrop {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export const SideBySideCompare: React.FC<{
+  bgSrc: string;
+  leftSrc: string;
+  rightSrc: string;
+  crop: PlateCrop;
+  opacity: number;
+  panelSize?: number;
+  gap?: number;
+  top?: number;
+}> = ({
+  bgSrc,
+  leftSrc,
+  rightSrc,
+  crop,
+  opacity,
+  panelSize = 800,
+  gap = 34,
+  top = 178,
+}) => {
+  const o = clamp(opacity);
+  if (o <= 0.004) return null;
+
+  const scaleX = panelSize / crop.w;
+  const scaleY = panelSize / crop.h;
+  const framePad = 12;
+  const outerW = panelSize + framePad * 2;
+  const totalW = outerW * 2 + gap;
+  const startX = (W - totalW) / 2;
+
+  const subtleLift = (1 - easeOutCubic(o)) * 14;
+
+  const renderPanel = (src: string, left: number, key: string) => (
+    <div
+      key={key}
+      style={{
+        position: "absolute",
+        left,
+        top: top + subtleLift,
+        width: outerW,
+        height: outerW,
+        backgroundColor: PAPER_BG,
+        borderRadius: 16,
+        padding: framePad,
+        boxSizing: "border-box",
+        boxShadow: "0 18px 46px rgba(34, 24, 15, 0.34)",
+        border: `1.5px solid ${PAPER_BORDER}`,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          position: "relative",
+          width: panelSize,
+          height: panelSize,
+          overflow: "hidden",
+          borderRadius: 8,
+        }}
+      >
+        <Img
+          data-background="true"
+          src={src}
+          style={{
+            position: "absolute",
+            left: -crop.x * scaleX,
+            top: -crop.y * scaleY,
+            width: W * scaleX,
+            height: H * scaleY,
+            maxWidth: "none",
+          }}
+        />
+      </div>
+    </div>
+  );
+
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity: o,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Softly blurred, slightly dimmed painted ground (never a flat box/room) */}
+      <Img
+        data-background="true"
+        src={bgSrc}
+        style={{
+          position: "absolute",
+          left: -40,
+          top: -22,
+          width: W + 80,
+          height: H + 44,
+          objectFit: "cover",
+          filter: "blur(18px) brightness(0.76)",
+        }}
+      />
+      {renderPanel(leftSrc, startX, "left")}
+      {renderPanel(rightSrc, startX + outerW + gap, "right")}
+    </div>
+  );
+};
+
+/**
+ * Eight non-overlapping graphite month tally marks drawn onto the blank lower-left
+ * notepad page in observer.jpg during Karin Martin's study narration.
+ * Shows nothing until the count has arrived, then reveals all 8 marks and "8 months"
+ * together (never "0 months" or a counting-up number).
+ */
+export const NotepadMonthTallies: React.FC<{
+  visible: boolean;
+  opacity: number;
+}> = ({ visible, opacity }) => {
+  const o = clamp(opacity);
+  if (!visible || o <= 0.004) return null;
+
+  const yTop = 776;
+  const yBot = 818;
+  const yMid = (yTop + yBot) / 2;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity: o,
+        pointerEvents: "none",
+      }}
+    >
+      <svg
+        width={W}
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        style={{ position: "absolute", inset: 0, overflow: "visible", pointerEvents: "none" }}
+      >
+        {MONTH_SLOTS.map((slot, i) => {
+          const d = `M ${slot.x - slot.tilt} ${yTop} Q ${slot.x + slot.bend} ${yMid} ${slot.x + slot.tilt} ${yBot}`;
+          return (
+            <path
+              key={i}
+              data-counted="months"
+              d={d}
+              fill="none"
+              stroke={GRAPHITE}
+              strokeWidth={4.4}
+              strokeLinecap="round"
+              opacity={1}
+            />
+          );
+        })}
+      </svg>
+
+      <div
+        data-safe-check="true"
+        data-counter="months"
+        data-total={String(TOTAL_STUDY_MONTHS)}
+        style={{
+          position: "absolute",
+          left: 756,
+          top: yTop - 7,
+          display: "flex",
+          alignItems: "baseline",
+          whiteSpace: "nowrap",
+          color: GRAPHITE,
+          fontFamily: "Georgia, 'Times New Roman', serif",
+          fontSize: 46,
+          fontWeight: 600,
+          fontVariantNumeric: "lining-nums tabular-nums",
+          lineHeight: 1.15,
+          textAlign: "left",
+          opacity: 1,
+        }}
+      >
+        <span>{TOTAL_STUDY_MONTHS}</span>
+        <span style={{ marginLeft: "0.24em" }}>months</span>
+      </div>
+    </div>
+  );
+};
+
+// ===== scenes.tsx =====
+import React from "react";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeWindow,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  CameraLayer,
+  ChairWarmLight,
+  CupSteam,
+  NotepadMonthTallies,
+  NotepadStrokes,
+  PaperTag,
+  Plate,
+  RoomLight,
+  SideBySideCompare,
+  SoundRipples,
+  evalCam,
+} from "./helpers";
+
+/**
+ * Shared media lookup helper with explicit error if a required plate is missing.
+ */
+function usePlate(filename: string): string {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc(filename);
+  if (!src) throw new Error(`Missing plate in media/: ${filename}`);
+  return src;
+}
+
+// Identical crop box on both lunch_look.jpg and later_look.jpg for the s09 comparison:
+// Day one: curly boy (x~935), braids girl (x~1165), Tessa standing in olive jacket (x~1545), end chair.
+// Now:     braids girl (x~935), Tessa seated in olive jacket (x~1165), new boy standing (x~1520), end chair.
+const COMPARE_CROP = { x: 820, y: 130, w: 940, h: 940 };
+
+// ---------------------------------------------------------------------------
+// s01: Tessa's first day — lunch_before.jpg -> soft cross-fade to lunch_look.jpg
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const lunchBefore = usePlate("lunch_before.jpg");
+  const lunchLook = usePlate("lunch_look.jpg");
+
+  const fFirstDay = at("first day", { offsetSec: -0.25 });
+  const fChair = at("empty chair");
+  const fLook = at("Two people look");
+  const fAtHer = at("then at her");
+  const fNobody = at("Nobody says");
+
+  // Cross-fade from lunch_before (two classmates talking) to lunch_look (both turned toward chair/Tessa)
+  const crossLook = easeInOutCubic(progress(frame, fLook - 6, 26));
+
+  const cam = evalCam(frame, [
+    { frame: 0, cam: { cx: 1090, cy: 548, scale: 1.07 } },
+    { frame: fChair + 12, cam: { cx: 1265, cy: 560, scale: 1.15 } },
+    { frame: fLook + 14, cam: { cx: 1225, cy: 505, scale: 1.28 } },
+    { frame: durationInFrames - 1, cam: { cx: 1190, cy: 482, scale: 1.38 } },
+  ]);
+
+  const firstDayOp = fadeWindow(frame, fFirstDay, fLook - 6, 14, 14);
+  const nobodyOp = fadeWindow(frame, fNobody - 4, durationInFrames, 10, 10);
+
+  // Faint warm light strictly on the empty end chair seat/lower backrest (clear of Tessa's hand at y~720)
+  const chairLightOp = fadeWindow(frame, fChair - 4, fAtHer + 22, 16, 20);
+
+  // Very slight ambient room dimming on "Nobody says a word" (never washes or bleaches people)
+  const quietDim = easeInOutCubic(progress(frame, fNobody, 28));
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer cam={cam} brightness={1 - 0.025 * quietDim}>
+        {crossLook < 0.998 ? <Plate src={lunchBefore} opacity={1} /> : null}
+        <Plate src={lunchLook} opacity={crossLook} />
+        <RoomLight kind="quiet-dim" strength={quietDim * 0.65} />
+
+        {/* Subtle warm light strictly on the empty end chair */}
+        <ChairWarmLight cx={1440} cy={935} rx={190} ry={150} opacity={chairLightOp} />
+
+        {/* Soft steam from the cup on the braids girl's tray */}
+        <CupSteam x={998} y={692} frame={frame} opacity={0.28} seed={4} height={74} />
+      </CameraLayer>
+
+      <PaperTag
+        text="Tessa's first day"
+        x={335}
+        y={86}
+        opacity={firstDayOp}
+        align="center"
+      />
+      <PaperTag
+        text="Nobody says a word"
+        x={385}
+        y={86}
+        opacity={nobodyOp}
+        align="center"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card: BrandTitle (shared engine card)
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02: Sam drops into the end chair; Tessa sits farther along, watching
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const lunchLook = usePlate("lunch_look.jpg");
+  const lunchSam = usePlate("lunch_sam.jpg");
+
+  const fMinute = at("A minute later");
+  const fSam = at("boy named Sam");
+  const fDrops = at("drops into");
+  const fRule = at("Tessa has just learned");
+  const fHow = at("How does that happen");
+
+  // Opens on a full picture right after the title card; smooth cross-fade into lunch_sam
+  // begins in the first second so the viewer immediately sees Sam take the chair.
+  const crossSam = easeInOutCubic(progress(frame, 10, 48));
+
+  const cam = evalCam(frame, [
+    { frame: 0, cam: { cx: 1030, cy: 548, scale: 1.07 } },
+    { frame: fMinute + 15, cam: { cx: 1135, cy: 542, scale: 1.13 } },
+    { frame: fDrops + 35, cam: { cx: 1275, cy: 535, scale: 1.22 } },
+    { frame: fRule + 15, cam: { cx: 745, cy: 525, scale: 1.18 } },
+    { frame: durationInFrames - 1, cam: { cx: 645, cy: 520, scale: 1.26 } },
+  ]);
+
+  // Subtle ambient dimming toward the outer room as Tessa realizes the unspoken rule
+  const ruleDim = easeInOutCubic(progress(frame, fRule, 34));
+
+  const samLabelOp = fadeWindow(frame, fSam - 2, fHow - 18, 12, 14);
+  const qOp = fadeWindow(frame, fHow - 14, durationInFrames - 4, 14, 12);
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer cam={cam} brightness={1 - 0.02 * ruleDim}>
+        {crossSam < 0.998 ? <Plate src={lunchLook} opacity={1} /> : null}
+        <Plate src={lunchSam} opacity={crossSam} />
+        <RoomLight kind="quiet-dim" strength={ruleDim * 0.55} />
+
+        {/* Subtle cup steam on Tessa's and braids girl's trays */}
+        <CupSteam x={282} y={576} frame={frame} opacity={crossSam * 0.34} seed={1} height={82} />
+        <CupSteam x={998} y={692} frame={frame} opacity={0.28} seed={4} height={74} />
+      </CameraLayer>
+
+      <PaperTag
+        text="Sam's chair, every day"
+        x={395}
+        y={84}
+        maxWidth={680}
+        opacity={samLabelOp}
+        align="center"
+      />
+      <PaperTag
+        text="How do you learn a rule nobody tells you?"
+        x={470}
+        y={74}
+        maxWidth={680}
+        opacity={qOp}
+        align="center"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: Karin Martin's 1998 study — observer.jpg with animated notepad strokes
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const lunchSam = usePlate("lunch_sam.jpg");
+  const observer = usePlate("observer.jpg");
+
+  const fStudy = at("study is real");
+  const fEight = at("eight months");
+  const fMartin = at("Martin");
+  const fPreschool = at("preschool classrooms");
+  const fWrote = at("wrote down");
+  const fVoices = at("voices");
+
+  // Seamless cross-fade from lunch_sam.jpg into observer.jpg
+  const crossObs = easeInOutCubic(progress(frame, 0, 28));
+
+  const cam = evalCam(frame, [
+    { frame: 0, cam: { cx: 960, cy: 540, scale: 1.07 } },
+    { frame: fStudy + 10, cam: { cx: 965, cy: 558, scale: 1.11 } },
+    { frame: fEight + 12, cam: { cx: 925, cy: 612, scale: 1.15 } },
+    { frame: fPreschool + 10, cam: { cx: 960, cy: 482, scale: 1.13 } },
+    { frame: fWrote + 15, cam: { cx: 985, cy: 585, scale: 1.14 } },
+    { frame: durationInFrames - 1, cam: { cx: 960, cy: 525, scale: 1.09 } },
+  ]);
+
+  // Progressive graphite observation strokes drawn onto the blank notepad page
+  const strokeStart = Math.max(24, fStudy);
+  const strokeProg = progress(
+    frame,
+    strokeStart,
+    Math.max(40, durationInFrames - 24 - strokeStart)
+  );
+
+  // Show nothing until "eight months" arrives, then reveal all 8 marks and "8 months" together
+  const tallyRevealStart = fEight - 4;
+  const tallyVisible = frame >= tallyRevealStart;
+  const tallyOp = fadeWindow(frame, tallyRevealStart, durationInFrames - 16, 10, 14);
+
+  const labelOp = fadeWindow(frame, fMartin - 18, fVoices + 22, 16, 16);
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer cam={cam}>
+        {crossObs < 0.998 ? <Plate src={lunchSam} opacity={1 - crossObs} /> : null}
+        <Plate src={observer} opacity={crossObs} />
+        <NotepadStrokes progress={strokeProg} opacity={crossObs * 0.78} />
+        <NotepadMonthTallies visible={tallyVisible} opacity={crossObs * tallyOp} />
+      </CameraLayer>
+
+      {/* Placed directly on quiet blank paper space of the lower notepad area */}
+      <PaperTag
+        text="Karin Martin's study, published 1998"
+        x={960}
+        y={934}
+        maxWidth={980}
+        opacity={labelOp}
+        fixedNumberReason="publication year of Karin Martin's study"
+        align="center"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: Three children jumping and humming; aide asks for quiet (no labels)
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const observer = usePlate("observer.jpg");
+  const kidsLoud = usePlate("kids_loud.jpg");
+
+  const fJump = at("jumping around");
+  const fHum = at("humming");
+  const fAide = at("teacher's aide");
+  const fQuiet = at("be quiet");
+  const fDesk = at("small desk");
+  const fPuzzle = at("puzzle pieces");
+
+  const crossLoud = easeInOutCubic(progress(frame, 0, 26));
+
+  const cam = evalCam(frame, [
+    { frame: 0, cam: { cx: 960, cy: 540, scale: 1.07 } },
+    { frame: fHum, cam: { cx: 790, cy: 500, scale: 1.24 } },
+    { frame: fAide + 20, cam: { cx: 1210, cy: 470, scale: 1.22 } },
+    { frame: fDesk, cam: { cx: 980, cy: 560, scale: 1.18 } },
+    { frame: fPuzzle, cam: { cx: 920, cy: 615, scale: 1.28 } },
+    { frame: durationInFrames - 1, cam: { cx: 940, cy: 545, scale: 1.09 } },
+  ]);
+
+  // Humming sound ripples arrive one child at a time, then dissolve on "be quiet"
+  const r1Prog = easeOutCubic(progress(frame, fJump - 6, 36));
+  const r2Prog = easeOutCubic(progress(frame, fJump + 8, 36));
+  const r3Prog = easeOutCubic(progress(frame, fHum - 4, 36));
+  const humOp = fadeWindow(frame, fJump - 6, fQuiet + 4, 10, 14);
+
+  // Quiet-cue subtle ripple from the aide's finger toward the three children
+  const quietRippleProg = easeOutCubic(progress(frame, fQuiet - 6, 34));
+  const quietRippleOp = fadeWindow(frame, fQuiet - 6, fDesk - 4, 8, 16);
+
+  // Subtle room calming as they settle down at the puzzle table
+  const calmShift = easeInOutCubic(progress(frame, fQuiet, 48));
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer cam={cam} brightness={1 - 0.025 * calmShift}>
+        {crossLoud < 0.998 ? <Plate src={observer} opacity={1 - crossLoud} /> : null}
+        <Plate src={kidsLoud} opacity={crossLoud} />
+
+        {/* Humming acoustic arcs clear of faces */}
+        <SoundRipples x={548} y={405} angleDeg={-18} progress={r1Prog} opacity={humOp} scale={0.95} arcs={3} />
+        <SoundRipples x={872} y={392} angleDeg={-14} progress={r2Prog} opacity={humOp} scale={0.95} arcs={3} />
+        <SoundRipples x={1028} y={445} angleDeg={-165} progress={r3Prog} opacity={humOp} scale={0.9} arcs={3} />
+
+        {/* Aide's gentle quiet cue from finger toward the children */}
+        <SoundRipples
+          x={1358}
+          y={340}
+          angleDeg={172}
+          progress={quietRippleProg}
+          opacity={quietRippleOp * 0.7}
+          scale={1.35}
+          arcs={2}
+        />
+      </CameraLayer>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05: Cross-fade to kids_quiet.jpg — "Now it's their game"
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const kidsLoud = usePlate("kids_loud.jpg");
+  const kidsQuiet = usePlate("kids_quiet.jpg");
+
+  const fWhisper = at("whispering");
+  const fGrown = at("grown");
+  const fNow = at("Now the children");
+  const fGame = at("as a game");
+
+  const crossQuiet = easeInOutCubic(progress(frame, 4, 34));
+
+  const cam = evalCam(frame, [
+    { frame: 0, cam: { cx: 940, cy: 545, scale: 1.09 } },
+    { frame: fWhisper, cam: { cx: 810, cy: 525, scale: 1.24 } },
+    { frame: fGrown + 15, cam: { cx: 1200, cy: 520, scale: 1.13 } },
+    { frame: fNow + 15, cam: { cx: 830, cy: 520, scale: 1.18 } },
+    { frame: durationInFrames - 1, cam: { cx: 880, cy: 530, scale: 1.1 } },
+  ]);
+
+  // Tiny soft whisper ripples beside the three children (smaller than humming in s04)
+  const w1 = easeOutCubic(progress(frame, fWhisper - 8, 28));
+  const w2 = easeOutCubic(progress(frame, fWhisper + 4, 28));
+  const w3 = easeOutCubic(progress(frame, fWhisper + 16, 28));
+  const whisperOp = fadeWindow(frame, fWhisper - 8, fGrown + 4, 10, 16);
+
+  const labelOp = fadeWindow(frame, fGame - 22, durationInFrames - 4, 14, 12);
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer cam={cam}>
+        {crossQuiet < 0.998 ? <Plate src={kidsLoud} opacity={1} /> : null}
+        <Plate src={kidsQuiet} opacity={crossQuiet} />
+
+        {/* Small whisper arcs clear of faces */}
+        <SoundRipples x={548} y={422} angleDeg={-8} progress={w1} opacity={whisperOp * 0.78} scale={0.56} arcs={2} />
+        <SoundRipples x={872} y={415} angleDeg={-6} progress={w2} opacity={whisperOp * 0.78} scale={0.56} arcs={2} />
+        <SoundRipples x={1026} y={462} angleDeg={-172} progress={w3} opacity={whisperOp * 0.78} scale={0.54} arcs={2} />
+      </CameraLayer>
+
+      {/* Quiet empty cream wall at upper center */}
+      <PaperTag
+        text="Now it's their game"
+        x={1035}
+        y={104}
+        opacity={labelOp}
+        align="center"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06: Socialization — kids_quiet.jpg -> long soft cross-fade to lunch_sam.jpg
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const kidsQuiet = usePlate("kids_quiet.jpg");
+  const lunchSam = usePlate("lunch_sam.jpg");
+
+  const fThese = at("These children");
+  const fSame = at("same");
+  const fReminds = at("somebody reminds you");
+  const fWhile = at("After a while");
+  const fSoc = at("socialization");
+  const fAgree = at("agree with a rule");
+  const fNotice = at("notice");
+
+  // Long soft cross-fade from preschool to lunchroom
+  const crossLunch = easeInOutCubic(progress(frame, fWhile - 10, 96));
+
+  const cam = evalCam(frame, [
+    { frame: 0, cam: { cx: 880, cy: 530, scale: 1.1 } },
+    { frame: fReminds, cam: { cx: 1120, cy: 515, scale: 1.14 } },
+    { frame: fWhile, cam: { cx: 960, cy: 530, scale: 1.09 } },
+    { frame: fSoc, cam: { cx: 820, cy: 530, scale: 1.14 } },
+    { frame: fAgree, cam: { cx: 685, cy: 525, scale: 1.24 } },
+    { frame: durationInFrames - 1, cam: { cx: 625, cy: 520, scale: 1.28 } },
+  ]);
+
+  // Brief whisper cue on "These children got words"
+  const cueDraw = easeInOutCubic(progress(frame, fThese - 4, 28));
+  const cueOp = fadeWindow(frame, fThese - 4, fSame + 6, 10, 16);
+
+  // Subtle ambient dimming toward the outer room on "You don't have to agree"
+  const agreeDim = easeInOutCubic(progress(frame, fAgree, 38));
+
+  // Definition label on the exact spoken word "socialization"
+  const defOp = fadeWindow(frame, fSoc - 6, fNotice + 20, 14, 18);
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer cam={cam} brightness={1 - 0.02 * agreeDim}>
+        {crossLunch < 0.998 ? <Plate src={kidsQuiet} opacity={1} /> : null}
+        <Plate src={lunchSam} opacity={crossLunch} />
+        <RoomLight kind="quiet-dim" strength={agreeDim * 0.6} />
+
+        {/* Subtle reminder ripple before the cross-fade */}
+        <SoundRipples
+          x={552}
+          y={415}
+          angleDeg={-10}
+          progress={cueDraw}
+          opacity={cueOp * (1 - crossLunch) * 0.65}
+          scale={0.62}
+          arcs={2}
+        />
+
+        <CupSteam x={282} y={576} frame={frame} opacity={crossLunch * 0.3} seed={2} height={78} />
+      </CameraLayer>
+
+      <PaperTag
+        text="Socialization: learning what the people around you expect"
+        x={960}
+        y={68}
+        maxWidth={1120}
+        opacity={defOp}
+        align="center"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07: Three weeks later — later_reach.jpg (build-up to the silent hold)
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const lunchSam = usePlate("lunch_sam.jpg");
+  const laterReach = usePlate("later_reach.jpg");
+
+  const fThree = at("three weeks later");
+  const fSamLate = at("Sam is late");
+  const fReaches = at("reaches for");
+  const fWhat = at("What do you think");
+
+  const crossLater = easeInOutCubic(progress(frame, 0, 32));
+
+  const cam = evalCam(frame, [
+    { frame: 0, cam: { cx: 960, cy: 540, scale: 1.07 } },
+    { frame: fSamLate, cam: { cx: 1140, cy: 545, scale: 1.13 } },
+    { frame: fReaches, cam: { cx: 1270, cy: 540, scale: 1.2 } },
+    { frame: durationInFrames - 1, cam: { cx: 1290, cy: 545, scale: 1.22 } },
+  ]);
+
+  const laterOp = fadeWindow(frame, fThree - 6, fSamLate - 6, 14, 14);
+  const qOp = fadeIn(frame, fWhat - 6, 14);
+
+  // Faint warm light strictly on the empty end chair seat/lower backrest as Sam is late
+  const chairOp = fadeIn(frame, fSamLate, 16);
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer cam={cam}>
+        {crossLater < 0.998 ? <Plate src={lunchSam} opacity={1} /> : null}
+        <Plate src={laterReach} opacity={crossLater} />
+
+        <ChairWarmLight cx={1440} cy={935} rx={190} ry={150} opacity={chairOp} />
+
+        {/* Subtle steam rising from the cups on Tessa's and the new boy's trays */}
+        <CupSteam x={998} y={692} frame={frame} opacity={crossLater * 0.36} seed={3} height={92} />
+        <CupSteam x={1500} y={560} frame={frame} opacity={crossLater * 0.32} seed={7} height={82} />
+      </CameraLayer>
+
+      <PaperTag
+        text="Three weeks later"
+        x={420}
+        y={88}
+        opacity={laterOp}
+        align="center"
+      />
+      <PaperTag
+        text="What does Tessa do?"
+        x={640}
+        y={88}
+        opacity={qOp}
+        align="center"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08_hold: Silent 5s hold — later_reach.jpg completely still, steam + light
+// ---------------------------------------------------------------------------
+const s08_hold: React.FC = () => {
+  const { frame, durationSec } = useScene();
+  const laterReach = usePlate("later_reach.jpg");
+
+  // Exact same framing as end of s07 — zero jump!
+  const cam = { cx: 1290, cy: 545, scale: 1.22 };
+  const gentleBreath = 0.08 * Math.sin((frame / 150) * Math.PI * 2);
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer cam={cam}>
+        <Plate src={laterReach} />
+        <ChairWarmLight cx={1440} cy={935} rx={190} ry={150} opacity={clamp(0.92 + gentleBreath)} />
+
+        {/* Only steam and faint warm chair light move during the hold */}
+        <CupSteam x={998} y={692} frame={frame + 367} opacity={0.4} seed={3} height={94} />
+        <CupSteam x={1500} y={560} frame={frame + 367} opacity={0.34} seed={7} height={84} />
+      </CameraLayer>
+
+      <PaperTag
+        text="What does Tessa do?"
+        x={640}
+        y={88}
+        opacity={1}
+        align="center"
+      />
+
+      <CountdownRing
+        durationSec={durationSec}
+        color="#4A3826"
+        trackColor="rgba(74, 56, 38, 0.22)"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09: Turning point — later_reach -> later_look -> SIDE-BY-SIDE (lunch_look | later_look) -> later_welcome
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const lunchLook = usePlate("lunch_look.jpg");
+  const laterReach = usePlate("later_reach.jpg");
+  const laterLook = usePlate("later_look.jpg");
+  const laterWelcome = usePlate("later_welcome.jpg");
+
+  const fChair = at("looks at the chair");
+  const fHim = at("looks at him");
+  const fAgo = at("Three weeks ago");
+  const fTeach = at("one teaching it");
+  const fRemembers = at("remembers her first day");
+  const fPulls = at("pulls out the chair beside her");
+
+  const cam = evalCam(frame, [
+    { frame: 0, cam: { cx: 1290, cy: 545, scale: 1.22 } },
+    { frame: fChair + 18, cam: { cx: 1245, cy: 500, scale: 1.36 } },
+    { frame: fHim + 18, cam: { cx: 1295, cy: 465, scale: 1.44 } },
+    { frame: fTeach + 12, cam: { cx: 1275, cy: 515, scale: 1.26 } },
+    { frame: fRemembers + 16, cam: { cx: 1215, cy: 525, scale: 1.24 } },
+    { frame: durationInFrames - 1, cam: { cx: 1210, cy: 545, scale: 1.22 } },
+  ]);
+
+  // Question label fades smoothly out at the opening of s09
+  const oldQOp = 1 - easeInOutCubic(progress(frame, 0, 14));
+
+  // Cross-fade to later_look as Tessa looks calmly at the new boy
+  const crossLook = easeInOutCubic(progress(frame, fHim - 8, 24));
+
+  // Side-by-side comparison of lunch_look (day one) and later_look (now)
+  // on "Three weeks ago, a look like that taught her the rule"
+  const compareOp = fadeWindow(frame, fAgo - 4, fTeach - 6, 16, 16);
+
+  // Label "The same look" appears on later_look, shifts cleanly centered above the side-by-side,
+  // and exits smoothly after "Now she's the one teaching it"
+  const sameLookOp = fadeWindow(frame, fHim - 2, fTeach + 22, 12, 16);
+
+  // Soft cross-fade to later_welcome on "she pulls out the chair beside her"
+  const crossWelcome = easeInOutCubic(progress(frame, fPulls - 10, 34));
+
+  // Subtle warm light strictly on the empty end chair seat/lower backrest
+  const chairOp = clamp(
+    0.85 * (1 - easeInOutCubic(progress(frame, fAgo - 6, 16))) +
+      0.72 * easeInOutCubic(progress(frame, fPulls - 4, 24))
+  );
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer cam={cam}>
+        {crossLook < 0.998 ? <Plate src={laterReach} opacity={1} /> : null}
+        {crossWelcome < 0.998 ? <Plate src={laterLook} opacity={crossLook} /> : null}
+        <Plate src={laterWelcome} opacity={crossWelcome} />
+
+        {/* Faint warm light strictly on the empty end chair */}
+        <ChairWarmLight
+          cx={1440}
+          cy={935}
+          rx={190}
+          ry={150}
+          opacity={chairOp * (1 - compareOp)}
+        />
+
+        {/* Gentle steam on Tessa's cup */}
+        <CupSteam x={998} y={692} frame={frame + 517} opacity={0.32 * (1 - crossWelcome)} seed={3} height={88} />
+      </CameraLayer>
+
+      {/* Sound-off turning-point picture: lunch_look (day one) beside later_look (now) */}
+      <SideBySideCompare
+        bgSrc={laterLook}
+        leftSrc={lunchLook}
+        rightSrc={laterLook}
+        crop={COMPARE_CROP}
+        opacity={compareOp}
+        panelSize={800}
+        gap={34}
+        top={178}
+      />
+
+      {oldQOp > 0.01 ? (
+        <PaperTag
+          text="What does Tessa do?"
+          x={640}
+          y={88}
+          opacity={oldQOp}
+          align="center"
+        />
+      ) : null}
+      <PaperTag
+        text="The same look"
+        x={960}
+        y={68}
+        opacity={sameLookOp}
+        align="center"
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10: Slow pull-back to whole lunchroom, then settle on the free end chair
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, durationInFrames, at } = useScene();
+  const laterWelcome = usePlate("later_welcome.jpg");
+
+  const fRemember = at("remember it");
+  const fOneDay = at("And one day");
+  const fNew = at("somebody new");
+
+  const cam = evalCam(frame, [
+    { frame: 0, cam: { cx: 1210, cy: 545, scale: 1.22 } },
+    { frame: fRemember - 10, cam: { cx: 960, cy: 540, scale: 1.07 } },
+    { frame: fOneDay - 4, cam: { cx: 980, cy: 548, scale: 1.08 } },
+    { frame: fNew - 8, cam: { cx: 1280, cy: 720, scale: 1.5 } },
+    { frame: durationInFrames - 1, cam: { cx: 1280, cy: 720, scale: 1.5 } },
+  ]);
+
+  // Warm light gently illuminates the completely free foreground end chair as the camera settles on it
+  const chairOp = easeInOutCubic(progress(frame, fOneDay - 8, 42));
+
+  return (
+    <SceneFrame background="#E7DAC1">
+      <CameraLayer cam={cam}>
+        <Plate src={laterWelcome} />
+
+        {/* Faint warm light on the free end chair in the foreground (completely empty in later_welcome.jpg) */}
+        <ChairWarmLight cx={1435} cy={890} rx={215} ry={180} opacity={0.3 + 0.7 * chairOp} />
+
+        {/* Soft cup steam on Tessa's and the new boy's trays */}
+        <CupSteam x={820} y={635} frame={frame + 978} opacity={0.3} seed={3} height={82} />
+        <CupSteam x={998} y={692} frame={frame + 978} opacity={0.3} seed={5} height={82} />
+      </CameraLayer>
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card: BrandEnd (shared engine card)
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06,
+  s07,
+  s08_hold,
+  s09,
+  s10,
+  s11_end_card,
+};
