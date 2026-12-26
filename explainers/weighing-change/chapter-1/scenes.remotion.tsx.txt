@@ -1,0 +1,1654 @@
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill, Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+
+// ---------------------------------------------------------------------------
+// Palette & shared typography
+// ---------------------------------------------------------------------------
+const INK_DARK = "#231911";
+const INK_IVORY = "#FAF3E4";
+const PAPER_BG = "rgba(247, 240, 226, 0.94)";
+const PAPER_BORDER = "rgba(88, 64, 42, 0.28)";
+const LABEL_FONT = "'Avenir Next', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif";
+const STAGE_W = 1920;
+const STAGE_H = 1080;
+
+// ---------------------------------------------------------------------------
+// Camera math: always guarantees zoom >= 1.06 and zero exposed plate edges
+// ---------------------------------------------------------------------------
+interface CameraKey {
+  frame: number;
+  z: number;
+  fx: number;
+  fy: number;
+  ease?: (t: number) => number;
+}
+
+interface CameraState {
+  z: number;
+  fx: number;
+  fy: number;
+}
+
+function clampCamera(cam: CameraState): CameraState {
+  const z = Math.max(1.06, cam.z);
+  const halfW = STAGE_W / 2 / z;
+  const halfH = STAGE_H / 2 / z;
+  const fx = Math.min(STAGE_W - halfW, Math.max(halfW, cam.fx));
+  const fy = Math.min(STAGE_H - halfH, Math.max(halfH, cam.fy));
+  return { z, fx, fy };
+}
+
+function evalCamera(frame: number, keys: CameraKey[]): CameraState {
+  if (keys.length === 0) return clampCamera({ z: 1.06, fx: 960, fy: 540 });
+  if (frame <= keys[0].frame) return clampCamera(keys[0]);
+  const last = keys[keys.length - 1];
+  if (frame >= last.frame) return clampCamera(last);
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i];
+    const b = keys[i + 1];
+    if (frame >= a.frame && frame <= b.frame) {
+      const span = Math.max(1, b.frame - a.frame);
+      const rawT = (frame - a.frame) / span;
+      const fn = b.ease ?? easeInOutCubic;
+      const t = fn(rawT);
+      return clampCamera({
+        z: lerp(a.z, b.z, t),
+        fx: lerp(a.fx, b.fx, t),
+        fy: lerp(a.fy, b.fy, t),
+      });
+    }
+  }
+  return clampCamera(last);
+}
+
+function plateTransform(cam: CameraState): string {
+  const tx = STAGE_W / 2 - cam.fx * cam.z;
+  const ty = STAGE_H / 2 - cam.fy * cam.z;
+  return `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${cam.z.toFixed(4)})`;
+}
+
+// ---------------------------------------------------------------------------
+// Shared camera-mapped painted world layer
+// ---------------------------------------------------------------------------
+interface CameraPlateProps {
+  cam: CameraState;
+  children: React.ReactNode;
+  filter?: string;
+}
+
+const CameraPlate: React.FC<CameraPlateProps> = ({ cam, children, filter }) => (
+  <AbsoluteFill
+    data-background="true"
+    style={{
+      overflow: "hidden",
+      backgroundColor: "#1a1612",
+    }}
+  >
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: STAGE_W,
+        height: STAGE_H,
+        transformOrigin: "0 0",
+        transform: plateTransform(cam),
+        filter,
+        willChange: "transform",
+      }}
+    >
+      {children}
+    </div>
+  </AbsoluteFill>
+);
+
+const PlateImg: React.FC<{
+  file: string;
+  opacity?: number;
+}> = ({ file, opacity = 1 }) => {
+  const { mediaSrc } = useScene();
+  const src = mediaSrc(file);
+  if (!src) {
+    throw new Error(`Missing media asset: ${file}`);
+  }
+  return (
+    <Img
+      data-background="true"
+      src={src}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: STAGE_W,
+        height: STAGE_H,
+        objectFit: "cover",
+        opacity,
+      }}
+    />
+  );
+};
+
+// Soft feathered glow anchored strictly on the brass lampshade bulb (clear of all people)
+const LampGlow: React.FC<{ opacity: number; breath?: number }> = ({ opacity, breath = 0 }) => {
+  if (opacity <= 0.005) return null;
+  const intensity = Math.max(0, Math.min(1, opacity + breath));
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        left: 930,
+        top: 195,
+        width: 310,
+        height: 195,
+        pointerEvents: "none",
+        background:
+          "radial-gradient(ellipse 46% 42% at 52% 45%, rgba(255, 224, 150, 0.44) 0%, rgba(255, 196, 108, 0.16) 48%, rgba(255, 180, 92, 0.0) 80%)",
+        mixBlendMode: "screen",
+        opacity: intensity,
+      }}
+    />
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shared real-time full-width flat cream ruler strip (1949-12-01 -> 1955-12-05)
+// 2,195 days. Quietly present along bottom edge from s02 on; grows and stays;
+// turns into the high-contrast "six years" vs "four days" payoff in s10.
+// Strictly paper/cream & dark ink on the ruler band itself, zero wash over people.
+// ---------------------------------------------------------------------------
+const TL_X0 = 120;
+const TL_X1 = 1800;
+const TL_W = TL_X1 - TL_X0; // 1680 px
+const RULER_TOP = 984;
+const RULER_H = STAGE_H - RULER_TOP; // 96 px (flush at bottom edge, square ends)
+const RULER_YEAR_TOP = 989; // 36 px text spans y = 989..1025 (strictly inside y <= 1026)
+const RULER_LINE_Y = 1044;
+const TL_DAYS_TOTAL = 2195; // 1949-12-01 -> 1955-12-05
+
+const TL_U = {
+  y1949: 0 / TL_DAYS_TOTAL,         // 1949-12-01  (x = 120.0)
+  y1950: 365 / TL_DAYS_TOTAL,       // 1950-12-01  (x = 399.4)
+  may1954: 1632 / TL_DAYS_TOTAL,    // 1954-05-21  (x = 1369.1)
+  mar1955: 1917 / TL_DAYS_TOTAL,    // 1955-03-02  (x = 1587.2)
+  dec1955: 2191 / TL_DAYS_TOTAL,    // 1955-12-01  (x = 1796.9)
+  end: 1,                           // 1955-12-05  (x = 1800.0) — real 4-day sliver = 3.06 px
+} as const;
+
+function tlX(u: number): number {
+  return TL_X0 + Math.max(0, Math.min(1, u)) * TL_W;
+}
+
+const TL_TICKS = [
+  TL_U.y1949,
+  TL_U.y1950,
+  TL_U.may1954,
+  TL_U.mar1955,
+  TL_U.dec1955,
+] as const;
+
+const TAG_BOTTOM_ABOVE_RULER = RULER_H + 16; // 112 px -> tag bottom at y = 968 (16 px above cream band)
+const S10_TAG_BOTTOM = RULER_H + 22;         // 118 px -> tag bottom at y = 962 (22 px above cream band)
+const AMBER_INK = "#B46206";
+
+interface ActiveTickLabel {
+  u: number;
+  text: string;
+  opacity: number;
+  left?: number;
+  right?: number;
+  bottom?: number;
+  centerX?: number;
+  maxWidth?: number;
+  textAlign?: "left" | "center" | "right";
+  fixedNumberReason?: string;
+  showStem?: boolean;
+  compact?: boolean;
+}
+
+interface TimelineBarProps {
+  /** Overall opacity of the full-width cream ruler strip (0..1). */
+  barOpacity?: number;
+  /** How far the dark ink line has grown along [0..1]. */
+  progressU: number;
+  /** Number of ticks (0..5) inked on the ruler so far (in chronological order). */
+  ticksShown: number;
+  /** Independent opacity for March 1955 tick (defaults to 1 if ticksShown >= 4, else 0). */
+  marTickOp?: number;
+  /** Independent opacity for December 1955 end tick (defaults to 1 if ticksShown >= 5, else 0). */
+  decTickOp?: number;
+  /** Plain dark year-label opacities (at least 34 px; stay once reached). */
+  year1949Op?: number;
+  year1950Op?: number;
+  year1954Op?: number;
+  year1955Op?: number;
+  /** Optional 46 px event label standing above its tick. */
+  tickLabel?: ActiveTickLabel;
+  /** Optional second event label (e.g., March 1955 alongside December 1955 in s08). */
+  secondTickLabel?: ActiveTickLabel;
+  /** Optional fading-out event label from the prior scene (e.g., 1949 at start of s03). */
+  exitingTickLabel?: ActiveTickLabel;
+  /** s10 only: 0..1 high-contrast emphasis on the ruler band itself (zero wash over people). */
+  lit?: number;
+  /** s10 only: 0..1 visibility of the full "six years" bracket and label. */
+  sixYearsOpacity?: number;
+  /** s10 only: 0..1 visibility of the tiny right-end "four days" sliver, bracket, and label. */
+  fourDaysOpacity?: number;
+  /** s10 only: subtle pulse (0..1) on the "four days" sliver and pointer. */
+  fourDaysPulse?: number;
+}
+
+const YEAR_STYLE: React.CSSProperties = {
+  position: "absolute",
+  top: RULER_YEAR_TOP,
+  fontFamily: LABEL_FONT,
+  fontSize: 36,
+  fontWeight: 600,
+  lineHeight: 1.0,
+  letterSpacing: -0.2,
+  color: INK_DARK,
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+  pointerEvents: "none",
+};
+
+const TimelineBar: React.FC<TimelineBarProps> = ({
+  barOpacity = 1,
+  progressU,
+  ticksShown,
+  marTickOp,
+  decTickOp,
+  year1949Op = 0,
+  year1950Op = 0,
+  year1954Op = 0,
+  year1955Op = 0,
+  tickLabel,
+  secondTickLabel,
+  exitingTickLabel,
+  lit = 0,
+  sixYearsOpacity = 0,
+  fourDaysOpacity = 0,
+  fourDaysPulse = 0,
+}) => {
+  if (barOpacity <= 0.005) return null;
+
+  const endX = tlX(progressU);
+  const sliverStartX = tlX(TL_U.dec1955); // 1796.9
+  const sliverEndX = tlX(TL_U.end);       // 1800.0
+  const sliverMidX = (sliverStartX + sliverEndX) / 2;
+  const sixBracketRight = sliverStartX - 4; // 1792.9 (clean visual separation from 4-day sliver)
+  const sixMidX = (TL_X0 + sixBracketRight) / 2;
+  const resolvedMarTickOp = marTickOp ?? (ticksShown >= 4 ? 1 : 0);
+  const resolvedDecTickOp = decTickOp ?? (ticksShown >= 5 ? 1 : 0);
+
+  // Flat full-width cream band (square ends, slightly transparent, zero rounded pill)
+  const bandBg =
+    lit > 0.01
+      ? `rgba(${Math.round(lerp(245, 252, lit))}, ${Math.round(lerp(238, 246, lit))}, ${Math.round(lerp(222, 232, lit))}, ${lerp(0.92, 0.98, lit).toFixed(3)})`
+      : "rgba(245, 238, 222, 0.92)";
+  const topEdgeColor =
+    lit > 0.01
+      ? `rgba(${Math.round(lerp(88, 35, lit))}, ${Math.round(lerp(64, 25, lit))}, ${Math.round(lerp(42, 17, lit))}, ${lerp(0.45, 0.85, lit).toFixed(3)})`
+      : "rgba(88, 64, 42, 0.45)";
+
+  const inkColor = lit > 0.01 ? "#1B120B" : INK_DARK;
+  const inkThickness = lerp(3.5, 5.5, lit);
+  const tickColor = lit > 0.01 ? "#1B120B" : INK_DARK;
+
+  const renderStem = (lbl?: ActiveTickLabel) => {
+    if (!lbl || lbl.showStem === false || lbl.opacity <= 0.005) return null;
+    const stemX = tlX(lbl.u);
+    return (
+      <g opacity={lbl.opacity}>
+        <line
+          x1={stemX}
+          y1={STAGE_H - (lbl.bottom ?? TAG_BOTTOM_ABOVE_RULER)}
+          x2={stemX}
+          y2={RULER_TOP}
+          stroke={INK_DARK}
+          strokeWidth={3}
+          strokeLinecap="butt"
+        />
+      </g>
+    );
+  };
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        pointerEvents: "none",
+        opacity: barOpacity,
+      }}
+    >
+      {/* Flat cream ruler band across full width at bottom edge (square ends, no rounded pill) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: RULER_TOP,
+          width: STAGE_W,
+          height: RULER_H,
+          backgroundColor: bandBg,
+          borderTop: `2px solid ${topEdgeColor}`,
+        }}
+      />
+
+      {/* SVG ruler line, ticks, event stems, and high-contrast s10 brackets on the cream band */}
+      <svg
+        viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+        width={STAGE_W}
+        height={STAGE_H}
+        style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}
+      >
+        {/* Subtle full-width baseline rule inside the cream strip */}
+        <line
+          x1={TL_X0}
+          y1={RULER_LINE_Y}
+          x2={TL_X1}
+          y2={RULER_LINE_Y}
+          stroke="rgba(58, 42, 28, 0.24)"
+          strokeWidth={2}
+          strokeLinecap="butt"
+        />
+
+        {/* Grown dark ink ruler line */}
+        {endX > TL_X0 + 0.5 ? (
+          <line
+            x1={TL_X0}
+            y1={RULER_LINE_Y}
+            x2={endX}
+            y2={RULER_LINE_Y}
+            stroke={inkColor}
+            strokeWidth={inkThickness}
+            strokeLinecap="butt"
+          />
+        ) : null}
+
+        {/* Real 4-day sliver at far right end (x = 1796.9 .. 1800.0) */}
+        {fourDaysOpacity > 0.005 ? (
+          <g opacity={fourDaysOpacity}>
+            <rect
+              x={sliverStartX}
+              y={RULER_LINE_Y - 12}
+              width={Math.max(4, sliverEndX - sliverStartX + 1)}
+              height={24}
+              fill={AMBER_INK}
+              stroke={lit > 0.2 ? "#1B120B" : "none"}
+              strokeWidth={fourDaysPulse * 1.4}
+            />
+          </g>
+        ) : null}
+
+        {/* Persistent dark ink ticks spaced by real calendar time */}
+        {TL_TICKS.slice(0, Math.min(3, ticksShown)).map((u, idx) => {
+          const x = tlX(u);
+          return (
+            <line
+              key={idx}
+              x1={x}
+              y1={RULER_LINE_Y - 12}
+              x2={x}
+              y2={RULER_LINE_Y + 12}
+              stroke={tickColor}
+              strokeWidth={3.5}
+              strokeLinecap="butt"
+            />
+          );
+        })}
+        {resolvedMarTickOp > 0.005 ? (
+          <line
+            x1={tlX(TL_U.mar1955)}
+            y1={RULER_LINE_Y - 12}
+            x2={tlX(TL_U.mar1955)}
+            y2={RULER_LINE_Y + 12}
+            stroke={tickColor}
+            strokeWidth={3.5}
+            strokeLinecap="butt"
+            opacity={resolvedMarTickOp}
+          />
+        ) : null}
+        {resolvedDecTickOp > 0.005 ? (
+          <line
+            x1={tlX(TL_U.dec1955)}
+            y1={RULER_LINE_Y - 12}
+            x2={tlX(TL_U.dec1955)}
+            y2={RULER_LINE_Y + 12}
+            stroke={tickColor}
+            strokeWidth={3.5}
+            strokeLinecap="butt"
+            opacity={resolvedDecTickOp}
+          />
+        ) : null}
+
+        {/* Clean dark stems linking active event labels to the top of the cream strip */}
+        {renderStem(tickLabel)}
+        {renderStem(secondTickLabel)}
+        {renderStem(exitingTickLabel)}
+
+        {/* s10 high-contrast dark-ink "six years" bracket strictly on the cream band (never over coats) */}
+        {sixYearsOpacity > 0.005 ? (
+          <g opacity={sixYearsOpacity}>
+            {/* Bracket beneath the ruler line on pure flat cream: y = 1046 .. 1068 */}
+            <path
+              d={`M ${TL_X0} ${RULER_LINE_Y + 4} L ${TL_X0} 1066 L ${sixBracketRight} 1066 L ${sixBracketRight} ${RULER_LINE_Y + 4}`}
+              fill="none"
+              stroke="#1B120B"
+              strokeWidth={4}
+              strokeLinejoin="miter"
+              strokeLinecap="square"
+            />
+            {/* High-contrast dark pointer rising through open cream gap (between 1950 and 1954) to "six years" tag */}
+            <line
+              x1={sixMidX}
+              y1={STAGE_H - S10_TAG_BOTTOM}
+              x2={sixMidX}
+              y2={RULER_LINE_Y}
+              stroke="#1B120B"
+              strokeWidth={3.5}
+              strokeLinecap="butt"
+            />
+          </g>
+        ) : null}
+
+        {/* s10 right-end "four days" mini-bracket on the cream band + pointer straight up to its tag */}
+        {fourDaysOpacity > 0.005 ? (
+          <g opacity={fourDaysOpacity}>
+            <path
+              d={`M ${sliverStartX} ${RULER_LINE_Y + 4} L ${sliverStartX} 1066 L ${sliverEndX + 1} 1066 L ${sliverEndX + 1} ${RULER_LINE_Y + 4}`}
+              fill="none"
+              stroke={AMBER_INK}
+              strokeWidth={4 + fourDaysPulse * 1.2}
+              strokeLinejoin="miter"
+              strokeLinecap="square"
+            />
+            <line
+              x1={sliverMidX}
+              y1={STAGE_H - S10_TAG_BOTTOM}
+              x2={sliverMidX}
+              y2={RULER_LINE_Y - 12}
+              stroke={AMBER_INK}
+              strokeWidth={3.5 + fourDaysPulse * 1.2}
+              strokeLinecap="butt"
+            />
+          </g>
+        ) : null}
+      </svg>
+
+      {/* Persistent plain dark year numbers on the cream strip (>= 34 px; y = 989..1025) */}
+      {year1949Op > 0.005 ? (
+        <div
+          style={{ ...YEAR_STYLE, left: 100, opacity: year1949Op }}
+          data-fixed-number="historical year on ruler"
+        >
+          1949
+        </div>
+      ) : null}
+      {year1950Op > 0.005 ? (
+        <div
+          style={{
+            ...YEAR_STYLE,
+            left: tlX(TL_U.y1950),
+            transform: "translateX(-50%)",
+            opacity: year1950Op,
+          }}
+          data-fixed-number="historical year on ruler"
+        >
+          1950
+        </div>
+      ) : null}
+      {year1954Op > 0.005 ? (
+        <div
+          style={{
+            ...YEAR_STYLE,
+            left: tlX(TL_U.may1954),
+            transform: "translateX(-50%)",
+            opacity: year1954Op,
+          }}
+          data-fixed-number="historical year on ruler"
+        >
+          1954
+        </div>
+      ) : null}
+      {year1955Op > 0.005 ? (
+        <div
+          style={{
+            ...YEAR_STYLE,
+            right: 132,
+            opacity: year1955Op,
+          }}
+          data-fixed-number="historical year on ruler"
+        >
+          1955
+        </div>
+      ) : null}
+
+      {/* Exiting prior event label (smooth fade across scene boundary) */}
+      {exitingTickLabel && exitingTickLabel.opacity > 0.005 ? (
+        <LabelTag
+          text={exitingTickLabel.text}
+          opacity={exitingTickLabel.opacity}
+          left={exitingTickLabel.left}
+          right={exitingTickLabel.right}
+          centerX={exitingTickLabel.centerX}
+          bottom={exitingTickLabel.bottom ?? TAG_BOTTOM_ABOVE_RULER}
+          maxWidth={exitingTickLabel.maxWidth ?? 900}
+          textAlign={exitingTickLabel.textAlign ?? "left"}
+          fixedNumberReason={exitingTickLabel.fixedNumberReason}
+          compact={exitingTickLabel.compact}
+        />
+      ) : null}
+
+      {/* Active event label (46 px, standing above its tick) */}
+      {tickLabel && tickLabel.opacity > 0.005 ? (
+        <LabelTag
+          text={tickLabel.text}
+          opacity={tickLabel.opacity}
+          left={tickLabel.left}
+          right={tickLabel.right}
+          centerX={tickLabel.centerX}
+          bottom={tickLabel.bottom ?? TAG_BOTTOM_ABOVE_RULER}
+          maxWidth={tickLabel.maxWidth ?? 900}
+          textAlign={tickLabel.textAlign ?? "left"}
+          fixedNumberReason={tickLabel.fixedNumberReason}
+          compact={tickLabel.compact}
+        />
+      ) : null}
+
+      {/* Optional second event label (46 px, e.g. March 1955 alongside December 1955 in s08) */}
+      {secondTickLabel && secondTickLabel.opacity > 0.005 ? (
+        <LabelTag
+          text={secondTickLabel.text}
+          opacity={secondTickLabel.opacity}
+          left={secondTickLabel.left}
+          right={secondTickLabel.right}
+          centerX={secondTickLabel.centerX}
+          bottom={secondTickLabel.bottom ?? TAG_BOTTOM_ABOVE_RULER}
+          maxWidth={secondTickLabel.maxWidth ?? 900}
+          textAlign={secondTickLabel.textAlign ?? "left"}
+          fixedNumberReason={secondTickLabel.fixedNumberReason}
+          compact={secondTickLabel.compact}
+        />
+      ) : null}
+
+      {/* s10 "six years" label centered cleanly above the full bracket */}
+      {sixYearsOpacity > 0.005 ? (
+        <LabelTag
+          text="six years"
+          opacity={sixYearsOpacity}
+          centerX={sixMidX}
+          bottom={S10_TAG_BOTTOM}
+          textAlign="center"
+        />
+      ) : null}
+
+      {/* s10 "four days" label right-aligned directly over the tiny 4-day sliver */}
+      {fourDaysOpacity > 0.005 ? (
+        <LabelTag
+          text="four days"
+          opacity={fourDaysOpacity}
+          right={96}
+          bottom={S10_TAG_BOTTOM}
+          textAlign="center"
+        />
+      ) : null}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Editorial paper tag / quiet paint label (outside camera layer, 46 px)
+// ---------------------------------------------------------------------------
+interface LabelTagProps {
+  text: string;
+  opacity: number;
+  left?: number;
+  right?: number;
+  top?: number;
+  bottom?: number;
+  centerX?: number;
+  maxWidth?: number;
+  textAlign?: "left" | "center" | "right";
+  tone?: "cream" | "ivory";
+  fixedNumberReason?: string;
+  compact?: boolean;
+}
+
+const LabelTag: React.FC<LabelTagProps> = ({
+  text,
+  opacity,
+  left,
+  right,
+  top,
+  bottom,
+  centerX,
+  maxWidth = 760,
+  textAlign = "left",
+  tone = "cream",
+  fixedNumberReason,
+  compact = false,
+}) => {
+  if (opacity <= 0.005) return null;
+  const pos: React.CSSProperties = {
+    position: "absolute",
+    opacity,
+    maxWidth,
+    pointerEvents: "none",
+  };
+  if (centerX !== undefined) {
+    pos.left = centerX;
+    pos.width = "max-content";
+    pos.transform = `translateX(-50%) translateY(${((1 - opacity) * 8).toFixed(1)}px)`;
+  } else {
+    if (left !== undefined) pos.left = left;
+    if (right !== undefined) pos.right = right;
+    pos.transform = `translateY(${((1 - opacity) * 8).toFixed(1)}px)`;
+  }
+  if (top !== undefined) pos.top = top;
+  if (bottom !== undefined) pos.bottom = bottom;
+
+  const isIvory = tone === "ivory";
+  const boxStyle: React.CSSProperties = isIvory
+    ? {
+        ...pos,
+        padding: "6px 10px",
+      }
+    : {
+        ...pos,
+        backgroundColor: PAPER_BG,
+        border: `1.5px solid ${PAPER_BORDER}`,
+        borderRadius: 10,
+        padding: compact ? "10px 22px" : "14px 26px",
+        boxShadow: "0 6px 20px rgba(24, 16, 10, 0.22)",
+      };
+
+  const textStyle: React.CSSProperties = {
+    fontFamily: LABEL_FONT,
+    fontSize: 46,
+    fontWeight: isIvory ? 600 : 600,
+    lineHeight: compact ? 1.12 : 1.18,
+    letterSpacing: -0.3,
+    color: isIvory ? INK_IVORY : INK_DARK,
+    textAlign,
+    textShadow: isIvory ? "0 2px 10px rgba(8, 10, 18, 0.55)" : undefined,
+    whiteSpace: "normal",
+  };
+
+  return (
+    <div style={boxStyle} data-safe-check="true">
+      <div
+        style={textStyle}
+        {...(fixedNumberReason ? { "data-fixed-number": fixedNumberReason } : {})}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+// Reusable fade window helper (10-12 frame smooth fade in and out)
+function tagAlpha(
+  frame: number,
+  enter: number,
+  exit?: number,
+  enterDur = 12,
+  exitDur = 12
+): number {
+  const a = fadeIn(frame, enter, enterDur);
+  if (exit === undefined) return a;
+  const b = fadeOut(frame, exit, exitDur);
+  return a * b;
+}
+
+// ---------------------------------------------------------------------------
+// s01 — Hook: Montgomery dawn street, walkers & nearly empty bus
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tThu = at("Thursday");
+  const tBus = at("city bus");
+  const tMon = at("Monday morning");
+  const tOff = at("staying off");
+  const tHow = at("whole community");
+
+  const cam = evalCamera(frame, [
+    { frame: 0, z: 1.07, fx: 935, fy: 535 },
+    { frame: tThu, z: 1.12, fx: 985, fy: 530 },
+    { frame: tBus, z: 1.24, fx: 1125, fy: 500 },
+    { frame: tMon, z: 1.18, fx: 1030, fy: 525 },
+    { frame: tOff, z: 1.24, fx: 1085, fy: 505 },
+    { frame: tHow, z: 1.12, fx: 960, fy: 525 },
+    { frame: durationInFrames - 1, z: 1.09, fx: 955, fy: 525 },
+  ]);
+
+  const busLight =
+    0.20 * fadeIn(frame, tBus - 6, 18) * fadeOut(frame, tMon + 15, 24);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1a1612" }}>
+      <CameraPlate cam={cam}>
+        <PlateImg file="street_dawn.jpg" />
+        {/* Soft highlight brightening strictly on the empty bus windows (clear of pedestrians) */}
+        {busLight > 0.005 ? (
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              left: 1320,
+              top: 255,
+              width: 560,
+              height: 205,
+              pointerEvents: "none",
+              background:
+                "radial-gradient(ellipse 52% 46% at 52% 48%, rgba(255, 232, 178, 0.44) 0%, rgba(255, 212, 138, 0.14) 55%, rgba(255, 212, 138, 0) 85%)",
+              mixBlendMode: "soft-light",
+              opacity: busLight,
+            }}
+          />
+        ) : null}
+      </CameraPlate>
+
+      {/* Quiet dawn sky upper-center (clear of tree twigs and lamp post globe) */}
+      <LabelTag
+        text="Montgomery, Alabama"
+        opacity={tagAlpha(frame, 10, tThu - 8, 12, 12)}
+        centerX={775}
+        top={86}
+        textAlign="center"
+      />
+      <LabelTag
+        text="Monday, December 5, 1955"
+        opacity={tagAlpha(frame, tMon, tHow - 10, 12, 12)}
+        centerX={750}
+        top={86}
+        maxWidth={680}
+        textAlign="center"
+        fixedNumberReason="historical date spoken by narration"
+      />
+      <LabelTag
+        text="How, in four days?"
+        opacity={tagAlpha(frame, tHow, durationInFrames - 12, 12, 10)}
+        centerX={775}
+        top={86}
+        textAlign="center"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — shared STEMhop brand title card
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02 — 1949 bus interior: Jo Ann Robinson and the driver
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tTeacher = at("college English teacher");
+  const tBlack = at("Black riders");
+  const tFront = at("front was for white");
+  const tOneDay = at("One day");
+  const tFifth = at("fifth row");
+  const tDriver = at("driver yelled");
+
+  // Start tight behind Robinson so driver's pointing arm (x=1400..1575) stays off-frame
+  // until the narration reaches "the front was for white riders" and "driver yelled".
+  const cam = evalCamera(frame, [
+    { frame: 0, z: 1.48, fx: 649, fy: 365 },
+    { frame: tTeacher, z: 1.44, fx: 667, fy: 375 },
+    { frame: tBlack, z: 1.38, fx: 720, fy: 400 },
+    { frame: tFront, z: 1.24, fx: 895, fy: 445 },
+    { frame: tOneDay, z: 1.18, fx: 930, fy: 465 },
+    { frame: tFifth, z: 1.28, fx: 870, fy: 440 },
+    { frame: tDriver - 4, z: 1.28, fx: 890, fy: 440 },
+    // Crisp, calm whip-reveal framing the driver pointing out the open front door
+    { frame: tDriver + 18, z: 1.24, fx: 1145, fy: 435, ease: easeOutCubic },
+    { frame: durationInFrames - 1, z: 1.27, fx: 1155, fy: 435 },
+  ]);
+
+  const tick1949Op = fadeIn(frame, tDriver, 10);
+  const year1949Op = fadeIn(frame, tOneDay, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#241d15" }}>
+      <CameraPlate cam={cam}>
+        <PlateImg file="bus_1949.jpg" />
+      </CameraPlate>
+
+      <LabelTag
+        text="Jo Ann Robinson, college English teacher"
+        opacity={tagAlpha(frame, tTeacher, tBlack - 8, 12, 12)}
+        right={120}
+        bottom={TAG_BOTTOM_ABOVE_RULER}
+        maxWidth={560}
+        textAlign="left"
+      />
+
+      {/* Flat cream ruler strip quietly enters in s02; 1949 tick lands on "One day in 1949", event label stays >= 3.4s */}
+      <TimelineBar
+        barOpacity={fadeIn(frame, 0, 12)}
+        progressU={TL_U.y1949}
+        ticksShown={frame >= tOneDay ? 1 : 0}
+        year1949Op={year1949Op}
+        tickLabel={{
+          u: TL_U.y1949,
+          text: "1949: told to get up",
+          opacity: tick1949Op,
+          left: 102,
+          maxWidth: 620,
+          textAlign: "left",
+          fixedNumberReason: "historical year spoken as 1949",
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03 — The Women's Political Council: slow left-to-right drift along faces
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tNext = at("next year");
+  const tWPC = at("Women's Political Council");
+  const tAgain = at("Again and again");
+  const tLittle = at("Very little changed");
+
+  // Pan steadily left-to-right across the women's faces; pull back subtly at the end
+  const cam = evalCamera(frame, [
+    { frame: 0, z: 1.28, fx: 750, fy: 422 },
+    { frame: tNext, z: 1.26, fx: 845, fy: 422 },
+    { frame: tWPC, z: 1.25, fx: 935, fy: 425 },
+    { frame: tAgain, z: 1.24, fx: 1095, fy: 430 },
+    { frame: tLittle, z: 1.18, fx: 1030, fy: 460 },
+    { frame: durationInFrames - 1, z: 1.09, fx: 960, fy: 500 },
+  ]);
+
+  // Subtle room dimming on "Very little changed" (no wash or screen glow over faces)
+  const roomDim = 1 - 0.08 * fadeIn(frame, tLittle, 18);
+  const grow1950 = easeInOutCubic(progress(frame, tNext, 28));
+  const tlU = lerp(TL_U.y1949, TL_U.y1950, grow1950);
+  const exit1949Op = fadeOut(frame, 0, 10);
+  const tick1950Op = tagAlpha(frame, tNext, tLittle - 6, 12, 12);
+  const year1950Op = fadeIn(frame, tNext + 20, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1a1410" }}>
+      <CameraPlate cam={cam} filter={`brightness(${roomDim.toFixed(3)})`}>
+        <PlateImg file="council_table.jpg" />
+      </CameraPlate>
+
+      {/* Quiet polished table bottom edge, clear of faces, hats, and 1950 tick label */}
+      <LabelTag
+        text="The Women's Political Council"
+        opacity={tagAlpha(frame, tWPC, durationInFrames - 14, 12, 12)}
+        right={110}
+        bottom={TAG_BOTTOM_ABOVE_RULER}
+        maxWidth={760}
+        textAlign="center"
+      />
+
+      <TimelineBar
+        progressU={tlU}
+        ticksShown={frame >= tNext + 24 ? 2 : 1}
+        year1949Op={1}
+        year1950Op={year1950Op}
+        exitingTickLabel={{
+          u: TL_U.y1949,
+          text: "1949: told to get up",
+          opacity: exit1949Op,
+          left: 102,
+          maxWidth: 620,
+          textAlign: "left",
+          fixedNumberReason: "historical year spoken as 1949",
+        }}
+        tickLabel={{
+          u: TL_U.y1950,
+          text: "1950: Robinson becomes Council president",
+          opacity: tick1950Op,
+          left: 108,
+          maxWidth: 620,
+          textAlign: "left",
+          fixedNumberReason: "historical year spoken as the next year after 1949",
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// Shared anchor constants for seamless scene-to-scene transitions
+const MAYOR_END_CAM: CameraState = { z: 1.12, fx: 970, fy: 530 };
+const S08_START_CAM: CameraState = { z: 1.32, fx: 910, fy: 355 };
+
+// Perspective corners of the blank folded letter sheet in mayor_desk.jpg
+const LETTER_TL = { x: 1145, y: 610 };
+const LETTER_TR = { x: 1500, y: 636 };
+const LETTER_BL = { x: 955, y: 898 };
+const LETTER_BR = { x: 1408, y: 954 };
+const GROUP_TOTAL = 25;
+
+const GROUP_DOTS: { x: number; y: number }[] = Array.from({ length: GROUP_TOTAL }, (_, i) => {
+  const row = Math.floor(i / 5);
+  const col = i % 5;
+  const u = 0.19 + (0.81 - 0.19) * (col / 4);
+  const v = 0.18 + (0.82 - 0.18) * (row / 4);
+  const tx = lerp(LETTER_TL.x, LETTER_TR.x, u);
+  const ty = lerp(LETTER_TL.y, LETTER_TR.y, u);
+  const bx = lerp(LETTER_BL.x, LETTER_BR.x, u);
+  const by = lerp(LETTER_BL.y, LETTER_BR.y, u);
+  return { x: lerp(tx, bx, v), y: lerp(ty, by, v) };
+});
+
+// ---------------------------------------------------------------------------
+// s04 — May 1954: empty mayor's office, sunlight sliding across the letter
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tMay = at("May");
+  const tAtLeast = at("At least");
+  const tGroups = at("local groups");
+  const tTalking = at("talking");
+  const tBoycott = at("boycott");
+  const tRefuses = at("refuses to ride");
+  const tStill = at("Still, very little");
+
+  const cam = evalCamera(frame, [
+    { frame: 0, z: 1.09, fx: 960, fy: 525 },
+    { frame: tGroups, z: 1.24, fx: 990, fy: 625 },
+    { frame: tBoycott, z: 1.32, fx: 1060, fy: 675 },
+    { frame: tRefuses, z: 1.38, fx: 1125, fy: 695 },
+    { frame: tStill, z: 1.20, fx: 1015, fy: 575 },
+    { frame: durationInFrames - 1, ...MAYOR_END_CAM },
+  ]);
+
+  // Soft wide sunlit beam traveling from left window across envelope and letter
+  const beamP = easeInOutCubic(progress(frame, 0, Math.max(1, tStill)));
+  const beamX = lerp(380, 1490, beamP);
+  const beamOp = 0.72 * (1 - 0.55 * fadeIn(frame, tStill, 24));
+  const roomBright = 1.0 - 0.09 * fadeIn(frame, tStill, 24);
+
+  // 25 ink tally dots directly inside the blank folded letter sheet (Rule #2)
+  // Climbs one-by-one between "At least" and "talking", matching spoken "25 local groups"
+  const groupOp = tagAlpha(frame, tAtLeast - 6, tStill - 6, 10, 12);
+  const countSpan = Math.max(1, tTalking - tAtLeast);
+  const litCount =
+    frame < tAtLeast
+      ? 0
+      : Math.min(GROUP_TOTAL, Math.floor(((frame - tAtLeast) / countSpan) * GROUP_TOTAL) + 1);
+  const restCount = GROUP_TOTAL - litCount;
+  if (litCount + restCount !== GROUP_TOTAL) {
+    throw new Error(`s04 groups counter mismatch: ${litCount} + ${restCount} !== ${GROUP_TOTAL}`);
+  }
+
+  const grow1954 = easeInOutCubic(progress(frame, tMay, 42));
+  const tlU = lerp(TL_U.y1950, TL_U.may1954, grow1954);
+  const mayTickOp = tagAlpha(frame, tMay, tBoycott - 10, 12, 12);
+  const year1954Op = fadeIn(frame, tMay + 34, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1d1712" }}>
+      <CameraPlate cam={cam} filter={`brightness(${roomBright.toFixed(3)})`}>
+        <PlateImg file="mayor_desk.jpg" />
+        {/* Soft feathered diagonal window light sliding slowly across the letter (empty office, no people) */}
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: STAGE_W,
+            height: STAGE_H,
+            pointerEvents: "none",
+            background: `linear-gradient(116deg, rgba(255,244,210,0) ${((beamX - 420) / STAGE_W * 100).toFixed(1)}%, rgba(255,242,202,0.52) ${(beamX / STAGE_W * 100).toFixed(1)}%, rgba(255,244,210,0) ${((beamX + 420) / STAGE_W * 100).toFixed(1)}%)`,
+            mixBlendMode: "soft-light",
+            opacity: beamOp,
+          }}
+        />
+        {/* 25 hand-inked group dots lying in perspective on the blank letter sheet */}
+        {groupOp > 0.005 ? (
+          <svg
+            viewBox={`0 0 ${STAGE_W} ${STAGE_H}`}
+            width={STAGE_W}
+            height={STAGE_H}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              pointerEvents: "none",
+              opacity: groupOp,
+            }}
+          >
+            {GROUP_DOTS.map((pt, i) => {
+              const isLit = i < litCount;
+              return isLit ? (
+                <circle
+                  key={i}
+                  data-counted="groups"
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={10.5}
+                  fill="#2C1E13"
+                  stroke="rgba(96, 68, 44, 0.75)"
+                  strokeWidth={2}
+                />
+              ) : (
+                <circle
+                  key={i}
+                  data-counted="groups-rest"
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={10.5}
+                  fill="none"
+                  stroke="#7A5B3E"
+                  strokeWidth={3}
+                  strokeDasharray="4 4"
+                />
+              );
+            })}
+          </svg>
+        ) : null}
+      </CameraPlate>
+
+      <LabelTag
+        text="Boycott: everyone refuses to ride"
+        opacity={tagAlpha(frame, tBoycott, tStill - 6, 12, 12)}
+        left={110}
+        bottom={TAG_BOTTOM_ABOVE_RULER}
+        maxWidth={820}
+      />
+
+      {/* Running count badge on smooth mahogany desk lower-right, clear of pen and ruler strip */}
+      {groupOp > 0.005 ? (
+        <div
+          data-safe-check="true"
+          style={{
+            position: "absolute",
+            right: 120,
+            bottom: TAG_BOTTOM_ABOVE_RULER,
+            minWidth: 112,
+            padding: "14px 26px",
+            backgroundColor: PAPER_BG,
+            border: `1.5px solid ${PAPER_BORDER}`,
+            borderRadius: 10,
+            boxShadow: "0 6px 20px rgba(24, 16, 10, 0.22)",
+            opacity: groupOp,
+            transform: `translateY(${((1 - groupOp) * 8).toFixed(1)}px)`,
+            textAlign: "center",
+            pointerEvents: "none",
+          }}
+        >
+          <span
+            data-counter="groups"
+            data-total={String(GROUP_TOTAL)}
+            style={{
+              fontFamily: LABEL_FONT,
+              fontSize: 46,
+              fontWeight: 600,
+              lineHeight: 1.18,
+              color: INK_DARK,
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {litCount}
+          </span>
+        </div>
+      ) : null}
+
+      {/* Flat cream ruler strip grows across the 3.5-year gap to May 1954 (uses existing label once) */}
+      <TimelineBar
+        progressU={tlU}
+        ticksShown={frame >= tMay + 38 ? 3 : 2}
+        year1949Op={1}
+        year1950Op={1}
+        year1954Op={year1954Op}
+        tickLabel={{
+          u: TL_U.may1954,
+          text: "May 1954: a letter to the mayor",
+          opacity: mayTickOp,
+          left: 110,
+          maxWidth: 780,
+          textAlign: "left",
+          fixedNumberReason: "historical date spoken by narration",
+          showStem: false,
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shared tight-crop anchor for s05 end / s06_hold / s07 start
+// Strictly y <= 340 px in basement.jpg: ZERO hand, ZERO machine, ZERO paper!
+// ---------------------------------------------------------------------------
+const HOLD_CAM: CameraState = { z: 3.18, fx: 800, fy: 170 };
+
+// ---------------------------------------------------------------------------
+// s05 — Thursday night: dissolve from mayor's desk into dark night window,
+// then brass lamp warms ON before gliding left onto Robinson's shoulder
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tThu = at("Thursday");
+  const tRosa = at("Rosa Parks");
+  const tLate = at("late at night");
+  const tJAR = at("Jo Ann Robinson");
+  const tWhat = at("What would you do");
+
+  // Seamless dissolve from s04's exact mayor_desk frame into dark basement crop
+  const enterP = easeInOutCubic(progress(frame, 0, 42));
+  const mayorOp = 1 - enterP;
+
+  // Every keyframe keeps z >= 3.10 and fy <= 174 so visible bottom y <= 348 (above machine & hand)
+  const cam = evalCamera(frame, [
+    { frame: 0, z: 3.12, fx: 1320, fy: 173 },
+    { frame: tRosa, z: 3.12, fx: 1275, fy: 173 },
+    { frame: tLate, z: 3.15, fx: 1125, fy: 171 },
+    { frame: tJAR, z: 3.18, fx: 930, fy: 170 },
+    { frame: tWhat - 12, z: 3.18, fx: 800, fy: 170 },
+    { frame: durationInFrames - 1, z: 3.18, fx: 800, fy: 170 },
+  ]);
+
+  // Lamp begins OFF in cool night shadow; warms ON cleanly before Robinson enters frame
+  const lampOnP = easeInOutCubic(progress(frame, Math.max(48, tRosa - 28), Math.max(24, tLate - (tRosa - 28) + 8)));
+  const roomBright = lerp(0.44, 0.92, lampOnP);
+  const breath = 0.06 * Math.sin((frame / 30) * Math.PI * 0.65) * lampOnP;
+  const lampOp = 0.58 * lampOnP;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#141114" }}>
+      <CameraPlate cam={cam} filter={`brightness(${roomBright.toFixed(3)})`}>
+        <PlateImg file="basement.jpg" />
+        <LampGlow opacity={lampOp} breath={breath} />
+      </CameraPlate>
+
+      {/* Dissolve cleanly out of s04's final mayor_desk frame */}
+      {mayorOp > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: mayorOp,
+            pointerEvents: "none",
+          }}
+        >
+          <CameraPlate cam={MAYOR_END_CAM} filter="brightness(0.91)">
+            <PlateImg file="mayor_desk.jpg" />
+          </CameraPlate>
+        </div>
+      ) : null}
+
+      {/* "Thursday night" cream paper tag upper-right, clear of Hex stamp and lamp */}
+      <LabelTag
+        text="Thursday night"
+        opacity={tagAlpha(frame, tThu, tLate + 12, 12, 12)}
+        right={140}
+        top={185}
+      />
+      {/* Question sits on quiet mid-tone plaster wall, stays straight into s06_hold */}
+      <LabelTag
+        text="What would you do before morning?"
+        opacity={fadeIn(frame, tWhat, 12)}
+        centerX={1010}
+        top={235}
+        maxWidth={560}
+        textAlign="center"
+      />
+
+      {/* Flat cream ruler strip already reaches December 1955 end tick with "1955" fixed there */}
+      <TimelineBar
+        progressU={TL_U.dec1955}
+        ticksShown={3}
+        decTickOp={1}
+        year1949Op={1}
+        year1950Op={1}
+        year1954Op={1}
+        year1955Op={1}
+        tickLabel={{
+          u: TL_U.dec1955,
+          text: "December 1955: Rosa Parks is arrested",
+          opacity: fadeIn(frame, 0, 10),
+          right: 96,
+          maxWidth: 1120,
+          textAlign: "center",
+          fixedNumberReason: "historical date spoken by narration",
+          compact: true,
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06_hold — Silent 5 s hold: exact same tight crop, lamp breathes, CountdownRing
+// ---------------------------------------------------------------------------
+const s06_hold: React.FC = () => {
+  const { frame, durationSec } = useScene();
+  const breath = 0.08 * Math.sin((frame / 30) * Math.PI * 0.8);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#141114" }}>
+      <CameraPlate cam={HOLD_CAM} filter="brightness(0.92)">
+        <PlateImg file="basement.jpg" />
+        <LampGlow opacity={0.58} breath={breath} />
+      </CameraPlate>
+
+      <LabelTag
+        text="What would you do before morning?"
+        opacity={1}
+        centerX={1010}
+        top={235}
+        maxWidth={560}
+        textAlign="center"
+      />
+
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        y={540}
+        color="#F2C14E"
+        trackColor="rgba(247, 240, 226, 0.30)"
+      />
+
+      {/* Flat cream ruler strip stays at December 1955 end tick */}
+      <TimelineBar
+        progressU={TL_U.dec1955}
+        ticksShown={3}
+        decTickOp={1}
+        year1949Op={1}
+        year1950Op={1}
+        year1954Op={1}
+        year1955Op={1}
+        tickLabel={{
+          u: TL_U.dec1955,
+          text: "December 1955: Rosa Parks is arrested",
+          opacity: 1,
+          right: 96,
+          maxWidth: 1120,
+          textAlign: "center",
+          fixedNumberReason: "historical date spoken by narration",
+          compact: true,
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07 — Reveal: pull back from tight crop to machine, crossfade to full crew,
+// then dissolve to dawn neighborhoods and council table (exact s08 frame 0)
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tColleague = at("colleague and two students");
+  const tTurned = at("turned out");
+  const tLeaflets = at("leaflets");
+  const tStay = at("Stay off the buses");
+  const tCarried = at("carried them");
+  const tMinisters = at("ministers");
+
+  // Starts at EXACT HOLD_CAM (zero cut!), pulls cleanly back to full basement.jpg
+  // Keep gentle zoom so all four workers stay visible after the crossfade to basement_full.jpg
+  const cam = evalCamera(frame, [
+    { frame: 0, ...HOLD_CAM },
+    { frame: tColleague + 6, z: 1.07, fx: 960, fy: 540, ease: easeInOutCubic },
+    { frame: tTurned, z: 1.09, fx: 970, fy: 536 },
+    { frame: tStay, z: 1.08, fx: 985, fy: 540 },
+    { frame: tCarried, z: 1.06, fx: 965, fy: 540 },
+    { frame: durationInFrames - 1, z: 1.06, fx: 960, fy: 540 },
+  ]);
+
+  // Smooth crossfade to basement_full.jpg across "turned out about 52,000 leaflets"
+  const fullMix = easeInOutCubic(progress(frame, tTurned - 4, 68));
+  const brightLift = Math.min(1.0, 0.92 + 0.08 * fadeIn(frame, 0, 52));
+  const breath = 0.04 * Math.sin((frame / 30) * Math.PI * 0.7);
+
+  // "then people carried them through the city's Black neighborhoods" -> street_dawn.jpg
+  const streetMix = easeInOutCubic(progress(frame, tCarried - 22, 46));
+  const streetCam = evalCamera(frame, [
+    { frame: Math.max(0, tCarried - 22), z: 1.14, fx: 910, fy: 540 },
+    { frame: Math.max(1, tMinisters + 34), z: 1.09, fx: 955, fy: 525 },
+    { frame: durationInFrames - 1, z: 1.08, fx: 960, fy: 525 },
+  ]);
+
+  // "and ministers and newspapers spread the word" -> council_table.jpg landing on s08 frame 0
+  const councilMix = easeInOutCubic(progress(frame, tMinisters - 12, 46));
+  const councilCam = evalCamera(frame, [
+    { frame: Math.max(0, tMinisters - 12), z: 1.36, fx: 950, fy: 375 },
+    { frame: durationInFrames - 1, ...S08_START_CAM },
+  ]);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#141114" }}>
+      <CameraPlate cam={cam} filter={`brightness(${brightLift.toFixed(3)})`}>
+        <PlateImg file="basement.jpg" opacity={1} />
+        <PlateImg file="basement_full.jpg" opacity={fullMix} />
+        <LampGlow opacity={0.58 * (1 - fullMix)} breath={breath * (1 - fullMix)} />
+      </CameraPlate>
+
+      {/* Dawn street neighborhoods as leaflets are carried out across Montgomery */}
+      {streetMix > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: streetMix,
+            pointerEvents: "none",
+          }}
+        >
+          <CameraPlate cam={streetCam}>
+            <PlateImg file="street_dawn.jpg" />
+          </CameraPlate>
+        </div>
+      ) : null}
+
+      {/* Evening council table as ministers and newspapers spread the word (seamless into s08) */}
+      {councilMix > 0.005 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: councilMix,
+            pointerEvents: "none",
+          }}
+        >
+          <CameraPlate cam={councilCam}>
+            <PlateImg file="council_table.jpg" />
+          </CameraPlate>
+        </div>
+      ) : null}
+
+      {/* Hold question fades out cleanly as pull-back reveals the machine */}
+      <LabelTag
+        text="What would you do before morning?"
+        opacity={fadeOut(frame, 0, 12)}
+        centerX={1010}
+        top={235}
+        maxWidth={560}
+        textAlign="center"
+      />
+
+      {/* Quiet warm plaster wall above machine, leaves cleanly with the basement */}
+      <LabelTag
+        text="About 52,000 leaflets by morning"
+        opacity={tagAlpha(frame, tLeaflets - 10, tCarried - 26, 12, 12)}
+        centerX={795}
+        top={66}
+        maxWidth={400}
+        textAlign="center"
+        fixedNumberReason="spoken historical estimate, not counted on screen"
+      />
+
+      {/* Flat cream ruler strip stays at December 1955 end tick */}
+      <TimelineBar
+        progressU={TL_U.dec1955}
+        ticksShown={3}
+        decTickOp={1}
+        year1949Op={1}
+        year1950Op={1}
+        year1954Op={1}
+        year1955Op={1}
+        tickLabel={{
+          u: TL_U.dec1955,
+          text: "December 1955: Rosa Parks is arrested",
+          opacity: 1,
+          right: 96,
+          maxWidth: 1120,
+          textAlign: "center",
+          fixedNumberReason: "historical date spoken by narration",
+          compact: true,
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08 — Council table, closer: Claudette Colvin & Rosa Parks, then pull back
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tNine = at("Nine months earlier");
+  const tColvin = at("Claudette Colvin");
+  const tNoBoycott = at("no boycott");
+  const tRosa = at("Rosa Parks");
+  const tReady = at("ready to burn");
+  const tPeople = at("People who knew");
+
+  const cam = evalCamera(frame, [
+    { frame: 0, ...S08_START_CAM },
+    { frame: tNine, z: 1.36, fx: 935, fy: 355 },
+    { frame: tColvin, z: 1.38, fx: 950, fy: 350 },
+    { frame: tNoBoycott, z: 1.38, fx: 955, fy: 350 },
+    { frame: tRosa, z: 1.36, fx: 930, fy: 355 },
+    { frame: tReady, z: 1.24, fx: 955, fy: 420 },
+    { frame: tPeople, z: 1.16, fx: 960, fy: 465 },
+    { frame: durationInFrames - 1, z: 1.08, fx: 960, fy: 505 },
+  ]);
+
+  const dimColvin = 0.06 * fadeIn(frame, tNoBoycott, 14) * fadeOut(frame, tRosa - 4, 16);
+
+  // Ruler already reaches December 1955 end tick; on Colvin sentence, March 1955 tick
+  // appears a little to the LEFT of the end tick while December 1955 stays at the end tick.
+  const marTickOp = fadeIn(frame, tColvin - 6, 12);
+  // Lift December 1955 cleanly BEFORE March 1955 fades in; lower it AFTER March 1955 fades out.
+  const liftP =
+    easeInOutCubic(progress(frame, tColvin - 14, 12)) *
+    (1 - easeInOutCubic(progress(frame, tPeople, 14)));
+  const decBottom = lerp(TAG_BOTTOM_ABOVE_RULER, 207, liftP);
+  const colvinOp = tagAlpha(frame, tColvin, tPeople - 14, 12, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1a1410" }}>
+      <CameraPlate cam={cam} filter={`brightness(${(1 - dimColvin).toFixed(3)})`}>
+        <PlateImg file="council_table.jpg" />
+      </CameraPlate>
+
+      {/* December 1955 stays at the end tick; March 1955 appears to its LEFT on Colvin */}
+      <TimelineBar
+        progressU={TL_U.dec1955}
+        ticksShown={3}
+        marTickOp={marTickOp}
+        decTickOp={1}
+        year1949Op={1}
+        year1950Op={1}
+        year1954Op={1}
+        year1955Op={1}
+        tickLabel={{
+          u: TL_U.dec1955,
+          text: "December 1955: Rosa Parks is arrested",
+          opacity: 1,
+          right: 96,
+          bottom: decBottom,
+          maxWidth: 1120,
+          textAlign: "center",
+          fixedNumberReason: "historical date spoken by narration",
+          compact: true,
+        }}
+        secondTickLabel={
+          colvinOp > 0.005
+            ? {
+                u: TL_U.mar1955,
+                text: "March 1955: Claudette Colvin, 15, is arrested",
+                opacity: colvinOp,
+                right: 250,
+                bottom: TAG_BOTTOM_ABOVE_RULER,
+                maxWidth: 1280,
+                textAlign: "center",
+                fixedNumberReason: "historical date and age spoken by narration",
+                compact: true,
+              }
+            : undefined
+        }
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09 — Collective campaign: dawn street pulls back revealing more walkers
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tOrg = at("organize");
+  const tTerm = at("collective campaign");
+  const tOutside = at("From outside");
+
+  // Pull back smoothly from the center group of walkers to reveal the full community
+  // along the sidewalk, ending at exact frame 0 of s10.
+  const cam = evalCamera(frame, [
+    { frame: 0, z: 1.38, fx: 895, fy: 545 },
+    { frame: tOrg, z: 1.34, fx: 910, fy: 542 },
+    { frame: tTerm, z: 1.16, fx: 945, fy: 535 },
+    { frame: tOutside, z: 1.08, fx: 958, fy: 532 },
+    { frame: durationInFrames - 1, z: 1.06, fx: 960, fy: 530 },
+  ]);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1a1612" }}>
+      <CameraPlate cam={cam}>
+        <PlateImg file="street_dawn.jpg" />
+      </CameraPlate>
+
+      {/* Term label sits cleanly in quiet dawn sky, clear of lamp post globe */}
+      <LabelTag
+        text="Collective campaign"
+        opacity={fadeIn(frame, tTerm, 12)}
+        centerX={775}
+        top={86}
+        textAlign="center"
+      />
+
+      {/* Flat cream ruler strip keeps all 5 ticks and December 1955 at the end tick */}
+      <TimelineBar
+        progressU={TL_U.dec1955}
+        ticksShown={5}
+        year1949Op={1}
+        year1950Op={1}
+        year1954Op={1}
+        year1955Op={1}
+        tickLabel={{
+          u: TL_U.dec1955,
+          text: "December 1955: Rosa Parks is arrested",
+          opacity: 1,
+          right: 96,
+          maxWidth: 1120,
+          textAlign: "center",
+          fixedNumberReason: "historical date spoken by narration",
+          compact: true,
+        }}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s10 — Closing payoff: the whole timeline lights up with "six years" vs "four days"
+// ---------------------------------------------------------------------------
+const s10: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const tFour = at("four days");
+  const tYears = at("getting ready for years");
+  const tOnly = at("only the part");
+
+  // Exact match to end of s09, gently easing forward (NO brightness/glow overlay on people)
+  const cam = evalCamera(frame, [
+    { frame: 0, z: 1.06, fx: 960, fy: 530 },
+    { frame: durationInFrames - 1, z: 1.12, fx: 995, fy: 515 },
+  ]);
+
+  const fourDaysOp = fadeIn(frame, tFour - 2, 12);
+  const sliverGrow = easeInOutCubic(progress(frame, tFour - 2, 16));
+  const tlU = lerp(TL_U.dec1955, TL_U.end, sliverGrow);
+
+  const lit = easeInOutCubic(progress(frame, tYears - 4, 24));
+  const sixYearsOp = fadeIn(frame, tYears, 14);
+  const fourDaysPulse = Math.max(0, fadeIn(frame, tOnly - 4, 10) * fadeOut(frame, tOnly + 18, 16));
+  const exitDecOp = fadeOut(frame, 0, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: "#1a1612" }}>
+      <CameraPlate cam={cam}>
+        <PlateImg file="street_dawn.jpg" />
+      </CameraPlate>
+
+      {/* Fade out s09's term cleanly across the first 10 frames */}
+      <LabelTag
+        text="Collective campaign"
+        opacity={fadeOut(frame, 0, 10)}
+        centerX={775}
+        top={86}
+        textAlign="center"
+      />
+
+      {/* Sound-off payoff: high-contrast dark bracket & "six years" vs tiny "four days" sliver on the cream band */}
+      <TimelineBar
+        progressU={tlU}
+        ticksShown={5}
+        year1949Op={1}
+        year1950Op={1}
+        year1954Op={1}
+        year1955Op={1}
+        exitingTickLabel={
+          exitDecOp > 0.005
+            ? {
+                u: TL_U.dec1955,
+                text: "December 1955: Rosa Parks is arrested",
+                opacity: exitDecOp,
+                right: 96,
+                maxWidth: 1120,
+                textAlign: "center",
+                fixedNumberReason: "historical date spoken by narration",
+                compact: true,
+              }
+            : undefined
+        }
+        lit={lit}
+        sixYearsOpacity={sixYearsOp}
+        fourDaysOpacity={fourDaysOp}
+        fourDaysPulse={fourDaysPulse}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card — shared STEMhop end card
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11_end_card,
+};
