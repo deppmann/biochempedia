@@ -317,6 +317,16 @@ class World:
         self.veil = Rectangle(width=6.2, height=6.6, stroke_width=0, fill_color=BG, fill_opacity=veil).move_to([STRIP_X, 0, 0])
         self.veil.set_z_index(20)
         self.veil.layout_ok = True
+        # 26 Dec: the chain sits in a mitochondrion's inner membrane; only electrons cross, by a shuttle
+        self.mito = VGroup(
+            RoundedRectangle(width=5.6, height=5.7, corner_radius=.9, color=GREY, stroke_width=3,
+                             fill_color=GREY, fill_opacity=.05).move_to([3.75, -.4, 0]),
+            label("mitochondrion", 5.2, 2.78, 24),
+            label("intermembrane space", 3.75, 2.12, 24, GREY),
+            label("matrix", 5.5, -2.85, 24, GREY),
+            label("inner membrane", 2.45, -.66, 24),
+            T("shuttle carries\nelectrons in", 24, YELLOW, line_spacing=.8).move_to([-1.4, -.4, 0]) if drop else VGroup())
+        self.shuttle = T("shuttle carries\nelectrons in", 24, YELLOW, line_spacing=.8).move_to([-1.4, -.4, 0])
         self.counter = Counter()
         self.counter_on = counter
         rate = ValueTracker(1.0)
@@ -333,7 +343,7 @@ class World:
 
     def right(self):
         s = self.strip
-        parts = [s.band, s.blocks, s.synth, s.crowd, s.few, s.labels]
+        parts = [self.mito, s.band, s.blocks, s.synth, s.crowd, s.few, s.labels]
         if self.oxygen:
             parts.append(s.acc)
         return parts
@@ -477,10 +487,12 @@ class S02Shuttle(SpokenScene):
         self.play(tok.ovr.animate.set_value(1.0), run_time=.7)
         self.at("becomes nadh")
         self.play(Transform(lab, T("NADH", 28, PURPLE).move_to(lab.get_center())), run_time=.5)
-        self.at("at the chain")
-        chain = label("chain", w.strip.bx[1], -.85, 28, GREEN)
+        self.at("a shuttle carries")
         drop = drop_line()
-        self.play(tok.u.animate.set_value(u_at(LOOP_L, 2)), FadeIn(drop), FadeIn(chain), run_time=1.5, rate_func=smooth)
+        self.play(tok.u.animate.set_value(u_at(LOOP_L, 2)), FadeIn(drop), FadeIn(w.shuttle), run_time=1.5, rate_func=smooth)
+        self.at("at the chain")
+        chain = label("chain", w.strip.bx[1], -1.1, 28, GREEN)
+        self.play(FadeIn(chain), run_time=.5)
         self.at("drops them off")
         e1, e2 = Dot(radius=.075, color=YELLOW), Dot(radius=.075, color=YELLOW)
         e1.move_to(tok.get_center() + LEFT * .08)
@@ -692,7 +704,7 @@ class S06Jam(SpokenScene):
         self.play(w.counter.nad.animate.set_value(0.0), run_time=rt, rate_func=linear)
         self.at("glycolysis stops")
         self.play(w.wheel.spin.animate.set_value(0.0), run_time=1.2)
-        self.at("last atp supply")
+        self.at("steady")
         self.play(Indicate(w.counter.frame, color=PURPLE), run_time=.8)
         self.finish()
 
@@ -796,7 +808,7 @@ class S10Products(SpokenScene):
         # right half becomes the products panel: remove the strip pieces, keep wheel, loop, counter
         for m in [w.strip.band, w.strip.blocks, w.strip.synth, w.strip.crowd, w.strip.few, w.strip.labels]:
             self.remove(m)
-        self.remove(w.strip.flows, w.veil)
+        self.remove(w.strip.flows, w.veil, w.mito)
         stack = pyruvate_stack()
         self.add(stack)
         self.at("in muscle")
