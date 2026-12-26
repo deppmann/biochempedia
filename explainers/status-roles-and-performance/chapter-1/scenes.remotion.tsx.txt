@@ -1,0 +1,2386 @@
+// ===== shared.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, lerp, progress } from "../../engine/src";
+
+// ---------------------------------------------------------------------------
+// Palette: one color, one meaning for the whole film.
+// Neutral gray before s06; teal & amber appear ONLY from s06 onward.
+// ---------------------------------------------------------------------------
+export const PALETTE = {
+  neutral: "#6E7478",       // pending/unassigned cord (s02 - s05_hold)
+  neutralDark: "#4B5054",
+  teal: "#1F7A7A",          // library role / paid work (s06 - s09)
+  tealBright: "#2D9A9A",
+  amber: "#C9821E",         // older sibling status / unpaid family care (s06 - s09)
+  amberBright: "#E09B32",
+  ink: "#2A2622",           // warm dark ink for cream paper tags
+  cream: "#FBF5E8",         // soft cream outline halo / paper tag
+  paperBg: "rgba(250, 244, 232, 0.95)",
+  paperBorder: "rgba(42, 38, 34, 0.24)",
+  paperShadow: "0 4px 14px rgba(34, 28, 22, 0.16)",
+  canvasBg: "#EFE7D6",
+};
+
+export const LABEL_FONT = "'Avenir Next', 'Helvetica Neue', system-ui, sans-serif";
+export const LABEL_SIZE = 46; // px at 1920x1080 (phone readable, >= 34 px min)
+
+// Minimum background scale per director's rule so rough paper edges never show
+export const MIN_BG_SCALE = 1.06;
+
+// ---------------------------------------------------------------------------
+// Measured pixel coordinates (1920 x 1080) from grid overlays on media/*.jpg
+// ---------------------------------------------------------------------------
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+export const ANCHORS = {
+  // Chair (same spot in corner_story_hour & corner_new_reader)
+  chairBackLeft: { x: 798, y: 766 },
+  chairBackInnerLeft: { x: 834, y: 754 },
+  chairBackInnerRight: { x: 992, y: 754 },
+  chairBackRight: { x: 1024, y: 766 },
+  chairCenter: { x: 912, y: 840 },
+  chairSeatOutline: { x: 778, y: 758, w: 280, h: 274, rx: 28 },
+
+  // Closed left exit door (corner_story_hour)
+  closedDoorPoly: "18,54 146,92 146,668 18,735",
+
+  // Open left exit doorway (corner_new_reader)
+  openDoorLeft: { x: 18, y: 54, w: 210, h: 660 },
+
+  // Story-hour people
+  directorStory: { x: 334, y: 342 },        // right elbow/waist edge (clear of face 268,178 & hands 315,405)
+  clerkDesk: { x: 1134, y: 342 },           // left rim of desk beside clerk forearms
+  clerkClipboard: { x: 1260, y: 356 },      // blank clipboard on curved desk
+  rugSheetTarget: { x: 1148, y: 742 },      // quiet rug spot beside reader in s07 when clerk brings sheet
+  childBack: { x: 742, y: 522 },            // red-haired girl's outer right shoulder (clear of face 715,450 & hands 695,590)
+  brotherStory: { x: 1338, y: 760 },        // little brother's left shoulder (clear of face 1395,665)
+  readerSleeve: { x: 1016, y: 672 },        // sister's right sleeve/arm holding book
+
+  // New-reader people (updated plate: olive-shirt man reader, empty polka-dot cushion, ONE brother leaving left door)
+  directorNew: { x: 406, y: 334 },          // director's outer right blazer sleeve edge
+  brotherDoor: { x: 186, y: 468 },          // departing brother's yellow sweater in left doorway (ONLY valid amber anchor in new_reader!)
+  sisterDoor: { x: 72, y: 352 },            // departing sister's terracotta cardigan next to him in left doorway
+  amberStoolCenter: { x: 186, y: 742 },     // small amber 'older sister' stool carried/placed at outgoing reader's side
+  amberStoolTie: { x: 212, y: 696 },        // top rim tie point where amber cord attaches to the amber stool
+
+  // Departing pair ring in open left exit doorway (corner_new_reader)
+  doorwayEllipse: { cx: 114, cy: 416, rx: 102, ry: 274 },
+
+  // Parent with stroller in back-right double doors
+  strollerCenter: { x: 1692, y: 342 },
+  strollerRx: 98,
+  strollerRy: 192,
+
+  // Dragon book polygons in full-plate coords (1920x1080)
+  bookLibraryPoly: "963,538 1173,554 1152,684 944,668",
+  bookHomePoly: "604,464 860,498 1068,490 1136,762 918,796 642,742",
+};
+
+// ---------------------------------------------------------------------------
+// Camera helpers: clamped so scaled plate NEVER reveals paper edges
+// ---------------------------------------------------------------------------
+export function clampCameraFocus(focusX: number, focusY: number, scale: number): Pt {
+  const s = Math.max(MIN_BG_SCALE, scale);
+  const halfW = 960 / s;
+  const halfH = 540 / s;
+  return {
+    x: clamp(focusX, halfW, 1920 - halfW),
+    y: clamp(focusY, halfH, 1080 - halfH),
+  };
+}
+
+export function cameraTransform(focusX: number, focusY: number, scale: number): string {
+  const s = Math.max(MIN_BG_SCALE, scale);
+  const c = clampCameraFocus(focusX, focusY, s);
+  const tx = 960 - c.x * s;
+  const ty = 540 - c.y * s;
+  return `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${s.toFixed(4)})`;
+}
+
+export function worldToScreen(wx: number, wy: number, focusX: number, focusY: number, scale: number): Pt {
+  const s = Math.max(MIN_BG_SCALE, scale);
+  const c = clampCameraFocus(focusX, focusY, s);
+  return {
+    x: 960 + (wx - c.x) * s,
+    y: 540 + (wy - c.y) * s,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Cord geometry helpers (smooth cubic curves + taut straight interpolation)
+// ---------------------------------------------------------------------------
+export interface CordGeometry {
+  p0: Pt;
+  c1: Pt;
+  c2: Pt;
+  p3: Pt;
+}
+
+export type CordId = "director" | "clerk" | "child" | "brother";
+
+// Slack paths in corner_story_hour (curves miss EVERY face & hand)
+export const STORY_CORDS_SLACK: Record<CordId, CordGeometry> = {
+  director: {
+    p0: ANCHORS.directorStory,
+    c1: { x: 755, y: 195 },
+    c2: { x: 820, y: 225 },
+    p3: { x: 794, y: 766 },
+  },
+  clerk: {
+    p0: ANCHORS.clerkDesk,
+    c1: { x: 1188, y: 472 },
+    c2: { x: 1204, y: 690 },
+    p3: { x: 1026, y: 768 },
+  },
+  child: {
+    p0: ANCHORS.childBack,
+    c1: { x: 742, y: 625 },
+    c2: { x: 764, y: 726 },
+    p3: { x: 834, y: 756 },
+  },
+  brother: {
+    p0: ANCHORS.brotherStory,
+    c1: { x: 1226, y: 822 },
+    c2: { x: 1106, y: 838 },
+    p3: { x: 1018, y: 798 },
+  },
+};
+
+// Detached midair slack paths for s04 & s05_hold (no spoiler color clue!)
+export const DETACHED_CORDS: Record<CordId, CordGeometry> = {
+  director: {
+    p0: ANCHORS.directorStory,
+    c1: { x: 760, y: 200 },
+    c2: { x: 798, y: 250 },
+    p3: { x: 768, y: 708 },
+  },
+  clerk: {
+    p0: ANCHORS.clerkDesk,
+    c1: { x: 1176, y: 452 },
+    c2: { x: 1212, y: 625 },
+    p3: { x: 1176, y: 702 },
+  },
+  child: {
+    p0: ANCHORS.childBack,
+    c1: { x: 728, y: 595 },
+    c2: { x: 742, y: 660 },
+    p3: { x: 786, y: 698 },
+  },
+  brother: {
+    p0: ANCHORS.brotherStory,
+    c1: { x: 1242, y: 808 },
+    c2: { x: 1168, y: 834 },
+    p3: { x: 1094, y: 816 },
+  },
+};
+
+// Anchor paths in corner_new_reader (3 teal cords end on the chair; brother amber cord runs ONLY from little brother to sister in left doorway)
+export const NEW_READER_CORDS: Record<CordId, CordGeometry> = {
+  director: {
+    p0: ANCHORS.directorNew,
+    c1: { x: 762, y: 206 },
+    c2: { x: 802, y: 242 },
+    p3: { x: 802, y: 772 },
+  },
+  clerk: {
+    p0: ANCHORS.clerkDesk,
+    c1: { x: 1188, y: 472 },
+    c2: { x: 1204, y: 690 },
+    p3: { x: 1024, y: 772 },
+  },
+  child: {
+    p0: { x: 738, y: 518 },
+    c1: { x: 742, y: 625 },
+    c2: { x: 764, y: 726 },
+    p3: { x: 834, y: 774 },
+  },
+  brother: {
+    // Ties departing brother's sweater cleanly down to the small amber 'older sister' stool at outgoing reader's side
+    p0: ANCHORS.brotherDoor,
+    c1: { x: 254, y: 546 },
+    c2: { x: 256, y: 636 },
+    p3: ANCHORS.amberStoolTie,
+  },
+};
+
+// For brother's cord gliding across the room in s06/s09:
+// Start point in story_hour -> end point at departing sister & brother in open left exit doorway.
+export const BROTHER_GLIDE_PATH_D = (t: number): string => {
+  // Smooth multi-point path along the open floor/rug so it NEVER crosses any face or body
+  const k = easeInOutCubic(t);
+  const p0 = lerpPt(ANCHORS.brotherStory, ANCHORS.brotherDoor, k);
+  const c1 = lerpPt({ x: 1226, y: 822 }, { x: 172, y: 954 }, k);
+  const c2 = lerpPt({ x: 1106, y: 838 }, { x: 476, y: 996 }, k);
+  const p3 = lerpPt({ x: 1018, y: 798 }, { x: 752, y: 924 }, k);
+  return bezierD({ p0, c1, c2, p3 });
+};
+
+export function lerpPt(a: Pt, b: Pt, t: number): Pt {
+  return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) };
+}
+
+export function lerpCord(a: CordGeometry, b: CordGeometry, t: number): CordGeometry {
+  const k = easeInOutCubic(t);
+  return {
+    p0: lerpPt(a.p0, b.p0, k),
+    c1: lerpPt(a.c1, b.c1, k),
+    c2: lerpPt(a.c2, b.c2, k),
+    p3: lerpPt(a.p3, b.p3, k),
+  };
+}
+
+export function tautCord(g: CordGeometry, tension: number): CordGeometry {
+  const k = clamp(tension);
+  const straightC1 = lerpPt(g.p0, g.p3, 0.33);
+  const straightC2 = lerpPt(g.p0, g.p3, 0.67);
+  return {
+    p0: g.p0,
+    c1: lerpPt(g.c1, straightC1, k * 0.85),
+    c2: lerpPt(g.c2, straightC2, k * 0.85),
+    p3: g.p3,
+  };
+}
+
+/**
+ * Tension curve for the director's cord that visually pulls taut & higher
+ * while keeping the red-haired girl's smiling face 100% clear.
+ */
+export function directorTautCord(g: CordGeometry, tension: number): CordGeometry {
+  const k = clamp(tension);
+  return {
+    p0: g.p0,
+    c1: lerpPt(g.c1, { x: 640, y: 162 }, k),
+    c2: lerpPt(g.c2, { x: 816, y: 195 }, k),
+    p3: g.p3,
+  };
+}
+
+export function bezierD(g: CordGeometry): string {
+  return `M ${g.p0.x.toFixed(1)} ${g.p0.y.toFixed(1)} C ${g.c1.x.toFixed(1)} ${g.c1.y.toFixed(1)}, ${g.c2.x.toFixed(1)} ${g.c2.y.toFixed(1)}, ${g.p3.x.toFixed(1)} ${g.p3.y.toFixed(1)}`;
+}
+
+export function cubicPointAt(g: CordGeometry, t: number): Pt {
+  const u = 1 - t;
+  const x = u * u * u * g.p0.x + 3 * u * u * t * g.c1.x + 3 * u * t * t * g.c2.x + t * t * t * g.p3.x;
+  const y = u * u * u * g.p0.y + 3 * u * u * t * g.c1.y + 3 * u * t * t * g.c2.y + t * t * t * g.p3.y;
+  return { x, y };
+}
+
+export function approxBezierLen(g: CordGeometry, steps = 24): number {
+  let len = 0;
+  let prev = g.p0;
+  for (let i = 1; i <= steps; i++) {
+    const p = cubicPointAt(g, i / steps);
+    len += Math.hypot(p.x - prev.x, p.y - prev.y);
+    prev = p;
+  }
+  return len;
+}
+
+// ---------------------------------------------------------------------------
+// Visual components
+// ---------------------------------------------------------------------------
+export const PlateBg: React.FC<{ src: string; opacity?: number; filter?: string }> = ({
+  src,
+  opacity = 1,
+  filter,
+}) => (
+  <Img
+    src={src}
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      objectFit: "cover",
+      opacity,
+      filter,
+    }}
+  />
+);
+
+/**
+ * Painted cord with soft cream outer halo so it reads cleanly over dark wood and rugs on a phone.
+ * Carries `data-counted` so counts.mjs reads the exact number of drawn cords.
+ */
+export interface PaintedCordProps {
+  id: CordId;
+  geometry: CordGeometry;
+  color: string;
+  drawProgress?: number;    // 0..1 stroke reveal from sender toward target
+  opacity?: number;         // group opacity (0..1)
+  width?: number;           // core stroke px
+  highlight?: number;       // 0..1 soft crisp rim/highlight thickness boost
+  showEndDot?: boolean;
+  counted?: string;         // space-separated data-counted names
+  taut?: boolean;           // crisp slight vibration-free double tension stroke
+  pulseAt?: number;         // 0..1 traveling pulse bead position along curve
+}
+
+export const PaintedCord: React.FC<PaintedCordProps> = ({
+  geometry,
+  color,
+  drawProgress = 1,
+  opacity = 1,
+  width = 8,
+  highlight = 0,
+  showEndDot = true,
+  counted,
+  taut = false,
+  pulseAt,
+}) => {
+  const dp = clamp(drawProgress);
+  if (opacity <= 0.01 || dp <= 0.001) return null;
+
+  const d = bezierD(geometry);
+  const len = approxBezierLen(geometry) + 12;
+  const dashOffset = len * (1 - dp);
+  const endPt = cubicPointAt(geometry, dp);
+  const strokeW = width + highlight * 4;
+  const haloW = strokeW + 6 + highlight * 5;
+  const pulsePt = pulseAt !== undefined ? cubicPointAt(geometry, clamp(pulseAt)) : null;
+
+  return (
+    <g opacity={opacity} data-counted={counted && opacity >= 0.5 ? counted : undefined}>
+      {/* Soft cream painted halo for legibility over watercolor edges */}
+      <path
+        d={d}
+        fill="none"
+        stroke={PALETTE.cream}
+        strokeWidth={haloW}
+        strokeLinecap="round"
+        strokeDasharray={len}
+        strokeDashoffset={dashOffset}
+        opacity={0.86}
+      />
+      {/* Main solid cord */}
+      <path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeW}
+        strokeLinecap="round"
+        strokeDasharray={len}
+        strokeDashoffset={dashOffset}
+      />
+      {/* Extra tension sheen line when taut */}
+      {taut && dp > 0.9 ? (
+        <path
+          d={d}
+          fill="none"
+          stroke={PALETTE.cream}
+          strokeWidth={2.5}
+          strokeLinecap="round"
+          strokeDasharray="16 14"
+          opacity={0.7}
+        />
+      ) : null}
+      {/* Sender anchor bead */}
+      <circle cx={geometry.p0.x} cy={geometry.p0.y} r={9 + highlight * 3} fill={color} stroke={PALETTE.cream} strokeWidth={3.5} />
+      {/* Moving/tip bead */}
+      {showEndDot ? (
+        <circle cx={endPt.x} cy={endPt.y} r={8 + highlight * 2.5} fill={color} stroke={PALETTE.cream} strokeWidth={3.5} />
+      ) : null}
+      {/* Optional traveling cream highlight dot (non-looping emphasis) */}
+      {pulsePt ? (
+        <circle cx={pulsePt.x} cy={pulsePt.y} r={11} fill={PALETTE.cream} stroke={color} strokeWidth={4} />
+      ) : null}
+    </g>
+  );
+};
+
+/**
+ * 4 px broken-line outline for awaited/hypothetical objects (director's rule: NEVER a filled card!).
+ */
+export const BrokenRect: React.FC<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rx?: number;
+  color?: string;
+  opacity?: number;
+  dashed?: boolean;
+  strokeWidth?: number;
+}> = ({
+  x,
+  y,
+  w,
+  h,
+  rx = 24,
+  color = PALETTE.ink,
+  opacity = 1,
+  dashed = true,
+  strokeWidth = 5,
+}) => {
+  if (opacity <= 0.01) return null;
+  const dash = dashed ? "18 14" : undefined;
+  return (
+    <g opacity={opacity}>
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={rx}
+        fill="none"
+        stroke={PALETTE.cream}
+        strokeWidth={strokeWidth + 4}
+        strokeDasharray={dash}
+        strokeLinecap="round"
+        opacity={0.9}
+      />
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={rx}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeDasharray={dash}
+        strokeLinecap="round"
+      />
+    </g>
+  );
+};
+
+export const BrokenPoly: React.FC<{
+  points: string;
+  color?: string;
+  opacity?: number;
+  dashed?: boolean;
+  strokeWidth?: number;
+}> = ({
+  points,
+  color = PALETTE.ink,
+  opacity = 1,
+  dashed = true,
+  strokeWidth = 5,
+}) => {
+  if (opacity <= 0.01) return null;
+  const dash = dashed ? "18 14" : undefined;
+  return (
+    <g opacity={opacity}>
+      <polygon
+        points={points}
+        fill="none"
+        stroke={PALETTE.cream}
+        strokeWidth={strokeWidth + 4}
+        strokeDasharray={dash}
+        strokeLinejoin="round"
+        opacity={0.9}
+      />
+      <polygon
+        points={points}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeDasharray={dash}
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+};
+
+export const BrokenEllipse: React.FC<{
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  color?: string;
+  opacity?: number;
+  dashed?: boolean;
+  strokeWidth?: number;
+}> = ({
+  cx,
+  cy,
+  rx,
+  ry,
+  color = PALETTE.ink,
+  opacity = 1,
+  dashed = true,
+  strokeWidth = 5,
+}) => {
+  if (opacity <= 0.01) return null;
+  const dash = dashed ? "18 14" : undefined;
+  return (
+    <g opacity={opacity}>
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={PALETTE.cream}
+        strokeWidth={strokeWidth + 4}
+        strokeDasharray={dash}
+        opacity={0.9}
+      />
+      <ellipse
+        cx={cx}
+        cy={cy}
+        rx={rx}
+        ry={ry}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeDasharray={dash}
+      />
+    </g>
+  );
+};
+
+/**
+ * Clean cream paper slip label (dark ink on pale cream tag with soft corners).
+ * Rendered OUTSIDE the camera transform so text never scales below 46 px.
+ */
+export interface PaperTagProps {
+  text: string;
+  x: number;
+  y: number;
+  opacity?: number;
+  align?: "left" | "center" | "right";
+  accentDot?: string;
+  counterName?: string;
+  counterValue?: number;
+  counterTotal?: number;
+  maxWidth?: number;
+  fontSize?: number;
+  padding?: string;
+  id?: string;
+}
+
+export const PaperTag: React.FC<PaperTagProps> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  align = "left",
+  accentDot,
+  counterName,
+  counterValue,
+  counterTotal,
+  maxWidth,
+  fontSize = LABEL_SIZE,
+  padding = "10px 22px",
+}) => {
+  if (opacity <= 0.01) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, 0)`,
+        opacity,
+        backgroundColor: PALETTE.paperBg,
+        border: `2px solid ${PALETTE.paperBorder}`,
+        borderRadius: 14,
+        boxShadow: PALETTE.paperShadow,
+        padding,
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 14,
+        maxWidth,
+        pointerEvents: "none",
+      }}
+    >
+      {accentDot ? (
+        <span
+          style={{
+            width: 20,
+            height: 20,
+            borderRadius: "50%",
+            backgroundColor: accentDot,
+            border: `2px solid ${PALETTE.cream}`,
+            flexShrink: 0,
+            boxShadow: "0 0 0 1px rgba(42,38,34,0.22)",
+          }}
+        />
+      ) : null}
+      <span
+        style={{
+          fontFamily: LABEL_FONT,
+          fontSize,
+          fontWeight: 600,
+          lineHeight: 1.15,
+          color: PALETTE.ink,
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+          textAlign: align === "center" && maxWidth ? "center" : "left",
+        }}
+      >
+        {text}
+      </span>
+      {counterName !== undefined && counterValue !== undefined ? (
+        <span
+          data-counter={counterName}
+          data-total={counterTotal !== undefined ? String(counterTotal) : undefined}
+          style={{
+            fontFamily: LABEL_FONT,
+            fontSize,
+            fontWeight: 700,
+            lineHeight: 1.1,
+            color: accentDot ?? PALETTE.ink,
+            borderLeft: `2px solid ${PALETTE.paperBorder}`,
+            paddingLeft: 14,
+            minWidth: 30,
+            textAlign: "center",
+          }}
+        >
+          {counterValue}
+        </span>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Simple helper for fading a label cleanly over ~10 frames.
+ */
+export function showFade(frame: number, enter: number, exit?: number, fadeDur = 10): number {
+  const a = easeOutCubic(progress(frame, enter, fadeDur));
+  if (exit === undefined) return a;
+  const b = 1 - easeInOutCubic(progress(frame, exit, fadeDur));
+  return clamp(a * b);
+}
+
+/**
+ * Soft-edged ambient light overlay (NO hard shapes, NO gray mask over people!).
+ */
+export const SoftLightShift: React.FC<{ warm?: number; dim?: number }> = ({
+  warm = 0,
+  dim = 0,
+}) => (
+  <>
+    {warm > 0.005 ? (
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse 75% 70% at 72% 28%, rgba(255, 224, 152, 0.34) 0%, rgba(255, 212, 130, 0.08) 55%, rgba(255, 212, 130, 0) 100%)",
+          mixBlendMode: "screen",
+          opacity: clamp(warm),
+          pointerEvents: "none",
+        }}
+      />
+    ) : null}
+    {dim > 0.005 ? (
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background:
+            "radial-gradient(ellipse 90% 85% at 50% 50%, rgba(30, 26, 22, 0.04) 0%, rgba(30, 26, 22, 0.18) 100%)",
+          opacity: clamp(dim),
+          pointerEvents: "none",
+        }}
+      />
+    ) : null}
+  </>
+);
+
+/**
+ * Assert counts match drawn objects so a number on screen can never drift from reality.
+ */
+export function assertCounts(lib: number, sib: number, total: number, context: string): void {
+  if (lib + sib !== total) {
+    throw new Error(`[pf-soc-status-roles-and-performance] Count mismatch in ${context}: lib(${lib}) + sib(${sib}) !== total(${total})`);
+  }
+}
+
+/**
+ * Small painted amber wooden stool representing the 'older sister' position.
+ * Drawn in warm watercolor-style ink matching the library's low oak chair,
+ * with a clean cream tie knot at the top rim where the amber cord attaches.
+ */
+export const AmberStool: React.FC<{
+  cx: number;
+  cy: number;
+  opacity?: number;
+  highlight?: number;
+  scale?: number;
+}> = ({ cx, cy, opacity = 1, highlight = 0, scale = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g
+      opacity={opacity}
+      transform={`translate(${cx.toFixed(1)}, ${cy.toFixed(1)}) scale(${scale.toFixed(3)})`}
+    >
+      {/* Soft contact shadow on the pale hallway floor */}
+      <ellipse cx={0} cy={46} rx={58} ry={13} fill="rgba(42, 34, 24, 0.20)" />
+
+      {/* Highlight halo when active */}
+      {highlight > 0.01 ? (
+        <ellipse
+          cx={0}
+          cy={2}
+          rx={72}
+          ry={66}
+          fill="none"
+          stroke={PALETTE.cream}
+          strokeWidth={10}
+          opacity={highlight * 0.85}
+        />
+      ) : null}
+      {highlight > 0.01 ? (
+        <ellipse
+          cx={0}
+          cy={2}
+          rx={72}
+          ry={66}
+          fill="none"
+          stroke={PALETTE.amber}
+          strokeWidth={5}
+          opacity={highlight * 0.92}
+        />
+      ) : null}
+
+      {/* Back legs */}
+      <path d="M -28 -6 L -34 38 L -24 39 L -18 -6 Z" fill="#9E6215" stroke={PALETTE.ink} strokeWidth={2.5} strokeLinejoin="round" />
+      <path d="M 28 -6 L 34 38 L 24 39 L 18 -6 Z" fill="#9E6215" stroke={PALETTE.ink} strokeWidth={2.5} strokeLinejoin="round" />
+
+      {/* Horizontal cross rung */}
+      <rect x={-30} y={14} width={60} height={8} rx={3} fill="#B5721A" stroke={PALETTE.ink} strokeWidth={2.2} />
+
+      {/* Front legs (splayed slightly like the library chair) */}
+      <path d="M -42 -4 L -48 45 L -37 46 L -30 -4 Z" fill={PALETTE.amber} stroke={PALETTE.ink} strokeWidth={2.8} strokeLinejoin="round" />
+      <path d="M 42 -4 L 48 45 L 37 46 L 30 -4 Z" fill={PALETTE.amber} stroke={PALETTE.ink} strokeWidth={2.8} strokeLinejoin="round" />
+
+      {/* Thick rounded wooden stool seat rim */}
+      <path
+        d="M -56 -18 L -56 -4 C -56 10 56 10 56 -4 L 56 -18 Z"
+        fill="#A66816"
+        stroke={PALETTE.ink}
+        strokeWidth={2.8}
+        strokeLinejoin="round"
+      />
+      {/* Top oval seat surface */}
+      <ellipse cx={0} cy={-18} rx={56} ry={16} fill={PALETTE.amberBright} stroke={PALETTE.ink} strokeWidth={2.8} />
+      {/* Subtle wood grain arcs */}
+      <path d="M -30 -18 Q 0 -24 30 -17" fill="none" stroke="rgba(42,38,34,0.22)" strokeWidth={2} strokeLinecap="round" />
+      <path d="M -22 -12 Q 2 -16 24 -12" fill="none" stroke="rgba(42,38,34,0.18)" strokeWidth={1.6} strokeLinecap="round" />
+
+      {/* Brass/amber ring tie knob on right side where the amber cord attaches */}
+      <path
+        d="M 22 -30 C 30 -36 32 -44 26 -48"
+        fill="none"
+        stroke={PALETTE.cream}
+        strokeWidth={7}
+        strokeLinecap="round"
+      />
+      <path
+        d="M 22 -30 C 30 -36 32 -44 26 -48"
+        fill="none"
+        stroke={PALETTE.amber}
+        strokeWidth={4}
+        strokeLinecap="round"
+      />
+      <circle cx={26} cy={-46} r={7} fill={PALETTE.amber} stroke={PALETTE.cream} strokeWidth={3} />
+    </g>
+  );
+};
+
+/**
+ * Small painted cream clipboard/sign-in sheet used in s07 when "the clerk brings the sheet to the rug".
+ */
+export const SignInSheet: React.FC<{
+  x: number;
+  y: number;
+  opacity?: number;
+  scale?: number;
+  checked?: boolean;
+}> = ({ x, y, opacity = 1, scale = 1, checked = false }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g
+      opacity={opacity}
+      transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${scale.toFixed(3)}) rotate(-6)`}
+    >
+      {/* Subtle drop shadow */}
+      <rect x={-30} y={-36} width={64} height={82} rx={8} fill="rgba(34,28,22,0.18)" />
+      {/* Wooden clipboard backing */}
+      <rect x={-34} y={-40} width={64} height={82} rx={7} fill="#B8834A" stroke={PALETTE.ink} strokeWidth={2.6} />
+      {/* Cream paper sheet */}
+      <rect x={-27} y={-30} width={50} height={64} rx={3} fill={PALETTE.cream} stroke={PALETTE.ink} strokeWidth={1.8} />
+      {/* Clip */}
+      <rect x={-14} y={-44} width={24} height={12} rx={4} fill="#6E7478" stroke={PALETTE.ink} strokeWidth={2.2} />
+      {/* Unreadable horizontal lines */}
+      <line x1={-19} y1={-16} x2={15} y2={-16} stroke="rgba(42,38,34,0.38)" strokeWidth={3} strokeLinecap="round" />
+      <line x1={-19} y1={-4} x2={15} y2={-4} stroke="rgba(42,38,34,0.32)" strokeWidth={3} strokeLinecap="round" />
+      <line x1={-19} y1={8} x2={12} y2={8} stroke="rgba(42,38,34,0.32)" strokeWidth={3} strokeLinecap="round" />
+      <line x1={-19} y1={20} x2={10} y2={20} stroke="rgba(42,38,34,0.28)" strokeWidth={3} strokeLinecap="round" />
+      {/* Small teal check when "sign in the family" hits */}
+      {checked ? (
+        <path
+          d="M -14 14 L -4 24 L 18 2"
+          fill="none"
+          stroke={PALETTE.teal}
+          strokeWidth={5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : null}
+    </g>
+  );
+};
+
+/**
+ * Thin leader line with dot (drawn outside camera transform so crisp).
+ */
+export const LeaderLine: React.FC<{
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  color?: string;
+  opacity?: number;
+}> = ({ fromX, fromY, toX, toY, color = PALETTE.ink, opacity = 1 }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={opacity}>
+      <line
+        x1={fromX}
+        y1={fromY}
+        x2={toX}
+        y2={toY}
+        stroke={PALETTE.cream}
+        strokeWidth={6}
+        strokeLinecap="round"
+        opacity={0.85}
+      />
+      <line
+        x1={fromX}
+        y1={fromY}
+        x2={toX}
+        y2={toY}
+        stroke={color}
+        strokeWidth={3}
+        strokeLinecap="round"
+      />
+      <circle cx={toX} cy={toY} r={6} fill={color} stroke={PALETTE.cream} strokeWidth={2.5} />
+    </g>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  easeInOutCubic,
+  easeOutCubic,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  ANCHORS,
+  AmberStool,
+  BrokenEllipse,
+  BrokenPoly,
+  BrokenRect,
+  DETACHED_CORDS,
+  LABEL_FONT,
+  LABEL_SIZE,
+  LeaderLine,
+  MIN_BG_SCALE,
+  NEW_READER_CORDS,
+  PALETTE,
+  PaperTag,
+  PaintedCord,
+  PlateBg,
+  STORY_CORDS_SLACK,
+  SignInSheet,
+  SoftLightShift,
+  assertCounts,
+  cameraTransform,
+  directorTautCord,
+  lerpCord,
+  lerpPt,
+  showFade,
+  tautCord,
+  worldToScreen,
+  type CordId,
+} from "./shared";
+
+// Consistent order for layering and counting
+const CORD_IDS: CordId[] = ["director", "clerk", "child", "brother"];
+
+// ---------------------------------------------------------------------------
+// s01: Hook — start tight on reader, open dragon book, and brother.
+// Pull out smoothly on "library pays" to reveal the full rug, director, clerk,
+// and latecomers. Label: "Same rug, same book".
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const storySrc = mediaSrc("corner_story_hour.jpg")!;
+
+  const fBook = at("Dragon book");
+  const fPaid = at("library pays");
+  const fStory = at("story hour");
+  const fTakes = at("takes over");
+  const fReq = at("which requests");
+
+  // Start tightly framed on reader (920, 480), dragon book (1060, 610), and brother (1395, 665)
+  const pullP = easeInOutCubic(progress(frame, fPaid - 8, Math.max(42, fStory - (fPaid - 8) + 26)));
+  const camScale = lerp(1.92, MIN_BG_SCALE, pullP);
+  const focusX = lerp(1110, 960, pullP);
+  const focusY = lerp(635, 540, pullP);
+
+  // Clean outline traces the dragon book on "Dragon book" then fades as camera pulls back
+  const bookOp = showFade(frame, fBook, fPaid + 18, 12);
+
+  // Subtle chair outline appears on "takes over" to hint at the question without giving it away
+  const chairHintOp = showFade(frame, fTakes, durationInFrames - 6, 12);
+  const chairRingPulse = easeOutCubic(progress(frame, fReq, 22));
+
+  // Warm light shift as we move from "last week" to paid story hour
+  const warmShift = easeInOutCubic(progress(frame, fPaid - 8, 42)) * 0.55;
+
+  // Label appears once the pull-out shows the full rug
+  const labelOp = showFade(frame, fStory + 4, durationInFrames - 8, 12);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.canvasBg, overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: cameraTransform(focusX, focusY, camScale),
+        }}
+      >
+        <PlateBg src={storySrc} />
+        <SoftLightShift warm={warmShift} />
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <BrokenPoly
+            points={ANCHORS.bookLibraryPoly}
+            color={PALETTE.ink}
+            dashed={false}
+            strokeWidth={5}
+            opacity={bookOp * 0.88}
+          />
+          <BrokenRect
+            x={ANCHORS.chairSeatOutline.x - chairRingPulse * 6}
+            y={ANCHORS.chairSeatOutline.y - chairRingPulse * 6}
+            w={ANCHORS.chairSeatOutline.w + chairRingPulse * 12}
+            h={ANCHORS.chairSeatOutline.h + chairRingPulse * 12}
+            rx={ANCHORS.chairSeatOutline.rx}
+            color={PALETTE.ink}
+            dashed={true}
+            strokeWidth={4}
+            opacity={chairHintOp * 0.72}
+          />
+        </svg>
+      </div>
+
+      <PaperTag
+        text="Same rug, same book"
+        x={960}
+        y={926}
+        align="center"
+        opacity={labelOp}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card: Shared STEMhop title card (2.4 s silent).
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02: Four thin NEUTRAL GRAY cords draw in one by one on spoken cues.
+// Order matches narration: brother -> director -> clerk -> child at the back.
+// ZERO teal or amber before s06. Live counter climbs 0 -> 1 -> 2 -> 3 -> 4.
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const storySrc = mediaSrc("corner_story_hour.jpg")!;
+
+  const fMadeUp = at("made up");
+  const fFour = at("Picture four");
+  const fBro = at("older one");
+  const fDir = at("director");
+  const fClerk = at("clerk");
+  const fChild = at("child at the back");
+
+  // Gentle calm push-in toward the story hour circle
+  const camP = easeInOutCubic(progress(frame, 0, 620));
+  const camScale = lerp(MIN_BG_SCALE, 1.11, camP);
+  const focusX = lerp(960, 945, camP);
+  const focusY = lerp(540, 548, camP);
+
+  // Cord reveal timings (exact order spoken in script.json)
+  const cordEnter: Record<CordId, number> = {
+    brother: fBro,
+    director: fDir,
+    clerk: fClerk,
+    child: fChild,
+  };
+
+  // Waiting target dots (cords-total-rest) appear on "Picture four" so drawn + rest = 4
+  const slotsEnter = showFade(frame, fFour, undefined, 10);
+
+  const cordsState = CORD_IDS.map((id) => {
+    const start = cordEnter[id];
+    const op = showFade(frame, start, undefined, 6);
+    const draw = easeOutCubic(progress(frame, start, 34));
+    const isDrawn = op >= 0.5;
+    return { id, op, draw, isDrawn, geom: STORY_CORDS_SLACK[id] };
+  });
+
+  const drawnTotal = cordsState.filter((c) => c.isDrawn).length;
+  const restTotal = cordsState.filter((c) => slotsEnter >= 0.5 && !c.isDrawn).length;
+  if (slotsEnter >= 0.5 && drawnTotal + restTotal !== 4) {
+    throw new Error(`[s02] Counter mismatch: drawn(${drawnTotal}) + rest(${restTotal}) !== 4`);
+  }
+
+  // Labels strictly from script.json (max 5 text items at once: "Made-up story hour" leaves before brother tag enters)
+  const madeUpOp = showFade(frame, fMadeUp, fBro - 10, 10);
+  const broLblOp = showFade(frame, fBro, undefined, 10);
+  const dirLblOp = showFade(frame, fDir, undefined, 10);
+  const clerkLblOp = showFade(frame, fClerk, undefined, 10);
+  const childLblOp = showFade(frame, fChild, undefined, 10);
+
+  const counterOp = showFade(frame, fFour, undefined, 10);
+
+  // Screen-space anchors for crisp leader lines
+  const sBro = worldToScreen(ANCHORS.brotherStory.x, ANCHORS.brotherStory.y, focusX, focusY, camScale);
+  const sClerk = worldToScreen(ANCHORS.clerkDesk.x, ANCHORS.clerkDesk.y, focusX, focusY, camScale);
+  const sChild = worldToScreen(ANCHORS.childBack.x, ANCHORS.childBack.y, focusX, focusY, camScale);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.canvasBg, overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: cameraTransform(focusX, focusY, camScale),
+        }}
+      >
+        <PlateBg src={storySrc} />
+        <SoftLightShift dim={0.05} />
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Chair subtle dashed ring when four target slots appear */}
+          <BrokenRect
+            x={ANCHORS.chairSeatOutline.x}
+            y={ANCHORS.chairSeatOutline.y}
+            w={ANCHORS.chairSeatOutline.w}
+            h={ANCHORS.chairSeatOutline.h}
+            rx={ANCHORS.chairSeatOutline.rx}
+            color={PALETTE.neutral}
+            dashed={true}
+            strokeWidth={4}
+            opacity={slotsEnter * (1 - 0.5 * (drawnTotal / 4))}
+          />
+
+          {/* Waiting slot dots so drawn + rest always equals 4 */}
+          {cordsState.map((c) => {
+            const restOp = c.isDrawn ? 0 : slotsEnter;
+            return restOp > 0.01 ? (
+              <circle
+                key={`slot-${c.id}`}
+                data-counted={restOp >= 0.5 ? "cords-total-rest" : undefined}
+                cx={c.geom.p3.x}
+                cy={c.geom.p3.y}
+                r={10}
+                fill="none"
+                stroke={PALETTE.cream}
+                strokeWidth={5}
+                opacity={restOp}
+              />
+            ) : null;
+          })}
+
+          {/* Four neutral gray cords */}
+          {cordsState.map((c) => (
+            <PaintedCord
+              key={c.id}
+              id={c.id}
+              geometry={c.geom}
+              color={PALETTE.neutral}
+              drawProgress={c.draw}
+              opacity={c.op}
+              width={8}
+              counted="cords-total"
+            />
+          ))}
+        </svg>
+      </div>
+
+      {/* Leader lines outside camera transform */}
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <LeaderLine fromX={1645} fromY={895} toX={sBro.x + 12} toY={sBro.y + 12} color={PALETTE.neutralDark} opacity={broLblOp} />
+        <LeaderLine fromX={1125} fromY={140} toX={sClerk.x - 4} toY={sClerk.y - 16} color={PALETTE.neutralDark} opacity={clerkLblOp} />
+        <LeaderLine fromX={720} fromY={140} toX={sChild.x - 4} toY={sChild.y - 12} color={PALETTE.neutralDark} opacity={childLblOp} />
+      </svg>
+
+      {/* Labels — cream paper tags on quiet paint, 46 px */}
+      <PaperTag text="Made-up story hour" x={108} y={64} opacity={madeUpOp} />
+      <PaperTag text="Break outside" x={1812} y={895} align="right" opacity={broLblOp} accentDot={PALETTE.neutral} />
+      <PaperTag text="Stay on the rug" x={108} y={692} opacity={dirLblOp} maxWidth={230} accentDot={PALETTE.neutral} />
+      <PaperTag text="Sign in latecomers" x={1048} y={64} opacity={clerkLblOp} accentDot={PALETTE.neutral} />
+      <PaperTag text="Show the pictures" x={508} y={64} opacity={childLblOp} accentDot={PALETTE.neutral} />
+
+      {/* Live code-computed counter chip */}
+      {counterOp > 0.01 ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 108,
+            top: 930,
+            opacity: counterOp,
+            backgroundColor: PALETTE.paperBg,
+            border: `2px solid ${PALETTE.paperBorder}`,
+            borderRadius: 14,
+            boxShadow: PALETTE.paperShadow,
+            padding: "8px 20px",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 12,
+            pointerEvents: "none",
+          }}
+        >
+          <span
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: "50%",
+              backgroundColor: PALETTE.neutral,
+              border: `2px solid ${PALETTE.cream}`,
+            }}
+          />
+          <span
+            data-counter="cords-total"
+            data-total={slotsEnter >= 0.5 ? "4" : undefined}
+            style={{
+              fontFamily: LABEL_FONT,
+              fontSize: LABEL_SIZE,
+              fontWeight: 700,
+              color: PALETTE.ink,
+              lineHeight: 1.1,
+            }}
+          >
+            {drawnTotal}
+          </span>
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: Status & Role — hold on corner_story_hour, ALL four cords stay GRAY.
+// Chair outline appears with "Status: a position", fades slightly, then
+// "Role means expectations for a position" appears and both stay visible.
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const storySrc = mediaSrc("corner_story_hour.jpg")!;
+
+  const fStatus = at("status is");
+  const fLeader = at("story hour leader");
+  const fOlder = at("older sibling");
+  const fChair = at("chair");
+  const fRole = at("role is");
+  const fStands = at("stands for one");
+
+  // Smooth calm drift toward the reader's chair
+  const camP = easeInOutCubic(progress(frame, 0, durationInFrames));
+  const camScale = lerp(1.11, 1.15, camP);
+  const focusX = lerp(945, 955, camP);
+  const focusY = lerp(548, 560, camP);
+
+  // Chair glow/outline peaks on "status is" and "chair", then fades before role label finishes
+  const statusOutline =
+    showFade(frame, fStatus, fRole - 6, 12) +
+    0.45 * showFade(frame, fChair - 4, fRole + 8, 12);
+  const chairGlowOp = Math.min(1, statusOutline);
+
+  // Beat highlights (all neutral gray — ZERO teal/amber before s06!)
+  const libHighlight =
+    frame < fOlder
+      ? easeOutCubic(progress(frame, fLeader, 16))
+      : frame < fChair
+      ? 1 - easeInOutCubic(progress(frame, fOlder - 2, 16))
+      : 0;
+  const broHighlight =
+    showFade(frame, fOlder - 2, fChair + 6, 12);
+
+  // Traveling cream beads along all 4 gray cords on "role is"
+  const rolePulseP = progress(frame, fRole, 58);
+  const showRolePulse = rolePulseP > 0 && rolePulseP < 1;
+
+  // Final crisp rings settle on the 4 cord chair ends on "stands for one"
+  const endRingsOp = showFade(frame, fStands, undefined, 12);
+
+  // Both labels stay visible once introduced (exact strings from script.json)
+  const lblStatus = showFade(frame, fStatus, undefined, 10);
+  const lblRole = showFade(frame, fRole, undefined, 10);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.canvasBg, overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: cameraTransform(focusX, focusY, camScale),
+        }}
+      >
+        <PlateBg src={storySrc} />
+        <SoftLightShift dim={0.04} />
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Chair outline highlight ("Status: a position" -> fades smoothly) */}
+          <BrokenRect
+            x={ANCHORS.chairSeatOutline.x}
+            y={ANCHORS.chairSeatOutline.y}
+            w={ANCHORS.chairSeatOutline.w}
+            h={ANCHORS.chairSeatOutline.h}
+            rx={ANCHORS.chairSeatOutline.rx}
+            color={PALETTE.cream}
+            dashed={false}
+            strokeWidth={8}
+            opacity={chairGlowOp * 0.94}
+          />
+          <BrokenRect
+            x={ANCHORS.chairSeatOutline.x + 5}
+            y={ANCHORS.chairSeatOutline.y + 5}
+            w={ANCHORS.chairSeatOutline.w - 10}
+            h={ANCHORS.chairSeatOutline.h - 10}
+            rx={ANCHORS.chairSeatOutline.rx - 2}
+            color={PALETTE.neutralDark}
+            dashed={false}
+            strokeWidth={3}
+            opacity={chairGlowOp * 0.72}
+          />
+
+          {/* Subtle neutral ring on brother anchor when "older sibling" is spoken */}
+          <BrokenEllipse
+            cx={ANCHORS.brotherStory.x}
+            cy={ANCHORS.brotherStory.y}
+            rx={34}
+            ry={34}
+            color={PALETTE.neutralDark}
+            dashed={false}
+            strokeWidth={4}
+            opacity={broHighlight * 0.9}
+          />
+
+          {/* All four cords stay NEUTRAL GRAY */}
+          {CORD_IDS.map((id) => {
+            const isBro = id === "brother";
+            const hl = isBro ? broHighlight : libHighlight;
+            return (
+              <PaintedCord
+                key={id}
+                id={id}
+                geometry={STORY_CORDS_SLACK[id]}
+                color={PALETTE.neutral}
+                opacity={1}
+                width={8}
+                highlight={hl * 0.85}
+                pulseAt={showRolePulse ? rolePulseP : undefined}
+                counted="cords-total"
+              />
+            );
+          })}
+
+          {/* Crisp neutral rings appear at all four expectation endpoints on "Each cord stands for one expectation" */}
+          {CORD_IDS.map((id) => (
+            <circle
+              key={`end-ring-${id}`}
+              cx={STORY_CORDS_SLACK[id].p3.x}
+              cy={STORY_CORDS_SLACK[id].p3.y}
+              r={18}
+              fill="none"
+              stroke={PALETTE.cream}
+              strokeWidth={4.5}
+              opacity={endRingsOp * 0.92}
+            />
+          ))}
+        </svg>
+      </div>
+
+      {/* Both exact labels from script.json stay visible */}
+      <PaperTag text="Status: a position" x={960} y={928} align="center" opacity={lblStatus} />
+      <PaperTag text="Role means expectations for a position" x={960} y={64} align="center" opacity={lblRole} />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: Question — stay on corner_story_hour, NO gray mask over reader!
+// Broken-line outlines on wooden chair and closed left exit door.
+// All four neutral gray cords detach slightly and hang slack in midair.
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+  const storySrc = mediaSrc("corner_story_hour.jpg")!;
+
+  const fChair = at("takes over");
+  const fDoor = at("for the door");
+  const fStay = at("stay with the job");
+  const fLeave = at("go with you");
+  const fSplit = at("they split");
+
+  // Smooth pull back so BOTH the closed left exit door and full rug sit cleanly in frame
+  const camP = easeInOutCubic(progress(frame, 0, fDoor + 18));
+  const camScale = lerp(1.15, MIN_BG_SCALE, camP);
+  const focusX = lerp(955, 960, camP);
+  const focusY = lerp(560, 540, camP);
+
+  const chairOutlineOp = showFade(frame, fChair, undefined, 10);
+  const doorOutlineOp = showFade(frame, fDoor, undefined, 10);
+  const detachP = easeInOutCubic(progress(frame, fDoor + 4, 28));
+
+  const stayOp = showFade(frame, fStay, undefined, 10);
+  const leaveOp = showFade(frame, fLeave, undefined, 10);
+  const splitOp = showFade(frame, fSplit, undefined, 10);
+
+  // Very gentle outer-room dimming only — reader keeps full painted colors!
+  const roomDim = easeInOutCubic(progress(frame, fDoor, 30)) * 0.28;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.canvasBg, overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: cameraTransform(focusX, focusY, camScale),
+        }}
+      >
+        <PlateBg src={storySrc} />
+        <SoftLightShift dim={roomDim} />
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <BrokenRect
+            x={ANCHORS.chairSeatOutline.x}
+            y={ANCHORS.chairSeatOutline.y}
+            w={ANCHORS.chairSeatOutline.w}
+            h={ANCHORS.chairSeatOutline.h}
+            rx={ANCHORS.chairSeatOutline.rx}
+            color={PALETTE.ink}
+            dashed={true}
+            strokeWidth={5}
+            opacity={chairOutlineOp}
+          />
+          <BrokenPoly
+            points={ANCHORS.closedDoorPoly}
+            color={PALETTE.ink}
+            dashed={true}
+            strokeWidth={5}
+            opacity={doorOutlineOp}
+          />
+          {CORD_IDS.map((id) => (
+            <PaintedCord
+              key={id}
+              id={id}
+              geometry={lerpCord(STORY_CORDS_SLACK[id], DETACHED_CORDS[id], detachP)}
+              color={PALETTE.neutral}
+              opacity={1}
+              width={8}
+              counted="cords-total"
+            />
+          ))}
+        </svg>
+      </div>
+
+      {/* Exact choice labels from script.json */}
+      <PaperTag text="All four stay?" x={960} y={64} align="center" opacity={stayOp} />
+      <PaperTag text="All four leave?" x={960} y={160} align="center" opacity={leaveOp} />
+      <PaperTag text="They split?" x={960} y={256} align="center" opacity={splitOp} />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05_hold: Silent 5 s hold. Hold completely still: broken-line outlines on
+// chair & left exit door, 4 neutral gray cords hanging slack, single "?".
+// ---------------------------------------------------------------------------
+const s05_hold: React.FC = () => {
+  const { mediaSrc, durationSec } = useScene();
+  const storySrc = mediaSrc("corner_story_hour.jpg")!;
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.canvasBg, overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: cameraTransform(960, 540, MIN_BG_SCALE),
+        }}
+      >
+        <PlateBg src={storySrc} />
+        <SoftLightShift dim={0.28} />
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          <BrokenRect
+            x={ANCHORS.chairSeatOutline.x}
+            y={ANCHORS.chairSeatOutline.y}
+            w={ANCHORS.chairSeatOutline.w}
+            h={ANCHORS.chairSeatOutline.h}
+            rx={ANCHORS.chairSeatOutline.rx}
+            color={PALETTE.ink}
+            dashed={true}
+            strokeWidth={5}
+            opacity={1}
+          />
+          <BrokenPoly
+            points={ANCHORS.closedDoorPoly}
+            color={PALETTE.ink}
+            dashed={true}
+            strokeWidth={5}
+            opacity={1}
+          />
+          {CORD_IDS.map((id) => (
+            <PaintedCord
+              key={id}
+              id={id}
+              geometry={DETACHED_CORDS[id]}
+              color={PALETTE.neutral}
+              opacity={1}
+              width={8}
+              counted="cords-total"
+            />
+          ))}
+        </svg>
+      </div>
+
+      <PaperTag
+        text="?"
+        x={960}
+        y={130}
+        align="center"
+        fontSize={72}
+        padding="10px 34px"
+        opacity={1}
+      />
+
+      <CountdownRing
+        durationSec={durationSec}
+        startFrame={0}
+        x={1710}
+        y={910}
+        size={96}
+        strokeWidth={9}
+        color={PALETTE.ink}
+        trackColor="rgba(250, 244, 232, 0.72)"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06: THE SHOT THAT CARRIES THE IDEA.
+// Single smooth cross-dissolve corner_story_hour -> corner_new_reader (olive-
+// shirt man reader, ONE little brother leaving left door, EMPTY front-right
+// polka-dot cushion).
+// 3 library cords turn TEAL and anchor firmly to the wooden chair.
+// 1 brother cord turns AMBER and ties from departing brother to a small AMBER
+// 'older sister' stool at the outgoing reader's side: cords belong to seats
+// (positions), not to bodies!
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const storySrc = mediaSrc("corner_story_hour.jpg")!;
+  const newSrc = mediaSrc("corner_new_reader.jpg")!;
+
+  const fThree = at("Three stay");
+  const fDir = at("director");
+  const fClerk = at("clerk");
+  const fChild = at("child at the back");
+  const fBro = at("brother still");
+  const fTakeHim = at("take him");
+  const fGoes = at("goes with you");
+  const fAnother = at("another position");
+  const fOlder = at("older sister");
+  const fFamily = at("in your family");
+  const fOutside = at("taking him outside");
+  const fLastSister = at("his older sister");
+
+  // Single smooth cross-dissolve to corner_new_reader over 34 frames (~1.1 s)
+  const swapP = easeInOutCubic(progress(frame, fThree, 34));
+  const lightOpen = swapP * 0.42;
+
+  // Individual cord color & anchor timings
+  const dirTealP = easeOutCubic(progress(frame, fDir - 4, 18));
+  const clerkTealP = easeOutCubic(progress(frame, fClerk - 4, 18));
+  const childTealP = easeOutCubic(progress(frame, fChild - 4, 18));
+  const broAmberP = easeOutCubic(progress(frame, fBro - 4, 16));
+
+  // Clear doorway ring arrives on "take him" so brother's exit reads immediately
+  const doorPairRingOp = showFade(frame, fTakeHim - 4, fFamily - 6, 12);
+
+  // Amber stool arrives smoothly as "his cord goes with you" begins, then glides slightly toward the door on "taking him outside"
+  const stoolEnterP = easeOutCubic(progress(frame, fGoes - 4, 24));
+  const stoolOp = showFade(frame, fGoes - 6, undefined, 14);
+  const stoolPopScale = lerp(0.72, 1, stoolEnterP);
+  const stoolOffsetY = lerp(-44, 0, stoolEnterP);
+  const stoolCarryShiftX = easeInOutCubic(progress(frame, fOutside - 4, 42)) * -28;
+  const stoolHighlight = Math.max(
+    showFade(frame, fOlder - 4, fFamily + 8, 12),
+    showFade(frame, fOutside - 4, undefined, 14) * 0.85
+  );
+  const broPulse = progress(frame, fGoes - 6, 40);
+  const stoolCordPulse = progress(frame, fOutside - 2, 46);
+  const finalChairPulse = progress(frame, fLastSister - 6, 36);
+
+  // Re-attach 3 library cords solidly to the wooden chair on corner_new_reader
+  const dirGeom = lerpCord(
+    DETACHED_CORDS.director,
+    NEW_READER_CORDS.director,
+    Math.max(swapP, dirTealP)
+  );
+  const clerkGeom = lerpCord(
+    DETACHED_CORDS.clerk,
+    NEW_READER_CORDS.clerk,
+    Math.max(swapP, clerkTealP)
+  );
+  const childGeom = lerpCord(
+    DETACHED_CORDS.child,
+    NEW_READER_CORDS.child,
+    Math.max(swapP, childTealP)
+  );
+
+  // Color switch once past 0.4
+  const isDirTeal = dirTealP >= 0.4;
+  const isClerkTeal = clerkTealP >= 0.4;
+  const isChildTeal = childTealP >= 0.4;
+  const isBroAmber = broAmberP >= 0.4;
+
+  // Code-computed counts strictly from the drawn cord states!
+  const libCount = [isDirTeal, isClerkTeal, isChildTeal].filter(Boolean).length;
+  const sibCount = isBroAmber ? 1 : 0;
+  if (libCount === 3 && sibCount === 1) {
+    assertCounts(libCount, sibCount, 4, "s06 completed split");
+  }
+
+  // Dashed outlines fade cleanly as teal cords seat themselves
+  const outlineFade = 1 - easeInOutCubic(progress(frame, fDir, 30));
+
+  // Shift focus slightly left as door opens so departing sister stays fully inside frame,
+  // then gentle subtle end drift toward the two anchored positions on "taking him outside"
+  const endSettle = easeInOutCubic(progress(frame, fOutside - 4, durationInFrames - (fOutside - 4)));
+  const s06FocusX = lerp(960, 906, swapP);
+  const s06FocusY = lerp(540, lerp(548, 560, endSettle), swapP);
+  const s06Scale = lerp(MIN_BG_SCALE, 1.08, endSettle);
+
+  // Twin chair & stool rings emphasize "Cords belong to positions"
+  const posRingOp = showFade(frame, fFamily - 4, durationInFrames - 6, 14);
+  const lastAmberRingOp = showFade(frame, fLastSister - 8, durationInFrames - 4, 12);
+
+  // Exact labels from script.json (+ director-mandated "older sister" tag on the amber stool)
+  const lblThreeStay = showFade(frame, fThree, fDir - 6, 10);
+  const lblTeal = showFade(frame, fDir - 4, undefined, 10);
+  const lblAmber = showFade(frame, fBro - 4, undefined, 10);
+  const lblStoolTag = showFade(frame, fAnother - 6, undefined, 12);
+  const lblPositions = showFade(frame, fFamily - 4, durationInFrames - 6, 10);
+
+  // Screen-space leader target for amber stool label
+  const sStool = worldToScreen(
+    ANCHORS.amberStoolCenter.x + stoolCarryShiftX,
+    ANCHORS.amberStoolCenter.y + 34,
+    s06FocusX,
+    s06FocusY,
+    s06Scale
+  );
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.canvasBg, overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: cameraTransform(s06FocusX, s06FocusY, s06Scale),
+        }}
+      >
+        <PlateBg src={storySrc} opacity={1} />
+        <PlateBg src={newSrc} opacity={swapP} />
+        <SoftLightShift warm={lightOpen} />
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Fading dashed outlines carried seamlessly from s05_hold */}
+          <BrokenRect
+            x={ANCHORS.chairSeatOutline.x}
+            y={ANCHORS.chairSeatOutline.y}
+            w={ANCHORS.chairSeatOutline.w}
+            h={ANCHORS.chairSeatOutline.h}
+            rx={ANCHORS.chairSeatOutline.rx}
+            color={PALETTE.ink}
+            dashed={true}
+            strokeWidth={5}
+            opacity={outlineFade * 0.85}
+          />
+          <BrokenPoly
+            points={ANCHORS.closedDoorPoly}
+            color={PALETTE.ink}
+            dashed={true}
+            strokeWidth={5}
+            opacity={outlineFade * 0.75}
+          />
+
+          {/* Three library cords turn TEAL and anchor solidly onto the wooden chair */}
+          <PaintedCord
+            id="director"
+            geometry={dirGeom}
+            color={isDirTeal ? PALETTE.teal : PALETTE.neutral}
+            width={isDirTeal ? 9 : 8}
+            highlight={isDirTeal ? 0.35 + posRingOp * 0.3 : 0}
+            pulseAt={finalChairPulse > 0 && finalChairPulse < 1 ? finalChairPulse : undefined}
+            counted={isDirTeal ? "cords-library cords-total" : "cords-total"}
+          />
+          <PaintedCord
+            id="clerk"
+            geometry={clerkGeom}
+            color={isClerkTeal ? PALETTE.teal : PALETTE.neutral}
+            width={isClerkTeal ? 9 : 8}
+            highlight={isClerkTeal ? 0.35 + posRingOp * 0.3 : 0}
+            pulseAt={finalChairPulse > 0 && finalChairPulse < 1 ? finalChairPulse : undefined}
+            counted={isClerkTeal ? "cords-library cords-total" : "cords-total"}
+          />
+          <PaintedCord
+            id="child"
+            geometry={childGeom}
+            color={isChildTeal ? PALETTE.teal : PALETTE.neutral}
+            width={isChildTeal ? 9 : 8}
+            highlight={isChildTeal ? 0.35 + posRingOp * 0.3 : 0}
+            pulseAt={finalChairPulse > 0 && finalChairPulse < 1 ? finalChairPulse : undefined}
+            counted={isChildTeal ? "cords-library cords-total" : "cords-total"}
+          />
+
+          {/* Amber doorway ring on "take him" -> "his older sister" */}
+          <BrokenEllipse
+            cx={ANCHORS.doorwayEllipse.cx}
+            cy={ANCHORS.doorwayEllipse.cy}
+            rx={ANCHORS.doorwayEllipse.rx}
+            ry={ANCHORS.doorwayEllipse.ry}
+            color={PALETTE.amber}
+            dashed={true}
+            strokeWidth={5}
+            opacity={Math.max(doorPairRingOp * 0.78, lastAmberRingOp * 0.65)}
+          />
+
+          {/* Small amber 'older sister' stool at outgoing reader's side */}
+          <AmberStool
+            cx={ANCHORS.amberStoolCenter.x + stoolCarryShiftX}
+            cy={ANCHORS.amberStoolCenter.y + stoolOffsetY}
+            opacity={stoolOp}
+            highlight={stoolHighlight}
+            scale={stoolPopScale}
+          />
+
+          {/* Brother cord dissolves WITH the plates: rug->reader before swap, doorway brother->amber stool on corner_new_reader */}
+          <PaintedCord
+            id="brother"
+            geometry={DETACHED_CORDS.brother}
+            color={isBroAmber ? PALETTE.amber : PALETTE.neutral}
+            opacity={1 - swapP}
+            width={isBroAmber ? 9 : 8}
+            highlight={isBroAmber ? 0.45 : 0}
+            counted={swapP < 0.5 ? (isBroAmber ? "cords-sibling cords-total" : "cords-total") : undefined}
+          />
+          <PaintedCord
+            id="brother"
+            geometry={{
+              ...NEW_READER_CORDS.brother,
+              p3: {
+                x: NEW_READER_CORDS.brother.p3.x + stoolCarryShiftX,
+                y: NEW_READER_CORDS.brother.p3.y + stoolOffsetY,
+              },
+            }}
+            color={isBroAmber ? PALETTE.amber : PALETTE.neutral}
+            opacity={swapP}
+            width={isBroAmber ? 9 : 8}
+            highlight={isBroAmber ? 0.45 + posRingOp * 0.3 : 0}
+            pulseAt={
+              broPulse > 0 && broPulse < 1
+                ? broPulse
+                : stoolCordPulse > 0 && stoolCordPulse < 1
+                ? stoolCordPulse
+                : undefined
+            }
+            counted={swapP >= 0.5 ? (isBroAmber ? "cords-sibling cords-total" : "cords-total") : undefined}
+          />
+
+          {/* Twin position outline ring on chair (teal) when "Cords belong to positions" speaks */}
+          <BrokenRect
+            x={ANCHORS.chairSeatOutline.x}
+            y={ANCHORS.chairSeatOutline.y}
+            w={ANCHORS.chairSeatOutline.w}
+            h={ANCHORS.chairSeatOutline.h}
+            rx={ANCHORS.chairSeatOutline.rx}
+            color={PALETTE.teal}
+            dashed={false}
+            strokeWidth={5}
+            opacity={posRingOp * 0.85}
+          />
+        </svg>
+      </div>
+
+      {/* Leader line from 'older sister' stool tag cleanly to the amber stool */}
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <LeaderLine
+          fromX={206}
+          fromY={896}
+          toX={sStool.x}
+          toY={sStool.y}
+          color={PALETTE.amber}
+          opacity={lblStoolTag}
+        />
+      </svg>
+
+      {/* Labels — cream paper tags with live code-computed counters & generous horizontal gap */}
+      <PaperTag text="Three stay" x={960} y={64} align="center" opacity={lblThreeStay} />
+      <PaperTag
+        text="Amber: older sister position"
+        x={586}
+        y={64}
+        align="center"
+        opacity={lblAmber}
+        accentDot={PALETTE.amber}
+        fontSize={44}
+        padding="10px 20px"
+        counterName={isBroAmber ? "cords-sibling" : undefined}
+        counterValue={isBroAmber ? sibCount : undefined}
+      />
+      <PaperTag
+        text="Teal: library position"
+        x={1346}
+        y={64}
+        align="center"
+        opacity={lblTeal}
+        accentDot={PALETTE.teal}
+        fontSize={44}
+        padding="10px 20px"
+        counterName={isDirTeal ? "cords-library" : undefined}
+        counterValue={isDirTeal ? libCount : undefined}
+      />
+      {/* Director-mandated stool tag (explicitly ordered in TASK.md & script.json) */}
+      <PaperTag
+        text="older sister"
+        x={108}
+        y={896}
+        align="left"
+        opacity={lblStoolTag}
+        accentDot={PALETTE.amber}
+        fontSize={42}
+        padding="8px 20px"
+      />
+      <PaperTag
+        text="Cords belong to positions"
+        x={960}
+        y={926}
+        align="center"
+        opacity={lblPositions}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07: Role strain vs Role conflict — ALL on corner_story_hour (woman in
+// terracotta cardigan, per director's note!).
+// 1. Latecomers arrive -> director & clerk teal cords pull taut in opposite directions.
+// 2. Brother tugs sleeve -> clerk brings sign-in sheet to the rug -> clerk cord slackens!
+// 3. Director teal cord pulls taut LEFT against brother amber cord pulling taut RIGHT.
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const storySrc = mediaSrc("corner_story_hour.jpg")!;
+
+  const fArrive = at("family arrives");
+  const fStay = at("stay on the rug");
+  const fSign = at("sign them in");
+  const fStrain = at("role strain");
+  const fTwoDem = at("two demands");
+  const fTug = at("brother tugs");
+  const fClerkBrings = at("clerk brings");
+  const fSheetRug = at("sheet to the rug");
+  const fSignFam = at("sign in the family");
+  const fCantStay = at("can't stay");
+  const fTakeBro = at("take your brother");
+  const fConflict = at("role conflict");
+  const fDiffRoles = at("different roles");
+
+  // Smooth calm camera drift staying centered on story hour circle
+  const camIn = easeInOutCubic(progress(frame, 0, fTug));
+  const camShift = easeInOutCubic(progress(frame, fClerkBrings, 45));
+  const camEnd = easeInOutCubic(progress(frame, fTakeBro, durationInFrames - fTakeBro));
+  const camScale = lerp(
+    lerp(MIN_BG_SCALE, 1.09, camIn),
+    lerp(1.10, 1.14, camEnd),
+    camShift
+  );
+  const focusX = lerp(lerp(960, 975, camIn), lerp(955, 925, camEnd), camShift);
+  const focusY = lerp(lerp(540, 520, camIn), lerp(535, 558, camEnd), camShift);
+
+  // Beat 1: Role strain (director + clerk teal cords pull taut opposite directions)
+  const strollerOp = showFade(frame, fArrive, fSheetRug + 18, 12);
+  const dirTautP = easeOutCubic(progress(frame, fStay, 24));
+  const clerkPullP = easeOutCubic(progress(frame, fSign, 24));
+  const clerkRelaxP = easeInOutCubic(progress(frame, fClerkBrings, 36));
+  const clerkTaut = clerkPullP * (1 - clerkRelaxP);
+  const strainPulse = progress(frame, fStrain, 38);
+  const twoDemPulse = progress(frame, fTwoDem, 38);
+
+  // Beat 2: Clerk brings the sign-in sheet from desk to rug (resolves role strain!)
+  const sheetVis = showFade(frame, fClerkBrings - 6, durationInFrames - 8, 12);
+  const sheetTravel = easeInOutCubic(progress(frame, fClerkBrings, Math.max(30, fSheetRug - fClerkBrings + 12)));
+  const sheetPos = lerpPt(ANCHORS.clerkClipboard, ANCHORS.rugSheetTarget, sheetTravel);
+  const sheetChecked = frame >= fSignFam + 6;
+  const sheetRingOp = showFade(frame, fSignFam, fTakeBro + 10, 12);
+  const sheetRingExpand = easeOutCubic(progress(frame, fSignFam + 2, 26));
+  const cantStayDoorOp = showFade(frame, fCantStay - 2, durationInFrames - 6, 12);
+
+  // Beat 3: Brother tugs sleeve -> amber cord pulls taut against director's teal cord (role conflict)
+  const broTugP = easeOutCubic(progress(frame, fTug - 4, 22));
+  const broHoldDown = easeInOutCubic(progress(frame, fClerkBrings + 10, 22));
+  const broConflictP = easeOutCubic(progress(frame, fTakeBro - 8, 26));
+  const conflictPulse = progress(frame, fConflict, 38);
+  const diffPulse = progress(frame, fDiffRoles, 36);
+
+  // Brother cord blends smoothly: slack -> tugged up to sleeve -> slightly relaxed -> taut toward chair/door
+  const broTugGeom = tautCord(
+    {
+      p0: ANCHORS.brotherStory,
+      c1: { x: 1180, y: 740 },
+      c2: { x: 1090, y: 700 },
+      p3: ANCHORS.readerSleeve,
+    },
+    0.85
+  );
+  const broConflictGeom = tautCord(STORY_CORDS_SLACK.brother, 0.92);
+  const broBase = lerpCord(
+    STORY_CORDS_SLACK.brother,
+    broTugGeom,
+    broTugP * (1 - broHoldDown)
+  );
+  const broGeom = lerpCord(broBase, broConflictGeom, broConflictP);
+  const broIsTaut = (broTugP * (1 - broHoldDown) > 0.35) || broConflictP > 0.35;
+
+  // Ring highlights during brother's sleeve tug
+  const tugRingOp = showFade(frame, fTug - 4, fClerkBrings + 6, 10);
+
+  // Labels strictly from script.json (never overlap!)
+  const lblStrain = showFade(frame, fStrain - 4, fTug + 10, 10);
+  const lblConflict = showFade(frame, fConflict - 4, undefined, 10);
+
+  // Combine pulses cleanly (no looping!)
+  const dirPulse =
+    strainPulse > 0 && strainPulse < 1
+      ? 1 - strainPulse
+      : twoDemPulse > 0 && twoDemPulse < 1
+      ? 1 - twoDemPulse
+      : conflictPulse > 0 && conflictPulse < 1
+      ? 1 - conflictPulse
+      : diffPulse > 0 && diffPulse < 1
+      ? 1 - diffPulse
+      : undefined;
+
+  const clerkPulse =
+    strainPulse > 0 && strainPulse < 1
+      ? 1 - strainPulse
+      : twoDemPulse > 0 && twoDemPulse < 1
+      ? 1 - twoDemPulse
+      : undefined;
+
+  const broPulse =
+    conflictPulse > 0 && conflictPulse < 1
+      ? 1 - conflictPulse
+      : diffPulse > 0 && diffPulse < 1
+      ? 1 - diffPulse
+      : undefined;
+
+  // Quiet cords fade slightly when role conflict isolates director vs brother
+  const quietFactor = lerp(1, 0.45, broConflictP);
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.canvasBg, overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: cameraTransform(focusX, focusY, camScale),
+        }}
+      >
+        <PlateBg src={storySrc} />
+        <SoftLightShift dim={0.08} warm={0.18 * broConflictP} />
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Broken-line teal ring around latecoming family & stroller */}
+          <BrokenEllipse
+            cx={ANCHORS.strollerCenter.x}
+            cy={ANCHORS.strollerCenter.y}
+            rx={ANCHORS.strollerRx}
+            ry={ANCHORS.strollerRy}
+            color={PALETTE.teal}
+            dashed={true}
+            strokeWidth={5}
+            opacity={strollerOp}
+          />
+          {/* Closed left exit door dashed outline arrives on "can't stay on the rug" */}
+          <BrokenPoly
+            points={ANCHORS.closedDoorPoly}
+            color={PALETTE.amber}
+            dashed={true}
+            strokeWidth={5}
+            opacity={cantStayDoorOp * 0.88}
+          />
+
+          {/* Back-left child teal cord rests quietly */}
+          <PaintedCord
+            id="child"
+            geometry={STORY_CORDS_SLACK.child}
+            color={PALETTE.teal}
+            opacity={0.42 * quietFactor}
+            width={6}
+          />
+
+          {/* Clerk teal cord pulls taut RIGHT, then SLACKENS smoothly as sheet comes to rug */}
+          <PaintedCord
+            id="clerk"
+            geometry={tautCord(STORY_CORDS_SLACK.clerk, clerkTaut)}
+            color={PALETTE.teal}
+            opacity={lerp(1, 0.32, clerkRelaxP)}
+            width={lerp(6, 10, clerkTaut)}
+            highlight={clerkTaut * 0.5}
+            taut={clerkTaut > 0.45}
+            pulseAt={clerkPulse}
+          />
+
+          {/* Director teal cord pulls taut in a crisp high arc (red-haired girl's face stays clear) */}
+          <PaintedCord
+            id="director"
+            geometry={directorTautCord(STORY_CORDS_SLACK.director, dirTautP)}
+            color={PALETTE.teal}
+            width={lerp(7, 10, dirTautP)}
+            highlight={dirTautP * 0.55}
+            taut={dirTautP > 0.45}
+            pulseAt={dirPulse}
+          />
+
+          {/* Sleeve-tug amber rings on corner_story_hour */}
+          <BrokenEllipse
+            cx={ANCHORS.readerSleeve.x}
+            cy={ANCHORS.readerSleeve.y}
+            rx={50}
+            ry={50}
+            color={PALETTE.amber}
+            dashed={false}
+            strokeWidth={5}
+            opacity={tugRingOp}
+          />
+          <BrokenEllipse
+            cx={1392}
+            cy={745}
+            rx={98}
+            ry={116}
+            color={PALETTE.amber}
+            dashed={true}
+            strokeWidth={5}
+            opacity={tugRingOp * 0.85}
+          />
+
+          {/* Brother amber cord: quiet -> tugs sleeve -> pulls taut against director */}
+          <PaintedCord
+            id="brother"
+            geometry={broGeom}
+            color={PALETTE.amber}
+            opacity={lerp(0.55, 1, Math.max(broTugP, broConflictP))}
+            width={broIsTaut ? 10 : 7}
+            highlight={broIsTaut ? 0.55 : 0}
+            taut={broIsTaut}
+            pulseAt={broPulse}
+          />
+
+          {/* Cream clipboard/sheet traveling from desk to rug */}
+          <SignInSheet
+            x={sheetPos.x}
+            y={sheetPos.y}
+            opacity={sheetVis}
+            scale={lerp(0.88, 1.05, sheetTravel)}
+            checked={sheetChecked}
+          />
+          <BrokenEllipse
+            cx={ANCHORS.rugSheetTarget.x}
+            cy={ANCHORS.rugSheetTarget.y}
+            rx={48 + sheetRingExpand * 22}
+            ry={48 + sheetRingExpand * 22}
+            color={PALETTE.teal}
+            dashed={false}
+            strokeWidth={5}
+            opacity={sheetRingOp * 0.9}
+          />
+        </svg>
+      </div>
+
+      {/* Exact fact-checked labels from script.json (wrapped cleanly inside phone margins) */}
+      <PaperTag
+        text="Role strain: difficulty balancing one role's competing demands"
+        x={960}
+        y={868}
+        align="center"
+        maxWidth={1180}
+        opacity={lblStrain}
+        accentDot={PALETTE.teal}
+        fontSize={42}
+        padding="10px 24px"
+      />
+      <PaperTag
+        text="Role conflict: demands from different roles clash"
+        x={960}
+        y={892}
+        align="center"
+        maxWidth={1280}
+        opacity={lblConflict}
+        accentDot={PALETTE.amber}
+        fontSize={44}
+        padding="10px 24px"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09: Resolution — start on corner_story_hour with amber cord taut,
+// cross-dissolve smoothly to corner_new_reader (olive-shirt man + departing
+// sister & brother + amber 'older sister' stool).
+// Hold on chair (3 teal cords) and amber cord running out the door to stool.
+// ---------------------------------------------------------------------------
+const s09: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+  const storySrc = mediaSrc("corner_story_hour.jpg")!;
+  const newSrc = mediaSrc("corner_new_reader.jpg")!;
+
+  const fDirector = at("director lets");
+  const fFinish = at("finish the story");
+  const fStays = at("stays on the rug");
+  const fShows = at("shows the children");
+  const fOutside = at("take your brother");
+  const fBreak = at("for his break");
+  const fBelongs = at("belongs to a position");
+  const fChairKeeps = at("chair keeps");
+  const fCarry = at("carry the");
+
+  // Smooth dissolve from corner_story_hour -> corner_new_reader as coworker takes the chair
+  const swapP = easeInOutCubic(progress(frame, fDirector + 6, 36));
+
+  // Initial taut amber + director cords on corner_story_hour (continuous from end of s07!)
+  const preSwapHold = 1 - swapP;
+  const dirGeom = lerpCord(
+    directorTautCord(STORY_CORDS_SLACK.director, 1),
+    NEW_READER_CORDS.director,
+    swapP
+  );
+  const clerkGeom = lerpCord(STORY_CORDS_SLACK.clerk, NEW_READER_CORDS.clerk, swapP);
+  const childGeom = lerpCord(STORY_CORDS_SLACK.child, NEW_READER_CORDS.child, swapP);
+
+  // Amber stool fades in cleanly with corner_new_reader
+  const stoolOp = swapP;
+
+  // Book & child highlight on "shows the children"
+  const bookHighlightOp = showFade(frame, fShows - 4, fOutside + 8, 12);
+  const childPulse = progress(frame, fShows - 4, 34);
+
+  // Amber cord pulse & gentle stool glide toward doorway on "take your brother outside"
+  const outsidePulse = progress(frame, fOutside - 4, 42);
+  const carryShiftP = easeInOutCubic(progress(frame, fOutside - 4, Math.max(36, fBreak - fOutside + 20)));
+  const stoolX = ANCHORS.amberStoolCenter.x - carryShiftP * 24;
+  const stoolTieX = NEW_READER_CORDS.brother.p3.x - carryShiftP * 24;
+  const doorExitRingOp = showFade(frame, fOutside - 6, fBelongs + 8, 12);
+
+  // Twin outlines on "belongs to a position" -> chair emphasized on "chair keeps" -> stool on "carry the"
+  const bothPosOp = showFade(frame, fBelongs - 4, durationInFrames, 14);
+  const chairFocusOp = Math.max(
+    bothPosOp * 0.85,
+    showFade(frame, fChairKeeps - 4, durationInFrames, 10)
+  );
+  const stoolFocusOp = Math.max(
+    bothPosOp * 0.85,
+    showFade(frame, fCarry - 4, durationInFrames, 10)
+  );
+
+  // Slight gentle push-in keeping BOTH the chair AND the amber stool at the left door clearly in frame!
+  const endPush = easeInOutCubic(progress(frame, fBelongs - 8, durationInFrames - (fBelongs - 8)));
+  const camScale = lerp(MIN_BG_SCALE, 1.075, endPush);
+  const focusX = lerp(960, 906, swapP);
+  const focusY = lerp(540, lerp(548, 560, endPush), swapP);
+
+  // Soft warm light shift settles in
+  const warmShift = 0.2 + easeInOutCubic(progress(frame, fStays, 60)) * 0.34;
+
+  // Exact labels from script.json (plus director-mandated "older sister" tag on the stool)
+  const lblChair = showFade(frame, fChairKeeps - 6, durationInFrames, 10);
+  const lblCarry = showFade(frame, fCarry - 6, durationInFrames, 10);
+  const lblStoolTag = showFade(frame, fFinish, fCarry - 10, 10);
+
+  const sStool = worldToScreen(
+    stoolX,
+    ANCHORS.amberStoolCenter.y + 34,
+    focusX,
+    focusY,
+    camScale
+  );
+
+  return (
+    <AbsoluteFill id="stemhop-stage" style={{ backgroundColor: PALETTE.canvasBg, overflow: "hidden" }}>
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          width: 1920,
+          height: 1080,
+          transformOrigin: "0 0",
+          transform: cameraTransform(focusX, focusY, camScale),
+        }}
+      >
+        <PlateBg src={storySrc} opacity={1} />
+        <PlateBg src={newSrc} opacity={swapP} />
+        <SoftLightShift warm={warmShift} />
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{ position: "absolute", inset: 0, overflow: "visible" }}
+        >
+          {/* Open dragon book highlight on "shows the children" */}
+          <BrokenPoly
+            points={ANCHORS.bookLibraryPoly}
+            color={PALETTE.teal}
+            dashed={false}
+            strokeWidth={5}
+            opacity={bookHighlightOp * 0.85}
+          />
+
+          {/* Three teal cords stay anchored solidly onto the wooden chair */}
+          <PaintedCord
+            id="director"
+            geometry={dirGeom}
+            color={PALETTE.teal}
+            width={9}
+            highlight={chairFocusOp * 0.5}
+            taut={preSwapHold > 0.5}
+            counted="cords-library cords-total"
+          />
+          <PaintedCord
+            id="clerk"
+            geometry={clerkGeom}
+            color={PALETTE.teal}
+            width={9}
+            highlight={chairFocusOp * 0.5}
+            counted="cords-library cords-total"
+          />
+          <PaintedCord
+            id="child"
+            geometry={childGeom}
+            color={PALETTE.teal}
+            width={9}
+            highlight={Math.max(chairFocusOp * 0.5, bookHighlightOp * 0.4)}
+            pulseAt={childPulse > 0 && childPulse < 1 ? childPulse : undefined}
+            counted="cords-library cords-total"
+          />
+
+          {/* Amber doorway ring emerges on "take your brother outside for his break" */}
+          <BrokenEllipse
+            cx={ANCHORS.doorwayEllipse.cx}
+            cy={ANCHORS.doorwayEllipse.cy}
+            rx={ANCHORS.doorwayEllipse.rx}
+            ry={ANCHORS.doorwayEllipse.ry}
+            color={PALETTE.amber}
+            dashed={true}
+            strokeWidth={5}
+            opacity={doorExitRingOp * 0.85}
+          />
+
+          {/* Small amber 'older sister' stool at outgoing reader's side (glides slightly outward toward open doorway) */}
+          <AmberStool
+            cx={stoolX}
+            cy={ANCHORS.amberStoolCenter.y}
+            opacity={stoolOp}
+            highlight={stoolFocusOp}
+          />
+
+          {/* Amber cord: taut on corner_story_hour -> doorway brother to amber stool on corner_new_reader */}
+          <PaintedCord
+            id="brother"
+            geometry={tautCord(STORY_CORDS_SLACK.brother, 0.92)}
+            color={PALETTE.amber}
+            opacity={1 - swapP}
+            width={10}
+            highlight={0.5}
+            taut={true}
+            counted={swapP < 0.5 ? "cords-sibling cords-total" : undefined}
+          />
+          <PaintedCord
+            id="brother"
+            geometry={{
+              ...NEW_READER_CORDS.brother,
+              p3: { x: stoolTieX, y: NEW_READER_CORDS.brother.p3.y },
+            }}
+            color={PALETTE.amber}
+            opacity={swapP}
+            width={9}
+            highlight={stoolFocusOp * 0.55}
+            pulseAt={outsidePulse > 0 && outsidePulse < 1 ? outsidePulse : undefined}
+            counted={swapP >= 0.5 ? "cords-sibling cords-total" : undefined}
+          />
+
+          {/* Teal chair outline ("The chair keeps the reader role") */}
+          <BrokenRect
+            x={ANCHORS.chairSeatOutline.x}
+            y={ANCHORS.chairSeatOutline.y}
+            w={ANCHORS.chairSeatOutline.w}
+            h={ANCHORS.chairSeatOutline.h}
+            rx={ANCHORS.chairSeatOutline.rx}
+            color={PALETTE.teal}
+            dashed={false}
+            strokeWidth={6}
+            opacity={chairFocusOp * 0.92}
+          />
+        </svg>
+      </div>
+
+      {/* Leader line for stool tag while visible */}
+      <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+        <LeaderLine
+          fromX={206}
+          fromY={896}
+          toX={sStool.x}
+          toY={sStool.y}
+          color={PALETTE.amber}
+          opacity={lblStoolTag}
+        />
+      </svg>
+
+      {/* Labels — crisp cream paper tags strictly from script.json */}
+      <PaperTag
+        text="older sister"
+        x={108}
+        y={896}
+        align="left"
+        opacity={lblStoolTag}
+        accentDot={PALETTE.amber}
+        fontSize={42}
+        padding="8px 20px"
+      />
+      <PaperTag
+        text="You carry the older sister role"
+        x={104}
+        y={896}
+        align="left"
+        opacity={lblCarry}
+        accentDot={PALETTE.amber}
+        fontSize={42}
+        padding="10px 20px"
+      />
+      <PaperTag
+        text="The chair keeps the reader role"
+        x={1816}
+        y={896}
+        align="right"
+        opacity={lblChair}
+        accentDot={PALETTE.teal}
+        fontSize={42}
+        padding="10px 20px"
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s09_end_card: Shared STEMhop end card (3.9 s silent).
+// ---------------------------------------------------------------------------
+const s09_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s09,
+  s09_end_card,
+};
