@@ -1,0 +1,3942 @@
+// ===== shared.tsx =====
+// Shared palette, geometry, easing, and UI primitives for pf-ap-succession-climate-habitat-3.
+// All coordinates are in the native 1920x1080 plate/stage space unless noted.
+
+import React from "react";
+import { interpolate } from "remotion";
+
+export const COLORS = {
+  // Film color key (one color, one meaning throughout)
+  savannaGold: "#E2B55A",
+  centerPale: "#D9D4C5",
+  pineDark: "#243B35",
+  pineDeep: "#182824",
+  edgeAmber: "#E89B3C",
+  ivoryLinen: "#EFE7D3",
+  swatchOlive: "#7B8C4F",
+  swatchOliveLight: "#96A865",
+  swatchOliveDark: "#5D6C3A",
+  swatchGapAccent: "#C49234",
+
+  // Paper tags & ink
+  paperBg: "#F6EFE0",
+  paperBorder: "#CFC2A8",
+  ink: "#24201A",
+  inkMuted: "#564E42",
+  chalkStroke: "#F1E9D6",
+} as const;
+
+export const FONT_SANS =
+  "-apple-system, BlinkMacSystemFont, 'Avenir Next', 'Segoe UI', Helvetica, Arial, sans-serif";
+
+// Every painted plate is scaled by at least 1.06 so rough paper edges never appear.
+export const BASE_BG_SCALE = 1.06;
+
+export const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+
+export const easeInOut = (t: number): number => {
+  const x = clamp01(t);
+  return x * x * (3 - 2 * x);
+};
+
+export const easeOut = (t: number): number => {
+  const x = clamp01(t);
+  return 1 - Math.pow(1 - x, 3);
+};
+
+export const fadeWindow = (
+  frame: number,
+  enterFrame: number,
+  exitFrame?: number,
+  fadeFrames = 10
+): number => {
+  const enter = easeOut((frame - enterFrame) / Math.max(1, fadeFrames));
+  if (exitFrame === undefined) return enter;
+  const exit = 1 - easeInOut((frame - exitFrame) / Math.max(1, fadeFrames));
+  return clamp01(enter * exit);
+};
+
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+export const progress = (frame: number, startFrame: number, endFrame: number): number =>
+  clamp01((frame - startFrame) / Math.max(1, endFrame - startFrame));
+
+// Exact measured polygons in savanna_aerial_base.jpg / savanna_aerial_lush.jpg (1920x1080)
+export const AERIAL_GEOM = {
+  // Compact rectangle clearing (left)
+  rect: "90,440 373,440 360,609 63,609",
+  // Winged patch (middle): outer body + left/right dead-end wings
+  wingPoly:
+    "650,424 853,424 851,497 986,497 986,531 850,531 848,612 645,612 647,526 514,526 514,497 648,497",
+  wingLeftArm: "648,497 514,497 514,526 647,526",
+  wingRightArm: "851,497 986,497 986,531 850,531",
+  wingSquare: "650,424 853,424 848,612 645,612",
+  // Connected outer patch (right-center)
+  connSquare: "1131,429 1337,429 1335,617 1125,617",
+  // Corridor strip joining connected outer patch to central patch
+  corridorTopLine: "M 1336 502 L 1621 502",
+  corridorBotLine: "M 1335 540 L 1624 540",
+  corridorRect: "1336,502 1621,502 1624,540 1335,540",
+  corridorCenter: { x: 1479, y: 521 },
+  // Connected pine-facing boundary (omits the seam touching the pale center patch)
+  connPinePerimeter:
+    "M 1621 502 L 1336 502 L 1337 429 L 1131 429 L 1125 617 L 1335 617 L 1335 540 L 1624 540",
+  // Central patch (far right, excluded from outer patch area comparison)
+  centerSquare: "1616,428 1828,428 1844,619 1629,619",
+} as const;
+
+// Measured 10x20 grid geometry inside specimen_tray_pair.jpg (1920x1080)
+export const TRAY_DATA = (() => {
+  const cols = 10;
+  const rows = 20;
+  const totalSlots = cols * rows;
+  const unconnectedCount = 176;
+  const connectedCount = 200;
+  const emptySlots = totalSlots - unconnectedCount;
+  const speciesGap = connectedCount - unconnectedCount;
+
+  if (totalSlots !== 200) {
+    throw new Error(`Expected 200 tray slots, got ${totalSlots}`);
+  }
+  if (emptySlots !== speciesGap) {
+    throw new Error(`Empty slots (${emptySlots}) must equal gap (${speciesGap})`);
+  }
+
+  return {
+    cols,
+    rows,
+    totalSlots,
+    unconnectedCount,
+    connectedCount,
+    emptySlots,
+    speciesGap,
+    left: { x: 184, y: 206, w: 584, h: 690 },
+    right: { x: 1054, y: 206, w: 584, h: 690 },
+    cellW: 50,
+    cellH: 27,
+  };
+})();
+
+/** Exact equal-area example geometry for s03_reshape & s04 on ONE 34x34 square grid (asserted at module load). */
+export const EXAMPLE_LAYOUTS = (() => {
+  // Single square grid cell = 34 px.
+  //   Compact rectangle = 7 x 5 = 35 square tiles (238 x 170 = 40,460 px^2; perim = 24 units = 816 px)
+  //   Winged patch      = 5 x 5 body (25) + two 5 x 1 dead-end wings (5 + 5) = 35 tiles (perim = 40 units = 1,360 px)
+  //   Connected patch   = 5 x 5 body (25) + one 10 x 1 corridor (10) = 35 tiles (pine-facing perim = 39 units = 1,326 px)
+  //   Muted neighbor    = 5 x 5 square OUTSIDE the comparison grids.
+  const cell = 34;
+  const bodyCols = 5;
+  const rectCols = 7;
+  const extraCols = rectCols - bodyCols; // 2
+  const rows = 5;
+  const wingCols = 5;
+  const corrCols = 10;
+  const stripRows = 1;
+
+  const rectTiles = rectCols * rows; // 35
+  const wingTiles = bodyCols * rows + 2 * wingCols * stripRows; // 35
+  const connTiles = bodyCols * rows + corrCols * stripRows; // 35
+  if (rectTiles !== wingTiles || wingTiles !== connTiles) {
+    throw new Error(
+      `s03_reshape equal-area tile invariant failed: rect=${rectTiles}, wing=${wingTiles}, conn=${connTiles}`
+    );
+  }
+  if (extraCols * rows !== corrCols * stripRows || extraCols * rows !== 2 * wingCols * stripRows) {
+    throw new Error("s04 folded strip tiles must exactly fill the 2x5 side column");
+  }
+
+  const gridX0 = 178;
+  const cy = 440;
+  const body = bodyCols * cell; // 170
+  const rectW = rectCols * cell; // 238
+  const rectH = rows * cell; // 170
+  const stripT = stripRows * cell; // 34
+  const wingLen = wingCols * cell; // 170
+  const corrLen = corrCols * cell; // 340
+  const extraColW = extraCols * cell; // 68
+  const gridY0 = cy - rectH / 2; // 355
+  const stripY = gridY0 + Math.floor((rows - stripRows) / 2) * cell; // 423 (row 2..3 exact!)
+
+  const rectX = gridX0; // cols 0..7 -> 178..416
+  const divider1X = gridX0 + 8 * cell; // col 8 -> 450
+  const wingSqX = gridX0 + 14 * cell; // cols 14..19 -> 654..824 (left wing 9..14, right wing 19..24)
+  const divider2X = gridX0 + 25 * cell; // col 25 -> 1028
+  const connSqX = gridX0 + 26 * cell; // cols 26..31 -> 1062..1232 (corr 31..41, neighbor 41..46)
+  const centerSqX = connSqX + body + corrLen; // 1572..1742
+
+  const rectPerim = 2 * (rectCols + rows) * cell; // 816
+  const wingPerim = (4 * bodyCols + 4 * wingCols) * cell; // 1,360
+  const connPinePerim = (4 * bodyCols + 2 * corrCols - stripRows) * cell; // 1,326
+
+  return {
+    cell,
+    rows,
+    bodyCols,
+    rectCols,
+    extraCols,
+    wingCols,
+    corrCols,
+    tileCount: rectTiles,
+    area: rectTiles * cell * cell,
+    gridX0,
+    gridY0,
+    divider1X,
+    divider2X,
+    cy,
+    stripT,
+    stripY,
+    body,
+    extraColW,
+    rect: {
+      x: rectX,
+      y: gridY0,
+      w: rectW,
+      h: rectH,
+      perim: rectPerim,
+      d: `M ${rectX} ${gridY0} H ${rectX + rectW} V ${gridY0 + rectH} H ${rectX} Z`,
+    },
+    wing: {
+      sqX: wingSqX,
+      sqY: gridY0,
+      len: wingLen,
+      perim: wingPerim,
+      leftArm: { x: wingSqX - wingLen, y: stripY, w: wingLen, h: stripT },
+      rightArm: { x: wingSqX + body, y: stripY, w: wingLen, h: stripT },
+      d: [
+        `M ${wingSqX} ${gridY0}`,
+        `H ${wingSqX + body}`,
+        `V ${stripY}`,
+        `H ${wingSqX + body + wingLen}`,
+        `V ${stripY + stripT}`,
+        `H ${wingSqX + body}`,
+        `V ${gridY0 + body}`,
+        `H ${wingSqX}`,
+        `V ${stripY + stripT}`,
+        `H ${wingSqX - wingLen}`,
+        `V ${stripY}`,
+        `H ${wingSqX}`,
+        "Z",
+      ].join(" "),
+    },
+    conn: {
+      sqX: connSqX,
+      sqY: gridY0,
+      corrLen,
+      corrX: connSqX + body,
+      corrY: stripY,
+      centerX: centerSqX,
+      centerY: gridY0,
+      perim: connPinePerim,
+      fillD: [
+        `M ${connSqX} ${gridY0}`,
+        `H ${connSqX + body}`,
+        `V ${stripY}`,
+        `H ${centerSqX}`,
+        `V ${stripY + stripT}`,
+        `H ${connSqX + body}`,
+        `V ${gridY0 + body}`,
+        `H ${connSqX}`,
+        "Z",
+      ].join(" "),
+      pineEdgeD: [
+        `M ${centerSqX} ${stripY}`,
+        `H ${connSqX + body}`,
+        `V ${gridY0}`,
+        `H ${connSqX}`,
+        `V ${gridY0 + body}`,
+        `H ${connSqX + body}`,
+        `V ${stripY + stripT}`,
+        `H ${centerSqX}`,
+      ].join(" "),
+    },
+  };
+})();
+
+/** Cream paper tag label with dark ink, soft corners, and optional leader dot/line. */
+export const PaperTag: React.FC<{
+  text?: string;
+  children?: React.ReactNode;
+  x: number; // horizontal center unless align="left"
+  y: number; // vertical center
+  fontSize?: number;
+  maxWidth?: number;
+  align?: "center" | "left";
+  opacity?: number;
+  bold?: boolean;
+  leaderTo?: { x: number; y: number; fromOffsetY?: number };
+  fixedNumberReason?: string;
+  paddingX?: number;
+  paddingY?: number;
+}> = ({
+  text,
+  children,
+  x,
+  y,
+  fontSize = 42,
+  maxWidth,
+  align = "center",
+  opacity = 1,
+  bold = false,
+  leaderTo,
+  fixedNumberReason,
+  paddingX = 24,
+  paddingY = 10,
+}) => {
+  if (opacity <= 0.01) return null;
+
+  const translateX = align === "center" ? "-50%" : "0%";
+  const anchorX = leaderTo ? x : 0;
+  const anchorY = leaderTo ? y + (leaderTo.fromOffsetY ?? -26) : 0;
+
+  return (
+    <>
+      {leaderTo ? (
+        <svg
+          width={1920}
+          height={1080}
+          viewBox="0 0 1920 1080"
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            opacity,
+          }}
+        >
+          <line
+            x1={anchorX}
+            y1={anchorY}
+            x2={leaderTo.x}
+            y2={leaderTo.y}
+            stroke={COLORS.paperBg}
+            strokeWidth={3}
+            strokeLinecap="round"
+            opacity={0.92}
+          />
+          <circle cx={leaderTo.x} cy={leaderTo.y} r={7} fill={COLORS.edgeAmber} stroke={COLORS.paperBg} strokeWidth={2.5} />
+        </svg>
+      ) : null}
+      <div
+        data-safe-check="true"
+        data-fixed-number={fixedNumberReason}
+        style={{
+          position: "absolute",
+          left: x,
+          top: y,
+          transform: `translate(${translateX}, -50%)`,
+          maxWidth,
+          padding: `${paddingY}px ${paddingX}px`,
+          backgroundColor: COLORS.paperBg,
+          border: `2px solid ${COLORS.paperBorder}`,
+          borderRadius: 12,
+          boxShadow: "0 4px 16px rgba(15, 22, 19, 0.30)",
+          color: COLORS.ink,
+          fontFamily: FONT_SANS,
+          fontSize,
+          fontWeight: bold ? 700 : 600,
+          lineHeight: 1.18,
+          textAlign: align === "center" ? "center" : "left",
+          letterSpacing: "-0.01em",
+          opacity,
+          pointerEvents: "none",
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+        }}
+      >
+        {children ?? text}
+      </div>
+    </>
+  );
+};
+
+/** Helper to draw a registered camera-transformed wrapper over a 1920x1080 painted plate. */
+export const CameraStage: React.FC<{
+  scale: number;
+  tx?: number;
+  ty?: number;
+  children: React.ReactNode;
+}> = ({ scale, tx = 0, ty = 0, children }) => (
+  <div
+    style={{
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: 1920,
+      height: 1080,
+      transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+      transformOrigin: "960px 540px",
+    }}
+  >
+    {children}
+  </div>
+);
+
+/** Deterministic seeded pseudo-random helper (no Math.random). */
+export const seeded = (seed: number): number => {
+  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+};
+
+/** Interpolate a subtle camera drift while guaranteeing no plate edges show. */
+export const safePan = (scale: number, desiredTx: number, desiredTy: number) => {
+  const maxTx = Math.max(0, (1920 * (scale - 1)) / 2 - 2);
+  const maxTy = Math.max(0, (1080 * (scale - 1)) / 2 - 2);
+  return {
+    tx: interpolate(desiredTx, [-maxTx, maxTx], [-maxTx, maxTx], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+    }),
+    ty: interpolate(desiredTy, [-maxTy, maxTy], [-maxTy, maxTy], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+    }),
+  };
+};
+
+// ===== AerialScenes.tsx =====
+// Aerial savanna and edge cross-section scenes: s01, s02, s03_reshape, s04, s05_hold, s09.
+// All clearing overlays share exact measured coordinates registered inside CameraStage.
+
+import React from "react";
+import { Img } from "remotion";
+import { CountdownRing, useScene } from "../../engine/src";
+import {
+  AERIAL_GEOM,
+  BASE_BG_SCALE,
+  COLORS,
+  EXAMPLE_LAYOUTS,
+  PaperTag,
+  CameraStage,
+  clamp01,
+  easeInOut,
+  easeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  safePan,
+} from "./shared";
+
+const SEED_PATH_CORRIDOR = { x0: 1320, x1: 1630, y: 520 };
+
+/** Animated winged seed cutout drifting along a gentle curve. */
+const DriftingSeed: React.FC<{
+  src: string;
+  x: number;
+  y: number;
+  size: number;
+  opacity: number;
+  tiltDeg?: number;
+}> = ({ src, x, y, size, opacity, tiltDeg = 0 }) => {
+  if (opacity <= 0.01) return null;
+  const h = size * (242 / 315);
+  return (
+    <Img
+      src={src}
+      style={{
+        position: "absolute",
+        left: x - size / 2,
+        top: y - h / 2,
+        width: size,
+        height: h,
+        opacity,
+        transform: `rotate(${tiltDeg}deg)`,
+        filter: "drop-shadow(0 2px 3px rgba(10,16,12,0.45))",
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+/** Pale parchment overlay keeping the far-right neighbor patch visibly muted & excluded. */
+const MutedNeighborPatch: React.FC<{ opacity?: number; amberRim?: number; strokeWidth?: number }> = ({
+  opacity = 1,
+  amberRim = 0,
+  strokeWidth = 4,
+}) => (
+  <g opacity={opacity}>
+    <polygon
+      points={AERIAL_GEOM.centerSquare}
+      fill={COLORS.centerPale}
+      fillOpacity={0.58}
+      stroke={amberRim > 0.05 ? COLORS.edgeAmber : COLORS.chalkStroke}
+      strokeWidth={amberRim > 0.05 ? 6 : strokeWidth}
+      strokeDasharray={amberRim > 0.05 ? undefined : "10 8"}
+      strokeLinejoin="round"
+    />
+  </g>
+);
+
+// ------------------------------------------------------------------ s01 (Hook)
+export const HookAerialScene: React.FC<{
+  cues: {
+    someClearings: number;
+    rectangles: number;
+    wings: number;
+    stripNeighbor: number;
+    neighbor: number;
+    couldLink: number;
+  };
+}> = ({ cues }) => {
+  const { frame, durationInFrames, mediaSrc } = useScene();
+
+  // Gentle push-in toward the corridor once "strip to its neighbor" is spoken while keeping all three test clearings framed
+  const pushP = easeInOut(progress(frame, cues.stripNeighbor - 10, durationInFrames));
+  const scale = lerp(BASE_BG_SCALE, 1.072, pushP);
+  const pan = safePan(scale, lerp(0, -6, pushP), 0);
+
+  // Soft forest shade lifts off each test clearing in spoken order; neighbor patch stays muted from frame 0
+  const clearingsCue = easeOut(progress(frame, cues.someClearings, cues.someClearings + 22));
+  const rectReveal = easeOut(progress(frame, cues.rectangles - 10, cues.rectangles + 20));
+  const wingReveal = easeOut(progress(frame, cues.wings - 16, cues.wings + 14));
+  const wingTipTrace = easeOut(progress(frame, cues.wings - 14, cues.wings + 12));
+  const connReveal = easeOut(progress(frame, cues.stripNeighbor - 18, cues.stripNeighbor + 10));
+
+  // Corridor strip lights up left-to-right and draws amber rims on "strip to its neighbor"
+  const stripDraw = easeOut(progress(frame, cues.stripNeighbor - 2, cues.stripNeighbor + 32));
+  const neighborLabelOp = fadeWindow(frame, cues.neighbor - 4, undefined, 10);
+
+  // Winged seeds drift left-to-right across the corridor link on "Could that link"
+  const seedBase = cues.couldLink - 6;
+  const seedSrc = mediaSrc("piece_seed.png");
+
+  // Compute screen coordinates for the muted neighbor patch label so it tracks its own object
+  const neighborCenterX = 960 + (1728 - 960) * scale + pan.tx;
+  const neighborBotY = 540 + (622 - 540) * scale + pan.ty;
+  const labelX = Math.min(1635, Math.max(1450, neighborCenterX - 60));
+  const labelY = Math.min(820, neighborBotY + 95);
+
+  return (
+    <>
+      <CameraStage scale={scale} tx={pan.tx} ty={pan.ty}>
+        <Img
+          src={mediaSrc("savanna_aerial_base.jpg")}
+          style={{ width: 1920, height: 1080, display: "block" }}
+        />
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          <defs>
+            <mask id="s01LightMask">
+              <rect x={0} y={0} width={1920} height={1080} fill="white" />
+              <polygon points={AERIAL_GEOM.rect} fill="black" fillOpacity={rectReveal} />
+              <polygon points={AERIAL_GEOM.wingPoly} fill="black" fillOpacity={wingReveal} />
+              <polygon points={AERIAL_GEOM.connSquare} fill="black" fillOpacity={connReveal} />
+              <rect x={1332} y={498} width={296 * stripDraw} height={46} fill="black" />
+            </mask>
+            <clipPath id="s01CorrClip">
+              <rect x={1332} y={496} width={296 * stripDraw} height={50} />
+            </clipPath>
+          </defs>
+
+          {/* Soft morning forest shade lifts off the three test clearings as named */}
+          <rect
+            x={0}
+            y={0}
+            width={1920}
+            height={1080}
+            fill="rgba(16, 28, 24, 0.36)"
+            mask="url(#s01LightMask)"
+          />
+
+          {/* Neighbor patch muted in pale parchment from frame 0 */}
+          <MutedNeighborPatch />
+
+          {/* Soft subtle outline cue greeting all three test clearings on "some clearings" */}
+          {clearingsCue > 0.02 && rectReveal < 0.99 ? (
+            <g opacity={clearingsCue * 0.55 * (1 - rectReveal * 0.5)}>
+              <polygon points={AERIAL_GEOM.rect} fill="none" stroke={COLORS.chalkStroke} strokeWidth={3} strokeDasharray="10 8" />
+              <polygon points={AERIAL_GEOM.wingPoly} fill="none" stroke={COLORS.chalkStroke} strokeWidth={3} strokeDasharray="10 8" />
+              <polygon points={AERIAL_GEOM.connSquare} fill="none" stroke={COLORS.chalkStroke} strokeWidth={3} strokeDasharray="10 8" />
+            </g>
+          ) : null}
+
+          {/* Sunlit gold outlines highlighting the three test clearings */}
+          <polygon
+            points={AERIAL_GEOM.rect}
+            fill="#FFF2CE"
+            fillOpacity={0.14 * rectReveal}
+            stroke={COLORS.savannaGold}
+            strokeWidth={6}
+            strokeLinejoin="round"
+            opacity={rectReveal}
+          />
+          <polygon
+            points={AERIAL_GEOM.wingPoly}
+            fill="#FFF2CE"
+            fillOpacity={0.14 * wingReveal}
+            stroke={COLORS.savannaGold}
+            strokeWidth={6}
+            strokeLinejoin="round"
+            opacity={wingReveal}
+          />
+          {/* Crisp dead-end wing tip ticks tracing each wing out to where it stops in the pines */}
+          {wingTipTrace > 0.02 ? (
+            <g opacity={wingTipTrace * 0.94}>
+              <line x1={648} y1={511} x2={lerp(648, 514, wingTipTrace)} y2={511} stroke="#F5F2E8" strokeWidth={4} strokeLinecap="round" />
+              <line x1={851} y1={513} x2={lerp(851, 986, wingTipTrace)} y2={513} stroke="#F5F2E8" strokeWidth={4} strokeLinecap="round" />
+              {wingTipTrace > 0.85 ? (
+                <>
+                  <line x1={514} y1={490} x2={514} y2={532} stroke="#F5F2E8" strokeWidth={6} strokeLinecap="round" />
+                  <line x1={986} y1={490} x2={986} y2={536} stroke="#F5F2E8" strokeWidth={6} strokeLinecap="round" />
+                </>
+              ) : null}
+            </g>
+          ) : null}
+          <polygon
+            points={AERIAL_GEOM.connSquare}
+            fill="#FFF2CE"
+            fillOpacity={0.16 * connReveal}
+            stroke={COLORS.savannaGold}
+            strokeWidth={6}
+            strokeLinejoin="round"
+            opacity={connReveal}
+          />
+
+          {/* Sunlit corridor wash + amber rim trace sweeping left-to-right */}
+          <polygon
+            points={AERIAL_GEOM.corridorRect}
+            fill="#FFE7A8"
+            fillOpacity={0.34}
+            clipPath="url(#s01CorrClip)"
+          />
+          <path
+            d={AERIAL_GEOM.corridorTopLine}
+            fill="none"
+            stroke={COLORS.edgeAmber}
+            strokeWidth={7}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray={`${stripDraw} 1`}
+            opacity={stripDraw > 0.01 ? 0.95 : 0}
+          />
+          <path
+            d={AERIAL_GEOM.corridorBotLine}
+            fill="none"
+            stroke={COLORS.edgeAmber}
+            strokeWidth={7}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray={`${stripDraw} 1`}
+            opacity={stripDraw > 0.01 ? 0.95 : 0}
+          />
+        </svg>
+
+        {[0, 1, 2, 3].map((i) => {
+          const st = progress(frame, seedBase + i * 14, seedBase + i * 14 + 66);
+          if (st <= 0 || st >= 1) return null;
+          const x = lerp(SEED_PATH_CORRIDOR.x0, SEED_PATH_CORRIDOR.x1, easeInOut(st));
+          const y = SEED_PATH_CORRIDOR.y + Math.sin(st * Math.PI * 2 + i * 1.4) * 11 - (i - 1.5) * 5;
+          const op = clamp01(Math.min(st * 5, (1 - st) * 5));
+          return (
+            <DriftingSeed
+              key={i}
+              src={seedSrc}
+              x={x}
+              y={y}
+              size={44}
+              opacity={op}
+              tiltDeg={-18 + Math.sin(st * Math.PI * 3 + i) * 10}
+            />
+          );
+        })}
+      </CameraStage>
+
+      <PaperTag
+        text="Neighbor patch"
+        x={labelX}
+        y={labelY}
+        fontSize={40}
+        opacity={neighborLabelOp}
+        leaderTo={{
+          x: Math.min(1800, neighborCenterX),
+          y: neighborBotY,
+          fromOffsetY: -34,
+        }}
+      />
+    </>
+  );
+};
+
+// ------------------------------------------------------------------ s02 (Study + Corridor + Edge effects)
+export const StudyEdgeScene: React.FC<{
+  cues: {
+    restored: number;
+    densePines: number;
+    corridor: number;
+    light: number;
+    wind: number;
+    temperature: number;
+    savannaEdge: number;
+    edgeEffects: number;
+    shapeGrows: number;
+  };
+}> = ({ cues }) => {
+  const { frame, durationInFrames, mediaSrc } = useScene();
+
+  // Four clean beats matching narration exactly:
+  //   A (0 .. corridor-4): edge_cross_section.jpg — restored savanna left vs dense planted pines right
+  //   B (corridor-4 .. light-4): savanna_aerial_base.jpg — corridor strip joins two patches
+  //   C (light-4 .. edgeEffects-4): edge_cross_section.jpg — light, wind, temperature across savanna edge
+  //   D (edgeEffects-4 .. end): savanna_aerial_base.jpg — amber edge rims trace winged & connected boundaries
+  const cutB = cues.corridor - 4;
+  const cutC = cues.light - 4;
+  const cutD = cues.edgeEffects - 4;
+
+  const isAerial = (frame >= cutB && frame < cutC) || frame >= cutD;
+  const inPartD = frame >= cutD;
+
+  // Edge cross-section camera
+  const eP = easeInOut(progress(frame, 0, durationInFrames));
+  const eScale = lerp(BASE_BG_SCALE, 1.10, eP);
+  const ePan = safePan(eScale, lerp(14, -14, eP), lerp(0, -8, eP));
+
+  // Part A accents on edge cross-section:
+  //   Keep full plate completely unmasked at 13.7s-18.3s (no hard vertical slab).
+  //   On "restored longleaf pine savanna" (18.4s-20.5s) and "dense planted pines" (20.9s-23.0s),
+  //   use only soft-feathered horizontal brightness cues centered on the natural tree line.
+  const savannaSunIn = easeOut(progress(frame, cues.restored - 8, cues.restored + 36));
+  const pineShadeIn = easeOut(progress(frame, cues.densePines - 12, cues.densePines + 32));
+  const edgeSeamEarly = easeOut(progress(frame, cues.densePines - 8, cues.densePines + 28));
+
+  // Staggered grounded savanna flora (fade in in place only, zero sliding; stay grown in Part C)
+  const grassIn = easeOut(progress(frame, cues.restored - 60, cues.restored - 32));
+  const yellowIn = easeOut(progress(frame, cues.restored - 28, cues.restored - 2));
+  const daisyIn = easeOut(progress(frame, cues.restored - 6, cues.restored + 18));
+  const blueIn = easeOut(progress(frame, cues.restored + 12, cues.restored + 36));
+
+  // Part C accents on edge cross-section (light, wind, temperature, savanna edge)
+  const lightIn = frame >= cutC ? easeOut(progress(frame, cues.light - 2, cues.light + 22)) : savannaSunIn;
+  const windIn = frame >= cutC ? progress(frame, cues.wind - 4, cues.wind + 55) : 0;
+  const tempIn = frame >= cutC ? easeOut(progress(frame, cues.temperature - 4, cues.temperature + 28)) : pineShadeIn;
+  const edgeSeamIn = frame >= cutC ? Math.max(edgeSeamEarly, easeOut(progress(frame, cues.savannaEdge - 6, cues.savannaEdge + 22))) : edgeSeamEarly;
+  const edgeLabelOp = inPartD ? fadeWindow(frame, cues.edgeEffects - 2, undefined, 10) : 0;
+  const grassBreeze = Math.sin((frame - cues.wind) / 11) * (windIn > 0 ? 1 : 0);
+
+  // Aerial plantation (Part B: corridor | Part D: amber edge rims on winged & connected)
+  const aScale = BASE_BG_SCALE;
+  const corrTrace = inPartD ? 1 : easeOut(progress(frame, cues.corridor, cues.corridor + 38));
+  const corrLabelOp = !inPartD ? fadeWindow(frame, cues.corridor, cutC - 6, 10) : 0;
+  const rimTrace = inPartD ? easeOut(progress(frame, cues.edgeEffects - 2, cues.shapeGrows + 14)) : 0;
+  const corrScreenX = 960 + (AERIAL_GEOM.corridorCenter.x - 960) * aScale;
+  const corrScreenY = 540 + (AERIAL_GEOM.corridorCenter.y - 540) * aScale;
+
+  // Crisp cuts between cross-section and aerial beats so no corridor ghost lingers over the pine trunks
+  const showEdge = !isAerial;
+  const showAerial = isAerial;
+  const edgeLayerOp = showEdge ? 1 : 0;
+
+  return (
+    <>
+      {/* Aerial savanna base (Part B corridor & Part D edge rims) */}
+      {showAerial ? (
+        <div style={{ position: "absolute", inset: 0 }}>
+          <CameraStage scale={aScale}>
+            <Img
+              src={mediaSrc("savanna_aerial_base.jpg")}
+              style={{ width: 1920, height: 1080, display: "block" }}
+            />
+            <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+              <defs>
+                <clipPath id="s02CorrClip">
+                  <rect x={1332} y={496} width={296 * corrTrace} height={50} />
+                </clipPath>
+              </defs>
+
+              <MutedNeighborPatch />
+
+              <polygon
+                points={AERIAL_GEOM.rect}
+                fill={COLORS.savannaGold}
+                fillOpacity={0.10}
+                stroke={COLORS.savannaGold}
+                strokeWidth={5}
+                strokeLinejoin="round"
+                opacity={inPartD ? 0.55 : 0.85}
+              />
+              <polygon
+                points={AERIAL_GEOM.wingPoly}
+                fill={COLORS.savannaGold}
+                fillOpacity={inPartD ? 0.16 : 0.10}
+                stroke={inPartD ? COLORS.edgeAmber : COLORS.savannaGold}
+                strokeWidth={inPartD ? 8 : 5}
+                strokeLinejoin="round"
+                pathLength={1}
+                strokeDasharray={inPartD ? `${rimTrace} 1` : undefined}
+                opacity={inPartD ? 0.98 : 0.85}
+              />
+              <polygon
+                points={AERIAL_GEOM.connSquare}
+                fill={COLORS.savannaGold}
+                fillOpacity={inPartD ? 0.16 : 0.14}
+                stroke={COLORS.savannaGold}
+                strokeWidth={5}
+                strokeLinejoin="round"
+                opacity={inPartD ? 0.72 : 0.92}
+              />
+              {inPartD && rimTrace > 0.02 ? (
+                <path
+                  d={AERIAL_GEOM.connPinePerimeter}
+                  fill="none"
+                  stroke={COLORS.edgeAmber}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  pathLength={1}
+                  strokeDasharray={`${rimTrace} 1`}
+                />
+              ) : null}
+
+              {/* Amber corridor strip trace */}
+              <polygon
+                points={AERIAL_GEOM.corridorRect}
+                fill="#FFE7A8"
+                fillOpacity={inPartD ? 0.18 : 0.30}
+                stroke="none"
+                clipPath="url(#s02CorrClip)"
+              />
+              <path
+                d={AERIAL_GEOM.corridorTopLine}
+                fill="none"
+                stroke={COLORS.edgeAmber}
+                strokeWidth={7}
+                strokeLinecap="round"
+                pathLength={1}
+                strokeDasharray={`${corrTrace} 1`}
+              />
+              <path
+                d={AERIAL_GEOM.corridorBotLine}
+                fill="none"
+                stroke={COLORS.edgeAmber}
+                strokeWidth={7}
+                strokeLinecap="round"
+                pathLength={1}
+                strokeDasharray={`${corrTrace} 1`}
+              />
+            </svg>
+          </CameraStage>
+          <PaperTag
+            text="Corridor: strip joining patches"
+            x={1160}
+            y={892}
+            fontSize={44}
+            opacity={corrLabelOp}
+            leaderTo={{
+              x: Math.min(1760, Math.max(200, corrScreenX)),
+              y: corrScreenY + 20,
+              fromOffsetY: -36,
+            }}
+          />
+          <PaperTag
+            text="Edge effects: how edges change nearby conditions"
+            x={960}
+            y={916}
+            fontSize={42}
+            opacity={edgeLabelOp}
+          />
+        </div>
+      ) : null}
+
+      {/* Edge cross-section overlay (Part A & Part C) */}
+      {showEdge && edgeLayerOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: edgeLayerOp }}>
+          <CameraStage scale={eScale} tx={ePan.tx} ty={ePan.ty}>
+            <Img
+              src={mediaSrc("edge_cross_section.jpg")}
+              style={{ width: 1920, height: 1080, display: "block" }}
+            />
+            <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+              <defs>
+                {/* Soft-feathered horizontal brightness cues (>= 240 px feather centered on tree line x=960) */}
+                <linearGradient id="edgeWarmGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="#FFE19A" stopOpacity={0.26 * lightIn} />
+                  <stop offset="42%" stopColor="#FFE19A" stopOpacity={0.14 * lightIn} />
+                  <stop offset="56%" stopColor="#FFE19A" stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="edgeCoolGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="43%" stopColor="#122628" stopOpacity={0} />
+                  <stop offset="56%" stopColor="#122628" stopOpacity={0.26 * tempIn} />
+                  <stop offset="100%" stopColor="#122628" stopOpacity={0.42 * tempIn} />
+                </linearGradient>
+              </defs>
+
+              <rect x={0} y={0} width={1920} height={1080} fill="url(#edgeWarmGrad)" />
+              <rect x={0} y={0} width={1920} height={1080} fill="url(#edgeCoolGrad)" />
+
+              {/* Curved breeze ribbons sweeping over the golden grass edge on "wind" */}
+              {windIn > 0.01 ? (
+                <g opacity={clamp01(Math.min(windIn * 3, 0.92))}>
+                  {[
+                    { y: 455, dx: 0 },
+                    { y: 550, dx: 38 },
+                    { y: 645, dx: -18 },
+                  ].map((w, i) => {
+                    const seg = clamp01(windIn * 1.4 - i * 0.2);
+                    const sway = grassBreeze * 6;
+                    return (
+                      <path
+                        key={i}
+                        d={`M ${640 + w.dx} ${w.y + sway} C ${770 + w.dx} ${w.y - 34 + sway * 0.7}, ${920 + w.dx} ${w.y + 30 + sway * 0.5}, ${1120 + w.dx} ${w.y - 12}`}
+                        fill="none"
+                        stroke={COLORS.paperBg}
+                        strokeWidth={5}
+                        strokeLinecap="round"
+                        pathLength={1}
+                        strokeDasharray={`${0.55 * seg} 1`}
+                        strokeDashoffset={-0.38 * seg}
+                        opacity={0.78}
+                      />
+                    );
+                  })}
+                </g>
+              ) : null}
+
+              {/* Thin amber edge guide line running vertically along grass-pine seam */}
+              <line
+                x1={935}
+                y1={285}
+                x2={935}
+                y2={860}
+                stroke={COLORS.edgeAmber}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeDasharray="16 12"
+                opacity={0.9 * edgeSeamIn}
+              />
+            </svg>
+
+            {/* Living plant cutouts fade in in place on restored savanna (no sliding; stay grown in Part C) */}
+            <Img
+              src={mediaSrc("piece_grass.png")}
+              style={{
+                position: "absolute",
+                left: 165,
+                top: 668,
+                width: 240,
+                height: 234,
+                opacity: grassIn,
+                filter: "drop-shadow(0 6px 6px rgba(24,20,10,0.30))",
+                pointerEvents: "none",
+              }}
+            />
+            <Img
+              src={mediaSrc("piece_yellow-flower.png")}
+              style={{
+                position: "absolute",
+                left: 365,
+                top: 635,
+                width: 138,
+                height: 232,
+                opacity: yellowIn,
+                filter: "drop-shadow(0 6px 6px rgba(24,20,10,0.28))",
+                pointerEvents: "none",
+              }}
+            />
+            <Img
+              src={mediaSrc("piece_daisy.png")}
+              style={{
+                position: "absolute",
+                left: 525,
+                top: 595,
+                width: 134,
+                height: 251,
+                opacity: daisyIn,
+                filter: "drop-shadow(0 6px 6px rgba(24,20,10,0.28))",
+                pointerEvents: "none",
+              }}
+            />
+            <Img
+              src={mediaSrc("piece_blue-flower.png")}
+              style={{
+                position: "absolute",
+                left: 690,
+                top: 625,
+                width: 118,
+                height: 234,
+                opacity: blueIn,
+                filter: "drop-shadow(0 6px 6px rgba(24,20,10,0.28))",
+                pointerEvents: "none",
+              }}
+            />
+          </CameraStage>
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// ------------------------------------------------------------------ Shared chalk card frame (s03_reshape -> s04)
+const ChalkCardChrome: React.FC<{ opacity: number; children: React.ReactNode }> = ({ opacity, children }) => (
+  <>
+    <svg
+      width={1920}
+      height={1080}
+      viewBox="0 0 1920 1080"
+      style={{ position: "absolute", inset: 0, opacity }}
+    >
+      <rect
+        x={110}
+        y={116}
+        width={1700}
+        height={648}
+        rx={24}
+        fill="rgba(22, 39, 34, 0.90)"
+        stroke="rgba(239, 231, 211, 0.34)"
+        strokeWidth={3}
+      />
+      <line x1={EXAMPLE_LAYOUTS.divider1X} y1={176} x2={EXAMPLE_LAYOUTS.divider1X} y2={704} stroke="rgba(239, 231, 211, 0.14)" strokeWidth={2} strokeDasharray="8 10" />
+      <line x1={EXAMPLE_LAYOUTS.divider2X} y1={176} x2={EXAMPLE_LAYOUTS.divider2X} y2={704} stroke="rgba(239, 231, 211, 0.14)" strokeWidth={2} strokeDasharray="8 10" />
+      {children}
+    </svg>
+    <PaperTag
+      text="Example layouts (not to scale)"
+      x={142}
+      y={168}
+      align="left"
+      fontSize={36}
+      paddingX={18}
+      paddingY={6}
+      opacity={opacity}
+    />
+    <PaperTag
+      text="Neighbor patch (outside the comparison)"
+      x={1600}
+      y={640}
+      fontSize={36}
+      maxWidth={380}
+      paddingX={16}
+      paddingY={6}
+      opacity={opacity}
+    />
+  </>
+);
+
+// ------------------------------------------------------------------ s03_reshape (THE SIGNATURE SHOT)
+export const ReshapeChalkScene: React.FC<{
+  cues: {
+    rectangle: number;
+    border: number;
+    wingedPatch: number;
+    aboutAsMuch: number;
+    connectedPatch: number;
+    noLink: number;
+    connection: number;
+    edgeAlone: number;
+    equalEdge: number;
+  };
+}> = ({ cues }) => {
+  const { frame, fps, durationInFrames, mediaSrc } = useScene();
+
+  const rectTrace = easeInOut(progress(frame, Math.max(0, cues.rectangle - 4), cues.rectangle + Math.round(1.5 * fps)));
+  const borderPulse = fadeWindow(frame, cues.border - 2, cues.wingedPatch - 6, 10);
+  const wingTrace = easeInOut(progress(frame, cues.wingedPatch - 4, cues.wingedPatch + Math.round(1.9 * fps)));
+  const connTrace = easeInOut(
+    progress(frame, cues.connectedPatch - 8, cues.connectedPatch + Math.round(1.3 * fps))
+  );
+
+  // Lift pine-shade spotlight off each layout permanently as it is named (ends clear for s04)
+  const rectLift = easeOut(progress(frame, Math.max(0, cues.rectangle - 6), cues.rectangle + 24));
+  const wingLift = easeOut(progress(frame, cues.wingedPatch - 6, cues.wingedPatch + 24));
+  const connLift = easeOut(progress(frame, cues.connectedPatch - 8, cues.connectedPatch + 24));
+
+  // Unrolled border-length comparison bars proportional to exact geometry perimeters
+  // (fade out cleanly over final 16 frames so s04 opens directly on the three golden layouts)
+  const L = EXAMPLE_LAYOUTS;
+  const barExit = 1 - easeInOut(progress(frame, durationInFrames - 18, durationInFrames - 2));
+  const rectBarP = easeOut(progress(frame, cues.border - 6, cues.border + 34)) * barExit;
+  const wingBarP = easeOut(progress(frame, cues.wingedPatch + 8, cues.wingedPatch + 48)) * barExit;
+  const connBarP = easeOut(progress(frame, cues.connectedPatch + 2, cues.connectedPatch + 42)) * barExit;
+  const edgeScale = 0.21;
+  const rectBarW = Math.round(L.rect.perim * edgeScale); // 171
+  const wingBarW = Math.round(L.wing.perim * edgeScale); // 286
+  const connBarW = Math.round(L.conn.perim * edgeScale); // 278
+
+  // Dead-end cap bars snap onto both winged tips on "no link"
+  const wingStopIn = easeOut(progress(frame, cues.noLink - 4, cues.noLink + 14));
+
+  // Bright amber sweep along corridor strip reaching neighbor patch on "point to the link"
+  const pulseP = progress(frame, cues.connection - 8, Math.min(durationInFrames - 4, cues.connection + Math.round(0.95 * fps)));
+  const pulseOp = pulseP > 0 && pulseP < 1 ? Math.sin(pulseP * Math.PI) : 0;
+
+  // Gentle edge highlight on "edge alone" and matching bar highlight on "about equal"
+  const edgeAlonePulse = fadeWindow(frame, cues.edgeAlone - 4, cues.equalEdge + 40, 14);
+  const equalEdgePulse = fadeWindow(frame, cues.equalEdge - 4, durationInFrames - 18, 10);
+
+  const cardIn = easeOut(progress(frame, 0, 12));
+  const similarEdgeOp = fadeWindow(frame, cues.aboutAsMuch - 4, undefined, 10);
+
+  const corrLeft = L.conn.corrX;
+  const corrRight = L.conn.centerX;
+  const pulseHeadX = lerp(corrLeft - 60, corrRight + 60, easeInOut(pulseP));
+
+  return (
+    <>
+      <CameraStage scale={BASE_BG_SCALE}>
+        <Img
+          src={mediaSrc("savanna_aerial_base.jpg")}
+          style={{ width: 1920, height: 1080, display: "block" }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: `rgba(18, 30, 26, ${0.52 * cardIn})`,
+          }}
+        />
+      </CameraStage>
+
+      <ChalkCardChrome opacity={cardIn}>
+        <defs>
+          <clipPath id="s03CorrPulseClip">
+            <rect x={corrLeft} y={L.cy - L.stripT / 2} width={L.conn.corrLen} height={L.stripT} />
+          </clipPath>
+          <linearGradient id="s03CorrPulseGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#FFF6D6" stopOpacity={0} />
+            <stop offset="50%" stopColor="#FFF6D6" stopOpacity={0.95} />
+            <stop offset="100%" stopColor="#FFF6D6" stopOpacity={0} />
+          </linearGradient>
+        </defs>
+
+        {/* Muted neighbor patch (excluded from comparison) */}
+        <rect
+          x={L.conn.centerX}
+          y={L.conn.centerY}
+          width={L.body}
+          height={L.body}
+          fill={COLORS.centerPale}
+          stroke={COLORS.chalkStroke}
+          strokeWidth={3}
+          strokeLinejoin="round"
+        />
+
+        {/* 1. Compact rectangle (50,000 px^2) */}
+        <path
+          d={L.rect.d}
+          fill={COLORS.savannaGold}
+          stroke={COLORS.chalkStroke}
+          strokeWidth={3}
+          strokeLinejoin="round"
+        />
+
+        {/* 2. Winged patch (50,000 px^2, two dead-end strips) */}
+        <path
+          d={L.wing.d}
+          fill={COLORS.savannaGold}
+          stroke={COLORS.chalkStroke}
+          strokeWidth={3}
+          strokeLinejoin="round"
+        />
+
+        {/* 3. Connected outer patch + corridor strip (50,000 px^2) */}
+        <path
+          d={L.conn.fillD}
+          fill={COLORS.savannaGold}
+          stroke={COLORS.chalkStroke}
+          strokeWidth={3}
+          strokeLinejoin="round"
+        />
+        <line
+          x1={L.conn.centerX}
+          y1={L.cy - L.stripT / 2 + 2}
+          x2={L.conn.centerX}
+          y2={L.cy + L.stripT / 2 - 2}
+          stroke={COLORS.savannaGold}
+          strokeWidth={4}
+        />
+
+        {/* Soft pine-shade veil lifts off each column in spoken order (0% opacity by end of scene) */}
+        {rectLift < 0.99 ? (
+          <rect
+            x={118}
+            y={210}
+            width={324}
+            height={390}
+            rx={14}
+            fill="rgba(16, 28, 24, 0.56)"
+            opacity={1 - rectLift}
+          />
+        ) : null}
+        {wingLift < 0.99 ? (
+          <rect
+            x={458}
+            y={210}
+            width={562}
+            height={390}
+            rx={14}
+            fill="rgba(16, 28, 24, 0.56)"
+            opacity={1 - wingLift}
+          />
+        ) : null}
+        {connLift < 0.99 ? (
+          <rect
+            x={1036}
+            y={210}
+            width={740}
+            height={390}
+            rx={14}
+            fill="rgba(16, 28, 24, 0.56)"
+            opacity={1 - connLift}
+          />
+        ) : null}
+
+        {/* Outer pine-border highlight halo hugging the compact rectangle on "border against the pines" */}
+        {borderPulse > 0.02 ? (
+          <rect
+            x={L.rect.x - 16}
+            y={L.rect.y - 16}
+            width={L.rect.w + 32}
+            height={L.rect.h + 32}
+            rx={10}
+            fill="none"
+            stroke={COLORS.edgeAmber}
+            strokeWidth={14}
+            strokeDasharray="18 12"
+            opacity={borderPulse * 0.58}
+          />
+        ) : null}
+
+        {/* Unrolled border-length comparison bars below each layout (pure geometry, exact perimeter ratios) */}
+        {rectBarP > 0.02 ? (
+          <g opacity={barExit}>
+            <rect x={211} y={606} width={rectBarW} height={24} rx={5} fill="rgba(239, 231, 211, 0.14)" />
+            <rect x={211} y={606} width={rectBarW * rectBarP} height={24} rx={5} fill={COLORS.edgeAmber} />
+            <line x1={211} y1={598} x2={211} y2={638} stroke="#F5F2E8" strokeWidth={3} />
+            <line x1={211 + rectBarW} y1={598} x2={211 + rectBarW} y2={638} stroke="#F5F2E8" strokeWidth={3} opacity={rectBarP} />
+          </g>
+        ) : null}
+        {wingBarP > 0.02 ? (
+          <g opacity={barExit}>
+            <rect x={596} y={606} width={wingBarW} height={24} rx={5} fill="rgba(239, 231, 211, 0.14)" />
+            <rect
+              x={596}
+              y={606}
+              width={wingBarW * wingBarP}
+              height={24}
+              rx={5}
+              fill={COLORS.edgeAmber}
+              stroke={equalEdgePulse > 0.05 ? "#F5F2E8" : "none"}
+              strokeWidth={equalEdgePulse > 0.05 ? 3 : 0}
+            />
+            <line x1={596} y1={598} x2={596} y2={638} stroke="#F5F2E8" strokeWidth={3} />
+            {/* Ghost tick marking compact rectangle's shorter border length */}
+            <line x1={596 + rectBarW} y1={598} x2={596 + rectBarW} y2={638} stroke="#F5F2E8" strokeWidth={2.5} strokeDasharray="5 4" opacity={0.85} />
+            <line x1={596 + wingBarW} y1={598} x2={596 + wingBarW} y2={638} stroke="#F5F2E8" strokeWidth={3} opacity={wingBarP} />
+          </g>
+        ) : null}
+        {connBarP > 0.02 ? (
+          <g opacity={barExit}>
+            <rect x={1062} y={606} width={connBarW} height={24} rx={5} fill="rgba(239, 231, 211, 0.14)" />
+            <rect
+              x={1062}
+              y={606}
+              width={connBarW * connBarP}
+              height={24}
+              rx={5}
+              fill={COLORS.edgeAmber}
+              stroke={equalEdgePulse > 0.05 ? "#F5F2E8" : "none"}
+              strokeWidth={equalEdgePulse > 0.05 ? 3 : 0}
+            />
+            <line x1={1062} y1={598} x2={1062} y2={638} stroke="#F5F2E8" strokeWidth={3} />
+            {/* Ghost ticks marking rectangle's shorter border and winged patch's matching length */}
+            <line x1={1062 + rectBarW} y1={598} x2={1062 + rectBarW} y2={638} stroke="#F5F2E8" strokeWidth={2.5} strokeDasharray="5 4" opacity={0.85} />
+            <line x1={1062 + wingBarW} y1={598} x2={1062 + wingBarW} y2={638} stroke={COLORS.edgeAmber} strokeWidth={2.5} strokeDasharray="5 4" opacity={0.78} />
+            <line x1={1062 + connBarW} y1={598} x2={1062 + connBarW} y2={638} stroke="#F5F2E8" strokeWidth={3} opacity={connBarP} />
+          </g>
+        ) : null}
+
+        {/* Crisp amber + white perimeter traces in spoken order */}
+        {rectTrace > 0.01 ? (
+          <>
+            <path
+              d={L.rect.d}
+              fill="none"
+              stroke={COLORS.edgeAmber}
+              strokeWidth={10 + borderPulse * 4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray={`${rectTrace} 1`}
+            />
+            <path
+              d={L.rect.d}
+              fill="none"
+              stroke="#F5F2E8"
+              strokeWidth={3}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray={`${rectTrace} 1`}
+              opacity={0.78 + borderPulse * 0.2}
+            />
+          </>
+        ) : null}
+
+        {wingTrace > 0.01 ? (
+          <>
+            <path
+              d={L.wing.d}
+              fill="none"
+              stroke={COLORS.edgeAmber}
+              strokeWidth={10 + edgeAlonePulse * 4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray={`${wingTrace} 1`}
+            />
+            <path
+              d={L.wing.d}
+              fill="none"
+              stroke="#F5F2E8"
+              strokeWidth={3}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray={`${wingTrace} 1`}
+              opacity={0.78}
+            />
+          </>
+        ) : null}
+
+        {connTrace > 0.01 ? (
+          <>
+            <path
+              d={L.conn.pineEdgeD}
+              fill="none"
+              stroke={COLORS.edgeAmber}
+              strokeWidth={10 + edgeAlonePulse * 4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray={`${connTrace} 1`}
+            />
+            <path
+              d={L.conn.pineEdgeD}
+              fill="none"
+              stroke="#F5F2E8"
+              strokeWidth={3}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray={`${connTrace} 1`}
+              opacity={0.78}
+            />
+          </>
+        ) : null}
+
+        {/* Dead-end wing stop bars on "no link" */}
+        {wingStopIn > 0.02 ? (
+          <g opacity={wingStopIn}>
+            <line
+              x1={L.wing.leftArm.x}
+              y1={L.cy - L.stripT / 2 - 14}
+              x2={L.wing.leftArm.x}
+              y2={L.cy + L.stripT / 2 + 14}
+              stroke="#F5F2E8"
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+            <line
+              x1={L.wing.rightArm.x + L.wing.len}
+              y1={L.cy - L.stripT / 2 - 14}
+              x2={L.wing.rightArm.x + L.wing.len}
+              y2={L.cy + L.stripT / 2 + 14}
+              stroke="#F5F2E8"
+              strokeWidth={8}
+              strokeLinecap="round"
+            />
+          </g>
+        ) : null}
+
+        {/* Bright corridor sweep reaching the muted neighbor patch on "connection" */}
+        {pulseOp > 0.01 ? (
+          <g opacity={pulseOp}>
+            <g clipPath="url(#s03CorrPulseClip)">
+              <rect
+                x={pulseHeadX - 65}
+                y={L.cy - L.stripT / 2}
+                width={130}
+                height={L.stripT}
+                fill="url(#s03CorrPulseGrad)"
+              />
+            </g>
+            <line x1={corrLeft} y1={L.cy - L.stripT / 2} x2={corrRight} y2={L.cy - L.stripT / 2} stroke="#FFE7A8" strokeWidth={11} strokeLinecap="round" opacity={0.8} />
+            <line x1={corrLeft} y1={L.cy + L.stripT / 2} x2={corrRight} y2={L.cy + L.stripT / 2} stroke="#FFE7A8" strokeWidth={11} strokeLinecap="round" opacity={0.8} />
+          </g>
+        ) : null}
+      </ChalkCardChrome>
+
+      <PaperTag
+        text="Winged and connected: similar edge"
+        x={960}
+        y={878}
+        fontSize={44}
+        opacity={similarEdgeOp}
+      />
+    </>
+  );
+};
+
+// ------------------------------------------------------------------ s04 (Equal-area proof + design + question)
+export const QuestionAerialScene: React.FC<{
+  cues: {
+    equalArea: number;
+    wingsOrCorr: number;
+    assigning: number;
+    byChance: number;
+    eighteenYears: number;
+    morePlant: number;
+    fewer: number;
+    aboutSame: number;
+  };
+}> = ({ cues }) => {
+  const { frame, fps, mediaSrc } = useScene();
+
+  const L = EXAMPLE_LAYOUTS;
+
+  // Part A (0..byChance): starts seamlessly on s03_reshape's chalk card!
+  //   Detach both wings on "equal area" (51.9s).
+  //   Park flush end-to-end beneath corridor (y=474..514, 14 px below corridor bottom) by 52.6s..53.8s
+  //     (zero gap, zero overlap with connected or neighbor square!).
+  //   Fold cleanly into 50x200 side columns (wing tiles arc BELOW connected square) by 54.2s.
+  //   Hold all three matched 250x200 dashed white rectangles steady until 56.2s (2.0 s hold!)
+  //   then cut cleanly to the bright aerial view on "by chance" (56.5s).
+  const detachStart = cues.equalArea;
+  const detachEnd = cues.equalArea + Math.round(0.72 * fps); // ~local 2.10s (abs 52.60s)
+  const foldStart = cues.wingsOrCorr + Math.round(0.28 * fps); // ~local 3.30s (abs 53.80s)
+  const foldEnd = foldStart + Math.round(0.45 * fps); // ~local 3.75s (abs 54.25s)
+  const cutFrame = cues.byChance - Math.round(0.18 * fps); // ~local 5.82s (abs 56.32s, 2.07 s hold!)
+  const fadeStart = cutFrame - 4;
+
+  const chalkOp = 1 - easeInOut(progress(frame, fadeStart, cutFrame));
+  const aerialOp = easeInOut(progress(frame, fadeStart, cutFrame));
+
+  const slideToCorrP = easeInOut(progress(frame, detachStart, detachEnd));
+  const foldToRectP = easeInOut(progress(frame, foldStart, foldEnd));
+  // Keep label solid through the 2.0 s hold; parent chalkOp fades it cleanly at cutFrame
+  const sameAreaLabelOp = fadeWindow(frame, detachStart, undefined, 10);
+  const compareHighlight = fadeWindow(frame, cues.wingsOrCorr - 4, foldStart, 8);
+
+  // Two golden wing strips (5 square tiles each) travel BELOW the squares
+  // and park flush end-to-end directly underneath the 10-tile corridor on the exact 34x34 grid!
+  //   left wing: cols 31..36 (x=1232..1402), row 3..4 (y=457..491)
+  //   right wing: cols 36..41 (x=1402..1572), row 3..4 (y=457..491)
+  const parkedY = L.conn.corrY + L.stripT;
+  const wingShowDetached = foldToRectP < 0.001;
+  const travelArcY = Math.sin(slideToCorrP * Math.PI) * 92;
+  const wingSlideX_L = lerp(L.wing.leftArm.x, L.conn.corrX, slideToCorrP);
+  const wingSlideY_L = lerp(L.wing.leftArm.y, parkedY, slideToCorrP) + travelArcY;
+  const wingSlideX_R = lerp(L.wing.rightArm.x, L.conn.corrX + L.wing.len, slideToCorrP);
+  const wingSlideY_R = lerp(L.wing.rightArm.y, parkedY, slideToCorrP) + travelArcY;
+
+  // Ten 34x34 square tiles per strip (2 wings of 5 = 10 tiles; corridor = 10 tiles).
+  // Each set folds cleanly into the exact 2x5 right side column of its 7x5 grid!
+  const tenTiles = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const gridLineOp = easeOut(progress(frame, detachStart - 4, detachStart + 18));
+
+  /** Draw faint 34x34 square grid lines inside one 7x5 comparison rectangle. */
+  const renderSquareGrid = (gx: number, gy: number, op: number) => (
+    <g opacity={op} pointerEvents="none">
+      {[1, 2, 3, 4, 5, 6].map((c) => (
+        <line
+          key={`vc-${c}`}
+          x1={gx + c * L.cell}
+          y1={gy}
+          x2={gx + c * L.cell}
+          y2={gy + L.rows * L.cell}
+          stroke="#24201A"
+          strokeOpacity={0.34}
+          strokeWidth={1.6}
+        />
+      ))}
+      {[1, 2, 3, 4].map((r) => (
+        <line
+          key={`hr-${r}`}
+          x1={gx}
+          y1={gy + r * L.cell}
+          x2={gx + L.rectCols * L.cell}
+          y2={gy + r * L.cell}
+          stroke="#24201A"
+          strokeOpacity={0.34}
+          strokeWidth={1.6}
+        />
+      ))}
+    </g>
+  );
+
+  // Part B (bright aerial painting, neighbor patch muted pale parchment)
+  const settleEnd = cues.eighteenYears + 36;
+  const edgePulse = fadeWindow(frame, cues.byChance + 4, settleEnd - 10, 14);
+
+  // Neutral chance-assignment halos appear in randomized order (winged -> rect -> connected)
+  const haloEnd = cues.eighteenYears - 8;
+  const chanceRingWing = fadeWindow(frame, cutFrame, haloEnd, 12);
+  const chanceRingRect = fadeWindow(frame, cutFrame + 22, haloEnd, 12);
+  const chanceRingConn = fadeWindow(frame, cues.byChance + 34, haloEnd, 12);
+
+  const pill1Op = fadeWindow(frame, cues.morePlant - 4, undefined, 10);
+  const pill2Op = fadeWindow(frame, cues.fewer - 4, undefined, 10);
+  const pill3Op = fadeWindow(frame, cues.aboutSame - 4, undefined, 10);
+
+  return (
+    <>
+      {/* Part B base: bright savanna aerial painting (muted neighbor patch matches s05_hold!) */}
+      <div style={{ position: "absolute", inset: 0, opacity: aerialOp }}>
+        <CameraStage scale={BASE_BG_SCALE}>
+          <Img
+            src={mediaSrc("savanna_aerial_base.jpg")}
+            style={{ width: 1920, height: 1080, display: "block" }}
+          />
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+            {/* Neighbor patch stays muted pale parchment */}
+            <MutedNeighborPatch />
+
+            {/* Brief amber edge rim pulse on winged and connected, settling OFF before question ends */}
+            <polygon
+              points={AERIAL_GEOM.wingPoly}
+              fill="none"
+              stroke={COLORS.edgeAmber}
+              strokeWidth={8}
+              strokeLinejoin="round"
+              opacity={edgePulse * 0.92}
+            />
+            <path
+              d={AERIAL_GEOM.connPinePerimeter}
+              fill="none"
+              stroke={COLORS.edgeAmber}
+              strokeWidth={8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={edgePulse * 0.92}
+            />
+
+            {/* Randomized-order cream plot selection halos (assigned by chance) */}
+            <g opacity={chanceRingWing}>
+              <polygon
+                points={AERIAL_GEOM.wingPoly}
+                fill="#F6EFE0"
+                fillOpacity={0.34}
+                stroke={COLORS.paperBg}
+                strokeWidth={5}
+              />
+              <circle cx={750} cy={520} r={235} fill="none" stroke={COLORS.paperBg} strokeWidth={4} strokeDasharray="12 10" />
+            </g>
+            <g opacity={chanceRingRect}>
+              <polygon
+                points={AERIAL_GEOM.rect}
+                fill="#F6EFE0"
+                fillOpacity={0.34}
+                stroke={COLORS.paperBg}
+                strokeWidth={5}
+              />
+              <circle cx={220} cy={524} r={180} fill="none" stroke={COLORS.paperBg} strokeWidth={4} strokeDasharray="12 10" />
+            </g>
+            <g opacity={chanceRingConn}>
+              <polygon
+                points={AERIAL_GEOM.connSquare}
+                fill="#F6EFE0"
+                fillOpacity={0.34}
+                stroke={COLORS.paperBg}
+                strokeWidth={5}
+              />
+              <circle cx={1230} cy={524} r={155} fill="none" stroke={COLORS.paperBg} strokeWidth={4} strokeDasharray="12 10" />
+            </g>
+          </svg>
+        </CameraStage>
+
+        {/* Three neutral answer option pills */}
+        <PaperTag text="More with a corridor" x={450} y={898} fontSize={42} opacity={pill1Op} />
+        <PaperTag text="Fewer with a corridor" x={1000} y={898} fontSize={42} opacity={pill2Op} />
+        <PaperTag text="About the same" x={1485} y={898} fontSize={42} opacity={pill3Op} />
+      </div>
+
+      {/* Part A overlay: exact continuation of s03_reshape chalk card with equal-area detachment proof */}
+      {chalkOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: chalkOp }}>
+          <CameraStage scale={BASE_BG_SCALE}>
+            <Img
+              src={mediaSrc("savanna_aerial_base.jpg")}
+              style={{ width: 1920, height: 1080, display: "block" }}
+            />
+            <div style={{ position: "absolute", inset: 0, backgroundColor: "rgba(18, 30, 26, 0.52)" }} />
+          </CameraStage>
+
+          <ChalkCardChrome opacity={1}>
+            {/* Muted neighbor patch */}
+            <rect
+              x={L.conn.centerX}
+              y={L.conn.centerY}
+              width={L.body}
+              height={L.body}
+              fill={COLORS.centerPale}
+              stroke={COLORS.chalkStroke}
+              strokeWidth={3}
+              strokeLinejoin="round"
+            />
+
+            {/* Dashed 4px outlines left where wings & corridor detached */}
+            {slideToCorrP > 0.02 ? (
+              <>
+                <rect
+                  x={L.wing.leftArm.x}
+                  y={L.wing.leftArm.y}
+                  width={L.wing.len}
+                  height={L.stripT}
+                  fill="none"
+                  stroke={COLORS.chalkStroke}
+                  strokeWidth={3}
+                  strokeDasharray="8 6"
+                  opacity={0.55}
+                />
+                <rect
+                  x={L.wing.rightArm.x}
+                  y={L.wing.rightArm.y}
+                  width={L.wing.len}
+                  height={L.stripT}
+                  fill="none"
+                  stroke={COLORS.chalkStroke}
+                  strokeWidth={3}
+                  strokeDasharray="8 6"
+                  opacity={0.55}
+                />
+              </>
+            ) : null}
+            {foldToRectP > 0.02 ? (
+              <rect
+                x={L.conn.corrX}
+                y={L.conn.corrY}
+                width={L.conn.corrLen}
+                height={L.stripT}
+                fill="none"
+                stroke={COLORS.chalkStroke}
+                strokeWidth={3}
+                strokeDasharray="8 6"
+                opacity={0.55}
+              />
+            ) : null}
+
+            {/* 1. Compact rectangle (exact 250x200 golden reference) */}
+            <path d={L.rect.d} fill={COLORS.savannaGold} stroke={COLORS.chalkStroke} strokeWidth={3} strokeLinejoin="round" />
+
+            {/* 2. Winged patch square body */}
+            <rect
+              x={L.wing.sqX}
+              y={L.wing.sqY}
+              width={L.body}
+              height={L.body}
+              fill={COLORS.savannaGold}
+              stroke={COLORS.chalkStroke}
+              strokeWidth={3}
+            />
+
+            {/* 3. Connected patch square body */}
+            <rect
+              x={L.conn.sqX}
+              y={L.conn.sqY}
+              width={L.body}
+              height={L.body}
+              fill={COLORS.savannaGold}
+              stroke={COLORS.chalkStroke}
+              strokeWidth={3}
+            />
+
+            {/* Static 10-tile corridor strip until it folds into the 2x5 column */}
+            {wingShowDetached ? (
+              <g>
+                <rect
+                  x={L.conn.corrX}
+                  y={L.conn.corrY}
+                  width={L.conn.corrLen}
+                  height={L.stripT}
+                  fill={COLORS.savannaGold}
+                  stroke={COLORS.chalkStroke}
+                  strokeWidth={3}
+                />
+                {gridLineOp > 0.02 ? (
+                  <g opacity={gridLineOp}>
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((c) => (
+                      <line
+                        key={`cc-${c}`}
+                        x1={L.conn.corrX + c * L.cell}
+                        y1={L.conn.corrY}
+                        x2={L.conn.corrX + c * L.cell}
+                        y2={L.conn.corrY + L.stripT}
+                        stroke="#24201A"
+                        strokeOpacity={0.42}
+                        strokeWidth={1.6}
+                      />
+                    ))}
+                  </g>
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* Detaching 5-tile wings sliding end-to-end flush beneath the 10-tile corridor (5+5 == 10 exact!) */}
+            {wingShowDetached ? (
+              <>
+                <g>
+                  <rect
+                    x={wingSlideX_L}
+                    y={wingSlideY_L}
+                    width={L.wing.len}
+                    height={L.stripT}
+                    fill={COLORS.savannaGold}
+                    stroke="#F5F2E8"
+                    strokeWidth={compareHighlight > 0.05 ? 4 : 3}
+                  />
+                  {gridLineOp > 0.02
+                    ? [1, 2, 3, 4].map((c) => (
+                        <line
+                          key={`wl-${c}`}
+                          x1={wingSlideX_L + c * L.cell}
+                          y1={wingSlideY_L}
+                          x2={wingSlideX_L + c * L.cell}
+                          y2={wingSlideY_L + L.stripT}
+                          stroke="#24201A"
+                          strokeOpacity={0.42 * gridLineOp}
+                          strokeWidth={1.6}
+                        />
+                      ))
+                    : null}
+                </g>
+                <g>
+                  <rect
+                    x={wingSlideX_R}
+                    y={wingSlideY_R}
+                    width={L.wing.len}
+                    height={L.stripT}
+                    fill={COLORS.savannaGold}
+                    stroke="#F5F2E8"
+                    strokeWidth={compareHighlight > 0.05 ? 4 : 3}
+                  />
+                  {gridLineOp > 0.02
+                    ? [1, 2, 3, 4].map((c) => (
+                        <line
+                          key={`wr-${c}`}
+                          x1={wingSlideX_R + c * L.cell}
+                          y1={wingSlideY_R}
+                          x2={wingSlideX_R + c * L.cell}
+                          y2={wingSlideY_R + L.stripT}
+                          stroke="#24201A"
+                          strokeOpacity={0.42 * gridLineOp}
+                          strokeWidth={1.6}
+                        />
+                      ))
+                    : null}
+                </g>
+                {compareHighlight > 0.05 ? (
+                  <rect
+                    x={L.conn.corrX - 4}
+                    y={L.conn.corrY - 4}
+                    width={L.conn.corrLen + 8}
+                    height={parkedY + L.stripT - L.conn.corrY + 8}
+                    rx={6}
+                    fill="none"
+                    stroke="#F5F2E8"
+                    strokeWidth={3}
+                    strokeDasharray="10 6"
+                    opacity={compareHighlight * 0.92}
+                  />
+                ) : null}
+              </>
+            ) : null}
+
+            {/* Fold phase: 10 exact 34x34 square tiles from each strip stack into the 2x5 side column */}
+            {!wingShowDetached
+              ? tenTiles.map((i) => {
+                  const st = easeInOut(clamp01(foldToRectP * 1.24 - i * 0.024));
+                  const col = i % L.extraCols; // 0 or 1
+                  const row = Math.floor(i / L.extraCols); // 0..4
+
+                  const destWingX = L.wing.sqX + L.body + col * L.cell;
+                  const destConnX = L.conn.sqX + L.body + col * L.cell;
+                  const destY = L.gridY0 + row * L.cell;
+
+                  // Winged tiles arc smoothly BELOW the connected square (never overlapping it!)
+                  const wx = lerp(L.conn.corrX + i * L.cell, destWingX, st);
+                  const wy = lerp(parkedY, destY, st) + Math.sin(st * Math.PI) * 132;
+
+                  // Corridor tiles slide directly into the 2x5 right side column of the connected square
+                  const cx = lerp(L.conn.corrX + i * L.cell, destConnX, st);
+                  const cy = lerp(L.conn.corrY, destY, st);
+
+                  return (
+                    <g key={i}>
+                      <rect x={wx} y={wy} width={L.cell} height={L.cell} fill={COLORS.savannaGold} stroke="#F5F2E8" strokeWidth={2.2} />
+                      <rect x={cx} y={cy} width={L.cell} height={L.cell} fill={COLORS.savannaGold} stroke="#F5F2E8" strokeWidth={2.2} />
+                    </g>
+                  );
+                })
+              : null}
+
+            {/* Single shared 34x34 square grid drawn over ALL THREE 7x5 comparison rectangles (muted neighbor stays OUTSIDE!) */}
+            {foldToRectP > 0.1 ? (
+              <g opacity={easeOut(clamp01((foldToRectP - 0.1) * 2))}>
+                {renderSquareGrid(L.rect.x, L.rect.y, 0.9)}
+                {renderSquareGrid(L.wing.sqX, L.wing.sqY, 0.9)}
+                {renderSquareGrid(L.conn.sqX, L.conn.sqY, 0.9)}
+                <rect
+                  x={L.rect.x}
+                  y={L.rect.y}
+                  width={L.rect.w}
+                  height={L.rect.h}
+                  fill="none"
+                  stroke="#F5F2E8"
+                  strokeWidth={4}
+                  strokeDasharray="12 8"
+                />
+                <rect
+                  x={L.wing.sqX}
+                  y={L.wing.sqY}
+                  width={L.rect.w}
+                  height={L.rect.h}
+                  fill="none"
+                  stroke="#F5F2E8"
+                  strokeWidth={4}
+                  strokeDasharray="12 8"
+                />
+                <rect
+                  x={L.conn.sqX}
+                  y={L.conn.sqY}
+                  width={L.rect.w}
+                  height={L.rect.h}
+                  fill="none"
+                  stroke="#F5F2E8"
+                  strokeWidth={4}
+                  strokeDasharray="12 8"
+                />
+              </g>
+            ) : gridLineOp > 0.02 ? (
+              <g opacity={gridLineOp * 0.65}>
+                {renderSquareGrid(L.rect.x, L.rect.y, 0.8)}
+                {renderSquareGrid(L.wing.sqX, L.wing.sqY, 0.6)}
+                {renderSquareGrid(L.conn.sqX, L.conn.sqY, 0.6)}
+              </g>
+            ) : null}
+          </ChalkCardChrome>
+
+          <PaperTag
+            text="Same area (wings or corridor included)"
+            x={960}
+            y={878}
+            fontSize={44}
+            opacity={sameAreaLabelOp}
+          />
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// ------------------------------------------------------------------ s05_hold (5 s silent hold — NO hint)
+export const HoldAerialScene: React.FC = () => {
+  const { mediaSrc } = useScene();
+  return (
+    <>
+      <CameraStage scale={BASE_BG_SCALE}>
+        <Img
+          src={mediaSrc("savanna_aerial_base.jpg")}
+          style={{ width: 1920, height: 1080, display: "block" }}
+        />
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          <MutedNeighborPatch />
+        </svg>
+      </CameraStage>
+      <PaperTag text="?" x={960} y={890} fontSize={64} bold paddingX={44} paddingY={12} />
+      <CountdownRing
+        size={64}
+        x={1750}
+        y={952}
+        strokeWidth={5}
+        color={COLORS.paperBg}
+        trackColor="rgba(246, 239, 224, 0.25)"
+        opacity={0.85}
+      />
+    </>
+  );
+};
+
+// ------------------------------------------------------------------ s09 (Return lush aerial + synthesis)
+export const ReturnAerialScene: React.FC<{
+  cues: {
+    wingsEnded: number;
+    corridorStart: number;
+    corridorReached: number;
+    spaceAnd: number;
+    linksHelp: number;
+  };
+}> = ({ cues }) => {
+  const { frame, mediaSrc } = useScene();
+
+  // Exact same base framing as s01 start (far-right neighbor patch kept pale-rimmed/muted)
+  const scale = BASE_BG_SCALE;
+
+  const wingL = easeOut(progress(frame, Math.max(0, cues.wingsEnded - 24), cues.wingsEnded + 20));
+  const wingR = easeOut(progress(frame, Math.max(0, cues.wingsEnded - 18), cues.wingsEnded + 26));
+  const corrTrace = easeOut(progress(frame, cues.corridorStart, cues.corridorReached + 14));
+
+  // "Similar edge" tags appear beneath winged and connected shapes during edge recap, clearing on "Space and"
+  const similarEdgeOp = fadeWindow(frame, 10, cues.spaceAnd - 6, 10);
+  // "Possible seed paths" sits on quiet dark pines above the corridor
+  const seedPathsOp = fadeWindow(frame, Math.max(0, cues.wingsEnded - 18), cues.spaceAnd + 20, 10);
+
+  // On "Space and routes both matter": highlight all three equal-area test clearings cleanly in sequence
+  const spaceRectP = easeOut(progress(frame, cues.spaceAnd, cues.spaceAnd + 22));
+  const spaceWingP = easeOut(progress(frame, cues.spaceAnd + 10, cues.spaceAnd + 32));
+  const spaceConnP = easeOut(progress(frame, cues.spaceAnd + 20, cues.spaceAnd + 42));
+
+  // Smooth natural cross-fade from base aerial to denser vegetation lush aerial over 143.5s-146.0s
+  // (zero upright side-view flower cutouts over aerial forest!)
+  const lushP = easeInOut(progress(frame, cues.spaceAnd - 5, cues.linksHelp + 2));
+  const seedSrc = mediaSrc("piece_seed.png");
+
+  // Screen positions under winged & connected clearings at scale 1.06
+  const wingLabelX = 960 + (750 - 960) * scale;
+  const connLabelX = 960 + (1232 - 960) * scale;
+  const edgeLabelY = 540 + (680 - 540) * scale;
+
+  return (
+    <>
+      <CameraStage scale={scale}>
+        <Img
+          src={mediaSrc("savanna_aerial_base.jpg")}
+          style={{ width: 1920, height: 1080, display: "block" }}
+        />
+        {lushP > 0.005 ? (
+          <Img
+            src={mediaSrc("savanna_aerial_lush.jpg")}
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 1920,
+              height: 1080,
+              display: "block",
+              opacity: lushP,
+            }}
+          />
+        ) : null}
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          <defs>
+            <clipPath id="s09CorrClip">
+              <rect x={1332} y={496} width={296 * corrTrace} height={50} />
+            </clipPath>
+          </defs>
+
+          {/* Far-right neighbor patch kept consistently pale parchment mute + subtle pale dashed border */}
+          <MutedNeighborPatch opacity={1} amberRim={0} strokeWidth={3} />
+
+          {/* Equal-area golden savanna highlight borders + warm wash appearing on "Space and" */}
+          {spaceRectP > 0.01 ? (
+            <polygon
+              points={AERIAL_GEOM.rect}
+              fill="#FFF2CE"
+              fillOpacity={0.26 * spaceRectP}
+              stroke={COLORS.savannaGold}
+              strokeWidth={8}
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray={`${spaceRectP} 1`}
+            />
+          ) : null}
+          {spaceWingP > 0.01 ? (
+            <polygon
+              points={AERIAL_GEOM.wingPoly}
+              fill="#FFF2CE"
+              fillOpacity={0.24 * spaceWingP}
+              stroke={COLORS.savannaGold}
+              strokeWidth={8}
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray={`${spaceWingP} 1`}
+            />
+          ) : null}
+          {spaceConnP > 0.01 ? (
+            <polygon
+              points={AERIAL_GEOM.connSquare}
+              fill="#FFF2CE"
+              fillOpacity={0.26 * spaceConnP}
+              stroke={COLORS.savannaGold}
+              strokeWidth={8}
+              strokeLinejoin="round"
+              pathLength={1}
+              strokeDasharray={`${spaceConnP} 1`}
+            />
+          ) : null}
+
+          {/* Wing outlines traced cleanly up to the pine edge (no stop bars) */}
+          <polyline
+            points={AERIAL_GEOM.wingLeftArm}
+            fill="none"
+            stroke="#F5F2E8"
+            strokeWidth={6}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray={`${wingL} 1`}
+            opacity={0.92}
+          />
+          <polyline
+            points={AERIAL_GEOM.wingRightArm}
+            fill="none"
+            stroke="#F5F2E8"
+            strokeWidth={6}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray={`${wingR} 1`}
+            opacity={0.92}
+          />
+
+          {/* Bright sunlit amber sweep along corridor to neighbor patch */}
+          <polygon
+            points={AERIAL_GEOM.corridorRect}
+            fill="#FFE7A8"
+            fillOpacity={0.32}
+            clipPath="url(#s09CorrClip)"
+          />
+          <path
+            d={AERIAL_GEOM.corridorTopLine}
+            fill="none"
+            stroke={COLORS.edgeAmber}
+            strokeWidth={8}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray={`${corrTrace} 1`}
+          />
+          <path
+            d={AERIAL_GEOM.corridorBotLine}
+            fill="none"
+            stroke={COLORS.edgeAmber}
+            strokeWidth={8}
+            strokeLinecap="round"
+            pathLength={1}
+            strokeDasharray={`${corrTrace} 1`}
+          />
+        </svg>
+
+        {/* A few seeds drift beyond the wing tips into the dark pines */}
+        {[
+          { side: "left", start: Math.max(0, cues.wingsEnded - 28), y: 506, endX: 432 },
+          { side: "left", start: Math.max(0, cues.wingsEnded - 8), y: 522, endX: 468 },
+          { side: "right", start: Math.max(0, cues.wingsEnded - 22), y: 508, endX: 1054 },
+          { side: "right", start: Math.max(0, cues.wingsEnded - 2), y: 524, endX: 1022 },
+        ].map((s, i) => {
+          const st = easeOut(progress(frame, s.start, s.start + 54));
+          if (st <= 0) return null;
+          const x =
+            s.side === "left"
+              ? lerp(642, s.endX, st)
+              : lerp(858, s.endX, st);
+          const fadeOut = 1 - easeInOut(progress(frame, cues.spaceAnd + 6, cues.spaceAnd + 32));
+          const canopyFade = st > 0.72 ? lerp(1, 0.25, (st - 0.72) / 0.28) : 1;
+          return (
+            <DriftingSeed
+              key={`wing-${i}`}
+              src={seedSrc}
+              x={x}
+              y={s.y + Math.sin(st * Math.PI * 2 + i) * 5}
+              size={38}
+              opacity={clamp01(st * 4) * canopyFade * fadeOut}
+              tiltDeg={s.side === "left" ? 16 : -16}
+            />
+          );
+        })}
+
+        {/* Simultaneously, seeds travel the ENTIRE corridor into the neighbor patch (continuing through closing line) */}
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+          const st = progress(frame, cues.corridorStart - 10 + i * 24, cues.corridorStart + 72 + i * 24);
+          if (st <= 0 || st >= 1) return null;
+          const x = lerp(1320, 1715, easeInOut(st));
+          const y = 520 + Math.sin(st * Math.PI * 2 + i * 1.1) * 10 + (i - 3) * 3;
+          const op = clamp01(Math.min(st * 5, (1 - st) * 5));
+          return (
+            <DriftingSeed
+              key={`corr-${i}`}
+              src={seedSrc}
+              x={x}
+              y={y}
+              size={40}
+              opacity={op}
+              tiltDeg={-16 + Math.cos(st * Math.PI * 2 + i) * 9}
+            />
+          );
+        })}
+      </CameraStage>
+
+      <PaperTag
+        text="Possible seed paths"
+        x={1420}
+        y={356}
+        fontSize={40}
+        opacity={seedPathsOp}
+        leaderTo={{
+          x: 960 + (1479 - 960) * scale,
+          y: 540 + (502 - 540) * scale - 10,
+          fromOffsetY: 32,
+        }}
+      />
+      <PaperTag text="Similar edge" x={wingLabelX} y={edgeLabelY} fontSize={40} opacity={similarEdgeOp} />
+      <PaperTag text="Similar edge" x={connLabelX} y={edgeLabelY} fontSize={40} opacity={similarEdgeOp} />
+    </>
+  );
+};
+
+// ===== MechanismScenes.tsx =====
+// s07 (Connectivity, colonization, local extinction) & s08 (Loss vs. fragmentation + unsuitable patch).
+
+import React from "react";
+import { Img } from "remotion";
+import { useScene } from "../../engine/src";
+import {
+  BASE_BG_SCALE,
+  COLORS,
+  CameraStage,
+  PaperTag,
+  clamp01,
+  easeInOut,
+  easeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  safePan,
+} from "./shared";
+import { SvgImg } from "./svgimg";
+
+// ------------------------------------------------------------------ s07 (Connectivity + 2x2 illustrative card)
+// ------------------------------------------------------------------ s07 (Connectivity, colonization, local extinction)
+export const ConnectivityScene: React.FC<{
+  cues: {
+    seedsMove: number;
+    takesHold: number;
+    colonization: number;
+    happenedMore: number;
+    disappeared: number;
+    localExtinction: number;
+    lessLikely: number;
+    countedSpecies: number;
+    connectivity: number;
+  };
+}> = ({ cues }) => {
+  const { frame, fps, mediaSrc } = useScene();
+
+  const seedSrc = mediaSrc("piece_seed.png");
+  const grassSrc = mediaSrc("piece_grass.png");
+  const blueSrc = mediaSrc("piece_blue-flower.png");
+  const daisySrc = mediaSrc("piece_daisy.png");
+  const yellowSrc = mediaSrc("piece_yellow-flower.png");
+  const drySrc = mediaSrc("piece_dry-flower.png");
+  const aerialSrc = mediaSrc("savanna_aerial_base.jpg");
+  const corridorPlateSrc = mediaSrc("corridor_unsuitable_patch.jpg");
+
+  // Crisp frame-0 entry on the hard cut from s06
+  const insetIn = 1;
+  // "Connectivity" is spoken at the end of s07; summary appears once local extinction is explained
+  const titleOp = fadeWindow(frame, cues.connectivity - 10, undefined, 10);
+  const summaryOp = fadeWindow(frame, cues.lessLikely - 4, undefined, 10);
+
+  // Left corridor sunlit route sweep (from pale neighbor patch on the right toward golden test patch on the left)
+  const routeRaw = progress(frame, 4, Math.max(60, cues.seedsMove + 48));
+  const routeSweep = lerp(routeRaw, easeInOut(routeRaw), 0.15);
+  const corrRevealX = lerp(520, -64, routeSweep);
+  const corrGlow = easeOut(progress(frame, cues.seedsMove - 8, cues.seedsMove + 24));
+  const routeArrowP = easeOut(progress(frame, 18, Math.max(85, cues.seedsMove + 20)));
+
+  // Right 2x2 illustrative comparison row reveals (no drifting seeds inside these panels!)
+  const row1Lift = easeOut(progress(frame, cues.takesHold - 16, cues.takesHold + 16));
+  const row2Lift = easeOut(progress(frame, cues.disappeared - 20, cues.disappeared + 10));
+
+  // Row 1: Colonization — visibly different species (blue flower + daisy) that were absent appear in place!
+  // More new species gains in Connected (3 new plants) than Unconnected (1 new plant).
+  const colBloom1 = easeOut(progress(frame, cues.takesHold - 4, cues.takesHold + 24));
+  const colBloom2 = easeOut(progress(frame, cues.colonization - 8, cues.colonization + 20));
+  const colBloom3 = easeOut(progress(frame, cues.happenedMore - 8, cues.happenedMore + 20));
+  const colBloomUnconn = easeOut(progress(frame, cues.happenedMore + 2, cues.happenedMore + 30));
+
+  // Row 2: Local extinction — NO seed reviving a clump!
+  // Connected: species persists (both yellow flowers stay thriving).
+  // Unconnected: last yellow flower thins, turns dry, and disappears leaving an empty dashed ring.
+  const dryCrossStart = cues.disappeared - 2;
+  const dryCrossEnd = cues.localExtinction - 4;
+  const dryFadeOutStart = cues.localExtinction + 4;
+  const dryFadeOutEnd = cues.localExtinction + 30;
+
+  const extUnconnYellowOp =
+    frame < dryCrossStart
+      ? 1
+      : lerp(1, 0, easeInOut(progress(frame, dryCrossStart, dryCrossEnd)));
+
+  const extDryIn = easeOut(progress(frame, dryCrossStart, dryCrossEnd));
+  const extDryOut = 1 - easeInOut(progress(frame, dryFadeOutStart, dryFadeOutEnd));
+  const extEmptyRing = easeOut(progress(frame, dryFadeOutStart, dryFadeOutEnd));
+
+  // Highlight right species comparison on "counted species" to distinguish species counts from seed routes
+  const speciesCardHighlight = easeOut(progress(frame, cues.countedSpecies - 8, cues.countedSpecies + 18));
+  const bothRing = easeOut(progress(frame, cues.lessLikely - 4, cues.lessLikely + 22));
+
+  // Study limit beat ("counted species, not seeds, so it can't say exactly how the link did that"):
+  // Sweep a dark unmeasured scrim smoothly left-to-right over the unmeasured seed-route inset,
+  // then draw a crisp thin diagonal slash across the dashed route.
+  const limitStart = cues.countedSpecies + 4; // ~17.8s (film 1:58.4)
+  const limitEnd = cues.countedSpecies + 94; // ~20.8s (film 2:01.4)
+  const slashIn = easeOut(progress(frame, cues.countedSpecies + 80, cues.countedSpecies + 126)); // ~20.4s-21.9s
+
+  // Connectivity definition beat ("How easily living things move between patches is called connectivity"):
+  // Shift focus from the species-count card (right) to the concept of movement between patches (left).
+  // The left corridor opens to a DISTINCT new sunlit cream-gold beam with bidirectional chevrons,
+  // while the right species-count card recedes behind a calm horizontal shade sweep.
+  const connShiftStart = cues.connectivity - 108; // ~22.6s (film 2:03.1)
+  const connShiftEnd = cues.connectivity - 20; // ~25.5s (film 2:06.1)
+  const connShiftP = easeInOut(progress(frame, connShiftStart, connShiftEnd));
+  const connRevealP = easeInOut(progress(frame, connShiftStart, connShiftStart + 64)); // ~22.6s-24.7s
+  const connBeamP = easeOut(progress(frame, cues.connectivity - 84, cues.connectivity + 12)); // ~23.4s-26.6s
+
+  // Left inset scrim covers x=0..unmeasuredEdgeX during the study-limit beat, then lifts right-to-left
+  const unmeasuredEdgeX =
+    frame < connShiftStart
+      ? lerp(0, 620, easeInOut(progress(frame, limitStart, limitEnd)))
+      : lerp(620, 0, connRevealP);
+  const slashOp = slashIn * (1 - easeInOut(progress(frame, connShiftStart, connShiftStart + 28)));
+  const rightCardDimP = connShiftP;
+
+  // Right-to-left drifting seeds ONLY inside the left "One possible seed route" inset
+  const seedStartFrame = Math.max(18, cues.seedsMove - 12);
+  const seedPeriodFrames = Math.round(6.2 * fps);
+  const seedStaggers = [-12, 8, -4, 10];
+
+  return (
+    <>
+      <CameraStage scale={BASE_BG_SCALE}>
+        <Img src={aerialSrc} style={{ width: 1920, height: 1080, display: "block" }} />
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundColor: "rgba(18, 30, 26, 0.64)",
+          }}
+        />
+      </CameraStage>
+
+      <PaperTag text="Connectivity" x={960} y={96} fontSize={46} bold opacity={titleOp} />
+
+      {/* Left inset: zoomed sunlit corridor clearly joining golden connected test patch (LEFT) to pale muted neighbor patch (RIGHT) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 90,
+          top: 168,
+          width: 620,
+          height: 592,
+          borderRadius: 20,
+          overflow: "hidden",
+          border: `4px solid ${
+            connBeamP > 0.05 || (bothRing > 0.05 && speciesCardHighlight < 0.3)
+              ? COLORS.edgeAmber
+              : COLORS.ivoryLinen
+          }`,
+          boxShadow: "0 12px 28px rgba(10, 18, 14, 0.45)",
+          opacity: insetIn,
+        }}
+      >
+        <svg width={620} height={592} viewBox="0 0 620 592">
+          <defs>
+            <clipPath id="s07RouteClip">
+              <rect x={118 + 384 * (1 - routeSweep)} y={0} width={384 * routeSweep} height={592} />
+            </clipPath>
+            <linearGradient id="s07InsetShadeGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#0C1612" stopOpacity={0.66} />
+              <stop offset="65%" stopColor="#0C1612" stopOpacity={0.56} />
+              <stop offset="100%" stopColor="#0C1612" stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          {/* Cropped aerial plate: plate x=1336 -> inset x=118 (connected edge), plate x=1622 -> inset x=502 (neighbor edge) */}
+          <SvgImg
+            href={aerialSrc}
+            x={-1676}
+            y={-403}
+            width={2578}
+            height={1450}
+            preserveAspectRatio="none"
+          />
+
+          {/* Golden connected test patch edge on the LEFT (x=0..118) */}
+          <rect
+            x={-4}
+            y={173}
+            width={122}
+            height={252}
+            fill={COLORS.savannaGold}
+            fillOpacity={0.22 + 0.14 * easeOut(progress(frame, 145, 205))}
+            stroke={COLORS.savannaGold}
+            strokeWidth={6}
+            strokeLinejoin="round"
+          />
+          {/* Sunlit corridor connecting RIGHT neighbor edge to LEFT connected edge */}
+          <g clipPath="url(#s07RouteClip)">
+            <rect x={118} y={271} width={384} height={51} fill="#FFE7A8" fillOpacity={0.34 + 0.16 * corrGlow} />
+            <line x1={118} y1={271} x2={502} y2={271} stroke={COLORS.edgeAmber} strokeWidth={6} opacity={0.95} />
+            <line x1={118} y1={322} x2={502} y2={322} stroke={COLORS.edgeAmber} strokeWidth={6} opacity={0.95} />
+          </g>
+          {/* Pale muted neighbor patch edge on the RIGHT (x=502..624) */}
+          <rect
+            x={502}
+            y={172}
+            width={122}
+            height={255}
+            fill={COLORS.centerPale}
+            fillOpacity={0.62}
+            stroke={COLORS.chalkStroke}
+            strokeWidth={4}
+            strokeDasharray="10 8"
+            strokeLinejoin="round"
+          />
+          {/* Dashed route line guiding the eye right-to-left along the corridor */}
+          {routeArrowP > 0.02 ? (
+            <line
+              x1={506}
+              y1={296}
+              x2={lerp(506, 98, routeArrowP)}
+              y2={296}
+              stroke="#FFF6DC"
+              strokeWidth={4}
+              strokeDasharray="12 9"
+              strokeLinecap="round"
+              opacity={0.85}
+            />
+          ) : null}
+          {/* Sweeping pine-shade veil lifts permanently right-to-left as connectivity is explained */}
+          {corrRevealX > -60 ? (
+            <>
+              {corrRevealX > 0 ? (
+                <rect x={0} y={0} width={corrRevealX} height={592} fill="rgba(12, 22, 18, 0.66)" />
+              ) : null}
+              <rect x={corrRevealX} y={0} width={64} height={592} fill="url(#s07InsetShadeGrad)" />
+            </>
+          ) : null}
+        </svg>
+
+        {/* First seeds arriving and settling permanently inside the golden test patch */}
+        {[
+          { start: cues.seedsMove - 28, endX: 46, endY: 224, rot: -10 },
+          { start: cues.seedsMove - 12, endX: 74, endY: 274, rot: 12 },
+          { start: cues.seedsMove + 6, endX: 52, endY: 326, rot: -6 },
+          { start: cues.seedsMove + 22, endX: 82, endY: 374, rot: 18 },
+        ].map((s, i) => {
+          const p = easeInOut(progress(frame, s.start, s.start + 46));
+          if (p <= 0.01) return null;
+          const sx = lerp(522, s.endX, p);
+          const sy = lerp(296, s.endY, p) + Math.sin(p * Math.PI) * (i % 2 === 0 ? -12 : 12);
+          return (
+            <Img
+              key={`settled-${i}`}
+              src={seedSrc}
+              style={{
+                position: "absolute",
+                left: sx - 28,
+                top: sy - 21,
+                width: 56,
+                height: 42,
+                opacity: clamp01(p * 3) * 0.96,
+                transform: `rotate(${s.rot}deg) scaleX(-1)`,
+                filter: "drop-shadow(0 3px 5px rgba(10,16,12,0.52))",
+              }}
+            />
+          );
+        })}
+
+        {/* Pale seeds drifting RIGHT-TO-LEFT from neighbor patch across corridor into test patch */}
+        {seedStaggers.map((dy, i) => {
+          const offset = Math.round((i * seedPeriodFrames) / seedStaggers.length);
+          const elapsed = frame - seedStartFrame - offset;
+          if (elapsed < 0) return null;
+          const u = (elapsed % seedPeriodFrames) / seedPeriodFrames;
+          const sx = lerp(552, 58, u);
+          const sy = 296 + dy + Math.sin(u * Math.PI * 2 + i * 1.3) * 4;
+          const op = Math.min(clamp01((552 - sx) / 48), clamp01((sx - 58) / 48)) * 0.96;
+          if (op <= 0.01) return null;
+          return (
+            <Img
+              key={i}
+              src={seedSrc}
+              style={{
+                position: "absolute",
+                left: sx - 30,
+                top: sy - 23,
+                width: 60,
+                height: 46,
+                opacity: op,
+                transform: `rotate(${14 + Math.sin(u * Math.PI * 4 + i) * 7}deg) scaleX(-1)`,
+                filter: "drop-shadow(0 3px 5px rgba(10,16,12,0.52))",
+              }}
+            />
+          );
+        })}
+
+        {/* Study-limit scrim ("not seeds") darkens the unmeasured inset smoothly; recedes for "connectivity" */}
+        {unmeasuredEdgeX > 1 ? (
+          <svg
+            width={620}
+            height={592}
+            viewBox="0 0 620 592"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <linearGradient id="s07UnmeasEdgeGrad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#0E1915" stopOpacity={0.62} />
+                <stop offset="100%" stopColor="#0E1915" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <rect
+              x={0}
+              y={0}
+              width={unmeasuredEdgeX}
+              height={592}
+              fill="rgba(14, 25, 21, 0.62)"
+            />
+            {unmeasuredEdgeX < 619 ? (
+              <rect
+                x={unmeasuredEdgeX}
+                y={0}
+                width={56}
+                height={592}
+                fill="url(#s07UnmeasEdgeGrad)"
+              />
+            ) : null}
+          </svg>
+        ) : null}
+
+        {/* Thin diagonal stroke across the corridor route during "not seeds" / "can't say how" */}
+        {slashOp > 0.01 ? (
+          <svg
+            width={620}
+            height={592}
+            viewBox="0 0 620 592"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: slashOp }}
+          >
+            <circle
+              cx={310}
+              cy={296}
+              r={72}
+              fill="rgba(14, 25, 21, 0.45)"
+              stroke={COLORS.paperBg}
+              strokeWidth={5}
+            />
+            <line
+              x1={259}
+              y1={347}
+              x2={361}
+              y2={245}
+              stroke={COLORS.paperBg}
+              strokeWidth={6}
+              strokeLinecap="round"
+            />
+          </svg>
+        ) : null}
+
+        {/* Distinct sunlit connectivity corridor & bidirectional chevrons on "How easily living things move..." */}
+        {connBeamP > 0.01 ? (
+          <svg
+            width={620}
+            height={592}
+            viewBox="0 0 620 592"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <clipPath id="s07ConnBeamClip">
+                <rect
+                  x={310 - 252 * connBeamP}
+                  y={0}
+                  width={504 * connBeamP}
+                  height={592}
+                />
+              </clipPath>
+            </defs>
+            {/* Darken surrounding pine canopy slightly so the sunlit corridor reads clearly */}
+            <rect
+              x={0}
+              y={0}
+              width={620}
+              height={171}
+              fill={`rgba(10, 20, 16, ${0.42 * connBeamP})`}
+            />
+            <rect
+              x={0}
+              y={428}
+              width={620}
+              height={164}
+              fill={`rgba(10, 20, 16, ${0.42 * connBeamP})`}
+            />
+            <g clipPath="url(#s07ConnBeamClip)">
+              {/* Brightened corridor band + outer chalk rims */}
+              <rect
+                x={118}
+                y={267}
+                width={384}
+                height={59}
+                fill="#FFE9A3"
+                fillOpacity={0.62}
+              />
+              <line x1={118} y1={267} x2={502} y2={267} stroke="#FFF8E2" strokeWidth={6} />
+              <line x1={118} y1={326} x2={502} y2={326} stroke="#FFF8E2" strokeWidth={6} />
+              {/* Patch link rims brighten to highlight patch-to-patch movement */}
+              <rect
+                x={-4}
+                y={173}
+                width={122}
+                height={252}
+                fill="none"
+                stroke="#FFF4CC"
+                strokeWidth={7}
+                opacity={0.9 * connBeamP}
+              />
+              <rect
+                x={502}
+                y={172}
+                width={122}
+                height={255}
+                fill="none"
+                stroke="#FFF4CC"
+                strokeWidth={7}
+                opacity={0.9 * connBeamP}
+              />
+              {/* Bidirectional chevrons inside corridor: living things moving between patches */}
+              {[186, 232, 278].map((cx, i) => (
+                <path
+                  key={`L-${i}`}
+                  d={`M ${cx + 12} 280 L ${cx - 8} 296.5 L ${cx + 12} 313`}
+                  fill="none"
+                  stroke="#3E2E10"
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity={0.86}
+                />
+              ))}
+              {[342, 388, 434].map((cx, i) => (
+                <path
+                  key={`R-${i}`}
+                  d={`M ${cx - 12} 280 L ${cx + 8} 296.5 L ${cx - 12} 313`}
+                  fill="none"
+                  stroke="#3E2E10"
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity={0.86}
+                />
+              ))}
+            </g>
+          </svg>
+        ) : null}
+      </div>
+      <PaperTag
+        text="One possible seed route"
+        x={400}
+        y={800}
+        fontSize={36}
+        paddingX={18}
+        paddingY={4}
+        opacity={insetIn}
+      />
+
+      {/* Right side: compact illustrative 2-row x 2-column comparison card */}
+      <div
+        style={{
+          position: "absolute",
+          left: 746,
+          top: 168,
+          width: 1078,
+          height: 592,
+          borderRadius: 20,
+          backgroundColor: "rgba(22, 39, 34, 0.92)",
+          border: `4px solid ${
+            bothRing > 0.05 && rightCardDimP < 0.25 ? COLORS.edgeAmber : "rgba(239, 231, 211, 0.55)"
+          }`,
+          boxShadow: "0 12px 28px rgba(10, 18, 14, 0.45)",
+          overflow: "hidden",
+          opacity: insetIn,
+        }}
+      >
+        {/* Column headers centered cleanly above the two 404 px panel columns (x=236..640, x=656..1060) */}
+        <svg width={1078} height={60} viewBox="0 0 1078 60" style={{ position: "absolute", top: 0, left: 0 }}>
+          {/* Connected icon */}
+          <g transform="translate(314, 18)">
+            <rect x={0} y={2} width={18} height={18} fill={COLORS.savannaGold} stroke={COLORS.chalkStroke} strokeWidth={1.5} />
+            <rect x={18} y={8} width={22} height={6} fill={COLORS.savannaGold} stroke={COLORS.chalkStroke} strokeWidth={1.2} />
+            <rect x={40} y={2} width={18} height={18} fill={COLORS.centerPale} stroke={COLORS.chalkStroke} strokeWidth={1.5} />
+          </g>
+          <text
+            x={386}
+            y={40}
+            fill={COLORS.paperBg}
+            fontSize={36}
+            fontWeight={700}
+            fontFamily="-apple-system, BlinkMacSystemFont, 'Avenir Next', 'Segoe UI', Helvetica, Arial, sans-serif"
+          >
+            Connected
+          </text>
+
+          {/* Unconnected icon */}
+          <g transform="translate(716, 18)">
+            <rect x={0} y={2} width={24} height={18} fill={COLORS.savannaGold} stroke={COLORS.chalkStroke} strokeWidth={1.5} />
+            <g transform="translate(32, 0)">
+              <rect x={8} y={2} width={18} height={18} fill={COLORS.savannaGold} stroke={COLORS.chalkStroke} strokeWidth={1.5} />
+              <rect x={0} y={8} width={34} height={6} fill={COLORS.savannaGold} stroke={COLORS.chalkStroke} strokeWidth={1.2} />
+            </g>
+          </g>
+          <text
+            x={794}
+            y={40}
+            fill={COLORS.paperBg}
+            fontSize={36}
+            fontWeight={700}
+            fontFamily="-apple-system, BlinkMacSystemFont, 'Avenir Next', 'Segoe UI', Helvetica, Arial, sans-serif"
+          >
+            Unconnected
+          </text>
+
+          <line x1={18} y1={58} x2={1060} y2={58} stroke="rgba(239, 231, 211, 0.25)" strokeWidth={2} />
+        </svg>
+
+        {/* Row 1: Colonization (left Connected | right Unconnected) — new species appear in place, NO drifting seeds */}
+        <div style={{ position: "absolute", left: 236, top: 72, width: 404, height: 242, borderRadius: 14, overflow: "hidden" }}>
+          <svg width={404} height={242} viewBox="0 0 404 242">
+            <SvgImg href={corridorPlateSrc} x={-180} y={-490} width={760} height={740} preserveAspectRatio="none" />
+            <rect x={0} y={0} width={404} height={242} fill={`rgba(16, 28, 24, ${0.46 * (1 - row1Lift)})`} />
+          </svg>
+          <Img src={grassSrc} style={{ position: "absolute", left: 262, top: 82, width: 132, height: 128, opacity: 0.65 + 0.35 * row1Lift }} />
+          {[
+            { src: blueSrc, bloom: colBloom1, lx: 18, ty: 44, w: 88, h: 174 },
+            { src: daisySrc, bloom: colBloom2, lx: 100, ty: 48, w: 90, h: 168 },
+            { src: blueSrc, bloom: colBloom3, lx: 182, ty: 52, w: 84, h: 166 },
+          ].map((b, i) => (
+            <Img
+              key={i}
+              src={b.src}
+              style={{
+                position: "absolute",
+                left: b.lx,
+                top: b.ty,
+                width: b.w,
+                height: b.h,
+                opacity: b.bloom,
+                filter: "drop-shadow(0 5px 5px rgba(20,18,10,0.32))",
+              }}
+            />
+          ))}
+        </div>
+
+        <div style={{ position: "absolute", left: 656, top: 72, width: 404, height: 242, borderRadius: 14, overflow: "hidden" }}>
+          <svg width={404} height={242} viewBox="0 0 404 242">
+            <SvgImg href={corridorPlateSrc} x={-180} y={-490} width={760} height={740} preserveAspectRatio="none" />
+            <rect x={0} y={0} width={404} height={242} fill={`rgba(16, 28, 24, ${0.46 * (1 - row1Lift)})`} />
+            <ellipse cx={142} cy={198} rx={40} ry={13} fill="none" stroke={COLORS.paperBg} strokeWidth={3} strokeDasharray="8 6" opacity={0.65 * (1 - colBloomUnconn * 0.5)} />
+          </svg>
+          <Img src={grassSrc} style={{ position: "absolute", left: 262, top: 82, width: 132, height: 128, opacity: 0.65 + 0.35 * row1Lift }} />
+          <Img
+            src={blueSrc}
+            style={{
+              position: "absolute",
+              left: 98,
+              top: 44,
+              width: 88,
+              height: 174,
+              opacity: colBloomUnconn,
+              filter: "drop-shadow(0 5px 5px rgba(20,18,10,0.32))",
+            }}
+          />
+        </div>
+
+        {/* Row 2: Local extinction (Connected species persists | Unconnected last plant disappears; NO seed rescue!) */}
+        <div style={{ position: "absolute", left: 236, top: 332, width: 404, height: 242, borderRadius: 14, overflow: "hidden" }}>
+          <svg width={404} height={242} viewBox="0 0 404 242">
+            <SvgImg href={corridorPlateSrc} x={-180} y={-490} width={760} height={740} preserveAspectRatio="none" />
+            <rect x={0} y={0} width={404} height={242} fill={`rgba(16, 28, 24, ${0.46 * (1 - row2Lift)})`} />
+          </svg>
+          <Img src={grassSrc} style={{ position: "absolute", left: 262, top: 82, width: 132, height: 128, opacity: 0.65 + 0.35 * row2Lift }} />
+          <Img
+            src={yellowSrc}
+            style={{
+              position: "absolute",
+              left: 34,
+              top: 28,
+              width: 112,
+              height: 190,
+              opacity: 0.6 + 0.4 * row2Lift,
+              filter: "drop-shadow(0 5px 5px rgba(20,18,10,0.32))",
+            }}
+          />
+          <Img
+            src={yellowSrc}
+            style={{
+              position: "absolute",
+              left: 136,
+              top: 28,
+              width: 112,
+              height: 190,
+              opacity: 0.6 + 0.4 * row2Lift,
+              filter: "drop-shadow(0 5px 5px rgba(20,18,10,0.32))",
+            }}
+          />
+        </div>
+
+        <div style={{ position: "absolute", left: 656, top: 332, width: 404, height: 242, borderRadius: 14, overflow: "hidden" }}>
+          <svg width={404} height={242} viewBox="0 0 404 242">
+            <SvgImg href={corridorPlateSrc} x={-180} y={-490} width={760} height={740} preserveAspectRatio="none" />
+            <rect x={0} y={0} width={404} height={242} fill={`rgba(16, 28, 24, ${0.46 * (1 - row2Lift)})`} />
+            {extEmptyRing > 0.02 ? (
+              <ellipse
+                cx={203}
+                cy={188}
+                rx={60}
+                ry={21}
+                fill="none"
+                stroke={COLORS.paperBg}
+                strokeWidth={4}
+                strokeDasharray="9 6"
+                opacity={extEmptyRing * 0.94}
+              />
+            ) : null}
+          </svg>
+          <Img src={grassSrc} style={{ position: "absolute", left: 262, top: 82, width: 132, height: 128, opacity: 0.65 + 0.35 * row2Lift }} />
+          <Img
+            src={yellowSrc}
+            style={{
+              position: "absolute",
+              left: 147,
+              top: 28,
+              width: 112,
+              height: 190,
+              opacity: extUnconnYellowOp * (0.6 + 0.4 * row2Lift),
+              filter: "drop-shadow(0 5px 5px rgba(20,18,10,0.32))",
+            }}
+          />
+          <Img
+            src={drySrc}
+            style={{
+              position: "absolute",
+              left: 147,
+              top: 28,
+              width: 112,
+              height: 190,
+              opacity: extDryIn * extDryOut,
+              filter: "drop-shadow(0 5px 5px rgba(20,18,10,0.32))",
+            }}
+          />
+        </div>
+
+        {/* Calm horizontal shade sweep dims the species-outcome card when focus shifts to "Connectivity" */}
+        {rightCardDimP > 0.01 ? (
+          <svg
+            width={1078}
+            height={592}
+            viewBox="0 0 1078 592"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <defs>
+              <linearGradient id="s07RightDimGrad" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stopColor="#0E1915" stopOpacity={0.56} />
+                <stop offset="100%" stopColor="#0E1915" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <rect
+              x={0}
+              y={0}
+              width={1078 * rightCardDimP}
+              height={592}
+              fill="rgba(14, 25, 21, 0.56)"
+            />
+            {rightCardDimP < 0.99 ? (
+              <rect
+                x={1078 * rightCardDimP}
+                y={0}
+                width={80}
+                height={592}
+                fill="url(#s07RightDimGrad)"
+              />
+            ) : null}
+          </svg>
+        ) : null}
+      </div>
+
+      {/* Row headers stay visible softly from frame 1 (no blank void), lifting to full brightness as spoken */}
+      <PaperTag
+        text="Colonization"
+        x={864}
+        y={361}
+        fontSize={36}
+        paddingX={12}
+        paddingY={6}
+        opacity={insetIn * (0.46 + 0.54 * easeOut(progress(frame, cues.colonization - 6, cues.colonization + 10)))}
+      />
+      <PaperTag
+        text="Local extinction"
+        x={864}
+        y={621}
+        fontSize={36}
+        maxWidth={210}
+        paddingX={12}
+        paddingY={6}
+        opacity={insetIn * (0.46 + 0.54 * easeOut(progress(frame, cues.localExtinction - 10, cues.localExtinction + 6)))}
+      />
+
+      <PaperTag
+        text="Higher colonization, lower local extinction"
+        x={960}
+        y={898}
+        fontSize={44}
+        opacity={summaryOp}
+      />
+    </>
+  );
+};
+
+// ------------------------------------------------------------------ s08 (Loss vs Fragmentation + Unsuitable patch)
+export const LossFragmentationScene: React.FC<{
+  cues: {
+    shrinks: number;
+    divides: number;
+    harderReach: number;
+    noAreaLost: number;
+    together: number;
+    corridorHelp: number;
+    rightConditions: number;
+  };
+}> = ({ cues }) => {
+  const { frame, fps, durationInFrames, mediaSrc } = useScene();
+
+  const aerialSrc = mediaSrc("savanna_aerial_base.jpg");
+  const unsuitableSrc = mediaSrc("corridor_unsuitable_patch.jpg");
+  const seedSrc = mediaSrc("piece_seed.png");
+
+  // Hard cut right on "They still need the right conditions to grow"
+  const cutStart = cues.rightConditions - 2;
+  const partAOp = frame < cutStart ? 1 : 0;
+  const partBOp = frame >= cutStart ? 1 : 0;
+
+  const INIT_W = 460;
+  const INIT_H = 280;
+  const INIT_AREA = INIT_W * INIT_H;
+  const HALF_W = INIT_W / 2;
+  if (HALF_W * INIT_H * 2 !== INIT_AREA) {
+    throw new Error("Fragmentation halves must conserve total golden area");
+  }
+
+  const shrinkP = easeInOut(progress(frame, cues.shrinks - 4, cues.shrinks + 60));
+  const leftW = lerp(INIT_W, 250, shrinkP);
+  const leftH = lerp(INIT_H, 152, shrinkP);
+
+  const splitP = easeInOut(progress(frame, cues.divides - 4, cues.divides + 58));
+  const gap = lerp(0, 178, splitP);
+  const barrierIn = easeOut(progress(frame, cues.harderReach - 18, cues.harderReach + 24));
+  const areaProofP = easeInOut(progress(frame, cues.noAreaLost - 6, cues.together - 2));
+  const areaSweep = easeInOut(progress(frame, cues.noAreaLost - 4, cues.noAreaLost + 38));
+  const togetherRing = fadeWindow(frame, cues.together - 4, cues.corridorHelp - 4, 12);
+  const togetherSweep = easeInOut(progress(frame, cues.together - 6, cues.together + 32));
+  const corridorStripP = easeOut(progress(frame, cues.corridorHelp - 2, cues.corridorHelp + 26));
+
+  const lossLabelOp = fadeWindow(frame, cues.shrinks, cutStart - 8, 10);
+  const fragLabelOp = fadeWindow(frame, cues.divides, cutStart - 8, 10);
+  // Enter right after the cut to shaded leaf litter and hold to the end of s08
+  const growLabelOp = fadeWindow(frame, cutStart + 8, undefined, 10);
+
+  const uP = easeInOut(progress(frame, cutStart, durationInFrames));
+  const uScale = lerp(BASE_BG_SCALE, 1.11, uP);
+  const uPan = safePan(uScale, 0, lerp(8, -14, uP));
+
+  // 4 realistic perspective-scaled winged seeds launching from foreground sunlit grass
+  // and settling flat onto the dark shaded leaf-litter floor without sprouting.
+  const landingTargets = [
+    { x: 775, y: 536, endSize: 46, startX: 690, startY: 810, delay: 0.0 },
+    { x: 905, y: 504, endSize: 42, startX: 880, startY: 855, delay: 0.07 },
+    { x: 1035, y: 520, endSize: 45, startX: 1055, startY: 835, delay: 0.14 },
+    { x: 1155, y: 540, endSize: 47, startX: 1215, startY: 785, delay: 0.21 },
+  ];
+
+  return (
+    <>
+      {partAOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: partAOp }}>
+          <CameraStage scale={BASE_BG_SCALE}>
+            <Img src={aerialSrc} style={{ width: 1920, height: 1080, display: "block" }} />
+            <div style={{ position: "absolute", inset: 0, backgroundColor: "rgba(18, 30, 26, 0.64)" }} />
+          </CameraStage>
+
+          <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+            <defs>
+              <clipPath id="lossPanelClip">
+                <rect x={110} y={145} width={810} height={600} rx={22} />
+              </clipPath>
+              <clipPath id="fragPanelClip">
+                <rect x={1000} y={145} width={810} height={600} rx={22} />
+              </clipPath>
+              <pattern id="lostAreaHatch" width={20} height={20} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <line x1={0} y1={0} x2={0} y2={20} stroke="#162622" strokeWidth={8} strokeOpacity={0.55} />
+              </pattern>
+            </defs>
+
+            <g clipPath="url(#lossPanelClip)">
+              <SvgImg href={aerialSrc} x={0} y={145} width={2933} height={1650} preserveAspectRatio="none" />
+              <rect x={110} y={145} width={810} height={600} fill="rgba(26, 46, 40, 0.42)" />
+              {shrinkP > 0.05 ? (
+                <>
+                  {/* Hatch inside lost former area contrasts habitat loss vs split-but-equal area */}
+                  <rect
+                    x={515 - INIT_W / 2}
+                    y={445 - INIT_H / 2}
+                    width={INIT_W}
+                    height={INIT_H}
+                    fill="url(#lostAreaHatch)"
+                    opacity={areaProofP * 0.85}
+                  />
+                  <rect
+                    x={515 - INIT_W / 2}
+                    y={445 - INIT_H / 2}
+                    width={INIT_W}
+                    height={INIT_H}
+                    fill="none"
+                    stroke={COLORS.paperBg}
+                    strokeWidth={4 + areaProofP * 2}
+                    strokeDasharray="10 8"
+                    opacity={shrinkP * (0.68 + areaProofP * 0.28)}
+                  />
+                </>
+              ) : null}
+              <rect
+                x={515 - leftW / 2}
+                y={445 - leftH / 2}
+                width={leftW}
+                height={leftH}
+                rx={6}
+                fill={COLORS.savannaGold}
+                stroke={COLORS.edgeAmber}
+                strokeWidth={5 + togetherRing * 3}
+              />
+              {togetherSweep > 0.01 && togetherSweep < 1 ? (
+                <rect
+                  x={110 + togetherSweep * 810 - 90}
+                  y={145}
+                  width={180}
+                  height={600}
+                  fill="#FFF2CC"
+                  fillOpacity={0.22 * Math.sin(togetherSweep * Math.PI)}
+                />
+              ) : null}
+            </g>
+            <rect
+              x={110}
+              y={145}
+              width={810}
+              height={600}
+              rx={22}
+              fill="none"
+              stroke={togetherRing > 0.05 ? COLORS.edgeAmber : COLORS.ivoryLinen}
+              strokeWidth={togetherRing > 0.05 ? 9 : 3.5}
+            />
+
+            <g clipPath="url(#fragPanelClip)">
+              <SvgImg href={aerialSrc} x={-900} y={145} width={2933} height={1650} preserveAspectRatio="none" />
+              <rect x={1000} y={145} width={810} height={600} fill="rgba(26, 46, 40, 0.42)" />
+              {/* Pine barrier band growing between the separated halves on "limit movement" */}
+              {splitP > 0.08 ? (
+                <g opacity={clamp01(splitP * 0.9 + barrierIn * 0.3)}>
+                  <rect
+                    x={1405 - gap / 2}
+                    y={145}
+                    width={gap}
+                    height={600}
+                    fill="rgba(16, 30, 26, 0.62)"
+                  />
+                  <line
+                    x1={1405 - gap / 2}
+                    y1={165}
+                    x2={1405 - gap / 2}
+                    y2={725}
+                    stroke={COLORS.paperBg}
+                    strokeWidth={3}
+                    strokeDasharray="10 10"
+                    opacity={0.45 * barrierIn}
+                  />
+                  <line
+                    x1={1405 + gap / 2}
+                    y1={165}
+                    x2={1405 + gap / 2}
+                    y2={725}
+                    stroke={COLORS.paperBg}
+                    strokeWidth={3}
+                    strokeDasharray="10 10"
+                    opacity={0.45 * barrierIn}
+                  />
+                </g>
+              ) : null}
+
+              {/* Faint reference arc showing one seed route across the gap */}
+              {barrierIn > 0.05 ? (
+                <path
+                  d={`M 1245 410 Q 1405 335 1595 410`}
+                  fill="none"
+                  stroke="#FFF2CE"
+                  strokeWidth={4}
+                  pathLength={1}
+                  strokeDasharray={`${barrierIn} 1`}
+                  opacity={0.62 * (1 - togetherRing * 0.4)}
+                />
+              ) : null}
+
+              <rect
+                x={1405 - gap / 2 - HALF_W}
+                y={445 - INIT_H / 2}
+                width={HALF_W}
+                height={INIT_H}
+                rx={6}
+                fill={COLORS.savannaGold}
+                stroke={COLORS.edgeAmber}
+                strokeWidth={5 + togetherRing * 3}
+              />
+              <rect
+                x={1405 + gap / 2}
+                y={445 - INIT_H / 2}
+                width={HALF_W}
+                height={INIT_H}
+                rx={6}
+                fill={COLORS.savannaGold}
+                stroke={COLORS.edgeAmber}
+                strokeWidth={5 + togetherRing * 3}
+              />
+
+              {/* Top-to-bottom equal-area check bands on both halves during "even without losing area" */}
+              {areaProofP > 0.02 ? (
+                <g opacity={areaProofP}>
+                  <rect
+                    x={1405 - gap / 2 - HALF_W}
+                    y={445 - INIT_H / 2}
+                    width={HALF_W}
+                    height={INIT_H * areaSweep}
+                    rx={6}
+                    fill="#FFF6DC"
+                    fillOpacity={0.28}
+                  />
+                  <rect
+                    x={1405 + gap / 2}
+                    y={445 - INIT_H / 2}
+                    width={HALF_W}
+                    height={INIT_H * areaSweep}
+                    rx={6}
+                    fill="#FFF6DC"
+                    fillOpacity={0.28}
+                  />
+                  <rect
+                    x={1405 - gap / 2 - HALF_W - 6}
+                    y={445 - INIT_H / 2 - 6}
+                    width={HALF_W + 12}
+                    height={INIT_H + 12}
+                    rx={8}
+                    fill="none"
+                    stroke={COLORS.paperBg}
+                    strokeWidth={4}
+                    strokeDasharray="12 8"
+                  />
+                  <rect
+                    x={1405 + gap / 2 - 6}
+                    y={445 - INIT_H / 2 - 6}
+                    width={HALF_W + 12}
+                    height={INIT_H + 12}
+                    rx={8}
+                    fill="none"
+                    stroke={COLORS.paperBg}
+                    strokeWidth={4}
+                    strokeDasharray="12 8"
+                  />
+                </g>
+              ) : null}
+
+              {/* Subtle blocked-seed stop bar on the left edge of the pine gap (clears when corridor opens) */}
+              {barrierIn > 0.15 && corridorStripP < 0.99 ? (
+                <line
+                  x1={1405 - gap / 2 + 12}
+                  y1={448}
+                  x2={1405 - gap / 2 + 12}
+                  y2={552}
+                  stroke="#F5F2E8"
+                  strokeWidth={6}
+                  strokeLinecap="round"
+                  opacity={barrierIn * 0.85 * (1 - corridorStripP)}
+                />
+              ) : null}
+
+              {/* Corridor strip linking the fragmented halves on "A corridor can help seeds reach..." */}
+              {corridorStripP > 0.02 ? (
+                <rect
+                  x={1405 - gap / 2 - 4}
+                  y={445 - 24}
+                  width={(gap + 8) * corridorStripP}
+                  height={48}
+                  rx={4}
+                  fill={COLORS.savannaGold}
+                  stroke={COLORS.edgeAmber}
+                  strokeWidth={4}
+                />
+              ) : null}
+
+              {togetherSweep > 0.01 && togetherSweep < 1 ? (
+                <rect
+                  x={1000 + togetherSweep * 810 - 90}
+                  y={145}
+                  width={180}
+                  height={600}
+                  fill="#FFF2CC"
+                  fillOpacity={0.22 * Math.sin(togetherSweep * Math.PI)}
+                />
+              ) : null}
+            </g>
+            <rect
+              x={1000}
+              y={145}
+              width={810}
+              height={600}
+              rx={22}
+              fill="none"
+              stroke={togetherRing > 0.05 ? COLORS.edgeAmber : COLORS.ivoryLinen}
+              strokeWidth={togetherRing > 0.05 ? 9 : 3.5}
+            />
+
+            {/* Amber bridge joining both panels on "The two often happen together" */}
+            {togetherRing > 0.02 ? (
+              <g opacity={togetherRing}>
+                <line x1={922} y1={445} x2={998} y2={445} stroke={COLORS.edgeAmber} strokeWidth={12} strokeLinecap="round" />
+                <circle cx={960} cy={445} r={16} fill={COLORS.savannaGold} stroke={COLORS.paperBg} strokeWidth={4} />
+              </g>
+            ) : null}
+          </svg>
+
+          {[0, 1, 2, 3].map((i) => {
+            const st = progress(frame, 18 + i * 24, 18 + i * 24 + 86);
+            if (st <= 0 || st >= 1 || frame > cues.divides + 25) return null;
+            const x = lerp(1210, 1595, easeInOut(st));
+            const y = 375 + i * 44 + Math.sin(st * Math.PI * 2 + i) * 10;
+            const op = clamp01(Math.min(st * 5, (1 - st) * 5)) * (1 - splitP * 0.85);
+            return (
+              <Img
+                key={`pre-${i}`}
+                src={seedSrc}
+                style={{
+                  position: "absolute",
+                  left: x - 24,
+                  top: y - 18,
+                  width: 48,
+                  height: 37,
+                  opacity: op,
+                  transform: `rotate(${-15 + Math.sin(st * 6 + i) * 8}deg)`,
+                }}
+              />
+            );
+          })}
+
+          {[
+            { crosses: true, y0: 410, start: cues.harderReach - 18, size: 64 },
+            { crosses: false, y0: 462, start: cues.harderReach - 6, size: 56 },
+            { crosses: false, y0: 500, start: cues.harderReach + 8, size: 56 },
+            { crosses: false, y0: 534, start: cues.harderReach + 22, size: 56 },
+          ].map((s, i) => {
+            const st = progress(frame, s.start, s.start + 84);
+            if (st <= 0 || st >= 1) return null;
+            const startX = 1230;
+            const endX = s.crosses ? 1615 : 1326 + (i % 2) * 12;
+            const x = lerp(startX, endX, easeInOut(st));
+            const y = s.crosses
+              ? s.y0 - Math.sin(st * Math.PI) * 50
+              : s.y0 + st * 22;
+            const h = s.size * (242 / 315);
+            const op = clamp01(Math.min(st * 5, (1 - st) * 4));
+            return (
+              <Img
+                key={`post-${i}`}
+                src={seedSrc}
+                style={{
+                  position: "absolute",
+                  left: x - s.size / 2,
+                  top: y - h / 2,
+                  width: s.size,
+                  height: h,
+                  opacity: s.crosses ? op : op * (1 - st * 0.55),
+                  transform: `rotate(${s.crosses ? -15 : lerp(-12, 28, st)}deg)`,
+                  filter: "drop-shadow(0 3px 5px rgba(10,16,12,0.5))",
+                }}
+              />
+            );
+          })}
+
+          {/* Seeds gliding cleanly along the corridor across the gap on "A corridor can help seeds..." */}
+          {corridorStripP > 0.2
+            ? [0, 1, 2].map((i) => {
+                const st = progress(frame, cues.corridorHelp + 4 + i * 16, cues.corridorHelp + 54 + i * 16);
+                if (st <= 0 || st >= 1) return null;
+                const x = lerp(1245, 1595, easeInOut(st));
+                const y = 445 + (i - 1) * 10 + Math.sin(st * Math.PI * 2 + i) * 4;
+                const op = clamp01(Math.min(st * 5, (1 - st) * 5));
+                return (
+                  <Img
+                    key={`corr-help-${i}`}
+                    src={seedSrc}
+                    style={{
+                      position: "absolute",
+                      left: x - 24,
+                      top: y - 18,
+                      width: 48,
+                      height: 37,
+                      opacity: op,
+                      transform: `rotate(${-10 + Math.sin(st * 6 + i) * 6}deg)`,
+                      filter: "drop-shadow(0 3px 5px rgba(10,16,12,0.45))",
+                    }}
+                  />
+                );
+              })
+            : null}
+
+          <PaperTag text="Habitat loss: less area" x={515} y={840} fontSize={44} opacity={lossLabelOp} />
+          <PaperTag text="Fragmentation: split into patches" x={1405} y={840} fontSize={44} opacity={fragLabelOp} />
+        </div>
+      ) : null}
+
+      {partBOp > 0.01 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: partBOp }}>
+          <CameraStage scale={uScale} tx={uPan.tx} ty={uPan.ty}>
+            <Img src={unsuitableSrc} style={{ width: 1920, height: 1080, display: "block" }} />
+            {landingTargets.map((tgt, i) => {
+              const flyStart = cutStart + Math.round((0.12 + tgt.delay) * fps);
+              const flyEnd = cutStart + Math.round((1.15 + tgt.delay) * fps);
+              const st = easeInOut(progress(frame, flyStart, flyEnd));
+              if (st <= 0) return null;
+              const x = lerp(tgt.startX, tgt.x, st);
+              const y = lerp(tgt.startY, tgt.y, st) - Math.sin(st * Math.PI) * 34;
+              const size = lerp(65, tgt.endSize, st);
+              const h = size * (242 / 315);
+              return (
+                <Img
+                  key={i}
+                  src={seedSrc}
+                  style={{
+                    position: "absolute",
+                    left: x - size / 2,
+                    top: y - h / 2,
+                    width: size,
+                    height: h,
+                    opacity: clamp01(st * 10),
+                    transform: `rotate(${lerp(-20 + i * 6, 8 + i * 16, st)}deg)`,
+                    filter: "drop-shadow(0 2px 5px rgba(0,0,0,0.62))",
+                  }}
+                />
+              );
+            })}
+          </CameraStage>
+
+          <PaperTag
+            text="Seeds also need a place to grow"
+            x={960}
+            y={948}
+            fontSize={44}
+            opacity={growLabelOp}
+          />
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+// ===== TrayScene.tsx =====
+// s06: Two finished 10x20 herbarium linen trays showing 176 (unconnected pooled) vs 200 (connected).
+// Both finished trays appear together from frame one. Counts are derived from TRAY_DATA in code.
+
+import React from "react";
+import { Img } from "remotion";
+import { useScene } from "../../engine/src";
+import {
+  COLORS,
+  CameraStage,
+  PaperTag,
+  TRAY_DATA,
+  easeInOut,
+  easeOut,
+  fadeWindow,
+  progress,
+} from "./shared";
+
+interface TrayGridProps {
+  originX: number;
+  originY: number;
+  boxW: number;
+  boxH: number;
+  filledCount: number;
+  countedName: string;
+  accentExtraFrom?: number;
+  accentExtraP: number;
+  liftExtra?: boolean;
+  opacity: number;
+}
+
+const TrayGrid: React.FC<TrayGridProps> = ({
+  originX,
+  originY,
+  boxW,
+  boxH,
+  filledCount,
+  countedName,
+  accentExtraFrom,
+  accentExtraP,
+  liftExtra = false,
+  opacity,
+}) => {
+  const { cols, rows, cellW, cellH } = TRAY_DATA;
+  const pitchX = boxW / cols;
+  const pitchY = boxH / rows;
+  const padX = (pitchX - cellW) / 2;
+  const padY = (pitchY - cellH) / 2;
+
+  const nodes: React.ReactNode[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = r * cols + c;
+      const sx = originX + c * pitchX + padX;
+      const sy = originY + r * pitchY + padY;
+      const isFilled = idx < filledCount;
+      const isExtra = accentExtraFrom !== undefined && idx >= accentExtraFrom;
+      const liftY = liftExtra && isExtra ? -3 * accentExtraP : 0;
+
+      if (isFilled) {
+        nodes.push(
+          <g
+            key={idx}
+            data-counted={countedName}
+            opacity={opacity}
+            transform={liftY !== 0 ? `translate(0, ${liftY})` : undefined}
+          >
+            <rect
+              x={sx}
+              y={sy}
+              width={cellW}
+              height={cellH}
+              rx={5}
+              fill={isExtra && accentExtraP > 0.05 ? "#788F3C" : "rgb(98, 119, 54)"}
+              stroke={isExtra && accentExtraP > 0.05 ? COLORS.swatchGapAccent : COLORS.swatchOliveDark}
+              strokeWidth={isExtra && accentExtraP > 0.05 ? 3.5 : 1.4}
+            />
+            <rect
+              x={sx + 8}
+              y={sy + 6}
+              width={cellW - 16}
+              height={5}
+              rx={2.5}
+              fill="#A9BE72"
+              opacity={0.96}
+            />
+            <line
+              x1={sx + 10}
+              y1={sy + cellH - 8}
+              x2={sx + cellW - 10}
+              y2={sy + cellH - 8}
+              stroke={COLORS.swatchOliveDark}
+              strokeWidth={1.6}
+              strokeLinecap="round"
+              opacity={0.48}
+            />
+          </g>
+        );
+      } else {
+        nodes.push(
+          <rect
+            key={idx}
+            data-counted={`${countedName}-rest`}
+            x={sx}
+            y={sy}
+            width={cellW}
+            height={cellH}
+            rx={5}
+            fill={COLORS.ivoryLinen}
+            fillOpacity={0.95}
+            stroke={accentExtraP > 0.05 ? COLORS.swatchGapAccent : "#9D9177"}
+            strokeWidth={accentExtraP > 0.05 ? 3 : 2}
+            strokeDasharray="6 4"
+            opacity={opacity}
+          />
+        );
+      }
+    }
+  }
+  return <g>{nodes}</g>;
+};
+
+export const SpecimenTrayScene: React.FC<{
+  cues: {
+    patchesMore: number;
+    speciesRichness: number;
+    noClearDiff: number;
+    groupedThem: number;
+    surveysMiss: number;
+    after18: number;
+    twoHundred: number;
+    oneSeventySix: number;
+    twentyFourMore: number;
+  };
+}> = ({ cues }) => {
+  const { frame, mediaSrc } = useScene();
+
+  if (
+    TRAY_DATA.unconnectedCount + TRAY_DATA.emptySlots !== TRAY_DATA.totalSlots ||
+    TRAY_DATA.connectedCount !== TRAY_DATA.totalSlots
+  ) {
+    throw new Error("Tray counts do not sum to totalSlots (200)");
+  }
+
+  // Scale >= 1.06 shifted up 10 px keeps every edge safely off-screen while opening clean top/bottom bands
+  const scale = 1.06;
+  const ty = -10;
+
+  // Both trays start EMPTY and fill together to 176 as richness is explained;
+  // then the connected tray fills its last 24 slots (176 -> 200) as its total is spoken.
+  const fillBothStart = Math.max(8, cues.speciesRichness);
+  const fillBothEnd = cues.oneSeventySix + 4;
+  const fillExtraStart = cues.twoHundred - 34;
+  const fillExtraEnd = cues.twoHundred + 10;
+
+  const bothFilled = Math.min(
+    TRAY_DATA.unconnectedCount,
+    Math.round(progress(frame, fillBothStart, fillBothEnd) * TRAY_DATA.unconnectedCount)
+  );
+  const extraFilled = Math.min(
+    TRAY_DATA.speciesGap,
+    Math.round(progress(frame, fillExtraStart, fillExtraEnd) * TRAY_DATA.speciesGap)
+  );
+  const unconnFilled = bothFilled;
+  const connFilled = bothFilled + extraFilled;
+
+  if (unconnFilled < 0 || unconnFilled > TRAY_DATA.totalSlots) {
+    throw new Error(`Invalid unconnFilled count: ${unconnFilled}`);
+  }
+  if (connFilled < 0 || connFilled > TRAY_DATA.totalSlots) {
+    throw new Error(`Invalid connFilled count: ${connFilled}`);
+  }
+
+  const rightFocus = fadeWindow(frame, Math.max(4, cues.patchesMore + 4), cues.speciesRichness + 18, 12);
+  const leftGroupFocus = fadeWindow(frame, cues.noClearDiff, cues.groupedThem + 44, 12);
+  const iconOutlineP = fadeWindow(frame, cues.noClearDiff + 48, cues.groupedThem + 48, 10);
+  const pooledPillP = easeOut(progress(frame, cues.groupedThem - 4, cues.groupedThem + 16));
+  const sheenP = progress(frame, cues.surveysMiss, cues.surveysMiss + 58);
+  const unconnTotalPulse = fadeWindow(frame, cues.oneSeventySix - 10, cues.twoHundred - 36, 12);
+  const connTotalPulse = fadeWindow(frame, cues.twoHundred - 34, cues.twentyFourMore - 10, 12);
+
+  // Exact stepped L-shaped outline wrapping ONLY the 24 empty slots (left) / 24 lifted extra marks (right)
+  const pitchX = TRAY_DATA.left.w / TRAY_DATA.cols;
+  const pitchY = TRAY_DATA.left.h / TRAY_DATA.rows;
+  const splitCol = TRAY_DATA.unconnectedCount % TRAY_DATA.cols; // 6
+  const splitRow = Math.floor(TRAY_DATA.unconnectedCount / TRAY_DATA.cols); // 17
+  const makeGapPath = (ox: number, oy: number, liftOffset = 0) => {
+    const xL = ox + 1;
+    const xMid = ox + splitCol * pitchX;
+    const xR = ox + TRAY_DATA.left.w - 1;
+    const yTop = oy + splitRow * pitchY - 1 + liftOffset;
+    const yMid = oy + (splitRow + 1) * pitchY - 1 + liftOffset;
+    const yBot = oy + TRAY_DATA.left.h + 1 + liftOffset;
+    return `M ${xMid} ${yTop} H ${xR} V ${yBot} H ${xL} V ${yMid} H ${xMid} Z`;
+  };
+
+  const eachMarkOp = 1 - easeInOut(progress(frame, cues.twentyFourMore - 12, cues.twentyFourMore - 2));
+  const gapLabelOp = fadeWindow(frame, cues.twentyFourMore - 4, undefined, 10);
+  // Running counters appear with filling so they visibly climb one mark at a time (never jump).
+  // A running count shows no label or unit until the tray stands at its measured value (26 Dec).
+  const unconnLabelOp = unconnFilled >= TRAY_DATA.unconnectedCount ? fadeWindow(frame, fillBothStart - 4, undefined, 10) : 0;
+  const connLabelOp = connFilled >= TRAY_DATA.connectedCount ? fadeWindow(frame, fillBothStart - 4, undefined, 10) : 0;
+  const gapP = easeInOut(progress(frame, cues.twentyFourMore - 4, cues.twentyFourMore + 20));
+
+  return (
+    <>
+      <CameraStage scale={scale} tx={0} ty={ty}>
+        <Img
+          src={mediaSrc("specimen_tray_pair.jpg")}
+          style={{ width: 1920, height: 1080, display: "block" }}
+        />
+        <svg width={1920} height={1080} viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0 }}>
+          <defs>
+            <linearGradient id="traySheen" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#FFF7E6" stopOpacity={0} />
+              <stop offset="48%" stopColor="#FFF7E6" stopOpacity={0.28} />
+              <stop offset="100%" stopColor="#FFF7E6" stopOpacity={0} />
+            </linearGradient>
+            <clipPath id="leftTrayClip">
+              <rect x={173} y={192} width={605} height={715} rx={6} />
+            </clipPath>
+            <clipPath id="rightTrayClip">
+              <rect x={1043} y={192} width={605} height={715} rx={6} />
+            </clipPath>
+          </defs>
+
+          {/* Left tray: starts empty, fills to 176 together with connected tray */}
+          <TrayGrid
+            originX={TRAY_DATA.left.x}
+            originY={TRAY_DATA.left.y}
+            boxW={TRAY_DATA.left.w}
+            boxH={TRAY_DATA.left.h}
+            filledCount={unconnFilled}
+            countedName="UNCONN"
+            accentExtraP={gapP}
+            opacity={1}
+          />
+
+          {/* Right tray: starts empty, fills to 176 together, then fills 176->200 as "200" is spoken */}
+          <TrayGrid
+            originX={TRAY_DATA.right.x}
+            originY={TRAY_DATA.right.y}
+            boxW={TRAY_DATA.right.w}
+            boxH={TRAY_DATA.right.h}
+            filledCount={connFilled}
+            countedName="CONN"
+            accentExtraFrom={TRAY_DATA.unconnectedCount}
+            accentExtraP={gapP}
+            liftExtra
+            opacity={1}
+          />
+
+          {/* Soft survey sheen gliding over both trays on "Surveys miss some species" */}
+          {sheenP > 0 && sheenP < 1 ? (
+            <>
+              <rect
+                clipPath="url(#leftTrayClip)"
+                x={-200 + sheenP * 1150}
+                y={180}
+                width={260}
+                height={740}
+                fill="url(#traySheen)"
+              />
+              <rect
+                clipPath="url(#rightTrayClip)"
+                x={670 + sheenP * 1150}
+                y={180}
+                width={260}
+                height={740}
+                fill="url(#traySheen)"
+              />
+            </>
+          ) : null}
+
+          {/* Subtle warm brass-ink outline framing right/left tray during narration focus */}
+          <rect
+            x={164}
+            y={184}
+            width={624}
+            height={732}
+            rx={10}
+            fill="none"
+            stroke={COLORS.edgeAmber}
+            strokeWidth={6}
+            opacity={Math.max(leftGroupFocus, unconnTotalPulse * 0.85) * 0.88}
+          />
+          <rect
+            x={1034}
+            y={184}
+            width={624}
+            height={732}
+            rx={10}
+            fill="none"
+            stroke={COLORS.edgeAmber}
+            strokeWidth={6}
+            opacity={Math.max(rightFocus, connTotalPulse * 0.85) * 0.88}
+          />
+
+          {/* Paired stepped brackets wrapping ONLY the 24-slot gap band on "24 more" */}
+          {gapP > 0.05 ? (
+            <g opacity={gapP}>
+              <path
+                d={makeGapPath(TRAY_DATA.left.x, TRAY_DATA.left.y, 0)}
+                fill="none"
+                stroke={COLORS.swatchGapAccent}
+                strokeWidth={5}
+                strokeLinejoin="round"
+                strokeDasharray="10 6"
+              />
+              <path
+                d={makeGapPath(TRAY_DATA.right.x, TRAY_DATA.right.y, -3 * gapP)}
+                fill="none"
+                stroke={COLORS.swatchGapAccent}
+                strokeWidth={5}
+                strokeLinejoin="round"
+              />
+            </g>
+          ) : null}
+        </svg>
+      </CameraStage>
+
+      {/* Top center header raised cleanly above the tray rails and icons */}
+      <PaperTag
+        text="Each mark = 1 species (estimated average)"
+        x={960}
+        y={80}
+        fontSize={36}
+        paddingX={20}
+        paddingY={2}
+        opacity={eachMarkOp}
+        fixedNumberReason="legend explaining what one tray mark represents"
+      />
+      <PaperTag
+        text={`Connected averaged ${TRAY_DATA.speciesGap} more species per patch`}
+        x={960}
+        y={80}
+        fontSize={36}
+        paddingX={20}
+        paddingY={2}
+        opacity={gapLabelOp}
+        fixedNumberReason="study difference computed from 200 minus 176 drawn tray marks"
+      />
+
+      {/* Integrated left tray header pill with 46 px tall rectangle + winged icons */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 500,
+          top: 149,
+          transform: "translate(-50%, -50%)",
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          padding: "4px 16px",
+          backgroundColor: COLORS.paperBg,
+          border:
+            pooledPillP > 0.1
+              ? `4px solid ${COLORS.edgeAmber}`
+              : `2px solid ${COLORS.paperBorder}`,
+          borderRadius: 14,
+          boxShadow:
+            pooledPillP > 0.1
+              ? "0 0 0 3px rgba(232,155,60,0.28), 0 4px 16px rgba(15,22,19,0.32)"
+              : "0 4px 16px rgba(15,22,19,0.30)",
+          color: COLORS.ink,
+          fontFamily: "-apple-system, BlinkMacSystemFont, 'Avenir Next', 'Segoe UI', Helvetica, Arial, sans-serif",
+          fontSize: 36,
+          fontWeight: 600,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+          pointerEvents: "none",
+        }}
+      >
+        <svg width={166} height={46} viewBox="0 0 166 46" style={{ display: "block", flexShrink: 0 }}>
+          {/* Compact rectangle icon (42 px tall) */}
+          <rect
+            x={3}
+            y={2}
+            width={52}
+            height={42}
+            rx={2}
+            fill={COLORS.savannaGold}
+            stroke={iconOutlineP > 0.05 || pooledPillP > 0.05 ? COLORS.edgeAmber : COLORS.ink}
+            strokeWidth={iconOutlineP > 0.05 || pooledPillP > 0.05 ? 4 : 3}
+          />
+          <text
+            x={69}
+            y={35}
+            fill={COLORS.ink}
+            fontSize={36}
+            fontWeight={700}
+            textAnchor="middle"
+            fontFamily="-apple-system, BlinkMacSystemFont, 'Avenir Next', 'Segoe UI', Helvetica, Arial, sans-serif"
+          >
+            +
+          </text>
+          {/* Winged patch icon (42 px tall) */}
+          <path
+            d="M 103 2 H 145 V 17 H 163 V 29 H 145 V 44 H 103 V 29 H 85 V 17 H 103 Z"
+            fill={COLORS.savannaGold}
+            stroke={iconOutlineP > 0.05 || pooledPillP > 0.05 ? COLORS.edgeAmber : COLORS.ink}
+            strokeWidth={iconOutlineP > 0.05 || pooledPillP > 0.05 ? 4 : 3}
+            strokeLinejoin="round"
+          />
+        </svg>
+        <span>Unconnected (rectangle + winged)</span>
+      </div>
+
+      {/* Integrated right tray header pill with 46 px tall connected + neighbor icon */}
+      <div
+        data-safe-check="true"
+        style={{
+          position: "absolute",
+          left: 1370,
+          top: 149,
+          transform: "translate(-50%, -50%)",
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          padding: "4px 20px",
+          backgroundColor: COLORS.paperBg,
+          border: `2px solid ${COLORS.paperBorder}`,
+          borderRadius: 14,
+          boxShadow: "0 4px 16px rgba(15,22,19,0.30)",
+          color: COLORS.ink,
+          fontFamily: "-apple-system, BlinkMacSystemFont, 'Avenir Next', 'Segoe UI', Helvetica, Arial, sans-serif",
+          fontSize: 36,
+          fontWeight: 600,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+          pointerEvents: "none",
+        }}
+      >
+        <svg width={128} height={46} viewBox="0 0 128 46" style={{ display: "block", flexShrink: 0 }}>
+          <path
+            d="M 3 2 H 43 V 17 H 85 V 29 H 43 V 44 H 3 Z"
+            fill={COLORS.savannaGold}
+            stroke={COLORS.ink}
+            strokeWidth={3}
+            strokeLinejoin="round"
+          />
+          <rect
+            x={85}
+            y={2}
+            width={40}
+            height={42}
+            fill={COLORS.centerPale}
+            stroke={COLORS.ink}
+            strokeWidth={3}
+            strokeLinejoin="round"
+          />
+        </svg>
+        <span>Connected</span>
+      </div>
+
+      {/* Bottom desk labels aligned strictly under each wooden tray, avoiding lower-right loupe (x>=1690) */}
+      <PaperTag
+        x={448}
+        y={976}
+        fontSize={36}
+        maxWidth={680}
+        paddingX={18}
+        paddingY={5}
+        opacity={unconnLabelOp}
+      >
+        <span>{"Unconnected:"}</span>{" "}
+        <span data-counter="UNCONN" data-total={String(TRAY_DATA.totalSlots)}>
+          {unconnFilled}
+        </span>{" "}
+        <span>{"species per patch (estimated average)"}</span>
+      </PaperTag>
+      <PaperTag
+        x={1330}
+        y={976}
+        fontSize={36}
+        maxWidth={680}
+        paddingX={18}
+        paddingY={5}
+        opacity={connLabelOp}
+      >
+        <span>{"Connected:"}</span>{" "}
+        <span data-counter="CONN" data-total={String(TRAY_DATA.totalSlots)}>
+          {connFilled}
+        </span>{" "}
+        <span>{"species per patch (estimated average)"}</span>
+      </PaperTag>
+    </>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+// Scene registry for pf-ap-succession-climate-habitat-3 ("Same Area, Similar Edge, One Link").
+// Every spoken cue calls at() directly here so check.mjs validates 100% of narration cues.
+// Cue phrases match audio/words.json verbatim (note aligner spellings: "root", "roots", "18", "200", "176", "24").
+
+import React from "react";
+import { BrandEnd, BrandTitle, SceneFrame, useScene, type SceneMap } from "../../engine/src";
+import {
+  HoldAerialScene,
+  HookAerialScene,
+  QuestionAerialScene,
+  ReshapeChalkScene,
+  ReturnAerialScene,
+  StudyEdgeScene,
+} from "./AerialScenes";
+import { ConnectivityScene, LossFragmentationScene } from "./MechanismScenes";
+import { COLORS } from "./shared";
+import { SpecimenTrayScene } from "./TrayScene";
+
+const s01: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background={COLORS.pineDeep}>
+      <HookAerialScene
+        cues={{
+          someClearings: at("some clearings"),
+          rectangles: at("rectangles"),
+          wings: at("wings"),
+          stripNeighbor: at("strip linked"),
+          neighbor: at("neighboring clearing"),
+          couldLink: at("Could a link"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const title_card: React.FC = () => <BrandTitle />;
+
+const s02: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background={COLORS.pineDeep}>
+      <StudyEdgeScene
+        cues={{
+          restored: at("restored"),
+          densePines: at("dense planted pines"),
+          corridor: at("A corridor"),
+          light: at("Light"),
+          wind: at("wind"),
+          temperature: at("temperature"),
+          savannaEdge: at("savanna edge"),
+          edgeEffects: at("These edge effects"),
+          shapeGrows: at("shape what grows"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s03_reshape: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background={COLORS.pineDeep}>
+      <ReshapeChalkScene
+        cues={{
+          rectangle: at("rectangle"),
+          border: at("border"),
+          wingedPatch: at("winged patch"),
+          aboutAsMuch: at("about as much"),
+          connectedPatch: at("connected patch"),
+          noLink: at("no link"),
+          connection: at("point to the link"),
+          edgeAlone: at("edge alone"),
+          equalEdge: at("about equal"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s04: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background={COLORS.pineDeep}>
+      <QuestionAerialScene
+        cues={{
+          equalArea: at("equal area"),
+          wingsOrCorr: at("wings or corridor"),
+          assigning: at("Assigning layouts"),
+          byChance: at("by chance"),
+          eighteenYears: at("After 18 years"),
+          morePlant: at("more plant"),
+          fewer: at("fewer"),
+          aboutSame: at("about the same"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s05_hold: React.FC = () => (
+  <SceneFrame background={COLORS.pineDeep}>
+    <HoldAerialScene />
+  </SceneFrame>
+);
+
+const s06: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background="#E7C99E">
+      <SpecimenTrayScene
+        cues={{
+          patchesMore: at("Connected patches"),
+          speciesRichness: at("Species richness"),
+          noClearDiff: at("Richness changed"),
+          groupedThem: at("grouped them"),
+          surveysMiss: at("Surveys miss"),
+          after18: at("After 18 years"),
+          oneSeventySix: at("176"),
+          twoHundred: at("200"),
+          twentyFourMore: at("24 more"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s07: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background={COLORS.pineDeep}>
+      <ConnectivityScene
+        cues={{
+          seedsMove: at("Seeds can travel"),
+          takesHold: at("takes hold"),
+          colonization: at("colonization"),
+          happenedMore: at("more likely"),
+          disappeared: at("disappears"),
+          localExtinction: at("local extinction"),
+          lessLikely: at("less likely"),
+          countedSpecies: at("counted species"),
+          connectivity: at("connectivity"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s08: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background={COLORS.pineDeep}>
+      <LossFragmentationScene
+        cues={{
+          shrinks: at("leaves less space"),
+          divides: at("cuts habitat"),
+          harderReach: at("limit movement"),
+          noAreaLost: at("no area is lost"),
+          together: at("happen together"),
+          corridorHelp: at("corridor can help"),
+          rightConditions: at("They still need"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s09: React.FC = () => {
+  const { at } = useScene();
+  return (
+    <SceneFrame background={COLORS.pineDeep}>
+      <ReturnAerialScene
+        cues={{
+          wingsEnded: at("ended in the pines"),
+          corridorStart: at("The corridor"),
+          corridorReached: at("reached another"),
+          spaceAnd: at("Space and"),
+          linksHelp: at("Links can help"),
+        }}
+      />
+    </SceneFrame>
+  );
+};
+
+const s10_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03_reshape,
+  s04,
+  s05_hold,
+  s06,
+  s07,
+  s08,
+  s09,
+  s10_end_card,
+};
