@@ -1,0 +1,990 @@
+// ===== scenes.tsx =====
+import React from 'react';
+import {BrandTitle, BrandEnd, useScene, type SceneMap} from '../../engine/src';
+import {Row, camera, ease, type View} from './Row';
+
+const Label:React.FC<{opacity:number;top?:number;size?:number;children:string}> = ({
+  opacity,top=137,size=56,children
+})=>opacity<=0?null:<div style={{
+  position:'absolute',top,left:110,width:1700,textAlign:'center',whiteSpace:'nowrap',
+  fontWeight:650,fontSize:size,lineHeight:1.15,letterSpacing:'-0.015em',color:'#241e2b',opacity
+}}>{children}</div>;
+
+const Choices=({early,together=early,question=early}:{early:number;together?:number;question?:number})=><>
+  <Label top={62} size={61} opacity={question}>Which move marks graduation here?</Label>
+  <Label top={161} opacity={early}>Tassels left before the announcement</Label>
+  <Label top={245} opacity={together}>Tassels left after the announcement</Label>
+</>;
+const Declaration=({opacity}:{opacity:number})=>
+  <Label top={71} size={65} opacity={opacity}>You are now graduates</Label>;
+const Norm=({opacity}:{opacity:number})=>
+  <Label opacity={opacity}>Norm: a shared expectation for how to act</Label>;
+
+const row:View=[945,556,2.12];
+const expect:View=[961,531,2.01];
+// Keep the second seat's fringe outside the frame during the hold.
+const guess:View=[961,520,1.98];
+const crossing:View=[961,535,2.95];
+const changed:View=[961,538,2.1];
+const straight:View=[885,545,2.24];
+const after=()=>({turn:1});
+// The whole row, all eight, while the tassels turn.
+const whole:View=[960,548,1.0];
+
+const s01:React.FC=()=>{
+  const {at,frame:f,durationInFrames:n}=useScene();
+  const start=at("a bundle of threads"), hang=at("hangs"), other=at("each student's cap");
+  const words=at("Words gestures"), question=at("What does turning");
+  const swing=ease(f,hang,other+42);
+  return <Row view={camera(f,[0,960,540,1],[start,862,556,2.55],
+    [hang,876,556,2.78],[other,878,545,2.23],[words,955,539,2.04],
+    [at("shared meaning"),903,545,2.24],[question,853,533,2.45],[n-1,884,520,2.6])}
+    pose={i=>i===3?{sway:17*Math.sin(2*Math.PI*swing)*(1-swing)}:{}}>
+    <Label top={110} size={67} opacity={ease(f,words,words+10)-ease(f,question,question+10)}>Symbols</Label>
+    <Label top={203} size={50} opacity={ease(f,words,words+10)-ease(f,question,question+10)}>Words, gestures, or objects with shared meanings</Label>
+  </Row>;
+};
+const title_card: React.FC = () => <BrandTitle />;
+
+const s02:React.FC=()=>{
+  const {at,frame:f,durationInFrames:n}=useScene();
+  const up=at("brushes"), hit=at("aside"), guide=at("fall back");
+  const right=at("the right",{end:true}), ask=at("Is that a symbol");
+  // One student, in the painting where each right hand holds its tassel, lifts the cord aside and lets it fall back.
+  const hold=ease(f,up-12,up)-ease(f,guide,guide+12);
+  return <Row view={camera(f,[0,916,601,2.14],[up,893,574,2.58],
+    [hit,886,562,2.89],[guide,907,563,2.65],[ask,896,619,2.18],
+    [at("what the people"),835,513,2.56],[n-1,...row])}
+    one={hold} pose={i=>i===3?{grab:hold,sway:5*Math.sin((f-guide)*.25)*Math.exp(-(f-guide)*.09)*(f>guide?1:0)}:{}}/>;
+};
+
+const s03:React.FC=()=>{
+  const {at,frame:f,durationInFrames:n}=useScene();
+  const norm=at("norm");
+  return <Row view={camera(f,[0,...row],[at("sitting in a row"),967,575,2],
+    [at("on their right"),992,565,1.66],[at("At this school"),961,606,1.36],
+    [at("start with"),960,540,1],[at("An expectation"),993,569,1.62],
+    [norm,961,546,1.97],[at("The principal is speaking"),961,534,2.06],
+    [at("At a ceremony"),961,465,1.94],[at("cue"),961,555,1.52],
+    [at("time to do something"),961,548,1.76],[n-1,...expect])}>
+    <Norm opacity={ease(f,norm,norm+10)-ease(f,n-11,n-1)}/>
+  </Row>;
+};
+
+const s04:React.FC=()=>{
+  const {at,frame:f,durationInFrames:n}=useScene();
+  const question=at("Which move marks graduation here");
+  const first=at("left before"),second=at("left just after");
+  return <Row view={camera(f,[0,...expect],[first,961,481,1.98],
+    [second,961,495,1.84],[at("Take a guess"),961,534,1.62],[n-1,...guess])}>
+    <Choices question={ease(f,question,question+10)} early={ease(f,first,first+10)} together={ease(f,second,second+10)}/>
+  </Row>;
+};
+
+const s05_hold:React.FC=()=> <Row view={guess}><Choices early={1}/></Row>;
+
+const s06:React.FC=()=>{
+  const {at,frame:f,durationInFrames:n}=useScene();
+  const listen=at("Listen"), say=at("You are now graduates");
+  const reach=at("reach up"), go=at("move their tassels");
+  const arrive=at("to the left",{end:true});
+  // B: right hands hold the tassels (clean painting, code tassels). Hard cut to C2 mid-swing. Code tassels end at the left fingers.
+  const toB=ease(f,reach-2,reach), toD=ease(f,arrive-6,arrive+6);
+  const cut=go+8, inC=f>=cut?1:0;
+  const view=camera(f,[0,...guess],[say-6,...whole],[arrive+6,...whole],[n-1,...crossing]);
+  return <Row view={view} hr={toB*(1-inC)} hl={inC*(1-toD)}
+    tassels={1}
+    pose={(i,delay)=>({turn:toD,
+      grab:toB*(1-toD), sweep:f<go+Math.min(delay,2)?undefined:ease(f,go+Math.min(delay,2),go+Math.min(delay,2)+15),
+      rel:toD})}>
+    <Choices early={1-ease(f,listen,listen+10)}/>
+    <Declaration opacity={ease(f,say-8,say)}/>
+  </Row>;
+};
+
+const s07:React.FC=()=>{
+  const {at,frame:f,durationInFrames:n}=useScene();
+  const before=at("Before it"), now=at("Now they are graduates"), group=at("the group shares");
+  // Start in painting C (hands at the left corners). On "Before it" the hands go down and the row is
+  // seated with the tassels on the RIGHT (candidates); on "Now they are graduates" the tassels turn to the left.
+  const out=ease(f,before,before+10), sw=ease(f,now,now+8);
+  return <Row view={camera(f,[0,...crossing],[before,952,549,2.91],
+    [at("the students were candidates"),946,539,2.95],
+    [now,947,514,3.03],[at("The turn is a symbol"),944,535,3.1],
+    [at("and it means"),950,541,3],[group,959,539,2.9],[n-1,...changed])}
+    tassels={1}
+    pose={()=>{
+      const age=Math.max(0,f-now);
+      return {turn:1-out+sw,settle:sw>0?6*Math.sin(age*.21)*Math.exp(-age*.085):0};
+    }}>
+    <Label top={88} opacity={ease(f,group-8,group)-ease(f,n-12,n-2)}>The group gives the meaning</Label>
+  </Row>;
+};
+
+const s08:React.FC=()=>{
+  const {at,frame:f,durationInFrames:n}=useScene();
+  const up=at("reaches"), ask=at("Is that marking"), compare=at("or just tidying");
+  const answer=at("Just tidying it"), done=at("like the student"), askEnd=at("again,",{end:true})||0;
+  const strokeEnd=at("Just tidying it")+14;
+  const leave=at("earlier",{end:true});
+  const stroke=ease(f,answer+7,strokeEnd);
+  const gather=1-ease(f,answer,answer+7);
+  return <Row view={camera(f,[0,...changed],[up,853,560,2.58],
+    [ask,835,565,2.9],[compare,827,546,3.01],[answer,836,556,3.15],
+    [done,824,565,2.95],[leave,835,570,2.8],[n-1,...straight])}
+    solo leftReach raised={ease(f,up,up+4)-ease(f,askEnd,askEnd+4)}
+    pose={i=>i===3?{turn:1,kink:1-stroke,brush:gather,sway:-7*Math.sin(Math.PI*stroke),grab:ease(f,up,up+4)-ease(f,askEnd,askEnd+4),flip:true}:after()}/>;
+};
+
+const s09:React.FC=()=>{
+  const {at,frame:f,durationInFrames:n}=useScene();
+  const group=at("The group does");
+  return <Row view={camera(f,[0,...straight],[at("the custom"),959,536,2.08],
+    [at("The thread"),835,547,2.49],[group,909,544,2.12],
+    [at("A tassel turn"),911,573,1.89],[at("the people there"),960,548,1.035],
+    [n-1,960,540,1])} pose={after}>
+    <Label opacity={ease(f,group,group+10)-ease(f,n-12,n-2)}>Meaning comes from the group</Label>
+  </Row>;
+};
+const s10_end_card:React.FC=()=> <BrandEnd />;
+export const scenes:SceneMap={s01,title_card,s02,s03,s04,s05_hold,s06,s07,s08,s09,s10_end_card};
+
+// ===== Row.tsx =====
+import React from "react";
+import {useScene, SceneFrame} from "../../engine/src";
+import {SvgImg} from "./svgimg";
+
+export const mix = (a:number,b:number,t:number) => a + (b-a)*t;
+export function ease(f:number,a:number,b:number) {
+  const t=Math.min(1,Math.max(0,(f-a)/(b-a)));
+  return t*t*(3-2*t);
+}
+ 
+type Seat = [number,number,number,number];
+// Painted button, half-width of the cap, delay in frames.
+const seats:Seat[]=[
+  [140,511,82,3], [374,509,83,1], [601,508,83,4], [838,491,96,0],
+  [1087,498,95,1], [1324,507,84,2], [1552,511,83,3], [1786,508,83,2]
+];
+
+export type Motion = {
+  turn?:number; brush?:number; sway?:number; settle?:number; kink?:number; hide?:number; grab?:number; sweep?:number; rel?:number; flip?:boolean;
+};
+const rad = Math.PI/180;
+// Two coincident cubic controls form the bend over the rim. As the hand
+// lifts, open the bend. Normalize the arclength, including the slack.
+function silk(r:number, t:number, tilt:number) {
+  const theta=Math.PI*t, c=Math.cos(theta), s=Math.sin(theta);
+  const scale=r/96;
+  const endX=98*c+51*Math.sin(tilt*rad), endY=51*Math.cos(tilt*rad)-185*s;
+  // As the cord lifts off the rim, straighten the bend so the cord
+  // doesn't double back beyond the fringe.
+  const lift=Math.min(1,s*2.5);
+  const bendX=mix(107*c,endX*.55,lift), bendY=mix(-6,endY*.55,lift);
+  let length=0, px=0, py=0;
+  for(let i=1;i<=40;i++){
+    const u=i/40, w=3*u*(1-u);
+    const x=w*bendX+u**3*endX,y=w*bendY+u**3*endY;
+    length+=Math.hypot(x-px,y-py);
+    px=x;py=y;
+  }
+  const k=138*scale/length;
+  const x=endX*k,y=endY*k, b=String(bendX*k)+' '+String(bendY*k);
+  return {x,y,d:'M0 0 C'+b+' '+b+' '+x+' '+y};
+}
+
+function Fringe({angle,kink}:{angle:number;kink:number}) {
+  return <g transform={`rotate(${angle})`}>
+    <path d={`M-5 4 Q-9 28 ${-12-13*kink} ${69-8*kink} q12 5 ${24+11*kink} 0 Q9 28 5 4Z`} fill="url(#thread)"/>
+    {Array.from({length:15},(_,i)=>{
+      const u=i-7;
+      const end=u*1.9+kink*(u*1.55-8);
+      const drop=69+4*Math.sin(i*11)-kink*(8+7*Math.cos(i*4));
+      return <path key={i} d={`M${u*.64} 6 C${u*.94} 22 ${u*1.27+8*kink} 40 ${end} ${drop}`}
+        stroke={['#854411','#ffe087','#e8a12a','#fff0a2','#b66916'][i%5]}
+        strokeWidth={1.48} strokeLinecap="round" fill="none"/>;
+    })}
+    <ellipse rx="5.6" ry="7" fill="url(#thread)" stroke="#713510" strokeWidth="1.3"/>
+    <rect x="-6.4" y="3" width="12.8" height="7" rx="2" fill="url(#thread)" stroke="#763813"/>
+    <path d="M-5 5H5 M-5 8H5" stroke="#ffe78c" strokeWidth="1.1"/>
+  </g>;
+}
+
+function Tassel({seat,m}:{seat:Seat;m:Motion}){
+  const [cx,cy,r]=seat;
+  const k=r/96, q=m.turn??0;
+  const brush=m.brush??0, sway=m.sway??0, settle=m.settle??0;
+  const cord0=silk(r,q,brush*(brush<0?46:17)+sway+settle);
+  const g=m.grab??0;
+  const fl=m.flip?-1:1;
+  const ex=mix(cord0.x,81*k*fl,g), ey=mix(cord0.y,2*k,g);
+  const sw=m.sweep;
+  const rel=m.rel??0;
+  const s0x=81*k, s0y=2*k, s1x=-.84*r, s1y=-3*k;
+  let sx=0, sy=0;
+  if(sw!==undefined){ sx=mix(s0x,s1x,sw); sy=mix(s0y,s1y,sw)-28*k*Math.sin(Math.PI*sw);
+    sx=mix(sx,cord0.x,rel); sy=mix(sy,cord0.y,rel); }
+  const cord=sw!==undefined?{x:sx,y:sy,d:`M0 0 Q ${sx*.5} ${sy*.5-24*k*(1-rel)} ${sx} ${sy}`}:g>0?{x:ex,y:ey,d:`M0 0 Q ${ex*.5} ${mix(cord0.y*.5,-16*k,g)} ${ex} ${ey}`}:cord0;
+  const swing=-brush*(brush<0?15:11)-sway*1.4-settle*1.5-12*Math.sin(Math.PI*q)+(m.sweep!==undefined?-30*Math.sin(Math.PI*m.sweep)*(1-rel):0);
+  return <g transform={`translate(${cx} ${cy})`} opacity={1-(m.hide??0)}>
+        <g fill="none" strokeLinecap="round">
+          <path d={cord.d} stroke="#633610" strokeWidth={6.6*k}/>
+          <path d={cord.d} stroke="#e9a32a" strokeWidth={4.8*k}/>
+          <path d={cord.d} stroke="#ffe89a" strokeWidth={1.55*k} transform="translate(0 -1)"/>
+        </g>
+        <ellipse rx={7*k} ry={4.6*k} fill="#282737" stroke="#181625" strokeWidth="1.3"/>
+        <path d="M-5 -1 Q-2 -5 3 -3" stroke="#84624d" fill="none" strokeWidth="1.4"/>
+        <g transform={`translate(${cord.x} ${cord.y}) scale(${k*(1+.08*g)})`}>
+          <Fringe angle={swing} kink={m.kink??0}/>
+        </g>
+  </g>;
+}
+
+export type View=[number,number,number];
+export type Key=[number,...View];
+export function camera(f:number,...keys:Key[]):View{
+  let [,x,y,z]=keys[0];
+  for(let i=1;i<keys.length;i++){
+    const [end,a,b,c]=keys[i], t=ease(f,keys[i-1][0],end);
+    x=mix(x,a,t);y=mix(y,b,t);z=mix(z,c,t);
+    if(f<end) break;
+  }
+  return [x,y,z];
+}
+
+type RowProps={
+  view:View;
+  raised?:number;
+  solo?:boolean;
+  leftReach?:boolean;
+  hr?:number;
+  hl?:number;
+  tassels?:number;
+  alt?:number;
+  armsTop?:boolean;
+  clipHand?:[number,number,number,number];
+  one?:number;
+  altPose?:(index:number,delay:number)=>Motion;
+  pose?:(index:number,delay:number)=>Motion;
+  children?:React.ReactNode;
+};
+export const Row:React.FC<RowProps>=({view,raised=0,solo=false,leftReach=false,hr=0,hl=0,tassels=1,alt=0,one=0,armsTop=false,clipHand,altPose,pose,children})=>{
+  const {mediaSrc}=useScene();
+  const [x,y,z]=view;
+  return <SceneFrame>
+    <svg width="1920" height="1080" viewBox={`${x-960/z} ${y-540/z} ${1920/z} ${1080/z}`}>
+      <defs>
+        <linearGradient id="thread">
+          <stop stopColor="#8e4911"/><stop offset=".27" stopColor="#ffd86a"/>
+          <stop offset=".45" stopColor="#fff0a3"/><stop offset=".7" stopColor="#e39b1e"/>
+          <stop offset="1" stopColor="#76370b"/>
+        </linearGradient>
+        {/* For individual adjustments dissolve between the same two full
+            paintings only across seat four. The seams lie between students. */}
+        <linearGradient id="seatFade" gradientUnits="userSpaceOnUse" x1={leftReach?892:730} x2="988">
+          <stop stopColor="white" stopOpacity="0"/>
+          <stop offset={leftReach ? .24 : .035} stopColor="white"/>
+          <stop offset=".975" stopColor="white"/>
+          <stop offset="1" stopColor="white" stopOpacity="0"/>
+        </linearGradient>
+        <linearGradient id="aboveChair" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="723" y2="737">
+          <stop stopColor="white"/>
+          <stop offset="1" stopColor="white" stopOpacity="0"/>
+        </linearGradient>
+        {clipHand && <clipPath id="handclip"><rect x={clipHand[0]} y={clipHand[1]} width={clipHand[2]} height={clipHand[3]}/></clipPath>}
+        <mask id="gownFade">
+          <rect width="1920" height="1080" fill="url(#aboveChair)"/>
+        </mask>
+        <mask id="oneSeat">
+          {leftReach ? (
+            <g mask="url(#gownFade)">
+              {/* Below the curls, carry the reflected painting to the
+                  middle of the yoke so the two shoulder lines never meet.
+                  Taper the outer edge away from the neighboring gown. */}
+              <path d="M892 400 H988 V646 L970 701 V737 H892Z" fill="url(#seatFade)"/>
+              <path d="M903 578 L852 606 V737 H930 V578Z" fill="white"/>
+            </g>
+          ) : <rect width="1920" height="1080" fill="url(#seatFade)"/>}
+        </mask>
+      </defs>
+      <SvgImg href={mediaSrc('auditorium.jpg')!} width="1920" height="1080"/>
+      {/* Reflect the raised painting about the fourth cap for the later
+          left-side adjustment. Keep the original curls and cap button. */}
+      {raised>0 && <SvgImg href={mediaSrc('auditorium-arms.jpg')!} width="1920" height="1080"
+        transform={leftReach?'translate(1676 0) scale(-1 1)':undefined}
+        opacity={raised} mask={solo?'url(#oneSeat)':undefined}/>}
+      {one>0 && <SvgImg href={mediaSrc('auditorium-one-clean.jpg')!} width="1920" height="1080" opacity={one}/>}
+      {hr>0 && <SvgImg href={mediaSrc('auditorium-hand-right-clean.jpg')!} width="1920" height="1080"
+        opacity={hr} mask={solo?'url(#oneSeat)':undefined}/>}
+      {hl>0 && <SvgImg href={mediaSrc('auditorium-hand-left2-clean.jpg')!} width="1920" height="1080" opacity={hl}/>}
+      <g opacity={tassels}>{seats.map((seat,i)=><Tassel key={i} seat={seat} m={pose?.(i,seat[3])??{}}/>)}</g>
+      {armsTop && raised>0 && clipHand && <g clipPath="url(#handclip)"><SvgImg href={mediaSrc('auditorium-arms.jpg')!} width="1920" height="1080"
+        transform={leftReach?'translate(1676 0) scale(-1 1)':undefined} opacity={raised} mask={solo?'url(#oneSeat)':undefined}/></g>}
+      {alt>0 && <g opacity={alt}>{seats.map((seat,i)=><Tassel key={i} seat={seat} m={altPose?.(i,seat[3])??{}}/>)}</g>}
+    </svg>
+    {children}
+  </SceneFrame>;
+};
+
+// ===== Row_before_c2.tsx =====
+import React from "react";
+import {useScene, SceneFrame} from "../../engine/src";
+import {SvgImg} from "./svgimg";
+
+export const mix = (a:number,b:number,t:number) => a + (b-a)*t;
+export function ease(f:number,a:number,b:number) {
+  const t=Math.min(1,Math.max(0,(f-a)/(b-a)));
+  return t*t*(3-2*t);
+}
+ 
+type Seat = [number,number,number,number];
+// Painted button, half-width of the cap, delay in frames.
+const seats:Seat[]=[
+  [140,511,82,3], [374,509,83,1], [601,508,83,4], [838,491,96,0],
+  [1087,498,95,1], [1324,507,84,2], [1552,511,83,3], [1786,508,83,2]
+];
+
+export type Motion = {
+  turn?:number; brush?:number; sway?:number; settle?:number; kink?:number; hide?:number;
+};
+const rad = Math.PI/180;
+// Two coincident cubic controls form the bend over the rim. As the hand
+// lifts, open the bend. Normalize the arclength, including the slack.
+function silk(r:number, t:number, tilt:number) {
+  const theta=Math.PI*t, c=Math.cos(theta), s=Math.sin(theta);
+  const scale=r/96;
+  const endX=98*c+51*Math.sin(tilt*rad), endY=51*Math.cos(tilt*rad)-185*s;
+  // As the cord lifts off the rim, straighten the bend so the cord
+  // doesn't double back beyond the fringe.
+  const lift=Math.min(1,s*2.5);
+  const bendX=mix(107*c,endX*.55,lift), bendY=mix(-6,endY*.55,lift);
+  let length=0, px=0, py=0;
+  for(let i=1;i<=40;i++){
+    const u=i/40, w=3*u*(1-u);
+    const x=w*bendX+u**3*endX,y=w*bendY+u**3*endY;
+    length+=Math.hypot(x-px,y-py);
+    px=x;py=y;
+  }
+  const k=138*scale/length;
+  const x=endX*k,y=endY*k, b=String(bendX*k)+' '+String(bendY*k);
+  return {x,y,d:'M0 0 C'+b+' '+b+' '+x+' '+y};
+}
+
+function Fringe({angle,kink}:{angle:number;kink:number}) {
+  return <g transform={`rotate(${angle})`}>
+    <path d={`M-5 4 Q-9 28 ${-12-13*kink} ${69-8*kink} q12 5 ${24+11*kink} 0 Q9 28 5 4Z`} fill="url(#thread)"/>
+    {Array.from({length:15},(_,i)=>{
+      const u=i-7;
+      const end=u*1.9+kink*(u*1.55-8);
+      const drop=69+4*Math.sin(i*11)-kink*(8+7*Math.cos(i*4));
+      return <path key={i} d={`M${u*.64} 6 C${u*.94} 22 ${u*1.27+8*kink} 40 ${end} ${drop}`}
+        stroke={['#854411','#ffe087','#e8a12a','#fff0a2','#b66916'][i%5]}
+        strokeWidth={1.48} strokeLinecap="round" fill="none"/>;
+    })}
+    <ellipse rx="5.6" ry="7" fill="url(#thread)" stroke="#713510" strokeWidth="1.3"/>
+    <rect x="-6.4" y="3" width="12.8" height="7" rx="2" fill="url(#thread)" stroke="#763813"/>
+    <path d="M-5 5H5 M-5 8H5" stroke="#ffe78c" strokeWidth="1.1"/>
+  </g>;
+}
+
+function Tassel({seat,m}:{seat:Seat;m:Motion}){
+  const [cx,cy,r]=seat;
+  const k=r/96, q=m.turn??0;
+  const brush=m.brush??0, sway=m.sway??0, settle=m.settle??0;
+  const cord=silk(r,q,brush*(brush<0?46:17)+sway+settle);
+  const swing=-brush*(brush<0?15:11)-sway*1.4-settle*1.5-12*Math.sin(Math.PI*q);
+  return <g transform={`translate(${cx} ${cy})`} opacity={1-(m.hide??0)}>
+        <g fill="none" strokeLinecap="round">
+          <path d={cord.d} stroke="#633610" strokeWidth={6.6*k}/>
+          <path d={cord.d} stroke="#e9a32a" strokeWidth={4.8*k}/>
+          <path d={cord.d} stroke="#ffe89a" strokeWidth={1.55*k} transform="translate(0 -1)"/>
+        </g>
+        <ellipse rx={7*k} ry={4.6*k} fill="#282737" stroke="#181625" strokeWidth="1.3"/>
+        <path d="M-5 -1 Q-2 -5 3 -3" stroke="#84624d" fill="none" strokeWidth="1.4"/>
+        <g transform={`translate(${cord.x} ${cord.y}) scale(${k})`}>
+          <Fringe angle={swing} kink={m.kink??0}/>
+        </g>
+  </g>;
+}
+
+export type View=[number,number,number];
+export type Key=[number,...View];
+export function camera(f:number,...keys:Key[]):View{
+  let [,x,y,z]=keys[0];
+  for(let i=1;i<keys.length;i++){
+    const [end,a,b,c]=keys[i], t=ease(f,keys[i-1][0],end);
+    x=mix(x,a,t);y=mix(y,b,t);z=mix(z,c,t);
+    if(f<end) break;
+  }
+  return [x,y,z];
+}
+
+type RowProps={
+  view:View;
+  raised?:number;
+  solo?:boolean;
+  leftReach?:boolean;
+  hr?:number;
+  hl?:number;
+  tassels?:number;
+  alt?:number;
+  one?:number;
+  altPose?:(index:number,delay:number)=>Motion;
+  pose?:(index:number,delay:number)=>Motion;
+  children?:React.ReactNode;
+};
+export const Row:React.FC<RowProps>=({view,raised=0,solo=false,leftReach=false,hr=0,hl=0,tassels=1,alt=0,one=0,altPose,pose,children})=>{
+  const {mediaSrc}=useScene();
+  const [x,y,z]=view;
+  return <SceneFrame>
+    <svg width="1920" height="1080" viewBox={`${x-960/z} ${y-540/z} ${1920/z} ${1080/z}`}>
+      <defs>
+        <linearGradient id="thread">
+          <stop stopColor="#8e4911"/><stop offset=".27" stopColor="#ffd86a"/>
+          <stop offset=".45" stopColor="#fff0a3"/><stop offset=".7" stopColor="#e39b1e"/>
+          <stop offset="1" stopColor="#76370b"/>
+        </linearGradient>
+        {/* For individual adjustments dissolve between the same two full
+            paintings only across seat four. The seams lie between students. */}
+        <linearGradient id="seatFade" gradientUnits="userSpaceOnUse" x1={leftReach?892:730} x2="988">
+          <stop stopColor="white" stopOpacity="0"/>
+          <stop offset={leftReach ? .24 : .035} stopColor="white"/>
+          <stop offset=".975" stopColor="white"/>
+          <stop offset="1" stopColor="white" stopOpacity="0"/>
+        </linearGradient>
+        <linearGradient id="aboveChair" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="723" y2="737">
+          <stop stopColor="white"/>
+          <stop offset="1" stopColor="white" stopOpacity="0"/>
+        </linearGradient>
+        <mask id="gownFade">
+          <rect width="1920" height="1080" fill="url(#aboveChair)"/>
+        </mask>
+        <mask id="oneSeat">
+          {leftReach ? (
+            <g mask="url(#gownFade)">
+              {/* Below the curls, carry the reflected painting to the
+                  middle of the yoke so the two shoulder lines never meet.
+                  Taper the outer edge away from the neighboring gown. */}
+              <path d="M892 400 H988 V646 L970 701 V737 H892Z" fill="url(#seatFade)"/>
+              <path d="M903 578 L852 606 V737 H930 V578Z" fill="white"/>
+            </g>
+          ) : <rect width="1920" height="1080" fill="url(#seatFade)"/>}
+        </mask>
+      </defs>
+      <SvgImg href={mediaSrc('auditorium.jpg')!} width="1920" height="1080"/>
+      {/* Reflect the raised painting about the fourth cap for the later
+          left-side adjustment. Keep the original curls and cap button. */}
+      {raised>0 && <SvgImg href={mediaSrc('auditorium-arms.jpg')!} width="1920" height="1080"
+        transform={leftReach?'translate(1676 0) scale(-1 1)':undefined}
+        opacity={raised} mask={solo?'url(#oneSeat)':undefined}/>}
+      {one>0 && <SvgImg href={mediaSrc('auditorium-one.jpg')!} width="1920" height="1080" opacity={one}/>}
+      {hr>0 && <SvgImg href={mediaSrc('auditorium-hand-right.jpg')!} width="1920" height="1080"
+        opacity={hr} mask={solo?'url(#oneSeat)':undefined}/>}
+      {hl>0 && <SvgImg href={mediaSrc('auditorium-hand-left.jpg')!} width="1920" height="1080" opacity={hl}/>}
+      <g opacity={tassels}>{seats.map((seat,i)=><Tassel key={i} seat={seat} m={pose?.(i,seat[3])??{}}/>)}</g>
+      {alt>0 && <g opacity={alt}>{seats.map((seat,i)=><Tassel key={i} seat={seat} m={altPose?.(i,seat[3])??{}}/>)}</g>}
+    </svg>
+    {children}
+  </SceneFrame>;
+};
+
+// ===== Row_before_clean.tsx =====
+import React from "react";
+import {useScene, SceneFrame} from "../../engine/src";
+import {SvgImg} from "./svgimg";
+
+export const mix = (a:number,b:number,t:number) => a + (b-a)*t;
+export function ease(f:number,a:number,b:number) {
+  const t=Math.min(1,Math.max(0,(f-a)/(b-a)));
+  return t*t*(3-2*t);
+}
+ 
+type Seat = [number,number,number,number];
+// Painted button, half-width of the cap, delay in frames.
+const seats:Seat[]=[
+  [140,511,82,3], [374,509,83,1], [601,508,83,4], [838,491,96,0],
+  [1087,498,95,1], [1324,507,84,2], [1552,511,83,3], [1786,508,83,2]
+];
+
+export type Motion = {
+  turn?:number; brush?:number; sway?:number; settle?:number; kink?:number; hide?:number; grab?:number; sweep?:number;
+};
+const rad = Math.PI/180;
+// Two coincident cubic controls form the bend over the rim. As the hand
+// lifts, open the bend. Normalize the arclength, including the slack.
+function silk(r:number, t:number, tilt:number) {
+  const theta=Math.PI*t, c=Math.cos(theta), s=Math.sin(theta);
+  const scale=r/96;
+  const endX=98*c+51*Math.sin(tilt*rad), endY=51*Math.cos(tilt*rad)-185*s;
+  // As the cord lifts off the rim, straighten the bend so the cord
+  // doesn't double back beyond the fringe.
+  const lift=Math.min(1,s*2.5);
+  const bendX=mix(107*c,endX*.55,lift), bendY=mix(-6,endY*.55,lift);
+  let length=0, px=0, py=0;
+  for(let i=1;i<=40;i++){
+    const u=i/40, w=3*u*(1-u);
+    const x=w*bendX+u**3*endX,y=w*bendY+u**3*endY;
+    length+=Math.hypot(x-px,y-py);
+    px=x;py=y;
+  }
+  const k=138*scale/length;
+  const x=endX*k,y=endY*k, b=String(bendX*k)+' '+String(bendY*k);
+  return {x,y,d:'M0 0 C'+b+' '+b+' '+x+' '+y};
+}
+
+function Fringe({angle,kink}:{angle:number;kink:number}) {
+  return <g transform={`rotate(${angle})`}>
+    <path d={`M-5 4 Q-9 28 ${-12-13*kink} ${69-8*kink} q12 5 ${24+11*kink} 0 Q9 28 5 4Z`} fill="url(#thread)"/>
+    {Array.from({length:15},(_,i)=>{
+      const u=i-7;
+      const end=u*1.9+kink*(u*1.55-8);
+      const drop=69+4*Math.sin(i*11)-kink*(8+7*Math.cos(i*4));
+      return <path key={i} d={`M${u*.64} 6 C${u*.94} 22 ${u*1.27+8*kink} 40 ${end} ${drop}`}
+        stroke={['#854411','#ffe087','#e8a12a','#fff0a2','#b66916'][i%5]}
+        strokeWidth={1.48} strokeLinecap="round" fill="none"/>;
+    })}
+    <ellipse rx="5.6" ry="7" fill="url(#thread)" stroke="#713510" strokeWidth="1.3"/>
+    <rect x="-6.4" y="3" width="12.8" height="7" rx="2" fill="url(#thread)" stroke="#763813"/>
+    <path d="M-5 5H5 M-5 8H5" stroke="#ffe78c" strokeWidth="1.1"/>
+  </g>;
+}
+
+function Tassel({seat,m}:{seat:Seat;m:Motion}){
+  const [cx,cy,r]=seat;
+  const k=r/96, q=m.turn??0;
+  const brush=m.brush??0, sway=m.sway??0, settle=m.settle??0;
+  const cord0=silk(r,q,brush*(brush<0?46:17)+sway+settle);
+  const g=m.grab??0;
+  const ex=mix(cord0.x,81*k,g), ey=mix(cord0.y,2*k,g);
+  const sw=m.sweep;
+  const sx=sw===undefined?0:mix(.96*r,-.84*r,sw), sy=sw===undefined?0:mix(5*k,-3*k,sw)-58*k*Math.sin(Math.PI*sw);
+  const cord=sw!==undefined?{x:sx,y:sy,d:`M0 0 Q ${sx*.5} ${sy*.5-34*k} ${sx} ${sy}`}:g>0?{x:ex,y:ey,d:`M0 0 Q ${ex*.5} ${mix(cord0.y*.5,-16*k,g)} ${ex} ${ey}`}:cord0;
+  const swing=-brush*(brush<0?15:11)-sway*1.4-settle*1.5-12*Math.sin(Math.PI*q)+(m.sweep!==undefined?-26*Math.sin(Math.PI*m.sweep)+10*(m.sweep-.5):0);
+  return <g transform={`translate(${cx} ${cy})`} opacity={1-(m.hide??0)}>
+        <g fill="none" strokeLinecap="round">
+          <path d={cord.d} stroke="#633610" strokeWidth={6.6*k}/>
+          <path d={cord.d} stroke="#e9a32a" strokeWidth={4.8*k}/>
+          <path d={cord.d} stroke="#ffe89a" strokeWidth={1.55*k} transform="translate(0 -1)"/>
+        </g>
+        <ellipse rx={7*k} ry={4.6*k} fill="#282737" stroke="#181625" strokeWidth="1.3"/>
+        <path d="M-5 -1 Q-2 -5 3 -3" stroke="#84624d" fill="none" strokeWidth="1.4"/>
+        <g transform={`translate(${cord.x} ${cord.y}) scale(${k*(1+.08*g)})`}>
+          <Fringe angle={swing} kink={m.kink??0}/>
+        </g>
+  </g>;
+}
+
+export type View=[number,number,number];
+export type Key=[number,...View];
+export function camera(f:number,...keys:Key[]):View{
+  let [,x,y,z]=keys[0];
+  for(let i=1;i<keys.length;i++){
+    const [end,a,b,c]=keys[i], t=ease(f,keys[i-1][0],end);
+    x=mix(x,a,t);y=mix(y,b,t);z=mix(z,c,t);
+    if(f<end) break;
+  }
+  return [x,y,z];
+}
+
+type RowProps={
+  view:View;
+  raised?:number;
+  solo?:boolean;
+  leftReach?:boolean;
+  hr?:number;
+  hl?:number;
+  tassels?:number;
+  alt?:number;
+  armsTop?:boolean;
+  clipHand?:[number,number,number,number];
+  one?:number;
+  altPose?:(index:number,delay:number)=>Motion;
+  pose?:(index:number,delay:number)=>Motion;
+  children?:React.ReactNode;
+};
+export const Row:React.FC<RowProps>=({view,raised=0,solo=false,leftReach=false,hr=0,hl=0,tassels=1,alt=0,one=0,armsTop=false,clipHand,altPose,pose,children})=>{
+  const {mediaSrc}=useScene();
+  const [x,y,z]=view;
+  return <SceneFrame>
+    <svg width="1920" height="1080" viewBox={`${x-960/z} ${y-540/z} ${1920/z} ${1080/z}`}>
+      <defs>
+        <linearGradient id="thread">
+          <stop stopColor="#8e4911"/><stop offset=".27" stopColor="#ffd86a"/>
+          <stop offset=".45" stopColor="#fff0a3"/><stop offset=".7" stopColor="#e39b1e"/>
+          <stop offset="1" stopColor="#76370b"/>
+        </linearGradient>
+        {/* For individual adjustments dissolve between the same two full
+            paintings only across seat four. The seams lie between students. */}
+        <linearGradient id="seatFade" gradientUnits="userSpaceOnUse" x1={leftReach?892:730} x2="988">
+          <stop stopColor="white" stopOpacity="0"/>
+          <stop offset={leftReach ? .24 : .035} stopColor="white"/>
+          <stop offset=".975" stopColor="white"/>
+          <stop offset="1" stopColor="white" stopOpacity="0"/>
+        </linearGradient>
+        <linearGradient id="aboveChair" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="723" y2="737">
+          <stop stopColor="white"/>
+          <stop offset="1" stopColor="white" stopOpacity="0"/>
+        </linearGradient>
+        {clipHand && <clipPath id="handclip"><rect x={clipHand[0]} y={clipHand[1]} width={clipHand[2]} height={clipHand[3]}/></clipPath>}
+        <mask id="gownFade">
+          <rect width="1920" height="1080" fill="url(#aboveChair)"/>
+        </mask>
+        <mask id="oneSeat">
+          {leftReach ? (
+            <g mask="url(#gownFade)">
+              {/* Below the curls, carry the reflected painting to the
+                  middle of the yoke so the two shoulder lines never meet.
+                  Taper the outer edge away from the neighboring gown. */}
+              <path d="M892 400 H988 V646 L970 701 V737 H892Z" fill="url(#seatFade)"/>
+              <path d="M903 578 L852 606 V737 H930 V578Z" fill="white"/>
+            </g>
+          ) : <rect width="1920" height="1080" fill="url(#seatFade)"/>}
+        </mask>
+      </defs>
+      <SvgImg href={mediaSrc('auditorium.jpg')!} width="1920" height="1080"/>
+      {/* Reflect the raised painting about the fourth cap for the later
+          left-side adjustment. Keep the original curls and cap button. */}
+      {raised>0 && <SvgImg href={mediaSrc('auditorium-arms.jpg')!} width="1920" height="1080"
+        transform={leftReach?'translate(1676 0) scale(-1 1)':undefined}
+        opacity={raised} mask={solo?'url(#oneSeat)':undefined}/>}
+      {one>0 && <SvgImg href={mediaSrc('auditorium-one.jpg')!} width="1920" height="1080" opacity={one}/>}
+      {hr>0 && <SvgImg href={mediaSrc('auditorium-hand-right.jpg')!} width="1920" height="1080"
+        opacity={hr} mask={solo?'url(#oneSeat)':undefined}/>}
+      {hl>0 && <SvgImg href={mediaSrc('auditorium-hand-left2.jpg')!} width="1920" height="1080" opacity={hl}/>}
+      <g opacity={tassels}>{seats.map((seat,i)=><Tassel key={i} seat={seat} m={pose?.(i,seat[3])??{}}/>)}</g>
+      {armsTop && raised>0 && clipHand && <g clipPath="url(#handclip)"><SvgImg href={mediaSrc('auditorium-arms.jpg')!} width="1920" height="1080"
+        transform={leftReach?'translate(1676 0) scale(-1 1)':undefined} opacity={raised} mask={solo?'url(#oneSeat)':undefined}/></g>}
+      {alt>0 && <g opacity={alt}>{seats.map((seat,i)=><Tassel key={i} seat={seat} m={altPose?.(i,seat[3])??{}}/>)}</g>}
+    </svg>
+    {children}
+  </SceneFrame>;
+};
+
+// ===== Row_before_hands.tsx =====
+import React from "react";
+import {useScene, SceneFrame} from "../../engine/src";
+import {SvgImg} from "./svgimg";
+
+export const mix = (a:number,b:number,t:number) => a + (b-a)*t;
+export function ease(f:number,a:number,b:number) {
+  const t=Math.min(1,Math.max(0,(f-a)/(b-a)));
+  return t*t*(3-2*t);
+}
+ 
+type Seat = [number,number,number,number];
+// Painted button, half-width of the cap, delay in frames.
+const seats:Seat[]=[
+  [140,511,82,3], [374,509,83,1], [601,508,83,4], [838,491,96,0],
+  [1087,498,95,1], [1324,507,84,2], [1552,511,83,3], [1786,508,83,2]
+];
+
+export type Motion = {
+  turn?:number; brush?:number; sway?:number; settle?:number; kink?:number;
+};
+const rad = Math.PI/180;
+// Two coincident cubic controls form the bend over the rim. As the hand
+// lifts, open the bend. Normalize the arclength, including the slack.
+function silk(r:number, t:number, tilt:number) {
+  const theta=Math.PI*t, c=Math.cos(theta), s=Math.sin(theta);
+  const scale=r/96;
+  const endX=98*c+51*Math.sin(tilt*rad), endY=51*Math.cos(tilt*rad)-185*s;
+  // As the cord lifts off the rim, straighten the bend so the cord
+  // doesn't double back beyond the fringe.
+  const lift=Math.min(1,s*2.5);
+  const bendX=mix(107*c,endX*.55,lift), bendY=mix(-6,endY*.55,lift);
+  let length=0, px=0, py=0;
+  for(let i=1;i<=40;i++){
+    const u=i/40, w=3*u*(1-u);
+    const x=w*bendX+u**3*endX,y=w*bendY+u**3*endY;
+    length+=Math.hypot(x-px,y-py);
+    px=x;py=y;
+  }
+  const k=138*scale/length;
+  const x=endX*k,y=endY*k, b=String(bendX*k)+' '+String(bendY*k);
+  return {x,y,d:'M0 0 C'+b+' '+b+' '+x+' '+y};
+}
+
+function Fringe({angle,kink}:{angle:number;kink:number}) {
+  return <g transform={`rotate(${angle})`}>
+    <path d={`M-5 4 Q-9 28 ${-12-13*kink} ${69-8*kink} q12 5 ${24+11*kink} 0 Q9 28 5 4Z`} fill="url(#thread)"/>
+    {Array.from({length:15},(_,i)=>{
+      const u=i-7;
+      const end=u*1.9+kink*(u*1.55-8);
+      const drop=69+4*Math.sin(i*11)-kink*(8+7*Math.cos(i*4));
+      return <path key={i} d={`M${u*.64} 6 C${u*.94} 22 ${u*1.27+8*kink} 40 ${end} ${drop}`}
+        stroke={['#854411','#ffe087','#e8a12a','#fff0a2','#b66916'][i%5]}
+        strokeWidth={1.48} strokeLinecap="round" fill="none"/>;
+    })}
+    <ellipse rx="5.6" ry="7" fill="url(#thread)" stroke="#713510" strokeWidth="1.3"/>
+    <rect x="-6.4" y="3" width="12.8" height="7" rx="2" fill="url(#thread)" stroke="#763813"/>
+    <path d="M-5 5H5 M-5 8H5" stroke="#ffe78c" strokeWidth="1.1"/>
+  </g>;
+}
+
+function Tassel({seat,m}:{seat:Seat;m:Motion}){
+  const [cx,cy,r]=seat;
+  const k=r/96, q=m.turn??0;
+  const brush=m.brush??0, sway=m.sway??0, settle=m.settle??0;
+  const cord=silk(r,q,brush*(brush<0?46:17)+sway+settle);
+  const swing=-brush*(brush<0?15:11)-sway*1.4-settle*1.5-12*Math.sin(Math.PI*q);
+  return <g transform={`translate(${cx} ${cy})`}>
+        <g fill="none" strokeLinecap="round">
+          <path d={cord.d} stroke="#633610" strokeWidth={6.6*k}/>
+          <path d={cord.d} stroke="#e9a32a" strokeWidth={4.8*k}/>
+          <path d={cord.d} stroke="#ffe89a" strokeWidth={1.55*k} transform="translate(0 -1)"/>
+        </g>
+        <ellipse rx={7*k} ry={4.6*k} fill="#282737" stroke="#181625" strokeWidth="1.3"/>
+        <path d="M-5 -1 Q-2 -5 3 -3" stroke="#84624d" fill="none" strokeWidth="1.4"/>
+        <g transform={`translate(${cord.x} ${cord.y}) scale(${k})`}>
+          <Fringe angle={swing} kink={m.kink??0}/>
+        </g>
+  </g>;
+}
+
+export type View=[number,number,number];
+export type Key=[number,...View];
+export function camera(f:number,...keys:Key[]):View{
+  let [,x,y,z]=keys[0];
+  for(let i=1;i<keys.length;i++){
+    const [end,a,b,c]=keys[i], t=ease(f,keys[i-1][0],end);
+    x=mix(x,a,t);y=mix(y,b,t);z=mix(z,c,t);
+    if(f<end) break;
+  }
+  return [x,y,z];
+}
+
+type RowProps={
+  view:View;
+  raised?:number;
+  solo?:boolean;
+  leftReach?:boolean;
+  pose?:(index:number,delay:number)=>Motion;
+  children?:React.ReactNode;
+};
+export const Row:React.FC<RowProps>=({view,raised=0,solo=false,leftReach=false,pose,children})=>{
+  const {mediaSrc}=useScene();
+  const [x,y,z]=view;
+  return <SceneFrame>
+    <svg width="1920" height="1080" viewBox={`${x-960/z} ${y-540/z} ${1920/z} ${1080/z}`}>
+      <defs>
+        <linearGradient id="thread">
+          <stop stopColor="#8e4911"/><stop offset=".27" stopColor="#ffd86a"/>
+          <stop offset=".45" stopColor="#fff0a3"/><stop offset=".7" stopColor="#e39b1e"/>
+          <stop offset="1" stopColor="#76370b"/>
+        </linearGradient>
+        {/* For individual adjustments dissolve between the same two full
+            paintings only across seat four. The seams lie between students. */}
+        <linearGradient id="seatFade" gradientUnits="userSpaceOnUse" x1={leftReach?892:730} x2="988">
+          <stop stopColor="white" stopOpacity="0"/>
+          <stop offset={leftReach ? .24 : .035} stopColor="white"/>
+          <stop offset=".975" stopColor="white"/>
+          <stop offset="1" stopColor="white" stopOpacity="0"/>
+        </linearGradient>
+        <linearGradient id="aboveChair" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="723" y2="737">
+          <stop stopColor="white"/>
+          <stop offset="1" stopColor="white" stopOpacity="0"/>
+        </linearGradient>
+        <mask id="gownFade">
+          <rect width="1920" height="1080" fill="url(#aboveChair)"/>
+        </mask>
+        <mask id="oneSeat">
+          {leftReach ? (
+            <g mask="url(#gownFade)">
+              {/* Below the curls, carry the reflected painting to the
+                  middle of the yoke so the two shoulder lines never meet.
+                  Taper the outer edge away from the neighboring gown. */}
+              <path d="M892 400 H988 V646 L970 701 V737 H892Z" fill="url(#seatFade)"/>
+              <path d="M903 578 L852 606 V737 H930 V578Z" fill="white"/>
+            </g>
+          ) : <rect width="1920" height="1080" fill="url(#seatFade)"/>}
+        </mask>
+      </defs>
+      <SvgImg href={mediaSrc('auditorium.jpg')!} width="1920" height="1080"/>
+      {/* Reflect the raised painting about the fourth cap for the later
+          left-side adjustment. Keep the original curls and cap button. */}
+      {raised>0 && <SvgImg href={mediaSrc('auditorium-arms.jpg')!} width="1920" height="1080"
+        transform={leftReach?'translate(1676 0) scale(-1 1)':undefined}
+        opacity={raised} mask={solo?'url(#oneSeat)':undefined}/>}
+      {seats.map((seat,i)=><Tassel key={i} seat={seat} m={pose?.(i,seat[3])??{}}/>)}
+    </svg>
+    {children}
+  </SceneFrame>;
+};
+
+// ===== Row_before_sweep.tsx =====
+import React from "react";
+import {useScene, SceneFrame} from "../../engine/src";
+import {SvgImg} from "./svgimg";
+
+export const mix = (a:number,b:number,t:number) => a + (b-a)*t;
+export function ease(f:number,a:number,b:number) {
+  const t=Math.min(1,Math.max(0,(f-a)/(b-a)));
+  return t*t*(3-2*t);
+}
+ 
+type Seat = [number,number,number,number];
+// Painted button, half-width of the cap, delay in frames.
+const seats:Seat[]=[
+  [140,511,82,3], [374,509,83,1], [601,508,83,4], [838,491,96,0],
+  [1087,498,95,1], [1324,507,84,2], [1552,511,83,3], [1786,508,83,2]
+];
+
+export type Motion = {
+  turn?:number; brush?:number; sway?:number; settle?:number; kink?:number; hide?:number; grab?:number;
+};
+const rad = Math.PI/180;
+// Two coincident cubic controls form the bend over the rim. As the hand
+// lifts, open the bend. Normalize the arclength, including the slack.
+function silk(r:number, t:number, tilt:number) {
+  const theta=Math.PI*t, c=Math.cos(theta), s=Math.sin(theta);
+  const scale=r/96;
+  const endX=98*c+51*Math.sin(tilt*rad), endY=51*Math.cos(tilt*rad)-185*s;
+  // As the cord lifts off the rim, straighten the bend so the cord
+  // doesn't double back beyond the fringe.
+  const lift=Math.min(1,s*2.5);
+  const bendX=mix(107*c,endX*.55,lift), bendY=mix(-6,endY*.55,lift);
+  let length=0, px=0, py=0;
+  for(let i=1;i<=40;i++){
+    const u=i/40, w=3*u*(1-u);
+    const x=w*bendX+u**3*endX,y=w*bendY+u**3*endY;
+    length+=Math.hypot(x-px,y-py);
+    px=x;py=y;
+  }
+  const k=138*scale/length;
+  const x=endX*k,y=endY*k, b=String(bendX*k)+' '+String(bendY*k);
+  return {x,y,d:'M0 0 C'+b+' '+b+' '+x+' '+y};
+}
+
+function Fringe({angle,kink}:{angle:number;kink:number}) {
+  return <g transform={`rotate(${angle})`}>
+    <path d={`M-5 4 Q-9 28 ${-12-13*kink} ${69-8*kink} q12 5 ${24+11*kink} 0 Q9 28 5 4Z`} fill="url(#thread)"/>
+    {Array.from({length:15},(_,i)=>{
+      const u=i-7;
+      const end=u*1.9+kink*(u*1.55-8);
+      const drop=69+4*Math.sin(i*11)-kink*(8+7*Math.cos(i*4));
+      return <path key={i} d={`M${u*.64} 6 C${u*.94} 22 ${u*1.27+8*kink} 40 ${end} ${drop}`}
+        stroke={['#854411','#ffe087','#e8a12a','#fff0a2','#b66916'][i%5]}
+        strokeWidth={1.48} strokeLinecap="round" fill="none"/>;
+    })}
+    <ellipse rx="5.6" ry="7" fill="url(#thread)" stroke="#713510" strokeWidth="1.3"/>
+    <rect x="-6.4" y="3" width="12.8" height="7" rx="2" fill="url(#thread)" stroke="#763813"/>
+    <path d="M-5 5H5 M-5 8H5" stroke="#ffe78c" strokeWidth="1.1"/>
+  </g>;
+}
+
+function Tassel({seat,m}:{seat:Seat;m:Motion}){
+  const [cx,cy,r]=seat;
+  const k=r/96, q=m.turn??0;
+  const brush=m.brush??0, sway=m.sway??0, settle=m.settle??0;
+  const cord0=silk(r,q,brush*(brush<0?46:17)+sway+settle);
+  const g=m.grab??0;
+  const ex=mix(cord0.x,81*k,g), ey=mix(cord0.y,2*k,g);
+  const cord=g>0?{x:ex,y:ey,d:`M0 0 Q ${ex*.5} ${mix(cord0.y*.5,-16*k,g)} ${ex} ${ey}`}:cord0;
+  const swing=-brush*(brush<0?15:11)-sway*1.4-settle*1.5-12*Math.sin(Math.PI*q);
+  return <g transform={`translate(${cx} ${cy})`} opacity={1-(m.hide??0)}>
+        <g fill="none" strokeLinecap="round">
+          <path d={cord.d} stroke="#633610" strokeWidth={6.6*k}/>
+          <path d={cord.d} stroke="#e9a32a" strokeWidth={4.8*k}/>
+          <path d={cord.d} stroke="#ffe89a" strokeWidth={1.55*k} transform="translate(0 -1)"/>
+        </g>
+        <ellipse rx={7*k} ry={4.6*k} fill="#282737" stroke="#181625" strokeWidth="1.3"/>
+        <path d="M-5 -1 Q-2 -5 3 -3" stroke="#84624d" fill="none" strokeWidth="1.4"/>
+        <g transform={`translate(${cord.x} ${cord.y}) scale(${k*(1+.08*g)})`}>
+          <Fringe angle={swing} kink={m.kink??0}/>
+        </g>
+  </g>;
+}
+
+export type View=[number,number,number];
+export type Key=[number,...View];
+export function camera(f:number,...keys:Key[]):View{
+  let [,x,y,z]=keys[0];
+  for(let i=1;i<keys.length;i++){
+    const [end,a,b,c]=keys[i], t=ease(f,keys[i-1][0],end);
+    x=mix(x,a,t);y=mix(y,b,t);z=mix(z,c,t);
+    if(f<end) break;
+  }
+  return [x,y,z];
+}
+
+type RowProps={
+  view:View;
+  raised?:number;
+  solo?:boolean;
+  leftReach?:boolean;
+  hr?:number;
+  hl?:number;
+  tassels?:number;
+  alt?:number;
+  one?:number;
+  altPose?:(index:number,delay:number)=>Motion;
+  pose?:(index:number,delay:number)=>Motion;
+  children?:React.ReactNode;
+};
+export const Row:React.FC<RowProps>=({view,raised=0,solo=false,leftReach=false,hr=0,hl=0,tassels=1,alt=0,one=0,altPose,pose,children})=>{
+  const {mediaSrc}=useScene();
+  const [x,y,z]=view;
+  return <SceneFrame>
+    <svg width="1920" height="1080" viewBox={`${x-960/z} ${y-540/z} ${1920/z} ${1080/z}`}>
+      <defs>
+        <linearGradient id="thread">
+          <stop stopColor="#8e4911"/><stop offset=".27" stopColor="#ffd86a"/>
+          <stop offset=".45" stopColor="#fff0a3"/><stop offset=".7" stopColor="#e39b1e"/>
+          <stop offset="1" stopColor="#76370b"/>
+        </linearGradient>
+        {/* For individual adjustments dissolve between the same two full
+            paintings only across seat four. The seams lie between students. */}
+        <linearGradient id="seatFade" gradientUnits="userSpaceOnUse" x1={leftReach?892:730} x2="988">
+          <stop stopColor="white" stopOpacity="0"/>
+          <stop offset={leftReach ? .24 : .035} stopColor="white"/>
+          <stop offset=".975" stopColor="white"/>
+          <stop offset="1" stopColor="white" stopOpacity="0"/>
+        </linearGradient>
+        <linearGradient id="aboveChair" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="723" y2="737">
+          <stop stopColor="white"/>
+          <stop offset="1" stopColor="white" stopOpacity="0"/>
+        </linearGradient>
+        <mask id="gownFade">
+          <rect width="1920" height="1080" fill="url(#aboveChair)"/>
+        </mask>
+        <mask id="oneSeat">
+          {leftReach ? (
+            <g mask="url(#gownFade)">
+              {/* Below the curls, carry the reflected painting to the
+                  middle of the yoke so the two shoulder lines never meet.
+                  Taper the outer edge away from the neighboring gown. */}
+              <path d="M892 400 H988 V646 L970 701 V737 H892Z" fill="url(#seatFade)"/>
+              <path d="M903 578 L852 606 V737 H930 V578Z" fill="white"/>
+            </g>
+          ) : <rect width="1920" height="1080" fill="url(#seatFade)"/>}
+        </mask>
+      </defs>
+      <SvgImg href={mediaSrc('auditorium.jpg')!} width="1920" height="1080"/>
+      {/* Reflect the raised painting about the fourth cap for the later
+          left-side adjustment. Keep the original curls and cap button. */}
+      {raised>0 && <SvgImg href={mediaSrc('auditorium-arms.jpg')!} width="1920" height="1080"
+        transform={leftReach?'translate(1676 0) scale(-1 1)':undefined}
+        opacity={raised} mask={solo?'url(#oneSeat)':undefined}/>}
+      {one>0 && <SvgImg href={mediaSrc('auditorium-one.jpg')!} width="1920" height="1080" opacity={one}/>}
+      {hr>0 && <SvgImg href={mediaSrc('auditorium-hand-right.jpg')!} width="1920" height="1080"
+        opacity={hr} mask={solo?'url(#oneSeat)':undefined}/>}
+      {hl>0 && <SvgImg href={mediaSrc('auditorium-hand-left2.jpg')!} width="1920" height="1080" opacity={hl}/>}
+      <g opacity={tassels}>{seats.map((seat,i)=><Tassel key={i} seat={seat} m={pose?.(i,seat[3])??{}}/>)}</g>
+      {alt>0 && <g opacity={alt}>{seats.map((seat,i)=><Tassel key={i} seat={seat} m={altPose?.(i,seat[3])??{}}/>)}</g>}
+    </svg>
+    {children}
+  </SceneFrame>;
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
