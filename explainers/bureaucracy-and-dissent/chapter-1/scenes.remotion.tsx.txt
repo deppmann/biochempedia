@@ -1,0 +1,2542 @@
+// ===== shared.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic, lerp } from "../../engine/src";
+
+export const FILM_WIDTH = 1920;
+export const FILM_HEIGHT = 1080;
+
+export const FONT_SANS =
+  "'Avenir Next', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif";
+export const FONT_SERIF = "Georgia, 'Iowan Old Style', 'Times New Roman', serif";
+
+/**
+ * One color, one meaning across the entire film:
+ * - wait / hold / ready-required: muted slate-teal
+ * - go / danger-burden / operate: muted rust-amber
+ * - key term accent: muted antique brass-gold
+ * - neutral parchment tag / espresso ink: matches the watercolor plates
+ */
+export const PALETTE = {
+  bgDark: "#1C2026",
+  paperTag: "rgba(245, 237, 220, 0.96)",
+  paperBorder: "rgba(72, 54, 34, 0.30)",
+  paperShadow: "0 6px 20px rgba(12, 10, 8, 0.32)",
+  inkDark: "#231B13",
+  inkLight: "#F5EFE2",
+  wait: "#2A5B6B",
+  waitSoft: "#4F8FA3",
+  go: "#9E4625",
+  goSoft: "#C96A42",
+  term: "#9C7328",
+  termSoft: "#D1A44E",
+} as const;
+
+export const easeSmooth = (t: number): number => easeInOutCubic(clamp(t));
+export const easeSettle = (t: number): number => easeOutCubic(clamp(t));
+
+export function rangeProgress(frame: number, startFrame: number, endFrame: number): number {
+  if (endFrame <= startFrame) return frame >= startFrame ? 1 : 0;
+  return clamp((frame - startFrame) / (endFrame - startFrame));
+}
+
+/** Simple deterministic hash in [0, 1) for seeded motion (never Math.random). */
+function seededUnit(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
+export interface PlateProps {
+  src: string | null;
+  opacity?: number;
+  scale?: number;
+  tx?: number;
+  ty?: number;
+  origin?: string;
+  children?: React.ReactNode;
+}
+
+/**
+ * Full-bleed painted plate wrapper using Remotion <Img>.
+ * Enforces scale >= 1.07 so watercolor edges never expose gaps during gentle camera moves.
+ */
+export const Plate: React.FC<PlateProps> = ({
+  src,
+  opacity = 1,
+  scale = 1.07,
+  tx = 0,
+  ty = 0,
+  origin = "50% 50%",
+  children,
+}) => {
+  if (opacity <= 0.002) return null;
+  const safeScale = Math.max(1.07, scale);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: origin,
+          transform: `translate(${tx}px, ${ty}px) scale(${safeScale})`,
+        }}
+      >
+        {src ? (
+          <Img
+            src={src}
+            style={{
+              width: FILM_WIDTH,
+              height: FILM_HEIGHT,
+              objectFit: "cover",
+              display: "block",
+            }}
+          />
+        ) : null}
+        {children}
+      </div>
+    </div>
+  );
+};
+
+export type LabelTone = "neutral" | "wait" | "go" | "term";
+
+export interface TagLabelProps {
+  text: string;
+  x?: number;
+  y?: number;
+  centered?: boolean;
+  rightAligned?: boolean;
+  opacity: number;
+  fontSize?: number;
+  serif?: boolean;
+  bold?: boolean;
+  tone?: LabelTone;
+  maxWidth?: number;
+  fixedNumberReason?: string;
+  paddingX?: number;
+  paddingY?: number;
+  risePx?: number;
+  textAlign?: "left" | "center" | "right";
+}
+
+/**
+ * Small cream parchment tag with dark espresso ink (or subtle colored left rule).
+ * Keeps painted lines/edges cleanly off the letters so labels remain legible on a phone
+ * and match the watercolor plates naturally.
+ */
+export const TagLabel: React.FC<TagLabelProps> = ({
+  text,
+  x = 960,
+  y = 100,
+  centered = false,
+  rightAligned = false,
+  opacity,
+  fontSize = 46,
+  serif = false,
+  bold = false,
+  tone = "neutral",
+  maxWidth,
+  fixedNumberReason,
+  paddingX = 22,
+  paddingY = 10,
+  risePx = 8,
+  textAlign,
+}) => {
+  if (opacity <= 0.004) return null;
+  const accentColor =
+    tone === "wait"
+      ? PALETTE.wait
+      : tone === "go"
+      ? PALETTE.go
+      : tone === "term"
+      ? PALETTE.term
+      : null;
+  const yOffset = lerp(risePx, 0, easeSettle(opacity));
+  const translateX = centered ? "-50%" : rightAligned ? "-100%" : "0%";
+  const align = textAlign ?? (centered ? "center" : rightAligned ? "right" : "left");
+
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${translateX}, ${yOffset}px)`,
+        opacity,
+        maxWidth,
+        backgroundColor: PALETTE.paperTag,
+        border: `1.5px solid ${PALETTE.paperBorder}`,
+        borderLeft: accentColor ? `7px solid ${accentColor}` : `1.5px solid ${PALETTE.paperBorder}`,
+        borderRadius: 6,
+        padding: `${paddingY}px ${paddingX}px`,
+        boxShadow: PALETTE.paperShadow,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          fontFamily: serif ? FONT_SERIF : FONT_SANS,
+          fontSize,
+          fontWeight: bold ? 600 : 500,
+          lineHeight: 1.18,
+          color: PALETTE.inkDark,
+          textAlign: align,
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+export interface BareSkyLabelProps {
+  text: string;
+  x: number;
+  y: number;
+  centered?: boolean;
+  rightAligned?: boolean;
+  opacity: number;
+  fontSize?: number;
+  serif?: boolean;
+  bold?: boolean;
+  color?: string;
+  maxWidth?: number;
+  fixedNumberReason?: string;
+}
+
+/**
+ * Bare ink on quiet painted sky or pure dark wall (no tag/box).
+ */
+export const BareSkyLabel: React.FC<BareSkyLabelProps> = ({
+  text,
+  x,
+  y,
+  centered = false,
+  rightAligned = false,
+  opacity,
+  fontSize = 48,
+  serif = true,
+  bold = false,
+  color = PALETTE.inkLight,
+  maxWidth,
+  fixedNumberReason,
+}) => {
+  if (opacity <= 0.004) return null;
+  const translateX = centered ? "-50%" : rightAligned ? "-100%" : "0%";
+  const align = centered ? "center" : rightAligned ? "right" : "left";
+  return (
+    <div
+      data-safe-check="true"
+      data-fixed-number={fixedNumberReason}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${translateX}, ${lerp(8, 0, easeSettle(opacity))}px)`,
+        opacity,
+        maxWidth,
+        pointerEvents: "none",
+      }}
+    >
+      <div
+        style={{
+          fontFamily: serif ? FONT_SERIF : FONT_SANS,
+          fontSize,
+          fontWeight: bold ? 600 : 500,
+          lineHeight: 1.18,
+          color,
+          textAlign: align,
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+          textShadow: "0 2px 10px rgba(8, 10, 14, 0.55)",
+        }}
+      >
+        {text}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Deterministic damped lever tremble angle (degrees) after the paper stack hits.
+ * Returns 0 before impact and settles cleanly back to 0 so the lever never moves.
+ */
+export function leverTrembleDeg(
+  frame: number,
+  impactFrame: number,
+  direction: -1 | 1,
+  peakDeg = 2.6,
+  durationFrames = 28
+): number {
+  const dt = frame - impactFrame;
+  if (dt <= 0 || dt >= durationFrames) return 0;
+  const u = dt / durationFrames;
+  const decay = Math.pow(1 - u, 1.85);
+  return direction * peakDeg * decay * Math.sin(u * Math.PI * 5.2);
+}
+
+/**
+ * Painted cut-out stack of report pages (media/papers_pile.png, 776x474 transparent PNG)
+ * standing on the floorboards in front of the lever's base, with a soft code-drawn
+ * contact shadow underneath.
+ * - side="right": pushes LEFT against lever_stop's shaft (mirrored so the binder clip
+ *   sits cleanly on the outer right edge).
+ * - side="left": pushes RIGHT against lever_go's shaft (unmirrored so the binder clip
+ *   sits cleanly on the outer left edge).
+ */
+export const PaperStack: React.FC<{
+  src: string | null;
+  side: "right" | "left";
+  slideOffset?: number;
+  pushLean?: number;
+  opacity?: number;
+  idSuffix?: string;
+}> = ({ src, side, slideOffset = 0, pushLean = 0, opacity = 1 }) => {
+  if (opacity <= 0.004 || !src) return null;
+
+  const isRight = side === "right";
+  // 776x474 native ratio -> ~440x269 px in plate coords (~475-490 px on screen when zoomed)
+  const w = 440;
+  const h = Math.round((w * 474) / 776); // 269 px
+  // Lower edge rests flush on the wooden floorboards in front of the lever base
+  const floorY = 972;
+  const topY = floorY - h;
+  // Impact positions verified against lever_stop and lever_go shaft/base geometry
+  const pushShift = isRight ? -pushLean * 5 : pushLean * 5;
+  const leftX = (isRight ? 520 : 48) + slideOffset + pushShift;
+  // Mirror horizontally on lever_stop so the binder clip (painted on the left of the PNG)
+  // always stays on the OUTER edge, clear of the lever shaft in both pushes.
+  const flipX = isRight ? -1 : 1;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        opacity,
+        pointerEvents: "none",
+      }}
+    >
+      {/* Soft grounded contact shadow sitting directly on the floorboards under the pile */}
+      <div
+        style={{
+          position: "absolute",
+          left: leftX - 18,
+          top: floorY - 22,
+          width: w + 36,
+          height: 36,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse at 50% 52%, rgba(12, 7, 3, 0.62) 0%, rgba(12, 7, 3, 0.34) 48%, rgba(12, 7, 3, 0) 78%)",
+          pointerEvents: "none",
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: leftX - 6,
+          top: floorY - 12,
+          width: w + 12,
+          height: 16,
+          borderRadius: "50%",
+          background:
+            "radial-gradient(ellipse at 50% 50%, rgba(8, 4, 2, 0.56) 0%, rgba(8, 4, 2, 0) 75%)",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Painted cut-out stack of report pages */}
+      <Img
+        src={src}
+        style={{
+          position: "absolute",
+          left: leftX,
+          top: topY,
+          width: w,
+          height: h,
+          objectFit: "contain",
+          transformOrigin: "50% 50%",
+          transform: `scaleX(${flipX})`,
+          filter: "drop-shadow(0px 3px 5px rgba(10, 6, 3, 0.36))",
+          display: "block",
+        }}
+      />
+    </div>
+  );
+};
+
+// Clip polygons tightly tracing the movable lever shaft above the cast-iron arch
+const LEVER_STOP_SHAFT_CLIP =
+  "polygon(612px 168px, 658px 180px, 662px 214px, 616px 394px, 620px 432px, 602px 448px, 536px 724px, 520px 756px, 462px 756px, 460px 718px, 524px 438px, 514px 408px, 522px 244px, 544px 244px, 560px 392px, 588px 312px)";
+
+const LEVER_GO_SHAFT_CLIP =
+  "polygon(842px 286px, 884px 306px, 876px 336px, 756px 496px, 756px 528px, 730px 544px, 582px 732px, 548px 760px, 474px 756px, 488px 712px, 660px 500px, 678px 472px, 728px 306px, 754px 308px, 730px 440px, 766px 392px)";
+
+/**
+ * Full 1920x1080 painted lever plate with:
+ * - Actual painted lever shaft rotated slightly about its pivot (476, 774) for a quick tremble
+ * - Feathered horizontal wood-plank patch behind the shaft ONLY while trembling
+ * - Painted cut-out paper pile (papers_pile.png) sliding across the floor against the shaft
+ */
+export const LeverWithPaperPush: React.FC<{
+  variant: "stop" | "go";
+  src: string | null;
+  paperSrc: string | null;
+  slideOffset?: number;
+  pushLean?: number;
+  trembleDeg?: number;
+  idSuffix: string;
+}> = ({ variant, src, paperSrc, slideOffset = 0, pushLean = 0, trembleDeg = 0, idSuffix }) => {
+  if (!src) return null;
+  const isStop = variant === "stop";
+  const isTrembling = Math.abs(trembleDeg) > 0.04;
+
+  return (
+    <div style={{ position: "relative", width: FILM_WIDTH, height: FILM_HEIGHT }}>
+      {/* Unmodified base plate */}
+      <Img
+        src={src}
+        style={{
+          width: FILM_WIDTH,
+          height: FILM_HEIGHT,
+          objectFit: "cover",
+          display: "block",
+        }}
+      />
+
+      {/* While trembling, softly cover ONLY the resting shaft footprint (no rectangle seam), then rotate the clipped shaft */}
+      {isTrembling ? (
+        <>
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              clipPath: isStop ? LEVER_STOP_SHAFT_CLIP : LEVER_GO_SHAFT_CLIP,
+              filter: "blur(3px)",
+              pointerEvents: "none",
+              opacity: 0.92,
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                backgroundColor: isStop ? "#4A321F" : "#442E1D",
+                opacity: 0.88,
+              }}
+            />
+          </div>
+
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              clipPath: isStop ? LEVER_STOP_SHAFT_CLIP : LEVER_GO_SHAFT_CLIP,
+              transformOrigin: "476px 774px",
+              transform: `rotate(${trembleDeg}deg)`,
+              pointerEvents: "none",
+            }}
+          >
+            <Img
+              src={src}
+              style={{
+                width: FILM_WIDTH,
+                height: FILM_HEIGHT,
+                objectFit: "cover",
+                display: "block",
+              }}
+            />
+          </div>
+        </>
+      ) : null}
+
+      {/* Painted cut-out paper pile pushing from right (stop) or left (go) */}
+      <PaperStack
+        src={paperSrc}
+        side={isStop ? "right" : "left"}
+        slideOffset={slideOffset}
+        pushLean={pushLean}
+        idSuffix={idSuffix}
+      />
+    </div>
+  );
+};
+
+/**
+ * Animated soot dots passing the FIRST (upper) black O-ring and stopping cleanly
+ * at the SECOND (lower) black O-ring inside seal_joint.jpg (1920x1080).
+ * Runs 3 short repeats ("launch after launch"), accumulating soot residue cleanly
+ * without ever crossing the second ring. Zero counters, zero numbers.
+ */
+export const SootJointOverlay: React.FC<{
+  progress: number;
+  opacity?: number;
+}> = ({ progress, opacity = 1 }) => {
+  if (opacity <= 0.004) return null;
+
+  const p = clamp(progress);
+  const repeats = 3;
+  const cx = 960;
+  // Upper O-ring in seal_joint.jpg: center ~(960, 470), r ~102
+  const r1y = 470;
+  // Lower O-ring top rim: y ~674 (center ~754, r ~78)
+  const r2TopY = 674;
+
+  // Determine which repeat is active and how many have completed
+  const scaled = p * repeats;
+  const activeRun = Math.min(repeats - 1, Math.floor(scaled));
+  const localT = scaled >= repeats ? 1 : scaled - Math.floor(scaled);
+  const completedRuns = Math.floor(scaled);
+
+  // Build deterministic soot dot paths flowing downward around upper ring, stopping at lower ring
+  const dots = [];
+  const numDots = 22;
+  for (let i = 0; i < numDots; i++) {
+    const delay = (i / numDots) * 0.42;
+    const u = clamp((localT - delay) / 0.56);
+    if (u <= 0.005) continue;
+
+    const side = i % 2 === 0 ? -1 : 1;
+    const spread = (seededUnit(activeRun * 100 + i * 3.7) - 0.5) * 16;
+    const radius = 7.0 + seededUnit(activeRun * 50 + i * 7.3) * 6.0;
+
+    let x = cx;
+    let y = 120;
+    if (u < 0.30) {
+      // Entering top vertical channel
+      const k = u / 0.30;
+      y = lerp(120, 355, k);
+      x = cx + spread * 0.55;
+    } else if (u < 0.72) {
+      // Squeezing past the FIRST (upper) black O-ring rim
+      const k = (u - 0.30) / 0.42;
+      const angle = lerp(-Math.PI * 0.5, Math.PI * 0.5, k);
+      const rimRx = 118 + (seededUnit(i * 11.1) - 0.3) * 8;
+      const rimRy = 115;
+      x = cx + side * Math.cos(angle) * rimRx;
+      y = r1y + Math.sin(angle) * rimRy;
+    } else {
+      // Dropping into the slot between rings and STOPPING dead at top of SECOND ring
+      const k = easeSettle((u - 0.72) / 0.28);
+      y = lerp(584, r2TopY - radius - 4 - seededUnit(i * 5.9) * 20, k);
+      x = cx + side * lerp(18, 22, k) * (1 - k * 0.55) + spread * 1.1;
+    }
+
+    const fadeEnd = u > 0.96 ? (1 - u) / 0.04 : 1;
+    dots.push({ x, y, r: radius, op: clamp(fadeEnd * 0.94 + 0.14) });
+  }
+
+  // Cumulative dark soot buildup (never undone across the 3 repeats)
+  const depositAmount = clamp((completedRuns + clamp((localT - 0.65) / 0.35)) / repeats);
+
+  return (
+    <svg
+      width={FILM_WIDTH}
+      height={FILM_HEIGHT}
+      viewBox={`0 0 ${FILM_WIDTH} ${FILM_HEIGHT}`}
+      style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}
+    >
+      <defs>
+        <radialGradient id="soot-deposit-top" cx="50%" cy="65%" r="55%">
+          <stop offset="0%" stopColor="#1E1A16" stopOpacity={0.78} />
+          <stop offset="65%" stopColor="#2C251F" stopOpacity={0.42} />
+          <stop offset="100%" stopColor="#2C251F" stopOpacity={0} />
+        </radialGradient>
+      </defs>
+
+      {/* Cumulative faint soot streaks along sides of FIRST ring */}
+      {depositAmount > 0.02 ? (
+        <>
+          <ellipse
+            cx={cx - 108}
+            cy={r1y + 18}
+            rx={14}
+            ry={88}
+            fill="#231E1A"
+            opacity={depositAmount * 0.45}
+          />
+          <ellipse
+            cx={cx + 108}
+            cy={r1y + 18}
+            rx={14}
+            ry={88}
+            fill="#231E1A"
+            opacity={depositAmount * 0.45}
+          />
+          {/* Cumulative dark soot pile resting strictly on TOP of the SECOND ring */}
+          <ellipse
+            cx={cx}
+            cy={r2TopY - 12}
+            rx={lerp(24, 52, depositAmount)}
+            ry={lerp(12, 26, depositAmount)}
+            fill="url(#soot-deposit-top)"
+            opacity={clamp(depositAmount * 1.15)}
+          />
+        </>
+      ) : null}
+
+      {/* Resting soot specks already trapped above the SECOND ring */}
+      {Array.from({ length: Math.round(depositAmount * 22) }).map((_, i) => {
+        const sx = cx + (seededUnit(900 + i * 4.3) - 0.5) * 62;
+        const sy = r2TopY - 5 - seededUnit(950 + i * 6.1) * 28;
+        const sr = 3.2 + seededUnit(980 + i * 2.9) * 3.8;
+        return <circle key={`dep-${i}`} cx={sx} cy={sy} r={sr} fill="#1B1713" opacity={0.86} />;
+      })}
+
+      {/* Active launch soot dots passing ring 1, halting at ring 2 */}
+      {dots.map((d, idx) => (
+        <circle key={`dot-${idx}`} cx={d.x} cy={d.y} r={d.r} fill="#1A1511" opacity={d.op} />
+      ))}
+    </svg>
+  );
+};
+
+/**
+ * Plain blank sheet of paper drawn by code on the left desk of two_offices.jpg,
+ * sliding a short way across the desk toward the empty distant in-tray and stopping.
+ * Uses a clipped watercolor wood-grain patch copied from the sunlit bare desk top
+ * directly beside it so zero flat rectangle or ghost sheet ever appears.
+ */
+export const RestrictionSheet: React.FC<{
+  src: string | null;
+  slideProgress: number;
+  opacity?: number;
+}> = ({ src, slideProgress, opacity = 1 }) => {
+  if (opacity <= 0.004) return null;
+  const s = easeSmooth(clamp(slideProgress));
+  // Slide short distance rightward across the LEFT desk top only (never crosses the floor)
+  const dx = lerp(0, 128, s);
+  const dy = lerp(0, -10, s);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, opacity, pointerEvents: "none" }}>
+      {/* Real watercolor oak wood grain sampled strictly from the pure sunlit bare strip
+          at x=405..645, y=476..528 (clear of lamp shadow, bevels, and paper). */}
+      {src ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            clipPath: "polygon(288px 530px, 574px 548px, 444px 678px, 198px 652px)",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 190,
+              top: 526,
+              width: 400,
+              height: 162,
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 240,
+                height: 52,
+                overflow: "hidden",
+                transformOrigin: "0 0",
+                transform: "scale(1.7, 3.15)",
+                filter: "blur(0.6px)",
+              }}
+            >
+              <Img
+                src={src}
+                style={{
+                  position: "absolute",
+                  left: -405,
+                  top: -476,
+                  width: FILM_WIDTH,
+                  height: FILM_HEIGHT,
+                  objectFit: "cover",
+                  display: "block",
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <svg
+        width={FILM_WIDTH}
+        height={FILM_HEIGHT}
+        viewBox={`0 0 ${FILM_WIDTH} ${FILM_HEIGHT}`}
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        <defs>
+          <filter id="sheet-slide-shadow" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx={2} dy={4} stdDeviation={4} floodColor="#2A1908" floodOpacity={0.35} />
+          </filter>
+        </defs>
+        {/* Code-drawn plain blank sheet of paper (zero words) sliding a short way and stopping */}
+        <g transform={`translate(${dx}, ${dy})`} filter="url(#sheet-slide-shadow)">
+          <polygon
+            points="324,540 558,558 428,668 226,638"
+            fill="#F5ECD6"
+            stroke="#6A5338"
+            strokeWidth={2.5}
+            strokeLinejoin="round"
+          />
+        </g>
+      </svg>
+    </div>
+  );
+};
+
+/**
+ * Pure calm watercolor sky crop from pad_empty.jpg for the ~3s silent sky beat
+ * between shuttle (pad_dawn) and empty pad (pad_empty). Zero tower, zero birds,
+ * zero smoke/flame — only a slow calm drift of the sky picture.
+ */
+export const EmptySkyBackdrop: React.FC<{
+  src: string | null;
+  opacity?: number;
+  progress: number;
+}> = ({ src, opacity = 1, progress }) => {
+  if (opacity <= 0.002 || !src) return null;
+  const t = clamp(progress);
+  const scale = lerp(3.4, 3.62, t);
+  const tx = lerp(-24, 24, t);
+  const ty = lerp(12, -16, t);
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "20% 4%",
+          transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+        }}
+      >
+        <Img
+          src={src}
+          style={{
+            width: FILM_WIDTH,
+            height: FILM_HEIGHT,
+            objectFit: "cover",
+            display: "block",
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  fadeIn,
+  fadeWindow,
+  lerp,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  EmptySkyBackdrop,
+  FILM_HEIGHT,
+  FILM_WIDTH,
+  FONT_SANS,
+  FONT_SERIF,
+  LeverWithPaperPush,
+  PALETTE,
+  Plate,
+  RestrictionSheet,
+  SootJointOverlay,
+  TagLabel,
+  easeSmooth,
+  leverTrembleDeg,
+  rangeProgress,
+} from "./shared";
+
+// ---------------------------------------------------------------------------
+// s01: Hook — Night before launch -> rubber seals -> phone wait/go -> question
+// ---------------------------------------------------------------------------
+const s01: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+
+  const fCold = at("cold");
+  const fRubber = at("rubber seals");
+  const fCompany = at("their company");
+  const fLater = at("later that night");
+  const fHow = at("how did a no");
+
+  // Plate cross-fades (never fade to black)
+  const sealsOpacity = fadeIn(frame, fCold, 16);
+  const phoneOpacity = fadeIn(frame, fCompany, 16);
+  const padVisible = frame < fCompany + 20 ? 1 : 0;
+
+  // Pad night: slow push toward the stack + cool midnight sky shift
+  const padScale = lerp(1.07, 1.15, rangeProgress(frame, 0, fCold + 18));
+  const padTx = lerp(24, -22, rangeProgress(frame, 0, fCold + 18));
+  const padTy = lerp(14, -8, rangeProgress(frame, 0, fCold + 18));
+  const nightShift = easeSmooth(rangeProgress(frame, 18, Math.max(20, fCold - 6)));
+
+  // Seals close: steady push toward the soot-damaged photograph + pencil tip
+  const sealsScale = lerp(1.07, 1.14, rangeProgress(frame, fCold, fCompany + 16));
+  const sealsTx = lerp(-12, 16, rangeProgress(frame, fCold, fCompany + 16));
+  const sealsFocus = easeSmooth(rangeProgress(frame, fRubber - 4, fCompany));
+
+  // Phone close: slow push toward the beige push-button speakerphone
+  const phoneScale = lerp(1.07, 1.15, rangeProgress(frame, fCompany, durationInFrames));
+  const phoneTy = lerp(12, -16, rangeProgress(frame, fCompany, durationInFrames));
+  const windowDeepen = easeSmooth(rangeProgress(frame, fLater - 6, durationInFrames - 10));
+
+  // Labels (exact strings from script.json)
+  const coldLabelOp = fadeWindow(frame, fCold, fCompany - 4, 10, 10);
+  const waitLabelOp = fadeWindow(frame, fCompany + 6, fHow - 6, 10, 10);
+  const goLabelOp = fadeWindow(frame, fLater, fHow - 6, 10, 10);
+  const questionOp = fadeIn(frame, fHow, 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {/* Layer 1: pad_night */}
+      {padVisible ? (
+        <Plate
+          src={mediaSrc("pad_night.jpg")}
+          scale={padScale}
+          tx={padTx}
+          ty={padTy}
+          origin="58% 48%"
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: FILM_WIDTH,
+              height: 540,
+              background:
+                "linear-gradient(180deg, rgba(8, 16, 36, 0.34) 0%, rgba(16, 28, 56, 0.14) 65%, rgba(0,0,0,0) 100%)",
+              opacity: nightShift,
+              pointerEvents: "none",
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              left: 560,
+              top: 320,
+              width: 480,
+              height: 460,
+              background:
+                "radial-gradient(ellipse at 50% 50%, rgba(190, 222, 245, 0.24) 0%, rgba(190, 222, 245, 0) 70%)",
+              opacity: nightShift,
+              pointerEvents: "none",
+            }}
+          />
+        </Plate>
+      ) : null}
+
+      {/* Layer 2: seals_close */}
+      <Plate
+        src={mediaSrc("seals_close.jpg")}
+        opacity={sealsOpacity}
+        scale={sealsScale}
+        tx={sealsTx}
+        origin="48% 52%"
+      >
+        <svg
+          width={FILM_WIDTH}
+          height={FILM_HEIGHT}
+          viewBox={`0 0 ${FILM_WIDTH} ${FILM_HEIGHT}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <polygon
+            points="828,426 1252,488 1146,782 708,700"
+            fill="none"
+            stroke={PALETTE.wait}
+            strokeWidth={5}
+            strokeDasharray={1650}
+            strokeDashoffset={1650 * (1 - sealsFocus)}
+            opacity={sealsFocus * 0.85}
+          />
+        </svg>
+      </Plate>
+
+      {/* Layer 3: phone_close */}
+      <Plate
+        src={mediaSrc("phone_close.jpg")}
+        opacity={phoneOpacity}
+        scale={phoneScale}
+        ty={phoneTy}
+        origin="50% 44%"
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 720,
+            top: 0,
+            width: 1200,
+            height: 280,
+            background:
+              "linear-gradient(180deg, rgba(8, 14, 28, 0.52) 0%, rgba(8, 14, 28, 0.26) 80%, rgba(8, 14, 28, 0) 100%)",
+            opacity: windowDeepen,
+            pointerEvents: "none",
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            left: 1120,
+            top: 380,
+            width: 680,
+            height: 330,
+            background:
+              "radial-gradient(ellipse at 50% 50%, rgba(196, 114, 58, 0.24) 0%, rgba(196, 114, 58, 0) 70%)",
+            opacity: fadeIn(frame, fLater, 18),
+            pointerEvents: "none",
+          }}
+        />
+      </Plate>
+
+      {/* Labels */}
+      <TagLabel
+        text="Cold may keep the seals from working"
+        x={108}
+        y={892}
+        opacity={coldLabelOp}
+        fontSize={46}
+        tone="wait"
+      />
+      <TagLabel
+        text="Company to NASA: wait"
+        x={108}
+        y={104}
+        opacity={waitLabelOp}
+        fontSize={46}
+        tone="wait"
+        bold
+      />
+      <TagLabel
+        text="Later that night: go"
+        x={1780}
+        y={104}
+        rightAligned
+        opacity={goLabelOp}
+        fontSize={46}
+        tone="go"
+        bold
+      />
+      <TagLabel
+        text="How did a no become a yes?"
+        x={960}
+        y={102}
+        centered
+        opacity={questionOp}
+        fontSize={56}
+        serif
+        bold
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// title_card — shared STEMhop title card
+// ---------------------------------------------------------------------------
+const title_card: React.FC = () => <BrandTitle />;
+
+// ---------------------------------------------------------------------------
+// s02: Morton Thiokol evening meeting
+//      - Bob Lund -> lund_alone
+//      - 53°F -> seals_close
+//      - NASA push back -> phone_close
+//      - 5 min / half hour -> table_men (#1 of 3 in entire film)
+//      - Boisjoly & Thompson -> seals_close
+//      - no one listening -> phone_close
+//      - take off engineering hat / management hat -> hats_hooks
+//      - Lund changes his mind -> lund_alone
+//      - managers recommend launching -> phone_close
+// ---------------------------------------------------------------------------
+const s02: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+
+  const fAdvice = at("his teams advice");
+  const fAtLeast = at("at least");
+  const fPhone1 = at("on the phone");
+  const fNasaPush = at("nasa managers");
+  const fFiveReq = at("the company asks");
+  const fFive = at("five minutes");
+  const fHalf = at("it takes about");
+  const fTwoEng = at("two engineers");
+  const fRoger = at("roger");
+  const fPhotos = at("photographs from");
+  const fSketch = at("and a sketch");
+  const fStopped = at("they stopped");
+  const fNoOne = at("when they felt");
+  const fHatOff = at("take off his engineering hat");
+  const fMgmtHat = at("management hat");
+  const fLundChange = at("lund changes his mind");
+  const fManagersRec = at("the managers recommend");
+
+  const inB = fadeIn(frame, fAdvice, 14);
+  const inC = fadeIn(frame, fPhone1, 14);
+  const inD = fadeIn(frame, fFiveReq, 14);
+  const inE = fadeIn(frame, fTwoEng, 14);
+  const inF2 = fadeIn(frame, fNoOne, 14);
+  const inF3 = fadeIn(frame, fHatOff - 10, 14);
+  const inF4 = fadeIn(frame, fLundChange - 4, 14);
+  const inG = fadeIn(frame, fManagersRec, 14);
+
+  const showA = frame < fAdvice + 18;
+  const showB = frame >= fAdvice - 2 && frame < fPhone1 + 18;
+  const showC = frame >= fPhone1 - 2 && frame < fFiveReq + 18;
+  const showD = frame >= fFiveReq - 2 && frame < fTwoEng + 18;
+  const showE = frame >= fTwoEng - 2 && frame < fNoOne + 18;
+  const showF2 = frame >= fNoOne - 2 && frame < fHatOff + 10;
+  const showF3 = frame >= fHatOff - 12 && frame < fLundChange + 14;
+  const showF4 = frame >= fLundChange - 6 && frame < fManagersRec + 18;
+  const showG = frame >= fManagersRec - 2;
+
+  const tA = rangeProgress(frame, 0, fAdvice);
+  const tB = rangeProgress(frame, fAdvice, fPhone1);
+  const tC = rangeProgress(frame, fPhone1, fFiveReq);
+  const tD = rangeProgress(frame, fFiveReq, fTwoEng);
+  const tE = rangeProgress(frame, fTwoEng, fNoOne);
+  const tF2 = rangeProgress(frame, fNoOne, fHatOff);
+  const tF3 = rangeProgress(frame, fHatOff - 10, fLundChange);
+  const tF4 = rangeProgress(frame, fLundChange - 4, fManagersRec);
+  const tG = rangeProgress(frame, fManagersRec, durationInFrames);
+
+  const photoFrameA = easeSmooth(rangeProgress(frame, fAtLeast - 6, fAtLeast + 18));
+  const photoFrameB = easeSmooth(rangeProgress(frame, fPhotos, fPhotos + 18));
+  const sketchFrameB = easeSmooth(rangeProgress(frame, fSketch - 4, fSketch + 16));
+
+  // Hat push shifts gently from left (engineering hard hat) toward right (management fedora)
+  const hatShiftP = easeSmooth(rangeProgress(frame, fHatOff, fMgmtHat + 24));
+
+  // Labels (exact script.json strings)
+  const opLund = fadeWindow(frame, 0, fAdvice - 4, 10, 10);
+  const opAdvice = fadeWindow(frame, fAdvice + 2, fPhone1 - 4, 10, 10);
+  const opNasa = fadeWindow(frame, fNasaPush, fFiveReq - 4, 10, 10);
+  const opFive = fadeWindow(frame, fFive, fTwoEng - 4, 10, 10);
+  const opHalf = fadeWindow(frame, fHalf, fTwoEng - 4, 10, 10);
+  const opEng = fadeWindow(frame, fRoger, fStopped - 4, 10, 10);
+  const opHat = fadeWindow(frame, fHatOff, fLundChange - 14, 10, 10);
+  const opMgrRec = fadeIn(frame, fManagersRec + 2, 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {/* A: lund_alone — Bob Lund leads engineering */}
+      {showA ? (
+        <Plate
+          src={mediaSrc("lund_alone.jpg")}
+          scale={lerp(1.07, 1.15, tA)}
+          tx={lerp(8, -8, tA)}
+          ty={lerp(10, -10, tA)}
+          origin="50% 48%"
+        />
+      ) : null}
+
+      {/* B: seals_close — 53 degrees Fahrenheit advice */}
+      {showB ? (
+        <Plate
+          src={mediaSrc("seals_close.jpg")}
+          opacity={inB}
+          scale={lerp(1.07, 1.13, tB)}
+          tx={lerp(-18, 12, tB)}
+          origin="50% 50%"
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 760,
+              width: FILM_WIDTH,
+              height: 320,
+              background:
+                "linear-gradient(0deg, rgba(24, 52, 74, 0.36) 0%, rgba(24, 52, 74, 0) 100%)",
+              opacity: photoFrameA,
+              pointerEvents: "none",
+            }}
+          />
+          <svg
+            width={FILM_WIDTH}
+            height={FILM_HEIGHT}
+            viewBox={`0 0 ${FILM_WIDTH} ${FILM_HEIGHT}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <polygon
+              points="828,426 1252,488 1146,782 708,700"
+              fill="none"
+              stroke={PALETTE.wait}
+              strokeWidth={5}
+              strokeDasharray={1650}
+              strokeDashoffset={1650 * (1 - photoFrameA)}
+              opacity={photoFrameA * 0.9}
+            />
+          </svg>
+        </Plate>
+      ) : null}
+
+      {/* C: phone_close — NASA managers push back */}
+      {showC ? (
+        <Plate
+          src={mediaSrc("phone_close.jpg")}
+          opacity={inC}
+          scale={lerp(1.08, 1.16, tC)}
+          tx={lerp(-16, 12, tC)}
+          ty={lerp(8, -14, tC)}
+          origin="50% 45%"
+        />
+      ) : null}
+
+      {/* D: table_men (#1 of 3) — Five minutes alone -> About half an hour */}
+      {showD ? (
+        <Plate
+          src={mediaSrc("table_men.jpg")}
+          opacity={inD}
+          scale={lerp(1.07, 1.15, tD)}
+          tx={lerp(-10, 18, tD)}
+          ty={lerp(6, -8, tD)}
+          origin="50% 50%"
+        />
+      ) : null}
+
+      {/* E: seals_close — Boisjoly & Thompson with photos and sketch */}
+      {showE ? (
+        <Plate
+          src={mediaSrc("seals_close.jpg")}
+          opacity={inE}
+          scale={lerp(1.07, 1.13, tE)}
+          tx={lerp(14, -22, tE)}
+          ty={lerp(8, -12, tE)}
+          origin="56% 58%"
+        >
+          <svg
+            width={FILM_WIDTH}
+            height={FILM_HEIGHT}
+            viewBox={`0 0 ${FILM_WIDTH} ${FILM_HEIGHT}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <polygon
+              points="828,426 1252,488 1146,782 708,700"
+              fill="none"
+              stroke={PALETTE.wait}
+              strokeWidth={5}
+              strokeDasharray={1650}
+              strokeDashoffset={1650 * (1 - photoFrameB)}
+              opacity={photoFrameB * 0.9}
+            />
+            <polygon
+              points="1320,504 1848,648 1624,1076 948,926"
+              fill="none"
+              stroke={PALETTE.term}
+              strokeWidth={5}
+              strokeDasharray={2300}
+              strokeDashoffset={2300 * (1 - sketchFrameB)}
+              opacity={sketchFrameB * 0.9}
+            />
+          </svg>
+        </Plate>
+      ) : null}
+
+      {/* F2: phone_close — no one was listening -> waiting speakerphone */}
+      {showF2 ? (
+        <Plate
+          src={mediaSrc("phone_close.jpg")}
+          opacity={inF2}
+          scale={lerp(1.07, 1.14, tF2)}
+          tx={lerp(14, -14, tF2)}
+          origin="50% 46%"
+        />
+      ) : null}
+
+      {/* F3: hats_hooks — engineering hat off, management hat on (no light over hand!) */}
+      {showF3 ? (
+        <Plate
+          src={mediaSrc("hats_hooks.jpg")}
+          opacity={inF3}
+          scale={lerp(1.07, 1.16, tF3)}
+          tx={lerp(34, -44, hatShiftP)}
+          ty={lerp(4, -6, tF3)}
+          origin="50% 48%"
+        />
+      ) : null}
+
+      {/* F4: lund_alone — Lund changes his mind */}
+      {showF4 ? (
+        <Plate
+          src={mediaSrc("lund_alone.jpg")}
+          opacity={inF4}
+          scale={lerp(1.09, 1.17, tF4)}
+          ty={lerp(4, -10, tF4)}
+          origin="50% 48%"
+        />
+      ) : null}
+
+      {/* G: phone_close — The managers recommend launching */}
+      {showG ? (
+        <Plate
+          src={mediaSrc("phone_close.jpg")}
+          opacity={inG}
+          scale={lerp(1.07, 1.13, tG)}
+          ty={lerp(10, -10, tG)}
+          origin="50% 45%"
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: 720,
+              height: 460,
+              background:
+                "radial-gradient(ellipse at 70% 80%, rgba(196, 114, 58, 0.16) 0%, rgba(196, 114, 58, 0) 75%)",
+              opacity: easeSmooth(tG),
+              pointerEvents: "none",
+            }}
+          />
+        </Plate>
+      ) : null}
+
+      {/* Labels — clear of faces, hands, and Hex corner */}
+      <TagLabel
+        text="Bob Lund leads engineering"
+        x={108}
+        y={74}
+        opacity={opLund}
+        fontSize={46}
+      />
+      <TagLabel
+        text="His team's advice: seals at least 53 degrees Fahrenheit"
+        x={108}
+        y={882}
+        opacity={opAdvice}
+        fontSize={46}
+        tone="wait"
+        fixedNumberReason="minimum seal temperature spoken by narrator"
+      />
+      <TagLabel
+        text="NASA managers push back"
+        x={108}
+        y={84}
+        opacity={opNasa}
+        fontSize={46}
+        tone="go"
+      />
+      <TagLabel
+        text="Five minutes alone"
+        x={108}
+        y={72}
+        opacity={opFive}
+        fontSize={46}
+      />
+      <TagLabel
+        text="About half an hour"
+        x={1812}
+        y={72}
+        rightAligned
+        opacity={opHalf}
+        fontSize={46}
+        tone="term"
+      />
+      <TagLabel
+        text="Roger Boisjoly and Arnold Thompson"
+        x={108}
+        y={888}
+        opacity={opEng}
+        fontSize={46}
+      />
+      <TagLabel
+        text="Engineering hat off, management hat on"
+        x={960}
+        y={900}
+        centered
+        opacity={opHat}
+        fontSize={46}
+        tone="go"
+      />
+      <TagLabel
+        text="The managers recommend launching"
+        x={108}
+        y={84}
+        opacity={opMgrRec}
+        fontSize={46}
+        tone="go"
+        bold
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Shared geometry for the 3 equal choice panels in s03 and s03_hold:
+// rulebook_desk | pad_night | lund_alone (as large as width allows)
+// ---------------------------------------------------------------------------
+const CHOICE_W = 604;
+const CHOICE_H = 440;
+const CHOICE_GAP = 24;
+const CHOICE_Y = 250;
+const CHOICE_LABEL_Y = 720;
+const CHOICE_XS = [30, 30 + CHOICE_W + CHOICE_GAP, 30 + (CHOICE_W + CHOICE_GAP) * 2]; // 30, 658, 1286
+
+const ChoicePanel: React.FC<{
+  src: string;
+  x: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  opacity?: number;
+  scale?: number;
+  objectPosition?: string;
+}> = ({
+  src,
+  x,
+  y = CHOICE_Y,
+  width = CHOICE_W,
+  height = CHOICE_H,
+  opacity = 1,
+  scale = 1.0,
+  objectPosition = "50% 50%",
+}) => {
+  if (opacity <= 0.004) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        width,
+        height,
+        borderRadius: 8,
+        overflow: "hidden",
+        border: `3px solid ${PALETTE.paperBorder}`,
+        boxSizing: "border-box",
+        opacity,
+        boxShadow: "0 12px 30px rgba(8, 10, 14, 0.45)",
+      }}
+    >
+      <Img
+        src={src}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          objectPosition,
+          transform: `scale(${scale})`,
+          display: "block",
+        }}
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03: Next day — pad_dawn -> ~3.3s EMPTY SKY (slow drift only!) -> pad_empty
+//      -> 3 equal panels in a row (rulebook_desk | pad_night | lund_alone)
+// ---------------------------------------------------------------------------
+const s03: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const f73 = at("73 seconds");
+  const fAllSeven = at("all seven");
+  const fWhatChanged = at("so what had changed");
+  const fRules = at("the rules");
+  const fWeather = at("the weather");
+  const fQuestion = at("the question he had");
+
+  // ~3.3 s of pure empty sky between pad_dawn (shuttle) and pad_empty (empty pad)
+  const skyIn = fadeIn(frame, f73, 18);
+  const emptyPadIn = fadeIn(frame, fAllSeven, 18);
+  const choicesBackdropIn = fadeIn(frame, fWhatChanged, 18);
+
+  const dawnScale = lerp(1.07, 1.13, rangeProgress(frame, 0, f73 + 18));
+  const dawnTx = lerp(-16, 12, rangeProgress(frame, 0, f73 + 18));
+  const skyDriftT = rangeProgress(frame, f73, fAllSeven + 18);
+
+  const emptyScale = lerp(1.07, 1.13, rangeProgress(frame, fAllSeven, fWhatChanged + 18));
+  const emptyTx = lerp(14, -14, rangeProgress(frame, fAllSeven, fWhatChanged + 18));
+
+  const op73 = fadeWindow(frame, f73, fWhatChanged - 4, 10, 10);
+
+  // Equal panels enter cleanly on their spoken choice words
+  const opRules = fadeIn(frame, fRules, 10);
+  const opWeather = fadeIn(frame, fWeather, 10);
+  const opQuestion = fadeIn(frame, fQuestion, 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {/* Layer 1: pad_dawn (shuttle on pad until "73 seconds") */}
+      {frame < f73 + 22 ? (
+        <Plate
+          src={mediaSrc("pad_dawn.jpg")}
+          scale={dawnScale}
+          tx={dawnTx}
+          origin="55% 48%"
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: FILM_WIDTH,
+              height: 580,
+              background:
+                "linear-gradient(180deg, rgba(248, 214, 168, 0.20) 0%, rgba(235, 198, 164, 0.12) 60%, rgba(235, 198, 164, 0) 100%)",
+              opacity: easeSmooth(rangeProgress(frame, 0, f73)),
+              pointerEvents: "none",
+            }}
+          />
+        </Plate>
+      ) : null}
+
+      {/* Layer 2: Empty sky (~3.3 s between shuttle and empty pad; ONLY slow drift) */}
+      {frame >= f73 - 2 && frame < fAllSeven + 22 ? (
+        <EmptySkyBackdrop
+          src={mediaSrc("pad_empty.jpg")}
+          opacity={skyIn}
+          progress={skyDriftT}
+        />
+      ) : null}
+
+      {/* Layer 3: pad_empty (empty launch pad on "All seven people aboard die") */}
+      {frame >= fAllSeven - 2 && frame < fWhatChanged + 22 ? (
+        <Plate
+          src={mediaSrc("pad_empty.jpg")}
+          opacity={emptyPadIn}
+          scale={emptyScale}
+          tx={emptyTx}
+          origin="55% 48%"
+        >
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: FILM_WIDTH,
+              height: 520,
+              background:
+                "linear-gradient(180deg, rgba(22, 42, 74, 0.24) 0%, rgba(28, 52, 86, 0.10) 68%, rgba(28, 52, 86, 0) 100%)",
+              opacity: easeSmooth(rangeProgress(frame, fAllSeven, fWhatChanged)),
+              pointerEvents: "none",
+            }}
+          />
+        </Plate>
+      ) : null}
+
+      {/* Layer 4: Dark slate ground + 3 equal panels in a row */}
+      {frame >= fWhatChanged - 2 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "linear-gradient(180deg, #1A1F26 0%, #232A34 55%, #191E24 100%)",
+            opacity: choicesBackdropIn,
+          }}
+        >
+          {/* Subtle empty placeholders before each choice word arrives, filling in equally */}
+          <ChoicePanel
+            src={mediaSrc("rulebook_desk.jpg")!}
+            x={CHOICE_XS[0]}
+            opacity={opRules}
+            scale={lerp(1.06, 1.0, opRules)}
+            objectPosition="50% 60%"
+          />
+          <ChoicePanel
+            src={mediaSrc("pad_night.jpg")!}
+            x={CHOICE_XS[1]}
+            opacity={opWeather}
+            scale={lerp(1.06, 1.0, opWeather)}
+            objectPosition="58% 48%"
+          />
+          <ChoicePanel
+            src={mediaSrc("lund_alone.jpg")!}
+            x={CHOICE_XS[2]}
+            opacity={opQuestion}
+            scale={lerp(1.06, 1.0, opQuestion)}
+            objectPosition="50% 42%"
+          />
+        </div>
+      ) : null}
+
+      {/* Fixed number label over empty sky */}
+      <TagLabel
+        text="73 seconds after launch"
+        x={108}
+        y={104}
+        opacity={op73}
+        fontSize={48}
+        bold
+        fixedNumberReason="elapsed launch seconds spoken by narrator"
+      />
+
+      {/* Three equal neutral labels strictly under their own panels */}
+      <TagLabel
+        text="The rules"
+        x={CHOICE_XS[0] + CHOICE_W / 2}
+        y={CHOICE_LABEL_Y}
+        centered
+        opacity={opRules}
+        fontSize={46}
+      />
+      <TagLabel
+        text="The weather"
+        x={CHOICE_XS[1] + CHOICE_W / 2}
+        y={CHOICE_LABEL_Y}
+        centered
+        opacity={opWeather}
+        fontSize={46}
+      />
+      <TagLabel
+        text="The question he had to answer"
+        x={CHOICE_XS[2] + CHOICE_W / 2}
+        y={CHOICE_LABEL_Y}
+        centered
+        opacity={opQuestion}
+        fontSize={46}
+        maxWidth={472}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s03_hold: Silent 5 s hold — exact same 3 equal panels in a row, gentle slow push
+// ---------------------------------------------------------------------------
+const s03_hold: React.FC = () => {
+  const { frame, mediaSrc, durationInFrames } = useScene();
+  const holdT = rangeProgress(frame, 0, Math.max(1, durationInFrames - 1));
+  const innerPush = lerp(1.0, 1.06, holdT);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: "linear-gradient(180deg, #1A1F26 0%, #232A34 55%, #191E24 100%)",
+        }}
+      >
+        <ChoicePanel
+          src={mediaSrc("rulebook_desk.jpg")!}
+          x={CHOICE_XS[0]}
+          scale={innerPush}
+          objectPosition="50% 60%"
+        />
+        <ChoicePanel
+          src={mediaSrc("pad_night.jpg")!}
+          x={CHOICE_XS[1]}
+          scale={innerPush}
+          objectPosition="58% 48%"
+        />
+        <ChoicePanel
+          src={mediaSrc("lund_alone.jpg")!}
+          x={CHOICE_XS[2]}
+          scale={innerPush}
+          objectPosition="50% 42%"
+        />
+      </div>
+
+      <TagLabel
+        text="The rules"
+        x={CHOICE_XS[0] + CHOICE_W / 2}
+        y={CHOICE_LABEL_Y}
+        centered
+        opacity={1}
+        fontSize={46}
+      />
+      <TagLabel
+        text="The weather"
+        x={CHOICE_XS[1] + CHOICE_W / 2}
+        y={CHOICE_LABEL_Y}
+        centered
+        opacity={1}
+        fontSize={46}
+      />
+      <TagLabel
+        text="The question he had to answer"
+        x={CHOICE_XS[2] + CHOICE_W / 2}
+        y={CHOICE_LABEL_Y}
+        centered
+        opacity={1}
+        fontSize={46}
+        maxWidth={472}
+      />
+
+      <CountdownRing />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s04: THE SHOT THAT CARRIES THE IDEA — Two full-frame signal levers
+//      - "For him, it was the question." -> lund_alone
+//      - "Usually, Lund said..." -> lever_stop FULL FRAME (scale 1.07+);
+//        same ~220 px paper stack slides from RIGHT across the floor, pushes
+//        on the shaft, lever trembles & stays (red lamp)
+//      - "That night, he felt..." -> cross-fade to lever_go FULL FRAME;
+//        same stack slides from LEFT across the floor, pushes on the lever,
+//        lever trembles & stays (green lamp)
+//      - "The evidence left room for doubt..." -> ONLY after both, side by side
+//        (each 940x529, 16 px gap) with both labels
+//      - "Joe Kilminster..." -> table_men (#2 of 3 in entire film)
+//      - "they looked at the test results again" -> seals_close
+// ---------------------------------------------------------------------------
+const s04: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+
+  const fUsually = at("usually");
+  const fThatNight = at("that night");
+  const fEvidence = at("the evidence left");
+  const fWho = at("who has to do");
+  const fKilminster = at("joe kilminster");
+  const fLooked = at("they looked at");
+
+  const inStop = fadeIn(frame, fUsually - 6, 14);
+  const inGo = fadeIn(frame, fThatNight, 16);
+  const splitP = easeSmooth(rangeProgress(frame, fEvidence, fEvidence + 20));
+  const inTable = fadeIn(frame, fKilminster, 16);
+  const inSeals = fadeIn(frame, fLooked, 16);
+
+  // Stop lever: stack slides LEFT from right floor (+360 -> 0) and hits shaft
+  const stopHit1 = fUsually + 34;
+  const stopHit2 = fUsually + 88;
+  const slideStop = lerp(360, 0, easeSmooth(rangeProgress(frame, fUsually + 6, stopHit1)));
+  const stopLean =
+    easeSmooth(rangeProgress(frame, stopHit1 - 2, stopHit1 + 10)) * 0.8 +
+    Math.sin(Math.PI * rangeProgress(frame, stopHit2 - 4, stopHit2 + 12)) * 0.45;
+  const trembleStopFull =
+    leverTrembleDeg(frame, stopHit1, -1, 2.7, 28) +
+    leverTrembleDeg(frame, stopHit2, -1, 1.5, 22);
+
+  // Go lever: SAME painted pile slides RIGHT from left floor (-240 -> 0) and hits lever
+  const goHit1 = fThatNight + 36;
+  const slideGo = lerp(-240, 0, easeSmooth(rangeProgress(frame, fThatNight + 8, goHit1)));
+  const goLean = easeSmooth(rangeProgress(frame, goHit1 - 2, goHit1 + 10)) * 0.8;
+  const trembleGoFull = leverTrembleDeg(frame, goHit1, 1, 2.7, 28);
+
+  // Gentle simultaneous nudge while both levers sit side by side
+  const sideHit = fEvidence + 92;
+  const sideNudge = Math.sin(Math.PI * rangeProgress(frame, sideHit - 4, sideHit + 12)) * 0.55;
+  const trembleStopSide = leverTrembleDeg(frame, sideHit, -1, 1.9, 24);
+  const trembleGoSide = leverTrembleDeg(frame, sideHit, 1, 1.9, 24);
+
+  // Side-by-side comparison boxes: almost half the frame each (940 px wide, 16 px gap)
+  const sideW = 940;
+  const sideH = 529;
+  const sideGap = 16;
+  const sideLeftX = 12;
+  const sideRightX = sideLeftX + sideW + sideGap; // 968
+  const sideY = 232;
+
+  // Interpolate from full-screen lever_go -> right half of comparison
+  const lX = lerp(-sideW - 40, sideLeftX, splitP);
+  const rX = lerp(0, sideRightX, splitP);
+  const rY = lerp(0, sideY, splitP);
+  const rW = lerp(FILM_WIDTH, sideW, splitP);
+  const rH = lerp(FILM_HEIGHT, sideH, splitP);
+
+  // Full-frame camera scales (always >= 1.07)
+  const stopFullScale = lerp(1.07, 1.11, rangeProgress(frame, fUsually, fThatNight + 18));
+  const stopFullTx = lerp(12, -8, rangeProgress(frame, fUsually, fThatNight + 18));
+  const goFullScale =
+    splitP < 0.05
+      ? lerp(1.07, 1.09, rangeProgress(frame, fThatNight, fEvidence))
+      : lerp(1.09, 1.0, splitP);
+
+  // Labels — strictly one label at a time on full-frame levers; BOTH appear together ONLY in the split
+  const opReadyFull = fadeWindow(frame, fUsually, fThatNight - 10, 10, 10);
+  const opReadySplit = fadeWindow(frame, fEvidence + 8, fKilminster - 4, 10, 10);
+  const opReady = frame < fEvidence ? opReadyFull : opReadySplit;
+
+  const opDangerFull = fadeWindow(frame, fThatNight + 6, fEvidence - 2, 10, 10);
+  const opDangerSplit = fadeWindow(frame, fEvidence + 8, fKilminster - 4, 10, 10);
+  const opDanger = frame < fEvidence ? opDangerFull : opDangerSplit;
+
+  const opWho = fadeWindow(frame, fWho, fKilminster - 4, 10, 10);
+  const opKilminster = fadeIn(frame, fKilminster + 4, 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {/* A: lund_alone — "For him, it was the question." */}
+      {frame < fUsually + 16 ? (
+        <Plate
+          src={mediaSrc("lund_alone.jpg")}
+          scale={lerp(1.07, 1.14, rangeProgress(frame, 0, fUsually + 16))}
+          ty={lerp(8, -8, rangeProgress(frame, 0, fUsually + 16))}
+          origin="50% 48%"
+        />
+      ) : null}
+
+      {/* B: lever_stop FULL FRAME (before "That night") */}
+      {frame >= fUsually - 8 && frame < fThatNight + 20 ? (
+        <div
+          data-background="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            overflow: "hidden",
+            opacity: inStop,
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              transformOrigin: "48% 55%",
+              transform: `translateX(${stopFullTx}px) scale(${stopFullScale})`,
+            }}
+          >
+            <LeverWithPaperPush
+              variant="stop"
+              src={mediaSrc("lever_stop.jpg")}
+              paperSrc={mediaSrc("papers_pile.png")}
+              slideOffset={slideStop}
+              pushLean={stopLean}
+              trembleDeg={trembleStopFull}
+              idSuffix="s04-stop-full"
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* C: lever_go FULL FRAME -> smoothly settles into RIGHT half beside lever_stop */}
+      {frame >= fThatNight - 2 && frame < fKilminster + 20 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            opacity: 1 - inTable,
+          }}
+        >
+          {/* Left comparison half: lever_stop slides in on "The evidence left room for doubt" */}
+          {splitP > 0.005 ? (
+            <div
+              style={{
+                position: "absolute",
+                left: lX,
+                top: sideY,
+                width: sideW,
+                height: sideH,
+                borderRadius: 6,
+                overflow: "hidden",
+                border: `4px solid ${PALETTE.waitSoft}`,
+                boxSizing: "border-box",
+                boxShadow: "0 12px 32px rgba(8, 10, 14, 0.48)",
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: FILM_WIDTH,
+                  height: FILM_HEIGHT,
+                  transformOrigin: "0 0",
+                  transform: `scale(${sideW / FILM_WIDTH})`,
+                }}
+              >
+                <LeverWithPaperPush
+                  variant="stop"
+                  src={mediaSrc("lever_stop.jpg")}
+                  paperSrc={mediaSrc("papers_pile.png")}
+                  slideOffset={0}
+                  pushLean={0.8 + sideNudge}
+                  trembleDeg={trembleStopSide}
+                  idSuffix="s04-stop-side"
+                />
+              </div>
+            </div>
+          ) : null}
+
+          {/* Right comparison half (starts FULL FRAME lever_go, settles into right 940x529 half) */}
+          <div
+            style={{
+              position: "absolute",
+              left: rX,
+              top: rY,
+              width: rW,
+              height: rH,
+              borderRadius: splitP > 0.1 ? 6 : 0,
+              overflow: "hidden",
+              border: splitP > 0.1 ? `4px solid ${PALETTE.goSoft}` : "none",
+              boxSizing: "border-box",
+              opacity: inGo,
+              boxShadow: splitP > 0.1 ? "0 12px 32px rgba(8, 10, 14, 0.48)" : "none",
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: FILM_WIDTH,
+                height: FILM_HEIGHT,
+                transformOrigin: "0 0",
+                transform: `scale(${rW / FILM_WIDTH})`,
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  transformOrigin: "20% 55%",
+                  transform: `scale(${goFullScale})`,
+                }}
+              >
+                <LeverWithPaperPush
+                  variant="go"
+                  src={mediaSrc("lever_go.jpg")}
+                  paperSrc={mediaSrc("papers_pile.png")}
+                  slideOffset={slideGo}
+                  pushLean={goLean + (splitP > 0.5 ? sideNudge : 0)}
+                  trembleDeg={splitP < 0.5 ? trembleGoFull : trembleGoSide}
+                  idSuffix="s04-go-side"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* D: table_men (#2 of 3) — Joe Kilminster's account */}
+      {frame >= fKilminster - 2 && frame < fLooked + 20 ? (
+        <Plate
+          src={mediaSrc("table_men.jpg")}
+          opacity={inTable}
+          scale={lerp(1.07, 1.14, rangeProgress(frame, fKilminster, fLooked + 18))}
+          tx={lerp(-10, 14, rangeProgress(frame, fKilminster, fLooked + 18))}
+          ty={lerp(6, -6, rangeProgress(frame, fKilminster, fLooked + 18))}
+          origin="50% 50%"
+        />
+      ) : null}
+
+      {/* E: seals_close — Kilminster looking at test results again */}
+      {frame >= fLooked - 2 ? (
+        <Plate
+          src={mediaSrc("seals_close.jpg")}
+          opacity={inSeals}
+          scale={lerp(1.07, 1.13, rangeProgress(frame, fLooked, durationInFrames))}
+          tx={lerp(-12, 16, rangeProgress(frame, fLooked, durationInFrames))}
+          origin="50% 54%"
+        />
+      ) : null}
+
+      {/* Labels — clear of lever handle tip, lever base & paper stack in full frame, paired below halves in split */}
+      <TagLabel
+        text="Lund: usually, show it's ready"
+        x={frame >= fEvidence ? sideLeftX + sideW / 2 : 780}
+        y={frame >= fEvidence ? 788 : 78}
+        centered={frame >= fEvidence}
+        opacity={opReady}
+        fontSize={46}
+        tone="wait"
+        bold
+      />
+      <TagLabel
+        text="Lund felt he had to show danger"
+        x={frame >= fEvidence ? sideRightX + sideW / 2 : 1780}
+        y={frame >= fEvidence ? 788 : 78}
+        centered={frame >= fEvidence}
+        rightAligned={frame < fEvidence}
+        opacity={opDanger}
+        fontSize={46}
+        tone="go"
+        bold
+      />
+      <TagLabel
+        text="Who has to do the proving?"
+        x={960}
+        y={96}
+        centered
+        opacity={opWho}
+        fontSize={52}
+        serif
+        tone="term"
+        bold
+      />
+      <TagLabel
+        text="Kilminster recalls looking at the evidence again"
+        x={108}
+        y={74}
+        opacity={opKilminster}
+        fontSize={46}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s05: Vaughan's rulebook_desk (3 ticks + in-scene actions counter above the
+//      sheets on quiet wood grain; nothing drawn under the sheets) ->
+//      two_offices (restriction sheet slides a short way on left desk, right
+//      in-tray stays empty) -> seals_close WITH "Examples of seal photographs"
+//      -> cross-fade to pad_dawn + seal_joint (soot passes ring 1, stops at
+//      ring 2, 3 short repeats; label fades OUT as drawing arrives!)
+// ---------------------------------------------------------------------------
+const s05: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+
+  const fDiane = at("diane");
+  const fThree = at("three of the most");
+  const fAllThree = at("in all three");
+  const fOneRule = at("but one rule");
+  const fRestrict = at("restriction on launching");
+  const fNever = at("never reported");
+  const fOffice = at("nasas shuttle program office");
+  const fYears = at("years of reviews");
+  const fDamaged = at("damaged seals");
+
+  const fJointIn = fDamaged - 8;
+  const inOffices = fadeIn(frame, fOneRule - 4, 16);
+  const inPhotos = fadeIn(frame, fYears - 4, 14);
+  const inJoint = fadeIn(frame, fJointIn, 14);
+
+  // Camera glides smoothly across rulebook_desk
+  const deskScale = lerp(1.07, 1.12, rangeProgress(frame, 0, fOneRule + 16));
+  const deskTx = lerp(18, -10, rangeProgress(frame, 0, fOneRule + 16));
+
+  // Three crisp ink checkmarks land one by one on the three painted blank sheets.
+  // No numeral box anywhere on, above, or below the sheets.
+  const actionsBandFade = 1 - inOffices;
+  const tickSpecs = [
+    { cx: 815, cy: 735, start: fThree },
+    { cx: 1155, cy: 735, start: fThree + 20 },
+    { cx: 1495, cy: 725, start: fThree + 40 },
+  ].map((tk) => {
+    const draw = easeSmooth(rangeProgress(frame, tk.start, tk.start + 14));
+    const op = fadeIn(frame, tk.start, 10);
+    return {
+      ...tk,
+      draw,
+      effectiveOp: op * actionsBandFade,
+    };
+  });
+
+  // two_offices: sheet sits alone under green lamp, slowly slides short way and stops
+  const officeScale = lerp(1.07, 1.11, rangeProgress(frame, fOneRule, fYears));
+  const officeTx = lerp(12, -16, rangeProgress(frame, fOneRule, fYears));
+  const sheetSlide = easeSmooth(rangeProgress(frame, fRestrict, fNever + 48));
+
+  // seals_close photo beat (gentle push toward the black-and-white seal photographs)
+  const photosScale = lerp(1.07, 1.14, rangeProgress(frame, fYears - 4, fJointIn + 14));
+  const photosTx = lerp(-12, 16, rangeProgress(frame, fYears - 4, fJointIn + 14));
+
+  // seal_joint drawing beat: 3 short repeats passing ring 1 and stopping at ring 2
+  const sootProgress = rangeProgress(frame, fJointIn + 2, durationInFrames - 8);
+
+  // Labels (exact script.json strings; "Examples of seal photographs" ONLY over seals_close!)
+  const opDiane = fadeWindow(frame, fDiane, fOneRule - 6, 10, 10);
+  const opThree = fadeWindow(frame, fAllThree, fOneRule - 6, 10, 10);
+  const opNotTold = fadeWindow(frame, fNever, fYears - 8, 10, 10);
+  const opOffice = fadeWindow(frame, fOffice, fYears - 8, 10, 10);
+  const opExamples = fadeWindow(frame, fYears, Math.max(fYears + 12, fJointIn - 10), 10, 10);
+  const opAcceptable = fadeIn(frame, fDamaged, 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {/* A: rulebook_desk — 3 disputed actions checked; nothing drawn under sheets */}
+      {frame < fOneRule + 20 ? (
+        <Plate
+          src={mediaSrc("rulebook_desk.jpg")}
+          scale={deskScale}
+          tx={deskTx}
+          origin="52% 52%"
+        >
+          <svg
+            width={FILM_WIDTH}
+            height={FILM_HEIGHT}
+            viewBox={`0 0 ${FILM_WIDTH} ${FILM_HEIGHT}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {tickSpecs.map((tk, idx) =>
+              tk.draw > 0.01 ? (
+                <path
+                  key={idx}
+                  d={`M ${tk.cx - 48} ${tk.cy + 4} L ${tk.cx - 12} ${tk.cy + 42} L ${tk.cx + 56} ${tk.cy - 40}`}
+                  fill="none"
+                  stroke={PALETTE.wait}
+                  strokeWidth={14}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeDasharray={190}
+                  strokeDashoffset={190 * (1 - tk.draw)}
+                  opacity={tk.effectiveOp}
+                />
+              ) : null
+            )}
+          </svg>
+        </Plate>
+      ) : null}
+
+      {/* B: two_offices — restriction sheet slides short way on left desk and stops; in-tray stays empty */}
+      {frame >= fOneRule - 6 && frame < fYears + 18 ? (
+        <Plate
+          src={mediaSrc("two_offices.jpg")}
+          opacity={inOffices}
+          scale={officeScale}
+          tx={officeTx}
+          origin="50% 56%"
+        >
+          <RestrictionSheet src={mediaSrc("two_offices.jpg")} slideProgress={sheetSlide} />
+        </Plate>
+      ) : null}
+
+      {/* C1: seals_close — photo-like seal photographs (carries "Examples of seal photographs") */}
+      {frame >= fYears - 6 && frame < fJointIn + 18 ? (
+        <Plate
+          src={mediaSrc("seals_close.jpg")}
+          opacity={inPhotos}
+          scale={photosScale}
+          tx={photosTx}
+          origin="50% 52%"
+        />
+      ) : null}
+
+      {/* C2: Safe shuttle behind (pad_dawn) + drawn cut-away seal_joint (NO "Examples" label here!) */}
+      {frame >= fJointIn - 2 ? (
+        <div style={{ position: "absolute", inset: 0, opacity: inJoint }}>
+          {/* Full-bleed safe shuttle backdrop (shows intact shuttle cleanly on the left side) */}
+          <div
+            data-background="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              overflow: "hidden",
+              background: "#1C2026",
+            }}
+          >
+            <Img
+              src={mediaSrc("pad_dawn.jpg")!}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: 1220,
+                height: FILM_HEIGHT,
+                objectFit: "cover",
+                objectPosition: "76% 50%",
+                transformOrigin: "62% 50%",
+                transform: `scale(${lerp(1.04, 1.10, sootProgress)})`,
+                display: "block",
+              }}
+            />
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background:
+                  "linear-gradient(90deg, rgba(20, 24, 30, 0.08) 0%, rgba(20, 24, 30, 0.14) 50%, rgba(28, 32, 38, 0.96) 64%, rgba(28, 32, 38, 1) 100%)",
+                pointerEvents: "none",
+              }}
+            />
+          </div>
+
+          {/* Framed cut-away seal_joint (two black rings) on right half — clear of bottom label */}
+          <div
+            style={{
+              position: "absolute",
+              left: 1096,
+              top: 120,
+              width: 720,
+              height: 690,
+              borderRadius: 10,
+              overflow: "hidden",
+              border: `4px solid ${PALETTE.paperBorder}`,
+              backgroundColor: "#F2EBD9",
+              boxShadow: "0 14px 36px rgba(8, 10, 14, 0.55)",
+              boxSizing: "border-box",
+            }}
+          >
+            {/* Inner 1920x1080 space centered cleanly on the two steel rings */}
+            <div
+              style={{
+                position: "absolute",
+                left: 360 - 960 * 0.625,
+                top: 345 - 540 * 0.625,
+                width: FILM_WIDTH,
+                height: FILM_HEIGHT,
+                transformOrigin: "0 0",
+                transform: "scale(0.625)",
+              }}
+            >
+              <Img
+                src={mediaSrc("seal_joint.jpg")!}
+                style={{
+                  width: FILM_WIDTH,
+                  height: FILM_HEIGHT,
+                  objectFit: "cover",
+                  display: "block",
+                }}
+              />
+              <SootJointOverlay progress={sootProgress} />
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Labels — clear of artwork and well spaced; zero counters */}
+      <TagLabel
+        text="Diane Vaughan, sociologist"
+        x={760}
+        y={74}
+        opacity={opDiane}
+        fontSize={46}
+      />
+      <TagLabel
+        text="Three actions: rules followed"
+        x={108}
+        y={906}
+        opacity={opThree}
+        fontSize={46}
+        tone="wait"
+        bold
+      />
+      <TagLabel
+        text="Program office wasn't told before launch"
+        x={108}
+        y={74}
+        opacity={opNotTold}
+        fontSize={46}
+        tone="go"
+        bold
+      />
+      <TagLabel
+        text="NASA's shuttle program office"
+        x={1812}
+        y={316}
+        rightAligned
+        opacity={opOffice}
+        fontSize={46}
+      />
+      <TagLabel
+        text="Examples of seal photographs"
+        x={108}
+        y={84}
+        opacity={opExamples}
+        fontSize={46}
+      />
+      <TagLabel
+        text="Damaged seals came to seem acceptable"
+        x={960}
+        y={878}
+        centered
+        opacity={opAcceptable}
+        fontSize={48}
+        tone="term"
+        bold
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s06: Boisjoly's objection + key term "Burden of proof"
+//      table_men (#3 of 3 in entire film — never used more than 3 times!)
+// ---------------------------------------------------------------------------
+const s06: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+
+  const fMadeThem = at("it made them sound");
+  const fPeople = at("people in the room");
+  const fWho = at("who has to prove");
+  const fBurden = at("burden of proof");
+
+  const t = rangeProgress(frame, 0, durationInFrames);
+
+  const opPuppets = fadeWindow(frame, fMadeThem, fPeople - 4, 10, 10);
+  const opWho = fadeIn(frame, fWho, 10);
+  const opBurden = fadeIn(frame, fBurden, 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      <Plate
+        src={mediaSrc("table_men.jpg")}
+        scale={lerp(1.07, 1.14, t)}
+        tx={lerp(14, -14, t)}
+        ty={lerp(6, -6, t)}
+        origin="50% 50%"
+      />
+
+      <TagLabel
+        text="Boisjoly: it made them sound like puppets"
+        x={960}
+        y={490}
+        centered
+        opacity={opPuppets}
+        fontSize={46}
+      />
+      <TagLabel
+        text="Who has to prove what?"
+        x={960}
+        y={488}
+        centered
+        opacity={opWho}
+        fontSize={48}
+        serif
+      />
+      <TagLabel
+        text="Burden of proof: who has to prove it"
+        x={960}
+        y={868}
+        centered
+        opacity={opBurden}
+        fontSize={52}
+        serif
+        tone="term"
+        bold
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07: Hospital transfer case — hospital_stop ONLY until answer in s08
+//      "Show the patient is ready" fades OUT right when "Show us that it's unsafe" comes IN!
+// ---------------------------------------------------------------------------
+const s07: React.FC = () => {
+  const { frame, at, mediaSrc, durationInFrames } = useScene();
+
+  const fShowReady = at("show that the patient");
+  const fWrong = at("something looks wrong");
+  const fUnsafe = at("show us that its unsafe");
+  const fDoes = at("does the team");
+  const fWait = at("wait");
+  const fOperate = at("operate");
+
+  const t = rangeProgress(frame, 0, durationInFrames);
+  const doorShadow = easeSmooth(rangeProgress(frame, fWrong, fDoes));
+
+  const opTeam = fadeWindow(frame, 0, fWrong - 6, 10, 10);
+  const opWrong = fadeWindow(frame, fWrong, fUnsafe - 6, 10, 10);
+  // Fades out over 8 frames BEFORE "Show us that it's unsafe" so opacity is 0 at the cue
+  const opReady = fadeWindow(frame, fShowReady, fUnsafe - 8, 10, 8);
+  const opUnsafe = fadeWindow(frame, fUnsafe, fDoes - 6, 10, 10);
+
+  const opWait = fadeIn(frame, fWait, 10);
+  const opOperate = fadeIn(frame, fOperate, 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      <Plate
+        src={mediaSrc("hospital_stop.jpg")}
+        scale={lerp(1.07, 1.13, t)}
+        tx={lerp(18, -14, t)}
+        origin="58% 50%"
+      >
+        <div
+          style={{
+            position: "absolute",
+            left: 1120,
+            top: 150,
+            width: 680,
+            height: 780,
+            background:
+              "radial-gradient(ellipse at 54% 52%, rgba(28, 36, 44, 0.24) 0%, rgba(28, 36, 44, 0.08) 48%, rgba(28, 36, 44, 0) 76%)",
+            opacity: doorShadow,
+            pointerEvents: "none",
+          }}
+        />
+      </Plate>
+
+      {/* Top quiet cream wall */}
+      <TagLabel
+        text="A made-up hospital team"
+        x={108}
+        y={64}
+        opacity={opTeam}
+        fontSize={46}
+      />
+      <TagLabel
+        text="Something looks wrong"
+        x={108}
+        y={64}
+        opacity={opWrong}
+        fontSize={46}
+      />
+      <TagLabel
+        text="Show us that it's unsafe"
+        x={108}
+        y={64}
+        opacity={opUnsafe}
+        fontSize={46}
+        tone="go"
+        bold
+      />
+      <TagLabel
+        text="Show the patient is ready"
+        x={1780}
+        y={64}
+        rightAligned
+        opacity={opReady}
+        fontSize={46}
+        tone="wait"
+        bold
+      />
+
+      {/* Two equal neutral choices */}
+      <TagLabel
+        text="Wait"
+        x={520}
+        y={888}
+        centered
+        opacity={opWait}
+        fontSize={56}
+        bold
+        paddingX={44}
+        paddingY={12}
+      />
+      <TagLabel
+        text="Operate"
+        x={1380}
+        y={888}
+        centered
+        opacity={opOperate}
+        fontSize={56}
+        bold
+        paddingX={44}
+        paddingY={12}
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s07_hold: Silent 5 s hold — hospital_stop still, Wait / Operate
+// ---------------------------------------------------------------------------
+const s07_hold: React.FC = () => {
+  const { frame, mediaSrc, durationInFrames } = useScene();
+  const doorBreath = 0.08 + 0.14 * Math.sin((2 * Math.PI * frame) / Math.max(1, durationInFrames * 0.7));
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      <Plate src={mediaSrc("hospital_stop.jpg")} scale={1.13} tx={-14} origin="58% 50%">
+        <div
+          style={{
+            position: "absolute",
+            left: 1120,
+            top: 150,
+            width: 680,
+            height: 780,
+            background:
+              "radial-gradient(ellipse at 54% 52%, rgba(28, 36, 44, 0.28) 0%, rgba(28, 36, 44, 0.10) 48%, rgba(28, 36, 44, 0) 76%)",
+            opacity: doorBreath,
+            pointerEvents: "none",
+          }}
+        />
+      </Plate>
+
+      <TagLabel
+        text="Wait"
+        x={520}
+        y={888}
+        centered
+        opacity={1}
+        fontSize={56}
+        bold
+        paddingX={44}
+        paddingY={12}
+      />
+      <TagLabel
+        text="Operate"
+        x={1380}
+        y={888}
+        centered
+        opacity={1}
+        fontSize={56}
+        bold
+        paddingX={44}
+        paddingY={12}
+      />
+
+      <CountdownRing color={PALETTE.inkDark} trackColor="rgba(35, 27, 19, 0.22)" />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s08: Side-by-side whole 16:9 pictures vertically centred on dark background:
+//      hospital_stop (closed doors) on the left, hospital_open (open doors) on
+//      the right — exact same scale and position so people align and ONLY the
+//      double doors differ. Labels sit on the dark strip beneath each picture.
+// ---------------------------------------------------------------------------
+const s08: React.FC = () => {
+  const { frame, at, mediaSrc } = useScene();
+
+  const fOperate = at("operate");
+  const fBefore = at("before");
+  const fNow = at("now");
+
+  const splitP = easeSmooth(rangeProgress(frame, 0, 20));
+  const openP = fadeIn(frame, Math.max(8, fOperate), 20);
+
+  // Two whole 16:9 pictures (~940x529), thin 16 px gap, vertically centred
+  const halfW = 940;
+  const halfH = Math.round((halfW * 9) / 16); // 529
+  const divider = 16;
+  const leftX = (FILM_WIDTH - (halfW * 2 + divider)) / 2; // 12
+  const rightX = leftX + halfW + divider; // 968
+  const picY = Math.round((FILM_HEIGHT - halfH) / 2); // 276
+  const labelY = picY + halfH + 30; // 835 — cleanly on the dark strip below each picture
+
+  // Seamless enter from s07_hold full-frame hospital_stop into the uncropped left box
+  const lX = lerp(0, leftX, splitP);
+  const lY = lerp(0, picY, splitP);
+  const lW = lerp(FILM_WIDTH, halfW, splitP);
+  const lH = lerp(FILM_HEIGHT, halfH, splitP);
+  const lScale = lerp(1.13, 1.0, splitP);
+  const lTx = lerp(-14, 0, splitP);
+
+  // Right box settles in from the right edge at the exact same uncropped 16:9 scale
+  const rX = lerp(FILM_WIDTH + 20, rightX, splitP);
+
+  const opBefore = fadeIn(frame, Math.max(0, fBefore - 10), 10);
+  const opNow = fadeIn(frame, Math.max(0, fNow - 10), 10);
+
+  return (
+    <SceneFrame background={PALETTE.bgDark}>
+      {/* LEFT HALF: whole uncropped hospital_stop (doors closed) */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: lX,
+          top: lY,
+          width: lW,
+          height: lH,
+          borderRadius: splitP > 0.1 ? 6 : 0,
+          overflow: "hidden",
+          outline: splitP > 0.1 ? `3px solid ${PALETTE.waitSoft}` : "none",
+          boxShadow: splitP > 0.1 ? "0 12px 32px rgba(8, 10, 14, 0.48)" : "none",
+        }}
+      >
+        <Img
+          src={mediaSrc("hospital_stop.jpg")!}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            transformOrigin: "58% 50%",
+            transform: `translateX(${lTx}px) scale(${lScale})`,
+            display: "block",
+          }}
+        />
+      </div>
+
+      {/* RIGHT HALF: whole uncropped hospital_open (same crop & people, doors open on 'operate') */}
+      <div
+        data-background="true"
+        style={{
+          position: "absolute",
+          left: rX,
+          top: picY,
+          width: halfW,
+          height: halfH,
+          borderRadius: 6,
+          overflow: "hidden",
+          opacity: splitP,
+          outline: `3px solid ${PALETTE.goSoft}`,
+          boxShadow: "0 12px 32px rgba(8, 10, 14, 0.48)",
+        }}
+      >
+        <Img
+          src={mediaSrc("hospital_stop.jpg")!}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            display: "block",
+          }}
+        />
+        <Img
+          src={mediaSrc("hospital_open.jpg")!}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "contain",
+            opacity: openP,
+            display: "block",
+          }}
+        />
+      </div>
+
+      {/* Labels — on the dark strip below each picture; both stay together from 'now' to last frame */}
+      <TagLabel
+        text="Before: doubt means wait"
+        x={leftX + halfW / 2}
+        y={labelY}
+        centered
+        opacity={opBefore}
+        fontSize={46}
+        tone="wait"
+        bold
+      />
+      <TagLabel
+        text="Now: doubt means go"
+        x={rightX + halfW / 2}
+        y={labelY}
+        centered
+        opacity={opNow}
+        fontSize={46}
+        tone="go"
+        bold
+      />
+    </SceneFrame>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// s11_end_card — shared STEMhop end card
+// ---------------------------------------------------------------------------
+const s11_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s03_hold,
+  s04,
+  s05,
+  s06,
+  s07,
+  s07_hold,
+  s08,
+  s11_end_card,
+};
+
+export const _fonts = { FONT_SANS, FONT_SERIF };
