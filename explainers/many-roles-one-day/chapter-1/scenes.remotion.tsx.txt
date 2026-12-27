@@ -1,0 +1,2670 @@
+// ===== components.tsx =====
+import React, { useMemo } from "react";
+import { Img, staticFile } from "remotion";
+import { clamp, easeInOutCubic, easeOutCubic } from "../../engine/src";
+import {
+  FONT_FAMILY,
+  FONT_LABEL,
+  H,
+  PAL,
+  W,
+  clampCam,
+  seeded,
+  type Cam,
+  type Pt,
+} from "./data";
+
+// ---------------------------------------------------------------------------
+// World-space plate + locked SVG overlay wrapper
+// ---------------------------------------------------------------------------
+export interface PlateLayerProps {
+  src: string;
+  cam: Cam;
+  opacity?: number;
+  children?: React.ReactNode;
+  /** Optional subtle dimming of the room (e.g. night/evening shift, never gray-washing people) */
+  dimOpacity?: number;
+  dimColor?: string;
+}
+
+export const PlateLayer: React.FC<PlateLayerProps> = ({
+  src,
+  cam,
+  opacity = 1,
+  children,
+  dimOpacity = 0,
+  dimColor = "#141D2E",
+}) => {
+  const c = clampCam(cam);
+  const tx = W / 2 - c.cx * c.scale;
+  const ty = H / 2 - c.cy * c.scale;
+  return (
+    <div
+      data-background="true"
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        opacity,
+        backgroundColor: "#1a1d22",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: W,
+          height: H,
+          transformOrigin: "0 0",
+          transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${c.scale.toFixed(4)})`,
+        }}
+      >
+        <Img
+          src={staticFile(src)}
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: W,
+            height: H,
+            display: "block",
+            objectFit: "cover",
+          }}
+        />
+        {dimOpacity > 0.001 ? (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundColor: dimColor,
+              opacity: clamp(dimOpacity, 0, 0.8),
+              pointerEvents: "none",
+            }}
+          />
+        ) : null}
+        {children}
+      </div>
+    </div>
+  );
+};
+
+// Full-screen overlay SVG placed OUTSIDE camera layer so text/leaders never scale below size
+export const OverlaySvg: React.FC<{ children?: React.ReactNode }> = ({ children }) => (
+  <svg
+    width={W}
+    height={H}
+    viewBox={`0 0 ${W} ${H}`}
+    style={{
+      position: "absolute",
+      inset: 0,
+      pointerEvents: "none",
+      overflow: "visible",
+    }}
+  >
+    {children}
+  </svg>
+);
+
+// ---------------------------------------------------------------------------
+// PaperTag: cream paper slip with soft corners, dark ink, optional fixed-number attr
+// ---------------------------------------------------------------------------
+export interface PaperTagProps {
+  text: string;
+  x: number; // horizontal anchor (center by default, or left if align="left")
+  y: number; // vertical anchor (center by default, or top if vAlign="top")
+  opacity?: number;
+  align?: "center" | "left" | "right";
+  vAlign?: "center" | "top";
+  fontSize?: number;
+  maxWidth?: number;
+  fixedNumberReason?: string;
+  /** Optional small dot on left matching color key */
+  swatch?: string;
+}
+
+export const PaperTag: React.FC<PaperTagProps> = ({
+  text,
+  x,
+  y,
+  opacity = 1,
+  align = "center",
+  vAlign = "center",
+  fontSize = FONT_LABEL,
+  maxWidth,
+  fixedNumberReason,
+  swatch,
+}) => {
+  if (opacity <= 0.01) return null;
+  const tx = align === "center" ? "-50%" : align === "right" ? "-100%" : "0%";
+  const ty = vAlign === "center" ? "-50%" : "0%";
+  const extraProps = fixedNumberReason
+    ? { "data-fixed-number": fixedNumberReason }
+    : {};
+  return (
+    <div
+      data-safe-check="true"
+      {...extraProps}
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(${tx}, ${ty})`,
+        opacity: clamp(opacity),
+        backgroundColor: PAL.paperBg,
+        border: `2px solid ${PAL.paperBorder}`,
+        borderRadius: 12,
+        padding: swatch ? "9px 22px 9px 18px" : "9px 22px",
+        boxShadow: "0 4px 14px rgba(18, 14, 10, 0.22)",
+        display: "flex",
+        alignItems: "center",
+        gap: 14,
+        maxWidth,
+        pointerEvents: "none",
+      }}
+    >
+      {swatch ? (
+        <span
+          style={{
+            display: "inline-block",
+            width: 22,
+            height: 7,
+            borderRadius: 4,
+            backgroundColor: swatch,
+            flexShrink: 0,
+          }}
+        />
+      ) : null}
+      <span
+        style={{
+          fontFamily: FONT_FAMILY,
+          fontSize,
+          lineHeight: 1.14,
+          fontWeight: 600,
+          color: PAL.ink,
+          whiteSpace: maxWidth ? "normal" : "nowrap",
+          textAlign: align === "center" ? "center" : "left",
+        }}
+      >
+        {text}
+      </span>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Thin leader line + anchor dot (drawn clear of label text)
+// ---------------------------------------------------------------------------
+export const LeaderLine: React.FC<{
+  from: Pt;
+  to: Pt;
+  opacity?: number;
+  color?: string;
+}> = ({ from, to, opacity = 1, color = PAL.leader }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={clamp(opacity)}>
+      <line
+        x1={from.x}
+        y1={from.y}
+        x2={to.x}
+        y2={to.y}
+        stroke="rgba(244, 236, 220, 0.72)"
+        strokeWidth={6}
+        strokeLinecap="round"
+      />
+      <line
+        x1={from.x}
+        y1={from.y}
+        x2={to.x}
+        y2={to.y}
+        stroke={color}
+        strokeWidth={3}
+        strokeLinecap="round"
+      />
+      <circle
+        cx={to.x}
+        cy={to.y}
+        r={6}
+        fill={color}
+        stroke={PAL.paperBg}
+        strokeWidth={2.5}
+      />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Neutral anchor dot marking where a person's two lines begin
+// ---------------------------------------------------------------------------
+export const AnchorDot: React.FC<{
+  at: Pt;
+  r?: number;
+  opacity?: number;
+  pulse?: number; // 0..1 ring wave
+  pulseColor?: string;
+}> = ({ at, r = 10, opacity = 1, pulse = 0, pulseColor = PAL.paperBg }) => {
+  if (opacity <= 0.01) return null;
+  return (
+    <g opacity={clamp(opacity)}>
+      {pulse > 0.01 && pulse < 0.99 ? (
+        <circle
+          cx={at.x}
+          cy={at.y}
+          r={r + pulse * 30}
+          fill="none"
+          stroke={pulseColor}
+          strokeWidth={3.5 * (1 - pulse)}
+          opacity={1 - pulse}
+        />
+      ) : null}
+      <circle
+        cx={at.x}
+        cy={at.y}
+        r={r + 2}
+        fill={PAL.dotRing}
+        opacity={0.95}
+      />
+      <circle
+        cx={at.x}
+        cy={at.y}
+        r={r - 1.5}
+        fill={PAL.dotFill}
+      />
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Geometry helper: build smooth SVG path through points, optionally with sag/tremble
+// ---------------------------------------------------------------------------
+export function buildLinePath(
+  from: Pt,
+  to: Pt,
+  opts: {
+    sag?: number; // downward quadratic sag in px
+    tremble?: number; // tiny fundamental-mode taut vibration amplitude in px (no waves)
+    phase?: number; // animation phase in radians
+    samples?: number;
+  } = {}
+): string {
+  const { sag = 0, tremble = 0, phase = 0, samples = 24 } = opts;
+  // Pure straight line when tight and still
+  if (Math.abs(sag) <= 0.01 && tremble <= 0.01) {
+    return `M ${from.x.toFixed(1)} ${from.y.toFixed(1)} L ${to.x.toFixed(1)} ${to.y.toFixed(1)}`;
+  }
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  // Taut wire tremble: single fundamental mode (no multi-cycle waves or ripples), clamped very small
+  const amp = Math.min(tremble, 1.8) * Math.sin(phase);
+  const pts: string[] = [];
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    // parabolic arch sag: 0 at ends, sag at middle
+    const env = 4 * t * (1 - t);
+    const sx = from.x + dx * t;
+    const sy = from.y + dy * t + sag * env;
+    const vib = tremble > 0.01 ? Math.sin(t * Math.PI) * amp : 0;
+    const px = sx + nx * vib;
+    const py = sy + ny * vib;
+    pts.push(`${i === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+/** Smooth polyline through painted road waypoints.
+ *  When tight (sag = 0), follows the sandy road cleanly.
+ *  When slack (sag > 0), the in-town street corridor stays clear of roofs/house fronts,
+ *  while the open hillside stretch (from hillStartIdx to end) drops into an unmistakable slack catenary curve.
+ */
+export function buildRoadLinePath(
+  pts: Pt[],
+  opts: {
+    sag?: number;
+    hillStartIdx?: number;
+    tremble?: number;
+    phase?: number;
+  } = {}
+): string {
+  const { sag = 0, hillStartIdx = 12, tremble = 0, phase = 0 } = opts;
+  if (pts.length < 2) return "";
+  const clampedStart = Math.max(0, Math.min(pts.length - 2, hillStartIdx));
+  const out: string[] = [];
+
+  // Smooth Catmull-Rom interpolation through waypoints so road curves look organic
+  const evalCatmull = (arr: Pt[], u: number): Pt => {
+    const f = u * (arr.length - 1);
+    const i = Math.min(arr.length - 2, Math.floor(f));
+    const t = f - i;
+    const p0 = arr[Math.max(0, i - 1)];
+    const p1 = arr[i];
+    const p2 = arr[i + 1];
+    const p3 = arr[Math.min(arr.length - 1, i + 2)];
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return {
+      x:
+        0.5 *
+        (2 * p1.x +
+          (-p0.x + p2.x) * t +
+          (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+          (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+      y:
+        0.5 *
+        (2 * p1.y +
+          (-p0.y + p2.y) * t +
+          (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+          (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+    };
+  };
+
+  // Sample in-town road (indices 0 .. clampedStart) with zero roof-crossing sag
+  const townPts = pts.slice(0, clampedStart + 1);
+  const townSamples = 36;
+  for (let s = 0; s <= townSamples; s++) {
+    const u = s / townSamples;
+    const p = evalCatmull(townPts, u);
+    // Tiny subtle sag along open sandy stretches stays clear of roofs and house fronts
+    let y = p.y;
+    if (sag > 0.01) {
+      // Gentle dip only between sandy road segments (e.g. near center sandy street u=0.45..0.72)
+      const gentleEnv = Math.sin(u * Math.PI);
+      y += Math.min(10, sag * 0.08) * gentleEnv * gentleEnv;
+    }
+    if (tremble > 0.01) {
+      y += Math.sin(phase) * Math.min(tremble, 1.8) * Math.sin(u * Math.PI);
+    }
+    out.push(`${s === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${y.toFixed(1)}`);
+  }
+
+  // Sample open hillside road (indices clampedStart .. end) -> deep, unmistakable slack catenary over grassy field!
+  const hillPts = pts.slice(clampedStart);
+  const hStart = hillPts[0];
+  const hEnd = hillPts[hillPts.length - 1];
+  const hillSamples = 24;
+  for (let s = 1; s <= hillSamples; s++) {
+    const t = s / hillSamples;
+    const pRoad = evalCatmull(hillPts, t);
+    // Catenary sag hangs gracefully down-right across the open grassy hillside
+    const env = Math.sin(t * Math.PI);
+    const catX = hStart.x + (hEnd.x - hStart.x) * t + sag * 0.42 * env;
+    const catY = hStart.y + (hEnd.y - hStart.y) * t + sag * 1.18 * env;
+    const blend = clamp(sag / 95);
+    const x = pRoad.x + (catX - pRoad.x) * blend;
+    let y = pRoad.y + (catY - pRoad.y) * blend;
+    if (tremble > 0.01) {
+      y += Math.sin(phase) * Math.min(tremble, 1.8) * env;
+    }
+    out.push(`L ${x.toFixed(1)} ${y.toFixed(1)}`);
+  }
+
+  return out.join(" ");
+}
+
+// ---------------------------------------------------------------------------
+// TensionLine: crisp coral or teal line with subtle halo & pathLength draw
+// ---------------------------------------------------------------------------
+export interface TensionLineProps {
+  d: string;
+  kind: "coral" | "teal";
+  draw?: number; // 0..1 stroke reveal
+  width?: number;
+  opacity?: number;
+  dashed?: boolean;
+  bright?: number; // 0..1 brighten/highlight pulse
+  halo?: boolean;
+}
+
+export const TensionLine: React.FC<TensionLineProps> = ({
+  d,
+  kind,
+  draw = 1,
+  width = 8,
+  opacity = 1,
+  dashed = false,
+  bright = 0,
+  halo = true,
+}) => {
+  const dr = clamp(draw);
+  if (dr <= 0.005 || opacity <= 0.005) return null;
+  const baseColor = kind === "coral" ? PAL.coral : PAL.teal;
+  const hiColor = kind === "coral" ? PAL.coralBright : PAL.tealBright;
+  const haloColor = kind === "coral" ? PAL.coralHalo : PAL.tealHalo;
+  const strokeW = width + bright * 4.5;
+  const dashAttr = dashed
+    ? { strokeDasharray: "22 15", strokeLinecap: "round" as const }
+    : { pathLength: 1, strokeDasharray: "1 1", strokeDashoffset: 1 - dr, strokeLinecap: "round" as const };
+
+  return (
+    <g opacity={clamp(opacity)}>
+      {halo ? (
+        <path
+          d={d}
+          fill="none"
+          stroke={haloColor}
+          strokeWidth={strokeW + 7}
+          strokeLinejoin="round"
+          opacity={0.78 + bright * 0.22}
+          {...(dashed ? { strokeDasharray: "22 15", strokeLinecap: "round" as const } : { pathLength: 1, strokeDasharray: "1 1", strokeDashoffset: 1 - dr, strokeLinecap: "round" as const })}
+        />
+      ) : null}
+      {bright > 0.04 ? (
+        <path
+          d={d}
+          fill="none"
+          stroke={hiColor}
+          strokeWidth={strokeW + 9 * bright}
+          strokeLinejoin="round"
+          opacity={0.42 * bright}
+          {...dashAttr}
+        />
+      ) : null}
+      <path
+        d={d}
+        fill="none"
+        stroke={bright > 0.35 ? hiColor : baseColor}
+        strokeWidth={strokeW}
+        strokeLinejoin="round"
+        {...dashAttr}
+      />
+    </g>
+  );
+};
+
+// SmokePlume: deterministic rising wispy painted smoke puffs (soft radial gradient, zero hard circles)
+export const SmokePlume: React.FC<{
+  origin: Pt;
+  frame: number;
+  active: number; // 0..1 intensity
+  seed?: number;
+  driftX?: number;
+  riseY?: number;
+  count?: number;
+  baseRadius?: number;
+  dark?: boolean;
+}> = ({
+  origin,
+  frame,
+  active,
+  seed = 42,
+  driftX = 240,
+  riseY = 390,
+  count = 16,
+  baseRadius = 22,
+  dark = true,
+}) => {
+  const puffs = useMemo(() => {
+    const r = seeded(seed);
+    return Array.from({ length: count }, (_, i) => ({
+      phase: i / count,
+      jitterX: (r() - 0.5) * 44,
+      jitterY: (r() - 0.5) * 20,
+      sizeMul: 0.85 + r() * 0.65,
+      speed: 0.85 + r() * 0.3,
+    }));
+  }, [seed, count]);
+
+  if (active <= 0.01) return null;
+  const gradId = `smoke-grad-${seed}`;
+  const rgb = dark ? "72, 74, 82" : "108, 105, 100";
+
+  return (
+    <g opacity={clamp(active)}>
+      <defs>
+        <radialGradient id={gradId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={`rgba(${rgb}, 0.44)`} />
+          <stop offset="48%" stopColor={`rgba(${rgb}, 0.22)`} />
+          <stop offset="100%" stopColor={`rgba(${rgb}, 0)`} />
+        </radialGradient>
+      </defs>
+      {puffs.map((p, i) => {
+        const life = ((frame * 0.0055 * p.speed + p.phase) % 1 + 1) % 1;
+        const ease = Math.pow(life, 0.85);
+        const x = origin.x + driftX * Math.pow(ease, 1.35) + p.jitterX * ease;
+        const y = origin.y - riseY * ease + p.jitterY * ease;
+        const rad = baseRadius * p.sizeMul * (0.65 + ease * 3.1);
+        const op = Math.sin(life * Math.PI) * 0.92 * (1 - ease * 0.28);
+        return (
+          <circle
+            key={i}
+            cx={x}
+            cy={y}
+            r={rad}
+            fill={`url(#${gradId})`}
+            opacity={op}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// SteamJet: soft billowing white refinery steam rising & thinning cleanly to zero
+// ---------------------------------------------------------------------------
+export const SteamJet: React.FC<{
+  origin: Pt;
+  frame: number;
+  strength: number; // 1 = full steam, 0 = shut off completely
+  scale?: number;
+  seed?: number;
+}> = ({ origin, frame, strength, scale = 1, seed = 101 }) => {
+  const puffs = useMemo(() => {
+    const r = seeded(seed);
+    return Array.from({ length: 16 }, (_, i) => ({
+      phase: i / 16,
+      jx: (r() - 0.5) * 34,
+      spd: 0.82 + r() * 0.36,
+      sz: 0.85 + r() * 0.58,
+    }));
+  }, [seed]);
+
+  const s = clamp(strength);
+  if (s <= 0.01) return null;
+  const gradId = `steam-grad-${seed}`;
+
+  return (
+    <g opacity={s}>
+      <defs>
+        <radialGradient id={gradId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="rgba(250, 249, 246, 0.62)" />
+          <stop offset="46%" stopColor="rgba(244, 243, 238, 0.28)" />
+          <stop offset="100%" stopColor="rgba(244, 243, 238, 0)" />
+        </radialGradient>
+      </defs>
+      {puffs.map((p, i) => {
+        const life = ((frame * 0.022 * p.spd + p.phase) % 1 + 1) % 1;
+        const x = origin.x + life * 62 * scale + p.jx * life * scale;
+        const y = origin.y - life * 210 * scale * (0.45 + 0.55 * s);
+        const r = (22 + life * 62) * p.sz * scale * (0.55 + 0.45 * s);
+        const op = Math.sin(life * Math.PI) * 0.95 * s;
+        return (
+          <circle
+            key={i}
+            cx={x}
+            cy={y}
+            r={r}
+            fill={`url(#${gradId})`}
+            opacity={op}
+          />
+        );
+      })}
+    </g>
+  );
+};
+
+/** Exact midpoint of the open hillside catenary sag curve for leader-line tracking */
+export function getHillSagMidpoint(pts: Pt[], sag: number, hillStartIdx = 12): Pt {
+  const clampedStart = Math.max(0, Math.min(pts.length - 2, hillStartIdx));
+  const hillPts = pts.slice(clampedStart);
+  const hStart = hillPts[0];
+  const hEnd = hillPts[hillPts.length - 1];
+  const t = 0.52;
+  const f = t * (hillPts.length - 1);
+  const i = Math.min(hillPts.length - 2, Math.floor(f));
+  const lt = f - i;
+  const pRoad = {
+    x: hillPts[i].x + (hillPts[i + 1].x - hillPts[i].x) * lt,
+    y: hillPts[i].y + (hillPts[i + 1].y - hillPts[i].y) * lt,
+  };
+  const env = Math.sin(t * Math.PI);
+  const catX = hStart.x + (hEnd.x - hStart.x) * t + sag * 0.42 * env;
+  const catY = hStart.y + (hEnd.y - hStart.y) * t + sag * 1.18 * env;
+  const blend = clamp(sag / 95);
+  return {
+    x: pRoad.x + (catX - pRoad.x) * blend,
+    y: pRoad.y + (catY - pRoad.y) * blend,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// PaintedValveWheel: perspective-matched rotating painted iron spokes + hub nut
+// inside the painted rim of refinery.jpg (NO small white arcs on hubs!).
+// Masks out workers' sleeves and gloved hands so spokes turn cleanly behind them.
+// One spoke carries a warm sunlit oil-paint highlight so a slow quarter-turn
+// is unmistakable at a glance before stopping cleanly.
+// ---------------------------------------------------------------------------
+export const PaintedValveWheel: React.FC<{
+  index: number;
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  hubR: number;
+  angleRad: number;
+  spokes?: number;
+  fadeOpacity?: number;
+}> = ({ index, cx, cy, rx, ry, hubR, angleRad, spokes = 5, fadeOpacity = 1 }) => {
+  const op = clamp(fadeOpacity);
+  if (op <= 0.01) return null;
+
+  const innerRx = rx * 0.78;
+  const innerRy = ry * 0.78;
+  const spokeW = Math.max(7, rx * 0.145);
+  const clipId = `valve-clip-${index}`;
+  const maskId = `valve-hand-mask-${index}`;
+  const shadeId = `valve-shade-${index}`;
+  const blurId = `valve-paint-blur-${index}`;
+
+  return (
+    <g opacity={op}>
+      <defs>
+        <clipPath id={clipId}>
+          <ellipse cx={cx} cy={cy} rx={innerRx} ry={innerRy} />
+        </clipPath>
+        <mask id={maskId}>
+          <rect x={0} y={0} width={W} height={H} fill="white" />
+          {/* Hide rotating spokes behind workers' sleeves and gloved hands */}
+          {index === 0 ? (
+            <>
+              {/* Worker 1 shirt sleeve/shoulder covering left edge of wheel */}
+              <polygon points="360,420 426,420 418,525 466,645 482,720 360,720" fill="black" />
+              {/* Worker 1 right glove gripping bottom-right rim */}
+              <ellipse cx={542} cy={676} rx={48} ry={40} fill="black" />
+            </>
+          ) : null}
+          {index === 1 ? (
+            <>
+              {/* Worker 2 left glove gripping lower-left rim */}
+              <ellipse cx={692} cy={628} rx={36} ry={40} fill="black" />
+              {/* Worker 2 right sleeve covering far right edge */}
+              <ellipse cx={840} cy={555} rx={32} ry={66} fill="black" />
+            </>
+          ) : null}
+          {index === 2 ? (
+            <>
+              {/* Worker 3 left glove gripping lower-left rim */}
+              <ellipse cx={1188} cy={618} rx={28} ry={34} fill="black" />
+              {/* Worker 3 sleeve covering right edge */}
+              <ellipse cx={1298} cy={556} rx={24} ry={58} fill="black" />
+            </>
+          ) : null}
+          {index === 3 ? (
+            <>
+              {/* Worker 4 left glove gripping lower-left rim */}
+              <ellipse cx={1590} cy={608} rx={24} ry={30} fill="black" />
+              {/* Worker 4 sleeve covering right edge */}
+              <ellipse cx={1686} cy={552} rx={22} ry={54} fill="black" />
+            </>
+          ) : null}
+        </mask>
+        <radialGradient id={shadeId} cx="42%" cy="38%" r="65%">
+          <stop offset="0%" stopColor="rgba(168, 134, 114, 0.34)" />
+          <stop offset="100%" stopColor="rgba(88, 62, 52, 0.36)" />
+        </radialGradient>
+        <filter id={blurId} x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation="0.65" />
+        </filter>
+      </defs>
+
+      <g mask={`url(#${maskId})`} clipPath={`url(#${clipId})`} filter={`url(#${blurId})`}>
+        {/* Soft dusty interior wash strictly inside rim hole so original static spokes recede */}
+        <ellipse cx={cx} cy={cy} rx={innerRx} ry={innerRy} fill={`url(#${shadeId})`} />
+
+        {/* Rotating solid painted-iron spokes */}
+        {Array.from({ length: spokes }, (_, i) => {
+          const th = angleRad + (i * Math.PI * 2) / spokes - Math.PI / 2;
+          const isLead = i === 0; // Top-starting spoke carries warm sunlit oil-paint highlight
+          const sx = cx + Math.cos(th) * (hubR * 0.45);
+          const sy = cy + Math.sin(th) * (hubR * 0.5);
+          const ex = cx + Math.cos(th) * (innerRx * 1.05);
+          const ey = cy + Math.sin(th) * (innerRy * 1.05);
+          return (
+            <g key={i}>
+              {/* Deep rust shadow side */}
+              <line
+                x1={sx + 2}
+                y1={sy + 2.5}
+                x2={ex + 2}
+                y2={ey + 2.5}
+                stroke="#4A241A"
+                strokeWidth={spokeW + 1.5}
+                strokeLinecap="round"
+                opacity={0.72}
+              />
+              {/* Main painted red-brown iron spoke */}
+              <line
+                x1={sx}
+                y1={sy}
+                x2={ex}
+                y2={ey}
+                stroke={isLead ? "#9E4932" : "#7D3929"}
+                strokeWidth={spokeW}
+                strokeLinecap="round"
+              />
+              {/* Warm sunlit oil-paint bevel along spoke */}
+              <line
+                x1={sx - 1.5}
+                y1={sy - 1.8}
+                x2={ex - 1.5}
+                y2={ey - 1.8}
+                stroke={isLead ? "#F4D2A8" : "#C68868"}
+                strokeWidth={isLead ? spokeW * 0.44 : spokeW * 0.28}
+                strokeLinecap="round"
+                opacity={isLead ? 0.94 : 0.62}
+              />
+            </g>
+          );
+        })}
+
+        {/* Central iron hub boss & rotating directional paint highlight (no cartoon black stroke) */}
+        <ellipse
+          cx={cx}
+          cy={cy}
+          rx={hubR * 1.08}
+          ry={hubR * 1.22}
+          fill="#5C2D21"
+        />
+        <ellipse
+          cx={cx - 1.5}
+          cy={cy - 1.5}
+          rx={hubR * 0.72}
+          ry={hubR * 0.82}
+          fill="#844331"
+        />
+        <line
+          x1={cx + Math.cos(angleRad - Math.PI / 2) * (hubR * 0.08)}
+          y1={cy + Math.sin(angleRad - Math.PI / 2) * (hubR * 0.08)}
+          x2={cx + Math.cos(angleRad - Math.PI / 2) * (hubR * 0.66)}
+          y2={cy + Math.sin(angleRad - Math.PI / 2) * (hubR * 0.72)}
+          stroke="#F0D4B4"
+          strokeWidth={Math.max(3, hubR * 0.24)}
+          strokeLinecap="round"
+          opacity={0.92}
+        />
+      </g>
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// WaterArc: deterministic moving water spray droplets & splash cascading on tank
+// ---------------------------------------------------------------------------
+export const WaterArc: React.FC<{
+  from: Pt;
+  ctrl: Pt;
+  to: Pt;
+  frame: number;
+  seed?: number;
+}> = ({ from, ctrl, to, frame, seed = 77 }) => {
+  const drops = useMemo(() => {
+    const r = seeded(seed);
+    return {
+      jet: Array.from({ length: 34 }, (_, i) => ({
+        phase: i / 34,
+        spread: (r() - 0.5) * 20,
+        spd: 0.88 + r() * 0.28,
+        sz: 3 + r() * 5.5,
+      })),
+      cascade: Array.from({ length: 24 }, (_, i) => ({
+        phase: i / 24,
+        ox: (r() - 0.5) * 145,
+        spd: 0.78 + r() * 0.44,
+        len: 28 + r() * 38,
+      })),
+    };
+  }, [seed]);
+
+  const evalQuad = (t: number) => {
+    const mt = 1 - t;
+    return {
+      x: mt * mt * from.x + 2 * mt * t * ctrl.x + t * t * to.x,
+      y: mt * mt * from.y + 2 * mt * t * ctrl.y + t * t * to.y,
+    };
+  };
+
+  return (
+    <g>
+      <defs>
+        <filter id={`water-soft-${seed}`} x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="2.2" />
+        </filter>
+      </defs>
+      {/* Soft shimmering spray streaks along the hose arc */}
+      <g filter={`url(#water-soft-${seed})`}>
+        {drops.jet.map((d, i) => {
+          const t = ((frame * 0.045 * d.spd + d.phase) % 1 + 1) % 1;
+          const p = evalQuad(t);
+          const pNext = evalQuad(Math.min(1, t + 0.055));
+          const wid = d.sz * (0.5 + t * 1.35);
+          const op = Math.sin(t * Math.PI) * 0.36;
+          return (
+            <line
+              key={`j-${i}`}
+              x1={p.x}
+              y1={p.y + d.spread * t}
+              x2={pNext.x}
+              y2={pNext.y + d.spread * t * 1.2}
+              stroke={`rgba(242, 248, 255, ${op.toFixed(3)})`}
+              strokeWidth={wid}
+              strokeLinecap="round"
+            />
+          );
+        })}
+      </g>
+      {/* Soft cascading water streams running down the curved gas tank side */}
+      <g filter={`url(#water-soft-${seed})`}>
+        {drops.cascade.map((c, i) => {
+          const t = ((frame * 0.032 * c.spd + c.phase) % 1 + 1) % 1;
+          const x = to.x - 45 + c.ox;
+          const y = to.y + 8 + t * 320;
+          const op = Math.sin(t * Math.PI) * 0.28;
+          return (
+            <line
+              key={`c-${i}`}
+              x1={x}
+              y1={y}
+              x2={x + Math.sin(t * 4 + i) * 3}
+              y2={y + c.len}
+              stroke={`rgba(235, 244, 252, ${op.toFixed(3)})`}
+              strokeWidth={3}
+              strokeLinecap="round"
+            />
+          );
+        })}
+      </g>
+    </g>
+  );
+};
+
+// Re-export helpers for convenience
+export { clamp, easeInOutCubic, easeOutCubic };
+
+// ===== data.ts =====
+// Exact measured coordinates and shared visual constants for "Role Conflict: Why Some Leave and Some Stay in a Disaster" (pf-soc-many-roles-one-day)
+
+export const W = 1920;
+export const H = 1080;
+
+// One color, one meaning, first frame to last:
+// coral = line to home and family; teal = line to the job; door/window light and labels never use coral or teal.
+export const PAL = {
+  coral: "#D94E3B",
+  coralBright: "#FF7862",
+  coralHalo: "rgba(255, 244, 224, 0.72)",
+  teal: "#1F8A85",
+  tealBright: "#4FD1CB",
+  tealHalo: "rgba(255, 244, 224, 0.72)",
+  dotFill: "#2A2E35",
+  dotRing: "#F4ECDC",
+  paperBg: "#F4ECDC",
+  paperBorder: "rgba(44, 36, 26, 0.28)",
+  ink: "#1E2124",
+  leader: "#2B241D",
+  doorLight: "rgba(255, 232, 168, 0.78)",
+  windowDay: "rgba(255, 248, 220, 0.26)",
+  windowWarm: "rgba(255, 214, 120, 0.85)",
+  nightBlue: "#182842",
+  eveningRoom: "rgba(26, 22, 18, 0.34)",
+};
+
+export const FONT_LABEL = 46;
+export const FONT_FAMILY = "'Avenir Next', 'Helvetica Neue', system-ui, sans-serif";
+
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+export interface Cam {
+  scale: number; // always >= 1.06
+  cx: number; // world x mapped to screen center (960)
+  cy: number; // world y mapped to screen center (540)
+}
+
+/** Ensures a painted plate of size 1920x1080 covers the full screen with zero rough edges shown. */
+export function clampCam(cam: Cam): Cam {
+  const scale = Math.max(1.06, Math.min(2.6, cam.scale));
+  const halfW = W / (2 * scale);
+  const halfH = H / (2 * scale);
+  // Allow slight inset so rough paper borders are always cropped off (at least 1.06 -> >= 54px X, >= 30px Y crop)
+  const padX = Math.max(16, (W * 0.015) / scale);
+  const padY = Math.max(10, (H * 0.015) / scale);
+  const cx = Math.max(halfW + padX, Math.min(W - halfW - padX, cam.cx));
+  const cy = Math.max(halfH + padY, Math.min(H - halfH - padY, cam.cy));
+  return { scale, cx, cy };
+}
+
+export function lerpCam(a: Cam, b: Cam, t: number): Cam {
+  const c = Math.max(0, Math.min(1, t));
+  return clampCam({
+    scale: a.scale + (b.scale - a.scale) * c,
+    cx: a.cx + (b.cx - a.cx) * c,
+    cy: a.cy + (b.cy - a.cy) * c,
+  });
+}
+
+export function worldToScreen(pt: Pt, cam: Cam): Pt {
+  const c = clampCam(cam);
+  return {
+    x: (pt.x - c.cx) * c.scale + W / 2,
+    y: (pt.y - c.cy) * c.scale + H / 2,
+  };
+}
+
+/** Deterministic PRNG (Mulberry32) */
+export function seeded(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// =========================================================================
+// Measured pixel coordinates for the 5 painted plates (1920 x 1080)
+// =========================================================================
+
+export const HARBOR = {
+  smokeOrigin: { x: 1514, y: 478 },
+  smokeWaypoints: [
+    { x: 1514, y: 478 },
+    { x: 1538, y: 360 },
+    { x: 1605, y: 255 },
+    { x: 1710, y: 155 },
+    { x: 1850, y: 55 },
+  ],
+};
+
+export const DESK = {
+  // Window opening polygon on left wall (tucked cleanly behind roller shade)
+  windowPoly: "36,144 212,194 212,550 36,574",
+  windowUpperPoly: "36,144 212,194 212,316 36,274",
+  windowLowerPoly: "36,286 212,326 212,550 36,574",
+  // Exact painted floor sun trapezoid (shifted left to match floorboards)
+  floorSunPoly: "196,956 322,822 462,852 436,1022",
+  // Three closed doors (inner wood leaf rects)
+  doors: [
+    { x: 470, y: 200, w: 222, h: 514, cx: 581, topY: 156, knob: { x: 675, y: 488 } }, // Left: Braver?
+    { x: 1004, y: 200, w: 224, h: 514, cx: 1116, topY: 156, knob: { x: 1216, y: 488 } }, // Mid: Better trained?
+    { x: 1544, y: 200, w: 224, h: 514, cx: 1656, topY: 156, knob: { x: 1756, y: 488 } }, // Right: His two roles?
+  ],
+  capCenter: { x: 1276, y: 745 },
+  phoneCenter: { x: 646, y: 742 },
+  chairCenter: { x: 992, y: 760 },
+  // Camera framing showing plenty of quiet plaster wall above the 3 doors
+  doorsCam: clampCam({ scale: 1.09, cx: 1020, cy: 505 }),
+  // Wide desk view for s01
+  deskCam: clampCam({ scale: 1.08, cx: 960, cy: 540 }),
+  // Zoomed toward open right doorway for s07 (shows right door large on right side, quiet wall beside it for label)
+  doorOpenCam: clampCam({ scale: 1.82, cx: 1377, cy: 445 }),
+};
+
+export const TOWN = {
+  // Primary framing used identically across s08, s09, and s12 (locked hero camera!)
+  heroCam: clampCam({ scale: 1.07, cx: 1005, cy: 530 }),
+  // Slight closer framing for s02-s03 example pair
+  exampleCam: clampCam({ scale: 1.09, cx: 930, cy: 560 }),
+  // Landmarks
+  stationDoor: { x: 322, y: 492 },
+  refineryPort: { x: 482, y: 286 },
+  dockShed: { x: 268, y: 724 },
+  farmhouse: { x: 1776, y: 178 },
+  farmhouseWindow: { x: 1776, y: 176 },
+  // Houses
+  houseBlue: { x: 948, y: 706 }, // House C (blue, bottom center)
+  houseWhiteMid: { x: 805, y: 510 }, // House E (white w/ pink flowers)
+  houseWhiteLeft: { x: 602, y: 622 }, // House F (near station)
+  houseSmallUpper: { x: 758, y: 365 }, // House I (upper center)
+  houseCreamRight: { x: 1380, y: 570 }, // House D
+  // Single example worker pair for s02 and s03
+  exampleWorker: {
+    dot: { x: 678, y: 658 },
+    job: { x: 322, y: 492 },
+    home: { x: 948, y: 706 },
+  },
+  // Non-crossing pairs for s08 / s09 (strictly above or below the chief's road corridor!)
+  pairs: [
+    // Pair 1 (upper-left: refinery worker -> House H)
+    {
+      dot: { x: 605, y: 332 },
+      job: { x: 482, y: 286 },
+      home: { x: 752, y: 362 },
+    },
+    // Pair 2 (lower-mid: dock worker -> House C blue porch, below chief's road)
+    {
+      dot: { x: 695, y: 805 },
+      job: { x: 278, y: 742 },
+      home: { x: 890, y: 742 },
+    },
+    // Pair 3 (lower beach: dock worker -> House A foreground porch, below Pair 2)
+    {
+      dot: { x: 1095, y: 928 },
+      job: { x: 292, y: 768 },
+      home: { x: 1392, y: 882 },
+    },
+  ],
+  // The Chief (HERO of the film)
+  chief: {
+    dot: { x: 382, y: 525 },
+    job: { x: 322, y: 492 },
+    homeFarm: { x: 1702, y: 178 },
+    homeTown: { x: 948, y: 706 }, // Blue house in town for s12 hypothetical
+    // Exact waypoints along the painted sandy road clear of every roof and house front
+    roadPts: [
+      { x: 382, y: 525 },
+      { x: 432, y: 598 },
+      { x: 462, y: 678 },
+      { x: 545, y: 702 },
+      { x: 660, y: 705 },
+      { x: 750, y: 642 },
+      { x: 825, y: 592 },
+      { x: 960, y: 584 },
+      { x: 1095, y: 562 },
+      { x: 1185, y: 518 },
+      { x: 1250, y: 472 },
+      { x: 1360, y: 458 },
+      { x: 1438, y: 430 },
+      { x: 1498, y: 374 },
+      { x: 1558, y: 308 },
+      { x: 1602, y: 245 },
+      { x: 1630, y: 198 },
+      { x: 1702, y: 178 },
+    ] as Pt[],
+    // Index where the open hill road begins (safe grassy meadow below for deep slack sag)
+    hillRoadStartIdx: 12,
+  },
+};
+
+export const REFINERY = {
+  camStart: clampCam({ scale: 1.07, cx: 930, cy: 540 }),
+  camEnd: clampCam({ scale: 1.11, cx: 990, cy: 530 }),
+  // 4 painted red vertical valve wheels measured on the NEW refinery.jpg (four men seen from behind)
+  wheels: [
+    { cx: 496, cy: 570, rx: 115, ry: 137, hubR: 22, spokes: 5 }, // Worker 1 (leftmost)
+    { cx: 749, cy: 568, rx: 105, ry: 126, hubR: 19, spokes: 5 }, // Worker 2
+    { cx: 1228, cy: 566, rx: 82, ry: 107, hubR: 15, spokes: 5 }, // Worker 3
+    { cx: 1626, cy: 562, rx: 75, ry: 95, hubR: 13, spokes: 5 }, // Worker 4 (rightmost)
+  ],
+};
+
+export const TANK = {
+  camStart: clampCam({ scale: 1.07, cx: 955, cy: 540 }),
+  camEnd: clampCam({ scale: 1.12, cx: 985, cy: 525 }),
+  nozzle: { x: 626, y: 520 },
+  arcCtrl: { x: 960, y: 295 },
+  impact: { x: 1248, y: 290 },
+  flame: { x: 1340, y: 262 },
+  smokeOrigin: { x: 1344, y: 224 },
+  // Anchor dot on firefighter's back/waist (never face!)
+  firefighterDot: { x: 348, y: 668 },
+  offLeftSlackEnd: { x: 20, y: 770 },
+  offLeftTightEnd: { x: 20, y: 705 },
+};
+
+// ===== svgimg.tsx =====
+import React from "react";
+import { continueRender, delayRender } from "remotion";
+
+// A picture inside an SVG that holds the frame until its file is in (a plain <image> does not wait, and single frames are drawn without it).
+const Held: React.FC<React.SVGProps<SVGImageElement>> = (props) => {
+  const [handle] = React.useState(() => delayRender("svg picture " + String(props.href)));
+  const free = React.useCallback(() => continueRender(handle), [handle]);
+  React.useEffect(() => free, [free]);
+  return <image {...props} onLoad={free} onError={free} />;
+};
+export const SvgImg: React.FC<React.SVGProps<SVGImageElement>> = (props) => <Held key={String(props.href)} {...props} />;
+
+// ===== scenes.tsx =====
+import React from "react";
+import { Img, staticFile } from "remotion";
+import {
+  BrandEnd,
+  BrandTitle,
+  CountdownRing,
+  SceneFrame,
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  fadeIn,
+  fadeOut,
+  fadeWindow,
+  lerp,
+  progress,
+  useScene,
+  type SceneMap,
+} from "../../engine/src";
+import {
+  DESK,
+  H,
+  HARBOR,
+  PAL,
+  REFINERY,
+  TANK,
+  TOWN,
+  W,
+  clampCam,
+  lerpCam,
+  worldToScreen,
+  type Cam,
+} from "./data";
+import {
+  AnchorDot,
+  LeaderLine,
+  OverlaySvg,
+  PaperTag,
+  PlateLayer,
+  PaintedValveWheel,
+  SmokePlume,
+  TensionLine,
+  WaterArc,
+  buildLinePath,
+  buildRoadLinePath,
+  getHillSagMidpoint,
+} from "./components";
+
+// Shared door glow helper (soft borderless warm amber lighting strictly on the closed door wood)
+const DoorLight: React.FC<{
+  door: (typeof DESK.doors)[number];
+  amount: number; // 0..1
+}> = ({ door, amount }) => {
+  const a = clamp(amount);
+  if (a <= 0.01) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: door.x - 10,
+        top: door.y - 10,
+        width: door.w + 20,
+        height: door.h * 0.78,
+        background: `radial-gradient(ellipse 68% 64% at 50% 48%, rgba(255, 232, 168, ${(0.58 * a).toFixed(3)}) 0%, rgba(248, 210, 125, ${(0.28 * a).toFixed(3)}) 46%, rgba(248, 210, 125, 0) 86%)`,
+        pointerEvents: "none",
+        mixBlendMode: "screen",
+      }}
+    />
+  );
+};
+
+// Shared window + floor sunlight controller for desk.jpg (day <-> night transitions)
+const DeskLightOverlay: React.FC<{
+  night: number; // 0 = bright day, 1 = deep night
+  warmEvening?: number; // 0..1 gentle late-afternoon gold shift
+}> = ({ night, warmEvening = 0 }) => {
+  const n = clamp(night);
+  const w = clamp(warmEvening);
+  return (
+    <svg
+      width={W}
+      height={H}
+      viewBox={`0 0 ${W} ${H}`}
+      style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+    >
+      <defs>
+        <filter id="desk-sun-soft" x="-15%" y="-15%" width="130%" height="130%">
+          <feGaussianBlur stdDeviation="8" />
+        </filter>
+      </defs>
+      {/* Window pane daylight / deep indigo night tint */}
+      {n > 0.01 ? (
+        <g>
+          <polygon
+            points={DESK.windowPoly}
+            fill="#1D3A75"
+            opacity={n * 0.92}
+            style={{ mixBlendMode: "multiply" }}
+          />
+          <polygon
+            points={DESK.windowPoly}
+            fill="#0A1736"
+            opacity={n * 0.62}
+          />
+        </g>
+      ) : null}
+      {/* Warm golden afternoon glow in window */}
+      {w > 0.01 ? (
+        <polygon
+          points={DESK.windowPoly}
+          fill="rgba(255, 212, 128, 1)"
+          opacity={w * 0.34}
+        />
+      ) : null}
+      {/* Bright morning bounce on floor sun patch during daytime */}
+      {n < 0.99 ? (
+        <polygon
+          points={DESK.floorSunPoly}
+          fill={w > 0.2 ? "rgba(255, 206, 118, 1)" : "rgba(255, 244, 200, 1)"}
+          opacity={(1 - n) * (0.28 + w * 0.14)}
+          filter="url(#desk-sun-soft)"
+        />
+      ) : null}
+      {/* Soft shadow over floor sun patch at night (no hard trapezoid edge) */}
+      {n > 0.01 ? (
+        <polygon
+          points={DESK.floorSunPoly}
+          fill="#141822"
+          opacity={n * 0.46}
+          filter="url(#desk-sun-soft)"
+        />
+      ) : null}
+    </svg>
+  );
+};
+
+// Helper: shared screen-space position of the 3 doors' label centers
+function getDoorLabelPositions(cam: Cam) {
+  return DESK.doors.map((d) => {
+    const top = worldToScreen({ x: d.cx, y: d.topY }, cam);
+    return {
+      // Keep right label safely inside x<=1824 and clear of top-right Hex mark (x>1800, y<120)
+      x: Math.min(1635, Math.max(240, top.x)),
+      y: Math.max(104, top.y - 54),
+      anchor: { x: top.x, y: top.y },
+    };
+  });
+}
+
+// Helper: smooth farm window glow pulsing subtly (steady amber radial gradient, never coral/teal)
+const FarmWindowGlow: React.FC<{ intensity: number; radius?: number }> = ({
+  intensity,
+  radius = 36,
+}) => {
+  const a = clamp(intensity);
+  if (a <= 0.01) return null;
+  const { x, y } = TOWN.farmhouseWindow;
+  return (
+    <g opacity={a}>
+      <defs>
+        <radialGradient id="farm-win-grad" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="rgba(255, 240, 180, 0.85)" />
+          <stop offset="38%" stopColor="rgba(255, 214, 112, 0.45)" />
+          <stop offset="100%" stopColor="rgba(255, 214, 112, 0)" />
+        </radialGradient>
+      </defs>
+      <circle cx={x} cy={y} r={radius * 1.65} fill="url(#farm-win-grad)" />
+    </g>
+  );
+};
+
+// Helper: town house window warm pulse (soft amber radial gradient)
+const HouseWindowGlow: React.FC<{
+  at: { x: number; y: number };
+  intensity: number;
+  radius?: number;
+}> = ({ at, intensity, radius = 40 }) => {
+  const a = clamp(intensity);
+  if (a <= 0.01) return null;
+  const gid = `house-win-${Math.round(at.x)}-${Math.round(at.y)}`;
+  return (
+    <g opacity={a}>
+      <defs>
+        <radialGradient id={gid} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="rgba(255, 242, 186, 0.82)" />
+          <stop offset="40%" stopColor="rgba(255, 214, 118, 0.42)" />
+          <stop offset="100%" stopColor="rgba(255, 214, 118, 0)" />
+        </radialGradient>
+      </defs>
+      <circle cx={at.x} cy={at.y} r={radius * 1.55} fill={`url(#${gid})`} />
+    </g>
+  );
+};
+
+// =========================================================================
+// s01 — Hook: harbor.jpg (distant smoke rises) -> desk.jpg (3 day/night cycles)
+// =========================================================================
+const s01: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fExploded = at("exploded");
+  const fTexasCity = at("Texas City");
+  const fChief = at("police chief");
+  const fHours = at("hours", { offsetSec: -0.56 }); // start of "72"
+  const fQuestion = at("What let him");
+
+  // Cross-fade smoothly from harbor to chief's desk on "police chief"
+  const deskBlend = easeInOutCubic(progress(frame, fChief - 8, 16));
+  const harborCam = lerpCam(
+    clampCam({ scale: 1.07, cx: 960, cy: 540 }),
+    clampCam({ scale: 1.13, cx: 1055, cy: 490 }),
+    easeInOutCubic(progress(frame, 0, fChief))
+  );
+  const deskCam = lerpCam(
+    clampCam({ scale: 1.07, cx: 912, cy: 540 }),
+    clampCam({ scale: 1.09, cx: 924, cy: 525 }),
+    easeInOutCubic(progress(frame, fChief, durationInFrames - fChief))
+  );
+
+  // Far smoke rises slowly only after "exploded"
+  const smokeActive = easeOutCubic(progress(frame, fExploded, 24));
+
+  // Three unmistakable day -> night -> day cycles across "72 hours without going home"
+  // fHours = frame 262 (8.74 s); 3 full 28-frame cycles (84 frames -> f262..f346):
+  //   Cycle 1: day f262 -> deep night f276 -> day f290
+  //   Cycle 2: day f290 -> deep night f304 -> day f318
+  //   Cycle 3: day f318 -> deep night f332 -> day f346
+  let night = 0;
+  let roomDim = 0;
+  if (frame >= fHours) {
+    const df = frame - fHours;
+    if (df < 84) {
+      const phase = (df / 28) * Math.PI * 2;
+      const raw = 0.5 - 0.5 * Math.cos(phase);
+      night = Math.pow(raw, 0.72);
+      roomDim = night * 0.52;
+    } else {
+      // Settle smoothly from bright day into calm dusk for the closing question
+      const settle = easeInOutCubic(progress(frame, fHours + 84, 24));
+      night = lerp(0, 0.30, settle);
+      roomDim = lerp(0, 0.16, settle);
+    }
+  }
+
+  const labelTexasOp = fadeWindow(frame, fTexasCity, fChief - 8, 12, 10);
+  const label72Op = fadeIn(frame, fHours, 12);
+  // Subtle settling warm light after question begins so last moment stays quiet & dignified
+  const questionGlow = easeInOutCubic(progress(frame, fQuestion, 24)) * 0.22;
+
+  return (
+    <SceneFrame>
+      {/* Part 1: Harbor plate */}
+      {deskBlend < 0.999 ? (
+        <PlateLayer src="harbor.jpg" cam={harborCam} opacity={1 - deskBlend}>
+          <svg
+            width={W}
+            height={H}
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            <SmokePlume
+              origin={HARBOR.smokeOrigin}
+              frame={Math.max(0, frame - fExploded)}
+              active={smokeActive}
+              seed={19}
+              driftX={290}
+              riseY={430}
+              count={18}
+              baseRadius={26}
+              dark
+            />
+          </svg>
+        </PlateLayer>
+      ) : null}
+
+      {/* Part 2: Chief's desk plate */}
+      {deskBlend > 0.001 ? (
+        <PlateLayer
+          src="desk.jpg"
+          cam={deskCam}
+          opacity={deskBlend}
+          dimOpacity={roomDim}
+          dimColor="#131C2E"
+        >
+          <DeskLightOverlay night={night} warmEvening={questionGlow} />
+        </PlateLayer>
+      ) : null}
+
+      {/* Labels OUTSIDE camera */}
+      <PaperTag
+        text="Texas City, 1947"
+        x={1160}
+        y={145}
+        opacity={labelTexasOp}
+        fixedNumberReason="historical year 1947, not a count"
+      />
+      <PaperTag
+        text="72 hours"
+        x={548}
+        y={104}
+        opacity={label72Op * deskBlend}
+        fixedNumberReason="spoken duration 72 hours, shown as 3 day-night cycles"
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// title_card — shared STEMhop title card (2.4 s)
+// =========================================================================
+const title_card: React.FC = () => <BrandTitle />;
+
+// =========================================================================
+// s02 — town.jpg: single example worker pair; status & role labels
+// =========================================================================
+const s02: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fJob = at("job");
+  const fFamily = at("your family");
+  const fHurt = at("hurt");
+  const fStatus = at("status");
+  const fMember = at("Family member");
+  const fRole = at("role");
+  const fExpect = at("expect");
+
+  // First second after title card ALREADY moves smoothly!
+  const cam = lerpCam(
+    clampCam({ scale: 1.07, cx: 985, cy: 545 }),
+    TOWN.exampleCam,
+    easeInOutCubic(progress(frame, 0, Math.min(durationInFrames, 90)))
+  );
+
+  const ex = TOWN.exampleWorker;
+  const dotOp = fadeIn(frame, 0, 12);
+  const jobDraw = easeOutCubic(progress(frame, fJob, 22));
+  const famDraw = easeOutCubic(progress(frame, fFamily, 22));
+
+  // Lines start slightly loose, then pull taut straight on "hurt"
+  const pullTight = easeInOutCubic(progress(frame, fHurt - 4, 22));
+  const sagVal = lerp(34, 0, pullTight);
+
+  const jobPath = buildLinePath(ex.dot, ex.job, { sag: sagVal * 0.7 });
+  const famPath = buildLinePath(ex.dot, ex.home, { sag: sagVal });
+
+  // Pulse indicators when each status / role is spoken
+  const stationGlow =
+    easeOutCubic(progress(frame, fStatus - 6, 12)) *
+    (1 - easeInOutCubic(progress(frame, fMember, 18)));
+  const houseGlow =
+    easeOutCubic(progress(frame, fMember - 6, 14)) *
+    (0.35 + 0.65 * (1 - easeInOutCubic(progress(frame, fRole, 20))));
+
+  // Action dot wave along lines on "role ... expect" so the picture keeps moving meaningfully
+  const rolePulseJob = progress(frame, fRole, 28);
+  const rolePulseFam = progress(frame, fExpect - 6, 28);
+
+  const sketchOp = fadeIn(frame, fJob, 14);
+  const statusOp = fadeWindow(frame, fStatus - 4, fRole - 12, 12, 12);
+  const roleOp = fadeIn(frame, fRole, 12);
+
+  return (
+    <SceneFrame>
+      <PlateLayer src="town.jpg" cam={cam}>
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Subtle warm glow on police station when status is named */}
+          {stationGlow > 0.01 ? (
+            <ellipse
+              cx={TOWN.stationDoor.x}
+              cy={TOWN.stationDoor.y - 12}
+              rx={125}
+              ry={78}
+              fill="rgba(255, 224, 138, 0.28)"
+              opacity={stationGlow}
+            />
+          ) : null}
+          <HouseWindowGlow at={ex.home} intensity={houseGlow} radius={38} />
+
+          <TensionLine d={jobPath} kind="teal" draw={jobDraw} width={9} bright={stationGlow * 0.45} />
+          <TensionLine d={famPath} kind="coral" draw={famDraw} width={9} bright={houseGlow * 0.45} />
+
+          {/* Traveling expectations pulse on "role" */}
+          {rolePulseJob > 0.02 && rolePulseJob < 0.98 ? (
+            <circle
+              cx={lerp(ex.dot.x, ex.job.x, rolePulseJob)}
+              cy={lerp(ex.dot.y, ex.job.y, rolePulseJob)}
+              r={12}
+              fill={PAL.tealBright}
+              stroke={PAL.paperBg}
+              strokeWidth={3}
+            />
+          ) : null}
+          {rolePulseFam > 0.02 && rolePulseFam < 0.98 ? (
+            <circle
+              cx={lerp(ex.dot.x, ex.home.x, rolePulseFam)}
+              cy={lerp(ex.dot.y, ex.home.y, rolePulseFam)}
+              r={12}
+              fill={PAL.coralBright}
+              stroke={PAL.paperBg}
+              strokeWidth={3}
+            />
+          ) : null}
+
+          <AnchorDot
+            at={ex.dot}
+            r={12}
+            opacity={dotOp}
+            pulse={pullTight > 0.01 && pullTight < 0.99 ? pullTight : 0}
+          />
+        </svg>
+      </PlateLayer>
+
+      {/* Top sky caption: always visible whenever lines are on town.jpg */}
+      <PaperTag text="A sketch of the pull" x={960} y={104} opacity={sketchOp} />
+      <PaperTag
+        text="Status: a position"
+        x={565}
+        y={220}
+        opacity={statusOp}
+      />
+      <PaperTag
+        text="Role: expected actions"
+        x={1240}
+        y={928}
+        opacity={roleOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s03 — town.jpg: role conflict; tremble; great majority put family first
+// =========================================================================
+const s03: React.FC = () => {
+  const { frame, at } = useScene();
+  const fConflict = at("role conflict");
+  const fKillian = at("Killian");
+  const fTexas = at("Texas City");
+  const fCaught = at("caught");
+  const fFamily = at("family");
+  const fFirst = at("first");
+
+  // Seamless start from s02 end camera
+  const cam = lerpCam(
+    TOWN.exampleCam,
+    clampCam({ scale: 1.15, cx: 880, cy: 590 }),
+    easeInOutCubic(progress(frame, fKillian, 90))
+  );
+
+  const ex = TOWN.exampleWorker;
+
+  // Carry over fading of s02 labels gently over first 12 frames
+  const oldRoleOp = fadeOut(frame, 0, 12);
+
+  // Subtle tug back and forth on "one role keeps you from meeting another"
+  const tugLeft = Math.sin(clamp((frame - 12) / 38) * Math.PI) * (frame < 56 ? 1 : 0);
+  const tugRight = Math.sin(clamp((frame - 56) / 38) * Math.PI) * (frame >= 56 && frame < 100 ? 1 : 0);
+  const dotX = ex.dot.x - tugLeft * 20 + tugRight * 20;
+  const dotY = ex.dot.y - tugLeft * 9 + tugRight * 4;
+  const dotPt = { x: dotX, y: dotY };
+
+  // Tight straight lines carry a very small taut tremble on "role conflict" and "caught" (no waves!)
+  const tremble1 =
+    fadeIn(frame, fConflict - 6, 10) *
+    (1 - 0.55 * easeInOutCubic(progress(frame, fKillian + 20, 40)));
+  const tremble2 =
+    fadeIn(frame, fCaught - 6, 10) *
+    (1 - easeInOutCubic(progress(frame, fFamily, 18)));
+  const trembleAmp = Math.max(tremble1 * 1.6, tremble2 * 1.8);
+  const phase = frame * 1.35;
+
+  // Two-step dusk shift so the light tracks the story ("Texas City" -> "caught that way")
+  const studyShift1 = easeInOutCubic(progress(frame, fTexas, 36)) * 0.11;
+  const studyShift2 = easeInOutCubic(progress(frame, fCaught - 8, 32)) * 0.14;
+  const studyShift = studyShift1 + studyShift2;
+  const caughtRing = progress(frame, fCaught, 36);
+  // Both taut lines pull bright in competition on "caught", then resolve on "family ... first"
+  const caughtPull =
+    fadeIn(frame, fCaught - 6, 12) *
+    (1 - easeInOutCubic(progress(frame, fFamily - 4, 18)));
+  const stationCaughtGlow = caughtPull * 0.78;
+
+  // On "family ... first": coral line brightens & thickens; teal fades quietly (never gone!)
+  const famPick = easeInOutCubic(progress(frame, fFamily - 6, 20));
+  const firstHit = easeInOutCubic(progress(frame, fFirst - 6, 16));
+  const tealOp = lerp(1, 0.24, Math.max(famPick * 0.65, firstHit));
+  const coralBright = clamp(caughtPull * 0.7 + famPick * 0.8 + firstHit * 0.2);
+
+  const jobPath = buildLinePath(dotPt, ex.job, { tremble: trembleAmp, phase });
+  const famPath = buildLinePath(dotPt, ex.home, { tremble: trembleAmp * (1 - firstHit * 0.7), phase: phase + 1.2 });
+
+  const conflictOp = fadeWindow(frame, fConflict, fFamily - 14, 12, 12);
+  const majorityOp = fadeIn(frame, fFirst - 12, 14);
+  const sDot = worldToScreen(dotPt, cam);
+
+  return (
+    <SceneFrame>
+      <PlateLayer
+        src="town.jpg"
+        cam={cam}
+        dimOpacity={studyShift}
+        dimColor="#1F1926"
+      >
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Soft warm glow on police station & home on "caught" as both roles pull at once */}
+          {stationCaughtGlow > 0.01 ? (
+            <g opacity={stationCaughtGlow}>
+              <defs>
+                <radialGradient id="s03-station-glow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="rgba(255, 232, 162, 0.52)" />
+                  <stop offset="52%" stopColor="rgba(255, 214, 122, 0.24)" />
+                  <stop offset="100%" stopColor="rgba(255, 214, 122, 0)" />
+                </radialGradient>
+              </defs>
+              <ellipse
+                cx={TOWN.stationDoor.x}
+                cy={TOWN.stationDoor.y - 12}
+                rx={155}
+                ry={96}
+                fill="url(#s03-station-glow)"
+              />
+            </g>
+          ) : null}
+          {/* Warm glow highlights home on "caught" and "family ... first" */}
+          <HouseWindowGlow
+            at={ex.home}
+            intensity={clamp(0.35 + caughtPull * 0.45 + famPick * 0.65)}
+            radius={42}
+          />
+          <TensionLine
+            d={jobPath}
+            kind="teal"
+            width={9 + caughtPull * 2}
+            opacity={tealOp}
+            bright={caughtPull * 0.65}
+          />
+          <TensionLine
+            d={famPath}
+            kind="coral"
+            width={9 + caughtPull * 2 + famPick * 4}
+            bright={coralBright}
+          />
+          <AnchorDot
+            at={dotPt}
+            r={12}
+            pulse={caughtRing > 0.02 && caughtRing < 0.98 ? caughtRing : 0}
+            pulseColor={PAL.paperBg}
+          />
+        </svg>
+      </PlateLayer>
+
+      <OverlaySvg>
+        <LeaderLine
+          from={{ x: sDot.x, y: sDot.y - 120 }}
+          to={{ x: sDot.x, y: sDot.y - 20 }}
+          opacity={conflictOp}
+        />
+      </OverlaySvg>
+
+      <PaperTag text="A sketch of the pull" x={960} y={104} />
+      <PaperTag
+        text="Role: expected actions"
+        x={1240}
+        y={928}
+        opacity={oldRoleOp}
+      />
+      <PaperTag
+        text="Role conflict"
+        x={sDot.x}
+        y={Math.max(190, sDot.y - 155)}
+        opacity={conflictOp}
+      />
+      <PaperTag
+        text="Most torn interviewees: family or friends first"
+        x={960}
+        y={936}
+        opacity={majorityOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s04 — refinery.jpg (new painting, 4 men from behind):
+//       painted-over wheel spokes turn slowly a quarter-turn and then stop.
+//       Leave the painted steam as it is.
+// =========================================================================
+const s04: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fStayed = at("stayed");
+  const fTrained = at("trained");
+  const fLeaving = at("Leaving early");
+
+  const cam = lerpCam(
+    REFINERY.camStart,
+    REFINERY.camEnd,
+    easeInOutCubic(progress(frame, 0, durationInFrames))
+  );
+
+  // All four wheels turn slowly clockwise by a clear quarter-turn (90°) and STOP firmly by ~f158
+  const wheelCloseStart = [10, 22, 34, 46];
+  const wheelCloseDur = 112;
+
+  const stayedOp = fadeIn(frame, fStayed - 10, 12);
+  const trainedOp = fadeIn(frame, fTrained - 8, 12);
+  // Subtle settling warm light after valves shut so last 2s stay calm and deliberate
+  const safeGlow = easeInOutCubic(progress(frame, fLeaving, 36)) * 0.08;
+
+  return (
+    <SceneFrame>
+      <PlateLayer src="refinery.jpg" cam={cam}>
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Painted-over vertical valve wheel spokes visibly turn a slow quarter-turn then stop */}
+          {REFINERY.wheels.map((w, i) => {
+            const p = easeInOutCubic(progress(frame, wheelCloseStart[i], wheelCloseDur));
+            const angleRad = p * (Math.PI / 2); // exact slow 90° clockwise quarter-turn, then stopped
+            return (
+              <PaintedValveWheel
+                key={i}
+                index={i}
+                cx={w.cx}
+                cy={w.cy}
+                rx={w.rx}
+                ry={w.ry}
+                hubR={w.hubR}
+                spokes={w.spokes}
+                angleRad={angleRad}
+              />
+            );
+          })}
+          {/* Soft warm daylight glint once safely shut down */}
+          {safeGlow > 0.005 ? (
+            <rect width={W} height={H} fill="rgba(255, 228, 168, 1)" opacity={safeGlow} />
+          ) : null}
+        </svg>
+      </PlateLayer>
+
+      {/* Top sky clear of all hard hats and below top-right Hex mark */}
+      <PaperTag
+        text="Most Texas City refinery workers stayed"
+        x={1400}
+        y={96}
+        fontSize={42}
+        opacity={stayedOp}
+      />
+      <PaperTag
+        text="Trained to shut down safely"
+        x={1425}
+        y={180}
+        fontSize={42}
+        opacity={trainedOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s05 — desk.jpg: three closed doors light up one by one as choices are named
+// =========================================================================
+const s05: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fBraver = at("braver");
+  const fTrained = at("trained");
+  const fRoles = at("two roles");
+
+  // Smooth settle onto the 3 doors with generous wall space above for labels
+  const cam = lerpCam(
+    DESK.deskCam,
+    DESK.doorsCam,
+    easeInOutCubic(progress(frame, 0, 38))
+  );
+
+  const pos = getDoorLabelPositions(cam);
+
+  // Each door lights strongly as named, then eases smoothly to equal soft glow before s06_hold
+  const settle = easeInOutCubic(progress(frame, durationInFrames - 22, 22));
+  const peak0 =
+    fadeIn(frame, fBraver - 6, 10) *
+    (1 - 0.55 * easeInOutCubic(progress(frame, fTrained - 6, 12)));
+  const peak1 =
+    fadeIn(frame, fTrained - 6, 10) *
+    (1 - 0.55 * easeInOutCubic(progress(frame, fRoles - 6, 12)));
+  const peak2 = fadeIn(frame, fRoles - 6, 10);
+
+  const glows = [
+    lerp(peak0, 0.36, settle),
+    lerp(peak1, 0.36, settle),
+    lerp(peak2, 0.36, settle),
+  ];
+
+  const op0 = fadeIn(frame, fBraver - 6, 10);
+  const op1 = fadeIn(frame, fTrained - 6, 10);
+  const op2 = fadeIn(frame, fRoles - 6, 10);
+
+  // Subtle window shift across s05
+  const warm = easeInOutCubic(progress(frame, 0, durationInFrames)) * 0.25;
+
+  return (
+    <SceneFrame>
+      <PlateLayer src="desk.jpg" cam={cam}>
+        <DeskLightOverlay night={0.08} warmEvening={warm} />
+        {DESK.doors.map((d, i) => (
+          <DoorLight key={i} door={d} amount={glows[i]} />
+        ))}
+      </PlateLayer>
+
+      <PaperTag text="Braver?" x={pos[0].x} y={pos[0].y} opacity={op0} />
+      <PaperTag text="Better trained?" x={pos[1].x} y={pos[1].y} opacity={op1} />
+      <PaperTag text="His two roles?" x={pos[2].x} y={pos[2].y} opacity={op2} />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s06_hold — Silent 5 s hold: 3 closed doors equally lit; only window light shifts
+// =========================================================================
+const s06_hold: React.FC = () => {
+  const { frame, durationInFrames } = useScene();
+  const cam = DESK.doorsCam;
+  const pos = getDoorLabelPositions(cam);
+
+  // Only the window light shifts gently during the hold; ALL three doors stay identically lit
+  const t = easeInOutCubic(progress(frame, 0, durationInFrames));
+  const warmEvening = lerp(0.25, 0.68, t);
+  const night = lerp(0.08, 0.22, t);
+
+  return (
+    <SceneFrame>
+      <PlateLayer src="desk.jpg" cam={cam}>
+        <DeskLightOverlay night={night} warmEvening={warmEvening} />
+        {DESK.doors.map((d, i) => (
+          <DoorLight key={i} door={d} amount={0.36} />
+        ))}
+      </PlateLayer>
+
+      <PaperTag text="Braver?" x={pos[0].x} y={pos[0].y} />
+      <PaperTag text="Better trained?" x={pos[1].x} y={pos[1].y} />
+      <PaperTag text="His two roles?" x={pos[2].x} y={pos[2].y} />
+      <CountdownRing durationSec={5} />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s07 — desk.jpg: right door swings open onto the road & lit farmhouse
+// =========================================================================
+const s07: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fOut = at("out of town");
+  const fSafe = at("safe");
+  const fBrave = at("Brave or not");
+
+  // Other two labels fade out smoothly as right door opens
+  const oldLabelsOp = fadeOut(frame, 2, 14);
+  const rightLabelOp = fadeOut(frame, fOut - 4, 12);
+
+  // Right door swings inward around its LEFT hinge (x=1544, knob on right at 1756!)
+  const swing = easeInOutCubic(progress(frame, fOut - 4, 34));
+  const doorAngleDeg = -76 * swing;
+
+  // Camera pushes cleanly toward the open right doorway and arrives before "Brave or not"
+  const cam = lerpCam(
+    DESK.doorsCam,
+    DESK.doorOpenCam,
+    easeInOutCubic(progress(frame, fOut + 4, 72))
+  );
+
+  const posBefore = getDoorLabelPositions(DESK.doorsCam);
+  const safeOp = fadeIn(frame, fSafe - 14, 14);
+  const farmGlow = 0.55 + 0.45 * easeInOutCubic(progress(frame, fOut + 12, 30));
+  const roomDim = lerp(0.06, 0.24, easeInOutCubic(progress(frame, fBrave, 45)));
+
+  // Anchor "His family: away and safe" in world space on quiet plaster wall between middle & right doors
+  const sTagPos = worldToScreen({ x: 1384, y: 432 }, cam);
+
+  const d = DESK.doors[2]; // Right door
+
+  return (
+    <SceneFrame>
+      <PlateLayer src="desk.jpg" cam={cam} dimOpacity={roomDim} dimColor="#18151D">
+        <DeskLightOverlay night={lerp(0.22, 0.36, progress(frame, 0, durationInFrames))} warmEvening={0.68} />
+
+        {/* Reveal inside the doorway: matched crop of town.jpg showing road & lit farmhouse */}
+        {swing > 0.01 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: d.x,
+              top: d.y,
+              width: d.w,
+              height: d.h,
+              overflow: "hidden",
+              // Seamless sunset sky extending above town.jpg top edge
+              background:
+                "linear-gradient(to bottom, rgb(206, 152, 160) 0px, rgb(215, 158, 152) 195px, rgb(186, 178, 138) 514px)",
+              boxShadow: "inset 0 0 24px rgba(12, 10, 14, 0.55)",
+            }}
+          >
+            {/* Crop town.jpg to the winding hill road + ONE large farmhouse; bottom ends at townY=353 (no House K, no lower palm tree) */}
+            <Img
+              src={staticFile("town.jpg")}
+              style={{
+                position: "absolute",
+                width: W * 0.96,
+                height: H * 0.96,
+                left: -(1580 * 0.96),
+                top: 175,
+                maxWidth: "none",
+                WebkitMaskImage:
+                  "linear-gradient(to bottom, transparent 0px, black 44px)",
+                maskImage:
+                  "linear-gradient(to bottom, transparent 0px, black 44px)",
+              }}
+            />
+            {/* Warm glowing farmhouse window pulse matched to scaled coordinates */}
+            <div
+              style={{
+                position: "absolute",
+                left: (1776 - 1580) * 0.96 - 38,
+                top: 175 + 176 * 0.96 - 38,
+                width: 76,
+                height: 76,
+                borderRadius: "50%",
+                background: `radial-gradient(circle, rgba(255, 240, 180, ${(0.84 * farmGlow).toFixed(3)}) 0%, rgba(255, 210, 110, ${(0.40 * farmGlow).toFixed(3)}) 45%, rgba(255, 210, 110, 0) 72%)`,
+                pointerEvents: "none",
+              }}
+            />
+          </div>
+        ) : null}
+
+        {/* The painted wooden door leaf swinging open in 3D around its left hinge */}
+        <div
+          style={{
+            position: "absolute",
+            left: d.x,
+            top: d.y,
+            width: d.w,
+            height: d.h,
+            transformOrigin: "0% 50%",
+            transform: `perspective(950px) rotateY(${doorAngleDeg.toFixed(2)}deg)`,
+            overflow: "hidden",
+            boxShadow: swing > 0.02 ? "8px 0 24px rgba(0, 0, 0, 0.45)" : "none",
+          }}
+        >
+          <Img
+            src={staticFile("desk.jpg")}
+            style={{
+              position: "absolute",
+              width: W,
+              height: H,
+              left: -d.x,
+              top: -d.y,
+              maxWidth: "none",
+            }}
+          />
+          {swing > 0.02 ? (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                backgroundColor: "#1a1008",
+                opacity: swing * 0.28,
+              }}
+            />
+          ) : null}
+        </div>
+      </PlateLayer>
+
+      <PaperTag text="Braver?" x={posBefore[0].x} y={posBefore[0].y} opacity={oldLabelsOp} />
+      <PaperTag text="Better trained?" x={posBefore[1].x} y={posBefore[1].y} opacity={oldLabelsOp} />
+      <PaperTag text="His two roles?" x={posBefore[2].x} y={posBefore[2].y} opacity={rightLabelOp} />
+
+      <PaperTag
+        text="His family: away and safe"
+        x={Math.max(970, Math.min(1005, sTagPos.x))}
+        y={Math.max(380, Math.min(460, sTagPos.y))}
+        fontSize={42}
+        maxWidth={360}
+        opacity={safeOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s08 — THE HERO SHOT: town.jpg locked camera; worker pairs tighten;
+//       chief's line home runs along the road to the farmhouse and sags slack
+// =========================================================================
+const s08: React.FC = () => {
+  const { frame, at } = useScene();
+  const fEach = at("each worker");
+  const fBoth = at("both");
+  const fChief = at("chief's");
+  const fLedOut = at("led out of town");
+  const fSafe = at("safe");
+  const fSlack = at("hung slack");
+
+  // LOCKED camera (hero framing shared identically with s09 and s12)
+  const cam = TOWN.heroCam;
+
+  // 3 non-crossing example worker pairs draw in one by one
+  const pairStart = [fEach - 14, fEach + 4, fEach + 22];
+  const tighten = easeInOutCubic(progress(frame, fBoth - 8, 20));
+  const tightOp = fadeIn(frame, fBoth - 6, 12);
+
+  // Chief's neutral dot & tight teal line to police station
+  const chiefDotOp = fadeIn(frame, fChief - 4, 12);
+  const chiefJobDraw = easeOutCubic(progress(frame, fChief + 2, 16));
+
+  // Chief's long coral line draws smoothly along the entire town road to the far farmhouse!
+  const chiefHomeDraw = easeInOutCubic(progress(frame, fLedOut - 6, 62));
+
+  // Farmhouse glows steadily once line arrives
+  const farmGlow = 0.25 + 0.75 * easeOutCubic(progress(frame, fSafe - 24, 24));
+
+  // ON "hung slack": the open hillside portion of the coral line SAGS unmistakably down over the grass!
+  const sagProgress = easeInOutCubic(progress(frame, fSlack - 8, 16));
+  const chiefSagPx = sagProgress * 112;
+
+  const chiefHomePath = buildRoadLinePath(TOWN.chief.roadPts, {
+    sag: chiefSagPx,
+    hillStartIdx: TOWN.chief.hillRoadStartIdx,
+  });
+  const chiefJobPath = buildLinePath(TOWN.chief.dot, TOWN.chief.job);
+
+  // "Slack: safe for now" must be fully in BY the word "safe" (fSafe) and held >= 3 s (carries into s09)
+  const slackLabelOp = fadeIn(frame, fSafe - 14, 12);
+  const sSagPt = worldToScreen(
+    getHillSagMidpoint(TOWN.chief.roadPts, chiefSagPx, TOWN.chief.hillRoadStartIdx),
+    cam
+  );
+
+  return (
+    <SceneFrame>
+      <PlateLayer src="town.jpg" cam={cam}>
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Steady glowing farmhouse window */}
+          <FarmWindowGlow intensity={farmGlow} radius={38} />
+
+          {/* Example worker pairs (stay still after tightening) */}
+          {TOWN.pairs.map((p, i) => {
+            const jobDraw = easeOutCubic(progress(frame, pairStart[i], 18));
+            const homeDraw = easeOutCubic(progress(frame, pairStart[i] + 10, 18));
+            const dotOp = fadeIn(frame, pairStart[i] - 4, 10);
+            const sag = lerp(26, 0, tighten);
+            const jobD = buildLinePath(p.dot, p.job, { sag: sag * 0.65 });
+            const homeD = buildLinePath(p.dot, p.home, { sag });
+            return (
+              <g key={i}>
+                <TensionLine d={jobD} kind="teal" draw={jobDraw} width={7.5} />
+                <TensionLine d={homeD} kind="coral" draw={homeDraw} width={7.5} />
+                <AnchorDot at={p.dot} r={10} opacity={dotOp} />
+              </g>
+            );
+          })}
+
+          {/* THE CHIEF: tight teal line to police station + long coral line to farmhouse that SAGS slack */}
+          <TensionLine d={chiefJobPath} kind="teal" draw={chiefJobDraw} width={10} />
+          <TensionLine d={chiefHomePath} kind="coral" draw={chiefHomeDraw} width={10} />
+          <AnchorDot
+            at={TOWN.chief.dot}
+            r={12}
+            opacity={chiefDotOp}
+            pulse={progress(frame, fChief, 26)}
+          />
+        </svg>
+      </PlateLayer>
+
+      <OverlaySvg>
+        <LeaderLine
+          from={{ x: 1385, y: 278 }}
+          to={{ x: sSagPt.x - 16, y: sSagPt.y - 6 }}
+          opacity={slackLabelOp}
+        />
+      </OverlaySvg>
+
+      {/* Top sky header stays up on town.jpg */}
+      <PaperTag text="A sketch of the pull" x={960} y={104} />
+
+      <PaperTag
+        text="Tight: both need you"
+        x={420}
+        y={942}
+        opacity={tightOp}
+      />
+      <PaperTag
+        text="Slack: safe for now"
+        x={1315}
+        y={242}
+        opacity={slackLabelOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s09 — Hold on exact s08 picture; no camera move; tight teal line glows once
+// =========================================================================
+const s09: React.FC = () => {
+  const { frame, at } = useScene();
+  const fStay = at("could stay");
+  const fSafe = at("him home");
+
+  // Exact locked framing from s08
+  const cam = TOWN.heroCam;
+
+  // Chief's tight teal job line glows cleanly ONCE while coral line rests completely slack
+  const tealGlow = Math.sin(clamp((frame - Math.max(4, fStay - 4)) / 42) * Math.PI);
+  const chiefHomePath = buildRoadLinePath(TOWN.chief.roadPts, {
+    sag: 112,
+    hillStartIdx: TOWN.chief.hillRoadStartIdx,
+  });
+  const chiefJobPath = buildLinePath(TOWN.chief.dot, TOWN.chief.job);
+
+  // Hold "Slack: safe for now" until frame 42 (55 frames in s08 + 42 in s09 = 97 frames = 3.23 s > 3 s!),
+  // then fade out before "Family safe: his job could call" fades in cleanly.
+  const tightOldOp = fadeOut(frame, 4, 14);
+  const slackCarryOp = fadeOut(frame, 42, 12);
+  const newLabelOp = fadeIn(frame, Math.max(58, fSafe - 18), 14);
+  const sSagPt = worldToScreen(
+    getHillSagMidpoint(TOWN.chief.roadPts, 112, TOWN.chief.hillRoadStartIdx),
+    cam
+  );
+
+  return (
+    <SceneFrame>
+      <PlateLayer src="town.jpg" cam={cam}>
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <FarmWindowGlow intensity={1} radius={38} />
+          {TOWN.pairs.map((p, i) => (
+            <g key={i}>
+              <TensionLine d={buildLinePath(p.dot, p.job)} kind="teal" width={7.5} />
+              <TensionLine d={buildLinePath(p.dot, p.home)} kind="coral" width={7.5} />
+              <AnchorDot at={p.dot} r={10} />
+            </g>
+          ))}
+          <TensionLine
+            d={chiefJobPath}
+            kind="teal"
+            width={10}
+            bright={Math.max(0, tealGlow)}
+          />
+          <TensionLine d={chiefHomePath} kind="coral" width={10} />
+          <AnchorDot at={TOWN.chief.dot} r={12} />
+        </svg>
+      </PlateLayer>
+
+      <OverlaySvg>
+        <LeaderLine
+          from={{ x: 1385, y: 278 }}
+          to={{ x: sSagPt.x - 16, y: sSagPt.y - 6 }}
+          opacity={slackCarryOp}
+        />
+      </OverlaySvg>
+
+      <PaperTag text="A sketch of the pull" x={960} y={104} />
+      <PaperTag
+        text="Tight: both need you"
+        x={420}
+        y={942}
+        opacity={tightOldOp}
+      />
+      <PaperTag
+        text="Slack: safe for now"
+        x={1315}
+        y={242}
+        opacity={slackCarryOp}
+      />
+      <PaperTag
+        text="Family safe: no role conflict"
+        x={445}
+        y={948}
+        fontSize={42}
+        opacity={newLabelOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// Helper: non-looping cooling steam bank rising from the water-on-tank splash
+// Each puff enters sequentially across s10 (0..12s) and settles seamlessly in s11.
+// =========================================================================
+const TANK_STEAM_PUFFS = [
+  { birth: 0, dx: -25, dy: -65, r: 78, op: 0.42 },
+  { birth: 12, dx: -68, dy: -102, r: 92, op: 0.44 },
+  { birth: 24, dx: -118, dy: -138, r: 108, op: 0.42 },
+  { birth: 36, dx: -172, dy: -162, r: 118, op: 0.40 },
+  { birth: 50, dx: -228, dy: -182, r: 126, op: 0.38 },
+  { birth: 64, dx: -288, dy: -195, r: 132, op: 0.36 },
+  { birth: 80, dx: -352, dy: -206, r: 136, op: 0.34 },
+  { birth: 96, dx: -418, dy: -214, r: 140, op: 0.33 },
+  { birth: 114, dx: -485, dy: -222, r: 142, op: 0.32 },
+  { birth: 132, dx: -552, dy: -228, r: 144, op: 0.30 },
+  { birth: 152, dx: -618, dy: -234, r: 146, op: 0.28 },
+  { birth: 174, dx: -682, dy: -238, r: 144, op: 0.27 },
+  { birth: 198, dx: -742, dy: -242, r: 142, op: 0.26 },
+  { birth: 224, dx: -40, dy: -158, r: 120, op: 0.32 },
+  { birth: 252, dx: -108, dy: -204, r: 132, op: 0.30 },
+  { birth: 282, dx: -188, dy: -238, r: 138, op: 0.28 },
+  { birth: 314, dx: -278, dy: -260, r: 142, op: 0.27 },
+  { birth: 348, dx: -375, dy: -272, r: 145, op: 0.26 },
+];
+
+const TankSteamBank: React.FC<{
+  origin: { x: number; y: number };
+  frame: number;
+  smokeDrift?: number; // 0..1 progressive thickening on right-side smoke plume
+}> = ({ origin, frame, smokeDrift = 0 }) => (
+  <g pointerEvents="none">
+    <defs>
+      <radialGradient id="tank-steam-soft" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stopColor="rgba(252, 246, 236, 0.86)" />
+        <stop offset="46%" stopColor="rgba(244, 234, 224, 0.44)" />
+        <stop offset="100%" stopColor="rgba(240, 228, 220, 0)" />
+      </radialGradient>
+      <radialGradient id="tank-smoke-grow" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stopColor="rgba(64, 62, 68, 0.56)" />
+        <stop offset="52%" stopColor="rgba(76, 72, 78, 0.28)" />
+        <stop offset="100%" stopColor="rgba(76, 72, 78, 0)" />
+      </radialGradient>
+    </defs>
+    {TANK_STEAM_PUFFS.map((p, i) => {
+      const grow = easeOutCubic(progress(frame, p.birth, 54));
+      if (grow <= 0.01) return null;
+      const driftX = Math.max(0, frame - p.birth) * 0.08;
+      const driftY = Math.max(0, frame - p.birth) * 0.04;
+      return (
+        <circle
+          key={i}
+          cx={origin.x + p.dx * grow - Math.min(36, driftX)}
+          cy={origin.y + p.dy * grow - Math.min(20, driftY)}
+          r={p.r * (0.35 + 0.65 * grow)}
+          fill="url(#tank-steam-soft)"
+          opacity={p.op * grow}
+        />
+      );
+    })}
+    {/* Progressive upper-right thickening of the dark smoke column */}
+    {smokeDrift > 0.01 ? (
+      <g opacity={clamp(smokeDrift)}>
+        <circle
+          cx={TANK.smokeOrigin.x + 150 + smokeDrift * 95}
+          cy={TANK.smokeOrigin.y - 120 - smokeDrift * 55}
+          r={90 + smokeDrift * 75}
+          fill="url(#tank-smoke-grow)"
+        />
+        <circle
+          cx={TANK.smokeOrigin.x + 250 + smokeDrift * 130}
+          cy={TANK.smokeOrigin.y - 165 - smokeDrift * 65}
+          r={110 + smokeDrift * 85}
+          fill="url(#tank-smoke-grow)"
+        />
+      </g>
+    ) : null}
+  </g>
+);
+
+// =========================================================================
+// s10 — tank.jpg: firefighter from behind; water & smoke move; slack line at end
+// =========================================================================
+const s10: React.FC = () => {
+  const { frame, at, durationInFrames } = useScene();
+  const fTornado = at("tornado town");
+  const fAlone = at("alone");
+  const fOthers = at("other firefighters");
+  const fUnharmed = at("unharmed");
+
+  // Calm gentle push-in; firefighter stays completely still (no bob/slide/face!)
+  const cam = lerpCam(
+    TANK.camStart,
+    TANK.camEnd,
+    easeInOutCubic(progress(frame, 0, durationInFrames))
+  );
+
+  // Subtle storm-to-dusk light shift around "tornado town" and "other firefighters"
+  const lightShift1 = easeInOutCubic(progress(frame, fTornado, 40)) * 0.14;
+  const lightShift2 = easeInOutCubic(progress(frame, fOthers, 42)) * 0.12;
+
+  const aloneOp = fadeIn(frame, fAlone - 8, 12);
+
+  // Slack coral line runs from firefighter's waist dot off the left edge on "unharmed"
+  const dotOp = fadeIn(frame, fUnharmed - 12, 12);
+  const slackDraw = easeOutCubic(progress(frame, fUnharmed - 8, 20));
+  const slackPath = buildLinePath(TANK.firefighterDot, TANK.offLeftSlackEnd, {
+    sag: 54,
+  });
+  const wifeOp = fadeIn(frame, fUnharmed - 6, 12);
+
+  // Subtle organic flicker on the distant burning butane tank flare
+  const flamePulse = 0.85 + 0.15 * Math.sin(frame * 0.42) * Math.cos(frame * 0.19);
+  const smokeGrow = easeInOutCubic(progress(frame, 6, 210));
+
+  return (
+    <SceneFrame>
+      <PlateLayer
+        src="tank.jpg"
+        cam={cam}
+        dimOpacity={lightShift1 + lightShift2}
+        dimColor="#1F1824"
+      >
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Living smoke rising from the distant tank */}
+          <SmokePlume
+            origin={TANK.smokeOrigin}
+            frame={frame}
+            active={0.9}
+            seed={303}
+            driftX={210}
+            riseY={280}
+            count={14}
+            baseRadius={30}
+            dark
+          />
+          {/* Non-looping cooling steam rising & spreading from water-on-tank splash */}
+          <TankSteamBank
+            origin={TANK.impact}
+            frame={frame}
+            smokeDrift={smokeGrow}
+          />
+          {/* Subtle live flare pulse on the tank crown */}
+          <ellipse
+            cx={TANK.flame.x}
+            cy={TANK.flame.y - 8}
+            rx={22 * flamePulse}
+            ry={32 * flamePulse}
+            fill="rgba(255, 198, 92, 0.34)"
+          />
+          {/* Animated arcing water spray & cascading sheet down the tank */}
+          <WaterArc
+            from={TANK.nozzle}
+            ctrl={TANK.arcCtrl}
+            to={TANK.impact}
+            frame={frame}
+            seed={77}
+          />
+          {/* Slack coral line toward home, off left edge */}
+          <TensionLine
+            d={slackPath}
+            kind="coral"
+            draw={slackDraw}
+            width={10}
+          />
+          <AnchorDot at={TANK.firefighterDot} r={11} opacity={dotOp} />
+        </svg>
+      </PlateLayer>
+
+      <PaperTag
+        text="Alone at the tank"
+        x={960}
+        y={132}
+        opacity={aloneOp}
+      />
+      <PaperTag
+        text="His wife: unharmed"
+        x={835}
+        y={920}
+        opacity={wifeOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s11 — tank.jpg: slack line leaves FIRST, then dashed tight line replaces it
+// =========================================================================
+const s11: React.FC = () => {
+  const { frame, at } = useScene();
+  const fHurt = at("had been hurt");
+  const fFamily = at("looking after family");
+
+  const cam = TANK.camEnd;
+
+  // Fade out previous labels
+  const oldAloneOp = fadeOut(frame, 0, 14);
+  const oldWifeOp = fadeOut(frame, Math.max(4, fHurt - 22), 14);
+
+  // Rule: "the first leaves before the second comes"!
+  // Slack solid coral line fades out completely BEFORE fHurt + 4
+  const slackExitOp = fadeOut(frame, Math.max(8, fHurt - 18), 14);
+  // Dashed TIGHT coral line appears cleanly AFTER slack line is completely gone
+  const dashedEnterStart = fHurt + 2;
+  const dashedOp = fadeIn(frame, dashedEnterStart, 12);
+  const dashedPullTight = easeInOutCubic(progress(frame, dashedEnterStart, 18));
+
+  const slackPath = buildLinePath(TANK.firefighterDot, TANK.offLeftSlackEnd, {
+    sag: 54,
+  });
+  const tightDashedPath = buildLinePath(
+    TANK.firefighterDot,
+    TANK.offLeftTightEnd,
+    { sag: lerp(14, 0, dashedPullTight) }
+  );
+
+  const ifOp = fadeIn(frame, dashedEnterStart, 12);
+  const believedOp = fadeIn(frame, fFamily - 8, 12);
+
+  const flamePulse = 0.85 + 0.15 * Math.sin(frame * 0.42 + 2.1);
+
+  return (
+    <SceneFrame>
+      <PlateLayer src="tank.jpg" cam={cam} dimOpacity={0.26} dimColor="#1F1824">
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          <SmokePlume
+            origin={TANK.smokeOrigin}
+            frame={frame + 466}
+            active={0.9}
+            seed={303}
+            driftX={210}
+            riseY={280}
+            count={14}
+            baseRadius={30}
+            dark
+          />
+          <TankSteamBank
+            origin={TANK.impact}
+            frame={frame + 466}
+            smokeDrift={1}
+          />
+          <ellipse
+            cx={TANK.flame.x}
+            cy={TANK.flame.y - 8}
+            rx={22 * flamePulse}
+            ry={32 * flamePulse}
+            fill="rgba(255, 198, 92, 0.34)"
+          />
+          <WaterArc
+            from={TANK.nozzle}
+            ctrl={TANK.arcCtrl}
+            to={TANK.impact}
+            frame={frame + 466}
+            seed={77}
+          />
+          {/* Step 1: slack solid coral line leaves completely */}
+          {slackExitOp > 0.01 ? (
+            <TensionLine d={slackPath} kind="coral" width={10} opacity={slackExitOp} />
+          ) : null}
+          {/* Step 2: dashed tight coral line takes its place */}
+          {dashedOp > 0.01 ? (
+            <TensionLine
+              d={tightDashedPath}
+              kind="coral"
+              width={10}
+              dashed
+              opacity={dashedOp}
+              bright={0.28 * fadeIn(frame, fFamily - 8, 14)}
+            />
+          ) : null}
+          <AnchorDot at={TANK.firefighterDot} r={11} />
+        </svg>
+      </PlateLayer>
+
+      <PaperTag text="Alone at the tank" x={960} y={132} opacity={oldAloneOp} />
+      <PaperTag
+        text="His wife: unharmed"
+        x={835}
+        y={920}
+        opacity={oldWifeOp}
+      />
+      <PaperTag
+        text="If she had been hurt"
+        x={960}
+        y={132}
+        opacity={ifOp}
+      />
+      <PaperTag
+        text="He said: probably with family, too"
+        x={960}
+        y={920}
+        opacity={believedOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s12 — town.jpg: hero contrast moment.
+//       1) Slack line to farmhouse sags & holds ~3 s (f0..f90), no new label.
+//       2) Farmhouse slack line fades out; dashed line draws in sagging deeply
+//          to blue House C in town.
+//       3) Over exactly 1.0 s (f132..f162), the slack dashed line pulls
+//          straight and taut with a tiny rigid tremble; nothing else moves
+//          and no new label appears until after it finishes.
+//       4) After f162, "If family were in town" appears; house glows gently;
+//          both taut lines hold; "Who else needs them?" closes the film.
+// =========================================================================
+const s12: React.FC = () => {
+  const { frame, at } = useScene();
+  const fWhoElse = at("who else");
+
+  // Exact locked framing of s08/s09
+  const cam = TOWN.heroCam;
+
+  // Beat 1 (f0..f90 = 3.0 s): slack coral line to far farmhouse holds still, sagging smoothly
+  // Beat 2 (f90..f108): farmhouse slack line fades out completely and farmhouse window dims
+  const slackFarmExit = fadeOut(frame, 90, 18);
+  const farmGlow = lerp(0.18, 1.0, slackFarmExit);
+
+  // Beat 2b (f106..f126): dashed coral line draws to blue House C in town, hanging in a deep smooth slack sag
+  const dashedDraw = easeOutCubic(progress(frame, 106, 20));
+
+  // Beat 3 (f132..f162 = 30 frames = 1.0 s): SOLO pull from deep slack sag (110 px) -> straight & taut (0 px)!
+  // Nothing else on screen moves during f132..f162, and no label appears until after f162.
+  const pullStart = 132;
+  const pullDur = 30;
+  const pullEnd = pullStart + pullDur; // f162
+  const dashedPull = easeInOutCubic(progress(frame, pullStart, pullDur));
+  const dashedSag = lerp(110, 0, dashedPull);
+
+  // Very small taut straight-line tremble kicks in as the line snaps tight (f154..f222), zero waves
+  const homeTrembleEnv =
+    fadeIn(frame, pullEnd - 8, 8) *
+    (1 - easeInOutCubic(progress(frame, pullEnd + 36, 24)));
+  const jobTrembleEnv =
+    fadeIn(frame, pullEnd + 4, 8) *
+    (1 - easeInOutCubic(progress(frame, pullEnd + 36, 24)));
+  const phase = frame * 1.4;
+
+  // Beat 4 (strictly AFTER pull completes at f162): gentle house glow & anchor ring
+  const housePulse = Math.sin(clamp((frame - (pullEnd + 4)) / 36) * Math.PI);
+  const anchorPulse = frame >= pullEnd + 4 ? progress(frame, pullEnd + 4, 28) : 0;
+
+  const slackFarmPath = buildRoadLinePath(TOWN.chief.roadPts, {
+    sag: 112,
+    hillStartIdx: TOWN.chief.hillRoadStartIdx,
+  });
+  const chiefJobPath = buildLinePath(TOWN.chief.dot, TOWN.chief.job, {
+    tremble: jobTrembleEnv * 1.6,
+    phase: phase + 0.9,
+  });
+  const dashedTownPath = buildLinePath(TOWN.chief.dot, TOWN.chief.homeTown, {
+    sag: dashedSag,
+    tremble: homeTrembleEnv * 1.8,
+    phase,
+  });
+
+  // No label appears until AFTER the pull has finished (f162)
+  const ifTownOp = fadeIn(frame, pullEnd + 4, 14);
+  const whoElseOp = fadeIn(frame, fWhoElse - 8, 14);
+
+  return (
+    <SceneFrame>
+      <PlateLayer src="town.jpg" cam={cam}>
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+        >
+          {/* Far farmhouse dims quietly before the pull */}
+          <FarmWindowGlow intensity={farmGlow} radius={38} />
+          {/* Town blue House C holds static during pull, warms once after pull finishes */}
+          <HouseWindowGlow
+            at={TOWN.chief.homeTown}
+            intensity={0.22 + Math.max(0, housePulse) * 0.78}
+            radius={42}
+          />
+          {/* Step 1: slack line to farmhouse holds 3 s then fades out completely */}
+          {slackFarmExit > 0.01 ? (
+            <TensionLine
+              d={slackFarmPath}
+              kind="coral"
+              width={10}
+              opacity={slackFarmExit}
+            />
+          ) : null}
+          {/* Chief's tight straight teal job line stays taut beside it */}
+          <TensionLine d={chiefJobPath} kind="teal" width={10} />
+          {/* Step 2 & 3: dashed coral line draws sagging, then pulls straight & taut over 1.0 s */}
+          {dashedDraw > 0.005 ? (
+            <TensionLine
+              d={dashedTownPath}
+              kind="coral"
+              width={10}
+              dashed
+              opacity={dashedDraw}
+              bright={Math.max(0, housePulse) * 0.35}
+            />
+          ) : null}
+          <AnchorDot
+            at={TOWN.chief.dot}
+            r={12}
+            pulse={anchorPulse}
+          />
+        </svg>
+      </PlateLayer>
+
+      <PaperTag text="A sketch of the pull" x={960} y={104} />
+      <PaperTag
+        text="If family were in town"
+        x={1325}
+        y={590}
+        opacity={ifTownOp}
+      />
+      <PaperTag
+        text="Who else needs them?"
+        x={960}
+        y={925}
+        opacity={whoElseOp}
+      />
+    </SceneFrame>
+  );
+};
+
+// =========================================================================
+// s13_end_card — shared STEMhop end card (3.9 s)
+// =========================================================================
+const s13_end_card: React.FC = () => <BrandEnd />;
+
+export const scenes: SceneMap = {
+  s01,
+  title_card,
+  s02,
+  s03,
+  s04,
+  s05,
+  s06_hold,
+  s07,
+  s08,
+  s09,
+  s10,
+  s11,
+  s12,
+  s13_end_card,
+};
